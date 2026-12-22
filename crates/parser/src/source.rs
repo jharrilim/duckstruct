@@ -72,16 +72,20 @@ impl<'l, 'input> Source<'l, 'input> {
       && word.line == export.line
   }
 
-  /// Whether `out` is here before a parameter's type, on one line: an exported function's
-  /// result C reads through a pointer.
-  pub(crate) fn at_out_mode(&self) -> bool {
+  /// Whether `out` or `take` is here before a parameter's type, on one line: an exported
+  /// function's result C reads through a pointer, or what C gives it to let go of.
+  pub(crate) fn at_param_mode(&self) -> bool {
     [
       TokenKind::Identifier,
       TokenKind::LeftBracket,
       TokenKind::LeftParenthesis,
     ]
     .iter()
-    .any(|next| self.word_before_at(0, "out", *next))
+    .any(|next| {
+      ["out", "take"]
+        .iter()
+        .any(|word| self.word_before_at(0, word, *next))
+    })
   }
 
   /// Whether `from "library"` is here, on one line, in an `extern` block's head.

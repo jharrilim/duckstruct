@@ -414,7 +414,9 @@ fn lower_with<'g>(
   for export in tycheck.hir_db.exports().to_vec() {
     lowerer.lower_export(&export)?;
   }
-  for export in tycheck.hir_db.export_types().to_vec() {
+  // A type C lets go of through an export that takes it has no `_free`.
+  let freed: Vec<hir::ExportTypeSig> = tycheck.hir_db.freed_types().into_iter().cloned().collect();
+  for export in freed {
     lowerer.lower_export_free(&export)?;
   }
   // A global nothing reads (each use was replaced by its known value, say), whose value
@@ -6426,6 +6428,13 @@ impl Lowerer<'_, '_> {
           this.export_give(&mut b, v, c, &value_ty, export.ret_handle.as_ref(), &symbol)?
         }
       };
+      // What C gave back to let go of (`take`), once the function's done with it: a
+      // handle's reference, or a string this library gave C.
+      for (p, raws) in export.params.iter().zip(&param_raws) {
+        if p.take {
+          this.let_go(&mut b, raws[0], p.handle.as_ref())?;
+        }
+      }
       this.library_lock(&mut b, false);
       b.ret(back);
       Ok(b.finish())
@@ -6747,6 +6756,43 @@ impl Lowerer<'_, '_> {
       Kind::Union(_) => self.switch_on_union(b, v, case),
       _ => case(self, b, v, 0),
     }
+  }
+
+  /// What C gave an export to let go of (`take`), at `raw`, unless it's NULL: the reference
+  /// to `handle`'s box C held, as its `_free` would, or else a string this library gave C,
+  /// freed.
+  fn let_go(
+    &mut self,
+    b: &mut FunctionBuilder,
+    raw: Var,
+    handle: Option<&hir::ExportHandle>,
+  ) -> Result<(), String> {
+    use tycheck::typed_hir::NumTy;
+    let boxed = match handle {
+      Some(handle) => Some(self.handle_box(&handle.ty)?.1),
+      None => None,
+    };
+    let zero = b.emit(Kind::Int, Op::Int(0));
+    let null = b.emit(Kind::Bool, Op::IntEq(raw, zero));
+    let (skip, release, after) = (b.block(), b.block(), b.block());
+    b.branch(null, (skip, vec![]), (release, vec![]));
+    b.switch_to(release);
+    match boxed {
+      Some(boxed) => b.emit_void(Op::ReleaseHandle(raw, boxed)),
+      None => {
+        let address = b.emit(Kind::number(NumTy::U64), Op::SameBits(raw));
+        b.emit_void(Op::Foreign {
+          symbol: "ds_ffi_free".to_string(),
+          args: vec![(address, hir::CType::Num(NumTy::U64), false)],
+          ret: hir::CType::Nothing,
+        });
+      }
+    }
+    b.jump(after, vec![]);
+    b.switch_to(skip);
+    b.jump(after, vec![]);
+    b.switch_to(after);
+    Ok(())
   }
 
   /// In a library, the lock an export holds for the whole call, taken (`enter`) or given

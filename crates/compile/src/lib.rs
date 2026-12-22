@@ -954,7 +954,7 @@ impl Compiler {
           .exports()
           .iter()
           .map(|e| e.name.clone())
-          .chain(tycheck.hir_db.export_types().iter().map(|t| t.free_name()))
+          .chain(tycheck.hir_db.freed_types().iter().map(|t| t.free_name()))
           .collect();
         wrote(&output_path);
         wrote(&obj_path);

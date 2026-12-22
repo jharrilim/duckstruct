@@ -698,7 +698,48 @@ the program. Using one after it's freed is C's mistake, as with any C library: i
 checked.
 
 A struct is exported by the file that defines it, once, and its name and its `_free`'s
-can't be another export's.
+can't be another export's. To let go of one through a function of the library's own, as
+a C interface you're matching may want, see
+[Letting go through the library's own functions](#letting-go-through-the-librarys-own-functions).
+
+### Letting go through the library's own functions
+
+A library standing behind a C interface someone else wrote, MooFile's, say, has its own
+names for letting go: `moofile_close`, which can fail, and `moofile_free_string` for the
+strings it gives. A parameter written `take` is how C gives an export something back to
+let go of:
+
+```duckstruct nocheck
+export type MooFileCollection = Collection
+export type MooFileCursor = Cursor
+
+export f moofile_cursor_free(c: take Option<Cursor>) {}
+
+export f moofile_close(db: take Collection, err_out: out Option<string>): i32 =
+  if db.path == "busy" { (1, Option::Some { value: "still busy" }) } else { (0, Option::None) }
+
+export f moofile_free_string(s: take Option<string>) {}
+```
+
+```c
+void moofile_cursor_free(MooFileCursor *c);
+int32_t moofile_close(MooFileCollection *db, char **err_out);
+void moofile_free_string(char *s);
+```
+
+- **A handle taken:** the function has the value for the call, as any handle parameter,
+  and once it returns, the reference C held is let go of, as `_free` would. An
+  `Option<Collection>` is `None` for NULL, and lets go of nothing; NULL for a plain one
+  stops the program. Using it after is C's mistake, as with any C library.
+- **No `_free` for a type that's taken.** An exported type an export takes is let go of
+  through that export, and the library has no `MooFileCursor_free`: what it exports is
+  what the interface declares. An export can take the `_free` name itself.
+- **A string taken:** C gives back a string the library gave it, as a result or an `out`,
+  and it's freed after the call. NULL does nothing for `Option<string>`.
+- The header's notes then name these: "Gives one the caller lets go of with
+  `moofile_close`", "a copy the caller frees with `moofile_free_string`".
+
+`take` is only for an exported type, or a `string`, and only in an export's parameters.
 
 ### `out` parameters of an export
 

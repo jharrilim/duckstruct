@@ -81,6 +81,7 @@ pub(crate) fn library_header(
     module: None,
   };
   let mut prototypes: Vec<(Option<String>, String)> = Vec::new();
+  let freer = db.string_taker().unwrap_or("free").to_string();
   for export in exports {
     h.module = export.module.clone();
     let mut params = Vec::new();
@@ -116,9 +117,34 @@ pub(crate) fn library_header(
       }
       let written = match (&p.handle, p.c) {
         (Some(h), _) if p.out => format!("{} **", h.c_name),
+        // Given back to let go of (`take`): C mustn't use it after.
+        (Some(h), _) if p.take => {
+          notes.push(format!(
+            "`{}` is let go of{}: don't use it after.",
+            p.name,
+            if h.optional {
+              " (NULL does nothing)"
+            } else {
+              ""
+            }
+          ));
+          format!("{} *", h.c_name)
+        }
         (Some(h), _) => format!("const {} *", h.c_name),
+        (None, _) if p.take => {
+          notes.push(format!(
+            "`{}` must be a string this library gave, and is freed{}.",
+            p.name,
+            if p.c == CType::OptionalText {
+              " (NULL does nothing)"
+            } else {
+              ""
+            }
+          ));
+          "char *".to_string()
+        }
         (None, c) if p.out => {
-          if let Some(note) = given_note(c) {
+          if let Some(note) = given_note(c, &freer) {
             notes.push(format!("`{}` is set to {}.", p.name, note));
           }
           format!("{}*", pointer_to(&h.given(c, &p.ty)?))
@@ -129,12 +155,12 @@ pub(crate) fn library_header(
       };
       match (&p.handle, p.out) {
         (Some(handle), true) => notes.push(format!(
-          "`{}` is set to one the caller frees with `{}_free`{}.",
+          "`{}` is set to one the caller lets go of with `{}`{}.",
           p.name,
-          handle.c_name,
+          letting_go(db, handle),
           if handle.optional { ", or NULL" } else { "" }
         )),
-        (Some(handle), false) if handle.optional => {
+        (Some(handle), false) if handle.optional && !p.take => {
           notes.push(format!("`{}` may be NULL.", p.name))
         }
         _ => {}
@@ -164,15 +190,15 @@ pub(crate) fn library_header(
         notes.insert(
           0,
           format!(
-            "Gives one the caller frees with `{}_free`{}.",
-            handle.c_name,
+            "Gives one the caller lets go of with `{}`{}.",
+            letting_go(db, handle),
             if handle.optional { ", or NULL" } else { "" }
           ),
         );
         format!("{} *", handle.c_name)
       }
       (c, Some(ty), None) => {
-        if let Some(note) = given_note(c) {
+        if let Some(note) = given_note(c, &freer) {
           notes.insert(0, format!("Gives {}.", note));
         }
         h.given(c, ty)?
@@ -217,14 +243,27 @@ pub(crate) fn library_header(
   }
   // The library's own types C holds, each with the function that lets go of one.
   for exported in export_types {
-    out.push_str(&format!(
-      "/* A Duckstruct `{ty}`, held until it's given to `{free}` (NULL does nothing). */\n\
-       typedef struct {c} {c};\n\
-       void {free}({c} *value);\n\n",
-      ty = hir::own_name(&exported.ty),
-      c = exported.c_name,
-      free = exported.free_name(),
-    ));
+    let takers = db.takers_of(&exported.ty);
+    if takers.is_empty() {
+      out.push_str(&format!(
+        "/* A Duckstruct `{ty}`, held until it's given to `{free}` (NULL does nothing). */\n\
+         typedef struct {c} {c};\n\
+         void {free}({c} *value);\n\n",
+        ty = hir::own_name(&exported.ty),
+        c = exported.c_name,
+        free = exported.free_name(),
+      ));
+    } else {
+      // Let go of through the library's own exports, declared below.
+      let by: Vec<String> = takers.iter().map(|t| format!("`{}`", t)).collect();
+      out.push_str(&format!(
+        "/* A Duckstruct `{ty}`, held until it's given to {by}. */\n\
+         typedef struct {c} {c};\n\n",
+        ty = hir::own_name(&exported.ty),
+        c = exported.c_name,
+        by = by.join(" or "),
+      ));
+    }
   }
   for name in &h.structs.clone() {
     let fields = db
@@ -291,13 +330,24 @@ pub(crate) fn library_header(
   Ok(out)
 }
 
-/// What a string an export gives C is, for its note: a copy the caller frees.
-fn given_note(c: CType) -> Option<&'static str> {
+/// What a string an export gives C is, for its note: a copy the caller frees, with `free`
+/// or the library's export that takes one (`freer`).
+fn given_note(c: CType, freer: &str) -> Option<String> {
   match c {
-    CType::Str => Some("a copy the caller frees with `free`"),
-    CType::OptionalText => Some("a copy the caller frees with `free`, or NULL"),
+    CType::Str => Some(format!("a copy the caller frees with `{}`", freer)),
+    CType::OptionalText => Some(format!("a copy the caller frees with `{}`, or NULL", freer)),
     _ => None,
   }
+}
+
+/// The function C lets go of a handle of `handle`'s type with: an export that takes one,
+/// or its `_free`.
+fn letting_go(db: &hir::Database, handle: &hir::ExportHandle) -> String {
+  db.export_types()
+    .iter()
+    .find(|t| t.ty == handle.ty)
+    .map(|t| db.letting_go_of(t))
+    .unwrap_or_else(|| format!("{}_free", handle.c_name))
 }
 
 /// `ty` with one more `*`: `int32_t *`, `char **`.

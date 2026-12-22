@@ -2661,6 +2661,26 @@ error[ffi::declaration]: `duck_copy` gives C the length of its result through `r
 error: could not compile `main.ds` due to 1 error
 
 
+==== a `take` parameter of a function that isn't exported
+error[ffi::declaration]: only an exported function has `take` parameters
+ --> main.ds:1:12
+  |
+1 | f close(n: take string): i32 = 1
+  |            ^^^^ C gives back what it lets go of: `export f`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a `take` parameter C can't give back
+error[ffi::declaration]: `take` parameter `n` of the exported function `duck_close`: C gives back only what it lets go of
+ --> main.ds:1:29
+  |
+1 | export f duck_close(n: take i32): i32 = n
+  |                             ^^^ take an exported type, or a `string` this library gave C
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== a C function pointer called outside `unsafe`
 error[ffi::unsafe]: calling through a C function pointer needs `unsafe`
  --> main.ds:6:40
