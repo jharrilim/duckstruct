@@ -1,6 +1,6 @@
 # `Map`: looking values up by key
 
-Status: done on both backends.
+Status: done on both backends. [map-speed.md](map-speed.md) is about making it faster natively.
 
 ## Goal
 
