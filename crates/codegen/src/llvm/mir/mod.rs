@@ -988,6 +988,14 @@ pub(crate) enum Op {
     args: Vec<(Var, hir::CType, bool)>,
     ret: hir::CType,
   },
+  /// `Foreign`, of the function at `address` (an `Int`, a C function pointer), `symbol`
+  /// naming its type.
+  ForeignThrough {
+    address: Var,
+    symbol: String,
+    args: Vec<(Var, hir::CType, bool)>,
+    ret: hir::CType,
+  },
   /// A slot an `out` of a C function is written to, set to zero: its address, an `Int`.
   ForeignSlot(hir::CType),
   /// What's in the slot at the address `slot` after the call (`ForeignSlot`).
@@ -1238,6 +1246,9 @@ impl Op {
       | Op::Crypto(_, args)
       | Op::Compress(_, args) => args.clone(),
       Op::Foreign { args, .. } => args.iter().map(|(v, _, _)| *v).collect(),
+      Op::ForeignThrough { address, args, .. } => std::iter::once(*address)
+        .chain(args.iter().map(|(v, _, _)| *v))
+        .collect(),
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }
       | Op::MakeArray { elems: vs, .. } => vs.clone(),

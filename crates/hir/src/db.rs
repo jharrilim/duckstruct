@@ -73,6 +73,8 @@ pub struct Database {
   foreign_types: data_structures::FxHashSet<String>,
   /// The same for their `struct`s, which C lays out.
   foreign_structs: data_structures::FxHashSet<String>,
+  /// The same for their C function pointers' types (`type Name = f(...)`).
+  foreign_pointers: data_structures::FxHashSet<String>,
   /// The signatures of the C function pointers (`extern f(...)`) the `extern` blocks take,
   /// numbered by `CType::Callback`.
   callbacks: Vec<crate::expr::CallbackSig>,
@@ -292,6 +294,31 @@ impl Database {
   /// Every top-level statement in source order, expression statements included (named `""`).
   /// The fields of the `struct` of an `extern` block named `name`, in C's order, each with
   /// how C lays it out; `None` for any other name.
+  /// Whether `name` is a C function pointer's type (`type Name = f(...)` in an `extern`
+  /// block): an opaque struct of its `address`, with a `call` through it.
+  pub fn c_function_type(&self, name: &str) -> bool {
+    let is_pointer_struct = self.stmts.iter().any(|(n, s)| {
+      n == name
+        && matches!(s, Stmt::StructDef { opaque: true, c_layout: None, fields, .. }
+          if fields.len() == 1 && fields[0].name == "address")
+    });
+    is_pointer_struct
+      && self.stmts.iter().any(|(_, s)| {
+        matches!(s, Stmt::ImplDef { for_type, methods, .. }
+          if for_type == name && methods.iter().any(|m| m.name == "call" && self.calls_through(m.value)))
+      })
+  }
+
+  /// Whether the function `value` is a call through a C function pointer.
+  fn calls_through(&self, value: DatabaseIdx) -> bool {
+    match self.get_expr(&value) {
+      Expr::Function { body, .. } => {
+        matches!(self.get_expr(body), Expr::Foreign { through: true, .. })
+      }
+      _ => false,
+    }
+  }
+
   pub fn c_struct(&self, name: &str) -> Option<Vec<(String, crate::expr::CField)>> {
     let Stmt::StructDef {
       fields,
@@ -310,10 +337,12 @@ impl Database {
         .iter()
         .zip(lengths)
         .map(|(field, length)| {
-          (
-            field.name.clone(),
-            crate::expr::CField::of(&field.ty, *length),
-          )
+          // A C function pointer's type is laid out as the address it is.
+          let laid_out = match crate::expr::CField::of(&field.ty, *length) {
+            crate::expr::CField::Struct(n) if self.c_function_type(&n) => crate::expr::CField::Ptr,
+            other => other,
+          };
+          (field.name.clone(), laid_out)
         })
         .collect(),
     )
@@ -2150,7 +2179,7 @@ impl Database {
           Expr::ObjectFieldAccess { field, .. } => {
             matches!(
               field.as_str(),
-              "text" | "bytes" | "read" | "write" | "offset"
+              "text" | "bytes" | "read" | "write" | "offset" | "call"
             )
           }
           Expr::VariableRef { var, .. } => var.starts_with("__ptr_"),
@@ -2229,6 +2258,7 @@ impl Database {
   pub(crate) fn check_foreign_names(&mut self, root: &ast::Root) {
     self.foreign_types.clear();
     self.foreign_structs.clear();
+    self.foreign_pointers.clear();
     let mut foreign: data_structures::FxHashSet<String> = Default::default();
     let mut defined: Vec<(String, TextRange)> = Vec::new();
     for stmt in root.stmts() {
@@ -2236,7 +2266,10 @@ impl Database {
         ast::Stmt::Extern(block) => {
           for ty in block.types() {
             if let Some(name) = ty.name() {
-              self.foreign_types.insert(name.text().to_string());
+              match ty.signature() {
+                Some(_) => self.foreign_pointers.insert(name.text().to_string()),
+                None => self.foreign_types.insert(name.text().to_string()),
+              };
             }
           }
           for def in block.structs() {
@@ -2353,13 +2386,13 @@ impl Database {
     let library = block.library().map(|(name, _)| name);
     let mut stmts = Vec::new();
     for ty in block.types() {
-      stmts.extend(self.lower_extern_type(ty));
+      stmts.extend(self.lower_extern_type(ty, library.clone()));
     }
     for def in block.structs() {
       stmts.extend(self.lower_extern_struct(def));
     }
     for item in block.functions() {
-      if let Some(stmt) = self.lower_extern_function(item, library.clone()) {
+      if let Some(stmt) = self.lower_extern_function(item, library.clone(), None) {
         stmts.push(stmt);
       }
     }
@@ -2479,6 +2512,18 @@ impl Database {
   }
 
   /// Why a field of type `ty` can't be in a C struct, if it can't.
+  /// What a value of type `ty` crosses into C as (`going_in`), or comes back as, or why it
+  /// can't: `CType::of` with the `extern` blocks' names in this file.
+  fn c_type(&self, ty: &TypeExpr, going_in: bool) -> Result<CType, String> {
+    CType::of(
+      ty,
+      going_in,
+      &self.foreign_types,
+      &self.foreign_structs,
+      &self.foreign_pointers,
+    )
+  }
+
   fn c_field(&self, ty: &TypeExpr) -> Result<(), String> {
     match ty {
       TypeExpr::Array(element) => match &**element {
@@ -2498,7 +2543,7 @@ impl Database {
       TypeExpr::Named { path, args, .. } if path.len() == 1 && args.is_empty() && self.foreign_types.contains(&path[0]) => Err(
         "a handle can't be in a C struct: make it a `Ptr` to the `type`".to_string(),
       ),
-      _ => match CType::of(ty, false, &self.foreign_types, &self.foreign_structs) {
+      _ => match self.c_type(ty, false) {
         Ok(CType::Num(_) | CType::Bool | CType::Ptr | CType::OptionalPtr | CType::Struct) => Ok(()),
         Ok(_) => Err("only numbers, `boolean`s, `Ptr`s, `Option<Ptr>`s, arrays of numbers and other C structs are".to_string()),
         Err(why) => Err(why),
@@ -2508,10 +2553,13 @@ impl Database {
 
   /// `type Name`: `opaque struct Name { handle: u64 }`, the number of a pointer in the
   /// runtime's table of handles, and `taken()`, whether a `take` has taken it.
-  fn lower_extern_type(&mut self, ty: ast::stmt::ExternType) -> Vec<Stmt> {
+  fn lower_extern_type(&mut self, ty: ast::stmt::ExternType, library: Option<String>) -> Vec<Stmt> {
     let Some(name) = ty.name().map(|n| n.text().to_string()) else {
       return Vec::new();
     };
+    if let Some(signature) = ty.signature() {
+      return self.lower_c_function_type(&name, signature, library, ty.span());
+    }
     let span = ty.span();
     let named = |n: &str| TypeExpr::Named {
       path: vec![n.to_string()],
@@ -2532,6 +2580,7 @@ impl Database {
       }],
       ret: CType::Bool,
       ret_ty: Some(named("boolean")),
+      through: false,
       span,
     });
     let taken = self.exprs.alloc(Expr::Function {
@@ -2579,14 +2628,88 @@ impl Database {
     ]
   }
 
+  /// `type Name = f(params): Type`: a C function pointer's type. `opaque struct Name {
+  /// address: u64 }`, which only C gives, and `call(params)`, calling the function it points
+  /// to as a C function of that signature is called, in `unsafe`.
+  fn lower_c_function_type(
+    &mut self,
+    name: &str,
+    signature: ast::stmt::ExternFunction,
+    library: Option<String>,
+    span: TextRange,
+  ) -> Vec<Stmt> {
+    let named = |n: &str| TypeExpr::Named {
+      path: vec![n.to_string()],
+      args: Vec::new(),
+      span,
+    };
+    let Some(Stmt::FunctionDef { value, .. }) =
+      self.lower_extern_function(signature, library, Some(name))
+    else {
+      return Vec::new();
+    };
+    let (params, param_types, ret) = match self.get_expr(&value) {
+      Expr::Function {
+        params,
+        param_types,
+        ret,
+        ..
+      } => (params.clone(), param_types.clone(), ret.clone()),
+      _ => return Vec::new(),
+    };
+    let blocks = self.own_traits.entry(name.to_string()).or_default();
+    *blocks += 1;
+    let trait_name = own_trait(name, *blocks);
+    vec![
+      Stmt::StructDef {
+        name: name.to_string(),
+        pub_vis: false,
+        opaque: true,
+        type_params: Vec::new(),
+        c_layout: None,
+        fields: vec![StructField {
+          name: "address".to_string(),
+          ty: named("u64"),
+          default: None,
+        }],
+      },
+      Stmt::TraitDef {
+        name: trait_name.clone(),
+        methods: vec![TraitMethodSig {
+          name: "call".to_string(),
+          params,
+          param_types,
+          defaults: Vec::new(),
+          ret,
+        }],
+        pub_vis: true,
+      },
+      Stmt::ImplDef {
+        trait_name,
+        for_type: name.to_string(),
+        methods: vec![ImplMethod {
+          name: "call".to_string(),
+          value,
+        }],
+      },
+    ]
+  }
+
   /// `f name(params): Type` in an `extern` block: a function whose body is the call.
+  ///
+  /// With `pointer`, it's the signature of the C function pointer type of that name
+  /// (`type Name = f(...)`): its `call` method is made instead, calling through `self`.
   fn lower_extern_function(
     &mut self,
     item: ast::stmt::ExternFunction,
     library: Option<String>,
+    pointer: Option<&str>,
   ) -> Option<Stmt> {
     let ast = item.function();
-    let name = ast.name().map(|n| n.text().to_string())?;
+    let name = match pointer {
+      Some(name) => name.to_string(),
+      None => ast.name().map(|n| n.text().to_string())?,
+    };
     let params: Vec<String> = ast.params().map(|p| p.text().to_string()).collect();
     let param_types: Vec<Option<TypeExpr>> = ast
       .param_types()
@@ -2690,12 +2813,7 @@ impl Database {
         }
         continue;
       }
-      let c = match CType::of(
-        ty,
-        mode != ForeignMode::Out,
-        &self.foreign_types,
-        &self.foreign_structs,
-      ) {
+      let c = match self.c_type(ty, mode != ForeignMode::Out) {
         Ok(c) => c,
         Err(why) => {
           ok = false;
@@ -2847,7 +2965,7 @@ impl Database {
     let ret_c = match (&ret, made) {
       (_, Some(made)) => Some(made),
       (None, None) => Some(CType::Nothing),
-      (Some(ty), None) => match CType::of(ty, false, &self.foreign_types, &self.foreign_structs) {
+      (Some(ty), None) => match self.c_type(ty, false) {
         Ok(CType::Struct) => {
           self.foreign_problems.push(ForeignProblem {
             span: ty.span().unwrap_or(item.span()),
@@ -2874,14 +2992,24 @@ impl Database {
       return None;
     };
     let outs = foreign.iter().any(|p| p.mode == ForeignMode::Out);
+    // Through a pointer, the function's first parameter is the pointer: `self`.
+    if pointer.is_some() {
+      own_params.insert(0, "self".to_string());
+      own_types.insert(0, None);
+    }
     let body = self.exprs.alloc(Expr::Foreign {
       symbol,
       library,
       params: foreign,
       ret: ret_c,
       ret_ty: ret.clone(),
+      through: pointer.is_some(),
       span: item.span(),
     });
+    let name = match pointer {
+      Some(_) => "call".to_string(),
+      None => name,
+    };
     let value = self.exprs.alloc(Expr::Function {
       name: Some(name.clone()),
       type_params: Vec::new(),
@@ -2933,7 +3061,7 @@ impl Database {
         continue;
       }
       let at = p.span().unwrap_or(*span);
-      match CType::of(p, false, &self.foreign_types, &self.foreign_structs) {
+      match self.c_type(p, false) {
         Ok(
           c @ (CType::Num(_)
           | CType::Bool
@@ -2974,7 +3102,7 @@ impl Database {
       None => CType::Nothing,
       Some(t) => {
         let at = t.span().unwrap_or(*span);
-        match CType::of(t, true, &self.foreign_types, &self.foreign_structs) {
+        match self.c_type(t, true) {
           Ok(c @ (CType::Num(_) | CType::Bool | CType::Ptr | CType::OptionalPtr)) => c,
           Ok(CType::Str) => {
             return Err((

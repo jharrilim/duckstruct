@@ -9,6 +9,9 @@ site/src/content/docs/docs/calling-c.md). Phase 2 added C-layout `struct`s in an
 block, given by pointer and filled through `out`; `Buffer<T>`; and `read`, `write` and
 `offset` on a `Ptr` (#162). Phase 3a added callbacks: a Duckstruct function given as an
 `extern f(...)`, with `context` for its captures and `keep` for one C holds on to (#17).
+Phase 3b added calling through C function pointers: `type Name = f(...)` in an `extern`
+block, called with `call` in `unsafe` (#24), which with `dlsym` loads a library while
+running (#48).
 
 Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16 (the types at the
 boundary), and lays out #17 (callbacks), #24 (function pointers), #48 (loading a library
@@ -321,9 +324,17 @@ framework = "OpenGL"
        program with a message. `keep` keeps the box (counted once more) until the program
        ends, released then with the memory report on, and lets it be called on a thread
        that gave C one to keep.
-   - Calling through a function pointer, and through tables of them (ONNX Runtime: #24), in
-     `unsafe`.
-   - Loading a library while running (`dlopen`: #48).
+   - Calling through a function pointer, and through tables of them (ONNX Runtime: #24),
+     built in 3b. `type Name = f(params): R` in an `extern` block declares a pointer's
+     type with a C function's signature (`out` and `take` too). It lowers to an opaque
+     struct of its `address`, which no code makes (only C gives one), and a `call` method
+     whose body is the C call through `self`. So everything a `Ptr` crosses as, it does:
+     NULL coming back stops the program or is `Option::None`, and in a C struct it's an
+     address. `call` needs `unsafe`, counted as a raw read.
+   - Loading a library while running (`dlopen`: #48) needs nothing more: `dlopen`,
+     `dlsym` and `dlclose` are C functions, declared with a `type` for the library and a
+     `dlsym` for each signature looked up (`= "dlsym"`). A cross-platform module over
+     them can come later.
    - A GUI's event loop and the task scheduler waiting together (Qt: #19).
 4. **Being called from C (#26).** `export f`, and building a shared library.
 

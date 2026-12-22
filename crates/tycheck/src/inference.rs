@@ -1054,8 +1054,10 @@ impl TyCheck {
         params,
         ret,
         ret_ty,
+        through,
         ..
       } => {
+        let through = through.then(|| self.infer_variable_ref(scope, "self"));
         let args: Vec<_> = params
           .iter()
           .map(|p| crate::typed_hir::ForeignArg {
@@ -1096,6 +1098,7 @@ impl TyCheck {
           ret: *ret,
           ret_ty,
           ty,
+          through,
         }
       }
       Expr::Unsafe { body, .. } => {
@@ -1420,18 +1423,26 @@ impl TyCheck {
     if self.reads_raw_memory(&lhs, source_name.as_deref())
       && !call_hir.is_some_and(|call| self.hir_db.is_in_unsafe(call))
     {
-      let doing = match self.ty_db.expr(&lhs) {
-        TypedExpr::ObjectFieldAccess { field, .. } if field == "write" => "writing through",
-        TypedExpr::ObjectFieldAccess { field, .. } if field == "offset" => "moving",
-        _ => "reading through",
+      let (message, label) = match self.ty_db.expr(&lhs) {
+        TypedExpr::ObjectFieldAccess { field, .. } if field == "call" => (
+          "calling through a C function pointer needs `unsafe`",
+          "this calls the function at an address C gave",
+        ),
+        TypedExpr::ObjectFieldAccess { field, .. } if field == "write" => (
+          "writing through a `Ptr` needs `unsafe`",
+          "this reads memory C gave",
+        ),
+        TypedExpr::ObjectFieldAccess { field, .. } if field == "offset" => {
+          ("moving a `Ptr` needs `unsafe`", "this reads memory C gave")
+        }
+        _ => (
+          "reading through a `Ptr` needs `unsafe`",
+          "this reads memory C gave",
+        ),
       };
       self.diagnostics.push(
-        Diagnostic::error(
-          "ffi::unsafe",
-          format!("{} a `Ptr` needs `unsafe`", doing),
-          ast.span(),
-        )
-        .with_primary_label("this reads memory C gave".to_string())
+        Diagnostic::error("ffi::unsafe", message.to_string(), ast.span())
+        .with_primary_label(label.to_string())
         .with_help(
           "write it in `unsafe { ... }`, where it's yours to know that the address is still good and what's there".to_string(),
         ),
@@ -1536,6 +1547,14 @@ impl TyCheck {
     let TypedExpr::ObjectFieldAccess { object, field, .. } = self.ty_db.expr(callee) else {
       return false;
     };
+    // A call through a C function pointer.
+    if field == "call"
+      && self.ty_db.expr(object).ty().each().iter().any(
+        |t| matches!(t, Ty::Instance(name, _, _) if self.hir_db.c_function_type(name.as_str())),
+      )
+    {
+      return true;
+    }
     matches!(
       field.as_str(),
       "text" | "bytes" | "read" | "write" | "offset"
@@ -1568,7 +1587,9 @@ impl TyCheck {
       Ty::Number(n, _) => !matches!(n, NumTy::Any | NumTy::F16 | NumTy::BF16),
       Ty::Boolean(_) => true,
       Ty::Instance(name, _, _) => {
-        name.as_str() == "Ptr" || self.hir_db.c_struct(name.as_str()).is_some()
+        name.as_str() == "Ptr"
+          || self.hir_db.c_struct(name.as_str()).is_some()
+          || self.hir_db.c_function_type(name.as_str())
       }
       Ty::Union(_) => to.members().iter().all(|m| match m {
         Ty::Instance(name, args, _) if name.to_string().ends_with("::Some") => {

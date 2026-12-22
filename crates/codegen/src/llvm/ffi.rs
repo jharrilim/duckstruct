@@ -120,13 +120,15 @@ pub(crate) fn widen<'ctx>(
 }
 
 /// A call of the C function `symbol`, with its arguments' values: its result, if it gives
-/// one, a pointer as an `i64`.
+/// one, a pointer as an `i64`. With `through`, an address (an `i64`), the call is of the
+/// function there instead, `symbol` naming its type.
 pub(crate) fn call<'ctx>(
   c: &Net<'_, 'ctx>,
   b: &Builder<'ctx>,
   symbol: &str,
   args: &[(BasicValueEnum<'ctx>, CType, bool)],
   ret: CType,
+  through: Option<BasicValueEnum<'ctx>>,
 ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
   let ctx = c.context;
   // (The runtime's C file is linked whole, and it uses the block helper.)
@@ -146,6 +148,26 @@ pub(crate) fn call<'ctx>(
     }
     t => c_type(c, t)?.fn_type(&params, false),
   };
+  let attribute =
+    |name: &str| ctx.create_enum_attribute(Attribute::get_named_enum_kind_id(name), 0);
+  if let Some(address) = through {
+    let values = c_values(c, b, args)?;
+    let at = e(b.build_int_to_ptr(address.into_int_value(), c.ptr_t(), "function"))?;
+    let site = e(b.build_indirect_call(ty, at, &values, ""))?;
+    for (i, (_, t, slot)) in args.iter().enumerate() {
+      if let Some(name) = extension(*t).filter(|_| !slot) {
+        site.add_attribute(AttributeLoc::Param(i as u32), attribute(name));
+      }
+    }
+    if let Some(name) = extension(ret) {
+      site.add_attribute(AttributeLoc::Return, attribute(name));
+    }
+    let result = match site.try_as_basic_value() {
+      inkwell::values::ValueKind::Basic(v) => Some(v),
+      _ => None,
+    };
+    return result_of(c, b, ret, result);
+  }
   let f = match c.module.get_function(symbol) {
     Some(f) if f.count_basic_blocks() > 0 => {
       return Err(format!(
@@ -163,7 +185,6 @@ pub(crate) fn call<'ctx>(
     }
     None => {
       let f = c.external(symbol, ty);
-      let attribute = |name: &str| ctx.create_enum_attribute(Attribute::get_named_enum_kind_id(name), 0);
       for (i, (_, t, slot)) in args.iter().enumerate() {
         if let Some(name) = extension(*t).filter(|_| !slot) {
           f.add_attribute(AttributeLoc::Param(i as u32), attribute(name));
@@ -175,9 +196,20 @@ pub(crate) fn call<'ctx>(
       f
     }
   };
-  // An array is its elements' pointer and its length: C gets the pointer. An address
-  // (of a handle, a `Ptr` or a slot) is an integer until here.
-  let values = args
+  let values = c_values(c, b, args)?;
+  let result = c.call(b, f, &values)?;
+  result_of(c, b, ret, result)
+}
+
+/// The arguments of a C call as C takes them. An array is its elements' pointer and its
+/// length: C gets the pointer. An address (of a handle, a `Ptr` or a slot) is an integer
+/// until here.
+fn c_values<'ctx>(
+  c: &Net<'_, 'ctx>,
+  b: &Builder<'ctx>,
+  args: &[(BasicValueEnum<'ctx>, CType, bool)],
+) -> Result<Vec<BasicMetadataValueEnum<'ctx>>, String> {
+  args
     .iter()
     .map(|(v, t, slot)| match t {
       _ if *slot => Ok(e(b.build_int_to_ptr(v.into_int_value(), c.ptr_t(), "slot"))?.into()),
@@ -196,8 +228,17 @@ pub(crate) fn call<'ctx>(
       }
       _ => Ok((*v).into()),
     })
-    .collect::<Result<Vec<BasicMetadataValueEnum<'ctx>>, String>>()?;
-  let result = c.call(b, f, &values)?;
+    .collect::<Result<Vec<BasicMetadataValueEnum<'ctx>>, String>>()
+}
+
+/// What a C call gave, as the program has it: a pointer as an `i64`.
+fn result_of<'ctx>(
+  c: &Net<'_, 'ctx>,
+  b: &Builder<'ctx>,
+  ret: CType,
+  result: Option<BasicValueEnum<'ctx>>,
+) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+  let ctx = c.context;
   Ok(match (ret, result) {
     (CType::MadeText | CType::MadeBytes, result) => result,
     (_, Some(p)) if p.is_pointer_value() => {

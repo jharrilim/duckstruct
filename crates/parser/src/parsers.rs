@@ -1176,6 +1176,21 @@ pub(super) fn extern_block(p: &mut Parser) -> CompletedMarker {
         p.bump();
         word.complete(p, SyntaxKind::ExternMode);
         p.bump();
+        // `= f(params): Type`: a C function pointer's type.
+        if p.at(TokenKind::Equals) {
+          p.bump();
+          if p.at(TokenKind::Function) {
+            let signature = p.start();
+            p.bump();
+            extern_parameter_list(p);
+            if p.at(TokenKind::Colon) {
+              type_annotation(p);
+            }
+            signature.complete(p, SyntaxKind::ExternFunction);
+          } else {
+            p.expected(TokenKind::Function);
+          }
+        }
         m.complete(p, SyntaxKind::ExternType);
         if p.at(TokenKind::Semicolon) {
           p.bump();

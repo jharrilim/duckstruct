@@ -299,6 +299,8 @@ pub enum TypedExpr {
     /// What the call is: `ret_ty`, or a tuple of it and the `out`s (the `out`s alone, if
     /// it gives nothing).
     ty: Ty,
+    /// For a call through a C function pointer, the pointer: `symbol` then names its type.
+    through: Option<TypedDatabaseIdx>,
   },
   /// `unsafe { body }`: its body's value.
   Unsafe {
@@ -486,7 +488,11 @@ impl TypedExpr {
         out
       }
       Self::Closing { body, close, .. } => vec![*body, *close],
-      Self::Foreign { args, .. } => args.iter().filter_map(|a| a.value).collect(),
+      Self::Foreign { args, through, .. } => through
+        .iter()
+        .copied()
+        .chain(args.iter().filter_map(|a| a.value))
+        .collect(),
       Self::CMemory { args, .. } => args.clone(),
       Self::ArrayElement { array, .. }
       | Self::ArrayElementFromEnd { array, .. }

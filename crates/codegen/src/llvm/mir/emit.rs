@@ -1478,7 +1478,24 @@ impl<'ctx> Emitter<'_, 'ctx> {
           context,
           module,
         };
-        crate::llvm::ffi::call(&c, builder, symbol, &args, *ret)?
+        crate::llvm::ffi::call(&c, builder, symbol, &args, *ret, None)?
+      }
+      Op::ForeignThrough {
+        address,
+        symbol,
+        args,
+        ret,
+      } => {
+        let args: Vec<(BasicValueEnum<'ctx>, hir::CType, bool)> = args
+          .iter()
+          .map(|(v, t, slot)| (value(v), *t, *slot))
+          .collect();
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        crate::llvm::ffi::call(&c, builder, symbol, &args, *ret, Some(value(address)))?
       }
       Op::ForeignSlot(t) => {
         let c = crate::llvm::net::Net {

@@ -214,6 +214,22 @@ impl TyCheck {
       self.push_opaque(&struct_name, &module, ast.span(), true);
       return self.ty_db.alloc(TypedExpr::Error);
     }
+    // A C function pointer is only C's to give: one made up would be called in `unsafe`.
+    if self.hir_db.c_function_type(&struct_name) {
+      let own = struct_name.rsplit('/').next().unwrap_or(&struct_name);
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::opaque",
+          "a C function pointer can't be made".to_string(),
+          ast.span(),
+        )
+        .with_primary_label(format!("`{}` is a C function pointer's type", own))
+        .with_help(
+          "only C gives a function pointer: from a C function, a C struct, or `dlsym`".to_string(),
+        ),
+      );
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
     // Exactly the declared fields, each of its declared type.
     let declared = self
       .struct_fields_of(&struct_name, module_map)
