@@ -1,0 +1,330 @@
+//! A project's own C libraries (`[libraries]` in duckstruct.toml): built from sources, found
+//! by pkg-config, brought by a dependency, and what's said when one can't be linked.
+#![cfg(feature = "llvm")]
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn ds(dir: &Path, args: &[&str]) -> Output {
+  Command::new(env!("CARGO_BIN_EXE_ds"))
+    .args(args)
+    .current_dir(dir)
+    .env("NO_COLOR", "1")
+    .env("DUCKSTRUCT_CACHE", dir.join("cache"))
+    .output()
+    .unwrap()
+}
+
+fn text(bytes: &[u8]) -> String {
+  String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+  std::fs::create_dir_all(to).unwrap();
+  for entry in std::fs::read_dir(from).unwrap() {
+    let entry = entry.unwrap();
+    let path = entry.path();
+    if path.file_name().is_some_and(|n| n == "output") {
+      continue;
+    }
+    if path.is_dir() {
+      copy_dir(&path, &to.join(entry.file_name()));
+    } else {
+      std::fs::copy(&path, to.join(entry.file_name())).unwrap();
+    }
+  }
+}
+
+/// A copy of the moofile project, in `dir`: a document store in C, and a module binding it.
+fn moofile(dir: &Path) -> PathBuf {
+  let root = dir.join("moofile");
+  copy_dir(
+    &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/moofile"),
+    &root,
+  );
+  root
+}
+
+/// A native project of `files` (path and text, `src/main.ds` its entry) with `libraries`.
+fn project(dir: &Path, libraries: &str, files: &[(&str, &str)]) -> PathBuf {
+  let root = dir.join("app");
+  std::fs::create_dir_all(root.join("src")).unwrap();
+  std::fs::write(
+    root.join("duckstruct.toml"),
+    format!("entrypoint = \"src/main.ds\"\n\n[target]\nbackend = \"llvm\"\n\n{libraries}"),
+  )
+  .unwrap();
+  for (path, text) in files {
+    let path = root.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+  }
+  root
+}
+
+const MOOFILE_OUTPUT: &str = "a collection needs a name, not ``
+Result::Ok { value: true }
+Result::Ok { value: true }
+there's already a document at `mallard`
+2
+Option::Some { value: \"blue wing\" }
+Option::None
+";
+
+/// Its source is compiled the first time; the next build is the same build, until a header
+/// it includes changes.
+#[test]
+fn a_library_built_from_its_sources() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = moofile(dir.path());
+  let first = ds(&root, &["run"]);
+  assert_eq!(
+    text(&first.stdout),
+    MOOFILE_OUTPUT,
+    "{}",
+    text(&first.stderr)
+  );
+  assert_eq!(
+    text(&first.stderr),
+    "Compiling moofile/moofile.c (library `moofile`)\n"
+  );
+  let again = ds(&root, &["run"]);
+  assert_eq!(text(&again.stdout), MOOFILE_OUTPUT);
+  assert_eq!(text(&again.stderr), "");
+
+  let header = root.join("moofile/moofile.h");
+  let mut changed = std::fs::read_to_string(&header).unwrap();
+  changed.push_str("/* a comment */\n");
+  std::fs::write(&header, changed).unwrap();
+  let rebuilt = ds(&root, &["run"]);
+  assert_eq!(text(&rebuilt.stdout), MOOFILE_OUTPUT);
+  assert_eq!(
+    text(&rebuilt.stderr),
+    "Compiling moofile/moofile.c (library `moofile`)\n"
+  );
+}
+
+/// The binding's handle, after `close` took it, stops the program rather than reach C.
+#[test]
+fn a_bindings_handle_used_after_its_closed() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = moofile(dir.path());
+  std::fs::write(
+    root.join("src/main.ds"),
+    "use moofile::{ open, Documents }\nmatch open(\"ducks\") {\n  Result::Ok { value } => {\n    value.close()\n    print(value.count())\n  },\n  Result::Err { error } => print(error),\n}\n",
+  )
+  .unwrap();
+  let out = ds(&root, &["run"]);
+  assert!(!out.status.success());
+  assert!(
+    text(&out.stderr).contains("a `MooCollection` given to `moo_count` after `moo_close` took it"),
+    "{}",
+    text(&out.stderr)
+  );
+}
+
+/// A dependency's `extern` blocks name its own libraries, its paths from its folder.
+#[test]
+fn a_dependency_brings_its_library() {
+  let dir = tempfile::tempdir().unwrap();
+  let moofile = moofile(dir.path());
+  let root = project(
+    dir.path(),
+    &format!("[dependencies]\nmoofile = {{ path = \"{}\" }}\n", moofile.display()),
+    &[(
+      "src/main.ds",
+      "use moofile::moofile::{ open, Documents }\nmatch open(\"geese\") {\n  Result::Ok { value } => with let geese = value {\n    geese.insert(\"canada\", \"honk\")\n    print(geese.find(\"canada\"))\n  },\n  Result::Err { error } => print(error),\n}\n",
+    )],
+  );
+  let out = ds(&root, &["run"]);
+  assert_eq!(
+    text(&out.stdout),
+    "Option::Some { value: \"honk\" }\n",
+    "{}",
+    text(&out.stderr)
+  );
+}
+
+/// The same library prebuilt: shared, found in a `search` folder (and found there again when
+/// the program runs), and as an archive in `objects`.
+#[test]
+fn a_prebuilt_library() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = moofile(dir.path());
+  let vendor = root.join("vendor");
+  std::fs::create_dir_all(&vendor).unwrap();
+  let cc = |args: &[&str]| {
+    let ok = Command::new("cc")
+      .args(args)
+      .current_dir(&root)
+      .status()
+      .unwrap()
+      .success();
+    assert!(ok, "{:?}", args);
+  };
+  cc(&[
+    "-shared",
+    "-fPIC",
+    "-DMOO_MAX_KEY=64",
+    "moofile/moofile.c",
+    "-o",
+    "vendor/libmoofile.so",
+  ]);
+  cc(&[
+    "-c",
+    "-DMOO_MAX_KEY=64",
+    "moofile/moofile.c",
+    "-o",
+    "vendor/moofile.o",
+  ]);
+  let archived = Command::new("ar")
+    .args(["rcs", "vendor/libmoofile.a", "vendor/moofile.o"])
+    .current_dir(&root)
+    .status()
+    .unwrap();
+  assert!(archived.success());
+  for table in [
+    "lib = \"moofile\"\nsearch = [\"vendor\"]\n",
+    "objects = [\"vendor/libmoofile.a\"]\n",
+  ] {
+    let manifest = root.join("duckstruct.toml");
+    let written = std::fs::read_to_string(&manifest).unwrap();
+    let at = written.find("[libraries.moofile]").unwrap();
+    std::fs::write(
+      &manifest,
+      format!("{}[libraries.moofile]\n{table}", &written[..at]),
+    )
+    .unwrap();
+    let out = ds(&root, &["run"]);
+    assert_eq!(
+      text(&out.stdout),
+      MOOFILE_OUTPUT,
+      "{}{}",
+      table,
+      text(&out.stderr)
+    );
+  }
+}
+
+/// A C++ source is compiled as C++, and the program links C++'s standard library.
+#[test]
+fn a_cplusplus_source() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = project(
+    dir.path(),
+    "[libraries.shim]\nsources = [\"shim/shim.cpp\"]\n",
+    &[
+      (
+        "shim/shim.cpp",
+        "#include <string>\nextern \"C\" long shim_length(const char *text) { return (long)std::string(text).append(\"!\").size(); }\n",
+      ),
+      (
+        "src/main.ds",
+        "extern \"c\" from \"shim\" {\n  f shim_length(text: string): i64\n}\nprint(shim_length(\"duck\"))\n",
+      ),
+    ],
+  );
+  let out = ds(&root, &["run"]);
+  assert_eq!(text(&out.stdout), "5\n", "{}", text(&out.stderr));
+}
+
+/// A library found by pkg-config, here the terminfo library where it's installed.
+#[test]
+fn a_library_found_by_pkg_config() {
+  let there = Command::new("pkg-config")
+    .args(["--exists", "tinfo"])
+    .status()
+    .is_ok_and(|s| s.success());
+  if !there {
+    return;
+  }
+  let dir = tempfile::tempdir().unwrap();
+  let root = project(
+    dir.path(),
+    "[libraries.terminfo]\npkg-config = \"tinfo\"\n",
+    &[(
+      "src/main.ds",
+      "extern \"c\" from \"terminfo\" {\n  f curses_version(): string\n}\nprint(curses_version().split(\" \")[0])\n",
+    )],
+  );
+  let out = ds(&root, &["run"]);
+  assert_eq!(text(&out.stdout), "ncurses\n", "{}", text(&out.stderr));
+}
+
+/// What can't be linked is said naming the library, before the link.
+#[test]
+fn what_cant_be_linked_names_the_library() {
+  let dir = tempfile::tempdir().unwrap();
+  let main = |library: &str| {
+    format!("extern \"c\" from \"{library}\" {{\n  f nothing(): i32\n}}\nprint(nothing())\n")
+  };
+  let cases = [
+    (
+      "[libraries.gone]\nlib = \"no_such_library_anywhere\"\n",
+      "gone",
+      "library `gone`: `lib = \"no_such_library_anywhere\"` isn't found: there's no libno_such_library_anywhere.so or libno_such_library_anywhere.a or where",
+    ),
+    (
+      "[libraries.qt]\npkg-config = \"NoSuchPackageAnywhere\"\n",
+      "qt",
+      "library `qt`: pkg-config doesn't know `NoSuchPackageAnywhere`",
+    ),
+    (
+      "[libraries.broken]\nsources = [\"broken.c\"]\n",
+      "broken",
+      "broken.c doesn't compile",
+    ),
+    (
+      "[libraries.prebuilt]\nobjects = [\"vendor/libprebuilt.a\"]\n",
+      "prebuilt",
+      "library `prebuilt`: there's no object",
+    ),
+    (
+      "[libraries.typo]\nlibs = \"typo\"\n",
+      "typo",
+      "[libraries.typo]: there's no `libs` in a library's table",
+    ),
+  ];
+  for (i, (libraries, library, said)) in cases.iter().enumerate() {
+    let case = dir.path().join(i.to_string());
+    let root = project(
+      &case,
+      libraries,
+      &[
+        ("src/main.ds", &main(library)),
+        ("broken.c", "int nothing(void) { return }\n"),
+      ],
+    );
+    let out = ds(&root, &["run"]);
+    assert!(!out.status.success(), "{}", library);
+    let stderr = text(&out.stderr);
+    assert!(stderr.contains(said), "{}: {}", library, stderr);
+    assert!(!stderr.contains("panicked"), "{}", stderr);
+  }
+}
+
+/// A library that isn't described is the program's mistake, where it's named; a lone file
+/// has none to name.
+#[test]
+fn a_library_that_isnt_described() {
+  let dir = tempfile::tempdir().unwrap();
+  let main = "extern \"c\" from \"moofile\" {\n  f moo_count(): i64\n}\nprint(moo_count())\n";
+  let root = project(dir.path(), "", &[("src/main.ds", main)]);
+  let out = ds(&root, &["run"]);
+  let stderr = text(&out.stderr);
+  assert!(
+    stderr.contains("error[ffi::unknown_library]: there's no library `moofile`"),
+    "{}",
+    stderr
+  );
+  assert!(stderr.contains("not in the `[libraries]` of"), "{}", stderr);
+
+  std::fs::write(dir.path().join("lone.ds"), main).unwrap();
+  let out = ds(dir.path(), &["run", "lone.ds", "--target", "llvm"]);
+  let stderr = text(&out.stderr);
+  assert!(
+    stderr.contains("a file without a duckstruct.toml has no libraries"),
+    "{}",
+    stderr
+  );
+}

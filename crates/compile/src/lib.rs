@@ -1,6 +1,7 @@
 mod cache;
 pub mod deps;
 mod fingerprint;
+mod libraries;
 #[cfg(feature = "llvm")]
 mod link;
 pub mod manifest;
@@ -282,6 +283,9 @@ struct Build {
   source: String,
   /// The modules' files it read, and what was in them.
   modules: Vec<(std::path::PathBuf, String)>,
+  /// The files of the C libraries it linked: their sources, the headers those include,
+  /// and their objects.
+  library_files: Vec<std::path::PathBuf>,
   /// Its warnings, rendered.
   warnings: String,
 }
@@ -729,6 +733,14 @@ impl Compiler {
         .iter()
         .map(|(p, t)| (p.as_path(), t.as_bytes())),
     );
+    let mut library_files = Vec::new();
+    for path in &build.library_files {
+      match std::fs::read(path) {
+        Ok(text) => library_files.push((path.as_path(), text)),
+        Err(_) => return Ok(build.built),
+      }
+    }
+    read.extend(library_files.iter().map(|(p, t)| (*p, t.as_slice())));
     let wrote: Vec<&Path> = build.wrote.iter().map(|p| p.as_path()).collect();
     builds.record(&read, &wrote, &build.built, &build.warnings);
     Ok(build.built)
@@ -793,10 +805,19 @@ impl Compiler {
       modules::load_modules(&entry_path, project_root.as_deref(), &ast, std_backend)?;
     let deps = Built::new(deps, self);
     let label = entry_path.to_string_lossy();
-    let tycheck = Built::new(
-      modules::check_linked(ast, &label, &imports, &deps, std_backend, tests),
-      self,
-    );
+    // The C libraries its `extern` blocks name, linked natively.
+    #[cfg(feature = "llvm")]
+    let program_libraries: Vec<String> =
+      libraries::named(&ast).into_iter().map(|(n, _)| n).collect();
+    let unknown_libraries = match std_backend {
+      duckstruct_std::Backend::Llvm => libraries::unknown(&ast, project_root.as_deref())?,
+      duckstruct_std::Backend::Js => Vec::new(),
+    };
+    let mut checked = modules::check_linked(ast, &label, &imports, &deps, std_backend, tests);
+    for d in unknown_libraries {
+      checked.diagnostics.push(d);
+    }
+    let tycheck = Built::new(checked, self);
     if tycheck.diagnostics.has_errors() {
       return Err(format_tycheck_errors_with(
         &source,
@@ -828,11 +849,14 @@ impl Compiler {
         )
       })
       .collect();
-    let build = |built: std::path::PathBuf, wrote: Vec<std::path::PathBuf>| Build {
+    let build = |built: std::path::PathBuf,
+                 wrote: Vec<std::path::PathBuf>,
+                 library_files: Vec<std::path::PathBuf>| Build {
       built,
       wrote,
       source: read,
       modules,
+      library_files,
       warnings,
     };
     let global_external_fns = duckstruct_std::external_functions_for_backend(std_backend);
@@ -842,7 +866,7 @@ impl Compiler {
         std::fs::write(&output_path, js_program(&tycheck, &global_external_fns))
           .map_err(|err| format!("Failed to write to file: {}", err))?;
         wrote(&output_path);
-        Ok(build(output_path.clone(), vec![output_path]))
+        Ok(build(output_path.clone(), vec![output_path], Vec::new()))
       }
       #[cfg(not(feature = "llvm"))]
       TargetLang::Llvm => Err(
@@ -867,15 +891,41 @@ impl Compiler {
         wrote(&output_path);
         wrote(&obj_path);
         let Some(name) = output.executable else {
-          return Ok(build(obj_path.clone(), vec![output_path, obj_path]));
+          return Ok(build(
+            obj_path.clone(),
+            vec![output_path, obj_path],
+            Vec::new(),
+          ));
         };
         let exe_path = output_path.with_file_name(name);
         let modules: Vec<&str> = deps.iter().map(|m| m.name.as_str()).collect();
-        link::link_executable(&obj_path, &exe_path, &modules, &needs)?;
+        // Its own, and those of its modules' files, each with the folder of the package
+        // it's part of.
+        let mut named_libraries = vec![(project_root.clone(), program_libraries)];
+        let graph = project_root
+          .as_deref()
+          .and_then(|root| deps::graph(root).ok());
+        for m in deps.iter().filter(|m| m.file.uri.is_some()) {
+          let path = std::path::Path::new(&m.file.path);
+          let package = graph
+            .as_ref()
+            .and_then(|g| g.package_of(path))
+            .map(Path::to_path_buf)
+            .or_else(|| project_root.clone());
+          let names = libraries::named(&m.syntax)
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
+          named_libraries.push((package, names));
+        }
+        let foreign = libraries::used(&named_libraries)?;
+        let library_files =
+          link::link_executable(&obj_path, &exe_path, &modules, &needs, &foreign)?;
         wrote(&exe_path);
         Ok(build(
           exe_path.clone(),
           vec![output_path, obj_path, exe_path],
+          library_files,
         ))
       }
     }

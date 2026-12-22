@@ -218,4 +218,9 @@ optimize = "full"
 [dependencies]
 shapes = { path = "../shapes" }
 text = { git = "https://github.com/someone/text.git", version = "1.2" }
+
+# LLVM-only: C libraries an `extern "c" from "..."` block names (see Calling C)
+[libraries.moofile]
+sources = ["vendor/moofile.c"]
+include = ["vendor"]
 ```

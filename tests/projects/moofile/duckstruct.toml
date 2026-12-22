@@ -1,0 +1,10 @@
+entrypoint = "src/main.ds"
+
+[target]
+backend = "llvm"
+
+# A document store in C, built from its source with the program.
+[libraries.moofile]
+sources = ["moofile/moofile.c"]
+include = ["moofile"]
+defines = ["MOO_MAX_KEY=64"]

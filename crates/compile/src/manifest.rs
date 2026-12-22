@@ -128,6 +128,9 @@ pub struct Manifest {
   /// Optional `[dependencies]`, read by [`crate::deps::dependencies`].
   #[serde(default)]
   pub dependencies: Option<toml::Value>,
+  /// Optional `[libraries]`, read by `libraries::tables`.
+  #[serde(default)]
+  pub libraries: Option<toml::Value>,
 }
 
 impl Manifest {
