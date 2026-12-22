@@ -21,18 +21,22 @@ use super::Kind;
 pub const RUNTIME_C: &str = include_str!("map.c");
 
 /// Its functions: a program that uses one needs it.
-pub(crate) const FUNCTIONS: [&str; 14] = [
+pub(crate) const FUNCTIONS: [&str; 18] = [
   "ds_map_length",
   "ds_map_find",
+  "ds_map_find_hashed",
   "ds_map_value",
   "ds_map_set",
+  "ds_map_set_at",
   "ds_map_remove",
   "ds_map_emptied",
+  "ds_map_emptied_at",
   "ds_map_list",
   "ds_map_equal",
   "ds_map_clear",
   "ds_map_hash_text",
   "ds_map_hash_number",
+  "ds_map_hash_int",
   "ds_map_hash_both",
   "ds_map_same_number",
   "ds_map_copy",
@@ -65,13 +69,22 @@ impl<'ctx> Rc<'_, 'ctx> {
       e(b.build_store(slot, *v))?;
       Ok(slot.into())
     };
-    let (_, value) = self.parts_of(kind)?;
+    let (key, value) = self.parts_of(kind)?;
     match op {
       MapOp::Len => unreachable!("above"),
       MapOp::Find => {
         let key = at(&args[0])?;
         let args = [map.into(), types.into(), key];
         self.map_call(b, "ds_map_find", i64_t.into(), &args)
+      }
+      MapOp::Hash => {
+        let at = at(&args[0])?;
+        self.result(b, self.hash_at(key)?, &[at])
+      }
+      MapOp::FindHashed => {
+        let key = at(&args[0])?;
+        let args = [map.into(), types.into(), key, args[1].into()];
+        self.map_call(b, "ds_map_find_hashed", i64_t.into(), &args)
       }
       MapOp::ValueAt => {
         let args = [map.into(), types.into(), args[0].into()];
@@ -83,6 +96,16 @@ impl<'ctx> Rc<'_, 'ctx> {
         let (key, value) = (at(&args[0])?, at(&args[1])?);
         let args = [map.into(), types.into(), key, value];
         self.map_call(b, "ds_map_set", ptr_t.into(), &args)
+      }
+      MapOp::SetAt => {
+        let (key, value) = (at(&args[0])?, at(&args[1])?);
+        let (hash, place) = (args[2].into(), args[3].into());
+        let args = [map.into(), types.into(), key, value, hash, place];
+        self.map_call(b, "ds_map_set_at", ptr_t.into(), &args)
+      }
+      MapOp::EmptiedAt => {
+        let args = [map.into(), types.into(), args[0].into()];
+        self.map_call(b, "ds_map_emptied_at", ptr_t.into(), &args)
       }
       MapOp::Remove | MapOp::Emptied => {
         let name = match op {
@@ -423,18 +446,19 @@ impl<'ctx> Rc<'_, 'ctx> {
         let v = self.load_at(b, f, 0, kind)?;
         let hash = match kind {
           Kind::Number => self.map_call(b, "ds_map_hash_number", i64_t.into(), &[v.into()])?,
-          // Another type of number: hashed as the f64 it's nearest (equal keys, equal
-          // hashes; keys that differ only past an f64's precision share one).
-          Kind::Num(t) => {
+          // Another type of float: hashed as the f64 it is.
+          Kind::Num(t) if t.is_float() => {
             let f64_t = self.context.f64_type();
-            let n = if t.is_float() {
-              e(b.build_float_ext(v.into_float_value(), f64_t, "n"))?
-            } else if t.is_signed() {
-              e(b.build_signed_int_to_float(v.into_int_value(), f64_t, "n"))?
-            } else {
-              e(b.build_unsigned_int_to_float(v.into_int_value(), f64_t, "n"))?
-            };
+            let n = e(b.build_float_ext(v.into_float_value(), f64_t, "n"))?;
             self.map_call(b, "ds_map_hash_number", i64_t.into(), &[n.into()])?
+          }
+          Kind::Num(t) => {
+            let n = if t.is_signed() {
+              e(b.build_int_s_extend(v.into_int_value(), i64_t, "n"))?
+            } else {
+              e(b.build_int_z_extend(v.into_int_value(), i64_t, "n"))?
+            };
+            self.map_call(b, "ds_map_hash_int", i64_t.into(), &[n.into()])?
           }
           Kind::Str | Kind::Bytes => {
             self.map_call(b, "ds_map_hash_text", i64_t.into(), &[v.into()])?

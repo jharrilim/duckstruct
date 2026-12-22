@@ -125,6 +125,9 @@ uint64_t ds_map_hash_text(const char *text) {
   return siphash((const unsigned char *)text, (uint64_t)((const int64_t *)(text - HEADER))[1]);
 }
 
+// An integer, as wide as any: hashed as it is, as an f64 can't tell large neighbours apart.
+uint64_t ds_map_hash_int(uint64_t n) { return siphash((const unsigned char *)&n, 8); }
+
 uint64_t ds_map_hash_number(double n) {
   if (n == 0) n = 0;  // `-0` is the key `0`.
   uint64_t w;
@@ -215,14 +218,18 @@ int64_t ds_map_find(char *m, const Types *t, const void *key) {
   return live(m) == 0 ? -1 : find(m, t, t->hash(key), key, NULL);
 }
 
+// The same, with the key's hash given.
+int64_t ds_map_find_hashed(char *m, const Types *t, const void *key, uint64_t hash) {
+  return live(m) == 0 ? -1 : find(m, t, hash, key, NULL);
+}
+
 // The value of the entry at `i`.
 void *ds_map_value(char *m, const Types *t, int64_t i) { return value_of(entry(m, t, i), t); }
 
-// `m` with `value` at `key`. Takes all three.
-char *ds_map_set(char *m, const Types *t, const void *key, const void *value) {
-  uint64_t hash = t->hash(key);
-  if (shared(m)) m = rebuilt(m, t, live(m) + 1);
-  int64_t i = find(m, t, hash, key, NULL);
+// `m`, which nothing else holds, with `value` at `key`, whose entry is at `i` (-1 if it has
+// none). Takes all three.
+static char *put(char *m, const Types *t, const void *key, const void *value, uint64_t hash,
+                 int64_t i) {
   if (i >= 0) {
     char *e = entry(m, t, i);
     if (t->drop_key != NULL) t->drop_key(key);
@@ -247,6 +254,24 @@ char *ds_map_set(char *m, const Types *t, const void *key, const void *value) {
   return m;
 }
 
+// `m` with `value` at `key`. Takes all three.
+char *ds_map_set(char *m, const Types *t, const void *key, const void *value) {
+  uint64_t hash = t->hash(key);
+  if (shared(m)) m = rebuilt(m, t, live(m) + 1);
+  return put(m, t, key, value, hash, find(m, t, hash, key, NULL));
+}
+
+// The same, with the key's hash, and where it was found in `m`, or -1.
+char *ds_map_set_at(char *m, const Types *t, const void *key, const void *value, uint64_t hash,
+                    int64_t i) {
+  if (shared(m)) {
+    m = rebuilt(m, t, live(m) + 1);
+    // The copy has no gaps, so its entries may be in other places.
+    if (i >= 0) i = find(m, t, hash, key, NULL);
+  }
+  return put(m, t, key, value, hash, i);
+}
+
 // `m` without `key`, which is only read. Takes `m`.
 char *ds_map_remove(char *m, const Types *t, const void *key) {
   if (live(m) == 0) return m;
@@ -264,17 +289,22 @@ char *ds_map_remove(char *m, const Types *t, const void *key) {
   return m;
 }
 
-// `m` without its hold on the value at `key`, which is set before anything looks at it.
-// Takes `m`. Where others hold `m`, the value is theirs too, so nothing changes.
-char *ds_map_emptied(char *m, const Types *t, const void *key) {
-  if (live(m) == 0 || shared(m) || t->drop_value == NULL) return m;
-  int64_t i = find(m, t, t->hash(key), key, NULL);
-  if (i < 0) return m;
+// `m` without its hold on the value of the entry at `i` (none if it's -1), which is set before
+// anything looks at it. Every entry stays where it is. Takes `m`. Where others hold `m`, the
+// value is theirs too, so nothing changes.
+char *ds_map_emptied_at(char *m, const Types *t, int64_t i) {
+  if (i < 0 || shared(m) || t->drop_value == NULL) return m;
   char *e = entry(m, t, i);
   if ((*word(e) & STATE) == EMPTIED) return m;
   *word(e) |= EMPTIED;
   t->drop_value(value_of(e, t));
   return m;
+}
+
+// The same, of the entry of `key`.
+char *ds_map_emptied(char *m, const Types *t, const void *key) {
+  if (live(m) == 0 || shared(m) || t->drop_value == NULL) return m;
+  return ds_map_emptied_at(m, t, find(m, t, t->hash(key), key, NULL));
 }
 
 // A new array's buffer of `m`'s pairs (`what` 0), keys (1) or values (2), in order: null

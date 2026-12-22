@@ -279,31 +279,6 @@ struct Emitter<'a, 'ctx> {
   source_names: &'a HashMap<String, String>,
 }
 
-/// Blocks reachable from the entry, each after every block that dominates it (reverse
-/// postorder), so definitions are emitted before their uses.
-fn reverse_postorder(func: &Function) -> Vec<BlockId> {
-  let mut seen = vec![false; func.blocks.len()];
-  let mut order = Vec::new();
-  // Iterative DFS: (block, next successor to visit).
-  let mut stack = vec![(BlockId(0), 0usize)];
-  seen[0] = true;
-  while let Some((block, i)) = stack.pop() {
-    let targets = func.block(block).term.targets();
-    if let Some(t) = targets.get(i) {
-      stack.push((block, i + 1));
-      let next = t.block;
-      if !seen[next.0 as usize] {
-        seen[next.0 as usize] = true;
-        stack.push((next, 0));
-      }
-    } else {
-      order.push(block);
-    }
-  }
-  order.reverse();
-  order
-}
-
 impl<'ctx> Emitter<'_, 'ctx> {
   fn function(
     &self,
@@ -313,7 +288,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
   ) -> Result<(), String> {
     let context = self.context;
     let builder = self.builder;
-    let order = reverse_postorder(func);
+    let order = func.reverse_postorder();
     // Where it's written, for debug info: its body's place, or the first of its code's.
     let described = self.debug.and_then(|debug| {
       let at = func
@@ -2017,7 +1992,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let rest: Vec<_> = args[1..].iter().map(value).collect();
         // `[:]` has the kind of what it becomes.
         let kind = match (op, func.kind(args[0])) {
-          (crate::llvm::mir::MapOp::Set, _) => dest_kind()?,
+          (crate::llvm::mir::MapOp::Set | crate::llvm::mir::MapOp::SetAt, _) => dest_kind()?,
           (_, kind) => kind,
         };
         Some(self.rc().map_op(builder, *op, kind, map, &rest)?)
