@@ -114,6 +114,7 @@ export default defineConfig({
 						'docs/reference/file',
 						'docs/reference/flags',
 						'docs/reference/hex',
+						'docs/reference/html',
 						'docs/reference/json',
 						'docs/reference/log',
 						'docs/reference/math',
