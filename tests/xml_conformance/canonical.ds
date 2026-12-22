@@ -7,9 +7,7 @@ use xml::{ Document, Element, Node }
 use json::{ Json }
 use hex
 
-// A case's bytes, given one of two ways, whichever its backend reads in linear time: `hex`
-// for a native run, `text` (each character a byte, U+0000 to U+00FF) for JavaScript.
-struct Case { id: string, hex: string, text: string }
+struct Case { id: string, data: string }
 struct Cases { cases: [Case] }
 
 f escaped(s: string): string =
@@ -43,11 +41,7 @@ let input = match Cases::decode(CASES_JSON) {
 }
 
 for c in input.cases {
-  let data = if c.hex.length() > 0 {
-    match hex::decode(c.hex) { Result::Ok { value } => value, Result::Err { error } => "".to_bytes() }
-  } else {
-    (for ch in c.text.chars() |[]| |acc| acc.push(ch.code())).to_bytes()
-  }
+  let data = match hex::decode(c.data) { Result::Ok { value } => value, Result::Err { error } => "".to_bytes() }
   match xml::parse(data) {
     Result::Ok { value } => {
       print(c.id + "\tok\t" + json::stringify(Json::String { value: canonical(value) }))

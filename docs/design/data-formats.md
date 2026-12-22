@@ -258,9 +258,10 @@ lists grow across calls. A map's `set` doesn't copy, so reading is linear on bot
 40,000 children, references or attributes are read in under a second, and the W3C suite's
 largest document (200 KB, Japanese) in 1.4 s natively.
 
-Two names the module first used, `__read` and `__width`, are names the prelude has. That made
-every struct look missing inside them, with no sign why. They're `__read_document` and
-`__char_width` now.
+Two names the module first used, `__read` and `__width`, are names the prelude has. Then a
+module's own item of a prelude item's name replaced the prelude's, and made every struct look
+missing inside it. #156 fixed that, so a module's helper is its own, but these keep the
+clearer names `__read_document` and `__char_width`.
 
 ## Tests
 

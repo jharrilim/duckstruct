@@ -127,13 +127,7 @@ def expected_canonical(test):
 
 def run(ds, target, chosen, work):
     """Each case's outcome on `target`: ("ok", canonical form) or ("error", message)."""
-    # Hex for a native run and Latin-1 text for JavaScript: each backend has a way of
-    # turning text into bytes that's slow on large cases (see canonical.ds).
-    def given(data):
-        if target == "llvm":
-            return {"hex": data.hex(), "text": ""}
-        return {"hex": "", "text": data.decode("latin-1")}
-    payload = {"cases": [{"id": t["ID"], **given(open(t["file"], "rb").read())} for t in chosen]}
+    payload = {"cases": [{"id": t["ID"], "data": open(t["file"], "rb").read().hex()} for t in chosen]}
     literal = json.dumps(json.dumps(payload)).replace("$", "\\$")
     source = open(PROGRAM).read().replace("CASES_JSON", literal)
     program = os.path.join(work, f"conformance_{target}.ds")

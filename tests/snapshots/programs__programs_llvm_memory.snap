@@ -280,5 +280,5 @@ with_let: live=0 allocations=52 bytes=1701
 with_let_async: live=0 allocations=127 bytes=6316
 within: live=0 allocations=597 bytes=24352
 within_http: live=0 allocations=1378 bytes=103121
-xml: live=0 allocations=1014143 bytes=66835890
+xml: live=0 allocations=1013783 bytes=66646026
 yaml: live=0 allocations=14924 bytes=741575
