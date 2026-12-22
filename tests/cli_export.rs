@@ -329,7 +329,7 @@ fn run_c(dir: &Path, built: &Path, name: &str, c: &str) -> Output {
   std::fs::write(&source, c).unwrap();
   let program = dir.join(name);
   let compiled = Command::new("cc")
-    .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-I"])
+    .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-I"])
     .arg(built)
     .arg(&source)
     .arg("-L")
@@ -587,6 +587,111 @@ fn bytes_cross_an_export() {
   assert!(
     text(&out.stderr)
       .contains("C gave `blob_sum` NULL for its parameter `data`, with a length that isn't 0"),
+    "{}",
+    text(&out.stderr)
+  );
+}
+
+/// A library C calls from several threads at once (docs/design/ffi.md, exports from
+/// threads).
+const THREADS_DS: &str = r#"extern "c" {
+  type Again = f(n: i32): i32
+}
+
+struct Tally { name: string, words: [string] }
+
+export type tally = Tally
+
+// Shared by every call, from whichever thread: its count changes as each reads it.
+let greeting = "hello, "
+let counter = Buffer::filled(0i64, 1)
+
+export f tally_new(name: string): Tally = Tally { name: greeting + name, words: [] }
+
+export f tally_add(t: Tally, word: string): Tally = Tally { name: t.name, words: t.words.push(word) }
+
+export f tally_count(t: Tally): i32 = t.words.length()
+
+export f tally_name(t: Tally): string = t.name
+
+export f tally_bump(): i64 {
+  let now = match counter.get(0) {
+    Option::Some { value } => value + 1,
+    Option::None => 0,
+  }
+  counter.set(0, now)
+  now
+}
+
+export f tally_total(): i64 = match counter.get(0) {
+  Option::Some { value } => value,
+  Option::None => -1,
+}
+
+// C called back, which may call the library again on this thread.
+export f tally_again(again: Again, n: i32): i32 = unsafe { again.call(n) } + 1
+"#;
+
+const THREADS_C: &str = r#"#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "store.h"
+
+enum { THREADS = 8, ROUNDS = 2000 };
+
+static int32_t again(int32_t n) { return (int32_t)tally_bump() * 0 + n; }
+
+static void *work(void *arg) {
+  (void)arg;
+  long bad = 0;
+  for (int i = 0; i < ROUNDS; i++) {
+    tally *t = tally_new("duck");
+    tally *more = tally_add(t, "quack");
+    char *name = tally_name(more);
+    if (tally_count(more) != 1 || strcmp(name, "hello, duck") != 0) bad++;
+    free(name);
+    tally_free(t);
+    tally_free(more);
+    tally_bump();
+    if (i % 100 == 0 && tally_again(again, 4) != 5) bad++;
+  }
+  return (void *)bad;
+}
+
+int main(void) {
+  pthread_t threads[THREADS];
+  for (int i = 0; i < THREADS; i++) pthread_create(&threads[i], NULL, work, NULL);
+  long bad = 0;
+  for (int i = 0; i < THREADS; i++) {
+    void *got;
+    pthread_join(threads[i], &got);
+    bad += (long)got;
+  }
+  printf("total %lld, wrong %ld\n", (long long)tally_total(), bad);
+  return 0;
+}
+"#;
+
+/// C calls a library from 8 threads at once: making, reading and letting go of handles,
+/// and reading a global string, whose count each read changes. Each also bumps a counter
+/// the library keeps, and now and then calls an export that calls C back, which calls the
+/// library again on that thread. One thread at a time runs the library's code, so no bump
+/// is lost (without the lock, hundreds were, each run), no count is torn, and nothing's
+/// left when it's unloaded.
+#[test]
+fn c_calls_a_library_from_threads() {
+  let dir = tempfile::tempdir().unwrap();
+  let built = built_store(dir.path(), &[("src/main.ds", THREADS_DS)]);
+  let out = run_c(dir.path(), &built, "threads", THREADS_C);
+  assert_eq!(
+    text(&out.stdout),
+    "total 16160, wrong 0\n",
+    "{}",
+    text(&out.stderr)
+  );
+  assert!(
+    text(&out.stderr).contains("ds-memory: live=0 "),
     "{}",
     text(&out.stderr)
   );

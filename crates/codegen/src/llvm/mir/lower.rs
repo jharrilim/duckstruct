@@ -6298,6 +6298,7 @@ impl Lowerer<'_, '_> {
         .iter()
         .map(|c| b.param(raw_kind(*c), None))
         .collect();
+      this.library_lock(&mut b, true);
       let f = this.expr(&mut b, &def, &Scope::new())?;
       // Each parameter's of what C gives: bytes are two (where, and how many), and the
       // result's length is where C's last says.
@@ -6425,6 +6426,7 @@ impl Lowerer<'_, '_> {
           this.export_give(&mut b, v, c, &value_ty, export.ret_handle.as_ref(), &symbol)?
         }
       };
+      this.library_lock(&mut b, false);
       b.ret(back);
       Ok(b.finish())
     })?;
@@ -6747,6 +6749,25 @@ impl Lowerer<'_, '_> {
     }
   }
 
+  /// In a library, the lock an export holds for the whole call, taken (`enter`) or given
+  /// up: C may call from any thread, and one at a time runs the library's code. A program's
+  /// exports (C can't load a program) take none.
+  fn library_lock(&self, b: &mut FunctionBuilder, enter: bool) {
+    if !self.generator.library() {
+      return;
+    }
+    let symbol = if enter {
+      "ds_library_enter"
+    } else {
+      "ds_library_leave"
+    };
+    b.emit_void(Op::Foreign {
+      symbol: symbol.to_string(),
+      args: Vec::new(),
+      ret: hir::CType::Nothing,
+    });
+  }
+
   /// `name_free`, for the exported type `export`: C letting go of a handle it was given.
   /// NULL does nothing, as for `free`.
   pub(super) fn lower_export_free(&mut self, export: &hir::ExportTypeSig) -> Result<(), String> {
@@ -6754,6 +6775,7 @@ impl Lowerer<'_, '_> {
     let name = export.free_name();
     let mut b = FunctionBuilder::new(name.clone(), Kind::Int);
     let raw = b.param(Kind::Int, None);
+    self.library_lock(&mut b, true);
     let zero = b.emit(Kind::Int, Op::Int(0));
     let null = b.emit(Kind::Bool, Op::IntEq(raw, zero));
     let (skip, release, after) = (b.block(), b.block(), b.block());
@@ -6765,6 +6787,7 @@ impl Lowerer<'_, '_> {
     b.jump(after, vec![]);
     b.switch_to(after);
     let zero = b.emit(Kind::Int, Op::Int(0));
+    self.library_lock(&mut b, false);
     b.ret(zero);
     self
       .c_functions

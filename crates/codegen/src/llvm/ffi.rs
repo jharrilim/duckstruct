@@ -33,6 +33,8 @@ pub(super) const FUNCTIONS: &[&str] = &[
   "ds_ffi_bytes_n",
   "ds_ffi_export_bytes",
   "ds_ffi_export_copy",
+  "ds_library_enter",
+  "ds_library_leave",
   "ds_ffi_zeroed",
   "ds_ffi_address",
   "ds_ffi_taken",

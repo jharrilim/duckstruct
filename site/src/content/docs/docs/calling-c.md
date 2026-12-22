@@ -648,8 +648,22 @@ prints its message and ends the process, as it would a program: nothing unwinds 
 Report errors C should handle as values: a status code, with what's made given through an
 [`out`](#out-parameters-of-an-export).
 
-**Threads.** Call a library's exports from one thread at a time. Its values are counted
-without the atomic operations threads would need.
+**Threads.** C can call a library's exports from any thread, at the same time. One thread
+at a time runs the library's code: each export, and each `_free`, holds the library's lock
+until it returns, and a call from another thread waits for it. So the library's values,
+its globals and its tasks need nothing of their own to be safe, and its counts stay as
+cheap as a program's.
+
+- An export can call C that calls back into the library on the same thread: the lock is
+  its already.
+- An export holds the lock through the C functions it calls, so a slow one holds up the
+  other threads' calls. Don't make an export wait for something only another thread's
+  call into the library would do: that call would wait for the lock, and neither would
+  end.
+- An export that awaits runs the library's tasks on the thread that called it; those it
+  started without awaiting carry on in later calls that wait, from whatever thread.
+- A [`thread`](../reference/thread/) the library starts doesn't take the lock: it works on
+  copies, as in a program.
 
 ### Values C holds
 

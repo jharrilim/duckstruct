@@ -386,3 +386,30 @@ void *ds_ffi_handle_message(uint64_t handle, const char *type, const char *funct
   pthread_mutex_unlock(&lock);
   return ds_ffi_block(message, (int64_t)strlen(message));
 }
+
+/* ---- A library's lock (docs/design/ffi.md, exports from threads). ----
+
+   C may call a library's exports from any thread. Its values' counts aren't atomic, and the
+   scheduler and its globals are the process's, so one thread at a time runs its code: each
+   export, and each `_free`, holds this lock for the whole call. It's recursive, since an
+   export may call C, which calls back into another export on the same thread. Taking and
+   giving it up also makes what one thread changed seen by the next. */
+
+static pthread_mutex_t library_lock;
+static pthread_once_t library_lock_made = PTHREAD_ONCE_INIT;
+
+static void make_library_lock(void) {
+  pthread_mutexattr_t attr;
+  pthread_mutexattr_init(&attr);
+  pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+  pthread_mutex_init(&library_lock, &attr);
+  pthread_mutexattr_destroy(&attr);
+}
+
+void ds_library_enter(void) {
+  pthread_once(&library_lock_made, make_library_lock);
+  pthread_mutex_lock(&library_lock);
+}
+
+void ds_library_leave(void) { pthread_mutex_unlock(&library_lock); }
+
