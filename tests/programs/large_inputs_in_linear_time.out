@@ -1,0 +1,7 @@
+hex: 50000 bytes, the last 169
+json: 50000 numbers, the last 8
+chars: 100000 codes, the last 233
+chars: 300000 codes and more
+csv: 30000 rows of 2
+toml: 5001 keys, the first holding 5000 items
+yaml: 5002 keys, sequences of 5000 and 5000 items

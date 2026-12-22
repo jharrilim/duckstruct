@@ -4908,6 +4908,16 @@ impl Lowerer<'_, '_> {
         }
         ("push", [arg]) => {
           let mut x = self.expr(b, arg, scope)?;
+          // A number of the elements' type by the checker's, lowered as another (a
+          // function declaring `i32` whose body gives an `f64`, as `code` does): converted
+          // to the elements' kind, rather than every element to its (in a loop, a copy of
+          // the whole array at each push).
+          if elem.is_some_and(|k| k.is_number()) && b.kind(x).is_number() {
+            let arg_ty = self.generator.tycheck().ty_db.expr(arg).ty();
+            if self.generator.kind_from_ty(&arg_ty) == elem {
+              x = self.checked_number_result(b, x, &arg_ty)?;
+            }
+          }
           let mut recv = recv;
           // Pushing onto `[]` decides the element kind. A value of another kind than the
           // elements' makes them a union of both (or their join, for two kinds of one

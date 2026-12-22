@@ -602,7 +602,10 @@ f __mapping(d: bytes, at: i32, n: i32, anchors: Map<string, Json>, depth: i32): 
       else if next.error != "" { __coll_fail(next.error, next.err, value.anchors) }
       else if !key.scalar && sources.length() == 0 { __coll_fail("a merge key's (`<<`) value must be a mapping, or a sequence of them", key.at, value.anchors) }
       else if !key.scalar {
-        __Coll { fields, items: [], seen: seen.set(key.text, true), merges: sources, merge_at: fields.length(), anchors: value.anchors, at: next.at, done: next.done, error: "", err: 0 }
+        // (Read before `fields` goes on, so it's still the only use of it, and pushes onto
+        // it append in place on JavaScript.)
+        let here_at = fields.length()
+        __Coll { fields, items: [], seen: seen.set(key.text, true), merges: sources, merge_at: here_at, anchors: value.anchors, at: next.at, done: next.done, error: "", err: 0 }
       }
       else {
         __Coll { fields: fields.push(Field { key: key.text, value: value.value }), items: [], seen: seen.set(key.text, true), merges, merge_at, anchors: value.anchors, at: next.at, done: next.done, error: "", err: 0 }

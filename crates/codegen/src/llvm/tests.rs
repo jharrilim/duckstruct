@@ -821,6 +821,34 @@ fn llvm_push_loop_grows_in_place() {
   assert_snapshot!(rows.join("\n"));
 }
 
+#[test]
+fn llvm_push_of_a_number_lowered_as_another_grows_in_place() {
+  // `code` declares an `i32` but its body gives an `f64`: pushed onto an `[i32]`, the
+  // value is converted, not the array (which, in a loop, copied it at every push, twice).
+  // The bytes allocated are linear in the text's length, not quadratic.
+  let bytes = |n: usize| {
+    let source = format!(
+      "f codes(s: string) = for c in s.chars() |[]| |acc| acc.push(c.code()).push(0)\n\
+       print(codes(\"{}\").length())",
+      "a".repeat(n)
+    );
+    let (stdout, counts) = run_program_with_memory_report(&source);
+    assert_eq!(stdout, format!("{}\n", 2 * n));
+    let bytes = counts
+      .split_whitespace()
+      .find_map(|c| c.strip_prefix("bytes="));
+    bytes
+      .expect("a byte count")
+      .parse::<u64>()
+      .expect("a number")
+  };
+  let (small, large) = (bytes(200), bytes(800));
+  assert!(
+    large < 5 * small,
+    "200 characters: {small} bytes; 800: {large}"
+  );
+}
+
 /// How many allocations a program makes shows whether a loop builds what it's over, or
 /// grows what it gives.
 #[test]
