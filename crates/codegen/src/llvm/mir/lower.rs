@@ -2449,6 +2449,13 @@ impl Lowerer<'_, '_> {
           .push((from, v));
         Ok(self.never_value(b))
       }
+      TypedExpr::Foreign {
+        symbol,
+        args,
+        ret,
+        ty,
+        ..
+      } => self.foreign(b, symbol, args, *ret, ty, scope),
       TypedExpr::Closing { body, close, .. } => {
         let outside = self.closings.len();
         self.closings.push((*close, scope.clone()));
@@ -5792,6 +5799,104 @@ impl Lowerer<'_, '_> {
       .reduce(|a, b| self.generator.join_or_union(a, b))
   }
 
+  /// A call into C (docs/design/ffi.md): each parameter as C takes it, and what comes back
+  /// made a Duckstruct value. A string is copied; NULL for one, or text that isn't UTF-8,
+  /// stops the program. NULL for an `Option<string>` is its `None`.
+  fn foreign(
+    &mut self,
+    b: &mut FunctionBuilder,
+    symbol: &str,
+    args: &[(TypedDatabaseIdx, hir::CType)],
+    ret: hir::CType,
+    ty: &Ty,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    use hir::CType;
+    let mut vars = Vec::with_capacity(args.len());
+    for (arg, c) in args {
+      let mut v = self.expr(b, arg, scope)?;
+      // A known value may be of another kind than the parameter's type (a flexible number).
+      let want = match c {
+        CType::Num(t) => Some(Kind::number(*t)),
+        CType::Bool => Some(Kind::Bool),
+        CType::Str => Some(Kind::Str),
+        CType::Bytes => Some(Kind::Bytes),
+        CType::Array(t) => Some(Kind::Array(
+          self.generator.intern_array(Some(Kind::number(*t))),
+        )),
+        _ => None,
+      };
+      if let Some(want) = want.filter(|w| *w != b.kind(v)) {
+        v = self.coerce(b, v, want)?;
+      }
+      vars.push((v, *c));
+    }
+    let call = Op::Foreign {
+      symbol: symbol.to_string(),
+      args: vars,
+      ret,
+    };
+    let address = match ret {
+      CType::Nothing | CType::Str | CType::Bytes | CType::Array(_) => {
+        b.emit_void(call);
+        return Ok(b.emit(Kind::Number, Op::Number(0.0)));
+      }
+      CType::Num(t) => return Ok(b.emit(Kind::number(t), call)),
+      CType::Bool => return Ok(b.emit(Kind::Bool, call)),
+      CType::Text | CType::OptionalText => b.emit(Kind::Int, call),
+    };
+    let zero = b.emit(Kind::Int, Op::Int(0));
+    let null = b.emit(Kind::Bool, Op::IntEq(address, zero));
+    let (absent, present) = (b.block(), b.block());
+    b.branch(null, (absent, vec![]), (present, vec![]));
+    // The text, copied, stopping the program if it isn't UTF-8.
+    let text = |this: &mut Self, b: &mut FunctionBuilder| -> Result<Var, String> {
+      let text = b.emit(Kind::Str, Op::ForeignText(address));
+      let bad = b.emit(Kind::Bool, Op::IsNull(text));
+      let (stop, ok) = (b.block(), b.block());
+      b.branch(bad, (stop, vec![]), (ok, vec![]));
+      b.switch_to(stop);
+      let message = format!("the C function `{}` gave text that isn't UTF-8", symbol);
+      let message = this.fail_message(b, &[Piece::Text(&message)]);
+      b.terminate(super::Terminator::Fail(message));
+      b.switch_to(ok);
+      Ok(text)
+    };
+    if ret == CType::Text {
+      b.switch_to(absent);
+      let message = format!(
+        "the C function `{}` gave NULL where it's declared to give a `string` (declare it `Option<string>` if it can)",
+        symbol
+      );
+      let message = self.fail_message(b, &[Piece::Text(&message)]);
+      b.terminate(super::Terminator::Fail(message));
+      b.switch_to(present);
+      return text(self, b);
+    }
+    let option = self
+      .generator
+      .kind_from_ty(ty)
+      .ok_or_else(|| format!("LLVM backend: `{}` gives a `{}`", symbol, ty.written()))?;
+    let name = option_name(ty).ok_or_else(|| {
+      format!(
+        "LLVM backend: `{}` gives a `{}`, not an `Option`",
+        symbol,
+        ty.written()
+      )
+    })?;
+    let done = b.block();
+    let gives = b.block_param(done, option, None);
+    b.switch_to(present);
+    let copied = text(self, b)?;
+    let some = self.option(b, &name, Some(copied), option)?;
+    b.jump(done, vec![some]);
+    b.switch_to(absent);
+    let none = self.option(b, &name, None, option)?;
+    b.jump(done, vec![none]);
+    b.switch_to(done);
+    Ok(gives)
+  }
+
   /// `Option::Some { value }`, or with no value `Option::None`, as an `Option` (called
   /// `name` here) of kind `option`.
   fn option(
@@ -6774,4 +6879,16 @@ fn holds_any_number(t: &Ty) -> bool {
     Ty::Map(k, v) => holds_any_number(k) || holds_any_number(v),
     _ => false,
   }
+}
+
+/// The name an `Option` type's variants are under (`Option`, or as a module has it), from
+/// its `None`.
+fn option_name(ty: &Ty) -> Option<String> {
+  let Ty::Union(members) = ty else {
+    return None;
+  };
+  members.iter().find_map(|m| match m {
+    Ty::Instance(name, _, _) => name.to_string().strip_suffix("::None").map(str::to_string),
+    _ => None,
+  })
 }

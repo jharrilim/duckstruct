@@ -976,6 +976,17 @@ pub(crate) enum Op {
   Net(NetOp, Vec<Var>),
   /// A `sqlite` module leaf (`llvm::sqlite`).
   Sqlite(SqliteOp, Vec<Var>),
+  /// A call of the C function `symbol` (docs/design/ffi.md), each argument crossing as its
+  /// `CType` says; it only reads them. Gives a number or a boolean as its kind, a pointer
+  /// as an integer (`Text`, `OptionalText`), or nothing.
+  Foreign {
+    symbol: String,
+    args: Vec<(Var, hir::CType)>,
+    ret: hir::CType,
+  },
+  /// The NUL-terminated text at an address C gave (an integer, not 0), copied into a new
+  /// string; a null string when it isn't UTF-8 (`llvm::ffi`).
+  ForeignText(Var),
   /// A `crypto` module leaf (`llvm::crypto`).
   Crypto(CryptoOp, Vec<Var>),
   Compress(CompressOp, Vec<Var>),
@@ -1141,6 +1152,7 @@ impl Op {
       | Op::Adopt(v)
       | Op::AwaitBlocking(v)
       | Op::ReadFileAsync(v)
+      | Op::ForeignText(v)
       | Op::IsNull(v)
       | Op::FileErrorKind { path: v, .. } => vec![*v],
       Op::Arith(_, a, b)
@@ -1176,6 +1188,7 @@ impl Op {
       | Op::Sqlite(_, args)
       | Op::Crypto(_, args)
       | Op::Compress(_, args) => args.clone(),
+      Op::Foreign { args, .. } => args.iter().map(|(v, _)| *v).collect(),
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }
       | Op::MakeArray { elems: vs, .. } => vs.clone(),

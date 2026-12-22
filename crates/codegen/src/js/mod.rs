@@ -2392,6 +2392,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
         );
         self.iife(self.awaits(expr_idx), "__ds_iter", &loop_body, &iter_e)
       }
+      // A program with an `extern` block isn't compiled to JavaScript (`ffi::native_only`).
+      TypedExpr::Foreign { symbol, .. } => format!(
+        "(() => {{ throw new Error({:?}); }})()",
+        format!("`{}` is a C function, which JavaScript can't call", symbol)
+      ),
       TypedExpr::Closing { body, close, .. } => {
         let depth = self.closing_depth.get();
         self.closing_depth.set(depth + 1);

@@ -1114,6 +1114,68 @@ fn list_pattern(
   }
 }
 
+/// `extern "c" { ... }`, or `extern "c" from "library" { ... }`: foreign functions, one a
+/// line (or `;` between them), each `f name(params): Type`, perhaps `= "symbol"`.
+pub(super) fn extern_block(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  p.bump();
+  p.expect(TokenKind::String);
+  p.bump();
+  if p.source.at_extern_from() {
+    let from = p.start();
+    p.bump();
+    p.bump();
+    from.complete(p, SyntaxKind::ExternFrom);
+  }
+  p.expect(TokenKind::LeftBrace);
+  p.bump();
+  loop {
+    match p.peek() {
+      Some(TokenKind::RightBrace) => {
+        p.bump();
+        break;
+      }
+      None => {
+        p.expected(TokenKind::RightBrace);
+        break;
+      }
+      Some(TokenKind::Function) => {
+        extern_function(p);
+        if p.at(TokenKind::Semicolon) {
+          p.bump();
+        }
+      }
+      _ => {
+        p.expected_kinds_extend(&[TokenKind::Function, TokenKind::RightBrace]);
+        if !list_item_progressed(p, TokenKind::RightBrace, |p| p.error()) {
+          break;
+        }
+      }
+    }
+  }
+  m.complete(p, SyntaxKind::ExternBlock)
+}
+
+/// `f name(params): Type`, perhaps `= "symbol"`, in an `extern` block: no body.
+fn extern_function(p: &mut Parser) {
+  let m = p.start();
+  p.bump();
+  p.expect(TokenKind::Identifier);
+  p.bump();
+  parameter_list(p);
+  if p.at(TokenKind::Colon) {
+    type_annotation(p);
+  }
+  if p.at(TokenKind::Equals) {
+    let symbol = p.start();
+    p.bump();
+    p.expect(TokenKind::String);
+    p.bump();
+    symbol.complete(p, SyntaxKind::ExternSymbol);
+  }
+  m.complete(p, SyntaxKind::ExternFunction);
+}
+
 pub(super) fn function_definition(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
   if p.at(TokenKind::Pub) {

@@ -1,0 +1,15 @@
+// skip-js: C functions need a native build
+// A C function declared to give a `string` that gives NULL stops the program.
+extern "c" {
+  f setenv(name: string, value: string, overwrite: i32): i32
+  f getenv(name: string): string
+}
+struct Input { set: string, name: string }
+let input = match Input::decode("{\"set\": \"DUCKSTRUCT_FFI_SET\", \"name\": \"DUCKSTRUCT_SURELY_NOT_SET\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { set: "", name: "" },
+}
+setenv(input.set, "set", 1)
+print(getenv(input.set))
+print(getenv(input.name))
+print("after")

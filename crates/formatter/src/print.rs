@@ -141,6 +141,7 @@ impl Statement {
         | SyntaxKind::StructStatement
         | SyntaxKind::EnumStatement
         | SyntaxKind::TraitStatement
+        | SyntaxKind::ExternBlock
         | SyntaxKind::ImplStatement
         | SyntaxKind::GuardStatement
         | SyntaxKind::LetElseStatement
@@ -156,6 +157,7 @@ impl Statement {
       SyntaxKind::StructStatement
       | SyntaxKind::EnumStatement
       | SyntaxKind::TraitStatement
+      | SyntaxKind::ExternBlock
       | SyntaxKind::ImplStatement
       | SyntaxKind::GuardStatement
       | SyntaxKind::NamedFunction
@@ -296,13 +298,17 @@ impl Printer<'_> {
       LetStatement | LetElseStatement => self.let_statement(node),
       GuardStatement | TestStatement => self.joined(node, " "),
       StructStatement | EnumStatement | EnumVariant => self.declaration(node),
-      TraitStatement => self.trait_statement(node),
+      // An `extern` block's functions are laid out as a trait's methods are.
+      TraitStatement | ExternBlock => self.trait_statement(node),
+      // `from "lib"`
+      ExternFrom => self.joined(node, " "),
       ImplStatement => self.impl_statement(node),
       NamedFunction
       | NamedFunctionExpression
       | AnonymousFunction
       | AnonymousFunctionExpression
       | TraitMethodSignature
+      | ExternFunction
       | FunctionType => self.function(node),
 
       // Lists
@@ -635,6 +641,10 @@ impl Printer<'_> {
         }
         SyntaxElement::Token(word) if word.kind() == SyntaxKind::Pub => {
           docs.extend([self.token(word), text(" ")]);
+        }
+        // ` = "symbol"`
+        SyntaxElement::Node(symbol) if symbol.kind() == SyntaxKind::ExternSymbol => {
+          docs.extend([text(" "), self.joined(symbol, " ")]);
         }
         // The parameters go on lines of their own before the result's type does.
         SyntaxElement::Node(result) if result.kind() == SyntaxKind::TypeAnnotation => {

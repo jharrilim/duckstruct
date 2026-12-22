@@ -590,6 +590,7 @@ struct Use {
 /// `root`'s statements, lowered, and its `use`s. With `keep`, only the statements other
 /// than `use`s it says to (in order).
 fn lower_items(db: &mut Database, root: ast::Root, keep: Option<&[bool]>) -> (Vec<Stmt>, Vec<Use>) {
+  db.check_foreign_names(&root);
   let mut stmts = Vec::new();
   let mut uses = Vec::new();
   // When they're what's run, after everything they can use.
@@ -1075,7 +1076,7 @@ impl Renamer<'_> {
       | Expr::Bytes { .. }
       | Expr::Boolean { .. }
       | Expr::Missing => {}
-      Expr::BadPattern { .. } => {}
+      Expr::BadPattern { .. } | Expr::Foreign { .. } => {}
       Expr::Block { stmts, .. } => {
         // Functions and types are known throughout their block; a `let` after its value.
         let hoisted: FxHashSet<String> = stmts

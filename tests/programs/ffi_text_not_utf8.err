@@ -1,0 +1,1 @@
+the C function `strdup` gave text that isn't UTF-8

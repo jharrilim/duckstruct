@@ -1,0 +1,33 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "extern \"c\" from \"moofile\" {\n  f moofile_version(): string\n}"
+---
+Root@0..59
+  ExternBlock@0..59
+    Identifier@0..6 "extern"
+    Whitespace@6..7 " "
+    String@7..10 "\"c\""
+    Whitespace@10..11 " "
+    ExternFrom@11..26
+      Identifier@11..15 "from"
+      Whitespace@15..16 " "
+      String@16..25 "\"moofile\""
+      Whitespace@25..26 " "
+    LeftBrace@26..27 "{"
+    Whitespace@27..30 "\n  "
+    ExternFunction@30..58
+      Function@30..31 "f"
+      Whitespace@31..32 " "
+      Identifier@32..47 "moofile_version"
+      ArgumentList@47..49
+        LeftParenthesis@47..48 "("
+        RightParenthesis@48..49 ")"
+      TypeAnnotation@49..58
+        Colon@49..50 ":"
+        Whitespace@50..51 " "
+        NamedType@51..58
+          Identifier@51..57 "string"
+          Whitespace@57..58 "\n"
+    RightBrace@58..59 "}"

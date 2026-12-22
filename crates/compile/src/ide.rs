@@ -697,6 +697,23 @@ mod tests {
   }
 
   #[test]
+  fn ide_hover_and_goto_a_c_function() {
+    let dir = tempdir().unwrap();
+    let main_ds = dir.path().join("main.ds");
+    let src = "extern \"c\" {\n  f strlen(s: string): u64\n}\nstrlen(\"duck\")\n";
+    fs::write(&main_ds, src).unwrap();
+    let r = ide_query_at_position(src, &main_ds, None, 3, 0);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert_eq!(
+      r.hover.as_deref(),
+      Some("**main**\n\n```duckstruct\nf strlen(s: string): u64\n```")
+    );
+    let def = r.definition.expect("goto strlen");
+    assert!(def.uri.contains("main.ds"));
+    assert_eq!(def.range.start.line, 1);
+  }
+
+  #[test]
   fn ide_goto_cross_file_pub_use() {
     let dir = tempdir().unwrap();
     let main_ds = dir.path().join("main.ds");

@@ -30,6 +30,14 @@ pub enum TypeExpr {
 }
 
 impl TypeExpr {
+  /// Where it's written, for a named type (others don't keep theirs).
+  pub fn span(&self) -> Option<TextRange> {
+    match self {
+      TypeExpr::Named { span, .. } => Some(*span),
+      _ => None,
+    }
+  }
+
   pub(crate) fn lower(ast: Option<ast::ty::TypeExpr>) -> Self {
     use ast::ty::TypeExpr as A;
     match ast {

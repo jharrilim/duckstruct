@@ -1,8 +1,8 @@
 use crate::ty::{StructField, TypeExpr};
 use crate::{
   expr::{
-    BinaryOp, BreakProblem, CaseStep, Expr, Guard, GuardProblem, PatternProblem, PatternStep,
-    Piece, UnaryOp,
+    BinaryOp, BreakProblem, CType, CaseStep, Expr, Guard, GuardProblem, PatternProblem,
+    PatternStep, Piece, UnaryOp,
   },
   pat::Pat,
   stmt::{ImplMethod, Stmt, TraitMethodSig},
@@ -67,6 +67,8 @@ pub struct Database {
   /// Where a `use` is written inside a block: it can only be at a file's top level, so
   /// it's left out, and the checker reports it.
   misplaced_uses: Vec<TextRange>,
+  /// What's wrong with `extern` blocks (docs/design/ffi.md), for the checker to report.
+  foreign_problems: Vec<ForeignProblem>,
   /// What's wrong in byte literals (a bad escape, a `${`), which the checker reports.
   byte_problems: Vec<ast::expr::ByteProblem>,
   /// What's wrong in strings' text (an escape a string doesn't have), which the checker
@@ -529,6 +531,10 @@ impl Database {
   }
 
   /// Each `use` written inside a block rather than at a file's top level.
+  pub fn foreign_problems(&self) -> &[ForeignProblem] {
+    &self.foreign_problems
+  }
+
   pub fn misplaced_uses(&self) -> &[TextRange] {
     &self.misplaced_uses
   }
@@ -670,6 +676,7 @@ impl Database {
   }
 
   pub fn lower(&mut self, ast: ast::Root) {
+    self.check_foreign_names(&ast);
     #[allow(clippy::needless_collect)]
     // Suggestion doesn't work due to https://doc.rust-lang.org/error-index.html#E0501
     let stmts: Vec<Stmt> = ast
@@ -721,6 +728,9 @@ impl Database {
   pub(crate) fn lower_stmts(&mut self, ast: ast::Stmt) -> Vec<Stmt> {
     if let ast::Stmt::Test(test) = ast {
       return self.lower_test(test);
+    }
+    if let ast::Stmt::Extern(block) = ast {
+      return self.lower_extern(block);
     }
     if let ast::Stmt::VariableDef(def) = &ast {
       if let Some((span, literal)) = def.case_pattern() {
@@ -1263,7 +1273,7 @@ impl Database {
       }
       // Only at the top level (`lower_stmts`).
       // (Tests are lowered before this, as several.)
-      ast::Stmt::EnumDef(_) | ast::Stmt::Test(_) => return None,
+      ast::Stmt::EnumDef(_) | ast::Stmt::Test(_) | ast::Stmt::Extern(_) => return None,
       ast::Stmt::StructDef(ast) => {
         let struct_name = ast.name()?;
         Stmt::StructDef {
@@ -1933,6 +1943,14 @@ impl Database {
         self.misplaced_uses.push(u.span());
         continue;
       }
+      if let ast::Stmt::Extern(block) = &stmt {
+        self.foreign_problems.push(ForeignProblem {
+          span: block.span(),
+          message: "an `extern` block can only be at a file's top level".to_string(),
+          label: "inside a block".to_string(),
+        });
+        continue;
+      }
       if !matches!(stmt, ast::Stmt::LetElse(_) | ast::Stmt::Guard(_)) {
         out.extend(self.lower_stmts(stmt));
         continue;
@@ -2136,6 +2154,178 @@ impl Database {
     self.exprs.alloc(expr)
   }
 
+  /// An `extern` block's functions (docs/design/ffi.md), each a function that isn't `pub`
+  /// whose body is the call into C. What can't cross into C is reported, and its function
+  /// left out.
+  /// A problem for each C function `root` declares twice, or under the name of a function it
+  /// defines: which of them a call means would otherwise be whichever came last.
+  pub(crate) fn check_foreign_names(&mut self, root: &ast::Root) {
+    let mut foreign: data_structures::FxHashSet<String> = Default::default();
+    let mut defined: Vec<(String, TextRange)> = Vec::new();
+    for stmt in root.stmts() {
+      match stmt {
+        ast::Stmt::Extern(block) => {
+          for item in block.functions() {
+            let Some(name) = item.function().name() else {
+              continue;
+            };
+            let (name, span) = (name.text().to_string(), name.text_range());
+            if !foreign.insert(name.clone()) {
+              self.foreign_problems.push(ForeignProblem {
+                span,
+                message: format!("the C function `{}` is declared twice", name),
+                label: "declared again here".to_string(),
+              });
+            }
+          }
+        }
+        ast::Stmt::FunctionDef(def) => {
+          if let Some(name) = def.name() {
+            defined.push((name.text().to_string(), name.text_range()));
+          }
+        }
+        _ => {}
+      }
+    }
+    for (name, span) in defined {
+      if foreign.contains(&name) {
+        self.foreign_problems.push(ForeignProblem {
+          span,
+          message: format!("`{}` is the name of a C function this file declares", name),
+          label: "give one of them another name (a C function's can be `= \"symbol\"`)".to_string(),
+        });
+      }
+    }
+  }
+
+  fn lower_extern(&mut self, block: ast::stmt::ExternBlock) -> Vec<Stmt> {
+    let mut problem = |span, message: String, label: &str| {
+      self.foreign_problems.push(ForeignProblem {
+        span,
+        message,
+        label: label.to_string(),
+      })
+    };
+    if let Some((abi, span)) = block.abi() {
+      if abi != "c" {
+        problem(
+          span,
+          format!(
+            "`{}` isn't a calling convention Duckstruct knows: only `\"c\"` is",
+            abi
+          ),
+          "not `\"c\"`",
+        );
+        return Vec::new();
+      }
+    }
+    let library = block.library().map(|(name, _)| name);
+    let mut stmts = Vec::new();
+    for item in block.functions() {
+      let ast = item.function();
+      let Some(name) = ast.name().map(|n| n.text().to_string()) else {
+        continue;
+      };
+      let params: Vec<String> = ast.params().map(|p| p.text().to_string()).collect();
+      let param_types: Vec<Option<TypeExpr>> = ast
+        .param_types()
+        .into_iter()
+        .map(|t| t.map(|t| TypeExpr::lower(Some(t))))
+        .collect();
+      let ret = ast.return_type().map(|t| TypeExpr::lower(Some(t)));
+      let mut ok = true;
+      let mut args = Vec::new();
+      for (param, ty) in params.iter().zip(&param_types) {
+        match ty {
+          None => {
+            ok = false;
+            self.foreign_problems.push(ForeignProblem {
+              span: item.span(),
+              message: format!(
+                "parameter `{}` of `{}` needs a type, the C one it is",
+                param, name
+              ),
+              label: "a C function's parameters are written with their types".to_string(),
+            });
+          }
+          Some(ty) => match CType::of(ty, true) {
+            Ok(c) => args.push((param.clone(), c)),
+            Err(why) => {
+              ok = false;
+              self.foreign_problems.push(ForeignProblem {
+                span: ty.span().unwrap_or(item.span()),
+                message: format!(
+                  "parameter `{}` of `{}` can't cross into C: {}",
+                  param, name, why
+                ),
+                label: "not a C type".to_string(),
+              });
+            }
+          },
+        }
+      }
+      let ret_c = match &ret {
+        None => Some(CType::Nothing),
+        Some(ty) => match CType::of(ty, false) {
+          Ok(c) => Some(c),
+          Err(why) => {
+            self.foreign_problems.push(ForeignProblem {
+              span: ty.span().unwrap_or(item.span()),
+              message: format!("what `{}` gives can't come back from C: {}", name, why),
+              label: "not a C type".to_string(),
+            });
+            None
+          }
+        },
+      };
+      let (true, Some(ret_c)) = (ok, ret_c) else {
+        continue;
+      };
+      let symbol = match item.symbol() {
+        None => name.clone(),
+        Some((symbol, span)) => {
+          let mut chars = symbol.chars();
+          let identifier = chars
+            .next()
+            .is_some_and(|c| c == '_' || c.is_ascii_alphabetic())
+            && chars.all(|c| c == '_' || c.is_ascii_alphanumeric());
+          if !identifier {
+            self.foreign_problems.push(ForeignProblem {
+              span,
+              message: format!("`{}` isn't a C function's name", symbol),
+              label: "a C name is letters, digits and `_`, not starting with a digit".to_string(),
+            });
+            continue;
+          }
+          symbol
+        }
+      };
+      let body = self.exprs.alloc(Expr::Foreign {
+        symbol,
+        library: library.clone(),
+        args,
+        ret: ret_c,
+        span: item.span(),
+      });
+      let value = self.exprs.alloc(Expr::Function {
+        name: Some(name.clone()),
+        type_params: Vec::new(),
+        params,
+        param_types,
+        defaults: Vec::new(),
+        ret,
+        body,
+        ast,
+      });
+      stmts.push(Stmt::FunctionDef {
+        name,
+        value,
+        pub_vis: false,
+      });
+    }
+    stmts
+  }
+
   /// `body`, as the body of a function declared to return `ret`.
   fn lower_function_body(
     &mut self,
@@ -2198,4 +2388,12 @@ impl Database {
     };
     self.exprs.alloc(expr)
   }
+}
+
+/// Something wrong with an `extern` block or one of its functions (docs/design/ffi.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignProblem {
+  pub span: TextRange,
+  pub message: String,
+  pub label: String,
 }

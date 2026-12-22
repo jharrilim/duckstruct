@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use codegen::llvm::{
-  backtrace, channels, compress, crypto, maps, mbedtls, net, sort, sqlite, tasks, threads, Needs,
+  backtrace, channels, compress, crypto, ffi, maps, mbedtls, net, sort, sqlite, tasks, threads,
+  Needs,
 };
 
 /// The C compilers to try, which link too.
@@ -193,6 +194,9 @@ pub(crate) fn link_executable(
   }
   if needs.channels {
     runtime("channel", channels::RUNTIME_C);
+  }
+  if needs.ffi {
+    runtime("ffi", ffi::RUNTIME_C);
   }
   if needs.sort {
     runtime("sort", sort::RUNTIME_C);

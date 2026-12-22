@@ -138,6 +138,11 @@ impl Display for Op {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "sqlite.{} {}", op.name(), args.join(" "))
       }
+      Op::Foreign { symbol, args, .. } => {
+        let args: Vec<String> = args.iter().map(|(a, _)| a.to_string()).collect();
+        write!(f, "foreign.{} {}", symbol, args.join(" "))
+      }
+      Op::ForeignText(a) => write!(f, "foreign_text {}", a),
       Op::Crypto(op, args) => {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "crypto.{} {}", op.name(), args.join(" "))

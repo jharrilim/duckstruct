@@ -1,6 +1,6 @@
 # Calling C: foreign functions, libraries, and the unsafe boundary
 
-Status: designed, not built. Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16
+Status: phase 1 in progress. Built: `extern "c" { }` blocks of functions taking numbers, booleans, strings, `bytes` and number arrays, and giving numbers, booleans, strings and `Option<string>` (see site/src/content/docs/docs/calling-c.md). Not yet: `out` parameters, handles, `Ptr` and `unsafe`, and `[libraries]`. Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16
 (the types at the boundary), and lays out #17 (callbacks), #24 (function pointers), #48
 (loading a library while running) and #26 (being called from C) as later phases. Natively
 only.

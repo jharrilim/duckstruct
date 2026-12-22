@@ -1,0 +1,12 @@
+// skip-js: C functions need a native build
+// Text from C that isn't UTF-8 stops the program: here a lone 0xff.
+extern "c" {
+  f strdup(text: bytes): string
+}
+struct Input { codes: [number] }
+let input = match Input::decode("{\"codes\": [111, 107, 255, 0]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { codes: [] },
+}
+print(strdup([111, 107, 0].to_bytes()))
+print(strdup(input.codes.to_bytes()))

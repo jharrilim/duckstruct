@@ -261,6 +261,17 @@ pub enum Expr {
     arity: usize,
     span: syntax::TextRange,
   },
+  /// The body of a function declared in an `extern` block (docs/design/ffi.md): a call of
+  /// the C function `symbol` with the function's parameters, each crossing as its type
+  /// says, giving what `ret` says.
+  Foreign {
+    symbol: String,
+    /// The `[libraries]` table it's from, or none for libc and libm.
+    library: Option<String>,
+    args: Vec<(String, CType)>,
+    ret: CType,
+    span: syntax::TextRange,
+  },
   /// A pattern that can't be (reported when checked).
   BadPattern {
     span: syntax::TextRange,
@@ -304,6 +315,7 @@ impl Expr {
       Expr::While { ast, .. } => ast.span(),
       Expr::PatternRead { span, .. } | Expr::Closing { span, .. } => *span,
       Expr::BadPattern { span, .. } | Expr::TupleShape { span, .. } => *span,
+      Expr::Foreign { span, .. } => *span,
       Expr::Missing => syntax::TextRange::default(),
     }
   }
@@ -413,4 +425,81 @@ pub enum PatternProblem {
   /// A literal value or a type to test in a `for` loop's pattern, which takes every element
   /// apart: there's no next case for one that doesn't match.
   TestInFor,
+}
+
+/// How a value crosses into C, or comes back (docs/design/ffi.md, decision 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CType {
+  /// A number, as C's fixed-width type of its kind (`i32` is `int32_t`).
+  Num(ast::num::NumTy),
+  /// A `boolean`, as C's `bool`.
+  Bool,
+  /// A string going in: a `const char *`, NUL-terminated, borrowed for the call.
+  Str,
+  /// Bytes going in: a `const uint8_t *` to them, borrowed for the call.
+  Bytes,
+  /// An array of numbers going in: a pointer to its elements (`const int32_t *` for
+  /// `[i32]`), borrowed for the call. NULL for `[]`.
+  Array(ast::num::NumTy),
+  /// A string coming back: a `const char *`, copied. NULL, or text that isn't UTF-8,
+  /// stops the program.
+  Text,
+  /// `Option<string>` coming back: a `const char *` copied, or NULL as `Option::None`.
+  OptionalText,
+  /// Nothing, as C's `void`: only coming back.
+  Nothing,
+}
+
+impl CType {
+  /// What a value of the type `ty` is written as crosses as, going in (`going_in`) or
+  /// coming back, or why it can't.
+  pub fn of(ty: &crate::ty::TypeExpr, going_in: bool) -> Result<CType, String> {
+    use crate::ty::TypeExpr;
+    let named = match ty {
+      TypeExpr::Named { path, args, .. } if path.len() == 1 => {
+        Some((path[0].as_str(), args.as_slice()))
+      }
+      _ => None,
+    };
+    let not = |what: &str| -> Result<CType, String> { Err(what.to_string()) };
+    let number = |name: &str| match ast::num::NumTy::from_name(name) {
+      Some(ast::num::NumTy::F16 | ast::num::NumTy::BF16) => {
+        Err("C has no half-precision type to match it".to_string())
+      }
+      Some(ast::num::NumTy::Any) => {
+        Err("`number` has no width in C: write one (`i32`, `f64`, ...)".to_string())
+      }
+      Some(t) => Ok(t),
+      None => Err("C has no type to match it".to_string()),
+    };
+    if let TypeExpr::Array(element) = ty {
+      if !going_in {
+        return not("C doesn't say how long an array it gives is");
+      }
+      return match &**element {
+        TypeExpr::Named { path, args, .. } if path.len() == 1 && args.is_empty() => {
+          number(&path[0])
+            .map(CType::Array)
+            .map_err(|why| format!("its elements: {}", why))
+        }
+        _ => not("only an array of numbers can cross into C"),
+      };
+    }
+    match named {
+      Some(("bytes", [])) if going_in => Ok(CType::Bytes),
+      Some(("bytes", [])) => not("C doesn't say how many bytes it gives"),
+      Some(("boolean", [])) => Ok(CType::Bool),
+      Some(("string", [])) if going_in => Ok(CType::Str),
+      Some(("string", [])) => Ok(CType::Text),
+      Some(("Option", [TypeExpr::Named { path, args, .. }]))
+        if !going_in && path.len() == 1 && path[0] == "string" && args.is_empty() =>
+      {
+        Ok(CType::OptionalText)
+      }
+      Some(("Option", _)) if going_in => not("an `Option` can't be given to C"),
+      Some(("number", [])) => not("`number` has no width in C: write one (`i32`, `f64`, ...)"),
+      Some((name, [])) => number(name).map(CType::Num),
+      _ => not("C has no type to match it"),
+    }
+  }
 }

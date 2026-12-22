@@ -628,6 +628,44 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_extern_block() {
+    let code = "extern \"c\" {\n  f strlen(s: string): u64\n  f c_abs(n: i32): i32 = \"abs\"; f exit(code: i32)\n}";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_extern_block_from_a_library() {
+    let code = "extern \"c\" from \"moofile\" {\n  f moofile_version(): string\n}";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn extern_block_holds_only_functions() {
+    assert!(!parse("extern \"c\" {\n  let x = 1\n}").errors.is_empty());
+    assert!(!parse("extern \"c\" {\n  f f2(): i32 { 1 }\n}")
+      .errors
+      .is_empty());
+  }
+
+  #[test]
+  fn extern_and_from_are_names_elsewhere() {
+    for code in [
+      "let extern = 1\nextern + 1",
+      "f extern(x) = x\nextern(2)",
+      "let from = \"a\"\nprint(from)",
+    ] {
+      assert!(
+        parse(code).errors.is_empty(),
+        "{}: {:?}",
+        code,
+        parse(code).errors
+      );
+    }
+  }
+
+  #[test]
   fn with_is_a_name_elsewhere() {
     // Not right before `let`, `with` is a name like any other.
     for code in [

@@ -2173,3 +2173,109 @@ error[type::opaque_outside_std]: `opaque` is only for the standard library
   = help: remove `opaque`: a struct of your own can be built and read anywhere
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== C function parameter without a type
+error[ffi::declaration]: parameter `n` of `abs` needs a type, the C one it is
+ --> main.ds:2:3
+  |
+2 |   f abs(n): i32
+  |   ^^^^^^^^^^^^^ a C function's parameters are written with their types
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== C function taking a number with no width
+error[ffi::declaration]: parameter `n` of `abs` can't cross into C: `number` has no width in C: write one (`i32`, `f64`, ...)
+ --> main.ds:2:12
+  |
+2 |   f abs(n: number): number
+  |            ^^^^^^ not a C type
+
+error[ffi::declaration]: what `abs` gives can't come back from C: `number` has no width in C: write one (`i32`, `f64`, ...)
+ --> main.ds:2:21
+  |
+2 |   f abs(n: number): number
+  |                     ^^^^^^ not a C type
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== C function giving an array
+error[ffi::declaration]: what `values` gives can't come back from C: C doesn't say how long an array it gives is
+ --> main.ds:2:3
+  |
+2 |   f values(): [i32]
+  |   ^^^^^^^^^^^^^^^^^ not a C type
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== C function taking an Option
+error[ffi::declaration]: parameter `text` of `puts` can't cross into C: an `Option` can't be given to C
+ --> main.ds:2:16
+  |
+2 |   f puts(text: Option<string>): i32
+  |                ^^^^^^^^^^^^^^ not a C type
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown calling convention
+error[ffi::declaration]: `rust` isn't a calling convention Duckstruct knows: only `"c"` is
+ --> main.ds:1:8
+  |
+1 | extern "rust" {
+  |        ^^^^^^ not `"c"`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== extern block inside a function
+error[ffi::declaration]: an `extern` block can only be at a file's top level
+ --> main.ds:2:3
+  |
+2 |   extern "c" { f abs(n: i32): i32 }
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ inside a block
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== C function declared twice
+error[ffi::declaration]: the C function `abs` is declared twice
+ --> main.ds:3:5
+  |
+3 |   f abs(n: i64): i64
+  |     ^^^ declared again here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== function with a C function's name
+error[ffi::declaration]: `abs` is the name of a C function this file declares
+ --> main.ds:4:3
+  |
+4 | f abs(n: i32): i32 = n
+  |   ^^^ give one of them another name (a C function's can be `= "symbol"`)
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== C symbol that isn't a name
+error[ffi::declaration]: `abs()` isn't a C function's name
+ --> main.ds:2:24
+  |
+2 |   f abs(n: i32): i32 = "abs()"
+  |                        ^^^^^^^ a C name is letters, digits and `_`, not starting with a digit
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== C function given the wrong type
+error[type::argument]: this argument doesn't fit `strlen`'s `s` parameter
+ --> main.ds:4:14
+  |
+4 | print(strlen(5))
+  |              ^ expected `string`, found `number`
+
+error: could not compile `main.ds` due to 1 error

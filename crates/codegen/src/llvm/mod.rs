@@ -24,6 +24,7 @@ mod bytes_methods;
 pub mod channels;
 pub mod compress;
 pub mod crypto;
+pub mod ffi;
 mod functions;
 mod io;
 mod kinds;
@@ -88,6 +89,8 @@ pub struct Needs {
   pub net: bool,
   /// It can fail at run time, and print a backtrace (`backtrace.c`).
   pub backtrace: bool,
+  /// It takes text from a C function it declares (`ffi.c`).
+  pub ffi: bool,
   /// The objects its functions are in, when they're kept apart from the program's own
   /// object (see `pieces`): to link ahead of it, in this order.
   pub objects: Vec<std::path::PathBuf>,
@@ -361,6 +364,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       testing: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Turn.name())),
       net: module.get_function(net::FINISH).is_some(),
       backtrace: module::uses(&module, backtrace::WALK),
+      ffi: module::uses(&module, ffi::TEXT),
     })
   }
 }

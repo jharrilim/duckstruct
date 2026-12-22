@@ -228,6 +228,15 @@ pub enum SyntaxKind {
   NamedArgument,
   /// The `opaque` of `opaque struct Name { ... }` (a name everywhere else).
   Opaque,
+  /// `extern "c" { ... }` or `extern "c" from "library" { ... }`: foreign functions
+  /// (docs/design/ffi.md). `extern` and `from` are names everywhere else.
+  ExternBlock,
+  /// `from "library"` in one.
+  ExternFrom,
+  /// `f name(params): Type`, perhaps `= "symbol"`, in an `extern` block.
+  ExternFunction,
+  /// `= "symbol"` after one: the C symbol, when it isn't the function's name.
+  ExternSymbol,
 }
 
 impl From<SyntaxKind> for rowan::SyntaxKind {

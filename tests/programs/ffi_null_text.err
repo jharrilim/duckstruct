@@ -1,0 +1,1 @@
+the C function `getenv` gave NULL where it's declared to give a `string` (declare it `Option<string>` if it can)
