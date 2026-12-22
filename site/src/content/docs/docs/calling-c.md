@@ -1,10 +1,11 @@
 ---
 title: Calling C
-description: Declaring C functions in an extern block, the types that cross into C and back, and what stops a program at the boundary.
+description: Declaring C functions in an extern block, the types that cross into C and back, linking a project's C libraries, and what stops a program at the boundary.
 ---
 
-A native program can call functions from the C library. Declare them in an `extern "c"`
-block at the top of a file, then call them like any other function:
+A native program can call functions from the C library, and from any other C library its
+project [describes](#libraries). Declare them in an `extern "c"` block at the top of a file,
+then call them like any other function:
 
 ```duckstruct
 extern "c" {
@@ -233,6 +234,86 @@ warning.
 
 `unsafe` is a word only before a `{`. Anywhere else it's a name, as are `type`, `out` and
 `take` outside an `extern` block.
+
+## Libraries
+
+A block without `from` calls the C library and the math library, which every native
+program links. To call another library, name it after `from`:
+
+```duckstruct nocheck
+extern "c" from "moofile" {
+  type MooCollection
+  f moo_open(name: string, err: out Option<Ptr<u8>>): Option<MooCollection>
+  f moo_close(c: take MooCollection)
+}
+```
+
+and say how to link it in the project's `duckstruct.toml`, with a table of its own:
+
+```toml
+# Installed on the system: -lmoofile, looked for in vendor/lib first
+[libraries.moofile]
+lib = "moofile"
+search = ["vendor/lib"]
+
+# Found by pkg-config, which gives its compiler and linker options
+[libraries.qt]
+pkg-config = "Qt6Widgets"
+
+# Built from its sources, each in its language by its extension
+[libraries.qtshim]
+sources = ["shim/qt.cpp"]
+include = ["shim"]
+defines = ["QT_NO_DEBUG"]
+uses = ["qt"]
+
+# Prebuilt archives or objects
+[libraries.foo]
+objects = ["vendor/libfoo.a"]
+
+# Different on each system: a `.linux` or `.macos` table replaces its keys there
+[libraries.gl.linux]
+lib = "GL"
+
+[libraries.gl.macos]
+framework = "OpenGL"
+```
+
+| Key | What it is |
+|---|---|
+| `lib` | A library the linker finds as `-l<lib>`: in `search`, or where the C compiler looks |
+| `search` | Folders to look in for `lib` first. A shared library there is found there when the program runs, too |
+| `pkg-config` | A package `pkg-config` knows, for its compiler and linker options |
+| `sources` | Files to compile: C (`.c`), C++ (`.cpp`, `.cc`, `.cxx`), or Objective-C on macOS (`.m`) |
+| `include` | Folders of headers its sources include |
+| `defines` | `NAME` or `NAME=VALUE`, defined for its sources |
+| `uses` | Other libraries of the same `duckstruct.toml` its sources include the headers of |
+| `objects` | Prebuilt archives (`.a`) or objects (`.o`) |
+| `framework` | A macOS framework, only in a `.macos` table |
+
+Paths are from the folder `duckstruct.toml` is in. `include` and `defines` are the library's
+own. A library that `uses` another gets that one's `include` folders and `pkg-config`
+options for its sources, and comes before it in the link, as a linker needs.
+
+A library is linked only when a file of the program, or of a module it uses, names it. A
+dependency's `from` names a library of its own `duckstruct.toml`, its paths from its own
+folder, so a program using it links what it needs with nothing more in the program's own.
+Two packages describing a library of the same name differently is an error.
+
+Sources are compiled the first time a program needs them, with the C compiler that links
+the program, and again only when one of them, or a header it includes, changes. C++ sources
+need a C++ compiler, and link the C++ standard library.
+
+Something that can't be linked is said naming the library, before the link:
+
+```text
+error: library `gone`: `lib = "no_such"` isn't found: there's no libno_such.so or libno_such.a or where clang looks. Install it, or give the folder it's in with `search`
+```
+
+and so is a `pkg-config` package it doesn't know, or a source that doesn't compile. A
+`from` naming a library `duckstruct.toml` doesn't describe is the error
+`ffi::unknown_library`, at the name. A file on its own, without a project, has no
+`duckstruct.toml`: it can call the C library and the math library, without `from`.
 
 ## While C runs
 

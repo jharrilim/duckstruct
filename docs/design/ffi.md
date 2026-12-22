@@ -4,7 +4,8 @@ Status: phase 1 in progress. Built: `extern "c" { }` blocks of functions taking 
 booleans, strings, `bytes` and number arrays, and giving numbers, booleans, strings and
 `Option<string>`; `type`s held as checked handles, with `take` and `taken()`; `out`
 parameters; `Ptr` read in `unsafe` with `text()`, `text(n)` and `bytes(n)`; and programs'
-own `opaque struct`s (see site/src/content/docs/docs/calling-c.md). Not yet: `[libraries]`.
+own `opaque struct`s; and `[libraries]`, linked when a file names them (see
+site/src/content/docs/docs/calling-c.md). Phase 1 is done.
 
 Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16 (the types at the
 boundary), and lays out #17 (callbacks), #24 (function pointers), #48 (loading a library

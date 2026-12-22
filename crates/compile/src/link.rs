@@ -2,6 +2,7 @@
 //! it uses, and the libraries those need. A program gets only what its modules ask for.
 
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,6 +13,8 @@ use codegen::llvm::{
   backtrace, channels, compress, crypto, ffi, maps, mbedtls, net, sort, sqlite, tasks, threads,
   Needs,
 };
+
+use crate::libraries::Used;
 
 /// The C compilers to try, which link too.
 const COMPILERS: [&str; 2] = ["clang", "cc"];
@@ -140,13 +143,16 @@ const DROP_UNUSED: &str = if cfg!(target_os = "macos") {
 };
 
 /// Link `obj_path` into `exe_path`, with what the standard library `modules` it uses need,
-/// and what it `needs` itself.
+/// what it `needs` itself, and the C libraries its `extern` blocks name (`foreign`, each
+/// before those it uses). Gives the files of those libraries the link read: a build that
+/// reads the same ones again links the same.
 pub(crate) fn link_executable(
   obj_path: &Path,
   exe_path: &Path,
   modules: &[&str],
   needs: &Needs,
-) -> Result<(), String> {
+  foreign: &[Used],
+) -> Result<Vec<PathBuf>, String> {
   let compiler = c_compiler()
     .ok_or("No linker found (tried clang, cc). Install clang or gcc to link executables.")?;
   let cache = libraries_dir(obj_path);
@@ -295,6 +301,7 @@ pub(crate) fn link_executable(
     flags.push(dir.to_string_lossy().into_owned());
   }
   let runtimes = runtime_objects(&parts.runtimes, &flags, compiler, &cache)?;
+  let foreign_link = foreign_link(foreign, compiler, &cache)?;
 
   let link = || {
     let mut command = Command::new(compiler.name);
@@ -305,7 +312,11 @@ pub(crate) fn link_executable(
       .arg(obj_path)
       .args(&runtimes)
       .args(&parts.link_flags)
-      .args(&parts.objects);
+      .args(&parts.objects)
+      .args(&foreign_link.args);
+    if foreign_link.cplusplus {
+      command.arg(CPLUSPLUS_LIBRARY);
+    }
     if parts.threads {
       command.arg("-pthread");
     }
@@ -322,20 +333,447 @@ pub(crate) fn link_executable(
   if let Some(quicker) = quicker_linker(compiler) {
     let linked = link().arg(quicker).output();
     if linked.is_ok_and(|output| output.status.success()) {
-      return Ok(());
+      return Ok(foreign_link.read);
     }
   }
   let status = link()
     .status()
     .map_err(|e| format!("couldn't run {}: {}", compiler.name, e))?;
   if status.success() {
-    return Ok(());
+    return Ok(foreign_link.read);
   }
+  let with = match foreign {
+    [] => String::new(),
+    libraries => format!(
+      ", linking with the {} {}",
+      if libraries.len() == 1 {
+        "library"
+      } else {
+        "libraries"
+      },
+      libraries
+        .iter()
+        .map(|l| format!("`{}`", l.name))
+        .collect::<Vec<_>>()
+        .join(", ")
+    ),
+  };
   Err(format!(
-    "Linker {} exited with code {:?}",
+    "Linker {} exited with code {:?}{with}",
     compiler.name,
     status.code()
   ))
+}
+
+/// The C++ standard library, which a program with C++ sources links.
+const CPLUSPLUS_LIBRARY: &str = if cfg!(target_os = "macos") {
+  "-lc++"
+} else {
+  "-lstdc++"
+};
+
+/// What the C libraries a program's `extern` blocks name add to its link.
+struct ForeignLink {
+  /// Objects and options, in the order they're linked.
+  args: Vec<String>,
+  /// Whether any of their sources is C++.
+  cplusplus: bool,
+  /// The files of theirs it read: sources, the headers those include, objects, and
+  /// libraries found in their `search` folders.
+  read: Vec<PathBuf>,
+}
+
+/// What `used` adds to a link, its sources compiled with `compiler` (from `cache` when
+/// they're there). A mistake in one is said naming it.
+fn foreign_link(used: &[Used], compiler: &CCompiler, cache: &Path) -> Result<ForeignLink, String> {
+  let mut link = ForeignLink {
+    args: Vec::new(),
+    cplusplus: false,
+    read: Vec::new(),
+  };
+  if used.is_empty() {
+    return Ok(link);
+  }
+  let by_name: HashMap<&str, &Used> = used.iter().map(|u| (u.name.as_str(), u)).collect();
+  // Each `pkg-config` package's compiler and linker options.
+  let mut packages: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
+  for library in used {
+    if let Some(package) = &library.table.pkg_config {
+      packages.insert(package.clone(), pkg_config(library, package)?);
+    }
+  }
+  // What a library's headers need: where they are, and its package's options.
+  let headers = |library: &Used| -> Vec<String> {
+    let mut flags: Vec<String> = library
+      .table
+      .include
+      .iter()
+      .map(|dir| format!("-I{}", dir.display()))
+      .collect();
+    if let Some(package) = &library.table.pkg_config {
+      flags.extend(packages[package].0.iter().cloned());
+    }
+    flags
+  };
+  for library in used {
+    let named = |problem: String| format!("library `{}`: {}", library.name, problem);
+    if !library.table.sources.is_empty() {
+      let mut flags = vec!["-O2".to_string()];
+      flags.extend(headers(library));
+      flags.extend(library.table.defines.iter().map(|d| format!("-D{d}")));
+      for other in uses_of(library, &by_name) {
+        flags.extend(headers(other));
+      }
+      for source in &library.table.sources {
+        let language = Language::of(source).map_err(named)?;
+        if !source.is_file() {
+          return Err(named(format!("there's no source {}", source.display())));
+        }
+        let driver = match language {
+          Language::C | Language::ObjectiveC => compiler.name,
+          Language::CPlusPlus => {
+            link.cplusplus = true;
+            cplusplus_compiler(compiler).ok_or_else(|| {
+              named(format!(
+                "{} is C++, which needs a C++ compiler (tried {})",
+                source.display(),
+                CPLUSPLUS_COMPILERS.join(", ")
+              ))
+            })?
+          }
+        };
+        let (object, read) =
+          compiled_source(library, source, driver, &flags, compiler, cache).map_err(named)?;
+        link.args.push(object.to_string_lossy().into_owned());
+        link.read.extend(read);
+      }
+    }
+    for object in &library.table.objects {
+      if !object.is_file() {
+        return Err(named(format!("there's no object {}", object.display())));
+      }
+      link.args.push(object.to_string_lossy().into_owned());
+      link.read.push(object.clone());
+    }
+    for dir in &library.table.search {
+      link.args.push(format!("-L{}", dir.display()));
+      // Where a shared library there is found when the program runs, too.
+      link.args.push(format!("-Wl,-rpath,{}", dir.display()));
+    }
+    if let Some(lib) = &library.table.lib {
+      if let Some(found) = find_lib(lib, &library.table.search, compiler).map_err(named)? {
+        link.read.push(found);
+      }
+      link.args.push(format!("-l{lib}"));
+    }
+    if let Some(package) = &library.table.pkg_config {
+      link.args.extend(packages[package].1.iter().cloned());
+    }
+    if let Some(framework) = &library.table.framework {
+      link.args.push("-framework".to_string());
+      link.args.push(framework.clone());
+    }
+  }
+  Ok(link)
+}
+
+/// The libraries `library` uses, and those they use, each once.
+fn uses_of<'a>(library: &'a Used, by_name: &HashMap<&str, &'a Used>) -> Vec<&'a Used> {
+  let mut found: Vec<&Used> = Vec::new();
+  let mut next: Vec<&str> = library.uses.iter().map(String::as_str).collect();
+  while let Some(name) = next.pop() {
+    let Some(&other) = by_name.get(name) else {
+      continue;
+    };
+    if found.iter().any(|f| f.name == other.name) {
+      continue;
+    }
+    found.push(other);
+    next.extend(other.uses.iter().map(String::as_str));
+  }
+  found
+}
+
+/// A source's language, by its extension.
+#[derive(Clone, Copy)]
+enum Language {
+  C,
+  CPlusPlus,
+  ObjectiveC,
+}
+
+impl Language {
+  fn of(source: &Path) -> Result<Language, String> {
+    match source.extension().and_then(|e| e.to_str()) {
+      Some("c") => Ok(Language::C),
+      Some("cpp" | "cc" | "cxx") => Ok(Language::CPlusPlus),
+      Some("m") if cfg!(target_os = "macos") => Ok(Language::ObjectiveC),
+      Some("m") => Err(format!(
+        "{} is Objective-C, which is compiled only on macOS",
+        source.display()
+      )),
+      _ => Err(format!(
+        "{} isn't a source it can compile: a C source ends in .c, a C++ one in .cpp, .cc or .cxx, and an Objective-C one in .m",
+        source.display()
+      )),
+    }
+  }
+}
+
+const CPLUSPLUS_COMPILERS: [&str; 3] = ["clang++", "c++", "g++"];
+
+/// The C++ compiler to use beside `compiler`: clang's, with clang.
+fn cplusplus_compiler(compiler: &CCompiler) -> Option<&'static str> {
+  static FOUND: OnceLock<Option<&'static str>> = OnceLock::new();
+  *FOUND.get_or_init(|| {
+    let mut order = CPLUSPLUS_COMPILERS.to_vec();
+    if compiler.name != "clang" {
+      order.rotate_left(1);
+    }
+    order.into_iter().find(|name| {
+      Command::new(name)
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+    })
+  })
+}
+
+/// `package`'s compiler and linker options, from `pkg-config`, for `library`.
+fn pkg_config(library: &Used, package: &str) -> Result<(Vec<String>, Vec<String>), String> {
+  let run = |what: &str| -> Result<Vec<String>, String> {
+    let output = Command::new("pkg-config")
+      .arg(what)
+      .arg(package)
+      .output()
+      .map_err(|_| {
+        format!(
+          "library `{}`: pkg-config isn't installed, so it can't find `{package}`",
+          library.name
+        )
+      })?;
+    if !output.status.success() {
+      let said = String::from_utf8_lossy(&output.stderr);
+      return Err(format!(
+        "library `{}`: pkg-config doesn't know `{package}`{}",
+        library.name,
+        if said.trim().is_empty() {
+          String::new()
+        } else {
+          format!(":\n{}", said.trim_end())
+        }
+      ));
+    }
+    Ok(
+      String::from_utf8_lossy(&output.stdout)
+        .split_whitespace()
+        .map(str::to_string)
+        .collect(),
+    )
+  };
+  Ok((run("--cflags")?, run("--libs")?))
+}
+
+/// Where `-l<lib>` is: in one of `search` (which the program's files then include), or
+/// where `compiler` looks (`None`). On macOS, the system's libraries are in its SDK, and
+/// only `search` is looked in: one elsewhere is left to the link.
+fn find_lib(
+  lib: &str,
+  search: &[PathBuf],
+  compiler: &CCompiler,
+) -> Result<Option<PathBuf>, String> {
+  let names: Vec<String> = [".so", ".a", ".dylib", ".tbd"]
+    .iter()
+    .map(|ext| format!("lib{lib}{ext}"))
+    .collect();
+  for dir in search {
+    if let Some(found) = names.iter().map(|n| dir.join(n)).find(|p| p.is_file()) {
+      return Ok(Some(found));
+    }
+  }
+  if cfg!(target_os = "macos") {
+    return Ok(None);
+  }
+  for name in &names[..2] {
+    let said = Command::new(compiler.name)
+      .arg(format!("-print-file-name={name}"))
+      .output()
+      .map_err(|e| format!("couldn't run {}: {}", compiler.name, e))?;
+    let path = PathBuf::from(String::from_utf8_lossy(&said.stdout).trim());
+    if path.is_absolute() && path.is_file() {
+      return Ok(None);
+    }
+  }
+  let in_search = match search {
+    [] => String::new(),
+    dirs => format!(
+      " in {},",
+      dirs
+        .iter()
+        .map(|d| d.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+    ),
+  };
+  Err(format!(
+    "`lib = \"{lib}\"` isn't found: there's no lib{lib}.so or lib{lib}.a{in_search} or where {} looks. Install it, or give the folder it's in with `search`",
+    compiler.name
+  ))
+}
+
+/// `source` of `library` compiled by `driver` with `flags`: its object, and the files it
+/// read (itself and the headers it includes, not the system's). From `cache`, when none of
+/// those has changed since it was compiled there.
+fn compiled_source(
+  library: &Used,
+  source: &Path,
+  driver: &str,
+  flags: &[String],
+  compiler: &CCompiler,
+  cache: &Path,
+) -> Result<(PathBuf, Vec<PathBuf>), String> {
+  let dir = cache.join("foreign");
+  let mut hasher = DefaultHasher::new();
+  (source, driver, flags).hash(&mut hasher);
+  compiler_key(compiler, &mut hasher);
+  let stem = source
+    .file_stem()
+    .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+  let base = dir.join(format!(
+    "{}-{}-{:016x}",
+    library.name,
+    stem,
+    hasher.finish()
+  ));
+  let (object, stamp) = (base.with_extension("o"), base.with_extension("read"));
+  if object.is_file() {
+    if let Some(read) = unchanged(&stamp) {
+      return Ok((object, read));
+    }
+  }
+  std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {}: {}", dir.display(), e))?;
+  eprintln!(
+    "Compiling {} (library `{}`)",
+    source
+      .strip_prefix(&library.package)
+      .unwrap_or(source)
+      .display(),
+    library.name
+  );
+  static COMPILES: AtomicUsize = AtomicUsize::new(0);
+  let nth = COMPILES.fetch_add(1, Ordering::Relaxed);
+  let making = |extension: &str| {
+    base.with_extension(format!(
+      "making-{}-{}.{}",
+      std::process::id(),
+      nth,
+      extension
+    ))
+  };
+  let (made, depends) = (making("o"), making("d"));
+  let output = Command::new(driver)
+    .args(flags)
+    .arg("-MMD")
+    .arg("-MF")
+    .arg(&depends)
+    .arg("-c")
+    .arg(source)
+    .arg("-o")
+    .arg(&made)
+    .output()
+    .map_err(|e| format!("couldn't run {driver}: {e}"))?;
+  let depended = std::fs::read_to_string(&depends).unwrap_or_default();
+  let _ = std::fs::remove_file(&depends);
+  if !output.status.success() {
+    let _ = std::fs::remove_file(&made);
+    return Err(format!(
+      "{} doesn't compile ({driver}, {}):\n{}",
+      source.display(),
+      output.status,
+      String::from_utf8_lossy(&output.stderr).trim_end()
+    ));
+  }
+  let mut read = vec![source.to_path_buf()];
+  for file in depended_files(&depended) {
+    let file = std::path::absolute(&file).unwrap_or(file);
+    if !read.contains(&file) {
+      read.push(file);
+    }
+  }
+  // The files, each with what was in it, as they were compiled: one changed since can't be
+  // told from one changed while it compiled, so this is read after. Best-effort: without
+  // it, it's compiled again.
+  let lines: Option<Vec<String>> = read
+    .iter()
+    .map(|f| {
+      let text = std::fs::read(f).ok()?;
+      Some(format!("{:016x} {}", hash_bytes(&text), f.display()))
+    })
+    .collect();
+  if let Some(lines) = lines {
+    let stamp_making = making("read");
+    if std::fs::write(&stamp_making, lines.join("\n")).is_ok() {
+      let _ = std::fs::rename(&stamp_making, &stamp);
+    }
+  }
+  match std::fs::rename(&made, &object) {
+    Err(e) if !object.is_file() => {
+      let _ = std::fs::remove_file(&made);
+      Err(format!("couldn't write {}: {}", object.display(), e))
+    }
+    _ => Ok((object, read)),
+  }
+}
+
+fn hash_bytes(bytes: &[u8]) -> u64 {
+  let mut hasher = DefaultHasher::new();
+  bytes.hash(&mut hasher);
+  hasher.finish()
+}
+
+/// The files `stamp` lists, if each still has what it had.
+fn unchanged(stamp: &Path) -> Option<Vec<PathBuf>> {
+  let text = std::fs::read_to_string(stamp).ok()?;
+  text
+    .lines()
+    .map(|line| {
+      let (hash, path) = line.split_once(' ')?;
+      let now = std::fs::read(path).ok()?;
+      (format!("{:016x}", hash_bytes(&now)) == hash).then(|| PathBuf::from(path))
+    })
+    .collect()
+}
+
+/// The files a compiler's `-MMD` file says an object depends on: after the `:`, separated
+/// by spaces that aren't escaped, its lines joined where they end in `\`.
+fn depended_files(text: &str) -> Vec<PathBuf> {
+  let joined = text.replace("\\\r\n", " ").replace("\\\n", " ");
+  // The first rule alone: `-MMD` gives one, and with `-MP` empty ones after.
+  let rule = joined.lines().next().unwrap_or("");
+  let Some((_, files)) = rule.split_once(": ") else {
+    return Vec::new();
+  };
+  let mut out = Vec::new();
+  let mut current = String::new();
+  let mut chars = files.chars().peekable();
+  while let Some(c) = chars.next() {
+    match c {
+      '\\' if chars.peek() == Some(&' ') => {
+        current.push(' ');
+        chars.next();
+      }
+      ' ' | '\t' => {
+        if !current.is_empty() {
+          out.push(PathBuf::from(std::mem::take(&mut current)));
+        }
+      }
+      other => current.push(other),
+    }
+  }
+  if !current.is_empty() {
+    out.push(PathBuf::from(current));
+  }
+  out
 }
 
 /// The objects of `runtimes`, each compiled with `flags`: from `cache`, or compiled into it

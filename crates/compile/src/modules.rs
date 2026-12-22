@@ -691,7 +691,14 @@ pub fn check_file(
 ) -> Result<(TyCheck, diagnostics::SourceFiles), LoadError> {
   let (imports, modules) = load_modules(file_path, project_root, &root, backend)?;
   let label = file_path.to_string_lossy();
-  let tycheck = check_linked(
+  // A mistake in `[libraries]` is a build's to say.
+  let unknown = match backend {
+    duckstruct_std::Backend::Llvm => {
+      crate::libraries::unknown(&root, project_root).unwrap_or_default()
+    }
+    duckstruct_std::Backend::Js => Vec::new(),
+  };
+  let mut tycheck = check_linked(
     root,
     &label,
     &imports,
@@ -699,6 +706,9 @@ pub fn check_file(
     backend,
     hir::Tests::Checked,
   );
+  for d in unknown {
+    tycheck.diagnostics.push(d);
+  }
   Ok((tycheck, source_files(&modules)))
 }
 
@@ -806,7 +816,7 @@ impl Loader<'_> {
 
     // Checked on its own (linked with the modules loaded so far, which include those it
     // uses), for its own mistakes: reported once, here.
-    let dep_tycheck = check_linked_module(
+    let mut dep_tycheck = check_linked_module(
       dep_ast.clone(),
       &dep_path.to_string_lossy(),
       &imports,
@@ -815,6 +825,17 @@ impl Loader<'_> {
       false,
       hir::Tests::LeftOut,
     );
+    // The C libraries it names are its package's, which a native build links.
+    if self.backend == duckstruct_std::Backend::Llvm {
+      let package = match &self.graph {
+        Some(Ok(graph)) => graph.package_of(&dep_path),
+        _ => None,
+      }
+      .or(self.project_root);
+      for d in crate::libraries::unknown(&dep_ast, package)? {
+        dep_tycheck.diagnostics.push(d);
+      }
+    }
     if dep_tycheck.diagnostics.has_errors() {
       return Err(emit_human_string(
         &dep_source,

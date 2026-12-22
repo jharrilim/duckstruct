@@ -1,0 +1,52 @@
+// A binding to the moofile C library: its own types, with C's kept inside.
+extern "c" from "moofile" {
+  type MooCollection
+  f moo_open(name: string, err: out Option<Ptr<u8>>): Option<MooCollection>
+  f moo_insert(c: MooCollection, key: string, value: string, err: out Option<Ptr<u8>>): i32
+  f moo_find(c: MooCollection, key: string): Option<Ptr<u8>>
+  f moo_count(c: MooCollection): i64
+  f moo_free(p: Ptr<u8>)
+  f moo_close(c: take MooCollection)
+}
+
+// Text the library allocated, copied, then freed.
+f taken_text(p: Ptr<u8>): string = {
+  let text = unsafe { p.text() }
+  moo_free(p)
+  text
+}
+
+f error_of(err: Option<Ptr<u8>>): string = match err {
+  Option::Some { value } => taken_text(value),
+  Option::None => "moofile gave no reason",
+}
+
+pub opaque struct Collection { handle: MooCollection }
+
+pub f open(name: string): Result<Collection, string> = {
+  let (opened, err) = moo_open(name)
+  match opened {
+    Option::Some { value } => Result::Ok { value: Collection { handle: value } },
+    Option::None => Result::Err { error: error_of(err) },
+  }
+}
+
+pub trait Documents {
+  f insert(self, key: string, value: string): Result<boolean, string>
+  f find(self, key: string): Option<string>
+  f count(self): i64
+  f close(self)
+}
+
+impl Documents for Collection {
+  f insert(self, key: string, value: string): Result<boolean, string> = {
+    let (status, err) = moo_insert(self.handle, key, value)
+    if status == 0 { Result::Ok { value: true } } else { Result::Err { error: error_of(err) } }
+  }
+  f find(self, key: string): Option<string> = match moo_find(self.handle, key) {
+    Option::Some { value } => Option::Some { value: taken_text(value) },
+    Option::None => Option::None,
+  }
+  f count(self): i64 = moo_count(self.handle)
+  f close(self) = if !self.handle.taken() { moo_close(self.handle) }
+}

@@ -1,0 +1,21 @@
+use moofile::{ open, Documents }
+
+match open("") {
+  Result::Ok { value } => print("opened a collection with no name"),
+  Result::Err { error } => print(error),
+}
+
+match open("ducks") {
+  Result::Ok { value } => with let ducks = value {
+    print(ducks.insert("mallard", "green head"))
+    print(ducks.insert("teal", "blue wing"))
+    match ducks.insert("mallard", "again") {
+      Result::Ok { value } => print("inserted twice"),
+      Result::Err { error } => print(error),
+    }
+    print(ducks.count())
+    print(ducks.find("teal"))
+    print(ducks.find("swan"))
+  },
+  Result::Err { error } => print(error),
+}
