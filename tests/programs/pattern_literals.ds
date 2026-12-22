@@ -26,8 +26,8 @@ f axis(point: [number]) {
 
 f flag(entry) {
   match entry {
-    [name, true] => name + " is on",
-    [name, false] => name + " is off",
+    [name, true] => "${name} is on",
+    [name, false] => "${name} is off",
     _ => "?",
   }
 }

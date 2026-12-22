@@ -558,6 +558,35 @@ impl TyCheck {
       .any(|(_, for_type, m)| for_type == name && m == method)
   }
 
+  /// `actual` as [`TyCheck::structural_view`] shows it, and so too each of its fields that
+  /// `required`, a learned duck type, reads a field of (`p.pos.x` makes `p` a
+  /// `{ pos: { x: _ } }`, which a struct whose `pos` is a `Point` meets). A field that
+  /// isn't an object or a struct is left to the function's body, checked with it, to
+  /// judge: it's shown as what's required.
+  pub(super) fn structural_view_as(
+    &self,
+    actual: &Ty,
+    required: &Ty,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Ty {
+    let view = self.structural_view(actual, module_map);
+    let (Ty::Object(Some(required)), Ty::Object(Some(mut fields))) = (required, view.clone())
+    else {
+      return view;
+    };
+    for (name, required) in required {
+      if let (Ty::Object(Some(_)), Some(field)) = (required, fields.get_mut(name)) {
+        *field = match field {
+          Ty::Object(Some(_)) | Ty::Instance(..) => {
+            self.structural_view_as(field, required, module_map)
+          }
+          _ => required.clone(),
+        };
+      }
+    }
+    Ty::Object(Some(fields))
+  }
+
   /// `ty` as the object of what it provides, so duck-typed checks ("must provide `x`") see
   /// it: a struct instance shows its declared fields, and an array its built-in methods
   /// (`length`, `push`) with their signatures, so `f last(xs) { xs.length() }` takes an

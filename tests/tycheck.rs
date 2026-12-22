@@ -2805,18 +2805,47 @@ mod operand_rules {
   }
 
   #[test]
-  fn a_union_or_an_unknown_operand_passes_when_some_pairing_works() {
+  fn an_unknown_operand_passes_when_some_pairing_works() {
     let tycheck = check(
-      "f a(x: number | boolean) { x + 1 }\n\
-       f b(y) { y * 2 }\n\
+      "f b(y) { y * 2 }\n\
        f c(z) { z + \"!\" }",
     );
     assert_eq!(messages(&tycheck, true), Vec::<String>::new());
-    // Only the number member takes `+ 1`: the result is a number, not a union.
+  }
+
+  #[test]
+  fn a_union_operand_passes_when_every_member_works() {
+    let tycheck = check(
+      "f a(x: number | string) { x + 1 }\n\
+       f b(x: number | string, y: number | string) { x + y }\n\
+       f c(x: number | string) { if x is number { x / 2 } else { 0 } }",
+    );
+    assert_eq!(messages(&tycheck, true), Vec::<String>::new());
+    // A number and a number, or a string joined with one.
     match tycheck.ty_db.definition_expr("a").map(|e| e.ty()) {
-      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::number()),
+      Some(Ty::Function { ret: Some(ret), .. }) => {
+        assert_eq!(ret.written().to_string(), "number | string")
+      }
       other => panic!("unexpected type: {:?}", other),
     }
+  }
+
+  #[test]
+  fn a_union_operand_one_member_doesnt_fit_is_an_error() {
+    // The value may be the boolean, or the string, when the program runs.
+    let tycheck = check(
+      "f a(x: number | boolean) { x + 1 }\n\
+       f b(x: number | string) { x / 2 }\n\
+       f c(x: number | string) { x < 2 }",
+    );
+    assert_eq!(
+      messages(&tycheck, true),
+      vec![
+        "cannot add a `number` to a `number | boolean`".to_string(),
+        "cannot divide a `number | string` by a `number`".to_string(),
+        "cannot compare a `number | string` with a `number`".to_string(),
+      ]
+    );
   }
 
   #[test]
@@ -5832,5 +5861,204 @@ mod sets {
     let t = check("let s = [f(x) = x].to_set()");
     let codes: Vec<String> = t.diagnostics.errors().map(|d| d.code.to_string()).collect();
     assert_eq!(codes, ["type::map_key"]);
+  }
+}
+
+/// Programs that used to compile and go wrong when run: what's now known of them, and
+/// what still compiles. (How their errors read is in `tests/error_messages.rs`.)
+mod unsound_cases {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .errors()
+      .map(|d| format!("{}: {}", d.code, d.message))
+      .collect()
+  }
+
+  fn ret_of(tycheck: &TyCheck, name: &str) -> String {
+    match tycheck.ty_db.definition_expr(name).map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => ret.written().to_string(),
+      other => panic!("`{}` isn't a function: {:?}", name, other),
+    }
+  }
+
+  #[test]
+  fn an_argument_must_have_the_field_of_a_field_its_parameter_reads() {
+    let t = check(
+      "f city(user) = user.address.city\n\
+       let c = city({ address: { town: \"Pond\" } })",
+    );
+    assert_eq!(
+      errors(&t),
+      ["type::argument: `city`'s `user` parameter needs `.address.city`"]
+    );
+  }
+
+  #[test]
+  fn fields_of_a_field_are_learned_together() {
+    // Both are needed, whichever was read first; an argument with both fits, as does a
+    // struct whose field is a struct with them.
+    let t = check(
+      "struct Address { town: string, city: string }\n\
+       struct User { address: Address }\n\
+       f place(user) = user.address.town + user.address.city\n\
+       let a = place({ address: { town: \"Pond\", city: \"Lake\" } })\n\
+       let b = place(User { address: Address { town: \"Pond\", city: \"Lake\" } })\n\
+       let c = place({ address: { city: \"Lake\" } })",
+    );
+    assert_eq!(
+      errors(&t),
+      ["type::argument: `place`'s `user` parameter needs `.address.town`"]
+    );
+  }
+
+  #[test]
+  fn a_method_called_on_a_field_isnt_a_field_of_an_object() {
+    // `user.name.trim()` doesn't make `user.name` an object with a `trim`: it's a string's.
+    let t = check(
+      "f tidy(user) = user.name.trim()\n\
+       let a = tidy({ name: \" Mallard \" })",
+    );
+    assert_eq!(errors(&t), Vec::<String>::new());
+  }
+
+  #[test]
+  fn an_object_literals_field_of_a_field_must_be_there() {
+    let t = check(
+      "let user = { address: { town: \"Pond\" } }\n\
+       let a = user.address\n\
+       let town = a.town\n\
+       let city = user.address.city",
+    );
+    assert_eq!(
+      errors(&t),
+      ["type::unknown_field: `{ town: string }` has no field `city`"]
+    );
+  }
+
+  #[test]
+  fn an_if_around_a_call_to_itself_gives_what_its_other_branch_does() {
+    let t = check(
+      "f walk(n) { if n == 0 { \"done\" } else { walk(n - 1) } }\n\
+       f count(n) { if n == 0 { 0 } else { 1 + count(n - 1) } }\n\
+       f either(n) { if n == 0 { \"done\" } else { if n == 1 { 1 } else { either(n - 2) } } }",
+    );
+    assert_eq!(errors(&t), Vec::<String>::new());
+    assert_eq!(ret_of(&t, "walk"), "string");
+    assert_eq!(ret_of(&t, "count"), "number");
+    assert_eq!(ret_of(&t, "either"), "string | i32");
+  }
+
+  #[test]
+  fn a_recursive_result_is_checked_where_its_used() {
+    let t = check(
+      "f walk(n) { if n == 0 { \"done\" } else { walk(n - 1) } }\n\
+       f g(n: number) = walk(n).size",
+    );
+    assert_eq!(
+      errors(&t),
+      ["type::unknown_field: `string` has no field or method `size`"]
+    );
+  }
+
+  #[test]
+  fn an_if_with_a_branch_unknown_for_another_reason_is_unknown() {
+    // `p` may be anything: the other branch's type isn't the `if`'s.
+    let t = check("f pick(n, p) { if n == 0 { \"done\" } else { pick(n - 1, p); p } }");
+    assert_eq!(errors(&t), Vec::<String>::new());
+    match t.ty_db.definition_expr("pick").map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::Generic),
+      other => panic!("unexpected type: {:?}", other),
+    }
+  }
+
+  #[test]
+  fn objects_with_different_fields_are_a_union() {
+    let t = check(
+      "f g(n: number) {\n\
+         let order = if n > 0 { { price: 1, qty: 2 } } else { { price: 3 } }\n\
+         order.price\n\
+       }\n\
+       f h(n: number) = if n > 0 { { price: 1, qty: 2 } } else { { price: 3 } }\n\
+       f same(n: number) = if n > 0 { { price: 1 } } else { { price: 3 } }",
+    );
+    assert_eq!(errors(&t), Vec::<String>::new());
+    assert_eq!(ret_of(&t, "g"), "i32");
+    assert_eq!(ret_of(&t, "h"), "{ price: i32, qty: i32 } | { price: i32 }");
+    assert_eq!(ret_of(&t, "same"), "{ price: i32 }");
+  }
+
+  #[test]
+  fn a_field_only_one_shape_has_is_an_error() {
+    let t = check(
+      "f g(n: number) {\n\
+         let order = if n > 0 { { price: 1, qty: 2 } } else { { price: 3 } }\n\
+         order.qty\n\
+       }",
+    );
+    assert_eq!(
+      errors(&t),
+      ["type::unknown_field: `{ price: i32, qty: i32 } | { price: i32 }` has no field or method `qty`"]
+    );
+  }
+
+  const SHAPES: &str = "struct Circle { radius: number, name: string }\n\
+                        struct Square { side: number, name: string }\n\
+                        trait Area { f area(self): number }\n\
+                        impl Area for Circle { f area(self) = self.radius * self.radius * 3 }\n\
+                        impl Area for Square { f area(self) = self.side * self.side }\n\
+                        f shape(n: number) = if n > 0 { Circle { radius: 1, name: \"c\" } } else { Square { side: 2, name: \"s\" } }\n";
+
+  #[test]
+  fn a_field_of_an_inferred_union_must_be_on_every_member() {
+    let t = check(&format!("{}f g(n: number) = shape(n).radius", SHAPES));
+    assert_eq!(
+      errors(&t),
+      ["type::unknown_field: `Circle | Square` has no field or method `radius`"]
+    );
+    // As for a parameter declared with the union.
+    let t = check(&format!("{}f g(s: Circle | Square) = s.radius", SHAPES));
+    assert_eq!(
+      errors(&t),
+      ["type::unknown_field: `Circle | Square` has no field or method `radius`"]
+    );
+  }
+
+  #[test]
+  fn what_every_member_of_a_union_has_can_be_used() {
+    let t = check(&format!(
+      "{}f name(n: number) = shape(n).name\n\
+       f area(n: number) = shape(n).area()\n\
+       f radius(n: number) {{\n\
+         let s = shape(n)\n\
+         if s is Circle {{ s.radius }} else {{ 0 }}\n\
+       }}",
+      SHAPES
+    ));
+    assert_eq!(errors(&t), Vec::<String>::new());
+    assert_eq!(ret_of(&t, "name"), "string");
+  }
+
+  #[test]
+  fn an_operator_on_a_union_needs_every_member_to_fit() {
+    let t = check(
+      "f g(n: number) {\n\
+         let v = if n > 0 { 1 } else { \"one\" }\n\
+         v / 2\n\
+       }",
+    );
+    assert_eq!(
+      errors(&t),
+      ["type::operand: cannot divide an `i32 | string` by a `number`"]
+    );
   }
 }

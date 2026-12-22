@@ -2539,3 +2539,73 @@ error[ffi::declaration]: what `Sum` gives can't come back from C: `number` has n
   |                                 ^^^^^^ not a C type
 
 error: could not compile `main.ds` due to 2 errors
+
+
+==== field of a field missing from an argument
+error[type::argument]: `city`'s `user` parameter needs `.address.city`
+ --> main.ds:2:12
+  |
+2 | print(city({ address: { town: "Pond" } }))
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the argument is missing `.address.city`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== field of a field missing from an object
+error[type::unknown_field]: `{ town: string }` has no field `city`
+ --> main.ds:2:7
+  |
+2 | print(user.address.city)
+  |       ^^^^^^^^^^^^^^^^^ unknown field
+  |
+  = help: its fields are `town`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== field of a recursive function's result
+error[type::unknown_field]: `string` has no field or method `size`
+ --> main.ds:4:3
+  |
+4 |   a.size
+  |   ^^^^^^ `a` is a `string`
+  |
+  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `trim_start`, `trim_end`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`, `code`, `count`, `ends_with_ignoring_case`, `equals_ignoring_case`, `is_empty`, `last_index_of`, `lines`, `pad_end`, `pad_start`, `replace`, `replace_first`, `starts_with_ignoring_case`, `strip_prefix`, `strip_suffix`, `to_number`, `trim_matches`, `truncate`, `words`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== field only one branch's object has
+error[type::unknown_field]: `{ price: i32, qty: i32 } | { price: i32 }` has no field or method `qty`
+ --> main.ds:3:3
+  |
+3 |   order.qty
+  |   ^^^^^^^^^ `order` may be a `{ price: i32 }`, which has no `qty`
+  |
+  = help: a union has what every one of its types has: give each object the field
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== dividing a union with a string in it
+error[type::operand]: cannot divide an `i32 | string` by a `number`
+ --> main.ds:3:3
+  |
+3 |   v / 2
+  |   ^^^^^ `/` needs two numbers
+  |
+  = help: the value may be a `string`: find which it is first, with `is` or a `match`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== field only one struct of a union has
+error[type::unknown_field]: `Circle | Square` has no field or method `radius`
+ --> main.ds:5:3
+  |
+5 |   shape.radius
+  |   ^^^^^^^^^^^^ `shape` may be a `Square`, which has no `radius`
+  |
+  = help: a union has what every one of its types has: find which it is first, with `is` or a `match`
+
+error: could not compile `main.ds` due to 1 error
