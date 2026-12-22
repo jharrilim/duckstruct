@@ -16,6 +16,10 @@
 //! (`DS_PROGRAMS=net_,http_`). The memory snapshot is then left unchecked, as it's of them all;
 //! the rest is checked as always.
 //!
+//! `DS_PROGRAMS_DEBUG=1` builds the native programs with full debug info (`ds build
+//! --debug`), which must not change what they do. Their memory snapshot can differ, as
+//! async functions' frames are larger.
+//!
 //! A program can opt out of one backend for a known gap with a leading comment line:
 //! `// skip-llvm: reason` or `// skip-js: reason`. One whose allocations depend on the
 //! machine it runs on has a `// memory-varies: reason` line (see `programs_llvm`).
@@ -753,7 +757,9 @@ fn build_llvm(
     "entrypoint = \"src/main.ds\"\nname = \"main\"\n\n[target]\nbackend = \"llvm\"\nlink = true\n",
   )
   .map_err(|e| e.to_string())?;
+  let debug = std::env::var_os("DS_PROGRAMS_DEBUG").is_some();
   compiler
+    .with_debug(debug)
     .compile_file(
       dir.join("src/main.ds"),
       Some(dir.to_path_buf()),
@@ -1589,8 +1595,11 @@ fn programs_llvm_dev() {
     }
     Ok(stdout)
   });
-  let kept = fs::read_dir(cache.path().join("functions")).map_or(0, |d| d.count());
-  assert!(kept > 0, "no function was kept in the cache");
+  // (A build with debug info compiles everything every time, with no cache.)
+  if std::env::var_os("DS_PROGRAMS_DEBUG").is_none() {
+    let kept = fs::read_dir(cache.path().join("functions")).map_or(0, |d| d.count());
+    assert!(kept > 0, "no function was kept in the cache");
+  }
 }
 
 /// What arrives just as a `within` gives up isn't lost. The program is kept busy after each

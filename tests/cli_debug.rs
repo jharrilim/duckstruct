@@ -1,7 +1,7 @@
-//! Debug info (docs/design/debug-info.md): `--debug`, and a profile's `debug = "lines"`,
-//! give a native program DWARF line tables that debuggers follow into its own files, its
-//! modules and the standard library's sources, written beside the build. Without it, a
-//! build has none.
+//! Debug info (docs/design/debug-info.md): a profile's `debug = "lines"` gives a native
+//! program DWARF line tables that debuggers follow into its own files, its modules and the
+//! standard library's sources, written beside the build; `"full"`, and `--debug`, its
+//! variables and their types too. Without it, a build has none.
 #![cfg(feature = "llvm")]
 
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ const MAIN_DS: &str = r#"use json
 use shapes
 use time::{ sleep }
 
-struct Input { w: number, h: number }
+struct Input { w: number, h: number, label: string }
 
 f twice(n) {
   let add = f(x) = x + n
@@ -33,15 +33,20 @@ f twice(n) {
 }
 
 f later(n) {
+  let before = n + 1
   sleep(1).await
-  n * 3
+  before * 3
 }
 
-let input = match Input::decode("{\"w\": 3, \"h\": 4}") {
+let input = match Input::decode("{\"w\": 3, \"h\": 4, \"label\": \"box\"}") {
   Result::Ok { value } => value,
-  Result::Err { error } => Input { w: 0, h: 0 },
+  Result::Err { error } => Input { w: 0, h: 0, label: "" },
 }
-print("area " + shapes::area(input.w, input.h))
+let sides = [input.w, input.h, input.w]
+let unread = [input.w, input.h]
+let size = unread.length()
+let a = shapes::area(input.w, input.h)
+print("area " + a + " " + input.label + " " + sides[1])
 print("twice " + twice(input.w))
 print("later " + later(input.h).await)
 "#;
@@ -71,7 +76,7 @@ fn built(root: &Path, args: &[&str]) -> PathBuf {
   assert!(out.status.success(), "{}", text(&out.stderr));
   let output = root.join("output").join("llvm-dev");
   let ran = Command::new(output.join("shapes")).output().unwrap();
-  assert_eq!(text(&ran.stdout), "area 12\ntwice 6\nlater 12\n");
+  assert_eq!(text(&ran.stdout), "area 12 box 4\ntwice 6\nlater 15\n");
   output
 }
 
@@ -162,9 +167,98 @@ fn gdb_stops_at_a_line_and_follows_the_calls_to_it() {
     .output()
     .unwrap();
   let said = text(&out.stdout);
-  assert!(said.contains("shapes::area () at "), "{}", said);
+  assert!(said.contains("shapes::area (w=3, h=4) at "), "{}", said);
   assert!(said.contains("shapes.ds:3"), "{}", said);
-  assert!(said.contains("main.ds:21"), "{}", said);
+  assert!(said.contains("main.ds:25"), "{}", said);
+}
+
+/// What gdb says, given `commands`, to the program built in `output`: on stdout, then
+/// stderr.
+fn gdb_says(gdb: &str, output: &Path, commands: &[&str]) -> String {
+  let mut args = vec!["-batch", "-nx"];
+  for command in commands {
+    args.extend(["-ex", command]);
+  }
+  let out = Command::new(gdb)
+    .args(args)
+    .arg(output.join("shapes"))
+    .output()
+    .unwrap();
+  // (What it can't show, it says on stderr.)
+  text(&out.stdout) + &text(&out.stderr)
+}
+
+#[test]
+fn gdb_shows_variables_by_their_names() {
+  let Some(gdb) = tool(&["gdb"]) else {
+    eprintln!("no gdb on the PATH: not run");
+    return;
+  };
+  let dir = tempfile::tempdir().unwrap();
+  let root = project(dir.path(), "");
+  let output = built(&root, &["--debug"]);
+  // Parameters and locals, and at a function's first line, its parameters as given.
+  let said = gdb_says(
+    gdb,
+    &output,
+    &[
+      "break shapes.ds:3",
+      "break twice",
+      "run",
+      "info locals",
+      "continue",
+      "info args",
+    ],
+  );
+  assert!(said.contains("shapes::area (w=3, h=4)"), "{}", said);
+  assert!(said.contains("a = 12"), "{}", said);
+  assert!(said.contains("n = 3"), "{}", said);
+  // Top-level variables, a struct with a string in it, and an array's elements.
+  let said = gdb_says(
+    gdb,
+    &output,
+    &[
+      "break main.ds:27",
+      "run",
+      "print input",
+      "print input.label",
+      "print sides.length",
+      "print unread",
+      "print *sides.data@sides.length",
+    ],
+  );
+  assert!(said.contains("h = 4, label = 0x"), "{}", said);
+  assert!(said.contains("\"box\", w = 3}"), "{}", said);
+  assert!(said.contains("= 3\n"), "{}", said);
+  assert!(said.contains("No symbol \"unread\""), "{}", said);
+  assert!(said.contains("{3, 4, 3}"), "{}", said);
+  // A variable of an async function, after it waited.
+  let said = gdb_says(gdb, &output, &["break main.ds:15", "run", "info locals"]);
+  assert!(said.contains("before = 5"), "{}", said);
+}
+
+#[test]
+fn variables_are_described_with_their_types() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = project(dir.path(), "");
+  let output = built(&root, &["--debug"]);
+  let ir = std::fs::read_to_string(output.join("index.ll")).unwrap();
+  for described in [
+    "!DILocalVariable(name: \"n\", arg: 1,",
+    "!DILocalVariable(name: \"before\",",
+    "!DIGlobalVariable(name: \"input\", linkageName: \"input\",",
+    "!DIGlobalVariable(name: \"sides\",",
+    "!DICompositeType(tag: DW_TAG_structure_type, name: \"Input\",",
+    "!DICompositeType(tag: DW_TAG_structure_type, name: \"[number]\",",
+    "!DIDerivedType(tag: DW_TAG_typedef, name: \"string\",",
+    "!DIBasicType(name: \"number\", size: 64, encoding: DW_ATE_float",
+  ] {
+    assert!(ir.contains(described), "{}: {}", described, ir);
+  }
+  // A top-level variable whose every use was folded isn't in the program to show.
+  assert!(!ir.contains("!DIGlobalVariable(name: \"unread\""), "{}", ir);
+  // Names lowering makes up aren't the program's.
+  assert!(!ir.contains("name: \"__ds_"), "{}", ir);
 }
 
 #[test]
@@ -174,6 +268,13 @@ fn a_profile_can_ask_for_debug_info() {
   let output = built(&root, &[]);
   let ir = std::fs::read_to_string(output.join("index.ll")).unwrap();
   assert!(ir.contains("!DICompileUnit("), "{}", ir);
+  // Lines only: no variables.
+  assert!(!ir.contains("DILocalVariable"), "{}", ir);
+  assert!(!ir.contains("DIGlobalVariable"), "{}", ir);
+  let root = project(dir.path(), "\n[profile.dev]\ndebug = \"full\"\n");
+  let output = built(&root, &[]);
+  let ir = std::fs::read_to_string(output.join("index.ll")).unwrap();
+  assert!(ir.contains("DILocalVariable"), "{}", ir);
 }
 
 #[test]
@@ -189,11 +290,11 @@ fn a_build_without_debug_info_has_none() {
 #[test]
 fn a_profile_asking_for_unknown_debug_info_is_refused() {
   let dir = tempfile::tempdir().unwrap();
-  let root = project(dir.path(), "\n[profile.dev]\ndebug = \"full\"\n");
+  let root = project(dir.path(), "\n[profile.dev]\ndebug = \"all\"\n");
   let out = ds(&root, &["build", "--dev", "."]);
   assert!(!out.status.success());
   assert!(
-    text(&out.stderr).contains("`debug` is \"none\" or \"lines\", not \"full\""),
+    text(&out.stderr).contains("`debug` is \"none\", \"lines\" or \"full\", not \"all\""),
     "{}",
     text(&out.stderr)
   );

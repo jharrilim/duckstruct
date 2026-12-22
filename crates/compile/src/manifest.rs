@@ -87,13 +87,25 @@ impl Profile {
   }
 }
 
+/// What debug info a native build has, for debuggers and profilers (a profile's `debug`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub enum DebugInfo {
+  /// None.
+  #[default]
+  None,
+  /// Where each function and line of code is written (DWARF line tables).
+  Lines,
+  /// That, and the program's variables and their types.
+  Full,
+}
+
 /// A `[profile.<name>]` section.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProfileSettings {
   /// `"none"` or `"full"`.
   optimize: Option<String>,
-  /// `"none"` or `"lines"`: debug info (line tables) for debuggers and profilers.
+  /// `"none"`, `"lines"` or `"full"`: debug info for debuggers and profilers.
   debug: Option<String>,
 }
 
@@ -183,18 +195,19 @@ impl Manifest {
     })
   }
 
-  /// Whether a build for `profile` has debug info: whether its `[profile.<name>]` section's
-  /// `debug` is `"lines"` (it's `"none"` by default). Or what's wrong with the section.
-  pub fn debug_info(&self, profile: Profile) -> Result<bool, String> {
+  /// What debug info a build for `profile` has: what its `[profile.<name>]` section's
+  /// `debug` says (`"none"` by default). Or what's wrong with the section.
+  pub fn debug_info(&self, profile: Profile) -> Result<DebugInfo, String> {
     match self
       .profile_settings(profile)?
       .and_then(|s| s.debug)
       .as_deref()
     {
-      None | Some("none") => Ok(false),
-      Some("lines") => Ok(true),
+      None | Some("none") => Ok(DebugInfo::None),
+      Some("lines") => Ok(DebugInfo::Lines),
+      Some("full") => Ok(DebugInfo::Full),
       Some(other) => Err(format!(
-        "Invalid [profile.{}] section: `debug` is \"none\" or \"lines\", not {other:?}",
+        "Invalid [profile.{}] section: `debug` is \"none\", \"lines\" or \"full\", not {other:?}",
         profile.as_str()
       )),
     }

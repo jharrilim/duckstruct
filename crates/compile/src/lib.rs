@@ -308,7 +308,8 @@ pub struct Compiler {
   /// What the build is for, which picks how much it's optimized: see
   /// [`Compiler::with_profile`].
   profile: manifest::Profile,
-  /// LLVM only: write debug info whatever the profile says. See [`Compiler::with_debug`].
+  /// LLVM only: write full debug info whatever the profile says. See
+  /// [`Compiler::with_debug`].
   debug: bool,
 }
 
@@ -386,19 +387,20 @@ impl Compiler {
     }
   }
 
-  /// LLVM only: give the program debug info (line tables), for debuggers and profilers,
-  /// whatever its profile's `debug` in `duckstruct.toml` says (`ds build --debug`).
+  /// LLVM only: give the program full debug info (lines, variables and their types), for
+  /// debuggers and profilers, whatever its profile's `debug` in `duckstruct.toml` says
+  /// (`ds build --debug`).
   pub fn with_debug(mut self, debug: bool) -> Self {
     self.debug = debug;
     self
   }
 
   /// Whether a program of the project in `project_root` gets debug info (LLVM only).
-  fn debug_info(&self, project_root: Option<&Path>) -> Result<bool, String> {
+  fn debug_info(&self, project_root: Option<&Path>) -> Result<manifest::DebugInfo, String> {
     match project_root {
-      _ if self.debug => Ok(true),
+      _ if self.debug => Ok(manifest::DebugInfo::Full),
       Some(root) => manifest::load_manifest(root)?.debug_info(self.profile),
-      None => Ok(false),
+      None => Ok(manifest::DebugInfo::None),
     }
   }
 
@@ -690,7 +692,10 @@ impl Compiler {
       TargetLang::Llvm => Some(self.opt_level(project_root.as_deref())?),
       TargetLang::Javascript => None,
     };
-    let debug = matches!(target, TargetLang::Llvm) && self.debug_info(project_root.as_deref())?;
+    let debug = match target {
+      TargetLang::Llvm => self.debug_info(project_root.as_deref())?,
+      TargetLang::Javascript => manifest::DebugInfo::None,
+    };
     let builds = self.build_cache.as_deref().and_then(|cache| {
       // A program linked by another C compiler (one upgraded, say) is another build: the
       // compiler links it, and compiles the runtimes linked into it.
@@ -807,7 +812,7 @@ impl Compiler {
     #[cfg_attr(not(feature = "llvm"), allow(unused_variables))] opt_level: Option<
       codegen::OptLevel,
     >,
-    #[cfg_attr(not(feature = "llvm"), allow(unused_variables))] debug: bool,
+    #[cfg_attr(not(feature = "llvm"), allow(unused_variables))] debug: manifest::DebugInfo,
   ) -> Result<Build, String> {
     let output_path = output.path;
     let wrote = |path: &Path| {
@@ -960,7 +965,8 @@ impl Compiler {
           .with_opt_level(opt_level.unwrap_or_default())
           // The standard library's sources, and the prelude, beside the build: in
           // `index-sources` beside `index.ll`.
-          .with_debug_info(debug.then(|| {
+          .with_debug_variables(debug == manifest::DebugInfo::Full)
+          .with_debug_info((debug != manifest::DebugInfo::None).then(|| {
             let stem = output_path
               .file_stem()
               .unwrap_or_default()

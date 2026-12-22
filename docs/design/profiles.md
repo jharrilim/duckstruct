@@ -81,8 +81,8 @@ often at both. What does differ:
 
 ## Debug info
 
-Either profile can have DWARF line tables, with `--debug` or `debug = "lines"` in its
-section: see [debug-info.md](debug-info.md).
+Either profile can have DWARF debug info, with `--debug` or `debug = "lines"` or `"full"`
+in its section: see [debug-info.md](debug-info.md).
 
 ## Later
 

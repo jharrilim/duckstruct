@@ -166,9 +166,9 @@ JavaScript is built the same way for both.
 ## Debugging
 
 A native program built with `--debug` (`ds compile --debug`, `ds run --debug`,
-`ds test --debug`) has debug info: DWARF line tables that say where in the source each
-function and each line of machine code is. With them, a debugger or a profiler shows a
-program's own names, files and lines:
+`ds test --debug`) has debug info: DWARF that says where in the source each function and
+each line of machine code is, and what its variables are. With it, a debugger or a profiler
+shows a program's own names, files, lines and values:
 
 ```bash
 ds compile --dev --debug
@@ -179,12 +179,17 @@ gdb output/llvm-dev/shapes
 (gdb) break shapes.ds:3
 Breakpoint 1 at 0x158f4: file shapes.ds, line 3.
 (gdb) run
-Breakpoint 1, shapes::area () at shapes.ds:3
+Breakpoint 1, shapes::area (w=3, h=4) at shapes.ds:3
 3	  a + 0
+(gdb) info locals
+a = 12
 (gdb) bt
-#0  shapes::area () at shapes.ds:3
-#1  0x0000555555569b67 in ds_top () at main.ds:21
+#0  shapes::area (w=3, h=4) at shapes.ds:3
+#1  0x0000555555569b67 in ds_top () at main.ds:25
 #2  0x00005555555699e9 in main ()
+(gdb) up
+(gdb) print input
+$1 = {h = 4, label = 0x55555557bb98 "box", w = 3}
 ```
 
 - **Functions go by their names in the source**: `area`, or `shapes::area` for a module's.
@@ -195,8 +200,37 @@ Breakpoint 1, shapes::area () at shapes.ds:3
   debugger to show when you step into `json::parse`.
 - **lldb, `perf` and `addr2line`** read the same info. The C runtime linked in is built with
   `-g` too.
-- **There are no variables yet.** A debugger can't print a program's values: only where it
-  is.
+
+### Variables
+
+A function's parameters and `let`s, its loop's names, what a `match` binds and what a
+closure captures are its variables; the top level's `let`s can be printed from anywhere.
+Each is shown as the type it is in memory:
+
+| A value of | Shows as | |
+|---|---|---|
+| `number`, `i32`, `u8`, ... | `number` (a double), `i32`, ... | `12` |
+| `boolean` | `boolean` | `true` |
+| `string` | `string`, a pointer to its text | `0x55... "box"` |
+| `bytes` | `bytes`, a pointer to them | `0x55... "\001\002"` |
+| a struct | its struct, its fields in name order | `{h = 4, label = ..., w = 3}` |
+| an array | `{data, length}` | `print *xs.data@xs.length` gives `{3, 4, 3}` |
+| a closure | a struct of what it captured | `{n = 3}` |
+| one of several types (`Option`, `Result`) | its `tag`, and a field for each type it may be | |
+| a map, a task, a channel | a pointer to the runtime's | `0x55...` |
+
+- **A name given twice in one function** (`let x = ...` again) is one variable, which
+  shows the newest.
+- **At the line a variable is set on,** it isn't set yet: like C's, its value is whatever
+  was there.
+- **An optimized build** keeps what it can, and the rest shows as `<optimized out>`.
+- **A top-level `let` whose every use was worked out when the program was built** (it's
+  only ever asked its `length()`, say) isn't in the program, so the debugger has no such
+  variable.
+- **Changing a variable** in the debugger doesn't change the program: what it shows is a
+  copy.
+
+`debug = "lines"` gives only lines, which is quicker to build.
 
 Debug info works with either profile. An optimized build folds small functions into their
 callers, but the debugger still names them and their lines. A dev build with debug info
@@ -205,7 +239,7 @@ compiled before. So it's off unless asked for. A profile can turn it on:
 
 ```toml
 [profile.dev]
-debug = "lines"   # "none" (the default) or "lines"
+debug = "full"   # "none" (the default), "lines", or "full": lines and variables
 ```
 
 A JavaScript build has no debug info: the browser's own tools debug it.
@@ -263,7 +297,7 @@ width = 100
 semicolons = false
 
 # LLVM-only: how much each profile optimizes, "none" or "full" (see Profiles), and
-# whether it has debug info, "none" or "lines" (see Debugging)
+# what debug info it has, "none", "lines" or "full" (see Debugging)
 [profile.dev]
 optimize = "none"
 debug = "none"
