@@ -722,6 +722,31 @@ const MISTAKES: &[(&str, &str)] = &[
     "a C function pointer's type taking what can't cross",
     "extern \"c\" {\n  type Sum = f(values: number): number\n}",
   ),
+  // Mistakes that used to compile, and went wrong when the program ran.
+  (
+    "field of a field missing from an argument",
+    "f city(user) = user.address.city\nprint(city({ address: { town: \"Pond\" } }))",
+  ),
+  (
+    "field of a field missing from an object",
+    "let user = { address: { town: \"Pond\" } }\nprint(user.address.city)",
+  ),
+  (
+    "field of a recursive function's result",
+    "f walk(n) { if n == 0 { \"done\" } else { walk(n - 1) } }\nf g(n: number) {\n  let a = walk(n)\n  a.size\n}",
+  ),
+  (
+    "field only one branch's object has",
+    "f g(n: number) {\n  let order = if n > 0 { { price: 1, qty: 2 } } else { { price: 3 } }\n  order.qty\n}",
+  ),
+  (
+    "dividing a union with a string in it",
+    "f g(n: number) {\n  let v = if n > 0 { 1 } else { \"one\" }\n  v / 2\n}",
+  ),
+  (
+    "field only one struct of a union has",
+    "struct Circle { radius: number }\nstruct Square { side: number }\nf g(n: number) {\n  let shape = if n > 0 { Circle { radius: 1 } } else { Square { side: 2 } }\n  shape.radius\n}",
+  ),
 ];
 
 fn render(code: &str) -> String {

@@ -140,17 +140,36 @@ impl TyCheck {
       // runtime, so check both branches as for an unknown boolean.
       Ty::Boolean(None) | Ty::Generic => {
         let (then_branch_hir, else_branch_hir) = (then_branch, else_branch);
+        let calls = self.unguessed_calls;
         let then_branch = self.infer_narrowed(scope, then_branch, &narrowed.then, module_map);
+        let then_calls = self.unguessed_calls;
         let else_branch = self.infer_narrowed(scope, else_branch, &narrowed.otherwise, module_map);
+        let else_calls = self.unguessed_calls;
         let then_ty = self.ty_db.expr(&then_branch).ty();
         let else_ty = self.ty_db.expr(&else_branch).ty();
-        // Branches of different types make a union (`if c { 1 } else { "a" }` is
-        // `number | string`). A branch whose type isn't known (a recursive call to the
-        // function being inferred, a parameter) makes the result unknown: it may be
-        // anything, so taking the other branch's type would claim more than is known, and
-        // a type test on the result would be decided wrongly. (A function type with
-        // unknown parts still joins with another, through `union_of`.)
-        let ty = if matches!(then_ty, Ty::Generic) || matches!(else_ty, Ty::Generic) {
+        // A branch that isn't known for calling the function it's in, with no guess yet for
+        // what that gives (`if n == 0 { "done" } else { walk(n - 1) }`): left out, as a
+        // `match` leaves such a case out, so the function's body gives a first guess, which
+        // it's then checked again with (see `infer_function`).
+        let left_out = |ty: &Ty, called: bool, other: &Ty| {
+          called
+            && !self.keep_unguessed_branches
+            && matches!(ty, Ty::Generic)
+            && !matches!(other, Ty::Generic | Ty::Error)
+        };
+        // Otherwise, branches of different types make a union (`if c { 1 } else { "a" }` is
+        // `number | string`), and a branch whose type isn't known (a parameter) makes the
+        // result unknown: it may be anything, so taking the other branch's type would
+        // claim more than is known, and a type test on the result would be decided
+        // wrongly. (A function type with unknown parts still joins with another, through
+        // `union_of`.)
+        let ty = if left_out(&then_ty, then_calls > calls, &else_ty) {
+          self.left_out_branches += 1;
+          else_ty.clone()
+        } else if left_out(&else_ty, else_calls > then_calls, &then_ty) {
+          self.left_out_branches += 1;
+          then_ty.clone()
+        } else if matches!(then_ty, Ty::Generic) || matches!(else_ty, Ty::Generic) {
           Ty::Generic
         } else {
           then_ty.union_of(&else_ty)

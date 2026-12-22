@@ -561,11 +561,14 @@ impl Ty {
           .map(|(p, q)| p.join(q))
           .collect::<Option<Vec<_>>>()?,
       )),
-      // Objects with the same fields join field by field, when each pair does; others are
-      // just objects.
-      (Ty::Object(Some(a)), Ty::Object(Some(b)))
-        if a.len() == b.len() && a.keys().all(|k| b.contains_key(k)) =>
-      {
+      // Objects with the same fields join field by field, when each pair does (others
+      // with those fields are just objects). Objects with different fields don't join:
+      // either's fields aren't the other's (`{ price: 1, qty: 2 }` and `{ price: 3 }`), so
+      // together they're a union, where only a field of both can be read.
+      (Ty::Object(Some(a)), Ty::Object(Some(b))) => {
+        if a.len() != b.len() || !a.keys().all(|k| b.contains_key(k)) {
+          return None;
+        }
         let fields = a
           .iter()
           .map(|(k, t)| t.join(&b[k]).map(|j| (k.clone(), j)))
@@ -858,6 +861,10 @@ impl Ty {
             match act_fields.get(*name) {
               None => return Some(missing(name, r_ty)),
               Some(a_ty) if !matches!(r_ty, Ty::Generic) && !Self::assignable_from(a_ty, r_ty) => {
+                // A field of the field (`user.address.city`) that isn't there.
+                if let Some((path, r_ty)) = missing_inside(a_ty, r_ty) {
+                  return Some(missing(&format!("{}.{}", name, path), r_ty));
+                }
                 let label = if matches!(r_ty, Ty::Function { .. }) {
                   format!(
                     "the function calls `.{}()`, but `{}` is {}",
@@ -922,6 +929,21 @@ impl Ty {
       ),
     ))
   }
+}
+
+/// The first field `required`, an object type, needs that `actual`, another, lacks, at
+/// any depth: its path (`address.city`) and what's required of it.
+fn missing_inside<'a>(actual: &Ty, required: &'a Ty) -> Option<(String, &'a Ty)> {
+  let (Ty::Object(Some(actual)), Ty::Object(Some(required))) = (actual, required) else {
+    return None;
+  };
+  required
+    .iter()
+    .find_map(|(name, required)| match actual.get(name) {
+      None => Some((name.clone(), required)),
+      Some(actual) => missing_inside(actual, required)
+        .map(|(path, required)| (format!("{}.{}", name, path), required)),
+    })
 }
 
 /// `a`, `a and b`, `a, b and c`.

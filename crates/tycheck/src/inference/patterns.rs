@@ -119,6 +119,8 @@ impl TyCheck {
       }
       match self.ty_db.expr(&idx) {
         TypedExpr::FunctionParameter { .. } => return !self.annotated_params.contains(&idx),
+        // A field of one (`user.address`, after `user.address.city`).
+        TypedExpr::ObjectFieldAccess { object, .. } => idx = *object,
         TypedExpr::VariableRef { .. } => match self.referent(scope, idx) {
           Some(def) if def != idx => idx = def,
           _ => return false,

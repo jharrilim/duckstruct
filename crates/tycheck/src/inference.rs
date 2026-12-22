@@ -107,6 +107,18 @@ pub struct TyCheck {
   prelude_code: bool,
   /// The call being checked, as `infer_function_call` is called for it.
   calling: Option<DatabaseIdx>,
+  /// Whether the field access about to be checked is what a call calls (`a.b()`): a
+  /// method's name, which may be a trait's, rather than a field read.
+  called_access: bool,
+  /// How many calls of a function from inside its own body have been met with no guess
+  /// yet for what they give (see `infer_function`).
+  unguessed_calls: usize,
+  /// How many `if`s have left such a call's branch out of their type (see
+  /// `infer_conditional`).
+  left_out_branches: usize,
+  /// Whether an `if` keeps such a branch, making its type unknown: set where no guess
+  /// held.
+  keep_unguessed_branches: bool,
   trait_requirements: FxIndexMap<String, FxIndexMap<String, usize>>,
   impl_registry: FxHashSet<(String, String)>,
   pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
@@ -358,6 +370,10 @@ impl TyCheck {
       primitive_methods: None,
       prelude_code: false,
       calling: None,
+      called_access: false,
+      unguessed_calls: 0,
+      left_out_branches: 0,
+      keep_unguessed_branches: false,
       trait_requirements,
       impl_registry: FxHashSet::default(),
       trait_impl_methods: FxHashMap::default(),
@@ -1390,7 +1406,12 @@ impl TyCheck {
         self.note_use(*lhs, t);
         t
       }
-      None => self.infer_expr(scope, lhs, module_map),
+      None => {
+        self.called_access = matches!(self.hir_db.get_expr(lhs), Expr::ObjectFieldAccess { .. });
+        let callee = self.infer_expr(scope, lhs, module_map);
+        self.called_access = false;
+        callee
+      }
     };
     if let Some(of) = self.read_pointer_of(&lhs) {
       self.diagnostics.push(
@@ -2509,7 +2530,10 @@ impl TyCheck {
             // took a guess can't stand for another call.
             None => {
               self.repeats.note_one_off();
-              function.called_inside().unwrap_or(Ty::Generic)
+              function.called_inside().unwrap_or_else(|| {
+                self.unguessed_calls += 1;
+                Ty::Generic
+              })
             }
           };
           let ret_idx = self.ty_db.alloc(TypedExpr::VariableRef {
@@ -2689,7 +2713,7 @@ impl TyCheck {
           // A struct instance meets a shape (or learned duck type) through its fields, but
           // a struct-typed parameter by name.
           let actual = if matches!(required, Ty::Object(_)) {
-            self.structural_view(&self.ty_db.expr(arg_idx).ty(), module_map)
+            self.structural_view_as(&self.ty_db.expr(arg_idx).ty(), &required, module_map)
           } else {
             self.ty_db.expr(arg_idx).ty()
           };
