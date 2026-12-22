@@ -2499,3 +2499,43 @@ error[ffi::declaration]: a C function pointer's type is only for a C function's 
   |               ^^^^^^^^^^^^^ `extern f(...)`, which C calls back
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== a C function pointer called outside `unsafe`
+error[ffi::unsafe]: calling through a C function pointer needs `unsafe`
+ --> main.ds:6:40
+  |
+6 | f absolute(library: Library, n: i32) = abs_in(library, "abs").call(n)
+  |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this calls the function at an address C gave
+  |
+  = help: write it in `unsafe { ... }`, where it's yours to know that the address is still good and what's there
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a C function pointer made up
+error[type::opaque]: a C function pointer can't be made
+ --> main.ds:4:11
+  |
+4 | let abs = Abs { address: 4096 }
+  |           ^^^^^^^^^^^^^^^^^^^^^ `Abs` is a C function pointer's type
+  |
+  = help: only C gives a function pointer: from a C function, a C struct, or `dlsym`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a C function pointer's type taking what can't cross
+error[ffi::declaration]: parameter `values` of `Sum` can't cross into C: `number` has no width in C: write one (`i32`, `f64`, ...)
+ --> main.ds:2:24
+  |
+2 |   type Sum = f(values: number): number
+  |                        ^^^^^^ not a C type
+
+error[ffi::declaration]: what `Sum` gives can't come back from C: `number` has no width in C: write one (`i32`, `f64`, ...)
+ --> main.ds:2:33
+  |
+2 |   type Sum = f(values: number): number
+  |                                 ^^^^^^ not a C type
+
+error: could not compile `main.ds` due to 2 errors

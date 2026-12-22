@@ -651,6 +651,19 @@ const MISTAKES: &[(&str, &str)] = &[
     "a C function pointer's type outside a C function's parameter",
     "let callback: extern f(i32) = f(n: i32) = print(n)",
   ),
+  // Calling through C function pointers (docs/design/ffi.md, phase 3b).
+  (
+    "a C function pointer called outside `unsafe`",
+    "extern \"c\" {\n  type Library\n  type Abs = f(n: i32): i32\n  f abs_in(library: Library, name: string): Abs = \"dlsym\"\n}\nf absolute(library: Library, n: i32) = abs_in(library, \"abs\").call(n)",
+  ),
+  (
+    "a C function pointer made up",
+    "extern \"c\" {\n  type Abs = f(n: i32): i32\n}\nlet abs = Abs { address: 4096 }",
+  ),
+  (
+    "a C function pointer's type taking what can't cross",
+    "extern \"c\" {\n  type Sum = f(values: number): number\n}",
+  ),
 ];
 
 fn render(code: &str) -> String {

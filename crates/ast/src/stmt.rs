@@ -108,7 +108,6 @@ impl ExternBlock {
       .map(ExternFunction)
   }
 
-  /// Each `type Name` it declares.
   /// Its `struct`s, which C lays out.
   pub fn structs(&self) -> impl Iterator<Item = StructDef> {
     self
@@ -121,6 +120,7 @@ impl ExternBlock {
       })
   }
 
+  /// Each `type Name` it declares, and each `type Name = f(...)`.
   pub fn types(&self) -> impl Iterator<Item = ExternType> {
     self
       .0
@@ -145,6 +145,16 @@ impl ExternType {
       .children_with_tokens()
       .filter_map(SyntaxElement::into_token)
       .find(|t| t.kind() == SyntaxKind::Identifier)
+  }
+
+  /// For `type Name = f(params): Type`, a C function pointer's type: its signature, a C
+  /// function without a name.
+  pub fn signature(&self) -> Option<ExternFunction> {
+    self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::ExternFunction)
+      .map(ExternFunction)
   }
 
   /// It as a function's syntax, for the methods it's given (`taken`): its name is the type's.

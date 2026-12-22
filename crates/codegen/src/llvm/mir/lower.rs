@@ -2467,8 +2467,9 @@ impl Lowerer<'_, '_> {
         ret,
         ret_ty,
         ty,
+        through,
         ..
-      } => self.foreign(b, symbol, args, *ret, ret_ty, ty, scope),
+      } => self.foreign(b, symbol, args, *ret, ret_ty, ty, through.as_ref(), scope),
       TypedExpr::Unsafe { body, .. } => self.expr(b, body, scope),
       TypedExpr::CMemory { op, args, elem, ty } => self.c_memory(b, *op, args, elem, ty, scope),
       TypedExpr::Closing { body, close, .. } => {
@@ -5833,9 +5834,18 @@ impl Lowerer<'_, '_> {
     ret: hir::CType,
     ret_ty: &Ty,
     ty: &Ty,
+    through: Option<&TypedDatabaseIdx>,
     scope: &Scope,
   ) -> Result<Var, String> {
     use hir::{CType, ForeignMode};
+    // Through a C function pointer: the address it holds, first.
+    let address = match through {
+      Some(pointer) => {
+        let pointer = self.expr(b, pointer, scope)?;
+        Some(self.address_of(b, pointer)?)
+      }
+      None => None,
+    };
     let mut vars: Vec<Option<(Var, CType, bool)>> = vec![None; args.len()];
     // The handles taken last, so a lookup of one given twice finds it still there.
     for taking in [false, true] {
@@ -5894,10 +5904,18 @@ impl Lowerer<'_, '_> {
         slots.push((slot, arg));
       }
     }
-    let call = Op::Foreign {
-      symbol: symbol.to_string(),
-      args: vars.into_iter().flatten().collect(),
-      ret,
+    let call = match address {
+      Some(address) => Op::ForeignThrough {
+        address,
+        symbol: symbol.to_string(),
+        args: vars.into_iter().flatten().collect(),
+        ret,
+      },
+      None => Op::Foreign {
+        symbol: symbol.to_string(),
+        args: vars.into_iter().flatten().collect(),
+        ret,
+      },
     };
     let raw = match ret {
       CType::Nothing | CType::Str | CType::Bytes | CType::Array(_) | CType::HandleId => {
@@ -6325,10 +6343,20 @@ impl Lowerer<'_, '_> {
     )
   }
 
+  /// Whether a value of kind `kind` is an address: a `Ptr`, or a C function pointer.
+  fn is_address_kind(&self, kind: Kind) -> bool {
+    self.generator.pointer_to(kind).is_some()
+      || matches!(kind, Kind::Object(id) if self
+        .generator
+        .shape(id)
+        .name
+        .is_some_and(|n| self.generator.tycheck().hir_db.c_function_type(&n)))
+  }
+
   /// How C lays out a value of kind `kind`: a number, a `boolean`, a `Ptr` or an `Option`
   /// of one, or a `struct` of an `extern` block.
   fn c_field_of_kind(&self, kind: Kind) -> Result<hir::CField, String> {
-    if self.generator.pointer_to(kind).is_some() {
+    if self.is_address_kind(kind) {
       return Ok(hir::CField::Ptr);
     }
     match kind {
@@ -6351,7 +6379,7 @@ impl Lowerer<'_, '_> {
               || shape
                 .fields
                 .iter()
-                .all(|(n, k)| n == "value" && self.generator.pointer_to(*k).is_some())
+                .all(|(n, k)| n == "value" && self.is_address_kind(*k))
           }
           _ => false,
         });
@@ -6375,7 +6403,10 @@ impl Lowerer<'_, '_> {
         Ok(hir::CField::Num(*n))
       }
       Ty::Boolean(_) => Ok(hir::CField::Bool),
-      Ty::Instance(name, _, _) if name.as_str() == "Ptr" => Ok(hir::CField::Ptr),
+      // A C function pointer is an address, as a `Ptr` is.
+      Ty::Instance(name, _, _) if name.as_str() == "Ptr" || hir.c_function_type(name.as_str()) => {
+        Ok(hir::CField::Ptr)
+      }
       Ty::Instance(name, _, _) if hir.c_struct(name.as_str()).is_some() => {
         Ok(hir::CField::Struct(name.to_string()))
       }
@@ -6383,7 +6414,8 @@ impl Lowerer<'_, '_> {
         if ty.members().iter().any(|m| self.is_some(m))
           && ty.members().iter().all(|m| match m {
             Ty::Instance(name, args, _) if name.to_string().ends_with("::Some") => {
-              matches!(args.first(), Some(Ty::Instance(p, _, _)) if p.as_str() == "Ptr")
+              matches!(args.first(), Some(Ty::Instance(p, _, _))
+                if p.as_str() == "Ptr" || hir.c_function_type(p.as_str()))
             }
             Ty::Instance(name, _, _) => name.to_string().ends_with("::None"),
             _ => false,

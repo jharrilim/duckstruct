@@ -1,0 +1,45 @@
+// skip-js: C functions need a native build
+// Calling through C function pointers: looked up by name with `dlsym` while the program
+// runs, called in `unsafe`, and `Option::None` for a name that isn't there.
+extern "c" {
+  type Library
+  type Strlen = f(text: string): u64
+  type Abs = f(n: i32): i32
+  type Getenv = f(name: string): Option<string>
+  f dlopen(path: Option<Ptr<u8>>, flags: i32): Option<Library>
+  f strlen_in(library: Library, name: string): Option<Strlen> = "dlsym"
+  f abs_in(library: Library, name: string): Option<Abs> = "dlsym"
+  f getenv_in(library: Library, name: string): Option<Getenv> = "dlsym"
+  f dlclose(library: take Library): i32
+}
+
+struct Input { word: string, n: i32 }
+let input = match Input::decode("{\"word\": \"duckstruct\", \"n\": -7}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { word: "", n: 0 },
+}
+
+// `RTLD_NOW`: every name is looked up now. A NULL path is the program and what it links.
+let now = 2
+match dlopen(Option::None, now) {
+  Option::Some { value } => {
+    let program = value
+    match strlen_in(program, "strlen") {
+      Option::Some { value } => print(unsafe { value.call(input.word) }),
+      Option::None => print("no strlen"),
+    }
+    match abs_in(program, "abs") {
+      Option::Some { value } => print(unsafe { value.call(input.n) }),
+      Option::None => print("no abs"),
+    }
+    // A string it gives back is copied, and NULL is `Option::None`.
+    match getenv_in(program, "getenv") {
+      Option::Some { value } => print(unsafe { value.call("DUCKSTRUCT_NOT_SET_" + input.word) }),
+      Option::None => print("no getenv"),
+    }
+    print(strlen_in(program, "no_such_function_" + input.word))
+    print(dlclose(program))
+    print(program.taken())
+  },
+  Option::None => print("no program"),
+}

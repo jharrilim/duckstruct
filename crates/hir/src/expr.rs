@@ -274,6 +274,9 @@ pub enum Expr {
     ret: CType,
     /// Its result's type, as written: none for nothing.
     ret_ty: Option<crate::ty::TypeExpr>,
+    /// A call through a C function pointer (`type Name = f(...)`'s `call`): the function is
+    /// the one `self` points to, not `symbol`, which names the type for messages.
+    through: bool,
     span: syntax::TextRange,
   },
   /// `unsafe { body }`: raw memory can be read in `body` (docs/design/ffi.md).
@@ -597,12 +600,14 @@ impl CField {
 impl CType {
   /// What a value of the type `ty` is written as crosses as, going in (`going_in`) or
   /// coming back, or why it can't.
-  /// `types` are the `extern` blocks' `type`s in its file, and `structs` their `struct`s.
+  /// `types` are the `extern` blocks' `type`s in its file, `structs` their `struct`s, and
+  /// `pointers` their C function pointers' types (`type Name = f(...)`).
   pub fn of(
     ty: &crate::ty::TypeExpr,
     going_in: bool,
     types: &data_structures::FxHashSet<String>,
     structs: &data_structures::FxHashSet<String>,
+    pointers: &data_structures::FxHashSet<String>,
   ) -> Result<CType, String> {
     use crate::ty::TypeExpr;
     let named = match ty {
@@ -646,6 +651,7 @@ impl CType {
       args: &[TypeExpr],
       types: &data_structures::FxHashSet<String>,
       structs: &data_structures::FxHashSet<String>,
+      pointers: &data_structures::FxHashSet<String>,
     ) -> Result<(), String> {
       let to = "a `Ptr` is to a number type, a `type` or `struct` of an `extern` block, or a `Ptr`";
       let [t] = args else {
@@ -655,25 +661,34 @@ impl CType {
         return Err(to.to_string());
       };
       match (path.as_slice(), args.as_slice()) {
-        ([name], []) if types.contains(name) || structs.contains(name) => Ok(()),
+        ([name], [])
+          if types.contains(name) || structs.contains(name) || pointers.contains(name) =>
+        {
+          Ok(())
+        }
         ([name], []) => match ast::num::NumTy::from_name(name) {
           Some(ast::num::NumTy::Any | ast::num::NumTy::F16 | ast::num::NumTy::BF16) | None => {
             Err(to.to_string())
           }
           Some(_) => Ok(()),
         },
-        ([name], inner) if name == "Ptr" => pointer(inner, types, structs),
+        ([name], inner) if name == "Ptr" => pointer(inner, types, structs, pointers),
         ([name], [TypeExpr::Named { path, args, .. }])
           if name == "Option" && path.len() == 1 && path[0] == "Ptr" =>
         {
-          pointer(args, types, structs)
+          pointer(args, types, structs, pointers)
         }
         _ => Err(to.to_string()),
       }
     }
-    let pointer = |args: &[TypeExpr]| pointer(args, types, structs);
+    let pointer = |args: &[TypeExpr]| pointer(args, types, structs, pointers);
     match named {
       Some((name, [])) if types.contains(name) => Ok(CType::Handle),
+      // A C function pointer: an address, as a `Ptr` is.
+      Some((name, [])) if pointers.contains(name) => Ok(CType::Ptr),
+      Some(("Option", [inner])) if single(inner).is_some_and(|n| pointers.contains(&n)) => {
+        Ok(CType::OptionalPtr)
+      }
       Some((name, [])) if structs.contains(name) => Ok(CType::Struct),
       Some(("Buffer", [t])) if going_in => match single(t) {
         Some(name) if structs.contains(&name) => Ok(CType::Buffer),

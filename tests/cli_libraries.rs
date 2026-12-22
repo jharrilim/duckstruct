@@ -228,6 +228,87 @@ fn a_callback_capturing_without_a_context() {
   assert!(!out.status.success());
 }
 
+/// A table of C function pointers, as ONNX Runtime's API is: read out of the struct C gives,
+/// each called through in `unsafe`, with an `out` handle and a `take` through a pointer, and
+/// a NULL one as `Option::None`.
+#[test]
+fn a_table_of_c_function_pointers() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = project(
+    dir.path(),
+    "[libraries.calc]\nsources = [\"c/calc.c\"]\n",
+    &[("c/calc.c", CALC_C), ("src/main.ds", CALC_DS)],
+  );
+  let out = ds(&root, &["run"]);
+  assert_eq!(
+    text(&out.stdout),
+    "3\n42\ncalc 1.0\nOption::None\n0\n15\ntrue\n(1, Option::None)\nOption::None\n",
+    "{}",
+    text(&out.stderr)
+  );
+}
+
+const CALC_C: &str = r#"#include <stdint.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+typedef struct session { int32_t base; } session;
+struct calc_api {
+  uint32_t version;
+  int32_t (*add)(int32_t, int32_t);
+  const char *(*name)(void);
+  int32_t (*open)(int32_t base, session **out);
+  int32_t (*plus)(const session *, int32_t);
+  void (*close)(session *);
+  void (*missing)(void);
+};
+static int32_t add(int32_t a, int32_t b) { return a + b; }
+static const char *name(void) { return "calc 1.0"; }
+static int32_t open_session(int32_t base, session **out) {
+  if (base < 0) return 1;
+  *out = malloc(sizeof **out); (*out)->base = base; return 0;
+}
+static int32_t plus(const session *s, int32_t n) { return s->base + n; }
+static void close_session(session *s) { free(s); }
+static const struct calc_api api = {3, add, name, open_session, plus, close_session, NULL};
+const struct calc_api *calc_get_api(uint32_t version) { return version == 3 ? &api : NULL; }
+"#;
+
+const CALC_DS: &str = r#"extern "c" from "calc" {
+  type Session
+  type Add = f(a: i32, b: i32): i32
+  type Name = f(): string
+  type Open = f(base: i32, session: out Option<Session>): i32
+  type Plus = f(session: Session, n: i32): i32
+  type Close = f(session: take Session)
+  type Missing = f()
+  struct CalcApi { version: u32, add: Add, name: Name, open: Open, plus: Plus, close: Close, missing: Option<Missing> }
+  f calc_get_api(version: u32): Option<Ptr<CalcApi>>
+}
+match calc_get_api(3) {
+  Option::Some { value } => {
+    let api = unsafe { value.read() }
+    print(api.version)
+    print(unsafe { api.add.call(40, 2) })
+    print(unsafe { api.name.call() })
+    print(api.missing)
+    let (status, session) = unsafe { api.open.call(10) }
+    print(status)
+    match session {
+      Option::Some { value } => {
+        print(unsafe { api.plus.call(value, 5) })
+        unsafe { api.close.call(value) }
+        print(value.taken())
+      },
+      Option::None => print("no session"),
+    }
+    print(unsafe { api.open.call(-1) })
+  },
+  Option::None => print("no api"),
+}
+print(calc_get_api(2))
+"#;
+
 /// Its source is compiled the first time; the next build is the same build, until a header
 /// it includes changes.
 #[test]

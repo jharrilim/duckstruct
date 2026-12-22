@@ -1,0 +1,58 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "extern \"c\" {\n  type Open = f(base: i32, session: out Option<Session>): i32\n}"
+---
+Root@0..76
+  ExternBlock@0..76
+    Identifier@0..6 "extern"
+    Whitespace@6..7 " "
+    String@7..10 "\"c\""
+    Whitespace@10..11 " "
+    LeftBrace@11..12 "{"
+    Whitespace@12..15 "\n  "
+    ExternType@15..75
+      ExternMode@15..20
+        Identifier@15..19 "type"
+        Whitespace@19..20 " "
+      Identifier@20..24 "Open"
+      Whitespace@24..25 " "
+      Equals@25..26 "="
+      Whitespace@26..27 " "
+      ExternFunction@27..75
+        Function@27..28 "f"
+        ArgumentList@28..69
+          LeftParenthesis@28..29 "("
+          VariableReference@29..33
+            Identifier@29..33 "base"
+          TypeAnnotation@33..38
+            Colon@33..34 ":"
+            Whitespace@34..35 " "
+            NamedType@35..38
+              Identifier@35..38 "i32"
+          Comma@38..39 ","
+          Whitespace@39..40 " "
+          VariableReference@40..47
+            Identifier@40..47 "session"
+          TypeAnnotation@47..68
+            Colon@47..48 ":"
+            Whitespace@48..49 " "
+            ExternMode@49..53
+              Identifier@49..52 "out"
+              Whitespace@52..53 " "
+            NamedType@53..68
+              Identifier@53..59 "Option"
+              TypeArgs@59..68
+                LessThan@59..60 "<"
+                NamedType@60..67
+                  Identifier@60..67 "Session"
+                GreaterThan@67..68 ">"
+          RightParenthesis@68..69 ")"
+        TypeAnnotation@69..75
+          Colon@69..70 ":"
+          Whitespace@70..71 " "
+          NamedType@71..75
+            Identifier@71..74 "i32"
+            Whitespace@74..75 "\n"
+    RightBrace@75..76 "}"

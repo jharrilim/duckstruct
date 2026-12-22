@@ -78,6 +78,8 @@ one it declares.
 | `Name`, a `struct` of the block | `const struct name *` to a copy, borrowed for the call | in |
 | `Buffer<T>` | `T *` to the buffer's memory, borrowed for the call | in |
 | a function, for `extern f(...)` | a C function pointer, C's [while the call runs](#callbacks) | in |
+| `Name`, a [function pointer type](#function-pointers) of the block | a C function pointer, never NULL | both |
+| `Option<Name>` of one | a C function pointer that may be NULL | both |
 
 A `number` has no width in C, so it can't cross: write the C type's width. Neither can `f16`
 or `bf16`. A literal argument takes the parameter's type, as it would in any call.
@@ -392,6 +394,71 @@ C calling it after that stops the program with a message.
 When C keeps it, to call later (a button's click, a timer), write `keep` before
 `extern f`. What it captured is then kept until the program ends, and C may call it on a
 thread that gave C a callback to keep.
+
+## Function pointers
+
+Some C libraries hand out functions rather than export them: a table of function pointers
+(ONNX Runtime's `OrtApi`, Vulkan's), or one looked up by name (`dlsym`,
+`glXGetProcAddress`). Declare the pointer's type in the `extern` block, with the signature
+of the function it points to, written as a C function's is:
+
+```duckstruct nocheck
+extern "c" from "calc" {
+  type Session
+  type Add = f(a: i32, b: i32): i32
+  type Open = f(base: i32, session: out Option<Session>): i32
+  type Close = f(session: take Session)
+  struct CalcApi { version: u32, add: Add, open: Open, close: Option<Close> }
+  f calc_get_api(version: u32): Option<Ptr<CalcApi>>
+}
+```
+
+A value of it is an address only C gives: a C function's result, a field of a
+[C struct](#structs-and-buffers), or what's read through a `Ptr`. It's never NULL: declare
+`Option<Name>` where it can be. A program can't make one up, and can give one back to C.
+
+Calling it is `p.call(args)`, in `unsafe`, since nothing can check that the address is
+still a function of that signature. The call is otherwise a C function's call: the same
+types cross the same way, an `out` comes back after the result, and a `take` takes its
+handle.
+
+```duckstruct nocheck
+let api = unsafe { value.read() }
+print(unsafe { api.add.call(40, 2) }) // 42
+let (status, session) = unsafe { api.open.call(10) }
+```
+
+### Loading a library while running
+
+`dlopen` and `dlsym` are C library functions, so a program declares them as any others: a
+`type` for the library, and a `dlsym` for each signature it looks up, given its own name
+with `= "dlsym"`. A name that isn't there is `Option::None`.
+
+```duckstruct
+extern "c" {
+  type Library
+  type Strlen = f(text: string): u64
+  f dlopen(path: Option<Ptr<u8>>, flags: i32): Option<Library>
+  f strlen_in(library: Library, name: string): Option<Strlen> = "dlsym"
+  f dlclose(library: take Library): i32
+}
+
+// A NULL path is the program and what it links; 2 is `RTLD_NOW`.
+match dlopen(Option::None, 2) {
+  Option::Some { value } => {
+    match strlen_in(value, "strlen") {
+      Option::Some { value } => print(unsafe { value.call("duck") }), // 4
+      Option::None => print("no strlen"),
+    }
+    dlclose(value)
+  },
+  Option::None => print("can't open the program"),
+}
+```
+
+Declare one taking a path as
+`f dlopen_path(path: string, flags: i32): Option<Library> = "dlopen"`. With glibc older than 2.34, `dlopen` is in `libdl`: add it as a
+[library](#libraries) with `lib = "dl"`.
 
 ## Libraries
 
