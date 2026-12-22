@@ -1470,6 +1470,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
           _ => return Err(format!("MIR: bytes.{} returned no value", method.name())),
         }
       }
+      Op::Split(op, args) => {
+        let args: Vec<_> = args.iter().map(value).collect();
+        Some(self.rc().split_step(builder, *op, &args)?)
+      }
       Op::StrMethod { method, args } => {
         let f = self.rc().string_method(*method)?;
         let vals: Vec<_> = args.iter().map(|a| value(a).into()).collect();

@@ -863,6 +863,42 @@ for y in go(input.xs, input.k) print(y)
   }
 }
 
+/// The pieces of a string that a loop is all that reads are cut as it comes to them, with no
+/// array of them made, at the top level too if no function reads the name they're given.
+#[cfg(feature = "llvm")]
+#[test]
+fn top_level_loops_over_pieces_make_no_array() {
+  for (array, reads) in [(false, ""), (true, "f first() = pieces[0]\nprint(first())")] {
+    let program = Program {
+      name: "top_level_loops_over_pieces_make_no_array".to_string(),
+      source: format!(
+        r#"
+struct Input {{ text: string }}
+let input = Input::decode("{{\"text\": \"a,b\"}}")?
+let pieces = input.text.split(",")
+{}
+for piece in pieces print(piece)
+"#,
+        reads
+      ),
+      expected: String::new(),
+      failure: None,
+      backtrace: None,
+      modules: Vec::new(),
+    };
+    let dir = tempfile::tempdir().expect("temp dir");
+    build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+    let ir = fs::read_to_string(dir.path().join("output/llvm/index.ll")).expect("the IR");
+    // `split` looks for what it cuts at with `memmem`, and the loop for one byte with `memchr`.
+    let calls = |name: &str| {
+      let mut lines = ir.lines();
+      lines.any(|l| l.contains("call ") && l.contains(name))
+    };
+    assert_eq!(calls("@memmem("), array, "with {:?}", reads);
+    assert_eq!(calls("@memchr("), !array, "with {:?}", reads);
+  }
+}
+
 /// A small function is inlined though what it does is checked: each check that can fail costs
 /// it a branch to one call that never returns, not the work of stopping the program.
 #[cfg(feature = "llvm")]

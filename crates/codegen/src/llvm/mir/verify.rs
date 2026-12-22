@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use super::lower::debug_kind;
 use super::{
-  BlockId, ChannelOp, CmpOp, Function, Kind, MapOp, Op, Program, Terminator, ThreadOp, Var,
+  BlockId, ChannelOp, CmpOp, Function, Kind, MapOp, Op, Program, SplitOp, Terminator, ThreadOp, Var,
 };
 use crate::llvm::LlvmGenerator;
 
@@ -508,6 +508,20 @@ fn check_kinds(
         }
       }
     }
+    Op::Split(op, args) => {
+      // The strings first, then places in the first.
+      let strings = match op {
+        SplitOp::Piece => 1,
+        SplitOp::Count | SplitOp::End(_) | SplitOp::Next => 2,
+      };
+      for (i, a) in args.iter().enumerate() {
+        if i < strings {
+          expect(*a, "a string", |k| k == Kind::Str);
+        } else {
+          expect(*a, "an int place", |k| k == Kind::Int);
+        }
+      }
+    }
     Op::StrMethod { method, args } => {
       if let Some(s) = args.first() {
         if method.takes_an_array() {
@@ -716,6 +730,7 @@ fn check_kinds(
     | Op::IntAdd(..)
     | Op::IntSub(..)
     | Op::ArrayLen(_)
+    | Op::Split(SplitOp::Count | SplitOp::End(_) | SplitOp::Next, _)
     | Op::Map(MapOp::Len | MapOp::Find | MapOp::Hash | MapOp::FindHashed, _)
     | Op::Channel(ChannelOp::Len, _)
     | Op::BytesLen(_)
@@ -738,7 +753,9 @@ fn check_kinds(
     Op::FileErrorKind { .. } => Some(Kind::Int),
     Op::MakeUnion { union, .. } => Some(Kind::Union(*union)),
     Op::MakeBox { boxed, .. } => Some(Kind::Boxed(*boxed)),
-    Op::Str(_) | Op::NumberToString(_) | Op::ReadFile(_) => Some(Kind::Str),
+    Op::Split(SplitOp::Piece, _) | Op::Str(_) | Op::NumberToString(_) | Op::ReadFile(_) => {
+      Some(Kind::Str)
+    }
     Op::Bytes(_) => Some(Kind::Bytes),
     Op::WriteFile(..) => Some(Kind::Number),
     _ => None,

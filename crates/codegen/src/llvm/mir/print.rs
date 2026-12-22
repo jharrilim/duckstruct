@@ -17,8 +17,8 @@
 use std::fmt::{self, Display, Formatter, Write};
 
 use super::{
-  ArithOp, CmpOp, Function, GlobalInit, Kind, MessagePart, Op, Program, Target, Terminator,
-  ThreadOp, Var,
+  ArithOp, CmpOp, Function, GlobalInit, Kind, MessagePart, Op, Program, SplitOp, Target,
+  Terminator, ThreadOp, Var,
 };
 
 impl Display for Var {
@@ -118,6 +118,16 @@ impl Display for Op {
       Op::StrMethod { method, args } => {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "str.{} {}", method.name(), args.join(" "))
+      }
+      Op::Split(op, args) => {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        let name = match op {
+          SplitOp::Count => "count",
+          SplitOp::End(_) => "end",
+          SplitOp::Piece => "piece",
+          SplitOp::Next => "next",
+        };
+        write!(f, "split_{} {}", name, args.join(" "))
       }
       Op::ArrayJoin(a, b) => write!(f, "array_join {} {}", a, b),
       Op::Await(t) => write!(f, "await {}", t),

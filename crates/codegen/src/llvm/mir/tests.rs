@@ -354,6 +354,7 @@ fn mir_rc_for(source: &str) -> String {
     .with_external_functions(external_functions_for_backend(Backend::Llvm));
   let mut program = super::lower_program(&generator).expect("lowering");
   super::loop_recursion(&mut program);
+  super::stream_splits(&mut program, false);
   super::share_lookups(&mut program);
   super::insert_rc_program(&mut program, |k| generator.is_counted(k));
   super::verify_program(&program, &generator).expect("verifying");
@@ -602,5 +603,73 @@ fn recursion_that_may_add_less_than_0_is_left() {
   ] {
     let source = format!("{}\nf g(n: i32) {{ sum(n) }}", source);
     assert_eq!(calls_of_sum(&source), left, "{}", source);
+  }
+}
+
+/// Loops over the pieces of a string: whether the array of them is still made (`split`), and
+/// whether they're counted first (`count`).
+#[test]
+fn pieces_one_loop_reads_are_cut_as_it_comes_to_them() {
+  for (split, count, body) in [
+    (
+      false,
+      false,
+      r#"for p in t.split(",") |0| |acc| acc + p.length()"#,
+    ),
+    (
+      false,
+      false,
+      r#"{ let ps = t.split("ab"); for p in ps |0| |acc, i| acc + p.length() * i }"#,
+    ),
+    // An array's made with room for one of each, and here how many there are is asked.
+    (false, true, r#"for p in t.split(",") { p.length() }"#),
+    (
+      false,
+      true,
+      r#"{ let ps = t.split(","); for p in ps |ps.length()| |acc| acc + p.length() }"#,
+    ),
+    // Characters, and what isn't known not to be.
+    (
+      true,
+      false,
+      r#"for p in t.split("") |0| |acc| acc + p.length()"#,
+    ),
+    (
+      true,
+      false,
+      r#"for p in t.split(t) |0| |acc| acc + p.length()"#,
+    ),
+    // Read twice, by two loops, or by one that's run again.
+    (
+      true,
+      false,
+      r#"{ let ps = t.split(","); for p in ps |ps[0].length()| |acc| acc + p.length() }"#,
+    ),
+    (
+      true,
+      false,
+      r#"{ let ps = t.split(","); let n = for p in ps |0| |acc| acc + p.length(); for p in ps |n| |acc| acc + p.length() }"#,
+    ),
+    (
+      true,
+      false,
+      r#"{ let ps = t.split(","); for i in 0..n |0| |all| for p in ps |all| |acc| acc + p.length() }"#,
+    ),
+    // Kept.
+    (
+      true,
+      false,
+      r#"{ let ps = t.split(","); let n = for p in ps |0| |acc| acc + p.length(); ps }"#,
+    ),
+  ] {
+    let source = format!(
+      "f go(t: string, n: i32) = {}\nf g(t: string, n: i32) {{ go(t, n) }}",
+      body
+    );
+    let text = mir_rc_for(&source);
+    assert!(text.contains("fn f_go__"), "no `go` in {}", text);
+    assert_eq!(text.contains("str.split"), split, "{}\n{}", body, text);
+    assert_eq!(text.contains("split_piece"), !split, "{}\n{}", body, text);
+    assert_eq!(text.contains("split_count"), count, "{}\n{}", body, text);
   }
 }

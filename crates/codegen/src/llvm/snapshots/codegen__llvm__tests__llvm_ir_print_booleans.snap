@@ -41,7 +41,8 @@ entry:
   %next_n = ptrtoint ptr %next to i64
   %end_n = ptrtoint ptr %end to i64
   %left = sub i64 %end_n, %next_n
-  %fits = icmp uge i64 %left, %slot
+  %wanted = add i64 %slot, 64
+  %fits = icmp uge i64 %left, %wanted
   br i1 %fits, label %take, label %fresh
 
 fresh:                                            ; preds = %entry
@@ -54,10 +55,12 @@ take:                                             ; preds = %fresh, %entry
   %from = phi ptr [ %next, %entry ], [ %chunk, %fresh ]
   %at2 = getelementptr i8, ptr %from, i64 %slot
   store ptr %at2, ptr %here, align 8
-  %at3 = getelementptr i8, ptr %from, i64 8
-  store i64 %0, ptr %at3, align 4
-  %at4 = getelementptr i8, ptr %from, i64 16
-  ret ptr %at4
+  %at3 = getelementptr i8, ptr %at2, i64 63
+  store i8 0, ptr %at3, align 1
+  %at4 = getelementptr i8, ptr %from, i64 8
+  store i64 %0, ptr %at4, align 4
+  %at5 = getelementptr i8, ptr %from, i64 16
+  ret ptr %at5
 }
 
 define private ptr @ds_pool_alloc(i64 %0) {

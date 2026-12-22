@@ -1,0 +1,17 @@
+// Waiting in a loop over the pieces of a string (`mir/split.rs`), which keeps the string, and
+// where it's come to, while it waits.
+use time::{ sleep }
+
+struct Input { text: string }
+let input = Input::decode("{\"text\": \"a,bc,,d\"}")?
+
+f slowly(text: string, name: string): Task<string> =
+  for p in (text + "," + name).split(",") |name| |acc| {
+    sleep(1).await
+    print(name + ": " + p.length())
+    acc + "[" + p + "]"
+  }
+
+let one = slowly(input.text, "one")
+print(one.await)
+print(slowly(input.text + ",e", "two").await)
