@@ -7,6 +7,12 @@
 //! that array only there, on any path through it, and the push's result goes straight into
 //! the body's result, so it isn't kept anywhere else either.
 //!
+//! A name the body gives the accumulator, or one of its fields (`let { out, n } = acc`, or
+//! `let out = acc.out`), stands for it: a use of the name is a use of that part, and a push
+//! onto it is a push onto the part (`Aliases`). Reading a part's length where it's read
+//! before the body's result is made (in a `let`, or an `if`'s condition) doesn't count as
+//! a use of it: the pushes that may append in place are all in that result.
+//!
 //! The accumulator's first value comes from outside the loop, so it may be shared: at
 //! run time such a push copies an array the first time and tags the copy with a token of
 //! that run of the loop, and only appends in place to an array carrying the token
@@ -31,6 +37,58 @@ type Uses = HashMap<Option<String>, usize>;
 /// More than any count that allows appending in place.
 const MANY: usize = 2;
 
+/// The names that stand for the accumulator (`None`) or one of its fields (`Some`) where an
+/// expression is: those `let` gives it, or its fields that hold arrays (a destructuring
+/// `let` is one for each name).
+type Aliases = HashMap<String, Option<String>>;
+
+/// Which part of the accumulator `acc` the expression `e` is, by its name or the `aliases`
+/// in scope: all of it (`Some(None)`), or a field (`Some(Some(field))`, only when `fields`).
+fn part_of(
+  db: &TypedDatabase,
+  e: &TypedDatabaseIdx,
+  acc: &str,
+  fields: bool,
+  aliases: &Aliases,
+) -> Option<Option<String>> {
+  match db.expr(e) {
+    TypedExpr::VariableRef { var, .. } | TypedExpr::FunctionParameter { name: var, .. }
+      if var == acc =>
+    {
+      Some(None)
+    }
+    TypedExpr::VariableRef { var, .. } => aliases.get(var).cloned(),
+    TypedExpr::ObjectFieldAccess { object, field, .. }
+      if fields && part_of(db, object, acc, fields, aliases) == Some(None) =>
+    {
+      Some(Some(field.clone()))
+    }
+    _ => None,
+  }
+}
+
+/// `aliases` after `let name = value`: `name` stands for the part of the accumulator
+/// `value` is, if it's one that may hold an array, and otherwise for nothing of it.
+fn bind(
+  db: &TypedDatabase,
+  aliases: &mut Aliases,
+  name: &str,
+  value: &TypedDatabaseIdx,
+  acc: &str,
+  fields: bool,
+) -> bool {
+  match part_of(db, value, acc, fields, aliases) {
+    Some(part) if !scalar(&db.expr(value).ty()) => {
+      aliases.insert(name.to_string(), part);
+      true
+    }
+    _ => {
+      aliases.remove(name);
+      false
+    }
+  }
+}
+
 /// The `push` calls in `body`, a fold's with accumulator `acc` of type `acc_ty`, that may
 /// append in place (see the module's documentation). Empty when there are none, or when
 /// `body` binds a name `acc` of its own (which the counting doesn't tell apart).
@@ -48,7 +106,7 @@ pub fn owned_pushes(
   };
   let mut kept = HashSet::new();
   if fields {
-    tails(db, body, &mut |tail| {
+    tails(db, body, acc, fields, &mut |tail, _| {
       if matches!(db.expr(tail), TypedExpr::VariableRef { var, .. } if var == acc) {
         kept.insert(*tail);
       }
@@ -60,6 +118,10 @@ pub fn owned_pushes(
     fields,
     rebound: false,
     kept,
+    aliases: Aliases::new(),
+    lengths_free: true,
+    before: false,
+    on_path: true,
   };
   let uses = counter.uses(body);
   if counter.rebound {
@@ -73,24 +135,24 @@ pub fn owned_pushes(
   };
   let mut out = HashSet::new();
   if fits {
-    tails(db, body, &mut |tail| {
+    tails(db, body, acc, fields, &mut |tail, aliases| {
       if fields {
         // A struct, object or tuple built as the result: its parts' pushes onto a part
         // of the accumulator.
         match db.expr(tail) {
           TypedExpr::StructInstance { fields, .. } | TypedExpr::Object { fields, .. } => {
             for value in fields.values() {
-              mark(db, value, acc, true, &mut out);
+              mark(db, value, acc, true, aliases, &mut out);
             }
           }
           TypedExpr::Tuple { vals, .. } => {
             for value in vals {
-              mark(db, value, acc, true, &mut out);
+              mark(db, value, acc, true, aliases, &mut out);
             }
           }
           _ => {}
         }
-      } else if !mark(db, tail, acc, false, &mut out) && starts_from(db, tail, acc) {
+      } else if !mark(db, tail, acc, false, aliases, &mut out) && starts_from(db, tail, acc) {
         // A fold that starts from the accumulator and gives the body's result goes on
         // building the same array: its pushes keep this loop's token (`flatten`).
         out.insert(*tail);
@@ -134,6 +196,10 @@ pub fn owned_param_pushes(
     fields: false,
     rebound: false,
     kept: HashSet::new(),
+    aliases: Aliases::new(),
+    lengths_free: false,
+    before: false,
+    on_path: true,
   };
   names.uses(body);
   if calls.is_empty() || names.rebound {
@@ -149,18 +215,22 @@ pub fn owned_param_pushes(
       fields: false,
       rebound: false,
       kept: HashSet::new(),
+      aliases: Aliases::new(),
+      lengths_free: false,
+      before: false,
+      on_path: true,
     };
     let uses = counter.uses(body);
     if counter.rebound || uses.get(&None).copied().unwrap_or(0) > 1 {
       continue;
     }
     let mut marked = HashSet::new();
-    tails(db, body, &mut |tail| {
-      mark(db, tail, param, false, &mut marked);
+    tails(db, body, param, false, &mut |tail, aliases| {
+      mark(db, tail, param, false, aliases, &mut marked);
     });
     for call in &calls {
       if let TypedExpr::FunctionCall { args, .. } = db.expr(call) {
-        mark(db, &args[i], param, false, &mut marked);
+        mark(db, &args[i], param, false, &Aliases::new(), &mut marked);
       }
     }
     if !marked.is_empty() {
@@ -233,12 +303,14 @@ fn starts_from(db: &TypedDatabase, e: &TypedDatabaseIdx, acc: &str) -> bool {
 }
 
 /// Marks `e` when it's a push onto the accumulator (`acc.push(x)`, or `acc.field.push(x)`
-/// with `field`), or onto such a push's result (`acc.push(x).push(y)`).
+/// with `field`, either by a name of `aliases`), or onto such a push's result
+/// (`acc.push(x).push(y)`).
 fn mark(
   db: &TypedDatabase,
   e: &TypedDatabaseIdx,
   acc: &str,
   field: bool,
+  aliases: &Aliases,
   out: &mut HashSet<TypedDatabaseIdx>,
 ) -> bool {
   let TypedExpr::FunctionCall { def, args, .. } = db.expr(e) else {
@@ -255,18 +327,12 @@ fn mark(
   if method != "push" || args.len() != 1 || !matches!(db.expr(object).ty(), Ty::Array(_)) {
     return false;
   }
-  let onto_acc = match db.expr(object) {
-    TypedExpr::VariableRef { var, .. } | TypedExpr::FunctionParameter { name: var, .. }
-      if !field =>
-    {
-      var == acc
-    }
-    TypedExpr::ObjectFieldAccess { object: inner, .. } if field => {
-      matches!(db.expr(inner), TypedExpr::VariableRef { var, .. } if var == acc)
-    }
-    _ => false,
+  let onto_acc = match part_of(db, object, acc, field, aliases) {
+    Some(None) => !field,
+    Some(Some(_)) => field,
+    None => false,
   };
-  if onto_acc || mark(db, object, acc, field, out) {
+  if onto_acc || mark(db, object, acc, field, aliases, out) {
     out.insert(*e);
     true
   } else {
@@ -274,24 +340,69 @@ fn mark(
   }
 }
 
-/// Calls `f` with each expression `e` may give its value from: through the branches of
-/// `if`s and `match`es and the last expression of blocks.
-fn tails(db: &TypedDatabase, e: &TypedDatabaseIdx, f: &mut impl FnMut(&TypedDatabaseIdx)) {
+/// Calls `f` with each expression `e` may give its value from, through the branches of
+/// `if`s and `match`es and the last expression of blocks, and the names that stand for
+/// parts of the accumulator `acc` there.
+fn tails(
+  db: &TypedDatabase,
+  e: &TypedDatabaseIdx,
+  acc: &str,
+  fields: bool,
+  f: &mut impl FnMut(&TypedDatabaseIdx, &Aliases),
+) {
+  in_tails(db, e, acc, fields, &Aliases::new(), f)
+}
+
+fn in_tails(
+  db: &TypedDatabase,
+  e: &TypedDatabaseIdx,
+  acc: &str,
+  fields: bool,
+  aliases: &Aliases,
+  f: &mut impl FnMut(&TypedDatabaseIdx, &Aliases),
+) {
   match db.expr(e) {
     TypedExpr::Conditional {
       then_branch,
       else_branch,
       ..
     } => {
-      tails(db, then_branch, f);
-      tails(db, else_branch, f);
+      in_tails(db, then_branch, acc, fields, aliases, f);
+      in_tails(db, else_branch, acc, fields, aliases, f);
     }
-    TypedExpr::Match { cases, .. } => cases.iter().for_each(|c| tails(db, &c.body, f)),
-    TypedExpr::Block { stmts, .. } => match stmts.last() {
-      Some(TypedStmt::Expr(last)) => tails(db, last, f),
-      _ => f(e),
+    TypedExpr::Match { cases, .. } => {
+      for case in cases {
+        let mut inner = aliases.clone();
+        if let Some(name) = &case.binding {
+          inner.remove(name);
+        }
+        for step in &case.steps {
+          if let TypedCaseStep::Let(TypedStmt::VariableDef { name, value, .. }) = step {
+            bind(db, &mut inner, name, value, acc, fields);
+          }
+        }
+        in_tails(db, &case.body, acc, fields, &inner, f);
+      }
+    }
+    TypedExpr::Block { stmts, .. } => match stmts.split_last() {
+      Some((TypedStmt::Expr(last), before)) => {
+        let mut inner = aliases.clone();
+        for stmt in before {
+          match stmt {
+            TypedStmt::VariableDef { name, value, .. } => {
+              bind(db, &mut inner, name, value, acc, fields);
+            }
+            TypedStmt::FunctionDef { name, .. } => {
+              inner.remove(name);
+            }
+            _ => {}
+          }
+        }
+        in_tails(db, last, acc, fields, &inner, f);
+      }
+      _ => f(e, aliases),
     },
-    _ => f(e),
+    _ => f(e, aliases),
   }
 }
 
@@ -306,11 +417,67 @@ struct Counter<'a> {
   /// on to the next step and nowhere else, so a push onto one of its parts on another path
   /// may still append in place.
   kept: HashSet<TypedDatabaseIdx>,
+  /// The names in scope that stand for parts of the accumulator.
+  aliases: Aliases,
+  /// Whether a part's length read before the body's result is made is free (when the
+  /// pushes that may append in place are only in that result: not in a named function,
+  /// where they're also in the arguments of its calls of itself).
+  lengths_free: bool,
+  /// Whether what's being counted runs before the body's result is made, and not later
+  /// (in a function made there).
+  before: bool,
+  /// Whether what's being counted is on the way to the body's result: the body, and the
+  /// branches of `if`s and `match`es and the last expressions of blocks on the way. What
+  /// these run first (an `if`'s condition, a block's `let`s) runs before the result is
+  /// made; what's in the result (its fields, a call's arguments) doesn't.
+  on_path: bool,
 }
 
 impl Counter<'_> {
+  /// Which part of the accumulator `e` is (see `part_of`).
+  fn part(&self, e: &TypedDatabaseIdx) -> Option<Option<String>> {
+    part_of(self.db, e, self.acc, self.fields, &self.aliases)
+  }
+
+  /// The uses of `let name = value`, run first by what's on the way to the result when
+  /// `path`: none, when `name` stands for a part of the accumulator (its own uses count
+  /// instead).
+  fn let_uses(&mut self, name: &str, value: &TypedDatabaseIdx, path: bool) -> Uses {
+    self.rebound |= name == self.acc;
+    if bind(
+      self.db,
+      &mut self.aliases,
+      name,
+      value,
+      self.acc,
+      self.fields,
+    ) {
+      Uses::new()
+    } else {
+      self.uses_first(value, path)
+    }
+  }
+
+  /// The uses of `e`, which runs first in what's on the way to the result when `path`
+  /// (so before the result is made).
+  fn uses_first(&mut self, e: &TypedDatabaseIdx, path: bool) -> Uses {
+    let first = self.before || path;
+    let outer = std::mem::replace(&mut self.before, first);
+    let used = self.uses(e);
+    self.before = outer;
+    used
+  }
+
+  /// The uses of `e`, a way on to the result when `path`.
+  fn uses_on(&mut self, e: &TypedDatabaseIdx, path: bool) -> Uses {
+    self.on_path = path;
+    self.uses(e)
+  }
+
   fn uses(&mut self, e: &TypedDatabaseIdx) -> Uses {
     let db = self.db;
+    // What's in `e` is on the way to the result only where `uses_on` says.
+    let path = std::mem::replace(&mut self.on_path, false);
     if self.kept.contains(e) {
       return Uses::new();
     }
@@ -320,15 +487,23 @@ impl Counter<'_> {
       {
         Uses::from([(None, 1)])
       }
-      TypedExpr::ObjectFieldAccess { object, field, ty } if self.fields => match db.expr(object) {
+      TypedExpr::VariableRef { var, .. } if self.aliases.contains_key(var) => {
+        Uses::from([(self.aliases[var].clone(), 1)])
+      }
+      TypedExpr::ObjectFieldAccess { object, field, ty }
+        if self.fields
+          && matches!(db.expr(object), TypedExpr::VariableRef { .. })
+          && self.part(object) == Some(None) =>
+      {
         // A number, string or boolean can't be an array the body pushes onto, nor share
         // one: reading it doesn't count.
-        TypedExpr::VariableRef { var, .. } if var == self.acc && scalar(ty) => Uses::new(),
-        TypedExpr::VariableRef { var, .. } if var == self.acc => {
+        if scalar(ty) {
+          Uses::new()
+        } else {
           Uses::from([(Some(field.clone()), 1)])
         }
-        _ => self.uses(object),
-      },
+      }
+      TypedExpr::ObjectFieldAccess { object, .. } if self.fields => self.uses(object),
       // Only one branch runs.
       TypedExpr::Conditional {
         condition,
@@ -336,48 +511,65 @@ impl Counter<'_> {
         else_branch,
         ..
       } => {
-        let branches = most(self.uses(then_branch), self.uses(else_branch));
-        sum(self.uses(condition), branches)
+        let condition = self.uses_first(condition, path);
+        let then_uses = self.uses_on(then_branch, path);
+        let branches = most(then_uses, self.uses_on(else_branch, path));
+        sum(condition, branches)
       }
       TypedExpr::Match { subject, cases, .. } => {
+        let subject = self.uses_first(subject, path);
         let mut branches = Uses::new();
         for case in cases {
           if case.binding.as_deref() == Some(self.acc) {
             self.rebound = true;
           }
+          let outer = self.aliases.clone();
+          if let Some(name) = &case.binding {
+            self.aliases.remove(name);
+          }
           let mut used = Uses::new();
           for step in &case.steps {
             match step {
               TypedCaseStep::Let(TypedStmt::VariableDef { name, value, .. }) => {
-                self.rebound |= name == self.acc;
-                used = sum(used, self.uses(value));
+                used = sum(used, self.let_uses(name, value, path));
               }
               TypedCaseStep::Let(_) => {}
               TypedCaseStep::Check(check) | TypedCaseStep::Is { check, .. } => {
-                used = sum(used, self.uses(check));
+                used = sum(used, self.uses_first(check, path));
               }
             }
           }
-          for part in case.literal.iter().chain(&case.guard).chain([&case.body]) {
-            used = sum(used, self.uses(part));
+          for part in case.literal.iter().chain(&case.guard) {
+            used = sum(used, self.uses_first(part, path));
           }
+          used = sum(used, self.uses_on(&case.body, path));
+          self.aliases = outer;
           branches = most(branches, used);
         }
-        sum(self.uses(subject), branches)
+        sum(subject, branches)
       }
       TypedExpr::Block { stmts, .. } => {
+        let outer = self.aliases.clone();
         let mut used = Uses::new();
-        for stmt in stmts {
+        for (i, stmt) in stmts.iter().enumerate() {
           match stmt {
-            TypedStmt::VariableDef { name, value, .. }
-            | TypedStmt::FunctionDef { name, value, .. } => {
+            TypedStmt::VariableDef { name, value, .. } => {
+              used = sum(used, self.let_uses(name, value, path));
+            }
+            TypedStmt::FunctionDef { name, value, .. } => {
               self.rebound |= name == self.acc;
+              self.aliases.remove(name);
               used = sum(used, self.uses(value));
             }
-            TypedStmt::Expr(value) => used = sum(used, self.uses(value)),
+            // The last gives the block's value; those before it run first.
+            TypedStmt::Expr(value) if i + 1 == stmts.len() => {
+              used = sum(used, self.uses_on(value, path))
+            }
+            TypedStmt::Expr(value) => used = sum(used, self.uses_first(value, path)),
             _ => {}
           }
         }
+        self.aliases = outer;
         used
       }
       TypedExpr::For {
@@ -424,11 +616,27 @@ impl Counter<'_> {
         if params.contains_key(self.acc) {
           return Uses::new();
         }
+        // It may be called after the result is made.
+        let outer = std::mem::replace(&mut self.before, false);
         let used = self.uses(body);
+        self.before = outer;
         used
           .into_iter()
           .map(|(k, n)| (k, if n > 0 { MANY } else { 0 }))
           .collect()
+      }
+      // A part's length, read before the result is made: what's read is a number, from
+      // the array as it was.
+      TypedExpr::FunctionCall { def, args, .. }
+        if self.lengths_free
+          && self.before
+          && args.is_empty()
+          && matches!(db.expr(def), TypedExpr::ObjectFieldAccess { object, field, .. }
+            if field == "length"
+              && matches!(db.expr(object).ty(), Ty::Array(_))
+              && self.part(object).is_some()) =>
+      {
+        Uses::new()
       }
       // A call follows the function it calls by name, rather than into its body.
       TypedExpr::FunctionCall { def, args, .. } => {
@@ -441,7 +649,9 @@ impl Counter<'_> {
             }
           }
           // A method called on the accumulator is given all of it.
-          TypedExpr::ObjectFieldAccess { object, .. } if matches!(db.expr(object), TypedExpr::VariableRef { var, .. } if var == self.acc) =>
+          TypedExpr::ObjectFieldAccess { object, .. }
+            if matches!(db.expr(object), TypedExpr::VariableRef { .. })
+              && self.part(object) == Some(None) =>
           {
             used = Uses::from([(None, 1)]);
           }
@@ -465,9 +675,14 @@ impl Counter<'_> {
   }
 }
 
-/// Whether a value of type `ty` holds no array: a number, string or boolean.
+/// Whether a value of type `ty` holds no array: a number, string or boolean, or a map of
+/// those.
 fn scalar(ty: &Ty) -> bool {
-  matches!(ty, Ty::Number(..) | Ty::String(_) | Ty::Boolean(_))
+  match ty {
+    Ty::Number(..) | Ty::String(_) | Ty::Boolean(_) => true,
+    Ty::Map(key, value) => scalar(key) && scalar(value),
+    _ => false,
+  }
 }
 
 fn sum(mut a: Uses, b: Uses) -> Uses {

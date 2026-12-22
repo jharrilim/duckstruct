@@ -115,3 +115,51 @@ print(show(counted.0))
 let shared_parts = for x in z..z + 4 |([1], [2])| |t, i| if x == z + 1 { (t.1, t.1) } else { (t.0.push(x), t.1) }
 print(show(shared_parts.0))
 print(show(shared_parts.1))
+
+// A struct taken apart in the body: a push onto one of its fields by the field's name. A
+// starting struct's array isn't changed.
+let named = for x in z..z + 3 |S { items: base, n: 0 }| |s, i| { let { items, n } = s; S { items: items.push(x), n: n + 1 } }
+print(show(base))
+print(show(named.items))
+
+// A name for a field used twice: each step's array as it was is kept.
+struct T { items: [number], last: [number] }
+let kept_too = for x in z..z + 3 |T { items: [], last: [] }| |t, i| { let { items } = t; T { items: items.push(x), last: items } }
+print(show(kept_too.items))
+print(show(kept_too.last))
+
+// A length read before the step's result is made is of the array as it was; so is one
+// read in the result, beside a push onto it.
+let read_first = for x in z..z + 4 |T { items: [], last: [] }| |t, i| {
+  let { items, last } = t
+  let k = items.length()
+  T { items: items.push(k * 10), last: last.push(items.length()) }
+}
+print(show(read_first.items))
+print(show(read_first.last))
+let only_first = for x in z..z + 4 |T { items: [], last: [] }| |t, i| { let { items, last } = t; let k = items.length(); T { items: items.push(k * 10), last } }
+print(show(only_first.items))
+
+// A map beside the array, read and set at each step.
+struct M { items: [number], seen: Map<string, boolean> }
+let mapped = for x in z..z + 6 |M { items: [], seen: [:] }| |m, i| {
+  let { items, seen } = m
+  if seen.get_or("" + (x % 3), false) { M { items, seen } } else { M { items: items.push(x), seen: seen.set("" + (x % 3), true) } }
+}
+print(show(mapped.items))
+
+// A state loop taking its state apart, from a struct from outside: that isn't changed.
+let from_outside = S { items: [5], n: 0 }
+let looped = while w.n < z + 3 |from_outside| |w| { let { items, n } = w; S { items: items.push(n), n: n + 1 } }
+print(show(from_outside.items))
+print(show(looped.items))
+
+// A length read in the result after a push onto the array there (in an `if`'s condition,
+// or a block's `let`) is of the array as it was too.
+struct U { items: [number], n: number }
+let in_an_if = for x in z..z + 3 |U { items: [], n: 0 }| |u, i| { let { items } = u; U { items: items.push(x), n: if items.length() > 1 { items.length() } else { 100 } } }
+print(show(in_an_if.items))
+print(in_an_if.n)
+let in_a_let = for x in z..z + 3 |U { items: [], n: 0 }| |u, i| { let { items } = u; U { items: items.push(x), n: { let k = items.length(); k * 10 } } }
+print(show(in_a_let.items))
+print(in_a_let.n)

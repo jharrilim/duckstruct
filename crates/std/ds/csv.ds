@@ -57,61 +57,49 @@ f __row(r: __Read, start: i32): __Read = {
   __Read { rows: rows.push(row), row: [], lines: lines.push(row_line), row_line, state: 0, start, piece: "", line, column, quote_line, quote_column, error: "", error_line: 0, error_column: 0 }
 }
 
-// `r` in `state` from `start`, with `piece` read of a field in quotes.
-f __in(r: __Read, state: i32, start: i32, piece: string): __Read = {
-  let { rows, row, lines, row_line, line, column, quote_line, quote_column } = r
-  __Read { rows, row, lines, row_line, state, start, piece, line, column, quote_line, quote_column, error: "", error_line: 0, error_column: 0 }
-}
-
-// `r` with the next character's place moved past byte `b`: a line break starts a line, and
-// a byte that starts a character (not one that continues it) is a column.
-f __moved(r: __Read, b: i32): __Read = {
-  let { rows, row, lines, row_line, state, start, piece, line, column, quote_line, quote_column, error, error_line, error_column } = r
-  let next_line = if b == 10 { line + 1 } else { line }
-  let next_column = if b == 10 { 1 } else if b < 128 || b >= 192 { column + 1 } else { column }
-  __Read { rows, row, lines, row_line, state, start, piece, line: next_line, column: next_column, quote_line, quote_column, error, error_line, error_column }
-}
-
-// `r` with its row starting on this line, if it hasn't started yet.
-f __begun(r: __Read): __Read =
-  if r.row.length() > 0 { r }
-  else {
-    let { rows, row, lines, state, start, piece, line, column, quote_line, quote_column, error, error_line, error_column } = r
-    __Read { rows, row, lines, row_line: line, state, start, piece, line, column, quote_line, quote_column, error, error_line, error_column }
-  }
-
 // What the bytes from `a` to `b` say.
 f __text(data: bytes, a: i32, b: i32): string = data.slice(a, b).to_text_lossy()
 
-// `r` after the byte `b` at `i`, `sep` being the separator's. `\r` ends a line as `\n`
-// does, outside quotes: the `\n` of a `\r\n` is then a line with nothing on it.
-f __step(r: __Read, data: bytes, b: i32, i: i32, sep: i32): __Read = {
+// What a byte does where reading is: `ended` is 0 when it ends nothing, 1 when it ends the
+// field `text`, and 2 when it ends that field and its row. Reading goes on in `state` from
+// `start`, with `piece` read of a field in quotes; `quoted` is whether the byte opened one.
+// `error` is what's wrong, if anything.
+struct __Next { ended: i32, text: string, state: i32, start: i32, piece: string, quoted: boolean, error: string }
+
+f __next(ended: i32, text: string, state: i32, start: i32, piece: string): __Next =
+  __Next { ended, text, state, start, piece, quoted: false, error: "" }
+
+f __wrong(error: string, state: i32, start: i32, piece: string): __Next =
+  __Next { ended: 0, text: "", state, start, piece, quoted: false, error }
+
+// What the byte `b` at `i` does in `state` (see `__Read`), `sep` being the separator's.
+// `\r` ends a line as `\n` does, outside quotes: the `\n` of a `\r\n` is then a line with
+// nothing on it. Only what's read of the row so far, and the fields it ends, are left to
+// the loop (`__read`): that's where they're pushed, so on JavaScript they're appended in
+// place rather than copied.
+f __step(state: i32, start: i32, piece: string, row_empty: boolean, data: bytes, b: i32, i: i32, sep: i32): __Next = {
   let ends_line = b == 10 || b == 13
-  if r.error != "" { r }
-  else if r.state == 0 {
-    if b == 34 {
-      let { rows, row, lines, row_line, line, column } = __begun(r)
-      __Read { rows, row, lines, row_line, state: 2, start: i + 1, piece: "", line, column, quote_line: line, quote_column: column, error: "", error_line: 0, error_column: 0 }
-    }
-    else if b == sep { __field(__begun(r), "", 0, i + 1) }
+  if state == 0 {
+    if b == 34 { __Next { ended: 0, text: "", state: 2, start: i + 1, piece: "", quoted: true, error: "" } }
+    else if b == sep { __next(1, "", 0, i + 1, "") }
     // A line with nothing on it isn't a row; one ending after a separator ends with "".
-    else if ends_line { if r.row.length() == 0 { __in(r, 0, i + 1, "") } else { __row(__field(r, "", 0, i + 1), i + 1) } }
-    else { __in(__begun(r), 1, i, "") }
+    else if ends_line { __next(if row_empty { 0 } else { 2 }, "", 0, i + 1, "") }
+    else { __next(0, "", 1, i, "") }
   }
-  else if r.state == 1 {
-    if b == sep { __field(r, __text(data, r.start, i), 0, i + 1) }
-    else if ends_line { __row(__field(r, __text(data, r.start, i), 0, i + 1), i + 1) }
-    else if b == 34 { __fail(r, "a quote in a field that doesn't start with one (put the field in quotes, and the quote as `\"\"`)", r.line, r.column) }
-    else { r }
+  else if state == 1 {
+    if b == sep { __next(1, __text(data, start, i), 0, i + 1, "") }
+    else if ends_line { __next(2, __text(data, start, i), 0, i + 1, "") }
+    else if b == 34 { __wrong("a quote in a field that doesn't start with one (put the field in quotes, and the quote as `\"\"`)", state, start, piece) }
+    else { __next(0, "", state, start, piece) }
   }
-  else if r.state == 2 {
-    if b == 34 { __in(r, 3, i + 1, r.piece + __text(data, r.start, i)) } else { r }
+  else if state == 2 {
+    if b == 34 { __next(0, "", 3, i + 1, piece + __text(data, start, i)) } else { __next(0, "", state, start, piece) }
   }
   // Just after a quote in quotes: `""` is a quote; otherwise the field has ended.
-  else if b == 34 { __in(r, 2, i + 1, r.piece + "\"") }
-  else if b == sep { __field(r, r.piece, 0, i + 1) }
-  else if ends_line { __row(__field(r, r.piece, 0, i + 1), i + 1) }
-  else { __fail(r, "text after the quote that ends a field (a quote in it is written `\"\"`)", r.line, r.column) }
+  else if b == 34 { __next(0, "", 2, i + 1, piece + "\"") }
+  else if b == sep { __next(1, piece, 0, i + 1, "") }
+  else if ends_line { __next(2, piece, 0, i + 1, "") }
+  else { __wrong("text after the quote that ends a field (a quote in it is written `\"\"`)", state, start, piece) }
 }
 
 // The rows of `text`, and what went wrong, if anything.
@@ -122,7 +110,34 @@ f __read(text: string, separator: string): __Read = {
   let from = if all.length() >= 3 && all[0] == 239 && all[1] == 187 && all[2] == 191 { 3 } else { 0 }
   let data = all.slice(from, all.length())
   let start = __Read { rows: [], row: [], lines: [], row_line: 1, state: 0, start: 0, piece: "", line: 1, column: 1, quote_line: 0, quote_column: 0, error: "", error_line: 0, error_column: 0 }
-  let r = for x in data |start| |r, i| __moved(__step(r, data, x as i32, i, sep), x as i32)
+  let r = for x in data |start| |r, i| {
+    if r.error != "" { r }
+    else {
+      let b = x as i32
+      let next = __step(r.state, r.start, r.piece, r.row.length() == 0, data, b, i, sep)
+      let { rows, row, lines } = r
+      // A row starts on the line of its first byte.
+      let row_line = if r.state == 0 && row.length() == 0 { r.line } else { r.row_line }
+      let quote_line = if next.quoted { r.line } else { r.quote_line }
+      let quote_column = if next.quoted { r.column } else { r.quote_column }
+      // The next byte's place: a line break starts a line, and a byte that starts a
+      // character (not one that continues it) is a column.
+      let line = if b == 10 { r.line + 1 } else { r.line }
+      let column = if b == 10 { 1 } else if b < 128 || b >= 192 { r.column + 1 } else { r.column }
+      if next.error != "" {
+        __Read { rows, row, lines, row_line, state: next.state, start: next.start, piece: next.piece, line, column, quote_line, quote_column, error: next.error, error_line: r.line, error_column: r.column }
+      }
+      else if next.ended == 2 {
+        __Read { rows: rows.push(row.push(next.text)), row: [], lines: lines.push(row_line), row_line, state: next.state, start: next.start, piece: next.piece, line, column, quote_line, quote_column, error: "", error_line: 0, error_column: 0 }
+      }
+      else if next.ended == 1 {
+        __Read { rows, row: row.push(next.text), lines, row_line, state: next.state, start: next.start, piece: next.piece, line, column, quote_line, quote_column, error: "", error_line: 0, error_column: 0 }
+      }
+      else {
+        __Read { rows, row, lines, row_line, state: next.state, start: next.start, piece: next.piece, line, column, quote_line, quote_column, error: "", error_line: 0, error_column: 0 }
+      }
+    }
+  }
   let n = data.length()
   if r.error != "" { r }
   else if r.state == 2 { __fail(r, "a quote that's never closed", r.quote_line, r.quote_column) }
