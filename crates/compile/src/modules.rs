@@ -314,7 +314,7 @@ fn check_linked_module(
       if let hir::LinkProblem::Private { module, item, .. } = &problem {
         if declares_foreign(modules, module, item) {
           d.help = vec![format!(
-            "a C function can't be `pub`: give `{}` a `pub` function that calls `{}`",
+            "what an `extern` block declares can't be `pub`: give `{}` a `pub` function or type that uses `{}`",
             module, item
           )];
         }
@@ -505,17 +505,22 @@ fn native_only_uses(
   out
 }
 
-/// Whether the module `module` declares `item` in an `extern` block: a C function, which
-/// only its module can call (docs/design/ffi.md).
+/// Whether the module `module` declares `item` in an `extern` block: a C function or type,
+/// which only its module can use (docs/design/ffi.md).
 fn declares_foreign(modules: &[LoadedModule], module: &str, item: &str) -> bool {
   modules
     .iter()
     .filter(|m| m.name == module)
     .flat_map(|m| m.syntax.stmts())
     .any(|stmt| match stmt {
-      ast::Stmt::Extern(block) => block
-        .functions()
-        .any(|f| f.function().name().is_some_and(|n| n.text() == item)),
+      ast::Stmt::Extern(block) => {
+        block
+          .functions()
+          .any(|f| f.function().name().is_some_and(|n| n.text() == item))
+          || block
+            .types()
+            .any(|t| t.name().is_some_and(|n| n.text() == item))
+      }
       _ => false,
     })
 }
@@ -2204,8 +2209,48 @@ let r = until_signal([2], 3)
     assert!(out.contains("error[module::private]"), "{}", out);
     assert!(
       out.contains(
-        "help: a C function can't be `pub`: give `text` a `pub` function that calls `strlen`"
+        "help: what an `extern` block declares can't be `pub`: give `text` a `pub` function or type that uses `strlen`"
       ),
+      "{}",
+      out
+    );
+  }
+
+  /// A module's own `opaque struct` (docs/design/ffi.md): the program can pass one around
+  /// and call its methods, but not make one or read its fields; nor can it use the
+  /// module's C type.
+  #[test]
+  fn a_modules_opaque_struct_is_its_own() {
+    let scratch = (
+      "src/scratch.ds",
+      "extern \"c\" {\n  type CFile\n  f tmpfile(): CFile\n}\npub opaque struct Scratch { file: CFile }\npub f open(): Scratch = Scratch { file: tmpfile() }\n",
+    );
+    let native = duckstruct_std::Backend::Llvm;
+    let (_, out) = check_for(
+      "use scratch::{ open }\nlet s = open()\n",
+      &[scratch],
+      native,
+    );
+    assert_eq!(out, "");
+    let (_, out) = check_for(
+      "use scratch::{ Scratch }\nlet a = Scratch { file: 1 }\n",
+      &[scratch],
+      native,
+    );
+    assert!(out.contains("a `Scratch` can't be made here"), "{}", out);
+    let (_, out) = check_for(
+      "use scratch::{ open }\nlet a = open().file\n",
+      &[scratch],
+      native,
+    );
+    assert!(
+      out.contains("a `Scratch`'s fields can't be read here"),
+      "{}",
+      out
+    );
+    let (_, out) = check_for("use scratch::{ CFile }\nprint(1)\n", &[scratch], native);
+    assert!(
+      out.contains("help: what an `extern` block declares can't be `pub`"),
       "{}",
       out
     );

@@ -40,10 +40,10 @@ print(c_abs(-42)) // 42
 The only calling convention is `"c"`. Functions that take a variable number of arguments,
 such as `printf`, can't be declared.
 
-A C function belongs to the module that declares it. It can't be `pub`, so another module
-reaches it only through a function of its module that calls it. That module is where the
-care goes: its own functions can check what goes in, and decide what a C function's results
-mean, before anything else sees them.
+A C function belongs to the module that declares it, as everything in an `extern` block
+does. It can't be `pub`, so another module reaches it only through a function of its
+module that calls it. That module is where the care goes: its own functions can check what
+goes in, and decide what a C function's results mean, before anything else sees them.
 
 ```duckstruct
 extern "c" {
@@ -70,6 +70,10 @@ one it declares.
 | `Option<string>` | `const char *` that may be NULL | back |
 | `bytes` | `const uint8_t *` to the bytes, borrowed for the call | in |
 | `[i32]` (any number type) | `const int32_t *` to the elements, borrowed for the call | in |
+| `Name`, a `type` of the block | `Name *`, as a checked handle | both |
+| `Option<Name>` | `Name *` that may be NULL | both |
+| `Ptr<T>` | `T *`, never NULL | both |
+| `Option<Ptr<T>>` | `T *` that may be NULL | both |
 
 A `number` has no width in C, so it can't cross: write the C type's width. Neither can `f16`
 or `bf16`. A literal argument takes the parameter's type, as it would in any call.
@@ -97,6 +101,138 @@ let editor = match getenv("EDITOR") {
 }
 print(editor)
 ```
+
+## Handles
+
+A C library that keeps something for you, such as an open file or a database, gives a
+pointer to it and takes that pointer back in its other functions. Declare its type with
+`type` in the block, and its values are handles:
+
+```duckstruct
+extern "c" {
+  type CFile
+  f tmpfile(): Option<CFile>
+  f fputs(text: string, file: CFile): i32
+  f fclose(file: take CFile): i32
+}
+```
+
+A handle isn't the pointer. It's a number in a table the program keeps, which is looked up
+each time the handle goes back to C. `take` marks the function that frees or closes it, and
+that call takes the handle out of the table. Every copy of it then stops working: giving it
+to C again stops the program, rather than freeing C's memory twice or using memory that's
+been freed:
+
+```text
+a `CFile` given to `fputs` after `fclose` took it
+```
+
+`h.taken()` says whether a handle has been taken. A pointer C gives twice is the same
+handle both times.
+
+A C function that gives NULL where a handle is declared stops the program, as one for a
+`string` does. Declare it `Option<Name>` when it can, and NULL is `Option::None`. An
+`Option<Name>` given to C is NULL for `None`.
+
+### Wrapping a handle
+
+A module that binds a library gives the rest of the program its own types, not C's. An
+[opaque struct](/docs/modules-and-imports/#opaque-structs) holding the handle can't be made
+or read outside the module, and a `close` method that does nothing the second time lets
+`with let` close it:
+
+```duckstruct
+extern "c" {
+  type CFile
+  f tmpfile(): Option<CFile>
+  f fputs(text: string, file: CFile): i32
+  f fclose(file: take CFile): i32
+}
+
+// A file C keeps, deleted when it's closed.
+pub opaque struct Scratch { file: CFile }
+
+pub f scratch(): Option<Scratch> = match tmpfile() {
+  Option::Some { value } => Option::Some { value: Scratch { file: value } },
+  Option::None => Option::None,
+}
+
+pub trait Closes {
+  f write(self, text: string)
+  f close(self)
+}
+impl Closes for Scratch {
+  f write(self, text: string) = { fputs(text, self.file); }
+  f close(self) = if !self.file.taken() { fclose(self.file); }
+}
+
+match scratch() {
+  Option::Some { value } => with let s = value { s.write("duck") },
+  Option::None => print("no file"),
+}
+```
+
+## `out` parameters
+
+A C function that writes through a pointer it's given, such as `int *exponent`, can't be
+given a Duckstruct variable. Mark that parameter `out` instead. It's left out of the call:
+C gets a slot set to zero, and what it wrote there comes back after the result, in a tuple:
+
+```duckstruct
+extern "c" {
+  f frexp(x: f64, exponent: out i32): f64
+  f strtol(text: string, end: out Option<Ptr<u8>>, base: i32): i64
+}
+
+print(frexp(8.0))                 // (0.5, 4)
+let (n, end) = strtol("42abc", 10)
+print(n)                          // 42
+```
+
+With several, they come back in order: `(result, a, b)`. A function that gives nothing
+gives its `out`s alone: one is the value itself, and several are a tuple.
+
+An `out` is a number, a `boolean`, or an `Option` of a `type`, a `Ptr` or a `string`. C can
+leave a pointer NULL, so those are `Option`s.
+
+## `Ptr` and `unsafe`
+
+A `Ptr<T>` is an address C gave, for memory the program can't check: text C allocated
+and expects you to free, or the end of what `strtol` read. It's never NULL: declare
+`Option<Ptr<T>>` where C can give NULL. Only C makes one, and a `Ptr` can be given back to
+C as it is.
+
+Reading through a `Ptr` needs an `unsafe` block, since only you can know that the address
+is still good and what's there:
+
+| Read | What it gives |
+|---|---|
+| `p.text()` | the text there, up to its first NUL, copied |
+| `p.text(n)` | the `n` bytes there as text, copied |
+| `p.bytes(n)` | the `n` bytes there, copied |
+
+Text that isn't UTF-8 stops the program. `T` is a number type or a `type` of the block, and
+only a `Ptr<u8>` or a `Ptr<i8>` is read: what's at any other is C's business.
+
+```duckstruct
+extern "c" {
+  f strdup(text: string): Ptr<u8>
+  f free(p: Ptr<u8>)
+}
+
+let p = strdup("duck")
+let copy = unsafe { p.text() }
+free(p)
+print(copy) // duck
+```
+
+`unsafe` is only for these reads. Calling a C function needs none: what goes in is
+borrowed or checked, and what comes back is copied or a handle. So searching for `unsafe`
+finds every place a program reads memory C gave. An `unsafe` block with no read in it is a
+warning.
+
+`unsafe` is a word only before a `{`. Anywhere else it's a name, as are `type`, `out` and
+`take` outside an `extern` block.
 
 ## While C runs
 

@@ -31,6 +31,7 @@ pub enum Expr {
   ForExpression(ForExpression),
   While(WhileExpression),
   With(WithExpression),
+  Unsafe(UnsafeExpression),
   Is(IsExpr),
   Cast(CastExpr),
   Match(MatchExpr),
@@ -151,6 +152,7 @@ impl Expr {
       SyntaxKind::ForExpression => Self::ForExpression(ForExpression(node)),
       SyntaxKind::WhileExpression => Self::While(WhileExpression(node)),
       SyntaxKind::WithExpression => Self::With(WithExpression(node)),
+      SyntaxKind::UnsafeExpression => Self::Unsafe(UnsafeExpression(node)),
       SyntaxKind::IsExpression => Self::Is(IsExpr(node)),
       SyntaxKind::CastExpression => Self::Cast(CastExpr(node)),
       SyntaxKind::MatchExpression => Self::Match(MatchExpr(node)),
@@ -188,6 +190,7 @@ impl Expr {
       Self::ForExpression(expr) => expr.span(),
       Self::While(expr) => expr.span(),
       Self::With(expr) => expr.span(),
+      Self::Unsafe(expr) => expr.span(),
       Self::Is(expr) => expr.0.text_range(),
       Self::Cast(expr) => expr.0.text_range(),
       Self::Match(expr) => expr.0.text_range(),
@@ -1363,6 +1366,27 @@ impl Index {
       .children()
       .filter(|c| c.text_range().start() > bracket)
       .find_map(Expr::cast)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// `unsafe { ... }`.
+#[derive(Debug, Clone)]
+pub struct UnsafeExpression(pub(crate) SyntaxNode);
+impl UnsafeExpression {
+  pub fn body(&self) -> Option<Expr> {
+    self.0.children().find_map(Expr::cast)
+  }
+
+  /// Where the word `unsafe` is.
+  pub fn word_span(&self) -> TextRange {
+    self
+      .0
+      .first_token()
+      .map_or(self.0.text_range(), |t| t.text_range())
   }
 
   pub fn span(&self) -> TextRange {

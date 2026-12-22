@@ -335,6 +335,15 @@ fn extern_blocks() {
     "extern \"c\" {f abs(n: i32): i32}",
     "extern \"c\" { f abs(n: i32): i32 }\n",
   );
+  check(
+    "extern \"c\" {\n  type   File\n  f fclose(file:  take   File): i32\n  f frexp(x: f64, exp:out i32): f64\n}",
+    "extern \"c\" {\n  type File\n  f fclose(file: take File): i32\n  f frexp(x: f64, exp: out i32): f64\n}\n",
+  );
+  check(
+    "let t =   unsafe{ p.text() }",
+    "let t = unsafe { p.text() }\n",
+  );
+  unchanged("let u = unsafe {\n  p.text()\n}\n");
   // `extern` and `from` are names everywhere else.
   unchanged("let extern = 1\nlet from = extern\n");
 }

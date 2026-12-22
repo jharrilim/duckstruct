@@ -237,6 +237,12 @@ pub enum SyntaxKind {
   ExternFunction,
   /// `= "symbol"` after one: the C symbol, when it isn't the function's name.
   ExternSymbol,
+  /// `type Name` in an `extern` block: a foreign pointer type, held as a checked handle.
+  ExternType,
+  /// `out` or `take` before a C function's parameter's type, or `type` before a type's name.
+  ExternMode,
+  /// `unsafe { ... }`: a block in which raw memory can be read.
+  UnsafeExpression,
 }
 
 impl From<SyntaxKind> for rowan::SyntaxKind {

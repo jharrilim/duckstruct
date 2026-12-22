@@ -49,6 +49,7 @@ impl TyCheck {
         self.is_pure(expr) && !(matches!(op, UnaryOp::Neg) && may_be_unknown_integer(ty))
       }
       TypedExpr::Is { subject, .. } => self.is_pure(subject),
+      TypedExpr::Unsafe { body, .. } => self.is_pure(body),
       // A conversion can't fail: `as` wraps, and a flexible number was checked to fit.
       TypedExpr::Cast { expr, .. } => self.is_pure(expr),
       TypedExpr::Match { subject, cases, .. } => {

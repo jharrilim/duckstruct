@@ -98,6 +98,37 @@ error[module::private]: `square` is private to `root::lib::shapes`
   = help: declare it `pub` in `root::lib::shapes` to use it here
 ```
 
+### Opaque structs
+
+An `opaque struct` can be used anywhere, but only its own module can make one or read its
+fields. Other code gets one from the module's functions and uses its methods, so the module
+decides what's in it and can change that later. A struct holding a handle that only the
+module knows how to use, such as a file of C's (see [Calling C](/docs/calling-c/)), is
+usually opaque:
+
+```duckstruct nocheck
+// tickets.ds
+pub opaque struct Ticket { id: i64, seat: string }
+
+pub f issue(seat: string): Ticket = Ticket { id: 1, seat }
+
+pub trait Shows { f seat(self): string }
+impl Shows for Ticket { f seat(self): string = self.seat }
+```
+
+```text
+error[type::opaque]: a `Ticket` can't be made here
+ --> src/main.ds:2:9
+  |
+2 | let t = Ticket { id: 7, seat: "A1" }
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Ticket` is opaque
+  |
+  = help: only the `tickets` module makes one: get it from the module's functions
+```
+
+The traits its module implements for it are its methods wherever a `Ticket` goes, without a
+`use` of them.
+
 ## Where modules are found
 
 A module path is read from the file that writes it:

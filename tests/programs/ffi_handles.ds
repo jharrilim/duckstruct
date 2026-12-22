@@ -1,0 +1,60 @@
+// skip-js: C functions need a native build
+// Handles, `out` parameters and `Ptr`s on the C library: a file `tmpfile` gives, closed
+// by `with let` through a wrapper that checks `taken()`, numbers and an address through
+// `out`s, and text C allocates, read in `unsafe` and freed.
+extern "c" {
+  type CFile
+  f tmpfile(): Option<CFile>
+  f fputs(text: string, file: CFile): i32
+  f ftell(file: CFile): i64
+  f fflush(file: Option<CFile>): i32
+  f fclose(file: take CFile): i32
+  f frexp(x: f64, exp: out i32): f64
+  f modf(x: f64, whole: out f64): f64
+  f strtol(text: string, end: out Option<Ptr<u8>>, base: i32): i64
+  f strdup(text: string): Ptr<u8>
+  f free(p: Ptr<u8>)
+}
+
+// A file of C's, closed once however often `close` is called.
+opaque struct Scratch { file: CFile }
+trait Closes { f close(self) }
+impl Closes for Scratch {
+  f close(self) = if !self.file.taken() { print("closing"); fclose(self.file) }
+}
+
+struct Input { words: [string], number: string, x: f64 }
+let input = match Input::decode("{\"words\": [\"duck\", \"struct\"], \"number\": \"42abc\", \"x\": 8.0}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { words: [], number: "", x: 0.0 },
+}
+
+let written = match tmpfile() {
+  Option::Some { value } => with let s = (Scratch { file: value }) {
+    for word in input.words {
+      fputs(word, s.file)
+    }
+    let at = ftell(s.file)
+    s.close()
+    print(s.file.taken())
+    at
+  },
+  Option::None => -1i64,
+}
+print(written)
+print(fflush(Option::None))
+
+print(frexp(input.x))
+print(modf(input.x + 0.75))
+let (n, rest) = strtol(input.number, 10)
+print(n)
+match rest {
+  Option::Some { value } => print(unsafe { value.text() }),
+  Option::None => print("no end"),
+}
+
+let copy = strdup(input.words[0] + "é")
+print(unsafe { copy.text() })
+print(unsafe { copy.text(4) })
+print(unsafe { copy.bytes(6) }.to_hex())
+free(copy)

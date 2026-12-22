@@ -2163,18 +2163,6 @@ error[parse::number_literal]: this isn't a `0b` number
 error: could not compile `main.ds` due to 1 error
 
 
-==== opaque struct in a program
-error[type::opaque_outside_std]: `opaque` is only for the standard library
- --> main.ds:1:5
-  |
-1 | pub opaque struct Token { id: number }
-  |     ^^^^^^ not allowed in a program or its modules
-  |
-  = help: remove `opaque`: a struct of your own can be built and read anywhere
-
-error: could not compile `main.ds` due to 1 error
-
-
 ==== C function parameter without a type
 error[ffi::declaration]: parameter `n` of `abs` needs a type, the C one it is
  --> main.ds:2:3
@@ -2212,7 +2200,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== C function taking an Option
-error[ffi::declaration]: parameter `text` of `puts` can't cross into C: an `Option` can't be given to C
+error[ffi::declaration]: parameter `text` of `puts` can't cross into C: an `Option` given to C is of a `type` or a `Ptr`, which can be NULL
  --> main.ds:2:16
   |
 2 |   f puts(text: Option<string>): i32
@@ -2267,6 +2255,94 @@ error[ffi::declaration]: `abs()` isn't a C function's name
   |
 2 |   f abs(n: i32): i32 = "abs()"
   |                        ^^^^^^^ a C name is letters, digits and `_`, not starting with a digit
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== take on a parameter that isn't a handle
+error[ffi::declaration]: `take` on parameter `fd` of `close`, which isn't a handle
+ --> main.ds:2:15
+  |
+2 |   f close(fd: take i32): i32
+  |               ^^^^ `take` is for a `type` of an `extern` block, which the function frees or closes
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== out parameter that C can leave NULL
+error[ffi::declaration]: parameter `db` of `db_open` can't be an `out`
+ --> main.ds:3:31
+  |
+3 |   f db_open(path: string, db: out Db): i32
+  |                               ^^^ an `out` is a number, a `boolean`, or an `Option` of a `type`, a `Ptr` or a `string`: C can leave it NULL
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== Ptr to a type C doesn't have
+error[ffi::declaration]: what `name` gives can't come back from C: a `Ptr` is to a number type or to a `type` of an `extern` block
+ --> main.ds:2:13
+  |
+2 |   f name(): Ptr<string>
+  |             ^^^^^^^^^^^ not a C type
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== C function of the runtime's
+error[ffi::declaration]: `ds_alloc_rc` is a function of Duckstruct's runtime
+ --> main.ds:2:25
+  |
+2 |   f grow(n: u64): u64 = "ds_alloc_rc"
+  |                         ^^^^^^^^^^^^^ a C name starting `ds_` is the runtime's own
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== reading through a Ptr outside unsafe
+error[ffi::unsafe]: reading through a `Ptr` needs `unsafe`
+ --> main.ds:5:7
+  |
+5 | print(p.text())
+  |       ^^^^^^^^ this reads memory C gave
+  |
+  = help: write it in `unsafe { ... }`, where it's yours to know that the address is still good and what's there
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== reading through a Ptr to something other than bytes
+error[ffi::read_pointer]: a `Ptr<i32>` can't be read
+ --> main.ds:5:16
+  |
+5 | print(unsafe { p.text() })
+  |                ^^^^^^^^ `text` and `bytes` read through a `Ptr<u8>` or a `Ptr<i8>`
+  |
+  = help: declare the C function to give a `Ptr<u8>` where it gives bytes or text
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unsafe around nothing unsafe
+warning[ffi::needless_unsafe]: `unsafe` around nothing that reads raw memory
+ --> main.ds:1:9
+  |
+1 | let n = unsafe { 1 + 1 }
+  |         ^^^^^^ nothing in this block reads through a `Ptr`
+  |
+  = help: remove `unsafe`, so the blocks that have it are the ones that read memory C gave
+
+warning: `main.ds` generated 1 warning
+
+
+==== making a Ptr
+error[type::opaque]: a `Ptr` can't be made here
+ --> main.ds:4:6
+  |
+4 | free(Ptr { address: 4096 })
+  |      ^^^^^^^^^^^^^^^^^^^^^ `Ptr` is opaque
+  |
+  = help: only C gives a `Ptr`: read through one with `text` or `bytes` in `unsafe { ... }`
 
 error: could not compile `main.ds` due to 1 error
 

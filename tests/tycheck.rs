@@ -5305,10 +5305,11 @@ mod opaque_structs {
     );
   }
 
+  /// Its own module, the program here, makes one and reads it.
   #[test]
-  fn a_program_cant_declare_one() {
+  fn a_program_can_declare_one() {
     let mut tycheck = TyCheck::new(hir::lower(root(
-      "opaque struct S { n: number }\nlet s = S { n: 1 }",
+      "opaque struct S { n: number }\nlet s = S { n: 1 }\nlet n = s.n",
     )));
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     let errors: Vec<String> = tycheck
@@ -5318,7 +5319,7 @@ mod opaque_structs {
       .filter(|d| d.is_error())
       .map(|d| d.message().to_string())
       .collect();
-    assert_eq!(errors, vec!["`opaque` is only for the standard library"]);
+    assert_eq!(errors, Vec::<String>::new());
   }
 }
 

@@ -291,8 +291,18 @@ pub enum TypedExpr {
   Foreign {
     symbol: String,
     library: Option<String>,
-    args: Vec<(TypedDatabaseIdx, hir::CType)>,
+    /// Each parameter, in C's order.
+    args: Vec<ForeignArg>,
     ret: hir::CType,
+    /// What C gives, as Duckstruct has it: `Void` for nothing.
+    ret_ty: Ty,
+    /// What the call is: `ret_ty`, or a tuple of it and the `out`s (the `out`s alone, if
+    /// it gives nothing).
+    ty: Ty,
+  },
+  /// `unsafe { body }`: its body's value.
+  Unsafe {
+    body: TypedDatabaseIdx,
     ty: Ty,
   },
   /// Struct name in scope; construct values with `Name { }`, not `Name(...)`.
@@ -417,6 +427,7 @@ impl TypedExpr {
       Self::Unary { expr, .. }
       | Self::Await { expr, .. }
       | Self::Sync { expr, .. }
+      | Self::Unsafe { body: expr, .. }
       | Self::Try { expr, .. } => {
         vec![*expr]
       }
@@ -467,7 +478,7 @@ impl TypedExpr {
         out
       }
       Self::Closing { body, close, .. } => vec![*body, *close],
-      Self::Foreign { args, .. } => args.iter().map(|(a, _)| *a).collect(),
+      Self::Foreign { args, .. } => args.iter().filter_map(|a| a.value).collect(),
       Self::ArrayElement { array, .. }
       | Self::ArrayElementFromEnd { array, .. }
       | Self::ArrayRest { array, .. } => vec![*array],
@@ -510,6 +521,7 @@ impl TypedExpr {
       | Self::While { ty, .. }
       | Self::Closing { ty, .. }
       | Self::Foreign { ty, .. }
+      | Self::Unsafe { ty, .. }
       | Self::Is { ty, .. }
       | Self::Cast { ty, .. }
       | Self::Match { ty, .. }
@@ -587,7 +599,7 @@ impl TypedExpr {
       Self::ObjectFieldAccess { ty, .. } => ty,
       Self::DynamicMethodCall { ty, .. } => ty,
       Self::For { ty, .. } | Self::While { ty, .. } | Self::Closing { ty, .. } => ty,
-      Self::Foreign { ty, .. } => ty,
+      Self::Foreign { ty, .. } | Self::Unsafe { ty, .. } => ty,
       Self::ArrayElement { ty, .. } => ty,
       Self::Index { ty, .. } | Self::Range { ty, .. } | Self::Interpolated { ty, .. } => ty,
       Self::ArrayRest { ty, .. } => ty,
@@ -614,5 +626,20 @@ pub struct FunctionDef {
   pub body: TypedDatabaseIdx,
   pub body_hir: DatabaseIdx,
   pub closure_scope: Scope,
+  pub ty: Ty,
+}
+
+/// A parameter of a C function, in a call (docs/design/ffi.md).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ForeignArg {
+  /// The parameter's name.
+  pub name: String,
+  /// What's given: none for an `out`.
+  pub value: Option<TypedDatabaseIdx>,
+  pub c: hir::CType,
+  pub mode: hir::ForeignMode,
+  /// The name of its type, for messages (`File`).
+  pub type_name: String,
+  /// Its type: for an `out`, what comes back.
   pub ty: Ty,
 }

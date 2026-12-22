@@ -240,6 +240,7 @@ impl Database {
       Expr::Unary { expr, .. }
       | Expr::Await { expr, .. }
       | Expr::Sync { expr, .. }
+      | Expr::Unsafe { body: expr, .. }
       | Expr::Try { expr, .. } => exprs.push(*expr),
       Expr::Break { value, .. } => exprs.extend(*value),
       Expr::VariableRef { var, .. } => out.push(var),

@@ -2,7 +2,7 @@ pub use db::{
   own_trait_type, Database, DefaultOf, DefaultProblem, ForeignProblem, Tests, TypeFunctionProblem,
   CONVERSIONS,
 };
-pub use expr::{BinaryOp, CType, Expr, Piece, UnaryOp};
+pub use expr::{BinaryOp, CType, Expr, ForeignMode, ForeignParam, Piece, UnaryOp};
 pub use stmt::Stmt;
 
 pub mod asserts;
@@ -37,11 +37,14 @@ pub fn lower(ast: ast::Root) -> Database {
   let mut db = Database::default();
   db.redefined = prelude::Redefined::by(&ast);
   db.lower(ast);
-  let used: Vec<String> = db
+  let mut used: Vec<String> = db
     .uses
     .iter()
     .filter_map(|(path, _)| path.first().cloned())
     .collect();
+  if db.has_extern {
+    used.push("extern".to_string());
+  }
   db.lower_prelude(&used);
   db
 }

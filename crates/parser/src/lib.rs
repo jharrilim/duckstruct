@@ -666,6 +666,44 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_extern_types_and_parameter_modes() {
+    let code = "extern \"c\" {\n  type File\n  f fopen(path: string, mode: string): Option<File>\n  f fclose(file: take File): i32\n  f frexp(x: f64, exp: out i32): f64\n}";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_unsafe_block() {
+    let code = "let text = unsafe { p.text() }";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn type_out_take_and_unsafe_are_names_elsewhere() {
+    for code in [
+      "let type = 1\nlet out = type\nlet take = out",
+      "f g(out: i32, take: i32) = out + take",
+      "extern \"c\" {\n  f g(out: i32): i32\n}",
+      "let unsafe = true\nif unsafe { 1 } else { 2 }",
+      "let unsafe = 1\nprint(unsafe)",
+    ] {
+      assert!(
+        parse(code).errors.is_empty(),
+        "{}: {:?}",
+        code,
+        parse(code).errors
+      );
+    }
+    // A parameter named `out` isn't an `out` parameter.
+    let tree = format!(
+      "{:#?}",
+      parse("extern \"c\" {\n  f g(out: i32): i32\n}").syntax()
+    );
+    assert!(!tree.contains("ExternMode"), "{}", tree);
+  }
+
+  #[test]
   fn with_is_a_name_elsewhere() {
     // Not right before `let`, `with` is a name like any other.
     for code in [

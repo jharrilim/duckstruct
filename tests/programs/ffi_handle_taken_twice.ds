@@ -1,0 +1,11 @@
+// skip-js: C functions need a native build
+// Closing a handle twice stops the program, rather than freeing C's memory twice.
+extern "c" {
+  type CFile
+  f tmpfile(): CFile
+  f fclose(file: take CFile): i32
+}
+let file = tmpfile()
+print(fclose(file))
+print(fclose(file))
+print("after")
