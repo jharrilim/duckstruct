@@ -15,7 +15,8 @@ running (#48). Phase 3c showed a C library's event loop and the task scheduler s
 thread, with a task pumping the loop (#19). Phase 4a added being called from C: `export f`
 in a project with `kind = "library"`, built as a shared library with its header (#26).
 Phase 4b added Duckstruct values C holds (`export type`), and `out` parameters of exports.
-Phase 4c added exports from a library's modules, and 4d `bytes` across an export.
+Phase 4c added exports from a library's modules, and 4d `bytes` across an export. Then C
+could call a library from any thread.
 
 Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16 (the types at the
 boundary), and lays out #17 (callbacks), #24 (function pointers), #48 (loading a library
@@ -367,7 +368,7 @@ framework = "OpenGL"
    - The header declares each export, after the C structs (from their layout), `type`s
      (incomplete structs) and function pointer `typedef`s it uses.
    - A runtime error in an export ends the process, as in a program: nothing unwinds into
-     C. Calls come from one thread at a time (counts aren't atomic); not checked.
+     C. C may call from any thread: see "Exports from threads", below.
    - Exports were the entry file's in 4a and 4b (4c lifted that). `ds run` refuses a
      library.
    - **4b, built:** `export type c_name = Struct` (a struct of its own file, once). C
@@ -422,6 +423,26 @@ framework = "OpenGL"
        A length named as another parameter is `ffi::declaration`.
      - Not yet: `Buffer<T>` or arrays of numbers in exports, text with a length, and
        bytes given to or by callbacks.
+   - **Exports from threads, built:** C may call a library's exports from any thread, at
+     once. Counts aren't atomic ([threads.md](threads.md)), and the scheduler, `net.c`'s
+     state and the library's globals are the process's, so one thread at a time runs the
+     library's code.
+     - Each export and each `_free`, in a library, calls `ds_library_enter` first and
+       `ds_library_leave` last (`ffi.c`), after every drop the ownership pass put in. It's
+       one process-wide mutex, made recursive on first use (`pthread_once`): an export can
+       call C, which calls back into another export on the same thread. Taking and
+       giving it up orders one thread's changes to counts before the next thread's reads.
+     - What's each thread's own needs nothing: the allocator's free lists are per thread,
+       and a block freed on another thread joins that thread's lists, as with `thread`.
+       A C thread that ends takes its lists' memory with it; nothing the memory report
+       counts.
+     - The lock is held through the C calls an export makes. Giving it up around them,
+       as Python's does, would let other threads in while one is in C, but then whatever
+       the call was given must stay as it was, which nothing yet makes sure of.
+     - A program's exports take no lock: C can't load a program.
+     - Tested by 8 C threads making and freeing handles, reading a global string and
+       bumping a counter in a `Buffer`, with a callback calling back in. Without the lock,
+       hundreds of bumps were lost each run and Helgrind reported races; with it, none.
 
 ## Tests
 
