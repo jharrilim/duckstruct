@@ -1467,7 +1467,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           _ => return Err("MIR: equal returned no value".to_string()),
         }
       }
-      Op::ArrayOrder(arr, descending) => {
+      Op::ArrayOrder(arr, descending) | Op::ArraySorted(arr, descending) => {
         let Kind::Array(of) = func.kind(*arr) else {
           return Err("MIR: an order for something other than an array".to_string());
         };
@@ -1475,7 +1475,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
           .generator
           .array_elem(of)
           .ok_or("MIR: an order for an array of nothing")?;
-        let order = self.rc().array_order(elem)?;
+        let order = match op {
+          Op::ArraySorted(..) => self.rc().array_sorted(elem)?,
+          _ => self.rc().array_order(elem)?,
+        };
         let args = [value(arr).into(), value(descending).into()];
         let site = e(builder.build_call(order, &args, "order"))?;
         match site.try_as_basic_value() {

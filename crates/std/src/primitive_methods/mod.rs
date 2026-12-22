@@ -61,6 +61,13 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
     array::array_order_evaluate,
   ),
   method(
+    Array,
+    "__sorted",
+    1,
+    array::array_sorted_signature,
+    array::array_sorted_evaluate,
+  ),
+  method(
     Str,
     "__is_decimal",
     0,

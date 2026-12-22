@@ -346,7 +346,7 @@ trait Sort {
   f sort_by(self, key: f(_), descending: boolean = false);
 }
 impl Sort for array {
-  f sort(self, descending: boolean) = for i in self.__order(descending) { self[i] }
+  f sort(self, descending: boolean) = self.__sorted(descending)
   f sort_by(self, key: f(_), descending: boolean) =
     for i in (for x in self { key(x) }).__order(descending) { self[i] }
 }

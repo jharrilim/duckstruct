@@ -1,0 +1,23 @@
+0: true true
+1: true true
+2: true true
+20: true true
+33: true true
+49: true true
+64: true true
+65: true true
+97: true true
+300: true true
+3000: true true
+180 true
+true
+-5 5
+180 true
+true
+5 -5
+[3, 3, 5, 9]
+[5, 3, 9, 3]
+n0 n1 n10 n100
+[(4, "n97"), (4, "n92")]
+true
+true

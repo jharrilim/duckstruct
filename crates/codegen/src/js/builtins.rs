@@ -45,6 +45,14 @@ pub fn call(
     (Array, "length") => (format!("{}.length", recv), None),
     // An array of strings: the same as JavaScript's.
     (Array, "join") => (format!("{}.join({})", recv, args.join(", ")), None),
+    (Array, "__sorted") => (
+      format!(
+        "Duckstruct.Lib.Values.sorted({}, {})",
+        recv,
+        args.join(", ")
+      ),
+      Some(super::VALUES_RUNTIME_ID),
+    ),
     (Array, "__order") => (
       format!("Duckstruct.Lib.Values.order({}, {})", recv, args.join(", ")),
       Some(super::VALUES_RUNTIME_ID),

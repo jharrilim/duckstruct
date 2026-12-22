@@ -1,0 +1,65 @@
+// Arrays of every type of number, few and many, sorted: in order, with just the elements there
+// were, and equal ones (0 and -0) in the order they were in.
+struct Input { seed: i64, zero: i32 }
+let input = match Input::decode("{\"seed\": 42, \"zero\": 0}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { seed: 1, zero: 1 },
+}
+let zero = input.zero
+
+struct Random { seed: i64, made: [i64] }
+f random(n: i32): [i64] = {
+  let end = for _ in 0..n |Random { seed: input.seed + n as i64, made: [] }| |r| {
+    let next = (r.seed * 1103515245 + 12345) % 2147483648
+    Random { seed: next, made: r.made.push(next / 8) }
+  }
+  end.made
+}
+
+f counted(xs) = for x in xs |[:]| |m| m.update(x, 0, f(n) = n + 1)
+f rises(xs) = for i in 1..xs.length() |true| |ok| ok && !(xs[i] < xs[i - 1])
+f falls(xs) = for i in 1..xs.length() |true| |ok| ok && !(xs[i] > xs[i - 1])
+f same(xs, ys) = xs.length() == ys.length() && counted(xs) == counted(ys)
+f right<T>(xs: [T]): boolean = {
+  let up = xs.sort()
+  let down = xs.sort(descending=true)
+  rises(up) && falls(down) && same(xs, up) && same(xs, down) && up.sort() == up && down.sort() == up
+}
+
+for n in [0, 1, 2, 20, 33, 49, 64, 65, 97, 300, 3000] {
+  let xs = random(n)
+  let whole = [
+    right(for x in xs { (x % 256 - 128) as i8 }), right(for x in xs { (x % 256) as u8 }),
+    right(for x in xs { (x % 65536 - 32768) as i16 }), right(for x in xs { (x % 65536) as u16 }),
+    right(for x in xs { (x - 134217728) as i32 }), right(for x in xs { x as u32 * 15 }),
+    right(for x in xs { (x - 134217728) * 34359738368 }), right(for x in xs { x as u64 * 68719476735 }),
+  ]
+  let part = [
+    right(for x in xs { (x - 134217728) as f64 / 1024 }), right(for x in xs { (x % 1000 - 500) as f32 / 8 }),
+    right(for x in xs { 1 / (x - 134217728) as f64 }), right(for x in xs { x as f64 * 10000000000000000000000.0 }),
+  ]
+  print("${n}: ${whole.all(f(ok) = ok)} ${part.all(f(ok) = ok)}")
+}
+
+// NaN last both ways, and each 0 where it was among the 0s.
+let nan = 0.0 * zero as f64 / zero as f64
+let odd = for i in 0..200 { if i % 10 == 3 { nan } else if i % 7 == 0 { -0.0 } else if i % 3 == 0 { 0.0 } else { (i * 37 % 11 - 5) as f64 } }
+let zeros = (for x in odd where x == 0 { if 1 / x < 0 { "-" } else { "+" } }).join("")
+for sorted in [odd.sort(), odd.sort(descending=true)] {
+  let numbers = for x in sorted where x == x { x }
+  print("${numbers.length()} ${sorted.slice(numbers.length()).all(f(x) = x != x)}")
+  print((for x in sorted where x == 0 { if 1 / x < 0 { "-" } else { "+" } }).join("") == zeros)
+  print(numbers[0] + " " + numbers[numbers.length() - 1])
+}
+
+// The array that was sorted is as it was, and elements of other kinds go the same way.
+let few = [5, 3, 9, 3 + zero]
+print(few.sort())
+print(few)
+print((for i in 0..150 { "n" + i * 37 % 150 }).sort().slice(0, 4).join(" "))
+print((for i in 0..150 { (i * 37 % 5, "n" + i) }).sort(descending=true).slice(0, 2))
+struct Item { key: f64, at: i32 }
+let items = for i in 0..500 { Item { key: (i * 37 % 13 - 6) as f64 / 4, at: i } }
+for by in [items.sort_by(f(x) = x.key), items.sort_by(f(x) = 0 - x.key, descending=true)] {
+  print(for i in 1..500 |true| |ok| ok && (by[i - 1].key < by[i].key || (by[i - 1].key == by[i].key && by[i - 1].at < by[i].at)))
+}

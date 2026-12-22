@@ -1016,6 +1016,8 @@ pub(crate) enum Op {
   /// The positions of an array's elements (numbers, or strings) in order, as a new array:
   /// largest first if the bool is true.
   ArrayOrder(Var, Var),
+  /// An array's elements, all numbers, in that order, as a new array of the same kind.
+  ArraySorted(Var, Var),
 
   /// A call to a function version (by LLVM name), with any captures struct first.
   Call {
@@ -1361,6 +1363,7 @@ impl Op {
       | Op::ArrayGet(a, b)
       | Op::ByteAt(a, b)
       | Op::ArrayOrder(a, b)
+      | Op::ArraySorted(a, b)
       | Op::ArrayPush(a, b) => vec![*a, *b],
       Op::Within { ms, task } => vec![*ms, *task],
       Op::RaceAdd { race, task, index } => vec![*race, *task, *index],

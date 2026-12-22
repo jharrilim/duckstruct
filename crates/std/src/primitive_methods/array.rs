@@ -106,6 +106,19 @@ pub(super) fn array_order_signature(recv: &Ty) -> Option<Ty> {
   })
 }
 
+/// `xs.__sorted(descending)`: the elements themselves in the order `__order` gives, for the
+/// same arrays. It's its own, as numbers can be sorted without their positions.
+pub(super) fn array_sorted_signature(recv: &Ty) -> Option<Ty> {
+  array_order_signature(recv)?;
+  Some(Ty::Function {
+    params: vec![Ty::Boolean(None)],
+    ret: Some(Box::new(match recv {
+      Ty::Array(ArrayTy::Elements(elems)) if elems.is_empty() => recv.clone(),
+      _ => Ty::array_of(array_element_ty(recv)),
+    })),
+  })
+}
+
 /// What a part of a key is: a number, a string, or not known yet.
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
@@ -233,6 +246,22 @@ const MOST_SORTED: usize = 1024;
 /// says so. Equal ones keep their order, and NaN goes last, either way (see
 /// [`compare_keys`]).
 pub(super) fn array_order_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  let order = known_order(recv, args)?;
+  let order = order.into_iter().map(|i| Ty::i32_value(i as i128));
+  Some(Ty::array_elements(order.collect()))
+}
+
+/// The elements in that order.
+pub(super) fn array_sorted_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  let order = known_order(recv, args)?;
+  let Ty::Array(ArrayTy::Elements(elems)) = recv else {
+    return None;
+  };
+  let sorted = order.into_iter().map(|i| elems[i].clone());
+  Some(Ty::array_elements(sorted.collect()))
+}
+
+fn known_order(recv: &Ty, args: &[Ty]) -> Option<Vec<usize>> {
   let (Ty::Array(ArrayTy::Elements(elems)), Some(Ty::Boolean(Some(descending)))) =
     (recv, args.first())
   else {
@@ -244,6 +273,5 @@ pub(super) fn array_order_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
   let keys: Vec<Vec<Known<'_>>> = elems.iter().map(known_parts).collect::<Option<_>>()?;
   let mut order: Vec<usize> = (0..elems.len()).collect();
   order.sort_by(|&i, &j| compare_keys(&keys[i], &keys[j], *descending));
-  let order = order.into_iter().map(|i| Ty::i32_value(i as i128));
-  Some(Ty::array_elements(order.collect()))
+  Some(order)
 }

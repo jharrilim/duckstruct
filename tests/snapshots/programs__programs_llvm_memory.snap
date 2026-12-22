@@ -6,7 +6,7 @@ annotations: live=0 allocations=0 bytes=0
 array_methods_on_parameters: live=0 allocations=61 bytes=6140
 array_parts: live=0 allocations=417 bytes=25812
 array_search: live=0 allocations=18 bytes=627
-array_sort: live=0 allocations=1159 bytes=113050
+array_sort: live=0 allocations=1154 bytes=112610
 arrays: live=0 allocations=5 bytes=170
 assert: live=0 allocations=58 bytes=3975
 async_files: live=0 allocations=217 bytes=13654
@@ -114,7 +114,7 @@ http_timeouts: live=0 allocations=2532 bytes=160176706
 if_without_else: live=0 allocations=45 bytes=2924
 indexing: live=0 allocations=6 bytes=190
 infinity: live=0 allocations=29 bytes=1823
-integer_sort: live=0 allocations=366 bytes=40524
+integer_sort: live=0 allocations=352 bytes=38108
 interpolation: live=0 allocations=30 bytes=1885
 json: live=0 allocations=768 bytes=42442
 json_any: live=0 allocations=345 bytes=19509
@@ -165,7 +165,7 @@ mixed_arrays: live=0 allocations=1 bytes=96
 mixed_variant_fields: live=0 allocations=4 bytes=264
 module_paths: live=0 allocations=142 bytes=4763
 modules: live=0 allocations=17 bytes=741
-multi_key_sort: live=0 allocations=2529 bytes=181408
+multi_key_sort: live=0 allocations=2529 bytes=178368
 nan_comparisons: live=0 allocations=0 bytes=0
 narrowing: live=0 allocations=5 bytes=228
 negative_zero: live=0 allocations=6 bytes=187
@@ -174,6 +174,7 @@ net_echo: live=0 allocations=223 bytes=13032
 net_errors: live=0 allocations=224 bytes=12358
 net_many: live=0 allocations=2462 bytes=166324
 net_sync: live=0 allocations=31 bytes=1151
+number_sort: live=0 allocations=3437 bytes=12326134
 number_text: live=0 allocations=699 bytes=29950
 number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=118 bytes=7401
@@ -203,7 +204,7 @@ own_result: live=0 allocations=164 bytes=10577
 param_named_like_a_global: live=0 allocations=4 bytes=114
 path: live=0 allocations=2252 bytes=112863
 pattern_literals: live=0 allocations=19 bytes=742
-plot: live=0 allocations=2536 bytes=146507
+plot: live=0 allocations=2535 bytes=146443
 pool_sizes: live=0 allocations=203 bytes=39483
 print_values: live=0 allocations=941 bytes=44783
 push_in_place: live=0 allocations=374 bytes=14004
@@ -212,7 +213,7 @@ push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=0 bytes=0
 pushing_different_functions: live=0 allocations=46 bytes=2179
 race: live=0 allocations=477 bytes=19422
-random: live=0 allocations=20404 bytes=7312974
+random: live=0 allocations=20402 bytes=6832878
 ranges: live=0 allocations=8 bytes=4471
 recursion: live=0 allocations=44 bytes=2895
 recursive_call_checked_ahead: live=0 allocations=185 bytes=7809
@@ -241,7 +242,7 @@ sqlite_basic: live=0 allocations=93 bytes=5183
 sqlite_errors: live=0 allocations=68 bytes=4023
 sqlite_from_row: live=0 allocations=197 bytes=14248
 sqlite_values: live=0 allocations=304 bytes=16982
-stats: live=0 allocations=383 bytes=23959
+stats: live=0 allocations=373 bytes=23335
 stats_distributions: live=0 allocations=336 bytes=1139586
 stats_time_series: live=0 allocations=2614 bytes=100041
 string_basics: live=0 allocations=142 bytes=5687
