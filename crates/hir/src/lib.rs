@@ -47,9 +47,11 @@ pub fn lower(ast: ast::Root) -> Database {
 
 /// `lower`, for the standard library module `module`, which may declare `opaque struct`s.
 /// It gets its own part of the prelude (`file`'s `FileError`) whether or not it uses
-/// itself.
+/// itself. Like a program, it keeps its own item of a prelude item's name (a helper
+/// called `__read`), checked with its other items, and the prelude's is hidden from it.
 pub fn lower_standard_library(ast: ast::Root, module: &str) -> Database {
   let mut db = Database::default();
+  db.redefined = prelude::Redefined::by(&ast);
   db.standard_library = true;
   db.lower(ast);
   db.standard_library = false;
