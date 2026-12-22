@@ -163,7 +163,8 @@ pub fn check_linked(
   backend: duckstruct_std::Backend,
   tests: hir::Tests,
 ) -> TyCheck {
-  let native_only = native_only_uses(&program, modules, backend);
+  let mut native_only = native_only_uses(&program, modules, backend);
+  native_only.extend(foreign_in_javascript(&program, modules, backend));
   let (not_used, unloaded) = std_paths_without_use(&program);
   let for_js = backend == duckstruct_std::Backend::Js;
   let in_tests: Vec<_> = program
@@ -309,7 +310,15 @@ fn check_linked_module(
   );
   // A module's own imports are its own check's to report.
   for problem in problems {
-    if let Some(d) = link_problem_diagnostic(&problem) {
+    if let Some(mut d) = link_problem_diagnostic(&problem) {
+      if let hir::LinkProblem::Private { module, item, .. } = &problem {
+        if declares_foreign(modules, module, item) {
+          d.help = vec![format!(
+            "a C function can't be `pub`: give `{}` a `pub` function that calls `{}`",
+            module, item
+          )];
+        }
+      }
       tycheck.diagnostics.push(d);
     }
   }
@@ -335,6 +344,80 @@ fn program_files(program: &Root, label: &str, modules: &[LoadedModule]) -> tyche
       })
       .collect(),
   }
+}
+
+/// An error for each `extern` block the program has, and at the `use` of each module of
+/// its own that has one, when compiling to JavaScript: a browser can't call C
+/// (docs/design/ffi.md).
+fn foreign_in_javascript(
+  program: &Root,
+  modules: &[LoadedModule],
+  backend: duckstruct_std::Backend,
+) -> Vec<diagnostics::Diagnostic> {
+  use diagnostics::Diagnostic;
+  if backend != duckstruct_std::Backend::Js {
+    return Vec::new();
+  }
+  let help = "JavaScript output runs in the browser, which can't call C: build with LLVM (`backend = \"llvm\"` under `[target]` in duckstruct.toml)";
+  let blocks = |root: &Root| -> Vec<syntax::TextRange> {
+    root
+      .stmts()
+      .filter_map(|stmt| match stmt {
+        ast::Stmt::Extern(block) => {
+          let start = block.span().start();
+          let end = block
+            .abi()
+            .map_or(block.span().end(), |(_, span)| span.end());
+          Some(syntax::TextRange::new(start, end))
+        }
+        _ => None,
+      })
+      .collect()
+  };
+  let mut out: Vec<Diagnostic> = blocks(program)
+    .into_iter()
+    .map(|span| {
+      Diagnostic::error(
+        "ffi::native_only",
+        "C functions can't be called from JavaScript".to_string(),
+        span,
+      )
+      .with_primary_label("this needs a native build".to_string())
+      .with_help(help.to_string())
+    })
+    .collect();
+  let uses: Vec<(String, syntax::TextRange)> = program
+    .stmts()
+    .filter_map(|stmt| match stmt {
+      ast::Stmt::Use(u) => Some((u.path()?.segments().join("::"), u.span())),
+      _ => None,
+    })
+    .collect();
+  for m in modules {
+    if duckstruct_std::is_stdlib_module(&m.name) || blocks(&m.syntax).is_empty() {
+      continue;
+    }
+    let at = uses
+      .iter()
+      .find(|(path, _)| *path == m.name || path.starts_with(&format!("{}::", m.name)))
+      .or(uses.first());
+    let Some((_, span)) = at else {
+      continue;
+    };
+    out.push(
+      Diagnostic::error(
+        "ffi::native_only",
+        format!(
+          "`{}` calls C functions, which can't be called from JavaScript",
+          m.name
+        ),
+        *span,
+      )
+      .with_primary_label(format!("`{}` needs a native build", m.name))
+      .with_help(help.to_string()),
+    );
+  }
+  out
 }
 
 /// An error for each standard library module the program uses, itself or through a
@@ -420,6 +503,21 @@ fn native_only_uses(
     }
   }
   out
+}
+
+/// Whether the module `module` declares `item` in an `extern` block: a C function, which
+/// only its module can call (docs/design/ffi.md).
+fn declares_foreign(modules: &[LoadedModule], module: &str, item: &str) -> bool {
+  modules
+    .iter()
+    .filter(|m| m.name == module)
+    .flat_map(|m| m.syntax.stmts())
+    .any(|stmt| match stmt {
+      ast::Stmt::Extern(block) => block
+        .functions()
+        .any(|f| f.function().name().is_some_and(|n| n.text() == item)),
+      _ => false,
+    })
 }
 
 /// An import that can't be linked, as an error in the program; `None` for one in a module.
@@ -2058,5 +2156,58 @@ let r = until_signal([2], 3)
     assert_eq!(out, "");
     let (_, out) = check("use math::{ pi }\nuse json::{ parse }\nprint(pi)\n", &[]);
     assert!(!out.contains("native_only"), "{}", out);
+  }
+
+  /// C functions can't be called from JavaScript: an `extern` block is an error there, in
+  /// the program, or at its `use` of the module of its own that has one
+  /// (docs/design/ffi.md).
+  #[test]
+  fn extern_blocks_are_refused_on_javascript() {
+    let main = "extern \"c\" {\n  f strlen(s: string): u64\n}\nprint(strlen(\"a\"))\n";
+    let (_, out) = check(main, &[]);
+    assert!(
+      out.contains("error[ffi::native_only]: C functions can't be called from JavaScript"),
+      "{}",
+      out
+    );
+    assert_eq!(out.matches("error[").count(), 1, "{}", out);
+    let text = (
+      "src/text.ds",
+      "extern \"c\" {\n  f strlen(s: string): u64\n}\npub f size(s: string): u64 = strlen(s)\n",
+    );
+    let main = "use text::{ size }\nprint(size(\"a\"))\n";
+    let (_, out) = check(main, &[text]);
+    assert!(
+      out.contains(
+        "error[ffi::native_only]: `text` calls C functions, which can't be called from JavaScript"
+      ),
+      "{}",
+      out
+    );
+    let (_, out) = check_for(main, &[text], duckstruct_std::Backend::Llvm);
+    assert_eq!(out, "");
+  }
+
+  /// A C function is its module's alone: it can't be `pub`, so another module reaches it
+  /// only through one of the module's own functions.
+  #[test]
+  fn c_functions_are_private_to_their_module() {
+    let text = (
+      "src/text.ds",
+      "extern \"c\" {\n  f strlen(s: string): u64\n}\npub f size(s: string): u64 = strlen(s)\n",
+    );
+    let (_, out) = check_for(
+      "use text::{ strlen }\nprint(strlen(\"a\"))\n",
+      &[text],
+      duckstruct_std::Backend::Llvm,
+    );
+    assert!(out.contains("error[module::private]"), "{}", out);
+    assert!(
+      out.contains(
+        "help: a C function can't be `pub`: give `text` a `pub` function that calls `strlen`"
+      ),
+      "{}",
+      out
+    );
   }
 }

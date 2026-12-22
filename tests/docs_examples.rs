@@ -106,7 +106,7 @@ fn docs_examples_compile_and_run() {
         example.location, example.code
       )),
       ("fails", Err(_)) => {}
-      (_, Err(e)) if e.contains("module::native_only") => {
+      (_, Err(e)) if e.contains("module::native_only") || e.contains("ffi::native_only") => {
         if let Some(e) = native_check_errors(&entry) {
           failures.push(format!(
             "{}: doesn't check for LLVM:\n{}\n{}",

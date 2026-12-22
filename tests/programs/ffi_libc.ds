@@ -1,0 +1,45 @@
+// skip-js: C functions need a native build
+// Calls into the C library: numbers of each width, strings in and out, NULL as `None`,
+// arrays and bytes borrowed for the call, and a symbol named apart from its function.
+extern "c" {
+  f strlen(s: string): u64
+  f c_abs(n: i32): i32 = "abs"
+  f llabs(n: i64): i64
+  f sqrt(x: f64): f64
+  f sqrtf(x: f32): f32
+  f toupper(c: i32): i32
+  f setenv(name: string, value: string, overwrite: i32): i32
+  f getenv(name: string): Option<string>
+  f memcmp(a: [i32], b: [i32], n: u64): i32
+  f bytes_compared(a: bytes, b: bytes, n: u64): i32 = "memcmp"
+  f strdup(text: bytes): string
+}
+
+struct Input { word: string, n: i32, big: i64, xs: [i32], ys: [i32], name: string }
+let input = match Input::decode("{\"word\": \"héllo 🦆\", \"n\": -42, \"big\": -9000000000, \"xs\": [1, 2, 3], \"ys\": [1, 2, 4], \"name\": \"DUCKSTRUCT_FFI_TEST\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { word: "", n: 0, big: 0, xs: [], ys: [], name: "" },
+}
+
+// Bytes, not characters.
+print(strlen(input.word))
+print(strlen(""))
+print(c_abs(input.n))
+print(llabs(input.big))
+print(sqrt(2.0))
+print(sqrtf(2.25f32))
+print(toupper(97))
+
+// Unset, then set.
+print(getenv(input.name))
+print(setenv(input.name, input.word, 1))
+print(getenv(input.name))
+
+print(memcmp(input.xs, input.xs, 12) == 0)
+print(memcmp(input.xs, input.ys, 8) == 0)
+print(memcmp(input.xs, input.ys, 12) < 0)
+print(memcmp([], [], 0))
+print(bytes_compared("abc".to_bytes(), "abd".to_bytes(), 3) < 0)
+
+// C's copy of the text, copied again into a string.
+print(strdup([104, 195, 169, 0].to_bytes()))

@@ -326,6 +326,20 @@ fn with_let() {
 }
 
 #[test]
+fn extern_blocks() {
+  check(
+    "extern   \"c\"   from \"moo\"{\n  f strlen( s : string ) : u64\n\n  // libc names it abs\n  f c_abs(n:i32):i32=   \"abs\";  f nothing()\n}",
+    "extern \"c\" from \"moo\" {\n  f strlen(s: string): u64\n\n  // libc names it abs\n  f c_abs(n: i32): i32 = \"abs\"\n  f nothing()\n}\n",
+  );
+  check(
+    "extern \"c\" {f abs(n: i32): i32}",
+    "extern \"c\" { f abs(n: i32): i32 }\n",
+  );
+  // `extern` and `from` are names everywhere else.
+  unchanged("let extern = 1\nlet from = extern\n");
+}
+
+#[test]
 fn values_below_their_equals_stay_if_they_fit() {
   check("let a =\n  1", "let a = 1\n");
   let source = "f make(name: string): Duck =\n  Duck { name, quacks: 3 }\n";

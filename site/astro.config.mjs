@@ -80,6 +80,7 @@ export default defineConfig({
 						'docs/async',
 						'docs/errors',
 						'docs/testing',
+						'docs/calling-c',
 					],
 				},
 				{ label: 'Core Concepts', items: ['docs/concepts/memory-management'] },

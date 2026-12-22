@@ -19,6 +19,8 @@ pub enum Stmt {
   Guard(Guard),
   /// `test "name" { <block> }`, or `test <call>`.
   Test(TestStatement),
+  /// `extern "c" { ... }`: foreign functions (docs/design/ffi.md).
+  Extern(ExternBlock),
   Expr(Expr),
 }
 
@@ -36,6 +38,7 @@ impl Stmt {
       SyntaxKind::LetElseStatement => Self::LetElse(LetElse(node)),
       SyntaxKind::GuardStatement => Self::Guard(Guard(node)),
       SyntaxKind::TestStatement => Self::Test(TestStatement(node)),
+      SyntaxKind::ExternBlock => Self::Extern(ExternBlock(node)),
       _ => Self::Expr(Expr::cast(node)?),
     };
 
@@ -53,8 +56,88 @@ impl Stmt {
       Stmt::LetElse(def) => def.value(),
       Stmt::Guard(guard) => guard.condition(),
       Stmt::Test(test) => test.body().map(Expr::Function).or_else(|| test.call()),
+      Stmt::Extern(_) => None,
       Stmt::Expr(expr) => Some(expr.clone()),
     }
+  }
+}
+
+/// A string literal token's text without its quotes: `"c"` is `c`.
+fn unquoted(token: &SyntaxToken) -> String {
+  let text = token.text();
+  text
+    .strip_prefix('"')
+    .and_then(|t| t.strip_suffix('"'))
+    .unwrap_or(text)
+    .to_string()
+}
+
+/// `extern "c" { ... }`, or `extern "c" from "library" { ... }`.
+#[derive(Debug, Clone)]
+pub struct ExternBlock(SyntaxNode);
+
+impl ExternBlock {
+  /// The calling convention written after `extern` (`c`), and where.
+  pub fn abi(&self) -> Option<(String, TextRange)> {
+    self
+      .0
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|t| t.kind() == SyntaxKind::String)
+      .map(|t| (unquoted(&t), t.text_range()))
+  }
+
+  /// The library after `from`, and where, if there is one.
+  pub fn library(&self) -> Option<(String, TextRange)> {
+    let from = self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::ExternFrom)?;
+    from
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|t| t.kind() == SyntaxKind::String)
+      .map(|t| (unquoted(&t), t.text_range()))
+  }
+
+  pub fn functions(&self) -> impl Iterator<Item = ExternFunction> {
+    self
+      .0
+      .children()
+      .filter(|c| c.kind() == SyntaxKind::ExternFunction)
+      .map(ExternFunction)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// `f name(params): Type`, perhaps `= "symbol"`, in an `extern` block.
+#[derive(Debug, Clone)]
+pub struct ExternFunction(SyntaxNode);
+
+impl ExternFunction {
+  /// It as a function without a body, for its name, parameters and types.
+  pub fn function(&self) -> crate::expr::Function {
+    crate::expr::Function(self.0.clone())
+  }
+
+  /// The C symbol it's written to call, when that isn't its name, and where.
+  pub fn symbol(&self) -> Option<(String, TextRange)> {
+    let symbol = self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::ExternSymbol)?;
+    symbol
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|t| t.kind() == SyntaxKind::String)
+      .map(|t| (unquoted(&t), t.text_range()))
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
   }
 }
 

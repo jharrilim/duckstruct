@@ -131,6 +131,8 @@
     "keyword": {
       "patterns": [
         { "name": "keyword.control.duckstruct", "match": "\\bwith(?= +let\\b)" },
+        { "name": "storage.modifier.duckstruct", "match": "^extern(?= +\")" },
+        { "name": "keyword.control.import.duckstruct", "match": "\\bfrom(?= +\"[^\"]*\" *\\{)" },
         { "name": "keyword.control.duckstruct", "match": "^test(?= +(\"|[A-Za-z_][A-Za-z0-9_:]*\\())" },
         { "name": "keyword.control.duckstruct", "match": "\\b(if|else|for|in|while|where|break|match|guard|await|sync)\\b" },
         { "name": "keyword.control.import.duckstruct", "match": "\\b(use|as|mod|root)\\b" },

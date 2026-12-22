@@ -285,6 +285,16 @@ pub enum TypedExpr {
     close: TypedDatabaseIdx,
     ty: Ty,
   },
+  /// A call into C: the body of a function declared in an `extern` block
+  /// (docs/design/ffi.md). `args` are the function's parameters, each with how it crosses;
+  /// `ret` says how the result comes back, as `ty`.
+  Foreign {
+    symbol: String,
+    library: Option<String>,
+    args: Vec<(TypedDatabaseIdx, hir::CType)>,
+    ret: hir::CType,
+    ty: Ty,
+  },
   /// Struct name in scope; construct values with `Name { }`, not `Name(...)`.
   StructConstructor {
     name: Name,
@@ -457,6 +467,7 @@ impl TypedExpr {
         out
       }
       Self::Closing { body, close, .. } => vec![*body, *close],
+      Self::Foreign { args, .. } => args.iter().map(|(a, _)| *a).collect(),
       Self::ArrayElement { array, .. }
       | Self::ArrayElementFromEnd { array, .. }
       | Self::ArrayRest { array, .. } => vec![*array],
@@ -498,6 +509,7 @@ impl TypedExpr {
       | Self::For { ty, .. }
       | Self::While { ty, .. }
       | Self::Closing { ty, .. }
+      | Self::Foreign { ty, .. }
       | Self::Is { ty, .. }
       | Self::Cast { ty, .. }
       | Self::Match { ty, .. }
@@ -575,6 +587,7 @@ impl TypedExpr {
       Self::ObjectFieldAccess { ty, .. } => ty,
       Self::DynamicMethodCall { ty, .. } => ty,
       Self::For { ty, .. } | Self::While { ty, .. } | Self::Closing { ty, .. } => ty,
+      Self::Foreign { ty, .. } => ty,
       Self::ArrayElement { ty, .. } => ty,
       Self::Index { ty, .. } | Self::Range { ty, .. } | Self::Interpolated { ty, .. } => ty,
       Self::ArrayRest { ty, .. } => ty,

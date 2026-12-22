@@ -145,6 +145,10 @@ fn declared_by(stmt: &Stmt) -> Vec<(String, TextRange)> {
       let variants: Vec<_> = variants.collect();
       std::iter::once((name, span)).chain(variants).collect()
     }
+    Stmt::Extern(block) => block
+      .functions()
+      .filter_map(|f| named(f.function().name()))
+      .collect(),
     Stmt::ImplDef(_) | Stmt::Use(_) | Stmt::Guard(_) | Stmt::Test(_) | Stmt::Expr(_) => Vec::new(),
   }
 }
@@ -153,7 +157,11 @@ fn declared_by(stmt: &Stmt) -> Vec<(String, TextRange)> {
 fn is_hoisted(stmt: &Stmt) -> bool {
   matches!(
     stmt,
-    Stmt::FunctionDef(_) | Stmt::StructDef(_) | Stmt::EnumDef(_) | Stmt::TraitDef(_)
+    Stmt::FunctionDef(_)
+      | Stmt::StructDef(_)
+      | Stmt::EnumDef(_)
+      | Stmt::TraitDef(_)
+      | Stmt::Extern(_)
   )
 }
 

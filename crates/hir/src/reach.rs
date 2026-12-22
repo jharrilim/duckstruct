@@ -230,6 +230,7 @@ impl Database {
       | Expr::Bytes { .. }
       | Expr::Boolean { .. }
       | Expr::BadPattern { .. }
+      | Expr::Foreign { .. }
       | Expr::Missing => {}
       Expr::Block { stmts, .. } => {
         for stmt in stmts {

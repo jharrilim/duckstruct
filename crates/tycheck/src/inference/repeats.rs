@@ -695,6 +695,7 @@ fn kind(expr: &TypedExpr) -> u8 {
     TypedExpr::Map { .. } => 35,
     TypedExpr::Cast { .. } => 36,
     TypedExpr::Tuple { .. } => 37,
+    TypedExpr::Foreign { .. } => 38,
   }
 }
 

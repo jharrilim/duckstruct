@@ -44,6 +44,17 @@ impl<'l, 'input> Source<'l, 'input> {
     self.word_before_at(n, "opaque", TokenKind::Struct)
   }
 
+  /// Whether an `extern` block starts here: the name `extern` and, on the same line, a
+  /// string (its calling convention). Anywhere else `extern` is a name.
+  pub(crate) fn at_extern(&self) -> bool {
+    self.word_before_at(0, "extern", TokenKind::String)
+  }
+
+  /// Whether `from "library"` is here, on one line, in an `extern` block's head.
+  pub(crate) fn at_extern_from(&self) -> bool {
+    self.word_before_at(0, "from", TokenKind::String)
+  }
+
   /// Whether a `with let` starts here, both on one line. Anywhere else `with` is a name.
   pub(crate) fn at_with_let(&self) -> bool {
     self.word_before_at(0, "with", TokenKind::Let)

@@ -525,6 +525,47 @@ const MISTAKES: &[(&str, &str)] = &[
     "opaque struct in a program",
     "pub opaque struct Token { id: number }",
   ),
+  // C functions (docs/design/ffi.md).
+  (
+    "C function parameter without a type",
+    "extern \"c\" {\n  f abs(n): i32\n}",
+  ),
+  (
+    "C function taking a number with no width",
+    "extern \"c\" {\n  f abs(n: number): number\n}",
+  ),
+  (
+    "C function giving an array",
+    "extern \"c\" {\n  f values(): [i32]\n}",
+  ),
+  (
+    "C function taking an Option",
+    "extern \"c\" {\n  f puts(text: Option<string>): i32\n}",
+  ),
+  (
+    "unknown calling convention",
+    "extern \"rust\" {\n  f abs(n: i32): i32\n}",
+  ),
+  (
+    "extern block inside a function",
+    "f g() {\n  extern \"c\" { f abs(n: i32): i32 }\n  1\n}",
+  ),
+  (
+    "C function declared twice",
+    "extern \"c\" {\n  f abs(n: i32): i32\n  f abs(n: i64): i64\n}",
+  ),
+  (
+    "function with a C function's name",
+    "extern \"c\" {\n  f abs(n: i32): i32\n}\nf abs(n: i32): i32 = n",
+  ),
+  (
+    "C symbol that isn't a name",
+    "extern \"c\" {\n  f abs(n: i32): i32 = \"abs()\"\n}",
+  ),
+  (
+    "C function given the wrong type",
+    "extern \"c\" {\n  f strlen(s: string): u64\n}\nprint(strlen(5))",
+  ),
 ];
 
 fn render(code: &str) -> String {

@@ -580,6 +580,12 @@ impl TyCheck {
       );
     }
     self.report_misplaced_opaques();
+    for problem in self.hir_db.foreign_problems().to_vec() {
+      self.diagnostics.push(
+        Diagnostic::error("ffi::declaration", problem.message, problem.span)
+          .with_primary_label(problem.label),
+      );
+    }
     for span in self.hir_db.misplaced_uses().to_vec() {
       self.diagnostics.push(
         Diagnostic::error(
@@ -1024,6 +1030,44 @@ impl TyCheck {
         }
         self.note_use(*expr_idx, t);
         return t;
+      }
+      Expr::Foreign {
+        symbol,
+        library,
+        args,
+        ret,
+        span,
+      } => {
+        let args = args
+          .iter()
+          .map(|(name, c)| (self.infer_variable_ref(scope, name), *c))
+          .collect();
+        let ty = match ret {
+          hir::CType::Num(t) => Ty::Number(*t, None),
+          hir::CType::Bool => Ty::Boolean(None),
+          hir::CType::Text | hir::CType::Str => Ty::String(None),
+          // Only going in.
+          hir::CType::Bytes | hir::CType::Array(_) => Ty::Error,
+          hir::CType::Nothing => Ty::Void,
+          hir::CType::OptionalText => {
+            let named = |name: &str, args| hir::ty::TypeExpr::Named {
+              path: vec![name.to_string()],
+              args,
+              span: *span,
+            };
+            self.resolve_type(
+              &named("Option", vec![named("string", Vec::new())]),
+              module_map,
+            )
+          }
+        };
+        TypedExpr::Foreign {
+          symbol: symbol.clone(),
+          library: library.clone(),
+          args,
+          ret: *ret,
+          ty,
+        }
       }
       Expr::Number { n, ty, .. } => TypedExpr::Number {
         ty: *ty,

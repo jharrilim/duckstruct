@@ -1451,6 +1451,24 @@ impl<'ctx> Emitter<'_, 'ctx> {
           .emit(builder, *op, dest_kind()?, &args)?,
         )
       }
+      Op::Foreign { symbol, args, ret } => {
+        let args: Vec<(BasicValueEnum<'ctx>, hir::CType)> =
+          args.iter().map(|(v, t)| (value(v), *t)).collect();
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        crate::llvm::ffi::call(&c, builder, symbol, &args, *ret)?
+      }
+      Op::ForeignText(address) => {
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        Some(crate::llvm::ffi::text(&c, builder, value(address))?)
+      }
       Op::Sqlite(op, args) => {
         let args: Vec<BasicValueEnum<'ctx>> = args.iter().map(&value).collect();
         let c = crate::llvm::net::Net {
