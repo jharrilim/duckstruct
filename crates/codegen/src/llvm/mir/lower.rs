@@ -36,7 +36,7 @@ type CFieldAt = (String, u64, hir::CField);
 
 /// Local variables in scope: name to SSA variable. Blocks clone it, so `let`s are only
 /// visible after them in their own block.
-type Scope = HashMap<String, Var>;
+pub(super) type Scope = HashMap<String, Var>;
 
 /// Functions defined in blocks: name to definition.
 type LocalFunctions = std::rc::Rc<HashMap<String, TypedDatabaseIdx>>;
@@ -490,6 +490,7 @@ impl Lowerer<'_, '_> {
     let tycheck = self.generator.tycheck();
     let generator = self.generator;
     let mut b = FunctionBuilder::new("main", Kind::Number);
+    b.set_binds(generator.debug_variables());
     // A top level that awaits is a coroutine (`main` starts it, then runs the scheduler).
     if steps
       .iter()
@@ -977,6 +978,7 @@ impl Lowerer<'_, '_> {
     // The return kind is filled in once the body's is known.
     let mut b = FunctionBuilder::new(llvm_name, declared.unwrap_or(Kind::Number));
     b.set_function_place(self.generator.place_of(&def.body));
+    b.set_binds(self.generator.debug_variables());
     if coroutine {
       b.set_coroutine();
     }
@@ -985,7 +987,7 @@ impl Lowerer<'_, '_> {
     let env = closure.map(|id| (id, b.param(Kind::Func(id), Some("captures"))));
     for ((param, _), kind) in def.params.iter().zip(arg_kinds) {
       let v = b.param(*kind, Some(param));
-      scope.insert(param.clone(), v);
+      b.bind(&mut scope, param, v);
     }
     if let Some((id, env)) = env {
       let shape = self.generator.func_shape(id);
@@ -994,7 +996,9 @@ impl Lowerer<'_, '_> {
       for (i, (name, kind)) in shape.captures.iter().enumerate() {
         let v = b.emit(*kind, Op::Field(env, i));
         b.name(v, name);
-        scope.entry(name.clone()).or_insert(v);
+        if !scope.contains_key(name) {
+          b.bind(&mut scope, name, v);
+        }
         captured.push(v);
       }
       // A named closure (a function defined in a block) calls itself through its own
@@ -2218,7 +2222,7 @@ impl Lowerer<'_, '_> {
             b.switch_to(no);
             let stand_in = match elem {
               Kind::Str => b.emit(Kind::Str, Op::Str(String::new())),
-              _ => b.emit(Kind::Number, Op::Number(0.0)),
+              _ => b.emit(elem, Self::number_op(elem, tycheck::typed_hir::Num::Int(0))),
             };
             b.jump(join, vec![stand_in]);
             b.switch_to(join);
@@ -2250,9 +2254,10 @@ impl Lowerer<'_, '_> {
     }
   }
 
-  /// What a part of a key is sorted as: a number as an `f64`, a string as it is.
+  /// What a part of a key is sorted as: a float as an `f64`, which holds it, and an integer
+  /// (an `f64` doesn't hold every one beyond 2^53) or a string as it is.
   fn part_kind(k: Kind) -> Kind {
-    if k.is_number() {
+    if k.is_number() && !k.is_integer() {
       Kind::Number
     } else {
       k
@@ -2263,14 +2268,14 @@ impl Lowerer<'_, '_> {
   fn as_part(&mut self, b: &mut FunctionBuilder, x: Var) -> Result<Var, String> {
     match b.kind(x) {
       Kind::Int => Ok(b.emit(Kind::Number, Op::IntToNumber(x))),
-      k if k.is_number() => self.convert_number(b, x, Kind::Number),
+      k if k.is_number() => self.convert_number(b, x, Self::part_kind(k)),
       Kind::Str => Ok(x),
       other => Err(format!("LLVM backend: a key's part can't be {}", other)),
     }
   }
 
   /// `order`, the positions of the `n` `keys` in order so far, put in order by each key's
-  /// `part` (of kind `kind`, a number or a string), ties keeping their order.
+  /// `part` (of kind `kind`, as [`Lowerer::part_kind`] gives), ties keeping their order.
   #[allow(clippy::too_many_arguments)]
   fn sorted_by_part(
     &mut self,
@@ -2589,7 +2594,7 @@ impl Lowerer<'_, '_> {
             }
             TypedStmt::VariableDef { name, value, .. } => {
               let v = self.expr(b, value, &scope)?;
-              scope.insert(name.clone(), v);
+              b.bind(&mut scope, name, v);
               last = None;
             }
             TypedStmt::FunctionDef { name, value, .. } => {
@@ -2620,7 +2625,7 @@ impl Lowerer<'_, '_> {
               continue;
             }
             let v = self.expr(b, &value, &scope)?;
-            scope.insert(name, v);
+            b.bind(&mut scope, &name, v);
           }
           for (name, value) in &waiting {
             let missing = needs[name]
@@ -3115,10 +3120,10 @@ impl Lowerer<'_, '_> {
       }
       let mut case_scope = scope.clone();
       if let Some(name) = subject_var {
-        case_scope.insert(name.to_string(), value);
+        b.bind(&mut case_scope, name, value);
       }
       if let Some(name) = &case.binding {
-        case_scope.insert(name.clone(), value);
+        b.bind(&mut case_scope, name, value);
       }
       // A pattern's names and tests, in order, then the guard: each test that fails
       // sends the value on.
@@ -3129,7 +3134,7 @@ impl Lowerer<'_, '_> {
             name, value: read, ..
           }) => {
             let v = self.expr(b, read, &case_scope)?;
-            case_scope.insert(name.clone(), v);
+            b.bind(&mut case_scope, name, v);
           }
           TypedCaseStep::Let(_) => {}
           TypedCaseStep::Check(check) => {
@@ -3167,7 +3172,7 @@ impl Lowerer<'_, '_> {
             }
             if let [i] = fits[..] {
               let member = b.emit(members[i], Op::UnionMember(part, i));
-              case_scope.insert(var.clone(), member);
+              b.bind(&mut case_scope, var, member);
             }
           }
         }
@@ -3898,7 +3903,7 @@ impl Lowerer<'_, '_> {
       if let Kind::Union(_) = b.kind(v) {
         return self.switch_on_union(b, v, |lowerer, b, member, _| {
           let mut scope = scope.clone();
-          scope.insert(name.clone(), member);
+          b.bind(&mut scope, &name, member);
           lowerer.with_tested_members(b, condition, &scope, k)
         });
       }
@@ -4955,12 +4960,11 @@ impl Lowerer<'_, '_> {
           match elem {
             // `[]`: nothing to put in order.
             None => self.make_array(b, Vec::new()),
-            Some(Kind::Number | Kind::Str) => {
+            Some(k) if Self::part_kind(k) == k && (k.is_number() || k == Kind::Str) => {
               let o = b.emit(order, Op::ArrayOrder(recv, descending));
               self.checked_number_result(b, o, ty)
             }
-            // Numbers of another type: put in order as f64s, which keeps their order
-            // (beyond 2^53, ties may fall either way).
+            // Floats of another type: put in order as f64s, which hold them all.
             Some(k) if k.is_number() => {
               let want = self.generator.intern_array(Some(Kind::Number));
               let xs = self.convert_array(b, recv, k, want)?;
@@ -8072,13 +8076,13 @@ impl Lowerer<'_, '_> {
       if let Some(w) = lp.where_clause {
         // The `where` sees the names the body does; the accumulator would be this element.
         let mut scope = scope.clone();
-        scope.insert(lp.binding.to_string(), x);
+        b.bind(&mut scope, lp.binding, x);
         if let Some(name) = lp.fold_acc {
-          scope.insert(name.to_string(), x);
+          b.bind(&mut scope, name, x);
         }
         if let Some(name) = lp.fold_index {
           let n = Self::int_as_i32(b, j);
-          scope.insert(name.to_string(), n);
+          b.bind(&mut scope, name, n);
         }
         let keep = self.expect_bool(b, w, &scope)?;
         let skip = b.block();
@@ -8194,14 +8198,14 @@ impl Lowerer<'_, '_> {
     let x = elements.at(b, i, elem);
     b.name(x, lp.binding);
     let mut scope = scope.clone();
-    scope.insert(lp.binding.to_string(), x);
+    b.bind(&mut scope, lp.binding, x);
     if let Some(name) = lp.fold_acc {
-      scope.insert(name.to_string(), acc);
+      b.bind(&mut scope, name, acc);
     }
     if let Some(name) = lp.fold_index {
       let n = Self::int_as_i32(b, i);
       b.name(n, name);
-      scope.insert(name.to_string(), n);
+      b.bind(&mut scope, name, n);
     }
     if let Some(w) = lp.where_clause {
       let keep = self.expect_bool(b, w, &scope)?;
@@ -8422,7 +8426,7 @@ impl Lowerer<'_, '_> {
     b.switch_to(header);
     let mut scope = scope.clone();
     if let Some((name, _)) = state {
-      scope.insert(name.to_string(), s);
+      b.bind(&mut scope, name, s);
     }
     let go = self.expect_bool(b, condition, &scope)?;
     b.branch(go, (body_bb, vec![]), (finished, vec![s]));

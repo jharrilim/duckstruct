@@ -9,6 +9,8 @@ pub(crate) struct FunctionBuilder {
   current: BlockId,
   /// The place the instructions made now are lowered from.
   at: Option<Place>,
+  /// Whether to say where each source name is bound (`Op::DebugBind`), for debuggers.
+  binds: bool,
 }
 
 impl FunctionBuilder {
@@ -31,6 +33,21 @@ impl FunctionBuilder {
       func,
       current: BlockId(0),
       at: None,
+      binds: false,
+    }
+  }
+
+  /// Say where each source name is bound, for debuggers (see `bind`).
+  pub(crate) fn set_binds(&mut self, on: bool) {
+    self.binds = on;
+  }
+
+  /// Puts `name` in `scope` as `v`, and with debug variables, says that it's `v` from here.
+  pub(crate) fn bind(&mut self, scope: &mut super::lower::Scope, name: &str, v: Var) {
+    scope.insert(name.to_string(), v);
+    // (Not the names lowering makes up, `__ds_destructure0`: they aren't the program's.)
+    if self.binds && !name.starts_with("__ds_") {
+      self.emit_void(Op::DebugBind(name.to_string(), v));
     }
   }
 

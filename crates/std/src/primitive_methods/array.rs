@@ -2,7 +2,7 @@
 //! with `sep` between each two, `""` for none), and `__order`, which the prelude's `sort` and
 //! `sort_by` are written with.
 
-use tycheck::typed_hir::{ArrayTy, Ty};
+use tycheck::typed_hir::{ArrayTy, Num, Ty};
 
 /// The type every element of an array receiver has (`Ty::Generic` when unknown or mixed).
 fn array_element_ty(recv: &Ty) -> Ty {
@@ -186,7 +186,7 @@ fn key_shape(ty: &Ty) -> Option<Shape> {
 fn known_parts(key: &Ty) -> Option<Vec<Known<'_>>> {
   fn part(t: &Ty) -> Option<Known<'_>> {
     match t {
-      Ty::Number(_, Some(n)) => Some(Known::Number(n.as_f64())),
+      Ty::Number(_, Some(n)) => Some(Known::Number(*n)),
       Ty::String(Some(s)) => Some(Known::String(s)),
       _ => None,
     }
@@ -199,7 +199,7 @@ fn known_parts(key: &Ty) -> Option<Vec<Known<'_>>> {
 }
 
 enum Known<'a> {
-  Number(f64),
+  Number(Num),
   String(&'a str),
 }
 
@@ -211,9 +211,9 @@ fn compare_keys(a: &[Known<'_>], b: &[Known<'_>], descending: bool) -> std::cmp:
   let way = |o: Ordering| if descending { o.reverse() } else { o };
   for (x, y) in a.iter().zip(b) {
     let by = match (x, y) {
-      (Known::Number(x), Known::Number(y)) => match x.partial_cmp(y) {
+      (Known::Number(x), Known::Number(y)) => match x.compare(*y) {
         Some(o) => way(o),
-        None => x.is_nan().cmp(&y.is_nan()),
+        None => x.as_f64().is_nan().cmp(&y.as_f64().is_nan()),
       },
       (Known::String(x), Known::String(y)) => way(x.cmp(y)),
       // (The checker keeps parts at one place to one kind.)

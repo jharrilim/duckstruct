@@ -89,6 +89,7 @@ impl Display for Op {
   fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
     match self {
       Op::Number(n) => write!(f, "number {}", n),
+      Op::DebugBind(name, v) => write!(f, "debug_bind {:?} {}", name, v),
       Op::Bool(b) => write!(f, "bool {}", b),
       Op::Str(s) => write!(f, "string {:?}", s),
       Op::Bytes(bytes) => write!(f, "bytes {}", tycheck::typed_hir::bytes_text(bytes)),

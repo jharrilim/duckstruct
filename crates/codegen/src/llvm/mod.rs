@@ -157,6 +157,8 @@ pub struct LlvmGenerator<'tycheck> {
   /// Write DWARF line tables, with the sources that aren't files written to this
   /// directory (see `with_debug_info`).
   debug_info: Option<std::path::PathBuf>,
+  /// With debug info, describe variables and their types too (see `with_debug_variables`).
+  debug_variables: bool,
   /// The source files places are in, as they're met (see `place_of`).
   debug_files: RefCell<debug::Files>,
 }
@@ -200,6 +202,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       opt_level: crate::OptLevel::Full,
       function_cache: None,
       debug_info: None,
+      debug_variables: false,
       debug_files: RefCell::new(debug::Files::default()),
     }
   }
@@ -211,6 +214,18 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub fn with_debug_info(mut self, sources: Option<std::path::PathBuf>) -> Self {
     self.debug_info = sources;
     self
+  }
+
+  /// With debug info, describe the program's variables and their types too, for debuggers
+  /// to show their values (`debug = "full"`), rather than only where code is.
+  pub fn with_debug_variables(mut self, on: bool) -> Self {
+    self.debug_variables = on;
+    self
+  }
+
+  /// Whether variables are described (with debug info).
+  pub(crate) fn debug_variables(&self) -> bool {
+    self.debug_variables && self.debug_info.is_some()
   }
 
   /// Where the expression `idx` is written, when debug info is being written and it's

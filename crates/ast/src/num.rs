@@ -297,6 +297,27 @@ impl Num {
     }
   }
 
+  /// How it goes with `other`, by their exact values: a whole number isn't rounded to a
+  /// float to compare it, as one beyond 2^53 may not be a float. `None` when either is NaN.
+  pub fn compare(self, other: Num) -> Option<std::cmp::Ordering> {
+    use std::cmp::Ordering;
+    match (self, other) {
+      (Num::Int(a), Num::Int(b)) => Some(a.cmp(&b)),
+      (Num::Float(a), Num::Float(b)) => a.partial_cmp(&b),
+      (Num::Float(_), Num::Int(_)) => other.compare(self).map(Ordering::reverse),
+      (Num::Int(a), Num::Float(b)) => {
+        if b.is_nan() {
+          return None;
+        }
+        // (A float beyond an `i128` becomes the nearest one, which no integer type reaches.)
+        let whole = b.trunc();
+        a.cmp(&(whole as i128))
+          .then_with(|| whole.total_cmp(&b))
+          .into()
+      }
+    }
+  }
+
   /// Whether it isn't zero, as a condition reads it.
   pub fn truthy(self) -> bool {
     match self {
@@ -738,6 +759,34 @@ mod tests {
     );
     assert_eq!(Num::Float(f64::NAN).cast(NumTy::U8), Num::Int(0));
     assert_eq!(Num::Int(3).cast(NumTy::F64), Num::Float(3.0));
+  }
+
+  #[test]
+  fn comparing_by_exact_values() {
+    use std::cmp::Ordering::*;
+    let two_53 = 1i128 << 53;
+    let int = |i| Num::Int(i);
+    let float = |f| Num::Float(f);
+    assert_eq!(int(two_53 + 1).compare(int(two_53)), Some(Greater));
+    assert_eq!(int(two_53 + 1).compare(float(two_53 as f64)), Some(Greater));
+    assert_eq!(float(two_53 as f64).compare(int(two_53 + 1)), Some(Less));
+    assert_eq!(
+      int(u64::MAX as i128).compare(float(2f64.powi(64))),
+      Some(Less)
+    );
+    assert_eq!(int(0).compare(float(-0.0)), Some(Equal));
+    assert_eq!(int(0).compare(float(-0.5)), Some(Greater));
+    assert_eq!(int(2).compare(float(2.5)), Some(Less));
+    assert_eq!(
+      int(i64::MAX as i128).compare(float(f64::INFINITY)),
+      Some(Less)
+    );
+    assert_eq!(
+      int(i64::MIN as i128).compare(float(f64::NEG_INFINITY)),
+      Some(Greater)
+    );
+    assert_eq!(int(1).compare(float(f64::NAN)), None);
+    assert_eq!(float(f64::NAN).compare(float(f64::NAN)), None);
   }
 
   #[test]

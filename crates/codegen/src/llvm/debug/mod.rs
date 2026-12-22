@@ -16,6 +16,10 @@ use tycheck::TyCheck;
 
 use super::mir::Place;
 
+mod variables;
+
+pub(crate) use variables::Variable;
+
 /// A source file places are in.
 struct Known {
   /// Its path, or for one that isn't a file, its path under the sources directory.
@@ -127,6 +131,8 @@ pub(crate) struct Emitting<'ctx> {
   /// For code in a function written in another file than the function (an inlined part
   /// of the prelude, say): a scope in that file, by function and file.
   elsewhere: RefCell<HashMap<(usize, u32), DIScope<'ctx>>>,
+  /// The types described, when variables are (`debug = "full"`).
+  types: Option<variables::Types<'ctx>>,
 }
 
 impl Described<'_> {
@@ -156,6 +162,7 @@ impl<'ctx> Emitting<'ctx> {
     files: &[PathBuf],
     main: Option<u32>,
     optimized: bool,
+    variables: Option<inkwell::targets::TargetData>,
   ) -> Self {
     let i32_t = context.i32_type();
     module.add_basic_value_flag(
@@ -211,6 +218,7 @@ impl<'ctx> Emitting<'ctx> {
       optimized,
       described: RefCell::new(HashMap::new()),
       elsewhere: RefCell::new(HashMap::new()),
+      types: variables.map(variables::Types::new),
     }
   }
 
@@ -279,6 +287,32 @@ impl<'ctx> Emitting<'ctx> {
       .create_debug_location(context, at.line, at.column, scope, None)
   }
 
+  /// Declares that `slot` holds `variable`, at the end of `block`.
+  pub(crate) fn declare(
+    &self,
+    slot: inkwell::values::PointerValue<'ctx>,
+    variable: inkwell::debug_info::DILocalVariable<'ctx>,
+    location: DILocation<'ctx>,
+    block: inkwell::basic_block::BasicBlock<'ctx>,
+  ) {
+    use inkwell::llvm_sys::debuginfo::LLVMDIBuilderInsertDeclareRecordAtEnd;
+    let expression = self.builder.create_expression(Vec::new());
+    // (Through the C API: inkwell's `insert_declare_at_end` takes the record it gives for
+    // an instruction, which it isn't.)
+    // SAFETY: the builder, slot, variable, expression, location and block are all of this
+    // module and its context.
+    unsafe {
+      LLVMDIBuilderInsertDeclareRecordAtEnd(
+        self.builder.as_mut_ptr(),
+        slot.as_value_ref(),
+        variable.as_mut_ptr(),
+        expression.as_mut_ptr(),
+        location.as_mut_ptr(),
+        block.as_mut_ptr(),
+      );
+    }
+  }
+
   /// Finishes the debug info: after this, no more is added.
   pub(crate) fn finish(self, module: &Module<'ctx>) {
     self.tidy(module);
@@ -289,8 +323,10 @@ impl<'ctx> Emitting<'ctx> {
   /// a function's own instructions (the runtime's helpers, made as they're needed while the
   /// builder still has a location; a coroutine's set-up) can have one it shouldn't, or none
   /// where LLVM needs one (a call that can be inlined, in a function with debug info). So in
-  /// a function without debug info, no instruction has a location, and in one with it, each
-  /// has the location before it, or the function's own.
+  /// a function without debug info, no instruction has a location, and in one with it, a
+  /// call without one has the location before it, or the function's own. Other
+  /// instructions may have none, as clang's stores of parameters don't, which keeps them
+  /// before where a breakpoint at the function stops.
   fn tidy(&self, module: &Module<'ctx>) {
     use inkwell::llvm_sys::debuginfo::{LLVMInstructionGetDebugLoc, LLVMInstructionSetDebugLoc};
     for function in module.get_functions() {
@@ -314,7 +350,8 @@ impl<'ctx> Emitting<'ctx> {
           // SAFETY: `i` is an instruction of the module, and locations are metadata of its
           // context.
           let at = unsafe { LLVMInstructionGetDebugLoc(i.as_value_ref()) };
-          if at.is_null() {
+          let call = i.get_opcode() == inkwell::values::InstructionOpcode::Call;
+          if at.is_null() && call {
             let at = last.unwrap_or_else(|| {
               let scope = described.subprogram.as_debug_info_scope();
               self
@@ -324,7 +361,7 @@ impl<'ctx> Emitting<'ctx> {
             });
             unsafe { LLVMInstructionSetDebugLoc(i.as_value_ref(), at) };
             last = Some(at);
-          } else {
+          } else if !at.is_null() {
             last = Some(at);
           }
           inst = i.get_next_instruction();

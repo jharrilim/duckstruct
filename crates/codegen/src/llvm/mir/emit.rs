@@ -35,16 +35,26 @@ pub(crate) fn build_module<'ctx>(
   let module = context.create_module("main");
   let builder = context.create_builder();
   // Line tables, when debug info is being written: the program has places then.
-  let debug = (!program.files.is_empty()).then(|| {
+  let debug = if program.files.is_empty() {
+    None
+  } else {
     let optimized = generator.opt_level != crate::OptLevel::None;
-    crate::llvm::debug::Emitting::new(
+    // Variables' types are laid out as the target lays out values.
+    let variables = match generator.debug_variables() {
+      true => {
+        Some(crate::llvm::module::host_target_machine(generator.opt_level)?.get_target_data())
+      }
+      false => None,
+    };
+    Some(crate::llvm::debug::Emitting::new(
       context,
       &module,
       &program.files,
       program.main_file,
       optimized,
-    )
-  });
+      variables,
+    ))
+  };
   // `"count: " + n` needs numbers as strings.
   let number_text = program
     .functions
@@ -79,6 +89,11 @@ pub(crate) fn build_module<'ctx>(
     };
     global.set_initializer(&init);
     globals.insert(g.name.clone(), (global.as_pointer_value(), g.kind));
+    if let Some(debug) = debug.as_ref().filter(|_| generator.debug_variables()) {
+      if !holds_nothing(ty) {
+        debug.global(generator, context, global, &g.name, g.kind);
+      }
+    }
   }
 
   // Declare every version first, so calls can refer to ones emitted later.
@@ -253,6 +268,14 @@ pub(super) fn outcome_task(generator: &LlvmGenerator<'_>) -> Kind {
   Kind::Task(generator.intern_task(Kind::Object(outcome)))
 }
 
+/// Where a variable is bound: in which function, with which debug info, at which place.
+struct BoundVar<'a, 'ctx> {
+  debug: &'a crate::llvm::debug::Emitting<'ctx>,
+  function: &'a crate::llvm::debug::Described<'ctx>,
+  llvm: FunctionValue<'ctx>,
+  place: super::Place,
+}
+
 /// How a coroutine's task ends: with its value, or cancelled.
 enum TaskEnd {
   Finished,
@@ -368,14 +391,46 @@ impl<'ctx> Emitter<'_, 'ctx> {
     }
 
     let mut incoming: Vec<(Var, BasicValueEnum<'ctx>, BasicBlock<'ctx>)> = Vec::new();
+    // Each variable's stack slot, by name and kind (see `bind`).
+    let mut slots: HashMap<(String, Kind), PointerValue<'ctx>> = HashMap::new();
+    let mut at = described.as_ref().map(|(_, f)| f.at());
     for id in &order {
       let block = func.block(*id);
       builder.position_at_end(blocks[id]);
       for inst in &block.insts {
-        if let (Some((debug, f)), Some(at)) = (&described, inst.at) {
-          builder.set_current_debug_location(debug.location(context, f, at));
+        if let (Some((debug, f)), Some(place)) = (&described, inst.at) {
+          builder.set_current_debug_location(debug.location(context, f, place));
+          at = Some(place);
+        }
+        if let Op::DebugBind(name, v) = &inst.op {
+          if let (Some((debug, f)), Some(place)) = (&described, at) {
+            let bound = BoundVar {
+              debug,
+              function: f,
+              llvm,
+              place,
+            };
+            self.bind(func, &bound, &mut slots, name, *v, &values)?;
+          }
+          continue;
         }
         let v = self.op(func, &inst.op, inst.dest, &values)?;
+        // A variable's slot that's only written before a suspension isn't kept in the
+        // coroutine's frame, so it's gone once the coroutine goes on: reading it, and
+        // writing it back, keeps it there. (Slots are made in the entry block, so this is
+        // a use wherever it is.)
+        if matches!(inst.op, Op::Await(_) | Op::Suspend(_)) && !slots.is_empty() {
+          let at = builder.get_current_debug_location();
+          builder.unset_current_debug_location();
+          for ((name, kind), slot) in &slots {
+            let ty = self.generator.kind_type(*kind, context);
+            let kept = e(builder.build_load(ty, *slot, name))?;
+            e(builder.build_store(*slot, kept))?;
+          }
+          if let Some(at) = at {
+            builder.set_current_debug_location(at);
+          }
+        }
         if let (Some(dest), Some(v)) = (inst.dest, v) {
           values.insert(dest, v);
         }
@@ -598,6 +653,82 @@ impl<'ctx> Emitter<'_, 'ctx> {
         e(builder.build_call(release, &[], ""))?;
       }
       e(builder.build_call(report, &[], ""))?;
+    }
+    Ok(())
+  }
+
+  /// The source name `name` is `v` from here on (`Op::DebugBind`): `v` is stored in the
+  /// variable's stack slot, made the first time and declared to debuggers as the variable.
+  /// A value the function no longer has (a constant nothing else read) is left out.
+  fn bind(
+    &self,
+    func: &Function,
+    bound: &BoundVar<'_, 'ctx>,
+    slots: &mut HashMap<(String, Kind), PointerValue<'ctx>>,
+    name: &str,
+    v: Var,
+    values: &HashMap<Var, BasicValueEnum<'ctx>>,
+  ) -> Result<(), String> {
+    let Some(value) = values.get(&v) else {
+      return Ok(());
+    };
+    let kind = func.kind(v);
+    let ty = self.generator.kind_type(kind, self.context);
+    if holds_nothing(ty) {
+      return Ok(());
+    }
+    let key = (name.to_string(), kind);
+    let slot = match slots.get(&key) {
+      Some(slot) => *slot,
+      None => {
+        // In the entry block, as every stack slot is.
+        let entry = bound
+          .llvm
+          .get_first_basic_block()
+          .expect("a function being emitted has blocks");
+        let at_entry = self.context.create_builder();
+        match entry.get_first_instruction() {
+          Some(first) => at_entry.position_before(&first),
+          None => at_entry.position_at_end(entry),
+        }
+        let slot = e(at_entry.build_alloca(ty, name))?;
+        // A parameter, under its own name: another name for it is a variable of its own.
+        let parameter = func
+          .params
+          .iter()
+          .position(|p| *p == v && func.vars[v.0 as usize].name.as_deref() == Some(name))
+          .map(|i| i as u32 + 1);
+        let variable = bound.debug.variable(
+          self.generator,
+          self.context,
+          bound.function,
+          crate::llvm::debug::Variable {
+            name,
+            kind,
+            parameter,
+            at: bound.place,
+          },
+        );
+        let location = bound
+          .debug
+          .location(self.context, bound.function, bound.place);
+        let block = self
+          .builder
+          .get_insert_block()
+          .expect("builder is positioned");
+        bound.debug.declare(slot, variable, location, block);
+        slots.insert(key, slot);
+        slot
+      }
+    };
+    // Without a location, as clang's stores of parameters are: a breakpoint at the
+    // function, which LLVM puts after its first instructions without one, is then after
+    // the parameters are stored.
+    let at = self.builder.get_current_debug_location();
+    self.builder.unset_current_debug_location();
+    e(self.builder.build_store(slot, *value))?;
+    if let Some(at) = at {
+      self.builder.set_current_debug_location(at);
     }
     Ok(())
   }
@@ -1111,6 +1242,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
     };
 
     Ok(match op {
+      // (Emitted by `function`, which knows the function's debug info.)
+      Op::DebugBind(..) => None,
       Op::Number(n) => Some(context.f64_type().const_float(*n).into()),
       Op::Bool(v) => Some(context.bool_type().const_int(u64::from(*v), false).into()),
       Op::Int(n) => Some(context.i64_type().const_int(*n as u64, true).into()),
