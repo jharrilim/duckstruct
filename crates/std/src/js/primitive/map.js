@@ -41,6 +41,8 @@ Duckstruct.Lib.Primitive.Map =
       switch (typeof key) {
         case "number":
           return "n" + (key === 0 ? 0 : key) + ";";
+        case "bigint":
+          return "i" + key + ";";
         case "string":
           return "s" + key.length + ":" + key;
         case "boolean":
