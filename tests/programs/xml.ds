@@ -1,0 +1,291 @@
+// The `xml` module (docs/design/data-formats.md), on both backends: documents read into a tree
+// (an Atom feed, a property list, an SVG image, DTDs with entities and attribute defaults),
+// the methods for finding things in one, each error with its place, entity attacks refused,
+// text in each encoding read from bytes, and trees written back and read again.
+use xml::{ Document, Element, Node, Attribute }
+use xml
+use json::{ Json, stringify }
+
+struct Input { none: string }
+
+// Read when it runs, so the checker can't work out what the texts are.
+let input = match Input::decode("{\"none\": \"\"}") { Result::Ok { value } => value, Result::Err { error } => Input { none: "" } }
+let none = input.none
+
+f quoted(s: string): string = stringify(Json::String { value: s })
+
+// A tree, one node a line, indented by depth: each name with its namespace when it has one.
+f named(name: string, namespace: string): string = if namespace == "" { name } else { name + " {" + namespace + "}" }
+f shown_nodes(nodes: [Node], indent: string): string = (for node in nodes {
+  match node {
+    Node::Element { element } => shown_element(element, indent),
+    Node::Text { text } => indent + "text " + quoted(text) + "\n",
+    Node::Comment { text } => indent + "comment " + quoted(text) + "\n",
+    Node::Instruction { target, data } => indent + "instruction " + target + " " + quoted(data) + "\n",
+  }
+}).join("")
+f shown_element(e: Element, indent: string): string = {
+  let attributes = (for a in e.attributes { indent + "  @" + named(a.name, a.namespace) + " = " + quoted(a.value) + "\n" }).join("")
+  indent + "<" + named(e.name, e.namespace) + ">\n" + attributes + shown_nodes(e.children, indent + "  ")
+}
+f shown(doc: Document): string = shown_nodes(doc.prolog, "prolog ") + shown_element(doc.element, "") + shown_nodes(doc.epilog, "epilog ")
+
+// What `doc` reads as, written with `stringify` and read back.
+f round_trip(doc: Document): string = match xml::stringify(doc) {
+  Result::Ok { value } => match xml::parse(value) {
+    Result::Ok { value: again } => if shown(again) == shown(doc) { "written and read back the same" } else { "read back differently from:\n" + value },
+    Result::Err { error } => "can't read back: " + error.message() + "\n" + value,
+  },
+  Result::Err { error } => "can't write: " + error.message(),
+}
+
+print("-- documents")
+let atom = "<?xml version=\"1.0\" encoding=\"utf-8\"?>
+<feed xmlns=\"http://www.w3.org/2005/Atom\">
+  <title>Example Feed</title>
+  <link href=\"http://example.org/\"/>
+  <updated>2003-12-13T18:30:02Z</updated>
+  <author><name>John Doe</name></author>
+  <id>urn:uuid:60a76c80-d399-11d9-b93C-0003939e0af6</id>
+  <entry>
+    <title>Atom-Powered Robots Run Amok</title>
+    <link href=\"http://example.org/2003/12/13/atom03\"/>
+    <id>urn:uuid:1225c695-cfb8-4ebb-aaaa-80da344efa6a</id>
+    <summary>Some text.</summary>
+  </entry>
+  <entry><title>Second</title><link rel=\"alternate\" href=\"/2\"/></entry>
+</feed>
+"
+let plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\">
+<dict>
+\t<key>CFBundleName</key>
+\t<string>Duck &amp; Co</string>
+\t<key>LSMinimumSystemVersion</key>
+\t<string>10.13</string>
+</dict>
+</plist>
+"
+let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 10 10\">
+<!-- a duck, roughly -->
+<defs><circle id=\"c\" r=\"4\"/></defs>
+<use xlink:href=\"#c\" x=\"5\" y=\"5\" fill=\"gold\"/>
+<text xml:lang=\"en\" xml:space=\"preserve\">quack</text>
+</svg>"
+let dtd = "<!DOCTYPE note [
+  <!ENTITY who \"Ann &amp; Bo\">
+  <!ENTITY sign \"<b>&who;</b>, &#169; 2024\">
+  <!ENTITY % shared \"<!ENTITY brand 'Duck'>\">
+  %shared;
+  <!ATTLIST note
+    kind (memo | letter) \"memo\"
+    tags NMTOKENS #IMPLIED
+    lang CDATA #FIXED \"en\">
+  <!ELEMENT note (to, body)>
+  <!ELEMENT to (#PCDATA)>
+  <!ELEMENT body ANY>
+]>
+<note tags=\"  a   b  \"><to>&who;</to><body>From &brand;: &sign; &#x1F986;</body></note>"
+let special = "<?xml version='1.0' standalone='yes'?>\r\n<?app run fast?>\r\n<r a='x\r\ny\tz' b=\"&#10;\">line one\r\nline two\rthree<![CDATA[<raw> & ]] stuff]]>&lt;&gt;&apos;&quot;<e/><e></e><e><![CDATA[]]></e></r>\r\n<!-- after -->\r\n<?after?>"
+for text in [atom, plist, svg, dtd, special] {
+  match xml::parse(text + none) {
+    Result::Ok { value } => {
+      print(shown(value))
+      print(round_trip(value))
+    },
+    Result::Err { error } => print(error.message()),
+  }
+}
+
+print("-- finding things")
+match xml::parse(atom + none) {
+  Result::Ok { value } => {
+    let feed = value.element
+    print(feed.local + " in " + feed.namespace)
+    match feed.child("title") { Option::Some { value } => print(value.text()), Option::None => print("no title") }
+    match feed.child("subtitle") { Option::Some { value } => print(value.text()), Option::None => print("no subtitle") }
+    print(feed.children_named("entry").length())
+    for entry in feed.children_named("entry") {
+      let link = match entry.child("link") { Option::Some { value } => value, Option::None => xml::element("link", [], []) }
+      let rel = match link.attribute("rel") { Option::Some { value } => value, Option::None => "(no rel)" }
+      let href = match link.attribute("href") { Option::Some { value } => value, Option::None => "(no href)" }
+      let title = match entry.child("title") { Option::Some { value } => value.text(), Option::None => "(no title)" }
+      print(title + ": " + rel + " " + href)
+    }
+    match feed.child("author") { Option::Some { value } => print(quoted(value.text())), Option::None => print("no author") }
+  },
+  Result::Err { error } => print(error.message()),
+}
+
+print("-- errors")
+for text in [
+  "",
+  "   ",
+  "<a>",
+  "<a></b>",
+  "<a><b></a></b>",
+  "<a/><b/>",
+  "text<a/>",
+  "<a/>text",
+  "<a x='1' x='2'/>",
+  "<a x=1/>",
+  "<a x='<'/>",
+  "<a>&nope;</a>",
+  "<a>&#0;</a>",
+  "<a>&#xD800;</a>",
+  "<a>]]></a>",
+  "<a><!-- a -- b --></a>",
+  "<a><?xml x?></a>",
+  "<a>\n  <b c='1'\n     d='2' c='3'/>\n</a>",
+  "<1a/>",
+  "<a\u{1}/>",
+  "<p:a/>",
+  "<a xmlns:p='urn:p'><p:b p:x='1' p:x='2'/></a>",
+  "<a xmlns:p='urn:x' xmlns:q='urn:x'><b p:x='1' q:x='2'/></a>",
+  "<a xmlns:xml='urn:not-xml'/>",
+  "<a xmlns:p=''/>",
+  "<a:b:c/>",
+  "<?xml version='2.0'?><a/>",
+  "<?xml encoding='UTF-8'?><a/>",
+  " <?xml version='1.0'?><a/>",
+  "<!DOCTYPE a [<!ENTITY e '<b>'>]><a>&e;</a>",
+  "<!DOCTYPE a [<!ENTITY e \"a\"><!ENTITY e2 '&e3;'>]><a>&e2;</a>",
+  "<!DOCTYPE a [<!ELEMENT a (b|c,d)>]><a/>",
+  "<!DOCTYPE a [<![INCLUDE[<!ENTITY e 'x'>]]>]><a/>",
+] {
+  match xml::parse(text + none) {
+    Result::Ok { value } => print("read: " + shown(value)),
+    Result::Err { error } => print(quoted(text) + ": " + error.message()),
+  }
+}
+
+print("-- entities that would never end, or grow without end")
+let laughs = "<!DOCTYPE lolz [
+<!ENTITY lol \"lol\">
+<!ENTITY lol1 \"&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;\">
+<!ENTITY lol2 \"&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;\">
+<!ENTITY lol3 \"&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;\">
+<!ENTITY lol4 \"&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;\">
+<!ENTITY lol5 \"&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;\">
+<!ENTITY lol6 \"&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;\">
+<!ENTITY lol7 \"&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;\">
+<!ENTITY lol8 \"&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;\">
+<!ENTITY lol9 \"&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;\">
+]>
+<lolz>&lol9;</lolz>"
+let in_attributes = laughs.replace("<lolz>&lol9;</lolz>", "<lolz a='&lol9;'/>")
+let nested = "<!DOCTYPE a [" + (for i in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] { "<!ENTITY e" + i + " '&e" + (i + 1) + ";'>" }).join("") + "<!ENTITY e18 'deep'>]><a>&e1;</a>"
+let deep = "<a>".repeat(600) + "</a>".repeat(600)
+for text in [
+  laughs,
+  in_attributes,
+  "<!DOCTYPE a [<!ENTITY e '&e;'>]><a>&e;</a>",
+  "<!DOCTYPE a [<!ENTITY e1 '&e2;'><!ENTITY e2 '&e1;'>]><a x='&e1;'/>",
+  nested,
+  deep,
+  "<!DOCTYPE a [<!ENTITY ext SYSTEM 'file:///etc/passwd'>]><a>&ext;</a>",
+  "<!DOCTYPE a [<!ENTITY ext SYSTEM 'http://example.com/x'>]><a x='&ext;'/>",
+  "<!DOCTYPE a SYSTEM 'http://example.com/a.dtd'><a>&from_the_dtd;</a>",
+  "<!DOCTYPE a SYSTEM 'http://example.com/a.dtd'><a>read without it</a>",
+  "<!DOCTYPE a [<!ENTITY % p SYSTEM 'http://example.com/p'> %p;]><a/>",
+  "<!DOCTYPE a [<!ENTITY ok 'fine'><!ENTITY ext SYSTEM 'x' NDATA gif>]><a>&ok;</a>",
+] {
+  match xml::parse(text + none) {
+    Result::Ok { value } => print("read: " + shown(value).slice(0, 200)),
+    Result::Err { error } => print(error.message()),
+  }
+}
+
+print("-- bytes")
+// UTF-16 from text, low byte first or not, with a byte order mark.
+f utf16(text: string, little: boolean): bytes = {
+  let mark = if little { [255, 254] } else { [254, 255] }
+  (for c in text.chars() |mark| |acc| {
+    let code = c.code()
+    let unit = f(acc: [i32], u: i32): [i32] = if little { acc.push(u % 256).push(u / 256) } else { acc.push(u / 256).push(u % 256) }
+    if code > 65535 { unit(unit(acc, 55296 + (code - 65536) / 1024), 56320 + (code - 65536) % 1024) } else { unit(acc, code) }
+  }).to_bytes()
+}
+let doc = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><a b=\"é\">héllo 🦆</a>" + none
+for data in [
+  ("<a>héllo 🦆</a>" + none).to_bytes(),
+  [239, 187, 191].to_bytes() + ("<a>with a byte order mark</a>" + none).to_bytes(),
+  utf16(doc, true),
+  utf16(doc, false),
+  utf16(doc, true).slice(2, 200),
+  [60, 0, 97, 0, 62, 0, 60, 0, 47, 0, 97, 0, 62, 0].to_bytes(),
+  ("<?xml version='1.0' encoding='ISO-8859-1'?><a>" + none).to_bytes() + [99, 97, 102, 233].to_bytes() + ("</a>" + none).to_bytes(),
+  ("<?xml version='1.0' encoding='latin1'?><a>" + none).to_bytes() + [255].to_bytes() + ("</a>" + none).to_bytes(),
+  ("<?xml version='1.0' encoding='US-ASCII'?><a>plain</a>" + none).to_bytes(),
+  ("<?xml version='1.0' encoding='US-ASCII'?><a>" + none).to_bytes() + [233].to_bytes() + ("</a>" + none).to_bytes(),
+  ("<?xml version='1.0' encoding='Shift_JIS'?><a/>" + none).to_bytes(),
+  ("<?xml version='1.0' encoding='UTF-16'?><a/>" + none).to_bytes(),
+  ("<a>" + none).to_bytes() + [195, 40].to_bytes() + ("</a>" + none).to_bytes(),
+  ("<a>\n" + none).to_bytes() + [237, 160, 128].to_bytes() + ("</a>" + none).to_bytes(),
+] {
+  match xml::parse(data) {
+    Result::Ok { value } => print(shown(value).replace("\n", " | ")),
+    Result::Err { error } => print(error.message()),
+  }
+}
+
+print("-- writing")
+let built = Document {
+  prolog: [Node::Comment { text: " made here " }, Node::Text { text: "\n  " }],
+  element: xml::element("rss", [xml::attribute("version", "2.0"), xml::attribute("xmlns:dc", "http://purl.org/dc/elements/1.1/")], [
+    Node::Element { element: xml::element("channel", [], [
+      Node::Element { element: xml::element("title", [], [Node::Text { text: "Fish & <Chips> \"daily\"" }]) },
+      Node::Element { element: xml::element("dc:creator", [xml::attribute("note", "tab\there, line\nthere, 'quote' \"double\" & <angle>")], []) },
+      Node::Text { text: "]]> stays text\r\n" },
+      Node::Instruction { target: "render", data: "fast" },
+      Node::Instruction { target: "empty", data: "" },
+    ]) },
+  ]),
+  epilog: [Node::Comment { text: "end" }],
+}
+match xml::stringify(built) {
+  Result::Ok { value } => {
+    print(value)
+    match xml::parse(value) { Result::Ok { value: again } => print(shown(again)), Result::Err { error } => print(error.message()) }
+  },
+  Result::Err { error } => print(error.message()),
+}
+
+f wrap(children: [Node]): Document = Document { prolog: [], element: xml::element("a", [], children), epilog: [] }
+f inside(e: Element): Node = Node::Element { element: e }
+for doc in [
+  Document { prolog: [], element: xml::element("1a", [], []), epilog: [] },
+  Document { prolog: [], element: xml::element("", [], []), epilog: [] },
+  Document { prolog: [], element: xml::element("a", [xml::attribute("b c", "1")], []), epilog: [] },
+  Document { prolog: [], element: xml::element("a", [xml::attribute("x", "1"), xml::attribute("x", "2")], []), epilog: [] },
+  Document { prolog: [], element: xml::element("a", [xml::attribute("x", from_code(0.0) + none)], []), epilog: [] },
+  wrap([inside(xml::element("b", [], [inside(xml::element("p:c", [], []))]))]),
+  wrap([inside(xml::element("b", [xml::attribute("xmlns:p", "urn:p")], [inside(xml::element("p:c", [xml::attribute("p:x", "1")], []))]))]),
+  wrap([inside(xml::element("b", [xml::attribute("xmlns:p", "urn:x"), xml::attribute("xmlns:q", "urn:x"), xml::attribute("p:y", "1"), xml::attribute("q:y", "2")], []))]),
+  wrap([inside(xml::element("b", [xml::attribute("xmlns:xml", "urn:other")], []))]),
+  wrap([inside(xml::element("xmlns:b", [], []))]),
+  wrap([Node::Text { text: "bell " + from_code(7.0) + none }]),
+  wrap([Node::Comment { text: "a--b" }]),
+  wrap([Node::Comment { text: "ends with -" }]),
+  wrap([Node::Instruction { target: "xml", data: "x" }]),
+  wrap([Node::Instruction { target: "XmL", data: "x" }]),
+  wrap([Node::Instruction { target: "a:b", data: "x" }]),
+  wrap([Node::Instruction { target: "p", data: "x ?> y" }]),
+  Document { prolog: [Node::Text { text: "words" }], element: xml::element("a", [], []), epilog: [] },
+  Document { prolog: [Node::Text { text: from_code(160.0) + none }], element: xml::element("a", [], []), epilog: [] },
+  Document { prolog: [], element: xml::element("a", [], []), epilog: [Node::Element { element: xml::element("b", [], []) }] },
+  Document { prolog: [], element: (for i in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] |xml::element("x", [], [])| |e| xml::element("x", [], [inside(e)])), epilog: [] },
+] {
+  match xml::stringify(doc) {
+    Result::Ok { value } => print(value),
+    Result::Err { error } => print(error.message()),
+  }
+}
+
+// Nested deeper than `parse` reads can't be written either.
+f tower(n: i32): Element = if n == 0 { xml::element("x", [], []) } else { xml::element("x", [], [inside(tower(n - 1))]) }
+match xml::stringify(Document { prolog: [], element: tower(600), epilog: [] }) {
+  Result::Ok { value } => print(value.length()),
+  Result::Err { error } => print(error.message().slice(0, 60)),
+}

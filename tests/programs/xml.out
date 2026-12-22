@@ -1,0 +1,235 @@
+-- documents
+<feed {http://www.w3.org/2005/Atom}>
+  @xmlns {http://www.w3.org/2000/xmlns/} = "http://www.w3.org/2005/Atom"
+  text "\n  "
+  <title {http://www.w3.org/2005/Atom}>
+    text "Example Feed"
+  text "\n  "
+  <link {http://www.w3.org/2005/Atom}>
+    @href = "http://example.org/"
+  text "\n  "
+  <updated {http://www.w3.org/2005/Atom}>
+    text "2003-12-13T18:30:02Z"
+  text "\n  "
+  <author {http://www.w3.org/2005/Atom}>
+    <name {http://www.w3.org/2005/Atom}>
+      text "John Doe"
+  text "\n  "
+  <id {http://www.w3.org/2005/Atom}>
+    text "urn:uuid:60a76c80-d399-11d9-b93C-0003939e0af6"
+  text "\n  "
+  <entry {http://www.w3.org/2005/Atom}>
+    text "\n    "
+    <title {http://www.w3.org/2005/Atom}>
+      text "Atom-Powered Robots Run Amok"
+    text "\n    "
+    <link {http://www.w3.org/2005/Atom}>
+      @href = "http://example.org/2003/12/13/atom03"
+    text "\n    "
+    <id {http://www.w3.org/2005/Atom}>
+      text "urn:uuid:1225c695-cfb8-4ebb-aaaa-80da344efa6a"
+    text "\n    "
+    <summary {http://www.w3.org/2005/Atom}>
+      text "Some text."
+    text "\n  "
+  text "\n  "
+  <entry {http://www.w3.org/2005/Atom}>
+    <title {http://www.w3.org/2005/Atom}>
+      text "Second"
+    <link {http://www.w3.org/2005/Atom}>
+      @rel = "alternate"
+      @href = "/2"
+  text "\n"
+
+written and read back the same
+<plist>
+  @version = "1.0"
+  text "\n"
+  <dict>
+    text "\n\t"
+    <key>
+      text "CFBundleName"
+    text "\n\t"
+    <string>
+      text "Duck & Co"
+    text "\n\t"
+    <key>
+      text "LSMinimumSystemVersion"
+    text "\n\t"
+    <string>
+      text "10.13"
+    text "\n"
+  text "\n"
+
+written and read back the same
+<svg {http://www.w3.org/2000/svg}>
+  @xmlns {http://www.w3.org/2000/xmlns/} = "http://www.w3.org/2000/svg"
+  @xmlns:xlink {http://www.w3.org/2000/xmlns/} = "http://www.w3.org/1999/xlink"
+  @viewBox = "0 0 10 10"
+  text "\n"
+  comment " a duck, roughly "
+  text "\n"
+  <defs {http://www.w3.org/2000/svg}>
+    <circle {http://www.w3.org/2000/svg}>
+      @id = "c"
+      @r = "4"
+  text "\n"
+  <use {http://www.w3.org/2000/svg}>
+    @xlink:href {http://www.w3.org/1999/xlink} = "#c"
+    @x = "5"
+    @y = "5"
+    @fill = "gold"
+  text "\n"
+  <text {http://www.w3.org/2000/svg}>
+    @xml:lang {http://www.w3.org/XML/1998/namespace} = "en"
+    @xml:space {http://www.w3.org/XML/1998/namespace} = "preserve"
+    text "quack"
+  text "\n"
+
+written and read back the same
+<note>
+  @tags = "a b"
+  @kind = "memo"
+  @lang = "en"
+  <to>
+    text "Ann & Bo"
+  <body>
+    text "From Duck: "
+    <b>
+      text "Ann & Bo"
+    text ", © 2024 🦆"
+
+written and read back the same
+prolog instruction app "run fast"
+<r>
+  @a = "x y z"
+  @b = "\n"
+  text "line one\nline two\nthree<raw> & ]] stuff<>'\""
+  <e>
+  <e>
+  <e>
+epilog comment " after "
+epilog instruction after ""
+
+written and read back the same
+-- finding things
+feed in http://www.w3.org/2005/Atom
+Example Feed
+no subtitle
+2
+Atom-Powered Robots Run Amok: (no rel) http://example.org/2003/12/13/atom03
+Second: alternate /2
+"John Doe"
+-- errors
+"": the document has no root element at line 1, column 1
+"   ": the document has no root element at line 1, column 4
+"<a>": `<a>` isn't closed (`</a>`) at line 1, column 1
+"<a></b>": the end tag `</b>` doesn't match the start tag `<a>` at line 1, column 4
+"<a><b></a></b>": the end tag `</a>` doesn't match the start tag `<b>` at line 1, column 7
+"<a/><b/>": a document has one root element at line 1, column 5
+"text<a/>": text isn't allowed before the root element at line 1, column 1
+"<a/>text": text isn't allowed after the root element at line 1, column 5
+"<a x='1' x='2'/>": attribute `x` is given twice at line 1, column 10
+"<a x=1/>": attribute `x`'s value is quoted with `"` or `'` at line 1, column 6
+"<a x='<'/>": `<` isn't allowed in an attribute value (write `&lt;`) at line 1, column 7
+"<a>&nope;</a>": entity `&nope;` isn't declared at line 1, column 4
+"<a>&#0;</a>": `&#0;` refers to a character XML doesn't allow at line 1, column 4
+"<a>&#xD800;</a>": `&#xD800;` refers to a character XML doesn't allow at line 1, column 4
+"<a>]]></a>": `]]>` isn't allowed in text (write `]]&gt;`) at line 1, column 4
+"<a><!-- a -- b --></a>": `--` isn't allowed inside a comment at line 1, column 11
+"<a><?xml x?></a>": the XML declaration (`<?xml ... ?>`) can only come first, at the very start at line 1, column 4
+"<a>\n  <b c='1'\n     d='2' c='3'/>\n</a>": attribute `c` is given twice at line 3, column 12
+"<1a/>": `<` starts a tag, and a name follows it (write `&lt;` for `<`) at line 1, column 1
+"<a\u0001/>": U+0001 isn't a character XML allows at line 1, column 3
+"<p:a/>": the prefix `p` isn't declared (with `xmlns:p="..."`) at line 1, column 1
+"<a xmlns:p='urn:p'><p:b p:x='1' p:x='2'/></a>": attribute `p:x` is given twice at line 1, column 33
+"<a xmlns:p='urn:x' xmlns:q='urn:x'><b p:x='1' q:x='2'/></a>": attributes `p:x` and `q:x` are the same attribute: both are `x` in namespace `urn:x` at line 1, column 36
+"<a xmlns:xml='urn:not-xml'/>": the prefix `xml` can only be bound to `http://www.w3.org/XML/1998/namespace` at line 1, column 1
+"<a xmlns:p=''/>": a prefix can't be undeclared (`xmlns:p=""`) in XML 1.0 at line 1, column 1
+"<a:b:c/>": `a:b:c` isn't a qualified name: one is a name, or a prefix, `:` and a name at line 1, column 1
+"<?xml version='2.0'?><a/>": `2.0` isn't an XML version (`1.0`) at line 1, column 19
+"<?xml encoding='UTF-8'?><a/>": expected `version` first in the XML declaration, found `e` at line 1, column 7
+" <?xml version='1.0'?><a/>": the XML declaration (`<?xml ... ?>`) can only come first, at the very start at line 1, column 2
+"<!DOCTYPE a [<!ENTITY e '<b>'>]><a>&e;</a>": `<b>` isn't closed (`</b>`) (in entity `e`) at line 1, column 36
+"<!DOCTYPE a [<!ENTITY e \"a\"><!ENTITY e2 '&e3;'>]><a>&e2;</a>": entity `&e3;` isn't declared (in entity `e2`) at line 1, column 53
+"<!DOCTYPE a [<!ELEMENT a (b|c,d)>]><a/>": a group's parts are separated by `|` or by `,`, not both at line 1, column 30
+"<!DOCTYPE a [<![INCLUDE[<!ENTITY e 'x'>]]>]><a/>": conditional sections (`<![INCLUDE[`, `<![IGNORE[`) are only allowed in an external DTD at line 1, column 14
+-- entities that would never end, or grow without end
+expanding entities would make more than 1000000 bytes of text (a safety limit) (in entity `lol2`, in `lol3`, in `lol4`, in `lol5`, in `lol6`, in `lol7`, in `lol8`, in `lol9`) at line 13, column 7
+expanding entities would make more than 1000000 bytes of text (a safety limit) (in entity `lol2`, in `lol3`, in `lol4`, in `lol5`, in `lol6`, in `lol7`, in `lol8`, in `lol9`) at line 13, column 10
+entity `e` refers to itself (in entity `e`) at line 1, column 36
+entity `e1` refers to itself (in entity `e2`, in `e1`) at line 1, column 60
+entities nest more than 16 deep (a safety limit) (in entity `e16`, in `e15`, in `e14`, in `e13`, in `e12`, in `e11`, in `e10`, in `e9`, in `e8`, in `e7`, in `e6`, in `e5`, in `e4`, in `e3`, in `e2`, in `e1`) at line 1, column 379
+elements nest more than 512 deep (a safety limit) at line 1, column 1537
+`ext` is an external entity, which is never loaded at line 1, column 60
+`ext` is an external entity, which is never loaded at line 1, column 65
+entity `&from_the_dtd;` isn't declared (the external DTD, which may declare it, is never read) at line 1, column 50
+read: <a>
+  text "read without it"
+
+`%p` is an external entity, which is never loaded at line 1, column 58
+read: <a>
+  text "fine"
+
+-- bytes
+<a> |   text "héllo 🦆" | 
+<a> |   text "with a byte order mark" | 
+<a> |   @b = "é" |   text "héllo 🦆" | 
+<a> |   @b = "é" |   text "héllo 🦆" | 
+UTF-16 text starts with a byte order mark at line 1, column 1
+U+0000 isn't a character XML allows at line 1, column 2
+<a> |   text "café" | 
+<a> |   text "ÿ" | 
+<a> |   text "plain" | 
+a byte above 127 in text that says it's `US-ASCII` at line 1, column 45
+the encoding `SHIFT_JIS` isn't supported: XML is read from UTF-8, UTF-16, ISO-8859-1 or US-ASCII bytes at line 1, column 1
+the text says it's in `UTF-16`, but it isn't: UTF-16 text starts with a byte order mark at line 1, column 1
+the bytes aren't valid UTF-8 at line 1, column 4
+the bytes aren't valid UTF-8 at line 2, column 1
+-- writing
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- made here -->
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>Fish &amp; &lt;Chips&gt; "daily"</title><dc:creator note="tab&#9;here, line&#10;there, 'quote' &quot;double&quot; &amp; &lt;angle>"/>]]&gt; stays text&#13;
+<?render fast?><?empty?></channel></rss>
+<!--end-->
+
+prolog comment " made here "
+<rss>
+  @version = "2.0"
+  @xmlns:dc {http://www.w3.org/2000/xmlns/} = "http://purl.org/dc/elements/1.1/"
+  <channel>
+    <title>
+      text "Fish & <Chips> \"daily\""
+    <dc:creator {http://purl.org/dc/elements/1.1/}>
+      @note = "tab\there, line\nthere, 'quote' \"double\" & <angle>"
+    text "]]> stays text\r\n"
+    instruction render "fast"
+    instruction empty ""
+epilog comment "end"
+
+`1a` isn't a name an element can have, in `/1a`
+`` isn't a name an element can have, in `/`
+`b c` isn't a name an attribute can have, in `/a`
+attribute `x` is given twice, in `/a`
+the value of attribute `x` has U+0000, which isn't a character XML allows, in `/a`
+the prefix `p` isn't declared (with `xmlns:p="..."`), in `/a/b/p:c`
+<?xml version="1.0" encoding="UTF-8"?>
+<a><b xmlns:p="urn:p"><p:c p:x="1"/></b></a>
+
+attributes `p:y` and `q:y` are the same attribute: both are `y` in namespace `urn:x`, in `/a/b`
+the prefix `xml` can only be bound to `http://www.w3.org/XML/1998/namespace`, in `/a/b`
+an element's prefix can't be `xmlns`, in `/a/xmlns:b`
+text has U+0007, which isn't a character XML allows, in `/a`
+the comment has `--`, which a comment can't, in `/a`
+the comment ends with `-`, which a comment can't, in `/a`
+a processing instruction can't be named `xml`: that's the XML declaration's name, in `/a`
+a processing instruction can't be named `XmL`: that's the XML declaration's name, in `/a`
+`a:b` isn't a name a processing instruction can have (one is a name with no `:`), in `/a`
+the processing instruction `p` has `?>` in its data, which ends one, in `/a`
+text can't be before or after the root element
+text can't be before or after the root element
+element `b` is before or after the root element, and a document has only one
+<?xml version="1.0" encoding="UTF-8"?>
+<x><x><x><x><x><x><x><x><x><x><x/></x></x></x></x></x></x></x></x></x></x>
+
+elements are nested more than 512 deep, in `/x/x/x/x/x/x/x/x

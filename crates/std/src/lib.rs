@@ -367,6 +367,7 @@ register_stdlib! {
     time => time::DESCRIPTOR;
     toml => toml::DESCRIPTOR;
     websocket => websocket::DESCRIPTOR;
+    xml => xml::DESCRIPTOR;
     yaml => yaml::DESCRIPTOR;
     net => net::DESCRIPTOR;
     os => os::DESCRIPTOR;

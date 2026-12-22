@@ -1,13 +1,13 @@
-# Data formats: CSV, hex, base32, TOML and YAML
+# Data formats: CSV, hex, base32, TOML, YAML and XML
 
-Status: `csv`, `hex`, `base32`, `toml` and `yaml` built, on both backends (issue #55). XML
-isn't planned yet.
+Status: `csv`, `hex`, `base32`, `toml`, `yaml` and `xml` built, on both backends (issue #55).
 
 ## Goal
 
 `json` reads and writes JSON, into `Json` and into a program's own types. A program also
 meets spreadsheet exports (CSV), hashes and keys written in hex, one-time password secrets in
-base32, and configuration files in TOML and YAML, and had to read each by hand. Each is a small spec, and is in Go's standard
+base32, configuration files in TOML and YAML, and feeds, property lists and SVG in XML, and had
+to read each by hand. Each is a small spec, and is in Go's standard
 library.
 
 ```duckstruct nocheck
@@ -16,6 +16,7 @@ use hex
 use base32
 use toml
 use yaml
+use xml
 ```
 
 ## What you'd write
@@ -31,6 +32,8 @@ use yaml
 | `toml::stringify(value)` | `Result<string, TomlError>`: a `Json` object written as TOML |
 | `yaml::parse(text)`, `yaml::parse_all(text)` | `Result<Json, YamlError>`, `Result<[Json], YamlError>`: a YAML 1.2 document, or each in a stream |
 | `yaml::stringify(value)` | a `Json` written as a YAML document |
+| `xml::parse(input)` | `Result<Document, XmlError>`: XML 1.0 with namespaces, from text or bytes, read into a tree |
+| `xml::stringify(doc)` | `Result<string, XmlError>`: a tree written as XML |
 
 ## Decisions
 
@@ -180,6 +183,81 @@ and the byte it's at. Writing appends each line to the array in place, as joinin
 with `+` copies them. 430 KB is read and written back in 0.13 s natively, and twice that
 in twice the time.
 
+### 12. XML: a conforming reader that never loads anything
+
+XML is read into a tree of its own, not a `Json`: elements have attributes, namespaces and
+mixed content that `Json` has no place for. `Document` has the root `element` (`root` is a
+keyword), with the comments and processing instructions before and after it. `Element` keeps
+its name as written and its prefix, local name and namespace, so a program can match either.
+`Element.attribute`, `child`, `children_named` and `text` cover most reading, without a query
+language.
+
+The goal was correctness and safety over size:
+- **A conforming non-validating reader** of XML 1.0 (fifth edition) with Namespaces 1.0. It
+  checks every well-formedness rule and namespace rule:
+  - characters (`Char`) and the fifth edition's name characters;
+  - every part of the DTD's internal subset, which is read for its entities and attribute
+    defaults.
+
+  Line ends and attribute values are normalized, and a value of a tokenized type (by
+  `ATTLIST`) has its spaces collapsed.
+- **Internal parameter entities** are read between declarations, as the internal subset
+  allows. The W3C suite has valid documents that need them.
+- **Nothing outside the text is read**, so reading XML from anyone is safe:
+  - An external DTD is noted, never fetched.
+  - A reference to an external entity is an error, rather than being skipped as a
+    non-validating reader may.
+  - An entity not declared is an error, which says so when there's an external DTD that
+    wasn't read.
+  - Conditional sections are errors, as only an external DTD may have them.
+- **Limits, each an error:**
+  - entities nest at most 16 deep, and recursion is an error;
+  - expanding them makes at most 1,000,000 bytes, or 10 times the input if that's more,
+    which stops "billion laughs" and quadratic blowup;
+  - elements and content-model groups nest at most 512 deep, so a reader's stack is safe.
+- **Bytes** are read in the encoding their byte order mark or declaration says:
+  - UTF-8;
+  - UTF-16 (a byte order mark, or a declaration of `UTF-16LE`/`BE`);
+  - ISO-8859-1 and US-ASCII.
+
+  Any other encoding is an error, rather than a guess.
+- **Errors have a line and column**, counted in characters. A mistake inside an entity names
+  the entities it's in.
+
+`stringify` writes `name` and ignores the derived `prefix`, `local` and `namespace`. It checks
+everything `parse` would: names, characters, comments and PIs, attributes given twice, and
+namespaces (a prefix used must be declared by an `xmlns:` attribute in scope). So what it writes
+always reads back as the same tree, and an error names the element by its path (`/feed/entry`).
+It escapes `\r` anywhere, and line breaks and tabs in attribute values, as references, since
+they'd read back differently otherwise.
+
+Deliberate differences from the W3C suite, each in `DELIBERATE` in
+`tests/xml_conformance/run.py`:
+- `rmt-e3e-13` refers to an entity not declared, in a document whose internal subset has a
+  parameter entity reference, where XML makes that only a validity error and lets a reader
+  skip the reference. `parse` refuses it, as it does an entity it can't load, rather than drop
+  text.
+
+Validation, external entities, XML 1.1, and typed `from_xml` are left out.
+
+### 13. XML is read over bytes, with maps for growing lists
+
+The reader is a recursive descent over the text's UTF-8 bytes, decoded first from the input's
+encoding, with line ends normalized and every character checked once. Entities are expanded
+by reading their replacement text, recursively, with what's in force (the entities being
+expanded, the depth, how much text so far) passed down.
+
+Lists that grow while reading (an element's children, its attributes, the pieces of text in
+one node) are `Map<i32, T>`s with the next index as key, made an array at the end. On
+JavaScript, `push` copies an array unless it's on a fold's accumulator, and the reader's
+lists grow across calls. A map's `set` doesn't copy, so reading is linear on both backends.
+40,000 children, references or attributes are read in under a second, and the W3C suite's
+largest document (200 KB, Japanese) in 1.4 s natively.
+
+Two names the module first used, `__read` and `__width`, are names the prelude has. That made
+every struct look missing inside them, with no sign why. They're `__read_document` and
+`__char_width` now.
+
 ## Tests
 
 - `tests/programs/csv_hex_base32.ds`, on both backends:
@@ -206,9 +284,26 @@ in twice the time.
   - `Json` written as YAML (strings that need quotes, block scalars, numbers, empty
     collections, keys), and read back;
   - a struct read with `from_json`.
+- `tests/programs/xml.ds`, on both backends:
+  - an Atom feed, a property list with an external DTD, an SVG image with namespaces,
+    entities with markup and a parameter entity, attribute defaults and tokenized types,
+    line ends, CDATA and references, each read and written back;
+  - the methods for finding elements and text;
+  - each error, with its line and column;
+  - billion laughs (in text and attributes), recursion, nesting past each limit, and external
+    entities and DTDs;
+  - UTF-8 with and without a byte order mark, UTF-16 in both byte orders, ISO-8859-1,
+    US-ASCII, and each encoding error;
+  - trees written with `stringify` and read back, and each error writing.
+- `tests/xml_conformance/run.py` (`runt xml`) runs W3C's XML conformance suite (2013-09-23),
+  downloaded and checked against its SHA-256, on both backends. Every case for XML 1.0
+  (fifth edition) with namespaces, and not needing external entities, passes except
+  `rmt-e3e-13` (above). Every document read is also written with `stringify` and read back
+  the same. `results.txt` records each case's outcome, the others too, so any change in what's
+  read fails the run.
 
 ## Later
 
 - Reading CSV fields by a struct's own types.
-- XML.
+- Typed XML (`from_xml`), validation against a DTD, and XML 1.1.
 - Typed YAML and TOML codecs (`Type::decode`-style), rather than through `from_json`.

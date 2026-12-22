@@ -133,6 +133,7 @@ export default defineConfig({
 						'docs/reference/http',
 						'docs/reference/websocket',
 						'docs/reference/yaml',
+						'docs/reference/xml',
 						'docs/reference/os',
 						'docs/reference/sqlite',
 					],
