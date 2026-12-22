@@ -1,11 +1,12 @@
 //! LLVM codegen for standard library builtins (e.g. `print`, `file::read`, `file::write`).
 //! Implementations are emitted into the module; link with `-lc` for libc (`dprintf`, `fopen`, …).
 
+use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Linkage;
 use inkwell::module::Module;
-use inkwell::values::{FunctionValue, ValueKind};
+use inkwell::values::{FunctionValue, IntValue, PointerValue, ValueKind};
 use inkwell::AddressSpace;
 use inkwell::IntPredicate;
 
@@ -63,9 +64,84 @@ pub fn declare_libc_file_io<'ctx>(context: &'ctx Context, module: &Module<'ctx>)
   }
 }
 
+/// `ds_whole_text(i64 size, i1 negative, i8* end) -> i8*`: writes the digits of `size`, which is
+/// unsigned, and a `-` before them if `negative`, to end just before `end`. Returns where they
+/// start, at most 21 bytes back. As `printf`'s `%llu` would, in a fraction of the time.
+const WHOLE_TEXT: &str = "ds_whole_text";
+
+fn add_whole_text<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+) -> Result<FunctionValue<'ctx>, String> {
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let (i8_t, i64_t) = (context.i8_type(), context.i64_type());
+  let params = [i64_t.into(), context.bool_type().into(), ptr_t.into()];
+  let f = module.add_function(WHOLE_TEXT, ptr_t.fn_type(&params, false), None);
+  let size = f.get_nth_param(0).unwrap().into_int_value();
+  let negative = f.get_nth_param(1).unwrap().into_int_value();
+  let end = f.get_nth_param(2).unwrap().into_pointer_value();
+  let back = i64_t.const_all_ones();
+  let ten = i64_t.const_int(10, false);
+
+  let entry = context.append_basic_block(f, "entry");
+  let digit = context.append_basic_block(f, "digit");
+  let done = context.append_basic_block(f, "done");
+  builder.position_at_end(entry);
+  e(builder.build_unconditional_branch(digit))?;
+
+  builder.position_at_end(digit);
+  let left = e(builder.build_phi(i64_t, "left"))?;
+  let after = e(builder.build_phi(ptr_t, "after"))?;
+  let n = left.as_basic_value().into_int_value();
+  let tenth = e(builder.build_int_unsigned_div(n, ten, "tenth"))?;
+  let last = e(builder.build_int_unsigned_rem(n, ten, "last"))?;
+  let last = e(builder.build_int_truncate(last, i8_t, "last"))?;
+  let last = e(builder.build_or(last, i8_t.const_int(u64::from(b'0'), false), "char"))?;
+  let after_v = after.as_basic_value().into_pointer_value();
+  let at = unsafe { e(builder.build_in_bounds_gep(i8_t, after_v, &[back], "at"))? };
+  e(builder.build_store(at, last))?;
+  left.add_incoming(&[(&size, entry), (&tenth, digit)]);
+  after.add_incoming(&[(&end, entry), (&at, digit)]);
+  let more = e(builder.build_int_compare(IntPredicate::UGE, n, ten, "more"))?;
+  e(builder.build_conditional_branch(more, digit, done))?;
+
+  builder.position_at_end(done);
+  // (Written whether or not it's one: there's room.)
+  let sign = unsafe { e(builder.build_in_bounds_gep(i8_t, at, &[back], "sign"))? };
+  e(builder.build_store(sign, i8_t.const_int(u64::from(b'-'), false)))?;
+  let start = e(builder.build_select(negative, sign, at, "start"))?;
+  e(builder.build_return(Some(&start)))?;
+  Ok(f)
+}
+
+/// The text of the integer `n` in `buf`, of 32 bytes, with a NUL after it: where it starts, and
+/// where it ends. `negative` says if it's below 0, for one that's signed.
+fn whole_text<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+  n: IntValue<'ctx>,
+  negative: IntValue<'ctx>,
+  buf: PointerValue<'ctx>,
+) -> Result<(PointerValue<'ctx>, PointerValue<'ctx>), String> {
+  let f = module
+    .get_function(WHOLE_TEXT)
+    .ok_or("whole numbers' formatting isn't defined yet")?;
+  let i8_t = context.i8_type();
+  let last = context.i64_type().const_int(31, false);
+  let end = unsafe { e(builder.build_in_bounds_gep(i8_t, buf, &[last], "end"))? };
+  e(builder.build_store(end, i8_t.const_zero()))?;
+  let minus = e(builder.build_int_neg(n, "minus"))?;
+  let size = e(builder.build_select(negative, minus, n, "size"))?;
+  let args = [size.into(), negative.into(), end.into()];
+  let start = call_value(e(builder.build_call(f, &args, "start"))?)?;
+  Ok((start.into_pointer_value(), end))
+}
+
 /// The function that writes a number as text, [`FORMAT_NUMBER`]:
 /// `ds_format_number(double x, i8* buf) -> i8*`, with `buf` at least 32 bytes. Returns the
-/// text: `buf`, or a constant (`NaN`, `Infinity`).
+/// text: in `buf`, or a constant (`NaN`, `Infinity`).
 ///
 /// Writes the number the way JavaScript does, so both backends agree:
 /// `NaN`, `Infinity` / `-Infinity`; whole numbers below 1e21 without decimals (`120`, and
@@ -122,7 +198,7 @@ fn add_format_number<'ctx>(
   // entry: NaN?
   builder.position_at_end(entry);
   // Each path returns its text.
-  let print_str = |text: inkwell::values::PointerValue<'ctx>| -> Result<(), String> {
+  let print_str = |text: PointerValue<'ctx>| -> Result<(), String> {
     e(builder.build_return(Some(&text)))?;
     Ok(())
   };
@@ -166,7 +242,7 @@ fn add_format_number<'ctx>(
     f64_type.const_float(9007199254740992.0),
     "below_2_53",
   ))?;
-  e(builder.build_conditional_branch(below_2_53, small_bb, whole_bb))?;
+  e(builder.build_conditional_branch(below_2_53, small_bb, shortest_bb))?;
 
   builder.position_at_end(small_bb);
   let as_int = e(builder.build_float_to_signed_int(x, i64_t, "as_int"))?;
@@ -174,29 +250,20 @@ fn add_format_number<'ctx>(
   let is_whole = e(builder.build_float_compare(inkwell::FloatPredicate::OEQ, back, x, "is_whole"))?;
   e(builder.build_conditional_branch(is_whole, whole_bb, shortest_bb))?;
 
-  // whole: below 2^53, every digit is significant: print them all (adding +0.0 turns -0
-  // into 0). From 2^53, JavaScript writes the fewest digits that read back as the number,
-  // padded with zeros below 1e21 and in exponent form from it: the shortest-%g path below
-  // finds those digits, and `found` pads them.
+  // whole: below 2^53, every digit is significant: write them all (-0 is 0 as an integer).
+  // From 2^53, JavaScript writes the fewest digits that read back as the number, padded with
+  // zeros below 1e21 and in exponent form from it: the shortest-%g path below finds those
+  // digits, and `found` pads them.
   builder.position_at_end(whole_bb);
-  let whole_print_bb = context.append_basic_block(print_fn, "whole_print");
-  e(builder.build_conditional_branch(below_2_53, whole_print_bb, shortest_bb))?;
-  builder.position_at_end(whole_print_bb);
-  let no_neg_zero = e(builder.build_float_add(x, zero, "no_neg_zero"))?;
-  let whole_fmt = crate::llvm::strings::c_string(module, "print_whole_fmt", "%.0f")?;
-  e(builder.build_call(
-    snprintf_fn,
-    &[
-      buf.into(),
-      i64_t.const_int(32, false).into(),
-      whole_fmt.as_pointer_value().into(),
-      no_neg_zero.into(),
-    ],
-    "snprintf_whole",
-  ))?;
-  print_str(buf)?;
+  let (text, _) = whole_text(context, module, builder, as_int, is_neg, buf)?;
+  print_str(text)?;
 
-  // shortest: try 1..=17 significant digits until the text parses back to x. At each,
+  // shortest: try more significant digits, up to 17, until the text parses back to x. From 15:
+  // a double holds any decimal of 15 digits, so if one of 15 or fewer reads back as x, it's
+  // what x is to 15 digits (`%g` leaves out zeros at the end). One below the least normal
+  // double holds fewer, so its are tried from 1.
+  //
+  // At each,
   // `%.*g` of x rounds to the nearest n-digit decimal, a tie to even, and that may not read
   // back as x where the n-digit decimal on x's other side would: 2^-24 is
   // 5.9604644775390625e-8, whose 16 digits by `%g` are 5.960464477539062e-8, which reads
@@ -205,10 +272,22 @@ fn add_format_number<'ctx>(
   // rounding toward it: `printf` rounds in the current rounding mode. (A C library that
   // didn't would only write the 17 digits it did before.)
   builder.position_at_end(shortest_bb);
+  let subnormal = e(builder.build_float_compare(
+    inkwell::FloatPredicate::OLT,
+    abs_x,
+    f64_type.const_float(f64::MIN_POSITIVE),
+    "subnormal",
+  ))?;
+  let first = e(builder.build_select(
+    subnormal,
+    i32_t.const_int(1, false),
+    i32_t.const_int(15, false),
+    "first",
+  ))?;
   e(builder.build_unconditional_branch(loop_bb))?;
   builder.position_at_end(loop_bb);
   let digits = e(builder.build_phi(i32_t, "digits"))?;
-  digits.add_incoming(&[(&i32_t.const_int(1, false), shortest_bb)]);
+  digits.add_incoming(&[(&first, shortest_bb)]);
   let digits_v = digits.as_basic_value().into_int_value();
   let g_fmt = crate::llvm::strings::c_string(module, "print_g_fmt", "%.*g")?;
   let fesetround_fn = libc("fesetround", i32_t.fn_type(&[i32_t.into()], false));
@@ -219,7 +298,7 @@ fn add_format_number<'ctx>(
     (0, 0x800, 0x400)
   };
   // x written with `digits_v` digits into `buf`, rounding `mode`: what that reads back as.
-  let written = |mode: Option<inkwell::values::IntValue<'ctx>>| -> Result<_, String> {
+  let written = |mode: Option<IntValue<'ctx>>| -> Result<_, String> {
     if let Some(mode) = mode {
       e(builder.build_call(fesetround_fn, &[mode.into()], "round"))?;
     }
@@ -335,7 +414,7 @@ fn add_format_number<'ctx>(
     "memset",
     ptr_t.fn_type(&[ptr_t.into(), i32_t.into(), i64_t.into()], false),
   );
-  let find = |c: u8, name: &str| -> Result<inkwell::values::PointerValue<'ctx>, String> {
+  let find = |c: u8, name: &str| -> Result<PointerValue<'ctx>, String> {
     let found = e(builder.build_call(
       strchr_fn,
       &[buf.into(), i32_t.const_int(u64::from(c), false).into()],
@@ -345,6 +424,14 @@ fn add_format_number<'ctx>(
       ValueKind::Basic(v) => Ok(v.into_pointer_value()),
       _ => Err("strchr returned no value".to_string()),
     }
+  };
+  // How many characters come before `at` in `buf`, without the sign.
+  let before = |at: PointerValue<'ctx>| -> Result<IntValue<'ctx>, String> {
+    let address = |p| e(builder.build_ptr_to_int(p, i64_t, "address"));
+    let n = e(builder.build_int_sub(address(at)?, address(buf)?, "n"))?;
+    let sign = e(builder.build_int_z_extend(is_neg, i64_t, "sign"))?;
+    let n = e(builder.build_int_sub(n, sign, "n"))?;
+    e(builder.build_int_truncate(n, i32_t, "before"))
   };
   let e_at = find(b'e', "e_at")?;
   let has_exponent = e(builder.build_is_not_null(e_at, "has_exponent"))?;
@@ -383,7 +470,8 @@ fn add_format_number<'ctx>(
   builder.position_at_end(pad_bb);
   // The digits end where the `e` now is.
   let digits_end = find(b'e', "digits_end")?;
-  let zeros = e(builder.build_int_sub(exponent, digits_v, "zeros_minus_one"))?;
+  let digits = before(digits_end)?;
+  let zeros = e(builder.build_int_sub(exponent, digits, "zeros_minus_one"))?;
   let zeros = e(builder.build_int_add(zeros, i32_t.const_int(1, false), "zeros"))?;
   let zeros = e(builder.build_int_z_extend(zeros, i64_t, "zeros_wide"))?;
   e(builder.build_call(
@@ -417,7 +505,13 @@ fn add_format_number<'ctx>(
     "leading",
   ))?
   .into_int_value();
-  let decimals = e(builder.build_int_add(digits_v, leading, "decimals_plus_one"))?;
+  // (Below 1e-4, %g wrote `d.ddde-NN`, or `de-NN`.)
+  let written = before(find(b'e', "mantissa_end")?)?;
+  let one = i32_t.const_int(1, false);
+  let has_point = e(builder.build_int_compare(IntPredicate::UGT, written, one, "has_point"))?;
+  let point = e(builder.build_int_z_extend(has_point, i32_t, "point"))?;
+  let digits = e(builder.build_int_sub(written, point, "digits"))?;
+  let decimals = e(builder.build_int_add(digits, leading, "decimals_plus_one"))?;
   let decimals = e(builder.build_int_sub(decimals, i32_t.const_int(1, false), "decimals"))?;
   let f_fmt = crate::llvm::strings::c_string(module, "print_f_fmt", "%.*f")?;
   e(builder.build_call(
@@ -495,6 +589,7 @@ pub fn add_number_formatting<'ctx>(
   fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
     r.map_err(|err| err.to_string())
   }
+  add_whole_text(context, module, builder)?;
   let format = add_format_number(context, module, builder, f64_type)?;
   if !to_string {
     return Ok(());
@@ -535,39 +630,29 @@ pub fn add_number_formatting<'ctx>(
   e(builder.build_memcpy(out, 1, text, 1, bytes))?;
   e(builder.build_return(Some(&out)))?;
 
-  // An integer, in full: `%lld`, or `%llu` for an unsigned one.
-  let snprintf = module
-    .get_function("snprintf")
-    .ok_or("snprintf isn't declared yet")?;
+  // An integer, in full.
   let int_to_string = module.add_function(
     INT_TO_STRING,
     ptr_t.fn_type(&[i64_t.into(), context.bool_type().into()], false),
     None,
   );
+  // Not put in what calls it, whose stack (or, for an async function, whose heap frame) would
+  // then hold the buffer.
+  let noinline = Attribute::get_named_enum_kind_id("noinline");
+  int_to_string.add_attribute(
+    AttributeLoc::Function,
+    context.create_enum_attribute(noinline, 0),
+  );
   builder.position_at_end(context.append_basic_block(int_to_string, "entry"));
-  let x = int_to_string.get_nth_param(0).unwrap();
+  let x = int_to_string.get_nth_param(0).unwrap().into_int_value();
   let unsigned = int_to_string.get_nth_param(1).unwrap().into_int_value();
   let buf = e(builder.build_alloca(context.i8_type().array_type(32), "int_buf"))?;
-  let signed_fmt = crate::llvm::strings::c_string(module, "int_s_fmt", "%lld")?;
-  let unsigned_fmt = crate::llvm::strings::c_string(module, "int_u_fmt", "%llu")?;
-  let fmt = e(builder.build_select(
-    unsigned,
-    unsigned_fmt.as_pointer_value(),
-    signed_fmt.as_pointer_value(),
-    "fmt",
-  ))?;
-  let len = call_value(e(builder.build_call(
-    snprintf,
-    &[
-      buf.into(),
-      i64_t.const_int(32, false).into(),
-      fmt.into(),
-      x.into(),
-    ],
-    "written",
-  ))?)?
-  .into_int_value();
-  let len = e(builder.build_int_s_extend(len, i64_t, "len"))?;
+  let below_0 = e(builder.build_int_compare(IntPredicate::SLT, x, i64_t.const_zero(), "below_0"))?;
+  let signed = e(builder.build_not(unsigned, "signed"))?;
+  let negative = e(builder.build_and(signed, below_0, "negative"))?;
+  let (text, end) = whole_text(context, module, builder, x, negative, buf)?;
+  let address = |p| e(builder.build_ptr_to_int(p, i64_t, "address"));
+  let len = e(builder.build_int_sub(address(end)?, address(text)?, "len"))?;
   let bytes = e(builder.build_int_add(len, i64_t.const_int(1, false), "bytes"))?;
   let out = call_value(e(builder.build_call(
     alloc_rc,
@@ -575,7 +660,7 @@ pub fn add_number_formatting<'ctx>(
     "out",
   ))?)?
   .into_pointer_value();
-  e(builder.build_memcpy(out, 1, buf, 1, bytes))?;
+  e(builder.build_memcpy(out, 1, text, 1, bytes))?;
   e(builder.build_return(Some(&out)))?;
   Ok(())
 }
@@ -624,8 +709,8 @@ fn write_number<'ctx>(
   module: &Module<'ctx>,
   builder: &Builder<'ctx>,
   x: inkwell::values::BasicValueEnum<'ctx>,
-  fd: inkwell::values::IntValue<'ctx>,
-  fmt: Option<inkwell::values::PointerValue<'ctx>>,
+  fd: IntValue<'ctx>,
+  fmt: Option<PointerValue<'ctx>>,
 ) -> Result<(), String> {
   let format = module
     .get_function(FORMAT_NUMBER)

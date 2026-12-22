@@ -43,7 +43,7 @@ crypto_tokens: live=0 allocations=1843 bytes=80684
 csv_hex_base32: live=0 allocations=1947 bytes=92756
 declarations_before_called_functions: live=0 allocations=54 bytes=2173
 destructuring: live=0 allocations=2 bytes=88
-empty_argument_after_await: live=0 allocations=44 bytes=1816
+empty_argument_after_await: live=0 allocations=44 bytes=1880
 empty_array_argument: live=0 allocations=25 bytes=1663
 empty_array_of_structs: live=0 allocations=32 bytes=1381
 empty_array_pattern: live=0 allocations=7 bytes=232
@@ -94,7 +94,7 @@ http_after: live=0 allocations=804 bytes=52869
 http_bad_headers: live=0 allocations=1820 bytes=104595
 http_basic: live=0 allocations=363 bytes=25263
 http_body: live=0 allocations=549 bytes=33094
-http_client: live=0 allocations=12594 bytes=1021746
+http_client: live=0 allocations=12594 bytes=1018162
 http_cookies: live=0 allocations=1611 bytes=61161
 http_download: live=0 allocations=4156 bytes=35062866
 http_errors: live=0 allocations=1358 bytes=209262
@@ -176,6 +176,7 @@ net_many: live=0 allocations=2462 bytes=166324
 net_sync: live=0 allocations=31 bytes=1151
 number_sort: live=0 allocations=3437 bytes=15465718
 number_text: live=0 allocations=699 bytes=29950
+number_text_edges: live=0 allocations=4412 bytes=219805
 number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=118 bytes=7401
 object_function_fields: live=0 allocations=8 bytes=303
@@ -288,7 +289,7 @@ while_true_breaks: live=0 allocations=51 bytes=3142
 wider_declared_results: live=0 allocations=17 bytes=657
 with_let: live=0 allocations=52 bytes=1701
 with_let_async: live=0 allocations=127 bytes=6316
-within: live=0 allocations=597 bytes=24352
+within: live=0 allocations=597 bytes=24360
 within_http: live=0 allocations=1378 bytes=103121
 xml: live=0 allocations=1013783 bytes=70883466
 yaml: live=0 allocations=14924 bytes=748039

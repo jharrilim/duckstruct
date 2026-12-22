@@ -1,0 +1,26 @@
+// A number as text, at the edges of how it's worked out (`stdlib.rs`): whole numbers digit by
+// digit, others with the fewest digits that read back as the same one, tried from 15, or from 1
+// for those below the least normal double. The expected output is what JavaScript writes.
+f show(n: f64) { print("" + n + " " + (0 - n)) }
+
+for n in [0.0, 1.0, 9.0, 10.0, 99.0, 100.0, 4294967296.0, 9007199254740991.0, 9007199254740992.0] { show(n) }
+for n in [100000000000000000000.0, 123456789012345680000.0, 1000000000000000000000.0] { show(n) }
+// 1 digit, 15, 16 and 17.
+for n in [0.5, 0.1, 1234.56789012345, 0.3333333333333333, 0.30000000000000004] { show(n) }
+for n in [100000000000000.5, 1000000000000000.5, 4503599627370497.5] { show(n) }
+// Where JavaScript starts and stops writing an exponent.
+for n in [0.0001, 0.00012345, 0.00001, 0.000012345678901234567, 0.000001, 0.0000001, 0.00000015] { show(n) }
+
+let halves = for i in 0..1074 |[1.0]| |halves| halves.push(halves[i] / 2)
+// The nearest 16 digits to 2^-24 don't read back as it, and other 16 do.
+show(halves[24])
+// The least normal double, those either side of it, and the least there is.
+for i in [1021, 1022, 1023, 1060, 1073, 1074] { show(halves[i]) }
+show(halves[1022] - halves[1074])
+// Every one, both ways.
+print(for h in halves |0| |total| total + ("" + h).length() + ("" + 1 / h).length())
+
+let (least, most): (i64, i64) = (-9223372036854775808, 9223372036854775807)
+let (none, all): (u64, u64) = (0, 18446744073709551615)
+let small: i8 = -128
+print("" + least + " " + most + " " + none + " " + all + " " + small)
