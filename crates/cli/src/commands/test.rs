@@ -21,6 +21,8 @@ pub struct Options {
   pub target: Option<Backend>,
   /// What to build the tests for: dev, unless `--release`.
   pub profile: manifest::Profile,
+  /// Give the tests debug info, whatever the profile says.
+  pub debug: bool,
   /// Run only the tests whose names have this in them.
   pub only: Option<String>,
   /// How long a test may take, in seconds.
@@ -159,6 +161,7 @@ fn run_file(file: &Path, options: &Options) -> Result<Counts, String> {
   let program = Compiler::new()
     .reusing_builds()
     .with_profile(options.profile)
+    .with_debug(options.debug)
     .compile_tests(file.to_path_buf(), root, TargetLang::from(backend), &dir)?;
   println!("{}", file.display());
   let word = made_up_word();

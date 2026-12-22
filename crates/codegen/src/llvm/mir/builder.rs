@@ -1,12 +1,14 @@
 //! Building a [`Function`] one instruction at a time, the way lowering does: create
 //! variables and blocks, append to the current block, end it with a terminator.
 
-use super::{Block, BlockId, Function, Inst, Kind, Op, Target, Terminator, Var, VarInfo};
+use super::{Block, BlockId, Function, Inst, Kind, Op, Place, Target, Terminator, Var, VarInfo};
 
 #[derive(Clone)]
 pub(crate) struct FunctionBuilder {
   func: Function,
   current: BlockId,
+  /// The place the instructions made now are lowered from.
+  at: Option<Place>,
 }
 
 impl FunctionBuilder {
@@ -23,10 +25,34 @@ impl FunctionBuilder {
         term: Terminator::Unset,
       }],
       coroutine: false,
+      at: None,
     };
     Self {
       func,
       current: BlockId(0),
+      at: None,
+    }
+  }
+
+  /// Makes `at` the place of the instructions made from now on, and returns the place
+  /// before. `None` keeps the place before.
+  pub(crate) fn set_place(&mut self, at: Option<Place>) -> Option<Place> {
+    match at {
+      Some(_) => std::mem::replace(&mut self.at, at),
+      None => self.at,
+    }
+  }
+
+  /// Puts back a place [`set_place`](Self::set_place) returned.
+  pub(crate) fn restore_place(&mut self, at: Option<Place>) {
+    self.at = at;
+  }
+
+  /// Notes where the function's body is written.
+  pub(crate) fn set_function_place(&mut self, at: Option<Place>) {
+    self.func.at = at;
+    if self.at.is_none() {
+      self.at = at;
     }
   }
 
@@ -99,9 +125,11 @@ impl FunctionBuilder {
 
   fn push(&mut self, dest: Option<Var>, op: Op) {
     debug_assert!(!self.is_terminated(), "appending to a terminated block");
-    self.func.blocks[self.current.0 as usize]
-      .insts
-      .push(Inst { dest, op });
+    self.func.blocks[self.current.0 as usize].insts.push(Inst {
+      dest,
+      op,
+      at: self.at,
+    });
   }
 
   /// Give `var` a source name (for printing).

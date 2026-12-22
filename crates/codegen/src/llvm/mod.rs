@@ -24,6 +24,7 @@ mod bytes_methods;
 pub mod channels;
 pub mod compress;
 pub mod crypto;
+mod debug;
 pub mod ffi;
 mod functions;
 mod io;
@@ -91,6 +92,8 @@ pub struct Needs {
   pub backtrace: bool,
   /// It takes text from a C function it declares (`ffi.c`).
   pub ffi: bool,
+  /// It's built with debug info, which the C it's linked with is to have too.
+  pub debug_info: bool,
   /// The objects its functions are in, when they're kept apart from the program's own
   /// object (see `pieces`): to link ahead of it, in this order.
   pub objects: Vec<std::path::PathBuf>,
@@ -151,6 +154,11 @@ pub struct LlvmGenerator<'tycheck> {
   opt_level: crate::OptLevel,
   /// Where compiled functions are kept (see `with_function_cache`).
   function_cache: Option<std::path::PathBuf>,
+  /// Write DWARF line tables, with the sources that aren't files written to this
+  /// directory (see `with_debug_info`).
+  debug_info: Option<std::path::PathBuf>,
+  /// The source files places are in, as they're met (see `place_of`).
+  debug_files: RefCell<debug::Files>,
 }
 
 impl<'tycheck> CodeGenerator for LlvmGenerator<'tycheck> {
@@ -191,7 +199,43 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       address_sanitizer: false,
       opt_level: crate::OptLevel::Full,
       function_cache: None,
+      debug_info: None,
+      debug_files: RefCell::new(debug::Files::default()),
     }
+  }
+
+  /// Write DWARF line tables into the object file: where each function and each piece of
+  /// it is written, for debuggers, profilers and backtraces (see `debug`). The standard
+  /// library's modules and the prelude aren't files of their own: their text is written to
+  /// `sources` (as `std/json.ds` and `prelude.ds`) for debuggers to show. Off by default.
+  pub fn with_debug_info(mut self, sources: Option<std::path::PathBuf>) -> Self {
+    self.debug_info = sources;
+    self
+  }
+
+  /// Where the expression `idx` is written, when debug info is being written and it's
+  /// written somewhere.
+  pub(crate) fn place_of(&self, idx: &tycheck::typed_db::TypedDatabaseIdx) -> Option<mir::Place> {
+    self.debug_info.as_ref()?;
+    let (file, span) = self.tycheck.written_at(idx)?;
+    self
+      .debug_files
+      .borrow_mut()
+      .place(self.tycheck, file, usize::from(span.start()))
+  }
+
+  /// The paths of the source files places are in, by their number, writing out those that
+  /// aren't files (empty unless debug info is being written).
+  pub(crate) fn debug_file_paths(&self) -> Result<Vec<std::path::PathBuf>, String> {
+    match &self.debug_info {
+      Some(sources) => self.debug_files.borrow().paths(sources),
+      None => Ok(Vec::new()),
+    }
+  }
+
+  /// The number of the program's own file among them, if it has code.
+  pub(crate) fn debug_program_file(&self) -> Option<u32> {
+    self.debug_files.borrow().program()
   }
 
   /// How much LLVM optimizes the program before compiling it to an object file:
@@ -325,13 +369,16 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
 
   /// The module whose text is `ir` compiled a function at a time, those not in the function
   /// cache yet: the functions' objects, with the rest in `obj_path`. `None` without a
-  /// cache, for an optimized build, or when the module can't be cut: it's then compiled
-  /// whole.
+  /// cache, for an optimized build or one with debug info (whose functions share their
+  /// metadata), or when the module can't be cut: it's then compiled whole.
   fn pieces(&self, ir: &str, obj_path: &Path) -> Result<Option<Vec<std::path::PathBuf>>, String> {
     let Some(cache) = self.function_cache.as_deref() else {
       return Ok(None);
     };
-    if self.opt_level != crate::OptLevel::None || self.address_sanitizer {
+    if self.opt_level != crate::OptLevel::None
+      || self.address_sanitizer
+      || self.debug_info.is_some()
+    {
       return Ok(None);
     }
     let Some(pieces) = pieces::cut(ir) else {
@@ -363,6 +410,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     };
     Ok(Needs {
       objects,
+      debug_info: self.debug_info.is_some(),
       tls: [mir::NetOp::ConnectTls, mir::NetOp::Secure]
         .iter()
         .any(|op| module::uses(&module, &format!("ds_net_{}", op.name()))),

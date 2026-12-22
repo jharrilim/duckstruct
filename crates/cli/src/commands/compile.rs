@@ -6,8 +6,9 @@ use compile::manifest::Profile;
 use compile::{Compiler, TargetLang};
 
 /// Run the compile command. Compiles the file or project at the given path for `profile`,
-/// printing any failure's diagnostics to stderr. Returns whether the compile succeeded.
-pub fn run(path: PathBuf, profile: Profile) -> bool {
+/// printing any failure's diagnostics to stderr, with debug info if `debug` (or the profile
+/// says so). Returns whether the compile succeeded.
+pub fn run(path: PathBuf, profile: Profile, debug: bool) -> bool {
   let result = match compile::resolve_entry_and_project_root(&path) {
     Ok((entry_path, project_root)) => {
       let target = match &project_root {
@@ -19,6 +20,7 @@ pub fn run(path: PathBuf, profile: Profile) -> bool {
         .exiting_after(true)
         .reusing_builds()
         .with_profile(profile)
+        .with_debug(debug)
         .compile_file(entry_path, project_root, target)
     }
     Err(err) => Err(err),

@@ -45,6 +45,20 @@ pub(crate) struct Program {
   pub(crate) c_functions: HashMap<String, (Vec<hir::CType>, hir::CType)>,
   /// The functions C calls by their names (`export f`): kept, and not made the module's own.
   pub(crate) exported: std::collections::HashSet<String>,
+  /// The source files [`Place`]s are in, by number: empty unless debug info is being
+  /// written.
+  pub(crate) files: Vec<std::path::PathBuf>,
+  /// Which of them is the program's own.
+  pub(crate) main_file: Option<u32>,
+}
+
+/// Where code is written, for debug info: a file (its number in [`Program::files`]), and a
+/// line and column, counted from 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Place {
+  pub(crate) file: u32,
+  pub(crate) line: u32,
+  pub(crate) column: u32,
 }
 
 impl Program {
@@ -123,6 +137,8 @@ pub(crate) struct Function {
   /// An async function version, emitted as an LLVM coroutine (see `llvm::tasks`): calling
   /// it starts it and gives its task, and `Op::Await` suspends it.
   pub(crate) coroutine: bool,
+  /// Where its body is written, when debug info is being written.
+  pub(crate) at: Option<Place>,
 }
 
 impl Function {
@@ -817,6 +833,9 @@ impl ThreadOp {
 pub(crate) struct Inst {
   pub(crate) dest: Option<Var>,
   pub(crate) op: Op,
+  /// Where the code it's lowered from is written, when debug info is being written. One
+  /// without a place (as the reference counting inserted later) is at the place before it.
+  pub(crate) at: Option<Place>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

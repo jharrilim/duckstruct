@@ -462,6 +462,8 @@ fn lower_with<'g>(
     source_names: lowerer.source_names,
     c_functions: lowerer.c_functions,
     exported: lowerer.exported,
+    files: generator.debug_file_paths()?,
+    main_file: generator.debug_program_file(),
   })
 }
 
@@ -974,6 +976,7 @@ impl Lowerer<'_, '_> {
   ) -> Result<Function, String> {
     // The return kind is filled in once the body's is known.
     let mut b = FunctionBuilder::new(llvm_name, declared.unwrap_or(Kind::Number));
+    b.set_function_place(self.generator.place_of(&def.body));
     if coroutine {
       b.set_coroutine();
     }
@@ -1967,6 +1970,19 @@ impl Lowerer<'_, '_> {
 
   /// Lower `idx` in the current block, returning the variable holding its value.
   fn expr(
+    &mut self,
+    b: &mut FunctionBuilder,
+    idx: &TypedDatabaseIdx,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    // What it's lowered to is where it's written.
+    let outer = b.set_place(self.generator.place_of(idx));
+    let v = self.expr_placed(b, idx, scope);
+    b.restore_place(outer);
+    v
+  }
+
+  fn expr_placed(
     &mut self,
     b: &mut FunctionBuilder,
     idx: &TypedDatabaseIdx,
