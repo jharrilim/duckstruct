@@ -519,6 +519,40 @@ pub(crate) fn cast_type(p: &mut Parser) -> Option<CompletedMarker> {
   type_atom(p)
 }
 
+/// `f(Type, ...): Type`, from its `f`, completed in `m`.
+fn function_type(p: &mut Parser, m: Marker) -> CompletedMarker {
+  p.bump();
+  if p.at(TokenKind::LeftParenthesis) {
+    p.bump();
+    loop {
+      match p.peek() {
+        Some(TokenKind::RightParenthesis) => {
+          p.bump();
+          break;
+        }
+        Some(TokenKind::Comma) => p.bump(),
+        None => {
+          p.expected(TokenKind::RightParenthesis);
+          break;
+        }
+        _ => {
+          if !list_item_progressed(p, TokenKind::RightParenthesis, |p| {
+            type_expr(p);
+          }) {
+            break;
+          }
+        }
+      }
+    }
+  } else {
+    p.expected(TokenKind::LeftParenthesis);
+  }
+  if p.at(TokenKind::Colon) {
+    type_annotation(p);
+  }
+  m.complete(p, SyntaxKind::FunctionType)
+}
+
 /// One type: `number`, `shapes::Point`, `[Type]`, `{ x: Type, ... }`, `f(Type, ...): Type`
 /// or `(Type)`.
 fn type_atom(p: &mut Parser) -> Option<CompletedMarker> {
@@ -549,6 +583,13 @@ fn type_atom(p: &mut Parser) -> Option<CompletedMarker> {
           SyntaxKind::ParenType
         },
       ))
+    }
+    // `extern f(Type, ...): Type`: a C function pointer, for a C function's parameter. The
+    // `extern` is the function type's first token.
+    Some(TokenKind::Identifier) if p.source.at_extern_function_type() => {
+      let m = p.start();
+      p.bump();
+      Some(function_type(p, m))
     }
     Some(TokenKind::Identifier) => {
       let m = p.start();
@@ -643,36 +684,7 @@ fn type_atom(p: &mut Parser) -> Option<CompletedMarker> {
     }
     Some(TokenKind::Function) => {
       let m = p.start();
-      p.bump();
-      if p.at(TokenKind::LeftParenthesis) {
-        p.bump();
-        loop {
-          match p.peek() {
-            Some(TokenKind::RightParenthesis) => {
-              p.bump();
-              break;
-            }
-            Some(TokenKind::Comma) => p.bump(),
-            None => {
-              p.expected(TokenKind::RightParenthesis);
-              break;
-            }
-            _ => {
-              if !list_item_progressed(p, TokenKind::RightParenthesis, |p| {
-                type_expr(p);
-              }) {
-                break;
-              }
-            }
-          }
-        }
-      } else {
-        p.expected(TokenKind::LeftParenthesis);
-      }
-      if p.at(TokenKind::Colon) {
-        type_annotation(p);
-      }
-      Some(m.complete(p, SyntaxKind::FunctionType))
+      Some(function_type(p, m))
     }
     _ => {
       p.error_expected_one_of(&[

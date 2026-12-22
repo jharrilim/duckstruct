@@ -519,6 +519,33 @@ pub enum CType {
   Struct,
   /// A `Buffer<T>` going in: a pointer to its elements, which C may write.
   Buffer,
+  /// A Duckstruct function going in as a C function pointer (`extern f(...)`), whose
+  /// signature is the HIR database's callback of this number (`Database::callback`).
+  Callback(u32),
+  /// `context`: the pointer to a callback's captures, which C hands back to it. The caller
+  /// doesn't give it.
+  Context,
+}
+
+/// What C calls a callback with, and what it gives back (docs/design/ffi.md, phase 3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CallbackSig {
+  /// Its parameters, as C gives them: `CType::Context` for the one that's its captures.
+  pub params: Vec<CType>,
+  /// Their types, as written (`context`'s too).
+  pub param_types: Vec<crate::ty::TypeExpr>,
+  /// What it gives C: `CType::Nothing` for `void`.
+  pub ret: CType,
+  pub ret_type: Option<crate::ty::TypeExpr>,
+  /// C keeps it after the call (`keep`): its captures are kept until the program ends.
+  pub keep: bool,
+}
+
+impl CallbackSig {
+  /// Whether C hands it its captures, so it can have some.
+  pub fn has_context(&self) -> bool {
+    self.params.contains(&CType::Context)
+  }
 }
 
 /// How a field of a `struct` of an `extern` block is laid out.

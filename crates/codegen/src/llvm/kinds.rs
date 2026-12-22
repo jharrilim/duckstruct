@@ -543,6 +543,22 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     inner.map(|_| Kind::Boxed(id))
   }
 
+  /// The kind of a box holding a value of `kind` (a callback's captures, for C to hand
+  /// back): one for each kind.
+  pub(crate) fn value_box(&self, kind: Kind) -> Kind {
+    let key = format!("value:{}", self.code(kind));
+    if let Some(id) = self.boxes.borrow().iter().position(|(k, _)| *k == key) {
+      return Kind::Boxed(id);
+    }
+    let id = {
+      let mut boxes = self.boxes.borrow_mut();
+      boxes.push((key.clone(), Some(Some(kind))));
+      boxes.len() - 1
+    };
+    self.name_kind(Kind::Boxed(id), &key);
+    Kind::Boxed(id)
+  }
+
   /// The kind of the value in box `id`: an object.
   pub(crate) fn box_inner(&self, id: usize) -> Kind {
     self.boxes.borrow()[id]

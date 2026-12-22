@@ -40,6 +40,9 @@ pub(crate) struct Program {
   /// The name each function version has in the source, by LLVM name, for backtraces:
   /// `area` for `f_area__o0`. Absent for what the program has no name for.
   pub(crate) source_names: HashMap<String, String>,
+  /// The functions C calls (callbacks' trampolines), by LLVM name, with the C types of
+  /// their parameters and result: C widens a narrow one as its calling convention says.
+  pub(crate) c_functions: HashMap<String, (Vec<hir::CType>, hir::CType)>,
 }
 
 impl Program {
@@ -991,6 +994,15 @@ pub(crate) enum Op {
   ForeignLoad(Var, hir::CType),
   /// The same 64 bits as another kind: an address (`Int`) as a `u64`, or back.
   SameBits(Var),
+  /// The address of the function `name` (a callback's trampoline), as an `Int`, for C to
+  /// call.
+  CallbackAddress(String),
+  /// The function value in the box at the address `Var` (an `Int`, the `context` C handed
+  /// back), read out: the box is the C call's that gave it, or kept.
+  CallbackContext(Var, usize),
+  /// A box of a callback's captures that C keeps: counted once more, and released when
+  /// the program ends, after its last use.
+  KeepCallback(Var),
   /// Memory of the function's own for a value C lays out, `size` bytes aligned to `align`,
   /// set to zero here: its address, an `Int`. A struct given to C, or one C fills.
   CMemory {
@@ -1141,6 +1153,7 @@ impl Op {
       Op::Number(_)
       | Op::ForeignSlot(_)
       | Op::CMemory { .. }
+      | Op::CallbackAddress(_)
       | Op::NumConst(_)
       | Op::Bool(_)
       | Op::Str(_)
@@ -1184,6 +1197,8 @@ impl Op {
       | Op::CLoad(v, _, _)
       | Op::CArrayOut(v, _, _, _)
       | Op::SameBits(v)
+      | Op::CallbackContext(v, _)
+      | Op::KeepCallback(v)
       | Op::IsNull(v)
       | Op::FileErrorKind { path: v, .. } => vec![*v],
       Op::Arith(_, a, b)

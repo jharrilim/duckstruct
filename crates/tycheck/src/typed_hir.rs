@@ -644,7 +644,7 @@ pub struct FunctionDef {
 pub struct ForeignArg {
   /// The parameter's name.
   pub name: String,
-  /// What's given: none for an `out`.
+  /// What's given: none for an `out` or a `context`.
   pub value: Option<TypedDatabaseIdx>,
   pub c: hir::CType,
   pub mode: hir::ForeignMode,

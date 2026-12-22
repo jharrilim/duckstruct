@@ -328,18 +328,23 @@ impl TyCheck {
           .map(|(name, t)| (name.clone(), self.resolve_type(t, module_map)))
           .collect(),
       )),
-      TypeExpr::Function { params, ret } => Ty::Function {
-        params: params
-          .iter()
-          .map(|t| self.resolve_type(t, module_map))
-          .collect(),
-        ret: Some(Box::new(
-          ret
-            .as_ref()
+      // (A C function pointer's, outside a C function's parameters, was reported where it's
+      // written: its parameters but `context`.)
+      TypeExpr::Function { params, ret } | TypeExpr::CFunction { params, ret, .. } => {
+        Ty::Function {
+          params: params
+            .iter()
+            .filter(|t| !t.is_context())
             .map(|t| self.resolve_type(t, module_map))
-            .unwrap_or(Ty::Generic),
-        )),
-      },
+            .collect(),
+          ret: Some(Box::new(
+            ret
+              .as_ref()
+              .map(|t| self.resolve_type(t, module_map))
+              .unwrap_or(Ty::Generic),
+          )),
+        }
+      }
     }
   }
 

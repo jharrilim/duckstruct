@@ -60,10 +60,17 @@ impl<'l, 'input> Source<'l, 'input> {
     self.word_before_at(0, "type", TokenKind::Identifier)
   }
 
-  /// Whether `out` or `take` is here before a C function's parameter's type, on one line.
+  /// Whether `out`, `take` or `keep` is here before a C function's parameter's type, on one
+  /// line.
   pub(crate) fn at_extern_mode(&self) -> bool {
     self.word_before_at(0, "out", TokenKind::Identifier)
       || self.word_before_at(0, "take", TokenKind::Identifier)
+      || self.word_before_at(0, "keep", TokenKind::Identifier)
+  }
+
+  /// Whether `extern f` is here, on one line, in a type: a C function pointer's type.
+  pub(crate) fn at_extern_function_type(&self) -> bool {
+    self.word_before_at(0, "extern", TokenKind::Function)
   }
 
   /// Whether `unsafe {` is here, on one line. Anywhere else `unsafe` is a name.

@@ -53,6 +53,7 @@ enum_in_option_field: live=0 allocations=57 bytes=1746
 enums: live=0 allocations=8 bytes=361
 enums_recursive: live=0 allocations=2 bytes=96
 equality: live=0 allocations=22 bytes=879
+ffi_callbacks: live=0 allocations=104 bytes=6674
 ffi_handles: live=0 allocations=104 bytes=6302
 ffi_libc: live=0 allocations=214 bytes=13065
 ffi_structs: live=0 allocations=96 bytes=4752

@@ -680,6 +680,30 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_c_function_pointer_types() {
+    let code =
+      "extern \"c\" {\n  f on_ring(listener: keep extern f(context, i32), data: context)\n}";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn extern_and_keep_are_names_elsewhere_in_types() {
+    for code in [
+      "let keep = 1\nprint(keep)",
+      "f g(keep: i32) = keep",
+      "let extern = f(x) = x",
+    ] {
+      assert!(
+        parse(code).errors.is_empty(),
+        "{}: {:?}",
+        code,
+        parse(code).errors
+      );
+    }
+  }
+
+  #[test]
   fn parse_unsafe_block() {
     let code = "let text = unsafe { p.text() }";
     assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);

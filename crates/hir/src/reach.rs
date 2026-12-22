@@ -330,8 +330,11 @@ fn type_refs<'a>(ty: &'a TypeExpr, out: &mut Vec<&'a str>) {
     TypeExpr::Array(t) => type_refs(t, out),
     TypeExpr::Tuple(elements) => elements.iter().for_each(|t| type_refs(t, out)),
     TypeExpr::Shape(fields) => fields.iter().for_each(|(_, t)| type_refs(t, out)),
-    TypeExpr::Function { params, ret } => {
-      params.iter().for_each(|t| type_refs(t, out));
+    TypeExpr::Function { params, ret } | TypeExpr::CFunction { params, ret, .. } => {
+      params
+        .iter()
+        .filter(|t| !t.is_context())
+        .for_each(|t| type_refs(t, out));
       if let Some(r) = ret {
         type_refs(r, out);
       }

@@ -73,6 +73,9 @@ pub struct Database {
   foreign_types: data_structures::FxHashSet<String>,
   /// The same for their `struct`s, which C lays out.
   foreign_structs: data_structures::FxHashSet<String>,
+  /// The signatures of the C function pointers (`extern f(...)`) the `extern` blocks take,
+  /// numbered by `CType::Callback`.
+  callbacks: Vec<crate::expr::CallbackSig>,
   /// It has an `extern` block: the prelude's part for them (`Ptr`) is added.
   pub(crate) has_extern: bool,
   /// The prelude is being lowered: its `extern` block may use the runtime's functions.
@@ -2263,6 +2266,33 @@ impl Database {
         _ => {}
       }
     }
+    // A C function pointer's type (`extern f(...)`) is a C function's parameter's alone.
+    for node in root.syntax().descendants() {
+      if node.kind() != syntax::SyntaxKind::FunctionType {
+        continue;
+      }
+      let Some(ast::ty::TypeExpr::Function(function)) = ast::ty::TypeExpr::cast(node.clone())
+      else {
+        continue;
+      };
+      if !function.is_extern() {
+        continue;
+      }
+      let parameter = node
+        .parent()
+        .filter(|p| p.kind() == syntax::SyntaxKind::TypeAnnotation)
+        .and_then(|p| p.parent())
+        .filter(|l| l.kind() == syntax::SyntaxKind::ArgumentList)
+        .and_then(|l| l.parent())
+        .is_some_and(|f| f.kind() == syntax::SyntaxKind::ExternFunction);
+      if !parameter {
+        self.foreign_problems.push(ForeignProblem {
+          span: function.span(),
+          message: "a C function pointer's type is only for a C function's parameter".to_string(),
+          label: "`extern f(...)`, which C calls back".to_string(),
+        });
+      }
+    }
     // A fixed length (`[u8; 16]`) is a C struct's field's alone.
     for node in root.syntax().descendants() {
       if node.kind() != syntax::SyntaxKind::ArrayType {
@@ -2568,13 +2598,16 @@ impl Database {
     let mut ok = true;
     let mut foreign = Vec::new();
     let (mut own_params, mut own_types) = (Vec::new(), Vec::new());
+    let mut contexts = Vec::new();
     for (i, (param, ty)) in params.iter().zip(&param_types).enumerate() {
       let written = modes.get(i).cloned().flatten();
       let mode = match &written {
         None => ForeignMode::In,
         Some((word, _)) if word == "out" => ForeignMode::Out,
+        Some((word, _)) if word == "keep" => ForeignMode::In,
         Some(_) => ForeignMode::Take,
       };
+      let keep = written.as_ref().is_some_and(|(word, _)| word == "keep");
       let Some(ty) = ty else {
         ok = false;
         self.foreign_problems.push(ForeignProblem {
@@ -2587,6 +2620,76 @@ impl Database {
         });
         continue;
       };
+      let is_callback = matches!(ty, TypeExpr::CFunction { .. });
+      // A mode that isn't for what it's on.
+      let misplaced = match &written {
+        Some((word, span)) if word == "keep" && !is_callback => Some((
+          *span,
+          format!(
+            "`keep` on parameter `{}` of `{}`, which isn't a C function pointer",
+            param, name
+          ),
+          "`keep` is for an `extern f(...)` that C holds on to after the call",
+        )),
+        Some((word, span)) if word != "keep" && (is_callback || ty.is_context()) => Some((
+          *span,
+          format!("`{}` on parameter `{}` of `{}`", word, param, name),
+          if is_callback {
+            "a C function pointer is given, not taken or filled in"
+          } else {
+            "`context` is given by Duckstruct, not taken or filled in"
+          },
+        )),
+        Some((word, span)) if word == "keep" && ty.is_context() => Some((
+          *span,
+          format!("`keep` on parameter `{}` of `{}`", param, name),
+          "`keep` goes on the `extern f(...)` that takes the `context`",
+        )),
+        _ => None,
+      };
+      if let Some((span, message, label)) = misplaced {
+        ok = false;
+        self.foreign_problems.push(ForeignProblem {
+          span,
+          message,
+          label: label.to_string(),
+        });
+        continue;
+      }
+      // The pointer C hands back to a callback: Duckstruct gives it, not the caller.
+      if ty.is_context() {
+        contexts.push(ty.span().unwrap_or(item.span()));
+        foreign.push(ForeignParam {
+          name: param.clone(),
+          c: CType::Context,
+          mode,
+          ty: ty.clone(),
+        });
+        continue;
+      }
+      if is_callback {
+        match self.callback_sig(ty, keep, param, &name) {
+          Ok(index) => {
+            own_params.push(param.clone());
+            own_types.push(ty.c_function_as_function());
+            foreign.push(ForeignParam {
+              name: param.clone(),
+              c: CType::Callback(index),
+              mode,
+              ty: ty.clone(),
+            });
+          }
+          Err((span, message, label)) => {
+            ok = false;
+            self.foreign_problems.push(ForeignProblem {
+              span,
+              message,
+              label,
+            });
+          }
+        }
+        continue;
+      }
       let c = match CType::of(
         ty,
         mode != ForeignMode::Out,
@@ -2660,6 +2763,51 @@ impl Database {
         mode,
         ty: ty.clone(),
       });
+    }
+    // A `context` is for one callback that takes it, and one that takes it needs one.
+    let taking: Vec<&ForeignParam> = foreign
+      .iter()
+      .filter(|p| matches!(p.c, CType::Callback(i) if self.callbacks[i as usize].has_context()))
+      .collect();
+    let problem = match (contexts.as_slice(), taking.as_slice()) {
+      ([_, second, ..], _) => Some((
+        *second,
+        format!("`{}` has two `context` parameters", name),
+        "C hands one callback back its captures: one `context` is for it",
+      )),
+      ([_], [_, second, ..]) => Some((
+        second.ty.span().unwrap_or(item.span()),
+        format!(
+          "`{}` has two C function pointers taking its one `context`",
+          name
+        ),
+        "a `context` is one callback's captures",
+      )),
+      ([at], []) => Some((
+        *at,
+        format!(
+          "`{}` has a `context` that no C function pointer of it takes",
+          name
+        ),
+        "a `context` is for an `extern f(..., context)` parameter's captures",
+      )),
+      ([], [callback, ..]) => Some((
+        callback.ty.span().unwrap_or(item.span()),
+        format!(
+          "parameter `{}` of `{}` takes a `context` the function doesn't",
+          callback.name, name
+        ),
+        "the C function needs a `context` parameter too, for C to hand back",
+      )),
+      _ => None,
+    };
+    if let Some((span, message, label)) = problem {
+      self.foreign_problems.push(ForeignProblem {
+        span,
+        message,
+        label: label.to_string(),
+      });
+      return None;
     }
     let symbol = match item.symbol() {
       None => name.clone(),
@@ -2750,6 +2898,121 @@ impl Database {
       value,
       pub_vis: false,
     })
+  }
+
+  /// The signature of `ty`, an `extern f(...)` type of parameter `param` of the C function
+  /// `function`, registered for `CType::Callback`; or where and what's wrong with it.
+  fn callback_sig(
+    &mut self,
+    ty: &TypeExpr,
+    keep: bool,
+    param: &str,
+    function: &str,
+  ) -> Result<u32, (TextRange, String, String)> {
+    let TypeExpr::CFunction { params, ret, span } = ty else {
+      return Err((
+        ty.span().unwrap_or_default(),
+        format!(
+          "parameter `{}` of `{}` isn't a C function pointer",
+          param, function
+        ),
+        "not an `extern f(...)`".to_string(),
+      ));
+    };
+    let mut cs = Vec::with_capacity(params.len());
+    for p in params {
+      if p.is_context() {
+        if cs.contains(&CType::Context) {
+          return Err((
+            p.span().unwrap_or(*span),
+            format!("the C function pointer `{}` takes two `context`s", param),
+            "C hands a callback back one".to_string(),
+          ));
+        }
+        cs.push(CType::Context);
+        continue;
+      }
+      let at = p.span().unwrap_or(*span);
+      match CType::of(p, false, &self.foreign_types, &self.foreign_structs) {
+        Ok(
+          c @ (CType::Num(_)
+          | CType::Bool
+          | CType::Text
+          | CType::OptionalText
+          | CType::Ptr
+          | CType::OptionalPtr
+          | CType::Struct),
+        ) => cs.push(c),
+        Ok(CType::Handle | CType::OptionalHandle) => {
+          return Err((
+            at,
+            format!(
+              "the C function pointer `{}` is given a handle, which C would give again",
+              param
+            ),
+            "take a `Ptr` to the `type` instead: the handle C gave first is the one to use"
+              .to_string(),
+          ))
+        }
+        Ok(_) => {
+          return Err((
+            at,
+            format!("C can't give the callback `{}` this", param),
+            "a callback is given numbers, `boolean`s, `string`s, `Ptr`s and C structs".to_string(),
+          ))
+        }
+        Err(why) => {
+          return Err((
+            at,
+            format!("C can't give the callback `{}` this: {}", param, why),
+            "not a C type".to_string(),
+          ))
+        }
+      }
+    }
+    let ret_c = match ret {
+      None => CType::Nothing,
+      Some(t) => {
+        let at = t.span().unwrap_or(*span);
+        match CType::of(t, true, &self.foreign_types, &self.foreign_structs) {
+          Ok(c @ (CType::Num(_) | CType::Bool | CType::Ptr | CType::OptionalPtr)) => c,
+          Ok(CType::Str) => {
+            return Err((
+              at,
+              format!("the callback `{}` would give C a `string`", param),
+              "it'd be gone when the callback returns: give a `Ptr<u8>` that C frees".to_string(),
+            ))
+          }
+          Ok(_) => {
+            return Err((
+              at,
+              format!("the callback `{}` can't give C this", param),
+              "a callback gives a number, a `boolean` or a `Ptr`".to_string(),
+            ))
+          }
+          Err(why) => {
+            return Err((
+              at,
+              format!("the callback `{}` can't give C this: {}", param, why),
+              "not a C type".to_string(),
+            ))
+          }
+        }
+      }
+    };
+    self.callbacks.push(crate::expr::CallbackSig {
+      params: cs,
+      param_types: params.clone(),
+      ret: ret_c,
+      ret_type: ret.as_deref().cloned(),
+      keep,
+    });
+    Ok((self.callbacks.len() - 1) as u32)
+  }
+
+  /// The signature of the C function pointer `CType::Callback(index)` is.
+  pub fn callback(&self, index: u32) -> &crate::expr::CallbackSig {
+    &self.callbacks[index as usize]
   }
 
   /// `body`, as the body of a function declared to return `ret`.

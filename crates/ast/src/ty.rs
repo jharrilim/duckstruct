@@ -198,6 +198,18 @@ impl ShapeType {
 pub struct FunctionType(SyntaxNode);
 
 impl FunctionType {
+  /// Whether it's `extern f(...)`: a C function pointer.
+  pub fn is_extern(&self) -> bool {
+    self
+      .0
+      .first_token()
+      .is_some_and(|t| t.kind() == SyntaxKind::Identifier && t.text() == "extern")
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+
   pub fn params(&self) -> impl Iterator<Item = TypeExpr> + '_ {
     self.0.children().filter_map(TypeExpr::cast)
   }

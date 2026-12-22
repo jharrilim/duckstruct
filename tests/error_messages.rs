@@ -622,6 +622,35 @@ const MISTAKES: &[(&str, &str)] = &[
     "a `Buffer` C gives",
     "extern \"c\" {\n  f make(): Buffer<u8>\n}",
   ),
+  // Callbacks: C calling Duckstruct (docs/design/ffi.md, phase 3).
+  (
+    "`keep` on what isn't a C function pointer",
+    "extern \"c\" {\n  f watch(n: keep i32)\n}",
+  ),
+  (
+    "`out` on a C function pointer",
+    "extern \"c\" {\n  f watch(listener: out extern f(i32))\n}",
+  ),
+  (
+    "a `context` no callback takes",
+    "extern \"c\" {\n  f watch(listener: extern f(i32), data: context)\n}",
+  ),
+  (
+    "a callback taking a `context` its function doesn't have",
+    "extern \"c\" {\n  f watch(listener: extern f(context, i32))\n}",
+  ),
+  (
+    "a callback giving C a string",
+    "extern \"c\" {\n  f name_with(namer: extern f(i32): string)\n}",
+  ),
+  (
+    "a callback given a handle",
+    "extern \"c\" {\n  type File\n  f each_file(visit: extern f(File))\n}",
+  ),
+  (
+    "a C function pointer's type outside a C function's parameter",
+    "let callback: extern f(i32) = f(n: i32) = print(n)",
+  ),
 ];
 
 fn render(code: &str) -> String {

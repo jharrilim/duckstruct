@@ -301,6 +301,7 @@ fn run_program_reporting(source: &str, memory_report: bool) -> (String, String) 
       (n.maps, "map.c", super::maps::RUNTIME_C),
       (n.sort, "sort.c", super::sort::RUNTIME_C),
       (n.backtrace, "backtrace.c", super::backtrace::RUNTIME_C),
+      (n.ffi, "ffi.c", super::ffi::RUNTIME_C),
     ]
   });
   for (_, name, source) in runtimes.into_iter().flatten().filter(|(used, ..)| *used) {
@@ -1295,4 +1296,31 @@ fn llvm_functions_are_compiled_once() {
   assert_eq!(changed.len(), first.len());
   let new: Vec<_> = changed.iter().filter(|p| !first.contains(p)).collect();
   assert_eq!(new.len(), 1, "{:?}", new);
+}
+
+/// A callback's captures, boxed for the `context` C hands back, are freed after the call
+/// they're lent to; kept ones (`keep`) when the program ends. glibc's `qsort_r` takes the
+/// context last (macOS's takes it first).
+#[cfg(target_os = "linux")]
+#[test]
+fn callbacks_captures_are_released() {
+  let source = r#"
+extern "c" {
+  f qsort_r(base: Buffer<i32>, count: u64, size: u64, compare: extern f(Ptr<i32>, Ptr<i32>, context): i32, data: context)
+}
+extern "c" {
+  f kept_sort(base: Buffer<i32>, count: u64, size: u64, compare: keep extern f(Ptr<i32>, Ptr<i32>, context): i32, data: context) = "qsort_r"
+}
+f sort(values: Buffer<i32>, label: string, sign: i32, keeping: boolean) {
+  let compare = f(a: Ptr<i32>, b: Ptr<i32>) = if label.length() > 0 { sign * unsafe { a.read() - b.read() } } else { 0i32 }
+  if keeping { kept_sort(values, values.length() as u64, 4, compare) } else { qsort_r(values, values.length() as u64, 4, compare) }
+}
+let values = Buffer::filled(0i32, 4)
+for (i, v) in [3, 1, 4, 2].enumerate() { values.set(i as i64, v) }
+sort(values, "up" + "!", 1, false)
+print(values.to_array())
+sort(values, "down" + "!", -1, true)
+print(values.to_array())
+"#;
+  assert_eq!(run_program(source), "[1, 2, 3, 4]\n[4, 3, 2, 1]\n");
 }

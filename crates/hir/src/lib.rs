@@ -2,7 +2,9 @@ pub use db::{
   own_trait_type, Database, DefaultOf, DefaultProblem, ForeignProblem, Tests, TypeFunctionProblem,
   CONVERSIONS,
 };
-pub use expr::{BinaryOp, CField, CType, Expr, ForeignMode, ForeignParam, Piece, UnaryOp};
+pub use expr::{
+  BinaryOp, CField, CType, CallbackSig, Expr, ForeignMode, ForeignParam, Piece, UnaryOp,
+};
 pub use stmt::Stmt;
 
 pub mod asserts;
