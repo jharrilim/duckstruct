@@ -333,6 +333,13 @@ Duckstruct.Lib.Values =
         });
     }
 
+    // The elements of `xs` in that order.
+    function sorted(xs, descending) {
+      return order(xs, descending).map(function (i) {
+        return xs[i];
+      });
+    }
+
     // How key `a` goes with `b`, `way` being 1, or -1 for the other way round: a tuple's or
     // an array's part by part, the first that differs deciding, and one that runs out first
     // being less. NaN goes after any number either way.
@@ -486,6 +493,7 @@ Duckstruct.Lib.Values =
       finished: finished,
       compare: compare,
       order: order,
+      sorted: sorted,
       declare: declare,
       text: text,
       json: json,

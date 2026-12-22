@@ -2137,6 +2137,36 @@ impl Lowerer<'_, '_> {
     Ok(b.emit(to, Op::Convert(v)))
   }
 
+  /// The positions of the elements of `xs`, of kind `elem`, in order: an array of numbers.
+  fn array_order(
+    &mut self,
+    b: &mut FunctionBuilder,
+    xs: Var,
+    elem: Option<Kind>,
+    descending: Var,
+  ) -> Result<Var, String> {
+    let order = Kind::Array(self.generator.intern_array(Some(Kind::Number)));
+    match elem {
+      // `[]`: nothing to put in order.
+      None => self.make_array(b, Vec::new()),
+      Some(k) if Self::part_kind(k) == k && (k.is_number() || k == Kind::Str) => {
+        Ok(b.emit(order, Op::ArrayOrder(xs, descending)))
+      }
+      // Floats of another type: put in order as f64s, which hold them all.
+      Some(k) if k.is_number() => {
+        let want = self.generator.intern_array(Some(Kind::Number));
+        let xs = self.convert_array(b, xs, k, want)?;
+        Ok(b.emit(order, Op::ArrayOrder(xs, descending)))
+      }
+      // Keys of more than one part: a tuple's, or an array's.
+      Some(k @ (Kind::Object(_) | Kind::Array(_))) => self.order_by_parts(b, xs, k, descending),
+      Some(other) => Err(format!(
+        "LLVM backend: only numbers or strings can be sorted, not {}",
+        other
+      )),
+    }
+  }
+
   /// `__order` of `keys`, each of kind `key` a tuple or an array of numbers or strings: put
   /// in order part by part, the first that differs deciding, and one that runs out first
   /// being less. That's stable sorts by each part in turn, the last part first, so each is
@@ -2312,24 +2342,22 @@ impl Lowerer<'_, '_> {
     kind: Kind,
     each: &mut dyn FnMut(&mut Self, &mut FunctionBuilder, Var) -> Result<Var, String>,
   ) -> Result<Var, String> {
-    let empty = b.emit(kind, Op::Zero);
+    let made = b.emit(kind, Op::ArrayReserve(n));
     let zero = b.emit(Kind::Int, Op::Int(0));
     let (header, body, exit) = (b.block(), b.block(), b.block());
     let i = b.block_param(header, Kind::Int, Some("i"));
-    let acc = b.block_param(header, kind, None);
-    let done = b.block_param(exit, kind, None);
-    b.jump(header, vec![zero, empty]);
+    b.jump(header, vec![zero]);
     b.switch_to(header);
     let more = b.emit(Kind::Bool, Op::IntLt(i, n));
-    b.branch(more, (body, vec![]), (exit, vec![acc]));
+    b.branch(more, (body, vec![]), (exit, vec![]));
     b.switch_to(body);
     let x = each(self, b, i)?;
-    let next = b.emit(kind, Op::ArrayPush(acc, x));
+    b.emit_void(Op::ArrayInit(made, i, x));
     let one = b.emit(Kind::Int, Op::Int(1));
     let i_next = b.emit(Kind::Int, Op::IntAdd(i, one));
-    b.jump(header, vec![i_next, next]);
+    b.jump(header, vec![i_next]);
     b.switch_to(exit);
-    Ok(done)
+    Ok(made)
   }
 
   /// The length of the longest of the `n` arrays in `keys`, each of kind `key` (0 for none).
@@ -4953,31 +4981,26 @@ impl Lowerer<'_, '_> {
         }
         ("__order", [descending]) => {
           let descending = self.expect_bool(b, descending, scope)?;
-          let order = Kind::Array(self.generator.intern_array(Some(Kind::Number)));
-          match elem {
-            // `[]`: nothing to put in order.
-            None => self.make_array(b, Vec::new()),
-            Some(k) if Self::part_kind(k) == k && (k.is_number() || k == Kind::Str) => {
-              let o = b.emit(order, Op::ArrayOrder(recv, descending));
-              self.checked_number_result(b, o, ty)
+          let o = self.array_order(b, recv, elem, descending)?;
+          self.checked_number_result(b, o, ty)
+        }
+        ("__sorted", [descending]) => {
+          let descending = self.expect_bool(b, descending, scope)?;
+          let kind = b.kind(recv);
+          let sorted = match elem {
+            None => recv,
+            Some(k) if k.is_number() => b.emit(kind, Op::ArraySorted(recv, descending)),
+            Some(k) => {
+              let order = self.array_order(b, recv, elem, descending)?;
+              let n = b.emit(Kind::Int, Op::ArrayLen(recv));
+              self.array_from(b, n, kind, &mut |_, b, i| {
+                let at = b.emit(Kind::Number, Op::ArrayGet(order, i));
+                let at = b.emit(Kind::Int, Op::NumberToInt(at));
+                Ok(b.emit(k, Op::ArrayGet(recv, at)))
+              })?
             }
-            // Floats of another type: put in order as f64s, which hold them all.
-            Some(k) if k.is_number() => {
-              let want = self.generator.intern_array(Some(Kind::Number));
-              let xs = self.convert_array(b, recv, k, want)?;
-              let o = b.emit(order, Op::ArrayOrder(xs, descending));
-              self.checked_number_result(b, o, ty)
-            }
-            // Keys of more than one part: a tuple's, or an array's.
-            Some(k @ (Kind::Object(_) | Kind::Array(_))) => {
-              let o = self.order_by_parts(b, recv, k, descending)?;
-              self.checked_number_result(b, o, ty)
-            }
-            Some(other) => Err(format!(
-              "LLVM backend: only numbers or strings can be sorted, not {}",
-              other
-            )),
-          }
+          };
+          self.checked_number_result(b, sorted, ty)
         }
         ("push", [arg]) => {
           let mut x = self.expr(b, arg, scope)?;

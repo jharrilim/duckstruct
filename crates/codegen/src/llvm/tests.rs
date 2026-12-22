@@ -1188,6 +1188,50 @@ run(30)
   );
 }
 
+/// Elements of each kind sorted, enough that numbers go by a radix sort: under AddressSanitizer
+/// here, and against what's right in the program set (`number_sort.ds`).
+#[test]
+fn llvm_sorts_free_what_they_use() {
+  let out = run_program(
+    r#"
+f run(n: number) {
+  let floats = for i in 0..n { (i * 37 % 101 - 50) / 4 }
+  let small = for i in 0..n { (i * 37 % 101) as u8 }
+  let singles = for i in 0..n { (i * 37 % 101) as f32 / 4 }
+  let texts = for i in 0..n { "t" + i * 37 % 101 }
+  let pairs = for i in 0..n { (i * 37 % 3, "p" + i) }
+  print(floats.sort()[0] + " " + floats.sort(descending=true)[0])
+  print(small.sort()[n - 1] + " " + small.sort(descending=true)[n - 1] + " " + singles.sort()[n - 1])
+  print(texts.sort()[0] + " " + texts.sort(descending=true)[0] + " " + texts[1])
+  let (_, first) = pairs.sort()[0]
+  let (_, last) = pairs.sort_by(f(p) = {
+    let (key, _) = p
+    key
+  }, descending=true)[0]
+  print(first + " " + last)
+  print(floats.slice(0, 0).sort().length() + " " + texts.slice(0, 0).sort().length())
+}
+run(300)
+run(5)
+"#,
+  );
+  assert_eq!(
+    out.lines().collect::<Vec<_>>(),
+    [
+      "-12.5 12.5",
+      "100 0 25",
+      "t0 t99 t37",
+      "p0 p2",
+      "0 0",
+      "-12.5 6",
+      "74 0 18.5",
+      "t0 t74 t37",
+      "p0 p2",
+      "0 0",
+    ]
+  );
+}
+
 /// Keys looked up and then set, in maps something else holds and in ones nothing does. A
 /// shared map with gaps is copied without them, so the key isn't where it was found.
 #[test]

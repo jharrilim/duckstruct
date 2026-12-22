@@ -526,7 +526,7 @@ fn check_kinds(
         }
       }
     }
-    Op::ArrayOrder(a, descending) => {
+    Op::ArrayOrder(a, descending) | Op::ArraySorted(a, descending) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*descending, "a bool", |k| k == Kind::Bool);
     }

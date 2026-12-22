@@ -1,9 +1,12 @@
 // Sorting an array's elements (docs/design/array-methods.md), linked into a program that
-// does: `sort.rs` is the program's side. The elements stay where they are; what's given is
-// their positions in order, equal ones in the order they're in.
+// does: `sort.rs` is the program's side. Numbers alone are sorted themselves (`ds_sorted_...`).
+// For anything else the elements stay where they are, and what's given is their positions in
+// order, equal ones in the order they're in (`ds_sort_...`).
 //
-// A merge sort of pairs, an element and its position, so that the elements are read in turn
-// rather than from all over the array.
+// Numbers go by a radix sort: put in order by their lowest byte, then the next, each time
+// keeping the order there was, so that the highest decides last. Strings, and few numbers, go
+// by a merge sort. Positions are sorted in pairs with their elements, so that those are read
+// in turn rather than from all over the array.
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -11,23 +14,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+// An element's key, and its position. Keys are in the order of their elements.
 typedef struct {
-  double key;
+  uint64_t key;
   int64_t at;
 } Number;
-
-typedef struct {
-  int64_t key;
-  int64_t at;
-} Integer;
 
 typedef struct {
   const char *key;
   int64_t at;
 } Text;
 
-static void *pairs(int64_t n, size_t size) {
-  void *p = malloc((size_t)n * 2 * size);
+static void *room(int64_t n, size_t size) {
+  void *p = malloc((size_t)n * size);
   if (!p) {
     fputs("out of memory\n", stderr);
     exit(1);
@@ -68,7 +67,7 @@ static void *pairs(int64_t n, size_t size) {
   }
 
 #define LESS(a, b) ((a) < (b))
-#define MORE(a, b) ((a) > (b))
+
 // Strings in order as `<` puts them: byte by byte, unsigned, by the length in each one's
 // header (the word before the characters), so a NUL inside one is a byte like any other.
 static int text_order(const char *a, const char *b) {
@@ -81,65 +80,206 @@ static int text_order(const char *a, const char *b) {
 #define TEXT_LESS(a, b) (text_order(a, b) < 0)
 #define TEXT_MORE(a, b) (text_order(a, b) > 0)
 
-MERGE_SORT(numbers_up, Number, LESS)
-MERGE_SORT(numbers_down, Number, MORE)
-MERGE_SORT(integers_up, Integer, LESS)
+MERGE_SORT(merge_numbers, Number, LESS)
 MERGE_SORT(texts_up, Text, TEXT_LESS)
 MERGE_SORT(texts_down, Text, TEXT_MORE)
 
-// The positions of the `n` numbers at `xs` in order, put at `out`. NaN, which has no place
-// among the others, goes last either way.
+// `NAME(xs, n, flip, out, spare)`: the `n` elements at `xs` in the order of their `KEY(x)`s,
+// which are of the unsigned type `UINT`, put at `out`, with `spare` as room for as many. `xs`
+// is only read, unless it's `spare`. A byte that's the same in every key is passed over.
+#define RADIX_SORT(NAME, ITEM, UINT, KEY)                                                      \
+  static void NAME(const ITEM *xs, int64_t n, UINT flip, ITEM *out, ITEM *spare) {             \
+    enum { BYTES = sizeof(UINT) };                                                             \
+    int64_t counts[BYTES][256];                                                                \
+    memset(counts, 0, sizeof counts);                                                          \
+    for (int64_t i = 0; i < n; i++) {                                                          \
+      UINT key = KEY(xs[i]);                                                                   \
+      for (int b = 0; b < BYTES; b++) counts[b][(key >> (8 * b)) & 255]++;                     \
+    }                                                                                          \
+    UINT first = KEY(xs[0]);                                                                   \
+    int passes[BYTES], count = 0;                                                              \
+    for (int b = 0; b < BYTES; b++) {                                                          \
+      if (counts[b][(first >> (8 * b)) & 255] != n) passes[count++] = b;                       \
+    }                                                                                          \
+    const ITEM *from = xs;                                                                     \
+    /* So that the last pass is into `out`, where the first can choose. */                     \
+    ITEM *into = count % 2 == 1 || xs == spare ? out : spare;                                  \
+    for (int p = 0; p < count; p++) {                                                          \
+      int shift = 8 * passes[p];                                                               \
+      int64_t *places = counts[passes[p]], before = 0;                                         \
+      for (int d = 0; d < 256; d++) {                                                          \
+        int64_t here = places[d];                                                              \
+        places[d] = before;                                                                    \
+        before += here;                                                                        \
+      }                                                                                        \
+      for (int64_t i = 0; i < n; i++) {                                                        \
+        ITEM x = from[i];                                                                      \
+        into[places[(KEY(x) >> shift) & 255]++] = x;                                           \
+      }                                                                                        \
+      from = into;                                                                             \
+      into = into == out ? spare : out;                                                        \
+    }                                                                                          \
+    if (from != out) memcpy(out, from, (size_t)n * sizeof(ITEM));                              \
+  }
+
+// `flip` turns an integer's bits into ones in order: the sign's for a signed one, as those
+// below 0 have it, and all of them besides to go the other way.
+#define FLIPPED(x) ((x) ^ flip)
+#define PAIR_KEY(x) ((x).key ^ flip)
+
+RADIX_SORT(radix_pairs, Number, uint64_t, PAIR_KEY)
+
+// A float's bits in the order of the floats: the sign's bit turned round, and every bit of one
+// below 0, which is less the more the rest is. `-0` goes as `0`, which it's equal to.
+static uint64_t float_key(uint64_t bits) {
+  uint64_t sign = UINT64_C(1) << 63;
+  if (bits == sign) bits = 0;
+  return bits & sign ? ~bits : bits | sign;
+}
+#define FLOAT_KEY(x) (float_key(x) ^ flip)
+
+static uint32_t small_float_key(uint32_t bits) {
+  uint32_t sign = UINT32_C(1) << 31;
+  if (bits == sign) bits = 0;
+  return bits & sign ? ~bits : bits | sign;
+}
+#define SMALL_FLOAT_KEY(x) (small_float_key(x) ^ flip)
+
+// `NAME(xs, n, flip, out)`: the same, for elements that are numbers themselves, few or many,
+// and in order already or not.
+#define SORTED(NAME, RADIX, UINT, KEY, FEW)                                                    \
+  RADIX_SORT(RADIX, UINT, UINT, KEY)                                                           \
+  static void NAME(const UINT *xs, int64_t n, UINT flip, UINT *out) {                          \
+    int64_t same = 1;                                                                          \
+    while (same < n && KEY(xs[same - 1]) <= KEY(xs[same])) same++;                             \
+    if (same >= n) {                                                                           \
+      if (n > 0 && xs != out) memcpy(out, xs, (size_t)n * sizeof(UINT));                       \
+    } else if (n <= FEW) {                                                                     \
+      for (int64_t i = 0; i < n; i++) {                                                        \
+        UINT x = xs[i], key = KEY(x);                                                          \
+        int64_t j = i;                                                                         \
+        for (; j > 0 && key < KEY(out[j - 1]); j--) out[j] = out[j - 1];                       \
+        out[j] = x;                                                                            \
+      }                                                                                        \
+    } else {                                                                                   \
+      UINT *spare = room(n, sizeof(UINT));                                                     \
+      if (xs == out) {                                                                         \
+        memcpy(spare, xs, (size_t)n * sizeof(UINT));                                           \
+        xs = spare;                                                                            \
+      }                                                                                        \
+      RADIX(xs, n, flip, out, spare);                                                          \
+      free(spare);                                                                             \
+    }                                                                                          \
+  }
+
+SORTED(sorted_8, radix_8, uint8_t, FLIPPED, 32)
+SORTED(sorted_16, radix_16, uint16_t, FLIPPED, 48)
+SORTED(sorted_32, radix_32, uint32_t, FLIPPED, 64)
+SORTED(sorted_64, radix_64, uint64_t, FLIPPED, 64)
+SORTED(sorted_f32, radix_f32, uint32_t, SMALL_FLOAT_KEY, 64)
+SORTED(sorted_f64, radix_f64, uint64_t, FLOAT_KEY, 64)
+
+// The `n` integers of `bits` bits each, signed or not, at `xs`, in order at `out`.
+void ds_sorted_integers(const void *xs, int32_t bits, int32_t is_signed, int64_t n,
+                        bool descending, void *out) {
+  uint64_t flip = (is_signed ? UINT64_C(1) << (bits - 1) : 0) ^ (descending ? ~UINT64_C(0) : 0);
+  switch (bits) {
+    case 8: sorted_8(xs, n, (uint8_t)flip, out); break;
+    case 16: sorted_16(xs, n, (uint16_t)flip, out); break;
+    case 32: sorted_32(xs, n, (uint32_t)flip, out); break;
+    default: sorted_64(xs, n, flip, out);
+  }
+}
+
+// The same for floats, of 32 or 64 bits. NaN, which has no place among the others, goes last
+// either way.
+#define SORTED_FLOATS(SORT, UINT, INFINITE)                                                    \
+  {                                                                                            \
+    const UINT *from = xs;                                                                     \
+    UINT *into = out;                                                                          \
+    int64_t nans = 0, sorted = 0;                                                              \
+    for (int64_t i = 0; i < n; i++) nans += (from[i] & ((UINT)~(UINT)0 >> 1)) > (INFINITE);    \
+    if (nans > 0) {                                                                            \
+      int64_t last = n - nans;                                                                 \
+      for (int64_t i = 0; i < n; i++) {                                                        \
+        bool nan = (from[i] & ((UINT)~(UINT)0 >> 1)) > (INFINITE);                             \
+        into[nan ? last++ : sorted++] = from[i];                                               \
+      }                                                                                        \
+      from = into;                                                                             \
+    }                                                                                          \
+    SORT(from, n - nans, descending ? (UINT)~(UINT)0 : 0, into);                               \
+  }
+
+void ds_sorted_floats(const void *xs, int32_t bits, int64_t n, bool descending, void *out) {
+  if (bits == 32) SORTED_FLOATS(sorted_f32, uint32_t, UINT32_C(0x7f800000))
+  else SORTED_FLOATS(sorted_f64, uint64_t, UINT64_C(0x7ff0000000000000))
+}
+
+// The most pairs a merge sort is as quick for.
+enum { FEW_PAIRS = 96 };
+
+// The positions of the `n` pairs at `ps`, with room for as many after them, in the order of
+// their keys, put at `out`.
+static void positions(Number *ps, int64_t n, double *out) {
+  int64_t same = 1;
+  while (same < n && ps[same - 1].key <= ps[same].key) same++;
+  Number *done = ps;
+  if (same < n && n <= FEW_PAIRS) {
+    done = merge_numbers(ps, n);
+  } else if (same < n) {
+    done = ps + n;
+    radix_pairs(ps, n, 0, done, ps);
+  }
+  for (int64_t i = 0; i < n; i++) out[i] = (double)done[i].at;
+}
+
+// The positions of the `n` numbers at `xs` in order, put at `out`, NaN's last.
 void ds_sort_numbers(const double *xs, int64_t n, bool descending, double *out) {
   if (n == 0) return;
-  Number *ps = pairs(n, sizeof(Number));
+  Number *ps = room(n, 2 * sizeof(Number));
+  uint64_t flip = descending ? ~UINT64_C(0) : 0;
   int64_t sorted = 0, last = n;
   for (int64_t i = 0; i < n; i++) {
-    if (xs[i] == xs[i]) ps[sorted++] = (Number){xs[i], i};
+    uint64_t bits;
+    memcpy(&bits, &xs[i], sizeof bits);
+    if (xs[i] == xs[i]) ps[sorted++] = (Number){FLOAT_KEY(bits), i};
   }
   for (int64_t i = n - 1; i >= 0; i--) {
     if (xs[i] != xs[i]) out[--last] = (double)i;
   }
-  Number *done = descending ? numbers_down(ps, sorted) : numbers_up(ps, sorted);
-  for (int64_t i = 0; i < sorted; i++) out[i] = (double)done[i].at;
+  positions(ps, sorted, out);
   free(ps);
 }
 
 // The same for integers of `bits` bits each, signed or not, compared as they are: an f64
-// would make some beyond 2^53 equal. Each is made an `int64_t` that goes with the others' as
-// it does with theirs, so that one sort does for every type, either way.
+// would make some beyond 2^53 equal.
 void ds_sort_integers(const void *xs, int32_t bits, int32_t is_signed, int64_t n,
                       bool descending, double *out) {
   if (n == 0) return;
-  Integer *ps = pairs(n, sizeof(Integer));
-// `~x` is less the more `x` is.
-#define KEYS(TYPE, KEY)                                                                        \
+  Number *ps = room(n, 2 * sizeof(Number));
+  // A key is as wide as the integer, so that a radix sort needs no more passes than it has
+  // bytes.
+  uint64_t flip = (is_signed ? UINT64_C(1) << (bits - 1) : 0) ^ (descending ? ~UINT64_C(0) : 0);
+#define KEYS(UINT)                                                                             \
   for (int64_t i = 0; i < n; i++) {                                                            \
-    TYPE x = ((const TYPE *)xs)[i];                                                            \
-    int64_t key = (KEY);                                                                       \
-    ps[i] = (Integer){descending ? ~key : key, i};                                             \
+    ps[i] = (Number){(UINT)(((const UINT *)xs)[i] ^ (UINT)flip), i};                           \
   }                                                                                            \
   break
-  switch (is_signed ? -bits : bits) {
-    case -8: KEYS(int8_t, x);
-    case -16: KEYS(int16_t, x);
-    case -32: KEYS(int32_t, x);
-    case -64: KEYS(int64_t, x);
-    case 8: KEYS(uint8_t, x);
-    case 16: KEYS(uint16_t, x);
-    case 32: KEYS(uint32_t, x);
-    // 0 as the least `int64_t`, and the greatest as the greatest.
-    case 64: KEYS(uint64_t, (int64_t)(x ^ (UINT64_C(1) << 63)));
+  switch (bits) {
+    case 8: KEYS(uint8_t);
+    case 16: KEYS(uint16_t);
+    case 32: KEYS(uint32_t);
+    default: KEYS(uint64_t);
   }
 #undef KEYS
-  Integer *done = integers_up(ps, n);
-  for (int64_t i = 0; i < n; i++) out[i] = (double)done[i].at;
+  positions(ps, n, out);
   free(ps);
 }
 
 // The same for strings, in the order of their bytes, which for UTF-8 is their characters'.
 void ds_sort_texts(const char *const *xs, int64_t n, bool descending, double *out) {
   if (n == 0) return;
-  Text *ps = pairs(n, sizeof(Text));
+  Text *ps = room(n, 2 * sizeof(Text));
   for (int64_t i = 0; i < n; i++) ps[i] = (Text){xs[i], i};
   Text *done = descending ? texts_down(ps, n) : texts_up(ps, n);
   for (int64_t i = 0; i < n; i++) out[i] = (double)done[i].at;

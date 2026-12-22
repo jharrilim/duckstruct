@@ -779,7 +779,7 @@ impl TyCheck {
           (desc.signature)(&receiver_ty).unwrap_or_else(|| {
             // What the prelude's `sort` and `sort_by` are written with. Their own bodies, checked
             // for no call, have keys that may be either.
-            if field == "__order" {
+            if field == "__order" || field == "__sorted" {
               return self.cannot_sort(&receiver_ty, span);
             }
             self.diagnostics.push_labeled(

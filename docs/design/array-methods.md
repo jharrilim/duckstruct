@@ -77,7 +77,11 @@ f sort_by(self, key: f(_), descending: boolean) =
 key as one or the other. `__order` says what it can't sort, as an error at the call:
 `` cannot sort by `boolean` ``.
 
-So neither backend moves elements of kinds it has to know about, and nothing is counted or
+**Added after:** `sort` itself is `__sorted`, which gives the elements rather than their
+positions. For numbers a native program then needs no positions at all; for anything else, and in
+JavaScript, it's `__order` and then the same as above.
+
+So, but for numbers, neither backend moves elements of kinds it has to know about, and nothing is counted or
 freed but by the code that already does it.
 
 - **JavaScript:** an array of positions, with `Array.prototype.sort` and a comparison
@@ -86,12 +90,27 @@ freed but by the code that already does it.
   file, `sort.c`, linked only into programs that sort, as `map.c` is. **Fixed after:** integers
   were compared as `f64`s, here and in the checker, so an `i64` or a `u64` beyond 2^53 could be
   out of order; now they're compared as integers (`ds_sort_integers`, `Num::compare`).
+  **Faster after:** numbers go by a radix sort, a byte at a time, but for the fewest, where a
+  merge or an insertion sort is as quick. Keys are turned into unsigned integers in the same
+  order first, `-0` into the same one as `0`, so equal elements still keep their order.
 - **The checker** works out `__order` for keys it knows, up to a limit, as for `repeat`.
 
 `slice`, `reverse` and `contains` are only duckstruct.
 
 In a native program, making 200,000 numbers and 200,000 strings and sorting them three ways
 takes 66 ms; in JavaScript, 170 ms with starting Node.
+
+What the radix sort gave, in milliseconds, for the C functions alone on random elements:
+
+| | `sort`, before | after | `sort_by`'s order, before | after |
+|---|--:|--:|--:|--:|
+| 1,000 `i64`s | 0.043 | 0.006 | 0.043 | 0.007 |
+| 100,000 `i64`s | 10.1 | 1.4 | 10.1 | 1.8 |
+| 1,500,000 `i64`s | 214 | 30 | 214 | 67 |
+| 1,500,000 `f64`s | 241 | 62 | 241 | 93 |
+
+Before, `sort` also read each element from its position, which isn't counted here. Strings
+still go by the merge sort.
 
 ## Fixed first
 
