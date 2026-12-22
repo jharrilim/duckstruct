@@ -1,0 +1,35 @@
+// The edit distance between two sequences of n numbers: dynamic programming, a new row a step.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+struct Random { seed: i64, made: [i32] }
+
+f sequence(n: i32, seed: i64): [i32] {
+  let end = for _ in 0..n |Random { seed, made: [] }| |r| {
+    let next = (r.seed * 1103515245 + 12345) % 2147483648
+    Random { seed: next, made: r.made.push((next / 65536 % 4) as i32) }
+  }
+  end.made
+}
+
+f least(a: i32, b: i32): i32 = if a < b { a } else { b }
+
+f next_row(above: [i32], x: i32, ys: [i32]): [i32] =
+  for j in 0..ys.length() |[above[0] + 1]| |row| {
+    let replaced = above[j] + (if ys[j] == x { 0 } else { 1 })
+    row.push(least(replaced, least(above[j + 1], row[j]) + 1))
+  }
+
+f distance(xs: [i32], ys: [i32]): i32 {
+  let first = for j in 0..=ys.length() j
+  let last = for x in xs |first| |row| next_row(row, x, ys)
+  last[ys.length()]
+}
+
+let n = size()
+print(distance(sequence(n, 1), sequence(n, 2)))

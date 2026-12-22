@@ -335,7 +335,8 @@ f show(n: number) { let add = f(x) = x + n; print(apply(add, 1)) }"
   ));
 }
 
-/// `source` lowered to MIR with reference counting inserted, every function verified.
+/// `source` lowered to MIR with lookups shared and reference counting inserted, every function
+/// verified.
 fn mir_rc_for(source: &str) -> String {
   use duckstruct_std::{
     external_functions_for_backend, external_signatures_for_backend, globals_for_backend, Backend,
@@ -352,6 +353,7 @@ fn mir_rc_for(source: &str) -> String {
   let generator = crate::llvm::LlvmGenerator::new(&tycheck)
     .with_external_functions(external_functions_for_backend(Backend::Llvm));
   let mut program = super::lower_program(&generator).expect("lowering");
+  super::share_lookups(&mut program);
   super::insert_rc_program(&mut program, |k| generator.is_counted(k));
   super::verify_program(&program, &generator).expect("verifying");
   program.to_string()
@@ -466,4 +468,63 @@ print(words.length())",
   );
   assert!(!mir.contains("words"), "{}", mir);
   assert!(mir.contains("store_global noisy"), "{}", mir);
+}
+
+/// The map operations in the function of `source` whose name has `name` in it, in the order of
+/// its blocks, which isn't always the one they run in.
+fn map_operations(source: &str, name: &str) -> Vec<String> {
+  let text = mir_rc_for(source);
+  let start = text
+    .lines()
+    .position(|l| l.contains(name) && l.contains('(') && !l.starts_with(' '))
+    .unwrap_or_else(|| panic!("no function {} in\n{}", name, text));
+  let body = text.lines().skip(start + 1).take_while(|l| *l != "}");
+  body
+    .filter_map(|l| l.split_once("map."))
+    .map(|(_, op)| op.split(' ').next().unwrap_or(op).to_string())
+    .collect()
+}
+
+#[test]
+fn a_key_looked_up_and_set_is_found_once() {
+  assert_snapshot!(mir_rc_for(
+    "f count(m: Map<string, i32>, key: string) = m.set(key, m.get_or(key, 0) + 1)"
+  ));
+}
+
+#[test]
+fn a_key_is_found_once_through_a_field_and_in_an_update() {
+  let field = "struct Held { counts: Map<i64, i32>, seen: i32 }
+f hold(h: Held, i: i64) =
+  Held { counts: h.counts.set(i % 10, h.counts.get_or(i % 10, 0) + 1), seen: h.seen + 1 }";
+  assert_eq!(
+    map_operations(field, "hold"),
+    ["hash", "find_hashed", "value_at", "set_at"]
+  );
+  let update = "f add(m: Map<string, [i32]>, key: string, x: i32) =
+  m.update(key, [], f(xs) = xs.push(x))";
+  assert_snapshot!(mir_rc_for(update));
+}
+
+#[test]
+fn lookups_that_may_differ_are_kept() {
+  // Another key, a map changed since, and one looked up on only one of the ways there.
+  let other = "f put(m: Map<string, i32>, a: string, b: string) = m.set(b, m.get_or(a, 0))";
+  assert_eq!(map_operations(other, "put"), ["find", "value_at", "set"]);
+  let changed = "f put(m: Map<string, i32>, a: string, b: string) = {
+  let had = m.get_or(a, 0)
+  m.remove(b).set(a, had)
+}";
+  assert_eq!(
+    map_operations(changed, "put"),
+    ["find", "value_at", "remove", "set"]
+  );
+  let sometimes = "f put(m: Map<string, i32>, a: string, look: boolean) = {
+  let had = if look { m.get_or(a, 100) } else { 1 }
+  m.set(a, had)
+}";
+  assert_eq!(
+    map_operations(sometimes, "put"),
+    ["find", "set", "value_at"]
+  );
 }

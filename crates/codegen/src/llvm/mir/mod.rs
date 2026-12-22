@@ -8,6 +8,7 @@
 
 mod builder;
 mod emit;
+mod lookups;
 mod lower;
 mod ownership;
 mod print;
@@ -18,6 +19,7 @@ mod tests;
 
 pub(crate) use builder::FunctionBuilder;
 pub(crate) use emit::build_module;
+pub(crate) use lookups::share_lookups;
 pub(crate) use lower::lower_program;
 pub(crate) use ownership::insert_rc_program;
 #[cfg(test)]
@@ -148,6 +150,75 @@ impl Function {
 
   pub(crate) fn block(&self, id: BlockId) -> &Block {
     &self.blocks[id.0 as usize]
+  }
+
+  /// Blocks reachable from the entry, each after every block that dominates it (reverse
+  /// postorder), so definitions are emitted before their uses.
+  pub(crate) fn reverse_postorder(&self) -> Vec<BlockId> {
+    let mut seen = vec![false; self.blocks.len()];
+    let mut order = Vec::new();
+    // Iterative DFS: (block, next successor to visit).
+    let mut stack = vec![(BlockId(0), 0usize)];
+    seen[0] = true;
+    while let Some((block, i)) = stack.pop() {
+      let targets = self.block(block).term.targets();
+      if let Some(t) = targets.get(i) {
+        stack.push((block, i + 1));
+        let next = t.block;
+        if !seen[next.0 as usize] {
+          seen[next.0 as usize] = true;
+          stack.push((next, 0));
+        }
+      } else {
+        order.push(block);
+      }
+    }
+    order.reverse();
+    order
+  }
+
+  /// For each block, those that dominate it, itself among them: every way to it from the entry
+  /// goes through them. One that can't be reached has only itself.
+  pub(crate) fn dominators(&self) -> Vec<HashSet<usize>> {
+    let n = self.blocks.len();
+    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (b, block) in self.blocks.iter().enumerate() {
+      for t in block.term.targets() {
+        if (t.block.0 as usize) < n {
+          preds[t.block.0 as usize].push(b);
+        }
+      }
+    }
+    // Iteratively: dom(entry) = {entry}; dom(b) = {b} ∪ ⋂ dom(preds).
+    let all: HashSet<usize> = (0..n).collect();
+    let mut dom: Vec<HashSet<usize>> = (0..n)
+      .map(|b| {
+        if b == 0 {
+          HashSet::from([0])
+        } else {
+          all.clone()
+        }
+      })
+      .collect();
+    let mut changed = true;
+    while changed {
+      changed = false;
+      for b in 1..n {
+        let mut new: HashSet<usize> = match preds[b].first() {
+          Some(p) => dom[*p].clone(),
+          None => HashSet::new(),
+        };
+        for p in preds[b].iter().skip(1) {
+          new = new.intersection(&dom[*p]).copied().collect();
+        }
+        new.insert(b);
+        if new != dom[b] {
+          dom[b] = new;
+          changed = true;
+        }
+      }
+    }
+    dom
   }
 }
 
@@ -717,14 +788,23 @@ pub(crate) enum MapOp {
   Len,
   /// Where the key is, an integer, or -1.
   Find,
+  /// The hash of the key, an integer.
+  Hash,
+  /// `Find`, with the key's hash after it.
+  FindHashed,
   /// The value where `Find` said.
   ValueAt,
   /// The map with the value at the key.
   Set,
+  /// `Set`, with the key's hash after the value, then where `Find` said the key is.
+  SetAt,
   /// The map without the key.
   Remove,
-  /// The map without its hold on the value at the key, until it's set.
+  /// The map without its hold on the value at the key, until it's set. Every key stays where
+  /// `Find` said it is.
   Emptied,
+  /// `Emptied`, given where `Find` said the key is rather than the key.
+  EmptiedAt,
   /// Arrays of its keys, values, and `{ key, value }`s.
   Keys,
   Values,
@@ -736,10 +816,14 @@ impl MapOp {
     match self {
       MapOp::Len => "len",
       MapOp::Find => "find",
+      MapOp::Hash => "hash",
+      MapOp::FindHashed => "find_hashed",
       MapOp::ValueAt => "value_at",
       MapOp::Set => "set",
+      MapOp::SetAt => "set_at",
       MapOp::Remove => "remove",
       MapOp::Emptied => "emptied",
+      MapOp::EmptiedAt => "emptied_at",
       MapOp::Keys => "keys",
       MapOp::Values => "values",
       MapOp::Entries => "entries",
@@ -838,7 +922,7 @@ pub(crate) struct Inst {
   pub(crate) at: Option<Place>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ArithOp {
   Add,
   Sub,

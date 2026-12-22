@@ -1,0 +1,23 @@
+// Ways to put n queens on an n by n board, with a bit for each column: bitwise recursion.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+f place(all: u32, columns: u32, left: u32, right: u32): i64 = if columns == all {
+  1
+} else {
+  let end = while s.free != 0 |{ free: all & ~(columns | left | right), count: 0i64 }| |s| {
+    let bit = s.free & (~s.free + 1)
+    {
+      free: s.free ^ bit,
+      count: s.count + place(all, columns | bit, (left | bit) << 1, (right | bit) >> 1),
+    }
+  }
+  end.count
+}
+
+print(place((1u32 << size()) - 1, 0, 0, 0))

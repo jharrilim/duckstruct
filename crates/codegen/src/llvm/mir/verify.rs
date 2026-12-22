@@ -3,7 +3,7 @@
 //! (by dominance), jumps passing the right number and kinds of values, and operands of
 //! sensible kinds.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::lower::debug_kind;
 use super::{
@@ -239,7 +239,6 @@ impl Layouts<'_, '_, '_> {
 /// All problems with `func`, or `Ok` if there are none.
 pub(crate) fn verify(func: &Function) -> Result<(), Vec<String>> {
   let mut errors = Vec::new();
-  let n_blocks = func.blocks.len();
   let block_name = |b: BlockId| format!("bb{}", b.0);
 
   // Where each variable is defined: (block, position), position -1 for parameters.
@@ -268,43 +267,7 @@ pub(crate) fn verify(func: &Function) -> Result<(), Vec<String>> {
     errors.push("the entry block bb0 can't have parameters".to_string());
   }
 
-  // Dominators, iteratively: dom(entry) = {entry}; dom(b) = {b} ∪ ⋂ dom(preds).
-  let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n_blocks];
-  for (b, block) in func.blocks.iter().enumerate() {
-    for t in block.term.targets() {
-      if (t.block.0 as usize) < n_blocks {
-        preds[t.block.0 as usize].push(b);
-      }
-    }
-  }
-  let all: HashSet<usize> = (0..n_blocks).collect();
-  let mut dom: Vec<HashSet<usize>> = (0..n_blocks)
-    .map(|b| {
-      if b == 0 {
-        HashSet::from([0])
-      } else {
-        all.clone()
-      }
-    })
-    .collect();
-  let mut changed = true;
-  while changed {
-    changed = false;
-    for b in 1..n_blocks {
-      let mut new: HashSet<usize> = match preds[b].first() {
-        Some(p) => dom[*p].clone(),
-        None => HashSet::new(), // unreachable: dominated by nothing reachable
-      };
-      for p in preds[b].iter().skip(1) {
-        new = new.intersection(&dom[*p]).copied().collect();
-      }
-      new.insert(b);
-      if new != dom[b] {
-        dom[b] = new;
-        changed = true;
-      }
-    }
-  }
+  let dom = func.dominators();
 
   // A use at (block, position) is fine if its definition dominates it.
   let check_use = |v: Var, at: (usize, isize), errors: &mut Vec<String>| match defined.get(&v) {
@@ -684,12 +647,28 @@ fn check_kinds(
     Op::Map(op, args) => {
       let count = match op {
         MapOp::Len | MapOp::Keys | MapOp::Values | MapOp::Entries => 1,
-        MapOp::Find | MapOp::ValueAt | MapOp::Remove | MapOp::Emptied => 2,
-        MapOp::Set => 3,
+        MapOp::Find
+        | MapOp::Hash
+        | MapOp::ValueAt
+        | MapOp::Remove
+        | MapOp::Emptied
+        | MapOp::EmptiedAt => 2,
+        MapOp::Set | MapOp::FindHashed => 3,
+        MapOp::SetAt => 5,
       };
       expect(args[0], "a map", |k| matches!(k, Kind::Map(_)));
       if args.len() != count {
         errors.push(format!("`{}` takes {} operands", op.name(), count));
+        return;
+      }
+      let ints = match op {
+        MapOp::ValueAt | MapOp::EmptiedAt => 1..,
+        MapOp::FindHashed => 2..,
+        MapOp::SetAt => 3..,
+        _ => return,
+      };
+      for v in &args[ints] {
+        expect(*v, "an int", |k| k == Kind::Int);
       }
     }
     Op::Channel(op, args) => {
@@ -737,7 +716,7 @@ fn check_kinds(
     | Op::IntAdd(..)
     | Op::IntSub(..)
     | Op::ArrayLen(_)
-    | Op::Map(MapOp::Len | MapOp::Find, _)
+    | Op::Map(MapOp::Len | MapOp::Find | MapOp::Hash | MapOp::FindHashed, _)
     | Op::Channel(ChannelOp::Len, _)
     | Op::BytesLen(_)
     | Op::UnionTag(_)

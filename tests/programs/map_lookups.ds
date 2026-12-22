@@ -1,0 +1,77 @@
+// Looking up a key and then setting it, which a native program does with one search
+// (docs/design/map-speed.md): what's found must be right wherever the map came from.
+struct Input { n: number, words: [string] }
+let input = match Input::decode("{\"n\": 3, \"words\": [\"a\", \"b\", \"c\", \"d\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0, words: [] },
+}
+let n = input.n
+let words = input.words
+
+f show(m) = (for { key, value } in m "${key}=${value}").join(" ")
+f count(m, key) = m.set(key, m.get_or(key, 0) + 1)
+
+// A map something else holds, with gaps: the copy that's changed has none, so every key
+// after them is in another place than it was found at.
+let all = for w in words |[:]| |m| m.set(w, w.length() + n)
+let gaps = all.remove("a").remove("b")
+let more = count(gaps, "d")
+print(show(all))
+print(show(gaps))
+print(show(more))
+print(show(count(gaps, "e")))
+print(show(count(count(gaps, "c"), "c")))
+print(show(gaps))
+
+// The same through a struct's field, and with keys made anew each time.
+struct Held { counts: Map<string, number>, seen: number }
+f hold(h: Held, i: number) =
+  Held { counts: h.counts.set("k" + i % n, h.counts.get_or("k" + i % n, 0) + i), seen: h.seen + 1 }
+let held = for i in 0..10 |Held { counts: [:], seen: 0 }| |h| hold(h, i)
+print(show(held.counts) + " " + held.seen)
+print(show(hold(held, 1).counts) + ", " + show(held.counts))
+
+// `update` whose function uses the map: it's held while it's changed.
+f sizes(m, key) = m.update(key, 0, f(v) = v * 10 + m.length())
+print(show(sizes(gaps, "d")) + ", " + show(sizes(gaps, "z")) + ", " + show(gaps))
+let lists = for i in 0..9 |[:]| |m| m.update(i % n, [], f(xs) = xs.push(words[i % 4]))
+let thinner = lists.remove(0)
+let longer = thinner.update(2, [], f(xs) = xs.push("(" + thinner[2].join("") + ")"))
+print(lists[0].join("") + " " + thinner[2].join("") + " " + longer[2].join("") + " " + longer[1].join(""))
+let texts = words.enumerate().length() + n
+let long = for i in 0..texts |[:]| |m| m.update(words[i % 2], "", f(s) = s + i)
+print(show(long))
+
+// One key looked up and another set, and a key looked up only sometimes.
+f move_to(m, from, to) = m.set(to, m.get_or(from, 0))
+f maybe(m, key, look: boolean) = {
+  let had = if look { m.get_or(key, 100) } else { 1 }
+  m.set(key, had + 1)
+}
+print(show(move_to(gaps, "c", "d")) + ", " + show(move_to(gaps, "x", "c")))
+print(show(maybe(gaps, "c", n > 1)) + ", " + show(maybe(gaps, "c", n > 5)) + ", " + show(maybe(gaps, "q", n > 1)))
+
+// A map changed between the two: what was found is of the one before.
+f after_removing(m, key, other) = {
+  let had = m.get_or(key, 0)
+  m.remove(other).set(key, had + 1)
+}
+print(show(after_removing(all, "d", "a")) + ", " + show(after_removing(all, "d", "d")))
+
+// The same map and key again and again, in a loop that keeps every version.
+let versions = for i in 0..4 { if gaps.has("d") { gaps.set("d", gaps["d"] * i) } else { gaps } }
+print((for v in versions show(v)).join(", "))
+f twice(m, key) = {
+  let once = m.set(key, m.get_or(key, 0) + 1)
+  let again = m.set(key, m.get_or(key, 0) + 2)
+  show(once) + "/" + show(again)
+}
+print(twice(gaps, "c") + ", " + twice(gaps, "y"))
+
+// Numbers that compare equal and are written differently, and keys of several types.
+let zero = 0.0 * (0 - n as f64)
+let nan = zero / zero
+let odd = count(count(count(count([:], zero), 0.0), nan), nan)
+print(odd.length() + " " + odd[0.0] + " " + odd[nan])
+let mixed: Map<string | number, number> = ["3": 1, n: 2]
+print(mixed.set(n, mixed.get_or(n, 0) + 5)[3] + " " + mixed.set("3", mixed.get_or("3", 0) + 7)["3"])
