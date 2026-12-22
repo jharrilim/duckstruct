@@ -1,4 +1,0 @@
-  at main.ds:6:3
-backtrace:
-  in fputs
-  in the top level

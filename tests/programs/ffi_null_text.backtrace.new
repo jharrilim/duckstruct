@@ -1,4 +1,0 @@
-  at main.ds:5:3
-backtrace:
-  in getenv
-  in the top level
