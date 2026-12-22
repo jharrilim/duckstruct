@@ -309,6 +309,109 @@ match calc_get_api(3) {
 print(calc_get_api(2))
 "#;
 
+/// A GUI toolkit's event loop and the task scheduler, sharing the program's one thread
+/// (#19): a task pumps the toolkit between the others' turns, so its events reach their
+/// listener while the program waits for the network. The request is answered only after
+/// the toolkit's third event, which only the pump delivers.
+#[test]
+fn a_toolkits_events_pumped_while_tasks_wait() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = project(
+    dir.path(),
+    "[libraries.toolkit]\nsources = [\"c/toolkit.c\"]\n",
+    &[("c/toolkit.c", TOOLKIT_C), ("src/main.ds", TOOLKIT_DS)],
+  );
+  let out = ds(&root, &["run"]);
+  assert_eq!(
+    text(&out.stdout),
+    "requesting\nclicked 1\nclicked 2\nclicked 3\nanswered after click 3\ntrue\n",
+    "{}",
+    text(&out.stderr)
+  );
+}
+
+const TOOLKIT_C: &str = r#"/* A stand-in for a GUI toolkit's event loop: events queued, delivered to a listener when
+   the program pumps them, as Qt's processEvents() does. */
+#include <stdint.h>
+#include <stdbool.h>
+static void (*listener)(void *, int32_t);
+static void *listener_data;
+static int32_t queue[64];
+static int32_t head, tail, pumps;
+static bool running = true;
+void toolkit_on_event(void (*f)(void *, int32_t), void *data) { listener = f; listener_data = data; }
+void toolkit_post(int32_t code) { queue[tail++ % 64] = code; }
+int32_t toolkit_process_events(void) {
+  int32_t n = 0;
+  pumps++;
+  while (head < tail) { int32_t code = queue[head++ % 64]; if (listener) listener(listener_data, code); n++; }
+  return n;
+}
+void toolkit_quit(void) { running = false; }
+bool toolkit_running(void) { return running; }
+int32_t toolkit_pumps(void) { return pumps; }
+"#;
+
+const TOOLKIT_DS: &str = r#"use net::{ listen }
+use http::{ Server, Client, text, Request }
+use task::{ channel }
+use time::{ sleep }
+
+extern "c" from "toolkit" {
+  f toolkit_on_event(listener: keep extern f(context, i32), data: context)
+  f toolkit_post(code: i32)
+  f toolkit_process_events(): i32
+  f toolkit_quit()
+  f toolkit_running(): boolean
+  f toolkit_pumps(): i32
+}
+
+// The toolkit's events, pumped between the other tasks' turns.
+f pump() = {
+  while toolkit_running() {
+    toolkit_process_events()
+    sleep(5).await
+  }
+}
+
+// Events arriving later, as clicks would.
+f clicks(codes: [i32]) = {
+  for code in codes {
+    sleep(20).await
+    toolkit_post(code)
+  }
+}
+
+// What the toolkit's listener sees, and the third click sent on.
+f listen_to(clicked: Channel<i32>) = toolkit_on_event(f(code: i32) = {
+  print("clicked ${code}")
+  if code == 3 { clicked.send(code) }
+})
+
+let clicked: Channel<i32> = channel()
+listen_to(clicked)
+let listener = listen("127.0.0.1:0").await?
+let address = listener.address()
+// A server that answers once the toolkit has had its third click.
+let serving = Server {}
+  .get("/wait", f(req: Request) = match clicked.recv().await {
+    Option::Some { value } => text(200, "answered after click ${value}"),
+    Option::None => text(500, "no click"),
+  })
+  .listen_on(listener)
+let pumping = pump()
+let clicking = clicks([1, 2, 3])
+// The top level waits here for the network, in the scheduler, while the toolkit is pumped.
+print("requesting")
+let res = Client { base: "http://" + address }.get("/wait").await?
+print(res.body.to_text_lossy())
+toolkit_quit()
+listener.close()
+pumping.await
+clicking.await
+print(toolkit_pumps() > 3)
+"#;
+
 /// Its source is compiled the first time; the next build is the same build, until a header
 /// it includes changes.
 #[test]

@@ -544,3 +544,43 @@ and so is a `pkg-config` package it doesn't know, or a source that doesn't compi
 
 A call into C runs on the thread that called it. Until it returns, the other tasks on that
 thread wait.
+
+### A C library's event loop
+
+A GUI toolkit, or any C library with its own event loop, can run it in one of two ways, and
+which one decides whether the program's tasks keep running.
+
+**Blocking**, a call that returns only when the loop ends (Qt's `QApplication::exec()`).
+The toolkit's [callbacks](#callbacks) run while it's inside, but no task does: nothing the
+program `await`s goes on until the loop ends. That's fine for a program that only answers
+clicks.
+
+**Pumped**, a call that handles the events waiting and returns (Qt's `processEvents()`).
+Make pumping a task: it handles what's waiting, then sleeps for a frame and goes round
+again.
+
+```duckstruct nocheck
+extern "c" from "toolkit" {
+  f toolkit_on_event(listener: keep extern f(context, i32), data: context)
+  f toolkit_process_events(): i32
+  f toolkit_running(): boolean
+}
+
+f pump() = {
+  while toolkit_running() {
+    toolkit_process_events()
+    sleep(16).await
+  }
+}
+
+let pumping = pump()
+// Other tasks, a request the program awaits, say, run between the pump's turns; and the
+// toolkit's listeners run during them.
+let res = client.get("/status").await?
+```
+
+Each `sleep` is a turn for the other tasks, and the scheduler's wait for the network or a
+timer lasts no longer than the next pump. So the toolkit's events go on being handled while
+the program waits for something else, and its listeners can send on a
+[channel](../reference/task/#channel) a task is waiting on. The pump wakes the
+program every 16 milliseconds, about 60 times a second, whether or not an event came.
