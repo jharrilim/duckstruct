@@ -1481,6 +1481,68 @@ impl<'ctx> Emitter<'_, 'ctx> {
       }
       // An `i64` either way.
       Op::SameBits(v) => Some(value(v)),
+      Op::CMemory { size, align } => {
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        Some(crate::llvm::ffi::memory(&c, builder, *size, *align)?)
+      }
+      Op::CLoad(address, offset, t) => {
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        let at = crate::llvm::ffi::at(&c, builder, value(address), *offset)?;
+        Some(crate::llvm::ffi::load(&c, builder, at, *t)?)
+      }
+      Op::CStore(address, offset, t, v) => {
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        let at = crate::llvm::ffi::at(&c, builder, value(address), *offset)?;
+        crate::llvm::ffi::store(&c, builder, at, *t, value(v))?;
+        None
+      }
+      Op::CArrayOut(address, offset, t, n) => {
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        let at = crate::llvm::ffi::at(&c, builder, value(address), *offset)?;
+        Some(crate::llvm::ffi::array_out(&c, builder, at, *t, *n)?)
+      }
+      Op::CArrayIn(address, offset, t, array) => {
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        let at = crate::llvm::ffi::at(&c, builder, value(address), *offset)?;
+        crate::llvm::ffi::array_in(&c, builder, at, *t, value(array))?;
+        None
+      }
+      Op::COffset(address, index, size) => {
+        let i64_t = context.i64_type();
+        let step = builder
+          .build_int_mul(
+            value(index).into_int_value(),
+            i64_t.const_int(*size, false),
+            "c_step",
+          )
+          .map_err(|e| e.to_string())?;
+        Some(
+          builder
+            .build_int_add(value(address).into_int_value(), step, "c_offset")
+            .map_err(|e| e.to_string())?
+            .into(),
+        )
+      }
       Op::ForeignText(address) => {
         let c = crate::llvm::net::Net {
           generator: self.generator,

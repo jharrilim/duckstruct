@@ -109,6 +109,18 @@ impl ExternBlock {
   }
 
   /// Each `type Name` it declares.
+  /// Its `struct`s, which C lays out.
+  pub fn structs(&self) -> impl Iterator<Item = StructDef> {
+    self
+      .0
+      .children()
+      .filter(|c| c.kind() == SyntaxKind::StructStatement)
+      .filter_map(|c| match Stmt::cast(c) {
+        Some(Stmt::StructDef(def)) => Some(def),
+        _ => None,
+      })
+  }
+
   pub fn types(&self) -> impl Iterator<Item = ExternType> {
     self
       .0

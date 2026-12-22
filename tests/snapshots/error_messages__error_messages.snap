@@ -2280,7 +2280,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== Ptr to a type C doesn't have
-error[ffi::declaration]: what `name` gives can't come back from C: a `Ptr` is to a number type or to a `type` of an `extern` block
+error[ffi::declaration]: what `name` gives can't come back from C: a `Ptr` is to a number type, a `type` or `struct` of an `extern` block, or a `Ptr`
  --> main.ds:2:13
   |
 2 |   f name(): Ptr<string>
@@ -2353,5 +2353,79 @@ error[type::argument]: this argument doesn't fit `strlen`'s `s` parameter
   |
 4 | print(strlen(5))
   |              ^ expected `string`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a C struct given by value
+error[ffi::declaration]: `div` gives a C struct by value, which Duckstruct can't take
+ --> main.ds:3:26
+  |
+3 |   f div(a: i32, b: i32): Div
+  |                          ^^^ a struct C gives back by value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a string field in a C struct
+error[ffi::declaration]: field `name` of C struct `Person` can't be laid out as C's: C doesn't say who frees a string in a struct: make it an `Option<Ptr<u8>>`, and read it in `unsafe`
+ --> main.ds:2:29
+  |
+2 |   struct Person { age: i32, name: string }
+  |                             ^^^^^^^^^^^^ not a C type
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an array field without a length in a C struct
+error[ffi::declaration]: field `values` of C struct `Row` is an array without a length
+ --> main.ds:2:24
+  |
+2 |   struct Row { values: [i32] }
+  |                        ^^^^^ C's arrays in a struct have one: write it, as in `[u8; 16]`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an array's length outside a C struct
+error[ffi::declaration]: an array's length is only written for a field of a C struct
+ --> main.ds:1:13
+  |
+1 | let a: [u8; 4] = [1, 2, 3, 4]
+  |             ^ a fixed length, which only C's struct layout has
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== reading through a `Ptr` outside `unsafe`
+error[ffi::unsafe]: reading through a `Ptr` needs `unsafe`
+ --> main.ds:5:7
+  |
+5 | print(p.read())
+  |       ^^^^^^^^ this reads memory C gave
+  |
+  = help: write it in `unsafe { ... }`, where it's yours to know that the address is still good and what's there
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== reading through a `Ptr` to a `type`
+error[ffi::unsized_pointer]: a `Ptr<CFile>` can't be read, written or moved
+ --> main.ds:6:16
+  |
+6 | print(unsafe { file.read() })
+  |                ^^^^^^^^^^^ C's layout doesn't say how big a `CFile` is
+  |
+  = help: `read`, `write` and `offset` are for a `Ptr` to a number, a `boolean`, a `struct` of an `extern` block, or a `Ptr`: a `type`'s memory is C's alone
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a `Buffer` C gives
+error[ffi::declaration]: what `make` gives can't come back from C: a `Buffer` is the program's: C doesn't give one
+ --> main.ds:2:13
+  |
+2 |   f make(): Buffer<u8>
+  |             ^^^^^^^^^^ not a C type
 
 error: could not compile `main.ds` due to 1 error

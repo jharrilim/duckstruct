@@ -1,0 +1,80 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "extern \"c\" {\n  struct Tm { sec: i32, tag: [u8; 3] };\n  f gmtime_r(t: Buffer<i64>, tm: out Tm)\n}"
+---
+Root@0..95
+  ExternBlock@0..95
+    Identifier@0..6 "extern"
+    Whitespace@6..7 " "
+    String@7..10 "\"c\""
+    Whitespace@10..11 " "
+    LeftBrace@11..12 "{"
+    Whitespace@12..15 "\n  "
+    StructStatement@15..51
+      Struct@15..21 "struct"
+      Whitespace@21..22 " "
+      Identifier@22..24 "Tm"
+      Whitespace@24..25 " "
+      LeftBrace@25..26 "{"
+      Whitespace@26..27 " "
+      StructField@27..35
+        Identifier@27..30 "sec"
+        TypeAnnotation@30..35
+          Colon@30..31 ":"
+          Whitespace@31..32 " "
+          NamedType@32..35
+            Identifier@32..35 "i32"
+      Comma@35..36 ","
+      Whitespace@36..37 " "
+      StructField@37..50
+        Identifier@37..40 "tag"
+        TypeAnnotation@40..50
+          Colon@40..41 ":"
+          Whitespace@41..42 " "
+          ArrayType@42..50
+            LeftBracket@42..43 "["
+            NamedType@43..45
+              Identifier@43..45 "u8"
+            Semicolon@45..46 ";"
+            Whitespace@46..47 " "
+            Number@47..48 "3"
+            RightBracket@48..49 "]"
+            Whitespace@49..50 " "
+      RightBrace@50..51 "}"
+    Semicolon@51..52 ";"
+    Whitespace@52..55 "\n  "
+    ExternFunction@55..94
+      Function@55..56 "f"
+      Whitespace@56..57 " "
+      Identifier@57..65 "gmtime_r"
+      ArgumentList@65..94
+        LeftParenthesis@65..66 "("
+        VariableReference@66..67
+          Identifier@66..67 "t"
+        TypeAnnotation@67..80
+          Colon@67..68 ":"
+          Whitespace@68..69 " "
+          NamedType@69..80
+            Identifier@69..75 "Buffer"
+            TypeArgs@75..80
+              LessThan@75..76 "<"
+              NamedType@76..79
+                Identifier@76..79 "i64"
+              GreaterThan@79..80 ">"
+        Comma@80..81 ","
+        Whitespace@81..82 " "
+        VariableReference@82..84
+          Identifier@82..84 "tm"
+        TypeAnnotation@84..92
+          Colon@84..85 ":"
+          Whitespace@85..86 " "
+          ExternMode@86..90
+            Identifier@86..89 "out"
+            Whitespace@89..90 " "
+          NamedType@90..92
+            Identifier@90..92 "Tm"
+        RightParenthesis@92..93 ")"
+        Whitespace@93..94 "\n"
+    RightBrace@94..95 "}"

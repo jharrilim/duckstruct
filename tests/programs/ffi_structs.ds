@@ -1,0 +1,78 @@
+// skip-js: C functions need a native build
+// C structs and memory on the C library: `struct tm` filled through an `out`, given in by
+// pointer to `strftime`, which writes into a `Buffer`, and read through a `Ptr` from
+// `gmtime`; a `Buffer` C reads into; and memory `calloc` gives, walked with `offset`.
+extern "c" {
+  type CFile
+  struct Tm {
+    sec: i32, min: i32, hour: i32, mday: i32, mon: i32, year: i32,
+    wday: i32, yday: i32, isdst: i32, gmtoff: i64, zone: Option<Ptr<u8>>
+  }
+  f gmtime_r(time: Buffer<i64>, result: out Tm): Option<Ptr<Tm>>
+  f gmtime(time: Buffer<i64>): Ptr<Tm>
+  f timegm(tm: Tm): i64
+  f strftime(text: Buffer<u8>, max: u64, format: string, tm: Tm): u64
+  f tmpfile(): Option<CFile>
+  f fputs(text: string, file: CFile): i32
+  f rewind(file: CFile)
+  f fread(into: Buffer<u8>, size: u64, count: u64, file: CFile): u64
+  f fclose(file: take CFile): i32
+  f calloc(count: u64, size: u64): Ptr<i32>
+  f free(p: Ptr<i32>)
+}
+
+struct Input { seconds: i64, words: string }
+let input = match Input::decode("{\"seconds\": 1700000000, \"words\": \"duck soup\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { seconds: 0, words: "" },
+}
+
+// A `struct tm` C fills in.
+let time = Buffer::filled(input.seconds, 1)
+let (given, tm) = gmtime_r(time)
+print(tm.year + 1900)
+print([tm.mon + 1, tm.mday, tm.hour, tm.min, tm.sec])
+print(match given { Option::Some { value } => "a pointer back", Option::None => "NULL" })
+
+// Given back to C, by pointer.
+print(timegm(tm) == input.seconds)
+let text = Buffer::filled(0u8, 32)
+let n = strftime(text, text.length() as u64, "%Y-%m-%d %H:%M:%S", tm)
+print(text.to_bytes().slice(0, n as i32).to_text_lossy())
+
+// Read through the `Ptr` C gives, and the text its `zone` points to.
+let shared = unsafe { gmtime(time).read() }
+print(shared.yday)
+print(match shared.zone { Option::Some { value } => unsafe { value.text() }, Option::None => "no zone" })
+
+// A `Buffer` C reads a file into.
+let read = match tmpfile() {
+  Option::Some { value } => {
+    fputs(input.words, value)
+    rewind(value)
+    let into = Buffer::filled(0u8, 4)
+    let got = fread(into, 1, 4, value)
+    fclose(value)
+    print(got)
+    into.to_bytes().to_text_lossy()
+  },
+  Option::None => "no file",
+}
+print(read)
+
+// A `Buffer`'s values, one at a time.
+let numbers = Buffer::filled(7i32, 3)
+print(numbers.set(1, 40))
+print(numbers.set(3, 50))
+print(numbers.get(1))
+print(numbers.get(-1))
+print(numbers.to_array())
+
+// Memory C gives, walked with `offset`.
+let counts = calloc(4, 4)
+for i in 0..4 {
+  unsafe { counts.offset(i as i64).write((i + 1) * 10) }
+}
+print(unsafe { counts.offset(3).read() })
+print(unsafe { counts.offset(3).offset(-2).read() })
+free(counts)

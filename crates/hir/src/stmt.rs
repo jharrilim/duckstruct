@@ -40,6 +40,9 @@ pub enum Stmt {
     /// Its type parameters (`struct Pair<A, B>`); an enum's variant has the enum's.
     type_params: Vec<String>,
     fields: Vec<StructField>,
+    /// A `struct` of an `extern` block, which C lays out: each field's fixed length, for
+    /// an array (`[u8; 16]`). `None` for any other struct.
+    c_layout: Option<Vec<Option<u64>>>,
   },
   TraitDef {
     name: String,

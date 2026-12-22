@@ -1,0 +1,16 @@
+2023
+[11, 14, 22, 13, 20]
+a pointer back
+true
+2023-11-14 22:13:20
+317
+GMT
+4
+duck
+true
+false
+Option::Some { value: 40 }
+Option::None
+[7, 40, 7]
+40
+20

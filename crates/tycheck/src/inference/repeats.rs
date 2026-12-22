@@ -697,6 +697,7 @@ fn kind(expr: &TypedExpr) -> u8 {
     TypedExpr::Tuple { .. } => 37,
     TypedExpr::Foreign { .. } => 38,
     TypedExpr::Unsafe { .. } => 39,
+    TypedExpr::CMemory { .. } => 40,
   }
 }
 

@@ -1,11 +1,13 @@
 # Calling C: foreign functions, libraries, and the unsafe boundary
 
-Status: phase 1 in progress. Built: `extern "c" { }` blocks of functions taking numbers,
+Status: phases 1 and 2 done. Built: `extern "c" { }` blocks of functions taking numbers,
 booleans, strings, `bytes` and number arrays, and giving numbers, booleans, strings and
 `Option<string>`; `type`s held as checked handles, with `take` and `taken()`; `out`
 parameters; `Ptr` read in `unsafe` with `text()`, `text(n)` and `bytes(n)`; and programs'
 own `opaque struct`s; and `[libraries]`, linked when a file names them (see
-site/src/content/docs/docs/calling-c.md). Phase 1 is done.
+site/src/content/docs/docs/calling-c.md). Phase 2 added C-layout `struct`s in an `extern`
+block, given by pointer and filled through `out`; `Buffer<T>`; and `read`, `write` and
+`offset` on a `Ptr` (#162).
 
 Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16 (the types at the
 boundary), and lays out #17 (callbacks), #24 (function pointers), #48 (loading a library
@@ -192,7 +194,7 @@ let (c, err) = moofile_open(path, "{}")   // (result, outs...)
   `Option<string>` (copied, C keeps it).
 
 That covers the error strings in every MooFile call and the handles ONNX Runtime's functions
-give, which are most of the out-parameters C APIs have. A buffer C fills is phase 2.
+give, which are most of the out-parameters C APIs have. A buffer C fills is a `Buffer` (phase 2).
 
 ### 5. Foreign handles are checked
 
@@ -285,13 +287,22 @@ framework = "OpenGL"
    - The acceptance test is a binding shaped like MooFile's (#25), against a small C library
      in the tests: handles, out-parameters, strings C owns and the caller frees, errors, and
      a handle used after it's closed.
-2. **C structs and buffers.**
-   - `extern struct`: C's field order, alignment and padding; fixed-size arrays
-     (`name: [u8; 256]`); unions. Through `Ptr` only, read and written in `unsafe`.
-     Passing one by value needs each target's calling-convention rules, which LLVM leaves to
-     the front end, so it waits.
-   - A buffer C fills (`float *out, size_t n`).
-   - `p.read()`, `p.write(v)` and `p.offset(n)`, in `unsafe`.
+2. **C structs and buffers (#162).** Built as follows.
+   - A `struct` in an `extern` block: C's field order, alignment and padding, and fixed-size
+     arrays of numbers (`name: [u8; 256]`). In Duckstruct it's an ordinary struct, private
+     to its module; only crossing lays it out as C's. A `string` field is an error (C
+     doesn't say who frees it): it's an `Option<Ptr<u8>>`.
+   - It crosses by pointer, without `unsafe`: a parameter is copied into memory C borrows
+     for the call, and an `out` is zeroed memory that comes back as the value. Passing one
+     by value needs each target's calling-convention rules, which LLVM leaves to the front
+     end, so it waits (see Later).
+   - `Buffer<T>`: memory the program owns, shared and counted like `bytes`, given to C as
+     `T *`. Made with `Buffer::filled(value, count)`, since `T` is told by a value; read
+     and written with bounds-checked `get`, `set`, `to_array` and `to_bytes`.
+   - `p.read()`, `p.write(v)` and `p.offset(n)`, in `unsafe`, for a `Ptr` to a number, a
+     `boolean`, such a struct or a `Ptr`. A `Ptr<T>`'s kind in the native backend carries
+     `T`'s, so a generic body given one is lowered for what it's to.
+   - Unions, bitfields, packed structs and C keeping a buffer after the call wait.
 3. **Function pointers.**
    - C calling Duckstruct (#17): a top-level function that captures nothing, as an
      `extern f(...)` value. It runs synchronously and can't `await`. Called from a thread
@@ -321,6 +332,7 @@ framework = "OpenGL"
 ## Later
 
 - Passing C structs by value.
+- Unions, bitfields and packed structs; C keeping a `Buffer` after the call returns.
 - Other calling conventions (`stdcall` on 32-bit Windows isn't needed while only 64-bit
   targets are).
 - Generating declarations from a C header.

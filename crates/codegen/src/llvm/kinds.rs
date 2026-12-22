@@ -465,6 +465,36 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       // layout, since its values nest to any depth: unknown here, so values' own kinds
       // decide (each depth is its own kind).
       // A struct that holds itself: boxed, so its values can nest to any depth.
+      // The prelude's `Ptr`: an address, whatever it's to, so what it's to can hold it (a
+      // C struct with a `Ptr` to its own kind). What it's to unknown, the values' kinds say,
+      // as for any unknown type argument.
+      Ty::Instance(name, args, _) if name.as_str() == "Ptr" && self.prelude_ptr() => {
+        let to = args.first()?;
+        // To a C struct: named for it, before its kind is worked out, which may hold this
+        // `Ptr` again.
+        if let Ty::Instance(to_name, _, _) = to {
+          if self.tycheck.hir_db.c_struct(to_name.as_str()).is_some() {
+            let kind = self.pointer_named(&format!("struct:{}", to_name));
+            if self.pointing.borrow().iter().any(|n| n == to_name.as_str()) {
+              return Some(kind);
+            }
+            self.pointing.borrow_mut().push(to_name.to_string());
+            let around = self.resolving.take();
+            let inner = self.kind_from_ty(to);
+            self.resolving.replace(around);
+            self.pointing.borrow_mut().pop();
+            if let (Kind::Object(id), Some(inner)) = (kind, inner) {
+              self.pointers.borrow_mut().insert(id, Some(inner));
+            }
+            return inner.map(|_| kind);
+          }
+        }
+        // Its layout is an address alone: what it's to is worked out on its own.
+        let around = self.resolving.take();
+        let inner = self.kind_from_ty(to);
+        self.resolving.replace(around);
+        Some(self.pointer_kind(Some(inner?)))
+      }
       Ty::Instance(name, args, _) if self.holds_itself(name) => self.box_kind(name, args),
       Ty::Instance(name, _, _) if self.resolving.borrow().iter().any(|r| r == name) => None,
       Ty::Instance(name, args, _) => {
@@ -597,6 +627,53 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   }
 
   /// The kind of a struct instance's value: its declared fields, sorted.
+  /// Whether `Ptr` is the prelude's, not one the program declared.
+  fn prelude_ptr(&self) -> bool {
+    self.tycheck.hir_db.prelude_name("Ptr") == "Ptr"
+  }
+
+  /// The kind of a `Ptr` to values of kind `to`: a shape of its own for each, so a body
+  /// given one is lowered for what it's to (docs/design/ffi.md, phase 2).
+  pub(crate) fn pointer_kind(&self, to: Option<Kind>) -> Kind {
+    let key = match to {
+      // A C struct by its name, as a `Ptr` to one is named while its kind is worked out.
+      Some(Kind::Object(id))
+        if self
+          .shape(id)
+          .name
+          .is_some_and(|n| self.tycheck.hir_db.c_struct(&n).is_some()) =>
+      {
+        format!("struct:{}", self.shape(id).name.unwrap_or_default())
+      }
+      Some(k) => self.code(k),
+      None => "_".to_string(),
+    };
+    let kind = self.pointer_named(&key);
+    if let (Kind::Object(id), Some(to)) = (kind, to) {
+      self.pointers.borrow_mut().insert(id, Some(to));
+    }
+    kind
+  }
+
+  /// The kind of a `Ptr` to what `key` says, registered the first time.
+  fn pointer_named(&self, key: &str) -> Kind {
+    let id = self.intern_shape(Shape {
+      name: Some(format!("Ptr<{}>", key)),
+      fields: vec![("address".to_string(), Kind::Num(NumTy::U64))],
+    });
+    self.pointers.borrow_mut().entry(id).or_insert(None);
+    Kind::Object(id)
+  }
+
+  /// What a `Ptr` of kind `kind` is to: `None` for a kind that isn't a `Ptr`'s, and
+  /// `Some(None)` for one to something whose kind can't be told.
+  pub(crate) fn pointer_to(&self, kind: Kind) -> Option<Option<Kind>> {
+    match kind {
+      Kind::Object(id) => self.pointers.borrow().get(&id).copied(),
+      _ => None,
+    }
+  }
+
   fn instance_kind(&self, name: &str, args: &[Ty]) -> Option<Kind> {
     let mut fields = self
       .declared_fields(name, args)

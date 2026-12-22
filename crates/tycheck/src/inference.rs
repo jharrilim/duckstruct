@@ -37,7 +37,7 @@ use crate::primitive_methods::PrimitiveMethodDescriptor;
 use crate::primitive_methods::PrimitiveReceiverKind;
 use crate::scope::{is_name_for, written_name, Later, PendingDef, Scope, Unfinished};
 use crate::typed_db::{TypedDatabase, TypedDatabaseIdx};
-use crate::typed_hir::{ArrayTy, FunctionDef, Name, Ty, TypedExpr, TypedStmt};
+use crate::typed_hir::{ArrayTy, CMemoryOp, FunctionDef, Name, NumTy, Ty, TypedExpr, TypedStmt};
 use ast::Expr as AstExpr;
 use data_structures::{index_map, FxIndexMap};
 use hir::{expr::Expr, pat::Pat, stmt::Stmt, DatabaseIdx};
@@ -837,6 +837,7 @@ impl TyCheck {
           type_params,
           fields,
           opaque,
+          ..
         } => {
           let mut changes = *opaque && self.opaque_structs.insert(name.clone());
           // Its fields may use its type parameters.
@@ -1357,6 +1358,15 @@ impl TyCheck {
       _ => None,
     };
     let callee_hir = *lhs;
+    if self.prelude_code {
+      if let Some(op) = c_memory_op(source_name.as_deref()) {
+        let args = args
+          .iter()
+          .map(|arg| self.infer_value(scope, arg, module_map))
+          .collect();
+        return self.c_memory(op, args);
+      }
+    }
     // A callee whose problem was reported when the program was linked (`Shape::decode`
     // for a type JSON can't give): nothing more to say about the call.
     if self.hir_db.already_reported(lhs) {
@@ -1388,13 +1398,31 @@ impl TyCheck {
         ),
       );
     }
+    if let Some(of) = self.unsized_pointer_of(&lhs).filter(|_| !self.prelude_code) {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "ffi::unsized_pointer",
+          format!("a `Ptr<{}>` can't be read, written or moved", of),
+          ast.span(),
+        )
+        .with_primary_label(format!("C's layout doesn't say how big a `{}` is", of))
+        .with_help(
+          "`read`, `write` and `offset` are for a `Ptr` to a number, a `boolean`, a `struct` of an `extern` block, or a `Ptr`: a `type`'s memory is C's alone".to_string(),
+        ),
+      );
+    }
     if self.reads_raw_memory(&lhs, source_name.as_deref())
       && !call_hir.is_some_and(|call| self.hir_db.is_in_unsafe(call))
     {
+      let doing = match self.ty_db.expr(&lhs) {
+        TypedExpr::ObjectFieldAccess { field, .. } if field == "write" => "writing through",
+        TypedExpr::ObjectFieldAccess { field, .. } if field == "offset" => "moving",
+        _ => "reading through",
+      };
       self.diagnostics.push(
         Diagnostic::error(
           "ffi::unsafe",
-          "reading through a `Ptr` needs `unsafe`".to_string(),
+          format!("{} a `Ptr` needs `unsafe`", doing),
           ast.span(),
         )
         .with_primary_label("this reads memory C gave".to_string())
@@ -1461,6 +1489,38 @@ impl TyCheck {
     self.infer_matched_call(scope, &callee_hir, &lhs, &args, ast, module_map)
   }
 
+  /// The prelude's `__c_read(p)`, `__c_write(p, value)`, `__c_offset(p, n)` and
+  /// `__c_size(value)`: memory C lays out, of the type a `Ptr` is to, or of a value's.
+  fn c_memory(&mut self, op: CMemoryOp, args: Vec<TypedDatabaseIdx>) -> TypedDatabaseIdx {
+    let first = args
+      .first()
+      .map(|a| self.ty_db.expr(a).ty())
+      .unwrap_or(Ty::Error);
+    let pointed = match &first {
+      Ty::Instance(name, targs, _) if name.as_str() == "Ptr" || name.as_str() == "Buffer" => {
+        targs.first().cloned().unwrap_or(Ty::Error)
+      }
+      _ => Ty::Error,
+    };
+    // The value's own type, not what's known of it: a `Buffer` of `0u8` holds `u8`s.
+    let general = first.deconst();
+    let (elem, ty) = match op {
+      CMemoryOp::Read => (pointed.clone(), pointed),
+      CMemoryOp::Write => (pointed, Ty::Void),
+      CMemoryOp::Offset => (pointed, first),
+      CMemoryOp::Size => (general, Ty::Number(NumTy::I64, None)),
+      CMemoryOp::Buffer => (
+        general.clone(),
+        Ty::Instance("Buffer".into(), vec![general], None),
+      ),
+      CMemoryOp::Start => (
+        pointed.clone(),
+        Ty::Instance("Ptr".into(), vec![pointed], None),
+      ),
+    };
+    self.ty_db.alloc(TypedExpr::CMemory { op, args, elem, ty })
+  }
+
   /// Whether calling `callee` reads raw memory (docs/design/ffi.md): `text` or `bytes` of a
   /// `Ptr`, or the prelude's functions under them.
   fn reads_raw_memory(&self, callee: &TypedDatabaseIdx, name: Option<&str>) -> bool {
@@ -1470,14 +1530,50 @@ impl TyCheck {
     let TypedExpr::ObjectFieldAccess { object, field, .. } = self.ty_db.expr(callee) else {
       return false;
     };
-    (field == "text" || field == "bytes")
-      && self
-        .ty_db
-        .expr(object)
-        .ty()
-        .each()
-        .iter()
-        .any(|t| matches!(t, Ty::Instance(name, _, _) if name.as_str() == "Ptr"))
+    matches!(
+      field.as_str(),
+      "text" | "bytes" | "read" | "write" | "offset"
+    ) && self
+      .ty_db
+      .expr(object)
+      .ty()
+      .each()
+      .iter()
+      .any(|t| matches!(t, Ty::Instance(name, _, _) if name.as_str() == "Ptr"))
+  }
+
+  /// For `read` or `write` of a `Ptr` to something C's layout doesn't say the size of (a
+  /// `type`, or anything not a number, a C struct or a `Ptr`), what it's to.
+  fn unsized_pointer_of(&self, callee: &TypedDatabaseIdx) -> Option<String> {
+    let TypedExpr::ObjectFieldAccess { object, field, .. } = self.ty_db.expr(callee) else {
+      return None;
+    };
+    if field != "read" && field != "write" && field != "offset" {
+      return None;
+    }
+    let Ty::Instance(name, args, _) = self.ty_db.expr(object).ty() else {
+      return None;
+    };
+    if name.as_str() != "Ptr" {
+      return None;
+    }
+    let to = args.first()?;
+    let laid_out = match to {
+      Ty::Number(n, _) => !matches!(n, NumTy::Any | NumTy::F16 | NumTy::BF16),
+      Ty::Boolean(_) => true,
+      Ty::Instance(name, _, _) => {
+        name.as_str() == "Ptr" || self.hir_db.c_struct(name.as_str()).is_some()
+      }
+      Ty::Union(_) => to.members().iter().all(|m| match m {
+        Ty::Instance(name, args, _) if name.to_string().ends_with("::Some") => {
+          matches!(args.first(), Some(Ty::Instance(p, _, _)) if p.as_str() == "Ptr")
+        }
+        Ty::Instance(name, _, _) => name.to_string().ends_with("::None"),
+        _ => false,
+      }),
+      _ => false,
+    };
+    (!laid_out).then(|| to.written().to_string())
   }
 
   /// For `text` or `bytes` of a `Ptr` to something other than bytes, what it's to.
@@ -2905,6 +3001,19 @@ fn number_leaf(name: &str, args: &[f64]) -> Option<f64> {
     // are the same.
     ("__round", [x]) => Some(x.round()),
     ("__abs", [x]) => Some(x.abs()),
+    _ => None,
+  }
+}
+
+/// The memory operation a prelude function of this name is, if it's one (`__c_read`).
+fn c_memory_op(name: Option<&str>) -> Option<CMemoryOp> {
+  match name? {
+    "__c_read" => Some(CMemoryOp::Read),
+    "__c_write" => Some(CMemoryOp::Write),
+    "__c_offset" => Some(CMemoryOp::Offset),
+    "__c_size" => Some(CMemoryOp::Size),
+    "__c_buffer" => Some(CMemoryOp::Buffer),
+    "__c_start" => Some(CMemoryOp::Start),
     _ => None,
   }
 }

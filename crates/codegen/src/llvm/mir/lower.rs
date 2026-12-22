@@ -31,6 +31,9 @@ mod threads;
 
 use maps::MAP_IMPLS;
 
+/// A field of a C struct: its name, where it is from the struct's start, and its layout.
+type CFieldAt = (String, u64, hir::CField);
+
 /// Local variables in scope: name to SSA variable. Blocks clone it, so `let`s are only
 /// visible after them in their own block.
 type Scope = HashMap<String, Var>;
@@ -2459,6 +2462,7 @@ impl Lowerer<'_, '_> {
         ..
       } => self.foreign(b, symbol, args, *ret, ret_ty, ty, scope),
       TypedExpr::Unsafe { body, .. } => self.expr(b, body, scope),
+      TypedExpr::CMemory { op, args, elem, ty } => self.c_memory(b, *op, args, elem, ty, scope),
       TypedExpr::Closing { body, close, .. } => {
         let outside = self.closings.len();
         self.closings.push((*close, scope.clone()));
@@ -5133,7 +5137,12 @@ impl Lowerer<'_, '_> {
           return Ok(None);
         }
         match shape.name {
-          Some(name) => name,
+          // A `Ptr`'s shape is named for what it's to as well (`Ptr<i32>`): its methods are
+          // `Ptr`'s.
+          Some(name) => match name.split_once('<') {
+            Some((name, _)) => name.to_string(),
+            None => name,
+          },
           None => return Ok(None),
         }
       }
@@ -5836,7 +5845,14 @@ impl Lowerer<'_, '_> {
     }
     let mut slots = Vec::new();
     for (i, arg) in args.iter().enumerate() {
-      if arg.mode == ForeignMode::Out {
+      if arg.mode == ForeignMode::Out && arg.c == CType::Struct {
+        // Memory for C to fill, its address given as the struct's.
+        let field = self.c_field_of(&arg.ty)?;
+        let (size, align) = self.c_size(&field)?;
+        let memory = b.emit(Kind::Int, Op::CMemory { size, align });
+        vars[i] = Some((memory, arg.c, false));
+        slots.push((memory, arg));
+      } else if arg.mode == ForeignMode::Out {
         let slot = b.emit(Kind::Int, Op::ForeignSlot(arg.c));
         vars[i] = Some((slot, arg.c, true));
         slots.push((slot, arg));
@@ -5859,6 +5875,19 @@ impl Lowerer<'_, '_> {
     };
     let mut outs = Vec::with_capacity(slots.len());
     for (slot, arg) in slots {
+      if arg.c == CType::Struct {
+        let field = self.c_field_of(&arg.ty)?;
+        let kind = self
+          .generator
+          .kind_from_ty(&arg.ty)
+          .ok_or_else(|| format!("LLVM backend: `{}` gives a `{}`", symbol, arg.ty.written()))?;
+        let what = format!(
+          "the C function `{}` gave in its `out` `{}`",
+          symbol, arg.name
+        );
+        outs.push(self.c_load(b, slot, 0, &field, kind, &what)?);
+        continue;
+      }
       let raw = b.emit(foreign_kind(arg.c), Op::ForeignLoad(slot, arg.c));
       outs.push(self.out_of_c(b, raw, arg.c, &arg.ty, symbol, Some(&arg.name))?);
     }
@@ -5890,6 +5919,424 @@ impl Lowerer<'_, '_> {
     }
   }
 
+  /// A `Ptr`'s or a `Buffer`'s memory (docs/design/ffi.md, phase 2). What's there is told
+  /// by the kinds of the values given (a `Ptr`'s kind says what it's to), not by `elem` and
+  /// `ty`: a generic body is lowered for each kind it's given, but keeps its own types.
+  #[allow(clippy::too_many_arguments)]
+  fn c_memory(
+    &mut self,
+    b: &mut FunctionBuilder,
+    op: tycheck::typed_hir::CMemoryOp,
+    args: &[TypedDatabaseIdx],
+    _elem: &Ty,
+    _ty: &Ty,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    use tycheck::typed_hir::{CMemoryOp, Num, NumTy};
+    let mut values = Vec::with_capacity(args.len());
+    for arg in args {
+      values.push(self.expr(b, arg, scope)?);
+    }
+    let first = *values
+      .first()
+      .ok_or("LLVM backend: C memory without what it's of")?;
+    // What a `Ptr`'s operation reads or writes: what the `Ptr` is to.
+    let pointed = |this: &Self, b: &FunctionBuilder| -> Result<Kind, String> {
+      match this.generator.pointer_to(b.kind(first)) {
+        Some(Some(kind)) => Ok(kind),
+        _ => Err(format!(
+          "LLVM backend: C memory through a {}, not a `Ptr` to something laid out",
+          b.kind(first)
+        )),
+      }
+    };
+    match op {
+      CMemoryOp::Size => {
+        let field = self.c_field_of_kind(b.kind(first))?;
+        let (size, _) = self.c_size(&field)?;
+        Ok(b.emit(Kind::number(NumTy::I64), Op::NumConst(Num::Int(size as _))))
+      }
+      CMemoryOp::Buffer => {
+        // Its values' memory, each byte 0, in bytes the program keeps, and a `Ptr` to
+        // the first of them.
+        let elem = b.kind(first);
+        let field = self.c_field_of_kind(elem)?;
+        let (size, _) = self.c_size(&field)?;
+        let count = *values
+          .get(1)
+          .ok_or("LLVM backend: a `Buffer` without its count")?;
+        let count = self.coerce(b, count, Kind::number(NumTy::I64))?;
+        let zero = b.emit(Kind::number(NumTy::I64), Op::NumConst(Num::Int(0)));
+        let below = b.emit(Kind::Bool, Op::Compare(CmpOp::Lt, count, zero));
+        let done = b.block();
+        let n = b.block_param(done, Kind::number(NumTy::I64), None);
+        let (none, some) = (b.block(), b.block());
+        b.branch(below, (none, vec![]), (some, vec![]));
+        b.switch_to(none);
+        b.jump(done, vec![zero]);
+        b.switch_to(some);
+        b.jump(done, vec![count]);
+        b.switch_to(done);
+        let each = b.emit(Kind::number(NumTy::I64), Op::NumConst(Num::Int(size as _)));
+        let length = b.emit(Kind::number(NumTy::I64), Op::Arith(ArithOp::Mul, n, each));
+        let data = b.emit(
+          Kind::Bytes,
+          Op::Foreign {
+            symbol: "ds_ffi_zeroed".to_string(),
+            args: vec![(length, hir::CType::Num(NumTy::I64), false)],
+            ret: hir::CType::MadeBytes,
+          },
+        );
+        let address = b.emit(
+          Kind::number(NumTy::U64),
+          Op::Foreign {
+            symbol: "ds_ffi_address".to_string(),
+            args: vec![(data, hir::CType::Bytes, false)],
+            ret: hir::CType::Num(NumTy::U64),
+          },
+        );
+        let pointer_kind = self.generator.pointer_kind(Some(elem));
+        let start = self.make_pointer(b, address, pointer_kind);
+        Ok(self.make_object(
+          b,
+          Some("Buffer"),
+          vec![
+            ("count".to_string(), n),
+            ("data".to_string(), data),
+            ("first".to_string(), start),
+          ],
+        ))
+      }
+      CMemoryOp::Read => {
+        let kind = pointed(self, b)?;
+        let field = self.c_field_of_kind(kind)?;
+        let address = self.address_of(b, first)?;
+        self.c_load(b, address, 0, &field, kind, "what was read through a `Ptr`")
+      }
+      CMemoryOp::Write => {
+        let kind = pointed(self, b)?;
+        let field = self.c_field_of_kind(kind)?;
+        let address = self.address_of(b, first)?;
+        let value = *values
+          .get(1)
+          .ok_or("LLVM backend: a `Ptr`'s `write` without a value")?;
+        self.c_store(
+          b,
+          address,
+          0,
+          &field,
+          value,
+          "what was written through a `Ptr`",
+        )?;
+        Ok(b.emit(Kind::Number, Op::Number(0.0)))
+      }
+      CMemoryOp::Offset => {
+        let kind = pointed(self, b)?;
+        let field = self.c_field_of_kind(kind)?;
+        let (size, _) = self.c_size(&field)?;
+        let address = self.address_of(b, first)?;
+        let n = *values
+          .get(1)
+          .ok_or("LLVM backend: a `Ptr`'s `offset` without a count")?;
+        let n = self.coerce(b, n, Kind::number(NumTy::I64))?;
+        let moved = b.emit(Kind::Int, Op::COffset(address, n, size));
+        let moved = b.emit(Kind::number(NumTy::U64), Op::SameBits(moved));
+        let kind = b.kind(first);
+        Ok(self.make_pointer(b, moved, kind))
+      }
+      CMemoryOp::Start => Err("LLVM backend: `__c_start` isn't used".to_string()),
+    }
+  }
+
+  /// The kind of the value in the `Some` of an `Option` of kind `option`.
+  fn some_value_kind(&self, option: Kind) -> Result<Kind, String> {
+    self
+      .generator
+      .members(option)
+      .into_iter()
+      .chain(std::iter::once(option))
+      .find_map(|m| self.field(m, "value").ok().map(|(_, k)| k))
+      .ok_or_else(|| format!("LLVM backend: no `Some` in {}", option))
+  }
+
+  /// A `Ptr` of kind `kind` holding `address` (a `u64`).
+  fn make_pointer(&mut self, b: &mut FunctionBuilder, address: Var, kind: Kind) -> Var {
+    let name = match kind {
+      Kind::Object(id) => self.generator.shape(id).name,
+      _ => None,
+    };
+    self.make_object(
+      b,
+      Some(name.as_deref().unwrap_or("Ptr")),
+      vec![("address".to_string(), address)],
+    )
+  }
+
+  /// How C lays out a value of kind `kind`: a number, a `boolean`, a `Ptr` or an `Option`
+  /// of one, or a `struct` of an `extern` block.
+  fn c_field_of_kind(&self, kind: Kind) -> Result<hir::CField, String> {
+    if self.generator.pointer_to(kind).is_some() {
+      return Ok(hir::CField::Ptr);
+    }
+    match kind {
+      Kind::Number => Ok(hir::CField::Num(tycheck::typed_hir::NumTy::F64)),
+      Kind::Num(n) => Ok(hir::CField::Num(n)),
+      Kind::Bool => Ok(hir::CField::Bool),
+      Kind::Object(id) => {
+        let name = self.generator.shape(id).name.unwrap_or_default();
+        if self.generator.tycheck().hir_db.c_struct(&name).is_some() {
+          return Ok(hir::CField::Struct(name));
+        }
+        Err(format!("LLVM backend: C doesn't lay out a `{}`", name))
+      }
+      Kind::Union(_) => {
+        let members = self.generator.members(kind);
+        let pointers = members.iter().all(|m| match m {
+          Kind::Object(id) => {
+            let shape = self.generator.shape(*id);
+            shape.fields.is_empty()
+              || shape
+                .fields
+                .iter()
+                .all(|(n, k)| n == "value" && self.generator.pointer_to(*k).is_some())
+          }
+          _ => false,
+        });
+        if pointers {
+          Ok(hir::CField::OptionalPtr)
+        } else {
+          Err(format!("LLVM backend: C doesn't lay out a {}", kind))
+        }
+      }
+      other => Err(format!("LLVM backend: C doesn't lay out a {}", other)),
+    }
+  }
+
+  /// How C lays out a value of `ty`: a number, a `boolean`, a `Ptr` or one that may be
+  /// NULL, or a `struct` of an `extern` block.
+  fn c_field_of(&self, ty: &Ty) -> Result<hir::CField, String> {
+    use tycheck::typed_hir::NumTy;
+    let hir = &self.generator.tycheck().hir_db;
+    match ty {
+      Ty::Number(n, _) if !matches!(n, NumTy::Any | NumTy::F16 | NumTy::BF16) => {
+        Ok(hir::CField::Num(*n))
+      }
+      Ty::Boolean(_) => Ok(hir::CField::Bool),
+      Ty::Instance(name, _, _) if name.as_str() == "Ptr" => Ok(hir::CField::Ptr),
+      Ty::Instance(name, _, _) if hir.c_struct(name.as_str()).is_some() => {
+        Ok(hir::CField::Struct(name.to_string()))
+      }
+      Ty::Union(_)
+        if ty.members().iter().any(|m| self.is_some(m))
+          && ty.members().iter().all(|m| match m {
+            Ty::Instance(name, args, _) if name.to_string().ends_with("::Some") => {
+              matches!(args.first(), Some(Ty::Instance(p, _, _)) if p.as_str() == "Ptr")
+            }
+            Ty::Instance(name, _, _) => name.to_string().ends_with("::None"),
+            _ => false,
+          }) =>
+      {
+        Ok(hir::CField::OptionalPtr)
+      }
+      _ => Err(format!(
+        "LLVM backend: C doesn't lay out a `{}`",
+        ty.written()
+      )),
+    }
+  }
+
+  /// The size and alignment C gives `field`.
+  fn c_size(&self, field: &hir::CField) -> Result<(u64, u64), String> {
+    use hir::CField;
+    Ok(match field {
+      CField::Num(n) => {
+        let size = crate::llvm::ffi::number_size(*n);
+        (size, size)
+      }
+      CField::Bool => (1, 1),
+      CField::Ptr | CField::OptionalPtr => (8, 8),
+      CField::Array(n, count) => {
+        let size = crate::llvm::ffi::number_size(*n);
+        (size * count, size)
+      }
+      CField::Struct(name) => {
+        let (_, size, align) = self.c_layout(name)?;
+        (size, align)
+      }
+    })
+  }
+
+  /// The fields of the C struct `name`, each with where it is from the struct's start, and
+  /// the struct's size and alignment: each field at the next multiple of its alignment, and
+  /// the size a multiple of the largest, as C lays it out.
+  fn c_layout(&self, name: &str) -> Result<(Vec<CFieldAt>, u64, u64), String> {
+    let fields = self
+      .generator
+      .tycheck()
+      .hir_db
+      .c_struct(name)
+      .ok_or_else(|| format!("LLVM backend: `{}` isn't a C struct", name))?;
+    let (mut at, mut most) = (0u64, 1u64);
+    let mut laid = Vec::with_capacity(fields.len());
+    for (field_name, field) in fields {
+      let (size, align) = self.c_size(&field)?;
+      at = at.div_ceil(align) * align;
+      laid.push((field_name, at, field));
+      at += size;
+      most = most.max(align);
+    }
+    Ok((laid, at.div_ceil(most) * most, most))
+  }
+
+  /// The value laid out as `field` `offset` bytes past `address` (an `Int`), made a value of
+  /// kind `kind`. An address of 0 where a `Ptr` is stops the program, saying it's `what`.
+  #[allow(clippy::too_many_arguments)]
+  fn c_load(
+    &mut self,
+    b: &mut FunctionBuilder,
+    address: Var,
+    offset: u64,
+    field: &hir::CField,
+    kind: Kind,
+    what: &str,
+  ) -> Result<Var, String> {
+    use hir::{CField, CType};
+    use tycheck::typed_hir::NumTy;
+    let made = match field {
+      CField::Num(n) => b.emit(Kind::number(*n), Op::CLoad(address, offset, CType::Num(*n))),
+      CField::Bool => b.emit(Kind::Bool, Op::CLoad(address, offset, CType::Bool)),
+      CField::Ptr | CField::OptionalPtr => {
+        let raw = b.emit(Kind::Int, Op::CLoad(address, offset, CType::Ptr));
+        let zero = b.emit(Kind::Int, Op::Int(0));
+        let null = b.emit(Kind::Bool, Op::IntEq(raw, zero));
+        let (absent, present) = (b.block(), b.block());
+        b.branch(null, (absent, vec![]), (present, vec![]));
+        if *field == CField::Ptr {
+          b.switch_to(absent);
+          let message = self.fail_message(
+            b,
+            &[Piece::Text(&format!(
+              "NULL where {} has a `Ptr` (declare it `Option<Ptr<...>>` if it can be)",
+              what
+            ))],
+          );
+          b.terminate(super::Terminator::Fail(message));
+          b.switch_to(present);
+          let address = b.emit(Kind::number(NumTy::U64), Op::SameBits(raw));
+          self.make_pointer(b, address, kind)
+        } else {
+          let name = self
+            .generator
+            .tycheck()
+            .hir_db
+            .prelude_name("Option")
+            .to_string();
+          let done = b.block();
+          let gives = b.block_param(done, kind, None);
+          b.switch_to(present);
+          let address = b.emit(Kind::number(NumTy::U64), Op::SameBits(raw));
+          let pointer_kind = self.some_value_kind(kind)?;
+          let pointer = self.make_pointer(b, address, pointer_kind);
+          let some = self.option(b, &name, Some(pointer), kind)?;
+          b.jump(done, vec![some]);
+          b.switch_to(absent);
+          let none = self.option(b, &name, None, kind)?;
+          b.jump(done, vec![none]);
+          b.switch_to(done);
+          return Ok(gives);
+        }
+      }
+      CField::Array(n, count) => {
+        let array = Kind::Array(self.generator.intern_array(Some(Kind::number(*n))));
+        b.emit(array, Op::CArrayOut(address, offset, *n, *count))
+      }
+      CField::Struct(name) => {
+        let (fields, _, _) = self.c_layout(name)?;
+        let mut values = Vec::with_capacity(fields.len());
+        for (field_name, at, inner) in fields {
+          let (_, field_kind) = self.field(kind, &field_name)?;
+          let v = self.c_load(b, address, offset + at, &inner, field_kind, what)?;
+          values.push((field_name, v));
+        }
+        self.make_object(b, Some(name), values)
+      }
+    };
+    if b.kind(made) == kind {
+      return Ok(made);
+    }
+    self.coerce(b, made, kind)
+  }
+
+  /// `v` stored laid out as `field`, `offset` bytes past `address` (an `Int`). An array
+  /// longer than the one there stops the program, saying where it's for: `what`.
+  #[allow(clippy::too_many_arguments)]
+  fn c_store(
+    &mut self,
+    b: &mut FunctionBuilder,
+    address: Var,
+    offset: u64,
+    field: &hir::CField,
+    v: Var,
+    what: &str,
+  ) -> Result<(), String> {
+    use hir::{CField, CType};
+    match field {
+      CField::Num(n) => {
+        let v = match b.kind(v) {
+          k if k == Kind::number(*n) => v,
+          _ => self.coerce(b, v, Kind::number(*n))?,
+        };
+        b.emit_void(Op::CStore(address, offset, CType::Num(*n), v));
+      }
+      CField::Bool => b.emit_void(Op::CStore(address, offset, CType::Bool, v)),
+      CField::Ptr => {
+        let a = self.address_of(b, v)?;
+        b.emit_void(Op::CStore(address, offset, CType::Ptr, a));
+      }
+      CField::OptionalPtr => {
+        let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
+          if this.field(b.kind(member), "value").is_err() {
+            return Ok(b.emit(Kind::Int, Op::Int(0)));
+          }
+          let value = this.read_field(b, member, "value")?;
+          this.address_of(b, value)
+        };
+        let a = match b.kind(v) {
+          Kind::Union(_) => self.switch_on_union(b, v, case)?,
+          _ => case(self, b, v, 0)?,
+        };
+        b.emit_void(Op::CStore(address, offset, CType::Ptr, a));
+      }
+      CField::Array(n, count) => {
+        let length = b.emit(Kind::Int, Op::ArrayLen(v));
+        let most = b.emit(Kind::Int, Op::Int(*count as i64));
+        let over = b.emit(Kind::Bool, Op::IntLt(most, length));
+        let (long, fits) = (b.block(), b.block());
+        b.branch(over, (long, vec![]), (fits, vec![]));
+        b.switch_to(long);
+        let message = self.fail_message(
+          b,
+          &[Piece::Text(&format!(
+            "an array longer than {} for {}, which holds {}",
+            count, what, count
+          ))],
+        );
+        b.terminate(super::Terminator::Fail(message));
+        b.switch_to(fits);
+        b.emit_void(Op::CArrayIn(address, offset, *n, v));
+      }
+      CField::Struct(name) => {
+        let (fields, _, _) = self.c_layout(name)?;
+        for (field_name, at, inner) in fields {
+          let value = self.read_field(b, v, &field_name)?;
+          let what = format!("field `{}` of {}", field_name, what);
+          self.c_store(b, address, offset + at, &inner, value, &what)?;
+        }
+      }
+    }
+    Ok(())
+  }
+
   /// The value `v` of a C function's parameter `arg`, as C takes it.
   fn as_c(
     &mut self,
@@ -5907,6 +6354,17 @@ impl Lowerer<'_, '_> {
       CType::Array(t) => Kind::Array(self.generator.intern_array(Some(Kind::number(t)))),
       CType::HandleId => return self.read_field(b, v, "handle"),
       CType::Ptr => return self.address_of(b, v),
+      // Its elements, where it keeps them: C writes there.
+      CType::Buffer => return self.read_field(b, v, "data"),
+      // A copy of its own, laid out as C's, for the call.
+      CType::Struct => {
+        let field = self.c_field_of(&arg.ty)?;
+        let (size, align) = self.c_size(&field)?;
+        let memory = b.emit(Kind::Int, Op::CMemory { size, align });
+        let what = format!("parameter `{}` of `{}`", arg.name, symbol);
+        self.c_store(b, memory, 0, &field, v, &what)?;
+        return Ok(memory);
+      }
       CType::Handle => {
         let taker = (arg.mode == ForeignMode::Take).then_some(symbol);
         return self.look_up_handle(b, v, &arg.ty, taker, symbol);
@@ -6109,7 +6567,11 @@ impl Lowerer<'_, '_> {
             Kind::number(tycheck::typed_hir::NumTy::U64),
             Op::SameBits(raw),
           );
-          Ok(this.make_object(b, Some("Ptr"), vec![("address".to_string(), address)]))
+          let kind = this
+            .generator
+            .kind_from_ty(&inner)
+            .unwrap_or_else(|| this.generator.pointer_kind(None));
+          Ok(this.make_pointer(b, address, kind))
         }
       }
     };

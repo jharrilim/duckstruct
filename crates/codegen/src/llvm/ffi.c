@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* A counted block holding a copy of `text`, then a NUL: defined by the program. */
@@ -73,6 +75,22 @@ void *ds_ffi_text_n(const char *text, int64_t length) {
   }
   return ds_ffi_block(text, length);
 }
+
+/* `length` new bytes, each 0: a `Buffer`'s memory. */
+void *ds_ffi_zeroed(int64_t length) {
+  size_t n = length < 0 ? 0 : (size_t)length;
+  char *zeros = calloc(n ? n : 1, 1);
+  if (!zeros) {
+    fputs("out of memory for a Buffer\n", stderr);
+    abort();
+  }
+  void *block = ds_ffi_block(zeros, (int64_t)n);
+  free(zeros);
+  return block;
+}
+
+/* The address of what C is given (a `Buffer`'s bytes), as a number. */
+uint64_t ds_ffi_address(const void *data) { return (uint64_t)(uintptr_t)data; }
 
 /* The `length` bytes at `data` as new bytes: none for a length below 0. */
 void *ds_ffi_bytes_n(const char *data, int64_t length) {

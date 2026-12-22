@@ -71,6 +71,83 @@ Option::Some { value: \"blue wing\" }
 Option::None
 ";
 
+/// C's layout of a struct, with the padding C puts between fields and a struct inside it,
+/// is the one Duckstruct reads and writes: C checks each field it's given, fills one in, and
+/// reads the second of an array of them Duckstruct wrote through a `Ptr`.
+#[test]
+fn a_structs_layout_matches_cs() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = project(
+    dir.path(),
+    "[libraries.awkward]\nsources = [\"c/awkward.c\"]\n",
+    &[
+      (
+        "c/awkward.c",
+        r#"#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+struct inner { uint8_t x; int64_t y; };
+struct awkward { char a; double b; int16_t c; struct inner in; uint8_t tag[3]; int32_t d; uint8_t *name; };
+static int same(const struct awkward *s) {
+  int wrong = 0;
+  if (s->a != 'a') wrong |= 1;
+  if (s->b != 2.5) wrong |= 2;
+  if (s->c != -3) wrong |= 4;
+  if (s->in.x != 4 || s->in.y != 5000000000LL) wrong |= 8;
+  if (s->tag[0] != 6 || s->tag[1] != 7 || s->tag[2] != 0) wrong |= 16;
+  if (s->d != -8) wrong |= 32;
+  if (s->name != NULL) wrong |= 64;
+  return wrong;
+}
+int awkward_check(const struct awkward *s) { return same(s); }
+int awkward_check_second(const struct awkward *s) { return same(&s[1]) | (sizeof *s == 56 ? 0 : 128); }
+void awkward_fill(struct awkward *s) {
+  s->a = 'z'; s->b = -0.5; s->c = 300; s->in.x = 255; s->in.y = -1;
+  memcpy(s->tag, "ok!", 3); s->d = 123456; s->name = (uint8_t *)"goose";
+}
+"#,
+      ),
+      (
+        "src/main.ds",
+        r#"extern "c" from "awkward" {
+  struct Inner { x: u8, y: i64 }
+  struct Awkward { a: u8, b: f64, c: i16, inside: Inner, tag: [u8; 3], d: i32, name: Option<Ptr<u8>> }
+  f awkward_check(s: Awkward): i32
+  f awkward_check_second(s: Ptr<Awkward>): i32
+  f awkward_fill(s: out Awkward)
+}
+extern "c" {
+  f calloc(count: u64, size: u64): Ptr<Awkward>
+  f free(p: Ptr<Awkward>)
+}
+let given = Awkward { a: 97, b: 2.5, c: -3, inside: Inner { x: 4, y: 5000000000 }, tag: [6, 7], d: -8, name: Option::None }
+print(awkward_check(given))
+let filled = awkward_fill()
+print(filled.a)
+print(filled.b)
+print(filled.c)
+print(filled.inside)
+print(filled.tag.to_bytes().to_text_lossy())
+print(filled.d)
+print(match filled.name { Option::Some { value } => unsafe { value.text() }, Option::None => "NULL" })
+let two = calloc(2, 56)
+unsafe { two.offset(1).write(given) }
+print(awkward_check_second(two))
+print(unsafe { two.offset(1).read() }.tag)
+free(two)
+"#,
+      ),
+    ],
+  );
+  let out = ds(&root, &["run"]);
+  assert_eq!(
+    text(&out.stdout),
+    "0\n122\n-0.5\n300\nInner { x: 255, y: -1 }\nok!\n123456\ngoose\n0\n[6, 7, 0]\n",
+    "{}",
+    text(&out.stderr)
+  );
+}
+
 /// Its source is compiled the first time; the next build is the same build, until a header
 /// it includes changes.
 #[test]
