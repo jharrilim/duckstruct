@@ -61,44 +61,46 @@ keys were added in, and Duckstruct's does.
 
 ## Results
 
-Measured on 2026-12-22 at `8707901`, with rustc 1.97.0 (LLVM 22.1.6), on a cloud machine (Intel
+Measured on 2026-12-22 at `88eb33a`, with rustc 1.97.0 (LLVM 22.1.6), on a cloud machine (Intel
 Xeon, 2.30 GHz) shared with others. Its times move by 10% or so between runs, and those of
-`map_counts` and `binary_trees` by more. Compare them with a run of your own, not with each
-other across machines.
+`map_counts` and `binary_trees` by more (`binary_trees` took from 0.9x to 1.2x as long as Rust's
+that day). Compare them with a run of your own, not with each other across machines.
 
 | Benchmark | Duckstruct | Rust | Rust, checked | vs Rust | vs checked | Memory: Duckstruct | Rust |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| fib | 499 ms | 204 ms | 394 ms | 2.44x | 1.27x | 2 MB | 2 MB |
-| collatz | 211 ms | 148 ms | 242 ms | 1.42x | 0.87x | 2 MB | 2 MB |
-| mandelbrot | 288 ms | 285 ms | 295 ms | 1.01x | 0.98x | 2 MB | 2 MB |
-| nqueens | 216 ms | 172 ms | 189 ms | 1.26x | 1.14x | 2 MB | 2 MB |
-| nbody | 185 ms | 174 ms | 175 ms | 1.06x | 1.06x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 185 ms | 146 ms | 146 ms | 1.27x | 1.27x | 2 MB | 2 MB |
-| spectral_norm | 126 ms | 97 ms | 121 ms | 1.31x | 1.04x | 2 MB | 2 MB |
-| matmul | 307 ms | 312 ms | 326 ms | 0.98x | 0.94x | 16 MB | 22 MB |
-| levenshtein | 320 ms | 268 ms | 266 ms | 1.19x | 1.20x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 320 ms | 401 ms | 140 ms | 0.80x | 2.29x | 2 MB | 2 MB |
-| sort | 63 ms | 82 ms | 83 ms | 0.77x | 0.76x | 47 MB | 25 MB |
-| map_counts | 209 ms | 115 ms | 129 ms | 1.82x | 1.61x | 7 MB | 5 MB |
-| &nbsp;&nbsp;vs idiomatic | 209 ms | 75 ms | 80 ms | 2.80x | 2.62x | 7 MB | 5 MB |
-| map_text | 172 ms | 165 ms | 168 ms | 1.04x | 1.02x | 3 MB | 3 MB |
-| &nbsp;&nbsp;vs idiomatic | 172 ms | 111 ms | 113 ms | 1.54x | 1.52x | 3 MB | 3 MB |
-| map_update | 226 ms | 118 ms | 121 ms | 1.92x | 1.86x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 226 ms | 98 ms | 97 ms | 2.30x | 2.33x | 2 MB | 2 MB |
-| words | 190 ms | 174 ms | 171 ms | 1.09x | 1.11x | 125 MB | 95 MB |
-| &nbsp;&nbsp;vs idiomatic | 190 ms | 73 ms | 73 ms | 2.61x | 2.60x | 125 MB | 15 MB |
-| binary_trees | 293 ms | 285 ms | 270 ms | 1.03x | 1.09x | 62 MB | 50 MB |
+| fib | 432 ms | 199 ms | 441 ms | 2.17x | 0.98x | 2 MB | 2 MB |
+| collatz | 225 ms | 157 ms | 248 ms | 1.44x | 0.91x | 2 MB | 2 MB |
+| mandelbrot | 284 ms | 298 ms | 297 ms | 0.96x | 0.96x | 2 MB | 2 MB |
+| nqueens | 216 ms | 171 ms | 187 ms | 1.26x | 1.15x | 2 MB | 2 MB |
+| nbody | 182 ms | 174 ms | 176 ms | 1.05x | 1.04x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 182 ms | 144 ms | 146 ms | 1.26x | 1.25x | 2 MB | 2 MB |
+| spectral_norm | 124 ms | 97 ms | 117 ms | 1.28x | 1.07x | 2 MB | 2 MB |
+| matmul | 282 ms | 283 ms | 282 ms | 1.00x | 1.00x | 17 MB | 22 MB |
+| levenshtein | 266 ms | 267 ms | 266 ms | 1.00x | 1.00x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 266 ms | 335 ms | 134 ms | 0.80x | 1.99x | 2 MB | 2 MB |
+| sort | 73 ms | 82 ms | 81 ms | 0.89x | 0.89x | 47 MB | 25 MB |
+| map_counts | 165 ms | 91 ms | 150 ms | 1.81x | 1.10x | 8 MB | 5 MB |
+| &nbsp;&nbsp;vs idiomatic | 165 ms | 78 ms | 81 ms | 2.11x | 2.04x | 8 MB | 5 MB |
+| map_text | 129 ms | 163 ms | 169 ms | 0.79x | 0.77x | 3 MB | 3 MB |
+| &nbsp;&nbsp;vs idiomatic | 129 ms | 109 ms | 109 ms | 1.19x | 1.19x | 3 MB | 3 MB |
+| map_update | 118 ms | 116 ms | 117 ms | 1.01x | 1.00x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 118 ms | 89 ms | 96 ms | 1.32x | 1.22x | 2 MB | 2 MB |
+| words | 149 ms | 170 ms | 174 ms | 0.88x | 0.86x | 125 MB | 95 MB |
+| &nbsp;&nbsp;vs idiomatic | 149 ms | 73 ms | 74 ms | 2.05x | 2.02x | 125 MB | 15 MB |
+| binary_trees | 423 ms | 341 ms | 353 ms | 1.24x | 1.20x | 62 MB | 50 MB |
 
-Geometric mean vs Rust: 1.25x
+Geometric mean vs Rust: 1.15x
 
-Geometric mean vs Rust, checked: 1.11x
+Geometric mean vs Rust, checked: 0.99x
 
 What's behind the larger gaps:
 
 - **`fib` and `collatz`**: mostly the checks for integer overflow, as the checked column shows.
-- **`map_counts` and `map_update`**: a key is found once however it's counted, but hashing and the
-  map's own functions (`map.c`) are called rather than inlined, for each kind of key
-  (docs/design/map-speed.md, step 4). `map_counts`'s time is also mostly waiting for memory.
+- **`nqueens`**: the overflow checks, then the frame pointers that backtraces are read with, which
+  every function that calls another keeps. Without them it's about 12% quicker, and
+  `binary_trees` 4%. `fib`, `collatz` and `spectral_norm` are no different.
+- **`map_counts`**: mostly waiting for memory. A lookup reads a slot, then an entry somewhere else,
+  where Rust's map, which doesn't keep the order keys were added in, has them closer together.
 - **`sort`, the other way**: integers go by a radix sort (`sort.c`), where Rust's sort compares
   them. That takes as much memory again as the array while it runs.
 - **`levenshtein`, idiomatic**: Rust's own two builds differ by more than twice, the *checked* one
