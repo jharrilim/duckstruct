@@ -867,6 +867,10 @@ pub(crate) enum CmpOp {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Op {
+  /// Debug info only: the source name `.0` is `.1` from here on, for debuggers to show. It
+  /// reads nothing as far as other passes are concerned (it's no use of the value, and
+  /// keeps nothing alive), and gives nothing.
+  DebugBind(String, Var),
   // Constants. A string constant is static: never counted or freed.
   Number(f64),
   /// A number of the destination's number kind (an integer's value, or an `f32`'s).
@@ -1196,6 +1200,7 @@ impl Op {
       | Op::Int(_)
       | Op::LoadGlobal(_)
       | Op::Zero
+      | Op::DebugBind(..)
       | Op::Race => Vec::new(),
       Op::Neg(v)
       | Op::Convert(v)
