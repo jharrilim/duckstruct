@@ -325,12 +325,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
         .at
         .or_else(|| func.blocks.iter().flat_map(|b| &b.insts).find_map(|i| i.at))?;
       let llvm_name = llvm.get_name().to_string_lossy().into_owned();
-      // As it's written: `json::parse` for a module's (`json/parse` in backtraces). A name
-      // with a space, `a closure`, is no name a debugger can be given: it's the LLVM name.
-      let name = match self.source_names.get(&llvm_name) {
-        Some(name) if !name.contains(' ') && !is_main => name.replace('/', "::"),
-        _ => llvm_name,
-      };
+      let source = self.source_names.get(&llvm_name).map(String::as_str);
+      let name = crate::llvm::debug::subprogram_name(&llvm_name, source, is_main);
       let described = debug.describe(llvm, &name, at);
       Some((debug, described))
     });

@@ -70,7 +70,8 @@ often at both. What does differ:
   them no frame of their own. The function that failed always shows, inlined or not, as it
   gives its name to what stops the program (`ds_fail`); inlined ones between it and the
   frames that are left don't. `backtrace`, `csv_bad_separator` and `time_bad_format`, among
-  others, print more frames at dev level.
+  others, print more frames at dev level. With debug info, both levels print the inlined
+  frames too ([debug info](debug-info.md#frames-with-places)).
 - **Async functions' frames are larger.** LLVM's coroutine passes lay them out, keeping
   what's alive across an `await`, and less is optimized away. `bytes=` in the memory
   report changes for async, http, net and file programs.

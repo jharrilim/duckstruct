@@ -1,6 +1,6 @@
 # Debug info
 
-Status: phases 1 (line tables), 2 (variables) and 3a (where a failure is) built. Issue #58.
+Status: phases 1 (line tables), 2 (variables) and 3 (runtime errors that say where) built. Issue #58.
 
 ## Goal
 
@@ -20,9 +20,10 @@ lines: break at `src/shapes.ds:3`, step through it, and read `bt` as the source 
    - **3a** (built): a failure in the program's own code says where, in every native build:
      `index 5 is out of range: ...` then `  at src/main.ds:12:5`, as `assert` already did.
      See [Where a failure is](#where-a-failure-is).
-   - **3b:** in a debug build, each `backtrace:` frame gets its file and line too, read
-     from the binary's own line tables when it fails. A build without debug info keeps a
-     list of names.
+   - **3b** (built): in a debug build, each `backtrace:` frame says where it was, and the
+     functions inlined into a frame get frames of their own, read from the program's own
+     DWARF when it fails. A build without debug info keeps a list of names. See
+     [Frames with places](#frames-with-places).
 
 ## How a place gets from the source to the object file
 
@@ -114,7 +115,7 @@ program runs.
 
 - **Only the program's own files.** A failure inside the standard library or the prelude
   has no `at` line: the line there isn't where the bug is. Its messages name the function
-  the program called, and phase 3b adds the program's call to the backtrace.
+  the program called, and with debug info the backtrace has the program's call.
 - **No `at` for an `assert`**, whose message has one already (from `here()`), nor for a `?`
   at the top level: that's the program's own error, which says what went wrong.
 - **JavaScript prints only the message**, as before. The program tests' `.err` files are
@@ -122,6 +123,42 @@ program runs.
 - **The function cache** keys a function by its text, which now has the place of each
   failure in it. A function that can fail is compiled again when its lines move, which
   touching the code above it does.
+
+## Frames with places
+
+In a debug build, `ds_backtrace` reads the program's own DWARF as it fails (`backtrace.c`,
+`dwarf_*`), on Linux:
+
+1. **The sections** from `/proc/self/exe`: `.debug_info`, `.debug_abbrev`, `.debug_line`,
+   `.debug_str`, `.debug_ranges`. Only Duckstruct's compile unit is read: the one whose
+   producer is `duckstruct`, in DWARF 4. The C runtime's (DWARF 5) is skipped: its
+   functions aren't named in backtraces anyway. Where the program was loaded comes from
+   `dl_iterate_phdr`.
+2. **The spans of code** of each function and inlined call (`DW_TAG_subprogram`,
+   `DW_TAG_inlined_subroutine`), with how deep each is in the tree, once. The spans a
+   return address is in, outermost first, are the function whose frame it is and the
+   calls inlined into it, innermost last.
+3. **Each frame's place** is where it called the next one in: the line table's row for the
+   innermost, and for the others, the call site the inlined call below records
+   (`DW_AT_call_file`, `_line`, `_column`).
+4. **Names** come from `ds_debug_names`, a table the program carries in debug builds: each
+   function's name in the debug info, with its name in backtraces. `ds_frames` still names
+   the frame's own function. **Files** come from `ds_debug_files`: each file's path as the
+   line table spells it, with what to call it, the compiler's label for the program's own
+   files and the path under `index-sources/` for the standard library's.
+
+What it prints:
+- **The first frame has no place**: it's where the program failed, which the `at` line
+  says. Line 0 (code of no one line, like a shared stop) gives no place either.
+- **A recursion is folded only where the name and the place repeat**, so the innermost call
+  of one, from another line, takes a line of its own.
+- **A test's body inlined into the runner** is the top of the test, as its own frame is.
+- **Anything unexpected** (no such section, a form it doesn't know, a compressed section, a
+  read past the end) leaves names only. Every read is bounds-checked.
+
+Debug info still doesn't change what the program runs: the reader runs only once it has
+failed, and only in a debug build (the tables are empty without one). macOS keeps names
+only: there, DWARF stays in the object files unless `dsymutil` collects it.
 
 ## Decisions
 
@@ -156,6 +193,11 @@ program runs.
    names it.
 
 ## Checks
+
+With `DS_PROGRAMS_DEBUG=1`, each program's backtrace may only gain places and inlined
+frames over its `.backtrace` (`same_frames`). `tests/cli_debug.rs` checks a debug build's
+backtrace through a module, a recursion, a closure and an async function, in an optimized
+and a dev build, and a debug test's.
 
 The program tests' `.backtrace` files have each failure's `at` line, including one inside a
 module (`module_failure`), and `tests/cli_test.rs` has a native test's.

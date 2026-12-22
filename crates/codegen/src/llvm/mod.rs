@@ -254,6 +254,15 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     }
   }
 
+  /// What a backtrace calls each source file, by its path in the line tables: none without
+  /// debug info (see `backtrace::add_table`).
+  fn backtrace_files(&self) -> Vec<(String, String)> {
+    match &self.debug_info {
+      Some(sources) => self.debug_files.borrow().labels(sources),
+      None => Vec::new(),
+    }
+  }
+
   /// The number of the program's own file among them, if it has code.
   pub(crate) fn debug_program_file(&self) -> Option<u32> {
     self.debug_files.borrow().program()
@@ -385,7 +394,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       module::load_as_library(&context, &module)?;
     }
     module::optimize(&module, self.opt_level, self.address_sanitizer)?;
-    backtrace::add_table(&module, &source_names);
+    backtrace::add_table(&module, &source_names, &self.backtrace_files());
     module::emit_object_file(&module, self.opt_level, path)
   }
 
@@ -420,7 +429,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       module::load_as_library(&context, &module)?;
     }
     module::optimize(&module, self.opt_level, self.address_sanitizer)?;
-    backtrace::add_table(&module, &source_names);
+    backtrace::add_table(&module, &source_names, &self.backtrace_files());
     let ir = module.print_to_string().to_string();
     std::fs::write(ir_path, &ir).map_err(|e| format!("Failed to write IR: {}", e))?;
     let objects = match self.pieces(&ir, obj_path)? {

@@ -18,7 +18,8 @@
 //!
 //! `DS_PROGRAMS_DEBUG=1` builds the native programs with full debug info (`ds build
 //! --debug`), which must not change what they do. Their memory snapshot can differ, as
-//! async functions' frames are larger.
+//! async functions' frames are larger, and a backtrace can say more: where each frame was,
+//! and the functions inlined into each (see `same_frames`).
 //!
 //! A program can opt out of one backend for a known gap with a leading comment line:
 //! `// skip-llvm: reason` or `// skip-js: reason`. One whose allocations depend on the
@@ -168,13 +169,65 @@ fn run(program: &Program, cmd: &mut Command, native: bool) -> Result<String, Str
   if let (true, Some(backtrace)) = (native, &program.backtrace) {
     failure.push_str(backtrace);
   }
-  if status.code() != Some(1) || stderr != failure {
+  let matches = match native && std::env::var_os("DS_PROGRAMS_DEBUG").is_some() {
+    true => same_frames(&stderr, &failure),
+    false => stderr == failure,
+  };
+  if status.code() != Some(1) || !matches {
     return Err(format!(
       "expected status 1 and stderr:\n{}but it exited with {}\nstdout:\n{}\nstderr:\n{}",
       failure, status, stdout, stderr
     ));
   }
   Ok(stdout)
+}
+
+/// Whether a debug build's stderr, `got`, is `expected` but for what debug info adds to its
+/// backtrace: where each frame was (`in search at main.ds:3:5`), and the functions inlined
+/// into a frame, which get lines of their own. So `got`'s lines, without places and with a
+/// recursion on one line again, must have each of `expected`'s, in order.
+fn same_frames(got: &str, expected: &str) -> bool {
+  // `in search at main.ds:3:5 (5 calls)` → ("in search", 5).
+  let frames = |text: &str| -> Vec<(String, usize)> {
+    let mut out: Vec<(String, usize)> = Vec::new();
+    for line in text.lines() {
+      let (line, calls) = match line
+        .strip_suffix(" calls)")
+        .and_then(|l| l.rsplit_once(" ("))
+      {
+        Some((l, n)) => (l, n.parse().unwrap_or(1)),
+        None => (line, 1),
+      };
+      let line = match (line.starts_with("  in "), line.find(" at ")) {
+        (true, Some(at)) => &line[..at],
+        _ => line,
+      };
+      match out.last_mut() {
+        Some((last, n)) if line.starts_with("  in ") && last == line => *n += calls,
+        _ => out.push((line.to_string(), calls)),
+      }
+    }
+    out
+  };
+  let got = frames(got);
+  let mut rest = got.iter();
+  frames(expected)
+    .iter()
+    .all(|want| rest.any(|line| line == want))
+}
+
+#[test]
+fn a_debug_backtrace_may_only_add_places_and_inlined_frames() {
+  let expected = "index 10 is out of range\n  at main.ds:16:37\nbacktrace:\n  in item\n  in search (6 calls)\n  in the top level\n";
+  let got = "index 10 is out of range\n  at main.ds:16:37\nbacktrace:\n  in item\n  in search at main.ds:20:19\n  in search at main.ds:20:42 (5 calls)\n  in a closure at main.ds:24:19\n  in the top level at main.ds:25:7\n";
+  assert!(same_frames(got, expected));
+  // A frame left out, a call fewer, or another message, isn't.
+  assert!(!same_frames(&got.replace("  in item\n", ""), expected));
+  assert!(!same_frames(
+    &got.replace("(5 calls)", "(4 calls)"),
+    expected
+  ));
+  assert!(!same_frames(&got.replace("index 10", "index 11"), expected));
 }
 
 /// Run `cmd`, a program that fails on purpose: its stdout, its stderr and how it ended.

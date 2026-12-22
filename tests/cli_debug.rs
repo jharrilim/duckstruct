@@ -311,6 +311,118 @@ print(check(input.n, input.xs))
   }
 }
 
+const SHELVES_DS: &str = r#"use shelf
+use time::{ sleep }
+
+struct Input { n: number }
+let n = match Input::decode("{\"n\": 7}") {
+  Result::Ok { value } => value.n,
+  Result::Err { error } => 1,
+}
+
+f deeper(xs, i, depth) =
+  if depth == 0 { shelf::pick(xs, i) } else { deeper(xs, i, depth - 1) + 0 }
+
+f later(xs, i) {
+  sleep(1).await
+  let each = f(d) = deeper(xs, i, d)
+  each(2)
+}
+
+print(shelf::pick([1, 2, 3], 1))
+print(later([1, 2, 3], n).await)
+"#;
+
+const SHELF_DS: &str = r#"pub f pick(items: [number], i: number): number {
+  let found = items[i]
+  found + 0
+}
+"#;
+
+/// A project that fails in a module, called from a recursion in a closure in an async
+/// function.
+fn shelves(dir: &Path) -> PathBuf {
+  let root = dir.join("shelves");
+  std::fs::create_dir_all(root.join("src")).unwrap();
+  std::fs::write(
+    root.join("duckstruct.toml"),
+    "name = \"shelves\"\nentrypoint = \"src/main.ds\"\n\n[target]\nbackend = \"llvm\"\nlink = true\n",
+  )
+  .unwrap();
+  std::fs::write(root.join("src/main.ds"), SHELVES_DS).unwrap();
+  std::fs::write(root.join("src/shelf.ds"), SHELF_DS).unwrap();
+  root
+}
+
+/// With debug info, a backtrace says where each frame was, and the functions inlined into
+/// one are frames of their own (the closure, inlined into `later`). Without, it's the names
+/// of the frames there are.
+#[test]
+fn a_debug_build_says_where_each_frame_was() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = shelves(dir.path());
+  let with_lines = "index 7 is out of range: the array's length is 3
+  at ./src/shelf.ds:2:15
+backtrace:
+  in shelf/pick
+  in deeper at ./src/main.ds:11:19
+  in deeper at ./src/main.ds:11:47 (2 calls)
+  in a closure at ./src/main.ds:15:21
+  in later at ./src/main.ds:16:3
+  in the top level
+";
+  for (args, output, expected) in [
+    (&["--debug"][..], "llvm", with_lines),
+    (&["--dev", "--debug"][..], "llvm-dev", with_lines),
+    (
+      &[][..],
+      "llvm",
+      "index 7 is out of range: the array's length is 3
+  at ./src/shelf.ds:2:15
+backtrace:
+  in shelf/pick
+  in deeper (3 calls)
+  in later
+  in the top level
+",
+    ),
+  ] {
+    let out = ds(&root, &[&["build"], args, &["."]].concat());
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let ran = Command::new(root.join("output").join(output).join("shelves"))
+      .current_dir(&root)
+      .output()
+      .unwrap();
+    assert_eq!(text(&ran.stdout), "2\n");
+    assert_eq!(text(&ran.stderr), expected, "{:?}", args);
+  }
+}
+
+/// `ds test --debug` gives a failing test's frames their places, down to the test.
+#[test]
+fn a_debug_test_says_where_each_frame_was() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = shelves(dir.path());
+  std::fs::write(
+    root.join("src/twice.ds"),
+    "use shelf\nstruct Input { n: number }\nf twice(xs, i) = shelf::pick(xs, i) * 2\ntest \"picks too far\" {\n  let input = Input::decode(\"{\\\"n\\\": 7}\")?\n  print(twice([1, 2], input.n))\n}\n",
+  )
+  .unwrap();
+  let out = ds(&root, &["test", "--debug", "src/twice.ds"]);
+  let said = text(&out.stdout);
+  assert!(
+    said.contains(
+      "          at src/shelf.ds:2:15
+        backtrace:
+          in shelf/pick
+          in twice at src/twice.ds:3:18
+"
+    ),
+    "{}",
+    said
+  );
+}
+
 #[test]
 fn a_profile_can_ask_for_debug_info() {
   let dir = tempfile::tempdir().unwrap();
