@@ -165,7 +165,7 @@ pub fn check_linked(
 ) -> TyCheck {
   let mut native_only = native_only_uses(&program, modules, backend);
   native_only.extend(foreign_in_javascript(&program, modules, backend));
-  native_only.extend(exports_in_modules(&program, modules));
+  native_only.extend(export_clashes(&program, modules));
   let (not_used, unloaded) = std_paths_without_use(&program);
   let for_js = backend == duckstruct_std::Backend::Js;
   let in_tests: Vec<_> = program
@@ -347,10 +347,60 @@ fn program_files(program: &Root, label: &str, modules: &[LoadedModule]) -> tyche
   }
 }
 
-/// An error at the `use` of each module of the program's own that has an `export f`: C
-/// calls what the entry file exports (docs/design/ffi.md, phase 4).
-fn exports_in_modules(program: &Root, modules: &[LoadedModule]) -> Vec<diagnostics::Diagnostic> {
+/// The names C sees in `root`: each `export f`'s, and each `export type`'s with its `_free`,
+/// with where each is written (a `_free`'s is its type's name, which it says).
+fn exported_names(root: &Root) -> Vec<(String, syntax::TextRange, Option<String>)> {
+  let mut out = Vec::new();
+  for stmt in root.stmts() {
+    match stmt {
+      ast::Stmt::FunctionDef(def) if def.export().is_some() => {
+        if let Some(n) = def.name() {
+          out.push((n.text().to_string(), n.text_range(), None));
+        }
+      }
+      ast::Stmt::ExportType(export) => {
+        if let Some(n) = export.name() {
+          out.push((n.text().to_string(), n.text_range(), None));
+          let note = format!("the `_free` of `{}`", n.text());
+          out.push((format!("{}_free", n.text()), n.text_range(), Some(note)));
+        }
+      }
+      _ => {}
+    }
+  }
+  out
+}
+
+/// An error for each name C sees that's exported by more than one of the program's files
+/// (docs/design/ffi.md, phase 4c): C has one of each. It's at the entry file's when that's
+/// one of them, else at the `use` of the module. (Twice in one file is that file's check's.)
+fn export_clashes(program: &Root, modules: &[LoadedModule]) -> Vec<diagnostics::Diagnostic> {
   use diagnostics::Diagnostic;
+  let own: Vec<&LoadedModule> = modules
+    .iter()
+    .filter(|m| !duckstruct_std::is_stdlib_module(&m.name))
+    .collect();
+  if own.is_empty() {
+    return Vec::new();
+  }
+  let place = |m: &LoadedModule, span: syntax::TextRange| {
+    let at = usize::from(span.start()).min(m.file.source.len());
+    let before = &m.file.source[..at];
+    let line = before.matches('\n').count() + 1;
+    let column = before
+      .rsplit('\n')
+      .next()
+      .unwrap_or_default()
+      .chars()
+      .count()
+      + 1;
+    format!(
+      "{}:{}:{}",
+      m.file.path.trim_start_matches("./"),
+      line,
+      column
+    )
+  };
   let uses: Vec<(String, syntax::TextRange)> = program
     .stmts()
     .filter_map(|stmt| match stmt {
@@ -358,46 +408,74 @@ fn exports_in_modules(program: &Root, modules: &[LoadedModule]) -> Vec<diagnosti
       _ => None,
     })
     .collect();
-  let mut out = Vec::new();
-  for m in modules {
-    if duckstruct_std::is_stdlib_module(&m.name) {
-      continue;
-    }
-    let exported: Vec<String> = m
-      .syntax
-      .stmts()
-      .filter_map(|stmt| match stmt {
-        ast::Stmt::FunctionDef(def) if def.export().is_some() => {
-          def.name().map(|n| format!("`{}`", n.text()))
-        }
-        ast::Stmt::ExportType(export) => export.name().map(|n| format!("`{}`", n.text())),
-        _ => None,
-      })
-      .collect();
-    if exported.is_empty() {
-      continue;
-    }
-    let at = uses
+  let use_of = |name: &str| {
+    uses
       .iter()
-      .find(|(path, _)| *path == m.name || path.starts_with(&format!("{}::", m.name)))
-      .or(uses.first());
-    let Some((_, span)) = at else {
+      .find(|(path, _)| path == name || path.starts_with(&format!("{}::", name)))
+      .or(uses.first())
+      .map(|(_, span)| *span)
+  };
+  // Each name, with where it's exported: the entry file's span, and each module's place.
+  struct Exported {
+    name: String,
+    in_program: Option<syntax::TextRange>,
+    /// Each module's name, and where in it, as said.
+    places: Vec<(String, String)>,
+  }
+  let mut by_name: Vec<Exported> = Vec::new();
+  for (name, span, _) in exported_names(program) {
+    if !by_name.iter().any(|e| e.name == name) {
+      by_name.push(Exported {
+        name,
+        in_program: Some(span),
+        places: Vec::new(),
+      });
+    }
+  }
+  for m in &own {
+    for (name, span, note) in exported_names(&m.syntax) {
+      let at = match note {
+        Some(note) => format!("{}, {}", place(m, span), note),
+        None => place(m, span),
+      };
+      match by_name.iter_mut().find(|e| e.name == name) {
+        Some(e) => {
+          if !e.places.iter().any(|(module, _)| *module == m.name) {
+            e.places.push((m.name.clone(), at));
+          }
+        }
+        None => by_name.push(Exported {
+          name,
+          in_program: None,
+          places: vec![(m.name.clone(), at)],
+        }),
+      }
+    }
+  }
+  let mut out = Vec::new();
+  for Exported {
+    name,
+    in_program,
+    places,
+  } in by_name
+  {
+    if places.len() + usize::from(in_program.is_some()) < 2 {
+      continue;
+    }
+    let span = in_program.or_else(|| use_of(&places[1].0));
+    let elsewhere: Vec<String> = places.into_iter().map(|(_, at)| at).collect();
+    let Some(span) = span else {
       continue;
     };
     out.push(
       Diagnostic::error(
         "ffi::export",
-        format!(
-          "`{}` exports {}, but C calls only what the entry file exports",
-          m.name,
-          exported.join(", ")
-        ),
-        *span,
+        format!("`{}` is exported by more than one file", name),
+        span,
       )
-      .with_primary_label(format!("`{}` exports to C", m.name))
+      .with_primary_label(format!("also exported at {}", elsewhere.join(" and ")))
       .with_help(
-        "export from the entry file, calling the module's function: `export f name(...) = module::name(...)`"
-          .to_string(),
+        "C has one function or type of each name in a library: rename one of them".to_string(),
       ),
     );
   }
@@ -2276,10 +2354,11 @@ let r = until_signal([2], 3)
     assert_eq!(out, "");
   }
 
-  /// `export f` (docs/design/ffi.md, phase 4): refused on JavaScript, which C can't call,
-  /// and in a module the program uses, as C calls what the entry file exports.
+  /// `export f` (docs/design/ffi.md, phase 4): refused on JavaScript, which C can't call.
+  /// A module the program uses exports too (phase 4c), each name C sees once across the
+  /// files.
   #[test]
-  fn exports_are_the_entry_files_and_native() {
+  fn exports_are_native_and_named_once() {
     let (_, out) = check(
       "struct Db { path: string }\nexport type duck_db = Db\n",
       &[],
@@ -2302,17 +2381,39 @@ let r = until_signal([2], 3)
     assert_eq!(out, "");
     let more = (
       "src/more.ds",
-      "pub f two(): i32 = 2\nexport f duck_three(): i32 = 3\n",
+      "pub f two(): i32 = 2\nexport f duck_three(): i32 = 3\nstruct Db { path: string }\nexport type duck_db = Db\n",
     );
+    let uses_more = "use more\nexport f duck_one(): i32 = more::two() - 1\n";
+    let (_, out) = check_for(uses_more, &[more], duckstruct_std::Backend::Llvm);
+    assert_eq!(out, "");
+    let (_, out) = check(uses_more, &[more]);
+    assert!(
+      out.contains("error[ffi::native_only]: C can't call JavaScript"),
+      "{}",
+      out
+    );
+    // The entry file's is where it's said; else, the `use` of the module.
     let (_, out) = check_for(
-      "use more\nexport f duck_one(): i32 = more::two() - 1\n",
+      "use more\nexport f duck_db_free(): i32 = more::two()\n",
       &[more],
       duckstruct_std::Backend::Llvm,
     );
     assert!(
-      out.contains(
-        "error[ffi::export]: `more` exports `duck_three`, but C calls only what the entry file exports"
-      ),
+      out.contains("error[ffi::export]: `duck_db_free` is exported by more than one file")
+        && out.contains("more.ds:4:13, the `_free` of `duck_db`"),
+      "{}",
+      out
+    );
+    let other = ("src/other.ds", "export f duck_three(): i32 = 3\n");
+    let (_, out) = check_for(
+      "use more\nuse other\nprint(more::two())\n",
+      &[more, other],
+      duckstruct_std::Backend::Llvm,
+    );
+    assert!(
+      out.contains("error[ffi::export]: `duck_three` is exported by more than one file")
+        && out.contains("more.ds:2:10")
+        && out.contains("other.ds:1:10"),
       "{}",
       out
     );

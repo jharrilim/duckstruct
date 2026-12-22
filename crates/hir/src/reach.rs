@@ -66,7 +66,20 @@ impl Database {
     let mut impls: FxHashMap<&str, Vec<usize>> = FxHashMap::default();
     let mut keep = vec![false; self.stmts.len()];
     let mut work: Vec<usize> = Vec::new();
+    // What C calls, and the types it holds (docs/design/ffi.md, phase 4), are kept.
+    let exported: FxHashSet<DatabaseIdx> = self.exports().iter().map(|e| e.value).collect();
+    let held: FxHashSet<&str> = self.export_types().iter().map(|t| t.ty.as_str()).collect();
     for (i, (name, stmt)) in self.stmts.iter().enumerate() {
+      let kept = match stmt {
+        Stmt::FunctionDef { value, .. } => exported.contains(value),
+        Stmt::StructDef { .. } => held.contains(name.as_str()),
+        _ => false,
+      };
+      if kept {
+        keep[i] = true;
+        work.push(i);
+        continue;
+      }
       let prunable = match stmt {
         Stmt::FunctionDef { .. } | Stmt::StructDef { .. } | Stmt::TraitDef { .. } => {
           is_module_item(name)

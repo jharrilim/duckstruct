@@ -73,6 +73,17 @@ pub struct Database {
   exports: Vec<ExportSig>,
   /// The types C holds as handles (`export type`), read before the file's statements.
   export_types: Vec<ExportTypeSig>,
+  /// Where the file being lowered's own `exports` and `export_types` start: what's named
+  /// twice in one file is reported here, and across files where they're linked.
+  exports_from: usize,
+  export_types_from: usize,
+  /// The file's `export f`s, lowered once what its names mean in the linked program is
+  /// known (`lower_pending_exports`).
+  pending_exports: Vec<(ast::stmt::FunctionDef, String, DatabaseIdx, TextRange)>,
+  /// What the file's names mean in the linked program (`Store` is `lib/db/Store`), and its
+  /// module, while its exports are lowered.
+  export_names: data_structures::FxHashMap<String, String>,
+  export_module: Option<String>,
   /// The `type`s of the `extern` blocks of the file being lowered.
   foreign_types: data_structures::FxHashSet<String>,
   /// The same for their `struct`s, which C lays out.
@@ -770,6 +781,7 @@ impl Database {
       .stmts()
       .flat_map(|stmt| self.lower_stmts(stmt))
       .collect();
+    self.lower_pending_exports(None, Default::default());
     let regex_lets = self.take_regex_lets();
     for stmt in regex_lets.into_iter().chain(stmts) {
       match &stmt {
@@ -1345,7 +1357,7 @@ impl Database {
         self.function_is = FunctionIs::Definition;
         let value = self.lower_function(ast.into());
         if let Some((span, ast)) = export {
-          self.lower_export(&ast, &name, value, span);
+          self.pending_exports.push((ast, name.clone(), value, span));
         }
         Stmt::FunctionDef {
           name,
@@ -2334,6 +2346,8 @@ impl Database {
   /// defines: which of them a call means would otherwise be whichever came last. Also the
   /// `type`s its `extern` blocks declare, which its C functions' types can name.
   pub(crate) fn check_foreign_names(&mut self, root: &ast::Root) {
+    self.exports_from = self.exports.len();
+    self.export_types_from = self.export_types.len();
     self.read_export_types(root);
     self.foreign_types.clear();
     self.foreign_structs.clear();
@@ -3266,7 +3280,10 @@ impl Database {
       );
       return;
     }
-    if self.exports.iter().any(|e| e.name == name) {
+    if self.exports[self.exports_from..]
+      .iter()
+      .any(|e| e.name == name)
+    {
       problem(
         self,
         ast.name_span(),
@@ -3275,8 +3292,7 @@ impl Database {
       );
       return;
     }
-    if self
-      .export_types
+    if self.export_types[self.export_types_from..]
       .iter()
       .any(|t| t.c_name == name || t.free_name() == name)
     {
@@ -3448,8 +3464,33 @@ impl Database {
         ret_type,
         ret_handle,
         span,
+        module: self.export_module.clone(),
       });
     }
+  }
+
+  /// The file's `export f`s (docs/design/ffi.md, phase 4), lowered with `names`, what its
+  /// own names mean in the linked program (empty for a file on its own), as the file's
+  /// `extern` declarations still are. `module` is the file's, `None` for the program's.
+  /// Its exported types are named as they're linked first, so a handle is one type
+  /// wherever it's named.
+  pub(crate) fn lower_pending_exports(
+    &mut self,
+    module: Option<&str>,
+    names: data_structures::FxHashMap<String, String>,
+  ) {
+    for t in &mut self.export_types[self.export_types_from..] {
+      if let Some(linked) = names.get(&t.ty) {
+        t.ty = linked.clone();
+      }
+    }
+    self.export_names = names;
+    self.export_module = module.map(str::to_string);
+    for (ast, name, value, span) in std::mem::take(&mut self.pending_exports) {
+      self.lower_export(&ast, &name, value, span);
+    }
+    self.export_names.clear();
+    self.export_module = None;
   }
 
   /// What `ty`, an exported function's result or `out`, gives C: a number, a `boolean`, a
@@ -3496,7 +3537,8 @@ impl Database {
       }
       _ => return None,
     };
-    let exported = self.export_types.iter().find(|t| &t.ty == name)?;
+    let linked = self.export_names.get(name).unwrap_or(name);
+    let exported = self.export_types.iter().find(|t| &t.ty == linked)?;
     Some(ExportHandle {
       c_name: exported.c_name.clone(),
       ty: exported.ty.clone(),
@@ -3508,7 +3550,6 @@ impl Database {
   /// defines, exported once, under a name nothing else C sees has. What's wrong is reported,
   /// and that one left out.
   fn read_export_types(&mut self, root: &ast::Root) {
-    self.export_types.clear();
     let mut structs: Vec<String> = Vec::new();
     let mut c_structs: Vec<String> = Vec::new();
     let mut functions: Vec<String> = Vec::new();
@@ -3576,7 +3617,10 @@ impl Database {
         ty: name.clone(),
         span: export.span(),
       };
-      if self.export_types.iter().any(|t| t.ty == name) {
+      if self.export_types[self.export_types_from..]
+        .iter()
+        .any(|t| t.ty == name)
+      {
         problem(
           format!("`{}` is exported twice", name),
           "C holds a struct by one name",
@@ -3586,8 +3630,7 @@ impl Database {
       let free = sig.free_name();
       let taken = |n: &String| {
         functions.contains(n)
-          || self
-            .export_types
+          || self.export_types[self.export_types_from..]
             .iter()
             .any(|t| &t.c_name == n || &t.free_name() == n)
       };
@@ -3698,6 +3741,9 @@ pub struct ExportSig {
   pub ret_handle: Option<ExportHandle>,
   /// `export`'s.
   pub span: TextRange,
+  /// The module it's in (`lib::db`), or `None` for the entry file: where its types are
+  /// named as written.
+  pub module: Option<String>,
 }
 
 impl ExportSig {
@@ -3745,6 +3791,7 @@ pub struct ExportHandle {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExportTypeSig {
   pub c_name: String,
+  /// The struct, as it's named in the linked program (`lib/db/Store`).
   pub ty: String,
   pub span: TextRange,
 }

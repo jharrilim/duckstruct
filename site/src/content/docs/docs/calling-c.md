@@ -634,10 +634,9 @@ What an export is given and gives has written C types, the same ones a C functio
 | result, or [`out`](#out-parameters-of-an-export) | a number with a width, `boolean`, `Ptr<T>`, `Option<Ptr<T>>`, nothing (`void`, a result only), `string` and `Option<string>`, which C gets a copy of to free (NULL for `None`), or an exported type and an `Option` of one |
 
 Like `extern` blocks, exports need a native build: compiling one to JavaScript is
-`ffi::native_only`. Exported functions are in the entry file, at its top level, with no
-type parameters.
-Their names can't be `main` or start with `ds_` or `f_`, which are the program's own. To
-export a module's function, export one from the entry file that calls it.
+`ffi::native_only`. Exported functions are at a file's top level, in the entry file or a
+[module](#a-library-in-more-than-one-file) it uses, with no type parameters.
+Their names can't be `main` or start with `ds_` or `f_`, which are the program's own.
 
 **When things run.** The top level runs once, as the library is loaded, before C calls any
 export: it can set globals the exports use, but it can't await. An export that awaits
@@ -684,7 +683,7 @@ Each `store_db *` an export gives C holds the value until C gives it to `store_d
 the program. Using one after it's freed is C's mistake, as with any C library: it isn't
 checked.
 
-Only a struct of the entry file can be exported, once, and its name and its `_free`'s
+A struct is exported by the file that defines it, once, and its name and its `_free`'s
 can't be another export's.
 
 ### `out` parameters of an export
@@ -711,3 +710,42 @@ An `out` isn't the function's own parameter: the function gives a tuple of its r
 then each `out` in order (the `out` alone if it has no result and one `out`). C passes
 where to write each. When it passes NULL for one it doesn't want, that's not written, and
 what it would have been is let go of.
+
+### A library in more than one file
+
+A library's modules export as its entry file does: every `export f` and `export type` in
+a module the library uses, however deep, is part of what C sees. Each is there whether or
+not anything in Duckstruct calls it, and each module's top level runs as the library is
+loaded.
+
+```duckstruct nocheck
+// src/store/db.ds
+pub struct Store { path: string, rows: [string] }
+
+export type store_db = Store
+
+pub f open(path: string): Option<Store> =
+  if path.length() == 0 { Option::None } else { Option::Some { value: Store { path, rows: [] } } }
+
+export f store_count(db: Store): i32 = db.rows.length()
+```
+
+```duckstruct nocheck
+// src/main.ds
+use store::db::{ Store, open }
+
+export f store_open(path: string, db: out Option<Store>): i32 = match open(path) {
+  Option::Some { value } => (0, Option::Some { value }),
+  Option::None => (1, Option::None),
+}
+```
+
+A type exported by one file is a handle in any file's exports: here, `store_open` gives
+C the `store_db` that `db.ds` exports. The header has the entry file's exports first, then
+each module's under a comment naming its file.
+
+C has one function or type of each name, so a name exported by two files is
+`ffi::export`, at the entry file's when it's one of them (or else at the `use` of the
+module), saying where else it's exported. That includes a `_free`: `store_db` takes
+`store_db_free` too.
+

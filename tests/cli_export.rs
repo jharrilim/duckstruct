@@ -31,7 +31,9 @@ fn project(dir: &Path, folder: &str, head: &str, target: &str, files: &[(&str, &
   )
   .unwrap();
   for (path, text) in files {
-    std::fs::write(root.join(path), text).unwrap();
+    let path = root.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
   }
   root
 }
@@ -299,16 +301,15 @@ int main(void) {
 }
 "#;
 
-/// The library `store`, of Duckstruct values C holds (`export type`) and `out` parameters,
-/// built in `dir` with the memory report on, which it gives as it's unloaded: the folder
-/// its `libstore.so` and `store.h` are in.
-fn built_store(dir: &Path) -> PathBuf {
+/// The library `store` of `files`, built in `dir` with the memory report on, which it
+/// gives as it's unloaded: the folder its `libstore.so` and `store.h` are in.
+fn built_store(dir: &Path, files: &[(&str, &str)]) -> PathBuf {
   let root = project(
     dir,
     "store",
     "name = \"store\"\n",
     "kind = \"library\"\n",
-    &[("src/main.ds", STORE_DS)],
+    files,
   );
   std::env::set_var("DUCKSTRUCT_CACHE", dir.join("cache"));
   compile::Compiler::new()
@@ -348,7 +349,7 @@ fn run_c(dir: &Path, built: &Path, name: &str, c: &str) -> Output {
 #[test]
 fn c_holds_duckstruct_values() {
   let dir = tempfile::tempdir().unwrap();
-  let built = built_store(dir.path());
+  let built = built_store(dir.path(), &[("src/main.ds", STORE_DS)]);
   let header = std::fs::read_to_string(built.join("store.h")).unwrap();
   for line in [
     "typedef struct store_db store_db;",
@@ -382,5 +383,110 @@ fn c_holds_duckstruct_values() {
     report.contains("ds-memory: live=") && !report.contains("ds-memory: live=0 "),
     "{}",
     report
+  );
+}
+
+/// The entry file of a library whose exports are in its modules too (docs/design/ffi.md,
+/// phase 4c).
+const SPLIT_MAIN: &str = r#"use store::db::{ Store, open }
+use store::geo
+
+export f store_version(): i32 = 3
+
+export f store_open(path: string, db: out Option<Store>): i32 = match open(path) {
+  Option::Some { value } => (0, Option::Some { value }),
+  Option::None => (1, Option::None),
+}
+"#;
+
+const SPLIT_DB: &str = r#"pub struct Store { path: string, rows: [string] }
+
+export type store_db = Store
+
+pub f open(path: string): Option<Store> =
+  if path.length() == 0 {
+    Option::None
+  } else {
+    Option::Some { value: Store { path, rows: ["a", "b"] } }
+  }
+
+export f store_count(db: Store): i32 = db.rows.length()
+
+export f store_path(db: Store): string = db.path
+"#;
+
+const SPLIT_GEO: &str = r#"extern "c" {
+  struct Point { x: i32, y: i32 }
+}
+
+export f geo_sum(p: Point): i32 = p.x + p.y
+"#;
+
+const SPLIT_C: &str = r#"#include <stdio.h>
+#include <stdlib.h>
+#include "store.h"
+
+int main(void) {
+  store_db *db = NULL;
+  int status = store_open("ducks.db", &db);
+  char *path = store_path(db);
+  printf("version %d, open %d, rows %d, path %s\n", store_version(), status, store_count(db), path);
+  free(path);
+  store_db_free(db);
+  status = store_open("", &db);
+  printf("failed %d, %s\n", status, db ? "a store" : "NULL");
+  struct Point p = { 2, 3 };
+  printf("sum %d\n", geo_sum(&p));
+  return 0;
+}
+"#;
+
+/// A library's modules export as its entry file does: C calls each module's functions and
+/// holds its types, which the entry file's exports give it too. Nothing calls `geo_sum` in
+/// Duckstruct, and it's there all the same. The header declares each file's exports under
+/// it.
+#[test]
+fn c_calls_a_library_split_into_modules() {
+  let dir = tempfile::tempdir().unwrap();
+  let built = built_store(
+    dir.path(),
+    &[
+      ("src/main.ds", SPLIT_MAIN),
+      ("src/store/db.ds", SPLIT_DB),
+      ("src/store/geo.ds", SPLIT_GEO),
+    ],
+  );
+  let header = std::fs::read_to_string(built.join("store.h")).unwrap();
+  let entry = header.find("/* From the entry file. */").expect(&header);
+  let db = header.find("/* From src/store/db.ds. */").expect(&header);
+  let geo = header.find("/* From src/store/geo.ds. */").expect(&header);
+  for (line, after) in [
+    (
+      "int32_t store_open(const char *path, store_db **db);",
+      entry,
+    ),
+    ("int32_t store_count(const store_db *db);", db),
+    ("int32_t geo_sum(const struct Point *p);", geo),
+  ] {
+    let at = header.find(line).expect(&header);
+    assert!(at > after, "{}", header);
+  }
+  assert!(
+    header.contains("/* A Duckstruct `Store`, held until")
+      && header.contains("struct Point {\n  int32_t x;"),
+    "{}",
+    header
+  );
+  let out = run_c(dir.path(), &built, "split", SPLIT_C);
+  assert_eq!(
+    text(&out.stdout),
+    "version 3, open 0, rows 2, path ducks.db\nfailed 1, NULL\nsum 5\n",
+    "{}",
+    text(&out.stderr)
+  );
+  assert!(
+    text(&out.stderr).contains("ds-memory: live=0 "),
+    "{}",
+    text(&out.stderr)
   );
 }

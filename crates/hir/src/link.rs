@@ -262,6 +262,7 @@ fn link_as(
       problems: &mut problems,
     };
     renamer.import(&uses);
+    db.lower_pending_exports(Some(&module.name), renamer.names.clone());
     if matches!(module.name.as_str(), "json" | "sqlite") {
       module_names.insert(module.name.clone(), renamer.names.clone());
     }
@@ -302,6 +303,7 @@ fn link_as(
   db.imported.insert(None, imported);
   // The program's own items win over what it imports.
   renamer.names.retain(|name, _| !own.contains(name));
+  db.lower_pending_exports(None, renamer.names.clone());
   let stmts: Vec<Stmt> = stmts
     .into_iter()
     .map(|stmt| renamer.top_level(&mut db, stmt))
