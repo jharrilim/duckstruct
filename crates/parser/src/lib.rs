@@ -695,6 +695,19 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_exported_type_and_out_parameter() {
+    let code = "export type duck_db = Db\nexport f duck_open(path: string, db: out Option<Db>): i32 = (0, Option::None)";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn out_and_type_are_names_elsewhere() {
+    let code = "let out = 1\nlet type = out + 1\nf g(out: number, type: number) = out + type";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+  }
+
+  #[test]
   fn export_is_a_name_elsewhere() {
     let code = "let export = 1\nexport + 1";
     assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);

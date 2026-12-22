@@ -137,6 +137,8 @@ struct Lowerer<'g, 't> {
   c_functions: HashMap<String, (Vec<hir::CType>, hir::CType)>,
   /// The functions C calls by their names (`export f`).
   exported: HashSet<String>,
+  /// The box each exported type (`export type`) is kept in for C, and its value's kind.
+  handle_boxes: HashMap<String, (Kind, usize)>,
 }
 
 /// A loop being lowered: what a bare `break` gives (the value so far), and the blocks its
@@ -291,6 +293,7 @@ fn lower_with<'g>(
     trampolines: HashMap::new(),
     c_functions: HashMap::new(),
     exported: HashSet::new(),
+    handle_boxes: HashMap::new(),
   };
   // Whether any impl in a block uses the block's names.
   let in_blocks = tycheck
@@ -411,6 +414,9 @@ fn lower_with<'g>(
   for export in tycheck.hir_db.exports().to_vec() {
     lowerer.lower_export(&export)?;
   }
+  for export in tycheck.hir_db.export_types().to_vec() {
+    lowerer.lower_export_free(&export)?;
+  }
   // A global nothing reads (each use was replaced by its known value, say), whose value
   // only computes it: `main` is made again without it, as LLVM keeps a global that holds
   // memory from `malloc` for leak checkers to find, and so the work of making it.
@@ -514,6 +520,23 @@ impl Lowerer<'_, '_> {
     let zero = b.emit(Kind::Number, Op::Number(0.0));
     b.ret(zero);
     Ok(b.finish())
+  }
+}
+
+/// The type of element `i` of a tuple of type `ty`, or of a union of tuples: their members
+/// joined.
+fn tuple_element_ty(ty: &Ty, i: usize) -> Ty {
+  match ty {
+    Ty::Tuple(tys) => tys.get(i).cloned().unwrap_or(Ty::Generic),
+    Ty::Union(_) => {
+      let members: Vec<Ty> = ty
+        .members()
+        .iter()
+        .map(|m| tuple_element_ty(m, i))
+        .collect();
+      Ty::union(members)
+    }
+    _ => Ty::Generic,
   }
 }
 
@@ -5955,7 +5978,8 @@ impl Lowerer<'_, '_> {
         continue;
       }
       let raw = b.emit(foreign_kind(arg.c), Op::ForeignLoad(slot, arg.c));
-      outs.push(self.out_of_c(b, raw, arg.c, &arg.ty, symbol, Some(&arg.name))?);
+      let given = format!("the C function `{}` gave its `out` `{}`", symbol, arg.name);
+      outs.push(self.out_of_c(b, raw, arg.c, &arg.ty, symbol, Some(&given))?);
     }
     match (result, outs.len()) {
       (None, 0) => Ok(b.emit(Kind::Number, Op::Number(0.0))),
@@ -6211,7 +6235,10 @@ impl Lowerer<'_, '_> {
         b.switch_to(some);
         self.c_load(b, raw, 0, &field, kind, what)
       }
-      c => self.out_of_c(b, raw, c, t, symbol, Some(param)),
+      c => {
+        let given = format!("C gave the parameter `{}` of {}", param, what);
+        self.out_of_c(b, raw, c, t, symbol, Some(&given))
+      }
     }
   }
 
@@ -6253,6 +6280,7 @@ impl Lowerer<'_, '_> {
       CType::Bool => Kind::Bool,
       _ => Kind::Int,
     };
+    let c_params = export.c_params();
     let ret_kind = match export.ret {
       CType::Nothing => Kind::Int,
       c => raw_kind(c),
@@ -6261,17 +6289,24 @@ impl Lowerer<'_, '_> {
     let what = format!("the exported function `{}`", export.name);
     let func = self.in_own_function(|this| -> Result<Function, String> {
       let mut b = FunctionBuilder::new(symbol.clone(), ret_kind);
-      let raws: Vec<Var> = export
-        .params
+      let raws: Vec<Var> = c_params
         .iter()
         .map(|c| b.param(raw_kind(*c), None))
         .collect();
       let f = this.expr(&mut b, &def, &Scope::new())?;
-      let mut args = Vec::with_capacity(raws.len());
-      for (i, (c, raw)) in export.params.iter().zip(&raws).enumerate() {
-        let t = param_tys.get(i).cloned().unwrap_or(Ty::Generic);
-        let param = export.param_names.get(i).cloned().unwrap_or_default();
-        args.push(this.value_from_c(&mut b, *raw, *c, &t, &symbol, &param, &what)?);
+      // What C gives, made values; the `out`s aren't the function's parameters.
+      let mut args = Vec::new();
+      let mut tys = param_tys.iter();
+      for (p, raw) in export.params.iter().zip(&raws) {
+        if p.out {
+          continue;
+        }
+        let t = tys.next().cloned().unwrap_or(Ty::Generic);
+        let v = match &p.handle {
+          Some(handle) => this.handle_from_c(&mut b, *raw, handle, &t, &symbol, &p.name)?,
+          None => this.value_from_c(&mut b, *raw, p.c, &t, &symbol, &p.name, &what)?,
+        };
+        args.push(v);
       }
       let outer = std::mem::replace(&mut this.blocking, true);
       let result = this.call_with(&mut b, f, args, &ret_ty);
@@ -6285,47 +6320,81 @@ impl Lowerer<'_, '_> {
       if let Kind::Task(id) = b.kind(result) {
         result = b.emit(this.generator.task_result(id), Op::AwaitBlocking(result));
       }
-      // A copy of a string, which C frees.
-      let copy = |b: &mut FunctionBuilder, text: Var| {
-        b.emit(
-          Kind::Int,
-          Op::Foreign {
-            symbol: "strdup".to_string(),
-            args: vec![(text, CType::Str, false)],
-            ret: CType::Ptr,
-          },
-        )
-      };
-      let back = match export.ret {
-        CType::Nothing => b.emit(Kind::Int, Op::Int(0)),
-        CType::Str => {
-          let text = this.coerce(&mut b, result, Kind::Str)?;
-          copy(&mut b, text)
-        }
-        CType::OptionalText => {
-          let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
-            if this.field(b.kind(member), "value").is_err() {
-              return Ok(b.emit(Kind::Int, Op::Int(0)));
-            }
-            let value = this.read_field(b, member, "value")?;
-            let text = this.coerce(b, value, Kind::Str)?;
-            Ok(copy(b, text))
-          };
-          match b.kind(result) {
-            Kind::Union(_) => this.switch_on_union(&mut b, result, case)?,
-            _ => case(this, &mut b, result, 0)?,
+      // With `out`s it gives its result (if it has one), then each `out`.
+      let outs: Vec<(&hir::ExportParam, Var)> = export
+        .params
+        .iter()
+        .zip(&raws)
+        .filter(|(p, _)| p.out)
+        .map(|(p, raw)| (p, *raw))
+        .collect();
+      let gives_result = export.ret != CType::Nothing;
+      let (value, value_ty, out_values) = if outs.is_empty() {
+        (Some(result), ret_ty.clone(), Vec::new())
+      } else {
+        // A tuple, of the result and the `out`s (or the one `out` alone), of one type or of
+        // several (one for each `Option` member, say).
+        let alone = !gives_result && outs.len() == 1;
+        let tys: Vec<Ty> = if alone {
+          vec![ret_ty.clone()]
+        } else {
+          (0..usize::from(gives_result) + outs.len())
+            .map(|i| tuple_element_ty(&ret_ty, i))
+            .collect()
+        };
+        let element = |this: &mut Self, b: &mut FunctionBuilder, i: usize| {
+          if alone {
+            return Ok(result);
           }
+          let field = i.to_string();
+          match b.kind(result) {
+            Kind::Union(_) => this.switch_on_union(b, result, |this, b, member, _| {
+              this.read_field(b, member, &field)
+            }),
+            _ => this.read_field(b, result, &field),
+          }
+        };
+        let mut at = 0;
+        let value = if gives_result {
+          at = 1;
+          Some(element(this, &mut b, 0)?)
+        } else {
+          None
+        };
+        let mut out_values = Vec::new();
+        for i in 0..outs.len() {
+          let v = element(this, &mut b, at + i)?;
+          out_values.push((v, tys.get(at + i).cloned().unwrap_or(Ty::Generic)));
         }
-        c => {
-          let given = ForeignArg {
-            name: "the result".to_string(),
-            value: None,
-            c,
-            mode: hir::ForeignMode::In,
-            type_name: String::new(),
-            ty: ret_ty.clone(),
-          };
-          this.as_c(&mut b, result, &given, &symbol)?
+        let value_ty = if gives_result {
+          tys.first().cloned().unwrap_or(Ty::Generic)
+        } else {
+          Ty::Generic
+        };
+        (value, value_ty, out_values)
+      };
+      // Each `out` written where C said, unless C gave NULL.
+      for ((p, raw), (v, t)) in outs.iter().zip(out_values) {
+        let zero = b.emit(Kind::Int, Op::Int(0));
+        let null = b.emit(Kind::Bool, Op::IntEq(*raw, zero));
+        let (skip, write, after) = (b.block(), b.block(), b.block());
+        b.branch(null, (skip, vec![]), (write, vec![]));
+        b.switch_to(write);
+        let given = this.export_give(&mut b, v, p.c, &t, p.handle.as_ref(), &symbol)?;
+        let c = match p.c {
+          CType::Num(_) | CType::Bool => p.c,
+          _ => CType::Ptr,
+        };
+        b.emit_void(Op::CStore(*raw, 0, c, given));
+        b.jump(after, vec![]);
+        b.switch_to(skip);
+        b.jump(after, vec![]);
+        b.switch_to(after);
+      }
+      let back = match (export.ret, value) {
+        (CType::Nothing, _) | (_, None) => b.emit(Kind::Int, Op::Int(0)),
+        (c, Some(v)) => {
+          this.export_give(&mut b, v, c, &value_ty, export.ret_handle.as_ref(), &symbol)?
         }
       };
       b.ret(back);
@@ -6333,10 +6402,210 @@ impl Lowerer<'_, '_> {
     })?;
     self
       .c_functions
-      .insert(symbol.clone(), (export.params.clone(), export.ret));
+      .insert(symbol.clone(), (c_params, export.ret));
     self.source_names.insert(symbol.clone(), what);
     self.exported.insert(symbol);
     self.functions.push(func);
+    Ok(())
+  }
+
+  /// What an exported function gives C, as its result or an `out`: `v`, of the type `ty`,
+  /// as the C type `c`. A string is a copy C frees; a handle, a box C lets go of.
+  fn export_give(
+    &mut self,
+    b: &mut FunctionBuilder,
+    v: Var,
+    c: hir::CType,
+    ty: &Ty,
+    handle: Option<&hir::ExportHandle>,
+    symbol: &str,
+  ) -> Result<Var, String> {
+    use hir::CType;
+    if let Some(handle) = handle {
+      return self.handle_to_c(b, v, handle, ty);
+    }
+    // A copy of a string, which C frees.
+    let copy = |b: &mut FunctionBuilder, text: Var| {
+      b.emit(
+        Kind::Int,
+        Op::Foreign {
+          symbol: "strdup".to_string(),
+          args: vec![(text, CType::Str, false)],
+          ret: CType::Ptr,
+        },
+      )
+    };
+    match c {
+      CType::Str => {
+        let text = self.coerce(b, v, Kind::Str)?;
+        Ok(copy(b, text))
+      }
+      CType::OptionalText => {
+        let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
+          if this.field(b.kind(member), "value").is_err() {
+            return Ok(b.emit(Kind::Int, Op::Int(0)));
+          }
+          let value = this.read_field(b, member, "value")?;
+          let text = this.coerce(b, value, Kind::Str)?;
+          Ok(copy(b, text))
+        };
+        match b.kind(v) {
+          Kind::Union(_) => self.switch_on_union(b, v, case),
+          _ => case(self, b, v, 0),
+        }
+      }
+      c => {
+        let given = ForeignArg {
+          name: "the result".to_string(),
+          value: None,
+          c,
+          mode: hir::ForeignMode::In,
+          type_name: String::new(),
+          ty: ty.clone(),
+        };
+        self.as_c(b, v, &given, symbol)
+      }
+    }
+  }
+
+  /// The box kind a value of the exported type `name` is kept in for C, and its value's
+  /// kind: one for the type, so that what's given C and what C gives back agree.
+  fn handle_box(&mut self, name: &str) -> Result<(Kind, usize), String> {
+    if let Some(found) = self.handle_boxes.get(name) {
+      return Ok(*found);
+    }
+    let ty = Ty::Instance(tycheck::typed_hir::Name::new(name), Vec::new(), None);
+    let kind = self
+      .generator
+      .kind_from_ty(&ty)
+      .ok_or_else(|| format!("LLVM backend: no kind for the exported type `{}`", name))?;
+    let Kind::Boxed(boxed) = self.generator.value_box(kind) else {
+      return Err(format!(
+        "LLVM backend: no box for the exported type `{}`",
+        name
+      ));
+    };
+    self.handle_boxes.insert(name.to_string(), (kind, boxed));
+    Ok((kind, boxed))
+  }
+
+  /// `v`, of the exported type `handle` (or an `Option` of it, `ty`), given C: a box of it,
+  /// counted for C, or NULL for `None`.
+  fn handle_to_c(
+    &mut self,
+    b: &mut FunctionBuilder,
+    v: Var,
+    handle: &hir::ExportHandle,
+    ty: &Ty,
+  ) -> Result<Var, String> {
+    let (kind, boxed) = self.handle_box(&handle.ty)?;
+    let give = |this: &mut Self, b: &mut FunctionBuilder, value: Var| -> Result<Var, String> {
+      let value = if b.kind(value) == kind {
+        value
+      } else {
+        this.coerce(b, value, kind)?
+      };
+      let bx = b.emit(Kind::Boxed(boxed), Op::MakeBox { boxed, value });
+      Ok(b.emit(Kind::Int, Op::HandOver(bx)))
+    };
+    if !handle.optional {
+      return give(self, b, v);
+    }
+    let _ = ty;
+    let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
+      if this.field(b.kind(member), "value").is_err() {
+        return Ok(b.emit(Kind::Int, Op::Int(0)));
+      }
+      let value = this.read_field(b, member, "value")?;
+      give(this, b, value)
+    };
+    match b.kind(v) {
+      Kind::Union(_) => self.switch_on_union(b, v, case),
+      _ => case(self, b, v, 0),
+    }
+  }
+
+  /// What C gave an exported function as its parameter `param`, a handle of the exported
+  /// type `handle`: the value in its box, C's still. NULL stops the program, or is `None`
+  /// for an `Option`.
+  fn handle_from_c(
+    &mut self,
+    b: &mut FunctionBuilder,
+    raw: Var,
+    handle: &hir::ExportHandle,
+    ty: &Ty,
+    symbol: &str,
+    param: &str,
+  ) -> Result<Var, String> {
+    let (kind, boxed) = self.handle_box(&handle.ty)?;
+    let zero = b.emit(Kind::Int, Op::Int(0));
+    let null = b.emit(Kind::Bool, Op::IntEq(raw, zero));
+    if !handle.optional {
+      let (none, some) = (b.block(), b.block());
+      b.branch(null, (none, vec![]), (some, vec![]));
+      b.switch_to(none);
+      let message = format!(
+        "C gave `{}` NULL for its parameter `{}`, a `{}`",
+        symbol, param, handle.c_name
+      );
+      let message = self.fail_message(b, &[Piece::Text(&message)]);
+      b.terminate(super::Terminator::Fail(message));
+      b.switch_to(some);
+      return Ok(b.emit(kind, Op::CallbackContext(raw, boxed)));
+    }
+    // `Option::None` for NULL, else `Some` of what's in the box.
+    let option = self
+      .generator
+      .kind_from_ty(ty)
+      .ok_or_else(|| format!("LLVM backend: `{}` is given a `{}`", symbol, ty.written()))?;
+    let name = option_name(ty).ok_or_else(|| {
+      format!(
+        "LLVM backend: `{}` is given a `{}`, not an `Option`",
+        symbol,
+        ty.written()
+      )
+    })?;
+    let (none, some, after) = (b.block(), b.block(), b.block());
+    let given = b.block_param(after, option, None);
+    b.branch(null, (none, vec![]), (some, vec![]));
+    b.switch_to(none);
+    let nothing = self.option(b, &name, None, option)?;
+    b.jump(after, vec![nothing]);
+    b.switch_to(some);
+    let value = b.emit(kind, Op::CallbackContext(raw, boxed));
+    let something = self.option(b, &name, Some(value), option)?;
+    b.jump(after, vec![something]);
+    b.switch_to(after);
+    Ok(given)
+  }
+
+  /// `name_free`, for the exported type `export`: C letting go of a handle it was given.
+  /// NULL does nothing, as for `free`.
+  pub(super) fn lower_export_free(&mut self, export: &hir::ExportTypeSig) -> Result<(), String> {
+    let (_, boxed) = self.handle_box(&export.ty)?;
+    let name = export.free_name();
+    let mut b = FunctionBuilder::new(name.clone(), Kind::Int);
+    let raw = b.param(Kind::Int, None);
+    let zero = b.emit(Kind::Int, Op::Int(0));
+    let null = b.emit(Kind::Bool, Op::IntEq(raw, zero));
+    let (skip, release, after) = (b.block(), b.block(), b.block());
+    b.branch(null, (skip, vec![]), (release, vec![]));
+    b.switch_to(release);
+    b.emit_void(Op::ReleaseHandle(raw, boxed));
+    b.jump(after, vec![]);
+    b.switch_to(skip);
+    b.jump(after, vec![]);
+    b.switch_to(after);
+    let zero = b.emit(Kind::Int, Op::Int(0));
+    b.ret(zero);
+    self
+      .c_functions
+      .insert(name.clone(), (vec![hir::CType::Ptr], hir::CType::Nothing));
+    self
+      .source_names
+      .insert(name.clone(), format!("`{}`", name));
+    self.exported.insert(name);
+    self.functions.push(b.finish());
     Ok(())
   }
 
@@ -6922,7 +7191,7 @@ impl Lowerer<'_, '_> {
     c: hir::CType,
     ty: &Ty,
     symbol: &str,
-    out: Option<&str>,
+    given: Option<&str>,
   ) -> Result<Var, String> {
     use hir::CType;
     let stop = |this: &mut Self, b: &mut FunctionBuilder, message: &str| {
@@ -6950,8 +7219,9 @@ impl Lowerer<'_, '_> {
     let null = b.emit(Kind::Bool, Op::IntEq(raw, zero));
     let (absent, present) = (b.block(), b.block());
     b.branch(null, (absent, vec![]), (present, vec![]));
-    let what = match out {
-      Some(name) => format!("the C function `{}` gave its `out` `{}`", symbol, name),
+    // Who gave it: `given` says, or the C function's result.
+    let what = match given {
+      Some(given) => given.to_string(),
       None => format!("the C function `{}` gave", symbol),
     };
     // What's there: for an `Option`, its `Some`'s value's type.

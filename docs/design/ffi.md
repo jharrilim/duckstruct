@@ -14,6 +14,7 @@ block, called with `call` in `unsafe` (#24), which with `dlsym` loads a library 
 running (#48). Phase 3c showed a C library's event loop and the task scheduler sharing a
 thread, with a task pumping the loop (#19). Phase 4a added being called from C: `export f`
 in a project with `kind = "library"`, built as a shared library with its header (#26).
+Phase 4b added Duckstruct values C holds (`export type`), and `out` parameters of exports.
 
 Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16 (the types at the
 boundary), and lays out #17 (callbacks), #24 (function pointers), #48 (loading a library
@@ -368,10 +369,28 @@ framework = "OpenGL"
      C. Calls come from one thread at a time (counts aren't atomic); not checked.
    - Exports are the entry file's: one in a module the program uses is `ffi::export`.
      `ds run` refuses a library.
-   - **4b, next:** Duckstruct values as C handles (`export type Db = Database`: an opaque
-     `Db *` holding one reference, with a generated `Db_free`), and `out` parameters in
-     exports (the export gives a tuple, its later elements written through C's
-     pointers).
+   - **4b, built:** `export type c_name = Struct` (a struct of the entry file, once). C
+     sees `typedef struct c_name c_name;` and `void c_name_free(c_name *)`. A handle is
+     the address of a box of the value (3a's box for kept captures): giving one is
+     `MakeBox`, then `HandOver`, which counts it once more for C; taking one reads the
+     value out of the box (`CallbackContext`), borrowed; `c_name_free` is `ReleaseHandle`,
+     counting it once less (NULL does nothing). The box's kind is one for the type
+     (`kind_from_ty` of the struct), values coerced into it, so what's given and taken
+     back agree. NULL for a plain one C gives stops the program; `Option<Struct>` is NULL
+     for `None` both ways.
+   - `out` parameters of exports: `name: out T` parses in any function's parameters, and
+     is refused but in an `export f`. The HIR drops them from the function's own
+     parameters and makes its declared result `(R, outs...)` (or the one `out` alone, with
+     no result; inside `Task` when it awaits), so the checker checks the body against
+     that. The wrapper takes a pointer for each, reads the tuple's elements (switching on
+     a union of tuple shapes), and writes each `out` through C's pointer unless it's NULL
+     (`CStore`). An `out` is anything a result can be, handles included; a string is a
+     copy C frees.
+   - A library built with the memory report reports as it's unloaded
+     (`ds_library_unload` in `.fini_array`), not at the end of its top level, which
+     would have let go of the globals its exports use. That's how the tests check that C
+     freeing each handle leaves nothing (Valgrind can't: the runtime's pool holds them).
+   - Still to come: exports from modules other than the entry file.
 
 ## Tests
 

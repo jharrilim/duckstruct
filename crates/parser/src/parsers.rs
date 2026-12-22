@@ -727,7 +727,16 @@ pub(crate) fn parameter_list(p: &mut Parser) -> CompletedMarker {
         p.bump();
         param.complete(p, SyntaxKind::VariableReference);
         if p.at(TokenKind::Colon) {
-          type_annotation(p);
+          // `name: out Type`: an exported function's result C reads through a pointer.
+          let annotation = p.start();
+          p.bump();
+          if p.source.at_out_mode() {
+            let mode = p.start();
+            p.bump();
+            mode.complete(p, SyntaxKind::ExternMode);
+          }
+          type_expr(p);
+          annotation.complete(p, SyntaxKind::TypeAnnotation);
         }
         if p.at(TokenKind::Equals) {
           let default = p.start();
@@ -1282,6 +1291,22 @@ pub(super) fn unsafe_expr(p: &mut Parser) -> CompletedMarker {
   p.bump();
   block_expr(p);
   m.complete(p, SyntaxKind::UnsafeExpression)
+}
+
+/// `export type cname = Type`: the Duckstruct type `Type`, which C holds as a `cname *`.
+pub(super) fn export_type(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  let word = p.start();
+  p.bump();
+  word.complete(p, SyntaxKind::Export);
+  // `type`, then the C name.
+  p.bump();
+  p.expect(TokenKind::Identifier);
+  p.bump();
+  p.expect(TokenKind::Equals);
+  p.bump();
+  type_expr(p);
+  m.complete(p, SyntaxKind::ExportType)
 }
 
 pub(super) fn function_definition(p: &mut Parser) -> CompletedMarker {

@@ -71,6 +71,8 @@ pub struct Database {
   foreign_problems: Vec<ForeignProblem>,
   /// The functions C calls by their names (`export f`), in the order they're written.
   exports: Vec<ExportSig>,
+  /// The types C holds as handles (`export type`), read before the file's statements.
+  export_types: Vec<ExportTypeSig>,
   /// The `type`s of the `extern` blocks of the file being lowered.
   foreign_types: data_structures::FxHashSet<String>,
   /// The same for their `struct`s, which C lays out.
@@ -1364,7 +1366,11 @@ impl Database {
       }
       // Only at the top level (`lower_stmts`).
       // (Tests are lowered before this, as several.)
-      ast::Stmt::EnumDef(_) | ast::Stmt::Test(_) | ast::Stmt::Extern(_) => return None,
+      // An `export type` is read before (`check_foreign_names`): it defines nothing.
+      ast::Stmt::EnumDef(_)
+      | ast::Stmt::Test(_)
+      | ast::Stmt::Extern(_)
+      | ast::Stmt::ExportType(_) => return None,
       ast::Stmt::StructDef(ast) => {
         let struct_name = ast.name()?;
         Stmt::StructDef {
@@ -2236,8 +2242,77 @@ impl Database {
         });
       }
     }
+    let mut ret = ast.return_type().map(|t| TypeExpr::lower(Some(t)));
+    let mut params: Vec<String> = ast.params().map(|param| param.text().to_string()).collect();
+    let mut param_types: Vec<Option<TypeExpr>> = ast
+      .param_types()
+      .into_iter()
+      .map(|t| t.map(|t| TypeExpr::lower(Some(t))))
+      .collect();
+    // An exported function's `out`s (docs/design/ffi.md, phase 4b) aren't its parameters:
+    // it gives each, after its result.
+    let outs: Vec<(usize, TextRange)> = ast
+      .param_modes()
+      .into_iter()
+      .enumerate()
+      .filter_map(|(i, m)| m.map(|(_, span)| (i, span)))
+      .collect();
+    if !outs.is_empty() {
+      if ast.is_export() && function_is == FunctionIs::Definition {
+        let out_types: Vec<TypeExpr> = outs
+          .iter()
+          .map(|(i, _)| {
+            param_types
+              .get(*i)
+              .cloned()
+              .flatten()
+              .unwrap_or(TypeExpr::Missing)
+          })
+          .collect();
+        for (i, _) in outs.iter().rev() {
+          if *i < params.len() {
+            params.remove(*i);
+          }
+          if *i < param_types.len() {
+            param_types.remove(*i);
+          }
+          if *i < defaults.len() {
+            defaults.remove(*i);
+          }
+        }
+        let gives = |result: Option<TypeExpr>| match result {
+          None if out_types.len() == 1 => out_types[0].clone(),
+          None => TypeExpr::Tuple(out_types.clone()),
+          Some(result) => {
+            TypeExpr::Tuple(std::iter::once(result).chain(out_types.clone()).collect())
+          }
+        };
+        ret = Some(match ret {
+          Some(TypeExpr::Named {
+            path,
+            mut args,
+            span,
+          }) if path.len() == 1 && path[0] == "Task" && args.len() == 1 => {
+            let inner = args.remove(0);
+            TypeExpr::Named {
+              path,
+              args: vec![gives(Some(inner))],
+              span,
+            }
+          }
+          other => gives(other),
+        });
+      } else {
+        for (_, span) in &outs {
+          self.foreign_problems.push(ForeignProblem {
+            span: *span,
+            message: "only an exported function has `out` parameters".to_string(),
+            label: "C reads an `out` through a pointer: `export f`".to_string(),
+          });
+        }
+      }
+    }
     let defaults = default_names(name.as_deref().unwrap_or_default(), &defaults);
-    let ret = ast.return_type().map(|t| TypeExpr::lower(Some(t)));
     let body = self.lower_function_body(ast.body(), ret.as_ref());
     if !problems.is_empty() {
       self.default_problems.insert(body, problems);
@@ -2246,12 +2321,8 @@ impl Database {
       body,
       name,
       type_params: ast.type_params(),
-      params: ast.params().map(|param| param.text().to_string()).collect(),
-      param_types: ast
-        .param_types()
-        .into_iter()
-        .map(|t| t.map(|t| TypeExpr::lower(Some(t))))
-        .collect(),
+      params,
+      param_types,
       defaults,
       ret,
       ast,
@@ -2263,6 +2334,7 @@ impl Database {
   /// defines: which of them a call means would otherwise be whichever came last. Also the
   /// `type`s its `extern` blocks declare, which its C functions' types can name.
   pub(crate) fn check_foreign_names(&mut self, root: &ast::Root) {
+    self.read_export_types(root);
     self.foreign_types.clear();
     self.foreign_structs.clear();
     self.foreign_pointers.clear();
@@ -3203,12 +3275,34 @@ impl Database {
       );
       return;
     }
+    if self
+      .export_types
+      .iter()
+      .any(|t| t.c_name == name || t.free_name() == name)
+    {
+      problem(
+        self,
+        ast.name_span(),
+        format!(
+          "`{}` is already the name of an exported type's C function or type",
+          name
+        ),
+        "C has one name for each",
+      );
+      return;
+    }
     let mut params = Vec::new();
-    let mut param_types = Vec::new();
     let mut fine = true;
     let tokens: Vec<_> = ast.params().collect();
-    let names: Vec<String> = tokens.iter().map(|p| p.text().to_string()).collect();
-    for ((param, token), ty) in names.iter().zip(&tokens).zip(ast.param_types()) {
+    let modes = ast.modes();
+    for (i, ((param, token), ty)) in tokens
+      .iter()
+      .map(|t| t.text().to_string())
+      .zip(&tokens)
+      .zip(ast.param_types())
+      .enumerate()
+    {
+      let out = matches!(modes.get(i), Some(Some((m, _))) if m == "out");
       let Some(ty) = ty.map(|t| TypeExpr::lower(Some(t))) else {
         problem(
           self,
@@ -3222,7 +3316,43 @@ impl Database {
         fine = false;
         continue;
       };
-      let at = ty.span().unwrap_or(ast.name_span());
+      let at = ty.span().unwrap_or(token.text_range());
+      // A Duckstruct value C holds (`export type`), in or out.
+      if let Some(handle) = self.export_handle(&ty) {
+        params.push(ExportParam {
+          c: if handle.optional {
+            CType::OptionalPtr
+          } else {
+            CType::Ptr
+          },
+          name: param,
+          ty,
+          out,
+          handle: Some(handle),
+        });
+        continue;
+      }
+      if out {
+        match self.export_result(&ty, name) {
+          Ok(c) => params.push(ExportParam {
+            name: param,
+            ty,
+            c,
+            out,
+            handle: None,
+          }),
+          Err((message, label)) => {
+            problem(
+              self,
+              at,
+              format!("`out` parameter `{}`: {}", param, message),
+              &label,
+            );
+            fine = false;
+          }
+        }
+        continue;
+      }
       match self.c_type(&ty, false) {
         Ok(
           c @ (CType::Num(_)
@@ -3232,10 +3362,13 @@ impl Database {
           | CType::Ptr
           | CType::OptionalPtr
           | CType::Struct),
-        ) => {
-          params.push(c);
-          param_types.push(ty);
-        }
+        ) => params.push(ExportParam {
+          name: param,
+          ty,
+          c,
+          out,
+          handle: None,
+        }),
         Ok(CType::Handle | CType::OptionalHandle) => {
           problem(
             self,
@@ -3253,7 +3386,7 @@ impl Database {
             self,
             at,
             format!("C can't give the exported function `{}` this", name),
-            "an exported function is given numbers, `boolean`s, `string`s, `Ptr`s and C structs",
+            "an exported function is given numbers, `boolean`s, `string`s, `Ptr`s, C structs and exported types",
           );
           fine = false;
         }
@@ -3283,64 +3416,202 @@ impl Database {
         }
         other => other,
       });
+    let mut ret_handle = None;
     let ret = match &ret_type {
       None => CType::Nothing,
-      Some(ty) => {
-        let at = ty.span().unwrap_or(ast.name_span());
-        // A string it gives is a copy C frees: `Str` for `string`, `OptionalText` for
-        // `Option<string>`, which may be NULL.
-        let optional_text = matches!(self.c_type(ty, false), Ok(CType::OptionalText));
-        match self.c_type(ty, true) {
-          _ if optional_text => CType::OptionalText,
-          Ok(c @ (CType::Num(_) | CType::Bool | CType::Ptr | CType::OptionalPtr | CType::Str)) => c,
-          Ok(CType::Handle | CType::OptionalHandle) => {
-            problem(
-              self,
-              at,
-              format!("the exported function `{}` would give C a handle", name),
-              "a handle is the program's own: give C a `Ptr` it can keep",
-            );
-            fine = false;
-            CType::Nothing
-          }
-          Ok(_) => {
-            problem(
-              self,
-              at,
-              format!("the exported function `{}` can't give C this", name),
-              "an exported function gives a number, a `boolean`, a `string` or a `Ptr`",
-            );
-            fine = false;
-            CType::Nothing
-          }
-          Err(why) => {
-            problem(
-              self,
-              at,
-              format!(
-                "what the exported function `{}` gives can't cross into C: {}",
-                name, why
-              ),
-              "not a C type",
-            );
-            fine = false;
-            CType::Nothing
-          }
+      Some(ty) => match self.export_handle(ty) {
+        Some(handle) => {
+          let c = if handle.optional {
+            CType::OptionalPtr
+          } else {
+            CType::Ptr
+          };
+          ret_handle = Some(handle);
+          c
         }
-      }
+        None => match self.export_result(ty, name) {
+          Ok(c) => c,
+          Err((message, label)) => {
+            problem(self, ty.span().unwrap_or(ast.name_span()), message, &label);
+            fine = false;
+            CType::Nothing
+          }
+        },
+      },
     };
     if fine {
       self.exports.push(ExportSig {
         name: name.to_string(),
         value,
         params,
-        param_names: names,
-        param_types,
         ret,
         ret_type,
+        ret_handle,
         span,
       });
     }
+  }
+
+  /// What `ty`, an exported function's result or `out`, gives C: a number, a `boolean`, a
+  /// `Ptr`, or a string C frees (`Str`, or `OptionalText` when it may be NULL). Else why not.
+  fn export_result(&self, ty: &TypeExpr, name: &str) -> Result<CType, (String, String)> {
+    // A string it gives is a copy C frees: `Str` for `string`, `OptionalText` for
+    // `Option<string>`, which may be NULL.
+    if matches!(self.c_type(ty, false), Ok(CType::OptionalText)) {
+      return Ok(CType::OptionalText);
+    }
+    match self.c_type(ty, true) {
+      Ok(c @ (CType::Num(_) | CType::Bool | CType::Ptr | CType::OptionalPtr | CType::Str)) => Ok(c),
+      Ok(CType::Handle | CType::OptionalHandle) => Err((
+        format!("the exported function `{}` would give C a handle", name),
+        "a handle is the program's own: give C a `Ptr` it can keep".to_string(),
+      )),
+      Ok(_) => Err((
+        format!("the exported function `{}` can't give C this", name),
+        "an exported function gives a number, a `boolean`, a `string`, a `Ptr` or an exported type"
+          .to_string(),
+      )),
+      Err(why) => Err((
+        format!(
+          "what the exported function `{}` gives can't cross into C: {}",
+          name, why
+        ),
+        "not a C type".to_string(),
+      )),
+    }
+  }
+
+  /// `ty` as a Duckstruct value C holds, when it's an exported type (`export type`) or an
+  /// `Option` of one.
+  fn export_handle(&self, ty: &TypeExpr) -> Option<ExportHandle> {
+    let TypeExpr::Named { path, args, .. } = ty else {
+      return None;
+    };
+    let (name, optional) = match (path.as_slice(), args.as_slice()) {
+      ([name], []) => (name, false),
+      ([option], [TypeExpr::Named { path, args, .. }])
+        if option == "Option" && path.len() == 1 && args.is_empty() =>
+      {
+        (&path[0], true)
+      }
+      _ => return None,
+    };
+    let exported = self.export_types.iter().find(|t| &t.ty == name)?;
+    Some(ExportHandle {
+      c_name: exported.c_name.clone(),
+      ty: exported.ty.clone(),
+      optional,
+    })
+  }
+
+  /// `export type c_name = Type` (docs/design/ffi.md, phase 4b): each a struct `root`
+  /// defines, exported once, under a name nothing else C sees has. What's wrong is reported,
+  /// and that one left out.
+  fn read_export_types(&mut self, root: &ast::Root) {
+    self.export_types.clear();
+    let mut structs: Vec<String> = Vec::new();
+    let mut c_structs: Vec<String> = Vec::new();
+    let mut functions: Vec<String> = Vec::new();
+    for stmt in root.stmts() {
+      match stmt {
+        ast::Stmt::StructDef(def) => structs.extend(def.name().map(|n| n.text().to_string())),
+        ast::Stmt::Extern(block) => c_structs.extend(
+          block
+            .structs()
+            .filter_map(|s| s.name().map(|n| n.text().to_string())),
+        ),
+        ast::Stmt::FunctionDef(def) if def.export().is_some() => {
+          functions.extend(def.name().map(|n| n.text().to_string()))
+        }
+        _ => {}
+      }
+    }
+    for stmt in root.stmts() {
+      let ast::Stmt::ExportType(export) = stmt else {
+        continue;
+      };
+      let Some(c_name) = export.name().map(|n| n.text().to_string()) else {
+        continue;
+      };
+      let ty = export.ty().map(|t| TypeExpr::lower(Some(t)));
+      let at = ty
+        .as_ref()
+        .and_then(TypeExpr::span)
+        .unwrap_or(export.span());
+      let mut problem = |message: String, label: &str| {
+        self.foreign_problems.push(ForeignProblem {
+          span: at,
+          message,
+          label: label.to_string(),
+        });
+      };
+      let name = match &ty {
+        Some(TypeExpr::Named { path, args, .. }) if path.len() == 1 && args.is_empty() => {
+          path[0].clone()
+        }
+        _ => {
+          problem(
+            format!("`{}` isn't a struct C can hold", c_name),
+            "export a struct of this file, by its name",
+          );
+          continue;
+        }
+      };
+      if c_structs.contains(&name) {
+        problem(
+          format!("`{}` is a C struct: it crosses as itself", name),
+          "export a Duckstruct struct, which C holds by a handle",
+        );
+        continue;
+      }
+      if !structs.contains(&name) {
+        problem(
+          format!("`{}` isn't a struct of this file", name),
+          "export a struct this file defines",
+        );
+        continue;
+      }
+      let sig = ExportTypeSig {
+        c_name: c_name.clone(),
+        ty: name.clone(),
+        span: export.span(),
+      };
+      if self.export_types.iter().any(|t| t.ty == name) {
+        problem(
+          format!("`{}` is exported twice", name),
+          "C holds a struct by one name",
+        );
+        continue;
+      }
+      let free = sig.free_name();
+      let taken = |n: &String| {
+        functions.contains(n)
+          || self
+            .export_types
+            .iter()
+            .any(|t| &t.c_name == n || &t.free_name() == n)
+      };
+      if taken(&c_name) || taken(&free) {
+        problem(
+          format!("`{}` or `{}` is already a name C sees", c_name, free),
+          "C has one name for each",
+        );
+        continue;
+      }
+      if c_name.starts_with("ds_") || c_name.starts_with("f_") || c_name == "main" {
+        problem(
+          format!("`{}` can't be exported by that name", c_name),
+          "`main`, and names starting `ds_` or `f_`, are the program's own",
+        );
+        continue;
+      }
+      self.export_types.push(sig);
+    }
+  }
+
+  /// The types C holds as handles (`export type`), in the order they're written.
+  pub fn export_types(&self) -> &[ExportTypeSig] {
+    &self.export_types
   }
 
   /// The signature of the C function pointer `CType::Callback(index)` is.
@@ -3418,16 +3689,71 @@ pub struct ExportSig {
   pub name: String,
   /// The function itself.
   pub value: DatabaseIdx,
-  /// What C gives each parameter, as a callback's are.
-  pub params: Vec<CType>,
-  pub param_names: Vec<String>,
-  pub param_types: Vec<TypeExpr>,
-  /// What it gives C: a number, a `boolean`, a `Ptr` (perhaps NULL), `Nothing`, or a
-  /// string C frees: `Str`, or `OptionalText` when it may be NULL.
+  /// Its parameters as C sees them, `out`s among them.
+  pub params: Vec<ExportParam>,
+  /// What it gives C: a number, a `boolean`, a `Ptr` (perhaps NULL), `Nothing`, a string
+  /// C frees (`Str`, or `OptionalText` when it may be NULL), or a handle (`ret_handle`).
   pub ret: CType,
   pub ret_type: Option<TypeExpr>,
+  pub ret_handle: Option<ExportHandle>,
   /// `export`'s.
   pub span: TextRange,
+}
+
+impl ExportSig {
+  /// The C types of its parameters, as C passes them: an `out`, or a handle, is an address.
+  pub fn c_params(&self) -> Vec<CType> {
+    self
+      .params
+      .iter()
+      .map(|p| {
+        if p.out || p.handle.is_some() {
+          CType::Ptr
+        } else {
+          p.c
+        }
+      })
+      .collect()
+  }
+}
+
+/// A parameter of an exported function.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportParam {
+  pub name: String,
+  pub ty: TypeExpr,
+  /// What C gives (as a callback's parameter is); for an `out`, what it's given back (as an
+  /// export's result is). A handle's is `Ptr`, or `OptionalPtr` for an `Option` of one.
+  pub c: CType,
+  /// `out`: C gives where to write it, and the function gives it after its result.
+  pub out: bool,
+  /// A Duckstruct value C holds (`export type`).
+  pub handle: Option<ExportHandle>,
+}
+
+/// A Duckstruct value C holds as a handle: of the exported type C knows as `c_name`, which
+/// is `ty`, perhaps NULL (`Option<ty>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportHandle {
+  pub c_name: String,
+  pub ty: String,
+  pub optional: bool,
+}
+
+/// `export type c_name = ty`: the struct `ty`, which C holds as a `c_name *` and lets go of
+/// with `c_name_free`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportTypeSig {
+  pub c_name: String,
+  pub ty: String,
+  pub span: TextRange,
+}
+
+impl ExportTypeSig {
+  /// The C function that lets go of one: `c_name_free`.
+  pub fn free_name(&self) -> String {
+    format!("{}_free", self.c_name)
+  }
 }
 
 /// Something wrong with an `extern` block or one of its functions (docs/design/ffi.md).

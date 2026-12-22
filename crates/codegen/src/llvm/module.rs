@@ -69,6 +69,9 @@ const CALLED_FROM_OUTSIDE: [&str; 8] = [
 /// loader as a constructor.
 pub(crate) const LIBRARY_LOAD: &str = "ds_library_load";
 
+/// What a shared library runs as it's unloaded, when it has anything to: the memory report.
+pub(crate) const LIBRARY_UNLOAD: &str = "ds_library_unload";
+
 /// Makes `module` a shared library's: its `main` is run as the library is loaded, and isn't
 /// the library's `main`. A top level that awaits is refused: nothing waits as it loads.
 pub(crate) fn load_as_library<'ctx>(
@@ -99,18 +102,37 @@ pub(crate) fn load_as_library<'ctx>(
   // Its address in the loader's list of what to run (not `llvm.global_ctors`, which LLVM
   // puts in `.ctors` here, which today's loaders don't run), kept by `llvm.used`.
   let ptr = context.ptr_type(AddressSpace::default());
-  let load = module.add_global(ptr, None, "ds_library_loads");
-  load.set_linkage(Linkage::Private);
-  load.set_initializer(&main.as_global_value().as_pointer_value());
-  load.set_section(Some(if cfg!(target_os = "macos") {
-    "__DATA,__mod_init_func,mod_init_funcs"
-  } else {
-    ".init_array"
-  }));
-  let used = module.add_global(ptr.array_type(1), None, "llvm.used");
+  let listed = |name: &str, f: FunctionValue<'ctx>, section: &str| {
+    let g = module.add_global(ptr, None, name);
+    g.set_linkage(Linkage::Private);
+    g.set_initializer(&f.as_global_value().as_pointer_value());
+    g.set_section(Some(section));
+    g.as_pointer_value()
+  };
+  let mut kept = vec![listed(
+    "ds_library_loads",
+    main,
+    if cfg!(target_os = "macos") {
+      "__DATA,__mod_init_func,mod_init_funcs"
+    } else {
+      ".init_array"
+    },
+  )];
+  if let Some(unload) = module.get_function(LIBRARY_UNLOAD) {
+    kept.push(listed(
+      "ds_library_unloads",
+      unload,
+      if cfg!(target_os = "macos") {
+        "__DATA,__mod_term_func,mod_term_funcs"
+      } else {
+        ".fini_array"
+      },
+    ));
+  }
+  let used = module.add_global(ptr.array_type(kept.len() as u32), None, "llvm.used");
   used.set_linkage(Linkage::Appending);
   used.set_section(Some("llvm.metadata"));
-  used.set_initializer(&ptr.const_array(&[load.as_pointer_value()]));
+  used.set_initializer(&ptr.const_array(&kept));
   Ok(())
 }
 

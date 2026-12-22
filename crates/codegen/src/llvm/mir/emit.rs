@@ -522,6 +522,41 @@ impl<'ctx> Emitter<'_, 'ctx> {
       .run()?;
       e(builder.build_call(run, &[], ""))?;
     }
+    // A library's are reported as it's unloaded (`library_unload`): its globals live on.
+    if self.generator.library() {
+      e(builder.build_return(Some(&context.i32_type().const_zero())))?;
+      return self.library_unload();
+    }
+    self.report_at_end()?;
+    e(builder.build_return(Some(&context.i32_type().const_zero())))?;
+    Ok(())
+  }
+
+  /// A library's `ds_library_unload`, which the loader runs as it unloads it: the memory
+  /// report, when it's on, as at the end of a program's `main`.
+  fn library_unload(&self) -> Result<(), String> {
+    let (context, builder) = (self.context, self.builder);
+    if self
+      .module
+      .get_function(crate::llvm::runtime::REPORT)
+      .is_none()
+    {
+      return Ok(());
+    }
+    let unload = self.module.add_function(
+      crate::llvm::module::LIBRARY_UNLOAD,
+      context.void_type().fn_type(&[], false),
+      Some(inkwell::module::Linkage::Internal),
+    );
+    builder.position_at_end(context.append_basic_block(unload, "entry"));
+    self.report_at_end()?;
+    e(builder.build_return(None))?;
+    Ok(())
+  }
+
+  /// With the memory report on: release the globals and what C kept, then report.
+  fn report_at_end(&self) -> Result<(), String> {
+    let (context, builder) = (self.context, self.builder);
     if let Some(report) = self.module.get_function(crate::llvm::runtime::REPORT) {
       for (name, (ptr, kind)) in self.globals_in_order() {
         if let Some(drop) = self.rc().drop(kind)? {
@@ -547,7 +582,6 @@ impl<'ctx> Emitter<'_, 'ctx> {
       }
       e(builder.build_call(report, &[], ""))?;
     }
-    e(builder.build_return(Some(&context.i32_type().const_zero())))?;
     Ok(())
   }
 
@@ -1577,6 +1611,35 @@ impl<'ctx> Emitter<'_, 'ctx> {
             "",
           ))?;
         }
+        None
+      }
+      Op::HandOver(bx) => {
+        let kind = func.kind(*bx);
+        let dup = self
+          .rc()
+          .dup(kind)?
+          .ok_or("MIR: a handle for C that isn't counted")?;
+        e(builder.build_call(dup, &[value(bx).into()], ""))?;
+        Some(
+          e(builder.build_ptr_to_int(
+            value(bx).into_pointer_value(),
+            context.i64_type(),
+            "handle",
+          ))?
+          .into(),
+        )
+      }
+      Op::ReleaseHandle(address, boxed) => {
+        let drop = self
+          .rc()
+          .drop(Kind::Boxed(*boxed))?
+          .ok_or("MIR: a handle from C that isn't counted")?;
+        let at = e(builder.build_int_to_ptr(
+          value(address).into_int_value(),
+          context.ptr_type(inkwell::AddressSpace::default()),
+          "handle",
+        ))?;
+        e(builder.build_call(drop, &[at.into()], ""))?;
         None
       }
       Op::CMemory { size, align } => {

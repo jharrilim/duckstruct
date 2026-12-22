@@ -2526,7 +2526,7 @@ error[ffi::declaration]: the exported function `duck_all` can't give C this
  --> main.ds:1:10
   |
 1 | export f duck_all(): [i32] = [1, 2]
-  |          ^^^^^^^^ an exported function gives a number, a `boolean`, a `string` or a `Ptr`
+  |          ^^^^^^^^ an exported function gives a number, a `boolean`, a `string`, a `Ptr` or an exported type
 
 error: could not compile `main.ds` due to 1 error
 
@@ -2567,6 +2567,76 @@ error[ffi::declaration]: the exported function `duck_same` has type parameters
   |
 1 | export f duck_same<T>(x: T): T = x
   |          ^^^^^^^^^ C calls one function, with its types written
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an exported type that isn't a struct of the file
+error[ffi::declaration]: `number` isn't a struct of this file
+ --> main.ds:1:22
+  |
+1 | export type duck_n = number
+  |                      ^^^^^^ export a struct this file defines
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an exported type that's a C struct
+error[ffi::declaration]: `Point` is a C struct: it crosses as itself
+ --> main.ds:4:26
+  |
+4 | export type duck_point = Point
+  |                          ^^^^^ export a Duckstruct struct, which C holds by a handle
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a struct exported twice
+error[ffi::declaration]: `Db` is exported twice
+ --> main.ds:3:26
+  |
+3 | export type duck_other = Db
+  |                          ^^ C holds a struct by one name
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an exported type named as an exported function
+error[ffi::declaration]: `duck_db` or `duck_db_free` is already a name C sees
+ --> main.ds:2:23
+  |
+2 | export type duck_db = Db
+  |                       ^^ C has one name for each
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an `out` parameter of a function that isn't exported
+error[ffi::declaration]: only an exported function has `out` parameters
+ --> main.ds:1:24
+  |
+1 | f parts(n: i32, first: out string): i32 = n
+  |                        ^^^ C reads an `out` through a pointer: `export f`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an `out` parameter C can't be given
+error[ffi::declaration]: `out` parameter `all`: the exported function `duck_all` can't give C this
+ --> main.ds:1:27
+  |
+1 | export f duck_all(n: i32, all: out [i32]): i32 = (n, [n])
+  |                           ^^^ an exported function gives a number, a `boolean`, a `string`, a `Ptr` or an exported type
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an exported function giving the wrong `out`
+error[type::mismatch]: `duck_parts` returns the wrong type
+ --> main.ds:1:55
+  |
+1 | export f duck_parts(n: i32, first: out string): i32 = (n, n)
+  |                                                       ^^^^^^ expected `(i32, string)`, found `(i32, i32)`
 
 error: could not compile `main.ds` due to 1 error
 

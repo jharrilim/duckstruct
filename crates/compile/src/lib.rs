@@ -923,11 +923,13 @@ impl Compiler {
           );
         let obj_path = output_path.with_extension("o");
         let needs = generator.compile_to_files(&output_path, &obj_path)?;
+        // C's names for what it calls: the exports, and each exported type's `_free`.
         let exports: Vec<String> = tycheck
           .hir_db
           .exports()
           .iter()
           .map(|e| e.name.clone())
+          .chain(tycheck.hir_db.export_types().iter().map(|t| t.free_name()))
           .collect();
         wrote(&output_path);
         wrote(&obj_path);
@@ -975,6 +977,7 @@ impl Compiler {
           let text = header::library_header(
             library,
             tycheck.hir_db.exports(),
+            tycheck.hir_db.export_types(),
             &tycheck.hir_db,
             &pointer_types,
           )?;
