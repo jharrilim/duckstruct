@@ -58,6 +58,22 @@ What follows `--` is the program's own: a native one reads it with
 A native program is built with the [dev profile](#profiles), which compiles several times
 faster than `ds compile` does; `--release` builds it as `ds compile` does.
 
+### `ds debug [path]`
+
+Builds a native program with [debug info](#debugging) and starts gdb or lldb on it, with
+the scripts loaded that show its values as `print` writes them.
+
+```bash
+ds debug                     # the current project, in gdb (lldb on macOS)
+ds debug --lldb              # in lldb
+ds debug . -- one two        # with arguments for the program
+ds debug --release           # optimized, as `ds compile` builds it
+```
+
+It's built with the dev profile, as `ds run` does, and as a native program whatever the
+project is for. Which debugger: the one asked for with `--gdb` or `--lldb`, or else lldb on
+macOS and gdb elsewhere, whichever is on the `PATH`.
+
 What it builds goes in the project's `output/run-dev` (or `output/run-release`), or the
 user's cache directory for a file on its own.
 
@@ -211,17 +227,23 @@ A function's parameters and `let`s, its loop's names, what a `match` binds and w
 closure captures are its variables; the top level's `let`s can be printed from anywhere.
 Each is shown as the type it is in memory:
 
+With the scripts that come with a debug build loaded (see
+[Values as `print` writes them](#values-as-print-writes-them)), values show as `print`
+writes them: `[1, 2.5, 3]`, `Option::Some { value: 3 }`. Without, or with gdb's `print/r`
+or lldb's `frame variable --raw`, each is shown as the type it is in memory:
+
 | A value of | Shows as | |
 |---|---|---|
 | `number`, `i32`, `u8`, ... | `number` (a double), `i32`, ... | `12` |
 | `boolean` | `boolean` | `true` |
 | `string` | `string`, a pointer to its text | `0x55... "box"` |
 | `bytes` | `bytes`, a pointer to them | `0x55... "\001\002"` |
-| a struct | its struct, its fields in name order | `{h = 4, label = ..., w = 3}` |
+| a struct | its struct, its fields in the order they're declared | `{w = 3, h = 4, label = ...}` |
 | an array | `{data, length}` | `print *xs.data@xs.length` gives `{3, 4, 3}` |
 | a closure | a struct of what it captured | `{n = 3}` |
 | one of several types (`Option`, `Result`) | its `tag`, and a field for each type it may be | |
-| a map, a task, a channel | a pointer to the runtime's | `0x55...` |
+| a map | a pointer to its table: `entries` holds the keys and values | `0x55...` |
+| a task, a channel | a pointer to the runtime's | `0x55...` |
 
 - **A name given twice in one function** (`let x = ...` again) is one variable, which
   shows the newest.
@@ -235,6 +257,32 @@ Each is shown as the type it is in memory:
   copy.
 
 `debug = "lines"` gives only lines, which is quicker to build.
+
+### Values as `print` writes them
+
+A build with variables (`--debug`, or `debug = "full"`) writes two scripts beside the
+program, which make the debuggers show values as `print` writes them:
+
+```text
+(gdb) print colors
+$1 = [Color::Red, Color::Rgb { r: 3 }]
+(gdb) print counts
+$2 = ["a": 3, "b": 4]
+(gdb) print maybe
+$3 = Option::Some { value: 3 }
+```
+
+- **gdb's is `<program>-gdb.py`**, which gdb loads with the program from a folder it
+  trusts. `ds debug` trusts it for you; otherwise, add the line gdb suggests
+  (`add-auto-load-safe-path ...`) to `~/.config/gdb/gdbinit`.
+- **lldb's is `duckstruct_lldb.py`**, which lldb loads when told:
+  `command script import output/llvm-dev/duckstruct_lldb.py`. `ds debug --lldb` does that
+  for you. lldb shows a pointer's address before its value, and `NULL` for an empty map.
+- **What differs from `print`:** a string's control characters are escaped (`"a\0b\n"`),
+  where `print` writes them as they are. An array, a map or a string shows its first 200
+  elements or characters, then `...`: gdb's `set print elements` changes how many.
+- **A value that's gone** shows as it's laid out: one the program is done with may be freed
+  before the end of its function, as values are as soon as nothing will read them again.
 
 Debug info works with either profile. An optimized build folds small functions into their
 callers, but the debugger still names them and their lines. A dev build with debug info

@@ -1035,6 +1035,24 @@ impl Compiler {
         wrote(&exe_path);
         // A library's header, beside it.
         let mut written = vec![output_path, obj_path, exe_path.clone()];
+        // The debuggers' scripts that show its values as `print` writes them, which read
+        // the types its debug info describes.
+        if debug == manifest::DebugInfo::Full {
+          use codegen::llvm::printers;
+          let program = exe_path.file_name().unwrap_or_default().to_string_lossy();
+          for (name, text) in [
+            (printers::gdb_script_name(&program), printers::gdb_script()),
+            (printers::LLDB_SCRIPT.to_string(), printers::lldb_script()),
+          ] {
+            let path = exe_path.with_file_name(name);
+            if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+              std::fs::write(&path, text)
+                .map_err(|e| format!("couldn't write {}: {}", path.display(), e))?;
+            }
+            wrote(&path);
+            written.push(path);
+          }
+        }
         if let Some(library) = &output.library {
           let text = header::library_header(
             library,

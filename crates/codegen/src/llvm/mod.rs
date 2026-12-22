@@ -37,6 +37,7 @@ mod module;
 mod names;
 pub mod net;
 mod pieces;
+pub mod printers;
 mod rc;
 mod runtime;
 pub mod sort;
