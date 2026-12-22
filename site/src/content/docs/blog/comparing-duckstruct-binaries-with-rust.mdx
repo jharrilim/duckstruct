@@ -247,7 +247,7 @@ panicking 3 KB, and everything else, the program included, 39 KB.
 	caption="The code in Rust's fib program built for size, by what it's for."
 />
 
-Duckstruct now prints [backtraces](../../docs/errors/#backtraces) too, in a different way.
+Duckstruct now prints [backtraces](../../docs/errors/#where-a-program-stopped) too, in a different way.
 Each function that calls another keeps a frame pointer, and the program carries a small
 table of where each function starts and its name. When it fails, it walks the frames and
 looks up each one. That costs about 3 KB, and only in a program that can fail. The three

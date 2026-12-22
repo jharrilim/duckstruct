@@ -74,6 +74,15 @@ impl Files {
     })
   }
 
+  /// File `number`'s label, as the program's messages have it (`src/main.ds`), if it's one
+  /// of the program's own files.
+  pub(crate) fn own_label(&self, number: u32) -> Option<String> {
+    let known = self.known.get(number as usize)?;
+    known
+      .on_disk
+      .then(|| known.path.to_string_lossy().into_owned())
+  }
+
   /// The program's own file's number, if it has code.
   pub(crate) fn program(&self) -> Option<u32> {
     self.by_file.get(&SourceFile::Program).copied()

@@ -1,0 +1,4 @@
+pub f pick(items: [number], i: number): number {
+  let found = items[i]
+  found + 0
+}

@@ -401,10 +401,21 @@ impl<'ctx> Emitter<'_, 'ctx> {
     // one (each integer overflow) share it, so another check costs only a branch. Not in an
     // unoptimized build with line tables, where a debugger is to show which check it was.
     let shares = described.is_none() || self.generator.opt_level != crate::OptLevel::None;
-    let mut stops: HashMap<PointerValue<'ctx>, BasicBlock<'ctx>> = HashMap::new();
+    // Each stop takes where the check that went to it is (a phi of `where_text`s).
+    let mut stops: HashMap<PointerValue<'ctx>, (BasicBlock<'ctx>, PhiValue<'ctx>)> = HashMap::new();
     let failed_in = || {
       let source = self.source_names.get(&func.name).map(String::as_str);
       crate::llvm::backtrace::failed_in(self.module, source)
+    };
+    // Where a failure is, as `ds_fail` writes it (`  at src/main.ds:3:5`): null when it's
+    // not in the program's own code.
+    let where_text = |at: Option<Place>| -> Result<PointerValue<'ctx>, String> {
+      match at.and_then(|at| self.generator.own_place(at)) {
+        Some(place) => {
+          strings::string_literal(context, self.module, builder, &format!("  at {place}"))
+        }
+        None => Ok(context.ptr_type(AddressSpace::default()).const_null()),
+      }
     };
     let mut incoming: Vec<(Var, BasicValueEnum<'ctx>, BasicBlock<'ctx>)> = Vec::new();
     // Each variable's stack slot, by name and kind (see `bind`).
@@ -501,14 +512,17 @@ impl<'ctx> Emitter<'_, 'ctx> {
             blocks[&otherwise.block],
           ))?;
         }
-        Terminator::Fail(v) => {
+        Terminator::Fail(v, at) => {
           let message = values[v].into_pointer_value();
+          let place = where_text(*at)?;
           let fail = self.rc().fail()?;
           let stop = match stops.get(&message) {
             Some(stop) => Some(*stop),
             None if message.is_const() && shares => {
               let stop = context.append_basic_block(llvm, "stop");
               builder.position_at_end(stop);
+              let ptr_t = context.ptr_type(AddressSpace::default());
+              let places = e(builder.build_phi(ptr_t, "at"))?;
               // Of no one line, as it's of several checks: line 0, as LLVM gives what it merges.
               let check = builder.get_current_debug_location();
               if let Some((debug, f)) = &described {
@@ -519,21 +533,30 @@ impl<'ctx> Emitter<'_, 'ctx> {
                 };
                 builder.set_current_debug_location(debug.location(context, f, nowhere));
               }
-              e(builder.build_call(fail, &[message.into(), failed_in()?.into()], ""))?;
+              let args = [
+                message.into(),
+                places.as_basic_value().into(),
+                failed_in()?.into(),
+              ];
+              e(builder.build_call(fail, &args, ""))?;
               e(builder.build_unreachable())?;
               builder.position_at_end(end);
               if let Some(check) = check {
                 builder.set_current_debug_location(check);
               }
-              stops.insert(message, stop);
-              Some(stop)
+              stops.insert(message, (stop, places));
+              Some((stop, places))
             }
             None => None,
           };
           match stop {
-            Some(stop) => e(builder.build_unconditional_branch(stop))?,
+            Some((stop, places)) => {
+              places.add_incoming(&[(&place, end)]);
+              e(builder.build_unconditional_branch(stop))?
+            }
             None => {
-              e(builder.build_call(fail, &[message.into(), failed_in()?.into()], ""))?;
+              let args = [message.into(), place.into(), failed_in()?.into()];
+              e(builder.build_call(fail, &args, ""))?;
               e(builder.build_unreachable())?
             }
           };
@@ -549,6 +572,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             .iter()
             .map(|v| values[v].into())
             .collect();
+          args.push(where_text(*at)?.into());
           args.push(failed_in()?.into());
           e(builder.build_call(fail, &args, ""))?;
           e(builder.build_unreachable())?;

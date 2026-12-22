@@ -57,8 +57,9 @@ struct Program {
   expected: String,
   /// What it writes to stderr as it ends with status 1, if it fails on purpose.
   failure: Option<String>,
-  /// What a native build writes after that: the functions it failed in (a `.backtrace`).
-  /// None for one that fails at its top level, which prints no backtrace.
+  /// What a native build writes after that (a `.backtrace`): where it failed, if that's in
+  /// the program's own code, and the functions it failed in, if it wasn't at its top
+  /// level. None for one that writes neither.
   backtrace: Option<String>,
 }
 
@@ -184,12 +185,16 @@ fn run_to_a_failure(
     .output()
     .map_err(|e| format!("couldn't run {:?}: {}", cmd, e))?;
   let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-  // A failed `assert` says where it is: in whichever directory the program was put.
+  // A failure says where it is: in whichever directory the program was put, which is
+  // left out (`  at main.ds:3:5`, `  at shelf.ds:2:15` for a module).
   let stderr: String = String::from_utf8_lossy(&out.stderr)
     .lines()
-    .map(|l| match (l.strip_prefix("  at "), l.rfind("main.ds:")) {
-      (Some(_), Some(at)) => format!("  at {}\n", &l[at..]),
-      _ => format!("{}\n", l),
+    .map(|l| match l.strip_prefix("  at ") {
+      Some(at) => {
+        let from = at.rfind('/').map_or(0, |i| i + 1);
+        format!("  at {}\n", &at[from..])
+      }
+      None => format!("{}\n", l),
     })
     .collect();
   Ok((stdout, stderr, out.status))

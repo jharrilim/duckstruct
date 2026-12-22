@@ -1543,7 +1543,7 @@ impl Lowerer<'_, '_> {
   fn fail(&self, b: &mut FunctionBuilder, pieces: &[Piece<'_>]) {
     if let [Piece::Text(t)] = pieces {
       let message = b.emit(Kind::Str, Op::Str(t.to_string()));
-      return b.terminate(super::Terminator::Fail(message));
+      return b.fail(message);
     }
     let parts = pieces.iter().map(|piece| match piece {
       Piece::Text(t) => MessagePart::Text(t.to_string()),
@@ -1574,7 +1574,8 @@ impl Lowerer<'_, '_> {
         ));
       }
       self.close_down_to(b, 0)?;
-      b.terminate(super::Terminator::Fail(message));
+      // (A program's own `Err`, which says what went wrong: no place.)
+      b.terminate(super::Terminator::Fail(message, None));
       return Ok(());
     }
     self.close_down_to(b, 0)?;
@@ -1951,7 +1952,7 @@ impl Lowerer<'_, '_> {
         if b.is_top_level() {
           let message = "waited for a task that was cancelled".to_string();
           let message = b.emit(Kind::Str, Op::Str(message));
-          b.terminate(super::Terminator::Fail(message));
+          b.fail(message);
         } else {
           b.terminate(super::Terminator::Cancelled);
         }
@@ -3620,13 +3621,13 @@ impl Lowerer<'_, '_> {
         b.branch(by_zero, (zero_bb, vec![]), (over_bb, vec![]));
         b.switch_to(zero_bb);
         let message = b.emit(Kind::Str, Op::Str("division by zero".to_string()));
-        b.terminate(super::Terminator::Fail(message));
+        b.fail(message);
         b.switch_to(over_bb);
         Self::overflow_message(b, kind)
       }
       _ => Self::overflow_message(b, kind),
     };
-    b.terminate(super::Terminator::Fail(message));
+    b.fail(message);
     b.switch_to(fine);
     Ok(b.emit(kind, Op::Arith(op, l, r)))
   }
@@ -3701,7 +3702,7 @@ impl Lowerer<'_, '_> {
         t.bits() - 1
       )),
     );
-    b.terminate(super::Terminator::Fail(message));
+    b.fail(message);
     b.switch_to(fine);
     let r = self.convert_number(b, r, kind)?;
     Ok(b.emit(kind, Op::Arith(op, l, r)))
@@ -4199,7 +4200,9 @@ impl Lowerer<'_, '_> {
         }
         (tycheck::asserts::STOP, [arg]) if is_external => {
           let message = self.expect_kind(b, arg, scope, Kind::Str)?;
-          b.terminate(super::Terminator::Fail(message));
+          // (Without a place: an `assert`'s message has its own, and the standard
+          // library's `__stop`s name the function the program called.)
+          b.terminate(super::Terminator::Fail(message, None));
           return Ok(self.never_value(b));
         }
         // `os`'s stdout and stderr: what `print` writes, to either, with a newline or without.
@@ -7487,7 +7490,7 @@ impl Lowerer<'_, '_> {
         ret: CType::MadeText,
       },
     );
-    b.terminate(super::Terminator::Fail(message));
+    b.fail(message);
     b.switch_to(ok);
     Ok(address)
   }

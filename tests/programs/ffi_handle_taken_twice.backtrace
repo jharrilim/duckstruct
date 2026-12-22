@@ -1,3 +1,4 @@
+  at main.ds:6:3
 backtrace:
   in fclose
   in the top level

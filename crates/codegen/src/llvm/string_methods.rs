@@ -2089,9 +2089,10 @@ impl<'ctx> Rc<'_, 'ctx> {
     Ok(f)
   }
 
-  /// `ds_fail(message, failed_in)`: the program stopped partway, with `message` and a
-  /// backtrace. `failed_in` is the name of the function that failed, which LLVM may have
-  /// inlined into the one that calls this (`backtrace::failed_in`).
+  /// `ds_fail(message, at, failed_in)`: the program stopped partway, with `message`, where
+  /// (`at`, a line of its own, `  at src/main.ds:3:5`, or null) and a backtrace. `failed_in`
+  /// is the name of the function that failed, which LLVM may have inlined into the one that
+  /// calls this (`backtrace::failed_in`).
   ///
   /// A function of its own, never inlined, so that each check that can fail (an integer's
   /// overflow, an index) costs its caller one call: written out in each, what it does would
@@ -2111,12 +2112,14 @@ impl<'ctx> Rc<'_, 'ctx> {
     let exit = self.libc("_exit", void.fn_type(&[i32_t.into()], false));
     let write_text = self.write_text()?;
     let walk = super::backtrace::walk(self.module);
-    let f = self
-      .module
-      .add_function(name, void.fn_type(&[ptr.into(), ptr.into()], false), None);
+    let f = self.module.add_function(
+      name,
+      void.fn_type(&[ptr.into(), ptr.into(), ptr.into()], false),
+      None,
+    );
     self.stops(f);
     let b = self.context.create_builder();
-    let [entry] = self.blocks(f, ["entry"]);
+    let [entry, place, walk_back] = self.blocks(f, ["entry", "place", "walk"]);
     b.position_at_end(entry);
     // Output written so far first, then the message; `_exit` skips the exit-time work (and
     // leak checks) of a program that's stopping partway.
@@ -2130,7 +2133,14 @@ impl<'ctx> Rc<'_, 'ctx> {
       &[stderr.into(), param_ptr(f, 0).into(), line.into()],
       "",
     ))?;
-    e(b.build_call(walk, &[param_ptr(f, 1).into()], ""))?;
+    let at = param_ptr(f, 1);
+    let somewhere = e(b.build_is_not_null(at, "somewhere"))?;
+    e(b.build_conditional_branch(somewhere, place, walk_back))?;
+    b.position_at_end(place);
+    e(b.build_call(write_text, &[stderr.into(), at.into(), line.into()], ""))?;
+    e(b.build_unconditional_branch(walk_back))?;
+    b.position_at_end(walk_back);
+    e(b.build_call(walk, &[param_ptr(f, 2).into()], ""))?;
     e(b.build_call(exit, &[i32_t.const_int(1, false).into()], ""))?;
     e(b.build_unreachable())?;
     Ok(f)
@@ -2148,7 +2158,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     }
   }
 
-  /// `ds_fail_<parts>(numbers..., failed_in)`: `ds_fail` with the message `parts` make, given
+  /// `ds_fail_<parts>(numbers..., at, failed_in)`: `ds_fail` with the message `parts` make, given
   /// the numbers in it. One for each message, so that joining it isn't written out in each
   /// function that can fail with it (an index out of range).
   pub(crate) fn fail_with(&self, parts: &[MessagePart]) -> Result<FunctionValue<'ctx>, String> {
@@ -2168,7 +2178,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       .filter(|p| matches!(p, MessagePart::Number(_)))
       .count();
     let mut params: Vec<BasicMetadataTypeEnum> = vec![self.context.f64_type().into(); numbers];
-    params.push(self.ptr_t().into());
+    params.extend([BasicMetadataTypeEnum::from(self.ptr_t()); 2]);
     let f = self.module.add_function(
       &name,
       self.context.void_type().fn_type(&params, false),
@@ -2200,8 +2210,11 @@ impl<'ctx> Rc<'_, 'ctx> {
       });
     }
     let message = message.ok_or("LLVM backend: a failure with an empty message")?;
-    let failed_in = param_ptr(f, numbers as u32);
-    e(b.build_call(fail, &[message.into(), failed_in.into()], ""))?;
+    let (at, failed_in) = (
+      param_ptr(f, numbers as u32),
+      param_ptr(f, numbers as u32 + 1),
+    );
+    e(b.build_call(fail, &[message.into(), at.into(), failed_in.into()], ""))?;
     e(b.build_unreachable())?;
     Ok(f)
   }

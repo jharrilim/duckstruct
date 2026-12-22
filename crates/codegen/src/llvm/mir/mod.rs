@@ -1270,14 +1270,15 @@ pub(crate) enum Terminator {
   Cancelled,
   /// Stop the program (a failed bounds check).
   Abort,
-  /// End the program with status 1, writing the string to stderr first (a `?` at the top
-  /// level whose `Result` is an `Err`).
-  Fail(Var),
+  /// End the program with status 1, writing the string to stderr first (a failed check; a
+  /// `?` at the top level whose `Result` is an `Err`), then where it failed, if that's in the
+  /// program's own code (`Some`: see `FunctionBuilder::fail`).
+  Fail(Var, Option<Place>),
   /// `Fail` with a message that has numbers in it, joined from its parts by a function of
   /// its own (`Rc::fail_with`), so that a check costs the function it's in one call.
   FailWith {
     parts: Vec<MessagePart>,
-    /// As an instruction's (`Inst::at`).
+    /// Where it failed: as `Fail`'s, and the place of its debug location.
     at: Option<Place>,
   },
   /// End the program with this status, a whole number from 0 to 255 (`os::exit`).
@@ -1396,7 +1397,7 @@ impl Terminator {
   /// The variables this terminator reads (including values passed to blocks).
   pub(crate) fn operands(&self) -> Vec<Var> {
     match self {
-      Terminator::Ret(v) | Terminator::Fail(v) | Terminator::Exit(v) => vec![*v],
+      Terminator::Ret(v) | Terminator::Fail(v, _) | Terminator::Exit(v) => vec![*v],
       Terminator::FailWith { parts, .. } => parts
         .iter()
         .filter_map(|p| match p {
