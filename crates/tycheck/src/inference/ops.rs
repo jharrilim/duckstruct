@@ -381,8 +381,8 @@ impl TyCheck {
       let mut results = Vec::new();
       for l in lhs_ty.members() {
         for r in rhs_ty.members() {
-          // A pairing the operator doesn't take can't happen when the program runs
-          // correctly, so it adds nothing to the result.
+          // A pairing the operator doesn't take was reported, for the whole union (see
+          // `operands_fit`); `&&` and `||` take any.
           if Self::operands_fit(op, &l, &r) {
             results.push(self.binary_ty(op, l.clone(), r, ast));
           }
@@ -581,15 +581,24 @@ impl TyCheck {
 
   /// Whether operator `op` takes operands of these types: `+` two numbers, two strings,
   /// a string and a number, two `bytes`, or two arrays; `-`, `*`, `/` two numbers; `<`, `>`, `<=`, `>=`
-  /// two numbers or two strings; `==`, `!=` anything. A union fits when any pairing of
-  /// its members does; a side whose type isn't known fits anything the other side could
-  /// go with.
+  /// two numbers or two strings; `==`, `!=` anything. A union fits when every pairing of
+  /// its members does, as the value may be any of them when the program runs; a side
+  /// whose type isn't known fits anything the other side could go with.
+  /// Whether some pairing of the operands' types fits `op` (see `operands_fit`, which
+  /// asks it of every pairing).
+  fn operands_fit_any(op: &hir::BinaryOp, lhs: &Ty, rhs: &Ty) -> bool {
+    lhs
+      .each()
+      .iter()
+      .any(|l| rhs.each().iter().any(|r| Self::operands_fit(op, l, r)))
+  }
+
   pub(super) fn operands_fit(op: &hir::BinaryOp, lhs: &Ty, rhs: &Ty) -> bool {
     if matches!(lhs, Ty::Union(_)) || matches!(rhs, Ty::Union(_)) {
       return lhs
         .each()
         .iter()
-        .any(|l| rhs.each().iter().any(|r| Self::operands_fit(op, l, r)));
+        .all(|l| rhs.each().iter().all(|r| Self::operands_fit(op, l, r)));
     }
     let takes: &[(&str, &str)] = match op {
       hir::BinaryOp::Add => &[
@@ -647,8 +656,12 @@ impl TyCheck {
     rhs: &Ty,
     ast: &ast::expr::BinaryExpr,
   ) {
-    // A side whose type isn't known is left out of the title.
-    let known = |t: &Ty| Self::operand_kind(t).map(|_| t.written().to_string());
+    // A side whose type isn't known is left out of the title. (A union is known: it
+    // doesn't fit for what one of its types is.)
+    let known = |t: &Ty| match t {
+      Ty::Union(_) => Some(t.written().to_string()),
+      _ => Self::operand_kind(t).map(|_| t.written().to_string()),
+    };
     let (l, r) = (known(lhs), known(rhs));
     let (title, label) = match op {
       hir::BinaryOp::Add => (
@@ -767,6 +780,27 @@ impl TyCheck {
     // `read(p) + "!"`: a task used for its value.
     if matches!(lhs, Ty::Task(_)) || matches!(rhs, Ty::Task(_)) {
       d = d.with_help("this is a `Task`: add `await` to wait for its value".to_string());
+    }
+    // A union that some of its types fit: which one doesn't.
+    for (side, other) in [(lhs, rhs), (rhs, lhs)] {
+      let Ty::Union(members) = side else { continue };
+      let fits = |m: &Ty| {
+        let (l, r) = if std::ptr::eq(side, lhs) {
+          (m, other)
+        } else {
+          (other, m)
+        };
+        Self::operands_fit_any(op, l, r)
+      };
+      if let Some(misfit) = members.iter().find(|m| !fits(m)) {
+        if members.iter().any(fits) {
+          d = d.with_help(format!(
+            "the value may be {}: find which it is first, with `is` or a `match`",
+            crate::english::a(misfit.written())
+          ));
+          break;
+        }
+      }
     }
     self.diagnostics.push(d);
   }

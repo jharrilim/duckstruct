@@ -317,6 +317,7 @@ impl TyCheck {
     }
     let reported = self.diagnostics.bundle.items.len();
     let logged = self.ahead_log.len();
+    let left_out = self.left_out_branches;
     let (mut body_idx, mut body_ty) = self.infer_function_body(scope, body, module_map);
     // A function that calls itself and doesn't declare what it gives: the call inside gave
     // a type that isn't known, which a `match` around it leaves out (`match n { 0 =>
@@ -324,7 +325,8 @@ impl TyCheck {
     // again with what it gave as the call's guess, until the guess is what it gives. When
     // that doesn't settle, or a guess makes errors the check without one didn't (it can be
     // too narrow: a parameter's type learned from its uses, say), the body is checked as it
-    // was, with the call unknown.
+    // was, with the call unknown (and so too an `if` with the call in a branch, which the
+    // first check left the branch out of).
     let errors = |checker: &Self| {
       checker.diagnostics.bundle.items[reported..]
         .iter()
@@ -343,6 +345,7 @@ impl TyCheck {
         }
       };
       let mut tries = 0;
+      let mut unguessed = false;
       while own.take_called_inside() && !matches!(body_ty, Ty::Generic | Ty::Error) {
         called_inside = true;
         let gives = call_ty(self, &body_idx, &body_ty);
@@ -352,10 +355,7 @@ impl TyCheck {
           break;
         }
         if tries == MAX_RECURSIVE_GUESSES || errors(self) > unguessed_errors {
-          own.declare(None);
-          self.diagnostics.bundle.items.truncate(reported);
-          self.forget_ahead_since(logged);
-          (body_idx, body_ty) = self.infer_function_body(scope, body, module_map);
+          unguessed = true;
           break;
         }
         tries += 1;
@@ -368,6 +368,17 @@ impl TyCheck {
         self.diagnostics.bundle.items.truncate(reported);
         self.forget_ahead_since(logged);
         (body_idx, body_ty) = self.infer_function_body(scope, body, module_map);
+      }
+      // No guess held, or the body with a branch left out gave nothing to guess from: as
+      // it was, with the call unknown.
+      let settled = recursive_result.is_some();
+      if unguessed || (!settled && self.left_out_branches > left_out) {
+        own.declare(None);
+        self.diagnostics.bundle.items.truncate(reported);
+        self.forget_ahead_since(logged);
+        let keep = std::mem::replace(&mut self.keep_unguessed_branches, true);
+        (body_idx, body_ty) = self.infer_function_body(scope, body, module_map);
+        self.keep_unguessed_branches = keep;
       }
     }
     if let (Some(own), Some((guess, outer_called))) = (&own, outer) {

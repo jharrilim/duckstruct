@@ -575,8 +575,10 @@ impl TyCheck {
     ast: &ast::expr::ObjectFieldAccess,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    let called = std::mem::take(&mut self.called_access);
     let typed_object = self.infer_expr(scope, object, module_map);
     let object_name = self.query_object_name(object).map(str::to_string);
+    self.called_access = called;
     let read = self.field_access(
       scope,
       typed_object,
@@ -585,6 +587,7 @@ impl TyCheck {
       object_name,
       module_map,
     );
+    self.called_access = false;
     if let Some(span) = ast.field_span() {
       self.note_name(*object, span, read);
     }
@@ -706,8 +709,53 @@ impl TyCheck {
       {
         Ty::Generic
       }
-      // A field of a union: the field of each member, joined into a union (unknown when a
-      // member's field type isn't known).
+      // A field of a union is one every member has: one a member lacks is an error. (An
+      // annotated parameter's is reported below, with what it's declared as, and a method
+      // that's called by the call.)
+      Ty::Union(members)
+        if !self.called_access
+          && self
+            .undeclared_on_annotated_param(&typed_object, field)
+            .is_none()
+          && members
+            .iter()
+            .any(|m| self.member_lacks(m, field, module_map)) =>
+      {
+        let lacking = members
+          .iter()
+          .find(|m| self.member_lacks(m, field, module_map))
+          .expect("a member lacks it");
+        let ty = Ty::Union(members.clone());
+        let what = match &object_name {
+          Some(name) if name != "<anonymous>" => format!("`{}`", name),
+          _ => "this".to_string(),
+        };
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::unknown_field",
+            format!("`{}` has no field or method `{}`", ty.written(), field),
+            span,
+          )
+          .with_primary_label(format!(
+            "{} may be {}, which has no `{}`",
+            what,
+            crate::english::a(lacking.written()),
+            field
+          ))
+          .with_help(match lacking {
+            // Nothing tells one object from another as the program runs.
+            Ty::Object(_) => {
+              "a union has what every one of its types has: give each object the field"
+                .to_string()
+            }
+            _ => "a union has what every one of its types has: find which it is first, with `is` or a `match`"
+              .to_string(),
+          }),
+        );
+        Ty::Error
+      }
+      // Otherwise, the field of each member, joined into a union (unknown when a member's
+      // field type isn't known).
       Ty::Union(members) => {
         let field_tys: Vec<Ty> = members
           .iter()
@@ -941,21 +989,68 @@ impl TyCheck {
     })
   }
 
-  /// Whether `idx` is an object literal, directly or through `let`s holding one: an
-  /// object whose fields are all known.
-  fn is_literal_object(&self, scope: &Scope, idx: &TypedDatabaseIdx) -> bool {
-    let mut idx = *idx;
-    for _ in 0..32 {
-      match self.ty_db.expr(&idx) {
-        TypedExpr::Object { .. } => return true,
-        TypedExpr::VariableRef { .. } => match self.referent(scope, idx) {
-          Some(def) if def != idx => idx = def,
-          _ => return false,
-        },
-        _ => return false,
+  /// Whether `member`, one of a union's types, is known to have no field or method
+  /// `field`. (Of a type whose fields aren't known, it isn't.)
+  fn member_lacks(&self, member: &Ty, field: &str, module_map: Option<&ModuleMap<'_>>) -> bool {
+    match member {
+      Ty::Object(Some(fields)) => !fields.contains_key(field),
+      Ty::Instance(name, args, known) => {
+        !known.as_ref().is_some_and(|k| k.contains_key(field))
+          && self.opaque_elsewhere(name).is_none()
+          && self.instance_field(name, args, field, module_map).is_none()
+          && !self.struct_has_trait_method(name, field)
       }
+      Ty::Tuple(elements) => !field.parse::<usize>().is_ok_and(|i| i < elements.len()),
+      Ty::Number(..)
+      | Ty::String(_)
+      | Ty::Bytes(_)
+      | Ty::Boolean(_)
+      | Ty::Array(_)
+      | Ty::Map(..)
+      | Ty::Channel(_) => {
+        let key = Self::receiver_type_key(member).unwrap_or_default();
+        self.lookup_primitive_descriptor(member, field).is_none()
+          && !self.struct_has_trait_method(&key, field)
+          && !self.trusts_builtins()
+          && !(self.primitive_methods.is_none() && field.starts_with("__"))
+      }
+      Ty::Void => true,
+      _ => false,
     }
-    false
+  }
+
+  /// Whether `idx` is an object literal, directly, through `let`s holding one, or as a
+  /// field of one (`u.address` of `let u = { address: { town: "Pond" } }`): an object
+  /// whose fields are all known.
+  fn is_literal_object(&self, scope: &Scope, idx: &TypedDatabaseIdx) -> bool {
+    self.literal_object(scope, *idx, 0).is_some()
+  }
+
+  /// The object literal `idx` is, if it is one: see [`TyCheck::is_literal_object`].
+  fn literal_object(
+    &self,
+    scope: &Scope,
+    idx: TypedDatabaseIdx,
+    depth: usize,
+  ) -> Option<TypedDatabaseIdx> {
+    if depth > 32 {
+      return None;
+    }
+    match self.ty_db.expr(&idx) {
+      TypedExpr::Object { .. } => Some(idx),
+      TypedExpr::VariableRef { .. } => match self.referent(scope, idx) {
+        Some(def) if def != idx => self.literal_object(scope, def, depth + 1),
+        _ => None,
+      },
+      TypedExpr::ObjectFieldAccess { object, field, .. } => {
+        let object = self.literal_object(scope, *object, depth + 1)?;
+        let TypedExpr::Object { fields, .. } = self.ty_db.expr(&object) else {
+          return None;
+        };
+        self.literal_object(scope, *fields.get(field)?, depth + 1)
+      }
+      _ => None,
+    }
   }
 
   /// If `object` is an annotated parameter whose declared type has no `field`: its name
@@ -1012,6 +1107,24 @@ impl TyCheck {
     (!declares).then(|| (name.clone(), ty.clone()))
   }
 
+  /// What a field being learned is, from what was `known` of it and what a use says
+  /// now: fields learned of it before (`user.address.town`, then `user.address.city`) are
+  /// kept.
+  fn learned_field(known: Option<&Ty>, now: &Ty) -> Ty {
+    match (known, now) {
+      (Some(Ty::Object(Some(known))), Ty::Object(Some(now))) => {
+        let mut fields = known.clone();
+        for (name, ty) in now {
+          let learned = Self::learned_field(fields.get(name), ty);
+          fields.insert(name.clone(), learned);
+        }
+        Ty::Object(Some(fields))
+      }
+      (Some(known @ Ty::Object(Some(_))), Ty::Generic | Ty::Object(None)) => known.clone(),
+      _ => now.clone(),
+    }
+  }
+
   pub(super) fn propogate_object_field_constraint(
     &mut self,
     scope: &mut Scope,
@@ -1052,6 +1165,17 @@ impl TyCheck {
               span,
             )
           }
+        } else if !self.called_access
+          && !self.is_builtin_method_name(field)
+          && field.parse::<usize>().is_err()
+        {
+          // `user.address.city`, with `user` still being learned: its `address` is an
+          // object with a `city`. (Not what a call calls, which may be a trait's method on
+          // any type; nor a built-in's name or a position, which may be a string's or a
+          // tuple's.)
+          let (object, inner_field) = (*object, inner_field.clone());
+          let inner_ty = Ty::Object(Some(index_map!(field.to_string() => field_ty.clone())));
+          self.propogate_object_field_constraint(scope, &object, &inner_field, &inner_ty, span);
         }
       }
       TypedExpr::FunctionCall { ret, .. } => {
@@ -1101,7 +1225,8 @@ impl TyCheck {
             .edit_ty(&param_idx, |original_ty| match original_ty {
               Ty::Object(Some(fields)) => {
                 let mut fields = fields;
-                fields.insert(field.to_string(), field_ty.clone());
+                let learned = Self::learned_field(fields.get(field), field_ty);
+                fields.insert(field.to_string(), learned);
                 Ty::Object(Some(fields))
               }
               Ty::Object(None) => {
