@@ -38,6 +38,8 @@ SIZES = {
     "levenshtein": 10_000,
     "sort": 2_000_000,
     "map_counts": 5_000_000,
+    "map_text": 5_000_000,
+    "map_update": 10_000_000,
     "words": 1_500_000,
     "binary_trees": 19,
 }

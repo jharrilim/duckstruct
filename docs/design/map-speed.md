@@ -1,16 +1,18 @@
 # Faster maps, natively
 
-Status: designed, not built.
+Status: steps 1 to 3 are built; step 4, the common path generated for each kind, isn't.
 
 [map.md](map.md) is what maps are. This is about how long they take in a native program;
 nothing a program can see changes, and JavaScript isn't touched.
+
+"Now" and "Where the time goes" below are from before any of it was built.
 
 ## Goal
 
 Counting, grouping and remembering what's been seen should take about as long as the same steps
 do with Rust's `HashMap`, without the program being written any differently.
 
-`runt bench` has `map_counts` at several times Rust's time, one of the largest gaps there is.
+`runt bench` had `map_counts` at several times Rust's time, one of the largest gaps there was.
 
 ## Where the time goes
 
@@ -66,6 +68,23 @@ So doing both should bring small maps and maps with string keys level with Rust'
 or better, and about 1.2 to 1.8 times `entry`. A large map stays behind: its time is mostly
 waiting for memory, which this doesn't change.
 
+### What steps 2 and 3 gave
+
+The benchmarks, built by `ds` before and after, taking turns. Instructions are for a smaller size
+(200,000 keys, and 60,000 for `words`), and times the best of 9 runs:
+
+| | Instructions, before | after | Time, before | after |
+|---|--:|--:|--:|--:|
+| `map_counts` | 115 M | 84 M | 336 ms | 382 ms |
+| `map_text` | 142 M | 98 M | 234 ms | 174 ms |
+| `map_update` | 149 M | 71 M | 455 ms | 234 ms |
+| `words` | 99 M | 87 M | 220 ms | 202 ms |
+| 300,000 keys in a row from 0 | 118 M | 125 M | 39 ms | 35 ms |
+| The same from 2^62 | | | 703 ms | 41 ms |
+
+`map_counts`, with the largest map, mostly waits for memory: its middle runs were 602 ms and 464 ms,
+and its best ones here say nothing either way. The instructions are about what the prototype had.
+
 ## Design
 
 ### 1. Integers are hashed as integers
@@ -79,7 +98,7 @@ This stands alone and comes first.
 
 ### 2. One lookup
 
-A MIR pass, run before `insert_rc_program`, finds operations that look up a key already looked up
+A MIR pass (`mir/lookups.rs`), run before `insert_rc_program`, finds operations that look up a key already looked up
 in the same map, and gives them the answer. Three operations are added:
 
 | Operation | |
@@ -108,12 +127,12 @@ v9 = map.set_at v1 v2 v8 v10 v3
 A `set` or `find` with nothing before it stays as it is.
 
 **When it applies.** The earlier `find` dominates the later operation, and both have the same map
-and the same key. The dominators are worked out in `verify.rs` already, and move to where both can
-use them.
+and the same key. (`Function::dominators`, which the verifier uses too.)
 
 **What "the same" means.** The same variable, or the same reading of the same thing: `c.counts`
 written twice is two `Field`s of one variable. So variables are numbered by what they hold, for
-`Field`, `UnionMember`, `Unbox`, `Convert` and constants. A `LoadGlobal` isn't, as a global is
+`Field`, `UnionMember`, `Unbox`, `Convert`, constants, and what a key is often made with there and
+then: arithmetic, joined strings, structs and enums. A `LoadGlobal` isn't, as a global is
 stored to. The numbers only decide what matches. No variable is replaced by another, so ownership
 is worked out as before.
 
@@ -127,8 +146,11 @@ reference, and so copied. No analysis of what's in between is needed. That's wha
 give this compiler: a Rust program has to ask for it, with `entry`.
 
 **The one trap: a shared map.** `set_at` on a map with other references copies it first, and the
-copy (`rebuilt`) closes the gaps removed keys left, which moves entries. There `set_at` must look
+copy (`rebuilt`) closes the gaps removed keys left, which moves entries. There `set_at` looks
 again in the copy, with the hash it has. A key that wasn't there (-1) still isn't.
+
+**And `[:]`,** which has a kind of its own until something is set in it. The `set` hashes the key as
+the new map's kind does, so nothing found in the `[:]` is used for it.
 
 ### 3. The common path, generated for the kind
 
@@ -179,19 +201,23 @@ starting it.
    snapshots of `get_or` then `set`, of the same through a struct's field, and of `update`.
 4. **The common path generated,** if measuring again says it's worth it.
 
-Each is a change of its own, and each is measured with `runt bench`.
+Each is measured with `runt bench`. Steps 1 to 3 are done.
 
 ## Tests
 
 `tests/programs/map_versions.ds` changes versions of a map at random and compares each with a list
-of pairs. What it needs besides, on both backends:
+of pairs. Besides it, on both backends, `map_lookups.ds` and `map_integer_keys.ds` have:
 
 - `get_or` then `set` on a map something else holds, after removing keys, so that the copy closes
-  gaps and moves the entry. This is the trap above, and the test to write first.
+  gaps and moves the entry. This is the trap above.
 - `update` whose `change` uses the map itself, with values that are counted (strings, arrays).
 - A lookup of one key and a `set` of another, and lookups in only one branch before a `set`: neither
   may be matched.
 - Keys near each other past 2^53, signed and unsigned, and at the types' limits; `-0` and NaN; and
-  keys of a union, a struct and an enum.
+  keys of a union and a struct.
+
+And natively:
+
 - The memory report at `live=0` throughout, and the backend's own tests under AddressSanitizer.
-- Both profiles, as step 4 has them run different code.
+- Both profiles, as step 4 would have them run different code.
+- MIR tests of which lookups are shared, and which aren't.
