@@ -38,7 +38,7 @@ enum Command {
     /// Build with the dev profile, quick to compile, into `llvm-dev` beside the release build
     #[arg(long)]
     dev: bool,
-    /// Native builds: give the program debug info (line tables) for debuggers and profilers
+    /// Native builds: give the program debug info (lines and variables) for debuggers and profilers
     #[arg(long)]
     debug: bool,
   },
@@ -53,9 +53,28 @@ enum Command {
     /// Build with the release profile, optimized as `ds compile` does, rather than dev
     #[arg(long)]
     release: bool,
-    /// Native builds: give the program debug info (line tables) for debuggers and profilers
+    /// Native builds: give the program debug info (lines and variables) for debuggers and profilers
     #[arg(long)]
     debug: bool,
+    /// What the program is given as its own arguments, after `--`
+    #[arg(last = true)]
+    args: Vec<std::ffi::OsString>,
+  },
+
+  /// Build a native program with debug info and start gdb or lldb on it, showing its values
+  /// as `print` writes them
+  Debug {
+    /// A .ds file or a project directory (default: the current project)
+    path: Option<PathBuf>,
+    /// Build with the release profile, optimized as `ds compile` does, rather than dev
+    #[arg(long)]
+    release: bool,
+    /// Start gdb (the default where it's installed, but on macOS)
+    #[arg(long, conflicts_with = "lldb")]
+    gdb: bool,
+    /// Start lldb (the default on macOS)
+    #[arg(long)]
+    lldb: bool,
     /// What the program is given as its own arguments, after `--`
     #[arg(last = true)]
     args: Vec<std::ffi::OsString>,
@@ -71,7 +90,7 @@ enum Command {
     /// Build with the release profile, optimized as `ds compile` does, rather than dev
     #[arg(long)]
     release: bool,
-    /// Native builds: give the program debug info (line tables) for debuggers and profilers
+    /// Native builds: give the program debug info (lines and variables) for debuggers and profilers
     #[arg(long)]
     debug: bool,
     /// Run only the tests with this text in their names, or their groups'
@@ -230,7 +249,9 @@ pub fn run() -> Result<()> {
   // Building fetches dependencies that aren't here yet; checking (for editors) doesn't.
   if matches!(
     args.command,
-    Some(Command::Run { .. } | Command::Test { .. } | Command::Compile { .. })
+    Some(
+      Command::Run { .. } | Command::Debug { .. } | Command::Test { .. } | Command::Compile { .. }
+    )
   ) {
     compile::deps::allow_fetching();
   }
@@ -277,6 +298,28 @@ pub fn run() -> Result<()> {
       target,
       profile(release),
       debug,
+      &args,
+    ));
+  }
+
+  if let Some(Command::Debug {
+    path,
+    release,
+    gdb,
+    lldb,
+    args,
+  }) = args.command
+  {
+    use commands::debug::Debugger;
+    let debugger = match (gdb, lldb) {
+      (true, _) => Some(Debugger::Gdb),
+      (_, true) => Some(Debugger::Lldb),
+      _ => None,
+    };
+    std::process::exit(commands::debug::run(
+      path,
+      profile(release),
+      debugger,
       &args,
     ));
   }

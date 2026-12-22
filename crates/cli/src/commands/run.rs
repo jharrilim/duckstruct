@@ -54,7 +54,7 @@ pub(super) const ON_ITS_OWN: Backend = if cfg!(feature = "llvm") {
   Backend::Js
 };
 
-fn find(path: Option<&Path>) -> Result<Program, String> {
+pub(super) fn find(path: Option<&Path>) -> Result<Program, String> {
   let (entry, root) = match path {
     Some(path) if !path.exists() => return Err(format!("There's no {}", path.display())),
     Some(path) => {
@@ -121,7 +121,7 @@ pub(super) fn not_started(program: &Command, error: &std::io::Error) -> String {
   format!("Couldn't run {}: {}", name, error)
 }
 
-fn start(mut program: Command) -> i32 {
+pub(super) fn start(mut program: Command) -> i32 {
   #[cfg(unix)]
   let failed = std::os::unix::process::CommandExt::exec(&mut program);
   #[cfg(not(unix))]

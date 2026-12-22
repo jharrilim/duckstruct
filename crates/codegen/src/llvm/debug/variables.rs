@@ -35,6 +35,8 @@ pub(crate) struct Types<'ctx> {
   /// The boxes being described, innermost last: a box met again inside itself is a pointer
   /// to its struct declared by name, which debuggers find the definition of.
   boxing: RefCell<Vec<usize>>,
+  /// The maps being described: one met again inside itself is left a declaration.
+  mapping: RefCell<Vec<Kind>>,
   /// Each function's variables, by function, name and kind.
   variables: RefCell<HashMap<(usize, String, Kind), DILocalVariable<'ctx>>>,
 }
@@ -46,6 +48,7 @@ impl Types<'_> {
       described: RefCell::new(HashMap::new()),
       names: RefCell::new(HashMap::new()),
       boxing: RefCell::new(Vec::new()),
+      mapping: RefCell::new(Vec::new()),
       variables: RefCell::new(HashMap::new()),
     }
   }
@@ -90,6 +93,27 @@ fn kind_name(generator: &LlvmGenerator<'_>, kind: Kind) -> String {
       .collect::<Vec<_>>()
       .join(" | "),
     Kind::Boxed(id) => kind_name(generator, generator.box_inner(id)),
+  }
+}
+
+/// A struct kind's name as `print` writes it, for its debug type's name: `Color::Rgb`, `{}`
+/// for a struct without a name, `()` for a tuple and `f(_, _)` for a closure. Other kinds
+/// go by `kind_name`.
+fn written_name(generator: &LlvmGenerator<'_>, kind: Kind) -> String {
+  match kind {
+    Kind::Object(id) => match generator.shape(id).name {
+      Some(name) => tycheck::own_name(&name).to_string(),
+      None => "{}".to_string(),
+    },
+    Kind::Func(id) => {
+      let def = generator.func_shape(id).def;
+      let count = match generator.tycheck().ty_db.expr(&def) {
+        tycheck::typed_hir::TypedExpr::FunctionDef(def) => def.params.len(),
+        _ => 0,
+      };
+      format!("f({})", vec!["_"; count].join(", "))
+    }
+    _ => kind_name(generator, kind),
   }
 }
 
@@ -175,9 +199,19 @@ impl<'ctx> Emitting<'ctx> {
         self.typedef(pointer, "bytes")
       }
       Kind::Object(id) => {
-        let fields = generator.shape(id).fields;
+        // In the order they're declared, as `print` writes them.
+        let shape = generator.shape(id);
+        let names: Vec<String> = shape.fields.iter().map(|(f, _)| f.clone()).collect();
+        let declared = match &shape.name {
+          Some(name) => generator.tycheck().fields_as_declared(name, names.clone()),
+          None => names.clone(),
+        };
+        let order: Vec<usize> = declared
+          .iter()
+          .filter_map(|f| names.iter().position(|n| n == f))
+          .collect();
         let name = self.struct_name(generator, kind);
-        self.structure(generator, context, &name, llvm, &fields)
+        self.structure_in(generator, context, &name, llvm, &shape.fields, &order)
       }
       Kind::Func(id) => {
         let captures = generator.func_shape(id).captures;
@@ -205,7 +239,11 @@ impl<'ctx> Emitting<'ctx> {
         let data = self.pointer("", element);
         let length = self.basic("i64", 64, DW_ATE_SIGNED);
         let name = self.struct_name(generator, kind);
-        self.structure_of(&name, llvm, &[("data", data, 64), ("length", length, 64)])
+        self.structure_of(
+          &name,
+          llvm,
+          &[("data", data, 64, 0), ("length", length, 64, 1)],
+        )
       }
       Kind::Boxed(id) => {
         // A pointer to its value.
@@ -214,20 +252,34 @@ impl<'ctx> Emitting<'ctx> {
         self.types().boxing.borrow_mut().pop();
         self.pointer(&name, inner)
       }
+      Kind::Map(_) => match generator.map_parts(kind) {
+        Some((key, value)) if !self.types().mapping.borrow().contains(&kind) => {
+          self.types().mapping.borrow_mut().push(kind);
+          let block = self.map_block(generator, context, &name, key, value);
+          self.types().mapping.borrow_mut().pop();
+          self.pointer(&name, block)
+        }
+        _ => {
+          let declared = self.declared(&name);
+          self.pointer(&name, declared)
+        }
+      },
       // What's in them is the runtime's: a pointer to a block it keeps.
-      Kind::Map(_) | Kind::Task(_) | Kind::Channel(_) => {
+      Kind::Task(_) | Kind::Channel(_) => {
         let declared = self.declared(&name);
         self.pointer(&name, declared)
       }
     }
   }
 
-  /// The name a struct kind's type is given: its own, made unique (two instances of a
-  /// generic struct share their name), so a debugger looking a declaration up by name finds
-  /// this one.
+  /// The name a struct kind's type is given: as `print` writes its kind (`Color::Rgb`, `{}`
+  /// for a struct without a name, `()` for a tuple, `f(_)` for a closure), made unique with
+  /// `#2`, `#3` (two instances of a generic struct share their name), so a debugger looking a
+  /// declaration up by name finds this one. The debugger scripts read it (see
+  /// `printers/core.py`).
   fn struct_name(&self, generator: &LlvmGenerator<'_>, kind: Kind) -> String {
     let kind = generator.seen_through(kind);
-    let base = kind_name(generator, kind);
+    let base = written_name(generator, kind);
     let mut names = self.types().names.borrow_mut();
     let mut name = base.clone();
     let mut n = 1;
@@ -240,7 +292,7 @@ impl<'ctx> Emitting<'ctx> {
         }
         Some(_) => {
           n += 1;
-          name = format!("{base}_{n}");
+          name = format!("{base}#{n}");
         }
       }
     }
@@ -269,6 +321,106 @@ impl<'ctx> Emitting<'ctx> {
       .as_type()
   }
 
+  /// What a map of `key`s to `value`s points to (see `map.c`): how many entries are live
+  /// and how many slots there are, then the entries, of which the header before the block
+  /// says how many are used (`length`). Each is a word, whose low bits say whether it's live
+  /// (`1`), then the key and the value.
+  fn map_block(
+    &self,
+    generator: &LlvmGenerator<'_>,
+    context: &'ctx Context,
+    name: &str,
+    key: Kind,
+    value: Kind,
+  ) -> DIType<'ctx> {
+    let target = &self.types().target;
+    let file = self.unit.get_file();
+    let scope = file.as_debug_info_scope();
+    let pair = generator.kind_type(generator.map_entry(key, value), context);
+    let BasicTypeEnum::StructType(pair) = pair else {
+      unreachable!("a map's pair is an LLVM struct");
+    };
+    let i64_t = self.basic("i64", 64, DW_ATE_SIGNED);
+    let word_t = self.basic("u64", 64, DW_ATE_UNSIGNED);
+    let member = |field: &str, ty: DIType<'ctx>, bits: u64, align: u32, offset: u64| {
+      self
+        .builder
+        .create_member_type(
+          scope,
+          field,
+          file,
+          0,
+          bits,
+          align,
+          offset,
+          DIFlags::PUBLIC,
+          ty,
+        )
+        .as_type()
+    };
+    let pair_bits = target.get_bit_size(&pair);
+    let pair_align = target.get_abi_alignment(&pair) * 8;
+    let mut parts = vec![member("word", word_t, 64, 64, 0)];
+    for (i, (field, kind)) in [("key", key), ("value", value)].into_iter().enumerate() {
+      let ty = self.type_of(generator, context, kind);
+      let llvm = generator.kind_type(kind, context);
+      let offset = 64 + target.offset_of_element(&pair, i as u32).unwrap_or(0) * 8;
+      parts.push(member(
+        field,
+        ty,
+        target.get_bit_size(&llvm),
+        target.get_abi_alignment(&llvm) * 8,
+        offset,
+      ));
+    }
+    let entry_align = pair_align.max(64);
+    let entry = self
+      .builder
+      .create_struct_type(
+        scope,
+        &format!("{name} entry"),
+        file,
+        0,
+        64 + pair_bits,
+        entry_align,
+        DIFlags::PUBLIC,
+        None,
+        &parts,
+        0,
+        None,
+        "",
+      )
+      .as_type();
+    // One dimension, of no entries known: the header says how many.
+    #[allow(clippy::single_range_in_vec_init)]
+    let entries = self
+      .builder
+      .create_array_type(entry, 0, entry_align, &[0..0])
+      .as_type();
+    let fields = [
+      member("live", i64_t, 64, 64, 0),
+      member("slots", i64_t, 64, 64, 64),
+      member("entries", entries, 0, entry_align, 128),
+    ];
+    self
+      .builder
+      .create_struct_type(
+        scope,
+        &format!("{name} block"),
+        file,
+        0,
+        128,
+        64,
+        DIFlags::PUBLIC,
+        None,
+        &fields,
+        0,
+        None,
+        "",
+      )
+      .as_type()
+  }
+
   /// A struct declared by `name`, defined elsewhere (or never: what a map holds).
   fn declared(&self, name: &str) -> DIType<'ctx> {
     let file = self.unit.get_file();
@@ -291,7 +443,8 @@ impl<'ctx> Emitting<'ctx> {
       .as_type()
   }
 
-  /// The struct `llvm` (a kind's LLVM type) with `fields` of these kinds.
+  /// The struct `llvm` (a kind's LLVM type) with `fields` of these kinds, in this order:
+  /// `order` gives each one's place in `fields`, which is its place in `llvm`.
   fn structure(
     &self,
     generator: &LlvmGenerator<'_>,
@@ -300,24 +453,40 @@ impl<'ctx> Emitting<'ctx> {
     llvm: BasicTypeEnum<'ctx>,
     fields: &[(String, Kind)],
   ) -> DIType<'ctx> {
+    let order: Vec<usize> = (0..fields.len()).collect();
+    self.structure_in(generator, context, name, llvm, fields, &order)
+  }
+
+  /// `structure`, with the fields listed in `order` (indexes into `fields`).
+  fn structure_in(
+    &self,
+    generator: &LlvmGenerator<'_>,
+    context: &'ctx Context,
+    name: &str,
+    llvm: BasicTypeEnum<'ctx>,
+    fields: &[(String, Kind)],
+    order: &[usize],
+  ) -> DIType<'ctx> {
     let target = &self.types().target;
-    let fields: Vec<(&str, DIType<'ctx>, u64)> = fields
+    let fields: Vec<(&str, DIType<'ctx>, u64, u32)> = order
       .iter()
-      .map(|(field, kind)| {
+      .map(|&i| {
+        let (field, kind) = &fields[i];
         let ty = self.type_of(generator, context, *kind);
         let bits = target.get_bit_size(&generator.kind_type(*kind, context));
-        (field.as_str(), ty, bits)
+        (field.as_str(), ty, bits, i as u32)
       })
       .collect();
     self.structure_of(name, llvm, &fields)
   }
 
-  /// The struct `llvm` with fields of these names, types and sizes in bits.
+  /// The struct `llvm` with fields of these names, types, sizes in bits and places in
+  /// `llvm`, listed in this order.
   fn structure_of(
     &self,
     name: &str,
     llvm: BasicTypeEnum<'ctx>,
-    fields: &[(&str, DIType<'ctx>, u64)],
+    fields: &[(&str, DIType<'ctx>, u64, u32)],
   ) -> DIType<'ctx> {
     let target = &self.types().target;
     let file = self.unit.get_file();
@@ -328,11 +497,11 @@ impl<'ctx> Emitting<'ctx> {
     let st: StructType<'ctx> = st;
     let members: Vec<DIType<'ctx>> = fields
       .iter()
-      .enumerate()
-      .map(|(i, (field, ty, bits))| {
-        let offset = target.offset_of_element(&st, i as u32).unwrap_or(0) * 8;
+      .map(|(field, ty, bits, i)| {
+        let i = *i;
+        let offset = target.offset_of_element(&st, i).unwrap_or(0) * 8;
         let align = st
-          .get_field_type_at_index(i as u32)
+          .get_field_type_at_index(i)
           .map_or(8, |t| target.get_abi_alignment(&t) * 8);
         self
           .builder

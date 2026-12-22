@@ -1,6 +1,6 @@
 # Debug info
 
-Status: phases 1 (line tables), 2 (variables) and 3 (runtime errors that say where) built. Issue #58.
+Status: phases 1 (line tables), 2 (variables, with 2b, printing values: #183) and 3 (runtime errors that say where) built. Issue #58.
 
 ## Goal
 
@@ -12,10 +12,9 @@ lines: break at `src/shapes.ds:3`, step through it, and read `bt` as the source 
 1. **Line tables** (built): where each function and each piece of machine code is written.
 2. **Variables** (built): parameters, locals and top-level variables by name, with types
    that describe each value as it's laid out in memory.
-   - **2b, later:** readable printing through gdb's Python pretty-printers and lldb's
-     formatters: arrays as `[1, 2, 3]`, only the member a union holds, a map's entries, a
-     string with a NUL in it. That needs its own decision on how debuggers load the
-     scripts, as gdb asks before it runs one it loads by itself.
+   - **2b** (built, #183): values shown as `print` writes them, through gdb's Python
+     pretty-printers and lldb's summaries, and `ds debug`. See
+     [Printing values](#printing-values).
 3. **Runtime errors that say where.**
    - **3a** (built): a failure in the program's own code says where, in every native build:
      `index 5 is out of range: ...` then `  at src/main.ds:12:5`, as `assert` already did.
@@ -89,14 +88,48 @@ the HIR, and MIR instructions had no location. Each layer now carries one.
    - `number` and the number types are base types, `boolean` is DWARF's boolean.
    - A string is `string`, a `char *` to its NUL-terminated text, which every debugger
      prints. `bytes` is an `unsigned char *`.
-   - A struct is a struct of its name, made unique (instances of a generic struct share
-     it), with its fields at their offsets. A closure is the struct of its captures.
+   - A struct is a struct named as `print` writes its kind (`Color::Rgb`, `{}` for one
+     without a name, `()` for a tuple), with `#2`, `#3` after a name given again (instances
+     of a generic struct share it), and its fields at their offsets, listed in the order
+     they're declared. A closure is the struct of its captures, named `f(_, _)` for its
+     parameters.
    - An array is `{data, length}`: `*xs.data@xs.length` shows its elements.
    - A union is `{tag, ...}` with a field for each member, named for it (`Some`, `number`).
    - A box is a pointer to its value. One met again inside itself is a pointer to its
      struct declared by name, which debuggers resolve to the definition.
-   - A map, task or channel is a pointer to a struct declared by its name (`Map<string,
-     number>`): what's in it is the C runtime's.
+   - A map is a pointer to its table (`Map<string, number> block`): how many entries are
+     live and how many slots, then the entries, each a word whose low bits are `1` if it's
+     live, the key and the value, as `map.c` lays them out. The header before it says how
+     many entries are used.
+   - A task or channel is a pointer to a struct declared by its name (`Task<number>`):
+     what's in it is the C runtime's.
+
+## Printing values
+
+Debuggers show the types above as C's: an array as `{data, length}`, a union as every
+member. Two scripts make them show values as `print` writes them (`[1, 2, 3]`, `Option::Some
+{ value: 3 }`), from `codegen/src/llvm/debug/printers/`:
+
+- **One core, written once**, `core.py`, which writes a value from what the types above
+  say: it goes by their names (`string`, `[...]`, `a | b` with a `tag`, `Map<...> block`)
+  and reads the headers before strings and maps for their lengths. Each debugger's part
+  (`gdb.py`, `lldb.py`) says how to look at a value: its type, its fields, its memory. The
+  two are joined into one file for each.
+- **The same for every program**: what differs between programs is in their types, so
+  nothing is generated per program. What the types lacked was added to them instead:
+  written names, fields in declared order and maps' entries. They describe the program,
+  and change nothing it runs.
+- **Written beside a build with variables** (`debug = "full"`): `<program>-gdb.py`, which gdb
+  loads with the program from a folder it trusts (`auto-load safe-path`), and
+  `duckstruct_lldb.py`, which lldb loads when told (`command script import`), as it loads
+  nothing by itself.
+- **`ds debug`** builds with debug info into the run folder `ds run` uses and starts the
+  debugger, trusting gdb's script (`-iex add-auto-load-safe-path`) or importing lldb's. It
+  starts lldb on macOS and gdb elsewhere, whichever is on the `PATH`, unless asked for one.
+- **Where a value can't be read** (freed, optimized out, not a Duckstruct value after all),
+  the script gives up on it and the debugger shows it as it's laid out.
+- **Strings' control characters are escaped**, where `print` writes them as they are: a
+  NUL or an escape sequence would otherwise be lost or change the terminal.
 
 ## Where a failure is
 
@@ -193,6 +226,13 @@ only: there, DWARF stays in the object files unless `dsymutil` collects it.
    names it.
 
 ## Checks
+
+`tests/cli_debug.rs` prints a variable of each kind (a map, arrays, a string with a NUL,
+a struct, an enum, `Option`, bytes, an empty array and map, a tuple, a struct without a
+name, a set, a closure, a recursive struct, a boolean, a task) through gdb with its
+script loaded by itself and through lldb, where each is installed, and checks that each is
+as `print` writes it. It checks that `ds debug` starts each with its script, and that a
+build with lines only has no scripts.
 
 With `DS_PROGRAMS_DEBUG=1`, each program's backtrace may only gain places and inlined
 frames over its `.backtrace` (`same_frames`). `tests/cli_debug.rs` checks a debug build's
