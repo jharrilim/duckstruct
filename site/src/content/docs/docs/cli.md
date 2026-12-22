@@ -61,6 +61,9 @@ faster than `ds compile` does; `--release` builds it as `ds compile` does.
 What it builds goes in the project's `output/run-dev` (or `output/run-release`), or the
 user's cache directory for a file on its own.
 
+`--debug` gives a native program [debug info](#debugging), as it does for `ds compile` and
+`ds test`.
+
 ### `ds test [path]`
 
 Runs tests: see [Testing](../testing/).
@@ -160,6 +163,53 @@ optimize = "full"   # "none" (the default for dev) or "full"
 
 JavaScript is built the same way for both.
 
+## Debugging
+
+A native program built with `--debug` (`ds compile --debug`, `ds run --debug`,
+`ds test --debug`) has debug info: DWARF line tables that say where in the source each
+function and each line of machine code is. With them, a debugger or a profiler shows a
+program's own names, files and lines:
+
+```bash
+ds compile --dev --debug
+gdb output/llvm-dev/shapes
+```
+
+```text
+(gdb) break shapes.ds:3
+Breakpoint 1 at 0x158f4: file shapes.ds, line 3.
+(gdb) run
+Breakpoint 1, shapes::area () at shapes.ds:3
+3	  a + 0
+(gdb) bt
+#0  shapes::area () at shapes.ds:3
+#1  0x0000555555569b67 in ds_top () at main.ds:21
+#2  0x00005555555699e9 in main ()
+```
+
+- **Functions go by their names in the source**: `area`, or `shapes::area` for a module's.
+  The top level is `main`, or `ds_top` when it awaits; a closure has its compiled name.
+- **Lines and columns are in characters**, as in the compiler's own messages.
+- **The standard library's code has its source too.** Its modules and the prelude aren't
+  files of their own, so a debug build writes them beside it, into `index-sources/`, for the
+  debugger to show when you step into `json::parse`.
+- **lldb, `perf` and `addr2line`** read the same info. The C runtime linked in is built with
+  `-g` too.
+- **There are no variables yet.** A debugger can't print a program's values: only where it
+  is.
+
+Debug info works with either profile. An optimized build folds small functions into their
+callers, but the debugger still names them and their lines. A dev build with debug info
+is slower, as it compiles all of its code every time, where one without reuses what it
+compiled before. So it's off unless asked for. A profile can turn it on:
+
+```toml
+[profile.dev]
+debug = "lines"   # "none" (the default) or "lines"
+```
+
+A JavaScript build has no debug info: the browser's own tools debug it.
+
 ## Targets
 
 The two backends are for two places a program runs:
@@ -212,9 +262,11 @@ width = 100
 # Whether statements end with `;` (default: false, only where one is needed)
 semicolons = false
 
-# LLVM-only: how much each profile optimizes, "none" or "full" (see Profiles)
+# LLVM-only: how much each profile optimizes, "none" or "full" (see Profiles), and
+# whether it has debug info, "none" or "lines" (see Debugging)
 [profile.dev]
 optimize = "none"
+debug = "none"
 
 [profile.release]
 optimize = "full"

@@ -48,6 +48,9 @@ pub struct Database {
   pub(crate) linked: Vec<(String, std::ops::Range<u32>)>,
   /// Where the prelude's expressions start: it's lowered after everything else.
   prelude_start: Option<u32>,
+  /// The prelude's text as it was lowered (the prelude and the parts of the modules the
+  /// program uses), which its expressions' spans are in.
+  prelude_source: String,
   /// For each linked module (and `None`, the program), the linked items its `use`s
   /// import, by their qualified names.
   pub(crate) imported:
@@ -386,6 +389,7 @@ impl Database {
       }
     }
     let parse = parser::parse(&source);
+    self.prelude_source = source.clone();
     debug_assert!(
       parse.errors.is_empty(),
       "the prelude parses: {:?}",
@@ -523,6 +527,11 @@ impl Database {
   /// Whether `body` is a test's body (`test "name" { ... }`), which the test runner calls.
   pub fn is_test_body(&self, body: DatabaseIdx) -> bool {
     self.test_bodies.contains(&body)
+  }
+
+  /// The prelude's text, which the spans of its expressions are in.
+  pub fn prelude_source(&self) -> &str {
+    &self.prelude_source
   }
 
   /// Whether `idx` was lowered from the prelude.

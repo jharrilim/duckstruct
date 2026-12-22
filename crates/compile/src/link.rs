@@ -323,8 +323,12 @@ pub(crate) fn link_executable(
     parts.defines.push("-DDS_THREADS");
   }
 
-  // Position-independent, as a shared library's must be (`kind = "library"`).
+  // Position-independent, as a shared library's must be (`kind = "library"`). With the
+  // program's line tables, the runtime's (kept apart from those without).
   let mut flags = vec!["-O2".to_string(), "-fPIC".to_string()];
+  if needs.debug_info {
+    flags.push("-g".to_string());
+  }
   flags.extend(parts.defines.iter().map(|d| d.to_string()));
   if parts.threads {
     flags.push("-pthread".to_string());
@@ -883,14 +887,24 @@ fn compile_runtime(
   };
   let (source, made) = (making("c"), making("o"));
   write(&source, runtime.text)?;
+  // With debug info, the object names its source, which a debugger then shows: it's kept,
+  // beside the object (any compile writing it writes the same).
+  let debug = flags.iter().any(|f| f == "-g");
+  let kept = object.with_extension("c");
+  if debug {
+    std::fs::rename(&source, &kept)
+      .map_err(|e| format!("couldn't write {}: {}", kept.display(), e))?;
+  }
   let output = Command::new(compiler.name)
     .args(flags)
     .arg("-c")
-    .arg(&source)
+    .arg(if debug { &kept } else { &source })
     .arg("-o")
     .arg(&made)
     .output();
-  let _ = std::fs::remove_file(&source);
+  if !debug {
+    let _ = std::fs::remove_file(&source);
+  }
   let output = output.map_err(|e| format!("couldn't run {}: {}", compiler.name, e))?;
   if !output.status.success() {
     let _ = std::fs::remove_file(&made);

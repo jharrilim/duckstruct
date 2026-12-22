@@ -308,6 +308,8 @@ pub struct Compiler {
   /// What the build is for, which picks how much it's optimized: see
   /// [`Compiler::with_profile`].
   profile: manifest::Profile,
+  /// LLVM only: write debug info whatever the profile says. See [`Compiler::with_debug`].
+  debug: bool,
 }
 
 /// Something a compile builds, which is freed when the compile is done, unless the process
@@ -380,6 +382,23 @@ impl Compiler {
       memory_report: false,
       exiting_after: false,
       profile: manifest::Profile::Release,
+      debug: false,
+    }
+  }
+
+  /// LLVM only: give the program debug info (line tables), for debuggers and profilers,
+  /// whatever its profile's `debug` in `duckstruct.toml` says (`ds build --debug`).
+  pub fn with_debug(mut self, debug: bool) -> Self {
+    self.debug = debug;
+    self
+  }
+
+  /// Whether a program of the project in `project_root` gets debug info (LLVM only).
+  fn debug_info(&self, project_root: Option<&Path>) -> Result<bool, String> {
+    match project_root {
+      _ if self.debug => Ok(true),
+      Some(root) => manifest::load_manifest(root)?.debug_info(self.profile),
+      None => Ok(false),
     }
   }
 
@@ -671,6 +690,7 @@ impl Compiler {
       TargetLang::Llvm => Some(self.opt_level(project_root.as_deref())?),
       TargetLang::Javascript => None,
     };
+    let debug = matches!(target, TargetLang::Llvm) && self.debug_info(project_root.as_deref())?;
     let builds = self.build_cache.as_deref().and_then(|cache| {
       // A program linked by another C compiler (one upgraded, say) is another build: the
       // compiler links it, and compiles the runtimes linked into it.
@@ -690,6 +710,7 @@ impl Compiler {
         output.tests,
         self.memory_report,
         opt_level,
+        debug,
         // Warnings are given again as they were rendered.
         std::env::var_os("NO_COLOR").is_some(),
         linker,
@@ -699,7 +720,7 @@ impl Compiler {
     });
     let Some(builds) = builds else {
       return self
-        .build_to(entry_path, project_root, target, output, opt_level)
+        .build_to(entry_path, project_root, target, output, opt_level, debug)
         .map(|b| b.built);
     };
     let quiet = output.quiet;
@@ -727,7 +748,7 @@ impl Compiler {
     });
     let entry = entry_path.clone();
     let root = project_root.clone();
-    let build = self.build_to(entry_path, project_root, target, output, opt_level)?;
+    let build = self.build_to(entry_path, project_root, target, output, opt_level, debug)?;
     // Which files the dependencies' modules are depends on their manifests and the lockfile.
     let mut package_files: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
     if let Some(root) = &root {
@@ -786,6 +807,7 @@ impl Compiler {
     #[cfg_attr(not(feature = "llvm"), allow(unused_variables))] opt_level: Option<
       codegen::OptLevel,
     >,
+    #[cfg_attr(not(feature = "llvm"), allow(unused_variables))] debug: bool,
   ) -> Result<Build, String> {
     let output_path = output.path;
     let wrote = |path: &Path| {
@@ -936,6 +958,15 @@ impl Compiler {
           .with_external_functions(llvm_externals(global_external_fns, &deps))
           .with_memory_report(self.memory_report)
           .with_opt_level(opt_level.unwrap_or_default())
+          // The standard library's sources, and the prelude, beside the build: in
+          // `index-sources` beside `index.ll`.
+          .with_debug_info(debug.then(|| {
+            let stem = output_path
+              .file_stem()
+              .unwrap_or_default()
+              .to_string_lossy();
+            output_path.with_file_name(format!("{stem}-sources"))
+          }))
           .with_library(output.library.is_some())
           // Only a program that's linked here can be in several objects.
           .with_function_cache(

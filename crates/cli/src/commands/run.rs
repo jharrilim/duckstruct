@@ -8,12 +8,13 @@ use compile::manifest::{self, Backend, Profile};
 use compile::{Compiler, TargetLang};
 
 /// Compiles the program at `path` (the current project, without one) for `profile` and runs
-/// it, giving the status to exit with. The program gets `args` as its arguments. Where it can, this process becomes the program, so its input, its
+/// it (with debug info if `debug`), giving the status to exit with. The program gets `args` as its arguments. Where it can, this process becomes the program, so its input, its
 /// signals and its status are its own, and this returns only if it didn't start.
 pub fn run(
   path: Option<PathBuf>,
   target: Option<Backend>,
   profile: Profile,
+  debug: bool,
   args: &[OsString],
 ) -> i32 {
   let built = find(path.as_deref()).and_then(|program| {
@@ -24,6 +25,7 @@ pub fn run(
       .exiting_after(true)
       .reusing_builds()
       .with_profile(profile)
+      .with_debug(debug)
       .compile_to_run(program.entry, program.root, TargetLang::from(backend), &dir)?;
     let mut program = command(&built, backend);
     program.args(args);

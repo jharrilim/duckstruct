@@ -38,6 +38,9 @@ enum Command {
     /// Build with the dev profile, quick to compile, into `llvm-dev` beside the release build
     #[arg(long)]
     dev: bool,
+    /// Native builds: give the program debug info (line tables) for debuggers and profilers
+    #[arg(long)]
+    debug: bool,
   },
 
   /// Compile a program and run it
@@ -50,6 +53,9 @@ enum Command {
     /// Build with the release profile, optimized as `ds compile` does, rather than dev
     #[arg(long)]
     release: bool,
+    /// Native builds: give the program debug info (line tables) for debuggers and profilers
+    #[arg(long)]
+    debug: bool,
     /// What the program is given as its own arguments, after `--`
     #[arg(last = true)]
     args: Vec<std::ffi::OsString>,
@@ -65,6 +71,9 @@ enum Command {
     /// Build with the release profile, optimized as `ds compile` does, rather than dev
     #[arg(long)]
     release: bool,
+    /// Native builds: give the program debug info (line tables) for debuggers and profilers
+    #[arg(long)]
+    debug: bool,
     /// Run only the tests with this text in their names, or their groups'
     #[arg(long, value_name = "TEXT")]
     only: Option<String>,
@@ -259,16 +268,24 @@ pub fn run() -> Result<()> {
     path,
     target,
     release,
+    debug,
     args,
   }) = args.command
   {
-    std::process::exit(commands::run::run(path, target, profile(release), &args));
+    std::process::exit(commands::run::run(
+      path,
+      target,
+      profile(release),
+      debug,
+      &args,
+    ));
   }
 
   if let Some(Command::Test {
     path,
     target,
     release,
+    debug,
     only,
     timeout,
   }) = args.command
@@ -277,15 +294,16 @@ pub fn run() -> Result<()> {
       path,
       target,
       profile: profile(release),
+      debug,
       only,
       timeout,
     };
     std::process::exit(commands::test::run(options));
   }
 
-  if let Some(Command::Compile { path, dev }) = args.command {
+  if let Some(Command::Compile { path, dev, debug }) = args.command {
     let profile = if dev { Profile::Dev } else { Profile::Release };
-    if !commands::compile::run(path, profile) {
+    if !commands::compile::run(path, profile, debug) {
       std::process::exit(1);
     }
     return Ok(());
