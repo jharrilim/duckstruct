@@ -29,6 +29,7 @@ pub mod ffi;
 mod functions;
 mod io;
 mod kinds;
+mod map_paths;
 pub mod maps;
 pub mod mbedtls;
 mod mir;

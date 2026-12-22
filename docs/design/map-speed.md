@@ -1,6 +1,6 @@
 # Faster maps, natively
 
-Status: steps 1 to 3 are built; step 4, the common path generated for each kind, isn't.
+Status: built.
 
 [map.md](map.md) is what maps are. This is about how long they take in a native program;
 nothing a program can see changes, and JavaScript isn't touched.
@@ -85,6 +85,20 @@ The benchmarks, built by `ds` before and after, taking turns. Instructions are f
 `map_counts`, with the largest map, mostly waits for memory: its middle runs were 602 ms and 464 ms,
 and its best ones here say nothing either way. The instructions are about what the prototype had.
 
+### What step 4 gave
+
+The best of 15 runs (and the middle one), in milliseconds, the programs taking turns:
+
+| | After step 3 | Generated paths | And four slots to an entry | Rust, `get` then `insert` |
+|---|--:|--:|--:|--:|
+| `map_counts` | 202 (292) | 158 (175) | 149 (177) | 87 (93) |
+| `map_text` | 175 (181) | 140 (145) | 132 (135) | 162 (173) |
+| `map_update` | 216 (232) | 144 (159) | 113 (123) | 114 (125) |
+| `words` | 191 (211) | 185 (193) | 179 (189) | 161 (172) |
+
+`map_counts` still waits for memory more than Rust's does: a lookup reads a slot, then an entry
+somewhere else, which is what keeping the order costs.
+
 ## Design
 
 ### 1. Integers are hashed as integers
@@ -154,13 +168,16 @@ the new map's kind does, so nothing found in the `[:]` is used for it.
 
 ### 3. The common path, generated for the kind
 
-`maps.rs` generates, for each kind of map a program uses:
+`map_paths.rs` generates, for each kind of map a program uses:
 
 - the hash of a number, SipHash of 8 bytes, in place of a call to C,
-- `find_hashed`, with the comparison of its kind of key in the loop, and
-- `set_at` for a key that's there in a map that isn't shared: drop, store, done.
+- the search for a key, with the comparison of its kind in the loop,
+- the value at a place, and how many keys there are,
+- `set_at` for a key that's there in a map that isn't shared: drop, store, done, and
+- `emptied_at`, which is nothing at all where values aren't counted.
 
-Everything else stays in `map.c`, called through `Types` as now: adding a key, growing, copying,
+A `set` or `find` with nothing before it to share a lookup with is made of the same parts.
+Everything else stays in `map.c`, called through `Types` as before: adding a key, growing, copying,
 removing, listing, clearing and comparing maps.
 
 - **Generated IR, not `map.c` compiled into the module.** What the prototype did, linking
@@ -169,21 +186,20 @@ removing, listing, clearing and comparing maps.
   work already (see Decisions in [mid-level-ir.md](mid-level-ir.md)).
 - **Release builds only.** At the dev profile's `optimize = "none"` generated code isn't optimized,
   while `map.c` always is, so there it would be slower. Dev builds call C functions for the new
-  operations, which need to exist anyway.
-- **The layout is then known in two places.** `maps.rs` keeps the numbers (the header's size,
-  where the entries start, the low bits of an entry's word) and gives them to `map.c` as
-  `#define`s ahead of its text, so that they can't drift apart.
+  operations.
+- **The layout is then known in two places,** `map.c` and the constants in `map_paths.rs`. Every map
+  test in a release build uses both on the same maps.
 - **The random key** is still made by whichever thread hashes first. The generated hash reads
-  `seed_state` and calls C if it isn't made.
-
-This is worth less than one lookup, and is the most code. Measure again after step 2 before
-starting it.
+  `ds_map_seed_state` and calls C if it isn't made.
+- **Four slots to an entry's room, not two.** Once the rest was quick, what was left was mostly
+  the processor guessing wrong whether the first slot has the key. Emptier slots make that rare,
+  for 8 bytes more an entry.
 
 ## Considered, and not done
 
 - **Part of the hash in each slot,** to pass over other keys without reading their entries. It made
   no difference to instructions, and too little to times to tell from noise, for twice the slots'
-  memory. With slots at most half full, few other keys are met.
+  memory. With slots mostly empty, few other keys are met.
 - **A weaker, faster hash for numbers.** It's worth another quarter for numbers. But SipHash
   is there because servers put what strangers send in maps (see [map.md](map.md#llvm)), and it's
   the default in Rust too. The compiler can't tell which keys come from outside, so it isn't one
@@ -201,7 +217,7 @@ starting it.
    snapshots of `get_or` then `set`, of the same through a struct's field, and of `update`.
 4. **The common path generated,** if measuring again says it's worth it.
 
-Each is measured with `runt bench`. Steps 1 to 3 are done.
+Each is measured with `runt bench`. All are done.
 
 ## Tests
 
@@ -219,5 +235,5 @@ of pairs. Besides it, on both backends, `map_lookups.ds` and `map_integer_keys.d
 And natively:
 
 - The memory report at `live=0` throughout, and the backend's own tests under AddressSanitizer.
-- Both profiles, as step 4 would have them run different code.
+- Both profiles, as step 4 has them run different code.
 - MIR tests of which lookups are shared, and which aren't.

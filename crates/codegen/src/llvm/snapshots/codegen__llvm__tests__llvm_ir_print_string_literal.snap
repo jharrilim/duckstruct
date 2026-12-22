@@ -11,7 +11,6 @@ source_filename = "main"
 @nan_str = private unnamed_addr constant [4 x i8] c"NaN\00", align 1
 @inf_str = private unnamed_addr constant [9 x i8] c"Infinity\00", align 1
 @neg_inf_str = private unnamed_addr constant [10 x i8] c"-Infinity\00", align 1
-@print_whole_fmt = private unnamed_addr constant [5 x i8] c"%.0f\00", align 1
 @print_g_fmt = private unnamed_addr constant [5 x i8] c"%.*g\00", align 1
 @print_f_fmt = private unnamed_addr constant [5 x i8] c"%.*f\00", align 1
 @exp_pad = private unnamed_addr constant [4 x i8] c"e-0\00", align 1
@@ -199,6 +198,29 @@ entry:
   ret double 0.000000e+00
 }
 
+define ptr @ds_whole_text(i64 %0, i1 %1, ptr %2) {
+entry:
+  br label %digit
+
+digit:                                            ; preds = %digit, %entry
+  %left = phi i64 [ %0, %entry ], [ %tenth, %digit ]
+  %after = phi ptr [ %2, %entry ], [ %at, %digit ]
+  %tenth = udiv i64 %left, 10
+  %last = urem i64 %left, 10
+  %last1 = trunc i64 %last to i8
+  %char = or i8 %last1, 48
+  %at = getelementptr inbounds i8, ptr %after, i64 -1
+  store i8 %char, ptr %at, align 1
+  %more = icmp uge i64 %left, 10
+  br i1 %more, label %digit, label %done
+
+done:                                             ; preds = %digit
+  %sign = getelementptr inbounds i8, ptr %at, i64 -1
+  store i8 45, ptr %sign, align 1
+  %start = select i1 %1, ptr %sign, ptr %at
+  ret ptr %start
+}
+
 define ptr @ds_format_number(double %0, ptr %1) {
 entry:
   %is_nan = fcmp uno double %0, %0
@@ -220,7 +242,7 @@ inf:                                              ; preds = %finite_check
 
 int_check:                                        ; preds = %finite_check
   %below_2_53 = fcmp olt double %abs_x, 0x4340000000000000
-  br i1 %below_2_53, label %small, label %whole
+  br i1 %below_2_53, label %small, label %shortest
 
 small:                                            ; preds = %int_check
   %as_int = fptosi double %0 to i64
@@ -228,14 +250,21 @@ small:                                            ; preds = %int_check
   %is_whole = fcmp oeq double %back, %0
   br i1 %is_whole, label %whole, label %shortest
 
-whole:                                            ; preds = %small, %int_check
-  br i1 %below_2_53, label %whole_print, label %shortest
+whole:                                            ; preds = %small
+  %end = getelementptr inbounds i8, ptr %1, i64 31
+  store i8 0, ptr %end, align 1
+  %minus = sub i64 0, %as_int
+  %size = select i1 %is_neg, i64 %minus, i64 %as_int
+  %start = call ptr @ds_whole_text(i64 %size, i1 %is_neg, ptr %end)
+  ret ptr %start
 
-shortest:                                         ; preds = %whole, %small
+shortest:                                         ; preds = %small, %int_check
+  %subnormal = fcmp olt double %abs_x, 0x10000000000000
+  %first = select i1 %subnormal, i32 1, i32 15
   br label %try_digits
 
 try_digits:                                       ; preds = %try_other_side, %shortest
-  %digits = phi i32 [ 1, %shortest ], [ %next_digits, %try_other_side ]
+  %digits = phi i32 [ %first, %shortest ], [ %next_digits, %try_other_side ]
   %snprintf = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_g_fmt, i32 %digits, double %0)
   %strtod = call double @strtod(ptr %1, ptr null)
   %exact = fcmp oeq double %strtod, %0
@@ -246,11 +275,6 @@ found:                                            ; preds = %try_other_side, %tr
   %below_1e_4 = fcmp olt double %abs_x, 1.000000e-04
   %fixed_range = and i1 %at_least_1e_6, %below_1e_4
   br i1 %fixed_range, label %fixed, label %large_check
-
-whole_print:                                      ; preds = %whole
-  %no_neg_zero = fadd double %0, 0.000000e+00
-  %snprintf_whole = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_whole_fmt, double %no_neg_zero)
-  ret ptr %1
 
 try_other_side:                                   ; preds = %try_digits
   %below = fcmp olt double %strtod, %0
@@ -268,7 +292,17 @@ try_other_side:                                   ; preds = %try_digits
 fixed:                                            ; preds = %found
   %below_1e_5 = fcmp olt double %abs_x, 1.000000e-05
   %leading = select i1 %below_1e_5, i32 6, i32 5
-  %decimals_plus_one = add i32 %digits, %leading
+  %mantissa_end = call ptr @strchr(ptr %1, i32 101)
+  %address10 = ptrtoint ptr %mantissa_end to i64
+  %address11 = ptrtoint ptr %1 to i64
+  %n12 = sub i64 %address10, %address11
+  %sign13 = zext i1 %is_neg to i64
+  %n14 = sub i64 %n12, %sign13
+  %before15 = trunc i64 %n14 to i32
+  %has_point = icmp ugt i32 %before15, 1
+  %point = zext i1 %has_point to i32
+  %digits16 = sub i32 %before15, %point
+  %decimals_plus_one = add i32 %digits16, %leading
   %decimals = sub i32 %decimals_plus_one, 1
   %snprintf_fixed = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_f_fmt, i32 %decimals, double %0)
   ret ptr %1
@@ -308,12 +342,18 @@ remove_dot:                                       ; preds = %undot
 
 pad:                                              ; preds = %remove_dot, %undot
   %digits_end = call ptr @strchr(ptr %1, i32 101)
-  %zeros_minus_one = sub i32 %exponent5, %digits
+  %address = ptrtoint ptr %digits_end to i64
+  %address7 = ptrtoint ptr %1 to i64
+  %n = sub i64 %address, %address7
+  %sign = zext i1 %is_neg to i64
+  %n8 = sub i64 %n, %sign
+  %before = trunc i64 %n8 to i32
+  %zeros_minus_one = sub i32 %exponent5, %before
   %zeros = add i32 %zeros_minus_one, 1
   %zeros_wide = zext i32 %zeros to i64
   %pad_zeros = call ptr @memset(ptr %digits_end, i32 48, i64 %zeros_wide)
-  %end = getelementptr i8, ptr %digits_end, i64 %zeros_wide
-  store i8 0, ptr %end, align 1
+  %end9 = getelementptr i8, ptr %digits_end, i64 %zeros_wide
+  store i8 0, ptr %end9, align 1
   br label %expanded
 
 unpad:                                            ; preds = %exponent
@@ -321,7 +361,7 @@ unpad:                                            ; preds = %exponent
   %rest = getelementptr i8, ptr %at, i64 3
   %rest_len = call i64 @strlen(ptr %rest)
   %moved = add i64 %rest_len, 1
-  %unpad7 = call ptr @memmove(ptr %zero_at, ptr %rest, i64 %moved)
+  %unpad17 = call ptr @memmove(ptr %zero_at, ptr %rest, i64 %moved)
   br label %formatted
 
 formatted:                                        ; preds = %unpad, %exponent

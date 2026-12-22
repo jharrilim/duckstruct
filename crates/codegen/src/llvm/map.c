@@ -1,5 +1,6 @@
 // Duckstruct's maps (docs/design/map.md), linked into a program that uses them. `maps.rs`
-// is the program's side: it calls these with a `Types` for each kind of map.
+// is the program's side: it calls these with a `Types` for each kind of map. An optimized
+// program does the commonest itself (`map_paths.rs`), knowing how a map is laid out as here.
 //
 // A map is a counted block, as an array's buffer is: a pointer to the payload, after the
 // header `{ count, length, capacity }`. `[:]` is null. The payload is
@@ -10,7 +11,8 @@
 //
 // An entry is a word of its hash, then the pair. The word's low bits say what's there: a
 // removed entry leaves a gap, and gaps go when the entries next run out of room. There are
-// twice as many slots as room for entries, so a probe always comes to an empty one.
+// four times as many slots as room for entries, so a probe always comes to an empty one, and
+// mostly finds its key at the first: a guess the processor gets wrong costs more than a slot.
 
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -63,28 +65,29 @@ static uint32_t *slots_of(char *m, const Types *t) {
 // SipHash-1-3, with a key made when it's first used: what a program is sent can't be chosen
 // for its hashes to collide. The order of entries doesn't show it.
 
-static uint64_t seed[2];
+// (`map_paths.rs` reads these two.)
+uint64_t ds_map_seed[2];
 
 // Made once, by whichever thread hashes first (the `thread` module's can); any other waits
 // for it.
-static atomic_int seed_state; // 0 not made, 1 being made, 2 made
+atomic_int ds_map_seed_state; // 0 not made, 1 being made, 2 made
 
-static void make_seed(void) {
-  if (atomic_load_explicit(&seed_state, memory_order_acquire) == 2) return;
+void ds_map_make_seed(void) {
+  if (atomic_load_explicit(&ds_map_seed_state, memory_order_acquire) == 2) return;
   int expected = 0;
-  if (!atomic_compare_exchange_strong(&seed_state, &expected, 1)) {
-    while (atomic_load_explicit(&seed_state, memory_order_acquire) != 2) {
+  if (!atomic_compare_exchange_strong(&ds_map_seed_state, &expected, 1)) {
+    while (atomic_load_explicit(&ds_map_seed_state, memory_order_acquire) != 2) {
     }
     return;
   }
 #if defined(__APPLE__) || defined(__linux__)
-  if (getentropy(seed, sizeof seed) != 0)
+  if (getentropy(ds_map_seed, sizeof ds_map_seed) != 0)
 #endif
   {
-    seed[0] = (uint64_t)time(NULL) * 0x9e3779b97f4a7c15u ^ (uint64_t)getpid();
-    seed[1] = (uint64_t)(uintptr_t)&seed_state * 0xc2b2ae3d27d4eb4fu;
+    ds_map_seed[0] = (uint64_t)time(NULL) * 0x9e3779b97f4a7c15u ^ (uint64_t)getpid();
+    ds_map_seed[1] = (uint64_t)(uintptr_t)&ds_map_seed_state * 0xc2b2ae3d27d4eb4fu;
   }
-  atomic_store_explicit(&seed_state, 2, memory_order_release);
+  atomic_store_explicit(&ds_map_seed_state, 2, memory_order_release);
 }
 
 #define ROTL(x, b) (((x) << (b)) | ((x) >> (64 - (b))))
@@ -97,9 +100,9 @@ static void make_seed(void) {
   } while (0)
 
 static uint64_t siphash(const unsigned char *p, uint64_t n) {
-  make_seed();
-  uint64_t v0 = seed[0] ^ 0x736f6d6570736575u, v1 = seed[1] ^ 0x646f72616e646f6du;
-  uint64_t v2 = seed[0] ^ 0x6c7967656e657261u, v3 = seed[1] ^ 0x7465646279746573u;
+  ds_map_make_seed();
+  uint64_t v0 = ds_map_seed[0] ^ 0x736f6d6570736575u, v1 = ds_map_seed[1] ^ 0x646f72616e646f6du;
+  uint64_t v2 = ds_map_seed[0] ^ 0x6c7967656e657261u, v3 = ds_map_seed[1] ^ 0x7465646279746573u;
   uint64_t left = n;
   for (; left >= 8; left -= 8, p += 8) {
     uint64_t w;
@@ -181,7 +184,7 @@ static char *rebuilt(char *m, const Types *t, int64_t room) {
     fputs("a map can't hold this many keys\n", stderr);
     _exit(1);
   }
-  int64_t slots = capacity * 2;
+  int64_t slots = capacity * 4;
   int64_t bytes = (int64_t)sizeof(Table) + capacity * entry_size(t) + slots * 4;
   char *to = t->alloc(bytes, 0, capacity);
   ((Table *)to)->live = live(m);

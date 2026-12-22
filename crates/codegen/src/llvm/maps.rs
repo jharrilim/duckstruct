@@ -21,7 +21,7 @@ use super::Kind;
 pub const RUNTIME_C: &str = include_str!("map.c");
 
 /// Its functions: a program that uses one needs it.
-pub(crate) const FUNCTIONS: [&str; 18] = [
+pub(crate) const FUNCTIONS: [&str; 19] = [
   "ds_map_length",
   "ds_map_find",
   "ds_map_find_hashed",
@@ -40,9 +40,10 @@ pub(crate) const FUNCTIONS: [&str; 18] = [
   "ds_map_hash_both",
   "ds_map_same_number",
   "ds_map_copy",
+  "ds_map_make_seed",
 ];
 
-fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+pub(super) fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
   r.map_err(|err| err.to_string())
 }
 
@@ -59,6 +60,11 @@ impl<'ctx> Rc<'_, 'ctx> {
   ) -> Result<BasicValueEnum<'ctx>, String> {
     let i64_t = self.context.i64_type();
     let ptr_t = self.context.ptr_type(AddressSpace::default());
+    if self.fast_maps() {
+      if let Some(made) = self.fast_map_op(b, op, kind, map, args)? {
+        return Ok(made);
+      }
+    }
     if op == MapOp::Len {
       return self.map_call(b, "ds_map_length", i64_t.into(), &[map.into()]);
     }
@@ -133,6 +139,60 @@ impl<'ctx> Rc<'_, 'ctx> {
     }
   }
 
+  /// `map_op` with what's generated for the kind of map (`map_paths.rs`), if it's one of those.
+  fn fast_map_op(
+    &self,
+    b: &Builder<'ctx>,
+    op: MapOp,
+    kind: Kind,
+    map: PointerValue<'ctx>,
+    args: &[BasicValueEnum<'ctx>],
+  ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+    if op == MapOp::Len {
+      return self.result(b, self.map_live()?, &[map.into()]).map(Some);
+    }
+    let key_kind = self.parts_of(kind)?.0;
+    let hash = |key: BasicValueEnum<'ctx>| {
+      let slot = self.slot(b, key.get_type())?;
+      e(b.build_store(slot, key))?;
+      self.result(b, self.hash_at(key_kind)?, &[slot.into()])
+    };
+    let find = |key: BasicValueEnum<'ctx>, hash: BasicValueEnum<'ctx>| {
+      let args = [map.into(), key.into(), hash.into()];
+      self.result(b, self.map_find(kind)?, &args)
+    };
+    let set_at = |[key, value, hash, at]: [BasicValueEnum<'ctx>; 4]| {
+      let args = [map.into(), key.into(), value.into(), hash.into(), at.into()];
+      self.result(b, self.map_set_at(kind)?, &args)
+    };
+    let emptied = |at: BasicValueEnum<'ctx>| match self.map_emptied_at(kind)? {
+      Some(f) => self.result(b, f, &[map.into(), at.into()]),
+      None => Ok(map.into()),
+    };
+    let made = match op {
+      MapOp::Find => find(args[0], hash(args[0])?)?,
+      MapOp::FindHashed => find(args[0], args[1])?,
+      MapOp::ValueAt => self.map_value(b, map, kind, args[0].into_int_value())?,
+      MapOp::Set => {
+        let hash = hash(args[0])?;
+        set_at([args[0], args[1], hash, find(args[0], hash)?])?
+      }
+      MapOp::SetAt => set_at([args[0], args[1], args[2], args[3]])?,
+      MapOp::EmptiedAt => emptied(args[0])?,
+      MapOp::Emptied => emptied(find(args[0], hash(args[0])?)?)?,
+      _ => return Ok(None),
+    };
+    Ok(Some(made))
+  }
+
+  /// A key and its value, as an entry has them.
+  pub(super) fn map_pair(&self, kind: Kind) -> Result<StructType<'ctx>, String> {
+    let (key, value) = self.parts_of(kind)?;
+    let pair = self.generator.map_entry(key, value);
+    let pair = self.generator.kind_type(pair, self.context);
+    Ok(pair.into_struct_type())
+  }
+
   /// Lets go of what a map of kind `kind` holds, as its last reference goes.
   pub(super) fn clear_map(
     &self,
@@ -182,7 +242,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     ))
   }
 
-  fn parts_of(&self, kind: Kind) -> Result<(Kind, Kind), String> {
+  pub(super) fn parts_of(&self, kind: Kind) -> Result<(Kind, Kind), String> {
     self
       .generator
       .map_parts(kind)
@@ -191,7 +251,11 @@ impl<'ctx> Rc<'_, 'ctx> {
 
   /// Room on the stack for a value of type `ty`, made where the function starts: one made
   /// in a loop would be another each time round.
-  fn slot(&self, b: &Builder<'ctx>, ty: BasicTypeEnum<'ctx>) -> Result<PointerValue<'ctx>, String> {
+  pub(super) fn slot(
+    &self,
+    b: &Builder<'ctx>,
+    ty: BasicTypeEnum<'ctx>,
+  ) -> Result<PointerValue<'ctx>, String> {
     let entry = b
       .get_insert_block()
       .and_then(|block| block.get_parent())
@@ -205,7 +269,11 @@ impl<'ctx> Rc<'_, 'ctx> {
     e(at_entry.build_alloca(ty, "slot"))
   }
 
-  fn external(&self, name: &str, ty: inkwell::types::FunctionType<'ctx>) -> FunctionValue<'ctx> {
+  pub(super) fn external(
+    &self,
+    name: &str,
+    ty: inkwell::types::FunctionType<'ctx>,
+  ) -> FunctionValue<'ctx> {
     self
       .module
       .get_function(name)
@@ -213,7 +281,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// A call of the C function `name`, which gives a `ret`.
-  fn map_call(
+  pub(super) fn map_call(
     &self,
     b: &Builder<'ctx>,
     name: &str,
@@ -246,10 +314,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       self.context.i64_type(),
       self.context.ptr_type(AddressSpace::default()),
     );
-    let pair: StructType<'ctx> = self
-      .generator
-      .kind_type(self.generator.map_entry(key, value), self.context)
-      .into_struct_type();
+    let pair = self.map_pair(kind)?;
     let size = |k: Kind| {
       let ty = self.generator.kind_type(k, self.context);
       ty.size_of()
@@ -294,7 +359,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// The private function `name`, defined the first time with `body`, which returns.
-  fn map_fn(
+  pub(super) fn map_fn(
     &self,
     name: &str,
     ty: inkwell::types::FunctionType<'ctx>,
@@ -350,7 +415,7 @@ impl<'ctx> Rc<'_, 'ctx> {
 
   /// Whether the values of `kind` at two addresses are equal, as an `i64`: as keys (where
   /// NaN is NaN) or as values, by `prefix`.
-  fn same_at(&self, prefix: &str, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
+  pub(super) fn same_at(&self, prefix: &str, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
     let (i64_t, ptr_t) = (
       self.context.i64_type(),
       self.context.ptr_type(AddressSpace::default()),
@@ -444,13 +509,19 @@ impl<'ctx> Rc<'_, 'ctx> {
       ty,
       |b, f| {
         let v = self.load_at(b, f, 0, kind)?;
+        let of_float = |n: BasicValueEnum<'ctx>| {
+          if self.fast_maps() {
+            return self.result(b, self.map_hash_f64()?, &[n.into()]);
+          }
+          self.map_call(b, "ds_map_hash_number", i64_t.into(), &[n.into()])
+        };
         let hash = match kind {
-          Kind::Number => self.map_call(b, "ds_map_hash_number", i64_t.into(), &[v.into()])?,
+          Kind::Number => of_float(v)?,
           // Another type of float: hashed as the f64 it is.
           Kind::Num(t) if t.is_float() => {
             let f64_t = self.context.f64_type();
             let n = e(b.build_float_ext(v.into_float_value(), f64_t, "n"))?;
-            self.map_call(b, "ds_map_hash_number", i64_t.into(), &[n.into()])?
+            of_float(n.into())?
           }
           Kind::Num(t) => {
             let n = if t.is_signed() {
@@ -458,7 +529,11 @@ impl<'ctx> Rc<'_, 'ctx> {
             } else {
               e(b.build_int_z_extend(v.into_int_value(), i64_t, "n"))?
             };
-            self.map_call(b, "ds_map_hash_int", i64_t.into(), &[n.into()])?
+            if self.fast_maps() {
+              self.result(b, self.map_hash_8()?, &[n.into()])?
+            } else {
+              self.map_call(b, "ds_map_hash_int", i64_t.into(), &[n.into()])?
+            }
           }
           Kind::Str | Kind::Bytes => {
             self.map_call(b, "ds_map_hash_text", i64_t.into(), &[v.into()])?
@@ -544,7 +619,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     e(b.build_struct_gep(ty, at, i, "part"))
   }
 
-  fn result(
+  pub(super) fn result(
     &self,
     b: &Builder<'ctx>,
     callee: FunctionValue<'ctx>,
@@ -556,7 +631,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     }
   }
 
-  fn return_call(
+  pub(super) fn return_call(
     &self,
     b: &Builder<'ctx>,
     callee: FunctionValue<'ctx>,

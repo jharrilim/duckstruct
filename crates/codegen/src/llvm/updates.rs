@@ -9,6 +9,7 @@
 //! still hold it). Either way the old value isn't seen again, so duckstruct's immutable
 //! semantics hold.
 
+use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::builder::Builder;
 use inkwell::module::Linkage;
 use inkwell::types::{BasicType, BasicTypeEnum};
@@ -31,7 +32,62 @@ const MOST_RESERVED: u64 = 1 << 40;
 impl<'ctx> Rc<'_, 'ctx> {
   /// `ds_push_{code}(array, value) -> array`, for arrays of kind `result` (the kind after
   /// the push). Consumes both.
+  ///
+  /// In an optimized build this only writes the value where nothing else holds the array and
+  /// there's room, and leaves the rest to `push_any`: it's then small enough for LLVM to put
+  /// in the loops that push. (In another build that'd only be one more call.)
   pub(crate) fn push(&self, result: Kind) -> Result<FunctionValue<'ctx>, String> {
+    let any = self.push_any(result)?;
+    if self.generator.opt_level == crate::OptLevel::None {
+      return Ok(any);
+    }
+    let name = format!("ds_push_{}", self.generator.code(result));
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let noinline = Attribute::get_named_enum_kind_id("noinline");
+    any.add_attribute(
+      AttributeLoc::Function,
+      self.context.create_enum_attribute(noinline, 0),
+    );
+    let one = self.context.i64_type().const_int(1, false);
+    let f = self.module.add_function(&name, any.get_type(), None);
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    let [entry, check, unique, write, rest] =
+      self.blocks(f, ["entry", "check", "unique", "write", "rest"]);
+    b.position_at_end(entry);
+    let xs = f.get_nth_param(0).expect("array");
+    let v = f.get_nth_param(1).expect("value");
+    let data = e(b.build_extract_value(xs.into_struct_value(), 0, "data"))?.into_pointer_value();
+    let len = e(b.build_extract_value(xs.into_struct_value(), 1, "len"))?.into_int_value();
+    let is_null = e(b.build_is_null(data, "is_null"))?;
+    e(b.build_conditional_branch(is_null, rest, check))?;
+    b.position_at_end(check);
+    let count = self.header_field(&b, data, 0)?;
+    let is_unique = e(b.build_int_compare(IntPredicate::EQ, count, one, "is_unique"))?;
+    e(b.build_conditional_branch(is_unique, unique, rest))?;
+    b.position_at_end(unique);
+    let capacity = self.header_field(&b, data, 2)?;
+    let has_room = e(b.build_int_compare(IntPredicate::ULT, len, capacity, "has_room"))?;
+    e(b.build_conditional_branch(has_room, write, rest))?;
+    b.position_at_end(write);
+    self.store_element(&b, v.get_type(), data, len, v)?;
+    let new_len = e(b.build_int_add(len, one, "new_len"))?;
+    e(b.build_store(self.header_ptr(&b, data, 1)?, new_len))?;
+    self.return_array(&b, data, new_len)?;
+    b.position_at_end(rest);
+    let ValueKind::Basic(pushed) =
+      e(b.build_call(any, &[xs.into(), v.into()], "pushed"))?.try_as_basic_value()
+    else {
+      return Err("LLVM backend: `.push` returned no value".to_string());
+    };
+    e(b.build_return(Some(&pushed)))?;
+    Ok(f)
+  }
+
+  /// `ds_push_any_{code}`: `push`, whether or not the array can be written in place.
+  fn push_any(&self, result: Kind) -> Result<FunctionValue<'ctx>, String> {
     let Kind::Array(arr) = result else {
       return Err(format!(
         "LLVM backend: `.push` makes {}, not an array",
@@ -42,7 +98,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       .generator
       .array_elem(arr)
       .ok_or_else(|| "LLVM backend: `.push` result without an element kind".to_string())?;
-    let name = format!("ds_push_{}", self.generator.code(result));
+    let name = format!("ds_push_any_{}", self.generator.code(result));
     if let Some(f) = self.module.get_function(&name) {
       return Ok(f);
     }
