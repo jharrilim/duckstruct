@@ -2200,11 +2200,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== C function taking an Option
-error[ffi::declaration]: parameter `text` of `puts` can't cross into C: an `Option` given to C is of a `type` or a `Ptr`, which can be NULL
- --> main.ds:2:16
+error[ffi::declaration]: parameter `n` of `abs` can't cross into C: an `Option` given to C is of a `type`, a `Ptr` or a `string`, which can be NULL
+ --> main.ds:2:12
   |
-2 |   f puts(text: Option<string>): i32
-  |                ^^^^^^^^^^^^^^ not a C type
+2 |   f abs(n: Option<i32>): i32
+  |            ^^^^^^^^^^^ not a C type
 
 error: could not compile `main.ds` due to 1 error
 

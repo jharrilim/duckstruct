@@ -67,6 +67,7 @@ one it declares.
 | `f32`, `f64` | `float`, `double` | both |
 | `boolean` | `bool` | both |
 | `string` | `const char *`, borrowed for the call | in |
+| `Option<string>` | `const char *` that's NULL for `None`, a copy for the call | in |
 | `string` | `const char *`, copied | back |
 | `Option<string>` | `const char *` that may be NULL | back |
 | `bytes` | `const uint8_t *` to the bytes, borrowed for the call | in |
@@ -85,7 +86,9 @@ A `number` has no width in C, so it can't cross: write the C type's width. Neith
 or `bf16`. A literal argument takes the parameter's type, as it would in any call.
 
 Arguments are only read. A string's characters already end with a NUL, so C gets them
-without a copy. An array or `bytes` gives C a pointer to its first element, and not its
+without a copy. An `Option<string>` is for a function that takes NULL as well, such as
+`dlopen` or a library's optional settings: `None` is NULL, and `Some` gives C a copy of the
+text, freed once the call returns. An array or `bytes` gives C a pointer to its first element, and not its
 length: pass that as another argument. Nothing C is given may be kept after the call
 returns.
 

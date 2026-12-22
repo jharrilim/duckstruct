@@ -535,7 +535,7 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   (
     "C function taking an Option",
-    "extern \"c\" {\n  f puts(text: Option<string>): i32\n}",
+    "extern \"c\" {\n  f abs(n: Option<i32>): i32\n}",
   ),
   (
     "unknown calling convention",

@@ -1,6 +1,6 @@
 // skip-js: C functions need a native build
-// Calls into the C library: numbers of each width, strings in and out, NULL as `None`,
-// arrays and bytes borrowed for the call, and a symbol named apart from its function.
+// Calls into the C library: numbers of each width, strings in and out, NULL as `None` both
+// ways, arrays and bytes borrowed for the call, and a symbol named apart from its function.
 extern "c" {
   f strlen(s: string): u64
   f c_abs(n: i32): i32 = "abs"
@@ -13,6 +13,8 @@ extern "c" {
   f memcmp(a: [i32], b: [i32], n: u64): i32
   f bytes_compared(a: bytes, b: bytes, n: u64): i32 = "memcmp"
   f strdup(text: bytes): string
+  type Library
+  f dlopen(path: Option<string>, flags: i32): Option<Library>
 }
 
 struct Input { word: string, n: i32, big: i64, xs: [i32], ys: [i32], name: string }
@@ -43,3 +45,15 @@ print(bytes_compared("abc".to_bytes(), "abd".to_bytes(), 3) < 0)
 
 // C's copy of the text, copied again into a string.
 print(strdup([104, 195, 169, 0].to_bytes()))
+
+// `None` given as NULL: `dlopen(NULL)` opens the program itself. A path that isn't there
+// gives NULL back.
+f opens(path: Option<string>): boolean = match dlopen(path, 1) {
+  Option::Some { value } => true,
+  Option::None => false,
+}
+print(opens(Option::None))
+print(opens(Option::Some { value: input.name }))
+// Not known until it runs.
+let either = if input.n < 0 { Option::None } else { Option::Some { value: input.word } }
+print(opens(either))

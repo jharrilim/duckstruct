@@ -5880,6 +5880,7 @@ impl Lowerer<'_, '_> {
       None => None,
     };
     let mut vars: Vec<Option<(Var, CType, bool)>> = vec![None; args.len()];
+    let mut copies: Vec<Var> = Vec::new();
     // The handles taken last, so a lookup of one given twice finds it still there.
     for taking in [false, true] {
       for (i, arg) in args.iter().enumerate() {
@@ -5899,6 +5900,14 @@ impl Lowerer<'_, '_> {
               vars[at] = Some((context, CType::Context, false));
             }
           }
+          continue;
+        }
+        // An `Option<string>`: a copy of the text for the call, or NULL for `None`, so
+        // what it holds needn't outlive the `Option`. It's freed once the call returns.
+        if arg.c == CType::OptionalText {
+          let copy = self.optional_text_copy(b, v)?;
+          vars[i] = Some((copy, CType::OptionalPtr, false));
+          copies.push(copy);
           continue;
         }
         let v = self.as_c(b, v, arg, symbol)?;
@@ -5959,6 +5968,15 @@ impl Lowerer<'_, '_> {
     };
     if lends {
       self.lend(b, -1);
+    }
+    for copy in copies {
+      use tycheck::typed_hir::NumTy;
+      let address = b.emit(Kind::number(NumTy::U64), Op::SameBits(copy));
+      b.emit_void(Op::Foreign {
+        symbol: "ds_ffi_free".to_string(),
+        args: vec![(address, CType::Num(NumTy::U64), false)],
+        ret: CType::Nothing,
+      });
     }
     let result = match raw {
       Some(raw) => Some(self.out_of_c(b, raw, ret, ret_ty, symbol, None)?),
@@ -6751,6 +6769,30 @@ impl Lowerer<'_, '_> {
       }
       let value = this.read_field(b, member, "value")?;
       give(this, b, value)
+    };
+    match b.kind(v) {
+      Kind::Union(_) => self.switch_on_union(b, v, case),
+      _ => case(self, b, v, 0),
+    }
+  }
+
+  /// The address of a copy of the text an `Option<string>` given to C holds (`strdup`'s),
+  /// or 0 for `None`: the caller frees it once the call returns.
+  fn optional_text_copy(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
+    let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
+      if this.field(b.kind(member), "value").is_err() {
+        return Ok(b.emit(Kind::Int, Op::Int(0)));
+      }
+      let value = this.read_field(b, member, "value")?;
+      let text = this.coerce(b, value, Kind::Str)?;
+      Ok(b.emit(
+        Kind::Int,
+        Op::Foreign {
+          symbol: "strdup".to_string(),
+          args: vec![(text, hir::CType::Str, false)],
+          ret: hir::CType::Ptr,
+        },
+      ))
     };
     match b.kind(v) {
       Kind::Union(_) => self.switch_on_union(b, v, case),

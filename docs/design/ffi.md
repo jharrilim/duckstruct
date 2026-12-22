@@ -163,6 +163,7 @@ extern "c" from "qt" {
 | `bytes`, `[i32]` and other arrays of numbers (in) | `const uint8_t *`, `const int32_t *`, ...: their elements |
 | `string` (returned) | `const char *`, copied |
 | `Option<string>` (returned) | `const char *` that may be NULL |
+| `Option<string>` (given) | `const char *`: NULL for `None`, else a copy freed after the call |
 | `Name` (a `type`) | `Name *`, as a checked handle (decision 5) |
 | `Option<Name>` | `Name *` that may be NULL |
 | `Ptr<T>`, `Option<Ptr<T>>` | `T *`, and one that may be NULL |
@@ -464,12 +465,26 @@ framework = "OpenGL"
        a C program compiled against MooFile's own header runs against it, leaving
        nothing live (a cursor not let go of shows).
 
+### `Option<string>` given to C, built
+
+Checked against MooFile's real C interface, bound from Duckstruct out of the repo: every
+function fit, except that `moofile_open`'s `config_json` and `moofile_find_ex`'s
+`options_json` may be NULL for the defaults, and an `Option<string>` couldn't be given.
+
+- `c_type` gives `OptionalText` for an `Option<string>` both ways.
+- Going in, `None` is NULL and `Some` is a `strdup` of the text, freed with `ds_ffi_free`
+  once the call returns. A copy, so the text needn't outlive the `Option` it was read from
+  while C has it, and freeing it is the same whichever case was given.
+- Tested on `dlopen` in `ffi_libc.ds`: NULL opens the program itself, a path that isn't
+  there gives NULL back, and an `Option` only known when it runs.
+
 ## Tests
 
 - Checker tests for each rule: a foreign function called outside its module or made
   `pub`, a `Ptr` read outside `unsafe`, `out` and `take` on types they don't fit, a block
   naming a library the manifest doesn't have, and an `extern` block compiled to JavaScript.
-- Programs on libc: `strlen`, `getenv` (`Option<string>`), numbers of each width.
+- Programs on libc: `strlen`, `getenv` (`Option<string>`), `dlopen` (`Option<string>`
+  given), numbers of each width.
 - A project in the tests with its own C library and `[libraries]` table, run natively:
   - the MooFile-shaped binding: open, insert, find, close;
   - an error string through an `out`, copied and freed;
