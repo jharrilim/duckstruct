@@ -11,7 +11,8 @@ block, given by pointer and filled through `out`; `Buffer<T>`; and `read`, `writ
 `extern f(...)`, with `context` for its captures and `keep` for one C holds on to (#17).
 Phase 3b added calling through C function pointers: `type Name = f(...)` in an `extern`
 block, called with `call` in `unsafe` (#24), which with `dlsym` loads a library while
-running (#48).
+running (#48). Phase 3c showed a C library's event loop and the task scheduler sharing a
+thread, with a task pumping the loop (#19).
 
 Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16 (the types at the
 boundary), and lays out #17 (callbacks), #24 (function pointers), #48 (loading a library
@@ -335,7 +336,15 @@ framework = "OpenGL"
      `dlsym` and `dlclose` are C functions, declared with a `type` for the library and a
      `dlsym` for each signature looked up (`= "dlsym"`). A cross-platform module over
      them can come later.
-   - A GUI's event loop and the task scheduler waiting together (Qt: #19).
+   - A GUI's event loop and the task scheduler waiting together (Qt: #19), done in 3c
+     with no change to the scheduler. A task pumps the toolkit (a `processEvents`-style
+     call, then `sleep` for a frame). Each `sleep` is a timer the scheduler's wait is
+     bounded by, so while the program awaits the network, the toolkit is pumped at least
+     once a frame. Its listeners are callbacks, which can send on a channel a task
+     awaits. A blocking `exec()`-style loop runs callbacks but no tasks until it returns;
+     the docs say which to choose. Waiting on the toolkit's own file descriptor with the
+     network's, so an idle program sleeps until an event comes rather than waking each
+     frame, can come later if polling costs too much.
 4. **Being called from C (#26).** `export f`, and building a shared library.
 
 ## Tests
