@@ -76,6 +76,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "WebSocketError",
   "Pair",
   "Ptr",
+  "Buffer",
 ];
 
 /// The prelude's types (and its one trait without impls for built-in types) that a

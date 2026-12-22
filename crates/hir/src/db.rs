@@ -71,6 +71,8 @@ pub struct Database {
   foreign_problems: Vec<ForeignProblem>,
   /// The `type`s of the `extern` blocks of the file being lowered.
   foreign_types: data_structures::FxHashSet<String>,
+  /// The same for their `struct`s, which C lays out.
+  foreign_structs: data_structures::FxHashSet<String>,
   /// It has an `extern` block: the prelude's part for them (`Ptr`) is added.
   pub(crate) has_extern: bool,
   /// The prelude is being lowered: its `extern` block may use the runtime's functions.
@@ -285,6 +287,35 @@ impl Database {
   }
 
   /// Every top-level statement in source order, expression statements included (named `""`).
+  /// The fields of the `struct` of an `extern` block named `name`, in C's order, each with
+  /// how C lays it out; `None` for any other name.
+  pub fn c_struct(&self, name: &str) -> Option<Vec<(String, crate::expr::CField)>> {
+    let Stmt::StructDef {
+      fields,
+      c_layout: Some(lengths),
+      ..
+    } = self
+      .stmts
+      .iter()
+      .find(|(n, s)| n == name && matches!(s, Stmt::StructDef { .. }))
+      .map(|(_, s)| s)?
+    else {
+      return None;
+    };
+    Some(
+      fields
+        .iter()
+        .zip(lengths)
+        .map(|(field, length)| {
+          (
+            field.name.clone(),
+            crate::expr::CField::of(&field.ty, *length),
+          )
+        })
+        .collect(),
+    )
+  }
+
   pub fn defs_iter(&self) -> Vec<(&String, &Stmt)> {
     self.stmts.iter().map(|(name, stmt)| (name, stmt)).collect()
   }
@@ -818,6 +849,7 @@ impl Database {
             pub_vis: def.is_pub(),
             opaque: false,
             type_params: def.type_params(),
+            c_layout: None,
             fields: variant
               .fields()
               .filter_map(|field| {
@@ -1301,6 +1333,7 @@ impl Database {
           pub_vis: ast.is_pub(),
           opaque: ast.opaque().is_some(),
           type_params: ast.type_params(),
+          c_layout: None,
           fields: ast
             .fields()
             .filter_map(|field| {
@@ -2111,7 +2144,12 @@ impl Database {
       Some(func) => {
         let func = self.lower_expr(Some(func));
         let raw = match &self.exprs[func] {
-          Expr::ObjectFieldAccess { field, .. } => field == "text" || field == "bytes",
+          Expr::ObjectFieldAccess { field, .. } => {
+            matches!(
+              field.as_str(),
+              "text" | "bytes" | "read" | "write" | "offset"
+            )
+          }
           Expr::VariableRef { var, .. } => var.starts_with("__ptr_"),
           _ => false,
         };
@@ -2187,6 +2225,7 @@ impl Database {
   /// `type`s its `extern` blocks declare, which its C functions' types can name.
   pub(crate) fn check_foreign_names(&mut self, root: &ast::Root) {
     self.foreign_types.clear();
+    self.foreign_structs.clear();
     let mut foreign: data_structures::FxHashSet<String> = Default::default();
     let mut defined: Vec<(String, TextRange)> = Vec::new();
     for stmt in root.stmts() {
@@ -2195,6 +2234,11 @@ impl Database {
           for ty in block.types() {
             if let Some(name) = ty.name() {
               self.foreign_types.insert(name.text().to_string());
+            }
+          }
+          for def in block.structs() {
+            if let Some(name) = def.name() {
+              self.foreign_structs.insert(name.text().to_string());
             }
           }
           for item in block.functions() {
@@ -2217,6 +2261,34 @@ impl Database {
           }
         }
         _ => {}
+      }
+    }
+    // A fixed length (`[u8; 16]`) is a C struct's field's alone.
+    for node in root.syntax().descendants() {
+      if node.kind() != syntax::SyntaxKind::ArrayType {
+        continue;
+      }
+      let Some(ast::ty::TypeExpr::Array(array)) = ast::ty::TypeExpr::cast(node.clone()) else {
+        continue;
+      };
+      let Some((_, span)) = array.length() else {
+        continue;
+      };
+      let in_c_struct = node
+        .ancestors()
+        .find(|a| a.kind() == syntax::SyntaxKind::StructStatement)
+        .and_then(|s| s.parent())
+        .is_some_and(|p| p.kind() == syntax::SyntaxKind::ExternBlock);
+      // A field's own type, not one inside it.
+      let own = node
+        .parent()
+        .is_some_and(|p| p.kind() == syntax::SyntaxKind::TypeAnnotation);
+      if !(in_c_struct && own) {
+        self.foreign_problems.push(ForeignProblem {
+          span,
+          message: "an array's length is only written for a field of a C struct".to_string(),
+          label: "a fixed length, which only C's struct layout has".to_string(),
+        });
       }
     }
     for (name, span) in defined {
@@ -2253,12 +2325,155 @@ impl Database {
     for ty in block.types() {
       stmts.extend(self.lower_extern_type(ty));
     }
+    for def in block.structs() {
+      stmts.extend(self.lower_extern_struct(def));
+    }
     for item in block.functions() {
       if let Some(stmt) = self.lower_extern_function(item, library.clone()) {
         stmts.push(stmt);
       }
     }
     stmts
+  }
+
+  /// `struct Name { ... }` in an `extern` block: a struct of its module's, which C lays out
+  /// in the order of its fields, as it does. What a field can't be is reported, and the
+  /// struct left out.
+  fn lower_extern_struct(&mut self, def: ast::stmt::StructDef) -> Option<Stmt> {
+    let struct_name = def.name()?;
+    let name = struct_name.text().to_string();
+    let problem = |this: &mut Self, span: TextRange, message: String, label: &str| {
+      this.foreign_problems.push(ForeignProblem {
+        span,
+        message,
+        label: label.to_string(),
+      });
+    };
+    if !def.type_params().is_empty() {
+      problem(
+        self,
+        struct_name.text_range(),
+        format!("C struct `{}` has type parameters, which C's don't", name),
+        "C lays out one struct of each name",
+      );
+      return None;
+    }
+    let mut fields = Vec::new();
+    let mut lengths = Vec::new();
+    let mut ok = true;
+    for field in def.fields() {
+      let Some(field_name) = field.name() else {
+        continue;
+      };
+      let span = field.span();
+      if field.default().is_some() {
+        ok = false;
+        problem(
+          self,
+          span,
+          format!(
+            "field `{}` of C struct `{}` has a default",
+            field_name, name
+          ),
+          "a C struct's fields are each given, as C's are",
+        );
+        continue;
+      }
+      let written = field.ty();
+      let ty = TypeExpr::lower(written.clone());
+      let length = match &written {
+        Some(ast::ty::TypeExpr::Array(array)) => match array.length() {
+          Some((text, at)) => match text.parse::<u64>() {
+            Ok(n) if n > 0 => Some(n),
+            _ => {
+              ok = false;
+              problem(
+                self,
+                at,
+                format!(
+                  "field `{}` of C struct `{}` has a length that isn't a whole number above 0",
+                  field_name, name
+                ),
+                "a fixed length, such as `16`",
+              );
+              continue;
+            }
+          },
+          None => {
+            ok = false;
+            problem(
+              self,
+              array.span(),
+              format!(
+                "field `{}` of C struct `{}` is an array without a length",
+                field_name, name
+              ),
+              "C's arrays in a struct have one: write it, as in `[u8; 16]`",
+            );
+            continue;
+          }
+        },
+        _ => None,
+      };
+      if let Err(why) = self.c_field(&ty) {
+        ok = false;
+        problem(
+          self,
+          span,
+          format!(
+            "field `{}` of C struct `{}` can't be laid out as C's: {}",
+            field_name, name, why
+          ),
+          "not a C type",
+        );
+        continue;
+      }
+      lengths.push(length);
+      fields.push(StructField {
+        name: field_name,
+        ty,
+        default: None,
+      });
+    }
+    if !ok {
+      return None;
+    }
+    Some(Stmt::StructDef {
+      name,
+      pub_vis: false,
+      opaque: false,
+      type_params: Vec::new(),
+      fields,
+      c_layout: Some(lengths),
+    })
+  }
+
+  /// Why a field of type `ty` can't be in a C struct, if it can't.
+  fn c_field(&self, ty: &TypeExpr) -> Result<(), String> {
+    match ty {
+      TypeExpr::Array(element) => match &**element {
+        TypeExpr::Named { path, args, .. } if path.len() == 1 && args.is_empty() => {
+          match ast::num::NumTy::from_name(&path[0]) {
+            Some(ast::num::NumTy::Any | ast::num::NumTy::F16 | ast::num::NumTy::BF16) | None => {
+              Err("an array in a C struct is of a number type with a width (`[u8; 16]`)".to_string())
+            }
+            Some(_) => Ok(()),
+          }
+        }
+        _ => Err("an array in a C struct is of a number type with a width (`[u8; 16]`)".to_string()),
+      },
+      TypeExpr::Named { path, args, .. } if path.len() == 1 && args.is_empty() && path[0] == "string" => Err(
+        "C doesn't say who frees a string in a struct: make it an `Option<Ptr<u8>>`, and read it in `unsafe`".to_string(),
+      ),
+      TypeExpr::Named { path, args, .. } if path.len() == 1 && args.is_empty() && self.foreign_types.contains(&path[0]) => Err(
+        "a handle can't be in a C struct: make it a `Ptr` to the `type`".to_string(),
+      ),
+      _ => match CType::of(ty, false, &self.foreign_types, &self.foreign_structs) {
+        Ok(CType::Num(_) | CType::Bool | CType::Ptr | CType::OptionalPtr | CType::Struct) => Ok(()),
+        Ok(_) => Err("only numbers, `boolean`s, `Ptr`s, `Option<Ptr>`s, arrays of numbers and other C structs are".to_string()),
+        Err(why) => Err(why),
+      },
+    }
   }
 
   /// `type Name`: `opaque struct Name { handle: u64 }`, the number of a pointer in the
@@ -2305,6 +2520,7 @@ impl Database {
         pub_vis: false,
         opaque: true,
         type_params: Vec::new(),
+        c_layout: None,
         fields: vec![StructField {
           name: "handle".to_string(),
           ty: named("u64"),
@@ -2371,7 +2587,12 @@ impl Database {
         });
         continue;
       };
-      let c = match CType::of(ty, mode != ForeignMode::Out, &self.foreign_types) {
+      let c = match CType::of(
+        ty,
+        mode != ForeignMode::Out,
+        &self.foreign_types,
+        &self.foreign_structs,
+      ) {
         Ok(c) => c,
         Err(why) => {
           ok = false;
@@ -2403,6 +2624,7 @@ impl Database {
             | CType::OptionalHandle
             | CType::OptionalPtr
             | CType::OptionalText
+            | CType::Struct
         ),
       };
       if !fits {
@@ -2471,13 +2693,24 @@ impl Database {
     // A string or bytes the prelude's runtime functions make themselves.
     let made = match symbol.as_str() {
       "ds_ffi_text_n" if self.lowering_prelude => Some(CType::MadeText),
-      "ds_ffi_bytes_n" if self.lowering_prelude => Some(CType::MadeBytes),
+      "ds_ffi_bytes_n" | "ds_ffi_zeroed" if self.lowering_prelude => Some(CType::MadeBytes),
       _ => None,
     };
     let ret_c = match (&ret, made) {
       (_, Some(made)) => Some(made),
       (None, None) => Some(CType::Nothing),
-      (Some(ty), None) => match CType::of(ty, false, &self.foreign_types) {
+      (Some(ty), None) => match CType::of(ty, false, &self.foreign_types, &self.foreign_structs) {
+        Ok(CType::Struct) => {
+          self.foreign_problems.push(ForeignProblem {
+            span: ty.span().unwrap_or(item.span()),
+            message: format!(
+              "`{}` gives a C struct by value, which Duckstruct can't take",
+              name
+            ),
+            label: "a struct C gives back by value".to_string(),
+          });
+          None
+        }
         Ok(c) => Some(c),
         Err(why) => {
           self.foreign_problems.push(ForeignProblem {

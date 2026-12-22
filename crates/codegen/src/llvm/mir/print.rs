@@ -145,6 +145,14 @@ impl Display for Op {
       Op::ForeignSlot(c) => write!(f, "foreign_slot {:?}", c),
       Op::ForeignLoad(a, _) => write!(f, "foreign_load {}", a),
       Op::SameBits(a) => write!(f, "same_bits {}", a),
+      Op::CMemory { size, align } => write!(f, "c_memory {} align {}", size, align),
+      Op::CLoad(a, offset, c) => write!(f, "c_load {}+{} {:?}", a, offset, c),
+      Op::CStore(a, offset, c, v) => write!(f, "c_store {}+{} {:?} {}", a, offset, c, v),
+      Op::CArrayOut(a, offset, t, n) => {
+        write!(f, "c_array_out {}+{} [{}; {}]", a, offset, t.name(), n)
+      }
+      Op::CArrayIn(a, offset, t, v) => write!(f, "c_array_in {}+{} {} {}", a, offset, t.name(), v),
+      Op::COffset(a, i, size) => write!(f, "c_offset {} {} * {}", a, i, size),
       Op::ForeignText(a) => write!(f, "foreign_text {}", a),
       Op::Crypto(op, args) => {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();

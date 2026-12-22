@@ -673,6 +673,13 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_extern_struct_with_a_fixed_array() {
+    let code = "extern \"c\" {\n  struct Tm { sec: i32, tag: [u8; 3] };\n  f gmtime_r(t: Buffer<i64>, tm: out Tm)\n}";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_unsafe_block() {
     let code = "let text = unsafe { p.text() }";
     assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);

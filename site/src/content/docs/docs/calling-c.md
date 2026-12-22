@@ -75,6 +75,8 @@ one it declares.
 | `Option<Name>` | `Name *` that may be NULL | both |
 | `Ptr<T>` | `T *`, never NULL | both |
 | `Option<Ptr<T>>` | `T *` that may be NULL | both |
+| `Name`, a `struct` of the block | `const struct name *` to a copy, borrowed for the call | in |
+| `Buffer<T>` | `T *` to the buffer's memory, borrowed for the call | in |
 
 A `number` has no width in C, so it can't cross: write the C type's width. Neither can `f16`
 or `bf16`. A literal argument takes the parameter's type, as it would in any call.
@@ -212,8 +214,8 @@ is still good and what's there:
 | `p.text(n)` | the `n` bytes there as text, copied |
 | `p.bytes(n)` | the `n` bytes there, copied |
 
-Text that isn't UTF-8 stops the program. `T` is a number type or a `type` of the block, and
-only a `Ptr<u8>` or a `Ptr<i8>` is read: what's at any other is C's business.
+Text that isn't UTF-8 stops the program. These three read a `Ptr<u8>` or a `Ptr<i8>`.
+`T` is a number type, a `type` or `struct` of the block, or another `Ptr`.
 
 ```duckstruct
 extern "c" {
@@ -227,13 +229,112 @@ free(p)
 print(copy) // duck
 ```
 
-`unsafe` is only for these reads. Calling a C function needs none: what goes in is
-borrowed or checked, and what comes back is copied or a handle. So searching for `unsafe`
-finds every place a program reads memory C gave. An `unsafe` block with no read in it is a
-warning.
+Reading and writing what a `Ptr` points to, as C lays it out, also needs `unsafe`:
+
+| Operation | What it does |
+|---|---|
+| `p.read()` | the `T` there, copied |
+| `p.write(v)` | puts `v` there, as C lays out a `T` |
+| `p.offset(n)` | the `Ptr` `n` `T`s on (or back, for a negative `n`) |
+
+`T` is a number type, a `boolean`, a [`struct` of the block](#structs-and-buffers), or a
+`Ptr` or `Option<Ptr>`. A `type`'s memory is C's alone, so a `Ptr` to one can't be read,
+written or moved: that's the error `ffi::unsized_pointer`.
+
+```duckstruct
+extern "c" {
+  f calloc(count: u64, size: u64): Ptr<i32>
+  f free(p: Ptr<i32>)
+}
+
+let counts = calloc(4, 4)
+for i in 0..4 {
+  unsafe { counts.offset(i as i64).write((i + 1) * 10) }
+}
+print(unsafe { counts.offset(2).read() }) // 30
+free(counts)
+```
+
+`unsafe` is only for these. Calling a C function needs none: what goes in is borrowed or
+checked, and what comes back is copied or a handle. So searching for `unsafe` finds every
+place a program reads or writes memory C gave. An `unsafe` block with none of that in it is
+a warning.
 
 `unsafe` is a word only before a `{`. Anywhere else it's a name, as are `type`, `out` and
 `take` outside an `extern` block.
+
+## Structs and buffers
+
+A `struct` in an `extern` block is laid out as C lays out the struct of the same fields:
+in their order, each aligned as C aligns it, with C's padding between them. Its name and
+its fields' names are yours: only their order and types have to match C's.
+
+```duckstruct
+extern "c" {
+  struct Tm {
+    sec: i32, min: i32, hour: i32, mday: i32, mon: i32, year: i32,
+    wday: i32, yday: i32, isdst: i32, gmtoff: i64, zone: Option<Ptr<u8>>,
+  }
+  f gmtime_r(time: Buffer<i64>, result: out Tm): Option<Ptr<Tm>>
+  f strftime(text: Buffer<u8>, max: u64, format: string, tm: Tm): u64
+}
+
+let (given, tm) = gmtime_r(Buffer::filled(1700000000i64, 1))
+print(tm.year + 1900) // 2023
+let text = Buffer::filled(0u8, 32)
+let n = strftime(text, 32, "%Y-%m-%d", tm)
+print(text.to_bytes().slice(0, n as i32).to_text_lossy()) // 2023-11-14
+```
+
+In Duckstruct, it's a struct like any other, private to the module that declares it: made
+with a literal, compared with `==`, printed. Only when it crosses into C is it laid out as
+C's. Its fields can be:
+
+- a number type of a fixed width, or a `boolean`;
+- a `Ptr<T>` or an `Option<Ptr<T>>`;
+- another `struct` of an `extern` block;
+- an array of a number type with its length, `[u8; 16]`, which is C's `uint8_t name[16]`.
+  In Duckstruct it's an ordinary array. One shorter than its length is filled out with
+  zeros for C, and one longer stops the program.
+
+A `string` field is an error, since C doesn't say who frees what it points to: declare an
+`Option<Ptr<u8>>`, and read it with `text()` in `unsafe`. Fields have no defaults and the
+struct no type parameters, as C's don't. A length is written only for a field of one of
+these structs.
+
+A struct crosses by pointer, never by value:
+
+- **Given to C,** as a parameter `tm: Tm`, it's copied into memory C is given a
+  `const struct tm *` to, for the call. C mustn't keep the pointer.
+- **Filled by C,** as an `out Tm`, C is given zeroed memory, and what it wrote comes back as
+  the value.
+- **Through a `Ptr<Tm>`** C gave, `read()` copies it out and `write(v)` copies it in, in
+  `unsafe`.
+
+A function that takes or gives a struct by value (`div_t div(int, int)`) is the error
+`ffi::declaration`: how a struct is passed by value is different on each system.
+
+### `Buffer`
+
+A `Buffer<T>` is memory the program owns, laid out as C lays out `count` `T`s, for a C
+function to fill or read: the `char *buf, size_t len` of `strftime`, `snprintf` or `fread`.
+`T` is a number type or a `struct` of an `extern` block. A buffer is shared, not copied, so
+what C writes is there for every copy, and it's freed when the last copy goes.
+
+| | What it does |
+|---|---|
+| `Buffer::filled(value, count)` | `count` copies of `value` (none, for a count below 0) |
+| `b.length()` | how many values it holds, an `i64` |
+| `b.get(i)` | the value at `i`, copied, or `Option::None` past the end |
+| `b.set(i, v)` | writes `v` at `i`; `false`, and writes nothing, past the end |
+| `b.to_array()` | each value, copied |
+| `b.to_bytes()` | the bytes it holds, copied |
+
+None of these need `unsafe`: each checks that `i` is in the buffer. Given to C, a buffer is
+a pointer to its first value, and its length is another argument, as C expects. C can't
+give one back, and mustn't keep the pointer after the call returns.
+
+Not yet: unions, bitfields, packed structs, and C keeping a buffer after the call.
 
 ## Libraries
 

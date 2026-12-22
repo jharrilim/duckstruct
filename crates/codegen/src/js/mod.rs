@@ -2398,6 +2398,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
         format!("`{}` is a C function, which JavaScript can't call", symbol)
       ),
       TypedExpr::Unsafe { body, .. } => self.generate_expr(body),
+      TypedExpr::CMemory { .. } => {
+        "(() => { throw new Error(\"C's memory can't be read from JavaScript\"); })()".to_string()
+      }
       TypedExpr::Closing { body, close, .. } => {
         let depth = self.closing_depth.get();
         self.closing_depth.set(depth + 1);

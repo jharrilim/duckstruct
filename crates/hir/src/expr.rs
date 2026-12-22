@@ -513,16 +513,69 @@ pub enum CType {
   MadeText,
   /// Bytes a runtime function of the prelude's made itself (`Ptr`'s `bytes(n)`).
   MadeBytes,
+  /// A `struct` of an `extern` block, by pointer: going in, a copy in memory of the call's
+  /// own, borrowed for it (`const struct tm *`); as an `out`, memory set to zero that C
+  /// fills, made a value after.
+  Struct,
+  /// A `Buffer<T>` going in: a pointer to its elements, which C may write.
+  Buffer,
+}
+
+/// How a field of a `struct` of an `extern` block is laid out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CField {
+  Num(ast::num::NumTy),
+  /// C's `bool`, a byte.
+  Bool,
+  /// An address: a `Ptr`, never NULL.
+  Ptr,
+  /// An address that may be NULL: an `Option<Ptr>`.
+  OptionalPtr,
+  /// Another C struct, by its name, in place.
+  Struct(String),
+  /// `[T; n]`: `n` numbers in place.
+  Array(ast::num::NumTy, u64),
+}
+
+impl CField {
+  /// The field of type `ty`, an array of `length` if it has one (checked when it was
+  /// lowered: any other type is a struct's).
+  pub fn of(ty: &crate::ty::TypeExpr, length: Option<u64>) -> CField {
+    use crate::ty::TypeExpr;
+    let num = |t: &TypeExpr| match t {
+      TypeExpr::Named { path, .. } => path.last().and_then(|n| ast::num::NumTy::from_name(n)),
+      _ => None,
+    };
+    match (ty, length) {
+      (TypeExpr::Array(element), Some(n)) => {
+        CField::Array(num(element).unwrap_or(ast::num::NumTy::U8), n)
+      }
+      (TypeExpr::Named { path, args, .. }, _) => {
+        match (path.last().map(String::as_str), args.as_slice()) {
+          (Some("boolean"), []) => CField::Bool,
+          (Some("Ptr"), _) => CField::Ptr,
+          (Some("Option"), _) => CField::OptionalPtr,
+          (Some(name), []) => match ast::num::NumTy::from_name(name) {
+            Some(n) => CField::Num(n),
+            None => CField::Struct(path.join("::")),
+          },
+          _ => CField::Struct(path.join("::")),
+        }
+      }
+      _ => CField::Bool,
+    }
+  }
 }
 
 impl CType {
   /// What a value of the type `ty` is written as crosses as, going in (`going_in`) or
   /// coming back, or why it can't.
-  /// `types` are the `extern` blocks' `type`s in its file.
+  /// `types` are the `extern` blocks' `type`s in its file, and `structs` their `struct`s.
   pub fn of(
     ty: &crate::ty::TypeExpr,
     going_in: bool,
     types: &data_structures::FxHashSet<String>,
+    structs: &data_structures::FxHashSet<String>,
   ) -> Result<CType, String> {
     use crate::ty::TypeExpr;
     let named = match ty {
@@ -561,23 +614,54 @@ impl CType {
       }
       _ => None,
     };
-    // `Ptr<T>`: of a number, or of a `type`.
-    let pointer = |args: &[TypeExpr]| -> Result<(), String> {
-      match args {
-        [t] => match single(t) {
-          Some(name) if types.contains(&name) => Ok(()),
-          Some(name) => number(&name).map(|_| ()).map_err(|_| {
-            "a `Ptr` is to a number type or to a `type` of an `extern` block".to_string()
-          }),
-          None => {
-            Err("a `Ptr` is to a number type or to a `type` of an `extern` block".to_string())
+    // `Ptr<T>`: of a number, a `type` or `struct`, or another `Ptr` (perhaps NULL).
+    fn pointer(
+      args: &[TypeExpr],
+      types: &data_structures::FxHashSet<String>,
+      structs: &data_structures::FxHashSet<String>,
+    ) -> Result<(), String> {
+      let to = "a `Ptr` is to a number type, a `type` or `struct` of an `extern` block, or a `Ptr`";
+      let [t] = args else {
+        return Err("a `Ptr` has one type: what it points to (`Ptr<u8>`)".to_string());
+      };
+      let TypeExpr::Named { path, args, .. } = t else {
+        return Err(to.to_string());
+      };
+      match (path.as_slice(), args.as_slice()) {
+        ([name], []) if types.contains(name) || structs.contains(name) => Ok(()),
+        ([name], []) => match ast::num::NumTy::from_name(name) {
+          Some(ast::num::NumTy::Any | ast::num::NumTy::F16 | ast::num::NumTy::BF16) | None => {
+            Err(to.to_string())
           }
+          Some(_) => Ok(()),
         },
-        _ => Err("a `Ptr` has one type: what it points to (`Ptr<u8>`)".to_string()),
+        ([name], inner) if name == "Ptr" => pointer(inner, types, structs),
+        ([name], [TypeExpr::Named { path, args, .. }])
+          if name == "Option" && path.len() == 1 && path[0] == "Ptr" =>
+        {
+          pointer(args, types, structs)
+        }
+        _ => Err(to.to_string()),
       }
-    };
+    }
+    let pointer = |args: &[TypeExpr]| pointer(args, types, structs);
     match named {
       Some((name, [])) if types.contains(name) => Ok(CType::Handle),
+      Some((name, [])) if structs.contains(name) => Ok(CType::Struct),
+      Some(("Buffer", [t])) if going_in => match single(t) {
+        Some(name) if structs.contains(&name) => Ok(CType::Buffer),
+        Some(name) => number(&name).map(|_| CType::Buffer).map_err(|why| {
+          format!(
+            "a `Buffer` is of numbers or of a `struct` of an `extern` block: {}",
+            why
+          )
+        }),
+        None => not("a `Buffer` is of numbers or of a `struct` of an `extern` block"),
+      },
+      Some(("Buffer", _)) if going_in => {
+        not("a `Buffer` has one type: what it holds (`Buffer<u8>`)")
+      }
+      Some(("Buffer", _)) => not("a `Buffer` is the program's: C doesn't give one"),
       Some(("Ptr", args)) => pointer(args).map(|_| CType::Ptr),
       Some(("Option", [inner])) if single(inner).is_some_and(|n| types.contains(&n)) => {
         Ok(CType::OptionalHandle)

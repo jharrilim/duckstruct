@@ -371,6 +371,17 @@ impl Printer<'_> {
       AwaitExpression if matches!(parts(node).first(), Some(SyntaxElement::Node(_))) => {
         self.chain(node)
       }
+      // A C struct's array, with its length: `[u8; 16]`.
+      ArrayType
+        if parts(node)
+          .iter()
+          .any(|p| p.kind() == SyntaxKind::Semicolon) =>
+      {
+        concat(parts(node).iter().map(|p| match p.kind() {
+          SyntaxKind::Semicolon => text("; "),
+          _ => self.part(p),
+        }))
+      }
       ParenExpression | ParenType | ArrayType => self.bracketed(&parts(node)),
       UnionType => self.union(node),
       InterpolatedString => self.as_written(node),

@@ -126,6 +126,12 @@ pub struct LlvmGenerator<'tycheck> {
   boxes: RefCell<Vec<(String, Option<Option<Kind>>)>>,
   /// The structs that hold themselves through their fields, worked out once.
   holders: RefCell<Option<std::collections::HashSet<String>>>,
+  /// The prelude's `Ptr<T>`s, a shape for each `T`, with the kind of what each is to
+  /// (`None` when that can't be told): what a body given one reads and writes there.
+  pointers: RefCell<HashMap<usize, Option<Kind>>>,
+  /// The C structs a `Ptr`'s kind is being worked out for, innermost last: a `Ptr` to one
+  /// of them again (a struct holding a `Ptr` to its own kind) is that `Ptr`.
+  pointing: RefCell<Vec<String>>,
   /// Each kind's code, for names (see `names`).
   codes: RefCell<names::Codes<Kind>>,
   /// What tells each function body apart from others of its name (see `site_label`).
@@ -172,6 +178,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       boxing: RefCell::new(Vec::new()),
       boxes: RefCell::new(Vec::new()),
       holders: RefCell::new(None),
+      pointers: RefCell::new(HashMap::new()),
+      pointing: RefCell::new(Vec::new()),
       codes: RefCell::new(names::Codes::default()),
       site_labels: RefCell::new(names::Codes::default()),
       functions_by_body: std::cell::OnceCell::new(),

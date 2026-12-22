@@ -31,6 +31,8 @@ pub(super) const FUNCTIONS: &[&str] = &[
   "ds_ffi_pass",
   "ds_ffi_text_n",
   "ds_ffi_bytes_n",
+  "ds_ffi_zeroed",
+  "ds_ffi_address",
   "ds_ffi_taken",
   "ds_ffi_handle_put",
   "ds_ffi_handle_get",
@@ -72,7 +74,9 @@ fn c_type<'ctx>(c: &Net<'_, 'ctx>, t: CType) -> Result<BasicTypeEnum<'ctx>, Stri
     | CType::Ptr
     | CType::OptionalPtr
     | CType::MadeText
-    | CType::MadeBytes => c.ptr_t().into(),
+    | CType::MadeBytes
+    | CType::Struct
+    | CType::Buffer => c.ptr_t().into(),
     CType::HandleId => ctx.i64_type().into(),
     CType::Nothing => return Err("LLVM backend: nothing can't be given to C".to_string()),
   })
@@ -150,7 +154,7 @@ pub(crate) fn call<'ctx>(
     .map(|(v, t, slot)| match t {
       _ if *slot => Ok(e(b.build_int_to_ptr(v.into_int_value(), c.ptr_t(), "slot"))?.into()),
       CType::Array(_) => Ok(e(b.build_extract_value(v.into_struct_value(), 0, "elements"))?.into()),
-      CType::Handle | CType::OptionalHandle | CType::Ptr | CType::OptionalPtr => {
+      CType::Handle | CType::OptionalHandle | CType::Ptr | CType::OptionalPtr | CType::Struct => {
         Ok(e(b.build_int_to_ptr(v.into_int_value(), c.ptr_t(), "address"))?.into())
       }
       _ => Ok((*v).into()),
@@ -237,4 +241,137 @@ pub(crate) fn text<'ctx>(
   let p = e(b.build_int_to_ptr(address.into_int_value(), ptr_t, "text"))?;
   c.call(b, text, &[p.into()])?
     .ok_or_else(|| format!("{} gave no value", TEXT))
+}
+
+/// The size of a number of type `t` in C.
+pub(crate) fn number_size(t: NumTy) -> u64 {
+  match t {
+    NumTy::I8 | NumTy::U8 => 1,
+    NumTy::I16 | NumTy::U16 | NumTy::F16 | NumTy::BF16 => 2,
+    NumTy::I32 | NumTy::U32 | NumTy::F32 => 4,
+    _ => 8,
+  }
+}
+
+/// Memory of `size` bytes aligned to `align`, made once at the function's start and set to
+/// zero here: its address, as an `i64`.
+pub(crate) fn memory<'ctx>(
+  c: &Net<'_, 'ctx>,
+  b: &Builder<'ctx>,
+  size: u64,
+  align: u64,
+) -> Result<BasicValueEnum<'ctx>, String> {
+  let i8_t = c.context.i8_type();
+  let ty = i8_t.array_type(size.max(1) as u32);
+  let here = b
+    .get_insert_block()
+    .ok_or("LLVM backend: C memory outside a block")?;
+  let entry = here
+    .get_parent()
+    .and_then(|f| f.get_first_basic_block())
+    .ok_or("LLVM backend: C memory outside a function")?;
+  let at_start = c.context.create_builder();
+  match entry.get_first_instruction() {
+    Some(first) => at_start.position_before(&first),
+    None => at_start.position_at_end(entry),
+  }
+  let memory = e(at_start.build_alloca(ty, "c_memory"))?;
+  if let Some(instruction) = memory.as_instruction() {
+    instruction
+      .set_alignment(align.max(1) as u32)
+      .map_err(|e| e.to_string())?;
+  }
+  e(b.build_memset(
+    memory,
+    align.max(1) as u32,
+    i8_t.const_zero(),
+    c.context.i64_type().const_int(size.max(1), false),
+  ))?;
+  Ok(e(b.build_ptr_to_int(memory, c.context.i64_type(), "c_address"))?.into())
+}
+
+/// The address `offset` bytes past `address` (both `i64`s).
+pub(crate) fn at<'ctx>(
+  c: &Net<'_, 'ctx>,
+  b: &Builder<'ctx>,
+  address: BasicValueEnum<'ctx>,
+  offset: u64,
+) -> Result<BasicValueEnum<'ctx>, String> {
+  if offset == 0 {
+    return Ok(address);
+  }
+  let i64_t = c.context.i64_type();
+  Ok(
+    e(b.build_int_add(
+      address.into_int_value(),
+      i64_t.const_int(offset, false),
+      "c_field",
+    ))?
+    .into(),
+  )
+}
+
+/// `v`, of `t` as C has it, stored at `address` (an `i64`): a `bool` as a byte, an address
+/// (an `i64`) as a pointer.
+pub(crate) fn store<'ctx>(
+  c: &Net<'_, 'ctx>,
+  b: &Builder<'ctx>,
+  address: BasicValueEnum<'ctx>,
+  t: CType,
+  v: BasicValueEnum<'ctx>,
+) -> Result<(), String> {
+  let p = e(b.build_int_to_ptr(address.into_int_value(), c.ptr_t(), "c_at"))?;
+  let v: BasicValueEnum<'ctx> = match t {
+    CType::Bool => {
+      e(b.build_int_z_extend(v.into_int_value(), c.context.i8_type(), "c_bool"))?.into()
+    }
+    CType::Ptr | CType::OptionalPtr => {
+      e(b.build_int_to_ptr(v.into_int_value(), c.ptr_t(), "c_pointer"))?.into()
+    }
+    _ => v,
+  };
+  e(b.build_store(p, v)).map(|_| ())
+}
+
+/// The `n` numbers of `t` at `address` (an `i64`), copied into a new array.
+pub(crate) fn array_out<'ctx>(
+  c: &Net<'_, 'ctx>,
+  b: &Builder<'ctx>,
+  address: BasicValueEnum<'ctx>,
+  t: NumTy,
+  n: u64,
+) -> Result<BasicValueEnum<'ctx>, String> {
+  let i64_t = c.context.i64_type();
+  let alloc = c
+    .module
+    .get_function(super::runtime::ALLOC_RC)
+    .ok_or("LLVM module is missing the runtime's ds_alloc_rc")?;
+  let bytes = i64_t.const_int(n * number_size(t), false);
+  let count = i64_t.const_int(n, false);
+  let data = c
+    .call(b, alloc, &[bytes.into(), count.into(), count.into()])?
+    .ok_or("ds_alloc_rc gave no value")?
+    .into_pointer_value();
+  let from = e(b.build_int_to_ptr(address.into_int_value(), c.ptr_t(), "c_array"))?;
+  e(b.build_memcpy(data, 1, from, 1, bytes))?;
+  let ty = super::array::array_type(c.context);
+  let v = e(b.build_insert_value(ty.get_undef(), data, 0, "arr"))?;
+  let v = e(b.build_insert_value(v, count, 1, "arr"))?;
+  Ok(v.into_struct_value().into())
+}
+
+/// The elements of `array`, numbers of `t`, copied to `address` (an `i64`).
+pub(crate) fn array_in<'ctx>(
+  c: &Net<'_, 'ctx>,
+  b: &Builder<'ctx>,
+  address: BasicValueEnum<'ctx>,
+  t: NumTy,
+  array: BasicValueEnum<'ctx>,
+) -> Result<(), String> {
+  let (data, len) = super::array::array_parts(b, array.into_struct_value())?;
+  let size = c.context.i64_type().const_int(number_size(t), false);
+  let bytes = e(b.build_int_mul(len, size, "c_array_bytes"))?;
+  let to = e(b.build_int_to_ptr(address.into_int_value(), c.ptr_t(), "c_array"))?;
+  e(b.build_memcpy(to, 1, data, 1, bytes))?;
+  Ok(())
 }

@@ -592,6 +592,12 @@ fn type_atom(p: &mut Parser) -> Option<CompletedMarker> {
       let m = p.start();
       p.bump();
       type_expr(p);
+      // `[u8; 16]`: a fixed length, for a field of a C struct.
+      if p.at(TokenKind::Semicolon) {
+        p.bump();
+        p.expect(TokenKind::Number);
+        p.bump();
+      }
       if p.at(TokenKind::RightBracket) {
         p.bump();
       } else {
@@ -1115,7 +1121,8 @@ fn list_pattern(
 }
 
 /// `extern "c" { ... }`, or `extern "c" from "library" { ... }`: foreign functions, one a
-/// line (or `;` between them), each `f name(params): Type`, perhaps `= "symbol"`.
+/// line (or `;` between them), each `f name(params): Type`, perhaps `= "symbol"`; `type
+/// Name`s; and `struct`s C lays out.
 pub(super) fn extern_block(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
   p.bump();
@@ -1141,6 +1148,12 @@ pub(super) fn extern_block(p: &mut Parser) -> CompletedMarker {
       }
       Some(TokenKind::Function) => {
         extern_function(p);
+        if p.at(TokenKind::Semicolon) {
+          p.bump();
+        }
+      }
+      Some(TokenKind::Struct) => {
+        struct_definition(p);
         if p.at(TokenKind::Semicolon) {
           p.bump();
         }

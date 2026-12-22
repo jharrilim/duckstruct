@@ -98,7 +98,7 @@ impl TyCheck {
       // Closing is there for what it does.
       TypedExpr::Closing { .. } => false,
       // What C does isn't known.
-      TypedExpr::Foreign { .. } => false,
+      TypedExpr::Foreign { .. } | TypedExpr::CMemory { .. } => false,
       TypedExpr::DynamicMethodCall {
         receiver,
         method,

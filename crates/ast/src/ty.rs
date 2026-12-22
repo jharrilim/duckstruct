@@ -164,6 +164,20 @@ impl ArrayType {
   pub fn element(&self) -> Option<TypeExpr> {
     self.0.children().find_map(TypeExpr::cast)
   }
+
+  /// Its fixed length (`[u8; 16]`), and where, if it has one.
+  pub fn length(&self) -> Option<(String, TextRange)> {
+    self
+      .0
+      .children_with_tokens()
+      .filter_map(|t| t.into_token())
+      .find(|t| t.kind() == SyntaxKind::Number)
+      .map(|t| (t.text().to_string(), t.text_range()))
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
 }
 
 #[derive(Debug, Clone)]

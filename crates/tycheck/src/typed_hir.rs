@@ -305,6 +305,14 @@ pub enum TypedExpr {
     body: TypedDatabaseIdx,
     ty: Ty,
   },
+  /// Memory laid out as C lays it out, under the prelude's `Ptr` and `Buffer`
+  /// (docs/design/ffi.md, phase 2): `elem` is the type of what's there.
+  CMemory {
+    op: CMemoryOp,
+    args: Vec<TypedDatabaseIdx>,
+    elem: Ty,
+    ty: Ty,
+  },
   /// Struct name in scope; construct values with `Name { }`, not `Name(...)`.
   StructConstructor {
     name: Name,
@@ -479,6 +487,7 @@ impl TypedExpr {
       }
       Self::Closing { body, close, .. } => vec![*body, *close],
       Self::Foreign { args, .. } => args.iter().filter_map(|a| a.value).collect(),
+      Self::CMemory { args, .. } => args.clone(),
       Self::ArrayElement { array, .. }
       | Self::ArrayElementFromEnd { array, .. }
       | Self::ArrayRest { array, .. } => vec![*array],
@@ -522,6 +531,7 @@ impl TypedExpr {
       | Self::Closing { ty, .. }
       | Self::Foreign { ty, .. }
       | Self::Unsafe { ty, .. }
+      | Self::CMemory { ty, .. }
       | Self::Is { ty, .. }
       | Self::Cast { ty, .. }
       | Self::Match { ty, .. }
@@ -599,7 +609,7 @@ impl TypedExpr {
       Self::ObjectFieldAccess { ty, .. } => ty,
       Self::DynamicMethodCall { ty, .. } => ty,
       Self::For { ty, .. } | Self::While { ty, .. } | Self::Closing { ty, .. } => ty,
-      Self::Foreign { ty, .. } | Self::Unsafe { ty, .. } => ty,
+      Self::Foreign { ty, .. } | Self::Unsafe { ty, .. } | Self::CMemory { ty, .. } => ty,
       Self::ArrayElement { ty, .. } => ty,
       Self::Index { ty, .. } | Self::Range { ty, .. } | Self::Interpolated { ty, .. } => ty,
       Self::ArrayRest { ty, .. } => ty,
@@ -642,4 +652,22 @@ pub struct ForeignArg {
   pub type_name: String,
   /// Its type: for an `out`, what comes back.
   pub ty: Ty,
+}
+
+/// What a [`TypedExpr::CMemory`] does, with the address of a `Ptr` (its first argument)
+/// or a value (`Size`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CMemoryOp {
+  /// `__c_read(p)`: the value at `p`, copied.
+  Read,
+  /// `__c_write(p, value)`: `value` written at `p`.
+  Write,
+  /// `__c_offset(p, n)`: `n` values further on.
+  Offset,
+  /// `__c_size(value)`: how many bytes C takes for a value of its type.
+  Size,
+  /// `__c_buffer(value, count)`: a `Buffer` of `count` values of `value`'s type, each 0.
+  Buffer,
+  /// `__c_start(buffer)`: a `Ptr` to a `Buffer`'s first value.
+  Start,
 }

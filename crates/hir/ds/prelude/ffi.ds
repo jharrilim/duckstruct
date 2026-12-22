@@ -1,4 +1,3 @@
-
 // An address C gave, never 0 (docs/design/ffi.md): only C gives one, and only code in an
 // `unsafe` block reads through it.
 pub opaque struct Ptr<T> { address: u64 }
@@ -14,4 +13,35 @@ impl Ptr {
     if length < 0 { unsafe { __ptr_text(self.address) } } else { unsafe { __ptr_text_of(self.address, length) } }
   // The `length` bytes there, copied (none for a length below 0).
   f bytes(self, length: i64): bytes = unsafe { __ptr_bytes(self.address, length) }
+  // The value there, copied, as C lays it out.
+  f read(self) = __c_read(self)
+  // `value` written there, as C lays it out.
+  f write(self, value) = __c_write(self, value)
+  // The address `n` values further on (back, for `n` below 0).
+  f offset(self, n: i64) = __c_offset(self, n)
+}
+
+// Memory of the program's own, `count` values laid out as C lays them out, for C to
+// fill: given to C, it's a pointer to the first. It's shared, not copied, so what C
+// writes is there for every copy, and it's freed when the last one goes.
+pub opaque struct Buffer<T> { data: bytes, count: i64, first: Ptr<T> }
+impl Buffer {
+  // `count` copies of `value` (none, for a count below 0).
+  f filled(value, count: i64) = {
+    let buffer = __c_buffer(value, count)
+    for i in 0i64..buffer.count { unsafe { buffer.first.offset(i).write(value) } }
+    buffer
+  }
+  f length(self): i64 = self.count
+  // The value at `i`, copied, or `None` past the end.
+  f get(self, i: i64) =
+    if i < 0 || i >= self.count { Option::None } else { Option::Some { value: unsafe { self.first.offset(i).read() } } }
+  // Whether `i` is in it, and `value` written there if it is.
+  f set(self, i: i64, value): boolean =
+    if i < 0 || i >= self.count { false } else { unsafe { self.first.offset(i).write(value) }; true }
+  // Each value, copied.
+  f to_array(self) =
+    for i in 0i64..self.count |[]| |out| out.push(unsafe { self.first.offset(i).read() })
+  // The bytes it holds, copied.
+  f to_bytes(self): bytes = unsafe { __ptr_bytes(self.first.address, self.data.length() as i64) }
 }

@@ -82,7 +82,9 @@ pub fn qualified(module: &str, name: &str) -> String {
 /// An item's own name, without the module a linked program qualifies it with:
 /// `lib/shapes/square` is `square`. Any other name is itself.
 pub fn own_name(name: &str) -> &str {
-  name.rsplit('/').next().unwrap_or(name)
+  let own = name.rsplit('/').next().unwrap_or(name);
+  // The native backend names a `Ptr`'s layout for what it's to as well (`Ptr<i32>`).
+  own.split('<').next().unwrap_or(own)
 }
 
 /// What the built-in `Map` is called where a program's own `Map` mustn't be meant: in its

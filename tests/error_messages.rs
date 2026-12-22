@@ -593,6 +593,35 @@ const MISTAKES: &[(&str, &str)] = &[
     "C function given the wrong type",
     "extern \"c\" {\n  f strlen(s: string): u64\n}\nprint(strlen(5))",
   ),
+  // C structs and memory (docs/design/ffi.md, phase 2).
+  (
+    "a C struct given by value",
+    "extern \"c\" {\n  struct Div { quot: i32, rem: i32 }\n  f div(a: i32, b: i32): Div\n}",
+  ),
+  (
+    "a string field in a C struct",
+    "extern \"c\" {\n  struct Person { age: i32, name: string }\n}",
+  ),
+  (
+    "an array field without a length in a C struct",
+    "extern \"c\" {\n  struct Row { values: [i32] }\n}",
+  ),
+  (
+    "an array's length outside a C struct",
+    "let a: [u8; 4] = [1, 2, 3, 4]",
+  ),
+  (
+    "reading through a `Ptr` outside `unsafe`",
+    "extern \"c\" {\n  f calloc(count: u64, size: u64): Ptr<i32>\n}\nlet p = calloc(1, 4)\nprint(p.read())",
+  ),
+  (
+    "reading through a `Ptr` to a `type`",
+    "extern \"c\" {\n  type CFile\n  f tmpfile(): Ptr<CFile>\n}\nlet file = tmpfile()\nprint(unsafe { file.read() })",
+  ),
+  (
+    "a `Buffer` C gives",
+    "extern \"c\" {\n  f make(): Buffer<u8>\n}",
+  ),
 ];
 
 fn render(code: &str) -> String {

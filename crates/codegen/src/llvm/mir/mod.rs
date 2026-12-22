@@ -991,6 +991,24 @@ pub(crate) enum Op {
   ForeignLoad(Var, hir::CType),
   /// The same 64 bits as another kind: an address (`Int`) as a `u64`, or back.
   SameBits(Var),
+  /// Memory of the function's own for a value C lays out, `size` bytes aligned to `align`,
+  /// set to zero here: its address, an `Int`. A struct given to C, or one C fills.
+  CMemory {
+    size: u64,
+    align: u64,
+  },
+  /// What's `offset` bytes past the address `address` (an `Int`), as C has it: a number of
+  /// its kind, a `bool`, or an address (`CType::Ptr`) as an `Int`.
+  CLoad(Var, u64, hir::CType),
+  /// `value` stored `offset` bytes past `address`, as C has it (as `CLoad` reads it).
+  CStore(Var, u64, hir::CType, Var),
+  /// The `n` numbers of a C struct's array `offset` bytes past `address`, as a new array.
+  CArrayOut(Var, u64, tycheck::typed_hir::NumTy, u64),
+  /// The elements of `array` copied `offset` bytes past `address`: no more than fit there,
+  /// which is checked before.
+  CArrayIn(Var, u64, tycheck::typed_hir::NumTy, Var),
+  /// `address + index * size`: the address `index` (an `i64`) values of `size` bytes on.
+  COffset(Var, Var, u64),
   /// The NUL-terminated text at an address C gave (an integer, not 0), copied into a new
   /// string; a null string when it isn't UTF-8 (`llvm::ffi`).
   ForeignText(Var),
@@ -1122,6 +1140,7 @@ impl Op {
     match self {
       Op::Number(_)
       | Op::ForeignSlot(_)
+      | Op::CMemory { .. }
       | Op::NumConst(_)
       | Op::Bool(_)
       | Op::Str(_)
@@ -1162,6 +1181,8 @@ impl Op {
       | Op::ReadFileAsync(v)
       | Op::ForeignText(v)
       | Op::ForeignLoad(v, _)
+      | Op::CLoad(v, _, _)
+      | Op::CArrayOut(v, _, _, _)
       | Op::SameBits(v)
       | Op::IsNull(v)
       | Op::FileErrorKind { path: v, .. } => vec![*v],
@@ -1174,6 +1195,9 @@ impl Op {
       | Op::WriteFile(a, b)
       | Op::WriteFileAsync(a, b)
       | Op::IntAdd(a, b)
+      | Op::CStore(a, _, _, b)
+      | Op::CArrayIn(a, _, _, b)
+      | Op::COffset(a, b, _)
       | Op::IntSub(a, b)
       | Op::IntLt(a, b)
       | Op::IntEq(a, b)
