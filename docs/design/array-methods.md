@@ -83,7 +83,9 @@ freed but by the code that already does it.
 - **JavaScript:** an array of positions, with `Array.prototype.sort` and a comparison
   ending in the positions themselves, so equal keys keep their order.
 - **LLVM:** `Op::ArrayOrder`, a merge sort of the elements with their positions in a small C
-  file, `sort.c`, linked only into programs that sort, as `map.c` is.
+  file, `sort.c`, linked only into programs that sort, as `map.c` is. **Fixed after:** integers
+  were compared as `f64`s, here and in the checker, so an `i64` or a `u64` beyond 2^53 could be
+  out of order; now they're compared as integers (`ds_sort_integers`, `Num::compare`).
 - **The checker** works out `__order` for keys it knows, up to a limit, as for `repeat`.
 
 `slice`, `reverse` and `contains` are only duckstruct.

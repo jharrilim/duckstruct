@@ -1,0 +1,76 @@
+// Sorting integers by their exact values: beyond 2^53 an `f64` doesn't hold every one, so
+// comparing them as `f64`s would make neighbours equal. With values known while compiling,
+// and with ones made as the program runs.
+struct Input { zero: i32 }
+let zero = match Input::decode("{\"zero\": 0}") { Result::Ok { value } => value.zero, Result::Err { error } => 1 }
+
+print("known while compiling")
+print([9007199254740993i64, 9007199254740992i64].sort())
+print([9007199254740992u64, 9007199254740993u64].sort(descending=true))
+print([-9007199254740992i64, -9007199254740993i64].sort())
+print([18446744073709551615u64, 0u64, 18446744073709551614u64].sort())
+print([(9007199254740993i64, "a"), (9007199254740992i64, "b")].sort_by(f(p) = p))
+
+let signed = for x in [
+  9007199254740993i64, 9007199254740992i64, 9223372036854775807i64, -9007199254740993i64, 0i64, -1i64,
+  -9223372036854775807i64 - 1i64, 9007199254740994i64, 9223372036854775806i64, -9007199254740992i64,
+  -9223372036854775807i64, 1i64,
+] { x + zero as i64 }
+let unsigned = for x in [
+  9007199254740993u64, 18446744073709551615u64, 9007199254740992u64, 0u64, 9223372036854775808u64,
+  18446744073709551614u64, 9223372036854775807u64, 1u64, 9007199254740994u64,
+] { x + zero as u64 }
+
+print("i64")
+for x in signed.sort() { print(x) }
+print(signed.sort(descending=true) == signed.sort().reverse())
+print("u64")
+for x in unsigned.sort() { print(x) }
+print(unsigned.sort(descending=true) == unsigned.sort().reverse())
+
+print("sort_by, min_by and max_by")
+struct Row { id: i64, size: u64, name: string }
+let rows = [
+  Row { id: signed[0], size: unsigned[1], name: "a" },
+  Row { id: signed[1], size: unsigned[5], name: "b" },
+  Row { id: signed[0], size: unsigned[5], name: "c" },
+  Row { id: signed[1], size: unsigned[1], name: "d" },
+  Row { id: signed[7], size: unsigned[5], name: "e" },
+]
+f names(rs: [Row]) = (for r in rs { r.name }).join(" ")
+f name(r: Option<Row>) = match r { Option::Some { value } => value.name, Option::None => "none" }
+print(names(rows.sort_by(f(r) = r.id)))
+print(names(rows.sort_by(f(r) = r.id, descending=true)))
+print(names(rows.sort_by(f(r) = r.size)))
+print(names(rows.sort_by(f(r) = r.size, descending=true)))
+print(name(rows.min_by(f(r) = r.id)) + name(rows.max_by(f(r) = r.id)))
+print(name(rows.min_by(f(r) = r.size)) + name(rows.max_by(f(r) = r.size)))
+
+print("keys of more than one part")
+print(names(rows.sort_by(f(r) = (r.id, r.size))))
+print(names(rows.sort_by(f(r) = (r.size, r.id), descending=true)))
+print(names(rows.sort_by(f(r) = (r.size, r.name), descending=true)))
+print(names(rows.sort_by(f(r) = [r.id, 0i64 - r.id])))
+print(name(rows.min_by(f(r) = (r.id, r.size))) + name(rows.max_by(f(r) = (r.id, r.size))))
+let lists = [[signed[0]], [signed[1], signed[2]], [], [signed[1]], [signed[1], signed[8]], [signed[1], signed[6]]]
+for l in lists.sort() { print(l) }
+print(lists.sort(descending=true) == lists.sort().reverse())
+
+// The narrower types, at their limits.
+print("narrower")
+print((for x in [127i8, -128i8, 0i8, -1i8] { x + zero as i8 }).sort())
+print((for x in [32767i16, -32768i16, 0i16, -1i16] { x + zero as i16 }).sort(descending=true))
+print((for x in [2147483647, -2147483647 - 1, 0, -1] { x + zero }).sort())
+print((for x in [127u8, 255u8, 0u8, 128u8] { x + zero as u8 }).sort())
+print((for x in [32768u16, 65535u16, 0u16, 32767u16] { x + zero as u16 }).sort(descending=true))
+print((for x in [2147483648u32, 4294967295u32, 0u32, 2147483647u32] { x + zero as u32 }).sort())
+print((for x in [2.5f32, -1.5f32, 0.5f32] { x + zero as f32 }).sort())
+
+// Enough of them that runs are merged, with many the same: in order, and stable.
+print("many")
+struct Item { key: i64, at: i32 }
+let items = for i in 0..200 { Item { key: signed[0] + ((i * 37 + zero) % 11) as i64, at: i } }
+let up = items.sort_by(f(x) = x.key)
+let down = items.sort_by(f(x) = x.key, descending=true)
+print(for i in 1..200 |true| |ok| ok && (up[i - 1].key < up[i].key || (up[i - 1].key == up[i].key && up[i - 1].at < up[i].at)))
+print(for i in 1..200 |true| |ok| ok && (down[i - 1].key > down[i].key || (down[i - 1].key == down[i].key && down[i - 1].at < down[i].at)))
