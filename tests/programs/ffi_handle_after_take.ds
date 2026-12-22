@@ -1,0 +1,20 @@
+// skip-js: C functions need a native build
+// A handle given to C after a `take` took it stops the program, naming both functions.
+extern "c" {
+  type CFile
+  f tmpfile(): CFile
+  f fputs(text: string, file: CFile): i32
+  f fclose(file: take CFile): i32
+}
+struct Input { text: string }
+let input = match Input::decode("{\"text\": \"late\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { text: "" },
+}
+let file = tmpfile()
+let copy = file
+fputs(input.text, file)
+fclose(file)
+print(copy.taken())
+fputs(input.text, copy)
+print("after")

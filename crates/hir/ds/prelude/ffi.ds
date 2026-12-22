@@ -1,0 +1,17 @@
+
+// An address C gave, never 0 (docs/design/ffi.md): only C gives one, and only code in an
+// `unsafe` block reads through it.
+pub opaque struct Ptr<T> { address: u64 }
+extern "c" {
+  f __ptr_text(address: u64): string = "ds_ffi_pass"
+  f __ptr_text_of(address: u64, length: i64): string = "ds_ffi_text_n"
+  f __ptr_bytes(address: u64, length: i64): bytes = "ds_ffi_bytes_n"
+}
+impl Ptr {
+  // The text there, copied: up to the first NUL, or the `length` bytes there. Text that
+  // isn't UTF-8 stops the program.
+  f text(self, length: i64 = -1): string =
+    if length < 0 { unsafe { __ptr_text(self.address) } } else { unsafe { __ptr_text_of(self.address, length) } }
+  // The `length` bytes there, copied (none for a length below 0).
+  f bytes(self, length: i64): bytes = unsafe { __ptr_bytes(self.address, length) }
+}

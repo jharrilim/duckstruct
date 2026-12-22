@@ -75,6 +75,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "ProcessError",
   "WebSocketError",
   "Pair",
+  "Ptr",
 ];
 
 /// The prelude's types (and its one trait without impls for built-in types) that a
@@ -310,6 +311,10 @@ pub const WEBSOCKET_PRELUDE: &str = include_str!("../ds/prelude/websocket.ds");
 /// which `http` and `mime` give too (each declares it the same, so it's this one).
 pub const URL_PRELUDE: &str = include_str!("../ds/prelude/url.ds");
 
+/// The part of the prelude for programs with an `extern` block: `Ptr`
+/// (docs/design/ffi.md). It's added as if they used a module named `extern`.
+pub const FFI_PRELUDE: &str = include_str!("../ds/prelude/ffi.ds");
+
 /// The parts of the prelude a standard library module adds to the programs that use it
 /// (and to the module itself): each module's name, and its part.
 pub const MODULE_PRELUDES: &[(&str, &str)] = &[
@@ -320,6 +325,7 @@ pub const MODULE_PRELUDES: &[(&str, &str)] = &[
   ("os", OS_PRELUDE),
   ("websocket", WEBSOCKET_PRELUDE),
   ("url", URL_PRELUDE),
+  ("extern", FFI_PRELUDE),
 ];
 
 #[cfg(test)]

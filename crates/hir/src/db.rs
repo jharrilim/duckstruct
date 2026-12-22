@@ -1,8 +1,8 @@
 use crate::ty::{StructField, TypeExpr};
 use crate::{
   expr::{
-    BinaryOp, BreakProblem, CType, CaseStep, Expr, Guard, GuardProblem, PatternProblem,
-    PatternStep, Piece, UnaryOp,
+    BinaryOp, BreakProblem, CType, CaseStep, Expr, ForeignMode, ForeignParam, Guard, GuardProblem,
+    PatternProblem, PatternStep, Piece, UnaryOp,
   },
   pat::Pat,
   stmt::{ImplMethod, Stmt, TraitMethodSig},
@@ -69,6 +69,20 @@ pub struct Database {
   misplaced_uses: Vec<TextRange>,
   /// What's wrong with `extern` blocks (docs/design/ffi.md), for the checker to report.
   foreign_problems: Vec<ForeignProblem>,
+  /// The `type`s of the `extern` blocks of the file being lowered.
+  foreign_types: data_structures::FxHashSet<String>,
+  /// It has an `extern` block: the prelude's part for them (`Ptr`) is added.
+  pub(crate) has_extern: bool,
+  /// The prelude is being lowered: its `extern` block may use the runtime's functions.
+  lowering_prelude: bool,
+  /// The calls written inside an `unsafe` block, which may read raw memory.
+  in_unsafe: data_structures::FxHashSet<DatabaseIdx>,
+  /// How many `unsafe` blocks the expression being lowered is in.
+  unsafe_depth: usize,
+  /// How many calls that look like reads of raw memory (`p.text()`) are in them so far.
+  raw_reads: usize,
+  /// The word `unsafe` of each block with no such call in it.
+  needless_unsafe: Vec<TextRange>,
   /// What's wrong in byte literals (a bad escape, a `${`), which the checker reports.
   byte_problems: Vec<ast::expr::ByteProblem>,
   /// What's wrong in strings' text (an escape a string doesn't have), which the checker
@@ -89,8 +103,6 @@ pub struct Database {
   /// Whether the code being lowered is a standard library module's, which may declare
   /// `opaque struct`s.
   pub(crate) standard_library: bool,
-  /// Each `opaque` written where it isn't allowed: outside the standard library.
-  misplaced_opaques: Vec<TextRange>,
   /// The body of each function that gives a default, with what it's the default of.
   default_bodies: data_structures::FxHashMap<DatabaseIdx, DefaultOf>,
   /// The function about to be lowered is a definition (`f g(...)`), whose parameters may
@@ -301,6 +313,8 @@ impl Database {
       "the prelude parses: {:?}",
       parse.errors
     );
+    self.foreign_types.clear();
+    self.lowering_prelude = true;
     let Some(root) = ast::Root::cast(parse.syntax()) else {
       return;
     };
@@ -373,6 +387,7 @@ impl Database {
         self.define(name, stmt);
       }
     }
+    self.lowering_prelude = false;
     self.type_functions = program_type_functions;
     self.resolve_type_functions();
   }
@@ -524,17 +539,22 @@ impl Database {
     &self.num_problems
   }
 
-  /// Each `opaque` written outside the standard library, which alone may declare
-  /// `opaque struct`s.
-  pub fn misplaced_opaques(&self) -> &[TextRange] {
-    &self.misplaced_opaques
-  }
-
-  /// Each `use` written inside a block rather than at a file's top level.
+  /// What's wrong in the `extern` blocks' declarations.
   pub fn foreign_problems(&self) -> &[ForeignProblem] {
     &self.foreign_problems
   }
 
+  /// Whether the call `call` is written inside an `unsafe` block.
+  pub fn is_in_unsafe(&self, call: DatabaseIdx) -> bool {
+    self.in_unsafe.contains(&call)
+  }
+
+  /// The word `unsafe` of each block with nothing in it that reads raw memory.
+  pub fn needless_unsafe(&self) -> &[TextRange] {
+    &self.needless_unsafe
+  }
+
+  /// Each `use` written inside a block rather than at a file's top level.
   pub fn misplaced_uses(&self) -> &[TextRange] {
     &self.misplaced_uses
   }
@@ -1279,18 +1299,7 @@ impl Database {
         Stmt::StructDef {
           name: struct_name.text().to_string(),
           pub_vis: ast.is_pub(),
-          opaque: match ast.opaque() {
-            Some(word) => {
-              if !self.standard_library {
-                let at = word
-                  .first_token()
-                  .map_or(word.text_range(), |t| t.text_range());
-                self.misplaced_opaques.push(at);
-              }
-              true
-            }
-            None => false,
-          },
+          opaque: ast.opaque().is_some(),
           type_params: ast.type_params(),
           fields: ast
             .fields()
@@ -1509,6 +1518,19 @@ impl Database {
         }
         ast::Expr::Function(ast) => self.lower_function(ast),
         ast::Expr::FunctionCall(ast) => self.lower_function_call(ast),
+        ast::Expr::Unsafe(ast) => {
+          let reads = self.raw_reads;
+          self.unsafe_depth += 1;
+          let body = self.lower_expr(ast.body());
+          self.unsafe_depth -= 1;
+          if self.raw_reads == reads && !self.lowering_prelude {
+            self.needless_unsafe.push(ast.word_span());
+          }
+          self.exprs.alloc(Expr::Unsafe {
+            body,
+            span: ast.span(),
+          })
+        }
         ast::Expr::Block(ast) => self.lower_block(ast),
         ast::Expr::Array(ast) => self.lower_array(ast),
         ast::Expr::Tuple(ast) => {
@@ -2087,12 +2109,18 @@ impl Database {
     let func = ast.func();
     match func {
       Some(func) => {
-        let expr = Expr::FunctionCall {
-          func: self.lower_expr(Some(func)),
-          args,
-          ast,
+        let func = self.lower_expr(Some(func));
+        let raw = match &self.exprs[func] {
+          Expr::ObjectFieldAccess { field, .. } => field == "text" || field == "bytes",
+          Expr::VariableRef { var, .. } => var.starts_with("__ptr_"),
+          _ => false,
         };
+        let expr = Expr::FunctionCall { func, args, ast };
         let call = self.exprs.alloc(expr);
+        if self.unsafe_depth > 0 {
+          self.in_unsafe.insert(call);
+          self.raw_reads += usize::from(raw);
+        }
         self.lower_assert(call);
         call
       }
@@ -2154,17 +2182,21 @@ impl Database {
     self.exprs.alloc(expr)
   }
 
-  /// An `extern` block's functions (docs/design/ffi.md), each a function that isn't `pub`
-  /// whose body is the call into C. What can't cross into C is reported, and its function
-  /// left out.
   /// A problem for each C function `root` declares twice, or under the name of a function it
-  /// defines: which of them a call means would otherwise be whichever came last.
+  /// defines: which of them a call means would otherwise be whichever came last. Also the
+  /// `type`s its `extern` blocks declare, which its C functions' types can name.
   pub(crate) fn check_foreign_names(&mut self, root: &ast::Root) {
+    self.foreign_types.clear();
     let mut foreign: data_structures::FxHashSet<String> = Default::default();
     let mut defined: Vec<(String, TextRange)> = Vec::new();
     for stmt in root.stmts() {
       match stmt {
         ast::Stmt::Extern(block) => {
+          for ty in block.types() {
+            if let Some(name) = ty.name() {
+              self.foreign_types.insert(name.text().to_string());
+            }
+          }
           for item in block.functions() {
             let Some(name) = item.function().name() else {
               continue;
@@ -2198,132 +2230,293 @@ impl Database {
     }
   }
 
+  /// An `extern` block (docs/design/ffi.md): each `type` an opaque struct holding a handle's
+  /// number, with `taken()`; each function one that isn't `pub` whose body is the call into
+  /// C. What can't cross into C is reported, and its function left out.
   fn lower_extern(&mut self, block: ast::stmt::ExternBlock) -> Vec<Stmt> {
-    let mut problem = |span, message: String, label: &str| {
-      self.foreign_problems.push(ForeignProblem {
-        span,
-        message,
-        label: label.to_string(),
-      })
-    };
     if let Some((abi, span)) = block.abi() {
       if abi != "c" {
-        problem(
+        self.foreign_problems.push(ForeignProblem {
           span,
-          format!(
+          message: format!(
             "`{}` isn't a calling convention Duckstruct knows: only `\"c\"` is",
             abi
           ),
-          "not `\"c\"`",
-        );
+          label: "not `\"c\"`".to_string(),
+        });
         return Vec::new();
       }
     }
+    self.has_extern = true;
     let library = block.library().map(|(name, _)| name);
     let mut stmts = Vec::new();
+    for ty in block.types() {
+      stmts.extend(self.lower_extern_type(ty));
+    }
     for item in block.functions() {
-      let ast = item.function();
-      let Some(name) = ast.name().map(|n| n.text().to_string()) else {
-        continue;
-      };
-      let params: Vec<String> = ast.params().map(|p| p.text().to_string()).collect();
-      let param_types: Vec<Option<TypeExpr>> = ast
-        .param_types()
-        .into_iter()
-        .map(|t| t.map(|t| TypeExpr::lower(Some(t))))
-        .collect();
-      let ret = ast.return_type().map(|t| TypeExpr::lower(Some(t)));
-      let mut ok = true;
-      let mut args = Vec::new();
-      for (param, ty) in params.iter().zip(&param_types) {
-        match ty {
-          None => {
-            ok = false;
-            self.foreign_problems.push(ForeignProblem {
-              span: item.span(),
-              message: format!(
-                "parameter `{}` of `{}` needs a type, the C one it is",
-                param, name
-              ),
-              label: "a C function's parameters are written with their types".to_string(),
-            });
-          }
-          Some(ty) => match CType::of(ty, true) {
-            Ok(c) => args.push((param.clone(), c)),
-            Err(why) => {
-              ok = false;
-              self.foreign_problems.push(ForeignProblem {
-                span: ty.span().unwrap_or(item.span()),
-                message: format!(
-                  "parameter `{}` of `{}` can't cross into C: {}",
-                  param, name, why
-                ),
-                label: "not a C type".to_string(),
-              });
-            }
-          },
-        }
+      if let Some(stmt) = self.lower_extern_function(item, library.clone()) {
+        stmts.push(stmt);
       }
-      let ret_c = match &ret {
-        None => Some(CType::Nothing),
-        Some(ty) => match CType::of(ty, false) {
-          Ok(c) => Some(c),
-          Err(why) => {
-            self.foreign_problems.push(ForeignProblem {
-              span: ty.span().unwrap_or(item.span()),
-              message: format!("what `{}` gives can't come back from C: {}", name, why),
-              label: "not a C type".to_string(),
-            });
-            None
-          }
-        },
-      };
-      let (true, Some(ret_c)) = (ok, ret_c) else {
-        continue;
-      };
-      let symbol = match item.symbol() {
-        None => name.clone(),
-        Some((symbol, span)) => {
-          let mut chars = symbol.chars();
-          let identifier = chars
-            .next()
-            .is_some_and(|c| c == '_' || c.is_ascii_alphabetic())
-            && chars.all(|c| c == '_' || c.is_ascii_alphanumeric());
-          if !identifier {
-            self.foreign_problems.push(ForeignProblem {
-              span,
-              message: format!("`{}` isn't a C function's name", symbol),
-              label: "a C name is letters, digits and `_`, not starting with a digit".to_string(),
-            });
-            continue;
-          }
-          symbol
-        }
-      };
-      let body = self.exprs.alloc(Expr::Foreign {
-        symbol,
-        library: library.clone(),
-        args,
-        ret: ret_c,
-        span: item.span(),
-      });
-      let value = self.exprs.alloc(Expr::Function {
-        name: Some(name.clone()),
-        type_params: Vec::new(),
-        params,
-        param_types,
-        defaults: Vec::new(),
-        ret,
-        body,
-        ast,
-      });
-      stmts.push(Stmt::FunctionDef {
-        name,
-        value,
-        pub_vis: false,
-      });
     }
     stmts
+  }
+
+  /// `type Name`: `opaque struct Name { handle: u64 }`, the number of a pointer in the
+  /// runtime's table of handles, and `taken()`, whether a `take` has taken it.
+  fn lower_extern_type(&mut self, ty: ast::stmt::ExternType) -> Vec<Stmt> {
+    let Some(name) = ty.name().map(|n| n.text().to_string()) else {
+      return Vec::new();
+    };
+    let span = ty.span();
+    let named = |n: &str| TypeExpr::Named {
+      path: vec![n.to_string()],
+      args: Vec::new(),
+      span,
+    };
+    let blocks = self.own_traits.entry(name.clone()).or_default();
+    *blocks += 1;
+    let trait_name = own_trait(&name, *blocks);
+    let body = self.exprs.alloc(Expr::Foreign {
+      symbol: "ds_ffi_taken".to_string(),
+      library: None,
+      params: vec![ForeignParam {
+        name: "self".to_string(),
+        c: CType::HandleId,
+        mode: ForeignMode::In,
+        ty: named(&name),
+      }],
+      ret: CType::Bool,
+      ret_ty: Some(named("boolean")),
+      span,
+    });
+    let taken = self.exprs.alloc(Expr::Function {
+      name: Some("taken".to_string()),
+      type_params: Vec::new(),
+      params: vec!["self".to_string()],
+      param_types: vec![None],
+      defaults: Vec::new(),
+      ret: Some(named("boolean")),
+      body,
+      ast: ty.as_function(),
+    });
+    vec![
+      Stmt::StructDef {
+        name: name.clone(),
+        pub_vis: false,
+        opaque: true,
+        type_params: Vec::new(),
+        fields: vec![StructField {
+          name: "handle".to_string(),
+          ty: named("u64"),
+          default: None,
+        }],
+      },
+      Stmt::TraitDef {
+        name: trait_name.clone(),
+        methods: vec![TraitMethodSig {
+          name: "taken".to_string(),
+          params: vec!["self".to_string()],
+          param_types: vec![None],
+          defaults: Vec::new(),
+          ret: Some(named("boolean")),
+        }],
+        pub_vis: true,
+      },
+      Stmt::ImplDef {
+        trait_name,
+        for_type: name,
+        methods: vec![ImplMethod {
+          name: "taken".to_string(),
+          value: taken,
+        }],
+      },
+    ]
+  }
+
+  /// `f name(params): Type` in an `extern` block: a function whose body is the call.
+  fn lower_extern_function(
+    &mut self,
+    item: ast::stmt::ExternFunction,
+    library: Option<String>,
+  ) -> Option<Stmt> {
+    let ast = item.function();
+    let name = ast.name().map(|n| n.text().to_string())?;
+    let params: Vec<String> = ast.params().map(|p| p.text().to_string()).collect();
+    let param_types: Vec<Option<TypeExpr>> = ast
+      .param_types()
+      .into_iter()
+      .map(|t| t.map(|t| TypeExpr::lower(Some(t))))
+      .collect();
+    let modes = item.modes();
+    let ret = ast.return_type().map(|t| TypeExpr::lower(Some(t)));
+    let mut ok = true;
+    let mut foreign = Vec::new();
+    let (mut own_params, mut own_types) = (Vec::new(), Vec::new());
+    for (i, (param, ty)) in params.iter().zip(&param_types).enumerate() {
+      let written = modes.get(i).cloned().flatten();
+      let mode = match &written {
+        None => ForeignMode::In,
+        Some((word, _)) if word == "out" => ForeignMode::Out,
+        Some(_) => ForeignMode::Take,
+      };
+      let Some(ty) = ty else {
+        ok = false;
+        self.foreign_problems.push(ForeignProblem {
+          span: item.span(),
+          message: format!(
+            "parameter `{}` of `{}` needs a type, the C one it is",
+            param, name
+          ),
+          label: "a C function's parameters are written with their types".to_string(),
+        });
+        continue;
+      };
+      let c = match CType::of(ty, mode != ForeignMode::Out, &self.foreign_types) {
+        Ok(c) => c,
+        Err(why) => {
+          ok = false;
+          let message = match mode {
+            ForeignMode::Out => format!(
+              "`out` parameter `{}` of `{}` can't come back from C: {}",
+              param, name, why
+            ),
+            _ => format!(
+              "parameter `{}` of `{}` can't cross into C: {}",
+              param, name, why
+            ),
+          };
+          self.foreign_problems.push(ForeignProblem {
+            span: ty.span().unwrap_or(item.span()),
+            message,
+            label: "not a C type".to_string(),
+          });
+          continue;
+        }
+      };
+      let fits = match mode {
+        ForeignMode::In => true,
+        ForeignMode::Take => c == CType::Handle,
+        ForeignMode::Out => matches!(
+          c,
+          CType::Num(_)
+            | CType::Bool
+            | CType::OptionalHandle
+            | CType::OptionalPtr
+            | CType::OptionalText
+        ),
+      };
+      if !fits {
+        ok = false;
+        let span = written.as_ref().map_or(item.span(), |(_, span)| *span);
+        let (message, label) = match mode {
+          ForeignMode::Take => (
+            format!(
+              "`take` on parameter `{}` of `{}`, which isn't a handle",
+              param, name
+            ),
+            "`take` is for a `type` of an `extern` block, which the function frees or closes",
+          ),
+          _ => (
+            format!("parameter `{}` of `{}` can't be an `out`", param, name),
+            "an `out` is a number, a `boolean`, or an `Option` of a `type`, a `Ptr` or a `string`: C can leave it NULL",
+          ),
+        };
+        self.foreign_problems.push(ForeignProblem {
+          span,
+          message,
+          label: label.to_string(),
+        });
+        continue;
+      }
+      if mode != ForeignMode::Out {
+        own_params.push(param.clone());
+        own_types.push(Some(ty.clone()));
+      }
+      foreign.push(ForeignParam {
+        name: param.clone(),
+        c,
+        mode,
+        ty: ty.clone(),
+      });
+    }
+    let symbol = match item.symbol() {
+      None => name.clone(),
+      Some((symbol, span)) => {
+        let mut chars = symbol.chars();
+        let identifier = chars
+          .next()
+          .is_some_and(|c| c == '_' || c.is_ascii_alphabetic())
+          && chars.all(|c| c == '_' || c.is_ascii_alphanumeric());
+        if !identifier {
+          self.foreign_problems.push(ForeignProblem {
+            span,
+            message: format!("`{}` isn't a C function's name", symbol),
+            label: "a C name is letters, digits and `_`, not starting with a digit".to_string(),
+          });
+          return None;
+        }
+        symbol
+      }
+    };
+    // The runtime's own functions are its business: declared differently, one could break
+    // what it keeps.
+    if symbol.starts_with("ds_") && !self.lowering_prelude {
+      self.foreign_problems.push(ForeignProblem {
+        span: item.symbol().map_or(item.span(), |(_, span)| span),
+        message: format!("`{}` is a function of Duckstruct's runtime", symbol),
+        label: "a C name starting `ds_` is the runtime's own".to_string(),
+      });
+      return None;
+    }
+    // A string or bytes the prelude's runtime functions make themselves.
+    let made = match symbol.as_str() {
+      "ds_ffi_text_n" if self.lowering_prelude => Some(CType::MadeText),
+      "ds_ffi_bytes_n" if self.lowering_prelude => Some(CType::MadeBytes),
+      _ => None,
+    };
+    let ret_c = match (&ret, made) {
+      (_, Some(made)) => Some(made),
+      (None, None) => Some(CType::Nothing),
+      (Some(ty), None) => match CType::of(ty, false, &self.foreign_types) {
+        Ok(c) => Some(c),
+        Err(why) => {
+          self.foreign_problems.push(ForeignProblem {
+            span: ty.span().unwrap_or(item.span()),
+            message: format!("what `{}` gives can't come back from C: {}", name, why),
+            label: "not a C type".to_string(),
+          });
+          None
+        }
+      },
+    };
+    let (true, Some(ret_c)) = (ok, ret_c) else {
+      return None;
+    };
+    let outs = foreign.iter().any(|p| p.mode == ForeignMode::Out);
+    let body = self.exprs.alloc(Expr::Foreign {
+      symbol,
+      library,
+      params: foreign,
+      ret: ret_c,
+      ret_ty: ret.clone(),
+      span: item.span(),
+    });
+    let value = self.exprs.alloc(Expr::Function {
+      name: Some(name.clone()),
+      type_params: Vec::new(),
+      params: own_params,
+      param_types: own_types,
+      defaults: Vec::new(),
+      // With `out`s, what it gives is a tuple of the result and them.
+      ret: if outs { None } else { ret },
+      body,
+      ast,
+    });
+    Some(Stmt::FunctionDef {
+      name,
+      value,
+      pub_vis: false,
+    })
   }
 
   /// `body`, as the body of a function declared to return `ret`.

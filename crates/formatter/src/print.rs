@@ -300,8 +300,8 @@ impl Printer<'_> {
       StructStatement | EnumStatement | EnumVariant => self.declaration(node),
       // An `extern` block's functions are laid out as a trait's methods are.
       TraitStatement | ExternBlock => self.trait_statement(node),
-      // `from "lib"`
-      ExternFrom => self.joined(node, " "),
+      // `from "lib"`, `type Name`, `unsafe { ... }`
+      ExternFrom | ExternType | UnsafeExpression => self.joined(node, " "),
       ImplStatement => self.impl_statement(node),
       NamedFunction
       | NamedFunctionExpression

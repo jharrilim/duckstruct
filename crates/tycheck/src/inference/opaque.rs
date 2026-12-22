@@ -13,12 +13,19 @@ use diagnostics::Diagnostic;
 
 use super::*;
 
+/// The prelude's pointer type (docs/design/ffi.md).
+const PRELUDE_POINTER: &str = "Ptr";
+
 impl TyCheck {
   /// The module that declares the struct `name`, when that's an opaque struct and the
   /// code being checked isn't that module's.
   pub(super) fn opaque_elsewhere(&self, name: &str) -> Option<String> {
     if !self.is_opaque(name) {
       return None;
+    }
+    // The prelude's own (`Ptr`, which only C gives): the prelude's code alone makes one.
+    if name == PRELUDE_POINTER {
+      return (!self.prelude_code).then(|| "prelude".to_string());
     }
     // A struct of the checked file itself (a module checked on its own) is unqualified.
     let (owner, _) = name.rsplit_once('/')?;
@@ -44,6 +51,22 @@ impl TyCheck {
   /// `span`, outside `module`.
   pub(super) fn push_opaque(&mut self, name: &str, module: &str, span: TextRange, building: bool) {
     let own = name.rsplit('/').next().unwrap_or(name);
+    if name == PRELUDE_POINTER {
+      let message = if building {
+        "a `Ptr` can't be made here"
+      } else {
+        "a `Ptr`'s address can't be read here"
+      };
+      self.diagnostics.push(
+        Diagnostic::error("type::opaque", message.to_string(), span)
+          .with_primary_label("`Ptr` is opaque".to_string())
+          .with_help(
+            "only C gives a `Ptr`: read through one with `text` or `bytes` in `unsafe { ... }`"
+              .to_string(),
+          ),
+      );
+      return;
+    }
     let (message, help) = if building {
       (
         format!("a `{}` can't be made here", own),
@@ -66,22 +89,5 @@ impl TyCheck {
         .with_primary_label(format!("`{}` is opaque", own))
         .with_help(help),
     );
-  }
-
-  /// Reports each `opaque` written outside the standard library.
-  pub(super) fn report_misplaced_opaques(&mut self) {
-    for span in self.hir_db.misplaced_opaques().to_vec() {
-      self.diagnostics.push(
-        Diagnostic::error(
-          "type::opaque_outside_std",
-          "`opaque` is only for the standard library".to_string(),
-          span,
-        )
-        .with_primary_label("not allowed in a program or its modules".to_string())
-        .with_help(
-          "remove `opaque`: a struct of your own can be built and read anywhere".to_string(),
-        ),
-      );
-    }
   }
 }

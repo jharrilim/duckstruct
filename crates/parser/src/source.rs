@@ -55,6 +55,22 @@ impl<'l, 'input> Source<'l, 'input> {
     self.word_before_at(0, "from", TokenKind::String)
   }
 
+  /// Whether `type Name` is here, on one line, in an `extern` block.
+  pub(crate) fn at_extern_type(&self) -> bool {
+    self.word_before_at(0, "type", TokenKind::Identifier)
+  }
+
+  /// Whether `out` or `take` is here before a C function's parameter's type, on one line.
+  pub(crate) fn at_extern_mode(&self) -> bool {
+    self.word_before_at(0, "out", TokenKind::Identifier)
+      || self.word_before_at(0, "take", TokenKind::Identifier)
+  }
+
+  /// Whether `unsafe {` is here, on one line. Anywhere else `unsafe` is a name.
+  pub(crate) fn at_unsafe(&self) -> bool {
+    self.word_before_at(0, "unsafe", TokenKind::LeftBrace)
+  }
+
   /// Whether a `with let` starts here, both on one line. Anywhere else `with` is a name.
   pub(crate) fn at_with_let(&self) -> bool {
     self.word_before_at(0, "with", TokenKind::Let)

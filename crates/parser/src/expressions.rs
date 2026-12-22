@@ -157,6 +157,10 @@ fn lhs(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::LeftBrace) => parsers::block_expr(p),
     Some(TokenKind::LeftBracket) => parsers::array_literal(p),
     Some(TokenKind::Identifier) if p.source.at_with_let() => parsers::with_expr(p),
+    // Not where `{` would open a condition's block: `if unsafe { ... }` tests a name.
+    Some(TokenKind::Identifier) if p.struct_literals_allowed() && p.source.at_unsafe() => {
+      parsers::unsafe_expr(p)
+    }
     // The old `new P { ... }` and `new { ... }`, no longer written: reported, then read as
     // before. Anywhere else `new` is a name.
     Some(TokenKind::Identifier) if p.source.at_old_new(p.struct_literals_allowed()) => {

@@ -520,11 +520,6 @@ const MISTAKES: &[(&str, &str)] = &[
   ("shifting too far", "let a = 1u8 << 8"),
   ("shifting by a negative amount", "f g(x: i32) = x >> -1"),
   ("binary literal with a digit it doesn't have", "let a = 0b102"),
-  // `opaque struct` is the standard library's alone.
-  (
-    "opaque struct in a program",
-    "pub opaque struct Token { id: number }",
-  ),
   // C functions (docs/design/ffi.md).
   (
     "C function parameter without a type",
@@ -561,6 +556,38 @@ const MISTAKES: &[(&str, &str)] = &[
   (
     "C symbol that isn't a name",
     "extern \"c\" {\n  f abs(n: i32): i32 = \"abs()\"\n}",
+  ),
+  (
+    "take on a parameter that isn't a handle",
+    "extern \"c\" {\n  f close(fd: take i32): i32\n}",
+  ),
+  (
+    "out parameter that C can leave NULL",
+    "extern \"c\" {\n  type Db\n  f db_open(path: string, db: out Db): i32\n}",
+  ),
+  (
+    "Ptr to a type C doesn't have",
+    "extern \"c\" {\n  f name(): Ptr<string>\n}",
+  ),
+  (
+    "C function of the runtime's",
+    "extern \"c\" {\n  f grow(n: u64): u64 = \"ds_alloc_rc\"\n}",
+  ),
+  (
+    "reading through a Ptr outside unsafe",
+    "extern \"c\" {\n  f strdup(text: string): Ptr<u8>\n}\nlet p = strdup(\"a\")\nprint(p.text())",
+  ),
+  (
+    "reading through a Ptr to something other than bytes",
+    "extern \"c\" {\n  f values(): Ptr<i32>\n}\nlet p = values()\nprint(unsafe { p.text() })",
+  ),
+  (
+    "unsafe around nothing unsafe",
+    "let n = unsafe { 1 + 1 }",
+  ),
+  (
+    "making a Ptr",
+    "extern \"c\" {\n  f free(p: Ptr<u8>)\n}\nfree(Ptr { address: 4096 })",
   ),
   (
     "C function given the wrong type",

@@ -11,7 +11,8 @@ use std::collections::{HashMap, HashSet};
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{
-    ArrayTy, BinaryOp, FunctionDef, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt, UnaryOp,
+    ArrayTy, BinaryOp, ForeignArg, FunctionDef, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt,
+    UnaryOp,
   },
   TyCheck,
 };
@@ -2453,9 +2454,11 @@ impl Lowerer<'_, '_> {
         symbol,
         args,
         ret,
+        ret_ty,
         ty,
         ..
-      } => self.foreign(b, symbol, args, *ret, ty, scope),
+      } => self.foreign(b, symbol, args, *ret, ret_ty, ty, scope),
+      TypedExpr::Unsafe { body, .. } => self.expr(b, body, scope),
       TypedExpr::Closing { body, close, .. } => {
         let outside = self.closings.len();
         self.closings.push((*close, scope.clone()));
@@ -5800,78 +5803,329 @@ impl Lowerer<'_, '_> {
   }
 
   /// A call into C (docs/design/ffi.md): each parameter as C takes it, and what comes back
-  /// made a Duckstruct value. A string is copied; NULL for one, or text that isn't UTF-8,
-  /// stops the program. NULL for an `Option<string>` is its `None`.
+  /// (the result, then the `out`s) made a Duckstruct value. A handle given is looked up in
+  /// the runtime's table, and one a `take` is on taken out of it, after the others are
+  /// looked up; one that's been taken stops the program. A string or a handle that comes
+  /// back as NULL stops it too, but for an `Option`, whose `None` that is.
+  #[allow(clippy::too_many_arguments)]
   fn foreign(
     &mut self,
     b: &mut FunctionBuilder,
     symbol: &str,
-    args: &[(TypedDatabaseIdx, hir::CType)],
+    args: &[ForeignArg],
     ret: hir::CType,
+    ret_ty: &Ty,
     ty: &Ty,
     scope: &Scope,
   ) -> Result<Var, String> {
-    use hir::CType;
-    let mut vars = Vec::with_capacity(args.len());
-    for (arg, c) in args {
-      let mut v = self.expr(b, arg, scope)?;
-      // A known value may be of another kind than the parameter's type (a flexible number).
-      let want = match c {
-        CType::Num(t) => Some(Kind::number(*t)),
-        CType::Bool => Some(Kind::Bool),
-        CType::Str => Some(Kind::Str),
-        CType::Bytes => Some(Kind::Bytes),
-        CType::Array(t) => Some(Kind::Array(
-          self.generator.intern_array(Some(Kind::number(*t))),
-        )),
-        _ => None,
-      };
-      if let Some(want) = want.filter(|w| *w != b.kind(v)) {
-        v = self.coerce(b, v, want)?;
+    use hir::{CType, ForeignMode};
+    let mut vars: Vec<Option<(Var, CType, bool)>> = vec![None; args.len()];
+    // The handles taken last, so a lookup of one given twice finds it still there.
+    for taking in [false, true] {
+      for (i, arg) in args.iter().enumerate() {
+        let Some(value) = arg.value else {
+          continue;
+        };
+        if (arg.mode == ForeignMode::Take) != taking {
+          continue;
+        }
+        let v = self.expr(b, &value, scope)?;
+        let v = self.as_c(b, v, arg, symbol)?;
+        vars[i] = Some((v, arg.c, false));
       }
-      vars.push((v, *c));
+    }
+    let mut slots = Vec::new();
+    for (i, arg) in args.iter().enumerate() {
+      if arg.mode == ForeignMode::Out {
+        let slot = b.emit(Kind::Int, Op::ForeignSlot(arg.c));
+        vars[i] = Some((slot, arg.c, true));
+        slots.push((slot, arg));
+      }
     }
     let call = Op::Foreign {
       symbol: symbol.to_string(),
-      args: vars,
+      args: vars.into_iter().flatten().collect(),
       ret,
     };
-    let address = match ret {
-      CType::Nothing | CType::Str | CType::Bytes | CType::Array(_) => {
+    let result = match ret {
+      CType::Nothing | CType::Str | CType::Bytes | CType::Array(_) | CType::HandleId => {
         b.emit_void(call);
-        return Ok(b.emit(Kind::Number, Op::Number(0.0)));
+        None
       }
-      CType::Num(t) => return Ok(b.emit(Kind::number(t), call)),
-      CType::Bool => return Ok(b.emit(Kind::Bool, call)),
-      CType::Text | CType::OptionalText => b.emit(Kind::Int, call),
+      c => {
+        let raw = b.emit(foreign_kind(c), call);
+        Some(self.out_of_c(b, raw, c, ret_ty, symbol, None)?)
+      }
     };
+    let mut outs = Vec::with_capacity(slots.len());
+    for (slot, arg) in slots {
+      let raw = b.emit(foreign_kind(arg.c), Op::ForeignLoad(slot, arg.c));
+      outs.push(self.out_of_c(b, raw, arg.c, &arg.ty, symbol, Some(&arg.name))?);
+    }
+    match (result, outs.len()) {
+      (None, 0) => Ok(b.emit(Kind::Number, Op::Number(0.0))),
+      (Some(result), 0) => Ok(result),
+      (None, 1) => Ok(outs[0]),
+      (result, _) => {
+        let Ty::Tuple(tys) = ty else {
+          return Err(format!(
+            "LLVM backend: `{}` gives a `{}`",
+            symbol,
+            ty.written()
+          ));
+        };
+        let mut fields = Vec::with_capacity(tys.len());
+        for (i, (mut v, t)) in result.into_iter().chain(outs).zip(tys).enumerate() {
+          if let Some(to) = self
+            .generator
+            .kind_from_ty(t)
+            .filter(|to| self.goes_in(b.kind(v), *to))
+          {
+            v = self.coerce(b, v, to)?;
+          }
+          fields.push((i.to_string(), v));
+        }
+        Ok(self.make_object(b, Some(crate::llvm::kinds::TUPLE), fields))
+      }
+    }
+  }
+
+  /// The value `v` of a C function's parameter `arg`, as C takes it.
+  fn as_c(
+    &mut self,
+    b: &mut FunctionBuilder,
+    v: Var,
+    arg: &ForeignArg,
+    symbol: &str,
+  ) -> Result<Var, String> {
+    use hir::{CType, ForeignMode};
+    let want = match arg.c {
+      CType::Num(t) => Kind::number(t),
+      CType::Bool => Kind::Bool,
+      CType::Str => Kind::Str,
+      CType::Bytes => Kind::Bytes,
+      CType::Array(t) => Kind::Array(self.generator.intern_array(Some(Kind::number(t)))),
+      CType::HandleId => return self.read_field(b, v, "handle"),
+      CType::Ptr => return self.address_of(b, v),
+      CType::Handle => {
+        let taker = (arg.mode == ForeignMode::Take).then_some(symbol);
+        return self.look_up_handle(b, v, &arg.ty, taker, symbol);
+      }
+      // `None` is NULL.
+      CType::OptionalHandle | CType::OptionalPtr => {
+        let inner = arg.ty.members().into_iter().find(|m| self.is_some(m));
+        let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
+          if this.field(b.kind(member), "value").is_err() {
+            return Ok(b.emit(Kind::Int, Op::Int(0)));
+          }
+          let value = this.read_field(b, member, "value")?;
+          match (arg.c, &inner) {
+            (CType::OptionalPtr, _) => this.address_of(b, value),
+            (_, Some(Ty::Instance(_, args, _))) => {
+              let handle = args.first().cloned().unwrap_or(Ty::Error);
+              this.look_up_handle(b, value, &handle, None, symbol)
+            }
+            _ => Err(format!(
+              "LLVM backend: `{}` given a `{}`",
+              symbol,
+              arg.ty.written()
+            )),
+          }
+        };
+        // One known to be `Some` or `None` is that member alone.
+        return match b.kind(v) {
+          Kind::Union(_) => self.switch_on_union(b, v, case),
+          _ => case(self, b, v, 0),
+        };
+      }
+      other => {
+        return Err(format!(
+          "LLVM backend: `{:?}` can't be given to the C function `{}`",
+          other, symbol
+        ))
+      }
+    };
+    if want == b.kind(v) {
+      return Ok(v);
+    }
+    // A known value may be of another kind than the parameter's type (a flexible number).
+    self.coerce(b, v, want)
+  }
+
+  /// Whether `ty` is an `Option`'s `Some`.
+  fn is_some(&self, ty: &Ty) -> bool {
+    matches!(ty, Ty::Instance(name, _, _) if name.to_string().ends_with("::Some"))
+  }
+
+  /// The address in a `Ptr`, as an `Int`.
+  fn address_of(&mut self, b: &mut FunctionBuilder, ptr: Var) -> Result<Var, String> {
+    let address = self.read_field(b, ptr, "address")?;
+    Ok(b.emit(Kind::Int, Op::SameBits(address)))
+  }
+
+  /// The address the handle `handle` (of the type `ty`) stands for, from the runtime's
+  /// table, taken out of it for `taker`. One that's been taken stops the program.
+  fn look_up_handle(
+    &mut self,
+    b: &mut FunctionBuilder,
+    handle: Var,
+    ty: &Ty,
+    taker: Option<&str>,
+    symbol: &str,
+  ) -> Result<Var, String> {
+    use hir::CType;
+    let id = self.read_field(b, handle, "handle")?;
+    let key = b.emit(Kind::Str, Op::Str(handle_key(ty)));
+    let id_c = CType::Num(tycheck::typed_hir::NumTy::U64);
+    let mut args = vec![(id, id_c, false), (key, CType::Str, false)];
+    let function = match taker {
+      Some(taker) => {
+        args.push((
+          b.emit(Kind::Str, Op::Str(taker.to_string())),
+          CType::Str,
+          false,
+        ));
+        "ds_ffi_handle_take"
+      }
+      None => "ds_ffi_handle_get",
+    };
+    let address = b.emit(
+      Kind::Int,
+      Op::Foreign {
+        symbol: function.to_string(),
+        args,
+        ret: CType::Ptr,
+      },
+    );
     let zero = b.emit(Kind::Int, Op::Int(0));
-    let null = b.emit(Kind::Bool, Op::IntEq(address, zero));
+    let gone = b.emit(Kind::Bool, Op::IntEq(address, zero));
+    let (stop, ok) = (b.block(), b.block());
+    b.branch(gone, (stop, vec![]), (ok, vec![]));
+    b.switch_to(stop);
+    let called = b.emit(Kind::Str, Op::Str(symbol.to_string()));
+    let message = b.emit(
+      Kind::Str,
+      Op::Foreign {
+        symbol: "ds_ffi_handle_message".to_string(),
+        args: vec![
+          (id, id_c, false),
+          (key, CType::Str, false),
+          (called, CType::Str, false),
+        ],
+        ret: CType::MadeText,
+      },
+    );
+    b.terminate(super::Terminator::Fail(message));
+    b.switch_to(ok);
+    Ok(address)
+  }
+
+  /// What a C function gave (`raw`, of the kind `foreign_kind` says), as a value of the
+  /// type `ty`: its result, or its `out` named `out`.
+  fn out_of_c(
+    &mut self,
+    b: &mut FunctionBuilder,
+    raw: Var,
+    c: hir::CType,
+    ty: &Ty,
+    symbol: &str,
+    out: Option<&str>,
+  ) -> Result<Var, String> {
+    use hir::CType;
+    let stop = |this: &mut Self, b: &mut FunctionBuilder, message: &str| {
+      let message = this.fail_message(b, &[Piece::Text(message)]);
+      b.terminate(super::Terminator::Fail(message));
+    };
+    match c {
+      CType::Num(_) | CType::Bool | CType::MadeBytes => return Ok(raw),
+      CType::MadeText => {
+        let bad = b.emit(Kind::Bool, Op::IsNull(raw));
+        let (no, ok) = (b.block(), b.block());
+        b.branch(bad, (no, vec![]), (ok, vec![]));
+        b.switch_to(no);
+        stop(self, b, "the text read through a `Ptr` isn't UTF-8");
+        b.switch_to(ok);
+        return Ok(raw);
+      }
+      _ => {}
+    }
+    let optional = matches!(
+      c,
+      CType::OptionalText | CType::OptionalHandle | CType::OptionalPtr
+    );
+    let zero = b.emit(Kind::Int, Op::Int(0));
+    let null = b.emit(Kind::Bool, Op::IntEq(raw, zero));
     let (absent, present) = (b.block(), b.block());
     b.branch(null, (absent, vec![]), (present, vec![]));
-    // The text, copied, stopping the program if it isn't UTF-8.
-    let text = |this: &mut Self, b: &mut FunctionBuilder| -> Result<Var, String> {
-      let text = b.emit(Kind::Str, Op::ForeignText(address));
-      let bad = b.emit(Kind::Bool, Op::IsNull(text));
-      let (stop, ok) = (b.block(), b.block());
-      b.branch(bad, (stop, vec![]), (ok, vec![]));
-      b.switch_to(stop);
-      let message = format!("the C function `{}` gave text that isn't UTF-8", symbol);
-      let message = this.fail_message(b, &[Piece::Text(&message)]);
-      b.terminate(super::Terminator::Fail(message));
-      b.switch_to(ok);
-      Ok(text)
+    let what = match out {
+      Some(name) => format!("the C function `{}` gave its `out` `{}`", symbol, name),
+      None => format!("the C function `{}` gave", symbol),
     };
-    if ret == CType::Text {
+    // What's there: for an `Option`, its `Some`'s value's type.
+    let inner = if optional {
+      ty.members()
+        .into_iter()
+        .find(|m| self.is_some(m))
+        .and_then(|some| match some {
+          Ty::Instance(_, args, _) => args.first().cloned(),
+          _ => None,
+        })
+        .unwrap_or(Ty::Error)
+    } else {
+      ty.clone()
+    };
+    let value = |this: &mut Self, b: &mut FunctionBuilder| -> Result<Var, String> {
+      match c {
+        CType::Text | CType::OptionalText => {
+          let text = b.emit(Kind::Str, Op::ForeignText(raw));
+          let bad = b.emit(Kind::Bool, Op::IsNull(text));
+          let (no, ok) = (b.block(), b.block());
+          b.branch(bad, (no, vec![]), (ok, vec![]));
+          b.switch_to(no);
+          stop(this, b, &format!("{} text that isn't UTF-8", what));
+          b.switch_to(ok);
+          Ok(text)
+        }
+        CType::Handle | CType::OptionalHandle => {
+          let key = b.emit(Kind::Str, Op::Str(handle_key(&inner)));
+          let id = b.emit(
+            Kind::number(tycheck::typed_hir::NumTy::U64),
+            Op::Foreign {
+              symbol: "ds_ffi_handle_put".to_string(),
+              args: vec![(raw, CType::Ptr, false), (key, CType::Str, false)],
+              ret: CType::Num(tycheck::typed_hir::NumTy::U64),
+            },
+          );
+          let Ty::Instance(name, _, _) = &inner else {
+            return Err(format!(
+              "LLVM backend: a handle of type `{}`",
+              inner.written()
+            ));
+          };
+          Ok(this.make_object(b, Some(name.as_ref()), vec![("handle".to_string(), id)]))
+        }
+        _ => {
+          let address = b.emit(
+            Kind::number(tycheck::typed_hir::NumTy::U64),
+            Op::SameBits(raw),
+          );
+          Ok(this.make_object(b, Some("Ptr"), vec![("address".to_string(), address)]))
+        }
+      }
+    };
+    if !optional {
       b.switch_to(absent);
-      let message = format!(
-        "the C function `{}` gave NULL where it's declared to give a `string` (declare it `Option<string>` if it can)",
-        symbol
+      let declared = short_type_name(ty);
+      stop(
+        self,
+        b,
+        &format!(
+          "{} NULL where it's declared to give a `{}` (declare it `Option<{}>` if it can)",
+          what, declared, declared
+        ),
       );
-      let message = self.fail_message(b, &[Piece::Text(&message)]);
-      b.terminate(super::Terminator::Fail(message));
       b.switch_to(present);
-      return text(self, b);
+      return value(self, b);
     }
     let option = self
       .generator
@@ -5887,8 +6141,8 @@ impl Lowerer<'_, '_> {
     let done = b.block();
     let gives = b.block_param(done, option, None);
     b.switch_to(present);
-    let copied = text(self, b)?;
-    let some = self.option(b, &name, Some(copied), option)?;
+    let made = value(self, b)?;
+    let some = self.option(b, &name, Some(made), option)?;
     b.jump(done, vec![some]);
     b.switch_to(absent);
     let none = self.option(b, &name, None, option)?;
@@ -6891,4 +7145,35 @@ fn option_name(ty: &Ty) -> Option<String> {
     Ty::Instance(name, _, _) => name.to_string().strip_suffix("::None").map(str::to_string),
     _ => None,
   })
+}
+
+/// The kind of what the C runtime gives for a value crossing as `c`: an address as an `Int`.
+fn foreign_kind(c: hir::CType) -> Kind {
+  use hir::CType;
+  match c {
+    CType::Num(t) => Kind::number(t),
+    CType::Bool => Kind::Bool,
+    CType::MadeText => Kind::Str,
+    CType::MadeBytes => Kind::Bytes,
+    _ => Kind::Int,
+  }
+}
+
+/// What the runtime's table of handles knows a handle's type by: its name, qualified, so
+/// two modules' `File`s are two types.
+fn handle_key(ty: &Ty) -> String {
+  match ty {
+    Ty::Instance(name, _, _) => name.to_string(),
+    other => other.written().to_string(),
+  }
+}
+
+/// A type's name as its module writes it: `File`, not `files/File`.
+fn short_type_name(ty: &Ty) -> String {
+  let written = ty.written().to_string();
+  written
+    .rsplit(['/', ':'])
+    .next()
+    .unwrap_or(&written)
+    .to_string()
 }

@@ -364,7 +364,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       testing: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Turn.name())),
       net: module.get_function(net::FINISH).is_some(),
       backtrace: module::uses(&module, backtrace::WALK),
-      ffi: module::uses(&module, ffi::TEXT),
+      ffi: ffi::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
     })
   }
 }

@@ -2397,6 +2397,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         "(() => {{ throw new Error({:?}); }})()",
         format!("`{}` is a C function, which JavaScript can't call", symbol)
       ),
+      TypedExpr::Unsafe { body, .. } => self.generate_expr(body),
       TypedExpr::Closing { body, close, .. } => {
         let depth = self.closing_depth.get();
         self.closing_depth.set(depth + 1);

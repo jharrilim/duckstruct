@@ -108,6 +108,38 @@ impl ExternBlock {
       .map(ExternFunction)
   }
 
+  /// Each `type Name` it declares.
+  pub fn types(&self) -> impl Iterator<Item = ExternType> {
+    self
+      .0
+      .children()
+      .filter(|c| c.kind() == SyntaxKind::ExternType)
+      .map(ExternType)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// `type Name` in an `extern` block.
+#[derive(Debug, Clone)]
+pub struct ExternType(SyntaxNode);
+
+impl ExternType {
+  pub fn name(&self) -> Option<SyntaxToken> {
+    self
+      .0
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|t| t.kind() == SyntaxKind::Identifier)
+  }
+
+  /// It as a function's syntax, for the methods it's given (`taken`): its name is the type's.
+  pub fn as_function(&self) -> crate::expr::Function {
+    crate::expr::Function(self.0.clone())
+  }
+
   pub fn span(&self) -> TextRange {
     self.0.text_range()
   }
@@ -121,6 +153,38 @@ impl ExternFunction {
   /// It as a function without a body, for its name, parameters and types.
   pub fn function(&self) -> crate::expr::Function {
     crate::expr::Function(self.0.clone())
+  }
+
+  /// Each parameter's `out` or `take`, lined up with its parameters, and where.
+  pub fn modes(&self) -> Vec<Option<(String, TextRange)>> {
+    let Some(list) = self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::ArgumentList)
+    else {
+      return Vec::new();
+    };
+    let mut modes = Vec::new();
+    for child in list.children() {
+      match child.kind() {
+        SyntaxKind::VariableReference => modes.push(None),
+        SyntaxKind::TypeAnnotation => {
+          if let Some(last) = modes.last_mut() {
+            *last = child
+              .children()
+              .find(|c| c.kind() == SyntaxKind::ExternMode)
+              .and_then(|m| {
+                m.children_with_tokens()
+                  .filter_map(SyntaxElement::into_token)
+                  .find(|t| t.kind() == SyntaxKind::Identifier)
+              })
+              .map(|t| (t.text().to_string(), t.text_range()));
+          }
+        }
+        _ => {}
+      }
+    }
+    modes
   }
 
   /// The C symbol it's written to call, when that isn't its name, and where.

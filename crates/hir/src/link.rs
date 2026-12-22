@@ -374,6 +374,9 @@ fn link_as(
       db.uses.push((path, None));
     }
   }
+  if db.has_extern {
+    used.push("extern".to_string());
+  }
   db.lower_prelude(&used);
   (db, problems)
 }
@@ -1076,7 +1079,16 @@ impl Renamer<'_> {
       | Expr::Bytes { .. }
       | Expr::Boolean { .. }
       | Expr::Missing => {}
-      Expr::BadPattern { .. } | Expr::Foreign { .. } => {}
+      Expr::BadPattern { .. } => {}
+      // Its types name the module's own (`File`), as the function's do.
+      Expr::Foreign { params, ret_ty, .. } => {
+        for param in params {
+          self.ty(&mut param.ty);
+        }
+        if let Some(t) = ret_ty {
+          self.ty(t);
+        }
+      }
       Expr::Block { stmts, .. } => {
         // Functions and types are known throughout their block; a `let` after its value.
         let hoisted: FxHashSet<String> = stmts
@@ -1097,6 +1109,7 @@ impl Renamer<'_> {
       Expr::Unary { expr, .. }
       | Expr::Await { expr, .. }
       | Expr::Sync { expr, .. }
+      | Expr::Unsafe { body: expr, .. }
       | Expr::Try { expr, .. } => self.expr(db, *expr),
       Expr::Break { value, .. } => {
         if let Some(v) = value {
@@ -1579,26 +1592,6 @@ pub f unit(): Shape = Shape::Square { side: 1 }
         "`Ticket` is opaque, so JSON has no form for it"
       ]
     );
-  }
-
-  #[test]
-  fn opaque_is_the_standard_librarys_alone() {
-    // A module may declare one (the compiler links only the standard library's without
-    // checking them on their own first); the program may not.
-    let (db, _) = linked(
-      "opaque struct Mine { n: number }",
-      &[("shop", "pub opaque struct Ticket { id: number }")],
-    );
-    assert_eq!(db.misplaced_opaques().len(), 1);
-    assert!(
-      crate::lower(root("opaque struct S { n: number }"))
-        .misplaced_opaques()
-        .len()
-        == 1
-    );
-    let std_module =
-      crate::lower_standard_library(root("pub opaque struct S { n: number }"), "shop");
-    assert!(std_module.misplaced_opaques().is_empty());
   }
 
   #[test]

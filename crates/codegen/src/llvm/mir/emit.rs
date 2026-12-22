@@ -1452,8 +1452,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
         )
       }
       Op::Foreign { symbol, args, ret } => {
-        let args: Vec<(BasicValueEnum<'ctx>, hir::CType)> =
-          args.iter().map(|(v, t)| (value(v), *t)).collect();
+        let args: Vec<(BasicValueEnum<'ctx>, hir::CType, bool)> = args
+          .iter()
+          .map(|(v, t, slot)| (value(v), *t, *slot))
+          .collect();
         let c = crate::llvm::net::Net {
           generator: self.generator,
           context,
@@ -1461,6 +1463,24 @@ impl<'ctx> Emitter<'_, 'ctx> {
         };
         crate::llvm::ffi::call(&c, builder, symbol, &args, *ret)?
       }
+      Op::ForeignSlot(t) => {
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        Some(crate::llvm::ffi::slot(&c, builder, *t)?)
+      }
+      Op::ForeignLoad(address, t) => {
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        Some(crate::llvm::ffi::load(&c, builder, value(address), *t)?)
+      }
+      // An `i64` either way.
+      Op::SameBits(v) => Some(value(v)),
       Op::ForeignText(address) => {
         let c = crate::llvm::net::Net {
           generator: self.generator,

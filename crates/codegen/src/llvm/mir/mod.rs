@@ -977,13 +977,20 @@ pub(crate) enum Op {
   /// A `sqlite` module leaf (`llvm::sqlite`).
   Sqlite(SqliteOp, Vec<Var>),
   /// A call of the C function `symbol` (docs/design/ffi.md), each argument crossing as its
-  /// `CType` says; it only reads them. Gives a number or a boolean as its kind, a pointer
-  /// as an integer (`Text`, `OptionalText`), or nothing.
+  /// `CType` says (an address, `Int`, for a handle or a `Ptr`; with `true`, an `out`'s slot
+  /// from `ForeignSlot`); it only reads them. Gives a number or a boolean as its kind, a
+  /// pointer as an `Int`, a string or bytes the runtime made, or nothing.
   Foreign {
     symbol: String,
-    args: Vec<(Var, hir::CType)>,
+    args: Vec<(Var, hir::CType, bool)>,
     ret: hir::CType,
   },
+  /// A slot an `out` of a C function is written to, set to zero: its address, an `Int`.
+  ForeignSlot(hir::CType),
+  /// What's in the slot at the address `slot` after the call (`ForeignSlot`).
+  ForeignLoad(Var, hir::CType),
+  /// The same 64 bits as another kind: an address (`Int`) as a `u64`, or back.
+  SameBits(Var),
   /// The NUL-terminated text at an address C gave (an integer, not 0), copied into a new
   /// string; a null string when it isn't UTF-8 (`llvm::ffi`).
   ForeignText(Var),
@@ -1114,6 +1121,7 @@ impl Op {
   pub(crate) fn operands(&self) -> Vec<Var> {
     match self {
       Op::Number(_)
+      | Op::ForeignSlot(_)
       | Op::NumConst(_)
       | Op::Bool(_)
       | Op::Str(_)
@@ -1153,6 +1161,8 @@ impl Op {
       | Op::AwaitBlocking(v)
       | Op::ReadFileAsync(v)
       | Op::ForeignText(v)
+      | Op::ForeignLoad(v, _)
+      | Op::SameBits(v)
       | Op::IsNull(v)
       | Op::FileErrorKind { path: v, .. } => vec![*v],
       Op::Arith(_, a, b)
@@ -1188,7 +1198,7 @@ impl Op {
       | Op::Sqlite(_, args)
       | Op::Crypto(_, args)
       | Op::Compress(_, args) => args.clone(),
-      Op::Foreign { args, .. } => args.iter().map(|(v, _)| *v).collect(),
+      Op::Foreign { args, .. } => args.iter().map(|(v, _, _)| *v).collect(),
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }
       | Op::MakeArray { elems: vs, .. } => vs.clone(),

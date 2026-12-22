@@ -1,0 +1,14 @@
+// skip-js: C functions need a native build
+// Text read through a `Ptr` that isn't UTF-8 stops the program: here the first byte of `é`
+// without its second.
+extern "c" {
+  f strdup(text: string): Ptr<u8>
+}
+struct Input { word: string }
+let input = match Input::decode("{\"word\": \"hé\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { word: "" },
+}
+let p = strdup(input.word)
+print(unsafe { p.text(1) })
+print(unsafe { p.text(2) })

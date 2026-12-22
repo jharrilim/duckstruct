@@ -105,6 +105,8 @@ pub struct TyCheck {
   pub(crate) primitive_methods: Option<&'static [PrimitiveMethodDescriptor]>,
   /// Whether the expression being checked is the prelude's code.
   prelude_code: bool,
+  /// The call being checked, as `infer_function_call` is called for it.
+  calling: Option<DatabaseIdx>,
   trait_requirements: FxIndexMap<String, FxIndexMap<String, usize>>,
   impl_registry: FxHashSet<(String, String)>,
   pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
@@ -355,6 +357,7 @@ impl TyCheck {
       names: names::Names::default(),
       primitive_methods: None,
       prelude_code: false,
+      calling: None,
       trait_requirements,
       impl_registry: FxHashSet::default(),
       trait_impl_methods: FxHashMap::default(),
@@ -579,11 +582,24 @@ impl TyCheck {
           .with_help(help),
       );
     }
-    self.report_misplaced_opaques();
     for problem in self.hir_db.foreign_problems().to_vec() {
       self.diagnostics.push(
         Diagnostic::error("ffi::declaration", problem.message, problem.span)
           .with_primary_label(problem.label),
+      );
+    }
+    for span in self.hir_db.needless_unsafe().to_vec() {
+      self.diagnostics.push(
+        Diagnostic::warning(
+          "ffi::needless_unsafe",
+          "`unsafe` around nothing that reads raw memory".to_string(),
+          span,
+        )
+        .with_primary_label("nothing in this block reads through a `Ptr`".to_string())
+        .with_help(
+          "remove `unsafe`, so the blocks that have it are the ones that read memory C gave"
+            .to_string(),
+        ),
       );
     }
     for span in self.hir_db.misplaced_uses().to_vec() {
@@ -1034,40 +1050,51 @@ impl TyCheck {
       Expr::Foreign {
         symbol,
         library,
-        args,
+        params,
         ret,
-        span,
+        ret_ty,
+        ..
       } => {
-        let args = args
+        let args: Vec<_> = params
           .iter()
-          .map(|(name, c)| (self.infer_variable_ref(scope, name), *c))
+          .map(|p| crate::typed_hir::ForeignArg {
+            name: p.name.clone(),
+            value: (p.mode != hir::ForeignMode::Out)
+              .then(|| self.infer_variable_ref(scope, &p.name)),
+            c: p.c,
+            mode: p.mode,
+            type_name: p.type_name(),
+            ty: self.resolve_type(&p.ty, module_map),
+          })
           .collect();
-        let ty = match ret {
-          hir::CType::Num(t) => Ty::Number(*t, None),
-          hir::CType::Bool => Ty::Boolean(None),
-          hir::CType::Text | hir::CType::Str => Ty::String(None),
-          // Only going in.
-          hir::CType::Bytes | hir::CType::Array(_) => Ty::Error,
-          hir::CType::Nothing => Ty::Void,
-          hir::CType::OptionalText => {
-            let named = |name: &str, args| hir::ty::TypeExpr::Named {
-              path: vec![name.to_string()],
-              args,
-              span: *span,
-            };
-            self.resolve_type(
-              &named("Option", vec![named("string", Vec::new())]),
-              module_map,
-            )
-          }
+        let ret_ty = match ret_ty {
+          Some(t) => self.resolve_type(t, module_map),
+          None => Ty::Void,
+        };
+        let outs: Vec<Ty> = args
+          .iter()
+          .filter(|a| a.mode == hir::ForeignMode::Out)
+          .map(|a| a.ty.clone())
+          .collect();
+        let ty = match (*ret, outs.len()) {
+          (_, 0) => ret_ty.clone(),
+          (hir::CType::Nothing, 1) => outs[0].clone(),
+          (hir::CType::Nothing, _) => Ty::Tuple(outs),
+          _ => Ty::Tuple(std::iter::once(ret_ty.clone()).chain(outs).collect()),
         };
         TypedExpr::Foreign {
           symbol: symbol.clone(),
           library: library.clone(),
           args,
           ret: *ret,
+          ret_ty,
           ty,
         }
+      }
+      Expr::Unsafe { body, .. } => {
+        let body = self.infer_expr(scope, body, module_map);
+        let ty = self.ty_db.expr(&body).ty();
+        TypedExpr::Unsafe { body, ty }
       }
       Expr::Number { n, ty, .. } => TypedExpr::Number {
         ty: *ty,
@@ -1129,6 +1156,7 @@ impl TyCheck {
         {
           return self.place_of(ast.span());
         }
+        self.calling = Some(*expr_idx);
         return self.infer_function_call(scope, func, args, ast, module_map);
       }
       Expr::Array { vals, .. } => return self.infer_array(scope, vals, module_map),
@@ -1323,6 +1351,7 @@ impl TyCheck {
     ast: &ast::expr::FunctionCall,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    let call_hir = self.calling.take();
     let source_name = match self.hir_db.get_expr(lhs) {
       Expr::VariableRef { var, .. } => Some(var.clone()),
       _ => None,
@@ -1344,6 +1373,36 @@ impl TyCheck {
       }
       None => self.infer_expr(scope, lhs, module_map),
     };
+    if let Some(of) = self.read_pointer_of(&lhs) {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "ffi::read_pointer",
+          format!("a `Ptr<{}>` can't be read", of),
+          ast.span(),
+        )
+        .with_primary_label(
+          "`text` and `bytes` read through a `Ptr<u8>` or a `Ptr<i8>`".to_string(),
+        )
+        .with_help(
+          "declare the C function to give a `Ptr<u8>` where it gives bytes or text".to_string(),
+        ),
+      );
+    }
+    if self.reads_raw_memory(&lhs, source_name.as_deref())
+      && !call_hir.is_some_and(|call| self.hir_db.is_in_unsafe(call))
+    {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "ffi::unsafe",
+          "reading through a `Ptr` needs `unsafe`".to_string(),
+          ast.span(),
+        )
+        .with_primary_label("this reads memory C gave".to_string())
+        .with_help(
+          "write it in `unsafe { ... }`, where it's yours to know that the address is still good and what's there".to_string(),
+        ),
+      );
+    }
     let arg_hirs = args;
     let args = args
       .iter()
@@ -1400,6 +1459,46 @@ impl TyCheck {
       }
     }
     self.infer_matched_call(scope, &callee_hir, &lhs, &args, ast, module_map)
+  }
+
+  /// Whether calling `callee` reads raw memory (docs/design/ffi.md): `text` or `bytes` of a
+  /// `Ptr`, or the prelude's functions under them.
+  fn reads_raw_memory(&self, callee: &TypedDatabaseIdx, name: Option<&str>) -> bool {
+    if name.is_some_and(|n| n.starts_with("__ptr_")) {
+      return true;
+    }
+    let TypedExpr::ObjectFieldAccess { object, field, .. } = self.ty_db.expr(callee) else {
+      return false;
+    };
+    (field == "text" || field == "bytes")
+      && self
+        .ty_db
+        .expr(object)
+        .ty()
+        .each()
+        .iter()
+        .any(|t| matches!(t, Ty::Instance(name, _, _) if name.as_str() == "Ptr"))
+  }
+
+  /// For `text` or `bytes` of a `Ptr` to something other than bytes, what it's to.
+  fn read_pointer_of(&self, callee: &TypedDatabaseIdx) -> Option<String> {
+    let TypedExpr::ObjectFieldAccess { object, field, .. } = self.ty_db.expr(callee) else {
+      return None;
+    };
+    if field != "text" && field != "bytes" {
+      return None;
+    }
+    let ty = self.ty_db.expr(object).ty();
+    let Ty::Instance(name, args, _) = &ty else {
+      return None;
+    };
+    if name.as_str() != "Ptr" {
+      return None;
+    }
+    match args.first() {
+      Some(Ty::Number(crate::typed_hir::NumTy::U8 | crate::typed_hir::NumTy::I8, _)) | None => None,
+      Some(other) => Some(other.written().to_string()),
+    }
   }
 
   /// What in a value of type `ty` JSON can't hold, and where (`.a[]`), if anything: a

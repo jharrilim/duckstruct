@@ -268,8 +268,17 @@ pub enum Expr {
     symbol: String,
     /// The `[libraries]` table it's from, or none for libc and libm.
     library: Option<String>,
-    args: Vec<(String, CType)>,
+    /// Its parameters, in C's order: each one the function's parameter of its name, but an
+    /// `out`, which isn't one.
+    params: Vec<ForeignParam>,
     ret: CType,
+    /// Its result's type, as written: none for nothing.
+    ret_ty: Option<crate::ty::TypeExpr>,
+    span: syntax::TextRange,
+  },
+  /// `unsafe { body }`: raw memory can be read in `body` (docs/design/ffi.md).
+  Unsafe {
+    body: Idx<Self>,
     span: syntax::TextRange,
   },
   /// A pattern that can't be (reported when checked).
@@ -315,7 +324,7 @@ impl Expr {
       Expr::While { ast, .. } => ast.span(),
       Expr::PatternRead { span, .. } | Expr::Closing { span, .. } => *span,
       Expr::BadPattern { span, .. } | Expr::TupleShape { span, .. } => *span,
-      Expr::Foreign { span, .. } => *span,
+      Expr::Foreign { span, .. } | Expr::Unsafe { span, .. } => *span,
       Expr::Missing => syntax::TextRange::default(),
     }
   }
@@ -427,6 +436,46 @@ pub enum PatternProblem {
   TestInFor,
 }
 
+/// One of a C function's parameters.
+#[derive(Debug, Clone)]
+pub struct ForeignParam {
+  pub name: String,
+  pub c: CType,
+  pub mode: ForeignMode,
+  /// Its type, as written (an `out`'s without `out`).
+  pub ty: crate::ty::TypeExpr,
+}
+
+impl ForeignParam {
+  /// The name of the type it's written with, for messages: `File` of `take File`.
+  pub fn type_name(&self) -> String {
+    let crate::ty::TypeExpr::Named { path, args, .. } = &self.ty else {
+      return String::new();
+    };
+    match (path.last().map(String::as_str), args.as_slice()) {
+      (Some("Option"), [inner]) => ForeignParam {
+        ty: inner.clone(),
+        ..self.clone()
+      }
+      .type_name(),
+      (Some(name), _) => name.to_string(),
+      (None, _) => String::new(),
+    }
+  }
+}
+
+/// How a parameter is passed (docs/design/ffi.md, decisions 4 and 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ForeignMode {
+  /// Given, and only read.
+  In,
+  /// A handle the function frees or closes: taken out of the table first.
+  Take,
+  /// Left out of the call: C is given a slot set to zero, and what's in it after comes
+  /// back after the result.
+  Out,
+}
+
 /// How a value crosses into C, or comes back (docs/design/ffi.md, decision 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CType {
@@ -448,12 +497,33 @@ pub enum CType {
   OptionalText,
   /// Nothing, as C's `void`: only coming back.
   Nothing,
+  /// A `type` of an `extern` block: a pointer C gives and takes back, held in the
+  /// runtime's table. NULL for one coming back stops the program.
+  Handle,
+  /// `Option<Name>` of a `type`: NULL is `Option::None`.
+  OptionalHandle,
+  /// `Ptr<T>`: an address, never 0. NULL for one coming back stops the program.
+  Ptr,
+  /// `Option<Ptr<T>>`: NULL is `Option::None`.
+  OptionalPtr,
+  /// A handle's number in the table, not looked up (`h.taken()`).
+  HandleId,
+  /// A string a runtime function of the prelude's made itself (`Ptr`'s `text(n)`): NULL
+  /// when the text wasn't UTF-8, which stops the program.
+  MadeText,
+  /// Bytes a runtime function of the prelude's made itself (`Ptr`'s `bytes(n)`).
+  MadeBytes,
 }
 
 impl CType {
   /// What a value of the type `ty` is written as crosses as, going in (`going_in`) or
   /// coming back, or why it can't.
-  pub fn of(ty: &crate::ty::TypeExpr, going_in: bool) -> Result<CType, String> {
+  /// `types` are the `extern` blocks' `type`s in its file.
+  pub fn of(
+    ty: &crate::ty::TypeExpr,
+    going_in: bool,
+    types: &data_structures::FxHashSet<String>,
+  ) -> Result<CType, String> {
     use crate::ty::TypeExpr;
     let named = match ty {
       TypeExpr::Named { path, args, .. } if path.len() == 1 => {
@@ -485,7 +555,38 @@ impl CType {
         _ => not("only an array of numbers can cross into C"),
       };
     }
+    let single = |t: &TypeExpr| match t {
+      TypeExpr::Named { path, args, .. } if path.len() == 1 && args.is_empty() => {
+        Some(path[0].clone())
+      }
+      _ => None,
+    };
+    // `Ptr<T>`: of a number, or of a `type`.
+    let pointer = |args: &[TypeExpr]| -> Result<(), String> {
+      match args {
+        [t] => match single(t) {
+          Some(name) if types.contains(&name) => Ok(()),
+          Some(name) => number(&name).map(|_| ()).map_err(|_| {
+            "a `Ptr` is to a number type or to a `type` of an `extern` block".to_string()
+          }),
+          None => {
+            Err("a `Ptr` is to a number type or to a `type` of an `extern` block".to_string())
+          }
+        },
+        _ => Err("a `Ptr` has one type: what it points to (`Ptr<u8>`)".to_string()),
+      }
+    };
     match named {
+      Some((name, [])) if types.contains(name) => Ok(CType::Handle),
+      Some(("Ptr", args)) => pointer(args).map(|_| CType::Ptr),
+      Some(("Option", [inner])) if single(inner).is_some_and(|n| types.contains(&n)) => {
+        Ok(CType::OptionalHandle)
+      }
+      Some(("Option", [TypeExpr::Named { path, args, .. }]))
+        if path.len() == 1 && path[0] == "Ptr" =>
+      {
+        pointer(args).map(|_| CType::OptionalPtr)
+      }
       Some(("bytes", [])) if going_in => Ok(CType::Bytes),
       Some(("bytes", [])) => not("C doesn't say how many bytes it gives"),
       Some(("boolean", [])) => Ok(CType::Bool),
@@ -496,7 +597,9 @@ impl CType {
       {
         Ok(CType::OptionalText)
       }
-      Some(("Option", _)) if going_in => not("an `Option` can't be given to C"),
+      Some(("Option", _)) if going_in => {
+        not("an `Option` given to C is of a `type` or a `Ptr`, which can be NULL")
+      }
       Some(("number", [])) => not("`number` has no width in C: write one (`i32`, `f64`, ...)"),
       Some((name, [])) => number(name).map(CType::Num),
       _ => not("C has no type to match it"),

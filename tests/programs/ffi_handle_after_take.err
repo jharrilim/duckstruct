@@ -1,0 +1,1 @@
+a `CFile` given to `fputs` after `fclose` took it

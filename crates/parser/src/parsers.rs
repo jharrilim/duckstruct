@@ -1145,6 +1145,17 @@ pub(super) fn extern_block(p: &mut Parser) -> CompletedMarker {
           p.bump();
         }
       }
+      Some(TokenKind::Identifier) if p.source.at_extern_type() => {
+        let m = p.start();
+        let word = p.start();
+        p.bump();
+        word.complete(p, SyntaxKind::ExternMode);
+        p.bump();
+        m.complete(p, SyntaxKind::ExternType);
+        if p.at(TokenKind::Semicolon) {
+          p.bump();
+        }
+      }
       _ => {
         p.expected_kinds_extend(&[TokenKind::Function, TokenKind::RightBrace]);
         if !list_item_progressed(p, TokenKind::RightBrace, |p| p.error()) {
@@ -1162,7 +1173,7 @@ fn extern_function(p: &mut Parser) {
   p.bump();
   p.expect(TokenKind::Identifier);
   p.bump();
-  parameter_list(p);
+  extern_parameter_list(p);
   if p.at(TokenKind::Colon) {
     type_annotation(p);
   }
@@ -1174,6 +1185,63 @@ fn extern_function(p: &mut Parser) {
     symbol.complete(p, SyntaxKind::ExternSymbol);
   }
   m.complete(p, SyntaxKind::ExternFunction);
+}
+
+/// A C function's parameters: `(name: Type, ...)`, each type perhaps after `out` or `take`.
+fn extern_parameter_list(p: &mut Parser) -> CompletedMarker {
+  p.expect(TokenKind::LeftParenthesis);
+  let m = p.start();
+  p.bump();
+  loop {
+    match p.peek() {
+      Some(TokenKind::RightParenthesis) => {
+        p.bump();
+        break m.complete(p, SyntaxKind::ArgumentList);
+      }
+      Some(TokenKind::Identifier) => {
+        let param = p.start();
+        p.bump();
+        param.complete(p, SyntaxKind::VariableReference);
+        if p.at(TokenKind::Colon) {
+          let annotation = p.start();
+          p.bump();
+          if p.source.at_extern_mode() {
+            let mode = p.start();
+            p.bump();
+            mode.complete(p, SyntaxKind::ExternMode);
+          }
+          type_expr(p);
+          annotation.complete(p, SyntaxKind::TypeAnnotation);
+        }
+        if p.at(TokenKind::Comma) {
+          p.bump();
+        } else if !p.at(TokenKind::RightParenthesis) {
+          p.error_expected_one_of(&[TokenKind::Comma, TokenKind::RightParenthesis]);
+          if p.at_end() {
+            break m.complete(p, SyntaxKind::ArgumentList);
+          }
+        }
+      }
+      None => {
+        p.expected(TokenKind::RightParenthesis);
+        break m.complete(p, SyntaxKind::ArgumentList);
+      }
+      _ => {
+        p.expected_kinds_extend(&[TokenKind::Identifier, TokenKind::RightParenthesis]);
+        if !list_item_progressed(p, TokenKind::RightParenthesis, |p| p.error()) {
+          break m.complete(p, SyntaxKind::ArgumentList);
+        }
+      }
+    }
+  }
+}
+
+/// `unsafe { ... }`: a block in which raw memory can be read.
+pub(super) fn unsafe_expr(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  p.bump();
+  block_expr(p);
+  m.complete(p, SyntaxKind::UnsafeExpression)
 }
 
 pub(super) fn function_definition(p: &mut Parser) -> CompletedMarker {
