@@ -1,0 +1,159 @@
+// The `html` module (docs/design/html-templates.md), on both backends: escaping, reading
+// references back as a browser reads text, and templates that escape each value by where
+// it lands, refuse the places escaping can't make safe, and say what's wrong and where.
+use html::{ Template, TemplateError, escape, unescape }
+
+struct Input { none: string }
+
+// Read when it runs, so the checker can't work out what the texts are.
+let input = match Input::decode("{\"none\": \"\"}") { Result::Ok { value } => value, Result::Err { error } => Input { none: "" } }
+let none = input.none
+
+// ---- Escaping ----
+
+print(escape(none + "<a href=\"x\" title='y'>Ducks & geese</a>"))
+print(escape(none + "café 🦆, no change"))
+let tricky = none + "&amp; <!-- \"'' --> &#39;"
+print(unescape(escape(tricky)) == tricky)
+
+// ---- Unescaping ----
+
+f un(text: string) = print("[" + unescape(none + text) + "]")
+
+// Numbers, in decimal and hex, with and without the `;`.
+un("&#233;&#xE9;&#XE9;&#233 &#x1F986;")
+// No digits: the `&` stays.
+un("&# &#x &#; &#xg")
+// Zero, a surrogate and past U+10FFFF are U+FFFD; 128 to 159 as Windows-1252 has them.
+un("&#0;|&#xD800;|&#x110000;|&#99999999999;")
+un("&#128;&#x80;&#150;&#x9F;")
+print(unescape(none + "&#x81;").chars()[0].code())
+// Names: with `;`, of two characters, and case matters.
+un("&eacute;t&eacute; &NotEqualTilde; &nbsp;|&lt;&LT;&Lt;")
+// Old names a browser reads without `;`, even before more letters, the longest first.
+un("&copy 2026 &amp &ampx &notit; &notin; &notinx")
+// Not names.
+un("&zzz; &eacute &Eacute &; & &&lt;")
+un("")
+
+// ---- Templates ----
+
+struct Item { name: string, link: string, tags: [string] }
+struct Page { title: string, items: [Item], admin: boolean, count: i32, note: Option<string>, empty: [string] }
+
+let page = Page {
+  title: none + "Ducks & <geese>",
+  items: [
+    Item { name: none + "dot", link: none + "/ducks/dot", tags: [none + "small", none + "loud"] },
+    Item { name: none + "\"mo\"", link: none + " JaVa\tScRiPt:alert(1)", tags: [] },
+  ],
+  admin: false,
+  count: 0,
+  note: Option::None,
+  empty: [],
+}
+
+f shown(e: TemplateError): string = e.message()
+
+// `source` read and rendered with `value`, or what went wrong.
+f show(source: string, value) = match Template::parse(none + source) {
+  Result::Err { error } => print("parse: " + shown(error)),
+  Result::Ok { value: t } => match t.render(value) {
+    Result::Ok { value } => print(value),
+    Result::Err { error } => print("render: " + shown(error)),
+  },
+}
+
+// Values, loops, `if`, and the space `{{-` and `-}}` trim.
+show("<h1>{{ title }}</h1>\n<ul>\n  {{- for item in items }}\n  <li><a href=\"{{ item.link }}\" title='{{ item.name }}'>{{ item.name }}</a>\n    {{- for tag in item.tags }} <i>{{ tag }}</i>{{ end }}</li>\n  {{- end }}\n</ul>", page)
+show("{{ if admin }}admin{{ else }}guest{{ end }} {{ if count }}some{{ else }}none{{ end }} {{ if note }}{{ note }}{{ else }}no note{{ end }} {{ if empty }}full{{ else }}empty{{ end }} {{ if items }}{{ items.1.name }}{{ end }}", page)
+// The whole value, numbers and booleans as `print` writes them, `null` as nothing.
+show("{{ . }}", none + "<b>")
+show("{{ a }} {{ b }} {{ c }} {{ d }}", ["a": 2.5, "b": 7, "c": 0, "d": -0.125])
+show("[{{ x }}] {{ y }}", ["x": Option::None, "y": Option::Some { value: true }])
+// Text in quotes, and `raw` between tags.
+show("{{ \"{{\" }} and {{ \"}} & <\" }}", 0)
+show("<div>{{ raw html }}</div>", ["html": none + "<b>bold</b>"])
+// In `<title>` and `<textarea>`, and in `<svg>`, where `<title>` holds tags.
+show("<title>{{ t }}</title><textarea>{{ t }}</textarea>", ["t": none + "</title><script>"])
+show("<svg><title><a href=\"{{ u }}\">x</a></title></svg>", ["u": none + "javascript:alert(1)"])
+// After a `<script>` ends, in any case and with space before its `>`; `</scripty>` doesn't end one.
+show("<script>a < b</SCRIPT >{{ t }}<style>p {}</style\n>{{ t }}", ["t": none + "<"])
+show("<script></scripty>{{ t }}</script>", ["t": none])
+
+// ---- URLs ----
+
+f link(url: string) = show("<a href=\"{{ u }}\">", ["u": none + url])
+link("https://example.com/a?b=1&c=2")
+link("/relative/path")
+link("mailto:dot@example.com")
+link("javascript:alert(1)")
+link("  JAVASCRIPT:alert(1)")
+link("\u{1}java\tscript:alert(1)")
+link("vbscript:x")
+link("data:text/html,<script>")
+link("java script:not-a-scheme")
+// After text that settles the scheme, a value isn't checked; at the start of `src` it is.
+show("<a href=\"/search?q={{ q }}\"><img src='{{ q }}'>", ["q": none + "javascript:x"])
+show("<a href=\"{{ base }}/{{ path }}\">", ["base": none + "https://x.org", "path": none + "javascript:y"])
+
+// ---- Places a value can't go ----
+
+f refused(source: string) = show(source, ["x": none + "x"])
+refused("<script>var t = '{{ x }}'</script>")
+refused("<style>p { color: {{ x }} }</style>")
+refused("<xmp>{{ x }}</xmp>")
+refused("<plaintext>{{ x }}")
+refused("<!-- {{ x }} -->")
+refused("<!DOCTYPE {{ x }}>")
+refused("<![CDATA[ {{ x }} ]]>")
+refused("<a href={{ x }}>")
+refused("<a {{ x }}>")
+refused("<{{ x }}>")
+refused("<a title=\"x\"{{ x }}>")
+refused("<a onclick=\"{{ x }}\">")
+refused("<a style='{{ x }}'>")
+refused("<iframe srcdoc=\"{{ x }}\"></iframe>")
+refused("<svg><animate attributeName=\"href\" to=\"{{ x }}\"/></svg>")
+refused("<a href=\"java{{ x }}\">")
+refused("<a href=\"{{ x }}{{ x }}\">")
+refused("<a href=\"{{ x }}:alert(1)\">")
+refused("<a href=\"{{ x }}&#58;alert(1)\">")
+refused("<b title=\"{{ raw x }}\">")
+refused("<script><!-- </script>")
+// What follows an `if` or a `for` is checked from each place they can leave the HTML in.
+refused("<b {{ if x }}title=\"{{ end }}{{ x }}\">")
+refused("{{ for i in xs }}<i title=\"{{ end }}{{ x }}")
+show("<input {{ if a }}checked{{ end }} value=\"{{ v }}\">", ["a": true, "v": none + "\"x\""])
+show("<p>{{ if a }}<b class=\"{{ end }}\">", ["a": false])
+
+// ---- Errors in a template ----
+
+refused("a {{ x")
+refused("{{ }}")
+refused("{{ x y }}")
+refused("{{ 1x }}")
+refused("{{ x.-1 }}")
+refused("{{ \"a\"b\" }}")
+refused("{{ if }}")
+refused("{{ for x in }}")
+refused("{{ for if in xs }}{{ end }}")
+refused("{{ else x }}")
+refused("{{ if x }}")
+refused("{{ end }}")
+refused("{{ else }}")
+refused("{{ for i in xs }}{{ else }}{{ end }}")
+refused("{{ if x }}{{ else }}{{ else }}{{ end }}")
+// Lines and columns count characters, from 1.
+refused("<p>é🦆\n  <b>\n    {{ if x }}")
+refused("{{ if x }}" + "{{ if x }}".repeat(100) + "{{ end }}".repeat(101))
+
+// ---- Errors rendering ----
+
+show("<p>\n  {{ titel }}</p>", page)
+show("{{ items.5.name }}", page)
+show("{{ items.0.name.x }}", page)
+show("{{ items }}", page)
+show("{{ items.0 }}", page)
+show("{{ for t in title }}{{ end }}", page)
+show("{{ if nope }}{{ end }}", page)

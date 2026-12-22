@@ -1,0 +1,88 @@
+&lt;a href=&quot;x&quot; title=&#39;y&#39;&gt;Ducks &amp; geese&lt;/a&gt;
+café 🦆, no change
+true
+[éééé 🦆]
+[&# &#x &#; &#xg]
+[�|�|�|�]
+[€€–Ÿ]
+129
+[été ≂̸  |<<≪]
+[© 2026 & &x ¬it; ∉ ¬inx]
+[&zzz; é É &; & &<]
+[]
+<h1>Ducks &amp; &lt;geese&gt;</h1>
+<ul>
+  <li><a href="/ducks/dot" title='dot'>dot</a> <i>small</i> <i>loud</i></li>
+  <li><a href="#unsafe" title='&quot;mo&quot;'>&quot;mo&quot;</a></li>
+</ul>
+guest none no note empty &quot;mo&quot;
+&lt;b&gt;
+2.5 7 0 -0.125
+[] true
+{{ and }} &amp; &lt;
+<div><b>bold</b></div>
+<title>&lt;/title&gt;&lt;script&gt;</title><textarea>&lt;/title&gt;&lt;script&gt;</textarea>
+<svg><title><a href="#unsafe">x</a></title></svg>
+<script>a < b</SCRIPT >&lt;<style>p {}</style
+>&lt;
+parse: `{{ t }}` can't go here: it's inside `<script>`, where escaping for HTML doesn't make JavaScript safe at line 1, column 19
+<a href="https://example.com/a?b=1&amp;c=2">
+<a href="/relative/path">
+<a href="mailto:dot@example.com">
+<a href="#unsafe">
+<a href="#unsafe">
+<a href="#unsafe">
+<a href="#unsafe">
+<a href="#unsafe">
+<a href="java script:not-a-scheme">
+<a href="/search?q=javascript:x"><img src='#unsafe'>
+<a href="https://x.org/javascript:y">
+parse: `{{ x }}` can't go here: it's inside `<script>`, where escaping for HTML doesn't make JavaScript safe at line 1, column 18
+parse: `{{ x }}` can't go here: it's inside `<style>`, where escaping for HTML doesn't make CSS safe at line 1, column 19
+parse: `{{ x }}` can't go here: it's inside `<xmp>`, where a browser doesn't read references, so escaping doesn't work at line 1, column 6
+parse: `{{ x }}` can't go here: it's after `<plaintext>`, where a browser doesn't read references, so escaping doesn't work at line 1, column 12
+parse: `{{ x }}` can't go here: it's in a comment at line 1, column 6
+parse: `{{ x }}` can't go here: it's in a `<!...>` or `<?...>` at line 1, column 11
+parse: `{{ x }}` can't go here: it's in a CDATA section at line 1, column 11
+parse: `{{ x }}` can't go here: it's in an attribute value without quotes, where it could add attributes: put the value in quotes (`a="{{ x }}"`) at line 1, column 9
+parse: `{{ x }}` can't go here: it's inside a tag but not in an attribute value in quotes, where it could add attributes or end the tag at line 1, column 4
+parse: `{{ x }}` can't go here: it's right after `<`, where it could start a tag at line 1, column 2
+parse: `{{ x }}` can't go here: it's inside a tag but not in an attribute value in quotes, where it could add attributes or end the tag at line 1, column 13
+parse: `{{ x }}` can't go here: it's in `onclick`, which holds JavaScript, and escaping for HTML doesn't make JavaScript safe at line 1, column 13
+parse: `{{ x }}` can't go here: it's in `style`, which holds CSS, and escaping for HTML doesn't make CSS safe at line 1, column 11
+parse: `{{ x }}` can't go here: it's in `srcdoc`, which holds a page of its own, and escaping doesn't keep HTML out of it at line 1, column 17
+parse: `{{ x }}` can't go here: it's in an attribute of `<animate>`, which can set another attribute, such as `href`, to it at line 1, column 40
+parse: `{{ x }}` can't go here: it follows text in `href` that could still be the start of a URL scheme (such as `java`): put it first, or after a `/`, `?`, `#` or `:` at line 1, column 14
+parse: `{{ x }}` can't go here: it follows another value at the start of `href`, and together they could make a URL scheme such as `javascript:`: put a `/`, `?` or `#` between them at line 1, column 17
+parse: a `:` (or a reference, which could be one) right after a value at the start of `href` could make the value a URL scheme, such as `javascript:`: put a `/`, `?` or `#` first at line 1, column 17
+parse: a `:` (or a reference, which could be one) right after a value at the start of `href` could make the value a URL scheme, such as `javascript:`: put a `/`, `?` or `#` first at line 1, column 17
+parse: `{{ raw x }}` can't go here: it writes HTML as it is, so it can only go in text between tags at line 1, column 11
+parse: `<!--` inside `<script>` changes where a browser ends the script, so a template can't have it at line 1, column 12
+parse: `{{ x }}` can't go here: it's inside a tag but not in an attribute value in quotes, where it could add attributes or end the tag at line 1, column 30
+parse: `{{ x }}` can't go here: it's inside a tag but not in an attribute value in quotes, where it could add attributes or end the tag at line 1, column 37
+<input checked value="&quot;x&quot;">
+<p>">
+parse: this `{{` isn't closed with `}}` at line 1, column 3
+parse: an empty tag: write a value (`{{ name }}`), or `if`, `for`, `else`, `end` or `raw` at line 1, column 1
+parse: `{{ x y }}` isn't a tag: a tag is a value (`{{ name }}` or `{{ a.b.0 }}`), `if`, `else`, `end`, `for ... in`, `raw`, or text in quotes at line 1, column 1
+parse: `{{ 1x }}` isn't a tag: a tag is a value (`{{ name }}` or `{{ a.b.0 }}`), `if`, `else`, `end`, `for ... in`, `raw`, or text in quotes at line 1, column 1
+parse: `{{ x.-1 }}` isn't a tag: a tag is a value (`{{ name }}` or `{{ a.b.0 }}`), `if`, `else`, `end`, `for ... in`, `raw`, or text in quotes at line 1, column 1
+parse: the text in quotes in this tag isn't closed with `"` at line 1, column 1
+parse: `if` takes one value, as in `{{ if name }}` at line 1, column 1
+parse: `for` is `{{ for item in items }}` at line 1, column 1
+parse: `for` is `{{ for item in items }}` at line 1, column 1
+parse: `else` takes nothing: `{{ else }}` at line 1, column 1
+parse: this `{{ if x }}` isn't closed with `{{ end }}` at line 1, column 1
+parse: this `{{ end }}` has no `if` or `for` to close at line 1, column 1
+parse: this `{{ else }}` isn't inside an `if` at line 1, column 1
+parse: `{{ else }}` goes with an `if`, not a `for` at line 1, column 18
+parse: a second `{{ else }}` for one `if` at line 1, column 21
+parse: this `{{ if x }}` isn't closed with `{{ end }}` at line 3, column 5
+parse: `if` and `for` nest more than 100 deep at line 1, column 1001
+render: `titel` isn't in the value given: it has no `titel` at line 2, column 3
+render: `items.5.name` isn't in the value given: there's no `5` at line 1, column 1
+render: `items.0.name.x` isn't in the value given: there's no `x` at line 1, column 1
+render: `items` is a list, which isn't text: write its items with `{{ for item in items }}` at line 1, column 1
+render: `items.0` is an object, which isn't text: write its fields, as in `{{ items.0.field }}` at line 1, column 1
+render: `title` isn't a list, so `for` can't go through it at line 1, column 1
+render: `nope` isn't in the value given: it has no `nope` at line 1, column 1
