@@ -353,6 +353,7 @@ fn mir_rc_for(source: &str) -> String {
   let generator = crate::llvm::LlvmGenerator::new(&tycheck)
     .with_external_functions(external_functions_for_backend(Backend::Llvm));
   let mut program = super::lower_program(&generator).expect("lowering");
+  super::loop_recursion(&mut program);
   super::share_lookups(&mut program);
   super::insert_rc_program(&mut program, |k| generator.is_counted(k));
   super::verify_program(&program, &generator).expect("verifying");
@@ -527,4 +528,79 @@ fn lookups_that_may_differ_are_kept() {
     map_operations(sometimes, "put"),
     ["find", "set", "value_at"]
   );
+}
+
+/// How many calls of itself `source`'s function `sum` is left with.
+fn calls_of_sum(source: &str) -> usize {
+  let text = mir_rc_for(source);
+  let body = text
+    .split("fn f_sum__")
+    .nth(1)
+    .unwrap_or_else(|| panic!("no `sum` in {}", text));
+  let body = body.split("\n}").next().expect("its end");
+  // (Not those made before stopping for a total that overflows.)
+  let blocks = body.split("\nbb").filter(|b| !b.contains("fail "));
+  blocks.map(|b| b.matches("call f_sum__").count()).sum()
+}
+
+#[test]
+fn recursion_that_adds_up_is_a_loop() {
+  for (left, source) in [
+    (
+      1,
+      "f sum(n: i32): i64 = if n < 2 { n as i64 } else { sum(n - 1) + sum(n - 2) }",
+    ),
+    (
+      0,
+      "f sum(n: i32): i32 = if n == 0 { 0 } else { sum(n - 1) + 1 }",
+    ),
+    (
+      0,
+      "f sum(n: u8): u8 = if n == 0 { 0u8 } else { n + sum(n - 1) }",
+    ),
+  ] {
+    let source = format!(
+      "{}\nf g(n: i32) {{ sum(n as {}) }}",
+      source,
+      if source.contains("n: u8") {
+        "u8"
+      } else {
+        "i32"
+      }
+    );
+    assert_eq!(calls_of_sum(&source), left, "{}", source);
+  }
+}
+
+/// (Nor is it one if it might overflow at two places: the programs `recursion_overflow_branches`
+/// and `recursion_overflow_twice`, as there are no places here.)
+#[test]
+fn recursion_that_may_add_less_than_0_is_left() {
+  for (left, source) in [
+    // What's added, and what the last call gives.
+    (
+      1,
+      "f sum(n: i32): i32 = if n == 0 { 0 } else { n + sum(n - 1) }",
+    ),
+    (
+      1,
+      "f sum(n: i32): i32 = if n == 0 { -1 } else { 1 + sum(n - 1) }",
+    ),
+    // Not a sum with the call's result, or not only one.
+    (
+      1,
+      "f sum(n: i32): i32 = if n == 0 { 9 } else { sum(n - 1) - 1 }",
+    ),
+    (
+      1,
+      "f sum(n: i32): i32 = if n == 0 { 1 } else { let r = sum(n - 1); r + r }",
+    ),
+    (
+      1,
+      "f sum(n: i32): i32 = if n == 0 { 1 } else { let r = sum(n - 1); print(r); 1 + r }",
+    ),
+  ] {
+    let source = format!("{}\nf g(n: i32) {{ sum(n) }}", source);
+    assert_eq!(calls_of_sum(&source), left, "{}", source);
+  }
 }

@@ -340,6 +340,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       self.cancels.set(true);
       program = mir::lower_program(self)?;
     }
+    if self.opt_level != crate::OptLevel::None {
+      mir::loop_recursion(&mut program);
+    }
     mir::share_lookups(&mut program);
     Ok(program)
   }

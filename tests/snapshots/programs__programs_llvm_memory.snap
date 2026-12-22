@@ -217,6 +217,7 @@ race: live=0 allocations=477 bytes=19422
 random: live=0 allocations=20402 bytes=8521646
 ranges: live=0 allocations=8 bytes=4471
 recursion: live=0 allocations=44 bytes=2895
+recursion_sums: live=0 allocations=296 bytes=18514
 recursive_call_checked_ahead: live=0 allocations=185 bytes=7809
 recursive_options: live=0 allocations=682 bytes=42833
 recursive_result_kinds: live=0 allocations=45 bytes=1469

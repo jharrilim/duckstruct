@@ -1,0 +1,12 @@
+// A sum by recursion that a release build adds up in another order (`mir/recursion.rs`), which
+// stops where it always did: after what's printed on the way there and back.
+struct Input { zero: number }
+let input = Input::decode("{\"zero\": 0}")?
+f given(n: i32): i32 = input.zero as i32 + n
+
+f big(n: i32): i8 {
+  print("in " + n)
+  if n == 0 { 27i8 } else { 50i8 + big(n - 1) }
+}
+print(big(given(2)))
+print(big(given(4)))
