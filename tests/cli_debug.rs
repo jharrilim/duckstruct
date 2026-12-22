@@ -43,8 +43,10 @@ let input = match Input::decode("{\"w\": 3, \"h\": 4, \"label\": \"box\"}") {
   Result::Err { error } => Input { w: 0, h: 0, label: "" },
 }
 let sides = [input.w, input.h, input.w]
+let unread = [input.w, input.h]
+let size = unread.length()
 let a = shapes::area(input.w, input.h)
-print("area " + a + " " + input.label + " " + sides.length())
+print("area " + a + " " + input.label + " " + sides[1])
 print("twice " + twice(input.w))
 print("later " + later(input.h).await)
 "#;
@@ -74,7 +76,7 @@ fn built(root: &Path, args: &[&str]) -> PathBuf {
   assert!(out.status.success(), "{}", text(&out.stderr));
   let output = root.join("output").join("llvm-dev");
   let ran = Command::new(output.join("shapes")).output().unwrap();
-  assert_eq!(text(&ran.stdout), "area 12 box 3\ntwice 6\nlater 15\n");
+  assert_eq!(text(&ran.stdout), "area 12 box 4\ntwice 6\nlater 15\n");
   output
 }
 
@@ -167,10 +169,11 @@ fn gdb_stops_at_a_line_and_follows_the_calls_to_it() {
   let said = text(&out.stdout);
   assert!(said.contains("shapes::area (w=3, h=4) at "), "{}", said);
   assert!(said.contains("shapes.ds:3"), "{}", said);
-  assert!(said.contains("main.ds:23"), "{}", said);
+  assert!(said.contains("main.ds:25"), "{}", said);
 }
 
-/// What gdb says, given `commands`, to the program built in `output`.
+/// What gdb says, given `commands`, to the program built in `output`: on stdout, then
+/// stderr.
 fn gdb_says(gdb: &str, output: &Path, commands: &[&str]) -> String {
   let mut args = vec!["-batch", "-nx"];
   for command in commands {
@@ -181,7 +184,8 @@ fn gdb_says(gdb: &str, output: &Path, commands: &[&str]) -> String {
     .arg(output.join("shapes"))
     .output()
     .unwrap();
-  text(&out.stdout)
+  // (What it can't show, it says on stderr.)
+  text(&out.stdout) + &text(&out.stderr)
 }
 
 #[test]
@@ -214,17 +218,19 @@ fn gdb_shows_variables_by_their_names() {
     gdb,
     &output,
     &[
-      "break main.ds:25",
+      "break main.ds:27",
       "run",
       "print input",
       "print input.label",
       "print sides.length",
+      "print unread",
       "print *sides.data@sides.length",
     ],
   );
   assert!(said.contains("h = 4, label = 0x"), "{}", said);
   assert!(said.contains("\"box\", w = 3}"), "{}", said);
   assert!(said.contains("= 3\n"), "{}", said);
+  assert!(said.contains("No symbol \"unread\""), "{}", said);
   assert!(said.contains("{3, 4, 3}"), "{}", said);
   // A variable of an async function, after it waited.
   let said = gdb_says(gdb, &output, &["break main.ds:15", "run", "info locals"]);
@@ -249,6 +255,8 @@ fn variables_are_described_with_their_types() {
   ] {
     assert!(ir.contains(described), "{}: {}", described, ir);
   }
+  // A top-level variable whose every use was folded isn't in the program to show.
+  assert!(!ir.contains("!DIGlobalVariable(name: \"unread\""), "{}", ir);
   // Names lowering makes up aren't the program's.
   assert!(!ir.contains("name: \"__ds_"), "{}", ir);
 }

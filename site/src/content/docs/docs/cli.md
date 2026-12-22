@@ -185,7 +185,7 @@ Breakpoint 1, shapes::area (w=3, h=4) at shapes.ds:3
 a = 12
 (gdb) bt
 #0  shapes::area (w=3, h=4) at shapes.ds:3
-#1  0x0000555555569b67 in ds_top () at main.ds:23
+#1  0x0000555555569b67 in ds_top () at main.ds:25
 #2  0x00005555555699e9 in main ()
 (gdb) up
 (gdb) print input
@@ -224,6 +224,9 @@ Each is shown as the type it is in memory:
 - **At the line a variable is set on,** it isn't set yet: like C's, its value is whatever
   was there.
 - **An optimized build** keeps what it can, and the rest shows as `<optimized out>`.
+- **A top-level `let` whose every use was worked out when the program was built** (it's
+  only ever asked its `length()`, say) isn't in the program, so the debugger has no such
+  variable.
 - **Changing a variable** in the debugger doesn't change the program: what it shows is a
   copy.
 

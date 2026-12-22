@@ -17,8 +17,8 @@
 //! the rest is checked as always.
 //!
 //! `DS_PROGRAMS_DEBUG=1` builds the native programs with full debug info (`ds build
-//! --debug`), which must not change what they do. Their memory snapshot can differ: a
-//! global nothing reads is kept then, and async functions' frames are larger.
+//! --debug`), which must not change what they do. Their memory snapshot can differ, as
+//! async functions' frames are larger.
 //!
 //! A program can opt out of one backend for a known gap with a leading comment line:
 //! `// skip-llvm: reason` or `// skip-js: reason`. One whose allocations depend on the

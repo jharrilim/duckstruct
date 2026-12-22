@@ -423,10 +423,8 @@ fn lower_with<'g>(
   // only computes it: `main` is made again without it, as LLVM keeps a global that holds
   // memory from `malloc` for leak checkers to find, and so the work of making it.
   let loaded = loaded_globals(lowerer.functions.iter().chain([&main]));
-  // (With debug variables, kept: a debugger may be asked for it.)
   let unused: HashSet<String> = main_steps
     .iter()
-    .filter(|_| !generator.debug_variables())
     .filter_map(|(name, value)| name.as_ref().map(|name| (name, value)))
     .filter(|(name, value)| !loaded.contains(name.as_str()) && tycheck.is_pure(value))
     .map(|(name, _)| name.clone())

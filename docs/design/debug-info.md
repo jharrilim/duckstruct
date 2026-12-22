@@ -77,7 +77,9 @@ the HIR, and MIR instructions had no location. Each layer now carries one.
      frame. After each `Await` and `Suspend`, each slot is loaded and stored back, which
      keeps it there.
 3. **Top-level `let`s are globals**, described as global variables. A global nothing reads
-   (each use was folded) is usually dropped; with variables, it's kept for the debugger.
+   (each use was folded) is dropped, with debug info or without: debug info describes the
+   program, and doesn't change what it runs. A debugger then has no such variable, as it
+   has none for a C variable the compiler took out.
    Its linkage name is its name, as gdb looks up a C global by its linkage name.
 4. **Types are C-shaped**, laid out with the target machine's data layout:
    - `number` and the number types are base types, `boolean` is DWARF's boolean.
@@ -134,14 +136,14 @@ and an async function, and checks:
   installed;
 - gdb shows parameters (at a function's first line too), locals, top-level variables, a
   struct with a string in it, an array's elements, and an async function's local after it
-  waited, where gdb is installed;
+  waited, and has no top-level variable whose uses were all folded, where gdb is installed;
 - its IR describes variables and their types, and no made-up names;
 - a profile can ask for lines or full debug info, a lines-only build has no variables, and
   a build without it has none.
 
 `DS_PROGRAMS_DEBUG=1` builds every program in `tests/programs` with full debug info, in
 `programs_llvm` (optimized) and `programs_llvm_dev`: each prints what it prints without it.
-Only the memory snapshot's sizes change, with every program still letting go of all it
+Only the memory snapshot's sizes change (async functions' frames are larger), with every program still letting go of all it
 allocated.
 
 By hand, lldb stops at `shapes.ds:3` and shows the column, stepping into `json::parse`
