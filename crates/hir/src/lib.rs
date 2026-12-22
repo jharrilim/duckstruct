@@ -1,6 +1,6 @@
 pub use db::{
   own_trait_type, Database, DefaultOf, DefaultProblem, ExportHandle, ExportParam, ExportSig,
-  ExportTypeSig, ForeignProblem, Tests, TypeFunctionProblem, CONVERSIONS,
+  ExportTypeSig, ForeignProblem, Tests, TypeFunctionProblem, CONVERSIONS, RESULT_LEN,
 };
 pub use expr::{
   BinaryOp, CField, CType, CallbackSig, Expr, ForeignMode, ForeignParam, Piece, UnaryOp,

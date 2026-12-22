@@ -15,7 +15,7 @@ running (#48). Phase 3c showed a C library's event loop and the task scheduler s
 thread, with a task pumping the loop (#19). Phase 4a added being called from C: `export f`
 in a project with `kind = "library"`, built as a shared library with its header (#26).
 Phase 4b added Duckstruct values C holds (`export type`), and `out` parameters of exports.
-Phase 4c added exports from a library's modules.
+Phase 4c added exports from a library's modules, and 4d `bytes` across an export.
 
 Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16 (the types at the
 boundary), and lays out #17 (callbacks), #24 (function pointers), #48 (loading a library
@@ -410,6 +410,18 @@ framework = "OpenGL"
        pointer types a module's exports use are declared from that module.
      - A `use` is always at a file's top level, so there's no module only tests load,
        which the design had left out.
+   - **4d, built:** `bytes` (and `Option<bytes>`) as an export's parameter, result or
+     `out`: a pointer and a `size_t` length, copied each way.
+     - A parameter `data` is `const uint8_t *data, size_t data_len`, copied into new bytes
+       (`ds_ffi_export_bytes`). NULL with a length of 0 is no bytes; with any other, the
+       program stops naming the parameter. NULL is `None` for an `Option`.
+     - The result is a `uint8_t *` to a `malloc`ed copy (`ds_ffi_export_copy`, never NULL),
+       with its length written through a last parameter, `size_t *result_len`; an `out` is
+       `uint8_t **data, size_t *data_len`. NULL for a length's pointer leaves it unwritten.
+     - `ExportSig::c_params` lays the pairs out; the wrapper splits C's parameters by them.
+       A length named as another parameter is `ffi::declaration`.
+     - Not yet: `Buffer<T>` or arrays of numbers in exports, text with a length, and
+       bytes given to or by callbacks.
 
 ## Tests
 

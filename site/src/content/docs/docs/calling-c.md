@@ -630,8 +630,8 @@ What an export is given and gives has written C types, the same ones a C functio
 
 | An export's | Can be |
 | --- | --- |
-| parameter | a number with a width, `boolean`, `string` (`const char *`, copied), `Option<string>`, `Ptr<T>`, `Option<Ptr<T>>`, a C function pointer [type](#function-pointers), a C struct of an `extern` block (`const struct Point *`), or an [exported type](#values-c-holds) and an `Option` of one |
-| result, or [`out`](#out-parameters-of-an-export) | a number with a width, `boolean`, `Ptr<T>`, `Option<Ptr<T>>`, nothing (`void`, a result only), `string` and `Option<string>`, which C gets a copy of to free (NULL for `None`), or an exported type and an `Option` of one |
+| parameter | a number with a width, `boolean`, `string` (`const char *`, copied), `Option<string>`, `Ptr<T>`, `Option<Ptr<T>>`, a C function pointer [type](#function-pointers), a C struct of an `extern` block (`const struct Point *`), an [exported type](#values-c-holds) and an `Option` of one, or [`bytes`](#bytes-across-an-export) and `Option<bytes>` |
+| result, or [`out`](#out-parameters-of-an-export) | a number with a width, `boolean`, `Ptr<T>`, `Option<Ptr<T>>`, nothing (`void`, a result only), `string` and `Option<string>`, which C gets a copy of to free (NULL for `None`), an exported type and an `Option` of one, or [`bytes`](#bytes-across-an-export) and `Option<bytes>` |
 
 Like `extern` blocks, exports need a native build: compiling one to JavaScript is
 `ffi::native_only`. Exported functions are at a file's top level, in the entry file or a
@@ -710,6 +710,32 @@ An `out` isn't the function's own parameter: the function gives a tuple of its r
 then each `out` in order (the `out` alone if it has no result and one `out`). C passes
 where to write each. When it passes NULL for one it doesn't want, that's not written, and
 what it would have been is let go of.
+
+### Bytes across an export
+
+C has no length with a pointer, so `bytes` cross an export as two C parameters: where they
+are, and how many. Each way, they're copied.
+
+```duckstruct nocheck
+export f blob_sum(data: bytes): i32 = data.length()
+export f blob_echo(data: bytes): bytes = data
+export f blob_split(data: bytes, head: out bytes): i32 = (data.length(), data.slice(0, 1))
+```
+
+```c
+int32_t blob_sum(const uint8_t *data, size_t data_len);
+uint8_t *blob_echo(const uint8_t *data, size_t data_len, size_t *result_len);
+int32_t blob_split(const uint8_t *data, size_t data_len, uint8_t **head, size_t *head_len);
+```
+
+| Bytes | In C | |
+| --- | --- | --- |
+| a parameter `data` | `const uint8_t *data, size_t data_len` | copied, so C can free them as soon as the call returns. NULL with a length of 0 is no bytes; NULL with any other length stops the program. For `Option<bytes>`, NULL is `None`. |
+| the result | `uint8_t *`, and a last parameter `size_t *result_len` | a copy C frees with `free`, never NULL (even for no bytes); NULL for `None`. The length is written where `result_len` says, unless it's NULL. |
+| an `out` `data` | `uint8_t **data, size_t *data_len` | a copy C frees, as a result is. NULL for `data` isn't written (and the bytes are let go of); NULL for `data_len` leaves only the length unwritten. |
+
+A length's name can't be another parameter's: `data_len` beside `data`, or `result_len`
+when bytes are the result, is `ffi::declaration`.
 
 ### A library in more than one file
 

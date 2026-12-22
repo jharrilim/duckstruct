@@ -490,3 +490,104 @@ fn c_calls_a_library_split_into_modules() {
     text(&out.stderr)
   );
 }
+
+/// Exports taking and giving bytes (docs/design/ffi.md, phase 4d).
+const BLOB_DS: &str = r#"export f blob_sum(data: bytes): i32 = data.length()
+
+export f blob_echo(data: bytes): bytes = data
+
+export f blob_maybe(data: Option<bytes>): i32 = match data {
+  Option::Some { value } => value.length(),
+  Option::None => -1,
+}
+
+export f blob_pick(n: i32): Option<bytes> = if n == 0 { Option::None } else { Option::Some { value: "duck".to_bytes() } }
+
+export f blob_split(data: bytes, head: out bytes): i32 = (data.length(), data.slice(0, 1))
+"#;
+
+const BLOB_C: &str = r#"#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "store.h"
+
+int main(void) {
+  const uint8_t data[] = {1, 0, 2, 0, 3};
+  printf("sum %d, empty %d\n", blob_sum(data, 5), blob_sum(NULL, 0));
+  size_t n = 99;
+  uint8_t *echo = blob_echo(data, 5, &n);
+  printf("echo %zu: %d %d %d %d %d, same %d\n", n, echo[0], echo[1], echo[2], echo[3], echo[4], memcmp(echo, data, 5) == 0);
+  free(echo);
+  n = 99;
+  uint8_t *none = blob_echo(NULL, 0, &n);
+  printf("echo of none %zu, %s\n", n, none ? "not NULL" : "NULL");
+  free(none);
+  free(blob_echo(data, 2, NULL));
+  printf("maybe %d %d %d\n", blob_maybe(data, 3), blob_maybe(NULL, 4), blob_maybe(data, 0));
+  n = 99;
+  uint8_t *picked = blob_pick(0, &n);
+  printf("pick 0: %s %zu\n", picked ? "bytes" : "NULL", n);
+  picked = blob_pick(1, &n);
+  printf("pick 1: %.*s %zu\n", (int)n, (const char *)picked, n);
+  free(picked);
+  uint8_t *head = NULL;
+  size_t head_len = 0;
+  int got = blob_split(data + 2, 3, &head, &head_len);
+  printf("split %d, head %zu: %d\n", got, head_len, head[0]);
+  free(head);
+  printf("split unwanted %d\n", blob_split(data, 4, NULL, NULL));
+  return 0;
+}
+"#;
+
+/// Bytes cross an export as a pointer and a length, copied each way: in, NULL with a length
+/// of 0 is none, and `None` for an `Option`; out, a copy C frees and its length, written
+/// where C says unless that's NULL. Zero bytes are bytes like any other. Nothing's left
+/// when the library is unloaded. NULL with a length that isn't 0 stops the program.
+#[test]
+fn bytes_cross_an_export() {
+  let dir = tempfile::tempdir().unwrap();
+  let built = built_store(dir.path(), &[("src/main.ds", BLOB_DS)]);
+  let header = std::fs::read_to_string(built.join("store.h")).unwrap();
+  for line in [
+    "#include <stddef.h>",
+    "int32_t blob_sum(const uint8_t *data, size_t data_len);",
+    "uint8_t *blob_echo(const uint8_t *data, size_t data_len, size_t *result_len);",
+    "int32_t blob_split(const uint8_t *data, size_t data_len, uint8_t **head, size_t *head_len);",
+    "/* Gives a copy the caller frees with `free`, or NULL, and sets `result_len` to how many bytes it has. */",
+  ] {
+    assert!(header.contains(line), "{}", header);
+  }
+  let out = run_c(dir.path(), &built, "blob", BLOB_C);
+  assert_eq!(
+    text(&out.stdout),
+    "sum 5, empty 0\n\
+     echo 5: 1 0 2 0 3, same 1\n\
+     echo of none 0, not NULL\n\
+     maybe 3 -1 0\n\
+     pick 0: NULL 0\n\
+     pick 1: duck 4\n\
+     split 3, head 1: 2\n\
+     split unwanted 4\n",
+    "{}",
+    text(&out.stderr)
+  );
+  assert!(
+    text(&out.stderr).contains("ds-memory: live=0 "),
+    "{}",
+    text(&out.stderr)
+  );
+  let out = run_c(
+    dir.path(),
+    &built,
+    "null",
+    "#include \"store.h\"\nint main(void) { return blob_sum(NULL, 3); }\n",
+  );
+  assert!(!out.status.success());
+  assert!(
+    text(&out.stderr)
+      .contains("C gave `blob_sum` NULL for its parameter `data`, with a length that isn't 0"),
+    "{}",
+    text(&out.stderr)
+  );
+}

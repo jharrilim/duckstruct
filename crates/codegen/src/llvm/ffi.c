@@ -132,6 +132,27 @@ void *ds_ffi_zeroed(int64_t length) {
 /* The address of what C is given (a `Buffer`'s bytes), as a number. */
 uint64_t ds_ffi_address(const void *data) { return (uint64_t)(uintptr_t)data; }
 
+/* Bytes an exported function is given (docs/design/ffi.md, phase 4d): the `length` at
+   `address` copied, or none for NULL (the program checks the length is 0 first). */
+void *ds_ffi_export_bytes(uint64_t address, uint64_t length) {
+  const char *data = (const char *)(uintptr_t)address;
+  return ds_ffi_block(data ? data : "", data ? (int64_t)length : 0);
+}
+
+/* A copy of the `length` bytes at `data` for C, which frees it: never NULL, even when
+   there are none. Its address, as a number. */
+uint64_t ds_ffi_export_copy(const uint8_t *data, uint64_t length) {
+  uint8_t *copy = malloc(length ? length : 1);
+  if (!copy) {
+    fputs("out of memory for bytes given to C\n", stderr);
+    abort();
+  }
+  if (length) {
+    memcpy(copy, data, length);
+  }
+  return (uint64_t)(uintptr_t)copy;
+}
+
 /* The `length` bytes at `data` as new bytes: none for a length below 0. */
 void *ds_ffi_bytes_n(const char *data, int64_t length) {
   return ds_ffi_block(data, length < 0 ? 0 : length);

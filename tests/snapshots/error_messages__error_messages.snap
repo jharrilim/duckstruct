@@ -2641,6 +2641,26 @@ error[type::mismatch]: `duck_parts` returns the wrong type
 error: could not compile `main.ds` due to 1 error
 
 
+==== an exported function's bytes with a length named as a parameter
+error[ffi::declaration]: C gives `duck_sum` the length of `data` as `data_len`, which is already a parameter
+ --> main.ds:1:19
+  |
+1 | export f duck_sum(data: bytes, data_len: i32): i32 = data_len
+  |                   ^^^^ rename the parameter `data_len`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an exported function giving bytes with a parameter named `result_len`
+error[ffi::declaration]: `duck_copy` gives C the length of its result through `result_len`, which is already a parameter
+ --> main.ds:1:38
+  |
+1 | export f duck_copy(result_len: i32): bytes = "duck".to_bytes()
+  |                                      ^^^^^ rename the parameter `result_len`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== a C function pointer called outside `unsafe`
 error[ffi::unsafe]: calling through a C function pointer needs `unsafe`
  --> main.ds:6:40
