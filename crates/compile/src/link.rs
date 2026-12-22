@@ -38,7 +38,13 @@ fn sqlite_library() -> Library {
       ("sqlite3.h", sqlite::SQLITE_H),
     ],
     includes: &[""],
-    flags: vec!["-O2", "-w", "-pthread", "-DSQLITE_OMIT_LOAD_EXTENSION"],
+    flags: vec![
+      "-O2",
+      "-w",
+      "-fPIC",
+      "-pthread",
+      "-DSQLITE_OMIT_LOAD_EXTENSION",
+    ],
   }
 }
 
@@ -48,14 +54,20 @@ fn zlib_library() -> Library {
     name: "zlib",
     files: compress::ZLIB.to_vec(),
     includes: &[""],
-    flags: vec!["-O2", "-w"],
+    flags: vec!["-O2", "-w", "-fPIC"],
   }
 }
 
 /// Mbed TLS, each function in a section of its own, so that a link can leave out those a
 /// program doesn't use.
 fn mbedtls_library() -> Library {
-  let mut flags = vec!["-O2", "-w", "-ffunction-sections", "-fdata-sections"];
+  let mut flags = vec![
+    "-O2",
+    "-w",
+    "-fPIC",
+    "-ffunction-sections",
+    "-fdata-sections",
+  ];
   flags.extend(mbedtls::OPTIONS);
   Library {
     name: "Mbed TLS",
@@ -142,9 +154,28 @@ const DROP_UNUSED: &str = if cfg!(target_os = "macos") {
   "-Wl,--gc-sections"
 };
 
+/// The option that says a shared library gives C `names` alone, with the file it names,
+/// written beside `obj_path`.
+fn exported_list(obj_path: &Path, names: &[String]) -> Result<String, String> {
+  let path = obj_path.with_extension("exports");
+  let (text, option) = if cfg!(target_os = "macos") {
+    let lines: String = names.iter().map(|n| format!("_{}\n", n)).collect();
+    (lines, "-Wl,-exported_symbols_list,")
+  } else {
+    let globals: String = names.iter().map(|n| format!(" {};", n)).collect();
+    (
+      format!("{{ global:{} local: *; }};\n", globals),
+      "-Wl,--version-script=",
+    )
+  };
+  write(&path, &text)?;
+  Ok(format!("{}{}", option, path.display()))
+}
+
 /// Link `obj_path` into `exe_path`, with what the standard library `modules` it uses need,
 /// what it `needs` itself, and the C libraries its `extern` blocks name (`foreign`, each
-/// before those it uses). Gives the files of those libraries the link read: a build that
+/// before those it uses): a program, or with `shared` a shared library C loads, which gives
+/// C those functions alone. Gives the files of those libraries the link read: a build that
 /// reads the same ones again links the same.
 pub(crate) fn link_executable(
   obj_path: &Path,
@@ -152,6 +183,7 @@ pub(crate) fn link_executable(
   modules: &[&str],
   needs: &Needs,
   foreign: &[Used],
+  shared: Option<&[String]>,
 ) -> Result<Vec<PathBuf>, String> {
   let compiler = c_compiler()
     .ok_or("No linker found (tried clang, cc). Install clang or gcc to link executables.")?;
@@ -291,7 +323,8 @@ pub(crate) fn link_executable(
     parts.defines.push("-DDS_THREADS");
   }
 
-  let mut flags = vec!["-O2".to_string()];
+  // Position-independent, as a shared library's must be (`kind = "library"`).
+  let mut flags = vec!["-O2".to_string(), "-fPIC".to_string()];
   flags.extend(parts.defines.iter().map(|d| d.to_string()));
   if parts.threads {
     flags.push("-pthread".to_string());
@@ -302,6 +335,12 @@ pub(crate) fn link_executable(
   }
   let runtimes = runtime_objects(&parts.runtimes, &flags, compiler, &cache)?;
   let foreign_link = foreign_link(foreign, compiler, &cache)?;
+  // A library's own functions C calls, and nothing else of it: two libraries in a process
+  // each keep their runtime.
+  let exported = match shared {
+    Some(names) => Some(exported_list(obj_path, names)?),
+    None => None,
+  };
 
   let link = || {
     let mut command = Command::new(compiler.name);
@@ -319,6 +358,9 @@ pub(crate) fn link_executable(
     }
     if parts.threads {
       command.arg("-pthread");
+    }
+    if let Some(list) = &exported {
+      command.arg("-shared").arg(list);
     }
     command
       .arg("-o")
@@ -418,7 +460,7 @@ fn foreign_link(used: &[Used], compiler: &CCompiler, cache: &Path) -> Result<For
   for library in used {
     let named = |problem: String| format!("library `{}`: {}", library.name, problem);
     if !library.table.sources.is_empty() {
-      let mut flags = vec!["-O2".to_string()];
+      let mut flags = vec!["-O2".to_string(), "-fPIC".to_string()];
       flags.extend(headers(library));
       flags.extend(library.table.defines.iter().map(|d| format!("-D{d}")));
       for other in uses_of(library, &by_name) {

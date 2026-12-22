@@ -243,6 +243,8 @@ pub enum SyntaxKind {
   ExternMode,
   /// `unsafe { ... }`: a block in which raw memory can be read.
   UnsafeExpression,
+  /// `export` before `f name(...)`: a function C calls by its name.
+  Export,
 }
 
 impl From<SyntaxKind> for rowan::SyntaxKind {

@@ -64,6 +64,59 @@ const CALLED_FROM_OUTSIDE: [&str; 8] = [
   super::ffi::BLOCK,
 ];
 
+/// What a shared library runs as it's loaded (`kind = "library"`): the top level, `main`
+/// renamed so that it's the library's own (C's program has its own `main`), run by the
+/// loader as a constructor.
+pub(crate) const LIBRARY_LOAD: &str = "ds_library_load";
+
+/// Makes `module` a shared library's: its `main` is run as the library is loaded, and isn't
+/// the library's `main`. A top level that awaits is refused: nothing waits as it loads.
+pub(crate) fn load_as_library<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+) -> Result<(), String> {
+  if module
+    .get_function("ds_top")
+    .is_some_and(|f| f.count_basic_blocks() > 0)
+  {
+    return Err(
+      "a library's top level awaits, but it runs as C loads the library, which waits for nothing: await in an exported function instead"
+        .to_string(),
+    );
+  }
+  // Each thread's own globals, found as a library's are: a program's are at a fixed place
+  // from the thread's, which a library `dlopen` loads can't count on.
+  for g in module.get_globals() {
+    if g.get_thread_local_mode().is_some() {
+      g.set_thread_local_mode(Some(inkwell::ThreadLocalMode::LocalDynamicTLSModel));
+    }
+  }
+  let Some(main) = module.get_function("main") else {
+    return Ok(());
+  };
+  main.as_global_value().set_name(LIBRARY_LOAD);
+  main.set_linkage(Linkage::Internal);
+  // Its address in the loader's list of what to run (not `llvm.global_ctors`, which LLVM
+  // puts in `.ctors` here, which today's loaders don't run), kept by `llvm.used`.
+  let ptr = context.ptr_type(AddressSpace::default());
+  let load = module.add_global(ptr, None, "ds_library_loads");
+  load.set_linkage(Linkage::Private);
+  load.set_initializer(&main.as_global_value().as_pointer_value());
+  load.set_section(Some(if cfg!(target_os = "macos") {
+    "__DATA,__mod_init_func,mod_init_funcs"
+  } else {
+    ".init_array"
+  }));
+  let used = module.add_global(ptr.array_type(1), None, "llvm.used");
+  used.set_linkage(Linkage::Appending);
+  used.set_section(Some("llvm.metadata"));
+  used.set_initializer(&ptr.const_array(&[load.as_pointer_value()]));
+  Ok(())
+}
+
+/// The attribute of a function C calls by its name (`export f`), which stays outside's.
+pub(crate) const EXPORTED: &str = "ds-export";
+
 /// Makes every other function and global the module defines its own, so that LLVM drops
 /// those nothing uses. A linked module is lowered whole: without this, a program that only
 /// takes one function from `http` would carry all of its client and server.
@@ -72,7 +125,10 @@ fn keep_to_itself(module: &Module) {
     let called = f
       .get_name()
       .to_str()
-      .is_ok_and(|name| CALLED_FROM_OUTSIDE.contains(&name));
+      .is_ok_and(|name| CALLED_FROM_OUTSIDE.contains(&name))
+      || f
+        .get_string_attribute(inkwell::attributes::AttributeLoc::Function, EXPORTED)
+        .is_some();
     if f.count_basic_blocks() > 0 && !called {
       f.set_linkage(Linkage::Internal);
     }

@@ -12,7 +12,8 @@ block, given by pointer and filled through `out`; `Buffer<T>`; and `read`, `writ
 Phase 3b added calling through C function pointers: `type Name = f(...)` in an `extern`
 block, called with `call` in `unsafe` (#24), which with `dlsym` loads a library while
 running (#48). Phase 3c showed a C library's event loop and the task scheduler sharing a
-thread, with a task pumping the loop (#19).
+thread, with a task pumping the loop (#19). Phase 4a added being called from C: `export f`
+in a project with `kind = "library"`, built as a shared library with its header (#26).
 
 Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16 (the types at the
 boundary), and lays out #17 (callbacks), #24 (function pointers), #48 (loading a library
@@ -345,7 +346,32 @@ framework = "OpenGL"
      the docs say which to choose. Waiting on the toolkit's own file descriptor with the
      network's, so an idle program sleeps until an event comes rather than waking each
      frame, can come later if polling costs too much.
-4. **Being called from C (#26).** `export f`, and building a shared library.
+4. **Being called from C (#26).**
+   - **4a, built:** `export f name(params): R` at a file's top level declares a C function
+     named `name` (unmangled). Its parameters are what C gives, with the rules of a
+     callback's (`Text`, `OptionalText`, `Struct` by pointer, ...), and it gives a number,
+     a `boolean`, a `Ptr`, nothing, or a string C frees (`strdup`; `Option<string>` may be
+     NULL). The HIR keeps a table of exports beside the function; the backend makes each a
+     C-ABI wrapper (as a callback's trampoline is) that makes C's values Duckstruct's,
+     calls the function, and gives C its result. One that awaits (`: Task<T>`, C getting
+     the `T`) runs the scheduler until its task is done (`AwaitBlocking`, as `sync` does).
+   - `[target] kind = "library"` builds `lib<name>.so` (`.dylib`) and `<name>.h`. All C
+     is compiled `-fPIC`; the link is `-shared`, with a version script (an exported
+     symbols list on macOS) so that only the exports are global: the runtime's `ds_*`
+     functions stay the library's own, and two Duckstruct libraries (or a program and a
+     library) can share a process. `main` is renamed `ds_library_load` and put in
+     `.init_array` (`__mod_init_func`): the top level runs at load, and refuses to await.
+     Thread-locals use the local-dynamic model, which a `dlopen`ed library needs.
+   - The header declares each export, after the C structs (from their layout), `type`s
+     (incomplete structs) and function pointer `typedef`s it uses.
+   - A runtime error in an export ends the process, as in a program: nothing unwinds into
+     C. Calls come from one thread at a time (counts aren't atomic); not checked.
+   - Exports are the entry file's: one in a module the program uses is `ffi::export`.
+     `ds run` refuses a library.
+   - **4b, next:** Duckstruct values as C handles (`export type Db = Database`: an opaque
+     `Db *` holding one reference, with a generated `Db_free`), and `out` parameters in
+     exports (the export gives a tuple, its later elements written through C's
+     pointers).
 
 ## Tests
 

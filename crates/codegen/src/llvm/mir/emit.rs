@@ -91,6 +91,13 @@ pub(crate) fn build_module<'ctx>(
     if let Some((params, ret)) = program.c_functions.get(&f.name) {
       crate::llvm::ffi::widen(context, function, params, *ret);
     }
+    // One C calls by its name: kept as the module's, for C to find.
+    if program.exported.contains(&f.name) {
+      function.add_attribute(
+        inkwell::attributes::AttributeLoc::Function,
+        context.create_string_attribute(crate::llvm::module::EXPORTED, ""),
+      );
+    }
     functions.insert(f.name.clone(), function);
   }
   // It takes the program's arguments if something reads them.

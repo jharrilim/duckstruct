@@ -1289,6 +1289,12 @@ pub(super) fn function_definition(p: &mut Parser) -> CompletedMarker {
   if p.at(TokenKind::Pub) {
     p.bump();
   }
+  // `export f name(...)`: a function C calls by its name.
+  if p.source.at_export() {
+    let word = p.start();
+    p.bump();
+    word.complete(p, SyntaxKind::Export);
+  }
   function_definition_inner(p, m)
 }
 

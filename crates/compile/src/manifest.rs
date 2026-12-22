@@ -44,6 +44,10 @@ struct TargetSection {
   /// When backend is "llvm", if true also link the object file to an executable (default: false).
   #[serde(default)]
   link: Option<bool>,
+  /// What's built: `"program"` (the default), or `"library"`, a shared library whose
+  /// `export f` functions C calls (docs/design/ffi.md, phase 4).
+  #[serde(default)]
+  kind: Option<String>,
 }
 
 /// The `[fmt]` section: how `ds fmt` lays code out. What isn't set is up to the formatter.
@@ -181,6 +185,29 @@ impl Manifest {
         .parse()
         .map_err(|e| format!("Invalid [profile.{}] section: {}", profile.as_str(), e)),
     }
+  }
+
+  /// Whether `[target] kind = "library"`: a shared library C loads, not a program.
+  pub fn is_library(&self) -> Result<bool, String> {
+    match self.target.as_ref().and_then(|t| t.kind.as_deref()) {
+      None | Some("program") => Ok(false),
+      Some("library") => Ok(true),
+      Some(other) => Err(format!(
+        "Invalid [target] section: kind is `\"program\"` or `\"library\"`, not `\"{}\"`",
+        other
+      )),
+    }
+  }
+
+  /// The shared library's file name for `kind = "library"`: `libname.so`, or
+  /// `libname.dylib` on macOS.
+  pub fn library_file_name(&self) -> String {
+    let extension = if cfg!(target_os = "macos") {
+      "dylib"
+    } else {
+      "so"
+    };
+    format!("lib{}.{}", self.executable_name(), extension)
   }
 
   /// When backend is llvm, whether to link the object file to an executable. Default: false.
@@ -333,6 +360,28 @@ link = true
     );
     assert_eq!(m.backend(), Backend::Llvm);
     assert!(m.link_executable());
+  }
+
+  /// `kind = "library"`: a shared library C loads (docs/design/ffi.md, phase 4).
+  #[test]
+  fn a_manifest_says_what_kind_is_built() {
+    let library = Manifest::from(
+      "name = \"duck\"\nentrypoint = \"src/main.ds\"\n\n[target]\nbackend = \"llvm\"\nkind = \"library\"\n",
+    );
+    assert_eq!(library.is_library(), Ok(true));
+    let extension = if cfg!(target_os = "macos") {
+      "dylib"
+    } else {
+      "so"
+    };
+    assert_eq!(
+      library.library_file_name(),
+      format!("libduck.{}", extension)
+    );
+    let program = Manifest::from("entrypoint = \"src/main.ds\"\n");
+    assert_eq!(program.is_library(), Ok(false));
+    let wrong = Manifest::from("entrypoint = \"src/main.ds\"\n\n[target]\nkind = \"plugin\"\n");
+    assert!(wrong.is_library().is_err());
   }
 
   #[test]

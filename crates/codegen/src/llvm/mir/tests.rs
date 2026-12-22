@@ -208,6 +208,7 @@ fn verify_catches_values_of_another_layout() {
       main: b.finish(),
       source_names: Default::default(),
       c_functions: Default::default(),
+      exported: Default::default(),
     };
     super::verify_program(&program, &generator)
   };

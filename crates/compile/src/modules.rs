@@ -165,6 +165,7 @@ pub fn check_linked(
 ) -> TyCheck {
   let mut native_only = native_only_uses(&program, modules, backend);
   native_only.extend(foreign_in_javascript(&program, modules, backend));
+  native_only.extend(exports_in_modules(&program, modules));
   let (not_used, unloaded) = std_paths_without_use(&program);
   let for_js = backend == duckstruct_std::Backend::Js;
   let in_tests: Vec<_> = program
@@ -346,6 +347,62 @@ fn program_files(program: &Root, label: &str, modules: &[LoadedModule]) -> tyche
   }
 }
 
+/// An error at the `use` of each module of the program's own that has an `export f`: C
+/// calls what the entry file exports (docs/design/ffi.md, phase 4).
+fn exports_in_modules(program: &Root, modules: &[LoadedModule]) -> Vec<diagnostics::Diagnostic> {
+  use diagnostics::Diagnostic;
+  let uses: Vec<(String, syntax::TextRange)> = program
+    .stmts()
+    .filter_map(|stmt| match stmt {
+      ast::Stmt::Use(u) => Some((u.path()?.segments().join("::"), u.span())),
+      _ => None,
+    })
+    .collect();
+  let mut out = Vec::new();
+  for m in modules {
+    if duckstruct_std::is_stdlib_module(&m.name) {
+      continue;
+    }
+    let exported: Vec<String> = m
+      .syntax
+      .stmts()
+      .filter_map(|stmt| match stmt {
+        ast::Stmt::FunctionDef(def) if def.export().is_some() => {
+          def.name().map(|n| format!("`{}`", n.text()))
+        }
+        _ => None,
+      })
+      .collect();
+    if exported.is_empty() {
+      continue;
+    }
+    let at = uses
+      .iter()
+      .find(|(path, _)| *path == m.name || path.starts_with(&format!("{}::", m.name)))
+      .or(uses.first());
+    let Some((_, span)) = at else {
+      continue;
+    };
+    out.push(
+      Diagnostic::error(
+        "ffi::export",
+        format!(
+          "`{}` exports {}, but C calls only what the entry file exports",
+          m.name,
+          exported.join(", ")
+        ),
+        *span,
+      )
+      .with_primary_label(format!("`{}` exports to C", m.name))
+      .with_help(
+        "export from the entry file, calling the module's function: `export f name(...) = module::name(...)`"
+          .to_string(),
+      ),
+    );
+  }
+  out
+}
+
 /// An error for each `extern` block the program has, and at the `use` of each module of
 /// its own that has one, when compiling to JavaScript: a browser can't call C
 /// (docs/design/ffi.md).
@@ -359,7 +416,8 @@ fn foreign_in_javascript(
     return Vec::new();
   }
   let help = "JavaScript output runs in the browser, which can't call C: build with LLVM (`backend = \"llvm\"` under `[target]` in duckstruct.toml)";
-  let blocks = |root: &Root| -> Vec<syntax::TextRange> {
+  // Each `extern` block's head, and each `export f`'s `export` (with whether it's one).
+  let blocks = |root: &Root| -> Vec<(syntax::TextRange, bool)> {
     root
       .stmts()
       .filter_map(|stmt| match stmt {
@@ -368,22 +426,24 @@ fn foreign_in_javascript(
           let end = block
             .abi()
             .map_or(block.span().end(), |(_, span)| span.end());
-          Some(syntax::TextRange::new(start, end))
+          Some((syntax::TextRange::new(start, end), false))
         }
+        ast::Stmt::FunctionDef(def) => def.export().map(|span| (span, true)),
         _ => None,
       })
       .collect()
   };
   let mut out: Vec<Diagnostic> = blocks(program)
     .into_iter()
-    .map(|span| {
-      Diagnostic::error(
-        "ffi::native_only",
-        "C functions can't be called from JavaScript".to_string(),
-        span,
-      )
-      .with_primary_label("this needs a native build".to_string())
-      .with_help(help.to_string())
+    .map(|(span, export)| {
+      let message = if export {
+        "C can't call JavaScript: a function is exported to C natively"
+      } else {
+        "C functions can't be called from JavaScript"
+      };
+      Diagnostic::error("ffi::native_only", message.to_string(), span)
+        .with_primary_label("this needs a native build".to_string())
+        .with_help(help.to_string())
     })
     .collect();
   let uses: Vec<(String, syntax::TextRange)> = program
@@ -2212,6 +2272,39 @@ let r = until_signal([2], 3)
     );
     let (_, out) = check_for(main, &[text], duckstruct_std::Backend::Llvm);
     assert_eq!(out, "");
+  }
+
+  /// `export f` (docs/design/ffi.md, phase 4): refused on JavaScript, which C can't call,
+  /// and in a module the program uses, as C calls what the entry file exports.
+  #[test]
+  fn exports_are_the_entry_files_and_native() {
+    let main = "export f duck_one(): i32 = 1\n";
+    let (_, out) = check(main, &[]);
+    assert!(
+      out.contains(
+        "error[ffi::native_only]: C can't call JavaScript: a function is exported to C natively"
+      ),
+      "{}",
+      out
+    );
+    let (_, out) = check_for(main, &[], duckstruct_std::Backend::Llvm);
+    assert_eq!(out, "");
+    let more = (
+      "src/more.ds",
+      "pub f two(): i32 = 2\nexport f duck_three(): i32 = 3\n",
+    );
+    let (_, out) = check_for(
+      "use more\nexport f duck_one(): i32 = more::two() - 1\n",
+      &[more],
+      duckstruct_std::Backend::Llvm,
+    );
+    assert!(
+      out.contains(
+        "error[ffi::export]: `more` exports `duck_three`, but C calls only what the entry file exports"
+      ),
+      "{}",
+      out
+    );
   }
 
   /// A C function is its module's alone: it can't be `pub`, so another module reaches it

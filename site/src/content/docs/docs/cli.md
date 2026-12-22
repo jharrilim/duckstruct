@@ -165,7 +165,8 @@ JavaScript is built the same way for both.
 The two backends are for two places a program runs:
 
 - **LLVM** builds a native program: a command-line tool or a server. Set
-  `backend = "llvm"` (and `link = true` for an executable).
+  `backend = "llvm"` (and `link = true` for an executable). With `kind = "library"` it
+  builds a [shared library C calls](../calling-c/#building-a-library-c-calls) instead.
 - **JavaScript** (the default) is for the browser. Node runs it too.
 
 Modules that need the system a program runs on, or a C library it's built with,
@@ -187,6 +188,9 @@ Common keys:
 ```toml
 entrypoint = "src/main.ds"
 
+# Used as the executable's name when linking, and a library's (optional)
+name = "my-tool"
+
 # Optional: where build artifacts go (default: "output")
 output = "dist"
 
@@ -197,8 +201,9 @@ backend = "js"
 # LLVM-only: link an executable (optional)
 link = true
 
-# Used as the executable name when linking (optional)
-name = "my-tool"
+# LLVM-only: "program" (default), or "library": a shared library C loads, built with its
+# header (see Calling C)
+kind = "program"
 
 [fmt]
 # The columns `ds fmt` fits lines in (default: 100, at least 20)

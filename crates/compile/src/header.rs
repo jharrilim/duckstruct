@@ -1,0 +1,293 @@
+//! The C header of a shared library (`kind = "library"`, docs/design/ffi.md, phase 4): a
+//! prototype for each `export f`, after what they use of the `extern` blocks: each C
+//! `struct` laid out as the library lays it out, each `type` an incomplete struct, and each
+//! C function pointer's type a `typedef`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ast::num::NumTy;
+use ast::Root;
+use hir::ty::TypeExpr;
+use hir::{CField, CType, ExportSig};
+
+/// A C function pointer's type of an `extern` block: each parameter's mode (`out`, `take`)
+/// and type, and what it gives.
+#[derive(Debug, Clone)]
+pub(crate) struct PointerType {
+  params: Vec<(Option<String>, TypeExpr)>,
+  ret: Option<TypeExpr>,
+}
+
+/// The C function pointer types declared in `program`'s `extern` blocks, by name.
+pub(crate) fn pointer_types(program: &Root) -> BTreeMap<String, PointerType> {
+  let mut out = BTreeMap::new();
+  for stmt in program.stmts() {
+    let ast::Stmt::Extern(block) = stmt else {
+      continue;
+    };
+    for ty in block.types() {
+      let (Some(name), Some(signature)) = (ty.name(), ty.signature()) else {
+        continue;
+      };
+      let function = signature.function();
+      let modes = signature.modes();
+      let params = function
+        .param_types()
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| {
+          let mode = modes.get(i).cloned().flatten().map(|(m, _)| m);
+          (mode, TypeExpr::lower(t))
+        })
+        .collect();
+      let ret = function.return_type().map(|t| TypeExpr::lower(Some(t)));
+      out.insert(name.text().to_string(), PointerType { params, ret });
+    }
+  }
+  out
+}
+
+/// What the header declares, found from the exports' types.
+struct Header<'a> {
+  db: &'a hir::Database,
+  pointers: &'a BTreeMap<String, PointerType>,
+  /// `struct`s, in the order they're needed (one another uses goes first).
+  structs: Vec<String>,
+  /// `type`s, declared as incomplete structs.
+  handles: BTreeSet<String>,
+  /// C function pointer types, in the order they're needed.
+  typedefs: Vec<String>,
+}
+
+/// The header of the library `name`, whose `exports` are declared with what they use.
+pub(crate) fn library_header(
+  name: &str,
+  exports: &[ExportSig],
+  db: &hir::Database,
+  pointers: &BTreeMap<String, PointerType>,
+) -> Result<String, String> {
+  let mut h = Header {
+    db,
+    pointers,
+    structs: Vec::new(),
+    handles: BTreeSet::new(),
+    typedefs: Vec::new(),
+  };
+  let mut prototypes = Vec::new();
+  for export in exports {
+    let mut params = Vec::new();
+    for ((param, ty), c) in export
+      .param_names
+      .iter()
+      .zip(&export.param_types)
+      .zip(&export.params)
+    {
+      let written = match c {
+        CType::Text | CType::OptionalText => "const char *".to_string(),
+        CType::Struct => format!("const {} *", h.c_type(ty)?),
+        _ => h.c_type(ty)?,
+      };
+      params.push(declared(&written, param));
+    }
+    let params = if params.is_empty() {
+      "void".to_string()
+    } else {
+      params.join(", ")
+    };
+    let (ret, note) = match (export.ret, &export.ret_type) {
+      (CType::Nothing, _) | (_, None) => ("void".to_string(), None),
+      (CType::Str, _) => (
+        "char *".to_string(),
+        Some("A copy the caller frees with `free`."),
+      ),
+      (CType::OptionalText, _) => (
+        "char *".to_string(),
+        Some("A copy the caller frees with `free`, or NULL."),
+      ),
+      (_, Some(ty)) => (h.c_type(ty)?, None),
+    };
+    let mut prototype = String::new();
+    if let Some(note) = note {
+      prototype.push_str(&format!("/* {} */\n", note));
+    }
+    prototype.push_str(&format!(
+      "{};\n",
+      declared(&ret, &format!("{}({})", export.name, params))
+    ));
+    prototypes.push(prototype);
+  }
+  let guard: String = name
+    .chars()
+    .map(|c| {
+      if c.is_ascii_alphanumeric() {
+        c.to_ascii_uppercase()
+      } else {
+        '_'
+      }
+    })
+    .collect();
+  let mut out = format!(
+    "/* The C interface of the Duckstruct library `{name}`: written by `ds build`. */\n\
+     #ifndef {guard}_H\n\
+     #define {guard}_H\n\n\
+     #include <stdbool.h>\n\
+     #include <stdint.h>\n\n\
+     #ifdef __cplusplus\n\
+     extern \"C\" {{\n\
+     #endif\n\n"
+  );
+  for handle in &h.handles {
+    out.push_str(&format!("typedef struct {0} {0};\n", handle));
+  }
+  if !h.handles.is_empty() {
+    out.push('\n');
+  }
+  for name in &h.structs.clone() {
+    let fields = db
+      .c_struct(name)
+      .ok_or_else(|| format!("the header: `{}` isn't a C struct", name))?;
+    out.push_str(&format!("struct {} {{\n", name));
+    for (field, layout) in fields {
+      let line = match layout {
+        CField::Num(t) => declared(num(t)?, &field),
+        CField::Bool => declared("bool", &field),
+        CField::Ptr | CField::OptionalPtr => declared("void *", &field),
+        CField::Struct(s) => declared(&format!("struct {}", s), &field),
+        CField::Array(t, n) => format!("{} {}[{}]", num(t)?, field, n),
+      };
+      out.push_str(&format!("  {};\n", line));
+    }
+    out.push_str("};\n\n");
+  }
+  for name in &h.typedefs.clone() {
+    let pointer = &pointers[name];
+    let mut params = Vec::new();
+    for (mode, ty) in &pointer.params {
+      let written = h.c_type(ty)?;
+      params.push(match mode.as_deref() {
+        Some("out") => format!("{} *", written),
+        _ => written,
+      });
+    }
+    let params = if params.is_empty() {
+      "void".to_string()
+    } else {
+      params.join(", ")
+    };
+    let ret = match &pointer.ret {
+      Some(t) => h.c_type(t)?,
+      None => "void".to_string(),
+    };
+    out.push_str(&format!("typedef {} (*{})({});\n\n", ret, name, params));
+  }
+  for prototype in prototypes {
+    out.push_str(&prototype);
+    out.push('\n');
+  }
+  out.push_str("#ifdef __cplusplus\n}\n#endif\n\n");
+  out.push_str(&format!("#endif /* {}_H */\n", guard));
+  Ok(out)
+}
+
+/// `ty` declaring `name`: `int32_t n`, `char *s`.
+fn declared(ty: &str, name: &str) -> String {
+  if ty.ends_with('*') {
+    format!("{}{}", ty, name)
+  } else {
+    format!("{} {}", ty, name)
+  }
+}
+
+/// C's name for a number type with a width.
+fn num(t: NumTy) -> Result<&'static str, String> {
+  Ok(match t {
+    NumTy::I8 => "int8_t",
+    NumTy::I16 => "int16_t",
+    NumTy::I32 => "int32_t",
+    NumTy::I64 => "int64_t",
+    NumTy::U8 => "uint8_t",
+    NumTy::U16 => "uint16_t",
+    NumTy::U32 => "uint32_t",
+    NumTy::U64 => "uint64_t",
+    NumTy::F32 => "float",
+    NumTy::F64 => "double",
+    other => return Err(format!("the header: C has no type for `{:?}`", other)),
+  })
+}
+
+impl Header<'_> {
+  /// C's name for the type `ty` crosses as, declaring what it uses.
+  fn c_type(&mut self, ty: &TypeExpr) -> Result<String, String> {
+    let TypeExpr::Named { path, args, .. } = ty else {
+      return Err("the header: a type that doesn't cross into C".to_string());
+    };
+    let [name] = path.as_slice() else {
+      return Err(format!(
+        "the header: `{}` doesn't cross into C",
+        path.join("::")
+      ));
+    };
+    match (name.as_str(), args.as_slice()) {
+      ("boolean", []) => Ok("bool".to_string()),
+      ("string", []) => Ok("const char *".to_string()),
+      ("Ptr", [to]) => {
+        let to = self.c_type(to)?;
+        Ok(if to.ends_with('*') {
+          format!("{}*", to)
+        } else {
+          format!("{} *", to)
+        })
+      }
+      // NULL is `None`: the same pointer.
+      ("Option", [inner]) => self.c_type(inner),
+      (n, []) if self.pointers.contains_key(n) => {
+        self.typedef(n)?;
+        Ok(n.to_string())
+      }
+      (n, []) if self.db.c_struct(n).is_some() => {
+        self.c_struct(n)?;
+        Ok(format!("struct {}", n))
+      }
+      (n, []) => match NumTy::from_name(n) {
+        Some(t) => num(t).map(str::to_string),
+        // A `type`: C sees a pointer to an incomplete struct.
+        None => {
+          self.handles.insert(n.to_string());
+          Ok(format!("{} *", n))
+        }
+      },
+      _ => Err(format!("the header: `{}` doesn't cross into C", name)),
+    }
+  }
+
+  /// Declares the C struct `name`, after the structs it holds.
+  fn c_struct(&mut self, name: &str) -> Result<(), String> {
+    if self.structs.iter().any(|s| s == name) {
+      return Ok(());
+    }
+    let fields = self.db.c_struct(name).unwrap_or_default();
+    for (_, layout) in &fields {
+      if let CField::Struct(inner) = layout {
+        self.c_struct(inner)?;
+      }
+    }
+    self.structs.push(name.to_string());
+    Ok(())
+  }
+
+  /// Declares the C function pointer type `name`, after what its signature uses.
+  fn typedef(&mut self, name: &str) -> Result<(), String> {
+    if self.typedefs.iter().any(|s| s == name) {
+      return Ok(());
+    }
+    let pointer = self.pointers[name].clone();
+    for (_, ty) in &pointer.params {
+      self.c_type(ty)?;
+    }
+    if let Some(ret) = &pointer.ret {
+      self.c_type(ret)?;
+    }
+    self.typedefs.push(name.to_string());
+    Ok(())
+  }
+}
