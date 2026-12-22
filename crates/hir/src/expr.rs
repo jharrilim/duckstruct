@@ -718,13 +718,14 @@ impl CType {
       Some(("boolean", [])) => Ok(CType::Bool),
       Some(("string", [])) if going_in => Ok(CType::Str),
       Some(("string", [])) => Ok(CType::Text),
+      // Coming back, NULL is `None`; going in, `None` is NULL.
       Some(("Option", [TypeExpr::Named { path, args, .. }]))
-        if !going_in && path.len() == 1 && path[0] == "string" && args.is_empty() =>
+        if path.len() == 1 && path[0] == "string" && args.is_empty() =>
       {
         Ok(CType::OptionalText)
       }
       Some(("Option", _)) if going_in => {
-        not("an `Option` given to C is of a `type` or a `Ptr`, which can be NULL")
+        not("an `Option` given to C is of a `type`, a `Ptr` or a `string`, which can be NULL")
       }
       Some(("number", [])) => not("`number` has no width in C: write one (`i32`, `f64`, ...)"),
       Some((name, [])) => number(name).map(CType::Num),
