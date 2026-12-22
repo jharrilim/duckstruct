@@ -1,0 +1,12 @@
+// Recursion from two lines: the one said to overflow is the one that does (`mir/recursion.rs`).
+struct Input { zero: number }
+let input = Input::decode("{\"zero\": 0}")?
+f given(n: i32): i32 = input.zero as i32 + n
+f two(n: i32): i8 = if n == 0 {
+  1i8
+} else if n % 2 == 0 {
+  70i8 + two(n - 1)
+} else {
+  60i8 + two(n - 1)
+}
+print(two(given(2)))

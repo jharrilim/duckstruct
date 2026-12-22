@@ -1,0 +1,12 @@
+// Two additions to what a call gives: the one said to overflow is the one that does
+// (`mir/recursion.rs`).
+struct Input { zero: number }
+let input = Input::decode("{\"zero\": 0}")?
+f given(n: i32): i32 = input.zero as i32 + n
+f terms(n: i32): i8 = if n == 0 {
+  20i8
+} else {
+  let r = 50i8 + terms(n - 1)
+  r + 7i8
+}
+print(terms(given(3)))

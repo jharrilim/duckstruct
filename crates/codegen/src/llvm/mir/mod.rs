@@ -12,6 +12,8 @@ mod lookups;
 mod lower;
 mod ownership;
 mod print;
+mod ranges;
+mod recursion;
 mod verify;
 
 #[cfg(test)]
@@ -22,6 +24,7 @@ pub(crate) use emit::build_module;
 pub(crate) use lookups::share_lookups;
 pub(crate) use lower::lower_program;
 pub(crate) use ownership::insert_rc_program;
+pub(crate) use recursion::loop_recursion;
 #[cfg(test)]
 pub(crate) use verify::verify;
 pub(crate) use verify::verify_program;
@@ -177,6 +180,65 @@ impl Function {
     order
   }
 
+  /// For each block, the nearest other that dominates it: none for the entry, and for one that
+  /// can't be reached. `order` is [`Function::reverse_postorder`].
+  pub(crate) fn immediate_dominators(&self, order: &[BlockId]) -> Vec<Option<usize>> {
+    let mut place = vec![usize::MAX; self.blocks.len()];
+    let mut before: Vec<Vec<usize>> = vec![Vec::new(); self.blocks.len()];
+    for (i, b) in order.iter().enumerate() {
+      place[b.0 as usize] = i;
+      for t in self.block(*b).term.targets() {
+        before[t.block.0 as usize].push(b.0 as usize);
+      }
+    }
+    // (Cooper, Harvey and Kennedy's: the entry's its own until the end.)
+    let mut above: Vec<Option<usize>> = vec![None; self.blocks.len()];
+    above[0] = Some(0);
+    let mut changed = true;
+    while changed {
+      changed = false;
+      for b in order.iter().skip(1) {
+        let b = b.0 as usize;
+        let known = before[b].iter().copied().filter(|p| above[*p].is_some());
+        let nearest = known.reduce(|mut x, mut y| {
+          while x != y {
+            while place[x] > place[y] {
+              x = above[x].expect("a block with one above it");
+            }
+            while place[y] > place[x] {
+              y = above[y].expect("a block with one above it");
+            }
+          }
+          x
+        });
+        if above[b] != nearest {
+          above[b] = nearest;
+          changed = true;
+        }
+      }
+    }
+    above[0] = None;
+    above
+  }
+
+  /// Takes out the blocks that can't be reached.
+  pub(crate) fn drop_unreachable(&mut self) {
+    let mut kept = self.reverse_postorder();
+    kept.sort_by_key(|b| b.0);
+    let mut place = vec![0; self.blocks.len()];
+    for (i, b) in kept.iter().enumerate() {
+      place[b.0 as usize] = i as u32;
+    }
+    let mut blocks = std::mem::take(&mut self.blocks);
+    for b in kept {
+      let mut block = std::mem::replace(&mut blocks[b.0 as usize], Block::empty());
+      for t in block.term.targets_mut() {
+        t.block = BlockId(place[t.block.0 as usize]);
+      }
+      self.blocks.push(block);
+    }
+  }
+
   /// For each block, those that dominate it, itself among them: every way to it from the entry
   /// goes through them. One that can't be reached has only itself.
   pub(crate) fn dominators(&self) -> Vec<HashSet<usize>> {
@@ -228,6 +290,17 @@ pub(crate) struct Block {
   pub(crate) params: Vec<Var>,
   pub(crate) insts: Vec<Inst>,
   pub(crate) term: Terminator,
+}
+
+impl Block {
+  /// One with nothing in it yet.
+  pub(crate) fn empty() -> Block {
+    Block {
+      params: Vec::new(),
+      insts: Vec::new(),
+      term: Terminator::Unset,
+    }
+  }
 }
 
 /// The `net` module's leaves (`__net_connect`, ...), which the C socket runtime implements
@@ -1415,6 +1488,17 @@ impl Terminator {
         .chain(otherwise.args.iter().copied())
         .collect(),
       Terminator::Cancelled | Terminator::Abort | Terminator::Unset => Vec::new(),
+    }
+  }
+
+  /// [`Terminator::targets`], to change.
+  pub(crate) fn targets_mut(&mut self) -> Vec<&mut Target> {
+    match self {
+      Terminator::Jump(t) => vec![t],
+      Terminator::Branch {
+        then, otherwise, ..
+      } => vec![then, otherwise],
+      _ => Vec::new(),
     }
   }
 
