@@ -1,0 +1,3 @@
+backtrace:
+  in os/on_signal
+  in the top level

@@ -94,7 +94,7 @@ http_after: live=0 allocations=804 bytes=52869
 http_bad_headers: live=0 allocations=1820 bytes=104595
 http_basic: live=0 allocations=363 bytes=25263
 http_body: live=0 allocations=549 bytes=33094
-http_client: live=0 allocations=12594 bytes=1018162
+http_client: live=0 allocations=12594 bytes=1021746
 http_cookies: live=0 allocations=1611 bytes=61161
 http_download: live=0 allocations=4156 bytes=35062866
 http_errors: live=0 allocations=1358 bytes=209262
@@ -252,7 +252,7 @@ string_toolkit: live=0 allocations=411 bytes=19148
 strings: live=0 allocations=2 bytes=78
 struct_defaults: live=0 allocations=57 bytes=2852
 struct_equality_any: live=0 allocations=22 bytes=1564
-struct_function_fields: live=0 allocations=27 bytes=1131
+struct_function_fields: live=0 allocations=27 bytes=1099
 structs: live=0 allocations=0 bytes=0
 sync_given_tasks: live=0 allocations=136 bytes=5592
 sync_running_task_native: live=0 allocations=12 bytes=500

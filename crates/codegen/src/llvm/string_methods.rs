@@ -7,12 +7,15 @@
 //! methods make are new counted blocks, owned by the caller; the receiver and arguments
 //! are only read.
 
+use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::builder::Builder;
 use inkwell::module::Linkage;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue, ValueKind};
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
+use super::mir::MessagePart;
+use super::names::{short, stable_hash};
 use super::rc::Rc;
 use super::runtime::ALLOC_RC;
 
@@ -2083,6 +2086,123 @@ impl<'ctx> Rc<'_, 'ctx> {
     e(b.build_unconditional_branch(out))?;
     b.position_at_end(out);
     e(b.build_return(None))?;
+    Ok(f)
+  }
+
+  /// `ds_fail(message, failed_in)`: the program stopped partway, with `message` and a
+  /// backtrace. `failed_in` is the name of the function that failed, which LLVM may have
+  /// inlined into the one that calls this (`backtrace::failed_in`).
+  ///
+  /// A function of its own, never inlined, so that each check that can fail (an integer's
+  /// overflow, an index) costs its caller one call: written out in each, what it does would
+  /// make a small function too big for LLVM to inline. `cold` puts the calls out of the way
+  /// of the code that runs.
+  pub(crate) fn fail(&self) -> Result<FunctionValue<'ctx>, String> {
+    let name = "ds_fail";
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(f);
+    }
+    let (ptr, i32_t, void) = (
+      self.ptr_t(),
+      self.context.i32_type(),
+      self.context.void_type(),
+    );
+    let fflush = self.libc("fflush", i32_t.fn_type(&[ptr.into()], false));
+    let exit = self.libc("_exit", void.fn_type(&[i32_t.into()], false));
+    let write_text = self.write_text()?;
+    let walk = super::backtrace::walk(self.module);
+    let f = self
+      .module
+      .add_function(name, void.fn_type(&[ptr.into(), ptr.into()], false), None);
+    self.stops(f);
+    let b = self.context.create_builder();
+    let [entry] = self.blocks(f, ["entry"]);
+    b.position_at_end(entry);
+    // Output written so far first, then the message; `_exit` skips the exit-time work (and
+    // leak checks) of a program that's stopping partway.
+    e(b.build_call(fflush, &[ptr.const_null().into()], ""))?;
+    let (stderr, line) = (
+      i32_t.const_int(2, false),
+      self.context.bool_type().const_all_ones(),
+    );
+    e(b.build_call(
+      write_text,
+      &[stderr.into(), param_ptr(f, 0).into(), line.into()],
+      "",
+    ))?;
+    e(b.build_call(walk, &[param_ptr(f, 1).into()], ""))?;
+    e(b.build_call(exit, &[i32_t.const_int(1, false).into()], ""))?;
+    e(b.build_unreachable())?;
+    Ok(f)
+  }
+
+  /// Marks `f` as a function that stops the program (see `fail`).
+  fn stops(&self, f: FunctionValue<'ctx>) {
+    f.set_linkage(Linkage::Private);
+    for kind in ["cold", "noinline", "noreturn"] {
+      let id = Attribute::get_named_enum_kind_id(kind);
+      f.add_attribute(
+        AttributeLoc::Function,
+        self.context.create_enum_attribute(id, 0),
+      );
+    }
+  }
+
+  /// `ds_fail_<parts>(numbers..., failed_in)`: `ds_fail` with the message `parts` make, given
+  /// the numbers in it. One for each message, so that joining it isn't written out in each
+  /// function that can fail with it (an index out of range).
+  pub(crate) fn fail_with(&self, parts: &[MessagePart]) -> Result<FunctionValue<'ctx>, String> {
+    let mut key: Vec<&[u8]> = Vec::new();
+    for part in parts {
+      match part {
+        MessagePart::Text(t) => key.extend([b"text".as_slice(), t.as_bytes()]),
+        MessagePart::Number(_) => key.push(b"number"),
+      }
+    }
+    let name = format!("ds_fail_{}", short(stable_hash(&key)));
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let numbers = parts
+      .iter()
+      .filter(|p| matches!(p, MessagePart::Number(_)))
+      .count();
+    let mut params: Vec<BasicMetadataTypeEnum> = vec![self.context.f64_type().into(); numbers];
+    params.push(self.ptr_t().into());
+    let f = self.module.add_function(
+      &name,
+      self.context.void_type().fn_type(&params, false),
+      None,
+    );
+    self.stops(f);
+    let (fail, concat) = (self.fail()?, self.concat()?);
+    let to_string = self
+      .module
+      .get_function(crate::stdlib::NUMBER_TO_STRING)
+      .ok_or("LLVM backend: number formatting isn't defined")?;
+    let b = self.context.create_builder();
+    let [entry] = self.blocks(f, ["entry"]);
+    b.position_at_end(entry);
+    let mut message: Option<PointerValue> = None;
+    let mut given = f.get_param_iter();
+    for part in parts {
+      let text = match part {
+        MessagePart::Text(t) => super::strings::string_literal(self.context, self.module, &b, t)?,
+        MessagePart::Number(_) => {
+          let n = given.next().expect("a number for each in the message");
+          returned(e(b.build_call(to_string, &[n.into()], "text"))?)?.into_pointer_value()
+        }
+      };
+      message = Some(match message {
+        Some(m) => returned(e(b.build_call(concat, &[m.into(), text.into()], "joined"))?)?
+          .into_pointer_value(),
+        None => text,
+      });
+    }
+    let message = message.ok_or("LLVM backend: a failure with an empty message")?;
+    let failed_in = param_ptr(f, numbers as u32);
+    e(b.build_call(fail, &[message.into(), failed_in.into()], ""))?;
+    e(b.build_unreachable())?;
     Ok(f)
   }
 

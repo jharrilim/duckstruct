@@ -2,8 +2,9 @@
 // program's side). It walks the chain of frame pointers from here up to `main`, naming each
 // frame's function from the table the program carries, `ds_frames`.
 //
-// Only the program's own functions are named. A function that LLVM inlined has no frame
-// of its own, so it shows as the function it was inlined into.
+// Only the program's own functions are named. A function that LLVM inlined has no frame of
+// its own, so it shows as the function it was inlined into, except the one that failed:
+// it gives its name.
 
 #include <stdint.h>
 #include <stdio.h>
@@ -34,13 +35,21 @@ static int64_t function_at(const char *at) {
   return found;
 }
 
-void ds_backtrace(void) {
+// The backtrace of what called the function that calls this. `failed_in` is the name of the
+// function that failed, or null for one without a name of its own to show.
+void ds_backtrace(const char *failed_in) {
   struct {
     const char *name;
     int64_t calls;
   } lines[MOST_LINES];
   int lines_len = 0;
   int64_t left_out = 0;
+  if (failed_in) {
+    // Its frame, if it has one, is the first the walk names, which counts it.
+    lines[0].name = failed_in;
+    lines[0].calls = 0;
+    lines_len = 1;
+  }
   // Whether the walk ended at a top that has a line of its own (`main`'s).
   int named_top = 0;
   void **frame = __builtin_frame_address(0);
@@ -69,6 +78,7 @@ void ds_backtrace(void) {
     if (next <= frame || (char *)next - (char *)frame > (1 << 24)) break;
     frame = next;
   }
+  if (failed_in && lines[0].calls == 0) lines[0].calls = 1;
   // What fails at its top has nothing to add to its message.
   if (lines_len == (named_top ? 1 : 0)) return;
   dprintf(2, "backtrace:\n");

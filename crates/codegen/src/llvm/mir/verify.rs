@@ -346,6 +346,17 @@ pub(crate) fn verify(func: &Function) -> Result<(), Vec<String>> {
         "{} has no terminator",
         block_name(BlockId(b as u32))
       )),
+      Terminator::FailWith { .. } => {
+        for v in block.term.operands() {
+          if kind(v).is_some_and(|k| k != Kind::Number) {
+            errors.push(format!(
+              "{} fails with {} in its message, which isn't a number",
+              block_name(BlockId(b as u32)),
+              v
+            ));
+          }
+        }
+      }
       Terminator::Ret(v) => {
         if let Some(k) = kind(*v) {
           if !compatible(k, func.ret) {

@@ -60,6 +60,11 @@ impl FunctionBuilder {
     }
   }
 
+  /// The place of the instructions made now.
+  pub(crate) fn place(&self) -> Option<Place> {
+    self.at
+  }
+
   /// Puts back a place [`set_place`](Self::set_place) returned.
   pub(crate) fn restore_place(&mut self, at: Option<Place>) {
     self.at = at;

@@ -1,3 +1,4 @@
 backtrace:
+  in compress/__zip_stop
   in compress/Zip::create
   in the top level

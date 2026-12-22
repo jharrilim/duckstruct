@@ -261,6 +261,56 @@ fn variables_are_described_with_their_types() {
   assert!(!ir.contains("name: \"__ds_"), "{}", ir);
 }
 
+/// Checks that fail with the same message, or with one joined by a function of its own, are
+/// each at their own line in a dev build.
+#[test]
+fn gdb_shows_the_line_of_the_check_that_failed() {
+  let Some(gdb) = tool(&["gdb"]) else {
+    eprintln!("no gdb on the PATH: not run");
+    return;
+  };
+  for (n, line) in [(2147483647, 4), (2147483646, 5), (5, 6)] {
+    let dir = tempfile::tempdir().unwrap();
+    let root = project(dir.path(), "");
+    let main = r#"struct Input { n: i32, xs: [i32] }
+
+f check(n: i32, xs: [i32]): i32 {
+  let a = n + 1
+  let b = a + 1
+  let c = xs[n]
+  b + c
+}
+
+let input = Input::decode("{\"n\": N, \"xs\": [1, 2]}")?
+print(check(input.n, input.xs))
+"#;
+    std::fs::write(root.join("src/main.ds"), main.replace('N', &n.to_string())).unwrap();
+    let out = ds(&root, &["build", "--dev", "--debug", "."]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let out = Command::new(gdb)
+      .args([
+        "-batch",
+        "-nx",
+        "-ex",
+        "break _exit",
+        "-ex",
+        "run",
+        "-ex",
+        "bt",
+      ])
+      .arg(root.join("output/llvm-dev/shapes"))
+      .output()
+      .unwrap();
+    let said = text(&out.stdout);
+    assert!(
+      said.contains(&format!("main.ds:{line}\n")),
+      "{}: {}",
+      line,
+      said
+    );
+  }
+}
+
 #[test]
 fn a_profile_can_ask_for_debug_info() {
   let dir = tempfile::tempdir().unwrap();

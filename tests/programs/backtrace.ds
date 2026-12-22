@@ -1,6 +1,7 @@
 // A failure inside functions: a native build prints the functions it was in after the
-// message (a `.backtrace`), innermost first, with a recursion on one line. `item` and the
-// function value are inlined into `search`, so they have no frames of their own.
+// message (a `.backtrace`), innermost first, with a recursion on one line. `item` is inlined
+// into `search` but shows, as it's what failed. The function value is inlined into the top
+// level, so it has no frame of its own.
 
 // 5, which the checker doesn't decode, so the index is only known at run time.
 struct Input { n: number }

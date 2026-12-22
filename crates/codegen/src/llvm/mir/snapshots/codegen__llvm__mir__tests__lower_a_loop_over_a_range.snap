@@ -1,6 +1,5 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
-assertion_line: 317
 expression: "mir_for(\"f differences(xs) { for i in 1..xs.length() { xs[i] - xs[i - 1] } }\\n\\\n     f show(n) { print(differences([n, n * 2, n * 4]).length()) }\\n\\\n     show(1)\")"
 ---
 fn f_differences__af02d93ded8(v0 (xs): array#0) -> array#0 {
@@ -23,58 +22,44 @@ bb2:
   v20: bool = int_within v15 v18
   branch v20 bb6 bb7
 bb3(v12: array#0):
-  v49: int = int 1
-  v50: int = int_add v10 v49
-  jump bb1(v50, v12)
+  v35: int = int 1
+  v36: int = int_add v10 v35
+  jump bb1(v36, v12)
 bb4(v13: array#0):
   jump bb5(v13)
-bb5(v51: array#0):
-  ret v51
+bb5(v37: array#0):
+  ret v37
 bb6:
-  v28: i32 = get v0[v15]
-  v29: i32 = num 1
-  v30: bool = sub_ok v16 v29
-  branch v30 bb8 bb9
+  v21: i32 = get v0[v15]
+  v22: i32 = num 1
+  v23: bool = sub_ok v16 v22
+  branch v23 bb8 bb9
 bb7:
-  v21: string = string "index "
-  v22: string = number_to_string v17
-  v23: string = concat v21 v22
-  v24: string = string " is out of range: the array's length is "
-  v25: string = concat v23 v24
-  v26: string = number_to_string v19
-  v27: string = concat v25 v26
-  fail v27
+  fail "index " v17 " is out of range: the array's length is " v19
 bb8:
-  v32: i32 = sub v16 v29
-  v33: number = convert v32
-  v34: int = len v0
-  v35: number = int_to_number v34
-  v36: int = convert v32
-  v37: bool = int_within v36 v34
-  branch v37 bb10 bb11
+  v25: i32 = sub v16 v22
+  v26: number = convert v25
+  v27: int = len v0
+  v28: number = int_to_number v27
+  v29: int = convert v25
+  v30: bool = int_within v29 v27
+  branch v30 bb10 bb11
 bb9:
-  v31: string = string "integer overflow: the result doesn't fit in an i32"
-  fail v31
+  v24: string = string "integer overflow: the result doesn't fit in an i32"
+  fail v24
 bb10:
-  v45: i32 = get v0[v36]
-  v46: bool = sub_ok v28 v45
-  branch v46 bb12 bb13
+  v31: i32 = get v0[v29]
+  v32: bool = sub_ok v21 v31
+  branch v32 bb12 bb13
 bb11:
-  v38: string = string "index "
-  v39: string = number_to_string v33
-  v40: string = concat v38 v39
-  v41: string = string " is out of range: the array's length is "
-  v42: string = concat v40 v41
-  v43: string = number_to_string v35
-  v44: string = concat v42 v43
-  fail v44
+  fail "index " v26 " is out of range: the array's length is " v28
 bb12:
-  v48: i32 = sub v28 v45
-  init v11[v10] = v48
+  v34: i32 = sub v21 v31
+  init v11[v10] = v34
   jump bb3(v11)
 bb13:
-  v47: string = string "integer overflow: the result doesn't fit in an i32"
-  fail v47
+  v33: string = string "integer overflow: the result doesn't fit in an i32"
+  fail v33
 }
 
 fn f_show__i32(v0 (n): i32) -> number {

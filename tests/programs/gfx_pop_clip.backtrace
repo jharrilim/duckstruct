@@ -1,3 +1,4 @@
 backtrace:
+  in gfx/__gfx_stop
   in pop_clip
   in the top level

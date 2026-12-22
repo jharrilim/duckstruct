@@ -1163,6 +1163,14 @@ pub(crate) struct Target {
   pub(crate) args: Vec<Var>,
 }
 
+/// Part of a message for a program stopping partway (`Terminator::FailWith`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum MessagePart {
+  Text(String),
+  /// A `Kind::Number`, written as `print` writes it.
+  Number(Var),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Terminator {
   Ret(Var),
@@ -1179,6 +1187,13 @@ pub(crate) enum Terminator {
   /// End the program with status 1, writing the string to stderr first (a `?` at the top
   /// level whose `Result` is an `Err`).
   Fail(Var),
+  /// `Fail` with a message that has numbers in it, joined from its parts by a function of
+  /// its own (`Rc::fail_with`), so that a check costs the function it's in one call.
+  FailWith {
+    parts: Vec<MessagePart>,
+    /// As an instruction's (`Inst::at`).
+    at: Option<Place>,
+  },
   /// End the program with this status, a whole number from 0 to 255 (`os::exit`).
   Exit(Var),
   /// A block still being built. Never valid in a finished function.
@@ -1295,6 +1310,13 @@ impl Terminator {
   pub(crate) fn operands(&self) -> Vec<Var> {
     match self {
       Terminator::Ret(v) | Terminator::Fail(v) | Terminator::Exit(v) => vec![*v],
+      Terminator::FailWith { parts, .. } => parts
+        .iter()
+        .filter_map(|p| match p {
+          MessagePart::Number(v) => Some(*v),
+          MessagePart::Text(_) => None,
+        })
+        .collect(),
       Terminator::Jump(t) => t.args.clone(),
       Terminator::Branch {
         cond,
