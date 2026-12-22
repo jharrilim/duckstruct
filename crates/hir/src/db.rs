@@ -2263,12 +2263,28 @@ impl Database {
       .collect();
     // An exported function's `out`s (docs/design/ffi.md, phase 4b) aren't its parameters:
     // it gives each, after its result.
-    let outs: Vec<(usize, TextRange)> = ast
-      .param_modes()
-      .into_iter()
+    let modes = ast.param_modes();
+    let outs: Vec<(usize, TextRange)> = modes
+      .iter()
       .enumerate()
-      .filter_map(|(i, m)| m.map(|(_, span)| (i, span)))
+      .filter_map(|(i, m)| match m {
+        Some((m, span)) if m == "out" => Some((i, *span)),
+        _ => None,
+      })
       .collect();
+    // `take`: what C gives an exported function to let go of (`export f close(db: take
+    // Db)`). Only an export's.
+    if !(ast.is_export() && function_is == FunctionIs::Definition) {
+      for (m, span) in modes.iter().flatten() {
+        if m == "take" {
+          self.foreign_problems.push(ForeignProblem {
+            span: *span,
+            message: "only an exported function has `take` parameters".to_string(),
+            label: "C gives back what it lets go of: `export f`".to_string(),
+          });
+        }
+      }
+    }
     if !outs.is_empty() {
       if ast.is_export() && function_is == FunctionIs::Definition {
         let out_types: Vec<TypeExpr> = outs
@@ -3292,9 +3308,21 @@ impl Database {
       );
       return;
     }
+    // The types it takes have no `_free`: it can be called that.
+    let takes: Vec<String> = taken_types(ast)
+      .iter()
+      .filter_map(|t| {
+        let ty = TypeExpr::Named {
+          path: vec![t.clone()],
+          args: Vec::new(),
+          span: TextRange::default(),
+        };
+        self.export_handle(&ty).map(|h| h.ty)
+      })
+      .collect();
     if self.export_types[self.export_types_from..]
       .iter()
-      .any(|t| t.c_name == name || t.free_name() == name)
+      .any(|t| t.c_name == name || (t.free_name() == name && !takes.contains(&t.ty)))
     {
       problem(
         self,
@@ -3319,6 +3347,7 @@ impl Database {
       .enumerate()
     {
       let out = matches!(modes.get(i), Some(Some((m, _))) if m == "out");
+      let take = matches!(modes.get(i), Some(Some((m, _))) if m == "take");
       let Some(ty) = ty.map(|t| TypeExpr::lower(Some(t))) else {
         problem(
           self,
@@ -3346,7 +3375,35 @@ impl Database {
           out,
           handle: Some(handle),
           bytes: None,
+          take,
         });
+        continue;
+      }
+      // Only a handle, or a string the library gave, is given back to let go of.
+      if take {
+        match self.c_type(&ty, false) {
+          Ok(c @ (CType::Text | CType::OptionalText)) => params.push(ExportParam {
+            name: param,
+            ty,
+            c,
+            out,
+            handle: None,
+            bytes: None,
+            take,
+          }),
+          _ => {
+            problem(
+              self,
+              at,
+              format!(
+                "`take` parameter `{}` of the exported function `{}`: C gives back only what it lets go of",
+                param, name
+              ),
+              "take an exported type, or a `string` this library gave C",
+            );
+            fine = false;
+          }
+        }
         continue;
       }
       // Bytes (docs/design/ffi.md, phase 4d): a pointer and a length, copied.
@@ -3358,6 +3415,7 @@ impl Database {
           out,
           handle: None,
           bytes: Some(optional),
+          take,
         });
         continue;
       }
@@ -3370,6 +3428,7 @@ impl Database {
             out,
             handle: None,
             bytes: None,
+            take,
           }),
           Err((message, label)) => {
             problem(
@@ -3399,6 +3458,7 @@ impl Database {
           out,
           handle: None,
           bytes: None,
+          take,
         }),
         Ok(CType::Handle | CType::OptionalHandle) => {
           problem(
@@ -3614,7 +3674,14 @@ impl Database {
     let mut structs: Vec<String> = Vec::new();
     let mut c_structs: Vec<String> = Vec::new();
     let mut functions: Vec<String> = Vec::new();
+    // Structs an export of the file takes: those have no `_free`, so its name is free.
+    let mut taken: Vec<String> = Vec::new();
     for stmt in root.stmts() {
+      if let ast::Stmt::FunctionDef(def) = &stmt {
+        if def.export().is_some() {
+          taken.extend(taken_types(def));
+        }
+      }
       match stmt {
         ast::Stmt::StructDef(def) => structs.extend(def.name().map(|n| n.text().to_string())),
         ast::Stmt::Extern(block) => c_structs.extend(
@@ -3689,13 +3756,14 @@ impl Database {
         continue;
       }
       let free = sig.free_name();
+      let taken_here = |n: &String| taken.contains(n);
       let taken = |n: &String| {
         functions.contains(n)
           || self.export_types[self.export_types_from..]
             .iter()
             .any(|t| &t.c_name == n || &t.free_name() == n)
       };
-      if taken(&c_name) || taken(&free) {
+      if taken(&c_name) || (!taken_here(&name) && taken(&free)) {
         problem(
           format!("`{}` or `{}` is already a name C sees", c_name, free),
           "C has one name for each",
@@ -3716,6 +3784,48 @@ impl Database {
   /// The types C holds as handles (`export type`), in the order they're written.
   pub fn export_types(&self) -> &[ExportTypeSig] {
     &self.export_types
+  }
+
+  /// The exports that take a handle of the exported type `ty` (as it's linked): how C lets
+  /// go of one. None, and the type has its `_free`.
+  pub fn takers_of(&self, ty: &str) -> Vec<&str> {
+    self
+      .exports
+      .iter()
+      .filter(|e| {
+        e.params
+          .iter()
+          .any(|p| p.take && p.handle.as_ref().is_some_and(|h| h.ty == ty))
+      })
+      .map(|e| e.name.as_str())
+      .collect()
+  }
+
+  /// The exported types with a generated `_free`: those no export takes.
+  pub fn freed_types(&self) -> Vec<&ExportTypeSig> {
+    self
+      .export_types
+      .iter()
+      .filter(|t| self.takers_of(&t.ty).is_empty())
+      .collect()
+  }
+
+  /// The function C lets go of a handle of the exported type `ty` with: the first export
+  /// that takes one, else its `_free`.
+  pub fn letting_go_of(&self, ty: &ExportTypeSig) -> String {
+    match self.takers_of(&ty.ty).first() {
+      Some(taker) => taker.to_string(),
+      None => ty.free_name(),
+    }
+  }
+
+  /// The export that frees a string this library gave C (`take string`), if there's one.
+  pub fn string_taker(&self) -> Option<&str> {
+    self
+      .exports
+      .iter()
+      .find(|e| e.params.iter().any(|p| p.take && p.handle.is_none()))
+      .map(|e| e.name.as_str())
   }
 
   /// The signature of the C function pointer `CType::Callback(index)` is.
@@ -3847,6 +3957,31 @@ pub struct ExportParam {
   /// `bytes` (`c` is `Bytes`), with whether it's an `Option` of them: C gives a pointer and
   /// the length `name_len`, or for an `out`, where to write each.
   pub bytes: Option<bool>,
+  /// `take`: C gives it back to let go of. A handle's reference C held is let go of once
+  /// the function returns; a string (one this library gave C) is freed.
+  pub take: bool,
+}
+
+/// The types, by the names `def` writes (`Db` for `db: take Db` or `take Option<Db>`), its
+/// `take` parameters are of: an exported type C lets go of through it, which then has no
+/// `_free` of its own.
+pub fn taken_types(def: &ast::stmt::FunctionDef) -> Vec<String> {
+  def
+    .modes()
+    .into_iter()
+    .zip(def.param_types())
+    .filter(|(m, _)| matches!(m, Some((m, _)) if m == "take"))
+    .filter_map(|(_, ty)| match TypeExpr::lower(ty) {
+      TypeExpr::Named { path, args, .. } => match (path.as_slice(), args.as_slice()) {
+        ([name], []) => Some(name.clone()),
+        ([option], [TypeExpr::Named { path, .. }]) if option == "Option" && path.len() == 1 => {
+          Some(path[0].clone())
+        }
+        _ => None,
+      },
+      _ => None,
+    })
+    .collect()
 }
 
 /// What an exported function giving bytes calls the parameter C gives for their length.

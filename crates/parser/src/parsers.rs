@@ -727,10 +727,11 @@ pub(crate) fn parameter_list(p: &mut Parser) -> CompletedMarker {
         p.bump();
         param.complete(p, SyntaxKind::VariableReference);
         if p.at(TokenKind::Colon) {
-          // `name: out Type`: an exported function's result C reads through a pointer.
+          // `name: out Type`: an exported function's result C reads through a pointer;
+          // `name: take Type`, what C gives it to let go of.
           let annotation = p.start();
           p.bump();
-          if p.source.at_out_mode() {
+          if p.source.at_param_mode() {
             let mode = p.start();
             p.bump();
             mode.complete(p, SyntaxKind::ExternMode);

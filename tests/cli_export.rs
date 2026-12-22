@@ -304,10 +304,15 @@ int main(void) {
 /// The library `store` of `files`, built in `dir` with the memory report on, which it
 /// gives as it's unloaded: the folder its `libstore.so` and `store.h` are in.
 fn built_store(dir: &Path, files: &[(&str, &str)]) -> PathBuf {
+  built_named(dir, "store", files)
+}
+
+/// The library `name` of `files`, as [`built_store`] builds `store`.
+fn built_named(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
   let root = project(
     dir,
-    "store",
-    "name = \"store\"\n",
+    name,
+    &format!("name = \"{}\"\n", name),
     "kind = \"library\"\n",
     files,
   );
@@ -325,17 +330,30 @@ fn built_store(dir: &Path, files: &[(&str, &str)]) -> PathBuf {
 
 /// The C program `c` built in `dir` against the library in `built`, and run.
 fn run_c(dir: &Path, built: &Path, name: &str, c: &str) -> Output {
+  run_c_with(dir, built, built, "store", name, c)
+}
+
+/// [`run_c`], for the library `library`, its header found in `headers`.
+fn run_c_with(
+  dir: &Path,
+  built: &Path,
+  headers: &Path,
+  library: &str,
+  name: &str,
+  c: &str,
+) -> Output {
   let source = dir.join(format!("{}.c", name));
   std::fs::write(&source, c).unwrap();
   let program = dir.join(name);
   let compiled = Command::new("cc")
     .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-I"])
-    .arg(built)
+    .arg(headers)
     .arg(&source)
     .arg("-L")
     .arg(built)
     .arg(format!("-Wl,-rpath,{}", built.display()))
-    .args(["-lstore", "-o"])
+    .arg(format!("-l{}", library))
+    .arg("-o")
     .arg(&program)
     .output()
     .unwrap();
@@ -694,5 +712,201 @@ fn c_calls_a_library_from_threads() {
     text(&out.stderr).contains("ds-memory: live=0 "),
     "{}",
     text(&out.stderr)
+  );
+}
+
+/// A library standing behind a C interface someone else wrote (MooFile's, #25): C lets go
+/// of each handle through an export that takes it, and of the library's strings through
+/// one that takes a `string`.
+const MOOFILE_DS: &str = r#"// The shape of MooFile's C interface (bindings/c/include/moofile.h), stood behind by
+// Duckstruct: documents as JSON text, errors through `err_out`.
+extern "c" {}
+
+struct Collection { path: string, next: Buffer<i64> }
+struct Cursor { docs: [string], at: Buffer<i64> }
+
+export type MooFileCollection = Collection
+export type MooFileCursor = Cursor
+
+f count(b: Buffer<i64>): i64 = match b.get(0) {
+  Option::Some { value } => value,
+  Option::None => 0,
+}
+
+export f moofile_open(path: string, config_json: string, err_out: out Option<string>): Option<Collection> =
+  if path.length() == 0 {
+    (Option::None, Option::Some { value: "no path" })
+  } else {
+    (Option::Some { value: Collection { path, next: Buffer::filled(0i64, 1) } }, Option::None)
+  }
+
+export f moofile_insert(db: Collection, doc_json: string, err_out: out Option<string>): Option<string> =
+  if doc_json.length() == 0 {
+    (Option::None, Option::Some { value: "empty document" })
+  } else {
+    let id = count(db.next) + 1
+    db.next.set(0, id)
+    (Option::Some { value: "{\"_id\": ${id}}" }, Option::None)
+  }
+
+export f moofile_find(db: Collection, filter_json: string, err_out: out Option<string>): Option<Cursor> =
+  (Option::Some { value: Cursor { docs: ["{\"n\": 1}", "{\"n\": 2}"], at: Buffer::filled(0i64, 1) } }, Option::None)
+
+export f moofile_cursor_next(c: Cursor, err_out: out Option<string>): Option<string> {
+  let at = count(c.at)
+  c.at.set(0, at + 1)
+  match c.docs.get(at as i32) {
+    Option::Some { value } => (Option::Some { value }, Option::None),
+    Option::None => (Option::None, Option::None),
+  }
+}
+
+export f moofile_cursor_free(c: take Option<Cursor>) {}
+
+export f moofile_close(db: take Collection, err_out: out Option<string>): i32 =
+  if db.path == "busy" { (1, Option::Some { value: "still busy" }) } else { (0, Option::None) }
+
+export f moofile_free_string(s: take Option<string>) {}
+"#;
+
+/// MooFile's own header, as `bindings/c/include/moofile.h` declares it.
+const MOOFILE_H: &str = r#"/* MooFile's C interface, as bindings/c/include/moofile.h declares it. */
+#ifndef MOOFILE_H
+#define MOOFILE_H
+typedef struct MooFileCollection MooFileCollection;
+typedef struct MooFileCursor MooFileCursor;
+MooFileCollection* moofile_open(const char* path, const char* config_json, char** err_out);
+char*  moofile_insert(MooFileCollection*, const char* doc_json, char** err_out);
+MooFileCursor* moofile_find(MooFileCollection*, const char* filter_json, char** err_out);
+char*  moofile_cursor_next(MooFileCursor*, char** err_out);
+void   moofile_cursor_free(MooFileCursor*);
+int    moofile_close(MooFileCollection*, char** err_out);
+void   moofile_free_string(char* s);
+#endif
+"#;
+
+const MOOFILE_C: &str = r#"#include <stdio.h>
+#include "moofile.h"
+
+int main(void) {
+  char *err = NULL;
+  MooFileCollection *none = moofile_open("", "{}", &err);
+  printf("open \"\": %s, %s\n", none ? "a collection" : "NULL", err);
+  moofile_free_string(err);
+  err = NULL;
+  MooFileCollection *db = moofile_open("ducks.moo", "{}", &err);
+  printf("open: %s, %s\n", db ? "a collection" : "NULL", err ? err : "no error");
+  for (int i = 0; i < 2; i++) {
+    char *id = moofile_insert(db, "{\"name\": \"dot\"}", &err);
+    printf("insert: %s\n", id);
+    moofile_free_string(id);
+  }
+  char *bad = moofile_insert(db, "", &err);
+  printf("insert \"\": %s, %s\n", bad ? bad : "NULL", err);
+  moofile_free_string(err);
+  err = NULL;
+  MooFileCursor *c = moofile_find(db, "{}", &err);
+  char *doc;
+  while ((doc = moofile_cursor_next(c, &err))) {
+    printf("next: %s\n", doc);
+    moofile_free_string(doc);
+  }
+  printf("end: %s\n", err ? err : "no error");
+  moofile_cursor_free(c);
+  moofile_cursor_free(NULL);
+  moofile_free_string(NULL);
+  int closed = moofile_close(db, &err);
+  printf("close: %d, %s\n", closed, err ? err : "no error");
+  MooFileCollection *busy = moofile_open("busy", "{}", NULL);
+  closed = moofile_close(busy, &err);
+  printf("close busy: %d, %s\n", closed, err);
+  moofile_free_string(err);
+  return 0;
+}
+"#;
+
+/// A library can stand behind a C interface it didn't write: its exports are MooFile's
+/// functions, with no `_free` of its own, and a C program written against MooFile's header
+/// runs against it. Handles taken back are let go of, strings given back freed, and
+/// nothing's left when it's unloaded; leaving a cursor shows.
+#[test]
+fn a_library_stands_behind_a_header_it_didnt_write() {
+  let dir = tempfile::tempdir().unwrap();
+  let built = built_named(dir.path(), "moofile", &[("src/main.ds", MOOFILE_DS)]);
+  let header = std::fs::read_to_string(built.join("moofile.h")).unwrap();
+  for line in [
+    "void moofile_cursor_free(MooFileCursor *c);",
+    "int32_t moofile_close(MooFileCollection *db, char **err_out);",
+    "void moofile_free_string(char *s);",
+    "/* Gives a copy the caller frees with `moofile_free_string`, or NULL.",
+  ] {
+    assert!(header.contains(line), "{}", header);
+  }
+  assert!(
+    !header.contains("MooFileCollection_free") && !header.contains("MooFileCursor_free"),
+    "{}",
+    header
+  );
+  // What it exports is MooFile's, and no more.
+  let symbols = Command::new("nm")
+    .args(["-D", "--defined-only"])
+    .arg(built.join("libmoofile.so"))
+    .output()
+    .unwrap();
+  let mut exported: Vec<String> = text(&symbols.stdout)
+    .lines()
+    .filter(|l| l.contains(" T "))
+    .filter_map(|l| l.split_whitespace().last().map(str::to_string))
+    .collect();
+  exported.sort();
+  assert_eq!(
+    exported,
+    [
+      "moofile_close",
+      "moofile_cursor_free",
+      "moofile_cursor_next",
+      "moofile_find",
+      "moofile_free_string",
+      "moofile_insert",
+      "moofile_open",
+    ]
+  );
+  let theirs = dir.path().join("theirs");
+  std::fs::create_dir_all(&theirs).unwrap();
+  std::fs::write(theirs.join("moofile.h"), MOOFILE_H).unwrap();
+  let out = run_c_with(dir.path(), &built, &theirs, "moofile", "moo", MOOFILE_C);
+  assert_eq!(
+    text(&out.stdout),
+    "open \"\": NULL, no path\n\
+     open: a collection, no error\n\
+     insert: {\"_id\": 1}\n\
+     insert: {\"_id\": 2}\n\
+     insert \"\": NULL, empty document\n\
+     next: {\"n\": 1}\n\
+     next: {\"n\": 2}\n\
+     end: no error\n\
+     close: 0, no error\n\
+     close busy: 1, still busy\n",
+    "{}",
+    text(&out.stderr)
+  );
+  assert!(
+    text(&out.stderr).contains("ds-memory: live=0 "),
+    "{}",
+    text(&out.stderr)
+  );
+  let out = run_c_with(
+    dir.path(),
+    &built,
+    &theirs,
+    "moofile",
+    "kept",
+    &MOOFILE_C.replace("  moofile_cursor_free(c);\n", ""),
+  );
+  let report = text(&out.stderr);
+  assert!(
+    report.contains("ds-memory: live=") && !report.contains("ds-memory: live=0 "),
+    "{}",
+    report
   );
 }

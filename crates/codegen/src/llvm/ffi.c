@@ -153,6 +153,10 @@ uint64_t ds_ffi_export_copy(const uint8_t *data, uint64_t length) {
   return (uint64_t)(uintptr_t)copy;
 }
 
+/* A string this library gave C, given back to an export that takes it: freed (it was
+   `malloc`ed). NULL does nothing. */
+void ds_ffi_free(uint64_t address) { free((void *)(uintptr_t)address); }
+
 /* The `length` bytes at `data` as new bytes: none for a length below 0. */
 void *ds_ffi_bytes_n(const char *data, int64_t length) {
   return ds_ffi_block(data, length < 0 ? 0 : length);

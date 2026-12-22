@@ -349,7 +349,10 @@ fn program_files(program: &Root, label: &str, modules: &[LoadedModule]) -> tyche
 
 /// The names C sees in `root`: each `export f`'s, and each `export type`'s with its `_free`,
 /// with where each is written (a `_free`'s is its type's name, which it says).
-fn exported_names(root: &Root) -> Vec<(String, syntax::TextRange, Option<String>)> {
+fn exported_names(
+  root: &Root,
+  taken: &[String],
+) -> Vec<(String, syntax::TextRange, Option<String>)> {
   let mut out = Vec::new();
   for stmt in root.stmts() {
     match stmt {
@@ -361,8 +364,15 @@ fn exported_names(root: &Root) -> Vec<(String, syntax::TextRange, Option<String>
       ast::Stmt::ExportType(export) => {
         if let Some(n) = export.name() {
           out.push((n.text().to_string(), n.text_range(), None));
-          let note = format!("the `_free` of `{}`", n.text());
-          out.push((format!("{}_free", n.text()), n.text_range(), Some(note)));
+          // One an export takes has no `_free`.
+          let held = match hir::ty::TypeExpr::lower(export.ty()) {
+            hir::ty::TypeExpr::Named { path, .. } => path.last().cloned(),
+            _ => None,
+          };
+          if !held.is_some_and(|h| taken.contains(&h)) {
+            let note = format!("the `_free` of `{}`", n.text());
+            out.push((format!("{}_free", n.text()), n.text_range(), Some(note)));
+          }
         }
       }
       _ => {}
@@ -423,7 +433,17 @@ fn export_clashes(program: &Root, modules: &[LoadedModule]) -> Vec<diagnostics::
     places: Vec<(String, String)>,
   }
   let mut by_name: Vec<Exported> = Vec::new();
-  for (name, span, _) in exported_names(program) {
+  // The structs an export of any of the files takes, by their own names.
+  let taken: Vec<String> = std::iter::once(program)
+    .chain(own.iter().map(|m| &m.syntax))
+    .flat_map(|root| root.stmts())
+    .filter_map(|stmt| match stmt {
+      ast::Stmt::FunctionDef(def) if def.export().is_some() => Some(hir::taken_types(&def)),
+      _ => None,
+    })
+    .flatten()
+    .collect();
+  for (name, span, _) in exported_names(program, &taken) {
     if !by_name.iter().any(|e| e.name == name) {
       by_name.push(Exported {
         name,
@@ -433,7 +453,7 @@ fn export_clashes(program: &Root, modules: &[LoadedModule]) -> Vec<diagnostics::
     }
   }
   for m in &own {
-    for (name, span, note) in exported_names(&m.syntax) {
+    for (name, span, note) in exported_names(&m.syntax, &taken) {
       let at = match note {
         Some(note) => format!("{}, {}", place(m, span), note),
         None => place(m, span),
@@ -2404,6 +2424,16 @@ let r = until_signal([2], 3)
       "{}",
       out
     );
+    // A type an export takes has no `_free`: the export can be called that.
+    let (_, out) = check_for(
+      "use more::{ Db }\nexport f duck_db_free(db: take Option<Db>) {}\n",
+      &[(
+        "src/more.ds",
+        "pub struct Db { path: string }\nexport type duck_db = Db\n",
+      )],
+      duckstruct_std::Backend::Llvm,
+    );
+    assert_eq!(out, "");
     let other = ("src/other.ds", "export f duck_three(): i32 = 3\n");
     let (_, out) = check_for(
       "use more\nuse other\nprint(more::two())\n",

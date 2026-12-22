@@ -718,6 +718,15 @@ const MISTAKES: &[(&str, &str)] = &[
     "an exported function giving bytes with a parameter named `result_len`",
     "export f duck_copy(result_len: i32): bytes = \"duck\".to_bytes()",
   ),
+  // What C gives an export back to let go of (`take`).
+  (
+    "a `take` parameter of a function that isn't exported",
+    "f close(n: take string): i32 = 1",
+  ),
+  (
+    "a `take` parameter C can't give back",
+    "export f duck_close(n: take i32): i32 = n",
+  ),
   // Calling through C function pointers (docs/design/ffi.md, phase 3b).
   (
     "a C function pointer called outside `unsafe`",

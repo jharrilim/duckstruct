@@ -16,7 +16,8 @@ thread, with a task pumping the loop (#19). Phase 4a added being called from C: 
 in a project with `kind = "library"`, built as a shared library with its header (#26).
 Phase 4b added Duckstruct values C holds (`export type`), and `out` parameters of exports.
 Phase 4c added exports from a library's modules, and 4d `bytes` across an export. Then C
-could call a library from any thread.
+could call a library from any thread, and a library could let go through its own
+functions (`take`), to stand behind a C interface someone else wrote.
 
 Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16 (the types at the
 boundary), and lays out #17 (callbacks), #24 (function pointers), #48 (loading a library
@@ -443,6 +444,25 @@ framework = "OpenGL"
      - Tested by 8 C threads making and freeing handles, reading a global string and
        bumping a counter in a `Buffer`, with a callback calling back in. Without the lock,
        hundreds of bumps were lost each run and Helgrind reported races; with it, none.
+   - **`take` in exports, built:** so a library can stand behind a C interface someone
+     else wrote (MooFile's, #25), with its own names for letting go.
+     - `name: take T` parses where `out` does, and is refused but in an export
+       (`ffi::declaration`). `T` is an exported type, or `string`, or an `Option` of
+       either.
+     - A taken handle is borrowed from its box for the call (`CallbackContext`), then its
+       reference released (`ReleaseHandle`), unless it's NULL. A taken string is copied
+       in as any is, then the `char *` freed (`ds_ffi_free`): the library's strings are
+       `malloc`ed copies.
+     - An exported type an export takes gets no `_free`: `freed_types` leaves it out of
+       the functions lowered, the symbols exported and the header. An export may then
+       have the `_free` name; the per-file and cross-file name checks know which types are
+       taken (`taken_types`, by the name written).
+     - The header declares a taken handle `T *` and a taken string `char *`, not `const`,
+       and its notes name the function C lets go with (`letting_go_of`,
+       `string_taker`).
+     - Tested by a library with MooFile's seven functions: it exports exactly those, and
+       a C program compiled against MooFile's own header runs against it, leaving
+       nothing live (a cursor not let go of shows).
 
 ## Tests
 
