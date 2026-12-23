@@ -1,0 +1,13 @@
+// A product in the third block of rounds that doesn't fit, after one in the second that was too
+// big for the quicker way, but fitted.
+struct Input { n: i32, x: i32 }
+let input = Input::decode("{\"n\": 3000, \"x\": 46340}")?
+f with(at: i32, x: i32): [i32] = for i in 0..input.n { if i == at { x } else if i == 1100 { 40000 } else { i % 5 } }
+
+f made(xs: [i32], ys: [i32]): [i32] = for i in 0..xs.length() {
+  xs[i] * ys[i]
+}
+let fits = with(2200, input.x)
+print(made(fits, fits)[2200])
+let over = with(2200, input.x + 1)
+print(made(over, over)[2200])

@@ -18,7 +18,8 @@
 //! with a question of whether each fits.
 //!
 //! Mostly, how big the numbers may be is picked ahead of the rounds, so that noting whether they
-//! were takes less (see `Room`).
+//! were takes less (see `Room`). If two of them are multiplied, they're tried as small ones first,
+//! which a processor multiplies quicker (see `Way::Small`).
 //!
 //! Run after `check_ahead`, which asks once and not once a block, and before the ownership pass.
 
@@ -106,6 +107,34 @@ struct Found {
   /// Where the running value is added to in every round: what each makes, and which number that
   /// was seen it adds, or takes away. Empty if it isn't that alone.
   added_to: Vec<(Var, usize, bool)>,
+  /// The products of two numbers that are seen, and what each number in one is to be below for
+  /// `Way::Small`. None if there's no such product.
+  products: HashSet<Var>,
+  below: Vec<Option<i64>>,
+  /// Whether numbers too big for that are worth doing with `Way::Bits`.
+  has_bits: bool,
+}
+
+/// How big the numbers of a block of rounds were is noted in one of these ways.
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+  /// By which of their bits aren't the same as the next.
+  Bits,
+  /// By whether they were within the room there was, which is made ahead (see `Room`).
+  Room,
+  /// Only for numbers that aren't below 0, by which of their bits are set. Those that are
+  /// multiplied have to be small enough for a processor to do it in one instruction, several at a
+  /// time: from 0 to 2^15 for numbers of 32 bits, and to 2^32 for those of 64.
+  Small,
+}
+
+/// The most bits that both numbers may have for that, in a product of this many.
+fn small_bits(bits: u32) -> Option<u32> {
+  match bits {
+    32 => Some(15),
+    64 => Some(32),
+    _ => None,
+  }
 }
 
 /// A running value that's only added to: which of what the loop is given, the way to it through
@@ -322,7 +351,11 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
     sums,
     has_room: false,
     added_to: Vec::new(),
+    products: HashSet::new(),
+    below: Vec::new(),
+    has_bits: true,
   };
+  let (products, below, has_bits) = small_products(func, insts(), &sizing.known, &found);
   let signed = |(v, _): &(Var, usize)| Range::of_kind(func.kind(*v)).is_some_and(|r| r.lo < 0);
   let needs = found.needs_seen();
   // (How to share it between two that are multiplied isn't known.)
@@ -348,8 +381,45 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
   Some(Found {
     has_room,
     added_to,
+    products,
+    below,
+    has_bits,
     ..found
   })
+}
+
+/// `Found::products`, `Found::below` and `Found::has_bits`.
+fn small_products<'f>(
+  func: &Function,
+  insts: impl Iterator<Item = &'f Inst>,
+  known: &HashMap<Var, usize>,
+  found: &Found,
+) -> (HashSet<Var>, Vec<Option<i64>>, bool) {
+  let mut products = HashSet::new();
+  let mut below: Vec<Option<i64>> = vec![None; found.seen.len()];
+  let mut has_bits = true;
+  for inst in insts {
+    let (Some(dest), Op::Arith(ArithOp::Mul, x, y)) = (inst.dest, &inst.op) else {
+      continue;
+    };
+    let Kind::Num(t) = func.kind(dest) else {
+      continue;
+    };
+    let seen = |v: &Var| match found.sizes[*known.get(v)?] {
+      Size::Seen(i) => Some(i),
+      _ => None,
+    };
+    let (Some(a), Some(b), Some(bits)) = (seen(x), seen(y), small_bits(t.bits())) else {
+      continue;
+    };
+    products.insert(dest);
+    for i in [a, b] {
+      let most = 1 << bits;
+      below[i] = Some(below[i].map_or(most, |now| now.min(most)));
+    }
+    has_bits &= t.bits() < 64;
+  }
+  (products, below, has_bits)
 }
 
 /// Goes back from what a round makes of a running value to what it was, through what's the same in
@@ -538,9 +608,11 @@ impl Sizing<'_> {
     let size = match op {
       ArithOp::Add | ArithOp::Sub => Size::Sum(a, b),
       ArithOp::Mul => {
-        // (There's no doing several of these at a time.)
+        // (There's no doing several of these at a time.
+        // But of small ones there is, if they're looked at.)
         let known = |s: usize| matches!(self.sizes[s], Size::Known(_));
-        if t.bits() == 64 && !known(a) && !known(b) {
+        let seen = |s: usize| matches!(self.sizes[s], Size::Seen(_));
+        if t.bits() == 64 && !known(a) && !known(b) && !(seen(a) && seen(b)) {
           return None;
         }
         Size::Product(a, b)
@@ -901,15 +973,32 @@ fn rewrite(func: &mut Function, found: Found) {
     let is = add(func, &mut insts, Kind::Bool, Op::Not(over));
     also(func, &mut insts, is);
   }
-  let outer = empty(func);
+  let outer = if found.products.is_empty() {
+    let way = if found.has_room { Way::Room } else { Way::Bits };
+    rounds_of(func, &found, way, found.head)
+  } else {
+    // Once one is too big or below 0, others are likely to be, so there's no going back.
+    let otherwise = match found.has_bits {
+      true => rounds_of(func, &found, Way::Bits, found.head),
+      false => found.head,
+    };
+    rounds_of(func, &found, Way::Small, otherwise)
+  };
   func.blocks[found.before].insts.extend(insts);
   func.blocks[found.before].term = Terminator::Branch {
     cond: enough,
     then: to(outer, entry.args.clone()),
     otherwise: entry,
   };
+}
 
+/// The loop in blocks of rounds, noting how big numbers are in one `way`. Gives where it starts,
+/// which is given what the loop is. It goes on at `if_big`, given the same, from the start of a
+/// block with a number that's too big for that, and at the loop as it was if something else may
+/// not have fitted.
+fn rounds_of(func: &mut Function, found: &Found, way: Way, if_big: usize) -> usize {
   // Where each block of rounds starts, or it ends.
+  let outer = empty(func);
   let given = func.blocks[found.head].params.clone();
   let was: Vec<Var> = given.iter().map(|p| var(func, func.kind(*p))).collect();
   let from = was[found.at];
@@ -958,32 +1047,37 @@ fn rewrite(func: &mut Function, found: Found) {
     from,
     stop,
   };
-  if !found.has_room {
-    let (inner, now, seen) = copy_noting(func, &found, stop, after, &[]);
+  if way != Way::Room {
+    let (inner, now, seen) = copy_noting(func, found, stop, after, way, &[]);
     func.blocks[begin].insts = insts;
     func.blocks[begin].term = Terminator::Jump(to(inner, args));
 
-    let mut asks = Questions::new(after, Vec::new(), no);
+    let mut asks = Questions::new(after, Vec::new(), to(if_big, was.clone()));
     let mut seen_sizes = Vec::new();
-    for seen in seen {
+    for (i, seen) in seen.into_iter().enumerate() {
       // (The bits are at least as much as what they were noted from, read as a number.)
       let size = asks.widened(func, seen);
       let zero = asks.number(func, SIZE, 0);
       asks.ask(func, Op::Compare(CmpOp::Ge, size, zero));
+      if let (Way::Small, Some(below)) = (way, found.below[i]) {
+        let below = asks.number(func, SIZE, below);
+        asks.ask(func, Op::Compare(CmpOp::Lt, size, below));
+      }
       seen_sizes.push(size);
     }
-    asks.all_fits(func, &found, &given, &rounds, &seen_sizes);
+    asks.no = no;
+    asks.all_fits(func, found, &given, &rounds, &seen_sizes);
     let mut args = now;
     args[found.at] = stop;
     asks.end(func, to(outer, args));
-    return;
+    return outer;
   }
 
   // Everything's asked ahead, but whether the numbers were within the room there was.
   let mut asks = Questions::new(begin, insts, no.clone());
-  let rooms = asks.rooms(func, &found, &given, &rounds);
+  let rooms = asks.rooms(func, found, &given, &rounds);
   let sizes: Vec<Var> = rooms.iter().map(|r| r.size).collect();
-  asks.all_fits(func, &found, &given, &rounds, &sizes);
+  asks.all_fits(func, found, &given, &rounds, &sizes);
   // What's added with each number that's seen is taken off the running value ahead.
   for (_, i, takes) in &found.added_to {
     let param = found.sums[0].param;
@@ -996,7 +1090,7 @@ fn rewrite(func: &mut Function, found: Found) {
     args[param] = asks.add(func, kind, Op::Arith(op, args[param], more));
   }
   let narrow: Vec<Var> = rooms.iter().map(|r| r.narrow).collect();
-  let (inner, now, seen) = copy_noting(func, &found, stop, after, &narrow);
+  let (inner, now, seen) = copy_noting(func, found, stop, after, way, &narrow);
   asks.end(func, to(inner, args));
 
   let mut asks = Questions::new(after, Vec::new(), no);
@@ -1011,6 +1105,7 @@ fn rewrite(func: &mut Function, found: Found) {
   let mut args = now;
   args[found.at] = stop;
   asks.end(func, to(outer, args));
+  outer
 }
 
 /// A block of rounds: what the loop's given for it, and its index at the start and the end.
@@ -1258,6 +1353,7 @@ fn copy_noting(
   found: &Found,
   stop: Var,
   after: usize,
+  way: Way,
   rooms: &[Var],
 ) -> (usize, Vec<Var>, Vec<Var>) {
   let first = func.blocks.len();
@@ -1294,7 +1390,7 @@ fn copy_noting(
     block.insts.retain(|i| !is_check(i));
     for (i, (v, _)) in found.seen.iter().enumerate().filter(|(_, s)| s.1 == *b) {
       let Some(room) = rooms.get(i) else {
-        noted[i] = note(func, &mut block.insts, *v, seen[i]);
+        noted[i] = note(func, &mut block.insts, *v, seen[i], way);
         continue;
       };
       // Right after it, for what it's added to.
@@ -1307,6 +1403,9 @@ fn copy_noting(
       noted[i] = add(func, &mut insts, kind, bits);
       let at = made.map_or(0, |at| at + 1);
       block.insts.splice(at..at, insts);
+    }
+    if way == Way::Small {
+      cut_to_small(func, found, &mut block.insts);
     }
     let dests = block.insts.iter_mut().filter_map(|i| i.dest.as_mut());
     for v in block.params.iter_mut().chain(dests) {
@@ -1341,13 +1440,36 @@ fn copy_noting(
   (head, now, seen)
 }
 
+/// Keeps only the bits of what's multiplied that it has if it's as small as it's to be, so that
+/// LLVM knows it is. If it isn't, what comes of it is wrong, and isn't used.
+fn cut_to_small(func: &mut Function, found: &Found, insts: &mut Vec<Inst>) {
+  let mut cut = Vec::new();
+  for mut inst in std::mem::take(insts) {
+    let is_product = inst.dest.is_some_and(|d| found.products.contains(&d));
+    if let (true, Op::Arith(ArithOp::Mul, x, y)) = (is_product, &mut inst.op) {
+      let kind = func.kind(*x);
+      let bits = match kind {
+        Kind::Num(t) => small_bits(t.bits()).expect("found by it"),
+        _ => unreachable!("only integers are products"),
+      };
+      let mask = Op::NumConst(Num::Int((1 << bits) - 1));
+      let mask = add(func, &mut cut, kind, mask);
+      for v in [x, y] {
+        *v = add(func, &mut cut, kind, Op::Arith(ArithOp::And, *v, mask));
+      }
+    }
+    cut.push(inst);
+  }
+  *insts = cut;
+}
+
 /// Adds how big `v` is to `seen`, at the end of a block that has it. For one that may be below 0,
 /// it's the bits that aren't the same as the next: `x ^ (x << 1)`. The first of those from the
-/// top is worth at least as much as `x` is from 0.
-fn note(func: &mut Function, insts: &mut Vec<Inst>, v: Var, seen: Var) -> Var {
+/// top is worth at least as much as `x` is from 0. (`Way::Small` has no use for any below 0.)
+fn note(func: &mut Function, insts: &mut Vec<Inst>, v: Var, seen: Var, way: Way) -> Var {
   let kind = func.kind(v);
   let mut bits = v;
-  if Range::of_kind(kind).is_some_and(|r| r.lo < 0) {
+  if way == Way::Bits && Range::of_kind(kind).is_some_and(|r| r.lo < 0) {
     let one = add(func, insts, kind, Op::NumConst(Num::Int(1)));
     let twice = add(func, insts, kind, Op::Arith(ArithOp::Shl, v, one));
     bits = add(func, insts, kind, Op::Arith(ArithOp::Xor, v, twice));

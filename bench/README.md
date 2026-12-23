@@ -120,12 +120,13 @@ What's behind the larger gaps:
 - **`pipeline`**: the table is from before a loop with a `where` was merged with the one that reads it
   (see [effects.md](../docs/design/effects.md)). Now none of its three arrays is made, as none is by
   Rust's iterators. On another machine, it went from 208 ms to 136 ms.
-- **`prices`** isn't in the table, being newer than it. On another machine it takes 59 ms, where
+- **`prices`** isn't in the table, being newer than it. On another machine it takes 43 ms, where
   Rust takes 38, and 246 with overflow checks, for the same reason as `totals`. (With arrays of
   20,000 Rust took longer than `ds`, but only as its allocator gave their memory back each time.)
-- **`totals`** isn't in the table, being newer than it. On another machine it takes 61 ms, where
-  Rust takes 35, and 313 with overflow checks. The numbers' sizes are looked at, and the check is
-  made after each 1,024.
+- **`totals`** isn't in the table, being newer than it. On another machine it takes 41 ms, where
+  Rust takes 35, and 302 with overflow checks. The numbers' sizes are looked at, and the check is
+  made after each 1,024. That also finds that prices and counts are small, which makes multiplying
+  them quicker than Rust can.
 - **`tally`** isn't in the table, being newer than it. On another machine it takes 26 ms, as Rust does,
   and Rust with overflow checks 571 ms. The check is made once, before the loop (see
   [cheaper-checks.md](../docs/design/cheaper-checks.md)).

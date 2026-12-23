@@ -1,0 +1,48 @@
+// Products of two arrays' numbers. Those from 0 to 32767, or to 4294967295 of 64 bits, are
+// multiplied in a quicker way, until one that isn't turns up. Then it's another way from there.
+struct Input { n: i32, small: i32, wide: i64, big: i64 }
+let input = Input::decode(
+  "{\"n\": 1024, \"small\": 32767, \"wide\": 4294967295, \"big\": 9223372036854775807}"
+)?
+f with(n: i32, at: i32, x: i32): [i32] = for i in 0..n { if i == at { x } else { i % 9 } }
+f sum(xs: [i32], ys: [i32], start: i32): i32 = for i in 0..xs.length() |start| |s| s + xs[i] * ys[i]
+f less(xs: [i32], ys: [i32], start: i32): i32 = for i in 0..xs.length() |start| |s| s - ys[i] * xs[i]
+f made(xs: [i32], ys: [i32]): [i32] = for i in 0..xs.length() { xs[i] * ys[i] }
+// All of an array, as a number.
+f all(xs: [i32]): i64 = for i in 0..xs.length() |7i64| |h| (h * 31i64 + (xs[i] as i64)) % 1000003i64
+
+// One at the edge or past it, in the first block, at its end, and in later ones, as either.
+for n in [40, input.n, 3 * input.n + 5] {
+  for x in [input.small - 1, input.small, input.small + 1, 2 * input.small + 2, -1, -input.small - 1, -input.small - 2] {
+    for at in [0, 31, n / 2, n - 1] {
+      let xs = with(n, at, x)
+      let ys = with(n, n - 1 - at, 3)
+      let sums = "" + sum(xs, ys, 5) + " " + sum(ys, xs, -5) + " " + less(xs, ys, 5)
+      print("" + n + " " + x + " " + at + " " + sums + " " + all(made(xs, ys)) + " " + all(made(ys, xs)))
+    }
+  }
+}
+
+// Both at the edge, which is as much as one is, and past it, which doesn't fit.
+let edge = with(3000, 2500, input.small)
+print(made(edge, edge)[2500])
+print(sum(edge, edge, 0))
+let over = with(3000, 2500, input.small + 13573)
+print(made(over, over)[2500])
+
+// 64 bits each, and made 64 bits.
+f wide(n: i32, at: i32, x: i64): [i64] = for i in 0..n { if i == at { x } else { (i % 9) as i64 } }
+f total(xs: [i64], ys: [i64], start: i64): i64 = for i in 0..xs.length() |start| |s| s + xs[i] * ys[i]
+for x in [input.wide - 1i64, input.wide, input.wide + 1i64, -1i64, -input.wide - 1i64, input.big / 8i64] {
+  print([total(wide(2500, 7, x), wide(2500, 9, 5), 1), total(wide(2500, 9, 5), wide(2500, 2400, x), 1)])
+}
+f long(xs: [i32], ys: [i32]): i64 = for i in 0..xs.length() |0i64| |s| s + (xs[i] as i64) * (ys[i] as i64)
+let most = with(3000, 2500, 65536 * input.small + 65535)
+let least = with(3000, 2500, -65536 * input.small - 65536)
+print([long(most, most), long(most, least), long(least, least)])
+
+// Other kinds: the most a `u32` holds, and one of few bits.
+let us = for x in with(1500, 3, input.small * 2 + 1) { x as u32 }
+print(for u in us |0u32| |s| s + u * u - 0u32)
+let few = for x in with(1500, 3, 181) { x as i16 }
+print((for x in few { x * x })[3])
