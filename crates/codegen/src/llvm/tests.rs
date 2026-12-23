@@ -20,6 +20,7 @@ fn llvm_for(source: &str) -> String {
     tycheck.diagnostics.items()
   );
   LlvmGenerator::new(&tycheck)
+    .with_large_pages(false)
     .generate_llvm()
     .expect("llvm generation")
 }
@@ -206,6 +207,7 @@ fn llvm_ir_snapshot_print_string_literal() {
     .collect();
   let ir = LlvmGenerator::new(&tycheck)
     .with_external_functions(ext)
+    .with_large_pages(false)
     .generate_llvm()
     .expect("llvm generation");
   assert_snapshot!("llvm_ir_print_string_literal", normalize_llvm_ir(&ir));
@@ -243,7 +245,10 @@ fn with_prelude_generator<R>(source: &str, f: impl FnOnce(LlvmGenerator) -> R) -
 }
 
 fn llvm_ir_with_prelude(source: &str) -> String {
-  with_prelude_generator(source, |g| g.generate_llvm().expect("llvm generation"))
+  with_prelude_generator(source, |g| {
+    let g = g.with_large_pages(false);
+    g.generate_llvm().expect("llvm generation")
+  })
 }
 
 /// Compile `source` to an object file, link it with the system C compiler and run it,
@@ -1254,17 +1259,44 @@ run(5)
 /// (`map_test.c`): with what this processor compares tags with, and with what any does.
 #[test]
 fn llvm_maps_match_lists_of_pairs() {
+  let sources = [
+    ("map.c", super::maps::RUNTIME_C),
+    ("map_test.c", include_str!("map_test.c")),
+  ];
+  run_c_test(sources, &[&[], &["-DDS_MAP_WORDS"]]);
+}
+
+/// `sort.c` against the C library's `qsort` (`sort_test.c`): as it is, and with few elements going
+/// the way that many do, both with this processor's own writes and with what any has.
+#[test]
+fn llvm_sorts_match_qsort() {
+  let sources = [
+    ("sort.c", super::sort::RUNTIME_C),
+    ("sort_test.c", include_str!("sort_test.c")),
+  ];
+  let ways: [&[&str]; 3] = [
+    &[],
+    &["-DGATHER_FROM=0"],
+    &["-DGATHER_FROM=0", "-DDS_SORT_COPIES"],
+  ];
+  run_c_test(sources, &ways);
+}
+
+/// Builds the last of `sources`, each a name and its text, with each of the `ways` (flags), and
+/// runs it: under AddressSanitizer, if there's a compiler here that has it.
+fn run_c_test(sources: [(&str, &str); 2], ways: &[&[&str]]) {
   let dir = tempfile::tempdir().expect("a folder");
-  let source = dir.path().join("map_test.c");
-  std::fs::write(&source, include_str!("map_test.c")).expect("write the test");
-  std::fs::write(dir.path().join("map.c"), super::maps::RUNTIME_C).expect("write the runtime");
-  for flags in [&["-O1"][..], &["-O1", "-DDS_MAP_WORDS"]] {
-    let exe = dir.path().join("map_test");
+  for (name, text) in sources {
+    std::fs::write(dir.path().join(name), text).expect("write a source");
+  }
+  let exe = dir.path().join("test");
+  for flags in ways {
     let mut build = std::process::Command::new(sanitizer_linker().unwrap_or("cc"));
     if sanitizer_linker().is_some() {
       build.arg("-fsanitize=address");
     }
-    let build = build.args(flags).arg(&source).arg("-o").arg(&exe).output();
+    let build = build.arg("-O1").args(*flags).arg("-o").arg(&exe);
+    let build = build.arg(dir.path().join(sources[1].0)).output();
     let build = build.expect("run the compiler");
     let said = String::from_utf8_lossy(&build.stderr);
     assert!(build.status.success(), "{flags:?}: {said}");

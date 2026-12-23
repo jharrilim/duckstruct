@@ -195,8 +195,53 @@ code search the same maps.
 - **Two layouts, today's for small maps.** Small maps are within 1 to 3 ns either way, which isn't worth a second
   copy of everything.
 - **Skipping further each time,** as Rust does, rather than to the next 16. No difference, even when fullest.
-- **Large pages** (`madvise`). They took `map_counts` from 40 ns to 35 as it is now, and Rust from 21 to 20.
-  That's about allocating any large block, not only a map's, so it's a question of its own.
+- **Large pages.** Not part of this, as it's about any large block. It's worth more than was thought here: see
+  "Growing in bucket order" below.
+
+## Growing in bucket order
+
+Tried after this was built, to make adding keys cheaper, and not built.
+
+A map is rebuilt in the order its keys were added, which reads and writes all over memory. When a table
+doubles, bucket `b`'s key goes to about `b` or `b + buckets`. So going from the first bucket to the last would
+read one row and write two, as Rust's does. It seemed that this would be most of what adding costs.
+
+It needs each key's hash by bucket, not by order, and then the order put right. Two ways were made, and both
+passed `map_test.c`: a hash kept for each bucket, and hashes gathered from the order each time. Nanoseconds,
+with `map.c` in one program as for the prototype above, best of 20 or more:
+
+| | Now | A hash each | Gathered |
+|---|--:|--:|--:|
+| Add 1,000 `i64`s, each | 32 | 34 | 37 |
+| Add 120,000 | 70 | 66 | 66 |
+| Add 1,000,000 | 114 | 98 | 105 |
+| Queue of 500, for each added and removed | 48 | 58 | 56 |
+| Queue of 500,000 | 160 | 194 | 194 |
+
+In another run, only adding, 120,000 took 55 now and 56 with a hash each. So it gains 14% at most, for the
+largest maps, and queues lose 14 to 21%. Looking for an empty bucket a byte at a time, as nearby tags have only
+just been written, took back what small maps lost and no more.
+
+**Growing does cost:** with room for all its keys from the start, adding 120,000 took 23 ns each rather than 70. But
+the order keys are moved in isn't why. Much of it is new memory, which the system gives and clears 4 KB at a time
+as it's first touched. When the program kept what it freed, adding 1,000,000 took 82 ns rather than 111.
+
+**Large pages** (2 MB) make that 512 times fewer, and finding where an address is quicker too. These are whole
+programs built by `ds`, run with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, best of 21:
+
+| | 4 KB | 2 MB | |
+|---|--:|--:|--:|
+| Add 120,000 `i64`s | 12.0 ms | 10.6 ms | 0.88x |
+| Add 1,000,000 `i64`s | 120 ms | 87 ms | 0.72x |
+| Add 1,000,000 strings | 264 ms | 227 ms | 0.86x |
+| Go through 1,000,000 pairs, 20 times | 416 ms | 349 ms | 0.84x |
+| Count, 100,000 keys | 134 ms | 123 ms | 0.92x |
+| Count, 1,000,000 keys | 434 ms | 368 ms | 0.85x |
+| Count, 1,000,000 keys, Rust | 376 ms | 347 ms | 0.92x |
+| Count, 1,000 keys | 83 ms | 83 ms | 0.99x |
+
+The maps of 1,000,000 took 3 MB more, of 67. A program would ask for them itself, for its large blocks:
+[large-pages.md](large-pages.md).
 
 ## Steps
 
