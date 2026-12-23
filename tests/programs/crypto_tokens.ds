@@ -1,6 +1,7 @@
 // sign_token and verify_token: made then read back; changed, signed with another secret or
 // purpose, cut short, or too old; and fixed tokens made with Python's hmac, so the format
 // stays the same.
+// memory-varies: it signs the time, and how much that takes depends on when in a second it starts
 use crypto::{ sign_token, verify_token, TokenError }
 use time::{ sleep }
 

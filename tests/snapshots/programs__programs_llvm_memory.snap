@@ -42,7 +42,6 @@ crypto_digests: live=0 allocations=259 bytes=1016666
 crypto_kdfs: live=0 allocations=230 bytes=12559
 crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3153 bytes=134077
-crypto_tokens: live=0 allocations=1819 bytes=76584
 csv_hex_base32: live=0 allocations=1939 bytes=92496
 declarations_before_called_functions: live=0 allocations=54 bytes=2173
 destructuring: live=0 allocations=2 bytes=88
