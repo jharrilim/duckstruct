@@ -342,6 +342,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     }
     if self.opt_level != crate::OptLevel::None {
       mir::loop_recursion(&mut program);
+      mir::merge_loops(&mut program, self.debug_variables());
       mir::stream_splits(&mut program, self.debug_variables());
     }
     mir::share_lookups(&mut program);

@@ -3599,6 +3599,8 @@ impl Lowerer<'_, '_> {
 
   /// `l <op> r` on two integers of one kind: the program stops, saying why, where the
   /// result doesn't fit the type or it divides by zero (as the JavaScript backend's does).
+  /// Dividing by a constant can do neither, but for 0, and -1, which the smallest value by
+  /// doesn't fit.
   fn checked_arith(
     &mut self,
     b: &mut FunctionBuilder,
@@ -3607,6 +3609,14 @@ impl Lowerer<'_, '_> {
     r: Var,
   ) -> Result<Var, String> {
     let kind = b.kind(l);
+    let by = match b.defined_by(r) {
+      Some(Op::NumConst(tycheck::typed_hir::Num::Int(n))) => *n,
+      _ => 0,
+    };
+    let divides = matches!(op, ArithOp::Div | ArithOp::Rem) && by != 0 && by != -1;
+    if divides {
+      return Ok(b.emit(kind, Op::Arith(op, l, r)));
+    }
     let ok = b.emit(Kind::Bool, Op::ArithOk(op, l, r));
     let (fine, stop) = (b.block(), b.block());
     b.branch(ok, (fine, vec![]), (stop, vec![]));

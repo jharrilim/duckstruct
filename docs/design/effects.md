@@ -1,6 +1,7 @@
 # What a function can do besides give a value
 
-Status: designed, not built. The counts here are from a throwaway version of the analysis.
+Status: steps 1 to 3 are built (`mir/effects.rs` and `mir/merge.rs`). Steps 4 and 5 aren't. The counts
+here are from a throwaway version of the analysis, made before it.
 
 ## Goal
 
@@ -38,7 +39,7 @@ Not counted as anything:
 - **When a value is freed.** Files, sockets and databases are numbers that are closed by a call, so
   freeing memory never does anything a program can see.
 - **Reading a top-level name that's set once,** as nearly all are, before what uses it. Setting one
-  `acts`, and reading one that can be set again (`ReplaceGlobal`) `reads`.
+  that can be set again (`ReplaceGlobal`) `acts`, and reading it `reads`.
 
 A `for` over an array or a range ends. No attempt is made to show that a `while` or a recursion does.
 
@@ -58,7 +59,8 @@ pointer but to C, and each version of a function is for the kinds it's given, so
 argument makes another version from passing something quiet.
 
 It's on MIR rather than typed expressions because the checks are there, as the branches they are, and
-gone where they were found not to be needed. JavaScript gets nothing from it.
+gone where they were found not to be needed. JavaScript gets nothing from it. (Dividing by a constant
+had a check that only LLVM took out, so `n / 2` was one that `stops`. Lowering leaves it out now.)
 
 ### Every operation is listed
 
@@ -104,6 +106,9 @@ as `loop_recursion` does. Where the user would stop, the rest of the maker is ru
 does it stop. A user that leaves early with `break` does the same, unless its maker is quiet, and then
 there's nothing to run. That matters, as arithmetic on integers `stops` nearly always.
 
+What's between the two loops counts as the user's. So far (step 3), a user that stops or leaves early
+is only merged with a maker that's quiet or only `reads`.
+
 The rest is as for the pieces of a `split` ([split-loops.md](split-loops.md)): nothing else reads the
 array, the user reads one element each time round, in order, and it isn't run again for the same array.
 
@@ -142,18 +147,34 @@ Written by hand as two loops and as one (best of 9 runs; the lowest and highest 
 
 Simple arithmetic takes about half as long, and work on strings hardly changes. Memory falls each time.
 
-**No benchmark has two such loops in one function.** `nbody` and `matmul` each read an array that a
-call gives, both outside the loops where their time goes. So this wouldn't move the comparison with
-Rust. It's for programs that go through data in steps, and those aren't among the benchmarks.
+**No benchmark had two such loops in one function.** `nbody` and `matmul` each read an array that a
+call gives, both outside the loops where their time goes. So merging doesn't move the comparison with
+Rust on those. `pipeline` was added for programs that go through data in steps.
+
+## What it gave
+
+`bench/duckstruct/pipeline.ds` corrects half a million readings, chooses some, converts them and adds
+them up, a loop for each, a hundred times. It was written before the pass was. Of its three arrays, two
+aren't made now. The third is from a `where`.
+
+| | Before | After |
+|---|--:|--:|
+| `pipeline` | 275 ms | 137 ms |
+| Against the same steps in Rust, an array for each | 2.07x | 1.03x |
+
+Every other benchmark takes as long as it did, and so does compiling. Of the programs in
+`tests/programs`, 18 allocate less, by a few arrays each, and none more.
+
+Rust's iterators, which make no arrays, take 84 ms where this takes 134 (another run). The array from
+the `where` is what's different, which is step 4.
 
 ## Steps
 
-1. **The facts**: `mir/effects.rs`, with a test for each kind of operation and for calls, recursion and
-   loops. Small, and nothing changes by itself.
-2. **A benchmark of the kind it's for**: numbers read, chosen, changed and added up in separate loops,
-   against Rust's iterators, which merge them.
-3. **Two loops in one function**, where the maker makes one for each. Measure, and stop here if the
-   benchmark from step 2 doesn't gain a quarter or more.
+1. **The facts** (built): `mir/effects.rs`. Small, and nothing changes by itself.
+2. **A benchmark of the kind it's for** (built): numbers read, chosen, changed and added up in
+   separate loops, against Rust's iterators, which merge them.
+3. **Two loops in one function** (built), where the maker makes one for each. To stop here if the
+   benchmark from step 2 didn't gain a quarter or more: it gained half.
 4. **Makers with a `where`**, and users that stop or `break`, with the rest of the maker run first.
 5. **Arrays from a call**, by bringing in the loop of a function that's little else. That's where most
    of the places are, and the most work.
@@ -162,6 +183,16 @@ Equal and unused calls are left out until some program is shown to gain from it.
 
 Step 1 isn't worth building without step 3: a fact nothing uses gains nothing, as ranges showed
 ([range-analysis.md](range-analysis.md)).
+
+## Tests
+
+- `mir/tests.rs` has a table of functions and their facts, and one of pairs of loops and whether
+  they're merged.
+- `tests/programs/merged_loops*.ds` run on both backends. Three stop partway, for the order of what's
+  printed and which error it is. They fail if the rules are taken out.
+- Random programs of up to five loops, that print, stop, leave early or don't end, were run by the
+  compiler before and after: 840 of them, with six inputs each, did the same. With the rules taken out,
+  12 of 90 didn't. (That was done once, and isn't in the repository.)
 
 ## Considered, and not chosen
 

@@ -34,7 +34,7 @@ fn stream(func: &mut Function, own: &HashSet<String>) {
 
 /// The top-level names that are set once and that no function reads: other names for what
 /// they're set to, as a function's own are.
-fn names_of_main(program: &Program) -> HashSet<String> {
+pub(super) fn names_of_main(program: &Program) -> HashSet<String> {
   let mut set: HashMap<&str, usize> = HashMap::new();
   for inst in program.main.blocks.iter().flat_map(|b| &b.insts) {
     match &inst.op {

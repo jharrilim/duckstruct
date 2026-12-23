@@ -1,0 +1,18 @@
+// Waiting in a loop that's one with the loop that makes what it reads (`mir/merge.rs`).
+use time::{ sleep }
+
+struct Input { ns: [i32] }
+let input = Input::decode("{\"ns\": [3, 8, 5]}")?
+
+f slowly(ns: [i32], name: string): Task<string> {
+  let texts = for n in ns { name + n }
+  for t in texts |""| |all| {
+    sleep(1).await
+    print(t)
+    all + "[" + t + "]"
+  }
+}
+
+let one = slowly(input.ns, "a")
+print(one.await)
+print(slowly(input.ns, "b").await)

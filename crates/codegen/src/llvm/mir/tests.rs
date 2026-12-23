@@ -338,6 +338,22 @@ f show(n: number) { let add = f(x) = x + n; print(apply(add, 1)) }"
 /// `source` lowered to MIR with lookups shared and reference counting inserted, every function
 /// verified.
 fn mir_rc_for(source: &str) -> String {
+  with_mir(source, |program, generator| {
+    super::loop_recursion(program);
+    super::merge_loops(program, false);
+    super::stream_splits(program, false);
+    super::share_lookups(program);
+    super::insert_rc_program(program, |k| generator.is_counted(k));
+    super::verify_program(program, generator).expect("verifying");
+    program.to_string()
+  })
+}
+
+/// What `then` gives for `source` lowered to MIR.
+fn with_mir<T>(
+  source: &str,
+  then: impl FnOnce(&mut super::Program, &crate::llvm::LlvmGenerator) -> T,
+) -> T {
   use duckstruct_std::{
     external_functions_for_backend, external_signatures_for_backend, globals_for_backend, Backend,
   };
@@ -353,12 +369,7 @@ fn mir_rc_for(source: &str) -> String {
   let generator = crate::llvm::LlvmGenerator::new(&tycheck)
     .with_external_functions(external_functions_for_backend(Backend::Llvm));
   let mut program = super::lower_program(&generator).expect("lowering");
-  super::loop_recursion(&mut program);
-  super::stream_splits(&mut program, false);
-  super::share_lookups(&mut program);
-  super::insert_rc_program(&mut program, |k| generator.is_counted(k));
-  super::verify_program(&program, &generator).expect("verifying");
-  program.to_string()
+  then(&mut program, &generator)
 }
 
 #[test]
@@ -672,4 +683,133 @@ fn pieces_one_loop_reads_are_cut_as_it_comes_to_them() {
     assert_eq!(text.contains("split_piece"), !split, "{}\n{}", body, text);
     assert_eq!(text.contains("split_count"), count, "{}\n{}", body, text);
   }
+}
+
+/// Two loops, the second reading the array the first makes: how many arrays are left.
+#[test]
+fn a_loop_that_feeds_another_is_one_with_it() {
+  for (arrays, body) in [
+    // Neither can print or stop.
+    (0, "{ let ys = for x in xs { x * 2.0 }; for y in ys |0.0| |a| a + y }"),
+    (0, "for y in (for x in xs { x * 2.0 }) |0.0| |a| a + y"),
+    (0, "{ let ys = for x in xs { x * 2.0 }; let zs = for y in ys { y + 1.0 }; for z in zs |0.0| |a| a + z }"),
+    (1, "{ let ys = for x in xs { x * 2.0 }; for y in ys { y + 1.0 } }"),
+    (0, "{ let ys = for x in xs { x * 2.0 }; for y in ys |0.0| |a| a + y / ys.length() as f64 }"),
+    // The second stops, prints or leaves early, with the first doing nothing but make elements.
+    (0, "{ let ys = for x in xs { x * 2.0 }; for y in ys |n| |a| a + 1 }"),
+    (0, "{ let ys = for x in xs { x * 2.0 }; for y in ys { print(y) } 0 }"),
+    (0, "{ let ys = for x in xs { x * 2.0 }; for y in ys |0| |a| if y > 3.0 { break a } else { 1 } }"),
+    (0, "{ let ys = for x in xs { x * 2.0 }; print(n); for y in ys |0.0| |a| a + y }"),
+    // The first may stop, and the second does nothing that shows.
+    (0, "{ let ys = for x in xs { n + 1 }; for y in ys |0| |a| if a > y { a } else { y } }"),
+    // The second would stop, print or leave before it.
+    (1, "{ let ys = for x in xs { n + 1 }; for y in ys |0| |a| a + y }"),
+    (1, "{ let ys = for x in xs { n + 1 }; for y in ys { print(y) } 0 }"),
+    (1, "{ let ys = for x in xs { n + 1 }; for y in ys |0| |a| if y > 3 { break a } else { y } }"),
+    (1, "{ let ys = for x in xs { n + 1 }; print(n); for y in ys |0| |a| if a > y { a } else { y } }"),
+    // The first prints.
+    (0, "{ let ys = for x in xs { print(x); x }; for y in ys |0.0| |a| a + y }"),
+    (1, "{ let ys = for x in xs { print(x); x }; for y in ys { print(y) } 0 }"),
+    // The first may never end.
+    (1, "{ let ys = for x in xs { while s > 1.0 |x| |s| s / 2.0 }; for y in ys { print(y) } 0 }"),
+    // Read twice, by two loops, by one that's run again, or kept.
+    (1, "{ let ys = for x in xs { x * 2.0 }; for y in ys |ys[0]| |a| a + y }"),
+    (1, "{ let ys = for x in xs { x * 2.0 }; let b = for y in ys |0.0| |a| a + y; for y in ys |b| |a| a + y }"),
+    (1, "{ let ys = for x in xs { x * 2.0 }; for i in 0..n |0.0| |all| for y in ys |all| |a| a + y }"),
+    (1, "{ let ys = for x in xs { x * 2.0 }; let b = for y in ys |0.0| |a| a + y; ys }"),
+    // How long an array for a range is isn't always where it ends.
+    (0, "{ let ys = for i in 0..n { i as f64 }; for y in ys |0.0| |a| a + y }"),
+    (1, "{ let ys = for i in 0..n { i as f64 }; for y in ys |0.0| |a| a + y / ys.length() as f64 }"),
+  ] {
+    let source = format!(
+      "f go(xs: [f64], n: i32) = {}\nf g(xs: [f64], n: i32) {{ go(xs, n) }}",
+      body
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    assert_eq!(go.matches("= reserve ").count(), arrays, "{}\n{}", body, go);
+  }
+}
+
+/// The facts of `go`, in a program with `print` and the recursive and looping `deep` and
+/// `spin`: `a`cts, `r`eads, `s`tops, and `e`ndless.
+#[test]
+fn functions_are_told_apart_by_what_else_they_do() {
+  for (facts, body) in [
+    ("", "x + 1.5"),
+    ("", "\"a\" + n"),
+    ("", "for y in xs |0.0| |a| a + y"),
+    ("", "for i in 0..n { [i] }"),
+    ("", "n / 2"),
+    ("", "limit + x"),
+    ("s", "n + 1"),
+    ("s", "xs[n]"),
+    ("s", "10 / n"),
+    ("s", "for i in 0..n { i + n }"),
+    ("a", "print(n)"),
+    ("e", "while s > 1.0 |x| |s| s / 2.0"),
+    ("e", "deep(x)"),
+    ("e", "calls_deep(x)"),
+    ("ae", "even(x)"),
+    ("as", "{ print(n + 1) }"),
+    // Those of what it calls, passed as an argument or not.
+    ("a", "says(n)"),
+    ("a", "apply(says, n)"),
+    ("", "apply(f(m) = m / 2, n)"),
+    ("s", "apply(f(m) = m * 2, n)"),
+  ] {
+    let source = format!(
+      "let limit = while s < 7.5 |0.5| |s| s + 1.0
+f says(n: i32) {{ print(n); n }}
+f apply(g, n: i32) {{ g(n) }}
+f deep(x: f64): f64 = if x < 1.0 {{ x }} else {{ deep(x / 2.0) + 1.0 }}
+f calls_deep(x: f64) {{ deep(x) + 1.0 }}
+f even(x: f64): boolean = if x < 1.0 {{ true }} else {{ odd(x - 1.0) }}
+f odd(x: f64): boolean = if x < 1.0 {{ print(x); false }} else {{ even(x - 1.0) }}
+f go(xs: [f64], x: f64, n: i32) = {}
+f g(xs: [f64], x: f64, n: i32) {{ go(xs, x, n) }}",
+      body
+    );
+    let found = with_mir(&source, |program, _| {
+      let effects = super::effects::Effects::of(program);
+      let mut functions = program.functions.iter();
+      let go = functions.find(|f| f.name.starts_with("f_go__"));
+      let facts = effects.of_op(&Op::Call {
+        func: go.expect("a `go`").name.clone(),
+        args: Vec::new(),
+      });
+      let letters = [
+        (facts.acts, 'a'),
+        (facts.reads, 'r'),
+        (facts.stops, 's'),
+        (facts.endless, 'e'),
+      ];
+      let had = letters.into_iter().filter(|(has, _)| *has);
+      had.map(|(_, letter)| letter).collect::<String>()
+    });
+    assert_eq!(found, facts, "{}", body);
+  }
+}
+
+/// What a string's operations do, those that are only written as one among them.
+#[test]
+fn asking_the_system_is_not_a_strings_method() {
+  use crate::llvm::string_methods::StrMethod;
+  let program = with_mir("print(1)", |program, _| program.clone());
+  let effects = super::effects::Effects::of(&program);
+  let of = |method| {
+    let args = Vec::new();
+    effects.of_op(&Op::StrMethod { method, args })
+  };
+  assert!(of(StrMethod::Trim).is_quiet());
+  assert!(of(StrMethod::Arg).is_quiet());
+  for method in [
+    StrMethod::Monotonic,
+    StrMethod::RandomU32,
+    StrMethod::EnvGet,
+  ] {
+    assert!(of(method).reads && !of(method).acts, "{:?}", method);
+  }
+  assert!(of(StrMethod::Chdir).acts);
 }

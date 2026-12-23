@@ -1,0 +1,9 @@
+// Both loops stop: the second at its first element, but the first, at its last, does before.
+struct Input { ns: [i32] }
+let input = Input::decode("{\"ns\": [2000000000, 2, 0]}")?
+
+f sum(ns: [i32]): i32 {
+  let shares = for n in ns { 100 / n }
+  for s in shares |2147483647| |sum| sum + s + 1
+}
+print(sum(input.ns))
