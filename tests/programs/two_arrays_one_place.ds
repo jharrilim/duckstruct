@@ -1,0 +1,9 @@
+// One array is read at the loop's index, and one at a place that's the same each time, which is
+// still checked in every round.
+struct Input { xs: [f64], ys: [f64], at: i32 }
+let input = Input::decode("{\"xs\": [1, 2, 3, 4], \"ys\": [2, 4, 6], \"at\": 3}")?
+
+f scaled(xs: [f64], ys: [f64], n: i32, at: i32): f64 =
+  for i in 0..n |0.0| |sum| sum + xs[i] * ys[at]
+print(scaled(input.xs, input.ys, 4, input.at - 1))
+print(scaled(input.xs, input.ys, 2, input.at))

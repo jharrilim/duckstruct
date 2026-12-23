@@ -1,0 +1,7 @@
+// The loop starts below 0, which no array has an element at.
+struct Input { xs: [f64], start: i32 }
+let input = Input::decode("{\"xs\": [1, 2, 3, 4], \"start\": -1}")?
+
+f from(xs: [f64], start: i32): f64 = for i in start..4 |0.0| |sum| sum + xs[i]
+print(from(input.xs, 0))
+print(from(input.xs, input.start))

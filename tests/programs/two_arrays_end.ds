@@ -1,0 +1,7 @@
+// The loop starts past 0, and has as many rounds as the array has elements, so it goes too far.
+struct Input { xs: [f64], start: i32, end: i32 }
+let input = Input::decode("{\"xs\": [1, 2, 3, 4], \"start\": 2, \"end\": 6}")?
+
+f from(xs: [f64], start: i32, end: i32): f64 = for i in start..end |0.0| |sum| sum + xs[i]
+print(from(input.xs, input.start, input.end - 2))
+print(from(input.xs, input.start, input.end))

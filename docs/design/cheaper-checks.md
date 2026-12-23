@@ -1,6 +1,6 @@
 # Overflow checks that cost less
 
-Status: all of it is built. Counters and sums of the index are in `mir/ahead.rs`, odd or even in
+Status: all of it is built. Counters, sums of the index and other arrays' lengths are in `mir/ahead.rs`, odd or even in
 `mir/choose.rs`, and checks after the fact in `mir/sizes.rs`.
 
 An integer overflow stops a Duckstruct program, and that stays so: same message, same line, same
@@ -128,6 +128,36 @@ So where an array is short, asking costs about half a nanosecond for nothing. No
 Looking for these loops takes 1 ms of the seconds that the slowest test programs take to compile. In the
 other 360 programs of `tests/programs` and `bench`, about 40 different functions have such a loop. The most
 used are `reverse()`, and the reading of several bytes as one number.
+
+### Another array's length
+
+```
+for i in 0..xs.length() |0.0| |sum| sum + xs[i] * ys[i]
+```
+
+Nothing here can overflow, but each round asks whether `ys` has an element `i`. That's asked ahead in the same
+way: whether `ys` is as long as the loop goes, and whether a range that doesn't start at 0 starts above it.
+If not, the loop as it is stops where it would have, with the same message.
+
+Only loops with a running float are made twice for it. Those can't be done several rounds at a time, as floats
+have to be added in order, so the check is a good part of each. LLVM does several rounds at a time of a loop
+that makes an array, check or no check, and part 3 has its own question for sums of integers.
+
+Nanoseconds to call the function above, best of 40:
+
+| Elements | Before | After | |
+|---|--:|--:|--:|
+| 1 | 2.3 | 2.8 | 1.23x |
+| 2 | 2.9 | 3.1 | 1.08x |
+| 4 | 3.9 | 3.2 | 0.80x |
+| 8 | 5.4 | 3.9 | 0.73x |
+| 16 | 10.1 | 5.6 | 0.56x |
+| 32 | 12.6 | 10.2 | 0.81x |
+| 100 | 46.0 | 40.6 | 0.88x |
+| 1,000 | 625 | 615 | 0.99x |
+
+`matmul` takes 3% less, and is about level with Rust. No other benchmark changed. Few loops in `tests/programs`
+and `bench` are such: `matmul`'s, `spectral_norm`'s `dot`, and a handful more.
 
 ## 2. An `if` with no branch
 
@@ -484,6 +514,9 @@ places in memory, and how much longer `ds compile` takes and how much bigger pro
   reach a product that's lower between its ends, or an index that wraps to where it started, so
   `sums_dip.ds` and `sums_wrap.ds` do; each is wrong without the question for it.
 
+- Another array's length (`two_arrays*.ds`, and a table): 90 random programs did the same in 12,600 runs, 3,900 of
+  them stopping, with arrays a little longer or shorter than each other. Each question left out, or a check
+  dropped that wasn't asked about, makes one of the programs here do something else.
 - `if`s on odd or even (`odd_or_even*.ds`, and a table in `mir/tests.rs`): 60 random programs did the same
   in 11,520 runs, 2,482 of them stopping. With all but the first overflow let pass, all 8 tried did
   something else, and with `n % 2 == 1` taken to say that others are even, 1 of 8 did. Once it was only for

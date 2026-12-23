@@ -1,0 +1,36 @@
+// Sums of floats read from two arrays or more at the loop's index, which ask ahead of the loop
+// whether each array is as long as it goes.
+struct Input { xs: [f64], ys: [f64], few: [f64], none: [f64], n: i32, below: i32 }
+let input = Input::decode("{\"xs\": [1.5, 2, 3, 4, 5], \"ys\": [2, 4, 6, 8, 10, 12], \"few\": [1, 2], \"none\": [], \"n\": 5, \"below\": -3}")?
+
+f dot(xs: [f64], ys: [f64]): f64 = for i in 0..xs.length() |0.0| |sum| sum + xs[i] * ys[i]
+print(dot(input.xs, input.xs))
+print(dot(input.xs, input.ys))
+print(dot(input.few, input.ys))
+// No rounds, so it doesn't matter how long the other is.
+print(dot(input.none, input.ys))
+print(dot(input.none, input.none))
+
+f three(xs: [f64], ys: [f64], zs: [f64]): f64 =
+  for i in 0..xs.length() |0.0| |sum| sum + xs[i] * ys[i] - zs[i]
+print(three(input.xs, input.ys, input.xs))
+
+// It's shorter than the loop goes, but isn't read where it has none.
+f where_there(xs: [f64], few: [f64]): f64 =
+  for i in 0..xs.length() |0.0| |sum| if i < 2 { sum + xs[i] * few[i] } else { sum + xs[i] }
+print(where_there(input.xs, input.few))
+f until(xs: [f64], few: [f64], most: f64): f64 =
+  for i in 0..xs.length() |0.0| |sum| if sum > most { break sum } else { sum + few[i] }
+print(until(input.xs, input.few, 2.0))
+
+// From below 0, where that's not read, and with no rounds.
+f from(xs: [f64], start: i32, end: i32): f64 =
+  for i in start..end |0.0| |sum| if i < 0 { sum - 1.0 } else { sum + xs[i] }
+print(from(input.xs, input.below, input.n))
+print(from(input.xs, input.n, input.below))
+print(from(input.xs, input.n - 2, input.n))
+
+struct Sums { a: f64, b: f64 }
+f sums(xs: [f64], ys: [f64]): Sums =
+  for i in 0..xs.length() |Sums { a: 0.0, b: 0.0 }| |s| Sums { a: s.a + xs[i], b: s.b + ys[i] }
+print(sums(input.xs, input.ys))
