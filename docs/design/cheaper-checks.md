@@ -10,8 +10,8 @@ ways to ask the question somewhere cheaper.
 ## What there is to gain
 
 On a cloud machine, a noisy one, best of 5 to 9 runs. The programs are what `ds` makes, with their LLVM
-code changed by hand, but for the second row, where all but the first number is from the same loop in C
-or Rust:
+code changed by hand, but for the two rows on counting, where all but the first number is from the same
+loop in C or Rust:
 
 | | Now | As designed | No checks at all | Rust, unchecked |
 |---|--:|--:|--:|--:|
@@ -120,7 +120,7 @@ building after the first, and only if it stays small.
 3. **Odd or even**, as above. That's `collatz`.
 
 Each is measured before the next is begun: every benchmark before and after, `collatz` at several
-places in memory, and how much longer `runt compile` takes and how much bigger programs get.
+places in memory, and how much longer `ds compile` takes and how much bigger programs get.
 
 ## Tests
 
