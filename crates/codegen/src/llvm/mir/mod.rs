@@ -1080,6 +1080,8 @@ pub(crate) enum Op {
   /// NaN with only its quiet bit set.
   BitCast(Var),
   Neg(Var),
+  /// The place of the highest bit that's set in an integer that isn't 0, from 0.
+  TopBit(Var),
   /// A calculation on numbers LLVM has an intrinsic for: `llvm.sqrt.f64` of one number,
   /// or `llvm.pow.f64` of two (the `math` module's leaves).
   NumberIntrinsic(&'static str, Vec<Var>),
@@ -1411,6 +1413,7 @@ macro_rules! operands_of {
       | Op::DebugBind(..)
       | Op::Race => Vec::new(),
       Op::Neg(v)
+      | Op::TopBit(v)
       | Op::Convert(v)
       | Op::BitCast(v)
       | Op::Not(v)

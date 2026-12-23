@@ -279,6 +279,7 @@ time_dates: live=0 allocations=5424 bytes=197546
 toml: live=0 allocations=18035 bytes=889611
 top_level_redefinition: live=0 allocations=0 bytes=0
 totals: live=0 allocations=205 bytes=163847
+totals_room: live=0 allocations=2924 bytes=459134
 trait_dispatch_result: live=0 allocations=2 bytes=128
 trait_method_names: live=0 allocations=5 bytes=174
 trait_methods_in_blocks: live=0 allocations=205 bytes=6836

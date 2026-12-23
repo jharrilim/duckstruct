@@ -1061,10 +1061,52 @@ fn a_loop_over_an_arrays_numbers_is_asked_about_after() {
     let text = mir_rc_for(&source);
     let go = text.split("fn f_go__").nth(1).expect("a `go`");
     let go = go.split("\n}").next().expect("its end");
+    // (Another is for each top bit that's found.)
+    let count = |s: &str| go.matches(s).count();
     let found = go
       .contains("= int 1024")
-      .then(|| go.matches(" = or ").count());
+      .then(|| count(" = or ") - count(" = top_bit "));
     assert_eq!(found, noted, "{}\n{}", body, go);
+  }
+}
+
+/// For which of those room is made for the numbers ahead, by how many are added to a running value
+/// with it: that takes one instruction less.
+#[test]
+fn room_for_an_arrays_numbers_is_made_ahead() {
+  for (added, body) in [
+    (Some(1), "for x in xs |0| |a| a + x"),
+    (Some(1), "for x in xs |n| |a| x + a"),
+    (Some(1), "for x in xs |n| |a| a - x + n"),
+    (Some(2), "for x in xs |n| |a| a + x + x"),
+    // Not in every round, or not that number itself, or one in an object.
+    (Some(0), "for x in xs |n| |a| if x > n { a + x } else { a }"),
+    (Some(0), "for x in xs |n| |a| a + x * 3"),
+    (
+      Some(0),
+      "{ let e = for x in xs |{ a: n, b: 0 }| |s| { a: s.a + x, b: s.b + 1 }; e.a }",
+    ),
+    (Some(0), "(for x in xs { x * 3 + n }).length()"),
+    (Some(0), "for p in ps |n| |a| a + (p.x + p.y) * 2"),
+    // How much for each of two that are multiplied, or that aren't below 0.
+    (None, "for p in ps |n| |a| a + p.x * p.y"),
+    (None, "(for u in us |3u32| |a| a + u) as i32"),
+  ] {
+    let source = format!(
+      "struct P {{ x: i32, y: i32 }}
+       f go(xs: [i32], ps: [P], us: [u32], n: i32): i32 = {}
+       f g(xs: [i32], ps: [P], us: [u32], n: i32) {{ go(xs, ps, us, n) }}",
+      body
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    assert!(go.contains("= int 1024"), "{}\n{}", body, go);
+    // Each is taken off ahead, as a product of how many rounds there are. (The body's own
+    // products are there twice, in either loop.)
+    let products = go.matches(": i32 = mul ").count() - 2 * body.matches('*').count();
+    let has_room = go.contains(" = top_bit ");
+    assert_eq!(has_room.then_some(products), added, "{}\n{}", body, go);
   }
 }
 

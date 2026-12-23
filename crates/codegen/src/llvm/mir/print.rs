@@ -98,6 +98,7 @@ impl Display for Op {
       Op::ByteAt(v, i) => write!(f, "byte_at {} {}", v, i),
       Op::Arith(op, a, b) => write!(f, "{} {} {}", op, a, b),
       Op::Neg(v) => write!(f, "neg {}", v),
+      Op::TopBit(v) => write!(f, "top_bit {}", v),
       Op::NumConst(n) => write!(f, "num {}", n.text()),
       Op::ArithOk(op, a, b) => write!(f, "{}_ok {} {}", op, a, b),
       Op::Convert(v) => write!(f, "convert {}", v),

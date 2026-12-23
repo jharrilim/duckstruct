@@ -251,6 +251,29 @@ it's asked again, an `i32` total of numbers below 1,000 is fine up to about 2,14
 An unsigned number's size is the number itself, and `a - b` of those isn't covered, as it's about which is
 bigger.
 
+### Room made ahead
+
+Noting `x ^ (x << 1)` was over half of what a plain sum did. There's a cheaper way, if how far from 0 the
+numbers may be is picked ahead of the block, as a power of two, `room`:
+
+```
+<ask whether everything fits, if no x is further from 0 than room>
+sum = sum - room * rounds
+for i in i..end { y = xs[i] + room;  seen |= y;  sum = sum + y, wrapping }
+if seen isn't from 0 up to 2 * room { go to the loop as it is now, from `was` }
+```
+
+`y` is from 0 to just under `2 * room` if `x` is within the room, so no bit from there up is set. If it
+isn't, one is: `y` is more, or it's below 0. That's two instructions for each number, and only one where the
+sum can add `y` in place of `x`. What that adds too much is taken off ahead.
+
+The room is about the most that everything fits with, going back from what each result may be: for a sum,
+what's left up to the most there is, shared between the rounds. It needn't be exact, as whether everything
+fits with it is asked too, and that question is now ahead. Finding it takes a few nanoseconds.
+
+It isn't for unsigned numbers, which take one instruction already, nor where two numbers that are looked at
+are multiplied. How to share the room between those isn't known: prices may be up to 1,000, and counts to 10.
+
 ### Which loops
 
 - Counted, innermost and light, as in part 1, tried after it: it asks once and not every 1,024 rounds.
@@ -359,9 +382,32 @@ is quicker than either, and has no such case. So part 2 is now only for running 
 
 ### What's left against Rust
 
-Rust's loop for `sum + x` takes 7 instructions for 8 numbers, and this takes 15. The 8 more all note how big
-the numbers were. The rest is the same. For prices by counts it's 23 and 39. So what's left in `totals` is
-the noting, and not the question.
+Instructions for 8 numbers, all for any x86-64 processor:
+
+| | Rust | At first | With room made ahead |
+|---|--:|--:|--:|
+| `sum + x` | 7 | 15 | 11 |
+| `sum + x` if it's over a limit | 13 | 21 | 17 |
+| `sum + x * y` | 23 | 39 | 39 |
+
+Nanoseconds for a run, for sums that start from a constant (and from what the last came to, which has to be
+waited for, in brackets):
+
+| | Rounds | At first | With room made ahead |
+|---|--:|--:|--:|
+| `i32`, `sum + x` | 32 | 6 (6) | 8 (10) |
+| | 128 | 15 (24) | 13 (17) |
+| | 1,024 | 105 (103) | 91 (79) |
+| | 5,000 | 567 (496) | 407 (381) |
+| `i64`, `sum + x` | 128 | 24 (33) | 21 (25) |
+| | 5,000 | 922 (972) | 758 (739) |
+
+So sums of under about 64 numbers are a little slower. `prices` went from 63 to 59 ms. `totals` is only 2 ms
+quicker, as over half of it is the last row of the first table.
+
+Rust's loop isn't the quickest there is, either. By hand, one of 32 numbers a round took 27 picoseconds for a
+number, where Rust's took 42, if they were all in the nearest cache. With AVX2, which not every processor
+has, it took 24, and with room made ahead, so with its checks, 37.
 
 ## Steps
 
@@ -399,6 +445,9 @@ places in memory, and how much longer `ds compile` takes and how much bigger pro
   2,092 of them stopping, with arrays of up to 2,500 numbers, some with a few near the ends of what the type
   holds. With the last question left out, or only the last number looked at, all 6 tried did something
   else. With no question of a second array's length, 1 of 6 did.
+- Room made ahead (`totals_room.ds`, and a table): 54 random programs did the same in 10,368 runs, 2,223 of them
+  stopping, with many numbers at a power of two or next to one. With either question after a block left out,
+  or a sum that's taken from corrected the wrong way, some did something else, and so did a program here.
 - Arrays made (`arrays_made*.ds`, and the same table): 45 random programs did the same in 8,640 runs, 1,345 of
   them stopping. With the questions of what fits left out, or only the last number looked at, 3 of 4 did
   something else. `arrays_made_counted.ds` is for elements with a string in them that the loop doesn't read:
