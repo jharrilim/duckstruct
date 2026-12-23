@@ -112,9 +112,9 @@ What's behind the larger gaps:
   [split-loops.md](../docs/design/split-loops.md)), where the first Rust version makes an array of
   them all. The idiomatic one makes no strings at all, only slices of the text, so it's the one to
   compare with.
-- **`pipeline`, idiomatic**: Rust's iterators make no arrays. Here, two of the three steps are one with
-  the next (see [effects.md](../docs/design/effects.md)), and the one with a `where` still makes its
-  array.
+- **`pipeline`**: the table is from before a loop with a `where` was merged with the one that reads it
+  (see [effects.md](../docs/design/effects.md)). Now none of its three arrays is made, as none is by
+  Rust's iterators. On another machine, it went from 208 ms to 136 ms.
 - **`sort`, the other way**: integers go by a radix sort (`sort.c`), where Rust's sort compares
   them. That takes as much memory again as the array while it runs.
 - **`levenshtein`, idiomatic**: Rust's own two builds differ by more than twice, the *checked* one

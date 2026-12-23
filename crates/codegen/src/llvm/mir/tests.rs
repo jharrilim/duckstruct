@@ -685,7 +685,7 @@ fn pieces_one_loop_reads_are_cut_as_it_comes_to_them() {
   }
 }
 
-/// Two loops, the second reading the array the first makes: how many arrays are left.
+/// Loops, each reading the array that the one before makes: how many arrays are left.
 #[test]
 fn a_loop_that_feeds_another_is_one_with_it() {
   for (arrays, body) in [
@@ -702,10 +702,13 @@ fn a_loop_that_feeds_another_is_one_with_it() {
     (0, "{ let ys = for x in xs { x * 2.0 }; print(n); for y in ys |0.0| |a| a + y }"),
     // The first may stop, and the second does nothing that shows.
     (0, "{ let ys = for x in xs { n + 1 }; for y in ys |0| |a| if a > y { a } else { y } }"),
-    // The second would stop, print or leave before it.
-    (1, "{ let ys = for x in xs { n + 1 }; for y in ys |0| |a| a + y }"),
+    // The second may stop or leave before it, and runs the rest of the first if it does.
+    (0, "{ let ys = for x in xs { n + 1 }; for y in ys |0| |a| a + y }"),
+    (0, "{ let ys = for x in xs { print(x); n }; for y in ys |0| |a| a + y }"),
+    (0, "{ let ys = for x in xs { n + 1 }; for y in ys |0| |a| if y > 3 { break a } else { y } }"),
+    // It would print before it, or stop in a function it calls.
     (1, "{ let ys = for x in xs { n + 1 }; for y in ys { print(y) } 0 }"),
-    (1, "{ let ys = for x in xs { n + 1 }; for y in ys |0| |a| if y > 3 { break a } else { y } }"),
+    (1, "{ let ys = for x in xs { n + 1 }; for y in ys |0| |a| twice(a) }"),
     (1, "{ let ys = for x in xs { n + 1 }; print(n); for y in ys |0| |a| if a > y { a } else { y } }"),
     // The first prints.
     (0, "{ let ys = for x in xs { print(x); x }; for y in ys |0.0| |a| a + y }"),
@@ -720,15 +723,39 @@ fn a_loop_that_feeds_another_is_one_with_it() {
     // How long an array for a range is isn't always where it ends.
     (0, "{ let ys = for i in 0..n { i as f64 }; for y in ys |0.0| |a| a + y }"),
     (1, "{ let ys = for i in 0..n { i as f64 }; for y in ys |0.0| |a| a + y / ys.length() as f64 }"),
+    // The first chooses which it makes one for, written either way.
+    (0, "{ let ys = for x in xs where x > 1.0 { x * 2.0 }; for y in ys |0.0| |a| a + y }"),
+    (0, "for y in (for x in xs |[]| |all| if x > 1.0 { all.push(x) } else { all }) |0.0| |a| a + y"),
+    (0, "{ let ys = for x in xs where x > 1.0 { n + 1 }; for y in ys |0| |a| a + y }"),
+    (0, "{ let ys = for x in xs where x > 1.0 { x }; let zs = for y in ys { y * 2.0 }; for z in zs |0.0| |a| a + z }"),
+    (1, "{ let ys = for x in xs where x > 1.0 { x }; for y in ys { y * 2.0 } }"),
+    // How many it chose is known once the second's done, and not before.
+    (0, "{ let ys = for x in xs where x > 1.0 { x }; let t = for y in ys |0.0| |a| a + y; t / ys.length() as f64 }"),
+    (0, "{ let ys = for x in xs where x > 1.0 { x }; for y in ys |0.0| |a, i| a + y / i as f64 }"),
+    (1, "{ let ys = for x in xs where x > 1.0 { x }; for y in ys |0.0| |a| a + y / ys.length() as f64 }"),
+    (1, "{ let ys = for x in xs where x > 1.0 { x }; let t = for y in ys |0.0| |a| if y > 9.0 { break a } else { y }; t / ys.length() as f64 }"),
+    // Read by a loop with nothing between what it does and going round again.
+    (0, "(for x in xs where x > 1.0 { n }).to_bytes()"),
+    // It may put in two, or be left early.
+    (1, "for y in (for x in xs |[]| |all| all.push(x).push(x)) |0.0| |a| a + y"),
+    (1, "{ let ys = for x in xs { if x > 9.0 { break } x }; for y in ys |0.0| |a| a + y }"),
   ] {
     let source = format!(
-      "f go(xs: [f64], n: i32) = {}\nf g(xs: [f64], n: i32) {{ go(xs, n) }}",
+      "f twice(n: i32) {{ n * 2 }}\nf go(xs: [f64], n: i32) = {}\nf g(xs: [f64], n: i32) {{ go(xs, n) }}",
       body
     );
     let text = mir_rc_for(&source);
     let go = text.split("fn f_go__").nth(1).expect("a `go`");
     let go = go.split("\n}").next().expect("its end");
-    assert_eq!(go.matches("= reserve ").count(), arrays, "{}\n{}", body, go);
+    // (Lowering leaves an empty one that nothing reads for a `|[]|`.)
+    let empty = go.lines().filter(|l| l.ends_with(" []")).filter(|l| {
+      let name = l.trim().split(&[':', ' '][..]).next().unwrap_or_default();
+      let used = go.lines().filter(|l| !l.trim().starts_with("drop "));
+      let words = used.flat_map(|l| l.split(|c: char| !c.is_alphanumeric()));
+      words.filter(|w| *w == name).count() > 1
+    });
+    let made = go.matches("= reserve ").count() + empty.count();
+    assert_eq!(made, arrays, "{}\n{}", body, go);
   }
 }
 

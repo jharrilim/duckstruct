@@ -96,7 +96,44 @@ f lengths(text: string): i32 {
 }
 print(lengths("a bc d" + input.count))
 
+// Some of them, and how many there were.
+f chosen(xs: [f64], over: f64): string {
+  let some = for x in xs where x > over { x * 10.0 }
+  let texts = for x in some { "<" + x + ">" }
+  let all = for t in texts |""| |all| all + t
+  all + " of " + some.length()
+}
+print(chosen(input.xs, 2.0))
+print(chosen(input.xs, 9.0))
+f placed(ns: [i32]): string {
+  let odd = for n in ns where n % 2 == 1 { "n" + n }
+  for t in odd |""| |all, i| all + i + t + " "
+}
+print(placed(input.ns))
+f pushed(ns: [i32]): i32 {
+  let small = for n in ns |[]| |all| if says(n) < 6 { all.push(n) } else { all }
+  for n in small |0| |sum| sum + n
+}
+print(pushed(input.ns))
+f found(ns: [i32]): string {
+  let some = for n in ns where n > 2 { "f" + says(n) }
+  for t in some |"none"| |last| if t == "f8" { break t + "!" } else { last }
+}
+print(found(input.ns))
+print(found([]))
+f kept(ns: [i32]): [string] {
+  let some = for n in ns where n != 8 { "k" + n }
+  for t in some { t + t }
+}
+print(kept(input.ns))
+
+f as_bytes(ns: [i32]): bytes = (for n in ns where n > 3 { n * 10 }).to_bytes()
+print(as_bytes(input.ns).to_hex())
+
 // At the top level.
+let picked = for n in input.ns where n > 4 { "picked " + n }
+for p in picked { print(p) }
+print(picked.length())
 let named = for n in input.ns { "item " + n }
 let start = input.count
 for name in named { print(name) }

@@ -1,7 +1,7 @@
 # What a function can do besides give a value
 
-Status: steps 1 to 3 are built (`mir/effects.rs` and `mir/merge.rs`). Steps 4 and 5 aren't. The counts
-here are from a throwaway version of the analysis, made before it.
+Status: steps 1 to 4 are built (`mir/effects.rs` and `mir/merge.rs`). Step 5 isn't. The counts here
+are from a throwaway version of the analysis, made before it.
 
 ## Goal
 
@@ -106,8 +106,26 @@ as `loop_recursion` does. Where the user would stop, the rest of the maker is ru
 does it stop. A user that leaves early with `break` does the same, unless its maker is quiet, and then
 there's nothing to run. That matters, as arithmetic on integers `stops` nearly always.
 
-What's between the two loops counts as the user's. So far (step 3), a user that stops or leaves early
-is only merged with a maker that's quiet or only `reads`.
+What's between the two loops counts as the user's, but the rest of the maker can't be run from there,
+nor from a function the user calls. So a maker that `acts`, `stops` or is `endless` isn't merged where
+one of those `stops`.
+
+Each way out of the user gets its own copy of the maker's loop, with the elements left unused. If those
+copies would come to over 200 instructions, the loops are left as they are.
+
+### Where the maker chooses
+
+A maker with a `where` doesn't make an element each time round. (Nor does one written as a fold that
+pushes: `|[]| |all| if x > 0 { all.push(x) } else { all }`.) The merged loop is the maker's, which has
+the user's running values too. Where no element is made, they go round again as they were.
+
+How many there are isn't known until it's done, which matters in two places:
+
+- The user's index is a running value like the others, kept only if something reads it. After the loop
+  it's the array's length, so `ys.length()` can be asked there. Asked for sooner, the array stays.
+- A user that makes an array itself reserves room for as many. It's pushed to instead.
+
+A maker that's left early with `break`, or pushes twice in a round, isn't merged.
 
 The rest is as for the pieces of a `split` ([split-loops.md](split-loops.md)): nothing else reads the
 array, the user reads one element each time round, in order, and it isn't run again for the same array.
@@ -165,8 +183,21 @@ aren't made now. The third is from a `where`.
 Every other benchmark takes as long as it did, and so does compiling. Of the programs in
 `tests/programs`, 18 allocate less, by a few arrays each, and none more.
 
-Rust's iterators, which make no arrays, take 84 ms where this takes 134 (another run). The array from
-the `where` is what's different, which is step 4.
+Step 4 then merged all three. This is on another, slower machine, so it's only to be compared with
+itself:
+
+| | Step 3 | Step 4 |
+|---|--:|--:|
+| `pipeline` | 208 ms | 136 ms |
+| Memory | 6 MB | 4 MB |
+
+In a full run there it took 139 ms, against 206 ms for the same steps in Rust and 118 ms for Rust's
+iterators.
+
+Few programs have loops for step 4. Of those here, besides `pipeline` and the tests written for it, one
+makes an array fewer (`folds_pushing_arrays`). There are only 27 loops with a `where` on one line in all
+of `tests/programs`. The loops found above that push are mostly ones lowering writes to turn an array's
+numbers into another type (`bytes.to_array()`, read as numbers). Those aren't merged as makers yet.
 
 ## Steps
 
@@ -175,7 +206,8 @@ the `where` is what's different, which is step 4.
    separate loops, against Rust's iterators, which merge them.
 3. **Two loops in one function** (built), where the maker makes one for each. To stop here if the
    benchmark from step 2 didn't gain a quarter or more: it gained half.
-4. **Makers with a `where`**, and users that stop or `break`, with the rest of the maker run first.
+4. **Makers with a `where`** (built), and users that stop or `break`, with the rest of the maker run
+   first.
 5. **Arrays from a call**, by bringing in the loop of a function that's little else. That's where most
    of the places are, and the most work.
 
@@ -188,11 +220,14 @@ Step 1 isn't worth building without step 3: a fact nothing uses gains nothing, a
 
 - `mir/tests.rs` has a table of functions and their facts, and one of pairs of loops and whether
   they're merged.
-- `tests/programs/merged_loops*.ds` run on both backends. Three stop partway, for the order of what's
-  printed and which error it is. They fail if the rules are taken out.
+- `tests/programs/merged_loops*.ds` run on both backends. Four stop partway, for the order of what's
+  printed and which error it is. Those that depend on a rule, or on the rest of the maker being run,
+  fail without it.
 - Random programs of up to five loops, that print, stop, leave early or don't end, were run by the
-  compiler before and after: 840 of them, with six inputs each, did the same. With the rules taken out,
-  12 of 90 didn't. (That was done once, and isn't in the repository.)
+  compiler before and after each step, with six inputs each: 840 for step 3 and 345 for step 4 as it
+  is. All did the same, and step 4's left nothing in memory. With the rules taken out, 12 of 90 did
+  something else, and with the rest of the maker not run, 3 of 70. (The script isn't in the
+  repository.)
 
 ## Considered, and not chosen
 
