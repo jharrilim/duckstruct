@@ -83,7 +83,19 @@ export default defineConfig({
 						'docs/calling-c',
 					],
 				},
-				{ label: 'Core Concepts', items: ['docs/concepts/memory-management'] },
+				{
+					label: 'Core Concepts',
+					items: [
+						'docs/concepts/how-programs-are-compiled',
+						'docs/concepts/type-inference',
+						'docs/concepts/duck-constraints',
+						'docs/concepts/compile-time-evaluation',
+						'docs/concepts/unions-and-narrowing',
+						'docs/concepts/immutability',
+						'docs/concepts/memory-management',
+						'docs/concepts/compared-to-other-languages',
+					],
+				},
 				{
 					label: 'Guides',
 					items: [

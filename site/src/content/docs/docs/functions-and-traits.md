@@ -131,6 +131,9 @@ instance. This is structural typing: it is about what a value has, not what it i
 called. Passing a value without `x` or `y` is a compile error that names the
 missing field.
 
+[Duck constraints](../concepts/duck-constraints/) explains how the requirements are
+gathered, how they pass through other functions, and where they stop.
+
 ## Methods
 
 A field can hold a function, and calling it looks like a method call. Duck
