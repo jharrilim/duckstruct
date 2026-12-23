@@ -74,6 +74,7 @@ instructions, by taking away what stops it. In order of preference:
 2. Change the shape in MIR (`crates/codegen/src/llvm/mir/`), where loops, checks and arrays are still
    recognizable.
 3. Change what's emitted for one operation (`mir/emit.rs`), or a C runtime (`sort.c`, `map.c`).
+   A map's layout is known in `map.c`, `map_paths.rs`, `debug/variables.rs` and `debug/printers/core.py`.
 
 What's there already, so look here first:
 

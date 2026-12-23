@@ -11,8 +11,8 @@ let words = input.words
 f show(m) = (for { key, value } in m "${key}=${value}").join(" ")
 f count(m, key) = m.set(key, m.get_or(key, 0) + 1)
 
-// A map something else holds, with gaps: the copy that's changed has none, so every key
-// after them is in another place than it was found at.
+// A map something else holds, that keys were removed from: the copy that's changed has to
+// have the others where they were found.
 let all = for w in words |[:]| |m| m.set(w, w.length() + n)
 let gaps = all.remove("a").remove("b")
 let more = count(gaps, "d")

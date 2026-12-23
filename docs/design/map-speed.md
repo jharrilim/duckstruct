@@ -1,6 +1,7 @@
 # Faster maps, natively
 
-Status: built.
+Status: built. What it says of how a map is laid out (slots, and entries in a row) was replaced by
+[map-layout.md](map-layout.md). The rest holds.
 
 [map.md](map.md) is what maps are. This is about how long they take in a native program;
 nothing a program can see changes, and JavaScript isn't touched.

@@ -1,10 +1,48 @@
 # A layout for large maps, natively
 
-Status: designed, not built.
+Status: built, in `map.c` and `map_paths.rs`.
 
 [map.md](map.md) is what maps are, and [map-speed.md](map-speed.md) made them quicker by doing less. This is
 about where a map's keys and values are in memory. Nothing a program can see changes, the order of keys
 included, and JavaScript isn't touched.
+
+## What it gave
+
+Programs built by `ds` before and after, taking turns. Nanoseconds to count one number, as below:
+
+| | 1,000 | 100,000 | 400,000 | 1,000,000 |
+|---|--:|--:|--:|--:|
+| Before | 15 | 37 | 61 | 136 |
+| After | 13 | 25 | 35 | 74 |
+| Rust | 14 | 21 | 31 | 62 |
+
+| Best of 7 | Before | After | Rust |
+|---|--:|--:|--:|
+| `map_counts` | 192 ms | 106 ms | 109 ms |
+| `map_text` | 175 ms | 167 ms | 217 ms |
+| `map_update` | 160 ms | 138 ms | 154 ms |
+| `words` | 111 ms | 110 ms | 201 ms |
+
+That's more than the prototype said to expect. Whatever else the generated code did that C didn't is gone too. It
+wasn't found out what it was.
+
+What only builds maps, or goes through very large ones, is slower, as expected. Best of 32:
+
+| | Before | After | |
+|---|--:|--:|--:|
+| Add 100,000 `i64`s | 7.1 ms | 6.8 ms | 0.96x |
+| Add 120,000 `i64`s | 8.7 ms | 11.3 ms | 1.29x |
+| Add 1,000,000 `i64`s | 97 ms | 122 ms | 1.26x |
+| Add 120,000 strings | 15.5 ms | 21.4 ms | 1.38x |
+| Add 1,000,000 strings | 203 ms | 272 ms | 1.34x |
+| 2,000,000 maps of one key | 69 ms | 83 ms | 1.21x |
+| 300,000 maps of 8 keys | 51 ms | 59 ms | 1.17x |
+| Go through 100,000 pairs, 20 times | 27 ms | 26 ms | 0.99x |
+| Go through 1,000,000 pairs, 20 times | 293 ms | 440 ms | 1.50x |
+| A queue: add one, remove the oldest | 138 ms | 152 ms | 1.10x |
+| `update` lists in 1,000 groups | 82 ms | 84 ms | 1.03x |
+
+From here on is the design, from before it was built.
 
 ## Where the time goes
 
@@ -163,20 +201,22 @@ code search the same maps.
 ## Steps
 
 1. **The layout,** in `map.c` and `map_paths.rs` at once, as each reads what the other makes. `set_at` no longer
-   looks again in a copy.
-2. **Measure** the benchmarks, `words` above all, as it adds the most keys for each it looks up, and
-   `bench/README.md` again.
-3. **What the generated code does that C doesn't,** by changing one thing at a time.
+   looks again in a copy. The debuggers' printers read a map's layout too (`debug/variables.rs` and
+   `debug/printers/core.py`), which the design had missed.
+2. **Measure** the benchmarks, `words` above all, as it adds the most keys for each it looks up.
+3. **What the generated code does that C doesn't.** Nothing was left to look for.
 
-If step 2 doesn't show `map_counts` well ahead with nothing else behind, it isn't merged.
+All are done.
 
 ## Tests
 
 - `map_versions.ds`, `map_lookups.ds` and `map_integer_keys.ds` as they are: random changes to versions held at
   once, `update` with counted values, and places used after keys are removed. In both profiles, as only one uses
   the generated code.
-- **More of them:** maps that keys are removed from and added to until they're rebuilt at the same size, exactly
-  full ones (14, 28 and 56 keys), and keys near the end of the buckets, where the 16 tags go round.
-- **The prototype's random test, kept:** `map.c` against a list of pairs, for `i64`s, string keys and string
-  values, under AddressSanitizer, once with SSE2 and once with the words that other processors use.
+- **The prototype's random test,** `map_test.c`: `map.c` against lists of pairs, for `i64`s, string keys and string
+  values, under AddressSanitizer, once with SSE2 and once with the words that other processors use. It fails
+  if removed buckets are used again, if the 16 tags at the end are left out, if a value is let go of twice, or
+  if the wrong hash is kept. The same sort of mistakes in the generated code fail `map_versions.ds` and
+  `map_integer_keys.ds`, or leak in the backend's tests.
+- **The debuggers** show a map that a key was removed from.
 - The memory snapshot at `live=0`.

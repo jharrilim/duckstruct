@@ -6,26 +6,28 @@
 //! So how a map is laid out is known both here and in `map.c`, which says what it all is.
 
 use inkwell::builder::Builder;
-use inkwell::values::{BasicValue, BasicValueEnum, FunctionValue, IntValue, PointerValue};
+use inkwell::intrinsics::Intrinsic;
+use inkwell::types::VectorType;
+use inkwell::values::{
+  BasicValue, BasicValueEnum, FunctionValue, IntValue, PointerValue, VectorValue,
+};
 use inkwell::{AtomicOrdering, IntPredicate};
 
 use super::maps::e;
 use super::rc::Rc;
 use super::Kind;
 
-/// Where things are from a map's payload, in bytes: its count and how many entries there's room
-/// for, in the header; how many are live, and how many slots there are, in the `Table`; and the
-/// first entry.
+/// Where things are from a map's payload, in bytes: its count, in the header; how many keys it
+/// has, how many buckets, and the bucket whose value was let go of, in the `Table`; and the first
+/// bucket's pair. The tags are after the last one's.
 const COUNT: i64 = -24;
-const CAPACITY: i64 = -8;
-const LIVE_ENTRIES: i64 = 0;
-const SLOTS: i64 = 8;
-const ENTRIES: i64 = 16;
-/// The size of the word an entry starts with, and what its low bits say.
-const WORD: u64 = 8;
-const LIVE: u64 = 1;
-const EMPTIED: u64 = 3;
-const STATE: u64 = 3;
+const LIVE: i64 = 0;
+const BUCKETS: i64 = 8;
+const EMPTIED: i64 = 16;
+const PAIRS: i64 = 24;
+/// How many tags are compared at a time (a bit for each in an `i16`), and how far down in a hash its tag is.
+const GROUP: u32 = 16;
+const TAG: u64 = 57;
 
 impl<'ctx> Rc<'_, 'ctx> {
   /// Whether maps' common paths are generated.
@@ -62,38 +64,37 @@ impl<'ctx> Rc<'_, 'ctx> {
     e(b.build_load(self.context.i64_type(), at, "n")).map(|v| v.into_int_value())
   }
 
-  /// The address of entry `i` of map `m`, of kind `kind`.
-  fn map_entry_at(
+  /// The address of bucket `i`'s pair in map `m`, of kind `kind`.
+  fn map_pair_at(
     &self,
     b: &Builder<'ctx>,
     m: PointerValue<'ctx>,
     kind: Kind,
     i: IntValue<'ctx>,
   ) -> Result<PointerValue<'ctx>, String> {
-    let i64_t = self.context.i64_type();
-    let pair = self
+    let size = self
       .map_pair(kind)?
       .size_of()
       .ok_or("LLVM backend: a map's pair has no size")?;
-    let size = pair.const_add(i64_t.const_int(WORD, false));
     let at = e(b.build_int_nsw_mul(i, size, "at"))?;
-    let entries = self.i64_at(b, m, ENTRIES)?;
-    self.bytes_on(b, entries, at)
+    let pairs = self.i64_at(b, m, PAIRS)?;
+    self.bytes_on(b, pairs, at)
   }
 
-  /// The address of the key (0) or the value (1) of the entry at `entry`.
+  /// The address of the key (0) or the value (1) of the pair in bucket `i` of `m`.
   fn map_part_at(
     &self,
     b: &Builder<'ctx>,
-    entry: PointerValue<'ctx>,
+    m: PointerValue<'ctx>,
     kind: Kind,
+    i: IntValue<'ctx>,
     part: u32,
   ) -> Result<PointerValue<'ctx>, String> {
-    let pair = self.i64_at(b, entry, WORD as i64)?;
+    let pair = self.map_pair_at(b, m, kind, i)?;
     e(b.build_struct_gep(self.map_pair(kind)?, pair, part, "part"))
   }
 
-  /// The value of entry `i` of `m`.
+  /// The value in bucket `i` of `m`.
   pub(super) fn map_value(
     &self,
     b: &Builder<'ctx>,
@@ -101,8 +102,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     kind: Kind,
     i: IntValue<'ctx>,
   ) -> Result<BasicValueEnum<'ctx>, String> {
-    let entry = self.map_entry_at(b, m, kind, i)?;
-    let at = self.map_part_at(b, entry, kind, 1)?;
+    let at = self.map_part_at(b, m, kind, i, 1)?;
     let ty = self
       .generator
       .kind_type(self.parts_of(kind)?.1, self.context);
@@ -123,7 +123,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         b.position_at_end(none);
         e(b.build_return(Some(&i64_t.const_zero())))?;
         b.position_at_end(some);
-        let n = self.load_i64(b, m, LIVE_ENTRIES)?;
+        let n = self.load_i64(b, m, LIVE)?;
         e(b.build_return(Some(&n))).map(|_| ())
       },
     )
@@ -225,13 +225,28 @@ impl<'ctx> Rc<'_, 'ctx> {
     })
   }
 
-  /// `ds_map_find_<kind>(m, key, hash) -> i64`: where the key is, or -1, as `find` in `map.c`.
+  /// Which of the tags in `group` are those of `wanted`, a bit for each.
+  fn tags_alike(
+    &self,
+    b: &Builder<'ctx>,
+    group: VectorValue<'ctx>,
+    wanted: VectorValue<'ctx>,
+  ) -> Result<IntValue<'ctx>, String> {
+    let alike = e(b.build_int_compare(IntPredicate::EQ, group, wanted, "alike"))?;
+    let bits = self.context.i16_type();
+    e(b.build_bit_cast(alike, bits, "bits")).map(|v| v.into_int_value())
+  }
+
+  /// `ds_map_find_<kind>(m, key, hash) -> i64`: which bucket has the key, or -1, as `find` in
+  /// `map.c`.
   pub(super) fn map_find(&self, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
-    let (i64_t, i32_t, ptr_t) = (
+    let (i64_t, i8_t, ptr_t) = (
       self.context.i64_type(),
-      self.context.i32_type(),
+      self.context.i8_type(),
       self.ptr_t(),
     );
+    let group_t = i8_t.vec_type(GROUP);
+    let bits_t = self.context.i16_type();
     let key_kind = self.parts_of(kind)?.0;
     let key_t = self.generator.kind_type(key_kind, self.context);
     let ty = i64_t.fn_type(&[ptr_t.into(), key_t.into(), i64_t.into()], false);
@@ -240,44 +255,59 @@ impl<'ctx> Rc<'_, 'ctx> {
       let m = f.get_nth_param(0).expect("a map").into_pointer_value();
       let key = f.get_nth_param(1).expect("a key");
       let hash = f.get_nth_param(2).expect("a hash").into_int_value();
-      let one = i64_t.const_int(1, false);
-      let [some, probe, used, compare, next, found, none] = self.blocks(
+      let zero = bits_t.const_zero();
+      let [some, look, compare, other, others, next, found, none] = self.blocks(
         f,
-        ["some", "probe", "used", "compare", "next", "found", "none"],
+        [
+          "some", "look", "compare", "other", "others", "next", "found", "none",
+        ],
       );
       let null = e(b.build_is_null(m, "null"))?;
       e(b.build_conditional_branch(null, none, some))?;
 
       b.position_at_end(some);
-      let capacity = self.load_i64(b, m, CAPACITY)?;
-      let slots = self.map_entry_at(b, m, kind, capacity)?;
-      let mask = e(b.build_int_sub(self.load_i64(b, m, SLOTS)?, one, "mask"))?;
-      let state = i64_t.const_int(STATE, false);
-      let wanted = e(b.build_or(hash, state, "wanted"))?;
-      let first = e(b.build_right_shift(hash, i64_t.const_int(2, false), false, "first"))?;
-      let first = e(b.build_and(first, mask, "first"))?;
-      e(b.build_unconditional_branch(probe))?;
+      let buckets = self.load_i64(b, m, BUCKETS)?;
+      let tags = self.map_pair_at(b, m, kind, buckets)?;
+      let mask = e(b.build_int_sub(buckets, i64_t.const_int(1, false), "mask"))?;
+      let first = e(b.build_and(hash, mask, "first"))?;
+      let tag = e(b.build_right_shift(hash, i64_t.const_int(TAG, false), false, "tag"))?;
+      let tag = e(b.build_int_truncate(tag, i8_t, "tag"))?;
+      let i32_t = self.context.i32_type();
+      let tag = e(b.build_insert_element(group_t.get_undef(), tag, i32_t.const_zero(), "tag"))?;
+      let each = i32_t.vec_type(GROUP).const_zero();
+      let tag = e(b.build_shuffle_vector(tag, group_t.get_undef(), each, "tag"))?;
+      e(b.build_unconditional_branch(look))?;
 
-      b.position_at_end(probe);
-      let s = e(b.build_phi(i64_t, "s"))?;
-      let at = s.as_basic_value().into_int_value();
-      let slot = unsafe { e(b.build_in_bounds_gep(i32_t, slots, &[at], "slot"))? };
-      let slot = e(b.build_load(i32_t, slot, "held"))?.into_int_value();
-      // Empty (0): it isn't there. A removed one's (the most there is): the next.
-      let cases = [(i32_t.const_zero(), none), (i32_t.const_all_ones(), next)];
-      e(b.build_switch(slot, used, &cases))?;
+      // Some tags, from bucket `from`. They're there past the last bucket too.
+      b.position_at_end(look);
+      let from_phi = e(b.build_phi(i64_t, "from"))?;
+      let from = from_phi.as_basic_value().into_int_value();
+      let group = e(b.build_load(group_t, self.bytes_on(b, tags, from)?, "group"))?;
+      let load = group.as_instruction_value();
+      let load = load.ok_or("LLVM backend: a load that isn't an instruction")?;
+      load.set_alignment(1).map_err(|err| err.to_string())?;
+      let group = group.into_vector_value();
+      let same = self.tags_alike(b, group, tag)?;
+      let any = e(b.build_int_compare(IntPredicate::NE, same, zero, "any"))?;
+      e(b.build_conditional_branch(any, compare, others))?;
 
-      b.position_at_end(used);
-      let i = e(b.build_int_z_extend(slot, i64_t, "i"))?;
-      let i = e(b.build_int_sub(i, one, "i"))?;
-      let entry = self.map_entry_at(b, m, kind, i)?;
-      let word = e(b.build_or(self.load_i64(b, entry, 0)?, state, "word"))?;
-      let alike = e(b.build_int_compare(IntPredicate::EQ, word, wanted, "alike"))?;
-      e(b.build_conditional_branch(alike, compare, next))?;
-
+      // Each bucket whose tag is the key's.
       b.position_at_end(compare);
-      let have = self.map_part_at(b, entry, kind, 0)?;
-      let same = match key_kind {
+      let left_phi = e(b.build_phi(bits_t, "left"))?;
+      let left = left_phi.as_basic_value().into_int_value();
+      let lowest = Intrinsic::find("llvm.cttz")
+        .and_then(|i| i.get_declaration(self.module, &[bits_t.into()]))
+        .ok_or("LLVM backend: no `llvm.cttz`")?;
+      let args = [
+        left.into(),
+        self.context.bool_type().const_int(1, false).into(),
+      ];
+      let lowest = self.result(b, lowest, &args)?.into_int_value();
+      let i = e(b.build_int_z_extend(lowest, i64_t, "i"))?;
+      let i = e(b.build_int_add(from, i, "i"))?;
+      let i = e(b.build_and(i, mask, "i"))?;
+      let have = self.map_part_at(b, m, kind, i, 0)?;
+      let same_key = match key_kind {
         Kind::Num(t) if t.is_int() => {
           let have = e(b.build_load(key_t, have, "have"))?.into_int_value();
           e(b.build_int_compare(IntPredicate::EQ, have, key.into_int_value(), "same"))?
@@ -291,13 +321,28 @@ impl<'ctx> Rc<'_, 'ctx> {
           e(b.build_int_compare(IntPredicate::NE, same.into_int_value(), zero, "same"))?
         }
       };
-      e(b.build_conditional_branch(same, found, next))?;
+      e(b.build_conditional_branch(same_key, found, other))?;
+
+      b.position_at_end(other);
+      let less = e(b.build_int_sub(left, bits_t.const_int(1, false), "less"))?;
+      let rest = e(b.build_and(left, less, "rest"))?;
+      let more = e(b.build_int_compare(IntPredicate::NE, rest, zero, "more"))?;
+      e(b.build_conditional_branch(more, compare, others))?;
+      left_phi.add_incoming(&[(&same, look), (&rest, other)]);
+
+      // It would have been put in one of these if any was never used.
+      b.position_at_end(others);
+      let never = VectorType::const_vector(&[i8_t.const_all_ones(); GROUP as usize]);
+      let empty = self.tags_alike(b, group, never)?;
+      let empty = e(b.build_int_compare(IntPredicate::NE, empty, zero, "empty"))?;
+      e(b.build_conditional_branch(empty, none, next))?;
 
       b.position_at_end(next);
-      let along = e(b.build_int_add(at, one, "along"))?;
+      let along = i64_t.const_int(GROUP.into(), false);
+      let along = e(b.build_int_add(from, along, "along"))?;
       let along = e(b.build_and(along, mask, "along"))?;
-      e(b.build_unconditional_branch(probe))?;
-      s.add_incoming(&[(&first, some), (&along, next)]);
+      e(b.build_unconditional_branch(look))?;
+      from_phi.add_incoming(&[(&first, some), (&along, next)]);
 
       b.position_at_end(found);
       e(b.build_return(Some(&i)))?;
@@ -306,8 +351,8 @@ impl<'ctx> Rc<'_, 'ctx> {
     })
   }
 
-  /// To `there` if place `i` is an entry of `m` and nothing else holds `m`, or to `not`.
-  fn if_own_entry(
+  /// To `there` if `i` is a bucket of `m`, not -1, and nothing else holds `m`, or to `not`.
+  fn if_own_bucket(
     &self,
     b: &Builder<'ctx>,
     f: FunctionValue<'ctx>,
@@ -325,24 +370,27 @@ impl<'ctx> Rc<'_, 'ctx> {
     e(b.build_conditional_branch(only, there, not)).map(|_| ())
   }
 
-  /// Lets go of the value at `at` of an entry whose word is `word`, unless that was done
-  /// before (`EMPTIED`), if values are counted. Goes on in a new block.
+  /// Lets go of the value at `at`, in bucket `i` of `m`, unless that was done before (it's the
+  /// `EMPTIED` one). Afterwards that's `now`. Nothing's done if values aren't counted. Goes on in
+  /// a new block.
+  #[allow(clippy::too_many_arguments)]
   fn drop_map_value(
     &self,
     b: &Builder<'ctx>,
     f: FunctionValue<'ctx>,
-    word: IntValue<'ctx>,
+    m: PointerValue<'ctx>,
+    i: IntValue<'ctx>,
     at: PointerValue<'ctx>,
     value: Kind,
+    now: IntValue<'ctx>,
   ) -> Result<(), String> {
     let Some(drop) = self.drop(value)? else {
       return Ok(());
     };
-    let i64_t = self.context.i64_type();
     let [held, done] = self.blocks(f, ["held", "done"]);
-    let state = e(b.build_and(word, i64_t.const_int(STATE, false), "state"))?;
-    let emptied = i64_t.const_int(EMPTIED, false);
-    let is_held = e(b.build_int_compare(IntPredicate::NE, state, emptied, "is_held"))?;
+    let emptied = self.load_i64(b, m, EMPTIED)?;
+    e(b.build_store(self.i64_at(b, m, EMPTIED)?, now))?;
+    let is_held = e(b.build_int_compare(IntPredicate::NE, emptied, i, "is_held"))?;
     e(b.build_conditional_branch(is_held, held, done))?;
     b.position_at_end(held);
     let old = e(b.build_load(self.generator.kind_type(value, self.context), at, "old"))?;
@@ -377,7 +425,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         f.get_nth_param(4).expect("a place").into_int_value(),
       );
       let [there, not] = self.blocks(f, ["there", "not"]);
-      self.if_own_entry(b, f, m, i, [there, not])?;
+      self.if_own_bucket(b, f, m, i, [there, not])?;
 
       b.position_at_end(not);
       let (key_at, value_at) = (
@@ -398,19 +446,11 @@ impl<'ctx> Rc<'_, 'ctx> {
       e(b.build_return(Some(&set)))?;
 
       b.position_at_end(there);
-      let entry = self.map_entry_at(b, m, kind, i)?;
-      let at = self.map_part_at(b, entry, kind, 1)?;
+      let at = self.map_part_at(b, m, kind, i, 1)?;
       if let Some(drop) = self.drop(key_kind)? {
         e(b.build_call(drop, &[key.into()], ""))?;
       }
-      // (Only one that's counted is ever emptied.)
-      if self.generator.is_counted(value_kind) {
-        let word = self.load_i64(b, entry, 0)?;
-        self.drop_map_value(b, f, word, at, value_kind)?;
-        let word = e(b.build_and(word, i64_t.const_int(!STATE, false), "word"))?;
-        let word = e(b.build_or(word, i64_t.const_int(LIVE, false), "word"))?;
-        e(b.build_store(entry, word))?;
-      }
+      self.drop_map_value(b, f, m, i, at, value_kind, i64_t.const_all_ones())?;
       e(b.build_store(at, value))?;
       e(b.build_return(Some(&m))).map(|_| ())
     })
@@ -430,14 +470,10 @@ impl<'ctx> Rc<'_, 'ctx> {
       let m = f.get_nth_param(0).expect("a map").into_pointer_value();
       let i = f.get_nth_param(1).expect("a place").into_int_value();
       let [there, not] = self.blocks(f, ["there", "not"]);
-      self.if_own_entry(b, f, m, i, [there, not])?;
+      self.if_own_bucket(b, f, m, i, [there, not])?;
       b.position_at_end(there);
-      let entry = self.map_entry_at(b, m, kind, i)?;
-      let at = self.map_part_at(b, entry, kind, 1)?;
-      let word = self.load_i64(b, entry, 0)?;
-      let emptied = e(b.build_or(word, i64_t.const_int(EMPTIED, false), "emptied"))?;
-      e(b.build_store(entry, emptied))?;
-      self.drop_map_value(b, f, word, at, value_kind)?;
+      let at = self.map_part_at(b, m, kind, i, 1)?;
+      self.drop_map_value(b, f, m, i, at, value_kind, i)?;
       e(b.build_unconditional_branch(not))?;
       b.position_at_end(not);
       e(b.build_return(Some(&m))).map(|_| ())
