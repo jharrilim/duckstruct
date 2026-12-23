@@ -274,6 +274,28 @@ fits with it is asked too, and that question is now ahead. Finding it takes a fe
 It isn't for unsigned numbers, which take one instruction already, nor where two numbers that are looked at
 are multiplied. How to share the room between those isn't known: prices may be up to 1,000, and counts to 10.
 
+### Two that are multiplied
+
+These processors have no instruction for four products of 32 bits. Without knowing more, LLVM puts them
+together from ten. But they have one for numbers from 0 up to 2^15 (`pmaddwd`), and one for two products of 64
+bits, of numbers from 0 up to 2^32 (`pmuludq`). Most prices and counts are that small, and as the numbers
+are looked at anyway, the loop finds out if they are:
+
+```
+for i in i..end { x = xs[i];  y = ys[i];  a |= x;  b |= y;  sum += (x & 32767) * (y & 32767) }
+if a or b isn't from 0 to 32767 { go to the loop below, from `was` }
+```
+
+If they are, the `&`s did nothing. They're how LLVM comes to know. Noting is only an `or`, too, as one below
+0 is too big anyway.
+
+If one isn't, the loop that notes `x ^ (x << 1)` goes on from there, and never comes back to this one: if one
+number is big, others are likely to be. For 64 bits that loop isn't quicker than one with its checks, so it's
+the loop as it is now that goes on.
+
+Whatever's multiplied has to be a number that's looked at, or one made 64 bits. `xs[i] * (ys[i] + 1)` isn't
+done this way.
+
 ### Which loops
 
 - Counted, innermost and light, as in part 1, tried after it: it asks once and not every 1,024 rounds.
@@ -287,7 +309,8 @@ are multiplied. How to share the room between those isn't known: prices may be u
 - No other way to stop, and no `break`, but for `xs[i]` where `i` is the loop's own. That's asked ahead: `i`
   starts at 0 or more, and stays below the length. (Another index, such as `i - 1`, is for later. Part 1's
   question of the first and the last round would do for it. So is a range that doesn't start at 0.)
-- Not a product of two `i64`s that aren't constants, nor what divides by something that isn't a constant.
+- A product of two `i64`s that aren't constants only if they're small. Nothing that divides by something
+  that isn't a constant.
 - Asked ahead: at least 32 rounds, or 128 for 64-bit numbers. Below that it's the loop as it is now.
 - What it looks at is there in every round, and not only in some.
 
@@ -316,7 +339,8 @@ For `i64`, where a vector holds half as many, 20,000 numbers:
 | `x + by` if even, or else `x * 3 + 1` | 60,175 | 6,156 | 11,413 |
 | `sum + x * y` | 8,021 | 8,506 | 13,375 |
 
-The last is why a product of two `i64`s is left out: these processors have no vector instruction for it.
+The last is why a product of two `i64`s is only done if they're small: these processors have no vector
+instruction for others.
 
 `ds` now takes 24, 299 and 40 ms for 5,000 runs of the first, second and fourth over 20,000 `i32`s, where
 the checked Rust above comes to 26, 382 and 59. So there's as much to gain in it.
@@ -388,7 +412,7 @@ Instructions for 8 numbers, all for any x86-64 processor:
 |---|--:|--:|--:|
 | `sum + x` | 7 | 15 | 11 |
 | `sum + x` if it's over a limit | 13 | 21 | 17 |
-| `sum + x * y` | 23 | 39 | 39 |
+| `sum + x * y` | 23 | 39 | 19 |
 
 Nanoseconds for a run, for sums that start from a constant (and from what the last came to, which has to be
 waited for, in brackets):
@@ -402,8 +426,31 @@ waited for, in brackets):
 | `i64`, `sum + x` | 128 | 24 (33) | 21 (25) |
 | | 5,000 | 922 (972) | 758 (739) |
 
-So sums of under about 64 numbers are a little slower. `prices` went from 63 to 59 ms. `totals` is only 2 ms
-quicker, as over half of it is the last row of the first table.
+So sums of under about 64 numbers are a little slower. That took `prices` from 63 to 59 ms, and `totals` from
+64 to 62, as over half of it is the last row of the first table. With products of small numbers, `totals`
+takes 41, and `prices` 43. Rust takes 35 to 38 for either.
+
+Those, in nanoseconds for a run, where numbers are small, and where some in the first block are below 0:
+
+| | Rounds | Checked | Before | Small | Some below 0 |
+|---|--:|--:|--:|--:|--:|
+| `i32`, `sum + x * y` | 32 | 19 | 14 | 10 | 20 |
+| | 128 | 78 | 43 | 20 | 64 |
+| | 1,024 | 572 | 339 | 156 | 470 |
+| | 5,000 | 2,719 | 1,693 | 805 | 1,792 |
+| `i32`, an array of `x * y` | 1,024 | 438 | 387 | 177 | 453 |
+| | 5,000 | 2,107 | 1,483 | 754 | 1,651 |
+| `i64`, `sum + x * y` | 128 | 78 | 80 | 32 | 122 |
+| | 1,024 | 558 | 576 | 224 | 897 |
+| | 5,000 | 2,987 | 3,416 | 1,833 | 4,707 |
+| `i64`, an array of `x * y` | 1,024 | 446 | 436 | 217 | 748 |
+| | 5,000 | 2,027 | 2,033 | 1,326 | 3,019 |
+
+For `i64`, more than the first block is slower if one is below 0: a loop that's gone on with from the middle
+has its index checks back, as LLVM no longer knows that they hold.
+
+A Rust loop of `sum + x * y`, with no checks, takes 177 picoseconds for a number, and this way 130 with them,
+both in C and with all in the nearest cache. Rust can't know that the numbers are small.
 
 Rust's loop isn't the quickest there is, either. By hand, one of 32 numbers a round took 27 picoseconds for a
 number, where Rust's took 42, if they were all in the nearest cache. With AVX2, which not every processor
@@ -445,6 +492,9 @@ places in memory, and how much longer `ds compile` takes and how much bigger pro
   2,092 of them stopping, with arrays of up to 2,500 numbers, some with a few near the ends of what the type
   holds. With the last question left out, or only the last number looked at, all 6 tried did something
   else. With no question of a second array's length, 1 of 6 did.
+- Products (`products*.ds`, and a table): 60 random programs did the same in 11,520 runs, 5,487 of them
+  stopping, with numbers at 2^15 and 2^32 and next to them. With either question of how small they are left out, or a
+  bit too many cut off, `products.ds` did something else, as did 8 of 9 random ones.
 - Room made ahead (`totals_room.ds`, and a table): 54 random programs did the same in 10,368 runs, 2,223 of them
   stopping, with many numbers at a power of two or next to one. With either question after a block left out,
   or a sum that's taken from corrected the wrong way, some did something else, and so did a program here.

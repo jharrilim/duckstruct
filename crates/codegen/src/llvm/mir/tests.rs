@@ -997,7 +997,7 @@ fn an_arm_is_chosen_where_a_running_number_is_odd_or_even() {
 }
 
 /// Loops that are asked about after each block of rounds: whether each is, and how many numbers
-/// the size of is noted.
+/// the size of is noted, in each way that it is.
 #[test]
 fn a_loop_over_an_arrays_numbers_is_asked_about_after() {
   for (noted, body) in [
@@ -1007,11 +1007,11 @@ fn a_loop_over_an_arrays_numbers_is_asked_about_after() {
     (Some(1), "for x in xs |0| |a| if x > n { a + x + n } else { a - x / 3 }"),
     (Some(1), "for i in 0..xs.length() |0| |a| a + xs[i] * n"),
     (Some(1), "for x in xs where x > n |0| |a| a + x"),
-    (Some(2), "for i in 0..xs.length() |0| |a| a + xs[i] * ps[i].x"),
+    (Some(4), "for i in 0..xs.length() |0| |a| a + xs[i] * ps[i].x"),
     // In objects.
     (Some(1), "{ let e = for x in xs |{ a: n, b: 0 }| |s| { a: s.a + x, b: s.b + 1 }; e.a }"),
     (Some(1), "{ let e = for x in xs |{ it: { a: n }, b: 0 }| |s| if x > n { { it: { a: s.it.a + x }, b: s.b } } else { s }; e.it.a }"),
-    (Some(2), "for p in ps |0| |a| a + p.x * p.y"),
+    (Some(4), "for p in ps |0| |a| a + p.x * p.y"),
     // No sum of rounds, but each is asked about.
     (Some(1), "for x in xs |0| |a| a ^ (x * 3 + n)"),
     (Some(1), "for x in xs |0| |a| a ^ (if x % 2 == 0 { x + n } else { x * 3 + 1 })"),
@@ -1025,6 +1025,7 @@ fn a_loop_over_an_arrays_numbers_is_asked_about_after() {
     // Any that are this small fit, or are the same each time.
     (Some(0), "(for x in xs |0i64| |a| a + (x as i64)) as i32"),
     (Some(1), "(for x in xs |0i64| |a| a + (x as i64) * 3i64) as i32"),
+    (Some(1), "(for x in xs |0i64| |a| a + (x as i64) * (x as i64)) as i32"),
     (Some(0), "for i in 0..xs.length() |0| |a| a ^ (n * i + (i * i) % 7)"),
     // Asked about ahead.
     (None, "for x in xs |0| |a| if x > n { a + 1 } else { a }"),
@@ -1047,9 +1048,8 @@ fn a_loop_over_an_arrays_numbers_is_asked_about_after() {
     (None, "(for s in ss { S { x: s.x + n, y: s.y } }).length()"),
     // Objects with 64 bits each.
     (None, "(for x in xs { { a: (x as i64) * 5i64 + (n as i64), b: x } }).length()"),
-    // Seen in only some rounds, and a product of two `i64`s.
+    // Seen in only some rounds.
     (None, "for x in xs |0| |a| if x > n { a + (x ^ n) } else { a }"),
-(None, "(for x in xs |0i64| |a| a + (x as i64) * (x as i64)) as i32"),
   ] {
     let source = format!(
       "struct P {{ x: i32, y: i32 }}
@@ -1067,6 +1067,48 @@ fn a_loop_over_an_arrays_numbers_is_asked_about_after() {
       .contains("= int 1024")
       .then(|| count(" = or ") - count(" = top_bit "));
     assert_eq!(found, noted, "{}\n{}", body, go);
+  }
+}
+
+/// Which of those have products of two numbers that are looked at, by how many of what's multiplied
+/// is cut to what a processor multiplies in one instruction, and how many loops there are then.
+#[test]
+fn products_of_an_arrays_numbers_are_tried_as_small_ones() {
+  for (cut, loops, body) in [
+    (2, 3, "for p in ps |n| |a| a + p.x * p.y"),
+    (2, 3, "for x in xs |n| |a| a + x * x"),
+    (
+      2,
+      3,
+      "(for i in 0..xs.length() { xs[i] * ps[i].x + n }).length()",
+    ),
+    (4, 3, "for p in ps |n| |a| a + p.x * p.y - p.x * p.x"),
+    (2, 3, "(for u in us |3u32| |a| a + u * u) as i32"),
+    // Of 64 bits, where that's the only way that's quicker.
+    (
+      2,
+      2,
+      "(for p in ps |0i64| |a| a + (p.x as i64) * (p.y as i64)) as i32",
+    ),
+    // By something else, or of what's worked out, or of so few bits that all are small.
+    (0, 2, "for x in xs |n| |a| a + x * n"),
+    (0, 2, "for x in xs |n| |a| a + x * 3"),
+    (0, 2, "for p in ps |n| |a| a + p.x * (p.y + 1)"),
+    (0, 2, "(for b in bs |0i16| |a| a + b * b) as i32"),
+  ] {
+    let source = format!(
+      "struct P {{ x: i32, y: i32 }}
+       f go(xs: [i32], ps: [P], us: [u32], bs: [i16], n: i32): i32 = {}
+       f g(xs: [i32], ps: [P], us: [u32], bs: [i16], n: i32) {{ go(xs, ps, us, bs, n) }}",
+      body
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    // (Each is one round after another, and there's one more around all but the last.)
+    let rounds = go.matches(" = int 1024").count() + 1;
+    let found = (go.matches(" = and ").count(), rounds);
+    assert_eq!(found, (cut, loops), "{}\n{}", body, go);
   }
 }
 
