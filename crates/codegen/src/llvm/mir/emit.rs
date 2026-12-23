@@ -1420,6 +1420,20 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
         _ => e(builder.build_float_neg(f(v), ""))?.into(),
       }),
+      Op::TopBit(v) => {
+        let x = values[v].into_int_value();
+        let (int_t, bits) = (x.get_type(), x.get_type().get_bit_width());
+        let name = format!("llvm.ctlz.i{}", bits);
+        let decl = tasks::intrinsic(module, &name, &[int_t.into()])?;
+        // (It isn't 0, so what that gives needn't be anything.)
+        let any = context.bool_type().const_int(1, false);
+        let call = e(builder.build_call(decl, &[x.into(), any.into()], ""))?;
+        let inkwell::values::ValueKind::Basic(above) = call.try_as_basic_value() else {
+          return Err(format!("{} gave no number", name));
+        };
+        let last = int_t.const_int(u64::from(bits - 1), false);
+        Some(e(builder.build_int_sub(last, above.into_int_value(), ""))?.into())
+      }
       Op::NumberIntrinsic(name, args) => {
         let decl = tasks::intrinsic(module, name, &[context.f64_type().into()])?;
         let args: Vec<_> = args.iter().map(|a| f(a).into()).collect();

@@ -17,6 +17,9 @@
 //! A *size* is at least as much as a number is from 0, either way. They're worked out in `i64`s,
 //! with a question of whether each fits.
 //!
+//! Mostly, how big the numbers may be is picked ahead of the rounds, so that noting whether they
+//! were takes less (see `Room`).
+//!
 //! Run after `check_ahead`, which asks once and not once a block, and before the ownership pass.
 
 use std::collections::{HashMap, HashSet};
@@ -98,6 +101,11 @@ struct Found {
   /// The most that each of these sizes may be.
   fits: Vec<(usize, i64)>,
   sums: Vec<Total>,
+  /// Whether room is made for the numbers ahead (see `Room`), and not asked for after.
+  has_room: bool,
+  /// Where the running value is added to in every round: what each makes, and which number that
+  /// was seen it adds, or takes away. Empty if it isn't that alone.
+  added_to: Vec<(Var, usize, bool)>,
 }
 
 /// A running value that's only added to: which of what the loop is given, the way to it through
@@ -298,7 +306,7 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
   let (seen, sizes, fits) = (sizing.seen, sizing.sizes, sizing.fits);
   let mut blocks: Vec<usize> = inside.iter().copied().collect();
   blocks.sort_unstable();
-  Some(Found {
+  let found = Found {
     head,
     before,
     blocks,
@@ -312,7 +320,93 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
     sizes,
     fits,
     sums,
+    has_room: false,
+    added_to: Vec::new(),
+  };
+  let signed = |(v, _): &(Var, usize)| Range::of_kind(func.kind(*v)).is_some_and(|r| r.lo < 0);
+  let needs = found.needs_seen();
+  // (How to share it between two that are multiplied isn't known.)
+  let shared = |s: &Size| matches!(s, Size::Product(a, b) if needs[*a] && needs[*b]);
+  let has_room =
+    !found.seen.is_empty() && found.seen.iter().all(signed) && !found.sizes.iter().any(shared);
+  let added_to = match &found.sums[..] {
+    [total] if has_room && total.path.is_empty() => {
+      let ends = (again.args[total.param], given[total.param]);
+      added_to(
+        ends,
+        &sizing.running,
+        &found.seen,
+        &made,
+        &params,
+        &into,
+        func,
+      )
+      .unwrap_or_default()
+    }
+    _ => Vec::new(),
+  };
+  Some(Found {
+    has_room,
+    added_to,
+    ..found
   })
+}
+
+/// Goes back from what a round makes of a running value to what it was, through what's the same in
+/// every round: `Found::added_to`. `None` if it's not the same in every round.
+fn added_to(
+  (mut v, start): (Var, Var),
+  running: &HashSet<Var>,
+  seen: &[(Var, usize)],
+  made: &HashMap<Var, (usize, &Op)>,
+  params: &HashMap<Var, (usize, usize)>,
+  into: &HashMap<usize, Vec<usize>>,
+  func: &Function,
+) -> Option<Vec<(Var, usize, bool)>> {
+  let is_seen = |v: Var| seen.iter().position(|(s, _)| *s == v);
+  let mut found = Vec::new();
+  while v != start {
+    if let Some((block, i)) = params.get(&v) {
+      let from = into[block]
+        .iter()
+        .flat_map(|b| func.blocks[*b].term.targets());
+      let mut given = from
+        .filter(|t| t.block.0 as usize == *block)
+        .map(|t| t.args[*i]);
+      v = given.next()?;
+      if given.any(|other| other != v) {
+        return None;
+      }
+      continue;
+    }
+    let (_, Op::Arith(op @ (ArithOp::Add | ArithOp::Sub), x, y)) = made.get(&v)? else {
+      return None;
+    };
+    let (of, other) = match running.contains(x) {
+      true => (*x, *y),
+      false => (*y, *x),
+    };
+    if let Some(i) = is_seen(other) {
+      found.push((v, i, *op == ArithOp::Sub));
+    }
+    v = of;
+  }
+  Some(found)
+}
+
+impl Found {
+  /// Which sizes are worked out from what's seen in the loop.
+  fn needs_seen(&self) -> Vec<bool> {
+    let mut needs: Vec<bool> = Vec::new();
+    for size in &self.sizes {
+      needs.push(match size {
+        Size::Known(_) | Size::Own(_) | Size::Index => false,
+        Size::Seen(_) => true,
+        Size::Sum(a, b) | Size::Product(a, b) | Size::Most(a, b) => needs[*a] || needs[*b],
+      });
+    }
+    needs
+  }
 }
 
 /// Works out what the sizes of a loop's numbers are from.
@@ -858,59 +952,302 @@ fn rewrite(func: &mut Function, found: Found) {
   }
 
   let after = empty(func);
-  let (inner, now, seen) = copy_noting(func, &found, stop, after);
-  func.blocks[begin].insts = insts;
-  func.blocks[begin].term = Terminator::Jump(to(inner, args));
-
-  // Whether all of it fitted.
-  let mut asks = Questions {
-    at: after,
-    insts: Vec::new(),
-    no: to(found.head, was.clone()),
+  let no = to(found.head, was.clone());
+  let rounds = Rounds {
+    was: &was,
+    from,
+    stop,
   };
-  let mut sizes: Vec<Var> = Vec::new();
-  for size in &found.sizes {
-    let size = match size {
-      Size::Known(n) => asks.number(func, SIZE, *n),
-      Size::Own(v) => {
-        let at = given.iter().position(|p| p == v);
-        asks.size_of(func, at.map_or(*v, |i| was[i]))
-      }
-      Size::Index => {
-        let (a, b) = (asks.size_of(func, from), asks.size_of(func, stop));
-        asks.bigger(func, a, b)
-      }
-      Size::Seen(i) => {
-        // (The bits are at least as much as what they were noted from, read as a number.)
-        let size = asks.widened(func, seen[*i]);
-        let zero = asks.number(func, SIZE, 0);
-        asks.ask(func, Op::Compare(CmpOp::Ge, size, zero));
-        size
-      }
-      Size::Sum(a, b) => asks.both(func, ArithOp::Add, sizes[*a], sizes[*b]),
-      Size::Product(a, b) => asks.both(func, ArithOp::Mul, sizes[*a], sizes[*b]),
-      Size::Most(a, b) => asks.bigger(func, sizes[*a], sizes[*b]),
-    };
-    sizes.push(size);
-  }
-  for (size, most) in &found.fits {
-    asks.at_most(func, sizes[*size], *most);
-  }
-  for total in &found.sums {
-    let mut v = was[total.param];
-    for (i, kind) in &total.path {
-      v = asks.add(func, *kind, Op::Field(v, *i));
+  if !found.has_room {
+    let (inner, now, seen) = copy_noting(func, &found, stop, after, &[]);
+    func.blocks[begin].insts = insts;
+    func.blocks[begin].term = Terminator::Jump(to(inner, args));
+
+    let mut asks = Questions::new(after, Vec::new(), no);
+    let mut seen_sizes = Vec::new();
+    for seen in seen {
+      // (The bits are at least as much as what they were noted from, read as a number.)
+      let size = asks.widened(func, seen);
+      let zero = asks.number(func, SIZE, 0);
+      asks.ask(func, Op::Compare(CmpOp::Ge, size, zero));
+      seen_sizes.push(size);
     }
-    let start = asks.size_of(func, v);
-    let rounds = asks.add(func, Kind::Int, Op::IntSub(stop, from));
-    let rounds = asks.widened(func, rounds);
-    let added = asks.both(func, ArithOp::Mul, sizes[total.added], rounds);
-    let whole = asks.both(func, ArithOp::Add, start, added);
-    asks.at_most(func, whole, total.most);
+    asks.all_fits(func, &found, &given, &rounds, &seen_sizes);
+    let mut args = now;
+    args[found.at] = stop;
+    asks.end(func, to(outer, args));
+    return;
+  }
+
+  // Everything's asked ahead, but whether the numbers were within the room there was.
+  let mut asks = Questions::new(begin, insts, no.clone());
+  let rooms = asks.rooms(func, &found, &given, &rounds);
+  let sizes: Vec<Var> = rooms.iter().map(|r| r.size).collect();
+  asks.all_fits(func, &found, &given, &rounds, &sizes);
+  // What's added with each number that's seen is taken off the running value ahead.
+  for (_, i, takes) in &found.added_to {
+    let param = found.sums[0].param;
+    let kind = func.kind(given[param]);
+    let count = asks.add(func, Kind::Int, Op::IntSub(stop, from));
+    let count = asks.add(func, kind, Op::Convert(count));
+    let more = Op::Arith(ArithOp::Mul, count, rooms[*i].narrow);
+    let more = asks.add(func, kind, more);
+    let op = if *takes { ArithOp::Add } else { ArithOp::Sub };
+    args[param] = asks.add(func, kind, Op::Arith(op, args[param], more));
+  }
+  let narrow: Vec<Var> = rooms.iter().map(|r| r.narrow).collect();
+  let (inner, now, seen) = copy_noting(func, &found, stop, after, &narrow);
+  asks.end(func, to(inner, args));
+
+  let mut asks = Questions::new(after, Vec::new(), no);
+  for (seen, room) in seen.into_iter().zip(&rooms) {
+    // From 0 up to twice the room, which is one bit more.
+    let seen = asks.widened(func, seen);
+    let zero = asks.number(func, SIZE, 0);
+    asks.ask(func, Op::Compare(CmpOp::Ge, seen, zero));
+    let over = asks.add(func, SIZE, Op::Arith(ArithOp::Sub, seen, room.size));
+    asks.ask(func, Op::Compare(CmpOp::Lt, over, room.size));
   }
   let mut args = now;
   args[found.at] = stop;
   asks.end(func, to(outer, args));
+}
+
+/// A block of rounds: what the loop's given for it, and its index at the start and the end.
+struct Rounds<'f> {
+  was: &'f [Var],
+  from: Var,
+  stop: Var,
+}
+
+/// How far from 0 a number that's seen may be, picked ahead: a power of two. That much is added to
+/// each before its bits are noted. If it's within that, what comes of it is from 0 to just under
+/// twice as much, so only the bits below that are set. If not, one above is: it's more, or it's
+/// below 0. (Going round past the most there is gives one below 0, too.)
+struct Room {
+  size: Var,
+  /// The same, as a number of the kind that's seen.
+  narrow: Var,
+}
+
+impl Questions {
+  fn new(at: usize, insts: Vec<Inst>, no: Target) -> Questions {
+    Questions { at, insts, no }
+  }
+
+  /// Works out all sizes, and asks whether all that's to fit does.
+  fn all_fits(
+    &mut self,
+    func: &mut Function,
+    found: &Found,
+    given: &[Var],
+    rounds: &Rounds,
+    seen: &[Var],
+  ) {
+    let mut sizes: Vec<Var> = Vec::new();
+    for size in &found.sizes {
+      let size = match size {
+        Size::Seen(i) => seen[*i],
+        Size::Sum(a, b) => self.both(func, ArithOp::Add, sizes[*a], sizes[*b]),
+        Size::Product(a, b) => self.both(func, ArithOp::Mul, sizes[*a], sizes[*b]),
+        Size::Most(a, b) => self.bigger(func, sizes[*a], sizes[*b]),
+        size => self.known_ahead(func, size, given, rounds),
+      };
+      sizes.push(size);
+    }
+    for (size, most) in &found.fits {
+      self.at_most(func, sizes[*size], *most);
+    }
+    for total in &found.sums {
+      let start = self.start_of(func, total, rounds);
+      let count = self.add(func, Kind::Int, Op::IntSub(rounds.stop, rounds.from));
+      let count = self.widened(func, count);
+      let added = self.both(func, ArithOp::Mul, sizes[total.added], count);
+      let whole = self.both(func, ArithOp::Add, start, added);
+      self.at_most(func, whole, total.most);
+    }
+  }
+
+  /// A size that nothing in the loop has to be seen for.
+  fn known_ahead(
+    &mut self,
+    func: &mut Function,
+    size: &Size,
+    given: &[Var],
+    rounds: &Rounds,
+  ) -> Var {
+    match size {
+      Size::Known(n) => self.number(func, SIZE, *n),
+      Size::Own(v) => {
+        let at = given.iter().position(|p| p == v);
+        self.size_of(func, at.map_or(*v, |i| rounds.was[i]))
+      }
+      Size::Index => {
+        let a = self.size_of(func, rounds.from);
+        let b = self.size_of(func, rounds.stop);
+        self.bigger(func, a, b)
+      }
+      _ => unreachable!("it's worked out from others"),
+    }
+  }
+
+  /// The size of a running value where the rounds start.
+  fn start_of(&mut self, func: &mut Function, total: &Total, rounds: &Rounds) -> Var {
+    let mut v = rounds.was[total.param];
+    for (i, kind) in &total.path {
+      v = self.add(func, *kind, Op::Field(v, *i));
+    }
+    self.size_of(func, v)
+  }
+
+  fn arith(&mut self, func: &mut Function, op: ArithOp, a: Var, b: Var) -> Var {
+    self.add(func, SIZE, Op::Arith(op, a, b))
+  }
+
+  /// The place of the highest bit of `v`, or 0 if it's 0. (It's 63 for one below 0.)
+  fn top_bit(&mut self, func: &mut Function, v: Var) -> Var {
+    let one = self.number(func, SIZE, 1);
+    let v = self.arith(func, ArithOp::Or, v, one);
+    self.add(func, SIZE, Op::TopBit(v))
+  }
+
+  /// Picks how much room each number that's seen has: about the most that everything fits with.
+  /// That it does is asked by `all_fits`, so this needn't be exact, only quick.
+  fn rooms(
+    &mut self,
+    func: &mut Function,
+    found: &Found,
+    given: &[Var],
+    rounds: &Rounds,
+  ) -> Vec<Room> {
+    let needs = found.needs_seen();
+    // The most that each size may be, from what's worked out from it.
+    let mut most: Vec<Option<Var>> = vec![None; found.sizes.len()];
+    let lower = |asks: &mut Self, func: &mut Function, now: &mut Option<Var>, to: Var| {
+      *now = Some(match *now {
+        Some(v) if v != to => {
+          let is = asks.add(func, Kind::Bool, Op::Compare(CmpOp::Lt, v, to));
+          asks.add(func, SIZE, Op::Choose(is, v, to))
+        }
+        _ => to,
+      });
+    };
+    for (size, limit) in found.fits.iter().filter(|(s, _)| needs[*s]) {
+      let limit = self.number(func, SIZE, *limit);
+      lower(self, func, &mut most[*size], limit);
+    }
+    for total in found.sums.iter().filter(|t| needs[t.added]) {
+      let start = self.start_of(func, total, rounds);
+      let limit = self.number(func, SIZE, total.most);
+      let left = self.arith(func, ArithOp::Sub, limit, start);
+      // By the next power of two from how many rounds there are.
+      let count = self.add(func, Kind::Int, Op::IntSub(rounds.stop, rounds.from));
+      let count = self.widened(func, count);
+      let one = self.number(func, SIZE, 1);
+      let below = self.arith(func, ArithOp::Sub, count, one);
+      let twice = self.arith(func, ArithOp::Add, below, below);
+      let by = self.top_bit(func, twice);
+      let each = self.arith(func, ArithOp::Shr, left, by);
+      lower(self, func, &mut most[total.added], each);
+    }
+    for (i, size) in found.sizes.iter().enumerate().rev() {
+      let (Size::Sum(a, b) | Size::Product(a, b) | Size::Most(a, b)) = size else {
+        continue;
+      };
+      if !needs[i] {
+        continue;
+      }
+      // (All sizes are to fit in 64 bits.)
+      let whole = match most[i] {
+        Some(whole) => whole,
+        None => self.number(func, SIZE, i64::MAX),
+      };
+      match (needs[*a], needs[*b]) {
+        (true, true) => {
+          let each = match size {
+            Size::Most(..) => whole,
+            _ => {
+              let one = self.number(func, SIZE, 1);
+              self.arith(func, ArithOp::Shr, whole, one)
+            }
+          };
+          lower(self, func, &mut most[*a], each);
+          lower(self, func, &mut most[*b], each);
+        }
+        (needs_a, _) => {
+          let (of, other) = if needs_a { (*a, *b) } else { (*b, *a) };
+          let each = match (size, &found.sizes[other]) {
+            (Size::Most(..), _) => whole,
+            (Size::Product(..), Size::Known(n)) => {
+              let by = self.number(func, SIZE, (*n).max(1));
+              self.arith(func, ArithOp::Div, whole, by)
+            }
+            _ => {
+              let other = self.ahead(func, found, other, given, rounds);
+              if matches!(size, Size::Sum(..)) {
+                self.arith(func, ArithOp::Sub, whole, other)
+              } else {
+                let one = self.number(func, SIZE, 1);
+                let by = self.top_bit(func, other);
+                let half = self.arith(func, ArithOp::Shr, whole, one);
+                self.arith(func, ArithOp::Shr, half, by)
+              }
+            }
+          };
+          lower(self, func, &mut most[of], each);
+        }
+      }
+    }
+
+    let mut rooms = Vec::new();
+    for (i, (v, _)) in found.seen.iter().enumerate() {
+      let at = found.sizes.iter().position(|s| *s == Size::Seen(i));
+      let kind = func.kind(*v);
+      let Kind::Num(t) = kind else {
+        unreachable!("only integers are seen");
+      };
+      let most = match at.and_then(|at| most[at]) {
+        Some(most) => most,
+        None => self.number(func, SIZE, i64::MAX),
+      };
+      let top = self.top_bit(func, most);
+      // Twice that is to be no more than its kind has bits for.
+      let last = self.number(func, SIZE, i64::from(t.bits()) - 2);
+      let is = self.add(func, Kind::Bool, Op::Compare(CmpOp::Lt, top, last));
+      let top = self.add(func, SIZE, Op::Choose(is, top, last));
+      let one = self.number(func, SIZE, 1);
+      let size = self.arith(func, ArithOp::Shl, one, top);
+      let narrow = match kind == SIZE {
+        true => size,
+        false => self.add(func, kind, Op::Convert(size)),
+      };
+      rooms.push(Room { size, narrow });
+    }
+    rooms
+  }
+
+  /// The size at `i`, which needs nothing that's seen, wrapping if it's too big.
+  fn ahead(
+    &mut self,
+    func: &mut Function,
+    found: &Found,
+    i: usize,
+    given: &[Var],
+    rounds: &Rounds,
+  ) -> Var {
+    let (op, a, b) = match &found.sizes[i] {
+      Size::Sum(a, b) => (Some(ArithOp::Add), *a, *b),
+      Size::Product(a, b) => (Some(ArithOp::Mul), *a, *b),
+      Size::Most(a, b) => (None, *a, *b),
+      size => return self.known_ahead(func, size, given, rounds),
+    };
+    let a = self.ahead(func, found, a, given, rounds);
+    let b = self.ahead(func, found, b, given, rounds);
+    match op {
+      Some(op) => self.arith(func, op, a, b),
+      None => self.bigger(func, a, b),
+    }
+  }
 }
 
 /// The loop again, going on from each check as if it held, up to `stop`, and then to `after`. It
@@ -921,6 +1258,7 @@ fn copy_noting(
   found: &Found,
   stop: Var,
   after: usize,
+  rooms: &[Var],
 ) -> (usize, Vec<Var>, Vec<Var>) {
   let first = func.blocks.len();
   let places = found.blocks.iter().enumerate();
@@ -931,6 +1269,8 @@ fn copy_noting(
     .map(|(v, _)| var(func, func.kind(*v)))
     .collect();
   let mut noted = seen.clone();
+  // Each with its room added.
+  let mut more_than: Vec<Option<Var>> = vec![None; seen.len()];
   let mut new: HashMap<Var, Var> = HashMap::new();
   for b in &found.blocks {
     let mut block = func.blocks[*b].clone();
@@ -953,7 +1293,20 @@ fn copy_noting(
     let is_check = |i: &Inst| i.dest.is_some_and(|d| found.checks.contains(&d));
     block.insts.retain(|i| !is_check(i));
     for (i, (v, _)) in found.seen.iter().enumerate().filter(|(_, s)| s.1 == *b) {
-      noted[i] = note(func, &mut block.insts, *v, seen[i]);
+      let Some(room) = rooms.get(i) else {
+        noted[i] = note(func, &mut block.insts, *v, seen[i]);
+        continue;
+      };
+      // Right after it, for what it's added to.
+      let made = block.insts.iter().position(|i| i.dest == Some(*v));
+      let kind = func.kind(*v);
+      let mut insts = Vec::new();
+      let more = Op::Arith(ArithOp::Add, *v, *room);
+      more_than[i] = Some(add(func, &mut insts, kind, more));
+      let bits = Op::Arith(ArithOp::Or, seen[i], more_than[i].expect("just made"));
+      noted[i] = add(func, &mut insts, kind, bits);
+      let at = made.map_or(0, |at| at + 1);
+      block.insts.splice(at..at, insts);
     }
     let dests = block.insts.iter_mut().filter_map(|i| i.dest.as_mut());
     for v in block.params.iter_mut().chain(dests) {
@@ -967,6 +1320,15 @@ fn copy_noting(
       }
     }
     func.blocks.push(block);
+  }
+  for (dest, i, _) in &found.added_to {
+    let (v, _) = found.seen[*i];
+    let mut insts = func.blocks[first..].iter_mut().flat_map(|b| &mut b.insts);
+    let sum = insts.find(|i| i.dest == Some(new[dest]));
+    if let Some(Op::Arith(_, x, y)) = sum.map(|i| &mut i.op) {
+      let more = more_than[*i].expect("every one is noted");
+      *(if *y == v { y } else { x }) = more;
+    }
   }
   let Terminator::Jump(again) = &mut func.blocks[place[&found.last]].term else {
     unreachable!("found by its jump back");

@@ -1,0 +1,37 @@
+// Sums whose numbers are as far from 0 as there's room for, and one further, either way. Room is
+// a power of two, by where the sum starts and how many rounds there are.
+struct Input { n: i32, most: i32, one: i32, long: i64 }
+let input = Input::decode(
+  "{\"n\": 1024, \"most\": 2147483647, \"one\": 1, \"long\": 9223372036854775807}"
+)?
+f with(n: i32, at: i32, x: i32): [i32] = for i in 0..n { if i == at { x } else { i % 3 - 1 } }
+f added(xs: [i32], start: i32): i32 = for x in xs |start| |sum| sum + x
+f taken(xs: [i32], start: i32): i32 = for x in xs |start| |sum| sum - x
+f both(xs: [i32], start: i32): i32 = for x in xs |start| |sum| x + sum + x - 5
+f some(xs: [i32], start: i32): i32 = for x in xs |start| |sum| if x > 0 { sum + x } else { sum }
+f made(xs: [i32], by: i32): [i32] = for x in xs { x * 3 - by }
+
+// For each power of two: all four of what it comes to, a bit more, and a bit less.
+f all(n: i32, x: i32, start: i32): string = {
+  let xs = with(n, n - 7, x)
+  "" + added(xs, start) + " " + taken(xs, start) + " " + both(xs, start) + " " + some(xs, start)
+}
+for n in [40, input.n, input.n + 40] {
+  for power in [4, 1048576, 2097152, 33554432, 67108864, 536870912] {
+    let x = power * input.one
+    print([all(n, x - 1, 9), all(n, x, 9), all(n, x + 1, 9)])
+    print([all(n, 1 - x, -9), all(n, -x, -9), all(n, -x - 1, -9)])
+  }
+}
+
+// Near the most and the least there is, with little room, and with none.
+let near = with(input.n, 3, 2)
+print(added(near, input.most - 3) + taken(near, 2 - input.most))
+print(taken(near, input.most - 1))
+print([made(with(50, 9, input.most / 3), 1)[9], made(with(50, 9, -input.most / 3), 1)[9]])
+
+// 64 bits each.
+let longs = for x in with(300, 7, 5) { (x as i64) * (input.long / 5) }
+print(longs[7])
+f total(xs: [i64], start: i64): i64 = for x in xs |start| |sum| sum - x
+print(total(for x in with(300, 7, 5) { x as i64 }, 5 - input.long))
