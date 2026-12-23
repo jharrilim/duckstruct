@@ -1,0 +1,54 @@
+// Sums of a loop's index, which are asked about ahead of the loop, up to the ends of what each
+// kind of integer holds.
+struct Input { n: i32, most: i32, least: i32, big: i64, small: i8, byte: u8 }
+let input = Input::decode(
+  "{\"n\": 41, \"most\": 2147483647, \"least\": -2147483648, \"big\": 9223372036854775807, \"small\": 127, \"byte\": 255}"
+)?
+
+f add(from: i32, to: i32, by: i32): i64 = for i in from..to |0i64| |acc| acc ^ ((i + by) as i64)
+print(add(0, input.n, 3))
+// The last fits, and just so.
+print(add(0, input.n, input.most - 40))
+print(add(0, input.n, input.least))
+print(add(input.least, input.least + input.n, 0))
+print(add(input.most - 20, input.most, 1))
+// No rounds, one, and fewer than none.
+print(add(5, 5, input.most))
+print(add(0, 1, input.most))
+print(add(9, 2, input.most))
+
+// One that goes down, to 0 and to the least there is.
+f down(n: i32, from: i32): i64 = for i in 0..n |0i64| |acc| acc ^ ((from - i) as i64)
+print(down(input.n, 40))
+print(down(input.n, input.least + 40))
+
+// A product of two below 0 goes down, and then up.
+f square(from: i32, to: i32): i64 = for i in from..to |0i64| |acc| acc ^ ((i * i) as i64)
+print(square(-20, input.n))
+print(square(46300, 46341))
+
+// In a small function, called more than once.
+f at(row: i32, column: i32, width: i32): i32 = row * width + column
+f nearest(a: i32, b: i32): i32 = if a < b { a + 1 } else { b * 2 }
+f cells(rows: i32, width: i32): i32 = for row in 0..rows |0| |acc| {
+  acc ^ (for column in 0..width |0| |inner| {
+    inner ^ at(row, column, width) ^ at(column, row, rows) ^ nearest(column, row)
+  })
+}
+print(cells(input.n, 25))
+
+// Only in some rounds.
+f gaps(xs: [i32]): i64 = for i in 0..xs.length() |0i64| |acc| {
+  if i > 0 { acc + ((xs[i] ^ xs[i - 1]) as i64) } else { acc }
+}
+print(gaps(for i in 0..input.n { i * 7 }))
+
+// Other kinds, some made from the index, which some don't fit.
+f wide(n: i32, by: i64): i64 = for i in 0..n |0i64| |acc| acc ^ (by - (i as i64) * 3i64)
+print(wide(input.n, input.big))
+f tiny(n: i32, by: i8): i32 = for i in 0..n |0| |acc| acc ^ (((i as i8) + by) as i32)
+print(tiny(input.n, input.small - 40i8))
+f bytes(n: i32, by: u8): i32 = for i in 0..n |0| |acc| acc ^ ((by - (i as u8)) as i32)
+print(bytes(input.n, input.byte))
+print(bytes(input.n, 40u8))
+print(bytes(input.n * 7, 255u8 - (input.byte - 255u8)))

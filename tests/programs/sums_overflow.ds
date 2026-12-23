@@ -1,0 +1,8 @@
+// A sum in a small function overflows in the last round but one, after what the others did.
+struct Input { n: i32, most: i32 }
+let input = Input::decode("{\"n\": 13, \"most\": 2147483647}")?
+
+f at(i: i32, start: i32): i32 = i * 2 + start
+f sum(n: i32, start: i32): i64 = for i in 0..n |0i64| |acc| acc ^ (at(i, start) as i64)
+print(sum(input.n, input.most - 24))
+print(sum(input.n, input.most - 21))

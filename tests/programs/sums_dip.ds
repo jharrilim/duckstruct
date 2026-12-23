@@ -1,0 +1,9 @@
+// The product fits for the first index and the last, 0 both times, and overflows between them.
+struct Input { from: i32, by: i8 }
+let input = Input::decode("{\"from\": -30, \"by\": 30}")?
+
+f dip(from: i32, to: i32, by: i8): i32 = for i in from..to |0| |acc| {
+  acc ^ (((i as i8) * ((i as i8) + by)) as i32)
+}
+print(dip(0, 4, input.by))
+print(dip(input.from, 1, input.by))
