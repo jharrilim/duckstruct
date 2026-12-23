@@ -57,7 +57,7 @@ cut a block, it writes to the memory 64 bytes past it.
 ## Next
 
 - **`chars()` and `split("")`**, which only need another way to find where a piece ends.
-- **`map` and `filter` feeding a loop or each other.** Those call functions, which might print or
-  fail, so when each call happens can be seen.
+- **A loop feeding another.** The first one's body might print or fail, so when each step happens can
+  be seen. [effects.md](effects.md) is about telling when it can't.
 - **Pieces that aren't copied.** Rust's are slices of the text. The rest of the gap to it is likely
   mostly that, but every string would have to be able to be one.
