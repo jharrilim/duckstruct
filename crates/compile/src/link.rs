@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use codegen::llvm::{
-  backtrace, channels, compress, crypto, ffi, maps, mbedtls, net, sort, sqlite, tasks, threads,
-  Needs,
+  backtrace, channels, compress, cpu, crypto, ffi, maps, mbedtls, net, sort, sqlite, tasks,
+  threads, Needs,
 };
 
 use crate::libraries::Used;
@@ -238,6 +238,9 @@ pub(crate) fn link_executable(
   }
   if needs.sort {
     runtime("sort", sort::RUNTIME_C);
+  }
+  if needs.cpu {
+    runtime("cpu", cpu::RUNTIME_C);
   }
   if needs.testing {
     runtime("testing", net::TESTING_C);

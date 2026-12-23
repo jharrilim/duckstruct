@@ -4,5 +4,5 @@ let input = Input::decode("{\"n\": 13, \"most\": 2147483647}")?
 
 f at(i: i32, start: i32): i32 = i * 2 + start
 f sum(n: i32, start: i32): i64 = for i in 0..n |0i64| |acc| acc ^ (at(i, start) as i64)
-print(sum(input.n, input.most - 24))
-print(sum(input.n, input.most - 21))
+// (Called at one place, so it's always made part of the top level, which the backtrace has then.)
+for by in [24, 21] print(sum(input.n, input.most - by))

@@ -22,6 +22,7 @@ mod recursion;
 mod sizes;
 mod split;
 mod verify;
+mod wide;
 
 #[cfg(test)]
 mod tests;
@@ -40,6 +41,8 @@ pub(crate) use split::stream_splits;
 #[cfg(test)]
 pub(crate) use verify::verify;
 pub(crate) use verify::verify_program;
+pub(crate) use wide::widen_loops;
+pub use wide::WideLoops;
 
 use std::collections::{HashMap, HashSet};
 
@@ -156,6 +159,12 @@ pub(crate) struct Function {
   pub(crate) coroutine: bool,
   /// Where its body is written, when debug info is being written.
   pub(crate) at: Option<Place>,
+  /// Where the loops start that were made without their checks (`check_ahead`, `check_after`),
+  /// for `widen_loops`.
+  pub(crate) unchecked: Vec<BlockId>,
+  /// Compiled for processors with more than all have, so it's only called where there's one
+  /// (`Op::HasWide`).
+  pub(crate) wide: bool,
 }
 
 impl Function {
@@ -240,6 +249,10 @@ impl Function {
     let mut place = vec![0; self.blocks.len()];
     for (i, b) in kept.iter().enumerate() {
       place[b.0 as usize] = i as u32;
+    }
+    self.unchecked.retain(|b| kept.contains(b));
+    for b in &mut self.unchecked {
+      *b = BlockId(place[b.0 as usize]);
     }
     let mut blocks = std::mem::take(&mut self.blocks);
     for b in kept {
@@ -1275,6 +1288,9 @@ pub(crate) enum Op {
     captures: Vec<Var>,
   },
 
+  /// Whether the processor has what a function that's `wide` uses.
+  HasWide,
+
   // Machine integers (`Kind::Int`): lengths, loop counters, indices.
   Int(i64),
   IntAdd(Var, Var),
@@ -1410,6 +1426,7 @@ macro_rules! operands_of {
       | Op::Int(_)
       | Op::LoadGlobal(_)
       | Op::Zero
+      | Op::HasWide
       | Op::DebugBind(..)
       | Op::Race => Vec::new(),
       Op::Neg(v)

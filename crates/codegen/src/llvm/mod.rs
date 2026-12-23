@@ -15,6 +15,8 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use tycheck::TyCheck;
 
+pub use mir::WideLoops;
+
 use crate::CodeGenerator;
 
 mod array;
@@ -23,6 +25,7 @@ pub mod builtins;
 mod bytes_methods;
 pub mod channels;
 pub mod compress;
+pub mod cpu;
 pub mod crypto;
 mod debug;
 pub mod ffi;
@@ -72,6 +75,8 @@ pub struct Needs {
   pub channels: bool,
   /// It sorts (`sort.c`).
   pub sort: bool,
+  /// It asks which processor it's on (`cpu.c`).
+  pub cpu: bool,
   /// It runs tests (`testing.c`).
   pub testing: bool,
   /// It can start other programs (`process.c`).
@@ -154,6 +159,8 @@ pub struct LlvmGenerator<'tycheck> {
   address_sanitizer: bool,
   /// How much LLVM optimizes the program (see `with_opt_level`).
   opt_level: crate::OptLevel,
+  /// Which loops are made for wider processors too (see `with_wide_loops`).
+  wide_loops: WideLoops,
   /// Where compiled functions are kept (see `with_function_cache`).
   function_cache: Option<std::path::PathBuf>,
   /// Write DWARF line tables, with the sources that aren't files written to this
@@ -202,6 +209,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       library: false,
       address_sanitizer: false,
       opt_level: crate::OptLevel::Full,
+      wide_loops: WideLoops::default(),
       function_cache: None,
       debug_info: None,
       debug_variables: false,
@@ -280,6 +288,14 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     self
   }
 
+  /// Which loops of an optimized program are made a second time, for processors that can do
+  /// more at once than all can (see `mir/wide.rs`). Whichever they are, a program does the
+  /// same. For tests: by default it's those that gain from it.
+  pub fn with_wide_loops(mut self, wide_loops: WideLoops) -> Self {
+    self.wide_loops = wide_loops;
+    self
+  }
+
   /// Keep each function's compiled code in `dir`, and take from there those already
   /// compiled, by this program or another (see `pieces`). Only an unoptimized build
   /// (`OptLevel::None`) written with `compile_to_files` does, whose object file is then
@@ -347,6 +363,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       mir::check_ahead(&mut program);
       mir::check_after(&mut program);
       mir::choose_arms(&mut program);
+      // (Not with variables described: a loop that's gone elsewhere has none to show.)
+      if cpu::MAY_HAVE_WIDE && !self.debug_variables() {
+        mir::widen_loops(&mut program, self, self.wide_loops);
+      }
     }
     mir::share_lookups(&mut program);
     Ok(program)
@@ -462,6 +482,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       cancel: module::uses(&module, tasks::CANCELS),
       maps: maps::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       channels: channels::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
+      cpu: module::uses(&module, cpu::ASK),
       sort: sort::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       process: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Spawn.name())),
       signals: [

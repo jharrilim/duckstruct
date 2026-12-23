@@ -1152,6 +1152,85 @@ fn room_for_an_arrays_numbers_is_made_ahead() {
   }
 }
 
+/// Which of the loops made without checks are made as functions for wider processors too: what each
+/// is given (first what the loop is, then what it reads), and what it gives back.
+#[test]
+fn unchecked_loops_are_functions_for_wider_processors() {
+  use crate::llvm::WideLoops;
+  for (wide, body) in [
+    // The index, the total and what was seen, and then the array, where the rounds end, and the
+    // room for a number.
+    (
+      Some("int i32 i32 array int i32 -> object"),
+      "for x in xs |0| |a| a + x",
+    ),
+    // With the limit, too.
+    (
+      Some("int i32 i32 array i32 int i32 -> object"),
+      "for x in xs |0| |a| if x > n { a + x } else { a }",
+    ),
+    // The array it fills is given, and stays the same, so only what was seen is given back.
+    (
+      Some("int array i32 array i32 int i32 -> i32"),
+      "(for x in xs { x * 3 + n }).length()",
+    ),
+    // Asked about ahead: nothing's seen.
+    (
+      Some("int i32 int -> i32"),
+      "for i in 0..n |0| |a| if i % 3 == 0 { a + 1 } else { a }",
+    ),
+    // One that adds up floats, and one with strings.
+    (
+      None,
+      "(for i in 0..n |{ a: 0.5, b: 0 }| |s| { a: s.a + 0.1, b: s.b + 1 }).b",
+    ),
+    (
+      None,
+      "(for i in 0..ws.length() |{ w: \"\", b: 0 }| |s| { w: ws[i], b: s.b + 1 }).b",
+    ),
+  ] {
+    let source = format!(
+      "f go(xs: [i32], ws: [string], n: i32): i32 = {}
+       f g(xs: [i32], ws: [string], n: i32) {{ go(xs, ws, n) }}",
+      body
+    );
+    let text = |which: WideLoops| {
+      with_mir(&source, |program, generator| {
+        super::merge_loops(program, false);
+        super::check_ahead(program);
+        super::check_after(program);
+        super::choose_arms(program);
+        super::widen_loops(program, generator, which);
+        super::insert_rc_program(program, |k| generator.is_counted(k));
+        super::verify_program(program, generator).expect("verifying");
+        program.to_string()
+      })
+    };
+    let long = text(WideLoops::Long);
+    let loops: Vec<&str> = long.split("fn ").filter(|f| f.contains(".wide")).collect();
+    let made = loops
+      .iter()
+      .find(|f| f.split('(').next().unwrap().contains(".wide1"));
+    let made = made.map(|f| {
+      // `f_go__x.wide1(v0: int, v5: array#0) -> i32 {`
+      let first = f.lines().next().unwrap();
+      let kinds = first.split(": ").skip(1).map(|k| {
+        let end = k.find([',', ')', '#']).unwrap_or(k.len());
+        k[..end].to_string()
+      });
+      let gives = first.rsplit("-> ").next().unwrap();
+      let gives = gives.split(['#', ' ']).next().unwrap();
+      assert!(!f.contains(" dup ") && !f.contains(" drop "), "{f}");
+      format!("{} -> {}", kinds.collect::<Vec<_>>().join(" "), gives)
+    });
+    assert_eq!(made.as_deref(), wide, "{}\n{}", body, long);
+    // It's called only where the processor was asked about.
+    assert_eq!(long.contains("has_wide"), wide.is_some());
+    let none = text(WideLoops::None);
+    assert!(!none.contains(".wide") && !none.contains("has_wide"));
+  }
+}
+
 /// The facts of `go`, in a program with `print` and the recursive and looping `deep` and
 /// `spin`: `a`cts, `r`eads, `s`tops, and `e`ndless.
 #[test]

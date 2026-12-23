@@ -303,6 +303,9 @@ pub struct Compiler {
   /// LLVM only: make programs report their allocations at exit. See
   /// `LlvmGenerator::with_memory_report`.
   memory_report: bool,
+  /// LLVM only: see `LlvmGenerator::with_wide_loops`.
+  #[cfg(feature = "llvm")]
+  wide_loops: codegen::llvm::WideLoops,
   /// The process ends once the compile does: see [`Compiler::exiting_after`].
   exiting_after: bool,
   /// What the build is for, which picks how much it's optimized: see
@@ -381,6 +384,8 @@ impl Compiler {
     Self {
       build_cache: None,
       memory_report: false,
+      #[cfg(feature = "llvm")]
+      wide_loops: Default::default(),
       exiting_after: false,
       profile: manifest::Profile::Release,
       debug: false,
@@ -451,6 +456,14 @@ impl Compiler {
   /// and debugging memory use.
   pub fn with_memory_report(mut self, memory_report: bool) -> Self {
     self.memory_report = memory_report;
+    self
+  }
+
+  /// LLVM only: which loops are made for wider processors too. For tests: a program does the
+  /// same whichever they are.
+  #[cfg(feature = "llvm")]
+  pub fn with_wide_loops(mut self, wide_loops: codegen::llvm::WideLoops) -> Self {
+    self.wide_loops = wide_loops;
     self
   }
 
@@ -706,6 +719,10 @@ impl Compiler {
         .then(link::c_compiler)
         .flatten()
         .map(|c| (c.name, c.version.clone()));
+      #[cfg(not(feature = "llvm"))]
+      let wide_loops = "";
+      #[cfg(feature = "llvm")]
+      let wide_loops = format!("{:?}", self.wide_loops);
       let how = (
         &entry_path,
         &project_root,
@@ -713,7 +730,7 @@ impl Compiler {
         &output.path,
         &output.executable,
         output.tests,
-        self.memory_report,
+        (self.memory_report, wide_loops),
         opt_level,
         debug,
         // Warnings are given again as they were rendered.
@@ -962,6 +979,7 @@ impl Compiler {
         let generator = LlvmGenerator::new(&tycheck)
           .with_external_functions(llvm_externals(global_external_fns, &deps))
           .with_memory_report(self.memory_report)
+          .with_wide_loops(self.wide_loops)
           .with_opt_level(opt_level.unwrap_or_default())
           // The standard library's sources, and the prelude, beside the build: in
           // `index-sources` beside `index.ll`.

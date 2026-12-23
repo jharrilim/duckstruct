@@ -1,0 +1,105 @@
+//! Which processor a program is running on, for the loops that are made twice (`mir/wide.rs`):
+//! asked once, by C (`cpu.c`), which a program with such a loop is linked with.
+
+use inkwell::attributes::AttributeLoc;
+use inkwell::builder::Builder;
+use inkwell::context::Context;
+use inkwell::module::{Linkage, Module};
+use inkwell::values::{FunctionValue, IntValue, ValueKind};
+use inkwell::{AtomicOrdering, IntPredicate};
+
+use super::string_methods::e;
+
+/// The C source, compiled and linked into each program that asks.
+pub const RUNTIME_C: &str = include_str!("cpu.c");
+
+/// Its function: 2 if there's AVX2, and 1 if not.
+pub(crate) const ASK: &str = "ds_ask_wide";
+/// What it said, or 0 before it's asked.
+const WIDE: &str = "ds_wide";
+const HAS_WIDE: &str = "ds_has_wide";
+
+/// Whether the architecture has processors with more, that this knows to ask for. (Programs are
+/// only built for the one `ds` runs on.)
+pub(crate) const MAY_HAVE_WIDE: bool = cfg!(target_arch = "x86_64");
+
+/// Has LLVM use all that a processor with it has in `f`, which isn't to be made part of what
+/// calls it.
+pub(crate) fn widen(context: &Context, f: FunctionValue) {
+  let noinline = inkwell::attributes::Attribute::get_named_enum_kind_id("noinline");
+  let attributes = [
+    context.create_string_attribute("target-features", "+avx2"),
+    context.create_enum_attribute(noinline, 0),
+  ];
+  for a in attributes {
+    f.add_attribute(AttributeLoc::Function, a);
+  }
+}
+
+/// Whether the processor has what `widen` uses.
+pub(crate) fn has_wide<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+) -> Result<IntValue<'ctx>, String> {
+  let f = match module.get_function(HAS_WIDE) {
+    Some(f) => f,
+    None => define(context, module)?,
+  };
+  let call = e(builder.build_call(f, &[], "wide"))?;
+  match call.try_as_basic_value() {
+    ValueKind::Basic(v) => Ok(v.into_int_value()),
+    _ => Err("ds_has_wide gives a value".to_string()),
+  }
+}
+
+/// `ds_has_wide`, which asks the first time. Threads that ask at once are told the same.
+fn define<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+) -> Result<FunctionValue<'ctx>, String> {
+  let i32_t = context.i32_type();
+  let known = module.add_global(i32_t, None, WIDE);
+  known.set_initializer(&i32_t.const_zero());
+  known.set_linkage(Linkage::Internal);
+  let known = known.as_pointer_value();
+  let ask = module.add_function(ASK, i32_t.fn_type(&[], false), Some(Linkage::External));
+  let cold = inkwell::attributes::Attribute::get_named_enum_kind_id("cold");
+  ask.add_attribute(
+    AttributeLoc::Function,
+    context.create_enum_attribute(cold, 0),
+  );
+
+  let f = module.add_function(HAS_WIDE, context.bool_type().fn_type(&[], false), None);
+  let builder = context.create_builder();
+  let entry = context.append_basic_block(f, "entry");
+  let asks = context.append_basic_block(f, "ask");
+  let end = context.append_basic_block(f, "end");
+  let relaxed = |i: Option<inkwell::values::InstructionValue<'ctx>>| -> Result<(), String> {
+    let i = i.ok_or("a load or store is an instruction")?;
+    i.set_atomic_ordering(AtomicOrdering::Monotonic)
+      .map_err(|e| e.to_string())
+  };
+
+  builder.position_at_end(entry);
+  let was = e(builder.build_load(i32_t, known, "known"))?.into_int_value();
+  relaxed(was.as_instruction())?;
+  let unknown = e(builder.build_int_compare(IntPredicate::EQ, was, i32_t.const_zero(), ""))?;
+  e(builder.build_conditional_branch(unknown, asks, end))?;
+
+  builder.position_at_end(asks);
+  let ValueKind::Basic(told) = e(builder.build_call(ask, &[], "told"))?.try_as_basic_value() else {
+    return Err("ds_ask_wide gives a value".to_string());
+  };
+  relaxed(Some(e(builder.build_store(known, told))?))?;
+  e(builder.build_unconditional_branch(end))?;
+
+  builder.position_at_end(end);
+  let now = e(builder.build_phi(i32_t, "wide"))?;
+  now.add_incoming(&[(&was, entry), (&told, asks)]);
+  let two = i32_t.const_int(2, false);
+  let now = now.as_basic_value().into_int_value();
+  let is = e(builder.build_int_compare(IntPredicate::EQ, now, two, ""))?;
+  e(builder.build_return(Some(&is)))?;
+  Ok(f)
+}

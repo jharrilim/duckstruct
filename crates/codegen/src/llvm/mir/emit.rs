@@ -124,6 +124,9 @@ pub(crate) fn build_module<'ctx>(
     if let Some((params, ret)) = program.c_functions.get(&f.name) {
       crate::llvm::ffi::widen(context, function, params, *ret);
     }
+    if f.wide {
+      crate::llvm::cpu::widen(context, function);
+    }
     // One C calls by its name: kept as the module's, for C to find.
     if program.exported.contains(&f.name) {
       function.add_attribute(
@@ -2132,6 +2135,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           .into(),
       ),
       Op::Zero => Some(dest_type()?.const_zero()),
+      Op::HasWide => Some(crate::llvm::cpu::has_wide(context, module, builder)?.into()),
       Op::IntEq(a, b) => Some(
         e(builder.build_int_compare(
           IntPredicate::EQ,
