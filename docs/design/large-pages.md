@@ -17,7 +17,7 @@ Programs built by `ds` as it is, with a library loaded before them that asks as 
 | | 4 KB | 2 MB | |
 |---|--:|--:|--:|
 | Make an array of 10,000,000 `i64`s | 23 ms | 17 ms | 0.74x |
-| `push` 8,571,428 onto `[]` | 37 ms | 27 ms | 0.74x |
+| `push` 8,600,000 onto `[]` | 37 ms | 27 ms | 0.74x |
 | Add to a string 3,000,000 times | 158 ms | 142 ms | 0.90x |
 | Read 10,000,000 places in an array of as many | 282 ms | 266 ms | 0.94x |
 | Add 1,000,000 `i64`s to a map | 117 ms | 91 ms | 0.78x |
@@ -25,8 +25,8 @@ Programs built by `ds` as it is, with a library loaded before them that asks as 
 | Go through 1,000,000 pairs, 20 times | 425 ms | 352 ms | 0.83x |
 | Count, in a map of 1,000,000 | 500 ms | 404 ms | 0.81x |
 
-Of the benchmarks, only `sort`, `words` and `map_counts` have blocks that large. `words` was the same, `map_counts`
-took 104 ms for 110, and `sort` was 40% **slower**: see below. The other 15 were within noise.
+Of the benchmarks, only `sort` and `words` have blocks that large (the map of `map_counts` is 3 MB). `words` was the
+same, and `sort` was 40% **slower**: see below. The other 16 were within noise.
 
 ## Design
 
@@ -91,7 +91,7 @@ trouble already.
 ## What it costs
 
 - **Memory:** up to 2 MB more for each block of 4 MB or more, for room that's never used. The most seen was 40
-  arrays of 530,000 `i64`s made by `push`, each with 1.8 MB of its 4.2 unused to begin with: 164 MB → 186. The
+  arrays of 530,000 `i64`s made by `push`, each using 4.2 MB of a block with room for twice that: 164 MB → 186. The
   map of 1,000,000 keys took 69 MB for 67.
 - **A longer wait at once.** Clearing 2 MB takes some 500 times as long as 4 KB, for a 500th of the times.
 - **Looking for a free large page.** With memory much broken up, Linux may stop a program to gather one, as its
