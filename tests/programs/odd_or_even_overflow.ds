@@ -1,0 +1,12 @@
+// The arm that's wanted overflows, in its second sum, after some that didn't.
+struct Input { x: i32 }
+let input = Input::decode("{\"x\": 1431655765}")?
+
+f next(x: i32): i32 = if x % 2 == 0 {
+  x / 2 + 1
+} else {
+  x / 2 * 3 + 7 + x
+}
+print(next(input.x - 1))
+print(next(input.x / 3))
+print(next(input.x))

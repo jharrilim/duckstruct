@@ -198,6 +198,7 @@ impl Effects {
       | Op::Neg(_)
       | Op::NumberIntrinsic(..)
       | Op::Not(_)
+      | Op::Choose(..)
       | Op::Compare(..)
       | Op::Concat(..)
       | Op::NumberToString(_)

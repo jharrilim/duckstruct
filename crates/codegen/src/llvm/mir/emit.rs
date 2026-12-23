@@ -1429,6 +1429,19 @@ impl<'ctx> Emitter<'_, 'ctx> {
           _ => return Err(format!("{} gave no number", name)),
         }
       }
+      Op::Choose(c, a, b) => {
+        let cond = values[c].into_int_value();
+        let chosen = e(builder.build_select(cond, values[a], values[b], ""))?;
+        // Or LLVM may make a branch of it. (One of booleans is whether two things are both so.)
+        if let (true, Some(select)) = (
+          func.kind(*a) != Kind::Bool,
+          inkwell::values::BasicValue::as_instruction_value(&chosen),
+        ) {
+          let kind = context.get_kind_id("unpredictable");
+          let _ = select.set_metadata(context.metadata_node(&[]), kind);
+        }
+        Some(chosen)
+      }
       Op::Not(v) => Some(e(builder.build_not(values[v].into_int_value(), ""))?.into()),
       Op::Compare(c, l, r) => match func.kind(*l) {
         Kind::Num(t) if t.is_int() => {

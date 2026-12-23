@@ -345,6 +345,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       mir::merge_loops(&mut program, self.debug_variables());
       mir::stream_splits(&mut program, self.debug_variables());
       mir::check_ahead(&mut program);
+      mir::choose_arms(&mut program);
     }
     mir::share_lookups(&mut program);
     Ok(program)

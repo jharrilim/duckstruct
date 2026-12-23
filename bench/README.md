@@ -100,8 +100,10 @@ Geometric mean vs Rust, checked: 0.91x
 
 What's behind the larger gaps:
 
-- **`collatz`**: mostly the checks for integer overflow, which keep LLVM from working out both arms
-  of its `if` and choosing one.
+- **`collatz`**: the checks for integer overflow keep LLVM from working out both arms of its `if`, and
+  which one is next can't be guessed. The table is from before the compiler did that itself (see
+  [cheaper-checks.md](../docs/design/cheaper-checks.md)). On another machine, it went from 306 ms to 179,
+  where Rust takes 148.
 - **`fib` and `binary_trees`, against checked Rust**: their last call is a loop here (see
   [range-analysis.md](../docs/design/range-analysis.md)), and isn't in Rust where additions are checked.
 - **`nqueens`**: the overflow checks, then the frame pointers that backtraces are read with, which

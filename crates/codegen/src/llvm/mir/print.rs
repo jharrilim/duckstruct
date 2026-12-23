@@ -106,6 +106,7 @@ impl Display for Op {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "{} {}", name, args.join(" "))
       }
+      Op::Choose(c, a, b) => write!(f, "choose {} {} {}", c, a, b),
       Op::Not(v) => write!(f, "not {}", v),
       Op::Compare(op, a, b) => write!(f, "cmp.{} {} {}", op, a, b),
       Op::Concat(a, b) => write!(f, "concat {} {}", a, b),

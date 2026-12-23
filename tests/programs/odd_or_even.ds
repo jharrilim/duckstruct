@@ -1,0 +1,46 @@
+// An `if` on whether a number is odd or even, where both arms are worked out and one chosen. An
+// overflow in the arm that isn't wanted is no error.
+struct Input { n: i64, most: i32, least: i32, small: i8, byte: u8, xs: [i32] }
+let input = Input::decode(
+  "{\"n\": 27, \"most\": 2147483647, \"least\": -2147483648, \"small\": 127, \"byte\": 255, \"xs\": [3, -8, 0, -1, 7, 12]}"
+)?
+
+f steps(start: i64): i32 {
+  let end = while s.n != 1 |{ n: start, steps: 0 }| |s| {
+    { n: if s.n % 2 == 0 { s.n / 2 } else { 3 * s.n + 1 }, steps: s.steps + 1 }
+  }
+  end.steps
+}
+print(steps(input.n))
+
+// The other arm overflows, for the most there is, and the least.
+f either(x: i32): i32 = if x % 2 == 0 { x - 1 + 1 } else { x + 1 - 2 }
+print(either(input.most - 1))
+print(either(input.least + 1))
+f up(x: i32): i32 = if x % 2 == 0 { x / 2 } else { x * 3 + 1 }
+print(up(input.most - 1))
+print(up(input.least))
+f tiny(x: i8): i8 = if x & 1i8 != 0i8 { x - 1i8 } else { x + x }
+print(tiny(input.small))
+f byte(x: u8): u8 = if x % 2u8 == 1u8 { x / 2u8 + 1u8 } else { x * 2u8 }
+print(byte(input.byte))
+
+// Half of one below 0 is rounded towards 0, and `-1 % 2` isn't 1.
+f half(x: i32): i32 = if x % 2 == 1 { x + 1 } else { x / 2 }
+print(for x in input.xs { half(x) })
+print(half(input.least + 1))
+f other(x: i32): i32 = if 0 != x % 2 { x / 2 } else { x / 2 + 1 }
+print(for x in input.xs { other(x) })
+
+// More than one value, of which one is passed on as it is.
+struct Tally { odd: i32, even: i32, last: i32 }
+print(for x in input.xs |Tally { odd: 0, even: 0, last: 9 }| |t| {
+  if x % 2 == 0 {
+    Tally { odd: t.odd, even: t.even + x, last: x }
+  } else {
+    Tally { odd: t.odd + x, even: t.even, last: t.last }
+  }
+})
+print(for x in input.xs |Tally { odd: 0, even: 0, last: 9 }| |t| {
+  if x % 2 == 0 { t } else { Tally { odd: t.odd + x, even: t.even, last: x } }
+})

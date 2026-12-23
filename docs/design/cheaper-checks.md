@@ -1,6 +1,7 @@
 # Overflow checks that cost less
 
-Status: steps 1 and 2, counters and sums of the index, are built (`mir/ahead.rs`). Step 3 isn't.
+Status: all three steps are built. Counters and sums of the index are in `mir/ahead.rs`, and odd or
+even in `mir/choose.rs`.
 
 An integer overflow stops a Duckstruct program, and that stays so: same message, same line, same
 moment. What a check costs is rarely the check itself. It's that LLVM can't change a loop around an
@@ -159,14 +160,43 @@ working out both arms isn't. In C, choosing between `3 * s + 1` and `s >> 7`, an
 Of 70 `if`s of this shape found in loops, most are in parsers, asking whether a byte is a newline or a
 digit, which is guessed well. Doing it to all of them would make those slower. So it's only for a
 condition on whether a number is even or odd (`x % 2` or `x & 1`, compared with 0 or 1), which is as
-good as a coin toss for most numbers. Only `collatz` has one, of the programs looked at. It's worth
-building after the first, and only if it stays small.
+good as a coin toss for most numbers.
+
+### How it's built
+
+- Each arm may have up to 8 instructions of arithmetic on numbers, and stop only where it overflows. One
+  of them has a check: with none, LLVM does this by itself.
+- A condition on a loop's index is left alone. That's even every other time, which is easily guessed.
+- An object is chosen a field at a time.
+- `n / 2` rounds towards 0, so for a number below 0 it's more than a shift. Where it's only wanted if `n`
+  is even, a shift does. That took `collatz` from 215 ms to 173. It needs to be known that `n` is even: if
+  `n % 2 == 1` is false, `n` may be -1, as `-1 % 2` is.
+- The choice is marked `unpredictable`, or LLVM may make a branch of it again.
+
+### What it gave
+
+`collatz` at the four places in memory, best of 5: 208 to 303 ms before, and 170 to 181 after. Rust takes
+148. No other benchmark changed.
+
+A loop over 20,000 numbers, 5,000 times, by what the numbers are:
+
+| | Branch | Both arms |
+|---|--:|--:|
+| Odd or even at random | 300 ms | 78 ms |
+| All even | 37 ms | 81 ms |
+| All odd | 45 ms | 77 ms |
+| At random, each round needing the one before | 289 ms | 136 ms |
+| All even, needing the one before | 55 ms | 136 ms |
+
+**So it's slower, by up to 2.5 times, for numbers that are nearly all one or the other.** That's a guess
+about what programs do, and not something known about them. In the 361 other programs of `tests/programs`
+and `bench` than its own tests, only `collatz` has such an `if`.
 
 ## Steps
 
 1. **Counters** (built): the loop made twice, and the question ahead, for counters alone.
 2. **Sums of the index** (built), and small functions called with it. That's `spectral_norm`.
-3. **Odd or even**, as above. That's `collatz`.
+3. **Odd or even** (built), as above. That's `collatz`.
 
 Each is measured before the next is begun: every benchmark before and after, `collatz` at several
 places in memory, and how much longer `ds compile` takes and how much bigger programs get.
@@ -184,6 +214,10 @@ places in memory, and how much longer `ds compile` takes and how much bigger pro
   stopping. With nothing asked about the last round, 5 of 10 did something else. Those programs don't
   reach a product that's lower between its ends, or an index that wraps to where it started, so
   `sums_dip.ds` and `sums_wrap.ds` do; each is wrong without the question for it.
+
+- `if`s on odd or even (`odd_or_even*.ds`, and a table in `mir/tests.rs`): 60 random programs did the same
+  in 11,520 runs, 3,715 of them stopping. With all but the first overflow let pass, all 8 tried did
+  something else, and with `n % 2 == 1` taken to say that others are even, 1 of 8 did.
 
 ## Considered, and not chosen
 

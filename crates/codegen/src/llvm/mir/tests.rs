@@ -343,6 +343,7 @@ fn mir_rc_for(source: &str) -> String {
     super::merge_loops(program, false);
     super::stream_splits(program, false);
     super::check_ahead(program);
+    super::choose_arms(program);
     super::share_lookups(program);
     super::insert_rc_program(program, |k| generator.is_counted(k));
     super::verify_program(program, generator).expect("verifying");
@@ -866,6 +867,47 @@ fn a_sum_of_the_index_is_asked_about_ahead_of_its_loop() {
       |w: &&[&str]| w[0].starts_with("bb") && w[0].contains(": int") && w[1].contains("= int_lt ");
     let loops = lines.windows(2).filter(starts).count();
     assert_eq!(loops, 1 + twice as usize, "{}\n{}", body, go);
+  }
+}
+
+/// `if`s on whether a number is odd or even: how many values are chosen with no branch, and
+/// whether a division is made a shift.
+#[test]
+fn an_arm_is_chosen_where_a_number_is_odd_or_even() {
+  for (chosen, shifts, body) in [
+    (1, true, "if n % 2 == 0 { n / 2 } else { n * 3 + 1 }"),
+    (1, true, "if 1 & n != 0 { n * 3 + 1 } else { n / 2 }"),
+    (1, true, "if (n & 1) == 1 { n * 3 + 1 } else { n / 2 }"),
+    (1, false, "if n % 2 == 0 { n + 1 } else { n }"),
+    // One that isn't 1 may be -1, and so odd. Or it's another that's halved, or by another.
+    (1, false, "if n % 2 == 1 { n + 1 } else { n / 2 }"),
+    (1, false, "if n % 2 == 0 { m / 2 } else { n + 1 }"),
+    (1, false, "if n % 2 == 0 { n / 4 } else { n + 1 }"),
+    (1, false, "if n % 2 == 0 { n + 1 } else { n / 2 }"),
+    // Each field by itself, but one that's the same.
+    (2, true, "{ let p = if n % 2 == 0 { { a: n / 2, b: m, c: m } } else { { a: m, b: m, c: n + 1 } }; p.a ^ p.c }"),
+    // Not a condition on that, or on a loop's index.
+    (0, false, "if n % 3 == 0 { n / 2 } else { n + 1 }"),
+    (0, false, "if n < 0 { n / 2 } else { n + 1 }"),
+    (0, false, "for i in 0..n |0| |c| if i % 2 == 0 { c ^ (i + m * m) } else { c }"),
+    // Nothing that may stop, something that may stop otherwise, or takes long.
+    (0, false, "if n % 2 == 0 { n ^ m } else { n }"),
+    (0, false, "if n % 2 == 0 { n + 1 } else { n / m }"),
+    (0, false, "if n % 2 == 0 { n + 1 } else { xs[n] }"),
+    (0, false, "if n % 2 == 0 { n + 1 } else { go(xs, m, n) }"),
+    (0, false, "if n % 2 == 0 { n + 1 } else { n + m + n + m + n + m + n + m + n + m }"),
+    (0, false, "if n % 2 == 0 { n + 1 } else { if m > 3 { n } else { m } }"),
+  ] {
+    let source = format!(
+      "f go(xs: [i32], n: i32, m: i32): i32 = {}\nf g(xs: [i32], n: i32, m: i32) {{ go(xs, n, m) }}",
+      body
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    let choices = go.lines().filter(|l| l.contains(": i32 = choose ")).count();
+    assert_eq!(choices, chosen, "{}\n{}", body, go);
+    assert_eq!(go.contains(" = shr "), shifts, "{}\n{}", body, go);
   }
 }
 

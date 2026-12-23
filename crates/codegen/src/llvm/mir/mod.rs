@@ -8,6 +8,7 @@
 
 mod ahead;
 mod builder;
+mod choose;
 mod effects;
 mod emit;
 mod lookups;
@@ -25,6 +26,7 @@ mod tests;
 
 pub(crate) use ahead::check_ahead;
 pub(crate) use builder::FunctionBuilder;
+pub(crate) use choose::choose_arms;
 pub(crate) use emit::build_module;
 pub(crate) use lookups::share_lookups;
 pub(crate) use lower::lower_program;
@@ -1079,6 +1081,9 @@ pub(crate) enum Op {
   /// or `llvm.pow.f64` of two (the `math` module's leaves).
   NumberIntrinsic(&'static str, Vec<Var>),
   Not(Var),
+  /// The second if the first, a boolean, is true, or else the third: two numbers of a kind, or
+  /// two booleans. Both are there already, so there's no branch.
+  Choose(Var, Var, Var),
   /// Numbers, booleans or strings, by the operands' kind; bytes, only `==` and `!=`.
   Compare(CmpOp, Var, Var),
 
@@ -1443,6 +1448,7 @@ macro_rules! operands_of {
       | Op::ReleaseHandle(v, _)
       | Op::IsNull(v)
       | Op::FileErrorKind { path: v, .. } => vec![$var!(v)],
+      Op::Choose(c, a, b) => vec![$var!(c), $var!(a), $var!(b)],
       Op::Arith(_, a, b)
       | Op::ArithOk(_, a, b)
       | Op::Compare(_, a, b)

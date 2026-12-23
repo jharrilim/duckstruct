@@ -184,6 +184,7 @@ number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=118 bytes=7401
 object_function_fields: live=0 allocations=8 bytes=303
 objects: live=0 allocations=0 bytes=0
+odd_or_even: live=0 allocations=230 bytes=13470
 operators_on_unknown_values: live=0 allocations=248 bytes=16403
 optional_params: live=0 allocations=86 bytes=4235
 optional_params_async: live=0 allocations=74 bytes=4327
