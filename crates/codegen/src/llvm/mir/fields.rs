@@ -1,0 +1,218 @@
+//! An object's fields read once each, all in one place, so that each is let go of
+//! after its own last use (see docs/design/memory-management.md).
+//!
+//! In `Made { a: m.a.push(i), b: m.b.push(i) }`, `m` is still to be read for `b` when `a` is
+//! pushed to. `m` holds its array too, so the push would copy it, each time round a loop.
+//! With both fields read first, `m` is done with before either push, and each array is held
+//! once.
+//!
+//! They're read just before the first of them was, or where the ways to them part if they're
+//! read on several. An object is a struct passed by value, never changed, so that's as good a
+//! time as any, also when the program might not come to read them all: that costs a count up
+//! and down at most. Nothing is held for longer than before, as the object held all of its
+//! fields up to its last use.
+//!
+//! Run just before `dup`s and `drop`s are put in. Only objects that something read out of is
+//! consumed (which an update in place is) are changed: for others there's nothing to gain.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{merge::rename, ownership::consumed_by, ownership::Borrowed};
+use super::{Function, Inst, Kind, Op, Var};
+
+pub(super) fn read_fields_first(func: &mut Function, borrowed: &Borrowed) {
+  let reads = Reads::of(func);
+  if reads.fields.is_empty() {
+    return;
+  }
+  let consumed = reads.consumed_from(func, borrowed);
+  // A borrowed parameter is its caller's, which holds it throughout.
+  let kept: HashSet<Var> = match borrowed.get(&func.name) {
+    Some(flags) => {
+      let params = func.params.iter().zip(flags);
+      params.filter(|(_, b)| **b).map(|(p, _)| *p).collect()
+    }
+    None => HashSet::new(),
+  };
+  let mut plan = Plan::default();
+  let mut dominators: Option<Dominators> = None;
+  // From each object that isn't itself a field of another, inwards.
+  let mut objects: Vec<Vec<Var>> = (0..func.vars.len() as u32)
+    .map(Var)
+    .filter(|v| reads.fields.contains_key(v) && !reads.is_field.contains(v))
+    .map(|v| vec![v])
+    .collect();
+  // Each a list of variables that are all the same field, read in several places.
+  while let Some(same) = objects.pop() {
+    let of_it = || same.iter().filter_map(|v| reads.fields.get(v)).flatten();
+    let uses: usize = same.iter().filter_map(|v| reads.uses.get(v)).sum();
+    let gains = uses > 1
+      && same
+        .iter()
+        .any(|v| consumed.contains(v) && !kept.contains(v));
+    if !gains {
+      objects.extend(of_it().map(|(read, _)| vec![*read]));
+      continue;
+    }
+    let mut by_index: Vec<(usize, Vec<Var>)> = Vec::new();
+    for (read, index) in of_it() {
+      match by_index.iter_mut().find(|(i, _)| i == index) {
+        Some((_, there)) => there.push(*read),
+        None => by_index.push((*index, vec![*read])),
+      }
+    }
+    let dominators = dominators.get_or_insert_with(|| Dominators::of(func));
+    let at = dominators.before_all(func, of_it().map(|(read, _)| reads.at[read]));
+    for (index, there) in by_index {
+      let first = there[0];
+      plan.first.extend(there.iter().map(|v| (*v, first)));
+      // (An object is come to before its fields are, so it's read before they are.)
+      plan.at.entry(at).or_default().push(Inst {
+        dest: Some(first),
+        op: Op::Field(same[0], index),
+        at: None,
+      });
+      objects.push(there);
+    }
+  }
+  plan.carry_out(func);
+}
+
+/// A place in a function: a block, and the instruction in it that comes next (or how many
+/// there are, for its end).
+type At = (usize, usize);
+
+/// The fields a function reads out of its objects.
+#[derive(Default)]
+struct Reads {
+  /// For each object, the variables its fields are read into, and which field each is.
+  fields: HashMap<Var, Vec<(Var, usize)>>,
+  is_field: HashSet<Var>,
+  /// Where each field is read.
+  at: HashMap<Var, At>,
+  /// What each value was read out of, whatever that is.
+  source: HashMap<Var, Var>,
+  /// How many times each object is used.
+  uses: HashMap<Var, usize>,
+}
+
+impl Reads {
+  fn of(func: &Function) -> Reads {
+    let mut reads = Reads::default();
+    let is_object = |v: &Var| matches!(func.kind(*v), Kind::Object(_));
+    // (What can't be reached has no dominators, and is never run.)
+    for id in func.reverse_postorder() {
+      let block = func.block(id);
+      for (i, inst) in block.insts.iter().enumerate() {
+        for v in inst.op.operands().iter().filter(|v| is_object(v)) {
+          *reads.uses.entry(*v).or_default() += 1;
+        }
+        let Some(dest) = inst.dest else { continue };
+        if let Some(from) = inst.op.read_out_of() {
+          reads.source.insert(dest, from);
+        }
+        if let Op::Field(from, index) = &inst.op {
+          if is_object(from) {
+            reads.fields.entry(*from).or_default().push((dest, *index));
+            reads.is_field.insert(dest);
+            reads.at.insert(dest, (id.0 as usize, i));
+          }
+        }
+      }
+      for v in block.term.operands().iter().filter(|v| is_object(v)) {
+        *reads.uses.entry(*v).or_default() += 1;
+      }
+    }
+    reads
+  }
+
+  /// What something read out of, at any depth, is consumed.
+  fn consumed_from(&self, func: &Function, borrowed: &Borrowed) -> HashSet<Var> {
+    let mut out = HashSet::new();
+    for v in consumed_by(func, borrowed) {
+      let mut from = self.source.get(&v);
+      while let Some(v) = from.filter(|v| out.insert(**v)) {
+        from = self.source.get(v);
+      }
+    }
+    out
+  }
+}
+
+/// Which block each is only come to through.
+struct Dominators {
+  /// Each block's place in reverse postorder.
+  place: HashMap<usize, usize>,
+  /// The closest block that's on every way to each.
+  closest: Vec<Option<usize>>,
+}
+
+impl Dominators {
+  fn of(func: &Function) -> Dominators {
+    let order = func.reverse_postorder();
+    let places = order.iter().enumerate();
+    Dominators {
+      place: places.map(|(i, b)| (b.0 as usize, i)).collect(),
+      closest: func.immediate_dominators(&order),
+    }
+  }
+
+  /// The last place that's come to before any of `places`, whichever way is taken.
+  fn before_all(&self, func: &Function, places: impl Iterator<Item = At> + Clone) -> At {
+    let blocks = places.clone().map(|(b, _)| b);
+    let common = blocks.reduce(|mut a, mut b| {
+      while a != b {
+        // The later of the two isn't on every way to the other.
+        let later = if self.place[&a] > self.place[&b] {
+          &mut a
+        } else {
+          &mut b
+        };
+        *later = self.closest[*later].expect("only the entry has none before it");
+      }
+      a
+    });
+    let block = common.expect("a place");
+    let there = places.filter(|(b, _)| *b == block).map(|(_, i)| i);
+    (block, there.min().unwrap_or(func.blocks[block].insts.len()))
+  }
+}
+
+/// What to read where.
+#[derive(Default)]
+struct Plan {
+  /// For each variable a field was read into, the one it's read into now.
+  first: HashMap<Var, Var>,
+  /// What to read at each place.
+  at: HashMap<At, Vec<Inst>>,
+}
+
+impl Plan {
+  fn carry_out(mut self, func: &mut Function) {
+    let mut changed: Vec<usize> = self.at.keys().map(|(b, _)| *b).collect();
+    // Where those read elsewhere now were.
+    changed.extend((0..func.blocks.len()).filter(|b| {
+      let insts = &func.blocks[*b].insts;
+      let mut reads = insts.iter().filter_map(|i| i.dest);
+      reads.any(|d| self.first.contains_key(&d))
+    }));
+    changed.sort();
+    changed.dedup();
+    for b in changed {
+      let before = std::mem::take(&mut func.blocks[b].insts);
+      let end = before.len();
+      let mut insts = Vec::with_capacity(end);
+      for (i, inst) in before.into_iter().enumerate() {
+        insts.extend(self.at.remove(&(b, i)).into_iter().flatten());
+        if !inst.dest.is_some_and(|d| self.first.contains_key(&d)) {
+          insts.push(inst);
+        }
+      }
+      insts.extend(self.at.remove(&(b, end)).into_iter().flatten());
+      func.blocks[b].insts = insts;
+    }
+    if !self.first.is_empty() {
+      rename(func, 0, |v| *v = self.first.get(v).copied().unwrap_or(*v));
+    }
+  }
+}

@@ -402,6 +402,45 @@ f show(s: string, xs: [string], n: number) { print(count(xs, n)); print(keep(s))
 }
 
 #[test]
+fn ownership_reads_the_fields_an_update_takes_first() {
+  // Both arrays are read out of `m`, which is then dropped, before either is pushed to, so
+  // each push has the only reference. `n`, read after them, doesn't keep `m` either.
+  assert_snapshot!(mir_rc_for(
+    "struct Made { a: [i32], b: [i32], n: i32 }
+f go(n: i32) = for i in 0..n |Made { a: [], b: [], n: 0 }| |m| {
+  Made { a: m.a.push(i), b: m.b.push(i), n: m.n }
+}
+f show(n: i32) { print(go(n).a.length()) }"
+  ));
+}
+
+#[test]
+fn ownership_reads_fields_first_only_where_they_are_needed() {
+  // Read in both branches of the inner `if`, `a` is read once, ahead of it, and not where
+  // `m` is given back whole. It's `dup`ed for the push, as its length is asked for after.
+  assert_snapshot!(mir_rc_for(
+    "struct Made { a: [i32], b: [i32] }
+f step(m: Made, whole: boolean, i: i32): Made {
+  if whole { m } else {
+    let a = if i == 0 { m.a.push(i) } else { m.a }
+    Made { a: a, b: m.b.push(m.a.length() as i32) }
+  }
+}
+f show(xs: [i32], whole: boolean, i: i32) { print(step(Made { a: xs, b: xs }, whole, i).a.length()) }"
+  ));
+}
+
+#[test]
+fn ownership_leaves_an_object_whose_fields_are_only_read() {
+  // Nothing is updated, so there's nothing to gain: `m` stays borrowed.
+  assert_snapshot!(mir_rc_for(
+    "struct Made { a: [i32], b: [i32] }
+f total(m: Made) { m.a.length() + m.b.length() + m.a.length() }
+f show(xs: [i32]) { print(total(Made { a: xs, b: xs })) }"
+  ));
+}
+
+#[test]
 fn ownership_drops_on_the_branch_that_does_not_use_a_value() {
   // `a` is only used when `c` is true and `b` only when it's false: each is dropped at the
   // start of the other branch.

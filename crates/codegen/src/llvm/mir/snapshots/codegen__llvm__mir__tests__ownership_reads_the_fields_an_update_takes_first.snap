@@ -1,0 +1,64 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+expression: "mir_rc_for(\"struct Made { a: [i32], b: [i32], n: i32 }\nf go(n: i32) = for i in 0..n |Made { a: [], b: [], n: 0 }| |m| {\n  Made { a: m.a.push(i), b: m.b.push(i), n: m.n }\n}\nf show(n: i32) { print(go(n).a.length()) }\")"
+---
+fn f_go__i32(v0 (n): i32) -> object#0 {
+bb0:
+  v4: int = int 0
+  v5: int = convert v0
+  v6: array#1 = array#1 []
+  drop v6
+  v7: array#0 = array#0 []
+  v8: array#1 = array#1 []
+  drop v8
+  v9: array#0 = array#0 []
+  v10: i32 = num 0
+  v11: object#0 = object#0 { v7, v9, v10 }
+  v12: int = int 0
+  jump bb1(v12, v11)
+bb1(v13 (i): int, v14 (m): object#0):
+  v17: bool = int_lt v13 v5
+  branch v17 bb2 bb6
+bb2:
+  v18 (i): i32 = convert v13
+  v19: array#0 = field v14.0
+  dup v19
+  v21: array#0 = field v14.1
+  dup v21
+  v23: i32 = field v14.2
+  drop v14
+  v20: array#0 = push v19 v18
+  v22: array#0 = push v21 v18
+  v24: object#0 = object#0 { v20, v22, v23 }
+  jump bb3(v24)
+bb3(v15: object#0):
+  v25: int = int 1
+  v26: int = int_add v13 v25
+  jump bb1(v26, v15)
+bb4(v16: object#0):
+  jump bb5(v16)
+bb5(v27: object#0):
+  ret v27
+bb6:
+  jump bb4(v14)
+}
+
+fn f_show__i32(v0 (n): i32) -> number {
+bb0:
+  v1: object#0 = call f_go__i32(v0)
+  v2: array#0 = field v1.0
+  dup v2
+  drop v1
+  v3: int = len v2
+  drop v2
+  v4: i32 = convert v3
+  print v4
+  v5: number = number 0
+  ret v5
+}
+
+fn main() -> number {
+bb0:
+  v0: number = number 0
+  ret v0
+}

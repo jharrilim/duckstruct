@@ -1,0 +1,54 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+expression: "mir_rc_for(\"struct Made { a: [i32], b: [i32] }\nf total(m: Made) { m.a.length() + m.b.length() + m.a.length() }\nf show(xs: [i32]) { print(total(Made { a: xs, b: xs })) }\")"
+---
+fn f_total__o6e71d6dee3(v0 (m): object#0) -> i32 {
+bb0:
+  v1: array#0 = field v0.0
+  dup v1
+  v2: int = len v1
+  drop v1
+  v3: i32 = convert v2
+  v4: array#0 = field v0.1
+  dup v4
+  v5: int = len v4
+  drop v4
+  v6: i32 = convert v5
+  v7: bool = add_ok v3 v6
+  branch v7 bb1 bb2
+bb1:
+  v9: i32 = add v3 v6
+  v10: array#0 = field v0.0
+  dup v10
+  v11: int = len v10
+  drop v10
+  v12: i32 = convert v11
+  v13: bool = add_ok v9 v12
+  branch v13 bb3 bb4
+bb2:
+  v8: string = string "integer overflow: the result doesn't fit in an i32"
+  fail v8
+bb3:
+  v15: i32 = add v9 v12
+  ret v15
+bb4:
+  v14: string = string "integer overflow: the result doesn't fit in an i32"
+  fail v14
+}
+
+fn f_show__af02d93ded8(v0 (xs): array#0) -> number {
+bb0:
+  dup v0
+  v1: object#0 = object#0 { v0, v0 }
+  v2: i32 = call f_total__o6e71d6dee3(v1)
+  drop v1
+  print v2
+  v3: number = number 0
+  ret v3
+}
+
+fn main() -> number {
+bb0:
+  v0: number = number 0
+  ret v0
+}
