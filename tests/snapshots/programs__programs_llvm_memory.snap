@@ -73,7 +73,7 @@ fold_unchanged_branch: live=0 allocations=2 bytes=144
 folding: live=0 allocations=4 bytes=164
 folding_keeps_effects: live=0 allocations=10 bytes=311
 folds_from_the_first_element: live=0 allocations=232 bytes=15398
-folds_pushing_arrays: live=0 allocations=16 bytes=647
+folds_pushing_arrays: live=0 allocations=15 bytes=559
 folds_skipping_the_last_element: live=0 allocations=2 bytes=96
 folds_widening_type_arguments: live=0 allocations=14 bytes=482
 for_patterns: live=0 allocations=19 bytes=824
@@ -156,7 +156,7 @@ math_methods: live=0 allocations=85 bytes=2994
 math_pi: live=0 allocations=2 bytes=149
 math_pow: live=0 allocations=17 bytes=995
 math_trig: live=0 allocations=19 bytes=869
-merged_loops: live=0 allocations=183 bytes=10090
+merged_loops: live=0 allocations=268 bytes=12647
 merged_loops_async: live=0 allocations=106 bytes=5655
 method_defaults_at_runtime: live=0 allocations=63 bytes=2798
 method_named_like_a_variable: live=0 allocations=22 bytes=1564

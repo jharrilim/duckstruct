@@ -1,0 +1,10 @@
+// The second loop overflows at the second element, once the first has printed them all.
+struct Input { ns: [i32] }
+let input = Input::decode("{\"ns\": [1, 2000000000, 3, 4]}")?
+
+f says(n: i32): i32 { print("made " + n); n }
+f sum(ns: [i32]): i32 {
+  let ys = for n in ns where n != 3 { says(n) }
+  for y in ys |1000000000| |sum| sum + y
+}
+print(sum(input.ns))
