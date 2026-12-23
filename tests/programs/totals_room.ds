@@ -2,8 +2,10 @@
 // a power of two, by where the sum starts and how many rounds there are.
 struct Input { n: i32, most: i32, one: i32, long: i64 }
 let input = Input::decode(
-  "{\"n\": 1024, \"most\": 2147483647, \"one\": 1, \"long\": 9223372036854775807}"
+  "{\"n\": 1024, \"most\": 2147483647, \"one\": 1, \"long\": 0}"
 )?
+// (JSON's numbers don't go this far.)
+let long = input.long + 9223372036854775807i64
 f with(n: i32, at: i32, x: i32): [i32] = for i in 0..n { if i == at { x } else { i % 3 - 1 } }
 f added(xs: [i32], start: i32): i32 = for x in xs |start| |sum| sum + x
 f taken(xs: [i32], start: i32): i32 = for x in xs |start| |sum| sum - x
@@ -31,7 +33,7 @@ print(taken(near, input.most - 1))
 print([made(with(50, 9, input.most / 3), 1)[9], made(with(50, 9, -input.most / 3), 1)[9]])
 
 // 64 bits each.
-let longs = for x in with(300, 7, 5) { (x as i64) * (input.long / 5) }
+let longs = for x in with(300, 7, 5) { (x as i64) * (long / 5) }
 print(longs[7])
 f total(xs: [i64], start: i64): i64 = for x in xs |start| |sum| sum - x
-print(total(for x in with(300, 7, 5) { x as i64 }, 5 - input.long))
+print(total(for x in with(300, 7, 5) { x as i64 }, 5 - long))

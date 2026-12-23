@@ -235,8 +235,9 @@ f encode(value: Type): string
 ```
 
 Writes a struct or enum as compact JSON text. It can't fail. Each value is written the way
-[`Type::decode`](#typedecode) reads it, so what's written reads back as the same value; the
-rules are in [Writing your own types](#writing-your-own-types).
+[`Type::decode`](#typedecode) reads it, so what's written reads back as the same value (but for
+whole numbers [too large to read](#large-whole-numbers)); the rules are in
+[Writing your own types](#writing-your-own-types).
 
 ```duckstruct
 struct Point { x: number, y: number }
@@ -289,7 +290,8 @@ f to_json(value: Type): Json
 ```
 
 Returns a struct or enum as a `Json`, to write with [`pretty`](#pretty) or put in another
-value. It can't fail, and writes the value as [`Type::encode`](#typeencode) does.
+value. It can't fail, and writes the value as [`Type::encode`](#typeencode) does, except that a
+[large whole number](#large-whole-numbers) is rounded.
 
 ```duckstruct
 use json::{ pretty }
@@ -476,6 +478,7 @@ place in `path` and an `at` of -1: `expected a number at points[2].x`, or
 | Type | From |
 |---|---|
 | `number`, `string`, `boolean` | That kind of value |
+| `i32`, `u8` and the other integer types | A whole number that fits. For an `i64` or a `u64`, one [below 2<sup>53</sup>](#large-whole-numbers) |
 | `Json` | Any value, kept as it is |
 | `Option<T>` | `null`, or a missing field, as `Option::None`; else a `T` |
 | `[T]` | An array of `T`s |
@@ -490,6 +493,28 @@ keys aren't strings) can't be read, which is an error where `decode` or `from_js
 
 When the value doesn't fit, `error.message()` says what was expected and where:
 `expected a number at points[2].x`, or ``missing field `name` ``.
+
+### Large whole numbers
+
+A `Json::Number` is an `f64`, which holds every whole number only up to 2<sup>53</sup>
+(9007199254740992). From there on, [`parse`](#parse) gives the nearest number an `f64` can hold,
+as JavaScript's `JSON.parse` does. So an `i64` or a `u64` can be read only from a number below
+2<sup>53</sup> (and above -2<sup>53</sup>): anything else is an error, not a number close to the
+one in the text. To read larger ones, such as 64-bit IDs, have them sent as strings.
+
+```duckstruct
+struct User { id: i64 }
+
+match User::decode("{ \"id\": 9007199254740993 }") {
+  Result::Ok { value } => print(value.id),
+  Result::Err { error } => print(error.message()),
+}
+// expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at id
+```
+
+[`encode`](#encode) and [`Type::encode`](#typeencode) write every digit of an `i64` or a `u64`,
+however large. [`to_json`](#to_json) and [`Type::to_json`](#typeto_json) give a `Json`, so they
+round it.
 
 ### Writing
 

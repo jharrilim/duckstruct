@@ -2,8 +2,10 @@
 // and one fewer. What a round makes is the same whether it's done again with its checks or not.
 struct Input { n: i32, most: i32, least: i32, big: i64, byte: u8 }
 let input = Input::decode(
-  "{\"n\": 1024, \"most\": 2147483647, \"least\": -2147483648, \"big\": 9223372036854775807, \"byte\": 200}"
+  "{\"n\": 1024, \"most\": 2147483647, \"least\": -2147483648, \"big\": 0, \"byte\": 200}"
 )?
+// (JSON's numbers don't go this far.)
+let big = input.big + 9223372036854775807i64
 f numbers(n: i32, by: i32): [i32] = for i in 0..n { i % 10 * by }
 f with(xs: [i32], at: i32, big: i32): [i32] = for i in 0..xs.length() { if i == at { big } else { xs[i] } }
 // All of an array, as a number.
@@ -35,7 +37,7 @@ print([points[0], points[1499]])
 print(sum(for p in points { p.x + p.y }))
 
 // Other kinds, and what isn't an integer.
-let wide = for x in numbers(1300, 11) { (x as i64) * 3i64 + (input.big - 297i64) }
+let wide = for x in numbers(1300, 11) { (x as i64) * 3i64 + (big - 297i64) }
 print([wide[0], wide[9], wide[1299]])
 let bytes = for i in 0..1100 { (i % 50) as u8 }
 let more = for b in bytes { b + input.byte }

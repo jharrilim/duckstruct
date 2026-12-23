@@ -64,6 +64,83 @@ enum Def<'a> {
   Enum(Vec<(String, &'a [StructField])>),
 }
 
+/// What's written for a type.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Makes {
+  /// A value of the type, from a `Json`.
+  Value,
+  /// A `Json`, from a value.
+  Json,
+  /// JSON text, from a value. Not by way of a `Json`, whose numbers are `f64`s: an `i64` or a
+  /// `u64` may have more digits than one holds.
+  Text,
+}
+
+impl Makes {
+  /// What the functions that make it are called: `t` or `w`.
+  fn letter(self) -> &'static str {
+    match self {
+      Makes::Text => "w",
+      _ => "t",
+    }
+  }
+
+  /// The type they give.
+  fn ty(self) -> &'static str {
+    match self {
+      Makes::Text => "string",
+      _ => "Json",
+    }
+  }
+
+  fn null(self) -> String {
+    match self {
+      Makes::Text => "\"null\"".to_string(),
+      _ => "Json::Null".to_string(),
+    }
+  }
+
+  /// A name, which needs no escapes.
+  fn name(self, name: &str) -> String {
+    match self {
+      Makes::Text => format!("\"\\\"{}\\\"\"", name),
+      _ => format!("Json::String {{ value: \"{}\" }}", name),
+    }
+  }
+
+  /// An array of `items`, each an expression that makes one.
+  fn array(self, items: &[String]) -> String {
+    match self {
+      Makes::Text if items.is_empty() => "\"[]\"".to_string(),
+      Makes::Text => format!("\"[\" + {} + \"]\"", items.join(" + \",\" + ")),
+      _ => format!("Json::Array {{ items: [{}] }}", items.join(", ")),
+    }
+  }
+
+  /// An object of `fields`, each a name and an expression that makes its value.
+  fn object(self, fields: &[(String, String)]) -> String {
+    if self == Makes::Text {
+      let fields: Vec<String> = fields
+        .iter()
+        .enumerate()
+        .map(|(i, (name, value))| {
+          let before = if i == 0 { "{" } else { "," };
+          format!("\"{}\\\"{}\\\":\" + {} + ", before, name, value)
+        })
+        .collect();
+      return match fields.is_empty() {
+        true => "\"{}\"".to_string(),
+        false => format!("{}\"}}\"", fields.concat()),
+      };
+    }
+    let fields: Vec<String> = fields
+      .iter()
+      .map(|(name, value)| format!("Field {{ key: \"{}\", value: {} }}", name, value))
+      .collect();
+    format!("Json::Object {{ fields: [{}] }}", fields.join(", "))
+  }
+}
+
 struct Gen<'a> {
   db: &'a [StructInfo],
   /// What the prelude's `Option` is called in the linked program.
@@ -72,15 +149,15 @@ struct Gen<'a> {
   set: &'a str,
   /// Each type's id (see `stable_ids`).
   ids: StableIds,
-  /// The types whose decoder (`false`) or encoder (`true`) is asked for, each once.
-  asked: FxHashSet<(String, bool)>,
+  /// The types that functions are asked for, and what they make, each once.
+  asked: FxHashSet<(String, Makes)>,
   /// Those not yet written.
-  pending: Vec<(String, bool)>,
+  pending: Vec<(String, Makes)>,
   /// Each array helper's id, by its element type as written.
   arrays: StableIds,
-  /// Each array-writing helper's id, by its element type as written.
+  /// Each array-writing helper's id, by its element type as written, and what it makes.
   written_arrays: StableIds,
-  /// Each map helper's id, by its values' type as written, and whether it writes.
+  /// Each map helper's id, by its values' type as written, and what it makes.
   maps: StableIds,
   /// Each object-shape helper's id, by its type as written.
   shapes: StableIds,
@@ -128,7 +205,12 @@ pub(crate) fn generate(
   };
   let mut entries = FxHashMap::default();
   for (ty, method) in &ok {
-    let k = gen.ask(ty, writes(method));
+    let makes = match method.as_str() {
+      "encode" => Makes::Text,
+      "to_json" => Makes::Json,
+      _ => Makes::Value,
+    };
+    let k = gen.ask(ty, makes);
     let name = match method.as_str() {
       "decode" => format!("__ds_json_decode{}", k),
       "encode" => format!("__ds_json_encode{}", k),
@@ -147,7 +229,7 @@ pub(crate) fn generate(
         name, k, k
       ),
       "encode" => format!(
-        "pub f {}(value: __ds_jt{}): string = stringify(__ds_json_to{}(value))\n",
+        "pub f {}(value: __ds_jt{}): string = __ds_json_wo{}(value)\n",
         name, k, k
       ),
       // The encoder itself.
@@ -158,11 +240,10 @@ pub(crate) fn generate(
       ),
     };
   }
-  while let Some((ty, encode)) = gen.pending.pop() {
-    if encode {
-      gen.write_encoder(&ty);
-    } else {
-      gen.write_type(&ty);
+  while let Some((ty, makes)) = gen.pending.pop() {
+    match makes {
+      Makes::Value => gen.write_type(&ty),
+      _ => gen.write_encoder(&ty, makes),
     }
   }
   let types = gen
@@ -178,6 +259,14 @@ pub(crate) fn generate(
     },
     problems,
   )
+}
+
+/// 2^53: whole numbers below it are all `f64`s, and from it on, only some.
+const EXACT: &str = "9007199254740992.0";
+
+/// Whether it's an integer type that holds more than an `f64` does exactly.
+fn is_wide(name: &str) -> bool {
+  matches!(name, "i64" | "u64")
 }
 
 /// What every decoder uses: a field by its key (the last, if repeated), where a field is,
@@ -366,11 +455,11 @@ impl Gen<'_> {
     self.ids.id(name).0
   }
 
-  /// The id of the type named `name`, with its encoder (if `encode`) or decoder to
+  /// The id of the type named `name`, with the function that `makes` it, or from it, to
   /// write if it isn't yet.
-  fn ask(&mut self, name: &str, encode: bool) -> String {
-    if self.asked.insert((name.to_string(), encode)) {
-      self.pending.push((name.to_string(), encode));
+  fn ask(&mut self, name: &str, makes: Makes) -> String {
+    if self.asked.insert((name.to_string(), makes)) {
+      self.pending.push((name.to_string(), makes));
     }
     self.id(name)
   }
@@ -436,10 +525,23 @@ impl Gen<'_> {
             "match {v} {{ Json::Number {{ value: __ds_n{k} }} => Result::Ok {{ value: __ds_n{k} as {p} }}, _ => __ds_json_fail(\"expected a number\", {at}) }}"
           )
         }
+        // (From 2^53 on, a `Json`'s number may not be the one that was written: another close to
+        // it, or one of the type where that wasn't.)
         ([p], []) if is_number(p) => {
           let k = self.fresh();
+          let refuse = match p.as_str() {
+            "i64" => Some((
+              format!("__ds_n{k} >= {EXACT} || __ds_n{k} <= -{EXACT}"),
+              "between -2^53 and 2^53",
+            )),
+            "u64" => Some((format!("__ds_n{k} >= {EXACT}"), "below 2^53")),
+            _ => None,
+          };
+          let refuse = refuse.map_or(String::new(), |(past, which)| {
+            format!("if {past} {{ __ds_json_fail(\"expected a whole number {which} (a larger one may not be exact)\", {at}) }} else ")
+          });
           format!(
-            "match {v} {{ Json::Number {{ value: __ds_n{k} }} => if __ds_n{k} as {p} as f64 == __ds_n{k} {{ Result::Ok {{ value: __ds_n{k} as {p} }} }} else {{ __ds_json_fail(\"expected a whole number that fits in {a} {p}\", {at}) }}, _ => __ds_json_fail(\"expected a number\", {at}) }}",
+            "match {v} {{ Json::Number {{ value: __ds_n{k} }} => {refuse}if __ds_n{k} as {p} as f64 == __ds_n{k} {{ Result::Ok {{ value: __ds_n{k} as {p} }} }} else {{ __ds_json_fail(\"expected a whole number that fits in {a} {p}\", {at}) }}, _ => __ds_json_fail(\"expected a number\", {at}) }}",
             a = if p.starts_with('i') { "an" } else { "a" },
           )
         }
@@ -462,13 +564,13 @@ impl Gen<'_> {
           )
         }
         ([p], [_, value]) if is_map_name(p) => {
-          let k = self.map(value, false);
+          let k = self.map(value, Makes::Value);
           let f = self.fresh();
           format!(
             "match {v} {{ Json::Object {{ fields: __ds_xs{f} }} => __ds_json_map{k}(__ds_xs{f}, {at}), _ => __ds_json_fail(\"expected an object\", {at}) }}"
           )
         }
-        ([p], _) => format!("__ds_json_from{}({}, {})", self.ask(p, false), v, at),
+        ([p], _) => format!("__ds_json_from{}({}, {})", self.ask(p, Makes::Value), v, at),
         _ => format!("Result::Ok {{ value: {} }}", v),
       },
       TypeExpr::Array(elem) => {
@@ -519,16 +621,26 @@ impl Gen<'_> {
     k
   }
 
-  /// The id of the helper reading a map of `value`s (or writing one, if `encode`), written
-  /// if it's new.
-  fn map(&mut self, value: &TypeExpr, encode: bool) -> String {
+  /// The id of the helper reading a map of `value`s (or writing one), written if it's new.
+  fn map(&mut self, value: &TypeExpr, makes: Makes) -> String {
     let written = self.written(value);
-    let (k, new) = self.maps.id(&format!("{} {}", written, encode));
+    // (As an id is worked out from this, it's to stay the same.)
+    let id = match makes {
+      Makes::Value => "false",
+      Makes::Json => "true",
+      Makes::Text => "text",
+    };
+    let (k, new) = self.maps.id(&format!("{} {}", written, id));
     if !new {
       return k;
     }
-    let helper = if encode {
-      let value = self.enc(value, "x.value");
+    let helper = if makes == Makes::Text {
+      let value = self.enc(value, "x.value", makes);
+      format!(
+        "\npub f __ds_json_wmap{k}(m: Map<string, {written}>): string = (for x in m |\"{{\"| |out, i| out + (if i > 0 {{ \",\" }} else {{ \"\" }}) + __quote(x.key) + \":\" + {value}) + \"}}\"\n"
+      )
+    } else if makes == Makes::Json {
+      let value = self.enc(value, "x.value", makes);
       format!(
         "\npub f __ds_json_tmap{k}(m: Map<string, {written}>): Json = Json::Object {{ fields: for x in m |[]| |acc, i| acc.push(Field {{ key: x.key, value: {value} }}) }}\n"
       )
@@ -680,45 +792,58 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
     }
   }
 
-  /// An expression giving the `Json` that the value of the expression `v`, a `ty`, is
-  /// written as.
-  fn enc(&mut self, ty: &TypeExpr, v: &str) -> String {
+  /// An expression giving the `Json`, or the text, that the value of the expression `v`, a
+  /// `ty`, is written as.
+  fn enc(&mut self, ty: &TypeExpr, v: &str, makes: Makes) -> String {
+    let text = makes == Makes::Text;
     match ty {
       TypeExpr::Named { path, args, .. } => match (path.as_slice(), args.as_slice()) {
+        ([p], []) if text && is_wide(p) => format!("__json_text({})", v),
+        ([p], []) if text && is_number(p) => format!("__json_text({} as f64)", v),
+        ([p], []) if text && p == "boolean" => format!("__json_text({})", v),
+        ([p], []) if text && p == "string" => format!("__quote({})", v),
+        ([p], []) if text && p == "json/Json" => format!("stringify({})", v),
         ([p], []) if is_number(p) => format!("Json::Number {{ value: {} as f64 }}", v),
         ([p], []) if p == "string" => format!("Json::String {{ value: {} }}", v),
         ([p], []) if p == "boolean" => format!("Json::Bool {{ value: {} }}", v),
         ([p], []) if p == "json/Json" => v.to_string(),
         ([p], [inner]) if p == self.option => {
           let k = self.fresh();
-          let inner = self.enc(inner, &format!("__ds_s{}", k));
+          let inner = self.enc(inner, &format!("__ds_s{}", k), makes);
           format!(
-            "match {v} {{ Option::Some {{ value: __ds_s{k} }} => {inner}, Option::None => Json::Null }}"
+            "match {v} {{ Option::Some {{ value: __ds_s{k} }} => {inner}, Option::None => {} }}",
+            makes.null()
           )
         }
         ([p], [inner]) if p == self.set => self.enc(
           &TypeExpr::Array(Box::new(inner.clone())),
           &format!("({}).to_array()", v),
+          makes,
         ),
         ([p], [_, value]) if is_map_name(p) => {
-          format!("__ds_json_tmap{}({})", self.map(value, true), v)
+          format!(
+            "__ds_json_{}map{}({})",
+            makes.letter(),
+            self.map(value, makes),
+            v
+          )
         }
-        ([p], _) => format!("__ds_json_to{}({})", self.ask(p, true), v),
+        ([p], _) => format!("__ds_json_{}o{}({})", makes.letter(), self.ask(p, makes), v),
         _ => v.to_string(),
       },
       TypeExpr::Array(elem) => {
-        let k = self.written_array(elem);
-        format!("__ds_json_tarr{}({})", k, v)
+        let k = self.written_array(elem, makes);
+        format!("__ds_json_{}arr{}({})", makes.letter(), k, v)
       }
       TypeExpr::Shape(fields) => {
-        let fields: Vec<String> = fields
+        let fields: Vec<(String, String)> = fields
           .iter()
           .map(|(name, t)| {
-            let value = self.enc(t, &format!("{}.{}", v, name));
-            format!("Field {{ key: \"{}\", value: {} }}", name, value)
+            let value = self.enc(t, &format!("{}.{}", v, name), makes);
+            (name.to_string(), value)
           })
           .collect();
-        format!("Json::Object {{ fields: [{}] }}", fields.join(", "))
+        makes.object(&fields)
       }
       // The member the value is, by its type.
       TypeExpr::Union(members) => {
@@ -728,12 +853,12 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
           let name = format!("__ds_m{}", k);
           match m {
             TypeExpr::Named { path, args, .. } if path == &[self.option] && args.len() == 1 => {
-              let inner = self.enc(&args[0], &name);
+              let inner = self.enc(&args[0], &name, makes);
               cases.push(format!("Option::Some {{ value: {name} }} => {inner}"));
-              cases.push("Option::None => Json::Null".to_string());
+              cases.push(format!("Option::None => {}", makes.null()));
             }
             TypeExpr::Array(_) => {
-              let value = self.enc(m, &name);
+              let value = self.enc(m, &name, makes);
               cases.push(format!("[...{name}] => {value}"));
             }
             _ => {
@@ -743,7 +868,7 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
               } else {
                 self.written(m)
               };
-              let value = self.enc(m, &name);
+              let value = self.enc(m, &name, makes);
               cases.push(format!("{written} {name} => {value}"));
             }
           }
@@ -755,48 +880,57 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
         let items: Vec<String> = elements
           .iter()
           .enumerate()
-          .map(|(i, t)| self.enc(t, &format!("({}).{}", v, i)))
+          .map(|(i, t)| self.enc(t, &format!("({}).{}", v, i), makes))
           .collect();
-        format!("Json::Array {{ items: [{}] }}", items.join(", "))
+        makes.array(&items)
       }
-      TypeExpr::Function { .. } | TypeExpr::CFunction { .. } | TypeExpr::Missing => {
-        "Json::Null".to_string()
-      }
+      TypeExpr::Function { .. } | TypeExpr::CFunction { .. } | TypeExpr::Missing => makes.null(),
     }
   }
 
   /// The id of the helper writing an array of `elem`s, written if it's new.
-  fn written_array(&mut self, elem: &TypeExpr) -> String {
+  fn written_array(&mut self, elem: &TypeExpr, makes: Makes) -> String {
     let written = self.written(elem);
-    let (k, new) = self.written_arrays.id(&written);
+    let (k, new) = match makes {
+      Makes::Text => self.written_arrays.id(&format!("{} text", written)),
+      _ => self.written_arrays.id(&written),
+    };
     if !new {
       return k;
     }
-    let item = self.enc(elem, "x");
+    let item = self.enc(elem, "x", makes);
+    if makes == Makes::Text {
+      self.out += &format!(
+        "\npub f __ds_json_warr{k}(xs: [{written}]): string = (for x in xs |\"[\"| |out, i| out + (if i > 0 {{ \",\" }} else {{ \"\" }}) + {item}) + \"]\"\n"
+      );
+      return k;
+    }
     self.out += &format!(
       "\npub f __ds_json_tarr{k}(xs: [{written}]): Json = Json::Array {{ items: for x in xs |[]| |acc, i| acc.push({item}) }}\n"
     );
     k
   }
 
-  /// `Field { key, value }` for each of `fields`, read from the variables they're bound to
-  /// (`__ds_c_x`, by `bound`).
+  /// The name and what's made of the value of each of `fields`, read from the variables
+  /// they're bound to (`__ds_c_x`, by `bound`).
   fn written_fields(
     &mut self,
     fields: &[StructField],
     bound: impl Fn(&str) -> String,
-  ) -> Vec<String> {
+    makes: Makes,
+  ) -> Vec<(String, String)> {
     fields
       .iter()
       .map(|field| {
-        let value = self.enc(&field.ty, &bound(&field.name));
-        format!("Field {{ key: \"{}\", value: {} }}", field.name, value)
+        let value = self.enc(&field.ty, &bound(&field.name), makes);
+        (field.name.to_string(), value)
       })
       .collect()
   }
 
-  /// The encoder of the type named `name`, `__ds_json_to{k}(value)`.
-  fn write_encoder(&mut self, name: &str) {
+  /// The encoder of the type named `name`: `__ds_json_to{k}(value)`, which gives a `Json`, or
+  /// `__ds_json_wo{k}(value)`, which gives text.
+  fn write_encoder(&mut self, name: &str, makes: Makes) {
     let k = self.id(name);
     let def = match def(self.db, name) {
       Some(Ok(def)) => def,
@@ -805,8 +939,8 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
     let body = match def {
       Def::Struct(fields) => {
         let fields = fields.to_vec();
-        let written = self.written_fields(&fields, |f| format!("value.{}", f));
-        format!("Json::Object {{ fields: [{}] }}", written.join(", "))
+        let written = self.written_fields(&fields, |f| format!("value.{}", f), makes);
+        makes.object(&written)
       }
       Def::Enum(variants) => {
         let variants: Vec<(String, Vec<StructField>)> =
@@ -816,15 +950,11 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
         let mut cases = Vec::new();
         for (variant, fields) in &variants {
           if names_only {
-            cases.push(format!(
-              "__ds_jt{k}::{variant} => Json::String {{ value: \"{variant}\" }}"
-            ));
+            cases.push(format!("__ds_jt{k}::{variant} => {}", makes.name(variant)));
             continue;
           }
-          let tag =
-            format!("Field {{ key: \"type\", value: Json::String {{ value: \"{variant}\" }} }}");
-          let mut written = vec![tag];
-          written.extend(self.written_fields(fields, |f| format!("__ds_c_{}", f)));
+          let mut written = vec![("type".to_string(), makes.name(variant))];
+          written.extend(self.written_fields(fields, |f| format!("__ds_c_{}", f), makes));
           let pattern = if fields.is_empty() {
             format!("__ds_jt{k}::{variant}")
           } else {
@@ -834,14 +964,12 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
               .collect();
             format!("__ds_jt{k}::{variant} {{ {} }}", binds.join(", "))
           };
-          cases.push(format!(
-            "{pattern} => Json::Object {{ fields: [{}] }}",
-            written.join(", ")
-          ));
+          cases.push(format!("{pattern} => {}", makes.object(&written)));
         }
         format!("match value {{\n  {},\n}}", cases.join(",\n  "))
       }
     };
-    self.out += &format!("\npub f __ds_json_to{k}(value: __ds_jt{k}): Json = {body}\n");
+    let (letter, gives) = (makes.letter(), makes.ty());
+    self.out += &format!("\npub f __ds_json_{letter}o{k}(value: __ds_jt{k}): {gives} = {body}\n");
   }
 }

@@ -42,6 +42,11 @@ let point = Point::from_json(value)?      // from a `Json`
    array; `Map<string, T>` from an object with any keys; a struct or an object type from an
    object, ignoring other keys; a union from
    the first member that fits.
+   An integer type takes a whole number that fits it, and `i64` and `u64` only one between
+   -2^53 and 2^53: a `Json`'s numbers are `f64`s, so from there on the number may not be the
+   one in the text. An error is better than another record's ID, and TOML and YAML say the
+   same. Reading them exactly needs `Json` to hold integers, which programs that match on it
+   would see.
 6. **Enums are tagged inside the object**: `{ "type": "Circle", "r": 1 }`, and a variant
    without fields may be just its name, `"Red"`. That's how hand-written JSON and
    TypeScript usually write them, rather than `{ "Circle": { "r": 1 } }`.
@@ -59,6 +64,10 @@ let point = Point::from_json(value)?      // from a `Json`
 the same generator from the same declarations, so each type is written as it's read:
 fields in declared order, `None` as `null`, enum variants tagged with `"type"`. They
 can't fail, so give no `Result`.
+
+Each has functions of its own (`Makes`, in `decode.rs`): `encode` writes the text straight
+from the value rather than by way of a `Json`, which would round an `i64` or a `u64` with more
+digits than an `f64` holds.
 
 - **An enum of names alone is written as strings** (`"Red"`): reading takes either, and
   that's how such an enum is usually written. Once any variant has fields, every variant
