@@ -44,6 +44,7 @@ SIZES = {
     "pipeline": 500_000,
     "tally": 200_000,
     "totals": 200_000,
+    "prices": 5_000,
     "binary_trees": 19,
 }
 

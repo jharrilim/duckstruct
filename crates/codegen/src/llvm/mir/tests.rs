@@ -999,7 +999,7 @@ fn an_arm_is_chosen_where_a_running_number_is_odd_or_even() {
 /// Loops that are asked about after each block of rounds: whether each is, and how many numbers
 /// the size of is noted.
 #[test]
-fn a_sum_of_an_arrays_numbers_is_asked_about_after() {
+fn a_loop_over_an_arrays_numbers_is_asked_about_after() {
   for (noted, body) in [
     (Some(1), "for x in xs |0| |a| a + x"),
     (Some(1), "for x in xs |n| |a| if x > n { a - x } else { a }"),
@@ -1015,6 +1015,13 @@ fn a_sum_of_an_arrays_numbers_is_asked_about_after() {
     // No sum of rounds, but each is asked about.
     (Some(1), "for x in xs |0| |a| a ^ (x * 3 + n)"),
     (Some(1), "for x in xs |0| |a| a ^ (if x % 2 == 0 { x + n } else { x * 3 + 1 })"),
+    // A new array, with or without a sum.
+    (Some(1), "(for x in xs { x + n }).length()"),
+    (Some(1), "(for x in xs { if x % 2 == 0 { x + n } else { x * 3 + 1 } }).length()"),
+    (Some(2), "(for i in 0..xs.length() { xs[i] + ps[i].x }).length()"),
+    (Some(1), "(for x in xs { P { x: x + n, y: x } }).length()"),
+    (Some(1), "(for x in xs { ((x + n) as f64) / 2.0 }).length()"),
+    (Some(1), "(for x in xs { (x as i64) + 1i64 + ((x + n) as i64) }).length()"),
     // Any that are this small fit, or are the same each time.
     (Some(0), "(for x in xs |0i64| |a| a + (x as i64)) as i32"),
     (Some(1), "(for x in xs |0i64| |a| a + (x as i64) * 3i64) as i32"),
@@ -1033,15 +1040,22 @@ fn a_sum_of_an_arrays_numbers_is_asked_about_after() {
     (None, "for i in n..99 |0| |a| a + xs[i]"),
     (None, "for i in 1..xs.length() |0| |a| a + xs[i - 1]"),
     (None, "for x in xs |0| |a| if x > n { break a } else { a + x }"),
-    (None, "(for x in xs { x + n }).length()"),
+    (None, "(for x in xs { [x + n] }).length()"),
+    // Arrays that aren't written in the same places again, or with what may be counted.
+    (None, "(for x in xs where x > n { x + n }).length()"),
+    (None, "(for s in ss { if s.x + n > 3 { s } else { ss[0] } }).length()"),
+    (None, "(for s in ss { S { x: s.x + n, y: s.y } }).length()"),
+    // Objects with 64 bits each.
+    (None, "(for x in xs { { a: (x as i64) * 5i64 + (n as i64), b: x } }).length()"),
     // Seen in only some rounds, and a product of two `i64`s.
     (None, "for x in xs |0| |a| if x > n { a + (x ^ n) } else { a }"),
 (None, "(for x in xs |0i64| |a| a + (x as i64) * (x as i64)) as i32"),
   ] {
     let source = format!(
       "struct P {{ x: i32, y: i32 }}
-       f go(xs: [i32], ps: [P], n: i32): i32 = {}
-       f g(xs: [i32], ps: [P], n: i32) {{ go(xs, ps, n) }}",
+       struct S {{ x: i32, y: string }}
+       f go(xs: [i32], ps: [P], ss: [S], n: i32): i32 = {}
+       f g(xs: [i32], ps: [P], ss: [S], n: i32) {{ go(xs, ps, ss, n) }}",
       body
     );
     let text = mir_rc_for(&source);

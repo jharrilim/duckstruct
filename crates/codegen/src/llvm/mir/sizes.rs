@@ -11,6 +11,9 @@
 //! started, and stops just as it would have, if it does. LLVM can do several rounds at a time of
 //! one that nothing stops (see docs/design/cheaper-checks.md).
 //!
+//! It may make a new array, too: going over rounds again writes the same places. Not one that
+//! grows as it goes, as that of a loop with a `where` does.
+//!
 //! A *size* is at least as much as a number is from 0, either way. They're worked out in `i64`s,
 //! with a question of whether each fits.
 //!
@@ -135,8 +138,7 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
   };
 
   let insts = || inside.iter().flat_map(|b| &func.blocks[*b].insts);
-  let light = |op: &Op| is_light(func, op) && !matches!(op, Op::ArrayInit(..));
-  if insts().count() > MOST_COPIED || !insts().all(|i| light(&i.op)) {
+  if insts().count() > MOST_COPIED || !insts().all(|i| is_light(func, &i.op)) {
     return None;
   }
   let made: HashMap<Var, (usize, &Op)> = inside
@@ -243,6 +245,7 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
     always.insert(b);
   }
 
+  let kinds = field_kinds(func);
   let mut sizing = Sizing {
     func,
     head,
@@ -250,6 +253,7 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
     again: &again.args,
     index: *count,
     into: &into,
+    kinds: &kinds,
     made: &made,
     params: &params,
     always: &always,
@@ -270,11 +274,10 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
       sizing.sized(*op, *x, *y)?;
     }
   }
-  let kinds = field_kinds(func);
   let mut sums = Vec::new();
   for (param, p) in given.iter().enumerate() {
     if sizing.running.contains(p) {
-      sizing.find_totals(param, &mut Vec::new(), func.kind(*p), &kinds, &mut sums)?;
+      sizing.find_totals(param, &mut Vec::new(), func.kind(*p), &mut sums)?;
     }
   }
   // (Each is of one that's found, or it's of something that isn't kept.)
@@ -284,6 +287,14 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
 
   let is_wide = |v: &Var| matches!(func.kind(*v), Kind::Num(t) if t.bits() == 64);
   let wide = checks.values().any(|(_, x, _)| is_wide(x));
+  // (Taking two of those apart to do them at a time isn't quicker.)
+  let makes_objects = |op: &Op| match op {
+    Op::ArrayInit(_, _, v) => !func.kind(*v).is_number() && func.kind(*v) != Kind::Bool,
+    _ => false,
+  };
+  if wide && insts().any(|i| makes_objects(&i.op)) {
+    return None;
+  }
   let (seen, sizes, fits) = (sizing.seen, sizing.sizes, sizing.fits);
   let mut blocks: Vec<usize> = inside.iter().copied().collect();
   blocks.sort_unstable();
@@ -313,6 +324,8 @@ struct Sizing<'f> {
   again: &'f [Var],
   index: Var,
   into: &'f HashMap<usize, Vec<usize>>,
+  /// What's in the objects of each kind, by its place.
+  kinds: &'f HashMap<(Kind, usize), Kind>,
   made: &'f HashMap<Var, (usize, &'f Op)>,
   params: &'f HashMap<Var, (usize, usize)>,
   always: &'f HashSet<usize>,
@@ -347,6 +360,13 @@ impl Sizing<'_> {
       }
       for inst in &block.insts {
         let is = |v: &Var| self.running.contains(v);
+        if let Op::ArrayInit(_, i, v) = &inst.op {
+          // The same each time it's done: in the same place, with nothing that's counted.
+          if *i != self.index || is(v) || !self.is_plain(func.kind(*v)) {
+            return None;
+          }
+          continue;
+        }
         if matches!(inst.op, Op::DebugBind(..)) || !inst.op.operands().iter().any(is) {
           continue;
         }
@@ -370,6 +390,26 @@ impl Sizing<'_> {
       }
     }
     Some(())
+  }
+
+  /// Whether it's a number or a boolean, or an object that's known to have nothing else in it. All
+  /// that an object has is known only from where one is made: `kinds` may lack what isn't read.
+  fn is_plain(&self, kind: Kind) -> bool {
+    let func = self.func;
+    if kind.is_number() || kind == Kind::Bool {
+      return true;
+    }
+    let mut insts = func.blocks.iter().flat_map(|b| &b.insts);
+    let made = insts.find_map(|i| match &i.op {
+      Op::MakeObject { fields, .. } if func.kind(i.dest?) == kind => Some(fields),
+      _ => None,
+    });
+    made.is_some_and(|fields| fields.iter().all(|f| self.is_plain(func.kind(*f))))
+  }
+
+  fn fields(&self, kind: Kind) -> Vec<(usize, Kind)> {
+    let field = |i| Some((i, *self.kinds.get(&(kind, i))?));
+    (0..).map_while(field).collect()
   }
 
   fn is_check(&self, v: Var) -> bool {
@@ -534,18 +574,20 @@ impl Sizing<'_> {
     param: usize,
     path: &mut Vec<(usize, Kind)>,
     kind: Kind,
-    kinds: &HashMap<(Kind, usize), Kind>,
     totals: &mut Vec<Total>,
   ) -> Option<()> {
     if !kind.is_number() && kind != Kind::Bool {
-      let fields = (0..).map_while(|i| Some((i, *kinds.get(&(kind, i))?)));
-      let fields: Vec<(usize, Kind)> = fields.collect();
+      let fields = self.fields(kind);
       if fields.is_empty() {
-        return None;
+        // Such as an array that's written to, which has to be the same one.
+        let steps: Vec<usize> = path.iter().map(|(i, _)| *i).collect();
+        let from = (self.given[param], &steps[..]);
+        let added = self.added(self.again[param], &steps, from)?;
+        return added.is_none().then_some(());
       }
       for (i, kind) in fields {
         path.push((i, kind));
-        self.find_totals(param, path, kind, kinds, totals)?;
+        self.find_totals(param, path, kind, totals)?;
         path.pop();
       }
       return Some(());

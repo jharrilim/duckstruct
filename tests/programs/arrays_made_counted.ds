@@ -1,0 +1,24 @@
+// Arrays made by loops of enough rounds to be asked about after, with elements that hold
+// something counted: a string that nothing here reads. Each is freed once, and not before.
+struct Input { n: i32, big: i32 }
+let input = Input::decode("{\"n\": 1500, \"big\": 2147483000}")?
+
+struct Named { count: i32, name: string }
+let some = for i in 0..input.n {
+  Named { count: if i == 1300 { input.big } else { i % 7 }, name: "n" + i }
+}
+
+// What's compared is why it has checks.
+f kept(xs: [Named], ys: [Named], by: i32): [Named] = for i in 0..xs.length() {
+  if (xs[i].count ^ 1) * 1 + by > 3 { xs[i] } else { ys[i] }
+}
+let made = kept(some, some, 1)
+print(made.length())
+print(made[1301].name + made[1300].name + made[2].name)
+print(kept(made, some, 640).length())
+
+// The same with one that's made here, and is all numbers but for that.
+f renamed(xs: [Named], by: i32): [Named] = for x in xs { Named { count: x.count / 2 + by, name: x.name } }
+print(renamed(some, 3)[1300])
+f counts(xs: [Named], by: i32): [i32] = for x in xs { x.count / 2 + by }
+print(counts(some, 3)[1300])
