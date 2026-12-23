@@ -343,6 +343,7 @@ fn mir_rc_for(source: &str) -> String {
     super::merge_loops(program, false);
     super::stream_splits(program, false);
     super::check_ahead(program);
+    super::check_after(program);
     super::choose_arms(program);
     super::share_lookups(program);
     super::insert_rc_program(program, |k| generator.is_counted(k));
@@ -764,6 +765,7 @@ fn a_loop_that_feeds_another_is_one_with_it() {
 /// Loops with a counter: whether each is made twice, one of them with no overflow checks.
 #[test]
 fn a_counter_is_asked_about_ahead_of_its_loop() {
+  let mut later = Vec::new();
   for (twice, body) in [
     // Passed on, or with a constant added, either way round, and more than once.
     (true, "for x in xs |0| |c| if x > 1.0 { c + 1 } else { c }"),
@@ -802,6 +804,12 @@ fn a_counter_is_asked_about_ahead_of_its_loop() {
     let text = mir_rc_for(&source);
     let go = text.split("fn f_go__").nth(1).expect("a `go`");
     let go = go.split("\n}").next().expect("its end");
+    // (One that's asked about after, in place of that, has a loop around it too.)
+    if go.contains("= int 1024") {
+      assert!(!twice, "{}\n{}", body, go);
+      later.push(body);
+      continue;
+    }
     let loops = go.matches("= int_lt ").count();
     let made = if body.contains("while") { 0 } else { 1 };
     assert_eq!(loops, made + twice as usize, "{}\n{}", body, go);
@@ -811,11 +819,14 @@ fn a_counter_is_asked_about_ahead_of_its_loop() {
       assert_eq!(sums, 2 * go.matches("add_ok ").count(), "{}\n{}", body, go);
     }
   }
+  let sums = ["c - 1", "c + -1", "c + n", "c + 2000000000"];
+  assert_eq!(later, sums.map(|s| format!("for x in xs |0| |c| {}", s)));
 }
 
 /// Loops with sums of the index: whether each is made twice, one of them with no overflow checks.
 #[test]
 fn a_sum_of_the_index_is_asked_about_ahead_of_its_loop() {
+  let mut later = Vec::new();
   for (twice, body) in [
     (true, "for i in 0..n |0.0| |c| c + xs[i + n]"),
     (true, "for i in n..90 |0.0| |c| c + xs[i * n + 3]"),
@@ -865,9 +876,15 @@ fn a_sum_of_the_index_is_asked_about_ahead_of_its_loop() {
     let lines: Vec<&str> = go.lines().collect();
     let starts =
       |w: &&[&str]| w[0].starts_with("bb") && w[0].contains(": int") && w[1].contains("= int_lt ");
+    if go.contains("= int 1024") {
+      assert!(!twice, "{}\n{}", body, go);
+      later.push(body);
+      continue;
+    }
     let loops = lines.windows(2).filter(starts).count();
     assert_eq!(loops, 1 + twice as usize, "{}\n{}", body, go);
   }
+  assert_eq!(later, ["for i in 0..n |0| |c| c + i"]);
 }
 
 /// `if`s on whether a number is odd or even: how many values are chosen with no branch, and
@@ -908,6 +925,64 @@ fn an_arm_is_chosen_where_a_number_is_odd_or_even() {
     let choices = go.lines().filter(|l| l.contains(": i32 = choose ")).count();
     assert_eq!(choices, chosen, "{}\n{}", body, go);
     assert_eq!(go.contains(" = shr "), shifts, "{}\n{}", body, go);
+  }
+}
+
+/// Loops that are asked about after each block of rounds: whether each is, and how many numbers
+/// the size of is noted.
+#[test]
+fn a_sum_of_an_arrays_numbers_is_asked_about_after() {
+  for (noted, body) in [
+    (Some(1), "for x in xs |0| |a| a + x"),
+    (Some(1), "for x in xs |n| |a| if x > n { a - x } else { a }"),
+    (Some(1), "for x in xs |0| |a| if x > n { x * 2 + a } else { a + 1 }"),
+    (Some(1), "for x in xs |0| |a| if x > n { a + x + n } else { a - x / 3 }"),
+    (Some(1), "for i in 0..xs.length() |0| |a| a + xs[i] * n"),
+    (Some(1), "for x in xs where x > n |0| |a| a + x"),
+    (Some(2), "for i in 0..xs.length() |0| |a| a + xs[i] * ps[i].x"),
+    // In objects.
+    (Some(1), "{ let e = for x in xs |{ a: n, b: 0 }| |s| { a: s.a + x, b: s.b + 1 }; e.a }"),
+    (Some(1), "{ let e = for x in xs |{ it: { a: n }, b: 0 }| |s| if x > n { { it: { a: s.it.a + x }, b: s.b } } else { s }; e.it.a }"),
+    (Some(2), "for p in ps |0| |a| a + p.x * p.y"),
+    // No sum of rounds, but each is asked about.
+    (Some(1), "for x in xs |0| |a| a ^ (x * 3 + n)"),
+    (Some(1), "for x in xs |0| |a| a ^ (if x % 2 == 0 { x + n } else { x * 3 + 1 })"),
+    // Any that are this small fit, or are the same each time.
+    (Some(0), "(for x in xs |0i64| |a| a + (x as i64)) as i32"),
+    (Some(1), "(for x in xs |0i64| |a| a + (x as i64) * 3i64) as i32"),
+    (Some(0), "for i in 0..xs.length() |0| |a| a ^ (n * i + (i * i) % 7)"),
+    // Asked about ahead.
+    (None, "for x in xs |0| |a| if x > n { a + 1 } else { a }"),
+    // A round that needs the one before.
+    (None, "for x in xs |1| |a| a * x"),
+    (None, "for x in xs |0| |a| if a > n { a - x } else { a + x }"),
+    (None, "{ let e = for x in xs |{ a: 1, b: 2 }| |s| { a: s.b, b: s.a + x }; e.a }"),
+    (None, "for x in xs |0| |a| (a ^ n) + x"),
+    (None, "(for x in xs |0.0| |a| a + ((x + 1) as f64)) as i32"),
+    // Another way to stop, or that's left early, or that makes something.
+    (None, "for x in xs |0| |a| a + n / x"),
+    (None, "for x in xs |0| |a| a + xs[x]"),
+    (None, "for i in n..99 |0| |a| a + xs[i]"),
+    (None, "for i in 1..xs.length() |0| |a| a + xs[i - 1]"),
+    (None, "for x in xs |0| |a| if x > n { break a } else { a + x }"),
+    (None, "(for x in xs { x + n }).length()"),
+    // Seen in only some rounds, and a product of two `i64`s.
+    (None, "for x in xs |0| |a| if x > n { a + (x ^ n) } else { a }"),
+(None, "(for x in xs |0i64| |a| a + (x as i64) * (x as i64)) as i32"),
+  ] {
+    let source = format!(
+      "struct P {{ x: i32, y: i32 }}
+       f go(xs: [i32], ps: [P], n: i32): i32 = {}
+       f g(xs: [i32], ps: [P], n: i32) {{ go(xs, ps, n) }}",
+      body
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    let found = go
+      .contains("= int 1024")
+      .then(|| go.matches(" = or ").count());
+    assert_eq!(found, noted, "{}\n{}", body, go);
   }
 }
 

@@ -461,7 +461,7 @@ fn check_kinds(
     Op::Choose(c, a, b) => {
       expect(*c, "a bool", |k| k == Kind::Bool);
       expect(*a, "a number or a bool", |k| {
-        k.is_number() || k == Kind::Bool
+        k.is_number() || matches!(k, Kind::Bool | Kind::Int)
       });
       let kinds = [kind(*a), kind(*b), dest.and_then(kind)];
       let mut known = kinds.iter().flatten();

@@ -1,0 +1,12 @@
+// The sum overflows in its third block of rounds, after two that were fine.
+struct Input { n: i32, start: i32 }
+let input = Input::decode("{\"n\": 3000, \"start\": 2147480000}")?
+let xs = for i in 0..input.n { i % 3 }
+
+f total(xs: [i32], start: i32): i32 = for x in xs |start| |sum| if x > 0 {
+  sum + x
+} else {
+  sum
+}
+print(total(xs, input.start))
+print(total(xs, input.start + 1147))

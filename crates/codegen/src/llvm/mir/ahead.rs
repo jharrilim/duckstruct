@@ -449,7 +449,7 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
 }
 
 /// The kind of each object's fields, for those `func` makes or reads.
-fn field_kinds(func: &Function) -> HashMap<(Kind, usize), Kind> {
+pub(super) fn field_kinds(func: &Function) -> HashMap<(Kind, usize), Kind> {
   let mut kinds = HashMap::new();
   for inst in func.blocks.iter().flat_map(|b| &b.insts) {
     let Some(dest) = inst.dest else { continue };
@@ -470,7 +470,7 @@ fn field_kinds(func: &Function) -> HashMap<(Kind, usize), Kind> {
 
 /// Whether it's one that a loop LLVM makes quicker can have: no call, and nothing that takes
 /// memory or prints. With one of those, a check saved isn't worth a second loop.
-fn is_light(func: &Function, op: &Op) -> bool {
+pub(super) fn is_light(func: &Function, op: &Op) -> bool {
   match op {
     Op::Compare(_, a, _) => matches!(
       func.kind(*a),
@@ -1016,7 +1016,7 @@ fn rewrite(func: &mut Function, found: Found) {
   }
 }
 
-fn add(func: &mut Function, insts: &mut Vec<Inst>, kind: Kind, op: Op) -> Var {
+pub(super) fn add(func: &mut Function, insts: &mut Vec<Inst>, kind: Kind, op: Op) -> Var {
   let dest = var(func, kind);
   insts.push(Inst {
     dest: Some(dest),

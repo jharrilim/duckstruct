@@ -1,0 +1,10 @@
+// The sum goes over the most there is and back again, so only a sum on the way overflows.
+struct Input { n: i32, most: i32 }
+let input = Input::decode("{\"n\": 600, \"most\": 2147483647}")?
+
+f total(xs: [i32], start: i32): i32 = for x in xs |start| |sum| sum + x
+let waves = for i in 0..input.n { if i % 300 < 150 { 9 } else { -9 } }
+print(total(waves, input.most - 1350))
+let peak = for i in 0..input.n { if i == 100 { input.most } else if i == 101 { -input.most } else { 0 } }
+print(total(peak, 0))
+print(total(peak, 1))

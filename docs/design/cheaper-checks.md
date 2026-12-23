@@ -1,7 +1,7 @@
 # Overflow checks that cost less
 
 Status: all three steps are built. Counters and sums of the index are in `mir/ahead.rs`, and odd or
-even in `mir/choose.rs`. A fourth, checks after the fact, is designed and not built.
+even in `mir/choose.rs`. Of the fourth, checks after the fact, sums are built (`mir/sizes.rs`).
 
 An integer overflow stops a Duckstruct program, and that stays so: same message, same line, same
 moment. What a check costs is rarely the check itself. It's that LLVM can't change a loop around an
@@ -219,15 +219,17 @@ today, or there is none, as the question needn't be exact.
 ### The question
 
 `x ^ (x << 1)` has a bit set wherever two bits of `x` next to each other differ. If the highest one set
-in `seen` is bit `p`, every `x` was from -2^p to 2^p - 1. That's three instructions for each number, and
-there are vector ones for them at every width. (For unsigned numbers it's `seen |= x`, and every `x` is
-below 2^(p + 1). With the other, one with its top bits all set would look small.)
+is bit `p`, `x` is from -2^p to 2^p - 1. So what's in `seen`, read as a number, is at least as much as any
+`x` was from 0, and at most twice that. If it's below 0, that says nothing, and the answer is no. That's
+three instructions for each number, and there are vector ones for them at every width. (For unsigned
+numbers it's `seen |= x`. With the other, one with its top bits all set would look small.)
 
 From those sizes, that of each result is worked out, once, with arithmetic that says if it doesn't fit:
 
 | | Is at most |
 |---|---|
-| An input | 2^p, or 2^(p + 1) if it's unsigned |
+| An input | what's in `seen` for it |
+| An input of up to 32 bits, made an `i64` and added | 2^32, so there's no need to look at it |
 | A constant, or something from before the loop | its own size |
 | `a + b`, `a - b` | the sum of their sizes |
 | `a * b` | the product |
@@ -247,11 +249,13 @@ bigger.
 - A running value is only added to, or has a bitwise operator applied, and what it is decides nothing
   else. If a round needs the one before, rounds can't be done together, and there's nothing to gain.
   (So not `collatz`, nor the checksum in `gfx`.) A running float also has to be added to in order.
-- It may write a new array of numbers. Going over a block again writes the same places.
-- No other way to stop, and no `break`. (`xs[i]` where `i` isn't the loop's own is for later. Part 1's
-  question of the first and the last round would do for it.)
+- It may write a new array of numbers (not built). Going over a block again writes the same places.
+- No other way to stop, and no `break`, but for `xs[i]` where `i` is the loop's own. That's asked ahead: `i`
+  starts at 0 or more, and stays below the length. (Another index, such as `i - 1`, is for later. Part 1's
+  question of the first and the last round would do for it. So is a range that doesn't start at 0.)
 - Not a product of two `i64`s that aren't constants, nor what divides by something that isn't a constant.
-- Asked ahead: at least 32 rounds, or 64 for 64-bit numbers. Below that it's the loop as it is now.
+- Asked ahead: at least 32 rounds, or 128 for 64-bit numbers. Below that it's the loop as it is now.
+- What it looks at is there in every round, and not only in some.
 
 ### What there is to gain
 
@@ -286,8 +290,7 @@ the checked Rust above comes to 26, 382 and 59. So there's as much to gain in it
 **What it costs.** With one big number in the first block, so that the answer is no, the runs over 20,000
 took at most 10% longer. Over 100 numbers, which is all one block, they took 1.2 to 1.7 times as long for
 `i32`, and up to 2.3 times for `i64`. A program whose numbers are all big, such as one that hashes, pays that
-each time. At 100 numbers some `i64` loops were slower even where the answer was yes, so 64 is likely too
-few for them. The two limits, and 1,024, are first guesses, to be measured once it's built.
+each time. At 100 numbers some `i64` loops were slower even where the answer was yes.
 
 **How often.** In the 362 programs of `tests/programs` and `bench`, 113 innermost `for` loops are light and
 have a check left, 63 of which are the second copy of one that part 1 made two of. Of the other 50, 16 have
@@ -295,20 +298,50 @@ a running integer and 21 make an array. Nearly all are in tests, and none is in 
 would change. What's behind it is that these are the first loops anyone writes, and that it's where Rust
 is 2.5 to 39 times quicker than `ds`, by the first table. It needs a benchmark of its own.
 
+### What it gave
+
+`totals`, a benchmark added for it, does three sums over 200,000 `i32`s, 500 times: all of them, those over a
+limit, and prices by counts. It went from 310 ms to 61, where Rust takes 35, and 313 with its checks. No
+other benchmark changed beyond noise, nor did how long programs take to compile.
+
+Nanoseconds for a run in `ds`, with each limit in the middle of what's in the array:
+
+| | Rounds | Before | After | After, if the answer is no |
+|---|--:|--:|--:|--:|
+| `i32`, `sum + x` | 32 | 10 | 6 | 14 |
+| | 128 | 44 | 15 | 60 |
+| | 5,000 | 1,366 | 500 | 1,457 |
+| `i32`, if it's over a limit | 32 | 16 | 7 | 23 |
+| | 128 | 62 | 20 | 91 |
+| | 5,000 | 2,982 | 721 | 3,944 |
+| `i64`, `sum + x` | 128 | 49 | 32 | 73 |
+| | 5,000 | 1,365 | 946 | 1,556 |
+| `i64`, if it's over a limit | 128 | 69 | 75 | 130 |
+| | 5,000 | 3,190 | 3,124 | 3,715 |
+
+So an `i64` sum with a condition gains nothing on numbers this few, where the processor learns which way
+each goes. By hand it gained 5 times over 20,000 that it couldn't. A no costs up to twice the time for an
+array of 1,024 or fewer, and up to a third more for 5,000.
+
+About ten loops in the other programs of `tests/programs` have one, among them the checksums of a tar file.
+
 ### What it changes for odd or even
 
-Part 2 made loops slower where numbers were nearly all odd or all even. Where each round is by itself,
-this was quicker than either by hand, and has no such case. What's left for part 2 is where the number is a running
-value, as in `collatz`. So with this built, part 2 should be only for those: a number that's just been worked
-out from the last is far more likely to be either than one in an array, which may all be of a kind.
+Part 2 made loops slower where numbers were nearly all odd or all even. Where each round is by itself, this
+was quicker than either by hand, and has no such case. What's left for part 2 is where the number is a
+running value, as in `collatz`. So with this built, part 2 should be only for those: a number that's just
+been worked out from the last is far more likely to be either than one in an array, which may all be of a
+kind.
 
 ## Steps
 
 1. **Counters** (built): the loop made twice, and the question ahead, for counters alone.
 2. **Sums of the index** (built), and small functions called with it. That's `spectral_norm`.
 3. **Odd or even** (built), as above. That's `collatz`.
-4. **How big the numbers were**, for sums, with or without a condition. With a benchmark for it.
-5. **The same for arrays made**, and for products of two inputs.
+4. **How big the numbers were** (built), for sums, with or without a condition. With a benchmark for it,
+   `totals`. Products of two `i32` inputs came with it, as did rounds that aren't a sum, such as
+   `a ^ (x * 3)`.
+5. **The same for arrays made.**
 6. **Odd or even only for running values.**
 
 Each is measured before the next is begun: every benchmark before and after, `collatz` at several
@@ -329,8 +362,12 @@ places in memory, and how much longer `ds compile` takes and how much bigger pro
   `sums_dip.ds` and `sums_wrap.ds` do; each is wrong without the question for it.
 
 - `if`s on odd or even (`odd_or_even*.ds`, and a table in `mir/tests.rs`): 60 random programs did the same
-  in 11,520 runs, 3,715 of them stopping. With all but the first overflow let pass, all 8 tried did
+  in 11,520 runs, 2,482 of them stopping. With all but the first overflow let pass, all 8 tried did
   something else, and with `n % 2 == 1` taken to say that others are even, 1 of 8 did.
+- Sums (`totals*.ds`, and a table): 40 random programs of every kind of integer did the same in 7,680 runs,
+  2,092 of them stopping, with arrays of up to 2,500 numbers, some with a few near the ends of what the type
+  holds. With the last question left out, or only the last number looked at, all 6 tried did something
+  else. With no question of a second array's length, 1 of 6 did.
 
 ## Considered, and not chosen
 

@@ -43,6 +43,7 @@ SIZES = {
     "words": 1_500_000,
     "pipeline": 500_000,
     "tally": 200_000,
+    "totals": 200_000,
     "binary_trees": 19,
 }
 

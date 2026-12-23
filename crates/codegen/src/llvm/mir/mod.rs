@@ -18,6 +18,7 @@ mod ownership;
 mod print;
 mod ranges;
 mod recursion;
+mod sizes;
 mod split;
 mod verify;
 
@@ -33,6 +34,7 @@ pub(crate) use lower::lower_program;
 pub(crate) use merge::merge_loops;
 pub(crate) use ownership::insert_rc_program;
 pub(crate) use recursion::loop_recursion;
+pub(crate) use sizes::check_after;
 pub(crate) use split::stream_splits;
 #[cfg(test)]
 pub(crate) use verify::verify;
