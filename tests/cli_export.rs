@@ -316,7 +316,15 @@ fn built_named(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
     "kind = \"library\"\n",
     files,
   );
-  std::env::set_var("DUCKSTRUCT_CACHE", dir.join("cache"));
+  // For every test that builds one in this process, on several threads at once: so set once, and
+  // not a folder of `dir`, which is gone when its own test ends.
+  static CACHE: std::sync::Once = std::sync::Once::new();
+  CACHE.call_once(|| {
+    std::env::set_var(
+      "DUCKSTRUCT_CACHE",
+      Path::new(env!("CARGO_TARGET_TMPDIR")).join("duckstruct-cache"),
+    )
+  });
   compile::Compiler::new()
     .with_memory_report(true)
     .compile_file(
