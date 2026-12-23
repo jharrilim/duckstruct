@@ -458,6 +458,19 @@ fn check_kinds(
       }
     }
     Op::Not(v) => expect(*v, "a bool", |k| k == Kind::Bool),
+    Op::Choose(c, a, b) => {
+      expect(*c, "a bool", |k| k == Kind::Bool);
+      expect(*a, "a number or a bool", |k| {
+        k.is_number() || matches!(k, Kind::Bool | Kind::Int)
+      });
+      let kinds = [kind(*a), kind(*b), dest.and_then(kind)];
+      let mut known = kinds.iter().flatten();
+      if let Some(first) = known.next() {
+        if known.any(|k| k != first) {
+          errors.push(format!("`{}` chooses between different kinds", op));
+        }
+      }
+    }
     Op::Concat(a, b) => {
       expect(*a, "a string or bytes", |k| {
         matches!(k, Kind::Str | Kind::Bytes)

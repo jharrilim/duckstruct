@@ -1,0 +1,29 @@
+// What a shop's sales come to, for many prices: all of them, those over a price, and by how many
+// were sold.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+struct Made { seed: i64, sales: [i32] }
+
+// Each a price and how many were sold.
+let made = for _ in 0..size() |Made { seed: 42, sales: [] }| |m| {
+  let next = (m.seed * 1103515245 + 12345) % 2147483648
+  Made { seed: next, sales: m.sales.push((next / 65536) as i32) }
+}
+let prices = for s in made.sales { s % 1000 }
+let counts = for s in made.sales { s / 1000 % 10 }
+
+f total(prices: [i32], start: i32): i32 = for p in prices |start| |sum| sum + p
+f over(prices: [i32], limit: i32): i32 = for p in prices |0| |sum| if p > limit { sum + p } else { sum }
+f sold(prices: [i32], counts: [i32]): i32 = for i in 0..prices.length() |0| |sum| sum + prices[i] * counts[i]
+
+let all = for limit in 0..500 |0i64| |all| {
+  let sum = (total(prices, limit) as i64) + (over(prices, limit) as i64)
+  all + sum + (sold(prices, counts) as i64)
+}
+print(all)

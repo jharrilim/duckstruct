@@ -198,6 +198,7 @@ impl Effects {
       | Op::Neg(_)
       | Op::NumberIntrinsic(..)
       | Op::Not(_)
+      | Op::Choose(..)
       | Op::Compare(..)
       | Op::Concat(..)
       | Op::NumberToString(_)
@@ -439,6 +440,13 @@ impl Loops {
   pub(crate) fn from(&self, head: usize) -> Option<&HashSet<usize>> {
     let at = self.loops.iter().find(|l| l.head == head)?;
     Some(&at.blocks)
+  }
+
+  /// The innermost loop that `b` is in: where it starts, and its blocks.
+  pub(crate) fn around(&self, b: usize) -> Option<(usize, &HashSet<usize>)> {
+    let around = self.loops.iter().filter(|l| l.blocks.contains(&b));
+    let innermost = around.min_by_key(|l| l.blocks.len())?;
+    Some((innermost.head, &innermost.blocks))
   }
 
   /// The loops with no other in them that count up to something that stays the same: where

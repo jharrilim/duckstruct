@@ -1,0 +1,42 @@
+// Sums that are asked about after each 1,024 rounds: as many rounds as that, one more and one
+// fewer, sums that end at the most there is, or the least, and numbers of every kind.
+struct Input { n: i32, most: i32, least: i32, big: i64, byte: u8 }
+let input = Input::decode(
+  "{\"n\": 1024, \"most\": 2147483647, \"least\": -2147483648, \"big\": 9223372036854775807, \"byte\": 200}"
+)?
+f numbers(n: i32, by: i32): [i32] = for i in 0..n { i % 10 * by }
+
+f total(xs: [i32], start: i32): i32 = for x in xs |start| |sum| sum + x
+for n in [0, 1, 31, 32, input.n - 1, input.n, input.n + 1, 2 * input.n, 3000] {
+  print(total(numbers(n, 1), 7))
+}
+// Up to the most there is, which it can't be sure of, and all the way down.
+let ones = for _ in 0..3000 { input.n - 1023 }
+print(total(ones, input.most - 3000))
+print(total(for x in ones { -x }, input.least + 3000))
+// One number that's far bigger than the others, or two that come to little.
+f with(xs: [i32], at: i32, big: i32): [i32] = for i in 0..xs.length() { if i == at { big } else { xs[i] } }
+print(total(with(ones, 1500, input.most - 2999), 0))
+print(total(with(with(ones, 1100, input.least), 1101, input.most), 0))
+
+// Below 0, and some of them, both ways.
+f parts(xs: [i32], limit: i32): i32 = for x in xs |0| |sum| if x > limit { sum + x * 2 } else { sum - x }
+print(parts(for x in numbers(2500, 3) { x - 14 }, 2))
+
+struct Sums { few: i32, many: i64, count: i32 }
+print(for x in numbers(2500, 1000) |Sums { few: -5, many: input.big - 11250000i64, count: 0 }| |s| {
+  Sums { few: if x > 8000 { s.few + x } else { s.few }, many: s.many + (x as i64), count: s.count + 1 }
+})
+
+// Two arrays, of which one may be shorter than the loop is long.
+struct Sale { price: i32, count: i32 }
+f sold(prices: [i32], counts: [i32]): i32 = for i in 0..prices.length() |0| |sum| sum + prices[i] * counts[i]
+print(sold(numbers(2000, 100), numbers(2100, 1)))
+print(for s in (for i in 0..1500 { Sale { price: i, count: i % 3 } }) |0| |sum| sum + s.price * s.count)
+
+// Other kinds, and one that isn't a sum.
+let bytes = for i in 0..2000 { (i % 200) as u8 }
+print(for b in bytes |0u32| |sum| sum + (b as u32))
+print(for b in bytes |0u8| |sum| sum ^ (b + (input.byte - 145u8)))
+print(for x in numbers(1200, 5) |0u64| |sum| sum + (x as u64) * 3u64)
+print(for x in numbers(2000, 7) |0| |sum| sum ^ (if x % 2 == 0 { x + input.n } else { x * 3 + 1 }))
