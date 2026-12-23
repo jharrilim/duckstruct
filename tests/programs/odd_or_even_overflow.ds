@@ -1,12 +1,12 @@
-// The arm that's wanted overflows, in its second sum, after some that didn't.
-struct Input { x: i32 }
-let input = Input::decode("{\"x\": 1431655765}")?
+// The arm that's wanted overflows, in its second sum, after some rounds that didn't.
+struct Input { x: i32, rounds: i32 }
+let input = Input::decode("{\"x\": 2147483644, \"rounds\": 2}")?
 
-f next(x: i32): i32 = if x % 2 == 0 {
+f go(start: i32, rounds: i32): i32 = for i in 0..rounds |start| |x| if x % 2 == 0 {
   x / 2 + 1
 } else {
   x / 2 * 3 + 7 + x
 }
-print(next(input.x - 1))
-print(next(input.x / 3))
-print(next(input.x))
+print(go(input.x / 9, input.rounds))
+print(go(input.x, input.rounds - 1))
+print(go(input.x, input.rounds))

@@ -1,5 +1,5 @@
-// An `if` on whether a number is odd or even, where both arms are worked out and one chosen. An
-// overflow in the arm that isn't wanted is no error.
+// An `if` on whether a number is odd or even. Where a loop works that number out from what it was,
+// both arms are worked out and one chosen. An overflow in the arm that isn't wanted is no error.
 struct Input { n: i64, most: i32, least: i32, small: i8, byte: u8, xs: [i32] }
 let input = Input::decode(
   "{\"n\": 27, \"most\": 2147483647, \"least\": -2147483648, \"small\": 127, \"byte\": 255, \"xs\": [3, -8, 0, -1, 7, 12]}"
@@ -43,4 +43,24 @@ print(for x in input.xs |Tally { odd: 0, even: 0, last: 9 }| |t| {
 })
 print(for x in input.xs |Tally { odd: 0, even: 0, last: 9 }| |t| {
   if x % 2 == 0 { t } else { Tally { odd: t.odd + x, even: t.even, last: x } }
+})
+
+// The same as those above, each from what the last round made.
+let rounds = input.xs.length() - 4
+print(for i in 0..rounds |input.most - 1| |x| if x % 2 == 0 { x - 1 + 1 } else { x + 1 - 2 })
+print(for i in 0..rounds |input.least + 1| |x| if x % 2 == 0 { x - 1 + 1 } else { x + 1 - 2 + 1 })
+print(for i in 0..rounds |input.most - 3| |x| if x % 2 == 0 { x / 2 } else { (x - 9) / 4 * 3 + 1 })
+print(for i in 0..rounds |input.least| |x| if x % 2 == 0 { x / 2 } else { x * 3 + 1 })
+print(for i in 0..rounds |input.small| |x| if x & 1i8 != 0i8 { x - 1i8 } else { x / 2i8 + x / 2i8 - x })
+print(for i in 0..rounds |input.byte| |x| if x % 2u8 == 1u8 { x / 2u8 + 2u8 } else { x * 2u8 - 3u8 })
+for start in [-1, -7, input.least + 1, input.most, 6] {
+  print(for i in 0..rounds |start| |x| if x % 2 == 1 { x / 3 + 1 } else { x / 2 })
+  print(for i in 0..rounds |start| |x| if 0 != x % 2 { x / 2 } else { x / 2 + 1 })
+}
+print(for x in input.xs |Tally { odd: 3, even: 0, last: 9 }| |t| {
+  if t.odd % 2 == 0 {
+    Tally { odd: t.odd / 2, even: t.even + x, last: x }
+  } else {
+    Tally { odd: t.odd * 3 + x, even: t.even, last: t.last }
+  }
 })

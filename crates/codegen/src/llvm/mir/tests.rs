@@ -890,31 +890,60 @@ fn a_sum_of_the_index_is_asked_about_ahead_of_its_loop() {
 /// `if`s on whether a number is odd or even: how many values are chosen with no branch, and
 /// whether a division is made a shift.
 #[test]
-fn an_arm_is_chosen_where_a_number_is_odd_or_even() {
-  for (chosen, shifts, body) in [
-    (1, true, "if n % 2 == 0 { n / 2 } else { n * 3 + 1 }"),
-    (1, true, "if 1 & n != 0 { n * 3 + 1 } else { n / 2 }"),
-    (1, true, "if (n & 1) == 1 { n * 3 + 1 } else { n / 2 }"),
-    (1, false, "if n % 2 == 0 { n + 1 } else { n }"),
+fn an_arm_is_chosen_where_a_running_number_is_odd_or_even() {
+  // What a round makes of `x`, from what it was.
+  let rounds = [
+    (1, true, "if x % 2 == 0 { x / 2 } else { x * 3 + 1 }"),
+    (1, true, "if 1 & x != 0 { x * 3 + 1 } else { x / 2 }"),
+    (1, true, "if (x & 1) == 1 { x * 3 + 1 } else { x / 2 }"),
+    (1, false, "if x % 2 == 0 { x + n } else { x }"),
     // One that isn't 1 may be -1, and so odd. Or it's another that's halved, or by another.
-    (1, false, "if n % 2 == 1 { n + 1 } else { n / 2 }"),
-    (1, false, "if n % 2 == 0 { m / 2 } else { n + 1 }"),
-    (1, false, "if n % 2 == 0 { n / 4 } else { n + 1 }"),
-    (1, false, "if n % 2 == 0 { n + 1 } else { n / 2 }"),
-    // Each field by itself, but one that's the same.
-    (2, true, "{ let p = if n % 2 == 0 { { a: n / 2, b: m, c: m } } else { { a: m, b: m, c: n + 1 } }; p.a ^ p.c }"),
-    // Not a condition on that, or on a loop's index.
-    (0, false, "if n % 3 == 0 { n / 2 } else { n + 1 }"),
-    (0, false, "if n < 0 { n / 2 } else { n + 1 }"),
-    (0, false, "for i in 0..n |0| |c| if i % 2 == 0 { c ^ (i + m * m) } else { c }"),
+    (1, false, "if x % 2 == 1 { x + n } else { x / 2 }"),
+    (1, false, "if x % 2 == 0 { m / 2 } else { x + n }"),
+    (1, false, "if x % 2 == 0 { x / 4 } else { x + n }"),
+    (1, false, "if x % 2 == 0 { x + n } else { x / 2 }"),
+    // Not a condition on that.
+    (0, false, "if x % 3 == 0 { x / 2 } else { x + n }"),
+    (0, false, "if x < 0 { x / 2 } else { x + n }"),
+    (0, false, "if i % 2 == 0 { x ^ (i + m * m) } else { x / 3 }"),
+    (0, false, "if n % 2 == 0 { x * 3 + 1 } else { x / 2 }"),
+    // Even every other time.
+    (0, false, "if x % 2 == 0 { x + 1 } else { x + 3 }"),
+    // Not from what it was.
+    (0, false, "if x % 2 == 0 { i + m } else { n - i }"),
     // Nothing that may stop, something that may stop otherwise, or takes long.
-    (0, false, "if n % 2 == 0 { n ^ m } else { n }"),
-    (0, false, "if n % 2 == 0 { n + 1 } else { n / m }"),
-    (0, false, "if n % 2 == 0 { n + 1 } else { xs[n] }"),
-    (0, false, "if n % 2 == 0 { n + 1 } else { go(xs, m, n) }"),
-    (0, false, "if n % 2 == 0 { n + 1 } else { n + m + n + m + n + m + n + m + n + m }"),
-    (0, false, "if n % 2 == 0 { n + 1 } else { if m > 3 { n } else { m } }"),
-  ] {
+    (0, false, "if x % 2 == 0 { x ^ m } else { x / 3 }"),
+    (0, false, "if x % 2 == 0 { x + n } else { x / m }"),
+    (0, false, "if x % 2 == 0 { x + n } else { xs[x] }"),
+    (0, false, "if x % 2 == 0 { x + n } else { go(xs, m, x) }"),
+    (
+      0,
+      false,
+      "if x % 2 == 0 { x + n } else { x + m + n + m + n + m + n + m + n + m }",
+    ),
+    (
+      0,
+      false,
+      "if x % 2 == 0 { x + n } else { if m > 3 { x } else { m } }",
+    ),
+  ];
+  let rounds = rounds.map(|(c, s, round)| (c, s, format!("for i in 0..m |n| |x| {}", round)));
+  let others = [
+    // In an object, where each field is chosen by itself, but one that's the same.
+    (2, true, "{ let e = for i in 0..m |{ a: n, b: m, c: m }| |s| if s.a % 2 == 0 { { a: s.a / 2, b: m, c: s.c } } else { { a: s.a * 3, b: m, c: s.c + s.a } }; e.a ^ e.c }"),
+    // The one that's asked about is a running value, but not the one that isn't.
+    (0, false, "{ let e = for i in 0..m |{ a: n, b: 0 }| |s| if s.b % 2 == 0 { { a: s.a * 3, b: i } } else { { a: s.a + s.b, b: n } }; e.a }"),
+    // Changed in some rounds only, or by the loop around it.
+    (1, false, "for i in 0..m |n| |x| { let y = if x % 2 == 0 { x + n } else { x }; if i > 9 { y * 3 } else { x } }"),
+    (0, false, "for i in 0..m |n| |x| x * 3 + (for j in 0..n |0| |c| if x % 2 == 0 { c ^ (x + j) } else { c })"),
+    // In an array, which may be all of one, or in no loop.
+    (0, false, "for x in xs |0| |c| if x % 2 == 0 { c ^ (x / n) } else { c ^ (x + n) }"),
+    (0, false, "for x in xs |1| |c| if x % 2 == 0 { c * 3 } else { c + n }"),
+    (0, false, "if n % 2 == 0 { n / 2 } else { n * 3 + 1 }"),
+    (0, false, "{ let e = for i in 0..m |n| |x| x * 3; if e % 2 == 0 { e / 2 } else { e + n } }"),
+  ];
+  let others = others.map(|(c, s, body)| (c, s, body.to_string()));
+  for (chosen, shifts, body) in rounds.into_iter().chain(others) {
     let source = format!(
       "f go(xs: [i32], n: i32, m: i32): i32 = {}\nf g(xs: [i32], n: i32, m: i32) {{ go(xs, n, m) }}",
       body

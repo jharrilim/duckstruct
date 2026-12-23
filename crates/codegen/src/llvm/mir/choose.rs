@@ -11,14 +11,17 @@
 //! something did, the `if` runs as it was, which does the right thing whichever arm it was in
 //! (see docs/design/cheaper-checks.md).
 //!
-//! It's only for those conditions, as where a processor can guess, a branch is quicker.
+//! Where a processor can guess, a branch is quicker. So it's only for those conditions, and only
+//! of a value that a loop works out from what it was the round before, as `n` above is. Numbers
+//! in an array may well be all even, or all odd.
 //!
 //! Run after the passes that look for loops, and before the ownership pass.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use tycheck::typed_hir::Num;
 
+use super::effects::Loops;
 use super::merge::var;
 use super::{ArithOp, Block, BlockId, CmpOp, Function, Inst, Kind, Op, Program};
 use super::{Target, Terminator, Var};
@@ -44,11 +47,14 @@ fn choose_in(func: &mut Function) {
       made.insert(d, inst.op.clone());
     }
   }
-  for b in func.reverse_postorder() {
-    let b = b.0 as usize;
-    if let Some(arms) = find(func, b, &made) {
-      rewrite(func, b, arms);
-    }
+  // (Each adds blocks, but changes none that another goes through, as those end in checks.)
+  let running = Running::of(func, &made);
+  let blocks = func.reverse_postorder().into_iter().map(|b| b.0 as usize);
+  let found: Vec<(usize, Arms)> = blocks
+    .filter_map(|b| Some((b, find(func, b, &made, &running)?)))
+    .collect();
+  for (b, arms) in found {
+    rewrite(func, b, arms);
   }
 }
 
@@ -62,7 +68,7 @@ struct Arms {
   halved: Vec<Var>,
 }
 
-fn find(func: &Function, b: usize, made: &HashMap<Var, Op>) -> Option<Arms> {
+fn find(func: &Function, b: usize, made: &HashMap<Var, Op>, running: &Running) -> Option<Arms> {
   let Terminator::Branch {
     cond,
     then,
@@ -72,6 +78,9 @@ fn find(func: &Function, b: usize, made: &HashMap<Var, Op>) -> Option<Arms> {
     return None;
   };
   let (of, if_even) = parity(func, *cond, made)?;
+  if !running.has(of, b) {
+    return None;
+  }
   let mut then = way(func, then, made);
   let mut otherwise = way(func, otherwise, made);
   let meet = |t: &Target| otherwise.iter().position(|o| o.block == t.block);
@@ -147,19 +156,117 @@ fn parity(func: &Function, cond: Var, made: &HashMap<Var, Op>) -> Option<(Var, O
     Op::Arith(ArithOp::And, by, x) if constant(*by, made) == Some(1) => (*x, true),
     _ => return None,
   };
-  // (A loop's index is even every other time, which is easily guessed.)
-  let mut from = of;
-  while let Some(Op::Convert(v)) = made.get(&from) {
-    from = *v;
-  }
-  if func.kind(from) == Kind::Int {
-    return None;
-  }
   // (`-1 % 2` is -1, so one that isn't 1 may be odd.)
   let unsigned = matches!(func.kind(of), Kind::Num(t) if !t.is_signed());
   let says = with == 0 || by_bit || unsigned;
   let even = (*op == CmpOp::Eq) == (with == 0);
   Some((of, says.then_some(even)))
+}
+
+/// A value, or one that's in it, by the way there through objects: the last step first.
+type Part = (Var, Vec<usize>);
+
+/// What loops work out from what it was the round before.
+struct Running<'f> {
+  made: &'f HashMap<Var, Op>,
+  loops: Loops,
+  /// The block that each parameter is of, with its place.
+  params: HashMap<Var, (usize, usize)>,
+  /// What each block is given, with the block it's from.
+  given: HashMap<usize, Vec<(usize, &'f [Var])>>,
+}
+
+impl<'f> Running<'f> {
+  fn of(func: &'f Function, made: &'f HashMap<Var, Op>) -> Running<'f> {
+    let mut params = HashMap::new();
+    let mut given: HashMap<usize, Vec<(usize, &[Var])>> = HashMap::new();
+    for (b, block) in func.blocks.iter().enumerate() {
+      params.extend(block.params.iter().enumerate().map(|(i, p)| (*p, (b, i))));
+      for to in block.term.targets() {
+        let to_it = given.entry(to.block.0 as usize).or_default();
+        to_it.push((b, &to.args));
+      }
+    }
+    Running {
+      made,
+      loops: Loops::of(func),
+      params,
+      given,
+    }
+  }
+
+  /// Whether `v`, in block `b`, is one of those, of the innermost loop that `b` is in.
+  ///
+  /// One that only a constant is added to isn't: that's even every other time, or always, which
+  /// is easily guessed.
+  fn has(&self, v: Var, b: usize) -> bool {
+    let (v, path) = self.source((v, Vec::new()));
+    let Some((head, i)) = self.params.get(&v) else {
+      return false;
+    };
+    let Some((_, blocks)) = self.loops.around(b).filter(|(h, _)| h == head) else {
+      return false;
+    };
+    let start = (v, path);
+    let mut seen = HashSet::new();
+    // Each with whether it's been changed on the way, by more than a constant that's added.
+    let from_last = self.given[head].iter().filter(|(b, _)| blocks.contains(b));
+    let mut next: Vec<(Part, bool)> = from_last
+      .map(|(_, args)| ((args[*i], start.1.clone()), false))
+      .collect();
+    while let Some((part, changed)) = next.pop() {
+      let part = self.source(part);
+      if part == start {
+        if changed {
+          return true;
+        }
+        continue;
+      }
+      if !seen.insert((part.clone(), changed)) {
+        continue;
+      }
+      let (v, path) = part;
+      if let Some((b, i)) = self.params.get(&v) {
+        // (What it's given from outside of the loop isn't from the last round.)
+        if blocks.contains(b) && b != head {
+          let given = self.given[b].iter();
+          next.extend(given.map(|(_, args)| ((args[*i], path.clone()), changed)));
+        }
+        continue;
+      }
+      match self.made.get(&v) {
+        Some(Op::Arith(op, x, y)) => {
+          let adds = matches!(op, ArithOp::Add | ArithOp::Sub);
+          let by_constant = [x, y].iter().any(|v| constant(**v, self.made).is_some());
+          let changed = changed || !(adds && by_constant);
+          next.extend([*x, *y].map(|v| ((v, Vec::new()), changed)));
+        }
+        Some(Op::Choose(_, x, y)) => {
+          next.extend([*x, *y].map(|v| ((v, path.clone()), changed)));
+        }
+        _ => {}
+      }
+    }
+    false
+  }
+
+  /// Where it's from, through objects and conversions.
+  fn source(&self, (mut v, mut path): Part) -> Part {
+    loop {
+      match self.made.get(&v) {
+        Some(Op::Convert(of)) => v = *of,
+        Some(Op::Field(of, i)) => {
+          path.push(*i);
+          v = *of;
+        }
+        Some(Op::MakeObject { fields, .. }) if !path.is_empty() => {
+          let i = path.pop().expect("it isn't empty");
+          v = fields[i];
+        }
+        _ => return (v, path),
+      }
+    }
+  }
 }
 
 /// Whether two are the same value, by what they're made from.

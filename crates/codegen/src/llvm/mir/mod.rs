@@ -1083,8 +1083,8 @@ pub(crate) enum Op {
   /// or `llvm.pow.f64` of two (the `math` module's leaves).
   NumberIntrinsic(&'static str, Vec<Var>),
   Not(Var),
-  /// The second if the first, a boolean, is true, or else the third: two numbers of a kind, or
-  /// two booleans. Both are there already, so there's no branch.
+  /// The second if the first, a boolean, is true, or else the third: two numbers of a kind, two
+  /// lengths or indexes, or two booleans. Both are there already, so there's no branch.
   Choose(Var, Var, Var),
   /// Numbers, booleans or strings, by the operands' kind; bytes, only `==` and `!=`.
   Compare(CmpOp, Var, Var),

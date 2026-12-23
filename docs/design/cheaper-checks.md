@@ -1,7 +1,8 @@
 # Overflow checks that cost less
 
-Status: all three steps are built. Counters and sums of the index are in `mir/ahead.rs`, and odd or
-even in `mir/choose.rs`. Of the fourth, checks after the fact, sums are built (`mir/sizes.rs`).
+Status: parts 1 and 2 are built. Counters and sums of the index are in `mir/ahead.rs`, and odd or
+even in `mir/choose.rs`. Of part 3, checks after the fact, sums are built (`mir/sizes.rs`), and
+arrays made aren't.
 
 An integer overflow stops a Duckstruct program, and that stays so: same message, same line, same
 moment. What a check costs is rarely the check itself. It's that LLVM can't change a loop around an
@@ -159,14 +160,19 @@ working out both arms isn't. In C, choosing between `3 * s + 1` and `s >> 7`, an
 
 Of 70 `if`s of this shape found in loops, most are in parsers, asking whether a byte is a newline or a
 digit, which is guessed well. Doing it to all of them would make those slower. So it's only for a
-condition on whether a number is even or odd (`x % 2` or `x & 1`, compared with 0 or 1), which is as
-good as a coin toss for most numbers.
+condition on whether a number is even or odd (`x % 2` or `x & 1`, compared with 0 or 1), and only where
+that's **a running value**: one that the innermost loop works out from what it was the round before, as
+`s.n` is here. Which that will be is as good as a coin toss. Numbers in an array may well be all even, or
+all odd, and part 3 does for sums of those.
 
 ### How it's built
 
 - Each arm may have up to 8 instructions of arithmetic on numbers, and stop only where it overflows. One
   of them has a check: with none, LLVM does this by itself.
-- A condition on a loop's index is left alone. That's even every other time, which is easily guessed.
+- A condition on a loop's index is left alone, and so is one on a value that only constants are added to.
+  Those are even every other time or so, which is easily guessed.
+- So is one on a function's own parameter, as what it's called with isn't known. `collatz` with its `if` in
+  a function by itself gains nothing.
 - An object is chosen a field at a time.
 - `n / 2` rounds towards 0, so for a number below 0 it's more than a shift. Where it's only wanted if `n`
   is even, a shift does. That took `collatz` from 215 ms to 173. It needs to be known that `n` is even: if
@@ -178,19 +184,23 @@ good as a coin toss for most numbers.
 `collatz` at the four places in memory, best of 5: 208 to 303 ms before, and 170 to 181 after. Rust takes
 148. No other benchmark changed.
 
-A loop over 20,000 numbers, 5,000 times, by what the numbers are:
+At first it was done for any number, and not only running values. A loop over 20,000 numbers in an array,
+3,000 times, by what the numbers are:
 
-| | Branch | Both arms |
-|---|--:|--:|
-| Odd or even at random | 300 ms | 78 ms |
-| All even | 37 ms | 81 ms |
-| All odd | 45 ms | 77 ms |
-| At random, each round needing the one before | 289 ms | 136 ms |
-| All even, needing the one before | 55 ms | 136 ms |
+| | Branch | Both arms, for any number | Now, with part 3 |
+|---|--:|--:|--:|
+| Each by itself, odd or even at random | 182 ms | 49 ms | 17 ms |
+| All even | 25 ms | 49 ms | 17 ms |
+| All odd | 28 ms | 51 ms | 18 ms |
+| Each round needing the one before, at random | 179 ms | 76 ms | 181 ms |
+| All even | 33 ms | 75 ms | 33 ms |
+| Into a new array, at random | 193 ms | 49 ms | 191 ms |
+| All even | 25 ms | 49 ms | 25 ms |
 
-**So it's slower, by up to 2.5 times, for numbers that are nearly all one or the other.** That's a guess
-about what programs do, and not something known about them. In the 361 other programs of `tests/programs`
-and `bench` than its own tests, only `collatz` has such an `if`.
+So it was up to 2.3 times slower for numbers that are nearly all one or the other, and now none is slower
+than its branch. The price is in the two at random that part 3 can't do. The last is what step 5 is for.
+
+In the 361 other programs of `tests/programs` and `bench` than its own tests, only `collatz` has such an `if`.
 
 ## 3. How big the numbers were, after the fact
 
@@ -328,10 +338,13 @@ About ten loops in the other programs of `tests/programs` have one, among them t
 ### What it changes for odd or even
 
 Part 2 made loops slower where numbers were nearly all odd or all even. Where each round is by itself, this
-was quicker than either by hand, and has no such case. What's left for part 2 is where the number is a
-running value, as in `collatz`. So with this built, part 2 should be only for those: a number that's just
-been worked out from the last is far more likely to be either than one in an array, which may all be of a
-kind.
+is quicker than either, and has no such case. So part 2 is now only for running values, as in `collatz`.
+
+### What's left against Rust
+
+Rust's loop for `sum + x` takes 7 instructions for 8 numbers, and this takes 15. The 8 more all note how big
+the numbers were. The rest is the same. For prices by counts it's 23 and 39. So what's left in `totals` is
+the noting, and not the question.
 
 ## Steps
 
@@ -342,7 +355,7 @@ kind.
    `totals`. Products of two `i32` inputs came with it, as did rounds that aren't a sum, such as
    `a ^ (x * 3)`.
 5. **The same for arrays made.**
-6. **Odd or even only for running values.**
+6. **Odd or even only for running values** (built).
 
 Each is measured before the next is begun: every benchmark before and after, `collatz` at several
 places in memory, and how much longer `ds compile` takes and how much bigger programs get.
@@ -363,7 +376,8 @@ places in memory, and how much longer `ds compile` takes and how much bigger pro
 
 - `if`s on odd or even (`odd_or_even*.ds`, and a table in `mir/tests.rs`): 60 random programs did the same
   in 11,520 runs, 2,482 of them stopping. With all but the first overflow let pass, all 8 tried did
-  something else, and with `n % 2 == 1` taken to say that others are even, 1 of 8 did.
+  something else, and with `n % 2 == 1` taken to say that others are even, 1 of 8 did. Once it was only for
+  running values, 50 more did the same in 9,600 runs, and the programs here caught both of those.
 - Sums (`totals*.ds`, and a table): 40 random programs of every kind of integer did the same in 7,680 runs,
   2,092 of them stopping, with arrays of up to 2,500 numbers, some with a few near the ends of what the type
   holds. With the last question left out, or only the last number looked at, all 6 tried did something
