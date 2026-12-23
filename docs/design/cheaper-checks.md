@@ -1,8 +1,7 @@
 # Overflow checks that cost less
 
-Status: parts 1 and 2 are built. Counters and sums of the index are in `mir/ahead.rs`, and odd or
-even in `mir/choose.rs`. Of part 3, checks after the fact, sums are built (`mir/sizes.rs`), and
-arrays made aren't.
+Status: all of it is built. Counters and sums of the index are in `mir/ahead.rs`, odd or even in
+`mir/choose.rs`, and checks after the fact in `mir/sizes.rs`.
 
 An integer overflow stops a Duckstruct program, and that stays so: same message, same line, same
 moment. What a check costs is rarely the check itself. It's that LLVM can't change a loop around an
@@ -194,11 +193,11 @@ At first it was done for any number, and not only running values. A loop over 20
 | All odd | 28 ms | 51 ms | 18 ms |
 | Each round needing the one before, at random | 179 ms | 76 ms | 181 ms |
 | All even | 33 ms | 75 ms | 33 ms |
-| Into a new array, at random | 193 ms | 49 ms | 191 ms |
-| All even | 25 ms | 49 ms | 25 ms |
+| Into a new array, at random | 192 ms | 49 ms | 16 ms |
+| All even | 26 ms | 50 ms | 17 ms |
 
 So it was up to 2.3 times slower for numbers that are nearly all one or the other, and now none is slower
-than its branch. The price is in the two at random that part 3 can't do. The last is what step 5 is for.
+than its branch. The price is in the one at random that part 3 can't do.
 
 In the 361 other programs of `tests/programs` and `bench` than its own tests, only `collatz` has such an `if`.
 
@@ -259,7 +258,9 @@ bigger.
 - A running value is only added to, or has a bitwise operator applied, and what it is decides nothing
   else. If a round needs the one before, rounds can't be done together, and there's nothing to gain.
   (So not `collatz`, nor the checksum in `gfx`.) A running float also has to be added to in order.
-- It may write a new array of numbers (not built). Going over a block again writes the same places.
+- It may write a new array, at the loop's index. Going over a block again writes the same places. Only
+  numbers, booleans and objects of those: anything counted would be counted twice. Not one that grows as it
+  goes, as with a `where`. Nor objects where a check is of 64 bits, which was up to 10% slower.
 - No other way to stop, and no `break`, but for `xs[i]` where `i` is the loop's own. That's asked ahead: `i`
   starts at 0 or more, and stays below the length. (Another index, such as `i - 1`, is for later. Part 1's
   question of the first and the last round would do for it. So is a range that doesn't start at 0.)
@@ -335,6 +336,22 @@ array of 1,024 or fewer, and up to a third more for 5,000.
 
 About ten loops in the other programs of `tests/programs` have one, among them the checksums of a tar file.
 
+Arrays made came after that. `prices`, a benchmark added for them, makes three new arrays of 5,000 `i32`s,
+20,000 times. It went from 98 ms to 63, where Rust takes 38, and 246 with its checks. Nanoseconds for a run:
+
+| | Rounds | Before | After | After, if the answer is no |
+|---|--:|--:|--:|--:|
+| `i32`, `x + by` | 32 | 17 | 8 | 27 |
+| | 5,000 | 1,415 | 525 | 1,589 |
+| `i32`, `x * 3 + by` | 32 | 27 | 9 | 31 |
+| | 5,000 | 2,051 | 622 | 2,410 |
+| `i32`, `x + s` over a limit, or else `x * 3` | 32 | 21 | 10 | 26 |
+| | 5,000 | 3,605 | 1,044 | 3,204 |
+| `i64`, `x + by` | 128 | 61 | 44 | |
+| | 5,000 | 1,500 | 1,235 | |
+| `i64`, `x * 3 + by` | 128 | 92 | 48 | 114 |
+| | 5,000 | 2,198 | 1,322 | 2,527 |
+
 ### What it changes for odd or even
 
 Part 2 made loops slower where numbers were nearly all odd or all even. Where each round is by itself, this
@@ -354,7 +371,7 @@ the noting, and not the question.
 4. **How big the numbers were** (built), for sums, with or without a condition. With a benchmark for it,
    `totals`. Products of two `i32` inputs came with it, as did rounds that aren't a sum, such as
    `a ^ (x * 3)`.
-5. **The same for arrays made.**
+5. **The same for arrays made** (built). With a benchmark, `prices`.
 6. **Odd or even only for running values** (built).
 
 Each is measured before the next is begun: every benchmark before and after, `collatz` at several
@@ -382,6 +399,10 @@ places in memory, and how much longer `ds compile` takes and how much bigger pro
   2,092 of them stopping, with arrays of up to 2,500 numbers, some with a few near the ends of what the type
   holds. With the last question left out, or only the last number looked at, all 6 tried did something
   else. With no question of a second array's length, 1 of 6 did.
+- Arrays made (`arrays_made*.ds`, and the same table): 45 random programs did the same in 8,640 runs, 1,345 of
+  them stopping. With the questions of what fits left out, or only the last number looked at, 3 of 4 did
+  something else. `arrays_made_counted.ds` is for elements with a string in them that the loop doesn't read:
+  taken for numbers alone, they were never freed.
 
 ## Considered, and not chosen
 

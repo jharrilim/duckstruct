@@ -1,0 +1,13 @@
+// A number in the third block of rounds overflows, after one in the second that nearly did. Neither
+// is big by itself.
+struct Input { n: i32, by: i32 }
+let input = Input::decode("{\"n\": 3000, \"by\": 1300000000}")?
+let xs = for i in 0..input.n {
+  if i == 1500 { input.by - 500000000 } else if i == 2900 { input.by - 400000000 } else { i }
+}
+
+f moved(xs: [i32], by: i32): [i32] = for x in xs {
+  x + by
+}
+print(moved(xs, input.by - 60000000)[2900])
+print(moved(xs, input.by)[2900])

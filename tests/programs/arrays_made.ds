@@ -1,0 +1,44 @@
+// Arrays made by loops that are asked about after each 1,024 rounds, of as many as that, one more
+// and one fewer. What a round makes is the same whether it's done again with its checks or not.
+struct Input { n: i32, most: i32, least: i32, big: i64, byte: u8 }
+let input = Input::decode(
+  "{\"n\": 1024, \"most\": 2147483647, \"least\": -2147483648, \"big\": 9223372036854775807, \"byte\": 200}"
+)?
+f numbers(n: i32, by: i32): [i32] = for i in 0..n { i % 10 * by }
+f with(xs: [i32], at: i32, big: i32): [i32] = for i in 0..xs.length() { if i == at { big } else { xs[i] } }
+// All of an array, as a number.
+f sum(xs: [i32]): i64 = for i in 0..xs.length() |7i64| |h| (h * 31i64 + (xs[i] as i64)) % 1000003i64
+
+f scaled(xs: [i32], by: i32): [i32] = for x in xs { x * 3 + by }
+for n in [0, 1, 31, 32, input.n - 1, input.n, input.n + 1, 2 * input.n, 3000] {
+  let made = scaled(numbers(n, 1), 7)
+  print("" + made.length() + " " + sum(made))
+}
+
+// One that's as big as fits, in each block, so that its rounds are done again.
+f moved(xs: [i32], by: i32): [i32] = for x in xs { x + by }
+for at in [0, 1023, 1024, 2499] {
+  let up = moved(with(numbers(2500, 3), at, input.most - 5), 5)
+  print("" + up[at] + " " + sum(up))
+  let down = moved(with(numbers(2500, 3), at, input.least + 5), -5)
+  print("" + down[at] + " " + sum(down))
+}
+
+// By what each is, from two arrays, and into objects.
+f either(xs: [i32], by: i32): [i32] = for x in xs { if x % 2 == 0 { x + by } else { x * 3 + 1 } }
+print(sum(either(numbers(2000, 7), input.n)))
+f both(xs: [i32], ys: [i32]): [i32] = for i in 0..xs.length() { xs[i] * ys[i] - ys[i] }
+print(sum(both(numbers(2000, 7), numbers(2001, -5))))
+struct Point { x: i32, y: i32 }
+let points = for x in numbers(1500, 11) { Point { x: x - input.n, y: x * 2 } }
+print([points[0], points[1499]])
+print(sum(for p in points { p.x + p.y }))
+
+// Other kinds, and what isn't an integer.
+let wide = for x in numbers(1300, 11) { (x as i64) * 3i64 + (input.big - 297i64) }
+print([wide[0], wide[9], wide[1299]])
+let bytes = for i in 0..1100 { (i % 50) as u8 }
+let more = for b in bytes { b + input.byte }
+print([more[0], more[49], more[1099]])
+let halves = for x in numbers(1300, 3) { ((x + input.n) as f64) / 2.0 }
+print([halves[0], halves[1299]])

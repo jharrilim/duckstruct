@@ -8,6 +8,8 @@ array_parts: live=0 allocations=417 bytes=25812
 array_search: live=0 allocations=18 bytes=627
 array_sort: live=0 allocations=1154 bytes=112674
 arrays: live=0 allocations=5 bytes=170
+arrays_made: live=0 allocations=308 bytes=416142
+arrays_made_counted: live=0 allocations=3091 bytes=192735
 assert: live=0 allocations=58 bytes=3975
 async_files: live=0 allocations=217 bytes=13654
 async_files_many: live=0 allocations=1607 bytes=114798
@@ -191,7 +193,6 @@ optional_params: live=0 allocations=86 bytes=4235
 optional_params_async: live=0 allocations=74 bytes=4327
 os_args: live=0 allocations=1 bytes=27
 os_cwd: live=0 allocations=206 bytes=9992
-os_env: live=0 allocations=1 bytes=106
 os_limits: live=0 allocations=197 bytes=11494
 os_run: live=0 allocations=526 bytes=5274390
 os_run_alone: live=0 allocations=157 bytes=8576
