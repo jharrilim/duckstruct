@@ -264,6 +264,7 @@ struct_defaults: live=0 allocations=57 bytes=2852
 struct_equality_any: live=0 allocations=22 bytes=1564
 struct_function_fields: live=0 allocations=27 bytes=1099
 structs: live=0 allocations=0 bytes=0
+sums: live=0 allocations=199 bytes=10347
 sync_given_tasks: live=0 allocations=136 bytes=5592
 sync_running_task_native: live=0 allocations=12 bytes=500
 task_cancel: live=0 allocations=109 bytes=4283

@@ -119,6 +119,8 @@ What's behind the larger gaps:
 - **`tally`** isn't in the table, being newer than it. On another machine it takes 26 ms, as Rust does,
   and Rust with overflow checks 571 ms. The check is made once, before the loop (see
   [cheaper-checks.md](../docs/design/cheaper-checks.md)).
+- **`spectral_norm`**: the table is from before its checks were made once too, for the first round and
+  the last. On another machine, it went from 121 ms to 91 ms, where Rust takes 96.
 - **`sort`, the other way**: integers go by a radix sort (`sort.c`), where Rust's sort compares
   them. That takes as much memory again as the array while it runs.
 - **`levenshtein`, idiomatic**: Rust's own two builds differ by more than twice, the *checked* one

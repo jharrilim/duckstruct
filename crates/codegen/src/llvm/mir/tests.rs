@@ -812,6 +812,63 @@ fn a_counter_is_asked_about_ahead_of_its_loop() {
   }
 }
 
+/// Loops with sums of the index: whether each is made twice, one of them with no overflow checks.
+#[test]
+fn a_sum_of_the_index_is_asked_about_ahead_of_its_loop() {
+  for (twice, body) in [
+    (true, "for i in 0..n |0.0| |c| c + xs[i + n]"),
+    (true, "for i in n..90 |0.0| |c| c + xs[i * n + 3]"),
+    (true, "for i in 0..n |0.0| |c| c + xs[(i * i) / 2 + 1]"),
+    // One that only goes down, and one in only some rounds.
+    (true, "for i in 0..n |0.0| |c| c + xs[n - i - 1]"),
+    (
+      true,
+      "for i in 0..n |0.0| |c| if i > 0 { c + xs[i - 1] } else { c }",
+    ),
+    // Made an `i64` first, or an `i8`.
+    (true, "for i in 0..n |0i64| |c| c ^ ((i as i64) * 5i64)"),
+    (true, "for i in 0..n |0i8| |c| c ^ ((i as i8) + 5i8)"),
+    // In a small function, one that calls another, and one that chooses.
+    (true, "for i in 0..n |0.0| |c| c + xs[at(i, n)]"),
+    (true, "for i in 0..n |0.0| |c| c + xs[at(i, 2) + at(n, i)]"),
+    (true, "for i in 0..n |0.0| |c| c + xs[low(i, n)]"),
+    // With a counter.
+    (
+      true,
+      "for i in 0..n |0| |c| if xs[i + n] > 1.0 { c + 1 } else { c }",
+    ),
+    // It may go either way, or isn't a sum of the index.
+    (false, "for i in 0..n |0.0| |c| c + xs[i * (n - i)]"),
+    (false, "for i in 0..n |0.0| |c| c + xs[i % 7 + n]"),
+    (false, "for i in 0..n |0.0| |c| c + xs[ns[i] + 1]"),
+    (false, "for i in 0..n |0| |c| c + i"),
+    // One that isn't small, stops by itself, or calls itself.
+    (false, "for i in 0..n |0.0| |c| c + xs[i + 1] + loops(xs)"),
+    (false, "for i in 0..n |0| |c| c ^ over(i + 1, n)"),
+    (false, "for i in 0..n |0| |c| c ^ again(i + 1)"),
+  ] {
+    let source = format!(
+      "f at(a: i32, b: i32): i32 = a * 3 + b
+       f low(a: i32, b: i32): i32 = if a < b {{ a + 1 }} else {{ b }}
+       f loops(xs: [f64]): f64 = for x in xs |0.0| |c| c + x
+       f over(a: i32, b: i32): i32 = a / b
+       f again(a: i32): i32 = if a > 9 {{ a }} else {{ again(a + 1) + 1 }}
+       f go(xs: [f64], ns: [i32], n: i32) = {}
+       f g(xs: [f64], ns: [i32], n: i32) {{ go(xs, ns, n) }}",
+      body
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    // (A loop's own question is the first thing where it starts, which is given its index.)
+    let lines: Vec<&str> = go.lines().collect();
+    let starts =
+      |w: &&[&str]| w[0].starts_with("bb") && w[0].contains(": int") && w[1].contains("= int_lt ");
+    let loops = lines.windows(2).filter(starts).count();
+    assert_eq!(loops, 1 + twice as usize, "{}\n{}", body, go);
+  }
+}
+
 /// The facts of `go`, in a program with `print` and the recursive and looping `deep` and
 /// `spin`: `a`cts, `r`eads, `s`tops, and `e`ndless.
 #[test]

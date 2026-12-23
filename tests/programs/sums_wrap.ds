@@ -1,0 +1,7 @@
+// The first index and the last are both 0 as an `i8`, and those between them aren't.
+struct Input { n: i32, by: i8 }
+let input = Input::decode("{\"n\": 257, \"by\": 100}")?
+
+f go(n: i32, by: i8): i32 = for i in 0..n |0| |acc| acc ^ (((i as i8) + by) as i32)
+print(go(input.n - 240, input.by))
+print(go(input.n, input.by))

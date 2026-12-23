@@ -1,6 +1,6 @@
 # Overflow checks that cost less
 
-Status: step 1, counters, is built (`mir/ahead.rs`). Steps 2 and 3 aren't.
+Status: steps 1 and 2, counters and sums of the index, are built (`mir/ahead.rs`). Step 3 isn't.
 
 An integer overflow stops a Duckstruct program, and that stays so: same message, same line, same
 moment. What a check costs is rarely the check itself. It's that LLVM can't change a loop around an
@@ -56,17 +56,20 @@ Two kinds of check can be asked about ahead:
 - **A counter**: a running value that's only ever passed on as it is or with constants above 0 added.
   If they come to `k` in the longest way through a round, it fits if `start + k * rounds` does. It may
   also be set to a constant, or something from before the loop, which are then starts like the first.
-- **What follows the index**: made only of the index, values from outside the loop and constants, with
-  `+`, `*` and `/` by a constant above 0. If all it's made of is at least 0, it only grows with the
-  index, so it fits in every round if it does in the last. That's worked out with the last index, with
-  flags for what overflows. Values from outside are asked whether they're at least 0 as the program
-  runs, unless `ranges` already shows it.
+- **Sums of the index**: made only of the index, values that are the same in every round, and constants,
+  with `+`, `-`, `*`, and `/` by a constant above 0. If each part only goes up with the index, or stays
+  the same, so does the sum (and one taken away is to go down). Then it's never outside what it is in
+  the first round and the last, and if both fit, so do the rest. So all of it is worked out for those
+  two rounds. A product also needs both sides to be at least 0, or it may go down and then up:
+  `i * (i + 30)` is 0 for both -30 and 0, and -225 between them. That's asked as the program runs. The
+  index made another kind of integer is to be one that kind holds.
 
 The question itself mustn't overflow or stop. For counters there's no arithmetic in it to: half of what
 the type holds is kept for the loop, which gives a most rounds and a highest start, both constants. An
 `i32` that goes up by 1 is counted with no checks for up to 1,073,741,823 rounds, if it starts no higher
-than 1,073,741,824. (An `i8` gets 63, so one that small gains less.) What follows the index will need
-wrapping arithmetic and overflow flags, any of which means no.
+than 1,073,741,824. (An `i8` gets 63, so one that small gains less.) A sum of
+the index is worked out with arithmetic that wraps, and the same overflow checks as in the loop, any of
+which means no. That's about the work of a few rounds, so a loop of under 8 goes on as it was.
 
 It's only done if every overflow check in the loop goes. One left would still be in LLVM's way, for
 twice the code. Index checks stay: LLVM takes out most of them.
@@ -74,9 +77,9 @@ twice the code. Index checks stay: LLVM takes out most of them.
 ### Calls
 
 `spectral_norm`'s arithmetic is in a function, `a(i, j)`, and calls aren't put in line until LLVM does
-it, which is after this. So in the loop with no checks, a call to a small function that has no branches
-but its checks, and does nothing but arithmetic, is replaced by what it does. The other loop keeps
-the call, and so its line in a backtrace.
+it, which is after this. So in the loop with no checks, a call to a small function is replaced by what
+that does: one of up to 30 instructions, with no loop, that stops only where it overflows. The other
+loop keeps the call, and so its line in a backtrace.
 
 ### Limits
 
@@ -110,6 +113,20 @@ On the same machine as above, before and after, taking turns:
 No other benchmark changed, and neither did how long programs take to compile, beyond noise. Few
 programs have a loop for it: 12 loops in the 362 of `tests/programs` and `bench`. Among them are those
 that count lines and columns for errors in TOML, YAML, XML and HTML.
+
+Then sums of the index, on another day, when the machine was quicker:
+
+| | Before | After | Rust |
+|---|--:|--:|--:|
+| `spectral_norm` | 121 ms | 91 ms | 96 ms |
+| `reverse()` of 30 numbers, 4 million times | 77 ms | 59 ms | |
+| The same of 9 numbers, 6 million times | 45 ms | 48 ms | |
+| The same of 3 numbers, 8 million times | 37 ms | 40 ms | |
+
+So where an array is short, asking costs about half a nanosecond for nothing. No other benchmark changed.
+Looking for these loops takes 1 ms of the seconds that the slowest test programs take to compile. In the
+other 360 programs of `tests/programs` and `bench`, about 40 different functions have such a loop. The most
+used are `reverse()`, and the reading of several bytes as one number.
 
 ## 2. An `if` with no branch
 
@@ -148,7 +165,7 @@ building after the first, and only if it stays small.
 ## Steps
 
 1. **Counters** (built): the loop made twice, and the question ahead, for counters alone.
-2. **What follows the index**, and small functions called with it. That's `spectral_norm`.
+2. **Sums of the index** (built), and small functions called with it. That's `spectral_norm`.
 3. **Odd or even**, as above. That's `collatz`.
 
 Each is measured before the next is begun: every benchmark before and after, `collatz` at several
@@ -163,6 +180,10 @@ places in memory, and how much longer `ds compile` takes and how much bigger pro
   ends: 105 programs and 10,080 runs did the same, 1,050 of them stopping. (45 more didn't compile.) With
   the question made wrong on purpose, 15 of 17 programs did something else. (The script isn't in the
   repository.)
+- The same for sums of the index (`sums*.ds`): 61 programs did the same in 11,712 runs, 3,900 of them
+  stopping. With nothing asked about the last round, 5 of 10 did something else. Those programs don't
+  reach a product that's lower between its ends, or an index that wraps to where it started, so
+  `sums_dip.ds` and `sums_wrap.ds` do; each is wrong without the question for it.
 
 ## Considered, and not chosen
 

@@ -10,6 +10,10 @@
 //! one LLVM can do several rounds of at a time, or with no branch, as nothing in it stops the
 //! program (see docs/design/cheaper-checks.md).
 //!
+//! The same goes for sums of the loop's index: `i * width + x` only grows with `x`, so if it fits
+//! for the first and the last, it does for all between. Where the arithmetic is in a small
+//! function the loop calls, the loop with no checks has what that does in place of the call.
+//!
 //! Run after the passes that look for loops, as it makes two of one, and before the ownership
 //! pass.
 
@@ -25,34 +29,204 @@ use super::{Target, Terminator, Var};
 
 /// The most instructions of a loop that's made twice.
 const MOST_COPIED: usize = 60;
+/// The most instructions of a function that's put in place of a call.
+const MOST_CALLED: usize = 30;
+/// The fewest rounds that sums of the index are worked out ahead for, which takes about as long as
+/// a few rounds.
+const FEWEST: i64 = 8;
 
 pub(crate) fn check_ahead(program: &mut Program) {
+  let small = program.functions.iter().filter(|f| is_small(f));
+  let small: HashMap<String, Function> = small.map(|f| (f.name.clone(), f.clone())).collect();
   for f in &mut program.functions {
-    check_loops(f);
+    check_loops(f, &small);
   }
-  check_loops(&mut program.main);
+  check_loops(&mut program.main, &small);
 }
 
-fn check_loops(func: &mut Function) {
+fn check_loops(func: &mut Function, small: &HashMap<String, Function>) {
   let mut insts = func.blocks.iter().flat_map(|b| &b.insts);
-  if !insts.any(|i| matches!(i.op, Op::ArithOk(..))) {
+  if !insts.any(|i| matches!(i.op, Op::ArithOk(..)) || called(&i.op, small).is_some()) {
     return;
   }
   // (One at a time, as each adds blocks that another loop may be gone to from.)
   let mut done = HashSet::new();
-  while let Some(found) = next(func, &done) {
+  while let Some((found, with_calls)) = next(func, &done, small) {
     done.insert(found.head);
-    rewrite(func, found);
+    match with_calls {
+      None => rewrite(func, found),
+      Some(mut whole) => {
+        // The loop there was keeps its calls.
+        let before = func.blocks[found.before].insts.len();
+        let from = found.before;
+        rewrite(&mut whole, found);
+        for (b, block) in std::mem::take(&mut func.blocks).into_iter().enumerate() {
+          if b != from {
+            whole.blocks[b] = block;
+          }
+        }
+        debug_assert!(whole.blocks[from].insts.len() > before);
+        *func = whole;
+      }
+    }
   }
   if !done.is_empty() {
     func.drop_unreachable();
   }
 }
 
-fn next(func: &Function, done: &HashSet<usize>) -> Option<Found> {
+/// A loop that can be asked about, and the function with what the loop calls in place of the
+/// calls, if it's found in that.
+fn next(
+  func: &Function,
+  done: &HashSet<usize>,
+  small: &HashMap<String, Function>,
+) -> Option<(Found, Option<Function>)> {
   let loops = Loops::of(func);
   let mut counted = loops.innermost_counted().filter(|(h, _)| !done.contains(h));
-  counted.find_map(|(head, inside)| find(func, head, inside))
+  counted.find_map(|(head, inside)| {
+    if let Some(found) = find(func, head, inside) {
+      return Some((found, None));
+    }
+    let whole = with_calls(func, inside, small)?;
+    let loops = Loops::of(&whole);
+    let found = find(&whole, head, loops.from(head)?)?;
+    Some((found, Some(whole)))
+  })
+}
+
+fn called<'f>(op: &Op, small: &'f HashMap<String, Function>) -> Option<&'f Function> {
+  match op {
+    Op::Call { func, .. } => small.get(func),
+    _ => None,
+  }
+}
+
+/// Whether it's a function to put in place of a call: a few light instructions with no loop,
+/// that only stops where it overflows. (Any other stop says which function it was in.)
+fn is_small(func: &Function) -> bool {
+  let order = func.reverse_postorder();
+  if func.coroutine || order.len() > MOST_CALLED {
+    return false;
+  }
+  let mut place = vec![0; func.blocks.len()];
+  for (i, b) in order.iter().enumerate() {
+    place[b.0 as usize] = i;
+  }
+  let mut stops: HashSet<usize> = HashSet::new();
+  let mut size = 0;
+  for (i, b) in order.iter().enumerate() {
+    let block = func.block(*b);
+    if stops.contains(&(b.0 as usize)) {
+      continue;
+    }
+    size += block.insts.len();
+    let light = |i: &Inst| is_light(func, &i.op);
+    if size > MOST_CALLED || !block.insts.iter().all(light) {
+      return false;
+    }
+    if block
+      .term
+      .targets()
+      .iter()
+      .any(|t| place[t.block.0 as usize] <= i)
+    {
+      return false;
+    }
+    match &block.term {
+      Terminator::Ret(_) | Terminator::Jump(_) => {}
+      Terminator::Branch {
+        cond, otherwise, ..
+      } => {
+        let checks = |i: &Inst| i.dest == Some(*cond) && matches!(i.op, Op::ArithOk(..));
+        let to = func.block(otherwise.block);
+        if block.insts.iter().any(checks) && matches!(to.term, Terminator::Fail(..)) {
+          stops.insert(otherwise.block.0 as usize);
+        }
+      }
+      _ => return false,
+    }
+  }
+  size > 0
+}
+
+/// `func` with what the loop of the blocks `inside` calls in place of the calls: the blocks that
+/// have one are cut there, and the rest go after those there are. `None` if it calls anything
+/// that isn't small, or nothing.
+fn with_calls(
+  func: &Function,
+  inside: &HashSet<usize>,
+  small: &HashMap<String, Function>,
+) -> Option<Function> {
+  let insts = inside.iter().flat_map(|b| &func.blocks[*b].insts);
+  let mut calls = 0;
+  for inst in insts {
+    match called(&inst.op, small) {
+      Some(_) => calls += 1,
+      None if is_light(func, &inst.op) => {}
+      None => return None,
+    }
+  }
+  if calls == 0 || calls > MOST_COPIED {
+    return None;
+  }
+  let mut func = func.clone();
+  let mut left: Vec<usize> = inside.iter().copied().collect();
+  left.sort_unstable();
+  while let Some(b) = left.pop() {
+    let insts = &func.blocks[b].insts;
+    let Some(i) = insts.iter().position(|i| called(&i.op, small).is_some()) else {
+      continue;
+    };
+    let after = func.blocks[b].insts.split_off(i + 1);
+    let call = func.blocks[b].insts.pop().expect("a call");
+    let Op::Call { args, .. } = &call.op else {
+      unreachable!("found as a call");
+    };
+    let callee = called(&call.op, small).expect("found as small");
+    let first = func.blocks.len();
+    let rest = BlockId((first + callee.blocks.len()) as u32);
+    let mut new: HashMap<Var, Var> = callee
+      .params
+      .iter()
+      .copied()
+      .zip(args.iter().copied())
+      .collect();
+    for block in &callee.blocks {
+      let mut block = block.clone();
+      block.insts.retain(|i| !matches!(i.op, Op::DebugBind(..)));
+      let dests = block.insts.iter_mut().filter_map(|i| i.dest.as_mut());
+      for v in block.params.iter_mut().chain(dests) {
+        let now = var(&mut func, callee.kind(*v));
+        new.insert(*v, now);
+        *v = now;
+      }
+      for inst in &mut block.insts {
+        inst.at = call.at;
+      }
+      for t in block.term.targets_mut() {
+        t.block.0 += first as u32;
+      }
+      if let Terminator::Ret(v) = block.term {
+        let args = call.dest.iter().map(|_| v).collect();
+        block.term = Terminator::Jump(Target { block: rest, args });
+      }
+      func.blocks.push(block);
+    }
+    rename(&mut func, first, |v| *v = new.get(v).copied().unwrap_or(*v));
+    let start = Terminator::Jump(Target {
+      block: BlockId(first as u32),
+      args: Vec::new(),
+    });
+    let term = std::mem::replace(&mut func.blocks[b].term, start);
+    left.push(func.blocks.len());
+    func.blocks.push(Block {
+      params: call.dest.into_iter().collect(),
+      insts: after,
+      term,
+    });
+  }
+  Some(func)
 }
 
 /// A loop that can be asked about ahead.
@@ -70,6 +244,7 @@ struct Found {
   /// The most rounds that nothing overflows in, if each of `lows` is as low as it says.
   rounds: i64,
   lows: Vec<Low>,
+  ends: Ends,
 }
 
 /// A value from before the loop, and the most it may be.
@@ -123,8 +298,8 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
     }
     blocks.extend(more);
   }
-  let size = |b: &usize| func.blocks[*b].insts.len();
-  if blocks.iter().map(size).sum::<usize>() > MOST_COPIED {
+  let copied = inside.iter().flat_map(|b| &func.blocks[*b].insts);
+  if copied.filter(|i| !matches!(i.op, Op::ArithOk(..))).count() > MOST_COPIED {
     return None;
   }
 
@@ -183,8 +358,31 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
     return None;
   }
 
+  let (_, Op::IntLt(count, limit)) = made.get(cond)? else {
+    return None;
+  };
+  let at = func.blocks[head].params.iter().position(|p| p == count)?;
+
   let mut counters = Vec::new();
+  let mut trends = Trends {
+    func,
+    inside,
+    head,
+    into: &into,
+    made: &made,
+    params: &params,
+    known: HashMap::from([(*count, Trend::Up)]),
+    ends: Ends {
+      index: *count,
+      ..Ends::default()
+    },
+  };
   for (_, op, a, b) in &oks {
+    let mut with = trends.clone();
+    if with.fits(*op, *a, *b).is_some() {
+      trends = with;
+      continue;
+    }
     if *op != ArithOp::Add {
       return None;
     }
@@ -205,8 +403,8 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
   }
   // Each may use half of what its kind holds in the loop, and start as high as the other half.
   let rounds = counters.iter().map(|(all, most, _)| all / 2 / most);
-  let rounds = rounds.min()?.min(1 << 62);
-  if rounds == 0 {
+  let rounds = rounds.min().unwrap_or(1 << 62).min(1 << 62);
+  if rounds == 0 || (rounds < FEWEST.into() && !trends.ends.asks.is_empty()) {
     return None;
   }
   let fields = field_kinds(func);
@@ -235,10 +433,6 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
     }
   }
 
-  let (_, Op::IntLt(count, limit)) = made.get(cond)? else {
-    return None;
-  };
-  let at = func.blocks[head].params.iter().position(|p| p == count)?;
   let mut blocks: Vec<usize> = blocks.into_iter().collect();
   blocks.sort_unstable();
   Some(Found {
@@ -250,6 +444,7 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
     limit: *limit,
     rounds: rounds as i64,
     lows,
+    ends: trends.ends,
   })
 }
 
@@ -439,6 +634,319 @@ impl Growth<'_> {
   }
 }
 
+/// How a value changes as the index goes up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Trend {
+  Same,
+  /// Never less than it was.
+  Up,
+  /// Never more.
+  Down,
+}
+
+impl Trend {
+  fn opposite(self) -> Trend {
+    match self {
+      Trend::Same => Trend::Same,
+      Trend::Up => Trend::Down,
+      Trend::Down => Trend::Up,
+    }
+  }
+
+  /// That of a sum. `None` if it could go either way.
+  fn and(self, other: Trend) -> Option<Trend> {
+    match (self, other) {
+      (Trend::Same, t) | (t, Trend::Same) => Some(t),
+      (a, b) => (a == b).then_some(a),
+    }
+  }
+}
+
+/// What's to be so, for both the first index and the last, for all that's worked out from it to
+/// be what it means.
+#[derive(Clone, Copy, PartialEq)]
+enum Ask {
+  /// (Of the operation's operands.)
+  Fits(ArithOp, Var, Var),
+  /// An integer is in this kind.
+  In(Var, Kind),
+  /// It isn't below 0.
+  Positive(Var),
+  /// An `Int` is far enough from either end of what it holds for a sum of two to fit.
+  Small(Var),
+}
+
+/// What to work out ahead for the first index and for the last.
+///
+/// A sum of values that each only go up, or are the same in every round, only goes up. So it's
+/// between what it is in the first round and the last, and if those fit, so do the others.
+#[derive(Clone)]
+struct Ends {
+  index: Var,
+  /// What's worked out, in order: what gives each, and whether it's the same in every round.
+  steps: Vec<(Var, Op, bool)>,
+  /// Each, and whether it's the same in every round.
+  asks: Vec<(Ask, bool)>,
+  /// Other names for values, by which they come to a block.
+  names: HashMap<Var, Var>,
+}
+
+impl Default for Ends {
+  fn default() -> Ends {
+    Ends {
+      index: Var(0),
+      steps: Vec::new(),
+      asks: Vec::new(),
+      names: HashMap::new(),
+    }
+  }
+}
+
+#[derive(Clone)]
+struct Trends<'f> {
+  func: &'f Function,
+  inside: &'f HashSet<usize>,
+  head: usize,
+  into: &'f HashMap<usize, Vec<usize>>,
+  made: &'f HashMap<Var, (usize, &'f Op)>,
+  params: &'f HashMap<Var, (usize, usize)>,
+  known: HashMap<Var, Trend>,
+  ends: Ends,
+}
+
+impl Trends<'_> {
+  /// Asks for `a <op> b` to fit, and gives how it changes. `None` if that isn't known.
+  fn fits(&mut self, op: ArithOp, a: Var, b: Var) -> Option<Trend> {
+    let (x, y) = (self.of(a)?, self.of(b)?);
+    if (x, y) == (Trend::Same, Trend::Same) {
+      self.ask(Ask::Fits(op, a, b), true);
+      return Some(Trend::Same);
+    }
+    let trend = match op {
+      ArithOp::Add => x.and(y)?,
+      ArithOp::Sub => x.and(y.opposite())?,
+      ArithOp::Mul => {
+        let trend = x.and(y)?;
+        self.ask(Ask::Positive(a), x == Trend::Same);
+        self.ask(Ask::Positive(b), y == Trend::Same);
+        trend
+      }
+      _ => return None,
+    };
+    self.ask(Ask::Fits(op, a, b), false);
+    Some(trend)
+  }
+
+  fn ask(&mut self, ask: Ask, same: bool) {
+    let unsigned = |v| Range::of_kind(self.func.kind(v)).is_some_and(|r| r.lo == 0);
+    let known = match ask {
+      Ask::Positive(v) => unsigned(v) || self.constant(v).is_some_and(|n| n >= 0),
+      Ask::Small(v) => self.constant(v).is_some_and(|n| n.abs() < 1 << 62),
+      _ => false,
+    };
+    if !known && !self.ends.asks.contains(&(ask, same)) {
+      self.ends.asks.push((ask, same));
+    }
+  }
+
+  /// The integer `v` always is.
+  fn constant(&self, v: Var) -> Option<i128> {
+    let mut insts = self.func.blocks.iter().flat_map(|b| &b.insts);
+    match insts.find(|i| i.dest == Some(v)).map(|i| &i.op) {
+      Some(Op::NumConst(Num::Int(n))) => Some(*n),
+      Some(Op::Int(n)) => Some(i128::from(*n)),
+      _ => None,
+    }
+  }
+
+  /// How `v` changes, with what it's worked out from added to the steps.
+  fn of(&mut self, v: Var) -> Option<Trend> {
+    if let Some(trend) = self.known.get(&v) {
+      return Some(*trend);
+    }
+    let trend = match (self.made.get(&v), self.params.get(&v)) {
+      (Some((_, op)), _) => {
+        let op = (*op).clone();
+        let trend = self.of_op(v, &op)?;
+        self.ends.steps.push((v, op, trend == Trend::Same));
+        trend
+      }
+      (_, Some((block, _))) if *block == self.head => return None,
+      // The same however it's come to.
+      (_, Some((block, i))) => {
+        let from = self.into[block].iter();
+        if !from.clone().all(|b| self.inside.contains(b)) {
+          return None;
+        }
+        let targets = from.flat_map(|b| self.func.blocks[*b].term.targets());
+        let to = targets.filter(|t| t.block.0 as usize == *block);
+        let mut given = to.map(|t| t.args[*i]);
+        let one = given.next()?;
+        if !given.all(|v| v == one) {
+          return None;
+        }
+        let trend = self.of(one)?;
+        self.ends.names.insert(v, one);
+        trend
+      }
+      (None, None) => Trend::Same,
+    };
+    self.known.insert(v, trend);
+    Some(trend)
+  }
+
+  fn of_op(&mut self, v: Var, op: &Op) -> Option<Trend> {
+    match op {
+      Op::Number(_) | Op::NumConst(_) | Op::Int(_) => Some(Trend::Same),
+      // (A loop that's light sets none.)
+      Op::LoadGlobal(_) if Range::of_kind(self.func.kind(v)).is_some() => Some(Trend::Same),
+      Op::Field(of, _) | Op::ArrayLen(of) | Op::BytesLen(of) | Op::IntToNumber(of) => {
+        self.same(*of)
+      }
+      // (There are no checks on these, which are the index of a range that starts anywhere.)
+      Op::IntAdd(a, b) | Op::IntSub(a, b) => {
+        let (x, y) = (self.of(*a)?, self.of(*b)?);
+        let trend = match op {
+          Op::IntAdd(..) => x.and(y)?,
+          _ => x.and(y.opposite())?,
+        };
+        if trend != Trend::Same {
+          self.ask(Ask::Small(*a), x == Trend::Same);
+          self.ask(Ask::Small(*b), y == Trend::Same);
+        }
+        Some(trend)
+      }
+      Op::Convert(of) => {
+        let trend = self.of(*of)?;
+        let kind = self.func.kind(v);
+        if trend != Trend::Same {
+          let (from, to) = (Range::of_kind(self.func.kind(*of))?, Range::of_kind(kind)?);
+          if from.lo < to.lo || from.hi > to.hi {
+            self.ask(Ask::In(*of, kind), false);
+          }
+        }
+        Some(trend)
+      }
+      Op::Arith(ArithOp::Div, a, b) if self.constant(*b).is_some_and(|n| n > 0) => {
+        self.of(*b)?;
+        self.of(*a)
+      }
+      Op::Arith(ArithOp::Rem, a, b) if self.constant(*b).is_some_and(|n| n > 0) => {
+        self.of(*b)?;
+        self.same(*a)
+      }
+      Op::Arith(op @ (ArithOp::Add | ArithOp::Sub | ArithOp::Mul), a, b) => {
+        Range::of_kind(self.func.kind(v))?;
+        self.fits(*op, *a, *b)
+      }
+      _ => None,
+    }
+  }
+
+  fn same(&mut self, v: Var) -> Option<Trend> {
+    self.of(v).filter(|t| *t == Trend::Same)
+  }
+}
+
+/// A question: whether a variable is true, once what comes before it is worked out.
+type Question = (Var, Vec<Inst>);
+
+/// The questions of whether all that's worked out from the index fits, with `first` and `last`
+/// as what it is in those rounds.
+fn ask_ends(func: &mut Function, ends: &Ends, first: Var, last: Var) -> Vec<Question> {
+  let mut questions = Vec::new();
+  let mut insts = Vec::new();
+  let mut same: HashMap<Var, Var> = HashMap::new();
+  for (index, is_first) in [(first, true), (last, false)] {
+    let mut now = same.clone();
+    now.insert(ends.index, index);
+    let named = |now: &HashMap<Var, Var>, v: Var| {
+      let mut v = v;
+      while let Some(of) = ends.names.get(&v) {
+        v = *of;
+      }
+      now.get(&v).copied().unwrap_or(v)
+    };
+    for (v, op, once) in &ends.steps {
+      if *once && !is_first {
+        continue;
+      }
+      let mut op = op.clone();
+      for v in op.operands_mut() {
+        *v = named(&now, *v);
+      }
+      let kind = func.kind(*v);
+      let made = add(func, &mut insts, kind, op);
+      now.insert(*v, made);
+      if *once {
+        same.insert(*v, made);
+      }
+    }
+    for (ask, once) in &ends.asks {
+      if *once && !is_first {
+        continue;
+      }
+      let mut is = |func: &mut Function, op: Op| {
+        let cond = add(func, &mut insts, Kind::Bool, op);
+        questions.push((cond, std::mem::take(&mut insts)));
+      };
+      match *ask {
+        Ask::Fits(op, a, b) => is(func, Op::ArithOk(op, named(&now, a), named(&now, b))),
+        Ask::Positive(v) => {
+          let v = named(&now, v);
+          within(func, &mut questions, &mut insts, v, Some(0), None);
+        }
+        Ask::Small(v) => {
+          let v = named(&now, v);
+          let (least, most) = (Some(-(1 << 62)), Some((1 << 62) - 1));
+          within(func, &mut questions, &mut insts, v, least, most);
+        }
+        Ask::In(v, kind) => {
+          let v = named(&now, v);
+          let from = Range::of_kind(func.kind(v)).expect("an integer");
+          let to = Range::of_kind(kind).expect("an integer");
+          let least = (from.lo < to.lo).then_some(to.lo);
+          let most = (from.hi > to.hi).then_some(to.hi);
+          within(func, &mut questions, &mut insts, v, least, most);
+        }
+      }
+    }
+  }
+  questions
+}
+
+/// Asks whether an integer is no less than `least`, and no more than `most`.
+fn within(
+  func: &mut Function,
+  questions: &mut Vec<Question>,
+  insts: &mut Vec<Inst>,
+  v: Var,
+  least: Option<i128>,
+  most: Option<i128>,
+) {
+  let kind = func.kind(v);
+  for (end, is_least) in [(least, true), (most, false)] {
+    let Some(end) = end else { continue };
+    let op = match kind {
+      // (There's only "less than" for these, and one past either end is one too.)
+      Kind::Int => {
+        let past = if is_least { end - 1 } else { end + 1 };
+        let past = add(func, insts, kind, Op::Int(past as i64));
+        match is_least {
+          true => Op::IntLt(past, v),
+          false => Op::IntLt(v, past),
+        }
+      }
+      _ => {
+        let end = add(func, insts, kind, Op::NumConst(Num::Int(end)));
+        Op::Compare(if is_least { CmpOp::Ge } else { CmpOp::Le }, v, end)
+      }
+    };
+    let cond = add(func, insts, Kind::Bool, op);
+    questions.push((cond, std::mem::take(insts)));
+  }
+}
+
 /// Makes the loop again without its checks, and asks which to go to.
 fn rewrite(func: &mut Function, found: Found) {
   let Terminator::Jump(entry) = func.blocks[found.before].term.clone() else {
@@ -451,13 +959,16 @@ fn rewrite(func: &mut Function, found: Found) {
 
   // From 0 to as many rounds as that. (A range longer than an `Int` holds gives less than 0.)
   let mut insts = Vec::new();
-  let rounds = add(
-    func,
-    &mut insts,
-    Kind::Int,
-    Op::IntSub(found.limit, found.start),
-  );
-  let most = add(func, &mut insts, Kind::Int, Op::Int(found.rounds + 1));
+  let length = Op::IntSub(found.limit, found.start);
+  let mut rounds = add(func, &mut insts, Kind::Int, length);
+  let mut most = found.rounds + 1;
+  if !found.ends.asks.is_empty() {
+    // Or from the fewest it's worth it for, so that there's a first and a last.
+    let fewest = add(func, &mut insts, Kind::Int, Op::Int(FEWEST));
+    rounds = add(func, &mut insts, Kind::Int, Op::IntSub(rounds, fewest));
+    most -= FEWEST;
+  }
+  let most = add(func, &mut insts, Kind::Int, Op::Int(most));
   let few = Op::IntWithin(rounds, most);
   let mut questions = vec![(add(func, &mut insts, Kind::Bool, few), insts)];
   for low in found.lows {
@@ -470,6 +981,15 @@ fn rewrite(func: &mut Function, found: Found) {
     let most = add(func, &mut insts, func.kind(v), most);
     let fits = Op::Compare(CmpOp::Le, v, most);
     questions.push((add(func, &mut insts, Kind::Bool, fits), insts));
+  }
+
+  if !found.ends.asks.is_empty() {
+    let mut insts = Vec::new();
+    let one = add(func, &mut insts, Kind::Int, Op::Int(1));
+    let last = add(func, &mut insts, Kind::Int, Op::IntSub(found.limit, one));
+    let mut asked = ask_ends(func, &found.ends, found.start, last);
+    asked[0].1.splice(0..0, insts);
+    questions.extend(asked);
   }
 
   let mut at = found.before;
