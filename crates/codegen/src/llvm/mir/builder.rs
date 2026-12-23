@@ -28,7 +28,7 @@ impl FunctionBuilder {
       }],
       coroutine: false,
       at: None,
-      wide: false,
+      wide: None,
     };
     Self {
       func,

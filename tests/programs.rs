@@ -1711,13 +1711,18 @@ fn programs_llvm() {
 }
 
 /// The programs about loops that are made without checks do the same with none of those made for
-/// wider processors, and as `ds compile` makes them, on this one and on one that has only what
-/// all have. (An emulator is that one, `qemu-x86_64`, if it's installed.)
+/// wider processors, and as `ds compile` makes them, on this one, on one that has only what all
+/// have, and on one with AVX2 and no more. (An emulator is those, `qemu-x86_64`, if it's installed.)
 #[cfg(all(feature = "llvm", target_arch = "x86_64"))]
 #[test]
 fn loops_do_the_same_on_any_processor() {
   if !std::arch::is_x86_feature_detected!("avx2") {
-    eprintln!("this processor has no AVX2: no loop made for it is run by any test");
+    eprintln!("this processor has no AVX2: only an emulator runs a loop made for it, if any");
+  }
+  if !std::arch::is_x86_feature_detected!("avx512vbmi2") {
+    eprintln!(
+      "this processor hasn't the AVX-512 that's used: no loop made for it is run by any test"
+    );
   }
   let emulator = Command::new("qemu-x86_64").arg("--version").output();
   let emulates = emulator.is_ok_and(|o| o.status.success());
@@ -1773,11 +1778,16 @@ print(for x in xs |0| |a| a + x)
     assert_eq!(has, wide != WideLoops::None, "{} {:?}", program.name, wide);
     // (Without this, what's after one can be a lot slower.)
     assert_eq!(ir.contains("call void @llvm.x86.avx.vzeroupper"), has);
-    let mut old = Command::new("qemu-x86_64");
-    old.args(["-cpu", "Nehalem"]).arg(&exe);
+    let on = |cpu: &str| {
+      let mut cmd = Command::new("qemu-x86_64");
+      cmd.args(["-cpu", cpu]).arg(&exe);
+      cmd
+    };
     let mut runs = vec![("here", Command::new(&exe))];
     if emulates && has {
-      runs.push(("on an old one", old));
+      runs.push(("on an old one", on("Nehalem")));
+      // (All that the emulator can do, which AVX2 is part of and AVX-512 isn't.)
+      runs.push(("on one with AVX2", on("max")));
     }
     let differ = runs.iter_mut().filter_map(|(on, cmd)| {
       let how = format!("{} ({:?}) {}", program.name, wide, on);

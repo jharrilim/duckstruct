@@ -117,6 +117,24 @@ pub(crate) struct Global {
   pub(crate) init: GlobalInit,
 }
 
+/// What some x86-64 processors have that others don't, each with what's before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Wide {
+  /// AVX2: 256 bits at a time.
+  W256,
+  /// AVX-512, on those that aren't slower for using it: 512.
+  W512,
+}
+
+impl Wide {
+  pub(crate) fn bits(self) -> u32 {
+    match self {
+      Wide::W256 => 256,
+      Wide::W512 => 512,
+    }
+  }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum GlobalInit {
   Number(f64),
@@ -159,9 +177,9 @@ pub(crate) struct Function {
   pub(crate) coroutine: bool,
   /// Where its body is written, when debug info is being written.
   pub(crate) at: Option<Place>,
-  /// Compiled for processors with more than all have, so it's only called where there's one
+  /// Compiled for processors with this, which not all have, so it's only called where there's one
   /// (`Op::HasWide`).
-  pub(crate) wide: bool,
+  pub(crate) wide: Option<Wide>,
 }
 
 impl Function {
@@ -1281,8 +1299,8 @@ pub(crate) enum Op {
     captures: Vec<Var>,
   },
 
-  /// Whether the processor has what a function that's `wide` uses.
-  HasWide,
+  /// Whether the processor has what a function that's this `wide` uses.
+  HasWide(Wide),
 
   // Machine integers (`Kind::Int`): lengths, loop counters, indices.
   Int(i64),
@@ -1419,7 +1437,7 @@ macro_rules! operands_of {
       | Op::Int(_)
       | Op::LoadGlobal(_)
       | Op::Zero
-      | Op::HasWide
+      | Op::HasWide(_)
       | Op::DebugBind(..)
       | Op::Race => Vec::new(),
       Op::Neg(v)

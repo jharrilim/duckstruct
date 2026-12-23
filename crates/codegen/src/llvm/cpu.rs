@@ -1,4 +1,4 @@
-//! Which processor a program is running on, for the loops that are made twice (`mir/wide.rs`):
+//! Which processor a program is running on, for the loops that are made for several (`mir/wide.rs`):
 //! asked once, by C (`cpu.c`), which a program with such a loop is linked with.
 
 use inkwell::attributes::AttributeLoc;
@@ -8,12 +8,13 @@ use inkwell::module::{Linkage, Module};
 use inkwell::values::{FunctionValue, IntValue, ValueKind};
 use inkwell::{AtomicOrdering, IntPredicate};
 
+use super::mir::Wide;
 use super::string_methods::e;
 
 /// The C source, compiled and linked into each program that asks.
 pub const RUNTIME_C: &str = include_str!("cpu.c");
 
-/// Its function: 2 if there's AVX2, and 1 if not.
+/// Its function: 3 if there's AVX-512, 2 if there's only AVX2, and 1 if neither.
 pub(crate) const ASK: &str = "ds_ask_wide";
 /// What it said, or 0 before it's asked.
 const WIDE: &str = "ds_wide";
@@ -23,12 +24,18 @@ const HAS_WIDE: &str = "ds_has_wide";
 /// only built for the one `ds` runs on.)
 pub(crate) const MAY_HAVE_WIDE: bool = cfg!(target_arch = "x86_64");
 
-/// Has LLVM use all that a processor with it has in `f`, which isn't to be made part of what
+/// Has LLVM use all that a processor with `wide` has in `f`, which isn't to be made part of what
 /// calls it.
-pub(crate) fn widen(context: &Context, f: FunctionValue) {
+pub(crate) fn widen(context: &Context, f: FunctionValue, wide: Wide) {
+  let features = match wide {
+    Wide::W256 => "+avx2",
+    Wide::W512 => "+avx2,+avx512f,+avx512dq,+avx512bw,+avx512vl",
+  };
   let noinline = inkwell::attributes::Attribute::get_named_enum_kind_id("noinline");
   let attributes = [
-    context.create_string_attribute("target-features", "+avx2"),
+    context.create_string_attribute("target-features", features),
+    // (With AVX-512, it would do 256 at a time if it weren't told.)
+    context.create_string_attribute("prefer-vector-width", &wide.bits().to_string()),
     context.create_enum_attribute(noinline, 0),
   ];
   for a in attributes {
@@ -54,24 +61,30 @@ pub(crate) fn end_wide<'ctx>(
   Ok(())
 }
 
-/// Whether the processor has what `widen` uses.
+/// Whether the processor has what `widen` uses for `wide`.
 pub(crate) fn has_wide<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
   builder: &Builder<'ctx>,
+  wide: Wide,
 ) -> Result<IntValue<'ctx>, String> {
   let f = match module.get_function(HAS_WIDE) {
     Some(f) => f,
     None => define(context, module)?,
   };
-  let call = e(builder.build_call(f, &[], "wide"))?;
+  let least = match wide {
+    Wide::W256 => 2,
+    Wide::W512 => 3,
+  };
+  let least = context.i32_type().const_int(least, false);
+  let call = e(builder.build_call(f, &[least.into()], "wide"))?;
   match call.try_as_basic_value() {
     ValueKind::Basic(v) => Ok(v.into_int_value()),
     _ => Err("ds_has_wide gives a value".to_string()),
   }
 }
 
-/// `ds_has_wide`, which asks the first time. Threads that ask at once are told the same.
+/// `ds_has_wide(least)`: whether `ds_ask_wide` gives that or more. It asks the first time. Threads that ask at once are told the same.
 fn define<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
@@ -88,7 +101,11 @@ fn define<'ctx>(
     context.create_enum_attribute(cold, 0),
   );
 
-  let f = module.add_function(HAS_WIDE, context.bool_type().fn_type(&[], false), None);
+  let f = module.add_function(
+    HAS_WIDE,
+    context.bool_type().fn_type(&[i32_t.into()], false),
+    None,
+  );
   let builder = context.create_builder();
   let entry = context.append_basic_block(f, "entry");
   let asks = context.append_basic_block(f, "ask");
@@ -115,9 +132,12 @@ fn define<'ctx>(
   builder.position_at_end(end);
   let now = e(builder.build_phi(i32_t, "wide"))?;
   now.add_incoming(&[(&was, entry), (&told, asks)]);
-  let two = i32_t.const_int(2, false);
+  let least = f
+    .get_first_param()
+    .expect("it's given one")
+    .into_int_value();
   let now = now.as_basic_value().into_int_value();
-  let is = e(builder.build_int_compare(IntPredicate::EQ, now, two, ""))?;
+  let is = e(builder.build_int_compare(IntPredicate::UGE, now, least, ""))?;
   e(builder.build_return(Some(&is)))?;
   Ok(f)
 }

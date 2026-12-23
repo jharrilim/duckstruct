@@ -54,8 +54,8 @@ The Rust columns:
 - Every version of a benchmark must print the same results, or the run fails.
 - The size is a command-line argument, so neither compiler can work the answer out ahead of time.
 - Both build for any processor of the machine's architecture, as both do by default
-  (no `target-cpu=native`). `ds` has some loops twice, one of them for x86-64 processors with AVX2, and
-  the program picks as it runs. `cargo` doesn't do that by default.
+  (no `target-cpu=native`). `ds` has some loops again for x86-64 processors with AVX2 and with AVX-512,
+  and the program picks as it runs. `cargo` doesn't do that by default.
 - The programs take turns, round by round, so a slow spell of the machine falls on all of them.
   The best time of each is used, as anything else running only ever adds time. Those whose middle
   run was over 10% slower are listed: close other programs and use more `--rounds`.
@@ -67,54 +67,57 @@ keys were added in, and Duckstruct's does.
 ## Results
 
 Measured on 2026-12-23, best of 13 rounds, with rustc 1.97.0 (LLVM 22.1.6), on a cloud machine (Intel
-Xeon, 2.10 GHz, with AVX2) shared with others. Its times move by 10% or so between runs, and those of
+Xeon, 2.10 GHz, with AVX-512) shared with others. Its times move by 10% or so between runs, and those of
 `map_counts`, `binary_trees` and `collatz` by more (`collatz` depends on where its loop lands in memory
 too). Compare them with a run of your own, not with each other across machines.
 
 | Benchmark | Duckstruct | Rust | Rust, checked | vs Rust | vs checked | Memory: Duckstruct | Rust |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| fib | 325 ms | 317 ms | 562 ms | 1.02x | 0.58x | 2 MB | 2 MB |
-| collatz | 241 ms | 193 ms | 325 ms | 1.25x | 0.74x | 2 MB | 2 MB |
-| mandelbrot | 416 ms | 400 ms | 405 ms | 1.04x | 1.03x | 2 MB | 2 MB |
-| nqueens | 277 ms | 239 ms | 254 ms | 1.16x | 1.09x | 2 MB | 2 MB |
-| nbody | 228 ms | 230 ms | 228 ms | 0.99x | 1.00x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 228 ms | 194 ms | 194 ms | 1.17x | 1.17x | 2 MB | 2 MB |
-| spectral_norm | 128 ms | 127 ms | 159 ms | 1.01x | 0.81x | 2 MB | 2 MB |
-| matmul | 359 ms | 348 ms | 348 ms | 1.03x | 1.03x | 22 MB | 22 MB |
-| levenshtein | 356 ms | 356 ms | 356 ms | 1.00x | 1.00x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 356 ms | 473 ms | 178 ms | 0.75x | 2.00x | 2 MB | 2 MB |
-| sort | 64 ms | 86 ms | 84 ms | 0.74x | 0.76x | 48 MB | 25 MB |
-| map_counts | 183 ms | 109 ms | 159 ms | 1.68x | 1.16x | 8 MB | 5 MB |
-| &nbsp;&nbsp;vs idiomatic | 183 ms | 93 ms | 96 ms | 1.97x | 1.91x | 8 MB | 5 MB |
-| map_text | 175 ms | 217 ms | 224 ms | 0.81x | 0.78x | 3 MB | 3 MB |
-| &nbsp;&nbsp;vs idiomatic | 175 ms | 145 ms | 147 ms | 1.20x | 1.19x | 3 MB | 3 MB |
-| map_update | 152 ms | 152 ms | 154 ms | 1.00x | 0.99x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 152 ms | 121 ms | 124 ms | 1.26x | 1.22x | 2 MB | 2 MB |
-| words | 110 ms | 201 ms | 201 ms | 0.55x | 0.55x | 27 MB | 95 MB |
-| &nbsp;&nbsp;vs idiomatic | 110 ms | 102 ms | 102 ms | 1.09x | 1.08x | 27 MB | 15 MB |
-| pipeline | 128 ms | 160 ms | 168 ms | 0.80x | 0.76x | 4 MB | 9 MB |
-| &nbsp;&nbsp;vs idiomatic | 128 ms | 118 ms | 130 ms | 1.08x | 0.99x | 4 MB | 4 MB |
-| tally | 19 ms | 27 ms | 634 ms | 0.69x | 0.03x | 3 MB | 3 MB |
-| totals | 35 ms | 45 ms | 414 ms | 0.78x | 0.08x | 4 MB | 4 MB |
-| prices | 43 ms | 52 ms | 326 ms | 0.84x | 0.13x | 2 MB | 2 MB |
-| binary_trees | 198 ms | 330 ms | 342 ms | 0.60x | 0.58x | 62 MB | 50 MB |
+| fib | 328 ms | 321 ms | 564 ms | 1.02x | 0.58x | 2 MB | 2 MB |
+| collatz | 242 ms | 195 ms | 328 ms | 1.24x | 0.74x | 2 MB | 2 MB |
+| mandelbrot | 426 ms | 415 ms | 417 ms | 1.03x | 1.02x | 2 MB | 2 MB |
+| nqueens | 285 ms | 247 ms | 262 ms | 1.15x | 1.09x | 2 MB | 2 MB |
+| nbody | 234 ms | 246 ms | 238 ms | 0.95x | 0.98x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 234 ms | 203 ms | 199 ms | 1.15x | 1.17x | 2 MB | 2 MB |
+| spectral_norm | 134 ms | 133 ms | 170 ms | 1.01x | 0.79x | 2 MB | 2 MB |
+| matmul | 395 ms | 362 ms | 367 ms | 1.09x | 1.08x | 22 MB | 22 MB |
+| levenshtein | 356 ms | 359 ms | 357 ms | 0.99x | 1.00x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 356 ms | 474 ms | 178 ms | 0.75x | 1.99x | 2 MB | 2 MB |
+| sort | 68 ms | 88 ms | 88 ms | 0.78x | 0.78x | 48 MB | 25 MB |
+| map_counts | 185 ms | 108 ms | 163 ms | 1.70x | 1.14x | 8 MB | 5 MB |
+| &nbsp;&nbsp;vs idiomatic | 185 ms | 93 ms | 98 ms | 1.98x | 1.88x | 8 MB | 5 MB |
+| map_text | 175 ms | 219 ms | 223 ms | 0.80x | 0.78x | 3 MB | 3 MB |
+| &nbsp;&nbsp;vs idiomatic | 175 ms | 148 ms | 147 ms | 1.18x | 1.19x | 3 MB | 3 MB |
+| map_update | 153 ms | 151 ms | 154 ms | 1.02x | 1.00x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 153 ms | 120 ms | 126 ms | 1.28x | 1.21x | 2 MB | 2 MB |
+| words | 112 ms | 205 ms | 203 ms | 0.55x | 0.55x | 27 MB | 95 MB |
+| &nbsp;&nbsp;vs idiomatic | 112 ms | 102 ms | 104 ms | 1.09x | 1.08x | 27 MB | 15 MB |
+| pipeline | 130 ms | 163 ms | 170 ms | 0.80x | 0.76x | 4 MB | 9 MB |
+| &nbsp;&nbsp;vs idiomatic | 130 ms | 119 ms | 129 ms | 1.10x | 1.00x | 4 MB | 4 MB |
+| tally | 17 ms | 27 ms | 633 ms | 0.65x | 0.03x | 3 MB | 3 MB |
+| totals | 29 ms | 44 ms | 413 ms | 0.66x | 0.07x | 4 MB | 4 MB |
+| prices | 35 ms | 51 ms | 323 ms | 0.69x | 0.11x | 2 MB | 2 MB |
+| binary_trees | 204 ms | 329 ms | 332 ms | 0.62x | 0.61x | 62 MB | 50 MB |
 
-Geometric mean vs Rust: 0.91x
+Geometric mean vs Rust: 0.89x
 
-Geometric mean vs Rust, checked: 0.55x
+Geometric mean vs Rust, checked: 0.54x
 
 `tally`, `totals` and `prices` are of what Duckstruct does best against checked Rust. Without those three,
-the means are 0.94x and 0.83x.
+the means are 0.95x and 0.84x.
 
 What's behind the larger gaps:
 
 - **`tally`, `totals` and `prices`**: whether anything overflowed is asked once ahead of a loop, or after each
   1,024 rounds, and not in each round as checked Rust does. So several rounds are done at a time (see
   [cheaper-checks.md](../docs/design/cheaper-checks.md)). Against Rust without the checks, what's quicker is
-  that long loops are also built for processors with AVX2, and the program goes to those where it can (see
-  [wide-loops.md](../docs/design/wide-loops.md)). Built for only such processors, Rust is as quick or quicker.
+  that long loops are also built for processors with AVX2 or AVX-512, and the program goes to those where
+  it can (see
+  [wide-loops.md](../docs/design/wide-loops.md)). Built for only
+  processors with AVX2, Rust is about as quick as this.
 - **`collatz`**: both arms of its `if` are worked out, as which is next can't be guessed, but there's still a
   question in each round of whether they overflowed.
+- **`matmul`**: where its loop lands in memory. The same instructions 32 bytes further on take 5% less.
 - **`fib` and `binary_trees`, against checked Rust**: their last call is a loop here (see
   [range-analysis.md](../docs/design/range-analysis.md)), and isn't in Rust where additions are checked.
 - **`nqueens`**: the overflow checks, then the frame pointers that backtraces are read with, which

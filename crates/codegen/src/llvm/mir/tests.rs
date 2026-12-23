@@ -1240,8 +1240,14 @@ fn loops_that_nothing_stops_are_functions_for_wider_processors() {
       format!("{} -> {}", kinds.collect::<Vec<_>>().join(" "), gives)
     });
     assert_eq!(made.as_deref(), wide, "{}\n{}", body, long);
-    // It's called only where the processor was asked about.
-    assert_eq!(long.contains("has_wide"), wide.is_some());
+    // Each is there for either kind, and called only where the processor was asked about.
+    let names = loops.iter().filter_map(|f| f.split('(').next());
+    let names: Vec<&str> = names.filter(|n| n.contains(".wide")).collect();
+    let widest = names.iter().filter(|n| n.ends_with(".widest")).count();
+    assert_eq!(names.len(), widest * 2);
+    for bits in ["256", "512"] {
+      assert_eq!(long.contains(&format!("has_wide {bits}")), wide.is_some());
+    }
     let none = text(WideLoops::None);
     assert!(!none.contains(".wide") && !none.contains("has_wide"));
   }
