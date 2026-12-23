@@ -240,8 +240,8 @@ programs built by `ds`, run with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, best o
 | Count, 1,000,000 keys, Rust | 376 ms | 347 ms | 0.92x |
 | Count, 1,000 keys | 83 ms | 83 ms | 0.99x |
 
-The maps of 1,000,000 took 3 MB more, of 67. A program would ask for them itself, for its large blocks, and arrays
-would have them too. That needs a design of its own.
+The maps of 1,000,000 took 3 MB more, of 67. A program would ask for them itself, for its large blocks:
+[large-pages.md](large-pages.md).
 
 ## Steps
 
