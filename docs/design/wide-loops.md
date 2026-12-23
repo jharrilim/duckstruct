@@ -1,6 +1,6 @@
 # Loops for wider processors
 
-Status: steps 1 to 3 are built, in `mir/wide.rs` and `cpu.c`.
+Status: all of it is built, in `mir/wide.rs` and `cpu.c`.
 
 ```
 let total = for p in prices |0| |sum| sum + p
@@ -173,6 +173,43 @@ In a third of the test programs and benchmarks, 7 of 44 such functions had nothi
 before the third step, and 6 of 80 have now. Those gain nothing. In most of them LLVM turned the loop into
 a formula.
 
+### AVX-512
+
+Each loop has a third copy, `f_total.wide1.widest`, for processors that do 512 bits at a time. After
+`has_wide 256` says yes, `has_wide 512` picks between the two, so where there's no AVX2 nothing's asked
+twice. `ds_ask_wide` gives 3 for it.
+
+The first processors with AVX-512 (Skylake's servers, up to Cooper Lake) lower their clock for a while after
+using all 512 bits, for whatever they do next too. So those are given the AVX2 copy. They're told apart by
+VBMI2, which came with the next ones (Ice Lake, and AMD's Zen 4), and which nothing here uses. On the one
+this was measured on (an Emerald Rapids Xeon), other work after such a loop took the same as without.
+There was none of the first ones to measure on.
+
+Best of 7 runs on that processor, which is slower than the one above:
+
+| | AVX2 | AVX-512 | Rust | Rust, built for AVX2 |
+|---|--:|--:|--:|--:|
+| `tally` | 19 ms | 18 ms | 27 ms | 20 ms |
+| `totals` | 37 ms | 31 ms | 47 ms | 31 ms |
+| `prices` | 45 ms | 36 ms | 54 ms | 36 ms |
+
+Of one loop, in nanoseconds, for 1,024 rounds:
+
+| | AVX2 | AVX-512 |
+|---|--:|--:|
+| `i32`, `sum + x` | 68 | 55 |
+| `i32`, `sum + x` if it's over a limit | 92 | 65 |
+| `i32`, an array of `x * 3 + by` | 130 | 109 |
+| `i64`, `sum + x` | 129 | 98 |
+| `i64`, `sum + x` if it's over a limit | 176 | 124 |
+| `i64`, counting those over a limit | 101 | 114 |
+
+Counting is the one that's slower, by about a tenth. From 128 rounds on no other was. AVX-512's instructions
+at 256 bits gained little (`totals` 37 ms to 35), so it's told to do 512.
+
+It makes `totals`' object file 23% bigger, `arrays_made`'s 12% and `multi_key_sort`'s 5%, and they take 0.09
+to 0.17 s longer to compile.
+
 ## Considered, and not chosen
 
 - **The whole program twice.** Twice as long to compile, twice as big, and 15 of 18 benchmarks gain nothing.
@@ -185,15 +222,13 @@ a formula.
 - **SSE4.2 as a middle.** It has the comparison of `i64`s, and took those loops from 653 ns to 305 where AVX2
   took 149. Processors with that and no AVX2 are too old to be worth a third copy.
 - **AVX2 with the rest that came with it** (BMI and others). It was the same as AVX2 alone.
-- **AVX-512 now.** It took another 20% off two of the three. Not all new processors have it, and some run
-  slower for a while after using it. `ds_wide` has room for a 3, so it can be a later step.
 
 ## Steps
 
 1. **The function and the call,** for the loops that `check_after` and `check_ahead` make. Built.
 2. **Choosing:** `cpu.c`, `ds_wide`, and the fewest rounds. Built.
 3. **Loops with no checks to begin with.** Built.
-4. **AVX-512**, if it's still worth it by then.
+4. **AVX-512.** Built.
 
 Each is measured before the next is begun: every benchmark before and after, lengths from 16 to 200,000, how
 much longer `ds compile` takes, and how much bigger programs get.
@@ -203,7 +238,8 @@ much longer `ds compile` takes, and how much bigger programs get.
 - `Compiler::with_wide_loops`: `Long`, as `ds` does it, `Any` for any number of rounds, or `None`. The program
   suite runs with `Any`, as its arrays are mostly short.
 - `loops_do_the_same_on_any_processor`: the programs about loops, in each of those ways, on this processor and
-  on one without AVX2. That one is emulated, by `qemu-x86_64`, and it says so if that's not installed.
+  on two that are emulated: one without AVX2, and one with it and no AVX-512. It says so if the emulator,
+  `qemu-x86_64`, isn't installed, or if this processor hasn't AVX-512, which the emulator can't do.
   With `ds_ask_wide` made to always say yes, it fails.
 - A table in `mir/tests.rs` of loops, and what's given to each one's function and given back.
 - Random programs run by the compiler before and after, as for the checks: the same output, and the same

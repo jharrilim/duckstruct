@@ -84,7 +84,7 @@ What's there already, so look here first:
 | `split.rs` | Cuts a string's pieces as a loop comes to them | `split-loops.md` |
 | `ahead.rs`, `sizes.rs` | Checks for overflow once ahead of a loop, or after each 1,024 rounds | `cheaper-checks.md` |
 | `choose.rs` | Works out both arms of an `if` that can't be guessed | `cheaper-checks.md` |
-| `wide.rs` | Copies loops for processors with AVX2 | `wide-loops.md` |
+| `wide.rs` | Copies loops for processors with AVX2 and AVX-512 | `wide-loops.md` |
 | `ownership.rs` | Counts references, and leaves out those it can | `memory-management.md` |
 
 The order they run in is `lower` in `llvm/mod.rs`, and it matters. For anything bigger than a small fix,

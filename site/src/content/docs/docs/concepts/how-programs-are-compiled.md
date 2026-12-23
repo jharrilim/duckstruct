@@ -193,9 +193,9 @@ The LLVM backend has stages of its own:
    with the runtime code of the standard library modules the program uses.
 
 A program runs on any processor of the architecture it was built on, so it can be copied to
-another machine. On x86-64, an optimized build has some loops over arrays twice, one of them
-for processors with AVX2, which do more of it at a time. The program asks which it's on as it
-runs.
+another machine. On x86-64, an optimized build has some loops over arrays three times: for any
+processor, and for those with AVX2 or AVX-512, which do more of it at a time. The program asks
+which it's on as it runs.
 
 The first of these can still refuse a program the checker accepted, for something the
 native backend can't lay out or doesn't support. Such an error starts with

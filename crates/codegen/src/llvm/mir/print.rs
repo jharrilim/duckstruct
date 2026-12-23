@@ -256,7 +256,7 @@ impl Display for Op {
       Op::StoreGlobal(name, v) => write!(f, "store_global {} {}", name, v),
       Op::ReplaceGlobal(name, v) => write!(f, "replace_global {} {}", name, v),
       Op::Zero => write!(f, "zero"),
-      Op::HasWide => write!(f, "has_wide"),
+      Op::HasWide(wide) => write!(f, "has_wide {}", wide.bits()),
       Op::Dup(v) => write!(f, "dup {}", v),
       Op::Drop(v) => write!(f, "drop {}", v),
     }

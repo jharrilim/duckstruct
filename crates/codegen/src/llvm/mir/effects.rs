@@ -236,7 +236,7 @@ impl Effects {
       | Op::Map(..)
       | Op::ArrayGet(..)
       | Op::Zero
-      | Op::HasWide
+      | Op::HasWide(_)
       | Op::MakeUnion { .. }
       | Op::UnionTag(_)
       | Op::MakeBox { .. }

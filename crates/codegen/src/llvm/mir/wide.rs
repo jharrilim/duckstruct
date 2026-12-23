@@ -1,10 +1,10 @@
-//! A second copy of a loop, for processors that can do more at a time than all can:
+//! More copies of a loop, for processors that can do more at a time than all can:
 //!
 //! ```text
 //! bb1:                                 bb1(before..):
 //!   ...                                  branch <enough rounds> bb8 bb2(before..)
 //!   jump bb2(before..)               bb8:
-//! bb2(i, sum, seen):                     wide = has_wide
+//! bb2(i, sum, seen):                     wide = has_wide 256
 //!   ...                                  branch wide bb9 bb2(before..)
 //!   branch more bb3 bb4       ->     bb9:
 //!                                        o = call main.wide1(xs, stop, before..)
@@ -17,10 +17,12 @@
 //! LLVM picks instructions for a function at a time, so the copy is a function of its own, given
 //! what the loop reads and giving back what's read of it after. It's compiled for AVX2, which does
 //! 256 bits at a time to the 128 that every x86-64 processor does, and isn't gone to on one
-//! without it, where it would kill the program (see docs/design/wide-loops.md).
+//! without it, where it would kill the program (see docs/design/wide-loops.md). There's another
+//! for AVX-512, `main.wide1.widest`, which `bb9` goes to instead if `has_wide 512`.
 //!
 //! It's for the loops that `check_ahead` and `check_after` made without checks, and those that never
-//! had any, if several rounds at a time look to be quicker. Nothing in one stops the program, so no message or backtrace is any different.
+//! had any, if several rounds at a time look to be quicker. Nothing in one stops the program, so
+//! no message is any different.
 //!
 //! Run after those, before the ownership pass.
 
@@ -30,7 +32,7 @@ use super::ahead::{add, is_light};
 use super::effects::Loops;
 use super::merge::{rename, var};
 use super::{Block, BlockId, Function, Inst, Kind, Op, Program};
-use super::{Target, Terminator, Var, VarInfo};
+use super::{Target, Terminator, Var, VarInfo, Wide};
 use crate::llvm::kinds::Shape;
 use crate::llvm::LlvmGenerator;
 
@@ -69,10 +71,21 @@ pub(crate) fn widen_loops(program: &mut Program, generator: &LlvmGenerator, whic
       count += 1;
       // (LLVM names what it takes out of a function this way too, so a backtrace has its name.)
       let name = format!("{}.wide{}", f.name, count);
-      made.push(rewrite(f, generator, found, name, fewest));
+      let wide = rewrite(f, generator, found, name, fewest);
+      let widest = Function {
+        name: widest(&wide.name),
+        wide: Some(Wide::W512),
+        ..wide.clone()
+      };
+      made.extend([wide, widest]);
     }
   }
   program.functions.extend(made);
+}
+
+/// The name of the function that does the same as `wide`, for the widest processors.
+fn widest(wide: &str) -> String {
+  format!("{wide}.widest")
 }
 
 struct Found {
@@ -334,7 +347,8 @@ fn rewrite(
   let given = func.blocks[found.head].params.clone();
   let first = func.blocks.len();
   let id = |i: usize| BlockId((first + i) as u32);
-  let (asks, has, call, after) = (id(0), id(1), id(2), id(3));
+  let (asks, has, which, after) = (id(0), id(1), id(2), id(3));
+  let (call, call_widest) = (id(4), id(5));
 
   // After both: what's read of the loop is given to this, and where it went has that.
   let mut end = goes_to(func, found.head, &inside).clone();
@@ -392,52 +406,63 @@ fn rewrite(
   });
 
   let mut insts = Vec::new();
-  let is = add(func, &mut insts, Kind::Bool, Op::HasWide);
+  let is = add(func, &mut insts, Kind::Bool, Op::HasWide(Wide::W256));
   func.blocks.push(Block {
     params: Vec::new(),
     insts,
     term: Terminator::Branch {
       cond: is,
-      then: to(call),
+      then: to(which),
       otherwise: as_it_was,
     },
   });
 
   let mut insts = Vec::new();
-  let args = was.iter().chain(&found.reads).copied().collect();
-  let called = Op::Call {
-    func: wide.name.clone(),
-    args,
-  };
-  let all = add(func, &mut insts, wide.ret, called);
-  let changed = found.changed().count();
-  let mut given_back = 0;
-  let mut args = Vec::new();
-  for (v, same) in &found.after {
-    args.push(match same {
-      Some(at) => was[*at],
-      None if changed == 1 => all,
-      None => {
-        given_back += 1;
-        add(
-          func,
-          &mut insts,
-          func.kind(*v),
-          Op::Field(all, given_back - 1),
-        )
-      }
-    });
-  }
+  let is = add(func, &mut insts, Kind::Bool, Op::HasWide(Wide::W512));
   func.blocks.push(Block {
     params: Vec::new(),
     insts,
-    term: Terminator::Jump(Target { block: after, args }),
+    term: Terminator::Branch {
+      cond: is,
+      then: to(call_widest),
+      otherwise: to(call),
+    },
   });
   func.blocks.push(Block {
     params: now,
     insts: Vec::new(),
     term: Terminator::Jump(end),
   });
+
+  for name in [wide.name.clone(), widest(&wide.name)] {
+    let mut insts = Vec::new();
+    let args = was.iter().chain(&found.reads).copied().collect();
+    let called = Op::Call { func: name, args };
+    let all = add(func, &mut insts, wide.ret, called);
+    let changed = found.changed().count();
+    let mut given_back = 0;
+    let mut args = Vec::new();
+    for (v, same) in &found.after {
+      args.push(match same {
+        Some(at) => was[*at],
+        None if changed == 1 => all,
+        None => {
+          given_back += 1;
+          add(
+            func,
+            &mut insts,
+            func.kind(*v),
+            Op::Field(all, given_back - 1),
+          )
+        }
+      });
+    }
+    func.blocks.push(Block {
+      params: Vec::new(),
+      insts,
+      term: Terminator::Jump(Target { block: after, args }),
+    });
+  }
   wide
 }
 
@@ -468,7 +493,7 @@ fn copy_of(func: &Function, generator: &LlvmGenerator, found: &Found, name: Stri
     blocks: vec![Block::empty()],
     coroutine: false,
     at: func.at,
-    wide: true,
+    wide: Some(Wide::W256),
   };
 
   let mut new: HashMap<Var, Var> = HashMap::new();

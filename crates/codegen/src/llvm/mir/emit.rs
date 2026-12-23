@@ -124,8 +124,8 @@ pub(crate) fn build_module<'ctx>(
     if let Some((params, ret)) = program.c_functions.get(&f.name) {
       crate::llvm::ffi::widen(context, function, params, *ret);
     }
-    if f.wide {
-      crate::llvm::cpu::widen(context, function);
+    if let Some(wide) = f.wide {
+      crate::llvm::cpu::widen(context, function, wide);
     }
     // One C calls by its name: kept as the module's, for C to find.
     if program.exported.contains(&f.name) {
@@ -509,7 +509,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           if is_main {
             self.finish_main()?;
           } else {
-            if func.wide {
+            if func.wide.is_some() {
               crate::llvm::cpu::end_wide(context, self.module, builder)?;
             }
             e(builder.build_return(Some(&values[v])))?;
@@ -2138,7 +2138,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
           .into(),
       ),
       Op::Zero => Some(dest_type()?.const_zero()),
-      Op::HasWide => Some(crate::llvm::cpu::has_wide(context, module, builder)?.into()),
+      Op::HasWide(wide) => {
+        Some(crate::llvm::cpu::has_wide(context, module, builder, *wide)?.into())
+      }
       Op::IntEq(a, b) => Some(
         e(builder.build_int_compare(
           IntPredicate::EQ,

@@ -1,4 +1,4 @@
-/* What this processor has that not all of its architecture do, for the loops that are made twice
+/* What this processor has that not all of its architecture do, for the loops that are made for several
  * (`mir/wide.rs`): asked once, by the first of them that's long enough.
  *
  * Each question is of the processor itself, which in a virtual machine the host answers, in some
@@ -6,7 +6,11 @@
 
 #include <cpuid.h>
 
-/* `ds_wide`'s values: 1 for no more than all have, 2 for AVX2. */
+/* `ds_wide`'s values: 1 for no more than all have, 2 for AVX2, and 3 for AVX-512 as well.
+ *
+ * The first processors with that (Skylake's servers, up to Cooper Lake) slow down for a while after
+ * using all 512 bits, so they're 2. Those since (Ice Lake, Zen 4) have VBMI2 too, which tells them
+ * apart: nothing uses that itself. */
 int ds_ask_wide(void) {
   unsigned a, b, c, d;
   /* That there are 256-bit registers (AVX), and that the system uses `xsave`. */
@@ -18,5 +22,9 @@ int ds_ask_wide(void) {
   __asm__ volatile("xgetbv" : "=a"(low), "=d"(high) : "c"(0));
   if ((low & 6) != 6)
     return 1;
-  return __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & 1u << 5) ? 2 : 1;
+  if (!__get_cpuid_count(7, 0, &a, &b, &c, &d) || !(b & 1u << 5))
+    return 1;
+  /* F, DQ, BW and VL, and that the system keeps the 512-bit registers and the masks too. */
+  unsigned wider = 1u << 16 | 1u << 17 | 1u << 30 | 1u << 31;
+  return (b & wider) == wider && (c & 1u << 6) && (low & 0xe6) == 0xe6 ? 3 : 2;
 }
