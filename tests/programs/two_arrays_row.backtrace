@@ -1,0 +1,4 @@
+  at main.ds:6:35
+backtrace:
+  in with_row
+  in the top level

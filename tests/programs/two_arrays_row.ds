@@ -1,0 +1,8 @@
+// One of the arrays is found in each round, so how long it is isn't known ahead of the loop.
+struct Input { rows: [[f64]], ys: [f64] }
+let input = Input::decode("{\"rows\": [[1, 2, 3, 4], [5, 6, 7]], \"ys\": [2, 4, 6, 8]}")?
+
+f with_row(rows: [[f64]], ys: [f64], n: i32, row: i32): f64 =
+  for i in 0..n |0.0| |sum| sum + rows[row][i] * ys[i]
+print(with_row(input.rows, input.ys, 4, 0))
+print(with_row(input.rows, input.ys, 4, 1))

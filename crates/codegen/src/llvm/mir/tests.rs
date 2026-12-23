@@ -926,6 +926,75 @@ fn a_sum_of_the_index_is_asked_about_ahead_of_its_loop() {
   assert_eq!(later, ["for i in 0..n |0| |c| c + i"]);
 }
 
+/// Loops that read other arrays at their index: whether each is made twice, and how many index
+/// checks there are then, those of the loop as it was with them. (That of the array it goes over
+/// is in both: LLVM knows that it holds.)
+#[test]
+fn another_arrays_length_is_asked_about_ahead_of_its_loop() {
+  for (twice, checks, body) in [
+    (
+      true,
+      3,
+      "for i in 0..xs.length() |0.0| |c| c + xs[i] * ys[i]",
+    ),
+    // Twice from one array, from two others, and up to something else.
+    (
+      true,
+      2,
+      "for i in 0..xs.length() |0.0| |c| c + ys[i] * ys[i]",
+    ),
+    (
+      true,
+      4,
+      "for i in 0..xs.length() |0.0| |c| c + ys[i] * xs[i] + zs[i]",
+    ),
+    (true, 1, "for i in 0..n |0.0| |c| c + xs[i]"),
+    // In only some rounds, or left early.
+    (
+      true,
+      1,
+      "for i in 0..n |0.0| |c| if i > 5 { c + xs[i] } else { c }",
+    ),
+    (
+      true,
+      1,
+      "for i in 0..n |0.0| |c| if c > 9.0 { break c } else { c + xs[i] }",
+    ),
+    // From one that may be below 0, and with the float in an object.
+    (true, 1, "for i in n..90 |0.0| |c| c + xs[i]"),
+    (
+      true,
+      1,
+      "{ let e = for i in 0..n |{ a: 0.0, b: 0.0 }| |s| { a: s.b, b: s.a + xs[i] }; e.a }",
+    ),
+    // Only the array it goes over.
+    (false, 1, "for i in 0..xs.length() |0.0| |c| c + xs[i]"),
+    // Not at the loop's index, or not of an array from before the loop.
+    (false, 2, "for i in 0..n |0.0| |c| c + xs[ns[0]]"),
+    (false, 2, "for i in 0..n |0.0| |c| c + rows[0][i]"),
+    // No running float: LLVM does several rounds at a time as it is.
+    (false, 1, "for i in 0..n |0| |c| c ^ ns[i]"),
+    (false, 1, "for i in 0..n { xs[i] + 1.0 }"),
+  ] {
+    let source = format!(
+      "f go(xs: [f64], ys: [f64], zs: [f64], ns: [i32], rows: [[f64]], n: i32) = {}
+       f g(xs: [f64], ys: [f64], zs: [f64], ns: [i32], rows: [[f64]], n: i32) {{ go(xs, ys, zs, ns, rows, n) }}",
+      body
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    // (A loop's own question is the first thing where it starts, which is given its index.)
+    let lines: Vec<&str> = go.lines().collect();
+    let starts =
+      |w: &&[&str]| w[0].starts_with("bb") && w[0].contains(": int") && w[1].contains("= int_lt ");
+    let loops = lines.windows(2).filter(starts).count();
+    assert_eq!(loops, 1 + twice as usize, "{}\n{}", body, go);
+    let found = go.matches("= int_within ").count();
+    assert_eq!(found, checks, "{}\n{}", body, go);
+  }
+}
+
 /// `if`s on whether a number is odd or even: how many values are chosen with no branch, and
 /// whether a division is made a shift.
 #[test]

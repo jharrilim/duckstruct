@@ -1,0 +1,7 @@
+// The second array is shorter, so the sum of both stops where it ends, and says so.
+struct Input { xs: [f64], ys: [f64] }
+let input = Input::decode("{\"xs\": [1, 2, 3, 4], \"ys\": [2, 4, 6]}")?
+
+f dot(xs: [f64], ys: [f64]): f64 = for i in 0..xs.length() |0.0| |sum| sum + xs[i] * ys[i]
+print(dot(input.ys, input.xs))
+print(dot(input.xs, input.ys))

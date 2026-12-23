@@ -1,0 +1,8 @@
+// Of three arrays, only the last is shorter than the loop goes.
+struct Input { xs: [f64], ys: [f64] }
+let input = Input::decode("{\"xs\": [1, 2, 3, 4], \"ys\": [2, 4, 6]}")?
+
+f three(xs: [f64], ys: [f64], zs: [f64]): f64 =
+  for i in 0..xs.length() |0.0| |sum| sum + xs[i] * ys[i] * zs[i]
+print(three(input.ys, input.xs, input.xs))
+print(three(input.xs, input.xs, input.ys))

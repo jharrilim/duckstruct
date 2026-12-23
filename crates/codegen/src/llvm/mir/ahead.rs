@@ -14,6 +14,18 @@
 //! for the first and the last, it does for all between. Where the arithmetic is in a small
 //! function the loop calls, the loop with no checks has what that does in place of the call.
 //!
+//! And for whether an array has an element at the loop's index, if it isn't the one the loop goes
+//! over:
+//!
+//! ```text
+//! for i in 0..xs.length() |0.0| |sum| sum + xs[i] * ys[i]
+//! ```
+//!
+//! It's asked ahead whether `ys` is as long as that. This is only for loops with a running float:
+//! those are added to in order, one at a time, so a check is a good part of each round. LLVM does
+//! several rounds at a time of the others, check or no check. The loop as it was then only goes
+//! round to stop, so LLVM leaves out all of it but that.
+//!
 //! Run after the passes that look for loops, as it makes two of one, and before the ownership
 //! pass.
 
@@ -46,7 +58,8 @@ pub(crate) fn check_ahead(program: &mut Program) {
 
 fn check_loops(func: &mut Function, small: &HashMap<String, Function>) {
   let mut insts = func.blocks.iter().flat_map(|b| &b.insts);
-  if !insts.any(|i| matches!(i.op, Op::ArithOk(..)) || called(&i.op, small).is_some()) {
+  let asked = |op: &Op| matches!(op, Op::ArithOk(..) | Op::IntWithin(..));
+  if !insts.any(|i| asked(&i.op) || called(&i.op, small).is_some()) {
     return;
   }
   // (One at a time, as each adds blocks that another loop may be gone to from.)
@@ -236,7 +249,7 @@ struct Found {
   before: usize,
   /// Its blocks, and those that only it goes to on a way out that isn't its end.
   blocks: Vec<usize>,
-  /// Its overflow checks.
+  /// Its checks that aren't needed once it's been asked about.
   checks: HashSet<Var>,
   /// What its index starts at, and what it stays below.
   start: Var,
@@ -245,6 +258,16 @@ struct Found {
   rounds: i64,
   lows: Vec<Low>,
   ends: Ends,
+  lengths: Vec<Length>,
+}
+
+/// A length to be asked about.
+#[derive(PartialEq)]
+struct Length {
+  /// From before the loop, or what gives it.
+  of: Result<Var, Op>,
+  /// What's added to the loop's own index, for a range that doesn't start at 0.
+  from: Option<Var>,
 }
 
 /// A value from before the loop, and the most it may be.
@@ -354,7 +377,7 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
     });
     !reads.any(|v| v == ok)
   };
-  if oks.is_empty() || !oks.iter().all(|ok| branched(ok.0)) {
+  if !oks.iter().all(|ok| branched(ok.0)) {
     return None;
   }
 
@@ -362,6 +385,71 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
     return None;
   };
   let at = func.blocks[head].params.iter().position(|p| p == count)?;
+
+  if oks.is_empty() {
+    if !func.blocks[head].params.iter().any(|p| has_float(func, *p)) {
+      return None;
+    }
+    // (That of the array the loop goes over is one LLVM knows to hold.)
+    let limit_is = func.blocks.iter().flat_map(|b| &b.insts);
+    let limit_is = limit_is.clone().find(|i| i.dest == Some(*limit));
+    let mut checks = HashSet::new();
+    let mut lengths: Vec<Length> = Vec::new();
+    for b in inside {
+      let Terminator::Branch {
+        cond,
+        then,
+        otherwise,
+      } = &func.blocks[*b].term
+      else {
+        continue;
+      };
+      let goes_in = |t: &Target| inside.contains(&(t.block.0 as usize));
+      let Some((_, Op::IntWithin(i, length))) = made.get(cond) else {
+        continue;
+      };
+      let from = match made.get(i) {
+        None if i == count => None,
+        Some((_, Op::IntAdd(a, b))) if a == count && !own(b) => Some(*b),
+        Some((_, Op::IntAdd(a, b))) if b == count && !own(a) => Some(*a),
+        _ => continue,
+      };
+      if !goes_in(then) || goes_in(otherwise) || !branched(*cond) {
+        continue;
+      }
+      let of = match made.get(length) {
+        Some((_, op @ (Op::ArrayLen(of) | Op::BytesLen(of)))) if !own(of) => Err((*op).clone()),
+        None if !own(length) => Ok(*length),
+        _ => continue,
+      };
+      let is_limit = of == Ok(*limit) || limit_is.is_some_and(|i| of.as_ref() == Err(&i.op));
+      if from.is_none() && is_limit {
+        continue;
+      }
+      checks.insert(*cond);
+      let length = Length { of, from };
+      if !lengths.contains(&length) {
+        lengths.push(length);
+      }
+    }
+    if checks.is_empty() {
+      return None;
+    }
+    let mut blocks: Vec<usize> = blocks.into_iter().collect();
+    blocks.sort_unstable();
+    return Some(Found {
+      head,
+      before,
+      blocks,
+      checks,
+      start: entry.args[at],
+      limit: *limit,
+      rounds: 0,
+      lows: Vec::new(),
+      ends: Ends::default(),
+      lengths,
+    });
+  }
 
   let mut counters = Vec::new();
   let mut trends = Trends {
@@ -445,7 +533,22 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
     rounds: rounds as i64,
     lows,
     ends: trends.ends,
+    lengths: Vec::new(),
   })
+}
+
+/// Whether it's a float, or an object with one.
+fn has_float(func: &Function, v: Var) -> bool {
+  let is_float = |k: Kind| match k {
+    Kind::Number => true,
+    Kind::Num(n) => n.is_float(),
+    _ => false,
+  };
+  let of = func.kind(v);
+  is_float(of)
+    || field_kinds(func)
+      .iter()
+      .any(|((object, _), k)| *object == of && is_float(*k))
 }
 
 /// The kind of each object's fields, for those `func` makes or reads.
@@ -957,6 +1060,11 @@ fn rewrite(func: &mut Function, found: Found) {
     ..entry.clone()
   };
 
+  if !found.lengths.is_empty() {
+    let questions = ask_lengths(func, &found);
+    return go_by(func, found.before, questions, quick, entry);
+  }
+
   // From 0 to as many rounds as that. (A range longer than an `Int` holds gives less than 0.)
   let mut insts = Vec::new();
   let length = Op::IntSub(found.limit, found.start);
@@ -992,7 +1100,58 @@ fn rewrite(func: &mut Function, found: Found) {
     questions.extend(asked);
   }
 
-  let mut at = found.before;
+  go_by(func, found.before, questions, quick, entry);
+}
+
+/// The questions of whether its index is always one that each array has.
+///
+/// What's added to the index is at least 0, so adding it to the limit gives the end of the range
+/// that the limit was worked out from, and not more than an `Int` holds.
+fn ask_lengths(func: &mut Function, found: &Found) -> Vec<Question> {
+  let mut questions = Vec::new();
+  let mut insts = func.blocks.iter().flat_map(|b| &b.insts);
+  let start = insts.find(|i| i.dest == Some(found.start)).map(|i| &i.op);
+  if !matches!(start, Some(Op::Int(n)) if *n >= 0) {
+    within(
+      func,
+      &mut questions,
+      &mut Vec::new(),
+      found.start,
+      Some(0),
+      None,
+    );
+  }
+  let mut froms = Vec::new();
+  for Length { of, from } in &found.lengths {
+    let mut insts = Vec::new();
+    let mut end = found.limit;
+    if let Some(from) = from {
+      if !froms.contains(from) {
+        froms.push(*from);
+        within(func, &mut questions, &mut insts, *from, Some(0), None);
+      }
+      end = add(func, &mut insts, Kind::Int, Op::IntAdd(*from, end));
+    }
+    let length = match of {
+      Ok(v) => *v,
+      Err(op) => add(func, &mut insts, Kind::Int, op.clone()),
+    };
+    let short = add(func, &mut insts, Kind::Bool, Op::IntLt(length, end));
+    let fits = add(func, &mut insts, Kind::Bool, Op::Not(short));
+    questions.push((fits, insts));
+  }
+  questions
+}
+
+/// Ends block `at` by asking each question, to go to `quick` if all of them hold, and to `entry` if
+/// one doesn't.
+fn go_by(
+  func: &mut Function,
+  mut at: usize,
+  questions: Vec<Question>,
+  quick: Target,
+  entry: Target,
+) {
   let last = questions.len() - 1;
   for (i, (cond, insts)) in questions.into_iter().enumerate() {
     let next = func.blocks.len();
