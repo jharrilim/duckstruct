@@ -109,4 +109,5 @@ now designed in [cheaper-checks.md](cheaper-checks.md).
   [cheaper-checks.md](cheaper-checks.md) has it as a later step.
 - **Aligning loops to 32 or 64 bytes.** One build of `collatz` can take 210 ms and
   another 300 with the same instructions in its loop. Aligning loops didn't change that, or make
-  any of the nine programs tried reliably faster. What does cause it hasn't been found.
+  any of the nine programs tried reliably faster. What does cause it hasn't been found. (Later, with other
+  changes made since, aligning them did help `fib` and `matmul`, and it's done: see `align_loops`.)
