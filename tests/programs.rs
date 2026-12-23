@@ -40,6 +40,8 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+#[cfg(feature = "llvm")]
+use codegen::llvm::WideLoops;
 use compile::{Compiler, TargetLang};
 
 mod random;
@@ -1661,12 +1663,18 @@ fn run_llvm(program: &Program, dir: &Path) -> Result<String, String> {
 /// A program with a `// memory-varies: reason` line is still checked for what it leaves, but
 /// left out of the snapshot: what it allocates depends on the machine it runs on (its hosts
 /// file, its network), so a count recorded on one would fail on another.
+///
+/// A loop that's made for wider processors too is gone to for any number of rounds, where this one
+/// is such a processor, as the programs' arrays are mostly too short for it.
 #[cfg(feature = "llvm")]
 #[test]
 fn programs_llvm() {
   let reports = std::sync::Mutex::new(Vec::new());
   check_all("llvm", |program, dir| {
-    let exe = build_llvm(Compiler::new().with_memory_report(true), program, dir)?;
+    let compiler = Compiler::new()
+      .with_memory_report(true)
+      .with_wide_loops(WideLoops::Any);
+    let exe = build_llvm(compiler, program, dir)?;
     // A program that stops partway doesn't count what it was still using.
     if program.failure.is_some() {
       return run(program, Command::new(exe).current_dir(dir), true);
@@ -1700,6 +1708,86 @@ fn programs_llvm() {
     .map(|(name, counts)| format!("{name}: {counts}"))
     .collect();
   insta::assert_snapshot!("programs_llvm_memory", lines.join("\n"));
+}
+
+/// The programs about loops that are made without checks do the same with none of those made for
+/// wider processors, and as `ds compile` makes them, on this one and on one that has only what
+/// all have. (An emulator is that one, `qemu-x86_64`, if it's installed.)
+#[cfg(all(feature = "llvm", target_arch = "x86_64"))]
+#[test]
+fn loops_do_the_same_on_any_processor() {
+  if !std::arch::is_x86_feature_detected!("avx2") {
+    eprintln!("this processor has no AVX2: no loop made for it is run by any test");
+  }
+  let emulator = Command::new("qemu-x86_64").arg("--version").output();
+  let emulates = emulator.is_ok_and(|o| o.status.success());
+  if !emulates {
+    eprintln!("no qemu-x86_64: only running on this processor");
+  }
+  let names = [
+    "arrays_made",
+    "arrays_made_overflow",
+    "counters",
+    "counters_overflow",
+    "products",
+    "products_overflow",
+    "sums",
+    "sums_overflow",
+    "sums_wrap",
+    "totals",
+    "totals_dip",
+    "totals_index",
+    "totals_overflow",
+    "totals_room",
+  ];
+  let programs: Vec<Program> = programs()
+    .into_iter()
+    .filter(|p| names.contains(&p.name.as_str()))
+    .collect();
+  assert_eq!(programs.len(), names.len());
+  // A total that has to be right for the wide loop to be right, and that is long enough for it.
+  let long = Program {
+    name: "long".to_string(),
+    source: "use os::{ args }
+let n = args().length() as i32 + 5000
+let xs = for i in 0..n { i * 7 % 1000 }
+print(xs[4999])
+print(for x in xs |0| |a| a + x)
+"
+    .to_string(),
+    expected: format!("993\n{}\n", (0..5000).map(|i| i * 7 % 1000).sum::<i32>()),
+    failure: None,
+    backtrace: None,
+    modules: Vec::new(),
+  };
+  let programs: Vec<Program> = programs.into_iter().chain([long]).collect();
+  let ways = [WideLoops::None, WideLoops::Long, WideLoops::Any];
+  let failures = in_parallel(programs.len() * ways.len(), |i| {
+    let (program, wide) = (&programs[i / ways.len()], ways[i % ways.len()]);
+    let dir = tempfile::tempdir().expect("temp dir");
+    let exe =
+      build_llvm(Compiler::new().with_wide_loops(wide), program, dir.path()).expect("builds");
+    let ir = fs::read_to_string(exe.with_file_name("index.ll")).expect("read IR");
+    let has = ir.contains(".wide1");
+    assert_eq!(has, wide != WideLoops::None, "{} {:?}", program.name, wide);
+    let mut old = Command::new("qemu-x86_64");
+    old.args(["-cpu", "Nehalem"]).arg(&exe);
+    let mut runs = vec![("here", Command::new(&exe))];
+    if emulates && has {
+      runs.push(("on an old one", old));
+    }
+    let differ = runs.iter_mut().filter_map(|(on, cmd)| {
+      let how = format!("{} ({:?}) {}", program.name, wide, on);
+      match run(program, cmd.current_dir(dir.path()), true) {
+        Ok(stdout) if stdout == program.expected => None,
+        Ok(stdout) => Some(format!("{how}: prints\n{stdout}")),
+        Err(e) => Some(format!("{how}: {e}")),
+      }
+    });
+    differ.collect::<Vec<_>>()
+  });
+  let failures: Vec<String> = failures.into_iter().flatten().collect();
+  assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
 /// Every program, built as `ds run` builds it: unoptimized, each function compiled on its

@@ -302,6 +302,7 @@ fn run_program_reporting(source: &str, memory_report: bool) -> (String, String) 
       (n.sort, "sort.c", super::sort::RUNTIME_C),
       (n.backtrace, "backtrace.c", super::backtrace::RUNTIME_C),
       (n.ffi, "ffi.c", super::ffi::RUNTIME_C),
+      (n.cpu, "cpu.c", super::cpu::RUNTIME_C),
     ]
   });
   for (_, name, source) in runtimes.into_iter().flatten().filter(|(used, ..)| *used) {

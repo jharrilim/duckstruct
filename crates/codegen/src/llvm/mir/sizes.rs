@@ -1437,6 +1437,7 @@ fn copy_noting(
   let head = place[&found.head];
   let now = func.blocks[head].params.clone();
   func.blocks[head].params.extend(&seen);
+  func.unchecked.push(BlockId(head as u32));
   (head, now, seen)
 }
 

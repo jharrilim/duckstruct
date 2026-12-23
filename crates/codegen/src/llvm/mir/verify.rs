@@ -756,6 +756,7 @@ fn check_kinds(
     | Op::UnionTag(_)
     | Op::NumberToInt(_) => Some(Kind::Int),
     Op::Bool(_)
+    | Op::HasWide
     | Op::Not(_)
     | Op::ArithOk(..)
     | Op::Compare(..)

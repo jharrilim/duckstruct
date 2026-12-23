@@ -12,6 +12,7 @@ RUN apt-get update \
 RUN rustup component add clippy
 
 # Optional LLVM 22 for `cargo test -p codegen --features llvm`. Build with: --build-arg WITH_LLVM=1
+# (With an emulator, for running programs on a processor older than this one.)
 ARG WITH_LLVM=0
 ENV LLVM_CONFIG_PATH=/usr/bin/llvm-config-22 \
   LIBCLANG_PATH=/usr/lib/llvm-22/lib
@@ -26,7 +27,7 @@ RUN set -eu; \
       && chmod +x /tmp/llvm.sh \
       && /tmp/llvm.sh 22 \
       && apt-get install -y --no-install-recommends \
-        llvm-22-dev clang-22 libpolly-22-dev \
+        llvm-22-dev clang-22 libpolly-22-dev qemu-user \
       && rm -rf /var/lib/apt/lists/* /tmp/llvm.sh; \
   fi
 

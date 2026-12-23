@@ -22,7 +22,8 @@ use crate::OptLevel;
 /// A target machine for the host's system and architecture, which both optimization and
 /// object emission use. It's for any processor of that architecture, not this one with
 /// its extensions: programs are copied to other machines (a container built here and run
-/// on a server), where an instruction the processor lacks would kill them. The code can be
+/// on a server), where an instruction the processor lacks would kill them. (Some loops are made
+/// for wider ones too, which are only gone to on one: see `mir/wide.rs`.) The code can be
 /// loaded at any address, as the executables systems' C compilers link by default are.
 ///
 /// At `OptLevel::None` it selects instructions with LLVM's fast selector, which is what

@@ -1,14 +1,14 @@
 # Loops for wider processors
 
-Status: designed, not built.
+Status: steps 1 and 2 are built, in `mir/wide.rs` and `cpu.c`.
 
 ```
 let total = for p in prices |0| |sum| sum + p
 ```
 
 A native program is built for any x86-64 processor, as programs are copied to other machines. So its loops
-do 128 bits at a time, or four `i32`s, which is what all of them can (SSE2). Most made since
-2013 can do 256 (AVX2), but an instruction that a processor lacks kills the program.
+do 128 bits at a time, or four `i32`s, which is what all of them can (SSE2). Most made since 2013 can do
+256 (AVX2), but an instruction that a processor lacks kills the program.
 
 This is about having both: a second copy of the loops that gain from it, and choosing while the program
 runs. Nothing changes in what a program does, or in how it's written or built.
@@ -78,44 +78,75 @@ fewer.
 LLVM chooses instructions for a whole function, by its `target-features`. So the loop's copy is a function:
 
 ```
-bb5:                                   # where the loop starts, as now
-  branch <enough rounds, and it's wide> bb6 bb7
-bb6:
-  call_wide f_total/wide1(xs, from, stop, room, sum, seen) -> bb9
-bb7(i, sum, seen):                     # the loop as it is now
+bb1:                                  # where the loop starts, for each block of rounds
+  rounds = int_sub stop i
+  branch <at least 128> bb2 bb4(i, sum, seen)
+bb2:
+  wide = has_wide
+  branch wide bb3 bb4(i, sum, seen)
+bb3:
+  all = call f_total.wide1(i, sum, seen, prices, stop, room)
+  jump bb5(all.sum, all.seen)
+bb4(i, sum, seen):                    # the loop as it was
   ...
-bb9(i, sum, seen):                     # where it ends, as now
+bb5(sum, seen):                       # where it ends
 ```
 
-- It's given what the loop reads from outside of it, and what it starts with. Constants are made again in it,
-  as LLVM does more with one it knows.
-- It gives back all that the loop does. There may be several, and a MIR function gives one value. So it's a
-  terminator, `CallWide`, whose results are what the next block is given, like any other's. In LLVM it's a
-  call that returns a struct.
+- It's given what the loop starts with, and what it reads from outside of it. Constants are made again in
+  it, as LLVM does more with one it knows.
+- It gives back what's read after the loop, in an object if that's more than one. That's a kind there
+  already was, so nothing new was needed for it. (The design had a terminator with several results.)
+- What stays the same all along, as an array that the loop fills, is neither given back nor given round.
+  The array would be counted if it were.
 - The function has `+avx2`, and `noinline`. LLVM doesn't inline it into one with less anyway.
-- It can't fail, so no message or backtrace is different.
-- An array that was just made is marked `noalias`, as LLVM would no longer see that it's new.
+- It can't fail, so no message is different. A backtrace may have a line more, as a function with such a
+  loop is bigger, and LLVM may no longer inline it.
+- Arrays aren't marked `noalias`. LLVM asks whether they overlap as the loop starts, which didn't show.
 
 The questions after each block of rounds stay where they are. A block has up to 1,024 rounds, which one call
 is little next to.
 
-It's a pass of its own, `mir/wide.rs`, after `choose_arms`. It runs only for release builds, and only where the
-target is x86-64. ARM's processors all have 128 bits, with comparisons of `i64`s, and few have more.
+Loops that add up floats are left out, as that has an order, and so are those that read or write strings.
+
+It's a pass of its own, after `choose_arms`. It runs only for release builds, and only where the target is
+x86-64. ARM's processors all have 128 bits, with comparisons of `i64`s, and few have more. It doesn't run
+with `debug = "full"`, whose variables the function wouldn't have.
 
 ### Choosing
 
-```
-if rounds < 128 { the loop as it is now }
-wide = ds_wide                      # 0: not asked yet, 1: no, 2: yes
-if wide == 0 { wide = ds_ask_wide() }
-if wide == 2 { the wide one } else { the loop as it is now }
-```
+`has_wide` reads `ds_wide`: 0 for not asked yet, 1 for no, and 2 for yes. The first time, it's
+`ds_ask_wide` that says, in a C runtime of its own, `cpu.c`, linked only with programs that have such a loop.
+It asks whether the processor has AVX2, and whether the system keeps the wider registers, which are two
+questions. Threads that ask at once get the same answer.
 
-`ds_ask_wide` is in a C runtime of its own, `cpu.c`, linked only with programs that have such a loop, like the
-others. It asks whether the processor has AVX2, and whether the system keeps the wider registers, which are
-two questions. Two threads that ask at once get the same answer.
+Fewer than 128 rounds stay in the loop as it was. With 32 to 96, some loops were quicker in the wide one and
+others half as slow again, or worse. From 128 on none was slower, for `i32` and `i64` alike.
 
-128 rounds is a first guess: at 64 most loops already gain. It's to be measured for `i32` and `i64` apart.
+### What came of it
+
+Best of 7 runs, the others being within noise:
+
+| | Before | Now | Rust |
+|---|--:|--:|--:|
+| `tally` | 24 ms | 17 ms | 24 ms |
+| `totals` | 43 ms | 30 ms | 39 ms |
+| `prices` | 53 ms | 39 ms | 47 ms |
+
+That's what building all of each program for AVX2 gave. Nanoseconds for a run of one loop:
+
+| 1,024 rounds | Before | Now |
+|---|--:|--:|
+| `i32`, `sum + x` | 88 | 61 |
+| `i32`, `sum + x` if it's over a limit | 148 | 85 |
+| `i32`, an array of `x * 3 + by` | 215 | 169 |
+| `i64`, `sum + x` if it's over a limit | 628 | 159 |
+| `i64`, counting those over a limit | 490 | 103 |
+
+Object files of programs that are nearly all such loops got 11 to 19% bigger (`arrays_made`, `totals`,
+`prices`), and those took 0.05 to 0.16 s longer to compile. One with no such loop is the size it was.
+
+In a third of the test programs and benchmarks, 7 of 44 such functions had nothing done several at a time,
+so they gain nothing. Mostly LLVM had turned the loop into a formula, or it fills an array of objects.
 
 ## Considered, and not chosen
 
@@ -134,9 +165,8 @@ two questions. Two threads that ask at once get the same answer.
 
 ## Steps
 
-1. **The function and the call:** `CallWide`, and the pass for the loops that `check_after` and `check_ahead`
-   make, always taken. That's enough to measure.
-2. **Choosing:** `cpu.c`, `ds_wide`, and the fewest rounds, by measuring.
+1. **The function and the call,** for the loops that `check_after` and `check_ahead` make. Built.
+2. **Choosing:** `cpu.c`, `ds_wide`, and the fewest rounds. Built.
 3. **Loops with no checks to begin with.**
 4. **AVX-512**, if it's still worth it by then.
 
@@ -145,16 +175,15 @@ much longer `ds compile` takes, and how much bigger programs get.
 
 ## Tests
 
-- `Compiler::with_wide_loops`: as the processor has it, always, or never. The program suite, whose arrays are
-  mostly short, runs with 1 as the fewest rounds, and the programs about loops run with never too. Without
-  AVX2 on the machine that runs them, the first says so rather than passing for nothing.
+- `Compiler::with_wide_loops`: `Long`, as `ds` does it, `Any` for any number of rounds, or `None`. The program
+  suite runs with `Any`, as its arrays are mostly short.
+- `loops_do_the_same_on_any_processor`: the programs about loops, in each of those ways, on this processor and
+  on one without AVX2. That one is emulated, by `qemu-x86_64`, and it says so if that's not installed.
+  With `ds_ask_wide` made to always say yes, it fails.
 - A table in `mir/tests.rs` of loops, and what's given to each one's function and given back.
 - Random programs run by the compiler before and after, as for the checks: the same output, and the same
   error at the same place.
-- With what's given back in the wrong order, or a register too few kept, these have to fail.
 
 ## Open
 
-- Whether a program built here and run on a processor without AVX2 is ever tested on one. An emulator
-  (`qemu-x86_64 -cpu`) can stand in for it.
 - `sort.c` and the other C runtimes are built for any processor as well. They're not part of this.
