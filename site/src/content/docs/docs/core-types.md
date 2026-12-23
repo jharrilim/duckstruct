@@ -433,6 +433,7 @@ The compiler tracks values it can work out ahead of time, not just their kind:
 the type of `1 + 2` is `3`, and the type of `"a"` is `"a"`. That lets it check
 more precisely, and fold such expressions into their result when compiling
 (unless evaluating them has side effects, like printing).
+[Compile-time evaluation](../concepts/compile-time-evaluation/) covers how far this goes.
 
 ```duckstruct
 let answer = 6 * 7   // its type is 42
