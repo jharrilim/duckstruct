@@ -1017,6 +1017,23 @@ fn llvm_updates_leave_shared_values_alone() {
       "f show(n) { let o = { xs: [n] }; let ys = o.xs.push(5); print(ys.length()); print(o.xs.length()) }\nshow(1)",
       "2\n1\n",
     ),
+    // Several fields updated, on some ways only, and the object used whole after.
+    (
+      "struct O { a: [i32], b: [string], c: string }
+f step(o: O, i: i32, s: string): O {
+  let a = if i % 2 == 0 { o.a.push(i) } else { o.a }
+  let next = O { a: a, b: o.b.push(o.c), c: o.c + s }
+  if i % 3 == 0 { o } else { next }
+}
+f show(n: i32, s: string) {
+  let first = O { a: [n], b: [s + \"!\"], c: s + \"\" }
+  let last = for i in 0..10 |first| |o| step(o, i, s)
+  print(last.a.length()); print(last.b.length()); print(last.c)
+  print(first.a.length()); print(first.b.length()); print(first.c)
+}
+show(1, \"s\" + \"\")",
+      "4\n7\nsssssss\n1\n1\ns\n",
+    ),
     // Strings: the left side is still used, so `+` copies.
     (
       "f show(s) { let a = s + \"x\"; let b = a + \"y\"; print(a); print(b) }\nshow(\"s\" + \"\")",
