@@ -37,7 +37,8 @@ Not counted as anything:
   do this for us: to it, a function that allocates has an effect.
 - **When a value is freed.** Files, sockets and databases are numbers that are closed by a call, so
   freeing memory never does anything a program can see.
-- **Reading a top-level name.** Each is set once, before what uses it. Setting one `acts`.
+- **Reading a top-level name that's set once,** as nearly all are, before what uses it. Setting one
+  `acts`, and reading one that can be set again (`ReplaceGlobal`) `reads`.
 
 A `for` over an array or a range ends. No attempt is made to show that a `while` or a recursion does.
 
@@ -92,8 +93,7 @@ last ones, which can be told only if:
 
 | The maker | with a user that | shows if they're merged |
 |---|---|---|
-| `acts` or `reads` | `acts` | things happen in another order, or something else is read |
-| `acts` | `reads` | the same |
+| `acts` or `reads` | `acts` or `reads` | things happen in another order, or something else is read |
 | `stops` | `acts` | what the user printed before the maker stopped |
 | `endless` | `acts` | the same, before it hung |
 | `acts` or `stops` | is `endless` | that it hangs without what the maker did |
@@ -109,13 +109,14 @@ array, the user reads one element each time round, in order, and it isn't run ag
 
 ## What it would give
 
-Counted over every program in `tests/programs` and `bench`, 5,556 versions of functions:
+Counted over the programs in `tests/programs`, `bench` and `examples` (all but two of the 365, which
+gave errors as they were built for this), 5,556 versions of functions:
 
 | | Functions |
 |---|--:|
 | Quiet | 44% |
 | Only `stops` | 21% |
-| Not `acts`, but `reads` or `endless` | 13% |
+| Not `acts`, but `reads` or `endless` | 12% |
 | `acts` | 22% |
 
 So most functions can be reasoned about. There's much less to use it on, with versions of one function
