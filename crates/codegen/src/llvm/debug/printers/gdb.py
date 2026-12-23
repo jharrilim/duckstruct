@@ -53,6 +53,9 @@ class Gdb:
         element = array.type.strip_typedefs().target()
         return (array.address.cast(element.pointer()) + i).dereference()
 
+    def element_size(self, array):
+        return array.type.strip_typedefs().target().sizeof
+
     def integer(self, v):
         return int(v)
 

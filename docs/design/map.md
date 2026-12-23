@@ -1,6 +1,7 @@
 # `Map`: looking values up by key
 
-Status: done on both backends. [map-speed.md](map-speed.md) is about making it faster natively.
+Status: done on both backends. [map-speed.md](map-speed.md) and
+[map-layout.md](map-layout.md) are about making it faster natively.
 
 ## Goal
 
@@ -129,13 +130,15 @@ the array as its own accumulator, which appends in place.
 
 ## Backends
 
-Both keep entries in an array in the order they were added, with a table from key to place.
+JavaScript keeps entries in an array in the order they were added, with a table from key to place.
+(So did native programs, until [map-layout.md](map-layout.md).)
 Removing an entry leaves a gap, and the gaps are closed up once they outnumber the entries.
 
 ### LLVM
 
 - `Kind::Map(id)`, with the key's and value's kinds in a registry, as for arrays. The value
-  is a pointer to one counted block: a header, the entries, then the table. `[:]` is null.
+  is a pointer to one counted block: laid out as in
+  [map-layout.md](map-layout.md). `[:]` is null.
 - **A C runtime, `map.c`,** does the hashing and growing, linked only into programs that use
   a map. It doesn't know the kinds: compiled code gives it the sizes of an entry's parts and
   the generated functions for the kind (`ds_eq_`, the new `ds_hash_`, and `dup` and `drop`).

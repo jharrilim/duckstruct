@@ -438,7 +438,7 @@ f wait(n: number) {
   n
 }
 f show(n: number, text: string) {
-  let counts = ["a": n, "b": n + 1]
+  let counts = ["a": n, "gone": 0, "b": n + 1].remove("gone")
   let xs = [1, 2.5, n]
   let names = ["x", text]
   let p = P { x: n, name: "n" }

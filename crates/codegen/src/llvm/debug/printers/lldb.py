@@ -55,6 +55,9 @@ class Lldb:
         t = array.GetType().GetArrayElementType()
         return self.at(array.GetLoadAddress() + i * t.GetByteSize(), t)
 
+    def element_size(self, array):
+        return array.GetType().GetArrayElementType().GetByteSize()
+
     def integer(self, v):
         if v.GetType().GetCanonicalType().GetTypeFlags() & lldb.eTypeIsSigned:
             return v.GetValueAsSigned()

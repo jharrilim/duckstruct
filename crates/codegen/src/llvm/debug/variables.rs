@@ -321,10 +321,10 @@ impl<'ctx> Emitting<'ctx> {
       .as_type()
   }
 
-  /// What a map of `key`s to `value`s points to (see `map.c`): how many entries are live
-  /// and how many slots there are, then the entries, of which the header before the block
-  /// says how many are used (`length`). Each is a word, whose low bits say whether it's live
-  /// (`1`), then the key and the value.
+  /// What a map of `key`s to `value`s points to (see `map.c`): how many keys it has, how many
+  /// buckets, and the one whose value isn't held just now (or -1), then each bucket's key and
+  /// value. After the last are the buckets' tags and the order, which the printers read
+  /// (`debug/printers/core.py`).
   fn map_block(
     &self,
     generator: &LlvmGenerator<'_>,
@@ -341,7 +341,6 @@ impl<'ctx> Emitting<'ctx> {
       unreachable!("a map's pair is an LLVM struct");
     };
     let i64_t = self.basic("i64", 64, DW_ATE_SIGNED);
-    let word_t = self.basic("u64", 64, DW_ATE_UNSIGNED);
     let member = |field: &str, ty: DIType<'ctx>, bits: u64, align: u32, offset: u64| {
       self
         .builder
@@ -360,11 +359,11 @@ impl<'ctx> Emitting<'ctx> {
     };
     let pair_bits = target.get_bit_size(&pair);
     let pair_align = target.get_abi_alignment(&pair) * 8;
-    let mut parts = vec![member("word", word_t, 64, 64, 0)];
+    let mut parts = Vec::new();
     for (i, (field, kind)) in [("key", key), ("value", value)].into_iter().enumerate() {
       let ty = self.type_of(generator, context, kind);
       let llvm = generator.kind_type(kind, context);
-      let offset = 64 + target.offset_of_element(&pair, i as u32).unwrap_or(0) * 8;
+      let offset = target.offset_of_element(&pair, i as u32).unwrap_or(0) * 8;
       parts.push(member(
         field,
         ty,
@@ -373,7 +372,6 @@ impl<'ctx> Emitting<'ctx> {
         offset,
       ));
     }
-    let entry_align = pair_align.max(64);
     let entry = self
       .builder
       .create_struct_type(
@@ -381,8 +379,8 @@ impl<'ctx> Emitting<'ctx> {
         &format!("{name} entry"),
         file,
         0,
-        64 + pair_bits,
-        entry_align,
+        pair_bits,
+        pair_align,
         DIFlags::PUBLIC,
         None,
         &parts,
@@ -391,16 +389,17 @@ impl<'ctx> Emitting<'ctx> {
         "",
       )
       .as_type();
-    // One dimension, of no entries known: the header says how many.
+    // One dimension, of no number known: `buckets` says how many.
     #[allow(clippy::single_range_in_vec_init)]
-    let entries = self
+    let pairs = self
       .builder
-      .create_array_type(entry, 0, entry_align, &[0..0])
+      .create_array_type(entry, 0, pair_align, &[0..0])
       .as_type();
     let fields = [
       member("live", i64_t, 64, 64, 0),
-      member("slots", i64_t, 64, 64, 64),
-      member("entries", entries, 0, entry_align, 128),
+      member("buckets", i64_t, 64, 64, 64),
+      member("emptied", i64_t, 64, 64, 128),
+      member("pairs", pairs, 0, pair_align, 192),
     ];
     self
       .builder
@@ -409,7 +408,7 @@ impl<'ctx> Emitting<'ctx> {
         &format!("{name} block"),
         file,
         0,
-        128,
+        192,
         64,
         DIFlags::PUBLIC,
         None,

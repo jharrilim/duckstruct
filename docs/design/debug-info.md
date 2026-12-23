@@ -97,10 +97,10 @@ the HIR, and MIR instructions had no location. Each layer now carries one.
    - A union is `{tag, ...}` with a field for each member, named for it (`Some`, `number`).
    - A box is a pointer to its value. One met again inside itself is a pointer to its
      struct declared by name, which debuggers resolve to the definition.
-   - A map is a pointer to its table (`Map<string, number> block`): how many entries are
-     live and how many slots, then the entries, each a word whose low bits are `1` if it's
-     live, the key and the value, as `map.c` lays them out. The header before it says how
-     many entries are used.
+   - A map is a pointer to its table (`Map<string, number> block`): how many keys it
+     has, how many buckets and which one's value isn't held just now, then each bucket's key
+     and value, as `map.c` lays them out. Which are used, and in what order, is after those:
+     `core.py` reads that for the printers.
    - A task or channel is a pointer to a struct declared by its name (`Task<number>`):
      what's in it is the C runtime's.
 

@@ -3,16 +3,20 @@
 // program does the commonest itself (`map_paths.rs`), knowing how a map is laid out as here.
 //
 // A map is a counted block, as an array's buffer is: a pointer to the payload, after the
-// header `{ count, length, capacity }`. `[:]` is null. The payload is
+// header `{ count, added, capacity }`. `[:]` is null. The payload is
 //
-//   Table            how many entries there are, and how many slots
-//   entries          `capacity` of them, the first `length` used, in the order added
-//   uint32_t slots[] where each key's entry is, plus 1; hashed, probing the next one along
+//   Table            how many keys there are, how many buckets, and which value is let go of
+//   pairs            one for each bucket, some unused: a key and its value
+//   uint8_t tags[]   one for each bucket, then the first `GROUP` again
+//   Added order[]    `capacity` of them, the first `added` used: the bucket of each key, in the
+//                    order they were added
 //
-// An entry is a word of its hash, then the pair. The word's low bits say what's there: a
-// removed entry leaves a gap, and gaps go when the entries next run out of room. There are
-// four times as many slots as room for entries, so a probe always comes to an empty one, and
-// mostly finds its key at the first: a guess the processor gets wrong costs more than a slot.
+// A bucket's tag has 7 bits of its key's hash. A key is looked for among `GROUP` tags at a time,
+// from the bucket that the hash's low bits say, so what's read is mostly some tags and then the
+// pair (docs/design/map-layout.md). The order is only read to go through a map or rebuild it.
+//
+// A removed key's bucket isn't used again until the map is rebuilt, when it next runs out of
+// room. So no bucket is in the order twice, and those of removed keys are known by their tags.
 
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -26,6 +30,9 @@
 #include <unistd.h>
 #if defined(__APPLE__) || defined(__linux__)
 #include <sys/random.h>
+#endif
+#if defined(__SSE2__) && !defined(DS_MAP_WORDS)
+#include <emmintrin.h>
 #endif
 
 typedef struct {
@@ -43,23 +50,40 @@ typedef struct {
 } Types;
 
 typedef struct {
-  int64_t live, slots;
+  int64_t live, buckets;
+  // The bucket whose value `ds_map_emptied` let go of and that hasn't been set since, or -1.
+  // There's never a second: only what's given the map next can, and that's what sets it.
+  int64_t emptied;
 } Table;
 
-enum { HEADER = 24, FIRST_CAPACITY = 8 };
-enum { GAP = 0, LIVE = 1, EMPTIED = 3, STATE = 3 };
-enum { EMPTY = 0, REMOVED = UINT32_MAX };
+// The bucket of a key, and the low bits of its hash: with its tag, all that's needed to put it
+// in another table. So that needs neither the key nor hashing it.
+typedef struct {
+  uint32_t bucket, hash;
+} Added;
+
+enum { HEADER = 24, GROUP = 16, FEWEST_BUCKETS = 16 };
+// The tags of a bucket that has no key: never used since the map was built, or its key removed.
+// A key's are less than either.
+enum { EMPTY = 0xff, REMOVED = 0x80 };
+// How far ahead pairs are asked for when going through them in order, which is any order in memory.
+enum { AHEAD = 12 };
 
 static int64_t *header(char *m) { return (int64_t *)(m - HEADER); }
-static int64_t entry_size(const Types *t) { return 8 + t->pair_size; }
-static char *entry(char *m, const Types *t, int64_t i) {
-  return m + sizeof(Table) + i * entry_size(t);
+static Table *table(char *m) { return (Table *)m; }
+static char *key_at(char *m, const Types *t, int64_t b) {
+  return m + sizeof(Table) + b * t->pair_size;
 }
-static uint64_t *word(char *e) { return (uint64_t *)e; }
-static char *key_of(char *e) { return e + 8; }
-static char *value_of(char *e, const Types *t) { return e + 8 + t->value_at; }
-static uint32_t *slots_of(char *m, const Types *t) {
-  return (uint32_t *)entry(m, t, header(m)[2]);
+static char *value_at(char *m, const Types *t, int64_t b) { return key_at(m, t, b) + t->value_at; }
+static uint8_t *tags_of(char *m, const Types *t) {
+  return (uint8_t *)key_at(m, t, table(m)->buckets);
+}
+static Added *order_of(char *m, const Types *t) {
+  return (Added *)(tags_of(m, t) + table(m)->buckets + GROUP);
+}
+static int64_t bytes_for(const Types *t, int64_t buckets, int64_t capacity) {
+  return (int64_t)sizeof(Table) + buckets * (t->pair_size + 1) + GROUP +
+         capacity * (int64_t)sizeof(Added);
 }
 
 // SipHash-1-3, with a key made when it's first used: what a program is sent can't be chosen
@@ -148,166 +172,207 @@ uint64_t ds_map_hash_both(uint64_t a, uint64_t b) {
 
 int64_t ds_map_same_number(double a, double b) { return a == b || (a != a && b != b); }
 
-static int64_t live(char *m) { return m == NULL ? 0 : ((Table *)m)->live; }
+static int64_t live(char *m) { return m == NULL ? 0 : table(m)->live; }
 
-// Where `key`'s entry is, or -1. `slot`, if given, is set to its slot.
-static int64_t find(char *m, const Types *t, uint64_t hash, const void *key, uint32_t **slot) {
+// Which of the `GROUP` tags from `tags` on are `tag`, a bit for each.
+#if defined(__SSE2__) && !defined(DS_MAP_WORDS)
+static uint32_t alike(const uint8_t *tags, uint8_t tag) {
+  __m128i group = _mm_loadu_si128((const __m128i *)tags);
+  return (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(group, _mm_set1_epi8((char)tag)));
+}
+#else
+// (Eight at a time: a byte that's the same is 0 in `x`, and only that has no bit set in
+// `(x & low) + low | x`. Each one's high bit then goes to a byte of its own.)
+static uint32_t alike_8(const uint8_t *tags, uint8_t tag) {
+  const uint64_t low = 0x7f7f7f7f7f7f7f7fu;
+  uint64_t x;
+  memcpy(&x, tags, 8);
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+  x = __builtin_bswap64(x);
+#endif
+  x ^= 0x0101010101010101u * tag;
+  x = ~(((x & low) + low) | x | low);
+  return (uint32_t)(((x >> 7) * 0x0102040810204080u) >> 56);
+}
+static uint32_t alike(const uint8_t *tags, uint8_t tag) {
+  return alike_8(tags, tag) | alike_8(tags + 8, tag) << 8;
+}
+#endif
+
+static uint8_t tag_of(uint64_t hash) { return (uint8_t)(hash >> 57); }
+
+static void set_tag(char *m, const Types *t, int64_t b, uint8_t tag) {
+  uint8_t *tags = tags_of(m, t);
+  tags[b] = tag;
+  if (b < GROUP) tags[table(m)->buckets + b] = tag;
+}
+
+// Which bucket has `key`, or -1. (There's always an empty one, as not all can be used.)
+static int64_t find(char *m, const Types *t, uint64_t hash, const void *key) {
   if (m == NULL) return -1;
-  uint32_t *slots = slots_of(m, t);
-  uint64_t mask = (uint64_t)((Table *)m)->slots - 1;
-  for (uint64_t s = (hash >> 2) & mask;; s = (s + 1) & mask) {
-    if (slots[s] == EMPTY) return -1;
-    if (slots[s] == REMOVED) continue;
-    char *e = entry(m, t, slots[s] - 1);
-    if ((*word(e) | STATE) == (hash | STATE) && t->same_key(key_of(e), key)) {
-      if (slot != NULL) *slot = &slots[s];
-      return slots[s] - 1;
+  uint8_t *tags = tags_of(m, t);
+  uint64_t mask = (uint64_t)table(m)->buckets - 1;
+  for (uint64_t from = hash & mask;; from = (from + GROUP) & mask) {
+    for (uint32_t same = alike(tags + from, tag_of(hash)); same != 0; same &= same - 1) {
+      int64_t b = (int64_t)((from + (uint64_t)__builtin_ctz(same)) & mask);
+      if (t->same_key(key_at(m, t, b), key)) return b;
     }
+    if (alike(tags + from, EMPTY) != 0) return -1;
   }
 }
 
-static void place(char *m, const Types *t, uint64_t hash, int64_t i) {
-  uint32_t *slots = slots_of(m, t);
-  uint64_t mask = (uint64_t)((Table *)m)->slots - 1;
-  uint64_t s = (hash >> 2) & mask;
-  // (Not into a removed one's slot: those are as many as the gaps, and go with them.)
-  while (slots[s] != EMPTY) s = (s + 1) & mask;
-  slots[s] = (uint32_t)(i + 1);
+// The bucket for a key that isn't in `m`, which has room, now with its tag.
+static int64_t place(char *m, const Types *t, uint64_t hash) {
+  uint8_t *tags = tags_of(m, t);
+  uint64_t mask = (uint64_t)table(m)->buckets - 1;
+  uint64_t from = hash & mask;
+  uint32_t empty;
+  while ((empty = alike(tags + from, EMPTY)) == 0) from = (from + GROUP) & mask;
+  int64_t b = (int64_t)((from + (uint64_t)__builtin_ctz(empty)) & mask);
+  set_tag(m, t, b, tag_of(hash));
+  return b;
 }
 
-// `m`'s entries without its gaps in a new block, with room for `room` in all. `m`'s
-// reference is given up: the entries move if it was the only one, and are shared if not.
-static char *rebuilt(char *m, const Types *t, int64_t room) {
-  int64_t capacity = FIRST_CAPACITY;
-  while (capacity < room) capacity *= 2;
-  if (capacity >= (int64_t)1 << 31) {
-    fputs("a map can't hold this many keys\n", stderr);
-    _exit(1);
+// Counts everything in `m` once more.
+static void dup_all(char *m, const Types *t) {
+  if (t->dup_key == NULL && t->dup_value == NULL) return;
+  uint8_t *tags = tags_of(m, t);
+  for (int64_t b = 0; b < table(m)->buckets; b++) {
+    if (tags[b] >= REMOVED) continue;
+    if (t->dup_key != NULL) t->dup_key(key_at(m, t, b));
+    if (t->dup_value != NULL) t->dup_value(value_at(m, t, b));
   }
-  int64_t slots = capacity * 4;
-  int64_t bytes = (int64_t)sizeof(Table) + capacity * entry_size(t) + slots * 4;
-  char *to = t->alloc(bytes, 0, capacity);
-  ((Table *)to)->live = live(m);
-  ((Table *)to)->slots = slots;
-  memset(slots_of(to, t), 0, (size_t)slots * 4);
-  if (m == NULL) return to;
-  int only = header(m)[0] == 1;
-  int64_t n = 0;
-  for (int64_t i = 0; i < header(m)[1]; i++) {
-    char *from = entry(m, t, i);
-    if (*word(from) == GAP) continue;
-    char *e = entry(to, t, n);
-    memcpy(e, from, (size_t)entry_size(t));
-    if (!only) {
-      if (t->dup_key != NULL) t->dup_key(key_of(e));
-      if (t->dup_value != NULL) t->dup_value(value_of(e, t));
-    }
-    place(to, t, *word(e), n++);
-  }
-  header(to)[1] = n;
-  if (only) {
-    t->free(header(m));
-  } else {
-    header(m)[0]--;
-  }
+}
+
+// `m`'s block copied, with all that's in it at the same places, and nothing counted.
+static char *copied(char *m, const Types *t) {
+  int64_t bytes = bytes_for(t, table(m)->buckets, header(m)[2]);
+  char *to = t->alloc(bytes, header(m)[1], header(m)[2]);
+  memcpy(to, m, (size_t)bytes);
   return to;
 }
 
-static int shared(char *m) { return m != NULL && header(m)[0] != 1; }
+// `m` as something only the caller holds: a copy, if others hold it too. Takes `m`.
+static char *own(char *m, const Types *t) {
+  if (m == NULL || header(m)[0] == 1) return m;
+  char *to = copied(m, t);
+  dup_all(to, t);
+  header(m)[0]--;
+  return to;
+}
+
+// `m`, which nothing else holds, in a new block with room for `room` keys in all, those
+// removed being left out. Takes `m`.
+static char *rebuilt(char *m, const Types *t, int64_t room) {
+  int64_t buckets = FEWEST_BUCKETS;
+  while (buckets / 8 * 7 < room) buckets *= 2;
+  if (buckets > (int64_t)1 << 31) {
+    fputs("a map can't hold this many keys\n", stderr);
+    _exit(1);
+  }
+  int64_t capacity = buckets / 8 * 7;
+  char *to = t->alloc(bytes_for(t, buckets, capacity), 0, capacity);
+  *table(to) = (Table){.live = live(m), .buckets = buckets, .emptied = -1};
+  memset(tags_of(to, t), EMPTY, (size_t)buckets + GROUP);
+  if (m == NULL) return to;
+  uint8_t *tags = tags_of(m, t);
+  Added *from = order_of(m, t), *order = order_of(to, t);
+  int64_t n = 0, added = header(m)[1];
+  for (int64_t i = 0; i < added; i++) {
+    if (i + AHEAD < added) {
+      __builtin_prefetch(key_at(m, t, from[i + AHEAD].bucket));
+      __builtin_prefetch(key_at(to, t, from[i + AHEAD].hash & (buckets - 1)), 1);
+    }
+    uint32_t b = from[i].bucket, hash = from[i].hash;
+    if (tags[b] == REMOVED) continue;
+    int64_t at = place(to, t, (uint64_t)tags[b] << 57 | hash);
+    memcpy(key_at(to, t, at), key_at(m, t, b), (size_t)t->pair_size);
+    order[n++] = (Added){(uint32_t)at, hash};
+  }
+  header(to)[1] = n;
+  t->free(header(m));
+  return to;
+}
 
 int64_t ds_map_length(char *m) { return live(m); }
 
 int64_t ds_map_find(char *m, const Types *t, const void *key) {
-  return live(m) == 0 ? -1 : find(m, t, t->hash(key), key, NULL);
+  return live(m) == 0 ? -1 : find(m, t, t->hash(key), key);
 }
 
 // The same, with the key's hash given.
 int64_t ds_map_find_hashed(char *m, const Types *t, const void *key, uint64_t hash) {
-  return live(m) == 0 ? -1 : find(m, t, hash, key, NULL);
+  return live(m) == 0 ? -1 : find(m, t, hash, key);
 }
 
-// The value of the entry at `i`.
-void *ds_map_value(char *m, const Types *t, int64_t i) { return value_of(entry(m, t, i), t); }
+// The value in bucket `b`.
+void *ds_map_value(char *m, const Types *t, int64_t b) { return value_at(m, t, b); }
 
-// `m`, which nothing else holds, with `value` at `key`, whose entry is at `i` (-1 if it has
-// none). Takes all three.
+// `m`, which nothing else holds, with `value` at `key`, which is in bucket `b` (-1 if it isn't
+// there). Takes all three.
 static char *put(char *m, const Types *t, const void *key, const void *value, uint64_t hash,
-                 int64_t i) {
-  if (i >= 0) {
-    char *e = entry(m, t, i);
+                 int64_t b) {
+  if (b >= 0) {
     if (t->drop_key != NULL) t->drop_key(key);
-    if (t->drop_value != NULL && (*word(e) & STATE) != EMPTIED) t->drop_value(value_of(e, t));
-    memcpy(value_of(e, t), value, (size_t)t->value_size);
-    *word(e) = (hash & ~(uint64_t)STATE) | LIVE;
+    if (t->drop_value != NULL && table(m)->emptied != b) t->drop_value(value_at(m, t, b));
+    table(m)->emptied = -1;
+    memcpy(value_at(m, t, b), value, (size_t)t->value_size);
     return m;
   }
   if (m == NULL || header(m)[1] == header(m)[2]) {
-    // Full: twice the room, unless taking out the gaps makes enough.
+    // Full: twice the room, unless leaving out the removed ones makes enough.
     int64_t n = live(m);
     int64_t capacity = m == NULL ? 0 : header(m)[2];
     m = rebuilt(m, t, n + n / 2 < capacity ? capacity : capacity + 1);
   }
-  i = header(m)[1]++;
-  ((Table *)m)->live++;
-  char *e = entry(m, t, i);
-  *word(e) = (hash & ~(uint64_t)STATE) | LIVE;
-  memcpy(key_of(e), key, (size_t)t->key_size);
-  memcpy(value_of(e, t), value, (size_t)t->value_size);
-  place(m, t, hash, i);
+  b = place(m, t, hash);
+  order_of(m, t)[header(m)[1]++] = (Added){(uint32_t)b, (uint32_t)hash};
+  table(m)->live++;
+  memcpy(key_at(m, t, b), key, (size_t)t->key_size);
+  memcpy(value_at(m, t, b), value, (size_t)t->value_size);
   return m;
 }
 
 // `m` with `value` at `key`. Takes all three.
 char *ds_map_set(char *m, const Types *t, const void *key, const void *value) {
   uint64_t hash = t->hash(key);
-  if (shared(m)) m = rebuilt(m, t, live(m) + 1);
-  return put(m, t, key, value, hash, find(m, t, hash, key, NULL));
+  m = own(m, t);
+  return put(m, t, key, value, hash, find(m, t, hash, key));
 }
 
-// The same, with the key's hash, and where it was found in `m`, or -1.
+// The same, with the key's hash, and where it was found in `m`, or -1. (It's there in a copy
+// of `m` too.)
 char *ds_map_set_at(char *m, const Types *t, const void *key, const void *value, uint64_t hash,
-                    int64_t i) {
-  if (shared(m)) {
-    m = rebuilt(m, t, live(m) + 1);
-    // The copy has no gaps, so its entries may be in other places.
-    if (i >= 0) i = find(m, t, hash, key, NULL);
-  }
-  return put(m, t, key, value, hash, i);
+                    int64_t b) {
+  return put(own(m, t), t, key, value, hash, b);
 }
 
 // `m` without `key`, which is only read. Takes `m`.
 char *ds_map_remove(char *m, const Types *t, const void *key) {
-  if (live(m) == 0) return m;
-  uint64_t hash = t->hash(key);
-  if (find(m, t, hash, key, NULL) < 0) return m;
-  if (shared(m)) m = rebuilt(m, t, live(m));
-  uint32_t *slot;
-  char *e = entry(m, t, find(m, t, hash, key, &slot));
-  *slot = REMOVED;
-  *word(e) = GAP;
-  ((Table *)m)->live--;
-  // (`key` may be the entry's own, held by what gave it.)
-  if (t->drop_value != NULL) t->drop_value(value_of(e, t));
-  if (t->drop_key != NULL) t->drop_key(key_of(e));
+  int64_t b = ds_map_find(m, t, key);
+  if (b < 0) return m;
+  m = own(m, t);
+  set_tag(m, t, b, REMOVED);
+  table(m)->live--;
+  // (`key` may be the map's own, held by what gave it.)
+  if (t->drop_value != NULL) t->drop_value(value_at(m, t, b));
+  if (t->drop_key != NULL) t->drop_key(key_at(m, t, b));
   return m;
 }
 
-// `m` without its hold on the value of the entry at `i` (none if it's -1), which is set before
-// anything looks at it. Every entry stays where it is. Takes `m`. Where others hold `m`, the
-// value is theirs too, so nothing changes.
-char *ds_map_emptied_at(char *m, const Types *t, int64_t i) {
-  if (i < 0 || shared(m) || t->drop_value == NULL) return m;
-  char *e = entry(m, t, i);
-  if ((*word(e) & STATE) == EMPTIED) return m;
-  *word(e) |= EMPTIED;
-  t->drop_value(value_of(e, t));
+// `m` without its hold on the value in bucket `b` (none if it's -1), which is set before
+// anything looks at it. Takes `m`. Where others hold `m`, the value is theirs too, so nothing
+// changes.
+char *ds_map_emptied_at(char *m, const Types *t, int64_t b) {
+  if (b < 0 || header(m)[0] != 1 || t->drop_value == NULL || table(m)->emptied == b) return m;
+  table(m)->emptied = b;
+  t->drop_value(value_at(m, t, b));
   return m;
 }
 
-// The same, of the entry of `key`.
+// The same, of the value of `key`.
 char *ds_map_emptied(char *m, const Types *t, const void *key) {
-  if (live(m) == 0 || shared(m) || t->drop_value == NULL) return m;
-  return ds_map_emptied_at(m, t, find(m, t, t->hash(key), key, NULL));
+  return ds_map_emptied_at(m, t, ds_map_find(m, t, key));
 }
 
 // A new array's buffer of `m`'s pairs (`what` 0), keys (1) or values (2), in order: null
@@ -318,12 +383,16 @@ char *ds_map_list(char *m, const Types *t, int64_t what) {
   int64_t size = what == 0 ? t->pair_size : what == 1 ? t->key_size : t->value_size;
   char *out = t->alloc(n * size, n, n);
   char *at = out;
-  for (int64_t i = 0; i < header(m)[1]; i++) {
-    char *e = entry(m, t, i);
-    if (*word(e) == GAP) continue;
-    memcpy(at, what == 2 ? value_of(e, t) : key_of(e), (size_t)size);
-    if (what != 2 && t->dup_key != NULL) t->dup_key(key_of(e));
-    if (what != 1 && t->dup_value != NULL) t->dup_value(value_of(e, t));
+  uint8_t *tags = tags_of(m, t);
+  Added *order = order_of(m, t);
+  int64_t added = header(m)[1];
+  for (int64_t i = 0; i < added; i++) {
+    if (i + AHEAD < added) __builtin_prefetch(key_at(m, t, order[i + AHEAD].bucket));
+    int64_t b = order[i].bucket;
+    if (tags[b] == REMOVED) continue;
+    memcpy(at, what == 2 ? value_at(m, t, b) : key_at(m, t, b), (size_t)size);
+    if (what != 2 && t->dup_key != NULL) t->dup_key(key_at(m, t, b));
+    if (what != 1 && t->dup_value != NULL) t->dup_value(value_at(m, t, b));
     at += size;
   }
   return out;
@@ -334,15 +403,12 @@ char *ds_map_list(char *m, const Types *t, int64_t what) {
 // (null where nothing is counted). `m` isn't given up.
 char *ds_map_copy(char *m, const Types *t, void (*copy_key)(void *), void (*copy_value)(void *)) {
   if (m == NULL) return NULL;
-  int64_t capacity = header(m)[2];
-  int64_t bytes = (int64_t)sizeof(Table) + capacity * entry_size(t) + ((Table *)m)->slots * 4;
-  char *to = t->alloc(bytes, header(m)[1], capacity);
-  memcpy(to, m, (size_t)bytes);
-  for (int64_t i = 0; i < header(to)[1]; i++) {
-    char *e = entry(to, t, i);
-    if (*word(e) == GAP) continue;
-    if (copy_key != NULL) copy_key(key_of(e));
-    if (copy_value != NULL) copy_value(value_of(e, t));
+  char *to = copied(m, t);
+  uint8_t *tags = tags_of(to, t);
+  for (int64_t b = 0; b < table(to)->buckets; b++) {
+    if (tags[b] >= REMOVED) continue;
+    if (copy_key != NULL) copy_key(key_at(to, t, b));
+    if (copy_value != NULL) copy_value(value_at(to, t, b));
   }
   return to;
 }
@@ -353,11 +419,13 @@ int64_t ds_map_equal(char *a, char *b, const Types *t,
   if (a == b) return 1;
   if (live(a) != live(b)) return 0;
   if (live(a) == 0) return 1;
-  for (int64_t i = 0; i < header(a)[1]; i++) {
-    char *e = entry(a, t, i);
-    if (*word(e) == GAP) continue;
-    int64_t j = find(b, t, *word(e), key_of(e), NULL);
-    if (j < 0 || !equal(value_of(e, t), value_of(entry(b, t, j), t))) return 0;
+  uint8_t *tags = tags_of(a, t);
+  Added *order = order_of(a, t);
+  for (int64_t n = 0; n < header(a)[1]; n++) {
+    int64_t i = order[n].bucket;
+    if (tags[i] == REMOVED) continue;
+    int64_t j = find(b, t, (uint64_t)tags[i] << 57 | order[n].hash, key_at(a, t, i));
+    if (j < 0 || !equal(value_at(a, t, i), value_at(b, t, j))) return 0;
   }
   return 1;
 }
@@ -365,10 +433,10 @@ int64_t ds_map_equal(char *a, char *b, const Types *t,
 // Lets go of everything in `m`, whose last reference has gone.
 void ds_map_clear(char *m, const Types *t) {
   if (t->drop_key == NULL && t->drop_value == NULL) return;
-  for (int64_t i = 0; i < header(m)[1]; i++) {
-    char *e = entry(m, t, i);
-    if (*word(e) == GAP) continue;
-    if (t->drop_value != NULL && (*word(e) & STATE) != EMPTIED) t->drop_value(value_of(e, t));
-    if (t->drop_key != NULL) t->drop_key(key_of(e));
+  uint8_t *tags = tags_of(m, t);
+  for (int64_t b = 0; b < table(m)->buckets; b++) {
+    if (tags[b] >= REMOVED) continue;
+    if (t->drop_value != NULL && table(m)->emptied != b) t->drop_value(value_at(m, t, b));
+    if (t->drop_key != NULL) t->drop_key(key_at(m, t, b));
   }
 }

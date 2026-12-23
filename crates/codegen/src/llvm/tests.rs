@@ -1250,8 +1250,32 @@ run(5)
   );
 }
 
-/// Keys looked up and then set, in maps something else holds and in ones nothing does. A
-/// shared map with gaps is copied without them, so the key isn't where it was found.
+/// `map.c` against lists of pairs, by random changes to several versions of a map
+/// (`map_test.c`): with what this processor compares tags with, and with what any does.
+#[test]
+fn llvm_maps_match_lists_of_pairs() {
+  let dir = tempfile::tempdir().expect("a folder");
+  let source = dir.path().join("map_test.c");
+  std::fs::write(&source, include_str!("map_test.c")).expect("write the test");
+  std::fs::write(dir.path().join("map.c"), super::maps::RUNTIME_C).expect("write the runtime");
+  for flags in [&["-O1"][..], &["-O1", "-DDS_MAP_WORDS"]] {
+    let exe = dir.path().join("map_test");
+    let mut build = std::process::Command::new(sanitizer_linker().unwrap_or("cc"));
+    if sanitizer_linker().is_some() {
+      build.arg("-fsanitize=address");
+    }
+    let build = build.args(flags).arg(&source).arg("-o").arg(&exe).output();
+    let build = build.expect("run the compiler");
+    let said = String::from_utf8_lossy(&build.stderr);
+    assert!(build.status.success(), "{flags:?}: {said}");
+    let run = std::process::Command::new(&exe).output().expect("run it");
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{flags:?}: {said}");
+  }
+}
+
+/// Keys looked up and then set, in maps something else holds and in ones nothing does: a copy
+/// has each key where it was found, after removed ones too.
 #[test]
 fn llvm_maps_set_where_a_key_was_found() {
   let out = run_program(

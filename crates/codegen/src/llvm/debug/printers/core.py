@@ -6,7 +6,7 @@
 # - `string` and `bytes`, pointers to the text after a header `{ count, length, capacity }`;
 # - a struct named `[...]`, an array: `data` and `length`;
 # - a struct named `a | b`, with a first field `tag`, a union: field `tag + 1` is what it holds;
-# - a pointer to `Map<...> block`, a map: its entries, the live ones' words ending in 1;
+# - a pointer to `Map<...> block`, a map: its pairs, then what `map_entries` reads;
 # - a pointer to `Task<...>` or `Channel<...>`;
 # - any other struct, as `print` writes it: by its name (`Color::Rgb`, `{}` for one without a
 #   name, `()` for a tuple, `f(_)` for a closure, `Set` for a set), with `#2` after a name
@@ -115,15 +115,23 @@ class Shown:
         address = self.d.address(v)
         if address == 0:
             return [], False
-        used = self.header(address)
-        entries = self.d.field(self.d.deref(v), "entries")
+        added = self.header(address)
+        block = self.d.deref(v)
+        buckets = self.d.integer(self.d.field(block, "buckets"))
+        emptied = self.d.integer(self.d.field(block, "emptied"))
+        pairs = self.d.field(block, "pairs")
+        # After the pairs, a tag for each bucket and 16 more, `0x80` where the key was removed.
+        # Then the bucket of each key in the order they were added, 4 of every 8 bytes.
+        tags = address + 24 + buckets * self.d.element_size(pairs)
+        order = tags + buckets + 16
         out = []
-        for i in range(used):
+        for i in range(added):
             if len(out) == self.most:
                 return out, True
-            entry = self.d.array_element(entries, i)
-            if self.d.integer(self.d.field(entry, "word")) & 3 != 1:
+            bucket = int.from_bytes(self.d.read(order + 8 * i, 4), "little")
+            if bucket == emptied or self.d.read(tags + bucket, 1) == b"\x80":
                 continue
+            entry = self.d.array_element(pairs, bucket)
             key = self.show(self.d.field(entry, "key"), depth + 1)
             value = self.show(self.d.field(entry, "value"), depth + 1)
             out.append((key, value))
