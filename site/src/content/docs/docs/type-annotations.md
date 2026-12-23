@@ -7,6 +7,8 @@ Duckstruct infers types without any help, and functions accept anything that has
 what they use. When you want a stricter contract, or want to state what you
 expect, you can write types with `name: Type`. Annotations are optional
 everywhere except struct fields, and code without them works exactly as before.
+[Type inference](../concepts/type-inference/) explains how types are worked out without
+them.
 
 ## Where annotations go
 
@@ -112,6 +114,9 @@ for item in items print(item)
 Anything that works on every member works on the union: printing it, comparing it with
 `==`, passing it where any of its types is accepted. Group a union inside another type
 with parentheses: `[(f(): number) | string]`.
+
+[Unions and narrowing](../concepts/unions-and-narrowing/) explains where unions come from,
+what the checker does with them and what they are in a running program.
 
 ## Type tests and narrowing
 
