@@ -191,7 +191,6 @@ optional_params: live=0 allocations=86 bytes=4235
 optional_params_async: live=0 allocations=74 bytes=4327
 os_args: live=0 allocations=1 bytes=27
 os_cwd: live=0 allocations=206 bytes=9992
-os_env: live=0 allocations=1 bytes=106
 os_limits: live=0 allocations=197 bytes=11494
 os_run: live=0 allocations=526 bytes=5274390
 os_run_alone: live=0 allocations=157 bytes=8576
