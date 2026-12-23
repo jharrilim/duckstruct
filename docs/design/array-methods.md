@@ -110,7 +110,8 @@ What the radix sort gave, in milliseconds, for the C functions alone on random e
 | 1,500,000 `f64`s | 241 | 62 | 241 | 93 |
 
 Before, `sort` also read each element from its position, which isn't counted here. Strings
-still go by the merge sort.
+still go by the merge sort. Sorting 2 MB of numbers or more has been made quicker since: see
+[large-pages.md](large-pages.md).
 
 ## Fixed first
 

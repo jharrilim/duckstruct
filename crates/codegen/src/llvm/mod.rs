@@ -157,6 +157,8 @@ pub struct LlvmGenerator<'tycheck> {
   library: bool,
   /// Instrument object files for AddressSanitizer (see `with_address_sanitizer`).
   address_sanitizer: bool,
+  /// Ask for large pages for large blocks (see `with_large_pages`).
+  large_pages: bool,
   /// How much LLVM optimizes the program (see `with_opt_level`).
   opt_level: crate::OptLevel,
   /// Which loops are made for wider processors too (see `with_wide_loops`).
@@ -208,6 +210,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       memory_report: false,
       library: false,
       address_sanitizer: false,
+      large_pages: runtime::LARGE_PAGES,
       opt_level: crate::OptLevel::Full,
       wide_loops: WideLoops::default(),
       function_cache: None,
@@ -313,6 +316,14 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     self
   }
 
+  /// Whether the program asks the system for large pages for its large blocks (see `runtime`):
+  /// it does by default where that's known to be worth it. For tests of what's generated, which
+  /// is then the same everywhere.
+  pub fn with_large_pages(mut self, large_pages: bool) -> Self {
+    self.large_pages = large_pages;
+    self
+  }
+
   /// Make the program count its allocations and frees and print the counts to stderr
   /// when it exits: `ds-memory: live=... allocations=... bytes=...` (see `runtime`). For
   /// tests and debugging memory use.
@@ -334,6 +345,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
 
   pub(crate) fn memory_report(&self) -> bool {
     self.memory_report
+  }
+
+  pub(crate) fn large_pages(&self) -> bool {
+    self.large_pages
   }
 
   pub(crate) fn address_sanitizer(&self) -> bool {

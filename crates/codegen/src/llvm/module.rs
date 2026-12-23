@@ -257,7 +257,8 @@ pub(crate) fn declare_runtime<'ctx>(
   // AddressSanitizer finds memory used after it's freed only in what `malloc` gives: blocks
   // kept for reuse would hide that.
   let pooled = !generator.address_sanitizer();
-  super::runtime::define(context, module, builder, generator.memory_report(), pooled)?;
+  let (report, large_pages) = (generator.memory_report(), generator.large_pages());
+  super::runtime::define(context, module, builder, report, pooled, large_pages)?;
   let mut functions: HashMap<String, FunctionValue> = HashMap::new();
 
   // By name, so the module's declarations come in the same order every time.

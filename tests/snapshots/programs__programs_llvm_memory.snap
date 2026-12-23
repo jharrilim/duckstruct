@@ -219,7 +219,7 @@ push_in_place: live=0 allocations=364 bytes=13740
 push_in_place_recursive: live=0 allocations=94 bytes=3077
 push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=0 bytes=0
-pushing_different_functions: live=0 allocations=45 bytes=2086
+pushing_different_functions: live=0 allocations=45 bytes=2054
 race: live=0 allocations=477 bytes=19422
 random: live=0 allocations=20399 bytes=8761942
 ranges: live=0 allocations=8 bytes=4471

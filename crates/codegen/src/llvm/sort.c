@@ -13,6 +13,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__SSE2__) && !defined(DS_SORT_COPIES)
+#include <emmintrin.h>
+#endif
 
 // An element's key, and its position. Keys are in the order of their elements.
 typedef struct {
@@ -84,6 +87,29 @@ MERGE_SORT(merge_numbers, Number, LESS)
 MERGE_SORT(texts_up, Text, TEXT_LESS)
 MERGE_SORT(texts_down, Text, TEXT_MORE)
 
+// A radix sort's pass puts elements at 256 places, which are far apart if there are many. Going to
+// one after another costs more than gathering some for each first, and writing those at once
+// (docs/design/large-pages.md). This is how many bytes at once, and from how many in all.
+enum { GATHERED = 128 };
+#ifndef GATHER_FROM
+#define GATHER_FROM (1 << 21)
+#endif
+
+// Writes `GATHERED` bytes from `from` to `to`, which is a multiple of that. On x86-64 they go to
+// memory without what's there being read first, or put in the cache. `wrote_all` is for after.
+#if defined(__SSE2__) && !defined(DS_SORT_COPIES)
+static void write_whole(void *to, const void *from) {
+  for (int i = 0; i < GATHERED; i += 16) {
+    __m128i some = _mm_loadu_si128((const __m128i *)((const char *)from + i));
+    _mm_stream_si128((__m128i *)((char *)to + i), some);
+  }
+}
+static void wrote_all(void) { _mm_sfence(); }
+#else
+static void write_whole(void *to, const void *from) { memcpy(to, from, GATHERED); }
+static void wrote_all(void) {}
+#endif
+
 // `NAME(xs, n, flip, out, spare)`: the `n` elements at `xs` in the order of their `KEY(x)`s,
 // which are of the unsigned type `UINT`, put at `out`, with `spare` as room for as many. `xs`
 // is only read, unless it's `spare`. A byte that's the same in every key is passed over.
@@ -112,9 +138,38 @@ MERGE_SORT(texts_down, Text, TEXT_MORE)
         places[d] = before;                                                                    \
         before += here;                                                                        \
       }                                                                                        \
-      for (int64_t i = 0; i < n; i++) {                                                        \
-        ITEM x = from[i];                                                                      \
-        into[places[(KEY(x) >> shift) & 255]++] = x;                                           \
+      if (n < GATHER_FROM / (int64_t)sizeof(ITEM)) {                                           \
+        for (int64_t i = 0; i < n; i++) {                                                      \
+          ITEM x = from[i];                                                                    \
+          into[places[(KEY(x) >> shift) & 255]++] = x;                                         \
+        }                                                                                      \
+      } else {                                                                                 \
+        enum { WHOLE = GATHERED / sizeof(ITEM) };                                              \
+        ITEM gathered[256][WHOLE];                                                             \
+        /* Each is where it will be in a whole one in memory: the first may start part way. */ \
+        uint8_t start[256], end[256];                                                          \
+        for (int d = 0; d < 256; d++) {                                                        \
+          start[d] = end[d] = (uintptr_t)&into[places[d]] / sizeof(ITEM) % WHOLE;              \
+        }                                                                                      \
+        for (int64_t i = 0; i < n; i++) {                                                      \
+          ITEM x = from[i];                                                                    \
+          int d = (int)((KEY(x) >> shift) & 255);                                              \
+          gathered[d][end[d]++] = x;                                                           \
+          if (end[d] < WHOLE) continue;                                                        \
+          ITEM *to = &into[places[d]];                                                         \
+          if (start[d] == 0) {                                                                 \
+            write_whole(to, gathered[d]);                                                      \
+          } else {                                                                             \
+            memcpy(to, &gathered[d][start[d]], (WHOLE - start[d]) * sizeof(ITEM));             \
+          }                                                                                    \
+          places[d] += WHOLE - start[d];                                                       \
+          start[d] = end[d] = 0;                                                               \
+        }                                                                                      \
+        for (int d = 0; d < 256; d++) {                                                        \
+          size_t left = end[d] - start[d];                                                     \
+          memcpy(&into[places[d]], &gathered[d][start[d]], left * sizeof(ITEM));               \
+        }                                                                                      \
+        wrote_all();                                                                           \
       }                                                                                        \
       from = into;                                                                             \
       into = into == out ? spare : out;                                                        \

@@ -1,6 +1,6 @@
 # Large pages for large blocks, natively
 
-Status: designed, not built.
+Status: built, in `runtime.rs` and `sort.c`.
 
 A program gets memory from Linux 4 KB at a time. Each piece is given, and cleared, when it's first touched, and the
 processor has to look up where each one is. An x86-64 processor also has pages of 2 MB, and Linux gives those
@@ -9,9 +9,32 @@ to memory that a program asks them for (`madvise` with `MADV_HUGEPAGE`).
 This is about native programs asking for them, for their large blocks. Nothing changes in what a program does.
 It came from looking for what growing a map costs (see [map-layout.md](map-layout.md)).
 
-## What there is to gain
+## What it gave
 
-Programs built by `ds` as it is, with a library loaded before them that asks as designed here, for every block of
+Programs built by `ds` before and after, taking turns, best of 12:
+
+| | Before | After | |
+|---|--:|--:|--:|
+| Sort 1,000,000 `i64`s | 31 ms | 21 ms | 0.69x |
+| Sort 3,000,000 | 84 ms | 54 ms | 0.64x |
+| Sort 10,000,000 | 233 ms | 184 ms | 0.79x |
+| Add 1,000,000 `i64`s to a map | 114 ms | 91 ms | 0.80x |
+| Add 1,000,000 strings to a map | 259 ms | 238 ms | 0.92x |
+| Go through 1,000,000 pairs, 20 times | 450 ms | 342 ms | 0.76x |
+| Count, in a map of 1,000,000 | 442 ms | 359 ms | 0.81x |
+| `push` 8,600,000 onto `[]` | 30 ms | 25 ms | 0.85x |
+| Read 10,000,000 places in an array of as many | 250 ms | 234 ms | 0.94x |
+| Make an array of 10,000,000 `i64`s | 20 ms | 20 ms | 1.00x |
+| Add to a string 3,000,000 times | 142 ms | 141 ms | 0.99x |
+
+Of the benchmarks, `sort` takes 12 to 27% less, from run to run, and the others are the same. It was 12% *slower* with
+the sort as it was first designed, which is why that's changed below. Every program's object file is 1 KB larger.
+
+From here on is the design, from before it was built, but for what's said to have changed.
+
+## What there was to gain
+
+Programs built by `ds` as it was, with a library loaded before them that asks as designed here, for every block of
 4 MB or more. Best of 8, taking turns:
 
 | | 4 KB | 2 MB | |
@@ -71,17 +94,27 @@ pages for the arrays, that got slower, by 12 to 23% with only the arrays the pro
 own room too. A large page is one piece of physical memory, where small ones are scattered. The 256 places are
 evenly spaced, so it's likely that they compete for the same parts of the L2 cache, though that wasn't measured.
 
-The remedy is a known one: gather the elements for each place, and write them there 128 bytes at a time. It's
-worth having without large pages. Best of 23, with only the arrays marked:
+The remedy is a known one: gather the elements for each place, and write them there 128 bytes at a time.
 
-| | Now | Gathered | Gathered, large pages |
-|---|--:|--:|--:|
-| `sort` (the benchmark) | 63 ms | 64 ms | 67 ms |
-| 1,000,000 `i64`s | 25 ms | 22 ms | 20 ms |
-| 3,000,000 | 79 ms | 61 ms | 65 ms |
-| 10,000,000 | 232 ms | 201 ms | 207 ms |
+**That wasn't enough.** Built so, the `sort` benchmark took 71 ms, for 64 before any of this. Two things more were
+needed:
 
-64 bytes at a time was slower than 128. With 10,000 and 100,000 there was no difference.
+- **Only whole pieces are written.** What's gathered first for a place is only as much as takes it to a multiple of
+  128 bytes, so that each write after that is of two whole cache lines.
+- **They're streamed** (`movntdq`, which all x86-64 processors have): written to memory without reading what was there,
+  and without filling the cache with what isn't read again in the same pass. Elsewhere they're copied.
+
+Best of 19, with only the arrays marked:
+
+| | Before, 4 KB | Before, 2 MB | As designed, 2 MB | As built, 4 KB | As built, 2 MB |
+|---|--:|--:|--:|--:|--:|
+| `sort` (the benchmark) | 59 ms | 70 ms | 64 ms | 50 ms | 48 ms |
+| 1,000,000 `i64`s | 24 ms | 28 ms | 20 ms | 20 ms | 18 ms |
+| 3,000,000 | 80 ms | 89 ms | 60 ms | 55 ms | 50 ms |
+| 10,000,000 | 224 ms | 279 ms | 210 ms | 172 ms | 163 ms |
+
+It's for 2 MB of elements or more. For fewer, which stay in the cache, it takes longer than putting them straight in place:
+12 ns for 9, for each `i64` of 512 KB.
 
 `sort.c`'s own room isn't marked. It calls `malloc` itself, and marking it gained nothing.
 
@@ -98,14 +131,13 @@ trouble already.
   `defrag` setting says. That's why some databases advise against them. Here it's only for blocks of 4 MB or more, which
   most servers rarely make. It wasn't tried on such a machine.
 - **Programs that write to many places in turn,** as the radix sort does, may get slower. No other program tried
-  did, but a user's might. So a program should be able to turn it off: `DUCKSTRUCT_LARGE_PAGES=0`, read the first
-  time a block is that large.
+  did, but a user's might. So `DUCKSTRUCT_LARGE_PAGES=0`, as a program is run, turns it off.
 
 ## Fairness
 
 `cargo build --release` doesn't ask for large pages, so some of what's gained is Linux's doing. Rust gained from them
 too when it was made to ask: 8% on counting in a map of 1,000,000 keys, where Duckstruct gained 15%.
-`bench/README.md` should say so where it says how the two are built.
+`bench/README.md` says so where it says how the two are built.
 
 ## Considered, and not chosen
 
@@ -119,17 +151,18 @@ too when it was made to ask: 8% on counting in a map of 1,000,000 keys, where Du
 
 ## Steps
 
-1. **Gather in `sort.c`,** 128 bytes for each place. It stands alone, and has to come first.
+1. **Gather in `sort.c`,** 128 bytes for each place.
 2. **Ask for large pages** in `runtime.rs`, with the setting that turns it off.
 3. **Measure:** the benchmarks, with the README's fairness note and table, and the programs above.
 
-If any benchmark is slower after step 2 than before step 1, by more than noise, it isn't merged.
+If any benchmark was slower after step 2 than before step 1, by more than noise, it wasn't to be merged. That's what
+found that `sort` was.
 
 ## Tests
 
-- **Sorting:** `number_sort.ds` and `integer_sort.ds` have every kind of number. More sizes are needed, on both sides
-  of a whole 128 bytes for a place, and all in one place.
-- **Marking:** the IR has the call for Linux on x86-64, and hasn't for others. A program with an array and a map over
-  4 MB, both grown past it, prints the same with it on and off.
-- **That it's one mapping:** a test on Linux reads `/proc/self/smaps` for a grown block, as marking part of one would
-  only show as time. It passes over this where large pages are off.
+- **Sorting:** `sort_test.c` has `sort.c` against the C library's `qsort`, for integers of every width, few and many, all
+  different and nearly all the same, sorted into arrays that start at each place in a whole piece. It's also built to
+  gather for any number of elements, with streaming and with copies.
+- **Asking:** `tests/large_pages.rs` has a program make arrays, a string and a map over 4 MB, and reads what Linux says
+  of its memory (`/proc/<pid>/smaps`) while it waits. All of every large block has to be marked, and none with the
+  setting at 0. It fails if only part of a block is marked, or if `realloc`'s aren't.

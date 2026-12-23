@@ -8,6 +8,7 @@
 //! allocation of that size to take, which is a few loads and stores where `malloc` takes a
 //! hundred or more instructions. Bigger ones are `malloc`'s. The pool is left out under
 //! AddressSanitizer, which finds memory used after it's freed only in what `malloc` gives.
+//! For the biggest, Linux is asked for large pages (see `define_large_pages`).
 //! With the memory report on (`LlvmGenerator::with_memory_report`), they also count, and
 //! `main` ends by printing the counts to stderr:
 //!
@@ -94,6 +95,7 @@ pub(crate) fn define<'ctx>(
   builder: &Builder<'ctx>,
   report: bool,
   pooled: bool,
+  large_pages: bool,
 ) -> Result<(), String> {
   let ptr_t = context.ptr_type(AddressSpace::default());
   let i64_t = context.i64_type();
@@ -107,7 +109,7 @@ pub(crate) fn define<'ctx>(
     ptr_t.fn_type(&[ptr_t.into(), i64_t.into()], false),
   );
   let raw = if pooled {
-    define_pool(context, module, builder)?
+    define_pool(context, module, builder, large_pages)?
   } else {
     Raw {
       alloc: malloc,
@@ -283,6 +285,81 @@ const CHUNK_BYTES: u64 = 64 * 1024;
 /// tens of times as long over it (90 ns rather than 1), for each string compared in that block.
 const PAST_BYTES: u64 = 64;
 
+/// Whether large pages are asked for unless a test says otherwise: on Linux, for x86-64, where they're 2 MB. macOS has nothing
+/// to ask with, and on ARM they may be 512 MB. (`ds` compiles for what it runs on.)
+pub(crate) const LARGE_PAGES: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
+/// The smallest block they're asked for. It has a whole one in it wherever it starts, and what's
+/// given for room that's never used, up to 2 MB, is no more than half of it.
+const LARGE_FROM: u64 = 4 * 1024 * 1024;
+/// The variable that turns them off when it's `0`, as the program runs.
+const LARGE_PAGES_VAR: &str = "DUCKSTRUCT_LARGE_PAGES";
+
+/// Define `ds_large_pages(ptr mem, i64 total)`, which asks Linux for large pages (2 MB, not 4 KB)
+/// for a block of `malloc`'s, if it's to be asked: large blocks are then given in far fewer
+/// goes, and found quicker (docs/design/large-pages.md).
+///
+/// All the pages the block is in are marked, not only the parts that can be large. `realloc`
+/// moves a block's pages without copying them only while they're all marked alike.
+fn define_large_pages<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+) -> Result<FunctionValue<'ctx>, String> {
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let (i8_t, i32_t, i64_t) = (context.i8_type(), context.i32_type(), context.i64_type());
+  let ty = context
+    .void_type()
+    .fn_type(&[ptr_t.into(), i64_t.into()], false);
+  let f = module.add_function("ds_large_pages", ty, None);
+  f.set_linkage(Linkage::Private);
+  for kind in ["noinline", "cold"] {
+    let id = inkwell::attributes::Attribute::get_named_enum_kind_id(kind);
+    f.add_attribute(
+      inkwell::attributes::AttributeLoc::Function,
+      context.create_enum_attribute(id, 0),
+    );
+  }
+  let int = |n: u64| i64_t.const_int(n, false);
+  let basic = |site: inkwell::values::CallSiteValue<'ctx>| match site.try_as_basic_value() {
+    ValueKind::Basic(v) => Ok(v),
+    _ => Err("LLVM backend: a C function gave no value".to_string()),
+  };
+  let eq = inkwell::IntPredicate::EQ;
+  let [entry, given, ask, done] =
+    ["entry", "given", "ask", "done"].map(|n| context.append_basic_block(f, n));
+  builder.position_at_end(entry);
+  let name = e(builder.build_global_string_ptr(LARGE_PAGES_VAR, "large_pages_var"))?;
+  let getenv = libc(module, "getenv", ptr_t.fn_type(&[ptr_t.into()], false));
+  let set = e(builder.build_call(getenv, &[name.as_pointer_value().into()], "set"))?;
+  let set = basic(set)?.into_pointer_value();
+  let unset = e(builder.build_is_null(set, "unset"))?;
+  e(builder.build_conditional_branch(unset, ask, given))?;
+  builder.position_at_end(given);
+  let first = e(builder.build_load(i8_t, set, "first"))?.into_int_value();
+  let zero = i8_t.const_int(b'0'.into(), false);
+  let off = e(builder.build_int_compare(eq, first, zero, "off"))?;
+  e(builder.build_conditional_branch(off, done, ask))?;
+  builder.position_at_end(ask);
+  let mem = f.get_nth_param(0).expect("mem").into_pointer_value();
+  let total = f.get_nth_param(1).expect("total").into_int_value();
+  // From the start of its first small page. `madvise` takes the last one whole.
+  let start = e(builder.build_ptr_to_int(mem, i64_t, "start"))?;
+  let past = e(builder.build_and(start, int(4095), "past"))?;
+  let page = e(builder.build_int_sub(start, past, "page"))?;
+  let page = e(builder.build_int_to_ptr(page, ptr_t, "page"))?;
+  let bytes = e(builder.build_int_add(total, past, "bytes"))?;
+  let madvise_t = i32_t.fn_type(&[ptr_t.into(), i64_t.into(), i32_t.into()], false);
+  let madvise = libc(module, "madvise", madvise_t);
+  // `MADV_HUGEPAGE`. Whether it did anything makes no difference to the program.
+  let advice = i32_t.const_int(14, false);
+  let args = [page.into(), bytes.into(), advice.into()];
+  e(builder.build_call(madvise, &args, ""))?;
+  e(builder.build_unconditional_branch(done))?;
+  builder.position_at_end(done);
+  e(builder.build_return(None))?;
+  Ok(f)
+}
+
 /// Define the pool: `ds_pool_alloc(i64 size) -> ptr`, `ds_pool_free(ptr)` (not null) and
 /// `ds_pool_realloc(ptr, i64 old_size, i64 new_size) -> ptr`.
 ///
@@ -300,6 +377,7 @@ fn define_pool<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
   builder: &Builder<'ctx>,
+  large_pages: bool,
 ) -> Result<Raw<'ctx>, String> {
   let ptr_t = context.ptr_type(AddressSpace::default());
   let i64_t = context.i64_type();
@@ -342,6 +420,25 @@ fn define_pool<'ctx>(
       ValueKind::Basic(v) => Ok(v.into_pointer_value()),
       _ => Err(format!("{} gave no value", name)),
     }
+  };
+  let large_pages = match large_pages {
+    true => Some(define_large_pages(context, module, builder)?),
+    false => None,
+  };
+  // Asks for large pages for `mem`, of `total` bytes, if it's one to. Goes on in a new block.
+  let ask_large = |f, mem: inkwell::values::PointerValue<'ctx>, total: IntValue<'ctx>| {
+    let Some(ask) = large_pages else {
+      return Ok::<_, String>(());
+    };
+    let [huge, on] = ["huge", "on"].map(|n| context.append_basic_block(f, n));
+    let uge = inkwell::IntPredicate::UGE;
+    let is_huge = e(builder.build_int_compare(uge, total, int(LARGE_FROM), "is_huge"))?;
+    e(builder.build_conditional_branch(is_huge, huge, on))?;
+    builder.position_at_end(huge);
+    e(builder.build_call(ask, &[mem.into(), total.into()], ""))?;
+    e(builder.build_unconditional_branch(on))?;
+    builder.position_at_end(on);
+    Ok(())
   };
   let list_of = |class| -> Result<inkwell::values::PointerValue<'ctx>, String> {
     unsafe { e(builder.build_gep(lists_t, here(lists)?, &[int(0), class], "list")) }
@@ -427,6 +524,7 @@ fn define_pool<'ctx>(
   builder.position_at_end(large);
   let total = e(builder.build_int_add(size, int(GRAIN), "total"))?;
   let mem = call(malloc, &[total.into()], "mem")?;
+  ask_large(alloc, mem, total)?;
   let tag = at(mem, int(GRAIN - 8))?;
   e(builder.build_store(tag, int(0)))?;
   let block = at(mem, int(GRAIN))?;
@@ -495,6 +593,7 @@ fn define_pool<'ctx>(
   let start = at(block, i64_t.const_int((-(GRAIN as i64)) as u64, true))?;
   let total = e(builder.build_int_add(new_size, int(GRAIN), "total"))?;
   let mem = call(realloc, &[start.into(), total.into()], "mem")?;
+  ask_large(realloc_fn, mem, total)?;
   let to = at(mem, int(GRAIN))?;
   e(builder.build_return(Some(&to)))?;
 

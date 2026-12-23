@@ -136,6 +136,12 @@ A freed block goes on a list of free blocks of its size, and the next allocation
 size takes it back, in a few loads and stores. A program that makes and frees many small
 strings, such as one that splits text into words, spends far less time allocating.
 
+## Large blocks
+
+On Linux, on x86-64, a program asks for pages of 2 MB rather than 4 KB for each block of 4 MB or
+more, such as a long array or a large map. They're quicker to get and to read from, and a block may
+take up to 2 MB more than it uses. Run a program with `DUCKSTRUCT_LARGE_PAGES=0` to turn that off.
+
 ## What isn't done
 
 Perceus can also reuse the memory of a value being freed for a new value of the same
