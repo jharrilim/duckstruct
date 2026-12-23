@@ -887,6 +887,44 @@ fn llvm_loops_left_partway_free_what_they_made() {
   assert_eq!(run_program(source), "no 3\nok 0 ok 1 ok 2\n");
 }
 
+/// A short loop is as quick wherever it lands: it starts a cache line (see `align_loops`).
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn llvm_innermost_loops_start_a_cache_line() {
+  use inkwell::targets::FileType;
+  let assembly = |level| {
+    let context = inkwell::context::Context::create();
+    let ir = "define double @total(ptr %from, i64 %n) {
+        start:
+          br label %round
+        round:
+          %i = phi i64 [ 0, %start ], [ %next, %round ]
+          %sum = phi double [ 0.0, %start ], [ %more, %round ]
+          %place = getelementptr double, ptr %from, i64 %i
+          %x = load double, ptr %place
+          %more = fadd double %sum, %x
+          %next = add i64 %i, 1
+          %last = icmp eq i64 %next, %n
+          br i1 %last, label %end, label %round
+        end:
+          ret double %more
+        }";
+    let buffer =
+      inkwell::memory_buffer::MemoryBuffer::create_from_memory_range_copy(ir.as_bytes(), "loop");
+    let module = context.create_module_from_ir(buffer).expect("parse IR");
+    let machine = super::module::host_target_machine(level).expect("target machine");
+    let made = machine
+      .write_to_memory_buffer(&module, FileType::Assembly)
+      .expect("assembly");
+    String::from_utf8_lossy(made.as_slice()).into_owned()
+  };
+  let optimized = assembly(crate::OptLevel::Full);
+  assert_eq!(optimized.matches(".p2align\t6").count(), 1, "{}", optimized);
+  // Not worth the room in a program built to be debugged.
+  let plain = assembly(crate::OptLevel::None);
+  assert!(!plain.contains(".p2align\t6"), "{}", plain);
+}
+
 #[test]
 fn llvm_address_sanitizer_instruments_objects() {
   // The memory tests rely on it: without instrumentation, a use after free goes unnoticed.

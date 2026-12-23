@@ -19,6 +19,36 @@ use inkwell::OptimizationLevel;
 use super::LlvmGenerator;
 use crate::OptLevel;
 
+/// Has LLVM start each innermost loop at a multiple of 64 bytes, a cache line, where it makes
+/// optimized code for x86-64. It starts them at multiples of 16 otherwise, so a short loop may
+/// be in one line or across two, by what's before it, and take 5 to 10% longer for it. Outer
+/// loops go round less, and aligning them too gives nothing more.
+///
+/// The setting is LLVM's own, and for all it does in this process. There's none for one target
+/// machine in its C interface. LLVM ends the process if it doesn't know the setting, so tests
+/// say so if a later version drops it.
+fn align_loops() {
+  #[cfg(target_arch = "x86_64")]
+  {
+    static SET: std::sync::Once = std::sync::Once::new();
+    SET.call_once(|| {
+      let arguments = [
+        c"ds".as_ptr(),
+        c"-x86-experimental-pref-innermost-loop-alignment=6".as_ptr(),
+      ];
+      // SAFETY: the arguments are C strings that live as long as the process, and as many as
+      // it's told. It's done once, before this function's first caller makes any code.
+      unsafe {
+        inkwell::llvm_sys::support::LLVMParseCommandLineOptions(
+          arguments.len() as i32,
+          arguments.as_ptr(),
+          std::ptr::null(),
+        )
+      }
+    });
+  }
+}
+
 /// A target machine for the host's system and architecture, which both optimization and
 /// object emission use. It's for any processor of that architecture, not this one with
 /// its extensions: programs are copied to other machines (a container built here and run
@@ -32,6 +62,7 @@ use crate::OptLevel;
 pub(crate) fn host_target_machine(level: OptLevel) -> Result<TargetMachine, String> {
   Target::initialize_native(&InitializationConfig::default())
     .map_err(|e| format!("Failed to initialize native target: {}", e))?;
+  align_loops();
 
   let triple = TargetMachine::get_default_triple();
   let target =

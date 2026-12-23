@@ -88,6 +88,10 @@ What's there already, so look here first:
 | `wide.rs` | Copies loops for processors with AVX2 and AVX-512 | `wide-loops.md` |
 | `ownership.rs` | Counts references, and leaves out those it can | `memory-management.md` |
 
+In `module.rs`, `align_loops` starts innermost loops at a cache line. Code moves whenever anything before it
+does, so for a few percent either way, compare the loop at the same place in both programs before believing it:
+`.p2align 6` and then `.nops N` ahead of its label in the assembly.
+
 The order they run in is `lower` in `llvm/mod.rs`, and it matters. For anything bigger than a small fix,
 write a design in `docs/design/` first, with the measurements from step 3.
 
