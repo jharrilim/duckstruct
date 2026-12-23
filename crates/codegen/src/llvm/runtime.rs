@@ -277,6 +277,11 @@ const SMALL_LIMIT: u64 = 1024;
 const GRAIN: u64 = 16;
 /// The bytes the pool takes from `malloc` at a time, to cut blocks from.
 const CHUNK_BYTES: u64 = 64 * 1024;
+/// How far past the last block cut the chunk is always written to: the most a C library reads
+/// at once (a 64-byte vector). `memcmp` and the like read past what they're given, with a mask
+/// for what they mustn't. Where that's a page nothing has been written to yet, processors take
+/// tens of times as long over it (90 ns rather than 1), for each string compared in that block.
+const PAST_BYTES: u64 = 64;
 
 /// Define the pool: `ds_pool_alloc(i64 size) -> ptr`, `ds_pool_free(ptr)` (not null) and
 /// `ds_pool_realloc(ptr, i64 old_size, i64 new_size) -> ptr`.
@@ -365,7 +370,8 @@ fn define_pool<'ctx>(
   let end_n = e(builder.build_ptr_to_int(end, i64_t, "end_n"))?;
   let left = e(builder.build_int_sub(end_n, next_n, "left"))?;
   // A null chunk has nothing left (`end - next` is 0).
-  let fits = e(builder.build_int_compare(inkwell::IntPredicate::UGE, left, slot, "fits"))?;
+  let wanted = e(builder.build_int_add(slot, int(PAST_BYTES), "wanted"))?;
+  let fits = e(builder.build_int_compare(inkwell::IntPredicate::UGE, left, wanted, "fits"))?;
   e(builder.build_conditional_branch(fits, take, fresh))?;
   builder.position_at_end(fresh);
   let chunk = call(malloc, &[int(CHUNK_BYTES).into()], "chunk")?;
@@ -378,6 +384,8 @@ fn define_pool<'ctx>(
   let from = from.as_basic_value().into_pointer_value();
   let after = at(from, slot)?;
   e(builder.build_store(next_at, after))?;
+  let past = at(after, int(PAST_BYTES - 1))?;
+  e(builder.build_store(past, i8_t.const_zero()))?;
   let tag = at(from, int(GRAIN - 8))?;
   e(builder.build_store(tag, class))?;
   let block = at(from, int(GRAIN))?;

@@ -1,0 +1,103 @@
+// Loops over the pieces of a string, which a release build cuts as it comes to them
+// (`mir/split.rs`): the same pieces, in the same order.
+struct Input { text: string, none: string, count: number }
+// (Not known while compiling.)
+let input = Input::decode("{\"text\": \"a,,bc,d é,\", \"none\": \"\", \"count\": 2}")?
+
+f shown(text: string): string = for p in text.split(",") |""| |acc| acc + "[" + p + "]"
+print(shown(input.text))
+print(shown(input.none))
+print(shown(","))
+print(shown("whole" + input.none))
+
+// More than a byte, and one that overlaps itself.
+f long(text: string): string = for p in text.split("ab") |""| |acc| acc + "[" + p + "]"
+print(long("ab1abab2a" + input.none))
+f twos(text: string): string = for p in text.split("::") |""| |acc| acc + "[" + p + "]"
+print(twos("a:::b::::c:" + input.none))
+f accents(text: string): string = for p in text.split("é") |""| |acc| acc + "[" + p + "]"
+print(accents(input.text))
+
+// The characters.
+f letters(text: string): string = for p in text.split("") |""| |acc| acc + "[" + p + "]"
+print(letters("aé" + input.none))
+
+// What it's cut at isn't known.
+f by(text: string, sep: string): string = for p in text.split(sep) |""| |acc| acc + "[" + p + "]"
+print(by(input.text, "c"))
+print(by(input.text, input.none))
+
+// With the index, and with how many there are.
+f numbered(text: string): string = for p in text.split(",") |""| |acc, i| acc + i + p
+print(numbered(input.text))
+f counted(text: string): string {
+  let ps = text.split(",")
+  for p in ps |"" + ps.length()| |acc| acc + p.length()
+}
+print(counted(input.text))
+
+// An array of something made from each, and of some.
+f trimmed(text: string): [string] = for p in text.split(",") { p.trim() + "." }
+print(trimmed(input.text).join("|"))
+f lengths(text: string): [i32] = for p in text.split(",") { p.length() }
+print(lengths(input.text))
+
+// The string cut is what's added to.
+f grown(text: string): string = for p in text.split(",") |text| |acc| acc + p
+print(grown(input.text + "!"))
+
+// More than one loop, a loop in a loop, and one that's run again for the same pieces.
+f twice(text: string): string {
+  let ps = text.split(",")
+  let first = for p in ps |""| |acc| acc + p
+  for p in ps |first| |acc| acc + "/" + p
+}
+print(twice(input.text))
+f table(text: string): string = for row in text.split(";") |""| |acc| {
+  for cell in row.split(",") |acc + "\n"| |line| line + "<" + cell + ">"
+}
+print(table("1,2;3;;4,5," + input.none))
+f again(text: string, n: number): string {
+  let ps = text.split(",")
+  for i in 0..n |""| |acc| {
+    for p in ps |acc + i| |line| line + p
+  }
+}
+print(again(input.text, input.count))
+
+// One of them read by itself too.
+f second(text: string): string {
+  let ps = text.split(",")
+  for p in ps |ps[2]| |acc| acc + "+" + p
+}
+print(second(input.text))
+
+// Kept, after the string is gone.
+f kept(n: number): [string] {
+  let text = "x" + n + ";y" + n
+  for p in text.split(";") { p }
+}
+print(kept(input.count))
+
+// Stopping on the way.
+f until(text: string, stop: string): string =
+  for p in text.split(",") |""| |acc| if p == stop { break } else { acc + p + "." }
+print(until(input.text, "bc"))
+print(until(input.text, "none"))
+f sum(text: string) {
+  let total = for p in text.split(",") |0.0| |acc| acc + p.to_number()?
+  Option::Some { value: "" + total }
+}
+for text in ["1,2,3" + input.none, "1,two,3" + input.none] {
+  match sum(text) { Option::Some { value } => print(value), Option::None => print("not numbers") }
+}
+
+// Names at the top level: used once, by a function too, and more than once.
+let once = input.text.split(",")
+print(for p in once |""| |acc| acc + p + "-")
+let shared = input.text.split(",")
+f count(): number = shared.length()
+print(for p in shared |"" + count()| |acc| acc + p)
+let more = input.text.split(",")
+print(for p in more |""| |acc| acc + p)
+print(for p in more |"" + more.length()| |acc| acc + p)

@@ -1,0 +1,32 @@
+[a][][bc][d é][]
+[]
+[][]
+[whole]
+[][1][][2a]
+[a][:b][][c:]
+[a,,bc,d ][,]
+[a][é]
+[a,,b][,d é,]
+[a][,][,][b][c][,][d][ ][é][,]
+0a12bc3d é4
+510230
+a.|.|bc.|d é.|.
+[1, 0, 2, 3, 0]
+a,,bc,d é,!abcd é!
+abcd é/a//bc/d é/
+
+<1><2>
+<3>
+<>
+<4><5><>
+0abcd é1abcd é
+bc+a++bc+d é+
+["x2", "y2"]
+a..
+a..bc.d é..
+Option::Some { value: "6" }
+not numbers
+a--bc-d é--
+5abcd é
+abcd é
+5abcd é

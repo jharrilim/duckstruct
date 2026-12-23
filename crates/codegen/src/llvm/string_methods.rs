@@ -14,7 +14,7 @@ use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue, ValueKind};
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
-use super::mir::MessagePart;
+use super::mir::{MessagePart, SplitOp};
 use super::names::{short, stable_hash};
 use super::rc::Rc;
 use super::runtime::ALLOC_RC;
@@ -596,31 +596,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         e(b.build_return(Some(&arr)))?;
         b.position_at_end(by_sep);
         // First count the separators, then cut the pieces between them.
-        let pieces = {
-          let entry = b.get_insert_block().unwrap();
-          let [head, step, done] = rc.blocks(f, ["count", "count_step", "count_done"]);
-          e(b.build_unconditional_branch(head))?;
-          b.position_at_end(head);
-          let cur = e(b.build_phi(rc.ptr_t(), "cur"))?;
-          let n = e(b.build_phi(i64_t, "n"))?;
-          cur.add_incoming(&[(&s, entry)]);
-          n.add_incoming(&[(&i64_t.const_int(1, false), entry)]);
-          let at = rc.str_find(b, s, cur.as_basic_value().into_pointer_value(), sep)?;
-          let found = e(b.build_is_not_null(at, "found"))?;
-          e(b.build_conditional_branch(found, step, done))?;
-          b.position_at_end(step);
-          let after = rc.byte_ptr(b, at, lsep)?;
-          let more = e(b.build_int_add(
-            n.as_basic_value().into_int_value(),
-            i64_t.const_int(1, false),
-            "more",
-          ))?;
-          cur.add_incoming(&[(&after, step)]);
-          n.add_incoming(&[(&more, step)]);
-          e(b.build_unconditional_branch(head))?;
-          b.position_at_end(done);
-          n.as_basic_value().into_int_value()
-        };
+        let pieces = rc.call_int(b, rc.pieces()?, &[s.into(), sep.into()])?;
         let data = rc.new_array(b, pieces)?;
         let end = {
           let len = rc.byte_len(b, s)?;
@@ -1851,6 +1827,94 @@ impl<'ctx> Rc<'_, 'ctx> {
         e(b.build_return(Some(&out))).map(|_| ())
       },
     )
+  }
+
+  /// `ds_str_pieces(s, sep) -> i64`: how many pieces `s.split(sep)` has, for a `sep` that
+  /// isn't empty.
+  fn pieces(&self) -> Result<FunctionValue<'ctx>, String> {
+    let (ptr, i64_t) = (self.ptr_t(), self.context.i64_type());
+    self.str_fn(
+      "ds_str_pieces",
+      i64_t.into(),
+      &[ptr.into(), ptr.into()],
+      |rc, b, f| {
+        let (s, sep) = (param_ptr(f, 0), param_ptr(f, 1));
+        let lsep = rc.byte_len(b, sep)?;
+        let one = i64_t.const_int(1, false);
+        let entry = b.get_insert_block().unwrap();
+        let [head, step, done] = rc.blocks(f, ["count", "count_step", "count_done"]);
+        e(b.build_unconditional_branch(head))?;
+        b.position_at_end(head);
+        let cur = e(b.build_phi(rc.ptr_t(), "cur"))?;
+        let n = e(b.build_phi(i64_t, "n"))?;
+        cur.add_incoming(&[(&s, entry)]);
+        n.add_incoming(&[(&one, entry)]);
+        let nv = n.as_basic_value().into_int_value();
+        let at = rc.str_find(b, s, cur.as_basic_value().into_pointer_value(), sep)?;
+        let found = e(b.build_is_not_null(at, "found"))?;
+        e(b.build_conditional_branch(found, step, done))?;
+        b.position_at_end(step);
+        let after = rc.byte_ptr(b, at, lsep)?;
+        let more = e(b.build_int_add(nv, one, "more"))?;
+        cur.add_incoming(&[(&after, step)]);
+        n.add_incoming(&[(&more, step)]);
+        e(b.build_unconditional_branch(head))?;
+        b.position_at_end(done);
+        e(b.build_return(Some(&nv))).map(|_| ())
+      },
+    )
+  }
+
+  /// One step of cutting a string as a loop comes to its pieces.
+  pub(crate) fn split_step(
+    &self,
+    b: &Builder<'ctx>,
+    op: SplitOp,
+    args: &[BasicValueEnum<'ctx>],
+  ) -> Result<BasicValueEnum<'ctx>, String> {
+    let i64_t = self.context.i64_type();
+    let s = args[0].into_pointer_value();
+    Ok(match op {
+      SplitOp::Count => self
+        .call_int(b, self.pieces()?, &[args[0].into(), args[1].into()])?
+        .into(),
+      SplitOp::End(byte) => {
+        let from = args[2].into_int_value();
+        let len = self.byte_len(b, s)?;
+        let start = self.byte_ptr(b, s, from)?;
+        let at = match byte {
+          Some(byte) => {
+            let (ptr, i32_t) = (self.ptr_t(), self.context.i32_type());
+            let ty = ptr.fn_type(&[ptr.into(), i32_t.into(), i64_t.into()], false);
+            let left = e(b.build_int_sub(len, from, "left"))?;
+            let byte = i32_t.const_int(byte.into(), false);
+            let memchr = self.libc("memchr", ty);
+            self.call_ptr(b, memchr, &[start.into(), byte.into(), left.into()])?
+          }
+          None => self.str_find(b, s, start, args[1].into_pointer_value())?,
+        };
+        let last = e(b.build_is_null(at, "last"))?;
+        let found = self.distance(b, s, at)?;
+        e(b.build_select(last, len, found, "end"))?
+      }
+      SplitOp::Piece => {
+        let (from, end) = (args[1].into_int_value(), args[2].into_int_value());
+        let bytes = e(b.build_int_sub(end, from, "bytes"))?;
+        let start = self.byte_ptr(b, s, from)?;
+        self
+          .call_ptr(b, self.str_from()?, &[start.into(), bytes.into()])?
+          .into()
+      }
+      SplitOp::Next => {
+        let end = args[2].into_int_value();
+        // (What it's cut at takes at least a byte, so what's found ends before the string does.)
+        let len = self.byte_len(b, s)?;
+        let last = e(b.build_int_compare(IntPredicate::EQ, end, len, "last"))?;
+        let by = self.byte_len(b, args[1].into_pointer_value())?;
+        let after = e(b.build_int_add(end, by, "after"))?;
+        e(b.build_select(last, i64_t.const_all_ones(), after, "next"))?
+      }
+    })
   }
 
   /// `ds_str_count(p, n) -> i64`: how many characters start in the first `n` bytes at `p`.

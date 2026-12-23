@@ -14,6 +14,7 @@ mod ownership;
 mod print;
 mod ranges;
 mod recursion;
+mod split;
 mod verify;
 
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub(crate) use lookups::share_lookups;
 pub(crate) use lower::lower_program;
 pub(crate) use ownership::insert_rc_program;
 pub(crate) use recursion::loop_recursion;
+pub(crate) use split::stream_splits;
 #[cfg(test)]
 pub(crate) use verify::verify;
 pub(crate) use verify::verify_program;
@@ -1022,6 +1024,22 @@ pub(crate) enum CmpOp {
   Ge,
 }
 
+/// The steps of cutting a string at another that isn't empty, one piece at a time (see
+/// [`stream_splits`]). Where a piece starts and ends are in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SplitOp {
+  /// `(text, by)`: how many pieces there are.
+  Count,
+  /// `(text, by, from)`: where the piece that starts at `from` ends, which is the string's end
+  /// for the last. With what it's cut at, if that's one byte.
+  End(Option<u8>),
+  /// `(text, from, end)`: the piece, as a new string.
+  Piece,
+  /// `(text, by, end)`: where the piece after the one that ends at `end` starts, or -1 if
+  /// there's none.
+  Next,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Op {
   /// Debug info only: the source name `.0` is `.1` from here on, for debuggers to show. It
@@ -1064,6 +1082,8 @@ pub(crate) enum Op {
   Concat(Var, Var),
   /// A number as a new string, written as JavaScript writes it (`"count: " + 3`).
   NumberToString(Var),
+  /// A step of cutting a string as a loop comes to its pieces.
+  Split(SplitOp, Vec<Var>),
   /// A string's built-in method (`llvm::string_methods`): the string, then its arguments.
   StrMethod {
     method: crate::llvm::string_methods::StrMethod,
@@ -1449,6 +1469,7 @@ impl Op {
       | Op::BytesMethod { args, .. }
       | Op::NumberIntrinsic(_, args)
       | Op::Net(_, args)
+      | Op::Split(_, args)
       | Op::Map(_, args)
       | Op::Channel(_, args)
       | Op::Thread(_, args)
