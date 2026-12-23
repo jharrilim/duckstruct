@@ -204,9 +204,8 @@ removing, listing, clearing and comparing maps.
   is there because servers put what strangers send in maps (see [map.md](map.md#llvm)), and it's
   the default in Rust too. The compiler can't tell which keys come from outside, so it isn't one
   to choose for a program quietly.
-- **Another kind of table,** such as the one Rust's `HashMap` has. Not measured. Entries in the
-  order they were added are part of what a map is, so a lookup reads both a slot and an entry
-  whichever table it is.
+- **Another kind of table,** such as the one Rust's `HashMap` has. Not measured then: see
+  [map-layout.md](map-layout.md), which keeps the order beside such a table.
 - **An `entry` method.** `update` is that already, and step 2 makes `get_or` and `set` as quick.
 
 ## Steps
