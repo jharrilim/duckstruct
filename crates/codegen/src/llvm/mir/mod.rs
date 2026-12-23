@@ -7,9 +7,11 @@
 //! a loop header) take their incoming values as block parameters rather than phi nodes.
 
 mod builder;
+mod effects;
 mod emit;
 mod lookups;
 mod lower;
+mod merge;
 mod ownership;
 mod print;
 mod ranges;
@@ -24,6 +26,7 @@ pub(crate) use builder::FunctionBuilder;
 pub(crate) use emit::build_module;
 pub(crate) use lookups::share_lookups;
 pub(crate) use lower::lower_program;
+pub(crate) use merge::merge_loops;
 pub(crate) use ownership::insert_rc_program;
 pub(crate) use recursion::loop_recursion;
 pub(crate) use split::stream_splits;
@@ -1380,10 +1383,10 @@ pub(crate) enum Terminator {
   Unset,
 }
 
-impl Op {
-  /// The variables this operation reads, in order.
-  pub(crate) fn operands(&self) -> Vec<Var> {
-    match self {
+/// The variables an operation reads, in order, each as `$var` has it.
+macro_rules! operands_of {
+  ($op:expr, $iter:ident, $var:ident) => {
+    match $op {
       Op::Number(_)
       | Op::ForeignSlot(_)
       | Op::CMemory { .. }
@@ -1437,7 +1440,7 @@ impl Op {
       | Op::HandOver(v)
       | Op::ReleaseHandle(v, _)
       | Op::IsNull(v)
-      | Op::FileErrorKind { path: v, .. } => vec![*v],
+      | Op::FileErrorKind { path: v, .. } => vec![$var!(v)],
       Op::Arith(_, a, b)
       | Op::ArithOk(_, a, b)
       | Op::Compare(_, a, b)
@@ -1458,12 +1461,12 @@ impl Op {
       | Op::ByteAt(a, b)
       | Op::ArrayOrder(a, b)
       | Op::ArraySorted(a, b)
-      | Op::ArrayPush(a, b) => vec![*a, *b],
-      Op::Within { ms, task } => vec![*ms, *task],
-      Op::RaceAdd { race, task, index } => vec![*race, *task, *index],
-      Op::ArrayInit(xs, i, v) => vec![*xs, *i, *v],
-      Op::ArrayRest(a, from, trailing) => vec![*a, *from, *trailing],
-      Op::Write { value, fd, line } => vec![*value, *fd, *line],
+      | Op::ArrayPush(a, b) => vec![$var!(a), $var!(b)],
+      Op::Within { ms, task } => vec![$var!(ms), $var!(task)],
+      Op::RaceAdd { race, task, index } => vec![$var!(race), $var!(task), $var!(index)],
+      Op::ArrayInit(xs, i, v) => vec![$var!(xs), $var!(i), $var!(v)],
+      Op::ArrayRest(a, from, trailing) => vec![$var!(a), $var!(from), $var!(trailing)],
+      Op::Write { value, fd, line } => vec![$var!(value), $var!(fd), $var!(line)],
       Op::Call { args, .. }
       | Op::StrMethod { args, .. }
       | Op::BytesMethod { args, .. }
@@ -1475,15 +1478,39 @@ impl Op {
       | Op::Thread(_, args)
       | Op::Sqlite(_, args)
       | Op::Crypto(_, args)
-      | Op::Compress(_, args) => args.clone(),
-      Op::Foreign { args, .. } => args.iter().map(|(v, _, _)| *v).collect(),
-      Op::ForeignThrough { address, args, .. } => std::iter::once(*address)
-        .chain(args.iter().map(|(v, _, _)| *v))
+      | Op::Compress(_, args) => args.$iter().map(|v| $var!(v)).collect(),
+      Op::Foreign { args, .. } => args.$iter().map(|(v, _, _)| $var!(v)).collect(),
+      Op::ForeignThrough { address, args, .. } => std::iter::once($var!(address))
+        .chain(args.$iter().map(|(v, _, _)| $var!(v)))
         .collect(),
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }
-      | Op::MakeArray { elems: vs, .. } => vs.clone(),
+      | Op::MakeArray { elems: vs, .. } => vs.$iter().map(|v| $var!(v)).collect(),
     }
+  };
+}
+
+macro_rules! value {
+  ($var:expr) => {
+    *$var
+  };
+}
+
+macro_rules! place {
+  ($var:expr) => {
+    $var
+  };
+}
+
+impl Op {
+  /// The variables this operation reads, in order.
+  pub(crate) fn operands(&self) -> Vec<Var> {
+    operands_of!(self, iter, value)
+  }
+
+  /// [`Op::operands`], to change.
+  pub(crate) fn operands_mut(&mut self) -> Vec<&mut Var> {
+    operands_of!(self, iter_mut, place)
   }
 }
 
@@ -1507,6 +1534,30 @@ impl Terminator {
       } => std::iter::once(*cond)
         .chain(then.args.iter().copied())
         .chain(otherwise.args.iter().copied())
+        .collect(),
+      Terminator::Cancelled | Terminator::Abort | Terminator::Unset => Vec::new(),
+    }
+  }
+
+  /// [`Terminator::operands`], to change.
+  pub(crate) fn operands_mut(&mut self) -> Vec<&mut Var> {
+    match self {
+      Terminator::Ret(v) | Terminator::Fail(v, _) | Terminator::Exit(v) => vec![v],
+      Terminator::FailWith { parts, .. } => parts
+        .iter_mut()
+        .filter_map(|p| match p {
+          MessagePart::Number(v) => Some(v),
+          MessagePart::Text(_) => None,
+        })
+        .collect(),
+      Terminator::Jump(t) => t.args.iter_mut().collect(),
+      Terminator::Branch {
+        cond,
+        then,
+        otherwise,
+      } => std::iter::once(cond)
+        .chain(&mut then.args)
+        .chain(&mut otherwise.args)
         .collect(),
       Terminator::Cancelled | Terminator::Abort | Terminator::Unset => Vec::new(),
     }

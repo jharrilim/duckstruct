@@ -1,0 +1,34 @@
+// A thermometer's readings, corrected, chosen and converted, a loop for each step.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+struct Made { seed: i64, readings: [i32] }
+
+// Tenths of a degree, a few of them impossible.
+let made = for _ in 0..size() |Made { seed: 42, readings: [] }| |m| {
+  let next = (m.seed * 1103515245 + 12345) % 2147483648
+  Made { seed: next, readings: m.readings.push((next / 65536 % 1200) as i32 - 500) }
+}
+
+struct Sums { degrees: f64, days: i32 }
+
+f add_up(readings: [i32], correction: i32): Sums {
+  let corrected = for r in readings { r + correction }
+  let possible = for r in corrected where r > -400 && r < 600 { r }
+  let fahrenheit = for r in possible { r as f64 * 0.18 + 32.0 }
+  let degrees = for d in fahrenheit |0.0| |sum| sum + d
+  Sums { degrees: degrees, days: possible.length() }
+}
+
+let sums = for correction in 0..100 |Sums { degrees: 0.0, days: 0 }| |all| {
+  let one = add_up(made.readings, correction)
+  Sums { degrees: all.degrees + one.degrees, days: all.days + one.days }
+}
+
+print(sums.days)
+print(sums.degrees)

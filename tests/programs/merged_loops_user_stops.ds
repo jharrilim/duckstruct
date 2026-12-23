@@ -1,0 +1,9 @@
+// The second loop stops partway, and the first does nothing that shows.
+struct Input { ns: [i32] }
+let input = Input::decode("{\"ns\": [5, 2000000000, 7]}")?
+
+f sum(ns: [i32]): i32 {
+  let halves = for n in ns { n / 2 }
+  for h in halves |0| |sum| { print("at " + h); sum + h * 3 }
+}
+print(sum(input.ns))

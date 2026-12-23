@@ -1,0 +1,105 @@
+// Loops that make an array for another to read, which a release build runs as one
+// (`mir/merge.rs`): the same is printed, in the same order.
+struct Input { xs: [f64], ns: [i32], none: [i32], count: i32 }
+// (Not known while compiling.)
+let input = Input::decode("{\"xs\": [1.5, 2.5, 4], \"ns\": [3, 8, 5], \"none\": [], \"count\": 3}")?
+
+f total(xs: [f64], by: f64): f64 {
+  let scaled = for x in xs { x * by }
+  let moved = for x in scaled { x + 1.0 }
+  for x in moved |0.0| |sum| sum + x
+}
+print(total(input.xs, 2.0))
+print(total([], input.xs[0]))
+
+f mean(xs: [f64]): f64 {
+  let halves = for x in xs { x / 2.0 }
+  let sum = for x in halves |0.0| |sum| sum + x
+  sum / halves.length() as f64
+}
+print(mean(input.xs))
+
+// What each element is depends on a branch, and on a loop of its own.
+f mixed(ns: [i32]): string {
+  let ys = for n in ns { if n > 4 { for i in 0..n |""| |t| t + i % 3 } else { "few" } }
+  for y in ys |""| |all| all + "[" + y + "]"
+}
+print(mixed(input.ns))
+print(mixed(input.none))
+
+// One prints, and the other doesn't.
+f says(n: i32): i32 { print("made " + n); n }
+f most(ns: [i32]): i32 {
+  let ys = for n in ns { says(n) }
+  for y in ys |0| |most| if y > most { y } else { most }
+}
+print(most(input.ns))
+f shows(ns: [i32]) {
+  let ys = for n in ns { "n" + n }
+  print("between")
+  for y in ys { print(y) }
+}
+shows(input.ns)
+
+// Both do: everything's made first.
+f both(ns: [i32]) {
+  let ys = for n in ns { says(n) }
+  for y in ys { print("read " + y) }
+}
+both(input.ns)
+
+// Left early, by one that nothing shows of, and one that says what it makes.
+f first(ns: [i32]): i32 {
+  let ys = for n in ns { n / 2 }
+  for y in ys |0| |last| if y > 3 { break y } else { last }
+}
+print(first(input.ns))
+f first_said(ns: [i32]): i32 {
+  let ys = for n in ns { says(n) }
+  for y in ys |0| |last| if y > 3 { break y } else { last }
+}
+print(first_said(input.ns))
+
+// Ranges, one with nothing in it.
+f squares(from: i32, to: i32): f64 {
+  let ys = for i in from..to { i as f64 }
+  for y in ys |0.0| |sum| sum + y * y
+}
+print(squares(0, input.count))
+print(squares(input.count, 1))
+print(squares(-2, input.count))
+
+// The array is read again, and by a loop inside another.
+f twice(xs: [f64]): f64 {
+  let ys = for x in xs { x + 0.5 }
+  let sum = for y in ys |0.0| |sum| sum + y
+  for y in ys |sum| |sum| sum * y
+}
+print(twice(input.xs))
+f again(xs: [f64]): f64 {
+  let ys = for x in xs { x + 0.5 }
+  for x in xs |0.0| |all| for y in ys |all| |sum| sum + x * y
+}
+print(again(input.xs))
+// And both inside one, so it's another array each time.
+f inside(xs: [f64]): f64 =
+  for x in xs |0.0| |all| {
+    let ys = for y in xs { y * x }
+    for y in ys |all| |sum| sum + y
+  }
+print(inside(input.xs))
+
+// Pieces of a string, which aren't kept either.
+f lengths(text: string): i32 {
+  let ys = for word in text.split(" ") { word + "!" }
+  for y in ys |0| |sum| sum + y.length()
+}
+print(lengths("a bc d" + input.count))
+
+// At the top level.
+let named = for n in input.ns { "item " + n }
+let start = input.count
+for name in named { print(name) }
+let doubled = for x in input.xs { x * 2.0 }
+print(for x in doubled |0.0| |sum| sum + x)
+print(start)

@@ -1,0 +1,10 @@
+// The first loop overflows at its last element, before the second has printed anything.
+struct Input { ns: [i32] }
+let input = Input::decode("{\"ns\": [1, 2, 2000000000]}")?
+
+f shows(ns: [i32]) {
+  let doubled = for n in ns { n * 2 }
+  for d in doubled { print(d) }
+}
+print("start")
+shows(input.ns)

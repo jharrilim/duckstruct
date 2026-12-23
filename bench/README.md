@@ -30,6 +30,7 @@ Each benchmark is `duckstruct/<name>.ds` and `rust/src/bin/<name>.rs`:
 | `map_text` | The same, with string keys |
 | `map_update` | The same, with number keys and `update` |
 | `words` | Building and splitting strings, and a map with string keys |
+| `pipeline` | Going through an array in steps, a loop for each |
 | `binary_trees` | Many small allocations |
 
 The Rust columns:
@@ -61,37 +62,40 @@ keys were added in, and Duckstruct's does.
 
 ## Results
 
-Measured on 2026-12-22 at `c66beec`, with rustc 1.97.0 (LLVM 22.1.6), on a cloud machine (Intel
-Xeon, 2.30 GHz) shared with others. Its times move by 10% or so between runs, and those of
-`map_counts`, `binary_trees` and `collatz` by more (`collatz` took from 210 to 320 ms that day, with
-the same instructions in its loop). Compare them with a run of your own, not with each other across machines.
+Measured on 2026-12-23, with loops that feed each other merged, with rustc 1.97.0 (LLVM 22.1.6), on
+a cloud machine (Intel Xeon, 2.30 GHz) shared with others. Its times move by 10% or so between runs,
+and those of `map_counts`, `binary_trees` and `collatz` by more (`collatz` has taken from 210 to 320 ms,
+with the same instructions in its loop). Compare them with a run of your own, not with each other
+across machines.
 
 | Benchmark | Duckstruct | Rust | Rust, checked | vs Rust | vs checked | Memory: Duckstruct | Rust |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| fib | 211 ms | 199 ms | 391 ms | 1.06x | 0.54x | 2 MB | 2 MB |
-| collatz | 303 ms | 150 ms | 283 ms | 2.02x | 1.07x | 2 MB | 2 MB |
-| mandelbrot | 286 ms | 279 ms | 287 ms | 1.03x | 1.00x | 2 MB | 2 MB |
-| nqueens | 214 ms | 173 ms | 199 ms | 1.24x | 1.07x | 2 MB | 2 MB |
-| nbody | 185 ms | 192 ms | 174 ms | 0.96x | 1.06x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 185 ms | 150 ms | 146 ms | 1.23x | 1.26x | 2 MB | 2 MB |
-| spectral_norm | 149 ms | 123 ms | 140 ms | 1.21x | 1.07x | 2 MB | 2 MB |
-| matmul | 362 ms | 319 ms | 292 ms | 1.13x | 1.24x | 17 MB | 22 MB |
-| levenshtein | 268 ms | 273 ms | 273 ms | 0.98x | 0.98x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 268 ms | 336 ms | 134 ms | 0.80x | 2.01x | 2 MB | 2 MB |
-| sort | 71 ms | 79 ms | 77 ms | 0.90x | 0.92x | 47 MB | 25 MB |
-| map_counts | 154 ms | 87 ms | 129 ms | 1.76x | 1.19x | 8 MB | 5 MB |
-| &nbsp;&nbsp;vs idiomatic | 154 ms | 84 ms | 93 ms | 1.84x | 1.65x | 8 MB | 5 MB |
-| map_text | 130 ms | 167 ms | 166 ms | 0.78x | 0.78x | 3 MB | 3 MB |
-| &nbsp;&nbsp;vs idiomatic | 130 ms | 112 ms | 110 ms | 1.16x | 1.18x | 3 MB | 3 MB |
-| map_update | 115 ms | 121 ms | 118 ms | 0.95x | 0.97x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 115 ms | 93 ms | 94 ms | 1.24x | 1.21x | 2 MB | 2 MB |
-| words | 90 ms | 162 ms | 170 ms | 0.56x | 0.53x | 27 MB | 95 MB |
-| &nbsp;&nbsp;vs idiomatic | 90 ms | 74 ms | 75 ms | 1.22x | 1.20x | 27 MB | 15 MB |
-| binary_trees | 186 ms | 278 ms | 329 ms | 0.67x | 0.57x | 62 MB | 50 MB |
+| fib | 194 ms | 187 ms | 370 ms | 1.04x | 0.52x | 2 MB | 2 MB |
+| collatz | 284 ms | 140 ms | 229 ms | 2.03x | 1.24x | 2 MB | 2 MB |
+| mandelbrot | 270 ms | 264 ms | 270 ms | 1.02x | 1.00x | 2 MB | 2 MB |
+| nqueens | 202 ms | 162 ms | 178 ms | 1.25x | 1.14x | 2 MB | 2 MB |
+| nbody | 171 ms | 163 ms | 163 ms | 1.04x | 1.05x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 171 ms | 137 ms | 137 ms | 1.25x | 1.25x | 2 MB | 2 MB |
+| spectral_norm | 117 ms | 91 ms | 110 ms | 1.28x | 1.06x | 2 MB | 2 MB |
+| matmul | 264 ms | 261 ms | 259 ms | 1.01x | 1.02x | 16 MB | 22 MB |
+| levenshtein | 251 ms | 251 ms | 251 ms | 1.00x | 1.00x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 251 ms | 315 ms | 126 ms | 0.80x | 1.99x | 2 MB | 2 MB |
+| sort | 54 ms | 65 ms | 65 ms | 0.83x | 0.82x | 47 MB | 25 MB |
+| map_counts | 145 ms | 81 ms | 120 ms | 1.80x | 1.21x | 8 MB | 5 MB |
+| &nbsp;&nbsp;vs idiomatic | 145 ms | 69 ms | 72 ms | 2.09x | 2.00x | 8 MB | 5 MB |
+| map_text | 122 ms | 150 ms | 156 ms | 0.81x | 0.78x | 3 MB | 3 MB |
+| &nbsp;&nbsp;vs idiomatic | 122 ms | 101 ms | 102 ms | 1.21x | 1.20x | 3 MB | 3 MB |
+| map_update | 108 ms | 105 ms | 108 ms | 1.03x | 1.00x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 108 ms | 83 ms | 89 ms | 1.30x | 1.22x | 2 MB | 2 MB |
+| words | 81 ms | 146 ms | 150 ms | 0.55x | 0.54x | 27 MB | 95 MB |
+| &nbsp;&nbsp;vs idiomatic | 81 ms | 67 ms | 68 ms | 1.20x | 1.19x | 27 MB | 15 MB |
+| pipeline | 134 ms | 121 ms | 122 ms | 1.11x | 1.10x | 6 MB | 9 MB |
+| &nbsp;&nbsp;vs idiomatic | 134 ms | 84 ms | 91 ms | 1.61x | 1.48x | 6 MB | 4 MB |
+| binary_trees | 136 ms | 212 ms | 216 ms | 0.64x | 0.63x | 62 MB | 50 MB |
 
-Geometric mean vs Rust: 1.03x
+Geometric mean vs Rust: 1.04x
 
-Geometric mean vs Rust, checked: 0.90x
+Geometric mean vs Rust, checked: 0.91x
 
 What's behind the larger gaps:
 
@@ -108,6 +112,9 @@ What's behind the larger gaps:
   [split-loops.md](../docs/design/split-loops.md)), where the first Rust version makes an array of
   them all. The idiomatic one makes no strings at all, only slices of the text, so it's the one to
   compare with.
+- **`pipeline`, idiomatic**: Rust's iterators make no arrays. Here, two of the three steps are one with
+  the next (see [effects.md](../docs/design/effects.md)), and the one with a `where` still makes its
+  array.
 - **`sort`, the other way**: integers go by a radix sort (`sort.c`), where Rust's sort compares
   them. That takes as much memory again as the array while it runs.
 - **`levenshtein`, idiomatic**: Rust's own two builds differ by more than twice, the *checked* one
