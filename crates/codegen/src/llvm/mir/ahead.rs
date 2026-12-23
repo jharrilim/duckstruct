@@ -1061,7 +1061,5 @@ fn copy_unchecked(func: &mut Function, found: &Found) -> BlockId {
     func.blocks.push(block);
   }
   rename(func, first, |v| *v = new.get(v).copied().unwrap_or(*v));
-  let head = BlockId(place[&found.head]);
-  func.unchecked.push(head);
-  head
+  BlockId(place[&found.head])
 }

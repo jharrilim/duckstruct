@@ -76,7 +76,7 @@ pub(crate) fn infer_borrowed(
   while changed {
     changed = false;
     for f in functions {
-      let consumed = consumed_vars(f, &borrowed);
+      let consumed = consumed_vars(f, &is_counted, &borrowed);
       let flags = borrowed.get_mut(&f.name).expect("every function has flags");
       for (flag, p) in flags.iter_mut().zip(&f.params) {
         if *flag && consumed.contains(p) {
@@ -94,14 +94,19 @@ pub(crate) fn infer_borrowed(
 /// A variable something read out of it is consumed counts too (`s.items.push(x)`,
 /// `l.text + c`, `Lex { tokens: l.tokens, ... }`, at any depth): borrowed, it would keep
 /// what was read shared, so an update of it copies every time, here or wherever it's
-/// passed on. Owned, it's dropped once read, so what was read is unique.
-fn consumed_vars(func: &Function, borrowed: &Borrowed) -> HashSet<Var> {
+/// passed on. Owned, it's dropped once read, so what was read is unique. (A number read out of it
+/// isn't shared with it.)
+fn consumed_vars(
+  func: &Function,
+  is_counted: &impl Fn(Kind) -> bool,
+  borrowed: &Borrowed,
+) -> HashSet<Var> {
   // What each read-out value was read out of, first of all.
   let mut source: HashMap<Var, Var> = HashMap::new();
   for i in func.blocks.iter().flat_map(|b| &b.insts) {
     if let (Some(dest), Some(from)) = (i.dest, i.op.read_out_of()) {
       // Not a closure's captures: it's called again, so they stay shared anyway.
-      if !matches!(func.kind(from), Kind::Func(_)) {
+      if !matches!(func.kind(from), Kind::Func(_)) && is_counted(func.kind(dest)) {
         source.insert(dest, *source.get(&from).unwrap_or(&from));
       }
     }

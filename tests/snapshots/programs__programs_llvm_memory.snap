@@ -14,7 +14,7 @@ assert: live=0 allocations=58 bytes=3975
 async_files: live=0 allocations=217 bytes=13654
 async_files_many: live=0 allocations=1607 bytes=114798
 async_fire_and_forget: live=0 allocations=29 bytes=1709
-async_recursion_numbers: live=0 allocations=238 bytes=9756
+async_recursion_numbers: live=0 allocations=238 bytes=9716
 await_array_of_mixed_tasks: live=0 allocations=36 bytes=1597
 await_written_out: live=0 allocations=262 bytes=10139
 await_written_out_cancelled: live=0 allocations=165 bytes=6751
@@ -143,6 +143,7 @@ loop_break: live=0 allocations=107 bytes=5553
 loop_over_union_of_arrays: live=0 allocations=4 bytes=152
 loops: live=0 allocations=4 bytes=148
 loops_by_count: live=0 allocations=395 bytes=18357
+loops_without_checks: live=0 allocations=301 bytes=118931
 map_integer_keys: live=0 allocations=127 bytes=854658
 map_kinds: live=0 allocations=223 bytes=23527
 map_lookups: live=0 allocations=394 bytes=27473

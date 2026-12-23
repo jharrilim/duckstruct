@@ -159,9 +159,6 @@ pub(crate) struct Function {
   pub(crate) coroutine: bool,
   /// Where its body is written, when debug info is being written.
   pub(crate) at: Option<Place>,
-  /// Where the loops start that were made without their checks (`check_ahead`, `check_after`),
-  /// for `widen_loops`.
-  pub(crate) unchecked: Vec<BlockId>,
   /// Compiled for processors with more than all have, so it's only called where there's one
   /// (`Op::HasWide`).
   pub(crate) wide: bool,
@@ -249,10 +246,6 @@ impl Function {
     let mut place = vec![0; self.blocks.len()];
     for (i, b) in kept.iter().enumerate() {
       place[b.0 as usize] = i as u32;
-    }
-    self.unchecked.retain(|b| kept.contains(b));
-    for b in &mut self.unchecked {
-      *b = BlockId(place[b.0 as usize]);
     }
     let mut blocks = std::mem::take(&mut self.blocks);
     for b in kept {
