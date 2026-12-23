@@ -1,12 +1,12 @@
 # Overflow checks that cost less
 
 Status: all three steps are built. Counters and sums of the index are in `mir/ahead.rs`, and odd or
-even in `mir/choose.rs`.
+even in `mir/choose.rs`. A fourth, checks after the fact, is designed and not built.
 
 An integer overflow stops a Duckstruct program, and that stays so: same message, same line, same
 moment. What a check costs is rarely the check itself. It's that LLVM can't change a loop around an
 instruction that may stop the program (see [range-analysis.md](range-analysis.md)). This is about two
-ways to ask the question somewhere cheaper.
+ways to ask the question somewhere cheaper, and one to ask it later.
 
 ## What there is to gain
 
@@ -192,11 +192,124 @@ A loop over 20,000 numbers, 5,000 times, by what the numbers are:
 about what programs do, and not something known about them. In the 361 other programs of `tests/programs`
 and `bench` than its own tests, only `collatz` has such an `if`.
 
+## 3. How big the numbers were, after the fact
+
+```
+for x in xs |0| |sum| sum + x
+for x in xs |0| |sum| if x > limit { sum + x } else { sum }
+for x in xs { x * 3 + by }
+```
+
+Whether these overflow depends on what's in `xs`, which isn't known ahead of the loop. So the numbers
+are looked at as the loop goes by, and the question is asked after. Nothing in the loop stops, so LLVM
+can do several rounds at a time:
+
+```
+i = 0
+while i < length {
+  end = min(i + 1024, length);  was = <the running values>;  seen = 0
+  for i in i..end { x = xs[i];  seen |= x ^ (x << 1);  sum = sum + x, wrapping }
+  if <something may have overflowed, by `seen`> { go to the loop as it is now, from `was` }
+}
+```
+
+The loop as it is now then goes on from where that block started. An overflow is reported just as it is
+today, or there is none, as the question needn't be exact.
+
+### The question
+
+`x ^ (x << 1)` has a bit set wherever two bits of `x` next to each other differ. If the highest one set
+in `seen` is bit `p`, every `x` was from -2^p to 2^p - 1. That's three instructions for each number, and
+there are vector ones for them at every width. (For unsigned numbers it's `seen |= x`, and every `x` is
+below 2^(p + 1). With the other, one with its top bits all set would look small.)
+
+From those sizes, that of each result is worked out, once, with arithmetic that says if it doesn't fit:
+
+| | Is at most |
+|---|---|
+| An input | 2^p, or 2^(p + 1) if it's unsigned |
+| A constant, or something from before the loop | its own size |
+| `a + b`, `a - b` | the sum of their sizes |
+| `a * b` | the product |
+| `a / constant`, `a % constant` | that of `a`; the constant |
+| A running value that's only added to, by at most `m` a round | its size when the block started, and `m * rounds` |
+
+If all are within what their type holds, nothing overflowed. As a sum has at most 1,024 rounds before
+it's asked again, an `i32` total of numbers below 1,000 is fine up to about 2,146,000,000.
+
+An unsigned number's size is the number itself, and `a - b` of those isn't covered, as it's about which is
+bigger.
+
+### Which loops
+
+- Counted, innermost and light, as in part 1, tried after it: it asks once and not every 1,024 rounds.
+- What's checked is made of numbers read from arrays, the index, constants and what's from before the loop.
+- A running value is only added to, or has a bitwise operator applied, and what it is decides nothing
+  else. If a round needs the one before, rounds can't be done together, and there's nothing to gain.
+  (So not `collatz`, nor the checksum in `gfx`.) A running float also has to be added to in order.
+- It may write a new array of numbers. Going over a block again writes the same places.
+- No other way to stop, and no `break`. (`xs[i]` where `i` isn't the loop's own is for later. Part 1's
+  question of the first and the last round would do for it.)
+- Not a product of two `i64`s that aren't constants, nor what divides by something that isn't a constant.
+- Asked ahead: at least 32 rounds, or 64 for 64-bit numbers. Below that it's the loop as it is now.
+
+### What there is to gain
+
+Loops written by hand in Rust, with its checks, with none, and in this way. Nanoseconds for a run over 100
+numbers and over 20,000, best of 4, for `i32`:
+
+| | Checked, 100 | None | This | Checked, 20,000 | None | This |
+|---|--:|--:|--:|--:|--:|--:|
+| `sum + x` | 38 | 9 | 14 | 5,238 | 887 | 1,923 |
+| `sum + x` if it's over a limit | 97 | 13 | 24 | 76,466 | 1,955 | 3,464 |
+| An array of `x + by` | 49 | 15 | 20 | 5,333 | 1,672 | 1,868 |
+| An array of `x * 3 + by` | 62 | 18 | 22 | 11,866 | 2,448 | 2,718 |
+| `x + by` if even, or else `x * 3 + 1` | 50 | 22 | 28 | 60,038 | 4,358 | 5,273 |
+| `sum + x * y` | 62 | 22 | 37 | 12,096 | 4,782 | 7,681 |
+
+For `i64`, where a vector holds half as many, 20,000 numbers:
+
+| | Checked | None | This |
+|---|--:|--:|--:|
+| `sum + x` | 7,464 | 2,547 | 5,417 |
+| `sum + x` if it's over a limit | 56,264 | 4,114 | 11,458 |
+| An array of `x + by` | 5,579 | 3,366 | 3,850 |
+| An array of `x * 3 + by` | 8,017 | 3,475 | 4,453 |
+| `x + by` if even, or else `x * 3 + 1` | 60,175 | 6,156 | 11,413 |
+| `sum + x * y` | 8,021 | 8,506 | 13,375 |
+
+The last is why a product of two `i64`s is left out: these processors have no vector instruction for it.
+
+`ds` now takes 24, 299 and 40 ms for 5,000 runs of the first, second and fourth over 20,000 `i32`s, where
+the checked Rust above comes to 26, 382 and 59. So there's as much to gain in it.
+
+**What it costs.** With one big number in the first block, so that the answer is no, the runs over 20,000
+took at most 10% longer. Over 100 numbers, which is all one block, they took 1.2 to 1.7 times as long for
+`i32`, and up to 2.3 times for `i64`. A program whose numbers are all big, such as one that hashes, pays that
+each time. At 100 numbers some `i64` loops were slower even where the answer was yes, so 64 is likely too
+few for them. The two limits, and 1,024, are first guesses, to be measured once it's built.
+
+**How often.** In the 362 programs of `tests/programs` and `bench`, 113 innermost `for` loops are light and
+have a check left, 63 of which are the second copy of one that part 1 made two of. Of the other 50, 16 have
+a running integer and 21 make an array. Nearly all are in tests, and none is in a benchmark whose time it
+would change. What's behind it is that these are the first loops anyone writes, and that it's where Rust
+is 2.5 to 39 times quicker than `ds`, by the first table. It needs a benchmark of its own.
+
+### What it changes for odd or even
+
+Part 2 made loops slower where numbers were nearly all odd or all even. Where each round is by itself,
+this was quicker than either by hand, and has no such case. What's left for part 2 is where the number is a running
+value, as in `collatz`. So with this built, part 2 should be only for those: a number that's just been worked
+out from the last is far more likely to be either than one in an array, which may all be of a kind.
+
 ## Steps
 
 1. **Counters** (built): the loop made twice, and the question ahead, for counters alone.
 2. **Sums of the index** (built), and small functions called with it. That's `spectral_norm`.
 3. **Odd or even** (built), as above. That's `collatz`.
+4. **How big the numbers were**, for sums, with or without a condition. With a benchmark for it.
+5. **The same for arrays made**, and for products of two inputs.
+6. **Odd or even only for running values.**
 
 Each is measured before the next is begun: every benchmark before and after, `collatz` at several
 places in memory, and how much longer `ds compile` takes and how much bigger programs get.
@@ -221,9 +334,13 @@ places in memory, and how much longer `ds compile` takes and how much bigger pro
 
 ## Considered, and not chosen
 
-- **Going through the loop without stopping, then looking whether anything overflowed.** It needs no
-  reasoning about what grows. But in C it made `spectral_norm`'s loop slower than now: 245 ms against
-  170, as every flag is still worked out.
+- **A flag for each operation, looked at after the loop.** It's exact, and needs no reasoning about sizes.
+  But the flags cost more than what they're for: over 20,000 numbers, `sum + x * y` took 33,383 ns, against
+  12,096 checked, and an array of `i64` `x * 3 + by` 14,954 against 8,017. In `spectral_norm`'s loop it was
+  slower too, 245 ms against 170. A sum would gain nothing that way, as whether one step overflows
+  depends on the one before, and so it's one round at a time.
+- **Going over the whole loop before asking**, and not 1,024 rounds. A no would then cost all of it, and a
+  long sum would nearly always get one.
 - **Solving for the values that fit**, so that `3 * n + 1` is one comparison of `n`. It took 155 to
   168 ms at the four places, where the plain flags took 171 to 183. That's more to get right for
   little.
