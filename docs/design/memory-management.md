@@ -255,6 +255,17 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
    code, which is different. On the 16,000-word `split`, instructions went from 7.3M to
    4.7M. `pool_sizes` (in `tests/programs`) makes, frees and grows blocks of many sizes,
    past the pool's to `malloc`'s.
+8. **Fields of one object.** Done. In `Made { a: m.a.push(i), b: m.b.push(i) }`, `m` is still
+   to be read for `b` when `a` is pushed to, and an object holds its fields until its own
+   last use, so every push but the last copied its array: quadratic in a loop. Just before
+   counting is inserted, `mir/fields.rs` reads the fields of such an object once each, all
+   together, ahead of the first use: just before the first read, or, for ones read in several
+   branches, where those part. The object is dropped there, and each field after its own last
+   use. Objects are by-value structs that never change, so a read can move. It's
+   only done where something read out of the object is consumed. An enum's payload is an
+   object too, once read out of it; elements of an array aren't fields, and stay shared with
+   the array. `ownership_reads_the_fields_an_update_takes_first` shows the loop, and
+   `object_fields_updated` (in `tests/programs`) what it allocates.
 
 ## Testing
 

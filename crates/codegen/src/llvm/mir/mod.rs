@@ -10,6 +10,7 @@ mod ahead;
 mod builder;
 mod effects;
 mod emit;
+mod fields;
 mod lookups;
 mod lower;
 mod merge;
@@ -1505,6 +1506,18 @@ macro_rules! place {
 }
 
 impl Op {
+  /// What the result is a part of, for an operation that only reads it out.
+  pub(crate) fn read_out_of(&self) -> Option<Var> {
+    match self {
+      Op::Field(from, _)
+      | Op::UnionMember(from, _)
+      | Op::Unbox(from)
+      | Op::ArrayGet(from, _)
+      | Op::ArrayRest(from, _, _) => Some(*from),
+      _ => None,
+    }
+  }
+
   /// The variables this operation reads, in order.
   pub(crate) fn operands(&self) -> Vec<Var> {
     operands_of!(self, iter, value)

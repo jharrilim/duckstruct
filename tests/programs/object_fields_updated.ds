@@ -1,0 +1,73 @@
+// Each round of a loop updates several fields of the object it's given. Natively each is
+// updated in place, so what this allocates grows with the rounds, not their square.
+struct Input { rounds: i32, word: string }
+let input = match Input::decode("{\"rounds\": 1000, \"word\": \"ab\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { rounds: 0, word: "" },
+}
+let n = input.rounds
+let word = input.word
+
+struct Two { a: [i32], b: [i32] }
+let two = for i in 0..n |Two { a: [], b: [] }| |m| { Two { a: m.a.push(i), b: m.b.push(i + 1) } }
+print(two.a.length() + two.b.length())
+print(two.a[999] + two.b[999])
+
+struct Three { a: [i32], b: [string], c: [i32], count: i32 }
+let three = for i in 0..n |Three { a: [], b: [], c: [], count: 0 }| |m| {
+  Three { a: m.a.push(i), b: m.b.push(word), c: m.c.push(m.count), count: m.count + 2 }
+}
+print(three.a.length() + three.b.length() + three.c.length())
+print(three.b[999] + "${three.c[999]} ${three.count}")
+
+struct Texts { a: string, b: string }
+let texts = for i in 0..n |Texts { a: "", b: "" }| |m| { Texts { a: m.a + word, b: m.b + "c" } }
+print(texts.a.length() + texts.b.length())
+
+struct Maps { a: Map<i32, i32>, b: Map<i32, i32> }
+let maps = for i in 0..n |Maps { a: [:], b: [:] }| |m| { Maps { a: m.a.set(i, i), b: m.b.set(i % 10, i) } }
+print(maps.a.length() + maps.b.length())
+print(maps.b.get_or(3, 0))
+
+// Objects in objects.
+struct Outer { x: Two, y: [i32] }
+let outer = for i in 0..n |Outer { x: Two { a: [], b: [] }, y: [] }| |m| {
+  Outer { x: Two { a: m.x.a.push(i), b: m.x.b.push(i * 2) }, y: m.y.push(i * 3) }
+}
+print(outer.x.a[10] + outer.x.b[10] + outer.y[10])
+
+// A function's parameter, and fields only some ways through it read.
+f step(m: Two, i: i32): Two {
+  if i % 3 == 0 {
+    m
+  } else {
+    Two {
+      a: if i % 2 == 0 { m.a.push(i) } else { m.a },
+      b: if i % 5 == 0 { m.b } else { m.b.push(i) },
+    }
+  }
+}
+let stepped = for i in 0..n |Two { a: [], b: [] }| |m| step(m, i)
+print(stepped.a.length())
+print(stepped.b.length())
+
+// A field read before it's updated, and again after: what was read stays as it was.
+f again(m: Two): [i32] {
+  let before = m.a.length() as i32
+  let more = m.a.push(before)
+  let other = m.a.push(100)
+  let b = m.b.push(m.a.length() as i32)
+  [before, more.length() as i32, more[before], other[before], b.length() as i32, m.a.length() as i32]
+}
+print(again(Two { a: [n, n], b: [n] }))
+
+// The object is used whole after its fields are updated: it's unchanged.
+f whole(m: Two): Two {
+  let a = m.a.push(1)
+  let b = m.b.push(2)
+  print(a.length() + b.length())
+  m
+}
+let same = whole(Two { a: [n], b: [n] })
+print(same.a)
+print(same.b)
