@@ -231,6 +231,31 @@ than its branch. The price is in the one at random that part 3 can't do.
 
 In the 361 other programs of `tests/programs` and `bench` than its own tests, only `collatz` has such an `if`.
 
+### A sum that fits if its product does
+
+Later, reading `collatz`'s assembly again found two questions in each round: whether `3 * n` fits, and whether 1
+more does. The second always does. The most an `i64` holds isn't a multiple of 3, so `3 * n` is at least 1 below
+it. LLVM didn't see that, and neither did this.
+
+So a constant added to a product by a constant, or taken from it, isn't checked if the last multiple before either
+end is at least as far from it as that (`stays_by_product`, in `mir/lower.rs`). That goes for all of a program, and not
+only here: `2 * i + 1` and `4 * n + 3` fit wherever their products do. It changes 6 of 385 programs, and makes
+none larger.
+
+`collatz` at eight places in memory, 8 bytes apart, best of 17, in milliseconds. The first is at a cache line, where
+its loop now starts:
+
+| | 0 | 8 | 16 | 24 | 32 | 40 | 48 | 56 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| Before | 230 | 214 | 216 | 215 | 215 | 220 | 213 | 256 |
+| After | 151 | 198 | 196 | 154 | 157 | 162 | 162 | 180 |
+| With the shift's flag | 145 | 154 | 156 | 148 | 148 | 141 | 144 | 141 |
+
+Rust takes 169 to 177, at three.
+
+The last row isn't done. On x86-64, the shift that halves `n` leaves whether it was odd in a flag, so nothing has
+to be copied or tested for that. Neither Rust nor any LLVM code that was tried gives it, only a line of assembly.
+
 ## 3. How big the numbers were, after the fact
 
 ```
@@ -521,6 +546,9 @@ places in memory, and how much longer `ds compile` takes and how much bigger pro
   in 11,520 runs, 2,482 of them stopping. With all but the first overflow let pass, all 8 tried did
   something else, and with `n % 2 == 1` taken to say that others are even, 1 of 8 did. Once it was only for
   running values, 50 more did the same in 9,600 runs, and the programs here caught both of those.
+- A sum that fits if its product does (`products_and_more*.ds`): a test in `mir/tests.rs` tries constants from -20 to
+  20, products by up to 20, and every `i8` and `u8`. The second check has to be there exactly where it can fail.
+  With the rule wrong in any of four ways, it fails.
 - Sums (`totals*.ds`, and a table): 40 random programs of every kind of integer did the same in 7,680 runs,
   2,092 of them stopping, with arrays of up to 2,500 numbers, some with a few near the ends of what the type
   holds. With the last question left out, or only the last number looked at, all 6 tried did something

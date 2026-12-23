@@ -926,6 +926,54 @@ fn a_sum_of_the_index_is_asked_about_ahead_of_its_loop() {
   assert_eq!(later, ["for i in 0..n |0| |c| c + i"]);
 }
 
+/// `x * by + more` for every `by` and `more` near 0, of the smallest integers: `more` is checked if
+/// there's an `x` that `x * by` fits for and all of it doesn't, and otherwise isn't.
+#[test]
+fn what_is_added_to_a_product_is_checked_if_it_may_not_fit() {
+  let mut unchecked = 0;
+  for (ty, all) in [("i8", -128..=127), ("u8", 0..=255)] {
+    for by in 0i32..=20 {
+      let adds: Vec<i32> = (-20..=20).collect();
+      let mut source = String::new();
+      for (i, more) in adds.iter().enumerate() {
+        let sum = match more {
+          0.. if i % 2 == 0 => format!("x * {}{} + {}{}", by, ty, more, ty),
+          0.. => format!("{}{} + {}{} * x", more, ty, by, ty),
+          _ => format!("x * {}{} - {}{}", by, ty, -more, ty),
+        };
+        source += &format!("f go{}(x: {}): {} = {}\n", i, ty, ty, sum);
+      }
+      let calls: Vec<String> = (0..adds.len())
+        .map(|i| format!("print(go{}(x))", i))
+        .collect();
+      source += &format!("f g(x: {}) {{ {} }}", ty, calls.join("; "));
+      let text = mir_for(&source);
+      for (i, more) in adds.iter().enumerate() {
+        let go = text
+          .split(&format!("fn f_go{}__", i))
+          .nth(1)
+          .expect("a `go`");
+        let go = go.split("\n}").next().expect("its end");
+        let products = all.clone().map(|x| x * by).filter(|p| all.contains(p));
+        let may_fail = products.map(|p| p + more).any(|sum| !all.contains(&sum));
+        let checks = go.matches("add_ok ").count() + go.matches("sub_ok ").count();
+        // (By 0, it may be left as it is.)
+        assert!(
+          checks == may_fail as usize || (by == 0 && checks == 1),
+          "{} * {} + {}: {}\n{}",
+          ty,
+          by,
+          more,
+          may_fail,
+          go
+        );
+        unchecked += (checks == 0) as usize;
+      }
+    }
+  }
+  assert!(unchecked > 200, "{}", unchecked);
+}
+
 /// Loops that read other arrays at their index: whether each is made twice, and how many index
 /// checks there are then, those of the loop as it was with them. (That of the array it goes over
 /// is in both: LLVM knows that it holds.)

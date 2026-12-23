@@ -1,0 +1,7 @@
+// The product is what doesn't fit, with a constant that isn't asked about.
+struct Input { one: i64 }
+let input = Input::decode("{\"one\": 1}")?
+
+f up(n: i64): i64 = 3 * n + 1
+print(up(3074457345618258601 + input.one))
+print(up(3074457345618258602 + input.one))

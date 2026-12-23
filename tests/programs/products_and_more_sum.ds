@@ -1,0 +1,8 @@
+// The product fits, and one more than it is the most there is. Two more isn't.
+struct Input { n: i32 }
+let input = Input::decode("{\"n\": 715827882}")?
+
+f one(n: i32): i32 = n * 3 + 1
+f two(n: i32): i32 = n * 3 + 2
+print(one(input.n))
+print(two(input.n))

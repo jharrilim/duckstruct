@@ -17,6 +17,7 @@ use tycheck::{
   TyCheck,
 };
 
+use super::ranges::Range;
 use super::{
   ArithOp, BlockId, CmpOp, CompressOp, CryptoOp, Function, FunctionBuilder, Global, GlobalInit,
   Kind, MessagePart, NetOp, Op, Program, SqliteOp, Var,
@@ -3597,6 +3598,38 @@ impl Lowerer<'_, '_> {
     }
   }
 
+  /// Whether `l <op> r` is a product by a constant and a constant more or less, which can't
+  /// overflow as the product didn't: `3 * n + 1`. The most an `i64` holds isn't a multiple of 3,
+  /// so `3 * n` is at least 1 below it. LLVM doesn't see that. (Every integer product is checked
+  /// before it's worked out, by `checked_arith`.)
+  fn stays_by_product(b: &FunctionBuilder, op: ArithOp, l: Var, r: Var) -> bool {
+    let constant = |v: Var| match b.defined_by(v) {
+      Some(Op::NumConst(tycheck::typed_hir::Num::Int(n))) => Some(*n),
+      _ => None,
+    };
+    let (product, more) = match op {
+      ArithOp::Add => match (constant(r), constant(l)) {
+        (Some(n), _) => (l, n),
+        (_, Some(n)) => (r, n),
+        _ => return false,
+      },
+      ArithOp::Sub => match constant(r) {
+        Some(n) => (l, -n),
+        _ => return false,
+      },
+      _ => return false,
+    };
+    let by = match b.defined_by(product) {
+      Some(Op::Arith(ArithOp::Mul, x, y)) => constant(*y).or_else(|| constant(*x)),
+      _ => None,
+    };
+    let (Some(by), Some(all)) = (by, Range::of_kind(b.kind(product))) else {
+      return false;
+    };
+    // How far the last multiple is from either end.
+    by != 0 && more <= all.hi % by && -more <= -all.lo % by
+  }
+
   /// `l <op> r` on two integers of one kind: the program stops, saying why, where the
   /// result doesn't fit the type or it divides by zero (as the JavaScript backend's does).
   /// Dividing by a constant can do neither, but for 0, and -1, which the smallest value by
@@ -3615,6 +3648,9 @@ impl Lowerer<'_, '_> {
     };
     let divides = matches!(op, ArithOp::Div | ArithOp::Rem) && by != 0 && by != -1;
     if divides {
+      return Ok(b.emit(kind, Op::Arith(op, l, r)));
+    }
+    if Self::stays_by_product(b, op, l, r) {
       return Ok(b.emit(kind, Op::Arith(op, l, r)));
     }
     let ok = b.emit(Kind::Bool, Op::ArithOk(op, l, r));
