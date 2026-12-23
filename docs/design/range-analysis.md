@@ -1,6 +1,7 @@
 # What integers can be, and what that's good for
 
-Status: `ranges` and recursion that adds up are built. Checks ahead of loops aren't.
+Status: `ranges` and recursion that adds up are built. Checks ahead of loops aren't:
+[cheaper-checks.md](cheaper-checks.md) has their design.
 
 A Duckstruct program stops at an integer overflow, where a released Rust one goes on with the
 wrong number. `runt bench` puts a price on that: against Rust with the same checks, the programs in
@@ -98,22 +99,14 @@ only asked about functions that recurse as above, so other programs take no long
 
 ## Next: one check ahead of a loop
 
-`spectral_norm` works out `(i + j) * (i + j + 1) / 2 + i + 1` for each `j` from 0 up to a length. It
-only grows with `i` and `j`, so if it fits for the last `j` it fits for all. The loop can be made
-twice: one without checks, taken if `i` is at least 0 and the last step's checks pass, and the one
-there is now, for when they don't. In C that took the best run of `spectral_norm`'s loop from 30 to
-25 ms, as long as with no checks at all, but not its middle run, which stayed at 31. So whether it's
-worth the second copy of the code should be measured again before it's built. `ys * width + xs` in a loop over a grid is the same.
-
-The length can be more than an `i32` holds, so that `i` and `j` aren't below 0 has to be asked when
-the program runs, not found from ranges. Calls in the loop (`a(i, j)`) need a version without
-checks, and one that only says whether they'd pass.
+Whether a `for` can overflow can often be asked once, before it starts. That was measured again, and is
+now designed in [cheaper-checks.md](cheaper-checks.md).
 
 ## Considered, and not done
 
-- **`collatz` without its branch.** Checking `3 * n + 1` whether or not it's needed, then stopping
-  only if it was, lets LLVM choose without a branch in principle. In C, no way of writing it that was
-  tried came near the unchecked time: LLVM put the branch back, or the check cost as much.
+- **`collatz` without its branch.** In C, no way of writing it that was tried came near the unchecked
+  time. Changing the LLVM code `ds` makes did get most of the way, so
+  [cheaper-checks.md](cheaper-checks.md) has it as a later step.
 - **Aligning loops to 32 or 64 bytes.** One build of `collatz` can take 210 ms and
   another 300 with the same instructions in its loop. Aligning loops didn't change that, or make
   any of the nine programs tried reliably faster. What does cause it hasn't been found.
