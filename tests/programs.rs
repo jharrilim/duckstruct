@@ -1728,6 +1728,7 @@ fn loops_do_the_same_on_any_processor() {
     "arrays_made",
     "arrays_made_overflow",
     "counters",
+    "loops_without_checks",
     "counters_overflow",
     "products",
     "products_overflow",
@@ -1770,6 +1771,8 @@ print(for x in xs |0| |a| a + x)
     let ir = fs::read_to_string(exe.with_file_name("index.ll")).expect("read IR");
     let has = ir.contains(".wide1");
     assert_eq!(has, wide != WideLoops::None, "{} {:?}", program.name, wide);
+    // (Without this, what's after one can be a lot slower.)
+    assert_eq!(ir.contains("call void @llvm.x86.avx.vzeroupper"), has);
     let mut old = Command::new("qemu-x86_64");
     old.args(["-cpu", "Nehalem"]).arg(&exe);
     let mut runs = vec![("here", Command::new(&exe))];

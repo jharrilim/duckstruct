@@ -1,0 +1,35 @@
+// Loops that nothing stops, some with enough rounds to be gone to where a processor does more of
+// them at a time, and with rounds left over: whatever does them, what comes of it is the same.
+struct Input { lengths: [i32], k: i32 }
+let input = Input::decode("{\"lengths\": [0, 1, 7, 127, 128, 131, 300, 1027], \"k\": 5}")?
+
+struct Pair { x: i32, y: i32 }
+struct Mixed { x: i32, y: f64 }
+
+f biggest(xs: [i32]): i32 = for x in xs |-1000| |most| if x > most { x } else { most }
+f smallest(xs: [i64]): i64 = for x in xs |1000i64| |least| if x < least { x } else { least }
+f bits(xs: [i32], k: i32): i32 = for x in xs |0| |all| all ^ (x & (255 ^ k))
+f left(xs: [i32]): [i32] = for x in xs { x % 7 }
+f halves(xs: [i32]): [f64] = for x in xs { x as f64 * 0.5 }
+f narrow(xs: [f64]): [f32] = for x in xs { x as f32 }
+f clipped(xs: [f64], k: f64): [f64] = for x in xs { if x > k { x - k } else { 0.0 } }
+f pairs(xs: [i32], k: i32): [Pair] = for x in xs { Pair { x: x ^ k, y: x & 15 } }
+f mixed(xs: [i32]): [Mixed] = for x in xs { Mixed { x: x & 7, y: 0.25 } }
+f over(xs: [f64], k: f64): [boolean] = for x in xs { x > k }
+f joined(ys: [f64]): f64 = for y in ys |0.0| |all| all * 0.5 + y
+
+for n in input.lengths {
+  let xs = for i in 0..n { i * 37 % 1009 - 300 }
+  let wide = for i in 0..n { (i as i64) * 41i64 % 997i64 - 350i64 }
+  let hs = halves(xs)
+  let cs = clipped(hs, 20.5)
+  let ns = narrow(cs)
+  let ps = pairs(xs, input.k)
+  let ms = mixed(xs)
+  let os = over(hs, 100.0)
+  let text = "" + n + ": " + biggest(xs) + " " + smallest(wide) + " " + bits(xs, input.k)
+  let rest = "" + (for x in left(xs) |0| |a| a + x) + " " + joined(hs) + " " + joined(cs)
+  let made = "" + (for x in ns |0.0f32| |a| a * 0.5f32 + x) + " " + (for p in ps |0| |a| a ^ (p.x * 3 + p.y))
+  let last = "" + (for m in ms |0.0| |a| a + m.y * (m.x as f64)) + " " + (for o in os |0| |a| if o { a + 1 } else { a })
+  print(text + " | " + rest + " | " + made + " | " + last)
+}

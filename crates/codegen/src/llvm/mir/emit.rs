@@ -509,6 +509,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
           if is_main {
             self.finish_main()?;
           } else {
+            if func.wide {
+              crate::llvm::cpu::end_wide(context, self.module, builder)?;
+            }
             e(builder.build_return(Some(&values[v])))?;
           }
         }

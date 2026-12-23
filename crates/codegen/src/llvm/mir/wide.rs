@@ -19,8 +19,8 @@
 //! 256 bits at a time to the 128 that every x86-64 processor does, and isn't gone to on one
 //! without it, where it would kill the program (see docs/design/wide-loops.md).
 //!
-//! It's for the loops that `check_ahead` and `check_after` made without checks. Nothing in one
-//! stops the program, so no message or backtrace is any different.
+//! It's for the loops that `check_ahead` and `check_after` made without checks, and those that never
+//! had any, if several rounds at a time look to be quicker. Nothing in one stops the program, so no message or backtrace is any different.
 //!
 //! Run after those, before the ownership pass.
 
@@ -57,11 +57,13 @@ pub(crate) fn widen_loops(program: &mut Program, generator: &LlvmGenerator, whic
   };
   let mut made = Vec::new();
   for f in program.functions.iter_mut().chain([&mut program.main]) {
-    let heads = std::mem::take(&mut f.unchecked);
+    let loops = Loops::of(f);
+    let mut heads: Vec<usize> = loops.innermost_counted().map(|(h, _)| h).collect();
+    heads.sort_unstable();
     let mut count = 0;
     for head in heads {
       // (Again for each, as the one before added blocks.)
-      let Some(found) = find(f, generator, head.0 as usize) else {
+      let Some(found) = find(f, generator, head) else {
         continue;
       };
       count += 1;
@@ -118,6 +120,11 @@ fn find(func: &Function, generator: &LlvmGenerator, head: usize) -> Option<Found
     if !light || counts || matches!(inst.op, Op::ArithOk(..)) {
       return None;
     }
+  }
+  if insts().any(|i| matches!(i.op, Op::ArrayInit(_, _, v) if !fills_well(generator, func.kind(v))))
+    || reads_by_position(func, &blocks)
+  {
+    return None;
   }
   // Its end is the only way out.
   for b in &blocks {
@@ -199,6 +206,53 @@ fn find(func: &Function, generator: &LlvmGenerator, head: usize) -> Option<Found
     constants,
     after,
     same,
+  })
+}
+
+/// Whether several elements of this kind are put in an array at once: numbers, or objects of numbers
+/// that are all as big. Others have to be put together first, which takes what doing it saves.
+fn fills_well(generator: &LlvmGenerator, kind: Kind) -> bool {
+  let size = |k: &Kind| k.num_ty().map(|t| t.bits());
+  match kind {
+    Kind::Object(shape) => {
+      let fields = generator.shape(shape).fields;
+      let mut sizes = fields.iter().map(|(_, k)| size(k));
+      let first = sizes.next().flatten();
+      first.is_some() && sizes.all(|s| s == first)
+    }
+    kind => size(&kind).is_some(),
+  }
+}
+
+/// Whether where it reads an array is something it read (`xs[order[i]]`): that's one by one.
+fn reads_by_position(func: &Function, blocks: &[usize]) -> bool {
+  let insts = || blocks.iter().flat_map(|b| &func.blocks[*b].insts);
+  let mut read: HashSet<Var> = HashSet::new();
+  loop {
+    let before = read.len();
+    for i in insts() {
+      let is_read = matches!(i.op, Op::ArrayGet(..) | Op::ByteAt(..));
+      if is_read || i.op.operands().iter().any(|v| read.contains(v)) {
+        read.extend(i.dest);
+      }
+    }
+    for t in blocks.iter().flat_map(|b| func.blocks[*b].term.targets()) {
+      if blocks.contains(&(t.block.0 as usize)) {
+        let given = func.block(t.block).params.iter().zip(&t.args);
+        let given: Vec<Var> = given
+          .filter(|(_, a)| read.contains(a))
+          .map(|(p, _)| *p)
+          .collect();
+        read.extend(given);
+      }
+    }
+    if read.len() == before {
+      break;
+    }
+  }
+  insts().any(|i| match i.op {
+    Op::ArrayGet(_, at) | Op::ByteAt(_, at) | Op::ArrayInit(_, at, _) => read.contains(&at),
+    _ => false,
   })
 }
 
@@ -414,7 +468,6 @@ fn copy_of(func: &Function, generator: &LlvmGenerator, found: &Found, name: Stri
     blocks: vec![Block::empty()],
     coroutine: false,
     at: func.at,
-    unchecked: Vec::new(),
     wide: true,
   };
 

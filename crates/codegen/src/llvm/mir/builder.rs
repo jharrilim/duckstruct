@@ -28,7 +28,6 @@ impl FunctionBuilder {
       }],
       coroutine: false,
       at: None,
-      unchecked: Vec::new(),
       wide: false,
     };
     Self {

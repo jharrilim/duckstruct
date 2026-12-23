@@ -1,6 +1,6 @@
 # Loops for wider processors
 
-Status: steps 1 and 2 are built, in `mir/wide.rs` and `cpu.c`.
+Status: steps 1 to 3 are built, in `mir/wide.rs` and `cpu.c`.
 
 ```
 let total = for p in prices |0| |sum| sum + p
@@ -66,7 +66,7 @@ One that LLVM can do several rounds of at a time: counted, innermost and light, 
 
 - the copies without checks that `check_ahead` and `check_after` make (see
   [cheaper-checks.md](cheaper-checks.md)), which is what the table above is of, and
-- those that had no checks to begin with, such as one over floats.
+- those that had no checks to begin with, such as the biggest of some numbers, or an array of floats.
 
 It's the loop alone and not the function it's in. A function with one is often `main`, or has a lot inlined
 in it: in a sample of 110 programs, those that would change hold 39% of all code, and most of it wouldn't
@@ -106,7 +106,16 @@ bb5(sum, seen):                       # where it ends
 The questions after each block of rounds stay where they are. A block has up to 1,024 rounds, which one call
 is little next to.
 
-Loops that add up floats are left out, as that has an order, and so are those that read or write strings.
+Loops that wouldn't gain are left out:
+
+- Those that add up floats, as that has an order, and those that read or write strings.
+- Those that read an array at positions read from another (`xs[order[i]]`), as sorting by a key does.
+- Those that make an array of booleans, or of objects whose fields aren't all numbers as big as each other.
+  Several of those have to be put together before they're stored.
+
+The function ends by saying that it's done with the wider halves of the registers (`vzeroupper`). LLVM adds
+that itself, but not to a loop that only reads 256 bits and keeps 128, as from `f64`s to `f32`s. What came
+after such a loop then took 120 ns longer.
 
 It's a pass of its own, after `choose_arms`. It runs only for release builds, and only where the target is
 x86-64. ARM's processors all have 128 bits, with comparisons of `i64`s, and few have more. It doesn't run
@@ -145,8 +154,24 @@ That's what building all of each program for AVX2 gave. Nanoseconds for a run of
 Object files of programs that are nearly all such loops got 11 to 19% bigger (`arrays_made`, `totals`,
 `prices`), and those took 0.05 to 0.16 s longer to compile. One with no such loop is the size it was.
 
-In a third of the test programs and benchmarks, 7 of 44 such functions had nothing done several at a time,
-so they gain nothing. Mostly LLVM had turned the loop into a formula, or it fills an array of objects.
+Loops with no checks to begin with, which none of the benchmarks spends its time in, so those took what they
+did:
+
+| 1,024 rounds | Before | Now |
+|---|--:|--:|
+| The biggest `i64` | 876 | 145 |
+| The biggest `i32` | 135 | 32 |
+| An array of `x % 7`, of `i32`s | 503 | 186 |
+| From `f64`s to `f32`s | 234 | 108 |
+| An array of `{ x: x ^ k, y: x & 255 }`, of `i32`s | 233 | 145 |
+| `x - 40` if that's over 0, of `f64`s | 238 | 179 |
+
+An array of `x * 1.5 + 2` took the same, as reading and writing memory is most of that. `multi_key_sort`,
+which has the standard library's sorts several times, got 7% bigger, and took 0.13 s longer to compile.
+
+In a third of the test programs and benchmarks, 7 of 44 such functions had nothing done several at a time
+before the third step, and 6 of 80 have now. Those gain nothing. In most of them LLVM turned the loop into
+a formula.
 
 ## Considered, and not chosen
 
@@ -167,7 +192,7 @@ so they gain nothing. Mostly LLVM had turned the loop into a formula, or it fill
 
 1. **The function and the call,** for the loops that `check_after` and `check_ahead` make. Built.
 2. **Choosing:** `cpu.c`, `ds_wide`, and the fewest rounds. Built.
-3. **Loops with no checks to begin with.**
+3. **Loops with no checks to begin with.** Built.
 4. **AVX-512**, if it's still worth it by then.
 
 Each is measured before the next is begun: every benchmark before and after, lengths from 16 to 200,000, how

@@ -36,6 +36,24 @@ pub(crate) fn widen(context: &Context, f: FunctionValue) {
   }
 }
 
+/// Ends what's `widen`ed: until it's told that the upper halves of the registers are done with, a
+/// processor does the narrower instructions that follow a lot slower. LLVM says so by itself, but
+/// not of a function that only reads 256 bits of memory at a time and keeps 128 of them (from
+/// `f64`s to `f32`s). It doesn't say so twice.
+pub(crate) fn end_wide<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+) -> Result<(), String> {
+  const DONE: &str = "llvm.x86.avx.vzeroupper";
+  let f = module.get_function(DONE).unwrap_or_else(|| {
+    let ty = context.void_type().fn_type(&[], false);
+    module.add_function(DONE, ty, None)
+  });
+  e(builder.build_call(f, &[], ""))?;
+  Ok(())
+}
+
 /// Whether the processor has what `widen` uses.
 pub(crate) fn has_wide<'ctx>(
   context: &'ctx Context,

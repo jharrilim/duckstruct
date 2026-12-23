@@ -1152,10 +1152,10 @@ fn room_for_an_arrays_numbers_is_made_ahead() {
   }
 }
 
-/// Which of the loops made without checks are made as functions for wider processors too: what each
+/// Which of the loops that nothing stops are made as functions for wider processors too: what each
 /// is given (first what the loop is, then what it reads), and what it gives back.
 #[test]
-fn unchecked_loops_are_functions_for_wider_processors() {
+fn loops_that_nothing_stops_are_functions_for_wider_processors() {
   use crate::llvm::WideLoops;
   for (wide, body) in [
     // The index, the total and what was seen, and then the array, where the rounds end, and the
@@ -1179,6 +1179,22 @@ fn unchecked_loops_are_functions_for_wider_processors() {
       Some("int i32 int -> i32"),
       "for i in 0..n |0| |a| if i % 3 == 0 { a + 1 } else { a }",
     ),
+    // With no check to begin with.
+    (
+      Some("int i32 array int -> i32"),
+      "for x in xs |0| |a| if x > a { x } else { a }",
+    ),
+    (
+      Some("int array array int -> bool"),
+      "(for x in xs { (x as f64) * 0.5 }).length()",
+    ),
+    (
+      Some("int array array i32 int -> bool"),
+      "(for x in xs { { a: x ^ n, b: x & 15 } }).length()",
+    ),
+    // Elements that are put together first: booleans, and numbers that aren't all as big.
+    (None, "(for x in xs { x > n }).length()"),
+    (None, "(for x in xs { { a: x ^ n, b: 0.5 } }).length()"),
     // One that adds up floats, and one with strings.
     (
       None,
