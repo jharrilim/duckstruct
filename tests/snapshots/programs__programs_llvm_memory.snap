@@ -35,6 +35,7 @@ closures: live=0 allocations=0 bytes=0
 compress_formats: live=0 allocations=1901 bytes=1468162
 compress_tar: live=0 allocations=155372 bytes=7280211
 compress_zip: live=0 allocations=6665 bytes=337306
+counters: live=0 allocations=251 bytes=14591
 crypto_digests: live=0 allocations=259 bytes=1016666
 crypto_kdfs: live=0 allocations=230 bytes=12559
 crypto_off_thread: live=0 allocations=19 bytes=804

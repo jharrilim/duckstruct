@@ -342,6 +342,7 @@ fn mir_rc_for(source: &str) -> String {
     super::loop_recursion(program);
     super::merge_loops(program, false);
     super::stream_splits(program, false);
+    super::check_ahead(program);
     super::share_lookups(program);
     super::insert_rc_program(program, |k| generator.is_counted(k));
     super::verify_program(program, generator).expect("verifying");
@@ -756,6 +757,58 @@ fn a_loop_that_feeds_another_is_one_with_it() {
     });
     let made = go.matches("= reserve ").count() + empty.count();
     assert_eq!(made, arrays, "{}\n{}", body, go);
+  }
+}
+
+/// Loops with a counter: whether each is made twice, one of them with no overflow checks.
+#[test]
+fn a_counter_is_asked_about_ahead_of_its_loop() {
+  for (twice, body) in [
+    // Passed on, or with a constant added, either way round, and more than once.
+    (true, "for x in xs |0| |c| if x > 1.0 { c + 1 } else { c }"),
+    (true, "for x in xs |n| |c| if x > 1.0 { 3 + c } else { c }"),
+    (true, "for x in xs |n| |c| if x > 1.0 { c + 1 + 2 } else { c }"),
+    (true, "for i in n..50 |0| |c| if i > 7 { c + 1 } else { c }"),
+    (true, "for x in xs |0i64| |c| c + 1i64"),
+    // Set to something from before the loop, or a constant.
+    (true, "for x in xs |0| |c| if x > 1.0 { c + 1 } else { 0 }"),
+    (true, "for x in xs |0| |c| if x > 1.0 { c + 1 } else { n }"),
+    // In an object, and one from another.
+    (true, "{ let e = for x in xs |{ a: n, b: 0 }| |s| if x > 1.0 { { a: s.a + 1, b: s.b } } else { { a: s.a, b: s.b + 1 } }; e.a }"),
+    (true, "{ let e = for x in xs |{ a: n, b: 0 }| |s| { a: s.b + 1, b: s.a + 2 }; e.a }"),
+    (true, "{ let e = for x in xs |{ it: { a: n }, b: 0.0 }| |s| { it: { a: s.it.a + 1 }, b: x }; e.it.a }"),
+    // Left early, or stopped by something else.
+    (true, "for x in xs |0| |c| if x > 9.0 { break c } else { c + 1 }"),
+    (true, "for x in xs |0| |c| if xs[c] > 9.0 { c + 1 } else { c }"),
+    // Less, by something that isn't known, by more each time, or by what's most of an `i32`.
+    (false, "for x in xs |0| |c| c - 1"),
+    (false, "for x in xs |0| |c| c + -1"),
+    (false, "for x in xs |0| |c| c + n"),
+    (false, "for x in xs |1| |c| c + c"),
+    (false, "for x in xs |0| |c| c + 2000000000"),
+    // Another check is left.
+    (false, "for x in xs |{ a: 0, b: 1 }| |s| { a: s.a + 1, b: s.b * n }"),
+    // It has no rounds to know of, or makes a string each time.
+    (false, "{ let e = while s.x < 9.0 |{ x: xs[0], c: 0 }| |s| { x: s.x * 2.0, c: s.c + 1 }; e.c }"),
+    (false, "{ let e = for x in xs |{ t: \"\", c: 0 }| |s| { t: s.t + x, c: s.c + 1 }; e.c }"),
+    // No checks to take out.
+    (false, "for x in xs |0.0| |c| c + x"),
+  ] {
+    let source = format!(
+      "f go(xs: [f64], n: i32) = {}\nf g(xs: [f64], n: i32) {{ go(xs, n) }}",
+      body
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    let loops = go.matches("= int_lt ").count();
+    let made = if body.contains("while") { 0 } else { 1 };
+    assert_eq!(loops, made + twice as usize, "{}\n{}", body, go);
+    if twice {
+      // As many checks as before, in the loop that has them.
+      let sums = go.matches("= add ").count();
+      assert_eq!(sums, 2 * go.matches("add_ok ").count(), "{}\n{}", body, go);
+    }
   }
 }
 

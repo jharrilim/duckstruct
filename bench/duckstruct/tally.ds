@@ -1,0 +1,40 @@
+// How many of a thermometer's readings are over a limit, and under it, for many limits.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+struct Made { seed: i64, readings: [i32] }
+
+let made = for _ in 0..size() |Made { seed: 42, readings: [] }| |m| {
+  let next = (m.seed * 1103515245 + 12345) % 2147483648
+  Made { seed: next, readings: m.readings.push((next / 65536 % 1000) as i32) }
+}
+
+struct Tally { over: i32, under: i32 }
+
+f tally(readings: [i32], limit: i32): Tally =
+  for r in readings |Tally { over: 0, under: 0 }| |t| {
+    if r > limit {
+      Tally { over: t.over + 1, under: t.under }
+    } else if r < limit {
+      Tally { over: t.over, under: t.under + 1 }
+    } else {
+      t
+    }
+  }
+
+// The widest any limit's two counts are apart, and all of those over one.
+struct Seen { widest: i32, over: i64 }
+
+let seen = for limit in 0..1000 |Seen { widest: 0, over: 0 }| |s| {
+  let t = tally(made.readings, limit)
+  let apart = if t.over > t.under { t.over - t.under } else { t.under - t.over }
+  Seen { widest: if apart > s.widest { apart } else { s.widest }, over: s.over + t.over as i64 }
+}
+
+print(seen.widest)
+print(seen.over)

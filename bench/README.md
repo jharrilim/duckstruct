@@ -31,6 +31,7 @@ Each benchmark is `duckstruct/<name>.ds` and `rust/src/bin/<name>.rs`:
 | `map_update` | The same, with number keys and `update` |
 | `words` | Building and splitting strings, and a map with string keys |
 | `pipeline` | Going through an array in steps, a loop for each |
+| `tally` | Counting in a loop, two things at once |
 | `binary_trees` | Many small allocations |
 
 The Rust columns:
@@ -115,6 +116,9 @@ What's behind the larger gaps:
 - **`pipeline`**: the table is from before a loop with a `where` was merged with the one that reads it
   (see [effects.md](../docs/design/effects.md)). Now none of its three arrays is made, as none is by
   Rust's iterators. On another machine, it went from 208 ms to 136 ms.
+- **`tally`** isn't in the table, being newer than it. On another machine it takes 26 ms, as Rust does,
+  and Rust with overflow checks 571 ms. The check is made once, before the loop (see
+  [cheaper-checks.md](../docs/design/cheaper-checks.md)).
 - **`sort`, the other way**: integers go by a radix sort (`sort.c`), where Rust's sort compares
   them. That takes as much memory again as the array while it runs.
 - **`levenshtein`, idiomatic**: Rust's own two builds differ by more than twice, the *checked* one

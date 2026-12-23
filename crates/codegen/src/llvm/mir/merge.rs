@@ -964,7 +964,7 @@ fn drain(
 }
 
 /// Changes what each block from the one at `first` on reads, as `name` does.
-fn rename(func: &mut Function, first: usize, name: impl Fn(&mut Var)) {
+pub(super) fn rename(func: &mut Function, first: usize, name: impl Fn(&mut Var)) {
   for block in &mut func.blocks[first..] {
     for inst in &mut block.insts {
       if let Op::DebugBind(_, v) = &mut inst.op {
@@ -976,7 +976,7 @@ fn rename(func: &mut Function, first: usize, name: impl Fn(&mut Var)) {
   }
 }
 
-fn var(func: &mut Function, kind: Kind) -> Var {
+pub(super) fn var(func: &mut Function, kind: Kind) -> Var {
   func.vars.push(VarInfo { kind, name: None });
   Var(func.vars.len() as u32 - 1)
 }

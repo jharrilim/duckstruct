@@ -6,6 +6,7 @@
 //! variable, and every block ends in one [`Terminator`]. Joins (the end of an `if`/`else`,
 //! a loop header) take their incoming values as block parameters rather than phi nodes.
 
+mod ahead;
 mod builder;
 mod effects;
 mod emit;
@@ -22,6 +23,7 @@ mod verify;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use ahead::check_ahead;
 pub(crate) use builder::FunctionBuilder;
 pub(crate) use emit::build_module;
 pub(crate) use lookups::share_lookups;

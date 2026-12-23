@@ -441,6 +441,17 @@ impl Loops {
     Some(&at.blocks)
   }
 
+  /// The loops with no other in them that count up to something that stays the same: where
+  /// each starts, and its blocks.
+  pub(crate) fn innermost_counted(&self) -> impl Iterator<Item = (usize, &HashSet<usize>)> {
+    let heads = || self.loops.iter().map(|l| l.head);
+    let innermost = move |l: &&Loop| heads().all(|h| h == l.head || !l.blocks.contains(&h));
+    let counted = self.loops.iter().filter(|l| l.counts).filter(innermost);
+    counted
+      .filter(|l| self.tangled.is_disjoint(&l.blocks))
+      .map(|l| (l.head, &l.blocks))
+  }
+
   /// Whether a loop that starts in `blocks` may never end.
   fn may_not_end(&self, blocks: &HashSet<usize>) -> bool {
     let endless = |l: &Loop| !l.counts && blocks.contains(&l.head);

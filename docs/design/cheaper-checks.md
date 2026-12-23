@@ -1,0 +1,175 @@
+# Overflow checks that cost less
+
+Status: step 1, counters, is built (`mir/ahead.rs`). Steps 2 and 3 aren't.
+
+An integer overflow stops a Duckstruct program, and that stays so: same message, same line, same
+moment. What a check costs is rarely the check itself. It's that LLVM can't change a loop around an
+instruction that may stop the program (see [range-analysis.md](range-analysis.md)). This is about two
+ways to ask the question somewhere cheaper.
+
+## What there is to gain
+
+On a cloud machine, a noisy one, best of 5 to 9 runs. The programs are what `ds` makes, with their LLVM
+code changed by hand, but for the two rows on counting, where all but the first number is from the same
+loop in C or Rust:
+
+| | Now | As designed | No checks at all | Rust, unchecked |
+|---|--:|--:|--:|--:|
+| `spectral_norm` | 199 ms | not tried (see below) | 129 ms | 138 ms |
+| Counting the items over a limit, half of them | 416 ms | 22 ms | | 24 ms |
+| The same, one in a thousand | 50 ms | 21 ms | | 25 ms |
+| `collatz` | 250 to 350 ms | 171 to 183 ms | 123 to 129 ms | 143 ms |
+
+For `spectral_norm`, the design was tried in C: 142 ms, against 140 without checks and 170 with them.
+
+`collatz` has a range because where its loop lands in memory changes its time: the same instructions,
+moved by 16 bytes, take 259 ms or 352. So it was timed at four places. **One timing of `collatz`, before
+and after a change, says little.** The new code took about the same at all four.
+
+`nqueens` would go from 265 to 230 ms without its check, but that's of a sum after a call, which
+neither way helps.
+
+How often there's something to do, in the 550 different innermost `for` loops of 60 programs: 99 have
+an overflow check left in our own code. In 46 of them one follows the loop's index, and in 15 there's a
+counter. (Some of those LLVM takes out by itself.)
+
+## 1. One check ahead of a loop
+
+```
+for x in xs |0| |n| if x > limit { n + 1 } else { n }
+for j in 0..v.length() |0.0| |acc| acc + a(i, j) * v[j]
+```
+
+A `for` knows how many rounds it has before it starts. If nothing can overflow in any of them, that's
+known then too. The loop is made twice:
+
+```
+if <nothing can overflow> { the loop, with no overflow checks } else { the loop as it is now }
+```
+
+The second is the program as written, so an overflow is reported just as it is today, by the same code,
+after whatever the loop had done by then. The question ahead needn't be exact. If it says no when
+nothing would have overflowed, the loop is only as slow as now.
+
+Two kinds of check can be asked about ahead:
+
+- **A counter**: a running value that's only ever passed on as it is or with constants above 0 added.
+  If they come to `k` in the longest way through a round, it fits if `start + k * rounds` does. It may
+  also be set to a constant, or something from before the loop, which are then starts like the first.
+- **What follows the index**: made only of the index, values from outside the loop and constants, with
+  `+`, `*` and `/` by a constant above 0. If all it's made of is at least 0, it only grows with the
+  index, so it fits in every round if it does in the last. That's worked out with the last index, with
+  flags for what overflows. Values from outside are asked whether they're at least 0 as the program
+  runs, unless `ranges` already shows it.
+
+The question itself mustn't overflow or stop. For counters there's no arithmetic in it to: half of what
+the type holds is kept for the loop, which gives a most rounds and a highest start, both constants. An
+`i32` that goes up by 1 is counted with no checks for up to 1,073,741,823 rounds, if it starts no higher
+than 1,073,741,824. (An `i8` gets 63, so one that small gains less.) What follows the index will need
+wrapping arithmetic and overflow flags, any of which means no.
+
+It's only done if every overflow check in the loop goes. One left would still be in LLVM's way, for
+twice the code. Index checks stay: LLVM takes out most of them.
+
+### Calls
+
+`spectral_norm`'s arithmetic is in a function, `a(i, j)`, and calls aren't put in line until LLVM does
+it, which is after this. So in the loop with no checks, a call to a small function that has no branches
+but its checks, and does nothing but arithmetic, is replaced by what it does. The other loop keeps
+the call, and so its line in a backtrace.
+
+### Limits
+
+Code grows, so only innermost loops of up to 60 instructions, that call nothing, take no memory and
+print nothing. With one of those in it, a check saved isn't worth a second loop. It's done after loops
+are merged, which may leave fewer, and before reference counting.
+
+### A struct's fields, each by itself
+
+The only way to have two running values is an object, and at first a loop with one gained nothing:
+
+```
+if r > limit { Tally { over: t.over + 1, under: t.under } } else { t }
+```
+
+LLVM splits up a struct passed from block to block if every way makes a new one. Here one passes on the
+one it was given, so it stayed whole, and LLVM didn't see two numbers. So a struct of up to 16 numbers,
+and nothing else, is now given to a block a field at a time (`parts_of`, in `mir/emit.rs`). Doing it to
+every struct made a program with big async functions take 30% longer to compile, for nothing measured.
+
+### What it gave
+
+On the same machine as above, before and after, taking turns:
+
+| | Before | After | Rust | Rust, checked |
+|---|--:|--:|--:|--:|
+| `tally`, a benchmark added for this | 592 ms | 26 ms | 26 ms | 571 ms |
+| Counting the items over a limit, half of them | 416 ms | 25 ms | 24 ms | |
+| The same, one in a thousand | 50 ms | 29 ms | 25 ms | |
+
+No other benchmark changed, and neither did how long programs take to compile, beyond noise. Few
+programs have a loop for it: 12 loops in the 362 of `tests/programs` and `bench`. Among them are those
+that count lines and columns for errors in TOML, YAML, XML and HTML.
+
+## 2. An `if` with no branch
+
+```
+n: if s.n % 2 == 0 { s.n / 2 } else { 3 * s.n + 1 }
+```
+
+`collatz` doesn't know its rounds, so nothing can be asked ahead. Its cost is guessing which arm is
+next, wrong about half the time. Both arms can be worked out and one chosen, if an overflow in the arm
+that's not wanted is let pass:
+
+```
+half = n / 2;  up = 3 * n + 1, wrapping, with a flag for each step
+if no flag { n = choose(n % 2 == 0, half, up) } else { the `if` as it is now }
+```
+
+The `if` as it is now then does the right thing for either arm. LLVM kept this shape through
+all it does, and made one jump, nearly never taken, and a conditional move.
+
+**This isn't always quicker.** If the processor can guess the condition, the branch is nearly free, and
+working out both arms isn't. In C, choosing between `3 * s + 1` and `s >> 7`, and counting:
+
+| | Branch | Both arms |
+|---|--:|--:|
+| Counting, condition at random | 335 ms | 84 ms |
+| Counting, true one time in a thousand | 40 ms | 88 ms |
+| Choosing, at random | 189 ms | 197 ms |
+| Choosing, true one time in a thousand | 57 ms | 195 ms |
+
+Of 70 `if`s of this shape found in loops, most are in parsers, asking whether a byte is a newline or a
+digit, which is guessed well. Doing it to all of them would make those slower. So it's only for a
+condition on whether a number is even or odd (`x % 2` or `x & 1`, compared with 0 or 1), which is as
+good as a coin toss for most numbers. Only `collatz` has one, of the programs looked at. It's worth
+building after the first, and only if it stays small.
+
+## Steps
+
+1. **Counters** (built): the loop made twice, and the question ahead, for counters alone.
+2. **What follows the index**, and small functions called with it. That's `spectral_norm`.
+3. **Odd or even**, as above. That's `collatz`.
+
+Each is measured before the next is begun: every benchmark before and after, `collatz` at several
+places in memory, and how much longer `ds compile` takes and how much bigger programs get.
+
+## Tests
+
+- A table in `mir/tests.rs` of loops, and whether each is made twice.
+- Programs that overflow, or come as near as they can (`counters*.ds`): the same output, error and line
+  as before. With every kind of integer, starts below 0, and loops of no rounds.
+- Random loops, 12 to a program, run by the compiler before and after, with starts near where each type
+  ends: 105 programs and 10,080 runs did the same, 1,050 of them stopping. (45 more didn't compile.) With
+  the question made wrong on purpose, 15 of 17 programs did something else. (The script isn't in the
+  repository.)
+
+## Considered, and not chosen
+
+- **Going through the loop without stopping, then looking whether anything overflowed.** It needs no
+  reasoning about what grows. But in C it made `spectral_norm`'s loop slower than now: 245 ms against
+  170, as every flag is still worked out.
+- **Solving for the values that fit**, so that `3 * n + 1` is one comparison of `n`. It took 155 to
+  168 ms at the four places, where the plain flags took 171 to 183. That's more to get right for
+  little.
+- **Both arms for every small `if`.** See the table above.
