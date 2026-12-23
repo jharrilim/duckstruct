@@ -1,6 +1,6 @@
 # Overflow checks that cost less
 
-Status: a design. Nothing here is built.
+Status: step 1, counters, is built (`mir/ahead.rs`). Steps 2 and 3 aren't.
 
 An integer overflow stops a Duckstruct program, and that stays so: same message, same line, same
 moment. What a check costs is rarely the check itself. It's that LLVM can't change a loop around an
@@ -54,15 +54,19 @@ nothing would have overflowed, the loop is only as slow as now.
 Two kinds of check can be asked about ahead:
 
 - **A counter**: a running value that's only ever passed on as it is or with constants above 0 added.
-  If they come to `k` in the longest way through a round, it fits if `start + k * rounds` does.
+  If they come to `k` in the longest way through a round, it fits if `start + k * rounds` does. It may
+  also be set to a constant, or something from before the loop, which are then starts like the first.
 - **What follows the index**: made only of the index, values from outside the loop and constants, with
   `+`, `*` and `/` by a constant above 0. If all it's made of is at least 0, it only grows with the
   index, so it fits in every round if it does in the last. That's worked out with the last index, with
   flags for what overflows. Values from outside are asked whether they're at least 0 as the program
   runs, unless `ranges` already shows it.
 
-The question itself mustn't overflow or stop. It's worked out with wrapping arithmetic and overflow
-flags, and any flag means no. With no rounds, the loop as it is now is taken.
+The question itself mustn't overflow or stop. For counters there's no arithmetic in it to: half of what
+the type holds is kept for the loop, which gives a most rounds and a highest start, both constants. An
+`i32` that goes up by 1 is counted with no checks for up to 1,073,741,823 rounds, if it starts no higher
+than 1,073,741,824. (An `i8` gets 63, so one that small gains less.) What follows the index will need
+wrapping arithmetic and overflow flags, any of which means no.
 
 It's only done if every overflow check in the loop goes. One left would still be in LLVM's way, for
 twice the code. Index checks stay: LLVM takes out most of them.
@@ -76,8 +80,36 @@ the call, and so its line in a backtrace.
 
 ### Limits
 
-Code grows, so only innermost loops of up to about 60 instructions. Not where the loop can already be
-turned into something else by `merge_loops`: it runs after that, and before reference counting.
+Code grows, so only innermost loops of up to 60 instructions, that call nothing, take no memory and
+print nothing. With one of those in it, a check saved isn't worth a second loop. It's done after loops
+are merged, which may leave fewer, and before reference counting.
+
+### A struct's fields, each by itself
+
+The only way to have two running values is an object, and at first a loop with one gained nothing:
+
+```
+if r > limit { Tally { over: t.over + 1, under: t.under } } else { t }
+```
+
+LLVM splits up a struct passed from block to block if every way makes a new one. Here one passes on the
+one it was given, so it stayed whole, and LLVM didn't see two numbers. So a struct of up to 16 numbers,
+and nothing else, is now given to a block a field at a time (`parts_of`, in `mir/emit.rs`). Doing it to
+every struct made a program with big async functions take 30% longer to compile, for nothing measured.
+
+### What it gave
+
+On the same machine as above, before and after, taking turns:
+
+| | Before | After | Rust | Rust, checked |
+|---|--:|--:|--:|--:|
+| `tally`, a benchmark added for this | 592 ms | 26 ms | 26 ms | 571 ms |
+| Counting the items over a limit, half of them | 416 ms | 25 ms | 24 ms | |
+| The same, one in a thousand | 50 ms | 29 ms | 25 ms | |
+
+No other benchmark changed, and neither did how long programs take to compile, beyond noise. Few
+programs have a loop for it: 12 loops in the 362 of `tests/programs` and `bench`. Among them are those
+that count lines and columns for errors in TOML, YAML, XML and HTML.
 
 ## 2. An `if` with no branch
 
@@ -115,7 +147,7 @@ building after the first, and only if it stays small.
 
 ## Steps
 
-1. **Counters**: the loop made twice, and the question ahead, for counters alone.
+1. **Counters** (built): the loop made twice, and the question ahead, for counters alone.
 2. **What follows the index**, and small functions called with it. That's `spectral_norm`.
 3. **Odd or even**, as above. That's `collatz`.
 
@@ -124,12 +156,13 @@ places in memory, and how much longer `ds compile` takes and how much bigger pro
 
 ## Tests
 
-- A table in `mir/tests.rs` of loops, and how many overflow checks the quicker one has.
-- Programs that overflow in the first round, a middle one and the last, by one: the same output, error
-  and line as before. And just short of it, where the quicker loop is taken at its limit.
-- Loops of no rounds, values below 0 from outside, a counter that starts below 0, `i8` to `u64`.
-- Random programs run by the compiler before and after, as for [effects.md](effects.md), made to come
-  close to each type's ends.
+- A table in `mir/tests.rs` of loops, and whether each is made twice.
+- Programs that overflow, or come as near as they can (`counters*.ds`): the same output, error and line
+  as before. With every kind of integer, starts below 0, and loops of no rounds.
+- Random loops, 12 to a program, run by the compiler before and after, with starts near where each type
+  ends: 105 programs and 10,080 runs did the same, 1,050 of them stopping. (45 more didn't compile.) With
+  the question made wrong on purpose, 15 of 17 programs did something else. (The script isn't in the
+  repository.)
 
 ## Considered, and not chosen
 

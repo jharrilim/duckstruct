@@ -1,0 +1,14 @@
+// The counter overflows in the last round but one, as it would if it was checked each time.
+struct Input { xs: [i32], most: i32 }
+let input = Input::decode("{\"xs\": [4, 9, 2, 1, 7, 3], \"most\": 2147483647}")?
+
+struct Tally { over: i32, under: i32 }
+f tally(xs: [i32], start: i32): Tally = for x in xs |Tally { over: start, under: 0 }| |t| {
+  if x > 2 {
+    Tally { over: t.over + 1, under: t.under }
+  } else {
+    Tally { over: t.over, under: t.under + 1 }
+  }
+}
+print(tally(input.xs, input.most - 4))
+print(tally(input.xs, input.most - 2))

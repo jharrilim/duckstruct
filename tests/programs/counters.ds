@@ -1,0 +1,66 @@
+// Loops that count, made twice: with overflow checks, and without where none could fail.
+struct Input { xs: [i32], most: i32, least: i32, small: i8, byte: u8, big: i64, huge: u64 }
+let input = Input::decode("{\"xs\": [4, 9, 2, 1, 7, 3], \"most\": 2147483647, \"least\": -2147483647, \"small\": 120, \"byte\": 249, \"big\": 9007199254740000, \"huge\": 0}")?
+let xs = input.xs
+
+f over(xs: [i32], start: i32): i32 = for x in xs |start| |n| if x > 2 { n + 1 } else { n }
+print(over(xs, 0))
+print(over([], input.most))
+print(over(xs, input.least))
+// Up to the last there is.
+print(over(xs, input.most - 4))
+// Halfway, where one loop takes over from the other.
+print(over(xs, 1073741823))
+print(over(xs, 1073741824))
+print(over(xs, 1073741825))
+
+f in_small(xs: [i32], start: i8): i8 = for x in xs |start| |n| if x > 2 { n + 1 } else { n }
+print(in_small(xs, input.small))
+print(in_small(xs, 0))
+print(for _ in 0..100 |input.small - 120| |n| n + 1)
+f in_byte(xs: [i32], start: u8): u8 = for x in xs |start| |n| n + 1
+print(in_byte(xs, input.byte))
+f in_big(xs: [i32], start: i64): i64 = for x in xs |start| |n| if x > 2 { n + 3 } else { n }
+print(in_big(xs, input.big))
+f in_huge(xs: [i32], start: u64): u64 = for x in xs |start| |n| n + 1
+print(in_huge(xs, input.huge))
+
+struct Tally { over: i32, under: i32 }
+f tally(xs: [i32], limit: i32): Tally = for x in xs |Tally { over: 0, under: 0 }| |t| {
+  if x > limit {
+    Tally { over: t.over + 1, under: t.under }
+  } else if x < limit {
+    Tally { over: t.over, under: t.under + 1 }
+  } else {
+    t
+  }
+}
+print(tally(xs, 4))
+
+// The most in a row, which goes back to 0.
+struct Run { now: i32, best: i32 }
+f longest(xs: [i32]): i32 {
+  let end = for x in xs |Run { now: 0, best: 0 }| |r| {
+    let now = if x > 2 { r.now + 1 } else { 0 }
+    Run { now: now, best: if now > r.best { now } else { r.best } }
+  }
+  end.best
+}
+print(longest(xs))
+
+// Each from the other.
+f turns(xs: [i32], start: i32): string {
+  let end = for _ in xs |{ a: start, b: 1 }| |s| { a: s.b, b: s.a + 2 }
+  end.a + " " + end.b
+}
+print(turns(xs, 5))
+print(turns(xs, input.most - 6))
+
+// Left early, before it would overflow.
+f until(xs: [i32], start: i32): i32 = for x in xs |start| |n| if x == 1 { break n } else { n + 1 }
+print(until(xs, input.most - 3))
+
+// A range that has no rounds, and one from below 0.
+f rounds(from: i32, to: i32, start: i32): i32 = for i in from..to |start| |n| if i % 2 == 0 { n + 1 } else { n }
+print(rounds(9, input.xs[0], input.most))
+print(rounds(-5, input.xs[0], 0))

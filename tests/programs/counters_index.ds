@@ -1,0 +1,7 @@
+// The loop with no overflow checks still has its index ones, which say which it was.
+struct Input { xs: [i32] }
+let input = Input::decode("{\"xs\": [4, 9, 2, 1, 7, 3]}")?
+
+f go(xs: [i32], start: i32): i32 = for _ in xs |start| |n| if xs[n] > 3 { n + 2 } else { n }
+print(go(input.xs, 0))
+print(go(input.xs, 4))

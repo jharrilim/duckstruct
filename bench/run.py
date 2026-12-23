@@ -42,6 +42,7 @@ SIZES = {
     "map_update": 10_000_000,
     "words": 1_500_000,
     "pipeline": 500_000,
+    "tally": 200_000,
     "binary_trees": 19,
 }
 

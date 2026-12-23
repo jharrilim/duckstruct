@@ -12,7 +12,7 @@ use inkwell::module::Module;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{
   AggregateValueEnum, BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PhiValue,
-  PointerValue, ValueKind,
+  PointerValue, StructValue, ValueKind,
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
@@ -378,7 +378,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
       values.insert(*p, v);
     }
     // Block parameters become phis, filled in once every block is emitted.
-    let mut phis: HashMap<Var, PhiValue<'ctx>> = HashMap::new();
+    let mut phis: HashMap<Var, Vec<(Vec<u32>, PhiValue<'ctx>)>> = HashMap::new();
+    let optimized = self.generator.opt_level != crate::OptLevel::None;
     if is_main {
       builder.position_at_end(blocks[&BlockId(0)]);
       self.keep_arguments(llvm)?;
@@ -387,16 +388,38 @@ impl<'ctx> Emitter<'_, 'ctx> {
       builder.position_at_end(blocks[id]);
       for p in &func.block(*id).params {
         let ty = self.generator.kind_type(func.kind(*p), context);
-        let phi = e(builder.build_phi(ty, &format!("v{}", p.0)))?;
-        phis.insert(*p, phi);
-        values.insert(*p, phi.as_basic_value());
+        let mut parts = Vec::new();
+        if !(optimized && parts_of(ty, &mut Vec::new(), &mut parts)) {
+          parts = vec![(Vec::new(), ty)];
+        }
+        let name = format!("v{}", p.0);
+        let mut made = Vec::new();
+        for (path, ty) in parts {
+          made.push((path, e(builder.build_phi(ty, &name))?));
+        }
+        phis.insert(*p, made);
+      }
+      // (After them all, as a block's phis come first.)
+      for p in &func.block(*id).params {
+        let whole = match &phis[p][..] {
+          [(path, phi)] if path.is_empty() => phi.as_basic_value(),
+          parts => {
+            let ty = self.generator.kind_type(func.kind(*p), context);
+            let mut whole = ty.into_struct_type().get_poison();
+            for (path, phi) in parts {
+              whole = put_part(builder, whole, path, phi.as_basic_value())?;
+            }
+            whole.into()
+          }
+        };
+        values.insert(*p, whole);
       }
     }
 
     // Where this function stops with each message known now: checks that fail with the same
     // one (each integer overflow) share it, so another check costs only a branch. Not in an
     // unoptimized build with line tables, where a debugger is to show which check it was.
-    let shares = described.is_none() || self.generator.opt_level != crate::OptLevel::None;
+    let shares = described.is_none() || optimized;
     // Each stop takes where the check that went to it is (a phi of `where_text`s).
     let mut stops: HashMap<PointerValue<'ctx>, (BasicBlock<'ctx>, PhiValue<'ctx>)> = HashMap::new();
     let failed_in = || {
@@ -605,8 +628,18 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
       }
     }
+    builder.unset_current_debug_location();
     for (param, value, from) in incoming {
-      phis[&param].add_incoming(&[(&value, from)]);
+      for (path, phi) in &phis[&param] {
+        if let Some(end) = from.get_terminator() {
+          builder.position_before(&end);
+        }
+        let mut part = value;
+        for i in path {
+          part = e(builder.build_extract_value(part.into_struct_value(), *i, ""))?;
+        }
+        phi.add_incoming(&[(&part, from)]);
+      }
     }
     Ok(())
   }
@@ -2263,4 +2296,56 @@ fn holds_nothing(ty: BasicTypeEnum<'_>) -> bool {
     BasicTypeEnum::ArrayType(at) => at.is_empty() || holds_nothing(at.get_element_type()),
     _ => false,
   }
+}
+
+/// The most parts a struct is passed to a block in.
+const MOST_PARTS: usize = 16;
+
+/// What `ty` is made of, if it's a struct of a few numbers and nothing else: how to come to each,
+/// and its type.
+///
+/// Each is passed to a block by itself. LLVM leaves a struct whole where one way to the block
+/// passes on one it was given, and then doesn't see that a loop's running values are each a
+/// number it could work out several rounds of at a time. (With a string or an array in it there's
+/// less to gain, and big functions took a third longer to compile with those split too.)
+fn parts_of<'ctx>(
+  ty: BasicTypeEnum<'ctx>,
+  path: &mut Vec<u32>,
+  parts: &mut Vec<(Vec<u32>, BasicTypeEnum<'ctx>)>,
+) -> bool {
+  match ty {
+    BasicTypeEnum::StructType(of) => {
+      let fields = of.get_field_types();
+      let few = fields.into_iter().enumerate().all(|(i, ty)| {
+        path.push(i as u32);
+        let few = parts_of(ty, path, parts);
+        path.pop();
+        few
+      });
+      few && !parts.is_empty()
+    }
+    BasicTypeEnum::IntType(_) | BasicTypeEnum::FloatType(_) => {
+      parts.push((path.clone(), ty));
+      !path.is_empty() && parts.len() <= MOST_PARTS
+    }
+    _ => false,
+  }
+}
+
+/// `whole` with `part` in it at `path`.
+fn put_part<'ctx>(
+  builder: &Builder<'ctx>,
+  whole: StructValue<'ctx>,
+  path: &[u32],
+  part: BasicValueEnum<'ctx>,
+) -> Result<StructValue<'ctx>, String> {
+  let (i, rest) = path.split_first().expect("a part of a struct");
+  let part = match rest {
+    [] => part,
+    rest => {
+      let inner = e(builder.build_extract_value(whole, *i, ""))?;
+      put_part(builder, inner.into_struct_value(), rest, part)?.into()
+    }
+  };
+  Ok(e(builder.build_insert_value(whole, part, *i, ""))?.into_struct_value())
 }
