@@ -71,6 +71,9 @@ keys were added in, and Duckstruct's does.
 
 ## Results
 
+The site's benchmarks page reads this table, the one of what each benchmark measures, and the sentence below as it's
+built (`site/src/components/benchmarks/results.ts`), so it shows what's here.
+
 Measured on 2026-12-24, best of 13 rounds, with rustc 1.97.0 (LLVM 22.1.6), on a cloud machine (Intel
 Xeon, 2.10 GHz, with AVX-512) shared with others. Its times move by 10% or so between runs, and those of
 `map_counts`, `binary_trees` and `collatz` by more (`collatz` depends on where its loop lands in memory

@@ -7,7 +7,7 @@ import Search from '@astrojs/starlight/components/Search.astro';
 import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
 import SiteTitle from './SiteTitle.astro';
 import ThemeToggle from './ThemeToggle.astro';
-import { blog, docs, guide, playground } from './siteLinks';
+import { benchmarks, blog, docs, guide, playground } from './siteLinks';
 
 const pathname = Astro.url.pathname;
 ---
@@ -18,7 +18,7 @@ const pathname = Astro.url.pathname;
 	<div class="sl-hidden md:sl-flex print:hidden right-group">
 		<nav class="sl-flex site-links" aria-label="Main">
 			{
-				[guide, docs, blog, playground].map((link) => (
+				[guide, docs, blog, benchmarks, playground].map((link) => (
 					<a href={link.href} aria-current={link.current(pathname) ? 'page' : undefined}>
 						{link.label}
 					</a>
@@ -60,6 +60,22 @@ const pathname = Astro.url.pathname;
 		content: '';
 		height: 2rem;
 		border-inline-end: 1px solid var(--sl-color-gray-5);
+	}
+
+	/* Where the links only just fit, closer together, and the search box without its keys: or else the
+	   site's name is cut short. */
+	@media (min-width: 50rem) and (max-width: 60rem) {
+		.header {
+			gap: 0.75rem;
+		}
+		.right-group,
+		.social-icons,
+		.site-links {
+			gap: 0.7rem;
+		}
+		.header :global(site-search kbd) {
+			display: none;
+		}
 	}
 
 	.site-links a {
