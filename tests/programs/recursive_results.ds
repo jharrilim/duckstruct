@@ -1,0 +1,27 @@
+// A function that calls itself, called with values of a type it doesn't declare: it gives what
+// its other branches do. One given other types, or other known values, may not.
+use json::{ parse, Json }
+
+let n = match parse("3") { Result::Ok { value: Json::Number { value } } => value as i32, _ => 0 }
+
+f from(xs, i: i32) = if i >= n - 1 { xs[i] } else { from(xs, i + 1) }
+print(from(for i in 0..n { "a${i}" }, 0) + "!")
+print(from(for i in 0..n { i * 10 }, 0) + 1)
+print(from(for i in 0..n { [i, i] }, n - 3).length())
+
+// The value of `flag` picks what's given, and the inner call is given the other one.
+f turns(flag, i: i32) = if i <= 0 { if flag { 1 } else { "one" } } else { turns(!flag, i - 1) }
+print(turns(true, n))
+print(turns(true, n - 1))
+
+// A known value to start with isn't what it ends as.
+f sums(i: i32, total) = if i <= 0 { total } else { sums(i - 1, total + i) }
+print(sums(n, 0))
+print(sums(n, 0) == 0)
+
+f walk(xs, i: i32, best) =
+  if i >= n { best }
+  else if xs[i] > n { walk(xs, i + 1, Option::Some { value: xs[i] }) }
+  else { walk(xs, i + 1, best) }
+print(walk(for i in 0..n { i * 4 + 1 }, 0, Option::None))
+print(walk(for i in 0..n { i }, 0, Option::None))

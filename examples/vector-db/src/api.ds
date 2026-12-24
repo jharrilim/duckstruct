@@ -1,0 +1,115 @@
+// The HTTP API: what requests and answers look like, and what each request does.
+use http::{ Server, Request, Response, json }
+use index
+use index::{ Index, Found, Kept, fitting }
+use keeper::{ Keeper, Stats, keeper }
+
+// The most vectors a search may ask for.
+let MOST = 1000
+
+// `PUT /vectors/:id`'s body, and `POST /search`'s. What's an `Option` may be left out.
+struct NewVector { vector: [f32], tags: Option<Map<string, string>> }
+struct Query { vector: [f32], k: Option<i32>, tags: Option<Map<string, string>> }
+
+struct Stored { id: string }
+struct Results { results: [Found] }
+struct Problem { error: string }
+
+f tags_or_none(tags: Option<Map<string, string>>): Map<string, string> = match tags {
+  Option::Some { value } => value,
+  Option::None => [:],
+}
+
+// An answer that isn't what was asked for, as JSON.
+f problem(status: number, error: string): Response =
+  json(status, Problem::to_json(Problem { error }))
+
+f stored(id: string, status: number): Response =
+  json(status, Stored::to_json(Stored { id }))
+
+// Every route, for the vectors `db` holds, each of `dimensions` numbers.
+pub f api(db: Keeper, dimensions: i32): Server = Server {}
+  .put("/vectors/:id", f(req: Request) = put_vector(db, dimensions, req).await)
+  .get("/vectors/:id", f(req: Request) = get_vector(db, req).await)
+  .delete("/vectors/:id", f(req: Request) = delete_vector(db, req).await)
+  .post("/search", f(req: Request) = search(db, dimensions, req).await)
+  .get("/stats", f(req: Request) = json(200, Stats::to_json(db.stats().await)))
+
+f put_vector(db: Keeper, dimensions: i32, req: Request): Task<Response> =
+  match NewVector::decode(req.body.to_text_lossy()) {
+    Result::Err { error } => problem(400, error.message()),
+    Result::Ok { value: { vector, tags } } => match fitting(vector, dimensions) {
+      Result::Err { error } => problem(400, error),
+      Result::Ok { value: ready } => {
+        let id = req.param("id")
+        let replaced = db.put(id, ready, tags_or_none(tags)).await
+        stored(id, if replaced { 200 } else { 201 })
+      },
+    },
+  }
+
+f get_vector(db: Keeper, req: Request): Task<Response> = match db.get(req.param("id")).await {
+  Option::Some { value } => json(200, Kept::to_json(value)),
+  Option::None => not_found(req),
+}
+
+f delete_vector(db: Keeper, req: Request): Task<Response> =
+  if db.remove(req.param("id")).await { stored(req.param("id"), 200) } else { not_found(req) }
+
+f not_found(req: Request): Response = problem(404, "no vector ${req.param("id")}")
+
+f search(db: Keeper, dimensions: i32, req: Request): Task<Response> =
+  match Query::decode(req.body.to_text_lossy()) {
+    Result::Err { error } => problem(400, error.message()),
+    Result::Ok { value: { vector, k: asked, tags } } => {
+      let k = match asked { Option::Some { value } => value, Option::None => 10 }
+      match fitting(vector, dimensions) {
+        Result::Err { error } => problem(400, error),
+        _ where k < 1 || k > MOST => problem(400, "`k` must be from 1 to ${MOST}"),
+        Result::Ok { value: query } => {
+          let results = db.search(query, k, tags_or_none(tags)).await
+          json(200, Results::to_json(Results { results }))
+        },
+      }
+    },
+  }
+
+// What the API answers to a request, as its status and its body.
+f answer(server: Server, method: string, path: string, body: string): Task<string> = {
+  let req = Request {
+    method, target: path, path, query: [], headers: [], body: body.to_bytes(), params: [], remote: "",
+  }
+  match server.handler()(req).await {
+    Result::Ok { value: res } => "${res.status} ${res.body.to_text_lossy()}",
+    Result::Err { error } => error.message(),
+  }
+}
+
+test "vectors are added, found, replaced and removed" {
+  let db = keeper(index::empty(2))
+  let ask = f(method: string, path: string, body: string) = answer(api(db, 2), method, path, body).await
+  assert(ask("PUT", "/vectors/east", "{\"vector\": [2, 0], \"tags\": {\"lang\": \"en\"}}").await == "201 {\"id\":\"east\"}")
+  assert(ask("PUT", "/vectors/north", "{\"vector\": [0, 5]}").await == "201 {\"id\":\"north\"}")
+  assert(ask("GET", "/vectors/east", "").await == "200 {\"id\":\"east\",\"vector\":[1,0],\"tags\":{\"lang\":\"en\"}}")
+  assert(ask("POST", "/search", "{\"vector\": [3, 0], \"k\": 1}").await ==
+    "200 {\"results\":[{\"id\":\"east\",\"score\":1,\"tags\":{\"lang\":\"en\"}}]}")
+  assert(ask("POST", "/search", "{\"vector\": [0, 1], \"tags\": {\"lang\": \"en\"}}").await ==
+    "200 {\"results\":[{\"id\":\"east\",\"score\":0,\"tags\":{\"lang\":\"en\"}}]}")
+  assert(ask("PUT", "/vectors/east", "{\"vector\": [0, -1]}").await == "200 {\"id\":\"east\"}")
+  assert(ask("DELETE", "/vectors/north", "").await == "200 {\"id\":\"north\"}")
+  assert(ask("DELETE", "/vectors/north", "").await == "404 {\"error\":\"no vector north\"}")
+  assert(ask("GET", "/vectors/north", "").await == "404 {\"error\":\"no vector north\"}")
+  assert(ask("GET", "/stats", "").await == "200 {\"vectors\":1,\"dimensions\":2,\"searches\":2}")
+  db.stop()
+}
+
+test "says what's wrong with a request" {
+  let db = keeper(index::empty(2))
+  let ask = f(path: string, body: string) = answer(api(db, 2), "POST", path, body).await
+  assert(ask("/search", "{\"vector\": [1]}").await == "400 {\"error\":\"`vector` has 1 numbers, not 2\"}")
+  assert(ask("/search", "{\"vector\": [1, 0], \"k\": 0}").await == "400 {\"error\":\"`k` must be from 1 to 1000\"}")
+  assert(ask("/search", "{\"vector\": \"east\"}").await == "400 {\"error\":\"expected an array at vector\"}")
+  assert(ask("/search", "{").await.starts_with("400 "))
+  assert(ask("/nowhere", "").await.starts_with("404 "))
+  db.stop()
+}

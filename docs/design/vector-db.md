@@ -1,6 +1,6 @@
 # A vector database, as an example
 
-Status: designed, not built. The measurements are of prototypes, on 4 cores, best of 9 in turns unless it
+Status: step 1 is built. The measurements are of prototypes, on 4 cores, best of 9 in turns unless it
 says otherwise.
 
 ## Goal
@@ -24,7 +24,7 @@ the vectors: they come from whatever model the caller uses.
 | `PUT /vectors/:id` | Adds or replaces one: `{"vector": [...], "tags": {"lang": "en"}}` |
 | `GET /vectors/:id` | Gives it back |
 | `DELETE /vectors/:id` | Removes it |
-| `POST /search` | `{"vector": [...], "k": 10, "where": {"lang": "en"}, "exact": false}`: the nearest `k`, each with its id, score and tags |
+| `POST /search` | `{"vector": [...], "k": 10, "tags": {"lang": "en"}}`: the nearest `k` with those tags, each with its id, score and tags. `"exact": true` asks for the exact search, once there are two |
 | `POST /save` | Writes the file |
 | `GET /stats` | How many there are, how many dimensions, what's been asked |
 
@@ -60,6 +60,8 @@ Settings come from the environment, as `examples/api-server`'s do: `PORT`, `DATA
    Adding a vector takes some 200 µs and changes a few dozen links, so that's under 1% of it.
 7. **Removing marks a vector as gone.** A search still walks through it, but doesn't return it. Its place is
    taken back when the graph is next built from nothing, which `POST /save` does once a quarter are gone.
+   Until there's a graph, that's as soon as a quarter are, as it's cheap. Replacing a vector removes the
+   one there was and adds another.
 8. **A filter is asked during the walk,** which goes through vectors that don't fit but doesn't count them.
    When few fit, the walk goes on for long, so then it's an exact search of those. Where to change over is
    to be measured.
@@ -82,14 +84,13 @@ examples/vector-db/
     index.ds      ids, tags, vectors: add, remove, search
     exact.ds      comparing with every vector
     graph.ds      HNSW
-    heap.ds       the best candidates so far
+    best.ds       the best few a search has met (a heap, once the graph needs one)
     vectors.ds    dot product, scaling
     disk.ds       the file
     sample.ds     made-up vectors, for tests and measuring
 ```
 
-Each has its tests beside it. A test of ours builds the example and runs them, as nothing builds `examples/`
-now. Next to it goes `examples/README.md`'s entry.
+Each has its tests beside it. `tests/examples.rs` builds every example and runs its tests: nothing did before. Next to it goes `examples/README.md`'s entry.
 
 The Rust version and what measures both are in `bench/vector-db/`, so the example stays only an example.
 
@@ -173,25 +174,42 @@ freezing the top level), once there's a program to try it on.
 
 ## Gaps
 
+What's fixed, and with which step:
+
+| Gap | Kind | Step |
+|---|---|---|
+| `==` on arrays or tuples known when compiling compared their numbers' types too: with `f same(xs: [i32]): [i32] = for x in xs { x }`, `same([5, 6]) == [5, 6]` was `false` | Wrong answer | 1 |
+| `0.1` inside a pattern (`P { x: 0.1 }`, `[0.1, ...rest]`) never matched an `f32`, and `match x { 0.1 => ... }` didn't where `x` was known | Wrong answer | 1 |
+| A value from a channel was accepted as any type, and so was what a function gives that calls itself, where only its arguments say (`f first(xs, i) = if ... { xs[i] } else { first(xs, i + 1) }`) | Missed error | 1 |
+| A function that calls itself with a new type each time (`grows([x])`) hung the compiler, or overflowed its stack | Crash | 1 |
+| A generic function couldn't name its type parameter in its body (`let c: Channel<T> = channel()`) | Missing | 1 |
+| Errors about `Type::decode`'s argument left out its name, and one about a `use` underlined the comment after it too | Message | 1 |
+
+What's left:
+
 | Gap | Kind | When |
 |---|---|---|
-| A value from a channel is accepted as any type. `f want(n: string)` given a `Size` from `recv()` passes the checker, then fails without a place: `LLVM backend: object has no field 'length'` | Bug | Step 1 |
-| Errors about `Type::decode`'s argument leave out its name: "doesn't fit ``'s `text` parameter" | Bug | Step 1 |
 | No dot product, and no way to write a quick one | Missing | Step 2 |
 | Checks for each index in a round of 8 aren't made one | Slow | Step 2 |
 | No heap in the standard library. The example has its own, and what it needed says if one belongs there | Missing | Step 3 |
 | `random` can't be given a seed. The same goes | Missing | Step 3 |
 | No quick way between `[f32]` and bytes | Missing | Step 4 |
 | Reading numbers from JSON is slow | Slow | Step 5 |
+| Vectors are wherever they were allocated, among what else each request made. A search through them takes about twice as long as through ones made together: 12.5 ms for 50,000 of 128 numbers, where the prototype took 13 for 100,000 | Slow | Step 5 |
+| No way to write a struct with some fields changed. `index.ds` writes every field of its `Index` out three times | Missing | To be decided |
 | Threads can't share a large value | Missing | Its own design |
+
+Smaller ones, met and written around: there are no literals like `1e30`; a parameter can't be a pattern
+(`f((x, y)) = ...`); and a struct has to come before a function that makes one, which a function needn't.
 
 ## Steps
 
 Each is a pull request that leaves an example that runs. A bug the example meets is fixed in the step that
 meets it, with a test, and not worked around in the example.
 
-1. **The server, with exact search:** the routes, the task that holds the index, tags and filters, tests, and
-   the two bugs above.
+1. **The server, with exact search:** the routes, the task that holds the index, tags and filters, and tests.
+   Built. With 50,000 vectors of 128 numbers, a `PUT` takes 127 µs of the server's time, most of it reading
+   the JSON, and it holds 91 MB, 24 of them the numbers.
 2. **`dot`,** and the check for a round of 8.
 3. **The graph,** the heap and the made-up data. A test wants at least 95% found.
 4. **Saving and loading,** and numbers to and from bytes.

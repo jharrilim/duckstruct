@@ -1,0 +1,44 @@
+// Arithmetic on vectors, each an array of numbers.
+use math::{ Math, infinity }
+
+// How alike two vectors of length 1 are: 1 when they point the same way, 0 at a right angle,
+// -1 when they point opposite ways.
+pub f dot(a: [f32], b: [f32]): f32 = for x in a |0f32| |sum, i| sum + x * b[i]
+
+// `v` made 1 long, so that `dot` compares only where vectors point. `None` for one that points
+// nowhere (all zeros), or has a number that's too large for an `f32`.
+pub f scaled(v: [f32]): Option<[f32]> = {
+  // Squares of an `f32` can be too large for one, but not for an `f64`.
+  let squares = for x in v |0f64| |sum| sum + (x as f64) * (x as f64)
+  let length = squares.sqrt()
+  if length > 0f64 && length.is_finite() {
+    Option::Some { value: for x in v { ((x as f64) / length) as f32 } }
+  } else {
+    Option::None
+  }
+}
+
+f is_near(v: Option<[f32]>, expected: [f32]): boolean = match v {
+  Option::Some { value } => for x in value |true| |near, i| near && ((x - expected[i]) as f64).abs() < 0.000001,
+  Option::None => false,
+}
+
+test "a vector is made 1 long" {
+  assert(scaled([3f32, 4f32]) == Option::Some { value: [0.6f32, 0.8f32] })
+  assert(scaled([0f32, 0f32]) == Option::None)
+  assert(scaled([infinity as f32, 1f32]) == Option::None)
+  assert(scaled([]) == Option::None)
+}
+
+test "a very long or short vector points where it did" {
+  let huge = (10).pow(30) as f32
+  let tiny = (10).pow(-30) as f32
+  assert(is_near(scaled([3f32 * huge, 4f32 * huge]), [0.6f32, 0.8f32]))
+  assert(is_near(scaled([3f32 * tiny, 4f32 * tiny]), [0.6f32, 0.8f32]))
+}
+
+test "dot says how alike vectors are" {
+  assert(dot([1f32, 0f32], [1f32, 0f32]) == 1f32)
+  assert(dot([1f32, 0f32], [0f32, 1f32]) == 0f32)
+  assert(dot([1f32, 0f32], [-1f32, 0f32]) == -1f32)
+}

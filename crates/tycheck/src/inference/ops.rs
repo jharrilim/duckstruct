@@ -446,21 +446,12 @@ impl TyCheck {
         (Ty::Boolean(_), Ty::Boolean(_)) => Ty::Boolean(None),
         // Arrays are equal when their elements are: decided here only when every
         // element's value is known.
-        (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs)))
-          if lhs.iter().chain(rhs.iter()).all(Ty::has_value) =>
-        {
-          Ty::Boolean(Some(lhs == rhs))
-        }
-        (Ty::Array(_), Ty::Array(_)) | (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
+        (lhs @ Ty::Array(_), rhs @ Ty::Array(_)) => Ty::Boolean(lhs.equal_values(&rhs)),
+        (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
         // Two channels are equal when they're the same one, which only running tells.
         (Ty::Channel(_), Ty::Channel(_)) => Ty::Boolean(None),
         // Tuples, element by element, likewise; ones of other lengths never are equal.
-        (Ty::Tuple(lhs), Ty::Tuple(rhs))
-          if lhs.len() == rhs.len() && lhs.iter().chain(rhs.iter()).all(Ty::has_value) =>
-        {
-          Ty::Boolean(Some(lhs == rhs))
-        }
-        (Ty::Tuple(lhs), Ty::Tuple(rhs)) if lhs.len() == rhs.len() => Ty::Boolean(None),
+        (lhs @ Ty::Tuple(_), rhs @ Ty::Tuple(_)) => Ty::Boolean(lhs.equal_values(&rhs)),
         // Functions, and instances of one struct, are compared when the program runs.
         (Ty::Function { .. }, Ty::Function { .. }) => Ty::Boolean(None),
         (Ty::Instance(a, _, _), Ty::Instance(b, _, _)) if a == b => Ty::Boolean(None),
@@ -481,21 +472,12 @@ impl TyCheck {
         (Ty::Boolean(_), Ty::Boolean(_)) => Ty::Boolean(None),
         // Arrays are equal when their elements are: decided here only when every
         // element's value is known.
-        (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs)))
-          if lhs.iter().chain(rhs.iter()).all(Ty::has_value) =>
-        {
-          Ty::Boolean(Some(lhs != rhs))
-        }
-        (Ty::Array(_), Ty::Array(_)) | (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
+        (lhs @ Ty::Array(_), rhs @ Ty::Array(_)) => Ty::Boolean(lhs.equal_values(&rhs).map(|equal| !equal)),
+        (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
         // Two channels are equal when they're the same one, which only running tells.
         (Ty::Channel(_), Ty::Channel(_)) => Ty::Boolean(None),
         // Tuples, element by element, likewise; ones of other lengths never are equal.
-        (Ty::Tuple(lhs), Ty::Tuple(rhs))
-          if lhs.len() == rhs.len() && lhs.iter().chain(rhs.iter()).all(Ty::has_value) =>
-        {
-          Ty::Boolean(Some(lhs != rhs))
-        }
-        (Ty::Tuple(lhs), Ty::Tuple(rhs)) if lhs.len() == rhs.len() => Ty::Boolean(None),
+        (lhs @ Ty::Tuple(_), rhs @ Ty::Tuple(_)) => Ty::Boolean(lhs.equal_values(&rhs).map(|equal| !equal)),
         // Functions, and instances of one struct, are compared when the program runs.
         (Ty::Function { .. }, Ty::Function { .. }) => Ty::Boolean(None),
         (Ty::Instance(a, _, _), Ty::Instance(b, _, _)) if a == b => Ty::Boolean(None),

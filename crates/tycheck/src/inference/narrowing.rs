@@ -279,6 +279,8 @@ impl TyCheck {
             // `part == a || part == b`: the part is read again for each.
             let mut check = None;
             for lit in literals {
+              // `0.1`, where the part's an `f32`, is the `f32` nearest it.
+              let lit = self.convert_to(lit, &read_ty, span);
               let lhs = match check {
                 None => read,
                 Some(_) => self.infer_expr(scope, read_hir, module_map),
@@ -681,10 +683,7 @@ impl TyCheck {
       match &m {
         _ if m.has_value() && same_kind(&m) => {
           // A number is the literal by its value, whatever their types (`1` and `1.0`).
-          let same = match (&m, literal) {
-            (Ty::Number(_, a), Ty::Number(_, b)) => a == b,
-            _ => m == *literal,
-          };
+          let same = m.equal_values(literal).unwrap_or(m == *literal);
           if same {
             pass.push(m);
           } else {

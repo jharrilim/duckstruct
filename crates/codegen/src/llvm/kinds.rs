@@ -6,10 +6,11 @@ use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
 use tycheck::{
   typed_db::TypedDatabaseIdx,
-  typed_hir::{ArrayTy, NumTy, Ty},
+  typed_hir::{ArrayTy, FunctionDef, NumTy, Ty, TypedExpr},
 };
 
 use super::array;
+use super::HashMap;
 use super::LlvmGenerator;
 
 /// How many boxes of one struct are worked out inside each other: each is a type of its own,
@@ -405,6 +406,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           fields: kinds,
         })))
       }
+      Ty::Param(name) => self.type_params.borrow().get(name.as_str()).copied(),
       // `(A, B)`: an object of the elements, named by their positions.
       Ty::Tuple(elements) => {
         let fields = elements
@@ -687,6 +689,67 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     match kind {
       Kind::Object(id) => self.pointers.borrow().get(&id).copied(),
       _ => None,
+    }
+  }
+
+  /// The kinds `def`'s type parameters stand for where it's given arguments of `arg_kinds`,
+  /// as far as those say.
+  pub(crate) fn type_params_of(
+    &self,
+    def: &FunctionDef,
+    arg_kinds: &[Kind],
+  ) -> HashMap<String, Kind> {
+    let mut found = HashMap::new();
+    for (param, kind) in def.params.values().zip(arg_kinds) {
+      if let Some(written) = self.tycheck.generic_param_types.get(param) {
+        self.bind_type_params(written, *kind, &mut found);
+      }
+    }
+    found
+  }
+
+  /// Adds to `found` what the type parameters in `written` stand for in a value of `kind`.
+  fn bind_type_params(&self, written: &Ty, kind: Kind, found: &mut HashMap<String, Kind>) {
+    match (written, kind) {
+      (Ty::Param(name), _) => {
+        found.entry(name.to_string()).or_insert(kind);
+      }
+      (Ty::Array(ArrayTy::Of(element)), Kind::Array(id)) => {
+        if let Some(kind) = self.array_elem(id) {
+          self.bind_type_params(element, kind, found);
+        }
+      }
+      (Ty::Channel(carried), Kind::Channel(_)) => {
+        if let Some(kind) = self.channel_carries(kind) {
+          self.bind_type_params(carried, kind, found);
+        }
+      }
+      (Ty::Task(result), Kind::Task(id)) => {
+        self.bind_type_params(result, self.task_result(id), found)
+      }
+      (Ty::Map(key, value), Kind::Map(_)) => {
+        if let Some((k, v)) = self.map_parts(kind) {
+          self.bind_type_params(key, k, found);
+          self.bind_type_params(value, v, found);
+        }
+      }
+      (Ty::Tuple(elements), Kind::Object(id)) => {
+        for (written, (_, kind)) in elements.iter().zip(&self.shape(id).fields) {
+          self.bind_type_params(written, *kind, found);
+        }
+      }
+      // A function's parameters say, where it's written with their types.
+      (Ty::Function { params, .. }, Kind::Func(id)) => {
+        let given = self.func_shape(id).def;
+        if let TypedExpr::FunctionDef(def) = self.tycheck.ty_db.expr(&given) {
+          for (written, param) in params.iter().zip(def.params.values()) {
+            if let Some(kind) = self.kind_from_ty(&self.tycheck.ty_db.expr(param).ty()) {
+              self.bind_type_params(written, kind, found);
+            }
+          }
+        }
+      }
+      _ => {}
     }
   }
 

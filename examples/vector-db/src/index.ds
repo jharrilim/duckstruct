@@ -1,0 +1,154 @@
+// What the database holds. Each vector has a place, a number counting from 0, and what's known
+// of it is in the arrays below at that place.
+use best::{ Match }
+use exact
+use vectors::{ scaled }
+
+pub struct Index {
+  dimensions: i32,             // how many numbers each vector has
+  ids: [string] = [],
+  vectors: [[f32]] = [],       // each 1 long
+  tags: [Map<string, string>] = [],
+  removed: [boolean] = [],     // a removed vector keeps its place until `packed`
+  removed_count: i32 = 0,
+  places: Map<string, i32> = [:], // where each id is
+}
+
+// A vector as it was found.
+pub struct Found { id: string, score: f32, tags: Map<string, string> }
+
+// A vector as it's kept.
+pub struct Kept { id: string, vector: [f32], tags: Map<string, string> }
+
+pub f empty(dimensions: i32): Index = Index { dimensions }
+
+pub f count(index: Index): i32 = index.places.length()
+
+// `index` with a vector added, in place of the one that had its id. `vector` is 1 long, and has
+// as many numbers as the index's others: see `fitting`.
+pub f put(index: Index, id: string, vector: [f32], tags: Map<string, string>): Index = {
+  let index = remove(index, id)
+  let place = index.ids.length()
+  Index {
+    dimensions: index.dimensions,
+    ids: index.ids.push(id),
+    vectors: index.vectors.push(vector),
+    tags: index.tags.push(tags),
+    removed: index.removed.push(false),
+    removed_count: index.removed_count,
+    places: index.places.set(id, place),
+  }
+}
+
+// `index` without the vector `id`, if it had it.
+pub f remove(index: Index, id: string): Index = match index.places.get(id) {
+  Option::None => index,
+  Option::Some { value: place } => packed(Index {
+    dimensions: index.dimensions,
+    ids: index.ids,
+    vectors: index.vectors,
+    tags: index.tags,
+    removed: index.removed.set(place, true),
+    removed_count: index.removed_count + 1,
+    places: index.places.remove(id),
+  }),
+}
+
+// `index` with the removed vectors' places taken back, once they're over a quarter of them.
+f packed(index: Index): Index =
+  if index.removed_count * 4 <= index.ids.length() { index } else {
+    let kept = for place in 0..index.ids.length() where !index.removed[place] { place }
+    Index {
+      dimensions: index.dimensions,
+      ids: for place in kept { index.ids[place] },
+      vectors: for place in kept { index.vectors[place] },
+      tags: for place in kept { index.tags[place] },
+      removed: for _ in kept { false },
+      removed_count: 0,
+      places: for place in kept |[:]| |places, i| places.set(index.ids[place], i),
+    }
+  }
+
+pub f get(index: Index, id: string): Option<Kept> = match index.places.get(id) {
+  Option::Some { value: place } => Option::Some {
+    value: Kept { id, vector: index.vectors[place], tags: index.tags[place] },
+  },
+  Option::None => Option::None,
+}
+
+// The `k` vectors most like `query` (1 long) whose tags are all of `tags`, the best first.
+pub f search(index: Index, query: [f32], k: i32, tags: Map<string, string>): [Found] = {
+  let matches = exact::search(index.vectors, query, k, f(place) = is_wanted(index, place, tags))
+  for found in matches {
+    Found { id: index.ids[found.place], score: found.score, tags: index.tags[found.place] }
+  }
+}
+
+f is_wanted(index: Index, place: i32, tags: Map<string, string>): boolean =
+  !index.removed[place] && tags.keys().all(f(name) = index.tags[place].get(name) == tags.get(name))
+
+// `vector` made ready to add to an index of vectors of `dimensions` numbers, or to search it
+// with. The error says what's wrong with it.
+pub f fitting(vector: [f32], dimensions: i32): Result<[f32], string> =
+  if vector.length() != dimensions {
+    Result::Err { error: "`vector` has ${vector.length()} numbers, not ${dimensions}" }
+  } else {
+    match scaled(vector) {
+      Option::Some { value } => Result::Ok { value },
+      Option::None => Result::Err { error: "`vector` is all zeros, or has a number that's too large" },
+    }
+  }
+
+f sample(): Index = {
+  let index = put(empty(2), "east", [1f32, 0f32], ["lang": "en"])
+  let index = put(index, "north", [0f32, 1f32], ["lang": "en", "kind": "cold"])
+  put(index, "west", [-1f32, 0f32], ["lang": "fr"])
+}
+
+f ids(found: [Found]): [string] = for one in found { one.id }
+
+test "finds the nearest, the best first" {
+  let found = search(sample(), [0.6f32, 0.8f32], 2, [:])
+  assert(ids(found) == ["north", "east"])
+  assert(found[0].score == 0.8f32)
+  assert(ids(search(sample(), [1f32, 0f32], 10, [:])) == ["east", "north", "west"])
+  assert(ids(search(empty(2), [1f32, 0f32], 10, [:])) == [])
+}
+
+test "finds only those with every tag asked for" {
+  assert(ids(search(sample(), [-1f32, 0f32], 10, ["lang": "en"])) == ["north", "east"])
+  assert(ids(search(sample(), [1f32, 0f32], 10, ["lang": "en", "kind": "cold"])) == ["north"])
+  assert(ids(search(sample(), [1f32, 0f32], 10, ["lang": "de"])) == [])
+}
+
+test "a removed vector isn't found" {
+  let index = remove(sample(), "east")
+  assert(count(index) == 2)
+  assert(get(index, "east") == Option::None)
+  assert(ids(search(index, [1f32, 0f32], 10, [:])) == ["north", "west"])
+  assert(count(remove(index, "nowhere")) == 2)
+}
+
+test "a vector takes the place of the one with its id" {
+  let index = put(sample(), "east", [0f32, -1f32], [:])
+  assert(count(index) == 3)
+  assert(get(index, "east") == Option::Some { value: Kept { id: "east", vector: [0f32, -1f32], tags: [:] } })
+  assert(ids(search(index, [1f32, 0f32], 10, [:])).length() == 3)
+}
+
+test "removed vectors' places are taken back" {
+  let index = for i in 0..100 |empty(2)| |index| put(index, "v${i}", [1f32, 0f32], ["n": "${i}"])
+  let index = for i in 0..90 |index| |index| remove(index, "v${i}")
+  assert(count(index) == 10)
+  assert(index.ids.length() < 14)
+  for i in 90..100 {
+    assert(match get(index, "v${i}") { Option::Some { value } => value.tags["n"] == "${i}", Option::None => false })
+  }
+  assert(ids(search(index, [1f32, 0f32], 1, ["n": "95"])) == ["v95"])
+}
+
+test "says what's wrong with a vector" {
+  assert(fitting([3f32, 4f32], 2) == Result::Ok { value: [0.6f32, 0.8f32] })
+  assert(fitting([1f32], 2) == Result::Err { error: "`vector` has 1 numbers, not 2" })
+  assert(fitting([0f32, 0f32], 2) == Result::Err { error: "`vector` is all zeros, or has a number that's too large" })
+}

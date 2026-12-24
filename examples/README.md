@@ -30,6 +30,12 @@ Reading a file with the `file` module: waiting with `.await` or `sync`, and hand
 file that isn't there. It's set up for the LLVM backend, so `ds compile` builds a native
 program in `output/llvm/`; that needs a `ds` built with `cargo build --features llvm`.
 
+## vector-db
+
+A small vector database: a server that keeps vectors and finds the ones most like another,
+as search by meaning does. It's the largest of these, in several modules with their tests
+beside them, and [its own README](vector-db/README.md) says how to run it and how it's made.
+
 ## api-server
 
 A small JSON API with the `http` module that keeps ducks in a SQLite database with the

@@ -1,0 +1,39 @@
+// A small vector database: it keeps vectors, and finds the ones most like another. Run it,
+// then try it with curl (see README.md).
+//
+// - api.ds      what requests do
+// - keeper.ds   the task that holds the index, which requests ask
+// - index.ds    ids, tags and vectors: adding, removing and searching
+// - exact.ds    searching by comparing with every vector
+// - best.ds     the best few of what a search meets
+// - vectors.ds  arithmetic on vectors
+use api::{ api }
+use index
+use keeper::{ keeper }
+use os::{ env, exit }
+
+// An environment variable's value, or `otherwise` when it isn't set.
+f setting(name: string, otherwise: string): string = match env(name) {
+  Option::Some { value } => value,
+  Option::None => otherwise,
+}
+
+// How many numbers each vector has: what the model that makes them gives.
+let dimensions = match setting("DIMENSIONS", "384").to_number() {
+  Option::Some { value } where value >= 1 && value <= 65536 && value % 1 == 0 => value as i32,
+  _ => {
+    print("DIMENSIONS must be a whole number from 1 to 65536")
+    exit(2)
+  },
+}
+
+// A host that runs the server says which port to use in `PORT`, and connects from outside,
+// so it listens on every address. Otherwise only this machine can connect.
+let address = match env("PORT") {
+  Option::Some { value } => "0.0.0.0:" + value,
+  Option::None => "127.0.0.1:8080",
+}
+
+let db = keeper(index::empty(dimensions))
+print("listening on http://${address}, for vectors of ${dimensions} numbers")
+api(db, dimensions).listen(address).await?

@@ -71,6 +71,7 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | `type::unknown_type` | A type name in an annotation that isn't a type. |
 | `type::mismatch` | A value of the wrong type: an annotation, a struct field, a return type, a condition. |
 | `type::argument` | An argument without what the function uses from it. |
+| `type::endless_type` | Calling a function that calls itself with a new type each time (`f nest(x) = nest([x])`), so there's no end to its versions. |
 | `type::trait_bound` | An argument whose type doesn't implement the parameter's trait. |
 | `type::arity` | A call (or an impl method) with the wrong number of arguments. |
 | `type::not_callable` | Calling something that isn't a function. |

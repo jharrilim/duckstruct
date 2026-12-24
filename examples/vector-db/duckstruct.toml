@@ -1,0 +1,6 @@
+entrypoint = "src/main.ds"
+name = "vector-db"
+
+[target]
+backend = "llvm"
+link = true

@@ -163,7 +163,14 @@ impl TyCheck {
         // claim more than is known, and a type test on the result would be decided
         // wrongly. (A function type with unknown parts still joins with another, through
         // `union_of`.)
-        let ty = if left_out(&then_ty, then_calls > calls, &else_ty) {
+        //
+        // In the body as it's checked for one call, a branch that's only the function again,
+        // given the same types, adds nothing to what the others give.
+        let ty = if self.gives_what_its_function_does(&then_branch) {
+          else_ty.clone()
+        } else if self.gives_what_its_function_does(&else_branch) {
+          then_ty.clone()
+        } else if left_out(&then_ty, then_calls > calls, &else_ty) {
           self.left_out_branches += 1;
           else_ty.clone()
         } else if left_out(&else_ty, else_calls > then_calls, &then_ty) {

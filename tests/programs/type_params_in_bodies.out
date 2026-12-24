@@ -1,0 +1,12 @@
+3
+ab
+Dot
+Option::Some { value: "yes" }
+Option::Some { value: [2] }
+[2, 3]
+["a", "b"]
+(["b"], [2], [[2]])
+([1.5], ["a"], [["a"]])
+duck Kip
+["a", "a"]
+[Option::Some { value: 2 }]

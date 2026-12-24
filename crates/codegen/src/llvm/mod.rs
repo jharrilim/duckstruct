@@ -131,6 +131,9 @@ pub struct LlvmGenerator<'tycheck> {
   channels: RefCell<Vec<Option<Kind>>>,
   /// The structs `kind_from_ty` is in the middle of, to stop at one that holds itself.
   resolving: RefCell<Vec<String>>,
+  /// The kinds the type parameters of the function being lowered stand for in the version
+  /// that's being made of it.
+  type_params: RefCell<HashMap<String, Kind>>,
   /// The structs whose boxes' values are being worked out, innermost last.
   boxing: RefCell<Vec<String>>,
   /// Boxes (`Kind::Boxed`): each struct instance type that holds itself, by name and type
@@ -202,6 +205,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       tasks: RefCell::new(Vec::new()),
       channels: RefCell::new(Vec::new()),
       resolving: RefCell::new(Vec::new()),
+      type_params: RefCell::new(HashMap::new()),
       boxing: RefCell::new(Vec::new()),
       boxes: RefCell::new(Vec::new()),
       holders: RefCell::new(None),

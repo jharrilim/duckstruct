@@ -354,5 +354,23 @@ Each type parameter stands for one type at a call: `same(1, "x")` is an error, s
 `T` can't be both `number` and `string`. A declared result like `Pair<B, A>` is checked
 at each call, with the parameters' types in place.
 
+In the function's body, a type parameter is the type the call gives it, so what's made there
+can be declared with it:
+
+```duckstruct
+use task::{ channel }
+
+f passed_on<T>(x: T): Task<Option<T>> = {
+  let line: Channel<T> = channel()
+  line.send(x)
+  line.recv().await
+}
+print(passed_on("quack").await)   // Option::Some { value: "quack" }
+```
+
+A function that calls itself has to end up at types it has been called with before.
+`f nest(x, n: i32) = if n == 0 { x } else { nest([x], n - 1) }` doesn't: it's compiled for
+each type it's given, and each is an array of the one before, so calling it is an error.
+
 In a union such as `T | [T]` or `T | Task<T>`, `T` is worked out from whichever member the
 argument is: both `3` and `[3]` make it `number`.
