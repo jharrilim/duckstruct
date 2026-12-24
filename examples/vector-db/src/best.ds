@@ -9,20 +9,22 @@ pub f belongs(best: [Match], k: i32, score: f32): boolean =
 
 // The best `k` of `best` and `found`, the best first. Of two as good, the one that was there
 // already stays ahead.
-pub f with_match(best: [Match], k: i32, found: Match): [Match] =
-  if !belongs(best, k, found.score) { best } else {
-    // In the last place, then moved up past those it beats.
-    let last = if best.length() < k { best.length() } else { k - 1 }
-    let added = if best.length() < k { best.push(found) } else { best.set(last, found) }
-    move_up(added, last)
-  }
+pub f with_match(best: [Match], k: i32, found: Match): [Match] = if !belongs(best, k, found.score) {
+  best
+} else {
+  // In the last place, then moved up past those it beats.
+  let last = if best.length() < k { best.length() } else { k - 1 }
+  let added = if best.length() < k { best.push(found) } else { best.set(last, found) }
+  move_up(added, last)
+}
 
 f move_up(best: [Match], at: i32): [Match] =
   if at > 0 && best[at].score > best[at - 1].score { move_up(best.swap(at, at - 1), at - 1) }
   else { best }
 
-f places_of(scores: [f32], k: i32): [i32] = {
-  let best = for score in scores |[]| |best, i| with_match(best, k, Match { place: i, score: score })
+f places_of(scores: [f32], k: i32): [i32] {
+  let best = for score in scores |[]| |best, i|
+    with_match(best, k, Match { place: i, score: score })
   for found in best { found.place }
 }
 

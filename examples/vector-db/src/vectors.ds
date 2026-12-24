@@ -7,7 +7,7 @@ pub f dot(a: [f32], b: [f32]): f32 = for x in a |0f32| |sum, i| sum + x * b[i]
 
 // `v` made 1 long, so that `dot` compares only where vectors point. `None` for one that points
 // nowhere (all zeros), or has a number that's too large for an `f32`.
-pub f scaled(v: [f32]): Option<[f32]> = {
+pub f scaled(v: [f32]): Option<[f32]> {
   // Squares of an `f32` can be too large for one, but not for an `f64`.
   let squares = for x in v |0f64| |sum| sum + (x as f64) * (x as f64)
   let length = squares.sqrt()
@@ -19,7 +19,8 @@ pub f scaled(v: [f32]): Option<[f32]> = {
 }
 
 f is_near(v: Option<[f32]>, expected: [f32]): boolean = match v {
-  Option::Some { value } => for x in value |true| |near, i| near && ((x - expected[i]) as f64).abs() < 0.000001,
+  Option::Some { value } => for x in value |true| |near, i|
+    near && ((x - expected[i]) as f64).abs() < 0.000001,
   Option::None => false,
 }
 

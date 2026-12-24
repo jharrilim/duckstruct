@@ -21,7 +21,7 @@ pub opaque struct Keeper { asks: Channel<Ask> }
 struct Held { index: Index, searches: i32 }
 
 // Starts the task, holding `index`. It ends once the keeper's stopped.
-pub f keeper(index: Index): Keeper = {
+pub f keeper(index: Index): Keeper {
   let asks: Channel<Ask> = channel()
   let _ = keep(asks, Held { index, searches: 0 })
   Keeper { asks }
@@ -63,32 +63,34 @@ f answered(held: Held, ask: Ask): Held = match ask {
 
 pub trait Asks {
   // Adds a vector, or replaces the one with its id: `true` if there was one.
-  f put(self, id: string, vector: [f32], tags: Map<string, string>): Task<boolean>;
+  f put(self, id: string, vector: [f32], tags: Map<string, string>): Task<boolean>
   // Removes a vector: `true` if there was one.
-  f remove(self, id: string): Task<boolean>;
-  f get(self, id: string): Task<Option<Kept>>;
-  f search(self, query: [f32], k: i32, tags: Map<string, string>): Task<[Found]>;
-  f stats(self): Task<Stats>;
+  f remove(self, id: string): Task<boolean>
+  f get(self, id: string): Task<Option<Kept>>
+  f search(self, query: [f32], k: i32, tags: Map<string, string>): Task<[Found]>
+  f stats(self): Task<Stats>
   // Ends the task, once it has answered what's been asked.
-  f stop(self): boolean;
+  f stop(self): boolean
 }
 
 impl Asks for Keeper {
-  f put(self, id, vector, tags) = asked(self, f(answer: Channel<boolean>) = Ask::Put { id, vector, tags, answer })
+  f put(self, id, vector, tags) =
+    asked(self, f(answer: Channel<boolean>) = Ask::Put { id, vector, tags, answer })
   f remove(self, id) = asked(self, f(answer: Channel<boolean>) = Ask::Remove { id, answer })
   f get(self, id) = asked(self, f(answer: Channel<Option<Kept>>) = Ask::Get { id, answer })
-  f search(self, query, k, tags) = asked(self, f(answer: Channel<[Found]>) = Ask::Search { query, k, tags, answer })
+  f search(self, query, k, tags) =
+    asked(self, f(answer: Channel<[Found]>) = Ask::Search { query, k, tags, answer })
   f stats(self) = asked(self, f(answer: Channel<Stats>) = Ask::Stats { answer })
   f stop(self) = self.asks.close()
 }
 
 // The answer to what `question` makes, given the channel to answer on.
-f asked<T>(keeper: Keeper, question: f(Channel<T>): Ask): Task<T> = {
+f asked<T>(keeper: Keeper, question: f(Channel<T>): Ask): Task<T> {
   let answer: Channel<T> = channel()
   assert(keeper.asks.send(question(answer)), "the keeper was stopped")
   match answer.recv().await {
     Option::Some { value } => value,
-    Option::None => asked(keeper, question).await,   // (never: it isn't closed)
+    Option::None => asked(keeper, question).await, // (never: it isn't closed)
   }
 }
 

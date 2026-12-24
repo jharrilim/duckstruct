@@ -24,8 +24,7 @@ f tags_or_none(tags: Option<Map<string, string>>): Map<string, string> = match t
 f problem(status: number, error: string): Response =
   json(status, Problem::to_json(Problem { error }))
 
-f stored(id: string, status: number): Response =
-  json(status, Stored::to_json(Stored { id }))
+f stored(id: string, status: number): Response = json(status, Stored::to_json(Stored { id }))
 
 // Every route, for the vectors `db` holds, each of `dimensions` numbers.
 pub f api(db: Keeper, dimensions: i32): Server = Server {}
@@ -75,9 +74,16 @@ f search(db: Keeper, dimensions: i32, req: Request): Task<Response> =
   }
 
 // What the API answers to a request, as its status and its body.
-f answer(server: Server, method: string, path: string, body: string): Task<string> = {
+f answer(server: Server, method: string, path: string, body: string): Task<string> {
   let req = Request {
-    method, target: path, path, query: [], headers: [], body: body.to_bytes(), params: [], remote: "",
+    method,
+    target: path,
+    path,
+    query: [],
+    headers: [],
+    body: body.to_bytes(),
+    params: [],
+    remote: "",
   }
   match server.handler()(req).await {
     Result::Ok { value: res } => "${res.status} ${res.body.to_text_lossy()}",
@@ -87,14 +93,25 @@ f answer(server: Server, method: string, path: string, body: string): Task<strin
 
 test "vectors are added, found, replaced and removed" {
   let db = keeper(index::empty(2))
-  let ask = f(method: string, path: string, body: string) = answer(api(db, 2), method, path, body).await
-  assert(ask("PUT", "/vectors/east", "{\"vector\": [2, 0], \"tags\": {\"lang\": \"en\"}}").await == "201 {\"id\":\"east\"}")
+  let ask = f(method: string, path: string, body: string) =
+    answer(api(db, 2), method, path, body).await
+  assert(
+    ask("PUT", "/vectors/east", "{\"vector\": [2, 0], \"tags\": {\"lang\": \"en\"}}").await
+      == "201 {\"id\":\"east\"}",
+  )
   assert(ask("PUT", "/vectors/north", "{\"vector\": [0, 5]}").await == "201 {\"id\":\"north\"}")
-  assert(ask("GET", "/vectors/east", "").await == "200 {\"id\":\"east\",\"vector\":[1,0],\"tags\":{\"lang\":\"en\"}}")
-  assert(ask("POST", "/search", "{\"vector\": [3, 0], \"k\": 1}").await ==
-    "200 {\"results\":[{\"id\":\"east\",\"score\":1,\"tags\":{\"lang\":\"en\"}}]}")
-  assert(ask("POST", "/search", "{\"vector\": [0, 1], \"tags\": {\"lang\": \"en\"}}").await ==
-    "200 {\"results\":[{\"id\":\"east\",\"score\":0,\"tags\":{\"lang\":\"en\"}}]}")
+  assert(
+    ask("GET", "/vectors/east", "").await
+      == "200 {\"id\":\"east\",\"vector\":[1,0],\"tags\":{\"lang\":\"en\"}}",
+  )
+  assert(
+    ask("POST", "/search", "{\"vector\": [3, 0], \"k\": 1}").await
+      == "200 {\"results\":[{\"id\":\"east\",\"score\":1,\"tags\":{\"lang\":\"en\"}}]}",
+  )
+  assert(
+    ask("POST", "/search", "{\"vector\": [0, 1], \"tags\": {\"lang\": \"en\"}}").await
+      == "200 {\"results\":[{\"id\":\"east\",\"score\":0,\"tags\":{\"lang\":\"en\"}}]}",
+  )
   assert(ask("PUT", "/vectors/east", "{\"vector\": [0, -1]}").await == "200 {\"id\":\"east\"}")
   assert(ask("DELETE", "/vectors/north", "").await == "200 {\"id\":\"north\"}")
   assert(ask("DELETE", "/vectors/north", "").await == "404 {\"error\":\"no vector north\"}")
@@ -106,9 +123,18 @@ test "vectors are added, found, replaced and removed" {
 test "says what's wrong with a request" {
   let db = keeper(index::empty(2))
   let ask = f(path: string, body: string) = answer(api(db, 2), "POST", path, body).await
-  assert(ask("/search", "{\"vector\": [1]}").await == "400 {\"error\":\"`vector` has 1 numbers, not 2\"}")
-  assert(ask("/search", "{\"vector\": [1, 0], \"k\": 0}").await == "400 {\"error\":\"`k` must be from 1 to 1000\"}")
-  assert(ask("/search", "{\"vector\": \"east\"}").await == "400 {\"error\":\"expected an array at vector\"}")
+  assert(
+    ask("/search", "{\"vector\": [1]}").await
+      == "400 {\"error\":\"`vector` has 1 numbers, not 2\"}",
+  )
+  assert(
+    ask("/search", "{\"vector\": [1, 0], \"k\": 0}").await
+      == "400 {\"error\":\"`k` must be from 1 to 1000\"}",
+  )
+  assert(
+    ask("/search", "{\"vector\": \"east\"}").await
+      == "400 {\"error\":\"expected an array at vector\"}",
+  )
   assert(ask("/search", "{").await.starts_with("400 "))
   assert(ask("/nowhere", "").await.starts_with("404 "))
   db.stop()
