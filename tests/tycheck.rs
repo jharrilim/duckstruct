@@ -3080,6 +3080,38 @@ mod match_patterns {
   }
 
   #[test]
+  fn several_values_are_each_covered() {
+    for (code, missing) in [
+      ("f g(b: boolean) = match b { true | false => 1 }", None),
+      (
+        "f g(n: i32) = match n { 1 | 2 => 1 }",
+        Some("`match` doesn't cover `i32`"),
+      ),
+      (
+        "f g(v: boolean | string) = match v { \"a\" | true => 1, string s => 2 }",
+        Some("`match` doesn't cover `false`"),
+      ),
+      (
+        "f g(p: (boolean, boolean)) = match p { (true | false, true) => 1, (true, false) => 2 }",
+        Some("`match` doesn't cover `(false, false)`"),
+      ),
+    ] {
+      let (errors, warnings) = check(code);
+      let missing: Vec<String> = missing.into_iter().map(String::from).collect();
+      assert_eq!(errors, missing, "{}", code);
+      assert_eq!(warnings, Vec::<String>::new(), "{}", code);
+    }
+  }
+
+  #[test]
+  fn a_boolean_or_something_else_can_be_matched_with_a_text() {
+    let (errors, warnings) =
+      check("f g(v: string | boolean) = match v { \"x\" => 1, _ => 2 }\nlet r = g(true)");
+    assert_eq!(errors, Vec::<String>::new());
+    assert_eq!(warnings, Vec::<String>::new());
+  }
+
+  #[test]
   fn an_array_of_known_length_decides_the_case() {
     // Two elements: `[a, b, c]` can never match; `[a, b]` always does, so nothing else
     // is needed.

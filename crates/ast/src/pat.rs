@@ -134,13 +134,14 @@ pub struct Object {
   pub items: Vec<(String, Pat)>,
 }
 
-/// A literal value in a pattern (`[0, y]`, `{ kind: "circle" }`): the part must equal it.
+/// A literal value in a pattern (`[0, y]`, `{ kind: "circle" | "disc" }`): the part must equal
+/// it, or one of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Literal(SyntaxNode);
 
 impl Literal {
-  pub fn expr(&self) -> Option<crate::expr::Expr> {
-    self.0.children().find_map(crate::expr::Expr::cast)
+  pub fn values(&self) -> impl Iterator<Item = crate::expr::Expr> {
+    self.0.children().filter_map(crate::expr::Expr::cast)
   }
 
   pub fn span(&self) -> TextRange {

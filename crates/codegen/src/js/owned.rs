@@ -557,7 +557,7 @@ impl Counter<'_> {
               }
             }
           }
-          for part in case.literal.iter().chain(&case.guard) {
+          for part in case.literals.iter().chain(&case.guard) {
             used = sum(used, self.uses_first(part, path));
           }
           used = sum(used, self.uses_on(&case.body, path));

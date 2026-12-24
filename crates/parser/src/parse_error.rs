@@ -23,6 +23,8 @@ pub enum Expectations {
   Unclosed(TokenKind),
   /// A type before an array pattern (`array [a, b]`), which is written alone.
   TypedArrayPattern,
+  /// A `|` between two patterns that aren't both types or both values.
+  OrPattern,
   /// A `while` with a starting value, `|init|`, but no `|state|` naming it.
   WhileState,
   /// A `with let name = value` with no block after it.
@@ -60,6 +62,7 @@ impl ParseError {
       Expectations::BlockBeforeGuardElse => return "parse::block_before_else",
       Expectations::Unclosed(_) => return "parse::unclosed_delimiter",
       Expectations::TypedArrayPattern => return "parse::typed_array_pattern",
+      Expectations::OrPattern => return "parse::or_pattern",
       Expectations::WhileState => return "parse::while_state",
       Expectations::WithBlock => return "parse::with_block",
       Expectations::TestInBlock => return "parse::test_in_block",
@@ -97,6 +100,9 @@ impl ParseError {
       }
       Expectations::Unclosed(opener) => return format!("unclosed {}", opener),
       Expectations::TypedArrayPattern => return "an array pattern doesn't take a type".to_string(),
+      Expectations::OrPattern => {
+        return "`|` in a pattern goes between two types or two values".to_string()
+      }
       Expectations::WhileState => {
         return "this `while` has a starting value but no name for its state".to_string()
       }
@@ -128,6 +134,7 @@ impl ParseError {
       | Expectations::BlockBeforeGuardElse
       | Expectations::Unclosed(_)
       | Expectations::TypedArrayPattern
+      | Expectations::OrPattern
       | Expectations::WhileState
       | Expectations::WithBlock
       | Expectations::TestInBlock
@@ -162,6 +169,7 @@ impl ParseError {
         return "this `else` comes right after the value's block".to_string()
       }
       Expectations::TypedArrayPattern => return "remove this".to_string(),
+      Expectations::OrPattern => return "not between these patterns".to_string(),
       Expectations::WhileState => return "expected `|state|` before this".to_string(),
       Expectations::WithBlock => return "expected `{` here".to_string(),
       Expectations::TestInBlock => return "this is inside a block".to_string(),
@@ -226,6 +234,11 @@ impl ParseError {
       }
       Expectations::TypedArrayPattern => {
         return Some("only an array matches an array pattern: write `[first, ...rest]`".to_string())
+      }
+      Expectations::OrPattern => {
+        return Some(
+          "write a case for each, or types before one pattern: `A | B { x }`".to_string(),
+        )
       }
       Expectations::WhileState => {
         return Some("name it after the starting value: `while n < 10 |0| |n| n + 1`".to_string())
@@ -318,6 +331,7 @@ impl ParseError {
       | Expectations::BlockBeforeGuardElse
       | Expectations::Unclosed(_)
       | Expectations::TypedArrayPattern
+      | Expectations::OrPattern
       | Expectations::WhileState
       | Expectations::WithBlock
       | Expectations::TestInBlock

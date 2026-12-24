@@ -17,8 +17,9 @@ pub struct MatchCase {
   pub min_len: Option<usize>,
   /// The array must have exactly `min_len` elements (`[]`, which names none).
   pub exact_len: bool,
-  /// A literal case's value (`ty` is then `None`): the case matches a value equal to it.
-  pub literal: Option<Idx<Expr>>,
+  /// A literal case's values (`ty` is then `None`): the case matches a value equal to any
+  /// of them.
+  pub literals: Vec<Idx<Expr>>,
   /// The case's `where` condition, checked after its names are bound.
   pub guard: Option<Idx<Expr>>,
   pub body: Idx<Expr>,
@@ -33,8 +34,11 @@ pub enum CaseStep {
   /// A `let` reading a part of the value (a `PatternRead`): a name of the pattern, or a
   /// hidden one for a part that's tested (`Is`).
   Let(crate::Stmt),
-  /// A part of the value (a `PatternRead`) that must equal a literal value.
-  Equals { read: Idx<Expr>, value: Idx<Expr> },
+  /// A part of the value (a `PatternRead`) that must equal one of some literal values.
+  Equals {
+    read: Idx<Expr>,
+    values: Vec<Idx<Expr>>,
+  },
   /// The part bound to the hidden name `var` must have type `ty`; the steps after this
   /// read it as that type (`error: FileError::NotFound { path }`).
   Is {

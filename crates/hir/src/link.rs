@@ -1045,8 +1045,8 @@ impl Renamer<'_> {
           if let Some(t) = &mut case.ty {
             self.ty(t);
           }
-          if let Some(l) = case.literal {
-            self.expr(db, l);
+          for l in &case.literals {
+            self.expr(db, *l);
           }
           self.scopes.push(FxHashSet::default());
           if let Some(b) = &case.binding {
@@ -1055,9 +1055,11 @@ impl Renamer<'_> {
           for step in &mut case.steps {
             match step {
               CaseStep::Let(stmt) => self.local(db, stmt),
-              CaseStep::Equals { read, value } => {
+              CaseStep::Equals { read, values } => {
                 self.expr(db, *read);
-                self.expr(db, *value);
+                for value in values {
+                  self.expr(db, *value);
+                }
               }
               CaseStep::Is { ty, .. } => self.ty(ty),
             }

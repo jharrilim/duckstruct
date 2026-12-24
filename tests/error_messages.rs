@@ -413,6 +413,10 @@ const MISTAKES: &[(&str, &str)] = &[
     "f g(p: [number]) { match p { [\"a\", y] => y, _ => 0 } }",
   ),
   (
+    "one of a pattern's values that never matches",
+    "f g(n: i32) { match n { 1 | \"x\" => 1, 2 | 2 => 2, _ => 0 } }",
+  ),
+  (
     "pattern value that isn't a literal",
     "f g(p: [number], n: number) { match p { [1 + n, y] => y, _ => 0 } }",
   ),
@@ -805,6 +809,10 @@ fn error_messages() {
 
 /// Syntax mistakes, named, with a program that makes each.
 const SYNTAX_MISTAKES: &[(&str, &str)] = &[
+  (
+    "`|` between two patterns",
+    "match s { S::A { x } | S::B { x } => x, _ => 0 }",
+  ),
   ("let with no value", "let x ="),
   ("let with no name", "let = 5"),
   ("stray closing parenthesis", "let x = )"),

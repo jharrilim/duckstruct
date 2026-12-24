@@ -1285,6 +1285,30 @@ let { kind: b"a" } = v"#;
     }
 
     #[test]
+    fn a_pipe_in_a_pattern_goes_between_values_or_types() {
+      let code = "match v { 1 | -2 => a, [\"x\" | \"y\", { k: 3 | 4, t: number | string s }] => b, 5 where a | b => c, _ => d | e }\nlet 1 | 2 = v else { 0 }";
+      assert_eq!(parse(code).errors, []);
+      let tree = parse(code).debug_tree();
+      // Only the condition's and the last body's are the operator.
+      assert_eq!(tree.matches("Pipe@").count(), 7);
+      assert_eq!(tree.matches("InfixExpression@").count(), 2, "{}", tree);
+
+      for code in [
+        "match v { string | 0 => 1, _ => 2 }",
+        "match v { 0 | string s => 1, _ => 2 }",
+        "match v { 0 | k => 1, _ => 2 }",
+        "match v { [1] | [2] => 1, _ => 2 }",
+        "match v { S::C { r } | S::D { r } => r, _ => 2 }",
+        "match v { [(0, _) | (_, 0)] => 1, _ => 2 }",
+        "match v { P { k: 1 | string } => 1, _ => 2 }",
+        "match v { 1 | => 1, _ => 2 }",
+      ] {
+        let codes: Vec<_> = parse(code).errors.iter().map(|e| e.code()).collect();
+        assert_eq!(codes, ["parse::or_pattern"], "{}", code);
+      }
+    }
+
+    #[test]
     fn a_type_before_an_array_pattern_is_reported_and_read_as_before() {
       // An array pattern is written alone (`[a, b]`): `array [a, b]` is one error, at
       // the type, and the case, the `let` or the part still parses.

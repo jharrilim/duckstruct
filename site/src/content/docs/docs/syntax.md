@@ -175,7 +175,8 @@ print(flags & 4 == 4)         // true: `&` binds tighter than `==`
 
 They bind as in Rust: tighter than comparisons and looser than `+` and `-`; among
 themselves, shifts first, then `&`, then `^`, then `|`. In a loop's head a `|` ends the part
-it's in, so write `(a | b)` there ([Loops](#loops)).
+it's in, so write `(a | b)` there ([Loops](#loops)). In a `match` case's pattern, it means
+[any of these](../type-annotations/), as in `1 | 3 => ...`.
 
 ## Conditionals
 

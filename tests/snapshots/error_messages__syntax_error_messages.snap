@@ -2,6 +2,18 @@
 source: tests/error_messages.rs
 expression: out
 ---
+==== `|` between two patterns
+error[parse::or_pattern]: `|` in a pattern goes between two types or two values
+ --> main.ds:1:22
+  |
+1 | match s { S::A { x } | S::B { x } => x, _ => 0 }
+  |                      ^ not between these patterns
+  |
+  = help: write a case for each, or types before one pattern: `A | B { x }`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== let with no value
 error[parse::expected]: expected an expression, found end of file
  --> main.ds:1:8

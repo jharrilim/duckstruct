@@ -123,9 +123,9 @@ pub struct TypedMatchCase {
   pub min_len: Option<usize>,
   /// The array must have exactly `min_len` elements (the empty pattern `[]`).
   pub exact_len: bool,
-  /// A literal case: the value must equal this (a number, string or boolean literal), and
-  /// `tests` is empty.
-  pub literal: Option<TypedDatabaseIdx>,
+  /// A literal case: the value must equal one of these (number, string, bytes or boolean
+  /// literals), and `tests` is empty. None for any other case.
+  pub literals: Vec<TypedDatabaseIdx>,
   /// `where condition`, evaluated after the case's names are bound.
   pub guard: Option<TypedDatabaseIdx>,
   pub body: TypedDatabaseIdx,
@@ -417,7 +417,7 @@ impl TypedExpr {
       Self::Match { subject, cases, .. } => {
         let mut out = vec![*subject];
         for case in cases {
-          out.extend(case.literal);
+          out.extend(&case.literals);
           for step in &case.steps {
             match step {
               TypedCaseStep::Let(stmt) => out.extend(stmt_value(stmt)),

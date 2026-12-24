@@ -3000,23 +3000,22 @@ impl Lowerer<'_, '_> {
     let tycheck = self.generator.tycheck();
     // `[]`'s kind has no elements: a case needing some never matches it.
     let empty = matches!(kind, Kind::Array(id) if self.generator.array_elem(id).is_none());
-    // A literal case fits values of the literal's kind.
-    let literal_kind = |c: &tycheck::typed_hir::TypedMatchCase| {
-      c.literal.map(|l| match tycheck.ty_db.expr(&l).ty() {
-        Ty::Number(..) => Some(Kind::Number),
-        Ty::String(_) => Some(Kind::Str),
-        Ty::Bytes(_) => Some(Kind::Bytes),
-        Ty::Boolean(_) => Some(Kind::Bool),
-        _ => None,
-      })
+    // A literal fits values of its kind, a number one of any type.
+    let literal_fits = |l: &TypedDatabaseIdx| match tycheck.ty_db.expr(l).ty() {
+      Ty::Number(..) => kind.is_number(),
+      Ty::String(_) => kind == Kind::Str,
+      Ty::Bytes(_) => kind == Kind::Bytes,
+      Ty::Boolean(_) => kind == Kind::Bool,
+      _ => false,
     };
     let fitting: Vec<_> = cases
       .iter()
-      .filter(|c| match literal_kind(c) {
-        // A number literal fits a number of any type.
-        Some(Some(Kind::Number)) => kind.is_number(),
-        Some(lk) => lk == Some(kind),
-        None => c.tests.is_empty() || c.tests.iter().any(|t| self.kind_passes(kind, t)),
+      .filter(|c| {
+        if c.literals.is_empty() {
+          c.tests.is_empty() || c.tests.iter().any(|t| self.kind_passes(kind, t))
+        } else {
+          c.literals.iter().any(literal_fits)
+        }
       })
       .filter(|c| !(empty && c.min_len.is_some_and(|n| n > 0)))
       .collect();
@@ -3048,7 +3047,10 @@ impl Lowerer<'_, '_> {
           fall_through(b, &mut next, long);
         }
       }
-      if let Some(lit) = &case.literal {
+      // One equal to the value goes to the case, and the last that isn't, to the next.
+      let literals: Vec<_> = case.literals.iter().filter(|l| literal_fits(l)).collect();
+      let matched = (literals.len() > 1).then(|| b.block());
+      for (i, lit) in literals.iter().enumerate() {
         let lit = self.expr(b, lit, scope)?;
         // Numbers of different types compared as f64s, which tells apart any literal
         // from a whole number of the value's type.
@@ -3061,7 +3063,19 @@ impl Lowerer<'_, '_> {
           (value, lit)
         };
         let differs = b.emit(Kind::Bool, Op::Compare(CmpOp::Ne, value, lit));
-        fall_through(b, &mut next, differs);
+        match matched {
+          Some(matched) if i + 1 < literals.len() => {
+            let other = b.block();
+            b.branch(differs, (other, vec![]), (matched, vec![]));
+            b.switch_to(other);
+          }
+          Some(matched) => {
+            fall_through(b, &mut next, differs);
+            b.jump(matched, vec![]);
+            b.switch_to(matched);
+          }
+          None => fall_through(b, &mut next, differs),
+        }
       }
       let mut case_scope = scope.clone();
       if let Some(name) = subject_var {

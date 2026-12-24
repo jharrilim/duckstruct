@@ -384,7 +384,7 @@ impl Printer<'_> {
         }))
       }
       ParenExpression | ParenType | ArrayType => self.bracketed(&parts(node)),
-      UnionType => self.union(node),
+      UnionType | MatchLiteral | LiteralPattern => self.union(node),
       InterpolatedString => self.as_written(node),
 
       // `a is T`, `await a`, `where a`, `Type name`, `: Type`

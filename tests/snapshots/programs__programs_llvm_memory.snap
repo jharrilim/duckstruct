@@ -161,6 +161,7 @@ maps: live=0 allocations=217 bytes=24524
 maps_and_lets_keep_their_type: live=0 allocations=1754 bytes=73482
 match: live=0 allocations=3 bytes=126
 match_literals: live=0 allocations=6 bytes=198
+match_or: live=0 allocations=62 bytes=3091
 match_patterns: live=0 allocations=10 bytes=327
 math_exp_ln: live=0 allocations=4 bytes=736
 math_log2_log10: live=0 allocations=3 bytes=552
