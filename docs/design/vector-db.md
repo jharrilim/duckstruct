@@ -1,0 +1,204 @@
+# A vector database, as an example
+
+Status: designed, not built. The measurements are of prototypes, on 4 cores, best of 9 in turns unless it
+says otherwise.
+
+## Goal
+
+A program of a realistic size, in `examples/vector-db`, that does what one in use would: files, a server,
+JSON, state that changes, and a lot of arithmetic. It's there to
+
+- show how a larger program is laid out,
+- find what the language lacks, and what's slow, that programs of 30 lines don't, and
+- be measured against the same program in Rust.
+
+The benchmarks in `bench/` each time one thing. This times how they add up.
+
+## What it does
+
+It keeps vectors, each with an id and some metadata, and finds the ones nearest to another. It doesn't make
+the vectors: they come from whatever model the caller uses.
+
+| Request | Does |
+|---|---|
+| `PUT /vectors/:id` | Adds or replaces one: `{"vector": [...], "tags": {"lang": "en"}}` |
+| `GET /vectors/:id` | Gives it back |
+| `DELETE /vectors/:id` | Removes it |
+| `POST /search` | `{"vector": [...], "k": 10, "where": {"lang": "en"}, "exact": false}`: the nearest `k`, each with its id, score and tags |
+| `POST /save` | Writes the file |
+| `GET /stats` | How many there are, how many dimensions, what's been asked |
+
+Settings come from the environment, as `examples/api-server`'s do: `PORT`, `DATA`, `DIMENSIONS`.
+
+## Decisions
+
+1. **One task holds the index, and the others ask it.** Nothing can be assigned, so a handler can't change
+   an index in a variable. A task that takes requests from a channel, and calls itself with the index each
+   one leaves, can:
+
+   ```duckstruct nocheck
+   f keep(index: Index): Task<Index> = match asks.recv().await {
+     Option::Some { value: ask } => keep(take(index, ask)).await,
+     Option::None => index,
+   }
+   ```
+
+   Each request carries a channel for its answer. This was the biggest unknown, and it works: a change and
+   its answer take 0.7 µs, as many at 10,000 changes as at 80,000, so the arrays in the index are changed in
+   place. Behind the HTTP server it answered 8,500 requests a second, with a Python client that was likely
+   the slower side.
+2. **Cosine similarity only.** Vectors are scaled to length 1 as they're added, so comparing two is a dot
+   product. Other measures would be more code and no new question.
+3. **Each vector is an array of its own,** `[[f32]]`, not a part of one long `[f32]`. It's the natural way
+   to write it, and also the quicker one today (13 ms against 20: see below).
+4. **Two searches.** *Exact* compares with every vector. *Graph* is HNSW: each vector is linked to some near
+   ones, on layers that thin out by 16 each, and a search walks from link to link towards the query. Exact
+   is what the graph is checked against, so it comes first.
+5. **The usual HNSW settings:** 16 links (32 on the lowest layer), 100 candidates while building, and 50
+   while searching unless the request says.
+6. **Links are `[[i32]]` too.** One long array takes 10 ns a change and nested ones 30, with 200,000 vectors.
+   Adding a vector takes some 200 µs and changes a few dozen links, so that's under 1% of it.
+7. **Removing marks a vector as gone.** A search still walks through it, but doesn't return it. Its place is
+   taken back when the graph is next built from nothing, which `POST /save` does once a quarter are gone.
+8. **A filter is asked during the walk,** which goes through vectors that don't fit but doesn't count them.
+   When few fit, the walk goes on for long, so then it's an exact search of those. Where to change over is
+   to be measured.
+9. **Saving writes a new file and renames it** over the old one, so a crash leaves one or the other. What
+   was added since the last save is lost in a crash, and the README says so. A log of changes is left out.
+10. **Everything random is worked out from a seed,** by a generator in the program, so that two runs, and
+    the Rust version, build the same graph. A vector's layer is the number of zero hex digits its random
+    number ends in, which needs no logarithm to agree on.
+
+## Layout
+
+```text
+examples/vector-db/
+  duckstruct.toml
+  README.md
+  src/
+    main.ds       settings, routes, start and stop
+    api.ds        what requests and answers look like
+    keeper.ds     the task that holds the index
+    index.ds      ids, tags, vectors: add, remove, search
+    exact.ds      comparing with every vector
+    graph.ds      HNSW
+    heap.ds       the best candidates so far
+    vectors.ds    dot product, scaling
+    disk.ds       the file
+    sample.ds     made-up vectors, for tests and measuring
+```
+
+Each has its tests beside it. A test of ours builds the example and runs them, as nothing builds `examples/`
+now. Next to it goes `examples/README.md`'s entry.
+
+The Rust version and what measures both are in `bench/vector-db/`, so the example stays only an example.
+
+## What the prototypes found
+
+### Comparing vectors
+
+An exact search through 100,000 vectors of 128 `f32`s (51 MB):
+
+| | ms |
+|---|--:|
+| Duckstruct, one long array | 19.5 |
+| Duckstruct, one long array, 8 running sums by hand | 21.4 |
+| Duckstruct, an array each | 12.9 |
+| Duckstruct, an array each, 8 running sums by hand | 19.3 |
+| Rust, `zip` and `sum` | 13.5 |
+| Rust, 8 running sums by hand | **2.7** |
+| Rust, 32 running sums, AVX2 and FMA | 2.8 |
+
+- **Plain against plain we're level.** Neither adds several at a time, as the order floats are added in
+  changes how the sum is rounded.
+- **Rust has a way out, and we don't.** 8 running sums make it 5 times as fast. The same in Duckstruct is
+  slower than the plain loop: it still checks each index, so LLVM can't use the wide instructions.
+- **Letting LLVM add in any order isn't enough.** Marking our sums so, by hand in the IR, gave 12.7 ms, and
+  7.3 with AVX2. The check of `b[i]` in each round is still in the way.
+- Past 2.7 ms it's memory that's waited for: 19 GB a second.
+
+So the language needs a `dot`. The proposal is a method, `a.dot(b)`, for arrays of floats:
+
+- The lengths are compared once, before the loop. Different ones stop the program.
+- **The order is part of what it promises:** 8 running sums, added up in a set order, and then what's left
+  over. The answer is then the same on every processor and in JavaScript. "Any order" would let it depend
+  on the machine. The table says a fixed order costs nothing for data in memory. For vectors in the cache
+  it's to be measured, and may call for 16 or 32.
+
+Fixing the hand-written version is worth doing too: that's checking `i * 8 + 7 < length` once for the round.
+
+### Does the graph find the right ones?
+
+A prototype in Rust, 20,000 vectors of 128, the 10 nearest, 50 candidates:
+
+| Data | Found, of the true 10 | Compared with | Time |
+|---|--:|--:|--:|
+| 200 clusters, close together | 100% | 426 | 73 µs |
+| 1,000 clusters, spread out | 99.9% | 1,092 | 131 µs |
+| Uniformly random | 42% | 1,452 | 142 µs |
+
+Random vectors in 128 dimensions are all about as far from each other, so no index does well. What models give
+is in clusters. We measure on the second row's data, and always give the share found next to the time:
+without it, a search that gives up early looks quick.
+
+### JSON
+
+Reading `{"row": [128 numbers]}` into a struct takes **85 µs**: as long as finding the answer. Splitting the
+text and parsing each number takes Rust 7 µs. That isn't a JSON parser, so it's a floor, but the gap is ours to
+look into.
+
+### Files
+
+12,800,000 `f32`s, or 51 MB:
+
+| | ms |
+|---|--:|
+| To bytes, a number at a time | 305 |
+| Writing | 24 |
+| Reading | 17 |
+| Back to an array, a number at a time | 47 |
+
+Both conversions are a copy of memory. `xs.to_bytes()` on an `[f32]` isn't it: it wants each number to be a
+byte.
+
+### Threads
+
+A thread is given a copy of what it uses. For this index that's **14.5 ms** each time, against 0.13 for a
+search. So searches run on the one thread that has the index, at most some 7,000 a second, and one that takes
+long holds up the rest. The Rust version is measured on one thread as well, and with several beside it.
+
+Values never change, so threads could share them if counting them were safe. A count can already say "never
+count this", as string literals' do. That needs a design of its own ([threads.md](threads.md) decided against
+freezing the top level), once there's a program to try it on.
+
+## Gaps
+
+| Gap | Kind | When |
+|---|---|---|
+| A value from a channel is accepted as any type. `f want(n: string)` given a `Size` from `recv()` passes the checker, then fails without a place: `LLVM backend: object has no field 'length'` | Bug | Step 1 |
+| Errors about `Type::decode`'s argument leave out its name: "doesn't fit ``'s `text` parameter" | Bug | Step 1 |
+| No dot product, and no way to write a quick one | Missing | Step 2 |
+| Checks for each index in a round of 8 aren't made one | Slow | Step 2 |
+| No heap in the standard library. The example has its own, and what it needed says if one belongs there | Missing | Step 3 |
+| `random` can't be given a seed. The same goes | Missing | Step 3 |
+| No quick way between `[f32]` and bytes | Missing | Step 4 |
+| Reading numbers from JSON is slow | Slow | Step 5 |
+| Threads can't share a large value | Missing | Its own design |
+
+## Steps
+
+Each is a pull request that leaves an example that runs. A bug the example meets is fixed in the step that
+meets it, with a test, and not worked around in the example.
+
+1. **The server, with exact search:** the routes, the task that holds the index, tags and filters, tests, and
+   the two bugs above.
+2. **`dot`,** and the check for a round of 8.
+3. **The graph,** the heap and the made-up data. A test wants at least 95% found.
+4. **Saving and loading,** and numbers to and from bytes.
+5. **Rust and the measurements:** building, loading, a search (the middle one and the slowest in a hundred),
+   requests a second, memory, the share found, and how long each takes to compile. Then JSON, and whatever
+   else turns out to be behind.
+
+The Rust version is what a Rust programmer would write, with the same graph, settings and data, `axum` and
+`serde`. It has the 8 running sums, as anyone who measured it would add them. Both have to find the same
+vectors: `dot`'s set order makes that a fair thing to ask.
