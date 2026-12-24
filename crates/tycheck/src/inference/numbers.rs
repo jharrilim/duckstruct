@@ -36,14 +36,41 @@ impl TyCheck {
     args: &[TypedDatabaseIdx],
     module_map: Option<&ModuleMap<'_>>,
   ) {
-    let tys: Vec<Ty> = args
-      .iter()
-      .map(|a| self.ty_db.expr(a).ty().deconst())
-      .collect();
+    let own: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
+    let tys: Vec<Ty> = own.iter().map(Ty::deconst).collect();
     if !tys.iter().any(holds_exact_number) {
       return;
     }
+    if self.number_version_of(scope, call, def, tys.clone(), module_map) {
+      return;
+    }
+    // A literal settled on its own doesn't fit what the body does with it (`s.has(1)`, `s` a
+    // `Set<i64>`): a version for this literal, which is the type it meets there.
+    let is_literal = |t: &Ty| t.num_ty().is_some_and(|n| n.is_flexible());
+    if own.iter().any(is_literal) {
+      let tys = own
+        .into_iter()
+        .zip(tys)
+        .map(|(own, ty)| if is_literal(&own) { own } else { ty })
+        .collect();
+      self.number_version_of(scope, call, def, tys, module_map);
+    }
+  }
+
+  /// [`TyCheck::number_version`] for arguments of types `tys`. `false` if the body can't be
+  /// checked with them.
+  fn number_version_of(
+    &mut self,
+    scope: &Scope,
+    call: TypedDatabaseIdx,
+    def: TypedDatabaseIdx,
+    tys: Vec<Ty>,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> bool {
     let key = (def, format!("{:?}", tys));
+    if self.failed_versions.contains(&key) {
+      return false;
+    }
     if let Some(found) = self.version_bodies.get(&key) {
       match found {
         Some(body) => {
@@ -51,7 +78,7 @@ impl TyCheck {
         }
         None => self.version_callers.entry(key).or_default().push(call),
       }
-      return;
+      return true;
     }
     let TypedExpr::FunctionDef(FunctionDef {
       params,
@@ -60,10 +87,10 @@ impl TyCheck {
       ..
     }) = self.ty_db.expr(&def).clone()
     else {
-      return;
+      return true;
     };
     if params.len() != tys.len() || self.inlined_bodies >= MAX_INLINED_BODIES {
-      return;
+      return true;
     }
     self.version_bodies.insert(key.clone(), None);
     let bindings: FxIndexMap<String, TypedDatabaseIdx> = params
@@ -101,12 +128,14 @@ impl TyCheck {
     self.local_shadows = shadows;
     let callers = self.version_callers.remove(&key).unwrap_or_default();
     if failed {
-      return;
+      self.failed_versions.insert(key);
+      return false;
     }
     self.version_bodies.insert(key, Some(body));
     for caller in callers.into_iter().chain([call]) {
       self.number_versions.insert(caller, body);
     }
+    true
   }
 
   /// The type of `lhs <op> rhs` for two numbers (not `&&`, `||`), each a type and its value
@@ -250,6 +279,15 @@ impl TyCheck {
         ty: Ty::array_elements(tys),
       });
     }
+    // An array's literal, settled with those beside it, can still be what's asked for.
+    if let Some(literal) = self.settled_literals.get(&expr).copied() {
+      let converted = self.convert_to(literal, required, span);
+      return if converted == literal {
+        expr
+      } else {
+        converted
+      };
+    }
     let Some(from) = self.ty_db.expr(&expr).ty_ref().num_ty() else {
       return expr;
     };
@@ -270,6 +308,140 @@ impl TyCheck {
       Some(t) => self.convert_number(expr, t, span),
       None => expr,
     }
+  }
+
+  /// `expr`, given to a built-in method (or as a map's index) that takes a `required`: a
+  /// flexible number is that number type where it wouldn't settle on it by itself
+  /// (`xs.push(3)`, `m.has(1)`, `m[1]` with `i64`s). It stays flexible where it would
+  /// (`[1, 2].push(3)`, as the elements are), and where `required` is any `number`, which
+  /// may be all that's known of what holds `i32`s. One that doesn't fit is left to be
+  /// reported as an argument.
+  pub(super) fn convert_element(
+    &mut self,
+    expr: TypedDatabaseIdx,
+    required: &Ty,
+    span: TextRange,
+  ) -> TypedDatabaseIdx {
+    let own = self.ty_db.expr(&expr).ty();
+    let exact = required.num_ty().is_some_and(|t| t != NumTy::Any);
+    if exact && own.deconst().num_ty() != required.num_ty() && Ty::assignable_from(&own, required) {
+      return self.convert_to(expr, required, span);
+    }
+    expr
+  }
+
+  /// The elements `vals`, of types `tys`, of an array literal (or a map's keys, or its
+  /// values), with the flexible numbers among them the type the elements make: another
+  /// element's (`[x, 0]` with `x` an `f64`), or one that holds them all.
+  pub(super) fn one_number_type(
+    &mut self,
+    vals: Vec<TypedDatabaseIdx>,
+    tys: Vec<Ty>,
+    spans: &[TextRange],
+  ) -> (Vec<TypedDatabaseIdx>, Vec<Ty>) {
+    let mut made = self.settle_elements(vals.clone(), spans);
+    let flexible = |t: &Ty| t.num_ty().is_some_and(|n| n.is_flexible());
+    if made == vals
+      && tys.iter().any(flexible)
+      && !tys.iter().all(flexible)
+      && tys.windows(2).any(|w| w[0].num_ty() != w[1].num_ty())
+    {
+      let elem = Ty::union(tys.iter().cloned());
+      made = vals
+        .iter()
+        .zip(spans)
+        .map(|(v, span)| self.convert_to(*v, &elem, *span))
+        .collect();
+    }
+    if made == vals {
+      return (vals, tys);
+    }
+    let tys = made.iter().map(|v| self.ty_db.expr(v).ty()).collect();
+    (made, tys)
+  }
+
+  /// The elements `vals` of an array literal, with its whole literals (and those of the array
+  /// literals in it) one type when they'd settle on different ones by themselves: every
+  /// element of `[1, 9007199254740993]` is an `i64`. As they are if they agree, or if another
+  /// element's number type decides.
+  fn settle_elements(
+    &mut self,
+    vals: Vec<TypedDatabaseIdx>,
+    spans: &[TextRange],
+  ) -> Vec<TypedDatabaseIdx> {
+    let decided = vals.iter().any(|v| {
+      let ty = self.ty_db.expr(v).ty_ref();
+      !self.settled_literals.contains_key(v) && ty.num_ty().is_some_and(|t| t != NumTy::Int)
+    });
+    if decided {
+      return vals;
+    }
+    let mut literals = Vec::new();
+    for v in &vals {
+      self.whole_literals(v, &mut literals);
+    }
+    let alone = |v: &Num| crate::typed_hir::settle(NumTy::Int, Some(*v));
+    if literals.windows(2).all(|w| alone(&w[0]) == alone(&w[1])) {
+      return vals;
+    }
+    let to = crate::typed_hir::settle_together(literals);
+    vals
+      .iter()
+      .zip(spans)
+      .map(|(v, span)| self.settle_literal(*v, to, *span))
+      .collect()
+  }
+
+  /// The literal `expr` is, if it's a whole one without a suffix, or was before it settled.
+  fn whole_literal(&self, expr: &TypedDatabaseIdx) -> Option<(TypedDatabaseIdx, Num)> {
+    let literal = self.settled_literals.get(expr).unwrap_or(expr);
+    match *self.ty_db.expr(literal).ty_ref() {
+      Ty::Number(NumTy::Int, Some(value)) => Some((*literal, value)),
+      _ => None,
+    }
+  }
+
+  fn whole_literals(&self, expr: &TypedDatabaseIdx, out: &mut Vec<Num>) {
+    if let TypedExpr::Array {
+      vals: Some(vals), ..
+    } = self.ty_db.expr(expr)
+    {
+      vals.iter().for_each(|v| self.whole_literals(v, out));
+    } else if let Some((_, value)) = self.whole_literal(expr) {
+      out.push(value);
+    }
+  }
+
+  fn settle_literal(
+    &mut self,
+    expr: TypedDatabaseIdx,
+    to: NumTy,
+    span: TextRange,
+  ) -> TypedDatabaseIdx {
+    if let TypedExpr::Array {
+      vals: Some(vals), ..
+    } = self.ty_db.expr(&expr)
+    {
+      let vals: Vec<TypedDatabaseIdx> = vals
+        .clone()
+        .into_iter()
+        .map(|v| self.settle_literal(v, to, span))
+        .collect();
+      let tys = vals.iter().map(|v| self.ty_db.expr(v).ty()).collect();
+      return self.ty_db.alloc(TypedExpr::Array {
+        vals: Some(vals),
+        ty: Ty::array_elements(tys),
+      });
+    }
+    let Some((literal, _)) = self.whole_literal(&expr) else {
+      return expr;
+    };
+    let settled = self.convert_number(literal, to, span);
+    // (Not if it's one the type can't hold, which was reported.)
+    if !matches!(self.ty_db.expr(&settled), TypedExpr::Error) {
+      self.settled_literals.insert(settled, literal);
+    }
+    settled
   }
 
   /// `value as ty`: a number converted to another number type.

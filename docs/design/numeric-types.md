@@ -69,6 +69,10 @@ that, and the native backend couldn't use integer instructions.
 
 - **Settling.** A flexible value nothing decides settles where its value is lost: an
   integer to `i32`, or to `i64` and then `u64` when it doesn't fit, and a decimal to `f64`.
+  Whole literals that are together settle on one type that holds them all, whichever comes
+  first: every element of `[1, 9007199254740993]` is an `i64`, and so are the values of a
+  map or the branches of an `if` with those two. Written where an array of another number
+  type is wanted (`let xs: [u64] = [1, 9007199254740993]`), they're that type instead.
   An array of whole and decimal literals only (`[0, 2.5]`) is all decimals, as `0 + 2.5`
   is.
 - **`number` holds a value as an `f64` does.** A literal given where `number` is written

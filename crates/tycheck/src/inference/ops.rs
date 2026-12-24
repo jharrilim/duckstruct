@@ -76,29 +76,12 @@ impl TyCheck {
         (val, val_ty)
       })
       .unzip();
-    // Numbers of different types where one is flexible (`[1, 2.5]`, `[x, 0]` with `x` an
-    // `f64`): the flexible ones are the type the elements make.
-    let (vals, tys) = if tys
+    let spans: Vec<TextRange> = vals_hir
       .iter()
-      .any(|t| t.num_ty().is_some_and(|n| n.is_flexible()))
-      && !tys
-        .iter()
-        .all(|t| t.num_ty().is_some_and(|n| n.is_flexible()))
-      && tys.windows(2).any(|w| w[0].num_ty() != w[1].num_ty())
-    {
-      let elem = Ty::union(tys.iter().cloned());
-      let spans: Vec<TextRange> = vals_hir
-        .iter()
-        .map(|v| self.hir_db.get_expr(v).span())
-        .collect();
-      let vals: Vec<TypedDatabaseIdx> = vals
-        .iter()
-        .zip(spans)
-        .map(|(v, span)| self.convert_to(*v, &elem, span))
-        .collect();
-      let tys = vals.iter().map(|v| self.ty_db.expr(v).ty()).collect();
-      (vals, tys)
-    } else if tys.iter().any(|t| t.num_ty() == Some(NumTy::Float))
+      .map(|v| self.hir_db.get_expr(v).span())
+      .collect();
+    let (vals, tys) = self.one_number_type(vals, tys, &spans);
+    let (vals, tys) = if tys.iter().any(|t| t.num_ty() == Some(NumTy::Float))
       && tys.iter().any(|t| t.num_ty() == Some(NumTy::Int))
     {
       // Whole and decimal literals only (`[0, 2.5]`): all decimals, as `0 + 2.5` is.

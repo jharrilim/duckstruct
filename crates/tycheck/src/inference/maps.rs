@@ -18,7 +18,7 @@ impl TyCheck {
     entries: &[(DatabaseIdx, DatabaseIdx)],
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    let mut typed = Vec::with_capacity(entries.len());
+    let (mut typed_keys, mut typed_values) = (Vec::new(), Vec::new());
     let (mut keys, mut values): (Vec<Ty>, Vec<Ty>) = (Vec::new(), Vec::new());
     let mut seen: Vec<(Ty, TextRange)> = Vec::new();
     let mut failed = false;
@@ -48,11 +48,22 @@ impl TyCheck {
       }
       keys.push(key_ty);
       values.push(self.ty_db.expr(&value).ty());
-      typed.push((key, value));
+      typed_keys.push(key);
+      typed_values.push(value);
     }
     if failed {
       return self.ty_db.alloc(TypedExpr::Error);
     }
+    let spans = |of: fn(&(DatabaseIdx, DatabaseIdx)) -> &DatabaseIdx| -> Vec<TextRange> {
+      entries
+        .iter()
+        .map(|e| self.hir_db.get_expr(of(e)).span())
+        .collect()
+    };
+    let (key_spans, value_spans) = (spans(|e| &e.0), spans(|e| &e.1));
+    let (typed_keys, keys) = self.one_number_type(typed_keys, keys, &key_spans);
+    let (typed_values, values) = self.one_number_type(typed_values, values, &value_spans);
+    let typed = typed_keys.into_iter().zip(typed_values).collect();
     let one = |tys: Vec<Ty>| match tys.iter().any(|t| matches!(t, Ty::Generic)) {
       _ if tys.is_empty() => Ty::Never,
       true => Ty::Generic,

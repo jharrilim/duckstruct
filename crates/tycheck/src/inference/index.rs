@@ -26,6 +26,8 @@ impl TyCheck {
       if !self.check_key_fits(&key, &index_ty, index_span) {
         return self.ty_db.alloc(TypedExpr::Error);
       }
+      // `m[1]` of a map whose keys are `i64`s.
+      let index_typed = self.convert_element(index_typed, &key, index_span);
       // (From `[:]`, which has nothing to give.)
       let ty = match *value {
         Ty::Never => Ty::Generic,

@@ -229,6 +229,10 @@ pub struct TyCheck {
   /// variable holds, which was built where that function's captures are in scope
   /// (`let m = maker(s); m()` with `maker` returning a closure over its locals).
   pub calls_through_variables: FxHashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
+  /// Each literal of an array made the type its elements settle on together (`1` in
+  /// `[1, 9007199254740993]`, an `i64`), and the flexible literal it was: where the array is
+  /// given for one of another number type (`let xs: [u64] = ...`), its elements are that.
+  settled_literals: FxHashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
   /// A call given a number that isn't an `f64` (an `i32`, say), with its function's body
   /// checked for its arguments' types alone, not their values: the body a code generator
   /// that emits a function once for every call (JavaScript) emits a version of the function
@@ -242,6 +246,8 @@ pub struct TyCheck {
   fresh_body: bool,
   /// Calls met while their version's body is checked (a recursive call): given it after.
   version_callers: FxHashMap<(TypedDatabaseIdx, String), Vec<TypedDatabaseIdx>>,
+  /// The versions whose body can't be checked with their arguments' types.
+  failed_versions: FxHashSet<(TypedDatabaseIdx, String)>,
   /// Structs some `x is Name` tests for: the JavaScript backend tags their instances, so
   /// the test can be made at runtime.
   pub tested_structs: FxHashSet<String>,
@@ -421,9 +427,11 @@ impl TyCheck {
       ahead_defs: FxHashMap::default(),
       ahead_calls: FxHashMap::default(),
       calls_through_variables: FxHashMap::default(),
+      settled_literals: FxHashMap::default(),
       number_versions: FxHashMap::default(),
       version_bodies: FxHashMap::default(),
       version_callers: FxHashMap::default(),
+      failed_versions: FxHashSet::default(),
       fresh_body: false,
       tested_structs: FxHashSet::default(),
     }

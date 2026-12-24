@@ -315,6 +315,17 @@ impl TyCheck {
           }
           return self.ty_db.alloc(TypedExpr::Error);
         }
+        let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
+        let args: Vec<TypedDatabaseIdx> = args
+          .iter()
+          .zip(&params)
+          .enumerate()
+          .map(|(i, (arg, param))| {
+            let span = spans.get(i).copied().unwrap_or_else(|| ast.span());
+            self.convert_element(*arg, param, span)
+          })
+          .collect();
+        let args = &args;
         let fit = self.check_positional_args(method, &params, args, ast, module_map);
         // Computed now when the receiver and arguments are known.
         let object_ty = self.ty_db.expr(&object).ty();

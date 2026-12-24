@@ -5,7 +5,7 @@ use super::Name;
 
 use data_structures::FxIndexMap;
 
-pub use ast::num::{settle, shift_limit, Arith, Num, NumError, NumTy, NUM_TYS};
+pub use ast::num::{settle, settle_together, shift_limit, Arith, Num, NumError, NumTy, NUM_TYS};
 
 /// What's known about an array's elements.
 #[derive(Debug, Clone, PartialEq)]
@@ -245,6 +245,14 @@ impl Ty {
         other => add(other),
       }
     }
+    // Whole ones that go into none are one type that holds them all, whichever comes first.
+    let whole: Vec<Num> = flexible
+      .iter()
+      .filter_map(|(_, m)| match m {
+        Ty::Number(NumTy::Int, value) => *value,
+        _ => None,
+      })
+      .collect();
     let mut placed = 0;
     for (at, m) in flexible {
       let into = out
@@ -253,7 +261,10 @@ impl Ty {
       match into {
         Some((existing, joined)) => *existing = joined,
         None => {
-          let m = m.deconst();
+          let m = match m {
+            Ty::Number(NumTy::Int, Some(_)) => Ty::num(settle_together(whole.iter().copied())),
+            m => m.deconst(),
+          };
           match out.iter_mut().find_map(|e| e.join(&m).map(|j| (e, j))) {
             Some((existing, joined)) => *existing = joined,
             None => {
@@ -466,6 +477,10 @@ impl Ty {
       }
       (Ty::Generic, t) | (t, Ty::Generic) => Some(t.deconst()),
       (Ty::Never, t) | (t, Ty::Never) => Some(t.clone()),
+      // Two whole literals (`1` and `9007199254740993`): a type that holds both.
+      (Ty::Number(NumTy::Int, Some(a)), Ty::Number(NumTy::Int, Some(b))) => {
+        Some(Ty::num(settle_together([*a, *b])))
+      }
       // Numbers of one type, or a flexible one and a type it can be (`1` and an `f64`).
       (Ty::Number(a, _), Ty::Number(b, _)) => a.meet(*b).map(|t| Ty::num(settled(t))),
       (

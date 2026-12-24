@@ -1,0 +1,57 @@
+// Whole numbers without a suffix that are together (an array's elements, a map's keys or
+// values, the branches of an `if`) are one type that holds them all, whichever comes first.
+struct A { s: Set<i64> }
+let a = A { s: [9007199254740993, 1].to_set() }
+print(a.s.length())
+print(a.s.has(9007199254740993))
+print(a.s)
+
+// The small one first.
+let turned = A { s: [1, 9007199254740993].to_set() }
+print(turned.s.length())
+let s: Set<i64> = [1, 9007199254740993].to_set()
+print(s)
+f size(s: Set<i64>) = s.length()
+print(size([9007199254740993, 1, 1].to_set()))
+print(Set::of([1, 9007199254740993]))
+
+// Every element is an `i64`, not only the one that has to be.
+let xs = [1, 9007199254740993]
+for x in xs { print(x + 1) }
+print(xs[0] + xs[1])
+print([9007199254740993, 1].sort())
+for row in [[1], [9007199254740993, 2]] { for x in row { print(x + 1) } }
+
+// One that needs a `u64`.
+for x in [1, 18446744073709551614] { print(x + 1) }
+
+// What the array is given for still decides.
+let us: [u64] = [1, 9007199254740993]
+for x in us { print(x + 1u64) }
+let fs: [f64] = [1, 3000000000]
+for x in fs { print(x / 2.0) }
+
+// One whose elements fit the type it's given for from the start.
+let bytes: [u8] = [2, 1, 2]
+struct Bytes { s: Set<u8> }
+print(Bytes { s: bytes.to_set() }.s)
+
+// Maps.
+let m = [1: 5, 9007199254740993: 3]
+print(m)
+for e in m { print(e.key + 1) }
+for e in ["a": 1, "b": 9007199254740993] { print(e.value + 1) }
+
+// Branches.
+f pick(small: boolean) = if small { 1 } else { 9007199254740993 }
+print(pick(xs.length() == 2) + 1)
+print(pick(xs.length() == 3) + 1)
+
+// A literal looked for in them is the type they hold.
+print(xs.contains(1) && xs.contains(9007199254740993) && !xs.contains(2))
+print(m.has(1) && m.has(9007199254740993) && !m.has(2))
+print(m[1])
+print(s.has(1) && s.has(9007199254740993) && !s.has(2))
+print(s.add(1).length() + s.add(2).length() + s.remove(1).length())
+for x in xs.push(3) { print(x + 1) }
+for e in m.set(3, 4) { print(e.key + 1) }

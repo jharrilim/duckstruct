@@ -182,6 +182,16 @@ pub fn settle(t: NumTy, v: Option<Num>) -> NumTy {
   }
 }
 
+/// The type flexible integers with these values are together (an array's elements, the
+/// branches of an `if`): the first of `i32`, `i64` and `u64` that holds every one. An `i64`
+/// when none does (`-1` beside `u64`'s largest), which the one it can't hold is reported for.
+pub fn settle_together(values: impl IntoIterator<Item = Num> + Clone) -> NumTy {
+  [NumTy::I32, NumTy::I64, NumTy::U64]
+    .into_iter()
+    .find(|t| values.clone().into_iter().all(|v| v.fit(*t).is_some()))
+    .unwrap_or(NumTy::I64)
+}
+
 /// `x` rounded to a float with `precision` bits of significand (its leading 1 included)
 /// and exponents from `min_exp` to `max_exp`, to the nearest, ties to even, as IEEE 754
 /// rounds: below the smallest normal number it's to a multiple of the smallest subnormal
@@ -787,6 +797,17 @@ mod tests {
     );
     assert_eq!(int(1).compare(float(f64::NAN)), None);
     assert_eq!(float(f64::NAN).compare(float(f64::NAN)), None);
+  }
+
+  #[test]
+  fn settling_together() {
+    let big = Num::Int(9_007_199_254_740_993);
+    let top = Num::Int(u64::MAX as i128);
+    assert_eq!(settle_together([Num::Int(1), Num::Int(-2)]), NumTy::I32);
+    assert_eq!(settle_together([Num::Int(1), big]), NumTy::I64);
+    assert_eq!(settle_together([big, Num::Int(-1)]), NumTy::I64);
+    assert_eq!(settle_together([Num::Int(1), top]), NumTy::U64);
+    assert_eq!(settle_together([Num::Int(-1), top]), NumTy::I64);
   }
 
   #[test]
