@@ -1046,6 +1046,89 @@ fn another_arrays_length_is_asked_about_ahead_of_its_loop() {
   }
 }
 
+/// Loops that read an array at an index worked out from the loop's: how many checks of one are left
+/// in the quicker of the two loops made of it, or `None` if there's only the one.
+#[test]
+fn an_index_worked_out_from_the_loops_is_asked_about_ahead_of_it() {
+  let eight: Vec<String> = (0..8)
+    .map(|k| format!("xs[r * 8 + {k}] * ys[r * 8 + {k}]"))
+    .collect();
+  let eight = format!(
+    "for r in 0..xs.length() / 8 |0.0| |c| c + {}",
+    eight.join(" + ")
+  );
+  for (left, body) in [
+    (Some(0), "for i in 0..n |0.0| |c| c + xs[i * 4]"),
+    (Some(0), "for i in 0..n |0.0| |c| c + xs[m * n + i]"),
+    (
+      Some(0),
+      "for i in 0..n |0.0| |c| c + xs[n - i - 1] * ys[i / 2]",
+    ),
+    (Some(0), "for i in 0..n |0| |c| c ^ ns[m * n + i]"),
+    // A round of 8, which is longer than a loop with fewer checks may be.
+    (Some(0), &eight),
+    // Nothing in it can overflow.
+    (
+      Some(0),
+      "for i in 0..xs.length() / 2 |0.0| |c| c + ys[i / 2]",
+    ),
+    // One reads at what the other gave, or at what goes up and down.
+    (Some(1), "for i in 0..n |0| |c| c ^ ns[ns[i * 4]]"),
+    (None, "for i in 0..n |0.0| |c| c + xs[i % 7]"),
+    (Some(1), "for i in 0..n |0.0| |c| c + xs[i * 4] + ys[i % 7]"),
+    // Only in some rounds: it mayn't be in the array in the others.
+    (
+      Some(1),
+      "for i in 0..n |0.0| |c| if i > 0 { c + xs[i - 1] } else { c }",
+    ),
+    (
+      Some(1),
+      "for i in 0..n |0.0| |c| if c > 9.0 { c } else { c + xs[i * 4] }",
+    ),
+    // Of an array that's another one each round.
+    (Some(2), "for i in 0..n |0.0| |c| c + rows[0][i * 4]"),
+  ] {
+    let source = format!(
+      "f go(xs: [f64], ys: [f64], ns: [i32], rows: [[f64]], n: i32, m: i32) = {}
+       f g(xs: [f64], ys: [f64], ns: [i32], rows: [[f64]], n: i32, m: i32) {{ go(xs, ys, ns, rows, n, m) }}",
+      body
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    // (As the tests above find where a loop starts. The quicker one is made last.)
+    let lines: Vec<&str> = go.lines().collect();
+    let starts =
+      |w: &[&str]| w[0].starts_with("bb") && w[0].contains(": int") && w[1].contains("= int_lt ");
+    let starts: Vec<usize> = (1..lines.len())
+      .filter(|i| starts(&lines[i - 1..=*i]))
+      .collect();
+    let found = (starts.len() == 2).then(|| {
+      // (All that's come to from it: none of that is the other's.)
+      let label = |l: &str| l.split(['(', ':']).next().unwrap().to_string();
+      let mut inside = vec![label(lines[starts[1] - 1])];
+      let (mut at, mut checks) = (0, 0);
+      while let Some(name) = inside.get(at).cloned() {
+        at += 1;
+        let from = lines
+          .iter()
+          .position(|l| l.starts_with("bb") && label(l) == name);
+        let block = lines[from.unwrap() + 1..].iter();
+        for line in block.take_while(|l| !l.starts_with("bb")) {
+          checks += line.contains("= int_within ") as usize;
+          for to in line.split(' ').filter(|w| w.starts_with("bb")).map(label) {
+            if !inside.contains(&to) {
+              inside.push(to);
+            }
+          }
+        }
+      }
+      checks
+    });
+    assert_eq!(found, left, "{}\n{}", body, go);
+  }
+}
+
 /// `if`s on whether a number is odd or even: how many values are chosen with no branch, and
 /// whether a division is made a shift.
 #[test]

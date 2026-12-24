@@ -79,6 +79,7 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | `type::never_equal` | (warning) `==` or `!=` between values that can never be equal. |
 | `type::not_iterable` | A `for` loop over something that isn't an array. |
 | `type::index` | An index that isn't a number, or a written one that can't be an element's: past the end of an array of known length, negative, or not a whole number. |
+| `type::dot_lengths` | `a.dot(b)` of arrays known not to be of the same length. |
 | `type::not_indexable` | `x[i]` on something that isn't an array. |
 | `type::interpolation` | A `${...}` in a string holding something other than a string, number or boolean. |
 | `type::range` | A range whose start or end isn't a number (`"a".."z"`). |

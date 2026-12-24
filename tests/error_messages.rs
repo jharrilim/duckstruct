@@ -507,6 +507,14 @@ const MISTAKES: &[(&str, &str)] = &[
     "map given another type of value",
     "let m = [\"a\": 1].set(\"b\", \"c\")",
   ),
+  (
+    "dot product of integers",
+    "f score(a: [i32], b: [i32]) = a.dot(b)",
+  ),
+  (
+    "dot product of arrays of two lengths",
+    "print([1.5, 2.5].dot([1.5]))",
+  ),
   ("map with one type argument", "let m: Map<string> = [:]"),
   ("map method that isn't", "let m = [\"a\": 1]\nm.add(\"b\", 2)"),
   ("asserting a number", "assert(1)"),

@@ -1,6 +1,6 @@
 # A vector database, as an example
 
-Status: step 1 is built. The measurements are of prototypes, on 4 cores, best of 9 in turns unless it
+Status: steps 1 and 2 are built. The measurements are of prototypes, on 4 cores, best of 9 in turns unless it
 says otherwise.
 
 ## Goal
@@ -85,7 +85,7 @@ examples/vector-db/
     exact.ds      comparing with every vector
     graph.ds      HNSW
     best.ds       the best few a search has met (a heap, once the graph needs one)
-    vectors.ds    dot product, scaling
+    vectors.ds    scaling to length 1
     disk.ds       the file
     sample.ds     made-up vectors, for tests and measuring
 ```
@@ -118,15 +118,44 @@ An exact search through 100,000 vectors of 128 `f32`s (51 MB):
   7.3 with AVX2. The check of `b[i]` in each round is still in the way.
 - Past 2.7 ms it's memory that's waited for: 19 GB a second.
 
-So the language needs a `dot`. The proposal is a method, `a.dot(b)`, for arrays of floats:
+So there's now a `dot`: a method, `a.dot(b)`, for arrays of floats.
 
-- The lengths are compared once, before the loop. Different ones stop the program.
-- **The order is part of what it promises:** 8 running sums, added up in a set order, and then what's left
-  over. The answer is then the same on every processor and in JavaScript. "Any order" would let it depend
-  on the machine. The table says a fixed order costs nothing for data in memory. For vectors in the cache
-  it's to be measured, and may call for 16 or 32.
+- The lengths are compared once, before the loop. Different ones stop the program, or are an error when
+  they're known as it's compiled.
+- **The order is part of what it promises:** 16 running sums, added up in a set order, and then what's left
+  over. The answer is then the same on every processor, in JavaScript, and when it's worked out by the
+  checker. "Any order" would let it depend on the machine.
 
-Fixing the hand-written version is worth doing too: that's checking `i * 8 + 7 < length` once for the round.
+Why 16, from a loop in C, in nanoseconds for one `dot` in the cache:
+
+| Running sums | 15 numbers | 31 | 128 | 384 | 1,536 |
+|---|--:|--:|--:|--:|--:|
+| 1 | 4.8 | 9.9 | 52.9 | 211 | 926 |
+| 8 | 4.2 | 5.6 | 10.7 | 29.8 | 135 |
+| 16 | 5.3 | 6.9 | 9.7 | 26.9 | 128 |
+| 32 | 5.7 | 11.2 | 9.8 | 28.0 | 138 |
+| 64 | 6.2 | 11.4 | 12.9 | 33.4 | 142 |
+| 16, with AVX2 | 6.7 | 7.3 | 7.1 | 19.1 | 95 |
+
+16 `f32`s are four 128-bit registers. That's as many additions as a processor does at once where each takes
+four cycles, so an older one than this gains more from 16 over 8. 32 gains nothing here, and leaves more over to
+do one by one. The order can't change later, but how it's done can: a version for AVX2 would give the same
+answers. It's left out for now, as for vectors in memory it's mostly the memory that's waited for.
+
+It gave, for vectors of 128 `f32`s in an array each:
+
+| | Before | With `dot` | Rust, 16 running sums by hand |
+|---|--:|--:|--:|
+| 1,000 vectors, in the cache | 0.062 ms | 0.013 ms | 0.022 ms |
+| 100,000 vectors, 51 MB | 13.7 ms | 4.5 to 9.8 ms | 6.7 to 10.6 ms |
+| The example's server, 20,000 vectors, a whole request | 3.4 to 3.6 ms | 1.6 to 2.2 ms | |
+
+The machine's memory was quicker at some times than at others, hence the ranges. In one long array Rust
+took 2.9 to 5.1 ms for the same: that the vectors are apart costs both languages about as much again.
+
+**A round of 8 written by hand** is quick too now. An index worked out from the loop's, like `r * 8 + 7`, only
+goes up, so it's asked ahead of the loop whether the first and the last are in the array (see
+[cheaper-checks.md](cheaper-checks.md)). `by8` of 128 numbers went from 112 ns to about 15.
 
 ### Does the graph find the right ones?
 
@@ -184,13 +213,13 @@ What's fixed, and with which step:
 | A function that calls itself with a new type each time (`grows([x])`) hung the compiler, or overflowed its stack | Crash | 1 |
 | A generic function couldn't name its type parameter in its body (`let c: Channel<T> = channel()`) | Missing | 1 |
 | Errors about `Type::decode`'s argument left out its name, and one about a `use` underlined the comment after it too | Message | 1 |
+| No dot product, and no way to write a quick one | Missing | 2 |
+| An index like `r * 8 + 7`, or `y * width + x`, was checked in every round, so LLVM couldn't do several at a time | Slow | 2 |
 
 What's left:
 
 | Gap | Kind | When |
 |---|---|---|
-| No dot product, and no way to write a quick one | Missing | Step 2 |
-| Checks for each index in a round of 8 aren't made one | Slow | Step 2 |
 | No heap in the standard library. The example has its own, and what it needed says if one belongs there | Missing | Step 3 |
 | `random` can't be given a seed. The same goes | Missing | Step 3 |
 | No quick way between `[f32]` and bytes | Missing | Step 4 |
@@ -210,7 +239,7 @@ meets it, with a test, and not worked around in the example.
 1. **The server, with exact search:** the routes, the task that holds the index, tags and filters, and tests.
    Built. With 50,000 vectors of 128 numbers, a `PUT` takes 127 µs of the server's time, most of it reading
    the JSON, and it holds 91 MB, 24 of them the numbers.
-2. **`dot`,** and the check for a round of 8.
+2. **`dot`,** and the check for a round of 8. Built.
 3. **The graph,** the heap and the made-up data. A test wants at least 95% found.
 4. **Saving and loading,** and numbers to and from bytes.
 5. **Rust and the measurements:** building, loading, a search (the middle one and the slowest in a hundred),
@@ -218,5 +247,5 @@ meets it, with a test, and not worked around in the example.
    else turns out to be behind.
 
 The Rust version is what a Rust programmer would write, with the same graph, settings and data, `axum` and
-`serde`. It has the 8 running sums, as anyone who measured it would add them. Both have to find the same
+`serde`. It has `dot`'s 16 running sums, as anyone who measured it would add some. Both have to find the same
 vectors: `dot`'s set order makes that a fair thing to ask.

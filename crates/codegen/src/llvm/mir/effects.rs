@@ -217,6 +217,7 @@ impl Effects {
       | Op::ArrayRest(..)
       | Op::ArrayOrder(..)
       | Op::ArraySorted(..)
+      | Op::ArrayDot(..)
       | Op::IsNull(_)
       | Op::SameBits(_)
       | Op::CallbackAddress(_)

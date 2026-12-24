@@ -28,6 +28,7 @@ pub mod compress;
 pub mod cpu;
 pub mod crypto;
 mod debug;
+mod dot;
 pub mod ffi;
 mod functions;
 mod io;

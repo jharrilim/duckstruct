@@ -1712,6 +1712,21 @@ impl<'ctx> Emitter<'_, 'ctx> {
           _ => return Err("MIR: array_order returned no value".to_string()),
         }
       }
+      Op::ArrayDot(a, b) => {
+        let Kind::Array(of) = func.kind(*a) else {
+          return Err("MIR: a dot product of something other than arrays".to_string());
+        };
+        let elem = self
+          .generator
+          .array_elem(of)
+          .ok_or("MIR: a dot product of arrays of nothing")?;
+        let dot = self.rc().array_dot(elem)?;
+        let args = [value(a).into(), value(b).into()];
+        match e(builder.build_call(dot, &args, "dot"))?.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: dot returned no value".to_string()),
+        }
+      }
       Op::ArrayRest(arr, from, trailing) => {
         let rest = self.rc().array_rest(func.kind(*arr))?;
         let site = e(builder.build_call(

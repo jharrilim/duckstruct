@@ -116,6 +116,31 @@ Duckstruct.Lib.Values =
       return xs[i];
     }
 
+    // `a.dot(b)`, of `f64`s, or of the type `t` that each step is rounded to. The order it adds in
+    // is the same in a native program (the LLVM backend's `ds_dot`), so the result is too: 16
+    // running sums, the upper half of them added to the lower until there's one, and then what's
+    // left over.
+    function dot(a, b, t) {
+      var n = a.length;
+      if (b.length !== n) {
+        console.error("`dot` takes arrays of the same length, not of " + n + " and " + b.length);
+        process.exit(1);
+      }
+      var round =
+        t === "f32" ? Math.fround : t === "f16" ? f16round : t === "bf16" ? bf16round : Number;
+      var sums = new Array(16).fill(0);
+      var i = 0;
+      for (; i + 16 <= n; i += 16) {
+        for (var j = 0; j < 16; j++) sums[j] = round(sums[j] + round(a[i + j] * b[i + j]));
+      }
+      for (var half = 8; half > 0; half >>= 1) {
+        for (var k = 0; k < half; k++) sums[k] = round(sums[k] + sums[k + half]);
+      }
+      var sum = sums[0];
+      for (; i < n; i++) sum = round(sum + round(a[i] * b[i]));
+      return sum;
+    }
+
     // `xs.set(i, x)`: a copy with `x` at `i`, which is checked as `xs[i]`'s is.
     function set(xs, i, x) {
       index(xs, i);
@@ -525,6 +550,7 @@ Duckstruct.Lib.Values =
       shl: shl,
       shr: shr,
       cast: cast,
+      dot: dot,
       f16round: f16round,
       bf16round: bf16round,
       f16bits: f16bits,

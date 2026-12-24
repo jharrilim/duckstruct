@@ -785,12 +785,23 @@ impl TyCheck {
             if field == "__order" || field == "__sorted" {
               return self.cannot_sort(&receiver_ty, span);
             }
-            self.diagnostics.push_labeled(
+            let mut unknown = Diagnostic::error(
               "type::unknown_method",
               format!("`{}` has no method `{}`", receiver_ty.written(), field),
               span,
-              format!("this is {}", crate::english::a(receiver_ty.written())),
-            );
+            )
+            .with_primary_label(format!(
+              "this is {}",
+              crate::english::a(receiver_ty.written())
+            ));
+            let numbers = matches!(&receiver_ty, Ty::Array(a) if a.element().num_ty().is_some());
+            if field == "dot" && numbers {
+              unknown = unknown.with_help(
+                "`dot` is for floats: convert each element with `as`, or add up integers in a loop"
+                  .to_string(),
+              );
+            }
+            self.diagnostics.push(unknown);
             Ty::Error
           })
         } else if self.struct_has_trait_method("array", field) {

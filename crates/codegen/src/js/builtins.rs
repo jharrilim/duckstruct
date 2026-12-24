@@ -62,6 +62,11 @@ pub fn call(
       format!("Duckstruct.Lib.Values.set({}, {})", recv, args.join(", ")),
       Some(super::VALUES_RUNTIME_ID),
     ),
+    // (With the type its elements are, which each step is rounded to.)
+    (Array, "dot") => (
+      format!("Duckstruct.Lib.Values.dot({}, {})", recv, args.join(", ")),
+      Some(super::VALUES_RUNTIME_ID),
+    ),
     (Array, "__emptied") => (format!("({}, {})", args.join(", "), recv), None),
     // Duckstruct's `push` returns a new array, unlike JavaScript's.
     (Array, "push") => (

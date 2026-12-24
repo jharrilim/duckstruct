@@ -9,6 +9,7 @@ pub(crate) const ARRAY_METHODS: &[&str] = &[
   "length",
   "push",
   "set",
+  "dot",
   "to_bytes",
   "join",
   "__order",

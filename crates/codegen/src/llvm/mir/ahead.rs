@@ -26,6 +26,14 @@
 //! several rounds at a time of the others, check or no check. The loop as it was then only goes
 //! round to stop, so LLVM leaves out all of it but that.
 //!
+//! And for an index that's worked out from the loop's, and so only goes up, or only down:
+//!
+//! ```text
+//! for x in 0..width |0.0| |sum| sum + grid[y * width + x]
+//! ```
+//!
+//! If the array has the first round's and the last's, it has those between.
+//!
 //! Run after the passes that look for loops, as it makes two of one, and before the ownership
 //! pass.
 
@@ -41,11 +49,18 @@ use super::{Target, Terminator, Var};
 
 /// The most instructions of a loop that's made twice.
 const MOST_COPIED: usize = 60;
+/// How many more for each check of an index worked out from the loop's that it has: a round that
+/// reads 8 elements of two arrays is longer, and has the more to gain.
+const MORE_FOR_EACH: usize = 10;
+/// The most however many it has.
+const MOST_WITHIN: usize = 240;
 /// The most instructions of a function that's put in place of a call.
 const MOST_CALLED: usize = 30;
 /// The fewest rounds that sums of the index are worked out ahead for, which takes about as long as
 /// a few rounds.
 const FEWEST: i64 = 8;
+/// The most rounds a loop is made for that doesn't say how many are too many.
+const MOST_ROUNDS: i64 = 1 << 62;
 
 pub(crate) fn check_ahead(program: &mut Program) {
   let small = program.functions.iter().filter(|f| is_small(f));
@@ -98,12 +113,12 @@ fn next(
   let loops = Loops::of(func);
   let mut counted = loops.innermost_counted().filter(|(h, _)| !done.contains(h));
   counted.find_map(|(head, inside)| {
-    if let Some(found) = find(func, head, inside) {
+    if let Some(found) = find(func, &loops, head, inside) {
       return Some((found, None));
     }
     let whole = with_calls(func, inside, small)?;
     let loops = Loops::of(&whole);
-    let found = find(&whole, head, loops.from(head)?)?;
+    let found = find(&whole, &loops, head, loops.from(head)?)?;
     Some((found, Some(whole)))
   })
 }
@@ -281,7 +296,7 @@ struct Low {
 /// A variable, or a field of one that's an object (or of an object that's its field).
 type Leaf = (Var, Vec<usize>);
 
-fn find(func: &Function, head: usize, inside: &BTreeSet<usize>) -> Option<Found> {
+fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -> Option<Found> {
   let mut into: HashMap<usize, Vec<usize>> = HashMap::new();
   for b in func.reverse_postorder() {
     for t in func.block(b).term.targets() {
@@ -322,7 +337,8 @@ fn find(func: &Function, head: usize, inside: &BTreeSet<usize>) -> Option<Found>
     blocks.extend(more);
   }
   let copied = inside.iter().flat_map(|b| &func.blocks[*b].insts);
-  if copied.filter(|i| !matches!(i.op, Op::ArithOk(..))).count() > MOST_COPIED {
+  let size = copied.filter(|i| !matches!(i.op, Op::ArithOk(..))).count();
+  if size > MOST_WITHIN {
     return None;
   }
 
@@ -386,72 +402,33 @@ fn find(func: &Function, head: usize, inside: &BTreeSet<usize>) -> Option<Found>
   };
   let at = func.blocks[head].params.iter().position(|p| p == count)?;
 
-  if oks.is_empty() {
-    if !func.blocks[head].params.iter().any(|p| has_float(func, *p)) {
-      return None;
-    }
-    // (That of the array the loop goes over is one LLVM knows to hold.)
-    let limit_is = func.blocks.iter().flat_map(|b| &b.insts);
-    let limit_is = limit_is.clone().find(|i| i.dest == Some(*limit));
-    let mut checks = HashSet::new();
-    let mut lengths: Vec<Length> = Vec::new();
-    for b in inside {
-      let Terminator::Branch {
-        cond,
-        then,
-        otherwise,
-      } = &func.blocks[*b].term
-      else {
-        continue;
-      };
-      let goes_in = |t: &Target| inside.contains(&(t.block.0 as usize));
-      let Some((_, Op::IntWithin(i, length))) = made.get(cond) else {
-        continue;
-      };
-      let from = match made.get(i) {
-        None if i == count => None,
-        Some((_, Op::IntAdd(a, b))) if a == count && !own(b) => Some(*b),
-        Some((_, Op::IntAdd(a, b))) if b == count && !own(a) => Some(*a),
-        _ => continue,
-      };
-      if !goes_in(then) || goes_in(otherwise) || !branched(*cond) {
-        continue;
+  // The checks of an index: the block, the condition, the index, and the length.
+  let mut within: Vec<(usize, Var, Var, Var)> = Vec::new();
+  for b in inside {
+    let Terminator::Branch {
+      cond,
+      then,
+      otherwise,
+    } = &func.blocks[*b].term
+    else {
+      continue;
+    };
+    let goes_in = |t: &Target| inside.contains(&(t.block.0 as usize));
+    match made.get(cond) {
+      Some((_, Op::IntWithin(i, length)))
+        if goes_in(then) && !goes_in(otherwise) && branched(*cond) =>
+      {
+        within.push((*b, *cond, *i, *length));
       }
-      let of = match made.get(length) {
-        Some((_, op @ (Op::ArrayLen(of) | Op::BytesLen(of)))) if !own(of) => Err((*op).clone()),
-        None if !own(length) => Ok(*length),
-        _ => continue,
-      };
-      let is_limit = of == Ok(*limit) || limit_is.is_some_and(|i| of.as_ref() == Err(&i.op));
-      if from.is_none() && is_limit {
-        continue;
-      }
-      checks.insert(*cond);
-      let length = Length { of, from };
-      if !lengths.contains(&length) {
-        lengths.push(length);
-      }
+      _ => {}
     }
-    if checks.is_empty() {
-      return None;
-    }
-    let mut blocks: Vec<usize> = blocks.into_iter().collect();
-    blocks.sort_unstable();
-    return Some(Found {
-      head,
-      before,
-      blocks,
-      checks,
-      start: entry.args[at],
-      limit: *limit,
-      rounds: 0,
-      lows: Vec::new(),
-      ends: Ends::default(),
-      lengths,
-    });
   }
-
-  let mut counters = Vec::new();
+  // (That of the array the loop goes over is one LLVM knows to hold.)
+  let limit_is = func.blocks.iter().flat_map(|b| &b.insts);
+  let limit_is = limit_is.clone().find(|i| i.dest == Some(*limit));
+  let is_limit = |length: &Var| {
+    length == limit || limit_is.is_some_and(|i| made.get(length).map(|m| m.1) == Some(&i.op))
+  };
   let mut trends = Trends {
     func,
     inside,
@@ -465,6 +442,79 @@ fn find(func: &Function, head: usize, inside: &BTreeSet<usize>) -> Option<Found>
       ..Ends::default()
     },
   };
+  // Those of an index worked out from the loop's own (`xs[i * 8 + 3]`): it only goes up, or only
+  // down, so it's one that the array has in every round if it is in the first and the last. Only
+  // where it's checked in every round: `if i > 0 { xs[i - 1] }` isn't in the first.
+  let ends_of: Vec<usize> = into[&head]
+    .iter()
+    .copied()
+    .filter(|b| inside.contains(b))
+    .collect();
+  // Gives whether the loop is short enough to be made twice.
+  let ask_within = |trends: &mut Trends, checks: &mut HashSet<Var>| {
+    let mut most = MOST_COPIED;
+    for (b, cond, i, length) in &within {
+      let every = ends_of.iter().all(|end| loops.dominates(*b, *end));
+      if !every || checks.contains(cond) || i == count && is_limit(length) {
+        continue;
+      }
+      let mut with = trends.clone();
+      if with.within(*i, *length).is_some() {
+        *trends = with;
+        checks.insert(*cond);
+        most += MORE_FOR_EACH;
+      }
+    }
+    size <= most
+  };
+
+  if oks.is_empty() {
+    if !func.blocks[head].params.iter().any(|p| has_float(func, *p)) {
+      return None;
+    }
+    let mut checks = HashSet::new();
+    let mut lengths: Vec<Length> = Vec::new();
+    for (_, cond, i, length) in &within {
+      let from = match made.get(i) {
+        None if i == count => None,
+        Some((_, Op::IntAdd(a, b))) if a == count && !own(b) => Some(*b),
+        Some((_, Op::IntAdd(a, b))) if b == count && !own(a) => Some(*a),
+        _ => continue,
+      };
+      let of = match made.get(length) {
+        Some((_, op @ (Op::ArrayLen(of) | Op::BytesLen(of)))) if !own(of) => Err((*op).clone()),
+        None if !own(length) => Ok(*length),
+        _ => continue,
+      };
+      if from.is_none() && is_limit(length) {
+        continue;
+      }
+      checks.insert(*cond);
+      let length = Length { of, from };
+      if !lengths.contains(&length) {
+        lengths.push(length);
+      }
+    }
+    if !ask_within(&mut trends, &mut checks) || checks.is_empty() {
+      return None;
+    }
+    let mut blocks: Vec<usize> = blocks.into_iter().collect();
+    blocks.sort_unstable();
+    return Some(Found {
+      head,
+      before,
+      blocks,
+      checks,
+      start: entry.args[at],
+      limit: *limit,
+      rounds: MOST_ROUNDS,
+      lows: Vec::new(),
+      ends: trends.ends,
+      lengths,
+    });
+  }
+
+  let mut counters = Vec::new();
   for (_, op, a, b) in &oks {
     let mut with = trends.clone();
     if with.fits(*op, *a, *b).is_some() {
@@ -491,7 +541,7 @@ fn find(func: &Function, head: usize, inside: &BTreeSet<usize>) -> Option<Found>
   }
   // Each may use half of what its kind holds in the loop, and start as high as the other half.
   let rounds = counters.iter().map(|(all, most, _)| all / 2 / most);
-  let rounds = rounds.min().unwrap_or(1 << 62).min(1 << 62);
+  let rounds = rounds.min().unwrap_or(i128::MAX).min(MOST_ROUNDS.into());
   if rounds == 0 || (rounds < FEWEST.into() && !trends.ends.asks.is_empty()) {
     return None;
   }
@@ -521,13 +571,21 @@ fn find(func: &Function, head: usize, inside: &BTreeSet<usize>) -> Option<Found>
     }
   }
 
+  let mut checks = oks.iter().map(|ok| ok.0).collect();
+  let is_short = match rounds >= FEWEST.into() {
+    true => ask_within(&mut trends, &mut checks),
+    false => size <= MOST_COPIED,
+  };
+  if !is_short {
+    return None;
+  }
   let mut blocks: Vec<usize> = blocks.into_iter().collect();
   blocks.sort_unstable();
   Some(Found {
     head,
     before,
     blocks,
-    checks: oks.iter().map(|ok| ok.0).collect(),
+    checks,
     start: entry.args[at],
     limit: *limit,
     rounds: rounds as i64,
@@ -775,6 +833,8 @@ enum Ask {
   In(Var, Kind),
   /// It isn't below 0.
   Positive(Var),
+  /// An index is one that an array of this length has.
+  Within(Var, Var),
   /// An `Int` is far enough from either end of what it holds for a sum of two to fit.
   Small(Var),
 }
@@ -838,6 +898,17 @@ impl Trends<'_> {
     };
     self.ask(Ask::Fits(op, a, b), false);
     Some(trend)
+  }
+
+  /// Asks for the index `i` to be within `length`, which is the same in every round. (Not for an
+  /// index that is too: LLVM asks that once by itself.)
+  fn within(&mut self, i: Var, length: Var) -> Option<()> {
+    self.same(length)?;
+    if self.of(i)? == Trend::Same {
+      return None;
+    }
+    self.ask(Ask::Within(i, length), false);
+    Some(())
   }
 
   fn ask(&mut self, ask: Ask, same: bool) {
@@ -995,6 +1066,7 @@ fn ask_ends(func: &mut Function, ends: &Ends, first: Var, last: Var) -> Vec<Ques
       };
       match *ask {
         Ask::Fits(op, a, b) => is(func, Op::ArithOk(op, named(&now, a), named(&now, b))),
+        Ask::Within(i, length) => is(func, Op::IntWithin(named(&now, i), named(&now, length))),
         Ask::Positive(v) => {
           let v = named(&now, v);
           within(func, &mut questions, &mut insts, v, Some(0), None);
@@ -1060,9 +1132,9 @@ fn rewrite(func: &mut Function, found: Found) {
     ..entry.clone()
   };
 
-  if !found.lengths.is_empty() {
-    let questions = ask_lengths(func, &found);
-    return go_by(func, found.before, questions, quick, entry);
+  let lengths = ask_lengths(func, &found);
+  if found.ends.asks.is_empty() && !lengths.is_empty() {
+    return go_by(func, found.before, lengths, quick, entry);
   }
 
   // From 0 to as many rounds as that. (A range longer than an `Int` holds gives less than 0.)
@@ -1099,6 +1171,7 @@ fn rewrite(func: &mut Function, found: Found) {
     asked[0].1.splice(0..0, insts);
     questions.extend(asked);
   }
+  questions.extend(lengths);
 
   go_by(func, found.before, questions, quick, entry);
 }
@@ -1109,6 +1182,9 @@ fn rewrite(func: &mut Function, found: Found) {
 /// that the limit was worked out from, and not more than an `Int` holds.
 fn ask_lengths(func: &mut Function, found: &Found) -> Vec<Question> {
   let mut questions = Vec::new();
+  if found.lengths.is_empty() {
+    return questions;
+  }
   let mut insts = func.blocks.iter().flat_map(|b| &b.insts);
   let start = insts.find(|i| i.dest == Some(found.start)).map(|i| &i.op);
   if !matches!(start, Some(Op::Int(n)) if *n >= 0) {

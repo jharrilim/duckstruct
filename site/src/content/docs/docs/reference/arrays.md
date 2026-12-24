@@ -38,6 +38,7 @@ print(xs.slice(1))                  // [12, 40]
 | [`contains`](#contains) | Returns whether some element is `== x`. |
 | [`count`](#count) | Returns how many elements `test` accepts. |
 | [`distinct`](#distinct) | Returns the elements, each once, where it first appears. |
+| [`dot`](#dot) | Returns the dot product of two arrays of floats. |
 | [`enumerate`](#enumerate) | Returns each element with its index, as `(i, x)` tuples. |
 | [`find`](#find) | Returns the first element `keep` accepts, if there's one. |
 | [`first`](#first) | Returns the first element, if there's one. |
@@ -161,6 +162,34 @@ as numbers and strings. The elements are a [map](../maps/)'s keys as it works, s
 
 ```duckstruct
 print(["b", "a", "b", "c", "a"].distinct())   // ["b", "a", "c"]
+```
+
+### `dot`
+
+```duckstruct nocheck
+f dot(self, other: [T]): T        // T: a float
+```
+
+Returns the dot product of two arrays of floats: each element times the one at its index in `other`,
+added up. For `[]` it's 0.
+
+The elements are all `f64`s, or another float type, the same in both. For integers, use a loop.
+
+**Stops the program** when the arrays aren't of the same length. Where the lengths are known when the
+program is compiled, that's an error there.
+
+It's several times as fast as a loop that adds up `x * other[i]`, as it adds up 16 at a time: see
+[The order `dot` adds in](#the-order-dot-adds-in).
+
+```duckstruct
+let (apples, pears) = ([1.5, 0.5, 2.0], [2.0, 4.0, 1.0])
+print(apples.dot(pears))                        // 7
+
+// How alike the directions of two vectors are, from -1 to 1.
+use math::{ Math }
+f cosine(a: [f64], b: [f64]): f64 = a.dot(b) / (a.dot(a) * b.dot(b)).sqrt()
+print(cosine([1.0, 0.0], [3.0, 0.0]))           // 1
+print(cosine([1.0, 0.0], [0.0, 2.0]))           // 0
 ```
 
 ### `enumerate`
@@ -723,6 +752,17 @@ elements, or keys, by these rules:
   and accented letters after `z`.
 - **`nan`** goes last either way, and in a tuple or an array last at its place.
 
+### The order `dot` adds in
+
+Floats are rounded at each step, so adding the same numbers in another order can change the last digits of
+the sum. The order [`dot`](#dot) uses is fixed, and so its result is the same on every processor and in
+JavaScript. It isn't always that of a loop with one running sum.
+
+There are 16 running sums, starting at 0. As long as there are 16 elements to go, the product of the first
+is added to the first sum, and so on. The last 8 sums are then added to the first 8, one to each, the last
+4 of those to the first 4, and so on until there's one. The products of the elements left over are added to
+that, in order. Every product and sum is rounded to the elements' type.
+
 ### Loops do the rest
 
 There's no `map` or `filter`: a [loop](../../syntax/#loops) changes every element, or keeps
@@ -782,7 +822,7 @@ What C#'s LINQ, or another language's iterators, call these:
 
 ### Where they come from
 
-`length`, `push`, `set`, `join` and `to_bytes` are built into the compiler. The others are written in
+`length`, `push`, `set`, `dot`, `join` and `to_bytes` are built into the compiler. The others are written in
 duckstruct, in the [prelude](../prelude/), in its traits `Get`, `Search` (`find`, `any`, `all`
 and `position`), `Sequence` (`slice`, `reverse` and `contains`), `Sort`, `Edges` (`first` and
 `last`), `Extremes` (`min_by` and `max_by`), `Runs` (`count`, `take_while` and `skip_while`),

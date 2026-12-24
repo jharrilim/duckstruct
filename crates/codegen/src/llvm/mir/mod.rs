@@ -1162,6 +1162,8 @@ pub(crate) enum Op {
   ArrayOrder(Var, Var),
   /// An array's elements, all numbers, in that order, as a new array of the same kind.
   ArraySorted(Var, Var),
+  /// The dot product of two arrays of the same float, which are of the same length.
+  ArrayDot(Var, Var),
 
   /// A call to a function version (by LLVM name), with any captures struct first.
   Call {
@@ -1524,6 +1526,7 @@ macro_rules! operands_of {
       | Op::ByteAt(a, b)
       | Op::ArrayOrder(a, b)
       | Op::ArraySorted(a, b)
+      | Op::ArrayDot(a, b)
       | Op::ArrayPush(a, b) => vec![$var!(a), $var!(b)],
       Op::Within { ms, task } => vec![$var!(ms), $var!(task)],
       Op::RaceAdd { race, task, index } => vec![$var!(race), $var!(task), $var!(index)],

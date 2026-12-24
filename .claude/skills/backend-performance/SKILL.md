@@ -86,7 +86,7 @@ What's there already, so look here first:
 | `split.rs` | Cuts a string's pieces as a loop comes to them | `split-loops.md` |
 | `last.rs` | Keeps the number an array was last given beside it, where it's read back | `last-pushed.md` |
 | `room.rs` | Makes an array at its full size where a loop pushes one element in each round | `room-ahead.md` |
-| `ahead.rs`, `sizes.rs` | Checks for overflow, or another array's length, once ahead of a loop, or for overflow after each 1,024 rounds | `cheaper-checks.md` |
+| `ahead.rs`, `sizes.rs` | Checks for overflow, another array's length, or an index like `y * w + x`, once ahead of a loop, or for overflow after each 1,024 rounds | `cheaper-checks.md` |
 | `choose.rs` | Works out both arms of an `if` that can't be guessed | `cheaper-checks.md` |
 | `wide.rs` | Copies loops for processors with AVX2 and AVX-512 | `wide-loops.md` |
 | `ownership.rs` | Counts references, and leaves out those it can | `memory-management.md` |
