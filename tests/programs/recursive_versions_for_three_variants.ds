@@ -1,0 +1,22 @@
+// Three versions of a recursive function are needed, one for each variant it's called with:
+// each has the cases for its own only, and calls the function for what it holds.
+enum Shape { Dot, Ring { inner: Shape, width: i32 }, Pair { left: Shape, right: Shape } }
+
+f area(s: Shape, scale: i32): i32 = match s {
+  Shape::Dot => scale,
+  Shape::Ring { inner, width } => area(inner, scale) + width * scale,
+  Shape::Pair { left, right } => area(left, scale) + area(right, scale),
+}
+
+f report(n: i32) {
+  let dot = Shape::Dot;
+  let ring = Shape::Ring { inner: dot, width: n };
+  let pair = Shape::Pair { left: ring, right: dot };
+  print(area(dot, n));
+  print(area(ring, n));
+  print(area(pair, n));
+  print(area(Shape::Ring { inner: pair, width: n }, n));
+}
+
+report(2)
+report(3)

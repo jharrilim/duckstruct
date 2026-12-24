@@ -235,6 +235,8 @@ recursive_options: live=0 allocations=590 bytes=38175
 recursive_result_kinds: live=0 allocations=45 bytes=1469
 recursive_types: live=0 allocations=1091 bytes=52452
 recursive_types_more: live=0 allocations=515 bytes=36695
+recursive_versions_for_three_variants: live=0 allocations=6 bytes=368
+recursive_versions_of_a_list: live=0 allocations=8 bytes=298
 redefined_after_function: live=0 allocations=22 bytes=1564
 regex: live=0 allocations=5709 bytes=530964
 regex_errors: live=0 allocations=807 bytes=4605157
