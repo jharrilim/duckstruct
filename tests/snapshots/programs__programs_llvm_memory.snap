@@ -303,6 +303,7 @@ trait_types: live=0 allocations=1 bytes=96
 traits: live=0 allocations=29 bytes=1738
 traits_with_await: live=0 allocations=15 bytes=574
 try_operator: live=0 allocations=23 bytes=815
+try_unions: live=0 allocations=129 bytes=8111
 try_unreached: live=0 allocations=2 bytes=75
 tuples: live=0 allocations=1357 bytes=75270
 tuples_of_literals: live=0 allocations=37 bytes=3360

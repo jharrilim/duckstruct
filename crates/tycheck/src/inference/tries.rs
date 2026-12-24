@@ -210,11 +210,12 @@ impl TyCheck {
 
   /// A `Result`'s (or `Option`'s) parts, from its type: which it is and what it's called,
   /// the `Ok` (`Some`) value's type, and the `Err`'s error type. `None` if it's neither.
+  /// Branches can each give an `Ok` of their own (`Ok<number> | Ok<string>`): any of them.
   fn try_parts(&self, ty: &Ty) -> Option<(TryKind, String, Ty, Ty)> {
     let members = ty.members();
     let mut kind: Option<(TryKind, &str)> = None;
-    let mut value = Ty::Generic;
-    let mut error = Ty::Generic;
+    let mut values = Vec::new();
+    let mut errors = Vec::new();
     for m in &members {
       let Ty::Instance(name, args, _) = m else {
         return None;
@@ -224,14 +225,16 @@ impl TyCheck {
         return None;
       }
       kind = Some(k);
-      if let Some(v) = args.first().filter(|v| !matches!(v, Ty::Generic)) {
-        value = v.clone();
-      }
-      if let Some(e) = args.get(1).filter(|e| !matches!(e, Ty::Generic)) {
-        error = e.clone();
-      }
+      let known = |arg: Option<&Ty>| arg.filter(|a| !matches!(a, Ty::Generic)).cloned();
+      values.extend(known(args.first()));
+      errors.extend(known(args.get(1)));
     }
-    kind.map(|(k, name)| (k, name.to_string(), value, error))
+    // (An only one stays as it is.)
+    let any_of = |mut types: Vec<Ty>| match types.len() {
+      0 | 1 => types.pop().unwrap_or(Ty::Generic),
+      _ => Ty::union(types),
+    };
+    kind.map(|(k, name)| (k, name.to_string(), any_of(values), any_of(errors)))
   }
 
   /// A function's body (at its definition, or checked again at a call): its typed body

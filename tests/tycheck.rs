@@ -4307,6 +4307,21 @@ mod array_search {
     let t = check("enum Option { Some { it: number }, None }\nf one(n: number): Option = Option::Some { it: n }\nf two(n: number) = one(n)? + 1");
     assert_eq!(errors(&t), vec!["`?` needs a `Result` or an `Option`"]);
   }
+
+  #[test]
+  fn try_gives_what_any_of_the_oks_holds() {
+    let two = "f g(b: boolean, c: boolean) = {\n  let r = if b { Result::Ok { value: 1 } } else { if c { Result::Ok { value: \"s\" } } else { Result::Err { error: \"no\" } } }\n  let v: TYPE = r?\n  v\n}";
+    let t = check(&two.replace("TYPE", "number | string"));
+    assert_eq!(errors(&t), Vec::<String>::new());
+    // Either alone isn't all it may be.
+    for one in ["number", "string"] {
+      let t = check(&two.replace("TYPE", one));
+      assert_eq!(
+        errors(&t),
+        vec!["the value of `v` doesn't match its declared type"]
+      );
+    }
+  }
 }
 
 /// `&&` and `||` are worked out from either side that decides them, and no further.
