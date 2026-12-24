@@ -1,6 +1,7 @@
 # How enums are laid out
 
-Status: built, in `crates/codegen/src/llvm/unions.rs`. Large variants are still copied whole (see the end).
+Status: built, in `crates/codegen/src/llvm/unions.rs`. How large ones are passed to functions is in
+[large-values.md](large-values.md).
 
 ```
 enum Token { Number { n: i32 }, Word { s: string }, Open { at: i32, deep: i32 } }
@@ -76,7 +77,5 @@ each use has to take the tag off first.
 
 ## Not done
 
-- **Large variants** are passed to functions whole, where Rust passes a pointer to them. An enum with one variant of ten
-  fields is ten words in every call. Not measured yet.
 - **Smaller tags.** `Option<i32>` could be 8 bytes, and `Option<string>` could be one pointer, as in Rust. That would
   make arrays of them smaller.

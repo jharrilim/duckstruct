@@ -1071,6 +1071,37 @@ fn llvm_enums_share_their_room() {
   assert!(counts.starts_with("live=0 "), "{}", counts);
 }
 
+/// Large values, which functions are given by pointer, are still there when they're read, whatever
+/// becomes of what they were in, under AddressSanitizer.
+#[test]
+fn llvm_large_values_are_there_while_they_are_read() {
+  // (There's no `time` or `decode` here.)
+  let source = include_str!("../../../../tests/programs/large_values.ds");
+  let source = source
+    .split("// Across an `await`")
+    .next()
+    .expect("the part without tasks")
+    .replace("use time::{ sleep }\n", "")
+    .replace(r#"Input::decode("{\"one\": 1}")?"#, "Input { one: 1 }");
+  let (stdout, counts) = run_program_with_memory_report(&source);
+  let expected = include_str!("../../../../tests/programs/large_values.out");
+  assert!(stdout.lines().count() >= 10);
+  assert!(expected.starts_with(&stdout), "{}", stdout);
+  assert!(counts.starts_with("live=0 "), "{}", counts);
+}
+
+/// Functions that each end by calling the other take no more stack each time, also when what they
+/// pass is large and another one each time.
+#[test]
+fn llvm_large_values_leave_last_calls_the_last() {
+  let source = "struct R { a: i64, b: i64, c: i64, d: i64, e: i64, g: string }\n\
+    f ping(r: R, n: i32): i64 = if n == 0 { r.a } else { pong(R { a: r.b, b: r.a + 1, c: r.d, d: r.c, e: r.e, g: r.g }, n - 1) }\n\
+    f pong(r: R, n: i32): i64 = if n == 0 { r.b } else { ping(R { a: r.b, b: r.a, c: r.d, d: r.c, e: r.e, g: r.g }, n - 1) }\n\
+    f go(n: i32) { print(ping(R { a: 1, b: 1, c: 1, d: 1, e: 1, g: \"g${n}\" }, n)) }\n\
+    go(3000000)";
+  assert_eq!(run_program(source), "1500001\n");
+}
+
 /// A list is freed by a loop, and so is one whose elements are of two kinds that hold each other,
 /// so neither runs out of stack. Nor does counting one, if it's a last call that's added to.
 #[test]

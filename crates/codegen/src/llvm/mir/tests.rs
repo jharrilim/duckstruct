@@ -203,6 +203,7 @@ fn verify_catches_values_of_another_layout() {
     let v = build(&mut b);
     b.ret(v);
     let program = super::Program {
+      lent: Default::default(),
       globals: Vec::new(),
       functions: Vec::new(),
       main: b.finish(),
@@ -1640,5 +1641,71 @@ fn what_is_only_read_is_not_counted() {
     let go = go.split("\n}").next().expect("its end");
     let count = |op: &str| go.matches(op).count();
     assert_eq!((count("  dup "), count("  drop ")), (dups, drops), "{}\n{}", body, go);
+  }
+}
+
+/// Which large values a function points to where they are to pass them, and which it copies.
+#[test]
+fn large_values_are_pointed_to_while_they_are_held() {
+  use super::by_pointer::ByPointer;
+  for (in_place, copied, body) in [
+    // Its own parameter, whole and a part of it, and what's in an array or a box that it's lent.
+    (1, 0, "take(r)"),
+    (1, 0, "take(b.r)"),
+    (1, 0, "take(rs[0])"),
+    (2, 0, "match e { E::End => 0, E::In { r, more } => take(r) + take(b.r) + go(r, rs, b, more) }"),
+    (1, 0, "for x in rs |0| |n| n + take(x)"),
+    // An array of its own that's used after, unlike for the second, or is let go of when the loop is done.
+    (1, 1, "(let own = [made(r.a), made(r.b)]; let n = take(own[r.b]); n + take(own[r.a]))"),
+    (1, 0, "(let own = [made(r.a), made(r.b)]; for x in own |0| |n| n + take(x))"),
+    // One that's let go of once it's read, or that's changed.
+    (0, 1, "(let own = [made(r.a), made(r.b)]; take(own[r.a]))"),
+    (0, 1, "(let own = [made(r.a), made(r.b)]; let x = own[r.a]; let next = own.set(0, made(r.a)); take(x) + next.length() as i32)"),
+    // Something that isn't in memory yet.
+    (0, 1, "take(made(r.a))"),
+    (0, 1, "(let x = made(r.a); take(x) + x.a)"),
+    // Too small to be passed by pointer.
+    (0, 0, "small(S { a: r.a, b: r.b, c: 1, d: 2 })"),
+  ] {
+    let body = body.strip_prefix('(').filter(|b| b.starts_with("let ")).map_or(
+      format!("= {body}"),
+      |b| format!("{{ {} }}", b.strip_suffix(')').expect("its end")),
+    );
+    let source = format!(
+      "struct R {{ a: i32, b: i32, c: string, d: i32, e: i32 }}
+       struct S {{ a: i32, b: i32, c: i32, d: i32 }}
+       struct B {{ n: i32, r: R }}
+       enum E {{ End, In {{ r: R, more: E }} }}
+       f made(n: i32): R = R {{ a: n, b: n, c: \"c${{n}}\", d: n, e: n }}
+       f take(r: R): i32 = r.a + r.c.length()
+       f small(s: S): i32 = s.a + s.d
+       f go(r: R, rs: [R], b: B, e: E): i32 {body}
+       f g(n: i32) {{ let r = made(n)
+         let e = if n > 1 {{ E::End }} else {{ E::In {{ r: r, more: E::End }} }}
+         go(r, [r, made(n + 1)], B {{ n: n, r: r }}, e) }}"
+    );
+    let found = with_mir(&source, |program, generator| {
+      super::insert_rc_program(program, |k| generator.is_counted(k));
+      let by_pointer = ByPointer::of(program, |k| generator.is_large(k));
+      let go = program.functions.iter().find(|f| f.name.starts_with("f_go__"));
+      let go = go.expect("a `go`");
+      let mut found = (0, 0);
+      for i in go.blocks.iter().flat_map(|b| &b.insts) {
+        let Op::Call { func, args } = &i.op else {
+          continue;
+        };
+        // (`go` is given more than what's asked about.)
+        let asked = if *func == go.name { 0 } else { args.len() };
+        for n in (0..asked).filter(|n| by_pointer.param(func, *n)) {
+          if by_pointer.in_place(&go.name, i.dest, n) {
+            found.0 += 1;
+          } else {
+            found.1 += 1;
+          }
+        }
+      }
+      found
+    });
+    assert_eq!(found, (in_place, copied), "{}", body);
   }
 }

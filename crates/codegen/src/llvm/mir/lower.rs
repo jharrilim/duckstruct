@@ -457,6 +457,7 @@ fn lower_with<'g>(
 
   threads::check_threads(generator, &lowerer.functions, &lowerer.source_names)?;
   Ok(Program {
+    lent: HashMap::new(),
     globals,
     functions: lowerer.functions,
     main,

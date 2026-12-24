@@ -8,6 +8,7 @@
 
 mod ahead;
 mod builder;
+mod by_pointer;
 mod choose;
 mod effects;
 mod emit;
@@ -69,6 +70,9 @@ pub(crate) struct Program {
   pub(crate) c_functions: HashMap<String, (Vec<hir::CType>, hir::CType)>,
   /// The functions C calls by their names (`export f`): kept, and not made the module's own.
   pub(crate) exported: std::collections::HashSet<String>,
+  /// For each function, by LLVM name, the variables that something else holds for as long as it runs
+  /// (see `ownership`): none until the `dup`s and `drop`s are written.
+  pub(crate) lent: HashMap<String, HashSet<Var>>,
   /// The source files [`Place`]s are in, by number: empty unless debug info is being
   /// written.
   pub(crate) files: Vec<std::path::PathBuf>,

@@ -1,0 +1,65 @@
+// Objects and enums of more than a few parts, which functions are given by pointer: to where they are in an
+// array, a box or what the caller was given, if that's held until the call returns, or else to a copy.
+use time::{ sleep }
+
+struct Row { id: i64, name: string, tags: [string], x: f64, y: f64, ok: boolean }
+enum Item { Small { n: i32 }, Wide { a: i64, b: string, c: [i32], d: f64, e: i16 }, In { row: Row, more: Item }, End }
+struct Input { one: number }
+let input = Input::decode("{\"one\": 1}")?
+let one = input.one as i32
+
+f row(i: i32): Row = Row { id: i as i64, name: "r${i}", tags: ["t${i}", "u"], x: 0.5, y: i as f64, ok: i % 2 == 0 }
+f item(i: i32): Item = match i % 4 {
+  0 => Item::Small { n: i },
+  1 => Item::Wide { a: i as i64, b: "b${i}", c: [i, 0 - i], d: 1.5, e: (0 - i) as i16 },
+  2 => Item::In { row: row(i), more: item(i / 2) },
+  _ => Item::End,
+}
+
+// Read, by a function that calls itself so that it stays one.
+f weight(r: Row, deep: i32): f64 = if deep > 0 { weight(r, deep - 1) % 1000.0 + r.y } else { r.x + ((r.tags.length() + r.name.length()) as f64) }
+f total(i: Item): i64 = match i {
+  Item::Small { n } => n as i64,
+  Item::Wide { a, b, c, d, e } => a + b.length() as i64 + c[1] as i64 + e as i64,
+  Item::In { row, more } => row.id + total(more) * 2,
+  Item::End => 1 as i64,
+}
+// Kept, changed, and part of it given back.
+f renamed(r: Row, name: string): Row = Row { id: r.id, name: name, tags: r.tags.push(name), x: r.x, y: r.y, ok: !r.ok }
+f inner(i: Item): Item = match i { Item::In { row, more } => more, _ => i }
+f same(a: Row, b: Row): boolean = a == b
+
+let rows = for i in 0..6 { row(one + i) }
+let items = for i in 0..8 { item(one + i) }
+print(for r in rows { weight(r, 2) })
+print(for i in items { total(i) })
+print(same(rows[1], rows[1]))
+print(same(rows[1], rows[2]))
+
+// The array is changed right after an element of it is read, or as it's passed.
+f bump(rows: [Row], n: i32): [Row] = for i in 0..n |rows| |rs| rs.set(i, renamed(rs[i], "n${i}"))
+print(bump(rows, 3))
+print(rows[0])
+f first_and(rows: [Row], r: Row): string = "${rows.length()} ${r.name} ${r.tags.length()}"
+f grown(n: i32): string { let rs = [row(n), row(n + 1)]; first_and(rs.push(row(n + 2)), rs[0]) }
+print(grown(one))
+
+// The last use of what holds it is reading it.
+f only(n: i32): f64 { let r = [row(n), row(n + 1)][n % 2]; weight(r, 2) }
+print(only(one))
+f peeled(i: Item, n: i32): Item = for k in 0..n |i| |i| inner(i)
+print(for n in 0..4 { peeled(item(one + 13), n) })
+f made_here(n: i32): i64 { let i = inner(item(n)); total(i) + total(inner(i)) }
+print(for n in 0..8 { made_here(one + n) })
+
+// Across an `await`, and given to a task, which keeps it.
+f later(r: Row, ms: number) { sleep(ms).await; weight(r, 1) + (r.name.length() as f64) }
+f both(rows: [Row]) {
+  let a = later(rows[0], 2)
+  let b = later(rows[1], 1)
+  let w = weight(rows[2], 1)
+  let x = a.await + b.await
+  x + w + weight(rows[2], 2)
+}
+print(both(rows).await)
+print(rows.count(f(r) = weight(r, 1) > 5.0))

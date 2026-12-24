@@ -16,6 +16,7 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
+use super::by_pointer::ByPointer;
 use super::{
   ArithOp, BlockId, CmpOp, Function, GlobalInit, Kind, Op, Place, Program, Terminator, Var,
 };
@@ -104,15 +105,20 @@ pub(crate) fn build_module<'ctx>(
   }
 
   // Declare every version first, so calls can refer to ones emitted later.
+  let by_pointer = ByPointer::of(program, |k| generator.is_large(k));
   let mut functions: HashMap<String, FunctionValue<'ctx>> = HashMap::new();
   for f in &program.functions {
-    let params: Vec<BasicMetadataTypeEnum> = f
-      .params
-      .iter()
-      .map(|p| generator.kind_type(f.kind(*p), context))
-      .filter(|t| !holds_nothing(*t))
-      .map(Into::into)
-      .collect();
+    let mut params: Vec<BasicMetadataTypeEnum> = Vec::new();
+    let mut pointed_to: Vec<(u32, u64)> = Vec::new();
+    for (i, p) in f.params.iter().enumerate() {
+      let ty = generator.kind_type(f.kind(*p), context);
+      if by_pointer.param(&f.name, i) {
+        pointed_to.push((params.len() as u32, generator.size_of(f.kind(*p))));
+        params.push(context.ptr_type(inkwell::AddressSpace::default()).into());
+      } else if !holds_nothing(ty) {
+        params.push(ty.into());
+      }
+    }
     // A coroutine gives its task.
     let ret = if f.coroutine {
       context.ptr_type(inkwell::AddressSpace::default()).into()
@@ -120,6 +126,22 @@ pub(crate) fn build_module<'ctx>(
       generator.kind_type(f.ret, context)
     };
     let function = module.add_function(&f.name, ret.fn_type(&params, false), None);
+    // Nothing changes what these point to while the function runs, so reading it early, late or
+    // not at all is the same.
+    for (param, size) in pointed_to {
+      for (name, value) in [
+        ("noalias", 0),
+        ("readonly", 0),
+        ("nonnull", 0),
+        ("dereferenceable", size),
+      ] {
+        let id = inkwell::attributes::Attribute::get_named_enum_kind_id(name);
+        function.add_attribute(
+          inkwell::attributes::AttributeLoc::Param(param),
+          context.create_enum_attribute(id, value),
+        );
+      }
+    }
     // One C calls: narrow values widened as C's calling convention says.
     if let Some((params, ret)) = program.c_functions.get(&f.name) {
       crate::llvm::ffi::widen(context, function, params, *ret);
@@ -246,6 +268,8 @@ pub(crate) fn build_module<'ctx>(
     uses_tasks,
     debug: debug.as_ref(),
     source_names: &program.source_names,
+    by_pointer: &by_pointer,
+    given: RefCell::new(HashMap::new()),
   };
   for f in &program.functions {
     emitter.function(f, functions[&f.name], false)?;
@@ -310,6 +334,12 @@ struct Emitter<'a, 'ctx> {
   debug: Option<&'a crate::llvm::debug::Emitting<'ctx>>,
   /// Each function's name in the source, by its LLVM name.
   source_names: &'a HashMap<String, String>,
+  /// What's passed by pointer.
+  by_pointer: &'a ByPointer,
+  /// The function being emitted's room on the stack for what it copies to pass by pointer, by the kind
+  /// and which of a call's arguments it's for. A call is done with it once it returns, so the next
+  /// one uses the same.
+  given: RefCell<HashMap<(Kind, usize), PointerValue<'ctx>>>,
 }
 
 impl<'ctx> Emitter<'_, 'ctx> {
@@ -370,13 +400,21 @@ impl<'ctx> Emitter<'_, 'ctx> {
     let mut values: HashMap<Var, BasicValueEnum<'ctx>> = HashMap::new();
     // A parameter that holds nothing isn't passed (see `holds_nothing`): it's its one value.
     let mut passed = 0;
-    for p in &func.params {
+    self.given.borrow_mut().clear();
+    for (i, p) in func.params.iter().enumerate() {
       let ty = self.generator.kind_type(func.kind(*p), context);
       let v = if holds_nothing(ty) {
         ty.const_zero()
       } else {
         passed += 1;
-        llvm.get_nth_param(passed - 1).expect("declared parameter")
+        let v = llvm.get_nth_param(passed - 1).expect("declared parameter");
+        if self.by_pointer.param(&func.name, i) {
+          // (LLVM leaves out reading what isn't used.)
+          builder.position_at_end(blocks[&BlockId(0)]);
+          e(builder.build_load(ty, v.into_pointer_value(), "given"))?
+        } else {
+          v
+        }
       };
       values.insert(*p, v);
     }
@@ -1294,6 +1332,104 @@ impl<'ctx> Emitter<'_, 'ctx> {
     })
   }
 
+  /// Where argument `i` of the call that gives `dest` is, to pass it by pointer: where it is already, if it
+  /// stays there, or a copy.
+  fn pointer_to(
+    &self,
+    func: &Function,
+    values: &HashMap<Var, BasicValueEnum<'ctx>>,
+    dest: Option<Var>,
+    i: usize,
+    arg: Var,
+  ) -> Result<PointerValue<'ctx>, String> {
+    if self.by_pointer.in_place(&func.name, dest, i) {
+      return self.place(func, values, arg);
+    }
+    let slot = self.given.borrow().get(&(func.kind(arg), i)).copied();
+    let slot = match slot {
+      Some(slot) => slot,
+      None => {
+        // In the entry block, as every stack slot is.
+        let block = self.builder.get_insert_block();
+        let entry = block
+          .and_then(|b| b.get_parent())
+          .and_then(|f| f.get_first_basic_block())
+          .ok_or("MIR: a call outside a function")?;
+        let at_entry = self.context.create_builder();
+        match entry.get_first_instruction() {
+          Some(first) => at_entry.position_before(&first),
+          None => at_entry.position_at_end(entry),
+        }
+        let slot = e(at_entry.build_alloca(values[&arg].get_type(), "given"))?;
+        let mut given = self.given.borrow_mut();
+        given.insert((func.kind(arg), i), slot);
+        slot
+      }
+    };
+    self.in_use(func, slot, "llvm.lifetime.start.p0")?;
+    e(self.builder.build_store(slot, values[&arg]))?;
+    Ok(slot)
+  }
+
+  /// Says that `slot` is used from here on, or no more. A coroutine keeps what it uses after a suspension that
+  /// it used before in its frame, which this isn't, as a call that's given it is done with it before either.
+  fn in_use(&self, func: &Function, slot: PointerValue<'ctx>, marker: &str) -> Result<(), String> {
+    if !func.coroutine {
+      return Ok(());
+    }
+    let ty = self
+      .context
+      .void_type()
+      .fn_type(&[slot.get_type().into()], false);
+    let marker = match self.module.get_function(marker) {
+      Some(marker) => marker,
+      None => self.module.add_function(marker, ty, None),
+    };
+    e(self.builder.build_call(marker, &[slot.into()], ""))?;
+    Ok(())
+  }
+
+  /// The address of `v`, which `by_pointer` says is somewhere in memory.
+  fn place(
+    &self,
+    func: &Function,
+    values: &HashMap<Var, BasicValueEnum<'ctx>>,
+    v: Var,
+  ) -> Result<PointerValue<'ctx>, String> {
+    let (b, context) = (self.builder, self.context);
+    if let Some(i) = func.params.iter().position(|p| *p == v) {
+      // (Those before it that hold nothing aren't passed.)
+      let before = func.params[..i].iter();
+      let passed = before.filter(|p| {
+        let ty = self.generator.kind_type(func.kind(**p), context);
+        !holds_nothing(ty)
+      });
+      let llvm = self.functions[&func.name];
+      let param = llvm.get_nth_param(passed.count() as u32);
+      return Ok(param.expect("declared parameter").into_pointer_value());
+    }
+    let mut insts = func.blocks.iter().flat_map(|b| &b.insts);
+    let op = insts.find(|i| i.dest == Some(v)).map(|i| &i.op);
+    match op {
+      Some(Op::Unbox(from)) => Ok(values[from].into_pointer_value()),
+      Some(Op::ArrayGet(from, i)) => {
+        let (data, _) = array::array_parts(b, values[from].into_struct_value())?;
+        let ty = self.generator.kind_type(func.kind(v), context);
+        array::element_ptr(b, ty, data, values[i].into_int_value())
+      }
+      Some(Op::Field(from, i)) => {
+        let ty = self.generator.kind_type(func.kind(*from), context);
+        let from = self.place(func, values, *from)?;
+        e(b.build_struct_gep(ty, from, *i as u32, "field"))
+      }
+      Some(Op::UnionMember(from, _)) => {
+        let from = self.place(func, values, *from)?;
+        self.generator.member_address(b, context, from)
+      }
+      _ => Err("MIR: the place of something that isn't anywhere".to_string()),
+    }
+  }
+
   fn op(
     &self,
     func: &Function,
@@ -1644,19 +1780,30 @@ impl<'ctx> Emitter<'_, 'ctx> {
           _ => return Err("MIR: concat returned no value".to_string()),
         }
       }
-      Op::Call { func: callee, args } => {
+      Op::Call { func: name, args } => {
         let callee = self
           .functions
-          .get(callee)
+          .get(name)
           .copied()
-          .ok_or_else(|| format!("MIR: call to unknown version {}", callee))?;
-        let args: Vec<BasicMetadataValueEnum> = args
-          .iter()
-          .map(value)
-          .filter(|v| !holds_nothing(v.get_type()))
-          .map(Into::into)
-          .collect();
-        call(callee, &args)?
+          .ok_or_else(|| format!("MIR: call to unknown version {}", name))?;
+        let mut given: Vec<BasicMetadataValueEnum> = Vec::new();
+        let mut copies = Vec::new();
+        for (i, arg) in args.iter().enumerate() {
+          if self.by_pointer.param(name, i) {
+            let at = self.pointer_to(func, values, dest, i, *arg)?;
+            if !self.by_pointer.in_place(&func.name, dest, i) {
+              copies.push(at);
+            }
+            given.push(at.into());
+          } else if !holds_nothing(value(arg).get_type()) {
+            given.push(value(arg).into());
+          }
+        }
+        let result = call(callee, &given)?;
+        for copy in copies {
+          self.in_use(func, copy, "llvm.lifetime.end.p0")?;
+        }
+        result
       }
       Op::Print(v) => {
         self.print(func.kind(*v), value(v))?;

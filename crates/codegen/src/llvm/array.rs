@@ -121,7 +121,7 @@ pub(crate) fn build_array<'ctx>(
   make_array(context, builder, data, len)
 }
 
-fn element_ptr<'ctx>(
+pub(crate) fn element_ptr<'ctx>(
   builder: &Builder<'ctx>,
   elem_ty: BasicTypeEnum<'ctx>,
   data: PointerValue<'ctx>,
