@@ -74,6 +74,7 @@ flags_parse: live=0 allocations=1384 bytes=115925
 float_bits: live=0 allocations=327 bytes=13056
 fold_from_empty_array: live=0 allocations=36 bytes=2014
 fold_from_empty_array_indexed: live=0 allocations=72 bytes=3129
+fold_from_some_variants: live=0 allocations=88 bytes=4534
 fold_from_variant: live=0 allocations=31 bytes=1127
 fold_tuple_from_empty_array: live=0 allocations=39 bytes=2085
 fold_unchanged_branch: live=0 allocations=2 bytes=144

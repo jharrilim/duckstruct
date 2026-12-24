@@ -8419,6 +8419,25 @@ impl Lowerer<'_, '_> {
     // initial value's and the loop's type when they differ (`|Tree::Leaf|`, where
     // iterations give a `Tree::Node`). Each iteration's value is put into it.
     let whole = self.kind_of_possible(lp.ty);
+    // Starting from the first element, which may be known as only some of an enum's variants
+    // where the body gives others: a union of both. (The loop's type is an `Option` of it.)
+    let init = match lp.from_first {
+      Some(_) => {
+        let given = self.generator.tycheck.ty_db.expr(lp.body).ty();
+        let both = self
+          .kind_of_possible(&given)
+          .map(|given| self.generator.join_or_union(b.kind(init), given));
+        match both {
+          Some(both @ Kind::Union(_))
+            if both != b.kind(init) && self.fits_in(b.kind(init), both) =>
+          {
+            self.coerce(b, init, both)?
+          }
+          _ => init,
+        }
+      }
+      None => init,
+    };
     // Starting from `[]`, an array of nothing yet: the array the loop makes, or a loop
     // over the accumulator in the body would be one over an empty array, which never runs.
     let starts_empty = match whole {

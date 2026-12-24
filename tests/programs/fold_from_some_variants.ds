@@ -1,0 +1,69 @@
+// A loop may start from a value known to be only some of an enum's variants, and its body
+// give another: what it carries is the enum, also inside a tuple, an object or an array.
+enum E { A { n: i32 }, B { e: E }, Z }
+struct Input { one: number }
+struct Kept { e: E, steps: i32 }
+
+// Not known until it runs. (`mk` never gives an `E::Z`.)
+let one = Input::decode("{\"one\": 1}")?.one as i32
+f mk(i: i32): E = if i % 2 == 0 { E::A { n: i } } else { E::B { e: mk(i - 1) } }
+f sub(x: E): E = match x { E::B { e } => e, E::A => E::Z, E::Z => x }
+
+// A parameter that's declared as the enum.
+f by_for(x: E, n: i32): E = for i in 0..n |x| |x| sub(x)
+f by_while(x: E, n: i32): (E, i32) = while state.1 < n |(x, 0)| |state| (sub(state.0), state.1 + 1)
+print(by_for(mk(one), one))
+print(by_for(mk(one), one + 1))
+print(by_for(mk(one), 0))
+print(by_while(mk(one), one + 1))
+
+// A `let` that is, and a value with no type written.
+let start: E = mk(one)
+print(for i in 0..one + 1 |start| |x| sub(x))
+print(for i in 0..one |if one > 0 { E::A { n: 1 } } else { E::Z }| |x| match x {
+  E::A => E::B { e: x },
+  E::B { e } => e,
+  E::Z => x,
+})
+
+// In a part of what's carried.
+f in_tuple(x: E, n: i32) = for i in 0..n |(x, 0)| |s| (sub(s.0), s.1 + 1)
+f in_object(x: E, n: i32) = for i in 0..n |{ e: x, steps: 0 }| |s| { e: sub(s.e), steps: s.steps + 1 }
+f in_struct(x: E, n: i32) = for i in 0..n |Kept { e: x, steps: 0 }| |s| Kept { e: sub(s.e), steps: s.steps + 1 }
+f in_array(x: E, n: i32) = for i in 0..n |([x], x)| |s| (s.0.push(sub(s.1)), sub(s.1))
+print(in_tuple(mk(one), one + 1))
+print(in_object(mk(one), one + 1))
+print(in_struct(mk(one), one + 1))
+print(in_array(mk(one), one + 1))
+print(for i in 0..one + 1 |(Option::None, 0)| |s| match s.0 {
+  Option::None => (Option::Some { value: i }, s.1 + 1),
+  Option::Some { value } => (Option::Some { value: value + 10 }, s.1 + 1),
+})
+
+// An `Option` of it.
+f in_option(o: Option<E>, n: i32): Option<E> = for i in 0..n |o| |s| match s {
+  Option::Some { value } => match value {
+    E::Z => Option::None,
+    _ => Option::Some { value: sub(value) },
+  },
+  Option::None => s,
+}
+print(in_option(Option::Some { value: mk(one) }, one + 1))
+print(in_option(Option::Some { value: mk(one) }, one + 2))
+
+// From the first element.
+f from_first(xs: [E]): Option<E> = for x in xs || |a| match a { E::B { e } => e, E::A => E::Z, E::Z => x }
+print(from_first([mk(one), mk(2)]))
+print(from_first([mk(2), mk(one)]))
+print(from_first([]))
+
+// The body gives only one of them, or stops at another.
+f reset(x: E, n: i32): E = for i in 0..n |x| |x| E::Z
+f stops(x: E, n: i32): (E, i32) = for i in 0..n |(x, 0)| |s| {
+  if s.1 > 0 { break (E::Z, 100) }
+  (s.0, s.1 + 1)
+}
+print(reset(mk(one), one))
+print(reset(mk(one), 0))
+print(stops(mk(one), one))
+print(stops(mk(one), one + 1))
