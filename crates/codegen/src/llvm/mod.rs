@@ -383,6 +383,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       mir::loop_recursion(&mut program);
       mir::merge_loops(&mut program, self.debug_variables());
       mir::stream_splits(&mut program, self.debug_variables());
+      mir::keep_last(&mut program);
       mir::check_ahead(&mut program);
       mir::check_after(&mut program);
       mir::choose_arms(&mut program);

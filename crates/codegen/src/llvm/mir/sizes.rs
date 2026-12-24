@@ -23,7 +23,7 @@
 //!
 //! Run after `check_ahead`, which asks once and not once a block, and before the ownership pass.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use tycheck::typed_hir::{Num, NumTy};
 
@@ -146,7 +146,7 @@ struct Total {
   most: i64,
 }
 
-fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> {
+fn find(func: &Function, head: usize, inside: &BTreeSet<usize>) -> Option<Found> {
   let mut into: HashMap<usize, Vec<usize>> = HashMap::new();
   let order = func.reverse_postorder();
   for b in &order {
@@ -204,7 +204,7 @@ fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> 
   let mut index_checks = HashSet::new();
   let mut lengths = Vec::new();
   let mut stops = HashSet::new();
-  let mut checks = HashMap::new();
+  let mut checks = BTreeMap::new();
   for b in inside {
     match &func.blocks[*b].term {
       Terminator::Jump(_) => {}
@@ -582,7 +582,10 @@ impl Sizing<'_> {
 
   /// What the `i`th that `block` is given can be.
   fn given_to(&self, block: usize, i: usize) -> Vec<Var> {
-    let from = self.into[&block].iter().collect::<HashSet<_>>().into_iter();
+    let from = self.into[&block]
+      .iter()
+      .collect::<BTreeSet<_>>()
+      .into_iter();
     let targets = from.flat_map(|b| self.func.blocks[*b].term.targets());
     let to = targets.filter(|t| t.block.0 as usize == block);
     to.map(|t| t.args[i]).collect()

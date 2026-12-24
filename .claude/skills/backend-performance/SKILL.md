@@ -84,6 +84,7 @@ What's there already, so look here first:
 | `totals.rs` | Passes a loop's total to the calls of its own function that it adds up | `range-analysis.md` |
 | `merge.rs`, `effects.rs` | Makes one loop of two that feed each other | `effects.md` |
 | `split.rs` | Cuts a string's pieces as a loop comes to them | `split-loops.md` |
+| `last.rs` | Keeps the number an array was last given beside it, where it's read back | `last-pushed.md` |
 | `ahead.rs`, `sizes.rs` | Checks for overflow, or another array's length, once ahead of a loop, or for overflow after each 1,024 rounds | `cheaper-checks.md` |
 | `choose.rs` | Works out both arms of an `if` that can't be guessed | `cheaper-checks.md` |
 | `wide.rs` | Copies loops for processors with AVX2 and AVX-512 | `wide-loops.md` |

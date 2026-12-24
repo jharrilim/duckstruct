@@ -343,6 +343,7 @@ fn mir_rc_for(source: &str) -> String {
     super::loop_recursion(program);
     super::merge_loops(program, false);
     super::stream_splits(program, false);
+    super::keep_last(program);
     super::check_ahead(program);
     super::check_after(program);
     super::choose_arms(program);
@@ -1707,5 +1708,153 @@ fn large_values_are_pointed_to_while_they_are_held() {
       found
     });
     assert_eq!(found, (in_place, copied), "{}", body);
+  }
+}
+
+/// How many elements each still reads, and how many it has already as they were the last ones made.
+#[test]
+fn what_was_pushed_last_is_not_read_back() {
+  for (reads, kept, body) in [
+    // Where it is by the array's length, by the loop's index, and by a range of the program's.
+    (
+      0,
+      1,
+      "for i in 0..n |[0]| |a| a.push(a[a.length() - 1] + i)",
+    ),
+    (0, 1, "for i in 0..n |[0]| |a| a.push(a[i] + 1)"),
+    (1, 1, "for x in xs |[0]| |a, i| a.push(a[i] + x)"),
+    (0, 1, "for i in 3..n |[0]| |a| a.push(a[i - 3] + 1)"),
+    (0, 1, "for i in 0..n |[0, 1]| |a| a.push(a[i + 1] + 1)"),
+    // It's one before the last here.
+    (1, 0, "for i in 0..n |[0, 1]| |a| a.push(a[i] + 1)"),
+    (1, 1, "for i in 0..n |[0, 1]| |a| a.push(a[i] + a[i + 1])"),
+    (1, 0, "for i in 1..n |[0]| |a| a.push(a[i] + 1)"),
+    (
+      1,
+      0,
+      "for i in 0..n |[0, 1]| |a| a.push(a[a.length() - 2] + 1)",
+    ),
+    (
+      1,
+      1,
+      "{ let a = xs.push(n); [a[a.length() - 2] + a[a.length() - 1]] }",
+    ),
+    // Two for each round.
+    (
+      0,
+      1,
+      "for i in 0..n |[0]| |a| a.push(a[a.length() - 1]).push(i)",
+    ),
+    (1, 0, "for i in 0..n |[0]| |a| a.push(a[i]).push(i)"),
+    // Rounds that may push nothing: it's the last by the length, and maybe not by the index.
+    (
+      0,
+      1,
+      "for i in 0..n |[0]| |a| if i % 3 == 0 { a.push(a[a.length() - 1] + i) } else { a }",
+    ),
+    (
+      1,
+      0,
+      "for i in 0..n |[0]| |a| if i % 3 == 0 { a.push(a[i] + i) } else { a }",
+    ),
+    (
+      0,
+      2,
+      "for i in 0..n |[0]| |a| if i % 3 == 0 { a.push(a[i] + i) } else { a.push(a[i]) }",
+    ),
+    // Set, at the end and elsewhere.
+    (
+      0,
+      1,
+      "for i in 0..n |[0]| |a| a.push(i).set(a.length(), a[a.length() - 1] + i)",
+    ),
+    (1, 0, "for i in 0..n |[0]| |a| a.push(a[i] + 1).set(0, i)"),
+    // From an array whose last isn't known, or that may have none.
+    (1, 0, "for i in 0..n |xs| |a| a.push(a[a.length() - 1] + i)"),
+    // (The other is where its numbers are made `i32`s after.)
+    (
+      2,
+      0,
+      "for i in 0..n |[]| |a| if i == 0 { a.push(1) } else { a.push(a[i - 1]) }",
+    ),
+    // After its loop, and without one.
+    (
+      0,
+      1,
+      "{ let a = for i in 0..n |[0]| |a| a.push(i); [a[a.length() - 1]] }",
+    ),
+    // (`n` may be less than 0.)
+    (1, 0, "[(for i in 0..n |[0]| |a| a.push(i))[n]]"),
+    (0, 1, "{ let a = xs.push(n); [a[a.length() - 1]] }"),
+    // Of 32 bits, a count may be another number.
+    (
+      1,
+      0,
+      "for i in 0..n |[0]| |a| a.push(a[((((a.length() - 5) as u32) as i64) + 4) as i32])",
+    ),
+    // Something that's counted.
+    (
+      1,
+      0,
+      "{ let a = for i in 0..n |[\"a\"]| |a| a.push(a[i]); [a.length()] }",
+    ),
+  ] {
+    let text = mir_rc_for(&format!(
+      "f go(xs: [i32], n: i32): [i32] = {}
+       f g(xs: [i32], n: i32) {{ go(xs, n) }}",
+      body
+    ));
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    let found = (
+      go.matches(" = get ").count(),
+      go.matches(" = same_bits ").count(),
+    );
+    assert_eq!(found, (reads, kept), "{}\n{}", body, go);
+  }
+}
+
+/// A function that reads the last element of an array has a version that's given that, for where
+/// it's known.
+#[test]
+fn a_function_is_given_the_last_element_it_reads() {
+  let text = mir_rc_for(
+    "f newest(a: [i32]): i32 = if a.length() > 0 { a[a.length() - 1] } else { 0 }
+     f go(n: i32): [i32] = for i in 0..n |[0]| |a| a.push(newest(a) + i)
+     f other(xs: [i32]): i32 = newest(xs)
+     f g(xs: [i32], n: i32) { go(n).push(other(xs)) }",
+  );
+  let function = |name: &str| {
+    let found = text.split("\n}").find(|f| {
+      let start = f.trim_start().lines().next().unwrap_or("");
+      start.starts_with(&format!("fn f_{name}__")) || start.contains(&format!("fn f_{name}__"))
+    });
+    found.unwrap_or_else(|| panic!("no `{name}` in {text}"))
+  };
+  assert!(function("go").contains(".last("), "{text}");
+  assert!(!function("other").contains(".last("), "{text}");
+  assert_eq!(text.matches("fn f_newest__").count(), 2, "{text}");
+  assert_eq!(text.matches(" = get ").count(), 1, "{text}");
+}
+
+/// The same source is the same program each time: nothing goes by the order of a hash set.
+#[test]
+fn a_program_is_lowered_the_same_way_each_time() {
+  for body in [
+    "for x in xs |n| |a| a + x * x + n",
+    "for i in 0..n |0| |a| a + xs[i] * ys[i] + xs[i]",
+    "for i in 0..n |{ a: 0, b: 1 }| |s| { a: s.a + i * n + 3, b: s.b + i * 2 + n }",
+    "(for i in 0..n { xs[i] + ys[i + 1] * n }).length()",
+    "for i in 0..n |0.5| |a| a + fs[i] * gs[i] * hs[i + n]",
+  ] {
+    let source = format!(
+      "f go(xs: [i32], ys: [i32], fs: [f64], gs: [f64], hs: [f64], n: i32) = {}
+       f g(xs: [i32], ys: [i32], fs: [f64], gs: [f64], hs: [f64], n: i32) {{ go(xs, ys, fs, gs, hs, n) }}",
+      body
+    );
+    let first = mir_rc_for(&source);
+    for _ in 0..20 {
+      assert_eq!(mir_rc_for(&source), first, "{}", body);
+    }
   }
 }
