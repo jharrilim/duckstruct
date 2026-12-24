@@ -776,14 +776,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         context.ptr_type(AddressSpace::default()).into()
       }
       Kind::Union(_) => {
-        let parts: Vec<BasicTypeEnum> = std::iter::once(context.i64_type().into())
-          .chain(
-            self
-              .members(kind)
-              .into_iter()
-              .map(|k| self.kind_type(k, context)),
-          )
-          .collect();
+        let parts = self.union_fields(kind, context);
         struct_type(context, &parts).into()
       }
       Kind::Func(id) => {

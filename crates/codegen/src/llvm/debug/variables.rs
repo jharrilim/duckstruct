@@ -117,6 +117,15 @@ fn written_name(generator: &LlvmGenerator<'_>, kind: Kind) -> String {
   }
 }
 
+/// Where a field of a struct's debug type is.
+#[derive(Clone, Copy)]
+enum Start {
+  /// Where this field of the LLVM struct is.
+  Field(u32),
+  /// So many bits from its start.
+  Bits(u64),
+}
+
 /// A union member's field name: a struct's own name (`Some` for `Option::Some`), or its
 /// kind's (`number`), made a name a debugger can be given.
 fn member_name(generator: &LlvmGenerator<'_>, kind: Kind) -> String {
@@ -228,7 +237,18 @@ impl<'ctx> Emitting<'ctx> {
           fields.push((field, member));
         }
         let name = self.struct_name(generator, kind);
-        self.structure(generator, context, &name, llvm, &fields)
+        // The members are all at the same place, after the tag.
+        let target = &self.types().target;
+        let fields: Vec<(&str, DIType<'ctx>, u64, Start)> = fields
+          .iter()
+          .enumerate()
+          .map(|(i, (field, kind))| {
+            let ty = self.type_of(generator, context, *kind);
+            let bits = target.get_bit_size(&generator.kind_type(*kind, context));
+            (field.as_str(), ty, bits, Start::Bits(i.min(1) as u64 * 64))
+          })
+          .collect();
+        self.structure_of(&name, llvm, &fields)
       }
       Kind::Array(id) => {
         // `{ data, length }`: `*xs.data@xs.length` is its elements.
@@ -242,7 +262,10 @@ impl<'ctx> Emitting<'ctx> {
         self.structure_of(
           &name,
           llvm,
-          &[("data", data, 64, 0), ("length", length, 64, 1)],
+          &[
+            ("data", data, 64, Start::Field(0)),
+            ("length", length, 64, Start::Field(1)),
+          ],
         )
       }
       Kind::Boxed(id) => {
@@ -467,25 +490,25 @@ impl<'ctx> Emitting<'ctx> {
     order: &[usize],
   ) -> DIType<'ctx> {
     let target = &self.types().target;
-    let fields: Vec<(&str, DIType<'ctx>, u64, u32)> = order
+    let fields: Vec<(&str, DIType<'ctx>, u64, Start)> = order
       .iter()
       .map(|&i| {
         let (field, kind) = &fields[i];
         let ty = self.type_of(generator, context, *kind);
         let bits = target.get_bit_size(&generator.kind_type(*kind, context));
-        (field.as_str(), ty, bits, i as u32)
+        (field.as_str(), ty, bits, Start::Field(i as u32))
       })
       .collect();
     self.structure_of(name, llvm, &fields)
   }
 
-  /// The struct `llvm` with fields of these names, types, sizes in bits and places in
+  /// The struct `llvm` with fields of these names, types, sizes in bits and starts in
   /// `llvm`, listed in this order.
   fn structure_of(
     &self,
     name: &str,
     llvm: BasicTypeEnum<'ctx>,
-    fields: &[(&str, DIType<'ctx>, u64, u32)],
+    fields: &[(&str, DIType<'ctx>, u64, Start)],
   ) -> DIType<'ctx> {
     let target = &self.types().target;
     let file = self.unit.get_file();
@@ -496,12 +519,15 @@ impl<'ctx> Emitting<'ctx> {
     let st: StructType<'ctx> = st;
     let members: Vec<DIType<'ctx>> = fields
       .iter()
-      .map(|(field, ty, bits, i)| {
-        let i = *i;
-        let offset = target.offset_of_element(&st, i).unwrap_or(0) * 8;
-        let align = st
-          .get_field_type_at_index(i)
-          .map_or(8, |t| target.get_abi_alignment(&t) * 8);
+      .map(|(field, ty, bits, start)| {
+        let (offset, align) = match *start {
+          Start::Field(i) => (
+            target.offset_of_element(&st, i).unwrap_or(0) * 8,
+            st.get_field_type_at_index(i)
+              .map_or(8, |t| target.get_abi_alignment(&t) * 8),
+          ),
+          Start::Bits(bits) => (bits, 64),
+        };
         self
           .builder
           .create_member_type(

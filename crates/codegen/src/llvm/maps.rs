@@ -615,6 +615,9 @@ impl<'ctx> Rc<'_, 'ctx> {
       .get_nth_param(param)
       .expect("an address")
       .into_pointer_value();
+    if let Kind::Union(_) = kind {
+      return self.generator.member_address(b, self.context, at);
+    }
     let ty = self.generator.kind_type(kind, self.context);
     e(b.build_struct_gep(ty, at, i, "part"))
   }

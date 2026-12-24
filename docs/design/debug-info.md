@@ -94,7 +94,8 @@ the HIR, and MIR instructions had no location. Each layer now carries one.
      they're declared. A closure is the struct of its captures, named `f(_, _)` for its
      parameters.
    - An array is `{data, length}`: `*xs.data@xs.length` shows its elements.
-   - A union is `{tag, ...}` with a field for each member, named for it (`Some`, `number`).
+   - A union is `{tag, ...}` with a field for each member, named for it (`Some`, `number`), all at
+     the same place after the tag ([enum-layout.md](enum-layout.md)): only the one `tag` says is there.
    - A box is a pointer to its value. One met again inside itself is a pointer to its
      struct declared by name, which debuggers resolve to the definition.
    - A map is a pointer to its table (`Map<string, number> block`): how many keys it

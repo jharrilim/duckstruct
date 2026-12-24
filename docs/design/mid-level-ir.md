@@ -68,7 +68,7 @@ fn area__o0(v0: Object(0)) -> Number {
   - unions, a value that is one of several kinds decided at runtime (choosing between two
     functions with `if`/`else`, the elements of a mixed array like `[n, "a"]`):
     `make_union`, `tag v`, `member v.i`, and `int_eq` to test the tag. A union is a tag
-    and a slot per member kind. Joining different kinds makes one (`join_or_union`).
+    and room that its members share (`enum-layout.md`). Joining different kinds makes one (`join_or_union`).
     An operation on a union (a call, `print`, operators, `!`, a field read, a method
     call) lowers to a switch on the tag, doing the operation on each member it may hold
     and joining the results, into a union if they differ. Values of different kinds are

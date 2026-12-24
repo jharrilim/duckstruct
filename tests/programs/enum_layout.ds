@@ -1,0 +1,80 @@
+// The variants of an enum share their room. These put different things in the same place: numbers
+// of every size beside text, arrays and others of their kind, and what's as it was in one of them.
+enum Small { Byte { n: u8 }, Two { a: i8, b: i16 }, Yes { on: boolean, n: i32 }, Text { s: string }, Nothing }
+enum Reals { Half { x: f16 }, Brain { x: bf16 }, Single { x: f32, y: f32 }, Double { x: f64 }, Long { n: i64 }, Unsigned { n: u64 }, List { all: [i32] } }
+struct Inner { a: i16, b: i8 }
+struct Mixed { inner: Inner, c: i8, d: boolean, e: i64 }
+enum Deep { One { small: Small, more: string }, Many { all: [Small], n: i32 }, Mix { m: Mixed }, Maybe { o: Option<Small> }, Tree { left: Deep, right: Deep } }
+
+struct Input { one: number }
+let input = Input::decode("{\"one\": 1}")?
+let one = input.one as i32
+
+f small(i: i32): Small = match i % 5 {
+  0 => Small::Byte { n: 200 as u8 },
+  1 => Small::Two { a: ((0 - i) % 100) as i8, b: ((0 - i) * 300 % 30000) as i16 },
+  2 => Small::Yes { on: i % 2 == 0, n: 0 - i * 1000003 % 2000000 },
+  3 => Small::Text { s: "text ${i}" },
+  _ => Small::Nothing,
+}
+
+f real(i: i32): Reals = match i % 7 {
+  0 => Reals::Half { x: (0 - i) as f16 },
+  1 => Reals::Brain { x: 1.5 as bf16 },
+  2 => Reals::Single { x: 0.25 as f32, y: (0 - i) as f32 },
+  3 => Reals::Double { x: 0.0 - 1.0 / 3.0 },
+  4 => Reals::Long { n: 0 - 9007199254740991 },
+  5 => Reals::Unsigned { n: 9007199254740991 },
+  _ => Reals::List { all: [i, 0 - i] },
+}
+
+f deep(i: i32): Deep = match i % 5 {
+  0 => Deep::One { small: small(i / 5), more: "more ${i}" },
+  1 => Deep::Many { all: [small(i), small(i + 1), small(i + 2)], n: 0 - i },
+  2 => Deep::Mix { m: Mixed { inner: Inner { a: (0 - i) as i16, b: 7 as i8 }, c: (0 - 7) as i8, d: true, e: (0 - i) as i64 } },
+  3 => Deep::Maybe { o: if i % 2 == 0 { Option::Some { value: small(i) } } else { Option::None } },
+  _ => Deep::Tree { left: deep(i / 5), right: deep(i / 5 + 1) },
+}
+
+f sum(d: Deep): i32 = match d {
+  Deep::One { small, more } => more.length() as i32,
+  Deep::Many { all, n } => all.length() as i32 + n,
+  Deep::Mix { m } => m.inner.a as i32 + m.inner.b as i32 * 2 + m.c as i32 * 3 + (if m.d { 100 } else { 0 }) + m.e as i32,
+  Deep::Maybe { o } => match o { Option::Some { value } => 1, Option::None => 2 },
+  Deep::Tree { left, right } => sum(left) * 2 + sum(right),
+}
+
+for i in 0..10 { print(small(one + i)) }
+for i in 0..7 { print(real(one + i)) }
+for i in 0..25 { print("${sum(deep(one + i))} ${deep(one + i) == deep(i + 1)} ${deep(one + i) == deep(i + 2)}") }
+print(deep(24))
+
+// As keys, which are compared and hashed where they are in memory.
+let none: Map<Small, i32> = [:]
+let counts = for i in 0..60 |none| |m| m.set(small(one + i % 12), i)
+print(counts.length())
+for i in 0..6 { print(counts.get(small(one + i))) }
+
+// Changed in place, and kept.
+let all = for i in 0..6 { small(one + i) }
+let changed = all.set(2, Small::Text { s: "changed ${one}" })
+print(all[2])
+print(changed)
+
+// One of fewer kinds, put in one of more.
+f either(i: i32) = if i % 2 == 0 { i } else { "odd ${i}" }
+f three(i: i32) = if i % 3 == 0 { [i, i] } else { either(i) }
+for i in 0..4 { print(three(one + i)) }
+
+// Small numbers that start a word after one that doesn't fill its own, read where they are in memory.
+struct Gaps { a: i32, o: Option<i16>, x: bf16 }
+enum Key { Name { s: string }, Gap { g: Gaps, n: u64 }, Two { i: Inner, b: i8 } }
+f key(i: i32): Key = match i % 3 {
+  0 => Key::Name { s: "k${i}" },
+  1 => Key::Gap { g: Gaps { a: i, o: Option::Some { value: (0 - i) as i16 }, x: (0 - i) as bf16 }, n: i as u64 },
+  _ => Key::Two { i: Inner { a: i as i16, b: 1 as i8 }, b: (0 - i) as i8 },
+}
+let no_keys: Map<Key, i32> = [:]
+let keys = for i in 0..18 |no_keys| |m| m.set(key(one + i % 9), i)
+print(keys)
+for i in 0..10 { print(keys.get(key(one + i))) }

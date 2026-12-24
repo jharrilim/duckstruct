@@ -1,0 +1,23 @@
+// skip-js: `thread` needs a native build
+// Enums whose variants share their room, copied for another thread and back.
+use thread::{ thread }
+
+enum Part { Name { s: string }, Sizes { all: [i32] }, At { x: i16, y: i16 }, Both { a: Part, b: Part }, End }
+
+struct Input { one: number }
+let input = Input::decode("{\"one\": 1}")?
+let one = input.one as i32
+
+f part(i: i32): Part = match i % 5 {
+  0 => Part::Name { s: "n${i}" },
+  1 => Part::Sizes { all: [i, 0 - i] },
+  2 => Part::At { x: (0 - i) as i16, y: i as i16 },
+  3 => Part::Both { a: part(i / 5), b: part(i / 5 + 1) },
+  _ => Part::End,
+}
+
+f joined(parts: [Part]) = thread(f(stop) = for p in parts { Part::Both { a: p, b: Part::End } })
+
+let parts = for i in 0..10 { part(one + i) }
+print(joined(parts).await)
+print(parts)
