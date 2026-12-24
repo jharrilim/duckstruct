@@ -134,6 +134,7 @@ json_large_integers: live=0 allocations=3695 bytes=196299
 json_later_types: live=0 allocations=759 bytes=50075
 json_maps: live=0 allocations=1116 bytes=78611
 known_parts: live=0 allocations=54 bytes=3604
+known_values_equal: live=0 allocations=16 bytes=593
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
 large_inputs_in_linear_time: live=0 allocations=1119035 bytes=58452750
@@ -244,6 +245,7 @@ recursion_sums: live=0 allocations=296 bytes=18442
 recursive_call_checked_ahead: live=0 allocations=185 bytes=7865
 recursive_options: live=0 allocations=590 bytes=37311
 recursive_result_kinds: live=0 allocations=45 bytes=1469
+recursive_results: live=0 allocations=23 bytes=888
 recursive_types: live=0 allocations=1091 bytes=52068
 recursive_types_more: live=0 allocations=515 bytes=28631
 recursive_versions_for_three_variants: live=0 allocations=6 bytes=304
@@ -318,6 +320,7 @@ tuples_of_literals: live=0 allocations=37 bytes=3360
 two_arrays: live=0 allocations=202 bytes=13668
 type_functions: live=0 allocations=191 bytes=11145
 type_parameters_in_unions: live=0 allocations=92 bytes=4976
+type_params_in_bodies: live=0 allocations=235 bytes=8217
 typed_traits: live=0 allocations=0 bytes=0
 union_types: live=0 allocations=1 bytes=72
 url: live=0 allocations=1049 bytes=40079

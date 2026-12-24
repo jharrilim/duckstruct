@@ -374,6 +374,37 @@ impl Ty {
     }
   }
 
+  /// Whether the values of `self` and `other` are equal, as `==` says when the program runs:
+  /// numbers by what they are, whichever of the two has a type yet (`5i32` is the literal
+  /// `5`). `None` if that isn't known.
+  pub fn equal_values(&self, other: &Ty) -> Option<bool> {
+    let all = |a: &[Ty], b: &[Ty]| {
+      if a.len() != b.len() {
+        return Some(false);
+      }
+      a.iter().zip(b).try_fold(true, |equal, (a, b)| {
+        a.equal_values(b).map(|same| equal && same)
+      })
+    };
+    match (self, other) {
+      (Ty::Number(t, Some(a)), Ty::Number(u, Some(b))) => {
+        let (a, b) = match (t.is_flexible(), u.is_flexible()) {
+          (true, false) => (a.fit(*u)?, *b),
+          (false, true) => (*a, b.fit(*t)?),
+          _ if t == u || t.is_flexible() => (*a, *b),
+          _ => return None,
+        };
+        Some(a.compare(b) == Some(std::cmp::Ordering::Equal))
+      }
+      (Ty::String(Some(a)), Ty::String(Some(b))) => Some(a == b),
+      (Ty::Bytes(Some(a)), Ty::Bytes(Some(b))) => Some(a == b),
+      (Ty::Boolean(Some(a)), Ty::Boolean(Some(b))) => Some(a == b),
+      (Ty::Array(ArrayTy::Elements(a)), Ty::Array(ArrayTy::Elements(b))) => all(a, b),
+      (Ty::Tuple(a), Ty::Tuple(b)) => all(a, b),
+      _ => None,
+    }
+  }
+
   pub fn has_value(&self) -> bool {
     if let Ty::Tuple(es) = self {
       return !es.is_empty() && es.iter().all(Ty::has_value);

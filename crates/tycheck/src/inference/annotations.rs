@@ -222,6 +222,8 @@ impl TyCheck {
           let args = self.checked_args(name, 1, args, span);
           Ty::Task(Box::new(args.into_iter().next().unwrap_or(Ty::Generic)))
         }
+        // A type parameter, in the body of the function that has it.
+        _ if self.body_type_params.contains_key(name) => self.body_type_params[name].clone(),
         // A type parameter of the declaration being checked.
         _ if self.type_param_scope.contains(name) => Ty::Param(name.into()),
         _ if self.struct_names.contains(name) => {

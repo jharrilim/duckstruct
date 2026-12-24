@@ -231,6 +231,13 @@ impl TyCheck {
       .chain(type_params.iter().map(|(n, _)| n.clone()))
       .collect();
     let outer_params = std::mem::replace(&mut self.type_param_scope, in_scope);
+    // (Its own hide those of a function it's in, of the same name.)
+    let outer_body_params = self.body_type_params.clone();
+    self
+      .body_type_params
+      .retain(|name, _| !views.contains_key(name));
+    let mut in_body = self.body_type_params.clone();
+    in_body.extend(views.clone());
     // A name given to two parameters is reported at the second: the function keeps one
     // parameter per name, so calls would otherwise be told they pass too many arguments.
     let tokens: Vec<_> = ast.params().collect();
@@ -322,7 +329,7 @@ impl TyCheck {
     if let Some(annotation) = ret {
       self.want_written(body, annotation, module_map);
     }
-    let (mut body_idx, mut body_ty) = self.infer_function_body(scope, body, module_map);
+    let (mut body_idx, mut body_ty) = self.infer_body_with(&in_body, scope, body, module_map);
     // A function that calls itself and doesn't declare what it gives: the call inside gave
     // a type that isn't known, which a `match` around it leaves out (`match n { 0 =>
     // Option::None, _ => f(n - 1) }` would give only `Option::None`). So the body is checked
@@ -371,7 +378,7 @@ impl TyCheck {
         }));
         self.diagnostics.bundle.items.truncate(reported);
         self.forget_ahead_since(logged);
-        (body_idx, body_ty) = self.infer_function_body(scope, body, module_map);
+        (body_idx, body_ty) = self.infer_body_with(&in_body, scope, body, module_map);
       }
       // No guess held, or the body with a branch left out gave nothing to guess from: as
       // it was, with the call unknown.
@@ -381,7 +388,7 @@ impl TyCheck {
         self.diagnostics.bundle.items.truncate(reported);
         self.forget_ahead_since(logged);
         let keep = std::mem::replace(&mut self.keep_unguessed_branches, true);
-        (body_idx, body_ty) = self.infer_function_body(scope, body, module_map);
+        (body_idx, body_ty) = self.infer_body_with(&in_body, scope, body, module_map);
         self.keep_unguessed_branches = keep;
       }
     }
@@ -516,6 +523,7 @@ impl TyCheck {
       }
     }
     self.type_param_scope = outer_params;
+    self.body_type_params = outer_body_params;
     // An async function (its body contains `await`) gives a task of its body's value.
     if self.ty_db.contains_await(&body_idx) {
       body_ty = Ty::Task(Box::new(body_ty));
@@ -554,6 +562,9 @@ impl TyCheck {
     }
     if let Some(ty) = recursive_result {
       self.recursive_results.insert(idx, ty);
+    }
+    if !in_body.is_empty() {
+      self.type_params_in.insert(idx, in_body);
     }
     self.held.following = following;
     idx
@@ -639,6 +650,38 @@ impl TyCheck {
       Ty::Union(members) => Ty::Union(members.iter().map(fix).collect()),
       other => fix(other),
     }
+  }
+
+  /// [`TyCheck::infer_function_body`], with `params` the type parameters in scope in it.
+  pub(super) fn infer_body_with(
+    &mut self,
+    params: &FxIndexMap<String, Ty>,
+    scope: &mut Scope,
+    body: &DatabaseIdx,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> (TypedDatabaseIdx, Ty) {
+    let outer = std::mem::replace(&mut self.body_type_params, params.clone());
+    let checked = self.infer_function_body(scope, body, module_map);
+    self.body_type_params = outer;
+    checked
+  }
+
+  /// The type parameters in scope in the body of `function`, called with `args`.
+  pub(super) fn type_params_given(
+    &self,
+    function: &TypedDatabaseIdx,
+    args: &FxIndexMap<String, TypedDatabaseIdx>,
+  ) -> FxIndexMap<String, Ty> {
+    let (Some(in_body), TypedExpr::FunctionDef(FunctionDef { params, .. })) =
+      (self.type_params_in.get(function), self.ty_db.expr(function))
+    else {
+      return FxIndexMap::default();
+    };
+    let formals: Vec<TypedDatabaseIdx> = params.values().copied().collect();
+    let args: Vec<TypedDatabaseIdx> = args.values().copied().collect();
+    let mut given = in_body.clone();
+    given.extend(self.call_bindings(&formals, &args));
+    given
   }
 
   /// What a generic function's type parameters stand for at a call, from its arguments.

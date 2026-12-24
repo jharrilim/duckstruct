@@ -1,0 +1,109 @@
+// The task that holds the index. Nothing in the language changes once it's made, so a request
+// can't change an index that others see. Instead one task has it, and the rest ask that task:
+// each question is sent on a channel, with a channel for the answer.
+use task::{ channel }
+use index
+use index::{ Index, Found, Kept }
+
+enum Ask {
+  Put { id: string, vector: [f32], tags: Map<string, string>, answer: Channel<boolean> },
+  Remove { id: string, answer: Channel<boolean> },
+  Get { id: string, answer: Channel<Option<Kept>> },
+  Search { query: [f32], k: i32, tags: Map<string, string>, answer: Channel<[Found]> },
+  Stats { answer: Channel<Stats> },
+}
+
+pub struct Stats { vectors: i32, dimensions: i32, searches: i32 }
+
+pub opaque struct Keeper { asks: Channel<Ask> }
+
+// What the task has: the index, and how many times it was searched.
+struct Held { index: Index, searches: i32 }
+
+// Starts the task, holding `index`. It ends once the keeper's stopped.
+pub f keeper(index: Index): Keeper {
+  let asks: Channel<Ask> = channel()
+  let _ = keep(asks, Held { index, searches: 0 })
+  Keeper { asks }
+}
+
+// Answers what's asked, one at a time, each with the index the one before left.
+f keep(asks: Channel<Ask>, held: Held): Task<Held> = match asks.recv().await {
+  Option::Some { value: ask } => keep(asks, answered(held, ask)).await,
+  Option::None => held,
+}
+
+// Answers `ask`, and gives what's held after it.
+f answered(held: Held, ask: Ask): Held = match ask {
+  Ask::Put { id, vector, tags, answer } => {
+    answer.send(held.index.places.has(id))
+    Held { index: index::put(held.index, id, vector, tags), searches: held.searches }
+  },
+  Ask::Remove { id, answer } => {
+    answer.send(held.index.places.has(id))
+    Held { index: index::remove(held.index, id), searches: held.searches }
+  },
+  Ask::Get { id, answer } => {
+    answer.send(index::get(held.index, id))
+    held
+  },
+  Ask::Search { query, k, tags, answer } => {
+    answer.send(index::search(held.index, query, k, tags))
+    Held { index: held.index, searches: held.searches + 1 }
+  },
+  Ask::Stats { answer } => {
+    answer.send(Stats {
+      vectors: index::count(held.index),
+      dimensions: held.index.dimensions,
+      searches: held.searches,
+    })
+    held
+  },
+}
+
+pub trait Asks {
+  // Adds a vector, or replaces the one with its id: `true` if there was one.
+  f put(self, id: string, vector: [f32], tags: Map<string, string>): Task<boolean>
+  // Removes a vector: `true` if there was one.
+  f remove(self, id: string): Task<boolean>
+  f get(self, id: string): Task<Option<Kept>>
+  f search(self, query: [f32], k: i32, tags: Map<string, string>): Task<[Found]>
+  f stats(self): Task<Stats>
+  // Ends the task, once it has answered what's been asked.
+  f stop(self): boolean
+}
+
+impl Asks for Keeper {
+  f put(self, id, vector, tags) =
+    asked(self, f(answer: Channel<boolean>) = Ask::Put { id, vector, tags, answer })
+  f remove(self, id) = asked(self, f(answer: Channel<boolean>) = Ask::Remove { id, answer })
+  f get(self, id) = asked(self, f(answer: Channel<Option<Kept>>) = Ask::Get { id, answer })
+  f search(self, query, k, tags) =
+    asked(self, f(answer: Channel<[Found]>) = Ask::Search { query, k, tags, answer })
+  f stats(self) = asked(self, f(answer: Channel<Stats>) = Ask::Stats { answer })
+  f stop(self) = self.asks.close()
+}
+
+// The answer to what `question` makes, given the channel to answer on.
+f asked<T>(keeper: Keeper, question: f(Channel<T>): Ask): Task<T> {
+  let answer: Channel<T> = channel()
+  assert(keeper.asks.send(question(answer)), "the keeper was stopped")
+  match answer.recv().await {
+    Option::Some { value } => value,
+    Option::None => asked(keeper, question).await, // (never: it isn't closed)
+  }
+}
+
+test "each question sees what the ones before it did" {
+  let db = keeper(index::empty(2))
+  assert(!db.put("a", [1f32, 0f32], ["n": "1"]).await)
+  assert(db.put("a", [0f32, 1f32], ["n": "2"]).await)
+  assert(!db.put("b", [1f32, 0f32], [:]).await)
+  let found = db.search([0f32, 1f32], 1, [:]).await
+  assert(found == [Found { id: "a", score: 1f32, tags: ["n": "2"] }])
+  assert(db.remove("a").await)
+  assert(!db.remove("a").await)
+  assert(db.get("a").await == Option::None)
+  assert(db.stats().await == Stats { vectors: 1, dimensions: 2, searches: 1 })
+  db.stop()
+}

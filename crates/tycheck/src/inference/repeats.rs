@@ -205,6 +205,8 @@ impl TyCheck {
     called.push_frame();
     called.define_args(bindings);
     self.inlining.push(function);
+    let given_types = bindings.values().map(|a| self.ty_db.expr(a).ty());
+    self.inlining_given.push(given_types.collect());
     self.inlined_bodies += 1;
     // Warnings come from checking the definition, not this call's version of it.
     self.diagnostics.quiet_warnings += 1;
@@ -212,10 +214,12 @@ impl TyCheck {
     let own = own.filter_map(|(at, holds)| Some((*bindings.get_index(at)?.1, holds)));
     let own = own.collect();
     let around = self.held.start_called(own);
-    let (body, ty) = self.infer_function_body(&mut called, body_hir, module_map);
+    let type_params = self.type_params_given(&function, bindings);
+    let (body, ty) = self.infer_body_with(&type_params, &mut called, body_hir, module_map);
     self.held.end_called(around);
     self.diagnostics.quiet_warnings -= 1;
     self.inlining.pop();
+    self.inlining_given.pop();
     watch.done();
     if let Some(checked) = self
       .checked_now(scope, &watch, &start, refers_before, function, body, &ty)
@@ -233,6 +237,47 @@ impl TyCheck {
       self.repeats.types.get_mut().clear();
     }
     (body, ty)
+  }
+
+  /// Whether `args` are of the types the innermost body being checked was given, when that's
+  /// `function`'s. One whose value is known doesn't count, unless it's the same value: a
+  /// branch may have been left out of the body for it.
+  pub(super) fn is_given_the_same(
+    &self,
+    function: &TypedDatabaseIdx,
+    args: &[TypedDatabaseIdx],
+  ) -> bool {
+    self.inlining.last() == Some(function)
+      && self.inlining_given.last().is_some_and(|given| {
+        given.len() == args.len()
+          && given.iter().zip(args).all(|(given, arg)| {
+            let arg = self.ty_db.expr(arg).ty();
+            *given == arg || *given == arg.deconst()
+          })
+      })
+  }
+
+  /// Whether `expr` is only the function whose body it's in, called again with the same types
+  /// (`self.recv().await` in a channel's `recv`). What that gives is what the function's other
+  /// branches do.
+  pub(super) fn gives_what_its_function_does(&self, expr: &TypedDatabaseIdx) -> bool {
+    match self.ty_db.expr(expr) {
+      TypedExpr::FunctionCall { .. } => self.same_again.contains(expr),
+      TypedExpr::Await { expr, .. } => self.gives_what_its_function_does(expr),
+      TypedExpr::Block { stmts, .. } => match stmts.last() {
+        Some(TypedStmt::Expr(value)) => self.gives_what_its_function_does(value),
+        _ => false,
+      },
+      TypedExpr::Conditional {
+        then_branch,
+        else_branch,
+        ..
+      } => {
+        self.gives_what_its_function_does(then_branch)
+          && self.gives_what_its_function_does(else_branch)
+      }
+      _ => false,
+    }
   }
 
   /// Where things stand, before a check that may be kept or stand for the next.

@@ -987,6 +987,57 @@ fn threads_refuse_what_the_tasks_share() {
   }
 }
 
+/// What a channel gives is of the type it carries, where it's a wrong one an error of the
+/// checker's, at its place, and not the backend's. And a function that calls itself gives what
+/// its other branches do, `recv` being one.
+#[cfg(feature = "llvm")]
+#[test]
+fn received_values_are_checked() {
+  let cases = [
+    (
+      "print(match c.recv().await { Option::Some { value } => want(value), Option::None => 0 })",
+      "`value` doesn't fit `want`'s `n` parameter",
+    ),
+    (
+      "f go(c: Channel<Size>) = match c.recv().await { Option::Some { value } => value.nope, Option::None => 0 }\nprint(go(c).await)",
+      "struct `Size` has no field `nope`",
+    ),
+    (
+      "f first(xs, i: i32) = if i >= args().length() { xs[i] } else { first(xs, i + 1) }\nprint(want(first([Size { n: 1 }, Size { n: 2 }], 0)))",
+      "this argument doesn't fit `want`'s `n` parameter",
+    ),
+    (
+      "print(match Size::decode(5) { Result::Ok { value } => 1, Result::Err { error } => 0 })",
+      "this argument doesn't fit `Size::decode`'s `text` parameter",
+    ),
+    // One whose versions have no end: with a number, and without.
+    (
+      "f grows(x, i: i32) = if i <= 0 { x } else { grows([x], i - 1) }\nprint(grows(1, args().length()))",
+      "`grows` calls itself with a new type each time",
+    ),
+    (
+      "f grows(x, go: boolean) = if go { x } else { grows([x], args().length() > 0) }\nprint(grows(\"a\", args().length() > 3))",
+      "`grows` calls itself with a new type each time",
+    ),
+  ];
+  for (body, said) in cases {
+    let program = Program {
+      name: "received_values_are_checked".to_string(),
+      source: format!(
+        "use task::{{ channel }}\nuse os::{{ args }}\nstruct Size {{ n: i32 }}\nf want(n: string) = n.length()\nlet c: Channel<Size> = channel()\n{}\n",
+        body
+      ),
+      expected: String::new(),
+      failure: None,
+      backtrace: None,
+      modules: Vec::new(),
+    };
+    let dir = tempfile::tempdir().expect("temp dir");
+    let error = build_llvm(Compiler::new(), &program, dir.path()).expect_err(body);
+    assert!(error.contains(said), "{}\n\ngave:\n{}", body, error);
+  }
+}
+
 /// An `http` server that runs out of file handles goes on once connections close. The
 /// program opens connections to itself until one fails. Each takes two handles, so with one
 /// of two limits next to each other it's the server that runs out first.

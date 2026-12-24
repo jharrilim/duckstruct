@@ -1,0 +1,53 @@
+// A generic function's type parameter, named in its body: there it's the type of each call.
+use task::{ channel }
+use json::{ parse, Json }
+
+trait Shows { f shows(self): string; }
+struct Duck { name: string }
+impl Shows for Duck { f shows(self) = "duck " + self.name }
+
+let n = match parse("2") { Result::Ok { value: Json::Number { value } } => value as i32, _ => 0 }
+
+f passed<T>(x: T): Task<T> = {
+  let c: Channel<T> = channel()
+  c.send(x)
+  match c.recv().await { Option::Some { value } => value, Option::None => x }
+}
+print(passed(n).await + 1)
+print(passed("a").await + "b")
+print(passed([Duck { name: "Dot" }]).await[0].name)
+
+// From a function's own parameter.
+f asked<T>(question: f(Channel<T>): boolean): Task<Option<T>> = {
+  let answer: Channel<T> = channel()
+  question(answer)
+  answer.recv().await
+}
+print(asked(f(c: Channel<string>) = c.send("yes")).await)
+print(asked(f(c: Channel<[i32]>) = c.send([n])).await)
+
+// In a function in it, one called with others in turn, and by a parameter of the same name.
+f pushed<T>(xs: [T], x: T): [T] = {
+  let start: [T] = []
+  let add = f(all: [T], x: T): [T] = { let next: [T] = all.push(x); next }
+  add(for y in xs |start| |all| add(all, y), x)
+}
+print(pushed([n], 3))
+print(pushed(["a"], "b"))
+f outer<T>(x: T, y) = {
+  f inner<T>(z: T): [T] = { let zs: [T] = [z]; zs }
+  let xs: [T] = [x]
+  (inner(y), xs, inner(xs))
+}
+print(outer(n, "b"))
+print(outer("a", 1.5))
+
+// One with a bound, and one that calls itself.
+f shown<T: Shows>(x: T): string = { let y: T = x; y.shows() }
+print(shown(Duck { name: "Kip" }))
+f copies<T>(x: T, times: i32): [T] = {
+  let none: [T] = []
+  if times <= 0 { none } else { copies(x, times - 1).push(x) }
+}
+print(copies("a", n))
+print(copies(Option::Some { value: n }, 1))

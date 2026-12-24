@@ -55,6 +55,9 @@ f swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair { first: p.second, second: p.firs
    type (`_`).
 4. **Generic functions** (`f first<T>(xs: [T]): T`) are optional: they let annotations
    relate types. Unannotated functions stay implicitly generic.
+   In the body, `T` is what its bound allows where the function's checked by itself, and what
+   the call gives it where that's checked. For LLVM, a version's argument kinds say what kind
+   `T` is (`type_params_of`), which a `let c: Channel<T> = channel()` needs.
 5. **Bounds** use the existing traits: `f show<T: Display>(x: T)`, later `T: A + B`.
 6. **Built-ins**: `Task<T>` becomes a generic type like any other; `[T]` stays the way to
    write arrays.

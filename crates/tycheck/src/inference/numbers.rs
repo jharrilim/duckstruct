@@ -266,6 +266,13 @@ impl TyCheck {
     if params.len() != tys.len() || self.inlined_bodies >= MAX_INLINED_BODIES {
       return true;
     }
+    if self.endless.contains_key(&def) {
+      return true;
+    }
+    if self.inlining.iter().filter(|f| **f == def).count() > MAX_VERSION_DEPTH {
+      self.endless.insert(def, false);
+      return true;
+    }
     self.version_bodies.insert(key.clone(), None);
     let bindings: FxIndexMap<String, TypedDatabaseIdx> = params
       .iter()
@@ -315,6 +322,37 @@ impl TyCheck {
       self.number_versions.insert(caller, body);
     }
     true
+  }
+
+  /// Reports the functions found, while checking `call`, to call themselves with a new type
+  /// each time.
+  pub(super) fn report_endless(&mut self, call: &ast::expr::FunctionCall) {
+    let mut names = Vec::new();
+    for (def, reported) in &mut self.endless {
+      if !std::mem::replace(reported, true) {
+        names.push(match self.ty_db.expr(def) {
+          TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. }) => {
+            format!("`{}`", crate::scope::called_name(n))
+          }
+          _ => "this function".to_string(),
+        });
+      }
+    }
+    names.sort();
+    for name in names {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::endless_type",
+          format!("{} calls itself with a new type each time", name),
+          call.span(),
+        )
+        .with_primary_label("called here, its types have no end".to_string())
+        .with_help(
+          "each type a function is given is compiled by itself, so there can only be so many: pass what it calls itself with as the same type"
+            .to_string(),
+        ),
+      );
+    }
   }
 
   /// The type of `lhs <op> rhs` for two numbers (not `&&`, `||`), each a type and its value

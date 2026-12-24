@@ -1401,8 +1401,8 @@ pub f total() = param(1) + later() + looped([1]) + matched(1)
   fn private_and_missing_items_cant_be_imported() {
     let program = "use root::lib::shapes::{ square, cube }\nprint(1)";
     let (_, problems) = linked(program, &[("root::lib::shapes", SHAPES)]);
-    // The `use` statement, with the newline after it (as syntax nodes have it).
-    let use_span = TextRange::new(0.into(), 40.into());
+    // The `use` statement, without the newline after it.
+    let use_span = TextRange::new(0.into(), 39.into());
     assert_eq!(
       problems,
       vec![

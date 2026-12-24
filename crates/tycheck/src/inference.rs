@@ -136,9 +136,19 @@ pub struct TyCheck {
   pub struct_params: FxIndexMap<String, Vec<String>>,
   /// The type parameters of the declaration being checked, which its field types may use.
   type_param_scope: Vec<String>,
+  /// What the type parameters in scope are in the function body being checked: what their
+  /// bounds allow, or in the body as it's checked for one call, what the call gives them.
+  body_type_params: FxIndexMap<String, Ty>,
+  /// Those in scope in each function's body, by its definition, as their bounds have them
+  /// (or, of a function defined in a body checked for one call, what that gave them).
+  type_params_in: FxHashMap<TypedDatabaseIdx, FxIndexMap<String, Ty>>,
+  /// Channels made in a generic function's body that are declared to carry something of its
+  /// type parameters' (`let c: Channel<T> = channel()`), with the type as written. What it
+  /// is differs from call to call.
+  pub channels_of_params: FxHashMap<TypedDatabaseIdx, Ty>,
   /// A generic function's parameters typed with its type parameters (`p: Pair<A, B>`), by
   /// parameter, as written; calls check the type parameters agree.
-  generic_param_types: FxHashMap<TypedDatabaseIdx, Ty>,
+  pub generic_param_types: FxHashMap<TypedDatabaseIdx, Ty>,
   /// A generic function's declared result written with its type parameters (and where),
   /// by function, checked at each call.
   generic_ret_types: FxHashMap<TypedDatabaseIdx, (Ty, TextRange)>,
@@ -186,6 +196,14 @@ pub struct TyCheck {
   /// Functions whose bodies are being re-inferred for a call right now, innermost last.
   /// Used to stop inlining a recursive function whose recursion cannot be decided.
   inlining: Vec<TypedDatabaseIdx>,
+  /// What each of those was given, by its place in `inlining`.
+  inlining_given: Vec<Vec<Ty>>,
+  /// Calls, of the function whose body they're in, that give what it does, whatever that
+  /// is: it's given values of the same types again (see `gives_what_its_function_does`).
+  same_again: FxHashSet<TypedDatabaseIdx>,
+  /// Functions that call themselves with a new type each time (`grows([x])`), so that their
+  /// versions have no end (see `number_version`), and those of them that were reported.
+  endless: FxHashMap<TypedDatabaseIdx, bool>,
   /// What methods called on arrays may be given, in bodies checked again (see `held.rs`).
   held: held::Held,
   /// What each variable refers to: what its name means where it's written. Where a call's
@@ -263,6 +281,9 @@ pub struct TyCheck {
 /// How deep calls to one function may be inlined when every argument is a known
 /// value (e.g. `fact(10)`), before falling back to an ordinary call of unknown result.
 const MAX_CONSTANT_INLINE_DEPTH: usize = 64;
+/// How many versions of a function's body may be within each other, for calls it makes to
+/// itself with other types, before it's taken to have no end of them.
+const MAX_VERSION_DEPTH: usize = MAX_CONSTANT_INLINE_DEPTH + 36;
 /// How many function bodies one top-level statement may inline for its calls. The depth
 /// limit alone still lets a function that calls itself twice (`fib(40)`) inline 2^depth
 /// bodies; past this budget a call is kept with a result that isn't known.
@@ -396,6 +417,9 @@ impl TyCheck {
       struct_names,
       struct_params,
       type_param_scope: Vec::new(),
+      body_type_params: FxIndexMap::default(),
+      type_params_in: FxHashMap::default(),
+      channels_of_params: FxHashMap::default(),
       generic_param_types: FxHashMap::default(),
       generic_ret_types: FxHashMap::default(),
       try_scopes: vec![tries::TryScope::top_level()],
@@ -424,6 +448,9 @@ impl TyCheck {
       module_calls: CallPath::default(),
       trait_signatures,
       inlining: Vec::new(),
+      inlining_given: Vec::new(),
+      same_again: FxHashSet::default(),
+      endless: FxHashMap::default(),
       held: held::Held::default(),
       imported_refs: FxHashSet::default(),
       written_arguments: FxHashMap::default(),
@@ -862,6 +889,16 @@ impl TyCheck {
             let declared = self.resolve_type(annotation, module_map);
             // `let x: f64 = 1`: the flexible number is the declared type.
             value = self.convert_to(value, &declared, value_span);
+            if !self.body_type_params.is_empty()
+              && Self::is_open_channel(&self.ty_db.expr(&value).ty_ref())
+            {
+              let in_body = std::mem::take(&mut self.body_type_params);
+              let written = self.resolve_type(annotation, module_map);
+              self.body_type_params = in_body;
+              if Self::mentions_param(&written) {
+                self.channels_of_params.insert(value, written);
+              }
+            }
             self.settle_map(&value, &declared);
             let actual = self.ty_db.expr(&value).ty();
             if !self.conforms(&actual, &declared, module_map) && !matches!(actual, Ty::Error) {
@@ -2818,7 +2855,12 @@ impl TyCheck {
             Some(AstExpr::VariableRef(v)) => Some(crate::scope::called_name(&v.name())),
             _ => None,
           };
+          // (`Row::decode`'s is one the compiler made up.)
+          let written = Self::function_call_callee_display_name(ast);
           let name = name.as_deref().map(crate::scope::called_name);
+          let name = name
+            .filter(|n| !n.contains(crate::scope::HIDDEN) && !n.ends_with('/'))
+            .or(written);
           let param = match name.or(called) {
             Some(n) => format!("`{}`'s `{}` parameter", n, param_name),
             None => format!("this function's `{}` parameter", param_name),
@@ -2904,6 +2946,7 @@ impl TyCheck {
             .or_else(|| self.recursive_results.get(lhs).cloned())
             .unwrap_or(Ty::Generic);
           let is_task = matches!(ty, Ty::Task(_));
+          let again = matches!(ty, Ty::Generic) && self.is_given_the_same(lhs, args);
           let call = self.ty_db.alloc(TypedExpr::FunctionCall {
             args: args.clone(),
             def: *lhs,
@@ -2914,6 +2957,9 @@ impl TyCheck {
             self.held.given = given;
             self.number_version(scope, call, *lhs, args, module_map);
             self.held.given.clear();
+          }
+          if again {
+            self.same_again.insert(call);
           }
           return call;
         }
@@ -3020,6 +3066,20 @@ impl TyCheck {
           self.held.given = given;
           self.number_version(scope, call, *lhs, args, module_map);
           self.held.given.clear();
+          if self.inlining.is_empty() {
+            self.report_endless(ast);
+          }
+          // The body checked for known values doesn't always say what calling itself gives
+          // (`from(xs, 0)` calls `from(xs, i + 1)`). Checked for any of their type, it may.
+          if matches!(self.ty_db.expr(&call).ty_ref().as_ref(), Ty::Generic) {
+            let version = self.number_versions.get(&call);
+            let gives = version.map(|body| self.ty_db.expr(body).ty());
+            if let (Some(gives), TypedExpr::FunctionCall { ty, .. }) =
+              (gives, self.ty_db.expr_mut(&call))
+            {
+              *ty = gives.deconst();
+            }
+          }
         }
         call
       }

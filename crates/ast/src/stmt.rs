@@ -308,8 +308,16 @@ impl TestStatement {
 pub struct UseStatement(SyntaxNode);
 
 impl UseStatement {
+  /// Without the blank lines and comments after it.
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    let range = self.0.text_range();
+    let tokens = self.0.descendants_with_tokens();
+    let written = tokens
+      .filter_map(SyntaxElement::into_token)
+      .filter(|t| !matches!(t.kind(), SyntaxKind::Whitespace | SyntaxKind::Comment))
+      .last();
+    let end = written.map_or(range.end(), |t| t.text_range().end());
+    TextRange::new(range.start(), end)
   }
 
   /// Module path only (e.g. `helper` or `subdir::helper`).

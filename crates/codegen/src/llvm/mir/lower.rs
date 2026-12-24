@@ -61,6 +61,10 @@ enum Piece<'a> {
   Number(Var),
 }
 
+/// How many versions of one function may be lowered within each other (each calling the next
+/// with values of other kinds) before it's taken to have no end of them.
+const MAX_NESTED_VERSIONS: usize = 32;
+
 struct Lowerer<'g, 't> {
   generator: &'g LlvmGenerator<'t>,
   /// The globals' kinds: those `global_kinds` has, and for the rest what their types say.
@@ -75,6 +79,11 @@ struct Lowerer<'g, 't> {
   ret_kinds: HashMap<String, Kind>,
   /// Versions being lowered whose return kind isn't known yet.
   in_progress: HashSet<String>,
+  /// How many versions of each function, by its body, are being lowered within each other.
+  nested: HashMap<TypedDatabaseIdx, usize>,
+  /// The error for a function with no end of versions, once one's been found: nothing more is
+  /// lowered then.
+  endless: Option<String>,
   /// What recursive calls assumed versions in progress return: what the function's type
   /// says, or a number, unless a conditional showed otherwise (see `provisional`).
   assumed: HashMap<String, Kind>,
@@ -269,6 +278,8 @@ fn lower_with<'g>(
     declared_results: tycheck.declared_results().collect(),
     ret_kinds: HashMap::new(),
     in_progress: HashSet::new(),
+    nested: HashMap::new(),
+    endless: None,
     assumed: HashMap::new(),
     provisional: Vec::new(),
     local_functions: LocalFunctions::default(),
@@ -817,9 +828,30 @@ impl Lowerer<'_, '_> {
         .or_insert(given.unwrap_or(Kind::Number));
       return Ok((llvm_name, gives(self.generator, kind), true));
     }
+    if let Some(error) = &self.endless {
+      return Err(error.clone());
+    }
+    // (`f grows(x) = if c { x } else { grows([x]) }`, where the checker had no reason to look
+    // at each version by itself: it reports the others.)
+    if self
+      .nested
+      .get(&def.body)
+      .is_some_and(|n| *n >= MAX_NESTED_VERSIONS)
+    {
+      let error = format!(
+        "`{}` calls itself with a new type each time, so there's no end to its versions",
+        tycheck::scope::called_name(name)
+      );
+      self.endless = Some(error.clone());
+      return Err(error);
+    }
+    *self.nested.entry(def.body).or_default() += 1;
     let outer_blocking = std::mem::replace(&mut self.blocking, blocking);
     let result = self.lower_version(&llvm_name, def, closure, arg_kinds, ret_ty, coroutine);
     self.blocking = outer_blocking;
+    if let Some(n) = self.nested.get_mut(&def.body) {
+      *n -= 1;
+    }
     let (llvm_name, ret, assumed) = result?;
     Ok((llvm_name, gives(self.generator, ret), assumed))
   }
@@ -905,7 +937,7 @@ impl Lowerer<'_, '_> {
     assumed: Kind,
     first: Result<Function, String>,
   ) -> Result<Function, String> {
-    if first.as_ref().is_ok_and(|f| f.ret == assumed) {
+    if self.endless.is_some() || first.as_ref().is_ok_and(|f| f.ret == assumed) {
       return first;
     }
     let mut candidates: Vec<Kind> = Vec::new();
@@ -1036,7 +1068,10 @@ impl Lowerer<'_, '_> {
     // A function lowered while lowering a loop's body (at a call in it) has loops of its own.
     let outer_loops = std::mem::take(&mut self.loops);
     let outer_closings = std::mem::take(&mut self.closings);
+    let type_params = self.generator.type_params_of(def, arg_kinds);
+    let outer_params = self.generator.type_params.replace(type_params);
     let result = self.expr(&mut b, &def.body, &scope);
+    self.generator.type_params.replace(outer_params);
     self.loops = outer_loops;
     self.closings = outer_closings;
     let early = self.early_returns.pop().unwrap_or_default();
@@ -2026,7 +2061,10 @@ impl Lowerer<'_, '_> {
     // constant elements that `break`s, say).
     // A channel made where what it carries isn't said (`channel()`'s), where it is.
     let v = match self.generator.tycheck().ty_db.expr(idx).ty_ref().as_ref() {
-      ty @ Ty::Channel(_) => self.channel_as(b, v, ty),
+      ty @ Ty::Channel(_) => {
+        let of_params = self.generator.tycheck().channels_of_params.get(idx);
+        self.channel_as(b, v, of_params.unwrap_or(ty))
+      }
       _ => v,
     };
     match self.generator.tycheck().ty_db.expr(idx) {
