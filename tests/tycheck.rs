@@ -2340,6 +2340,172 @@ mod fold_types {
     assert_eq!(evens.as_deref(), Some("f([i32]): (i32, [i32])"));
   }
 
+  /// `mk` is known to give only an `E::A` or an `E::B`; `sub` may give any.
+  const SOME_VARIANTS: &str = "enum E { A { n: i32 }, B { e: E }, Z }\n\
+    f mk(i: i32): E = if i % 2 == 0 { E::A { n: i } } else { E::B { e: mk(i - 1) } }\n\
+    f sub(x: E): E = match x { E::B { e } => e, E::A => E::Z, E::Z => x }\n\
+    f run(n: i32) {\n";
+
+  #[test]
+  fn a_loop_from_some_variants_of_an_enum_may_give_the_others() {
+    for body in [
+      "for i in 0..n |x| |a| sub(a)",
+      "while n > 9 |x| |a| sub(a)",
+      "for i in 0..n |x| |a| E::Z",
+      "for i in 0..n |(x, 0)| |a| (sub(a.0), a.1 + 1)",
+      "while n > 9 |(x, 0)| |a| (sub(a.0), a.1 + 1)",
+      "for i in 0..n |{ e: x, n: 0 }| |a| { e: sub(a.e), n: a.n + 1 }",
+      "for y in [x, mk(n)] || |a| sub(a)",
+      "for i in 0..n |(Option::None, 0)| |a| (Option::Some { value: i }, a.1)",
+    ] {
+      let tycheck = check(&format!(
+        "{SOME_VARIANTS}f go(x: E) = {body}\n go(mk(n))\n let x: E = mk(n)\n {body}\n}}\nlet r = run(5)"
+      ));
+      assert_eq!(messages(&tycheck), Vec::<String>::new(), "{}", body);
+    }
+    // An array of them, in a part of what's carried.
+    let tycheck = check(&format!(
+      "{SOME_VARIANTS}f go(x: E) = for i in 0..n |([x], 0)| |a| (a.0.push(sub(x)), a.1)\n go(mk(n))\n}}\nlet r = run(5)"
+    ));
+    assert_eq!(messages(&tycheck), Vec::<String>::new());
+  }
+
+  #[test]
+  fn a_loop_from_some_variants_that_gives_only_those_stays_them() {
+    // So its body needs no case for the others.
+    let tycheck = check(&format!(
+      "{SOME_VARIANTS}let x = if n > 0 {{ E::A {{ n: 1 }} }} else {{ E::Z }}\n\
+       for i in 0..n |x| |a| match a {{ E::A => E::Z, E::Z => E::A {{ n: 5 }} }}\n}}"
+    ));
+    assert_eq!(messages(&tycheck), Vec::<String>::new());
+  }
+
+  #[test]
+  fn a_loops_body_needs_a_case_for_each_variant_it_may_be_given() {
+    // The second time round, `a.o` is an `Option::Some`.
+    for body in [
+      "for i in 0..n |{ o: Option::None }| |a| { o: match a.o { Option::None => Option::Some { value: 1 } } }",
+      "while n > 9 |(Option::None, 1)| |a| (match a.0 { Option::None => Option::Some { value: 1 } }, 1)",
+    ] {
+      let tycheck = check(&format!("f run(n: i32) = {body}\nlet r = run(5)"));
+      let found = messages(&tycheck);
+      assert!(
+        found.iter().any(|e| e.contains("`match` doesn't cover `Option::Some")),
+        "{}: {:?}",
+        body,
+        found
+      );
+    }
+  }
+
+  #[test]
+  fn a_loop_from_some_variants_still_needs_one_type() {
+    for body in [
+      "for i in 0..n |x| |a| 5",
+      "while n > 9 |x| |a| \"a\"",
+      "for i in 0..n |x| |a| Option::Some { value: a }",
+      "for i in 0..n |(x, 0)| |a| (sub(a.0), \"a\")",
+      "for i in 0..n |(x, 0)| |a| (5, a.1)",
+      "for i in 0..n |([x], 0)| |a| ([\"a\"], 0)",
+    ] {
+      let tycheck = check(&format!(
+        "{SOME_VARIANTS}f go(x: E) = {body}\n go(mk(n))\n}}\nlet r = run(5)"
+      ));
+      let found = messages(&tycheck);
+      assert!(
+        found
+          .iter()
+          .any(|e| e.contains("body and starting value have different types")),
+        "{}: {:?}",
+        body,
+        found
+      );
+    }
+  }
+
+  #[test]
+  fn a_loops_objects_keep_their_fields_and_their_types() {
+    // The body is checked with the field as it starts: a `1`, not the string of the second
+    // time round. And with no rounds, a field only the body gives isn't there.
+    for loops in [
+      "|{ n: 1 }| |a| { n: \"s\" }",
+      "|{ n: 1 }| |a| { n: 2, m: 3 }",
+      "|{ n: 1, m: 2 }| |a| { n: 2 }",
+      "|(1, { n: 1 })| |a| (1, { n: \"s\" })",
+      "|{ a: { n: 1 } }| |a| { a: { n: \"s\" } }",
+    ] {
+      for head in ["for i in 0..n", "while n > 9"] {
+        let tycheck = check(&format!("f run(n: i32) = {head} {loops}\nlet r = run(5)"));
+        let found = messages(&tycheck);
+        assert!(
+          found
+            .iter()
+            .any(|e| e.contains("body and starting value have different types")),
+          "{} {}: {:?}",
+          head,
+          loops,
+          found
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn a_loop_may_give_any_of_what_its_start_is_declared() {
+    for loops in [
+      "|x| |a| \"s\"",
+      "|(x, 0)| |a| (\"s\", 0)",
+      "|{ x: x }| |a| { x: \"s\" }",
+      "|{ xs: [x] }| |a| { xs: a.xs.push(\"s\") }",
+      "|{ xs: xs }| |a| { xs: a.xs.push(\"s\") }",
+      "|o| |a| { n: \"s\" }",
+    ] {
+      for head in ["for i in 0..n", "while n > 9"] {
+        let tycheck = check(&format!(
+          "f run(x: i32 | string, xs: [i32 | string], o: object, n: i32) = {head} {loops}\n\
+           let r = run(1, [1], {{ n: 1 }}, 5)"
+        ));
+        assert_eq!(
+          messages(&tycheck),
+          Vec::<String>::new(),
+          "{} {}",
+          head,
+          loops
+        );
+      }
+    }
+    // But nothing else.
+    let tycheck =
+      check("f run(x: i32 | string, n: i32) = for i in 0..n |x| |a| true\nlet r = run(1, 5)");
+    assert_eq!(messages(&tycheck).len(), 1);
+  }
+
+  #[test]
+  fn a_fold_from_a_parameter_with_no_type_goes_by_the_call() {
+    let fold = "f run(x, n: i32) = for i in 0..n |x| |a| a + 1\n\
+                f five(x, n: i32) = for i in 0..n |x| |a| 5\n";
+    let tycheck = check(&format!(
+      "{fold}let a = run(1, 5)\nlet b = run(\"s\", 5)\nlet c = five(1, 5)"
+    ));
+    assert_eq!(messages(&tycheck), Vec::<String>::new());
+    let tycheck = check(&format!("{fold}let c = five(\"s\", 5)"));
+    assert_eq!(
+      messages(&tycheck),
+      vec!["this fold's body and starting value have different types".to_string()]
+    );
+  }
+
+  #[test]
+  fn an_array_made_from_a_let_holds_what_its_declared() {
+    let start = "f go(n: i32) {\n let x: i32 | string = n\n";
+    for made in ["[x]", "([x], 0).0", "{ a: [x] }.a"] {
+      let tycheck = check(&format!("{start} {made}.push(\"s\")\n}}\nlet r = go(5)"));
+      assert_eq!(messages(&tycheck), Vec::<String>::new(), "{}", made);
+      let tycheck = check(&format!("{start} {made}.push(true)\n}}\nlet r = go(5)"));
+      assert!(!messages(&tycheck).is_empty(), "{}", made);
+    }
+  }
+
   #[test]
   fn a_mistake_in_a_fold_body_is_reported_once() {
     // The body's own error, not a second one saying the fold's types differ.

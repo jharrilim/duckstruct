@@ -74,6 +74,7 @@ flags_parse: live=0 allocations=1384 bytes=115925
 float_bits: live=0 allocations=327 bytes=13056
 fold_from_empty_array: live=0 allocations=36 bytes=2014
 fold_from_empty_array_indexed: live=0 allocations=72 bytes=3129
+fold_from_some_variants: live=0 allocations=88 bytes=4534
 fold_from_variant: live=0 allocations=31 bytes=1127
 fold_tuple_from_empty_array: live=0 allocations=39 bytes=2085
 fold_unchanged_branch: live=0 allocations=2 bytes=144
@@ -151,6 +152,7 @@ loop_break: live=0 allocations=107 bytes=5385
 loop_over_union_of_arrays: live=0 allocations=4 bytes=152
 loops: live=0 allocations=4 bytes=148
 loops_by_count: live=0 allocations=395 bytes=18061
+loops_from_declared_types: live=0 allocations=279 bytes=10711
 loops_without_checks: live=0 allocations=301 bytes=118571
 map_integer_keys: live=0 allocations=87 bytes=522025
 map_kinds: live=0 allocations=223 bytes=26551

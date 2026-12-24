@@ -103,7 +103,12 @@ to give a name a new value, it's for loops driven by what they do (`while true` 
   pure (`purity.rs`), so nothing folds it away.
 - **The state's type** is the starting value's, without its value, then what the body
   gives where that's more: `|[]|` with `xs.push(1)` is `[number]`, and from one variant
-  of an enum, the enum. The body is checked again with what's learned (at most a few
+  of an enum, the enum. So is a state known to be some of an enum's variants (a parameter
+  declared as the enum, given one or another), or with that in a part of it, once the body
+  gives a variant that isn't among them (`TyCheck::grown`, for folds too). And a state that's
+  declared to be more than it's known to be (`x: i32 | string`, given `1`) is all of that
+  once the body gives another of them (`TyCheck::start_held`). An object keeps its fields,
+  and each its type (`TyCheck::parts_fit`). The body is checked again with what's learned (at most a few
   times, keeping only the last check's errors). `break` values end the loop, so they
   add to its type, not the state's.
 - **JavaScript:** a `while (true)` in a function, naming the state afresh each time round

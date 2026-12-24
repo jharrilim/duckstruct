@@ -141,14 +141,38 @@ impl TyCheck {
   fn note_container(&mut self, scope: &Scope, at: DatabaseIdx, container: TypedDatabaseIdx) {
     let ty = self.ty_db.expr(&container).ty();
     let ty = match ty {
-      _ if is_holder(&ty) => self.may_be(scope, container).unwrap_or(ty),
+      _ if has_holder(&ty) => self.may_be(scope, container).unwrap_or(ty),
       _ => ty,
     };
-    if self.says_what_it_holds(&ty) {
-      self.held.noted.insert(at, ty.deconst());
-    } else {
-      self.held.noted.remove(&at);
-    }
+    match self.what_it_says(&ty) {
+      Some(ty) => self.held.noted.insert(at, ty.deconst()),
+      None => self.held.noted.remove(&at),
+    };
+  }
+
+  /// `ty`, if it says what it holds ([`TyCheck::says_what_it_holds`]), or if it's a tuple or
+  /// an object with a part that does: then with the others not known.
+  fn what_it_says(&self, ty: &Ty) -> Option<Ty> {
+    let part = |t: &Ty| self.what_it_says(t).unwrap_or(Ty::Generic);
+    let says = match ty {
+      Ty::Tuple(es) => Ty::Tuple(es.iter().map(part).collect()),
+      Ty::Object(Some(fields)) => Ty::Object(Some(
+        fields.iter().map(|(k, t)| (k.clone(), part(t))).collect(),
+      )),
+      // (An `object`: of any fields, whatever those of the one it's given are.)
+      Ty::Object(None) => return Some(ty.clone()),
+      Ty::Union(_) => return self.is_one_of(ty).then(|| ty.clone()),
+      _ => return self.says_what_it_holds(ty).then(|| ty.clone()),
+    };
+    has_holder(&says).then_some(says)
+  }
+
+  /// Whether `ty` is any of several types that are all known (an enum's variants are).
+  fn is_one_of(&self, ty: &Ty) -> bool {
+    matches!(ty, Ty::Union(_))
+      && !ty.has_unknown()
+      && !names_param(ty)
+      && !Self::mentions_trait_anywhere(ty)
   }
 
   /// Whether `ty`, in what's being checked, is an array or a map of something it names.
@@ -176,7 +200,10 @@ impl TyCheck {
     is_new: bool,
   ) -> TypedDatabaseIdx {
     let known = self.ty_db.expr(&value).ty();
-    if !is_holder(&known) || !self.says_what_it_holds(declared) {
+    // (One of several types, as an enum's variants are, may be another in what's made of it:
+    // `[x]` is of what `x` is declared.)
+    let may_be_another = known != *declared && self.is_one_of(declared);
+    if !may_be_another && (!is_holder(&known) || !self.says_what_it_holds(declared)) {
       return value;
     }
     let value = match self.ty_db.expr(&value) {
@@ -190,6 +217,16 @@ impl TyCheck {
         };
         let own = self.ty_db.alloc(reference);
         self.refers.insert(own, refers);
+        own
+      }
+      // A parameter, in its function's definition.
+      TypedExpr::FunctionParameter { name, ty } if !self.held.following => {
+        let reference = TypedExpr::VariableRef {
+          var: name.clone(),
+          ty: ty.clone(),
+        };
+        let own = self.ty_db.alloc(reference);
+        self.refers.insert(own, Refers::To(value));
         own
       }
       // An argument, in a body checked again: what's noted of the definition says it.
@@ -207,9 +244,19 @@ impl TyCheck {
     state: TypedDatabaseIdx,
     init: TypedDatabaseIdx,
   ) {
-    if let Some(may) = self.own_held(scope, init) {
+    let may = match self.ty_db.expr(&init).ty() {
+      known if is_holder(&known) => self.own_held(scope, init),
+      _ => self.parts_held(scope, init),
+    };
+    if let Some(may) = may {
       self.held_as(state, &may);
     }
+  }
+
+  /// What `value`, which isn't an array or a map itself, may be by what it's declared (or a
+  /// part of it is, in a tuple or an object), when that's more than what's known.
+  fn parts_held(&self, scope: &Scope, value: TypedDatabaseIdx) -> Option<Ty> {
+    self.more_than(&self.may_be(scope, value)?, &self.ty_db.expr(&value).ty())
   }
 
   /// `value` may be a `may`, or if that's an array or a map, hold what one does.
@@ -217,9 +264,8 @@ impl TyCheck {
     self.held.declared.insert(value, may.clone());
   }
 
-  /// The type of the array or map `init`, that a fold with the body `body` starts from, by
-  /// what it may hold: when that's known to be more than what it does, which the steps may
-  /// add to it.
+  /// The type of `init`, that a loop with the body `body` starts from, by what it may be or
+  /// hold: when that's known to be more than what it is or does, which the steps may give.
   pub(super) fn start_held(
     &mut self,
     scope: &Scope,
@@ -237,7 +283,11 @@ impl TyCheck {
     if is_open {
       return None;
     }
-    self.own_held(scope, init)
+    if is_holder(&known) {
+      self.own_held(scope, init)
+    } else {
+      self.parts_held(scope, init)
+    }
   }
 
   /// What the array or map `object`, which the method `callee` is called on, may hold, when
@@ -304,12 +354,23 @@ impl TyCheck {
           Ty::Instance(name, args, _) if is_holder(&of) => {
             self.instance_field(name, args, field, None)
           }
+          Ty::Tuple(es) => es.get(field.parse::<usize>().ok()?).cloned(),
+          Ty::Object(Some(fields)) => fields.get(field).cloned(),
           _ => None,
         }
       }
       TypedExpr::VariableRef { .. } => {
         let def = self.referent(scope, at).filter(|def| *def != at)?;
         self.may_be(scope, def)
+      }
+      // What's written with values in it: of what each may be.
+      TypedExpr::Array {
+        vals: Some(vals), ..
+      } => Some(Ty::array_of(self.either_may_be(scope, vals)?)),
+      TypedExpr::Tuple { vals, .. } => Some(Ty::Tuple(self.each_may_be(scope, vals.iter())?)),
+      TypedExpr::Object { fields, .. } => {
+        let tys = self.each_may_be(scope, fields.values())?;
+        Some(Ty::Object(Some(fields.keys().cloned().zip(tys).collect())))
       }
       TypedExpr::FunctionCall { def, args, .. } => match self.ty_db.expr(def) {
         // A built-in method: what it gives of one that holds all that.
@@ -392,15 +453,27 @@ impl TyCheck {
     }
   }
 
-  fn either_may_be(&self, scope: &Scope, values: &[TypedDatabaseIdx]) -> Option<Ty> {
-    let declared: Vec<Option<Ty>> = values.iter().map(|v| self.may_be(scope, *v)).collect();
+  /// What each of `values` may be, or is known to be where nothing says more. `None` if
+  /// that's all of them.
+  fn each_may_be<'v>(
+    &self,
+    scope: &Scope,
+    values: impl Iterator<Item = &'v TypedDatabaseIdx> + Clone,
+  ) -> Option<Vec<Ty>> {
+    let declared: Vec<Option<Ty>> = values.clone().map(|v| self.may_be(scope, *v)).collect();
     if declared.iter().all(Option::is_none) {
       return None;
     }
     let each = declared.into_iter().zip(values);
-    Some(Ty::union(each.map(|(declared, value)| {
-      declared.unwrap_or_else(|| self.ty_db.expr(value).ty().deconst())
-    })))
+    Some(
+      each
+        .map(|(declared, v)| declared.unwrap_or_else(|| self.ty_db.expr(v).ty().deconst()))
+        .collect(),
+    )
+  }
+
+  fn either_may_be(&self, scope: &Scope, values: &[TypedDatabaseIdx]) -> Option<Ty> {
+    Some(Ty::union(self.each_may_be(scope, values.iter())?))
   }
 
   /// What the function `def` is declared to return.
@@ -425,8 +498,42 @@ impl TyCheck {
 
   /// `may`, the type of an array or a map by what it may hold, if that's more than what it's
   /// `known` to.
-  fn more_than(&self, may: &Ty, known: &Ty) -> Option<Ty> {
+  pub(super) fn more_than(&self, may: &Ty, known: &Ty) -> Option<Ty> {
+    // Each part of a tuple or an object that may hold more, and the others as they are.
+    let part = |may: &Ty, known: &Ty| self.more_than(may, known).ok_or_else(|| known.clone());
     let wider = match (may, known) {
+      (Ty::Tuple(may), Ty::Tuple(known)) if may.len() == known.len() => {
+        let parts: Vec<_> = may.iter().zip(known).map(|(m, k)| part(m, k)).collect();
+        return parts
+          .iter()
+          .any(Result::is_ok)
+          .then(|| Ty::Tuple(parts.into_iter().map(|p| p.unwrap_or_else(|k| k)).collect()));
+      }
+      (Ty::Object(None), Ty::Object(Some(_))) => return Some(may.clone()),
+      (Ty::Union(_), _) => {
+        let (all, known) = (may.members(), known.members());
+        let is_more = known.len() < all.len()
+          && known.iter().all(|k| all.iter().any(|m| m.type_eq(k)))
+          && self.is_one_of(may);
+        return is_more.then(|| may.clone());
+      }
+      (Ty::Object(Some(may)), Ty::Object(Some(known))) => {
+        let parts: Vec<_> = known
+          .iter()
+          .map(|(name, k)| {
+            let may = may.get(name).unwrap_or(&Ty::Generic);
+            (name.clone(), part(may, k))
+          })
+          .collect();
+        return parts.iter().any(|(_, p)| p.is_ok()).then(|| {
+          Ty::Object(Some(
+            parts
+              .into_iter()
+              .map(|(name, p)| (name, p.unwrap_or_else(|k| k)))
+              .collect(),
+          ))
+        });
+      }
       (Ty::Array(may), Ty::Array(known)) => {
         Ty::array_of(self.filled(may.element(), &known.element())?)
       }
@@ -583,6 +690,17 @@ fn is_holder(ty: &Ty) -> bool {
     Ty::Array(_) | Ty::Map(..) => true,
     Ty::Instance(name, args, _) => !args.is_empty() && !name.contains("::"),
     _ => false,
+  }
+}
+
+/// Whether `ty` is a holder ([`is_holder`]), an `object` or one of several types, or a tuple
+/// or an object with one of those in it: what a value can be known to be less than.
+fn has_holder(ty: &Ty) -> bool {
+  match ty {
+    Ty::Tuple(es) => es.iter().any(has_holder),
+    Ty::Object(Some(fields)) => fields.values().any(has_holder),
+    Ty::Object(None) | Ty::Union(_) => true,
+    _ => is_holder(ty),
   }
 }
 

@@ -1,0 +1,20 @@
+E::A { n: 0 }
+E::Z
+E::B { e: E::A { n: 0 } }
+(E::Z, 2)
+E::Z
+E::B { e: E::A { n: 1 } }
+(E::Z, 2)
+{ e: E::Z, steps: 2 }
+Kept { e: E::Z, steps: 2 }
+([E::B { e: E::A { n: 0 } }, E::A { n: 0 }, E::Z], E::Z)
+(Option::Some { value: 10 }, 2)
+Option::Some { value: E::Z }
+Option::None
+Option::Some { value: E::A { n: 0 } }
+Option::Some { value: E::Z }
+Option::None
+E::Z
+E::B { e: E::A { n: 0 } }
+(E::B { e: E::A { n: 0 } }, 1)
+(E::Z, 100)

@@ -70,7 +70,8 @@ let e = for x in [roll, roll] |0| |sum| sum + x   // i32
   Two number literals settle on one number type. Types that don't join make a union,
   which [unions and narrowing](../unions-and-narrowing/) covers.
 - **A loop over elements that aren't known.** The accumulator has its starting value's
-  general type.
+  general type. If that's some of an enum's variants and the body gives another, it's the
+  enum.
 - **A call that's left for when the program runs** (see recursion, below).
 
 ## Functions without annotations
