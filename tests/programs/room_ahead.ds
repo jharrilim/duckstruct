@@ -1,0 +1,49 @@
+// A loop that pushes one element in each round makes its array with room for all of them.
+
+struct Input { one: number }
+
+// Numbers that aren't known while compiling.
+let one = Input::decode("{\"one\": 1}")?.one as i32
+
+f squares(n: i32): [i32] = for i in 0..n |[]| |a| a.push(i * i)
+f sums(xs: [i32]): [i32] = for x in xs |[100]| |a, i| a.push(a[i] + x)
+f pairs(n: i32): [i32] = for i in 0..n |[1, 1]| |a| a.push((a[i] + a[i + 1]) % 1000)
+f later(n: i32): [i32] = for i in 3..n |[7]| |a| a.push(i * a.length())
+f names(n: i32): [string] = for i in 0..n |["a"]| |a| a.push(a[a.length() - 1] + i)
+f grid(n: i32): [[i32]] = for i in 0..n |[[0]]| |a| a.push(a[i].push(i))
+f either(xs: [i32]): [i32] = for x in xs |[0]| |a| {
+  let b = if x % 2 == 0 { a.push(x) } else { a.push(-x) }
+  if b[b.length() - 1] + b.length() > 0 { b } else { b }
+}
+
+// No rounds, fewer than none, one and some.
+for n in [-5, 0, 1, 2, 3, 4, 5, 17] {
+  let n = n * one
+  let xs = squares(n)
+  print(xs)
+  print(sums(xs))
+  print(pairs(n))
+  print(later(n))
+  print(names(n))
+  print(grid(n))
+  print(either(xs))
+}
+
+// It has no more room than that, and gets it if it's needed.
+let more = for i in 0..5 |sums(squares(3 * one))| |a| a.push(i)
+print(more)
+
+// Another that holds the array keeps it as it was.
+let kept = squares(4 * one)
+let other = kept.push(5)
+print((kept.length(), other.length(), kept, other))
+
+// A row for each round, from the one before.
+f row(above: [i32]): [i32] = for i in 1..above.length() |[1]| |r| r.push(above[i - 1] + above[i])
+f triangle(n: i32): [i32] = for i in 0..n |[1]| |r| row(r).push(1)
+print(triangle(9 * one))
+
+// Objects, floats and booleans.
+struct Point { x: f64, name: string }
+print(for i in 0..(3 * one) |[Point { x: 0.5, name: "p" }]| |a, j| a.push(Point { x: a[j].x * 3.0, name: a[j].name + i }))
+print(for i in 0..(4 * one) |[true]| |a, j| a.push(!a[j] || i == 2))

@@ -87,6 +87,61 @@ fn add_to<'ctx>(
   Ok(())
 }
 
+/// Define `ds_out_of_memory()`, which stops the program when the system gives it none.
+fn define_out_of_memory<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+) -> Result<FunctionValue<'ctx>, String> {
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let (i32_t, i64_t) = (context.i32_type(), context.i64_type());
+  let void_t = context.void_type();
+  let f = module.add_function("ds_out_of_memory", void_t.fn_type(&[], false), None);
+  f.set_linkage(Linkage::Private);
+  for kind in ["cold", "noinline", "noreturn"] {
+    let id = inkwell::attributes::Attribute::get_named_enum_kind_id(kind);
+    f.add_attribute(
+      inkwell::attributes::AttributeLoc::Function,
+      context.create_enum_attribute(id, 0),
+    );
+  }
+  let fflush = libc(module, "fflush", i32_t.fn_type(&[ptr_t.into()], false));
+  let write_t = i64_t.fn_type(&[i32_t.into(), ptr_t.into(), i64_t.into()], false);
+  let write = libc(module, "write", write_t);
+  let exit = libc(module, "_exit", void_t.fn_type(&[i32_t.into()], false));
+  builder.position_at_end(context.append_basic_block(f, "entry"));
+  let text = "out of memory\n";
+  let message = crate::llvm::strings::c_string(module, "ds_out_of_memory_text", text)?;
+  e(builder.build_call(fflush, &[ptr_t.const_null().into()], ""))?;
+  let args = [
+    i32_t.const_int(2, false).into(),
+    message.as_pointer_value().into(),
+    i64_t.const_int(text.len() as u64, false).into(),
+  ];
+  e(builder.build_call(write, &args, ""))?;
+  e(builder.build_call(exit, &[i32_t.const_int(1, false).into()], ""))?;
+  e(builder.build_unreachable())?;
+  Ok(f)
+}
+
+/// Goes on in a new block of `f` if `mem` isn't null, and stops the program if it is.
+fn must_have<'ctx>(
+  context: &'ctx Context,
+  builder: &Builder<'ctx>,
+  f: FunctionValue<'ctx>,
+  mem: inkwell::values::PointerValue<'ctx>,
+  out_of_memory: FunctionValue<'ctx>,
+) -> Result<(), String> {
+  let [none, given] = ["no_memory", "given"].map(|n| context.append_basic_block(f, n));
+  let refused = e(builder.build_is_null(mem, "refused"))?;
+  e(builder.build_conditional_branch(refused, none, given))?;
+  builder.position_at_end(none);
+  e(builder.build_call(out_of_memory, &[], ""))?;
+  e(builder.build_unreachable())?;
+  builder.position_at_end(given);
+  Ok(())
+}
+
 /// Define `ds_alloc` and `ds_free` (and, with `report`, the counters and
 /// `ds_memory_report`). Leaves the builder unpositioned.
 pub(crate) fn define<'ctx>(
@@ -108,8 +163,9 @@ pub(crate) fn define<'ctx>(
     "realloc",
     ptr_t.fn_type(&[ptr_t.into(), i64_t.into()], false),
   );
+  let out_of_memory = define_out_of_memory(context, module, builder)?;
   let raw = if pooled {
-    define_pool(context, module, builder, large_pages)?
+    define_pool(context, module, builder, large_pages, out_of_memory)?
   } else {
     Raw {
       alloc: malloc,
@@ -140,6 +196,16 @@ pub(crate) fn define<'ctx>(
   let ValueKind::Basic(mem) = call.try_as_basic_value() else {
     return Err("malloc returned no value".to_string());
   };
+  // (The pool asks for itself, only where it asks the system.)
+  if !pooled {
+    must_have(
+      context,
+      builder,
+      alloc,
+      mem.into_pointer_value(),
+      out_of_memory,
+    )?;
+  }
   e(builder.build_return(Some(&mem)))?;
 
   // ds_alloc_rc(payload, length, capacity): a header, then the payload.
@@ -211,6 +277,15 @@ pub(crate) fn define<'ctx>(
   let ValueKind::Basic(moved) = call.try_as_basic_value() else {
     return Err("realloc returned no value".to_string());
   };
+  if raw.realloc.is_none() {
+    must_have(
+      context,
+      builder,
+      realloc_fn,
+      moved.into_pointer_value(),
+      out_of_memory,
+    )?;
+  }
   e(builder.build_return(Some(&moved)))?;
 
   // ds_free(ptr): nothing for null; otherwise count, then free.
@@ -378,6 +453,7 @@ fn define_pool<'ctx>(
   module: &Module<'ctx>,
   builder: &Builder<'ctx>,
   large_pages: bool,
+  out_of_memory: FunctionValue<'ctx>,
 ) -> Result<Raw<'ctx>, String> {
   let ptr_t = context.ptr_type(AddressSpace::default());
   let i64_t = context.i64_type();
@@ -472,12 +548,14 @@ fn define_pool<'ctx>(
   e(builder.build_conditional_branch(fits, take, fresh))?;
   builder.position_at_end(fresh);
   let chunk = call(malloc, &[int(CHUNK_BYTES).into()], "chunk")?;
+  must_have(context, builder, cut, chunk, out_of_memory)?;
+  let given = builder.get_insert_block().expect("a block");
   let chunk_end_v = at(chunk, int(CHUNK_BYTES))?;
   e(builder.build_store(end_at, chunk_end_v))?;
   e(builder.build_unconditional_branch(take))?;
   builder.position_at_end(take);
   let from = e(builder.build_phi(ptr_t, "from"))?;
-  from.add_incoming(&[(&next, entry), (&chunk, fresh)]);
+  from.add_incoming(&[(&next, entry), (&chunk, given)]);
   let from = from.as_basic_value().into_pointer_value();
   let after = at(from, slot)?;
   e(builder.build_store(next_at, after))?;
@@ -524,6 +602,7 @@ fn define_pool<'ctx>(
   builder.position_at_end(large);
   let total = e(builder.build_int_add(size, int(GRAIN), "total"))?;
   let mem = call(malloc, &[total.into()], "mem")?;
+  must_have(context, builder, alloc, mem, out_of_memory)?;
   ask_large(alloc, mem, total)?;
   let tag = at(mem, int(GRAIN - 8))?;
   e(builder.build_store(tag, int(0)))?;
@@ -593,6 +672,7 @@ fn define_pool<'ctx>(
   let start = at(block, i64_t.const_int((-(GRAIN as i64)) as u64, true))?;
   let total = e(builder.build_int_add(new_size, int(GRAIN), "total"))?;
   let mem = call(realloc, &[start.into(), total.into()], "mem")?;
+  must_have(context, builder, realloc_fn, mem, out_of_memory)?;
   ask_large(realloc_fn, mem, total)?;
   let to = at(mem, int(GRAIN))?;
   e(builder.build_return(Some(&to)))?;

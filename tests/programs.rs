@@ -1050,6 +1050,51 @@ listener.close()
   assert!(waited, "the server never ran out of handles");
 }
 
+/// A program that the system gives no more memory says so. A loop over a range that's longer than
+/// any memory may stop long before that: room for what it pushes isn't asked for ahead.
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+#[test]
+fn a_program_without_enough_memory_says_so() {
+  let runs = |source: &str| {
+    let program = Program {
+      name: "without_enough_memory".to_string(),
+      source: source.to_string(),
+      expected: String::new(),
+      failure: None,
+      backtrace: None,
+      modules: Vec::new(),
+    };
+    let dir = tempfile::tempdir().expect("temp dir");
+    let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+    let limited = "ulimit -v 4000000 && exec \"$0\"";
+    let mut sh = Command::new("sh");
+    let (stdout, stderr, status) =
+      run_to_a_failure(sh.arg("-c").arg(limited).arg(&exe)).expect("runs");
+    assert_eq!(status.code(), Some(1), "{}", stderr);
+    let first = stderr.lines().next().unwrap_or("").to_string();
+    (stdout, first)
+  };
+  let start = "use os::{ args }
+    print(\"started\")
+    let one = args().length() as i64 + 1";
+  // (All of it at once, and as it grows.)
+  for body in [
+    "for i in 0i64..(one * 60000000000) { i }",
+    "for i in 0i64..(one * 60000000000) |[one]| |a, i| if i >= 0 { a.push(one) } else { a }",
+  ] {
+    let source = format!("{start}\nlet made = {body}\nprint(made.length())");
+    let expected = ("started\n".to_string(), "out of memory".to_string());
+    assert_eq!(runs(&source), expected, "{}", body);
+  }
+  let overflow = "integer overflow: the result doesn't fit in an i64";
+  for end in ["60000000000", "9223372036854775807"] {
+    let body = format!("for i in 0i64..(one * {end}) |[one]| |a, i| a.push(a[i] * 1000)");
+    let source = format!("{start}\nlet made = {body}\nprint(made.length())");
+    let expected = ("started\n".to_string(), overflow.to_string());
+    assert_eq!(runs(&source), expected, "{}", body);
+  }
+}
+
 /// A connection a function leaves open when a `?` ends it stays open. In a `with let` it's
 /// closed, so any number of them fit in a few file handles.
 #[cfg(all(feature = "llvm", unix))]
