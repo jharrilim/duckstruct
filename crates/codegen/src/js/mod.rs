@@ -1570,18 +1570,23 @@ impl<'tycheck> JsGenerator<'tycheck> {
               .collect();
             tests.push(format!("({})", any.join(" || ")));
           }
-          // A literal case: equal to the literal.
-          if let Some(lit) = &case.literal {
-            if matches!(self.tycheck.ty_db.expr(lit).ty(), Ty::Bytes(_)) {
-              self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
-              tests.push(format!(
-                "{}.equals(__ds_m, {})",
-                VALUES,
-                self.generate_expr(lit)
-              ));
-            } else {
-              tests.push(format!("__ds_m === {}", self.generate_expr(lit)));
-            }
+          // A literal case: equal to one of its literals.
+          let equal: Vec<String> = case
+            .literals
+            .iter()
+            .map(|lit| {
+              if matches!(self.tycheck.ty_db.expr(lit).ty(), Ty::Bytes(_)) {
+                self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+                format!("{}.equals(__ds_m, {})", VALUES, self.generate_expr(lit))
+              } else {
+                format!("__ds_m === {}", self.generate_expr(lit))
+              }
+            })
+            .collect();
+          match equal.as_slice() {
+            [] => {}
+            [one] => tests.push(one.clone()),
+            _ => tests.push(format!("({})", equal.join(" || "))),
           }
           // An array pattern matches only arrays with at least that many elements (`[]`:
           // exactly none).

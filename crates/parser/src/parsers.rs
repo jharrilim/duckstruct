@@ -500,13 +500,18 @@ pub(crate) fn type_annotation(p: &mut Parser) -> CompletedMarker {
 /// A type: one or more type atoms separated by `|` (a union, which binds loosest: a
 /// function type's return type takes the whole union after it).
 pub(crate) fn type_expr(p: &mut Parser) -> Option<CompletedMarker> {
+  union_type(p, |_| true)
+}
+
+/// A type, going on after each `|` that `goes_on`.
+fn union_type(p: &mut Parser, goes_on: impl Fn(&Parser) -> bool) -> Option<CompletedMarker> {
   let first = type_atom(p)?;
   // After a `>>` that closed the list around this type too, a `|` is that list's type's.
-  if !p.at(TokenKind::Pipe) || p.closed_by_inner {
+  if !p.at(TokenKind::Pipe) || p.closed_by_inner || !goes_on(p) {
     return Some(first);
   }
   let m = first.precede(p);
-  while p.at(TokenKind::Pipe) && !p.closed_by_inner {
+  while p.at(TokenKind::Pipe) && !p.closed_by_inner && goes_on(p) {
     p.bump();
     type_atom(p);
   }
@@ -1007,9 +1012,7 @@ pub(crate) fn struct_pattern(p: &mut Parser) -> CompletedMarker {
         | TokenKind::Boolean
         | TokenKind::Minus,
       ) if after_colon => {
-        let lit = p.start();
-        expr(p);
-        lit.complete(p, SyntaxKind::LiteralPattern);
+        literal_values(p, SyntaxKind::LiteralPattern);
       }
       Some(TokenKind::Identifier) if after_colon && typed_pattern_follows(p) => {
         typed_pattern(p);
@@ -1017,6 +1020,7 @@ pub(crate) fn struct_pattern(p: &mut Parser) -> CompletedMarker {
       Some(TokenKind::Identifier) => p.bump(),
       Some(TokenKind::Comma) => p.bump(),
       Some(TokenKind::Colon) => p.bump(),
+      Some(TokenKind::Pipe) => pattern_after_pipe(p),
       Some(_) => {
         p.expected_kinds_extend(&[TokenKind::Identifier, TokenKind::RightBrace]);
         if !list_item_progressed(p, TokenKind::RightBrace, |p| p.error()) {
@@ -1033,7 +1037,7 @@ pub(crate) fn struct_pattern(p: &mut Parser) -> CompletedMarker {
 }
 
 /// Whether the name here starts a typed pattern (`FileError::NotFound { path }`,
-/// `Point { x }`, `string s`) rather than being a name on its own.
+/// `Point { x }`, `string s`, `number | string`) rather than being a name on its own.
 fn typed_pattern_follows(p: &Parser) -> bool {
   matches!(
     p.source.peek_nth_kind(1),
@@ -1042,6 +1046,7 @@ fn typed_pattern_follows(p: &Parser) -> bool {
         | TokenKind::LeftBrace
         | TokenKind::LeftBracket
         | TokenKind::Identifier
+        | TokenKind::Pipe
     )
   )
 }
@@ -1108,15 +1113,14 @@ fn list_pattern(
         | TokenKind::Boolean
         | TokenKind::Minus,
       ) => {
-        let lit = p.start();
-        expr(p);
-        lit.complete(p, SyntaxKind::LiteralPattern);
+        literal_values(p, SyntaxKind::LiteralPattern);
       }
       Some(TokenKind::Identifier) if typed_pattern_follows(p) => {
         typed_pattern(p);
       }
       Some(TokenKind::Identifier) => p.bump(),
       Some(TokenKind::Comma) => p.bump(),
+      Some(TokenKind::Pipe) => pattern_after_pipe(p),
       // `...rest`: the elements after the ones before it. It comes last.
       // `...rest` (or a bare `...`): the elements between the ones before and after it.
       // A second one is reported when checked.
@@ -1534,7 +1538,7 @@ pub(crate) fn match_expr(p: &mut Parser) -> CompletedMarker {
 
 /// `Type name => value` or `Type <pattern> => value` (`Point { x, y }`), the name or
 /// pattern optional; `_` as the type matches anything. Or an array pattern alone
-/// (`[first, ...rest] => value`), or a literal case (`0 => value`, `"quit" => value`).
+/// (`[first, ...rest] => value`), or a literal case (`0 => value`, `"quit" | "q" => value`).
 /// Any may have a guard: `... where condition =>`.
 fn match_case(p: &mut Parser) {
   p.struct_literals(true, match_case_inner);
@@ -1544,8 +1548,24 @@ fn match_case(p: &mut Parser) {
 /// (`Option::Some { value }`, `number n`, `_`, `x`), or an array pattern alone
 /// (`[a, b]`, which only an array matches). A literal is a `MatchLiteral`.
 fn case_pattern(p: &mut Parser) {
-  if matches!(
-    p.peek(),
+  case_pattern_alone(p);
+  while p.at(TokenKind::Pipe) {
+    pattern_after_pipe(p);
+    if p.at(TokenKind::FatArrow) || p.at(TokenKind::Where) || p.at_end() {
+      break;
+    }
+    case_pattern_alone(p);
+  }
+}
+
+/// Whether a value a pattern can test for starts here (`0`, `"quit"`, `-1`).
+fn at_literal_value(p: &mut Parser) -> bool {
+  starts_literal_value(p.peek())
+}
+
+fn starts_literal_value(kind: Option<TokenKind>) -> bool {
+  matches!(
+    kind,
     Some(
       TokenKind::Number
         | TokenKind::String
@@ -1553,10 +1573,30 @@ fn case_pattern(p: &mut Parser) {
         | TokenKind::Boolean
         | TokenKind::Minus
     )
-  ) {
-    let literal = p.start();
-    expr(p);
-    literal.complete(p, SyntaxKind::MatchLiteral);
+  )
+}
+
+/// A value to test for, or several with `|` between them (`1 | 3`), any of which matches: a
+/// `|` in a pattern is never the operator on integers.
+fn literal_values(p: &mut Parser, kind: SyntaxKind) {
+  let values = p.start();
+  p.pipes_end_in(expr);
+  while p.at(TokenKind::Pipe) && starts_literal_value(p.source.peek_nth_kind(1)) {
+    p.bump();
+    p.pipes_end_in(expr);
+  }
+  values.complete(p, kind);
+}
+
+/// A `|` after a pattern that can't be one of several: reported, and skipped.
+fn pattern_after_pipe(p: &mut Parser) {
+  p.report(crate::parse_error::Expectations::OrPattern);
+  p.bump();
+}
+
+fn case_pattern_alone(p: &mut Parser) {
+  if at_literal_value(p) {
+    literal_values(p, SyntaxKind::MatchLiteral);
     return;
   }
   let pattern = p.start();
@@ -1576,7 +1616,8 @@ fn typed_parts(p: &mut Parser) {
   if p.at(TokenKind::Identifier) && p.source.peek_nth_kind(1) == Some(TokenKind::LeftBracket) {
     p.report(crate::parse_error::Expectations::TypedArrayPattern);
   }
-  type_expr(p);
+  // A `|` before a value (`string | 0`) isn't the type's: `case_pattern` reports it.
+  union_type(p, |p| !starts_literal_value(p.source.peek_nth_kind(1)));
   match p.peek() {
     Some(TokenKind::Identifier) => p.bump(),
     Some(TokenKind::LeftBrace) => {

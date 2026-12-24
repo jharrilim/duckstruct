@@ -1687,6 +1687,22 @@ warning[type::unreachable_case]: `match` case that never matches
 warning: `main.ds` generated 1 warning
 
 
+==== one of a pattern's values that never matches
+warning[type::unreachable_case]: value in a pattern that never matches
+ --> main.ds:1:29
+  |
+1 | f g(n: i32) { match n { 1 | "x" => 1, 2 | 2 => 2, _ => 0 } }
+  |                             ^^^ the value can only be `i32` here
+
+warning[type::unreachable_case]: value in a pattern that never matches
+ --> main.ds:1:43
+  |
+1 | f g(n: i32) { match n { 1 | "x" => 1, 2 | 2 => 2, _ => 0 } }
+  |                                           ^ already one of this pattern's values
+
+warning: `main.ds` generated 2 warnings
+
+
 ==== pattern value that isn't a literal
 error[type::type_test]: a pattern's value must be a literal
  --> main.ds:1:42

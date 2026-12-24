@@ -136,34 +136,27 @@ impl TyCheck {
         self.diagnostics.push(d);
         continue;
       }
-      // A literal case: equal to the value.
-      let mut literal = None;
+      // A literal case: equal to one of its values.
+      let mut literals = Vec::new();
       // What the case matches, for working out what's left after it.
       let mut pattern = PatNode::default();
-      let (tests, passes, fails) = if let Some(lit_hir) = case.literal {
-        let lit = self.infer_expr(scope, &lit_hir, module_map);
-        let lit_ty = self.ty_db.expr(&lit).ty();
-        if !matches!(
-          lit_ty,
-          Ty::Number(_, Some(_)) | Ty::String(Some(_)) | Ty::Bytes(Some(_)) | Ty::Boolean(Some(_))
-        ) {
-          if !matches!(lit_ty, Ty::Error) {
-            self.diagnostics.push_labeled(
-              "type::type_test",
-              "a `match` case must be a type or a literal value".to_string(),
-              self.hir_db.get_expr(&lit_hir).span(),
-              "this isn't a number, string, bytes or boolean known when compiling".to_string(),
-            );
-          }
+      let (tests, passes, fails) = if !case.literals.is_empty() {
+        let Some(values) = self.literal_values(
+          scope,
+          &case.literals,
+          "a `match` case must be a type or a literal value",
+          module_map,
+        ) else {
           continue;
-        }
-        literal = Some(lit);
-        pattern.require(&[], PartTest::Literal(lit_ty.clone()));
-        let (passes, fails) = Self::split_by_literal(&remaining, &lit_ty);
+        };
+        let tys: Vec<Ty> = values.iter().map(|(_, ty, _)| ty.clone()).collect();
+        let (passes, fails) = Self::split_by_literals(&remaining, &tys);
         let Some(passes) = passes else {
           self.push_never_matches(span, &remaining);
           continue;
         };
+        literals = self.matching_literals(values, &remaining);
+        pattern.require(&[], PartTest::Literals(tys));
         (Vec::new(), passes, fails)
       } else {
         let tests = match &case.ty {
@@ -247,54 +240,66 @@ impl TyCheck {
           }
           hir::expr::CaseStep::Equals {
             read: read_hir,
-            value: lit_hir,
+            values,
           } => {
             let read = self.infer_expr(scope, read_hir, module_map);
-            let lit = self.infer_expr(scope, lit_hir, module_map);
             let read_ty = self.ty_db.expr(&read).ty();
-            let lit_ty = self.ty_db.expr(&lit).ty();
-            let lit_span = self.hir_db.get_expr(lit_hir).span();
-            if !matches!(
-              lit_ty,
-              Ty::Number(_, Some(_))
-                | Ty::String(Some(_))
-                | Ty::Bytes(Some(_))
-                | Ty::Boolean(Some(_))
-            ) {
-              if !matches!(lit_ty, Ty::Error) {
-                self.diagnostics.push_labeled(
-                  "type::type_test",
-                  "a pattern's value must be a literal".to_string(),
-                  lit_span,
-                  "this isn't a number, string, bytes or boolean known when compiling".to_string(),
-                );
-              }
+            let Some(values) = self.literal_values(
+              scope,
+              values,
+              "a pattern's value must be a literal",
+              module_map,
+            ) else {
               representable = false;
               continue;
-            }
+            };
+            let tys: Vec<Ty> = values.iter().map(|(_, ty, _)| ty.clone()).collect();
+            let tys_len = tys.len();
+            let known_ty = !matches!(read_ty, Ty::Generic | Ty::Error);
+            let known = match Self::split_by_literals(&read_ty, &tys) {
+              _ if !known_ty => None,
+              (None, _) => Some(false),
+              (Some(_), None) => Some(true),
+              _ => None,
+            };
             match self.pattern_path(&paths, read_hir) {
-              Some(path) => pattern.require(&path, PartTest::Literal(lit_ty.clone())),
+              Some(path) => pattern.require(&path, PartTest::Literals(tys)),
               None => representable = false,
             }
-            let known = match &read_ty {
-              Ty::Generic | Ty::Error => None,
-              _ => match Self::split_by_literal(&read_ty, &lit_ty) {
-                (None, _) => Some(false),
-                (Some(_), None) => Some(true),
-                _ => None,
-              },
-            };
-            if known == Some(false) {
-              self.push_part_never_matches(span, lit_span, &read_ty);
+            let literals: Vec<TypedDatabaseIdx> = if known == Some(false) {
+              let at = |s: TextRange, (_, _, v): &(_, _, TextRange)| s.cover(*v);
+              let part = values.iter().fold(values[0].2, at);
+              self.push_part_never_matches(span, part, &read_ty);
               part_warned = true;
-            }
+              values.iter().map(|(lit, ..)| *lit).collect()
+            } else {
+              self.matching_literals(values, &read_ty)
+            };
             checks_hold &= known == Some(true);
-            steps.push(TypedCaseStep::Check(self.ty_db.alloc(TypedExpr::Binary {
-              op: (&hir::BinaryOp::Eq).into(),
-              lhs: read,
-              rhs: lit,
-              ty: Ty::Boolean(known),
-            })));
+            // `part == a || part == b`: the part is read again for each.
+            let mut check = None;
+            for lit in literals {
+              let lhs = match check {
+                None => read,
+                Some(_) => self.infer_expr(scope, read_hir, module_map),
+              };
+              let equal = self.ty_db.alloc(TypedExpr::Binary {
+                op: (&hir::BinaryOp::Eq).into(),
+                lhs,
+                rhs: lit,
+                ty: Ty::Boolean(known.filter(|k| !k || tys_len == 1)),
+              });
+              check = Some(match check {
+                None => equal,
+                Some(before) => self.ty_db.alloc(TypedExpr::Binary {
+                  op: (&hir::BinaryOp::Or).into(),
+                  lhs: before,
+                  rhs: equal,
+                  ty: Ty::Boolean(known),
+                }),
+              });
+            }
+            steps.extend(check.map(TypedCaseStep::Check));
           }
           // A part of a type (`error: FileError::NotFound { path }`): tested, then seen
           // as that type by the steps after.
@@ -415,7 +420,7 @@ impl TyCheck {
         steps,
         min_len: case.min_len.filter(|n| *n > 0 || case.exact_len),
         exact_len: case.exact_len,
-        literal,
+        literals,
         guard: guard.map(|(g, _)| g),
         body,
       });
@@ -462,8 +467,8 @@ impl TyCheck {
     let subject_ty = self.ty_db.expr(&subject).ty();
     for case in typed_cases.iter_mut() {
       case.body = self.convert_to(case.body, &ty, match_span);
-      if let Some(literal) = case.literal {
-        case.literal = Some(self.convert_to(literal, &subject_ty, match_span));
+      for literal in case.literals.iter_mut() {
+        *literal = self.convert_to(*literal, &subject_ty, match_span);
       }
     }
     self.ty_db.alloc(TypedExpr::Match {
@@ -565,6 +570,97 @@ impl TyCheck {
     );
   }
 
+  /// A pattern's values, each with its type and where it is, or `None` when one isn't a
+  /// literal, reported as `problem`.
+  fn literal_values(
+    &mut self,
+    scope: &mut Scope,
+    values: &[DatabaseIdx],
+    problem: &str,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Vec<(TypedDatabaseIdx, Ty, TextRange)>> {
+    let mut out = Vec::new();
+    for value in values {
+      let lit = self.infer_expr(scope, value, module_map);
+      let ty = self.ty_db.expr(&lit).ty();
+      let span = self.hir_db.get_expr(value).span();
+      if matches!(
+        ty,
+        Ty::Number(_, Some(_)) | Ty::String(Some(_)) | Ty::Bytes(Some(_)) | Ty::Boolean(Some(_))
+      ) {
+        out.push((lit, ty, span));
+      } else if !matches!(ty, Ty::Error) {
+        self.diagnostics.push_labeled(
+          "type::type_test",
+          problem.to_string(),
+          span,
+          "this isn't a number, string, bytes or boolean known when compiling".to_string(),
+        );
+      }
+    }
+    (!out.is_empty() && out.len() == values.len()).then_some(out)
+  }
+
+  /// Those of a pattern's `values` that a `ty` may equal, with a warning for each it can't,
+  /// or that's there twice. At least one of them can.
+  fn matching_literals(
+    &mut self,
+    values: Vec<(TypedDatabaseIdx, Ty, TextRange)>,
+    ty: &Ty,
+  ) -> Vec<TypedDatabaseIdx> {
+    let mut out = Vec::new();
+    let mut seen: Vec<Ty> = Vec::new();
+    for (lit, lit_ty, span) in values {
+      let label = if Self::split_by_literal(ty, &lit_ty).0.is_none() {
+        format!("the value can only be `{}` here", ty.written())
+      } else if seen
+        .iter()
+        .any(|s| Self::split_by_literal(s, &lit_ty).0.is_some())
+      {
+        "already one of this pattern's values".to_string()
+      } else {
+        seen.push(lit_ty);
+        out.push(lit);
+        continue;
+      };
+      self.diagnostics.push(
+        diagnostics::Diagnostic::warning(
+          "type::unreachable_case",
+          "value in a pattern that never matches".to_string(),
+          span,
+        )
+        .with_primary_label(label),
+      );
+    }
+    out
+  }
+
+  /// `ty` split by a pattern of `literals`, any of which matches: what may equal one, and
+  /// what's left. What passes several keeps its own type, as it has no one value.
+  pub(super) fn split_by_literals(ty: &Ty, literals: &[Ty]) -> (Option<Ty>, Option<Ty>) {
+    if let [literal] = literals {
+      return Self::split_by_literal(ty, literal);
+    }
+    let passes: Vec<Ty> = ty
+      .members()
+      .into_iter()
+      .filter(|m| {
+        literals
+          .iter()
+          .any(|l| Self::split_by_literal(m, l).0.is_some())
+      })
+      .collect();
+    let passes = match passes.as_slice() {
+      [] => None,
+      [one] => Some(one.clone()),
+      _ => Some(Ty::Union(passes.into())),
+    };
+    let left = literals
+      .iter()
+      .try_fold(ty.clone(), |left, l| Self::split_by_literal(&left, l).1);
+    (passes, left)
+  }
+
   /// `ty` split by a literal case: what equals `literal` (its value), and what's left. A
   /// member known to be another value fails; one of the literal's type whose value isn't
   /// known may pass and stays, except that a boolean that isn't `true` is `false`. Values
@@ -595,7 +691,7 @@ impl TyCheck {
             fail.push(m);
           }
         }
-        Ty::Boolean(None) => {
+        Ty::Boolean(None) if same_kind(&m) => {
           pass.push(literal.clone());
           let Ty::Boolean(Some(b)) = literal else {
             unreachable!("same kind")

@@ -1,0 +1,127 @@
+// `|` between a pattern's values: any of them matches.
+// Decoded, so that nothing below is worked out while compiling.
+struct Input { none: number }
+let none = Input::decode("{\"none\": 0}")?.none
+
+f name(i: i32) = match i {
+  1 | 3 => "one or three",
+  2 | -4 | 1000 => "two, minus four or a thousand",
+  i32 n where n > 5 | 8 => "over thirteen",
+  _ => "other",
+}
+
+for i in [0, 1, 2, 3, 4, -4, 13, 14, 1000] { print("${i}: ${name(i)}") }
+
+// Text, bytes, decimals and booleans.
+f command(s: string) = match s {
+  "quit" | "q" | "exit" => 0,
+  "help" | "h" | "?" => 1,
+  _ => 2,
+}
+
+for s in ["quit", "q", "exit", "help", "h", "?", "", "qu", "quit "] { print(command(s)) }
+
+f body(method: bytes) = match method {
+  b"GET" | b"HEAD" => false,
+  _ => true,
+}
+
+print(body(b"GET"))
+print(body(b"HEAD"))
+print(body(b"POST"))
+
+f half(x: number) = match x { 0.5 | 1.5 => "half", 1 | 2 => "whole", _ => "neither" }
+for x in [0.5, 1, 1.5, 2, 2.5] { print(half(x)) }
+
+// Both booleans are all of them, so there's no need for a `_`.
+f either(b: boolean) = match b { true | false => "a boolean" }
+print(either(none == 0))
+
+// The value has its own type in the case, not that of one of the values.
+f next(i: u8): u8 = match i { 0 | 254 => i + 1, 255 => 0, _ => i }
+print(next(0u8))
+print(next(254u8))
+print(next(255u8))
+print(next(7u8))
+
+// With a condition, which goes on to the next case when it doesn't hold.
+f guarded(i: i32, on: boolean) = match i {
+  1 | 2 where on => "on",
+  2 | 3 => "off",
+  _ => "none",
+}
+for i in 1..5 { print("${guarded(i, true)} ${guarded(i, false)}") }
+
+// Values of a union: each is only compared with what it may be.
+f mixed(v: string | i32 | boolean) = match v {
+  "one" | 1 | true => "one",
+  "two" | 2 => "two",
+  string s => s,
+  i32 n => "number ${n}",
+  boolean b => "no",
+}
+print(mixed("one"))
+print(mixed(1))
+print(mixed(true))
+print(mixed("two"))
+print(mixed(2))
+print(mixed("three"))
+print(mixed(3))
+print(mixed(false))
+
+// In a part of a pattern.
+enum Shape { Circle { r: number }, Square { r: number }, Named { name: string, sides: i32 } }
+
+f show(s: Shape) = match s {
+  Shape::Circle | Shape::Square { r: 0 | 1 } => "small",
+  Shape::Circle | Shape::Square { r } => "of ${r}",
+  Shape::Named { name: "triangle" | "trigon", sides } => "three, ${sides}",
+  Shape::Named { sides: 5 | 6, name } => "${name}, of five or six",
+  Shape::Named { name } => name,
+}
+
+print(show(Shape::Circle { r: 1 }))
+print(show(Shape::Square { r: 0 }))
+print(show(Shape::Square { r: 2 }))
+print(show(Shape::Named { name: "trigon", sides: 3 }))
+print(show(Shape::Named { name: "hexagon", sides: 6 }))
+print(show(Shape::Named { name: "octagon", sides: 8 }))
+
+f pair(p: (i32, string)) = match p {
+  (0 | 1, "a" | "b") => "both",
+  (0 | 1, s) => "first, ${s}",
+  (_, "a" | "b") => "second",
+  _ => "neither",
+}
+for p in [(0, "a"), (1, "b"), (1, "c"), (2, "b"), (2, "c")] { print(pair(p)) }
+
+f listed(xs: [i32]) = match xs {
+  [1 | 2, ..., 8 | 9] => "ends",
+  [1 | 2, ...rest] => "starts, ${rest.length()} more",
+  _ => "neither",
+}
+print(listed([1, 5, 9]))
+print(listed([2, 5, 7]))
+print(listed([2]))
+print(listed([3, 9]))
+
+struct Field { value: i32 | string | boolean }
+f plain(x: Field) = match x {
+  Field { value: i32 | string v } => "${v}",
+  Field { value: true | false } => "a boolean",
+}
+print(plain(Field { value: 4 }))
+print(plain(Field { value: "four" }))
+print(plain(Field { value: true }))
+
+f few(n: i32) {
+  let 1 | 2 | 3 = n else { "not a few" }
+  "a few"
+}
+print(few(2))
+print(few(4))
+
+// In a loop's head, where a `|` ends a value; and elsewhere, `|` is still the operator.
+print(for x in match none { 0 | 1 => [1, 2, 4], _ => [] } |0| |n| n | x)
+f bits(a: i32, b: i32) = match a | b { 6 => "six", 7 => "seven", _ => "other" }
+print(bits(6, 1))

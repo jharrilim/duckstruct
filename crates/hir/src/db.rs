@@ -239,7 +239,7 @@ struct CasePattern {
   steps: Vec<CaseStep>,
   min_len: Option<usize>,
   exact_len: bool,
-  literal: Option<DatabaseIdx>,
+  literals: Vec<DatabaseIdx>,
 }
 
 /// One level of what's around the expression being lowered, for `break`.
@@ -854,7 +854,7 @@ impl Database {
         });
         let def = def.as_let_else();
         let pattern = self.lower_case_pattern(
-          def.literal(),
+          def.literals(),
           def.ty().map(Some),
           def.destructure(),
           def.binding(),
@@ -1308,8 +1308,8 @@ impl Database {
           steps,
           span: lit.span(),
         });
-        let value = self.lower_expr(lit.expr());
-        out.push(CaseStep::Equals { read, value });
+        let values = lit.values().map(|v| self.lower_expr(Some(v))).collect();
+        out.push(CaseStep::Equals { read, values });
       }
       // The part is bound to a hidden name, tested, then taken apart as that type.
       ast::Pat::Typed(typed) => {
@@ -1699,7 +1699,7 @@ impl Database {
             .cases()
             .map(|case| {
               let pattern = self.lower_case_pattern(
-                case.literal(),
+                case.literals(),
                 Some(case.ty()),
                 case.destructure(),
                 case.binding(),
@@ -1848,13 +1848,16 @@ impl Database {
   /// apart (`number n`, `Option::Some { value }`). `_` and a literal have no type to test.
   fn lower_case_pattern(
     &mut self,
-    literal: Option<ast::Expr>,
+    literals: Vec<ast::Expr>,
     written_ty: Option<Option<ast::ty::TypeExpr>>,
     destructure: Option<ast::Pat>,
     binding: Option<syntax::SyntaxToken>,
     span: TextRange,
   ) -> CasePattern {
-    let literal = literal.map(|l| self.lower_expr(Some(l)));
+    let literals: Vec<_> = literals
+      .into_iter()
+      .map(|l| self.lower_expr(Some(l)))
+      .collect();
     // An array pattern alone (`[first, ...rest]`) matches only an array.
     let array_only = matches!(
       (&written_ty, &destructure),
@@ -1876,7 +1879,7 @@ impl Database {
       })
     } else {
       written_ty.map(TypeExpr::lower).filter(|ty| {
-        literal.is_none()
+        literals.is_empty()
           && !matches!(ty, TypeExpr::Named { path, .. } if path.len() == 1 && path[0] == "_")
       })
     };
@@ -1917,7 +1920,7 @@ impl Database {
       steps,
       min_len,
       exact_len,
-      literal,
+      literals,
     }
   }
 
@@ -1933,7 +1936,7 @@ impl Database {
       steps: pattern.steps,
       min_len: pattern.min_len,
       exact_len: pattern.exact_len,
-      literal: pattern.literal,
+      literals: pattern.literals,
       guard,
       body,
       span,
@@ -2125,7 +2128,7 @@ impl Database {
       ast::Stmt::LetElse(ast) => {
         let subject = self.lower_expr(ast.value());
         let pattern = self.lower_case_pattern(
-          ast.literal(),
+          ast.literals(),
           ast.ty().map(Some),
           ast.destructure(),
           ast.binding(),
@@ -2142,7 +2145,7 @@ impl Database {
           steps: Vec::new(),
           min_len: None,
           exact_len: false,
-          literal: None,
+          literals: Vec::new(),
         };
         let cases = vec![
           Self::match_case(pattern, None, body, ast.pattern_span()),

@@ -229,12 +229,30 @@ print(reply("help"))
 print(reply("say hello"))
 ```
 
+With `|` between them, a case matches any of its values, as it does any of its types. In a
+pattern, a `|` is never the [bitwise or](../syntax/#bitwise-operators) of two integers:
+
+```duckstruct
+f days(month: number) = match month {
+  4 | 6 | 9 | 11 => 30,
+  2 => 28,
+  _ => 31,
+}
+
+print(days(9))   // 30
+print(days(12))  // 31
+```
+
+Values go with values and types with types, so `0 | string` is an error: write a case for
+each. For several types with one pattern, write the pattern once, after them all:
+`Shape::Circle | Shape::Square { size } => size`.
+
 Literal cases never cover a whole type (there's always another number or string), so a
 `match` with them still needs a case for the type, or `_`; `true` and `false` together
 do cover `boolean`. A case with a guard doesn't cover anything either.
 
 Literal values can also go inside a pattern, where the part of the value there must
-equal them. Like a guard, they make the case match only some values of its type:
+equal them (or one of them: `Shape { kind: "circle" | "disc", size }`). Like a guard, they make the case match only some values of its type:
 
 ```duckstruct
 struct Shape { kind: string, size: number }

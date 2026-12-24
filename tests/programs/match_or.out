@@ -1,0 +1,65 @@
+0: other
+1: one or three
+2: two, minus four or a thousand
+3: one or three
+4: other
+-4: two, minus four or a thousand
+13: other
+14: over thirteen
+1000: two, minus four or a thousand
+0
+0
+0
+1
+1
+1
+2
+2
+2
+false
+false
+true
+half
+whole
+half
+whole
+neither
+a boolean
+1
+255
+0
+7
+on none
+on off
+off off
+none none
+one
+one
+one
+two
+two
+three
+number 3
+no
+small
+small
+of 2
+three, 3
+hexagon, of five or six
+octagon
+both
+both
+first, c
+second
+neither
+ends
+starts, 2 more
+starts, 0 more
+neither
+4
+four
+a boolean
+a few
+not a few
+7
+seven

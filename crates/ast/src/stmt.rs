@@ -941,14 +941,9 @@ impl LetElse {
       .find(|t| t.kind() == SyntaxKind::Identifier)
   }
 
-  /// A literal pattern's value (`let 0 = n else { ... }`).
-  pub fn literal(&self) -> Option<Expr> {
-    self
-      .0
-      .children()
-      .find(|n| n.kind() == SyntaxKind::MatchLiteral)?
-      .children()
-      .find_map(Expr::cast)
+  /// A literal pattern's values (`let 0 | 1 = n else { ... }`); none for any other.
+  pub fn literals(&self) -> Vec<Expr> {
+    crate::expr::literal_values(&self.0)
   }
 
   /// A type annotation (`let x: number = ...`), which a `let ... else` can't have.

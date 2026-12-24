@@ -261,6 +261,18 @@ fn matches() {
 }
 
 #[test]
+fn patterns_of_several_values() {
+  check(
+    "match v {\n  1|2 | 3 => 1,\n  [\"a\"|\"b\", x] => 2,\n}",
+    "match v {\n  1 | 2 | 3 => 1,\n  [\"a\" | \"b\", x] => 2,\n}\n",
+  );
+  check_narrow(
+    "match v {\n  \"the first\" | \"the second\" | \"the third\" => 1,\n}",
+    "match v {\n  \"the first\"\n    | \"the second\"\n    | \"the third\" => 1,\n}\n",
+  );
+}
+
+#[test]
 fn guards() {
   check(
     "f g(x) {\n  let Option::Some{value}=x else{ 0 }\n  guard value>0 else{ 1 }\n  value\n}",

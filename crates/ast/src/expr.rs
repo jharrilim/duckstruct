@@ -241,6 +241,15 @@ impl MatchExpr {
   }
 }
 
+/// The values of the literal pattern in `node`, a `match` case or a `let ... else`.
+pub(crate) fn literal_values(node: &SyntaxNode) -> Vec<Expr> {
+  node
+    .children()
+    .find(|n| n.kind() == SyntaxKind::MatchLiteral)
+    .map(|n| n.children().filter_map(Expr::cast).collect())
+    .unwrap_or_default()
+}
+
 /// `Type name => value` in a `match`.
 #[derive(Debug, Clone)]
 pub struct MatchCase(SyntaxNode);
@@ -275,14 +284,9 @@ impl MatchCase {
       .find(|t| t.kind() == SyntaxKind::Identifier)
   }
 
-  /// A literal case's value (`0`, `"quit"`, `-1`).
-  pub fn literal(&self) -> Option<Expr> {
-    self
-      .0
-      .children()
-      .find(|n| n.kind() == SyntaxKind::MatchLiteral)?
-      .children()
-      .find_map(Expr::cast)
+  /// A literal case's values (`0`, `"quit" | "q"`), any of which matches; none for any other.
+  pub fn literals(&self) -> Vec<Expr> {
+    literal_values(&self.0)
   }
 
   /// The condition after `where`, if any.

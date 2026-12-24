@@ -220,13 +220,16 @@ impl Database {
           if let Some(t) = &case.ty {
             type_refs(t, out);
           }
-          exprs.extend(case.literal);
+          exprs.extend(&case.literals);
           exprs.extend(case.guard);
           exprs.push(case.body);
           for step in &case.steps {
             match step {
               CaseStep::Let(stmt) => self.stmt_parts(stmt, out, exprs),
-              CaseStep::Equals { read, value } => exprs.extend([*read, *value]),
+              CaseStep::Equals { read, values } => {
+                exprs.push(*read);
+                exprs.extend(values);
+              }
               CaseStep::Is { ty, .. } => type_refs(ty, out),
             }
           }

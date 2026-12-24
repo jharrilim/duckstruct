@@ -26,11 +26,11 @@ pub(super) struct PatNode {
   fields: Vec<(String, PatNode)>,
 }
 
-/// A test in a pattern: one of these types, or equal to a literal value.
+/// A test in a pattern: one of these types, or equal to one of some literal values.
 #[derive(Debug, Clone)]
 pub(super) enum PartTest {
   Types(Vec<TypeTest>),
-  Literal(Ty),
+  Literals(Vec<Ty>),
 }
 
 impl PatNode {
@@ -252,8 +252,8 @@ impl TyCheck {
           (passes, vec![atom.clone()])
         }
       }
-      Some(PartTest::Literal(lit)) => {
-        let (passes, fails) = Self::split_by_literal(&atom.ty, lit);
+      Some(PartTest::Literals(literals)) => {
+        let (passes, fails) = Self::split_by_literals(&atom.ty, literals);
         (rebuild(passes), rebuild(fails))
       }
     }
