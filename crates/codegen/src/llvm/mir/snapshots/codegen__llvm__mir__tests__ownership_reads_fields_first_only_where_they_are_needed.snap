@@ -11,10 +11,7 @@ bb2:
   v3: i32 = num 0
   v4: bool = cmp.eq v2 v3
   v7: array#0 = field v0.0
-  dup v7
   v9: array#0 = field v0.1
-  dup v9
-  drop v0
   branch v4 bb4 bb5
 bb3(v15: object#0):
   ret v15
@@ -40,8 +37,8 @@ bb0:
   v3: object#0 = object#0 { v0, v0 }
   v4: object#0 = call f_step__o6e71d6dee3bi32(v3, v1, v2)
   v5: array#0 = field v4.0
-  dup v5
-  drop v4
+  v9: array#0 = field v4.1
+  drop v9
   v6: int = len v5
   drop v5
   v7: i32 = convert v6

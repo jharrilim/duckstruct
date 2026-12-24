@@ -116,7 +116,8 @@ Every expression produces an **owned** reference (+1) that its consumer must use
   a last use inside the body (it repeats), so they're `dup`ed there and dropped after the
   loop if this was their last use. The accumulator is moved into each iteration and the
   body's result is moved back into the slot.
-- **Globals** are owned by the program and never dropped; reading one `dup`s it.
+- **Globals** are owned by the program and never dropped. One that's only set once is *lent* to whatever
+  reads it, so it isn't counted; one that's set again (a test's `with let`) is `dup`ed.
 
 How each operation treats its operands:
 
@@ -254,6 +255,20 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
    What a function owns itself isn't covered: in `let b = all[i]`, with `all` made in the same function,
    `b` is counted, as `all` might be updated or dropped while `b` is still read. Nor is a parameter that
    something's taken out of to be kept: it's still owned, and all that's read out of it counted.
+
+   So is a top-level value that's only set once, as the program has it from then on: `names[i]` counts what it
+   gives, if that's kept, and not `names`. That holds even where something's taken out of it to be
+   consumed, as owning it wouldn't leave that with only one reference.
+
+   **What's taken from what's dropped.** `Counting { seed: next, counts: c.counts.set(key, n) }` reads both of
+   `c`'s fields, and is done with it. `counts` was `dup`ed, as `c` holds it too, and dropping `c`
+   took that back, each time round a loop. Where the `dup`s are just before the `drop`, the fields are taken
+   from the object instead, with neither, and only the ones that weren't read are dropped
+   (`take_fields`, in `fields.rs`). It's only done just before: an update in between would find a field held
+   once while the object still has it, and change it for both.
+
+   Those two took `map_text` from 0.91x to 0.85x of what it was, after what [map-speed.md](map-speed.md) did for
+   the last bytes of its keys, and left 122 optimized programs 5% smaller.
 
    | | Before | Now | Rust |
    |---|--:|--:|--:|

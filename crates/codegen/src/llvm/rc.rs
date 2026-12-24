@@ -75,7 +75,7 @@ impl LlvmGenerator<'_> {
   }
 
   /// The counted parts of an object (fields) or function value (captures), by position.
-  fn counted_parts(&self, kind: Kind) -> Vec<(u32, Kind)> {
+  pub(crate) fn counted_parts(&self, kind: Kind) -> Vec<(u32, Kind)> {
     let parts: Vec<Kind> = match kind {
       Kind::Object(id) => self.shape(id).fields.iter().map(|(_, k)| *k).collect(),
       Kind::Func(id) => self

@@ -1,0 +1,62 @@
+// What something else holds isn't counted to be read, and is still never changed: top-level values, and the
+// fields of a struct that's done with.
+
+struct Input { one: number }
+
+// Numbers that aren't known while compiling.
+let one = Input::decode("{\"one\": 1}")?.one as i32
+
+struct Both { a: [string], b: [string], n: i32 }
+struct Made { a: [i32], b: [i32], c: Map<string, i32> }
+
+f made(name: string, n: i32): [string] = for i in 0..n { "${name}${i}" }
+let names = made("n", 5 * one)
+let both = Both { a: made("a", 3 * one), b: made("b", 2 * one), n: one }
+let counts = for x in names |[:]| |m, i| m.set(x, i)
+let greet = f(x: string) = "${names[one]} ${x}"
+
+// Read, kept and changed: the top level's own are as they were.
+f lengths(xs: [string]): i32 = for x in xs |0| |acc| acc + (x.length() as i32)
+f pick(i: i32): string = names[i]
+f longer(i: i32): string = names[i] + "!"
+f more(x: string): [string] = names.push(x)
+f changed(i: i32): [string] = names.set(i, "changed")
+f from_both(i: i32): [string] = both.a.push(both.b[i])
+f counted(x: string): Map<string, i32> = counts.set(x, counts.get_or(x, 10) + 1)
+f best(i: i32): [string] = { let xs = if i % 2 == 0 { names } else { both.a }; if i > 2 { xs } else { xs.push("best") } }
+for i in 0..4 {
+  print((lengths(names), pick(i), longer(i), greet(pick(i))))
+  print((more(pick(i)), changed(i)))
+  print((from_both(i % 2), best(i)))
+  print((counted("n${i}"), counted("other")))
+}
+print((names, both, counts))
+
+// A top-level value held on to past the loop that reads it.
+let kept = for i in 0..(6 * one) |[""]| |acc| acc.push(names[i % 5]).push(acc[i] + both.b[i % 2])
+print(kept)
+
+// Fields taken out of a struct that's dropped, the same array in two of them, and what's not read.
+f grow(m: Made, i: i32): Made = Made { a: m.a.push(i), b: m.b.push(-i), c: m.c.set("k${i % 3}", i) }
+f only_a(m: Made, i: i32): Made = Made { a: m.a.push(i), b: [i], c: [:] }
+f twice(m: Made, i: i32): Made = Made { a: m.a.push(i), b: m.a, c: m.c }
+f swapped(m: Made): Made = Made { a: m.b, b: m.a, c: m.c }
+let xs = [one, 2 * one]
+let same = Made { a: xs, b: xs, c: ["k0": one] }
+print(for i in 0..(5 * one) |same| |m| grow(m, i))
+print(for i in 0..(3 * one) |same| |m| only_a(m, i))
+print(for i in 0..(3 * one) |same| |m| twice(m, i))
+print(for i in 0..(3 * one) |same| |m| swapped(grow(m, i)))
+print((same, xs))
+
+// A struct in a struct.
+struct Outer { inner: Made, name: string }
+f deep(o: Outer, i: i32): Outer = Outer { inner: grow(o.inner, i), name: o.name + "." }
+f out_of(o: Outer): [i32] = o.inner.a.push(o.inner.b.length() as i32)
+let o = for i in 0..(4 * one) |Outer { inner: same, name: "o" }| |o| deep(o, i)
+print((o, out_of(o), out_of(deep(o, 9))))
+
+// Text of each length as keys: the last few bytes are read another way than the rest.
+let texts = for i in 0..(40 * one) |[""]| |acc| acc.push(acc[i] + "${i % 10}")
+let by_text = for t in texts |[:]| |m, i| m.set(t, i).set(t + "x", -i)
+print((by_text.length(), for t in texts |0| |acc, i| acc + (if by_text.get_or(t, -100) == (i as i32) && by_text.get_or(t + "x", 100) == -(i as i32) { 1 } else { 0 })))

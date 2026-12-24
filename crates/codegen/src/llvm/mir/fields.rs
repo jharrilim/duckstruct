@@ -14,11 +14,15 @@
 //!
 //! Run just before `dup`s and `drop`s are put in. Only objects that something read out of is
 //! consumed (which an update in place is) are changed: for others there's nothing to gain.
+//!
+//! Once those are in, an object is often dropped as soon as its fields have been read, each `dup`ed as the
+//! object holds it too. Then the fields are taken from it instead (`take_fields`): a `dup` and the `drop` are
+//! left out for each, and only the fields that weren't read are dropped.
 
 use std::collections::{HashMap, HashSet};
 
 use super::{merge::rename, ownership::consumed_by, ownership::Borrowed};
-use super::{Function, Inst, Kind, Op, Var};
+use super::{Function, Inst, Kind, Op, Var, VarInfo};
 
 pub(super) fn read_fields_first(func: &mut Function, borrowed: &Borrowed) {
   let reads = Reads::of(func);
@@ -76,6 +80,82 @@ pub(super) fn read_fields_first(func: &mut Function, borrowed: &Borrowed) {
     }
   }
   plan.carry_out(func);
+}
+
+/// Has the fields that are `dup`ed just before the object they're in is dropped taken from it, with neither.
+/// `counted_parts` gives an object's counted fields: which they are, and their kinds.
+///
+/// Just before, so that nothing in between can find that a field is held once while the object
+/// still has it, and change it in place.
+pub(super) fn take_fields(func: &mut Function, counted_parts: impl Fn(Kind) -> Vec<(u32, Kind)>) {
+  for b in 0..func.blocks.len() {
+    let mut at = 0;
+    while at < func.blocks[b].insts.len() {
+      let dropped = match func.blocks[b].insts[at].op {
+        Op::Drop(v) if matches!(func.kind(v), Kind::Object(_)) => v,
+        _ => {
+          at += 1;
+          continue;
+        }
+      };
+      let insts = &func.blocks[b].insts;
+      let only_reads = |i: &&Inst| {
+        matches!(
+          i.op,
+          Op::Field(..) | Op::Dup(_) | Op::Number(_) | Op::Int(_) | Op::Bool(_)
+        )
+      };
+      let start = at - insts[..at].iter().rev().take_while(only_reads).count();
+      // Which field each variable read out of it there is, and each field's `dup`: one, as the object holds it once.
+      let mut fields: HashMap<Var, usize> = HashMap::new();
+      let mut taken: Vec<(usize, usize)> = Vec::new();
+      for (n, i) in insts[start..at].iter().enumerate() {
+        match (&i.op, i.dest) {
+          (Op::Field(from, index), Some(dest)) if *from == dropped => {
+            fields.insert(dest, *index);
+          }
+          (Op::Dup(v), _) => match fields.get(v) {
+            Some(index) if !taken.iter().any(|(there, _)| there == index) => {
+              taken.push((*index, start + n));
+            }
+            _ => {}
+          },
+          _ => {}
+        }
+      }
+      if taken.is_empty() {
+        at += 1;
+        continue;
+      }
+      let mut rest: Vec<Inst> = Vec::new();
+      for (index, kind) in counted_parts(func.kind(dropped)) {
+        let index = index as usize;
+        if taken.iter().any(|(there, _)| *there == index) {
+          continue;
+        }
+        let field = Var(func.vars.len() as u32);
+        func.vars.push(VarInfo { kind, name: None });
+        rest.push(Inst {
+          dest: Some(field),
+          op: Op::Field(dropped, index),
+          at: None,
+        });
+        rest.push(Inst {
+          dest: None,
+          op: Op::Drop(field),
+          at: None,
+        });
+      }
+      let next = at + rest.len() - taken.len();
+      let insts = &mut func.blocks[b].insts;
+      insts.splice(at..=at, rest);
+      // (In order, so from the last.)
+      for (_, dup) in taken.iter().rev() {
+        insts.remove(*dup);
+      }
+      at = next;
+    }
+  }
 }
 
 /// A place in a function: a block, and the instruction in it that comes next (or how many
