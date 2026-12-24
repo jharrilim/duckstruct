@@ -1,6 +1,6 @@
 # What integers can be, and what that's good for
 
-Status: `ranges` and recursion that adds up are built. Checks ahead of loops aren't:
+Status: `ranges`, recursion that adds up, and passing a loop's total to its calls are built. Checks ahead of loops aren't:
 [cheaper-checks.md](cheaper-checks.md) has their design.
 
 A Duckstruct program stops at an integer overflow, where a released Rust one goes on with the
@@ -88,6 +88,51 @@ Best of 7 runs, taking turns:
 
 Only sums are done. A product would need everything to be at least 1, as a 0 makes a product that
 overflowed on the way fit after all.
+
+## A loop's total, passed to the calls it adds up
+
+`recursion.rs` is for a last call. In `nqueens` the calls are in a loop, `count + place(...)` for each
+free square, and its count had to be kept across every one of them. Rust's 10% lead there was that, the check
+after each addition, and the register our frame pointers take: one more value than there were registers for.
+
+What can be done instead is to give the call the count so far, and have it give back that with its own
+added (`mir/totals.rs`). Then there's nothing to keep, or to add and check after it, only where a
+solution is found. Whether it still stops just when it did takes more than for a last call:
+
+- **Nothing added is below 0**, as before, and **the additions are all at one place**.
+- **Nothing that's added is thrown away.** A call that adds up 100 and then gives 0 is fine by itself, but
+  would be too much on top of 100 from its caller. So after an addition no total from before it may be read,
+  and none may start again.
+- **Nothing else in the function acts, or stops the program**, as the overflow is found during a call and
+  not after it. Here `ranges.rs` was needed again: `~free + 1` can't overflow where `free` isn't 0.
+
+One difference can be told. If a total is sure to be too much, and a call after that would never have
+ended, the program now says that it overflows. A backtrace also shows the calls it was in when the total
+became too much, where it used to be back in an earlier one.
+
+Best of 13 runs, taking turns:
+
+| `nqueens`, 14 | |
+|---|--:|
+| Before | 268 ms |
+| Now | 233 ms |
+| Rust | 244 ms |
+| Rust, checked | 260 ms |
+
+It's only for calls in a loop. `fib` written that way took 312 ms, and 278 as it is. No program in
+`tests/programs` had one but those written for it: folders, trees with a list of branches, and searches
+are what do.
+
+### What's left in `nqueens`
+
+A third of its calls find that there's nowhere to go. They save six registers first, and so do Rust's.
+Two more changes together got it to 223 ms:
+
+- asking whether there's anything to do before the call and not in it, and
+- `free & (free - 1)` to take a bit out, in place of `free ^ bit`, as `bit` then isn't kept across the call.
+
+Once the total was passed, neither was any good without the other: 242 ms with only the first, and 233 with
+only the second. The first makes programs larger, and gave `binary_trees` nothing when tried in C, so they aren't done.
 
 ## How ranges are found
 

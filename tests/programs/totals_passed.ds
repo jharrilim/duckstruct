@@ -1,0 +1,52 @@
+// Loops that add up what calls of their own function give: natively, the total is passed to the call.
+struct Input { one: number }
+let input = Input::decode("{\"one\": 1}")?
+let one = input.one as i32
+
+struct Folder { size: i32, inside: [Folder] }
+
+f size(of: Folder): i32 = for inner in of.inside |of.size| |all| all + size(inner)
+f folders(of: Folder): i32 = for inner in of.inside |1| |all| all + folders(inner)
+
+f nested(depth: i32): Folder =
+  Folder { size: depth, inside: if depth == 0 { [] } else { [nested(depth - 1), nested(depth - 1), nested(0)] } }
+
+print(size(nested(one * 6)))
+print(folders(nested(one * 6)))
+
+// Ways to climb n steps, 1 to 3 at a time.
+f ways(n: i32): i64 = if n < 2 { 1 } else { for i in 1..=(if n < 3 { n } else { 3 }) |0i64| |all| all + ways(n - i) }
+print(for n in 0..one * 12 { ways(n) })
+
+// A total that's thrown away isn't too much for being added to another: each of these fits.
+f dropped(n: i32): i8 = if n == 0 {
+  100i8
+} else {
+  let all = for i in 0..n |0i8| |a| a + dropped(if n == 1 { 0 } else { 1 })
+  if n == 1 { 20i8 } else { all }
+}
+f reset(n: i32): i8 = if n == 0 { 70i8 } else { for i in 0..n * 2 |50i8| |a| if i % 2 == 1 { 50i8 } else { a + reset(n - 1) } }
+f kept(n: i32): i8 = if n == 0 {
+  70i8
+} else {
+  for i in 0..3 |30i8| |a| {
+    let r = kept(n - 1)
+    if i > 0 { a } else { if n > 1 { a } else { a + r } }
+  }
+}
+print(dropped(one * 3))
+print(reset(one * 4))
+print(kept(one * 5))
+
+// Nor is one that comes back down: 100 + (100 - 100) fits.
+f swing(n: i32): i8 = if n <= 0 {
+  if n == 0 { 100i8 } else { -100i8 }
+} else {
+  for i in 0..2 |0i8| |a| a + swing(if n == 1 { 0 - i } else { i })
+}
+print(swing(one * 2))
+
+// What's printed on the way is still printed once, in order.
+f says(n: i32): i32 = if n == 0 { 1 } else { for i in 0..n |0| |a| { print("${n} ${i}")
+  a + says(i) } }
+print(says(one * 3))

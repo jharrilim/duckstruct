@@ -372,6 +372,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       program = mir::lower_program(self)?;
     }
     if self.opt_level != crate::OptLevel::None {
+      // (Not with variables described: a total would show as more than it is.)
+      if !self.debug_variables() {
+        mir::pass_totals(&mut program);
+      }
       mir::loop_recursion(&mut program);
       mir::merge_loops(&mut program, self.debug_variables());
       mir::stream_splits(&mut program, self.debug_variables());

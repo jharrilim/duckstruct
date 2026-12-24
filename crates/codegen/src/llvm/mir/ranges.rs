@@ -439,6 +439,14 @@ impl<'f> Ranges<'f> {
           _ => Value::any(kind),
         }
       }
+      // `~x`, which is as far from one end as `x` is from the other.
+      Op::Arith(ArithOp::Xor, a, b) if self.is_all_ones(kind, *b) => {
+        match (self.at(block, *a), Range::of_kind(kind)) {
+          (Value::Never, _) => Value::Never,
+          (Value::Int(x), Some(all)) => int(all.lo + all.hi - x.hi, all.lo + all.hi - x.lo),
+          _ => Value::any(kind),
+        }
+      }
       Op::IntAdd(a, b) | Op::IntSub(a, b) | Op::Arith(_, a, b) => {
         let (x, y) = (self.at(block, *a), self.at(block, *b));
         let (Value::Int(x), Value::Int(y), Some(all)) = (&x, &y, Range::of_kind(kind)) else {
@@ -463,6 +471,47 @@ impl<'f> Ranges<'f> {
         }
       }
       _ => Value::any(kind),
+    }
+  }
+
+  /// Whether every bit of `v` is 1.
+  fn is_all_ones(&self, kind: Kind, v: Var) -> bool {
+    let most = Range::of_kind(kind)
+      .filter(|all| all.lo == 0)
+      .map(|all| all.hi);
+    match self.ops.get(&v) {
+      Some(Op::NumConst(Num::Int(n))) => *n == -1 || Some(*n) == most,
+      _ => false,
+    }
+  }
+
+  /// Whether block `from` can go this `way`, as far as is known.
+  pub(crate) fn may_go(&self, from: usize, way: usize) -> bool {
+    let Some((op, holds)) = self.condition(from, way) else {
+      return true;
+    };
+    match op {
+      Op::ArithOk(op @ (ArithOp::Add | ArithOp::Sub | ArithOp::Mul), a, b) if !holds => {
+        let all = Range::of_kind(self.func.kind(*a));
+        match (self.range_at(from, *a), self.range_at(from, *b), all) {
+          (Some(x), Some(y), Some(all)) => !arithmetic(*op, x, y, all).within(all),
+          _ => true,
+        }
+      }
+      Op::Compare(op, a, b) => {
+        let (Some(x), Some(y)) = (self.range_at(from, *a), self.range_at(from, *b)) else {
+          return true;
+        };
+        match if holds { *op } else { opposite(*op) } {
+          CmpOp::Eq => x.meet(y).is_some(),
+          CmpOp::Ne => !(x.lo == x.hi && x == y),
+          CmpOp::Lt => x.lo < y.hi,
+          CmpOp::Le => x.lo <= y.hi,
+          CmpOp::Gt => x.hi > y.lo,
+          CmpOp::Ge => x.hi >= y.lo,
+        }
+      }
+      _ => true,
     }
   }
 

@@ -100,7 +100,7 @@ fn find(func: &Function) -> Option<Found> {
 }
 
 /// Whether two blocks that stop the program do so with the same message, at the same place.
-fn says_the_same(a: &Block, b: &Block) -> bool {
+pub(super) fn says_the_same(a: &Block, b: &Block) -> bool {
   let said = |b: &Block| match (&b.insts[..], &b.term) {
     ([message], Terminator::Fail(_, at)) => Some((message.op.clone(), *at)),
     _ => None,
@@ -207,7 +207,7 @@ fn site(
 /// Whether `v` is only given a value after the instruction `inst` of `block`, or might be. What
 /// the call's result is added to was worked out before it if it's in a block that dominates
 /// its, and it does if it isn't in one that's only come to from it.
-fn after(
+pub(super) fn after(
   func: &Function,
   defined: &HashMap<Var, (usize, usize)>,
   v: Var,
@@ -237,7 +237,7 @@ fn after(
 /// `func`'s values, whatever it's called with, where what a call of itself gives is what it can
 /// be given what those pass: `fib(n - 1)` is only come to with `n` at least 2, and `fib` of
 /// anything from 0 is from 0.
-fn when_called(func: &Function) -> Option<Ranges<'_>> {
+pub(super) fn when_called(func: &Function) -> Option<Ranges<'_>> {
   let any: Vec<Value> = func
     .params
     .iter()

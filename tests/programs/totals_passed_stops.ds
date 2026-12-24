@@ -1,0 +1,15 @@
+// A total that's too much after a call isn't found to be during it, where the call prints.
+struct Input { one: number }
+let input = Input::decode("{\"one\": 1}")?
+let one = input.one as i32
+
+f count(n: i32): i8 = if n == 0 {
+  30
+} else {
+  for i in 0..3 |0i8| |a| {
+    print("${n} ${i}")
+    a + count(n - 1)
+  }
+}
+
+print(count(one * 2))
