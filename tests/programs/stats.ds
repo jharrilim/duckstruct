@@ -1,7 +1,7 @@
 // The stats module: each function on runtime values, then the edge cases.
 use stats
 struct In { xs: [f64], ys: [i32], e: [f64], big: [i64], one: [f64] }
-let i = match In::decode("{\"xs\": [3, 0.5, -1, 2, 2], \"ys\": [5, 1, 3, 3, 9], \"e\": [], \"big\": [9007199254740993, 1, 2], \"one\": [4]}") { Result::Ok { value } => value, Result::Err { error } => In { xs: [], ys: [], e: [], big: [], one: [] } }
+let i = match In::decode("{\"xs\": [3, 0.5, -1, 2, 2], \"ys\": [5, 1, 3, 3, 9], \"e\": [], \"big\": [0, 1, 2], \"one\": [4]}") { Result::Ok { value } => value, Result::Err { error } => In { xs: [], ys: [], e: [], big: [], one: [] } }
 print(stats::sum(i.xs))
 print(stats::mean(i.ys))
 print(stats::min(i.xs))
@@ -29,7 +29,7 @@ print(stats::rank(n))
 print(stats::zscore(n))
 print(stats::cumulative_sum(n))
 print(stats::histogram(n, 2))
-print(stats::sum(i.big))
+print(stats::sum([i.big[0] + 9007199254740993i64, i.big[1], i.big[2]]))
 print(stats::sample_variance(i.one))
 print(stats::population_variance(i.one))
 print(stats::mode([1, 2, 2, 1, 3]))

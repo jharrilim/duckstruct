@@ -1,0 +1,63 @@
+// A `Json`'s numbers are `f64`s, which hold every whole number only below 2^53. A larger one is
+// an error to read as an `i64` or a `u64`, not another number close to it. Both are written as
+// they are, except by way of a `Json`.
+use json
+use json::{ stringify, Json }
+
+struct Signed { n: i64 }
+struct Unsigned { n: u64 }
+struct Small { n: i32 }
+struct Float { n: f64 }
+
+f told(r) = match r { Result::Ok { value } => "${value.n}", Result::Err { error } => error.message() }
+
+for text in [
+  "9007199254740991", "9007199254740992", "9007199254740993", "9223372036854775807", "9223372036854775808",
+  "-9007199254740991", "-9007199254740992", "-9223372036854775808", "18446744073709551615", "18446744073709551616",
+  "1e3", "-1", "1.5", "9007199254740993.0", "1e400", "-1e400",
+] {
+  let json = "{\"n\":" + text + "}"
+  print(text)
+  print("  i64: " + told(Signed::decode(json)))
+  print("  u64: " + told(Unsigned::decode(json)))
+  print("  i32: " + told(Small::decode(json)))
+  print("  f64: " + told(Float::decode(json)))
+}
+
+// Deeper, and in a union, where the next member may fit.
+struct Id { id: i64 | string, seen: [i64], by: Map<string, u64> }
+f read(text: string) = match Id::decode(text) {
+  Result::Ok { value } => Id::encode(value),
+  Result::Err { error } => error.message(),
+}
+print(read("{\"id\": 5, \"seen\": [1, 2], \"by\": {\"a\": 3}}"))
+print(read("{\"id\": \"9007199254740993\", \"seen\": [], \"by\": {}}"))
+print(read("{\"id\": 9007199254740993, \"seen\": [], \"by\": {}}"))
+print(read("{\"id\": 5, \"seen\": [1, 9007199254740993], \"by\": {}}"))
+print(read("{\"id\": 5, \"seen\": [], \"by\": {\"a\": 9007199254740993}}"))
+
+enum Event { Made { id: u64, at: { z: i64, a: i64 } }, Gone }
+struct All {
+  most: i64, least: i64, list: [i64], pair: (u64, string), maybe: Option<i64>, none: Option<i64>,
+  by: Map<string, u64>, set: Set<i64>, either: i64 | string, events: [Event], float: f64, single: f32, nan: f64, json: Json,
+}
+let wide: [i64] = [9007199254740993, 1]
+let all = All {
+  most: 9223372036854775807, least: -9223372036854775807 - 1, list: [9007199254740993, -9007199254740993],
+  pair: (18446744073709551615, "a \"b\"\n"), maybe: Option::Some { value: 9007199254740993 }, none: Option::None,
+  by: ["a \"key\"": 18446744073709551615, "b": 0], set: wide.to_set(), either: 9007199254740993,
+  events: [Event::Made { id: 9007199254740993, at: { z: 9007199254740993, a: 1 } }, Event::Gone],
+  float: 0.1, single: 0.5, nan: 0.0 / 0.0, json: Json::Array { items: [Json::Null, Json::Number { value: 1.5 }] },
+}
+print(All::encode(all))
+struct Nothing {}
+struct Few { none: [i64], nothing: Nothing, by: Map<string, i64> }
+print(Few::encode(Few { none: [], nothing: Nothing {}, by: [:] }))
+
+// The same text as `json::encode`'s, and by way of a `Json` where that holds it.
+let small = Signed { n: 9007199254740991 }
+print(Signed::encode(small) == json::encode(small))
+print(Signed::encode(small) == stringify(Signed::to_json(small)))
+let large = Signed { n: 9007199254740993 }
+print(Signed::encode(large) == json::encode(large))
+print(stringify(Signed::to_json(large)))

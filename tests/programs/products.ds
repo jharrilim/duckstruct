@@ -2,8 +2,10 @@
 // multiplied in a quicker way, until one that isn't turns up. Then it's another way from there.
 struct Input { n: i32, small: i32, wide: i64, big: i64 }
 let input = Input::decode(
-  "{\"n\": 1024, \"small\": 32767, \"wide\": 4294967295, \"big\": 9223372036854775807}"
+  "{\"n\": 1024, \"small\": 32767, \"wide\": 4294967295, \"big\": 0}"
 )?
+// (JSON's numbers don't go this far.)
+let big = input.big + 9223372036854775807i64
 f with(n: i32, at: i32, x: i32): [i32] = for i in 0..n { if i == at { x } else { i % 9 } }
 f sum(xs: [i32], ys: [i32], start: i32): i32 = for i in 0..xs.length() |start| |s| s + xs[i] * ys[i]
 f less(xs: [i32], ys: [i32], start: i32): i32 = for i in 0..xs.length() |start| |s| s - ys[i] * xs[i]
@@ -33,7 +35,7 @@ print(made(over, over)[2500])
 // 64 bits each, and made 64 bits.
 f wide(n: i32, at: i32, x: i64): [i64] = for i in 0..n { if i == at { x } else { (i % 9) as i64 } }
 f total(xs: [i64], ys: [i64], start: i64): i64 = for i in 0..xs.length() |start| |s| s + xs[i] * ys[i]
-for x in [input.wide - 1i64, input.wide, input.wide + 1i64, -1i64, -input.wide - 1i64, input.big / 8i64] {
+for x in [input.wide - 1i64, input.wide, input.wide + 1i64, -1i64, -input.wide - 1i64, big / 8i64] {
   print([total(wide(2500, 7, x), wide(2500, 9, 5), 1), total(wide(2500, 9, 5), wide(2500, 2400, x), 1)])
 }
 f long(xs: [i32], ys: [i32]): i64 = for i in 0..xs.length() |0i64| |s| s + (xs[i] as i64) * (ys[i] as i64)

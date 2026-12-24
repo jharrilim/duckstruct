@@ -2,8 +2,10 @@
 // kind of integer holds.
 struct Input { n: i32, most: i32, least: i32, big: i64, small: i8, byte: u8 }
 let input = Input::decode(
-  "{\"n\": 41, \"most\": 2147483647, \"least\": -2147483648, \"big\": 9223372036854775807, \"small\": 127, \"byte\": 255}"
+  "{\"n\": 41, \"most\": 2147483647, \"least\": -2147483648, \"big\": 0, \"small\": 127, \"byte\": 255}"
 )?
+// (JSON's numbers don't go this far.)
+let big = input.big + 9223372036854775807i64
 
 f add(from: i32, to: i32, by: i32): i64 = for i in from..to |0i64| |acc| acc ^ ((i + by) as i64)
 print(add(0, input.n, 3))
@@ -45,7 +47,7 @@ print(gaps(for i in 0..input.n { i * 7 }))
 
 // Other kinds, some made from the index, which some don't fit.
 f wide(n: i32, by: i64): i64 = for i in 0..n |0i64| |acc| acc ^ (by - (i as i64) * 3i64)
-print(wide(input.n, input.big))
+print(wide(input.n, big))
 f tiny(n: i32, by: i8): i32 = for i in 0..n |0| |acc| acc ^ (((i as i8) + by) as i32)
 print(tiny(input.n, input.small - 40i8))
 f bytes(n: i32, by: u8): i32 = for i in 0..n |0| |acc| acc ^ ((by - (i as u8)) as i32)

@@ -1,0 +1,91 @@
+9007199254740991
+  i64: 9007199254740991
+  u64: 9007199254740991
+  i32: expected a whole number that fits in an i32 at n
+  f64: 9007199254740991
+9007199254740992
+  i64: expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at n
+  u64: expected a whole number below 2^53 (a larger one may not be exact) at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: 9007199254740992
+9007199254740993
+  i64: expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at n
+  u64: expected a whole number below 2^53 (a larger one may not be exact) at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: 9007199254740992
+9223372036854775807
+  i64: expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at n
+  u64: expected a whole number below 2^53 (a larger one may not be exact) at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: 9223372036854776000
+9223372036854775808
+  i64: expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at n
+  u64: expected a whole number below 2^53 (a larger one may not be exact) at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: 9223372036854776000
+-9007199254740991
+  i64: -9007199254740991
+  u64: expected a whole number that fits in a u64 at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: -9007199254740991
+-9007199254740992
+  i64: expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at n
+  u64: expected a whole number that fits in a u64 at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: -9007199254740992
+-9223372036854775808
+  i64: expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at n
+  u64: expected a whole number that fits in a u64 at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: -9223372036854776000
+18446744073709551615
+  i64: expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at n
+  u64: expected a whole number below 2^53 (a larger one may not be exact) at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: 18446744073709552000
+18446744073709551616
+  i64: expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at n
+  u64: expected a whole number below 2^53 (a larger one may not be exact) at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: 18446744073709552000
+1e3
+  i64: 1000
+  u64: 1000
+  i32: 1000
+  f64: 1000
+-1
+  i64: -1
+  u64: expected a whole number that fits in a u64 at n
+  i32: -1
+  f64: -1
+1.5
+  i64: expected a whole number that fits in an i64 at n
+  u64: expected a whole number that fits in a u64 at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: 1.5
+9007199254740993.0
+  i64: expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at n
+  u64: expected a whole number below 2^53 (a larger one may not be exact) at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: 9007199254740992
+1e400
+  i64: expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at n
+  u64: expected a whole number below 2^53 (a larger one may not be exact) at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: Infinity
+-1e400
+  i64: expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at n
+  u64: expected a whole number that fits in a u64 at n
+  i32: expected a whole number that fits in an i32 at n
+  f64: -Infinity
+{"id":5,"seen":[1,2],"by":{"a":3}}
+{"id":"9007199254740993","seen":[],"by":{}}
+expected `i64 | string` at id
+expected a whole number between -2^53 and 2^53 (a larger one may not be exact) at seen[1]
+expected a whole number below 2^53 (a larger one may not be exact) at by.a
+{"most":9223372036854775807,"least":-9223372036854775808,"list":[9007199254740993,-9007199254740993],"pair":[18446744073709551615,"a \"b\"\n"],"maybe":9007199254740993,"none":null,"by":{"a \"key\"":18446744073709551615,"b":0},"set":[9007199254740993,1],"either":9007199254740993,"events":[{"type":"Made","id":9007199254740993,"at":{"z":9007199254740993,"a":1}},{"type":"Gone"}],"float":0.1,"single":0.5,"nan":null,"json":[null,1.5]}
+{"none":[],"nothing":{},"by":{}}
+true
+true
+true
+{"n":9007199254740992}

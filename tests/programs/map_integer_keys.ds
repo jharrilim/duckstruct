@@ -1,11 +1,12 @@
 // Integer keys, hashed as integers natively: ones an f64 can't tell apart, and each type's
 // limits.
 struct Input { n: i64, small: i32 }
-let input = match Input::decode("{\"n\": 4611686018427387904, \"small\": 5}") {
+let input = match Input::decode("{\"n\": 0, \"small\": 5}") {
   Result::Ok { value } => value,
   Result::Err { error } => Input { n: 0, small: 0 },
 }
-let n = input.n
+// (JSON's numbers don't go this far.)
+let n = input.n + 4611686018427387904
 
 // Neighbours past 2^53.
 let near = for i in 0..3000 |[:]| |m| m.set(n + i as i64, i)
