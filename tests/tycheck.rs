@@ -4525,8 +4525,8 @@ mod guards {
 
 /// A loop over an array whose elements are known is worked out an element at a time,
 /// whether the array is written in the loop or reached through a variable or parameter.
-/// What an array parameter may be given is what it's declared to hold, not what the array a
-/// call gives it is known to (`inference/held.rs`).
+/// What an array or a map may be given is what it's declared to hold, not what it's known to
+/// (`inference/held.rs`).
 mod declared_arrays {
   use super::*;
 
@@ -4616,6 +4616,132 @@ mod declared_arrays {
     assert_eq!(
       errors("f add<T>(all: [Option<T>]) = all.push(Option::Some { value: \"a\" })\nadd([Option::Some { value: 1 }])").len(),
       1
+    );
+  }
+
+  #[test]
+  fn of_a_map() {
+    let call = |body: &str| {
+      fine(&format!(
+        "f g(m: Map<string, number | string>, x: number | string, n: number) = {body}\ng([\"a\": 1], \"x\", 2)"
+      ))
+    };
+    call("m.set(\"k\", x)");
+    call("m.set(\"k\", x).set(\"l\", 1).set(\"m\", x)");
+    call("m.get_or(\"k\", x)");
+    call("m.update(\"a\", 0, f(y) = x)");
+    call("for k in 0..n |m| |acc| acc.set(\"k\", x)");
+    call("while n > 1 |m| |acc| acc.set(\"k\", x)");
+    for body in ["m.set(k, 1)", "m.has(k)", "m.get(k)", "m[k]", "m.remove(k)"] {
+      fine(&format!(
+        "f g(m: Map<number | string, number>, k: number | string) = {body}\nlet n = [1].length()\ng([\"1\": 1], n)"
+      ));
+    }
+    fine("f g(m: Map<string, [number | string]>, k: string) = m.update(k, [], f(xs) = xs.push(\"s\"))\ng([\"a\": [1]], \"a\")");
+  }
+
+  #[test]
+  fn of_a_let() {
+    let all = "let all: [number | string] = [1]\n";
+    for value in [
+      "all.push(\"q\")",
+      "all.push(\"q\").push(1).push(\"r\")",
+      "all.set(0, \"q\")",
+      "all.update(0, f(x) = \"q\")",
+      "all.slice(0, 1).push(\"q\")",
+      "for k in [\"a\", \"b\"] |all| |acc| acc.push(k)",
+    ] {
+      fine(&format!("{all}{value}"));
+      fine(&format!("f g() {{\n{all}{value}\n}}\ng()"));
+    }
+    fine(&format!("{all}let b = all\nb.push(\"q\")"));
+    fine("f g(n: number) {\nlet all: [number | string] = [1]\nfor k in 0..n |all| |acc| acc.push(\"q\")\n}\ng(2)");
+  }
+
+  #[test]
+  fn of_what_a_function_gives() {
+    let g = "f g(): [number | string] = [1]\n";
+    fine(&format!("{g}g().push(\"q\").push(2)"));
+    fine(&format!("{g}let x = g()\nx.push(\"q\")"));
+    fine("f early() = g().push(\"q\")\nf g(): [number | string] = [1]\nearly()");
+    fine("f g(): Map<string, number | string> = [\"a\": 1]\ng().set(\"b\", \"q\")");
+  }
+
+  #[test]
+  fn a_wrong_value_is_still_refused_by_maps_and_lets() {
+    let boolean = "expected `number | string`, found `boolean`";
+    for (code, refused) in [
+      ("let all: [number | string] = [1]\nall.push(true)", boolean),
+      ("f g(): [number | string] = [1]\ng().push(true)", boolean),
+      (
+        "f g(): Map<string, number | string> = [\"a\": 1]\ng().set(\"b\", true)",
+        boolean,
+      ),
+      (
+        "f g(m: Map<string, number | string>, x) = m.set(\"b\", x)\ng([\"a\": 1], true)",
+        boolean,
+      ),
+      (
+        "f g(m: Map<number | string, number>, k) = m[k]\ng([\"a\": 1], true)",
+        boolean,
+      ),
+      // By the narrower of two declared types.
+      (
+        "let all: [number | string] = [1]\nf g(xs: [number], x) = xs.push(x)\ng(all, \"q\")",
+        "expected `number`, found `string`",
+      ),
+      // What another variable is declared to hold isn't what this one is.
+      (
+        "f g(xs: [number]) {\nlet b: [number | string] = xs\nxs.push(\"q\")\n}",
+        "expected `number`, found `string`",
+      ),
+      (
+        "for x in [[1], [2]] {\nlet b: [number | string] = x\nx.push(\"q\")\n}",
+        "expected `i32`, found `string`",
+      ),
+    ] {
+      let found = errors(code);
+      assert!(
+        !found.is_empty() && found.iter().all(|e| e.ends_with(refused)),
+        "{}: {:?}",
+        code,
+        found
+      );
+    }
+  }
+
+  /// A body checked for an array declared to hold more isn't taken for one that isn't, of the
+  /// same type, whichever is first.
+  #[test]
+  fn a_call_goes_by_its_own_array() {
+    let start = "f g(xs, x) = xs.push(x)\nlet wide: [number | string] = [1]\nlet known = [1]\n";
+    fine(&format!("{start}g(wide, \"q\")"));
+    for calls in [
+      "g(wide, \"q\")\ng(known, \"q\")",
+      "g(known, \"q\")\ng(wide, \"q\")",
+    ] {
+      assert_eq!(errors(&format!("{start}{calls}")).len(), 1, "{}", calls);
+    }
+  }
+
+  #[test]
+  fn known_values_still_fold() {
+    let value = |code: &str| {
+      let root = Root::cast(parse(code).syntax()).unwrap();
+      let mut tycheck = TyCheck::new(hir::lower(root));
+      tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+      let value = tycheck.ty_db.definition("x").expect("x").value();
+      tycheck.ty_db.expr(value).ty().to_string()
+    };
+    let all = "let all: [number | string] = [1, 2]\n";
+    assert_eq!(value(&format!("{all}let x = all[1]")), value("let x = 2"));
+    assert_eq!(
+      value(&format!("{all}let x = all.push(\"q\")[2]")),
+      value("let x = \"q\"")
+    );
+    assert_eq!(
+      value(&format!("{all}let x = all.length()")),
+      value("let x = 2")
     );
   }
 }

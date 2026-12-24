@@ -66,7 +66,7 @@ pub struct TraitSignature {
 }
 
 /// What a variable refers to.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Refers {
   /// What it's defined as.
   To(TypedDatabaseIdx),
@@ -834,12 +834,14 @@ impl TyCheck {
             self.want_written(value, annotation, module_map);
           }
           let written = *value;
+          let before = self.ty_db.next_expr();
           let value = self.infer_value(scope, value, module_map);
           if let Some(span) = self.hir_db.name_span(&written) {
             self.note_name(written, span, value);
           }
           // `let name: Type = value`: the value must fit the type. The binding keeps the
-          // value's own (more precise) type, so known values still fold.
+          // value's own (more precise) type, so known values still fold. (What an array or a
+          // map may be given is still what's declared: see `held.rs`.)
           let mut value = value;
           // A channel has to say what it carries where it's made (docs/design/channels.md).
           if ty.is_none() && Self::is_open_channel(&self.ty_db.expr(&value).ty()) {
@@ -887,6 +889,9 @@ impl TyCheck {
                     format!("{} is declared `{}` here", what, declared.written()),
                   ),
               );
+            } else {
+              let is_new = u32::from(value.into_raw()) >= before;
+              value = self.declare_held(value, &declared, is_new);
             }
           }
           scope.define_let(name.clone(), value);
@@ -1536,7 +1541,7 @@ impl TyCheck {
         ),
       );
     }
-    self.note_receiver(&callee_hir, lhs);
+    self.note_receiver(scope, &callee_hir, lhs);
     let arg_hirs = args;
     let wanted = self.want_arguments(scope, &callee_hir, lhs, args, ast, module_map);
     let args = args
@@ -1947,7 +1952,8 @@ impl TyCheck {
     };
     let value = *value;
     let arg_tys: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
-    let call_key = (value, depth, format!("{:?}", arg_tys));
+    let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
+    let call_key = (value, depth, format!("{:?} {:?}", arg_tys, held));
     if let Some(ty) = self.ahead_calls.get(&call_key) {
       return ty.clone();
     }
@@ -2610,12 +2616,16 @@ impl TyCheck {
             var: var.clone(),
             ty: Ty::Generic,
           });
-          return self.ty_db.alloc(TypedExpr::FunctionCall {
+          let call = self.ty_db.alloc(TypedExpr::FunctionCall {
             args: args.clone(),
             def: *lhs,
             ret: ret_idx,
             ty,
           });
+          if let Some(declared) = block.and_then(|depth| self.returns_ahead(&function, depth)) {
+            self.held_as(call, &declared);
+          }
+          return call;
         }
         match self.referent_of(scope, *lhs) {
           // A reference that is its own definition (an imported item bound by `use`).

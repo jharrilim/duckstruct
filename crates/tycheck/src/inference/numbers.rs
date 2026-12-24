@@ -208,7 +208,8 @@ impl TyCheck {
     if !tys.iter().any(holds_exact_number) {
       return;
     }
-    if self.number_version_of(scope, call, def, tys.clone(), module_map) {
+    let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
+    if self.number_version_of(scope, call, def, tys.clone(), &held, module_map) {
       return;
     }
     // A literal settled on its own doesn't fit what the body does with it (`s.has(1)`, `s` a
@@ -224,22 +225,23 @@ impl TyCheck {
         .zip(tys)
         .map(|(own, ty)| if is_literal(&own) { own } else { ty })
         .collect();
-      self.number_version_of(scope, call, def, tys, module_map);
+      self.number_version_of(scope, call, def, tys, &held, module_map);
     }
   }
 
-  /// [`TyCheck::number_version`] for arguments of types `tys`. `false` if the body can't be
-  /// checked with them.
+  /// [`TyCheck::number_version`] for arguments of types `tys`, which may hold what `held` says
+  /// (see `held.rs`). `false` if the body can't be checked with them.
   fn number_version_of(
     &mut self,
     scope: &Scope,
     call: TypedDatabaseIdx,
     def: TypedDatabaseIdx,
     tys: Vec<Ty>,
+    held: &[Option<Ty>],
     module_map: Option<&ModuleMap<'_>>,
   ) -> bool {
     let receiver_holds = self.held.receiver.take();
-    let key = (def, format!("{:?} {:?}", tys, receiver_holds));
+    let key = (def, format!("{:?} {:?} {:?}", tys, held, receiver_holds));
     if self.failed_versions.contains(&key) {
       return false;
     }
@@ -267,15 +269,19 @@ impl TyCheck {
     self.version_bodies.insert(key.clone(), None);
     let bindings: FxIndexMap<String, TypedDatabaseIdx> = params
       .iter()
-      .zip(tys)
-      .map(|((name, param), ty)| {
+      .zip(tys.into_iter().zip(held))
+      .map(|((name, param), (ty, held))| {
         let arg = if matches!(ty, Ty::Generic) && self.annotated_params.contains(param) {
           *param
         } else {
-          self.ty_db.alloc(TypedExpr::VariableRef {
+          let arg = self.ty_db.alloc(TypedExpr::VariableRef {
             var: name.clone(),
             ty,
-          })
+          });
+          if let Some(held) = held {
+            self.held_as(arg, held);
+          }
+          arg
         };
         (name.clone(), arg)
       })

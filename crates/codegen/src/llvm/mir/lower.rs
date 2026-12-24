@@ -5144,7 +5144,8 @@ impl Lowerer<'_, '_> {
       let wider = self.generator.join_or_union(k, b.kind(x));
       if wider != k {
         let arr = self.generator.intern_array(Some(wider));
-        recv = self.coerce(b, recv, Kind::Array(arr))?;
+        let whole = b.whole(recv);
+        recv = self.coerce(b, whole, Kind::Array(arr))?;
       }
       x = self.coerce(b, x, wider)?;
     }
@@ -5240,7 +5241,9 @@ impl Lowerer<'_, '_> {
             return Ok(recv);
           }
           let nothing = b.emit(elem, Op::Zero);
-          Ok(b.emit(b.kind(recv), Op::ArraySet(recv, i, nothing)))
+          let emptied = b.emit(b.kind(recv), Op::ArraySet(recv, i, nothing));
+          b.note_emptied(emptied, recv);
+          Ok(emptied)
         }
         ("push", [arg]) => {
           let (recv, x) = self.fitted(b, recv, elem, arg, scope)?;
@@ -8217,16 +8220,15 @@ impl Lowerer<'_, '_> {
     })
   }
 
-  /// Whether a loop's body gives an array of a union (or of arrays of one), of which the
-  /// array its accumulator starts as may hold less (`[J::Null]`, given for a `[J]`): if it
-  /// does, it starts again from an array of both.
+  /// Whether a loop's body gives an array or a map of a union (or of arrays or maps of one),
+  /// of which the one its accumulator starts as may hold less (`[J::Null]`, given for a
+  /// `[J]`): if it does, it starts again from one of both.
   fn may_add_others(&self, lp: &Loop<'_>) -> bool {
     fn of_a_union(ty: &Ty) -> bool {
+      let is = |held: &Ty| matches!(held, Ty::Union(_)) || of_a_union(held);
       match ty {
-        Ty::Array(a) => {
-          let element = a.element();
-          matches!(element, Ty::Union(_)) || of_a_union(&element)
-        }
+        Ty::Array(a) => is(&a.element()),
+        Ty::Map(key, value) => is(key) || is(value),
         _ => false,
       }
     }
@@ -8521,6 +8523,17 @@ impl Lowerer<'_, '_> {
       let elems = |id| self.generator.array_elem(id).is_some();
       if started != built && elems(started) && elems(built) && self.may_add_others(lp) {
         let wider = self.generator.join_or_union(acc_kind, body_kind);
+        if wider != acc_kind {
+          return Ok(Err(wider));
+        }
+      }
+    }
+    if let (Some(_), Some(_)) = (
+      self.generator.map_parts(acc_kind),
+      self.generator.map_parts(body_kind),
+    ) {
+      if acc_kind != body_kind && self.may_add_others(lp) {
+        let wider = self.widened(acc_kind, body_kind);
         if wider != acc_kind {
           return Ok(Err(wider));
         }

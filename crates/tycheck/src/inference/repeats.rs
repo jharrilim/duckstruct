@@ -8,7 +8,8 @@
 //!
 //! - the function, and what's known of each argument ([`TyCheck::arguments_key`]): its
 //!   type, values included, and whatever else of the expression the body can tell apart;
-//! - what the array a method is called on may hold ([`super::held`]);
+//! - what an array or a map that's an argument, or that a method is called on, may hold
+//!   ([`super::held`]);
 //! - what the names mean that the body takes from its caller's scope, as its closure
 //!   doesn't have them ([`Watch`]). It has itself and the functions defined after it: what
 //!   those are is settled once they're defined, and a body that comes to one before that
@@ -532,6 +533,10 @@ impl TyCheck {
         }
       }
       write_ty(&mut key, &ty);
+      if let Some(may) = self.may_hold(scope, *arg) {
+        key.push(6);
+        write_ty(&mut key, &may);
+      }
     }
     // Type parameters in scope here can be named in the body's annotations.
     for name in &self.type_param_scope {

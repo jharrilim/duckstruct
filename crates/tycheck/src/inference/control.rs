@@ -289,6 +289,7 @@ impl TyCheck {
     bind_name: &str,
     iterable_ty: &Ty,
     fold_params: Option<&(String, Option<String>)>,
+    acc_init: Option<TypedDatabaseIdx>,
     acc_ty: Ty,
     where_clause: Option<&DatabaseIdx>,
     body: &DatabaseIdx,
@@ -309,9 +310,12 @@ impl TyCheck {
     if let Some((acc_n, idx_n)) = fold_params {
       // The accumulator changes every iteration, so only its type carries over from the
       // initializer (`acc_ty`), not the initial value (folding `acc` to it would be wrong).
-      let named = std::iter::once((acc_n, acc_ty));
-      for (name, ty) in named.chain(idx_n.iter().map(|n| (n, Ty::i32()))) {
+      let named = std::iter::once((acc_n, acc_ty, acc_init));
+      for (name, ty, init) in named.chain(idx_n.iter().map(|n| (n, Ty::i32(), None))) {
         let value = self.alloc_binding(name, ty);
+        if let Some(init) = init {
+          self.state_held(scope, value, init);
+        }
         scope.define(name.clone(), value);
         if let Some(token) = ast.fold_param_ident_token(name) {
           self.note_name(*body, token.text_range(), value);
@@ -423,11 +427,11 @@ impl TyCheck {
     // The check that settled it, when that can stand for the one after: checking twice at
     // each loop would double the checks of a body for every loop it's inside.
     let mut settled = None;
-    // An array known to hold less than it may (a parameter's, given `[J::Null]` for a
+    // An array or a map known to hold less than it may (a parameter's, given `[J::Null]` for a
     // `[J]`), which the body may add to.
     let start_held = fold_params
-      .and(init_ty.as_ref())
-      .and_then(|t| self.start_held(body, t));
+      .and(acc_init.and(acc_init_typed))
+      .and_then(|init| self.start_held(scope, body, init));
     // Starting from `[:]`, it's the map the body makes of it, learned the same way.
     if let Some(start) = fold_params
       .and(init_ty.as_ref())
@@ -459,6 +463,7 @@ impl TyCheck {
           &bind_name,
           &iterable_ty,
           fold_params,
+          acc_init_typed,
           acc_ty.clone(),
           where_clause,
           body,
@@ -519,6 +524,7 @@ impl TyCheck {
           &bind_name,
           &iterable_ty,
           fold_params,
+          acc_init_typed,
           acc_ty,
           where_clause,
           body,
@@ -941,6 +947,7 @@ impl TyCheck {
           scope,
           condition,
           state,
+          init,
           state_ty.clone(),
           body,
           while_ast,
@@ -987,6 +994,7 @@ impl TyCheck {
         scope,
         condition,
         state,
+        init,
         state_ty.clone(),
         body,
         while_ast,
@@ -1091,6 +1099,7 @@ impl TyCheck {
     scope: &mut Scope,
     condition: &DatabaseIdx,
     state: Option<&(String, DatabaseIdx)>,
+    init: Option<TypedDatabaseIdx>,
     state_ty: Option<Ty>,
     body: &DatabaseIdx,
     ast: &ast::expr::WhileExpression,
@@ -1099,6 +1108,9 @@ impl TyCheck {
     scope.push_frame();
     if let Some((name, _)) = state {
       let value = self.alloc_binding(name, state_ty.clone().unwrap_or(Ty::Generic));
+      if let Some(init) = init {
+        self.state_held(scope, value, init);
+      }
       scope.define(name.clone(), value);
       if let Some(token) = ast.state_token() {
         self.note_name(*body, token.text_range(), value);

@@ -315,7 +315,8 @@ impl TyCheck {
           }
           return self.ty_db.alloc(TypedExpr::Error);
         }
-        let (params, widened) = self.params_held(callee, object, method, params, args, module_map);
+        let (params, widened) =
+          self.params_held(scope, callee, object, method, params, args, module_map);
         let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
         let args: Vec<TypedDatabaseIdx> = args
           .iter()
@@ -370,7 +371,7 @@ impl TyCheck {
         }
         call_args.extend(args.iter().copied());
         if include_receiver {
-          self.held.receiver = self.held_by(callee, object);
+          self.held.receiver = self.held_by(scope, callee, object);
         }
         let call = self.infer_function_call_impl(scope, &impl_fn, &call_args, ast, module_map);
         self.held.receiver = None;

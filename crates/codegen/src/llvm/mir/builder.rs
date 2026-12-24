@@ -11,6 +11,8 @@ pub(crate) struct FunctionBuilder {
   at: Option<Place>,
   /// Whether to say where each source name is bound (`Op::DebugBind`), for debuggers.
   binds: bool,
+  /// What each array and map that has let go of an element (`__emptied`) was before.
+  emptied: Vec<(Var, Var)>,
 }
 
 impl FunctionBuilder {
@@ -35,6 +37,7 @@ impl FunctionBuilder {
       current: BlockId(0),
       at: None,
       binds: false,
+      emptied: Vec::new(),
     }
   }
 
@@ -195,6 +198,20 @@ impl FunctionBuilder {
 
   pub(crate) fn kind(&self, var: Var) -> Kind {
     self.func.kind(var)
+  }
+
+  /// `emptied` is `whole` without its hold on one element, which is only to be set.
+  pub(crate) fn note_emptied(&mut self, emptied: Var, whole: Var) {
+    if emptied != whole {
+      self.emptied.push((emptied, whole));
+    }
+  }
+
+  /// The array or map `var`, or if it has let go of an element, what it was before: one whose
+  /// elements can all be read, to convert them.
+  pub(crate) fn whole(&self, var: Var) -> Var {
+    let whole = self.emptied.iter().find(|(emptied, _)| *emptied == var);
+    whole.map_or(var, |(_, whole)| *whole)
   }
 
   /// The instruction that defined `var`, if one did (rather than a parameter).

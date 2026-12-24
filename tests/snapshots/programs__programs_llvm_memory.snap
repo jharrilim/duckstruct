@@ -155,6 +155,7 @@ map_lookups: live=0 allocations=394 bytes=30865
 map_struct_keys: live=0 allocations=126 bytes=15640
 map_versions: live=0 allocations=13992 bytes=1027252
 maps: live=0 allocations=217 bytes=25284
+maps_and_lets_keep_their_type: live=0 allocations=1754 bytes=76226
 match: live=0 allocations=3 bytes=174
 match_literals: live=0 allocations=6 bytes=198
 match_patterns: live=0 allocations=10 bytes=327

@@ -79,6 +79,8 @@ print(inc(41))                     // 42
 - **Return types** check what the body produces.
 - **`let` annotations** check the value. The variable keeps the value's own, more
   precise type: in `let n: number = 1 + 2`, the compiler still knows `n` is `3`.
+  An array or a map takes anything it's declared to hold: after
+  `let all: [number | string] = [1]`, `all.push("a")` is fine.
 - **Trait signatures** are inherited by every implementation; an implementation
   that writes its own annotation must agree with the trait.
 
