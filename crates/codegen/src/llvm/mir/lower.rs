@@ -8080,7 +8080,8 @@ impl Lowerer<'_, '_> {
     lp: Loop<'_>,
     scope: &Scope,
   ) -> Result<Var, String> {
-    if lp.acc_init.is_none() {
+    let adds_others = self.may_add_others(&lp);
+    if lp.acc_init.is_none() && !adds_others {
       return self
         .for_loop_from(b, &lp, scope, None)?
         .map_err(|_| "LLVM backend: a loop without a start started again".to_string());
@@ -8088,9 +8089,25 @@ impl Lowerer<'_, '_> {
     // `|[]|`, an array of nothing yet, where the loop's type doesn't say what it holds: what
     // the body builds does, and the loop starts again from an array of that.
     let empty_start = self.starts_from_empty_array(&lp);
-    self.starting_again(b, empty_start, |this, b, start| {
+    self.starting_again(b, empty_start || adds_others, |this, b, start| {
       this.for_loop_from(b, &lp, scope, start)
     })
+  }
+
+  /// Whether a loop's body gives an array of a union (or of arrays of one), of which the
+  /// array its accumulator starts as may hold less (`[J::Null]`, given for a `[J]`): if it
+  /// does, it starts again from an array of both.
+  fn may_add_others(&self, lp: &Loop<'_>) -> bool {
+    fn of_a_union(ty: &Ty) -> bool {
+      match ty {
+        Ty::Array(a) => {
+          let element = a.element();
+          matches!(element, Ty::Union(_)) || of_a_union(&element)
+        }
+        _ => false,
+      }
+    }
+    lp.fold_acc.is_some() && of_a_union(&self.generator.tycheck.ty_db.expr(lp.body).ty())
   }
 
   /// Whether a loop's accumulator starts as `[]`, an array of nothing yet.
@@ -8376,6 +8393,15 @@ impl Lowerer<'_, '_> {
     };
     if let Some(wider) = self.filled_map(acc_kind, body_kind) {
       return Ok(Err(wider));
+    }
+    if let (Kind::Array(started), Kind::Array(built)) = (acc_kind, body_kind) {
+      let elems = |id| self.generator.array_elem(id).is_some();
+      if started != built && elems(started) && elems(built) && self.may_add_others(lp) {
+        let wider = self.generator.join_or_union(acc_kind, body_kind);
+        if wider != acc_kind {
+          return Ok(Err(wider));
+        }
+      }
     }
     // `|[]| |acc, i| acc.push(x)`: the loop's value takes the kind the body builds.
     let finished_kind = self

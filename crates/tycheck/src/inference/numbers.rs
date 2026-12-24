@@ -238,7 +238,8 @@ impl TyCheck {
     tys: Vec<Ty>,
     module_map: Option<&ModuleMap<'_>>,
   ) -> bool {
-    let key = (def, format!("{:?}", tys));
+    let receiver_holds = self.held.receiver.take();
+    let key = (def, format!("{:?} {:?}", tys, receiver_holds));
     if self.failed_versions.contains(&key) {
       return false;
     }
@@ -286,6 +287,7 @@ impl TyCheck {
     // without it.
     let inlined = self.inlined_bodies;
     self.fresh_body = true;
+    self.held.receiver = receiver_holds;
     let (mut body, _) =
       self.check_called_body(scope, def, &closure_scope, &bindings, &body_hir, module_map);
     self.inlined_bodies = inlined;

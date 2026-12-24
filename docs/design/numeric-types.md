@@ -91,7 +91,9 @@ that, and the native backend couldn't use integer instructions.
   serve an `i32` caller (integer `/`, checked results) and an `i64` one (`BigInt`s). The
   checker checks the body again for each combination of number types a call gives it,
   and JavaScript writes a version (`name__n1`) for each one whose text differs from the
-  shared body's. LLVM already made a version per argument kind.
+  shared body's. Versions that call themselves or each other, and are otherwise alike, are
+  one: they're named once all are written (`crates/codegen/src/js/versions.rs`). LLVM
+  already made a version per argument kind.
 - **In LLVM, `number` is an `f64`**, and numbers of different types meeting where one
   kind must hold both (a union, a `Task<number>` given a `Task<i32>`, a `Tree<number>`
   holding a `Tree<i32>`) are converted to it. A constant is converted while compiling.

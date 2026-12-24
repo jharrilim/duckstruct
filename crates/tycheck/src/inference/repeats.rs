@@ -8,6 +8,7 @@
 //!
 //! - the function, and what's known of each argument ([`TyCheck::arguments_key`]): its
 //!   type, values included, and whatever else of the expression the body can tell apart;
+//! - what the array a method is called on may hold ([`super::held`]);
 //! - what the names mean that the body takes from its caller's scope, as its closure
 //!   doesn't have them ([`Watch`]). It has itself and the functions defined after it: what
 //!   those are is settled once they're defined, and a body that comes to one before that
@@ -178,7 +179,12 @@ impl TyCheck {
     // A body checked afresh is its own, naming its parameters: not one checked before for
     // other arguments, which names those.
     let fresh = std::mem::take(&mut self.fresh_body);
-    let (key, refers_before) = self.arguments_key(scope, function, bindings);
+    let receiver_holds = self.held.receiver.take();
+    let (mut key, refers_before) = self.arguments_key(scope, function, bindings);
+    if let Some(holds) = &receiver_holds {
+      key.push(5);
+      write_ty(&mut key, holds);
+    }
     let key = (function, key);
     if let Some(checked) = self.checked_before(scope, &key).filter(|_| !fresh) {
       self.repeat(&checked);
@@ -200,7 +206,11 @@ impl TyCheck {
     self.inlined_bodies += 1;
     // Warnings come from checking the definition, not this call's version of it.
     self.diagnostics.quiet_warnings += 1;
+    let around = self
+      .held
+      .start_called(bindings.values().next().copied().zip(receiver_holds));
     let (body, ty) = self.infer_function_body(&mut called, body_hir, module_map);
+    self.held.end_called(around);
     self.diagnostics.quiet_warnings -= 1;
     self.inlining.pop();
     watch.done();

@@ -4,6 +4,7 @@ expression: "lines.join(\"\\n\")"
 ---
 annotations: live=0 allocations=0 bytes=0
 array_methods_on_parameters: live=0 allocations=61 bytes=5908
+array_params_keep_their_type: live=0 allocations=236 bytes=9490
 array_parts: live=0 allocations=417 bytes=24780
 array_search: live=0 allocations=18 bytes=627
 array_set: live=0 allocations=548 bytes=1021457
@@ -237,6 +238,8 @@ recursive_options: live=0 allocations=590 bytes=37311
 recursive_result_kinds: live=0 allocations=45 bytes=1469
 recursive_types: live=0 allocations=1091 bytes=52068
 recursive_types_more: live=0 allocations=515 bytes=28631
+recursive_versions_for_three_variants: live=0 allocations=6 bytes=304
+recursive_versions_of_a_list: live=0 allocations=8 bytes=298
 redefined_after_function: live=0 allocations=22 bytes=1492
 regex: live=0 allocations=5709 bytes=530764
 regex_errors: live=0 allocations=807 bytes=4605157

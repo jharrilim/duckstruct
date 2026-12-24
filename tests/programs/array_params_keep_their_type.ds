@@ -1,0 +1,56 @@
+// A parameter declared `[J]` takes any `J`, whatever the array a call gives it is known to
+// hold: `[J::Null]` holds only `J::Null`s, but a `J::Flag` can be pushed onto it.
+enum J { Null, Flag { on: boolean } }
+
+f add(all: [J], j: J): [J] = all.push(j)
+print(add([J::Null], J::Flag { on: true }).length())
+print(add(add([J::Null], J::Flag { on: true }), J::Null))
+
+struct Input { n: number }
+let input = match Input::decode("{\"n\": 3}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0 },
+}
+
+// Values known only by their variants, from a loop.
+f leaf(k: number): J = if k % 2 == 0 { J::Null } else { J::Flag { on: k > 2 } }
+let none: [J] = []
+print(for k in 0..input.n |none| |all| add(all, leaf(k)))
+f more(all: [J], n: number): [J] = for k in 0..n |all| |acc| add(acc, leaf(k))
+print(more([J::Null], input.n))
+print(more([J::Flag { on: false }], input.n + 1))
+
+// The other methods that put an element in.
+f put(all: [J], j: J): [J] = all.set(0, j)
+print(put([J::Null], leaf(input.n)))
+f change(all: [J], j: J): [J] = all.update(1, f(old) = j)
+print(change([J::Null, J::Null], leaf(input.n)))
+trait Twice { f twice(self, x); }
+impl Twice for array { f twice(self, x) = self.push(x).push(x) }
+f both(all: [J], j: J): [J] = all.twice(j)
+print(both([J::Null], leaf(input.n)))
+// And one that looks for one.
+f has(all: [J], j: J): boolean = all.contains(j)
+print(has([J::Null], leaf(input.n)))
+print(has([J::Null], leaf(input.n - 1)))
+
+// Unions, and `Option`s.
+f mix(all: [number | string], x: number | string): [number | string] = all.push(x).push("end")
+print(mix([1], input.n))
+print(mix([1], "x" + input.n))
+f fill(all: [number | string], n: number): [number | string] = for k in 0..n |all| |acc| acc.push("s" + k)
+print(fill([1], input.n))
+f some(all: [Option<number>], n: number): [Option<number>] = all.push(Option::Some { value: n })
+print(some([Option::None], input.n))
+f wrap<T>(all: [Option<T>], x: T): [Option<T>] = all.push(Option::Some { value: x })
+print(wrap([Option::None], input.n))
+
+// Arrays that aren't parameters themselves: a part of one, or another name for one.
+f row(rows: [[number | string]], x: number | string): [[number | string]] = rows.set(0, rows[0].push(x))
+print(row([[1], [2]], "x" + input.n))
+struct Bag { items: [J] }
+f bagged(b: Bag, j: J): [J] {
+  let items = b.items
+  items.push(j)
+}
+print(bagged(Bag { items: [J::Null] }, leaf(input.n)))

@@ -193,6 +193,7 @@ impl TyCheck {
     ast: &ast::expr::Function,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    let following = self.held.start_definition(*body);
     // `f name<T, U: Trait>(...)`: inside, a parameter typed `T` is what its bound allows
     // (any value, without one); calls check that each type parameter agrees with itself.
     // The names are the HIR's: a linked module's bounds are renamed there (`math/Rounding`).
@@ -554,6 +555,7 @@ impl TyCheck {
     if let Some(ty) = recursive_result {
       self.recursive_results.insert(idx, ty);
     }
+    self.held.following = following;
     idx
   }
 }
