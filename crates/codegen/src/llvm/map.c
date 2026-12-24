@@ -123,6 +123,19 @@ void ds_map_make_seed(void) {
     v2 += v1; v1 = ROTL(v1, 17); v1 ^= v2; v2 = ROTL(v2, 32);                           \
   } while (0)
 
+static uint64_t four_bytes(const unsigned char *p) {
+  return p[0] | (uint64_t)p[1] << 8 | (uint64_t)p[2] << 16 | (uint64_t)p[3] << 24;
+}
+
+// The `n` bytes at `p`, fewer than 8, the first lowest. Read as two that may overlap, not in a loop: how
+// many there are changes from key to key, so how often one goes round can't be guessed.
+static uint64_t last_bytes(const unsigned char *p, uint64_t n) {
+  if (n >= 4) return four_bytes(p) | four_bytes(p + n - 4) << (8 * (n - 4));
+  if (n == 0) return 0;
+  uint64_t half = n / 2;
+  return p[0] | (uint64_t)p[half] << (8 * half) | (uint64_t)p[n - 1] << (8 * (n - 1));
+}
+
 static uint64_t siphash(const unsigned char *p, uint64_t n) {
   ds_map_make_seed();
   uint64_t v0 = ds_map_seed[0] ^ 0x736f6d6570736575u, v1 = ds_map_seed[1] ^ 0x646f72616e646f6du;
@@ -136,7 +149,7 @@ static uint64_t siphash(const unsigned char *p, uint64_t n) {
     v0 ^= w;
   }
   uint64_t w = n << 56;
-  for (uint64_t i = 0; i < left; i++) w |= (uint64_t)p[i] << (8 * i);
+  w |= last_bytes(p, left);
   v3 ^= w;
   ROUND;
   v0 ^= w;

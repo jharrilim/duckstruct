@@ -30,7 +30,9 @@
 //! What's read out of a borrowed parameter needs no counting either, where it's only read itself: the
 //! caller has the whole of it for as long as the function runs. It's *lent* (`lent`), as is what a loop
 //! goes on with if that's always lent (`count(right)` as a last call, which `recursion.rs` made a
-//! loop).
+//! loop). So is a top-level value that's only set once, as the program has it from then on.
+//!
+//! What's `dup`ed out of an object that's dropped right after is taken from it instead (`fields`).
 //!
 //! Branches are first made simple: no branch passes block arguments, and every branch
 //! target has a single predecessor (a new block takes over the jump when needed), so each
@@ -38,21 +40,26 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::effects::set_again;
 use super::{
   Block, BlockId, ChannelOp, Function, Inst, Kind, MapOp, Op, Program, Target, Terminator,
   ThreadOp, Var,
 };
+use crate::llvm::LlvmGenerator;
 
 /// For each function (by LLVM name), which of its parameters are borrowed.
 pub(crate) type Borrowed = HashMap<String, Vec<bool>>;
 
-/// Insert `dup`/`drop` into every function of `program`. `is_counted` says which kinds of
+/// Insert `dup`/`drop` into every function of `program`. `generator` says which kinds of
 /// value are counted (need `dup` and `drop`).
-pub(crate) fn insert_rc_program(program: &mut Program, is_counted: impl Fn(Kind) -> bool) {
-  let borrowed = infer_borrowed(&program.functions, &is_counted);
+pub(crate) fn insert_rc_program(program: &mut Program, generator: &LlvmGenerator) {
+  let is_counted = |k| generator.is_counted(k);
+  let set_again = set_again(program);
+  let borrowed = infer_borrowed(&program.functions, is_counted, &set_again);
   for f in program.functions.iter_mut().chain([&mut program.main]) {
     super::fields::read_fields_first(f, &borrowed);
-    let lent = insert_rc(f, &is_counted, &borrowed);
+    let lent = insert_rc(f, is_counted, &borrowed, &set_again);
+    super::fields::take_fields(f, |k| generator.counted_parts(k));
     if !lent.is_empty() {
       program.lent.insert(f.name.clone(), lent);
     }
@@ -63,9 +70,12 @@ pub(crate) fn insert_rc_program(program: &mut Program, is_counted: impl Fn(Kind)
 /// from every counted parameter borrowed and marks one owned when a use consumes it,
 /// until nothing changes (a parameter passed to another function's, or its own,
 /// borrowed parameter stays borrowed).
-pub(crate) fn infer_borrowed(
+///
+/// `set_again` are the top-level names that aren't set just once.
+fn infer_borrowed(
   functions: &[Function],
   is_counted: impl Fn(Kind) -> bool,
+  set_again: &HashSet<String>,
 ) -> Borrowed {
   let mut borrowed: Borrowed = functions
     .iter()
@@ -84,7 +94,7 @@ pub(crate) fn infer_borrowed(
   while changed {
     changed = false;
     for f in functions {
-      let consumed = consumed_vars(f, &is_counted, &borrowed);
+      let consumed = consumed_vars(f, &is_counted, &borrowed, set_again);
       let flags = borrowed.get_mut(&f.name).expect("every function has flags");
       for (flag, p) in flags.iter_mut().zip(&f.params) {
         if *flag && consumed.contains(p) {
@@ -108,9 +118,10 @@ fn consumed_vars(
   func: &Function,
   is_counted: &impl Fn(Kind) -> bool,
   borrowed: &Borrowed,
+  set_again: &HashSet<String>,
 ) -> HashSet<Var> {
   let sources = sources(func, is_counted);
-  let lent = lent(func, is_counted, borrowed);
+  let lent = lent(func, is_counted, borrowed, set_again);
   let mut out = consumed_by(func, borrowed, &lent);
   let read_from: Vec<Var> = out.iter().flat_map(|v| read_from(&sources, *v)).collect();
   out.extend(read_from);
@@ -134,16 +145,30 @@ fn read_from(sources: &HashMap<Var, Var>, v: Var) -> impl Iterator<Item = Var> +
 }
 
 /// The counted values that something else keeps for as long as `func` runs, so that they aren't counted
-/// in it: its borrowed parameters, what's read out of those and only read itself, and the
-/// parameters of blocks that are only given such values and only read them.
+/// in it: its borrowed parameters, the top-level values that are only set once, what's read out of those
+/// and only read itself, and the parameters of blocks that are only given such values and only read them.
 ///
-/// Something taken out to be consumed isn't one, nor is what it was taken out of, as in `consumed_vars`.
-fn lent(func: &Function, is_counted: &impl Fn(Kind) -> bool, borrowed: &Borrowed) -> HashSet<Var> {
+/// Something taken out to be consumed isn't one, nor is what it was taken out of, as in `consumed_vars`. (But
+/// a top-level value still is: the program goes on holding it whatever's done here, so owning it
+/// wouldn't let anything taken out of it be updated in place.)
+fn lent(
+  func: &Function,
+  is_counted: &impl Fn(Kind) -> bool,
+  borrowed: &Borrowed,
+  set_again: &HashSet<String>,
+) -> HashSet<Var> {
   let mut lent: HashSet<Var> = HashSet::new();
   if let Some(flags) = borrowed.get(&func.name) {
     let params = func.params.iter().zip(flags);
     lent.extend(params.filter(|(_, b)| **b).map(|(p, _)| *p));
   }
+  let insts = func.blocks.iter().flat_map(|b| &b.insts);
+  let globals = insts.filter_map(|i| match &i.op {
+    Op::LoadGlobal(name) if !set_again.contains(name) => i.dest,
+    _ => None,
+  });
+  let globals: HashSet<Var> = globals.filter(|v| is_counted(func.kind(*v))).collect();
+  lent.extend(&globals);
   if lent.is_empty() {
     return lent;
   }
@@ -160,9 +185,12 @@ fn lent(func: &Function, is_counted: &impl Fn(Kind) -> bool, borrowed: &Borrowed
     }
   }
   let sources = sources(func, is_counted);
+  let of_global =
+    |v: &Var| globals.contains(v) || read_from(&sources, *v).any(|from| globals.contains(&from));
   loop {
     let mut not = consumed_by(func, borrowed, &lent);
-    let taken_from: Vec<Var> = not.iter().flat_map(|v| read_from(&sources, *v)).collect();
+    let taken_from = not.iter().flat_map(|v| read_from(&sources, *v));
+    let taken_from: Vec<Var> = taken_from.filter(|v| !of_global(v)).collect();
     not.extend(taken_from);
     let ends = read.iter().filter(|(_, from)| !lent.contains(from));
     not.extend(ends.map(|(dest, _)| *dest));
@@ -207,10 +235,11 @@ pub(super) fn consumed_by(
 
 /// Insert `dup`/`drop` into `func`, given which parameters of every function are
 /// borrowed. Gives the variables that are `lent`.
-pub(crate) fn insert_rc(
+fn insert_rc(
   func: &mut Function,
   is_counted: impl Fn(Kind) -> bool,
   borrowed: &Borrowed,
+  set_again: &HashSet<String>,
 ) -> HashSet<Var> {
   split_branch_edges(func);
   let mut counted: Counted = (0..func.vars.len() as u32)
@@ -218,7 +247,7 @@ pub(crate) fn insert_rc(
     .filter(|v| is_counted(func.kind(*v)))
     .collect();
   // (But for the parameters, which are `dup`ed for what consumes them.)
-  let lent = lent(func, &is_counted, borrowed);
+  let lent = lent(func, &is_counted, borrowed, set_again);
   counted.retain(|v| !lent.contains(v) || func.params.contains(v));
   // This function's borrowed parameters: its caller owns them, so they count as live
   // throughout. Never dropped here, and `dup`ed for any use that would consume them.

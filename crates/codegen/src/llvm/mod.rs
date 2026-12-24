@@ -363,7 +363,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// debugging).
   pub fn mir_text(&self) -> Result<String, String> {
     let mut program = self.lower()?;
-    mir::insert_rc_program(&mut program, |k| self.is_counted(k));
+    mir::insert_rc_program(&mut program, self);
     Ok(program.to_string())
   }
 
@@ -412,7 +412,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     context: &'ctx Context,
   ) -> Result<(Module<'ctx>, HashMap<String, String>), String> {
     let mut program = self.lower()?;
-    mir::insert_rc_program(&mut program, |k| self.is_counted(k));
+    mir::insert_rc_program(&mut program, self);
     if self.opt_level != crate::OptLevel::None {
       mir::ask_once(&mut program);
     }

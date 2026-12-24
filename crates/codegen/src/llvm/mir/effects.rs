@@ -350,7 +350,7 @@ fn of_terminator(term: &Terminator) -> Facts {
 }
 
 /// The names that aren't set just once, by the top level.
-fn set_again(program: &Program) -> HashSet<String> {
+pub(super) fn set_again(program: &Program) -> HashSet<String> {
   let mut once: HashSet<&str> = HashSet::new();
   let mut again: HashSet<String> = HashSet::new();
   for inst in program.main.blocks.iter().flat_map(|b| &b.insts) {

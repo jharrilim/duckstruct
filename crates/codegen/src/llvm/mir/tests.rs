@@ -349,7 +349,7 @@ fn mir_rc_for(source: &str) -> String {
     super::check_after(program);
     super::choose_arms(program);
     super::share_lookups(program);
-    super::insert_rc_program(program, |k| generator.is_counted(k));
+    super::insert_rc_program(program, generator);
     super::verify_program(program, generator).expect("verifying");
     program.to_string()
   })
@@ -1337,7 +1337,7 @@ fn loops_that_nothing_stops_are_functions_for_wider_processors() {
         super::check_after(program);
         super::choose_arms(program);
         super::widen_loops(program, generator, which);
-        super::insert_rc_program(program, |k| generator.is_counted(k));
+        super::insert_rc_program(program, generator);
         super::verify_program(program, generator).expect("verifying");
         program.to_string()
       })
@@ -1537,7 +1537,7 @@ fn whether_an_array_is_shared_is_asked_once() {
       body
     );
     let text = with_mir(&source, |program, generator| {
-      super::insert_rc_program(program, |k| generator.is_counted(k));
+      super::insert_rc_program(program, generator);
       super::ask_once(program);
       super::verify_program(program, generator).expect("verifying");
       program.to_string()
@@ -1609,7 +1609,7 @@ fn totals_are_passed_along() {
     );
     let text = with_mir(&source, |program, generator| {
       super::pass_totals(program);
-      super::insert_rc_program(program, |k| generator.is_counted(k));
+      super::insert_rc_program(program, generator);
       super::verify_program(program, generator).expect("verifying");
       program.to_string()
     });
@@ -1628,7 +1628,7 @@ fn what_is_only_read_is_not_counted() {
     (0, 0, "match t { Tree::Leaf => 1, Tree::Node { left, name, right } => 1 + go(left, xs) + go(right, xs) }"),
     (0, 0, "(for x in xs |0| |n| if x == xs[0] { n } else { n + x.length() })"),
     // A name that's kept: the function owns the tree it's from, and counts all that it reads.
-    (5, 9, "match t { Tree::Leaf => 1, Tree::Node { left, name, right } => [name, \"a\"].join(\"\").length() }"),
+    (4, 10, "match t { Tree::Leaf => 1, Tree::Node { left, name, right } => [name, \"a\"].join(\"\").length() }"),
   ] {
     let source = format!(
       "enum Tree {{ Leaf, Node {{ left: Tree, name: string, right: Tree }} }}
@@ -1643,6 +1643,128 @@ fn what_is_only_read_is_not_counted() {
     let go = go.split("\n}").next().expect("its end");
     let count = |op: &str| go.matches(op).count();
     assert_eq!((count("  dup "), count("  drop ")), (dups, drops), "{}\n{}", body, go);
+  }
+}
+
+/// How many counts go up in a function that reads what the program's top level has.
+#[test]
+fn what_the_program_holds_is_not_counted() {
+  for (dups, body) in [
+    // Read, or read out of it, by this or by what it's given to.
+    (0, "names[n].length() + names.length()"),
+    (0, "count(names) + count(both.b)"),
+    (0, "(for x in names |0| |acc| acc + x.length())"),
+    (0, "counts.get_or(names[n], 0)"),
+    // What's kept is counted, and what it's from isn't.
+    (1, "[names[n], \"a\"].join(\"\").length()"),
+    (1, "names.push(\"a\").length()"),
+    (1, "both.a.push(\"a\").length()"),
+    // One that's set again may be let go of while it's read.
+    (2, "again[n].length()"),
+  ] {
+    let source = format!(
+      "struct Both {{ a: [string], b: [string] }}
+       f made(n: i32): [string] = for i in 0..n {{ \"n${{i}}\" }}
+       f count(xs: [string]): i32 = for x in xs |0| |acc| acc + x.length()
+       let size = (while false |3| |n| n + 1) as i32
+       let names = made(size)
+       let both = Both {{ a: made(size), b: made(size) }}
+       let again = made(size)
+       let counts = for x in names |[:]| |m| m.set(x, 1)
+       f go(n: i32): i32 = {}
+       print(go(size - 1))",
+      body
+    );
+    let text = with_mir(&source, |program, generator| {
+      // (Nothing but a test's `with let` does this to a name of the program's.)
+      let store = program.main.blocks.iter_mut().find_map(|b| {
+        let is_it = |i: &super::Inst| matches!(&i.op, Op::StoreGlobal(name, _) if name == "again");
+        let at = b.insts.iter().position(is_it)?;
+        Some((b, at))
+      });
+      if let Some((block, at)) = store {
+        let Op::StoreGlobal(name, v) = block.insts[at].op.clone() else {
+          unreachable!()
+        };
+        block.insts[at].op = Op::ReplaceGlobal(name, v);
+      }
+      super::insert_rc_program(program, generator);
+      program.to_string()
+    });
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    assert_eq!(go.matches("  dup ").count(), dups, "{}\n{}", body, go);
+  }
+}
+
+/// How many counts go up and down in a function that's given a struct and doesn't give it back.
+#[test]
+fn fields_are_taken_from_what_is_dropped() {
+  for (dups, drops, body) in [
+    // Each field is taken, and the ones that aren't read are dropped.
+    (0, 0, "Made { a: m.a.push(n), b: m.b.push(n), c: m.c }"),
+    (0, 1, "Made { a: m.a.push(n), b: m.b, c: xs }"),
+    (1, 2, "Made { a: m.a.push(n), b: xs, c: xs }"),
+    // It's used again, so it holds them still.
+    (
+      4,
+      3,
+      "{ let to = Made { a: m.a.push(n), b: m.b, c: m.c }; if n > m.a.length() { to } else { m } }",
+    ),
+    // One field twice: it's taken once.
+    (1, 1, "Made { a: m.a.push(n), b: m.a, c: m.c }"),
+    (
+      1,
+      4,
+      "{ let o = made(n); let a = o.a; let b = o.a; Made { a: [a.length() as i32, b.length() as i32], b: [n], c: [n] } }",
+    ),
+  ] {
+    let source = format!(
+      "struct Made {{ a: [i32], b: [i32], c: [i32] }}
+       f made(n: i32): Made = Made {{ a: [n], b: [n], c: [n] }}
+       f go(m: Made, n: i32, xs: [i32]): Made = {}
+       f show(xs: [i32], n: i32) {{ print(go(Made {{ a: xs, b: xs, c: xs }}, n, xs).a.length()) }}",
+      body
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    let count = |op: &str| go.matches(op).count();
+    assert_eq!(
+      (count("  dup "), count("  drop ")),
+      (dups, drops),
+      "{}\n{}",
+      body,
+      go
+    );
+  }
+}
+
+/// A field isn't taken from an object that's dropped later on, after an update: that would find it held
+/// once, and change what the object still has.
+#[test]
+fn a_field_is_only_taken_just_before() {
+  for (between, dups) in [(false, 0), (true, 1)] {
+    let mut b = FunctionBuilder::new("f_go", Kind::Array(0));
+    let m = b.param(Kind::Object(0), Some("m"));
+    let n = b.param(Kind::Number, Some("n"));
+    let a = b.emit(Kind::Array(0), Op::Field(m, 0));
+    b.emit_void(Op::Dup(a));
+    if !between {
+      b.emit_void(Op::Drop(m));
+    }
+    let to = b.emit(Kind::Array(0), Op::ArrayPush(a, n));
+    if between {
+      b.emit_void(Op::Drop(m));
+    }
+    b.ret(to);
+    let mut f = b.finish();
+    super::fields::take_fields(&mut f, |_| vec![(0, Kind::Array(0))]);
+    let insts = &f.blocks[0].insts;
+    let counted = insts.iter().filter(|i| matches!(i.op, Op::Dup(_)));
+    assert_eq!(counted.count(), dups, "{:?}", insts);
+    let dropped = insts.iter().filter(|i| matches!(i.op, Op::Drop(_)));
+    assert_eq!(dropped.count(), dups, "{:?}", insts);
   }
 }
 
@@ -1687,7 +1809,7 @@ fn large_values_are_pointed_to_while_they_are_held() {
          go(r, [r, made(n + 1)], B {{ n: n, r: r }}, e) }}"
     );
     let found = with_mir(&source, |program, generator| {
-      super::insert_rc_program(program, |k| generator.is_counted(k));
+      super::insert_rc_program(program, generator);
       let by_pointer = ByPointer::of(program, |k| generator.is_large(k));
       let go = program.functions.iter().find(|f| f.name.starts_with("f_go__"));
       let go = go.expect("a `go`");
@@ -1807,7 +1929,7 @@ fn what_was_pushed_last_is_not_read_back() {
     );
     let text = with_mir(&source, |program, generator| {
       super::keep_last(program);
-      super::insert_rc_program(program, |k| generator.is_counted(k));
+      super::insert_rc_program(program, generator);
       super::verify_program(program, generator).expect("verifying");
       program.to_string()
     });

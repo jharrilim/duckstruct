@@ -162,6 +162,24 @@ static void run(const Types *t) {
   CHECK(held == before);
 }
 
+// The last bytes of a text, of each length, from blocks that end where they do.
+static void check_last_bytes(void) {
+  for (uint64_t n = 0; n < 8; n++) {
+    unsigned char *exact = malloc(n == 0 ? 1 : n);
+    uint64_t expected = 0;
+    for (uint64_t i = 0; i < n; i++) {
+      exact[i] = (unsigned char)(0x81 + 31 * i);
+      expected |= (uint64_t)exact[i] << (8 * i);
+    }
+    if (last_bytes(exact, n) != expected) {
+      fprintf(stderr, "map_test.c: the last %d bytes are read wrongly\n", (int)n);
+      exit(1);
+    }
+    free(exact);
+  }
+}
+
 int main(void) {
+  check_last_bytes();
   for (int i = 0; i < KINDS; i++) run(&kinds[i]);
 }

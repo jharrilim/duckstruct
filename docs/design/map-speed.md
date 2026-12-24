@@ -196,6 +196,11 @@ removing, listing, clearing and comparing maps.
   the processor guessing wrong whether the first slot has the key. Emptier slots make that rare,
   for 8 bytes more an entry.
 
+**The last bytes of a text** were read one at a time, in a loop of 0 to 7 rounds. How many there are changes
+from key to key, so the processor often guessed wrongly when it would end. They're read as two numbers
+of 4 bytes that may overlap now (`last_bytes`), which gives the same hash. `map_text`, whose keys are
+10 to 13 bytes, took 0.91x with that alone.
+
 ## Considered, and not done
 
 - **Part of the hash in each slot,** to pass over other keys without reading their entries. It made
@@ -205,6 +210,15 @@ removing, listing, clearing and comparing maps.
   is there because servers put what strangers send in maps (see [map.md](map.md#llvm)), and it's
   the default in Rust too. The compiler can't tell which keys come from outside, so it isn't one
   to choose for a program quietly.
+
+  Looked at again once the rest was as quick as Rust's, when the hash was more than half of what counting
+  numbers takes. Multiplying by a random 128 bits, adding another 128 and mixing what comes of it
+  was 0.50x for `map_update` and 0.58x for `map_counts`. Any two numbers chosen without knowing
+  the key are as unlikely to collide as two at random, and it spread rows of numbers, multiples and floats
+  as evenly as SipHash. But a few hashes give the key away, so someone who could time
+  lookups closely enough might come to choose keys that all collide. It was decided to stay with what Rust
+  does. (Without the mixing, some keys had lookups read 6 times as many tags.)
+- **Another hash for text.** One like that was no quicker from 24 bytes on, and 1.4x at 4,096.
 - **Another kind of table,** such as the one Rust's `HashMap` has. Not measured then: see
   [map-layout.md](map-layout.md), which keeps the order beside such a table.
 - **An `entry` method.** `update` is that already, and step 2 makes `get_or` and `set` as quick.

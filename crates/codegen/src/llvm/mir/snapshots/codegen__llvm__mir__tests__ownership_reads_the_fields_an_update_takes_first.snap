@@ -22,11 +22,8 @@ bb1(v13 (i): int, v14 (m): object#0):
 bb2:
   v18 (i): i32 = convert v13
   v19: array#0 = field v14.0
-  dup v19
   v21: array#0 = field v14.1
-  dup v21
   v23: i32 = field v14.2
-  drop v14
   v20: array#0 = push v19 v18
   v22: array#0 = push v21 v18
   v24: object#0 = object#0 { v20, v22, v23 }
@@ -47,8 +44,8 @@ fn f_show__i32(v0 (n): i32) -> number {
 bb0:
   v1: object#0 = call f_go__i32(v0)
   v2: array#0 = field v1.0
-  dup v2
-  drop v1
+  v6: array#0 = field v1.1
+  drop v6
   v3: int = len v2
   drop v2
   v4: i32 = convert v3
