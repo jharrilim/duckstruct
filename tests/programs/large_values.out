@@ -1,0 +1,12 @@
+[6.5, 8.5, 10.5, 12.5, 14.5, 16.5]
+[1, 4, 1, 4, -3, 8, 1, 8]
+true
+false
+[Row { id: 1, name: "n0", tags: ["t1", "u", "n0"], x: 0.5, y: 1, ok: true }, Row { id: 2, name: "n1", tags: ["t2", "u", "n1"], x: 0.5, y: 2, ok: false }, Row { id: 3, name: "n2", tags: ["t3", "u", "n2"], x: 0.5, y: 3, ok: true }, Row { id: 4, name: "r4", tags: ["t4", "u"], x: 0.5, y: 4, ok: true }, Row { id: 5, name: "r5", tags: ["t5", "u"], x: 0.5, y: 5, ok: false }, Row { id: 6, name: "r6", tags: ["t6", "u"], x: 0.5, y: 6, ok: true }]
+Row { id: 1, name: "r1", tags: ["t1", "u"], x: 0.5, y: 1, ok: false }
+3 r1 2
+8.5
+[Item::In { row: Row { id: 14, name: "r14", tags: ["t14", "u"], x: 0.5, y: 14, ok: true }, more: Item::End }, Item::End, Item::End, Item::End]
+[2, 2, 2, 8, -6, 2, 2, 16]
+34
+6

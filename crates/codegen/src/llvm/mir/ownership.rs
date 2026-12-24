@@ -52,7 +52,10 @@ pub(crate) fn insert_rc_program(program: &mut Program, is_counted: impl Fn(Kind)
   let borrowed = infer_borrowed(&program.functions, &is_counted);
   for f in program.functions.iter_mut().chain([&mut program.main]) {
     super::fields::read_fields_first(f, &borrowed);
-    insert_rc(f, &is_counted, &borrowed);
+    let lent = insert_rc(f, &is_counted, &borrowed);
+    if !lent.is_empty() {
+      program.lent.insert(f.name.clone(), lent);
+    }
   }
 }
 
@@ -203,12 +206,12 @@ pub(super) fn consumed_by(
 }
 
 /// Insert `dup`/`drop` into `func`, given which parameters of every function are
-/// borrowed.
+/// borrowed. Gives the variables that are `lent`.
 pub(crate) fn insert_rc(
   func: &mut Function,
   is_counted: impl Fn(Kind) -> bool,
   borrowed: &Borrowed,
-) {
+) -> HashSet<Var> {
   split_branch_edges(func);
   let mut counted: Counted = (0..func.vars.len() as u32)
     .map(Var)
@@ -284,6 +287,7 @@ pub(crate) fn insert_rc(
     );
     func.blocks[b] = block;
   }
+  lent
 }
 
 /// The variables holding counted values.
@@ -464,7 +468,7 @@ fn rewrite_block(
 }
 
 /// For each block, the counted variables live at its start.
-fn liveness(func: &Function, counted: &Counted) -> Vec<HashSet<Var>> {
+pub(super) fn liveness(func: &Function, counted: &Counted) -> Vec<HashSet<Var>> {
   let n = func.blocks.len();
   let mut uses: Vec<HashSet<Var>> = vec![HashSet::new(); n];
   let mut defs: Vec<HashSet<Var>> = vec![HashSet::new(); n];

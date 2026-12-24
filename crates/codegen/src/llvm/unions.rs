@@ -32,6 +32,10 @@ use super::{
   LlvmGenerator,
 };
 
+/// The most parts of a value that a function is passed each by itself. (Measured, in
+/// docs/design/large-values.md.)
+const MOST_PARTS_PASSED: usize = 4;
+
 /// The bytes of a union's tag, and of each word after it.
 const WORD: u64 = 8;
 
@@ -226,6 +230,18 @@ impl LlvmGenerator<'_> {
         )
       }
     }
+  }
+
+  /// Whether a value of this kind is given to a function by pointer (see `mir::by_pointer`): it's an
+  /// object or a union of more parts than are worth passing each by itself.
+  pub(crate) fn is_large(&self, kind: Kind) -> bool {
+    let whole = matches!(kind, Kind::Object(_) | Kind::Func(_) | Kind::Union(_));
+    whole && self.layout(kind).leaves.len() > MOST_PARTS_PASSED
+  }
+
+  /// The bytes a value of this kind takes in memory.
+  pub(crate) fn size_of(&self, kind: Kind) -> u64 {
+    self.layout(kind).size
   }
 
   /// What a union has after its tag.

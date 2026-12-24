@@ -48,6 +48,7 @@ SIZES = {
     "knapsack": 10_000,
     "binary_trees": 19,
     "expressions": 10_000,
+    "rules": 120,
 }
 
 MANIFEST = """entrypoint = "{entry}"
