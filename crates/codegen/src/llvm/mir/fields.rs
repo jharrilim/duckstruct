@@ -129,7 +129,8 @@ impl Reads {
   /// What something read out of, at any depth, is consumed.
   fn consumed_from(&self, func: &Function, borrowed: &Borrowed) -> HashSet<Var> {
     let mut out = HashSet::new();
-    for v in consumed_by(func, borrowed) {
+    // (Where a loop goes on with one that's only read, there's no harm in taking it for consumed.)
+    for v in consumed_by(func, borrowed, &HashSet::new()) {
       let mut from = self.source.get(&v);
       while let Some(v) = from.filter(|v| out.insert(**v)) {
         from = self.source.get(v);

@@ -1002,6 +1002,76 @@ fn llvm_strings_and_arrays_are_freed() {
   }
 }
 
+/// What's read out of a borrowed parameter isn't counted (`ownership.rs`). These read such values
+/// while something else is freed, take one out to change it, and go round a loop with one.
+#[test]
+fn llvm_values_that_are_lent_are_kept() {
+  let list = "enum List { Nil, Cons { head: string, tail: List } }\n\
+    f made(n: i32): List = for i in 0..n |List::Nil| |l| List::Cons { head: \"n${i}\", tail: l }\n";
+  let programs = [
+    // `r` is this function's own, so its array has to be counted, whatever `xs` is.
+    (
+      "struct R { items: [string], n: i32 }\n\
+       f mk(n: i32): R = R { items: [\"a${n}\", \"b${n}\"], n: n }\n\
+       f g(xs: [string], n: i32) { let r = mk(n + xs.length()); let ys = r.items\n\
+         let k = [\"zz${n}\", \"c${n}\"]\n\
+         print(k.length()); print(ys.join(\"-\")); print(ys.length() + xs.length()) }\n\
+       f h(n: i32) { let xs = [\"q${n}\", \"s\"]; g(xs, n); g(xs, n + 1) }\nh(3)"
+        .to_string(),
+      "2\na5-b5\n4\n2\na6-b6\n4\n",
+    ),
+    // A last call that's a loop, of a list that's used again, and one that isn't.
+    (
+      format!(
+        "{list}f size(l: List): i32 = match l {{ List::Nil => 0, List::Cons {{ head, tail }} => head.length() + size(tail) }}\n\
+         f h(n: i32) {{ let l = made(n); print(size(l)); print(size(l)); print(size(made(n + 1))) }}\nh(3)"
+      ),
+      "6\n6\n8\n",
+    ),
+    // One that starts as what's lent, and goes on as something new.
+    (
+      format!(
+        "{list}f last(l: List, n: i32): string {{ let end = for i in 0..n |l| |at| match at {{ List::Nil => made(i), List::Cons {{ head, tail }} => tail }}; top(end) }}\n\
+         f top(l: List): string = match l {{ List::Nil => \"-\", List::Cons {{ head, tail }} => head + \"!\" }}\n\
+         f h(n: i32) {{ let l = made(n); print(last(l, 1)); print(last(l, 3)); print(last(l, 5)); print(top(l)) }}\nh(3)"
+      ),
+      "n1!\n-\nn1!\nn2!\n",
+    ),
+    // What's taken out is kept, or changed, and the list it came from is still whole.
+    (
+      "enum Rows { End, Row { cells: [string], rest: Rows } }\n\
+       f made(n: i32): Rows = for i in 0..n |Rows::End| |r| Rows::Row { cells: [\"c${i}\"], rest: r }\n\
+       f wide(r: Rows): i32 = match r { Rows::End => 0, Rows::Row { cells, rest } => cells.push(\"x\").push(\"y\").length() + wide(rest) }\n\
+       f h(n: i32) { let r = made(n); print(wide(r)); print(wide(r)) }\nh(3)"
+        .to_string(),
+      "9\n9\n",
+    ),
+  ];
+  for (source, expected) in programs {
+    let (stdout, counts) = run_program_with_memory_report(&source);
+    assert_eq!(stdout, expected, "output of:\n{}", source);
+    assert!(counts.starts_with("live=0 "), "{} for:\n{}", counts, source);
+  }
+}
+
+/// A list is freed by a loop, and so is one whose elements are of two kinds that hold each other,
+/// so neither runs out of stack. Nor does counting one, if it's a last call that's added to.
+#[test]
+fn llvm_long_lists_are_freed_without_running_out_of_stack() {
+  let source = "enum List { Nil, Cons { head: i32, tail: List } }\n\
+    enum Odd { End, More { name: string, rest: Even } }\n\
+    enum Even { Stop, On { rest: Odd, value: [i32] } }\n\
+    f made(n: i32): List = for i in 0..n |List::Nil| |l| List::Cons { head: i, tail: l }\n\
+    f length(l: List): i32 = match l { List::Nil => 0, List::Cons { head, tail } => 1 + length(tail) }\n\
+    f both(n: i32): Odd = for i in 0..n |Odd::End| |l| Odd::More { name: \"n${i}\", rest: Even::On { rest: l, value: [i] } }\n\
+    f first(l: Odd): string = match l { Odd::End => \"\", Odd::More { name, rest } => name }\n\
+    f show(n: i32) { let l = made(n); print(length(l)); print(length(l) + length(made(n / 2))); print(first(both(n / 2))) }\n\
+    show(400000)";
+  let (stdout, counts) = run_program_with_memory_report(source);
+  assert_eq!(stdout, "400000\n600000\nn199999\n");
+  assert!(counts.starts_with("live=0 "), "{}", counts);
+}
+
 /// Objects and closures release what they hold: these keep strings and arrays in fields
 /// and captures, copy them, pass them around and return them, and end with nothing live
 /// (`run_program` checks).

@@ -105,6 +105,8 @@ Every expression produces an **owned** reference (+1) that its consumer must use
 - **Function parameters** are owned by the callee (Perceus), unless *borrowed* (Lean 4):
   ones only read and never stored, returned or captured, where the caller keeps
   ownership and nothing is counted (stage 6).
+- **What's read out of a borrowed parameter** is *lent* where it's only read itself, at any depth, so it
+  isn't counted either (stage 6).
 - **Closure captures** are owned by the closure value. Creating a closure moves or
   `dup`s each captured variable. Calling a closure borrows its captures struct when the
   body only reads captures (the struct is the version's first parameter, so this is
@@ -126,7 +128,7 @@ How each operation treats its operands:
 | `xs.length()` | borrows | number |
 | `xs.push(v)` | consumes `xs` (reused in place if unique and `len < cap`), consumes `v` | owned |
 | `xs.set(i, v)` | consumes `xs` (reused in place if unique: see [array-set.md](array-set.md)), consumes `v` | owned |
-| `o.field` | borrows `o`, `dup`s the field | owned |
+| `o.field` | borrows `o`, `dup`s the field unless it's lent | owned, or lent |
 | array / object literal | consumes elements / fields | owned |
 | user function call | consumes arguments for owned parameters, borrows them for borrowed ones | owned |
 
@@ -238,6 +240,33 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
    first parameter, so a closure whose body only reads its captures borrows them, and
    calling it no longer consumes the closure value (`ownership_of_a_closure_holding_a_string`).
    `ownership_infers_borrowed_parameters` shows a recursive borrower and owned parameters.
+
+   **What's lent.** The caller holds all of a borrowed parameter for as long as the function runs, so what's
+   read out of it needs no counting, if it's only read (`lent`, in `ownership.rs`). That goes for what's
+   read out of that in turn, and for the parameter of a block that's only ever given such values:
+   in `1 + count(left) + count(right)`, `recursion.rs` makes the last call a loop, which goes on with
+   `right`. Before, a value given to a block was always consumed, so the whole tree was owned there, and each node
+   was counted up and down several times to be looked at. It's found by starting with all that
+   might be lent and leaving out what turns out to be consumed, or to come from what isn't lent. Something that's
+   taken out to be consumed isn't lent, nor is anything it was taken out of: an update in place needs the
+   only reference.
+
+   What a function owns itself isn't covered: in `let b = all[i]`, with `all` made in the same function,
+   `b` is counted, as `all` might be updated or dropped while `b` is still read. Nor is a parameter that
+   something's taken out of to be kept: it's still owned, and all that's read out of it counted.
+
+   | | Before | Now | Rust |
+   |---|--:|--:|--:|
+   | A tree of 260,000 nodes walked 40 times | 199 ms | 90 ms | 82 ms |
+   | An array of 2,000 structs read 40,000 times | 744 ms | 480 ms | |
+   | `expressions` | 1,979 ms | 450 ms | 350 ms |
+   | `binary_trees` | 205 ms | 153 ms | 337 ms |
+
+   **Freeing long lists.** A list that was counted by a loop used to be freed by it, an element at a time. Now its
+   owner frees it all, which would have been a call for each element, and ran out of stack at some
+   hundreds of thousands. So a box's `drop` is a loop: it frees the box, drops all it held but the
+   next box, and goes on with that. Where two kinds hold each other it ends with a call instead, which an
+   optimized build jumps to. Other children (a tree's left side) are still calls.
 7. **Small blocks.** Done. Blocks of up to 1024 bytes come from the runtime's own pool
    (`runtime::define_pool`) rather than `malloc`: `split` on a 16,000-word string spent 40%
    of its instructions in `malloc`. Blocks come in sizes of multiples of 16 bytes, and

@@ -1,0 +1,35 @@
+// A tree of an expression, worked out again and again: matching, and reading what a value holds.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+enum Expr {
+  Num { n: i32 },
+  Var { name: string },
+  Add { a: Expr, b: Expr },
+  Mul { a: Expr, b: Expr },
+}
+
+f build(depth: i32): Expr = if depth == 0 {
+  Expr::Num { n: 3 }
+} else {
+  if depth % 3 == 0 {
+    Expr::Mul { a: build(depth - 1), b: Expr::Var { name: "x${depth}" } }
+  } else {
+    Expr::Add { a: build(depth - 1), b: build(depth - 1) }
+  }
+}
+
+f value(e: Expr, x: i32): i32 = match e {
+  Expr::Num { n } => n,
+  Expr::Var { name } => if name.length() > 2 { x } else { 1 },
+  Expr::Add { a, b } => (value(a, x) + value(b, x)) % 1009,
+  Expr::Mul { a, b } => value(a, x) * value(b, x) % 1009,
+}
+
+let e = build(18)
+print(for x in 0..size() |0| |sum| (sum + value(e, x)) % 100003)

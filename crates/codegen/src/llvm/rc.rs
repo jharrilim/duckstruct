@@ -11,7 +11,7 @@
 //! | string | count += 1 | count -= 1; at 0, free |
 //! | array | count += 1 on the buffer | count -= 1; at 0, drop each element, then free |
 //! | map | count += 1 | count -= 1; at 0, drop each key and value, then free |
-//! | box | count += 1 | count -= 1; at 0, drop the value it holds, then free |
+//! | box | count += 1 | count -= 1; at 0, free, then drop the value it held |
 //!
 //! | object / function value | `dup` each counted field / capture | `drop` each one |
 //!
@@ -22,7 +22,7 @@ use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
 use inkwell::types::BasicTypeEnum;
-use inkwell::values::{FunctionValue, IntValue, PointerValue};
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::{AddressSpace, IntPredicate};
 
 use super::runtime::{FREE, HEADER_BYTES, STATIC_COUNT};
@@ -56,6 +56,21 @@ impl LlvmGenerator<'_> {
         .any(|(_, k)| self.is_counted(*k)),
       Kind::Union(_) => self.members(kind).into_iter().any(|k| self.is_counted(k)),
       Kind::Number | Kind::Num(_) | Kind::Bool | Kind::Int => false,
+    }
+  }
+
+  /// Whether a value of `kind` has a box in it, itself: `id`, or any.
+  fn holds_box(&self, kind: Kind, id: Option<usize>) -> bool {
+    match kind {
+      Kind::Boxed(i) => id.is_none_or(|id| i == id),
+      Kind::Union(_) => self
+        .members(kind)
+        .into_iter()
+        .any(|k| self.holds_box(k, id)),
+      _ => {
+        let parts = self.counted_parts(kind);
+        parts.into_iter().any(|(_, k)| self.holds_box(k, id))
+      }
     }
   }
 
@@ -140,22 +155,10 @@ impl<'ctx> Rc<'_, 'ctx> {
           rc.release_atomic_then(b, f, p, |b, _| rc.clear_channel(b, p))
         },
       ),
-      // A box: at its last reference, what it holds goes too.
       Kind::Boxed(id) => self.defined(
         &format!("ds_drop_{}", self.generator.code(kind)),
         kind,
-        |rc, b, f| {
-          let p = f.get_nth_param(0).expect("value").into_pointer_value();
-          let inner = rc.generator.box_inner(id);
-          rc.release_then(b, f, p, |b, _| {
-            if let Some(drop_inner) = rc.drop(inner)? {
-              let ty = rc.generator.kind_type(inner, rc.context);
-              let v = e(b.build_load(ty, p, "boxed"))?;
-              e(b.build_call(drop_inner, &[v.into()], ""))?;
-            }
-            Ok(())
-          })
-        },
+        |rc, b, f| rc.drop_boxes(b, f, id),
       ),
       Kind::Array(arr) => self.array_fn("ds_drop", kind, move |rc, b, f, data, _| {
         let elem = rc.generator.array_elem(arr);
@@ -188,6 +191,116 @@ impl<'ctx> Rc<'_, 'ctx> {
       // An object or function value has no count of its own: `drop` what it holds.
       _ => self.each_part("ds_drop", kind, |rc, k| rc.drop(k)),
     }
+  }
+
+  /// Drops a box: at its last reference, it's freed, and then what it holds goes too. If that holds
+  /// another such box, as the rest of a list does, this goes on with that one: a call for each
+  /// would run out of stack at the end of a long list.
+  fn drop_boxes(&self, b: &Builder<'ctx>, f: FunctionValue<'ctx>, id: usize) -> Result<(), String> {
+    let given = f.get_nth_param(0).expect("value").into_pointer_value();
+    let start = b.get_insert_block().expect("builder is positioned");
+    let head = self.context.append_basic_block(f, "each");
+    e(b.build_unconditional_branch(head))?;
+    b.position_at_end(head);
+    let boxed = e(b.build_phi(given.get_type(), "box"))?;
+    boxed.add_incoming(&[(&given, start)]);
+    let p = boxed.as_basic_value().into_pointer_value();
+    let inner = self.generator.box_inner(id);
+    let go_on = |next: PointerValue<'ctx>| {
+      let from = b.get_insert_block().expect("builder is positioned");
+      boxed.add_incoming(&[(&next, from)]);
+      e(b.build_unconditional_branch(head)).map(|_| ())
+    };
+    self.when_counted(b, f, p, |rc, b, count_ptr, count| {
+      let i64_t = rc.context.i64_type();
+      let next = e(b.build_int_sub(count, i64_t.const_int(1, false), "count"))?;
+      e(b.build_store(count_ptr, next))?;
+      let last = e(b.build_int_compare(IntPredicate::EQ, next, i64_t.const_zero(), "last"))?;
+      let free_bb = rc.context.append_basic_block(f, "free");
+      let kept_bb = rc.context.append_basic_block(f, "kept");
+      e(b.build_conditional_branch(last, free_bb, kept_bb))?;
+      b.position_at_end(free_bb);
+      let ty = rc.generator.kind_type(inner, rc.context);
+      let held = e(b.build_load(ty, p, "boxed"))?;
+      rc.free(b, p)?;
+      rc.drop_then(b, f, held, inner, id, &go_on)?;
+      b.position_at_end(kept_bb);
+      Ok(())
+    })
+  }
+
+  /// Drops `value`, but for a box `id` it holds, which `go_on` is given. All that's left to do is
+  /// return, which this does where there's no such box.
+  fn drop_then(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    value: BasicValueEnum<'ctx>,
+    kind: Kind,
+    id: usize,
+    go_on: &impl Fn(PointerValue<'ctx>) -> Result<(), String>,
+  ) -> Result<(), String> {
+    match kind {
+      Kind::Boxed(i) if i == id => return go_on(value.into_pointer_value()),
+      Kind::Object(_) | Kind::Func(_) => {
+        let parts = self.generator.counted_parts(kind);
+        let of_it = |i: u32| e(b.build_extract_value(value.into_struct_value(), i, "part"));
+        // The one that has the box, or else one that has another: two types can hold each other.
+        let has = |any: bool| {
+          let mut parts = parts.iter().rev();
+          parts.find(|(_, k)| {
+            self
+              .generator
+              .holds_box(*k, if any { None } else { Some(id) })
+          })
+        };
+        let left = has(false).or_else(|| has(true)).or(parts.last()).copied();
+        for (index, part) in parts.iter().filter(|p| Some(**p) != left) {
+          let drop = self.drop(*part)?.expect("counted part");
+          e(b.build_call(drop, &[of_it(*index)?.into()], ""))?;
+        }
+        if let Some((index, part)) = left {
+          return self.drop_then(b, f, of_it(index)?, part, id, go_on);
+        }
+      }
+      Kind::Union(_) => {
+        let value = value.into_struct_value();
+        let tag = e(b.build_extract_value(value, 0, "tag"))?.into_int_value();
+        for (i, member) in self.generator.members(kind).into_iter().enumerate() {
+          if !self.generator.is_counted(member) {
+            continue;
+          }
+          let (this, next) = (
+            self.context.append_basic_block(f, "member"),
+            self.context.append_basic_block(f, "next"),
+          );
+          let number = self.context.i64_type().const_int(i as u64, false);
+          let is_this = e(b.build_int_compare(IntPredicate::EQ, tag, number, "is_this"))?;
+          e(b.build_conditional_branch(is_this, this, next))?;
+          b.position_at_end(this);
+          let held = e(b.build_extract_value(value, i as u32 + 1, "member"))?;
+          self.drop_then(b, f, held, member, id, go_on)?;
+          b.position_at_end(next);
+        }
+      }
+      _ => {
+        if let Some(drop) = self.drop(kind)? {
+          // (Nothing here is used by it, so an optimized build can go to it and not come back.)
+          e(b.build_call(drop, &[value.into()], ""))?.set_tail_call(true);
+        }
+      }
+    }
+    e(b.build_return(None)).map(|_| ())
+  }
+
+  /// Frees the block whose payload is `p`.
+  fn free(&self, b: &Builder<'ctx>, p: PointerValue<'ctx>) -> Result<(), String> {
+    let block = self.header_ptr(b, p, 0)?;
+    let free = self
+      .module
+      .get_function(FREE)
+      .ok_or_else(|| "LLVM module is missing the runtime's ds_free".to_string())?;
+    e(b.build_call(free, &[block.into()], "")).map(|_| ())
   }
 
   /// A function `{prefix}_{code}` on an object or function value that calls `part_fn`'s
@@ -449,12 +562,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     e(b.build_conditional_branch(last, free_bb, done))?;
     b.position_at_end(free_bb);
     contents(b, f)?;
-    let block = self.header_ptr(b, p, 0)?;
-    let free = self
-      .module
-      .get_function(FREE)
-      .ok_or_else(|| "LLVM module is missing the runtime's ds_free".to_string())?;
-    e(b.build_call(free, &[block.into()], ""))?;
+    self.free(b, p)?;
     e(b.build_unconditional_branch(done))?;
     b.position_at_end(done);
     Ok(())
@@ -484,12 +592,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       e(b.build_conditional_branch(last, free_bb, kept_bb))?;
       b.position_at_end(free_bb);
       contents(b, f)?;
-      let block = rc.header_ptr(b, p, 0)?;
-      let free = rc
-        .module
-        .get_function(FREE)
-        .ok_or_else(|| "LLVM module is missing the runtime's ds_free".to_string())?;
-      e(b.build_call(free, &[block.into()], ""))?;
+      rc.free(b, p)?;
       e(b.build_unconditional_branch(kept_bb))?;
       b.position_at_end(kept_bb);
       Ok(())

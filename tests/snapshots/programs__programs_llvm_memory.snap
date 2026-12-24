@@ -49,7 +49,7 @@ declared_sets: live=0 allocations=98 bytes=13924
 destructuring: live=0 allocations=2 bytes=88
 empty_argument_after_await: live=0 allocations=44 bytes=1880
 empty_array_argument: live=0 allocations=25 bytes=1663
-empty_array_of_structs: live=0 allocations=32 bytes=1381
+empty_array_of_structs: live=0 allocations=32 bytes=1373
 empty_array_pattern: live=0 allocations=7 bytes=232
 empty_object: live=0 allocations=1 bytes=32
 enum_equality: live=0 allocations=28 bytes=1788
@@ -113,7 +113,7 @@ http_redirects: live=0 allocations=11572 bytes=820548
 http_repeated_headers: live=0 allocations=1408 bytes=92129
 http_request_bodies: live=0 allocations=2980 bytes=4983800
 http_responses: live=0 allocations=292 bytes=17676
-http_streaming: live=0 allocations=4416 bytes=288521
+http_streaming: live=0 allocations=4416 bytes=288569
 http_timeouts: live=0 allocations=2505 bytes=160170274
 if_without_else: live=0 allocations=45 bytes=2924
 indexing: live=0 allocations=6 bytes=190
@@ -142,6 +142,7 @@ local_function_calls: live=0 allocations=10 bytes=298
 local_functions: live=0 allocations=2 bytes=65
 log: live=0 allocations=498 bytes=30179
 logic_parentheses: live=0 allocations=60 bytes=3853
+long_lists: live=0 allocations=600036 bytes=28802042
 loop_break: live=0 allocations=107 bytes=5553
 loop_over_union_of_arrays: live=0 allocations=4 bytes=152
 loops: live=0 allocations=4 bytes=148

@@ -5,23 +5,17 @@ expression: "mir_rc_for(\"struct Made { a: [i32], b: [i32] }\nf total(m: Made) {
 fn f_total__o6e71d6dee3(v0 (m): object#0) -> i32 {
 bb0:
   v1: array#0 = field v0.0
-  dup v1
   v2: int = len v1
-  drop v1
   v3: i32 = convert v2
   v4: array#0 = field v0.1
-  dup v4
   v5: int = len v4
-  drop v4
   v6: i32 = convert v5
   v7: bool = add_ok v3 v6
   branch v7 bb1 bb2
 bb1:
   v9: i32 = add v3 v6
   v10: array#0 = field v0.0
-  dup v10
   v11: int = len v10
-  drop v10
   v12: i32 = convert v11
   v13: bool = add_ok v9 v12
   branch v13 bb3 bb4

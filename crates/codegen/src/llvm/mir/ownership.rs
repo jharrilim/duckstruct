@@ -27,6 +27,11 @@
 //! whole program at once, since a parameter passed on to another function is consumed
 //! only when that function's parameter is owned.
 //!
+//! What's read out of a borrowed parameter needs no counting either, where it's only read itself: the
+//! caller has the whole of it for as long as the function runs. It's *lent* (`lent`), as is what a loop
+//! goes on with if that's always lent (`count(right)` as a last call, which `recursion.rs` made a
+//! loop).
+//!
 //! Branches are first made simple: no branch passes block arguments, and every branch
 //! target has a single predecessor (a new block takes over the jump when needed), so each
 //! branch edge has a block of its own to put drops in.
@@ -101,24 +106,82 @@ fn consumed_vars(
   is_counted: &impl Fn(Kind) -> bool,
   borrowed: &Borrowed,
 ) -> HashSet<Var> {
-  // What each read-out value was read out of, first of all.
-  let mut source: HashMap<Var, Var> = HashMap::new();
-  for i in func.blocks.iter().flat_map(|b| &b.insts) {
-    if let (Some(dest), Some(from)) = (i.dest, i.op.read_out_of()) {
-      // Not a closure's captures: it's called again, so they stay shared anyway.
-      if !matches!(func.kind(from), Kind::Func(_)) && is_counted(func.kind(dest)) {
-        source.insert(dest, *source.get(&from).unwrap_or(&from));
-      }
-    }
-  }
-  let mut out = consumed_by(func, borrowed);
-  let read_from: Vec<Var> = out.iter().filter_map(|v| source.get(v).copied()).collect();
+  let sources = sources(func, is_counted);
+  let lent = lent(func, is_counted, borrowed);
+  let mut out = consumed_by(func, borrowed, &lent);
+  let read_from: Vec<Var> = out.iter().flat_map(|v| read_from(&sources, *v)).collect();
   out.extend(read_from);
   out
 }
 
-/// The variables some use in `func` consumes, themselves.
-pub(super) fn consumed_by(func: &Function, borrowed: &Borrowed) -> HashSet<Var> {
+/// What each counted value that's read out of another is read out of.
+fn sources(func: &Function, is_counted: &impl Fn(Kind) -> bool) -> HashMap<Var, Var> {
+  let insts = func.blocks.iter().flat_map(|b| &b.insts);
+  let read = insts.filter_map(|i| Some((i.dest?, i.op.read_out_of()?)));
+  // Not a closure's captures: it's called again, so they stay shared anyway.
+  let ours = read.filter(|(dest, from)| {
+    !matches!(func.kind(*from), Kind::Func(_)) && is_counted(func.kind(*dest))
+  });
+  ours.collect()
+}
+
+/// All that `v` was read out of, inside out.
+fn read_from(sources: &HashMap<Var, Var>, v: Var) -> impl Iterator<Item = Var> + '_ {
+  std::iter::successors(sources.get(&v).copied(), |v| sources.get(v).copied())
+}
+
+/// The counted values that something else keeps for as long as `func` runs, so that they aren't counted
+/// in it: its borrowed parameters, what's read out of those and only read itself, and the
+/// parameters of blocks that are only given such values and only read them.
+///
+/// Something taken out to be consumed isn't one, nor is what it was taken out of, as in `consumed_vars`.
+fn lent(func: &Function, is_counted: &impl Fn(Kind) -> bool, borrowed: &Borrowed) -> HashSet<Var> {
+  let mut lent: HashSet<Var> = HashSet::new();
+  if let Some(flags) = borrowed.get(&func.name) {
+    let params = func.params.iter().zip(flags);
+    lent.extend(params.filter(|(_, b)| **b).map(|(p, _)| *p));
+  }
+  if lent.is_empty() {
+    return lent;
+  }
+  // All that might be, and then without those that turn out not to be, until none do.
+  let mut read: Vec<(Var, Var)> = Vec::new();
+  for block in &func.blocks {
+    let counted = |v: &Var| is_counted(func.kind(*v));
+    lent.extend(block.params.iter().copied().filter(counted));
+    for i in block.insts.iter().filter(|i| result_is_borrowed(&i.op)) {
+      if let (Some(dest), Some(from)) = (i.dest.filter(counted), i.op.read_out_of()) {
+        read.push((dest, from));
+        lent.insert(dest);
+      }
+    }
+  }
+  let sources = sources(func, is_counted);
+  loop {
+    let mut not = consumed_by(func, borrowed, &lent);
+    let taken_from: Vec<Var> = not.iter().flat_map(|v| read_from(&sources, *v)).collect();
+    not.extend(taken_from);
+    let ends = read.iter().filter(|(_, from)| !lent.contains(from));
+    not.extend(ends.map(|(dest, _)| *dest));
+    for t in func.blocks.iter().flat_map(|b| b.term.targets()) {
+      let given = t.args.iter().zip(&func.block(t.block).params);
+      not.extend(given.filter(|(a, _)| !lent.contains(a)).map(|(_, p)| *p));
+    }
+    let before = lent.len();
+    lent.retain(|v| !not.contains(v));
+    if lent.len() == before {
+      return lent;
+    }
+  }
+}
+
+/// The variables some use in `func` consumes, themselves. A block consumes what it's given for its
+/// parameters, but for those that are `lent`.
+pub(super) fn consumed_by(
+  func: &Function,
+  borrowed: &Borrowed,
+  lent: &HashSet<Var>,
+) -> HashSet<Var> {
   let mut out = HashSet::new();
   for block in &func.blocks {
     for i in &block.insts {
@@ -130,7 +193,8 @@ pub(super) fn consumed_by(func: &Function, borrowed: &Borrowed) -> HashSet<Var> 
       }
       term => {
         for t in term.targets() {
-          out.extend(t.args.iter().copied());
+          let given = t.args.iter().zip(&func.block(t.block).params);
+          out.extend(given.filter(|(_, p)| !lent.contains(p)).map(|(a, _)| *a));
         }
       }
     }
@@ -146,10 +210,13 @@ pub(crate) fn insert_rc(
   borrowed: &Borrowed,
 ) {
   split_branch_edges(func);
-  let counted: Counted = (0..func.vars.len() as u32)
+  let mut counted: Counted = (0..func.vars.len() as u32)
     .map(Var)
     .filter(|v| is_counted(func.kind(*v)))
     .collect();
+  // (But for the parameters, which are `dup`ed for what consumes them.)
+  let lent = lent(func, &is_counted, borrowed);
+  counted.retain(|v| !lent.contains(v) || func.params.contains(v));
   // This function's borrowed parameters: its caller owns them, so they count as live
   // throughout. Never dropped here, and `dup`ed for any use that would consume them.
   let kept: HashSet<Var> = borrowed
@@ -313,7 +380,12 @@ fn rewrite_block(
   // The terminator consumes what it returns or passes along.
   let consumed: Vec<Var> = match &block.term {
     Terminator::Ret(v) => vec![*v],
-    Terminator::Jump(t) => t.args.clone(),
+    Terminator::Jump(t) => {
+      // (One that's lent to the block isn't the block's to drop.)
+      let given = t.args.iter().zip(&func.block(t.block).params);
+      let owned = given.filter(|(_, p)| counted.contains(p));
+      owned.map(|(a, _)| *a).collect()
+    }
     _ => Vec::new(),
   };
   for v in consumed {
