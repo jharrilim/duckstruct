@@ -1,0 +1,186 @@
+---
+// Every benchmark's times and memory, with the best of each row highlighted.
+import { about, measured, rows, winners } from './results';
+
+const source = 'https://github.com/jharrilim/duckstruct/blob/main/bench';
+const rust = (name: string, idiomatic: boolean) =>
+	`${source}/rust/src/bin/${name}${idiomatic ? '_idiomatic' : ''}.rs`;
+
+// How many programs Duckstruct is quickest at, against every way that Rust was built and written.
+const names = [...about.keys()].filter((name) => rows.some((r) => r.name === name));
+const lead = (name: string) => {
+	const all = rows.filter((r) => r.name === name);
+	return Math.min(...all.flatMap((r) => r.times.slice(1))) - all[0].times[0];
+};
+const won = names.filter((name) => lead(name) > 0).length;
+const tied = names.filter((name) => lead(name) === 0).length;
+---
+
+<p>
+	Duckstruct is the fastest at <strong>{won} of {names.length}</strong> programs{tied > 0 && `, and ties for it at ${tied}`}.
+	That's against the quickest Rust, however it was written and built.
+</p>
+
+<div class="scroll not-content" role="region" aria-label="Benchmark results" tabindex="0">
+	<table>
+		<thead>
+			<tr>
+				<th rowspan="2" scope="col" class="name">Program</th>
+				<th colspan="3" scope="colgroup" class="group">Time</th>
+				<th colspan="2" scope="colgroup" class="group">Most memory held</th>
+			</tr>
+			<tr>
+				<th scope="col" class="first">Duckstruct</th>
+				<th scope="col">Rust</th>
+				<th scope="col">Rust, checked</th>
+				<th scope="col" class="first">Duckstruct</th>
+				<th scope="col">Rust</th>
+			</tr>
+		</thead>
+		<tbody>
+			{
+				rows.map((row) => {
+					const cells = [
+						{ values: row.times, unit: 'ms', best: 'fastest' },
+						{ values: row.memory, unit: 'MB', best: 'least' },
+					];
+					return (
+						<tr class:list={{ idiomatic: row.idiomatic }}>
+							<th scope="row" class="name">
+								{row.idiomatic ? (
+									<>
+										<span class="sr-only">{row.name}, </span>
+										<a href={rust(row.name, true)}>against idiomatic Rust</a>
+									</>
+								) : (
+									<>
+										<a href={`${source}/duckstruct/${row.name}.ds`}>{row.name}</a>
+										<span class="what">
+											{about.get(row.name)!.split('`').map((part, i) => (i % 2 ? <code>{part}</code> : part))}
+										</span>
+									</>
+								)}
+							</th>
+							{cells.map(({ values, unit, best }) => {
+								const won = winners(values);
+								return values.map((value, i) => (
+									<td class:list={{ first: i === 0, best: won[i] }}>
+										<span>
+											{value}&nbsp;{unit}
+											{won[i] && <span class="sr-only"> ({best})</span>}
+										</span>
+									</td>
+								));
+							})}
+						</tr>
+					);
+				})
+			}
+		</tbody>
+	</table>
+</div>
+<p class="measured">{measured}</p>
+
+<style>
+	.scroll {
+		/* So that what's only for screen readers scrolls with the table, and doesn't widen the page. */
+		position: relative;
+		overflow-x: auto;
+		margin: 1.5rem 0 0.75rem;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.6rem;
+	}
+	table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: var(--sl-text-sm);
+		font-variant-numeric: tabular-nums;
+	}
+	th,
+	td {
+		padding: 0.45rem 0.75rem;
+		text-align: end;
+		white-space: nowrap;
+	}
+	thead th {
+		color: var(--sl-color-gray-2);
+		font-weight: 600;
+		vertical-align: bottom;
+	}
+	thead .group {
+		padding-bottom: 0;
+		text-align: center;
+		font-size: var(--sl-text-xs);
+		font-weight: 500;
+		color: var(--sl-color-gray-3);
+	}
+	.first,
+	.group {
+		border-inline-start: 1px solid var(--sl-color-gray-5);
+	}
+	th.name {
+		text-align: start;
+	}
+	tbody tr {
+		border-top: 1px solid var(--sl-color-gray-5);
+	}
+	tbody tr.idiomatic {
+		border-top: 0;
+	}
+	tbody th {
+		font-weight: 400;
+	}
+	tbody th a {
+		font-family: var(--sl-font-mono);
+		color: var(--sl-color-white);
+		text-decoration: none;
+	}
+	tbody th a:hover {
+		color: var(--sl-color-text-accent);
+		text-decoration: underline;
+	}
+	.idiomatic th {
+		padding-inline-start: 1.75rem;
+	}
+	.idiomatic th a {
+		font-family: var(--sl-font);
+		color: var(--sl-color-gray-2);
+	}
+	.what {
+		display: block;
+		max-width: 21rem;
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-3);
+		white-space: normal;
+	}
+	.what code {
+		font-family: var(--sl-font-mono);
+	}
+	td {
+		color: var(--sl-color-gray-2);
+	}
+	td > span {
+		display: inline-block;
+		padding: 0.1rem 0.5rem;
+		margin-inline-end: -0.5rem;
+		border-radius: 0.35rem;
+	}
+	.best > span {
+		background: var(--sl-color-accent-low);
+		color: var(--sl-color-accent-high);
+		font-weight: 700;
+	}
+	.measured {
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-3);
+	}
+	@media (max-width: 50rem) {
+		.what {
+			display: none;
+		}
+		th,
+		td {
+			padding-inline: 0.6rem;
+		}
+	}
+</style>

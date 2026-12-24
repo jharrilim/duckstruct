@@ -1,0 +1,33 @@
+---
+title: Benchmarks
+description: The same programs written in Duckstruct and in Rust, with how long each takes and how much memory it uses.
+# Its own page, outside the docs: no sidebar, and the width of the site.
+template: splash
+---
+
+import Results from '../../components/benchmarks/Results.astro';
+
+The same programs, written in Duckstruct and in Rust and built as each ships them: `ds compile` and
+`cargo build --release`. The best of each row is highlighted, for time and for memory. Where all of them
+are the same, nothing is.
+
+<Results />
+
+## Reading the table
+
+- **Rust, checked** is Rust with `overflow-checks` on. A Duckstruct program always stops when an integer
+  overflows. A released Rust program doesn't unless it's asked to, so this is the column that makes the
+  same promise.
+- **Against idiomatic Rust** is a second Rust program, written the way Rust usually would be. The first follows the
+  Duckstruct one step by step. The second changes things in place or borrows them, which Duckstruct has no way to
+  write. Only programs where that makes a difference have one.
+- **A few percent either way says little.** The machine is shared with others, and times on it move by 10% or so
+  from one run to the next.
+- Every version of a program has to print the same results. How much work to do is given when it runs, so
+  neither compiler can work out the answer ahead of time.
+
+`tally`, `totals` and `prices` are what Duckstruct does best against checked Rust. It asks whether anything overflowed once
+for many rounds of a loop, where Rust asks in each.
+
+[What's behind the larger gaps](https://github.com/jharrilim/duckstruct/blob/main/bench/README.md#results), and how to run them
+yourself, is in the repository.

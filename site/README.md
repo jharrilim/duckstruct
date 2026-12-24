@@ -13,6 +13,8 @@ npm run build    # outputs to dist/
 - Theme colours and fonts: `src/styles/theme.css`
 - Duckstruct code highlighting: `../dscode/syntaxes/duckstruct.tmLanguage.json`, shared with the
   VS Code extension
+- Benchmarks page: its table is read from `../bench/README.md` when the site is built
+  (`src/components/benchmarks/results.ts`)
 - Logo: `src/assets/logo.svg` (source of truth: `../brand/logo.svg`)
 
 Pushes to `main` deploy this site to GitHub Pages via `.github/workflows/deploy.yml`.

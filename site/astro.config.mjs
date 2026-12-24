@@ -19,8 +19,8 @@ const ogImageAlt = 'The Duckstruct duck logo next to the tagline "A functional l
 export default defineConfig({
 	site,
 	base,
-	// The playground imports the grammar, which is outside this folder.
-	vite: { server: { fs: { allow: ['.', '../dscode/syntaxes'] } } },
+	// The playground imports the grammar, and the benchmarks page their results, from outside this folder.
+	vite: { server: { fs: { allow: ['.', '../dscode/syntaxes', '../bench'] } } },
 	// Pages that moved under /guide and /docs: the old URLs still lead to them.
 	redirects: {
 		'/intro': `${base}/guide/intro/`,

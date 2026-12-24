@@ -9,7 +9,7 @@
 // remembered). Elsewhere, and on narrow screens, it opens over a dimmed page.
 import { Icon } from '@astrojs/starlight/components';
 import logo from '../assets/logo.svg';
-import { home, playground, sectionGroups, sectionOf, sections } from './siteLinks';
+import { benchmarks, home, playground, sectionGroups, sectionOf, sections } from './siteLinks';
 
 const { siteTitle, siteTitleHref, sidebar } = Astro.locals.starlightRoute;
 const label = 'Site menu';
@@ -66,6 +66,7 @@ const current = (link: { current: (p: string) => boolean }) =>
 						</li>
 					))
 				}
+				<li><a href={benchmarks.href} aria-current={current(benchmarks)}>{benchmarks.label}</a></li>
 				<li><a href={playground.href} aria-current={current(playground)}>{playground.label}</a></li>
 			</ul>
 	</nav>

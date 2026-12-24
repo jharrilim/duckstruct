@@ -8,6 +8,8 @@ on:
       - site/**
       # The grammar that highlights code, shared with the VS Code extension.
       - dscode/syntaxes/**
+      # The benchmarks page shows the results in it.
+      - bench/README.md
       # The playground runs the compiler, so compiler changes redeploy the site.
       - crates/**
       - Cargo.toml

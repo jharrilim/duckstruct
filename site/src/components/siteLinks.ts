@@ -25,6 +25,12 @@ export const playground: SiteLink = {
 	current: under('/playground'),
 };
 
+export const benchmarks: SiteLink = {
+	label: 'Benchmarks',
+	href: `${base}/benchmarks/`,
+	current: under('/benchmarks/'),
+};
+
 /** A section of pages: its sidebar groups are listed under it in the menus. */
 export interface Section extends SiteLink {
 	/** The URL prefix its pages are under, after the base: `/guide/`. */
