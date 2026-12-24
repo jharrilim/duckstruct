@@ -21,8 +21,26 @@ impl TyCheck {
     let index_span = self.hir_db.get_expr(index).span();
     let array_span = self.hir_db.get_expr(array).span();
 
+    // What the array or map may hold is what's read from it may be, which can be another.
+    let held = self.indexed_held(scope, array, array_typed);
+    let of_held = |this: &mut Self, read: TypedExpr| {
+      let read = this.ty_db.alloc(read);
+      match &held {
+        Some(Ty::Array(a)) => this.held_as(read, &a.element()),
+        Some(Ty::Map(_, value)) => this.held_as(read, value),
+        _ => {}
+      }
+      read
+    };
+
     if let Ty::Map(key, value) = &array_ty {
-      let (key, value) = (key.clone(), value.clone());
+      let (mut key, value) = (key.clone(), value.clone());
+      // A key of another type that the map may have.
+      if let Some(Ty::Map(may, _)) = &held {
+        if !Ty::assignable_from(&index_ty, &key) {
+          key = may.clone();
+        }
+      }
       if !self.check_key_fits(&key, &index_ty, index_span) {
         return self.ty_db.alloc(TypedExpr::Error);
       }
@@ -33,11 +51,12 @@ impl TyCheck {
         Ty::Never => Ty::Generic,
         value => value,
       };
-      return self.ty_db.alloc(TypedExpr::Index {
+      let read = TypedExpr::Index {
         array: array_typed,
         index: index_typed,
         ty,
-      });
+      };
+      return of_held(self, read);
     }
 
     // What isn't known may be a map, which a key is right for.
@@ -117,11 +136,12 @@ impl TyCheck {
         return self.ty_db.alloc(TypedExpr::Error);
       }
     };
-    self.ty_db.alloc(TypedExpr::Index {
+    let read = TypedExpr::Index {
       array: array_typed,
       index: index_typed,
       ty,
-    })
+    };
+    of_held(self, read)
   }
 
   /// An index: a number, and when it's known (given here), a whole one from 0. An error is

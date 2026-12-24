@@ -1,0 +1,64 @@
+// A function whose result has an `Option` inside it, called where the checker knows which of
+// its variants that is. The function's one version gives any `Option`; each call takes its own.
+
+struct Input { n: number, s: string }
+let { n, s } = match Input::decode("{\"n\": 1, \"s\": \"x\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0, s: "" },
+}
+let mixed = [n, s]
+
+f show(found) = match found {
+  Option::Some { value } => "at " + value,
+  Option::None => "none",
+}
+
+// In a tuple.
+f in_tuple(all: [number | string], j: number | string) = (all.position(f(x) = x == j), 1)
+print(in_tuple([1], "x"))
+print(in_tuple([1], 1))
+print(in_tuple([2], 1))
+print(in_tuple(mixed, s))
+print(in_tuple(mixed, n + 6))
+let (at, one) = in_tuple([1], "x")
+print(show(at) + ", " + one)
+
+// In an object, and in a struct.
+f in_object(all: [number | string], j: number | string) = { at: all.position(f(x) = x == j), n: 1 }
+print(in_object([1], "x"))
+print(in_object(mixed, s).at)
+struct Found<T> { at: Option<T>, n: number }
+f in_struct(all: [number | string], j: number | string) = Found { at: all.position(f(x) = x == j), n: 1 }
+print(in_struct([1], "x"))
+print(in_struct(mixed, s))
+
+// Further in: a tuple in a tuple, and one in a variant.
+f in_two(all: [number | string], j: number | string) = ((all.position(f(x) = x == j), "in"), 1)
+print(in_two([1], "x"))
+print(in_two(mixed, s))
+f in_some(all: [number | string], j: number | string) = Option::Some { value: (all.position(f(x) = x == j), 1) }
+print(in_some([1], "x"))
+print(in_some(mixed, s))
+
+// In an array.
+f in_array(all: [number | string], j: number | string) = [all.position(f(x) = x == j)]
+print(in_array([1], "x"))
+print(in_array(mixed, s))
+print(show(in_array([1], "x")[0]))
+
+// Said by the function, and what's found being text to free.
+f declared(all: [number | string], j: number | string): (Option<number>, number) = (all.position(f(x) = x == j), 1)
+print(declared([1], "x"))
+print(declared(mixed, s))
+f found(all: [number | string], j: number | string) = (all.find(f(x) = x == j), "s")
+print(found([1], "x"))
+print(found(mixed, s))
+
+// From a task.
+f pause(n: number | Task<number>) = n.await
+f waited(all: [number | string], j: number | string) = {
+  let n = pause(1).await
+  (all.position(f(x) = x == j), n)
+}
+print(waited([1], "x").await)
+print(waited(mixed, s).await)

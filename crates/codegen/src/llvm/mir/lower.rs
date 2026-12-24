@@ -1105,6 +1105,14 @@ impl Lowerer<'_, '_> {
             None => (result, body_kind),
           }
         }
+        // The same, for a union inside what the body gives (`(Option::None, i32)`, the body
+        // giving a tuple of any `Option`): what the body gives, narrowed at each call.
+        None if !self.goes_in(body_kind, d) && self.may_be(body_kind, d) => {
+          match whole.filter(|w| self.goes_in(body_kind, *w)) {
+            Some(whole) => (self.coerce(&mut b, result, whole)?, whole),
+            None => (result, body_kind),
+          }
+        }
         // Declared a struct whose fields are wider than the body's (`Result<A | B, _>`,
         // the body giving `Result::Ok` of an `A`): converted to it.
         None if self.can_coerce(body_kind, d) => (self.coerce(&mut b, result, d)?, d),
@@ -3681,11 +3689,19 @@ impl Lowerer<'_, '_> {
   /// `v`, a union, as its one member of type `ty` when the checker knows the value has it
   /// (an element of a mixed array whose position fixes its type): the union's other
   /// members can't occur, so the program aborts on them. A union of one struct's layouts
-  /// is converted to the type's. Anything else is `v` as it is.
+  /// is converted to the type's. A struct or tuple with such a union in it is rebuilt with
+  /// that narrowed. Anything else is `v` as it is.
   fn narrow_to_ty(&mut self, b: &mut FunctionBuilder, v: Var, ty: &Ty) -> Result<Var, String> {
-    let Kind::Union(_) = b.kind(v) else {
-      return Ok(v);
-    };
+    match b.kind(v) {
+      Kind::Union(_) => {}
+      Kind::Object(_) => {
+        return match self.generator.kind_from_ty(ty) {
+          Some(kind) => self.narrow_to_kind(b, v, kind),
+          None => Ok(v),
+        };
+      }
+      _ => return Ok(v),
+    }
     let members = self.generator.members(b.kind(v));
     let test = match ty {
       Ty::Number(t, v) => Some(TypeTest::Number(tycheck::typed_hir::settle(*t, *v))),
@@ -3699,22 +3715,129 @@ impl Lowerer<'_, '_> {
         .filter(|i| self.kind_passes(members[*i], &test))
         .collect(),
       // Another type with one kind (a struct, say): the member of that kind.
-      None => match self.generator.kind_from_ty(ty) {
-        Some(kind) if !matches!(kind, Kind::Union(_)) => {
-          // Every member is that struct, some with narrower fields (an `Option` field
-          // known to be `Some`, from one branch): any can occur, and is converted.
-          if self.widens_to(b.kind(v), kind) {
-            return self.coerce(b, v, kind);
-          }
-          (0..members.len()).filter(|i| members[*i] == kind).collect()
-        }
-        _ => return Ok(v),
-      },
+      None => {
+        return match self.generator.kind_from_ty(ty) {
+          Some(kind) => self.narrow_to_kind(b, v, kind),
+          None => Ok(v),
+        };
+      }
     };
     let [i] = fits[..] else {
       return Ok(v);
     };
     Ok(self.narrow_to_member(b, v, i))
+  }
+
+  /// [`Lowerer::narrow_to_ty`], to a type of kind `kind`.
+  fn narrow_to_kind(&mut self, b: &mut FunctionBuilder, v: Var, kind: Kind) -> Result<Var, String> {
+    let from = b.kind(v);
+    if !self.narrows(from, kind) {
+      return Ok(v);
+    }
+    if let Kind::Object(shape) = from {
+      let Kind::Object(want) = kind else {
+        return Ok(v);
+      };
+      let Shape { name, fields } = self.generator.shape(shape);
+      let mut vals = Vec::with_capacity(fields.len());
+      for ((field, _), (_, want)) in fields.iter().zip(self.generator.shape(want).fields) {
+        let f = self.read_field(b, v, field)?;
+        vals.push(self.narrow_to_kind(b, f, want)?);
+      }
+      let shape = self.generator.intern_shape(Shape {
+        name,
+        fields: fields
+          .into_iter()
+          .zip(&vals)
+          .map(|((field, _), f)| (field, b.kind(*f)))
+          .collect(),
+      });
+      return Ok(b.emit(
+        Kind::Object(shape),
+        Op::MakeObject {
+          shape,
+          fields: vals,
+        },
+      ));
+    }
+    // Every member is that struct, some with narrower fields (an `Option` field known to be
+    // `Some`, from one branch): any can occur, and is converted.
+    if self.widens_to(from, kind) {
+      return self.coerce(b, v, kind);
+    }
+    let members = self.generator.members(from);
+    if let Some(i) = members.iter().position(|m| *m == kind) {
+      return Ok(self.narrow_to_member(b, v, i));
+    }
+    // No member is just that: the only one that may hold it, with what's in it narrowed.
+    let fits: Vec<usize> = (0..members.len())
+      .filter(|i| self.may_be(members[*i], kind))
+      .collect();
+    let [i] = fits[..] else {
+      return Ok(v);
+    };
+    let member = self.narrow_to_member(b, v, i);
+    self.narrow_to_kind(b, member, kind)
+  }
+
+  /// Whether a value of kind `from`, known to be of kind `to`, has a union to narrow: it's
+  /// one, or a struct with one in it.
+  fn narrows(&self, from: Kind, to: Kind) -> bool {
+    match (from, to) {
+      (Kind::Union(_), Kind::Union(_)) => false,
+      (Kind::Union(_), _) => true,
+      (Kind::Object(x), Kind::Object(y)) if x != y && self.may_be(from, to) => {
+        let (x, y) = (self.generator.shape(x), self.generator.shape(y));
+        let mut fields = x.fields.iter().zip(&y.fields);
+        fields.any(|((_, f), (_, t))| self.narrows(*f, *t))
+      }
+      _ => false,
+    }
+  }
+
+  /// Whether some value of kind `from` may be one of kind `to`: one goes into the other, or
+  /// a union in `from` has a member that's what `to` has there.
+  fn may_be(&self, from: Kind, to: Kind) -> bool {
+    match (from, to) {
+      _ if from == to => true,
+      (_, Kind::Union(_)) => {
+        let members = self.generator.members(to);
+        members.into_iter().all(|t| self.may_be(from, t)) || self.goes_in(from, to)
+      }
+      (Kind::Union(_), _) => {
+        let members = self.generator.members(from);
+        members.into_iter().any(|m| self.may_be(m, to))
+      }
+      (Kind::Array(x), Kind::Array(y)) => {
+        match (self.generator.array_elem(x), self.generator.array_elem(y)) {
+          (Some(x), Some(y)) => self.may_be(x, y),
+          // `[]`, which any array may be.
+          _ => true,
+        }
+      }
+      (Kind::Object(x), Kind::Object(y)) => {
+        let (x, y) = (self.generator.shape(x), self.generator.shape(y));
+        x.name == y.name
+          && x.fields.len() == y.fields.len()
+          && x
+            .fields
+            .iter()
+            .zip(&y.fields)
+            .all(|((n, f), (m, t))| n == m && self.may_be(*f, *t))
+      }
+      (Kind::Task(x), Kind::Task(y)) => {
+        self.may_be(self.generator.task_result(x), self.generator.task_result(y))
+      }
+      (Kind::Map(_), Kind::Map(_)) => {
+        match (self.generator.map_parts(from), self.generator.map_parts(to)) {
+          (Some((k, v)), Some((wk, wv))) => self.may_be(k, wk) && self.may_be(v, wv),
+          _ => true,
+        }
+      }
+      // A box as what it holds. (`to` gets smaller each time, so this ends.)
+      (Kind::Boxed(id), Kind::Object(_)) => self.may_be(self.generator.box_inner(id), to),
+      _ => self.goes_in(from, to),
+    }
   }
 
   /// Union `v` as its member `i`, aborting if it holds another.
@@ -5021,7 +5144,8 @@ impl Lowerer<'_, '_> {
       let wider = self.generator.join_or_union(k, b.kind(x));
       if wider != k {
         let arr = self.generator.intern_array(Some(wider));
-        recv = self.coerce(b, recv, Kind::Array(arr))?;
+        let whole = b.whole(recv);
+        recv = self.coerce(b, whole, Kind::Array(arr))?;
       }
       x = self.coerce(b, x, wider)?;
     }
@@ -5117,7 +5241,9 @@ impl Lowerer<'_, '_> {
             return Ok(recv);
           }
           let nothing = b.emit(elem, Op::Zero);
-          Ok(b.emit(b.kind(recv), Op::ArraySet(recv, i, nothing)))
+          let emptied = b.emit(b.kind(recv), Op::ArraySet(recv, i, nothing));
+          b.note_emptied(emptied, recv);
+          Ok(emptied)
         }
         ("push", [arg]) => {
           let (recv, x) = self.fitted(b, recv, elem, arg, scope)?;
@@ -8094,16 +8220,15 @@ impl Lowerer<'_, '_> {
     })
   }
 
-  /// Whether a loop's body gives an array of a union (or of arrays of one), of which the
-  /// array its accumulator starts as may hold less (`[J::Null]`, given for a `[J]`): if it
-  /// does, it starts again from an array of both.
+  /// Whether a loop's body gives an array or a map of a union (or of arrays or maps of one),
+  /// of which the one its accumulator starts as may hold less (`[J::Null]`, given for a
+  /// `[J]`): if it does, it starts again from one of both.
   fn may_add_others(&self, lp: &Loop<'_>) -> bool {
     fn of_a_union(ty: &Ty) -> bool {
+      let is = |held: &Ty| matches!(held, Ty::Union(_)) || of_a_union(held);
       match ty {
-        Ty::Array(a) => {
-          let element = a.element();
-          matches!(element, Ty::Union(_)) || of_a_union(&element)
-        }
+        Ty::Array(a) => is(&a.element()),
+        Ty::Map(key, value) => is(key) || is(value),
         _ => false,
       }
     }
@@ -8398,6 +8523,17 @@ impl Lowerer<'_, '_> {
       let elems = |id| self.generator.array_elem(id).is_some();
       if started != built && elems(started) && elems(built) && self.may_add_others(lp) {
         let wider = self.generator.join_or_union(acc_kind, body_kind);
+        if wider != acc_kind {
+          return Ok(Err(wider));
+        }
+      }
+    }
+    if let (Some(_), Some(_)) = (
+      self.generator.map_parts(acc_kind),
+      self.generator.map_parts(body_kind),
+    ) {
+      if acc_kind != body_kind && self.may_add_others(lp) {
+        let wider = self.widened(acc_kind, body_kind);
         if wider != acc_kind {
           return Ok(Err(wider));
         }

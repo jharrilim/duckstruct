@@ -1,0 +1,93 @@
+// What a map parameter, an annotated `let` or a function's declared result may be given is what
+// it's declared to hold, whatever it's known to hold already.
+struct Input { n: number }
+let input = match Input::decode("{\"n\": 3}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0 },
+}
+let key = "k" + input.n
+
+// Maps: values, keys, and both of the ones that look one up.
+f put(m: Map<string, number | string>, j: number | string) = m.set("k", j).set("n", 4)
+print(put(["a": 1], "x" + input.n))
+print(put(["a": 1], input.n))
+f mark(m: Map<number | string, number>, k: number | string) = m.set(k, 7)
+print(mark(["a": 1], input.n))
+print(mark(["a": 1], key))
+f or(m: Map<string, number | string>, other: number | string) = m.get_or("z", other)
+print(or(["a": 1], key))
+f find(m: Map<number | string, number>, k: number | string) = m.get(k)
+print(find(["k3": 1], input.n))
+print(find(["k3": 1], key))
+f at(m: Map<number | string, number>, k: number | string) = m[k]
+print(at(["k3": 1], key))
+f without(m: Map<number | string, number>, k: number | string) = m.remove(k)
+print(without(["k3": 1], input.n))
+print(without(["k3": 1], key))
+
+// `update` takes the value out of the map first, which then holds something else.
+f change(m: Map<string, number | string>, k: string) = m.update(k, 0, f(x) = key)
+print(change(["k3": 1, "b": 2], key))
+f add(m: Map<string, [number | string]>, k: string) = m.update(k, [], f(xs) = xs.push("s"))
+print(add(["k3": [1], "b": [2]], key))
+print(add(["a": [1]], key))
+f nest(m: Map<string, Map<string, number | string>>, k: string) = m.update(k, [:], f(x) = x.set("in", "s"))
+print(nest(["k3": ["z": 1]], key))
+print(nest(["a": ["z": 1]], key))
+f row(rows: [[number | string]], i: number) = rows.update(i, f(x) = x.push("s"))
+print(row([[1], [2]], input.n - 2))
+
+// Loops that start from one.
+f fill(m: Map<string, number | string>, n: number): Map<string, number | string> =
+  for i in 0..n |m| |acc| acc.set("i" + i, "v")
+print(fill(["a": 1], input.n))
+f grow(m: Map<string, number | string>, n: number) =
+  while n > 0 |m| |acc| if acc.length() > n { break acc } else { acc.set("i" + acc.length(), "v") }
+print(grow(["a": 1], input.n))
+
+// `let`s.
+let all: [number | string] = [1]
+print(all.push(key).push(input.n))
+print(all.set(0, key))
+print(all.update(0, f(x) = key))
+print(all.slice(0, 1).push(key))
+print(all.contains(key))
+print(for i in 0..input.n |all| |acc| acc.push("i" + i))
+print(while input.n > 0 |all| |acc| if acc.length() > input.n { break acc } else { acc.push(key) })
+let same = all
+print(same.push(key))
+f inside(n: number) {
+  let xs: [number | string] = [n]
+  let more = xs.push("in")
+  for i in 0..n |more| |acc| acc.push("i" + i)
+}
+print(inside(input.n))
+// (From nothing, through a function.)
+f put_in(xs: [number | string], x: number | string): [number | string] = xs.push(x)
+f from(xs: [number | string], n: number) = for i in 0..n |xs| |acc| put_in(acc, i)
+let none: [number | string] = []
+print(for i in 0..input.n |none| |acc| put_in(acc, "i" + i))
+print(from(none, input.n))
+print(from([], input.n))
+let no_ages: Map<string, number | string> = [:]
+print(for i in 0..input.n |no_ages| |acc| acc.set("i" + i, i).set("last", key))
+let rows: [[number | string]] = [[1], [2]]
+print(rows[0].push(key))
+f loose(xs, x) = xs.push(x)
+print(loose(all, key))
+enum J { Null, Flag { on: boolean } }
+let flags: [J] = [J::Null]
+print(flags.push(J::Flag { on: input.n > 2 }))
+
+// What a function gives.
+f one(): [number | string] = [1]
+print(one().push(key))
+let two = one()
+print(two.push(key).push(2))
+f ages(): Map<string, number | string> = ["a": 1]
+print(ages().set("b", key))
+let kept: Map<string, number | string> = ages()
+print(kept.set("b", key))
+f early() = later().push(key)
+f later(): [number | string] = [1]
+print(early())

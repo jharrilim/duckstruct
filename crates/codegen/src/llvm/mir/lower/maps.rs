@@ -61,7 +61,14 @@ impl Lowerer<'_, '_> {
     let Some((key_kind, value_kind)) = self.generator.map_parts(kind) else {
       return Err("LLVM backend: setting a key of a map without kinds".to_string());
     };
-    let map = self.coerce(b, map, kind)?;
+    let map = match b.kind(map) == kind {
+      true => map,
+      // (What it let go of can't be converted: what it had before is, and then replaced.)
+      false => {
+        let whole = b.whole(map);
+        self.coerce(b, whole, kind)?
+      }
+    };
     let key = self.coerce(b, key, key_kind)?;
     let value = self.coerce(b, value, value_kind)?;
     Ok(b.emit(kind, Op::Map(MapOp::Set, vec![map, key, value])))
@@ -251,7 +258,7 @@ impl Lowerer<'_, '_> {
         } else {
           MapOp::Emptied
         };
-        match parts {
+        let without = match parts {
           Some((want, _)) if self.fits(b.kind(*key), want) => {
             let key = self.coerce(b, *key, want)?;
             b.emit(kind, Op::Map(op, vec![map, key]))
@@ -270,7 +277,11 @@ impl Lowerer<'_, '_> {
             })?
           }
           _ => map,
+        };
+        if method == "__emptied" {
+          b.note_emptied(without, map);
         }
+        without
       }
       ("keys", []) => self.map_list(b, map, MapOp::Keys),
       ("values", []) => self.map_list(b, map, MapOp::Values),
@@ -449,7 +460,7 @@ impl Lowerer<'_, '_> {
   }
 
   /// The kind that values of both go into: the wider, part by part, or else a union.
-  fn widened(&self, a: Kind, b: Kind) -> Kind {
+  pub(super) fn widened(&self, a: Kind, b: Kind) -> Kind {
     let in_union = matches!(a, Kind::Union(_)) || matches!(b, Kind::Union(_));
     if in_union && (self.holds_open_map(a) || self.holds_open_map(b)) {
       return self.widened_members(a, b);
@@ -562,7 +573,7 @@ impl Lowerer<'_, '_> {
   /// Lowers a loop with `lower`, and again from where it began with the kind it says its
   /// accumulator should start with, until it gives the loop's value. A loop may only start
   /// again where there are maps, or where it says it `may` (one starting from `[]`, or from an
-  /// array its body adds something else to).
+  /// array or a map its body adds something else to).
   pub(super) fn starting_again(
     &mut self,
     b: &mut FunctionBuilder,

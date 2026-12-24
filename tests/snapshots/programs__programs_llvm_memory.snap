@@ -157,6 +157,7 @@ map_lookups: live=0 allocations=394 bytes=30249
 map_struct_keys: live=0 allocations=126 bytes=14592
 map_versions: live=0 allocations=13992 bytes=1027148
 maps: live=0 allocations=217 bytes=24524
+maps_and_lets_keep_their_type: live=0 allocations=1754 bytes=73482
 match: live=0 allocations=3 bytes=126
 match_literals: live=0 allocations=6 bytes=198
 match_patterns: live=0 allocations=10 bytes=327
@@ -179,6 +180,7 @@ module_paths: live=0 allocations=141 bytes=4723
 modules: live=0 allocations=16 bytes=600
 multi_key_sort: live=0 allocations=2529 bytes=177976
 nan_comparisons: live=0 allocations=0 bytes=0
+narrowed_inside_results: live=0 allocations=220 bytes=9379
 narrowing: live=0 allocations=5 bytes=180
 negative_zero: live=0 allocations=6 bytes=187
 nested_patterns: live=0 allocations=75 bytes=3927
