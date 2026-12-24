@@ -128,6 +128,28 @@ impl TyCheck {
     )
   }
 
+  /// Whether a value of type `ty` can't have an array in it, at any depth: `false` when it isn't
+  /// known. (Not a type that's in itself, which isn't followed for long.)
+  pub fn holds_no_array(&self, ty: &Ty) -> bool {
+    self.without_arrays(ty, 4)
+  }
+
+  fn without_arrays(&self, ty: &Ty, depth: usize) -> bool {
+    let Some(deeper) = depth.checked_sub(1) else {
+      return false;
+    };
+    match ty {
+      Ty::Number(..) | Ty::String(_) | Ty::Boolean(_) => true,
+      Ty::Object(Some(fields)) => fields.values().all(|t| self.without_arrays(t, deeper)),
+      Ty::Tuple(parts) => parts.iter().all(|t| self.without_arrays(t, deeper)),
+      Ty::Union(members) => members.iter().all(|t| self.without_arrays(t, deeper)),
+      Ty::Instance(name, args, _) => self
+        .instance_fields(name, args, None)
+        .is_some_and(|fields| fields.iter().all(|(_, t)| self.without_arrays(t, deeper))),
+      _ => false,
+    }
+  }
+
   /// [`TyCheck::instance_fields`]'s field `field`.
   pub(super) fn instance_field(
     &self,

@@ -125,6 +125,7 @@ How each operation treats its operands:
 | string `a + b` | consumes `a` (reused in place if unique and big enough), borrows `b` | owned |
 | `xs.length()` | borrows | number |
 | `xs.push(v)` | consumes `xs` (reused in place if unique and `len < cap`), consumes `v` | owned |
+| `xs.set(i, v)` | consumes `xs` (reused in place if unique: see [array-set.md](array-set.md)), consumes `v` | owned |
 | `o.field` | borrows `o`, `dup`s the field | owned |
 | array / object literal | consumes elements / fields | owned |
 | user function call | consumes arguments for owned parameters, borrows them for borrowed ones | owned |

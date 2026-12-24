@@ -1,4 +1,4 @@
-//! Which `push`es in a fold's body may append in place on JavaScript.
+//! Which `push`es and `set`s in a fold's body may be done in place on JavaScript.
 //!
 //! `push` gives a new array, which on JavaScript means copying the old one, so a fold
 //! building an array one element at a time takes quadratic time. A fold's accumulator is
@@ -12,6 +12,11 @@
 //! onto it is a push onto the part (`Aliases`). Reading a part's length where it's read
 //! before the body's result is made (in a `let`, or an `if`'s condition) doesn't count as
 //! a use of it: the pushes that may append in place are all in that result.
+//!
+//! `set` is the same, but for one thing: a body that sets an element nearly always reads others.
+//! Reading one (`acc[i]`) doesn't count as a use of the array either, where it's read before the
+//! `set`: before the result is made, or in the arguments of a `set` onto the array itself. (Only
+//! where an element holds no array, which might be one the loop made.)
 //!
 //! The accumulator's first value comes from outside the loop, so it may be shared: at
 //! run time such a push copies an array the first time and tags the copy with a token of
@@ -94,6 +99,7 @@ fn bind(
 /// `body` binds a name `acc` of its own (which the counting doesn't tell apart).
 pub fn owned_pushes(
   db: &TypedDatabase,
+  no_array: &dyn Fn(&Ty) -> bool,
   body: &TypedDatabaseIdx,
   acc: &str,
   acc_ty: &Ty,
@@ -114,6 +120,7 @@ pub fn owned_pushes(
   }
   let mut counter = Counter {
     db,
+    no_array,
     acc,
     fields,
     rebound: false,
@@ -122,6 +129,7 @@ pub fn owned_pushes(
     lengths_free: true,
     before: false,
     on_path: true,
+    setting: None,
   };
   let uses = counter.uses(body);
   if counter.rebound {
@@ -176,6 +184,7 @@ pub struct OwnedParams {
 /// Empty unless there are some of each.
 pub fn owned_param_pushes(
   db: &TypedDatabase,
+  no_array: &dyn Fn(&Ty) -> bool,
   name: &str,
   params: &[String],
   body: &TypedDatabaseIdx,
@@ -192,6 +201,7 @@ pub fn owned_param_pushes(
   // Calls by its name are of itself only when the body binds nothing else to it.
   let mut names = Counter {
     db,
+    no_array,
     acc: name,
     fields: false,
     rebound: false,
@@ -200,6 +210,7 @@ pub fn owned_param_pushes(
     lengths_free: false,
     before: false,
     on_path: true,
+    setting: None,
   };
   names.uses(body);
   if calls.is_empty() || names.rebound {
@@ -211,6 +222,7 @@ pub fn owned_param_pushes(
   for (i, param) in params.iter().enumerate() {
     let mut counter = Counter {
       db,
+      no_array,
       acc: param,
       fields: false,
       rebound: false,
@@ -219,6 +231,7 @@ pub fn owned_param_pushes(
       lengths_free: false,
       before: false,
       on_path: true,
+      setting: None,
     };
     let uses = counter.uses(body);
     if counter.rebound || uses.get(&None).copied().unwrap_or(0) > 1 {
@@ -302,7 +315,7 @@ fn starts_from(db: &TypedDatabase, e: &TypedDatabaseIdx, acc: &str) -> bool {
   matches!(db.expr(init), TypedExpr::VariableRef { var, .. } if var == acc)
 }
 
-/// Marks `e` when it's a push onto the accumulator (`acc.push(x)`, or `acc.field.push(x)`
+/// Marks `e` when it's a push (or a set) onto the accumulator (`acc.push(x)`, or `acc.field.push(x)`
 /// with `field`, either by a name of `aliases`), or onto such a push's result
 /// (`acc.push(x).push(y)`).
 fn mark(
@@ -324,7 +337,8 @@ fn mark(
   else {
     return false;
   };
-  if method != "push" || args.len() != 1 || !matches!(db.expr(object).ty(), Ty::Array(_)) {
+  let updates = matches!((method.as_str(), args.len()), ("push", 1) | ("set", 2));
+  if !updates || !matches!(db.expr(object).ty(), Ty::Array(_)) {
     return false;
   }
   let onto_acc = match part_of(db, object, acc, field, aliases) {
@@ -408,6 +422,8 @@ fn in_tails(
 
 struct Counter<'a> {
   db: &'a TypedDatabase,
+  /// Whether a value of a type holds no array (`TyCheck::holds_no_array`).
+  no_array: &'a dyn Fn(&Ty) -> bool,
   acc: &'a str,
   /// Whether the accumulator is a struct, whose fields are counted apart.
   fields: bool,
@@ -431,6 +447,8 @@ struct Counter<'a> {
   /// these run first (an `if`'s condition, a block's `let`s) runs before the result is
   /// made; what's in the result (its fields, a call's arguments) doesn't.
   on_path: bool,
+  /// The part whose `set` this is in the arguments of: it's as it was until they've run.
+  setting: Option<Option<String>>,
 }
 
 impl Counter<'_> {
@@ -618,12 +636,44 @@ impl Counter<'_> {
         }
         // It may be called after the result is made.
         let outer = std::mem::replace(&mut self.before, false);
+        let setting = self.setting.take();
         let used = self.uses(body);
         self.before = outer;
+        self.setting = setting;
         used
           .into_iter()
           .map(|(k, n)| (k, if n > 0 { MANY } else { 0 }))
           .collect()
+      }
+      // An element, read before the array is changed.
+      TypedExpr::Index { array, index, ty }
+        if (self.no_array)(ty)
+          && matches!(db.expr(array).ty(), Ty::Array(_))
+          && self.part(array).is_some_and(|part| {
+            self.lengths_free && self.before || self.setting.as_ref() == Some(&part)
+          }) =>
+      {
+        self.uses(index)
+      }
+      // `acc.set(i, x)`: one use, and those of `i` and `x`.
+      TypedExpr::FunctionCall { def, args, .. }
+        if args.len() == 2
+          && matches!(db.expr(def), TypedExpr::ObjectFieldAccess { object, field, .. }
+            if field == "set"
+              && matches!(db.expr(object).ty(), Ty::Array(_))
+              && self.part(object).is_some()) =>
+      {
+        let TypedExpr::ObjectFieldAccess { object, .. } = db.expr(def) else {
+          unreachable!()
+        };
+        let part = self.part(object).expect("a part");
+        let outer = self.setting.replace(part.clone());
+        let mut used = Uses::from([(part, 1)]);
+        for a in args {
+          used = sum(used, self.uses(a));
+        }
+        self.setting = outer;
+        used
       }
       // A part's length, read before the result is made: what's read is a number, from
       // the array as it was.

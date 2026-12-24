@@ -1,0 +1,108 @@
+// `set`, `update` and `swap` on arrays: each gives another array, and the one it's of is as it
+// was. Loops do them in place where nothing else holds the array, which nothing here may see.
+struct In { n: i32, s: string, w: i64 }
+let i = In::decode("{\"n\": 3, \"s\": \"ab\", \"w\": 1}")?
+let xs = for k in 0..i.n { k * 10 }
+print(xs.set(1, 7))
+print(xs)
+print(xs.update(1, f(x) = x + 1))
+print(xs.swap(0, 2))
+print(xs.set(i.w, 5))
+print([1, 2, 3].set(0, 9))
+print([1, 2, 3].set(i.n - 1, 9))
+print([1, 2, 3].update(0, f(x) = x * 100))
+print([1, 2, 3].swap(0, 2))
+// Rows.
+let g = for y in 0..3 { for x in 0..3 { y * 10 + x } }
+let h = for k in 0..9 |g| |g| g.update(k / 3, f(row) = row.set(k % 3, -k))
+print(h)
+print(g)
+// Strings, structs, enums, options, maps, unions.
+let ss = for k in 0..3 { i.s + k }
+print((for k in 0..3 |ss| |ss| ss.set(k, ss[k] + "!")).join(","))
+print(ss.update(2, f(s) = s + "?").join(",") + ss.join(","))
+struct P { name: string, at: [i32] }
+enum E { A { s: string }, B }
+let ps = for k in 0..3 { P { name: i.s + k, at: [k] } }
+let qs = ps.update(1, f(p) = P { name: p.name + "x", at: p.at.push(4) })
+for p in qs print("${p.name} ${p.at.length()}")
+for p in ps print("${p.name} ${p.at.length()}")
+let es = for k in 0..3 { if k == 1 { E::B } else { E::A { s: i.s } } }
+for e in es.set(1, E::A { s: "new" + i.s }).swap(0, 1).update(2, f(e) = E::B) print(match e { E::A { s } => s, E::B => "B" })
+let us: [i32 | string] = [1, i.s]
+print(us.set(0, "z" + i.s).update(1, f(u) = 5))
+let os = for k in 0..3 { if k == 0 { Option::None } else { Option::Some { value: i.s + k } } }
+for o in os.set(0, Option::Some { value: "o" + i.s }).set(1, Option::None) print(match o { Option::Some { value } => value, Option::None => "none" })
+let ms = for k in 0..2 { [i.s: k] }
+print(ms.update(1, f(m) = m.set("k", 5)))
+let ls: [i64] = [1, 2]
+print(ls.set(0, i.w + 9007199254740993))
+print(([[1]].push([2])).set(0, []))
+f gen(a, k, v) = a.set(k, v)
+print(gen(xs, 1, 5))
+print(gen(["a": 1], "b", 2))
+// Fields of an accumulator, and a struct's elements.
+struct Acc { a: [i32], b: [i32], n: i32 }
+let acc = for k in 0..3 |Acc { a: xs, b: xs, n: 0 }| |s| Acc { a: s.a.set(k, s.a[k] + 1), b: s.b.set(k, s.a[k]), n: s.n + s.b[k] }
+print(acc.a)
+print(acc.b)
+print(acc.n)
+print(xs)
+
+// A loop that starts from an array that's used after it, with a round or without.
+f filled(xs: [i32], n: i32): [i32] = for k in 0..n |xs| |a| a.set(k, -1)
+print(filled(xs, 2))
+print(xs)
+f filled_after(xs: [i32], n: i32): [i32] = {
+  let a = for k in 0..n |xs| |a| a.set(k, -1)
+  a.set(0, -2)
+}
+print(filled_after(xs, i.n - 3))
+print(xs)
+print(filled_after(xs, i.n))
+print(xs)
+// An empty one, whose loop has no rounds.
+let none = for x in xs where x > 1000 { x }
+print(filled(none, 0))
+// A round that keeps the array it's given, and one that sets it twice.
+let kept = for k in 0..i.n |{ now: xs, all: [xs] }| |s| {
+  let next = s.now.set(k, k).set(0, s.now[k])
+  { now: next, all: s.all.push(next).push(s.now) }
+}
+print(kept.now)
+print(kept.all)
+// An element read once it's been set is what it was before.
+print(for k in 0..2 |xs| |a| a.set(k, 100).set(k + 1, a[k]))
+struct Two { a: [i32], b: [i32] }
+let two = for k in 0..i.n |Two { a: xs, b: xs.set(0, 50) }| |s| Two { a: s.a.set(k, s.b[k]), b: s.b.set(k, s.a[k]) }
+print(two.a)
+print(two.b)
+// Loops in loops, over the same array and other ones; leaving early; setting it in some rounds.
+let sieve = for a in 2..8 |for _ in 0..50 { true }| |s|
+  if s[a] { for k in a..(49 / a + 1) |s| |s| s.set(a * k, false) } else { s }
+print(for a in 2..50 where sieve[a] { a })
+print(for k in 0..i.n |xs| |a| if k == 1 { break a } else { a.set(k, 7) })
+print(for k in 0..i.n |xs| |a| if k == 1 { a } else { a.set(k, 7) })
+print(xs)
+// Two arrays that take turns.
+let turns = for k in 0..i.n |(xs, xs)| |t| (t.1.set(k, k), t.0.set(k, -k))
+print(turns.0)
+print(turns.1)
+// A function that hands an array on to itself.
+f down(xs: [i32], n: i32): [i32] = if n < 0 { xs } else { down(xs.set(n, xs[n] + n), n - 1) }
+print(down(xs, 2))
+print(xs)
+// In an array of arrays, each a row that others hold too.
+let rows = for k in 0..i.n { xs }
+print(rows.update(1, f(row) = row.set(0, 1)).swap(0, 1))
+print(rows)
+print(for k in 0..i.n |rows| |r| r.set(k, r[0].set(k, 1)))
+print(rows)
+// Many rounds, which would take minutes if each copied the array.
+let counts = for k in 0..i.n * 50000 |for _ in 0..50000 { 0 }| |c| { let at = k % 50000
+  c.set(at, c[at] + 1) }
+print(counts[7])
+struct Dot { x: f64, v: f64 }
+let dots = for k in 0..50000 |for k in 0..50000 { Dot { x: k as f64, v: 0.5 } }| |all| { let d = all[k]
+  all.set(k, Dot { x: d.x + d.v, v: d.v }) }
+print(dots[7].x)

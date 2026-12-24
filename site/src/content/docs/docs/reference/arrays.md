@@ -6,7 +6,7 @@ tableOfContents:
 ---
 
 The methods every array has. They're built in, so they need no `use`. None of them changes the
-array: arrays are immutable, so `push` returns a new one.
+array: arrays are immutable, so `push` and `set` return a new one.
 
 **Backends:** both. When the array is known as the program is compiled, so are these methods'
 results: the checker works out that `xs.any(big)` below is `true`, and warns about a `match`
@@ -54,13 +54,16 @@ print(xs.slice(1))                  // [12, 40]
 | [`position`](#position) | Returns the index of the first element `keep` accepts, if there's one. |
 | [`push`](#push) | Returns a new array with `x` added at the end. |
 | [`reverse`](#reverse) | Returns the elements, last first. |
+| [`set`](#set) | Returns a new array with `x` at index `i`. |
 | [`skip_while`](#skip_while) | Returns the elements from the first one `test` doesn't accept. |
 | [`slice`](#slice) | Returns the elements from index `start` up to `end`. |
 | [`sort`](#sort) | Returns the elements, smallest first. |
 | [`sort_by`](#sort_by) | Returns the elements in the order of their keys. |
+| [`swap`](#swap) | Returns a new array with the elements at `i` and `j` in each other's place. |
 | [`take_while`](#take_while) | Returns the elements up to the first one `test` doesn't accept. |
 | [`to_bytes`](#to_bytes) | Returns an array of numbers as bytes. |
 | [`to_set`](#to_set) | Returns a set of the elements. |
+| [`update`](#update) | Returns a new array with what `change` returns for the element at index `i` in its place. |
 | [`windows`](#windows) | Returns each run of `n` elements next to each other. |
 | [`zip`](#zip) | Returns each element paired with the one at its index in `other`. |
 
@@ -471,6 +474,28 @@ Returns the elements, last first.
 print(["a", "b", "c", "d"].reverse().join(" "))   // d c b a
 ```
 
+### `set`
+
+```duckstruct nocheck
+f set(self, i: i32, x: T): [T]
+```
+
+Returns a new array with `x` at index `i`. The array stays as it was.
+
+`i` can be of any integer type. `x` must fit the type of the array's elements.
+
+**Stops the program** when `i` isn't an element's index, saying why, as `xs[i]` does. An index
+written in the program is checked when it compiles, where the array's length is known.
+
+It's quick where nothing else uses the array: see [Changing elements in a loop](#changing-elements-in-a-loop).
+
+```duckstruct
+let xs = [3, 12, 40]
+
+print(xs.set(1, 7))   // [3, 7, 40]
+print(xs)             // [3, 12, 40]
+```
+
 ### `skip_while`
 
 ```duckstruct nocheck
@@ -552,6 +577,20 @@ print(top.name)                                          // Bo
 for d in ducks.sort_by(f(d) = (d.quacks, d.name)) { print(d.name) }   // Al, Dot, Bo
 ```
 
+### `swap`
+
+```duckstruct nocheck
+f swap(self, i: number, j: number): [T]
+```
+
+Returns a new array with the elements at `i` and `j` in each other's place.
+
+**Stops the program** when `i` or `j` isn't an element's index, as [`set`](#set) does.
+
+```duckstruct
+print(["a", "b", "c"].swap(0, 2).join(" "))   // c b a
+```
+
 ### `take_while`
 
 ```duckstruct nocheck
@@ -597,6 +636,25 @@ The [set](../sets/) has each element once, in the order they first appear.
 
 ```duckstruct
 print(["duck", "pond", "duck"].to_set())   // Set {"duck", "pond"}
+```
+
+### `update`
+
+```duckstruct nocheck
+f update(self, i: number, change: f(T): T): [T]
+```
+
+Returns a new array with what `change` returns for the element at index `i` in its place.
+
+**Stops the program** when `i` isn't an element's index, as [`set`](#set) does.
+
+Use it for elements that are arrays or maps. `g.set(y, g[y].set(x, 1))` has to copy the row, as `g`
+still holds it, where `g.update(y, f(row) = row.set(x, 1))` doesn't in a native program.
+
+```duckstruct
+let grid = [[0, 0], [0, 0]]
+
+print(grid.update(1, f(row) = row.set(0, 5)))   // [[0, 0], [5, 0]]
 ```
 
 ### `windows`
@@ -676,6 +734,26 @@ The methods are eager, as loops are: each makes its whole array before the next 
 [Chaining array methods](../../../guide/array-pipelines/) shows when one loop does better
 than a chain of them.
 
+### Changing elements in a loop
+
+A new array for each `set` would be slow if every one were a copy. It isn't: where nothing else uses
+the array, `set` changes it in place, as `push` adds to it in place. So a loop whose running value is an
+array can set as many of its elements as it likes, and copies the array it starts with at most once.
+
+```duckstruct
+f counts(xs: [i32]): [i32] =
+  for x in xs |for _ in 0..10 { 0 }| |counts| counts.set(x, counts[x] + 1)
+
+print(counts([3, 1, 3]))   // [0, 1, 0, 2, 0, 0, 0, 0, 0, 0]
+```
+
+Something else uses it when the array is read after the `set`, or is kept in another value. In
+`xs.set(i, xs[j]).set(j, xs[i])` the last `xs[i]` is read after the first `set`, so that one copies the
+array: use [`swap`](#swap), or read both elements first, with `let`.
+
+In JavaScript, `set` is done in place only on a loop's running value (or a field of it), in what the
+loop's body returns. [`swap`](#swap) and [`update`](#update) copy the array there.
+
 ### Coming from other languages
 
 What C#'s LINQ, or another language's iterators, call these:
@@ -704,11 +782,11 @@ What C#'s LINQ, or another language's iterators, call these:
 
 ### Where they come from
 
-`length`, `push`, `join` and `to_bytes` are built into the compiler. The others are written in
+`length`, `push`, `set`, `join` and `to_bytes` are built into the compiler. The others are written in
 duckstruct, in the [prelude](../prelude/), in its traits `Get`, `Search` (`find`, `any`, `all`
 and `position`), `Sequence` (`slice`, `reverse` and `contains`), `Sort`, `Edges` (`first` and
 `last`), `Extremes` (`min_by` and `max_by`), `Runs` (`count`, `take_while` and `skip_while`),
-`Chunks` (`chunks` and `windows`), `ToSet` (`to_set`), `Pairs` (`enumerate` and `zip`),
+`Chunks` (`chunks` and `windows`), `Change` (`update` and `swap`), `ToSet` (`to_set`), `Pairs` (`enumerate` and `zip`),
 `Flatten` (`flatten` and `flat_map`) and `Grouping` (`group_by`, `join_by` and `distinct`):
 `find` is in `impl Search for array`, using [`break`](../../syntax/#leaving-a-loop-early).
 

@@ -57,6 +57,12 @@ pub fn call(
       format!("Duckstruct.Lib.Values.order({}, {})", recv, args.join(", ")),
       Some(super::VALUES_RUNTIME_ID),
     ),
+    // (In the file with what `xs[i]` checks.)
+    (Array, "set") => (
+      format!("Duckstruct.Lib.Values.set({}, {})", recv, args.join(", ")),
+      Some(super::VALUES_RUNTIME_ID),
+    ),
+    (Array, "__emptied") => (format!("({}, {})", args.join(", "), recv), None),
     // Duckstruct's `push` returns a new array, unlike JavaScript's.
     (Array, "push") => (
       format!(

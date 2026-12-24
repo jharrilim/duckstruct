@@ -186,7 +186,8 @@ print(version.replace_all("v1.20", "$2 of $1"))     // v20 of 1
 ## Arrays
 
 Array literals use `[ ... ]`. Arrays are immutable: `push` returns a new array
-with the element added, and leaves the original alone.
+with the element added, [`set`](../reference/arrays/#set) one with an element replaced, and both
+leave the original alone.
 
 ```duckstruct
 let xs = [1, 2, 3]
@@ -194,6 +195,7 @@ let more = xs.push(4)
 
 print(xs.length())     // 3
 print(more.length())   // 4
+print(xs.set(0, 9))    // [9, 2, 3]
 ```
 
 `xs[i]` is the element at index `i`, counting from 0:

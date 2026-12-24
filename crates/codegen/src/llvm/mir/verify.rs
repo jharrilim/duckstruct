@@ -150,6 +150,19 @@ impl Layouts<'_, '_, '_> {
           }
         }
       }
+      Op::ArraySet(xs, _, v) | Op::ArrayPut(xs, _, v) => {
+        if let Some(d) = dest {
+          flow("the array".to_string(), func.kind(*xs), d);
+          if let Some(want) = elem(d) {
+            flow(format!("element {}", v), func.kind(*v), want);
+          }
+        }
+      }
+      Op::ArrayOwnIf(xs, _, _) => {
+        if let Some(d) = dest {
+          flow("the array".to_string(), func.kind(*xs), d);
+        }
+      }
       Op::ArrayInit(xs, _, v) => {
         if let Some(want) = elem(func.kind(*xs)) {
           flow(format!("element {}", v), func.kind(*v), want);
@@ -734,9 +747,13 @@ fn check_kinds(
         }
       }
     }
-    Op::ArrayGet(a, i) | Op::ArrayInit(a, i, _) => {
+    Op::ArrayGet(a, i) | Op::ArraySet(a, i, _) | Op::ArrayPut(a, i, _) | Op::ArrayInit(a, i, _) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*i, "an int index", |k| k == Kind::Int);
+    }
+    Op::ArrayOwnIf(a, cond, _) => {
+      expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
+      expect(*cond, "a boolean", |k| k == Kind::Bool);
     }
     Op::ArrayReserve(n) => expect(*n, "an int", |k| k == Kind::Int),
     _ => {}

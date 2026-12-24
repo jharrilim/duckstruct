@@ -6,6 +6,7 @@ annotations: live=0 allocations=0 bytes=0
 array_methods_on_parameters: live=0 allocations=61 bytes=6140
 array_parts: live=0 allocations=417 bytes=25812
 array_search: live=0 allocations=18 bytes=627
+array_set: live=0 allocations=548 bytes=1021625
 array_sort: live=0 allocations=1154 bytes=112762
 arrays: live=0 allocations=5 bytes=170
 arrays_made: live=0 allocations=271 bytes=414861

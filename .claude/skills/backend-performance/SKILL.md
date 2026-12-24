@@ -87,6 +87,7 @@ What's there already, so look here first:
 | `choose.rs` | Works out both arms of an `if` that can't be guessed | `cheaper-checks.md` |
 | `wide.rs` | Copies loops for processors with AVX2 and AVX-512 | `wide-loops.md` |
 | `ownership.rs` | Counts references, and leaves out those it can | `memory-management.md` |
+| `unique.rs` | Asks once ahead of a loop whether anything else holds an array it sets | `array-set.md` |
 
 In `module.rs`, `align_loops` starts innermost loops at a cache line. Code moves whenever anything before it
 does, so for a few percent either way, compare the loop at the same place in both programs before believing it:

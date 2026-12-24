@@ -48,6 +48,20 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
   ),
   method(
     Array,
+    "set",
+    2,
+    array::array_set_signature,
+    array::array_set_evaluate,
+  ),
+  PrimitiveMethodDescriptor {
+    receiver: Array,
+    name: "__emptied",
+    arity: 1,
+    signature: array::array_emptied_signature,
+    evaluate: None,
+  },
+  method(
+    Array,
     "join",
     1,
     array::array_join_signature,

@@ -230,6 +230,9 @@ impl Effects {
       | Op::MakeArray { .. }
       | Op::ArrayLen(_)
       | Op::ArrayPush(..)
+      | Op::ArraySet(..)
+      | Op::ArrayPut(..)
+      | Op::ArrayOwnIf(..)
       | Op::ArrayReserve(_)
       // (Into an array that nothing has read yet.)
       | Op::ArrayInit(..)

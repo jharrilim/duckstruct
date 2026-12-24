@@ -368,6 +368,24 @@ impl Update for __ds_map {
     } else { self.set(key, change(start)) }
 }
 
+// Changing elements of an array. What's there is let go of before `change` is given it, so that
+// an array or a map there can be changed in place.
+trait Change {
+  f update(self, i: number, change);
+  f swap(self, i: number, j: number);
+}
+impl Change for array {
+  f update(self, i: number, change) = {
+    let value = self[i]
+    self.__emptied(i).set(i, change(value))
+  }
+  f swap(self, i: number, j: number) = {
+    let a = self[i]
+    let b = self[j]
+    self.set(i, b).set(j, a)
+  }
+}
+
 // Each element with what goes with it: its index, or the element of another array at it.
 trait Pairs {
   f enumerate(self);

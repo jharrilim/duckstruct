@@ -1,4 +1,4 @@
-// The solar system for n steps: float arithmetic on an array of structs, a new array a step.
+// The solar system for n steps: float arithmetic on an array of structs, whose elements it sets.
 use os::{ args }
 use math::{ Math }
 
@@ -78,29 +78,49 @@ f at_rest(bodies: [Body]): [Body] {
   }
 }
 
-f moved(b: Body, i: i32, bodies: [Body], dt: f64): Body {
-  let v = for j in 0..bodies.length() where j != i |(b.vx, b.vy, b.vz)| |v| {
-    let o = bodies[j]
-    let dx = b.x - o.x
-    let dy = b.y - o.y
-    let dz = b.z - o.z
-    let d2 = dx * dx + dy * dy + dz * dz
-    let mag = dt / (d2 * d2.sqrt())
-    (v.0 - dx * o.mass * mag, v.1 - dy * o.mass * mag, v.2 - dz * o.mass * mag)
-  }
-  Body {
-    x: b.x + dt * v.0,
-    y: b.y + dt * v.1,
-    z: b.z + dt * v.2,
-    vx: v.0,
-    vy: v.1,
-    vz: v.2,
-    mass: b.mass,
-  }
+// What's 1 / distance cubed for two bodies, times how long the step is.
+f pull(b: Body, o: Body, dt: f64): f64 {
+  let dx = b.x - o.x
+  let dy = b.y - o.y
+  let dz = b.z - o.z
+  let d2 = dx * dx + dy * dy + dz * dz
+  dt / (d2 * d2.sqrt())
 }
 
-f step(bodies: [Body], dt: f64): [Body] =
-  for i in 0..bodies.length() moved(bodies[i], i, bodies, dt)
+// `b`, pulled towards `o`.
+f pulled(b: Body, o: Body, mag: f64): Body =
+  Body {
+    x: b.x,
+    y: b.y,
+    z: b.z,
+    vx: b.vx - (b.x - o.x) * o.mass * mag,
+    vy: b.vy - (b.y - o.y) * o.mass * mag,
+    vz: b.vz - (b.z - o.z) * o.mass * mag,
+    mass: b.mass,
+  }
+
+f moved(b: Body, dt: f64): Body =
+  Body {
+    x: b.x + dt * b.vx,
+    y: b.y + dt * b.vy,
+    z: b.z + dt * b.vz,
+    vx: b.vx,
+    vy: b.vy,
+    vz: b.vz,
+    mass: b.mass,
+  }
+
+// Each pair once, then each body.
+f step(bodies: [Body], dt: f64): [Body] {
+  let pulls = for i in 0..bodies.length() |bodies| |bodies|
+    for j in i + 1..bodies.length() |bodies| |bodies| {
+      let b = bodies[i]
+      let o = bodies[j]
+      let mag = pull(b, o, dt)
+      bodies.set(i, pulled(b, o, mag)).set(j, pulled(o, b, mag))
+    }
+  for i in 0..pulls.length() |pulls| |bodies| bodies.set(i, moved(bodies[i], dt))
+}
 
 f energy(bodies: [Body]): f64 = for i in 0..bodies.length() |0.0| |e| {
   let b = bodies[i]

@@ -116,6 +116,25 @@ Duckstruct.Lib.Values =
       return xs[i];
     }
 
+    // `xs.set(i, x)`: a copy with `x` at `i`, which is checked as `xs[i]`'s is.
+    function set(xs, i, x) {
+      index(xs, i);
+      var copy = xs.slice();
+      copy[Number(i)] = x;
+      return copy;
+    }
+    // `set` where nothing else can see `xs` once this run of a loop has made it: in place, in an
+    // array the run made (see `pushOwned` in primitive/list.js).
+    function setOwned(xs, i, x, token, owner) {
+      index(xs, i);
+      if (xs[owner] !== token) {
+        xs = xs.slice();
+        xs[owner] = token;
+      }
+      xs[Number(i)] = x;
+      return xs;
+    }
+
     // Integer types: what each holds, and stopping the program when a result doesn't
     // fit or an integer is divided by zero. `i64` and `u64` are `BigInt`s; the others,
     // plain numbers.
@@ -489,6 +508,8 @@ Duckstruct.Lib.Values =
       add: add,
       tuple: tuple,
       index: index,
+      set: set,
+      setOwned: setOwned,
       range: range,
       finished: finished,
       compare: compare,

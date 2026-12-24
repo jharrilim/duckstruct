@@ -1,4 +1,4 @@
-//! Arrays' built-in methods: `length`, `push`, and `join` (an array of strings' elements
+//! Arrays' built-in methods: `length`, `push`, `set`, and `join` (an array of strings' elements
 //! with `sep` between each two, `""` for none), and `__order`, which the prelude's `sort` and
 //! `sort_by` are written with.
 
@@ -41,6 +41,49 @@ pub(super) fn array_push_signature(recv: &Ty) -> Option<Ty> {
     params: vec![elem.clone()],
     // Duckstruct's `.push` returns the array (unlike JS-native `Array.prototype.push`).
     ret: Some(Box::new(Ty::array_of(elem))),
+  })
+}
+
+/// `xs.set(i, x)`: the array with `x` at `i`. (The index is any integer, as in `xs[i]`: the
+/// checker says so as it does there.)
+pub(super) fn array_set_signature(recv: &Ty) -> Option<Ty> {
+  if !matches!(recv, Ty::Array(_)) {
+    return None;
+  }
+  let elem = array_element_ty(recv);
+  Some(Ty::Function {
+    params: vec![Ty::Generic, elem.clone()],
+    ret: Some(Box::new(Ty::array_of(elem))),
+  })
+}
+
+/// `[1, 2].set(0, 3)` is `[3, 2]`. Where the length or the index isn't known, it's an array of
+/// what the elements and the value both are.
+pub(super) fn array_set_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  let [at, value] = args else { return None };
+  if let (Ty::Array(ArrayTy::Elements(elems)), Ty::Number(_, Some(Num::Int(at)))) = (recv, at) {
+    let mut out = elems.to_vec();
+    let old = out.get_mut(usize::try_from(*at).ok()?)?;
+    // (One of another type leaves an array of the types there were: setting an `Option::None` to
+    // an `Option::Some` doesn't make it an array of `Option::Some`s.)
+    if old.deconst() == value.deconst() {
+      *old = value.clone();
+      return Some(Ty::array_elements(out));
+    }
+  }
+  let elem = array_element_ty(recv);
+  Some(Ty::array_of(elem.join(value).unwrap_or(Ty::Generic)))
+}
+
+/// `xs.__emptied(i)`: the array holding nothing at `i`, where a `set` is to follow. It's for the
+/// prelude's `update`: what was there is then held only by whoever read it before.
+pub(super) fn array_emptied_signature(recv: &Ty) -> Option<Ty> {
+  if !matches!(recv, Ty::Array(_)) {
+    return None;
+  }
+  Some(Ty::Function {
+    params: vec![Ty::Generic],
+    ret: Some(Box::new(Ty::array_of(array_element_ty(recv)))),
   })
 }
 

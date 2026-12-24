@@ -2070,6 +2070,44 @@ mod array_element_types {
   }
 
   #[test]
+  fn setting_an_element_keeps_the_arrays_type() {
+    let tycheck = check(
+      "let a = [1, 2].set(0, 3)
+f known(n: i32) { [1, 2, 3].set(n, 4) }
+let b = known(1)
+enum E { A, B }
+let c = [E::A, E::B].set(0, E::B).set(1, E::A).set(0, E::A)",
+    );
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+  }
+
+  #[test]
+  fn an_index_to_set_is_checked_as_one_to_read_is() {
+    for (code, error) in [
+      (
+        "[1, 2].set(2, 5)",
+        "index 2 is past the end of an array of 2 elements",
+      ),
+      ("[1, 2].set(-1, 5)", "index -1 is before the first element"),
+      (
+        "[].set(0, 5)",
+        "index 0 is past the end of an array of 0 elements",
+      ),
+      ("[1, 2].set(0.5, 5)", "an index is an integer, not an `f64`"),
+      (
+        "[1, 2].set(\"a\", 5)",
+        "cannot index an array with a `string`",
+      ),
+      (
+        "[1, 2].set(0, \"a\")",
+        "this argument doesn't fit `set`'s second parameter",
+      ),
+    ] {
+      assert_eq!(errors(&check(code)), [error], "{}", code);
+    }
+  }
+
+  #[test]
   fn a_mixed_arrays_elements_are_a_union() {
     // Not the first element's type: a value of any of the element types may be pushed.
     let tycheck =
@@ -3646,12 +3684,12 @@ mod statement_order {
     // The prelude's impls (`Search`, `Get`, `Sequence` and `Sort` for arrays, `Error` for `TextError`, `ToText`
     // for bytes, `Replace`, `ToNumber`, `Parts`, `Strip`, `Find`, `IgnoringCase`, `Shape` and `CodePoint`
     // for strings, `Digits`, `Bits` and `ToBytes` for numbers, `ReadNumbers` for bytes, `Lookup` and
-    // `Update` for maps, then `Pairs`, `Flatten`, `Grouping`, `Extremes`, `Edges`, `Runs`, `Chunks`
+    // `Update` for maps, then `Change`, `Pairs`, `Flatten`, `Grouping`, `Extremes`, `Edges`, `Runs`, `Chunks`
     // and `ToSet` for arrays, `Members` for `Set`, and `ChannelMethods` for channels) come first,
     // before the program's own.
     assert_eq!(
       kinds,
-      [vec!["impl"; 30], vec!["expr", "impl", "expr"]].concat()
+      [vec!["impl"; 31], vec!["expr", "impl", "expr"]].concat()
     );
   }
 }

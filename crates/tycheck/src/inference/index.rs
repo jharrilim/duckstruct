@@ -55,72 +55,13 @@ impl TyCheck {
       });
     }
 
-    // The index: a number, and when it's known, a whole one from 0.
-    let known = match &index_ty {
-      Ty::Number(t, v) if !t.is_int() && *t != crate::typed_hir::NumTy::Any => {
-        let t = crate::typed_hir::settle(*t, *v);
-        self.diagnostics.push(
-          Diagnostic::error(
-            "type::index",
-            format!(
-              "an index is an integer, not {}",
-              crate::english::a(t.name())
-            ),
-            index_span,
-          )
-          .with_primary_label("an index counts elements from 0".to_string())
-          .with_help("convert it with `as`, like `i as i32`".to_string()),
-        );
-        return self.ty_db.alloc(TypedExpr::Error);
-      }
-      Ty::Number(_, Some(crate::typed_hir::Num::Int(n))) if *n < 0 => {
-        let (title, label) = (
-          format!("index {} is before the first element", n),
-          "the first element is at 0".to_string(),
-        );
-        self
-          .diagnostics
-          .push(Diagnostic::error("type::index", title, index_span).with_primary_label(label));
-        return self.ty_db.alloc(TypedExpr::Error);
-      }
-      Ty::Number(_, Some(crate::typed_hir::Num::Int(n))) => Some(*n as usize),
-      Ty::Number(..) | Ty::Generic | Ty::Error => None,
-      other => {
-        self.diagnostics.push(
-          Diagnostic::error(
-            "type::index",
-            format!(
-              "cannot index an array with {}",
-              crate::english::a(other.written())
-            ),
-            index_span,
-          )
-          .with_primary_label(format!("this is {}", crate::english::a(other.written())))
-          .with_help("an index is a number, counting elements from 0".to_string()),
-        );
-        return self.ty_db.alloc(TypedExpr::Error);
-      }
+    let Ok(known) = self.check_index(&index_ty, index_span) else {
+      return self.ty_db.alloc(TypedExpr::Error);
     };
 
     let ty = match &array_ty {
       Ty::Array(ArrayTy::Elements(elems)) => match known {
-        Some(i) if i >= elems.len() => {
-          self.diagnostics.push(
-            Diagnostic::error(
-              "type::index",
-              format!(
-                "index {} is past the end of an array of {} element{}",
-                i,
-                elems.len(),
-                if elems.len() == 1 { "" } else { "s" }
-              ),
-              index_span,
-            )
-            .with_primary_label(match elems.len() {
-              0 => "the array is empty".to_string(),
-              n => format!("the last element is at {}", n - 1),
-            }),
-          );
+        Some(i) if !self.check_within(i, elems.len(), index_span) => {
           return self.ty_db.alloc(TypedExpr::Error);
         }
         Some(i) => elems[i].clone(),
@@ -181,5 +122,99 @@ impl TyCheck {
       index: index_typed,
       ty,
     })
+  }
+
+  /// An index: a number, and when it's known (given here), a whole one from 0. An error is
+  /// reported.
+  fn check_index(&mut self, index_ty: &Ty, index_span: TextRange) -> Result<Option<usize>, ()> {
+    match index_ty {
+      Ty::Number(t, v) if !t.is_int() && *t != crate::typed_hir::NumTy::Any => {
+        let t = crate::typed_hir::settle(*t, *v);
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::index",
+            format!(
+              "an index is an integer, not {}",
+              crate::english::a(t.name())
+            ),
+            index_span,
+          )
+          .with_primary_label("an index counts elements from 0".to_string())
+          .with_help("convert it with `as`, like `i as i32`".to_string()),
+        );
+        Err(())
+      }
+      Ty::Number(_, Some(crate::typed_hir::Num::Int(n))) if *n < 0 => {
+        let (title, label) = (
+          format!("index {} is before the first element", n),
+          "the first element is at 0".to_string(),
+        );
+        self
+          .diagnostics
+          .push(Diagnostic::error("type::index", title, index_span).with_primary_label(label));
+        Err(())
+      }
+      Ty::Number(_, Some(crate::typed_hir::Num::Int(n))) => Ok(Some(*n as usize)),
+      Ty::Number(..) | Ty::Generic | Ty::Error => Ok(None),
+      other => {
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::index",
+            format!(
+              "cannot index an array with {}",
+              crate::english::a(other.written())
+            ),
+            index_span,
+          )
+          .with_primary_label(format!("this is {}", crate::english::a(other.written())))
+          .with_help("an index is a number, counting elements from 0".to_string()),
+        );
+        Err(())
+      }
+    }
+  }
+
+  /// Whether the known index `at` is one of an array of `len` elements. If it isn't, that's
+  /// reported.
+  fn check_within(&mut self, at: usize, len: usize, span: TextRange) -> bool {
+    if at < len {
+      return true;
+    }
+    self.diagnostics.push(
+      Diagnostic::error(
+        "type::index",
+        format!(
+          "index {} is past the end of an array of {} element{}",
+          at,
+          len,
+          if len == 1 { "" } else { "s" }
+        ),
+        span,
+      )
+      .with_primary_label(match len {
+        0 => "the array is empty".to_string(),
+        n => format!("the last element is at {}", n - 1),
+      }),
+    );
+    false
+  }
+
+  /// Whether an array of type `array` can have an element replaced at the index of type `index`,
+  /// the first argument of the call `ast`. If not, that's reported, as for `xs[i]`.
+  pub(super) fn check_index_given(
+    &mut self,
+    array: &Ty,
+    index: &Ty,
+    ast: &ast::expr::FunctionCall,
+  ) -> bool {
+    let first = ast.args().next();
+    let span = first.map_or_else(|| ast.span(), |a| a.span());
+    match (self.check_index(index, span), array) {
+      (Err(()), _) => false,
+      (Ok(Some(at)), Ty::Array(ArrayTy::Elements(elems))) => {
+        self.check_within(at, elems.len(), span)
+      }
+      _ => true,
+    }
   }
 }
