@@ -138,6 +138,7 @@ lambda_calculus: live=0 allocations=0 bytes=0
 large_inputs_in_linear_time: live=0 allocations=1119035 bytes=58817086
 large_values: live=0 allocations=772 bytes=27985
 large_whole_numbers: live=0 allocations=20 bytes=971
+last_pushed: live=0 allocations=483 bytes=21077
 later_block_functions: live=0 allocations=0 bytes=0
 later_function_names: live=0 allocations=1 bytes=39
 later_functions: live=0 allocations=26 bytes=1626

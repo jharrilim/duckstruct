@@ -1,0 +1,58 @@
+// The element pushed last, read back in the next round: it's kept beside the array.
+
+struct Input { one: number }
+
+// Numbers that aren't known while compiling.
+let one = Input::decode("{\"one\": 1}")?.one as i32
+
+f last_or(a: [i32], none: i32): i32 = match a.last() { Option::Some { value } => value, Option::None => none }
+f newest(a: [i32]): i32 = if a.length() > 0 { a[a.length() - 1] } else { -1 }
+
+// By the length, the index and `last`, in rounds that all push.
+f by_length(xs: [i32]): [i32] = for x in xs |[0]| |a| a.push(a[a.length() - 1] + x)
+f by_index(xs: [i32]): [i32] = for x in xs |[0]| |a, i| a.push(a[i] + x)
+f by_range(xs: [i32]): [i32] = for i in 0..xs.length() |[5, 7]| |a| a.push(a[i + 1] + a[i] % 10)
+f by_last(xs: [i32]): [i32] = for x in xs |[0]| |a| match a.last() {
+  Option::Some { value } => a.push(value + x),
+  Option::None => a.push(-1),
+}
+f by_function(xs: [i32]): [i32] = for x in xs |[0]| |a| a.push(newest(a) + x)
+for n in [0, 1, 2, 7, 40] {
+  let xs = for i in 0..(n * one) { i * 3 % 7 }
+  print(by_length(xs))
+  print(by_index(xs) == by_length(xs) && by_last(xs) == by_length(xs) && by_function(xs) == by_length(xs))
+  print(by_range(xs))
+  print((newest(xs), last_or(xs, -2)))
+}
+
+// Rounds that push nothing, two or none at all, and that leave the loop.
+let xs = for i in 0..(12 * one) { i * 5 % 11 }
+print(for x in xs |[0]| |a| if x % 3 == 0 { a } else { a.push(a[a.length() - 1] + x) })
+print(for x in xs |[1]| |a, i| a.push(a[i]).push(a[a.length() - 1] + x))
+print(for x in xs |[1]| |a| { if x == 9 { break a.push(100) }; a.push(a[a.length() - 1] * 2) })
+print(for x in xs |[1]| |a| for y in 0..(x % 3) |a| |b| b.push(b[b.length() - 1] + y))
+print(for x in xs |[1, 2]| |a| a.push(a[a.length() - 2] + a[a.length() - 1] % 5))
+
+// Set after it's pushed, at its place and before it.
+print(for x in xs |[1]| |a| a.set(a.length() - 1, a[a.length() - 1] + x).push(x))
+print(for x in xs |[1]| |a, i| a.push(a[i] + x).set(0, x))
+print(for x in xs |[1]| |a, i| a.push(a[i] + x).set(i + 1, x))
+
+// An earlier array that's kept has its own last element.
+let kept = for x in xs |{ now: [0], before: [0] }| |s| {
+  now: s.now.push(s.now[s.now.length() - 1] + x), before: s.now
+}
+print((kept.now[kept.now.length() - 1], kept.before[kept.before.length() - 1]))
+
+// Other kinds: booleans, and floats with one that isn't itself.
+print(for x in xs |[true]| |a, i| a.push(a[i] == (x % 2 == 0)))
+print(for x in xs |[0.0 / ((one - 1) as f64)]| |a, i| a.push(if x > 5 { x as f64 } else { a[i] }))
+print(for x in xs |[""]| |a, i| if i < 3 { a.push(a[i] + "-") } else { a })
+
+// `levenshtein`'s row.
+f row(above: [i32], x: i32, ys: [i32]): [i32] = for y in ys |[above[0] + 1]| |row, j| {
+  let replaced = above[j] + (if x == y { 0 } else { 1 })
+  let shorter = if above[j + 1] < row[j] { above[j + 1] } else { row[j] }
+  row.push(if replaced < shorter + 1 { replaced } else { shorter + 1 })
+}
+print(for x in xs |for i in 0..=xs.length() { i }| |above| row(above, x + one, xs))

@@ -43,7 +43,7 @@ impl Range {
     })
   }
 
-  fn within(self, other: Range) -> bool {
+  pub(super) fn within(self, other: Range) -> bool {
     other.lo <= self.lo && self.hi <= other.hi
   }
 
