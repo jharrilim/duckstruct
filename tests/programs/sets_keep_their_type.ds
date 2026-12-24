@@ -1,0 +1,55 @@
+// A `Set`, or a generic struct, takes what it's declared to hold, whatever it's known to.
+struct Input { n: number }
+let input = match Input::decode("{\"n\": 3}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0 },
+}
+f add(s: Set<number | string>, x: number | string): Set<number | string> = s.add(x)
+print(add([1].to_set(), "x" + input.n))
+print(add([1].to_set(), input.n))
+print(add(Set::empty(), "x" + input.n))
+f without(s: Set<number | string>, x: number | string) = (s.has(x), s.remove(x).to_array())
+print(without([1, 3].to_set(), "x" + input.n))
+print(without([1, 3].to_set(), input.n))
+
+// With another, known to hold something else.
+f both(a: Set<number | string>, b: Set<number | string>) =
+  (a.union(b).to_array(), a.intersect(b).to_array(), a.difference(b).to_array(), a.is_subset(b))
+print(both([1, 2].to_set(), ["x" + input.n].to_set()))
+print(both(["x3"].to_set(), ["x" + input.n, "y"].to_set()))
+
+// Of an enum's variants.
+enum J { Null, Flag { on: boolean } }
+f leaf(k: number): J = if k % 2 == 0 { J::Null } else { J::Flag { on: true } }
+f mark(s: Set<J>, j: J): Set<J> = s.add(j)
+print(mark([J::Null].to_set(), leaf(input.n)).to_array())
+print(mark([J::Null].to_set(), leaf(2)).length())
+
+// Through loops, and in an array.
+f fill(s: Set<number | string>, n: number): Set<number | string> = for k in 0..n |s| |acc| acc.add("v" + k)
+print(fill([1].to_set(), input.n))
+f some(s: Set<number | string>, n: number) = while n > 2 |s| |acc| {
+  if acc.length() > 1 { break acc } else { acc.add("w" + n) }
+}
+print(some([1].to_set(), input.n))
+f first(rows: [Set<number | string>], x: number | string) = rows.update(0, f(s) = s.add(x))[0]
+print(first([[1].to_set()], "x" + input.n))
+
+// A `let` with a type, and what a function gives.
+let s: Set<number | string> = [1].to_set()
+print(s.add(2).add("x" + input.n))
+print(s)
+f made(n: number): Set<number | string> = [n].to_set()
+print(made(input.n).add("q"))
+
+// A struct of the program's own.
+struct Stack<T> { items: [T] }
+impl Stack { f put(self, x) = Stack { items: self.items.push(x) } }
+f put_all(s: Stack<number | string>, n: number): Stack<number | string> =
+  for k in 0..n |s| |acc| if k == 1 { acc } else { acc.put("v" + k) }
+print(put_all(Stack { items: [1] }, input.n).items)
+
+// A function that says nothing of its parameter, given one that's declared.
+f push(all, x) = all.push(x)
+f through(all: [number | string], x: number | string) = push(all, x)
+print(through([1], "x" + input.n))

@@ -8220,7 +8220,7 @@ impl Lowerer<'_, '_> {
     })
   }
 
-  /// Whether a loop's body gives an array or a map of a union (or of arrays or maps of one),
+  /// Whether a loop's body gives an array, a map or a set of a union (or of arrays of one),
   /// of which the one its accumulator starts as may hold less (`[J::Null]`, given for a
   /// `[J]`): if it does, it starts again from one of both.
   fn may_add_others(&self, lp: &Loop<'_>) -> bool {
@@ -8229,10 +8229,34 @@ impl Lowerer<'_, '_> {
       match ty {
         Ty::Array(a) => is(&a.element()),
         Ty::Map(key, value) => is(key) || is(value),
+        Ty::Instance(_, args, _) => args.iter().any(is),
         _ => false,
       }
     }
     lp.fold_acc.is_some() && of_a_union(&self.generator.tycheck.ty_db.expr(lp.body).ty())
+  }
+
+  /// The kind of a struct that holds what one of kind `started` does and what `built` does,
+  /// the same struct of something else (a `Set` of numbers, and one of strings too) or one
+  /// of either (`if s.has(x) { s } else { s.add(x) }`), if no value of the first is one.
+  fn added_to_struct(&self, started: Kind, built: Kind) -> Option<Kind> {
+    let Kind::Object(id) = started else {
+      return None;
+    };
+    let name = self.generator.shape(id).name?;
+    let is_same = |kind: &Kind| match kind {
+      Kind::Object(id) => self.generator.shape(*id).name.as_ref() == Some(&name),
+      _ => false,
+    };
+    let each = match built {
+      Kind::Union(_) => self.generator.members(built),
+      _ => vec![built],
+    };
+    if !each.iter().all(is_same) || self.generator.join_kinds(started, built).is_some() {
+      return None;
+    }
+    let wider = each.iter().fold(started, |a, b| self.widened(a, *b));
+    (wider != started && is_same(&wider)).then_some(wider)
   }
 
   /// Whether a loop's accumulator starts as `[]`, an array of nothing yet.
@@ -8538,6 +8562,10 @@ impl Lowerer<'_, '_> {
           return Ok(Err(wider));
         }
       }
+    }
+    // (A `Set`, or another generic struct that holds them.)
+    if let Some(wider) = self.added_to_struct(acc_kind, body_kind) {
+      return Ok(Err(wider));
     }
     // `|[]| |acc, i| acc.push(x)`: the loop's value takes the kind the body builds.
     let finished_kind = self

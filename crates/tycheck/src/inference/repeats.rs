@@ -180,10 +180,11 @@ impl TyCheck {
     // A body checked afresh is its own, naming its parameters: not one checked before for
     // other arguments, which names those.
     let fresh = std::mem::take(&mut self.fresh_body);
-    let receiver_holds = self.held.receiver.take();
+    let given = std::mem::take(&mut self.held.given);
     let (mut key, refers_before) = self.arguments_key(scope, function, bindings);
-    if let Some(holds) = &receiver_holds {
+    for (at, holds) in &given {
       key.push(5);
+      key.extend((*at as u32).to_le_bytes());
       write_ty(&mut key, holds);
     }
     let key = (function, key);
@@ -207,9 +208,10 @@ impl TyCheck {
     self.inlined_bodies += 1;
     // Warnings come from checking the definition, not this call's version of it.
     self.diagnostics.quiet_warnings += 1;
-    let around = self
-      .held
-      .start_called(bindings.values().next().copied().zip(receiver_holds));
+    let own = given.into_iter();
+    let own = own.filter_map(|(at, holds)| Some((*bindings.get_index(at)?.1, holds)));
+    let own = own.collect();
+    let around = self.held.start_called(own);
     let (body, ty) = self.infer_function_body(&mut called, body_hir, module_map);
     self.held.end_called(around);
     self.diagnostics.quiet_warnings -= 1;

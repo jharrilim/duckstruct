@@ -240,8 +240,8 @@ impl TyCheck {
     held: &[Option<Ty>],
     module_map: Option<&ModuleMap<'_>>,
   ) -> bool {
-    let receiver_holds = self.held.receiver.take();
-    let key = (def, format!("{:?} {:?} {:?}", tys, held, receiver_holds));
+    let given = std::mem::take(&mut self.held.given);
+    let key = (def, format!("{:?} {:?} {:?}", tys, held, given));
     if self.failed_versions.contains(&key) {
       return false;
     }
@@ -293,7 +293,7 @@ impl TyCheck {
     // without it.
     let inlined = self.inlined_bodies;
     self.fresh_body = true;
-    self.held.receiver = receiver_holds;
+    self.held.given = given;
     let (mut body, _) =
       self.check_called_body(scope, def, &closure_scope, &bindings, &body_hir, module_map);
     self.inlined_bodies = inlined;

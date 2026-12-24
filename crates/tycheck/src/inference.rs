@@ -1549,6 +1549,7 @@ impl TyCheck {
       .map(|arg| self.infer_value(scope, arg, module_map))
       .collect::<Vec<_>>();
     self.unwant(wanted);
+    self.note_arguments(scope, arg_hirs, &args);
     // `print` writes text: bytes have none until the program says how (hex, or as UTF-8).
     // So do `os`'s `eprint` and `Writer`'s methods, through `__os_write`: its first argument
     // is what's written, and the error is at the call of them.
@@ -2722,7 +2723,7 @@ impl TyCheck {
         }
 
         // (For the check of this body, and of its version: see `held.rs`.)
-        let receiver_holds = self.held.receiver.take();
+        let given = self.take_given(args);
         // A method call (`obj.m(x)`) dispatched to a trait impl passes the receiver as the
         // first argument, which isn't among the call's written arguments: line the rest up
         // with what was written.
@@ -2910,9 +2911,9 @@ impl TyCheck {
             ty,
           });
           if !is_task && !over_budget {
-            self.held.receiver = receiver_holds;
+            self.held.given = given;
             self.number_version(scope, call, *lhs, args, module_map);
-            self.held.receiver = None;
+            self.held.given.clear();
           }
           return call;
         }
@@ -2954,7 +2955,7 @@ impl TyCheck {
           .hir_db
           .is_from_prelude(body_hir)
           .then(|| prelude_call.unwrap_or(ast.span()));
-        self.held.receiver = receiver_holds.clone();
+        self.held.given = given.clone();
         let (mut body, mut checked_body_ty) = self.check_called_body(
           scope,
           *lhs,
@@ -3016,9 +3017,9 @@ impl TyCheck {
         };
         let call = self.ty_db.alloc(expr);
         if !is_async {
-          self.held.receiver = receiver_holds;
+          self.held.given = given;
           self.number_version(scope, call, *lhs, args, module_map);
-          self.held.receiver = None;
+          self.held.given.clear();
         }
         call
       }

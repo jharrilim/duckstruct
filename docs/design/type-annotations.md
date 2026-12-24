@@ -150,7 +150,7 @@ struct Point {
     contain itself directly.
   - **`let`: done.** The value must fit the annotation (same rule as struct fields); the
     binding keeps the value's own, more precise type, so known values still fold.
-    An array or a map may still be given all it's declared to hold: after
+    An array, a map or a set may still be given all it's declared to hold: after
     `let all: [number | string] = [1]`, `all.push("a")` is fine (`inference/held.rs`).
   - **Parameters and returns: done.** An annotated parameter starts as (and keeps) its
     written type instead of having one learned from the body: reading a field or calling

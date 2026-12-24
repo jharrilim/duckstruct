@@ -255,6 +255,7 @@ returned_closures: live=0 allocations=1 bytes=27
 runtime_function_choice: live=0 allocations=0 bytes=0
 sequence_operators: live=0 allocations=1535 bytes=68057
 sets: live=0 allocations=808 bytes=50145
+sets_keep_their_type: live=0 allocations=498 bytes=31259
 shadowed_functions: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
 sleep: live=0 allocations=120 bytes=4950

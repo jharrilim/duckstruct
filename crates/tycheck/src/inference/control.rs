@@ -172,7 +172,8 @@ impl TyCheck {
         } else if matches!(then_ty, Ty::Generic) || matches!(else_ty, Ty::Generic) {
           Ty::Generic
         } else {
-          then_ty.union_of(&else_ty)
+          // (`s` or `s.add("a")`, a set of numbers or of strings too, is the latter.)
+          held::the_wider(&then_ty, &else_ty).unwrap_or_else(|| then_ty.union_of(&else_ty))
         };
         // A flexible number in a branch is the number type the two make (`if c { x } else
         // { 0 }`, `x` an `f64`).
@@ -973,7 +974,10 @@ impl TyCheck {
           {
             Some(gives)
           }
-          _ => known.join(&gives),
+          _ => known
+            .join(&gives)
+            // (A set that something else is added to.)
+            .or_else(|| held::the_wider(&known, &gives)),
         };
         let next = next.filter(|next| *next != known);
         if next.is_none() && self.stands_for_next(&start_of_check) {

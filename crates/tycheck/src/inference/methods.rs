@@ -371,10 +371,11 @@ impl TyCheck {
         }
         call_args.extend(args.iter().copied());
         if include_receiver {
-          self.held.receiver = self.held_by(scope, callee, object);
+          let holds = self.held_by(scope, callee, object);
+          self.held.given = holds.map(|holds| (0, holds)).into_iter().collect();
         }
         let call = self.infer_function_call_impl(scope, &impl_fn, &call_args, ast, module_map);
-        self.held.receiver = None;
+        self.held.given.clear();
         call
       }
       MethodTarget::TraitSignature {

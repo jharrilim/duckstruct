@@ -1,0 +1,17 @@
+Set {1, "x3"}
+Set {1, 3}
+Set {"x3"}
+(false, [1, 3])
+(true, [1])
+([1, 2, "x3"], [], [1, 2], false)
+(["x3", "y"], ["x3"], [], true)
+[J::Null, J::Flag { on: true }]
+1
+Set {1, "v0", "v1", "v2"}
+Set {1, "w3"}
+Set {1, "x3"}
+Set {1, 2, "x3"}
+Set {1}
+Set {3, "q"}
+[1, "v0", "v2"]
+[1, "x3"]

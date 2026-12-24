@@ -4614,6 +4614,68 @@ mod declared_arrays {
   }
 
   #[test]
+  fn a_set_takes_what_its_declared_to_hold() {
+    const S: &str = "Set<number | string>";
+    for body in [
+      "s.add(x)",
+      "s.has(x)",
+      "s.remove(x)",
+      "s.union(o)",
+      "s.intersect(o)",
+      "s.difference(o)",
+      "s.is_subset(o)",
+      "o.is_subset(s)",
+      "for k in 0..3 |s| |acc| acc.add(x)",
+      "while s.has(x) |s| |acc| acc.add(x)",
+      "[s].update(0, f(one) = one.add(x))",
+    ] {
+      fine(&format!(
+        "f g(s: {S}, o: {S}, x: number | string) = {body}\ng([1].to_set(), [\"a\"].to_set(), \"x\")"
+      ));
+    }
+    let set = format!("let s: {S} = [1].to_set()\n");
+    fine(&format!("{set}s.add(2).add(\"x\")"));
+    for refused in [
+      format!("{set}s.add(true)"),
+      format!("f g(s: {S}) = s.add(true)\ng([1].to_set())"),
+      "let s = [1].to_set()\ns.add(\"x\")".to_string(),
+      "f g(s, x) = s.add(x)\ng([1].to_set(), \"x\")".to_string(),
+      "let s = [1].to_set()\ns.intersect([\"x\"].to_set())".to_string(),
+    ] {
+      assert!(!errors(&refused).is_empty(), "{}", refused);
+    }
+  }
+
+  #[test]
+  fn a_generic_struct_takes_what_its_declared_to_hold() {
+    const STACK: &str = "struct Stack<T> { items: [T] }\n\
+      impl Stack { f put(self, x) = Stack { items: self.items.push(x) } }\n";
+    const LET: &str = "let s: Stack<number | string> = Stack { items: [1] }\n";
+    fine(&format!("{STACK}{LET}s.put(\"x\")\ns.items.push(\"x\")"));
+    assert_eq!(errors(&format!("{STACK}{LET}s.items.push(true)")).len(), 1);
+    assert_eq!(
+      errors(&format!(
+        "{STACK}let s = Stack {{ items: [1] }}\ns.put(\"x\")"
+      ))
+      .len(),
+      1
+    );
+  }
+
+  #[test]
+  fn a_function_that_says_nothing_goes_by_what_its_given() {
+    const ADD: &str = "f add(all, x) = all.push(x)\n";
+    fine(&format!(
+      "{ADD}f g(all: [number | string]) = add(all, \"x\")\ng([1])"
+    ));
+    // Only for that call: `a` is still what it's known to be.
+    assert_eq!(
+      errors("f g(a: [number | string]) = a.length()\nf h(a, x) { let n = g(a)\n a.push(x) }\nh([1], \"q\")").len(),
+      1
+    );
+  }
+
+  #[test]
   fn an_array_nothing_is_declared_of_holds_what_its_known_to() {
     assert_eq!(
       errors("f add(all, x) = all.push(x)\nadd([1], \"a\")"),

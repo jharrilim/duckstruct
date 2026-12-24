@@ -13,6 +13,11 @@
 //! A `let`'s value keeps its own type too, whatever it's declared (`let all: [J] =
 //! [J::Null]`), and so does a call's, whatever its function is declared to return. What
 //! they're declared is found from the expression ([`TyCheck::may_be`]).
+//!
+//! A generic struct holds others too: a `Set<J>` has what's in it in a field, a map of `J`s,
+//! which may hold what a set of its own type does. And a function that says nothing of a
+//! parameter (`other`, in `s.intersect(other)`) goes by what it's given may hold
+//! ([`TyCheck::note_arguments`]).
 
 use super::*;
 
@@ -30,15 +35,21 @@ pub(super) struct Held {
   defined: FxHashSet<DatabaseIdx>,
   /// Whether what's being checked was before: a body, for a call of its function.
   pub(super) following: bool,
-  /// The array or map the method whose body is being checked is called on, and its type by
-  /// what it may hold.
-  own: Option<(TypedDatabaseIdx, Ty)>,
-  /// The latter, for the method about to be called.
-  pub(super) receiver: Option<Ty>,
+  /// The arrays and maps given to the function whose body is being checked (the one its
+  /// method is called on, and its other arguments) that may hold more than they're known to,
+  /// and the type of each by that.
+  own: Vec<(TypedDatabaseIdx, Ty)>,
+  /// The latter, for the function about to be called.
+  pub(super) given: Given,
+  /// Those of the arguments of the call being checked.
+  arguments: Vec<(TypedDatabaseIdx, Ty)>,
 }
 
+/// The types, by what they may hold, of some of a call's arguments, by their positions.
+pub(super) type Given = Vec<(usize, Ty)>;
+
 /// What [`Held::start_called`] changed, to put back.
-pub(super) type Around = (bool, Option<(TypedDatabaseIdx, Ty)>);
+pub(super) type Around = (bool, Vec<(TypedDatabaseIdx, Ty)>);
 
 impl Held {
   /// The function whose body is `body` is being defined: for the first time, unless a body
@@ -50,7 +61,9 @@ impl Held {
     following
   }
 
-  pub(super) fn start_called(&mut self, own: Option<(TypedDatabaseIdx, Ty)>) -> Around {
+  pub(super) fn start_called(&mut self, mut own: Vec<(TypedDatabaseIdx, Ty)>) -> Around {
+    // (What a function written in a body uses of that body's is still known.)
+    own.extend(self.own.iter().cloned());
     (
       std::mem::replace(&mut self.following, true),
       std::mem::replace(&mut self.own, own),
@@ -83,12 +96,52 @@ impl TyCheck {
     }
   }
 
+  /// Notes what each of `args`, a call's arguments (written at `hirs`), may hold, or, in a
+  /// body checked again, finds what was noted. The function about to be called goes by that
+  /// where it says nothing itself (the `other` of `s.intersect(other)`).
+  pub(super) fn note_arguments(
+    &mut self,
+    scope: &Scope,
+    hirs: &[DatabaseIdx],
+    args: &[TypedDatabaseIdx],
+  ) {
+    self.held.arguments.clear();
+    for (at, arg) in hirs.iter().zip(args) {
+      let known = self.ty_db.expr(arg).ty();
+      if !is_holder(&known) {
+        continue;
+      }
+      if !self.held.following {
+        self.note_container(scope, *at, *arg);
+      } else if let Some(noted) = self.held.noted.get(at) {
+        if let Some(may) = self.more_than(noted, &known) {
+          self.held.arguments.push((*arg, may));
+        }
+      }
+    }
+  }
+
+  /// What's to be known, in the body of the function about to be called with `args`, of what
+  /// they may hold: of the one its method is called on, those [`TyCheck::note_arguments`]
+  /// found.
+  pub(super) fn take_given(&mut self, args: &[TypedDatabaseIdx]) -> Given {
+    let mut given = std::mem::take(&mut self.held.given);
+    let noted = std::mem::take(&mut self.held.arguments);
+    for (i, arg) in args.iter().enumerate() {
+      let found = noted.iter().find(|(a, _)| a == arg);
+      if let Some((_, may)) = found.filter(|_| given.iter().all(|(at, _)| *at != i)) {
+        given.push((i, may.clone()));
+      }
+    }
+    given
+  }
+
   /// Notes what the array or map `container`, at `at` in what's being checked for the first
   /// time, may hold.
   fn note_container(&mut self, scope: &Scope, at: DatabaseIdx, container: TypedDatabaseIdx) {
     let ty = self.ty_db.expr(&container).ty();
     let ty = match ty {
-      Ty::Array(_) | Ty::Map(..) => self.may_be(scope, container).unwrap_or(ty),
+      _ if is_holder(&ty) => self.may_be(scope, container).unwrap_or(ty),
       _ => ty,
     };
     if self.says_what_it_holds(&ty) {
@@ -109,6 +162,7 @@ impl TyCheck {
     match ty {
       Ty::Array(a) => says(&a.element()),
       Ty::Map(key, value) => says(key) && says(value),
+      Ty::Instance(_, args, _) if is_holder(ty) => args.iter().all(says),
       _ => false,
     }
   }
@@ -122,7 +176,7 @@ impl TyCheck {
     is_new: bool,
   ) -> TypedDatabaseIdx {
     let known = self.ty_db.expr(&value).ty();
-    if !matches!(known, Ty::Array(_) | Ty::Map(..)) || !self.says_what_it_holds(declared) {
+    if !is_holder(&known) || !self.says_what_it_holds(declared) {
       return value;
     }
     let value = match self.ty_db.expr(&value) {
@@ -153,7 +207,7 @@ impl TyCheck {
     state: TypedDatabaseIdx,
     init: TypedDatabaseIdx,
   ) {
-    if let Some(may) = self.may_hold(scope, init) {
+    if let Some(may) = self.own_held(scope, init) {
       self.held_as(state, &may);
     }
   }
@@ -183,7 +237,7 @@ impl TyCheck {
     if is_open {
       return None;
     }
-    self.may_hold(scope, init)
+    self.own_held(scope, init)
   }
 
   /// What the array or map `object`, which the method `callee` is called on, may hold, when
@@ -218,11 +272,10 @@ impl TyCheck {
   /// What `object` may hold where nothing is noted of it: the array or map a method's called
   /// on, in its body, or one that's declared to.
   fn own_held(&self, scope: &Scope, object: TypedDatabaseIdx) -> Option<Ty> {
-    match &self.held.own {
-      Some((own, holds)) if self.is_made_from(object, *own) => {
-        self.more_than(holds, &self.ty_db.expr(&object).ty())
-      }
-      _ => self.may_hold(scope, object),
+    let mut own = self.held.own.iter();
+    match own.find(|(own, _)| self.is_made_from(object, *own)) {
+      Some((_, holds)) => self.more_than(holds, &self.ty_db.expr(&object).ty()),
+      None => self.may_hold(scope, object),
     }
   }
 
@@ -230,7 +283,7 @@ impl TyCheck {
   /// more than what it's known to hold.
   pub(super) fn may_hold(&self, scope: &Scope, at: TypedDatabaseIdx) -> Option<Ty> {
     let known = self.ty_db.expr(&at).ty_ref();
-    if !matches!(known.as_ref(), Ty::Array(_) | Ty::Map(..)) {
+    if !is_holder(known.as_ref()) {
       return None;
     }
     self.more_than(&self.may_be(scope, at)?, known.as_ref())
@@ -239,10 +292,21 @@ impl TyCheck {
   /// The type that `at` is declared to be, if it's a variable, a call, or a part of one, that
   /// is. Its own can be narrower.
   fn may_be(&self, scope: &Scope, at: TypedDatabaseIdx) -> Option<Ty> {
-    if let Some(declared) = self.held.declared.get(&at) {
-      return Some(declared.clone());
+    let own = self.held.own.iter().find(|(own, _)| *own == at);
+    if let Some(may) = own.map(|(_, may)| may).or(self.held.declared.get(&at)) {
+      return Some(may.clone());
     }
     match self.ty_db.expr(&at) {
+      // A field of a generic struct (what a `Set` keeps its elements in).
+      TypedExpr::ObjectFieldAccess { object, field, .. } => {
+        let of = self.may_be(scope, *object)?;
+        match &of {
+          Ty::Instance(name, args, _) if is_holder(&of) => {
+            self.instance_field(name, args, field, None)
+          }
+          _ => None,
+        }
+      }
       TypedExpr::VariableRef { .. } => {
         let def = self.referent(scope, at).filter(|def| *def != at)?;
         self.may_be(scope, def)
@@ -275,6 +339,12 @@ impl TyCheck {
               | "filter"
               | "take_while"
               | "skip_while"
+              // (A set's.)
+              | "add"
+              | "remove"
+              | "union"
+              | "intersect"
+              | "difference"
           );
           let of = args.first().filter(|_| same)?;
           self.may_be(scope, *of)
@@ -364,10 +434,18 @@ impl TyCheck {
         Box::new(self.filled((**key).clone(), known_key)?),
         Box::new(self.filled((**value).clone(), known_value)?),
       ),
+      (Ty::Instance(name, args, _), Ty::Instance(known_name, known_args, _))
+        if name == known_name && args.len() == known_args.len() && is_holder(may) =>
+      {
+        let args = args.iter().zip(known_args);
+        let args: Option<Vec<Ty>> = args.map(|(m, k)| self.filled(m.clone(), k)).collect();
+        Ty::Instance(*name, args?, None)
+      }
       _ => return None,
     };
     let same = match (&wider, known) {
       (Ty::Array(wider), Ty::Array(known)) => wider.element() == known.element(),
+      (Ty::Instance(_, wider, _), Ty::Instance(_, known, _)) => wider == known,
       _ => wider == *known,
     };
     (!same).then_some(wider)
@@ -449,13 +527,62 @@ impl TyCheck {
       Ty::Array(known) => Ty::array_of(
         others
           .iter()
-          .fold(known.element(), |holds, i| holds.union_of(&given(*i))),
+          .fold(known.element(), |holds, i| holds_either(&holds, &given(*i))),
       ),
       // (A map's methods take a key, and then a value.)
-      Ty::Map(key, value) => Ty::map_of(&key.union_of(&given(0)), &value.union_of(&given(1))),
+      Ty::Map(key, value) => Ty::map_of(
+        &holds_either(key, &given(0)),
+        &holds_either(value, &given(1)),
+      ),
       _ => return (params, None),
     };
     (wider, Some(holding))
+  }
+}
+
+/// A type for both a `known` and a `given`, put with it: for two of the same struct (sets of
+/// different things), one that holds what either does, rather than one or the other.
+fn holds_either(known: &Ty, given: &Ty) -> Ty {
+  match (known, given) {
+    (Ty::Instance(name, a, _), Ty::Instance(other, b, _))
+      if name == other && a.len() == b.len() && is_holder(known) =>
+    {
+      let args = a.iter().zip(b).map(|(a, b)| holds_either(a, b)).collect();
+      Ty::Instance(*name, args, None)
+    }
+    _ => known.union_of(given),
+  }
+}
+
+/// Which of `a` and `b`, two of the same generic struct, holds all that the other does and
+/// something else: `Set<number | string>`, of that and a `Set<number>`.
+pub(super) fn the_wider(a: &Ty, b: &Ty) -> Option<Ty> {
+  let (Ty::Instance(name, x, _), Ty::Instance(other, y, _)) = (a, b) else {
+    return None;
+  };
+  if name != other || x == y || x.len() != y.len() || !is_holder(a) {
+    return None;
+  }
+  let all_in = |x: &[Ty], y: &[Ty]| {
+    let mut each = x.iter().zip(y);
+    each.all(|(x, y)| x.each().iter().all(|t| y.each().contains(t)))
+  };
+  if all_in(x, y) {
+    Some(b.deconst())
+  } else if all_in(y, x) {
+    Some(a.deconst())
+  } else {
+    None
+  }
+}
+
+/// Whether `ty` is of what holds others, whose own type can say less than it may hold: an
+/// array, a map, or a generic struct (a `Set`). Not a variant of an enum.
+fn is_holder(ty: &Ty) -> bool {
+  match ty {
+    Ty::Array(_) | Ty::Map(..) => true,
+    Ty::Instance(name, args, _) => !args.is_empty() && !name.contains("::"),
+    _ => false,
   }
 }
 
