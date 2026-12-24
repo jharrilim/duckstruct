@@ -197,12 +197,19 @@ impl TyCheck {
     given
   }
 
-  /// The number type a set of type `ty` holds, if it's a set of one: `number` is any.
-  fn set_element(&self, ty: &Ty) -> Option<NumTy> {
+  /// What a set of type `ty` holds, if it's a set of a number type, or of tuples with one:
+  /// `number` is any.
+  fn set_element(&self, ty: &Ty) -> Option<Ty> {
+    fn has_number(ty: &Ty) -> bool {
+      match ty {
+        Ty::Number(t, _) => !matches!(t, NumTy::Any),
+        Ty::Tuple(tys) => tys.iter().any(has_number),
+        _ => false,
+      }
+    }
     match ty {
       Ty::Instance(name, args, _) if name.as_str() == self.hir_db.prelude_name("Set") => {
-        let element = args.first()?.num_ty()?;
-        (element != NumTy::Any && !element.is_flexible()).then_some(element)
+        args.first().filter(|t| has_number(t)).cloned()
       }
       _ => None,
     }

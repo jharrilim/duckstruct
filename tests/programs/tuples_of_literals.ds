@@ -1,0 +1,62 @@
+// Whole numbers without a suffix at one place of an array's tuples or objects are one type
+// that holds them all, as an array's own elements are.
+let pairs = [(1, 2), (9007199254740993, 3)]
+for p in pairs { print(p.0 + 1) }
+for p in pairs { print(p.1 + 1) }
+print(pairs)
+for p in [(9007199254740993, 3), (1, 2)] { print(p.0 + 1) }
+for o in [{ a: 1, b: 2 }, { a: 9007199254740993, b: 3 }] { print(o.a + 1) }
+for e in ["a": (1, 2), "b": (9007199254740993, 3)] { print(e.value.0 + 1) }
+
+// Deeper in.
+for p in [(1, (1, "a")), (2, (9007199254740993, "b"))] { print(p.1.0 + 1) }
+for p in [("a", [1]), ("b", [3, 9007199254740993])] { for x in p.1 { print(x + 1) } }
+for row in [[(1, 2)], [(9007199254740993, 3)]] { for p in row { print(p.0 + 1) } }
+
+// One from a variable, and beside a type that's written, or decimals.
+let one = (1, 2)
+for p in [one, (9007199254740993, 3)] { print(p.0 + 1) }
+print(one.0 + 1i32)
+let big: [i64] = [9007199254740992]
+for p in [(big[0], 2), (1, 3)] { print(p.0 + 1) }
+for p in [one, (big[0], 3)] { print(p.0 + 1) }
+for p in [(1, 2), (2.5, 3)] { print(p.0 / 2) }
+
+// What's declared reaches into them.
+let declared: [(i64, u8)] = [(1, 2), (9007199254740993, 4)]
+for p in declared { print(p.0 + big[0]) }
+let floats: [(f64, i32)] = [(1, 2), (3000000000, 4)]
+for p in floats { print(p.0 / 2.0) }
+struct Held { t: (i64, i32), many: [(i64, i32)] }
+let held = Held { t: one, many: [(3, 4)] }
+print(held.t.0 + big[0])
+for p in held.many.push((5, 6)) { print(p.0 + big[0]) }
+f first(t: (i64, i32)) = t.0 + big[0]
+print(first((1, 2)))
+let o: { a: i64 } = { a: 1 }
+print(o.a + big[0])
+f pick(small: boolean) = if small { (1, 2) } else { (9007199254740993, 3) }
+print(pick(big.length() == 1).0 + 1)
+print(pick(big.length() == 2).0 + 1)
+
+// As a map's keys and in sets.
+let m = [(1, 2): "a", (9007199254740993, 3): "b"]
+print(m[(1, 2)] + m[(9007199254740993, 3)])
+print(m.has((1, 2)) && !m.has((2, 2)))
+let s: Set<(i64, u8)> = [(1, 2), (3, 4)].to_set()
+print(s.has((1, 2)))
+for p in s.to_array() { print(p.0 + big[0]) }
+
+// A function given a tuple works with its parts' own types.
+f more(t) = t.0 + 1
+print(more((big[0], 2)))
+print(more(pairs[1]))
+print(more((1, 2)))
+f half(t) = t.0 / 2
+print(half((big.length() + 6, "a")))
+
+// A literal given for a `number` in one is a `number`, as one given for a parameter is.
+f halved(x: number) = x / 2
+f halved_field(p: { x: number }) = p.x / 2
+f halved_part(p: (number, i32)) = p.0 / 2
+print([halved(7), halved_field({ x: 7 }), halved_part((7, 1))])

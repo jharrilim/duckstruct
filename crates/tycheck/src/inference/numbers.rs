@@ -10,6 +10,7 @@ fn holds_exact_number(t: &Ty) -> bool {
   match t {
     Ty::Number(n, v) => !matches!(crate::typed_hir::settle(*n, *v), NumTy::F64 | NumTy::Any),
     Ty::Array(ArrayTy::Elements(elts)) => elts.iter().any(holds_exact_number),
+    Ty::Tuple(parts) => parts.iter().any(holds_exact_number),
     Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) => holds_exact_number(t),
     Ty::Object(Some(fields)) => fields.values().any(holds_exact_number),
     Ty::Instance(_, args, fields) => {
@@ -22,6 +23,172 @@ fn holds_exact_number(t: &Ty) -> bool {
     Ty::Map(k, v) => holds_exact_number(k) || holds_exact_number(v),
     _ => false,
   }
+}
+
+/// In a path, the elements of an array.
+const ARRAY: &str = "[]";
+
+/// The numbers at one place in an array's elements.
+#[derive(Default)]
+struct NumbersAt {
+  /// The values of the whole literals.
+  whole: Vec<Num>,
+  /// Whether there's a decimal literal.
+  decimal: bool,
+  /// The types of those that have one already.
+  typed: Vec<NumTy>,
+  /// Whether something there isn't known yet.
+  unknown: bool,
+}
+
+/// The numbers in an array's elements by their place in them: `""` for an element itself,
+/// `"/0"` for the first part of a tuple, `"/a/[]"` for the elements of a field `a`.
+type Places = FxIndexMap<String, NumbersAt>;
+type Targets = FxHashMap<String, Target>;
+
+/// What the flexible numbers at a place become.
+enum Target {
+  /// Whole literals that settle on this together.
+  Together(NumTy),
+  /// Decimals, as one of them is.
+  Decimal,
+  /// The first of these types that a literal can be.
+  Typed(Vec<NumTy>),
+}
+
+impl Target {
+  /// What a flexible number of type `from` becomes, if it does.
+  fn of(&self, from: NumTy) -> Option<NumTy> {
+    match self {
+      Target::Together(to) => Some(*to),
+      Target::Decimal => Some(NumTy::Float),
+      Target::Typed(tys) if tys.contains(&NumTy::Any) => Some(NumTy::Any),
+      Target::Typed(tys) => tys.iter().copied().find(|t| t.takes(from)),
+    }
+  }
+}
+
+impl NumbersAt {
+  /// `element`: they're the array's own elements.
+  fn target(self, element: bool) -> Option<Target> {
+    if self.whole.is_empty() && !self.decimal {
+      return None;
+    }
+    if self.unknown || element && (self.decimal || !self.typed.is_empty()) {
+      return None;
+    }
+    if !self.typed.is_empty() {
+      return Some(Target::Typed(self.typed));
+    }
+    if self.decimal {
+      return (!self.whole.is_empty()).then_some(Target::Decimal);
+    }
+    let alone = |v: &Num| crate::typed_hir::settle(NumTy::Int, Some(*v));
+    if self.whole.windows(2).all(|w| alone(&w[0]) == alone(&w[1])) {
+      return None;
+    }
+    Some(Target::Together(crate::typed_hir::settle_together(
+      self.whole,
+    )))
+  }
+}
+
+fn place<'p>(places: &'p mut Places, path: &str) -> &'p mut NumbersAt {
+  if !places.contains_key(path) {
+    places.insert(path.to_string(), NumbersAt::default());
+  }
+  &mut places[path]
+}
+
+/// `then` with `path` at the part `name` of what's there.
+fn at<T>(path: &mut String, name: &str, then: impl FnOnce(&mut String) -> T) -> T {
+  let len = path.len();
+  path.push('/');
+  path.push_str(name);
+  let result = then(path);
+  path.truncate(len);
+  result
+}
+
+/// Notes the numbers a value of type `ty` has. Its literals can only be made another type if
+/// it's `readable` part by part; otherwise they're what they settled on.
+fn numbers_of(ty: &Ty, readable: bool, path: &mut String, places: &mut Places) {
+  match ty {
+    Ty::Number(NumTy::Int, Some(value)) if readable => place(places, path).whole.push(*value),
+    Ty::Number(NumTy::Float, _) if readable || path.is_empty() => {
+      place(places, path).decimal = true
+    }
+    Ty::Number(t, v) => {
+      let t = crate::typed_hir::settle(*t, *v);
+      let numbers = place(places, path);
+      if !numbers.typed.contains(&t) {
+        numbers.typed.push(t);
+      }
+    }
+    Ty::Tuple(tys) => {
+      for (i, t) in tys.iter().enumerate() {
+        at(path, &i.to_string(), |path| {
+          numbers_of(t, readable, path, places)
+        });
+      }
+    }
+    Ty::Object(Some(fields)) => {
+      for (name, t) in fields {
+        at(path, name, |path| numbers_of(t, readable, path, places));
+      }
+    }
+    Ty::Array(ArrayTy::Elements(tys)) => at(path, ARRAY, |path| {
+      tys.iter().for_each(|t| numbers_of(t, false, path, places))
+    }),
+    Ty::Array(ArrayTy::Of(t)) => at(path, ARRAY, |path| numbers_of(t, false, path, places)),
+    Ty::Union(tys) => tys.iter().for_each(|t| numbers_of(t, false, path, places)),
+    Ty::Generic | Ty::Error => place(places, path).unknown = true,
+    _ => {}
+  }
+}
+
+/// Calls `found` with each flexible number in a tuple or object of type `ty`, and its place.
+fn any_flexible(ty: &Ty, path: &mut String, found: &mut impl FnMut(&str, NumTy, Option<Num>)) {
+  match ty {
+    Ty::Number(t, v) if t.is_flexible() => found(path, *t, *v),
+    Ty::Tuple(tys) => {
+      for (i, t) in tys.iter().enumerate() {
+        at(path, &i.to_string(), |path| any_flexible(t, path, found));
+      }
+    }
+    Ty::Object(Some(fields)) => {
+      for (name, t) in fields {
+        at(path, name, |path| any_flexible(t, path, found));
+      }
+    }
+    _ => {}
+  }
+}
+
+/// Whether a value of type `own` has a flexible number where `required` has a number type it
+/// wouldn't settle on by itself (`1`, or `(1, "a")`, where there's an `i64`). Not where that's
+/// any `number`, which may be all that's known of what's an `i32`.
+fn has_literal_to_convert(own: &Ty, required: &Ty) -> bool {
+  required.each().iter().any(|r| match (own, r) {
+    (Ty::Number(from, v), Ty::Number(to, _)) => {
+      from.is_flexible()
+        && !matches!(to, NumTy::Any)
+        && !to.is_flexible()
+        && to.takes(*from)
+        && crate::typed_hir::settle(*from, *v) != *to
+    }
+    (Ty::Tuple(own), Ty::Tuple(r)) => {
+      own.len() == r.len() && own.iter().zip(r).any(|(o, r)| has_literal_to_convert(o, r))
+    }
+    (Ty::Object(Some(own)), Ty::Object(Some(r))) => own
+      .iter()
+      .any(|(k, o)| r.get(k).is_some_and(|r| has_literal_to_convert(o, r))),
+    (Ty::Array(ArrayTy::Elements(own)), Ty::Array(r)) => {
+      let r = r.element();
+      own.iter().any(|o| has_literal_to_convert(o, &r))
+    }
+    _ => false,
+  })
 }
 
 impl TyCheck {
@@ -46,7 +213,11 @@ impl TyCheck {
     }
     // A literal settled on its own doesn't fit what the body does with it (`s.has(1)`, `s` a
     // `Set<i64>`): a version for this literal, which is the type it meets there.
-    let is_literal = |t: &Ty| t.num_ty().is_some_and(|n| n.is_flexible());
+    let is_literal = |t: &Ty| {
+      let mut flexible = false;
+      any_flexible(t, &mut String::new(), &mut |_, _, _| flexible = true);
+      flexible
+    };
     if own.iter().any(is_literal) {
       let tys = own
         .into_iter()
@@ -279,6 +450,41 @@ impl TyCheck {
         ty: Ty::array_elements(tys),
       });
     }
+    // A tuple (`(1, 2)`) or an object given for one with number types in it: its parts.
+    let own = self.ty_db.expr(&expr).ty();
+    if matches!(own, Ty::Tuple(_) | Ty::Object(Some(_))) {
+      let alike = |m: &&Ty| match (&own, m) {
+        (Ty::Tuple(own), Ty::Tuple(m)) => own.len() == m.len(),
+        (Ty::Object(Some(own)), Ty::Object(Some(m))) => m.keys().all(|k| own.contains_key(k)),
+        _ => false,
+      };
+      let members = required.each();
+      let Some(member) = members
+        .iter()
+        .find(|m| alike(m) && Ty::assignable_from(&own, m))
+        .or_else(|| members.iter().find(alike))
+      else {
+        return expr;
+      };
+      let written = matches!(
+        self.ty_db.expr(&expr),
+        TypedExpr::Tuple { .. } | TypedExpr::Object { .. }
+      );
+      if !written && !has_literal_to_convert(&own, member) {
+        return expr;
+      }
+      return self.with_parts(expr, |checker, name, part| {
+        let wanted = match member {
+          Ty::Tuple(tys) => name.parse().ok().and_then(|i: usize| tys.get(i)),
+          Ty::Object(Some(fields)) => fields.get(name),
+          _ => None,
+        };
+        match wanted {
+          Some(ty) => checker.convert_to(part, ty, span),
+          None => part,
+        }
+      });
+    }
     // An array's literal, settled with those beside it, can still be what's asked for.
     if let Some(literal) = self.settled_literals.get(&expr).copied() {
       let converted = self.convert_to(literal, required, span);
@@ -323,8 +529,7 @@ impl TyCheck {
     span: TextRange,
   ) -> TypedDatabaseIdx {
     let own = self.ty_db.expr(&expr).ty();
-    let exact = required.num_ty().is_some_and(|t| t != NumTy::Any);
-    if exact && own.deconst().num_ty() != required.num_ty() && Ty::assignable_from(&own, required) {
+    if has_literal_to_convert(&own, required) && Ty::assignable_from(&own, required) {
       return self.convert_to(expr, required, span);
     }
     expr
@@ -360,35 +565,35 @@ impl TyCheck {
     (made, tys)
   }
 
-  /// The elements `vals` of an array literal, with its whole literals (and those of the array
-  /// literals in it) one type when they'd settle on different ones by themselves: every
-  /// element of `[1, 9007199254740993]` is an `i64`. As they are if they agree, or if another
-  /// element's number type decides.
+  /// The elements `vals` of an array literal, with the literals at each place in them one
+  /// type when they'd settle on different ones by themselves: every element of
+  /// `[1, 9007199254740993]` is an `i64`, and so is the first part of both tuples of
+  /// `[(1, 2), (9007199254740993, 3)]`. Inside its elements, that's what a number of a
+  /// written type there makes them too (an element itself is left to `one_number_type`).
   fn settle_elements(
     &mut self,
     vals: Vec<TypedDatabaseIdx>,
     spans: &[TextRange],
   ) -> Vec<TypedDatabaseIdx> {
-    let decided = vals.iter().any(|v| {
-      let ty = self.ty_db.expr(v).ty_ref();
-      !self.settled_literals.contains_key(v) && ty.num_ty().is_some_and(|t| t != NumTy::Int)
-    });
-    if decided {
-      return vals;
-    }
-    let mut literals = Vec::new();
+    let mut places = Places::default();
+    let mut path = String::new();
     for v in &vals {
-      self.whole_literals(v, &mut literals);
+      self.numbers_in(v, &mut path, &mut places);
     }
-    let alone = |v: &Num| crate::typed_hir::settle(NumTy::Int, Some(*v));
-    if literals.windows(2).all(|w| alone(&w[0]) == alone(&w[1])) {
+    let targets: Targets = places
+      .into_iter()
+      .filter_map(|(path, numbers)| {
+        let target = numbers.target(path.is_empty())?;
+        Some((path, target))
+      })
+      .collect();
+    if targets.is_empty() {
       return vals;
     }
-    let to = crate::typed_hir::settle_together(literals);
     vals
       .iter()
       .zip(spans)
-      .map(|(v, span)| self.settle_literal(*v, to, *span))
+      .map(|(v, span)| self.settle_literals(*v, &mut path, &targets, *span))
       .collect()
   }
 
@@ -401,47 +606,196 @@ impl TyCheck {
     }
   }
 
-  fn whole_literals(&self, expr: &TypedDatabaseIdx, out: &mut Vec<Num>) {
-    if let TypedExpr::Array {
-      vals: Some(vals), ..
-    } = self.ty_db.expr(expr)
-    {
-      vals.iter().for_each(|v| self.whole_literals(v, out));
-    } else if let Some((_, value)) = self.whole_literal(expr) {
-      out.push(value);
+  /// Notes the numbers in `expr`, an element of an array, by their place in it.
+  fn numbers_in(&self, expr: &TypedDatabaseIdx, path: &mut String, places: &mut Places) {
+    match self.ty_db.expr(expr) {
+      TypedExpr::Array {
+        vals: Some(vals), ..
+      } => at(path, ARRAY, |path| {
+        vals.iter().for_each(|v| self.numbers_in(v, path, places))
+      }),
+      TypedExpr::Tuple { vals, .. } => {
+        for (i, v) in vals.iter().enumerate() {
+          at(path, &i.to_string(), |path| {
+            self.numbers_in(v, path, places)
+          });
+        }
+      }
+      TypedExpr::Object { fields, .. } => {
+        for (name, v) in fields {
+          at(path, name, |path| self.numbers_in(v, path, places));
+        }
+      }
+      _ => match self.whole_literal(expr) {
+        Some((_, value)) => place(places, path).whole.push(value),
+        None => {
+          let readable = self.is_readable_twice(expr);
+          numbers_of(&self.ty_db.expr(expr).ty_ref(), readable, path, places)
+        }
+      },
     }
   }
 
-  fn settle_literal(
+  /// `expr`, an element of an array, with its literals the types `targets` has for their places.
+  fn settle_literals(
     &mut self,
     expr: TypedDatabaseIdx,
-    to: NumTy,
+    path: &mut String,
+    targets: &Targets,
     span: TextRange,
   ) -> TypedDatabaseIdx {
     if let TypedExpr::Array {
       vals: Some(vals), ..
     } = self.ty_db.expr(&expr)
     {
-      let vals: Vec<TypedDatabaseIdx> = vals
-        .clone()
-        .into_iter()
-        .map(|v| self.settle_literal(v, to, span))
-        .collect();
-      let tys = vals.iter().map(|v| self.ty_db.expr(v).ty()).collect();
-      return self.ty_db.alloc(TypedExpr::Array {
-        vals: Some(vals),
-        ty: Ty::array_elements(tys),
+      let vals = vals.clone();
+      let settled: Vec<TypedDatabaseIdx> = at(path, ARRAY, |path| {
+        vals
+          .iter()
+          .map(|v| self.settle_literals(*v, path, targets, span))
+          .collect()
+      });
+      if settled == vals {
+        return expr;
+      }
+      return self.array_of_values(settled);
+    }
+    let own = self.ty_db.expr(&expr).ty();
+    if matches!(own, Ty::Tuple(_) | Ty::Object(Some(_))) {
+      let mut settles = false;
+      any_flexible(&own, path, &mut |path, t, v| {
+        settles |= targets.get(path).is_some_and(|to| {
+          to.of(t)
+            .is_some_and(|to| crate::typed_hir::settle(t, v) != to)
+        });
+      });
+      // (Literals settled already are of another type now, which `whole_literal` sees.)
+      let written = matches!(
+        self.ty_db.expr(&expr),
+        TypedExpr::Tuple { .. } | TypedExpr::Object { .. }
+      );
+      if !settles && !written {
+        return expr;
+      }
+      return self.with_parts(expr, |checker, name, part| {
+        at(path, name, |path| {
+          checker.settle_literals(part, path, targets, span)
+        })
       });
     }
-    let Some((literal, _)) = self.whole_literal(&expr) else {
+    let Some(target) = targets.get(path.as_str()) else {
       return expr;
     };
-    let settled = self.convert_number(literal, to, span);
-    // (Not if it's one the type can't hold, which was reported.)
-    if !matches!(self.ty_db.expr(&settled), TypedExpr::Error) {
-      self.settled_literals.insert(settled, literal);
+    if let Target::Together(to) = target {
+      let Some((literal, _)) = self.whole_literal(&expr) else {
+        return expr;
+      };
+      let settled = self.convert_number(literal, *to, span);
+      // (Not if it's one the type can't hold, which was reported.)
+      if !matches!(self.ty_db.expr(&settled), TypedExpr::Error) {
+        self.settled_literals.insert(settled, literal);
+      }
+      return settled;
     }
-    settled
+    let (literal, own) = match self.whole_literal(&expr) {
+      Some((literal, _)) => (literal, self.ty_db.expr(&literal).ty()),
+      None => (expr, own),
+    };
+    let Ty::Number(from, value) = own else {
+      return expr;
+    };
+    match target.of(from) {
+      // Beside a decimal: one too, as flexible.
+      Some(NumTy::Float) if from == NumTy::Int => self.ty_db.alloc(TypedExpr::Cast {
+        expr: literal,
+        ty: Ty::Number(NumTy::Float, value.map(|n| Num::Float(n.as_f64()))),
+      }),
+      Some(to) if from.is_flexible() && crate::typed_hir::settle(from, value) != to => {
+        self.convert_number(literal, to, span)
+      }
+      _ => expr,
+    }
+  }
+
+  fn array_of_values(&mut self, vals: Vec<TypedDatabaseIdx>) -> TypedDatabaseIdx {
+    let tys = vals.iter().map(|v| self.ty_db.expr(v).ty()).collect();
+    self.ty_db.alloc(TypedExpr::Array {
+      vals: Some(vals),
+      ty: Ty::array_elements(tys),
+    })
+  }
+
+  /// Whether reading `expr` again gives the same and does nothing else: a variable, or a
+  /// part of one.
+  fn is_readable_twice(&self, expr: &TypedDatabaseIdx) -> bool {
+    match self.ty_db.expr(expr) {
+      TypedExpr::VariableRef { .. } => true,
+      TypedExpr::ObjectFieldAccess { object, .. } => self.is_readable_twice(object),
+      _ => false,
+    }
+  }
+
+  /// The tuple or object `expr` with each of its parts what `part` gives for it (called with
+  /// the part's name): written out again if one is another, from a variable's parts when
+  /// that's what it is. As it is if it's neither, or something that can't be read twice.
+  fn with_parts(
+    &mut self,
+    expr: TypedDatabaseIdx,
+    mut part: impl FnMut(&mut Self, &str, TypedDatabaseIdx) -> TypedDatabaseIdx,
+  ) -> TypedDatabaseIdx {
+    let is_tuple = matches!(self.ty_db.expr(&expr).ty_ref().as_ref(), Ty::Tuple(_));
+    let parts: Vec<(String, TypedDatabaseIdx)> = match self.ty_db.expr(&expr) {
+      TypedExpr::Tuple { vals, .. } => vals
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (i.to_string(), *v))
+        .collect(),
+      TypedExpr::Object { fields, .. } => fields.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+      _ if !self.is_readable_twice(&expr) => return expr,
+      _ => {
+        let tys: Vec<(String, Ty)> = match self.ty_db.expr(&expr).ty() {
+          Ty::Tuple(tys) => tys
+            .into_iter()
+            .enumerate()
+            .map(|(i, t)| (i.to_string(), t))
+            .collect(),
+          Ty::Object(Some(fields)) => fields.into_iter().collect(),
+          _ => return expr,
+        };
+        tys
+          .into_iter()
+          .map(|(field, ty)| {
+            let read = self.ty_db.alloc(TypedExpr::ObjectFieldAccess {
+              object: expr,
+              field: field.clone(),
+              ty,
+            });
+            (field, read)
+          })
+          .collect()
+      }
+    };
+    let made: Vec<(String, TypedDatabaseIdx)> = parts
+      .iter()
+      .map(|(name, v)| (name.clone(), part(self, name, *v)))
+      .collect();
+    if made == parts {
+      return expr;
+    }
+    if is_tuple {
+      let vals: Vec<TypedDatabaseIdx> = made.into_iter().map(|(_, v)| v).collect();
+      let ty = Ty::Tuple(vals.iter().map(|v| self.ty_db.expr(v).ty()).collect());
+      return self.ty_db.alloc(TypedExpr::Tuple { vals, ty });
+    }
+    let fields: FxIndexMap<String, TypedDatabaseIdx> = made.into_iter().collect();
+    let tys = fields
+      .iter()
+      .map(|(k, v)| (k.clone(), self.ty_db.expr(v).ty()))
+      .collect();
+    self.ty_db.alloc(TypedExpr::Object {
+      fields,
+      ty: Ty::Object(Some(tys)),
+    })
   }
 
   /// `value as ty`: a number converted to another number type.

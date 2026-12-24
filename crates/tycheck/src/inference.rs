@@ -236,7 +236,7 @@ pub struct TyCheck {
   settled_literals: FxHashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
   /// The array literals that sets of a declared number type are made from (`[2, 1]` in
   /// `let s: Set<u8> = [2, 1].to_set()`), and that type (see `wanted.rs`).
-  wanted_elements: FxHashMap<DatabaseIdx, crate::typed_hir::NumTy>,
+  wanted_elements: FxHashMap<DatabaseIdx, Ty>,
   /// A call given a number that isn't an `f64` (an `i32`, say), with its function's body
   /// checked for its arguments' types alone, not their values: the body a code generator
   /// that emits a function once for every call (JavaScript) emits a version of the function
@@ -1238,11 +1238,11 @@ impl TyCheck {
       }
       Expr::Array { vals, ast } => {
         let array = self.infer_array(scope, vals, module_map);
-        let Some(wanted) = self.wanted_elements.get(expr_idx).copied() else {
+        let Some(wanted) = self.wanted_elements.get(expr_idx).cloned() else {
           return array;
         };
         let reported = self.diagnostics.bundle.items.len();
-        let array = self.convert_to(array, &Ty::array_of(Ty::num(wanted)), ast.span());
+        let array = self.convert_to(array, &Ty::array_of(wanted), ast.span());
         // One of them doesn't fit, which is all there is to say of the set.
         if self.diagnostics.bundle.items.len() > reported {
           return self.ty_db.alloc(TypedExpr::Error);

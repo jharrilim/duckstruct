@@ -73,6 +73,10 @@ that, and the native backend couldn't use integer instructions.
   first: every element of `[1, 9007199254740993]` is an `i64`, and so are the values of a
   map or the branches of an `if` with those two. Written where an array of another number
   type is wanted (`let xs: [u64] = [1, 9007199254740993]`), they're that type instead.
+  So are those at one place of its tuples or objects: the first part of both in
+  `[(1, 2), (9007199254740993, 3)]` is an `i64`, and beside a part whose type is written
+  (`[(x, 2), (1, 3)]`, `x` an `i64`) it's that type. A declared tuple or object type reaches
+  its parts the same way (`let t: (i64, u8) = (1, 2)`).
   A set made from them where a `Set` of a number type is declared is one of that type too
   (`let s: Set<u8> = [2, 1].to_set()`), whether by a `let`, a parameter, a field or a
   result; one made from a variable (`xs.to_set()`) holds what the variable does.

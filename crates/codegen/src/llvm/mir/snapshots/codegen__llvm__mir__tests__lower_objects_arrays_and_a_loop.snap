@@ -38,21 +38,12 @@ bb0:
   ret v3
 }
 
-fn f_corner__o395fcd9fd6(v0 (p): object#2) -> number {
-bb0:
-  v1: i32 = field v0.0
-  v2: number = field v0.1
-  v3: number = convert v1
-  v4: number = add v3 v2
-  ret v4
-}
-
 fn f_corner_at(v0 (y): number) -> number {
 bb0:
-  v1: i32 = num 1
-  v2: object#2 = object#2 { v1, v0 }
-  v3: number = call f_corner__o395fcd9fd6(v2)
-  ret v3
+  v2: number = number 1
+  v3: object#0 = object#0 { v2, v0 }
+  v4: number = call f_corner__o1de445cfcb(v3)
+  ret v4
 }
 
 fn main() -> number {
