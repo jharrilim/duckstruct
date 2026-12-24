@@ -1,0 +1,13 @@
+// A total that's passed to the calls that add to it stops the program where it did.
+struct Input { one: number }
+let input = Input::decode("{\"one\": 1}")?
+let one = input.one as i32
+
+f count(n: i32): i8 = if n == 0 {
+  1
+} else {
+  for i in 0..n |0i8| |a| a + count(i)
+}
+
+print(count(one * 7))
+print(count(one * 8))

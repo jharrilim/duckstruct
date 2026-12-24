@@ -81,6 +81,7 @@ What's there already, so look here first:
 | File in `mir/` | What it does | Design doc |
 |---|---|---|
 | `ranges.rs`, `recursion.rs` | Drops checks that can't fail; makes recursion that adds up a loop | `range-analysis.md` |
+| `totals.rs` | Passes a loop's total to the calls of its own function that it adds up | `range-analysis.md` |
 | `merge.rs`, `effects.rs` | Makes one loop of two that feed each other | `effects.md` |
 | `split.rs` | Cuts a string's pieces as a loop comes to them | `split-loops.md` |
 | `ahead.rs`, `sizes.rs` | Checks for overflow, or another array's length, once ahead of a loop, or for overflow after each 1,024 rounds | `cheaper-checks.md` |

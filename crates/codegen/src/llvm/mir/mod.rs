@@ -21,6 +21,7 @@ mod ranges;
 mod recursion;
 mod sizes;
 mod split;
+mod totals;
 mod unique;
 mod verify;
 mod wide;
@@ -39,6 +40,7 @@ pub(crate) use ownership::insert_rc_program;
 pub(crate) use recursion::loop_recursion;
 pub(crate) use sizes::check_after;
 pub(crate) use split::stream_splits;
+pub(crate) use totals::pass_totals;
 pub(crate) use unique::ask_once;
 #[cfg(test)]
 pub(crate) use verify::verify;

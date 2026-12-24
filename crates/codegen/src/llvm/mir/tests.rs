@@ -1551,3 +1551,65 @@ fn whether_an_array_is_shared_is_asked_once() {
     );
   }
 }
+
+/// Which loops have the total passed to the calls whose results they add up, and why the others don't.
+#[test]
+fn totals_are_passed_along() {
+  for (passed, body) in [
+    // Alone, in an object, and from more than one call.
+    (true, "if n < 2 { 1 } else { for i in 1..n |0| |a| a + go(i, xs, u) }"),
+    (true, "if n < 2 { 1 } else { for i in 1..n |0| |a| go(i, xs, u) + a }"),
+    (
+      true,
+      "if n < 2 { 1 } else { (for i in 1..n |{ a: 0, b: 1 }| |s| { a: s.a + go(i, xs, u), b: s.b ^ i }).a }",
+    ),
+    (true, "for x in xs |0| |a| if x > n { a + go(x, [], u) } else { a }"),
+    // It starts as something else, or is done early.
+    (true, "for i in 0..n |1| |a| a + go(i, xs, u)"),
+    (true, "for i in 0..n |0| |a| if i > 5 { break a } else { a + go(i, xs, u) }"),
+    // A loop in the loop.
+    (true, "if n < 2 { 1 } else { for x in xs |0| |a| for i in 1..n |a| |b| b + go(i, xs, u) }"),
+    // `~u + 1` always fits where `u` isn't 0.
+    (
+      true,
+      "if n < 2 { 1 } else { (while s.u != 0 |{ u: u, a: 0 }| |s| { u: s.u ^ (s.u & (~s.u + 1)), a: s.a + go(3, xs, u) }).a }",
+    ),
+    // Not in a loop, nor added.
+    (false, "if n < 2 { 1 } else { go(n / 2, xs, u) + go(n / 3, xs, u) }"),
+    (false, "if n < 2 { 1 } else { for i in 1..n |0| |a| a ^ go(i, xs, u) }"),
+    // It may be below 0: what it starts as, what's given, or what's added.
+    (false, "if n < 2 { n } else { for i in 1..n |0| |a| a + go(i - 3, xs, u) }"),
+    (false, "if n < 2 { 1 } else { for i in 1..n |0| |a| a + (go(i, xs, u) - 5) }"),
+    (false, "for i in 0..n |-1| |a| a + go(i, xs, u)"),
+    // Something else reads it.
+    (false, "if n < 2 { 1 } else { for i in 1..n |0| |a| if a > 100 { a } else { a + go(i, xs, u) } }"),
+    (false, "if n < 2 { 1 } else { (for i in 1..n |0| |a| a + go(i, xs, u)) / 2 }"),
+    // What's added may be thrown away: a new start, or the total from before it, by any name.
+    (false, "if n < 2 { 1 } else { for i in 1..n |0| |a| if i == 5 { 0 } else { a + go(i, xs, u) } }"),
+    (false, "if n < 2 { 1 } else { let t = for i in 1..n |0| |a| a + go(i, xs, u); if n == 7 { 0 } else { t } }"),
+    (
+      false,
+      "if n < 2 { 1 } else { for i in 1..n |0| |a| { let r = go(i, xs, u); if i == 5 { a } else { a + r } } }",
+    ),
+    (
+      false,
+      "if n < 2 { 1 } else { for i in 1..n |0| |a| { let c = if i > 9 { a } else { a }; let r = go(i, xs, u); if i == 5 { a } else { c + r } } }",
+    ),
+    // Another way to stop, which came first.
+    (false, "if n < 2 { 1 } else { for i in 1..n |0| |a| a + go(xs[i], xs, u) }"),
+    (false, "if n < 2 { 1 } else { for i in 1..n |0| |a| { print(i); a + go(i, xs, u) } }"),
+  ] {
+    let source = format!(
+      "f go(n: i32, xs: [i32], u: u32): i32 = {}
+       f g(n: i32, xs: [i32], u: u32) {{ go(n, xs, u) }}",
+      body
+    );
+    let text = with_mir(&source, |program, generator| {
+      super::pass_totals(program);
+      super::insert_rc_program(program, |k| generator.is_counted(k));
+      super::verify_program(program, generator).expect("verifying");
+      program.to_string()
+    });
+    assert_eq!(text.contains(".total("), passed, "{}\n{}", body, text);
+  }
+}
