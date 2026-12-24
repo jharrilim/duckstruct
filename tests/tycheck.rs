@@ -4525,6 +4525,101 @@ mod guards {
 
 /// A loop over an array whose elements are known is worked out an element at a time,
 /// whether the array is written in the loop or reached through a variable or parameter.
+/// What an array parameter may be given is what it's declared to hold, not what the array a
+/// call gives it is known to (`inference/held.rs`).
+mod declared_arrays {
+  use super::*;
+
+  const J: &str = "enum J { Null, Flag { on: boolean } }\n";
+
+  fn errors(code: &str) -> Vec<String> {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    let label = |d: &diagnostics::Diagnostic| {
+      let label = d.label.clone();
+      format!("{}: {}", d.message, label.unwrap_or_default())
+    };
+    tycheck.diagnostics.items().iter().map(label).collect()
+  }
+
+  fn fine(code: &str) {
+    assert_eq!(errors(code), Vec::<String>::new(), "{}", code);
+  }
+
+  #[test]
+  fn any_variant_can_be_put_in() {
+    for body in [
+      "all.push(j)",
+      "all.push(j).push(J::Null).push(j)",
+      "all.set(0, j)",
+      "all.update(0, f(x) = j)",
+      "for k in 0..n |all| |acc| acc.push(j)",
+      "while n > 1 |all| |acc| acc.push(j)",
+    ] {
+      fine(&format!(
+        "{J}f add(all: [J], j: J, n: number): [J] = {body}\nadd([J::Null], J::Flag {{ on: true }}, 2)"
+      ));
+    }
+    fine(&format!(
+      "{J}f has(all: [J], j: J): boolean = all.contains(j)\nhas([J::Null], J::Flag {{ on: true }})"
+    ));
+  }
+
+  #[test]
+  fn of_a_union_or_an_option() {
+    fine("f add(all: [number | string], x: number | string) = all.push(x)\nadd([1], \"a\")");
+    fine("f add(all: [Option<number>], x: Option<number>) = all.push(x)\nadd([Option::None], Option::Some { value: 1 })");
+    fine("f add<T>(all: [Option<T>], x: T) = all.push(Option::Some { value: x })\nadd([Option::None], 1)");
+  }
+
+  #[test]
+  fn a_wrong_value_is_still_refused() {
+    for (call, param) in [
+      ("push(3)", "`push`'s parameter"),
+      ("set(0, 3)", "`set`'s second parameter"),
+      ("update(0, f(x) = 3)", "`set`'s second parameter"),
+    ] {
+      let code = format!("{J}f add(all: [J]) = all.{call}\nadd([J::Null])");
+      let found = errors(&code);
+      assert!(
+        !found.is_empty() && found.iter().all(|e| e.contains(param)),
+        "{}: {:?}",
+        call,
+        found
+      );
+    }
+    // Known only at the call: said by what's declared.
+    assert_eq!(
+      errors(&format!(
+        "{J}f add(all: [J], j) = all.push(j)\nadd([J::Null], 3)"
+      )),
+      ["`j` doesn't fit `push`'s parameter: expected `J`, found `number`"]
+    );
+  }
+
+  #[test]
+  fn an_array_nothing_is_declared_of_holds_what_its_known_to() {
+    assert_eq!(
+      errors("f add(all, x) = all.push(x)\nadd([1], \"a\")"),
+      ["`x` doesn't fit `push`'s parameter: expected `i32`, found `string`"]
+    );
+    // A type parameter is one type at a call.
+    assert_eq!(
+      errors("f add<T>(all: [T]) = all.push(\"a\")\nadd([1])").len(),
+      1
+    );
+    assert_eq!(
+      errors("f add<T>(all: [(T, number)]) = all.push((\"a\", 1))\nadd([(1, 2)])").len(),
+      1
+    );
+    assert_eq!(
+      errors("f add<T>(all: [Option<T>]) = all.push(Option::Some { value: \"a\" })\nadd([Option::Some { value: 1 }])").len(),
+      1
+    );
+  }
+}
+
 mod known_arrays {
   use super::*;
 

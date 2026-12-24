@@ -423,11 +423,21 @@ impl TyCheck {
     // The check that settled it, when that can stand for the one after: checking twice at
     // each loop would double the checks of a body for every loop it's inside.
     let mut settled = None;
+    // An array known to hold less than it may (a parameter's, given `[J::Null]` for a
+    // `[J]`), which the body may add to.
+    let start_held = fold_params
+      .and(init_ty.as_ref())
+      .and_then(|t| self.start_held(body, t));
     // Starting from `[:]`, it's the map the body makes of it, learned the same way.
     if let Some(start) = fold_params
       .and(init_ty.as_ref())
       .map(|t| self.fold_start(t))
-      .filter(|s| Some(s) != init_ty.as_ref() || s.has_open_map() || Self::holds_empty_array(s))
+      .filter(|s| {
+        Some(s) != init_ty.as_ref()
+          || s.has_open_map()
+          || Self::holds_empty_array(s)
+          || start_held.is_some()
+      })
     {
       // Checked with what's known so far until that settles: a step may give a type
       // argument the start didn't have (`Result::Ok` of a `Dog`, starting from one of a
@@ -465,6 +475,11 @@ impl TyCheck {
             .unwrap_or_else(|| acc_ty.clone())
         } else if Self::holds_empty_array(&start) {
           Self::learned(&acc_ty, &self.ty_db.expr(&first).ty())
+        } else if let Some(held) = start_held
+          .as_ref()
+          .filter(|_| !self.ty_db.expr(&first).ty().type_eq(&acc_ty))
+        {
+          held.clone()
         } else {
           acc_ty.clone()
         }
@@ -684,7 +699,10 @@ impl TyCheck {
         // A body that always breaks: the loop finishes only when it has nothing to run.
         _ if matches!(body_ty, Ty::Never) => init_ty.as_ref().map(Ty::deconst).unwrap_or(Ty::Void),
         Some(init_idx) => {
-          let init_ty = self.ty_db.expr(init_idx).ty().clone();
+          let init_ty = match &start_held {
+            Some(_) => known_acc_ty.clone(),
+            None => self.ty_db.expr(init_idx).ty().clone(),
+          };
           let start = self.fold_start(&init_ty);
           if start != init_ty && Self::variants_of(&start, &body_ty) {
             // Started from one variant of an enum: the enum, with the type arguments the
@@ -1188,7 +1206,7 @@ impl TyCheck {
   }
 
   /// Whether every member of `ty` is one of the variants making up `enum_ty`.
-  fn variants_of(enum_ty: &Ty, ty: &Ty) -> bool {
+  pub(super) fn variants_of(enum_ty: &Ty, ty: &Ty) -> bool {
     let variants = enum_ty.members();
     ty.members().iter().all(|m| {
       matches!(m, Ty::Instance(name, _, _)
@@ -1199,7 +1217,7 @@ impl TyCheck {
   /// `enum_ty`'s variants with the type arguments `ty` (some of its variants) gives them:
   /// each what its members know of it, joined (`Result::Ok` of a `Cat` and of a `Dog`
   /// make the first `Cat | Dog`; `Result::Err` knows the second), with `enum_ty`'s own.
-  fn enum_like(&self, enum_ty: &Ty, ty: &Ty) -> Ty {
+  pub(super) fn enum_like(&self, enum_ty: &Ty, ty: &Ty) -> Ty {
     let mut known: Vec<Ty> = Vec::new();
     for member in ty.members().into_iter().chain(enum_ty.members()) {
       let Ty::Instance(_, args, _) = member else {

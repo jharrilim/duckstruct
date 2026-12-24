@@ -561,7 +561,8 @@ impl Lowerer<'_, '_> {
 
   /// Lowers a loop with `lower`, and again from where it began with the kind it says its
   /// accumulator should start with, until it gives the loop's value. A loop may only start
-  /// again where there are maps, or where it says it `may` (one starting from `[]`).
+  /// again where there are maps, or where it says it `may` (one starting from `[]`, or from an
+  /// array its body adds something else to).
   pub(super) fn starting_again(
     &mut self,
     b: &mut FunctionBuilder,
@@ -573,7 +574,7 @@ impl Lowerer<'_, '_> {
     ) -> Result<Result<Var, Kind>, String>,
   ) -> Result<Var, String> {
     let again = "LLVM backend: a loop's map holds something else each time round".to_string();
-    // Only a map, or a `[]` the body fills, makes one start again.
+    // Only a map, or an array the body fills with something else, makes one start again.
     if !self.has_maps && !may {
       return lower(self, b, None)?.map_err(|_| again);
     }

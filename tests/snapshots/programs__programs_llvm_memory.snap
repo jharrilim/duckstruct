@@ -4,6 +4,7 @@ expression: "lines.join(\"\\n\")"
 ---
 annotations: live=0 allocations=0 bytes=0
 array_methods_on_parameters: live=0 allocations=61 bytes=6140
+array_params_keep_their_type: live=0 allocations=236 bytes=9706
 array_parts: live=0 allocations=417 bytes=25812
 array_search: live=0 allocations=18 bytes=627
 array_set: live=0 allocations=548 bytes=1021625

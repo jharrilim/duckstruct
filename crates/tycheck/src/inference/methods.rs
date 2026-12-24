@@ -315,6 +315,7 @@ impl TyCheck {
           }
           return self.ty_db.alloc(TypedExpr::Error);
         }
+        let (params, widened) = self.params_held(callee, object, method, params, args, module_map);
         let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
         let args: Vec<TypedDatabaseIdx> = args
           .iter()
@@ -335,6 +336,10 @@ impl TyCheck {
         {
           return self.ty_db.alloc(TypedExpr::Error);
         }
+        let object_ty = match widened {
+          Some(holding) if fit => holding,
+          _ => object_ty,
+        };
         let ty = evaluate
           .and_then(|eval| eval(&object_ty, &arg_tys))
           .unwrap_or(ret);
@@ -364,7 +369,12 @@ impl TyCheck {
           call_args.push(object);
         }
         call_args.extend(args.iter().copied());
-        self.infer_function_call_impl(scope, &impl_fn, &call_args, ast, module_map)
+        if include_receiver {
+          self.held.receiver = self.held_by(callee, object);
+        }
+        let call = self.infer_function_call_impl(scope, &impl_fn, &call_args, ast, module_map);
+        self.held.receiver = None;
+        call
       }
       MethodTarget::TraitSignature {
         trait_name,

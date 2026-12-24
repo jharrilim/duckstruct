@@ -9,6 +9,7 @@ mod compared;
 mod control;
 mod coverage;
 mod functions;
+mod held;
 mod index;
 mod interpolation;
 pub(crate) mod maps;
@@ -185,6 +186,8 @@ pub struct TyCheck {
   /// Functions whose bodies are being re-inferred for a call right now, innermost last.
   /// Used to stop inlining a recursive function whose recursion cannot be decided.
   inlining: Vec<TypedDatabaseIdx>,
+  /// What methods called on arrays may be given, in bodies checked again (see `held.rs`).
+  held: held::Held,
   /// What each variable refers to: what its name means where it's written. Where a call's
   /// body comes to it as an argument, the same name can mean something else.
   refers: FxHashMap<TypedDatabaseIdx, Refers>,
@@ -421,6 +424,7 @@ impl TyCheck {
       module_calls: CallPath::default(),
       trait_signatures,
       inlining: Vec::new(),
+      held: held::Held::default(),
       imported_refs: FxHashSet::default(),
       written_arguments: FxHashMap::default(),
       inlined_bodies: 0,
@@ -1532,6 +1536,7 @@ impl TyCheck {
         ),
       );
     }
+    self.note_receiver(&callee_hir, lhs);
     let arg_hirs = args;
     let wanted = self.want_arguments(scope, &callee_hir, lhs, args, ast, module_map);
     let args = args
@@ -2706,6 +2711,8 @@ impl TyCheck {
           return self.ty_db.alloc(TypedExpr::Error);
         }
 
+        // (For the check of this body, and of its version: see `held.rs`.)
+        let receiver_holds = self.held.receiver.take();
         // A method call (`obj.m(x)`) dispatched to a trait impl passes the receiver as the
         // first argument, which isn't among the call's written arguments: line the rest up
         // with what was written.
@@ -2893,7 +2900,9 @@ impl TyCheck {
             ty,
           });
           if !is_task && !over_budget {
+            self.held.receiver = receiver_holds;
             self.number_version(scope, call, *lhs, args, module_map);
+            self.held.receiver = None;
           }
           return call;
         }
@@ -2935,6 +2944,7 @@ impl TyCheck {
           .hir_db
           .is_from_prelude(body_hir)
           .then(|| prelude_call.unwrap_or(ast.span()));
+        self.held.receiver = receiver_holds.clone();
         let (mut body, mut checked_body_ty) = self.check_called_body(
           scope,
           *lhs,
@@ -2996,7 +3006,9 @@ impl TyCheck {
         };
         let call = self.ty_db.alloc(expr);
         if !is_async {
+          self.held.receiver = receiver_holds;
           self.number_version(scope, call, *lhs, args, module_map);
+          self.held.receiver = None;
         }
         call
       }
