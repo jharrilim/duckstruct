@@ -1836,3 +1836,25 @@ fn a_function_is_given_the_last_element_it_reads() {
   assert_eq!(text.matches("fn f_newest__").count(), 2, "{text}");
   assert_eq!(text.matches(" = get ").count(), 1, "{text}");
 }
+
+/// The same source is the same program each time: nothing goes by the order of a hash set.
+#[test]
+fn a_program_is_lowered_the_same_way_each_time() {
+  for body in [
+    "for x in xs |n| |a| a + x * x + n",
+    "for i in 0..n |0| |a| a + xs[i] * ys[i] + xs[i]",
+    "for i in 0..n |{ a: 0, b: 1 }| |s| { a: s.a + i * n + 3, b: s.b + i * 2 + n }",
+    "(for i in 0..n { xs[i] + ys[i + 1] * n }).length()",
+    "for i in 0..n |0.5| |a| a + fs[i] * gs[i] * hs[i + n]",
+  ] {
+    let source = format!(
+      "f go(xs: [i32], ys: [i32], fs: [f64], gs: [f64], hs: [f64], n: i32) = {}
+       f g(xs: [i32], ys: [i32], fs: [f64], gs: [f64], hs: [f64], n: i32) {{ go(xs, ys, fs, gs, hs, n) }}",
+      body
+    );
+    let first = mir_rc_for(&source);
+    for _ in 0..20 {
+      assert_eq!(mir_rc_for(&source), first, "{}", body);
+    }
+  }
+}

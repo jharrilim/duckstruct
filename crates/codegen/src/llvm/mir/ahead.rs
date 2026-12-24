@@ -29,7 +29,7 @@
 //! Run after the passes that look for loops, as it makes two of one, and before the ownership
 //! pass.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use tycheck::typed_hir::Num;
 
@@ -168,7 +168,7 @@ fn is_small(func: &Function) -> bool {
 /// that isn't small, or nothing.
 fn with_calls(
   func: &Function,
-  inside: &HashSet<usize>,
+  inside: &BTreeSet<usize>,
   small: &HashMap<String, Function>,
 ) -> Option<Function> {
   let insts = inside.iter().flat_map(|b| &func.blocks[*b].insts);
@@ -281,7 +281,7 @@ struct Low {
 /// A variable, or a field of one that's an object (or of an object that's its field).
 type Leaf = (Var, Vec<usize>);
 
-fn find(func: &Function, head: usize, inside: &HashSet<usize>) -> Option<Found> {
+fn find(func: &Function, head: usize, inside: &BTreeSet<usize>) -> Option<Found> {
   let mut into: HashMap<usize, Vec<usize>> = HashMap::new();
   for b in func.reverse_postorder() {
     for t in func.block(b).term.targets() {
@@ -624,7 +624,7 @@ enum Start {
 /// How a running value grows: what's added to it in a round, if that's only ever constants.
 struct Growth<'f> {
   func: &'f Function,
-  inside: &'f HashSet<usize>,
+  inside: &'f BTreeSet<usize>,
   head: usize,
   /// How the loop's come to.
   entry: &'f Target,
@@ -808,7 +808,7 @@ impl Default for Ends {
 #[derive(Clone)]
 struct Trends<'f> {
   func: &'f Function,
-  inside: &'f HashSet<usize>,
+  inside: &'f BTreeSet<usize>,
   head: usize,
   into: &'f HashMap<usize, Vec<usize>>,
   made: &'f HashMap<Var, (usize, &'f Op)>,

@@ -26,7 +26,7 @@
 //!
 //! Run after those, before the ownership pass.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::ahead::{add, is_light};
 use super::effects::Loops;
@@ -327,7 +327,7 @@ fn reads_of(block: &Block) -> Vec<Var> {
 }
 
 /// Where the loop goes when it's done.
-fn goes_to<'f>(func: &'f Function, head: usize, inside: &HashSet<usize>) -> &'f Target {
+fn goes_to<'f>(func: &'f Function, head: usize, inside: &BTreeSet<usize>) -> &'f Target {
   let targets = func.blocks[head].term.targets().into_iter();
   let mut out = targets.filter(|t| !inside.contains(&(t.block.0 as usize)));
   out.next().expect("found by its end")
@@ -343,7 +343,7 @@ fn rewrite(
 ) -> Function {
   let wide = copy_of(func, generator, &found, name);
   let head = BlockId(found.head as u32);
-  let inside: HashSet<usize> = found.blocks.iter().copied().collect();
+  let inside: BTreeSet<usize> = found.blocks.iter().copied().collect();
   let given = func.blocks[found.head].params.clone();
   let first = func.blocks.len();
   let id = |i: usize| BlockId((first + i) as u32);

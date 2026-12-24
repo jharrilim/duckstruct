@@ -18,7 +18,7 @@
 //! the second runs, and before `stream_splits`, as the first may be all that reads the pieces
 //! of a string.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::effects::{Effects, Facts, Loops};
 use super::split::names_of_main;
@@ -91,7 +91,7 @@ struct Maker {
   /// Where the element is put in the array.
   put: At,
   /// Its blocks, and those that stop the program from it.
-  blocks: HashSet<usize>,
+  blocks: BTreeSet<usize>,
 }
 
 struct User {
@@ -158,7 +158,7 @@ struct Counted {
 
 /// Everything that can be come to from inside a loop but where it goes when it's done.
 struct Inside {
-  blocks: HashSet<usize>,
+  blocks: BTreeSet<usize>,
   /// Whether it can be left before it's done, other than by stopping the program.
   leaves: bool,
 }

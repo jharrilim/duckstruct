@@ -5,7 +5,7 @@
 //! Using memory isn't counted, nor is running out of it, and nothing a program can see happens
 //! when a value is let go of.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::{Function, Op, Program, Terminator, Var};
 use crate::llvm::string_methods::StrMethod;
@@ -160,7 +160,12 @@ impl Effects {
   }
 
   /// What running these blocks of a function may do. `loops` are the function's.
-  pub(crate) fn of_blocks(&self, func: &Function, loops: &Loops, blocks: &HashSet<usize>) -> Facts {
+  pub(crate) fn of_blocks(
+    &self,
+    func: &Function,
+    loops: &Loops,
+    blocks: &BTreeSet<usize>,
+  ) -> Facts {
     let mut facts = Facts::NONE;
     for b in blocks {
       let block = &func.blocks[*b];
@@ -372,12 +377,12 @@ pub(crate) struct Loops {
   above: Vec<Option<usize>>,
   loops: Vec<Loop>,
   /// Blocks gone back to by something they don't dominate. (Lowering makes no such loops.)
-  tangled: HashSet<usize>,
+  tangled: BTreeSet<usize>,
 }
 
 struct Loop {
   head: usize,
-  blocks: HashSet<usize>,
+  blocks: BTreeSet<usize>,
   /// Whether it counts up to something that stays the same, so that it ends.
   counts: bool,
 }
@@ -389,7 +394,7 @@ impl Loops {
     let mut loops = Loops {
       above,
       loops: Vec::new(),
-      tangled: HashSet::new(),
+      tangled: BTreeSet::new(),
     };
     let mut place = vec![usize::MAX; func.blocks.len()];
     let mut before: Vec<Vec<usize>> = vec![Vec::new(); func.blocks.len()];
@@ -412,7 +417,7 @@ impl Loops {
       if back.is_empty() {
         continue;
       }
-      let mut blocks = HashSet::from([head]);
+      let mut blocks = BTreeSet::from([head]);
       let mut next = back.clone();
       while let Some(b) = next.pop() {
         if blocks.insert(b) {
@@ -442,13 +447,13 @@ impl Loops {
   }
 
   /// The blocks of the loop that starts at `head`.
-  pub(crate) fn from(&self, head: usize) -> Option<&HashSet<usize>> {
+  pub(crate) fn from(&self, head: usize) -> Option<&BTreeSet<usize>> {
     let at = self.loops.iter().find(|l| l.head == head)?;
     Some(&at.blocks)
   }
 
   /// The innermost loop that `b` is in: where it starts, and its blocks.
-  pub(crate) fn around(&self, b: usize) -> Option<(usize, &HashSet<usize>)> {
+  pub(crate) fn around(&self, b: usize) -> Option<(usize, &BTreeSet<usize>)> {
     let around = self.loops.iter().filter(|l| l.blocks.contains(&b));
     let innermost = around.min_by_key(|l| l.blocks.len())?;
     Some((innermost.head, &innermost.blocks))
@@ -456,7 +461,7 @@ impl Loops {
 
   /// The loops with no other in them that count up to something that stays the same: where
   /// each starts, and its blocks.
-  pub(crate) fn innermost_counted(&self) -> impl Iterator<Item = (usize, &HashSet<usize>)> {
+  pub(crate) fn innermost_counted(&self) -> impl Iterator<Item = (usize, &BTreeSet<usize>)> {
     let heads = || self.loops.iter().map(|l| l.head);
     let innermost = move |l: &&Loop| heads().all(|h| h == l.head || !l.blocks.contains(&h));
     let counted = self.loops.iter().filter(|l| l.counts).filter(innermost);
@@ -466,7 +471,7 @@ impl Loops {
   }
 
   /// Whether a loop that starts in `blocks` may never end.
-  fn may_not_end(&self, blocks: &HashSet<usize>) -> bool {
+  fn may_not_end(&self, blocks: &BTreeSet<usize>) -> bool {
     let endless = |l: &Loop| !l.counts && blocks.contains(&l.head);
     self.loops.iter().any(endless) || !self.tangled.is_disjoint(blocks)
   }
@@ -474,7 +479,7 @@ impl Loops {
 
 /// Whether the loop goes on only while a number that's one more each time is less than another,
 /// which stays the same.
-fn counts(func: &Function, head: usize, blocks: &HashSet<usize>, back: &[usize]) -> bool {
+fn counts(func: &Function, head: usize, blocks: &BTreeSet<usize>, back: &[usize]) -> bool {
   let block = &func.blocks[head];
   let Terminator::Branch {
     cond, otherwise, ..
