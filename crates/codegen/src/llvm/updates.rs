@@ -1,7 +1,7 @@
-//! `.push` and string `+`, updating in place when they can (stage 5 of
-//! docs/design/memory-management.md).
+//! `.push`, `.set` and string `+`, updating in place when they can (stage 5 of
+//! docs/design/memory-management.md, and docs/design/array-set.md).
 //!
-//! Both consume their receiver (the array, the left string). When its count is 1, nothing
+//! They consume their receiver (the array, the left string). When its count is 1, nothing
 //! else can see it, so the update happens in its own block: written in place if there's
 //! room, otherwise after growing the block to double its capacity (`ds_realloc`, which
 //! may move it). When it's shared (or a static literal, or null), the result is a copy,
@@ -84,6 +84,161 @@ impl<'ctx> Rc<'_, 'ctx> {
     };
     e(b.build_return(Some(&pushed)))?;
     Ok(f)
+  }
+
+  /// `ds_set_{code}(array, index, value) -> array`: the array with another element at an index
+  /// that's in it. Consumes the array and the value, and lets go of the element that was there.
+  /// When it's `sure` that nothing else holds the array (`ds_put_{code}`), that isn't asked.
+  pub(crate) fn set(&self, kind: Kind, sure: bool) -> Result<FunctionValue<'ctx>, String> {
+    let elem = self.element_of(kind)?;
+    let name = format!(
+      "ds_{}_{}",
+      if sure { "put" } else { "set" },
+      self.generator.code(kind)
+    );
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let arr_ty = super::array::array_type(self.context);
+    let elem_ty = self.generator.kind_type(elem, self.context);
+    let own = if sure {
+      None
+    } else {
+      Some(self.own_if(kind, true)?)
+    };
+    let index_ty = self.context.i64_type();
+    let f = self.module.add_function(
+      &name,
+      arr_ty.fn_type(&[arr_ty.into(), index_ty.into(), elem_ty.into()], false),
+      None,
+    );
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    b.position_at_end(self.context.append_basic_block(f, "entry"));
+    let mut xs = f.get_nth_param(0).expect("array");
+    let i = f.get_nth_param(1).expect("index").into_int_value();
+    let v = f.get_nth_param(2).expect("value");
+    if let Some(own) = own {
+      let yes = self.context.bool_type().const_int(1, false);
+      let ValueKind::Basic(owned) =
+        e(b.build_call(own, &[xs.into(), yes.into()], "own"))?.try_as_basic_value()
+      else {
+        return Err("LLVM backend: owning an array gave no value".to_string());
+      };
+      xs = owned;
+    }
+    let data = e(b.build_extract_value(xs.into_struct_value(), 0, "data"))?.into_pointer_value();
+    // (Let go of once it's replaced: that may run anything that's freed with it.)
+    let old = match self.drop(elem)? {
+      Some(drop) => {
+        let slot = unsafe { e(b.build_gep(elem_ty, data, &[i], "slot"))? };
+        Some((drop, e(b.build_load(elem_ty, slot, "old"))?))
+      }
+      None => None,
+    };
+    self.store_element(&b, elem_ty, data, i, v)?;
+    if let Some((drop, old)) = old {
+      e(b.build_call(drop, &[old.into()], ""))?;
+    }
+    e(b.build_return(Some(&xs)))?;
+    Ok(f)
+  }
+
+  /// `ds_own_{code}(array, wanted) -> array`: if `wanted` is `is`, the array held by nothing else,
+  /// which is a copy when something does hold it. Consumes the array. (For the other `is`, it's
+  /// `ds_own_not_{code}`.)
+  pub(crate) fn own_if(&self, kind: Kind, is: bool) -> Result<FunctionValue<'ctx>, String> {
+    let name = format!(
+      "ds_own_{}{}",
+      if is { "" } else { "not_" },
+      self.generator.code(kind)
+    );
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let copy = self.copy_array(kind)?;
+    let arr_ty = super::array::array_type(self.context);
+    let bool_t = self.context.bool_type();
+    let f = self.module.add_function(
+      &name,
+      arr_ty.fn_type(&[arr_ty.into(), bool_t.into()], false),
+      None,
+    );
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    let [entry, wanted, check, shared, done] =
+      self.blocks(f, ["entry", "wanted", "check", "shared", "done"]);
+    b.position_at_end(entry);
+    let xs = f.get_nth_param(0).expect("array");
+    let cond = f.get_nth_param(1).expect("wanted").into_int_value();
+    let (yes, no) = if is { (wanted, done) } else { (done, wanted) };
+    e(b.build_conditional_branch(cond, yes, no))?;
+    b.position_at_end(wanted);
+    let data = e(b.build_extract_value(xs.into_struct_value(), 0, "data"))?.into_pointer_value();
+    let is_null = e(b.build_is_null(data, "is_null"))?;
+    e(b.build_conditional_branch(is_null, done, check))?;
+    b.position_at_end(check);
+    let count = self.header_field(&b, data, 0)?;
+    let one = self.context.i64_type().const_int(1, false);
+    let is_unique = e(b.build_int_compare(IntPredicate::EQ, count, one, "is_unique"))?;
+    e(b.build_conditional_branch(is_unique, done, shared))?;
+    b.position_at_end(shared);
+    let ValueKind::Basic(copied) =
+      e(b.build_call(copy, &[xs.into()], "copied"))?.try_as_basic_value()
+    else {
+      return Err("LLVM backend: copying an array gave no value".to_string());
+    };
+    e(b.build_return(Some(&copied)))?;
+    b.position_at_end(done);
+    e(b.build_return(Some(&xs)))?;
+    Ok(f)
+  }
+
+  /// `ds_copy_{code}(array) -> array`: a copy with the elements, which gain an owner. Consumes the
+  /// array, which something else holds too. Out of the way of the loops that ask for one.
+  fn copy_array(&self, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
+    let elem = self.element_of(kind)?;
+    let name = format!("ds_copy_{}", self.generator.code(kind));
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let arr_ty = super::array::array_type(self.context);
+    let f = self
+      .module
+      .add_function(&name, arr_ty.fn_type(&[arr_ty.into()], false), None);
+    f.set_linkage(Linkage::Private);
+    for attribute in ["noinline", "cold"] {
+      let id = Attribute::get_named_enum_kind_id(attribute);
+      f.add_attribute(
+        AttributeLoc::Function,
+        self.context.create_enum_attribute(id, 0),
+      );
+    }
+    let b = self.context.create_builder();
+    b.position_at_end(self.context.append_basic_block(f, "entry"));
+    let xs = f.get_nth_param(0).expect("array").into_struct_value();
+    let data = e(b.build_extract_value(xs, 0, "data"))?.into_pointer_value();
+    let len = e(b.build_extract_value(xs, 1, "len"))?.into_int_value();
+    let size = self.elem_size(&b, self.generator.kind_type(elem, self.context))?;
+    let buffer = self.alloc_rc(&b, size, len, len)?;
+    let bytes = e(b.build_int_mul(len, size, "bytes"))?;
+    e(b.build_memcpy(buffer, 1, data, 1, bytes))?;
+    if let Some(dup_elements) = self.dup_elements(kind)? {
+      e(b.build_call(dup_elements, &[xs.into()], ""))?;
+    }
+    let drop = self.drop(kind)?.expect("arrays are counted");
+    e(b.build_call(drop, &[xs.into()], ""))?;
+    self.return_array(&b, buffer, len)?;
+    Ok(f)
+  }
+
+  /// The kind of the elements of the arrays of `kind`.
+  fn element_of(&self, kind: Kind) -> Result<Kind, String> {
+    match kind {
+      Kind::Array(arr) => self.generator.array_elem(arr),
+      _ => None,
+    }
+    .ok_or_else(|| format!("LLVM backend: replacing an element of {}", kind))
   }
 
   /// `ds_push_any_{code}`: `push`, whether or not the array can be written in place.

@@ -1,0 +1,28 @@
+// The most that n things are worth together, of those that fit in a bag: a table whose elements
+// are set over and over.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+let room = 10000
+
+// `best[r]` is the most that fits in a bag with room for `r`. From the largest down, as what's
+// read is then from before this thing.
+f with_thing(best: [i32], weight: i32, worth: i32): [i32] =
+  for k in 0..=room - weight |best| |best| {
+    let r = room - k
+    let with = best[r - weight] + worth
+    if with > best[r] { best.set(r, with) } else { best }
+  }
+
+f most(n: i32): i32 {
+  let best = for i in 1..=n |for _ in 0..=room 0| |best|
+    with_thing(best, i * 7 % 23 + 1, i * 13 % 37 + 1)
+  best[room]
+}
+
+print(most(size()))

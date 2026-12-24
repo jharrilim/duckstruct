@@ -2237,6 +2237,25 @@ impl<'ctx> Emitter<'_, 'ctx> {
           _ => return Err("MIR: push returned no value".to_string()),
         }
       }
+      // In place when nothing else holds the array (see `updates`).
+      Op::ArraySet(xs, i, x) | Op::ArrayPut(xs, i, x) => {
+        let sure = matches!(op, Op::ArrayPut(..));
+        let set = self.rc().set(dest_kind()?, sure)?;
+        let args = [value(xs).into(), value(i).into(), value(x).into()];
+        let site = e(builder.build_call(set, &args, "set"))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: set returned no value".to_string()),
+        }
+      }
+      Op::ArrayOwnIf(xs, cond, is) => {
+        let own = self.rc().own_if(dest_kind()?, *is)?;
+        let site = e(builder.build_call(own, &[value(xs).into(), value(cond).into()], "own"))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: own returned no value".to_string()),
+        }
+      }
       Op::ArrayReserve(n) => {
         let reserve = self.rc().reserve(dest_kind()?)?;
         let site = e(builder.build_call(reserve, &[value(n).into()], "reserved"))?;

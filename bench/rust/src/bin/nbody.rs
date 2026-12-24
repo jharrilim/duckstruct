@@ -1,41 +1,33 @@
 use bench::bodies::{bodies, energy, Body};
 
-fn moved(b: &Body, i: usize, bodies: &[Body], dt: f64) -> Body {
-  let (mut vx, mut vy, mut vz) = (b.vx, b.vy, b.vz);
-  for (j, o) in bodies.iter().enumerate() {
-    if j != i {
+fn step(bodies: &mut [Body], dt: f64) {
+  for i in 0..bodies.len() {
+    let (before, after) = bodies.split_at_mut(i + 1);
+    let b = &mut before[i];
+    for o in after {
       let (dx, dy, dz) = (b.x - o.x, b.y - o.y, b.z - o.z);
       let d2 = dx * dx + dy * dy + dz * dz;
       let mag = dt / (d2 * d2.sqrt());
-      vx -= dx * o.mass * mag;
-      vy -= dy * o.mass * mag;
-      vz -= dz * o.mass * mag;
+      b.vx -= dx * o.mass * mag;
+      b.vy -= dy * o.mass * mag;
+      b.vz -= dz * o.mass * mag;
+      o.vx += dx * b.mass * mag;
+      o.vy += dy * b.mass * mag;
+      o.vz += dz * b.mass * mag;
     }
   }
-  Body {
-    x: b.x + dt * vx,
-    y: b.y + dt * vy,
-    z: b.z + dt * vz,
-    vx,
-    vy,
-    vz,
-    mass: b.mass,
+  for b in bodies {
+    b.x += dt * b.vx;
+    b.y += dt * b.vy;
+    b.z += dt * b.vz;
   }
-}
-
-fn step(bodies: &[Body], dt: f64) -> Vec<Body> {
-  bodies
-    .iter()
-    .enumerate()
-    .map(|(i, b)| moved(b, i, bodies, dt))
-    .collect()
 }
 
 fn main() {
   let mut state = bodies();
   println!("{}", energy(&state));
   for _ in 0..bench::size() {
-    state = step(&state, 0.01);
+    step(&mut state, 0.01);
   }
   println!("{}", energy(&state));
 }

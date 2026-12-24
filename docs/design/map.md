@@ -21,7 +21,8 @@ Today the choices are an array of pairs or an object. An object's fields are par
 type, so `o[k]` with a string is an error, and should stay one. An array of pairs is
 searched from the start each time: in JavaScript, counting 100,000 words of which 10,000
 are different took 1.8 s that way, where a `Map` takes a few milliseconds. Nor can a
-program replace one element of an array, so it can't write a hash table of its own.
+program replace one element of an array, so it can't write a hash table of its own. (Since, it can:
+see [array-set.md](array-set.md).)
 
 ## Using one
 

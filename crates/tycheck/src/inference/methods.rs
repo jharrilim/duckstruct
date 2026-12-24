@@ -319,6 +319,11 @@ impl TyCheck {
         // Computed now when the receiver and arguments are known.
         let object_ty = self.ty_db.expr(&object).ty();
         let arg_tys: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
+        if matches!((&object_ty, method), (Ty::Array(_), "set" | "__emptied"))
+          && !self.check_index_given(&object_ty, &arg_tys[0], ast)
+        {
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
         let ty = evaluate
           .and_then(|eval| eval(&object_ty, &arg_tys))
           .unwrap_or(ret);

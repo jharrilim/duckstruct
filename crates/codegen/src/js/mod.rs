@@ -1425,9 +1425,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
         // called.
         let mut own = None;
         let found = match (is_async, stmt_name) {
-          (false, Some(def_name)) => {
-            owned::owned_param_pushes(&self.tycheck.ty_db, def_name, &params, body)
-          }
+          (false, Some(def_name)) => owned::owned_param_pushes(
+            &self.tycheck.ty_db,
+            &|t| self.tycheck.holds_no_array(t),
+            def_name,
+            &params,
+            body,
+          ),
           _ => owned::OwnedParams::default(),
         };
         if !found.self_calls.is_empty() {
@@ -1625,12 +1629,19 @@ impl<'tycheck> JsGenerator<'tycheck> {
           let recv = self.generate_operand(object);
           let recv_ty = self.tycheck.ty_db.expr(object).ty();
           let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
-          // A push in a loop's body that may append in place (see `owned`).
+          // A push or a set in a loop's body that may be done in place (see `owned`).
           if let Some(token) = self.owned_pushes.borrow().get(expr) {
             self
               .used_runtime_ids
               .borrow_mut()
               .insert(builtins::LIST_RUNTIME_ID);
+            if field == "set" {
+              self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+              return format!(
+                "{}.setOwned({}, {}, {}, {}, Duckstruct.Lib.Primitive.List.owner)",
+                VALUES, recv, args_v[0], args_v[1], token
+              );
+            }
             return format!(
               "Duckstruct.Lib.Primitive.List.pushOwned({}, {}, {})",
               recv, args_v[0], token
@@ -2244,7 +2255,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
         let mut own_setup = String::new();
         if let (Some(acc), Some(init)) = (fold_acc, acc_init) {
           let acc_ty = self.tycheck.ty_db.expr(init).ty();
-          let pushes = owned::owned_pushes(&self.tycheck.ty_db, body, acc, &acc_ty);
+          let pushes = owned::owned_pushes(
+            &self.tycheck.ty_db,
+            &|t| self.tycheck.holds_no_array(t),
+            body,
+            acc,
+            &acc_ty,
+          );
           if !pushes.is_empty() {
             // A fold the enclosing loop hands its array to builds it under that loop's
             // token (see `owned::owned_pushes`).
@@ -2457,7 +2474,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
         let mut own_setup = String::new();
         if init.is_some() {
           let ty = self.tycheck.ty_db.expr(expr_idx).ty();
-          let pushes = owned::owned_pushes(&self.tycheck.ty_db, body, name, &ty);
+          let pushes = owned::owned_pushes(
+            &self.tycheck.ty_db,
+            &|t| self.tycheck.holds_no_array(t),
+            body,
+            name,
+            &ty,
+          );
           if !pushes.is_empty() {
             let token = format!("__ds_own{}", self.owned_pushes.borrow().len());
             own_setup = format!("const {} = {{}};\n        ", token);

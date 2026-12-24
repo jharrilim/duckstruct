@@ -1,6 +1,6 @@
 # Replacing an element of an array
 
-Status: designed. A prototype of step 1 gave the native measurements.
+Status: built, all three steps. The measurements are of the prototype, but where it says so.
 
 ## Goal
 
@@ -9,7 +9,7 @@ again: `for i in 0..xs.length() { if i == at { x } else { xs[i] } }`. So a sieve
 dynamic programming, a grid that's filled in and a hash table each take a whole array's work for
 every element they change. [map.md](map.md) notes it as a reason for maps to be built in.
 
-It's also what's behind `nbody`, the furthest from idiomatic Rust of the benchmarks (1.20x). Rust
+It was also what was behind `nbody`, the furthest from idiomatic Rust of the benchmarks (1.20x). Rust
 works each pair of bodies out once and changes both. A new array each step has to work each pair
 out twice: 20 square roots and divisions for 5 bodies, not 10.
 
@@ -64,8 +64,9 @@ built-in method, where it's called.
 ## The checker
 
 `set` is a built-in method: `(i32, T) -> [T]`. An array whose elements are known, set at a known
-index, is known too, as for `push`. A known index out of range is left to stop the program, as
-`xs[i]` is. `update` and `swap` are written in Duckstruct, in the prelude:
+index, is known too, as for `push`. A known index out of range is an error, as
+`xs[5]` is. One of another type than the element there leaves an array of the types there were, so that
+setting the only `Option::None` to an `Option::Some` doesn't refuse a `None` later. `update` and `swap` are written in Duckstruct, in the prelude:
 
 ```duckstruct nocheck
 f update(self, i, change) = {
@@ -79,7 +80,7 @@ f swap(self, i, j) = {
 }
 ```
 
-`__emptied` is a hidden built-in method, as maps have: it leaves nothing at `i`, so that `value` is
+`__emptied` is a hidden built-in method, as maps have: natively it leaves nothing at `i`, so that `value` is
 the only one holding it. For elements that aren't counted, such as numbers, it's the array itself.
 
 ## Native
@@ -89,12 +90,11 @@ the only one holding it. For elements that aren't counted, such as numbers, it's
   of the way. Then it writes the element, and lets go of the one that was there.
 - Lowering checks the index as `xs[i]` does. The same checks are left out where a range proves them.
 - **An element read out of the array may be borrowed from it,** and `set` lets go of the old one. So
-  a borrowed element that's still used has to be counted before the `set`, as before a map's. A
-  prototype got this right with nothing added, but it's what to test hardest: `let old = xs[1]`, then
-  `xs.set(1, …)`, then `old`, with AddressSanitizer.
+  a borrowed element that's still used has to be counted before the `set`, as before a map's. The
+  ownership pass counts every element read that's used, so nothing had to be added.
 - Passes that move or copy loops (`merge.rs`, `ahead.rs`, `sizes.rs`, `wide.rs`) know the operations
-  they take. One they don't know stops them, so `ArraySet` starts out as that, but for `sizes.rs`: a
-  `set` doesn't change a length, so another array's length can still be asked once.
+  they take. One they don't know stops them, which `ArraySet` is. (A `set` doesn't change a length, so
+  another array's length could still be asked once.)
 
 ### Asking once
 
@@ -109,13 +109,21 @@ With a check on every `set`, `nbody` is level with idiomatic Rust. Without, it's
 | `set`, asking once | 177 ms |
 | C, in place | 174 ms |
 
-What `set` gives is held by nothing else. So where a loop's array is only set, and read, before it goes
-round again, one question ahead of the loop is enough: `ArrayOwn` there (a copy if it's shared), and
-`ArrayInit`, a plain store, for each `set`. LLVM can't find this out, as for all it knows writing an
-element changes the count. An inner loop's array comes from the outer one's, so it goes ahead of both. A
-loop that may set nothing is left with a check in each round if the array is shared, as a copy it
-didn't need would be new work: `ArrayOwn` is only where a `set` is sure to follow, or where the array is
-already known to be held by nothing else.
+What `set` gives is held by nothing else. LLVM can't find that out, as for all it knows writing an
+element changes the count. `mir/unique.rs` does, after the ownership pass: an array that `set`, `push` or
+a loop has just made is held by its variable alone until there's a `dup` of that, as that's the only way
+anything else comes to hold it. So where there's none, each `ArraySet` of it is an `ArrayPut`, which
+doesn't ask.
+
+A loop's running array is one of those from its second round on. For the first, `ArrayOwnIf` ahead of the
+loop makes it one, with a copy if it's shared. A copy that wasn't needed would be new work, so that's only
+
+- where every round sets an element of it before it ends or the loop is left, and
+- if there'll be a round: what the loop's first block asks is asked ahead of it too.
+
+So an inner loop asks once for each round of the outer one, which may have an inner loop with no rounds.
+After the loop, its array isn't known to be alone, as there may have been no round. As built, `nbody` takes
+0.92x as long as idiomatic Rust.
 
 It made no difference to a sieve (120 ms and 122 ms, Rust 104 ms) or a knapsack table (318 ms and
 301 ms, Rust 374 ms), whose loops wait on memory or on what was just written.
@@ -123,24 +131,27 @@ It made no difference to a sieve (120 ms and 122 ms, Rust 104 ms) or a knapsack 
 ## JavaScript
 
 `set` copies (`slice`, then the element). A loop's accumulator is set in place where `push` appends in
-place now (`owned.rs`): the run of the loop marks the array it made with its token. That needs one more
+place (`owned.rs`): the run of the loop marks the array it made with its token. That needed one more
 thing than `push`. A `push`'s body rarely reads the accumulator, and a `set`'s nearly always does
-(`acc.set(i, acc[i] + 1)`), which counts as another use today and would have it copy. Reading `acc[j]`
-before the `set` it's an argument of doesn't let the array out, so it's not counted, as `acc.length()`
-isn't where it's read first.
+(`acc.set(i, acc[i] + 1)`), which counted as another use and would have had it copy. Reading `acc[j]` in
+the arguments of a `set` of `acc`, or before the result is made, doesn't let the array out, so it isn't
+counted, as `acc.length()` isn't where it's read first. That's only where an element has no array in it
+(`TyCheck::holds_no_array`): one that's taken out of the accumulator may be one the loop made.
 
-`__emptied` does nothing there, so `update` copies the element it changes, as a map's does.
+200,000 `set`s of an array of 200,000 structs took over a minute as copies, and 0.1 s in place.
+
+`__emptied` does nothing there, so `update` copies the element it changes, as a map's does. `update` and
+`swap` are functions, which don't know that what they're given is a loop's, so each copies the array.
 
 ## Steps
 
 1. **`set`**, on both backends, in place on both. Tests, reference page, and `nbody` written to work each
    pair out once, with its Rust.
 2. **`update` and `swap`**, with `__emptied`.
-3. **Asking once**, natively. `nbody` is then ahead of idiomatic Rust, if it does as the prototype did.
+3. **Asking once**, natively. `nbody` is then ahead of idiomatic Rust.
 
-`nbody.ds` changes in step 1, so its row can't be compared with the one before. The step-by-step
-`nbody.rs` has to change with it, and is then nearly the idiomatic one, so one Rust version is enough. A
-benchmark of a table that's filled in (the knapsack) should be added.
+`nbody.ds` changed with it to work each pair out once, so its row can't be compared with the one before.
+What was its idiomatic Rust is now the only one, as both do the same. `knapsack` was added.
 
 ## Not yet
 
@@ -150,3 +161,4 @@ benchmark of a table that's filled in (the knapsack) should be added.
   is about 1.5 times as quick for 20 bodies or more with exactly the same result, but 4 to 14% for 5.
   LLVM doesn't do it, as the sums have to be added up in order.
 - **Setting a range** of elements at once.
+- **`swap` and `update` in place in JavaScript.**

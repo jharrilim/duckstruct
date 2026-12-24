@@ -2876,98 +2876,9 @@ impl Lowerer<'_, '_> {
           return self.map_at(b, xs, n, ty);
         }
         let elem = self.array_elem(b.kind(xs))?;
-        // (Any integer type: as an `f64`, which holds an index exactly.)
-        let n = if b.kind(n).is_number() {
-          self.convert_number(b, n, Kind::Number)?
-        } else {
-          n
-        };
-        if b.kind(n) != Kind::Number {
-          return Err(format!(
-            "LLVM backend: an index is {}, not a number",
-            b.kind(n)
-          ));
-        }
-        let len = Self::length_of(b, xs);
-        let len_n = b.emit(Kind::Number, Op::IntToNumber(len));
-        let length_is = if b.kind(xs) == Kind::Bytes {
-          " is out of range: the bytes' length is "
-        } else {
-          " is out of range: the array's length is "
-        };
-        // `[]` (in a branch for arrays with elements, say): any index is out of range, and
-        // what follows never runs.
-        let Some(elem) = elem else {
-          self.fail(
-            b,
-            &[
-              Piece::Text("index "),
-              Piece::Number(n),
-              Piece::Text(" is out of range: the array's length is "),
-              Piece::Number(len_n),
-            ],
-          );
+        let (Some(i), Some(elem)) = (self.index_checked(b, xs, n)?, elem) else {
           return Ok(self.never_value(b));
         };
-        // A loop's counter, say: sure to be whole, so it's only checked against the length.
-        if let Some(i) = Self::whole(b, n) {
-          let within = b.emit(Kind::Bool, Op::IntWithin(i, len));
-          let (ok, out_of_range) = (b.block(), b.block());
-          b.branch(within, (ok, vec![]), (out_of_range, vec![]));
-          b.switch_to(out_of_range);
-          self.fail(
-            b,
-            &[
-              Piece::Text("index "),
-              Piece::Number(n),
-              Piece::Text(length_is),
-              Piece::Number(len_n),
-            ],
-          );
-          b.switch_to(ok);
-          let got = Self::element_at(b, xs, i, elem);
-          return self.narrow_to_ty(b, got, ty);
-        }
-        let zero = b.emit(Kind::Number, Op::Number(0.0));
-        let from_start = b.emit(Kind::Bool, Op::Compare(CmpOp::Ge, n, zero));
-        let (before_end_check, out_of_range) = (b.block(), b.block());
-        b.branch(
-          from_start,
-          (before_end_check, vec![]),
-          (out_of_range, vec![]),
-        );
-        b.switch_to(before_end_check);
-        let before_end = b.emit(Kind::Bool, Op::Compare(CmpOp::Lt, n, len_n));
-        let (in_range, not_whole) = (b.block(), b.block());
-        b.branch(before_end, (in_range, vec![]), (out_of_range, vec![]));
-        b.switch_to(in_range);
-        let i = b.emit(Kind::Int, Op::NumberToInt(n));
-        let back = b.emit(Kind::Number, Op::IntToNumber(i));
-        let whole = b.emit(Kind::Bool, Op::Compare(CmpOp::Eq, back, n));
-        let ok = b.block();
-        b.branch(whole, (ok, vec![]), (not_whole, vec![]));
-        // index 5 is out of range: the array's length is 3
-        b.switch_to(out_of_range);
-        self.fail(
-          b,
-          &[
-            Piece::Text("index "),
-            Piece::Number(n),
-            Piece::Text(length_is),
-            Piece::Number(len_n),
-          ],
-        );
-        // index 2.5 isn't a whole number
-        b.switch_to(not_whole);
-        self.fail(
-          b,
-          &[
-            Piece::Text("index "),
-            Piece::Number(n),
-            Piece::Text(" isn't a whole number"),
-          ],
-        );
-        b.switch_to(ok);
         let got = Self::element_at(b, xs, i, elem);
         self.narrow_to_ty(b, got, ty)
       }
@@ -4977,6 +4888,146 @@ impl Lowerer<'_, '_> {
     ))
   }
 
+  /// The index `n` of an element of `xs`, as an integer. One that's out of range, or not a whole
+  /// number, stops the program with why (checked in that order, as the JavaScript backend does).
+  /// `None` when `xs` is `[]`: any is out of range, and what follows never runs.
+  fn index_checked(
+    &mut self,
+    b: &mut FunctionBuilder,
+    xs: Var,
+    n: Var,
+  ) -> Result<Option<Var>, String> {
+    let elem = self.array_elem(b.kind(xs))?;
+    // (Any integer type: as an `f64`, which holds an index exactly.)
+    let n = if b.kind(n).is_number() {
+      self.convert_number(b, n, Kind::Number)?
+    } else {
+      n
+    };
+    if b.kind(n) != Kind::Number {
+      return Err(format!(
+        "LLVM backend: an index is {}, not a number",
+        b.kind(n)
+      ));
+    }
+    let len = Self::length_of(b, xs);
+    let len_n = b.emit(Kind::Number, Op::IntToNumber(len));
+    let length_is = if b.kind(xs) == Kind::Bytes {
+      " is out of range: the bytes' length is "
+    } else {
+      " is out of range: the array's length is "
+    };
+    // (In a branch for arrays with elements, say.)
+    if elem.is_none() {
+      self.fail(
+        b,
+        &[
+          Piece::Text("index "),
+          Piece::Number(n),
+          Piece::Text(" is out of range: the array's length is "),
+          Piece::Number(len_n),
+        ],
+      );
+      return Ok(None);
+    }
+    // A loop's counter, say: sure to be whole, so it's only checked against the length.
+    if let Some(i) = Self::whole(b, n) {
+      let within = b.emit(Kind::Bool, Op::IntWithin(i, len));
+      let (ok, out_of_range) = (b.block(), b.block());
+      b.branch(within, (ok, vec![]), (out_of_range, vec![]));
+      b.switch_to(out_of_range);
+      self.fail(
+        b,
+        &[
+          Piece::Text("index "),
+          Piece::Number(n),
+          Piece::Text(length_is),
+          Piece::Number(len_n),
+        ],
+      );
+      b.switch_to(ok);
+      return Ok(Some(i));
+    }
+    let zero = b.emit(Kind::Number, Op::Number(0.0));
+    let from_start = b.emit(Kind::Bool, Op::Compare(CmpOp::Ge, n, zero));
+    let (before_end_check, out_of_range) = (b.block(), b.block());
+    b.branch(
+      from_start,
+      (before_end_check, vec![]),
+      (out_of_range, vec![]),
+    );
+    b.switch_to(before_end_check);
+    let before_end = b.emit(Kind::Bool, Op::Compare(CmpOp::Lt, n, len_n));
+    let (in_range, not_whole) = (b.block(), b.block());
+    b.branch(before_end, (in_range, vec![]), (out_of_range, vec![]));
+    b.switch_to(in_range);
+    let i = b.emit(Kind::Int, Op::NumberToInt(n));
+    let back = b.emit(Kind::Number, Op::IntToNumber(i));
+    let whole = b.emit(Kind::Bool, Op::Compare(CmpOp::Eq, back, n));
+    let ok = b.block();
+    b.branch(whole, (ok, vec![]), (not_whole, vec![]));
+    // index 5 is out of range: the array's length is 3
+    b.switch_to(out_of_range);
+    self.fail(
+      b,
+      &[
+        Piece::Text("index "),
+        Piece::Number(n),
+        Piece::Text(length_is),
+        Piece::Number(len_n),
+      ],
+    );
+    // index 2.5 isn't a whole number
+    b.switch_to(not_whole);
+    self.fail(
+      b,
+      &[
+        Piece::Text("index "),
+        Piece::Number(n),
+        Piece::Text(" isn't a whole number"),
+      ],
+    );
+    b.switch_to(ok);
+    Ok(Some(i))
+  }
+
+  /// The array `recv`, of `elem`s, and the value of `arg`, which is to be one of them: the same
+  /// kind as they are.
+  fn fitted(
+    &mut self,
+    b: &mut FunctionBuilder,
+    recv: Var,
+    elem: Option<Kind>,
+    arg: &TypedDatabaseIdx,
+    scope: &Scope,
+  ) -> Result<(Var, Var), String> {
+    let mut x = self.expr(b, arg, scope)?;
+    // A number of the elements' type by the checker's, lowered as another (a
+    // function declaring `i32` whose body gives an `f64`, as `code` does): converted
+    // to the elements' kind, rather than every element to its (in a loop, a copy of
+    // the whole array at each push).
+    if elem.is_some_and(|k| k.is_number()) && b.kind(x).is_number() {
+      let arg_ty = self.generator.tycheck().ty_db.expr(arg).ty();
+      if self.generator.kind_from_ty(&arg_ty) == elem {
+        x = self.checked_number_result(b, x, &arg_ty)?;
+      }
+    }
+    let mut recv = recv;
+    // Adding to `[]` decides the element kind. A value of another kind than the
+    // elements' makes them a union of both (or their join, for two kinds of one
+    // shape): the elements already there are converted into it, in a new array, as
+    // `push` makes one anyway.
+    if let Some(k) = elem.filter(|k| *k != b.kind(x)) {
+      let wider = self.generator.join_or_union(k, b.kind(x));
+      if wider != k {
+        let arr = self.generator.intern_array(Some(wider));
+        recv = self.coerce(b, recv, Kind::Array(arr))?;
+      }
+      x = self.coerce(b, x, wider)?;
+    }
+    Ok((recv, x))
+  }
+
   /// `recv.method(args)` with the receiver already evaluated: an array's built-in method
   /// (`length`, `push`), or else the function value in the object's field `method`.
   /// `trait_name`: the trait the method is from, when the checker knows it.
@@ -5048,31 +5099,28 @@ impl Lowerer<'_, '_> {
           };
           self.checked_number_result(b, sorted, ty)
         }
+        ("set", [at, arg]) => {
+          let n = self.expr(b, at, scope)?;
+          let (recv, x) = self.fitted(b, recv, elem, arg, scope)?;
+          let Some(i) = self.index_checked(b, recv, n)? else {
+            return Ok(self.never_value(b));
+          };
+          Ok(b.emit(b.kind(recv), Op::ArraySet(recv, i, x)))
+        }
+        // (An element that isn't counted holds nothing to let go of.)
+        ("__emptied", [at]) => {
+          let n = self.expr(b, at, scope)?;
+          let (Some(i), Some(elem)) = (self.index_checked(b, recv, n)?, elem) else {
+            return Ok(self.never_value(b));
+          };
+          if !self.generator.is_counted(elem) {
+            return Ok(recv);
+          }
+          let nothing = b.emit(elem, Op::Zero);
+          Ok(b.emit(b.kind(recv), Op::ArraySet(recv, i, nothing)))
+        }
         ("push", [arg]) => {
-          let mut x = self.expr(b, arg, scope)?;
-          // A number of the elements' type by the checker's, lowered as another (a
-          // function declaring `i32` whose body gives an `f64`, as `code` does): converted
-          // to the elements' kind, rather than every element to its (in a loop, a copy of
-          // the whole array at each push).
-          if elem.is_some_and(|k| k.is_number()) && b.kind(x).is_number() {
-            let arg_ty = self.generator.tycheck().ty_db.expr(arg).ty();
-            if self.generator.kind_from_ty(&arg_ty) == elem {
-              x = self.checked_number_result(b, x, &arg_ty)?;
-            }
-          }
-          let mut recv = recv;
-          // Pushing onto `[]` decides the element kind. A value of another kind than the
-          // elements' makes them a union of both (or their join, for two kinds of one
-          // shape): the elements already there are converted into it, in a new array, as
-          // `push` makes one anyway.
-          if let Some(k) = elem.filter(|k| *k != b.kind(x)) {
-            let wider = self.generator.join_or_union(k, b.kind(x));
-            if wider != k {
-              let arr = self.generator.intern_array(Some(wider));
-              recv = self.coerce(b, recv, Kind::Array(arr))?;
-            }
-            x = self.coerce(b, x, wider)?;
-          }
+          let (recv, x) = self.fitted(b, recv, elem, arg, scope)?;
           let arr = self.generator.intern_array(Some(b.kind(x)));
           Ok(b.emit(Kind::Array(arr), Op::ArrayPush(recv, x)))
         }

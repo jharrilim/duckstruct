@@ -1451,3 +1451,103 @@ fn asking_the_system_is_not_a_strings_method() {
   }
   assert!(of(StrMethod::Chdir).acts);
 }
+
+/// How many of the `set`s in a function ask whether anything else holds the array, how many don't,
+/// and how many loops have it asked ahead of them.
+#[test]
+fn whether_an_array_is_shared_is_asked_once() {
+  for (asks, sure, ahead, body) in [
+    // Alone, and of what a `set` or a `push` gives.
+    (1, 0, 0, "xs.set(n, 1)"),
+    (1, 2, 0, "xs.set(n, 1).set(0, n).set(1, n)"),
+    (0, 1, 0, "xs.push(n).set(n, 1)"),
+    // What a loop makes.
+    (0, 1, 0, "(for x in xs { x ^ n }).set(n, 1)"),
+    // Something else holds it.
+    (
+      2,
+      0,
+      0,
+      "{ let a = xs.set(n, 1); let b = a.set(0, 2); b.push(a[0]) }",
+    ),
+    // A loop that sets in every round, and what it gives.
+    (0, 1, 1, "for i in 0..n |xs| |a| a.set(i, n)"),
+    (
+      0,
+      2,
+      1,
+      "for i in 0..n |xs| |a| { let x = a[i]; a.set(i, n).set(0, x) }",
+    ),
+    (1, 1, 1, "(for i in 0..n |xs| |a| a.set(i, n)).set(0, 1)"),
+    // Reading what was there after the first `set` takes a copy each round.
+    (1, 1, 0, "for i in 0..n |xs| |a| a.set(i, n).set(0, a[i])"),
+    // The inner loop's, for each round of the outer: the outer's rounds may set nothing.
+    (
+      0,
+      1,
+      1,
+      "for i in 0..n |xs| |a| for j in i..n |a| |b| b.set(j, i)",
+    ),
+    (
+      0,
+      2,
+      1,
+      "for i in 0..n |xs| |a| for j in i..n |a.set(i, 0)| |b| b.set(j, i)",
+    ),
+    // From one that's just been made, there's nothing to ask.
+    (
+      0,
+      1,
+      0,
+      "for i in 0..n |for x in xs { x ^ n }| |a| if i > 3 { a.set(i, n) } else { a }",
+    ),
+    // Rounds that may not set anything, and one that's left before it does.
+    (
+      1,
+      0,
+      0,
+      "for i in 0..n |xs| |a| if i > 3 { a.set(i, n) } else { a }",
+    ),
+    (
+      1,
+      0,
+      0,
+      "for i in 0..n |xs| |a| { if i > 3 { break a } else { a.set(i, n) } }",
+    ),
+    // A round that keeps the array elsewhere, or starts from another.
+    (
+      1,
+      0,
+      0,
+      "(for i in 0..n |{ a: xs, b: xs }| |s| { a: s.a.set(i, n), b: s.a }).a",
+    ),
+    (
+      1,
+      0,
+      0,
+      "for i in 0..n |xs| |a| if i > 3 { xs } else { a.set(i, n) }",
+    ),
+  ] {
+    let source = format!(
+      "f go(xs: [i32], n: i32): [i32] = {}
+       f g(xs: [i32], n: i32) {{ go(xs, n) }}",
+      body
+    );
+    let text = with_mir(&source, |program, generator| {
+      super::insert_rc_program(program, |k| generator.is_counted(k));
+      super::ask_once(program);
+      super::verify_program(program, generator).expect("verifying");
+      program.to_string()
+    });
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    let count = |op: &str| go.matches(op).count();
+    assert_eq!(
+      (count("= set "), count("= put "), count("= own ")),
+      (asks, sure, ahead),
+      "{}\n{}",
+      body,
+      go
+    );
+  }
+}

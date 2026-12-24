@@ -1,4 +1,4 @@
-//! What `nbody` and `nbody_idiomatic` share: the bodies, and their energy.
+//! What `nbody` starts with: the bodies, and their energy.
 
 #[derive(Clone, Copy)]
 pub struct Body {

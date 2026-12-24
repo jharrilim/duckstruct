@@ -57,6 +57,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "Sort",
   "Lookup",
   "Update",
+  "Change",
   "Pairs",
   "Flatten",
   "Grouping",

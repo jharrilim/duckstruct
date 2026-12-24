@@ -234,6 +234,9 @@ impl Display for Op {
       Op::NumberToInt(v) => write!(f, "number_to_int {}", v),
       Op::ArrayLen(v) => write!(f, "len {}", v),
       Op::ArrayReserve(n) => write!(f, "reserve {}", n),
+      Op::ArraySet(xs, i, v) => write!(f, "set {}[{}] = {}", xs, i, v),
+      Op::ArrayPut(xs, i, v) => write!(f, "put {}[{}] = {}", xs, i, v),
+      Op::ArrayOwnIf(xs, cond, is) => write!(f, "own {} if {} is {}", xs, cond, is),
       Op::ArrayInit(xs, i, v) => write!(f, "init {}[{}] = {}", xs, i, v),
       Op::ArrayPush(a, b) => write!(f, "push {} {}", a, b),
       Op::Map(op, args) => {

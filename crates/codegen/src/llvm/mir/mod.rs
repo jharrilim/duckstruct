@@ -21,6 +21,7 @@ mod ranges;
 mod recursion;
 mod sizes;
 mod split;
+mod unique;
 mod verify;
 mod wide;
 
@@ -38,6 +39,7 @@ pub(crate) use ownership::insert_rc_program;
 pub(crate) use recursion::loop_recursion;
 pub(crate) use sizes::check_after;
 pub(crate) use split::stream_splits;
+pub(crate) use unique::ask_once;
 #[cfg(test)]
 pub(crate) use verify::verify;
 pub(crate) use verify::verify_program;
@@ -1328,6 +1330,15 @@ pub(crate) enum Op {
   ArrayLen(Var),
   /// A new array: the old one's elements, then the value.
   ArrayPush(Var, Var),
+  /// A new array: the old one's elements, with another at an integer index. (Lowering checks that
+  /// it's within the array first.)
+  ArraySet(Var, Var, Var),
+  /// The same, of an array that's known to be held by nothing else, so it's done in place (see
+  /// `unique`).
+  ArrayPut(Var, Var, Var),
+  /// The same array, held by nothing else (a copy, if something does), if the boolean is this
+  /// one. Otherwise it's as it was.
+  ArrayOwnIf(Var, Var, bool),
   /// A new array of this many elements, none of them written yet: an `ArrayInit` follows
   /// for each, in order, before anything reads it.
   ArrayReserve(Var),
@@ -1506,7 +1517,10 @@ macro_rules! operands_of {
       | Op::ArrayPush(a, b) => vec![$var!(a), $var!(b)],
       Op::Within { ms, task } => vec![$var!(ms), $var!(task)],
       Op::RaceAdd { race, task, index } => vec![$var!(race), $var!(task), $var!(index)],
-      Op::ArrayInit(xs, i, v) => vec![$var!(xs), $var!(i), $var!(v)],
+      Op::ArrayOwnIf(xs, cond, _) => vec![$var!(xs), $var!(cond)],
+      Op::ArraySet(xs, i, v) | Op::ArrayPut(xs, i, v) | Op::ArrayInit(xs, i, v) => {
+        vec![$var!(xs), $var!(i), $var!(v)]
+      }
       Op::ArrayRest(a, from, trailing) => vec![$var!(a), $var!(from), $var!(trailing)],
       Op::Write { value, fd, line } => vec![$var!(value), $var!(fd), $var!(line)],
       Op::Call { args, .. }
