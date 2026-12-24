@@ -1,6 +1,5 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
-assertion_line: 398
 expression: "mir_rc_for(\"f join(words) { for w in words where w != \\\"b\\\" |\\\"\\\"| |acc, i| acc + w }\nf show(s: string) { print(join([s, \\\"b\\\"])) }\")"
 ---
 fn f_join__a41c7fea72d(v0 (words): array#0) -> string {
@@ -14,7 +13,6 @@ bb1(v4 (i): int, v5 (acc): string):
   branch v8 bb2 bb7
 bb2:
   v9 (w): string = get v0[v4]
-  dup v9
   v11: string = string "b"
   v12: bool = cmp.ne v9 v11
   drop v11
@@ -29,12 +27,10 @@ bb5(v16: string):
   ret v16
 bb6:
   v13: string = concat v5 v9
-  drop v9
   jump bb3(v13)
 bb7:
   jump bb4(v5)
 bb8:
-  drop v9
   jump bb3(v5)
 }
 

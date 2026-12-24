@@ -1,0 +1,19 @@
+// A list with many more elements than there's stack for calls: walked, and freed, by loops.
+enum List { Nil, Cons { head: i32, tail: List } }
+
+struct Input { size: number }
+let input = Input::decode("{\"size\": 400000}")?
+
+f made(n: i32): List = for i in 0..n |List::Nil| |l| List::Cons { head: i, tail: l }
+f length(l: List, most: i32): i32 = (for i in 0..most |{ at: l, n: 0 }| |s| match s.at {
+  List::Nil => break s,
+  List::Cons { head, tail } => { at: tail, n: s.n + 1 },
+}).n
+
+f show(n: i32) {
+  let l = made(n)
+  print(length(l, n * 2))
+  print(length(l, n * 2) + length(made(n / 2), n))
+}
+
+show(input.size as i32)

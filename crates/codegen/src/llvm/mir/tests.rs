@@ -1613,3 +1613,32 @@ fn totals_are_passed_along() {
     assert_eq!(text.contains(".total("), passed, "{}\n{}", body, text);
   }
 }
+
+/// How many counts go up and down in a function that's given a tree.
+#[test]
+fn what_is_only_read_is_not_counted() {
+  for (dups, drops, body) in [
+    // Read, at any depth, by this or by what it's given to.
+    (0, 0, "match t { Tree::Leaf => 0, Tree::Node { left, name, right } => name.length() + xs[0].length() }"),
+    (0, 0, "match t { Tree::Leaf => 1, Tree::Node { left, name, right } => go(left, xs) + go(right, xs) + 1 }"),
+    // The last call here is a loop.
+    (0, 0, "match t { Tree::Leaf => 1, Tree::Node { left, name, right } => 1 + go(left, xs) + go(right, xs) }"),
+    (0, 0, "(for x in xs |0| |n| if x == xs[0] { n } else { n + x.length() })"),
+    // A name that's kept: the function owns the tree it's from, and counts all that it reads.
+    (5, 9, "match t { Tree::Leaf => 1, Tree::Node { left, name, right } => [name, \"a\"].join(\"\").length() }"),
+  ] {
+    let source = format!(
+      "enum Tree {{ Leaf, Node {{ left: Tree, name: string, right: Tree }} }}
+       f go(t: Tree, xs: [string]): i32 = {}
+       f g(n: i32) {{ let t = if n > 1 {{ Tree::Leaf }} else {{ Tree::Node {{ left: Tree::Leaf, name: \"a${{n}}\", right: Tree::Leaf }} }}
+         let xs = [\"b${{n}}\"]
+         go(t, xs) + go(t, xs) }}",
+      body
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    let count = |op: &str| go.matches(op).count();
+    assert_eq!((count("  dup "), count("  drop ")), (dups, drops), "{}\n{}", body, go);
+  }
+}
