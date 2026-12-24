@@ -8420,23 +8420,11 @@ impl Lowerer<'_, '_> {
     // iterations give a `Tree::Node`). Each iteration's value is put into it.
     let whole = self.kind_of_possible(lp.ty);
     // Starting from the first element, which may be known as only some of an enum's variants
-    // where the body gives others: a union of both. (The loop's type is an `Option` of it.)
-    let init = match lp.from_first {
-      Some(_) => {
-        let given = self.generator.tycheck.ty_db.expr(lp.body).ty();
-        let both = self
-          .kind_of_possible(&given)
-          .map(|given| self.generator.join_or_union(b.kind(init), given));
-        match both {
-          Some(both @ Kind::Union(_))
-            if both != b.kind(init) && self.fits_in(b.kind(init), both) =>
-          {
-            self.coerce(b, init, both)?
-          }
-          _ => init,
-        }
-      }
-      None => init,
+    // where the body gives others. (The loop's type is an `Option` of it.)
+    let init = if lp.from_first.is_some() || matches!(lp.ty, Ty::Object(None)) {
+      self.with_room_for(b, init, lp.body)?
+    } else {
+      init
     };
     // Starting from `[]`, an array of nothing yet: the array the loop makes, or a loop
     // over the accumulator in the body would be one over an empty array, which never runs.
@@ -8686,6 +8674,26 @@ impl Lowerer<'_, '_> {
 }
 
 impl Lowerer<'_, '_> {
+  /// `init`, what a loop starts from, where the loop's type doesn't say all it may become (an
+  /// `object`'s doesn't say its fields): with room for what `body` gives, too.
+  fn with_room_for(
+    &mut self,
+    b: &mut FunctionBuilder,
+    init: Var,
+    body: &TypedDatabaseIdx,
+  ) -> Result<Var, String> {
+    let given = self.generator.tycheck.ty_db.expr(body).ty();
+    let Some(given) = self.kind_of_possible(&given) else {
+      return Ok(init);
+    };
+    let both = self.generator.join_or_union(b.kind(init), given);
+    if matches!(both, Kind::Union(_)) && both != b.kind(init) && self.fits_in(b.kind(init), both) {
+      self.coerce(b, init, both)
+    } else {
+      Ok(init)
+    }
+  }
+
   /// `while condition |init| |state| body`: the state, which each time round the body's
   /// value replaces while the condition holds. Without a state, nothing (a zero).
   ///
@@ -8745,6 +8753,10 @@ impl Lowerer<'_, '_> {
       }
       _ => init,
     };
+    let init = match state_ty {
+      Ty::Object(None) if state.is_some() => self.with_room_for(b, init, body)?,
+      _ => init,
+    };
     let state_kind = b.kind(init);
     let header = b.block();
     let body_bb = b.block();
@@ -8783,6 +8795,10 @@ impl Lowerer<'_, '_> {
         value
       } else if self.fits_in(b.kind(value), state_kind) || self.goes_in(b.kind(value), state_kind) {
         self.coerce(b, value, state_kind)?
+      } else if self.goes_in(state_kind, b.kind(value)) {
+        // A `[]` in the state that the body fills, beside one that it leaves (whose elements
+        // nothing says, so neither does the state's type).
+        return Ok(Err(b.kind(value)));
       } else {
         return Err(
           "LLVM backend: a `while` loop's body must give the same kind of value as its state"

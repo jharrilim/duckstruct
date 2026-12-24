@@ -152,6 +152,7 @@ loop_break: live=0 allocations=107 bytes=5385
 loop_over_union_of_arrays: live=0 allocations=4 bytes=152
 loops: live=0 allocations=4 bytes=148
 loops_by_count: live=0 allocations=395 bytes=18061
+loops_from_declared_types: live=0 allocations=279 bytes=10711
 loops_without_checks: live=0 allocations=301 bytes=118571
 map_integer_keys: live=0 allocations=87 bytes=522025
 map_kinds: live=0 allocations=223 bytes=26551

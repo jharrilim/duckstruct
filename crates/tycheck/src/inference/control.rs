@@ -487,15 +487,16 @@ impl TyCheck {
             .unwrap_or_else(|| acc_ty.clone())
         } else if Self::holds_empty_array(&start) {
           Self::learned(&acc_ty, &self.ty_db.expr(&first).ty())
-        } else if let Some(held) = start_held
-          .as_ref()
-          .filter(|_| !self.ty_db.expr(&first).ty().type_eq(&acc_ty))
-        {
-          held.clone()
         } else {
           acc_ty.clone()
         }
         .deconst();
+        // What the start may be, or hold, when that's what the body gives.
+        let next = start_held
+          .as_ref()
+          .filter(|_| !Self::state_takes(&next, &self.ty_db.expr(&first).ty()))
+          .and_then(|held| self.more_than(held, &next))
+          .unwrap_or(next);
         let next = if may_grow {
           self
             .grown(&next, &self.ty_db.expr(&first).ty())
@@ -505,7 +506,11 @@ impl TyCheck {
         };
         // (What's in a `[:]` is decided once its whole type is, wherever it is in this one.)
         // (Nor is a `[]` kept in it the same as what it becomes.)
-        let is_settled = if may_grow || start.has_open_map() || Self::holds_empty_array(&start) {
+        let is_settled = if may_grow
+          || start_held.is_some()
+          || start.has_open_map()
+          || Self::holds_empty_array(&start)
+        {
           next == acc_ty
         } else {
           next.type_eq(&acc_ty)
@@ -746,9 +751,18 @@ impl TyCheck {
           } else if self.trusts_builtins() && body_ty.has_unknown() {
             // What the prelude's built-in method calls give isn't known here.
             init_ty.deconst()
-          } else if may_grow && self.fits_state(&known_acc_ty, &body_ty) {
+          } else if (may_grow
+            && self.fits_state(&known_acc_ty, &body_ty)
+            && Self::parts_fit(&known_acc_ty, &body_ty))
+            || (matches!(known_acc_ty, Ty::Union(_) | Ty::Tuple(_) | Ty::Object(_))
+              && Self::state_takes(&known_acc_ty, &body_ty))
+          {
             self.state_given(&known_acc_ty, &body_ty)
-          } else if !init_ty.type_eq(&body_ty) {
+          } else if matches!(init_ty, Ty::Generic) {
+            // A parameter with no type written: a call says what it is, and is checked. (What
+            // the body gives can go by that, too: `a + 1` is a string if `a` is.)
+            Ty::Generic
+          } else if !init_ty.type_eq(&body_ty) || !Self::state_takes(&known_acc_ty, &body_ty) {
             let (message, label) = if from_first {
               (
                 "this fold's body and elements have different types",
@@ -947,6 +961,9 @@ impl TyCheck {
   ) -> TypedDatabaseIdx {
     let init = state.map(|(_, init)| self.infer_expr(scope, init, module_map));
     let init_ty = init.map(|i| self.ty_db.expr(&i).ty());
+    let held = state
+      .and(init)
+      .and_then(|init| self.start_held(scope, body, init));
     // What the state may become: the enum, starting from one of its variants.
     let start = init_ty.as_ref().map(|t| self.fold_start(t));
     let mut state_ty = start.as_ref().map(Ty::deconst);
@@ -990,12 +1007,18 @@ impl TyCheck {
           {
             Some(gives)
           }
+          // Nor is what's in a `[]` that's a part of it.
+          _ if Self::learned(&known, &gives) != known => Some(Self::learned(&known, &gives)),
           // Another variant of an enum that the state is, or has in it, known as only some.
           _ if self.grown(&known, &gives).is_some_and(|g| g != known) => self.grown(&known, &gives),
           _ => known
             .join(&gives)
+            // (Objects whose fields don't join are an object of no known fields, joined.)
+            .filter(|joined| Self::keeps_fields(&known, joined))
             // (A set that something else is added to.)
-            .or_else(|| held::the_wider(&known, &gives)),
+            .or_else(|| held::the_wider(&known, &gives))
+            // (What the start is declared to be, known as less.)
+            .or_else(|| self.more_than(held.as_ref()?, &known)),
         };
         let next = next.filter(|next| *next != known);
         if next.is_none() && self.stands_for_next(&start_of_check) {
@@ -1043,15 +1066,16 @@ impl TyCheck {
       Some(state_ty) => {
         let fits = matches!(body_ty, Ty::Never | Ty::Error | Ty::Generic)
           || matches!(state_ty, Ty::Error | Ty::Generic)
-          || self.fits_state(&state_ty, &body_ty)
-          || if state_ty.has_open_map() {
-            Self::stays(&state_ty, &body_ty)
-          } else {
-            state_ty.type_eq(&body_ty)
-              || state_ty
-                .join(&body_ty)
-                .is_some_and(|j| j.type_eq(&state_ty))
-          };
+          || Self::parts_fit(&state_ty, &body_ty)
+            && (self.fits_state(&state_ty, &body_ty)
+              || if state_ty.has_open_map() {
+                Self::stays(&state_ty, &body_ty)
+              } else {
+                state_ty.type_eq(&body_ty)
+                  || state_ty
+                    .join(&body_ty)
+                    .is_some_and(|j| j.type_eq(&state_ty))
+              });
         if !fits {
           self.diagnostics.push(
             Diagnostic::error(
@@ -1210,8 +1234,7 @@ impl TyCheck {
           .map(|(s, g)| self.grown(s, g))
           .collect::<Option<_>>()?,
       )),
-      // (Objects are one type whatever their fields are: a field that isn't what it was is
-      // left as it is.)
+      // (A field that isn't what it was is left as it is: `parts_fit` tells.)
       (Ty::Object(Some(ss)), Ty::Object(Some(gs))) => Some(Ty::Object(Some(
         ss.iter()
           .map(|(k, s)| {
@@ -1307,6 +1330,74 @@ impl TyCheck {
     self.holds_variant(state) && self.grown(state, given).as_ref() == Some(state)
   }
 
+  /// Whether each field of the objects in `given`, which a loop's body gives, is of the type
+  /// it has in `state`, what it starts from, with no fields that aren't in both. (Any two
+  /// objects are one type to `Ty::type_eq`, which the rest is compared with.)
+  fn parts_fit(state: &Ty, given: &Ty) -> bool {
+    match (state, given) {
+      (Ty::Object(Some(ss)), Ty::Object(Some(gs))) => {
+        ss.len() == gs.len()
+          && ss
+            .iter()
+            .all(|(k, s)| gs.get(k).is_some_and(|g| Self::field_fits(s, g)))
+      }
+      (Ty::Tuple(ss), Ty::Tuple(gs)) => ss.iter().zip(gs).all(|(s, g)| Self::parts_fit(s, g)),
+      (Ty::Array(s), Ty::Array(g)) => Self::parts_fit(&s.element(), &g.element()),
+      _ => true,
+    }
+  }
+
+  /// Whether a loop's state of type `state` can be what its body gives, `given`: the same
+  /// type, or one of those it may be.
+  fn state_takes(state: &Ty, given: &Ty) -> bool {
+    match state {
+      Ty::Union(_) | Ty::Tuple(_) | Ty::Object(_) => Self::field_fits(state, given),
+      _ => state.type_eq(given) && Self::parts_fit(state, given),
+    }
+  }
+
+  /// Whether each object in `known` whose fields are known has known ones in `joined`, too.
+  fn keeps_fields(known: &Ty, joined: &Ty) -> bool {
+    match (known, joined) {
+      (Ty::Object(Some(ks)), Ty::Object(Some(js))) => ks
+        .iter()
+        .all(|(name, k)| js.get(name).is_some_and(|j| Self::keeps_fields(k, j))),
+      (Ty::Object(Some(_)), Ty::Object(None)) => false,
+      (Ty::Tuple(ks), Ty::Tuple(js)) => ks.iter().zip(js).all(|(k, j)| Self::keeps_fields(k, j)),
+      _ => true,
+    }
+  }
+
+  /// [`TyCheck::parts_fit`], for a field that's a `state` and is given a `given`: one of what
+  /// it is, or something not known yet.
+  fn field_fits(state: &Ty, given: &Ty) -> bool {
+    let unknown = |t: &Ty| matches!(t, Ty::Generic | Ty::Never | Ty::Error);
+    if unknown(state) || unknown(given) {
+      return true;
+    }
+    match (state, given) {
+      (Ty::Object(_), Ty::Object(_)) => Self::parts_fit(state, given),
+      (Ty::Tuple(ss), Ty::Tuple(gs)) => {
+        ss.len() == gs.len() && ss.iter().zip(gs).all(|(s, g)| Self::field_fits(s, g))
+      }
+      (Ty::Array(s), Ty::Array(g)) => Self::field_fits(&s.element(), &g.element()),
+      (Ty::Map(k, v), Ty::Map(l, w)) => Self::field_fits(k, l) && Self::field_fits(v, w),
+      (Ty::Function { .. }, Ty::Function { .. }) => state.join(given).is_some(),
+      // (What a trait's stands for is known where the function is called.)
+      (Ty::Trait(_), _) => true,
+      _ => {
+        let among = state.members();
+        given.members().iter().all(|g| {
+          among.iter().any(|s| match (s, g) {
+            (Ty::Union(_), _) | (_, Ty::Union(_)) => s.type_eq(g),
+            _ if among.len() == 1 && given.members().len() == 1 => s.type_eq(g),
+            _ => Self::field_fits(s, g),
+          })
+        })
+      }
+    }
+  }
+
   /// What a loop gives that ends with a `state` or with what one of its `breaks` gives, when
   /// that's a tuple with variants of an enum in it: one tuple, of either's variants, and the
   /// `breaks` that aren't one.
@@ -1326,7 +1417,7 @@ impl TyCheck {
   }
 
   /// What a fold gives, whose accumulator is a `state` and body gives a `given` that fits it:
-  /// `given`, with all that `state` may be where that's variants of an enum.
+  /// `given`, with all that `state` may be where that's one of several types.
   fn state_given(&self, state: &Ty, given: &Ty) -> Ty {
     match (state, given) {
       (Ty::Tuple(ss), Ty::Tuple(gs)) if ss.len() == gs.len() => Ty::Tuple(
@@ -1345,13 +1436,13 @@ impl TyCheck {
           })
           .collect(),
       )),
-      // (Not an object's field that's something else than it was.)
-      (Ty::Array(s), Ty::Array(g))
-        if self.holds_variant(&s.element()) && self.grown(&s.element(), &g.element()).is_some() =>
+      (Ty::Array(s), Ty::Array(_))
+        if matches!(s.element(), Ty::Union(_)) || self.holds_variant(&s.element()) =>
       {
         state.clone()
       }
-      _ if self.holds_variant(state) && self.grown(state, given).is_some() => state.clone(),
+      (Ty::Union(_) | Ty::Object(None), _) => state.clone(),
+      _ if self.holds_variant(state) => state.clone(),
       _ => given.deconst(),
     }
   }

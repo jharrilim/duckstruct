@@ -1,0 +1,73 @@
+// What a loop starts from, or an array is made of, may be more than it's known to be: any
+// of what it's declared.
+enum E { A { n: i32 }, B { e: E }, Z }
+struct Input { one: number }
+
+// Not known until it runs. (`mk` never gives an `E::Z`.)
+let one = Input::decode("{\"one\": 1}")?.one as i32
+f mk(i: i32): E = if i % 2 == 0 { E::A { n: i } } else { E::B { e: mk(i - 1) } }
+f sub(x: E): E = match x { E::B { e } => e, E::A => E::Z, E::Z => x }
+
+// An array made from a `let` with a type takes any of that type.
+let x: E = mk(one)
+let v: i32 | string = one
+print([x].push(sub(x)).push(E::Z))
+print(([x], 0).0.push(E::Z))
+print({ a: [x, x] }.a.push(E::Z))
+print([v].push("s"))
+print(for i in 0..one + 1 |([x], 0)| |a| (a.0.push(sub(x)), a.1 + i))
+print(for i in 0..one |{ q: ([x], 0) }| |a| { q: (a.q.0.push(E::Z), a.q.1) })
+print(while one > 9 |([x], 0)| |a| (a.0.push(E::Z), a.1))
+
+// Also one that's a parameter.
+f from_one(n: i32) { let x: i32 | string = n; [x].push("s") }
+f from_array(n: [i32]) { let xs: [i32 | string] = n; let n = 3; (xs.push("s"), n) }
+print(from_one(one))
+print(from_array([one]))
+
+// One of several types, by itself or in a part of what's carried.
+f by_for(x: i32 | string | boolean, n: i32) = for i in 0..n |x| |a| if i > 0 { "s" } else { a }
+f by_while(x: i32 | string, n: i32) = while n > 9 |x| |a| "s"
+f in_tuple(x: i32 | string, n: i32) = for i in 0..n |(x, [])| |a| ("s", a.1.push(i))
+f in_object(x: i32 | string, n: i32) = for i in 0..n |{ x: x }| |a| { x: "s" }
+f in_array(xs: [i32 | string], n: i32) = for i in 0..n |{ xs: xs }| |a| { xs: a.xs.push("s") }
+print(by_for(one, one))
+print(by_for(one, one + 1))
+print(by_while(one, one))
+print(in_tuple(one, one + 1))
+print(in_object(one, one))
+print(in_object(one, one - 1))
+print(in_array([one], one))
+
+// The field is still either, when no round has run.
+f shown(v: i32 | string) = match v { string s => "text " + s, i32 n => "a number" }
+f reset(x: i32 | string, n: i32) = for i in 0..n |{ v: x }| |a| { v: 1 }
+print(shown(reset(if one > 0 { "q" } else { 2 }, one - 1).v))
+print(shown(reset("q", one).v))
+
+// An `object` has any fields.
+f any_fields(o: object, n: i32) = for i in 0..n |o| |a| { n: "s" }
+f any_while(o: object, n: i32) = while n > 9 |o| |a| { n: "s" }
+print(any_fields({ n: 1 }, one + 1))
+print(any_fields({ n: 1 }, one - 1))
+print(any_fields({ z: [1], n: 2 }, one))
+print(any_while({ n: 1 }, one))
+
+// A parameter with no type is what the call gives it.
+f counted(x, n: i32) = for i in 0..n |x| |a| a + 1
+f in_a_field(x, n: i32) = for i in 0..n |x| |a| { n: a.n + 1 }
+print(counted(one, one + 1))
+print(counted("s", one + 1))
+print(in_a_field({ n: one }, one + 1))
+
+// A `while` loop's state with a `[]` in it, which the body fills or leaves.
+f filled(n: i32) = while true |([], 0)| |a| {
+  if a.1 > n { break a }
+  (a.0.push(a.1), a.1 + 1)
+}
+f one_filled(n: i32) = while true |{ xs: [], ys: [], k: 0 }| |a| {
+  if a.k > n { break a }
+  { xs: a.xs.push(a.k), ys: a.ys, k: a.k + 1 }
+}
+print(filled(one))
+print(one_filled(one))
