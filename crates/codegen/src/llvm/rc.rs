@@ -278,7 +278,9 @@ impl<'ctx> Rc<'_, 'ctx> {
           let is_this = e(b.build_int_compare(IntPredicate::EQ, tag, number, "is_this"))?;
           e(b.build_conditional_branch(is_this, this, next))?;
           b.position_at_end(this);
-          let held = e(b.build_extract_value(value, i as u32 + 1, "member"))?;
+          let held = self
+            .generator
+            .take_member(b, self.context, kind, i, value)?;
           self.drop_then(b, f, held, member, id, go_on)?;
           b.position_at_end(next);
         }
@@ -359,7 +361,7 @@ impl<'ctx> Rc<'_, 'ctx> {
           ))?;
           e(b.build_conditional_branch(is_this, this, next))?;
           b.position_at_end(this);
-          let part = e(b.build_extract_value(value, i as u32 + 1, "member"))?;
+          let part = rc.generator.take_member(b, rc.context, kind, i, value)?;
           e(b.build_call(callee, &[part.into()], ""))?;
           e(b.build_unconditional_branch(next))?;
           b.position_at_end(next);

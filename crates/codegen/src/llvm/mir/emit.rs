@@ -2154,12 +2154,13 @@ impl<'ctx> Emitter<'_, 'ctx> {
       Op::MakeUnion {
         member, value: v, ..
       } => {
-        let ty = dest_type()?.into_struct_type();
-        let tag = context.i64_type().const_int(*member as u64, false);
-        let agg: AggregateValueEnum = ty.const_zero().into();
-        let agg = e(builder.build_insert_value(agg, tag, 0, "tag"))?;
-        let agg = e(builder.build_insert_value(agg, value(v), *member as u32 + 1, "member"))?;
-        Some(agg.into_struct_value().into())
+        let kind = func.kind(dest.ok_or("MIR: a union no one has")?);
+        Some(
+          self
+            .generator
+            .put_member(builder, context, kind, *member, value(v))?
+            .into(),
+        )
       }
       Op::MakeBox { boxed, value: v } => {
         // A counted block the size of the struct value, holding it.
@@ -2197,11 +2198,13 @@ impl<'ctx> Emitter<'_, 'ctx> {
         0,
         "tag",
       ))?),
-      Op::UnionMember(u, i) => Some(e(builder.build_extract_value(
+      Op::UnionMember(u, i) => Some(self.generator.take_member(
+        builder,
+        context,
+        func.kind(*u),
+        *i,
         values[u].into_struct_value(),
-        *i as u32 + 1,
-        "member",
-      ))?),
+      )?),
       Op::MakeObject { fields, .. } => {
         let mut agg: AggregateValueEnum = dest_type()?.into_struct_type().get_undef().into();
         for (i, v) in fields.iter().enumerate() {

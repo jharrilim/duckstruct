@@ -166,8 +166,8 @@ impl<'ctx> Rc<'_, 'ctx> {
           e(b.build_conditional_branch(is_this, this, next))?;
           b.position_at_end(this);
           let eq = self.equal(*member)?;
-          let x = e(b.build_extract_value(av, i as u32 + 1, "x"))?;
-          let y = e(b.build_extract_value(cv, i as u32 + 1, "y"))?;
+          let x = self.generator.take_member(&b, context, kind, i, av)?;
+          let y = self.generator.take_member(&b, context, kind, i, cv)?;
           let r = returned(e(b.build_call(eq, &[x.into(), y.into()], "member_eq"))?)?;
           e(b.build_return(Some(&r)))?;
           b.position_at_end(next);
@@ -379,11 +379,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         .iter()
         .position(|k| *k == kind)
         .ok_or_else(|| format!("LLVM backend: {} isn't one of the kinds of {}", kind, to))?;
-      let agg: inkwell::values::AggregateValueEnum = tt.into_struct_type().const_zero().into();
-      let tag = context.i64_type().const_int(member as u64, false);
-      let agg = e(b.build_insert_value(agg, tag, 0, "tag"))?;
-      let agg = e(b.build_insert_value(agg, value, member as u32 + 1, "member"))?;
-      Ok::<_, String>(agg.into_struct_value())
+      self.generator.put_member(b, context, to, member, value)
     };
     match from {
       // A smaller union: re-tag the member it holds.
@@ -403,7 +399,7 @@ impl<'ctx> Rc<'_, 'ctx> {
           ))?;
           e(b.build_conditional_branch(is_this, this, next))?;
           b.position_at_end(this);
-          let m = e(b.build_extract_value(sv, i as u32 + 1, "m"))?;
+          let m = self.generator.take_member(&b, context, from, i, sv)?;
           let out = wrap(&b, *member, m)?;
           e(b.build_return(Some(&out)))?;
           b.position_at_end(next);

@@ -425,7 +425,7 @@ fn a_debug_test_says_where_each_frame_was() {
 }
 
 const KINDS_DS: &str = r#"use time::{ sleep }
-enum Color { Red, Rgb { r: number } }
+enum Color { Red, Rgb { r: number }, Named { on: boolean, at: i16, name: string }, Many { all: [i32] } }
 struct P { x: number, name: string }
 struct Node { value: number, next: Option<Node> }
 struct Input { n: number, text: string }
@@ -442,7 +442,7 @@ f show(n: number, text: string) {
   let xs = [1, 2.5, n]
   let names = ["x", text]
   let p = P { x: n, name: "n" }
-  let colors = [Color::Red, Color::Rgb { r: n }]
+  let colors = [Color::Red, Color::Rgb { r: n }, Color::Named { on: n > 2, at: (0 - 5) as i16, name: "z" }, Color::Many { all: [7, 8] }]
   let maybe = if n > 2 { Option::Some { value: n } } else { Option::None }
   let data = text.to_bytes()
   let empty: [number] = []
@@ -484,7 +484,10 @@ const KINDS_SHOWN: &[(&str, &str)] = &[
   ("xs", "[1, 2.5, 3]"),
   ("names", r#"["x", "a\0b\n"]"#),
   ("p", r#"P { x: 3, name: "n" }"#),
-  ("colors", "[Color::Red, Color::Rgb { r: 3 }]"),
+  (
+    "colors",
+    r#"[Color::Red, Color::Rgb { r: 3 }, Color::Named { on: true, at: -5, name: "z" }, Color::Many { all: [7, 8] }]"#,
+  ),
   ("maybe", "Option::Some { value: 3 }"),
   ("data", r#"b"a\x00b\n""#),
   ("empty", "[]"),
@@ -655,7 +658,9 @@ fn ds_debug_starts_gdb_with_the_printers() {
   let out = debug.wait_with_output().unwrap();
   let said = text(&out.stdout) + &text(&out.stderr);
   assert!(
-    said.contains("= [Color::Red, Color::Rgb { r: 3 }]"),
+    said.contains(
+      "= [Color::Red, Color::Rgb { r: 3 }, Color::Named { on: true, at: -5, name: \"z\" }"
+    ),
     "{}",
     said
   );

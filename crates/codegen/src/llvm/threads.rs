@@ -205,9 +205,9 @@ impl<'ctx> Rc<'_, 'ctx> {
           ))?;
           e(b.build_conditional_branch(is_this, this, next))?;
           b.position_at_end(this);
-          let x = e(b.build_extract_value(u, i as u32 + 1, "x"))?;
+          let x = self.generator.take_member(&b, context, kind, i, u)?;
           let y = returned(e(b.build_call(copy, &[x.into()], "y"))?)?;
-          let w = e(b.build_insert_value(u, y, i as u32 + 1, "w"))?;
+          let w = self.generator.put_member(&b, context, kind, i, y)?;
           e(b.build_return(Some(&w)))?;
           b.position_at_end(next);
         }

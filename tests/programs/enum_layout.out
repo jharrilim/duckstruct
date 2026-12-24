@@ -1,0 +1,67 @@
+Small::Two { a: -1, b: -300 }
+Small::Yes { on: true, n: -6 }
+Small::Text { s: "text 3" }
+Small::Nothing
+Small::Byte { n: 200 }
+Small::Two { a: -6, b: -1800 }
+Small::Yes { on: false, n: -1000021 }
+Small::Text { s: "text 8" }
+Small::Nothing
+Small::Byte { n: 200 }
+Reals::Brain { x: 1.5 }
+Reals::Single { x: 0.25, y: -2 }
+Reals::Double { x: -0.3333333333333333 }
+Reals::Long { n: -9007199254740991 }
+Reals::Unsigned { n: 9007199254740991 }
+Reals::List { all: [6, -6] }
+Reals::Half { x: -7 }
+2 true false
+89 true false
+2 true false
+14 true false
+6 true false
+-3 true false
+79 true false
+1 true false
+93 true false
+7 true false
+-8 true false
+69 true false
+2 true false
+180 true false
+7 true false
+-13 true false
+59 true false
+1 true false
+18 true false
+7 true false
+-18 true false
+49 true false
+2 true false
+34 true false
+7 true false
+Deep::Tree { left: Deep::Tree { left: Deep::One { small: Small::Byte { n: 200 }, more: "more 0" }, right: Deep::Many { all: [Small::Two { a: -1, b: -300 }, Small::Yes { on: true, n: -6 }, Small::Text { s: "text 3" }], n: -1 } }, right: Deep::One { small: Small::Two { a: -1, b: -300 }, more: "more 5" } }
+10
+Option::Some { value: 48 }
+Option::Some { value: 49 }
+Option::Some { value: 50 }
+Option::Some { value: 56 }
+Option::Some { value: 57 }
+Option::Some { value: 53 }
+Small::Text { s: "text 3" }
+[Small::Two { a: -1, b: -300 }, Small::Yes { on: true, n: -6 }, Small::Text { s: "changed 1" }, Small::Nothing, Small::Byte { n: 200 }, Small::Two { a: -6, b: -1800 }]
+odd 1
+2
+[3, 3]
+4
+[Key::Gap { g: Gaps { a: 1, o: Option::Some { value: -1 }, x: -1 }, n: 1 }: 9, Key::Two { i: Inner { a: 2, b: 1 }, b: -2 }: 10, Key::Name { s: "k3" }: 11, Key::Gap { g: Gaps { a: 4, o: Option::Some { value: -4 }, x: -4 }, n: 4 }: 12, Key::Two { i: Inner { a: 5, b: 1 }, b: -5 }: 13, Key::Name { s: "k6" }: 14, Key::Gap { g: Gaps { a: 7, o: Option::Some { value: -7 }, x: -7 }, n: 7 }: 15, Key::Two { i: Inner { a: 8, b: 1 }, b: -8 }: 16, Key::Name { s: "k9" }: 17]
+Option::Some { value: 9 }
+Option::Some { value: 10 }
+Option::Some { value: 11 }
+Option::Some { value: 12 }
+Option::Some { value: 13 }
+Option::Some { value: 14 }
+Option::Some { value: 15 }
+Option::Some { value: 16 }
+Option::Some { value: 17 }
+Option::None

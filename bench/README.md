@@ -77,40 +77,39 @@ too). Compare them with a run of your own, not with each other across machines.
 
 | Benchmark | Duckstruct | Rust | Rust, checked | vs Rust | vs checked | Memory: Duckstruct | Rust |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| fib | 297 ms | 324 ms | 571 ms | 0.92x | 0.52x | 2 MB | 2 MB |
-| collatz | 170 ms | 195 ms | 339 ms | 0.87x | 0.50x | 2 MB | 2 MB |
-| mandelbrot | 427 ms | 416 ms | 419 ms | 1.02x | 1.02x | 2 MB | 2 MB |
-| nqueens | 239 ms | 254 ms | 266 ms | 0.94x | 0.90x | 2 MB | 2 MB |
-| nbody | 198 ms | 204 ms | 201 ms | 0.97x | 0.99x | 2 MB | 2 MB |
-| spectral_norm | 135 ms | 134 ms | 165 ms | 1.01x | 0.82x | 2 MB | 2 MB |
-| matmul | 368 ms | 368 ms | 375 ms | 1.00x | 0.98x | 22 MB | 22 MB |
-| levenshtein | 380 ms | 385 ms | 384 ms | 0.99x | 0.99x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 380 ms | 562 ms | 183 ms | 0.68x | 2.07x | 2 MB | 2 MB |
-| sort | 59 ms | 91 ms | 91 ms | 0.65x | 0.65x | 48 MB | 25 MB |
-| map_counts | 119 ms | 120 ms | 183 ms | 1.00x | 0.65x | 6 MB | 5 MB |
-| &nbsp;&nbsp;vs idiomatic | 119 ms | 109 ms | 111 ms | 1.09x | 1.07x | 6 MB | 5 MB |
-| map_text | 184 ms | 235 ms | 261 ms | 0.78x | 0.70x | 3 MB | 3 MB |
-| &nbsp;&nbsp;vs idiomatic | 184 ms | 158 ms | 162 ms | 1.16x | 1.14x | 3 MB | 3 MB |
-| map_update | 152 ms | 166 ms | 180 ms | 0.92x | 0.85x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 152 ms | 137 ms | 134 ms | 1.11x | 1.14x | 2 MB | 2 MB |
-| words | 116 ms | 218 ms | 222 ms | 0.53x | 0.52x | 27 MB | 95 MB |
-| &nbsp;&nbsp;vs idiomatic | 116 ms | 111 ms | 113 ms | 1.04x | 1.03x | 27 MB | 15 MB |
-| pipeline | 138 ms | 176 ms | 178 ms | 0.78x | 0.78x | 4 MB | 9 MB |
-| &nbsp;&nbsp;vs idiomatic | 138 ms | 132 ms | 144 ms | 1.04x | 0.96x | 4 MB | 4 MB |
-| tally | 18 ms | 29 ms | 684 ms | 0.64x | 0.03x | 3 MB | 3 MB |
-| totals | 32 ms | 51 ms | 460 ms | 0.63x | 0.07x | 4 MB | 4 MB |
-| prices | 38 ms | 58 ms | 442 ms | 0.64x | 0.08x | 2 MB | 2 MB |
-| knapsack | 169 ms | 188 ms | 214 ms | 0.90x | 0.79x | 2 MB | 2 MB |
-| binary_trees | 189 ms | 412 ms | 421 ms | 0.46x | 0.45x | 62 MB | 50 MB |
-| expressions | 478 ms | 371 ms | 384 ms | 1.29x | 1.24x | 3 MB | 3 MB |
+| fib | 263 ms | 294 ms | 517 ms | 0.89x | 0.51x | 2 MB | 2 MB |
+| collatz | 148 ms | 176 ms | 292 ms | 0.84x | 0.51x | 2 MB | 2 MB |
+| mandelbrot | 389 ms | 377 ms | 379 ms | 1.03x | 1.03x | 2 MB | 2 MB |
+| nqueens | 212 ms | 222 ms | 236 ms | 0.96x | 0.90x | 2 MB | 2 MB |
+| nbody | 165 ms | 177 ms | 182 ms | 0.93x | 0.91x | 2 MB | 2 MB |
+| spectral_norm | 117 ms | 116 ms | 147 ms | 1.01x | 0.79x | 2 MB | 2 MB |
+| matmul | 326 ms | 324 ms | 324 ms | 1.01x | 1.00x | 22 MB | 22 MB |
+| levenshtein | 330 ms | 328 ms | 326 ms | 1.01x | 1.01x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 330 ms | 437 ms | 162 ms | 0.76x | 2.03x | 2 MB | 2 MB |
+| sort | 51 ms | 82 ms | 81 ms | 0.62x | 0.63x | 48 MB | 25 MB |
+| map_counts | 101 ms | 101 ms | 151 ms | 1.01x | 0.67x | 6 MB | 5 MB |
+| &nbsp;&nbsp;vs idiomatic | 101 ms | 92 ms | 88 ms | 1.10x | 1.15x | 6 MB | 5 MB |
+| map_text | 157 ms | 201 ms | 206 ms | 0.78x | 0.76x | 3 MB | 3 MB |
+| &nbsp;&nbsp;vs idiomatic | 157 ms | 132 ms | 136 ms | 1.19x | 1.16x | 3 MB | 3 MB |
+| map_update | 124 ms | 142 ms | 144 ms | 0.87x | 0.86x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 124 ms | 115 ms | 116 ms | 1.07x | 1.06x | 2 MB | 2 MB |
+| words | 97 ms | 188 ms | 193 ms | 0.52x | 0.50x | 29 MB | 95 MB |
+| &nbsp;&nbsp;vs idiomatic | 97 ms | 95 ms | 92 ms | 1.03x | 1.06x | 29 MB | 15 MB |
+| pipeline | 117 ms | 153 ms | 159 ms | 0.77x | 0.74x | 4 MB | 9 MB |
+| &nbsp;&nbsp;vs idiomatic | 117 ms | 111 ms | 120 ms | 1.05x | 0.97x | 4 MB | 4 MB |
+| tally | 15 ms | 24 ms | 581 ms | 0.65x | 0.03x | 3 MB | 3 MB |
+| totals | 27 ms | 40 ms | 384 ms | 0.68x | 0.07x | 4 MB | 4 MB |
+| prices | 33 ms | 45 ms | 301 ms | 0.73x | 0.11x | 2 MB | 2 MB |
+| knapsack | 121 ms | 161 ms | 172 ms | 0.75x | 0.71x | 2 MB | 2 MB |
+| binary_trees | 150 ms | 317 ms | 330 ms | 0.47x | 0.45x | 62 MB | 50 MB |
+| expressions | 289 ms | 316 ms | 321 ms | 0.92x | 0.90x | 2 MB | 3 MB |
 
-Geometric mean vs Rust: 0.82x
+Geometric mean vs Rust: 0.80x
 
-Geometric mean vs Rust, checked: 0.51x
+Geometric mean vs Rust, checked: 0.50x
 
 `tally`, `totals` and `prices` are of what Duckstruct does best against checked Rust. Without those three,
-the means are 0.86x and 0.75x. `expressions` is new, and the largest gap there is: without it
-alone, they're 0.80x and 0.48x.
+the means are 0.83x and 0.73x.
 
 What's behind the larger gaps:
 
@@ -135,9 +134,9 @@ What's behind the larger gaps:
   [array-set.md](../docs/design/array-set.md)). In `nbody`, both bodies of a pair are
   read before either is written, so LLVM works out two of their numbers at a time. Rust's reads and
   writes take turns, and are done one by one.
-- **`expressions`**: a value of an enum has room for each of its variants here, so an `Expr` is five words, which
-  every call is passed, and a node holds two. In Rust the variants share their room, and a call is passed a
-  pointer. Neither counts anything (see [memory-management.md](../docs/design/memory-management.md)).
+- **`expressions`, the other way**: an `Expr` is two words, which each call is passed in registers. Rust passes a
+  pointer to one, and reads it from memory (see [enum-layout.md](../docs/design/enum-layout.md)). Neither counts
+  anything (see [memory-management.md](../docs/design/memory-management.md)).
 - **`nqueens`, the other way**: the count so far is passed to each call (see
   [range-analysis.md](../docs/design/range-analysis.md)), where Rust keeps it across the call and adds after it.
   That's more than what's still paid for: the frame pointers that backtraces are read with, which every

@@ -49,6 +49,7 @@ mod string_methods;
 pub(crate) mod strings;
 pub mod tasks;
 pub mod threads;
+mod unions;
 mod updates;
 mod values;
 
@@ -122,6 +123,8 @@ pub struct LlvmGenerator<'tycheck> {
   maps: RefCell<Vec<Option<(Kind, Kind)>>>,
   /// Unions seen so far; `Kind::Union(i)` has the member kinds `unions[i]`.
   unions: RefCell<Vec<Vec<Kind>>>,
+  /// What `Kind::Union(i)` has after its tag, for those that were asked about.
+  union_slots: RefCell<HashMap<usize, Vec<unions::Slot>>>,
   /// Task result kinds seen so far; `Kind::Task(i)` gives a `tasks[i]`.
   tasks: RefCell<Vec<Kind>>,
   /// What channels carry, seen so far; `Kind::Channel(i)` carries `channels[i]`.
@@ -195,6 +198,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       arrays: RefCell::new(Vec::new()),
       maps: RefCell::new(Vec::new()),
       unions: RefCell::new(Vec::new()),
+      union_slots: RefCell::new(HashMap::new()),
       tasks: RefCell::new(Vec::new()),
       channels: RefCell::new(Vec::new()),
       resolving: RefCell::new(Vec::new()),

@@ -1054,6 +1054,23 @@ fn llvm_values_that_are_lent_are_kept() {
   }
 }
 
+/// Enums whose variants have different things in the same place keep them, and free what they hold
+/// and nothing else, under AddressSanitizer.
+#[test]
+fn llvm_enums_share_their_room() {
+  // (There's no `decode` here. What the loops go over isn't known either way.)
+  let source = include_str!("../../../../tests/programs/enum_layout.ds");
+  let decoded = r#"Input::decode("{\"one\": 1}")?"#;
+  assert!(source.contains(decoded));
+  let source = source.replace(decoded, "Input { one: 1 }");
+  let (stdout, counts) = run_program_with_memory_report(&source);
+  assert_eq!(
+    stdout,
+    include_str!("../../../../tests/programs/enum_layout.out")
+  );
+  assert!(counts.starts_with("live=0 "), "{}", counts);
+}
+
 /// A list is freed by a loop, and so is one whose elements are of two kinds that hold each other,
 /// so neither runs out of stack. Nor does counting one, if it's a last call that's added to.
 #[test]
