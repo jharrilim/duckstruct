@@ -1,0 +1,23 @@
+(Option::None, 1)
+(Option::Some { value: 0 }, 1)
+(Option::None, 1)
+(Option::Some { value: 1 }, 1)
+(Option::None, 1)
+none, 1
+{ at: Option::None, n: 1 }
+Option::Some { value: 1 }
+Found { at: Option::None, n: 1 }
+Found { at: Option::Some { value: 1 }, n: 1 }
+((Option::None, "in"), 1)
+((Option::Some { value: 1 }, "in"), 1)
+Option::Some { value: (Option::None, 1) }
+Option::Some { value: (Option::Some { value: 1 }, 1) }
+[Option::None]
+[Option::Some { value: 1 }]
+none
+(Option::None, 1)
+(Option::Some { value: 1 }, 1)
+(Option::None, "s")
+(Option::Some { value: "x" }, "s")
+(Option::None, 1)
+(Option::Some { value: 1 }, 1)

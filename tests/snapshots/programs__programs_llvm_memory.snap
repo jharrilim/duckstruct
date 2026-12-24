@@ -177,6 +177,7 @@ module_paths: live=0 allocations=141 bytes=4723
 modules: live=0 allocations=16 bytes=648
 multi_key_sort: live=0 allocations=2529 bytes=178368
 nan_comparisons: live=0 allocations=0 bytes=0
+narrowed_inside_results: live=0 allocations=220 bytes=9499
 narrowing: live=0 allocations=5 bytes=228
 negative_zero: live=0 allocations=6 bytes=187
 nested_patterns: live=0 allocations=75 bytes=4047
