@@ -1,10 +1,18 @@
 ---
 // Every benchmark's times and memory, with the best of each row highlighted.
-import { about, measured, rows, winners } from './results';
+import { about, measured, rows, winners, type Row } from './results';
 
 const source = 'https://github.com/jharrilim/duckstruct/blob/main/bench';
-const rust = (name: string, idiomatic: boolean) =>
-	`${source}/rust/src/bin/${name}${idiomatic ? '_idiomatic' : ''}.rs`;
+/** Where to read the programs that a row compares. */
+const sources = ({ name, idiomatic }: Row) => {
+	const rust = `${source}/rust/src/bin/${name}`;
+	return idiomatic
+		? [{ label: 'Idiomatic Rust', href: `${rust}_idiomatic.rs` }]
+		: [
+				{ label: 'Duckstruct', href: `${source}/duckstruct/${name}.ds` },
+				{ label: 'Rust', href: `${rust}.rs` },
+			];
+};
 
 // How many programs Duckstruct is quickest at, against every way that Rust was built and written.
 const names = [...about.keys()].filter((name) => rows.some((r) => r.name === name));
@@ -48,18 +56,24 @@ const tied = names.filter((name) => lead(name) === 0).length;
 						<tr class:list={{ idiomatic: row.idiomatic }}>
 							<th scope="row" class="name">
 								{row.idiomatic ? (
-									<>
-										<span class="sr-only">{row.name}, </span>
-										<a href={rust(row.name, true)}>against idiomatic Rust</a>
-									</>
+									<span>
+										<span class="sr-only">{row.name}, </span>against idiomatic Rust
+									</span>
 								) : (
 									<>
-										<a href={`${source}/duckstruct/${row.name}.ds`}>{row.name}</a>
+										<span class="program">{row.name}</span>
 										<span class="what">
 											{about.get(row.name)!.split('`').map((part, i) => (i % 2 ? <code>{part}</code> : part))}
 										</span>
 									</>
 								)}
+								<span class="source">
+									{sources(row).map(({ label, href }) => (
+										<a href={href} aria-label={`${row.name} in ${label}, on GitHub`}>
+											{label}
+										</a>
+									))}
+								</span>
 							</th>
 							{cells.map(({ values, unit, best }) => {
 								const won = winners(values);
@@ -130,21 +144,24 @@ const tied = names.filter((name) => lead(name) === 0).length;
 	tbody th {
 		font-weight: 400;
 	}
-	tbody th a {
+	.program {
 		font-family: var(--sl-font-mono);
 		color: var(--sl-color-white);
-		text-decoration: none;
-	}
-	tbody th a:hover {
-		color: var(--sl-color-text-accent);
-		text-decoration: underline;
 	}
 	.idiomatic th {
 		padding-inline-start: 1.75rem;
-	}
-	.idiomatic th a {
-		font-family: var(--sl-font);
 		color: var(--sl-color-gray-2);
+	}
+	.source {
+		display: flex;
+		gap: 0.75rem;
+		font-size: var(--sl-text-xs);
+	}
+	.source a {
+		color: var(--sl-color-text-accent);
+	}
+	.source a:hover {
+		color: var(--sl-color-white);
 	}
 	.what {
 		display: block;
