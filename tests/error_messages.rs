@@ -29,6 +29,10 @@ const MISTAKES: &[(&str, &str)] = &[
   ("indexing a string", "print(\"abc\"[0])"),
   ("standard library constant without its use", "print(pi * 2)"),
   ("standard library function without its use", "print(read(\"notes.txt\"))"),
+  (
+    "a set's literal its declared type can't hold",
+    "let s: Set<u8> = [300, 1].to_set()",
+  ),
   ("range of strings", "for c in \"a\"..\"z\" { print(c) }"),
   ("array in a string", "let xs = [1, 2]\nprint(\"xs: ${xs}\")"),
   ("bytes in a string", "let data = b\"abc\"\nprint(\"data: ${data}\")"),

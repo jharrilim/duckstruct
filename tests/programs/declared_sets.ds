@@ -1,0 +1,64 @@
+// A set declared to hold a number type is made of numbers of it: literals that would be
+// `i32`s by themselves are what the set wants, as an array's are.
+use time::{ sleep }
+
+struct Small { s: Set<u8> }
+struct Wide { s: Set<i64> }
+let small = Small { s: [2, 1, 2].to_set() }
+print(small.s)
+let wide = Wide { s: [2, 1].to_set() }
+print(wide.s.add(9007199254740993))
+for n in wide.s.to_array() { print(n + 9007199254740992i64) }
+
+// A `let`, an argument, a result, a default.
+let s: Set<i64> = [2, 1].to_set()
+for n in s.to_array() { print(n + 9007199254740992i64) }
+f most(s: Set<i64>) = for n in s.to_array() |0i64| |m| if n > m { n } else { m }
+print(most([2, 1].to_set()) + 9007199254740992i64)
+print(most(s=[3].to_set()))
+f ones(): Set<u8> = [1, 1].to_set()
+print(ones().has(1u8))
+f held(s: Set<i64> = [4, 5].to_set()) = s.has(5i64)
+print(held())
+f early() = late([6].to_set())
+f late(s: Set<i64>) = s.has(6i64)
+print(early())
+
+f again(n: i32, s: Set<i64>): boolean = if n == 0 { s.has(5i64) } else { again(n - 1, [5].to_set()) }
+print(again([1].length(), [1].to_set()))
+f soon(n: i32): Task<Set<i64>> = { sleep(n).await
+  [1, 5].to_set()
+}
+print(soon(1).await.has(5i64))
+
+// Another function's argument is its own: the same call of each.
+f with(g, n) = g([n, 7].to_set())
+print(with(f(s: Set<i32>) = s.length(), 3))
+trait Has { f holds(self, s: Set<i64>); }
+impl Has for Wide { f holds(self, s: Set<i64>) = s.length() + self.s.length() }
+print(wide.holds([1, 2, 3].to_set()))
+
+// Of floats, and through what gives another set.
+let floats: Set<f64> = [2, 1].to_set()
+for x in floats.to_array() { print(x / 4.0) }
+let made: Set<i64> = [2, 1].to_set().add(3).union([4].to_set()).remove(1)
+print(made.has(4i64) && !made.has(1i64))
+print(made)
+print(s.union([5].to_set()).has(5i64))
+print(Set::of([1, 2]))
+let of: Set<u8> = Set::of([1, 2])
+print(of.has(2u8))
+
+// Whichever branch, and in an array.
+f pick(first: boolean): Set<i64> = if first { [1].to_set() } else { let n = 2; [n, 3].to_set() }
+print(pick(made.length() == 3).has(1i64))
+print(pick(made.length() == 2).has(3i64))
+f named(n: i32): Set<i64> = match n { 1 => [1].to_set(), _ => [8, 9].to_set() }
+print(named(made.length()).has(9i64))
+let many: [Set<i64>] = [[1].to_set(), [2, 9007199254740993].to_set()]
+print(many[0].has(1i64))
+print(many)
+
+// Undeclared, they're `i32`s.
+let plain = [2, 1].to_set()
+print(plain.has(2i32))

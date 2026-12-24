@@ -73,7 +73,7 @@ impl TyCheck {
         _ => unreachable!("Function definition must be a function"),
       };
     if let Some(signature) = self.written_signature(name, value) {
-      self.defining.push((name.to_string(), signature));
+      self.defining.push((name.to_string(), signature, *value));
     }
     let own = scope.next_function(name, hidden);
     let func_value = self.infer_function(
@@ -318,6 +318,9 @@ impl TyCheck {
     let reported = self.diagnostics.bundle.items.len();
     let logged = self.ahead_log.len();
     let left_out = self.left_out_branches;
+    if let Some(annotation) = ret {
+      self.want_written(body, annotation, module_map);
+    }
     let (mut body_idx, mut body_ty) = self.infer_function_body(scope, body, module_map);
     // A function that calls itself and doesn't declare what it gives: the call inside gave
     // a type that isn't known, which a `match` around it leaves out (`match n { 0 =>

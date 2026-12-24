@@ -239,6 +239,9 @@ impl TyCheck {
     let mut typed_values = Vec::with_capacity(fields.len());
     let mut bindings: FxIndexMap<String, Ty> = FxIndexMap::default();
     for (field, value) in fields {
+      if let Some((_, declared_ty)) = declared.iter().find(|(n, _)| n == field) {
+        self.want_type(value, declared_ty);
+      }
       let typed = self.infer_value(scope, value, module_map);
       if let Some((_, declared_ty)) = declared.iter().find(|(n, _)| n == field) {
         Self::bind_params(declared_ty, &self.ty_db.expr(&typed).ty(), &mut bindings);

@@ -168,6 +168,16 @@ error[type::undefined]: cannot find function `read` in this scope
 error: could not compile `main.ds` due to 1 error
 
 
+==== a set's literal its declared type can't hold
+error[type::number_range]: `300` doesn't fit in a `u8`
+ --> main.ds:1:18
+  |
+1 | let s: Set<u8> = [300, 1].to_set()
+  |                  ^^^^^^^^ a `u8` holds 0 to 255
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== range of strings
 error[type::range]: a range's start must be an integer
  --> main.ds:1:10

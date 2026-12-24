@@ -44,6 +44,7 @@ crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3153 bytes=134077
 csv_hex_base32: live=0 allocations=1939 bytes=92496
 declarations_before_called_functions: live=0 allocations=54 bytes=2173
+declared_sets: live=0 allocations=98 bytes=13924
 destructuring: live=0 allocations=2 bytes=88
 empty_argument_after_await: live=0 allocations=44 bytes=1880
 empty_array_argument: live=0 allocations=25 bytes=1663

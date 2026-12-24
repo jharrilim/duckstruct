@@ -73,6 +73,9 @@ that, and the native backend couldn't use integer instructions.
   first: every element of `[1, 9007199254740993]` is an `i64`, and so are the values of a
   map or the branches of an `if` with those two. Written where an array of another number
   type is wanted (`let xs: [u64] = [1, 9007199254740993]`), they're that type instead.
+  A set made from them where a `Set` of a number type is declared is one of that type too
+  (`let s: Set<u8> = [2, 1].to_set()`), whether by a `let`, a parameter, a field or a
+  result; one made from a variable (`xs.to_set()`) holds what the variable does.
   An array of whole and decimal literals only (`[0, 2.5]`) is all decimals, as `0 + 2.5`
   is.
 - **`number` holds a value as an `f64` does.** A literal given where `number` is written

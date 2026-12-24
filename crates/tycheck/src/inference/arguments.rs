@@ -373,8 +373,8 @@ impl TyCheck {
         .defining
         .iter()
         .rev()
-        .find(|(n, _)| n == name)
-        .map(|(_, signature)| signature.clone());
+        .find(|(n, ..)| n == name)
+        .map(|(_, signature, _)| signature.clone());
     }
     // Not a parameter, which stands for another function at each call.
     if !scope.is_definition(name) {

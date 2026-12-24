@@ -25,6 +25,7 @@ mod repeats;
 mod tasks;
 mod traits;
 mod tries;
+mod wanted;
 
 pub use compared::ComparedStructs;
 
@@ -164,7 +165,7 @@ pub struct TyCheck {
   /// with its parameters.
   param_defaults: FxHashMap<TypedDatabaseIdx, Vec<Option<String>>>,
   /// The named functions being checked, outermost first, for calls to themselves.
-  defining: Vec<(String, arguments::CallSignature)>,
+  defining: Vec<(String, arguments::CallSignature, DatabaseIdx)>,
   /// How many arguments have been worked out before their call, to keep their order.
   arguments_before: usize,
   /// The `opaque struct`s (see `opaque.rs`).
@@ -233,6 +234,9 @@ pub struct TyCheck {
   /// `[1, 9007199254740993]`, an `i64`), and the flexible literal it was: where the array is
   /// given for one of another number type (`let xs: [u64] = ...`), its elements are that.
   settled_literals: FxHashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
+  /// The array literals that sets of a declared number type are made from (`[2, 1]` in
+  /// `let s: Set<u8> = [2, 1].to_set()`), and that type (see `wanted.rs`).
+  wanted_elements: FxHashMap<DatabaseIdx, crate::typed_hir::NumTy>,
   /// A call given a number that isn't an `f64` (an `i32`, say), with its function's body
   /// checked for its arguments' types alone, not their values: the body a code generator
   /// that emits a function once for every call (JavaScript) emits a version of the function
@@ -428,6 +432,7 @@ impl TyCheck {
       ahead_calls: FxHashMap::default(),
       calls_through_variables: FxHashMap::default(),
       settled_literals: FxHashMap::default(),
+      wanted_elements: FxHashMap::default(),
       number_versions: FxHashMap::default(),
       version_bodies: FxHashMap::default(),
       version_callers: FxHashMap::default(),
@@ -821,6 +826,9 @@ impl TyCheck {
         } => {
           let value_span = self.hir_db.get_expr(value).span();
           scope.start_let(name);
+          if let Some(annotation) = ty {
+            self.want_written(value, annotation, module_map);
+          }
           let written = *value;
           let value = self.infer_value(scope, value, module_map);
           if let Some(span) = self.hir_db.name_span(&written) {
@@ -1228,7 +1236,19 @@ impl TyCheck {
         self.calling = Some(*expr_idx);
         return self.infer_function_call(scope, func, args, ast, module_map);
       }
-      Expr::Array { vals, .. } => return self.infer_array(scope, vals, module_map),
+      Expr::Array { vals, ast } => {
+        let array = self.infer_array(scope, vals, module_map);
+        let Some(wanted) = self.wanted_elements.get(expr_idx).copied() else {
+          return array;
+        };
+        let reported = self.diagnostics.bundle.items.len();
+        let array = self.convert_to(array, &Ty::array_of(Ty::num(wanted)), ast.span());
+        // One of them doesn't fit, which is all there is to say of the set.
+        if self.diagnostics.bundle.items.len() > reported {
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+        return array;
+      }
       Expr::Tuple { vals, .. } => return self.infer_tuple(scope, vals, module_map),
       Expr::TupleShape { read, arity, span } => {
         return self.infer_tuple_shape(scope, read, *arity, *span, module_map)
@@ -1513,10 +1533,12 @@ impl TyCheck {
       );
     }
     let arg_hirs = args;
+    let wanted = self.want_arguments(scope, &callee_hir, lhs, args, ast, module_map);
     let args = args
       .iter()
       .map(|arg| self.infer_value(scope, arg, module_map))
       .collect::<Vec<_>>();
+    self.unwant(wanted);
     // `print` writes text: bytes have none until the program says how (hex, or as UTF-8).
     // So do `os`'s `eprint` and `Writer`'s methods, through `__os_write`: its first argument
     // is what's written, and the error is at the call of them.
