@@ -384,6 +384,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       mir::merge_loops(&mut program, self.debug_variables());
       mir::stream_splits(&mut program, self.debug_variables());
       mir::keep_last(&mut program);
+      // (Not with variables described: the array would show with elements it doesn't have yet.)
+      if !self.debug_variables() {
+        mir::make_room(&mut program);
+      }
       mir::check_ahead(&mut program);
       mir::check_after(&mut program);
       mir::choose_arms(&mut program);

@@ -811,13 +811,14 @@ fn llvm_push_loop_grows_in_place() {
   // `.push` returns a new array, but the loop's accumulator is the only reference to its
   // buffer, so each push writes in place, doubling the buffer when it's full: one
   // allocation however long the loop, and bytes linear in n (the final buffer plus the
-  // literal looped over). Copying each time would be 8 * n(n + 1) / 2 bytes.
+  // literal looped over). Copying each time would be 8 * n(n + 1) / 2 bytes. (A round may push
+  // nothing here, or there'd be room for all of them from the start.)
   let rows: Vec<String> = [100, 200, 400]
     .iter()
     .map(|n| {
       let ones = vec!["1"; *n].join(", ");
       let source = format!(
-        "f grow(xs) {{ let ys = for x in xs |[]| |acc, i| acc.push(x); print(ys.length()) }}\ngrow([{}])",
+        "f grow(xs) {{ let ys = for x in xs |[]| |acc, i| if x > 0 {{ acc.push(x) }} else {{ acc }}; print(ys.length()) }}\ngrow([{}])",
         ones
       );
       let (stdout, counts) = run_program_with_memory_report(&source);

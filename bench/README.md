@@ -78,44 +78,44 @@ too). Compare them with a run of your own, not with each other across machines.
 
 | Benchmark | Duckstruct | Rust | Rust, checked | vs Rust | vs checked | Memory: Duckstruct | Rust |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| fib | 247 ms | 205 ms | 380 ms | 1.21x | 0.65x | 2 MB | 2 MB |
-| collatz | 157 ms | 155 ms | 265 ms | 1.01x | 0.59x | 2 MB | 2 MB |
-| mandelbrot | 327 ms | 280 ms | 306 ms | 1.17x | 1.07x | 2 MB | 2 MB |
-| nqueens | 190 ms | 172 ms | 206 ms | 1.11x | 0.92x | 2 MB | 2 MB |
-| nbody | 135 ms | 153 ms | 148 ms | 0.88x | 0.91x | 2 MB | 2 MB |
-| spectral_norm | 99 ms | 116 ms | 139 ms | 0.85x | 0.72x | 2 MB | 2 MB |
-| matmul | 319 ms | 324 ms | 303 ms | 0.99x | 1.05x | 22 MB | 22 MB |
-| levenshtein | 168 ms | 258 ms | 319 ms | 0.65x | 0.53x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 168 ms | 343 ms | 158 ms | 0.49x | 1.07x | 2 MB | 2 MB |
-| sort | 58 ms | 72 ms | 73 ms | 0.81x | 0.80x | 48 MB | 25 MB |
-| map_counts | 113 ms | 109 ms | 162 ms | 1.03x | 0.70x | 6 MB | 5 MB |
-| &nbsp;&nbsp;vs idiomatic | 113 ms | 102 ms | 103 ms | 1.11x | 1.10x | 6 MB | 5 MB |
-| map_text | 131 ms | 178 ms | 189 ms | 0.74x | 0.69x | 3 MB | 3 MB |
-| &nbsp;&nbsp;vs idiomatic | 131 ms | 120 ms | 115 ms | 1.09x | 1.14x | 3 MB | 3 MB |
-| map_update | 117 ms | 136 ms | 129 ms | 0.86x | 0.90x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 117 ms | 106 ms | 100 ms | 1.10x | 1.17x | 2 MB | 2 MB |
-| words | 86 ms | 144 ms | 171 ms | 0.60x | 0.51x | 28 MB | 95 MB |
-| &nbsp;&nbsp;vs idiomatic | 86 ms | 69 ms | 74 ms | 1.25x | 1.17x | 28 MB | 15 MB |
-| pipeline | 112 ms | 135 ms | 156 ms | 0.82x | 0.71x | 4 MB | 9 MB |
-| &nbsp;&nbsp;vs idiomatic | 112 ms | 92 ms | 114 ms | 1.21x | 0.98x | 4 MB | 4 MB |
-| tally | 14 ms | 23 ms | 472 ms | 0.63x | 0.03x | 3 MB | 3 MB |
-| totals | 34 ms | 40 ms | 358 ms | 0.85x | 0.09x | 4 MB | 4 MB |
-| prices | 32 ms | 41 ms | 252 ms | 0.78x | 0.13x | 2 MB | 2 MB |
-| knapsack | 117 ms | 133 ms | 144 ms | 0.88x | 0.81x | 2 MB | 2 MB |
-| binary_trees | 161 ms | 293 ms | 308 ms | 0.55x | 0.52x | 62 MB | 50 MB |
-| expressions | 306 ms | 282 ms | 249 ms | 1.08x | 1.23x | 2 MB | 3 MB |
-| rules | 430 ms | 479 ms | 391 ms | 0.90x | 1.10x | 2 MB | 2 MB |
+| fib | 237 ms | 210 ms | 399 ms | 1.13x | 0.59x | 2 MB | 2 MB |
+| collatz | 169 ms | 150 ms | 259 ms | 1.12x | 0.65x | 2 MB | 2 MB |
+| mandelbrot | 329 ms | 290 ms | 313 ms | 1.13x | 1.05x | 2 MB | 2 MB |
+| nqueens | 191 ms | 184 ms | 190 ms | 1.04x | 1.01x | 2 MB | 2 MB |
+| nbody | 148 ms | 167 ms | 151 ms | 0.88x | 0.98x | 2 MB | 2 MB |
+| spectral_norm | 100 ms | 115 ms | 117 ms | 0.88x | 0.86x | 2 MB | 2 MB |
+| matmul | 340 ms | 338 ms | 330 ms | 1.01x | 1.03x | 22 MB | 22 MB |
+| levenshtein | 136 ms | 290 ms | 259 ms | 0.47x | 0.52x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 136 ms | 328 ms | 130 ms | 0.42x | 1.05x | 2 MB | 2 MB |
+| sort | 56 ms | 70 ms | 77 ms | 0.79x | 0.73x | 48 MB | 25 MB |
+| map_counts | 123 ms | 118 ms | 173 ms | 1.04x | 0.71x | 6 MB | 5 MB |
+| &nbsp;&nbsp;vs idiomatic | 123 ms | 86 ms | 107 ms | 1.42x | 1.14x | 6 MB | 5 MB |
+| map_text | 133 ms | 178 ms | 209 ms | 0.75x | 0.64x | 3 MB | 3 MB |
+| &nbsp;&nbsp;vs idiomatic | 133 ms | 104 ms | 118 ms | 1.28x | 1.13x | 3 MB | 3 MB |
+| map_update | 125 ms | 114 ms | 139 ms | 1.09x | 0.90x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 125 ms | 91 ms | 105 ms | 1.38x | 1.18x | 2 MB | 2 MB |
+| words | 95 ms | 161 ms | 173 ms | 0.59x | 0.55x | 28 MB | 95 MB |
+| &nbsp;&nbsp;vs idiomatic | 95 ms | 86 ms | 85 ms | 1.10x | 1.12x | 28 MB | 15 MB |
+| pipeline | 104 ms | 153 ms | 158 ms | 0.68x | 0.65x | 4 MB | 9 MB |
+| &nbsp;&nbsp;vs idiomatic | 104 ms | 92 ms | 117 ms | 1.12x | 0.88x | 4 MB | 4 MB |
+| tally | 16 ms | 23 ms | 480 ms | 0.70x | 0.03x | 3 MB | 3 MB |
+| totals | 29 ms | 37 ms | 339 ms | 0.77x | 0.08x | 4 MB | 4 MB |
+| prices | 39 ms | 38 ms | 251 ms | 1.03x | 0.16x | 2 MB | 2 MB |
+| knapsack | 100 ms | 124 ms | 121 ms | 0.80x | 0.83x | 2 MB | 2 MB |
+| binary_trees | 174 ms | 284 ms | 281 ms | 0.61x | 0.62x | 62 MB | 50 MB |
+| expressions | 251 ms | 255 ms | 256 ms | 0.99x | 0.98x | 2 MB | 3 MB |
+| rules | 458 ms | 457 ms | 440 ms | 1.00x | 1.04x | 2 MB | 2 MB |
 
 Geometric mean vs Rust: 0.86x
 
-Geometric mean vs Rust, checked: 0.55x
+Geometric mean vs Rust, checked: 0.56x
 
 `tally`, `totals` and `prices` are of what Duckstruct does best against checked Rust. Without those three,
-the means are 0.88x and 0.77x.
+the means are 0.86x and 0.78x.
 
-This run was a noisy one: most programs' middle run was over 10% slower than their best. Of these, only
-`levenshtein` compiles to anything else than it did for the table before, so the other rows, and the means,
-moved with the machine.
+This run was a noisy one: most programs' middle run was over 10% slower than their best, so a row's few
+percent either way, and the maps' against idiomatic Rust, say little. Old and new compilers in turns gave the
+same times for all but `levenshtein`.
 
 What's behind the larger gaps:
 
@@ -161,12 +161,12 @@ What's behind the larger gaps:
 - **`sort`, the other way**: integers go by a radix sort (`sort.c`), where Rust's sort compares
   them. That takes as much memory again as the array while it runs.
 - **`levenshtein`**: each cell needs the one to its left, which the round before pushed. It's kept in a register,
-  not read back from the array (see [last-pushed.md](../docs/design/last-pushed.md)). Rust's first version reads
-  it back, in both builds.
-- **`levenshtein`, idiomatic**: that Rust keeps the cell in a variable. It's quick with checks. Without them,
+  not read back from the array (see [last-pushed.md](../docs/design/last-pushed.md)), and the row is made at its
+  full size, so a cell doesn't ask whether there's room (see [room-ahead.md](../docs/design/room-ahead.md)). Rust's
+  first version does both, in both builds.
+- **`levenshtein`, idiomatic**: that Rust keeps the cell in a variable, and is as quick with checks. Without them,
   LLVM makes branches of its `min`s, which are guessed wrong often, so the *checked* build is the one to compare
-  with. In runs of only these it was about 1.25x quicker than Duckstruct, more than in this table: each cell
-  here also asks whether the row has room, whether another holds it, and whether the row above is long enough.
+  with.
 
 ## Adding one
 

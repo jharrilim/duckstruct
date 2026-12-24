@@ -5,6 +5,7 @@ expression: normalize_llvm_ir(&ir)
 ; ModuleID = 'main'
 source_filename = "main"
 
+@ds_out_of_memory_text = private unnamed_addr constant [15 x i8] c"out of memory\0A\00", align 1
 @ds_free_blocks = private thread_local(localexec) global [65 x ptr] zeroinitializer
 @ds_pool_next = private thread_local(localexec) global ptr null
 @ds_pool_end = private thread_local(localexec) global ptr null
@@ -15,11 +16,26 @@ declare void @free(ptr)
 
 declare ptr @realloc(ptr, i64)
 
+; Function Attrs: cold noinline noreturn
+define private void @ds_out_of_memory() #0 {
+entry:
+  %0 = call i32 @fflush(ptr null)
+  %1 = call i64 @write(i32 2, ptr @ds_out_of_memory_text, i64 14)
+  call void @_exit(i32 1)
+  unreachable
+}
+
+declare i32 @fflush(ptr)
+
+declare i64 @write(i32, ptr, i64)
+
+declare void @_exit(i32)
+
 ; Function Attrs: nocallback nofree nosync nounwind speculatable willreturn memory(none)
-declare nonnull ptr @llvm.threadlocal.address.p0(ptr nonnull) #0
+declare nonnull ptr @llvm.threadlocal.address.p0(ptr nonnull) #1
 
 ; Function Attrs: cold noinline
-define private ptr @ds_pool_cut(i64 %0) #1 {
+define private ptr @ds_pool_cut(i64 %0) #2 {
 entry:
   %bytes = mul i64 %0, 16
   %slot = add i64 %bytes, 16
@@ -36,12 +52,11 @@ entry:
 
 fresh:                                            ; preds = %entry
   %chunk = call ptr @malloc(i64 65536)
-  %at = getelementptr i8, ptr %chunk, i64 65536
-  store ptr %at, ptr %here1, align 8
-  br label %take
+  %refused = icmp eq ptr %chunk, null
+  br i1 %refused, label %no_memory, label %given
 
-take:                                             ; preds = %fresh, %entry
-  %from = phi ptr [ %next, %entry ], [ %chunk, %fresh ]
+take:                                             ; preds = %given, %entry
+  %from = phi ptr [ %next, %entry ], [ %chunk, %given ]
   %at2 = getelementptr i8, ptr %from, i64 %slot
   store ptr %at2, ptr %here, align 8
   %at3 = getelementptr i8, ptr %at2, i64 63
@@ -50,6 +65,15 @@ take:                                             ; preds = %fresh, %entry
   store i64 %0, ptr %at4, align 4
   %at5 = getelementptr i8, ptr %from, i64 16
   ret ptr %at5
+
+no_memory:                                        ; preds = %fresh
+  call void @ds_out_of_memory()
+  unreachable
+
+given:                                            ; preds = %fresh
+  %at = getelementptr i8, ptr %chunk, i64 65536
+  store ptr %at, ptr %here1, align 8
+  br label %take
 }
 
 define private ptr @ds_pool_alloc(i64 %0) {
@@ -80,6 +104,14 @@ new:                                              ; preds = %small
 large:                                            ; preds = %entry
   %total = add i64 %0, 16
   %mem = call ptr @malloc(i64 %total)
+  %refused = icmp eq ptr %mem, null
+  br i1 %refused, label %no_memory, label %given
+
+no_memory:                                        ; preds = %large
+  call void @ds_out_of_memory()
+  unreachable
+
+given:                                            ; preds = %large
   %at = getelementptr i8, ptr %mem, i64 8
   store i64 0, ptr %at, align 4
   %at1 = getelementptr i8, ptr %mem, i64 16
@@ -132,12 +164,20 @@ large:                                            ; preds = %entry
   %at1 = getelementptr i8, ptr %0, i64 -16
   %total = add i64 %2, 16
   %mem = call ptr @realloc(ptr %at1, i64 %total)
+  %refused = icmp eq ptr %mem, null
+  br i1 %refused, label %no_memory, label %given
+
+no_memory:                                        ; preds = %large
+  call void @ds_out_of_memory()
+  unreachable
+
+given:                                            ; preds = %large
   %at2 = getelementptr i8, ptr %mem, i64 16
   ret ptr %at2
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #2
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #3
 
 define private ptr @ds_alloc(i64 %0) {
 entry:
@@ -183,6 +223,7 @@ bb0:
   ret i32 0
 }
 
-attributes #0 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
-attributes #1 = { cold noinline }
-attributes #2 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #0 = { cold noinline noreturn }
+attributes #1 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
+attributes #2 = { cold noinline }
+attributes #3 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }

@@ -62,8 +62,8 @@ given that element too. Calls where it's known go to that one.
 - An element further back, as `row[j - 1]` is where `row[j]` is the last.
 - Whole numbers of 8 or 16 bits as an index, and a conversion that may give another number (`-1` as a `u32`).
 
-## Still between this and Rust
+## After this
 
-In `levenshtein`, each cell also asks whether the row has room and whether another holds it, and whether
-`above` is long enough. In C, without those, the same loop took 155 ms where this one took 185. Adding the 1
-to the cell on the left only after the others are compared took 107: each round waits for less.
+In `levenshtein`, each cell also asked whether the row had room and whether another held it. That's gone with
+[room-ahead.md](room-ahead.md). What's left is that adding the 1 to the cell on the left could wait until the
+others are compared, so that each round waits for less. In C that took the loop from 155 ms to 107.

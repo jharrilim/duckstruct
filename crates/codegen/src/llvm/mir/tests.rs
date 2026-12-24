@@ -344,6 +344,7 @@ fn mir_rc_for(source: &str) -> String {
     super::merge_loops(program, false);
     super::stream_splits(program, false);
     super::keep_last(program);
+    super::make_room(program);
     super::check_ahead(program);
     super::check_after(program);
     super::choose_arms(program);
@@ -1799,11 +1800,17 @@ fn what_was_pushed_last_is_not_read_back() {
       "{ let a = for i in 0..n |[\"a\"]| |a| a.push(a[i]); [a.length()] }",
     ),
   ] {
-    let text = mir_rc_for(&format!(
+    let source = format!(
       "f go(xs: [i32], n: i32): [i32] = {}
        f g(xs: [i32], n: i32) {{ go(xs, n) }}",
       body
-    ));
+    );
+    let text = with_mir(&source, |program, generator| {
+      super::keep_last(program);
+      super::insert_rc_program(program, |k| generator.is_counted(k));
+      super::verify_program(program, generator).expect("verifying");
+      program.to_string()
+    });
     let go = text.split("fn f_go__").nth(1).expect("a `go`");
     let go = go.split("\n}").next().expect("its end");
     let found = (
@@ -1856,5 +1863,68 @@ fn a_program_is_lowered_the_same_way_each_time() {
     for _ in 0..20 {
       assert_eq!(mir_rc_for(&source), first, "{}", body);
     }
+  }
+}
+
+/// Whether the array each gives is made with room for all of its elements, and how many `push`es
+/// are left.
+#[test]
+fn a_loop_that_pushes_each_round_makes_room_first() {
+  for (rooms, pushes, body) in [
+    // From nothing, and from some.
+    (1, 0, "for x in xs |[0]| |a| a.push(x)"),
+    (1, 1, "for i in 0..n |[0, n]| |a| a.push(a[i] + a[a.length() - 1])"),
+    (1, 1, "for i in 3..n |[0]| |a| a.push(a.length() + i)"),
+    (1, 1, "for i in n..5 |[0]| |a| a.push(i)"),
+    // (Those are of any length, so there's the loop as it was too. These aren't.)
+    (1, 0, "for i in 0..100 |[0]| |a| a.push(a[i] + n)"),
+    (1, 1, "for i in 0..100000000 |[0]| |a| a.push(a[i] + n)"),
+    (1, 0, "for i in 2..xs.length() |[0]| |a| a.push(xs[i - 1])"),
+    (1, 0, "for i in 0..(xs.length() - 1) |[0]| |a| a.push(xs[i + 1])"),
+    (1, 1, "for i in 0..(xs.length() - -100000000) |[0]| |a| a.push(i)"),
+    (0, 1, "for i in 0..n |[0]| |a| a.push(for y in xs |0| |s| s + y * i)"),
+    (1, 0, "for x in xs |[0]| |a| if x > n { a.push(x) } else { a.push(n) }"),
+    (
+      1,
+      0,
+      "for x in xs |[0]| |a| { let b = a.push(x); if b[b.length() - 1] > n { b } else { b } }",
+    ),
+    // One for each round of the outer loop, by what the inner one adds up.
+    (
+      1,
+      0,
+      "for x in xs |[0]| |a| a.push(for y in xs |0| |s| s + y * a[a.length() - 1])",
+    ),
+    // What's worked out for it may stop the program.
+    (1, 0, "for x in xs |[0]| |a| a.push(n / x + xs[x])"),
+    // Rounds that push none, or two.
+    (0, 1, "for x in xs |[0]| |a| if x > n { a.push(x) } else { a }"),
+    (0, 2, "for x in xs |[0]| |a| a.push(x).push(x)"),
+    // Two of one array, of which the first would be written over.
+    (
+      0,
+      2,
+      "for x in xs |[0]| |a| { let b = a.push(x); let c = a.push(n); if b[b.length() - 1] > c[0] { c } else { c } }",
+    ),
+    // It may be left early, with what it has by then.
+    (0, 1, "for x in xs |[0]| |a| { if x > n { break a }; a.push(x) }"),
+    (0, 1, "for x in xs |[0]| |a| { if x > n { break xs }; a.push(x) }"),
+    // It's pushed to, and given to the next round as it was.
+    (0, 1, "for x in xs |[0]| |a| if a.push(x)[a.length()] > n { a } else { a }"),
+    // It's used as a whole, or something else is.
+    (0, 1, "for x in xs |[0]| |a| a.push(all(a))"),
+    (0, 1, "for x in xs |[0]| |a| a.set(0, x).push(x)"),
+    (0, 1, "for x in xs |xs| |a| a.push(x)"),
+  ] {
+    let text = mir_rc_for(&format!(
+      "f all(xs: [i32]): i32 = for x in xs |1| |s| if s > 9 {{ s }} else {{ s + x }}
+       f go(xs: [i32], n: i32): [i32] = {}
+       f g(xs: [i32], n: i32) {{ go(xs, n) }}",
+      body
+    ));
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    let found = (go.matches(" = reserve ").count(), go.matches(" = push ").count());
+    assert_eq!(found, (rooms, pushes), "{}\n{}", body, go);
   }
 }

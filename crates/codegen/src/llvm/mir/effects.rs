@@ -459,6 +459,14 @@ impl Loops {
     Some((innermost.head, &innermost.blocks))
   }
 
+  /// The loops that count up to something that stays the same: where each starts, and its blocks.
+  pub(crate) fn counted(&self) -> impl Iterator<Item = (usize, &BTreeSet<usize>)> {
+    let counted = self.loops.iter().filter(|l| l.counts);
+    counted
+      .filter(|l| self.tangled.is_disjoint(&l.blocks))
+      .map(|l| (l.head, &l.blocks))
+  }
+
   /// The loops with no other in them that count up to something that stays the same: where
   /// each starts, and its blocks.
   pub(crate) fn innermost_counted(&self) -> impl Iterator<Item = (usize, &BTreeSet<usize>)> {
