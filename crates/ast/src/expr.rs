@@ -1210,6 +1210,14 @@ fn object_field_key(field: &SyntaxNode) -> String {
     .unwrap_or_default()
 }
 
+/// The `base` of a `...base` in a struct literal or an object.
+fn base_of(literal: &SyntaxNode) -> Option<Expr> {
+  let base = literal
+    .children()
+    .find(|c| c.kind() == SyntaxKind::StructBase)?;
+  base.children().find_map(Expr::cast)
+}
+
 /// `TypeName { field: expr, ... }` struct construction, or `TypeName { ...base, field: expr }`:
 /// `base` with those fields replaced.
 #[derive(Debug, Clone)]
@@ -1229,11 +1237,7 @@ impl StructLiteral {
 
   /// What gives the fields it leaves out: `p` in `Point { ...p, x: 1 }`.
   pub fn base(&self) -> Option<Expr> {
-    let base = self
-      .0
-      .children()
-      .find(|c| c.kind() == SyntaxKind::StructBase)?;
-    base.children().find_map(Expr::cast)
+    base_of(&self.0)
   }
 
   /// The literal read as a call without arguments, for the calls that give the fields it
@@ -1263,6 +1267,11 @@ impl StructLiteral {
 #[derive(Debug, Clone)]
 pub struct Object(SyntaxNode);
 impl Object {
+  /// What gives the fields it leaves out: `p` in `{ ...p, x: 1 }`.
+  pub fn base(&self) -> Option<Expr> {
+    base_of(&self.0)
+  }
+
   pub fn fields(&self) -> impl Iterator<Item = (String, Option<Expr>)> + '_ {
     self
       .0

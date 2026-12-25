@@ -236,6 +236,27 @@ print(empty)        // {}
 for x in [1, 2] {}  // a loop with nothing to do
 ```
 
+`...p`, before the other fields, gives an object all the fields of `p`, with those written
+after it changed or added:
+
+```duckstruct
+let p = { x: 3, y: 4 }
+print({ ...p, x: 9 })          // { x: 9, y: 4 }
+print({ ...p, name: "p" })     // { name: "p", x: 3, y: 4 }
+
+f moved(p) = { ...p, x: p.x + 1 }
+print(moved(p))                    // { x: 4, y: 4 }
+print(moved({ x: 1, size: 2 }))    // { size: 2, x: 2 }
+```
+
+- It comes first, and there's only one. Any expression can follow the `...`, and is worked out once.
+- `p` can be an object or a struct. An object made from a struct is just an object. Numbers, arrays and
+  [maps](../reference/maps/) have no fields to give.
+- In a function, it gives every field of what the function is called with, also those that the parameter's
+  type doesn't say: `f go(p: { x: number }) = { ...p, y: 1 }` keeps the `z` of `go({ x: 1, z: 2 })`.
+- If `p` may be one of several things, they need the same fields. Otherwise find which it is first, with a
+  `match` or [`is`](../type-annotations/#type-tests-and-narrowing).
+
 To give an object a name and a fixed set of fields, declare a
 [struct](../core-types/#structs). One can be made from another with
 [some fields changed](../core-types/#changing-some-fields): `Point { ...p, x: 1 }`.

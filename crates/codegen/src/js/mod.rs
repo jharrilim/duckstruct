@@ -2174,6 +2174,17 @@ impl<'tycheck> JsGenerator<'tycheck> {
           .join(", ");
         format!("{{ {} }}", fields)
       }
+      TypedExpr::OpenObject { base, fields, .. } => {
+        let base = format!("...{}", self.generate_operand(base));
+        let fields = fields
+          .iter()
+          .map(|(k, v)| format!("{}: {}", js_field(k), self.generate_expr(v)));
+        // (A struct's fields, but not its name: see `tag` in traits.js.)
+        let nameless = "[Symbol.for(\"duckstruct.struct\")]: undefined".to_string();
+        let all = std::iter::once(base).chain(fields).chain([nameless]);
+        let all: Vec<String> = all.collect();
+        format!("{{ {} }}", all.join(", "))
+      }
       TypedExpr::ObjectFieldAccess { object, field, .. } => {
         let object = self.generate_operand(object);
         // A tuple's element, `t.0`.

@@ -123,7 +123,7 @@ The parser's (`ParseError::code`, `message_body`, `label`, `help`):
 | `parse::missing_comma` | Two fields of a struct or object literal on one line without `,` between them (`P { x: 1 y: 2 }`). On their own lines, fields need none. |
 | `parse::new` | `new` before an object or struct literal, which isn't written any more. |
 | `parse::struct_literal_in_header` | A struct literal right in an `if`, `match` or `for` header, where its `{` would start the body; it needs brackets. |
-| `parse::struct_base` | A `...` in a struct literal after a field (it goes first), a second one, one with nothing after it, or one in an object, which has no struct's name. |
+| `parse::struct_base` | A `...` in a struct literal or an object after a field (it goes first), a second one, or one with nothing after it. |
 
 Tokens are named as written (`` `let` ``, `` `)` ``, `` `1` ``), and running out of input
 is "end of file". Only the first parse error on each line is reported: the parser

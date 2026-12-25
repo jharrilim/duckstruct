@@ -1190,7 +1190,10 @@ impl Renamer<'_> {
         self.expr(db, *then_branch);
         self.expr(db, *else_branch);
       }
-      Expr::Object { fields, .. } => {
+      Expr::Object { base, fields, .. } => {
+        if let Some(base) = base {
+          self.expr(db, *base);
+        }
         for v in fields.values() {
           self.expr(db, *v);
         }

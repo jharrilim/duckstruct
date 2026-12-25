@@ -1367,7 +1367,6 @@ fn is_only_a_string(arguments: &SyntaxNode) -> bool {
   }
 }
 
-/// Whether an object has one field, given by its name alone: `{ n, }`.
 /// Whether a tuple has one element: `(a,)`.
 fn is_lone_item(tuple: &SyntaxNode) -> bool {
   tuple
@@ -1386,10 +1385,14 @@ fn is_lone_item(tuple: &SyntaxNode) -> bool {
     == 1
 }
 
+/// Whether an object has one field, given by its name alone: `{ n, }`.
 fn is_lone_shorthand(object: &SyntaxNode) -> bool {
   let mut fields = object.children();
   let lone = fields.next().filter(|_| fields.next().is_none());
-  lone.is_some_and(|f| !f.children().any(|c| c.kind() == SyntaxKind::ObjectFieldKey))
+  lone.is_some_and(|f| {
+    f.kind() != SyntaxKind::StructBase
+      && !f.children().any(|c| c.kind() == SyntaxKind::ObjectFieldKey)
+  })
 }
 
 /// Whether the `{` that `value` starts with is an object's.

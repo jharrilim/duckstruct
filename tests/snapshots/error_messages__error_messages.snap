@@ -2921,3 +2921,61 @@ error[type::type_param]: `T` can't be both `[:]` and `[i32]`
   |      `T` is `[:]` here
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== a number as an object's base
+error[type::mismatch]: only an object or a struct has fields to give
+ --> main.ds:1:14
+  |
+1 | let q = { ...5, x: 1 }
+  |              ^ this is a `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a map as an object's base
+error[type::mismatch]: only an object or a struct has fields to give
+ --> main.ds:2:14
+  |
+2 | let q = { ...m, x: 1 }
+  |              ^ this is a `Map<string, i32>`
+  |
+  = help: `set` gives a map with another value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an object's base that's one of two
+error[type::mismatch]: this may not have the same fields each time
+ --> main.ds:2:19
+  |
+2 | f go(e: E) = { ...e, x: 1 }
+  |                   ^ it's `E`
+  |
+  = help: find which it is first, with `is` or a `match`, or give each the same fields
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a field that an object's base doesn't have
+error[type::unknown_field]: `{ y: number, x: number }` has no field `z`
+ --> main.ds:2:9
+  |
+2 | let z = go({ y: 2 }).z
+  |         ^^^^^^^^^^^^^^ unknown field
+  |
+  = help: its fields are `y`, `x`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a declared result that a call doesn't give
+error[type::mismatch]: `go` returns the wrong type here
+ --> main.ds:2:9
+  |
+1 | f go(p): { x: number } = { ...p, y: 1 }
+  | - declared to return `{ x: number }`
+2 | let q = go({ x: "s" })
+  |         ^^^^^^^^^^^^^^ expected `{ x: number }`, found `{ x: string, y: number }`
+
+error: could not compile `main.ds` due to 1 error

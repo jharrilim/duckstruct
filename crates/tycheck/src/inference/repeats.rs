@@ -811,6 +811,7 @@ fn kind(expr: &TypedExpr) -> u8 {
     TypedExpr::Foreign { .. } => 38,
     TypedExpr::Unsafe { .. } => 39,
     TypedExpr::CMemory { .. } => 40,
+    TypedExpr::OpenObject { .. } => 41,
   }
 }
 

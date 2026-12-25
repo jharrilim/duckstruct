@@ -2793,6 +2793,19 @@ impl Lowerer<'_, '_> {
         let fields: Vec<_> = fields.iter().collect();
         self.object(b, None, &fields, scope)
       }
+      // The checker didn't know the fields of `base`, but in this version they are known.
+      TypedExpr::OpenObject { base, fields, .. } => {
+        let base = self.expr(b, base, scope)?;
+        let mut written = Vec::with_capacity(fields.len());
+        for (name, value) in fields {
+          written.push((name.clone(), self.expr(b, value, scope)?));
+        }
+        let mut all = std::iter::once(&base).chain(written.iter().map(|(_, v)| v));
+        if let Some(never) = all.find(|v| self.nevers.contains(v)) {
+          return Ok(*never);
+        }
+        self.object_from(b, base, &written)
+      }
       // An object of its elements, named `0`, `1`, ..., each of the kind its type has.
       TypedExpr::Tuple { vals, ty } => {
         let Ty::Tuple(tys) = ty else {
@@ -6261,6 +6274,35 @@ impl Lowerer<'_, '_> {
       vals.push(((*name).clone(), v));
     }
     Ok(self.make_object(b, of_struct.map(|(n, _)| n.as_str()), vals))
+  }
+
+  /// An object of the fields `written`, and the others that `base` has.
+  fn object_from(
+    &mut self,
+    b: &mut FunctionBuilder,
+    base: Var,
+    written: &[(String, Var)],
+  ) -> Result<Var, String> {
+    match b.kind(base) {
+      Kind::Boxed(id) => {
+        let inner = b.emit(self.generator.box_inner(id), Op::Unbox(base));
+        self.object_from(b, inner, written)
+      }
+      Kind::Union(_) => self.switch_on_union(b, base, |lowerer, b, member, _| {
+        lowerer.object_from(b, member, written)
+      }),
+      Kind::Object(shape) => {
+        let mut vals = Vec::new();
+        for (index, (name, kind)) in self.generator.shape(shape).fields.iter().enumerate() {
+          if !written.iter().any(|(n, _)| n == name) {
+            vals.push((name.clone(), b.emit(*kind, Op::Field(base, index))));
+          }
+        }
+        vals.extend(written.iter().cloned());
+        Ok(self.make_object(b, None, vals))
+      }
+      kind => Err(format!("LLVM backend: {} has no fields to give", kind)),
+    }
   }
 
   /// An object of fields already lowered: an instance of struct `struct_name`, or a plain

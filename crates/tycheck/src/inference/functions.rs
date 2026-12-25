@@ -402,6 +402,7 @@ impl TyCheck {
     // A declared result written with type parameters, checked at each call against what
     // they stand for there.
     let mut generic_ret = None;
+    let mut unsure_ret = None;
     let mut declared_ret = None;
     let is_async = self.ty_db.contains_await(&body_idx);
     // A field's or parameter's default: what's said of it is about that.
@@ -526,10 +527,15 @@ impl TyCheck {
           d = d.with_label(declared_at, declared_here);
         }
         self.diagnostics.push(d);
-      } else if matches!(body_ty, Ty::Generic) {
-        body_ty = declared;
-      } else if let Some(filled) = Self::filled_from(&body_ty, &declared) {
-        body_ty = filled;
+      } else {
+        if params.values().any(|p| !self.annotated_params.contains(p)) {
+          unsure_ret = Some(self.type_span(annotation));
+        }
+        if matches!(body_ty, Ty::Generic) {
+          body_ty = declared;
+        } else if let Some(filled) = Self::filled_from(&body_ty, &declared) {
+          body_ty = filled;
+        }
       }
     }
     self.type_param_scope = outer_params;
@@ -566,6 +572,9 @@ impl TyCheck {
     }
     if let Some(ret) = generic_ret {
       self.generic_ret_types.insert(idx, ret);
+    }
+    if let Some(span) = unsure_ret {
+      self.unsure_ret_types.insert(idx, span);
     }
     if let Some(ret) = declared_ret {
       self.declared_ret_types.insert(idx, ret);
@@ -758,10 +767,11 @@ impl TyCheck {
 
   /// At a call of `def`, a generic function declared to return a type written with its
   /// type parameters (`f swap<A, B>(p: Pair<A, B>): Pair<B, A>`): the body's result,
-  /// checked here with this call's types, must be that type with them in place. Returns
-  /// whether it is.
+  /// checked here with this call's types, must be that type with them in place. So must that of
+  /// one whose parameters don't all have a type (`f go(p): number = p`), as only a call says what
+  /// they are. Returns whether it is.
   #[allow(clippy::too_many_arguments)]
-  pub(super) fn generic_result_fits(
+  pub(super) fn result_fits(
     &mut self,
     def: &TypedDatabaseIdx,
     name: Option<&str>,
@@ -771,7 +781,12 @@ impl TyCheck {
     call_span: TextRange,
     module_map: Option<&ModuleMap<'_>>,
   ) -> bool {
-    let Some((written, annotation_span)) = self.generic_ret_types.get(def).cloned() else {
+    let unsure = || {
+      let span = self.unsure_ret_types.get(def)?;
+      Some((self.declared_ret_types.get(def)?.clone(), *span))
+    };
+    let declared = self.generic_ret_types.get(def).cloned();
+    let Some((written, annotation_span)) = declared.or_else(unsure) else {
       return true;
     };
     if matches!(result, Ty::Error | Ty::Generic) {

@@ -1,6 +1,15 @@
 use super::*;
 use crate::typed_hir::{Num, NumTy};
 
+/// What the `...base` of an object gives it.
+enum BaseFields {
+  Known(Vec<String>),
+  /// Its type isn't known yet.
+  Unknown,
+  /// Nothing: a mistake, which was reported.
+  None,
+}
+
 impl TyCheck {
   /// Infer `expr` where its value is used (an argument, a field, an element, a `let`'s
   /// value): something like `print(...)`, which gives no value, is an error there.
@@ -42,11 +51,41 @@ impl TyCheck {
   pub(super) fn infer_object(
     &mut self,
     scope: &mut Scope,
+    base: Option<&DatabaseIdx>,
     fields: &FxIndexMap<String, DatabaseIdx>,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
     let mut tys: FxIndexMap<String, Ty> = FxIndexMap::default();
     let mut typed_fields: FxIndexMap<String, TypedDatabaseIdx> = FxIndexMap::default();
+    // What its base has, but for those that are replaced, each as if it were written `field: base.field`.
+    let mut open = None;
+    let mut is_known = true;
+    if let Some(base) = base {
+      let typed = self.infer_expr(scope, base, module_map);
+      let span = self.hir_db.get_expr(base).span();
+      match self.fields_of_base(scope, typed, span, module_map) {
+        BaseFields::Known(names) => {
+          // An object may have more than its type says, all of which this has too.
+          let is_exact = self.has_no_more(scope, &typed);
+          if !is_exact {
+            open = Some(typed);
+          }
+          for field in names.into_iter().filter(|n| !fields.contains_key(n)) {
+            let object = self.infer_expr(scope, base, module_map);
+            let read = self.field_access(scope, object, &field, span, None, module_map);
+            tys.insert(field.clone(), self.ty_db.expr(&read).ty());
+            if is_exact {
+              typed_fields.insert(field, read);
+            }
+          }
+        }
+        BaseFields::Unknown => {
+          open = Some(typed);
+          is_known = false;
+        }
+        BaseFields::None => return self.ty_db.alloc(TypedExpr::Error),
+      }
+    }
 
     for (field, expr) in fields.iter() {
       let expr = self.infer_value(scope, expr, module_map);
@@ -55,10 +94,114 @@ impl TyCheck {
       tys.insert(field.clone(), ty);
       typed_fields.insert(field.clone(), expr);
     }
+    if let Some(base) = open {
+      return self.ty_db.alloc(TypedExpr::OpenObject {
+        base,
+        fields: typed_fields,
+        ty: if is_known {
+          Ty::Object(Some(tys))
+        } else {
+          Ty::Generic
+        },
+      });
+    }
     self.ty_db.alloc(TypedExpr::Object {
       fields: typed_fields,
       ty: Ty::Object(Some(tys)),
     })
+  }
+
+  /// The fields that `base` gives an object, in `{ ...base }`. Reports it if it can't give any.
+  fn fields_of_base(
+    &mut self,
+    scope: &Scope,
+    base: TypedDatabaseIdx,
+    span: TextRange,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> BaseFields {
+    let ty = self.ty_db.expr(&base).ty();
+    let known = match &ty {
+      Ty::Error => return BaseFields::None,
+      // Not known here: it's worked out at each call.
+      Ty::Generic => return BaseFields::Unknown,
+      Ty::Object(_) if self.is_learned_object(scope, &base) => return BaseFields::Unknown,
+      Ty::Instance(name, ..) => {
+        if let Some(module) = self.opaque_elsewhere(name) {
+          self.push_opaque(name, &module, span, false);
+          return BaseFields::None;
+        }
+        self.field_names(&ty, module_map)
+      }
+      // One of several, which can only be told apart as the program runs: the same fields, then.
+      Ty::Union(members) => {
+        let mut each = members.iter().map(|m| {
+          let is_open =
+            !matches!(m, Ty::Instance(name, ..) if self.opaque_elsewhere(name).is_some());
+          self.field_names(m, module_map).filter(|_| is_open)
+        });
+        let first = each.next().flatten();
+        let same = |a: &[String], b: Option<Vec<String>>| {
+          b.is_some_and(|b| b.len() == a.len() && b.iter().all(|n| a.contains(n)))
+        };
+        first.filter(|first| each.all(|m| same(first, m)))
+      }
+      _ => self.field_names(&ty, module_map),
+    };
+    if let Some(names) = known {
+      return BaseFields::Known(names);
+    }
+    let (title, label, help) = match &ty {
+      Ty::Union(members)
+        if members
+          .iter()
+          .any(|m| self.field_names(m, module_map).is_some()) =>
+      {
+        (
+          "this may not have the same fields each time".to_string(),
+          format!("it's `{}`", ty.written()),
+          Some("find which it is first, with `is` or a `match`, or give each the same fields"),
+        )
+      }
+      Ty::Object(_) => (
+        "the fields of this object aren't known".to_string(),
+        "it may be one of several objects".to_string(),
+        Some("give them a type that says what each has: a struct, or `{ x: number }`"),
+      ),
+      _ => (
+        "only an object or a struct has fields to give".to_string(),
+        format!("this is {}", crate::english::a(ty.written())),
+        matches!(ty, Ty::Map(..)).then_some("`set` gives a map with another value"),
+      ),
+    };
+    let mut d = Diagnostic::error("type::mismatch", title, span).with_primary_label(label);
+    if let Some(help) = help {
+      d = d.with_help(help.to_string());
+    }
+    self.diagnostics.push(d);
+    BaseFields::None
+  }
+
+  /// Whether `idx` has just the fields its type says. A struct does, and an object that's written out;
+  /// one that's given for a `{ x: number }` may have others.
+  fn has_no_more(&self, scope: &Scope, idx: &TypedDatabaseIdx) -> bool {
+    let of_struct = |ty: &Ty| matches!(ty, Ty::Instance(..));
+    let is_struct = match &*self.ty_db.expr(idx).ty_ref() {
+      Ty::Union(members) => members.iter().all(of_struct),
+      ty => of_struct(ty),
+    };
+    is_struct || self.is_literal_object(scope, idx)
+  }
+
+  /// The names of the fields that a value of type `ty` has, if it's an object or a struct.
+  fn field_names(&self, ty: &Ty, module_map: Option<&ModuleMap<'_>>) -> Option<Vec<String>> {
+    match ty {
+      Ty::Object(Some(fields)) => Some(fields.keys().cloned().collect()),
+      Ty::Instance(name, ..) => {
+        let declared = self.struct_fields_of(name, module_map)?;
+        Some(declared.into_iter().map(|(n, _)| n).collect())
+      }
+      _ => None,
+    }
   }
 
   pub(super) fn infer_array(

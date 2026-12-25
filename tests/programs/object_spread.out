@@ -1,0 +1,29 @@
+{ tags: ["a"], x: 9, y: 2 }
+{ tags: ["a"], x: 3, y: 2, z: "new" }
+{ tags: ["a"], x: 3, y: 2 }
+{ tags: ["a"], x: 3, y: 2 }
+{ tags: ["a"], x: 3, y: 2 }
+{ name: "from a struct", x: 3, y: 2 }
+{ tags: ["a"], x: 4, y: 2 }
+{ x: 4, y: 2 }
+3
+{ more: true, x: 3, z: 1 }
+{ n: "n", x: 5 }
+made
+{ a: 3, b: [2] }
+{ tags: ["a"], x: 0, y: 2 }
+{ p: { tags: ["a"], x: 3, y: 0 }, q: 1 }
+{ all: [0, 1, 2], n: 0 }
+[{ tags: ["a"], x: 7, y: 2 }, { tags: ["a"], x: 7, y: 2 }]
+[{ tags: ["a"], x: 3, y: 8 }, { tags: ["a"], x: 3, y: 8 }]
+{ tags: ["a"], x: 1, y: 2 }
+{ waited: true, x: 3 }
+{ tags: ["a"], x: 3, y: 4 }
+{ more: true, x: 3, z: 1 }
+[{ more: true, x: 3, z: 1 }]
+{ more: true, x: 3, z: 1 }
+1
+true
+[{ more: true, x: 3, y: 2 }, { more: true, x: 3, y: 1 }]
+[{ more: true, x: 3, y: 2 }]
+{ name: "round", r: 9 }

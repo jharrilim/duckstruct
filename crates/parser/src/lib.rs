@@ -1374,8 +1374,10 @@ let { kind: b"a" } = v"#;
         "P { ...p, ...q }",
         "P { ... }",
         "P { ..., x: 1 }",
-        "let o = { ...p, x: 1 }",
         "let o = { x: 1, ...p }",
+        "let o = { ...p, ...q }",
+        "let o = { ...p, x: 1, ...q }",
+        "let o = { ... }",
       ] {
         let parsed = parse(code);
         assert_eq!(parsed.errors.len(), 1, "{}: {:?}", code, parsed.errors);
