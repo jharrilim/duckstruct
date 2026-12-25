@@ -1,7 +1,7 @@
 # Sharing values between threads
 
-Status: steps 1 (sharing) and 2 (closures) are built. The example (step 3) isn't. What was found wrong on the way is
-fixed (see "Found on the way").
+Status: steps 1 (sharing), 2 (closures) and 3 (the example) are built. HTTP on several threads (step 4) isn't designed
+yet. What was found wrong on the way is fixed (see "Found on the way").
 
 ## Goal
 
@@ -164,7 +164,9 @@ the 21 programs of `bench/` changes. Of 74 test programs, 35 count less and none
 - **HTTP on several threads.** Above, one thread still does all the reading, JSON and writing. That's what's left between 16,878
   and Rust's 22,414. It's a bigger step: tasks, and the runtime that waits for the system, are the main thread's.
 - **A lone request.** Sending a search to a thread and back costs it 0.1 to 0.2 ms, so with one connection the server is slower: 2,997
-  against 3,495. The example could search on its own thread when nothing else is waiting.
+  against 3,495. The example could search on its own thread when nothing else is waiting. That was tried in step 3: a lone search
+  took 212 µs rather than 233. But a search on that thread holds up all that comes during it. With slow searches going on, a
+  request for `/stats` took 980 µs rather than 315. So every search goes to a thread.
 
 ## Found on the way
 
@@ -204,5 +206,24 @@ by some 60 bytes a search.
 1. **Sharing** (built): atomic counts in programs with threads, captures and channel values shared, the lock from the first thread on,
    ThreadSanitizer. `threads.md` and the reference page for `thread` say so.
 2. **Closures that don't count what they read.** Every program gains, with threads or not.
-3. **The example uses it**: its keeper hands searches to threads, and is measured against the Rust server on 4.
-4. **HTTP on several threads**: a design of its own, if step 3 shows that it's what's left.
+3. **The example uses it** (built): its keeper hands searches to threads, and is measured against the Rust server on 4. See below.
+4. **HTTP on several threads**: a design of its own. Step 3 shows that it's what's left.
+
+### Step 3, as built
+
+With 8 connections, the middle of three runs taken in turns:
+
+| | Searched by the keeper | On threads, copying | On threads, waiting | Rust, 4 threads |
+|---|--:|--:|--:|--:|
+| Searches a second | 5,132 | 12,627 | 12,532 | 23,024 |
+| While one more connection replaces vectors | 4,356 | 3,587 | **7,439** | 10,651 |
+| Vectors replaced a second meanwhile | 615 | 713 | **1,053** | 1,289 |
+
+- **Copying** is the change as this design first had it: a search on a thread holds the index, so a change meanwhile copies its outer
+  arrays (decision 3). Decision 3 says that's much less than copying it for each search, which is so, but with constant changes it
+  was slower than no threads at all.
+- **Waiting** is what a lock would do: the keeper counts the searches it has started, and before a change waits for them to end.
+  Nothing else holds the index then. That's in the example's own code, and it's right without it too, only slower.
+
+It has to be written with care: `with_index(held, index::put(held.index, ...))` still needs all of `held` while `put` runs, so it copied the
+index every time. `Held { index: index::put(index, ...), ... }` doesn't. Only a measurement shows the difference.

@@ -124,8 +124,13 @@ of 128 numbers, a file of 13 MB. Saving those takes about 45 ms, and starting wi
 
 A value never changes in Duckstruct, so a request can't change an index the others see.
 Instead one task holds it. A request sends that task a question on a channel, along with a
-channel for the answer, and the task goes on with the index the question leaves. As nothing
-else holds the index, its arrays are changed in place, however large they are.
+channel for the answer, and the task goes on with the index the question leaves.
+
+Searches are done on threads, as many at once as there are processors, which all share the index.
+A change waits for the searches that are running, and those asked for after it wait for the change.
+So nothing else holds the index by then, and its arrays are changed in place, however large they
+are. (Without waiting it'd work just the same, but copy the arrays first, which takes longer than most
+searches.)
 
 It's also why saving is simple. The task hands out the index as it is, and goes on: the one that's
 being written can't change halfway.
