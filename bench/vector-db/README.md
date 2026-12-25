@@ -43,37 +43,36 @@ The index by itself. Both found 9,999 of the 10,000 nearest:
 
 | | Duckstruct | Rust |
 |---|--:|--:|
-| Building the index, ms | 4,008 | 3,401 |
-| A search, µs | 119 | 103 |
-| One in 100 takes longer than, µs | 203 | 153 |
-| A search for a tag 1 in 4 have, µs | 1,343 | 1,055 |
-| An exact search, µs | 556 | 594 |
-| Saving, ms | 34.9 | 24.8 |
-| Loading, ms | 24.7 | 15.7 |
+| Building the index, ms | 3,857 | 3,291 |
+| A search, µs | 110 | 103 |
+| One in 100 takes longer than, µs | 157 | 150 |
+| A search for a tag 1 in 4 have, µs | 1,247 | 1,118 |
+| An exact search, µs | 533 | 562 |
+| Saving, ms | 30.5 | 27.2 |
+| Loading, ms | 20.4 | 16.3 |
 
 The server:
 
 | | Duckstruct | Rust | Rust, 4 threads |
 |---|--:|--:|--:|
-| `PUT`, µs | 368 | 314 | 512 |
-| One in 100 takes longer than, µs | 726 | 727 | 961 |
-| `POST /search`, µs | 327 | 206 | 428 |
-| One in 100 takes longer than, µs | 602 | 401 | 699 |
-| Searches a second, 8 connections | 4,461 | 5,999 | 18,947 |
-| The most memory held, MB | 46.2 | 34.3 | 35.5 |
+| `PUT`, µs | 356 | 302 | 390 |
+| One in 100 takes longer than, µs | 641 | 565 | 714 |
+| `POST /search`, µs | 240 | 171 | 308 |
+| One in 100 takes longer than, µs | 375 | 228 | 564 |
+| Searches a second, 8 connections | 5,245 | 6,308 | 21,437 |
+| The most memory held, MB | 31.2 | 34.3 | 35.4 |
 
-Compiling the server takes `ds` 11.9 s, and `cargo` 3.7 s once its dependencies are built.
+Compiling the server takes `ds` 11.1 s, and `cargo` 4.0 s once its dependencies are built.
 
 What's behind the gaps:
 
-- **A search by itself is 1.15 times as long.** Both spend most of it in `dot`, waiting for vectors to come from memory.
+- **A search by itself is 1.07 times as long.** Both spend most of it in `dot`, waiting for vectors to come from memory.
   The rest is the walk's own bookkeeping: `Walk` is taken apart and made again for each vector met, where Rust changes
   it where it is.
-- **A request adds 208 µs to that, and 103 in Rust.** With 8 connections, where the server never sleeps, it's about
-  105 and 64: HTTP, JSON, and writing scores as text, at about 1 µs each. The rest only shows when requests come
+- **A request adds 130 µs to that, and 68 in Rust.** With 8 connections, where the server never sleeps, it's about
+  81 and 56: HTTP, JSON, and writing scores as text, at about 1 µs each. The rest only shows when requests come
   one at a time. The server then sleeps between them, and starts each with less of what it needs in the processor's
   caches, of which we use more.
-- **With 4 threads Rust answers 4 times as many.** Our index can't be shared between threads
-  ([why](../../docs/design/vector-db.md#threads)).
-- **Memory:** each vector's text and what's made on its way are allocated in between the vectors that are kept.
+- **With 4 threads Rust answers 4 times as many.** Ours could share its index between threads now, but doesn't yet
+  ([sharing.md](../../docs/design/sharing.md#steps)).
 - **Compiling** is mostly LLVM going over the HTTP library.

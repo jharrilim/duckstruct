@@ -1823,7 +1823,12 @@ fn threads_race_nothing() {
       return Ok(program.expected.clone());
     }
     let exe = build_llvm(Compiler::new().with_thread_sanitizer(true), program, dir)?;
-    run(program, Command::new(exe).current_dir(dir), true)
+    let output = run(program, Command::new(exe).current_dir(dir), true)?;
+    // (How much memory it takes is the sanitizer's doing here.)
+    if program.source.contains("VmRSS") {
+      return Ok(program.expected.clone());
+    }
+    Ok(output)
   });
 }
 
