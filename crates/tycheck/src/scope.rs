@@ -253,10 +253,8 @@ impl FromCaller {
 #[derive(Debug)]
 struct Taken {
   watch: Rc<Watch>,
-  /// Names the body itself defines, and its parameters, each with whether that's all the
-  /// name means: where the definition goes by a hidden name, what the name written refers
-  /// to may still be the caller's to say.
-  own: NameMap<bool>,
+  /// The body's own frames, as they were (see [`Taken::own`]).
+  frames: Vec<Rc<Frame>>,
 }
 
 /// What code that uses a name refers to.
@@ -387,15 +385,17 @@ impl Frame {
     }
   }
 
-  /// Every name in [`Frame::captured`], with the function it is.
-  fn all_captured(&self) -> Vec<(&Rc<str>, &Rc<Later>)> {
-    let mut all: Vec<_> = self.captured.iter().collect();
-    if !self.captured_pending.is_empty() {
-      all.retain(|(name, _)| !self.captured_pending.contains_key(name) || self.gives(name));
-      let pending = self.captured_pending.iter();
-      all.extend(pending.filter(|(name, _)| !self.gives(name)));
-    }
-    all
+  /// Every name in [`Frame::captured`] that's `wanted`, with the function it is.
+  fn all_captured_if(
+    &self,
+    wanted: impl Fn(&Rc<str>, &Rc<Later>) -> bool,
+  ) -> Vec<(&Rc<str>, &Rc<Later>)> {
+    let here = |name: &Rc<str>| !self.captured_pending.contains_key(name) || self.gives(name);
+    let captured = self.captured.iter_if(|n, l| here(n) && wanted(n, l));
+    let pending = self
+      .captured_pending
+      .iter_if(|n, l| !self.gives(n) && wanted(n, l));
+    captured.chain(pending).collect()
   }
 
   fn gives(&self, name: &str) -> bool {
@@ -457,6 +457,8 @@ impl Frame {
       }
       flat.plain_def(name)
     };
+    // Which names are left alone is found out before the others are put in order: there can be
+    // hundreds, and few change. A flattened frame has a name in only one of `defs`, `args` and `captured`.
     let flat = self;
     // What isn't defined yet gives way to what is, in the same frame.
     let valued = |name: &&Rc<str>| frame.valuing.as_ref() != Some(*name);
@@ -466,35 +468,35 @@ impl Frame {
       let plain = later.hidden.as_ref().and_then(|_| outside(flat, name));
       flat.capture(name, later, plain, every);
     }
-    for (name, later) in frame.all_captured() {
+    let new = |name: &Rc<str>, later: &Rc<Later>| {
+      every || later.hidden.is_some() || !flat.is_captured(name, later)
+    };
+    for (name, later) in frame.all_captured_if(new) {
       let plain = later.hidden.as_ref().and_then(|_| {
         let here = frame.plain.get(name).copied();
         here.or_else(|| outside(flat, name))
       });
       flat.capture(name, later, plain, every);
     }
-    for (name, arg) in frame.args.iter() {
-      let same = flat.args.get(name) == Some(arg)
-        && !flat.defs.contains_key(name)
-        && !flat.captured.contains_key(name)
-        && !flat.lets.contains_key(name)
-        && flat.is_plain(name);
-      if same && !every {
-        continue;
-      }
+    let new = |name: &Rc<str>, arg: &TypedDatabaseIdx| {
+      let same =
+        flat.args.get(name) == Some(arg) && !flat.lets.contains_key(name) && flat.is_plain(name);
+      every || !same
+    };
+    let args: Vec<_> = frame.args.iter_if(new).collect();
+    for (name, arg) in args {
       flat.forget(name);
       flat.args.insert(Rc::clone(name), *arg);
     }
-    for (name, def) in frame.defs.iter() {
+    let new = |name: &Rc<str>, def: &TypedDatabaseIdx| {
       let same = flat.defs.get(name) == Some(def)
         && !frame.renamed.contains_key(name)
-        && !flat.args.contains_key(name)
-        && !flat.captured.contains_key(name)
         && (!flat.lets.contains_key(name) || frame.lets.contains_key(name))
         && flat.is_plain(name);
-      if same && !every {
-        continue;
-      }
+      every || !same
+    };
+    let defs: Vec<_> = frame.defs.iter_if(new).collect();
+    for (name, def) in defs {
       // What the name written still refers to, if this goes by a hidden one.
       let plain = frame.renamed.contains_key(name).then(|| {
         let here = frame.plain.get(name).or_else(|| frame.args.get(name));
@@ -506,9 +508,11 @@ impl Frame {
         flat.plain.insert(Rc::clone(name), plain);
       }
     }
+    let lets = frame.lets.iter_if(|n, _| !flat.lets.contains_key(n));
+    let lets: Vec<_> = lets.map(|(n, _)| n).collect();
     flat
       .lets
-      .extend(frame.lets.keys().map(|n| (Rc::clone(n), ())));
+      .extend(lets.into_iter().map(|n| (Rc::clone(n), ())));
     let hidden = frame.hidden.iter();
     flat
       .hidden
@@ -518,6 +522,15 @@ impl Frame {
       .renamed
       .extend(renamed.map(|(n, binding)| (Rc::clone(n), Rc::clone(binding))));
     settled.get()
+  }
+
+  /// Whether this flattened frame has `name` mean `later`, and nothing else.
+  fn is_captured(&self, name: &str, later: &Rc<Later>) -> bool {
+    let is_it = |l: &Rc<Later>| Rc::ptr_eq(l, later);
+    self.captured.get(name).is_some_and(is_it)
+      && !self.gives(name)
+      && !self.lets.contains_key(name)
+      && self.is_plain(name)
   }
 
   /// Has `name` mean a function without a definition yet in this flattened frame, given
@@ -530,15 +543,7 @@ impl Frame {
     plain: Option<TypedDatabaseIdx>,
     every: bool,
   ) {
-    let same = plain.is_none()
-      && self
-        .captured
-        .get(name)
-        .is_some_and(|l| Rc::ptr_eq(l, later))
-      && !self.gives(name)
-      && !self.lets.contains_key(name)
-      && self.is_plain(name);
-    if same && !every {
+    if plain.is_none() && !every && self.is_captured(name, later) {
       return;
     }
     self.forget(name);
@@ -894,7 +899,7 @@ impl Scope {
     }
     let around = &self.frames[watch.map_or(0, |watch| watch.base)..block];
     around.iter().any(|frame| match &frame.taken {
-      Some(taken) => taken.own.contains_key(name),
+      Some(taken) => taken.own(name).is_some(),
       None => frame.has(name),
     })
   }
@@ -1140,7 +1145,7 @@ impl Scope {
     flat.taken = self.watch.as_ref().map(|watch| {
       Rc::new(Taken {
         watch: Rc::clone(watch),
-        own: self.own_names(watch.base),
+        frames: self.frames.iter().skip(watch.base).cloned().collect(),
       })
     });
     Scope {
@@ -1216,37 +1221,6 @@ impl Scope {
     flat
   }
 
-  /// The names the frames from `base` on give themselves: those they define (or will), and
-  /// parameters (see [`Taken::own`]).
-  fn own_names(&self, base: usize) -> NameMap<bool> {
-    let mut own: NameMap<bool> = FxIndexMap::default();
-    for frame in self.frames.iter().skip(base) {
-      let captured = frame.all_captured().into_iter().map(|(name, _)| name);
-      let later = captured.chain(frame.pending.keys());
-      let later = later.chain(frame.own.iter().map(|own| &own.name));
-      for name in later.chain(frame.args.keys()).chain(frame.defs.keys()) {
-        // A closure's are those it had from the body it was made in.
-        let given = match &frame.taken {
-          Some(taken) => taken.own.get(name).copied(),
-          None => Some(true),
-        };
-        let hidden = |later: &Rc<Later>| later.hidden.is_some();
-        let goes_by_another = frame.renamed.contains_key(name)
-          || frame.captured(name).is_some_and(hidden)
-          || frame.pending.get(name).is_some_and(hidden);
-        let plain_is_outside = goes_by_another
-          && !frame.plain.contains_key(name)
-          && !frame.args.contains_key(name)
-          && own.get(name) != Some(&true);
-        match given {
-          Some(all) => own.insert(name.clone(), all && !plain_is_outside),
-          None => own.shift_remove(name),
-        };
-      }
-    }
-    own
-  }
-
   /// Tries to find a function parameter in the current scope based on its name.
   pub fn param(&self, name: &str) -> Option<TypedDatabaseIdx> {
     self
@@ -1274,9 +1248,39 @@ impl Scope {
 }
 
 impl Taken {
+  /// Whether `name` is something the body itself defines (or will), or a parameter of its own, and
+  /// if so, whether that's all the name means: where the definition goes by a hidden name,
+  /// what the name written refers to may still be the caller's to say.
+  fn own(&self, name: &str) -> Option<bool> {
+    let mut own = None;
+    for frame in &self.frames {
+      let captured = frame.captured(name);
+      let pending = frame.pending.get(name);
+      let is_own = frame.own.as_ref().is_some_and(|own| *own.name == *name);
+      if captured.is_none() && pending.is_none() && !is_own && !frame.gives(name) {
+        continue;
+      }
+      // A closure's are those it had from the body it was made in.
+      let given = match &frame.taken {
+        Some(taken) => taken.own(name),
+        None => Some(true),
+      };
+      let hidden = |later: &Rc<Later>| later.hidden.is_some();
+      let goes_by_another = frame.renamed.contains_key(name)
+        || captured.is_some_and(hidden)
+        || pending.is_some_and(hidden);
+      let plain_is_outside = goes_by_another
+        && !frame.plain.contains_key(name)
+        && !frame.args.contains_key(name)
+        && own != Some(true);
+      own = given.map(|all| all && !plain_is_outside);
+    }
+    own
+  }
+
   /// Notes that a captured `name` was looked up.
   fn note(&self, name: &str) {
-    if self.own.get(name) == Some(&true) {
+    if self.own(name) == Some(true) {
       return;
     }
     // The body it was made in may be done, though one around it isn't.
@@ -1610,7 +1614,11 @@ mod tests {
     assert!(flat.captured("later").is_some());
     assert!(flat.captured("given").is_none());
     assert!(flat.captured("valued").is_none());
-    let captured: Vec<_> = flat.all_captured().into_iter().map(|(n, _)| &**n).collect();
+    let captured: Vec<_> = flat
+      .all_captured_if(|_, _| true)
+      .into_iter()
+      .map(|(n, _)| &**n)
+      .collect();
     assert_eq!(captured, ["later"]);
     assert_eq!(closure.def("given"), Some(given));
 
