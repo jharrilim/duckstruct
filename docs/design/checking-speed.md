@@ -79,4 +79,52 @@ What was checked, against `ds` from before:
   which values it looked at.
 - **A `let` in a body with the name of something in its caller** goes by a hidden name, so what's found for one caller doesn't fit another:
   about 5,000.
-- **Flattening scopes** is still about a sixth of the instructions.
+
+# Scopes and memory
+
+Status: findings and a prototype, not built. Before is with the design above.
+
+Checking `vector-db` takes 4,334 million instructions. Flattening scopes (`Scope::flatten`) was 12.8% of them, and allocating and freeing memory about
+27%.
+
+## Flattening scopes
+
+A closure has a flattened copy of the scope it was made in. The tables share what they have, so copying one is cheap, but laying the caller's frames and
+the closure's over each other goes through every name both have, hundreds in a large program, nearly all of which mean the same already.
+
+1. **Sort only the names that change.** Each table was put in the order its names were given in, before finding out that nearly all could be left
+   alone. Now those are left out first (`Names::iter_if`).
+2. **Look up whose a name is when it's asked.** Each closure had a map of every name it can see, for whether it's from the body it was made in
+   (`own_names`). It's asked about a few of them, so it can keep the body's frames and look in those.
+3. **Leave out two lookups for each name.** In a flattened frame, a name is only in one of `defs`, `args` and `captured`.
+
+Together they take 6.5% off `vector-db`'s instructions, and 3.1% off `api-server`'s. Flattening is 6.5% after. A debug build still compares each scope with
+one flattened frame by frame.
+
+**Not worth it: flattening only when a function is called.** Of 4,190 scopes put off, 1,846 were flattened after all, and those are the ones that take long: 0.1%.
+
+## Another allocator
+
+`ds` uses the C library's. With mimalloc as the Rust code's (`#[global_allocator]` in `src/main.rs`, which only `ds` has), it takes 0.2 MB more on disk.
+It's MIT licensed, and built from C, as SQLite is. Compiled programs don't have it. Having it do LLVM's memory too (`override`) gained nothing more.
+
+## What they give
+
+Medians in turns, each with a cache of its own:
+
+| | Now | Scopes | Scopes and mimalloc |
+|---|--:|--:|--:|
+| `vector-db`, `ds check --json` | 351 ms | 346 ms | 281 ms |
+| `vector-db`, `--dev` | 685 ms | 682 ms | 578 ms |
+| `api-server`, `ds check --json` | 103 ms | 97 ms | 90 ms |
+| `api-server`, `--dev` | 375 ms | 382 ms | 338 ms |
+| `vector-db`, `ds check --json`, one processor | 746 ms | 700 ms | 565 ms |
+| `vector-db`, `--dev`, one processor | 1,067 ms | 993 ms | 882 ms |
+| `vector-db`, `ds check --json`, most memory | 173 MB | 161 MB | 206 MB |
+| `api-server`, `ds check --json`, most memory | 68 MB | 68 MB | 85 MB |
+
+Four processors unless it says so, 12 rounds (6 with one). The times move by 5% or more from run to run, so what the scopes give shows only with one processor
+and in the instructions.
+
+With both, the native code of 439 test programs is the same byte for byte, 504 files have the same diagnostics and JavaScript, and 520
+versions of `vector-db` with tokens changed at random the same diagnostics. The suites haven't run with mimalloc, and it's only been built on Linux.
