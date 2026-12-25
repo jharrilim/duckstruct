@@ -329,6 +329,7 @@ What's fixed, and with which step:
 | Such a function couldn't be given for an `f(T): T` either: "`T` can't be both `Index` and `{ places: _ }`" | Refused | HTTP on threads |
 | No way to write a struct with some fields changed. `index.ds` wrote every field of its `Index` out three times, and `graph.ds` its `Walk` four. Now it's `Index { ...index, places }` ([struct-update.md](struct-update.md)) | Missing | After |
 | `for x in xs { x.push(1) }` copied each `x`, even when nothing else held `xs`. Now each is taken out of it ([taken-elements.md](taken-elements.md)), and the graph's layers are changed by such a loop | Slow | After |
+| Writing an `f32` as text took about 1 µs, as it tried more and more digits until the number came back the same. Now it takes about 0.05 ([number-text.md](number-text.md)) | Slow | After |
 
 What's left:
 
@@ -338,7 +339,6 @@ What's left:
 | `random` can't be given a seed. What suited the example isn't a generator, which would be one more thing to hand on, but the `at`th number of a seed: `bits(seed, at)`, in 10 lines | Missing | To be decided |
 | Vectors are wherever they were allocated, among what else each request made. A search through them takes about twice as long as through ones made together: 12.5 ms for 50,000 of 128 numbers, where the prototype took 13 for 100,000 | Slow | To be decided |
 | A request that comes alone waits longer than the server works on it, as its caches are cold by then and it uses more of them than Rust's does | Slow | To be decided |
-| Writing an `f32` as text takes about 1 µs, as it tries more and more digits until the number comes back the same | Slow | To be decided |
 | Compiling takes twice as long as Rust's with its dependencies built, mostly LLVM's work on the program and the libraries it uses. It took three times as long | Slow | Built, in [optimized-builds.md](optimized-builds.md): `--incremental` takes about 2 s after an edit |
 
 Smaller ones, met and written around: there are no literals like `1e30`; a parameter can't be a pattern

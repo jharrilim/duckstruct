@@ -42,7 +42,8 @@ LLVM printed some doubles with 17 digits where JavaScript writes 16: those whose
 has 17 digits ending in 5, where `%.16g`'s tie to even gives the 16-digit neighbour that
 doesn't read back (2^-24, the smallest `f16`, is `5.9604644775390625e-8`; JavaScript writes
 `5.960464477539063e-8`). The printer now formats the number again, rounding toward the other
-neighbour (`printf` follows `fesetround`), before trying more digits.
+neighbour (`printf` follows `fesetround`), before trying more digits. (Later the digits were found
+without trying: see [number-text.md](number-text.md).)
 
 ## Later
 

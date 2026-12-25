@@ -73,7 +73,7 @@ instructions, by taking away what stops it. In order of preference:
 1. Say something the checker or a range already proves, so that a check or a count isn't emitted.
 2. Change the shape in MIR (`crates/codegen/src/llvm/mir/`), where loops, checks and arrays are still
    recognizable.
-3. Change what's emitted for one operation (`mir/emit.rs`), or a C runtime (`sort.c`, `map.c`).
+3. Change what's emitted for one operation (`mir/emit.rs`), or a C runtime (`sort.c`, `map.c`, `number.c`).
    An enum's is in `unions.rs` and `debug/variables.rs` (`enum-layout.md`). A map's layout is known in `map.c`, `map_paths.rs`, `debug/variables.rs` and `debug/printers/core.py`.
 
 What's there already, so look here first:
