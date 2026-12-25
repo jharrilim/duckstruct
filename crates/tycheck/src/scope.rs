@@ -371,6 +371,13 @@ impl Frame {
     self.renamed.remove(name);
   }
 
+  /// Whether `name`, which is in one of `defs`, `args` and `captured`, means that and nothing else.
+  fn is_plain(&self, name: &str) -> bool {
+    !self.captured_pending.contains_key(name)
+      && !self.plain.contains_key(name)
+      && !self.renamed.contains_key(name)
+  }
+
   /// The function without a definition yet that `name` is, for a closure's captured names
   /// (see [`Scope::flatten`]).
   fn captured(&self, name: &str) -> Option<&Rc<Later>> {
@@ -403,32 +410,45 @@ impl Frame {
       || self.own.as_ref().is_some_and(|own| *own.name == *name)
   }
 
-  /// That `other`, the same scope flattened frame by frame, has the same names in the same
-  /// order, for the same things.
+  /// That `other`, the same scope flattened frame by frame, has the same names for the same things,
+  /// and in the same order, if they're to be `ordered`.
   #[cfg(debug_assertions)]
-  fn assert_same_names(&self, other: &Frame) {
-    fn same<T: Clone>(ours: &Names<T>, theirs: &Names<T>, eq: impl Fn(&T, &T) -> bool) -> bool {
-      let mut theirs = theirs.iter();
-      let all = ours.iter().all(|(name, value)| {
-        let their = theirs.next();
-        their.is_some_and(|(n, v)| n == name && eq(value, v))
-      });
-      all && theirs.next().is_none()
+  fn assert_same_names(&self, other: &Frame, ordered: bool) {
+    let same_all = |ours: Vec<&Rc<str>>, theirs: Vec<&Rc<str>>| {
+      ours.len() == theirs.len() && (!ordered || ours == theirs)
+    };
+    fn same<T: Clone>(
+      ours: &Names<T>,
+      theirs: &Names<T>,
+      eq: impl Fn(&T, &T) -> bool,
+      same_all: impl Fn(Vec<&Rc<str>>, Vec<&Rc<str>>) -> bool,
+    ) -> bool {
+      same_all(ours.keys().collect(), theirs.keys().collect())
+        && ours
+          .iter()
+          .all(|(name, value)| theirs.get(name).is_some_and(|v| eq(value, v)))
     }
-    let is_same = same(&self.defs, &other.defs, PartialEq::eq)
-      && same(&self.args, &other.args, PartialEq::eq)
-      && same(&self.captured, &other.captured, Rc::ptr_eq)
-      && same(&self.captured_pending, &other.captured_pending, Rc::ptr_eq)
-      && same(&self.renamed, &other.renamed, PartialEq::eq)
-      && same(&self.hidden, &other.hidden, PartialEq::eq)
-      && same(&self.plain, &other.plain, PartialEq::eq)
-      && same(&self.lets, &other.lets, |_, _| true);
+    let is_same = same(&self.defs, &other.defs, PartialEq::eq, same_all)
+      && same(&self.args, &other.args, PartialEq::eq, same_all)
+      && same(&self.captured, &other.captured, Rc::ptr_eq, same_all)
+      && same(
+        &self.captured_pending,
+        &other.captured_pending,
+        Rc::ptr_eq,
+        same_all,
+      )
+      && same(&self.renamed, &other.renamed, PartialEq::eq, same_all)
+      && same(&self.hidden, &other.hidden, PartialEq::eq, same_all)
+      && same(&self.plain, &other.plain, PartialEq::eq, same_all)
+      && same(&self.lets, &other.lets, |_, _| true, same_all);
     assert!(is_same, "{self:?}\nisn't\n{other:?}");
   }
 
-  /// Flattens `frame`, the next one in, over this flattened one. Whether that's what it would
+  /// Flattens `frame`, the next one in, over this flattened one. A name that means the same in both
+  /// already, as most do where a closure is called in the scope it was made in, is left alone, and keeps
+  /// its place in the order: unless `every` one is to be laid over, to check that. Whether that's what it would
   /// be later too: what a name refers to can wait for a function to be defined.
-  fn lay_over(&mut self, frame: &Frame) -> bool {
+  fn lay_over(&mut self, frame: &Frame, every: bool) -> bool {
     let settled = Cell::new(true);
     let outside = |flat: &Frame, name: &str| {
       let unhidden = |later: &Rc<Later>| later.hidden.is_none();
@@ -444,20 +464,37 @@ impl Frame {
     let own = frame.own.iter().map(|own| (&own.name, own));
     for (name, later) in pending.chain(own).filter(|(name, _)| !frame.gives(name)) {
       let plain = later.hidden.as_ref().and_then(|_| outside(flat, name));
-      flat.capture(name, later, plain);
+      flat.capture(name, later, plain, every);
     }
     for (name, later) in frame.all_captured() {
       let plain = later.hidden.as_ref().and_then(|_| {
         let here = frame.plain.get(name).copied();
         here.or_else(|| outside(flat, name))
       });
-      flat.capture(name, later, plain);
+      flat.capture(name, later, plain, every);
     }
     for (name, arg) in frame.args.iter() {
+      let same = flat.args.get(name) == Some(arg)
+        && !flat.defs.contains_key(name)
+        && !flat.captured.contains_key(name)
+        && !flat.lets.contains_key(name)
+        && flat.is_plain(name);
+      if same && !every {
+        continue;
+      }
       flat.forget(name);
       flat.args.insert(Rc::clone(name), *arg);
     }
     for (name, def) in frame.defs.iter() {
+      let same = flat.defs.get(name) == Some(def)
+        && !frame.renamed.contains_key(name)
+        && !flat.args.contains_key(name)
+        && !flat.captured.contains_key(name)
+        && (!flat.lets.contains_key(name) || frame.lets.contains_key(name))
+        && flat.is_plain(name);
+      if same && !every {
+        continue;
+      }
       // What the name written still refers to, if this goes by a hidden one.
       let plain = frame.renamed.contains_key(name).then(|| {
         let here = frame.plain.get(name).or_else(|| frame.args.get(name));
@@ -484,8 +521,26 @@ impl Frame {
   }
 
   /// Has `name` mean a function without a definition yet in this flattened frame, given
-  /// what the name written still refers to where that goes by a hidden one.
-  fn capture(&mut self, name: &Rc<str>, later: &Rc<Later>, plain: Option<TypedDatabaseIdx>) {
+  /// what the name written still refers to where that goes by a hidden one. (For `every`, see
+  /// [`Frame::lay_over`].)
+  fn capture(
+    &mut self,
+    name: &Rc<str>,
+    later: &Rc<Later>,
+    plain: Option<TypedDatabaseIdx>,
+    every: bool,
+  ) {
+    let same = plain.is_none()
+      && self
+        .captured
+        .get(name)
+        .is_some_and(|l| Rc::ptr_eq(l, later))
+      && !self.gives(name)
+      && !self.lets.contains_key(name)
+      && self.is_plain(name);
+    if same && !every {
+      return;
+    }
     self.forget(name);
     if let Some(plain) = plain {
       self.plain.insert(Rc::clone(name), plain);
@@ -1072,15 +1127,15 @@ impl Scope {
       None => (self.flat_outermost(), 1),
     };
     for frame in &self.frames[from..] {
-      flat.lay_over(frame);
+      flat.lay_over(frame, false);
     }
     #[cfg(debug_assertions)]
-    {
+    for every in [false, true] {
       let mut whole = self.flat_outermost();
       for frame in &self.frames[1..] {
-        whole.lay_over(frame);
+        whole.lay_over(frame, every);
       }
-      flat.assert_same_names(&whole);
+      flat.assert_same_names(&whole, !every);
     }
     flat.taken = self.watch.as_ref().map(|watch| {
       Rc::new(Taken {
@@ -1109,7 +1164,7 @@ impl Scope {
       };
       let mut settled = true;
       for frame in &self.frames[from..below.frames] {
-        settled &= flat.lay_over(frame);
+        settled &= flat.lay_over(frame, false);
       }
       settled.then_some(flat)
     });
@@ -1364,6 +1419,38 @@ mod tests {
       assert_eq!(scope.def("let_in_arg"), Some(inner));
       assert!(scope.is_let("let_in_arg"));
     }
+  }
+
+  /// A name that means the same further in keeps its place among the others. One that's the same
+  /// definition, but no longer a `let` or now a parameter, is what it is further in.
+  #[test]
+  pub fn test_flattened_scope_leaves_alone_what_means_the_same() {
+    let mut ty_db = mock_ty_db();
+    let (one, two) = (ty_db.mock_ty(), ty_db.mock_ty());
+    let mut scope = Scope::default();
+    for name in ["same", "narrowed", "passed"] {
+      scope.define_let(name.to_string(), one);
+    }
+    scope.define("last".to_string(), two);
+    scope.push_frame();
+    scope.define_let("same".to_string(), one);
+    scope.define("narrowed".to_string(), one);
+    scope.define_args(&index_map!("passed".to_string() => one));
+
+    let flattened = scope.flatten();
+    assert!(flattened.is_let("same"));
+    assert!(!flattened.is_let("narrowed"));
+    assert!(matches!(
+      flattened.reference("passed"),
+      Reference::Argument(_)
+    ));
+    let names: Vec<&str> = flattened
+      .current_frame()
+      .defs
+      .keys()
+      .map(|n| &**n)
+      .collect();
+    assert_eq!(names, ["same", "last", "narrowed"]);
   }
 
   /// A `let` under a hidden name leaves the name written to what's around it, flattened

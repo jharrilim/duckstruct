@@ -109,10 +109,11 @@ pub(crate) fn c_compiler() -> Option<&'static CCompiler> {
   found.as_ref()
 }
 
-/// The option that has `compiler` link with LLD, where that's there to use: it links a
+/// The options that have `compiler` link with LLD, where that's there to use: it links a
 /// program's many objects (one for each function of an unoptimized build, see
 /// `docs/design/function-cache.md`) in less time than the linker `compiler` uses otherwise.
-fn quicker_linker(compiler: &CCompiler) -> Option<&'static str> {
+/// With one thread: starting more takes it longer than they save, for programs as small as these.
+fn quicker_linker(compiler: &CCompiler) -> Option<[&'static str; 2]> {
   static THERE: OnceLock<bool> = OnceLock::new();
   if !cfg!(target_os = "linux") || compiler.name != "clang" {
     return None;
@@ -121,7 +122,7 @@ fn quicker_linker(compiler: &CCompiler) -> Option<&'static str> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path).any(|dir| dir.join("ld.lld").is_file())
   });
-  there.then_some("-fuse-ld=lld")
+  there.then_some(["-fuse-ld=lld", "-Wl,--threads=1"])
 }
 
 /// A C runtime of the standard library, compiled on its own and linked with the program.
@@ -395,7 +396,7 @@ pub(crate) fn link_executable(
   // With the quicker linker first, saying nothing of how that goes: what it can't link
   // (or an LLD the compiler can't use) is left to the usual one, which says what's wrong.
   if let Some(quicker) = quicker_linker(compiler) {
-    let linked = link().arg(quicker).output();
+    let linked = link().args(quicker).output();
     if linked.is_ok_and(|output| output.status.success()) {
       return Ok(foreign_link.read);
     }

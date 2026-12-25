@@ -1584,20 +1584,6 @@ print(other({ id: 2, tag: "b" }))
   }
 }
 
-/// `source` compiled without optimizing, its functions through the cache `cache`: the
-/// objects of its functions.
-fn function_objects(source: &str, cache: &std::path::Path) -> Vec<std::path::PathBuf> {
-  let dir = tempfile::tempdir().expect("temp dir");
-  let needs = with_prelude_generator(source, |g| {
-    g.with_opt_level(crate::OptLevel::None)
-      .with_function_cache(Some(cache.to_path_buf()))
-      .compile_to_files(&dir.path().join("prog.ll"), &dir.path().join("prog.o"))
-      .expect("compile")
-  });
-  assert!(dir.path().join("prog.o").is_file());
-  needs.objects
-}
-
 #[test]
 fn llvm_functions_are_compiled_once() {
   let program = |factor: u32| {
@@ -1608,47 +1594,43 @@ fn llvm_functions_are_compiled_once() {
     )
   };
   let cache = tempfile::tempdir().expect("temp dir");
-  let first = function_objects(&program(2), cache.path());
+  let function_objects =
+    |source: &str| unit_objects(source, cache.path(), crate::OptLevel::None, None);
+  let first = function_objects(&program(2));
   assert!(first.len() > 2, "{:?}", first);
-  let written = |paths: &[std::path::PathBuf]| -> Vec<std::time::SystemTime> {
-    paths
-      .iter()
-      .map(|p| {
-        p.metadata()
-          .expect("an object")
-          .modified()
-          .expect("its time")
-      })
-      .collect()
-  };
-  let times = written(&first);
-  // The same program again: every function from the cache, none written again.
-  let again = function_objects(&program(2), cache.path());
-  assert_eq!(again, first);
-  assert_eq!(written(&again), times);
+  // The same program again: every function from the cache, none made again. (Were one to be, it wouldn't
+  // be what's put there.)
+  std::fs::write(&first[0], "kept").expect("write");
+  assert_eq!(function_objects(&program(2)), first);
+  assert_eq!(std::fs::read(&first[0]).expect("an object"), b"kept");
   // With one function changed, the others are still from the cache.
-  let changed = function_objects(&program(3), cache.path());
+  let changed = function_objects(&program(3));
   assert_eq!(changed.len(), first.len());
   let new: Vec<_> = changed.iter().filter(|p| !first.contains(p)).collect();
   assert_eq!(new.len(), 1, "{:?}", new);
+  // Optimized ones are others.
+  let optimized = unit_objects(&program(2), cache.path(), crate::OptLevel::Full, Some(0));
+  assert!(optimized.iter().all(|p| !first.contains(p)));
 }
 
-/// The objects of `source` optimized in units kept in `cache`, without the last, or none if it's made whole:
-/// with fewer than `least` instructions.
+/// The objects of `source` made in units kept in `cache`, without the last, or none if it's made whole:
+/// optimized, with fewer than `least` instructions.
 fn unit_objects(
   source: &str,
   cache: &std::path::Path,
+  level: crate::OptLevel,
   least: Option<usize>,
 ) -> Vec<std::path::PathBuf> {
   let dir = tempfile::tempdir().expect("temp dir");
   let needs = with_prelude_generator(source, |g| {
-    g.with_units(Some(crate::llvm::Units {
-      cache: cache.to_path_buf(),
-      libraries: Default::default(),
-      least,
-    }))
-    .compile_to_files(&dir.path().join("prog.ll"), &dir.path().join("prog.o"))
-    .expect("compile")
+    g.with_opt_level(level)
+      .with_units(Some(crate::llvm::Units {
+        cache: cache.to_path_buf(),
+        libraries: Default::default(),
+        least,
+      }))
+      .compile_to_files(&dir.path().join("prog.ll"), &dir.path().join("prog.o"))
+      .expect("compile")
   });
   assert!(dir.path().join("prog.o").is_file());
   assert!(needs.own_objects.is_empty(), "they stay in the cache");
@@ -1664,15 +1646,17 @@ fn llvm_units_are_made_once() {
     )
   };
   let cache = tempfile::tempdir().expect("temp dir");
-  let first = unit_objects(&program("!"), cache.path(), Some(0));
+  let unit_objects =
+    |source: &str, least| unit_objects(source, cache.path(), crate::OptLevel::Full, least);
+  let first = unit_objects(&program("!"), Some(0));
   assert!(first.len() > 2, "{:?}", first);
-  assert_eq!(unit_objects(&program("!"), cache.path(), Some(0)), first);
+  assert_eq!(unit_objects(&program("!"), Some(0)), first);
   // The program's own code is one of them.
-  let edited = unit_objects(&program("?"), cache.path(), Some(0));
+  let edited = unit_objects(&program("?"), Some(0));
   let new = edited.iter().filter(|p| !first.contains(p)).count();
   assert_eq!((edited.len(), new), (first.len(), 1));
   // A small program is optimized whole.
-  assert!(unit_objects(&program("!"), cache.path(), None).is_empty());
+  assert!(unit_objects(&program("!"), None).is_empty());
 }
 
 /// The object files of `source` optimized, made in parts of `size` instructions: those to link first,

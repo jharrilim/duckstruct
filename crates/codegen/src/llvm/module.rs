@@ -222,18 +222,25 @@ fn ready(module: &Module, level: OptLevel) -> Result<TargetMachine, String> {
 
 /// `ready`, and without what the program never uses: how a module is cut into units (see `units`),
 /// each then optimized by itself.
-pub(crate) fn without_unused(module: &Module) -> Result<(), String> {
-  let machine = ready(module, OptLevel::Full)?;
+pub(crate) fn without_unused(module: &Module, level: OptLevel) -> Result<(), String> {
+  let machine = ready(module, level)?;
   module
     .run_passes("globaldce", &machine, PassBuilderOptions::create())
     .map_err(|e| format!("LLVM optimization failed: {}", e.to_string_lossy()))
 }
 
+/// LLVM's standard passes at `level`. At `OptLevel::None` they optimize nothing but still lower
+/// coroutines (async functions), which LLVM's coroutine passes must do at every level.
+pub(crate) fn pipeline(level: OptLevel) -> &'static str {
+  match level {
+    OptLevel::None => "default<O0>",
+    OptLevel::Full => "default<O2>",
+  }
+}
+
 /// Check `module` with LLVM's verifier, then run LLVM's standard optimization pipeline
 /// (`default<O2>`: inlining, constant propagation, dead code removal, ...) over it, once
-/// what the program never uses is dropped. At `OptLevel::None` the pipeline is
-/// `default<O0>`, which optimizes nothing but still lowers coroutines (async functions),
-/// which LLVM's coroutine passes must do at every level. The
+/// what the program never uses is dropped (at `OptLevel::Full`: see `pipeline`). The
 /// `OptimizationLevel` of the target machine only affects machine-code generation, so
 /// without this the generated IR would be compiled as is.
 ///
@@ -246,11 +253,7 @@ pub(crate) fn optimize(
 ) -> Result<(), String> {
   let machine = ready(module, level)?;
   // What's never used goes first, so that no time goes into optimizing it.
-  let mut passes = match level {
-    OptLevel::None => "globaldce,default<O0>",
-    OptLevel::Full => "globaldce,default<O2>",
-  }
-  .to_string();
+  let mut passes = format!("globaldce,{}", pipeline(level));
   if let Some((pass, attribute)) = sanitizer {
     let kind = Attribute::get_named_enum_kind_id(attribute);
     let attribute = module.get_context().create_enum_attribute(kind, 0);

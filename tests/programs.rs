@@ -2054,7 +2054,7 @@ fn programs_llvm_dev() {
   });
   // (A build with debug info compiles everything every time, with no cache.)
   if std::env::var_os("DS_PROGRAMS_DEBUG").is_none() {
-    let kept = fs::read_dir(cache.path().join("functions")).map_or(0, |d| d.count());
+    let kept = fs::read_dir(cache.path().join("units")).map_or(0, |d| d.count());
     assert!(kept > 0, "no function was kept in the cache");
   }
 }

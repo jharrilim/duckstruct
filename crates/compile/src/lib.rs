@@ -1043,28 +1043,34 @@ impl Compiler {
             .iter()
             .filter(|m| m.file.uri.is_some())
             .all(|m| libraries::named(&m.syntax).is_empty());
+        let opt_level = opt_level.unwrap_or_default();
         let mut generator = LlvmGenerator::new(&tycheck);
         if in_parts {
           generator = generator.with_parts(self.part_size);
-          let cache = self.build_cache.as_ref().filter(|_| self.incremental);
-          generator = generator.with_units(cache.map(|cache| {
-            codegen::llvm::Units {
-              cache: cache.join("units"),
-              libraries: deps
-                .iter()
-                .filter(|m| m.file.uri.is_none())
-                .map(|m| m.name.clone())
-                .collect(),
-              least: self.incremental_from,
-            }
-          }));
         }
+        // In units that are kept, where it's asked for, and always for a program that isn't optimized.
+        let in_units = match opt_level {
+          codegen::OptLevel::Full => in_parts && self.incremental,
+          codegen::OptLevel::None => output.executable.is_some(),
+        };
+        let cache = self.build_cache.as_ref().filter(|_| in_units);
+        generator = generator.with_units(cache.map(|cache| {
+          codegen::llvm::Units {
+            cache: cache.join("units"),
+            libraries: deps
+              .iter()
+              .filter(|m| m.file.uri.is_none())
+              .map(|m| m.name.clone())
+              .collect(),
+            least: self.incremental_from,
+          }
+        }));
         let generator = generator
           .with_external_functions(llvm_externals(global_external_fns, &deps))
           .with_memory_report(self.memory_report)
           .with_thread_sanitizer(self.thread_sanitizer)
           .with_wide_loops(self.wide_loops)
-          .with_opt_level(opt_level.unwrap_or_default())
+          .with_opt_level(opt_level)
           // The standard library's sources, and the prelude, beside the build: in
           // `index-sources` beside `index.ll`.
           .with_debug_variables(debug == manifest::DebugInfo::Full)
@@ -1075,16 +1081,7 @@ impl Compiler {
               .to_string_lossy();
             output_path.with_file_name(format!("{stem}-sources"))
           }))
-          .with_library(output.library.is_some())
-          // Only a program that's linked here can be in several objects.
-          .with_function_cache(
-            output
-              .executable
-              .as_ref()
-              .filter(|_| output.library.is_none())
-              .and(self.build_cache.as_ref())
-              .map(|cache| cache.join("functions")),
-          );
+          .with_library(output.library.is_some());
         let obj_path = output_path.with_extension("o");
         let needs = generator.compile_to_files(&output_path, &obj_path)?;
         // C's names for what it calls: the exports, and each exported type's `_free`.
