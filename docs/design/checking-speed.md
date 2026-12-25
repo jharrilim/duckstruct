@@ -1,0 +1,82 @@
+# Quicker type checking
+
+Status: built. Numbers are for `vector-db` and `api-server` (`examples/`), on 4 processors unless
+it says otherwise.
+
+## Where the time goes
+
+Checking is half of a dev build of `vector-db`. A call is checked by checking the body of its function again with what it's given
+(`check_called_body`), and the calls in that the same way. What a check found is kept, and stands for a later call if everything
+it can depend on is the same (`inference/repeats.rs`). Of the 246 ms that checking the program itself took with one processor, about 205
+went to bodies checked for calls:
+
+| Why the body was checked | Bodies | Typed expressions made | Time |
+|---|--:|--:|--:|
+| The first call of the function | 800 | 19,064 | 36 ms |
+| Called with new types | 97 | 2,409 | 4 ms |
+| **The same types, but another value or expression** | 1,365 | 29,631 | 63 ms |
+| **The same key, but what was kept didn't fit** | 318 | 30,225 | 66 ms |
+| **The same key, but nothing was kept** | 131 | 4,934 | 27 ms |
+| Versions for number types | 193 | 5,338 | 10 ms |
+
+(3,329 more were answered by what was kept.) So three quarters of the work is checking again what was checked before.
+
+## Design
+
+1. **Keep a check that didn't unroll a loop.** A statement works out loops over known elements one by one until it has checked 4,096 bodies
+   (`MAX_UNROLLED_BODIES`). After that nothing with such a loop was kept, so the bodies around it were checked at each call: 234 of the 318
+   above. But the count only goes up within a statement. A check that refused a loop notes how far past its start that was, and stands
+   for any call from which it would be refused too.
+2. **A parameter stands for itself where its type says it all.** A parameter is bound to the caller's *expression*, so two calls that give
+   an `i32` can differ. If a parameter is annotated, its type is plain data (`is_plain`), and the argument's is exactly that, with no value known and
+   nothing more it may hold (`held.rs`), the body is checked with the parameter itself, as it is now for an argument whose type isn't known.
+   All those calls then share one check.
+3. **Only what's from outside a body keeps it from being kept.** Calling a method the checker finds by following a variable's name counted as
+   something that can't be repeated, even for a variable the body made. It only needs to for one that was there before.
+4. **Report calling what can't be called where it's written.** `f g(x: i32) = x(1)` is an error only once something calls `g`, as it's the caller's
+   expression that's looked at. With 2 it would be missed there too, so the parameter's own type says it, in the definition's check.
+
+It's in `repeats.rs`, `methods.rs` and `inference.rs`.
+
+## What it gives
+
+In turns with `ds` from before, the middle of 10. A build is one after a comment changed:
+
+| | Before | After |
+|---|--:|--:|
+| `vector-db`, `ds check --json` | 330 ms | 248 ms |
+| `vector-db`, `--dev` | 699 ms | 578 ms |
+| `vector-db`, `--incremental` | 709 ms | 627 ms |
+| `api-server`, `ds check --json` | 106 ms | 96 ms |
+| `api-server`, `--dev` | 342 ms | 334 ms |
+| `api-server`, `--incremental` | 375 ms | 374 ms |
+| `vector-db`, `ds check --json`, one processor (the middle of 6) | 869 ms | 700 ms |
+
+Checking `vector-db`'s own program makes 71,000 typed expressions, from 115,000. A program gains more the more its functions call each other, with
+annotated parameters.
+
+What was checked, against `ds` from before:
+
+- 437 programs of `tests/programs`, `vector-db` and `api-server` come to the same LLVM IR, byte for byte, and the same messages. (2 more
+  programs don't build in that way with either.)
+- 500 files have the same diagnostics, and the same JavaScript.
+- Of 520 versions of `vector-db` with tokens changed at random, 519 have the same diagnostics. The other calls a `u64` parameter, which is now reported
+  in the module that does so (4), rather than in the first that uses it.
+
+## Not worth it
+
+- **Checking callees first.** A function that calls one defined further down is checked with a look ahead (`call_ahead`), which is 31% of the
+  instructions, counting what's under it. In the prototype, checking the functions between two other statements in the order they call each other took
+  `vector-db` from 145 ms to about 130. But it changed the JavaScript or the diagnostics of 200 of the 495 files, and
+  the diagnostics of 4 of 260 with mistakes, as more is known of what's called.
+- **Keeping checks that look ahead** until the function is defined. With 1 to 3 it changed nothing: 70,768 typed expressions, from 70,953.
+
+## Left to look into
+
+- **Number versions** (`number_version`) are only read by the JavaScript backend, though they also find functions that call themselves with a new
+  type each time, and some results. A native build could do without most. About 5,300 typed expressions.
+- **A known value that the body doesn't use** still has it checked again: about 5,000 typed expressions. A check could note
+  which values it looked at.
+- **A `let` in a body with the name of something in its caller** goes by a hidden name, so what's found for one caller doesn't fit another:
+  about 5,000.
+- **Flattening scopes** is still about a sixth of the instructions.

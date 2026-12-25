@@ -2659,6 +2659,27 @@ impl TyCheck {
         }
         call
       }
+      // One declared to be plain data can't be a function, whatever it's given. (Said here, as
+      // a call that gives one like it is checked with the parameter itself.)
+      TypedExpr::FunctionParameter { name, ty }
+        if self.annotated_params.contains(lhs)
+          && repeats::is_plain(&ty, true)
+          && !matches!(ty, Ty::Trait(_)) =>
+      {
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::not_callable",
+            format!("`{}` is not a function", name),
+            ast.span(),
+          )
+          .with_primary_label(format!(
+            "`{}` is {}",
+            name,
+            crate::english::a(ty.written())
+          )),
+        );
+        self.ty_db.alloc(TypedExpr::Error)
+      }
       // Calling a function value the checker can't see into (an unannotated parameter):
       // keep the call, with a result that isn't known yet.
       TypedExpr::FunctionParameter { name: _, ty: _ } => self.opaque_call(lhs, args),
@@ -3028,7 +3049,12 @@ impl TyCheck {
         let bindings: FxIndexMap<String, TypedDatabaseIdx> = params
           .iter()
           .zip(args.iter().cloned())
-          .map(|((name, param), arg)| {
+          .enumerate()
+          .map(|(at, ((name, param), arg))| {
+            // Its type says it all, so the body is the same for all such calls.
+            if self.is_only_its_type(scope, *param, arg, given.iter().any(|(i, _)| *i == at)) {
+              return (name.clone(), *param);
+            }
             let unknown = match &*self.ty_db.expr(&arg).ty_ref() {
               Ty::Generic => true,
               Ty::Array(ArrayTy::Of(elem)) => matches!(**elem, Ty::Generic),
