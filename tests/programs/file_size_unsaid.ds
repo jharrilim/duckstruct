@@ -1,4 +1,5 @@
 // skip-js: `file` needs a native build
+// memory-varies: it reads what the system says of it, which is of any length
 // Files that don't say how long they are: `/proc`'s say 0, and a pipe has nothing to say. (Linux.) And one that's a
 // folder, which can't be read at all.
 use file::{ read }

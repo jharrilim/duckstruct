@@ -1,8 +1,7 @@
 //! Channels, `Channel<T>` (see docs/design/channels.md). They're kept by a C runtime,
 //! `channel.c`, which a program that makes one is linked with: it moves values in and out
 //! without knowing what they are. For what each kind of channel carries, the program gives
-//! it a `Types`, generated here: the size of one, and how to drop and copy one (the copy for
-//! a channel threads share, see `threads.rs`).
+//! it a `Types`, generated here: the size of one, and how to drop one.
 
 use inkwell::builder::Builder;
 use inkwell::module::Linkage;
@@ -21,7 +20,7 @@ use super::Kind;
 pub const RUNTIME_C: &str = include_str!("channel.c");
 
 /// Its functions: a program that uses one needs it.
-pub(crate) const FUNCTIONS: [&str; 11] = [
+pub(crate) const FUNCTIONS: [&str; 10] = [
   "ds_chan_new",
   "ds_chan_length",
   "ds_chan_closed",
@@ -31,7 +30,6 @@ pub(crate) const FUNCTIONS: [&str; 11] = [
   "ds_chan_close",
   "ds_chan_wait",
   "ds_chan_clear",
-  "ds_chan_share",
   "ds_chan_block",
 ];
 
@@ -205,55 +203,14 @@ impl<'ctx> Rc<'_, 'ctx> {
       Some(f) => f.as_global_value().as_pointer_value(),
       None => ptr_t.const_null(),
     };
-    // Made before what it points to, which can need it (a channel carrying channels).
-    let ty = self
-      .context
-      .struct_type(&[size.get_type().into(), ptr_t.into(), ptr_t.into()], false);
-    let global = self.module.add_global(ty, None, &name);
-    let copy = match self.copied_at(kind)? {
-      Some(f) => f.as_global_value().as_pointer_value(),
-      None => ptr_t.const_null(),
-    };
     let types = self
       .context
-      .const_struct(&[size.into(), drop.into(), copy.into()], false);
+      .const_struct(&[size.into(), drop.into()], false);
+    let global = self.module.add_global(types.get_type(), None, &name);
     global.set_initializer(&types);
     global.set_constant(true);
     global.set_linkage(Linkage::Private);
     Ok(global.as_pointer_value())
-  }
-
-  /// `void f(void *at)`, which replaces the value of `kind` at `at` with a copy sharing
-  /// nothing counted with anything else, and drops it: for a value sent on a channel threads
-  /// share. `None` if it isn't counted, or can't be copied (and so can't be on a thread).
-  fn copied_at(&self, kind: Kind) -> Result<Option<FunctionValue<'ctx>>, String> {
-    if super::threads::uncopyable(self.generator, kind).is_some() {
-      return Ok(None);
-    }
-    let Some(copy) = self.copy(kind)? else {
-      return Ok(None);
-    };
-    let name = format!("ds_chan_copy_{}", self.generator.code(kind));
-    if let Some(f) = self.module.get_function(&name) {
-      return Ok(Some(f));
-    }
-    let ptr_t = self.context.ptr_type(AddressSpace::default());
-    let ty = self.context.void_type().fn_type(&[ptr_t.into()], false);
-    let f = self.module.add_function(&name, ty, Some(Linkage::Private));
-    let b = self.context.create_builder();
-    b.position_at_end(self.context.append_basic_block(f, "entry"));
-    let at = f.get_nth_param(0).expect("an address").into_pointer_value();
-    let v = e(b.build_load(self.generator.kind_type(kind, self.context), at, "v"))?;
-    let copied = match e(b.build_call(copy, &[v.into()], "copied"))?.try_as_basic_value() {
-      ValueKind::Basic(c) => c,
-      _ => return Err("LLVM backend: a copy that gives nothing".to_string()),
-    };
-    e(b.build_store(at, copied))?;
-    if let Some(drop) = self.drop(kind)? {
-      e(b.build_call(drop, &[v.into()], ""))?;
-    }
-    e(b.build_return(None))?;
-    Ok(Some(f))
   }
 
   /// `void f(const void *at)`, which drops the value of `kind` at `at`. `None` if it isn't

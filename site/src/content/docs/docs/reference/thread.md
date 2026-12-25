@@ -18,9 +18,9 @@ use thread::{ thread, Stop }
 
 [Tasks](../../async/) take turns on one thread, so one that computes for a second holds up
 every other for that second. `thread` runs a function on one of a pool of threads instead,
-and returns a task for what it returns. What the function captures is copied for it, so the
-thread and the tasks never share a value, except a channel, which they can send to each
-other on. See [What a thread can use](#what-a-thread-can-use) and
+and returns a task for what it returns. What the function captures is shared with it, not copied, so a thread can be given
+something large for next to nothing. That's safe because nothing changes a value once it's made. A
+channel is how they send each other more. See [What a thread can use](#what-a-thread-can-use) and
 [Channels](#channels).
 
 ```duckstruct
@@ -64,8 +64,9 @@ Runs `work` on a thread, and returns a task for what it returns. `work` is given
 
 - **It starts at once** if a thread of the pool is free, and otherwise when one is, in the
   order they were started. The pool has one thread for each processor, and at least 4.
-- **What `work` captures is copied for it**, and what it returns is handed back: the copy is
-  the thread's own, and the value it returns is the task's.
+- **What `work` captures is shared with it**, whatever its size. The thread sees it as it was:
+  `xs.push(4)` here or on the thread makes another array, as it does anywhere. The first such
+  change while both hold it copies what it changes. What `work` returns is the task's.
 - **`work` can't reach what's the tasks'**, and can wait only for a channel, a file or
   `time::sleep`: see
   [What a thread can use](#what-a-thread-can-use). Using anything else is an error when
@@ -123,13 +124,12 @@ print(counting().await)   // true
 
 ### What a thread can use
 
-The tasks' values are counted as they're used, and the counts aren't safe to change from two
-threads at once. So a thread is given its own copies, and the compiler refuses a function on a
-thread, or any function it calls, that would reach what the tasks hold:
+Any value can be shared with a thread, except a task. But what waits, and what the system keeps, belongs to
+the tasks. The compiler refuses a function on a thread, or any function it calls, that would reach
+these:
 
 - **A value of the program's top level**, other than a number, a boolean or a function: start
-  the thread in a function that's given it, so the thread's function captures it and is given
-  a copy.
+  the thread in a function that's given it, so the thread's function captures it.
   ```duckstruct nocheck
   let words = read_words()
   f count(words: [string]) = thread(f(stop) = words.length())
@@ -182,6 +182,16 @@ f size(path: string) = thread(f(stop) = match read(path).await {
 })
 ```
 
+### Memory C can change
+
+A [`Buffer`](../ffi/) is the one value that's changed where it is. One that a thread's function captures is the
+same memory on both sides, so don't write to it on one while the other uses it.
+
+### What it costs
+
+A program that uses `thread` keeps count of who holds each value in a way that's safe between threads,
+which takes about 2% longer. Programs that don't use it have none of that.
+
 ### Channels
 
 A [channel](../task/#channel) works between threads as it does between tasks, and the same
@@ -192,8 +202,7 @@ send on it and receive from it.
   closed, or the thread's task is cancelled. It returns `Option::None` once the channel is
   closed and empty, or once the task's been cancelled: [`Stop.requested`](#stoprequested)
   then returns `true`.
-- **What's sent is copied as it's sent**, so who takes it holds the only references to it.
-  The values in a channel when a thread first captures it are copied then.
+- **What's sent is shared**, not copied, as what a thread's function captures is.
 - **A thread's function that waits for a channel is an async function**, as one that does
   anywhere else is, declared `: Task<T>`. The thread's task holds what it returns either way.
 

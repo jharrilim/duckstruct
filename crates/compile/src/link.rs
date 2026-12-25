@@ -185,7 +185,14 @@ pub(crate) fn link_executable(
   foreign: &[Used],
   shared: Option<&[String]>,
 ) -> Result<Vec<PathBuf>, String> {
-  let compiler = c_compiler()
+  static SANITIZING: CCompiler = CCompiler {
+    name: SANITIZING_COMPILER,
+    version: Vec::new(),
+  };
+  let compiler = needs
+    .thread_sanitizer
+    .then_some(&SANITIZING)
+    .or_else(c_compiler)
     .ok_or("No linker found (tried clang, cc). Install clang or gcc to link executables.")?;
   let cache = libraries_dir(obj_path);
   let mut parts = Parts::default();
@@ -332,6 +339,9 @@ pub(crate) fn link_executable(
   if needs.debug_info {
     flags.push("-g".to_string());
   }
+  if needs.thread_sanitizer {
+    flags.push(THREAD_SANITIZER.to_string());
+  }
   flags.extend(parts.defines.iter().map(|d| d.to_string()));
   if parts.threads {
     flags.push("-pthread".to_string());
@@ -365,6 +375,9 @@ pub(crate) fn link_executable(
     }
     if parts.threads {
       command.arg("-pthread");
+    }
+    if needs.thread_sanitizer {
+      command.arg(THREAD_SANITIZER);
     }
     if let Some(list) = &exported {
       command.arg("-shared").arg(list);
@@ -413,6 +426,11 @@ pub(crate) fn link_executable(
     status.code()
   ))
 }
+
+/// See `LlvmGenerator::with_thread_sanitizer`.
+const THREAD_SANITIZER: &str = "-fsanitize=thread";
+/// The one whose LLVM is ours, as the program is instrumented to call its runtime.
+const SANITIZING_COMPILER: &str = "clang-22";
 
 /// The C++ standard library, which a program with C++ sources links.
 const CPLUSPLUS_LIBRARY: &str = if cfg!(target_os = "macos") {

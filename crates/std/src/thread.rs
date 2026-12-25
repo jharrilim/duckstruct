@@ -1,8 +1,8 @@
 //! Standard library `thread` module (`use thread::{ thread, Stop }`): running a function on
 //! another thread, beside the tasks (see docs/design/threads.md). Native only.
 //!
-//! - `__thread_run(work)` copies what `work` captures, gives the copy to a pool of threads,
-//!   one for each CPU (`thread.c`), and returns a task for what `work` returns.
+//! - `__thread_run(work)` gives `work`, with what it captures, to a pool of threads, one for each
+//!   CPU (`thread.c`), and returns a task for what `work` returns.
 //! - `__thread_stop_requested(id)`: whether the thread's task, `id`, has been cancelled.
 
 use tycheck::typed_hir::Ty;

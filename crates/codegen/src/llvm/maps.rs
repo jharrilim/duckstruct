@@ -21,7 +21,7 @@ use super::Kind;
 pub const RUNTIME_C: &str = include_str!("map.c");
 
 /// Its functions: a program that uses one needs it.
-pub(crate) const FUNCTIONS: [&str; 19] = [
+pub(crate) const FUNCTIONS: [&str; 18] = [
   "ds_map_length",
   "ds_map_find",
   "ds_map_find_hashed",
@@ -39,7 +39,6 @@ pub(crate) const FUNCTIONS: [&str; 19] = [
   "ds_map_hash_int",
   "ds_map_hash_both",
   "ds_map_same_number",
-  "ds_map_copy",
   "ds_map_make_seed",
 ];
 

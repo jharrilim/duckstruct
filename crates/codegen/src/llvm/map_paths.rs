@@ -17,10 +17,8 @@ use super::maps::e;
 use super::rc::Rc;
 use super::Kind;
 
-/// Where things are from a map's payload, in bytes: its count, in the header; how many keys it
-/// has, how many buckets, and the bucket whose value was let go of, in the `Table`; and the first
-/// bucket's pair. The tags are after the last one's.
-const COUNT: i64 = -24;
+/// Where things are from a map's payload, in bytes: how many keys it has, how many
+/// buckets, and the bucket whose value was let go of, in the `Table`; and the first bucket's pair. The tags are after the last one's.
 const LIVE: i64 = 0;
 const BUCKETS: i64 = 8;
 const EMPTIED: i64 = 16;
@@ -365,8 +363,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     let is_found = e(b.build_int_compare(IntPredicate::SGE, i, i64_t.const_zero(), "is_found"))?;
     e(b.build_conditional_branch(is_found, found, not))?;
     b.position_at_end(found);
-    let count = self.load_i64(b, m, COUNT)?;
-    let only = e(b.build_int_compare(IntPredicate::EQ, count, i64_t.const_int(1, false), "only"))?;
+    let only = self.is_unique(b, m)?;
     e(b.build_conditional_branch(only, there, not)).map(|_| ())
   }
 
