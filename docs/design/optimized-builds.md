@@ -3,6 +3,7 @@
 Status: steps 1 and 2 are built (`rc.rs`, `tasks.rs`, `parts.rs` and `units.rs` in `crates/codegen/src/llvm/`). "Options"
 has what the prototypes measured, and "as built" what came of them. So is
 [step 3](#step-3-loading-and-checking-modules), in `modules.rs` (`crates/compile`) and `scope.rs` (`crates/tycheck`).
+[Step 4](#step-4-quicker-dev-builds) is mostly for builds that aren't optimized, in the same files and `link.rs`.
 
 ## Goal
 
@@ -310,6 +311,7 @@ of the process in their names, and an object has its source's name in it. Those 
 2. **Units and their cache**, with `--incremental`. Built.
 3. **Checking modules while the program is checked**, and two fixes to the checker: see
    [below](#step-3-loading-and-checking-modules). Built.
+4. **Quicker dev builds**, and a smaller fix to the checker: see [below](#step-4-quicker-dev-builds). Built.
 
 ## Step 3: loading and checking modules
 
@@ -396,3 +398,88 @@ the 338 that were compared the same JavaScript.
   program the tests check tests it.
 - `scope.rs`: a closure made after a function its scope names is defined, and one made in a function that's checked ahead of being
   reached. No program of `tests/programs` depends on either.
+
+## Step 4: quicker dev builds
+
+Status: built. Everything here is with 4 processors, after a change, with the C runtimes in the cache.
+
+### Where the time went
+
+| | `--dev` | `--incremental` | Optimized | `ds check --json` |
+|---|--:|--:|--:|--:|
+| `api-server` | 0.37 s | 0.31 s | 2.5 s | 0.09 s |
+| `vector-db` | 0.80 s | 0.65 s | 4.3 s | 0.32 s |
+
+An incremental build was quicker than a dev build, though it makes better code. What a dev build of `vector-db` did, in ms, with every
+function in the cache:
+
+| | Before | Prototype |
+|---|--:|--:|
+| Loading and checking | 311 | 307 |
+| Lowering to MIR, checking it and building the module | 132 | 129 |
+| LLVM's `default<O0>` over the whole module | 88 | 15 (only drops what's unused) |
+| Printing the module and cutting it | 89 | 53 |
+| Looking up the objects, and making the program's own | 63 | 24 |
+| Linking | 100 | 48 |
+| **All** | **784** | **577** |
+
+### Design
+
+1. **Cut dev builds as `--incremental` ones are** (`units.rs`), with `default<O0>` over each unit that isn't in the cache, not over the
+   whole module first. A unit is one function here, and nothing is copied between them. The backtrace table, which was compiled every
+   time, is then in parts too. The cache of functions dev builds had is gone ([function-cache.md](function-cache.md)): there's one way
+   to cut a module and one cache, which removes what isn't used for 30 days.
+2. **Link with one thread** (`-Wl,--threads=1`) where it's LLD. Starting threads costs it more than they give for programs this small.
+   The program is the same, byte for byte:
+
+   | | Objects | As many threads as it likes | 1 thread |
+   |---|--:|--:|--:|
+   | `vector-db`, `--dev` | 1,313 | 97 ms | 50 ms |
+   | `api-server`, `--dev` | 751 | 71 ms | 43 ms |
+   | `vector-db`, `--incremental` | 256 | 45 ms | 36 ms |
+   | `vector-db`, optimized | 7 | 35 ms | 32 ms |
+
+3. **Leave a name alone in `Frame::lay_over` if it means the same already.** Most do: a closure's names are mostly those of the
+   scope it's called in. Each was taken out of seven tables and put back.
+
+### What it gives
+
+The middle of 9 to 11, in turns:
+
+| | Before | After |
+|---|--:|--:|
+| `vector-db`, `--dev`, a comment changed | 775 ms | 560 ms |
+| `vector-db`, `--dev`, a function changed | 772 ms | 572 ms |
+| `vector-db`, `--dev`, no function in the cache (the middle of 4) | 1,021 ms | 931 ms |
+| `api-server`, `--dev`, a comment changed | 362 ms | 274 ms |
+| `vector-db`, `--incremental`, a comment changed | 632 ms | 588 ms |
+| `api-server`, `--incremental`, a comment changed | 306 ms | 297 ms |
+| `vector-db`, `ds check --json` | 317 ms | 290 ms |
+| `api-server`, `ds check --json` | 84 ms | 84 ms |
+
+The third part of the design is 9% fewer instructions for checking `vector-db`, and 20% fewer on its main thread. It does nothing for a
+small program.
+
+All 434 programs of `tests/programs` that say what they print do the same built for dev before and after, with the same errors and
+backtraces. 495 files have the same diagnostics, and 338 of them the same JavaScript. So have 260 versions of `vector-db` with tokens changed
+at random.
+
+The `index.ll` a dev build writes is now as it was before LLVM's passes, as an incremental one's is: async functions aren't lowered in it yet.
+
+One thing changes with the third part: a name left alone keeps its place in the order of names, which "did you mean" goes by when two are as near.
+None of the mistakes above came out differently. In debug builds, `Scope::flatten` also lays every name over
+again, and stops if any means something else, so every program the tests check tests it.
+
+### Not worth it
+
+- **Running the second half of `default<O2>` in the parts the object is made in.** After inlining, LLVM's pipeline takes each function by
+  itself, so that half could run on several threads, and no inlining would be lost. But it's the small half: 0.47 s of 3.2 for
+  `vector-db`, and 0.27 of 2.0 for `api-server`. At best that's 0.35 s of 4.3, or 8%, and `ds` would have to
+  have LLVM's pipeline written out, to be kept up with each version of LLVM. The other half is one walk up the calls, where each function
+  needs those it calls finished.
+- **Merging equal functions before optimizing** (`mergefunc`). `vector-db`'s module comes to 6% fewer lines, but LLVM's passes over
+  it only take 2.75 s, from 2.84, and `api-server`'s 1.70 s, from 1.72. Which name a merged function has in a backtrace would have to be
+  settled too.
+- **Building `ds` with link-time optimization**, or with `mimalloc`, `jemalloc` or `tcmalloc`: 5% at best, which is within the noise.
+
+So an optimized build only gets much quicker by optimizing less code, or by keeping what was optimized, which is what `--incremental` does.

@@ -65,7 +65,8 @@ pub struct Units {
   pub cache: std::path::PathBuf,
   /// The names of the library modules it uses: the others are its own.
   pub libraries: std::collections::HashSet<String>,
-  /// How many instructions it has for this, or else it's optimized whole: `None` for the usual.
+  /// How many instructions an optimized program has for this, or else it's optimized whole: `None` for
+  /// the usual. One that isn't optimized always is made in units.
   pub least: Option<usize>,
 }
 
@@ -194,8 +195,6 @@ pub struct LlvmGenerator<'tycheck> {
   opt_level: crate::OptLevel,
   /// Which loops are made for wider processors too (see `with_wide_loops`).
   wide_loops: WideLoops,
-  /// Where compiled functions are kept (see `with_function_cache`).
-  function_cache: Option<std::path::PathBuf>,
   /// Whether, and where, to make the program in units (see `with_units`).
   units: Option<Units>,
   /// Whether the object file can be made in parts, and about how many instructions are in each
@@ -253,7 +252,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       large_pages: runtime::LARGE_PAGES,
       opt_level: crate::OptLevel::Full,
       wide_loops: WideLoops::default(),
-      function_cache: None,
       units: None,
       parts: None,
       debug_info: None,
@@ -341,18 +339,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     self
   }
 
-  /// Keep each function's compiled code in `dir`, and take from there those already
-  /// compiled, by this program or another (see `pieces`). Only an unoptimized build
-  /// (`OptLevel::None`) written with `compile_to_files` does, whose object file is then
-  /// to be linked after those of `Needs::objects`.
-  pub fn with_function_cache(mut self, dir: Option<std::path::PathBuf>) -> Self {
-    self.function_cache = dir;
-    self
-  }
-
-  /// Make a large optimized program in units that are kept, so that it's quick to make again (see
-  /// `units`): the object file given to `compile_to_files` is then to be linked after those of
-  /// `Needs::objects`. The program may be a little slower. As with `with_parts`, names can clash.
+  /// Make the program in units that are kept, so that it's quick to make again (see `units`): the object
+  /// file given to `compile_to_files` is then to be linked after those of `Needs::objects`. If it's
+  /// optimized, only a large one is, which may then be a little slower. As with `with_parts`, names can clash.
   pub fn with_units(mut self, units: Option<Units>) -> Self {
     self.units = units;
     self
@@ -545,27 +534,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     module::emit_object_file(&module, self.opt_level, path)
   }
 
-  /// The module whose text is `ir` compiled a function at a time, those not in the function
-  /// cache yet: the functions' objects, with the rest in `obj_path`. `None` without a
-  /// cache, for an optimized build or one with debug info (whose functions share their
-  /// metadata), or when the module can't be cut: it's then compiled whole.
-  fn pieces(&self, ir: &str, obj_path: &Path) -> Result<Option<Vec<std::path::PathBuf>>, String> {
-    let Some(cache) = self.function_cache.as_deref() else {
-      return Ok(None);
-    };
-    if self.opt_level != crate::OptLevel::None
-      || self.sanitizer().is_some()
-      || self.debug_info.is_some()
-    {
-      return Ok(None);
-    }
-    let Some(pieces) = pieces::cut(ir) else {
-      return Ok(None);
-    };
-    let machine = || module::host_target_machine(crate::OptLevel::None);
-    pieces::objects(&pieces, cache, obj_path, &machine).map(Some)
-  }
-
   /// The parts of the object file ahead of `obj_path`, the last, or `None` when it's to be made whole:
   /// unless `with_parts` was asked for, without optimizing, and with a sanitizer or debug info (whose
   /// tables are of the whole program).
@@ -588,8 +556,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   }
 
   /// The program made in units, its object files but the last, which is `obj_path`; `ir_path` then has its
-  /// IR as it was before it was cut and optimized. `None` when it's to be optimized whole: unless
-  /// `with_units` was asked for, for a small program, and where `parts` wouldn't cut one.
+  /// IR as it was before it was cut and optimized. `None` when it's to be made whole: unless `with_units`
+  /// was asked for, for a small program to optimize, for a library, and with a sanitizer or debug info
+  /// (which functions share).
   fn in_units(
     &self,
     module: &Module,
@@ -600,21 +569,19 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     let Some(units) = &self.units else {
       return Ok(None);
     };
-    if self.opt_level != crate::OptLevel::Full
-      || self.sanitizer().is_some()
-      || self.debug_info.is_some()
-      || self.library
-    {
+    if self.sanitizer().is_some() || self.debug_info.is_some() || self.library {
       return Ok(None);
     }
-    module::without_unused(module)?;
-    if units::instructions(module) < units.least.unwrap_or(units::LEAST) {
+    module::without_unused(module, self.opt_level)?;
+    let optimized = self.opt_level == crate::OptLevel::Full;
+    if optimized && units::instructions(module) < units.least.unwrap_or(units::LEAST) {
       return Ok(None);
     }
     let how = units::How {
       cache: &units.cache,
       libraries: &units.libraries,
       source_names,
+      level: self.opt_level,
     };
     units::objects(module, &how, ir_path, obj_path)
   }
@@ -635,17 +602,14 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     backtrace::add_table(&module, &source_names, &self.backtrace_files());
     let ir = module.print_to_string().to_string();
     std::fs::write(ir_path, &ir).map_err(|e| format!("Failed to write IR: {}", e))?;
-    let mut own_objects = Vec::new();
-    let objects = if let Some(objects) = self.pieces(&ir, obj_path)? {
-      objects
-    } else if let Some(objects) = self.parts(&module, obj_path)? {
-      own_objects = objects.clone();
-      objects
-    } else {
-      module::emit_object_file(&module, self.opt_level, obj_path)?;
-      Vec::new()
+    let objects = match self.parts(&module, obj_path)? {
+      Some(objects) => objects,
+      None => {
+        module::emit_object_file(&module, self.opt_level, obj_path)?;
+        Vec::new()
+      }
     };
-    Ok(self.needs(&module, objects, own_objects))
+    Ok(self.needs(&module, objects.clone(), objects))
   }
 
   /// What `module` is to be linked with, besides its object files.
