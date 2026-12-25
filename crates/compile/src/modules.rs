@@ -4,6 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use ast::Root;
 use diagnostics::{bundle_from_parse_errors, emit_human_string, HumanEmitConfig};
@@ -138,8 +140,9 @@ pub fn collect_use_deps(ast: &Root) -> Vec<String> {
 /// Result of loading a single module: its name, syntax and type-checked state.
 pub struct LoadedModule {
   pub name: String,
-  /// It checked on its own (includes HIR): `None` for a standard library module, which
-  /// is only checked as part of the program (see [`duckstruct_std::load_stdlib_module`]).
+  /// It checked on its own (includes HIR), when that was asked for ([`load_modules`]): `None`
+  /// for a standard library module, which is only checked as part of the program (see
+  /// [`duckstruct_std::load_stdlib_module`]).
   pub tycheck: Option<TyCheck>,
   /// Its path and source, for errors in the program that point into it.
   pub file: diagnostics::SourceFile,
@@ -814,6 +817,109 @@ pub fn load_modules(
   entry: &Root,
   backend: duckstruct_std::Backend,
 ) -> Result<(hir::Imports, Vec<LoadedModule>), LoadError> {
+  let Loaded {
+    imports,
+    mut modules,
+    own_checks,
+    failed,
+  } = parse_modules(entry_path, project_root, entry, backend);
+  for check in own_checks {
+    let (dep, rest) = modules[..=check.module]
+      .split_last()
+      .expect("the module itself");
+    let (tycheck, warnings) = check.run(dep, rest)?;
+    let dep = &mut modules[check.module];
+    dep.tycheck = Some(tycheck);
+    dep.warnings = warnings;
+  }
+  match failed {
+    Some(e) => Err(e),
+    None => Ok((imports, modules)),
+  }
+}
+
+/// [`load_modules`], and what `check` makes of the modules: called while they're each checked
+/// on their own, on other threads, as that takes as long as checking the program does. It's
+/// given modules with mistakes too, when what it makes of them is dropped: the first
+/// module with any, in the order they're loaded, is the error. The modules have their
+/// warnings, but not what their own checks worked out ([`LoadedModule::tycheck`]).
+pub fn load_modules_and_check<T>(
+  entry_path: &Path,
+  project_root: Option<&Path>,
+  entry: &Root,
+  backend: duckstruct_std::Backend,
+  check: impl FnOnce(&hir::Imports, &[LoadedModule]) -> T,
+) -> Result<(Vec<LoadedModule>, T), LoadError> {
+  // As many as there are processors: this thread checks the program. (One, or a place
+  // without threads, leaves everything to this one.)
+  let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
+  let loaded = parse_modules(entry_path, project_root, entry, backend);
+  check_loaded(loaded, processors - 1, check)
+}
+
+fn check_loaded<T>(
+  loaded: Loaded,
+  helpers: usize,
+  check: impl FnOnce(&hir::Imports, &[LoadedModule]) -> T,
+) -> Result<(Vec<LoadedModule>, T), LoadError> {
+  let Loaded {
+    imports,
+    mut modules,
+    own_checks,
+    failed,
+  } = loaded;
+  let checks = OwnChecks::new(own_checks, &modules);
+  let checked = std::thread::scope(|threads| {
+    // There's a program to check only if everything it uses could be loaded.
+    let mut waiting = helpers.min(checks.all.len());
+    if failed.is_some() {
+      waiting = waiting.saturating_sub(1);
+    }
+    for _ in 0..waiting {
+      // Types are nested as deep on any thread, so its stack is a main thread's. (One that can't
+      // be started is done without: this one does what's left.)
+      let _ = std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn_scoped(threads, || checks.work());
+    }
+    if waiting == 0 {
+      checks.work();
+    }
+    let checked = (failed.is_none() && !checks.has_failed()).then(|| check(&imports, &modules));
+    checks.work();
+    checked
+  });
+  let warnings = checks.done()?;
+  for (module, warnings) in warnings {
+    modules[module].warnings = warnings;
+  }
+  match (failed, checked) {
+    (Some(e), _) => Err(e),
+    (None, Some(checked)) => Ok((modules, checked)),
+    // (Only a module's failure leaves the program unchecked, which `done` gave.)
+    (None, None) => unreachable!("nothing failed"),
+  }
+}
+
+/// The modules a program uses, parsed.
+struct Loaded {
+  /// What the paths the program's `use`s write name.
+  imports: hir::Imports,
+  modules: Vec<LoadedModule>,
+  /// What's left to do of those loaded.
+  own_checks: Vec<OwnCheck>,
+  /// Why one couldn't be loaded, and none after it was. The mistakes of those loaded before
+  /// come first.
+  failed: Option<LoadError>,
+}
+
+/// Loads the modules the program at `entry_path` uses, without checking them.
+fn parse_modules(
+  entry_path: &Path,
+  project_root: Option<&Path>,
+  entry: &Root,
+  backend: duckstruct_std::Backend,
+) -> Loaded {
   // The project's dependencies, as they are on this machine (fetched first, by a build). A
   // problem with them is the problem of a `use` that isn't of a file.
   let graph = project_root.map(crate::deps::graph);
@@ -827,17 +933,172 @@ pub fn load_modules(
     loading: HashSet::new(),
     names: HashMap::new(),
     modules: Vec::new(),
+    own_checks: Vec::new(),
   };
   let mut imports = hir::Imports::default();
+  let mut failed = None;
   for module in collect_use_deps(entry) {
-    match loader.load(entry_path, &module) {
+    let before = loader.own_checks.len();
+    let loaded = loader.load(entry_path, &module);
+    for check in &mut loader.own_checks[before..] {
+      check.used_as.clone_from(&module);
+    }
+    match loaded {
       Ok(name) => {
         imports.insert(module, name);
       }
-      Err(message) => return Err(LoadError { module, message }),
+      Err(message) => {
+        failed = Some(LoadError { module, message });
+        break;
+      }
     }
   }
-  Ok((imports, loader.modules))
+  Loaded {
+    imports,
+    modules: loader.modules,
+    own_checks: loader.own_checks,
+    failed,
+  }
+}
+
+/// The check of one of the program's own modules by itself (linked with the modules loaded
+/// before it, which include those it uses), for its own mistakes: reported once, there.
+struct OwnCheck {
+  /// Which of the modules it is.
+  module: usize,
+  /// The `use` of the program's that it was loaded for: its own, or one of a module that uses it.
+  used_as: String,
+  /// Errors for the C libraries it names that its package doesn't describe, or what's
+  /// wrong with how that does.
+  unknown_libraries: Result<Vec<diagnostics::Diagnostic>, String>,
+}
+
+impl OwnCheck {
+  /// Checks `module`, given those loaded before it: what that worked out, and its warnings as
+  /// they're shown, or its mistakes.
+  fn run(
+    &self,
+    module: &LoadedModule,
+    before: &[LoadedModule],
+  ) -> Result<(TyCheck, String), LoadError> {
+    let failed = |message: String| LoadError {
+      module: self.used_as.clone(),
+      message,
+    };
+    let (path, source) = (&module.file.path, &module.file.source);
+    let unknown = self.unknown_libraries.as_ref();
+    let unknown = unknown.map_err(|e| failed(e.clone()))?;
+    let mut tycheck = check_linked_module(
+      module.syntax.clone(),
+      path,
+      &module.imports,
+      before,
+      duckstruct_std::Backend::Js,
+      false,
+      hir::Tests::LeftOut,
+    );
+    for d in unknown {
+      tycheck.diagnostics.push(d.clone());
+    }
+    if tycheck.diagnostics.has_errors() {
+      return Err(failed(emit_human_string(
+        source,
+        &tycheck.diagnostics.bundle,
+        &HumanEmitConfig::from_env(path).with_files(source_files(before)),
+      )));
+    }
+    let warnings = crate::print_warnings(source, path, &tycheck);
+    Ok((tycheck, warnings))
+  }
+}
+
+/// [`OwnCheck`]s for several threads to do between them.
+struct OwnChecks {
+  all: Vec<OwnCheck>,
+  /// What they need of the modules, up to the last to check. A syntax tree is one thread's, but
+  /// what it's made from is shared: each thread makes trees of its own.
+  modules: Vec<SharedModule>,
+  /// The next to do.
+  next: AtomicUsize,
+  /// Whether one was found with mistakes. Those that aren't started yet then come after it, and
+  /// needn't be checked.
+  failed: AtomicBool,
+  /// What each came to: its warnings, or its mistakes.
+  results: Mutex<Vec<Option<Result<String, LoadError>>>>,
+}
+
+struct SharedModule {
+  name: String,
+  file: diagnostics::SourceFile,
+  syntax: rowan::GreenNode,
+  imports: hir::Imports,
+}
+
+impl OwnChecks {
+  fn new(all: Vec<OwnCheck>, modules: &[LoadedModule]) -> Self {
+    let needed = all.last().map_or(0, |last| last.module + 1);
+    let shared = |m: &LoadedModule| SharedModule {
+      name: m.name.clone(),
+      file: m.file.clone(),
+      syntax: m.syntax.syntax().green().into_owned(),
+      imports: m.imports.clone(),
+    };
+    Self {
+      modules: modules[..needed].iter().map(shared).collect(),
+      next: AtomicUsize::new(0),
+      failed: AtomicBool::new(false),
+      results: Mutex::new(all.iter().map(|_| None).collect()),
+      all,
+    }
+  }
+
+  fn has_failed(&self) -> bool {
+    self.failed.load(Ordering::Relaxed)
+  }
+
+  /// Does those that are left, one after another, until there are none.
+  fn work(&self) {
+    let mut modules: Vec<LoadedModule> = Vec::new();
+    // (Not asked again once one is taken: it can come before the one that failed.)
+    while !self.has_failed() {
+      let i = self.next.fetch_add(1, Ordering::Relaxed);
+      let Some(check) = self.all.get(i) else {
+        return;
+      };
+      // They're in the order the modules were loaded, so there are only more to make.
+      for m in &self.modules[modules.len()..=check.module] {
+        let syntax = syntax::SyntaxNode::new_root(m.syntax.clone());
+        modules.push(LoadedModule {
+          name: m.name.clone(),
+          tycheck: None,
+          file: m.file.clone(),
+          syntax: Root::cast(syntax).expect("a file's syntax"),
+          imports: m.imports.clone(),
+          warnings: String::new(),
+        });
+      }
+      let (module, before) = modules.split_last().expect("the module itself");
+      let result = check.run(module, before).map(|(_, warnings)| warnings);
+      if result.is_err() {
+        self.failed.store(true, Ordering::Relaxed);
+      }
+      let mut results = self.results.lock().unwrap_or_else(PoisonError::into_inner);
+      results[i] = Some(result);
+    }
+  }
+
+  /// Each module's warnings, once they're all done, or the mistakes of the first with any.
+  fn done(self) -> Result<Vec<(usize, String)>, LoadError> {
+    let results = self.results.into_inner();
+    let results = results.unwrap_or_else(PoisonError::into_inner);
+    // (Those that weren't done come after one with mistakes.)
+    let done = self
+      .all
+      .iter()
+      .zip(results)
+      .map_while(|(check, result)| Some(result?.map(|warnings| (check.module, warnings))));
+    done.collect()
+  }
 }
 
 /// The file at `file_path` (whose syntax is `root`) checked linked with the modules it
@@ -849,8 +1110,19 @@ pub fn check_file(
   project_root: Option<&Path>,
   backend: duckstruct_std::Backend,
 ) -> Result<(TyCheck, diagnostics::SourceFiles), LoadError> {
-  let (imports, modules) = load_modules(file_path, project_root, &root, backend)?;
   let label = file_path.to_string_lossy();
+  let check = |imports: &hir::Imports, modules: &[LoadedModule]| {
+    check_linked(
+      root.clone(),
+      &label,
+      imports,
+      modules,
+      backend,
+      hir::Tests::Checked,
+    )
+  };
+  let (modules, mut tycheck) =
+    load_modules_and_check(file_path, project_root, &root, backend, check)?;
   // A mistake in `[libraries]` is a build's to say.
   let unknown = match backend {
     duckstruct_std::Backend::Llvm => {
@@ -858,14 +1130,6 @@ pub fn check_file(
     }
     duckstruct_std::Backend::Js => Vec::new(),
   };
-  let mut tycheck = check_linked(
-    root,
-    &label,
-    &imports,
-    &modules,
-    backend,
-    hir::Tests::Checked,
-  );
   for d in unknown {
     tycheck.diagnostics.push(d);
   }
@@ -888,6 +1152,8 @@ struct Loader<'a> {
   /// the linked program.
   names: HashMap<PathBuf, String>,
   modules: Vec<LoadedModule>,
+  /// The checks of the program's own modules by themselves, to do once they're all loaded.
+  own_checks: Vec<OwnCheck>,
 }
 
 impl Loader<'_> {
@@ -974,46 +1240,31 @@ impl Loader<'_> {
 
     let imports = self.load_uses(&dep_path, &dep_ast)?;
 
-    // Checked on its own (linked with the modules loaded so far, which include those it
-    // uses), for its own mistakes: reported once, here.
-    let mut dep_tycheck = check_linked_module(
-      dep_ast.clone(),
-      &dep_path.to_string_lossy(),
-      &imports,
-      &self.modules,
-      duckstruct_std::Backend::Js,
-      false,
-      hir::Tests::LeftOut,
-    );
     // The C libraries it names are its package's, which a native build links.
-    if self.backend == duckstruct_std::Backend::Llvm {
+    let unknown_libraries = if self.backend == duckstruct_std::Backend::Llvm {
       let package = match &self.graph {
         Some(Ok(graph)) => graph.package_of(&dep_path),
         _ => None,
       }
       .or(self.project_root);
-      for d in crate::libraries::unknown(&dep_ast, package)? {
-        dep_tycheck.diagnostics.push(d);
-      }
-    }
-    if dep_tycheck.diagnostics.has_errors() {
-      return Err(emit_human_string(
-        &dep_source,
-        &dep_tycheck.diagnostics.bundle,
-        &HumanEmitConfig::from_env(dep_path.to_string_lossy().as_ref())
-          .with_files(source_files(&self.modules)),
-      ));
-    }
-    let warnings = crate::print_warnings(&dep_source, &dep_path.to_string_lossy(), &dep_tycheck);
+      crate::libraries::unknown(&dep_ast, package)
+    } else {
+      Ok(Vec::new())
+    };
+    self.own_checks.push(OwnCheck {
+      module: self.modules.len(),
+      used_as: String::new(),
+      unknown_libraries,
+    });
 
     let name = self.name_for(mod_name, &canonical);
     let absolute = std::path::absolute(&dep_path).unwrap_or_else(|_| dep_path.clone());
     self.modules.push(LoadedModule {
       name: name.clone(),
-      tycheck: Some(dep_tycheck),
+      tycheck: None,
       syntax: dep_ast,
       imports,
-      warnings,
+      warnings: String::new(),
       file: diagnostics::SourceFile {
         path: dep_path.to_string_lossy().into_owned(),
         source: dep_source,
@@ -2510,5 +2761,108 @@ let r = until_signal([2], 3)
       "{}",
       out
     );
+  }
+}
+
+#[cfg(test)]
+mod own_check_tests {
+  use super::*;
+  use std::cell::Cell;
+  use std::fs;
+
+  const FINE: &str = "pub f fine(x: number): number = x\n";
+  const MISTAKEN: &str = "pub f wrong(): number = \"a\" * 2\n";
+  const WARNED: &str = "pub f sure(x: number): number = match 1 { 1 => x, _ => 2 }\n";
+
+  /// What `main` with `modules` beside it comes to: the warnings of each, or the module that's
+  /// blamed and what's said. It's the same however many threads there are to check them, and
+  /// one after another; and the program isn't checked ahead when no other thread does.
+  fn outcome(main: &str, modules: &[(&str, &str)]) -> Result<Vec<String>, (String, String)> {
+    let dir = tempfile::tempdir().expect("temp dir");
+    for (name, source) in modules {
+      fs::write(dir.path().join(format!("{name}.ds")), source).expect("write a module");
+    }
+    let entry = dir.path().join("main.ds");
+    let root = Root::cast(parse(main).syntax()).expect("a program");
+    let backend = duckstruct_std::Backend::Js;
+    let shown = |result: Result<Vec<LoadedModule>, LoadError>| match result {
+      Ok(modules) => Ok(modules.into_iter().map(|m| m.warnings).collect()),
+      Err(e) => Err((e.module, e.message)),
+    };
+    let expected: Result<Vec<String>, _> =
+      shown(load_modules(&entry, None, &root, backend).map(|(_, modules)| modules));
+    for helpers in [0, 1, 2, 5] {
+      let checked = Cell::new(false);
+      let loaded = parse_modules(&entry, None, &root, backend);
+      let result = check_loaded(loaded, helpers, |imports, modules| {
+        checked.set(true);
+        let tests = hir::Tests::LeftOut;
+        check_linked(root.clone(), "main.ds", imports, modules, backend, tests)
+      });
+      assert_eq!(
+        shown(result.map(|(modules, _)| modules)),
+        expected,
+        "{helpers} helpers"
+      );
+      if helpers == 0 || expected.is_ok() {
+        assert_eq!(checked.get(), expected.is_ok(), "{helpers} helpers");
+      }
+    }
+    expected
+  }
+
+  #[test]
+  fn the_first_module_with_mistakes_is_the_one_reported() {
+    let modules = [
+      ("a", FINE),
+      ("b", MISTAKEN),
+      ("c", "pub f other(): number = \"c\" * 3\n"),
+      ("d", FINE),
+    ];
+    // (The program's own mistake isn't, as what it uses may be why.)
+    let main = "use a\nuse b\nuse c\nuse d\nprint(\"x\" * 2)\n";
+    let (module, message) = outcome(main, &modules).expect_err("b has a mistake");
+    assert_eq!(module, "b");
+    assert!(
+      message.contains("b.ds") && !message.contains("c.ds"),
+      "{message}"
+    );
+  }
+
+  #[test]
+  fn a_mistake_comes_before_a_later_module_that_cant_be_loaded() {
+    let main = "use a\nuse b\nuse c\nprint(1)\n";
+    let with_b = |b| [("a", FINE), ("b", b), ("c", "pub f (\n")];
+    let (module, _) = outcome(main, &with_b(MISTAKEN)).expect_err("b has a mistake");
+    assert_eq!(module, "b");
+    let (module, message) = outcome(main, &with_b(FINE)).expect_err("c doesn't parse");
+    assert_eq!(module, "c");
+    assert!(message.contains("c.ds"), "{message}");
+    // And one that isn't there.
+    let (module, _) = outcome(main, &with_b(FINE)[..2]).expect_err("no c");
+    assert_eq!(module, "c");
+  }
+
+  #[test]
+  fn a_mistake_in_a_module_of_a_module_is_at_the_programs_use() {
+    let outer = "use b\npub f outer(): number = b::wrong()\n";
+    let modules = [("a", FINE), ("b", MISTAKEN), ("outer", outer)];
+    let main = "use a\nuse outer\nprint(1)\n";
+    let (module, message) = outcome(main, &modules).expect_err("b has a mistake");
+    assert_eq!(module, "outer");
+    assert!(message.contains("b.ds"), "{message}");
+  }
+
+  #[test]
+  fn modules_keep_their_warnings() {
+    let modules = [("a", FINE), ("b", WARNED), ("c", WARNED), ("d", FINE)];
+    let warnings =
+      outcome("use a\nuse b\nuse c\nuse d\nprint(1)\n", &modules).expect("no mistakes");
+    let named: Vec<bool> = ["a", "b", "c", "d"]
+      .iter()
+      .zip(&warnings)
+      .map(|(name, w)| w.contains(&format!("{name}.ds")))
+      .collect();
+    assert_eq!(named, [false, true, true, false], "{warnings:?}");
   }
 }

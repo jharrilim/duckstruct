@@ -388,16 +388,11 @@ impl Database {
         source.push_str(part);
       }
     }
-    let parse = parser::parse(&source);
-    self.prelude_source = source.clone();
-    debug_assert!(
-      parse.errors.is_empty(),
-      "the prelude parses: {:?}",
-      parse.errors
-    );
+    let root = crate::prelude::parsed(&source);
+    self.prelude_source = source;
     self.foreign_types.clear();
     self.lowering_prelude = true;
-    let Some(root) = ast::Root::cast(parse.syntax()) else {
+    let Some(root) = root else {
       return;
     };
     let mut prelude: Vec<(String, Stmt)> = Vec::new();
@@ -2425,8 +2420,18 @@ impl Database {
         _ => {}
       }
     }
+    // The types these are about, found in one go through the file.
+    let types: Vec<syntax::SyntaxNode> = if may_have_foreign_types(root) {
+      use syntax::SyntaxKind::{ArrayType, FunctionType};
+      let types = root.syntax().descendants();
+      types
+        .filter(|n| matches!(n.kind(), FunctionType | ArrayType))
+        .collect()
+    } else {
+      Vec::new()
+    };
     // A C function pointer's type (`extern f(...)`) is a C function's parameter's alone.
-    for node in root.syntax().descendants() {
+    for node in &types {
       if node.kind() != syntax::SyntaxKind::FunctionType {
         continue;
       }
@@ -2453,7 +2458,7 @@ impl Database {
       }
     }
     // A fixed length (`[u8; 16]`) is a C struct's field's alone.
-    for node in root.syntax().descendants() {
+    for node in &types {
       if node.kind() != syntax::SyntaxKind::ArrayType {
         continue;
       }
@@ -4052,4 +4057,23 @@ pub struct ForeignProblem {
   pub span: TextRange,
   pub message: String,
   pub label: String,
+}
+
+/// Whether `root` may have a type only a C function or struct can: `extern f(..)`, or an
+/// array with a length. Few files do, so it's looked for without making the tree's nodes.
+fn may_have_foreign_types(root: &ast::Root) -> bool {
+  use rowan::Language;
+  use syntax::SyntaxKind::{ArrayType, FunctionType, Number};
+  fn any(node: &rowan::GreenNodeData) -> bool {
+    let mut children = node.children();
+    let here = match syntax::Duckstruct::kind_from_raw(node.kind()) {
+      FunctionType => node.to_string().trim_start().starts_with("extern"),
+      ArrayType => children
+        .filter_map(|c| c.into_token())
+        .any(|t| syntax::Duckstruct::kind_from_raw(t.kind()) == Number),
+      _ => return children.any(|c| c.into_node().is_some_and(any)),
+    };
+    here || node.children().any(|c| c.into_node().is_some_and(any))
+  }
+  any(&root.syntax().green())
 }
