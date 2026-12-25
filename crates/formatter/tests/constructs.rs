@@ -273,6 +273,18 @@ fn patterns_of_several_values() {
 }
 
 #[test]
+fn patterns_as_parameters() {
+  check(
+    "f g( (a,b) , { x,y : z }:P=q ,[ c,...d ]) = a+1E3",
+    "f g((a, b), { x, y: z }: P = q, [c, ...d]) = a + 1E3\n",
+  );
+  check_narrow(
+    "f g((first, second), { third, fourth }) = 1",
+    "f g(\n  (first, second),\n  { third, fourth },\n) = 1\n",
+  );
+}
+
+#[test]
 fn guards() {
   check(
     "f g(x) {\n  let Option::Some{value}=x else{ 0 }\n  guard value>0 else{ 1 }\n  value\n}",

@@ -35,6 +35,7 @@ print(inc(41))                     // 42
 | Struct fields | `struct Point { x: number, y: number = 0 }` |
 | Function parameters | `f dist2(p: Point, scale)` |
 | Return types | `f area(s): number { ... }`, `f twice(x): number = x * 2` |
+| Parameters that are patterns | `f add((a, b): (number, number)) = a + b` (the whole pattern) |
 | Lambdas | `f(x: number): number = x + 1` |
 | `let` | `let total: number = sum(xs)` |
 | Destructuring | `let { x, y }: Point = p` (the whole pattern) |

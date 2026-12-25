@@ -16,6 +16,48 @@ const MISTAKES: &[(&str, &str)] = &[
     "calling a function before its definition",
     "print(a())\nf a() { 1 }",
   ),
+  (
+    "a struct's default before its definition",
+    "print(P {})\nstruct P { x: number = 1 }",
+  ),
+  (
+    "two structs with one name",
+    "struct P { x: number }\nf a() { struct P { y: number }; 1 }",
+  ),
+  (
+    "a struct with the name of a `let`",
+    "let P = 1\nstruct P { x: number }",
+  ),
+  ("a number too large for its type", "print(1e39f32)\nprint(1e400)"),
+  ("a whole number with an exponent", "print(1e3i32)"),
+  (
+    "a value in a parameter's pattern",
+    "f a((x, 1)) = x\nprint(a((2, 1)))",
+  ),
+  (
+    "an argument a parameter's pattern doesn't fit",
+    "f a((x, y)) = x + y\nprint(a(1))",
+  ),
+  (
+    "an argument that isn't a pattern's type",
+    "f a(n, (x, y): (number, number)) = x + y\nprint(a(1, (2, \"b\")))",
+  ),
+  (
+    "nothing given for a pattern",
+    "f a((x, y), n) = x + y\nprint(a(n=1))",
+  ),
+  (
+    "one name in two parameters' patterns",
+    "f a((x, y), (x, z)) = x\nprint(a((1, 2), (3, 4)))",
+  ),
+  (
+    "a default using a name from a pattern",
+    "f a((x, y), n = x) = n\nprint(a((1, 2), 3))",
+  ),
+  (
+    "an exported function with a pattern",
+    "export f a((x, y): (i32, i32)): i32 = x",
+  ),
   ("unary minus on a string", "print(-\"a\")"),
   ("unary not on void", "!print(1)"),
   ("void used as a value", "let x = print(1) + 1"),

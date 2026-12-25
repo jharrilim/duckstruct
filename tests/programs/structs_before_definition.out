@@ -1,0 +1,9 @@
+Size { w: 1.5, h: 1 }
+Size { w: 1.5, h: 1.5 }
+1.5
+box 9 dot
+Tree { value: 2, left: Option::Some { value: Tree { value: 1, left: Option::None } } }
+WithDefaults { w: 1.5, h: 3 }
+WithDefaults { w: 1.5, h: 2.5 }
+Own { q: 2 }
+[Mine { i: 0 }, Mine { i: 1 }]

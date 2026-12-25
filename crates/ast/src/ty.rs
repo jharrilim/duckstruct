@@ -312,6 +312,46 @@ impl ParameterDefault {
   }
 }
 
+/// Whether `node`, in a function's parameters, is one of them: its name, or its pattern.
+pub(crate) fn is_parameter(node: &SyntaxNode) -> bool {
+  matches!(
+    node.kind(),
+    SyntaxKind::VariableReference
+      | SyntaxKind::StructPattern
+      | SyntaxKind::ArrayPattern
+      | SyntaxKind::TuplePattern
+  )
+}
+
+/// The parameters of `function`.
+pub(crate) fn parameters(function: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+  let list = function
+    .children()
+    .find(|c| c.kind() == SyntaxKind::ArgumentList);
+  let children = list.into_iter().flat_map(|list| list.children());
+  children.filter(is_parameter)
+}
+
+/// The names of the parameters of `function`. One that's a pattern has a hidden one, which its
+/// parts are read from.
+pub(crate) fn param_names(function: &SyntaxNode) -> Vec<String> {
+  let named = parameters(function).enumerate();
+  named.map(|(i, node)| param_name(&node, i)).collect()
+}
+
+fn param_name(node: &SyntaxNode, at: usize) -> String {
+  match node.kind() {
+    SyntaxKind::VariableReference => node
+      .first_token()
+      .map(|t| t.text().to_string())
+      .unwrap_or_default(),
+    _ => format!("{HIDDEN_PARAMETER}{at}"),
+  }
+}
+
+/// What the hidden name of a parameter that's a pattern starts with, before its position.
+pub const HIDDEN_PARAMETER: &str = "__ds_parameter";
+
 /// Whether `node` is a function's parameters, not a call's arguments.
 fn is_parameter_list(node: &SyntaxNode) -> bool {
   node.kind() == SyntaxKind::ArgumentList
@@ -324,6 +364,7 @@ fn is_parameter_list(node: &SyntaxNode) -> bool {
 /// (`None` for a parameter without one).
 pub(crate) fn param_defaults(function: &SyntaxNode) -> Vec<Option<ParameterDefault>> {
   let mut defaults: Vec<Option<ParameterDefault>> = Vec::new();
+  let mut names = param_names(function).into_iter();
   let mut name = String::new();
   let Some(list) = function
     .children()
@@ -333,8 +374,8 @@ pub(crate) fn param_defaults(function: &SyntaxNode) -> Vec<Option<ParameterDefau
   };
   for child in list.children() {
     match child.kind() {
-      SyntaxKind::VariableReference => {
-        name = first_identifier(&child).unwrap_or_default();
+      _ if is_parameter(&child) => {
+        name = names.next().unwrap_or_default();
         defaults.push(None);
       }
       SyntaxKind::ParameterDefault => {
@@ -353,12 +394,12 @@ pub(crate) fn param_defaults(function: &SyntaxNode) -> Vec<Option<ParameterDefau
 
 /// For a function's `ArgumentList`, each parameter's annotated type, in parameter order
 /// (`None` for an unannotated parameter). A parameter's annotation is the
-/// `TypeAnnotation` right after its `VariableReference`.
+/// `TypeAnnotation` right after its name or pattern.
 pub(crate) fn param_types(arg_list: &SyntaxNode) -> Vec<Option<TypeExpr>> {
   let mut types: Vec<Option<TypeExpr>> = Vec::new();
   for child in arg_list.children() {
     match child.kind() {
-      SyntaxKind::VariableReference => types.push(None),
+      _ if is_parameter(&child) => types.push(None),
       SyntaxKind::TypeAnnotation => {
         if let Some(last) = types.last_mut() {
           *last = child.children().find_map(TypeExpr::cast);

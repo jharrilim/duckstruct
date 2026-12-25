@@ -494,6 +494,21 @@ print(label + ": " + count)   // ducks: 2
 
 A tuple pattern names each element, so it has as many parts as the tuple has elements.
 
+A function's parameter can be a pattern too, in a named function, a lambda or a method. It can
+have a type and a default, which are for the whole of it:
+
+```duckstruct
+f distance((x, y), { x: x2, y: y2 }) = (x2 - x) * (x2 - x) + (y2 - y) * (y2 - y)
+f area({ w, h }: { w: number, h: number } = { w: 1, h: 1 }) = w * h
+
+print(distance((0, 0), { x: 3, y: 4 }))   // 25
+print(area())                             // 1
+print([("a", 1), ("b", 2)].flat_map(f((name, n)) = [name + n]))   // ["a1", "b2"]
+```
+
+Such a parameter has no name of its own, so its argument can't be given by name. Its pattern has to fit every
+argument, as a `let`'s does: test values in the body, with `match`.
+
 ## Guards
 
 A function can check something first and give up early with a guard, instead of

@@ -980,19 +980,29 @@ impl Renamer<'_> {
         }
         self.bind(name);
       }
-      Stmt::FunctionDef { value, .. } => self.expr(db, *value),
+      // (Those that aren't types' are bound here: they keep their names.)
+      Stmt::FunctionDef { name, value, .. } => {
+        self.rename(name);
+        self.expr(db, *value);
+      }
       Stmt::StructDef {
+        name,
         type_params,
         fields,
         ..
       } => {
+        self.rename(name);
         self.scopes.push(type_params.iter().cloned().collect());
         for f in fields {
           self.ty(&mut f.ty);
+          if let Some(d) = &mut f.default {
+            self.rename(d);
+          }
         }
         self.scopes.pop();
       }
-      Stmt::TraitDef { methods, .. } => {
+      Stmt::TraitDef { name, methods, .. } => {
+        self.rename(name);
         for m in methods {
           for t in m.param_types.iter_mut().flatten() {
             self.ty(t);
@@ -1019,6 +1029,40 @@ impl Renamer<'_> {
       Stmt::Expr(e) => self.expr(db, *e),
       Stmt::Use { .. } => {}
     }
+  }
+
+  /// The types that a module's block, `stmts`, defines, with their functions. (The program's
+  /// types keep their names.)
+  fn types_to_qualify(&self, stmts: &[Stmt]) -> FxHashSet<String> {
+    let mut types = FxHashSet::default();
+    if self.at.is_none() {
+      return types;
+    }
+    for stmt in stmts {
+      match stmt {
+        Stmt::StructDef { name, .. } | Stmt::TraitDef { name, .. } => {
+          // An enum is its variants, and has a name too.
+          types.extend(name.split_once("::").map(|(of, _)| of.to_string()));
+          types.insert(name.clone());
+        }
+        Stmt::FunctionDef { name, .. } if name.contains("::") => {
+          types.insert(name.clone());
+        }
+        _ => {}
+      }
+    }
+    types
+  }
+
+  /// Gives `types`, a block's, names no other file's have, as the module's top-level ones do: a
+  /// type is known by its name alone. Returns what names meant before, for after the block.
+  fn qualify_types(&mut self, types: &FxHashSet<String>) -> FxHashMap<String, String> {
+    let outside = self.names.clone();
+    let module = self.at.clone().unwrap_or_default();
+    for name in types {
+      self.names.insert(name.clone(), qualified(&module, name));
+    }
+    outside
   }
 
   fn bind(&mut self, name: &str) {
@@ -1097,6 +1141,8 @@ impl Renamer<'_> {
       }
       Expr::Block { stmts, .. } => {
         // Functions and types are known throughout their block; a `let` after its value.
+        let types = self.types_to_qualify(stmts);
+        let outside = (!types.is_empty()).then(|| self.qualify_types(&types));
         let hoisted: FxHashSet<String> = stmts
           .iter()
           .filter_map(|s| match s {
@@ -1105,12 +1151,16 @@ impl Renamer<'_> {
             | Stmt::TraitDef { name, .. } => Some(name.clone()),
             _ => None,
           })
+          .filter(|name| !types.contains(name))
           .collect();
         self.scopes.push(hoisted);
         for stmt in stmts {
           self.local(db, stmt);
         }
         self.scopes.pop();
+        if let Some(outside) = outside {
+          self.names = outside;
+        }
       }
       Expr::Unary { expr, .. }
       | Expr::Await { expr, .. }

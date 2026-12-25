@@ -114,10 +114,11 @@ pub enum TokenKind {
 
   /// Number literals like `12`, `0.5`, `1_000`, `255u8` or `0xff`. A fraction needs digits
   /// on both sides of the `.`, so `1.` and `.5` are not numbers and `1.foo()` stays a
-  /// method call. Letters right after the digits are its suffix (`u8`), which the checker
+  /// method call. An exponent (`1e30`, `2.5e-7`) has digits after its `e` and sign, or it isn't
+  /// one. Letters right after the digits are its suffix (`u8`), which the checker
   /// says is wrong when it isn't a number type. A `0x` or `0b` literal is a `0` with
   /// letters after it here; `ast::num` reads its digits.
-  #[regex(r"[0-9][0-9_]*(\.[0-9][0-9_]*)?([a-zA-Z][a-zA-Z0-9_]*)?")]
+  #[regex(r"[0-9][0-9_]*(\.[0-9][0-9_]*)?([eE][+-]?[0-9][0-9_]*)?([a-zA-Z][a-zA-Z0-9_]*)?")]
   Number,
 
   // infix ops
@@ -566,6 +567,22 @@ mod tests {
     check("0.5", TokenKind::Number);
     check("12.75", TokenKind::Number);
     check("3.0", TokenKind::Number);
+  }
+
+  #[test]
+  fn lex_number_with_an_exponent() {
+    for number in ["1e30", "1E3", "2.5e-7", "1e+21", "1_0.5e1_0f32", "1e3f64"] {
+      check(number, TokenKind::Number);
+    }
+    // Hex digits, a suffix, and a sum: no exponent.
+    for (code, first) in [
+      ("0xe+1", "0xe"),
+      ("5e-x", "5e"),
+      ("1e+x", "1e"),
+      ("2.0-1e3", "2.0"),
+    ] {
+      assert_eq!(kinds(code)[0], (TokenKind::Number, first), "{}", code);
+    }
   }
 
   fn kinds(input: &str) -> Vec<(TokenKind, &str)> {

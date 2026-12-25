@@ -1,0 +1,12 @@
+// A struct or trait in a function of a module is its own, whatever this file or its imports call theirs.
+pub f a(n) {
+  struct P { x: number, k: number = 5 }
+  trait T { f t(self): number }
+  impl T for P { f t(self) = self.x * 2 }
+  let p = P { x: n }
+  print(p.t() + p.k)
+  p
+}
+pub f outside() = P { x: "out" }
+struct Q { x: number }
+use three::{ P }

@@ -389,6 +389,8 @@ impl Resolver<'_> {
               for param in child.children() {
                 if param.kind() == SyntaxKind::VariableReference {
                   self.bind_token(first_name(&param));
+                } else {
+                  self.bind_pattern(Pat::cast(param));
                 }
               }
             }

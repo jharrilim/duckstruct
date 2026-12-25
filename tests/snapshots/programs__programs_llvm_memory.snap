@@ -65,6 +65,7 @@ enums: live=0 allocations=8 bytes=337
 enums_recursive: live=0 allocations=2 bytes=96
 equality: live=0 allocations=22 bytes=823
 error_or_any: live=0 allocations=9 bytes=261
+exponents: live=0 allocations=10 bytes=782
 ffi_callbacks: live=0 allocations=36 bytes=1889
 ffi_handles: live=0 allocations=32 bytes=1657
 ffi_libc: live=0 allocations=51 bytes=2772
@@ -158,6 +159,7 @@ let_alias_of_shadowed_binding: live=0 allocations=14 bytes=914
 let_function_recursion: live=0 allocations=10 bytes=293
 local_function_calls: live=0 allocations=10 bytes=298
 local_functions: live=0 allocations=2 bytes=65
+local_structs_modules: live=0 allocations=54 bytes=2084
 log: live=0 allocations=236 bytes=13337
 logic_parentheses: live=0 allocations=15 bytes=980
 long_lists: live=0 allocations=600009 bytes=28800751
@@ -241,6 +243,7 @@ param_named_like_a_global: live=0 allocations=4 bytes=114
 parameters_known_by_use: live=0 allocations=205 bytes=8639
 path: live=0 allocations=1466 bytes=58814
 pattern_literals: live=0 allocations=19 bytes=710
+pattern_parameters: live=0 allocations=100 bytes=3901
 plot: live=0 allocations=2252 bytes=122962
 pool_sizes: live=0 allocations=203 bytes=37715
 print_values: live=0 allocations=712 bytes=28101
@@ -309,6 +312,7 @@ struct_function_fields: live=0 allocations=23 bytes=1074
 struct_update: live=0 allocations=299 bytes=535791
 struct_update_modules: live=0 allocations=40 bytes=1692
 structs: live=0 allocations=0 bytes=0
+structs_before_definition: live=0 allocations=40 bytes=2246
 sums: live=0 allocations=20 bytes=1426
 sync_given_tasks: live=0 allocations=136 bytes=5552
 sync_running_task_native: live=0 allocations=12 bytes=500

@@ -341,8 +341,9 @@ What's left:
 | A request that comes alone waits longer than the server works on it, as its caches are cold by then and it uses more of them than Rust's does | Slow | To be decided |
 | Compiling takes twice as long as Rust's with its dependencies built, mostly LLVM's work on the program and the libraries it uses. It took three times as long | Slow | Built, in [optimized-builds.md](optimized-builds.md): `--incremental` takes about 2 s after an edit |
 
-Smaller ones, met and written around: there are no literals like `1e30`; a parameter can't be a pattern
-(`f((x, y)) = ...`); and a struct has to come before a function that makes one, which a function needn't.
+Smaller ones, met and written around, and fixed after: there were no literals like `1e30`; a parameter
+couldn't be a pattern (`f((x, y)) = ...`); and a struct had to come before a function that makes one, which a
+function needn't.
 
 ## Steps
 
