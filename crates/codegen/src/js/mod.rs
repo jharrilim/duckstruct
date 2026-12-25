@@ -1630,7 +1630,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
         if let TypedExpr::ObjectFieldAccess { object, field, .. } = self.tycheck.ty_db.expr(def) {
           let recv = self.generate_operand(object);
           let recv_ty = self.tycheck.ty_db.expr(object).ty();
-          let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+          let mut args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+          if let (Ty::Array(_), "dot", Ty::Number(t, v)) = (&recv_ty, field.as_str(), &ty) {
+            args_v.push(format!("\"{}\"", runtime_num(*t, *v)));
+          }
           // A push or a set in a loop's body that may be done in place (see `owned`).
           if let Some(token) = self.owned_pushes.borrow().get(expr) {
             self

@@ -728,7 +728,7 @@ error[type::unknown_method]: arrays have no field or method `nope`
 1 | print([1, 2].nope())
   |       ^^^^^^^^^^^ not part of arrays
   |
-  = help: arrays have the methods `length`, `push`, `set`, `join`, `to_bytes`, `all`, `any`, `chunks`, `contains`, `count`, `distinct`, `enumerate`, `find`, `first`, `flat_map`, `flatten`, `get`, `group_by`, `join_by`, `last`, `max_by`, `min_by`, `position`, `reverse`, `skip_while`, `slice`, `sort`, `sort_by`, `swap`, `take_while`, `to_set`, `update`, `windows`, `zip`
+  = help: arrays have the methods `length`, `push`, `set`, `dot`, `join`, `to_bytes`, `all`, `any`, `chunks`, `contains`, `count`, `distinct`, `enumerate`, `find`, `first`, `flat_map`, `flatten`, `get`, `group_by`, `join_by`, `last`, `max_by`, `min_by`, `position`, `reverse`, `skip_while`, `slice`, `sort`, `sort_by`, `swap`, `take_while`, `to_set`, `update`, `windows`, `zip`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -2023,6 +2023,28 @@ error[type::argument]: this argument doesn't fit `set`'s second parameter
   |
 1 | let m = ["a": 1].set("b", "c")
   |                           ^^^ expected `i32`, found `string`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== dot product of integers
+error[type::unknown_method]: `[i32]` has no method `dot`
+ --> main.ds:1:31
+  |
+1 | f score(a: [i32], b: [i32]) = a.dot(b)
+  |                               ^^^^^ this is a `[i32]`
+  |
+  = help: `dot` is for floats: convert each element with `as`, or add up integers in a loop
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== dot product of arrays of two lengths
+error[type::dot_lengths]: `dot` takes arrays of the same length, not of 2 and 1
+ --> main.ds:1:7
+  |
+1 | print([1.5, 2.5].dot([1.5]))
+  |       ^^^^^^^^^^^^^^^^^^^^^ each element is multiplied by the one at its index
 
 error: could not compile `main.ds` due to 1 error
 

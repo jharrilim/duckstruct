@@ -1,0 +1,33 @@
+// Loops that read at indexes worked out from their own, which are asked about once ahead of them.
+struct Input { lengths: [i32], n: i32 }
+let input = Input::decode("{\"lengths\": [0, 1, 7, 8, 9, 63, 64, 65, 71, 72, 200], \"n\": 12}")?
+
+f made(n: i32): [f64] = for i in 0..n { ((i * i % 23) as f64) + 0.25 }
+f whole(n: i32): [i32] = for i in 0..n { i * 31 % 17 }
+
+// Rounds of 8, and what's left over.
+f by_eights(a: [f64], b: [f64]): f64 {
+  let sums = for r in 0..a.length() / 8 |(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)| |sums| {
+    let (s0, s1, s2, s3, s4, s5, s6, s7) = sums
+    let i = r * 8
+    (
+      s0 + a[i] * b[i], s1 + a[i + 1] * b[i + 1], s2 + a[i + 2] * b[i + 2], s3 + a[i + 3] * b[i + 3],
+      s4 + a[i + 4] * b[i + 4], s5 + a[i + 5] * b[i + 5], s6 + a[i + 6] * b[i + 6], s7 + a[i + 7] * b[i + 7],
+    )
+  }
+  let (s0, s1, s2, s3, s4, s5, s6, s7) = sums
+  let left = for i in a.length() / 8 * 8..a.length() |0.0| |sum| sum + a[i] * b[i]
+  s0 + s1 + s2 + s3 + s4 + s5 + s6 + s7 + left
+}
+for n in input.lengths { print("${n}: ${by_eights(made(n), made(n + n % 3))}") }
+
+// A row of a grid, a column, backwards, and where only some rounds read.
+let width = input.n
+let (grid, marks) = (made(width * width), whole(width * width))
+f row(y: i32): f64 = for x in 0..width |0.0| |sum| sum + grid[y * width + x]
+f column(x: i32): f64 = for y in 0..width |0.0| |sum| sum + grid[y * width + x]
+f mixed(y: i32): i32 = for x in 0..width |0| |all| all ^ marks[y * width + x]
+f backwards(xs: [f64]): f64 = for i in 0..xs.length() |1.0| |sum| sum * 0.5 + xs[xs.length() - i - 1]
+f steps(xs: [f64]): f64 = for i in 0..xs.length() |0.0| |sum| if i > 0 { sum + xs[i] * xs[i - 1] } else { sum }
+print("${row(0)} ${row(width - 1)} ${column(0)} ${column(width - 1)}")
+print("${mixed(0)} ${mixed(width - 1)} ${backwards(grid)} ${steps(grid)}")

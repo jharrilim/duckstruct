@@ -1,0 +1,8 @@
+// The first round reads before the start, and the others don't.
+struct Input { n: i32 }
+let input = Input::decode("{\"n\": 80}")?
+
+f made(n: i32): [f64] = for i in 0..n { i as f64 }
+f before(xs: [f64], by: i32): f64 = for i in 0..xs.length() / 2 |0.0| |sum| sum + xs[i * 2 - by]
+print(before(made(input.n), input.n - 80))
+print(before(made(input.n), input.n - 79))

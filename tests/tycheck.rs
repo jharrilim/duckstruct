@@ -2008,7 +2008,7 @@ mod function_joins {
 
 mod array_element_types {
   use super::*;
-  use tycheck::typed_hir::ArrayTy;
+  use tycheck::typed_hir::{ArrayTy, NumTy};
 
   /// Type-check `code` with the built-in array methods (`.push`, `.length()`).
   fn check(code: &str) -> TyCheck {
@@ -2101,6 +2101,44 @@ let c = [E::A, E::B].set(0, E::B).set(1, E::A).set(0, E::A)",
       (
         "[1, 2].set(0, \"a\")",
         "this argument doesn't fit `set`'s second parameter",
+      ),
+    ] {
+      assert_eq!(errors(&check(code)), [error], "{}", code);
+    }
+  }
+
+  #[test]
+  fn a_dot_product_is_of_two_arrays_of_one_float() {
+    let tycheck = check(
+      "f same(a: [f32], b: [f32]) { a.dot(b) }
+f written(a: [f32]) { [0.5, 1.5].dot(a) }
+f any(a: [number], b: [number]) { a.dot(b) }
+let known = [1.5, 2].dot([2, 3])",
+    );
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    assert_eq!(ret_of(&tycheck, "same"), Ty::Number(NumTy::F32, None));
+    assert_eq!(ret_of(&tycheck, "written"), Ty::Number(NumTy::F32, None));
+    assert_eq!(ret_of(&tycheck, "any"), Ty::number());
+    let known = tycheck.ty_db.definition_expr("known").expect("known");
+    assert_eq!(known.ty().to_string(), "9");
+    for (code, error) in [
+      (
+        "[1.5, 2.5].dot([1.5])",
+        "`dot` takes arrays of the same length, not of 2 and 1",
+      ),
+      ("[1, 2].dot([3, 4])", "`[i32]` has no method `dot`"),
+      ("[\"a\"].dot([\"b\"])", "`[string]` has no method `dot`"),
+      (
+        "[1.5f32].dot([2.5f64])",
+        "this argument doesn't fit `dot`'s parameter",
+      ),
+      (
+        "[1.5].dot(2)",
+        "this argument doesn't fit `dot`'s parameter",
+      ),
+      (
+        "[1.5].dot()",
+        "method `dot` takes 1 argument but 0 were given",
       ),
     ] {
       assert_eq!(errors(&check(code)), [error], "{}", code);

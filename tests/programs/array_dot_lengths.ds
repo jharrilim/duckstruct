@@ -1,0 +1,7 @@
+// `dot` of arrays that aren't of the same length, which isn't known until it runs.
+struct Input { a: [f32], b: [f32] }
+let input = Input::decode("{\"a\": [1, 2, 3], \"b\": [4, 5]}")?
+
+f score(a: [f32], b: [f32]): f32 = a.dot(b)
+print(score(input.a, input.a))
+print(score(input.a, input.b))

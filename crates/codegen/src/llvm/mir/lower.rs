@@ -5167,6 +5167,57 @@ impl Lowerer<'_, '_> {
     Ok(Some(i))
   }
 
+  /// `recv.dot(other)`, for `recv` an array of `elem`s: the arrays' lengths are compared once,
+  /// and different ones stop the program.
+  fn array_dot(
+    &mut self,
+    b: &mut FunctionBuilder,
+    recv: Var,
+    elem: Option<Kind>,
+    other: &TypedDatabaseIdx,
+    ty: &Ty,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    let other = self.expr(b, other, scope)?;
+    if self.nevers.contains(&other) {
+      return Ok(other);
+    }
+    let other_elem = self.array_elem(b.kind(other))?;
+    let (len, other_len) = (Self::length_of(b, recv), Self::length_of(b, other));
+    let same = b.emit(Kind::Bool, Op::IntEq(len, other_len));
+    let (ok, differ) = (b.block(), b.block());
+    b.branch(same, (ok, vec![]), (differ, vec![]));
+    b.switch_to(differ);
+    let len = b.emit(Kind::Number, Op::IntToNumber(len));
+    let other_len = b.emit(Kind::Number, Op::IntToNumber(other_len));
+    self.fail(
+      b,
+      &[
+        Piece::Text("`dot` takes arrays of the same length, not of "),
+        Piece::Number(len),
+        Piece::Text(" and "),
+        Piece::Number(other_len),
+      ],
+    );
+    b.switch_to(ok);
+    // (Either may be a `[]`, whose elements have no kind.)
+    let (Some(k), Some(_)) = (elem, other_elem) else {
+      let zero = b.emit(Kind::Number, Op::Number(0.0));
+      return self.checked_number_result(b, zero, ty);
+    };
+    let is_float = match k {
+      Kind::Number => true,
+      Kind::Num(t) => t.is_float(),
+      _ => false,
+    };
+    if !is_float {
+      return Err(format!("LLVM backend: `dot` of an array of {}", k));
+    }
+    let other = self.coerce(b, other, b.kind(recv))?;
+    let sum = b.emit(k, Op::ArrayDot(recv, other));
+    self.checked_number_result(b, sum, ty)
+  }
+
   /// The array `recv`, of `elem`s, and the value of `arg`, which is to be one of them: the same
   /// kind as they are.
   fn fitted(
@@ -5284,6 +5335,7 @@ impl Lowerer<'_, '_> {
           };
           Ok(b.emit(b.kind(recv), Op::ArraySet(recv, i, x)))
         }
+        ("dot", [other]) => self.array_dot(b, recv, elem, other, ty, scope),
         // (An element that isn't counted holds nothing to let go of.)
         ("__emptied", [at]) => {
           let n = self.expr(b, at, scope)?;

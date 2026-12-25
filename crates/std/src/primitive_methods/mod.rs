@@ -53,6 +53,13 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
     array::array_set_signature,
     array::array_set_evaluate,
   ),
+  method(
+    Array,
+    "dot",
+    1,
+    array::array_dot_signature,
+    array::array_dot_evaluate,
+  ),
   PrimitiveMethodDescriptor {
     receiver: Array,
     name: "__emptied",

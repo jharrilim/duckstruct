@@ -3,6 +3,7 @@ source: tests/programs.rs
 expression: "lines.join(\"\\n\")"
 ---
 annotations: live=0 allocations=0 bytes=0
+array_dot: live=0 allocations=907 bytes=93157
 array_methods_on_parameters: live=0 allocations=61 bytes=5908
 array_params_keep_their_type: live=0 allocations=236 bytes=9490
 array_parts: live=0 allocations=417 bytes=24780
@@ -121,6 +122,7 @@ http_responses: live=0 allocations=292 bytes=14812
 http_streaming: live=0 allocations=4416 bytes=211097
 http_timeouts: live=0 allocations=2505 bytes=160140290
 if_without_else: live=0 allocations=45 bytes=2820
+index_rounds: live=0 allocations=184 bytes=20706
 indexing: live=0 allocations=6 bytes=190
 infinity: live=0 allocations=29 bytes=1751
 integer_sort: live=0 allocations=352 bytes=38036

@@ -1,0 +1,32 @@
+// `a.dot(b)`: the same to the last digit natively, in JavaScript and when compiling, for every
+// float type, and with lengths on each side of the 16 it adds up at a time.
+use math::{ Math }
+struct Input { a: [f64], b: [f32], c: [f32], none: [f64], ks: [f32], kd: [f64], n: [i32] }
+let ks = "[0.1, 0.7, 0.0000001, 3.3, 0.1, 9.9, 0.33, 0.77, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.1, 1.7]"
+let input = Input::decode("{\"a\": [0.1, 0.2, 0.3], \"b\": [0.1, 0.2, 0.3], \"c\": [3, 4, 5.5], \"none\": [], \"ks\": ${ks}, \"kd\": ${ks}, \"n\": [0, 1, 15, 16, 17, 31, 32, 33, 48, 100, 1000]}")?
+
+print(input.a.dot(input.a))
+print(input.b.dot(input.c))
+print("${input.none.dot(input.none)} ${input.none.dot([])} ${[].dot([])}")
+// Numbers written in the program are the type of the other's, on either side.
+print("${input.b.dot([0.5, 1.5, 0.1])} ${[0.5, 1.5, 0.1].dot(input.b)} ${input.b.dot([1, 2, 3])}")
+
+// Known when compiling, and not, and added up in one sum, which rounds another way.
+let known = [0.1f32, 0.7, 0.0000001, 3.3, 0.1, 9.9, 0.33, 0.77, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.1, 1.7]
+let doubles = [0.1, 0.7, 0.0000001, 3.3, 0.1, 9.9, 0.33, 0.77, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.1, 1.7]
+print("${known.dot(known)} ${input.ks.dot(input.ks)} ${for x in input.ks |0f32| |sum| sum + x * x}")
+print("${doubles.dot(doubles)} ${input.kd.dot(input.kd)} ${for x in input.kd |0.0| |sum| sum + x * x}")
+
+// In a function that isn't told the type.
+f alike(a, b) = (a.dot(b) as f64) / (a.dot(a).sqrt() * b.dot(b).sqrt())
+print(alike(input.a, [0.3, 0.2, 0.1]))
+print(alike(input.b, input.c))
+
+f made(n: i32, by: f32): [f32] = for i in 0..n { (i as f32) * by + 0.1f32 }
+f doubled(n: i32, by: f64): [f64] = for i in 0..n { (i as f64) * by + 0.1 }
+f halves(xs: [f32]): [f16] = for x in xs { x as f16 }
+f brains(xs: [f32]): [bf16] = for x in xs { x as bf16 }
+for n in input.n {
+  let (a, b) = (made(n, 0.37f32), made(n, -1.1f32))
+  print("${n}: ${a.dot(b)} ${doubled(n, 0.37).dot(doubled(n, 0.0013))} ${halves(a).dot(halves(b)) as f64} ${brains(a).dot(brains(b)) as f64}")
+}

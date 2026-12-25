@@ -1,0 +1,9 @@
+// The last round reads past the end, after the others did what they do.
+struct Input { n: i32 }
+let input = Input::decode("{\"n\": 80}")?
+
+f made(n: i32): [f64] = for i in 0..n { i as f64 }
+f fours(xs: [f64], rounds: i32): f64 =
+  for r in 0..rounds |0.0| |sum| sum + xs[r * 4] + xs[r * 4 + 3]
+print(fours(made(input.n), input.n / 4))
+print(fours(made(input.n - 1), input.n / 4))

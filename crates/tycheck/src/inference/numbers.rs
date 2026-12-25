@@ -581,6 +581,50 @@ impl TyCheck {
     expr
   }
 
+  /// For `object.dot(other)`, whose callee is `callee`: the two again, with the decimals written
+  /// in `object` made the type `other` holds (`[0.5, 1.5].dot(v)`, `v` an `[f32]`), as they are
+  /// in arithmetic. `None`, and it's reported, if their lengths are known not to be the same.
+  pub(super) fn check_dot(
+    &mut self,
+    object: TypedDatabaseIdx,
+    callee: TypedDatabaseIdx,
+    other: &TypedDatabaseIdx,
+    ast: &ast::expr::FunctionCall,
+  ) -> Option<(TypedDatabaseIdx, TypedDatabaseIdx)> {
+    let (own, other) = (self.ty_db.expr(&object).ty(), self.ty_db.expr(other).ty());
+    if let (Ty::Array(ArrayTy::Elements(a)), Ty::Array(ArrayTy::Elements(b))) = (&own, &other) {
+      if a.len() != b.len() {
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::dot_lengths",
+            format!(
+              "`dot` takes arrays of the same length, not of {} and {}",
+              a.len(),
+              b.len()
+            ),
+            ast.span(),
+          )
+          .with_primary_label("each element is multiplied by the one at its index".to_string()),
+        );
+        return None;
+      }
+    }
+    let converted = match &other {
+      Ty::Array(of) if of.element().num_ty().is_some_and(|t| t.is_float()) => {
+        self.convert_element(object, &other.deconst(), ast.span())
+      }
+      _ => object,
+    };
+    if converted == object {
+      return Some((object, callee));
+    }
+    let mut method = self.ty_db.expr(&callee).clone();
+    if let TypedExpr::ObjectFieldAccess { object, .. } = &mut method {
+      *object = converted;
+    }
+    Some((converted, self.ty_db.alloc(method)))
+  }
+
   /// The elements `vals`, of types `tys`, of an array literal (or a map's keys, or its
   /// values), with the flexible numbers among them the type the elements make: another
   /// element's (`[x, 0]` with `x` an `f64`), or one that holds them all.

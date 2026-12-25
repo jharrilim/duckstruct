@@ -73,7 +73,8 @@ the index is worked out with arithmetic that wraps, and the same overflow checks
 which means no. That's about the work of a few rounds, so a loop of under 8 goes on as it was.
 
 It's only done if every overflow check in the loop goes. One left would still be in LLVM's way, for
-twice the code. Index checks stay: LLVM takes out most of them.
+twice the code. Index checks may stay: LLVM takes out most of them, and see
+[below](#an-index-worked-out-from-the-loops) for the others.
 
 ### Calls
 
@@ -158,6 +159,39 @@ Nanoseconds to call the function above, best of 40:
 
 `matmul` takes 3% less, and is about level with Rust. No other benchmark changed. Few loops in `tests/programs`
 and `bench` are such: `matmul`'s, `spectral_norm`'s `dot`, and a handful more.
+
+### An index worked out from the loop's
+
+```
+for x in 0..width |0.0| |sum| sum + grid[y * width + x]
+```
+
+`y * width + x` only goes up as `x` does. So if the array has the first round's and the last's, it has all of
+those between, and that's asked ahead along with whether they fit. It goes for any index that only goes up or
+only down: `xs[r * 8 + 7]`, `xs[n - i - 1]`, `xs[i / 2]`. Not for `xs[i % 7]`, or `xs[ns[i]]`.
+
+- **Only where it's checked in every round.** In `if i > 0 { sum + xs[i - 1] }` the first round's index isn't in
+  the array, and nothing's wrong. Asking about it would always say no.
+- **For integers too,** unlike another array's length above. LLVM can't tell that `y * width + x` goes up by one
+  if the multiplication may stop the program, or if the check may.
+- **A loop may be longer for it.** A round that reads 8 elements of two arrays is over the 60 instructions a
+  loop made twice could have, and has the most to gain. Each such check allows 10 more, up to 240.
+
+Nanoseconds to call each, before and after, best of 30: a row of a grid of `f64`s, the same of `i32`s with `^`, and
+rounds of 4 over two arrays:
+
+| Numbers | `f64`s | | `i32`s | | Rounds of 4 | |
+|---|--:|--:|--:|--:|--:|--:|
+| 1 | 2.2 | 2.1 | 3.5 | 2.3 | 0.6 | 0.6 |
+| 4 | 3.9 | 3.8 | 5.3 | 4.1 | 1.8 | 1.8 |
+| 8 | 5.0 | 4.6 | 6.7 | 4.0 | 3.3 | 3.3 |
+| 16 | 19.4 | 7.1 | 9.1 | 4.5 | 6.3 | 6.4 |
+| 32 | 26.9 | 12.5 | 10.3 | 5.5 | 12.9 | 8.0 |
+| 100 | 56.5 | 38.3 | 13.2 | 11.3 | 46.3 | 24.5 |
+| 1,000 | 602 | 578 | 99 | 51 | 406 | 251 |
+
+Rounds of 8 of 128 `f32`s, with a running sum for each, went from 112 ns to about 15, as LLVM now does four at a time.
+No benchmark has such a loop, so none changed: all 21 compile to the same code.
 
 ## 2. An `if` with no branch
 
@@ -542,6 +576,9 @@ places in memory, and how much longer `ds compile` takes and how much bigger pro
 - Another array's length (`two_arrays*.ds`, and a table): 90 random programs did the same in 12,600 runs, 3,900 of
   them stopping, with arrays a little longer or shorter than each other. Each question left out, or a check
   dropped that wasn't asked about, makes one of the programs here do something else.
+- An index worked out from the loop's (`index_rounds*.ds`, and a table): 40 random programs did the same in 9,600 runs,
+  5,183 of them stopping, with arrays about as long as the loops go. With the question about either end left out, all 8
+  tried did something else.
 - `if`s on odd or even (`odd_or_even*.ds`, and a table in `mir/tests.rs`): 60 random programs did the same
   in 11,520 runs, 2,482 of them stopping. With all but the first overflow let pass, all 8 tried did
   something else, and with `n % 2 == 1` taken to say that others are even, 1 of 8 did. Once it was only for

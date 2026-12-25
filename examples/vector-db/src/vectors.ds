@@ -1,11 +1,8 @@
 // Arithmetic on vectors, each an array of numbers.
 use math::{ Math, infinity }
 
-// How alike two vectors of length 1 are: 1 when they point the same way, 0 at a right angle,
-// -1 when they point opposite ways.
-pub f dot(a: [f32], b: [f32]): f32 = for x in a |0f32| |sum, i| sum + x * b[i]
-
-// `v` made 1 long, so that `dot` compares only where vectors point. `None` for one that points
+// `v` made 1 long. The dot product of two such vectors, `a.dot(b)`, says how alike where they point
+// is: 1 the same way, 0 at a right angle, and -1 opposite ways. `None` for one that points
 // nowhere (all zeros), or has a number that's too large for an `f32`.
 pub f scaled(v: [f32]): Option<[f32]> {
   // Squares of an `f32` can be too large for one, but not for an `f64`.
@@ -36,10 +33,4 @@ test "a very long or short vector points where it did" {
   let tiny = (10).pow(-30) as f32
   assert(is_near(scaled([3f32 * huge, 4f32 * huge]), [0.6f32, 0.8f32]))
   assert(is_near(scaled([3f32 * tiny, 4f32 * tiny]), [0.6f32, 0.8f32]))
-}
-
-test "dot says how alike vectors are" {
-  assert(dot([1f32, 0f32], [1f32, 0f32]) == 1f32)
-  assert(dot([1f32, 0f32], [0f32, 1f32]) == 0f32)
-  assert(dot([1f32, 0f32], [-1f32, 0f32]) == -1f32)
 }

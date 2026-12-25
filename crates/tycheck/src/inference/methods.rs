@@ -315,6 +315,29 @@ impl TyCheck {
           }
           return self.ty_db.alloc(TypedExpr::Error);
         }
+        let (object, callee) = match method {
+          "dot" => match self.check_dot(object, *callee, &args[0], ast) {
+            Some(both) => both,
+            None => return self.ty_db.alloc(TypedExpr::Error),
+          },
+          _ => (object, *callee),
+        };
+        let callee = &callee;
+        // (As they are for what `check_dot` made of it.)
+        let (params, ret) = match method {
+          "dot" => {
+            let own = self.ty_db.expr(&object).ty();
+            let of_own = self.lookup_primitive_descriptor(&own, method);
+            match of_own.and_then(|d| (d.signature)(&own)) {
+              Some(Ty::Function {
+                params,
+                ret: Some(r),
+              }) => (params, *r),
+              _ => (params, ret),
+            }
+          }
+          _ => (params, ret),
+        };
         let (params, widened) =
           self.params_held(scope, callee, object, method, params, args, module_map);
         let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();

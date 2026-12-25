@@ -576,6 +576,10 @@ fn check_kinds(
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*descending, "a bool", |k| k == Kind::Bool);
     }
+    Op::ArrayDot(a, b) => {
+      expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
+      expect(*b, "an array", |k| matches!(k, Kind::Array(_)));
+    }
     Op::ArrayRest(a, from, trailing) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*from, "an int index", |k| k == Kind::Int);

@@ -2,7 +2,7 @@
 //! with `sep` between each two, `""` for none), and `__order`, which the prelude's `sort` and
 //! `sort_by` are written with.
 
-use tycheck::typed_hir::{ArrayTy, Num, Ty};
+use tycheck::typed_hir::{Arith, ArrayTy, Num, NumTy, Ty};
 
 /// The type every element of an array receiver has (`Ty::Generic` when unknown or mixed).
 fn array_element_ty(recv: &Ty) -> Ty {
@@ -85,6 +85,80 @@ pub(super) fn array_emptied_signature(recv: &Ty) -> Option<Ty> {
     params: vec![Ty::Generic],
     ret: Some(Box::new(Ty::array_of(array_element_ty(recv)))),
   })
+}
+
+/// `a.dot(b)`: each element of `a` times the one of `b` at its index, added up. Only for floats:
+/// integers would have to be checked for an overflow at each step. (That `b` holds the same
+/// type, and is as long, the checker says for itself.)
+pub(super) fn array_dot_signature(recv: &Ty) -> Option<Ty> {
+  if !matches!(recv, Ty::Array(_)) {
+    return None;
+  }
+  let elem = array_element_ty(recv);
+  let ret = match &elem {
+    Ty::Number(t, _) if t.is_float() || *t == NumTy::Any => elem.deconst(),
+    Ty::Generic => elem.clone(),
+    // `[]`: 0, which is a number of any type.
+    Ty::Never => Ty::Number(NumTy::Float, None),
+    _ => return None,
+  };
+  Some(Ty::Function {
+    params: vec![Ty::array_of(elem)],
+    ret: Some(Box::new(ret)),
+  })
+}
+
+/// How many running sums `dot` has. Part of what it promises, as it decides how the result is
+/// rounded: the LLVM backend's `ds_dot` and JavaScript's `dot` have as many.
+const DOT_SUMS: usize = 16;
+
+/// The dot product of two known arrays. Element `i`'s product goes to running sum `i % 16`, as
+/// long as there are 16 elements to go. Then the upper half of the sums is added to the lower,
+/// until there's one, and what's left over is added to that in order. Each step is rounded to
+/// the elements' type, so every backend and processor gives the same.
+pub(super) fn array_dot_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  let (Ty::Array(ArrayTy::Elements(a)), [Ty::Array(ArrayTy::Elements(b))]) = (recv, args) else {
+    return None;
+  };
+  if a.len() != b.len() {
+    return None;
+  }
+  let ty = match array_element_ty(recv) {
+    Ty::Number(t, _) if t.is_float() => t,
+    Ty::Never => NumTy::Float,
+    _ => return None,
+  };
+  let values = |xs: &[Ty]| -> Option<Vec<Num>> {
+    let value = |x: &Ty| match x {
+      Ty::Number(_, v) => v.and_then(|v| v.fit(ty)),
+      _ => None,
+    };
+    xs.iter().map(value).collect()
+  };
+  let (a, b) = (values(a)?, values(b)?);
+  let add = |x: Num, y: Num| x.arith(Arith::Add, y, ty).ok();
+  let products: Option<Vec<Num>> = a
+    .iter()
+    .zip(&b)
+    .map(|(x, y)| x.arith(Arith::Mul, *y, ty).ok())
+    .collect();
+  let products = products?;
+  let rounds = products.chunks_exact(DOT_SUMS);
+  let left = rounds.remainder();
+  let mut sums = vec![Num::Float(0.0); DOT_SUMS];
+  for round in rounds {
+    for (sum, x) in sums.iter_mut().zip(round) {
+      *sum = add(*sum, *x)?;
+    }
+  }
+  while sums.len() > 1 {
+    let upper = sums.split_off(sums.len() / 2);
+    for (sum, x) in sums.iter_mut().zip(upper) {
+      *sum = add(*sum, x)?;
+    }
+  }
+  let sum = left.iter().try_fold(sums[0], |sum, x| add(sum, *x))?;
+  Some(Ty::Number(ty, Some(sum)))
 }
 
 pub(super) fn array_join_signature(recv: &Ty) -> Option<Ty> {

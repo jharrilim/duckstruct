@@ -196,6 +196,7 @@ impl Display for Op {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "compress.{} {}", op.name(), args.join(" "))
       }
+      Op::ArrayDot(a, b) => write!(f, "dot {} {}", a, b),
       Op::ArraySorted(a, descending) => write!(f, "array_sorted {} {}", a, descending),
       Op::ArrayOrder(a, descending) => write!(f, "array_order {} {}", a, descending),
       Op::ArrayRest(a, from, trailing) => write!(f, "array_rest {} {} {}", a, from, trailing),
