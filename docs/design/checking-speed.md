@@ -79,4 +79,69 @@ What was checked, against `ds` from before:
   which values it looked at.
 - **A `let` in a body with the name of something in its caller** goes by a hidden name, so what's found for one caller doesn't fit another:
   about 5,000.
-- **Flattening scopes** is still about a sixth of the instructions.
+
+# Scopes and memory
+
+Status: built, with mimalloc. "Before" is with the design above.
+
+Checking `vector-db` takes 4,334 million instructions. Flattening scopes (`Scope::flatten`) was 12.8% of them, and allocating and freeing memory about
+27%.
+
+## Flattening scopes
+
+A closure has a flattened copy of the scope it was made in. The tables share what they have, so copying one is cheap, but laying the caller's frames and
+the closure's over each other goes through every name both have, hundreds in a large program, nearly all of which mean the same already.
+
+1. **Sort only the names that change.** Each table was put in the order its names were given in, before finding out that nearly all could be left
+   alone. Now those are left out first (`Names::iter_if`).
+2. **Look up whose a name is when it's asked.** Each closure had a map of every name it can see, for whether it's from the body it was made in
+   (`own_names`). It's asked about a few of them, so it can keep the body's frames and look in those.
+3. **Leave out two lookups for each name.** In a flattened frame, a name is only in one of `defs`, `args` and `captured`.
+
+Together they take 6.5% off `vector-db`'s instructions, and 3.1% off `api-server`'s. Flattening is 6.5% after. A debug build still compares each scope with
+one flattened frame by frame.
+
+**Not worth it: flattening only when a function is called.** Of 4,190 scopes put off, 1,846 were flattened after all, and those are the ones that take long: 0.1%.
+
+## Another allocator
+
+`ds` uses the C library's. With mimalloc as the Rust code's (`#[global_allocator]` in `src/main.rs`, which only `ds` has), it takes 0.2 MB more on disk.
+It's MIT licensed, and built from C, as SQLite is. Compiled programs don't have it. Having it do LLVM's memory too (`override`) gained nothing more.
+
+### One of our own
+
+Two were tried, each about 60 lines, with a 1 MB chunk for each thread. One only goes up and never frees anything up to 64 KB. The other
+puts what's freed, up to 1 KB, in a list for its size (each 16 bytes) and gives it out again. The C library does the rest. All with the changes to scopes,
+medians in turns:
+
+| | C library | mimalloc | Only up | With lists |
+|---|--:|--:|--:|--:|
+| `vector-db`, `ds check --json` | 342 ms | 294 ms | 331 ms | 299 ms |
+| `vector-db`, `--dev` | 688 ms | 593 ms | 659 ms | 578 ms |
+| `api-server`, `ds check --json` | 98 ms | 90 ms | 103 ms | 84 ms |
+| `api-server`, `--dev` | 323 ms | 296 ms | 328 ms | 290 ms |
+| `vector-db`, `ds check --json`, one processor | 763 ms | 645 ms | 800 ms | 694 ms |
+| `vector-db`, `ds check --json`, most memory | 154 MB | 193 MB | 666 MB | 174 MB |
+
+Never freeing gains little, probably as each new block is memory the processor hasn't touched yet. With lists it's as quick as mimalloc, within what the times
+move by, and takes less memory. But what a thread had in its lists is lost when it ends, which would have to be handed on for `ds repl`, and it's unsafe code to look after.
+
+## What they give
+
+Medians in turns, each with a cache of its own. A build is one after a comment changed:
+
+| | Before | After |
+|---|--:|--:|
+| `vector-db`, `ds check --json` | 314 ms | 246 ms |
+| `vector-db`, `--dev` | 614 ms | 530 ms |
+| `api-server`, `ds check --json` | 100 ms | 84 ms |
+| `api-server`, `--dev` | 304 ms | 280 ms |
+| `vector-db`, `ds check --json`, one processor | 710 ms | 539 ms |
+| `vector-db`, `--dev`, one processor | 1,223 ms | 993 ms |
+| `vector-db`, `ds check --json`, most memory | 166 MB | 210 MB |
+| `api-server`, `ds check --json`, most memory | 61 MB | 85 MB |
+
+Four processors unless it says so, 15 rounds (9 with one). Most of it is mimalloc's: what the scopes give is 6% with one processor, and less than the times move by with four.
+
+The native code of 439 test programs is the same byte for byte, 504 files have the same diagnostics and JavaScript, and 520
+versions of `vector-db` with tokens changed at random the same diagnostics. It's only been built on Linux.
