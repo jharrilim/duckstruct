@@ -1,6 +1,7 @@
 # Duckstruct against Rust
 
-The same programs written in both languages, timed side by side.
+The same programs written in both languages, timed side by side. Each of these does one thing;
+[vector-db/](vector-db/README.md) times a whole server.
 
 ```bash
 runt bench                               # everything: about a minute, once built

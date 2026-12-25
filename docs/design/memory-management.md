@@ -267,6 +267,14 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
    (`take_fields`, in `fields.rs`). It's only done just before: an update in between would find a field held
    once while the object still has it, and change it for both.
 
+   **On the side of an `if` that needs it.** In `if w.seen[at] { w } else { Walk { seen: w.seen.set(at, true),
+   best: with(w.best, at) } }`, every field is read ahead of the `if`, so that each can be changed in place. Each was
+   `dup`ed there too, and dropped again where `w` is given back as it was. Now a `dup` goes on past what only
+   reads, and into both sides of a branch, to where there's a `drop` of the same value or of its object
+   (`dup_late`). With the first they're both left out, and at the second the field is taken. The walk of
+   `examples/vector-db`, which meets most vectors more than once, has no counting left for those it has met:
+   its searches take 7 to 10% less.
+
    Those two took `map_text` from 0.91x to 0.85x of what it was, after what [map-speed.md](map-speed.md) did for
    the last bytes of its keys, and left 122 optimized programs 5% smaller.
 

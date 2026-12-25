@@ -1,0 +1,62 @@
+// skip-js: `net` needs a native build
+// Two tasks that always have something for each other, through channels, while a client and a server talk and a
+// timer runs: the sockets and the timer are still heard of.
+use net::{ connect, listen, Listener }
+use task::{ channel }
+use time::{ sleep }
+
+let there: Channel<i32> = channel()
+let back: Channel<i32> = channel()
+let done: Channel<boolean> = channel()
+
+// Sends on what it gets, until the other's channel is closed.
+f answer(): Task<i32> = match there.recv().await {
+  Option::Some { value } => { let _ = back.send(value + 1); answer().await },
+  Option::None => { back.close(); 0 },
+}
+f ask(n: i32): Task<i32> = if done.length() == 2 { there.close(); n } else {
+  let _ = there.send(n)
+  match back.recv().await {
+    Option::Some { value } => ask(value).await,
+    Option::None => n,
+  }
+}
+f serve(server: Listener) = {
+  let conn = server.accept().await?
+  let count = for _ in 0..50 |0| |n| match conn.read_line().await? {
+    Option::Some { value } => { let _ = conn.write_text("${value}, ${n}\n").await?; n + 1 },
+    Option::None => n,
+  }
+  conn.close()
+  count
+}
+f talk(address: string) = {
+  let conn = connect(address).await?
+  let heard = for i in 0..50 |0| |n| {
+    let _ = conn.write_text("line ${i}\n").await?
+    match conn.read_line().await? {
+      Option::Some { value } => if value == "line ${i}, ${i}" { n + 1 } else { n },
+      Option::None => n,
+    }
+  }
+  conn.close()
+  let _ = done.send(true)
+  heard
+}
+f wait() = {
+  sleep(20).await
+  let _ = done.send(true)
+  "slept"
+}
+
+let answers = answer()
+let asks = ask(0)
+let server = listen("127.0.0.1:0").await?
+let served = serve(server)
+let talked = talk(server.address())
+let slept = wait()
+print("heard ${talked.await?}")
+print("served ${served.await?}")
+print(slept.await)
+print(if asks.await > 100 { "busy all along" } else { "wasn't busy" })
+server.close()

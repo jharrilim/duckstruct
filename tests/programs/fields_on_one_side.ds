@@ -1,0 +1,41 @@
+// Fields that only one side of an `if` needs are counted, or taken, there. What else holds them must not see them
+// change.
+struct Heap { items: [i32], count: i32 }
+struct Walk { seen: [boolean], names: [string], best: Heap }
+
+f with(h: Heap, x: i32): Heap = Heap { items: h.items.push(x), count: h.count + 1 }
+f met(w: Walk, at: i32): Walk = if w.seen[at] { w } else {
+  let seen = w.seen.set(at, true)
+  if w.best.count == 3 && w.best.items[0] < at {
+    Walk { seen, names: w.names.push("far " + at), best: w.best }
+  } else {
+    Walk { seen, names: w.names, best: with(w.best, at) }
+  }
+}
+// Both sides have an array of the struct's, and one has the struct too.
+f split(w: Walk, x: i32): { left: [string], right: Walk } = {
+  let names = w.names
+  if x > 2 { { left: names.push("x" + x), right: w } } else { { left: names, right: Walk { seen: w.seen, names: names.push("y" + x), best: w.best } } }
+}
+// Several `if`s before it's needed.
+f late(w: Walk, x: i32): i32 = {
+  let items = w.best.items
+  if x == 0 { 0 } else if x == 1 { items.length() } else if x == 2 { w.names.length() } else { items.push(x)[items.length()] + w.seen.length() }
+}
+f shown(w: Walk): string = "" + w.seen.length() + " [" + w.names.join(",") + "] " + w.best.count + ":" + (for x in w.best.items { "" + x }).join(",")
+
+let start = Walk { seen: for i in 0..9 { false }, names: ["first " + 1], best: Heap { items: [], count: 0 } }
+let places: [i32] = [4, 2, 4, 6, 1, 8, 2, 8, 5]
+let kept = for at in places |{ all: [start], w: start }| |s| {
+  let w = met(s.w, at)
+  { all: s.all.push(w), w }
+}
+for w in kept.all { print(shown(w)) }
+let alone = for at in places |start| |w| met(w, at)
+print(shown(alone))
+for x in [1, 5] {
+  let both = split(alone, x)
+  print(both.left.join(",") + " | " + shown(both.right) + " | " + shown(alone))
+}
+for x in 0..5 { print(late(alone, x)) }
+print(shown(start))

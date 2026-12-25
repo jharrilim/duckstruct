@@ -1611,6 +1611,18 @@ void ds_net_read(void *task, double handle, double mode, double n) {
   serve_reads(s);
 }
 
+/* Queues a write, the wait for which starts with the first one queued. That's tried straight away: there's nearly
+ * always room, so there's no need to ask first. */
+static void queue_write(sock *s, op *w) {
+  int only = !s->writes.head;
+  if (s->write_within && only) s->write_by = now_ms() + s->write_within;
+  push(&s->writes, w);
+#ifdef DS_CANCEL
+  if (giving_up()) return;
+#endif
+  if (only && !s->tls && !s->pipe) send_writes(s);
+}
+
 void ds_net_write(void *task, double handle, const void *data) {
   pending++;
   sock *s = lookup_handle(handle);
@@ -1621,9 +1633,7 @@ void ds_net_write(void *task, double handle, const void *data) {
   op *w = new_op(task, WRITE);
   w->len = block_length(data);
   w->data = copy(data, w->len);
-  /* The wait starts with the first write queued. */
-  if (s->write_within && !s->writes.head) s->write_by = now_ms() + s->write_within;
-  push(&s->writes, w);
+  queue_write(s, w);
 }
 
 /* `ds_net_write`, with the file descriptors `fds` ("3,7": numbers, between commas) going with
@@ -1822,8 +1832,7 @@ void ds_net_ws_write(void *task, double handle, double kind, const void *data) {
   op *w = new_op(task, kind == WS_PONG ? PONG : WRITE);
   w->data = must(ds_ws_frame((int)kind, data, block_length(data), s->ws == WS_CLIENT, &w->len));
   if (kind == WS_CLOSE) s->ws_closing = 1;
-  if (s->write_within && !s->writes.head) s->write_by = now_ms() + s->write_within;
-  push(&s->writes, w);
+  queue_write(s, w);
 }
 
 /* Closes a WebSocket now. What's waiting to be sent goes first, and then a close with `data`
@@ -2412,6 +2421,15 @@ int ds_net_wait(int fd) {
   }
   put_off = 0;
 #endif
+  /* With results to give already, as from a channel, the sockets needn't be asked about first: a
+   * request can take many such steps. But they are every so often, as a program can keep making
+   * them, and when a limit has passed, so that what's due comes in its order. */
+  static int unasked;
+  if (ready_head && unasked < 16 && until_limit() != 0) {
+    unasked++;
+    return deliver();
+  }
+  unasked = 0;
   /* Listeners that have waited long enough for file handles are watched again. */
   for (int64_t i = 0; i < slot_count; i++)
     if (slots[i].retry_at && now_ms() >= slots[i].retry_at) slots[i].retry_at = 0;

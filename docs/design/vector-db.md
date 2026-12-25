@@ -1,7 +1,7 @@
 # A vector database, as an example
 
-Status: steps 1 to 4 are built. The measurements are of prototypes, on 4 cores, best of 9 in turns unless it
-says otherwise.
+Status: built. How it does against Rust is [below](#against-rust). The other measurements are of prototypes, on
+4 cores, best of 9 in turns unless it says otherwise.
 
 ## Goal
 
@@ -210,6 +210,19 @@ Reading `{"row": [128 numbers]}` into a struct takes **85 µs**: as long as find
 text and parsing each number takes Rust 7 µs. That isn't a JSON parser, so it's a floor, but the gap is ours to
 look into.
 
+The parser went over the text's characters first, making a list of tokens, and then over those. Now it's one loop
+over the bytes, with no tokens (`crates/std/ds/json.ds`). Numbers are worked out from their digits where that's
+exact, up to 2^53 and a power of ten of up to 22, and only given to `strtod` otherwise. For a body of
+2.6 KB, 128 numbers:
+
+| | Before | Now |
+|---|--:|--:|
+| Checking that it's UTF-8, and making it text | 16 µs | 1.3 µs |
+| Reading the JSON | 105 µs | 13 µs |
+
+It gives the same for 19,003 valid texts made at random. Of 11,032 that aren't valid, 288 now have another error
+reported: the first one in the text, where it was one the first pass had met further on.
+
 ### Files
 
 12,800,000 `f32`s, or 51 MB:
@@ -251,6 +264,30 @@ Values never change, so threads could share them if counting them were safe. A c
 count this", as string literals' do. That needs a design of its own ([threads.md](threads.md) decided against
 freezing the top level), once there's a program to try it on.
 
+### Against Rust
+
+[`bench/vector-db`](../../bench/vector-db/README.md) has the whole tables, and what's behind them. Both build the same
+graph, find the same vectors, and save the same bytes. "Before" is an earlier, shorter run, with the compiler as it was
+at the start of step 5:
+
+| | Before | Now | Rust, one thread |
+|---|--:|--:|--:|
+| Building the index | 3,773 ms | 4,008 ms | 3,401 ms |
+| A search | 136 µs | 119 µs | 103 µs |
+| A search for a tag | 1,472 µs | 1,343 µs | 1,055 µs |
+| `PUT` | 539 µs | 368 µs | 314 µs |
+| `POST /search` | 441 µs | 327 µs | 206 µs |
+| Searches a second, 8 connections | 2,846 | 4,461 | 5,999 |
+| The most memory held | 46 MB | 46 MB | 34 MB |
+| Compiling | 12.6 s | 11.9 s | 3.7 s |
+
+(Building took 8% less than before when the two were timed in turns: this machine is slower at some times than at
+others.)
+
+What it took: the JSON parser, asking the system about sockets only when there's nothing else to do and writing to them
+straight away ([net.md](net.md)), and counting references only on the side of an `if` that needs it
+([memory-management.md](memory-management.md)).
+
 ## Gaps
 
 What's fixed, and with which step:
@@ -273,6 +310,9 @@ What's fixed, and with which step:
 | A function called `read` or `write`, called from further up in the file, was taken for `file`'s | Refused | 4 |
 | A loop starting from `{ pieces: [], end: 0 }`, in a function of any `T`, couldn't fill the array | Refused | 4 |
 | `Result::Ok { ... }` at the end of a function with a `?` is an error that didn't say the function adds the `Ok` itself | Message | 4 |
+| Reading numbers from JSON was slow, and so was making text of bytes | Slow | 5 |
+| A request that goes through channels asked the system 8 times whether there was anything new on a socket | Slow | 5 |
+| A function that gives a struct back as it was, or changed, counted each of its parts up and down either way. The graph's walk does so for each vector it meets | Slow | 5 |
 | A parameter called `is`, or any other keyword, made errors through the rest of the file: 35 of them, now 1 | Message | 4 |
 
 What's left:
@@ -281,11 +321,12 @@ What's left:
 |---|---|---|
 | No heap in the standard library. The example's is 40 lines of plain code and quick enough, so it can stay there. It would be worth adding once a second program wants one | Missing | To be decided |
 | `random` can't be given a seed. What suited the example isn't a generator, which would be one more thing to hand on, but the `at`th number of a seed: `bits(seed, at)`, in 10 lines | Missing | To be decided |
-| `for x in xs { x.push(1) }` copies each `x`, even when nothing else holds `xs`. `xs.update(i, ...)` for each doesn't | Slow | Step 5 |
-| A function that takes a struct apart counts each part up and the struct down, where it could take them over. The graph's walk does so for each vector it meets | Slow | Step 5 |
-| Reading numbers from JSON is slow | Slow | Step 5 |
-| Vectors are wherever they were allocated, among what else each request made. A search through them takes about twice as long as through ones made together: 12.5 ms for 50,000 of 128 numbers, where the prototype took 13 for 100,000 | Slow | Step 5 |
+| `for x in xs { x.push(1) }` copies each `x`, even when nothing else holds `xs`. `xs.update(i, ...)` for each doesn't | Slow | To be decided |
+| Vectors are wherever they were allocated, among what else each request made. A search through them takes about twice as long as through ones made together: 12.5 ms for 50,000 of 128 numbers, where the prototype took 13 for 100,000 | Slow | To be decided |
 | No way to write a struct with some fields changed. `index.ds` writes every field of its `Index` out three times, and `graph.ds` its `Walk` four | Missing | To be decided |
+| A request that comes alone waits longer than the server works on it, as its caches are cold by then and it uses more of them than Rust's does | Slow | To be decided |
+| Writing an `f32` as text takes about 1 µs, as it tries more and more digits until the number comes back the same | Slow | To be decided |
+| Compiling takes 12 s, mostly LLVM going over the HTTP library, which is compiled with every program | Slow | To be decided |
 | Threads can't share a large value | Missing | Its own design |
 
 Smaller ones, met and written around: there are no literals like `1e30`; a parameter can't be a pattern
@@ -305,7 +346,7 @@ meets it, with a test, and not worked around in the example.
 4. **Saving and loading,** and numbers to and from bytes. Built: see [Files](#files).
 5. **Rust and the measurements:** building, loading, a search (the middle one and the slowest in a hundred),
    requests a second, memory, the share found, and how long each takes to compile. Then JSON, and whatever
-   else turns out to be behind.
+   else turned out to be behind. Built: see [Against Rust](#against-rust).
 
 The Rust version is what a Rust programmer would write, with the same graph, settings and data, `axum` and
 `serde`. It has `dot`'s 16 running sums, as anyone who measured it would add some. Both have to find the same

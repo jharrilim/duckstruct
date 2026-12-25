@@ -1,0 +1,74 @@
+// The index by itself, without a server: `engine COUNT DIMENSIONS FILE`. `rust/src/bin/engine.rs`
+// is the same in Rust, and has to print the same but for the times. It's built among the example's
+// own files (see run.py).
+use disk
+use index
+use index::{ Index, Wanted }
+use os::{ args }
+use sample
+use sample::{ Sample }
+use time::{ monotonic }
+
+f number(text: string): i32 = match text.to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+let given = args()
+let count = number(given[0])
+let dimensions = number(given[1])
+let path = given[2]
+let clusters = if count < 20 { 1 } else { count / 20 }
+let made = Sample { seed: 5, dimensions, clusters, spread: 0.5f32 }
+let vectors = for at in 0..count { sample::vector(made, at) }
+let queries = for at in count..count + 1000 { sample::vector(made, at) }
+
+let start = monotonic()
+let built = for vector in vectors |index::empty(dimensions)| |index, i|
+  index::put(index, "v${i}", vector, ["n": "${i % 4}"])
+print("ms build ${monotonic() - start}")
+
+// Searches for each of `queries`, and gives the ids each found.
+f searches(
+  what: string,
+  index: Index,
+  queries: [[f32]],
+  tags: Map<string, string>,
+  exact: boolean,
+): [[string]] {
+  let done = for query in queries |{ times: [], ids: [], scores: 0f64 }| |so_far| {
+    let start = monotonic()
+    let found = index::search(index, Wanted { query, tags, exact })
+    let took = monotonic() - start
+    {
+      times: so_far.times.push(took),
+      ids: so_far.ids.push(for one in found { one.id }),
+      scores: so_far.scores + (for one in found |0f64| |sum| sum + (one.score as f64)),
+    }
+  }
+  let times = done.times.sort()
+  print("ms ${what} ${times[times.length() / 2]}")
+  print("ms ${what}-slow ${times[times.length() * 99 / 100]}")
+  print("scores ${what} ${done.scores}")
+  done.ids
+}
+
+let near = searches("graph", built, queries, [:], false)
+let nearest = searches("exact", built, queries, [:], true)
+let _ = searches("tagged", built, queries, ["n": "1"], false)
+let found = for ids in near |0| |sum, i| sum + ids.count(f(id) = nearest[i].contains(id))
+print("found ${found} of ${queries.length() * 10}")
+
+let start = monotonic()
+match disk::save(built, path).await {
+  Result::Ok { value } => print("ms save ${monotonic() - start}"),
+  Result::Err { error } => print(error),
+}
+let start = monotonic()
+match disk::load(path).await {
+  Result::Ok { value: Option::Some { value } } => {
+    print("ms load ${monotonic() - start}")
+    print("vectors ${index::count(value)}")
+  },
+  _ => print("not loaded"),
+}

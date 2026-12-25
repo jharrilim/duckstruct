@@ -64,6 +64,16 @@ cargo build -q --release --features llvm
 python3 bench/run.py "$@"
 ```
 
+## Bench-vector-db
+
+Time `examples/vector-db`, a whole server, against the same one in Rust. Needs LLVM 22, and crates.io the first time. Extra arguments go to `bench/vector-db/run.py`, e.g. `runt bench-vector-db -- --count 100000`. See `bench/vector-db/README.md`.
+
+```bash
+set -euo pipefail
+cargo build -q --release --features llvm
+python3 bench/vector-db/run.py "$@"
+```
+
 ## Docker
 
 Run things inside the resource-limited docker/test image.

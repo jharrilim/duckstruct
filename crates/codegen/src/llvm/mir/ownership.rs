@@ -59,6 +59,7 @@ pub(crate) fn insert_rc_program(program: &mut Program, generator: &LlvmGenerator
   for f in program.functions.iter_mut().chain([&mut program.main]) {
     super::fields::read_fields_first(f, &borrowed);
     let lent = insert_rc(f, is_counted, &borrowed, &set_again);
+    super::fields::dup_late(f);
     super::fields::take_fields(f, |k| generator.counted_parts(k));
     if !lent.is_empty() {
       program.lent.insert(f.name.clone(), lent);

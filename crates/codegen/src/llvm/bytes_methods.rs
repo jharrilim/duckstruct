@@ -14,6 +14,8 @@
 //! replaces with one U+FFFD, as JavaScript's `TextDecoder` and Rust's
 //! `String::from_utf8_lossy` do.
 
+use inkwell::basic_block::BasicBlock;
+use inkwell::builder::Builder;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{FunctionValue, IntValue, PointerValue};
 use inkwell::{FloatPredicate, IntPredicate};
@@ -472,6 +474,34 @@ impl<'ctx> Rc<'_, 'ctx> {
     )
   }
 
+  /// Asks whether the 8 bytes from `i` at `p`, of `len`, are there and all ASCII, as nearly all
+  /// text is, so that they're passed over at once: those 8, where to go on if they are, and
+  /// where if not. Ends the block it's in.
+  fn ascii_word(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    p: PointerValue<'ctx>,
+    len: IntValue<'ctx>,
+    i: IntValue<'ctx>,
+  ) -> Result<(IntValue<'ctx>, BasicBlock<'ctx>, BasicBlock<'ctx>), String> {
+    let i64_t = self.context.i64_type();
+    let [look, ascii, one] = self.blocks(f, ["word", "ascii", "one"]);
+    let left = e(b.build_int_sub(len, i, "left"))?;
+    let eight = i64_t.const_int(8, false);
+    let fits = e(b.build_int_compare(IntPredicate::UGE, left, eight, "fits"))?;
+    e(b.build_conditional_branch(fits, look, one))?;
+    b.position_at_end(look);
+    let word = e(b.build_load(i64_t, self.byte_ptr(b, p, i)?, "word"))?.into_int_value();
+    let load = word.as_instruction().ok_or("a load is an instruction")?;
+    load.set_alignment(1).map_err(|err| err.to_string())?;
+    let high_bits = i64_t.const_int(0x8080_8080_8080_8080, false);
+    let high = e(b.build_and(word, high_bits, "high"))?;
+    let none = e(b.build_int_compare(IntPredicate::EQ, high, i64_t.const_zero(), "none"))?;
+    e(b.build_conditional_branch(none, ascii, one))?;
+    Ok((word, ascii, one))
+  }
+
   /// `ds_utf8_error_at(p, len) -> i64`: where the `len` bytes at `p` stop being UTF-8, or -1.
   fn text_error_at(&self) -> Result<FunctionValue<'ctx>, String> {
     let (ptr, i64_t) = (self.ptr_t(), self.context.i64_type());
@@ -492,6 +522,12 @@ impl<'ctx> Rc<'_, 'ctx> {
         let more = e(b.build_int_compare(IntPredicate::ULT, iv, len, "more"))?;
         e(b.build_conditional_branch(more, check, done))?;
         b.position_at_end(check);
+        let (_, ascii, one) = rc.ascii_word(b, f, p, len, iv)?;
+        b.position_at_end(ascii);
+        let past = e(b.build_int_add(iv, i64_t.const_int(8, false), "past"))?;
+        i.add_incoming(&[(&past, ascii)]);
+        e(b.build_unconditional_branch(head))?;
+        b.position_at_end(one);
         let n = rc.call_int(b, rc.utf8_step()?, &[p.into(), len.into(), iv.into()])?;
         let invalid = e(b.build_int_compare(IntPredicate::SLT, n, i64_t.const_zero(), "invalid"))?;
         e(b.build_conditional_branch(invalid, bad, step))?;
@@ -541,6 +577,24 @@ impl<'ctx> Rc<'_, 'ctx> {
         let more = e(b.build_int_compare(IntPredicate::ULT, iv, len, "more"))?;
         e(b.build_conditional_branch(more, check, done))?;
         b.position_at_end(check);
+        let (word, ascii, one) = rc.ascii_word(b, f, p, len, iv)?;
+        b.position_at_end(ascii);
+        let [copy_word, past_word] = rc.blocks(f, ["copy_word", "past_word"]);
+        e(b.build_conditional_branch(writes, copy_word, past_word))?;
+        b.position_at_end(copy_word);
+        let store = e(b.build_store(rc.byte_ptr(b, out, nv)?, word))?;
+        store.set_alignment(1).map_err(|err| err.to_string())?;
+        e(b.build_unconditional_branch(past_word))?;
+        b.position_at_end(past_word);
+        let eight = i64_t.const_int(8, false);
+        let (i8, n8) = (
+          e(b.build_int_add(iv, eight, "i8"))?,
+          e(b.build_int_add(nv, eight, "n8"))?,
+        );
+        i.add_incoming(&[(&i8, past_word)]);
+        n.add_incoming(&[(&n8, past_word)]);
+        e(b.build_unconditional_branch(head))?;
+        b.position_at_end(one);
         let step = rc.call_int(b, rc.utf8_step()?, &[p.into(), len.into(), iv.into()])?;
         let ok = e(b.build_int_compare(IntPredicate::SGT, step, i64_t.const_zero(), "ok"))?;
         e(b.build_conditional_branch(ok, valid, invalid))?;

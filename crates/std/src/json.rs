@@ -1,10 +1,12 @@
 //! Standard library `json` module (`use json::{ parse, stringify, pretty, encode, to_json,
 //! Json, Field, JsonError, Access }`): JSON text to `Json` values and back.
 //!
-//! Written in Duckstruct, as two folds with no recursion to overflow on long input: one
-//! over the text's characters, giving tokens (strings with their escapes decoded, numbers,
-//! words, punctuation), and one over the tokens, with a stack of the arrays and objects
-//! still open. Five leaves the backends implement by name do what the language can't yet:
+//! Written in Duckstruct, as one loop over the text's bytes, with no recursion to overflow on
+//! long input. What it goes on with is what's wanted next, and a stack of the arrays and
+//! objects still open. Bytes that are plain are passed over together: a string without escapes
+//! is a slice of the text, and a number of up to 2^53, with a power of ten of up to 22, is
+//! worked out from its digits, which gives the closest float. It stops at the first mistake.
+//! Five leaves the backends implement by name do what the language can't yet:
 //!
 //! - `__parse_number(text)`: a JSON number's text (already checked against JSON's grammar)
 //!   as a number. JavaScript's `Number`, C's `strtod` on LLVM.

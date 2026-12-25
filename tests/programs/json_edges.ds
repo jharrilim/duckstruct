@@ -1,0 +1,31 @@
+// Numbers at the ends of what can be worked out exactly, escapes, deep nesting, and which mistake is told of.
+use json::{ parse, stringify, Json }
+
+f tried(text: string) = match parse(text) {
+  Result::Ok { value } => print(stringify(value)),
+  Result::Err { error } => print(error.message()),
+}
+
+for number in [
+  "9007199254740991", "9007199254740992", "9007199254740993", "-9007199254740993", "18446744073709551616",
+  "1e22", "1e23", "123456789e22", "9007199254740993e-1", "0.1", "0.30000000000000004", "1e-22", "1e-23", "4.35e2",
+  "0.000001", "1E+2", "1e-2", "-0", "-0.0", "0e9", "0.0e-400", "1e308", "1e309", "-1e309", "5e-324", "1e-400",
+  "179769313486231570000000000000000000000", "0.00000000000000000000000000000000000012345678901234567890",
+  "1e99999999999", "1e-99999999999", "123456789012345678901234567890.123456789012345678901234567890",
+  "2.2250738585072014e-308", "00", "-01", "+1", ".5", "1.e2", "1e+", "--1", "1-", "0x10", "1_000", "NaN", "Infinity",
+] { tried(number) }
+
+for text in [
+  "\"\"", "\"\\\"\\\\\\/\\b\\f\\n\\r\\t\"", "\"a\\u0041é\\u00e9\\u20ac\\ud83d\\ude00z\"", "\"\\u0000\"", "\"\\uD83D\\n\"",
+  "\"\\ud83d\\u0041\"", "\"\\u00\"", "\"\\", "\"é", "\"\t\"", "\"\u{7f}\"",
+  " \t\r\n [ ] ", " { } ", "[ [ ] , { } , { \"a\" : [ ] } ]", "{\"a\":1,\"a\":2}", "{\"\":null}",
+  "[}", "{]", "[1,,2]", "[,1]", "{,}", "{\"a\"}", "{\"a\",1}", "{\"a\":}", "{\"a\":1 \"b\":2}", "{\"a\":1]", "]", ",", ":",
+  "1 2", "[] []", "true false", "truex", "nullnull", "True", "\u{a0}1", "é",
+  // The first of two.
+  "[1 2, \"\\x\"]", "[tru, 01]", "{\"a\" 1, \"b\": \"", "[\"\\x\", 1 2]",
+] { tried(text) }
+
+f deep(n: i32): string = "[".repeat(n) + "1" + "]".repeat(n)
+print(match parse(deep(500)) { Result::Ok { value } => stringify(value).length(), Result::Err { error } => 0 })
+print(match parse("{\"a\":".repeat(300) + "1" + "}".repeat(300)) { Result::Ok { value } => stringify(value).length(), Result::Err { error } => 0 })
+print(match parse("[".repeat(300)) { Result::Ok { value } => "parsed?", Result::Err { error } => error.message() })

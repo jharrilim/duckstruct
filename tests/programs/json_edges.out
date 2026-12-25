@@ -1,0 +1,88 @@
+9007199254740991
+9007199254740992
+9007199254740992
+-9007199254740992
+18446744073709552000
+1e+22
+1e+23
+1.23456789e+30
+900719925474099.2
+0.1
+0.30000000000000004
+1e-22
+1e-23
+435
+0.000001
+100
+0.01
+0
+0
+0
+0
+1e+308
+null
+null
+5e-324
+0
+1.7976931348623156e+38
+1.2345678901234567e-37
+null
+0
+1.2345678901234568e+29
+2.2250738585072014e-308
+malformed number `00` at character 0
+malformed number `-01` at character 0
+unexpected `+` at character 0
+unexpected `.` at character 0
+malformed number `1.e2` at character 0
+malformed number `1e+` at character 0
+malformed number `--1` at character 0
+malformed number `1-` at character 0
+unexpected `x` at character 1
+unexpected `_` at character 1
+unexpected `N` at character 0
+unexpected `I` at character 0
+""
+"\"\\/\b\f\n\r\t"
+"aAéé€😀z"
+"\u0000"
+lone surrogate in a \u escape at character 8
+lone surrogate in a \u escape at character 12
+malformed \u escape at character 5
+unterminated string at character 0
+unterminated string at character 0
+control character in a string at character 1
+""
+[]
+{}
+[[],{},{"a":[]}]
+{"a":1,"a":2}
+{"":null}
+expected a value or `]`, found `}` at character 1
+expected a string key or `}`, found `]` at character 1
+expected a value, found `,` at character 3
+expected a value or `]`, found `,` at character 1
+expected a string key or `}`, found `,` at character 1
+expected `:`, found `}` at character 4
+expected `:`, found `,` at character 4
+expected a value, found `}` at character 5
+expected `,` or a closing bracket, found a string at character 7
+expected `,` or a closing bracket, found `]` at character 6
+expected a value, found `]` at character 0
+expected a value, found `,` at character 0
+expected a value, found `:` at character 0
+expected the end of the text, found a number at character 2
+expected the end of the text, found `[` at character 3
+expected the end of the text, found `false` at character 5
+unexpected `truex` at character 0
+unexpected `nullnull` at character 0
+unexpected `T` at character 0
+unexpected ` ` at character 0
+unexpected `é` at character 0
+expected `,` or a closing bracket, found a number at character 3
+unexpected `tru` at character 1
+expected `:`, found a number at character 5
+unknown escape `\x` at character 3
+1001
+1801
+expected a value or `]`, found end of text at character 300
