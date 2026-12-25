@@ -1,47 +1,25 @@
-//! A cache of compiled functions, for unoptimized builds (`OptLevel::None`: `ds run`,
-//! `ds test`), where most of a build after checking is turning LLVM IR into machine code,
-//! and most of that code is the standard library's, the same from one build to the next.
+//! A module's text cut into pieces, each a module of its own, for `units` to compile: some of its
+//! functions, the types and constants they name, and declarations of what else they use.
 //!
-//! An unoptimized module has nothing going between its functions: none is inlined into
-//! another. So once LLVM's pipeline has run over the whole module (it lowers coroutines),
-//! the module's text is cut into pieces, one for each function, each a module of its own:
-//! the function, the types and constants it names, and declarations of what else it uses.
-//! A piece's object file is kept in the cache under a hash of its text, so a function whose
-//! text hasn't changed is never compiled again, in this program or another. The names in
-//! the text say what they name rather than when it was made (see `names`), so an edit to one
-//! function leaves the text of the others as it was.
+//! What can't be in several objects is in one piece, the rest: every global that changes, `main`.
+//! Constants are in each piece that names them, for the linker to keep one of.
 //!
-//! What can't be in several objects stays in one piece, the rest: every global that
-//! changes, the table backtraces read, `main`. Constants are in each piece that names them,
-//! for the linker to keep one of.
-//!
-//! Anything in the text this doesn't know leaves the module whole (`cut` gives `None`), to
-//! be compiled as it always was.
+//! Anything in the text this doesn't know leaves the module whole (`Text::read` and the others give
+//! `None`), to be compiled as it is.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use inkwell::context::Context;
 use inkwell::memory_buffer::MemoryBuffer;
 use inkwell::module::Module;
-use inkwell::targets::{FileType, TargetMachine};
+use inkwell::targets::TargetMachine;
 
 use super::names::stable_hash;
-
-/// Changed when what a piece's object depends on does, besides its text and LLVM's
-/// version: how pieces are cut, and how the target machine is made (`host_target_machine`).
-const FORMAT: &str = "2";
 
 /// The functions that stay in the rest: the program's own top, and the end of its code.
 pub(super) fn stays(name: &str) -> bool {
   name == "main" || name == "ds_frames_end" || name.starts_with("ds_top")
-}
-
-/// A module's text, cut: each function's piece, in the module's order, and the rest.
-pub(crate) struct Pieces {
-  /// Each cached function's name and its piece's text.
-  pub(crate) functions: Vec<(String, String)>,
-  pub(crate) rest: String,
 }
 
 /// One thing at the top level of a module's text.
@@ -517,39 +495,6 @@ impl<'t, 'a> Piece<'t, 'a> {
   }
 }
 
-/// `ir`, a whole module's text, cut into pieces. `None` when it can't be.
-pub(crate) fn cut(ir: &str) -> Option<Pieces> {
-  let text = Text::read(ir)?;
-  let copyable = HashSet::new();
-  let piece = |defined: BTreeSet<usize>, rest: bool| {
-    let mut piece = Piece::new(&text, defined, &copyable, rest);
-    piece.gather()?;
-    piece.written(&HashSet::new())
-  };
-  let mut functions = Vec::new();
-  let mut rest = BTreeSet::new();
-  for (i, (name, item)) in text.items.iter().enumerate() {
-    match item {
-      Item::Define { .. } if !stays(name.trim_matches('"')) => {
-        functions.push((name.to_string(), piece(BTreeSet::from([i]), false)?));
-      }
-      Item::Define { .. } => {
-        rest.insert(i);
-      }
-      Item::Global(global) => {
-        if in_the_rest(name, global)? {
-          rest.insert(i);
-        }
-      }
-      Item::Declare(_) => {}
-    }
-  }
-  Some(Pieces {
-    functions,
-    rest: piece(rest, true)?,
-  })
-}
-
 /// What an object is kept under: a hash of the `text` it's made from, and of what else decides the
 /// machine code: `format`, for how it's made, and `machine`.
 pub(super) fn key(format: &str, text: &str, machine: &str) -> String {
@@ -586,15 +531,6 @@ pub(super) fn module<'ctx>(text: &str, context: &'ctx Context) -> Result<Module<
   })
 }
 
-/// Compiles `text`, a module, to the object file `path`, with `machine`.
-fn compile(text: &str, machine: &TargetMachine, path: &Path) -> Result<(), String> {
-  let context = Context::create();
-  let module = module(text, &context)?;
-  machine
-    .write_to_file(&module, FileType::Object, path)
-    .map_err(|e| format!("Failed to write object file: {}", e))
-}
-
 /// Has `write` make the file `path` of a cache. It's written beside it, then moved into place: another
 /// build, in this process or not, may be making the same one.
 pub(super) fn keep(
@@ -613,57 +549,35 @@ pub(super) fn keep(
   std::fs::rename(&partial, path).map_err(|e| format!("Failed to keep {}: {}", path.display(), e))
 }
 
-/// The object files of `pieces`: each function's from `cache`, compiled into it first if it
-/// isn't there (several at a time), in the module's order; and the rest's, compiled to
-/// `rest_path` every time. `machine` makes a target machine, one for each thread.
-pub(crate) fn objects(
-  pieces: &Pieces,
-  cache: &Path,
-  rest_path: &Path,
-  machine: &(dyn Fn() -> Result<TargetMachine, String> + Sync),
-) -> Result<Vec<PathBuf>, String> {
-  let described = machine_name(&machine()?);
-  let paths: Vec<PathBuf> = pieces
-    .functions
-    .iter()
-    .map(|(_, text)| {
-      let key = key(FORMAT, text, &described);
-      cache.join(&key[..2]).join(format!("{}.o", key))
-    })
-    .collect();
-  let missing: Vec<usize> = (0..paths.len()).filter(|&i| !paths[i].is_file()).collect();
-  let next = std::sync::atomic::AtomicUsize::new(0);
-  let threads = std::thread::available_parallelism()
-    .map_or(1, |n| n.get())
-    .min(missing.len() / 16 + 1);
-  let work = || -> Result<(), String> {
-    let machine = machine()?;
-    loop {
-      let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-      let Some(&i) = missing.get(n) else {
-        return Ok(());
-      };
-      let (name, text) = &pieces.functions[i];
-      keep(&paths[i], |path| compile(text, &machine, path))
-        .map_err(|e| format!("{} (`{}`)", e, name))?;
-    }
-  };
-  let results: Vec<Result<(), String>> = std::thread::scope(|scope| {
-    let others: Vec<_> = (1..threads).map(|_| scope.spawn(work)).collect();
-    let mut results = vec![compile(&pieces.rest, &machine()?, rest_path), work()];
-    results.extend(others.into_iter().map(|t| {
-      t.join()
-        .unwrap_or_else(|_| Err("a thread compiling stopped".to_string()))
-    }));
-    Ok::<_, String>(results)
-  })?;
-  results.into_iter().collect::<Result<Vec<()>, String>>()?;
-  Ok(paths)
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  /// `ir` cut into a piece for each function but `main`, by name, and the rest.
+  fn cut(ir: &str) -> Option<(Vec<(&str, String)>, String)> {
+    let text = Text::read(ir)?;
+    let copyable = HashSet::new();
+    let piece = |defined: BTreeSet<usize>, rest: bool| {
+      let mut piece = Piece::new(&text, defined, &copyable, rest);
+      piece.gather()?;
+      piece.written(&HashSet::new())
+    };
+    let mut functions = Vec::new();
+    let mut rest = BTreeSet::new();
+    for (i, (name, item)) in text.items.iter().enumerate() {
+      let in_the_rest = match item {
+        Item::Define { .. } => stays(name),
+        Item::Global(global) => in_the_rest(name, global)?,
+        Item::Declare(_) => continue,
+      };
+      if in_the_rest {
+        rest.insert(i);
+      } else if let Item::Define { .. } = item {
+        functions.push((*name, piece(BTreeSet::from([i]), false)?));
+      }
+    }
+    Some((functions, piece(rest, true)?))
+  }
 
   const MODULE: &str = r#"; ModuleID = 'main'
 source_filename = "main"
@@ -705,11 +619,11 @@ attributes #1 = { "frame-pointer"="non-leaf" }
 
   #[test]
   fn a_module_is_cut_into_a_piece_for_each_function() {
-    let pieces = cut(MODULE).expect("cut");
-    let names: Vec<&str> = pieces.functions.iter().map(|(n, _)| n.as_str()).collect();
+    let (functions, rest) = cut(MODULE).expect("cut");
+    let names: Vec<&str> = functions.iter().map(|(n, _)| *n).collect();
     assert_eq!(names, ["\"f_m/first\"", "second"]);
     assert_eq!(
-      pieces.functions[0].1,
+      functions[0].1,
       r#"target triple = "x86_64-pc-linux-gnu"
 %pair = type { ptr, i64 }
 @strlit_1 = linkonce_odr hidden constant [3 x i8] c"hi\00"
@@ -724,7 +638,7 @@ entry:
 "#
     );
     assert_eq!(
-      pieces.functions[1].1,
+      functions[1].1,
       r#"target triple = "x86_64-pc-linux-gnu"
 %pair = type { ptr, i64 }
 @slots = external hidden thread_local(localexec) global [4 x ptr]
@@ -738,7 +652,7 @@ entry:
 "#
     );
     assert_eq!(
-      pieces.rest,
+      rest,
       r#"target triple = "x86_64-pc-linux-gnu"
 %pair = type { ptr, i64 }
 @count = hidden global i64 0
@@ -753,20 +667,6 @@ entry:
 }
 "#
     );
-  }
-
-  #[test]
-  fn a_piece_does_not_depend_on_the_other_functions() {
-    let other = "define internal void @other() #1 {\nentry:\n  ret void\n}\n\ndefine i32 @main()";
-    let with_other = MODULE.replacen("define i32 @main()", other, 1);
-    let (alone, among) = (cut(MODULE).expect("cut"), cut(&with_other).expect("cut"));
-    for (name, text) in &alone.functions {
-      assert!(
-        among.functions.contains(&(name.clone(), text.clone())),
-        "{}",
-        name
-      );
-    }
   }
 
   #[test]

@@ -1,16 +1,24 @@
-//! Optimizing a large program in units, each kept in a cache: for an incremental build
-//! (`--incremental`), which is optimized and quick to make again after an edit.
+//! Making a program in units, each kept in a cache, so that it's quick to make again after an edit: one
+//! that isn't optimized (`OptLevel::None`: `ds run`, `ds test`), and an incremental build
+//! (`--incremental`), which is.
 //!
-//! Optimized functions depend on each other through inlining, so one can't be compiled by itself as
-//! an unoptimized one is (`pieces`). But it depends only on what can be inlined into it. A **unit** is
-//! some functions, with a copy of each small function they call, directly or not. It's optimized
-//! apart from the others, and its object file is kept under a hash of its text.
+//! A **unit** is some functions, compiled apart from the others, with its object file kept under a hash
+//! of its text. The names in the text say what they name rather than when it was made (see `names`), so
+//! an edit to one function leaves the others' units as they were.
+//!
+//! **Without optimizing**, nothing goes between functions, so each is a unit of its own, but for `main`,
+//! the top level and the globals that change, which are the **rest**. Most are the standard library's,
+//! the same in every program.
+//!
+//! **Optimized** functions depend on each other through inlining, so one can't be compiled by itself.
+//! But it depends only on what can be inlined into it, so a unit has a copy of each small function that
+//! its own call, directly or not.
 //!
 //! - A large function of a library is a unit of its own: the same in every program that has it.
 //! - The large functions of one of the program's own modules are a unit together. What's called from one
 //!   place in one goes in its caller's, as LLVM always inlines those.
 //! - `main`, the top level, the functions of the program's own file and the globals that change are the
-//!   **rest**.
+//!   rest.
 //! - What's small is in each unit that names it, and the linker keeps one of those left.
 //!
 //! A program made like this can be slower than one optimized whole, as LLVM can't use what all the
@@ -36,16 +44,21 @@ use inkwell::targets::FileType;
 use inkwell::values::{AsValueRef, BasicValue, FunctionValue};
 
 use super::backtrace;
-use super::module::{host_target_machine, CALLED_FROM_OUTSIDE};
+use super::module::{host_target_machine, pipeline, CALLED_FROM_OUTSIDE};
 use super::names::{short, stable_hash};
 use super::pieces::{self, in_the_rest, names_after, stays, Item, Piece, Text};
 use crate::OptLevel;
 
 /// Changed when what a unit's object depends on does, besides its text and LLVM's version: how it's
 /// optimized (`compile`), and how the target machine is made.
-const FORMAT: &str = "1";
+fn format(level: OptLevel) -> &'static str {
+  match level {
+    OptLevel::Full => "1",
+    OptLevel::None => "1, not optimized",
+  }
+}
 
-/// How many instructions a program has for this to be worth it, by default.
+/// How many instructions a program has for optimizing it in units to be worth it, by default.
 pub(crate) const LEAST: usize = 10_000;
 
 /// The most lines a function has to be copied to the units that name it. LLVM inlines few that are larger.
@@ -65,9 +78,11 @@ pub(crate) struct How<'a> {
   pub(crate) libraries: &'a HashSet<String>,
   /// The functions' names in the source, by LLVM name.
   pub(crate) source_names: &'a HashMap<String, String>,
+  /// How much each is optimized.
+  pub(crate) level: OptLevel,
 }
 
-/// Functions to optimize together.
+/// Functions to compile together.
 struct Unit {
   /// What they're called together: the same in every build.
   name: String,
@@ -123,7 +138,7 @@ fn call_fast(module: &Module) {
   }
 }
 
-/// Makes `module` ready to be cut into units, once what the program never uses is gone from it. What
+/// Makes `module` ready to be cut into units to optimize, once what the program never uses is gone from it. What
 /// this finds out about a function comes from it and what it calls, never from its callers, so that a
 /// library's functions are the same in every program.
 fn prepare(module: &Module) -> Result<(), String> {
@@ -137,21 +152,25 @@ fn prepare(module: &Module) -> Result<(), String> {
     .map_err(|e| format!("LLVM optimization failed: {}", e.to_string_lossy()))
 }
 
-/// Which unit a function is in by its name, and whether that's one of the program's own code.
-fn unit_of(name: &str, libraries: &HashSet<String>) -> (String, bool) {
+/// Which unit a function is in by its name, and whether LLVM can do more with those that nothing outside
+/// it names: with the program's own code, optimized.
+fn unit_of(name: &str, how: &How) -> (String, bool) {
   // The versions of one for wider processors go with it (`f.wide1`).
   let base = name.split('.').next().unwrap_or(name);
   if stays(base) {
     return (String::new(), true);
   }
+  if how.level == OptLevel::None {
+    return (base.to_string(), false);
+  }
   match base.strip_prefix("f_").map(|f| f.rsplit_once('/')) {
-    Some(Some((module, _))) if !libraries.contains(module) => (format!("f_{}/", module), true),
+    Some(Some((module, _))) if !how.libraries.contains(module) => (format!("f_{}/", module), true),
     Some(None) if !base.contains("_impl") => (String::new(), true),
     _ => (base.to_string(), false),
   }
 }
 
-/// `ir`, a module `prepare`d, cut into units: the last is the rest. `None` when it can't be.
+/// `ir`, a module's text, cut into units: the last is the rest. `None` when it can't be.
 fn plan(ir: &str, how: &How) -> Option<Vec<Unit>> {
   let text = Text::read(ir)?;
   let name = |i: usize| text.items[i].0.trim_matches('"');
@@ -177,8 +196,12 @@ fn plan(ir: &str, how: &How) -> Option<Vec<Unit>> {
         _ => None,
       })
   };
-  let whole =
-    |header: &str| header.contains(" noinline ") || header.contains(" presplitcoroutine ");
+  // What's never inlined, so neither copied nor any quicker beside its caller.
+  let whole = |header: &str| {
+    how.level == OptLevel::None
+      || header.contains(" noinline ")
+      || header.contains(" presplitcoroutine ")
+  };
   let copyable: HashSet<usize> = functions()
     .filter(|(i, header, body)| {
       !whole(header)
@@ -190,7 +213,7 @@ fn plan(ir: &str, how: &How) -> Option<Vec<Unit>> {
     .collect();
   let mut units: HashMap<usize, (String, bool)> = functions()
     .filter(|(i, ..)| !copyable.contains(i))
-    .map(|(i, ..)| (i, unit_of(name(i), how.libraries)))
+    .map(|(i, ..)| (i, unit_of(name(i), how)))
     .collect();
 
   // What's called from one place, in the program's own code, goes with its caller.
@@ -301,26 +324,26 @@ fn table(unit: &Unit) -> String {
 }
 
 /// What `unit`'s object is kept under: a hash of all that decides what's in it.
-fn key(unit: &Unit, machine: &str) -> String {
+fn key(unit: &Unit, level: OptLevel, machine: &str) -> String {
   let names: String = unit
     .names
     .iter()
     .map(|(llvm, source)| format!("{}={}\n", llvm, source.as_deref().unwrap_or("?")))
     .collect();
   pieces::key(
-    FORMAT,
+    format(level),
     &unit.text,
     &format!("{}\n{}\n{}", machine, unit.name, names),
   )
 }
 
-/// Optimizes `unit` and writes its object file to `path`.
-fn compile(unit: &Unit, path: &Path) -> Result<(), String> {
+/// Optimizes `unit` as much as `level` says, and writes its object file to `path`.
+fn compile(unit: &Unit, level: OptLevel, path: &Path) -> Result<(), String> {
   let context = Context::create();
   let module = pieces::module(&unit.text, &context)?;
-  let machine = host_target_machine(OptLevel::Full)?;
+  let machine = host_target_machine(level)?;
   module
-    .run_passes("default<O2>", &machine, PassBuilderOptions::create())
+    .run_passes(pipeline(level), &machine, PassBuilderOptions::create())
     .map_err(|e| format!("LLVM optimization failed: {}", e.to_string_lossy()))?;
   let names: HashMap<&str, &str> = unit
     .names
@@ -334,10 +357,10 @@ fn compile(unit: &Unit, path: &Path) -> Result<(), String> {
 }
 
 /// Writes what comes after all the units: where the program's code ends, and the table of their tables.
-fn compile_last(tables: &[String], path: &Path) -> Result<(), String> {
+fn compile_last(tables: &[String], level: OptLevel, path: &Path) -> Result<(), String> {
   let context = Context::create();
   let module = context.create_module("last");
-  let machine = host_target_machine(OptLevel::Full)?;
+  let machine = host_target_machine(level)?;
   module.set_triple(&machine.get_triple());
   module.set_data_layout(&machine.get_target_data().get_data_layout());
   backtrace::add_table_of_tables(&module, tables);
@@ -348,24 +371,26 @@ fn compile_last(tables: &[String], path: &Path) -> Result<(), String> {
 
 /// Makes the program `module` has, checked and with only what it uses, in units: gives their object
 /// files, in the cache, to link ahead of the one this writes to `path`. `None` when it can't be cut,
-/// which leaves it to be made whole. What was cut is written to `ir_path`.
+/// which leaves it to be made whole. What was cut is written to `ir_path`, as it was before optimizing.
 pub(crate) fn objects(
   module: &Module,
   how: &How,
   ir_path: &Path,
   path: &Path,
 ) -> Result<Option<Vec<PathBuf>>, String> {
-  prepare(module)?;
+  if how.level == OptLevel::Full {
+    prepare(module)?;
+  }
   let ir = module.print_to_string().to_string();
   let Some(units) = plan(&ir, how) else {
     return Ok(None);
   };
   std::fs::write(ir_path, &ir).map_err(|e| format!("Failed to write IR: {}", e))?;
-  let machine = pieces::machine_name(&host_target_machine(OptLevel::Full)?);
+  let machine = pieces::machine_name(&host_target_machine(how.level)?);
   let paths: Vec<PathBuf> = units
     .iter()
     .map(|unit| {
-      let key = key(unit, &machine);
+      let key = key(unit, how.level, &machine);
       how.cache.join(&key[..2]).join(format!("{}.o", key))
     })
     .collect();
@@ -385,11 +410,11 @@ pub(crate) fn objects(
     let Some(&i) = missing.get(next.fetch_add(1, Ordering::Relaxed)) else {
       return Ok(());
     };
-    pieces::keep(&paths[i], |path| compile(&units[i], path))
+    pieces::keep(&paths[i], |path| compile(&units[i], how.level, path))
       .map_err(|e| format!("{} (in `{}`)", e, units[i].name))?;
   })?;
   let tables: Vec<String> = units.iter().map(table).collect();
-  compile_last(&tables, path)?;
+  compile_last(&tables, how.level, path)?;
   if !missing.is_empty() {
     clear(how.cache, now);
   }
@@ -493,10 +518,15 @@ attributes #0 = {{ nounwind }}
   }
 
   fn planned(ir: &str) -> Vec<Unit> {
+    planned_at(OptLevel::Full, ir)
+  }
+
+  fn planned_at(level: OptLevel, ir: &str) -> Vec<Unit> {
     let how = How {
       cache: Path::new(""),
       libraries: &HashSet::from(["http".to_string()]),
       source_names: &HashMap::from([("f_api/once".to_string(), "api/once".to_string())]),
+      level,
     };
     plan(ir, &how).expect("units")
   }
@@ -557,6 +587,38 @@ attributes #0 = {{ nounwind }}
     }
   }
 
+  /// Nothing goes between functions that aren't optimized: each is by itself, whatever its size.
+  #[test]
+  fn without_optimizing_each_function_is_a_unit() {
+    let units = planned_at(OptLevel::None, &module(""));
+    let all: Vec<(&str, Vec<String>)> = units
+      .iter()
+      .map(|u| (u.name.as_str(), defines(u)))
+      .collect();
+    let each = |name| match name {
+      "ds_small" => (name, vec!["hidden fastcc void @ds_small".to_string()]),
+      _ => (name, vec![format!("hidden fastcc void @\"{name}\"")]),
+    };
+    assert_eq!(
+      all,
+      [
+        each("ds_small"),
+        each("f_api/once"),
+        each("f_http/read__s"),
+        each("f_web/held"),
+        each("f_web/serve"),
+        each("f_web/tiny"),
+        ("", vec!["i32 @main".to_string()]),
+      ]
+    );
+    // Its text says nothing of the other functions, but how to call those it does.
+    let edited = module("  store i64 7, ptr @count, align 8\n");
+    let edited = planned_at(OptLevel::None, &edited);
+    let changed = units.iter().zip(&edited).filter(|(a, b)| a.text != b.text);
+    let changed: Vec<&str> = changed.map(|(a, _)| a.name.as_str()).collect();
+    assert_eq!(changed, ["f_web/serve"]);
+  }
+
   #[test]
   fn metadata_is_numbered_by_the_unit() {
     let units = planned(&module(""));
@@ -572,15 +634,22 @@ attributes #0 = {{ nounwind }}
 
   #[test]
   fn an_edit_changes_the_key_of_its_unit() {
-    let keys =
-      |ir: &str| -> Vec<String> { planned(ir).iter().map(|u| key(u, "machine")).collect() };
+    let full = OptLevel::Full;
+    let keys = |ir: &str| -> Vec<String> {
+      planned(ir)
+        .iter()
+        .map(|u| key(u, full, "machine"))
+        .collect()
+    };
     let before = keys(&module(""));
     let after = keys(&module("  store i64 7, ptr @count, align 8\n"));
     assert_eq!(before[0], after[0]);
     assert_ne!(before[1], after[1]);
     assert_eq!(before[2], after[2]);
     let units = planned(&module(""));
-    assert_ne!(key(&units[0], "a machine"), key(&units[0], "another"));
+    let first = key(&units[0], full, "a machine");
+    assert_ne!(first, key(&units[0], full, "another"));
+    assert_ne!(first, key(&units[0], OptLevel::None, "a machine"));
   }
 
   #[test]
