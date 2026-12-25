@@ -3,13 +3,13 @@
 // each question is sent on a channel, with a channel for the answer.
 use task::{ channel }
 use index
-use index::{ Index, Found, Kept }
+use index::{ Index, Wanted, Found, Kept }
 
 enum Ask {
   Put { id: string, vector: [f32], tags: Map<string, string>, answer: Channel<boolean> },
   Remove { id: string, answer: Channel<boolean> },
   Get { id: string, answer: Channel<Option<Kept>> },
-  Search { query: [f32], k: i32, tags: Map<string, string>, answer: Channel<[Found]> },
+  Search { wanted: Wanted, answer: Channel<[Found]> },
   Stats { answer: Channel<Stats> },
 }
 
@@ -47,8 +47,8 @@ f answered(held: Held, ask: Ask): Held = match ask {
     answer.send(index::get(held.index, id))
     held
   },
-  Ask::Search { query, k, tags, answer } => {
-    answer.send(index::search(held.index, query, k, tags))
+  Ask::Search { wanted, answer } => {
+    answer.send(index::search(held.index, wanted))
     Held { index: held.index, searches: held.searches + 1 }
   },
   Ask::Stats { answer } => {
@@ -67,7 +67,7 @@ pub trait Asks {
   // Removes a vector: `true` if there was one.
   f remove(self, id: string): Task<boolean>
   f get(self, id: string): Task<Option<Kept>>
-  f search(self, query: [f32], k: i32, tags: Map<string, string>): Task<[Found]>
+  f search(self, wanted: Wanted): Task<[Found]>
   f stats(self): Task<Stats>
   // Ends the task, once it has answered what's been asked.
   f stop(self): boolean
@@ -78,8 +78,7 @@ impl Asks for Keeper {
     asked(self, f(answer: Channel<boolean>) = Ask::Put { id, vector, tags, answer })
   f remove(self, id) = asked(self, f(answer: Channel<boolean>) = Ask::Remove { id, answer })
   f get(self, id) = asked(self, f(answer: Channel<Option<Kept>>) = Ask::Get { id, answer })
-  f search(self, query, k, tags) =
-    asked(self, f(answer: Channel<[Found]>) = Ask::Search { query, k, tags, answer })
+  f search(self, wanted) = asked(self, f(answer: Channel<[Found]>) = Ask::Search { wanted, answer })
   f stats(self) = asked(self, f(answer: Channel<Stats>) = Ask::Stats { answer })
   f stop(self) = self.asks.close()
 }
@@ -99,7 +98,7 @@ test "each question sees what the ones before it did" {
   assert(!db.put("a", [1f32, 0f32], ["n": "1"]).await)
   assert(db.put("a", [0f32, 1f32], ["n": "2"]).await)
   assert(!db.put("b", [1f32, 0f32], [:]).await)
-  let found = db.search([0f32, 1f32], 1, [:]).await
+  let found = db.search(Wanted { query: [0f32, 1f32], k: 1 }).await
   assert(found == [Found { id: "a", score: 1f32, tags: ["n": "2"] }])
   assert(db.remove("a").await)
   assert(!db.remove("a").await)

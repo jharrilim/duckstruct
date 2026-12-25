@@ -51,7 +51,7 @@ impl BreakExpr {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 
   /// The `break` keyword.
@@ -62,7 +62,7 @@ impl BreakExpr {
       .filter_map(SyntaxElement::into_token)
       .find(|t| t.kind() == SyntaxKind::Break)
       .map(|t| t.text_range())
-      .unwrap_or_else(|| self.0.text_range())
+      .unwrap_or_else(|| crate::span_of(&self.0))
   }
 }
 
@@ -76,7 +76,7 @@ impl TryExpr {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 
   /// The `?`.
@@ -87,7 +87,7 @@ impl TryExpr {
       .filter_map(SyntaxElement::into_token)
       .find(|t| t.kind() == SyntaxKind::Question)
       .map(|t| t.text_range())
-      .unwrap_or_else(|| self.0.text_range())
+      .unwrap_or_else(|| crate::span_of(&self.0))
   }
 }
 
@@ -101,7 +101,7 @@ impl PrefixKeyword {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 
   /// The `await` or `sync` keyword.
@@ -112,7 +112,7 @@ impl PrefixKeyword {
       .filter_map(SyntaxElement::into_token)
       .find(|t| matches!(t.kind(), SyntaxKind::Await | SyntaxKind::Sync))
       .map(|t| t.text_range())
-      .unwrap_or_else(|| self.0.text_range())
+      .unwrap_or_else(|| crate::span_of(&self.0))
   }
 }
 
@@ -191,9 +191,9 @@ impl Expr {
       Self::While(expr) => expr.span(),
       Self::With(expr) => expr.span(),
       Self::Unsafe(expr) => expr.span(),
-      Self::Is(expr) => expr.0.text_range(),
-      Self::Cast(expr) => expr.0.text_range(),
-      Self::Match(expr) => expr.0.text_range(),
+      Self::Is(expr) => crate::span_of(&expr.0),
+      Self::Cast(expr) => crate::span_of(&expr.0),
+      Self::Match(expr) => crate::span_of(&expr.0),
       Self::Await(expr) | Self::Sync(expr) => expr.span(),
       Self::Try(expr) => expr.span(),
       Self::Break(expr) => expr.span(),
@@ -225,19 +225,19 @@ impl MatchExpr {
 
   /// `match` and its subject (`match r`), without the cases.
   pub fn head_span(&self) -> TextRange {
-    let start = self.0.text_range().start();
+    let start = crate::span_of(&self.0).start();
     match self
       .0
       .children()
       .find(|n| n.kind() == SyntaxKind::MatchSubject)
     {
       Some(subject) => TextRange::new(start, subject.text_range().end()),
-      None => self.0.text_range(),
+      None => crate::span_of(&self.0),
     }
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -304,7 +304,7 @@ impl MatchCase {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -322,7 +322,7 @@ impl IsExpr {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -340,7 +340,7 @@ impl CastExpr {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -397,7 +397,7 @@ impl BinaryExpr {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -425,7 +425,7 @@ impl Number {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -482,7 +482,7 @@ impl RegexLit {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -581,7 +581,7 @@ impl ByteStr {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -598,7 +598,7 @@ impl Str {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -788,7 +788,7 @@ impl Interpolated {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -800,7 +800,7 @@ impl Boolean {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -812,7 +812,7 @@ impl ParenExpr {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -837,7 +837,7 @@ impl UnaryExpr {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -854,7 +854,7 @@ impl VariableRef {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -873,7 +873,7 @@ impl PathExpr {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 
   /// Last path segment identifier (e.g. `bar` in `foo::bar`).
@@ -974,7 +974,7 @@ impl Function {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1096,7 +1096,7 @@ impl FunctionCall {
   }
 
   pub fn span(&self) -> TextRange {
-    self.node.text_range()
+    crate::span_of(&self.node)
   }
 }
 
@@ -1108,7 +1108,7 @@ impl Block {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1120,7 +1120,7 @@ impl Array {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1133,7 +1133,7 @@ impl Tuple {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1154,7 +1154,7 @@ impl Map {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1189,7 +1189,7 @@ impl Conditional {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1245,7 +1245,7 @@ impl StructLiteral {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1278,7 +1278,7 @@ impl Object {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1317,7 +1317,7 @@ impl ObjectFieldAccess {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1355,7 +1355,7 @@ impl Range {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1383,7 +1383,7 @@ impl Index {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1400,11 +1400,11 @@ impl UnsafeExpression {
     self
       .0
       .first_token()
-      .map_or(self.0.text_range(), |t| t.text_range())
+      .map_or(crate::span_of(&self.0), |t| t.text_range())
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1445,7 +1445,7 @@ impl WithExpression {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1501,13 +1501,13 @@ impl WhileExpression {
   /// shown.
   pub fn head_span(&self) -> TextRange {
     match self.part(SyntaxKind::WhileCondition) {
-      Some(c) => TextRange::new(self.0.text_range().start(), c.text_range().end()),
-      None => self.0.text_range(),
+      Some(c) => TextRange::new(crate::span_of(&self.0).start(), c.text_range().end()),
+      None => crate::span_of(&self.0),
     }
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -1546,7 +1546,7 @@ impl ForExpression {
           .unwrap_or_default();
         TextRange::new(range.start(), range.end() - trailing)
       }
-      None => self.0.text_range(),
+      None => crate::span_of(&self.0),
     }
   }
 
@@ -1639,7 +1639,7 @@ impl ForExpression {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 

@@ -1,0 +1,36 @@
+// Made-up vectors, for tests and for measuring. Like a model's, they're in clusters: those of
+// texts about one thing are close together.
+use seeded::{ bits }
+use vectors::{ scaled }
+
+pub struct Sample { seed: i32, dimensions: i32, clusters: i32, spread: f32 }
+
+// The `at`th vector of a sample, 1 long: near the middle of one of the clusters, as far from it
+// as `spread` says.
+pub f vector(sample: Sample, at: i32): [f32] {
+  let { seed, dimensions, clusters, spread } = sample
+  let cluster = (bits(seed, at) % (clusters as u64)) as i32
+  let numbers = for i in 0..dimensions {
+    bell(seed + 1, cluster * dimensions + i) + spread * bell(seed + 2, at * dimensions + i)
+  }
+  match scaled(numbers) { Option::Some { value } => value, Option::None => numbers }
+}
+
+// A number that's most often near 0, and seldom beyond 2 or -2: four that are each as likely to be
+// anything in a range, added up.
+f bell(seed: i32, at: i32): f32 {
+  let all = bits(seed, at)
+  let sum = (all & 255u64) + (all >> 8 & 255u64) + (all >> 16 & 255u64) + (all >> 24)
+  ((sum as f32) - 510f32) / 148f32
+}
+
+test "a sample is the same each time, and in clusters" {
+  let sample = Sample { seed: 7, dimensions: 32, clusters: 4, spread: 0.3f32 }
+  let vectors = for at in 0..40 { vector(sample, at) }
+  assert(vectors[3] == vector(sample, 3))
+  // Each is either close to the first or far from it.
+  let alike = for v in vectors { v.dot(vectors[0]) }
+  let close = alike.count(f(score) = score > 0.8f32)
+  assert(close > 3 && close < 20)
+  assert(alike.count(f(score) = score > 0.6f32) == close)
+}

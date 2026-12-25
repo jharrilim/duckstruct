@@ -1,23 +1,29 @@
 // The HTTP API: what requests and answers look like, and what each request does.
 use http::{ Server, Request, Response, json }
 use index
-use index::{ Index, Found, Kept, fitting }
+use index::{ Index, Wanted, Found, Kept, fitting }
 use keeper::{ Keeper, Stats, keeper }
 
-// The most vectors a search may ask for.
+// The most vectors a search may ask for, and the most candidates.
 let MOST = 1000
 
 // `PUT /vectors/:id`'s body, and `POST /search`'s. What's an `Option` may be left out.
 struct NewVector { vector: [f32], tags: Option<Map<string, string>> }
-struct Query { vector: [f32], k: Option<i32>, tags: Option<Map<string, string>> }
+struct Query {
+  vector: [f32],
+  k: Option<i32>,
+  tags: Option<Map<string, string>>,
+  candidates: Option<i32>,
+  exact: Option<boolean>,
+}
 
 struct Stored { id: string }
 struct Results { results: [Found] }
 struct Problem { error: string }
 
-f tags_or_none(tags: Option<Map<string, string>>): Map<string, string> = match tags {
+f or<T>(given: Option<T>, otherwise: T): T = match given {
   Option::Some { value } => value,
-  Option::None => [:],
+  Option::None => otherwise,
 }
 
 // An answer that isn't what was asked for, as JSON.
@@ -41,7 +47,7 @@ f put_vector(db: Keeper, dimensions: i32, req: Request): Task<Response> =
       Result::Err { error } => problem(400, error),
       Result::Ok { value: ready } => {
         let id = req.param("id")
-        let replaced = db.put(id, ready, tags_or_none(tags)).await
+        let replaced = db.put(id, ready, or(tags, [:])).await
         stored(id, if replaced { 200 } else { 201 })
       },
     },
@@ -60,13 +66,18 @@ f not_found(req: Request): Response = problem(404, "no vector ${req.param("id")}
 f search(db: Keeper, dimensions: i32, req: Request): Task<Response> =
   match Query::decode(req.body.to_text_lossy()) {
     Result::Err { error } => problem(400, error.message()),
-    Result::Ok { value: { vector, k: asked, tags } } => {
-      let k = match asked { Option::Some { value } => value, Option::None => 10 }
+    Result::Ok { value: { vector, k: asked, tags, candidates: looked_for, exact } } => {
+      let k = or(asked, 10)
+      let candidates = or(looked_for, 50)
       match fitting(vector, dimensions) {
         Result::Err { error } => problem(400, error),
         _ where k < 1 || k > MOST => problem(400, "`k` must be from 1 to ${MOST}"),
+        _ where candidates < 1 || candidates > MOST => {
+          problem(400, "`candidates` must be from 1 to ${MOST}")
+        },
         Result::Ok { value: query } => {
-          let results = db.search(query, k, tags_or_none(tags)).await
+          let wanted = Wanted { query, k, tags: or(tags, [:]), candidates, exact: or(exact, false) }
+          let results = db.search(wanted).await
           json(200, Results::to_json(Results { results }))
         },
       }
@@ -112,11 +123,15 @@ test "vectors are added, found, replaced and removed" {
     ask("POST", "/search", "{\"vector\": [0, 1], \"tags\": {\"lang\": \"en\"}}").await
       == "200 {\"results\":[{\"id\":\"east\",\"score\":0,\"tags\":{\"lang\":\"en\"}}]}",
   )
+  assert(
+    ask("POST", "/search", "{\"vector\": [0, 1], \"k\": 1, \"exact\": true}").await
+      == "200 {\"results\":[{\"id\":\"north\",\"score\":1,\"tags\":{}}]}",
+  )
   assert(ask("PUT", "/vectors/east", "{\"vector\": [0, -1]}").await == "200 {\"id\":\"east\"}")
   assert(ask("DELETE", "/vectors/north", "").await == "200 {\"id\":\"north\"}")
   assert(ask("DELETE", "/vectors/north", "").await == "404 {\"error\":\"no vector north\"}")
   assert(ask("GET", "/vectors/north", "").await == "404 {\"error\":\"no vector north\"}")
-  assert(ask("GET", "/stats", "").await == "200 {\"vectors\":1,\"dimensions\":2,\"searches\":2}")
+  assert(ask("GET", "/stats", "").await == "200 {\"vectors\":1,\"dimensions\":2,\"searches\":3}")
   db.stop()
 }
 
@@ -130,6 +145,10 @@ test "says what's wrong with a request" {
   assert(
     ask("/search", "{\"vector\": [1, 0], \"k\": 0}").await
       == "400 {\"error\":\"`k` must be from 1 to 1000\"}",
+  )
+  assert(
+    ask("/search", "{\"vector\": [1, 0], \"candidates\": 5000}").await
+      == "400 {\"error\":\"`candidates` must be from 1 to 1000\"}",
   )
   assert(
     ask("/search", "{\"vector\": \"east\"}").await

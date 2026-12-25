@@ -2837,3 +2837,33 @@ error[type::unknown_field]: `Circle | Square` has no field or method `radius`
   = help: a union has what every one of its types has: find which it is first, with `is` or a `match`
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== error in an expression with a comment after it
+error[type::unknown_field]: `number` has no field or method `foo`
+ --> main.ds:1:15
+  |
+1 | f a(x: i32) = x.foo
+  |               ^^^^^ `x` is declared `number`
+  |
+  = help: numbers have the methods `to_be_bytes`, `to_bits`, `to_fixed`, `to_hex`, `to_le_bytes`
+
+error[type::argument]: this argument doesn't fit `all`'s `test` parameter
+ --> main.ds:4:25
+  |
+4 | f b(xs: [i32]) = xs.all(1) /* why */
+  |                         ^ expected `f(_): boolean`, found `number`
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== empty map and an array for one type parameter
+error[type::type_param]: `T` can't be both `[:]` and `[i32]`
+ --> main.ds:2:11
+  |
+2 | pick([:], [1])
+  |      ---  ^^^ here `T` is `[i32]`
+  |      |
+  |      `T` is `[:]` here
+
+error: could not compile `main.ds` due to 1 error

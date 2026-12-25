@@ -781,6 +781,14 @@ const MISTAKES: &[(&str, &str)] = &[
     "field only one struct of a union has",
     "struct Circle { radius: number }\nstruct Square { side: number }\nf g(n: number) {\n  let shape = if n > 0 { Circle { radius: 1 } } else { Square { side: 2 } }\n  shape.radius\n}",
   ),
+  (
+    "error in an expression with a comment after it",
+    "f a(x: i32) = x.foo\n\n// Another function.\nf b(xs: [i32]) = xs.all(1) /* why */\n",
+  ),
+  (
+    "empty map and an array for one type parameter",
+    "f pick<T>(a: T, b: T): T = a\npick([:], [1])",
+  ),
 ];
 
 fn render(code: &str) -> String {

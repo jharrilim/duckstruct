@@ -1,0 +1,78 @@
+// A heap: things of which only the first is needed at any time. Adding one, or taking the first
+// away, takes a few steps however many there are.
+
+// `items` holds them so that each is before the two it's above, those at `2 * at + 1` and
+// `2 * at + 2`. Only the first `count` are in the heap: the rest are left for reuse.
+pub struct Heap<T> { items: [T] = [], count: i32 = 0 }
+
+// `heap` with `item` added. `before` says which of two comes first, and is the same for all that's
+// done with one heap.
+pub f with<T>(heap: Heap<T>, item: T, before: f(T, T): boolean): Heap<T> {
+  let at = heap.count
+  let items = if at < heap.items.length() {
+    heap.items.set(at, item)
+  } else {
+    heap.items.push(item)
+  }
+  Heap { items: raised(items, at, before), count: at + 1 }
+}
+
+// `heap`, which isn't empty, without its first.
+pub f without_first<T>(heap: Heap<T>, before: f(T, T): boolean): Heap<T> {
+  let count = heap.count - 1
+  let items = heap.items.set(0, heap.items[count])
+  Heap { items: lowered(items, 0, count, before), count }
+}
+
+// `heap`, which isn't empty, with `item` in place of its first.
+pub f with_first<T>(heap: Heap<T>, item: T, before: f(T, T): boolean): Heap<T> =
+  Heap { items: lowered(heap.items.set(0, item), 0, heap.count, before), count: heap.count }
+
+// `items` with the one at `at` moved up past those it's before.
+f raised<T>(items: [T], at: i32, before: f(T, T): boolean): [T] {
+  let above = (at - 1) / 2
+  if at > 0 && before(items[at], items[above]) {
+    raised(items.swap(at, above), above, before)
+  } else {
+    items
+  }
+}
+
+// `items`, of which the first `count` are in the heap, with the one at `at` moved down past those
+// that are before it.
+f lowered<T>(items: [T], at: i32, count: i32, before: f(T, T): boolean): [T] {
+  let left = at * 2 + 1
+  let right = left + 1
+  if left >= count {
+    items
+  } else {
+    let below = if right < count && before(items[right], items[left]) { right } else { left }
+    if before(items[below], items[at]) {
+      lowered(items.swap(at, below), below, count, before)
+    } else {
+      items
+    }
+  }
+}
+
+f less(a: i32, b: i32): boolean = a < b
+
+f heap_of(numbers: [i32]): Heap<i32> =
+  for n in numbers |Heap { items: [], count: 0 }| |heap| with(heap, n, less)
+
+f in_order(heap: Heap<i32>): [i32] {
+  let taken = while taken.heap.count > 0 |{ heap, order: [] }| |taken| {
+    heap: without_first(taken.heap, less),
+    order: taken.order.push(taken.heap.items[0]),
+  }
+  taken.order
+}
+
+test "gives the first each time" {
+  assert(in_order(heap_of([5, 3, 9, 1, 7, 3, 8])) == [1, 3, 3, 5, 7, 8, 9])
+  assert(in_order(heap_of([])) == [])
+}
+
+test "one can take the first's place" {
+  assert(in_order(with_first(heap_of([5, 3, 9, 1]), 6, less)) == [3, 5, 6, 9])
+}

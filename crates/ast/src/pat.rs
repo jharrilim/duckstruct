@@ -145,7 +145,7 @@ impl Literal {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -171,7 +171,7 @@ impl Typed {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 

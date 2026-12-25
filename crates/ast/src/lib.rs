@@ -12,7 +12,22 @@ pub use expr::Expr;
 pub use pat::Pat;
 pub use stmt::Stmt;
 
-use syntax::{SyntaxKind, SyntaxNode};
+use syntax::{SyntaxKind, SyntaxNode, TextRange};
+
+/// Where `node` is in the source, without the blank lines and comments after it, which the
+/// parser puts in it.
+pub(crate) fn span_of(node: &SyntaxNode) -> TextRange {
+  let range = node.text_range();
+  let mut last = node.last_token();
+  while let Some(token) = last {
+    if !matches!(token.kind(), SyntaxKind::Whitespace | SyntaxKind::Comment) {
+      let end = token.text_range().end();
+      return TextRange::new(range.start(), end.max(range.start()));
+    }
+    last = token.prev_token();
+  }
+  range
+}
 
 #[derive(Debug, Clone)]
 pub struct Root(SyntaxNode);

@@ -4,9 +4,13 @@
 // - api.ds      what requests do
 // - keeper.ds   the task that holds the index, which requests ask
 // - index.ds    ids, tags and vectors: adding, removing and searching
+// - graph.ds    searching along a graph that links vectors to near ones
 // - exact.ds    searching by comparing with every vector
-// - best.ds     the best few of what a search meets
+// - best.ds     the best few of what an exact search meets
+// - heap.ds     a heap, for the graph's searches
 // - vectors.ds  arithmetic on vectors
+// - seeded.ds   numbers that look random, the same each time
+// - sample.ds   made-up vectors, for the tests
 use api::{ api }
 use index
 use keeper::{ keeper }
