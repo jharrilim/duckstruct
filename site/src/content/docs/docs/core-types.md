@@ -63,12 +63,15 @@ let big = 9_000_000_000i64
 let ratio = 1.5f32
 ```
 
+An `e` and a power of ten can follow a number, which makes it a float: `1e30`, `2.5e-3`, `1e3f32`.
+One too large for its type, like `1e400`, is an error.
+
 Whole numbers can be written in hex after `0x` and in binary after `0b`, with a suffix
 and `_` too: `0xff` is 255, and `0b1010_0000u8` is a `u8` of 160.
 
 A literal without a suffix takes the type it meets: in `small + 1` the `1` is a `u8`, and
 in `0.5 * 2` the `2` is an `f64`. Left to itself, a whole number is an `i32` (an `i64`,
-then a `u64`, if it doesn't fit) and a decimal is an `f64`.
+then a `u64`, if it doesn't fit) and a decimal, or one with an exponent, is an `f64`.
 
 Two numbers of different types don't mix: `small + big` is an error. Convert one with
 `as`, which works as Rust's does: a float to an integer is rounded toward zero and held
@@ -332,6 +335,19 @@ brackets: `if p == (Point { x: 3, y: 4 }) { ... }`. A struct instance
 still works anywhere a function only needs its fields (see
 [duck constraints](../functions-and-traits/#duck-constraints)), and traits can be
 implemented for structs (see [Traits](../functions-and-traits/#traits)).
+
+A struct can be used above its definition, so a file can start with what matters most:
+
+```duckstruct
+f origin(): Point = Point { x: 0, y: 0 }
+print(origin().x)
+
+struct Point { x: number, y: number }
+```
+
+Its [defaults](#default-values) can't be used there by code that runs before the definition,
+since a default can use what's defined ahead of its struct. No two structs, enums or traits in a file can
+have the same name, even in different functions.
 
 ### Changing some fields
 

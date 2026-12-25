@@ -163,7 +163,7 @@ let a = count_up(int(1, 7))   // i32 | string
 A function's body can call a function defined further down in the same block, so two
 functions can call each other. The later one is checked ahead of its definition for the
 call. Code that runs before a function's definition can't call it, and that's an error
-(`type::used_before_definition`).
+(`type::used_before_definition`). A struct can be used anywhere in its block.
 
 ## What an annotation adds
 

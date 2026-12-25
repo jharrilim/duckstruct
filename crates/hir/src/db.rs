@@ -72,6 +72,8 @@ pub struct Database {
   misplaced_uses: Vec<TextRange>,
   /// What's wrong with `extern` blocks (docs/design/ffi.md), for the checker to report.
   foreign_problems: Vec<ForeignProblem>,
+  /// The types a file defines twice, by any of its blocks (see [`Database::twice_defined`]).
+  twice_defined: Vec<TwiceDefined>,
   /// The functions C calls by their names (`export f`), in the order they're written.
   exports: Vec<ExportSig>,
   /// The types C holds as handles (`export type`), read before the file's statements.
@@ -297,6 +299,14 @@ fn default_names(
 /// trait's method).
 fn parameter_default(function: &str, parameter: &str) -> String {
   format!("__ds_default_arg${}${}", function, parameter)
+}
+
+/// A type with the name of something earlier in its file.
+#[derive(Debug, Clone)]
+pub struct TwiceDefined {
+  pub name: String,
+  pub first: TextRange,
+  pub again: TextRange,
 }
 
 impl Database {
@@ -622,6 +632,13 @@ impl Database {
   }
 
   /// What's wrong in the `extern` blocks' declarations.
+  /// The structs, enums and traits with the name of an earlier one in their file, or of a value
+  /// before them where they are. A type is known
+  /// by its name everywhere, so even two in different functions would be mixed up.
+  pub fn twice_defined(&self) -> &[TwiceDefined] {
+    &self.twice_defined
+  }
+
   pub fn foreign_problems(&self) -> &[ForeignProblem] {
     &self.foreign_problems
   }
@@ -946,8 +963,8 @@ impl Database {
       ast::Stmt::FunctionDef(def) => {
         if let Some(name) = def.name() {
           let types = def.param_types();
-          let params = def.params().map(|p| p.text().to_string()).collect();
-          let type_params = ast::expr::Function::from(def.clone()).type_params();
+          let function = ast::expr::Function::from(def.clone());
+          let (params, type_params) = (function.bound_names(), function.type_params());
           before = self.lower_parameter_defaults(
             name.text(),
             &type_params,
@@ -1018,11 +1035,12 @@ impl Database {
         methods.push((function, problems));
         continue;
       }
-      let type_params = ast::expr::Function::from(function.clone()).type_params();
+      let as_function = ast::expr::Function::from(function.clone());
+      let type_params = as_function.type_params();
       stmts.extend(self.lower_parameter_defaults(
         &full,
         &type_params,
-        function.params().map(|p| p.text().to_string()).collect(),
+        as_function.bound_names(),
         function.param_types(),
         function.param_defaults(),
       ));
@@ -1051,13 +1069,13 @@ impl Database {
         .name()
         .map(|n| n.text().to_string())
         .unwrap_or_default();
-      let params: Vec<String> = function.params().map(|p| p.text().to_string()).collect();
+      let params = function.param_names();
       let types = function.param_types();
       let defaults = function.param_defaults();
       stmts.extend(self.lower_parameter_defaults(
         &method_function(&trait_name, &name),
         &[],
-        params.clone(),
+        ast::expr::Function::from(function.clone()).bound_names(),
         types.clone(),
         defaults.clone(),
       ));
@@ -1098,7 +1116,8 @@ impl Database {
     }
   }
 
-  /// The functions that give a function's parameters' defaults.
+  /// The functions that give a function's parameters' defaults. `params` is every name its parameters
+  /// bind.
   fn lower_parameter_defaults(
     &mut self,
     function: &str,
@@ -1149,7 +1168,7 @@ impl Database {
     value: Option<ast::Expr>,
     ast: ast::expr::Function,
   ) -> Stmt {
-    let body = self.lower_function_body(value, ret.as_ref());
+    let body = self.lower_function_body(value, ret.as_ref(), Vec::new());
     self.default_bodies.insert(body, of);
     let value = self.exprs.alloc(Expr::Function {
       name: Some(name.clone()),
@@ -1522,7 +1541,9 @@ impl Database {
           };
           let (n, ty) = parsed.unwrap_or_else(|problem| {
             let ty = match &problem {
-              NumProblem::OutOfRange(t) | NumProblem::IntSuffixOnDecimal(t) => *t,
+              NumProblem::OutOfRange(t)
+              | NumProblem::IntSuffixOnDecimal(t)
+              | NumProblem::TooLarge(t) => *t,
               NumProblem::UnknownSuffix(_) => NumTy::Float,
               NumProblem::BadRadix(_) => NumTy::Int,
             };
@@ -1747,9 +1768,15 @@ impl Database {
         self.destructure_count += 1;
         let span = ast.binding_span();
         if let Some(clause) = where_clause {
-          where_clause = Some(self.start_with_pattern_lets(&temp, &pat, span, clause));
+          where_clause = Some(self.start_with_pattern_lets(
+            &temp,
+            &pat,
+            span,
+            clause,
+            PatternProblem::TestInFor,
+          ));
         }
-        body = self.start_with_pattern_lets(&temp, &pat, span, body);
+        body = self.start_with_pattern_lets(&temp, &pat, span, body, PatternProblem::TestInFor);
         Pat::Ident { name: temp }
       }
       pat => self.lower_pat(pat),
@@ -1767,13 +1794,14 @@ impl Database {
   }
 
   /// `expr` as a block whose statements first bind the names in `pat` to the parts of
-  /// `temp`, a `for` loop's element. A part to test (a literal, a type) is an error.
+  /// `temp`, a `for` loop's element or a parameter. A part to test (a literal, a type) is the error `test`.
   fn start_with_pattern_lets(
     &mut self,
     temp: &str,
     pat: &ast::Pat,
     span: TextRange,
     expr: DatabaseIdx,
+    test: PatternProblem,
   ) -> DatabaseIdx {
     let mut steps = Vec::new();
     self.bind_pattern(temp, Vec::new(), pat, span, false, &mut steps);
@@ -1789,7 +1817,7 @@ impl Database {
       };
       let bad = self.exprs.alloc(Expr::BadPattern {
         span,
-        problem: PatternProblem::TestInFor,
+        problem: test,
       });
       stmts.push(Stmt::Expr(bad));
     }
@@ -2330,7 +2358,8 @@ impl Database {
       }
     }
     let mut ret = ast.return_type().map(|t| TypeExpr::lower(Some(t)));
-    let mut params: Vec<String> = ast.params().map(|param| param.text().to_string()).collect();
+    let mut params = ast.param_names();
+    let patterns = ast.param_patterns();
     let mut param_types: Vec<Option<TypeExpr>> = ast
       .param_types()
       .into_iter()
@@ -2416,7 +2445,7 @@ impl Database {
       }
     }
     let defaults = default_names(name.as_deref().unwrap_or_default(), &defaults);
-    let body = self.lower_function_body(ast.body(), ret.as_ref());
+    let body = self.lower_function_body(ast.body(), ret.as_ref(), patterns);
     if !problems.is_empty() {
       self.default_problems.insert(body, problems);
     }
@@ -2433,10 +2462,50 @@ impl Database {
     self.exprs.alloc(expr)
   }
 
+  fn check_twice_defined(&mut self, root: &ast::Root) {
+    let mut types: data_structures::FxHashMap<String, TextRange> = Default::default();
+    // The values so far at the top level, which a type there would replace. (One in a block, or
+    // after a type of its name, only hides the other.)
+    let mut values = types.clone();
+    for node in root.syntax().descendants() {
+      let at_top = node.parent() == Some(root.syntax());
+      let (name, is_type) = match ast::Stmt::cast(node) {
+        Some(ast::Stmt::StructDef(def)) => (def.name(), true),
+        Some(ast::Stmt::EnumDef(def)) => (def.name(), true),
+        Some(ast::Stmt::TraitDef(def)) => (def.name(), true),
+        Some(ast::Stmt::VariableDef(def)) if at_top => (def.name(), false),
+        Some(ast::Stmt::FunctionDef(def)) if at_top => (def.name(), false),
+        _ => continue,
+      };
+      let Some(token) = name else {
+        continue;
+      };
+      let (name, span) = (token.text(), token.text_range());
+      if !is_type {
+        values.insert(name.to_string(), span);
+        continue;
+      }
+      let first = types
+        .get(name)
+        .or_else(|| values.get(name).filter(|_| at_top));
+      match first {
+        Some(&first) => self.twice_defined.push(TwiceDefined {
+          name: name.to_string(),
+          first,
+          again: span,
+        }),
+        None => {
+          types.insert(name.to_string(), span);
+        }
+      }
+    }
+  }
+
   /// A problem for each C function `root` declares twice, or under the name of a function it
   /// defines: which of them a call means would otherwise be whichever came last. Also the
   /// `type`s its `extern` blocks declare, which its C functions' types can name.
   pub(crate) fn check_foreign_names(&mut self, root: &ast::Root) {
+    self.check_twice_defined(root);
     self.exports_from = self.exports.len();
     self.export_types_from = self.export_types.len();
     self.read_export_types(root);
@@ -3433,6 +3502,19 @@ impl Database {
     {
       let out = matches!(modes.get(i), Some(Some((m, _))) if m == "out");
       let take = matches!(modes.get(i), Some(Some((m, _))) if m == "take");
+      if token.kind() != syntax::SyntaxKind::Identifier {
+        problem(
+          self,
+          token.text_range(),
+          format!(
+            "a parameter of the exported function `{}` is a pattern",
+            name
+          ),
+          "C's header says its name: give it one, and take it apart in the body",
+        );
+        fine = false;
+        continue;
+      }
       let Some(ty) = ty.map(|t| TypeExpr::lower(Some(t))) else {
         problem(
           self,
@@ -3923,12 +4005,18 @@ impl Database {
     &mut self,
     body: Option<ast::Expr>,
     ret: Option<&TypeExpr>,
+    patterns: Vec<(String, ast::Pat, TextRange)>,
   ) -> DatabaseIdx {
     self.break_context.push(BreakContext::Function);
     self.tries_in.push(false);
     self.function_body_next = matches!(body, Some(ast::Expr::Block(_)));
-    let body = self.lower_expr(body);
+    let mut body = self.lower_expr(body);
     self.function_body_next = false;
+    // The names of a parameter that's a pattern are the body's first `let`s.
+    for (name, pattern, span) in patterns.into_iter().rev() {
+      body =
+        self.start_with_pattern_lets(&name, &pattern, span, body, PatternProblem::TestInParameter);
+    }
     self.break_context.pop();
     if self.tries_in.pop() == Some(true) {
       let option = matches!(ret, Some(TypeExpr::Named { path, .. }) if path.last().is_some_and(|s| s == "Option"));

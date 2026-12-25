@@ -1597,6 +1597,7 @@ impl TyCheck {
       .collect();
     scope.push_frame();
     scope.declare_pending(functions);
+    self.declare_structs(scope, stmts, module_map);
     let count = stmts.len();
     let stmts = stmts
       .iter()

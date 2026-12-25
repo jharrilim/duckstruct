@@ -948,16 +948,44 @@ impl Function {
       .find(|token| token.kind() == SyntaxKind::Identifier)
   }
 
+  /// Where each parameter starts: its name, or its pattern's bracket.
   pub fn params(&self) -> impl Iterator<Item = SyntaxToken> {
-    self
-      .0
-      .children_with_tokens()
-      .find(|t| t.kind() == SyntaxKind::ArgumentList)
-      .and_then(SyntaxElement::into_node)
-      .into_iter()
-      .flat_map(|list| list.children_with_tokens())
-      .filter(|token| token.kind() == SyntaxKind::VariableReference)
-      .map(|t| t.into_node().unwrap().first_token().unwrap())
+    crate::ty::parameters(&self.0).filter_map(|p| p.first_token())
+  }
+
+  /// The parameters' names, those of patterns hidden ones.
+  pub fn param_names(&self) -> Vec<String> {
+    crate::ty::param_names(&self.0)
+  }
+
+  /// Every name its parameters bind, those in patterns too, and where each is written.
+  pub fn param_idents(&self) -> Vec<crate::pat::Ident> {
+    crate::ty::parameters(&self.0)
+      .flat_map(|node| match crate::Pat::cast(node.clone()) {
+        Some(pattern) => pattern.names(),
+        None => {
+          let name = node.first_token();
+          name.iter().map(crate::pat::Ident::new).collect()
+        }
+      })
+      .collect()
+  }
+
+  /// The names of [`Function::param_idents`].
+  pub fn bound_names(&self) -> Vec<String> {
+    self.param_idents().into_iter().map(|n| n.name).collect()
+  }
+
+  /// The parameters that are patterns, with their hidden names and where they are.
+  pub fn param_patterns(&self) -> Vec<(String, crate::Pat, TextRange)> {
+    let names = self.param_names();
+    crate::ty::parameters(&self.0)
+      .zip(names)
+      .filter_map(|(node, name)| {
+        let span = crate::span_of(&node);
+        Some((name, crate::Pat::cast(node)?, span))
+      })
+      .collect()
   }
 
   /// Every name written in it: those it uses, and its own.

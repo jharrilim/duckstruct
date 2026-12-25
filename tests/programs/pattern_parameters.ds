@@ -1,0 +1,63 @@
+// A pattern as a parameter takes the argument apart, in each kind of function.
+struct Input { n: i32, x: number }
+struct Size { w: number, h: number }
+let input = Input::decode("{\"n\": 2, \"x\": 1.5}")?
+let n = input.n
+let x = input.x
+
+f add((a, b)) = a + b
+print(add((n, 3)))
+f typed((a, b): (i32, string)): string = b + a
+print(typed((n, "n")))
+f area({ w, h }) = w * h
+print(area({ w: x, h: 2.0 }))
+print(area(Size { w: x, h: 3.0 }))
+f named({ w: wide, h }: Size, by: number = 2.0) = wide * by + h
+print(named(Size { w: x, h: 1.0 }))
+print(named(Size { w: x, h: 1.0 }, by=1.0))
+f first([a, ...rest]) = "" + a + rest.length()
+print(first([n, 2, 3]))
+f deep((a, { b: [c, _], d }), (e, _)) {
+  let s = a + c
+  s + d + e
+}
+print(deep((n, { b: [n, 0], d: 1 }), (10, 11)))
+
+// With a default for the whole of it.
+f shifted(by, (a, b) = (1, 2)) = a + b + by
+print(shifted(n))
+print(shifted(n, (n, n)))
+
+// Lambdas, and one in another.
+print([(n, "a"), (3, "b")].flat_map(f((k, v)) = [v + k]))
+f outer((a, b)) = [1, 2]
+  .flat_map(f(c) = [f((d, e)) = d + e + a + b + c])
+  .flat_map(f(g) = [g((n, 1))])
+print(outer((n, 1)))
+
+// Recursion, `?` and async.
+f count((i, sum)) = if i == 0 { sum } else { count((i - 1, sum + i)) }
+print(count((n * 50, 0)))
+f third((a, b), at): Option<i32> = [a, b, 9].get(at)? + a
+print(third((n, 2), n))
+print(third((n, 2), n + 1))
+f task(a) {
+  sleep(0).await
+  a
+}
+f later((a, b)) {
+  let v = task(a).await
+  v + b
+}
+print(later((n, 4)).await)
+
+// Methods, a trait's and a type's own.
+trait Resize { f resize(self, to): Size }
+impl Resize for Size { f resize(self, (w, h)) = Size { ...self, w, h } }
+impl Size {
+  f of((w, h)) = Size { w, h }
+  f sum(self, { a, b }) = self.w + self.h + a + b
+}
+print(Size { w: x, h: x }.resize((9.0, 8.0)))
+print(Size::of((1.0, x)).sum({ a: x, b: 1.0 }))
+use time::{ sleep }

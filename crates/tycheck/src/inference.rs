@@ -656,8 +656,16 @@ impl TyCheck {
         ),
         NumProblem::IntSuffixOnDecimal(t) => (
           format!("{} is a whole number", crate::english::a(t.name())),
-          "this has a fraction".to_string(),
-          "write a float suffix (`f64`), or no fraction".to_string(),
+          "this has a fraction or an exponent".to_string(),
+          "write a float suffix (`f64`), or the whole number's digits alone".to_string(),
+        ),
+        NumProblem::TooLarge(t) => (
+          format!(
+            "this number is too large for {}",
+            crate::english::a(t.concrete().name())
+          ),
+          "it would be infinity".to_string(),
+          "`math` has `infinity`, if that's what is meant".to_string(),
         ),
         NumProblem::BadRadix(radix) => {
           let (prefix, digits, example) = if radix == 16 {
@@ -689,6 +697,22 @@ impl TyCheck {
         Diagnostic::error("parse::number_literal", message, span)
           .with_primary_label(label)
           .with_help(help),
+      );
+    }
+    for twice in self.hir_db.twice_defined().to_vec() {
+      let name = twice.name;
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::duplicate_type",
+          format!("`{name}` is defined twice"),
+          twice.again,
+        )
+        .with_primary_label(format!("`{name}` defined again here"))
+        .with_label(twice.first, format!("`{name}` first defined here"))
+        .with_help(
+          "a type is known by its name in the whole file, even one defined in a function: call one of them something else"
+            .to_string(),
+        ),
       );
     }
     for problem in self.hir_db.foreign_problems().to_vec() {
@@ -817,6 +841,7 @@ impl TyCheck {
     let functions = self.function_definitions(&top_level).into_iter();
     // A `let` that defines a name first keeps it.
     scope.declare_pending(functions.map(|(name, def)| (name, def, None)));
+    self.declare_structs(&mut scope, &top_level, module_map);
     // How many times each top-level name has been defined so far.
     let mut defined: FxHashMap<String, usize> = FxHashMap::default();
     for (stmt_ident, statement) in self.hir_db.clone().defs_iter() {
@@ -1426,6 +1451,15 @@ impl TyCheck {
             "bind the element to a name and test it in the body, with `match`, or skip elements with `where`"
               .to_string(),
           ),
+          hir::expr::PatternProblem::TestInParameter => diagnostics::Diagnostic::error(
+            "type::destructure",
+            "a parameter's pattern can't test values".to_string(),
+            *span,
+          )
+          .with_primary_label("every call would have to match this".to_string())
+          .with_help(
+            "give the parameter a name, and test it in the body with `match`".to_string(),
+          ),
           hir::expr::PatternProblem::CanFailInLet => diagnostics::Diagnostic::error(
             "type::destructure",
             "a `let` pattern can't check the value's type".to_string(),
@@ -1991,8 +2025,25 @@ impl TyCheck {
     None
   }
 
+  /// Defines the structs that `stmts`, a block's or the program's, define: they can be used before
+  /// that. What's wrong with one is reported when it's reached.
+  pub(super) fn declare_structs(
+    &mut self,
+    scope: &mut Scope,
+    stmts: &[Stmt],
+    module_map: Option<&ModuleMap<'_>>,
+  ) {
+    let reported = self.diagnostics.bundle.items.len();
+    for stmt in stmts {
+      if matches!(stmt, Stmt::StructDef { .. }) {
+        self.infer_stmt(scope, Either::Left(stmt), module_map);
+      }
+    }
+    self.diagnostics.bundle.items.truncate(reported);
+  }
+
   /// The functions `stmts` define, in either form: `f name(...) { ... }`, and
-  /// `let name = f(...) ...`, each with the structs and values defined before it there.
+  /// `let name = f(...) ...`, each with the values defined before it there.
   /// Function bodies in the block can call them before their definitions (see
   /// [`Scope::declare_pending`]).
   pub(super) fn function_definitions(&self, stmts: &[Stmt]) -> Vec<(String, PendingDef)> {
@@ -2018,7 +2069,7 @@ impl TyCheck {
         Stmt::FunctionDef { name, .. } | Stmt::VariableDef { name, .. } if is_function(stmt) => {
           functions.push((name.clone(), pending(stmt, &before)))
         }
-        Stmt::VariableDef { .. } | Stmt::StructDef { .. } => before.push(Rc::new(stmt.clone())),
+        Stmt::VariableDef { .. } => before.push(Rc::new(stmt.clone())),
         _ => {}
       }
     }
@@ -2080,13 +2131,11 @@ impl TyCheck {
       Some(def) => Some(*def),
       None => {
         let mut block = scope.up_to(depth);
-        // The structs and values defined between here and it, which it may use, as they
+        // The values defined between here and it, which it may use, as they
         // will be when it's reached.
         for earlier in &pending.before {
           let defined = match &**earlier {
-            Stmt::StructDef { name, .. } | Stmt::VariableDef { name, .. } => {
-              block.frame_def(name).is_some()
-            }
+            Stmt::VariableDef { name, .. } => block.frame_def(name).is_some(),
             _ => true,
           };
           if !defined {
@@ -2174,6 +2223,22 @@ impl TyCheck {
       .with_help(format!(
         "move this after `{}`'s definition: code runs in order, though function bodies can call functions defined anywhere in their block",
         name
+      )),
+    );
+  }
+
+  /// A `struct_name` literal that runs before the struct's definition and leaves out `field`, whose
+  /// default is worked out by code written there.
+  fn push_default_too_early(&mut self, struct_name: &str, field: &str, span: TextRange) {
+    self.diagnostics.push(
+      Diagnostic::error(
+        "type::used_before_definition",
+        format!("`{struct_name}`'s default for `{field}` is used before its definition"),
+        span,
+      )
+      .with_primary_label(format!("`{struct_name}` is defined further down"))
+      .with_help(format!(
+        "move this after `{struct_name}`'s definition, or give it `{field}`: code runs in order, and a default can use what's defined before its struct"
       )),
     );
   }

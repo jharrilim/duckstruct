@@ -238,6 +238,10 @@ fn shown_value(tycheck: &TyCheck, name: &str, value: TypedDatabaseIdx) -> String
       .iter()
       .map(|(name, param)| match name.as_str() {
         "self" => name.clone(),
+        // A pattern, which has no name.
+        name if name.starts_with(ast::ty::HIDDEN_PARAMETER) => {
+          typed("_", &tycheck.ty_db.expr(param).ty())
+        }
         name => typed(name, &tycheck.ty_db.expr(param).ty()),
       })
       .collect();
@@ -762,6 +766,23 @@ mod tests {
     // The `ONE` of `ONE as one`: the item itself.
     let r = ide_query_at_position(main_src, &main_ds, None, 0, 14);
     assert!(r.definition.expect("goto ONE").uri.contains("helper.ds"));
+  }
+
+  /// Go to definition of a name that a parameter's pattern binds.
+  #[test]
+  fn ide_goto_a_name_in_a_parameters_pattern() {
+    let dir = tempdir().unwrap();
+    let main_ds = dir.path().join("main.ds");
+    let main_src = "let b = 1\nf g(a, (b, { c: d })) = b + d\ng(1, (2, { c: 3 }))\n";
+    fs::write(&main_ds, main_src).unwrap();
+    for (at, defined_at) in [(24, 8), (28, 16)] {
+      let r = ide_query_at_position(main_src, &main_ds, None, 1, at);
+      let range = r.definition.expect("a definition").range;
+      assert_eq!((range.start.line, range.start.character), (1, defined_at));
+    }
+    let r = ide_query_at_position(main_src, &main_ds, None, 1, 2);
+    let hover = r.hover.expect("a hover");
+    assert!(hover.contains("f g(a, _)"), "{hover}");
   }
 
   /// Hover on the `r` of `let r = ...` in `main_src` (a project with `helper.ds`).

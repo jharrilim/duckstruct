@@ -24,6 +24,156 @@ error[type::used_before_definition]: `a` is used before its definition
 error: could not compile `main.ds` due to 1 error
 
 
+==== a struct's default before its definition
+error[type::used_before_definition]: `P`'s default for `x` is used before its definition
+ --> main.ds:1:7
+  |
+1 | print(P {})
+  |       ^^^^ `P` is defined further down
+  |
+  = help: move this after `P`'s definition, or give it `x`: code runs in order, and a default can use what's defined before its struct
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== two structs with one name
+error[type::duplicate_type]: `P` is defined twice
+ --> main.ds:2:16
+  |
+1 | struct P { x: number }
+  |        - `P` first defined here
+2 | f a() { struct P { y: number }; 1 }
+  |                ^ `P` defined again here
+  |
+  = help: a type is known by its name in the whole file, even one defined in a function: call one of them something else
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a struct with the name of a `let`
+error[type::duplicate_type]: `P` is defined twice
+ --> main.ds:2:8
+  |
+1 | let P = 1
+  |     - `P` first defined here
+2 | struct P { x: number }
+  |        ^ `P` defined again here
+  |
+  = help: a type is known by its name in the whole file, even one defined in a function: call one of them something else
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a number too large for its type
+error[parse::number_literal]: this number is too large for an `f32`
+ --> main.ds:1:7
+  |
+1 | print(1e39f32)
+  |       ^^^^^^^ it would be infinity
+  |
+  = help: `math` has `infinity`, if that's what is meant
+
+error[parse::number_literal]: this number is too large for an `f64`
+ --> main.ds:2:7
+  |
+2 | print(1e400)
+  |       ^^^^^ it would be infinity
+  |
+  = help: `math` has `infinity`, if that's what is meant
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== a whole number with an exponent
+error[parse::number_literal]: an `i32` is a whole number
+ --> main.ds:1:7
+  |
+1 | print(1e3i32)
+  |       ^^^^^^ this has a fraction or an exponent
+  |
+  = help: write a float suffix (`f64`), or the whole number's digits alone
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a value in a parameter's pattern
+error[type::destructure]: a parameter's pattern can't test values
+ --> main.ds:1:9
+  |
+1 | f a((x, 1)) = x
+  |         ^ every call would have to match this
+  |
+  = help: give the parameter a name, and test it in the body with `match`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an argument a parameter's pattern doesn't fit
+error[type::destructure]: cannot destructure a `number` as a tuple
+ --> main.ds:1:5
+  |
+1 | f a((x, y)) = x + y
+  |     ^^^^^^ expected a tuple, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an argument that isn't a pattern's type
+error[type::argument]: this argument doesn't fit `a`'s second parameter
+ --> main.ds:2:12
+  |
+2 | print(a(1, (2, "b")))
+  |            ^^^^^^^^ expected `(number, number)`, found `(number, string)`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== nothing given for a pattern
+error[type::arity]: `a` isn't given parameter 1
+ --> main.ds:2:7
+  |
+2 | print(a(n=1))
+  |       ^^^^^^ missing parameter 1
+  |
+  = help: it has no default: add parameter 1
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== one name in two parameters' patterns
+error[type::duplicate_parameter]: `a` has two parameters named `x`
+ --> main.ds:1:14
+  |
+1 | f a((x, y), (x, z)) = x
+  |      -       ^ `x` named again here
+  |      |
+  |      `x` first named here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a default using a name from a pattern
+error[type::default]: the default of `n` can't use `x`
+ --> main.ds:1:17
+  |
+1 | f a((x, y), n = x) = n
+  |                 ^ `x` is another parameter
+  |
+  = help: a default is worked out without the other arguments: make `n` an `Option`, and choose its value in the body
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an exported function with a pattern
+error[ffi::declaration]: a parameter of the exported function `a` is a pattern
+ --> main.ds:1:12
+  |
+1 | export f a((x, y): (i32, i32)): i32 = x
+  |            ^ C's header says its name: give it one, and take it apart in the body
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== unary minus on a string
 error[type::operand]: cannot negate a `string`
  --> main.ds:1:7

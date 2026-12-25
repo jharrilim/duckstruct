@@ -717,8 +717,15 @@ fn value_after_equals(p: &mut Parser) {
 /// A function definition's parameters: `(a, b: Type, c: Type = value, ...)`. Produces the
 /// same `ArgumentList` of `VariableReference`s as an unannotated list always has, with a
 /// `TypeAnnotation` after each annotated parameter, then a `ParameterDefault` for one with
-/// a default.
+/// a default. A pattern (`(x, y)`, `{ x, y }`, `[first, ...rest]`) can take a name's place, as in a
+/// `let`.
 pub(crate) fn parameter_list(p: &mut Parser) -> CompletedMarker {
+  parameters(p, true)
+}
+
+/// A function's parameters, or those of a trait's method, which has no body to use a pattern's names
+/// (`patterns` is false).
+fn parameters(p: &mut Parser, patterns: bool) -> CompletedMarker {
   p.expect(TokenKind::LeftParenthesis);
   let m = p.start();
   p.bump();
@@ -728,13 +735,21 @@ pub(crate) fn parameter_list(p: &mut Parser) -> CompletedMarker {
         p.bump();
         break m.complete(p, SyntaxKind::ArgumentList);
       }
-      Some(kind) if kind == TokenKind::Identifier || at_keyword_as_parameter(p) => {
-        if kind != TokenKind::Identifier {
-          p.report(Expectations::Tokens(vec![TokenKind::Identifier]));
+      Some(kind)
+        if kind == TokenKind::Identifier
+          || (patterns && at_whole_pattern(kind))
+          || at_keyword_as_parameter(p) =>
+      {
+        if at_whole_pattern(kind) {
+          whole_pattern(p, kind);
+        } else {
+          if kind != TokenKind::Identifier {
+            p.report(Expectations::Tokens(vec![TokenKind::Identifier]));
+          }
+          let param = p.start();
+          p.bump();
+          param.complete(p, SyntaxKind::VariableReference);
         }
-        let param = p.start();
-        p.bump();
-        param.complete(p, SyntaxKind::VariableReference);
         if p.at(TokenKind::Colon) {
           // `name: out Type`: an exported function's result C reads through a pointer;
           // `name: take Type`, what C gives it to let go of.
@@ -777,6 +792,22 @@ pub(crate) fn parameter_list(p: &mut Parser) -> CompletedMarker {
   }
 }
 
+/// Whether a pattern that takes a whole value apart starts with `kind`.
+fn at_whole_pattern(kind: TokenKind) -> bool {
+  matches!(
+    kind,
+    TokenKind::LeftBrace | TokenKind::LeftBracket | TokenKind::LeftParenthesis
+  )
+}
+
+fn whole_pattern(p: &mut Parser, kind: TokenKind) -> CompletedMarker {
+  match kind {
+    TokenKind::LeftBrace => struct_pattern(p),
+    TokenKind::LeftBracket => array_pattern(p),
+    _ => tuple_pattern(p),
+  }
+}
+
 /// Whether a keyword is where a parameter's name goes (`f(is) = ...`): it's read as one once
 /// that's reported, so that what comes after it still makes sense.
 fn at_keyword_as_parameter(p: &mut Parser) -> bool {
@@ -814,7 +845,7 @@ pub(super) fn trait_definition(p: &mut Parser) -> CompletedMarker {
         p.bump();
         p.expect(TokenKind::Identifier);
         p.bump();
-        parameter_list(p);
+        parameters(p, false);
         if p.at(TokenKind::Colon) {
           type_annotation(p);
         }

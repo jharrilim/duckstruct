@@ -508,6 +508,8 @@ pub enum NumProblem {
   IntSuffixOnDecimal(NumTy),
   /// A value its type can't hold (`300u8`).
   OutOfRange(NumTy),
+  /// A float past the largest its type holds (`1e400`, `1e39f32`), which would be infinity.
+  TooLarge(NumTy),
   /// A `0x` or `0b` literal with no digits, a digit its base doesn't have (`0b12`), or
   /// something other than an integer type after its digits: the base, 16 or 2.
   BadRadix(u32),
@@ -547,7 +549,22 @@ pub fn literal_magnitude(text: &str) -> Option<i128> {
   digits.parse::<i128>().ok()
 }
 
-/// A number literal's text (`1_000u16`, `2.5`) as its value and type: a suffix's type, or
+/// Where a decimal literal's suffix starts, after its digits and its exponent if it has one.
+fn suffix_start(text: &str) -> usize {
+  let letter = |s: &str| s.find(|c: char| c.is_ascii_alphabetic());
+  let Some(at) = letter(text) else {
+    return text.len();
+  };
+  let power = text[at..].strip_prefix(['e', 'E']).unwrap_or_default();
+  let digits = power.strip_prefix(['+', '-']).unwrap_or(power);
+  if !digits.starts_with(|c: char| c.is_ascii_digit()) {
+    return at;
+  }
+  let digits_at = text.len() - digits.len();
+  letter(digits).map_or(text.len(), |end| digits_at + end)
+}
+
+/// A number literal's text (`1_000u16`, `2.5`, `1e30`) as its value and type: a suffix's type, or
 /// a flexible integer or decimal.
 pub fn parse_literal(text: &str) -> Result<(Num, NumTy), NumProblem> {
   // `0xff`, `0b1010_0000u8`: whole numbers written in base 16 or 2.
@@ -568,14 +585,9 @@ pub fn parse_literal(text: &str) -> Result<(Num, NumTy), NumProblem> {
     let value = value.fit(ty).ok_or(NumProblem::OutOfRange(ty))?;
     return Ok((value, ty));
   }
-  let split = text
-    .char_indices()
-    .find(|(_, c)| c.is_ascii_alphabetic())
-    .map(|(i, _)| i)
-    .unwrap_or(text.len());
-  let (digits, suffix) = text.split_at(split);
+  let (digits, suffix) = text.split_at(suffix_start(text));
   let digits: String = digits.chars().filter(|c| *c != '_').collect();
-  let decimal = digits.contains('.');
+  let decimal = digits.contains(['.', 'e', 'E']);
   let ty = if suffix.is_empty() {
     if decimal || !PLAIN_INTEGERS {
       NumTy::Float
@@ -598,6 +610,9 @@ pub fn parse_literal(text: &str) -> Result<(Num, NumTy), NumProblem> {
     Num::Float(digits.parse::<f64>().unwrap_or(f64::NAN))
   };
   let value = value.fit(ty).ok_or(NumProblem::OutOfRange(ty))?;
+  if matches!(value, Num::Float(x) if x.is_infinite()) {
+    return Err(NumProblem::TooLarge(ty));
+  }
   Ok((value, ty))
 }
 
@@ -640,6 +655,26 @@ mod tests {
   #[test]
   fn literals() {
     assert_eq!(parse_literal("2.5"), Ok((Num::Float(2.5), NumTy::Float)));
+    assert_eq!(parse_literal("1e30"), Ok((Num::Float(1e30), NumTy::Float)));
+    assert_eq!(
+      parse_literal("2.5E-7"),
+      Ok((Num::Float(2.5e-7), NumTy::Float))
+    );
+    assert_eq!(
+      parse_literal("1_0e+0_3f32"),
+      Ok((Num::Float(1e4), NumTy::F32))
+    );
+    assert_eq!(parse_literal("0x1e3"), Ok((Num::Int(0x1e3), NumTy::Int)));
+    assert_eq!(parse_literal("1e-400"), Ok((Num::Float(0.0), NumTy::Float)));
+    let problem = |text| parse_literal(text).unwrap_err();
+    assert_eq!(
+      problem("1e3i32"),
+      NumProblem::IntSuffixOnDecimal(NumTy::I32)
+    );
+    assert_eq!(problem("1e400"), NumProblem::TooLarge(NumTy::Float));
+    assert_eq!(problem("1e39f32"), NumProblem::TooLarge(NumTy::F32));
+    assert_eq!(problem("1e3x"), NumProblem::UnknownSuffix("x".to_string()));
+    assert_eq!(problem("5e"), NumProblem::UnknownSuffix("e".to_string()));
     assert_eq!(parse_literal("255u8"), Ok((Num::Int(255), NumTy::U8)));
     assert_eq!(parse_literal("1_000_i64"), Ok((Num::Int(1000), NumTy::I64)));
     assert_eq!(parse_literal("3f32"), Ok((Num::Float(3.0), NumTy::F32)));

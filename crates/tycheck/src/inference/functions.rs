@@ -240,9 +240,10 @@ impl TyCheck {
     in_body.extend(views.clone());
     // A name given to two parameters is reported at the second: the function keeps one
     // parameter per name, so calls would otherwise be told they pass too many arguments.
-    let tokens: Vec<_> = ast.params().collect();
-    for (i, token) in tokens.iter().enumerate() {
-      if let Some(first) = tokens[..i].iter().find(|t| t.text() == token.text()) {
+    let names = ast.param_idents();
+    for (i, name_here) in names.iter().enumerate() {
+      let again = &name_here.name;
+      if let Some(first) = names[..i].iter().find(|n| n.name == *again) {
         let what = match name {
           Some(n) => format!("`{}`", n),
           None => "this function".to_string(),
@@ -250,14 +251,11 @@ impl TyCheck {
         self.diagnostics.push(
           Diagnostic::error(
             "type::duplicate_parameter",
-            format!("{} has two parameters named `{}`", what, token.text()),
-            token.text_range(),
+            format!("{} has two parameters named `{}`", what, again),
+            name_here.span,
           )
-          .with_primary_label(format!("`{}` named again here", token.text()))
-          .with_label(
-            first.text_range(),
-            format!("`{}` first named here", token.text()),
-          ),
+          .with_primary_label(format!("`{}` named again here", again))
+          .with_label(first.span, format!("`{}` first named here", again)),
         );
       }
     }
@@ -297,7 +295,10 @@ impl TyCheck {
       })
       .collect();
     if self.hir_db.default_of(body).is_none() {
-      for (token, (_, param)) in tokens.iter().zip(&params) {
+      // (A pattern has no name.)
+      let hidden = |name: &str| name.starts_with(ast::ty::HIDDEN_PARAMETER);
+      let named = ast.params().zip(&params);
+      for (token, (_, param)) in named.filter(|(_, (name, _))| !hidden(name)) {
         self.note_name(*body, token.text_range(), *param);
       }
     }

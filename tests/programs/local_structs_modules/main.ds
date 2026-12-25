@@ -1,0 +1,12 @@
+use one::{ a }
+struct Input { n: i32 }
+let n = Input::decode("{\"n\": 3}")?.n
+struct P { y: string }
+trait T { f t(self): string }
+impl T for P { f t(self) = self.y }
+impl P { f of(y) = P { y } }
+print(a(n))
+print(P::of("s" + n))
+print(P { y: "q" }.t())
+use one::{ outside }
+print(outside())

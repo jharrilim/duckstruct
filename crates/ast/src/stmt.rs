@@ -149,7 +149,7 @@ pub(crate) fn param_modes(node: &SyntaxNode) -> Vec<Option<(String, TextRange)>>
   let mut modes = Vec::new();
   for child in list.children() {
     match child.kind() {
-      SyntaxKind::VariableReference => modes.push(None),
+      _ if crate::ty::is_parameter(&child) => modes.push(None),
       SyntaxKind::TypeAnnotation => {
         if let Some(last) = modes.last_mut() {
           *last = child
@@ -837,17 +837,14 @@ impl FunctionDef {
       .find(|token| token.kind() == SyntaxKind::Identifier)
   }
 
+  /// Where each parameter starts: its name, or its pattern's bracket.
   pub fn params(&self) -> impl Iterator<Item = SyntaxToken> {
-    self
-      .0
-      .children_with_tokens()
-      .find(|t| t.kind() == SyntaxKind::ArgumentList)
-      .unwrap()
-      .into_node()
-      .unwrap()
-      .children_with_tokens()
-      .filter(|token| token.kind() == SyntaxKind::VariableReference)
-      .map(|t| t.into_node().unwrap().first_token().unwrap())
+    crate::ty::parameters(&self.0).filter_map(|p| p.first_token())
+  }
+
+  /// The parameters' names, those of patterns hidden ones.
+  pub fn param_names(&self) -> Vec<String> {
+    crate::ty::param_names(&self.0)
   }
 
   pub fn body(&self) -> Option<Expr> {

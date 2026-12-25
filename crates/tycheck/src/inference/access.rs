@@ -275,6 +275,12 @@ impl TyCheck {
       let Some(function) = defaults.get(field).filter(|_| !is_given) else {
         continue;
       };
+      // Used above the struct, and before the code there runs that the default may use.
+      if scope.is_too_early(function) {
+        self.push_default_too_early(&struct_name, field, ast.span());
+        defaulted.insert(field.clone(), self.ty_db.alloc(TypedExpr::Error));
+        continue;
+      }
       let callee = self.infer_variable_ref(scope, function);
       let call = self.infer_function_call_impl(scope, &callee, &vec![], &ast.as_call(), module_map);
       Self::bind_params(declared_ty, &self.ty_db.expr(&call).ty(), &mut bindings);

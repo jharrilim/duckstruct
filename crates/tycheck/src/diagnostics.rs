@@ -100,7 +100,7 @@ impl Diagnostics {
     if text.contains(hir::HIDDEN_PRELUDE) {
       text = text.replace(hir::HIDDEN_PRELUDE, "prelude::");
     }
-    text
+    patterns_by_place(text)
   }
 
   /// `diagnostic`'s text with linked items called by their own names.
@@ -216,5 +216,32 @@ fn at_call(diagnostic: Diagnostic, here: &InModule, call: TextRange) -> Diagnost
     label: Some("in what this call runs".to_string()),
     labels,
     ..diagnostic
+  }
+}
+
+/// `text` with parameters that are patterns, which have no name, called by where they are:
+/// "`add`'s first parameter".
+fn patterns_by_place(mut text: String) -> String {
+  let hidden = format!("`{}", ast::ty::HIDDEN_PARAMETER);
+  while let Some(at) = text.find(&hidden) {
+    let rest = &text[at + hidden.len()..];
+    let Some((place, after)) = rest.split_once('`') else {
+      break;
+    };
+    let n = place.parse::<usize>().unwrap_or_default() + 1;
+    text = match after.strip_prefix(" parameter") {
+      Some(after) => format!("{}{} parameter{}", &text[..at], ordinal(n), after),
+      None => format!("{}parameter {}{}", &text[..at], n, after),
+    };
+  }
+  text
+}
+
+fn ordinal(n: usize) -> String {
+  match n {
+    1 => "first".to_string(),
+    2 => "second".to_string(),
+    3 => "third".to_string(),
+    n => format!("{n}th"),
   }
 }

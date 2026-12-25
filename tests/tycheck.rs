@@ -1939,6 +1939,18 @@ mod destructuring {
     let tycheck = tycheck(code);
     expect_type_for_definition(&tycheck, "r", Ty::int(3));
   }
+
+  #[test]
+  fn a_pattern_as_a_parameter_learns_the_same() {
+    let code = "f g({ x, y: [_, last] }, (n, _)) = x + last + n\n\
+                let r = g({ x: 3, y: [1, 2] }, (4, \"a\"))";
+    assert!(errors(code).is_empty(), "{:?}", errors(code));
+    let tycheck = tycheck(code);
+    expect_type_for_definition(&tycheck, "r", Ty::int(9));
+    // It has no name to be given by, and messages say where it is.
+    let missing = errors("f g({ x }, n) = x + n\nlet r = g({ y: 1 }, 2)");
+    assert_eq!(missing, ["`g`'s first parameter needs `.x`"]);
+  }
 }
 
 mod undefined_names {
@@ -3310,6 +3322,19 @@ mod later_functions {
       errors("let g = b\nlet b = f() = 1"),
       vec!["`b` is used before its definition".to_string()]
     );
+    // A struct can be used, but not a default of its, which may use what's defined before it.
+    assert_eq!(
+      errors(
+        "let a = P { x: 1 }\nf g(p: P): P = P { x: p.x }\nlet b = g(a)\nstruct P { x: number }"
+      ),
+      Vec::<String>::new()
+    );
+    assert_eq!(
+      errors("let a = P {}\nstruct P { x: number = 1 }"),
+      vec!["`P`'s default for `x` is used before its definition".to_string()]
+    );
+    // What's wrong with a struct is reported once.
+    assert_eq!(errors("f g() = P { x: 1 }\nstruct P { x: Nope }").len(), 1);
     // A `let` that isn't a function stays in order, even from a function body.
     assert_eq!(
       errors("f a() { n }\nlet n = 1"),

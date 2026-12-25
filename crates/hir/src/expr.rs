@@ -447,6 +447,8 @@ pub enum PatternProblem {
   /// A literal value or a type to test in a `for` loop's pattern, which takes every element
   /// apart: there's no next case for one that doesn't match.
   TestInFor,
+  /// The same in a parameter's pattern.
+  TestInParameter,
 }
 
 /// One of a C function's parameters.

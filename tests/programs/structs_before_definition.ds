@@ -1,0 +1,41 @@
+// Structs, and enums' variants, used above where they're defined.
+struct Input { n: i32, x: number }
+let input = Input::decode("{\"n\": 2, \"x\": 1.5}")?
+let n = input.n
+let x = input.x
+
+f made(w): Size = Size { w, h: 1.0 }
+print(made(x))
+print(Size { w: x, h: x })
+f width(size: Size) = size.w
+print(width(made(x)))
+f shape(big: boolean): Shape = if big { Shape::Box { size: made(9.0) } } else { Shape::Dot }
+f show(shape: Shape) = match shape { Shape::Box { size } => "box " + size.w, Shape::Dot => "dot" }
+print(show(shape(n > 1)) + " " + show(shape(n > 2)))
+let nested = Tree { value: n, left: Option::Some { value: Tree { value: 1, left: Option::None } } }
+print(nested)
+
+// A default can use what's defined before its struct, so leaving one out has to wait for it.
+f later() = WithDefaults { w: x }
+print(WithDefaults { w: x, h: 3.0 })
+
+enum Shape { Box { size: Size }, Dot }
+struct Size { w: number, h: number }
+struct Tree { value: i32, left: Option<Tree> }
+let two = 1.0 + x
+struct WithDefaults { w: number, h: number = two }
+print(later())
+
+// In a function, and in a loop's body.
+f inside() {
+  f go(q) = Own { q }
+  let a = go(n)
+  struct Own { q: i32 }
+  a
+}
+print(inside())
+print(for i in 0..n {
+  let made = Mine { i }
+  struct Mine { i: i32 }
+  made
+})
