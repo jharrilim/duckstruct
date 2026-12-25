@@ -449,5 +449,9 @@ fn struct_bases() {
     "let q = Point { ...points[0], x: 1000, y: 2000 }",
     "let q = Point {\n  ...points[0],\n  x: 1000,\n  y: 2000,\n}\n",
   );
+  check(
+    "let q={ ... p,x:1 }\nlet r={...g( 1 ),}\nf go(p)={...p,x}",
+    "let q = { ...p, x: 1 }\nlet r = { ...g(1) }\nf go(p) = { ...p, x }\n",
+  );
   unchanged("let q = P {\n  // As it was\n  ...p, // all of it\n  x: 1,\n}\n");
 }

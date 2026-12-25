@@ -230,6 +230,14 @@ pub enum TypedExpr {
     fields: FxIndexMap<String, TypedDatabaseIdx>,
     ty: Ty,
   },
+  /// `{ ...base, field: value }` where `base` may have fields that its type doesn't say: a parameter's
+  /// type may name only some, or not be known, as neither is this one's then. (Where there can't be
+  /// any, it's an `Object` with each field read.)
+  OpenObject {
+    base: TypedDatabaseIdx,
+    fields: FxIndexMap<String, TypedDatabaseIdx>,
+    ty: Ty,
+  },
   /// `(a, b)`: a tuple's elements, in order. Its type is a `Ty::Tuple`, and its elements are
   /// read as an `ObjectFieldAccess` of `0`, `1`, ...
   Tuple {
@@ -458,6 +466,11 @@ impl TypedExpr {
       Self::Object { fields, .. } | Self::StructInstance { fields, .. } => {
         fields.values().copied().collect()
       }
+      Self::OpenObject { base, fields, .. } => {
+        let mut out = vec![*base];
+        out.extend(fields.values().copied());
+        out
+      }
       Self::ObjectFieldAccess { object, .. } => vec![*object],
       Self::DynamicMethodCall { receiver, args, .. } => {
         let mut out = vec![*receiver];
@@ -531,6 +544,7 @@ impl TypedExpr {
       | Self::FunctionParameter { ty, .. }
       | Self::Conditional { ty, .. }
       | Self::Object { ty, .. }
+      | Self::OpenObject { ty, .. }
       | Self::ObjectFieldAccess { ty, .. }
       | Self::DynamicMethodCall { ty, .. }
       | Self::For { ty, .. }
@@ -612,7 +626,7 @@ impl TypedExpr {
       Self::FunctionCall { ty, .. } => ty,
       Self::FunctionParameter { ty, .. } => ty,
       Self::Conditional { ty, .. } => ty,
-      Self::Object { ty, .. } => ty,
+      Self::Object { ty, .. } | Self::OpenObject { ty, .. } => ty,
       Self::ObjectFieldAccess { ty, .. } => ty,
       Self::DynamicMethodCall { ty, .. } => ty,
       Self::For { ty, .. } | Self::While { ty, .. } | Self::Closing { ty, .. } => ty,

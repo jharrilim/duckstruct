@@ -1805,28 +1805,7 @@ impl Database {
   /// `{ let hidden = base; S { ...hidden, n: 1 } }`, as it's read once for each field.
   fn lower_struct_literal(&mut self, ast: ast::expr::StructLiteral) -> DatabaseIdx {
     let type_expr = self.lower_expr(ast.type_expr());
-    let base = ast.base().map(|base| self.lower_expr(Some(base)));
-    let mut hidden = None;
-    let base = base.map(|value| {
-      if self.is_named(value) {
-        return value;
-      }
-      let name = format!("__ds_destructure{}", self.destructure_count);
-      self.destructure_count += 1;
-      let span = self.exprs[value].span();
-      let read = self.exprs.alloc(Expr::PatternRead {
-        temp: name.clone(),
-        steps: Vec::new(),
-        span,
-      });
-      hidden = Some(Stmt::VariableDef {
-        name,
-        value,
-        pub_vis: false,
-        ty: None,
-      });
-      read
-    });
+    let (base, hidden) = self.lower_literal_base(ast.base());
     let mut fields = FxIndexMap::default();
     for (k, v) in ast.fields() {
       fields.insert(k, self.lower_expr(v));
@@ -1838,6 +1817,43 @@ impl Database {
       fields,
       ast,
     });
+    self.after_hidden(hidden, literal, span)
+  }
+
+  /// What a literal's `...base` reads its fields from: `base` itself if it's a variable or a field of
+  /// one, and otherwise a hidden name, so that it's worked out once. The name's `let` is given too.
+  fn lower_literal_base(&mut self, base: Option<ast::Expr>) -> (Option<DatabaseIdx>, Option<Stmt>) {
+    let Some(base) = base else {
+      return (None, None);
+    };
+    let value = self.lower_expr(Some(base));
+    if self.is_named(value) {
+      return (Some(value), None);
+    }
+    let name = format!("__ds_destructure{}", self.destructure_count);
+    self.destructure_count += 1;
+    let span = self.exprs[value].span();
+    let read = self.exprs.alloc(Expr::PatternRead {
+      temp: name.clone(),
+      steps: Vec::new(),
+      span,
+    });
+    let hidden = Stmt::VariableDef {
+      name,
+      value,
+      pub_vis: false,
+      ty: None,
+    };
+    (Some(read), Some(hidden))
+  }
+
+  /// `literal`, after the `let` of its base's hidden name if it has one.
+  fn after_hidden(
+    &mut self,
+    hidden: Option<Stmt>,
+    literal: DatabaseIdx,
+    span: TextRange,
+  ) -> DatabaseIdx {
     match hidden {
       Some(hidden) => self.exprs.alloc(Expr::Block {
         stmts: vec![hidden, Stmt::Expr(literal)],
@@ -1866,12 +1882,15 @@ impl Database {
   }
 
   fn lower_object(&mut self, ast: ast::expr::Object) -> DatabaseIdx {
+    let (base, hidden) = self.lower_literal_base(ast.base());
     let mut fields = FxIndexMap::default();
     for (key, value) in ast.fields() {
       let value = self.lower_expr(value);
       fields.insert(key, value);
     }
-    self.exprs.alloc(Expr::Object { fields, ast })
+    let span = ast.span();
+    let object = self.exprs.alloc(Expr::Object { base, fields, ast });
+    self.after_hidden(hidden, object, span)
   }
 
   fn lower_conditional(&mut self, ast: ast::expr::Conditional) -> DatabaseIdx {

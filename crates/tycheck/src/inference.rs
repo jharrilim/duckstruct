@@ -155,6 +155,9 @@ pub struct TyCheck {
   /// A generic function's declared result written with its type parameters (and where),
   /// by function, checked at each call.
   generic_ret_types: FxHashMap<TypedDatabaseIdx, (Ty, TextRange)>,
+  /// Functions declared to return a type, with a parameter that isn't declared to be one, so
+  /// that what the body gives may only be known at a call: where that type is written.
+  unsure_ret_types: FxHashMap<TypedDatabaseIdx, TextRange>,
   /// What the `?`s of each function being checked (innermost last), and of the top level,
   /// take apart.
   try_scopes: Vec<tries::TryScope>,
@@ -431,6 +434,7 @@ impl TyCheck {
       channels_of_params: FxHashMap::default(),
       generic_param_types: FxHashMap::default(),
       generic_ret_types: FxHashMap::default(),
+      unsure_ret_types: FxHashMap::default(),
       try_scopes: vec![tries::TryScope::top_level()],
       loop_scopes: Vec::new(),
       declared_ret_types: FxHashMap::default(),
@@ -1361,7 +1365,9 @@ impl TyCheck {
         guard,
         ..
       } => return self.infer_match(scope, subject, cases, *head, guard.as_ref(), module_map),
-      Expr::Object { fields, .. } => return self.infer_object(scope, fields, module_map),
+      Expr::Object { base, fields, .. } => {
+        return self.infer_object(scope, base.as_ref(), fields, module_map)
+      }
       Expr::ObjectFieldAccess { object, field, ast } => {
         return self.infer_object_field_access(scope, object, field, ast, module_map)
       }
@@ -3116,7 +3122,7 @@ impl TyCheck {
           }
           _ => None,
         };
-        if !self.generic_result_fits(
+        if !self.result_fits(
           lhs,
           callee_name.as_deref(),
           &formals,

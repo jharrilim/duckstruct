@@ -13,6 +13,8 @@ Duckstruct.Lib.Values =
     // Where a map keeps the functions on maps (see `primitive/map.js`).
     var MAP = Symbol.for("duckstruct.map");
     var CHANNEL = Symbol.for("duckstruct.channel");
+    // Where a struct instance keeps which struct it is (see `traits.js`).
+    var STRUCT = Symbol.for("duckstruct.struct");
     // What marks an array as a tuple, `(a, b)`: it's written so, and is otherwise an array.
     var TUPLE = Symbol.for("duckstruct.tuple");
 
@@ -52,13 +54,7 @@ Duckstruct.Lib.Values =
         }
         return true;
       }
-      // A struct instance's type is kept under a symbol key.
-      var sa = Object.getOwnPropertySymbols(a);
-      var sb = Object.getOwnPropertySymbols(b);
-      if (sa.length !== sb.length) return false;
-      for (var s = 0; s < sa.length; s++) {
-        if (a[sa[s]] !== b[sa[s]]) return false;
-      }
+      if (a[STRUCT] !== b[STRUCT]) return false;
       var ka = Object.keys(a);
       var kb = Object.keys(b);
       if (ka.length !== kb.length) return false;
@@ -464,7 +460,7 @@ Duckstruct.Lib.Values =
         });
         return entries.length ? "[" + entries.join(", ") + "]" : "[:]";
       }
-      var name = v[Symbol.for("duckstruct.struct")];
+      var name = v[STRUCT];
       var keys = (name !== undefined && declared[name]) || Object.keys(v).sort();
       var own = name === undefined ? "" : name.slice(name.lastIndexOf("/") + 1);
       // The prelude's `Set`: its elements alone.
@@ -503,7 +499,7 @@ Duckstruct.Lib.Values =
         });
         return "{" + entries.join(",") + "}";
       }
-      var name = v[Symbol.for("duckstruct.struct")];
+      var name = v[STRUCT];
       var own = name === undefined ? "" : name.slice(name.lastIndexOf("/") + 1);
       if (own === "Option::None") return "null";
       // The prelude's `Set`: an array of its elements.

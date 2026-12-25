@@ -803,6 +803,23 @@ const MISTAKES: &[(&str, &str)] = &[
     "empty map and an array for one type parameter",
     "f pick<T>(a: T, b: T): T = a\npick([:], [1])",
   ),
+  ("a number as an object's base", "let q = { ...5, x: 1 }"),
+  (
+    "a map as an object's base",
+    "let m = [\"a\": 1]\nlet q = { ...m, x: 1 }",
+  ),
+  (
+    "an object's base that's one of two",
+    "enum E { A { n: number }, B { m: number } }\nf go(e: E) = { ...e, x: 1 }",
+  ),
+  (
+    "a field that an object's base doesn't have",
+    "f go(p) = { ...p, x: 1 }\nlet z = go({ y: 2 }).z",
+  ),
+  (
+    "a declared result that a call doesn't give",
+    "f go(p): { x: number } = { ...p, y: 1 }\nlet q = go({ x: \"s\" })",
+  ),
 ];
 
 fn render(code: &str) -> String {
@@ -887,7 +904,7 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
     "let q = P { x: 1, ...p }",
   ),
   ("a struct literal's base with no value", "let q = P { ... }"),
-  ("a base in an object", "let q = { ...p, x: 1 }"),
+  ("an object's base after a field", "let q = { x: 1, ...p }"),
   (
     "struct literal in an if header",
     "struct P { x: number }\nlet p = P { x: 1 }\nif p == P { x: 1 } { print(1) }",

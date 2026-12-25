@@ -213,6 +213,7 @@ number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=19 bytes=1216
 object_fields_updated: live=0 allocations=56 bytes=114114
 object_function_fields: live=0 allocations=8 bytes=287
+object_spread: live=0 allocations=488 bytes=16498
 objects: live=0 allocations=0 bytes=0
 odd_or_even: live=0 allocations=52 bytes=2612
 operators_on_unknown_values: live=0 allocations=89 bytes=4299

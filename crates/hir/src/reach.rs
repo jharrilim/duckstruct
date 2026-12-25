@@ -293,7 +293,10 @@ impl Database {
         else_branch,
         ..
       } => exprs.extend([*condition, *then_branch, *else_branch]),
-      Expr::Object { fields, .. } => exprs.extend(fields.values()),
+      Expr::Object { base, fields, .. } => {
+        exprs.extend(*base);
+        exprs.extend(fields.values());
+      }
       Expr::ObjectFieldAccess { object, .. } => exprs.push(*object),
       Expr::Interpolated { pieces, .. } => exprs.extend(pieces.iter().filter_map(|p| match p {
         Piece::Value(v) => Some(*v),

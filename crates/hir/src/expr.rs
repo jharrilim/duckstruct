@@ -190,6 +190,8 @@ pub enum Expr {
     guard: Option<Guard>,
   },
   Object {
+    /// What the fields not written come from, as in a `StructLiteral`.
+    base: Option<Idx<Self>>,
     fields: FxIndexMap<String, Idx<Self>>,
     ast: ast::expr::Object,
   },

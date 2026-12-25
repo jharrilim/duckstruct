@@ -65,6 +65,9 @@ impl TyCheck {
       TypedExpr::Object { fields, .. } | TypedExpr::StructInstance { fields, .. } => {
         fields.values().all(|v| self.is_pure(v))
       }
+      TypedExpr::OpenObject { base, fields, .. } => {
+        self.is_pure(base) && fields.values().all(|v| self.is_pure(v))
+      }
       TypedExpr::ObjectFieldAccess { object, .. } => self.is_pure(object),
       // One out of range stops the program.
       TypedExpr::Index { array, index, .. } => {

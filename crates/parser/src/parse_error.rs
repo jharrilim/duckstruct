@@ -35,12 +35,10 @@ pub enum Expectations {
   ValueAfterEquals,
   /// A key in a map, `[key: value, ...]`, with no value.
   MapValue,
-  /// A `...base` after a field of a struct literal, or a second one: it goes first.
+  /// A `...base` after a field of a struct literal or an object, or a second one: it goes first.
   StructBaseFirst,
-  /// A `...` in a struct literal with nothing after it.
+  /// A `...` in one with nothing after it.
   StructBaseValue,
-  /// A `...base` in an object, which has no struct's name to say what its fields are.
-  ObjectBase,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -73,9 +71,7 @@ impl ParseError {
       Expectations::WithBlock => return "parse::with_block",
       Expectations::TestInBlock => return "parse::test_in_block",
       Expectations::ValueAfterEquals | Expectations::MapValue => return "parse::expected",
-      Expectations::StructBaseFirst | Expectations::StructBaseValue | Expectations::ObjectBase => {
-        return "parse::struct_base"
-      }
+      Expectations::StructBaseFirst | Expectations::StructBaseValue => return "parse::struct_base",
       _ => {}
     }
     if self.stray_closer().is_some() {
@@ -122,10 +118,9 @@ impl ParseError {
       Expectations::ValueAfterEquals => return "expected a value after `=`".to_string(),
       Expectations::MapValue => return "this map's entry has no value".to_string(),
       Expectations::StructBaseFirst => {
-        return "a struct literal's `...` goes before its fields, and there's only one".to_string()
+        return "a `...` goes before the fields, and there's only one".to_string()
       }
       Expectations::StructBaseValue => return "this `...` has no value".to_string(),
-      Expectations::ObjectBase => return "only a struct literal takes a `...`".to_string(),
       _ => {}
     }
     match self.unrecognized() {
@@ -155,8 +150,7 @@ impl ParseError {
       | Expectations::ValueAfterEquals
       | Expectations::MapValue
       | Expectations::StructBaseFirst
-      | Expectations::StructBaseValue
-      | Expectations::ObjectBase => "something else".to_string(),
+      | Expectations::StructBaseValue => "something else".to_string(),
       Expectations::Tokens(tokens) => {
         let names: Vec<String> = Self::expected_tokens(tokens)
           .iter()
@@ -194,7 +188,6 @@ impl ParseError {
       Expectations::MapValue => return "expected `: value` before this".to_string(),
       Expectations::StructBaseFirst => return "not after another field".to_string(),
       Expectations::StructBaseValue => return "expected a value before this".to_string(),
-      Expectations::ObjectBase => return "this object has no struct's name".to_string(),
       _ => {}
     }
     if let Some(closer) = self.stray_closer() {
@@ -267,16 +260,12 @@ impl ParseError {
         return Some("each entry of a map is a key and a value: `[\"a\": 1, \"b\": 2]`".to_string())
       }
       Expectations::StructBaseFirst => {
-        return Some("write it first, and then the fields that differ: `Point { ...p, x: 1 }`".to_string())
+        return Some(
+          "write it first, and then the fields that differ: `{ ...p, x: 1 }`".to_string(),
+        )
       }
       Expectations::StructBaseValue => {
-        return Some("give what the other fields come from: `Point { ...p, x: 1 }`".to_string())
-      }
-      Expectations::ObjectBase => {
-        return Some(
-          "write the struct's name before it, `Point { ...p, x: 1 }`, or an object's fields one by one"
-            .to_string(),
-        )
+        return Some("give what the other fields come from: `{ ...p, x: 1 }`".to_string())
       }
       _ => {}
     }
@@ -385,8 +374,7 @@ impl ParseError {
       | Expectations::ValueAfterEquals
       | Expectations::MapValue
       | Expectations::StructBaseFirst
-      | Expectations::StructBaseValue
-      | Expectations::ObjectBase => false,
+      | Expectations::StructBaseValue => false,
     };
     (!expected).then_some(closer)
   }

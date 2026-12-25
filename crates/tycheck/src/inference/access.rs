@@ -697,7 +697,10 @@ impl TyCheck {
       Ty::Object(Some(fields)) => match fields.get(field) {
         Some(ty) => ty.clone(),
         // An object literal's fields are all known: one it doesn't have is an error.
-        None if self.is_literal_object(scope, &typed_object) => {
+        None
+          if self.is_literal_object(scope, &typed_object)
+            || matches!(self.ty_db.expr(&typed_object), TypedExpr::OpenObject { .. }) =>
+        {
           let names: Vec<String> = fields.keys().map(|k| format!("`{}`", k)).collect();
           let ty = Ty::Object(Some(fields.clone()));
           self.diagnostics.push(
@@ -1109,9 +1112,9 @@ impl TyCheck {
   }
 
   /// Whether `idx` is an object literal, directly, through `let`s holding one, or as a
-  /// field of one (`u.address` of `let u = { address: { town: "Pond" } }`): an object
-  /// whose fields are all known.
-  fn is_literal_object(&self, scope: &Scope, idx: &TypedDatabaseIdx) -> bool {
+  /// field of one (`u.address` of `let u = { address: { town: "Pond" } }`), or as what a call
+  /// gives: an object whose fields are all known.
+  pub(super) fn is_literal_object(&self, scope: &Scope, idx: &TypedDatabaseIdx) -> bool {
     self.literal_object(scope, *idx, 0).is_some()
   }
 
@@ -1138,8 +1141,36 @@ impl TyCheck {
         };
         self.literal_object(scope, *fields.get(field)?, depth + 1)
       }
+      TypedExpr::FunctionCall { args, def, .. } => {
+        let given = self.last_of(idx)?;
+        // A parameter's own type in the body stands for what this call gives it.
+        let TypedExpr::FunctionDef(def) = self.ty_db.expr(def) else {
+          return None;
+        };
+        let at = def.params.values().position(|param| *param == given);
+        let given = at.and_then(|at| args.get(at)).copied().unwrap_or(given);
+        // (A name in the body with nothing noted of it may be another one here.)
+        if matches!(self.ty_db.expr(&given), TypedExpr::VariableRef { .. })
+          && !self.refers.contains_key(&given)
+        {
+          return None;
+        }
+        self.literal_object(scope, given, depth + 1)
+      }
       _ => None,
     }
+  }
+
+  /// The expression that the body of the call `call` ends in.
+  fn last_of(&self, call: TypedDatabaseIdx) -> Option<TypedDatabaseIdx> {
+    let TypedExpr::FunctionCall { ret, .. } = self.ty_db.expr(&call) else {
+      return None;
+    };
+    let mut at = *ret;
+    while let TypedExpr::Block { stmts, .. } = self.ty_db.expr(&at) {
+      at = *stmts.last()?.value();
+    }
+    Some(at)
   }
 
   /// If `object` is an annotated parameter whose declared type has no `field`: its name

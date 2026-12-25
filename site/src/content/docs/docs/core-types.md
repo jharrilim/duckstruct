@@ -352,7 +352,7 @@ print(Point { ...p, x: 0, y: p.y * 2 })   // Point { x: 0, y: 8, name: "p" }
 - It does what writing `y: p.y, name: p.name` does, and takes as long. What's in the fields isn't copied: see
   [Immutability](../concepts/immutability/).
 
-Objects don't take a `...`, as they have no struct to say what their fields are.
+An [object](../syntax/#objects) takes a `...` too, and can have fields that what it's made from doesn't.
 
 ### Default values
 

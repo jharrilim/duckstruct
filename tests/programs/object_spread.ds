@@ -1,0 +1,52 @@
+// Objects made from others, with some fields changed or added.
+use time::{ sleep }
+struct N { x: number, s: string }
+let given = N::decode("{\"x\": 3, \"s\": \"t\"}")?
+let x = given.x
+struct Point { x: number, y: number = 2 }
+let p = { x, y: 2, tags: ["a"] }
+print({ ...p, x: 9 })
+print({ ...p, z: "new" })
+print({ ...p })
+print({ ...p, })
+print(p)
+print({ ...Point { x }, name: "from a struct" })
+f moved(p) = { ...p, x: p.x + 1 }
+print(moved(p))
+print(moved(Point { x }))
+print(moved({ x: 1, deep: { a: x } }).deep.a)
+f shape(p: { x: number }) = { ...p, more: true }
+print(shape({ x, z: 1 }))
+f named(p: { x: number }): { x: number, n: string } = { ...p, n: "n" }
+print(named({ x: 5 }))
+f made() { print("made"); { a: x, b: [1] } }
+print({ ...made(), b: [2] })
+let nested = { p, q: 1 }
+print({ ...nested.p, x: 0 })
+print({ ...nested, p: { ...nested.p, y: 0 } })
+print(for i in 0..3 |{ all: [], n: 0 }| |acc| { ...acc, all: acc.all.push(i) })
+print(for q in [p, p] { { ...q, x: 7 } })
+print([p, p].flat_map(f(q) = [{ ...q, y: 8 }]))
+f down(p, n: i32) = if n == 0 { p } else { down({ ...p, x: n as f64 }, n - 1) }
+print(down(p, 3))
+f wait(q) = { let v = sleep(0).await; { ...q, waited: true } }
+print(wait({ x, }).await)
+let y = 4
+print({ ...p, y })
+// What's given may have more fields than a parameter's type says, which it then has too.
+f deep(p: { q: { x: number } }) = { ...p.q, more: true }
+print(deep({ q: { x, z: 1 } }))
+f each(ps: [{ x: number }]) = for p in ps { { ...p, more: true } }
+print(each([{ x, z: 1 }]))
+let shown: { x: number } = { x, z: 1 }
+print({ ...shown, more: true })
+print(shape({ x, z: 1 }).z)
+// An object made from a struct is no struct.
+print(shape(Point { x }) == { x, y: 2, more: true })
+print(for p in [shape(Point { x }), shape({ x, y: 1 })] { p })
+let fs = [shape]
+print(for g in fs { g(Point { x }) })
+// One of several, with the same fields.
+enum Shape { Circle { r: number }, Ball { r: number } }
+f round(big: boolean): Shape = if big { Shape::Ball { r: 9 } } else { Shape::Circle { r: 1 } }
+print({ ...round(x > 2), name: "round" })

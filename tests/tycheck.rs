@@ -5995,6 +5995,152 @@ mod struct_bases {
       );
     }
   }
+
+  #[test]
+  fn an_object_has_its_bases_fields() {
+    for (code, ty) in [
+      (
+        "let q = { ...{ x: 1, y: 2 }, x: \"s\" }",
+        "{ y: 2, x: 's' }",
+      ),
+      ("let q = { ...{ x: 1 }, w: true }", "{ x: 1, w: true }"),
+      ("let q = { ...p, w: 1 }", "{ x: 1, y: 'a', z: 5, w: 1 }"),
+      (
+        "f go(o) = { ...o, w: 1 }\nlet q = go({ x: 1 })",
+        "{ x: 1, w: 1 }",
+      ),
+      (
+        "f go(o: { x: number }) = { ...o, w: 1 }\nlet q = go({ x: 1, y: 2 })",
+        "{ x: 1, y: 2, w: 1 }",
+      ),
+      ("f go(p: P) = { ...p, w: 1 }\nlet q = go(p).z", "5"),
+      (
+        "f go(e: E) = match e { E::A => { ...e, w: 1 }, E::B => { ...e, m: 1, w: 1 } }\n\
+         let q = go(E::B { n: 1 }).m",
+        "1",
+      ),
+    ] {
+      let t = with(code);
+      assert_eq!(messages(&t), Vec::<String>::new(), "{}", code);
+      assert_eq!(display(&t, "q"), ty, "{}", code);
+    }
+  }
+
+  #[test]
+  fn an_objects_base_has_to_have_fields_that_are_known() {
+    let fields = "only an object or a struct has fields to give";
+    let same = "this may not have the same fields each time";
+    for (code, said) in [
+      ("let q = { ...5, x: 1 }", fields),
+      ("let q = { ...[p], x: 1 }", fields),
+      ("let q = { ...[\"a\": 1], x: 1 }", fields),
+      ("let q = { ...(1, 2), x: 1 }", fields),
+      ("f go(o) = { ...o, x: 1 }\nlet q = go(5)", fields),
+      ("f go(e: E) = { ...e, x: 1 }", same),
+      ("let q = { ...nothing, x: 1 }", "cannot find `nothing`"),
+      ("let q = { ...p, x: 1 }.w", "has no field `w`"),
+      (
+        "f go(o) = { ...o, x: 1 }\nlet q = go({ y: 1 }).w",
+        "has no field `w`",
+      ),
+      (
+        "f go(o: { x: number }) = { ...o, y: 1 }.w",
+        "has no field `w`",
+      ),
+    ] {
+      let found = messages(&with(code));
+      assert!(
+        found.len() == 1 && found[0].contains(said),
+        "{}: {:?}",
+        code,
+        found
+      );
+    }
+  }
+}
+
+/// A function declared to return a type, of parameters that don't all have one: what it gives is
+/// known at each call.
+mod declared_results_at_calls {
+  use super::*;
+
+  fn messages(code: &str) -> Vec<String> {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    let all = tycheck.diagnostics.items().iter();
+    all.map(|e| e.message().to_string()).collect()
+  }
+
+  #[test]
+  fn they_are_checked() {
+    for fine in [
+      "f go(p): number = p\nlet r = go(3)\nlet s = go(3.5)",
+      "f go(p): i64 = p\nlet r = go(3)",
+      "f go(p): { x: number } = { ...p, y: 1 }\nlet r = go({ x: 1 })",
+      "struct P { x: number }\nf go(p): P = p\nlet r = go(P { x: 1 })",
+      "f go(p): Option<number> = p\nlet r = go(Option::None)\nlet s = go(Option::Some { value: 1 })",
+      "f go(p): [string] = p\nlet r = go([])\nlet s = go([\"a\"])",
+      "f go(p): number = if p > 0 { p + go(p - 1) } else { 0 }\nlet r = go(4)",
+      "f twice(g): number = g(g(2))\nlet r = twice(f(x: number) = x + 1)",
+      "trait T { f t(self): number; }\nstruct P { x: number }\nimpl T for P { f t(self) = 1 }\n\
+       f go(p): T = p\nlet r = go(P { x: 1 })",
+    ] {
+      assert_eq!(messages(fine), Vec::<String>::new(), "{}", fine);
+    }
+    for wrong in [
+      "f go(p): number = p\nlet r = go(\"s\")",
+      "f go(p): { x: number } = { x: p.x }\nlet r = go({ x: \"s\" })",
+      "f go(p): { x: number } = p\nlet r = go({ z: 1 })",
+      "struct P { x: number }\nf go(p): P = p\nlet r = go({ x: 1 })",
+      "f twice(g): number = g(2)\nlet r = twice(f(x: number) = \"a\")",
+    ] {
+      assert_eq!(
+        messages(wrong),
+        [format!(
+          "`{}` returns the wrong type here",
+          if wrong.contains("twice") {
+            "twice"
+          } else {
+            "go"
+          }
+        )],
+        "{}",
+        wrong
+      );
+    }
+    // Said once, where the body has it wrong whatever it's given.
+    assert_eq!(
+      messages("f go(p): number = { p; \"s\" }\nlet r = go(1)\nlet s = go(2)"),
+      ["`go` returns the wrong type"]
+    );
+  }
+
+  #[test]
+  fn a_field_that_what_a_call_gives_lacks() {
+    for (code, count) in [
+      ("f show(p) = p\nlet r = show({ y: 2 }).z", 1),
+      ("f show(p) = p\nlet r = show({ y: 2 }).y", 0),
+      ("f show(p: { y: number }) = p\nlet r = show({ y: 2 }).z", 1),
+      (
+        "f show(p: { y: number }) = p\nlet r = show({ y: 2, z: 1 }).z",
+        0,
+      ),
+      (
+        "f show(p: { y: number }) = p\nf go(q) = show(q).z\nlet r = go({ y: 2, z: 1 })",
+        0,
+      ),
+      ("f show(p) = { a: p }\nlet r = show({ y: 2 }).a.z", 1),
+    ] {
+      let found = messages(code);
+      assert_eq!(found.len(), count, "{}: {:?}", code, found);
+      assert!(
+        found.iter().all(|m| m.contains("has no field `z`")),
+        "{:?}",
+        found
+      );
+    }
+  }
 }
 
 mod opaque_structs {
@@ -6053,6 +6199,22 @@ mod opaque_structs {
       ),
       Vec::<String>::new()
     );
+  }
+
+  #[test]
+  fn an_object_cant_have_its_fields() {
+    for code in [
+      "use shop::{ issue }\nlet o = { ...issue(3), x: 1 }",
+      "use shop::{ issue }\nf go(t) = { ...t, x: 1 }\nlet o = go(issue(3))",
+    ] {
+      let found = errors(code);
+      assert_eq!(found.len(), 1, "{}: {:?}", code, found);
+      assert!(
+        found[0].contains("`Ticket`'s fields can't be read here"),
+        "{:?}",
+        found
+      );
+    }
   }
 
   #[test]

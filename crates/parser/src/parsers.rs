@@ -1731,9 +1731,9 @@ pub(crate) fn array_literal(p: &mut Parser) -> CompletedMarker {
   }
 }
 
-/// A struct literal's fields: those of an object, and before them perhaps a `...base`, which
-/// gives the ones left out.
-fn struct_literal_fields(p: &mut Parser) {
+/// What's in a struct literal or an object after its `{`, and the closing `}`: comma-separated
+/// `key: expr` fields, and before them perhaps a `...base`, which gives the ones left out.
+pub(crate) fn literal_fields(p: &mut Parser) {
   if p.at(TokenKind::Ellipsis) {
     struct_base(p);
     if p.peek() == Some(TokenKind::Comma) {
@@ -1742,7 +1742,7 @@ fn struct_literal_fields(p: &mut Parser) {
       p.missing_item_separator(TokenKind::Comma, "field");
     }
   }
-  literal_fields(p, Expectations::StructBaseFirst);
+  written_fields(p);
 }
 
 /// `...base`.
@@ -1757,13 +1757,8 @@ fn struct_base(p: &mut Parser) {
   m.complete(p, SyntaxKind::StructBase);
 }
 
-/// Comma-separated `key: expr` fields after `{` has been consumed; consumes closing `}`.
-pub(crate) fn parse_object_literal_fields(p: &mut Parser) {
-  literal_fields(p, Expectations::ObjectBase);
-}
-
-/// Fields up to a closing `}`. A `...base` among them is a mistake: `misplaced`.
-fn literal_fields(p: &mut Parser, misplaced: Expectations) {
+/// Fields up to a closing `}`. A `...base` among them is a mistake.
+fn written_fields(p: &mut Parser) {
   loop {
     match p.peek() {
       Some(TokenKind::RightBrace) => {
@@ -1777,7 +1772,7 @@ fn literal_fields(p: &mut Parser, misplaced: Expectations) {
       _ => {
         if !list_item_progressed(p, TokenKind::RightBrace, |p| {
           if p.at(TokenKind::Ellipsis) {
-            p.report(misplaced.clone());
+            p.report(Expectations::StructBaseFirst);
             struct_base(p);
           } else {
             object_field(p);
@@ -1800,7 +1795,7 @@ fn literal_fields(p: &mut Parser, misplaced: Expectations) {
 pub(crate) fn object_expr(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
   p.bump();
-  p.struct_literals(true, parse_object_literal_fields);
+  p.struct_literals(true, literal_fields);
   m.complete(p, SyntaxKind::ObjectExpression)
 }
 
@@ -1819,7 +1814,7 @@ pub(crate) fn maybe_struct_literal(p: &mut Parser, name: CompletedMarker) -> Com
   }
   let m = name.precede(p);
   p.bump();
-  p.struct_literals(true, struct_literal_fields);
+  p.struct_literals(true, literal_fields);
   m.complete(p, SyntaxKind::StructLiteralExpression)
 }
 
@@ -1831,13 +1826,13 @@ pub(crate) fn new_expr(p: &mut Parser) -> CompletedMarker {
   p.bump();
   if p.peek() == Some(TokenKind::LeftBrace) {
     p.bump();
-    parse_object_literal_fields(p);
+    literal_fields(p);
     return m.complete(p, SyntaxKind::ObjectExpression);
   }
   path_or_variable_ref(p);
   p.expect(TokenKind::LeftBrace);
   p.bump();
-  struct_literal_fields(p);
+  literal_fields(p);
   m.complete(p, SyntaxKind::StructLiteralExpression)
 }
 
