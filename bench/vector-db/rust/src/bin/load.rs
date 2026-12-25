@@ -110,29 +110,52 @@ fn main() {
   }
   let answers = timed(&searches, "search");
 
-  // Then as many as it can answer, for two seconds.
-  let start = Instant::now();
-  let answered: usize = std::thread::scope(|scope| {
-    let asking: Vec<_> = (0..connections as usize)
-      .map(|from| {
-        let searches = &searches;
-        scope.spawn(move || {
-          let mut own = Connection::open(port);
-          let mut asked = 0;
-          while start.elapsed() < Duration::from_secs(2) {
-            own.ask(&searches[(from * 37 + asked) % searches.len()]);
-            asked += 1;
+  // Then as many as it can answer, for two seconds: searches alone, and with one more connection that
+  // replaces vectors all the while.
+  let busy = |what: &str, and_put: bool| {
+    let start = Instant::now();
+    let going = || start.elapsed() < Duration::from_secs(2);
+    let answered: usize = std::thread::scope(|scope| {
+      let putting = and_put.then(|| {
+        scope.spawn(|| {
+          let (mut own, mut times) = (Connection::open(port), Vec::new());
+          for request in puts.iter().cycle().take_while(|_| going()) {
+            let start = Instant::now();
+            own.ask(request);
+            times.push(start.elapsed());
           }
-          asked
+          times
         })
-      })
-      .collect();
-    asking.into_iter().map(|one| one.join().unwrap()).sum()
-  });
-  println!(
-    "per-second {}",
-    answered as f64 / start.elapsed().as_secs_f64()
-  );
+      });
+      let asking: Vec<_> = (0..connections as usize)
+        .map(|from| {
+          let (searches, going) = (&searches, &going);
+          scope.spawn(move || {
+            let mut own = Connection::open(port);
+            let mut asked = 0;
+            while going() {
+              own.ask(&searches[(from * 37 + asked) % searches.len()]);
+              asked += 1;
+            }
+            asked
+          })
+        })
+        .collect();
+      let answered = asking.into_iter().map(|one| one.join().unwrap()).sum();
+      if let Some(putting) = putting {
+        let times = putting.join().unwrap();
+        println!(
+          "puts-per-second {}",
+          times.len() as f64 / start.elapsed().as_secs_f64()
+        );
+        print("busy-put", times);
+      }
+      answered
+    });
+    println!("{what} {}", answered as f64 / start.elapsed().as_secs_f64());
+  };
+  busy("per-second", false);
+  busy("busy-per-second", true);
 
   // The ids found, to see that every server gives the same.
   for answer in &answers {
