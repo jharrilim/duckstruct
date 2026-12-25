@@ -1607,6 +1607,58 @@ fn llvm_functions_are_compiled_once() {
   assert_eq!(new.len(), 1, "{:?}", new);
 }
 
+/// The object files of `source` optimized, made in parts of `size` instructions: those to link first,
+/// and the last.
+fn part_objects(source: &str, size: Option<usize>) -> Vec<Vec<u8>> {
+  let dir = tempfile::tempdir().expect("temp dir");
+  let obj = dir.path().join("prog.o");
+  let needs = with_prelude_generator(source, |g| {
+    g.with_parts(size)
+      .compile_to_files(&dir.path().join("prog.ll"), &obj)
+      .expect("compile")
+  });
+  assert_eq!(needs.objects, needs.own_objects);
+  let read = |p: &std::path::PathBuf| std::fs::read(p).expect("an object");
+  needs.objects.iter().chain([&obj]).map(read).collect()
+}
+
+#[test]
+fn llvm_large_programs_are_made_in_parts() {
+  let source = r#"
+f named(xs: [number], name: string): string = for x in xs |name + ":"| |acc, _i| acc + " ${x}"
+for i in 1..4 { print(named([i, i + 1], ["a", "b", "c"][i - 1])) }
+"#;
+  assert_eq!(part_objects(source, None).len(), 1, "too small to cut");
+  let parts = part_objects(source, Some(50));
+  assert!(parts.len() > 2, "{} parts", parts.len());
+  // However many are made at once, which is for the machine to say, they're the same.
+  assert!(parts == part_objects(source, Some(50)));
+}
+
+/// What happens at the last reference is never copied to where a value is let go of, and the count
+/// is.
+#[test]
+fn llvm_only_the_count_is_inlined_where_values_are_let_go() {
+  let source = r#"
+f shown(xs: [string], i: i32): string = xs[i] + "!"
+for i in 0..3 { print(shown(["a" + "${i}", "b", "c"], i)) }
+"#;
+  let dir = tempfile::tempdir().expect("temp dir");
+  let ir_path = dir.path().join("prog.ll");
+  with_prelude_generator(source, |g| {
+    g.compile_to_files(&ir_path, &dir.path().join("prog.o"))
+      .expect("compile")
+  });
+  let ir = std::fs::read_to_string(&ir_path).expect("IR");
+  let calls = |name: &str| {
+    ir.lines()
+      .filter(|l| l.contains(" call ") && l.contains(name))
+      .count()
+  };
+  assert!(calls("@ds_drop_s_last(") > 1, "{}", ir);
+  assert_eq!(calls("@ds_drop_s("), 0, "{}", ir);
+}
+
 /// A callback's captures, boxed for the `context` C hands back, are freed after the call
 /// they're lent to; kept ones (`keep`) when the program ends. glibc's `qsort_r` takes the
 /// context last (macOS's takes it first).
