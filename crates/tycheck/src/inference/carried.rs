@@ -216,7 +216,7 @@ impl TyCheck {
     };
     match ty {
       Ty::Union(tys) => Ty::union(each(tys)),
-      Ty::Tuple(tys) => Ty::Tuple(each(tys).into()),
+      Ty::Tuple(tys) => Ty::Tuple(each(tys)),
       Ty::Array(array) if !ty.is_empty_array() => {
         Ty::array_of(self.any_variant(&array.element(), module_map))
       }
