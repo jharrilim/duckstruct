@@ -1934,6 +1934,26 @@ print(for x in xs |0| |a| a + x)
   assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
+/// Every program, with its object file made in several parts (`codegen::llvm::parts`), as only large
+/// ones are otherwise: it does the same, and so do its backtraces, which need the last part to stay
+/// last.
+#[cfg(feature = "llvm")]
+#[test]
+fn programs_llvm_in_parts() {
+  check_all("llvm", |program, dir| {
+    let exe = build_llvm(Compiler::new().with_part_size(50), program, dir)?;
+    let left: Vec<_> = fs::read_dir(dir.join("output/llvm"))
+      .map_err(|e| e.to_string())?
+      .filter_map(|e| e.ok().map(|e| e.file_name()))
+      .filter(|name| name.to_string_lossy().ends_with(".0.o"))
+      .collect();
+    if !left.is_empty() {
+      return Err(format!("{:?} left behind", left));
+    }
+    run(program, Command::new(exe).current_dir(dir), true)
+  });
+}
+
 /// Every program, built as `ds run` builds it: unoptimized, each function compiled on its
 /// own and kept in a cache the programs share (`codegen::llvm::pieces`), so most of what
 /// a program links was compiled for another. What it prints is what the optimized build

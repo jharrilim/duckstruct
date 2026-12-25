@@ -21,6 +21,7 @@
 //! In a program that starts threads, they share values (docs/design/sharing.md), and every count is
 //! changed atomically. Any other program has none of that (`LlvmGenerator::threads`).
 
+use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -31,6 +32,15 @@ use inkwell::{AddressSpace, AtomicOrdering, AtomicRMWBinOp, IntPredicate};
 
 use super::runtime::{FREE, HEADER_BYTES, STATIC_COUNT};
 use super::{Kind, LlvmGenerator};
+
+/// Has LLVM leave calls of `f` as they are, rather than copy it to where it's called.
+pub(crate) fn never_inline<'ctx>(context: &'ctx Context, f: FunctionValue<'ctx>) {
+  let kind = Attribute::get_named_enum_kind_id("noinline");
+  f.add_attribute(
+    AttributeLoc::Function,
+    context.create_enum_attribute(kind, 0),
+  );
+}
 
 fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
   r.map_err(|err| err.to_string())
@@ -139,7 +149,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         kind,
         |rc, b, f| {
           let p = f.get_nth_param(0).expect("value").into_pointer_value();
-          rc.release_then(b, f, p, |_, _| Ok(()))
+          rc.release_then(b, f, p, |_, _, _| Ok(()))
         },
       ),
       // So is a map's, with its keys and values.
@@ -148,7 +158,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         kind,
         |rc, b, f| {
           let p = f.get_nth_param(0).expect("value").into_pointer_value();
-          rc.release_then(b, f, p, |b, _| rc.clear_map(b, p, kind))
+          rc.release_then(b, f, p, |b, _, p| rc.clear_map(b, p, kind))
         },
       ),
       // So is a channel's, with what's in it.
@@ -157,7 +167,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         kind,
         |rc, b, f| {
           let p = f.get_nth_param(0).expect("value").into_pointer_value();
-          rc.release_then(b, f, p, |b, _| rc.clear_channel(b, p))
+          rc.release_then(b, f, p, |b, _, p| rc.clear_channel(b, p))
         },
       ),
       Kind::Boxed(id) => self.defined(
@@ -167,7 +177,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       ),
       Kind::Array(arr) => self.array_fn("ds_drop", kind, move |rc, b, f, data, _| {
         let elem = rc.generator.array_elem(arr);
-        rc.release_then(b, f, data, |b, f| {
+        rc.release_then(b, f, data, |b, f, data| {
           // Drop the elements, as many as the buffer's header says it holds.
           if let Some(drop_elem) = elem.map(|k| rc.drop(k)).transpose()?.flatten() {
             let len = rc.header_field(b, data, 1)?;
@@ -190,7 +200,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         |rc, b, f| {
           let p = f.get_nth_param(0).expect("value").into_pointer_value();
           let result = rc.generator.task_result(id);
-          rc.release_then(b, f, p, |b, f| rc.release_task_result(b, f, p, result))
+          rc.release_then(b, f, p, |b, f, p| rc.release_task_result(b, f, p, result))
         },
       ),
       // An object or function value has no count of its own: `drop` what it holds.
@@ -504,17 +514,37 @@ impl<'ctx> Rc<'_, 'ctx> {
 
   /// Decrement the count of the block whose payload is `p` (unless null or static); when it
   /// reaches zero, run `contents` (to drop what the block holds), then free the block.
+  ///
+  /// The count is what most calls come to, and is small enough to inline wherever a value is let
+  /// go of. The rest is in a function of its own, `{f}_last`, which is never inlined: a program has
+  /// hundreds of places that let go of something, and LLVM would copy it to most. It's given the
+  /// payload's address and nothing else, so `contents` gets that function and its parameter.
   pub(super) fn release_then(
     &self,
     b: &Builder<'ctx>,
     f: FunctionValue<'ctx>,
     p: PointerValue<'ctx>,
-    contents: impl FnOnce(&Builder<'ctx>, FunctionValue<'ctx>) -> Result<(), String>,
+    contents: impl FnOnce(&Builder<'ctx>, FunctionValue<'ctx>, PointerValue<'ctx>) -> Result<(), String>,
   ) -> Result<(), String> {
+    let last = self.module.add_function(
+      &format!("{}_last", f.get_name().to_string_lossy()),
+      self
+        .context
+        .void_type()
+        .fn_type(&[p.get_type().into()], false),
+      None,
+    );
+    last.set_linkage(Linkage::Private);
+    never_inline(self.context, last);
+    let end = self.context.create_builder();
+    end.position_at_end(self.context.append_basic_block(last, "entry"));
+    let payload = last.get_nth_param(0).expect("payload").into_pointer_value();
+    contents(&end, last, payload)?;
+    self.free(&end, payload)?;
+    e(end.build_return(None))?;
     self.when_counted(b, f, p, |rc, b, count_ptr, count| {
       let kept_bb = rc.count_down(b, f, count_ptr, count)?;
-      contents(b, f)?;
-      rc.free(b, p)?;
+      e(b.build_call(last, &[p.into()], ""))?;
       e(b.build_unconditional_branch(kept_bb))?;
       b.position_at_end(kept_bb);
       Ok(())

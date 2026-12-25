@@ -32,8 +32,8 @@ Times are the middle one, and the one that 1 in 100 takes longer than.
 - **Threads:** Duckstruct's server searches on several, and does the rest on one. The last column is the one to compare it with:
   Rust's with a thread for each core, which is how it would run. The other is Rust's with one thread for everything.
 - They take turns, round by round, and the best of each is kept.
-- Compiling is timed for the server alone, with Rust's dependencies built before. `ds` compiles its HTTP and JSON
-  libraries each time, as they're Duckstruct too.
+- Compiling is timed for the server alone, with Rust's dependencies built before, and the C that `ds` links programs
+  with. `ds` compiles its HTTP and JSON libraries each time, as they're Duckstruct too.
 
 ## Results
 
@@ -65,7 +65,8 @@ The server:
 | Vectors replaced a second meanwhile | 1,107 | 690 | 1,259 |
 | The most memory held, MB | 34.1 | 35.9 | 38.6 |
 
-Compiling the server takes `ds` 9.6 s, and `cargo` 3.3 s once its dependencies are built.
+Compiling the server takes `ds` 8.0 s, and `cargo` 3.7 s once its dependencies are built. (Timed later than the tables, in
+turns with the compiler before it, which took 11.7 s.)
 
 What's behind the gaps:
 
@@ -77,4 +78,5 @@ What's behind the gaps:
 - **A request by itself adds 171 µs to the search,** and 80 to 110 in Rust. Going to a thread and back is 20 to 35 of
   that: ours always does, as a slow search would otherwise hold up every other request. The server also sleeps between
   requests that come one at a time, and starts each with less of what it needs in the processor's caches, of which we use more.
-- **Compiling** is mostly LLVM going over the HTTP library.
+- **Compiling** is mostly LLVM's work on the server and the libraries it uses, all of it done again each time
+  ([optimized-builds.md](../../docs/design/optimized-builds.md)).
