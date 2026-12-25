@@ -37,13 +37,13 @@ impl TypeExpr {
 
   pub fn span(&self) -> TextRange {
     match self {
-      Self::Named(t) => t.0.text_range(),
-      Self::Array(t) => t.0.text_range(),
-      Self::Shape(t) => t.0.text_range(),
-      Self::Function(t) => t.0.text_range(),
-      Self::Union(t) => t.0.text_range(),
-      Self::Paren(t) => t.0.text_range(),
-      Self::Tuple(t) => t.0.text_range(),
+      Self::Named(t) => crate::span_of(&t.0),
+      Self::Array(t) => crate::span_of(&t.0),
+      Self::Shape(t) => crate::span_of(&t.0),
+      Self::Function(t) => crate::span_of(&t.0),
+      Self::Union(t) => crate::span_of(&t.0),
+      Self::Paren(t) => crate::span_of(&t.0),
+      Self::Tuple(t) => crate::span_of(&t.0),
     }
   }
 }
@@ -176,7 +176,7 @@ impl ArrayType {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -207,7 +207,7 @@ impl FunctionType {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 
   pub fn params(&self) -> impl Iterator<Item = TypeExpr> + '_ {
@@ -244,7 +244,7 @@ impl StructField {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -283,7 +283,7 @@ impl ParameterDefault {
   }
 
   pub fn span(&self) -> TextRange {
-    self.node.text_range()
+    crate::span_of(&self.node)
   }
 
   /// Where the default uses one of `names` (its function's parameters), which it can't

@@ -281,10 +281,8 @@ impl TyCheck {
         let arg = if matches!(ty, Ty::Generic) && self.annotated_params.contains(param) {
           *param
         } else {
-          let arg = self.ty_db.alloc(TypedExpr::VariableRef {
-            var: name.clone(),
-            ty,
-          });
+          // (It stands for itself: another of its name may be what it's given to.)
+          let arg = self.alloc_binding(name, ty);
           if let Some(held) = held {
             self.held_as(arg, held);
           }

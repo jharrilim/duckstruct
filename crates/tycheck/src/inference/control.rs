@@ -420,10 +420,10 @@ impl TyCheck {
     // value of the elements' type, which isn't part of the loop that runs.
     let acc_init_typed = match acc_init {
       Some(i) => Some(self.infer_expr(scope, i, module_map)),
-      None if from_first => Some(self.ty_db.alloc(TypedExpr::VariableRef {
-        var: bind_name.clone(),
-        ty: Self::join_element_types_for_iterable(&iterable_ty).deconst(),
-      })),
+      None if from_first => Some(self.alloc_binding(
+        &bind_name,
+        Self::join_element_types_for_iterable(&iterable_ty).deconst(),
+      )),
       None => None,
     };
     let init_ty = acc_init_typed.as_ref().map(|t| self.ty_db.expr(t).ty());

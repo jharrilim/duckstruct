@@ -133,7 +133,7 @@ impl ExternBlock {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -191,7 +191,7 @@ impl ExportType {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -224,7 +224,7 @@ impl ExternType {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -257,7 +257,7 @@ impl ExternFunction {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -296,11 +296,11 @@ impl TestStatement {
   /// `test` itself.
   pub fn keyword_span(&self) -> TextRange {
     let word = self.0.first_token();
-    word.map_or(self.0.text_range(), |t| t.text_range())
+    word.map_or(crate::span_of(&self.0), |t| t.text_range())
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -308,16 +308,8 @@ impl TestStatement {
 pub struct UseStatement(SyntaxNode);
 
 impl UseStatement {
-  /// Without the blank lines and comments after it.
   pub fn span(&self) -> TextRange {
-    let range = self.0.text_range();
-    let tokens = self.0.descendants_with_tokens();
-    let written = tokens
-      .filter_map(SyntaxElement::into_token)
-      .filter(|t| !matches!(t.kind(), SyntaxKind::Whitespace | SyntaxKind::Comment))
-      .last();
-    let end = written.map_or(range.end(), |t| t.text_range().end());
-    TextRange::new(range.start(), end)
+    crate::span_of(&self.0)
   }
 
   /// Module path only (e.g. `helper` or `subdir::helper`).
@@ -544,7 +536,7 @@ impl EnumVariant {
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 }
 
@@ -553,7 +545,7 @@ pub struct VariableDef(SyntaxNode);
 
 impl VariableDef {
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 
   /// True if this definition is prefixed with `pub`.
@@ -824,7 +816,9 @@ impl FunctionDef {
 
   /// Where its name is, or the whole definition's span when it has none.
   pub fn name_span(&self) -> TextRange {
-    self.name().map_or(self.0.text_range(), |n| n.text_range())
+    self
+      .name()
+      .map_or(crate::span_of(&self.0), |n| n.text_range())
   }
 
   /// Whether it has type parameters (`f name<T>(...)`).
@@ -899,7 +893,7 @@ pub struct LetElse(SyntaxNode);
 
 impl LetElse {
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 
   /// From `let` to `else`.
@@ -982,7 +976,7 @@ pub struct Guard(SyntaxNode);
 
 impl Guard {
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    crate::span_of(&self.0)
   }
 
   /// From `guard` to `else`.

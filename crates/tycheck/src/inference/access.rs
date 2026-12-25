@@ -389,6 +389,19 @@ impl TyCheck {
     (!known.is_empty()).then(|| Rc::new(known))
   }
 
+  /// The type that `a` and `b`, two of what a type parameter stands for at a call, both are, if
+  /// they are one. A `[:]` is any map, so it and a `Map<string, i32>` are that.
+  pub(super) fn one_type(a: &Ty, b: &Ty) -> Option<Ty> {
+    // (Before whether they're equal, as any two objects are.)
+    if a.has_open_map() || b.has_open_map() {
+      let either = |joined: &Ty| *joined == a.deconst() || *joined == b.deconst();
+      if let Some(joined) = a.join(b).filter(either) {
+        return Some(joined);
+      }
+    }
+    a.type_eq(b).then(|| a.clone())
+  }
+
   /// Bind the type parameters in `declared` (a field's declared type) from `actual` (its
   /// value's type), into `bindings`. A parameter bound twice to different types is bound
   /// to their union (`Pair<T> { a: 1, b: "x" }` gives `T = number | string`).
@@ -398,8 +411,7 @@ impl TyCheck {
       (Ty::Param(p), a) => {
         let a = a.deconst();
         let bound = match bindings.get(p.as_str()) {
-          Some(old) if old.type_eq(&a) => old.clone(),
-          Some(old) => Ty::union(vec![old.clone(), a]),
+          Some(old) => Self::one_type(old, &a).unwrap_or_else(|| Ty::union(vec![old.clone(), a])),
           None => a,
         };
         bindings.insert(p.to_string(), bound);
@@ -1157,6 +1169,20 @@ impl TyCheck {
         return;
       }
     }
+    // A struct instance's fields are declared, an array's methods are built in or given by
+    // impls, and a union's or trait-typed value's were checked where they're read: there's no
+    // constraint to learn, of a variable or of a field (`state.heap.count`).
+    if matches!(
+      self.ty_db.expr(object),
+      TypedExpr::FunctionParameter { .. }
+        | TypedExpr::VariableRef { .. }
+        | TypedExpr::ObjectFieldAccess { .. }
+    ) && matches!(
+      *self.ty_db.expr(object).ty_ref(),
+      Ty::Instance(..) | Ty::Union(_) | Ty::Trait(_) | Ty::Array(_) | Ty::Tuple(_)
+    ) {
+      return;
+    }
     match self.ty_db.expr(object) {
       TypedExpr::ObjectFieldAccess {
         object,
@@ -1208,15 +1234,6 @@ impl TyCheck {
       }
       parameter_or_variable @ (TypedExpr::FunctionParameter { .. }
       | TypedExpr::VariableRef { .. }) => {
-        // A struct instance's fields are declared, an array's methods are built in or
-        // given by impls, and a union's or trait-typed value's were checked where they're
-        // read: there's no constraint to learn.
-        if matches!(
-          *self.ty_db.expr(object).ty_ref(),
-          Ty::Instance(..) | Ty::Union(_) | Ty::Trait(_) | Ty::Array(_) | Ty::Tuple(_)
-        ) {
-          return;
-        }
         // `p.0` on a value not known yet may be a tuple's element: it doesn't make `p` an
         // object with a field `0`.
         if field.parse::<usize>().is_ok() {

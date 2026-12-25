@@ -1,0 +1,49 @@
+// What's known of a loop's state, and of what's given to a function, isn't lost to how it's used.
+struct Input { count: i32, tags: Option<Map<string, i32>> }
+let text = "{\"count\": 3, \"tags\": {\"a\": 1}}"
+let input = match Input::decode(text) {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { count: 0, tags: Option::None },
+}
+
+struct Heap<T> { items: [T], count: i32 }
+f rest<T>(heap: Heap<T>): Heap<T> = Heap { items: heap.items, count: heap.count - 1 }
+
+// The condition reads `count` alone, but the state has a `Heap` still.
+f taken(heap: Heap<i32>): [i32] {
+  let end = while state.heap.count > 0 |{ heap, order: [] }| |state| {
+    heap: rest(state.heap),
+    order: state.order.push(state.heap.items[state.heap.count - 1]),
+  }
+  end.order
+}
+print(taken(Heap { items: for i in 0..input.count { i * 10 }, count: input.count }))
+
+f folded(heap: Heap<i32>): i32 {
+  let end = for _ in 0..2 |{ heap, sum: 0 }| |state| {
+    let count = state.heap.count
+    { heap: rest(state.heap), sum: state.sum + count }
+  }
+  end.sum
+}
+print(folded(Heap { items: [], count: input.count }))
+
+// `back` is given something made from `links`, and has a parameter with that name, and a loop's
+// state with it too.
+f go(all: [[[i32]]]): [[[i32]]] = for _ in 0..input.count |all| |all|
+  all.update(0, f(links) = back(links.set(0, [2]), [0]))
+f back(links: [[i32]], chosen: [i32]): [[i32]] = for i in chosen |links| |links|
+  links.set(i, links[i].push(9))
+print(go([[[1], [5]]]))
+
+// A `[:]` is any map, whatever else a type parameter stands for.
+f or<T>(given: Option<T>, otherwise: T): T = match given {
+  Option::Some { value } => value,
+  Option::None => otherwise,
+}
+f pick<T>(a: T, b: T, first: boolean): T = if first { a } else { b }
+let tags = or(input.tags, [:])
+print(tags.set("b", 2))
+print(pick([:], tags, input.count == 3).set("c", 3))
+print(pick(tags, [:], input.count == 3).set("c", 3))
+print(pick({ it: [:] }, { it: tags }, input.count > 3).it.length())

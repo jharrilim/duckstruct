@@ -780,8 +780,11 @@ impl TyCheck {
       let mut here = FxIndexMap::default();
       Self::bind_params(&written, &self.ty_db.expr(arg).ty(), &mut here);
       for (param, ty) in here {
-        match bound.get(&param) {
-          Some((earlier, _)) if !earlier.type_eq(&ty) => {
+        let one = bound
+          .get(&param)
+          .map(|(earlier, _)| Self::one_type(earlier, &ty));
+        match one {
+          Some(None) => {
             let (earlier, at) = bound[&param].clone();
             let arg_spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
             let mut d = Diagnostic::error(
@@ -804,7 +807,7 @@ impl TyCheck {
             self.diagnostics.push(d);
             return false;
           }
-          Some(_) => {}
+          Some(Some(one)) => bound[&param].0 = one,
           None => {
             bound.insert(param, (ty, i));
           }

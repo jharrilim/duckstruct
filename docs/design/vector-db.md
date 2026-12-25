@@ -1,6 +1,6 @@
 # A vector database, as an example
 
-Status: steps 1 and 2 are built. The measurements are of prototypes, on 4 cores, best of 9 in turns unless it
+Status: steps 1 to 3 are built. The measurements are of prototypes, on 4 cores, best of 9 in turns unless it
 says otherwise.
 
 ## Goal
@@ -24,7 +24,7 @@ the vectors: they come from whatever model the caller uses.
 | `PUT /vectors/:id` | Adds or replaces one: `{"vector": [...], "tags": {"lang": "en"}}` |
 | `GET /vectors/:id` | Gives it back |
 | `DELETE /vectors/:id` | Removes it |
-| `POST /search` | `{"vector": [...], "k": 10, "tags": {"lang": "en"}}`: the nearest `k` with those tags, each with its id, score and tags. `"exact": true` asks for the exact search, once there are two |
+| `POST /search` | `{"vector": [...], "k": 10, "tags": {"lang": "en"}}`: the nearest `k` with those tags, each with its id, score and tags. `"exact": true` asks for the exact search, and `"candidates"` how many to look for |
 | `POST /save` | Writes the file |
 | `GET /stats` | How many there are, how many dimensions, what's been asked |
 
@@ -60,14 +60,18 @@ Settings come from the environment, as `examples/api-server`'s do: `PORT`, `DATA
    Adding a vector takes some 200 µs and changes a few dozen links, so that's under 1% of it.
 7. **Removing marks a vector as gone.** A search still walks through it, but doesn't return it. Its place is
    taken back when the graph is next built from nothing, which `POST /save` does once a quarter are gone.
-   Until there's a graph, that's as soon as a quarter are, as it's cheap. Replacing a vector removes the
-   one there was and adds another.
+   Until there's a `/save`, that's as soon as a quarter are, and holds up other requests. Replacing a
+   vector removes the one there was and adds another.
 8. **A filter is asked during the walk,** which goes through vectors that don't fit but doesn't count them.
-   When few fit, the walk goes on for long, so then it's an exact search of those. Where to change over is
-   to be measured.
+   When few fit, the walk goes on for long. So it gives up once it has met an eighth of all vectors, and
+   it's an exact search instead ([why an eighth](#where-to-change-over)). Nothing has to be counted ahead.
 9. **Saving writes a new file and renames it** over the old one, so a crash leaves one or the other. What
    was added since the last save is lost in a crash, and the README says so. A log of changes is left out.
-10. **Everything random is worked out from a seed,** by a generator in the program, so that two runs, and
+10. **Only one of several vectors that are the same is in the graph.** The others hang off it, in a chain that a
+    search follows. The usual way of choosing links drops those between equals: of 2,000 vectors that are all
+    the same, only 17 could ever be found. That isn't far-fetched, as a text that's stored twice gives the
+    same vector.
+11. **Everything random is worked out from a seed,** by a generator in the program, so that two runs, and
     the Rust version, build the same graph. A vector's layer is the number of zero hex digits its random
     number ends in, which needs no logarithm to agree on.
 
@@ -84,8 +88,10 @@ examples/vector-db/
     index.ds      ids, tags, vectors: add, remove, search
     exact.ds      comparing with every vector
     graph.ds      HNSW
-    best.ds       the best few a search has met (a heap, once the graph needs one)
+    best.ds       the best few an exact search has met
+    heap.ds       a heap, for the graph's searches
     vectors.ds    scaling to length 1
+    seeded.ds     numbers worked out from a seed
     disk.ds       the file
     sample.ds     made-up vectors, for tests and measuring
 ```
@@ -171,6 +177,33 @@ Random vectors in 128 dimensions are all about as far from each other, so no ind
 is in clusters. We measure on the second row's data, and always give the share found next to the time:
 without it, a search that gives up early looks quick.
 
+### Where to change over
+
+20,000 vectors of 128 in 1,000 clusters, the 10 nearest of those that fit, 50 candidates. The walk is let go
+on until it's done here, however many it meets:
+
+| Fit | Exact | Walk | Found by the walk |
+|---|--:|--:|--:|
+| All | 595 µs | **125 µs** | 100% |
+| 1 in 2 | 578 µs | **221 µs** | 99.8% |
+| 1 in 4 | 599 µs | **412 µs** | 99.6% |
+| 1 in 8 | **641 µs** | 843 µs | 99.6% |
+| 1 in 16 | **636 µs** | 1,462 µs | 100% |
+| 1 in 64 | **615 µs** | 3,904 µs | 100% |
+
+A walk takes 5 to 10 times as long for each vector it meets as an exact search does: it has a heap to keep,
+and the next vector is anywhere in memory. Giving up after an eighth of them comes to about one exact search
+more at worst. It gave up on none of 200 searches at 1 in 2, on 183 at 1 in 4, and on all from 1 in 8 on.
+
+The same rule looks after an index that's still small, where exact is quicker anyway.
+
+### Building the graph
+
+Adding those 20,000 took 4.1 to 4.6 s, against 3.1 to 3.2 for the prototype in Rust, and a search 121 to
+127 µs against 85 to 105. The prototype's data is much the same, but isn't the same: step 5 compares them
+properly. A first version, that changed the layers with `for links in graph.layers { links.push([]) }`, took
+11 s, as that copies each layer.
+
 ### JSON
 
 Reading `{"row": [128 numbers]}` into a struct takes **85 µs**: as long as finding the answer. Splitting the
@@ -215,17 +248,23 @@ What's fixed, and with which step:
 | Errors about `Type::decode`'s argument left out its name, and one about a `use` underlined the comment after it too | Message | 1 |
 | No dot product, and no way to write a quick one | Missing | 2 |
 | An index like `r * 8 + 7`, or `y * width + x`, was checked in every round, so LLVM couldn't do several at a time | Slow | 2 |
+| Reading a field of a struct in a loop's state (`state.heap.count`) made the checker forget the rest of the struct, so `state.heap` could no longer be passed as a `Heap` | Refused | 3 |
+| Passing something made from `links` to a function whose parameter is also called `links`, inside a loop, overflowed the compiler's stack | Crash | 3 |
+| `[:]` and a `Map<string, i32>` couldn't both be a function's `T`, as `[]` and an `[i32]` can | Refused | 3 |
+| An error's underline went on through the comment after the expression, as far as the next function | Message | 3 |
 
 What's left:
 
 | Gap | Kind | When |
 |---|---|---|
-| No heap in the standard library. The example has its own, and what it needed says if one belongs there | Missing | Step 3 |
-| `random` can't be given a seed. The same goes | Missing | Step 3 |
+| No heap in the standard library. The example's is 40 lines of plain code and quick enough, so it can stay there. It would be worth adding once a second program wants one | Missing | To be decided |
+| `random` can't be given a seed. What suited the example isn't a generator, which would be one more thing to hand on, but the `at`th number of a seed: `bits(seed, at)`, in 10 lines | Missing | To be decided |
+| `for x in xs { x.push(1) }` copies each `x`, even when nothing else holds `xs`. `xs.update(i, ...)` for each doesn't | Slow | Step 5 |
+| A function that takes a struct apart counts each part up and the struct down, where it could take them over. The graph's walk does so for each vector it meets | Slow | Step 5 |
 | No quick way between `[f32]` and bytes | Missing | Step 4 |
 | Reading numbers from JSON is slow | Slow | Step 5 |
 | Vectors are wherever they were allocated, among what else each request made. A search through them takes about twice as long as through ones made together: 12.5 ms for 50,000 of 128 numbers, where the prototype took 13 for 100,000 | Slow | Step 5 |
-| No way to write a struct with some fields changed. `index.ds` writes every field of its `Index` out three times | Missing | To be decided |
+| No way to write a struct with some fields changed. `index.ds` writes every field of its `Index` out three times, and `graph.ds` its `Walk` four | Missing | To be decided |
 | Threads can't share a large value | Missing | Its own design |
 
 Smaller ones, met and written around: there are no literals like `1e30`; a parameter can't be a pattern
@@ -240,7 +279,8 @@ meets it, with a test, and not worked around in the example.
    Built. With 50,000 vectors of 128 numbers, a `PUT` takes 127 µs of the server's time, most of it reading
    the JSON, and it holds 91 MB, 24 of them the numbers.
 2. **`dot`,** and the check for a round of 8. Built.
-3. **The graph,** the heap and the made-up data. A test wants at least 95% found.
+3. **The graph,** the heap and the made-up data. A test wants at least 95% found. Built. In the server, with
+   10,000 vectors, a `PUT` takes 408 µs of its time, and a search 0.7 ms, most of it JSON and HTTP.
 4. **Saving and loading,** and numbers to and from bytes.
 5. **Rust and the measurements:** building, loading, a search (the middle one and the slowest in a hundred),
    requests a second, memory, the share found, and how long each takes to compile. Then JSON, and whatever
