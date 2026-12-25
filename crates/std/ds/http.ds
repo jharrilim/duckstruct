@@ -521,38 +521,8 @@ struct Head { headers: [Pair], size: number, status: number }
 struct Route {
   method: string,
   segments: [string],
-  handle: f(Request): Result<Response, Failed> | Task<Result<Response, Failed>>,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
 }
-
-// Why a handler or a middleware failed. (The error itself is of a type of the program's own,
-// which would make all that passes it on different in each program.)
-struct Failed { why: string }
-impl Error for Failed { f message(self) = self.why }
-
-// A handler, whatever it gives and captured, as one that all others are the same type as when
-// compiled: the server's code is then the same for all programs.
-f __route_of(handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>): f(Request): Result<Response, Failed> | Task<Result<Response, Failed>> =
-  __erased_either(handle, f (req: Request) = __plain_response(__not_a_task(handle(req))), f (req: Request) = __plain_response(handle(req).await))
-
-f __plain_response(r): Result<Response, Failed> = match r {
-  Response { status, headers, body } => Result::Ok { value: r },
-  Result::Ok { value } => Result::Ok { value },
-  Result::Err { error } => Result::Err { error: Failed { why: error.message() } },
-}
-
-// The same for a middleware, and for one after.
-f __stage_of(stage: f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>): f(Request): Result<Request | Response, Failed> | Task<Result<Request | Response, Failed>> =
-  __erased_either(stage, f (req: Request) = __plain_step(__not_a_task(stage(req))), f (req: Request) = __plain_step(stage(req).await))
-
-f __plain_step(r): Result<Request | Response, Failed> = match r {
-  Request { method } => Result::Ok { value: r },
-  Response { status } => Result::Ok { value: r },
-  Result::Ok { value } => Result::Ok { value },
-  Result::Err { error } => Result::Err { error: Failed { why: error.message() } },
-}
-
-f __finisher_of(finish: f(Request, Response): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>): f(Request, Response): Response | Task<Response> =
-  __erased_either(finish, f (req: Request, res: Response) = __settle(__not_a_task(finish(req, res)), req), f (req: Request, res: Response) = __settle(finish(req, res).await, req))
 
 // A server: its routes, tried in the order they were added, and its middleware, run on
 // each request in the order added before routing, and on each response, the last added
@@ -560,10 +530,10 @@ f __finisher_of(finish: f(Request, Response): Response | Task<Response> | Result
 // every request with a 404.
 pub struct Server {
   routes: [Route] = [],
-  stages: [f(Request): Result<Request | Response, Failed> | Task<Result<Request | Response, Failed>>] = [],
+  stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>] = [],
   limits: Timeouts = Timeouts {},
   // The middleware run on each response on its way out, in the order added.
-  finishers: [f(Request, Response): Response | Task<Response>] = [],
+  finishers: [f(Request, Response): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>] = [],
   // The most bytes a request's body may have, however it's sent: a larger one is answered
   // with a 413. 0 is no limit.
   max_body: number = 1048576,
@@ -592,7 +562,7 @@ impl Routing for Server {
     path: string,
     handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
   ): Server = Server {
-    routes: self.routes.push(Route { method: method.to_uppercase(), segments: __segments(path), handle: __route_of(handle) }),
+    routes: self.routes.push(Route { method: method.to_uppercase(), segments: __segments(path), handle }),
     stages: self.stages,
     limits: self.limits,
     finishers: self.finishers,
@@ -602,14 +572,14 @@ impl Routing for Server {
   // stage gives the request to pass on (changed or not), or a response to answer with,
   // which skips the rest; an `Err` is answered with a 500.
   f middleware(self, stage: f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>): Server =
-    Server { routes: self.routes, stages: self.stages.push(__stage_of(stage)), limits: self.limits, finishers: self.finishers, max_body: self.max_body }
+    Server { routes: self.routes, stages: self.stages.push(stage), limits: self.limits, finishers: self.finishers, max_body: self.max_body }
   // The server with `finish` run on each response on its way out, before the ones added
   // before it, as if each wrapped those added after it. It gets the request as it arrived and
   // the response, and gives the response to send, changed or not. Every answer goes through
   // it: a route's, a 404 or 405, a middleware's, and a 500 for an `Err`. An `Err` from it is
   // a 500 too, which the rest still get.
   f after(self, finish: f(Request, Response): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>): Server =
-    Server { routes: self.routes, stages: self.stages, limits: self.limits, finishers: self.finishers.push(__finisher_of(finish)), max_body: self.max_body }
+    Server { routes: self.routes, stages: self.stages, limits: self.limits, finishers: self.finishers.push(finish), max_body: self.max_body }
   // The server waiting for clients no longer than `limits`.
   f timeouts(self, limits: Timeouts): Server = Server { routes: self.routes, stages: self.stages, limits, finishers: self.finishers, max_body: self.max_body }
   f get(
@@ -661,10 +631,10 @@ impl Routing for Server {
 
 // The middleware in order, each given the request the one before passed on, until one
 // answers or fails; then, if none did, the routing.
-f __run(routes: [Route], stages: [f(Request): Result<Request | Response, Failed> | Task<Result<Request | Response, Failed>>], req: Request): Task<Result<Response, Error>> = {
-  let start = __plain_step(req)?
+f __run(routes: [Route], stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>], req: Request): Task<Result<Response, Error>> = {
+  let start = __as_step(req)?
   let last = for stage in stages |start| |state| match state {
-    Request { method } => stage(state).await?,
+    Request { method } => __as_step(stage(state).await)?,
     Response { status } => break state,
   }
   match last {
@@ -677,15 +647,15 @@ f __run(routes: [Route], stages: [f(Request): Result<Request | Response, Failed>
 // one before gave.
 f __run_all(
   routes: [Route],
-  stages: [f(Request): Result<Request | Response, Failed> | Task<Result<Request | Response, Failed>>],
-  finishers: [f(Request, Response): Response | Task<Response>],
+  stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>],
+  finishers: [f(Request, Response): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>],
   req: Request,
 ): Task<Result<Response, Error>> = {
   let first = __settle(__run(routes, stages, req).await, req)
   let count = finishers.length()
   Result::Ok {
     value: for i in 0..count |first| |res| {
-      let next = finishers[count - 1 - i](req, res).await
+      let next = __settle(finishers[count - 1 - i](req, res).await, req)
       let _ = __dropped(res, next).await
       next
     },
@@ -757,7 +727,7 @@ f __dispatch(routes: [Route], req: Request) = {
       remote: req.remote,
       received: req.received,
     }
-    routes[found.index].handle(routed).await
+    __as_result(routes[found.index].handle(routed).await)
   } else if found.allowed.length() == 0 {
     Result::Ok { value: text(404, "Not Found") }
   } else {
@@ -909,7 +879,10 @@ f __answer_within(
 }
 
 // The handler's answer as one task, whatever it gives, so there's one to cancel.
-f __handled(handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>, req: Request): Task<Response> = __settle(handle(req).await, req)
+f __handled(
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+  req: Request,
+): Task<Response> = __settle(handle(req).await, req)
 
 // A handler's value, as a response: an `Err` is a 500, its message on stderr with the
 // request's method and path.

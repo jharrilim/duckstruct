@@ -143,8 +143,6 @@ struct Lowerer<'g, 't> {
   /// The trampoline C calls for each function value (by its shape) given as each callback
   /// signature (by its number): its LLVM name.
   trampolines: HashMap<(usize, u32), String>,
-  /// What each erased function's entry gives, by its name.
-  erased: HashMap<String, Kind>,
   /// Those trampolines' C parameters and results (see `Program::c_functions`).
   c_functions: HashMap<String, (Vec<hir::CType>, hir::CType)>,
   /// The functions C calls by their names (`export f`).
@@ -305,7 +303,6 @@ fn lower_with<'g>(
     block_methods: HashMap::new(),
     source_names: HashMap::new(),
     trampolines: HashMap::new(),
-    erased: HashMap::new(),
     c_functions: HashMap::new(),
     exported: HashSet::new(),
     handle_boxes: HashMap::new(),
@@ -4514,38 +4511,6 @@ impl Lowerer<'_, '_> {
           return self.make_errors_channel(b, body);
         }
         // `thread`'s: a function run on a thread, and whether its task's been cancelled.
-        // A function value as one whose definition isn't in its kind.
-        ("__erased", [work]) if is_external => {
-          let work = self.expr(b, work, scope)?;
-          return self.erase(b, work);
-        }
-        ("__not_a_task", [value]) if is_external => return self.expr(b, value, scope),
-        // The same, of one of two that call `f`: `direct`, or `waiting` if `f` gives a task.
-        ("__erased_either", [f, direct, waiting]) if is_external => {
-          let f = self.expr(b, f, scope)?;
-          let work = if self.gives_task(b.kind(f))? {
-            waiting
-          } else {
-            direct
-          };
-          let work = self.expr(b, work, scope)?;
-          let erased = self.erase(b, work)?;
-          // As one that may be either, always: so a program's first that waits, or doesn't,
-          // changes nothing else.
-          let Kind::Erased(id) = b.kind(erased) else {
-            return Ok(erased);
-          };
-          let (params, ret) = self.generator.erased_sig(id);
-          let now = match ret {
-            Kind::Task(id) => self.generator.task_result(id),
-            now => now,
-          };
-          let later = Kind::Task(self.generator.intern_task(now));
-          let now = self.generator.erased_kind(params.clone(), now);
-          let later = self.generator.erased_kind(params, later);
-          let either = Kind::Union(self.generator.intern_union(vec![now, later]));
-          return self.coerce(b, erased, either);
-        }
         ("__thread_run", [work]) if is_external => {
           let work = self.expr(b, work, scope)?;
           return self.start_thread(b, work);
@@ -5706,19 +5671,6 @@ impl Lowerer<'_, '_> {
         lowerer.call_with(b, member, arg_vars.clone(), ty)
       });
     }
-    if let Kind::Erased(id) = b.kind(value) {
-      let (params, ret) = self.generator.erased_sig(id);
-      for (arg, kind) in arg_vars.iter_mut().zip(&params) {
-        *arg = self.coerce(b, *arg, *kind)?;
-      }
-      return Ok(b.emit(
-        ret,
-        Op::CallErased {
-          f: value,
-          args: arg_vars,
-        },
-      ));
-    }
     let Kind::Func(shape_id) = b.kind(value) else {
       return Err(format!(
         "LLVM backend: can't call {}; it is not a function",
@@ -6548,110 +6500,6 @@ impl Lowerer<'_, '_> {
       b.emit_void(Op::KeepCallback(captures));
     }
     Ok((address, Some(captures)))
-  }
-
-  /// Whether the function value of kind `f`, or one of several it may be, gives a task.
-  fn gives_task(&mut self, f: Kind) -> Result<bool, String> {
-    if let Kind::Union(_) = f {
-      for k in self.generator.members(f) {
-        if self.gives_task(k)? {
-          return Ok(true);
-        }
-      }
-      return Ok(false);
-    }
-    let Kind::Func(shape_id) = f else {
-      return Ok(true);
-    };
-    let shape = self.generator.func_shape(shape_id);
-    let tycheck = self.generator.tycheck();
-    let TypedExpr::FunctionDef(def) = tycheck.ty_db.expr(&shape.def) else {
-      return Ok(true);
-    };
-    let params = def.params.values();
-    let params: Option<Vec<Kind>> = params
-      .map(|p| self.generator.kind_from_ty(&tycheck.ty_db.expr(p).ty()))
-      .collect();
-    let Some(params) = params else {
-      return Ok(true);
-    };
-    let name = shape.name.as_deref().unwrap_or("lambda");
-    let (_, ret, _) = self.version(name, def, Some(shape_id), &params, &Ty::Generic)?;
-    Ok(match ret {
-      Kind::Union(_) => self
-        .generator
-        .members(ret)
-        .iter()
-        .any(|k| matches!(k, Kind::Task(_))),
-      k => matches!(k, Kind::Task(_)),
-    })
-  }
-
-  /// The function value `f` as one whose definition isn't in its kind: what holds it, and calls it,
-  /// is the same code for any that takes and gives the same.
-  fn erase(&mut self, b: &mut FunctionBuilder, f: Var) -> Result<Var, String> {
-    let kind = b.kind(f);
-    if let Kind::Erased(_) = kind {
-      return Ok(f);
-    }
-    if let Kind::Union(_) = kind {
-      return self.switch_on_union(b, f, |lowerer, b, member, _| lowerer.erase(b, member));
-    }
-    let Kind::Func(shape_id) = kind else {
-      return Err(format!(
-        "LLVM backend: can't erase {}; it is not a function",
-        kind
-      ));
-    };
-    let shape = self.generator.func_shape(shape_id);
-    let tycheck = self.generator.tycheck();
-    let TypedExpr::FunctionDef(def) = tycheck.ty_db.expr(&shape.def) else {
-      return Err("LLVM backend: function value without a definition".to_string());
-    };
-    let params = def
-      .params
-      .values()
-      .map(|p| self.generator.kind_from_ty(&tycheck.ty_db.expr(p).ty()))
-      .collect::<Option<Vec<Kind>>>()
-      .ok_or("LLVM backend: an erased function's parameters need types with a layout")?;
-    let Kind::Boxed(boxed) = self.generator.value_box(kind) else {
-      return Err("LLVM backend: an erased function's captures without a box".to_string());
-    };
-    let name = format!("ds_erased_{}", self.generator.code(kind));
-    if let Some(ret) = self.erased.get(&name) {
-      let kind = self.generator.erased_kind(params, *ret);
-      return Ok(b.emit(
-        kind,
-        Op::Erase {
-          entry: name,
-          value: f,
-        },
-      ));
-    }
-    let func = self.in_own_function(|this| -> Result<Function, String> {
-      let mut e = FunctionBuilder::new(name.clone(), Kind::Number);
-      let at = e.param(Kind::Int, Some("captures"));
-      let args: Vec<Var> = params.iter().map(|k| e.param(*k, None)).collect();
-      let f = e.emit(kind, Op::CallbackContext(at, boxed));
-      let result = this.call_with(&mut e, f, args, &Ty::Generic)?;
-      e.set_ret(result);
-      e.ret(result);
-      Ok(e.finish())
-    })?;
-    let ret = func.ret;
-    self.erased.insert(name.clone(), ret);
-    self
-      .source_names
-      .insert(name.clone(), "a function".to_string());
-    self.functions.push(func);
-    let kind = self.generator.erased_kind(params, ret);
-    Ok(b.emit(
-      kind,
-      Op::Erase {
-        entry: name,
-        value: f,
-      },
-    ))
   }
 
   /// The function C calls for the function value of shape `shape_id` given as a C

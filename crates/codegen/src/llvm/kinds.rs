@@ -65,11 +65,6 @@ pub(crate) enum Kind {
   /// what it carries, `None` for one made where that isn't said (`channel()`'s own), which
   /// is the same pointer once it is.
   Channel(usize),
-  /// A function value whose definition isn't in its kind (`__erased`): a pointer to a counted
-  /// block with the address of its code, how to drop what it captured, and that. Every one that
-  /// takes and gives the same is the same kind. Index into the generator's registry of what
-  /// they take and give.
-  Erased(usize),
 }
 
 /// LLVM's integer type of `bits` bits (8, 16, 32 or 64).
@@ -274,27 +269,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     drop(channels);
     self.name_kind(kind, &carries.map_or("?".to_string(), |k| self.code(k)));
     kind
-  }
-
-  /// The kind of erased functions that take `params` and give `ret`.
-  pub(crate) fn erased_kind(&self, params: Vec<Kind>, ret: Kind) -> Kind {
-    let mut erased = self.erased.borrow_mut();
-    let sig = (params, ret);
-    if let Some(i) = erased.iter().position(|s| *s == sig) {
-      return Kind::Erased(i);
-    }
-    let codes: Vec<String> = sig.0.iter().map(|k| self.code(*k)).collect();
-    let key = format!("{}>{}", codes.join(","), self.code(ret));
-    erased.push(sig);
-    let kind = Kind::Erased(erased.len() - 1);
-    drop(erased);
-    self.name_kind(kind, &key);
-    kind
-  }
-
-  /// What an erased function takes and gives.
-  pub(crate) fn erased_sig(&self, id: usize) -> (Vec<Kind>, Kind) {
-    self.erased.borrow()[id].clone()
   }
 
   /// What channels of `kind` carry (`None` if that isn't known).
@@ -599,7 +573,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub(crate) fn is_callable(&self, kind: Kind) -> bool {
     match kind {
       Kind::Union(_) => self.members(kind).into_iter().all(|k| self.is_callable(k)),
-      other => matches!(other, Kind::Func(_) | Kind::Erased(_)),
+      other => matches!(other, Kind::Func(_)),
     }
   }
 
@@ -861,7 +835,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       }
       Kind::Array(_) => array::array_type(context).into(),
       Kind::Int => context.i64_type().into(),
-      Kind::Task(_) | Kind::Boxed(_) | Kind::Map(_) | Kind::Channel(_) | Kind::Erased(_) => {
+      Kind::Task(_) | Kind::Boxed(_) | Kind::Map(_) | Kind::Channel(_) => {
         context.ptr_type(AddressSpace::default()).into()
       }
       Kind::Union(_) => {

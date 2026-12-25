@@ -97,20 +97,6 @@ fn infer_borrowed(
       (f.name.clone(), flags)
     })
     .collect();
-  // What's called by its address owns what it's given: a call doesn't know which function it is.
-  for i in functions
-    .iter()
-    .flat_map(|f| &f.blocks)
-    .flat_map(|b| &b.insts)
-  {
-    if let Op::Erase { entry, .. } = &i.op {
-      borrowed.insert(entry.clone(), Vec::new());
-    }
-  }
-  for f in functions {
-    let flags = borrowed.get_mut(&f.name).expect("every function has flags");
-    flags.resize(f.params.len(), false);
-  }
   let mut changed = true;
   while changed {
     changed = false;
@@ -428,8 +414,6 @@ fn roles(op: &Op, borrowed: &Borrowed) -> (Vec<Var>, Vec<Var>) {
       }
       None => (args.clone(), Vec::new()),
     },
-    Op::CallErased { f, args } => (args.clone(), vec![*f]),
-    Op::Erase { value, .. } => (vec![*value], Vec::new()),
     Op::MakeObject { fields: vs, .. }
     | Op::MakeFunc { captures: vs, .. }
     | Op::MakeArray { elems: vs, .. } => (vs.clone(), Vec::new()),

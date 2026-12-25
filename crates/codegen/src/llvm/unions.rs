@@ -210,8 +210,7 @@ impl LlvmGenerator<'_> {
       | Kind::Task(_)
       | Kind::Boxed(_)
       | Kind::Map(_)
-      | Kind::Channel(_)
-      | Kind::Erased(_) => Layout::of(Scalar::Pointer),
+      | Kind::Channel(_) => Layout::of(Scalar::Pointer),
       Kind::Array(_) => Layout::of_struct([Scalar::Pointer, Scalar::Int(64)].map(Layout::of)),
       Kind::Object(id) => {
         let fields = self.shape(id).fields;

@@ -85,7 +85,6 @@ fn kind_name(generator: &LlvmGenerator<'_>, kind: Kind) -> String {
       None => "Map".to_string(),
     },
     Kind::Task(id) => format!("Task<{}>", name(Some(generator.task_result(id)))),
-    Kind::Erased(_) => "function".to_string(),
     Kind::Channel(_) => format!("Channel<{}>", name(generator.channel_carries(kind))),
     Kind::Union(_) => generator
       .members(kind)
@@ -289,7 +288,7 @@ impl<'ctx> Emitting<'ctx> {
         }
       },
       // What's in them is the runtime's: a pointer to a block it keeps.
-      Kind::Task(_) | Kind::Channel(_) | Kind::Erased(_) => {
+      Kind::Task(_) | Kind::Channel(_) => {
         let declared = self.declared(&name);
         self.pointer(&name, declared)
       }
