@@ -264,6 +264,42 @@ error[parse::new]: `new` isn't needed
 error: could not compile `main.ds` due to 1 error
 
 
+==== a struct literal's base after a field
+error[parse::struct_base]: a struct literal's `...` goes before its fields, and there's only one
+ --> main.ds:1:19
+  |
+1 | let q = P { x: 1, ...p }
+  |                   ^^^ not after another field
+  |
+  = help: write it first, and then the fields that differ: `Point { ...p, x: 1 }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a struct literal's base with no value
+error[parse::struct_base]: this `...` has no value
+ --> main.ds:1:17
+  |
+1 | let q = P { ... }
+  |                 ^ expected a value before this
+  |
+  = help: give what the other fields come from: `Point { ...p, x: 1 }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a base in an object
+error[parse::struct_base]: only a struct literal takes a `...`
+ --> main.ds:1:11
+  |
+1 | let q = { ...p, x: 1 }
+  |           ^^^ this object has no struct's name
+  |
+  = help: write the struct's name before it, `Point { ...p, x: 1 }`, or an object's fields one by one
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== struct literal in an if header
 error[parse::struct_literal_in_header]: a struct literal here needs brackets
  --> main.ds:3:11

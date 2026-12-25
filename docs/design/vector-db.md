@@ -326,6 +326,7 @@ What's fixed, and with which step:
 | Letting go of a channel that had channels left in it hung the program, once it had threads | Hang | Sharing |
 | A parameter without a type, whose field is read before it's given to a function that takes a struct (`f(index) = { let had = index.places.has(id); index::put(index, ...) }`), was only what was read of it in there: "`{ places: _ }` has no `ids`" | Refused | HTTP on threads |
 | Such a function couldn't be given for an `f(T): T` either: "`T` can't be both `Index` and `{ places: _ }`" | Refused | HTTP on threads |
+| No way to write a struct with some fields changed. `index.ds` wrote every field of its `Index` out three times, and `graph.ds` its `Walk` four. Now it's `Index { ...index, places }` ([struct-update.md](struct-update.md)) | Missing | After |
 
 What's left:
 
@@ -335,7 +336,6 @@ What's left:
 | `random` can't be given a seed. What suited the example isn't a generator, which would be one more thing to hand on, but the `at`th number of a seed: `bits(seed, at)`, in 10 lines | Missing | To be decided |
 | `for x in xs { x.push(1) }` copies each `x`, even when nothing else holds `xs`. `xs.update(i, ...)` for each doesn't | Slow | To be decided |
 | Vectors are wherever they were allocated, among what else each request made. A search through them takes about twice as long as through ones made together: 12.5 ms for 50,000 of 128 numbers, where the prototype took 13 for 100,000 | Slow | To be decided |
-| No way to write a struct with some fields changed. `index.ds` writes every field of its `Index` out three times, and `graph.ds` its `Walk` four | Missing | To be decided |
 | A request that comes alone waits longer than the server works on it, as its caches are cold by then and it uses more of them than Rust's does | Slow | To be decided |
 | Writing an `f32` as text takes about 1 µs, as it tries more and more digits until the number comes back the same | Slow | To be decided |
 | Compiling takes twice as long as Rust's with its dependencies built, mostly LLVM's work on the program and the libraries it uses. It took three times as long | Slow | Built, in [optimized-builds.md](optimized-builds.md): `--incremental` takes about 2 s after an edit |

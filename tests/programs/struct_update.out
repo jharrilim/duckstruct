@@ -1,0 +1,26 @@
+Point { x: 9, y: 2, z: 1 }
+Point { x: 3, y: 2, z: 1 }
+Point { x: 4, y: 2, z: 1 }
+Point { x: 4, y: 2, z: 1 }
+made
+Point { x: 3, y: 0, z: 7 }
+Holder { p: Point { x: 3, y: 5, z: 1 }, name: "h" }
+Pair { first: "one", second: "b", n: 5 }
+Pair { first: 1, second: 3, n: 5 }
+Shape::Circle { r: 6, name: "c" }
+Shape::Square { side: 2, name: "s" }
+Point { x: 3, y: 4, z: 1 }
+Point { x: 6, y: 2, z: 4 }
+not
+Point { x: 8, y: 2, z: 1 }
+Point { x: 1, y: 2, z: 1 }
+Result::Ok { value: Point { x: 3, y: 1, z: 7 } }
+Result::Err { error: "no" }
+57
+List { value: 3, next: Option::Some { value: List { value: 3, next: Option::None, name: "in" } }, name: "l" }
+Point { x: 7, y: 1, z: 7 }
+Point { x: 7, y: 5, z: 7 }
+Point { x: 8, y: 10, z: 7 }
+Point { x: 9, y: 5, z: 7 }
+Point { x: 5, y: 5, z: 7 }
+(100000, 100000, Point { x: 3, y: 2, z: 1 })

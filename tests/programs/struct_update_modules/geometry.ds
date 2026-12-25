@@ -1,0 +1,9 @@
+pub struct Point { x: number, y: number, tags: [string] = [] }
+pub let origin = Point { x: 0, y: 0 }
+
+pub opaque struct Turtle { at: Point, steps: number }
+pub f turtle(): Turtle = Turtle { at: origin, steps: 0 }
+// (Only here, as nothing else can make one.)
+pub f moved(t: Turtle, by: number): Turtle =
+  Turtle { ...t, at: Point { ...t.at, x: t.at.x + by }, steps: t.steps + 1 }
+pub f place(t: Turtle): (number, number) = (t.at.x, t.steps)

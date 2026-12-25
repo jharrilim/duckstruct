@@ -14,7 +14,8 @@ The user docs are `site/src/content/docs/docs/reference/plot.md`.
 
    `tests/programs/plot` prints whole SVGs and compares them on both backends.
 2. **`Chart::new(width, height)` and chained methods,** each giving a new `Chart`, as the
-   issue sketched. It was first `Chart::of`, while `new` was a keyword. The language has no struct update syntax, so each method
+   issue sketched. It was first `Chart::of`, while `new` was a keyword. The language had no
+   [struct update syntax](struct-update.md) then, so each method
    rebuilds the chart through `__chart`.
 3. **Series are an enum** (`Line`, `Scatter`, `Bar`, `Histogram`) in a chart's `series`
    array, drawn in layers: fills first, then lines, then dots on top.

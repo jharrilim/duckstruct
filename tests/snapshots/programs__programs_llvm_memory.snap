@@ -305,6 +305,8 @@ strings: live=0 allocations=2 bytes=78
 struct_defaults: live=0 allocations=41 bytes=1929
 struct_equality_any: live=0 allocations=9 bytes=740
 struct_function_fields: live=0 allocations=23 bytes=1074
+struct_update: live=0 allocations=299 bytes=535791
+struct_update_modules: live=0 allocations=40 bytes=1692
 structs: live=0 allocations=0 bytes=0
 sums: live=0 allocations=20 bytes=1426
 sync_given_tasks: live=0 allocations=136 bytes=5552

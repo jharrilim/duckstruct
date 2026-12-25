@@ -5890,6 +5890,100 @@ mod struct_defaults {
   }
 }
 
+mod struct_bases {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn display(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().to_string())
+      .unwrap_or_default()
+  }
+
+  fn messages(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .map(|e| e.message().to_string())
+      .collect()
+  }
+
+  fn with(rest: &str) -> TyCheck {
+    check(&format!(
+      "struct P {{ x: number, y: string, z: number = 0 }}\n\
+       struct Q {{ x: number, y: string, z: number }}\n\
+       struct Pair<A, B> {{ first: A, second: B }}\n\
+       enum E {{ A {{ n: number, m: number }}, B {{ n: number }} }}\n\
+       let p = P {{ x: 1, y: \"a\", z: 5 }}\n{rest}"
+    ))
+  }
+
+  #[test]
+  fn fields_left_out_are_its_own() {
+    // (`z` from it too, and not the default.)
+    let t = with("let q = P { ...p, x: 2 }\nlet xyz = (q.x, q.y, q.z)");
+    assert_eq!(messages(&t), Vec::<String>::new());
+    assert_eq!(display(&t, "xyz"), "(2, 'a', 5)");
+    let t = with("let q = Pair { ...Pair { first: 1, second: true }, first: \"s\" }\nlet r: Pair<string, boolean> = q");
+    assert_eq!(messages(&t), Vec::<String>::new());
+  }
+
+  #[test]
+  fn it_has_to_be_that_struct() {
+    for fine in [
+      "f go(p: P): P = P { ...p, x: p.x + 1 }",
+      "f go(p) = P { ...p, x: 1 }\nlet r = go(p)",
+      "f go(e: E): E = match e { E::A => E::A { ...e, n: 2 }, E::B => E::B { ...e } }",
+      "f go(e: E): E = if e is E::A { E::A { ...e, n: 2 } } else { e }",
+    ] {
+      assert_eq!(messages(&with(fine)), Vec::<String>::new(), "{}", fine);
+    }
+    for refused in [
+      "let q = P { ...Q { x: 1, y: \"\", z: 1 }, x: 2 }",
+      "let q = P { ...{ x: 1, y: \"\", z: 1 }, x: 2 }",
+      "let q = P { ...5, x: 2 }",
+      "f go(p) = P { ...p, x: 1 }\nlet r = go(Q { x: 1, y: \"\", z: 1 })",
+      "f go(e: E): E = E::A { ...e, n: 2 }",
+      "f go(e: E): E = match e { E::A => E::B { ...e }, E::B => e }",
+    ] {
+      let said = messages(&with(refused));
+      assert!(
+        said.len() == 1 && said[0].contains("can only come from"),
+        "{}: {:?}",
+        refused,
+        said
+      );
+    }
+  }
+
+  #[test]
+  fn written_fields_are_checked_as_ever() {
+    for (literal, said) in [
+      ("P { ...p, w: 1 }", "has no field `w`"),
+      ("P { ...p, x: true }", "field `x` of `P` has the wrong type"),
+      ("P { ...nothing, x: 1 }", "cannot find `nothing`"),
+      ("Nothing { ...p }", "cannot find struct `Nothing`"),
+    ] {
+      let found = messages(&with(&format!("let q = {literal}")));
+      assert!(
+        found.len() == 1 && found[0].contains(said),
+        "{}: {:?}",
+        literal,
+        found
+      );
+    }
+  }
+}
+
 mod opaque_structs {
   use super::*;
 

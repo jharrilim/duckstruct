@@ -89,6 +89,7 @@ impl TyCheck {
     &mut self,
     scope: &mut Scope,
     type_expr: &DatabaseIdx,
+    base: Option<&DatabaseIdx>,
     fields: &FxIndexMap<String, DatabaseIdx>,
     ast: &ast::expr::StructLiteral,
     module_map: Option<&ModuleMap<'_>>,
@@ -238,6 +239,20 @@ impl TyCheck {
     let params = self.params_of(&struct_name, module_map);
     let mut typed_values = Vec::with_capacity(fields.len());
     let mut bindings: FxIndexMap<String, Ty> = FxIndexMap::default();
+    // Those of its base that aren't replaced, each as if it were written `field: base.field`.
+    let mut typed_fields = FxIndexMap::default();
+    if let Some(base) = base {
+      if !self.is_struct_base(scope, base, &struct_name, module_map) {
+        return self.ty_db.alloc(TypedExpr::Error);
+      }
+      let span = self.hir_db.get_expr(base).span();
+      for (field, declared_ty) in declared.iter().filter(|(n, _)| !fields.contains_key(n)) {
+        let object = self.infer_expr(scope, base, module_map);
+        let read = self.field_access(scope, object, field, span, None, module_map);
+        Self::bind_params(declared_ty, &self.ty_db.expr(&read).ty(), &mut bindings);
+        typed_fields.insert(field.clone(), read);
+      }
+    }
     for (field, value) in fields {
       if let Some((_, declared_ty)) = declared.iter().find(|(n, _)| n == field) {
         self.want_type(value, declared_ty, module_map);
@@ -256,7 +271,8 @@ impl TyCheck {
       .unwrap_or_default();
     let mut defaulted = FxIndexMap::default();
     for (field, declared_ty) in &declared {
-      let Some(function) = defaults.get(field).filter(|_| !fields.contains_key(field)) else {
+      let is_given = fields.contains_key(field) || typed_fields.contains_key(field);
+      let Some(function) = defaults.get(field).filter(|_| !is_given) else {
         continue;
       };
       let callee = self.infer_variable_ref(scope, function);
@@ -264,7 +280,6 @@ impl TyCheck {
       Self::bind_params(declared_ty, &self.ty_db.expr(&call).ty(), &mut bindings);
       defaulted.insert(field.clone(), call);
     }
-    let mut typed_fields = FxIndexMap::default();
     for ((field, value), typed) in fields.iter().zip(typed_values) {
       let value_span = self.hir_db.get_expr(value).span();
       let declared_here = declared
@@ -306,7 +321,7 @@ impl TyCheck {
     }
     let missing: Vec<&str> = declared
       .iter()
-      .filter(|(n, _)| !fields.contains_key(n) && !defaulted.contains_key(n))
+      .filter(|(n, _)| !typed_fields.contains_key(n) && !defaulted.contains_key(n))
       .map(|(n, _)| n.as_str())
       .collect();
     if !missing.is_empty() {
@@ -355,6 +370,54 @@ impl TyCheck {
       args,
       known,
     })
+  }
+
+  /// Whether `base` can give the struct `name` its fields, in `name { ...base }`: it has to be one.
+  /// Reports it if not.
+  fn is_struct_base(
+    &mut self,
+    scope: &mut Scope,
+    base: &DatabaseIdx,
+    name: &str,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> bool {
+    let typed = self.infer_expr(scope, base, module_map);
+    let ty = self.ty_db.expr(&typed).ty();
+    match &ty {
+      Ty::Error => return false,
+      Ty::Instance(of, ..) if **of == *name => return true,
+      // Not known here: it's checked at each call.
+      Ty::Generic => return true,
+      Ty::Object(_) if self.is_learned_object(scope, &typed) => return true,
+      _ => {}
+    }
+    // One of several variants, of which this may be one.
+    let may_be = ty
+      .members()
+      .iter()
+      .any(|m| matches!(m, Ty::Instance(of, ..) if **of == *name));
+    let wanted = Ty::Instance(name.into(), Vec::new(), None);
+    let mut d = Diagnostic::error(
+      "type::mismatch",
+      format!(
+        "the fields of a new `{0}` can only come from another `{0}`",
+        wanted.written()
+      ),
+      self.hir_db.get_expr(base).span(),
+    )
+    .with_primary_label(format!(
+      "expected `{}`, found `{}`",
+      wanted.written(),
+      ty.written()
+    ));
+    if may_be {
+      d = d.with_help(format!(
+        "check which it is first, with `is {}` or a `match`",
+        wanted.written()
+      ));
+    }
+    self.diagnostics.push(d);
+    false
   }
 
   /// The known values of a struct literal's fields, when there are any: what reading one

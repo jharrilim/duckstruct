@@ -95,13 +95,13 @@ print(powers)          // [1, 2, 4, 8, 16]
 To carry several things through a loop, make the accumulator an object, a struct or a
 tuple, and give a new one each round.
 
-A struct with one field different is a new struct, with every field written out. There's
-no shorter syntax for it, such as a spread of the old one. A method keeps it in one place:
+A struct with one field different is a new struct. `...p` gives it the fields of `p` that
+[aren't written](../../core-types/#changing-some-fields):
 
 ```duckstruct
 struct Point { x: number, y: number }
 trait Moves { f with_x(self, x: number): Point; }
-impl Moves for Point { f with_x(self, x: number) = Point { x, y: self.y } }
+impl Moves for Point { f with_x(self, x: number) = Point { ...self, x } }
 
 let p = Point { x: 1, y: 2 }
 let q = p.with_x(9)
@@ -136,8 +136,11 @@ print(inbox.length())   // 1
 print(inbox == same)    // true
 ```
 
-There's no mutable cell or shared variable in the standard library. State that several
-tasks need is kept by one task, which the others reach over a channel.
+- **A [`Shared`](../../reference/thread/#shared-1).** It holds one value, which any thread or task can
+  replace. The value itself still never changes: whoever has it keeps it as it was.
+
+State that several tasks need goes in a `Shared`, or is kept by one task, which the others reach over
+a channel.
 
 ## What the compiler gains
 

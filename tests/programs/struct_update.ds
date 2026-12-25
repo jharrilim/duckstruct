@@ -1,0 +1,95 @@
+// A struct made from another of it, with some fields changed.
+use time::{ sleep }
+
+struct Point { x: number, y: number, z: number = 7 }
+struct Pair<A, B> { first: A, second: B, n: i32 = 1 }
+struct Holder { p: Point, name: string }
+enum Shape { Circle { r: number, name: string }, Square { side: number, name: string } }
+struct Input { x: number }
+let x = Input::decode("{\"x\": 3}")?.x
+let p = Point { x, y: 2, z: 1 }
+print(Point { ...p, x: 9 })
+print(Point { ...p })
+f moved(p, by) = Point { ...p, x: p.x + by }
+f typed(p: Point, by: number): Point = Point { ...p, x: p.x + by }
+print(moved(p, 1))
+print(typed(p, 1))
+f made(n: number): Point { print("made"); Point { x: n, y: n } }
+print(Point { ...made(x), y: 0 })
+let h = Holder { p, name: "h" }
+print(Holder { ...h, p: Point { ...h.p, y: 5 } })
+let pair = Pair { first: 1, second: "b", n: 5 }
+print(Pair { ...pair, first: "one" })
+print(Pair { ...pair, second: x })
+f grown(s: Shape): Shape = match s {
+  Shape::Circle => Shape::Circle { ...s, r: s.r * 2 },
+  Shape::Square { side } => Shape::Square { ...s, side: side * 2 },
+}
+print(grown(if x > 1 {
+  Shape::Circle { r: x, name: "c" }
+} else {
+  Shape::Square { side: 1, name: "s" }
+}))
+print(grown(if x > 5 {
+  Shape::Circle { r: x, name: "c" }
+} else {
+  Shape::Square { side: 1, name: "s" }
+}))
+let y = 4
+print(Point { ...p, y })
+print(for i in 0..3 |p| |p| Point { ...p, x: p.x + i, z: p.x })
+print(if (Point { ...p, x: 0 }) == p { "same" } else { "not" })
+trait Moves { f with_x(self, x: number): Point }
+impl Moves for Point { f with_x(self, x) = Point { ...self, x } }
+print(p.with_x(8))
+print(Point {
+  ...(if x > 1 { p } else { made(1) }),
+  x: 1,
+})
+
+// In what waits, returns early, holds itself, and from what isn't a name.
+enum Tree { Leaf, Node { left: Tree, right: Tree, value: number } }
+struct List { value: number, next: Option<List>, name: string }
+f load(n: number): Task<Result<Point, string>> {
+  sleep(1).await
+  if n > 5 { Result::Err { error: "no" } } else { Result::Ok { value: Point { x: n, y: n } } }
+}
+f loaded(n: number): Task<Result<Point, string>> {
+  let p = Point { ...load(n).await?, y: 1 }
+  p
+}
+print(loaded(x).await)
+print(loaded(x + 9).await)
+f add(t: Tree, v: number): Tree = match t {
+  Tree::Leaf => Tree::Node { left: Tree::Leaf, right: Tree::Leaf, value: v },
+  Tree::Node { value } => if v < value {
+    Tree::Node { ...t, left: add(t.left, v) }
+  } else {
+    Tree::Node { ...t, right: add(t.right, v) }
+  },
+}
+f sum(t: Tree): number = match t {
+  Tree::Leaf => 0,
+  Tree::Node { left, right, value } => sum(left) * 2 + sum(right) * 3 + value,
+}
+print(sum(for i in 0..6 |Tree::Leaf| |t| add(t, (i * 7 + x) % 5)))
+let l = List { value: x, next: Option::None, name: "l" }
+print(List { ...l, next: Option::Some { value: List { ...l, name: "in" } } })
+let state = { at: Point { x, y: 1 }, n: 1 }
+print(Point { ...state.at, x: 7 })
+let all = [Point { x, y: 5 }]
+print(Point { ...all[0], x: 7 })
+print(Point { ...(for p in all { Point { ...p, y: p.y * 2 } })[0], x: 8 })
+f id<T>(v: T): T = v
+print(Point { ...id(all[0]), x: 9 })
+let shadow = f(p: Point) = Point { ...p, x: { let p = 5; p } }
+print(shadow(all[0]))
+
+// Its arrays are changed in place, so this doesn't take long.
+struct Long { all: [i32], point: Point, count: i32 }
+let long = for i in 0..100000 |Long { all: [], point: p, count: 0 }| |l| Long {
+  ...l,
+  all: l.all.push(i),
+  count: l.count + 1,
+}
+print((long.all.length(), long.count, long.point))

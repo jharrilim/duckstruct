@@ -1119,6 +1119,28 @@ error[type::destructure]: the destructured value has no field `y`
 error: could not compile `main.ds` due to 1 error
 
 
+==== a struct made from another struct
+error[type::mismatch]: the fields of a new `P` can only come from another `P`
+ --> main.ds:4:16
+  |
+4 | let p = P { ...q }
+  |                ^ expected `P`, found `Q`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a variant made from one that may be another
+error[type::mismatch]: the fields of a new `E::A` can only come from another `E::A`
+ --> main.ds:2:27
+  |
+2 | f go(e: E): E = E::A { ...e }
+  |                           ^ expected `E::A`, found `E`
+  |
+  = help: check which it is first, with `is E::A` or a `match`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== destructuring a number as an array
 error[type::destructure]: cannot destructure a `number` as an array
  --> main.ds:1:1

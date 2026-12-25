@@ -302,9 +302,13 @@ impl Database {
       Expr::Range { start, end, .. } => exprs.extend([*start, *end]),
       Expr::Index { array, index, .. } => exprs.extend([*array, *index]),
       Expr::StructLiteral {
-        type_expr, fields, ..
+        type_expr,
+        base,
+        fields,
+        ..
       } => {
         exprs.push(*type_expr);
+        exprs.extend(*base);
         exprs.extend(fields.values());
       }
       Expr::For {

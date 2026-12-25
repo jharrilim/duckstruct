@@ -155,6 +155,8 @@ pub enum SyntaxKind {
   /// `xs[i]`.
   IndexExpression,
   StructLiteralExpression,
+  /// `...base` in one: where the fields it leaves out come from.
+  StructBase,
   // Loops
   ForExpression,
   ForPattern,

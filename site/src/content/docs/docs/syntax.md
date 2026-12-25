@@ -237,7 +237,8 @@ for x in [1, 2] {}  // a loop with nothing to do
 ```
 
 To give an object a name and a fixed set of fields, declare a
-[struct](../core-types/#structs).
+[struct](../core-types/#structs). One can be made from another with
+[some fields changed](../core-types/#changing-some-fields): `Point { ...p, x: 1 }`.
 
 ## Loops
 

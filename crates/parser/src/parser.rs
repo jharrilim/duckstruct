@@ -107,9 +107,15 @@ impl<'l, 'input> Parser<'l, 'input> {
       || self.at_object_with_fields()
   }
 
-  /// Whether a `{` here starts an object with fields (`{ name: ...` or `{ name, ...`): what
-  /// a `{}` can't be told apart from where a block may follow (`for x in xs {}`).
+  /// Whether a `{` here starts an object with fields (`{ name: ...` or `{ name, ...`, or a
+  /// struct literal's `{ ...base`): what a `{}` can't be told apart from where a block may
+  /// follow (`for x in xs {}`).
   pub(crate) fn at_object_with_fields(&self) -> bool {
+    if self.source.peek_nth_kind(0) == Some(TokenKind::LeftBrace)
+      && self.source.peek_nth_kind(1) == Some(TokenKind::Ellipsis)
+    {
+      return true;
+    }
     self.source.peek_nth_kind(0) == Some(TokenKind::LeftBrace)
       && self.source.peek_nth_kind(1) == Some(TokenKind::Identifier)
       && matches!(

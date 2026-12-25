@@ -438,3 +438,16 @@ fn tuples() {
   unchanged("match t {\n  (q, 0) => q,\n  (_, Option::Some { value }) => value,\n}\n");
   unchanged("let single: (string,) = (\"a\",)\n");
 }
+
+#[test]
+fn struct_bases() {
+  check(
+    "let q=P{ ... p,x:1 }\nlet r=P{...g( 1 ),}",
+    "let q = P { ...p, x: 1 }\nlet r = P { ...g(1) }\n",
+  );
+  check_narrow(
+    "let q = Point { ...points[0], x: 1000, y: 2000 }",
+    "let q = Point {\n  ...points[0],\n  x: 1000,\n  y: 2000,\n}\n",
+  );
+  unchanged("let q = P {\n  // As it was\n  ...p, // all of it\n  x: 1,\n}\n");
+}
