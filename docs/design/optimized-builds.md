@@ -1,7 +1,8 @@
 # Quicker optimized builds
 
 Status: steps 1 and 2 are built (`rc.rs`, `tasks.rs`, `parts.rs` and `units.rs` in `crates/codegen/src/llvm/`). "Options"
-has what the prototypes measured, and "as built" what came of them.
+has what the prototypes measured, and "as built" what came of them. So is
+[step 3](#step-3-loading-and-checking-modules), in `modules.rs` (`crates/compile`) and `scope.rs` (`crates/tycheck`).
 
 ## Goal
 
@@ -307,5 +308,91 @@ of the process in their names, and an object has its source's name in it. Those 
 
 1. **Less code, and the object in parts.** Built.
 2. **Units and their cache**, with `--incremental`. Built.
-3. **Loading modules**, 0.7 to 1.0 s: each of the program's own modules is checked by itself, and then again as part of the
-   whole. That's now the largest part of an incremental build after an edit, and of `ds run`'s. It needs a look of its own.
+3. **Checking modules while the program is checked**, and two fixes to the checker: see
+   [below](#step-3-loading-and-checking-modules). Built.
+
+## Step 3: loading and checking modules
+
+Status: built.
+
+What was left of an incremental build of `vector-db` after an edit was mostly checking, 1.0 of 1.3 s inside the compiler:
+
+| | Time |
+|---|--:|
+| Checking its 12 modules, each by itself, one after another | 0.63 s |
+| Checking the program as a whole | 0.39 s |
+| Code (nothing but a comment changed) | 0.28 s |
+| Linking | 0.05 s |
+
+A module is checked by itself for its own mistakes, linked with those it uses. The program is then linked with all of
+them and checked again. Nothing of a module's own check is used after that but its warnings. `examples/api-server` is one
+file, so it has none of this: it takes 0.1 s to load and check.
+
+### What it spends the time on
+
+Of the 7.7 billion instructions that `ds check` takes:
+
+- **A third is making closures' scopes** (`Scope::flatten`). A closure gets every name it can see, in one table. It's made
+  by laying each frame of the scope over the one before, name by name. Within calls within calls that's up to 40 frames,
+  many with every name of the program, and it's done again for each closure.
+- **10% is parsing the prelude**, 65 times: once for each program linked, and once more for each module linked that has an
+  item of a name of the prelude's.
+- **7% is looking for C's types** in every file, in two walks through all of its syntax. Few have any.
+
+### Design
+
+1. **Check the modules on other threads, while the program is checked.** A module's own check needs only syntax and names, and
+   gives only text: its warnings, or its mistakes. A syntax tree's green nodes can be shared between threads, and each thread
+   makes its own tree from them. Loading only parses, then, and remembers what to check.
+   - What's reported stays as it is: the first module with mistakes, in the order they're loaded, and nothing of the program
+     then. Warnings are in that order too. A file that can't be read or parsed is told about after the mistakes of the modules
+     loaded before it, as now.
+   - The program is then checked also when one of its modules has mistakes, which never happened before, and what comes of it is
+     dropped. With one token changed at random in a module of `vector-db`, 260 times, 65 had mistakes, and none of them made that
+     check crash or hang.
+   - With one processor, or where there are no threads (the playground's WebAssembly), they're checked in turn, before the program.
+2. **Flatten what's under a called function's body once**, for all the closures made in it: its caller's frames and its closure's
+   stay as they are while it's checked. That's not so where a name in them waits for a function that isn't defined yet, and
+   then it's done as now. The same is laid over in the same order, so names keep theirs.
+3. **Parse the prelude once** in a process, and look for C's types in one walk that makes no nodes.
+
+### What it gives
+
+`vector-db` with a comment changed, before and after. The middle of 4, in turns:
+
+| | 4 processors | 2 | 1 |
+|---|--:|--:|--:|
+| `ds compile --incremental` | 1.45 s → 0.74 | 1.68 s → 1.18 | 1.56 s → 1.38 |
+| `ds compile --dev`, as `ds run` builds it | 1.69 s → 1.08 | 1.67 s → 1.13 | 1.71 s → 1.37 |
+| `ds check --json`, which editors run after each change | 1.17 s → 0.43 | | |
+
+What each part gave the prototype (the middle of 2 or 3):
+
+| | Loading and checking, 4 processors | The whole build, 4 processors | The whole build, 2 | The whole build, 1 |
+|---|--:|--:|--:|--:|
+| Before | 1.17 s | 1.60 s | 1.56 s | 1.43 s |
+| 2 and 3 | 0.97 s | 1.39 s | 1.43 s | 1.18 s |
+| 1, 2 and 3 | 0.40 s | 0.83 s | 1.13 s | 1.20 s |
+| Not checking the modules by themselves at all | 0.39 s | 0.86 s | 0.70 s | 0.65 s |
+
+It uses as much memory as before (357 MB). 495 files (`tests/programs`, the examples and benchmarks) have the same diagnostics, and
+the 338 that were compared the same JavaScript.
+
+### Not worth it
+
+- **Remembering which modules had no mistakes**, in the cache. With 4 processors there's nothing left to gain, as the last row shows. It
+  would gain up to half a second with one or two. But its key has to have all that a check depends on: the module's
+  text, that of every module under it, the libraries in the manifest, and `ds` itself. It can be added later.
+- **Another allocator.** A quarter of the instructions are `malloc` and `free`, but `mimalloc` made the build only 4% quicker with 4
+  processors, and 11 to 18% with one or two. It'd be one more dependency.
+- **Using a module's own check in the program's.** What a function's body means depends on the types it's called with
+  ([modules.md](modules.md)), so most of it is checked again anyway.
+
+### Tests
+
+- `own_check_tests` in `modules.rs`: modules with mistakes, one that doesn't parse after one with mistakes, one that's missing, a mistake in a
+  module of a module, and warnings. Each comes to the same with 0, 1, 2 and 5 other threads as checking one after another.
+- In debug builds, `Scope::flatten` does it frame by frame too, and stops if any name differs, or the order they're in. So every
+  program the tests check tests it.
+- `scope.rs`: a closure made after a function its scope names is defined, and one made in a function that's checked ahead of being
+  reached. No program of `tests/programs` depends on either.

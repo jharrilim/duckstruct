@@ -1927,6 +1927,15 @@ fn servers_do_the_same_on_threads() {
     if started.elapsed().as_secs() >= 20 {
       return Err(format!("it took {:?} to end", started.elapsed()));
     }
+    // What a handler prints and what the client does are on different threads, so either can be first.
+    let lines = |text: &str| {
+      let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+      lines.sort();
+      lines
+    };
+    if lines(&output) == lines(&program.expected) {
+      return Ok(program.expected.clone());
+    }
     Ok(output)
   });
 }
