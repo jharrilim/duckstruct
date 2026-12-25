@@ -1,0 +1,196 @@
+# HTTP on several threads
+
+Status: designed, not built. Step 4 of [sharing.md](sharing.md).
+
+## Goal
+
+A server answers requests on as many threads as it's asked to, so that one on 4 processors uses all 4. The
+[vector database](vector-db.md) searches on several threads already, but one thread does all the HTTP and JSON. It answers
+15,055 searches a second, and the same in Rust 21,145.
+
+A server that doesn't ask for threads stays exactly as it is, to the last instruction.
+
+## What was measured
+
+On the example's server, with 20,000 vectors on 4 processors, which the program asking also runs on. The machine is shared,
+and its times move by 10% or so.
+
+**The main thread is the limit.** With 8 connections it's busy 91% of the time, some 73 µs a request. The four that search are
+busy about half of it. Where the main thread's time goes:
+
+| | |
+|---|--:|
+| Writing the answer as JSON | 25% |
+| Tasks, and waking them | 17% |
+| Handing searches to threads, and back | 15% |
+| Reading the question's JSON | 14% |
+| HTTP | 12% |
+| Reading and writing sockets, and `poll` | 12% |
+| The keeper, and the rest | 6% |
+
+**But taking work off it isn't enough.** Searches a second, for ways to spread the work:
+
+| | 8 connections | 32 |
+|---|--:|--:|
+| Now | 12,600 | 14,200 to 17,000 |
+| JSON read and written on the thread that searches | 11,700 | 13,800 |
+| **Four servers with one thread each**, asked at once | **19,000 to 20,500** | **19,200 to 20,700** |
+| Rust with 4 threads | 20,800 to 23,000 | 20,500 to 22,700 |
+| Four Rust servers with one thread each | 27,400 to 27,600 | 21,100 to 27,100 |
+
+- Moving JSON gains nothing: as much goes into handing work over as is saved.
+- Four separate servers are level with Rust's 4 threads. Each request stays on one thread, from its first byte to its last.
+- Rust does better that way too. Its own 4 threads take tasks from each other, which costs it up to a quarter.
+
+The same for a server that only says `hello`, with 32 connections: 60,000 to 65,000 a second for one of ours (Rust with one
+thread: 56,000 to 58,000), and 161,000 to 179,000 for four.
+
+**Four servers each have an index of their own, though.** One index that changes has to be asked for. Without HTTP, on 4
+threads:
+
+| | Searches a second |
+|---|--:|
+| The index captured by each thread | 32,000 to 33,000 |
+| Asked of a keeper, on a channel, for each search | 15,900 to 16,200 |
+
+A keeper can answer some 41,000 questions a second in all, even when all it does is hand over the index. So with only a server on
+each thread, the keeper would be what holds it up, at about what the example does now. It takes both.
+
+## Decisions
+
+### 1. Each thread has a loop of its own, and a task stays where it was started
+
+A function on a thread may wait for anything: sockets, tasks, `within`, `race`. While it does, its thread runs the tasks it
+has started, just as the main thread does.
+
+```duckstruct nocheck
+thread(f(stop) = api(db).listen_on(listener).await)
+```
+
+Each thread gets its own list of tasks that are ready, its own sockets and timers. So nothing in there needs a lock, and a program
+with one thread has what it has now.
+
+The other way is what Rust's `tokio` does, where a task goes on wherever there's a thread free. Everything a task touches then has to
+be safe from two threads: every coroutine's frame, every socket, every `within`. It's a much larger change, and the
+measurements above say it'd be slower for this. What it's better at is uneven work: here, requests on one
+thread wait for a slow one there, while another has nothing to do. `thread` is still there to put a slow one on.
+
+What can't leave the loop it was made on: a task, a connection, a database. The compiler has to refuse a thread's function that
+captures one, as it refuses a task now. Signals, other programs and stdin stay the main thread's.
+
+### 2. A server asks for threads
+
+```duckstruct nocheck
+Server {}
+  .post("/search", f(req: Request) = search(db, req).await)
+  .threads(4)
+  .listen("0.0.0.0:8080").await?
+```
+
+- `threads(n)` gives a server with the same `listen`, `listen_tls` and `listen_on`. Without `n`, it's one for each processor.
+- It's a type of its own (`OnThreads`), so only a program that calls it has threads, and pays for counts that are safe between them.
+  A setting would put them in every program with a server.
+- **The first thread accepts, and gives each connection to the thread that has fewest.** With the system spreading them, or every thread
+  accepting, 8 connections could well end up on 2 threads.
+- These threads aren't from `thread`'s pool, which they'd fill for good. A handler can use `thread` as before, and what it returns comes
+  back to the thread that asked.
+
+What handlers capture is shared, so it has to be something that can be. A `Database` can't: one connection's transaction would have
+other threads' queries in it. For that, each thread is given a server of its own making:
+
+```duckstruct nocheck
+for i in 0..4 { thread(f(stop) = with let db = open(path)? { api(db).listen_on(listener).await }) }
+```
+
+So a `Listener` can be shared, the one thing with a socket that can.
+
+### 3. `Shared`: one value that threads read together and change in turn
+
+```duckstruct nocheck
+use thread::{ shared, Shared }
+
+let index: Shared<Index> = shared(index::empty(384))
+
+let found = index.read(f(index) = index::search(index, wanted))
+let replaced = index.change(f(index) = {
+  let had = index.places.has(id)
+  (index::put(index, id, vector, tags), had)
+})
+```
+
+- `read` gives what the function returns. Any number of threads can be reading.
+- `change` waits until none is, and is alone until it's done. The function gives the new value, and what `change` returns.
+  Nothing else holds the value by then, so it's changed in place, as a keeper does now.
+- **Neither function can wait**, or use any `Shared`: the first would hold a lock while other tasks run, and the second could wait for
+  itself for ever. The compiler refuses the first. The second stops the program with an error, as it can depend on what's called.
+- Waiting for a change blocks the thread, and so its other tasks: 0.2 ms for the example's. Rust's `RwLock` does the same.
+
+This is state that changes, which the language has only had inside channels until now. A value still never changes under anyone: what `read`
+gives a function is one value, from start to end. A keeper stays the better choice where a question has to wait, or where one change is made
+of several steps.
+
+A channel that's quicker between threads was the other choice. 41,000 a second is mostly the system waking one thread for another, and
+some of that can go. But one thread would still answer for all, and each search would still cross over twice.
+
+### 4. A thread can read the program's top level, where it's set once
+
+[threads.md](threads.md) refuses it: a thread's function can't use a string, array or map of the top level. That's in the way
+here, as any handler may use one. And it's worse than it looks: **a thread can't read JSON**, as the library has a table at its top level. The reference page says
+that parsing is fine there.
+
+It's safe if the value is set once, and before the thread starts. Both can be told when compiling:
+
+- `set_again` (`mir/effects.rs`) knows which are set more than once. Those are still refused.
+- A function can't use a name that's set further down than itself, or be called before all it uses is there. So
+  whatever a thread's function can name was set before it started.
+
+Such values aren't counted by those who only read them already, and where they are, counts are safe between threads.
+
+### 5. JSON is written once
+
+`json(200, Results::to_json(...))` writes the value as text, reads that text back as a `Json`, and writes it again. With `encode`
+instead, four servers answered 5 to 9% more. `http::json` will take any value, and write it as `encode` does. That includes a `Json`, so programs
+that have one don't change.
+
+### 6. Not in this design
+
+- **Threads that take connections from each other.** One that's given a few busy connections stays busier than the rest.
+- **HTTP/2**, where one connection has many requests, which would then be on one thread.
+- **More from `poll`.** It's asked about every socket each time, which costs more the more there are open. That's so on one thread as well.
+
+## What changes
+
+| | |
+|---|---|
+| `net.c`, `cancel.c`, `tasks.rs` | What's kept between calls becomes each thread's own, in programs that use this. Looking up names stays shared, with the answers going to the loop that asked |
+| `thread.c`, `files.c`, `crypto.c` | A job that's done goes to the loop that started it, not always the main thread's |
+| `channel.c` | A task waiting for a channel is woken on its own loop |
+| `threads.rs` (lowering) | A thread's function that waits is lowered as a coroutine, which the thread runs its loop for, as `sync` does. Fewer refusals |
+| `http.ds`, `net.ds` | `threads`, and giving a connection to another loop |
+| New | `Shared` |
+
+A thread's function that waits for a channel blocks its thread now. It'd run its loop instead, and look the same from outside.
+
+## What to expect
+
+The example at about 20,000 searches a second with 8 connections, near Rust's 21,000. That's an estimate, from four servers that share
+nothing. A search by itself should be quicker too, as it's no longer handed over: that was some 50 µs of 250.
+
+## Tests
+
+- ThreadSanitizer over every program with threads, as now, with new ones: servers on several threads, tasks and `within` on a
+  thread, channels between loops, `Shared` with many reading and changing.
+- Every HTTP test program again with its server on threads.
+- Break it on purpose: `Shared` without its lock, a list of ready tasks that two threads use, a channel that wakes the wrong loop.
+- Programs without `threads` compile to the same machine code as before.
+- The `hello` server and the example's, on 1, 2 and 4 threads.
+
+## Steps
+
+Each is of use by itself:
+
+1. **Top-level values on threads, and JSON written once** (decisions 4 and 5). Small, and fixes what's documented to work.
+2. **`Shared`** (decision 3). Threads that search can use it as they are.
+3. **A loop for each thread** (decision 1). The large one.
+4. **`Server.threads`** (decision 2), on top of it.
+5. **The example uses both**, and is measured against Rust again.

@@ -1,7 +1,7 @@
 # Sharing values between threads
 
-Status: steps 1 (sharing), 2 (closures) and 3 (the example) are built. HTTP on several threads (step 4) isn't designed
-yet. What was found wrong on the way is fixed (see "Found on the way").
+Status: steps 1 (sharing), 2 (closures) and 3 (the example) are built. HTTP on several threads (step 4) is designed in
+[http-threads.md](http-threads.md). What was found wrong on the way is fixed (see "Found on the way").
 
 ## Goal
 
@@ -207,7 +207,7 @@ by some 60 bytes a search.
    ThreadSanitizer. `threads.md` and the reference page for `thread` say so.
 2. **Closures that don't count what they read.** Every program gains, with threads or not.
 3. **The example uses it** (built): its keeper hands searches to threads, and is measured against the Rust server on 4. See below.
-4. **HTTP on several threads**: a design of its own. Step 3 shows that it's what's left.
+4. **HTTP on several threads**: designed in [http-threads.md](http-threads.md). Step 3 shows that it's what's left.
 
 ### Step 3, as built
 
