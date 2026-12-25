@@ -172,7 +172,11 @@ impl TyCheck {
     let receiver = self.ty_db.expr(&object).clone();
     if matches!(receiver, TypedExpr::VariableRef { .. }) {
       // Followed by its name, below, whatever its type.
-      self.repeats.note_one_off();
+      let own = |idx: TypedDatabaseIdx| u32::from(idx.into_raw()) >= self.repeats.body_from;
+      let inside = own(object) && self.referent(scope, object).is_none_or(own);
+      if !inside {
+        self.repeats.note_one_off();
+      }
     }
     match &receiver {
       // A trait-typed parameter: only the trait's methods.

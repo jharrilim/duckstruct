@@ -56,6 +56,10 @@ struct Checked {
   /// Whether it worked out a loop element by element, which it does again only if that
   /// still fits in the statement's [`MAX_UNROLLED_BODIES`].
   unrolls: bool,
+  /// If it came to a loop too big to work out element by element: how many bodies the
+  /// statement would have had with it, past those it had when the check began (the fewest,
+  /// of several). It's too big again only if that still doesn't fit.
+  refused: Option<usize>,
   shadows: usize,
   arguments_before: usize,
   /// The types whose definitions or impls it looked at, in order of their names, each
@@ -84,6 +88,8 @@ pub(super) struct Repeats {
   /// How many bodies are being checked.
   within: usize,
   followed: Vec<Followed>,
+  /// The first expression made since the innermost body began to be checked.
+  pub(super) body_from: u32,
   /// The types whose definitions or impls were looked at (see [`TyCheck::note_type`]),
   /// which is noted where only a shared borrow of the checker is at hand.
   types: RefCell<Vec<String>>,
@@ -92,6 +98,9 @@ pub(super) struct Repeats {
   one_offs: usize,
   /// Counts the loops worked out element by element (see [`TyCheck::unrolls`]).
   unrolls: usize,
+  /// For each loop not worked out element by element (see [`TyCheck::unrolls`]), how many
+  /// bodies the statement would have had with it.
+  refused: Vec<usize>,
   /// Counts the functions checked ahead that changed the type of something around them,
   /// which they do only the first time, as their types are kept.
   ahead_changes: usize,
@@ -133,7 +142,9 @@ impl TyCheck {
   /// loop wasn't, only within the statement.
   pub(super) fn unrolls(&mut self, elements: usize) -> bool {
     if self.inlined_bodies + elements > MAX_UNROLLED_BODIES {
-      self.repeats.note_one_off();
+      if self.repeats.within > 0 {
+        self.repeats.refused.push(self.inlined_bodies + elements);
+      }
       return false;
     }
     self.inlined_bodies += elements;
@@ -145,6 +156,12 @@ impl TyCheck {
   /// the same from here: everything it unrolled came within its `bodies`, so it fits.
   fn would_unroll(&self, unrolls: bool, bodies: usize) -> bool {
     !unrolls || self.inlined_bodies + bodies <= MAX_UNROLLED_BODIES
+  }
+
+  /// Whether a loop that a check didn't work out element by element, as it would have come to
+  /// `refused` bodies more than it began with, wouldn't be from here either.
+  fn would_refuse(&self, refused: Option<usize>) -> bool {
+    refused.is_none_or(|more| self.inlined_bodies + more > MAX_UNROLLED_BODIES)
   }
 }
 
@@ -162,6 +179,7 @@ pub(super) struct Start {
   arguments_before: usize,
   followed: usize,
   types: usize,
+  refused: usize,
 }
 
 impl TyCheck {
@@ -198,6 +216,7 @@ impl TyCheck {
     }
     let start = self.start_check();
     self.repeats.within += 1;
+    let around_from = std::mem::replace(&mut self.repeats.body_from, self.ty_db.next_expr());
     // The body sees what was in scope where it was defined, functions its block defines
     // further down and the function itself included, and only for names it didn't see there
     // what's in scope here: a name defined again since then still means the earlier
@@ -218,6 +237,7 @@ impl TyCheck {
     let type_params = self.type_params_given(&function, bindings);
     let (body, ty) = self.infer_body_with(&type_params, &mut called, body_hir, module_map);
     self.held.end_called(around);
+    self.repeats.body_from = around_from;
     self.diagnostics.quiet_warnings -= 1;
     self.inlining.pop();
     self.inlining_given.pop();
@@ -235,6 +255,7 @@ impl TyCheck {
     self.repeats.within -= 1;
     if self.repeats.within == 0 {
       self.repeats.followed.clear();
+      self.repeats.refused.clear();
       self.repeats.types.get_mut().clear();
     }
     (body, ty)
@@ -296,6 +317,7 @@ impl TyCheck {
       arguments_before: self.arguments_before,
       followed: self.repeats.followed.len(),
       types: self.repeats.types.borrow().len(),
+      refused: self.repeats.refused.len(),
     }
   }
 
@@ -393,6 +415,7 @@ impl TyCheck {
   fn would_repeat(&self, scope: &Scope, checked: &Checked) -> bool {
     self.inlined_bodies + checked.bodies < MAX_INLINED_BODIES
       && self.would_unroll(checked.unrolls, checked.bodies)
+      && self.would_refuse(checked.refused)
       && checked.followed.iter().all(|f| {
         let around = self.times_inlining(f.function);
         if f.unknown {
@@ -413,6 +436,9 @@ impl TyCheck {
 
   /// Does what `checked` did besides finding a type.
   fn repeat(&mut self, checked: &Checked) {
+    if let Some(more) = checked.refused.filter(|_| self.repeats.within > 0) {
+      self.repeats.refused.push(self.inlined_bodies + more);
+    }
     self.inlined_bodies += checked.bodies;
     self.repeats.unrolls += usize::from(checked.unrolls);
     self.local_shadows += checked.shadows;
@@ -490,6 +516,10 @@ impl TyCheck {
       changes: self.ty_db.changed().len(),
       bodies: self.inlined_bodies - start.bodies,
       unrolls: self.repeats.unrolls != start.unrolls,
+      refused: self.repeats.refused[start.refused..]
+        .iter()
+        .min()
+        .map(|reached| reached - start.bodies),
       shadows: self.local_shadows - start.shadows,
       arguments_before: self.arguments_before - start.arguments_before,
       types,
@@ -594,6 +624,26 @@ impl TyCheck {
     (key, refers_before)
   }
 
+  /// Whether all there is to know of `arg` is its type, and that's the one `param` is
+  /// declared with. The body is then checked with the parameter itself, once for all the
+  /// calls that give it something like this. `holds_more`: whether the caller knows
+  /// something of what it holds (see `held.rs`).
+  pub(super) fn is_only_its_type(
+    &self,
+    scope: &Scope,
+    param: TypedDatabaseIdx,
+    arg: TypedDatabaseIdx,
+    holds_more: bool,
+  ) -> bool {
+    if holds_more || !self.annotated_params.contains(&param) {
+      return false;
+    }
+    let declared = self.ty_db.expr(&param).ty();
+    is_plain(&declared, true)
+      && self.ty_db.expr(&arg).ty() == declared
+      && self.may_hold(scope, arg).is_none()
+  }
+
   /// Whether reading a field of `idx`, plain data, teaches nothing: a field read is
   /// followed into a call's body, to the expression that gave the value, which may be a
   /// variable whose type isn't known there. Not of an object a built-in gave
@@ -674,7 +724,7 @@ impl TyCheck {
 /// them, all known (a struct's type arguments aside), so nothing is learned from using it
 /// and there's nothing in it to call. `outermost`: whether this is the
 /// value's own type, rather than part of it.
-fn is_plain(ty: &Ty, outermost: bool) -> bool {
+pub(super) fn is_plain(ty: &Ty, outermost: bool) -> bool {
   match ty {
     Ty::Number(..) | Ty::String(_) | Ty::Bytes(_) | Ty::Boolean(_) => true,
     // Each element of an array literal is an expression the body can come to.
@@ -911,6 +961,26 @@ mod tests {
       tycheck.diagnostics.items()
     );
     body_of(&tycheck, "a") == body_of(&tycheck, "b")
+  }
+
+  /// The bodies checked for the calls that the `let`s of function `name` are.
+  fn calls_of(tycheck: &TyCheck, name: &str) -> Vec<TypedDatabaseIdx> {
+    let Some(TypedExpr::FunctionDef(def)) = tycheck.ty_db.definition_expr(name) else {
+      panic!("`{}` isn't a function", name);
+    };
+    let TypedExpr::Block { stmts, .. } = tycheck.ty_db.expr(&def.body) else {
+      panic!("`{}`'s body isn't a block", name);
+    };
+    let values = stmts.iter().filter_map(|s| match s {
+      TypedStmt::VariableDef { value, .. } => Some(tycheck.ty_db.expr(value)),
+      _ => None,
+    });
+    values
+      .map(|value| match value {
+        TypedExpr::FunctionCall { ret, .. } => *ret,
+        other => panic!("not a call: {:?}", other),
+      })
+      .collect()
   }
 
   fn ty_of(tycheck: &TyCheck, name: &str) -> Ty {
@@ -1187,5 +1257,94 @@ mod tests {
     };
     assert_eq!(first[5], Ty::i32_value(5));
     assert_eq!(rows[63], Ty::array_of(Ty::i32()));
+  }
+
+  /// Nothing is known of either argument but the type the parameter is declared with, so
+  /// which expression gave it makes no difference.
+  #[test]
+  fn arguments_known_only_by_the_declared_type_share_a_check() {
+    let twice = |g: &str, given: &str, a: &str, b: &str| {
+      let tycheck = check(&format!(
+        "struct P {{ n: i32 }}\n{g}\nf run({given}) {{\nlet a = g({a})\nlet b = g({b})\n0\n}}"
+      ));
+      assert!(
+        !tycheck.diagnostics.has_errors(),
+        "{:?}",
+        tycheck.diagnostics.items()
+      );
+      let bodies = calls_of(&tycheck, "run");
+      assert_eq!(bodies.len(), 2);
+      bodies[0] == bodies[1]
+    };
+    let g = "f g(x: i32) = x + 1";
+    assert!(twice(g, "n: i32, m: i32", "n", "m"));
+    assert!(twice(
+      g,
+      "n: i32, m: i32",
+      "n * m",
+      "if n > m { n } else { m }"
+    ));
+    assert!(twice("f g(p: P) = p.n", "p: P, q: P", "p", "q"));
+    // A known value is worked with.
+    assert!(!twice(g, "n: i32", "n", "2"));
+    assert!(!twice("f g(p: P) = p.n", "p: P", "p", "P { n: 2 }"));
+    // Nothing says what this one takes.
+    assert!(!twice(
+      "f g(x) = x.n",
+      "p: P, q: P",
+      "p",
+      "if true { q } else { p }"
+    ));
+  }
+
+  /// The value is still followed into a body where there's one.
+  #[test]
+  fn a_known_value_goes_into_a_declared_parameter() {
+    let source = "f g(x: i32) = x + 1\nf h(n: i32) = g(n)\nlet a = g(2)\nlet b = h(3)";
+    let tycheck = check(source);
+    assert_eq!(ty_of(&tycheck, "a"), Ty::i32_value(3));
+    assert_eq!(ty_of(&tycheck, "b"), Ty::i32_value(4));
+  }
+
+  /// A check that came to a loop too big for what the statement had left stands for the
+  /// next, which has no more left, but not for one in a statement that has.
+  #[test]
+  fn a_loop_too_big_to_work_out_is_repeated_while_it_is() {
+    // Leaves too little for another loop in its statement.
+    let full = "for i in 0..64 { for j in 0..64 { i + j } }";
+    let g = "f g(n) = for i in 0..n { i * 2 + 1 }";
+    let size = |calls: usize| {
+      let calls = vec!["g(40)"; calls].join(", ");
+      let tycheck = check(&format!("{g}\nlet a = [{full}, {calls}]"));
+      assert!(!tycheck.diagnostics.has_errors());
+      tycheck.ty_db.next_expr()
+    };
+    let (two, three) = (size(2), size(3));
+    // The third is the call and its argument.
+    assert!(three - two < 5, "{two} then {three}");
+
+    let tycheck = check(&format!("{g}\nlet a = [{full}, g(40)]\nlet b = g(40)"));
+    let Ty::Array(ArrayTy::Elements(both)) = ty_of(&tycheck, "a") else {
+      panic!("{:?}", ty_of(&tycheck, "a"));
+    };
+    assert_eq!(both[1], Ty::array_of(Ty::i32()));
+    let b = ty_of(&tycheck, "b");
+    assert!(
+      matches!(&b, Ty::Array(ArrayTy::Elements(e)) if e.len() == 40),
+      "{b:?}"
+    );
+  }
+
+  /// A method of what the body made is the same method in each check of it. One of what
+  /// was there before depends on what that is.
+  #[test]
+  fn a_method_of_a_bodys_own_value_does_not_keep_it_from_being_repeated() {
+    let g = "f g(x) {\nlet o = { m: f(y) = y + 1 }\no.m(x)\n}\n";
+    assert!(shares(&format!("{g}let a = g(1)\nlet b = g(1)")));
+    let source = "f g(o) = o.m(1)\nlet p = { m: f(y) = y + 1 }\nlet q = { m: f(y) = y + 2 }\n\
+      let a = g(p)\nlet b = g(q)";
+    let tycheck = check(source);
+    assert_eq!(ty_of(&tycheck, "a"), Ty::int(2));
+    assert_eq!(ty_of(&tycheck, "b"), Ty::int(3));
   }
 }

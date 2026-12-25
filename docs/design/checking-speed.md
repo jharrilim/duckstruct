@@ -1,6 +1,6 @@
 # Quicker type checking
 
-Status: findings and a prototype, not built. Numbers are for `vector-db` and `api-server` (`examples/`), on 4 processors unless
+Status: built. Numbers are for `vector-db` and `api-server` (`examples/`), on 4 processors unless
 it says otherwise.
 
 ## Where the time goes
@@ -36,36 +36,37 @@ went to bodies checked for calls:
 4. **Report calling what can't be called where it's written.** `f g(x: i32) = x(1)` is an error only once something calls `g`, as it's the caller's
    expression that's looked at. With 2 it would be missed there too, so the parameter's own type says it, in the definition's check.
 
-It's about 70 lines, in `repeats.rs`, `methods.rs` and `inference.rs`.
+It's in `repeats.rs`, `methods.rs` and `inference.rs`.
 
 ## What it gives
 
-In turns with `ds` as it is, the middle of 8:
+In turns with `ds` from before, the middle of 10. A build is one after a comment changed:
 
-| | As now | Prototype |
+| | Before | After |
 |---|--:|--:|
-| `vector-db`, `ds check --json` | 293 ms | 204 ms |
-| `vector-db`, `--dev`, a comment changed | 585 ms | 516 ms |
-| `vector-db`, `--incremental`, a comment changed | 630 ms | 546 ms |
-| `api-server`, `ds check --json` | 89 ms | 84 ms |
-| `api-server`, `--dev`, a comment changed | 304 ms | 299 ms |
-| `vector-db`, `ds check --json`, one processor (the middle of 4) | 963 ms | 666 ms |
+| `vector-db`, `ds check --json` | 330 ms | 248 ms |
+| `vector-db`, `--dev` | 699 ms | 578 ms |
+| `vector-db`, `--incremental` | 709 ms | 627 ms |
+| `api-server`, `ds check --json` | 106 ms | 96 ms |
+| `api-server`, `--dev` | 342 ms | 334 ms |
+| `api-server`, `--incremental` | 375 ms | 374 ms |
+| `vector-db`, `ds check --json`, one processor (the middle of 6) | 869 ms | 700 ms |
 
 Checking `vector-db`'s own program makes 71,000 typed expressions, from 115,000. A program gains more the more its functions call each other, with
 annotated parameters.
 
-What was checked:
+What was checked, against `ds` from before:
 
-- All 434 programs of `tests/programs` that say what they print come to the same LLVM IR, byte for byte, and the same messages.
-- 495 files have the same diagnostics, and 338 the same JavaScript.
+- 437 programs of `tests/programs`, `vector-db` and `api-server` come to the same LLVM IR, byte for byte, and the same messages. (2 more
+  programs don't build in that way with either.)
+- 500 files have the same diagnostics, and the same JavaScript.
 - Of 520 versions of `vector-db` with tokens changed at random, 519 have the same diagnostics. The other calls a `u64` parameter, which is now reported
   in the module that does so (4), rather than in the first that uses it.
-- The LLVM suite (1,324) passes with 1 to 3. It hasn't run with 4.
 
 ## Not worth it
 
 - **Checking callees first.** A function that calls one defined further down is checked with a look ahead (`call_ahead`), which is 31% of the
-  instructions, counting what's under it. Checking the functions between two other statements in the order they call each other took
+  instructions, counting what's under it. In the prototype, checking the functions between two other statements in the order they call each other took
   `vector-db` from 145 ms to about 130. But it changed the JavaScript or the diagnostics of 200 of the 495 files, and
   the diagnostics of 4 of 260 with mistakes, as more is known of what's called.
 - **Keeping checks that look ahead** until the function is defined. With 1 to 3 it changed nothing: 70,768 typed expressions, from 70,953.

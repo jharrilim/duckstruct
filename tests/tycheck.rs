@@ -1120,6 +1120,19 @@ mod typecheck_diagnostics {
     );
   }
 
+  /// Whether or not anything calls `g`, and once however many do.
+  #[test]
+  fn calling_a_parameter_declared_to_be_data_is_an_error_where_it_is_written() {
+    for calls in ["", "\nf h(n: i32) = g(n)\nh(1)", "\ng(1)\ng(2)"] {
+      let tycheck = tycheck(&format!("f g(x: i32) = x(1){calls}"));
+      let errors: Vec<_> = tycheck.diagnostics.errors().collect();
+      assert_eq!(errors.len(), 1, "{calls}: {errors:?}");
+      assert_eq!(errors[0].message(), "`x` is not a function");
+    }
+    let sound = tycheck("f g(h: f(i32): i32, k) = h(1) + k(2)");
+    assert!(!sound.diagnostics.has_errors());
+  }
+
   #[test]
   fn cannot_call_non_function_value_shows_not_a_function() {
     let tycheck = tycheck("let x = 1\nx()");
