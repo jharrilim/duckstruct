@@ -80,11 +80,21 @@ impl<T: Clone> Names<T> {
 
   /// Every name and what it stands for, in the order they were given.
   pub fn iter(&self) -> impl Iterator<Item = (&Rc<str>, &T)> {
-    let mut entries: Vec<_> = self.map.iter().map(|(n, (at, v))| (*at, n, v)).collect();
+    self.iter_if(|_, _| true)
+  }
+
+  /// Those `wanted`, in the order they were given: only they're sorted.
+  pub fn iter_if(
+    &self,
+    mut wanted: impl FnMut(&Rc<str>, &T) -> bool,
+  ) -> impl Iterator<Item = (&Rc<str>, &T)> {
+    let entries = self.map.iter().map(|(n, (at, v))| (*at, n, v));
+    let mut entries: Vec<_> = entries.filter(|(_, n, v)| wanted(n, v)).collect();
     entries.sort_unstable_by_key(|(at, ..)| *at);
     entries.into_iter().map(|(_, name, value)| (name, value))
   }
 
+  #[cfg(any(test, debug_assertions))]
   pub fn keys(&self) -> impl Iterator<Item = &Rc<str>> {
     self.iter().map(|(name, _)| name)
   }
@@ -124,6 +134,18 @@ mod tests {
     names.insert("c".into(), 5);
     let all: Vec<_> = names.iter().map(|(n, v)| (n.to_string(), *v)).collect();
     assert_eq!(all, [("a".into(), 4), ("b".into(), 3), ("c".into(), 5)]);
+  }
+
+  #[test]
+  fn some_names_keep_their_order_too() {
+    let mut names = Names::default();
+    for (at, name) in ["d", "a", "c", "b"].into_iter().enumerate() {
+      names.insert(name.into(), at);
+    }
+    let some: Vec<_> = names
+      .iter_if(|name, at| &**name != "a" && *at < 3)
+      .collect();
+    assert_eq!(some, [(&"d".into(), &0), (&"c".into(), &2)]);
   }
 
   #[test]

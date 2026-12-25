@@ -22,6 +22,7 @@ compile = { path = "./crates/compile" }
 data-structures = { path = "./crates/data-structures" }
 hir = { path = "./crates/hir" }
 lexer = { path = "./crates/lexer" }
+mimalloc = { version = "3.7.3", default-features = false }
 parser = { path = "./crates/parser" }
 syntax = { path = "./crates/syntax" }
 tycheck = { path = "./crates/tycheck" }

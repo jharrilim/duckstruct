@@ -82,7 +82,7 @@ What was checked, against `ds` from before:
 
 # Scopes and memory
 
-Status: findings and a prototype, not built. Before is with the design above.
+Status: built, with mimalloc. "Before" is with the design above.
 
 Checking `vector-db` takes 4,334 million instructions. Flattening scopes (`Scope::flatten`) was 12.8% of them, and allocating and freeing memory about
 27%.
@@ -128,21 +128,20 @@ move by, and takes less memory. But what a thread had in its lists is lost when 
 
 ## What they give
 
-Medians in turns, each with a cache of its own:
+Medians in turns, each with a cache of its own. A build is one after a comment changed:
 
-| | Now | Scopes | Scopes and mimalloc |
-|---|--:|--:|--:|
-| `vector-db`, `ds check --json` | 351 ms | 346 ms | 281 ms |
-| `vector-db`, `--dev` | 685 ms | 682 ms | 578 ms |
-| `api-server`, `ds check --json` | 103 ms | 97 ms | 90 ms |
-| `api-server`, `--dev` | 375 ms | 382 ms | 338 ms |
-| `vector-db`, `ds check --json`, one processor | 746 ms | 700 ms | 565 ms |
-| `vector-db`, `--dev`, one processor | 1,067 ms | 993 ms | 882 ms |
-| `vector-db`, `ds check --json`, most memory | 173 MB | 161 MB | 206 MB |
-| `api-server`, `ds check --json`, most memory | 68 MB | 68 MB | 85 MB |
+| | Before | After |
+|---|--:|--:|
+| `vector-db`, `ds check --json` | 314 ms | 246 ms |
+| `vector-db`, `--dev` | 614 ms | 530 ms |
+| `api-server`, `ds check --json` | 100 ms | 84 ms |
+| `api-server`, `--dev` | 304 ms | 280 ms |
+| `vector-db`, `ds check --json`, one processor | 710 ms | 539 ms |
+| `vector-db`, `--dev`, one processor | 1,223 ms | 993 ms |
+| `vector-db`, `ds check --json`, most memory | 166 MB | 210 MB |
+| `api-server`, `ds check --json`, most memory | 61 MB | 85 MB |
 
-Four processors unless it says so, 12 rounds (6 with one). The times move by 5% or more from run to run, so what the scopes give shows only with one processor
-and in the instructions.
+Four processors unless it says so, 15 rounds (9 with one). Most of it is mimalloc's: what the scopes give is 6% with one processor, and less than the times move by with four.
 
-With both, the native code of 439 test programs is the same byte for byte, 504 files have the same diagnostics and JavaScript, and 520
-versions of `vector-db` with tokens changed at random the same diagnostics. The suites haven't run with mimalloc, and it's only been built on Linux.
+The native code of 439 test programs is the same byte for byte, 504 files have the same diagnostics and JavaScript, and 520
+versions of `vector-db` with tokens changed at random the same diagnostics. It's only been built on Linux.
