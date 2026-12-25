@@ -321,6 +321,16 @@ f __line(data: bytes, end: boolean): Result<Option<string>, NetError> =
 // rather than failing: for a server whose connections will close in time.
 pub f __accept_patiently(listener: Listener): number = __net_limit(listener.handle, 2, 1)
 
+// For `http`'s servers on threads: gives up `conn`, for the thread that calls `__sent_here` with the
+// number this gives. 0 if it's closed already.
+pub f __send_away(conn: Connection): number = __net_limit(conn.handle, 9, 0)
+
+// The connection given up for that number, now this thread's. (A closed one, if it was closed.)
+pub f __sent_here(sent: number): Connection = {
+  let handle = __net_limit(sent, 10, 0)
+  Connection { handle, label: __net_address(handle, 1) }
+}
+
 // For modules built on this one (`http`): limits how long `conn` waits. The reads waiting
 // `ms` milliseconds from now fail with `TimedOut`, however much has arrived by then, as do
 // later ones that what has arrived can't answer, until the next limit is set. 0 is no limit.

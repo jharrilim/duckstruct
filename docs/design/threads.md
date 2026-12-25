@@ -50,8 +50,9 @@ another drops.
 A thread's function can wait for anything, and its thread runs the tasks it starts: see [http-threads.md](http-threads.md), decision 1.
 The compiler refuses a thread's function, or any function it calls, that:
 
-- captures, returns, or uses from the top level a task, a connection, a listener, a database, or anything else that's kept for one
+- captures, returns, or uses from the top level a task, a connection, a database, or anything else that's kept for one
   thread's tasks, or a channel carrying one;
+- returns a listener, or uses a channel carrying one (it can capture one: [http-threads.md](http-threads.md), decision 2);
 - uses signals, other programs or stdin, which are the main thread's;
 - uses a method of an `impl` in a block, which is made each time the block runs, and can be called before.
 

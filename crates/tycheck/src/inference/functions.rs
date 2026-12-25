@@ -774,6 +774,36 @@ impl TyCheck {
     );
     false
   }
+
+  /// What a call of `def`, a generic function that's declared to give a task of a type parameter, gives
+  /// where its body doesn't say what the task is of, as `thread`'s is a built-in: what the parameter
+  /// stands for at this call. (A task of a task is one of what that gives.)
+  pub(super) fn task_as_declared(
+    &self,
+    def: &TypedDatabaseIdx,
+    formals: &[TypedDatabaseIdx],
+    args: &[TypedDatabaseIdx],
+    result: Ty,
+  ) -> Ty {
+    let unknown = matches!(&result, Ty::Task(of) if matches!(**of, Ty::Generic));
+    let written = match self.generic_ret_types.get(def) {
+      Some((written @ Ty::Task(_), _)) if unknown => written,
+      _ => return result,
+    };
+    let mut of = Self::substitute(written, &self.call_bindings(formals, args));
+    while let Ty::Task(inner) = of {
+      of = *inner;
+    }
+    if Self::mentions_param(&of) || matches!(of, Ty::Generic | Ty::Error) {
+      return result;
+    }
+    let whole = match &of {
+      Ty::Union(members) => Ty::union(members.iter().map(|m| self.fold_start(m))),
+      one => self.fold_start(one),
+    };
+    Ty::Task(Box::new(whole.deconst()))
+  }
+
   /// Whether `ty` mentions a type parameter.
   pub fn mentions_param(ty: &Ty) -> bool {
     match ty {

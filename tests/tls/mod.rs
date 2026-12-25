@@ -705,7 +705,7 @@ fn https_on_threads() {
 use thread::{ thread }
 use task::{ channel, cancel }
 use http::{ Client, Server, Request, text }
-use net::{ listen_tls }
+use net::{ connect_tls, listen_tls }
 use file::{ read_bytes }
 use os::{ env }
 
@@ -734,6 +734,26 @@ let clients = for i in 0..4 |[]| |all| all.push(thread(f(stop) {
 }))
 for c in clients { print(c.await) }
 for s in servers { print(cancel(s).await) }
+// One server on several threads, and a connection that goes on after its listener is closed: it uses the
+// certificate for as long as it's there.
+let listener = listen_tls("127.0.0.1:0", cert, key).await?
+let serving = site.threads(3).listen_on(listener)
+let at = listener.address()
+let asks = for i in 0..6 |[]| |all| all.push(asked(at, i))
+for a in asks { print(a.await) }
+let conn = connect_tls("localhost:" + at.split(":")[1]).await?
+f once(): Task<Result<string, Error>> = {
+  conn.write_text("GET /?n=9 HTTP/1.1\r\nhost: here\r\n\r\n").await?
+  while true |0| |n| {
+    match conn.read_line().await? { Option::Some { value } => if value == "" { break n } else { n + 1 }, Option::None => break n }
+  }
+  conn.read_exact(7).await?.to_text_lossy()
+}
+print(once().await?)
+listener.close()
+print(match serving.await { Result::Ok { value } => "ended", Result::Err { error } => error.message() })
+print(once().await?)
+conn.close()
 "#;
   let servers = Servers::start();
   let program = Program {
@@ -764,5 +784,10 @@ for s in servers { print(cancel(s).await) }
       i + 20
     );
   }
-  assert_eq!(stdout, expected + "true\ntrue\n");
+  expected += "true\ntrue\n";
+  for i in 0..6 {
+    expected += &format!("200 hello {i}\n");
+  }
+  expected += "hello 9\nthe socket is closed\nhello 9\n";
+  assert_eq!(stdout, expected);
 }

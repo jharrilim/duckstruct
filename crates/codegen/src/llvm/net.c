@@ -122,6 +122,7 @@ void ds_tls_free(void *tls);
 void *ds_tls_server(const char *cert, size_t cert_len, const char *key, size_t key_len,
                     const char **code);
 void *ds_tls_accept(int fd, void *server, const char **code);
+void *ds_tls_server_share(void *server);
 void ds_tls_server_free(void *server);
 #else
 /* Without it no connection has any, and none of these is called. */
@@ -133,6 +134,7 @@ void ds_tls_server_free(void *server);
 #define ds_tls_goodbye(tls, code) (*(code) = "EIO", TLS_FAILED)
 #define ds_tls_free(tls) ((void)(tls))
 #define ds_tls_accept(fd, server, code) (*(code) = "EIO", (void *)0)
+#define ds_tls_server_share(server) (server)
 #define ds_tls_server_free(server) ((void)(server))
 #endif
 
@@ -212,6 +214,8 @@ typedef struct {
   void *tls;
   /* For a listener given a certificate: what its connections' TLS is set up with. */
   void *tls_server;
+  /* For a listener in a program with threads: what it's called on all of them (`open_listener`). */
+  int64_t shared;
   /* For a listener on a Unix socket's path: the path, removed when it's closed if the file
    * there is still the one it made (`made`). */
   char *path;
@@ -239,6 +243,8 @@ typedef struct {
    * `now_ms()`. */
   char *place;
   int64_t idle_until;
+  /* And whether it goes to a port that this program has listened on (`let_threads_end`). */
+  int to_us;
 #ifdef DS_WEBSOCKET
   /* For a WebSocket: which side it is, whether it has sent a close, and what has arrived of a
    * message that's in several frames, with its kind (0: there's none). */
@@ -522,12 +528,79 @@ static void fail_all(queue *q, const char *code) {
   }
 }
 
+/* The port of `at`. */
+static int port_of(const struct sockaddr_storage *at) {
+  return ntohs(at->ss_family == AF_INET6 ? ((const struct sockaddr_in6 *)at)->sin6_port
+                                         : ((const struct sockaddr_in *)at)->sin_port);
+}
+
 static double handle_of(int64_t i) { return (double)(slots[i].gen * MAX_SLOTS + i + 1); }
+
+#ifdef DS_THREADS
+/* Listeners that other threads can use too: the only sockets that can. Each has a number of its own,
+ * from `SHARED` on, that's its handle on every thread. The first time another thread uses one, it opens the
+ * same socket for itself, so each loop waits for it as for any other, and whichever asks first gets a
+ * connection. It's closed for all of them when any closes it, or when the thread that made it is done.
+ * A thread can't be left with one whose maker is done, as `threads.rs` lets it only be captured. */
+#define SHARED ((int64_t)1 << 52)
+typedef struct listener {
+  struct listener *next;
+  int64_t id;
+  int fd, is_unix;
+  void *tls_server;
+  loop **users; /* the loops that have it open, the maker's first */
+  int64_t user_count;
+} listener;
+static pthread_mutex_t listening = PTHREAD_MUTEX_INITIALIZER;
+static listener *listeners;
+static int64_t listeners_made;
+/* The ports this program has listened on: a bit for each. */
+static uint8_t our_ports[65536 / 8];
+/* Why the last listener this thread asked for isn't open here. */
+static PER_LOOP const char *not_here = "CLOSED";
+void *ds_loop_here(void);
+
+/* With the lock. */
+static void add_user(listener *l) {
+  l->users = must(realloc(l->users, (size_t)(l->user_count + 1) * sizeof *l->users));
+  l->users[l->user_count++] = inbox;
+}
+
+static int64_t new_slot(int kind, int fd);
+
+static sock *listener_here(int64_t id) {
+  for (int64_t i = 0; i < slot_count; i++)
+    if (slots[i].used && slots[i].shared == id) return &slots[i];
+  sock *s = NULL;
+  not_here = "CLOSED";
+  pthread_mutex_lock(&listening);
+  listener *l = listeners;
+  while (l && l->id != id) l = l->next;
+  if (l) {
+    int fd = ds_loop_here() ? fcntl(l->fd, F_DUPFD_CLOEXEC, 0) : -1;
+    int64_t i = fd < 0 ? -1 : new_slot(LISTENER, fd);
+    if (i < 0) {
+      not_here = "EMFILE";
+    } else {
+      s = &slots[i];
+      s->shared = id;
+      s->is_unix = l->is_unix;
+      s->tls_server = ds_tls_server_share(l->tls_server);
+      add_user(l);
+    }
+  }
+  pthread_mutex_unlock(&listening);
+  return s;
+}
+#endif
 
 /* The open socket `handle` names (not one still connecting or kept, which has none), or
  * NULL. */
 static sock *lookup_handle(double handle) {
   if (!(handle >= 1)) return NULL;
+#ifdef DS_THREADS
+  if (handle >= (double)SHARED) return listener_here((int64_t)handle);
+#endif
   int64_t h = (int64_t)handle - 1;
   int64_t i = h % MAX_SLOTS, gen = h / MAX_SLOTS;
   if (i >= slot_count) return NULL;
@@ -563,7 +636,64 @@ static int64_t new_slot(int kind, int fd) {
   return i;
 }
 
+#ifdef DS_THREADS
+/* Tells a loop that listener `id` is closed. */
+typedef struct {
+  letter letter;
+  int64_t id;
+} closing;
+
+static void fail_all(queue *q, const char *code);
+static void free_slot(sock *s);
+void ds_loop_post(void *sent);
+
+static void closed_elsewhere(letter *sent) {
+  int64_t id = ((closing *)sent)->id;
+  free(sent);
+  for (int64_t i = 0; i < slot_count; i++) {
+    if (!slots[i].used || slots[i].shared != id) continue;
+    fail_all(&slots[i].accepts, "CLOSED");
+    free_slot(&slots[i]);
+    return;
+  }
+}
+
+/* This loop no longer has listener `id` open. If it's closed, or this loop's thread made it, neither do
+ * the others. */
+static void leave_listener(int64_t id, int close_it) {
+  pthread_mutex_lock(&listening);
+  listener **at = &listeners;
+  while (*at && (*at)->id != id) at = &(*at)->next;
+  listener *l = *at;
+  if (l && (close_it || l->users[0] == inbox)) {
+    *at = l->next;
+  } else if (l) {
+    int64_t kept = 0;
+    for (int64_t i = 0; i < l->user_count; i++)
+      if (l->users[i] != inbox) l->users[kept++] = l->users[i];
+    l->user_count = kept;
+    l = NULL;
+  }
+  pthread_mutex_unlock(&listening);
+  if (!l) return;
+  for (int64_t i = 0; i < l->user_count; i++) {
+    if (l->users[i] == inbox) continue;
+    closing *c = must(calloc(1, sizeof *c));
+    c->letter.to = l->users[i];
+    c->letter.open = closed_elsewhere;
+    c->id = id;
+    ds_loop_post(c);
+  }
+  ds_tls_server_free(l->tls_server);
+  free(l->users);
+  free(l);
+}
+#endif
+
 static void free_slot(sock *s) {
+#ifdef DS_THREADS
+  if (s->shared) leave_listener(s->shared, 0);
+#endif
   if (s->tls) ds_tls_free(s->tls);
   if (s->tls_server) ds_tls_server_free(s->tls_server);
   for (int f = 0; f < s->nfds; f++) close(s->fds[f]);
@@ -585,6 +715,32 @@ static void free_slot(sock *s) {
   int64_t gen = s->gen;
   memset(s, 0, sizeof *s);
   s->gen = gen + 1;
+}
+
+/* The handle of the new listener in slot `i`, or 0 if it couldn't have one, and is closed. */
+static double open_listener(int64_t i) {
+#ifdef DS_THREADS
+  if (!ds_loop_here()) {
+    free_slot(&slots[i]);
+    return 0;
+  }
+  listener *l = must(calloc(1, sizeof *l));
+  l->fd = slots[i].fd;
+  l->is_unix = slots[i].is_unix;
+  add_user(l);
+  struct sockaddr_storage own;
+  socklen_t size = sizeof own;
+  int port = l->is_unix || getsockname(l->fd, (struct sockaddr *)&own, &size) < 0 ? 0 : port_of(&own);
+  pthread_mutex_lock(&listening);
+  our_ports[port / 8] |= (uint8_t)(1 << port % 8);
+  slots[i].shared = l->id = SHARED + ++listeners_made;
+  l->next = listeners;
+  listeners = l;
+  pthread_mutex_unlock(&listening);
+  return (double)slots[i].shared;
+#else
+  return handle_of(i);
+#endif
 }
 
 /* Closes a connection, saying so over TLS if that can be done at once. */
@@ -1144,8 +1300,9 @@ static void start_listen(void *task, struct addrinfo *found) {
     if (bind(fd, a->ai_addr, a->ai_addrlen) == 0 && listen(fd, 128) == 0) {
       nonblocking(fd);
       int64_t i = new_slot(LISTENER, fd);
-      if (i < 0) fail(task, "EMFILE");
-      else succeed(task, handle_of(i));
+      double handle = i < 0 ? 0 : open_listener(i);
+      if (handle == 0) fail(task, "EMFILE");
+      else succeed(task, handle);
       freeaddrinfo(found);
       return;
     }
@@ -1510,6 +1667,16 @@ void *ds_net_secure(double handle, const void *cert, const void *key) {
   if (!made) return ds_net_block(code, (int64_t)strlen(code));
   if (s->tls_server) ds_tls_server_free(s->tls_server);
   s->tls_server = made;
+#ifdef DS_THREADS
+  /* (No other thread has it yet: `listen_tls` hasn't given it to the program.) */
+  pthread_mutex_lock(&listening);
+  for (listener *l = listeners; l; l = l->next) {
+    if (l->id != s->shared) continue;
+    ds_tls_server_free(l->tls_server);
+    l->tls_server = ds_tls_server_share(made);
+  }
+  pthread_mutex_unlock(&listening);
+#endif
   return ds_net_block("", 0);
 }
 #endif
@@ -1632,7 +1799,9 @@ void ds_net_listen_unix(void *task, const void *path) {
   slots[i].is_unix = 1;
   if (p[0] != '@' && lstat(p, &slots[i].made) == 0) slots[i].path = p;
   else free(p);
-  succeed(task, handle_of(i));
+  double handle = open_listener(i);
+  if (handle == 0) fail(task, "EMFILE");
+  else succeed(task, handle);
 }
 
 void ds_net_listen(void *task, const void *host, const void *port) {
@@ -1715,7 +1884,11 @@ void ds_net_accept(void *task, double handle) {
   pending++;
   sock *s = lookup_handle(handle);
   if (!s || s->kind != LISTENER) {
+#ifdef DS_THREADS
+    fail(task, handle >= (double)SHARED ? not_here : "CLOSED");
+#else
     fail(task, "CLOSED");
+#endif
     return;
   }
   push(&s->accepts, new_op(task, 0));
@@ -1912,9 +2085,92 @@ double ds_net_close(double handle) {
   fail_all(&s->reads, "CLOSED");
   fail_all(&s->writes, "CLOSED");
   fail_all(&s->accepts, "CLOSED");
+#ifdef DS_THREADS
+  if (s->shared) leave_listener(s->shared, 1);
+#endif
   close_connection(s);
   return 1;
 }
+
+#ifdef DS_THREADS
+/* A connection on its way from one thread to another, which nobody uses meanwhile. */
+typedef struct parcel {
+  struct parcel *next;
+  double id;
+  loop *from;
+  sock sock;
+} parcel;
+static pthread_mutex_t sending = PTHREAD_MUTEX_INITIALIZER;
+static parcel *parcels;
+static double parcels_made;
+
+/* Lets go of a connection, for the thread that's given the number this gives: 0 if it's closed, or in
+ * the middle of something. */
+static double send_connection(double handle) {
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != CONNECTION || s->reads.head || s->writes.head || !ds_loop_here()) return 0;
+  parcel *p = must(malloc(sizeof *p));
+  p->sock = *s;
+  p->from = inbox;
+  int64_t gen = s->gen;
+  memset(s, 0, sizeof *s);
+  s->gen = gen + 1;
+  pthread_mutex_lock(&sending);
+  double id = p->id = ++parcels_made;
+  p->next = parcels;
+  parcels = p;
+  pthread_mutex_unlock(&sending);
+  return id;
+}
+
+/* The connection that number was given for, now this thread's: its handle, or 0 if it's gone. */
+static double receive_connection(double id) {
+  setup();
+  pthread_mutex_lock(&sending);
+  parcel **at = &parcels;
+  while (*at && (*at)->id != id) at = &(*at)->next;
+  parcel *p = *at;
+  if (p) *at = p->next;
+  pthread_mutex_unlock(&sending);
+  if (!p) return 0;
+  int64_t i = new_slot(CONNECTION, p->sock.fd);
+  if (i < 0) {
+    /* (Which closed it.) */
+    p->sock.fd = -1;
+    free_slot(&p->sock);
+    free(p);
+    return 0;
+  }
+  int64_t gen = slots[i].gen;
+  slots[i] = p->sock;
+  slots[i].gen = gen;
+  free(p);
+  return handle_of(i);
+}
+
+/* Closes those this thread sent that nobody took. */
+static void unsend(void) {
+  pthread_mutex_lock(&sending);
+  parcel **at = &parcels, *left = NULL;
+  while (*at) {
+    parcel *p = *at;
+    if (p->from != inbox) {
+      at = &p->next;
+      continue;
+    }
+    *at = p->next;
+    p->next = left;
+    left = p;
+  }
+  pthread_mutex_unlock(&sending);
+  while (left) {
+    parcel *p = left;
+    left = p->next;
+    free_slot(&p->sock);
+    free(p);
+  }
+}
+#endif
 
 #ifdef DS_WEBSOCKET
 /* Makes a connection a WebSocket, of which it's `side`: its new handle, or 0 if it's closed.
@@ -1981,12 +2237,6 @@ double ds_net_ws_end(double handle, const void *data) {
 }
 #endif
 
-/* The port of `at`. */
-static int port_of(const struct sockaddr_storage *at) {
-  return ntohs(at->ss_family == AF_INET6 ? ((const struct sockaddr_in6 *)at)->sin6_port
-                                         : ((const struct sockaddr_in *)at)->sin_port);
-}
-
 /* Whether the other side of connection `s` is this program too. */
 static int goes_to_itself(sock *s) {
   struct sockaddr_storage own, peer;
@@ -2002,6 +2252,32 @@ static int goes_to_itself(sock *s) {
   }
   return 0;
 }
+
+#ifdef DS_THREADS
+/* Whether `s` goes to a port this program has listened on, so that its other side may be one of its
+ * threads'. (Or another machine's: it's then closed sooner than it need be.) */
+static int goes_to_our_port(sock *s) {
+  struct sockaddr_storage peer;
+  socklen_t size = sizeof peer;
+  int port = 0;
+  if (!s->is_unix) {
+    if (getpeername(s->fd, (struct sockaddr *)&peer, &size) < 0) return 0;
+    port = port_of(&peer);
+  }
+  pthread_mutex_lock(&listening);
+  int ours = our_ports[port / 8] >> port % 8 & 1;
+  pthread_mutex_unlock(&listening);
+  return ours;
+}
+
+/* With nothing to wait for but what threads are doing, one of them may only be waiting for this to be done
+ * with a connection that's kept, as a server would before the program could end. */
+static void let_threads_end(void) {
+  if (pending > awaited) return;
+  for (int64_t i = 0; i < slot_count; i++)
+    if (slots[i].used && slots[i].kind == IDLE && slots[i].to_us) close_connection(&slots[i]);
+}
+#endif
 
 /* Keeps a connection for `ds_net_take` with the same `place`, if it's fit to be used again:
  * 1, or 0 if it was closed instead. Either way the handle is done with. Not one to this
@@ -2019,6 +2295,9 @@ double ds_net_keep(double handle, const void *place) {
   sock *oldest = oldest_idle(&count);
   if (count >= MAX_IDLE) close_connection(oldest);
   s->kind = IDLE;
+#ifdef DS_THREADS
+  s->to_us = goes_to_our_port(s);
+#endif
   s->gen++;
   s->place = copy_block(place);
   s->idle_until = now_ms() + IDLE_MS;
@@ -2095,9 +2374,16 @@ static double new_pipe(void) {
  * bytes (5), or chunks (6), with their sizes taken out. They then end where it does.
  *
  * And for `http`'s streamed bodies, a pipe (7, whatever `handle` is): its read end's handle,
- * or 0 if it can't be made; then the write end's (8, given the read end's). */
+ * or 0 if it can't be made; then the write end's (8, given the read end's).
+ *
+ * And for its servers on threads, a connection given up for another thread (9): a number, for that thread to
+ * have it with (10, given the number): its handle there. Either is 0 if it's closed. */
 double ds_net_limit(double handle, double what, double ms) {
   if (what == 7) return new_pipe();
+#ifdef DS_THREADS
+  if (what == 9) return send_connection(handle);
+  if (what == 10) return receive_connection(handle);
+#endif
   sock *s = lookup_handle(handle);
   if (what == 2) {
     if (!s || s->kind != LISTENER) return 0;
@@ -2492,6 +2778,7 @@ static int deliver(void) {
 void ds_loop_over(void) {
   for (int64_t i = 0; i < slot_count; i++)
     if (slots[i].used) close_connection(&slots[i]);
+  unsend();
 }
 #endif
 
@@ -2594,9 +2881,19 @@ int ds_net_wait(void) {
     fputs("duckstruct: the net runtime was asked to wait with nothing to wait for\n", stderr);
     abort();
   }
+#ifdef DS_THREADS
+  if (!ready_head) let_threads_end();
+#endif
   int came = lettered && letters_came();
   int limit = ready_head || came ? 0 : until_limit();
 #ifdef DS_THREADS
+  /* A thread that goes on for good, as a server's does, may free much of what others make. */
+  static PER_LOOP int64_t gave;
+  int64_t now = now_ms();
+  if (now - gave >= 1000) {
+    gave = now;
+    ds_pool_give();
+  }
   int waits = limit != 0 && !ON_MAIN;
   if (waits) ds_thread_waits(1);
 #endif

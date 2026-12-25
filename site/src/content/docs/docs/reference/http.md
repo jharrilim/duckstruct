@@ -45,6 +45,9 @@ A real program serves on a fixed address until it's stopped:
 server.listen("127.0.0.1:8080").await?
 ```
 
+One thread answers every request, taking turns between those that wait. To use all of the machine's processors, ask for
+[threads](#serverthreads): `server.threads().listen("127.0.0.1:8080").await?`.
+
 ## Index
 
 ### Functions
@@ -71,6 +74,7 @@ server.listen("127.0.0.1:8080").await?
 | [`Event`](#event) | A server-sent event. |
 | [`FormError`](#formerror) | Why a request's body couldn't be read as a form. |
 | [`HttpError`](#httperror) | Why a client's request failed. |
+| [`OnThreads`](#onthreads) | A server that answers on several threads. |
 | [`Pair`](#pair) | A header's name and value, or a query parameter's. |
 | [`Part`](#part) | A part of a `multipart/form-data` body. |
 | [`Request`](#request) | A request a server got. |
@@ -604,6 +608,19 @@ match hasty.get("http://" + silent.address()).await {
 }   // too slow
 silent.close()
 ```
+
+### `OnThreads`
+
+```duckstruct nocheck
+pub struct OnThreads {
+  server: Server,
+  count: i32,   // how many threads answer
+}
+```
+
+A server that answers on several threads. [`Server.threads`](#serverthreads) returns one, once the server has its routes. It has
+[`listen`](#serverlisten), [`listen_tls`](#serverlisten_tls) and [`listen_on`](#serverlisten_on), which are as a
+`Server`'s.
 
 ### `Pair`
 
@@ -1261,6 +1278,44 @@ f route(
 Returns the server with a route for any method. `method` is matched in capitals, and `handle`
 is a [handler](#handlers). See [Routes](#routes) for how paths are matched.
 
+#### `Server.threads`
+
+```duckstruct nocheck
+f threads(self, count: i32 = 0): OnThreads
+```
+
+Returns the server answering on `count` threads, or on one for each [processor](../thread/#processors). It's the last
+thing to add, before `listen`, `listen_tls` or `listen_on`.
+
+- **A connection stays on one thread**, with all its requests. A new one goes to the thread that has fewest. The
+  program's own thread only accepts them, and is free for the rest of what the program does.
+- **What handlers capture is shared** by the threads, so it has to be something that can be: see
+  [What a thread can use](../thread/#what-a-thread-can-use). For a value that changes, use a
+  [`Shared`](../thread/#shared-1).
+- **A database or a connection can't be shared**, and is an error when compiling. Start the threads yourself instead,
+  each with its own, and one listener for all: see [A database for each thread](#a-database-for-each-thread).
+- **A handler that computes** holds up only the requests on its own thread. It can still hand work to
+  [`thread`](../thread/#thread).
+- **When listening ends**, the connections there are go on until they're done, as with one thread.
+
+```duckstruct
+use http::{ Client, Request, Server, text }
+use net::{ listen }
+use thread::{ shared, Shared }
+
+let visits: Shared<i32> = shared(0)
+let server = Server {}
+  .get("/", f(req: Request) = text(200, "visit ${visits.change(f(n) = (n + 1, n + 1))}"))
+
+let listener = listen("127.0.0.1:0").await?
+let serving = server.threads(4).listen_on(listener)
+
+let client = Client { base: "http://" + listener.address() }
+print(client.get("/").await?.text()?)   // visit 1
+print(client.get("/").await?.text()?)   // visit 2
+listener.close()
+```
+
 #### `Server.timeouts`
 
 ```duckstruct nocheck
@@ -1444,6 +1499,32 @@ print(client.request("POST", "/login", form.to_bytes(), "application/x-www-form-
 print(client.request("POST", "/login", form.to_bytes(), "text/plain").await?.status)   // 400
 listener.close()
 ```
+
+### A database for each thread
+
+A database, like a connection, belongs to the thread that opened it, so a [server on threads](#serverthreads) can't have handlers that
+use one. Give each thread a server and a database of its own, and all of them the same
+[`Listener`](../net/#listener):
+
+```duckstruct nocheck
+use http::{ json, Request, Server }
+use net::{ listen, Listener }
+use sqlite::{ open, Db }
+use thread::{ processors, thread }
+
+f api(db: Db): Server = Server {}
+  .get("/count", f(req: Request) = json(200, db.query("select id from notes", [])?.length()))
+
+f serve(listener: Listener): Task<Result<number, Error>> = with let db = open("notes.db")? {
+  api(db).listen_on(listener).await?
+}
+
+let listener = listen("127.0.0.1:8080").await?
+let servers = for i in 0..processors() { thread(f(stop) = serve(listener).await) }
+for s in servers { s.await? }
+```
+
+Whichever thread is first takes each connection, so they aren't spread as evenly as `threads` does.
 
 ### Streaming a response
 

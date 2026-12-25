@@ -15,6 +15,13 @@ impl Stop {
 // value. The tasks it starts are its thread's, which runs them until there are none left.
 pub f thread<T>(work: f(Stop): T): Task<T> = __thread_run(work)
 
+// How many processors the program may use: as many threads can compute at once.
+pub f processors(): i32 = __thread_processors() as i32
+
+// For `http`'s servers, whose functions go on for good: `thread`, on a thread that isn't one of those
+// shared by the rest.
+pub f __thread_apart<T>(work: f(Stop): T): Task<T> = __thread_run_apart(work)
+
 // A value that threads and tasks read together, and change in turn (docs/design/http-threads.md):
 // the one value in a channel of its own.
 pub opaque struct Shared<T> { held: Channel<T> }

@@ -43,6 +43,7 @@ print(fibs(30, 31).await)   // [832040, 1346269]
 
 | Name | Description |
 | --- | --- |
+| [`processors`](#processors) | Returns how many processors the program may use. |
 | [`shared`](#shared) | Returns a [`Shared`](#shared-1) holding `value`. |
 | [`thread`](#thread) | Runs `work` on a thread, and returns a task for what it returns. |
 
@@ -54,6 +55,22 @@ print(fibs(30, 31).await)   // [832040, 1346269]
 | [`Stop`](#stop) | What a function running on a thread asks whether it should stop. |
 
 ## Functions
+
+### `processors`
+
+```duckstruct nocheck
+f processors(): i32
+```
+
+Returns how many processors the program may use, at least 1. That's how many threads can compute at once.
+
+On Linux it's those the program is kept to (with `taskset`, say), if it's kept to some. A container's limit on processor time isn't counted.
+
+```duckstruct
+use thread::{ processors }
+
+print(processors() >= 1)   // true
+```
 
 ### `shared`
 
@@ -250,8 +267,10 @@ What's kept for one thread stays there, though. The compiler refuses a thread's 
 reaches in any other way:
 
 - **A task.** Await it first, and give the thread what it gave.
-- **A connection, a listener, a UDP socket, a WebSocket, or a database.** Open it in the thread's function. An open
+- **A connection, a UDP socket, a WebSocket, or a database.** Open it in the thread's function. An open
   [`File`](../file/) can go anywhere.
+- **A listener that's returned, or sent on a channel.** One that's captured, or at the top level, can be used: threads can
+  [accept from the same one](../net/#listener). It's closed when the thread that made it is done.
 - **Other programs, stdin and signals**, which there's one of for the whole program: only its main thread can use
   those.
 - **A method of an `impl` inside a block** that uses the block's names. Move the `impl` out of the block.
@@ -355,7 +374,8 @@ A thread cancelled before it starts doesn't run its function at all.
 As many functions compute at once as there are processors, or 4 if that's more. The rest wait their turn. One that's
 waiting, for a channel or a client, doesn't count: 100 threads can each wait for the next. There can be 256 of those besides, or
 fewer where a program may have few files open (a quarter as many as it may). Any more wait to start until one has
-ended, so don't have hundreds of threads wait for others that haven't started.
+ended, so don't have hundreds of threads wait for others that haven't started. The threads of a
+[server](../http/#serverthreads) aren't among these.
 
 Tasks cost much less than threads. A thread for each processor, each with as many tasks as you like, is quicker than a thread for each
 thing to wait for.

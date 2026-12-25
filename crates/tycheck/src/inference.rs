@@ -3094,6 +3094,7 @@ impl TyCheck {
         ) {
           return self.ty_db.alloc(TypedExpr::Error);
         }
+        let body_ty = self.task_as_declared(lhs, &formals, &written_args, body_ty);
         // Whether it's async is the definition's to say: this call's version of the body
         // also holds its arguments, which may await (`show(read(p).await)`).
         let is_async = match self.ty_db.expr(lhs) {

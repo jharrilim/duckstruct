@@ -110,6 +110,28 @@ impl TyCheck {
         let one = found.windows(2).all(|w| w[0].0 == w[1].0);
         return MethodTarget::Dispatch(one.then(|| found[0].0.clone()), found[0].1);
       }
+      // Some are known only as the trait (`NetError | Error`, of a function with a `?` on each), and
+      // the others implement it: the trait's method.
+      let as_trait = members.iter().find_map(|m| match m {
+        Ty::Trait(name) => Some(name),
+        _ => None,
+      });
+      if let Some(trait_name) = as_trait {
+        let all = lookups.iter().all(|(lookup, m)| match (lookup, m) {
+          (_, Ty::Trait(name)) => name == trait_name,
+          (TraitLookup::Found(_, _, t), _) => **trait_name == **t,
+          _ => false,
+        });
+        let declared = self.trait_methods(trait_name, module_map);
+        let signature = declared.into_iter().find(|(m, _)| m == method);
+        if let (true, Some((_, Ty::Function { params, ret }))) = (all, signature) {
+          return MethodTarget::TraitSignature {
+            trait_name: trait_name.to_string(),
+            params,
+            ret: ret.map(|r| *r).unwrap_or(Ty::Generic),
+          };
+        }
+      }
       // Every member has it, but from a trait that isn't in scope, or several.
       if lookups.iter().all(|(l, _)| !matches!(l, TraitLookup::None)) {
         if let Some(refusal) = lookups

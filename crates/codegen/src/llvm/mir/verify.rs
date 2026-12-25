@@ -745,15 +745,17 @@ fn check_kinds(
       let count = match op {
         ThreadOp::Done => 2,
         ThreadOp::Loop => args.len().min(1),
+        ThreadOp::Processors => 0,
         _ => 1,
       };
       if args.len() != count {
         errors.push(format!("`thread.{}` takes {} operands", op.name(), count));
       } else {
         match op {
-          ThreadOp::Start(_) => expect(args[0], "a function", |k| matches!(k, Kind::Func(_))),
+          ThreadOp::Start(..) => expect(args[0], "a function", |k| matches!(k, Kind::Func(_))),
           ThreadOp::Take | ThreadOp::Done => expect(args[0], "an int", |k| k == Kind::Int),
           ThreadOp::Stopping => expect(args[0], "a number", |k| k == Kind::Number),
+          ThreadOp::Processors => {}
           ThreadOp::Loop | ThreadOp::Ended => {
             for task in args {
               expect(*task, "a task", |k| matches!(k, Kind::Task(_)));

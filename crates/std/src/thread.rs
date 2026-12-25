@@ -3,6 +3,8 @@
 //!
 //! - `__thread_run(work)` gives `work`, with what it captures, to a pool of threads, one for each
 //!   CPU (`thread.c`), and returns a task for what `work` returns.
+//! - `__thread_run_apart(work)`: the same, on a thread that isn't the pool's, for what goes on for good.
+//! - `__thread_processors()`: how many processors the program may use.
 //! - `__thread_stop_requested(id)`: whether the thread's task, `id`, has been cancelled.
 
 use tycheck::typed_hir::Ty;
@@ -27,6 +29,14 @@ fn stop_requested_ty() -> Ty {
   }
 }
 
+/// `__thread_processors()`: how many processors the program may use.
+fn processors_ty() -> Ty {
+  Ty::Function {
+    params: vec![],
+    ret: Some(Box::new(Ty::number())),
+  }
+}
+
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "thread",
   backends: BackendSet::LLVM,
@@ -38,6 +48,16 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
       name: "__thread_run",
       backends: BackendSet::LLVM,
       signature: run_ty,
+    },
+    ExternalDescriptor {
+      name: "__thread_run_apart",
+      backends: BackendSet::LLVM,
+      signature: run_ty,
+    },
+    ExternalDescriptor {
+      name: "__thread_processors",
+      backends: BackendSet::LLVM,
+      signature: processors_ty,
     },
     ExternalDescriptor {
       name: "__thread_stop_requested",

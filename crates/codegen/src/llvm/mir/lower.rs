@@ -4550,9 +4550,16 @@ impl Lowerer<'_, '_> {
           return self.make_errors_channel(b, body);
         }
         // `thread`'s: a function run on a thread, and whether its task's been cancelled.
-        ("__thread_run", [work]) if is_external => {
+        (run @ ("__thread_run" | "__thread_run_apart"), [work]) if is_external => {
+          let apart = run == "__thread_run_apart";
           let work = self.expr(b, work, scope)?;
-          return self.start_thread(b, work);
+          return self.start_thread(b, work, apart);
+        }
+        ("__thread_processors", []) if is_external => {
+          return Ok(b.emit(
+            Kind::Number,
+            Op::Thread(super::ThreadOp::Processors, vec![]),
+          ));
         }
         ("__thread_stop_requested", [id]) if is_external => {
           let id = self.expect_kind(b, id, scope, Kind::Number)?;

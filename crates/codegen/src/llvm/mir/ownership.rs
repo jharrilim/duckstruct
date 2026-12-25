@@ -434,7 +434,7 @@ fn roles(op: &Op, borrowed: &Borrowed) -> (Vec<Var>, Vec<Var>) {
     // The same channel, as another kind.
     Op::Channel(ChannelOp::As, args) => (args.clone(), Vec::new()),
     // What a thread's function captured goes to the thread.
-    Op::Thread(ThreadOp::Start(_), args) => (args.clone(), Vec::new()),
+    Op::Thread(ThreadOp::Start(..), args) => (args.clone(), Vec::new()),
     // What it returned goes in its task, or is dropped.
     Op::Thread(ThreadOp::Done, args) => (args[1..].to_vec(), args[..1].to_vec()),
     Op::StoreGlobal(_, v)

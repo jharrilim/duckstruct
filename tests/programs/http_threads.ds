@@ -1,0 +1,91 @@
+// skip-js: `net`, `http` and `thread` need a native build
+// memory-varies: which thread frees what depends on their timing
+// A server that answers on several threads (docs/design/http-threads.md).
+use http::{ Client, Request, Response, Server, Timeouts, text }
+use net::{ connect, listen, Connection }
+use thread::{ processors, shared, thread, Shared }
+use task::{ cancel, channel }
+use time::{ monotonic, sleep }
+
+f get(at: string, path: string): Task<string> = match (Client {}).get("http://" + at + path).await {
+  Result::Ok { value } => "${value.status} " + value.body.to_text_lossy(),
+  Result::Err { error } => "error " + error.message(),
+}
+f fib(n: i32): i32 = if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+
+let hits: Shared<i32> = shared(0)
+// How many have come to `/meet` for each round.
+let there: Shared<Map<string, i32>> = shared([:])
+
+// Computes, without waiting, until `count` requests of the same round do: they can only meet if each is on
+// a thread of its own. Gives up in time.
+f meet(round: string, count: i32): string = {
+  there.change(f(m) = (m.set(round, m.get_or(round, 0) + 1), 0))
+  let end = monotonic() + 2000
+  while there.get().get_or(round, 0) < count && monotonic() < end { 0 }
+  if there.get().get_or(round, 0) >= count { "met" } else { "alone" }
+}
+
+let site = Server {}
+  .after(f(req: Request, res: Response) = res.with_header("x-by", "threads"))
+  .timeouts(Timeouts { handler: 5000 })
+  .get("/hit", f(req: Request) = text(200, "hit ${hits.change(f(n) = (n + 1, n + 1))}"))
+  .get("/meet/:round", f(req: Request) = text(200, meet(req.param("round"), 3)))
+  .get("/thread", f(req: Request) = text(200, "fib ${thread(f(stop) = fib(20)).await}"))
+  .get("/wait", f(req: Request) = { sleep(30).await; text(200, "waited") })
+  .get("/fail", f(req: Request) = { connect("127.0.0.1:1").await?; text(200, "") })
+
+// Asks on a connection it has already.
+f ask(conn: Connection, path: string): Task<Result<string, Error>> = {
+  conn.write_text("GET ${path} HTTP/1.1\r\nhost: here\r\n\r\n").await?
+  let size = while true |0| |size| {
+    let line = match conn.read_line().await? { Option::Some { value } => value, Option::None => "" }
+    if line == "" { break size }
+    if line.starts_with("content-length: ") {
+      match line.slice(16).to_number() { Option::Some { value } => value as i32, Option::None => 0 }
+    } else { size }
+  }
+  conn.read_exact(size).await?.to_text_lossy()
+}
+
+f main() = {
+  print(processors() >= 1)
+  let listener = listen("127.0.0.1:0").await?
+  let at = listener.address()
+  let serving = site.threads(3).listen_on(listener)
+  print(get(at, "/hit").await)
+  print(get(at, "/hit").await)
+  print(get(at, "/thread").await)
+  print(get(at, "/none").await)
+
+  // Each connection goes to the thread with fewest, so three have one each.
+  let conns = [connect(at).await?, connect(at).await?, connect(at).await?]
+  for conn in conns { ask(conn, "/hit").await? }
+  let asked = for conn in conns |[]| |all| all.push(ask(conn, "/meet/one"))
+  for a in asked { print(a.await?) }
+  // Many at once.
+  let waits = for i in 0..40 |[]| |all| all.push(get(at, "/wait"))
+  print(for w in waits |0| |n| if w.await == "200 waited" { n + 1 } else { n })
+
+  // It takes no more, and those it has go on.
+  listener.close()
+  print(match serving.await { Result::Ok { value } => "ended", Result::Err { error } => error.message() })
+  print(ask(conns[1], "/hit").await?)
+  for conn in conns { conn.close() }
+
+  // Without a number, a thread for each processor. Cancelled with the thread it's on.
+  let ready: Channel<string> = channel()
+  let web = thread(f(stop): Task<Result<number, Error>> = {
+    let mine = listen("127.0.0.1:0").await?
+    ready.send(mine.address())
+    site.threads().listen_on(mine).await?
+  })
+  let web_at = match ready.recv().await { Option::Some { value } => value, Option::None => "" }
+  let left = connect(web_at).await?
+  print(ask(left, "/hit").await?)
+  print(cancel(web).await)
+  print(match connect(web_at).await { Result::Ok { value } => "still there", Result::Err { error } => "gone" })
+  print(match left.read().await { Result::Ok { value } => match value { Option::Some { value } => "more", Option::None => "closed" }, Result::Err { error } => "closed" })
+  0
+}
+match main().await { Result::Ok { value } => print("end"), Result::Err { error } => print(error.message()) }

@@ -51,6 +51,7 @@ mod servers;
 mod tls;
 mod websocket;
 
+#[derive(Clone)]
 struct Program {
   name: String,
   /// The modules beside `main.ds`, for a directory: each path (relative to it) and source.
@@ -984,9 +985,23 @@ fn threads_refuse_what_the_tasks_share() {
       "can't use signals (in ",
     ),
     // Each thread opens its own.
+    // What it gives is typed.
     (
-      "use net::{ listen }\nf go(): Task<Result<string, Error>> = {\n  let l = listen(\"127.0.0.1:0\").await?\n  thread(f(stop) = l.address()).await\n}\nlet _ = go().await",
-      "can't capture `l`, which has a listener",
+      "let t: Task<i32> = thread(f(stop) = \"x\")\nprint(t.await)",
+      "expected `Task<i32>`, found `Task<string>`",
+    ),
+    // (A listener can be used by threads that are started where it is, but not leave it.)
+    (
+      "use net::{ listen }\nlet _ = thread(f(stop) = listen(\"127.0.0.1:0\").await).await",
+      "can't return a listener",
+    ),
+    (
+      "use task::{ channel }\nuse net::{ Listener, listen }\nlet l = listen(\"127.0.0.1:0\").await?\nlet c: Channel<Listener> = channel()\nc.send(l)\nprint(thread(f(stop) = c.length()).await)",
+      "can't use `c`, which has a listener",
+    ),
+    (
+      "use http::{ Request, Server, text }\nuse sqlite::{ open }\nf main() = with let db = open(\":memory:\")? {\n  let site = Server {}.get(\"/\", f(req: Request) = { db.exec(\"\")?; text(200, \"\") })\n  site.threads(2).listen(\"127.0.0.1:0\").await?\n}\nlet _ = main().await",
+      "the threads of a server (`threads`) share what its handlers capture, which has a database",
     ),
     (
       "use net::{ connect }\nlet _ = thread(f(stop) = connect(\"127.0.0.1:1\").await).await",
@@ -1878,6 +1893,39 @@ fn threads_race_nothing() {
     // (How much memory it takes is the sanitizer's doing here.)
     if program.source.contains("VmRSS") {
       return Ok(program.expected.clone());
+    }
+    Ok(output)
+  });
+}
+
+/// The programs with HTTP servers give the same with those on several threads (`Server.threads`), and
+/// ThreadSanitizer finds nothing.
+#[cfg(feature = "llvm")]
+#[test]
+fn servers_do_the_same_on_threads() {
+  let clang = Command::new("clang-22").arg("--version").output();
+  let watched = clang.is_ok_and(|o| o.status.success());
+  check_all("llvm", |program, dir| {
+    // (`http_handler_timeout`'s handler waits for a task of the main thread's, so it can't be on another.)
+    let serves = program.source.contains(".listen_on(") && program.name != "http_handler_timeout";
+    if !serves || program.source.contains("use thread") {
+      return Ok(program.expected.clone());
+    }
+    let source = (program.source).replace(".listen_on(", ".threads(2).listen_on(");
+    let program = Program {
+      source,
+      ..program.clone()
+    };
+    let exe = build_llvm(
+      Compiler::new().with_thread_sanitizer(watched),
+      &program,
+      dir,
+    )?;
+    let started = std::time::Instant::now();
+    let output = run(&program, Command::new(exe).current_dir(dir), true)?;
+    // It doesn't wait for a connection that it has kept to itself (`let_threads_end`): that's 30 s.
+    if started.elapsed().as_secs() >= 20 {
+      return Err(format!("it took {:?} to end", started.elapsed()));
     }
     Ok(output)
   });

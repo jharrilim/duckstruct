@@ -1,6 +1,6 @@
 # HTTP on several threads
 
-Status: steps 1 to 3 built. Step 4 of [sharing.md](sharing.md).
+Status: steps 1 to 4 built. Step 4 of [sharing.md](sharing.md).
 
 ## Goal
 
@@ -150,6 +150,35 @@ for i in 0..4 { thread(f(stop) = with let db = open(path)? { api(db).listen_on(l
 
 So a `Listener` can be shared, the one thing with a socket that can.
 
+**As built**, all but the sockets is written in `http.ds`. Each thread has a channel of connections, and a `Shared` holds how many each
+has. Under that:
+
+- **Handing over a connection** takes its slot out of one loop's table and puts it in another's, with its TLS and all that has arrived
+  (`send_connection`, `receive_connection` in `net.c`). What goes on the channel is a number. One that nobody takes is closed with the
+  thread that sent it.
+- **A listener has one handle on every thread.** The first time a thread uses it, it opens the same socket for itself, so each loop polls it
+  as its own. Closing it on any thread closes it on all.
+- **It can be captured, but not returned or sent.** The thread that made it is then sure to outlive those that use it, as a thread
+  finishes what it started before it's done. So when it's done the listener can be closed, which a cancelled server needs.
+- **A server's threads are apart from the pool** (`__thread_apart`), and used again by the next server.
+- **A listener's certificate is counted** by those that use it. It was freed with the listener, though connections that were
+  open still used it: with one thread too.
+- **A kept connection to the program itself** is closed once a loop waits for nothing but threads. The client and the server at its
+  two ends can be on different threads, and the program would run for 30 s more, until the client gave it up. (On one thread it was never
+  kept.)
+
+Requests a second for a server that only says `hello`, on 4 processors, which what asks is on too:
+
+| | 8 connections | 32 |
+|---|--:|--:|
+| Without `threads` | 55,000 | 59,000 |
+| `threads(1)` | 54,000 | 60,000 |
+| `threads(2)` | 118,000 | 136,000 |
+| `threads(4)` | 168,000 to 287,000 | 143,000 to 193,000 |
+| Rust (axum), 4 threads | 110,000 to 125,000 | 151,000 to 158,000 |
+
+With a handler that computes for some 100 µs, it's 10,000 without, and 40,000 with `threads(4)`.
+
 ### 3. `Shared`: one value that threads read together and change in turn
 
 ```duckstruct nocheck
@@ -237,7 +266,9 @@ nothing. A search by itself should be quicker too, as it's no longer handed over
 
 - ThreadSanitizer over every program with threads, as now, with new ones: servers on several threads, tasks and `within` on a
   thread, channels between loops, `Shared` with many reading and changing.
-- Every HTTP test program again with its server on threads.
+- Every HTTP test program again with its server on threads (`servers_do_the_same_on_threads`), under ThreadSanitizer too.
+- `http_threads.ds`: three requests that compute until all three have come, which they only do on three threads. `thread_listeners.ds`: a
+  server and a database for each thread, on one listener.
 - Break it on purpose: `Shared` without its lock, a list of ready tasks that two threads use, a channel that wakes the wrong loop.
 - Programs without `threads` compile to the same machine code as before.
 - The `hello` server and the example's, on 1, 2 and 4 threads.
@@ -252,5 +283,5 @@ Each is of use by itself:
    1. The runtimes keep what's a loop's for each thread, with an inbox. Nothing to see from outside. Built.
    2. A thread's function that waits is a coroutine, and its thread runs its loop. What can't leave a loop is refused, from the same
       moment. Built.
-4. **`Server.threads`** (decision 2), on top of it.
+4. **`Server.threads`** (decision 2), on top of it. Built.
 5. **The example uses both**, and is measured against Rust again.

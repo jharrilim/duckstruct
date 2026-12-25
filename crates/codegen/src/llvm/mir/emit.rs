@@ -222,7 +222,7 @@ pub(crate) fn build_module<'ctx>(
       matches!(
         i.op,
         Op::Net(super::NetOp::Spawn | super::NetOp::Stdin, _)
-          | Op::Thread(super::ThreadOp::Start(_), _)
+          | Op::Thread(super::ThreadOp::Start(..), _)
       )
     });
   let net_task = net_task.or_else(|| starts_alone.then(|| outcome_task(generator)));
@@ -925,7 +925,12 @@ impl<'ctx> Emitter<'_, 'ctx> {
       _ => Err("LLVM backend: a thread runtime call gave no value".to_string()),
     };
     Ok(match op {
-      ThreadOp::Start(entry) => {
+      ThreadOp::Processors => {
+        let count = libc(crate::llvm::threads::PROCESSORS, i64_t.fn_type(&[], false));
+        let n = returned(e(builder.build_call(count, &[], "processors"))?)?;
+        Some(e(builder.build_signed_int_to_float(n.into_int_value(), f64_t, "processors"))?.into())
+      }
+      ThreadOp::Start(entry, apart) => {
         let task_kind = dest_kind()?;
         let net = crate::llvm::net::Net {
           generator: self.generator,
@@ -957,7 +962,13 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let start = libc(
           crate::llvm::threads::START,
           context.void_type().fn_type(
-            &[ptr_t.into(), ptr_t.into(), ptr_t.into(), ptr_t.into()],
+            &[
+              ptr_t.into(),
+              ptr_t.into(),
+              ptr_t.into(),
+              ptr_t.into(),
+              i64_t.into(),
+            ],
             false,
           ),
         );
@@ -968,6 +979,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             entry.as_global_value().as_pointer_value().into(),
             finish.as_global_value().as_pointer_value().into(),
             boxed.into(),
+            i64_t.const_int(*apart as u64, false).into(),
           ],
           "",
         ))?;

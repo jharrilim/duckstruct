@@ -4,6 +4,8 @@
  * - A pool of threads, started as they're needed: one for each CPU and at least 4, not counting those
  *   whose function is waiting for something. Jobs wait in a list for one to be free, in the order they
  *   were started.
+ * - A job that never ends, as a server's thread, isn't the pool's, where it would take a place for good. It's
+ *   started `apart`, on a thread of its own, which is kept for another such job when it's done.
  * - A job is a function of the program's (`entry`), given what the thread's function
  *   captured, and the task to put what it returns in. The
  *   entry does that itself, on its thread, unless the job has been asked to stop by then:
@@ -25,6 +27,8 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
+/* `processors.c`'s. */
+int64_t ds_thread_processors(void);
 void ds_net_hold(void);
 void ds_net_release(void);
 void ds_loop_post(void *sent);
@@ -62,6 +66,7 @@ typedef struct job {
   double id;
   atomic_int stop;
   int stored;
+  int apart;
   void *at; /* the loop of the thread that runs it, while one does */
 } job;
 
@@ -88,6 +93,10 @@ static _Atomic int64_t queued;
 static _Atomic int64_t asleep;
 static int64_t waiting = 256;
 static double next_id;
+/* Jobs started apart that no thread has taken yet, and threads for those with none. */
+static pthread_cond_t apart_work = PTHREAD_COND_INITIALIZER;
+static job *apart_head;
+static int64_t apart_queued, apart_idle;
 
 /* The job this thread is running. */
 static _Thread_local job *current;
@@ -164,6 +173,79 @@ static void halted(letter *l) {
 /* Whether there's a place for another thread to run a job. With the lock. */
 static int place(void) { return threads - idle - asleep < most; }
 
+static void wake_or_grow(void);
+
+/* In the pool's list. With the lock. */
+static void enqueue(job *j) {
+  j->next = NULL;
+  if (work_tail) work_tail->next = j;
+  else work_head = j;
+  work_tail = j;
+  queued++;
+  wake_or_grow();
+}
+
+/* Runs `j`, whose thread's loop is `here`. With the lock, but not while it runs. */
+static void run(job *j, void *here) {
+  j->at = here;
+  pthread_mutex_unlock(&mutex);
+  current = j;
+  if (ds_task_root) ds_task_root();
+  j->entry((int64_t)(intptr_t)j->work, j->id, (int64_t)(intptr_t)j);
+  if (ds_task_root_over) ds_task_root_over();
+  ds_loop_over();
+  if (ds_sqlite_over) ds_sqlite_over();
+  current = NULL;
+  ds_pool_give();
+  pthread_mutex_lock(&mutex);
+  j->at = NULL;
+  if (j->previous_live) j->previous_live->next_live = j->next_live;
+  else live = j->next_live;
+  if (j->next_live) j->next_live->previous_live = j->previous_live;
+}
+
+/* A thread for jobs started apart. */
+static void *worker_apart(void *unused) {
+  (void)unused;
+  void *here = ds_loop_here();
+  pthread_mutex_lock(&mutex);
+  for (;;) {
+    while (!apart_head) pthread_cond_wait(&apart_work, &mutex);
+    job *j = apart_head;
+    apart_head = j->next;
+    apart_queued--;
+    apart_idle--;
+    if (!here) {
+      /* No more files can be open: the pool will have to do it. */
+      j->apart = 0;
+      enqueue(j);
+      break;
+    }
+    run(j, here);
+    apart_idle++;
+    pthread_mutex_unlock(&mutex);
+    ds_loop_post(j);
+    pthread_mutex_lock(&mutex);
+  }
+  pthread_mutex_unlock(&mutex);
+  return NULL;
+}
+
+/* A thread apart for `j`: 0 if there can't be one. With the lock. */
+static int start_apart(job *j) {
+  if (apart_queued >= apart_idle) {
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, worker_apart, NULL) != 0) return 0;
+    pthread_detach(thread);
+    apart_idle++;
+  }
+  j->next = apart_head;
+  apart_head = j;
+  apart_queued++;
+  pthread_cond_signal(&apart_work);
+  return 1;
+}
+
 static void *worker(void *unused) {
   (void)unused;
   void *here = ds_loop_here();
@@ -185,21 +267,7 @@ static void *worker(void *unused) {
     work_head = j->next;
     if (!work_head) work_tail = NULL;
     queued--;
-    j->at = here;
-    pthread_mutex_unlock(&mutex);
-    current = j;
-    if (ds_task_root) ds_task_root();
-    j->entry((int64_t)(intptr_t)j->work, j->id, (int64_t)(intptr_t)j);
-    if (ds_task_root_over) ds_task_root_over();
-    ds_loop_over();
-    if (ds_sqlite_over) ds_sqlite_over();
-    current = NULL;
-    ds_pool_give();
-    pthread_mutex_lock(&mutex);
-    j->at = NULL;
-    if (j->previous_live) j->previous_live->next_live = j->next_live;
-    else live = j->next_live;
-    if (j->next_live) j->next_live->previous_live = j->previous_live;
+    run(j, here);
     idle++;
     pthread_mutex_unlock(&mutex);
     ds_loop_post(j);
@@ -209,7 +277,7 @@ static void *worker(void *unused) {
 }
 
 static void setup(void) {
-  long cpus = sysconf(_SC_NPROCESSORS_ONLN);
+  int64_t cpus = ds_thread_processors();
   most = cpus > 4 ? cpus : 4;
   struct rlimit files;
   if (getrlimit(RLIMIT_NOFILE, &files) == 0 && files.rlim_cur / 4 < (rlim_t)waiting)
@@ -240,6 +308,7 @@ static void wake_or_grow(void) {
  * its place, or goes on. (Either this sees a job that's just been put in the list, or whoever put it there
  * sees this.) */
 void ds_thread_waits(int waits) {
+  if (current->apart) return;
   if (!waits) {
     asleep--;
     return;
@@ -263,8 +332,9 @@ static void over(letter *l) {
 }
 
 /* `thread::thread`: runs `entry(work, id, job)` on a thread, then `finish(task, stored)` here.
- * `task` is the runtime's reference, which `finish` gives up. */
-void ds_thread_start(void *task, entry_fn entry, finish_fn finish, void *work_given) {
+ * `task` is the runtime's reference, which `finish` gives up. `apart` has it on a thread that isn't
+ * the pool's. */
+void ds_thread_start(void *task, entry_fn entry, finish_fn finish, void *work_given, int64_t apart) {
   ds_net_hold();
   static pthread_once_t once = PTHREAD_ONCE_INIT;
   pthread_once(&once, setup);
@@ -273,6 +343,7 @@ void ds_thread_start(void *task, entry_fn entry, finish_fn finish, void *work_gi
   j->entry = entry;
   j->finish = finish;
   j->work = work_given;
+  j->apart = apart != 0;
   j->next_here = jobs;
   if (jobs) jobs->previous_here = j;
   jobs = j;
@@ -282,11 +353,10 @@ void ds_thread_start(void *task, entry_fn entry, finish_fn finish, void *work_gi
   j->next_live = live;
   if (live) live->previous_live = j;
   live = j;
-  if (work_tail) work_tail->next = j;
-  else work_head = j;
-  work_tail = j;
-  queued++;
-  wake_or_grow();
+  if (!j->apart || !start_apart(j)) {
+    j->apart = 0;
+    enqueue(j);
+  }
   pthread_mutex_unlock(&mutex);
 }
 

@@ -1,7 +1,7 @@
 /* TLS for the `net` module's connections, over Mbed TLS (see docs/design/https.md): those it
  * makes, and those a listener with a certificate accepts. Linked, with it, into a program
  * that can make or take a TLS connection, along with `net.c`, which calls
- * the functions here, all on the program's main thread, and does the waiting: none of them
+ * the functions here, for each connection on one thread at a time, and does the waiting: none of them
  * waits. The socket is `net.c`'s, and non-blocking.
  *
  * Those that can't finish say what to wait for (`TLS_WANT_READ`, `TLS_WANT_WRITE`), and are
@@ -13,6 +13,7 @@
 
 #include <errno.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +31,9 @@
 enum { TLS_WANT_READ = -1, TLS_WANT_WRITE = -2, TLS_END = -3, TLS_FAILED = -4 };
 const char *ds_net_errno_name(int err);
 
+void *ds_tls_server_share(void *server);
+void ds_tls_server_free(void *server);
+
 /* What the functions Mbed TLS calls give for a socket that failed: no number of its own. */
 #define SOCKET_FAILED (-1)
 
@@ -37,6 +41,7 @@ typedef struct {
   mbedtls_ssl_context ssl;
   int fd;
   int err; /* the socket's errno, once it has failed */
+  struct server *server; /* the listener's side of it, for one that's accepted */
 } tls;
 
 static mbedtls_ssl_config config;
@@ -168,6 +173,7 @@ void ds_tls_free(void *of) {
   tls *t = of;
   if (!t) return;
   mbedtls_ssl_free(&t->ssl);
+  ds_tls_server_free(t->server);
   free(t);
 }
 
@@ -194,8 +200,10 @@ void *ds_tls_new(int fd, const char *name, const char **code) {
   return t;
 }
 
-/* What a listener's connections are set up with: its certificate chain, and their key. */
-typedef struct {
+/* What a listener's connections are set up with: its certificate chain, and their key. It's there until
+ * the listener and all of those are gone, whichever threads they're on. */
+typedef struct server {
+  atomic_long users;
   mbedtls_ssl_config config;
   mbedtls_x509_crt chain;
   mbedtls_pk_context key;
@@ -203,11 +211,17 @@ typedef struct {
 
 void ds_tls_server_free(void *of) {
   server *s = of;
-  if (!s) return;
+  if (!s || atomic_fetch_sub(&s->users, 1) > 1) return;
   mbedtls_ssl_config_free(&s->config);
   mbedtls_x509_crt_free(&s->chain);
   mbedtls_pk_free(&s->key);
   free(s);
+}
+
+/* It, for one more to use: a connection, or the same listener on another thread. */
+void *ds_tls_server_share(void *of) {
+  if (of) atomic_fetch_add(&((server *)of)->users, 1);
+  return of;
 }
 
 /* What's wrong with a private key `key`, from what parsing it gave. Mbed TLS reads no
@@ -239,6 +253,7 @@ void *ds_tls_server(const char *cert, size_t cert_len, const char *key, size_t k
     *code = "ENOMEM";
     return NULL;
   }
+  atomic_init(&s->users, 1);
   mbedtls_ssl_config_init(&s->config);
   mbedtls_x509_crt_init(&s->chain);
   mbedtls_pk_init(&s->key);
@@ -271,6 +286,7 @@ void *ds_tls_accept(int fd, void *of, const char **code) {
     return NULL;
   }
   t->fd = fd;
+  t->server = ds_tls_server_share(s);
   mbedtls_ssl_init(&t->ssl);
   int err = mbedtls_ssl_setup(&t->ssl, &s->config);
   if (err) {
