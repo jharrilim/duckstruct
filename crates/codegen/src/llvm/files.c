@@ -4,9 +4,8 @@
  *
  * - Each call is a job for a helper thread of its own, as the system's calls on files block
  *   and can't be waited for with `poll()`. A job is given its task, which `net.c` was told
- *   of (`ds_net_hold`), and the thread does the work, puts the job on the done list, and
- *   writes a byte to a pipe that `ds_net_wait` watches. Then `ds_files_done` hands each
- *   result to `net.c` (`ds_net_end_with_data`), on the main thread.
+ *   of (`ds_net_hold`), and the thread does the work (`ds_loop_help`). Then `finish` hands
+ *   the result to `net.c` (`ds_net_end_with_data`), on the thread that asked.
  * - A job's task can be given up on (`ds_files_drop`, for `within`): it fails then, and the
  *   job, which can't be stopped, is forgotten when it's done.
  * - What a job gives is `net.c`'s: whether it worked, a number, bytes, and, if it didn't, the
@@ -14,8 +13,8 @@
  *
  * - An open file (`open`, docs/design/open-files.md) is a handle: a number the program holds,
  *   for a `handle` that only the helper thread uses, so what's done with one happens in the
- *   order the program asked for it. Only the main thread knows the numbers (`handles`): it
- *   gives one when an `OPEN` is done, and forgets it when the program closes it, so a closed
+ *   order the program asked for it. The helper thread knows no numbers (`handles`): a file is
+ *   given one when its `OPEN` is done, which is forgotten when the program closes it, so a closed
  *   one fails at once (`ECLOSED`), and the helper thread closes it after what came before.
  *
  * Strings and bytes from the program are counted blocks, as in `net.c`: they're copied. */
@@ -42,6 +41,22 @@
 void ds_net_hold(void);
 void ds_net_end_with_data(void *task, int ok, double n, const char *data, int64_t len,
                           const char *text);
+
+/* `net.c`'s: what goes to a loop's inbox, and is given to a helper thread. */
+typedef struct letter {
+  struct letter *next;
+  void (*run)(struct letter *), (*open)(struct letter *);
+  void *to;
+  int64_t awaited;
+} letter;
+void ds_loop_help(int64_t which, void *given, void (*run)(letter *), void (*open)(letter *));
+enum { FILES = 1 };
+
+#ifdef DS_THREADS
+#define PER_LOOP _Thread_local
+#else
+#define PER_LOOP
+#endif
 
 /* What a job does: `__fs`'s first argument in the module's code. */
 enum {
@@ -93,7 +108,8 @@ typedef struct handle {
 } handle;
 
 typedef struct job {
-  struct job *next;
+  letter letter;
+  struct job *next, *previous; /* in `jobs` */
   void *task; /* NULL once it's been given up on */
   int what;
   char *path, *arg, *data;
@@ -108,15 +124,8 @@ typedef struct job {
   const char *code;
 } job;
 
-static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t work = PTHREAD_COND_INITIALIZER;
-static job *work_head, *work_tail, *done_head;
-/* Jobs handed over and not yet done, which the main thread alone counts; and the one the
- * helper is doing, under `mutex`. */
-static int64_t outstanding;
-static job *running;
-static int started;
-static int done_pipe[2] = {-1, -1};
+/* Those this loop has asked for that aren't done. */
+static PER_LOOP job *jobs;
 
 static void *must(void *p) {
   if (!p) {
@@ -648,7 +657,9 @@ static void handle_job(job *j) {
   }
 }
 
-static void run(job *j) {
+/* On the helper thread. */
+static void run(letter *l) {
+  job *j = (job *)l;
   j->ok = 0;
   j->code = "";
   switch (j->what) {
@@ -684,55 +695,13 @@ static void run(job *j) {
   }
 }
 
-static void *worker(void *unused) {
-  (void)unused;
-  for (;;) {
-    pthread_mutex_lock(&mutex);
-    while (!work_head) pthread_cond_wait(&work, &mutex);
-    job *j = work_head;
-    work_head = j->next;
-    if (!work_head) work_tail = NULL;
-    running = j;
-    pthread_mutex_unlock(&mutex);
-    run(j);
-    pthread_mutex_lock(&mutex);
-    running = NULL;
-    j->next = done_head;
-    done_head = j;
-    pthread_mutex_unlock(&mutex);
-    char byte = 0;
-    while (write(done_pipe[1], &byte, 1) < 0 && errno == EINTR) {
-    }
-  }
-  return NULL;
-}
-
-static void start(void) {
-  if (started) return;
-  if (pipe(done_pipe) < 0) {
-    perror("duckstruct: the file runtime couldn't make a pipe");
-    abort();
-  }
-  for (int i = 0; i < 2; i++) fcntl(done_pipe[i], F_SETFD, FD_CLOEXEC);
-  fcntl(done_pipe[0], F_SETFL, fcntl(done_pipe[0], F_GETFL, 0) | O_NONBLOCK);
-  pthread_t thread;
-  if (pthread_create(&thread, NULL, worker, NULL) != 0) {
-    fputs("duckstruct: the file runtime couldn't start its thread\n", stderr);
-    abort();
-  }
-  pthread_detach(thread);
-  started = 1;
-}
+static void finish(letter *l);
 
 static void enqueue(job *j) {
-  start();
-  outstanding++;
-  pthread_mutex_lock(&mutex);
-  if (work_tail) work_tail->next = j;
-  else work_head = j;
-  work_tail = j;
-  pthread_cond_signal(&work);
-  pthread_mutex_unlock(&mutex);
+  j->next = jobs;
+  if (jobs) jobs->previous = j;
+  jobs = j;
+  ds_loop_help(FILES, j, run, finish);
 }
 
 /* `__fs(what, path, arg, data)`: hands the job to the helper thread. */
@@ -747,11 +716,14 @@ void ds_net_fs(void *task, double what, const void *path, const void *arg, const
   enqueue(j);
 }
 
-/* The open files, by the numbers the program holds (from 1), the main thread's alone: NULL
- * once closed. Numbers aren't given twice, so one kept after `close` stays closed. */
+/* The open files, by the numbers the program holds (from 1): NULL once closed. Numbers aren't
+ * given twice, so one kept after `close` stays closed. */
+static pthread_mutex_t handles_mutex = PTHREAD_MUTEX_INITIALIZER;
 static handle **handles;
 static int64_t handle_count, handle_room;
 
+/* The file with number `id`, or NULL. With the lock, until a job that uses it is handed over: a job
+ * that closes it is then after that one. */
 static handle *handle_of(double id) {
   int64_t i = (int64_t)id;
   return i >= 1 && i <= handle_count && (double)i == id ? handles[i - 1] : NULL;
@@ -761,8 +733,10 @@ static handle *handle_of(double id) {
  * before. One that's closed fails at once. */
 void ds_net_fh(void *task, double what, double id, double a, double b, const void *data) {
   ds_net_hold();
+  pthread_mutex_lock(&handles_mutex);
   handle *h = handle_of(id);
   if (!h) {
+    pthread_mutex_unlock(&handles_mutex);
     ds_net_end_with_data(task, 0, 0, NULL, 0, "ECLOSED");
     return;
   }
@@ -774,14 +748,17 @@ void ds_net_fh(void *task, double what, double id, double a, double b, const voi
   j->b = b;
   j->data = copy_block(data, &j->data_len);
   enqueue(j);
+  pthread_mutex_unlock(&handles_mutex);
 }
 
 /* `__fh_close(file)`: 1, and it's closed once what was asked before is done; or 0 if it was
  * closed already. Nobody waits for it: the program can end first, and the system closes it. */
 double ds_net_fh_close(double id) {
+  pthread_mutex_lock(&handles_mutex);
   handle *h = handle_of(id);
+  if (h) handles[(int64_t)id - 1] = NULL;
+  pthread_mutex_unlock(&handles_mutex);
   if (!h) return 0;
-  handles[(int64_t)id - 1] = NULL;
   job *j = must(calloc(1, sizeof *j));
   j->what = H_CLOSE;
   j->h = h;
@@ -791,17 +768,15 @@ double ds_net_fh_close(double id) {
 
 /* An `OPEN` is done: its file gets a number. */
 static void opened(job *j) {
+  pthread_mutex_lock(&handles_mutex);
   if (handle_count == handle_room) {
     handle_room = handle_room ? handle_room * 2 : 16;
     handles = must(realloc(handles, (size_t)handle_room * sizeof *handles));
   }
   handles[handle_count++] = j->h;
   j->n = (double)handle_count;
+  pthread_mutex_unlock(&handles_mutex);
 }
-
-/* For `ds_net_wait`: what to watch to hear of a job's end, or -1 for nothing; and what to do
- * when it can be read. */
-int ds_files_fd(void) { return outstanding > 0 ? done_pipe[0] : -1; }
 
 static void free_job(job *j) {
   free(j->path);
@@ -811,48 +786,36 @@ static void free_job(job *j) {
   free(j);
 }
 
-void ds_files_done(void) {
-  char drained[64];
-  while (read(done_pipe[0], drained, sizeof drained) > 0) {
-  }
-  pthread_mutex_lock(&mutex);
-  job *j = done_head;
-  done_head = NULL;
-  pthread_mutex_unlock(&mutex);
-  while (j) {
-    job *next = j->next;
-    outstanding--;
-    if ((j->what == OPEN || j->what == TEMP_FILE || j->what == ADOPT) && j->ok) {
-      /* Given up on: nobody has its number to close it, or the temporary file's to remove it. */
-      if (j->task) opened(j);
-      else {
-        close(j->h->fd);
-        free(j->h);
-        if (j->what == TEMP_FILE) unlink(j->path);
-      }
+/* The job is done, back on the loop that asked for it. */
+static void finish(letter *l) {
+  job *j = (job *)l;
+  if (j->previous) j->previous->next = j->next;
+  else jobs = j->next;
+  if (j->next) j->next->previous = j->previous;
+  if ((j->what == OPEN || j->what == TEMP_FILE || j->what == ADOPT) && j->ok) {
+    /* Given up on: nobody has its number to close it, or the temporary file's to remove it. */
+    if (j->task) opened(j);
+    else {
+      close(j->h->fd);
+      free(j->h);
+      if (j->what == TEMP_FILE) unlink(j->path);
     }
-    if (j->what == TEMP_FOLDER && j->ok && !j->task) rmdir(j->path);
-    if (j->task) {
-      const char *text = j->ok ? "" : j->code;
-      ds_net_end_with_data(j->task, j->ok, j->n, j->out, j->out_len, text);
-    }
-    free_job(j);
-    j = next;
   }
+  if (j->what == TEMP_FOLDER && j->ok && !j->task) rmdir(j->path);
+  if (j->task) {
+    const char *text = j->ok ? "" : j->code;
+    ds_net_end_with_data(j->task, j->ok, j->n, j->out, j->out_len, text);
+  }
+  free_job(j);
 }
 
 #ifdef DS_CANCEL
 /* Gives up on `task`, if a job has it. It fails, which nobody sees. */
 void ds_files_drop(void *task) {
-  pthread_mutex_lock(&mutex);
-  job *found = NULL;
-  for (job *j = work_head; j && !found; j = j->next)
-    if (j->task == task) found = j;
-  if (!found && running && running->task == task) found = running;
-  for (job *j = done_head; j && !found; j = j->next)
-    if (j->task == task) found = j;
-  if (found) found->task = NULL;
-  pthread_mutex_unlock(&mutex);
-  if (found) ds_net_end_with_data(task, 0, 0, NULL, 0, "");
+  job *j = jobs;
+  while (j && j->task != task) j = j->next;
+  if (!j) return;
+  j->task = NULL;
+  ds_net_end_with_data(task, 0, 0, NULL, 0, "");
 }
 #endif

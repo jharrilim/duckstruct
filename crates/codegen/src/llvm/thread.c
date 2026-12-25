@@ -1,47 +1,60 @@
 /* Threads, for the `thread` module (see docs/design/threads.md). Linked, with `net.c` and
  * `cancel.c` compiled with `DS_THREADS`, into a program that starts one.
  *
- * - A pool of threads, one for each CPU and at least 4, started as they're needed. (At least
- *   4, as a thread waiting for a channel holds its thread while it waits.) Jobs wait in a list for
- *   one to be free, in the order they were started.
+ * - A pool of threads, started as they're needed: one for each CPU and at least 4, not counting those
+ *   whose function is waiting for something. Jobs wait in a list for one to be free, in the order they
+ *   were started.
  * - A job is a function of the program's (`entry`), given what the thread's function
  *   captured, and the task to put what it returns in. The
  *   entry does that itself, on its thread, unless the job has been asked to stop by then:
- *   it says which (`ds_thread_stored`).
- * - A job that's done is put on a list, and a byte written to a pipe that `net.c`'s wait
- *   watches, as `files.c` and `crypto.c` do. Then, on the main thread, the program's `finish`
- *   for the job's task ends it: with its value, or cancelled.
- * - Cancelling a job's task (`ds_threads_drop`, from `cancel.c`) asks it to stop: the thread's
- *   function sees that with `Stop.requested()`. Nothing can stop it from outside, so the task
- *   ends only once the function has returned. A job that hasn't started skips its function.
- * - `time::sleep` on a job's thread waits on a condition variable that's broadcast when a job
- *   is asked to stop (`ds_thread_sleep`), so cancelling wakes it.
- * - A thread that sends to a channel a task is waiting for pokes the pipe too, so the main
- *   thread ends the task (`channel.c`'s `ds_chan_deliver`).
- * - Everything here but the jobs' running is on the main thread. */
+ *   it says which (`ds_thread_store`).
+ * - The function's own tasks are its thread's: the entry runs that thread's loop (`net.c`) until
+ *   there are none left.
+ * - A job that's done goes to the inbox of the loop that started it (`ds_loop_post`). There the
+ *   program's `finish` for the job's task ends it: with its value, or cancelled.
+ * - Cancelling a job's task (`ds_threads_drop`, from `cancel.c`) asks it to stop: a letter to its
+ *   thread's loop cancels the function's tasks there, as soon as they wait, and
+ *   `Stop.requested()` says so to one that doesn't. Nothing can stop it from outside, so the task
+ *   ends only once the function has returned. A job that hasn't started skips its function. */
 
-#include <errno.h>
-#include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 void ds_net_hold(void);
 void ds_net_release(void);
+void ds_loop_post(void *sent);
 /* `channel.c`'s, in a program that makes a channel. */
-int ds_chan_deliver(void) __attribute__((weak));
-void ds_chan_stir(void) __attribute__((weak));
 void ds_chan_threads(void) __attribute__((weak));
+
+/* `net.c`'s: what goes to a loop's inbox, and is given to a helper thread. */
+typedef struct letter {
+  struct letter *next;
+  void (*run)(struct letter *), (*open)(struct letter *);
+  void *to;
+  int64_t awaited;
+} letter;
+void ds_loop_expect(void *sent, void (*open)(letter *));
+void *ds_loop_here(void);
+void ds_loop_over(void);
+/* `sqlite.c`'s and `cancel.c`'s, in a program that has them. */
+void ds_sqlite_over(void) __attribute__((weak));
+void ds_task_root(void) __attribute__((weak));
+void ds_task_root_cancel(void) __attribute__((weak));
+void ds_task_root_over(void) __attribute__((weak));
 
 typedef double (*entry_fn)(int64_t work, double id, int64_t task);
 typedef void (*finish_fn)(void *task, int64_t stored);
 
 typedef struct job {
-  struct job *next;
+  letter letter;
+  struct job *next;                      /* in the list of those waiting for a thread */
+  struct job *next_here, *previous_here; /* in `jobs` */
+  struct job *next_live, *previous_live; /* in `live` */
   void *task;
   entry_fn entry;
   finish_fn finish;
@@ -49,23 +62,32 @@ typedef struct job {
   double id;
   atomic_int stop;
   int stored;
+  void *at; /* the loop of the thread that runs it, while one does */
 } job;
+
+/* Tells a loop that job `id`, which it was running, is to stop. */
+typedef struct {
+  letter letter;
+  double id;
+} halt;
 
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t work = PTHREAD_COND_INITIALIZER;
-/* Broadcast when a job is asked to stop, for those sleeping (`ds_thread_sleep`). Timed on the
- * monotonic clock, set up with the pool. */
-static pthread_cond_t stopped;
-static job *work_head, *work_tail, *done_head;
-/* Jobs being run, for `ds_threads_drop`: at most one for each thread. */
-static job **running;
-/* Threads started, those waiting for a job, the most there may be, and jobs waiting for one. A
- * thread that's been woken still counts as waiting until it has taken its job, so it's the
+static job *work_head, *work_tail;
+/* Those this thread has started that aren't over. */
+static _Thread_local job *jobs;
+/* All that aren't over, whoever started them. */
+static job *live;
+/* Threads started, those with no job, the most that may run one at once, and jobs waiting for a thread.
+ * A thread that's been started or woken counts as having none until it has taken its job, so it's the
  * jobs waiting that say whether another thread is needed. */
-static int64_t threads, idle, most, queued;
-static int64_t outstanding;
+static int64_t threads, idle, most;
+static _Atomic int64_t queued;
+/* Threads whose function is waiting for something, which don't count as running one, and how many there
+ * may be besides `most`: each has a pipe, and a program can only have so many files open. */
+static _Atomic int64_t asleep;
+static int64_t waiting = 256;
 static double next_id;
-static int done_pipe[2] = {-1, -1};
 
 /* The job this thread is running. */
 static _Thread_local job *current;
@@ -76,12 +98,6 @@ static void *must(void *p) {
     abort();
   }
   return p;
-}
-
-static void poke(void) {
-  char byte = 0;
-  while (write(done_pipe[1], &byte, 1) < 0 && errno == EINTR) {
-  }
 }
 
 /* Free blocks, from one thread to another. The program's pool (`runtime.rs`) keeps what a thread
@@ -138,121 +154,156 @@ static void *more_blocks(int64_t class) {
   return first;
 }
 
-static void *worker(void *slot) {
-  int64_t at = (int64_t)(intptr_t)slot;
+/* The function's thread is to stop: what it's waiting for is given up on. */
+static void halted(letter *l) {
+  halt *h = (halt *)l;
+  if (current && current->id == h->id && ds_task_root_cancel) ds_task_root_cancel();
+  free(h);
+}
+
+/* Whether there's a place for another thread to run a job. With the lock. */
+static int place(void) { return threads - idle - asleep < most; }
+
+static void *worker(void *unused) {
+  (void)unused;
+  void *here = ds_loop_here();
+  pthread_mutex_lock(&mutex);
+  if (!here) {
+    /* No more files can be open. The others do without this one, if there are any. */
+    if (--threads == 0) {
+      perror("duckstruct: a thread couldn't make a pipe");
+      abort();
+    }
+    idle--;
+    pthread_mutex_unlock(&mutex);
+    return NULL;
+  }
   for (;;) {
-    pthread_mutex_lock(&mutex);
-    idle++;
-    while (!work_head) pthread_cond_wait(&work, &mutex);
+    while (!work_head || !place()) pthread_cond_wait(&work, &mutex);
     idle--;
     job *j = work_head;
     work_head = j->next;
     if (!work_head) work_tail = NULL;
     queued--;
-    running[at] = j;
+    j->at = here;
     pthread_mutex_unlock(&mutex);
     current = j;
+    if (ds_task_root) ds_task_root();
     j->entry((int64_t)(intptr_t)j->work, j->id, (int64_t)(intptr_t)j);
+    if (ds_task_root_over) ds_task_root_over();
+    ds_loop_over();
+    if (ds_sqlite_over) ds_sqlite_over();
     current = NULL;
     ds_pool_give();
     pthread_mutex_lock(&mutex);
-    running[at] = NULL;
-    j->next = done_head;
-    done_head = j;
+    j->at = NULL;
+    if (j->previous_live) j->previous_live->next_live = j->next_live;
+    else live = j->next_live;
+    if (j->next_live) j->next_live->previous_live = j->previous_live;
+    idle++;
     pthread_mutex_unlock(&mutex);
-    poke();
+    ds_loop_post(j);
+    pthread_mutex_lock(&mutex);
   }
   return NULL;
 }
 
 static void setup(void) {
-  if (running) return;
   long cpus = sysconf(_SC_NPROCESSORS_ONLN);
   most = cpus > 4 ? cpus : 4;
-  running = must(calloc((size_t)most, sizeof *running));
+  struct rlimit files;
+  if (getrlimit(RLIMIT_NOFILE, &files) == 0 && files.rlim_cur / 4 < (rlim_t)waiting)
+    waiting = (int64_t)(files.rlim_cur / 4);
   ds_pool_ask(more_blocks);
   if (ds_chan_threads) ds_chan_threads();
-  pthread_condattr_t attr;
-  pthread_condattr_init(&attr);
-  pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
-  pthread_cond_init(&stopped, &attr);
-  pthread_condattr_destroy(&attr);
-  if (pipe(done_pipe) < 0) {
-    perror("duckstruct: the thread runtime couldn't make a pipe");
-    abort();
-  }
-  for (int i = 0; i < 2; i++) fcntl(done_pipe[i], F_SETFD, FD_CLOEXEC);
-  fcntl(done_pipe[0], F_SETFL, fcntl(done_pipe[0], F_GETFL, 0) | O_NONBLOCK);
 }
 
-/* Another thread, if there are more jobs waiting than threads to take them and there's room
- * for one. With the lock. */
-static void grow(void) {
-  if (queued <= idle || threads == most) return;
-  pthread_t thread;
-  if (pthread_create(&thread, NULL, worker, (void *)(intptr_t)threads) != 0) {
-    if (threads > 0) return;
-    perror("duckstruct: the thread runtime couldn't start a thread");
-    abort();
+/* A job has come, or a place: a thread for it, if there's both. With the lock. */
+static void wake_or_grow(void) {
+  if (!queued || !place()) return;
+  pthread_cond_signal(&work);
+  /* (Those with no job will take one.) */
+  while (queued > idle && threads - asleep < most && threads < most + waiting) {
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, worker, NULL) != 0) {
+      if (threads > 0) return;
+      perror("duckstruct: the thread runtime couldn't start a thread");
+      abort();
+    }
+    pthread_detach(thread);
+    threads++;
+    idle++;
   }
-  pthread_detach(thread);
-  threads++;
+}
+
+/* `net.c`'s, on a job's thread: its function waits from here on (`waits`), so another thread may have
+ * its place, or goes on. (Either this sees a job that's just been put in the list, or whoever put it there
+ * sees this.) */
+void ds_thread_waits(int waits) {
+  if (!waits) {
+    asleep--;
+    return;
+  }
+  asleep++;
+  if (!queued) return;
+  pthread_mutex_lock(&mutex);
+  wake_or_grow();
+  pthread_mutex_unlock(&mutex);
+}
+
+/* The job is over, back on the loop that started it: its task ends. */
+static void over(letter *l) {
+  job *j = (job *)l;
+  if (j->previous_here) j->previous_here->next_here = j->next_here;
+  else jobs = j->next_here;
+  if (j->next_here) j->next_here->previous_here = j->previous_here;
+  ds_net_release();
+  j->finish(j->task, j->stored);
+  free(j);
 }
 
 /* `thread::thread`: runs `entry(work, id, job)` on a thread, then `finish(task, stored)` here.
  * `task` is the runtime's reference, which `finish` gives up. */
 void ds_thread_start(void *task, entry_fn entry, finish_fn finish, void *work_given) {
   ds_net_hold();
-  setup();
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  pthread_once(&once, setup);
   job *j = must(calloc(1, sizeof *j));
   j->task = task;
   j->entry = entry;
   j->finish = finish;
   j->work = work_given;
-  j->id = ++next_id;
-  outstanding++;
+  j->next_here = jobs;
+  if (jobs) jobs->previous_here = j;
+  jobs = j;
+  ds_loop_expect(j, over);
   pthread_mutex_lock(&mutex);
+  j->id = ++next_id;
+  j->next_live = live;
+  if (live) live->previous_live = j;
+  live = j;
   if (work_tail) work_tail->next = j;
   else work_head = j;
   work_tail = j;
   queued++;
-  grow();
-  pthread_cond_signal(&work);
+  wake_or_grow();
   pthread_mutex_unlock(&mutex);
 }
 
-/* On a job's thread: whether its task has been cancelled (`Stop.requested()`). */
+/* Whether the task of job `id` has been cancelled (`Stop.requested()`). One that's over hasn't: nobody
+ * is left to be told. */
 int64_t ds_thread_stopping(double id) {
-  (void)id;
-  return current != NULL && atomic_load(&current->stop);
-}
-
-/* On a job's thread, `time::sleep`: waits `ms` milliseconds, unless its task is cancelled
- * first, when it gives 0 at once. */
-int64_t ds_thread_sleep(double ms) {
-  if (current == NULL) return 1;
-  struct timespec until;
-  clock_gettime(CLOCK_MONOTONIC, &until);
-  if (ms > 0) {
-    double whole = ms / 1000.0;
-    until.tv_sec += (time_t)whole;
-    until.tv_nsec += (long)((whole - (double)(time_t)whole) * 1e9);
-    if (until.tv_nsec >= 1000000000L) until.tv_sec++, until.tv_nsec -= 1000000000L;
-  }
+  if (current && current->id == id) return atomic_load(&current->stop);
   pthread_mutex_lock(&mutex);
-  int timed_out = 0;
-  while (!atomic_load(&current->stop) && !timed_out)
-    timed_out = pthread_cond_timedwait(&stopped, &mutex, &until) == ETIMEDOUT;
-  int64_t slept = !atomic_load(&current->stop);
+  job *j = live;
+  while (j && j->id != id) j = j->next_live;
+  int64_t stop = j && atomic_load(&j->stop);
   pthread_mutex_unlock(&mutex);
-  return slept;
+  return stop;
 }
 
 /* Whether this is one of the pool's threads, running a job. */
 int ds_thread_on_worker(void) { return current != NULL; }
-
-/* From a job's thread: the main thread has something to do (`ds_threads_done`). */
-void ds_thread_poke(void) { poke(); }
 
 /* On a job's thread, from its entry: its task has been given its value, unless it's been
  * cancelled, when it gives `0` and the entry drops the value instead. Decided once: what's
@@ -268,53 +319,22 @@ int64_t ds_thread_store(int64_t of) {
 /* On a job's thread, from its entry: where the task's value goes. */
 void *ds_thread_task(int64_t of) { return ((job *)(intptr_t)of)->task; }
 
-int ds_threads_fd(void) { return outstanding > 0 ? done_pipe[0] : -1; }
-
-int ds_threads_done(void) {
-  char drained[64];
-  while (read(done_pipe[0], drained, sizeof drained) > 0) {
-  }
-  pthread_mutex_lock(&mutex);
-  job *j = done_head;
-  done_head = NULL;
-  pthread_mutex_unlock(&mutex);
-  int any = ds_chan_deliver ? ds_chan_deliver() : 0;
-  /* In the order they were started, which the list has backwards. */
-  job *in_order = NULL;
-  while (j) {
-    job *next = j->next;
-    j->next = in_order;
-    in_order = j;
-    j = next;
-  }
-  while (in_order) {
-    job *next = in_order->next;
-    outstanding--;
-    ds_net_release();
-    in_order->finish(in_order->task, in_order->stored);
-    free(in_order);
-    in_order = next;
-    any = 1;
-  }
-  if (any) ds_pool_give();
-  return any;
-}
-
 /* `cancel.c` gives up on `task`: if it's a job's, the job is asked to stop, and `1` says the
  * task will end once it has. */
 int ds_threads_drop(void *task) {
-  if (!running) return 0;
-  int found = 0;
+  job *j = jobs;
+  while (j && j->task != task) j = j->next_here;
+  if (!j) return 0;
   pthread_mutex_lock(&mutex);
-  for (job *j = work_head; j && !found; j = j->next)
-    if (j->task == task) found = 1, atomic_store(&j->stop, 1);
-  for (int64_t i = 0; i < most && !found; i++)
-    if (running[i] && running[i]->task == task) found = 1, atomic_store(&running[i]->stop, 1);
-  if (found) pthread_cond_broadcast(&stopped);
-  for (job *j = done_head; j && !found; j = j->next)
-    if (j->task == task) found = 1;
+  int asked = atomic_exchange(&j->stop, 1);
+  void *at = j->at;
   pthread_mutex_unlock(&mutex);
-  /* One blocked waiting for a channel looks again, to see it's been stopped. */
-  if (found && ds_chan_stir) ds_chan_stir();
-  return found;
+  if (at && !asked) {
+    halt *h = must(calloc(1, sizeof *h));
+    h->letter.to = at;
+    h->letter.open = halted;
+    h->id = j->id;
+    ds_loop_post(h);
+  }
+  return 1;
 }

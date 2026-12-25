@@ -15,7 +15,7 @@
 //! - Neither callback is called while a leaf's call is running: the runtime keeps results
 //!   it has at once, and hands them over the next time the scheduler waits
 //!   (`ds_net_wait`, from `ds_io_wait`). So the scheduler, and only it, sees tasks finish,
-//!   and everything here runs on the main thread.
+//!   and everything here runs on the thread whose tasks they are.
 //! - `ds_net_pending()` is how many tasks the runtime holds: while there are some, a
 //!   scheduler with nothing to run waits rather than ending.
 
@@ -59,8 +59,8 @@ pub const FILES_C: &str = include_str!("files.c");
 /// whose `net.c` is compiled with `DS_WEBSOCKET`.
 pub const WEBSOCKET_C: &str = include_str!("websocket.c");
 
-/// Waits for sockets and, if it's given one (not -1), a file descriptor: `int
-/// ds_net_wait(int fd)`. Gives 1 if it finished a task, plus 2 if `fd` can be read.
+/// Waits for sockets, and all else a task may be waiting for: `int ds_net_wait(void)`. Gives
+/// whether it may have finished one.
 pub(crate) const WAIT: &str = "ds_net_wait";
 /// How many tasks the runtime holds: `int64_t ds_net_pending(void)`.
 pub(crate) const PENDING: &str = "ds_net_pending";
@@ -134,7 +134,7 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
   /// callbacks for tasks of kind `task` (the leaves' `Task<{ ok, n, data, text }>`).
   pub(crate) fn define(&self, task: Kind) -> Result<(), String> {
     let (i64_t, i32_t) = (self.context.i64_type(), self.context.i32_type());
-    self.external(WAIT, i32_t.fn_type(&[i32_t.into()], false));
+    self.external(WAIT, i32_t.fn_type(&[], false));
     self.external(PENDING, i64_t.fn_type(&[], false));
     self.block(BLOCK)?;
     self.finish(task)

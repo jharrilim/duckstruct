@@ -1,0 +1,57 @@
+// skip-js: `thread` needs a native build
+// memory-varies: which threads have started when others end depends on their timing
+// More threads that wait than there are places for ones that don't: they don't hold each other up.
+use os::{ run }
+use thread::{ shared, thread, Shared }
+use task::{ channel }
+use time::{ monotonic, sleep }
+
+struct Busy { now: i32, most: i32 }
+
+f add_up(tasks: [Task<number>]): Task<number> = {
+  let total = for t in tasks |0| |sum| sum + t.await
+  total
+}
+
+f halves(depth: number): Task<number> = if depth == 0 { 1 } else {
+  let one = thread(f(stop) = halves(depth - 1).await)
+  let other = halves(depth - 1).await
+  one.await + other
+}
+
+f main() = {
+  // Each of these waits for the one after it.
+  let links: [Channel<number>] = for i in 0..51 |[]| |all| { let c: Channel<number> = channel(); all.push(c) }
+  let chain = for i in 0..50 |[]| |all| all.push(thread(f(stop) {
+    let got = match links[i + 1].recv().await { Option::Some { value } => value, Option::None => -1000 }
+    links[i].send(got + 1)
+    got
+  }))
+  links[50].send(0)
+  print(match links[0].recv().await { Option::Some { value } => value, Option::None => -1 })
+  print(add_up(chain).await)
+
+  // A thread for each half, and for each half of that.
+  print(halves(5).await)
+
+  // But no more compute at once than there are places, however many are waiting to.
+  let busy: Shared<Busy> = shared(Busy { now: 0, most: 0 })
+  let computing = for i in 0..200 |[]| |all| all.push(thread(f(stop) {
+    busy.change(f(b) = (Busy { now: b.now + 1, most: if b.now + 1 > b.most { b.now + 1 } else { b.most } }, 0))
+    let end = monotonic() + 1
+    while monotonic() < end { 0 }
+    busy.change(f(b) = (Busy { now: b.now - 1, most: b.most }, 0))
+  }))
+  print(add_up(computing).await)
+  let cpus = match run("getconf", ["_NPROCESSORS_ONLN"]).await {
+    Result::Ok { value } => match value.stdout.to_text_lossy().trim().to_number() { Option::Some { value } => value, Option::None => 0 },
+    Result::Err { error } => 0,
+  }
+  print(busy.get().most as f64 <= if cpus > 4 { cpus } else { 4 })
+
+  // More than there may be at once: the rest take their turn.
+  let sleepers = for i in 0..600 |[]| |all| all.push(thread(f(stop) { sleep(20).await; i }))
+  print(add_up(sleepers).await)
+}
+
+main().await

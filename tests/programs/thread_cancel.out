@@ -2,7 +2,7 @@ cancelled stopped
 true
 after cancel
 timed stopped
-took longer than 20 ms
+took longer than 200 ms
 Result::Ok { value: "got x" }
 in the group stopped
 Result::Err { error: Problem { why: "broken failed" } }

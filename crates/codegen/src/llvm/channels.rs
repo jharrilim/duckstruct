@@ -20,7 +20,7 @@ use super::Kind;
 pub const RUNTIME_C: &str = include_str!("channel.c");
 
 /// Its functions: a program that uses one needs it.
-pub(crate) const FUNCTIONS: [&str; 13] = [
+pub(crate) const FUNCTIONS: [&str; 12] = [
   "ds_chan_new",
   "ds_chan_length",
   "ds_chan_closed",
@@ -30,7 +30,6 @@ pub(crate) const FUNCTIONS: [&str; 13] = [
   "ds_chan_close",
   "ds_chan_wait",
   "ds_chan_clear",
-  "ds_chan_block",
   "ds_chan_enter",
   "ds_chan_leave",
   "ds_chan_peek",
@@ -91,11 +90,10 @@ impl<'ctx> Rc<'_, 'ctx> {
         Some(i64_t.into()),
         &[channel()?.into()],
       )?),
-      ChannelOp::Claim | ChannelOp::Closed | ChannelOp::Close | ChannelOp::Block => {
+      ChannelOp::Claim | ChannelOp::Closed | ChannelOp::Close => {
         let name = match op {
           ChannelOp::Claim => "ds_chan_claim",
           ChannelOp::Closed => "ds_chan_closed",
-          ChannelOp::Block => "ds_chan_block",
           _ => "ds_chan_close",
         };
         let got = self.channel_call(b, name, Some(i64_t.into()), &[channel()?.into()])?;

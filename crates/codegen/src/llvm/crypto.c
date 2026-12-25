@@ -108,24 +108,19 @@ double ds_crypto_equal(const char *a, const char *b) {
 /* Password hashing (`__crypto_kdf`), which is slow on purpose: PBKDF2-HMAC-SHA256 (RFC 8018)
  * and scrypt (RFC 7914). In a program compiled with `DS_CRYPTO`, which `net.c` is too.
  *
- * - Each call is a job for a helper thread of our own, so the program's main thread keeps
+ * - Each call is a job for a helper thread of our own (`ds_loop_help`), so the tasks' thread keeps
  *   answering while a password is hashed, and file jobs (`files.c`) don't wait behind one.
- *   A job is given its task, which `net.c` was told of (`ds_net_hold`); the thread does the
- *   work, puts the job on the done list, and writes a byte to a pipe that `ds_net_wait`
- *   watches. Then `ds_crypto_done` hands each result to `net.c` (`ds_net_end_with_data`), on
- *   the main thread.
+ *   A job is given its task, which `net.c` was told of (`ds_net_hold`); the helper does the
+ *   work, and then `finish` hands the result to `net.c` (`ds_net_end_with_data`), on the thread
+ *   that asked.
  * - A job's task can be given up on (`ds_crypto_drop`, for `within`): it fails then, and the
  *   job, which can't be stopped, is forgotten when it's done.
  * - What a job gives is `net.c`'s: whether it worked and the bytes, or, if it didn't, why
  *   (`ENOMEM`: scrypt's memory couldn't be had). The module's code checks the parameters
  *   before. */
 
-#include <errno.h>
-#include <fcntl.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 
 void ds_net_hold(void);
 void ds_net_end_with_data(void *task, int ok, double n, const char *data, int64_t len,
@@ -294,8 +289,25 @@ static int scrypt(const unsigned char *password, size_t password_len, const unsi
   return rc;
 }
 
+/* `net.c`'s: what goes to a loop's inbox, and is given to a helper thread. */
+typedef struct letter {
+  struct letter *next;
+  void (*run)(struct letter *), (*open)(struct letter *);
+  void *to;
+  int64_t awaited;
+} letter;
+void ds_loop_help(int64_t which, void *given, void (*run)(letter *), void (*open)(letter *));
+enum { HASHES = 2 };
+
+#ifdef DS_THREADS
+#define PER_LOOP _Thread_local
+#else
+#define PER_LOOP
+#endif
+
 typedef struct job {
-  struct job *next;
+  letter letter;
+  struct job *next, *previous; /* in `jobs` */
   void *task; /* NULL once given up on */
   int what;
   unsigned char *password, *salt, *out;
@@ -304,12 +316,8 @@ typedef struct job {
   int ok;
 } job;
 
-static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t work = PTHREAD_COND_INITIALIZER;
-static job *work_head, *work_tail, *done_head, *running;
-static int64_t outstanding;
-static int started;
-static int done_pipe[2] = {-1, -1};
+/* Those this loop has asked for that aren't done. */
+static PER_LOOP job *jobs;
 
 static void *must(void *p) {
   if (!p) {
@@ -327,7 +335,9 @@ static unsigned char *copy_block(const char *block, size_t *len) {
   return c;
 }
 
-static void run(job *j) {
+/* On the helper thread. */
+static void run(letter *l) {
+  job *j = (job *)l;
   j->out = must(malloc(j->len ? j->len : 1));
   int rc = j->what == PBKDF2_SHA256
                ? pbkdf2(j->password, j->password_len, j->salt, j->salt_len, (uint64_t)j->a,
@@ -337,52 +347,14 @@ static void run(job *j) {
   j->ok = rc == 0;
 }
 
-static void *worker(void *unused) {
-  (void)unused;
-  for (;;) {
-    pthread_mutex_lock(&mutex);
-    while (!work_head) pthread_cond_wait(&work, &mutex);
-    job *j = work_head;
-    work_head = j->next;
-    if (!work_head) work_tail = NULL;
-    running = j;
-    pthread_mutex_unlock(&mutex);
-    run(j);
-    pthread_mutex_lock(&mutex);
-    running = NULL;
-    j->next = done_head;
-    done_head = j;
-    pthread_mutex_unlock(&mutex);
-    char byte = 0;
-    while (write(done_pipe[1], &byte, 1) < 0 && errno == EINTR) {
-    }
-  }
-  return NULL;
-}
-
-static void start(void) {
-  if (started) return;
-  if (pipe(done_pipe) < 0) {
-    perror("duckstruct: the crypto runtime couldn't make a pipe");
-    abort();
-  }
-  for (int i = 0; i < 2; i++) fcntl(done_pipe[i], F_SETFD, FD_CLOEXEC);
-  fcntl(done_pipe[0], F_SETFL, fcntl(done_pipe[0], F_GETFL, 0) | O_NONBLOCK);
-  pthread_t thread;
-  if (pthread_create(&thread, NULL, worker, NULL) != 0) {
-    perror("duckstruct: the crypto runtime couldn't start its thread");
-    abort();
-  }
-  pthread_detach(thread);
-  started = 1;
-}
+static void finish(letter *l);
 
 /* `__crypto_kdf(what, password, salt, a, b, c, length)`: PBKDF2 with `a` iterations, or
  * scrypt with N = 2^`a`, r = `b` and p = `c`, giving `length` bytes. */
 void ds_net_kdf(void *task, double what, const char *password, const char *salt, double a,
                 double b, double c, double length) {
   ds_net_hold();
-  /* Started here, on the main thread, so the helper never starts it at the same time. */
+  /* Started here, so the helper never starts it at the same time. */
   ready();
   job *j = must(calloc(1, sizeof *j));
   j->task = task;
@@ -393,17 +365,11 @@ void ds_net_kdf(void *task, double what, const char *password, const char *salt,
   j->b = b;
   j->c = c;
   j->len = (size_t)length;
-  start();
-  outstanding++;
-  pthread_mutex_lock(&mutex);
-  if (work_tail) work_tail->next = j;
-  else work_head = j;
-  work_tail = j;
-  pthread_cond_signal(&work);
-  pthread_mutex_unlock(&mutex);
+  j->next = jobs;
+  if (jobs) jobs->previous = j;
+  jobs = j;
+  ds_loop_help(HASHES, j, run, finish);
 }
-
-int ds_crypto_fd(void) { return outstanding > 0 ? done_pipe[0] : -1; }
 
 static void free_job(job *j) {
   /* The password, and what was made from it, aren't left in freed memory. */
@@ -415,39 +381,27 @@ static void free_job(job *j) {
   free(j);
 }
 
-void ds_crypto_done(void) {
-  char drained[64];
-  while (read(done_pipe[0], drained, sizeof drained) > 0) {
+/* The job is done, back on the loop that asked for it. */
+static void finish(letter *l) {
+  job *j = (job *)l;
+  if (j->previous) j->previous->next = j->next;
+  else jobs = j->next;
+  if (j->next) j->next->previous = j->previous;
+  if (j->task) {
+    if (j->ok) ds_net_end_with_data(j->task, 1, 0, (const char *)j->out, (int64_t)j->len, "");
+    else ds_net_end_with_data(j->task, 0, 0, NULL, 0, "ENOMEM");
   }
-  pthread_mutex_lock(&mutex);
-  job *j = done_head;
-  done_head = NULL;
-  pthread_mutex_unlock(&mutex);
-  while (j) {
-    job *next = j->next;
-    outstanding--;
-    if (j->task) {
-      if (j->ok) ds_net_end_with_data(j->task, 1, 0, (const char *)j->out, (int64_t)j->len, "");
-      else ds_net_end_with_data(j->task, 0, 0, NULL, 0, "ENOMEM");
-    }
-    free_job(j);
-    j = next;
-  }
+  free_job(j);
 }
 
 #ifdef DS_CANCEL
 /* Gives up on `task`, if a job has it. It fails, which nobody sees. */
 void ds_crypto_drop(void *task) {
-  pthread_mutex_lock(&mutex);
-  job *found = NULL;
-  for (job *j = work_head; j && !found; j = j->next)
-    if (j->task == task) found = j;
-  if (!found && running && running->task == task) found = running;
-  for (job *j = done_head; j && !found; j = j->next)
-    if (j->task == task) found = j;
-  if (found) found->task = NULL;
-  pthread_mutex_unlock(&mutex);
-  if (found) ds_net_end_with_data(task, 0, 0, NULL, 0, "");
+  job *j = jobs;
+  while (j && j->task != task) j = j->next;
+  if (!j) return;
+  j->task = NULL;
+  ds_net_end_with_data(task, 0, 0, NULL, 0, "");
 }
 #endif
 #endif

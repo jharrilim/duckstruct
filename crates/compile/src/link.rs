@@ -67,6 +67,7 @@ fn mbedtls_library() -> Library {
     "-fPIC",
     "-ffunction-sections",
     "-fdata-sections",
+    "-pthread",
   ];
   flags.extend(mbedtls::OPTIONS);
   Library {
@@ -301,6 +302,7 @@ pub(crate) fn link_executable(
     parts.objects.extend(built.objects);
     parts.defines.extend(mbedtls::OPTIONS);
     parts.link_flags.push(DROP_UNUSED);
+    parts.threads = true;
   }
   if needs.tls {
     parts.defines.push("-DDS_TLS");

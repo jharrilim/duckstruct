@@ -21,7 +21,7 @@
 /* The program's side (compress.rs): a new counted block holding a copy of `data`. */
 extern void *ds_compress_block(const char *data, int64_t length);
 
-static char failed[160];
+static _Thread_local char failed[160];
 
 static int64_t length_of(const char *block) { return *(const int64_t *)(block - 16); }
 

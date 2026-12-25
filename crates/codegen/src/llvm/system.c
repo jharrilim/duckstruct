@@ -22,7 +22,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static char answer[4096];
+static _Thread_local char answer[4096];
 
 /* `text`, or "" for none, copied into `answer`. */
 static const char *answered(const char *text) {

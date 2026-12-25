@@ -2,6 +2,8 @@
 //! captured kinds), and finding what a lambda captures. Lowering (`mir::lower`) decides
 //! which versions exist.
 
+use std::collections::HashSet;
+
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{FunctionDef, TypedExpr, TypedStmt},
@@ -10,13 +12,10 @@ use tycheck::{
 use super::{Kind, LlvmGenerator};
 
 impl<'tycheck> LlvmGenerator<'tycheck> {
-  /// Names a function body refers to (variables, parameters), including inside nested
-  /// lambdas. A lambda captures the ones that are locals where it is created.
-  pub(crate) fn referenced_names(
-    &self,
-    idx: &TypedDatabaseIdx,
-    out: &mut std::collections::HashSet<String>,
-  ) {
+  /// Names an expression refers to (variables, parameters) that aren't its own, including inside nested
+  /// lambdas. A lambda captures the ones that are locals where it is created. (It may give one that is its
+  /// own, where a function uses a name its block gives further down.)
+  pub(crate) fn referenced_names(&self, idx: &TypedDatabaseIdx, out: &mut HashSet<String>) {
     let mut visit = |i: &TypedDatabaseIdx| self.referenced_names(i, out);
     match self.tycheck.ty_db.expr(idx) {
       TypedExpr::VariableRef { var, .. } => {
@@ -25,18 +24,46 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       TypedExpr::FunctionParameter { name, .. } => {
         out.insert(name.clone());
       }
+      // From the last statement to the first: a name is the block's from where it's given one.
       TypedExpr::Block { stmts, .. } => {
-        for st in stmts {
+        let mut names = HashSet::new();
+        for st in stmts.iter().rev() {
           match st {
-            TypedStmt::Expr(e) | TypedStmt::VariableDef { value: e, .. } => visit(e),
+            TypedStmt::Expr(e) => self.referenced_names(e, &mut names),
+            TypedStmt::VariableDef { name, value, .. } => {
+              names.remove(name);
+              self.referenced_names(value, &mut names);
+            }
             // (By its body: its name is the block's own.)
             TypedStmt::FunctionDef { value, .. } => match self.tycheck.ty_db.expr(value) {
-              TypedExpr::FunctionDef(fd) => visit(&fd.body),
-              _ => visit(value),
+              TypedExpr::FunctionDef(fd) => self.names_in_function(fd, &mut names),
+              _ => self.referenced_names(value, &mut names),
             },
             _ => {}
           }
         }
+        out.extend(names);
+      }
+      TypedExpr::For {
+        binding,
+        iterable,
+        where_clause,
+        acc_init,
+        fold_acc,
+        fold_index,
+        body,
+        ..
+      } => {
+        visit(iterable);
+        acc_init.iter().for_each(visit);
+        let mut names = HashSet::new();
+        for inside in where_clause.iter().chain([body]) {
+          self.referenced_names(inside, &mut names);
+        }
+        for own in [Some(binding), fold_acc.as_ref(), fold_index.as_ref()] {
+          own.map(|own| names.remove(own));
+        }
+        out.extend(names);
       }
       // A trait's method: not by its name, and it has what it uses itself.
       TypedExpr::FunctionDef(_) if self.tycheck.is_method(idx) => {}
@@ -45,8 +72,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       TypedExpr::FunctionDef(fd) => {
         if let Some(name) = &fd.name {
           out.insert(name.clone());
+          // One of the program's own functions uses no local of any other.
+          if self.is_top_level(name, fd) {
+            return;
+          }
         }
-        self.referenced_names(&fd.body, out);
+        self.names_in_function(fd, out);
       }
       TypedExpr::FunctionCall { def, args, .. } => {
         // A call through a variable holding a function value calls what it holds.
@@ -60,6 +91,25 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       // closure using a parameter only inside one didn't capture it.)
       other => other.children().iter().for_each(visit),
     }
+  }
+
+  /// `referenced_names` of a function's body, but for its parameters.
+  fn names_in_function(&self, def: &FunctionDef, out: &mut HashSet<String>) {
+    let mut names = HashSet::new();
+    self.referenced_names(&def.body, &mut names);
+    out.extend(
+      names
+        .into_iter()
+        .filter(|n| !def.params.contains_key(n.as_str())),
+    );
+  }
+
+  /// Whether `def`, called `name`, is defined at the top of a file.
+  fn is_top_level(&self, name: &str, def: &FunctionDef) -> bool {
+    matches!(
+      self.tycheck.ty_db.definition_expr(name),
+      Some(TypedExpr::FunctionDef(top)) if std::ptr::eq(top, def)
+    )
   }
 
   /// `closure`, if it captured anything (a closure that didn't is called like a plain
@@ -82,11 +132,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     let mut base = format!("f_{}", name.replace('-', "_"));
     // Trait impl methods aren't top-level definitions and can share a name with one (or
     // with each other), so tell them apart by where they are defined.
-    let is_top_level = matches!(
-      self.tycheck.ty_db.definition_expr(name),
-      Some(TypedExpr::FunctionDef(top)) if std::ptr::eq(top, def)
-    );
-    if !is_top_level {
+    if !self.is_top_level(name, def) {
       base = format!("{}_impl{}", base, self.site_label(def));
     }
     if let Some(id) = closure {

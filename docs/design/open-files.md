@@ -84,7 +84,7 @@ __fh(what, file, a, b, data)   // net's { ok, n, data, text }; `what` from 100
 __fh_close(file)               // 1, or 0 if it was closed already
 ```
 
-- The numbers are the main thread's alone (`handles` in `files.c`). One is given when an
+- The numbers are the program's, under a lock (`handles` in `files.c`). One is given when an
   `OPEN` job is done and forgotten at `close()`, and numbers aren't given twice, so a job for a
   closed one fails at once (`ECLOSED`, which the module makes `Closed`).
 - A job carries its file's `handle`, which only the helper thread touches: the descriptor, and

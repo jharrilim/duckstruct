@@ -694,6 +694,25 @@ impl TyCheck {
     given
   }
 
+  /// The type of an argument: a function's is what it's declared to return, as calling it gives, where
+  /// its own type has what its body gives, which may be narrower.
+  fn given_type(&self, arg: &TypedDatabaseIdx) -> Ty {
+    let ty = self.ty_db.expr(arg).ty();
+    match (ty, self.declared_ret_types.get(arg)) {
+      (
+        Ty::Function {
+          params,
+          ret: Some(ret),
+        },
+        Some(declared),
+      ) => Ty::Function {
+        params,
+        ret: Some(Box::new(Self::with_declared_args(&ret, declared))),
+      },
+      (ty, _) => ty,
+    }
+  }
+
   /// What a generic function's type parameters stand for at a call, from its arguments.
   fn call_bindings(
     &self,
@@ -703,7 +722,7 @@ impl TyCheck {
     let mut bindings = FxIndexMap::default();
     for (formal, arg) in formals.iter().zip(args) {
       if let Some(written) = self.generic_param_types.get(formal) {
-        Self::bind_params(written, &self.ty_db.expr(arg).ty(), &mut bindings);
+        Self::bind_params(written, &self.given_type(arg), &mut bindings);
       }
     }
     bindings
@@ -788,7 +807,7 @@ impl TyCheck {
         continue;
       };
       let mut here = FxIndexMap::default();
-      Self::bind_params(&written, &self.ty_db.expr(arg).ty(), &mut here);
+      Self::bind_params(&written, &self.given_type(arg), &mut here);
       for (param, ty) in here {
         let one = bound
           .get(&param)

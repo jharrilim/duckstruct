@@ -12,7 +12,7 @@ impl Stop {
 
 // Runs `work` on one of the program's threads, beside the tasks, and returns a task for
 // what it returns. What `work` captures is shared with it, however large, as nothing changes a
-// value. It can wait only for a channel, a file or `sleep`.
+// value. The tasks it starts are its thread's, which runs them until there are none left.
 pub f thread<T>(work: f(Stop): T): Task<T> = __thread_run(work)
 
 // A value that threads and tasks read together, and change in turn (docs/design/http-threads.md):

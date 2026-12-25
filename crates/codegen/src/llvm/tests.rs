@@ -1420,7 +1420,7 @@ fn llvm_maps_match_lists_of_pairs() {
     ("map.c", super::maps::RUNTIME_C),
     ("map_test.c", include_str!("map_test.c")),
   ];
-  run_c_test(sources, &[&[], &["-DDS_MAP_WORDS"]]);
+  run_c_test(&sources, "address", &[&[], &["-DDS_MAP_WORDS"]]);
 }
 
 /// `sort.c` against the C library's `qsort` (`sort_test.c`): as it is, and with few elements going
@@ -1436,12 +1436,34 @@ fn llvm_sorts_match_qsort() {
     &["-DGATHER_FROM=0"],
     &["-DGATHER_FROM=0", "-DDS_SORT_COPIES"],
   ];
-  run_c_test(sources, &ways);
+  run_c_test(&sources, "address", &ways);
 }
 
-/// Builds the last of `sources`, each a name and its text, with each of the `ways` (flags), and
-/// runs it: under AddressSanitizer, if there's a compiler here that has it.
-fn run_c_test(sources: [(&str, &str); 2], ways: &[&[&str]]) {
+/// What `net.c`, `files.c` and `channel.c` keep for a loop is its thread's alone, and what comes to
+/// one is what it asked for (`loop_test.c`): six loops at once, with ThreadSanitizer.
+#[test]
+fn llvm_loops_keep_to_themselves() {
+  let sources = [
+    ("net.c", super::net::RUNTIME_C),
+    ("files.c", super::net::FILES_C),
+    ("channel.c", super::channels::RUNTIME_C),
+    ("loop_test.c", include_str!("loop_test.c")),
+  ];
+  let threaded = [
+    "-DDS_THREADS",
+    "-DDS_FILES",
+    "-DDS_CHANNELS",
+    "-pthread",
+    "net.c",
+    "files.c",
+    "channel.c",
+  ];
+  run_c_test(&sources, "thread", &[&threaded]);
+}
+
+/// Builds the last of `sources`, each a name and its text, with each of the `ways` (flags, and what
+/// it's linked with), and runs it: under `sanitizer`, if there's a compiler here that has it.
+fn run_c_test(sources: &[(&str, &str)], sanitizer: &str, ways: &[&[&str]]) {
   let dir = tempfile::tempdir().expect("a folder");
   for (name, text) in sources {
     std::fs::write(dir.path().join(name), text).expect("write a source");
@@ -1450,14 +1472,18 @@ fn run_c_test(sources: [(&str, &str); 2], ways: &[&[&str]]) {
   for flags in ways {
     let mut build = std::process::Command::new(sanitizer_linker().unwrap_or("cc"));
     if sanitizer_linker().is_some() {
-      build.arg("-fsanitize=address");
+      build.arg(format!("-fsanitize={sanitizer}"));
     }
     let build = build.arg("-O1").args(*flags).arg("-o").arg(&exe);
-    let build = build.arg(dir.path().join(sources[1].0)).output();
+    let (test, _) = sources.last().expect("a test");
+    let build = build.arg(test).current_dir(dir.path()).output();
     let build = build.expect("run the compiler");
     let said = String::from_utf8_lossy(&build.stderr);
     assert!(build.status.success(), "{flags:?}: {said}");
-    let run = std::process::Command::new(&exe).output().expect("run it");
+    let run = std::process::Command::new(&exe)
+      .current_dir(dir.path())
+      .output()
+      .expect("run it");
     let said = String::from_utf8_lossy(&run.stderr);
     assert!(run.status.success(), "{flags:?}: {said}");
   }

@@ -2,6 +2,7 @@
 // Signals the program sends itself, through a shell started to send them: caught by a handler,
 // waited for with `until_signal`, ignored, and sent to a child.
 use os::{ on_signal, ignore_signal, reset_signal, until_signal, spawn, run, Signal, Exit }
+use task::{ channel }
 use time::{ sleep }
 
 f send(name: string) = { let _ = await run("sh", ["-c", "kill -" + name + " $PPID"]); await sleep(20) }
@@ -23,10 +24,17 @@ await send("USR1")
 print("after two")
 
 // One that waits: the handler runs as a task of its own.
-on_signal(Signal::Usr2, f(s: Signal) = { await sleep(30); print("usr2 handled, later") })
+let go_on: Channel<boolean> = channel()
+let handled: Channel<boolean> = channel()
+on_signal(Signal::Usr2, f(s: Signal) = {
+  let _ = await go_on.recv()
+  print("usr2 handled, later")
+  handled.send(true)
+})
 await send("USR2")
 print("usr2 sent")
-await sleep(60)
+go_on.send(true)
+let _ = await handled.recv()
 
 // `until_signal` gives up when one of its signals comes, cancelling what it waited for...
 let _ = send_later("TERM")

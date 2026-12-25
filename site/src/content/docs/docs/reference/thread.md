@@ -1,6 +1,6 @@
 ---
 title: thread
-description: Running a function on another thread, beside the tasks, for work that keeps the processor busy.
+description: Running a function on another thread, for work that keeps the processor busy, or tasks of its own.
 tableOfContents:
   maxHeadingLevel: 4
 ---
@@ -89,15 +89,15 @@ f thread<T>(work: f(Stop): T): Task<T>
 Runs `work` on a thread, and returns a task for what it returns. `work` is given a
 [`Stop`](#stop), to ask whether its task has been cancelled.
 
-- **It starts at once** if a thread of the pool is free, and otherwise when one is, in the
-  order they were started. The pool has one thread for each processor, and at least 4.
+- **It starts at once**, unless as many as there are processors (or 4, if that's more) are computing. Then it waits
+  for one of them, in the order they were started: see [How many at once](#how-many-at-once).
 - **What `work` captures is shared with it**, whatever its size. The thread sees it as it was:
   `xs.push(4)` here or on the thread makes another array, as it does anywhere. The first such
   change while both hold it copies what it changes. What `work` returns is the task's.
-- **`work` can't reach what's the tasks'**, and can wait only for a channel, a file or
-  `time::sleep`: see
-  [What a thread can use](#what-a-thread-can-use). Using anything else is an error when
-  compiling.
+- **`work` can wait**, and start tasks, as any async function: its thread runs them. The ones it leaves going are
+  finished before the task has its value.
+- **`work` can't use another thread's** tasks, connections and databases, which is an error when compiling: see
+  [What a thread can use](#what-a-thread-can-use).
 - **The program waits for every thread** before it ends, as it does for every task.
 
 ```duckstruct
@@ -204,9 +204,9 @@ one for its function.
 f requested(self): boolean
 ```
 
-Returns whether the thread's task has been cancelled. The function should then return soon:
-what cancelled it (`cancel`, a `within` whose time is up, a failing `group`) waits until it
-has, and what it returns is dropped. A function that never asks runs to its end.
+Returns whether the thread's task has been cancelled. It's for a function that computes for a long time, as one that waits
+is [stopped where it waits](#cancelling). It should return soon after: what cancelled it (`cancel`, a `within` whose time
+is up, a failing `group`) waits until it has, and what it returns is dropped. One that never asks runs to its end.
 
 ```duckstruct
 use thread::{ thread, Stop }
@@ -229,58 +229,37 @@ print(counting().await)   // true
 
 ### What a thread can use
 
-Any value can be shared with a thread, except a task. But what waits, and what the system keeps, belongs to
-the tasks. The compiler refuses a function on a thread, or any function it calls, that would reach
-these:
-
-- **Waiting for anything but a channel, a file or `sleep`**: a task, a socket, another
-  program, stdin. Await it before starting the thread, and give the thread what was waited
-  for.
-- **What's the tasks'**: a task, `within` and `race`, sockets, other programs, and a
-  database. A thread can't be given or return a task either.
-- **Another thread**: start it from the tasks.
-- **A method of an `impl` inside a block** that uses the block's names. Move the `impl` out of the block.
-
-Computing, printing, hashing, and drawing random numbers are all fine on a thread. So are the
-program's top-level values, which are there before the thread is, a [`Shared`](#shared-1), and
-channels: see [Channels](#channels).
-
-**`time::sleep` blocks the thread** for as long as it's asked, unless the thread's task is
-cancelled first: then it wakes at once, and [`Stop.requested`](#stoprequested) returns `true`.
-So a worker can tick, or wait before trying again, and still stop as soon as it's asked:
-
-```duckstruct
-use thread::{ thread, Stop }
-use task::{ cancel }
-use time::{ sleep }
-
-// Wakes every 10 ms until it's asked to stop, then gives how many times it woke.
-f wake_up(stop: Stop): Task<number> = while !stop.requested() |0| |n| {
-  sleep(10).await
-  n + 1
-}
-
-f run() = {
-  let waking = thread(f(stop) = wake_up(stop).await)
-  sleep(35).await
-  cancel(waking).await
-}
-
-print(run().await)   // true
-```
-
-Reading and writing a file waits too, but on a thread `file`'s functions block it instead,
-until the file's read or written:
+A function on a thread can do nearly all that one anywhere can: compute, print, draw random numbers, read files,
+connect, serve, use a database, wait for tasks with `within`, `race` and `group`, and start more threads. Its thread runs
+the tasks it starts, in turns, as the main thread runs the program's.
 
 ```duckstruct nocheck
 use thread::{ thread }
-use file::{ read }
+use http::{ Client }
 
-f size(path: string) = thread(f(stop) = match read(path).await {
-  Result::Ok { value } => value.length(),
-  Result::Err { error } => 0,
+// Asks for both at once, and reads what comes, beside whatever else the program does.
+f sizes(a: string, b: string) = thread(f(stop) = {
+  let first = (Client {}).get(a)
+  let second = (Client {}).get(b)
+  let sizes = [first.await?.body.length(), second.await?.body.length()]
+  sizes
 })
 ```
+
+What's kept for one thread stays there, though. The compiler refuses a thread's function that captures, returns, or
+reaches in any other way:
+
+- **A task.** Await it first, and give the thread what it gave.
+- **A connection, a listener, a UDP socket, a WebSocket, or a database.** Open it in the thread's function. An open
+  [`File`](../file/) can go anywhere.
+- **Other programs, stdin and signals**, which there's one of for the whole program: only its main thread can use
+  those.
+- **A method of an `impl` inside a block** that uses the block's names. Move the `impl` out of the block.
+
+The program's top-level values are there before any thread is, so it can use them (but for those above), and so are a
+[`Shared`](#shared-1) and channels: see [Channels](#channels).
+
+Connections and databases that a function opened and didn't close are closed once it has returned and its tasks are done.
 
 ### Memory C can change
 
@@ -298,10 +277,8 @@ A [channel](../task/#channel) works between threads as it does between tasks, an
 one can be shared by both: a thread's function captures it, and the thread and the tasks
 send on it and receive from it.
 
-- **`recv().await` on a thread blocks the thread** until a value is sent, the channel is
-  closed, or the thread's task is cancelled. It returns `Option::None` once the channel is
-  closed and empty, or once the task's been cancelled: [`Stop.requested`](#stoprequested)
-  then returns `true`.
+- **`recv().await` waits as it does anywhere**, and the thread's other tasks go on meanwhile. It returns
+  `Option::None` once the channel is closed and empty.
 - **What's sent is shared**, not copied, as what a thread's function captures is.
 - **A thread's function that waits for a channel is an async function**, as one that does
   anywhere else is, declared `: Task<T>`. The thread's task holds what it returns either way.
@@ -332,14 +309,39 @@ f run() = {
 print(run().await)   // [Option::Some { value: 9 }, Option::Some { value: 16 }, 2]
 ```
 
-A thread waiting for a channel holds its thread while it waits: close the channel when
-there's nothing more to send, or the thread waits for good, and the program with it.
+Close the channel when there's nothing more to send, or the thread waits for good, and the program with it.
 
 ### Cancelling
 
-Nothing can stop a function running on a thread from outside. Cancelling its task asks it to,
-through [`Stop.requested`](#stoprequested), and whatever cancelled it waits until it has
-returned:
+Cancelling a thread's task stops its function where it waits, or at the next place it does, as it does any
+[task's](../task/#cancel). What it opened with `with` is closed, and the tasks it started stop too.
+
+```duckstruct
+use thread::{ thread }
+use task::{ cancel }
+use time::{ sleep }
+
+struct Door { name: string }
+trait Closes { f close(self); }
+impl Closes for Door { f close(self) = print("closed " + self.name) }
+
+f run() = {
+  let waiting = thread(f(stop) = with let door = (Door { name: "the door" }) {
+    sleep(60000).await
+    print("a minute later")
+  })
+  sleep(20).await
+  cancel(waiting).await
+}
+
+print(run().await)
+// closed the door
+// true
+```
+
+Nothing can stop a function while it computes. It has to ask [`Stop.requested`](#stoprequested), and return.
+
+Whatever cancelled it waits until it has stopped:
 
 - `task::cancel` returns once it has.
 - A `time::within` whose time is up ends once it has.
@@ -350,10 +352,13 @@ A thread cancelled before it starts doesn't run its function at all.
 
 ### How many at once
 
-The pool has a thread for each processor, and at least 4, so that many functions run at once,
-and the rest wait their turn. A function that never returns, or waits for a channel nothing
-sends to, holds its thread for good: start no more of those than the pool has threads, and
-have each ask [`Stop.requested`](#stoprequested) or close its channel.
+As many functions compute at once as there are processors, or 4 if that's more. The rest wait their turn. One that's
+waiting, for a channel or a client, doesn't count: 100 threads can each wait for the next. There can be 256 of those besides, or
+fewer where a program may have few files open (a quarter as many as it may). Any more wait to start until one has
+ended, so don't have hundreds of threads wait for others that haven't started.
+
+Tasks cost much less than threads. A thread for each processor, each with as many tasks as you like, is quicker than a thread for each
+thing to wait for.
 
 ## See also
 

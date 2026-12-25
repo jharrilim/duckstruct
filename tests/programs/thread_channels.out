@@ -6,7 +6,6 @@ Option::Some { value: Done { name: "alphabeta!", total: 7 } }
 4
 Option::None
 none: closed
-none: stopped
 true
 1400
 300

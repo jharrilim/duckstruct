@@ -744,6 +744,7 @@ fn check_kinds(
     Op::Thread(op, args) => {
       let count = match op {
         ThreadOp::Done => 2,
+        ThreadOp::Loop => args.len().min(1),
         _ => 1,
       };
       if args.len() != count {
@@ -752,8 +753,11 @@ fn check_kinds(
         match op {
           ThreadOp::Start(_) => expect(args[0], "a function", |k| matches!(k, Kind::Func(_))),
           ThreadOp::Take | ThreadOp::Done => expect(args[0], "an int", |k| k == Kind::Int),
-          ThreadOp::Stopping | ThreadOp::Sleep => {
-            expect(args[0], "a number", |k| k == Kind::Number)
+          ThreadOp::Stopping => expect(args[0], "a number", |k| k == Kind::Number),
+          ThreadOp::Loop | ThreadOp::Ended => {
+            for task in args {
+              expect(*task, "a task", |k| matches!(k, Kind::Task(_)));
+            }
           }
         }
       }
@@ -797,12 +801,11 @@ fn check_kinds(
       | ChannelOp::Claim
       | ChannelOp::Closed
       | ChannelOp::Close
-      | ChannelOp::Block
       | ChannelOp::Enter(_)
       | ChannelOp::Leave(_),
       _,
     )
-    | Op::Thread(ThreadOp::Stopping | ThreadOp::Sleep, _)
+    | Op::Thread(ThreadOp::Stopping | ThreadOp::Ended, _)
     | Op::IsNull(_) => Some(Kind::Bool),
     Op::FileErrorKind { .. } => Some(Kind::Int),
     Op::MakeUnion { union, .. } => Some(Kind::Union(*union)),

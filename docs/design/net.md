@@ -294,13 +294,12 @@ Each step is a commit (or a few) with its tests and docs.
   use. The boundary is narrow: C calls back `ds_net_finish` to finish a task and
   `ds_net_block` to make a string or bytes, both generated, and only from
   `ds_net_wait`, which the scheduler calls, so no task finishes inside a leaf's call.
-- **The scheduler's one wait**: with sockets, `ds_io_wait` calls `ds_net_wait(fd)`, which
-  `poll()`s the sockets with work and the file helper's pipe together, finishes socket
-  tasks, and says whether the pipe can be read. The scheduler keeps waiting while
+- **The scheduler's one wait**: with sockets, `ds_io_wait` calls `ds_net_wait()`, which
+  `poll()`s the sockets with work and its inbox's pipe together, and finishes tasks. What helper
+  threads have done comes to the inbox. The scheduler keeps waiting while
   `ds_net_pending()` (tasks the C runtime holds) isn't 0.
 - **Handles** are a slot's index plus 1, plus 65536 times the slot's generation.
-- **Name lookups run on a thread of the net runtime's own**, not the file helper, with
-  its own pipe. Addresses (`127.0.0.1`) aren't looked up at all.
+- **Name lookups run on a thread of the net runtime's own**, not the file helper. Addresses (`127.0.0.1`) aren't looked up at all.
 - **Blocking forms on LLVM** await the same tasks, running the scheduler, as `sync` does
   for files, rather than using blocking sockets.
 - **Not done**: the memory report's open-handle count. (The playground's loopback was

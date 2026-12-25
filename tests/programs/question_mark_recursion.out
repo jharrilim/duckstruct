@@ -1,0 +1,11 @@
+ok 2
+ok at 2<2<3
+ok 2
+unexpected `no` at character 0
+unexpected `no` at character 0
+unexpected `no` at character 0
+ok 3
+3
+told
+couldn't
+true false 11 not a number 5

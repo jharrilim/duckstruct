@@ -3,7 +3,7 @@
 // Channels between threads and tasks (docs/design/threads.md): the same `Channel<T>`, with
 // `recv().await` blocking a thread until a value comes, the channel's closed, or the thread's
 // task is cancelled. What's sent is copied as it's sent.
-use thread::{ thread, Stop }
+use thread::{ thread }
 use task::{ cancel, channel }
 use time::{ sleep }
 
@@ -21,10 +21,10 @@ f serve(jobs: Channel<Job>, results: Channel<Done>): Task<number> = match jobs.r
   Option::None => 0,
 }
 
-// Waits for a value that never comes, until it's cancelled.
-f wait_for(never: Channel<string>, stop: Stop): Task<string> = match never.recv().await {
+// Waits for a value that never comes.
+f wait_for(never: Channel<string>): Task<string> = match never.recv().await {
   Option::Some { value } => value,
-  Option::None => if stop.requested() { "none: stopped" } else { "none: closed" },
+  Option::None => "none: closed",
 }
 
 // Adds up `left` values from `results`.
@@ -71,16 +71,16 @@ f main() = {
 
   // Closing it wakes a thread waiting.
   let closing: Channel<string> = channel()
-  let waiting = thread(f(stop) = wait_for(closing, stop).await)
+  let waiting = thread(f(stop) = wait_for(closing).await)
   sleep(10).await
   closing.close()
   print(waiting.await)
 
-  // So does cancelling its task.
+  // Cancelling its task ends it there.
   let never: Channel<string> = channel()
   let stuck = thread(f(stop) = {
-    let got = wait_for(never, stop).await
-    print(got)
+    let got = wait_for(never).await
+    print("never: " + got)
     got
   })
   sleep(10).await

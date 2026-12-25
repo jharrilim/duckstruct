@@ -116,6 +116,7 @@ impl Program {
         let called = match &inst.op {
           Op::Within { .. } | Op::Race => return true,
           Op::Call { func, .. } => Some(func.as_str()),
+          Op::Thread(ThreadOp::Start(entry), _) => Some(entry.as_str()),
           _ => None,
         };
         if let Some(name) = called.filter(|name| seen.insert(name)) {
@@ -431,6 +432,24 @@ pub(crate) enum NetOp {
 }
 
 impl NetOp {
+  /// What only the main thread can do, as the system has one of it for the whole program: said of
+  /// this one, if it's of that.
+  pub(crate) fn main_threads(self) -> Option<&'static str> {
+    match self {
+      NetOp::Turn | NetOp::Turned | NetOp::Within => Some("`testing`"),
+      NetOp::Spawn | NetOp::Problem | NetOp::Stream | NetOp::Ended | NetOp::Stop | NetOp::End => {
+        Some("other programs")
+      }
+      NetOp::Stdin => Some("stdin"),
+      NetOp::SignalSet
+      | NetOp::SignalNext
+      | NetOp::SignalDone
+      | NetOp::SignalChild
+      | NetOp::ExitBy => Some("signals"),
+      _ => None,
+    }
+  }
+
   pub(crate) const ALL: [NetOp; 47] = [
     NetOp::Connect,
     NetOp::ConnectTls,
@@ -981,9 +1000,6 @@ pub(crate) enum ChannelOp {
   Close,
   /// A task that ends when a value is sent or it's closed (at once if either is so).
   Wait,
-  /// On a thread, waits until a value is sent or it's closed (at once if either is so): a
-  /// boolean, false if the thread's task was cancelled first.
-  Block,
   /// The channel as one of another kind: one made without saying what it carries
   /// (`channel()`'s), where it's said. The same pointer; it takes the operand.
   As,
@@ -1007,7 +1023,6 @@ impl ChannelOp {
       ChannelOp::Closed => "closed",
       ChannelOp::Close => "close",
       ChannelOp::Wait => "wait",
-      ChannelOp::Block => "block",
       ChannelOp::As => "as",
       ChannelOp::Enter(false) => "enter_reading",
       ChannelOp::Enter(true) => "enter_changing",
@@ -1029,9 +1044,12 @@ pub(crate) enum ThreadOp {
   Take,
   /// In a thread's entry, whether its task has been cancelled (the id, a number): a boolean.
   Stopping,
-  /// On a thread, waits the milliseconds (a number), unless its task is cancelled first: a
-  /// boolean, false then. `time::sleep` on a thread.
-  Sleep,
+  /// In a thread's entry, runs the thread's tasks until none are left: all that the function
+  /// started. (With the function's own task, if it gave one.)
+  Loop,
+  /// In a thread's entry, whether a task (that's over) has a value: a boolean, false if it was
+  /// cancelled.
+  Ended,
   /// In a thread's entry, the value (the second operand, which it takes) put in the job's
   /// task (the job's address, an integer), or dropped if the task's been cancelled.
   Done,
@@ -1044,7 +1062,8 @@ impl ThreadOp {
       ThreadOp::Take => "take",
       ThreadOp::Stopping => "stopping",
       ThreadOp::Done => "done",
-      ThreadOp::Sleep => "sleep",
+      ThreadOp::Loop => "loop",
+      ThreadOp::Ended => "ended",
     }
   }
 }

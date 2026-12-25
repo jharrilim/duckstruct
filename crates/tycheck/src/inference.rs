@@ -887,7 +887,13 @@ impl TyCheck {
           }
           let written = *value;
           let before = self.ty_db.next_expr();
-          let value = self.infer_value(scope, value, module_map);
+          // A pattern may name a part that has no value (`Result::Ok { value }`, of a function that ends in
+          // `print(...)`): it's using the name that's an error then.
+          let value = if matches!(self.hir_db.get_expr(value), Expr::PatternRead { .. }) {
+            self.infer_expr(scope, value, module_map)
+          } else {
+            self.infer_value(scope, value, module_map)
+          };
           if let Some(span) = self.hir_db.name_span(&written) {
             self.note_name(written, span, value);
           }

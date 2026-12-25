@@ -63,9 +63,8 @@ __fs(what: number, path: string, arg: string, data: bytes)   // net's { ok, n, d
 ```
 
 `files.c` does each call on a helper thread of its own, as the system's calls on files block
-and can't be waited for with `poll()`. When one is done, it writes a byte to a pipe that
-`net.c`'s `ds_net_wait` watches, as `process.c` does for children, and hands the result to
-`net.c`, which finishes the task. A `within` that gives up on one makes it fail at once; the
+and can't be waited for with `poll()`. When one is done, it goes to the inbox of the
+loop that asked (`ds_loop_help` in `net.c`), and its result to `net.c`, which finishes the task. A `within` that gives up on one makes it fail at once; the
 call itself can't be stopped, and is forgotten when it's done.
 
 - `list` gives the names with a `/` between each two, the one byte no name can have. (A NUL

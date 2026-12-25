@@ -1,6 +1,6 @@
 /* The `net` module's sockets (TCP and UDP) for programs compiled through LLVM (see docs/design/net.md
  * and crates/codegen/src/llvm/net.rs, the program's side). Linked into a program that uses
- * `net`; everything here runs on the program's main thread, except name lookups.
+ * `net`; everything here runs on the thread whose tasks it's for, except what helpers do.
  *
  * - Open sockets are a table of slots. A handle is a slot's index plus 1, plus 65536 times
  *   the slot's generation, which goes up each time the slot is freed: so 0 is never one,
@@ -14,8 +14,12 @@
  *   waiting reads in order. It reads from the socket only while a read waits, so a slow
  *   reader leaves data with the system. Writes, and `close_write`, go out in order.
  * - A name that isn't an address (`"localhost"`) is looked up on a helper thread, as
- *   `getaddrinfo` blocks; the thread writes a byte to a pipe for each one it's done, and
- *   `ds_net_wait` watches the pipe too.
+ *   `getaddrinfo` blocks.
+ * - What other threads have for this one's tasks, as that a lookup is done, comes as a `letter` to
+ *   its inbox (`ds_loop_post`), which `ds_net_wait` opens. It watches a pipe for them while it waits.
+ * - All of this is one *loop*, which runs one thread's tasks. In a program compiled with
+ *   `DS_THREADS`, each thread has its own of everything that's `PER_LOOP`, so none of it needs a
+ *   lock. A letter goes to the loop that asked for what's in it.
  * - Strings and bytes from the program are counted blocks: a pointer to the payload, with
  *   the length 16 bytes before it. They're copied; nothing here keeps them.
  *
@@ -47,10 +51,9 @@
  * - The program's own stdin (`ds_net_stdin`) is such a `pipe` too.
  *
  * - The `file` module's folders and paths (`files.c`, in a program compiled with `DS_FILES`)
- *   are jobs for a helper thread of their own, which tells of each one done through a pipe
- *   `ds_net_wait` watches too. So is the `crypto` module's password hashing (`crypto.c`, with
- *   `DS_CRYPTO`), on a thread of its own, and the `thread` module's pool (`thread.c`, with
- *   `DS_THREADS`), which ends its tasks itself, through the program.
+ *   are jobs for a helper thread of their own (`ds_loop_help`), and so is the `crypto` module's
+ *   password hashing (`crypto.c`, with `DS_CRYPTO`). The `thread` module's pool (`thread.c`, with
+ *   `DS_THREADS`) sends letters too, and ends its tasks itself, through the program.
  *
  * - A connection can become a WebSocket (`ds_net_ws_open`, with `websocket.c`, in a program
  *   compiled with `DS_WEBSOCKET`). A `MESSAGE` read then gives a whole message, or a ping, a
@@ -93,6 +96,13 @@
 
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
+#endif
+
+/* What each thread that runs tasks has its own of. */
+#ifdef DS_THREADS
+#define PER_LOOP _Thread_local
+#else
+#define PER_LOOP
 #endif
 
 /* The program's side (net.rs). */
@@ -250,11 +260,39 @@ typedef struct done {
   char *from;       /* a datagram's sender: malloc'd, or NULL */
 } done;
 
+/* Something for a loop's inbox. It's the start of whatever it's about, and `thread.c`, `channel.c`,
+ * `files.c`, `crypto.c` and `io.rs` know what's in it. */
+typedef struct letter {
+  struct letter *next;
+  void (*run)(struct letter *);  /* a helper's: does the work, on the helper's thread */
+  void (*open)(struct letter *); /* what to do with it, on the loop it's for */
+  struct loop *to;
+  int64_t awaited; /* whether it's one of those `awaited` counts */
+} letter;
+
+/* Where a loop's letters come. It's never freed, as whoever sends one may still be poking. */
+typedef struct loop {
+  pthread_mutex_t mutex;
+  letter *head, *tail;
+  /* Whether it's waiting, or about to, and so has to be woken; and whether it has been. */
+  int asleep, poked;
+  int pipe[2];
+} loop;
+
+/* A thread that does what blocks, one letter at a time in the order they were given. */
+typedef struct {
+  pthread_mutex_t mutex;
+  pthread_cond_t work;
+  letter *head, *tail;
+  int started;
+} helper;
+enum { LOOKUPS, FILES, HASHES, READS, HELPERS };
+
 /* A name lookup for the helper thread. */
 enum lookup_for { FOR_CONNECT, FOR_CONNECT_TLS, FOR_LISTEN, FOR_LOOKUP, FOR_BIND };
 typedef struct job {
-  struct job *next;
-  struct job *next_waiting; /* in `waiting`, which only the main thread uses */
+  letter letter;
+  struct job *next_waiting; /* in `waiting`, which only the loop that asked uses */
   int for_what;
   char *host, *port;
   void *task; /* NULL once it has failed for taking too long */
@@ -272,24 +310,26 @@ void ds_process_drop(void *task);
 #endif
 
 #ifdef DS_FILES
-/* Folders and paths (`files.c`): what to watch to hear of a job's end, or -1; what to do
- * then; and giving up on a task one has. */
-int ds_files_fd(void);
-void ds_files_done(void);
+/* Folders and paths (`files.c`): giving up on a task a job has. */
 void ds_files_drop(void *task);
 #endif
 
 #ifdef DS_CRYPTO
 /* Password hashing (`crypto.c`): the same, for its jobs. */
-int ds_crypto_fd(void);
-void ds_crypto_done(void);
 void ds_crypto_drop(void *task);
 #endif
 
 #ifdef DS_THREADS
-/* Threads (`thread.c`): what to watch to hear of a job's end, or -1; and what to do then. */
-int ds_threads_fd(void);
-int ds_threads_done(void);
+/* Threads (`thread.c`): whether this is one of its own, and giving the blocks this one has freed
+ * to the others. */
+int ds_thread_on_worker(void);
+void ds_pool_give(void);
+/* That this one, one of its own, waits from here on, or no longer does. */
+void ds_thread_waits(int waits);
+/* Children, signals and stdin are the main thread's. */
+#define ON_MAIN !ds_thread_on_worker()
+#else
+#define ON_MAIN 1
 #endif
 
 #ifdef DS_CHANNELS
@@ -318,22 +358,23 @@ typedef struct {
 } timer;
 
 /* A heap: `timers[i]` is due before `timers[2 * i + 1]` and `timers[2 * i + 2]`. */
-static timer *timers;
-static int64_t timer_count, timer_room, timers_set;
-static sock *slots;
-static int64_t slot_count;
-static done *ready_head, *ready_tail;
+static PER_LOOP timer *timers;
+static PER_LOOP int64_t timer_count, timer_room, timers_set;
+static PER_LOOP sock *slots;
+static PER_LOOP int64_t slot_count;
+static PER_LOOP done *ready_head, *ready_tail;
 /* Tasks held: queued work, lookups, connects, and results not yet handed over. */
-static int64_t pending;
+static PER_LOOP int64_t pending;
 
-static int set_up;
-static pthread_mutex_t lookup_mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t lookup_work = PTHREAD_COND_INITIALIZER;
-static job *work_head, *work_tail, *found_head;
-static int lookup_started;
-static int lookup_pipe[2];
-static int64_t resolving;
-static job *waiting;
+static PER_LOOP int set_up;
+/* This loop's inbox, once it has been asked for, and how many letters are sure to come to it. */
+static PER_LOOP loop *inbox;
+static PER_LOOP int64_t awaited;
+/* The lookups the helper has. */
+static PER_LOOP job *waiting;
+
+#define HELPER {.mutex = PTHREAD_MUTEX_INITIALIZER, .work = PTHREAD_COND_INITIALIZER}
+static helper helpers[HELPERS] = {HELPER, HELPER, HELPER, HELPER};
 
 static void *must(void *p) {
   if (!p) {
@@ -1258,25 +1299,150 @@ static int resolve(const char *host, const char *port, int flags, struct addrinf
   return getaddrinfo(host, port, &hints, found);
 }
 
-static void *lookup_worker(void *unused) {
-  (void)unused;
-  for (;;) {
-    pthread_mutex_lock(&lookup_mutex);
-    while (!work_head) pthread_cond_wait(&lookup_work, &lookup_mutex);
-    job *j = work_head;
-    work_head = j->next;
-    if (!work_head) work_tail = NULL;
-    pthread_mutex_unlock(&lookup_mutex);
-    j->err = resolve(j->host, j->port, passive(j->for_what) ? AI_PASSIVE : 0, &j->found);
-    pthread_mutex_lock(&lookup_mutex);
-    j->next = found_head;
-    found_head = j;
-    pthread_mutex_unlock(&lookup_mutex);
-    char byte = 1;
-    while (write(lookup_pipe[1], &byte, 1) < 0 && errno == EINTR) {
+/* This thread's loop, for others to send letters to, or NULL if it can't have a pipe (`errno` says
+ * why). */
+void *ds_loop_here(void) {
+  if (inbox) return inbox;
+  loop *l = must(calloc(1, sizeof *l));
+  if (pipe(l->pipe) < 0) {
+    int err = errno;
+    free(l);
+    errno = err;
+    return NULL;
+  }
+  pthread_mutex_init(&l->mutex, NULL);
+  nonblocking(l->pipe[0]);
+  to_ourselves(l->pipe[1]);
+  return inbox = l;
+}
+
+/* `sent`, which the loop that's running is sure to get: `ds_net_wait` waits for it. */
+void ds_loop_expect(void *sent, void (*open)(letter *)) {
+  letter *l = sent;
+  if (!(l->to = ds_loop_here())) {
+    perror("duckstruct: the runtime couldn't make a pipe");
+    abort();
+  }
+  l->open = open;
+  l->awaited = 1;
+  awaited++;
+}
+
+/* Puts `sent` in the inbox of the loop it's for, from any thread. It's that loop's from then on. */
+void ds_loop_post(void *sent) {
+  letter *l = sent;
+  loop *to = l->to;
+  l->next = NULL;
+  pthread_mutex_lock(&to->mutex);
+  if (to->tail) to->tail->next = l;
+  else to->head = l;
+  to->tail = l;
+  int poke = to->asleep && !to->poked;
+  if (poke) to->poked = 1;
+  pthread_mutex_unlock(&to->mutex);
+  char byte = 0;
+  while (poke && write(to->pipe[1], &byte, 1) < 0 && errno == EINTR) {
+  }
+}
+
+/* Before the loop waits for its pipe: whether there are letters already. If not, one that comes
+ * from now on writes to the pipe. */
+static int letters_came(void) {
+  pthread_mutex_lock(&inbox->mutex);
+  int came = inbox->head != NULL;
+  inbox->asleep = !came;
+  pthread_mutex_unlock(&inbox->mutex);
+  return came;
+}
+
+/* Opens the letters that have come, in order: whether there were any. */
+static int open_letters(int readable) {
+  char drained[64];
+  if (readable)
+    while (read(inbox->pipe[0], drained, sizeof drained) > 0) {
     }
+  pthread_mutex_lock(&inbox->mutex);
+  inbox->asleep = inbox->poked = 0;
+  letter *l = inbox->head;
+  inbox->head = inbox->tail = NULL;
+  pthread_mutex_unlock(&inbox->mutex);
+  int any = l != NULL;
+  while (l) {
+    letter *next = l->next;
+    awaited -= l->awaited;
+    l->open(l);
+    l = next;
+  }
+#ifdef DS_THREADS
+  if (any) ds_pool_give();
+#endif
+  return any;
+}
+
+static void *help(void *of) {
+  helper *h = of;
+  for (;;) {
+    pthread_mutex_lock(&h->mutex);
+    while (!h->head) pthread_cond_wait(&h->work, &h->mutex);
+    letter *l = h->head;
+    h->head = l->next;
+    if (!h->head) h->tail = NULL;
+    pthread_mutex_unlock(&h->mutex);
+    l->run(l);
+    ds_loop_post(l);
   }
   return NULL;
+}
+
+/* Has helper `which` do `run(given)`, and then this loop `open(given)`. */
+void ds_loop_help(int64_t which, void *given, void (*run)(letter *), void (*open)(letter *)) {
+  helper *h = &helpers[which];
+  letter *l = given;
+  l->run = run;
+  l->next = NULL;
+  ds_loop_expect(l, open);
+#ifdef DS_THREADS
+  /* A whole file that's read or written on a thread with nothing else to do is no trouble there, and
+   * so files are read at once on several. */
+  if (which == READS && pending == 1 && !ON_MAIN) {
+    run(l);
+    ds_loop_post(l);
+    return;
+  }
+#endif
+  pthread_mutex_lock(&h->mutex);
+  if (!h->started) {
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, help, h) != 0) {
+      fputs("duckstruct: the runtime couldn't start a helper thread\n", stderr);
+      abort();
+    }
+    pthread_detach(thread);
+    h->started = 1;
+  }
+  if (h->tail) h->tail->next = l;
+  else h->head = l;
+  h->tail = l;
+  pthread_cond_signal(&h->work);
+  pthread_mutex_unlock(&h->mutex);
+}
+
+/* On the helper. */
+static void do_lookup(letter *l) {
+  job *j = (job *)l;
+  j->err = resolve(j->host, j->port, passive(j->for_what) ? AI_PASSIVE : 0, &j->found);
+}
+
+static void take_lookup(letter *l) {
+  job *j = (job *)l;
+  job **at = &waiting;
+  while (*at != j) at = &(*at)->next_waiting;
+  *at = j->next_waiting;
+  if (j->task) resolved(j->for_what, j->task, j->host, j->found, j->err, j->by);
+  else if (j->err == 0) freeaddrinfo(j->found);
+  free(j->host);
+  free(j->port);
+  free(j);
 }
 
 /* Looks `host` up, for `for_what`: at once if it's an address, else on the helper. `by` is
@@ -1289,18 +1455,9 @@ static void look_up(int for_what, void *task, const char *host, const char *port
     resolved(for_what, task, host, found, err, by);
     return;
   }
-  if (!lookup_started) {
-    lookup_started = 1;
-    if (pipe(lookup_pipe) < 0) {
-      fail(task, errno_name(errno));
-      lookup_started = 0;
-      return;
-    }
-    nonblocking(lookup_pipe[0]);
-    to_ourselves(lookup_pipe[1]);
-    pthread_t thread;
-    pthread_create(&thread, NULL, lookup_worker, NULL);
-    pthread_detach(thread);
+  if (!ds_loop_here()) {
+    fail(task, errno_name(errno));
+    return;
   }
   job *j = must(calloc(1, sizeof *j));
   j->for_what = for_what;
@@ -1310,37 +1467,7 @@ static void look_up(int for_what, void *task, const char *host, const char *port
   j->by = by;
   j->next_waiting = waiting;
   waiting = j;
-  resolving++;
-  pthread_mutex_lock(&lookup_mutex);
-  if (work_tail) work_tail->next = j;
-  else work_head = j;
-  work_tail = j;
-  pthread_cond_signal(&lookup_work);
-  pthread_mutex_unlock(&lookup_mutex);
-}
-
-/* The lookups the helper has finished. */
-static void take_lookups(void) {
-  char drained[64];
-  while (read(lookup_pipe[0], drained, sizeof drained) > 0) {
-  }
-  pthread_mutex_lock(&lookup_mutex);
-  job *j = found_head;
-  found_head = NULL;
-  pthread_mutex_unlock(&lookup_mutex);
-  while (j) {
-    job *next = j->next;
-    resolving--;
-    job **at = &waiting;
-    while (*at != j) at = &(*at)->next_waiting;
-    *at = j->next_waiting;
-    if (j->task) resolved(j->for_what, j->task, j->host, j->found, j->err, j->by);
-    else if (j->err == 0) freeaddrinfo(j->found);
-    free(j->host);
-    free(j->port);
-    free(j);
-    j = next;
-  }
+  ds_loop_help(LOOKUPS, j, do_lookup, take_lookup);
 }
 
 /* The leaves. */
@@ -2038,7 +2165,7 @@ int64_t ds_net_pending(void) {
 /* Has a listener with no file handles left for a connection try again shortly, and says so
  * on stderr, at most once a minute. The connections waiting stay with the system. */
 static void wait_for_handles(sock *s, const char *code) {
-  static int64_t said;
+  static PER_LOOP int64_t said;
   int64_t now = now_ms();
   s->retry_at = now + 50;
   if (said && now - said < 60000) return;
@@ -2180,22 +2307,18 @@ static void expire(void) {
   }
 }
 
-#if defined(DS_CANCEL) || defined(DS_TESTING) || defined(DS_PROCESS) || defined(DS_FILES) || \
-    defined(DS_SIGNALS) || defined(DS_CRYPTO) || defined(DS_CHANNELS) || defined(DS_THREADS)
-/* For `cancel.c`, `testing.c`, `process.c`, `files.c`, `signals.c`, `crypto.c`, `channel.c` and
- * `thread.c`, about tasks of their own: one they will end, and its end. */
+/* For `cancel.c`, `testing.c`, `process.c`, `files.c`, `signals.c`, `crypto.c`, `channel.c`,
+ * `thread.c` and `io.rs`, about tasks of their own: one they will end, and its end. */
 void ds_net_hold(void) {
   setup();
   pending++;
 }
 
 void ds_net_done(void *task, int ok) { ready(task, ok, 0, NULL, 0, ""); }
-#endif
 
-#ifdef DS_THREADS
-/* For `thread.c`, which ends a task itself, through the program: one it held is over. */
+/* For `thread.c` and `io.rs`, which end a task themselves, through the program: one they held is
+ * over. */
 void ds_net_release(void) { pending--; }
-#endif
 
 #if defined(DS_FILES) || defined(DS_CRYPTO)
 /* For `files.c` and `crypto.c`: the same, with a number, a copy of `len` bytes at `data` (which may be
@@ -2334,11 +2457,7 @@ void ds_net_drop(void *task) {
   ds_crypto_drop(task);
 #endif
 #ifdef DS_CHANNELS
-  /* A channel's waits aren't held until they end, so this one is now. */
-  if (ds_chan_drop(task)) {
-    pending++;
-    fail(task, "");
-  }
+  if (ds_chan_drop(task)) fail(task, "");
 #endif
 }
 #endif
@@ -2366,6 +2485,15 @@ static int deliver(void) {
   }
   return any;
 }
+
+#ifdef DS_THREADS
+/* `thread.c`'s: a thread's function has returned, and nothing it started is still going. What it
+ * opened and didn't close is closed, as the program's is when that ends. */
+void ds_loop_over(void) {
+  for (int64_t i = 0; i < slot_count; i++)
+    if (slots[i].used) close_connection(&slots[i]);
+}
+#endif
 
 #ifdef __APPLE__
 /* `poll()`, but for devices too. macOS's refuses those that stdin can be (`/dev/null`,
@@ -2398,14 +2526,16 @@ static int wait_on(struct pollfd *fds, nfds_t n, int ms) {
 #define wait_on poll
 #endif
 
-int ds_net_wait(int fd) {
+/* Waits until something happens that a task may be waiting for, and hands over what it gave:
+ * whether any task may have gone on. */
+int ds_net_wait(void) {
   setup();
 #ifdef DS_CANCEL
   /* A `within` whose time is up, but that a result may have been on its way to. Results go
    * first, for as many waits as it may take to reach it through others inside it; but not
    * for ever, as a program can keep making them. Then it gives up, before anything else is
    * taken from a connection, and the reads left waiting for that get what's there. */
-  static int put_off;
+  static PER_LOOP int put_off;
   if (giving_up()) {
     if (ready_head && put_off++ < 100) return deliver();
     done *late = ready_head, *last = ready_tail;
@@ -2424,7 +2554,7 @@ int ds_net_wait(int fd) {
   /* With results to give already, as from a channel, the sockets needn't be asked about first: a
    * request can take many such steps. But they are every so often, as a program can keep making
    * them, and when a limit has passed, so that what's due comes in its order. */
-  static int unasked;
+  static PER_LOOP int unasked;
   if (ready_head && unasked < 16 && until_limit() != 0) {
     unasked++;
     return deliver();
@@ -2436,34 +2566,23 @@ int ds_net_wait(int fd) {
   int64_t watched = 0;
   for (int64_t i = 0; i < slot_count; i++)
     if (interest(i)) watched++;
-  int ended = -1, files = -1, signalled = -1, hashed = -1, threaded = -1, finished = 0;
+  int ended = -1, signalled = -1, opened = 0;
 #ifdef DS_PROCESS
-  ended = ds_process_fd();
-#endif
-#ifdef DS_FILES
-  files = ds_files_fd();
+  if (ON_MAIN) ended = ds_process_fd();
 #endif
 #ifdef DS_SIGNALS
-  signalled = ds_signals_fd();
+  if (ON_MAIN) signalled = ds_signals_fd();
 #endif
-#ifdef DS_CRYPTO
-  hashed = ds_crypto_fd();
-#endif
-#ifdef DS_THREADS
-  threaded = ds_threads_fd();
-#endif
-  int extra = (fd >= 0) + (resolving > 0) + (ended >= 0) + (files >= 0) + (signalled >= 0) +
-              (hashed >= 0) + (threaded >= 0);
+  /* The main thread's loop needs its inbox only while a letter is sure to come: with none, a task that
+   * waits for a channel waits for ever. Another's can always be sent one, by the main thread. */
+  int lettered = inbox && (awaited > 0 || !ON_MAIN);
+  int extra = lettered + (ended >= 0) + (signalled >= 0);
   struct pollfd *fds = must(malloc((size_t)(watched + extra + 1) * sizeof *fds));
   int64_t *which = must(malloc((size_t)(watched + 1) * sizeof *which));
   nfds_t n = 0;
-  if (fd >= 0) fds[n++] = (struct pollfd){.fd = fd, .events = POLLIN};
-  if (resolving > 0) fds[n++] = (struct pollfd){.fd = lookup_pipe[0], .events = POLLIN};
+  if (lettered) fds[n++] = (struct pollfd){.fd = inbox->pipe[0], .events = POLLIN};
   if (ended >= 0) fds[n++] = (struct pollfd){.fd = ended, .events = POLLIN};
-  if (files >= 0) fds[n++] = (struct pollfd){.fd = files, .events = POLLIN};
   if (signalled >= 0) fds[n++] = (struct pollfd){.fd = signalled, .events = POLLIN};
-  if (hashed >= 0) fds[n++] = (struct pollfd){.fd = hashed, .events = POLLIN};
-  if (threaded >= 0) fds[n++] = (struct pollfd){.fd = threaded, .events = POLLIN};
   nfds_t first_socket = n;
   for (int64_t i = 0; i < slot_count; i++) {
     short events = interest(i);
@@ -2471,42 +2590,33 @@ int ds_net_wait(int fd) {
     which[n - first_socket] = i;
     fds[n++] = (struct pollfd){.fd = slots[i].fd, .events = events};
   }
-  int readable = 0;
   if (n == 0 && !ready_head && until_limit() < 0) {
     fputs("duckstruct: the net runtime was asked to wait with nothing to wait for\n", stderr);
     abort();
   }
-  int got = wait_on(fds, n, ready_head ? 0 : until_limit());
+  int came = lettered && letters_came();
+  int limit = ready_head || came ? 0 : until_limit();
+#ifdef DS_THREADS
+  int waits = limit != 0 && !ON_MAIN;
+  if (waits) ds_thread_waits(1);
+#endif
+  int got = wait_on(fds, n, limit);
+#ifdef DS_THREADS
+  if (waits) ds_thread_waits(0);
+#endif
+  if (lettered) opened = open_letters(got > 0 && fds[0].revents);
   if (got > 0) {
-    nfds_t k = 0;
-    if (fd >= 0) readable = fds[k++].revents != 0;
-    int looked_up = resolving > 0 && fds[k++].revents;
+    nfds_t k = lettered;
     int children_ended = ended >= 0 && fds[k++].revents;
-    int files_done = files >= 0 && fds[k++].revents;
     int signals_came = signalled >= 0 && fds[k++].revents;
-    int hashes_done = hashed >= 0 && fds[k++].revents;
-    int jobs_done = threaded >= 0 && fds[k++].revents;
 #ifdef DS_PROCESS
     if (children_ended) ds_process_ended();
-#endif
-#ifdef DS_FILES
-    if (files_done) ds_files_done();
 #endif
 #ifdef DS_SIGNALS
     if (signals_came) ds_signals_arrived();
 #endif
-#ifdef DS_CRYPTO
-    if (hashes_done) ds_crypto_done();
-#endif
-#ifdef DS_THREADS
-    if (jobs_done) finished = ds_threads_done();
-#endif
-    (void)jobs_done;
     (void)children_ended;
-    (void)files_done;
     (void)signals_came;
-    (void)hashes_done;
-    if (looked_up) take_lookups();
     for (nfds_t at = first_socket; at < n; at++) {
       short revents = fds[at].revents;
       if (!revents) continue;
@@ -2541,5 +2651,5 @@ int ds_net_wait(int fd) {
   expire();
   free(fds);
   free(which);
-  return deliver() | (finished ? 1 : 0) | (readable ? 2 : 0);
+  return deliver() | opened;
 }

@@ -1,0 +1,105 @@
+// skip-js: `thread` needs a native build
+// memory-varies: what each thread has started when another ends depends on their timing
+// A thread runs the tasks its function starts, as the main thread does (docs/design/http-threads.md).
+use thread::{ thread, Stop }
+use task::{ cancel, channel, group, race, Group }
+use time::{ now, sleep, within }
+
+struct Door { name: string }
+trait Closes { f close(self); }
+impl Closes for Door { f close(self) = print("closed " + self.name) }
+struct Problem { why: string }
+
+f after(ms: number, name: string): Task<string> = { sleep(ms).await; name }
+f open_for(ms: number, name: string): Task<string> = with let d = (Door { name }) { after(ms, name).await }
+f fails(ms: number): Task<Result<string, Problem>> = { sleep(ms).await; Result::Err { error: Problem { why: "it broke" } } }
+f fine(ms: number, name: string): Task<Result<string, Problem>> = Result::Ok { value: open_for(ms, name).await }
+f next(from: Channel<string>): Task<string> = match from.recv().await {
+  Option::Some { value } => value,
+  Option::None => "nothing",
+}
+// Waits as many times as it's deep.
+f deep(n: number): Task<number> = if n == 0 { 0 } else { sleep(0).await; 1 + deep(n - 1).await }
+
+f main() = {
+  print("several at once")
+  let start = now()
+  print(thread(f(stop) {
+    let tasks = [after(300, "a"), after(300, "b"), after(300, "c")]
+    for t in tasks |""| |all| all + t.await
+  }).await)
+  print(now() - start < 800)
+  print(thread(f(stop) = deep(1000).await).await)
+
+  print("race, within and group")
+  print(thread(f(stop) = race([open_for(30000, "slow"), after(5, "quick")]).await).await)
+  print(thread(f(stop) = match within(20, open_for(30000, "late")).await {
+    Result::Ok { value } => value,
+    Result::Err { error } => error.message(),
+  }).await)
+  print(thread(f(stop) = group(f(g: Group<Problem>) {
+    g.start(fine(30000, "beside it"))
+    g.start(fails(20))
+    "never"
+  }).await).await)
+
+  print("cancelled where it waits, with what it started")
+  let begun: Channel<string> = channel()
+  let long = thread(f(stop) = with let d = (Door { name: "outer" }) {
+    let inner = open_for(60000, "inner")
+    begun.send("begun")
+    inner.await
+    print("never")
+  })
+  print(next(begun).await)
+  print(cancel(long).await)
+  // Waiting for a channel, too, and one that nothing awaits.
+  let silent: Channel<string> = channel()
+  let waits = thread(f(stop) = with let d = (Door { name: "a channel" }) {
+    begun.send("begun again")
+    match silent.recv().await { Option::Some { value } => value, Option::None => "never" }
+  })
+  print(next(begun).await)
+  match within(20, waits).await {
+    Result::Ok { value } => print(value),
+    Result::Err { error } => print(error.message()),
+  }
+
+  print("what's left is finished first")
+  let left: Channel<string> = channel()
+  f later(): Task<number> = { sleep(50).await; left.send("done later"); 0 }
+  print(thread(f(stop) { let _ = later(); "returned" }).await)
+  print(left.length())
+  // Cancelled while it finishes: there's nothing to give then.
+  let finishing = thread(f(stop) { let _ = open_for(60000, "left over"); begun.send("returned"); 1 })
+  print(next(begun).await)
+  sleep(20).await
+  print(cancel(finishing).await)
+
+  print("a task given back, and threads from threads")
+  print(thread(f(stop) = after(5, "its own")).await)
+  print(thread(f(stop) {
+    let here = after(10, "here")
+    let other = thread(f(stop) = after(5, "there").await + thread(f(stop) = " and further").await)
+    here.await + ", " + other.await
+  }).await)
+  // Cancelling one cancels those it started, which it waits for.
+  let nested = thread(f(stop) = thread(f(stop) = with let d = (Door { name: "the second" }) {
+    begun.send("nested")
+    sleep(60000).await
+  }).await)
+  print(next(begun).await)
+  print(cancel(nested).await)
+  // Asked of the outer thread's `Stop`, from the inner one.
+  let asks = thread(f(outer: Stop) = thread(f(stop) {
+    begun.send("asking")
+    let n = while !outer.requested() |0| |n| n + 1
+    begun.send("the outer one has to stop")
+    n
+  }).await)
+  print(next(begun).await)
+  print(cancel(asks).await)
+  print(next(begun).await)
+}
+
+main().await
