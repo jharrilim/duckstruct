@@ -108,6 +108,24 @@ one flattened frame by frame.
 `ds` uses the C library's. With mimalloc as the Rust code's (`#[global_allocator]` in `src/main.rs`, which only `ds` has), it takes 0.2 MB more on disk.
 It's MIT licensed, and built from C, as SQLite is. Compiled programs don't have it. Having it do LLVM's memory too (`override`) gained nothing more.
 
+### One of our own
+
+Two were tried, each about 60 lines, with a 1 MB chunk for each thread. One only goes up and never frees anything up to 64 KB. The other
+puts what's freed, up to 1 KB, in a list for its size (each 16 bytes) and gives it out again. The C library does the rest. All with the changes to scopes,
+medians in turns:
+
+| | C library | mimalloc | Only up | With lists |
+|---|--:|--:|--:|--:|
+| `vector-db`, `ds check --json` | 342 ms | 294 ms | 331 ms | 299 ms |
+| `vector-db`, `--dev` | 688 ms | 593 ms | 659 ms | 578 ms |
+| `api-server`, `ds check --json` | 98 ms | 90 ms | 103 ms | 84 ms |
+| `api-server`, `--dev` | 323 ms | 296 ms | 328 ms | 290 ms |
+| `vector-db`, `ds check --json`, one processor | 763 ms | 645 ms | 800 ms | 694 ms |
+| `vector-db`, `ds check --json`, most memory | 154 MB | 193 MB | 666 MB | 174 MB |
+
+Never freeing gains little, probably as each new block is memory the processor hasn't touched yet. With lists it's as quick as mimalloc, within what the times
+move by, and takes less memory. But what a thread had in its lists is lost when it ends, which would have to be handed on for `ds repl`, and it's unsafe code to look after.
+
 ## What they give
 
 Medians in turns, each with a cache of its own:
