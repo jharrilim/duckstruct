@@ -22,7 +22,32 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   (
     "two structs with one name",
-    "struct P { x: number }\nf a() { struct P { y: number }; 1 }",
+    "struct P { x: number }\nf a() { 1 }\nstruct P { y: number }",
+  ),
+  (
+    "two structs with one name in a function",
+    "f a() { struct P { x: number }; enum P { A }; 1 }",
+  ),
+  (
+    "a function's struct outside it",
+    "f a() { struct P { x: number }; P { x: 1 } }\nlet p: P = a()",
+  ),
+  (
+    "a function's enum outside it",
+    "f a() { enum E { A, B }; E::A }\na()\nprint(E::A)",
+  ),
+  (
+    "a missing variant of a function's enum",
+    "f a() { enum E { A, B { n: i32 } }; print(E::B); E::C }",
+  ),
+  (
+    "two types with one name",
+    "f a() { struct P { x: number }; P { x: 1 } }\nstruct P { x: number }\nf g(p: P) = p.x\nprint(g(a()))",
+  ),
+  ("a path to nothing", "let x = Nope::A"),
+  (
+    "pushing something else onto an enum's variants",
+    "enum E { A, B }\nprint([E::A].push(1))",
   ),
   (
     "a struct with the name of a `let`",

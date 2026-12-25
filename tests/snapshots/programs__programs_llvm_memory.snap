@@ -25,6 +25,8 @@ base64: live=0 allocations=136317 bytes=7574474
 block_comments: live=0 allocations=0 bytes=0
 block_functions_mutual: live=0 allocations=0 bytes=0
 block_redefinition: live=0 allocations=19 bytes=1183
+block_types: live=0 allocations=116 bytes=4162
+block_types_in_use: live=0 allocations=99 bytes=4822
 booleans: live=0 allocations=0 bytes=0
 borrowed_values: live=0 allocations=113 bytes=6582
 bytes: live=0 allocations=3 bytes=107
@@ -231,6 +233,7 @@ os_spawn: live=0 allocations=366 bytes=17339
 os_spawn_only: live=0 allocations=0 bytes=0
 os_stdin: live=0 allocations=33 bytes=1338
 os_write: live=0 allocations=40 bytes=1690
+other_variants: live=0 allocations=231 bytes=9417
 own_error: live=0 allocations=35 bytes=2365
 own_error_trait: live=0 allocations=20 bytes=1223
 own_file_error: live=0 allocations=33 bytes=2336

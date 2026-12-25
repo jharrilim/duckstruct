@@ -46,6 +46,10 @@ pub struct Database {
   /// The modules linked into this program (`crate::link`), each with the run of
   /// expressions lowered from it, in the order they were linked.
   pub(crate) linked: Vec<(String, std::ops::Range<u32>)>,
+  /// The blocks that define types, each named as a module would be: `__block1`, or
+  /// `lib/shapes/__block1` in a module. Its types are called by that name too (`__block1/Point`),
+  /// so that those of two functions aren't mixed up.
+  pub(crate) blocks: Vec<String>,
   /// Where the prelude's expressions start: it's lowered after everything else.
   prelude_start: Option<u32>,
   /// The prelude's text as it was lowered (the prelude and the parts of the modules the
@@ -72,7 +76,7 @@ pub struct Database {
   misplaced_uses: Vec<TextRange>,
   /// What's wrong with `extern` blocks (docs/design/ffi.md), for the checker to report.
   foreign_problems: Vec<ForeignProblem>,
-  /// The types a file defines twice, by any of its blocks (see [`Database::twice_defined`]).
+  /// The types defined twice in one place (see [`Database::twice_defined`]).
   twice_defined: Vec<TwiceDefined>,
   /// The functions C calls by their names (`export f`), in the order they're written.
   exports: Vec<ExportSig>,
@@ -301,7 +305,7 @@ fn parameter_default(function: &str, parameter: &str) -> String {
   format!("__ds_default_arg${}${}", function, parameter)
 }
 
-/// A type with the name of something earlier in its file.
+/// A type with the name of something earlier in its block.
 #[derive(Debug, Clone)]
 pub struct TwiceDefined {
   pub name: String,
@@ -483,10 +487,19 @@ impl Database {
   /// function named `T::g`) made a reference to it: `Set::of`, `m::Set::of` (linked as
   /// `m/Set` and `of`) or the prelude's `f64::from_bits`.
   fn resolve_type_functions(&mut self) {
+    let in_blocks: data_structures::FxHashSet<String> = self
+      .block_stmts()
+      .filter_map(|stmt| match stmt {
+        Stmt::FunctionDef { name, .. } if name.contains("::") => Some(name.clone()),
+        _ => None,
+      })
+      .collect();
     let is_function = |db: &Self, name: &str| {
-      db.defs
+      let at_top = db
+        .defs
         .get(name)
-        .is_some_and(|&at| matches!(db.stmts.get(at), Some((_, Stmt::FunctionDef { .. }))))
+        .is_some_and(|&at| matches!(db.stmts.get(at), Some((_, Stmt::FunctionDef { .. }))));
+      at_top || in_blocks.contains(name)
     };
     let found: Vec<(DatabaseIdx, String)> = self
       .exprs
@@ -504,6 +517,23 @@ impl Database {
         *path = vec![name];
       }
     }
+  }
+
+  /// The statements of every block, which may define types and their functions.
+  pub fn block_stmts(&self) -> impl Iterator<Item = &Stmt> {
+    let blocks = self.exprs.iter().filter_map(|(_, expr)| match expr {
+      Expr::Block { stmts, .. } => Some(stmts),
+      _ => None,
+    });
+    blocks.flatten()
+  }
+
+  /// The modules linked into the program and the blocks that define types: what an item's
+  /// name may start with that the program doesn't write.
+  pub fn name_owners(&self) -> impl Iterator<Item = &str> {
+    self
+      .linked_modules()
+      .chain(self.blocks.iter().map(String::as_str))
   }
 
   /// The module `idx` was lowered from, if it's from one linked into the program rather
@@ -632,9 +662,8 @@ impl Database {
   }
 
   /// What's wrong in the `extern` blocks' declarations.
-  /// The structs, enums and traits with the name of an earlier one in their file, or of a value
-  /// before them where they are. A type is known
-  /// by its name everywhere, so even two in different functions would be mixed up.
+  /// The structs, enums and traits with the name of an earlier one in the same block, or at the
+  /// top level, where one would also replace a value defined before it with its name.
   pub fn twice_defined(&self) -> &[TwiceDefined] {
     &self.twice_defined
   }
@@ -680,7 +709,7 @@ impl Database {
     if self.is_prelude(name) {
       return self.hides_trait(module, name).is_none();
     }
-    let owner = name.rsplit_once('/').map(|(m, _)| m);
+    let owner = crate::link::module_of_item(name);
     let own = match module {
       None => owner.is_none(),
       Some(m) => owner.is_some_and(|o| o == m.replace("::", "/")),
@@ -810,6 +839,7 @@ impl Database {
     self.lower_pending_exports(None, Default::default());
     let regex_lets = self.take_regex_lets();
     for stmt in regex_lets.into_iter().chain(stmts) {
+      let stmt = self.rename_block_types(stmt);
       match &stmt {
         Stmt::VariableDef { name, .. } => {
           self.define(name.clone(), stmt);
@@ -2151,6 +2181,46 @@ impl Database {
     function_body: bool,
     end: syntax::TextSize,
   ) -> Vec<Stmt> {
+    let types: Vec<String> = stmts
+      .iter()
+      .filter_map(|stmt| match stmt {
+        ast::Stmt::StructDef(def) => def.name(),
+        ast::Stmt::EnumDef(def) => def.name(),
+        _ => None,
+      })
+      .map(|name| name.text().to_string())
+      .collect();
+    let outside = self.take_type_functions(&types);
+    let out = self.lower_block_items(stmts, function_body, end);
+    if !types.is_empty() {
+      self.take_type_functions(&types);
+      self.type_functions.extend(outside);
+    }
+    out
+  }
+
+  /// Forgets the functions that the types called `types` have, and returns them.
+  fn take_type_functions(&mut self, types: &[String]) -> Vec<String> {
+    if types.is_empty() {
+      return Vec::new();
+    }
+    let is_theirs = |name: &String| {
+      let ty = name.split("::").next().unwrap_or(name);
+      types.iter().any(|t| t == ty)
+    };
+    let all = std::mem::take(&mut self.type_functions);
+    let (theirs, others) = all.into_iter().partition(is_theirs);
+    self.type_functions = others;
+    let theirs: data_structures::FxHashSet<String> = theirs;
+    theirs.into_iter().collect()
+  }
+
+  fn lower_block_items(
+    &mut self,
+    stmts: Vec<ast::Stmt>,
+    function_body: bool,
+    end: syntax::TextSize,
+  ) -> Vec<Stmt> {
     let mut out = Vec::new();
     let mut stmts = stmts.into_iter();
     while let Some(stmt) = stmts.next() {
@@ -2463,39 +2533,36 @@ impl Database {
   }
 
   fn check_twice_defined(&mut self, root: &ast::Root) {
-    let mut types: data_structures::FxHashMap<String, TextRange> = Default::default();
-    // The values so far at the top level, which a type there would replace. (One in a block, or
-    // after a type of its name, only hides the other.)
-    let mut values = types.clone();
+    // A type can't replace a value of its name at the top level, only hide it in a block.
+    let mut first: data_structures::FxHashMap<(syntax::SyntaxNode, String), (TextRange, bool)> =
+      Default::default();
     for node in root.syntax().descendants() {
-      let at_top = node.parent() == Some(root.syntax());
+      let Some(place) = node.parent() else {
+        continue;
+      };
       let (name, is_type) = match ast::Stmt::cast(node) {
         Some(ast::Stmt::StructDef(def)) => (def.name(), true),
         Some(ast::Stmt::EnumDef(def)) => (def.name(), true),
         Some(ast::Stmt::TraitDef(def)) => (def.name(), true),
-        Some(ast::Stmt::VariableDef(def)) if at_top => (def.name(), false),
-        Some(ast::Stmt::FunctionDef(def)) if at_top => (def.name(), false),
+        Some(ast::Stmt::VariableDef(def)) if place == root.syntax() => (def.name(), false),
+        Some(ast::Stmt::FunctionDef(def)) if place == root.syntax() => (def.name(), false),
         _ => continue,
       };
       let Some(token) = name else {
         continue;
       };
-      let (name, span) = (token.text(), token.text_range());
-      if !is_type {
-        values.insert(name.to_string(), span);
-        continue;
-      }
-      let first = types
-        .get(name)
-        .or_else(|| values.get(name).filter(|_| at_top));
-      match first {
-        Some(&first) => self.twice_defined.push(TwiceDefined {
-          name: name.to_string(),
+      let (name, span) = (token.text().to_string(), token.text_range());
+      let named = (place, name.clone());
+      match first.get(&named) {
+        Some(&(first, _)) if is_type => self.twice_defined.push(TwiceDefined {
+          name,
           first,
           again: span,
         }),
-        None => {
-          types.insert(name.to_string(), span);
+        // (A type stays the first when a value hides it.)
+        Some((_, true)) => {}
+        _ => {
+          first.insert(named, (span, is_type));
         }
       }
     }

@@ -1,0 +1,20 @@
+// An array or map of some of an enum's variants can be given its others.
+struct Input { n: i32 }
+let n = Input::decode("{\"n\": 2}")?.n
+enum T { N { v: i32 }, P, S { s: string } }
+f token(c): T = if c == 1 { T::N { v: c } } else { if c == 2 { T::P } else { T::S { s: "" + c } } }
+print([1, 2, 3].flat_map(f(c) = [token(c)]))
+print([].push(T::P).push(T::N { v: n }).push(token(n + 1)))
+let a = [T::P]
+let b = a.push(T::S { s: "x" })
+print(b.length())
+print(b[1])
+print(for x in b { match x { T::N { v } => "n" + v, T::P => "p", T::S { s } => s } })
+print([T::P, T::P].set(1, T::N { v: 1 }))
+print([(1, T::P)].push((n, T::N { v: n })))
+print([Option::None].push(Option::Some { value: n }))
+let m = ["a": T::P]
+print(m.set("b", T::N { v: 1 }))
+print(for i in 0..n + 1 |[T::P]| |acc| { acc.push(token(i + 1)) })
+print(for x in [1, 2] |[]| |acc| { acc.push(token(x)) })
+print([{ k: T::P }].push({ k: T::N { v: 3 } }))

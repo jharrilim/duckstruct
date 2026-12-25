@@ -14,6 +14,9 @@
 //! [J::Null]`), and so does a call's, whatever its function is declared to return. What
 //! they're declared is found from the expression ([`TyCheck::may_be`]).
 //!
+//! An array of an enum's variants that nothing says more of may be given its others
+//! (`[J::Null].push(J::Num { n: 1 })`): they're one type.
+//!
 //! A generic struct holds others too: a `Set<J>` has what's in it in a field, a map of `J`s,
 //! which may hold what a set of its own type does. And a function that says nothing of a
 //! parameter (`other`, in `s.intersect(other)`) goes by what it's given may hold
@@ -314,13 +317,17 @@ impl TyCheck {
     if !self.held.following {
       self.note_container(scope, *body, init);
     } else if let Some(noted) = self.held.noted.get(body) {
-      return self.more_than(noted, &known).filter(|_| !is_open);
+      let may = self.more_than(noted, &known);
+      return may
+        .or_else(|| self.of_whole_enums(&known))
+        .filter(|_| !is_open);
     }
     if is_open {
       return None;
     }
     if is_holder(&known) {
-      self.own_held(scope, init)
+      let may = self.own_held(scope, init);
+      may.or_else(|| self.of_whole_enums(&known))
     } else {
       self.parts_held(scope, init)
     }
@@ -627,8 +634,34 @@ impl TyCheck {
     true
   }
 
+  /// The type of the array or map `known`, which nothing says more of, where the variants in it
+  /// may be any of their enums': `[Shape::Dot]` may be given a `Shape::Circle`. `None` when
+  /// there are none.
+  fn of_whole_enums(&self, known: &Ty) -> Option<Ty> {
+    let whole = match known {
+      Ty::Array(array) => Ty::array_of(self.whole_enums(&array.element())),
+      Ty::Map(key, value) => Ty::map_of(&self.whole_enums(key), &self.whole_enums(value)),
+      _ => return None,
+    };
+    (whole != known.deconst()).then_some(whole)
+  }
+
+  fn whole_enums(&self, ty: &Ty) -> Ty {
+    let whole = |ty: &Ty| self.whole_enums(ty);
+    match ty {
+      Ty::Union(members) => Ty::union(members.iter().map(whole)),
+      Ty::Tuple(elements) => Ty::Tuple(elements.iter().map(whole).collect()),
+      Ty::Object(Some(fields)) => {
+        let fields = fields.iter().map(|(name, ty)| (name.clone(), whole(ty)));
+        Ty::Object(Some(fields.collect()))
+      }
+      ty => self.fold_start(&ty.deconst()),
+    }
+  }
+
   /// The parameters of the built-in `method`, called on `object` with `args`: `params`, by
-  /// what the array or map is known to hold, unless an argument is something else it may hold.
+  /// what the array or map is known to hold, unless an argument is something else it may hold
+  /// (by what's declared, or another variant of an enum).
   /// Then also the type of the one that holds the arguments too.
   #[allow(clippy::too_many_arguments)]
   pub(super) fn params_held(
@@ -651,10 +684,11 @@ impl TyCheck {
     if others.is_empty() {
       return (params, None);
     }
-    let Some(may) = self.held_by(scope, callee, object) else {
+    let known = self.ty_db.expr(&object).ty();
+    let held = self.held_by(scope, callee, object);
+    let Some(may) = held.or_else(|| self.of_whole_enums(&known)) else {
       return (params, None);
     };
-    let known = self.ty_db.expr(&object).ty();
     let wider = self
       .lookup_primitive_descriptor(&known, method)
       .and_then(|d| (d.signature)(&may));

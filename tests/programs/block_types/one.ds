@@ -1,0 +1,19 @@
+use three::{ P }
+pub f a(n) {
+  struct P { x: number, k: number = 5 }
+  enum E { A { v: number }, B }
+  trait T { f t(self): number }
+  impl T for P { f t(self) = self.x * 2 }
+  impl P {
+    f of(x): P = P { x }
+    f me(self, by = 2) = self.x * by
+  }
+  let p: P = P::of(n)
+  let e: E = if n > 0 { E::A { v: 7 } } else { E::B }
+  let s = match e { E::A { v } => v, E::B => 0 }
+  print(p.t() + p.me() + s + p.k)
+  print(e)
+  match p { P { x } => print(x) }
+  p
+}
+pub f outside(n): P = P { x: "out" + n }

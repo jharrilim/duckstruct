@@ -28,7 +28,7 @@ impl TyCheck {
       return (!self.prelude_code).then(|| "prelude".to_string());
     }
     // A struct of the checked file itself (a module checked on its own) is unqualified.
-    let (owner, _) = name.rsplit_once('/')?;
+    let owner = hir::module_of_item(name)?;
     let here = self.code_module.as_deref().map(|m| m.replace("::", "/"));
     (here.as_deref() != Some(owner)).then(|| owner.replace('/', "::"))
   }
@@ -37,7 +37,7 @@ impl TyCheck {
   /// that declares the type, implemented for it, when the type is opaque or the module is
   /// the standard library's.
   pub(super) fn comes_with_type(&self, trait_name: &str, for_type: &str) -> bool {
-    let module = |name: &str| name.rsplit_once('/').map(|(m, _)| m.to_string());
+    let module = |name: &str| hir::module_of_item(name).map(str::to_string);
     let Some(owner) = module(for_type) else {
       return false;
     };

@@ -1,0 +1,6 @@
+Option::Some { value: 2 }
+4
+([Token::Num { v: 2 }, Token::Plus, Token::Num { v: 2 }, Token::Bad { c: "?" }], 4, true)
+7
+Result::Err { error: "bad: 2" }
+Side::Right
