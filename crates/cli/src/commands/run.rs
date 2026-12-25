@@ -14,17 +14,19 @@ pub fn run(
   path: Option<PathBuf>,
   target: Option<Backend>,
   profile: Profile,
+  incremental: bool,
   debug: bool,
   args: &[OsString],
 ) -> i32 {
   let built = find(path.as_deref()).and_then(|program| {
     let backend = target.unwrap_or(program.backend);
-    let purpose = format!("run-{}", profile.as_str());
+    let purpose = purpose("run", profile, incremental);
     let dir = compile::run_dir(&program.entry, program.root.as_deref(), &purpose)?;
     let built = Compiler::new()
       .exiting_after(true)
       .reusing_builds()
       .with_profile(profile)
+      .with_incremental(incremental)
       .with_debug(debug)
       .compile_to_run(program.entry, program.root, TargetLang::from(backend), &dir)?;
     let mut program = command(&built, backend);
@@ -38,6 +40,12 @@ pub fn run(
       1
     }
   }
+}
+
+/// What a build is for (see `compile::run_dir`): each has a directory of its own.
+pub(super) fn purpose(command: &str, profile: Profile, incremental: bool) -> String {
+  let incremental = if incremental { "-incremental" } else { "" };
+  format!("{}-{}{}", command, profile.as_str(), incremental)
 }
 
 /// A program to build: where it starts, its project if it has one, and what to build it for.

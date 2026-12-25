@@ -1,7 +1,7 @@
 # Quicker optimized builds
 
-Status: step 1 is built (`rc.rs`, `tasks.rs` and `parts.rs` in `crates/codegen/src/llvm/`). Step 2 is prototyped, and waits
-for a decision (see [Decisions](#decisions)).
+Status: steps 1 and 2 are built (`rc.rs`, `tasks.rs`, `parts.rs` and `units.rs` in `crates/codegen/src/llvm/`). "Options"
+has what the prototypes measured, and "as built" what came of them.
 
 ## Goal
 
@@ -146,13 +146,48 @@ What was found by trying:
 It would hold the 28% that's in every program, need a build of its own for each combination of whole-program facts, and
 be shipped with `ds`. A cache holds more after one build, and needs none of that. Not worth it.
 
+### Handlers called through their address
+
+Tried after step 1, for the cache. Natively a function value's kind says which function it is, so everything that holds a
+server's routes had a version for each set of handlers. In the prototype `route`, `middleware` and `after` make what they're
+given into an **erased** function (`Kind::Erased`): a pointer to a counted block with the address of its code, how to drop
+what it captured, and that. All that take and give the same are one kind.
+
+The same code between builds, going into LLVM, with copies of the small functions it calls:
+
+| Built before | Built now | Before | Erased |
+|---|---|--:|--:|
+| `vector-db` | with a route added | 93.4% | 99.8% |
+| `api-server` | with a route added | 83.9% | 98.2% |
+| `http_basic` | `api-server` | 54% | 59% |
+| `api-server` | `http_basic` | 70% | 78% |
+| `vector-db` | `api-server` | 8.5% | 9.0% |
+
+- **It's for edits to one program.** `vector-db` counts atomically since it searches on threads, and shares next to nothing
+  with programs that don't, erased or not.
+- **Without a cache it gains little**: 3 to 6% less processor time to build the examples, close to noise.
+- **The indirect call costs nothing to speak of, but what's around it can.** Instructions for a whole small request, over those before:
+
+  | | `api-server`, `/add` | `vector-db`, `/stats` |
+  |---|--:|--:|
+  | A task around each handler and around the server | 1.061 | 1.032 |
+  | Around each handler only | 1.040 | 1.007 |
+  | Around those that wait only | 1.007 | 1.007 |
+  | The same, with all routes one kind whether they wait or not | 1.023 | 1.009 |
+
+  Without the last, a program's first handler that waits, or doesn't, makes new versions again (94.2% for `vector-db`). Requests
+  a second were the same for all of these, within noise.
+- **An error loses its type** on the way out of `server.handler()`: it's one with the same message. Only a program that calls
+  the handler itself, as tests do, can tell. A real one could keep the error erased instead.
+- The prototype hides types from the checker (`__not_a_task`), which a real one shouldn't.
+
 ## Decisions
 
 1. **First, less code and the object in parts.** Both are small, neither depends on a cache being warm, and programs
    come out the same or lighter. 10.3 s becomes 7.0.
-2. **Then units, with a cache, for larger programs.** To be decided, as it isn't free: 3 to 4% more instructions in
-   the server. Where they come from hasn't been looked into, and some can likely be won back. Most of a build after an edit is then our own checking. If any loss is too much, units
-   can be for a profile of their own, with `release` staying whole.
+2. **Then units, with a cache, for who asks: `--incremental`.** Units cost the program a little, and the goal is that none
+   gets slower. So `ds compile` goes on optimizing the whole, and an incremental build goes in a folder of its own, so that it
+   isn't shipped by mistake.
 3. **No prebuilt library**, and no lower inlining limit.
 
 ## Step 1 as built
@@ -196,6 +231,54 @@ searches a second, both within this machine's noise. (This is since [sharing.md]
 the index quicker by themselves. The tables above are from before those. With the example searching on several threads, as it
 does now, it compiles in 8.0 s rather than 11.7, and answers as fast.)
 
+## Step 2 as built
+
+`ds compile --incremental`, and `ds run` and `ds test` with `--release --incremental`. The code is `units.rs`, which
+cuts the text of the module with what `pieces.rs` has for unoptimized builds.
+
+1. What the program never uses is dropped. With fewer than 10,000 instructions left, it's optimized whole, as ever.
+2. Functions that are only called get LLVM's `fastcc`, and LLVM works out the attributes of each from itself and what it calls.
+   Nothing here depends on a function's callers, so a library's functions are the same in every program.
+3. The text is cut into units:
+   - **What's small (100 lines or fewer) is in no unit of its own.** Each unit has a copy of those it can come to call
+     (`linkonce_odr`, in a comdat), and the linker keeps one of those that are left. The prototype had a unit for each of
+     these too: 1,080 of the 1,375 functions of `vector-db`.
+   - A large function of a library is a unit. So is each of the backend's own, and of an `impl`.
+   - The large functions of one of the program's modules are one unit together.
+   - `main`, the top level, the functions of the program's first file and the globals that change are the rest.
+   - What's called from one place, in the program's own code, is in its caller's unit. What nothing in another unit
+     names is `internal`.
+4. A unit's object is kept in `<cache>/units` under a hash of its text, the names of its functions in the source, LLVM's
+   version and the machine. Those that are missing are optimized and compiled, the largest first, a thread for each processor.
+5. Each unit has a table of its functions for backtraces, made once it's optimized. The program's last object, made every
+   time, has the table of those tables, and the end of the program's code.
+
+**Looking up units needs no LLVM**: the prototype read the whole module again for each, 3 s of processor time in all. That,
+and the copies, are why this is quicker than what the prototype promised.
+
+| Building, 4 processors | Whole | Incremental, the first | After an edit | With a new route |
+|---|--:|--:|--:|--:|
+| `examples/vector-db` | 6.5 s | 3.7 s | 2.2 s | 2.3 s |
+| `examples/api-server` | 3.4 s | 1.8 s | 1.0 s | 0.9 s |
+
+(The middle of 3. The edits: a constant, a message, a number in `graph.ds`. With only a comment changed, nothing is compiled, and
+`vector-db` takes 1.7 s.) A new route makes 21 of `vector-db`'s 257 units again, all small: `__dispatch` and the others with a
+version for each set of handlers. So [erased handlers](#handlers-called-through-their-address) would gain next to nothing.
+On one processor the first incremental build takes as long as a whole one, 9.8 s.
+
+What the program pays, in instructions over the same built whole:
+
+| | |
+|---|--:|
+| `vector-db`: a small request | 1.013 |
+| `vector-db`: building the index and searching | 1.016 |
+| `api-server`: a small request | 1.02 |
+
+A unit no build has used for 30 days is removed, by a build that makes others, once a day at most. `vector-db`'s take 2.5 MB.
+
+An incremental build is made whole where `parts.rs` would make one object (debug info isn't accepted with it): a sanitizer, a
+library, and a program that links C libraries of its own.
+
 ## Tests
 
 - `programs_llvm_in_parts`: every program of `tests/programs` in parts of 50 instructions, so nearly all are in several,
@@ -204,8 +287,12 @@ does now, it compiles in 8.0 s rather than 11.7, and answers as fast.)
 - `llvm_only_the_count_is_inlined_where_values_are_let_go`: `ds_drop_s_last` is called, and `ds_drop_s` isn't.
 - `parts.rs`: how many parts there are, and what goes in each.
 - The memory snapshot: every program makes as many allocations as before. Async functions' frames are other sizes.
-- For step 2: a table of what goes in each unit for a small module. An edit compiles only its own again. Two programs that
-  differ only in whether they cancel tasks, or start threads, don't share what that changes.
+- `programs_llvm_incremental`: every program of `tests/programs` in units, sharing a cache, prints what it should or fails
+  with the same message. Its backtrace starts and ends with the same functions: those between depend on what's inlined.
+- `units.rs`: what goes in each unit of a small module and how it's defined there, how metadata is numbered, which
+  unit an edit changes, and which files are cleared.
+- `an_incremental_build_goes_beside_the_release_one`: the flag, its folders, and what it can't be used with.
+- `llvm_units_are_made_once`: a second build makes none, an edit one, and a small program is made whole.
 
 ## Found on the way
 
@@ -213,11 +300,12 @@ A program that bound a C function by a name one of its own functions gets when c
 said nothing. It was meant to be an error, but that only worked where the program's function had been compiled first. Now it
 is one either way.
 
+The same program built with two cache folders wasn't the same bytes. The C runtimes were compiled from files with the number
+of the process in their names, and an object has its source's name in it. Those names are always the same now.
+
 ## Steps
 
 1. **Less code, and the object in parts.** Built.
-2. **Units and their cache** (if decided): about 5.7 s the first time, and 2.5 to 2.8 after most edits. The prototype
-   reads the whole module again for each unit, about 3 s of processor time that a real one wouldn't need. Before it
-   ships: what size counts as small, and removing old entries, which `function-cache.md` still leaves undone.
+2. **Units and their cache**, with `--incremental`. Built.
 3. **Loading modules**, 0.7 to 1.0 s: each of the program's own modules is checked by itself, and then again as part of the
-   whole. After step 2 that's the largest part of a build after an edit, `ds run`'s too. It needs a look of its own.
+   whole. That's now the largest part of an incremental build after an edit, and of `ds run`'s. It needs a look of its own.

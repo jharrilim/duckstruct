@@ -70,4 +70,5 @@ a piece's text decides its code, so the cache outlives a rebuild of `ds`. `FORMA
   leave about 7 MB there; an edited function of the program's own adds an object each time.
 - The program's own top level is compiled every time, and so is checking: now the larger
   part of a build.
-- Optimized builds: designed in [optimized-builds.md](optimized-builds.md).
+- Optimized builds have a cache of their own, for `--incremental`: see [optimized-builds.md](optimized-builds.md). That
+  one removes what isn't used.

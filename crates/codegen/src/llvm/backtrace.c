@@ -24,6 +24,10 @@
 // A function the program defines: where its code starts, its name in the source, or null
 // for one the program has no name for (the runtime's, the last, which marks the end of the
 // program's code), and whether it's the top of what failed: `main`, or the test runner.
+//
+// Or, with `top` IS_TABLE, `start` is a table of more of them: those of one unit of a program made in
+// units (see `units.rs`). Its first row has how many follow it, in `top`.
+#define IS_TABLE 2
 typedef struct {
   const char *start;
   const char *name;
@@ -36,14 +40,23 @@ extern const int64_t ds_frames_len;
 // The most lines printed: a recursion takes one, however deep.
 #define MOST_LINES 64
 
-// The function whose code `at` is in, or -1 for none of the program's.
-static int64_t function_at(const char *at) {
-  int64_t found = -1;
-  for (int64_t i = 0; i < ds_frames_len; i++) {
-    const char *start = ds_frames[i].start;
-    if (start <= at && (found < 0 || start > ds_frames[found].start)) found = i;
+// Of `found` and the `len` functions from `rows`, the one that starts nearest before `at`.
+static const Function *nearest(const Function *found, const Function *rows, int64_t len,
+                               const char *at) {
+  for (int64_t i = 0; i < len; i++) {
+    if (rows[i].top == IS_TABLE) {
+      const Function *table = (const Function *)(const void *)rows[i].start;
+      found = nearest(found, table + 1, table->top, at);
+    } else if (rows[i].start <= at && (!found || rows[i].start > found->start)) {
+      found = &rows[i];
+    }
   }
   return found;
+}
+
+// The function whose code `at` is in, or null for none of the program's.
+static const Function *function_at(const char *at) {
+  return nearest(NULL, ds_frames, ds_frames_len, at);
 }
 
 
@@ -705,10 +718,10 @@ void ds_backtrace(const char *failed_in) {
   for (int64_t depth = 0; frame && depth < 1000000 && !at_top; depth++) {
     // What follows the call: the call itself is just before it.
     const char *returns_to = frame[1];
-    int64_t f = function_at(returns_to - 1);
-    const char *name = f >= 0 ? ds_frames[f].name : NULL;
+    const Function *f = function_at(returns_to - 1);
+    const char *name = f ? f->name : NULL;
     Inlined in[MOST_INLINED];
-    int in_len = f >= 0 ? dwarf_inlined(returns_to - 1, in) : 0;
+    int in_len = f ? dwarf_inlined(returns_to - 1, in) : 0;
     // The functions inlined into this frame first, innermost first; then its own.
     for (int k = 0; k < in_len; k++) {
       int own = k == in_len - 1;
@@ -727,7 +740,7 @@ void ds_backtrace(const char *failed_in) {
       first = 0;
     }
     if (at_top) break;
-    if (f >= 0 && ds_frames[f].top) {
+    if (f && f->top) {
       named_top = name != NULL;
       break;
     }

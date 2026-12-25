@@ -51,6 +51,9 @@ pub(crate) const WALK: &str = "ds_backtrace";
 const TABLE: &str = "ds_frames";
 const TABLE_LEN: &str = "ds_frames_len";
 
+/// In a row in place of whether it's the top: its address is another table's, a unit's.
+const IS_TABLE: u64 = 2;
+
 /// The name of the program's top level, `main`.
 const TOP_LEVEL: &str = "the top level";
 
@@ -110,9 +113,18 @@ pub(crate) fn add_table(
     return;
   }
   add_debug_tables(module, source_names, files);
+  add_end(module);
+  let names = source_names
+    .iter()
+    .map(|(llvm, source)| (llvm.as_str(), source.as_str()))
+    .collect();
+  let entries = rows(module, &names);
+  add_frames(module, &entries);
+}
+
+/// Adds the function that marks the end of the program's code.
+fn add_end(module: &Module) {
   let context = module.get_context();
-  let ptr_t = context.ptr_type(AddressSpace::default());
-  let null = ptr_t.const_null();
   let end = module.add_function(
     "ds_frames_end",
     context.void_type().fn_type(&[], false),
@@ -122,22 +134,35 @@ pub(crate) fn add_table(
   let builder = context.create_builder();
   builder.position_at_end(context.append_basic_block(end, "entry"));
   let _ = builder.build_return(None);
+}
 
+/// A row for each function `module` has code for.
+fn rows<'ctx>(
+  module: &Module<'ctx>,
+  source_names: &HashMap<&str, &str>,
+) -> Vec<inkwell::values::StructValue<'ctx>> {
+  let context = module.get_context();
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let null = ptr_t.const_null();
   // One string for each name, however many versions have it.
   let mut names: HashMap<&str, PointerValue> = HashMap::new();
   let mut entries = Vec::new();
   // A function in a comdat (AddressSanitizer's constructor) can be left out of the link,
   // so the table can't point at it: it isn't the program's anyway.
+  // (Those copied to several units are in one too, but the linker keeps one of each.)
+  let kept = |f: &FunctionValue| {
+    f.as_global_value().get_comdat().is_none() || f.get_linkage() == Linkage::LinkOnceODR
+  };
   for f in module
     .get_functions()
-    .filter(|f| f.count_basic_blocks() > 0 && f.as_global_value().get_comdat().is_none())
+    .filter(|f| f.count_basic_blocks() > 0 && kept(f))
   {
     let llvm_name = f.get_name().to_string_lossy().into_owned();
     // LLVM names the parts it splits a function into after it: `f_fetch.resume`.
     let base = llvm_name.split('.').next().unwrap_or_default();
     let (source, top) = match base {
       "main" => (Some(TOP_LEVEL), true),
-      _ => match source_names.get(base).map(String::as_str) {
+      _ => match source_names.get(base).copied() {
         Some(runner) if runner.starts_with(TEST_RUNNER) => (None, true),
         source => (source, false),
       },
@@ -157,11 +182,13 @@ pub(crate) fn add_table(
     let top = context.i64_type().const_int(u64::from(top), false);
     entries.push(context.const_struct(&[start.into(), name.into(), top.into()], false));
   }
-  let entry_t = context.struct_type(
-    &[ptr_t.into(), ptr_t.into(), context.i64_type().into()],
-    false,
-  );
-  let table = entry_t.const_array(&entries);
+  entries
+}
+
+/// Adds the table of `rows`, as `ds_backtrace` reads it.
+fn add_frames<'ctx>(module: &Module<'ctx>, entries: &[inkwell::values::StructValue<'ctx>]) {
+  let context = module.get_context();
+  let table = row_type(&context).const_array(entries);
   let global = module.add_global(table.get_type(), None, TABLE);
   global.set_initializer(&table);
   global.set_constant(true);
@@ -173,6 +200,63 @@ pub(crate) fn add_table(
       .as_basic_value_enum(),
   );
   len.set_constant(true);
+}
+
+/// What a row of the table is: where a function's code starts, its name, and whether it's the top.
+fn row_type<'ctx>(
+  context: &inkwell::context::ContextRef<'ctx>,
+) -> inkwell::types::StructType<'ctx> {
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  context.struct_type(
+    &[ptr_t.into(), ptr_t.into(), context.i64_type().into()],
+    false,
+  )
+}
+
+/// Adds the table `name` of the functions a unit has code for, once it's optimized (see `units`): how many
+/// there are, and then a row for each. `source_names` are theirs in the source, by LLVM name.
+pub(crate) fn add_unit_table(module: &Module, source_names: &HashMap<&str, &str>, name: &str) {
+  let context = module.get_context();
+  let (row_t, null) = (
+    row_type(&context),
+    context.ptr_type(AddressSpace::default()).const_null(),
+  );
+  let mut entries = rows(module, source_names);
+  let len = context.i64_type().const_int(entries.len() as u64, false);
+  let first = context.const_struct(&[null.into(), null.into(), len.into()], false);
+  entries.insert(0, first);
+  let table = row_t.const_array(&entries);
+  let global = module.add_global(table.get_type(), None, name);
+  global.set_initializer(&table);
+  global.set_constant(true);
+  global.set_visibility(inkwell::GlobalVisibility::Hidden);
+}
+
+/// Adds what `ds_backtrace` reads to the last object of a program made in units: a row for the table of
+/// each unit (`tables`, by name), and one for where the program's code ends, which is there.
+pub(crate) fn add_table_of_tables(module: &Module, tables: &[String]) {
+  let source_names = HashMap::new();
+  add_debug_tables(module, &source_names, &[]);
+  add_end(module);
+  let context = module.get_context();
+  let row_t = row_type(&context);
+  let null = context.ptr_type(AddressSpace::default()).const_null();
+  let mut entries = rows(module, &HashMap::new());
+  for name in tables {
+    let table = module.add_global(row_t, None, name);
+    table.set_visibility(inkwell::GlobalVisibility::Hidden);
+    table.set_constant(true);
+    let is_table = context.i64_type().const_int(IS_TABLE, false);
+    entries.push(context.const_struct(
+      &[
+        table.as_pointer_value().into(),
+        null.into(),
+        is_table.into(),
+      ],
+      false,
+    ));
+  }
+  add_frames(module, &entries);
 }
 
 /// A constant C string in `module`, private to it.

@@ -184,6 +184,24 @@ fn run(program: &Program, cmd: &mut Command, native: bool) -> Result<String, Str
   Ok(stdout)
 }
 
+/// `run`, for a build that inlines other functions than the usual one: what a failure's backtrace has
+/// depends on that, so only what's before it is compared.
+#[cfg(feature = "llvm")]
+fn run_whatever_is_inlined(program: &Program, cmd: &mut Command) -> Result<String, String> {
+  cmd.env("TZ", "UTC");
+  let Some(failure) = &program.failure else {
+    return run_with_stderr(cmd).map(|(stdout, _)| stdout);
+  };
+  let (stdout, stderr, status) = run_to_a_failure(cmd)?;
+  if status.code() != Some(1) || !stderr.starts_with(failure.as_str()) {
+    return Err(format!(
+      "expected status 1 and stderr starting:\n{}but it exited with {}\nstderr:\n{}",
+      failure, status, stderr
+    ));
+  }
+  Ok(stdout)
+}
+
 /// Whether a debug build's stderr, `got`, is `expected` but for what debug info adds to its
 /// backtrace: where each frame was (`in search at main.ds:3:5`), and the functions inlined
 /// into a frame, which get lines of their own. So `got`'s lines, without places and with a
@@ -1954,6 +1972,43 @@ fn programs_llvm_in_parts() {
   });
 }
 
+/// Every program, optimized in units kept in a cache the programs share (`codegen::llvm::units`), as
+/// only large ones are with `--incremental` otherwise. Much of what a program links was made for another.
+/// Backtraces have other functions in them, as other ones are inlined.
+#[cfg(feature = "llvm")]
+#[test]
+fn programs_llvm_incremental() {
+  let cache = tempfile::tempdir().expect("temp dir");
+  check_all("llvm", |program, dir| {
+    let compiler = Compiler::new()
+      .with_incremental_from(0)
+      .reusing_builds_in(Some(cache.path().to_path_buf()));
+    build_llvm(compiler, program, dir)?;
+    let exe = dir.join("output/llvm-incremental/main");
+    let stdout = run_whatever_is_inlined(program, Command::new(&exe).current_dir(dir))?;
+    // What failed gives its own name, and the last frame is `main`'s, whatever's between them.
+    if let Some(backtrace) = &program.backtrace {
+      let mut cmd = Command::new(exe);
+      let (_, stderr, _) = run_to_a_failure(cmd.current_dir(dir).env("TZ", "UTC"))?;
+      let ends = |text: &str| {
+        let mut frames = text.lines().filter(|l| l.starts_with("  in "));
+        let first = frames.next().map(str::to_string);
+        (
+          first.clone(),
+          frames.next_back().map(str::to_string).or(first),
+        )
+      };
+      if ends(&stderr) != ends(backtrace) {
+        return Err(format!(
+          "expected the ends of:\n{}but got:\n{}",
+          backtrace, stderr
+        ));
+      }
+    }
+    Ok(stdout)
+  });
+}
+
 /// Every program, built as `ds run` builds it: unoptimized, each function compiled on its
 /// own and kept in a cache the programs share (`codegen::llvm::pieces`), so most of what
 /// a program links was compiled for another. What it prints is what the optimized build
@@ -1968,19 +2023,10 @@ fn programs_llvm_dev() {
       .with_profile(compile::manifest::Profile::Dev)
       .reusing_builds_in(Some(cache.path().to_path_buf()));
     build_llvm(compiler, program, dir)?;
-    let mut cmd = Command::new(dir.join("output/llvm-dev/main"));
-    cmd.current_dir(dir).env("TZ", "UTC");
-    let Some(failure) = &program.failure else {
-      return run_with_stderr(&mut cmd).map(|(stdout, _)| stdout);
-    };
-    let (stdout, stderr, status) = run_to_a_failure(&mut cmd)?;
-    if status.code() != Some(1) || !stderr.starts_with(failure.as_str()) {
-      return Err(format!(
-        "expected status 1 and stderr starting:\n{}but it exited with {}\nstderr:\n{}",
-        failure, status, stderr
-      ));
-    }
-    Ok(stdout)
+    run_whatever_is_inlined(
+      program,
+      Command::new(dir.join("output/llvm-dev/main")).current_dir(dir),
+    )
   });
   // (A build with debug info compiles everything every time, with no cache.)
   if std::env::var_os("DS_PROGRAMS_DEBUG").is_none() {
