@@ -97,6 +97,7 @@ function_globals: live=0 allocations=0 bytes=0
 function_typed_parameters: live=0 allocations=24 bytes=1122
 function_values_by_argument: live=0 allocations=3 bytes=94
 function_values_from_expressions: live=0 allocations=6 bytes=187
+generic_enum_arguments: live=0 allocations=50 bytes=1839
 generic_functions: live=0 allocations=1 bytes=27
 generics: live=0 allocations=6 bytes=169
 gfx: live=0 allocations=10147 bytes=1190217

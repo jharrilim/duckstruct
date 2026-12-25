@@ -714,7 +714,7 @@ impl TyCheck {
   }
 
   /// What a generic function's type parameters stand for at a call, from its arguments.
-  fn call_bindings(
+  pub(super) fn call_bindings(
     &self,
     formals: &[TypedDatabaseIdx],
     args: &[TypedDatabaseIdx],
@@ -797,11 +797,15 @@ impl TyCheck {
     if Self::mentions_param(&of) || matches!(of, Ty::Generic | Ty::Error) {
       return result;
     }
-    let whole = match &of {
+    Ty::Task(Box::new(self.whole_enum(&of).deconst()))
+  }
+
+  /// `ty` with each enum it has some variants of as all of that enum.
+  fn whole_enum(&self, ty: &Ty) -> Ty {
+    match ty {
       Ty::Union(members) => Ty::union(members.iter().map(|m| self.fold_start(m))),
       one => self.fold_start(one),
-    };
-    Ty::Task(Box::new(whole.deconst()))
+    }
   }
 
   /// Whether `ty` mentions a type parameter.
@@ -839,9 +843,11 @@ impl TyCheck {
       let mut here = FxIndexMap::default();
       Self::bind_params(&written, &self.given_type(arg), &mut here);
       for (param, ty) in here {
-        let one = bound
-          .get(&param)
-          .map(|(earlier, _)| Self::one_type(earlier, &ty));
+        let one = bound.get(&param).map(|(earlier, _)| {
+          // (Variants of one enum are one type, whichever each is known to be: that enum.)
+          let whole = || Self::one_type(&self.whole_enum(earlier), &self.whole_enum(&ty));
+          Self::one_type(earlier, &ty).or_else(whole)
+        });
         match one {
           Some(None) => {
             let (earlier, at) = bound[&param].clone();

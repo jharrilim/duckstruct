@@ -8409,10 +8409,13 @@ impl Lowerer<'_, '_> {
 
   /// Whether a loop's body gives an array, a map or a set of a union (or of arrays of one),
   /// of which the one its accumulator starts as may hold less (`[J::Null]`, given for a
-  /// `[J]`): if it does, it starts again from one of both.
+  /// `[J]`): if it does, it starts again from one of both. Or something that its type doesn't say, as
+  /// in a function of any `T`, or an array of that, which may be such a union.
   fn may_add_others(&self, lp: &Loop<'_>) -> bool {
+    let unsaid = |ty: &Ty| matches!(ty, Ty::Generic | Ty::Param(_));
     fn of_a_union(ty: &Ty) -> bool {
-      let is = |held: &Ty| matches!(held, Ty::Union(_)) || of_a_union(held);
+      let is =
+        |held: &Ty| matches!(held, Ty::Union(_) | Ty::Generic | Ty::Param(_)) || of_a_union(held);
       match ty {
         Ty::Array(a) => is(&a.element()),
         Ty::Map(key, value) => is(key) || is(value),
@@ -8420,7 +8423,8 @@ impl Lowerer<'_, '_> {
         _ => false,
       }
     }
-    lp.fold_acc.is_some() && of_a_union(&self.generator.tycheck.ty_db.expr(lp.body).ty())
+    let body = self.generator.tycheck.ty_db.expr(lp.body).ty();
+    lp.fold_acc.is_some() && (unsaid(&body) || of_a_union(&body))
   }
 
   /// The kind of a struct that holds what one of kind `started` does and what `built` does,
@@ -8768,6 +8772,19 @@ impl Lowerer<'_, '_> {
       && self.goes_in(acc_kind, body_kind)
     {
       return Ok(Err(body_kind));
+    }
+    // Some of an enum's variants, where the body gives others and the loop's type doesn't say so, as in a
+    // function of any `T`.
+    if acc_kind != body_kind {
+      let wider = self.generator.join_or_union(acc_kind, body_kind);
+      let members = self.generator.members(wider);
+      if matches!(wider, Kind::Union(_))
+        && wider != acc_kind
+        && !members.iter().any(|m| matches!(m, Kind::Func(_)))
+        && self.fits_in(acc_kind, wider)
+      {
+        return Ok(Err(wider));
+      }
     }
     // `|[]| |acc, i| acc.push(x)`: the loop's value takes the kind the body builds.
     let finished_kind = self

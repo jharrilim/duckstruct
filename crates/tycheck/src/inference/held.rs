@@ -136,6 +136,42 @@ impl TyCheck {
     given
   }
 
+  /// Adds to `given`, for a call of the generic `function` with `args`, what those its parameters say are
+  /// some of a type parameter may be: what that stands for at the call. In `f go<T>(x: T, step: f(T): T)`,
+  /// called with `E::Z` and an `f(E): E`, `x` is known to be `E::Z`, and may be any `E`.
+  pub(super) fn give_type_params(
+    &self,
+    function: &TypedDatabaseIdx,
+    args: &FxIndexMap<String, TypedDatabaseIdx>,
+    given: &mut Given,
+  ) {
+    let TypedExpr::FunctionDef(FunctionDef { params, .. }) = self.ty_db.expr(function) else {
+      return;
+    };
+    let formals: Vec<TypedDatabaseIdx> = params.values().copied().collect();
+    let args: Vec<TypedDatabaseIdx> = args.values().copied().collect();
+    if formals.len() < 2
+      || !formals
+        .iter()
+        .any(|f| self.generic_param_types.contains_key(f))
+    {
+      return;
+    }
+    let stand_for = self.call_bindings(&formals, &args);
+    for (i, (formal, arg)) in formals.iter().zip(&args).enumerate() {
+      let Some(written) = self.generic_param_types.get(formal) else {
+        continue;
+      };
+      if given.iter().any(|(at, _)| *at == i) {
+        continue;
+      }
+      let known = self.ty_db.expr(arg).ty().deconst();
+      if let Some(may) = self.more_than(&Self::substitute(written, &stand_for), &known) {
+        given.push((i, may));
+      }
+    }
+  }
+
   /// Notes what the array or map `container`, at `at` in what's being checked for the first
   /// time, may hold.
   fn note_container(&mut self, scope: &Scope, at: DatabaseIdx, container: TypedDatabaseIdx) {
