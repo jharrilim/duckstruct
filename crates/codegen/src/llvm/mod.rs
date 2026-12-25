@@ -93,6 +93,8 @@ pub struct Needs {
   pub channels: bool,
   /// It sorts (`sort.c`).
   pub sort: bool,
+  /// It writes floats as text (`number.c`).
+  pub numbers: bool,
   /// It asks which processor it's on (`cpu.c`).
   pub cpu: bool,
   /// It runs tests (`testing.c`).
@@ -637,6 +639,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       channels: channels::FUNCTIONS.iter().any(|f| module::uses(module, f)),
       cpu: module::uses(module, cpu::ASK),
       sort: sort::FUNCTIONS.iter().any(|f| module::uses(module, f)),
+      numbers: module::uses(module, crate::stdlib::NUMBER_TEXT),
       process: module::uses(module, &format!("ds_net_{}", mir::NetOp::Spawn.name())),
       signals: [
         mir::NetOp::SignalSet,

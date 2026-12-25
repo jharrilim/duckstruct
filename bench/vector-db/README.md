@@ -79,6 +79,10 @@ What's behind the gaps:
 - **A request takes more work:** some 180 µs of a processor's time, and 140 in Rust, as counted while both were busy. The search is 7
   of those 40. The system calls are as many. So the rest is in reading JSON, writing scores as text (1 µs each)
   and HTTP. That's why it's 79% of Rust's with one thread.
+- **Scores are written 20 times as fast since these tables were made** ([number-text.md](../../docs/design/number-text.md)). With 300
+  vectors, so that a request is mostly HTTP and JSON, a search for 10 took 71 µs of the processor's time before, 57 now, and 38 in Rust
+  (the middle of 7 runs, in turns). The tables are to be made again on a quieter machine: in two tries, Rust's own times were up to twice
+  as long as here.
 - **A request by itself adds 149 µs to the search,** and 70 to 93 in Rust. The server sleeps between requests that come one at a time,
   and starts each with less of what it needs in the processor's caches, of which we use more.
 - **Compiling** is mostly LLVM's work on the server and the libraries it uses, all of it done again each time

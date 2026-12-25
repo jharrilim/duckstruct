@@ -18,9 +18,9 @@ async_files: live=0 allocations=217 bytes=10350
 async_files_many: live=0 allocations=1607 bytes=84718
 async_fire_and_forget: live=0 allocations=29 bytes=1405
 async_recursion_numbers: live=0 allocations=229 bytes=9300
-await_array_of_mixed_tasks: live=0 allocations=36 bytes=1565
+await_array_of_mixed_tasks: live=0 allocations=36 bytes=1533
 await_written_out: live=0 allocations=262 bytes=10139
-await_written_out_cancelled: live=0 allocations=165 bytes=6719
+await_written_out_cancelled: live=0 allocations=165 bytes=6591
 base64: live=0 allocations=136317 bytes=7574474
 block_comments: live=0 allocations=0 bytes=0
 block_functions_mutual: live=0 allocations=0 bytes=0
@@ -50,9 +50,9 @@ crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3153 bytes=133821
 csv_hex_base32: live=0 allocations=1859 bytes=88379
 declarations_before_called_functions: live=0 allocations=54 bytes=2117
-declared_sets: live=0 allocations=98 bytes=13924
+declared_sets: live=0 allocations=98 bytes=13892
 destructuring: live=0 allocations=2 bytes=88
-empty_argument_after_await: live=0 allocations=44 bytes=1880
+empty_argument_after_await: live=0 allocations=44 bytes=1816
 empty_array_argument: live=0 allocations=11 bytes=806
 empty_array_of_structs: live=0 allocations=32 bytes=1373
 empty_array_pattern: live=0 allocations=7 bytes=232
@@ -349,7 +349,7 @@ url: live=0 allocations=970 bytes=37153
 while_loops: live=0 allocations=11 bytes=340
 while_true_breaks: live=0 allocations=13 bytes=907
 whole_literals_together: live=0 allocations=54 bytes=6601
-wider_declared_results: live=0 allocations=17 bytes=657
+wider_declared_results: live=0 allocations=17 bytes=625
 with_let: live=0 allocations=52 bytes=1701
 with_let_async: live=0 allocations=87 bytes=3945
 within: live=0 allocations=597 bytes=24088

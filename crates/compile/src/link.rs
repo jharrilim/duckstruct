@@ -248,6 +248,9 @@ pub(crate) fn link_executable(
   if needs.sort {
     runtime("sort", sort::RUNTIME_C);
   }
+  if needs.numbers {
+    runtime("number", codegen::stdlib::NUMBER_C);
+  }
   if needs.cpu {
     runtime("cpu", cpu::RUNTIME_C);
   }

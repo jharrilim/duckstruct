@@ -308,6 +308,7 @@ fn run_program_reporting(source: &str, memory_report: bool) -> (String, String) 
       (n.backtrace, "backtrace.c", super::backtrace::RUNTIME_C),
       (n.ffi, "ffi.c", super::ffi::RUNTIME_C),
       (n.cpu, "cpu.c", super::cpu::RUNTIME_C),
+      (n.numbers, "number.c", crate::stdlib::NUMBER_C),
     ]
   });
   for (_, name, source) in runtimes.into_iter().flatten().filter(|(used, ..)| *used) {
@@ -1496,6 +1497,21 @@ fn llvm_sorts_match_qsort() {
   run_c_test(&sources, "address", &ways);
 }
 
+/// `number.c` against the C library, asked for one digit more until it reads back the same, and what
+/// JavaScript writes (`number_test.c`).
+#[test]
+fn llvm_numbers_are_as_short_as_can_be() {
+  let sources = [
+    ("number.c", crate::stdlib::NUMBER_C),
+    ("number_test.c", include_str!("number_test.c")),
+  ];
+  run_c_test(
+    &sources,
+    "address,undefined",
+    &[&["-fno-sanitize-recover=all"]],
+  );
+}
+
 /// What `net.c`, `files.c` and `channel.c` keep for a loop is its thread's alone, and what comes to
 /// one is what it asked for (`loop_test.c`): six loops at once, with ThreadSanitizer.
 #[test]
@@ -1533,7 +1549,7 @@ fn run_c_test(sources: &[(&str, &str)], sanitizer: &str, ways: &[&[&str]]) {
     }
     let build = build.arg("-O1").args(*flags).arg("-o").arg(&exe);
     let (test, _) = sources.last().expect("a test");
-    let build = build.arg(test).current_dir(dir.path()).output();
+    let build = build.arg(test).arg("-lm").current_dir(dir.path()).output();
     let build = build.expect("run the compiler");
     let said = String::from_utf8_lossy(&build.stderr);
     assert!(build.status.success(), "{flags:?}: {said}");

@@ -365,11 +365,11 @@ pub(crate) fn declare_runtime<'ctx>(
     }
   }
 
-  // Numbers as text: for `print`, and for `"count: " + n` (`number_text`).
-  let prints = external_functions.get("print") == Some(&1);
-  if prints || number_text {
-    crate::stdlib::add_number_formatting(context, module, builder, f64_type, number_text)?;
+  // `"count: " + n`.
+  if number_text {
+    crate::stdlib::add_number_formatting(context, module, builder, f64_type)?;
   }
+  let prints = external_functions.get("print") == Some(&1);
   if prints {
     let print_fn = functions
       .get("print")

@@ -10,12 +10,6 @@ source_filename = "main"
 @ds_pool_next = private thread_local(localexec) global ptr null
 @ds_pool_end = private thread_local(localexec) global ptr null
 @ds_pool_more = private global ptr null
-@nan_str = private unnamed_addr constant [4 x i8] c"NaN\00", align 1
-@inf_str = private unnamed_addr constant [9 x i8] c"Infinity\00", align 1
-@neg_inf_str = private unnamed_addr constant [10 x i8] c"-Infinity\00", align 1
-@print_g_fmt = private unnamed_addr constant [5 x i8] c"%.*g\00", align 1
-@print_f_fmt = private unnamed_addr constant [5 x i8] c"%.*f\00", align 1
-@exp_pad = private unnamed_addr constant [4 x i8] c"e-0\00", align 1
 @print_negative_zero = private unnamed_addr constant [3 x i8] c"-0\00", align 1
 @print_line_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
 @print_lld_fmt = private unnamed_addr constant [6 x i8] c"%lld\0A\00", align 1
@@ -244,203 +238,17 @@ done:                                             ; preds = %release, %entry
 define double @f_print(double %0) {
 entry:
   %num_buf = alloca [32 x i8], align 1
-  %text = call ptr @ds_format_number(double %0, ptr %num_buf)
+  %1 = call i64 @ds_number_text(double %0, ptr %num_buf)
   %bits = bitcast double %0 to i64
   %negative_zero = icmp eq i64 %bits, -9223372036854775808
-  %shown = select i1 %negative_zero, ptr @print_negative_zero, ptr %text
+  %shown = select i1 %negative_zero, ptr @print_negative_zero, ptr %num_buf
   %dprintf = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr @print_line_fmt, ptr %shown)
   ret double 0.000000e+00
 }
 
-define ptr @ds_whole_text(i64 %0, i1 %1, ptr %2) {
-entry:
-  br label %digit
-
-digit:                                            ; preds = %digit, %entry
-  %left = phi i64 [ %0, %entry ], [ %tenth, %digit ]
-  %after = phi ptr [ %2, %entry ], [ %at, %digit ]
-  %tenth = udiv i64 %left, 10
-  %last = urem i64 %left, 10
-  %last1 = trunc i64 %last to i8
-  %char = or i8 %last1, 48
-  %at = getelementptr inbounds i8, ptr %after, i64 -1
-  store i8 %char, ptr %at, align 1
-  %more = icmp uge i64 %left, 10
-  br i1 %more, label %digit, label %done
-
-done:                                             ; preds = %digit
-  %sign = getelementptr inbounds i8, ptr %at, i64 -1
-  store i8 45, ptr %sign, align 1
-  %start = select i1 %1, ptr %sign, ptr %at
-  ret ptr %start
-}
-
-define ptr @ds_format_number(double %0, ptr %1) {
-entry:
-  %is_nan = fcmp uno double %0, %0
-  br i1 %is_nan, label %nan, label %finite_check
-
-nan:                                              ; preds = %entry
-  ret ptr @nan_str
-
-finite_check:                                     ; preds = %entry
-  %is_neg = fcmp olt double %0, 0.000000e+00
-  %neg_x = fneg double %0
-  %abs_x = select i1 %is_neg, double %neg_x, double %0
-  %is_inf = fcmp oeq double %abs_x, 0x7FF0000000000000
-  br i1 %is_inf, label %inf, label %int_check
-
-inf:                                              ; preds = %finite_check
-  %inf_text = select i1 %is_neg, ptr @neg_inf_str, ptr @inf_str
-  ret ptr %inf_text
-
-int_check:                                        ; preds = %finite_check
-  %below_2_53 = fcmp olt double %abs_x, 0x4340000000000000
-  br i1 %below_2_53, label %small, label %shortest
-
-small:                                            ; preds = %int_check
-  %as_int = fptosi double %0 to i64
-  %back = sitofp i64 %as_int to double
-  %is_whole = fcmp oeq double %back, %0
-  br i1 %is_whole, label %whole, label %shortest
-
-whole:                                            ; preds = %small
-  %end = getelementptr inbounds i8, ptr %1, i64 31
-  store i8 0, ptr %end, align 1
-  %minus = sub i64 0, %as_int
-  %size = select i1 %is_neg, i64 %minus, i64 %as_int
-  %start = call ptr @ds_whole_text(i64 %size, i1 %is_neg, ptr %end)
-  ret ptr %start
-
-shortest:                                         ; preds = %small, %int_check
-  %subnormal = fcmp olt double %abs_x, 0x10000000000000
-  %first = select i1 %subnormal, i32 1, i32 15
-  br label %try_digits
-
-try_digits:                                       ; preds = %try_other_side, %shortest
-  %digits = phi i32 [ %first, %shortest ], [ %next_digits, %try_other_side ]
-  %snprintf = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_g_fmt, i32 %digits, double %0)
-  %strtod = call double @strtod(ptr %1, ptr null)
-  %exact = fcmp oeq double %strtod, %0
-  br i1 %exact, label %found, label %try_other_side
-
-found:                                            ; preds = %try_other_side, %try_digits
-  %at_least_1e_6 = fcmp oge double %abs_x, 0x3EB0C6F7A0B5ED8D
-  %below_1e_4 = fcmp olt double %abs_x, 1.000000e-04
-  %fixed_range = and i1 %at_least_1e_6, %below_1e_4
-  br i1 %fixed_range, label %fixed, label %large_check
-
-try_other_side:                                   ; preds = %try_digits
-  %below = fcmp olt double %strtod, %0
-  %mode = select i1 %below, i32 2048, i32 1024
-  %round = call i32 @fesetround(i32 %mode)
-  %snprintf1 = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_g_fmt, i32 %digits, double %0)
-  %round2 = call i32 @fesetround(i32 0)
-  %strtod3 = call double @strtod(ptr %1, ptr null)
-  %exact4 = fcmp oeq double %strtod3, %0
-  %at_max = icmp uge i32 %digits, 17
-  %stop = or i1 %exact4, %at_max
-  %next_digits = add i32 %digits, 1
-  br i1 %stop, label %found, label %try_digits
-
-fixed:                                            ; preds = %found
-  %below_1e_5 = fcmp olt double %abs_x, 1.000000e-05
-  %leading = select i1 %below_1e_5, i32 6, i32 5
-  %mantissa_end = call ptr @strchr(ptr %1, i32 101)
-  %address10 = ptrtoint ptr %mantissa_end to i64
-  %address11 = ptrtoint ptr %1 to i64
-  %n12 = sub i64 %address10, %address11
-  %sign13 = zext i1 %is_neg to i64
-  %n14 = sub i64 %n12, %sign13
-  %before15 = trunc i64 %n14 to i32
-  %has_point = icmp ugt i32 %before15, 1
-  %point = zext i1 %has_point to i32
-  %digits16 = sub i32 %before15, %point
-  %decimals_plus_one = add i32 %digits16, %leading
-  %decimals = sub i32 %decimals_plus_one, 1
-  %snprintf_fixed = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_f_fmt, i32 %decimals, double %0)
-  ret ptr %1
-
-large_check:                                      ; preds = %found
-  %below_1e21 = fcmp olt double %abs_x, 1.000000e+21
-  %from_2_53 = xor i1 %below_2_53, true
-  %large_whole = and i1 %from_2_53, %below_1e21
-  br i1 %large_whole, label %expand, label %exponent
-
-expand:                                           ; preds = %large_check
-  %e_at = call ptr @strchr(ptr %1, i32 101)
-  %has_exponent = icmp ne ptr %e_at, null
-  br i1 %has_exponent, label %undot, label %expanded
-
-exponent:                                         ; preds = %large_check
-  %at = call ptr @strstr(ptr %1, ptr @exp_pad)
-  %padded = icmp ne ptr %at, null
-  br i1 %padded, label %unpad, label %formatted
-
-undot:                                            ; preds = %expand
-  %after_e = getelementptr i8, ptr %e_at, i64 1
-  %exponent5 = call i32 @atoi(ptr %after_e)
-  %dot_at = call ptr @strchr(ptr %1, i32 46)
-  %has_dot = icmp ne ptr %dot_at, null
-  br i1 %has_dot, label %remove_dot, label %pad
-
-expanded:                                         ; preds = %pad, %expand
-  ret ptr %1
-
-remove_dot:                                       ; preds = %undot
-  %after_dot = getelementptr i8, ptr %dot_at, i64 1
-  %tail_len = call i64 @strlen(ptr %after_dot)
-  %tail_moved = add i64 %tail_len, 1
-  %remove_dot6 = call ptr @memmove(ptr %dot_at, ptr %after_dot, i64 %tail_moved)
-  br label %pad
-
-pad:                                              ; preds = %remove_dot, %undot
-  %digits_end = call ptr @strchr(ptr %1, i32 101)
-  %address = ptrtoint ptr %digits_end to i64
-  %address7 = ptrtoint ptr %1 to i64
-  %n = sub i64 %address, %address7
-  %sign = zext i1 %is_neg to i64
-  %n8 = sub i64 %n, %sign
-  %before = trunc i64 %n8 to i32
-  %zeros_minus_one = sub i32 %exponent5, %before
-  %zeros = add i32 %zeros_minus_one, 1
-  %zeros_wide = zext i32 %zeros to i64
-  %pad_zeros = call ptr @memset(ptr %digits_end, i32 48, i64 %zeros_wide)
-  %end9 = getelementptr i8, ptr %digits_end, i64 %zeros_wide
-  store i8 0, ptr %end9, align 1
-  br label %expanded
-
-unpad:                                            ; preds = %exponent
-  %zero_at = getelementptr i8, ptr %at, i64 2
-  %rest = getelementptr i8, ptr %at, i64 3
-  %rest_len = call i64 @strlen(ptr %rest)
-  %moved = add i64 %rest_len, 1
-  %unpad17 = call ptr @memmove(ptr %zero_at, ptr %rest, i64 %moved)
-  br label %formatted
-
-formatted:                                        ; preds = %unpad, %exponent
-  ret ptr %1
-}
-
-declare i32 @snprintf(ptr, i64, ptr, ...)
-
-declare double @strtod(ptr, ptr)
-
-declare i32 @fesetround(i32)
-
-declare ptr @strstr(ptr, ptr)
-
-declare i64 @strlen(ptr)
-
-declare ptr @memmove(ptr, ptr, i64)
-
-declare ptr @strchr(ptr, i32)
-
-declare i32 @atoi(ptr)
-
-declare ptr @memset(ptr, i32, i64)
-
 declare i32 @dprintf(i32, ptr, ...)
+
+declare i64 @ds_number_text(double, ptr)
 
 define i32 @f_sign__i32(i32 %0) {
 bb0:
