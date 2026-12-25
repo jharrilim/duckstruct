@@ -1,0 +1,7 @@
+(["Ducks"], false)
+(["", "Ducks"], true)
+["", "Ducks", "Ponds"]
+(1, 0)
+1
+(false, true, false)
+["", "Ducks", "Ponds"]

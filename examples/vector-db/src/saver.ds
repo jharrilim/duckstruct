@@ -1,8 +1,8 @@
-// The task that writes the index to its file. Requests ask it on a channel, as they do the
-// keeper, so two of them never write the file at once.
+// The task that writes the index to its file. Requests ask it on a channel, so two of
+// them never write the file at once.
 use disk
 use index
-use keeper::{ Keeper }
+use store::{ Store }
 use task::{ channel }
 
 pub struct Saved { vectors: i32, bytes: number }
@@ -10,7 +10,7 @@ pub struct Saved { vectors: i32, bytes: number }
 pub opaque struct Saver { asks: Channel<Channel<Result<Saved, string>>> }
 
 // Starts the task, writing what `db` holds to the file `path` each time it's asked to.
-pub f saver(db: Keeper, path: string): Saver {
+pub f saver(db: Store, path: string): Saver {
   let asks: Channel<Channel<Result<Saved, string>>> = channel()
   let _ = keep_saving(asks, db, path)
   Saver { asks }
@@ -18,7 +18,7 @@ pub f saver(db: Keeper, path: string): Saver {
 
 f keep_saving(
   asks: Channel<Channel<Result<Saved, string>>>,
-  db: Keeper,
+  db: Store,
   path: string,
 ): Task<boolean> = match asks.recv().await {
   Option::Some { value: answer } => {
@@ -29,9 +29,9 @@ f keep_saving(
 }
 
 // The index doesn't change, so requests are answered while it's written. What they add goes in
-// an index of the keeper's own, and in the file the next time.
-f saved(db: Keeper, path: string): Task<Result<Saved, string>> {
-  let index = db.snapshot().await
+// the store's index, and in the file the next time.
+f saved(db: Store, path: string): Task<Result<Saved, string>> {
+  let index = db.snapshot()
   Saved { vectors: index::count(index), bytes: disk::save(index, path).await? }
 }
 
@@ -52,18 +52,18 @@ impl Saves for Saver {
 }
 
 use file
-use keeper::{ keeper }
+use store::{ store }
 use random
 
 test "saves what there is each time" {
   let path = "/tmp/vectors-${random::uuid()}"
-  let db = keeper(index::empty(2))
+  let db = store(index::empty(2))
   let to = saver(db, path)
-  db.put("a", [1f32, 0f32], [:]).await
+  db.put("a", [1f32, 0f32], [:])
   let first = to.save()
   let second = to.save()
   assert(match first.await { Result::Ok { value } => value.vectors == 1, _ => false })
-  db.put("b", [0f32, 1f32], [:]).await
+  db.put("b", [0f32, 1f32], [:])
   assert(second.await is Result::Ok)
   assert(match to.save().await { Result::Ok { value } => value.vectors == 2, _ => false })
   assert(match disk::load(path).await {
@@ -71,5 +71,4 @@ test "saves what there is each time" {
     _ => false,
   })
   assert(file::remove(path).await is Result::Ok)
-  db.stop()
 }

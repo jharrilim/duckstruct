@@ -695,22 +695,50 @@ impl TyCheck {
   }
 
   /// The type of an argument: a function's is what it's declared to return, as calling it gives, where
-  /// its own type has what its body gives, which may be narrower.
+  /// its own type has what its body gives, which may be narrower. A parameter of one that's only known by the
+  /// fields its body reads (`f(user) = user.name`) says nothing of its type: anything with those may be given.
   fn given_type(&self, arg: &TypedDatabaseIdx) -> Ty {
-    let ty = self.ty_db.expr(arg).ty();
-    match (ty, self.declared_ret_types.get(arg)) {
-      (
-        Ty::Function {
-          params,
-          ret: Some(ret),
-        },
-        Some(declared),
-      ) => Ty::Function {
-        params,
-        ret: Some(Box::new(Self::with_declared_args(&ret, declared))),
-      },
-      (ty, _) => ty,
+    let Ty::Function { mut params, ret } = self.ty_db.expr(arg).ty() else {
+      return self.ty_db.expr(arg).ty();
+    };
+    // (By its name, too.)
+    let mut def = *arg;
+    while let Some(Refers::To(to)) = self
+      .refers
+      .get(&def)
+      .filter(|to| !matches!(to, Refers::To(to) if *to == def))
+    {
+      def = *to;
     }
+    let mut known_by_use = Vec::new();
+    if let TypedExpr::FunctionDef(FunctionDef { params: own, .. }) = self.ty_db.expr(&def) {
+      for (ty, param) in params.iter_mut().zip(own.values()) {
+        if matches!(ty, Ty::Object(_)) && !self.annotated_params.contains(param) {
+          known_by_use.push(std::mem::replace(ty, Ty::Generic));
+        }
+      }
+    }
+    // (Nor does its giving one back.)
+    let ret = ret.map(|ret| {
+      let known = |ty: &Ty| known_by_use.iter().any(|param| given_back(ty, param));
+      match *ret {
+        Ty::Union(members) if members.iter().any(known) => {
+          let others: Vec<Ty> = members.iter().filter(|m| !known(m)).cloned().collect();
+          Box::new(if others.is_empty() {
+            Ty::Generic
+          } else {
+            Ty::union(others)
+          })
+        }
+        one if known(&one) => Box::new(Ty::Generic),
+        other => Box::new(other),
+      }
+    });
+    let ret = match (ret, self.declared_ret_types.get(arg)) {
+      (Some(ret), Some(declared)) => Some(Box::new(Self::with_declared_args(&ret, declared))),
+      (ret, _) => ret,
+    };
+    Ty::Function { params, ret }
   }
 
   /// What a generic function's type parameters stand for at a call, from its arguments.
@@ -880,5 +908,15 @@ impl TyCheck {
       }
     }
     true
+  }
+}
+
+/// Whether `ty`, what a function gives, may be its parameter, of which only the fields of `param` are known.
+fn given_back(ty: &Ty, param: &Ty) -> bool {
+  match (ty, param) {
+    (Ty::Object(Some(fields)), Ty::Object(Some(known))) => {
+      ty.has_unknown() && fields.keys().all(|name| known.contains_key(name))
+    }
+    _ => false,
   }
 }

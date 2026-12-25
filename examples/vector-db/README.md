@@ -70,6 +70,7 @@ A request that doesn't make sense gets a `400` that says why, and an id that isn
 | `DIMENSIONS` | How many numbers each vector has (as many as those in the file, or 384, if it isn't set) |
 | `DATA` | The file to keep the vectors in. If it's there, it's loaded at the start |
 | `PORT` | The port to listen on, for connections from anywhere rather than only this machine |
+| `THREADS` | How many threads answer requests: one for each processor, if it isn't set |
 
 ## How it searches
 
@@ -83,7 +84,7 @@ the tags asked for.
 
 A vector that's removed or replaced stays in the graph for others to be found through, and isn't
 found itself. Once over a quarter of them are like that, saving builds the graph again without them.
-That holds up other requests: some 2.5 seconds for 15,000 vectors of 128 numbers.
+That holds up other requests: some 1.6 seconds for 13,000 vectors of 128 numbers.
 
 ## Saving
 
@@ -101,8 +102,8 @@ curl -X POST http://127.0.0.1:8080/save
 **What's added after the last save is lost** when it's stopped, or crashes. A crash during a save
 loses nothing more: it writes a new file beside the old one, and only then puts it in its place.
 
-Requests are answered during a save, though one may wait a little: at most 21 ms with 20,000 vectors
-of 128 numbers, a file of 13 MB. Saving those takes about 45 ms, and starting with them 30 ms.
+Requests are answered during a save, though one may wait a little: at most 4 ms with 20,000 vectors
+of 128 numbers, a file of 13 MB. Saving those takes about 35 ms, and starting with them 30 ms.
 
 ## How it's made
 
@@ -110,7 +111,7 @@ of 128 numbers, a file of 13 MB. Saving those takes about 45 ms, and starting wi
 |---|---|
 | `main.ds` | The settings, and starting the server |
 | `api.ds` | What each request does |
-| `keeper.ds` | The task that holds the index |
+| `store.ds` | What requests share: the index |
 | `saver.ds` | The task that writes the index to a file |
 | `disk.ds` | What's in the file: writing it, and reading it back |
 | `index.ds` | The index: ids, tags and vectors, and adding, removing and searching |
@@ -122,18 +123,18 @@ of 128 numbers, a file of 13 MB. Saving those takes about 45 ms, and starting wi
 | `seeded.ds` | Numbers that look random, but are the same each time |
 | `sample.ds` | Made-up vectors in clusters, for the tests |
 
-A value never changes in Duckstruct, so a request can't change an index the others see.
-Instead one task holds it. A request sends that task a question on a channel, along with a
-channel for the answer, and the task goes on with the index the question leaves.
+The server answers on several threads, and each connection stays on one of them. A request is read,
+searched for and answered there, so nothing is handed from thread to thread.
 
-Searches are done on threads, as many at once as there are processors, which all share the index.
-A change waits for the searches that are running, and those asked for after it wait for the change.
-So nothing else holds the index by then, and its arrays are changed in place, however large they
-are. (Without waiting it'd work just the same, but copy the arrays first, which takes longer than most
-searches.)
+What they share is the index, in a `Shared`. Any number of them can search it at once. A change waits for
+the searches that are running, and those that come after it wait for the change. So nothing else holds
+the index by then, and its arrays are changed in place, however large they are.
 
-It's also why saving is simple. The task hands out the index as it is, and goes on: the one that's
-being written can't change halfway.
+A slow search holds up the other connections of its thread, and no others.
+
+A value never changes in Duckstruct, so saving is simple. The task that saves is given the index as it
+is, and the one that's being written can't change halfway. The first change after that puts a copy in its
+place, as somebody else has the old one.
 
 Run its tests with:
 

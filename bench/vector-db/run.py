@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Time examples/vector-db against the same program in Rust.
 
-    runt bench-vector-db                     # about two minutes, once built
+    runt bench-vector-db                     # about six minutes, once built
     runt bench-vector-db -- --count 100000   # more vectors
 
 See README.md for what's compared and how to read it.
@@ -172,13 +172,15 @@ def main():
     load = os.path.join(rust, "load")
     rust_server = os.path.join(rust, "vector-db")
     cores = os.cpu_count() or 1
-    many = f"Rust, {cores} threads"
-    measured = best(args.rounds, {
-        "Duckstruct": lambda: server(ds_server, load, *size, args.connections),
-        "Rust": lambda: server(rust_server, load, *size, args.connections),
-        many: lambda: server(rust_server, load, *size, args.connections, cores),
-    })
-    table(["Duckstruct", "Rust", many], [
+    runs = {
+        f"{name}, {threads} thread{'s' if threads > 1 else ''}":
+            lambda binary=binary, threads=threads:
+                server(binary, load, *size, args.connections, threads)
+        for threads in dict.fromkeys((1, cores))
+        for name, binary in (("Duckstruct", ds_server), ("Rust", rust_server))
+    }
+    measured = best(args.rounds, runs)
+    table(list(runs), [
         ("put", "`PUT`, µs", 1000),
         ("put-slow", "One in 100 takes longer than, µs", 1000),
         ("search", "`POST /search`, µs", 1000),

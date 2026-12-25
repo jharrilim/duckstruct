@@ -1,0 +1,61 @@
+// skip-js: `thread` needs a native build
+// A parameter without a type is known by the fields read of it, until it's given to a function that
+// says what it takes. There it's one of those.
+use thread::{ shared, Shared }
+
+struct Shelf { books: [string] = [], places: Map<string, i32> = [:] }
+struct Input { title: string }
+
+let title = Input::decode("{\"title\": \"Ducks\"}")?.title
+
+f without(shelf: Shelf, title: string): Shelf = match shelf.places.get(title) {
+  Option::None => shelf,
+  Option::Some { value } => Shelf {
+    books: shelf.books.set(value, ""),
+    places: shelf.places.remove(title),
+  },
+}
+f with_book(shelf: Shelf, title: string): Shelf {
+  let shelf = without(shelf, title)
+  Shelf {
+    books: shelf.books.push(title),
+    places: shelf.places.set(title, shelf.books.length()),
+  }
+}
+
+// In a function of its own, and in one given to another.
+let add = f(shelf, title: string) {
+  let had = shelf.places.has(title)
+  (with_book(shelf, title), had)
+}
+let (shelf, had) = add(Shelf {}, title)
+print((shelf.books, had))
+let (shelf, had) = add(shelf, title)
+print((shelf.books, had))
+
+// What a generic function's `T` is comes from its other arguments.
+f apply<T>(x: T, by: f(T): T): T = by(x)
+f kept<T>(x: T, keep: f(T): boolean): [T] = if keep(x) { [x] } else { [] }
+f is_full(shelf) = shelf.books.length() > 1
+let is_empty = f(shelf) = shelf.places.length() == 0
+print(
+  apply(shelf, f(shelf) = if shelf.books.length() > 1 {
+    with_book(shelf, "Ponds")
+  } else {
+    shelf
+  }).books,
+)
+print((kept(shelf, is_full).length(), kept(shelf, is_empty).length()))
+print(kept(shelf, f(shelf) = shelf.places.has(title)).length())
+
+// What's shared.
+struct Library { shelf: Shared<Shelf> }
+impl Library {
+  f add(self, title: string): boolean = self.shelf.change(f(shelf) {
+    let had = shelf.places.has(title)
+    (with_book(shelf, title), had)
+  })
+}
+let library = Library { shelf: shared(Shelf {}) }
+print((library.add(title), library.add(title), library.add("Ponds")))
+print(library.shelf.get().books)

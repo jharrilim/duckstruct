@@ -2519,6 +2519,43 @@ mod fold_types {
   }
 
   #[test]
+  fn a_parameter_known_by_its_use_is_what_its_given_to_takes() {
+    let of = |rest: &str| {
+      let tycheck = check(&format!(
+        "struct S {{ n: i32, name: string }}\n\
+         f other(s: S, b: boolean): S = if b {{ s }} else {{ S {{ n: 1, name: \"\" }} }}\n\
+         f name(s: S, b: boolean): string = other(s, b).name\n\
+         f apply<T>(x: T, by: f(T): T): T = by(x)\n\
+         f keeps<T>(x: T, by: f(T): boolean): boolean = by(x)\n\
+         f big(s) = s.n > 1\n\
+         let s = S {{ n: 1, name: \"s\" }}\n\
+         {rest}"
+      ));
+      messages(&tycheck)
+    };
+    for fine in [
+      "let h = f(s, b: boolean) = { let n = s.n; name(s, b) }\nlet r = h(s, true)",
+      "let h = f(s, b: boolean) = { let n = s.n; other(s, b).name }",
+      "let r = apply(s, f(s) = { let n = s.n; other(s, n > 1) })",
+      "let r = apply(s, f(s) = if s.n > 1 { S { n: 1, name: \"\" } } else { s })",
+      "let r = apply(s, f(s) = { let n = s.n; s })",
+      "let r = keeps(s, big)",
+      "let r = keeps(s, f(s) = s.n > 1)",
+    ] {
+      assert_eq!(of(fine), Vec::<String>::new(), "{}", fine);
+    }
+    // What it's given is still checked, by each of its uses.
+    for refused in [
+      "struct Other { n: i32 }\nlet h = f(s, b: boolean) = { let n = s.n; name(s, b) }\nlet r = h(Other { n: 1 }, true)",
+      "let r = keeps(s, f(s) = s.nowhere > 1)",
+      "let r = keeps(1, big)",
+      "let r = apply(s, f(s) = if s.n > 1 { 5 } else { 6 })",
+    ] {
+      assert_eq!(of(refused).len(), 1, "{}: {:?}", refused, of(refused));
+    }
+  }
+
+  #[test]
   fn variants_of_one_enum_are_one_type_parameter() {
     let of = |rest: &str| {
       let tycheck = check(&format!(

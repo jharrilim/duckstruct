@@ -1,6 +1,6 @@
 # Sharing values between threads
 
-Status: steps 1 (sharing), 2 (closures) and 3 (the example) are built. HTTP on several threads (step 4) is designed in
+Status: steps 1 (sharing), 2 (closures) and 3 (the example) are built. HTTP on several threads (step 4) is built too, as in
 [http-threads.md](http-threads.md). What was found wrong on the way is fixed (see "Found on the way").
 
 ## Goal

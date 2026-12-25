@@ -237,6 +237,7 @@ own_module_names: live=0 allocations=9 bytes=313
 own_prelude_names: live=0 allocations=39 bytes=2124
 own_result: live=0 allocations=50 bytes=2895
 param_named_like_a_global: live=0 allocations=4 bytes=114
+parameters_known_by_use: live=0 allocations=205 bytes=8639
 path: live=0 allocations=1466 bytes=58814
 pattern_literals: live=0 allocations=19 bytes=710
 plot: live=0 allocations=2252 bytes=122962

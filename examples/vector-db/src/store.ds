@@ -1,0 +1,88 @@
+// What requests share: the index, which any number of them read at once, on as many threads, and
+// one at a time changes. A change waits until nobody's reading, so its arrays are changed in place,
+// however large they are.
+use thread::{ shared, Shared }
+use index
+use index::{ Index, Wanted, Found, Kept }
+
+pub struct Stats { vectors: i32, dimensions: i32, searches: i32 }
+
+// The index, and how many times it's been searched. They're apart as a search changes only the
+// second, and would wait for all others to end if it were with the index.
+pub opaque struct Store { index: Shared<Index>, searches: Shared<i32> }
+
+pub f store(index: Index): Store = Store { index: shared(index), searches: shared(0i32) }
+
+impl Store {
+  // Adds a vector, or replaces the one with its id: `true` if there was one.
+  f put(self, id: string, vector: [f32], tags: Map<string, string>): boolean =
+    self.index.change(f(index) {
+      let replaced = index.places.has(id)
+      (index::put(index, id, vector, tags), replaced)
+    })
+  // Removes a vector: `true` if there was one.
+  f remove(self, id: string): boolean = self.index.change(f(index) {
+    let removed = index.places.has(id)
+    (index::remove(index, id), removed)
+  })
+  f get(self, id: string): Option<Kept> = self.index.read(f(index) = index::get(index, id))
+  f search(self, wanted: Wanted): [Found] {
+    self.searches.change(f(n) = (n + 1, true))
+    self.index.read(f(index) = index::search(index, wanted))
+  }
+  f stats(self): Stats {
+    let searches = self.searches.get()
+    self.index.read(f(index) = Stats {
+      vectors: index::count(index),
+      dimensions: index.dimensions,
+      searches,
+    })
+  }
+  // All of it as it is now, without what's been removed once that's over a quarter of it.
+  f snapshot(self): Index = self.index.change(f(index) {
+    let index = index::packed(index)
+    (index, index)
+  })
+}
+
+use thread::{ thread }
+
+test "each question sees what the ones before it did" {
+  let db = store(index::empty(2))
+  assert(!db.put("a", [1f32, 0f32], ["n": "1"]))
+  assert(db.put("a", [0f32, 1f32], ["n": "2"]))
+  assert(!db.put("b", [1f32, 0f32], [:]))
+  let found = db.search(Wanted { query: [0f32, 1f32], k: 1 })
+  assert(found == [Found { id: "a", score: 1f32, tags: ["n": "2"] }])
+  assert(db.remove("a"))
+  assert(!db.remove("a"))
+  assert(db.get("a") == Option::None)
+  assert(db.stats() == Stats { vectors: 1, dimensions: 2, searches: 1 })
+  let before = db.snapshot()
+  db.put("c", [1f32, 0f32], [:])
+  assert(index::count(before) == 1)
+  assert(index::count(db.snapshot()) == 2)
+}
+
+test "threads add, search and remove at once" {
+  let db = store(index::empty(2))
+  let working = for t in 0..4 {
+    thread(f(stop) = for i in 0..200 |0| |missed| {
+      let id = "${t}-${i}"
+      db.put(id, [1f32, i as f32], ["thread": "${t}"])
+      if i >= 5 { db.remove("${t}-${i - 5}") }
+      // Its own last five, whatever the others do meanwhile: the lower, the nearer.
+      let found = db.search(Wanted {
+        query: [1f32, 0f32],
+        k: 1000,
+        tags: ["thread": "${t}"],
+        exact: true,
+      })
+      let first = if i < 5 { 0 } else { i - 4 }
+      let ids = for one in found { one.id }
+      if ids == for n in first..i + 1 { "${t}-${n}" } { missed } else { missed + 1 }
+    })
+  }
+  for task in working { assert(task.await == 0) }
+  assert(db.stats() == Stats { vectors: 20, dimensions: 2, searches: 800 })
+}
