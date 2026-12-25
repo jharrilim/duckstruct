@@ -1,0 +1,54 @@
+// skip-js: `thread` needs a native build
+// What one thread makes and another lets go of is used again: a program that hands work to threads for long doesn't
+// take more and more memory.
+use file::{ read }
+use task::{ channel }
+use thread::{ thread, Stop }
+
+// How much memory the program has, in kB, where the system says (Linux).
+f memory(): Task<number> = match read("/proc/self/status").await {
+  Result::Ok { value } => match value.split("VmRSS:")[1].split("kB")[0].trim().to_number() {
+    Option::Some { value: n } => n,
+    Option::None => 0,
+  },
+  Result::Err { error } => 0,
+}
+
+f texts(i: i32): [string] = for j in 0..20 { "text ${i} ${j}" }
+
+// Made here, and let go of on a thread.
+f given(rounds: i32): Task<i32> {
+  let n = for i in 0..rounds |0| |n| { let xs = texts(i); n + thread(f(stop) = xs.length()).await }
+  n
+}
+// The other way around.
+f returned(rounds: i32): Task<i32> {
+  let n = for i in 0..rounds |0| |n| n + thread(f(stop) = texts(i)).await.length()
+  n
+}
+// Both, with one thread for all of it.
+f answered(rounds: i32): Task<i32> {
+  let asks: Channel<[string]> = channel()
+  let answers: Channel<[string]> = channel()
+  let worker = thread(f(stop: Stop) = while !stop.requested() |0| |n| match asks.recv().await {
+    Option::Some { value } => { let _ = answers.send(for v in value { v + "!" }); n + 1 },
+    Option::None => { break n },
+  })
+  let n = for i in 0..rounds |0| |n| {
+    let _ = asks.send(texts(i))
+    match answers.recv().await { Option::Some { value } => n + value.length(), Option::None => n }
+  }
+  asks.close()
+  n + worker.await
+}
+
+f grown(what: string, work: f(i32): Task<i32>) {
+  let first = work(1000).await
+  let before = memory().await
+  let n = work(6000).await
+  let more = memory().await - before
+  print("${what}: ${n}, ${if more < 2000 { "no more memory" } else { "${more} kB more" }}")
+}
+grown("given", given).await
+grown("returned", returned).await
+grown("answered", answered).await

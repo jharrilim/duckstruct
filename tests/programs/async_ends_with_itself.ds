@@ -1,0 +1,87 @@
+// skip-js: `file` needs a native build
+// Async functions that end by waiting for themselves start again instead: however many rounds there are, they take no
+// more memory. (Linux, for how much that is.)
+use task::{ channel }
+use time::{ sleep, within }
+use file::{ read }
+
+f memory(): Task<number> = match read("/proc/self/status").await {
+  Result::Ok { value } => match value.split("VmRSS:")[1].split("kB")[0].trim().to_number() {
+    Option::Some { value: n } => n,
+    Option::None => 0,
+  },
+  Result::Err { error } => 0,
+}
+
+struct Held { rounds: i32, last: [string] }
+f keep(
+  asks: Channel<string>,
+  held: Held,
+  answers: Channel<Held>,
+): Task<Held> = match asks.recv().await {
+  Option::Some { value } => {
+    let next = Held {
+      rounds: held.rounds + 1,
+      last: if held.last.length() == 3 { [value] } else { held.last.push(value) },
+    }
+    answers.send(next)
+    keep(asks, next, answers).await
+  },
+  Option::None => held,
+}
+f ask(asks: Channel<string>, answers: Channel<Held>, from: i32, to: i32): Task<i32> = if from
+  == to {
+  to
+} else {
+  asks.send("ask ${from}")
+  match answers.recv().await {
+    Option::Some { value } => {
+      assert(value.rounds == from + 1)
+      ask(asks, answers, from + 1, to).await
+    },
+    Option::None => -1,
+  }
+}
+let asks: Channel<string> = channel()
+let answers: Channel<Held> = channel()
+let keeper = keep(asks, Held { rounds: 0, last: [] }, answers)
+print(ask(asks, answers, 0, 1000).await)
+let before = memory().await
+print(ask(asks, answers, 1000, 101000).await)
+let more = memory().await - before
+print(if more < 2000 { "no more memory" } else { "${more} kB more" })
+asks.close()
+let held = keeper.await
+print("${held.rounds} ${held.last.join(", ")}")
+
+// Arguments that trade places.
+f swapped(a: string, b: string, n: i32): Task<string> {
+  sleep(0).await
+  if n == 0 { a + b } else { swapped(b, a, n - 1).await }
+}
+print(
+  swapped("a", "b", 0).await + " " + swapped("a", "b", 1).await + " " + swapped("a", "b", 4).await,
+)
+
+// One with something still to do doesn't start again.
+f count(n: i32): Task<i32> {
+  sleep(0).await
+  if n == 0 { 0 } else { 1 + count(n - 1).await }
+}
+print(count(10).await)
+
+// Cancelled in some later round, with what it opened closed.
+struct Door { name: string }
+trait Closes { f close(self) }
+impl Closes for Door { f close(self) = print("closed ${self.name}") }
+f rounds(n: i32): Task<i32> {
+  let waited = with let door = (Door { name: "door ${n}" }) {
+    sleep(if n == 3 { 60000 } else { 0 }).await
+    n
+  }
+  rounds(waited + 1).await
+}
+match within(200, rounds(0)).await {
+  Result::Ok { value } => print("ended ${value}"),
+  Result::Err { error } => print("out of time"),
+}

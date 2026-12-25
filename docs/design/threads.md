@@ -1,7 +1,7 @@
 # Threads: work that keeps the processor busy
 
 Status: built, natively (issue #32), with channels between threads and tasks. Not in
-JavaScript.
+JavaScript. Copying what a thread uses (decision 1) is to give way to sharing it: [sharing.md](sharing.md).
 
 ## Goal
 
@@ -41,8 +41,10 @@ a thread never shares one (a channel aside: decision 6):
 - **What it returns is handed back**, not copied: it was made on the thread, which holds the
   only references to it once the function has returned.
 
-A block freed on another thread than the one that made it joins that thread's lists, so
-memory moves between threads without a lock.
+A block freed on another thread than the one that made it joins that thread's lists. A thread
+hands its free blocks over after each job (and while it takes from a channel), and one that has
+none left looks there before it makes more, so memory doesn't grow where one thread makes what
+another drops.
 
 ### 2. A thread waits only for a channel, a file or a sleep, and can't reach what's the tasks'
 
@@ -130,8 +132,11 @@ channel shares it rather than copying it:
   task, unless the task has been cancelled by then (`ds_thread_store` decides, under the lock,
   once). A pass over everything the entry can reach (`check_threads`) refuses what decision 2
   lists.
-- **Copies** (`threads.rs`, `ds_copy_<kind>`) are generated for each kind, as `==` is; maps
+- **Copies** (`threads.rs`, `ds_thread_copy_<kind>`) are generated for each kind, as `==` is; maps
   are copied by `map.c` (`ds_map_copy`), each key and value then copied in place.
+- **Free blocks** go between threads in lists of 32, a stack of them for each size
+  (`ds_pool_give`, `more_blocks`). The pool (`runtime.rs`) asks for one only when its own list is
+  empty, and only in a program with threads (`share_pool`).
 - **Cancelling** (`cancel.c`, with `DS_THREADS`): a thread's task is asked to stop
   (`ds_threads_drop`), and collected while a `within` or a race cancels; their end is put off
   until every one collected has ended.
@@ -157,14 +162,16 @@ channel shares it rather than copying it:
   from one channel, each value going to one of them (`__claim`).
 - `tests/programs/thread_sleep.ds`: a sleep as long as asked, a worker ticking until it's
   cancelled, a minute's sleep cancelled after 10 ms, and sleeps of 0 or less.
+- `tests/programs/thread_copies_and_sets.ds`: the same kinds of array given to threads and changed.
+- `tests/programs/thread_memory.ds`: no more memory after thousands of jobs, whichever thread makes
+  what the other drops.
 - `threads_refuse_what_the_tasks_share` (`tests/programs.rs`): the compile errors of decision 2.
 
 All of them leave nothing allocated at exit.
 
 ## Later
 
-- Values moved through a shared channel rather than copied, when the sender's is the only
-  reference.
+- Values shared rather than copied, captured or sent: [sharing.md](sharing.md).
 - Bounded channels, whose `send` waits for room.
 - Web Workers in JavaScript.
 - A pool size a program can set.

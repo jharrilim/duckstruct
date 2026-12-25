@@ -4,7 +4,7 @@
 //! Counts aren't atomic, so a thread and the tasks never share a counted value:
 //!
 //! - What a thread's function captures is copied on the program's main thread before it's
-//!   handed over (`ds_copy_<kind>`): every string, bytes, array, map and box in it anew, so
+//!   handed over (`ds_thread_copy_<kind>`): every string, bytes, array, map and box in it anew, so
 //!   the thread holds the only references to its copy, and drops them itself.
 //! - What the function returns is made on the thread, and only the thread holds it when it's
 //!   handed back: it's moved into the task, not copied. A block freed on another thread than
@@ -101,7 +101,7 @@ fn uncopyable_in(
 }
 
 impl<'ctx> Rc<'_, 'ctx> {
-  /// `ds_copy_<kind>(value) -> value`: a copy of `value` sharing nothing counted with it,
+  /// `ds_thread_copy_<kind>(value) -> value`: a copy of `value` sharing nothing counted with it,
   /// which isn't consumed. `None` when the kind isn't counted, and the value is its own copy.
   pub(crate) fn copy(&self, kind: Kind) -> Result<Option<FunctionValue<'ctx>>, String> {
     if !self.generator.is_counted(kind) {
@@ -113,7 +113,8 @@ impl<'ctx> Rc<'_, 'ctx> {
         why
       ));
     }
-    let name = format!("ds_copy_{}", self.generator.code(kind));
+    // (`ds_copy_` is the one an update makes, which gives up the original.)
+    let name = format!("ds_thread_copy_{}", self.generator.code(kind));
     if let Some(f) = self.module.get_function(&name) {
       return Ok(Some(f));
     }
@@ -345,13 +346,13 @@ impl<'ctx> Rc<'_, 'ctx> {
     Ok(Some(f))
   }
 
-  /// `ds_copy_at_<kind>(ptr)`: the value at an address replaced by its copy, for a map's keys
+  /// `ds_thread_copy_at_<kind>(ptr)`: the value at an address replaced by its copy, for a map's keys
   /// and values. `None` when the kind isn't counted.
   fn copy_at(&self, kind: Kind) -> Result<Option<FunctionValue<'ctx>>, String> {
     let Some(copy) = self.copy(kind)? else {
       return Ok(None);
     };
-    let name = format!("ds_copy_at_{}", self.generator.code(kind));
+    let name = format!("ds_thread_copy_at_{}", self.generator.code(kind));
     if let Some(f) = self.module.get_function(&name) {
       return Ok(Some(f));
     }

@@ -957,6 +957,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           .get(entry)
           .ok_or_else(|| format!("LLVM backend: a thread's entry `{}` isn't defined", entry))?;
         let finish = rc.thread_finish(task_kind)?;
+        crate::llvm::runtime::share_pool(context, self.module)?;
         let start = libc(
           crate::llvm::threads::START,
           context.void_type().fn_type(

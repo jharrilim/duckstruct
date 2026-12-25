@@ -9,6 +9,7 @@ source_filename = "main"
 @ds_free_blocks = private thread_local(localexec) global [65 x ptr] zeroinitializer
 @ds_pool_next = private thread_local(localexec) global ptr null
 @ds_pool_end = private thread_local(localexec) global ptr null
+@ds_pool_more = private global ptr null
 @nan_str = private unnamed_addr constant [4 x i8] c"NaN\00", align 1
 @inf_str = private unnamed_addr constant [9 x i8] c"Infinity\00", align 1
 @neg_inf_str = private unnamed_addr constant [10 x i8] c"-Infinity\00", align 1
@@ -45,7 +46,20 @@ declare nonnull ptr @llvm.threadlocal.address.p0(ptr nonnull) #1
 
 ; Function Attrs: cold noinline
 define private ptr @ds_pool_cut(i64 %0) #2 {
-entry:
+start:
+  %more = load ptr, ptr @ds_pool_more, align 8
+  %alone = icmp eq ptr %more, null
+  br i1 %alone, label %cut, label %ask
+
+ask:                                              ; preds = %start
+  %freed = call ptr %more(i64 %0)
+  %none = icmp eq ptr %freed, null
+  br i1 %none, label %cut, label %asked
+
+asked:                                            ; preds = %ask
+  ret ptr %freed
+
+cut:                                              ; preds = %ask, %start
   %bytes = mul i64 %0, 16
   %slot = add i64 %bytes, 16
   %here = call ptr @llvm.threadlocal.address.p0(ptr @ds_pool_next)
@@ -59,13 +73,13 @@ entry:
   %fits = icmp uge i64 %left, %wanted
   br i1 %fits, label %take, label %fresh
 
-fresh:                                            ; preds = %entry
+fresh:                                            ; preds = %cut
   %chunk = call ptr @malloc(i64 65536)
   %refused = icmp eq ptr %chunk, null
   br i1 %refused, label %no_memory, label %given
 
-take:                                             ; preds = %given, %entry
-  %from = phi ptr [ %next, %entry ], [ %chunk, %given ]
+take:                                             ; preds = %given, %cut
+  %from = phi ptr [ %next, %cut ], [ %chunk, %given ]
   %at2 = getelementptr i8, ptr %from, i64 %slot
   store ptr %at2, ptr %here, align 8
   %at3 = getelementptr i8, ptr %at2, i64 63

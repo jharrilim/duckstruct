@@ -14,10 +14,11 @@ arrays: live=0 allocations=5 bytes=178
 arrays_made: live=0 allocations=146 bytes=408169
 arrays_made_counted: live=0 allocations=3038 bytes=189992
 assert: live=0 allocations=23 bytes=1357
+async_ends_with_itself: live=0 allocations=1649970 bytes=66934328
 async_files: live=0 allocations=217 bytes=9694
 async_files_many: live=0 allocations=1607 bytes=78318
 async_fire_and_forget: live=0 allocations=29 bytes=1309
-async_recursion_numbers: live=0 allocations=238 bytes=9716
+async_recursion_numbers: live=0 allocations=229 bytes=9300
 await_array_of_mixed_tasks: live=0 allocations=36 bytes=1565
 await_written_out: live=0 allocations=262 bytes=10139
 await_written_out_cancelled: live=0 allocations=165 bytes=6719
@@ -33,7 +34,7 @@ bytes_long_text: live=0 allocations=2491 bytes=133710
 bytes_methods: live=0 allocations=35 bytes=1280
 cancel_converted_task: live=0 allocations=91 bytes=3642
 case_conversion: live=0 allocations=55 bytes=2081
-channel_messages: live=0 allocations=283 bytes=12174
+channel_messages: live=0 allocations=244 bytes=10046
 chunks_windows: live=0 allocations=174 bytes=7740
 clock: live=0 allocations=12 bytes=492
 closure_shadowing: live=0 allocations=35 bytes=1708
@@ -72,6 +73,7 @@ field_named_proto: live=0 allocations=15 bytes=977
 fields_on_one_side: live=0 allocations=249 bytes=9007
 file_errors: live=0 allocations=72 bytes=3179
 file_open: live=0 allocations=551 bytes=22633
+file_size_unsaid: live=0 allocations=49 bytes=10212
 file_system: live=0 allocations=1325 bytes=53963
 flags_parse: live=0 allocations=1384 bytes=115925
 float_bits: live=0 allocations=196 bytes=6024
@@ -197,7 +199,7 @@ narrowed_inside_results: live=0 allocations=195 bytes=7761
 narrowing: live=0 allocations=5 bytes=180
 negative_zero: live=0 allocations=6 bytes=187
 nested_patterns: live=0 allocations=30 bytes=1553
-net_busy_channels: live=0 allocations=539119 bytes=21977229
+net_busy_channels: live=0 allocations=266150 bytes=10116345
 net_echo: live=0 allocations=223 bytes=9120
 net_errors: live=0 allocations=224 bytes=9102
 net_many: live=0 allocations=2462 bytes=106132
@@ -250,7 +252,7 @@ random: live=0 allocations=20332 bytes=8757491
 ranges: live=0 allocations=8 bytes=4471
 recursion: live=0 allocations=11 bytes=833
 recursion_sums: live=0 allocations=280 bytes=17591
-recursive_call_checked_ahead: live=0 allocations=168 bytes=6938
+recursive_call_checked_ahead: live=0 allocations=150 bytes=6098
 recursive_options: live=0 allocations=281 bytes=16115
 recursive_result_kinds: live=0 allocations=45 bytes=1469
 recursive_results: live=0 allocations=19 bytes=903
@@ -302,11 +304,13 @@ structs: live=0 allocations=0 bytes=0
 sums: live=0 allocations=20 bytes=1426
 sync_given_tasks: live=0 allocations=136 bytes=5552
 sync_running_task_native: live=0 allocations=12 bytes=500
-task_cancel: live=0 allocations=109 bytes=4283
-task_group: live=0 allocations=1024 bytes=47266
+task_cancel: live=0 allocations=109 bytes=4267
+task_group: live=0 allocations=973 bytes=44522
 task_types: live=0 allocations=54 bytes=3033
 term_keys: live=0 allocations=789 bytes=38788
 thread_basics: live=0 allocations=146 bytes=6995
+thread_copies_and_sets: live=0 allocations=122 bytes=5384
+thread_memory: live=0 allocations=1925093 bytes=72830016
 time_dates: live=0 allocations=4450 bytes=152353
 toml: live=0 allocations=17326 bytes=779885
 top_level_redefinition: live=0 allocations=0 bytes=0
@@ -329,7 +333,7 @@ tuples_of_literals: live=0 allocations=37 bytes=3360
 two_arrays: live=0 allocations=36 bytes=2871
 type_functions: live=0 allocations=125 bytes=6586
 type_parameters_in_unions: live=0 allocations=51 bytes=2372
-type_params_in_bodies: live=0 allocations=231 bytes=8192
+type_params_in_bodies: live=0 allocations=231 bytes=8152
 typed_traits: live=0 allocations=0 bytes=0
 union_types: live=0 allocations=1 bytes=72
 url: live=0 allocations=972 bytes=37205

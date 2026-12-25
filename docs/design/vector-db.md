@@ -260,9 +260,8 @@ A thread is given a copy of what it uses. For this index that's **14.5 ms** each
 search. So searches run on the one thread that has the index, at most some 7,000 a second, and one that takes
 long holds up the rest. The Rust version is measured on one thread as well, and with several beside it.
 
-Values never change, so threads could share them if counting them were safe. A count can already say "never
-count this", as string literals' do. That needs a design of its own ([threads.md](threads.md) decided against
-freezing the top level), once there's a program to try it on.
+Values never change, so threads could share them if counting them were safe. That's designed, and tried on this
+program, in [sharing.md](sharing.md): 12,762 searches a second with 8 connections rather than 5,130.
 
 ### Against Rust
 
@@ -314,6 +313,10 @@ What's fixed, and with which step:
 | A request that goes through channels asked the system 8 times whether there was anything new on a socket | Slow | 5 |
 | A function that gives a struct back as it was, or changed, counted each of its parts up and down either way. The graph's walk does so for each vector it meets | Slow | 5 |
 | A parameter called `is`, or any other keyword, made errors through the rest of the file: 35 of them, now 1 | Message | 4 |
+| The keeper's task kept something of every request it had answered, about 580 bytes, so the server grew for as long as it ran. An async function that ends by waiting for itself now goes back to its start | Leak | Sharing |
+| Memory freed on another thread wasn't used again by the one that needed it | Leak | Sharing |
+| A program that gave an array to a thread, and changed one of the same type, could use freed memory | Crash | Sharing |
+| `read` gave nothing for `/proc`'s files | Wrong answer | Sharing |
 
 What's left:
 
@@ -327,7 +330,7 @@ What's left:
 | A request that comes alone waits longer than the server works on it, as its caches are cold by then and it uses more of them than Rust's does | Slow | To be decided |
 | Writing an `f32` as text takes about 1 µs, as it tries more and more digits until the number comes back the same | Slow | To be decided |
 | Compiling takes 12 s, mostly LLVM going over the HTTP library, which is compiled with every program | Slow | To be decided |
-| Threads can't share a large value | Missing | Its own design |
+| Threads can't share a large value | Missing | Designed: [sharing.md](sharing.md) |
 
 Smaller ones, met and written around: there are no literals like `1e30`; a parameter can't be a pattern
 (`f((x, y)) = ...`); and a struct has to come before a function that makes one, which a function needn't.

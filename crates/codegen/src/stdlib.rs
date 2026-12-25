@@ -6,9 +6,11 @@ use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Linkage;
 use inkwell::module::Module;
-use inkwell::values::{FunctionValue, IntValue, PointerValue, ValueKind};
+use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue, ValueKind};
 use inkwell::AddressSpace;
 use inkwell::IntPredicate;
+
+use crate::llvm::runtime::HEADER_BYTES;
 
 /// Declares libc symbols used by `f_read` / `f_write` (no-op if already present).
 pub fn declare_libc_file_io<'ctx>(context: &'ctx Context, module: &Module<'ctx>) {
@@ -805,7 +807,10 @@ pub fn write_number_function<'ctx>(
 }
 
 /// `read_fn`: `(i8* path) -> i8*`. Reads the entire file into a new counted NUL-terminated
-/// string; on failure returns a static empty string.
+/// string; on failure returns null.
+///
+/// The size the file says it has is only where to start: some say 0 and have more (`/proc`'s), a
+/// pipe has none to say, and any may change as it's read. So it's read until there's no more.
 pub fn add_file_read_implementation<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
@@ -817,7 +822,6 @@ pub fn add_file_read_implementation<'ctx>(
   let i8_t = context.i8_type();
   let i32_t = context.i32_type();
   let i64_t = context.i64_type();
-  let zero_i64 = i64_t.const_int(0, false);
 
   let fopen = module.get_function("fopen").expect("fopen");
   let fclose = module.get_function("fclose").expect("fclose");
@@ -830,139 +834,136 @@ pub fn add_file_read_implementation<'ctx>(
     .get_function("ds_alloc_rc")
     .expect("the runtime's ds_alloc_rc");
 
-  let entry = context.append_basic_block(read_fn, "entry");
-  let have_fp = context.append_basic_block(read_fn, "read_have_fp");
-  let fail_close = context.append_basic_block(read_fn, "read_fail_close");
-  let rewind_blk = context.append_basic_block(read_fn, "read_rewind");
-  let fail_close2 = context.append_basic_block(read_fn, "read_fail_close2");
-  let fread_blk = context.append_basic_block(read_fn, "read_fread");
-  let fail = context.append_basic_block(read_fn, "read_fail");
+  let free = module
+    .get_function("ds_free")
+    .expect("the runtime's ds_free");
+  let realloc = module
+    .get_function("ds_realloc")
+    .expect("the runtime's ds_realloc");
+  let ferror = module.get_function("ferror").unwrap_or_else(|| {
+    let ptr_t = context.ptr_type(AddressSpace::default());
+    module.add_function("ferror", i32_t.fn_type(&[ptr_t.into()], false), None)
+  });
+  fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+    r.map_err(|e| e.to_string())
+  }
+  let given = |f: FunctionValue<'ctx>, args: &[BasicMetadataValueEnum<'ctx>], name: &str| match e(
+    builder.build_call(f, args, name),
+  )?
+  .try_as_basic_value()
+  {
+    ValueKind::Basic(v) => Ok(v),
+    _ => Err(format!("{name} produced no value")),
+  };
+  let int = |n: i64| i64_t.const_int(n as u64, true);
+  let header = int(HEADER_BYTES as i64);
+  let at = |p, by| unsafe { e(builder.build_gep(i8_t, p, &[by], "read_at")) };
+  let [entry, opened, more, grow, ended, whole, failed, fail] = [
+    "entry",
+    "read_opened",
+    "read_more",
+    "read_grow",
+    "read_ended",
+    "read_whole",
+    "read_failed",
+    "read_fail",
+  ]
+  .map(|name| context.append_basic_block(read_fn, name));
 
   builder.position_at_end(entry);
-  let path = read_fn.get_nth_param(0).unwrap().into_pointer_value();
+  let path = read_fn.get_nth_param(0).unwrap();
   let mode_rb = crate::llvm::strings::c_string(module, "read_mode_rb", "rbe")?.as_pointer_value();
-  let fp_call = builder
-    .build_call(fopen, &[path.into(), mode_rb.into()], "read_fp")
-    .map_err(|e| e.to_string())?;
-  let fp = match fp_call.try_as_basic_value() {
-    ValueKind::Basic(bv) => bv.into_pointer_value(),
-    _ => return Err("fopen call produced no value".to_string()),
-  };
-  let fp_as_i = builder
-    .build_ptr_to_int(fp, i64_t, "read_fp_i")
-    .map_err(|e| e.to_string())?;
-  let fopen_null = builder
-    .build_int_compare(
-      IntPredicate::EQ,
-      fp_as_i,
-      i64_t.const_zero(),
-      "read_fopen_null",
-    )
-    .map_err(|e| e.to_string())?;
-  builder
-    .build_conditional_branch(fopen_null, fail, have_fp)
-    .map_err(|e| e.to_string())?;
+  let fp = given(fopen, &[path.into(), mode_rb.into()], "read_fp")?.into_pointer_value();
+  let unopened = e(builder.build_is_null(fp, "read_unopened"))?;
+  e(builder.build_conditional_branch(unopened, fail, opened))?;
 
-  builder.position_at_end(have_fp);
+  builder.position_at_end(opened);
   let seek_end = i32_t.const_int(2, false);
-  let _ = builder
-    .build_call(
-      fseek,
-      &[fp.into(), zero_i64.into(), seek_end.into()],
-      "read_fseek",
-    )
-    .map_err(|e| e.to_string())?;
-  let len_call = builder
-    .build_call(ftell, &[fp.into()], "read_len")
-    .map_err(|e| e.to_string())?;
-  let len = match len_call.try_as_basic_value() {
-    ValueKind::Basic(bv) => bv.into_int_value(),
-    _ => return Err("ftell produced no value".to_string()),
+  given(
+    fseek,
+    &[fp.into(), int(0).into(), seek_end.into()],
+    "read_fseek",
+  )?;
+  let said = given(ftell, &[fp.into()], "read_said")?.into_int_value();
+  e(builder.build_call(rewind, &[fp.into()], "read_rewind"))?;
+  // (Below 0 where there's no telling, and for a folder it can be the largest there is.)
+  let likely = e(builder.build_int_compare(IntPredicate::ULT, said, int(1 << 40), "read_likely"))?;
+  let room0 = e(builder.build_select(likely, said, int(0), "read_room"))?.into_int_value();
+  let bytes = e(builder.build_int_add(room0, int(1), "read_bytes"))?;
+  let buf0 = given(
+    alloc_rc,
+    &[bytes.into(), int(0).into(), room0.into()],
+    "read_buf",
+  )?;
+  e(builder.build_unconditional_branch(more))?;
+
+  // `have` bytes are in `buf`, which has room for `room` and the NUL. That one more is asked for
+  // too, so that a file as long as it says is read in one go.
+  builder.position_at_end(more);
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let buf_phi = e(builder.build_phi(ptr_t, "read_buf"))?;
+  let room_phi = e(builder.build_phi(i64_t, "read_room"))?;
+  let have_phi = e(builder.build_phi(i64_t, "read_have"))?;
+  let buf = buf_phi.as_basic_value().into_pointer_value();
+  let room = room_phi.as_basic_value().into_int_value();
+  let have = have_phi.as_basic_value().into_int_value();
+  let with_nul = e(builder.build_int_add(room, int(1), "read_with_nul"))?;
+  let wanted = e(builder.build_int_sub(with_nul, have, "read_wanted"))?;
+  let got = given(
+    fread,
+    &[
+      at(buf, have)?.into(),
+      int(1).into(),
+      wanted.into(),
+      fp.into(),
+    ],
+    "read_got",
+  )?
+  .into_int_value();
+  let now = e(builder.build_int_add(have, got, "read_now"))?;
+  let all = e(builder.build_int_compare(IntPredicate::ULT, got, wanted, "read_all"))?;
+  e(builder.build_conditional_branch(all, ended, grow))?;
+
+  builder.position_at_end(grow);
+  let twice = e(builder.build_int_mul(room, int(2), "read_twice"))?;
+  let room1 = e(builder.build_int_add(twice, int(4096), "read_room"))?;
+  let total = |room| {
+    let nul = e(builder.build_int_add(room, int(1), "read_nul"))?;
+    e(builder.build_int_add(nul, header, "read_total"))
   };
-  let len_neg = builder
-    .build_int_compare(IntPredicate::SLT, len, zero_i64, "read_len_neg")
-    .map_err(|e| e.to_string())?;
-  builder
-    .build_conditional_branch(len_neg, fail_close, rewind_blk)
-    .map_err(|e| e.to_string())?;
+  let block = at(buf, int(-(HEADER_BYTES as i64)))?;
+  let moved = given(
+    realloc,
+    &[block.into(), total(room)?.into(), total(room1)?.into()],
+    "read_moved",
+  )?;
+  let buf1 = at(moved.into_pointer_value(), header)?;
+  e(builder.build_unconditional_branch(more))?;
+  buf_phi.add_incoming(&[(&buf0, opened), (&buf1, grow)]);
+  room_phi.add_incoming(&[(&room0, opened), (&room1, grow)]);
+  have_phi.add_incoming(&[(&int(0), opened), (&now, grow)]);
 
-  builder.position_at_end(fail_close);
-  let _ = builder
-    .build_call(fclose, &[fp.into()], "read_fclose_bad_len")
-    .map_err(|e| e.to_string())?;
-  builder
-    .build_unconditional_branch(fail)
-    .map_err(|e| e.to_string())?;
+  builder.position_at_end(ended);
+  let error = given(ferror, &[fp.into()], "read_error")?.into_int_value();
+  let is_error =
+    e(builder.build_int_compare(IntPredicate::NE, error, i32_t.const_zero(), "read_is_error"))?;
+  e(builder.build_call(fclose, &[fp.into()], "read_fclose"))?;
+  e(builder.build_conditional_branch(is_error, failed, whole))?;
 
-  builder.position_at_end(rewind_blk);
-  let _ = builder
-    .build_call(rewind, &[fp.into()], "read_rewind")
-    .map_err(|e| e.to_string())?;
-  let one_i64 = i64_t.const_int(1, false);
-  let alloc_n = builder
-    .build_int_add(len, one_i64, "read_alloc_n")
-    .map_err(|e| e.to_string())?;
-  let malloc_call = builder
-    .build_call(
-      alloc_rc,
-      &[alloc_n.into(), len.into(), len.into()],
-      "read_buf",
-    )
-    .map_err(|e| e.to_string())?;
-  let buf = match malloc_call.try_as_basic_value() {
-    ValueKind::Basic(bv) => bv.into_pointer_value(),
-    _ => return Err("malloc produced no value".to_string()),
-  };
-  let buf_as_i = builder
-    .build_ptr_to_int(buf, i64_t, "read_buf_i")
-    .map_err(|e| e.to_string())?;
-  let malloc_null = builder
-    .build_int_compare(
-      IntPredicate::EQ,
-      buf_as_i,
-      i64_t.const_zero(),
-      "read_malloc_null",
-    )
-    .map_err(|e| e.to_string())?;
-  builder
-    .build_conditional_branch(malloc_null, fail_close2, fread_blk)
-    .map_err(|e| e.to_string())?;
+  builder.position_at_end(whole);
+  e(builder.build_store(at(buf, now)?, i8_t.const_zero()))?;
+  e(builder.build_store(at(buf, int(-16))?, now))?;
+  e(builder.build_store(at(buf, int(-8))?, room))?;
+  e(builder.build_return(Some(&buf)))?;
 
-  builder.position_at_end(fail_close2);
-  let _ = builder
-    .build_call(fclose, &[fp.into()], "read_fclose_malloc_fail")
-    .map_err(|e| e.to_string())?;
-  builder
-    .build_unconditional_branch(fail)
-    .map_err(|e| e.to_string())?;
-
-  builder.position_at_end(fread_blk);
-  let _ = builder
-    .build_call(
-      fread,
-      &[buf.into(), one_i64.into(), len.into(), fp.into()],
-      "read_fread",
-    )
-    .map_err(|e| e.to_string())?;
-  let _ = builder
-    .build_call(fclose, &[fp.into()], "read_fclose_done")
-    .map_err(|e| e.to_string())?;
-  let nul_gep =
-    unsafe { builder.build_gep(i8_t, buf, &[len], "read_nul_gep") }.map_err(|e| e.to_string())?;
-  builder
-    .build_store(nul_gep, i8_t.const_int(0, false))
-    .map_err(|e| e.to_string())?;
-  builder
-    .build_return(Some(&buf))
-    .map_err(|e| e.to_string())?;
+  builder.position_at_end(failed);
+  let block = at(buf, int(-(HEADER_BYTES as i64)))?;
+  e(builder.build_call(free, &[block.into()], ""))?;
+  e(builder.build_unconditional_branch(fail))?;
 
   builder.position_at_end(fail);
   // A null string: the caller asks why (`Op::FileErrorKind`). Dropping it does nothing.
-  builder
-    .build_return(Some(
-      &context.ptr_type(AddressSpace::default()).const_null(),
-    ))
-    .map_err(|e| e.to_string())?;
+  e(builder.build_return(Some(&ptr_t.const_null())))?;
 
   Ok(())
 }

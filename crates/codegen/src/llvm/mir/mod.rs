@@ -41,7 +41,7 @@ pub(crate) use lookups::share_lookups;
 pub(crate) use lower::lower_program;
 pub(crate) use merge::merge_loops;
 pub(crate) use ownership::insert_rc_program;
-pub(crate) use recursion::loop_recursion;
+pub(crate) use recursion::{loop_awaits, loop_recursion};
 pub(crate) use room::make_room;
 pub(crate) use sizes::check_after;
 pub(crate) use split::stream_splits;
