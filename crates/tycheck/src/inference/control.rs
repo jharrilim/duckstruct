@@ -1201,7 +1201,7 @@ impl TyCheck {
   }
 
   /// The enum that `ty` is a variant of, if it is.
-  fn enum_of_variant<'t>(&self, ty: &'t Ty) -> Option<&'t str> {
+  pub(super) fn enum_of_variant<'t>(&self, ty: &'t Ty) -> Option<&'t str> {
     let Ty::Instance(name, _, _) = ty else {
       return None;
     };

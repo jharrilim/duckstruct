@@ -1,6 +1,6 @@
 # HTTP on several threads
 
-Status: designed, not built. Step 4 of [sharing.md](sharing.md).
+Status: steps 1 and 2 built. Step 4 of [sharing.md](sharing.md).
 
 ## Goal
 
@@ -121,6 +121,8 @@ let replaced = index.change(f(index) = {
 - `read` gives what the function returns. Any number of threads can be reading.
 - `change` waits until none is, and is alone until it's done. The function gives the new value, and what `change` returns.
   Nothing else holds the value by then, so it's changed in place, as a keeper does now.
+- `get` gives the value as it is, to keep: nothing copies it until the next change does. `set` replaces it. Rust programs
+  use `ArcSwap` for that.
 - **Neither function can wait**, or use any `Shared`: the first would hold a lock while other tasks run, and the second could wait for
   itself for ever. The compiler refuses the first. The second stops the program with an error, as it can depend on what's called.
 - Waiting for a change blocks the thread, and so its other tasks: 0.2 ms for the example's. Rust's `RwLock` does the same.
@@ -129,18 +131,29 @@ This is state that changes, which the language has only had inside channels unti
 gives a function is one value, from start to end. A keeper stays the better choice where a question has to wait, or where one change is made
 of several steps.
 
+**As built**, it's the one value in a channel of its own, with a count of who's reading (`ds_chan_enter`, `ds_chan_leave`). `read`
+looks at the value where it is, and `change` takes it out, which is how it comes to be the only holder. All `Shared`s have one mutex
+between them, held only while those counts change. They take turns: a change goes before those who come to read after it, and those who
+waited meanwhile go before the next change, so neither can keep the other out.
+
+**What it holds has to be known** where it's made, as something else takes its place later. `shared(State::Idle)` may be any
+`State`, and `let names: Shared<[string]> = shared([])` any array of strings. The type checker gave a generic function's `T` only what
+it knew of the argument: an empty array, or the one variant. Now it's what the result is declared, or any of the same enum, wherever a
+channel in the result carries a `T` (`inference/carried.rs`). A `shared([])` that isn't declared is an error.
+
 A channel that's quicker between threads was the other choice. 41,000 a second is mostly the system waking one thread for another, and
 some of that can go. But one thread would still answer for all, and each search would still cross over twice.
 
-### 4. A thread can read the program's top level, where it's set once
+### 4. A thread can read the program's top level, as it's set once
 
-[threads.md](threads.md) refuses it: a thread's function can't use a string, array or map of the top level. That's in the way
-here, as any handler may use one. And it's worse than it looks: **a thread can't read JSON**, as the library has a table at its top level. The reference page says
+[threads.md](threads.md) refused it: a thread's function can't use a string, array or map of the top level. That's in the way
+here, as any handler may use one. And it was worse than it looks: **a thread couldn't read JSON**, as the library has a table at its top level. The reference page says
 that parsing is fine there.
 
-It's safe if the value is set once, and before the thread starts. Both can be told when compiling:
+It's safe if the value is set once, and before the thread starts. Both are always so:
 
-- `set_again` (`mir/effects.rs`) knows which are set more than once. Those are still refused.
+- A `let` is set once: another of the same name is another value. Only the methods of an `impl` in a block are set
+  again, each time the block runs, and those are refused.
 - A function can't use a name that's set further down than itself, or be called before all it uses is there. So
   whatever a thread's function can name was set before it started.
 
@@ -149,7 +162,7 @@ Such values aren't counted by those who only read them already, and where they a
 ### 5. JSON is written once
 
 `json(200, Results::to_json(...))` writes the value as text, reads that text back as a `Json`, and writes it again. With `encode`
-instead, four servers answered 5 to 9% more. `http::json` will take any value, and write it as `encode` does. That includes a `Json`, so programs
+instead, four servers answered 5 to 9% more. `http::json` takes any value, and writes it as `encode` does. That includes a `Json`, so programs
 that have one don't change.
 
 ### 6. Not in this design
@@ -189,8 +202,8 @@ nothing. A search by itself should be quicker too, as it's no longer handed over
 
 Each is of use by itself:
 
-1. **Top-level values on threads, and JSON written once** (decisions 4 and 5). Small, and fixes what's documented to work.
-2. **`Shared`** (decision 3). Threads that search can use it as they are.
+1. **Top-level values on threads, and JSON written once** (decisions 4 and 5). Small, and fixes what's documented to work. Built.
+2. **`Shared`** (decision 3). Threads that search can use it as they are. Built.
 3. **A loop for each thread** (decision 1). The large one.
 4. **`Server.threads`** (decision 2), on top of it.
 5. **The example uses both**, and is measured against Rust again.

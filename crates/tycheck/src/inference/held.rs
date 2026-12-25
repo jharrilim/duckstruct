@@ -341,7 +341,7 @@ impl TyCheck {
 
   /// The type that `at` is declared to be, if it's a variable, a call, or a part of one, that
   /// is. Its own can be narrower.
-  fn may_be(&self, scope: &Scope, at: TypedDatabaseIdx) -> Option<Ty> {
+  pub(super) fn may_be(&self, scope: &Scope, at: TypedDatabaseIdx) -> Option<Ty> {
     let own = self.held.own.iter().find(|(own, _)| *own == at);
     if let Some(may) = own.map(|(_, may)| may).or(self.held.declared.get(&at)) {
       return Some(may.clone());
@@ -425,6 +425,7 @@ impl TyCheck {
         _ => None,
       },
       TypedExpr::ArrayRest { array, .. } => self.may_be(scope, *array),
+      TypedExpr::Cast { ty, .. } => Some(ty.clone()),
       TypedExpr::Block { stmts, .. } => match stmts.last() {
         Some(TypedStmt::Expr(last)) => self.may_be(scope, *last),
         _ => None,
@@ -705,7 +706,7 @@ fn has_holder(ty: &Ty) -> bool {
 }
 
 /// Whether `ty` names a type parameter: in a tuple, where it isn't made what it stands for.
-fn names_param(ty: &Ty) -> bool {
+pub(super) fn names_param(ty: &Ty) -> bool {
   match ty {
     Ty::Param(_) => true,
     Ty::Tuple(tys) | Ty::Instance(_, tys, _) => tys.iter().any(names_param),

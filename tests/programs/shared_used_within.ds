@@ -1,0 +1,8 @@
+// skip-js: `thread` needs a native build
+// A `Shared` used within a function that's given to one would wait for ever, sooner or later: it's an error at once.
+use thread::{ shared }
+
+let a = shared([1, 2])
+let b = shared(3)
+print(a.read(f(xs) = xs.length()) + b.get())
+print(a.read(f(xs) = xs.length() + b.get()))

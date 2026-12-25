@@ -95,7 +95,7 @@ use http::{ Server, Request, json }
 struct Duck { name: string, quacks: number }
 
 f show(req: Request) =
-  json(200, Duck::to_json(Duck { name: req.param("name"), quacks: 3 }))
+  json(200, Duck { name: req.param("name"), quacks: 3 })
 
 Server {}
   .get("/ducks/:name", show)

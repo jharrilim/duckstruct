@@ -160,7 +160,7 @@ the 21 programs of `bench/` changes. Of 74 test programs, 35 count less and none
 ### 5. Not in this design
 
 - **Reading the program's top level from a thread.** It'd be safe for values set once before the first thread starts, but the
-  compiler would have to show that. Passing them in is one line.
+  compiler would have to show that. Passing them in is one line. (Built since: [http-threads.md](http-threads.md).)
 - **HTTP on several threads.** Above, one thread still does all the reading, JSON and writing. That's what's left between 16,878
   and Rust's 22,414. It's a bigger step: tasks, and the runtime that waits for the system, are the main thread's.
 - **A lone request.** Sending a search to a thread and back costs it 0.1 to 0.2 ms, so with one connection the server is slower: 2,997

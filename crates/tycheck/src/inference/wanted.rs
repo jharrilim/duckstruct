@@ -18,6 +18,24 @@ impl TyCheck {
     ty: &hir::ty::TypeExpr,
     module_map: Option<&ModuleMap<'_>>,
   ) {
+    // (Only something generic has a channel of what the call says.)
+    if matches!(
+      self.hir_db.get_expr(value),
+      Expr::FunctionCall { .. }
+        | Expr::Array { .. }
+        | Expr::Block { .. }
+        | Expr::Conditional { .. }
+        | Expr::Match { .. }
+        | Expr::Tuple { .. }
+    ) {
+      let wanted = match self.resolve_quietly(ty, module_map) {
+        Ty::Task(ty) => *ty,
+        ty => ty,
+      };
+      if self.has_channel(&wanted, module_map) {
+        self.want_result(value, &wanted, &mut Vec::new());
+      }
+    }
     let literals = self.set_literals(value);
     if !literals.is_empty() {
       // (An async function's body gives its task's value.)
@@ -29,7 +47,15 @@ impl TyCheck {
   }
 
   /// `value` is wanted to be a `ty`.
-  pub(super) fn want_type(&mut self, value: &DatabaseIdx, ty: &Ty) {
+  pub(super) fn want_type(
+    &mut self,
+    value: &DatabaseIdx,
+    ty: &Ty,
+    module_map: Option<&ModuleMap<'_>>,
+  ) {
+    if self.has_channel(ty, module_map) {
+      self.want_result(value, ty, &mut Vec::new());
+    }
     let literals = self.set_literals(value);
     self.want(&literals, ty);
   }
@@ -47,7 +73,8 @@ impl TyCheck {
     module_map: Option<&ModuleMap<'_>>,
   ) -> Vec<DatabaseIdx> {
     let literals: Vec<Vec<SetLiteral>> = args.iter().map(|a| self.set_literals(a)).collect();
-    if literals.iter().all(Vec::is_empty) {
+    let calls = |a: &DatabaseIdx| matches!(self.hir_db.get_expr(a), Expr::FunctionCall { .. });
+    if literals.iter().all(Vec::is_empty) && !args.iter().any(calls) {
       return Vec::new();
     }
     let params = self.wanted_by(scope, callee_hir, callee, args.len(), module_map);
@@ -61,6 +88,9 @@ impl TyCheck {
       };
       if let Some((_, ty)) = param {
         given.extend(self.want(literals, ty));
+        if self.has_channel(ty, module_map) {
+          self.want_result(&args[i], ty, &mut given);
+        }
       }
     }
     given
@@ -69,6 +99,7 @@ impl TyCheck {
   pub(super) fn unwant(&mut self, given: Vec<DatabaseIdx>) {
     for literal in given {
       self.wanted_elements.remove(&literal);
+      self.wanted_results.remove(&literal);
     }
   }
 

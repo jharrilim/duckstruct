@@ -1,0 +1,20 @@
+// An impl in a function's body, which is checked again for each call: it's the same one, with the names of the call
+// that made it last.
+trait Total { f total(self): i32 }
+struct Bag { n: i32 }
+
+f times(by: i32) {
+  impl Total for Bag { f total(self): i32 = self.n * by }
+  Bag { n: 2 }.total()
+}
+print(times(3))
+print(times(4))
+for i in 0i32..3i32 { print(times(i)) }
+
+trait Tagged { f tagged(self): string }
+f tag<T>(x: T, again: boolean): string {
+  impl Tagged for Bag { f tagged(self): string = "${x}/${self.n}" }
+  if again { tag(x, false) } else { Bag { n: 1 }.tagged() }
+}
+print(tag("abc", true))
+print(Bag { n: 5 }.tagged())

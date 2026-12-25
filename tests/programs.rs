@@ -943,7 +943,7 @@ print(rows(input.xs, input.k))
 }
 
 /// What a thread's function may not touch is refused when compiling (docs/design/threads.md):
-/// the program's top-level values, and what's the tasks' (sockets, tasks), in it or in what it
+/// a method that a block makes each time it runs, and what's the tasks' (sockets, tasks), in it or in what it
 /// calls. (It can wait for a channel or a timer, which blocks the thread: `thread_channels`,
 /// `thread_sleep`.)
 #[cfg(feature = "llvm")]
@@ -951,12 +951,8 @@ print(rows(input.xs, input.k))
 fn threads_refuse_what_the_tasks_share() {
   let cases = [
     (
-      "WORDS\nprint(thread(f(stop) = words.length()).await)",
-      "can't use `words`, a value of the program's top level",
-    ),
-    (
-      "WORDS\nf count() = words.length()\nprint(thread(f(stop) = count()).await)",
-      "can't use `words` (in `count`, which it calls)",
+      "trait Total { f total(self): number }\nstruct Bag { n: number }\nf go(by: number) = {\n  impl Total for Bag { f total(self): number = self.n * by }\n  thread(f(stop) = Bag { n: 2 }.total())\n}\nprint(go(3).await)",
+      "can't use the method `total`",
     ),
     (
       "use os::{ stdin }\nprint(thread(f(stop) = stdin().read_line().await).await)",
@@ -966,16 +962,29 @@ fn threads_refuse_what_the_tasks_share() {
       "use task::{ channel }\nf hold(c: Channel<Task<number>>) = thread(f(stop) = c.length())\nlet c: Channel<Task<number>> = channel()\nprint(hold(c).await)",
       "can't capture a task",
     ),
+    (
+      "use time::{ sleep }\nlet waiting = sleep(1)\nf work() = thread(f(stop) = waiting.await)\nprint(work().await)",
+      "can't use `waiting`, which has a task",
+    ),
+    // `Shared`'s functions, which others wait for, can't wait themselves.
+    (
+      "use time::{ sleep }\nuse thread::{ shared }\nprint(shared(1).read(f(n) = { sleep(1).await\n n }).await)",
+      "a function given to a `Shared`'s `read` can't wait",
+    ),
+    (
+      "use time::{ sleep }\nuse thread::{ shared }\nprint(shared(1).change(f(n) = { sleep(1).await\n (n, n) }))",
+      "expected `f(_): (_, _)`, found `f(_): Task<(number, number)>`",
+    ),
+    // What it holds has to be known, as anything else of that type may take its place.
+    (
+      "use thread::{ shared }\nlet names = shared([])\nprint(names.get())",
+      "this doesn't say what else may take its place",
+    ),
   ];
-  // Read when it runs, so the checker can't work it out.
-  let words = "struct In { w: [string] }\nlet words = match In::decode(\"{\\\"w\\\": [\\\"a\\\"]}\") { Result::Ok { value } => value.w, Result::Err { error } => [] }";
   for (body, said) in cases {
     let program = Program {
       name: "threads_refuse_what_the_tasks_share".to_string(),
-      source: format!(
-        "use thread::{{ thread }}\n{}\n",
-        body.replace("WORDS", words)
-      ),
+      source: format!("use thread::{{ thread }}\n{}\n", body),
       expected: String::new(),
       failure: None,
       backtrace: None,

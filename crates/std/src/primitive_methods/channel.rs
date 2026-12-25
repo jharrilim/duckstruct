@@ -34,7 +34,7 @@ pub(super) fn send_signature(recv: &Ty) -> Option<Ty> {
   function(vec![carries(recv)?.clone()], Ty::Boolean(None))
 }
 
-/// Takes the value at the front. There must be one.
+/// Takes the value at the front, or for `Shared` (`__peek`), gives it and leaves it there. There must be one.
 pub(super) fn take_signature(recv: &Ty) -> Option<Ty> {
   function(vec![], carries(recv)?.clone())
 }
@@ -53,10 +53,18 @@ pub(super) fn claim_signature(recv: &Ty) -> Option<Ty> {
   function(vec![], Ty::Boolean(None))
 }
 
-/// Closes it: `true`, or `false` if it was closed already.
+/// Closes it: `true`, or `false` if it was closed already. And for `Shared`, whose value is one in a channel:
+/// waits until it can be read or changed (`__read`, `__change`), `false` if this thread is using a `Shared` already,
+/// and says that it's done (`__done_changing`).
 pub(super) fn close_signature(recv: &Ty) -> Option<Ty> {
   carries(recv)?;
   function(vec![], Ty::Boolean(None))
+}
+
+/// For `Shared`: says that it's been read, which gave the argument.
+pub(super) fn done_reading_signature(recv: &Ty) -> Option<Ty> {
+  carries(recv)?;
+  function(vec![Ty::Generic], Ty::Boolean(None))
 }
 
 /// A task that ends when a value is sent or the channel is closed, whichever comes first.

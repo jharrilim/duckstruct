@@ -77,6 +77,12 @@ impl TyCheck {
       })
       .unwrap_or_else(|| TextRange::empty(TextSize::from(0)));
     let impl_key = (trait_name.to_string(), for_type.to_string());
+    // The same one, in the body of a function that's checked again for a call: what its check in the
+    // definition found stands.
+    let written_at = methods.first().map(|m| m.value);
+    if let Some(made) = written_at.and_then(|at| self.impls_made.get(&(impl_key.clone(), at))) {
+      return made.clone();
+    }
     if self.impl_registry.contains(&impl_key) {
       self.diagnostics.push_labeled(
         "type::duplicate_impl",
@@ -86,7 +92,7 @@ impl TyCheck {
       );
       return Vec::new();
     }
-    self.impl_registry.insert(impl_key);
+    self.impl_registry.insert(impl_key.clone());
     // An impl for an enum is one for each of its variants (each a struct at runtime).
     let targets: Vec<String> = match self.enum_variants.get(for_type) {
       Some(variants) => variants.clone(),
@@ -240,7 +246,11 @@ impl TyCheck {
         }
       }
     }
-    impl_method_idxs.into_values().collect()
+    let made: Vec<TypedDatabaseIdx> = impl_method_idxs.into_values().collect();
+    if let Some(at) = written_at {
+      self.impls_made.insert((impl_key, at), made.clone());
+    }
+    made
   }
 
   pub(super) fn make_dynamic_method_call(

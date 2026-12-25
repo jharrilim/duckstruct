@@ -1,0 +1,99 @@
+// skip-js: `thread` needs a native build
+// memory-varies: how often one thread reads while another changes, so that what it has is copied, varies
+// `Shared`: one value that threads and tasks read together and change in turn, and nobody sees half a change.
+use thread::{ thread, shared, Shared }
+use task::{ channel }
+use time::{ sleep }
+
+struct Account { name: string, pennies: i32 }
+struct Bank { accounts: [Account], moves: i32, notes: Map<string, string> }
+
+let start = Bank {
+  accounts: for i in 0..8 { Account { name: "a${i}", pennies: 100 } },
+  moves: 0,
+  notes: [:],
+}
+// At the top level, set once: threads can use it, as they can `names`.
+let bank: Shared<Bank> = shared(start)
+let names = for i in 0..8 { "name ${i}" }
+
+f sum(bank: Bank): i32 = for a in bank.accounts |0i32| |n| n + a.pennies
+
+// Takes a penny from one account and puts it in another, and gives how many have been moved.
+f move_one(bank: Shared<Bank>, from: i32, to: i32): i32 = bank.change(f(b) {
+  let less = b.accounts.update(from, f(a) = Account { name: a.name, pennies: a.pennies - 1 })
+  let more = less.update(to, f(a) = Account { name: a.name, pennies: a.pennies + 1 })
+  let moves = b.moves + 1
+  (Bank { accounts: more, moves, notes: b.notes.set("last", "${from} to ${to}") }, moves)
+})
+
+// Four threads that change it, and three that read it all the while.
+f busy(bank: Shared<Bank>) {
+  let moving = for t in 0i32..4i32 {
+    thread(f(stop) = for i in 0i32..500i32 |0i32| |most| {
+      let moves = move_one(bank, (t + i) % 8i32, (t * 3i32 + i + 1i32) % 8i32)
+      if moves > most { moves } else { break -1i32 }
+    })
+  }
+  let reading = for t in 0..3 {
+    thread(f(stop) = for i in 0..500 |0| |wrong| if bank.read(sum) == 800i32 {
+      wrong
+    } else {
+      wrong + 1
+    })
+  }
+  let up = for t in moving |true| |ok| ok && t.await > 0i32
+  let wrong = for t in reading |0| |n| n + t.await
+  print("${up} ${wrong}")
+}
+busy(bank).await
+print(bank.read(f(b) = "${b.moves} ${sum(b)} ${b.notes.length()}"))
+
+// What's got stays as it was.
+let before = bank.get()
+bank.change(f(b) = (
+  Bank { accounts: b.accounts.push(Account { name: "new", pennies: 1 }), moves: 0, notes: b.notes },
+  0,
+))
+print("${before.accounts.length()} ${bank.get().accounts.length()} ${bank.read(f(b) = b.accounts[8].name)}")
+
+// Numbers, text, arrays, functions, and one in another.
+let count = shared(0)
+f counted(count: Shared<number>, by: number) =
+  thread(f(stop) = for i in 0..1000 |0| |n| count.change(f(n) = (n + by, n)))
+f counting(count: Shared<number>) {
+  let tasks = for by in [1, 2, 3, 4] { counted(count, by) }
+  for t in tasks { t.await }
+  count.get()
+}
+print(counting(count).await)
+let word = shared("a")
+print(word.change(f(w) = (w + "b", w)))
+print(word.get())
+print(word.set("c"))
+print(word.get())
+let nested = shared(shared([1, 2]))
+print(nested.get().change(f(xs) = (xs.push(3), xs.length())))
+print(nested.get().get())
+let called = shared(f(n: number) = n + 1)
+print(called.read(f(g) = g(1)))
+
+// The top level's, on a thread: what's set once, by a function it calls too, and what the library has.
+f named(i: i32): string = names[i]
+print(thread(f(stop) = "${names.length()} ${named(3)} ${bank.read(f(b) = b.moves)}").await)
+// (A name defined again is another value: each function has the one it was defined after.)
+f before() = thread(f(stop) = names[0])
+let names = names.reverse()
+f after() = thread(f(stop) = names[0])
+print(before().await + ", " + after().await)
+struct Note { id: i32, tags: [string] }
+f decoded(text: string) = thread(f(stop) = Note::decode(text))
+print(decoded("{\"id\": 7, \"tags\": [\"x\", \"y\"]}").await)
+print(decoded("{\"id\": 7.5}").await is Result::Err)
+
+// A task that waits, and what a read gives it.
+f later(bank: Shared<Bank>): Task<string> {
+  sleep(1).await
+  bank.read(f(b) = b.accounts[0].name)
+}
+print(later(bank).await)
