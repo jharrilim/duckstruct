@@ -5,7 +5,7 @@
  *   4, as a thread waiting for a channel holds its thread while it waits.) Jobs wait in a list for
  *   one to be free, in the order they were started.
  * - A job is a function of the program's (`entry`), given what the thread's function
- *   captured, copied for it on the main thread, and the task to put what it returns in. The
+ *   captured, and the task to put what it returns in. The
  *   entry does that itself, on its thread, unless the job has been asked to stop by then:
  *   it says which (`ds_thread_stored`).
  * - A job that's done is put on a list, and a byte written to a pipe that `net.c`'s wait
@@ -35,6 +35,7 @@ void ds_net_release(void);
 /* `channel.c`'s, in a program that makes a channel. */
 int ds_chan_deliver(void) __attribute__((weak));
 void ds_chan_stir(void) __attribute__((weak));
+void ds_chan_threads(void) __attribute__((weak));
 
 typedef double (*entry_fn)(int64_t work, double id, int64_t task);
 typedef void (*finish_fn)(void *task, int64_t stored);
@@ -170,6 +171,7 @@ static void setup(void) {
   most = cpus > 4 ? cpus : 4;
   running = must(calloc((size_t)most, sizeof *running));
   ds_pool_ask(more_blocks);
+  if (ds_chan_threads) ds_chan_threads();
   pthread_condattr_t attr;
   pthread_condattr_init(&attr);
   pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);

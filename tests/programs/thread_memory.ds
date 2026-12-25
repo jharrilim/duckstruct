@@ -1,4 +1,5 @@
 // skip-js: `thread` needs a native build
+// memory-varies: whether a thread has let go of something, so that it's changed in place, depends on the threads' timing
 // What one thread makes and another lets go of is used again: a program that hands work to threads for long doesn't
 // take more and more memory.
 use file::{ read }

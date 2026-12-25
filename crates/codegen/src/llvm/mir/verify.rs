@@ -755,7 +755,6 @@ fn check_kinds(
           ThreadOp::Stopping | ThreadOp::Sleep => {
             expect(args[0], "a number", |k| k == Kind::Number)
           }
-          ThreadOp::Copy => {}
         }
       }
     }

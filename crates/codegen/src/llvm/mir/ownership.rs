@@ -32,6 +32,11 @@
 //! goes on with if that's always lent (`count(right)` as a last call, which `recursion.rs` made a
 //! loop). So is a top-level value that's only set once, as the program has it from then on.
 //!
+//! A function value is only what it captured, with no block of its own. One that's made to be only borrowed, as the
+//! one given to `names.all` is, needn't own that: it's a *view* (`Views`). What it captured counts as used wherever
+//! it is, so that it's held for as long. (Objects and unions could be views too. That left as many programs with
+//! more counting as with less, as a part can be taken from one that owns it.)
+//!
 //! What's `dup`ed out of an object that's dropped right after is taken from it instead (`fields`).
 //!
 //! Branches are first made simple: no branch passes block arguments, and every branch
@@ -57,7 +62,8 @@ pub(crate) fn insert_rc_program(program: &mut Program, generator: &LlvmGenerator
   let set_again = set_again(program);
   let borrowed = infer_borrowed(&program.functions, is_counted, &set_again);
   for f in program.functions.iter_mut().chain([&mut program.main]) {
-    super::fields::read_fields_first(f, &borrowed);
+    let views = Views::of(f, &is_counted, &borrowed);
+    super::fields::read_fields_first(f, &borrowed, &views);
     let lent = insert_rc(f, is_counted, &borrowed, &set_again);
     super::fields::dup_late(f);
     super::fields::take_fields(f, |k| generator.counted_parts(k));
@@ -122,8 +128,9 @@ fn consumed_vars(
   set_again: &HashSet<String>,
 ) -> HashSet<Var> {
   let sources = sources(func, is_counted);
-  let lent = lent(func, is_counted, borrowed, set_again);
-  let mut out = consumed_by(func, borrowed, &lent);
+  let views = Views::of(func, is_counted, borrowed);
+  let lent = lent(func, is_counted, borrowed, set_again, &views);
+  let mut out = consumed_by(func, borrowed, &lent, &views);
   let read_from: Vec<Var> = out.iter().flat_map(|v| read_from(&sources, *v)).collect();
   out.extend(read_from);
   out
@@ -157,6 +164,7 @@ fn lent(
   is_counted: &impl Fn(Kind) -> bool,
   borrowed: &Borrowed,
   set_again: &HashSet<String>,
+  views: &Views,
 ) -> HashSet<Var> {
   let mut lent: HashSet<Var> = HashSet::new();
   if let Some(flags) = borrowed.get(&func.name) {
@@ -189,7 +197,7 @@ fn lent(
   let of_global =
     |v: &Var| globals.contains(v) || read_from(&sources, *v).any(|from| globals.contains(&from));
   loop {
-    let mut not = consumed_by(func, borrowed, &lent);
+    let mut not = consumed_by(func, borrowed, &lent, views);
     let taken_from = not.iter().flat_map(|v| read_from(&sources, *v));
     let taken_from: Vec<Var> = taken_from.filter(|v| !of_global(v)).collect();
     not.extend(taken_from);
@@ -213,10 +221,13 @@ pub(super) fn consumed_by(
   func: &Function,
   borrowed: &Borrowed,
   lent: &HashSet<Var>,
+  views: &Views,
 ) -> HashSet<Var> {
   let mut out = HashSet::new();
   for block in &func.blocks {
-    for i in &block.insts {
+    // (A view only borrows what it captured.)
+    let consuming = |i: &&Inst| !i.dest.is_some_and(|d| views.0.contains_key(&d));
+    for i in block.insts.iter().filter(consuming) {
       out.extend(roles(&i.op, borrowed).0);
     }
     match &block.term {
@@ -234,6 +245,64 @@ pub(super) fn consumed_by(
   out
 }
 
+/// The function values made in a function that own nothing, as they're only borrowed after: each with what it
+/// captured that's counted. That's used wherever the view is, so it isn't dropped before.
+///
+/// One that something counted is read out of isn't a view, nor is one that's given to a block, which may be given
+/// others.
+#[derive(Default)]
+pub(super) struct Views(HashMap<Var, Vec<Var>>);
+
+impl Views {
+  pub(super) fn of(
+    func: &Function,
+    is_counted: &impl Fn(Kind) -> bool,
+    borrowed: &Borrowed,
+  ) -> Views {
+    let mut views = Views::default();
+    let mut not: HashSet<Var> = HashSet::new();
+    for i in func.blocks.iter().flat_map(|b| &b.insts) {
+      let Some(dest) = i.dest.filter(|d| is_counted(func.kind(*d))) else {
+        continue;
+      };
+      if let Op::MakeFunc { captures, .. } = &i.op {
+        let counted = captures.iter().filter(|v| is_counted(func.kind(**v)));
+        views.0.insert(dest, counted.copied().collect());
+      }
+      not.extend(i.op.read_out_of());
+    }
+    not.extend(func.blocks.iter().flat_map(|b| b.term.operands()));
+    // Without those that turn out to be consumed, which may be by one that isn't a view itself.
+    while !views.0.is_empty() {
+      not.extend(consumed_by(func, borrowed, &HashSet::new(), &views));
+      let before = views.0.len();
+      views.0.retain(|v, _| !not.contains(v));
+      if views.0.len() == before {
+        break;
+      }
+    }
+    views
+  }
+
+  /// `used`, and what those that are views captured, to any depth.
+  fn with_parts(&self, used: Vec<Var>) -> Vec<Var> {
+    if self.0.is_empty() {
+      return used;
+    }
+    let mut all = used;
+    let mut at = 0;
+    while at < all.len() {
+      for part in self.0.get(&all[at]).into_iter().flatten() {
+        if !all.contains(part) {
+          all.push(*part);
+        }
+      }
+      at += 1;
+    }
+    all
+  }
+}
+
 /// Insert `dup`/`drop` into `func`, given which parameters of every function are
 /// borrowed. Gives the variables that are `lent`.
 fn insert_rc(
@@ -247,9 +316,11 @@ fn insert_rc(
     .map(Var)
     .filter(|v| is_counted(func.kind(*v)))
     .collect();
+  let views = Views::of(func, &is_counted, borrowed);
   // (But for the parameters, which are `dup`ed for what consumes them.)
-  let lent = lent(func, &is_counted, borrowed, set_again);
+  let lent = lent(func, &is_counted, borrowed, set_again, &views);
   counted.retain(|v| !lent.contains(v) || func.params.contains(v));
+  counted.retain(|v| !views.0.contains_key(v));
   // This function's borrowed parameters: its caller owns them, so they count as live
   // throughout. Never dropped here, and `dup`ed for any use that would consume them.
   let kept: HashSet<Var> = borrowed
@@ -264,7 +335,7 @@ fn insert_rc(
         .collect()
     })
     .unwrap_or_default();
-  let mut live_in = liveness(func, &counted);
+  let mut live_in = liveness(func, &counted, &views);
   for live in live_in.iter_mut() {
     live.extend(kept.iter().copied());
   }
@@ -310,6 +381,7 @@ fn insert_rc(
       func,
       &counted,
       borrowed,
+      &views,
       b,
       live_out,
       &params,
@@ -361,7 +433,7 @@ fn roles(op: &Op, borrowed: &Borrowed) -> (Vec<Var>, Vec<Var>) {
     Op::Channel(ChannelOp::Send, args) => (args[1..].to_vec(), args[..1].to_vec()),
     // The same channel, as another kind.
     Op::Channel(ChannelOp::As, args) => (args.clone(), Vec::new()),
-    // What a thread's function captured, copied for it, goes to the thread.
+    // What a thread's function captured goes to the thread.
     Op::Thread(ThreadOp::Start(_), args) => (args.clone(), Vec::new()),
     // What it returned goes in its task, or is dropped.
     Op::Thread(ThreadOp::Done, args) => (args[1..].to_vec(), args[..1].to_vec()),
@@ -396,6 +468,7 @@ fn rewrite_block(
   func: &Function,
   counted: &Counted,
   borrowed_params: &Borrowed,
+  views: &Views,
   b: usize,
   live_out: HashSet<Var>,
   params: &[Var],
@@ -456,8 +529,12 @@ fn rewrite_block(
     // place or freed during the operation, so a borrowed one must not be that same
     // reference (`s + s` takes a copy of `s` to append to). One it keeps but doesn't need
     // afterwards is dropped after.
-    let (consumed, borrowed) = roles(&i.op, borrowed_params);
-    let borrowed: Vec<Var> = borrowed
+    let (consumed, borrowed) = match i.dest {
+      Some(d) if views.0.contains_key(&d) => (Vec::new(), i.op.operands()),
+      _ => roles(&i.op, borrowed_params),
+    };
+    let borrowed: Vec<Var> = views
+      .with_parts(borrowed)
       .into_iter()
       .filter(|v| counted.contains(v))
       .collect();
@@ -498,7 +575,7 @@ fn rewrite_block(
 }
 
 /// For each block, the counted variables live at its start.
-pub(super) fn liveness(func: &Function, counted: &Counted) -> Vec<HashSet<Var>> {
+pub(super) fn liveness(func: &Function, counted: &Counted, views: &Views) -> Vec<HashSet<Var>> {
   let n = func.blocks.len();
   let mut uses: Vec<HashSet<Var>> = vec![HashSet::new(); n];
   let mut defs: Vec<HashSet<Var>> = vec![HashSet::new(); n];
@@ -509,7 +586,7 @@ pub(super) fn liveness(func: &Function, counted: &Counted) -> Vec<HashSet<Var>> 
       d.extend(func.params.iter().copied());
     }
     for i in &block.insts {
-      for v in i.op.operands() {
+      for v in views.with_parts(i.op.operands()) {
         if counted.contains(&v) && !d.contains(&v) {
           u.insert(v);
         }

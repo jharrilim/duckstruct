@@ -922,13 +922,6 @@ impl<'ctx> Emitter<'_, 'ctx> {
       _ => Err("LLVM backend: a thread runtime call gave no value".to_string()),
     };
     Ok(match op {
-      ThreadOp::Copy => {
-        let v = values[&args[0]];
-        Some(match rc.copy(func.kind(args[0]))? {
-          Some(copy) => returned(e(builder.build_call(copy, &[v.into()], "copy"))?)?,
-          None => v,
-        })
-      }
       ThreadOp::Start(entry) => {
         let task_kind = dest_kind()?;
         let net = crate::llvm::net::Net {

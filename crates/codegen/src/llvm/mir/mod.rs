@@ -94,6 +94,13 @@ pub(crate) struct Place {
 }
 
 impl Program {
+  /// Whether anything in the program starts a thread.
+  pub(crate) fn starts_threads(&self) -> bool {
+    let functions = self.functions.iter().chain([&self.main]);
+    let mut insts = functions.flat_map(|f| &f.blocks).flat_map(|b| &b.insts);
+    insts.any(|i| matches!(i.op, Op::Thread(ThreadOp::Start(_), _)))
+  }
+
   /// Whether the program can come to cancel a task: from its top level, whether some
   /// `Op::Within` or `Op::Race` can be reached. (Calls through function values are by name too.)
   pub(crate) fn can_cancel(&self) -> bool {
@@ -1002,9 +1009,6 @@ impl ChannelOp {
 /// What's done for the `thread` module (`llvm::threads`, and the C runtime `thread.c`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ThreadOp {
-  /// A copy of the operand sharing nothing counted with it, which isn't consumed: what a
-  /// thread is given.
-  Copy,
   /// Starts function version `entry` (a thread's entry: `lower::thread_entry`) on a thread,
   /// with the function value, which it takes: a task for what the function returns.
   Start(String),
@@ -1024,7 +1028,6 @@ pub(crate) enum ThreadOp {
 impl ThreadOp {
   pub(crate) fn name(&self) -> &'static str {
     match self {
-      ThreadOp::Copy => "copy",
       ThreadOp::Start(_) => "start",
       ThreadOp::Take => "take",
       ThreadOp::Stopping => "stopping",

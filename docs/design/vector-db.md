@@ -256,11 +256,11 @@ answered between the pieces.
 
 ### Threads
 
-A thread is given a copy of what it uses. For this index that's **14.5 ms** each time, against 0.13 for a
+A thread was given a copy of what it uses. For this index that was **14.5 ms** each time, against 0.13 for a
 search. So searches run on the one thread that has the index, at most some 7,000 a second, and one that takes
 long holds up the rest. The Rust version is measured on one thread as well, and with several beside it.
 
-Values never change, so threads could share them if counting them were safe. That's designed, and tried on this
+Values never change, so now threads share them. The example doesn't use that yet. It was tried on this
 program, in [sharing.md](sharing.md): 12,762 searches a second with 8 connections rather than 5,130.
 
 ### Against Rust
@@ -271,14 +271,14 @@ at the start of step 5:
 
 | | Before | Now | Rust, one thread |
 |---|--:|--:|--:|
-| Building the index | 3,773 ms | 4,008 ms | 3,401 ms |
-| A search | 136 µs | 119 µs | 103 µs |
-| A search for a tag | 1,472 µs | 1,343 µs | 1,055 µs |
-| `PUT` | 539 µs | 368 µs | 314 µs |
-| `POST /search` | 441 µs | 327 µs | 206 µs |
-| Searches a second, 8 connections | 2,846 | 4,461 | 5,999 |
-| The most memory held | 46 MB | 46 MB | 34 MB |
-| Compiling | 12.6 s | 11.9 s | 3.7 s |
+| Building the index | 3,773 ms | 3,857 ms | 3,291 ms |
+| A search | 136 µs | 110 µs | 103 µs |
+| A search for a tag | 1,472 µs | 1,247 µs | 1,118 µs |
+| `PUT` | 539 µs | 356 µs | 302 µs |
+| `POST /search` | 441 µs | 240 µs | 171 µs |
+| Searches a second, 8 connections | 2,846 | 5,245 | 6,308 |
+| The most memory held | 46 MB | 31 MB | 34 MB |
+| Compiling | 12.6 s | 11.1 s | 4.0 s |
 
 (Building took 8% less than before when the two were timed in turns: this machine is slower at some times than at
 others.)
@@ -317,6 +317,8 @@ What's fixed, and with which step:
 | Memory freed on another thread wasn't used again by the one that needed it | Leak | Sharing |
 | A program that gave an array to a thread, and changed one of the same type, could use freed memory | Crash | Sharing |
 | `read` gave nothing for `/proc`'s files | Wrong answer | Sharing |
+| Threads couldn't share a large value | Missing | Sharing |
+| Letting go of a channel that had channels left in it hung the program, once it had threads | Hang | Sharing |
 
 What's left:
 
@@ -330,7 +332,6 @@ What's left:
 | A request that comes alone waits longer than the server works on it, as its caches are cold by then and it uses more of them than Rust's does | Slow | To be decided |
 | Writing an `f32` as text takes about 1 µs, as it tries more and more digits until the number comes back the same | Slow | To be decided |
 | Compiling takes 12 s, mostly LLVM's work on the program, the libraries it uses and the helpers copied into both | Slow | Designed: [optimized-builds.md](optimized-builds.md) |
-| Threads can't share a large value | Missing | Designed: [sharing.md](sharing.md) |
 
 Smaller ones, met and written around: there are no literals like `1e30`; a parameter can't be a pattern
 (`f((x, y)) = ...`); and a struct has to come before a function that makes one, which a function needn't.

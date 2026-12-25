@@ -1,4 +1,5 @@
 // skip-js: `net` needs a native build
+// memory-varies: how many rounds the two tasks get in depends on how quick the sockets are
 // Two tasks that always have something for each other, through channels, while a client and a server talk and a
 // timer runs: the sockets and the timer are still heard of.
 use net::{ connect, listen, Listener }
@@ -14,14 +15,17 @@ f answer(): Task<i32> = match there.recv().await {
   Option::Some { value } => { let _ = back.send(value + 1); answer().await },
   Option::None => { back.close(); 0 },
 }
-f ask(n: i32): Task<i32> = if done.length() == 2 { there.close(); n } else {
+f ask(n: i32): Task<i32> = if done.length() == 2 {
+  there.close()
+  n
+} else {
   let _ = there.send(n)
   match back.recv().await {
     Option::Some { value } => ask(value).await,
     Option::None => n,
   }
 }
-f serve(server: Listener) = {
+f serve(server: Listener) {
   let conn = server.accept().await?
   let count = for _ in 0..50 |0| |n| match conn.read_line().await? {
     Option::Some { value } => { let _ = conn.write_text("${value}, ${n}\n").await?; n + 1 },
@@ -30,7 +34,7 @@ f serve(server: Listener) = {
   conn.close()
   count
 }
-f talk(address: string) = {
+f talk(address: string) {
   let conn = connect(address).await?
   let heard = for i in 0..50 |0| |n| {
     let _ = conn.write_text("line ${i}\n").await?
@@ -43,7 +47,7 @@ f talk(address: string) = {
   let _ = done.send(true)
   heard
 }
-f wait() = {
+f wait() {
   sleep(20).await
   let _ = done.send(true)
   "slept"

@@ -25,15 +25,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{merge::rename, ownership::consumed_by, ownership::Borrowed};
+use super::merge::rename;
+use super::ownership::{consumed_by, Borrowed, Views};
 use super::{Function, Inst, Kind, Op, Var, VarInfo};
 
-pub(super) fn read_fields_first(func: &mut Function, borrowed: &Borrowed) {
+pub(super) fn read_fields_first(func: &mut Function, borrowed: &Borrowed, views: &Views) {
   let reads = Reads::of(func);
   if reads.fields.is_empty() {
     return;
   }
-  let consumed = reads.consumed_from(func, borrowed);
+  let consumed = reads.consumed_from(func, borrowed, views);
   // A borrowed parameter is its caller's, which holds it throughout.
   let kept: HashSet<Var> = match borrowed.get(&func.name) {
     Some(flags) => {
@@ -370,10 +371,10 @@ impl Reads {
   }
 
   /// What something read out of, at any depth, is consumed.
-  fn consumed_from(&self, func: &Function, borrowed: &Borrowed) -> HashSet<Var> {
+  fn consumed_from(&self, func: &Function, borrowed: &Borrowed, views: &Views) -> HashSet<Var> {
     let mut out = HashSet::new();
     // (Where a loop goes on with one that's only read, there's no harm in taking it for consumed.)
-    for v in consumed_by(func, borrowed, &HashSet::new()) {
+    for v in consumed_by(func, borrowed, &HashSet::new(), views) {
       let mut from = self.source.get(&v);
       while let Some(v) = from.filter(|v| out.insert(**v)) {
         from = self.source.get(v);

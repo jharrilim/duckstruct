@@ -265,12 +265,37 @@ static char *copied(char *m, const Types *t) {
   return to;
 }
 
+// Lets go of everything in `m`, whose last reference has gone.
+void ds_map_clear(char *m, const Types *t) {
+  if (t->drop_key == NULL && t->drop_value == NULL) return;
+  uint8_t *tags = tags_of(m, t);
+  for (int64_t b = 0; b < table(m)->buckets; b++) {
+    if (tags[b] >= REMOVED) continue;
+    if (t->drop_value != NULL && table(m)->emptied != b) t->drop_value(value_at(m, t, b));
+    if (t->drop_key != NULL) t->drop_key(key_at(m, t, b));
+  }
+}
+
+// Whether nothing else holds `m`; and letting go of one that others hold, which gives whether that
+// was the last hold after all. Threads share maps (docs/design/sharing.md), so in a program that
+// has them another may have let go of it meanwhile. (`rc.rs` says why these are enough.)
+#ifdef DS_THREADS
+static int unique(char *m) { return __atomic_load_n(header(m), __ATOMIC_ACQUIRE) == 1; }
+static int given_up(char *m) { return __atomic_sub_fetch(header(m), 1, __ATOMIC_ACQ_REL) == 0; }
+#else
+static int unique(char *m) { return header(m)[0] == 1; }
+static int given_up(char *m) { return --header(m)[0] == 0; }
+#endif
+
 // `m` as something only the caller holds: a copy, if others hold it too. Takes `m`.
 static char *own(char *m, const Types *t) {
-  if (m == NULL || header(m)[0] == 1) return m;
+  if (m == NULL || unique(m)) return m;
   char *to = copied(m, t);
   dup_all(to, t);
-  header(m)[0]--;
+  if (given_up(m)) {
+    ds_map_clear(m, t);
+    t->free(header(m));
+  }
   return to;
 }
 
@@ -377,7 +402,7 @@ char *ds_map_remove(char *m, const Types *t, const void *key) {
 // anything looks at it. Takes `m`. Where others hold `m`, the value is theirs too, so nothing
 // changes.
 char *ds_map_emptied_at(char *m, const Types *t, int64_t b) {
-  if (b < 0 || header(m)[0] != 1 || t->drop_value == NULL || table(m)->emptied == b) return m;
+  if (b < 0 || !unique(m) || t->drop_value == NULL || table(m)->emptied == b) return m;
   table(m)->emptied = b;
   t->drop_value(value_at(m, t, b));
   return m;
@@ -411,21 +436,6 @@ char *ds_map_list(char *m, const Types *t, int64_t what) {
   return out;
 }
 
-// A copy of `m` that shares nothing counted with it, for a thread (`threads.rs`): its block
-// copied, then each pair's key and value replaced in place by `copy_key` and `copy_value`
-// (null where nothing is counted). `m` isn't given up.
-char *ds_map_copy(char *m, const Types *t, void (*copy_key)(void *), void (*copy_value)(void *)) {
-  if (m == NULL) return NULL;
-  char *to = copied(m, t);
-  uint8_t *tags = tags_of(to, t);
-  for (int64_t b = 0; b < table(to)->buckets; b++) {
-    if (tags[b] >= REMOVED) continue;
-    if (copy_key != NULL) copy_key(key_at(to, t, b));
-    if (copy_value != NULL) copy_value(value_at(to, t, b));
-  }
-  return to;
-}
-
 // Whether `a` and `b` have the same keys, with values that are `equal`.
 int64_t ds_map_equal(char *a, char *b, const Types *t,
                      int64_t (*equal)(const void *, const void *)) {
@@ -441,15 +451,4 @@ int64_t ds_map_equal(char *a, char *b, const Types *t,
     if (j < 0 || !equal(value_at(a, t, i), value_at(b, t, j))) return 0;
   }
   return 1;
-}
-
-// Lets go of everything in `m`, whose last reference has gone.
-void ds_map_clear(char *m, const Types *t) {
-  if (t->drop_key == NULL && t->drop_value == NULL) return;
-  uint8_t *tags = tags_of(m, t);
-  for (int64_t b = 0; b < table(m)->buckets; b++) {
-    if (tags[b] >= REMOVED) continue;
-    if (t->drop_value != NULL && table(m)->emptied != b) t->drop_value(value_at(m, t, b));
-    if (t->drop_key != NULL) t->drop_key(key_at(m, t, b));
-  }
 }

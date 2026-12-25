@@ -1806,6 +1806,32 @@ fn programs_llvm() {
   insta::assert_snapshot!("programs_llvm_memory", lines.join("\n"));
 }
 
+/// The programs with threads, made to stop where two of them use the same memory with nothing to say
+/// which is first (ThreadSanitizer). They share values, whose counts all of them change
+/// (docs/design/sharing.md): a count that's changed as if by one thread is mostly right anyway, so
+/// comparing what's printed wouldn't show it.
+#[cfg(feature = "llvm")]
+#[test]
+fn threads_race_nothing() {
+  let clang = Command::new("clang-22").arg("--version").output();
+  if !clang.is_ok_and(|o| o.status.success()) {
+    eprintln!("no clang-22, which has the ThreadSanitizer for our LLVM: not run");
+    return;
+  }
+  check_all("llvm", |program, dir| {
+    if !program.source.contains("use thread") {
+      return Ok(program.expected.clone());
+    }
+    let exe = build_llvm(Compiler::new().with_thread_sanitizer(true), program, dir)?;
+    let output = run(program, Command::new(exe).current_dir(dir), true)?;
+    // (How much memory it takes is the sanitizer's doing here.)
+    if program.source.contains("VmRSS") {
+      return Ok(program.expected.clone());
+    }
+    Ok(output)
+  });
+}
+
 /// The programs about loops that are made without checks do the same with none of those made for
 /// wider processors, and as `ds compile` makes them, on this one, on one that has only what all
 /// have, and on one with AVX2 and no more. (An emulator is those, `qemu-x86_64`, if it's installed.)

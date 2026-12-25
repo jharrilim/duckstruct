@@ -5,8 +5,8 @@
 //! else can see it, so the update happens in its own block: written in place if there's
 //! room, otherwise after growing the block to double its capacity (`ds_realloc`, which
 //! may move it). When it's shared (or a static literal, or null), the result is a copy,
-//! and the receiver's reference is given up (`drop`, which can't free it, as others
-//! still hold it). Either way the old value isn't seen again, so duckstruct's immutable
+//! and the receiver's reference is given up (`drop`: others held it, but a thread may have let
+//! go meanwhile). Either way the old value isn't seen again, so duckstruct's immutable
 //! semantics hold.
 
 use inkwell::attributes::{Attribute, AttributeLoc};
@@ -64,8 +64,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     let is_null = e(b.build_is_null(data, "is_null"))?;
     e(b.build_conditional_branch(is_null, rest, check))?;
     b.position_at_end(check);
-    let count = self.header_field(&b, data, 0)?;
-    let is_unique = e(b.build_int_compare(IntPredicate::EQ, count, one, "is_unique"))?;
+    let is_unique = self.is_unique(&b, data)?;
     e(b.build_conditional_branch(is_unique, unique, rest))?;
     b.position_at_end(unique);
     let capacity = self.header_field(&b, data, 2)?;
@@ -178,9 +177,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     let is_null = e(b.build_is_null(data, "is_null"))?;
     e(b.build_conditional_branch(is_null, done, check))?;
     b.position_at_end(check);
-    let count = self.header_field(&b, data, 0)?;
-    let one = self.context.i64_type().const_int(1, false);
-    let is_unique = e(b.build_int_compare(IntPredicate::EQ, count, one, "is_unique"))?;
+    let is_unique = self.is_unique(&b, data)?;
     e(b.build_conditional_branch(is_unique, done, shared))?;
     b.position_at_end(shared);
     let ValueKind::Basic(copied) =
@@ -291,8 +288,7 @@ impl<'ctx> Rc<'_, 'ctx> {
 
     // Unique: in place, growing first if it's full.
     b.position_at_end(check);
-    let count = self.header_field(&b, data, 0)?;
-    let is_unique = e(b.build_int_compare(IntPredicate::EQ, count, one, "is_unique"))?;
+    let is_unique = self.is_unique(&b, data)?;
     e(b.build_conditional_branch(is_unique, unique, shared))?;
     b.position_at_end(unique);
     let capacity = self.header_field(&b, data, 2)?;
@@ -457,8 +453,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     // Unique: append in place, growing first if it doesn't fit. (A static literal's count
     // is never 1.)
     b.position_at_end(check);
-    let count = self.header_field(&b, left, 0)?;
-    let is_unique = e(b.build_int_compare(IntPredicate::EQ, count, one, "is_unique"))?;
+    let is_unique = self.is_unique(&b, left)?;
     e(b.build_conditional_branch(is_unique, unique, copy))?;
     b.position_at_end(unique);
     let capacity = self.header_field(&b, left, 2)?;

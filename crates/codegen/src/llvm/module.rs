@@ -204,13 +204,12 @@ fn keep_to_itself(module: &Module) {
 /// `OptimizationLevel` of the target machine only affects machine-code generation, so
 /// without this the generated IR would be compiled as is.
 ///
-/// With `address_sanitizer`, every defined function is also instrumented for
-/// AddressSanitizer (the `asan` pass), so the object must be linked with
-/// `-fsanitize=address`.
+/// With a `sanitizer` (its pass, and the attribute of the functions it's for), every defined
+/// function is also instrumented for it, so the object must be linked with its `-fsanitize`.
 pub(crate) fn optimize(
   module: &Module,
   level: OptLevel,
-  address_sanitizer: bool,
+  sanitizer: Option<(&str, &str)>,
 ) -> Result<(), String> {
   module
     .verify()
@@ -237,8 +236,8 @@ pub(crate) fn optimize(
     OptLevel::Full => "globaldce,default<O2>",
   }
   .to_string();
-  if address_sanitizer {
-    let kind = Attribute::get_named_enum_kind_id("sanitize_address");
+  if let Some((pass, attribute)) = sanitizer {
+    let kind = Attribute::get_named_enum_kind_id(attribute);
     let attribute = module.get_context().create_enum_attribute(kind, 0);
     for f in module
       .get_functions()
@@ -246,7 +245,8 @@ pub(crate) fn optimize(
     {
       f.add_attribute(AttributeLoc::Function, attribute);
     }
-    passes.push_str(",asan");
+    passes.push(',');
+    passes.push_str(pass);
   }
   module
     .run_passes(&passes, &machine, PassBuilderOptions::create())
