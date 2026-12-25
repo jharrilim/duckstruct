@@ -973,7 +973,7 @@ fn threads_refuse_what_the_tasks_share() {
     ),
     (
       "use time::{ sleep }\nuse thread::{ shared }\nprint(shared(1).change(f(n) = { sleep(1).await\n (n, n) }))",
-      "expected `f(_): (_, _)`, found `f(_): Task<(number, number)>`",
+      "expected `f(_): (_, _)`, found `f(_): Task<(_, _)>`",
     ),
     // What it holds has to be known, as anything else of that type may take its place.
     (
