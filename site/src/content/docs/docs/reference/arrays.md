@@ -62,7 +62,9 @@ print(xs.slice(1))                  // [12, 40]
 | [`sort_by`](#sort_by) | Returns the elements in the order of their keys. |
 | [`swap`](#swap) | Returns a new array with the elements at `i` and `j` in each other's place. |
 | [`take_while`](#take_while) | Returns the elements up to the first one `test` doesn't accept. |
+| [`to_be_bytes`](#to_be_bytes) | Returns each number as the bytes of its type, the most significant first. |
 | [`to_bytes`](#to_bytes) | Returns an array of numbers as bytes. |
+| [`to_le_bytes`](#to_le_bytes) | Returns each number as the bytes of its type, the least significant first. |
 | [`to_set`](#to_set) | Returns a set of the elements. |
 | [`update`](#update) | Returns a new array with what `change` returns for the element at index `i` in its place. |
 | [`windows`](#windows) | Returns each run of `n` elements next to each other. |
@@ -635,6 +637,21 @@ together they return every element, in order.
 print([4, 8, 15, 16, 23, 42].take_while(f(x) = x < 16))   // [4, 8, 15]
 ```
 
+### `to_be_bytes`
+
+```duckstruct nocheck
+f to_be_bytes(self): bytes        // self: an array of numbers
+```
+
+Returns the numbers one after another, each as the bytes of its type, the most significant
+first. A `NaN` is always written the same way. Bytes'
+[`read_f32s_be`](../bytes/#read_f32s_be) and the rest read them back: see
+[Many numbers at once](../bytes/#many-numbers-at-once).
+
+```duckstruct
+print([1, 258].to_be_bytes().to_hex())   // 0000000100000102
+```
+
 ### `to_bytes`
 
 ```duckstruct nocheck
@@ -650,6 +667,21 @@ index out of range does: it's a mistake in the program rather than something to 
 
 ```duckstruct
 print([202, 254].to_bytes().to_hex())   // cafe
+```
+
+### `to_le_bytes`
+
+```duckstruct nocheck
+f to_le_bytes(self): bytes        // self: an array of numbers
+```
+
+Returns the numbers one after another, each as the bytes of its type, the least significant
+first. A `NaN` is always written the same way. Bytes'
+[`read_f32s_le`](../bytes/#read_f32s_le) and the rest read them back: see
+[Many numbers at once](../bytes/#many-numbers-at-once).
+
+```duckstruct
+print([1, 258].to_le_bytes().to_hex())   // 0100000002010000
 ```
 
 ### `to_set`
@@ -822,8 +854,8 @@ What C#'s LINQ, or another language's iterators, call these:
 
 ### Where they come from
 
-`length`, `push`, `set`, `dot`, `join` and `to_bytes` are built into the compiler. The others are written in
-duckstruct, in the [prelude](../prelude/), in its traits `Get`, `Search` (`find`, `any`, `all`
+`length`, `push`, `set`, `dot`, `join`, `to_bytes`, `to_le_bytes` and `to_be_bytes` are built into
+the compiler. The others are written in duckstruct, in the [prelude](../prelude/), in its traits `Get`, `Search` (`find`, `any`, `all`
 and `position`), `Sequence` (`slice`, `reverse` and `contains`), `Sort`, `Edges` (`first` and
 `last`), `Extremes` (`min_by` and `max_by`), `Runs` (`count`, `take_while` and `skip_while`),
 `Chunks` (`chunks` and `windows`), `Change` (`update` and `swap`), `ToSet` (`to_set`), `Pairs` (`enumerate` and `zip`),

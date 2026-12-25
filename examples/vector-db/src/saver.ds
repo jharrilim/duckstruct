@@ -1,0 +1,75 @@
+// The task that writes the index to its file. Requests ask it on a channel, as they do the
+// keeper, so two of them never write the file at once.
+use disk
+use index
+use keeper::{ Keeper }
+use task::{ channel }
+
+pub struct Saved { vectors: i32, bytes: number }
+
+pub opaque struct Saver { asks: Channel<Channel<Result<Saved, string>>> }
+
+// Starts the task, writing what `db` holds to the file `path` each time it's asked to.
+pub f saver(db: Keeper, path: string): Saver {
+  let asks: Channel<Channel<Result<Saved, string>>> = channel()
+  let _ = keep_saving(asks, db, path)
+  Saver { asks }
+}
+
+f keep_saving(
+  asks: Channel<Channel<Result<Saved, string>>>,
+  db: Keeper,
+  path: string,
+): Task<boolean> = match asks.recv().await {
+  Option::Some { value: answer } => {
+    answer.send(saved(db, path).await)
+    keep_saving(asks, db, path).await
+  },
+  Option::None => true,
+}
+
+// The index doesn't change, so requests are answered while it's written. What they add goes in
+// an index of the keeper's own, and in the file the next time.
+f saved(db: Keeper, path: string): Task<Result<Saved, string>> {
+  let index = db.snapshot().await
+  Saved { vectors: index::count(index), bytes: disk::save(index, path).await? }
+}
+
+pub trait Saves {
+  // Writes the file, once it's done with the times it was asked before.
+  f save(self): Task<Result<Saved, string>>
+}
+
+impl Saves for Saver {
+  f save(self) {
+    let answer: Channel<Result<Saved, string>> = channel()
+    self.asks.send(answer)
+    match answer.recv().await {
+      Option::Some { value } => value,
+      Option::None => Result::Err { error: "the saver was stopped" },
+    }
+  }
+}
+
+use file
+use keeper::{ keeper }
+use random
+
+test "saves what there is each time" {
+  let path = "/tmp/vectors-${random::uuid()}"
+  let db = keeper(index::empty(2))
+  let to = saver(db, path)
+  db.put("a", [1f32, 0f32], [:]).await
+  let first = to.save()
+  let second = to.save()
+  assert(match first.await { Result::Ok { value } => value.vectors == 1, _ => false })
+  db.put("b", [0f32, 1f32], [:]).await
+  assert(second.await is Result::Ok)
+  assert(match to.save().await { Result::Ok { value } => value.vectors == 2, _ => false })
+  assert(match disk::load(path).await {
+    Result::Ok { value: Option::Some { value: index } } => index::get(index, "b") is Option::Some,
+    _ => false,
+  })
+  assert(file::remove(path).await is Result::Ok)
+  db.stop()
+}

@@ -321,14 +321,14 @@ pub(crate) fn declare_runtime<'ctx>(
     ) {
       continue;
     }
-    let fn_name = format!("f_{}", name.replace("-", "_"));
+    let fn_name = format!("f_{}", name.replace(['-', '/'], "_"));
     match name.as_str() {
-      "read" => {
+      "file/read" => {
         let fn_type = i8_ptr_ty.fn_type(&[i8_ptr_ty.into()], false);
         let decl = module.add_function(&fn_name, fn_type, None);
         functions.insert(name.clone(), decl);
       }
-      "write" => {
+      "file/__write" => {
         let fn_type = f64_type.fn_type(&[i8_ptr_ty.into(), i8_ptr_ty.into()], false);
         let decl = module.add_function(&fn_name, fn_type, None);
         functions.insert(name.clone(), decl);
@@ -357,16 +357,16 @@ pub(crate) fn declare_runtime<'ctx>(
       .expect("print in external_functions");
     crate::stdlib::add_print_implementation(context, module, builder, print_fn, f64_type)?;
   }
-  if external_functions.contains_key("read") {
+  if external_functions.contains_key("file/read") {
     let read_fn = functions
-      .get("read")
+      .get("file/read")
       .copied()
       .expect("read in external_functions");
     crate::stdlib::add_file_read_implementation(context, module, builder, read_fn)?;
   }
-  if external_functions.contains_key("write") {
+  if external_functions.contains_key("file/__write") {
     let write_fn = functions
-      .get("write")
+      .get("file/__write")
       .copied()
       .expect("write in external_functions");
     crate::stdlib::add_file_write_implementation(context, module, builder, write_fn, f64_type)?;

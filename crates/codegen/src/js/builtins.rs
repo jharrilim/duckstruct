@@ -99,6 +99,30 @@ pub fn call(
     ),
     (String, "to_bytes") => bytes_call("from_string", recv, args),
     (Array, "to_bytes") => bytes_call("from_array", recv, args),
+    // (With the type its elements are. Where that isn't known, they're `f64`s: a function has a
+    // version for each other type it's given.)
+    (Array, m @ ("to_le_bytes" | "to_be_bytes")) => (
+      format!(
+        "Duckstruct.Lib.Values.toNumberBytes({}, {}, {})",
+        recv,
+        args.first().map_or("\"f64\"", |t| t.as_str()),
+        m == "to_be_bytes"
+      ),
+      Some(super::VALUES_RUNTIME_ID),
+    ),
+    (Bytes, m) if tycheck::primitive_methods::numbers_read_by(m).is_some() => {
+      let (ty, big) = tycheck::primitive_methods::numbers_read_by(m)?;
+      (
+        format!(
+          "Duckstruct.Lib.Values.ofNumberBytes({}, {}, \"{}\", {})",
+          recv,
+          args.join(", "),
+          ty,
+          big
+        ),
+        Some(super::VALUES_RUNTIME_ID),
+      )
+    }
     (Bytes, "length") => (format!("{}.length", recv), None),
     (
       Bytes,

@@ -256,8 +256,23 @@ impl ParseError {
         "end the comment with `*/`; a `/*` inside it opens another, which needs its own"
           .to_string(),
       ),
-      _ => None,
+      _ => self
+        .keyword_for_a_name()
+        .map(|word| format!("`{word}` is a word of the language: use another name")),
     }
+  }
+
+  /// The keyword that's where only a name could be.
+  fn keyword_for_a_name(&self) -> Option<&str> {
+    let text = self.found_text.as_deref()?;
+    let only_a_name =
+      matches!(&self.expected, Expectations::Tokens(kinds) if kinds[..] == [TokenKind::Identifier]);
+    let is_word = text.starts_with(|c: char| c.is_ascii_alphabetic());
+    let is_other = matches!(
+      self.found,
+      Some(TokenKind::Identifier | TokenKind::Error | TokenKind::Bytes | TokenKind::Regex)
+    );
+    (only_a_name && is_word && !is_other).then_some(text)
   }
 
   /// The expected tokens worth naming: each once, in order, without the ones that would

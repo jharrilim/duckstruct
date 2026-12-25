@@ -510,6 +510,16 @@ impl TyCheck {
             declared.written(),
             body_ty.written()
           ));
+        // `f() { a()?; Result::Ok { value: 1 } }`: with a `?`, what comes last is wrapped.
+        if self.ty_db.contains_try(&body_idx) {
+          if let Some(part) = self.wrapped_twice(&body_ty, &declared, module_map) {
+            d = d.with_help(format!(
+              "a function that uses `?` puts what comes last in `{part}` itself: give the \
+               value alone, or add a `?` to what gives a whole `{}`",
+              if part == "Ok" { "Result" } else { "Option" },
+            ));
+          }
+        }
         // (An exported function's result with its `out`s is written nowhere as one type.)
         let declared_at = self.type_span(annotation);
         if !declared_at.is_empty() {

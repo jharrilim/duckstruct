@@ -1634,6 +1634,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
           if let (Ty::Array(_), "dot", Ty::Number(t, v)) = (&recv_ty, field.as_str(), &ty) {
             args_v.push(format!("\"{}\"", runtime_num(*t, *v)));
           }
+          if let (Ty::Array(a), "to_le_bytes" | "to_be_bytes") = (&recv_ty, field.as_str()) {
+            // (`[]` has no numbers, of any type.)
+            let ty = match a.element() {
+              Ty::Number(t, v) => runtime_num(t, v),
+              _ => NumTy::F64,
+            };
+            args_v.push(format!("\"{}\"", ty));
+          }
           // A push or a set in a loop's body that may be done in place (see `owned`).
           if let Some(token) = self.owned_pushes.borrow().get(expr) {
             self

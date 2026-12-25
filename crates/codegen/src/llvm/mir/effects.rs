@@ -218,6 +218,8 @@ impl Effects {
       | Op::ArrayOrder(..)
       | Op::ArraySorted(..)
       | Op::ArrayDot(..)
+      | Op::BytesOfNumbers { .. }
+      | Op::NumbersOfBytes { .. }
       | Op::IsNull(_)
       | Op::SameBits(_)
       | Op::CallbackAddress(_)

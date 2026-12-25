@@ -1,0 +1,221 @@
+// Arrays of numbers as bytes, and back: known when compiling, and when the program runs. Each is
+// checked against what one number at a time gives.
+struct Input { zero: f64, n: i32 }
+let input = match Input::decode("{\"zero\": 0, \"n\": 37}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { zero: 1.0, n: 0 },
+}
+let nan = input.zero / input.zero
+let floats = [1.5, 0.0 - input.zero, nan, 65504.0, 0.1, 1.0 / input.zero, -1.0 / input.zero, 0.0000001, -3.14159]
+
+// As many as it takes to do several at a time, and some over.
+let i8s = for i in 0..input.n { (i * i * i * 40003 - 1000 * i) as i8 }
+{
+  let all = i8s.to_le_bytes()
+  let one_by_one = for x in i8s |b""| |b| b + x.to_le_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_i8s(3, i8s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == i8s[i] || x != x }
+  print("i8 ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_i8s(6, 2) == [i8s[3], i8s[4]]} ${all.read_i8s(0, 0).length()}")
+}
+let u8s = for i in 0..input.n { (i * i * i * 40003 - 1000 * i) as u8 }
+{
+  let all = u8s.to_le_bytes()
+  let one_by_one = for x in u8s |b""| |b| b + x.to_le_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_u8s(3, u8s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == u8s[i] || x != x }
+  print("u8 ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_u8s(6, 2) == [u8s[3], u8s[4]]} ${all.read_u8s(0, 0).length()}")
+}
+let i16s = for i in 0..input.n { (i * i * i * 40003 - 1000 * i) as i16 }
+{
+  let all = i16s.to_le_bytes()
+  let one_by_one = for x in i16s |b""| |b| b + x.to_le_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_i16s_le(3, i16s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == i16s[i] || x != x }
+  print("i16_le ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_i16s_le(9, 2) == [i16s[3], i16s[4]]} ${all.read_i16s_le(0, 0).length()}")
+}
+{
+  let all = i16s.to_be_bytes()
+  let one_by_one = for x in i16s |b""| |b| b + x.to_be_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_i16s_be(3, i16s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == i16s[i] || x != x }
+  print("i16_be ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_i16s_be(9, 2) == [i16s[3], i16s[4]]} ${all.read_i16s_be(0, 0).length()}")
+}
+let u16s = for i in 0..input.n { (i * i * i * 40003 - 1000 * i) as u16 }
+{
+  let all = u16s.to_le_bytes()
+  let one_by_one = for x in u16s |b""| |b| b + x.to_le_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_u16s_le(3, u16s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == u16s[i] || x != x }
+  print("u16_le ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_u16s_le(9, 2) == [u16s[3], u16s[4]]} ${all.read_u16s_le(0, 0).length()}")
+}
+{
+  let all = u16s.to_be_bytes()
+  let one_by_one = for x in u16s |b""| |b| b + x.to_be_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_u16s_be(3, u16s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == u16s[i] || x != x }
+  print("u16_be ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_u16s_be(9, 2) == [u16s[3], u16s[4]]} ${all.read_u16s_be(0, 0).length()}")
+}
+let i32s = for i in 0..input.n { (i * i * i * 40003 - 1000 * i) as i32 }
+{
+  let all = i32s.to_le_bytes()
+  let one_by_one = for x in i32s |b""| |b| b + x.to_le_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_i32s_le(3, i32s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == i32s[i] || x != x }
+  print("i32_le ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_i32s_le(15, 2) == [i32s[3], i32s[4]]} ${all.read_i32s_le(0, 0).length()}")
+}
+{
+  let all = i32s.to_be_bytes()
+  let one_by_one = for x in i32s |b""| |b| b + x.to_be_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_i32s_be(3, i32s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == i32s[i] || x != x }
+  print("i32_be ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_i32s_be(15, 2) == [i32s[3], i32s[4]]} ${all.read_i32s_be(0, 0).length()}")
+}
+let u32s = for i in 0..input.n { (i * i * i * 40003 - 1000 * i) as u32 }
+{
+  let all = u32s.to_le_bytes()
+  let one_by_one = for x in u32s |b""| |b| b + x.to_le_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_u32s_le(3, u32s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == u32s[i] || x != x }
+  print("u32_le ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_u32s_le(15, 2) == [u32s[3], u32s[4]]} ${all.read_u32s_le(0, 0).length()}")
+}
+{
+  let all = u32s.to_be_bytes()
+  let one_by_one = for x in u32s |b""| |b| b + x.to_be_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_u32s_be(3, u32s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == u32s[i] || x != x }
+  print("u32_be ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_u32s_be(15, 2) == [u32s[3], u32s[4]]} ${all.read_u32s_be(0, 0).length()}")
+}
+let i64s = for i in 0..input.n { (i * i * i * 40003 - 1000 * i) as i64 }
+{
+  let all = i64s.to_le_bytes()
+  let one_by_one = for x in i64s |b""| |b| b + x.to_le_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_i64s_le(3, i64s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == i64s[i] || x != x }
+  print("i64_le ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_i64s_le(27, 2) == [i64s[3], i64s[4]]} ${all.read_i64s_le(0, 0).length()}")
+}
+{
+  let all = i64s.to_be_bytes()
+  let one_by_one = for x in i64s |b""| |b| b + x.to_be_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_i64s_be(3, i64s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == i64s[i] || x != x }
+  print("i64_be ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_i64s_be(27, 2) == [i64s[3], i64s[4]]} ${all.read_i64s_be(0, 0).length()}")
+}
+let u64s = for i in 0..input.n { (i * i * i * 40003 - 1000 * i) as u64 }
+{
+  let all = u64s.to_le_bytes()
+  let one_by_one = for x in u64s |b""| |b| b + x.to_le_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_u64s_le(3, u64s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == u64s[i] || x != x }
+  print("u64_le ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_u64s_le(27, 2) == [u64s[3], u64s[4]]} ${all.read_u64s_le(0, 0).length()}")
+}
+{
+  let all = u64s.to_be_bytes()
+  let one_by_one = for x in u64s |b""| |b| b + x.to_be_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_u64s_be(3, u64s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == u64s[i] || x != x }
+  print("u64_be ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_u64s_be(27, 2) == [u64s[3], u64s[4]]} ${all.read_u64s_be(0, 0).length()}")
+}
+let f16s = for i in 0..input.n { floats[i % floats.length()] as f16 }
+{
+  let all = f16s.to_le_bytes()
+  let one_by_one = for x in f16s |b""| |b| b + x.to_le_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_f16s_le(3, f16s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == f16s[i] || x != x }
+  print("f16_le ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_f16s_le(9, 2) == [f16s[3], f16s[4]]} ${all.read_f16s_le(0, 0).length()}")
+}
+{
+  let all = f16s.to_be_bytes()
+  let one_by_one = for x in f16s |b""| |b| b + x.to_be_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_f16s_be(3, f16s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == f16s[i] || x != x }
+  print("f16_be ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_f16s_be(9, 2) == [f16s[3], f16s[4]]} ${all.read_f16s_be(0, 0).length()}")
+}
+let bf16s = for i in 0..input.n { floats[i % floats.length()] as bf16 }
+{
+  let all = bf16s.to_le_bytes()
+  let one_by_one = for x in bf16s |b""| |b| b + x.to_le_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_bf16s_le(3, bf16s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == bf16s[i] || x != x }
+  print("bf16_le ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_bf16s_le(9, 2) == [bf16s[3], bf16s[4]]} ${all.read_bf16s_le(0, 0).length()}")
+}
+{
+  let all = bf16s.to_be_bytes()
+  let one_by_one = for x in bf16s |b""| |b| b + x.to_be_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_bf16s_be(3, bf16s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == bf16s[i] || x != x }
+  print("bf16_be ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_bf16s_be(9, 2) == [bf16s[3], bf16s[4]]} ${all.read_bf16s_be(0, 0).length()}")
+}
+let f32s = for i in 0..input.n { floats[i % floats.length()] as f32 }
+{
+  let all = f32s.to_le_bytes()
+  let one_by_one = for x in f32s |b""| |b| b + x.to_le_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_f32s_le(3, f32s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == f32s[i] || x != x }
+  print("f32_le ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_f32s_le(15, 2) == [f32s[3], f32s[4]]} ${all.read_f32s_le(0, 0).length()}")
+}
+{
+  let all = f32s.to_be_bytes()
+  let one_by_one = for x in f32s |b""| |b| b + x.to_be_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_f32s_be(3, f32s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == f32s[i] || x != x }
+  print("f32_be ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_f32s_be(15, 2) == [f32s[3], f32s[4]]} ${all.read_f32s_be(0, 0).length()}")
+}
+let f64s = for i in 0..input.n { floats[i % floats.length()] as f64 }
+{
+  let all = f64s.to_le_bytes()
+  let one_by_one = for x in f64s |b""| |b| b + x.to_le_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_f64s_le(3, f64s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == f64s[i] || x != x }
+  print("f64_le ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_f64s_le(27, 2) == [f64s[3], f64s[4]]} ${all.read_f64s_le(0, 0).length()}")
+}
+{
+  let all = f64s.to_be_bytes()
+  let one_by_one = for x in f64s |b""| |b| b + x.to_be_bytes()
+  let shifted = b"abc" + all + b"d"
+  let back = shifted.read_f64s_be(3, f64s.length())
+  let same = for i in 0..back.length() { let x = back[i]; x == f64s[i] || x != x }
+  print("f64_be ${all == one_by_one} ${all.length()} ${same.all(f(s) = s)} ${shifted.read_f64s_be(27, 2) == [f64s[3], f64s[4]]} ${all.read_f64s_be(0, 0).length()}")
+}
+
+// Known as it's compiled.
+print([1, 2, -1].to_le_bytes().to_hex())
+print([1, 2.5].to_be_bytes().to_hex())
+print([0.5f32, -2f32].to_be_bytes().to_hex())
+print([5000000000, 1].to_be_bytes().to_hex())
+print([258u16].to_be_bytes().read_u16s_be(0, 1))
+print([1.5f16, 2f16].to_le_bytes().to_hex())
+print([].to_le_bytes().length())
+print(b"\x01\x00\xff\xff".read_i16s_le(0, 2))
+print(b"\x01\xff".read_i8s(0, 2))
+
+// A function given arrays of different types, and a number.
+f hex(x) = x.to_be_bytes().to_hex()
+print(hex([input.n]))
+print(hex([input.zero as f32, 1f32]))
+print(hex([input.n as u16]))
+print(hex(input.n))
+f written(xs: [number]) = xs.to_le_bytes().to_hex()
+print(written([input.n, 2]))
+
+print(b"abcdefgh".read_f32s_le(1, input.n))

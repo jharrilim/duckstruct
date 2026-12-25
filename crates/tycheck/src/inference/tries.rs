@@ -237,6 +237,23 @@ impl TyCheck {
     kind.map(|(k, name)| (k, name.to_string(), any_of(values), any_of(errors)))
   }
 
+  /// Whether `found`, a `Result` (or `Option`), holds another that's what was `declared`:
+  /// the name of the variant that's around it twice.
+  pub(super) fn wrapped_twice(
+    &self,
+    found: &Ty,
+    declared: &Ty,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<&'static str> {
+    let (kind, _, value, _) = self.try_parts(found)?;
+    self
+      .conforms(&value, declared, module_map)
+      .then_some(match kind {
+        TryKind::Result => "Ok",
+        TryKind::Option => "Some",
+      })
+  }
+
   /// A function's body (at its definition, or checked again at a call): its typed body
   /// and result type. If it uses `?`, the body is wrapped in `Result::Ok` (`Option::Some`)
   /// and the result is the whole `Result` (`Option`).

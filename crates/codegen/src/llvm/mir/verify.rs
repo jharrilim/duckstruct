@@ -576,6 +576,14 @@ fn check_kinds(
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*descending, "a bool", |k| k == Kind::Bool);
     }
+    Op::BytesOfNumbers { xs, .. } => expect(*xs, "an array", |k| matches!(k, Kind::Array(_))),
+    Op::NumbersOfBytes {
+      bytes, at, count, ..
+    } => {
+      expect(*bytes, "bytes", |k| k == Kind::Bytes);
+      expect(*at, "an int position", |k| k == Kind::Int);
+      expect(*count, "an int count", |k| k == Kind::Int);
+    }
     Op::ArrayDot(a, b) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*b, "an array", |k| matches!(k, Kind::Array(_)));

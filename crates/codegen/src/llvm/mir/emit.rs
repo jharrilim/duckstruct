@@ -1712,6 +1712,34 @@ impl<'ctx> Emitter<'_, 'ctx> {
           _ => return Err("MIR: array_order returned no value".to_string()),
         }
       }
+      Op::BytesOfNumbers { xs, big } => {
+        let elem = match func.kind(*xs) {
+          Kind::Array(of) => self.generator.array_elem(of),
+          _ => None,
+        };
+        let ty = elem
+          .and_then(|k| k.num_ty())
+          .ok_or("MIR: bytes of what isn't numbers")?;
+        let f = self.rc().bytes_of_numbers(ty, *big)?;
+        match e(builder.build_call(f, &[value(xs).into()], "bytes"))?.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: bytes_of_numbers returned no value".to_string()),
+        }
+      }
+      Op::NumbersOfBytes {
+        bytes,
+        at,
+        count,
+        ty,
+        big,
+      } => {
+        let f = self.rc().numbers_of_bytes(*ty, *big)?;
+        let args = [value(bytes).into(), value(at).into(), value(count).into()];
+        match e(builder.build_call(f, &args, "numbers"))?.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: numbers_of_bytes returned no value".to_string()),
+        }
+      }
       Op::ArrayDot(a, b) => {
         let Kind::Array(of) = func.kind(*a) else {
           return Err("MIR: a dot product of something other than arrays".to_string());
@@ -1828,7 +1856,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         self.write(func.kind(*v), value(v), value(fd), value(line))?;
         None
       }
-      Op::ReadFile(p) => call(external("read")?, &[value(p).into()])?,
+      Op::ReadFile(p) => call(external("file/read")?, &[value(p).into()])?,
       Op::Await(t) => {
         let co = self
           .coroutine
@@ -2193,7 +2221,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
         )?
         .into(),
       ),
-      Op::WriteFile(p, c) => call(external("write")?, &[value(p).into(), value(c).into()])?,
+      Op::WriteFile(p, c) => call(
+        external("file/__write")?,
+        &[value(p).into(), value(c).into()],
+      )?,
       Op::IsNull(v) => {
         Some(e(builder.build_is_null(value(v).into_pointer_value(), "is_null"))?.into())
       }

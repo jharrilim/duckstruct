@@ -51,6 +51,8 @@ pub(crate) const ITEMS: &[&str] = &[
   "__bytes_of",
   "ReadNumbers",
   "__read",
+  "ReadManyNumbers",
+  "__fits",
   "__hex_of",
   "Get",
   "Sequence",

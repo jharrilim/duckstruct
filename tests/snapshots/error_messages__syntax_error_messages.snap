@@ -402,6 +402,36 @@ error[parse::test_in_block]: a test goes at the top level of a file
 error: could not compile `main.ds` due to 1 error
 
 
+==== keyword as a parameter's name
+error[parse::expected]: expected a name, found `is`
+ --> main.ds:1:26
+  |
+1 | let all = [true].count(f(is) = is)
+  |                          ^^ unexpected `is`
+  |
+  = help: `is` is a word of the language: use another name
+
+error[parse::expected]: expected a name, found `let`
+ --> main.ds:2:5
+  |
+2 | f g(let: i32, match = 1) { 1 }
+  |     ^^^ unexpected `let`
+  |
+  = help: `let` is a word of the language: use another name
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== keyword as a name
+error[parse::expected]: expected one of a name, `{` or `[`, found `match`
+ --> main.ds:1:5
+  |
+1 | let match = 1
+  |     ^^^^^ unexpected `match`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== unterminated comment
 error[parse::unterminated_comment]: unterminated comment
  --> main.ds:1:1

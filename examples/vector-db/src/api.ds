@@ -3,6 +3,7 @@ use http::{ Server, Request, Response, json }
 use index
 use index::{ Index, Wanted, Found, Kept, fitting }
 use keeper::{ Keeper, Stats, keeper }
+use saver::{ Saver, Saved, saver }
 
 // The most vectors a search may ask for, and the most candidates.
 let MOST = 1000
@@ -32,12 +33,14 @@ f problem(status: number, error: string): Response =
 
 f stored(id: string, status: number): Response = json(status, Stored::to_json(Stored { id }))
 
-// Every route, for the vectors `db` holds, each of `dimensions` numbers.
-pub f api(db: Keeper, dimensions: i32): Server = Server {}
+// Every route, for the vectors `db` holds, each of `dimensions` numbers, which `to` saves if
+// there's a file for them.
+pub f api(db: Keeper, dimensions: i32, to: Option<Saver>): Server = Server {}
   .put("/vectors/:id", f(req: Request) = put_vector(db, dimensions, req).await)
   .get("/vectors/:id", f(req: Request) = get_vector(db, req).await)
   .delete("/vectors/:id", f(req: Request) = delete_vector(db, req).await)
   .post("/search", f(req: Request) = search(db, dimensions, req).await)
+  .post("/save", f(req: Request) = save(to).await)
   .get("/stats", f(req: Request) = json(200, Stats::to_json(db.stats().await)))
 
 f put_vector(db: Keeper, dimensions: i32, req: Request): Task<Response> =
@@ -84,6 +87,14 @@ f search(db: Keeper, dimensions: i32, req: Request): Task<Response> =
     },
   }
 
+f save(to: Option<Saver>): Task<Response> = match to {
+  Option::Some { value } => match value.save().await {
+    Result::Ok { value: saved } => json(200, Saved::to_json(saved)),
+    Result::Err { error } => problem(500, error),
+  },
+  Option::None => problem(409, "there's no file to save to: start it with `DATA` set to one"),
+}
+
 // What the API answers to a request, as its status and its body.
 f answer(server: Server, method: string, path: string, body: string): Task<string> {
   let req = Request {
@@ -105,7 +116,7 @@ f answer(server: Server, method: string, path: string, body: string): Task<strin
 test "vectors are added, found, replaced and removed" {
   let db = keeper(index::empty(2))
   let ask = f(method: string, path: string, body: string) =
-    answer(api(db, 2), method, path, body).await
+    answer(api(db, 2, Option::None), method, path, body).await
   assert(
     ask("PUT", "/vectors/east", "{\"vector\": [2, 0], \"tags\": {\"lang\": \"en\"}}").await
       == "201 {\"id\":\"east\"}",
@@ -137,7 +148,8 @@ test "vectors are added, found, replaced and removed" {
 
 test "says what's wrong with a request" {
   let db = keeper(index::empty(2))
-  let ask = f(path: string, body: string) = answer(api(db, 2), "POST", path, body).await
+  let ask = f(path: string, body: string) =
+    answer(api(db, 2, Option::None), "POST", path, body).await
   assert(
     ask("/search", "{\"vector\": [1]}").await
       == "400 {\"error\":\"`vector` has 1 numbers, not 2\"}",
@@ -156,5 +168,21 @@ test "says what's wrong with a request" {
   )
   assert(ask("/search", "{").await.starts_with("400 "))
   assert(ask("/nowhere", "").await.starts_with("404 "))
+  assert(ask("/save", "").await.starts_with("409 "))
+  db.stop()
+}
+
+use file
+use random
+
+test "saves the vectors to a file" {
+  let path = "/tmp/vectors-${random::uuid()}"
+  let db = keeper(index::empty(2))
+  db.put("east", [1f32, 0f32], [:]).await
+  let server = api(db, 2, Option::Some { value: saver(db, path) })
+  assert(answer(server, "POST", "/save", "").await == "200 {\"vectors\":1,\"bytes\":92}")
+  assert(file::remove(path).await is Result::Ok)
+  let server = api(db, 2, Option::Some { value: saver(db, "/tmp/no-such-folder/x") })
+  assert(answer(server, "POST", "/save", "").await.starts_with("500 "))
   db.stop()
 }

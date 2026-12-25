@@ -60,7 +60,7 @@ fn make_array<'ctx>(
 
 /// A counted buffer for `count` elements of `elem_ty`
 /// (`ds_alloc_rc(count * sizeof(elem_ty), count, count)`).
-fn malloc_elements<'ctx>(
+pub(crate) fn malloc_elements<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
   builder: &Builder<'ctx>,

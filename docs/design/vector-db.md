@@ -1,6 +1,6 @@
 # A vector database, as an example
 
-Status: steps 1 to 3 are built. The measurements are of prototypes, on 4 cores, best of 9 in turns unless it
+Status: steps 1 to 4 are built. The measurements are of prototypes, on 4 cores, best of 9 in turns unless it
 says otherwise.
 
 ## Goal
@@ -60,8 +60,7 @@ Settings come from the environment, as `examples/api-server`'s do: `PORT`, `DATA
    Adding a vector takes some 200 µs and changes a few dozen links, so that's under 1% of it.
 7. **Removing marks a vector as gone.** A search still walks through it, but doesn't return it. Its place is
    taken back when the graph is next built from nothing, which `POST /save` does once a quarter are gone.
-   Until there's a `/save`, that's as soon as a quarter are, and holds up other requests. Replacing a
-   vector removes the one there was and adds another.
+   That holds up other requests. Replacing a vector removes the one there was and adds another.
 8. **A filter is asked during the walk,** which goes through vectors that don't fit but doesn't count them.
    When few fit, the walk goes on for long. So it gives up once it has met an eighth of all vectors, and
    it's an exact search instead ([why an eighth](#where-to-change-over)). Nothing has to be counted ahead.
@@ -93,6 +92,7 @@ examples/vector-db/
     vectors.ds    scaling to length 1
     seeded.ds     numbers worked out from a seed
     disk.ds       the file
+    saver.ds      the task that writes it, so that two saves don't at once
     sample.ds     made-up vectors, for tests and measuring
 ```
 
@@ -214,15 +214,32 @@ look into.
 
 12,800,000 `f32`s, or 51 MB:
 
-| | ms |
-|---|--:|
-| To bytes, a number at a time | 305 |
-| Writing | 24 |
-| Reading | 17 |
-| Back to an array, a number at a time | 47 |
+| | ms | Now |
+|---|--:|--:|
+| To bytes, a number at a time | 305 | 18, with `to_le_bytes` |
+| Writing | 24 | |
+| Reading | 17 | |
+| Back to an array, a number at a time | 47 | 18, with `read_f32s_le` |
 
 Both conversions are a copy of memory. `xs.to_bytes()` on an `[f32]` isn't it: it wants each number to be a
-byte.
+byte. So arrays of numbers have `to_le_bytes` and `to_be_bytes`, as a number does, and bytes have
+`read_f32s_le(at, count)` and the like for each type. JavaScript has them too.
+
+The file starts with 8 bytes that say what it is. Then come lists of `i32`s and texts, each after its
+length: the sizes, the ids, the tags and the graph's links. The vectors are last, all in one piece. They're
+written and read 1,000 at a time, so neither the file nor what's in memory at once has to stay below the
+2 GB that `bytes` can hold.
+
+In the server, with 20,000 vectors of 128 numbers in 1,000 clusters, a file of 13 MB:
+
+| | ms |
+|---|--:|
+| `POST /save` | 39 to 47 |
+| The longest another request waited meanwhile | 15 to 21 |
+| Starting with the file | 30 |
+
+5 to 9 ms of that wait is making bytes of everything but the vectors, in one go. While it's written, others are
+answered between the pieces.
 
 ### Threads
 
@@ -252,6 +269,11 @@ What's fixed, and with which step:
 | Passing something made from `links` to a function whose parameter is also called `links`, inside a loop, overflowed the compiler's stack | Crash | 3 |
 | `[:]` and a `Map<string, i32>` couldn't both be a function's `T`, as `[]` and an `[i32]` can | Refused | 3 |
 | An error's underline went on through the comment after the expression, as far as the next function | Message | 3 |
+| No quick way between `[f32]` and bytes | Missing | 4 |
+| A function called `read` or `write`, called from further up in the file, was taken for `file`'s | Refused | 4 |
+| A loop starting from `{ pieces: [], end: 0 }`, in a function of any `T`, couldn't fill the array | Refused | 4 |
+| `Result::Ok { ... }` at the end of a function with a `?` is an error that didn't say the function adds the `Ok` itself | Message | 4 |
+| A parameter called `is`, or any other keyword, made errors through the rest of the file: 35 of them, now 1 | Message | 4 |
 
 What's left:
 
@@ -261,7 +283,6 @@ What's left:
 | `random` can't be given a seed. What suited the example isn't a generator, which would be one more thing to hand on, but the `at`th number of a seed: `bits(seed, at)`, in 10 lines | Missing | To be decided |
 | `for x in xs { x.push(1) }` copies each `x`, even when nothing else holds `xs`. `xs.update(i, ...)` for each doesn't | Slow | Step 5 |
 | A function that takes a struct apart counts each part up and the struct down, where it could take them over. The graph's walk does so for each vector it meets | Slow | Step 5 |
-| No quick way between `[f32]` and bytes | Missing | Step 4 |
 | Reading numbers from JSON is slow | Slow | Step 5 |
 | Vectors are wherever they were allocated, among what else each request made. A search through them takes about twice as long as through ones made together: 12.5 ms for 50,000 of 128 numbers, where the prototype took 13 for 100,000 | Slow | Step 5 |
 | No way to write a struct with some fields changed. `index.ds` writes every field of its `Index` out three times, and `graph.ds` its `Walk` four | Missing | To be decided |
@@ -281,7 +302,7 @@ meets it, with a test, and not worked around in the example.
 2. **`dot`,** and the check for a round of 8. Built.
 3. **The graph,** the heap and the made-up data. A test wants at least 95% found. Built. In the server, with
    10,000 vectors, a `PUT` takes 408 µs of its time, and a search 0.7 ms, most of it JSON and HTTP.
-4. **Saving and loading,** and numbers to and from bytes.
+4. **Saving and loading,** and numbers to and from bytes. Built: see [Files](#files).
 5. **Rust and the measurements:** building, loading, a search (the middle one and the slowest in a hundred),
    requests a second, memory, the share found, and how long each takes to compile. Then JSON, and whatever
    else turns out to be behind.

@@ -5,7 +5,7 @@
 use tycheck::typed_hir::{Arith, ArrayTy, Num, NumTy, Ty};
 
 /// The type every element of an array receiver has (`Ty::Generic` when unknown or mixed).
-fn array_element_ty(recv: &Ty) -> Ty {
+pub(super) fn array_element_ty(recv: &Ty) -> Ty {
   match recv {
     Ty::Array(a) => a.element(),
     _ => Ty::Generic,

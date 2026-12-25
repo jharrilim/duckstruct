@@ -1,0 +1,31 @@
+// A loop's running value with an empty array in it, in a function of any `T`: what the array
+// holds isn't known from the function's own types.
+
+f parts<T>(xs: [T], counts: [i32]): [[T]] {
+  let cut = for count in counts |{ pieces: [], end: 0 }| |so_far| {
+    let end = so_far.end + count
+    { pieces: so_far.pieces.push(xs.slice(so_far.end, end)), end }
+  }
+  cut.pieces
+}
+
+print(parts([1, 2, 3], [1, 2]))
+print(parts(["a", "b", "c"], [0, 3]))
+print(parts(["a", "b"].zip([1, 2]), [2, 0]))
+print(parts([1.5, 2.5], []))
+
+// One that's read, and one that's only filled now and then.
+f runs<T>(xs: [T]): i32 {
+  let found = for x in xs |{ last: [], starts: [], count: 0 }| |so_far, i| {
+    if so_far.last.length() > 0 && so_far.last[0] == x {
+      { last: so_far.last, starts: so_far.starts, count: so_far.count }
+    } else {
+      { last: [x], starts: so_far.starts.push(i), count: so_far.count + 1 }
+    }
+  }
+  assert(found.starts.length() == found.count)
+  found.count
+}
+
+print(runs([1, 1, 2, 2, 1]))
+print(runs(["a", "b", "b"]))

@@ -370,7 +370,7 @@ fn lower_with<'g>(
       }
       TypedStmt::FunctionDef { value, .. } => {
         if externals.contains_key(name)
-          || (file_builtin(name).is_some() && externals.contains_key("read"))
+          || (file_builtin(name).is_some() && externals.contains_key("file/read"))
         {
           continue;
         }
@@ -5335,6 +5335,18 @@ impl Lowerer<'_, '_> {
           };
           Ok(b.emit(b.kind(recv), Op::ArraySet(recv, i, x)))
         }
+        ("to_le_bytes" | "to_be_bytes", []) => match elem {
+          // `[]`: no bytes.
+          None => Ok(b.emit(Kind::Bytes, Op::Bytes(Vec::new()))),
+          Some(k) if k.is_number() => {
+            let big = method == "to_be_bytes";
+            Ok(b.emit(Kind::Bytes, Op::BytesOfNumbers { xs: recv, big }))
+          }
+          Some(other) => Err(format!(
+            "LLVM backend: `{}` takes an array of numbers, not of {}",
+            method, other
+          )),
+        },
         ("dot", [other]) => self.array_dot(b, recv, elem, other, ty, scope),
         // (An element that isn't counted holds nothing to let go of.)
         ("__emptied", [at]) => {
@@ -5393,6 +5405,32 @@ impl Lowerer<'_, '_> {
     }
     // A bytes method.
     if let Kind::Bytes = b.kind(recv) {
+      // Many numbers from a position, which the prelude has checked are there.
+      if let (Some((num, big)), [at, count]) =
+        (tycheck::primitive_methods::numbers_read_by(method), args)
+      {
+        let mut ints = Vec::new();
+        for a in [at, count] {
+          let n = self.expr(b, a, scope)?;
+          let n = self.convert_number(b, n, Kind::Number)?;
+          ints.push(b.emit(Kind::Int, Op::NumberToInt(n)));
+        }
+        let elem = match num {
+          tycheck::typed_hir::NumTy::F64 => Kind::Number,
+          num => Kind::Num(num),
+        };
+        let of = self.generator.intern_array(Some(elem));
+        return Ok(b.emit(
+          Kind::Array(of),
+          Op::NumbersOfBytes {
+            bytes: recv,
+            at: ints[0],
+            count: ints[1],
+            ty: num,
+            big,
+          },
+        ));
+      }
       if let Some(m) = crate::llvm::bytes_methods::BytesMethod::from_name(method) {
         use crate::llvm::bytes_methods::BytesMethod::*;
         let mut vars = vec![recv];
@@ -8678,6 +8716,14 @@ impl Lowerer<'_, '_> {
     // (A `Set`, or another generic struct that holds them.)
     if let Some(wider) = self.added_to_struct(acc_kind, body_kind) {
       return Ok(Err(wider));
+    }
+    // A `[]` in the accumulator's fields that the body fills (`|{ xs: [], end: 0 }|`), where
+    // the loop's type doesn't say what with, as in a function of any `T`.
+    if matches!((acc_kind, body_kind), (Kind::Object(_), Kind::Object(_)))
+      && acc_kind != body_kind
+      && self.goes_in(acc_kind, body_kind)
+    {
+      return Ok(Err(body_kind));
     }
     // `|[]| |acc, i| acc.push(x)`: the loop's value takes the kind the body builds.
     let finished_kind = self

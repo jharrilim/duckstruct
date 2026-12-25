@@ -254,13 +254,43 @@ impl<'l, 'input> Parser<'l, 'input> {
     }
 
     if !self.at_recovery_set() && !self.at_end() {
+      // A word of the language where a value goes (`f(is) = is)`): what closes the list it's
+      // in comes next, so all's well after it.
+      let is_alone = self.at_keyword()
+        && matches!(
+          self.source.peek_next_kind(),
+          Some(
+            TokenKind::Comma
+              | TokenKind::RightParenthesis
+              | TokenKind::RightBracket
+              | TokenKind::RightBrace
+          )
+        );
       let m = self.start();
       self.bump();
       m.complete(self, SyntaxKind::Error);
+      if is_alone {
+        return;
+      }
       // Do not emit further diagnostics for junk on the same physical line; the next newline
       // (or `let` in the recovery set) starts a clean resync so following lines parse normally.
       self.recover_skip_rest_of_line(line);
     }
+  }
+
+  /// Whether the next token is one of the language's own words.
+  pub(crate) fn at_keyword(&mut self) -> bool {
+    self.source.peek_token().is_some_and(|t| {
+      t.text.starts_with(|c: char| c.is_ascii_alphabetic())
+        && !matches!(
+          t.kind,
+          TokenKind::Identifier
+            | TokenKind::Boolean
+            | TokenKind::Error
+            | TokenKind::Bytes
+            | TokenKind::Regex
+        )
+    })
   }
 
   /// After a diagnostic on `anchor_line`, consume remaining tokens on that line as `Error`
