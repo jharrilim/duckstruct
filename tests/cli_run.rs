@@ -295,3 +295,27 @@ fn a_dev_compile_goes_beside_the_release_one() {
   let dev = std::fs::read_to_string(dir.path().join("output/llvm-dev/index.ll")).unwrap();
   assert_ne!(dev, release);
 }
+
+#[cfg(feature = "llvm")]
+#[test]
+fn an_incremental_build_goes_beside_the_release_one() {
+  let dir = project("llvm", "print(\"hi\")\n");
+  let out = run(dir.path(), &["compile", "--incremental", "."]);
+  assert!(out.status.success(), "{}", text(&out.stderr));
+  assert!(dir.path().join("output/llvm-incremental").is_dir());
+  assert!(!dir.path().join("output/llvm").exists());
+  let out = run(dir.path(), &["run", "--release", "--incremental"]);
+  assert_eq!(text(&out.stdout), "hi\n", "{}", text(&out.stderr));
+  assert!(dir.path().join("output/run-release-incremental").is_dir());
+
+  // It's for what's optimized, and has no debug info.
+  for args in [
+    vec!["run", "--incremental"],
+    vec!["compile", "--incremental", "--dev", "."],
+    vec!["compile", "--incremental", "--debug", "."],
+  ] {
+    let out = run(dir.path(), &args);
+    assert!(!out.status.success(), "{:?}", args);
+    assert!(text(&out.stderr).contains("--incremental"), "{:?}", args);
+  }
+}

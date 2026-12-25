@@ -72,7 +72,7 @@ Option::None
 ";
 
 /// A project whose C library has a function of the name `fib` gets in the compiled program, built
-/// in parts if it may be: what its binding `theirs` of the C function `symbol` prints.
+/// in parts, and in units, if it may be: what its binding `theirs` of the C function `symbol` prints.
 fn with_the_same_name(symbol: &str) -> Result<String, String> {
   let dir = tempfile::tempdir().unwrap();
   let root = project(
@@ -94,14 +94,24 @@ for i in 9i32..11i32 { print("${fib(i)} ${theirs(i)}") }
       ),
     ],
   );
-  let out = dir.path().join("out");
-  let exe = compile::Compiler::new().with_part_size(20).compile_to_run(
-    root.join("src/main.ds"),
-    Some(root),
-    compile::TargetLang::Llvm,
-    &out,
-  )?;
-  Ok(text(&Command::new(exe).output().unwrap().stdout))
+  let built = |how: compile::Compiler, to: &str| {
+    let entry = root.join("src/main.ds");
+    let exe = how.compile_to_run(
+      entry,
+      Some(root.clone()),
+      compile::TargetLang::Llvm,
+      &dir.path().join(to),
+    )?;
+    Ok::<_, String>(text(&Command::new(exe).output().unwrap().stdout))
+  };
+  let parts = built(compile::Compiler::new().with_part_size(20), "parts")?;
+  let cache = dir.path().join("cache");
+  let units = compile::Compiler::new()
+    .with_incremental_from(0)
+    .reusing_builds_in(Some(cache.clone()));
+  assert_eq!(built(units, "units")?, parts);
+  assert!(!cache.join("units").exists(), "it was made in units");
+  Ok(parts)
 }
 
 /// The program's own functions stay its own, whatever a library calls its: a program that links

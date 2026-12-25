@@ -77,6 +77,7 @@ ds test --only "halves"        # those with this in their names
 ds test --timeout 5            # a test has 60 seconds, unless you say
 ds test --target js            # built for JavaScript, whatever the project is for
 ds test --release              # optimized, as `ds compile` builds the program
+ds test --release --incremental  # the same, and quicker to build again after an edit
 ds test --debug                # with debug info, to run a test in a debugger (see the CLI page)
 ```
 
