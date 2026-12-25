@@ -1,3 +1,3 @@
 assertion failed: self.held.__read()
   a `Shared` was used within a function given to a `Shared`'s `read` or `change`, where it could wait for ever: use one after the other
-  at std::thread:38:5
+  at std::thread:45:5

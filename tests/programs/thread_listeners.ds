@@ -1,0 +1,49 @@
+// skip-js: `sqlite`, `net` and `thread` need a native build
+// memory-varies: which thread answers what, and frees what, depends on their timing
+// One listener that several threads accept from (docs/design/http-threads.md), each with a server and a
+// database of its own.
+use http::{ Client, Request, Server, text }
+use net::{ connect, listen, Listener }
+use sqlite::{ open, Db }
+use thread::{ thread }
+use task::{ channel, cancel }
+f get(at: string, path: string): Task<string> = match (Client {}).get("http://" + at + path).await {
+  Result::Ok { value } => "${value.status} " + value.body.to_text_lossy(),
+  Result::Err { error } => "error " + error.message(),
+}
+f api(db: Db) = Server {}.get("/", f(req: Request) = {
+  db.run("insert into t values (1)", [])?
+  let rows = db.query("select count(*) as n from t", [])?
+  text(200, "rows ${rows.length()}")
+})
+f serve(listener: Listener): Task<Result<number, Error>> = with let db = open(":memory:")? {
+  db.run("create table t (n integer)", [])?
+  api(db).listen_on(listener).await?
+  0
+}
+f main() = {
+  let listener = listen("127.0.0.1:0").await?
+  let at = listener.address()
+  let servers = for i in 0..3 |[]| |all| all.push(thread(f(stop) = serve(listener).await))
+  let asks = for i in 0..12 |[]| |all| all.push(get(at, "/"))
+  for a in asks { print(a.await) }
+  // Closed by a thread, for all.
+  print(thread(f(stop) = listener.close()).await)
+  for s in servers { print(match s.await { Result::Ok { value } => "ended", Result::Err { error } => error.message() }) }
+  print(listener.address() == "")
+  print(match connect(at).await { Result::Ok { value } => "still there", Result::Err { error } => "gone" })
+  // One a thread made is closed with it.
+  let ready: Channel<string> = channel()
+  let maker = thread(f(stop): Task<Result<number, Error>> = {
+    let mine = listen("127.0.0.1:0").await?
+    let helpers = for i in 0..2 |[]| |all| all.push(thread(f(stop) = serve(mine).await))
+    ready.send(mine.address())
+    serve(mine).await?
+  })
+  let there = match ready.recv().await { Option::Some { value } => value, Option::None => "" }
+  for i in 0..4 { print(get(there, "/").await) }
+  print(cancel(maker).await)
+  print(match connect(there).await { Result::Ok { value } => "still there", Result::Err { error } => "gone" })
+  0
+}
+match main().await { Result::Ok { value } => print("end"), Result::Err { error } => print(error.message()) }

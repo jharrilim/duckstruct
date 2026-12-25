@@ -714,7 +714,7 @@ impl TyCheck {
   }
 
   /// What a generic function's type parameters stand for at a call, from its arguments.
-  fn call_bindings(
+  pub(super) fn call_bindings(
     &self,
     formals: &[TypedDatabaseIdx],
     args: &[TypedDatabaseIdx],
@@ -774,6 +774,40 @@ impl TyCheck {
     );
     false
   }
+
+  /// What a call of `def`, a generic function that's declared to give a task of a type parameter, gives
+  /// where its body doesn't say what the task is of, as `thread`'s is a built-in: what the parameter
+  /// stands for at this call. (A task of a task is one of what that gives.)
+  pub(super) fn task_as_declared(
+    &self,
+    def: &TypedDatabaseIdx,
+    formals: &[TypedDatabaseIdx],
+    args: &[TypedDatabaseIdx],
+    result: Ty,
+  ) -> Ty {
+    let unknown = matches!(&result, Ty::Task(of) if matches!(**of, Ty::Generic));
+    let written = match self.generic_ret_types.get(def) {
+      Some((written @ Ty::Task(_), _)) if unknown => written,
+      _ => return result,
+    };
+    let mut of = Self::substitute(written, &self.call_bindings(formals, args));
+    while let Ty::Task(inner) = of {
+      of = *inner;
+    }
+    if Self::mentions_param(&of) || matches!(of, Ty::Generic | Ty::Error) {
+      return result;
+    }
+    Ty::Task(Box::new(self.whole_enum(&of).deconst()))
+  }
+
+  /// `ty` with each enum it has some variants of as all of that enum.
+  fn whole_enum(&self, ty: &Ty) -> Ty {
+    match ty {
+      Ty::Union(members) => Ty::union(members.iter().map(|m| self.fold_start(m))),
+      one => self.fold_start(one),
+    }
+  }
+
   /// Whether `ty` mentions a type parameter.
   pub fn mentions_param(ty: &Ty) -> bool {
     match ty {
@@ -809,9 +843,11 @@ impl TyCheck {
       let mut here = FxIndexMap::default();
       Self::bind_params(&written, &self.given_type(arg), &mut here);
       for (param, ty) in here {
-        let one = bound
-          .get(&param)
-          .map(|(earlier, _)| Self::one_type(earlier, &ty));
+        let one = bound.get(&param).map(|(earlier, _)| {
+          // (Variants of one enum are one type, whichever each is known to be: that enum.)
+          let whole = || Self::one_type(&self.whole_enum(earlier), &self.whole_enum(&ty));
+          Self::one_type(earlier, &ty).or_else(whole)
+        });
         match one {
           Some(None) => {
             let (earlier, at) = bound[&param].clone();

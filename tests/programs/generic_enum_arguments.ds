@@ -1,0 +1,45 @@
+// A generic function's arguments that are of one enum, known to be different variants of it, agree on
+// what `T` is: the enum. What starts as one of them may become any.
+enum E { A { n: i32 }, B { e: E }, Z }
+
+// Not known until the program runs.
+f count(n: i32): i32 = if n == 0 { 0 } else { count(n - 1) + 1 }
+let one = count(200) - 199
+f mk(i: i32): E = if i % 2 == 0 { E::A { n: i } } else { E::B { e: mk(i - 1) } }
+f sub(x: E): E = match x { E::B { e } => e, _ => x }
+f name(e: E): string = match e { E::A { n } => "a${n}", E::B { e } => "b(${name(e)})", E::Z => "z" }
+
+f apply<T>(x: T, step: f(T): T): T = step(x)
+f applied<T>(step: f(T): T, x: T): T = step(x)
+print(name(apply(E::Z, sub)))
+print(name(apply(mk(one), sub)))
+print(name(applied(sub, E::B { e: E::Z })))
+
+// Folds and loops.
+f times<T>(x: T, step: f(T): T, n: i32): T = for i in 0..n |x| |x| step(x)
+f until<T>(x: T, step: f(T): T, stop: f(T): boolean): T = while true |x| |x| if stop(x) { break x } else { step(x) }
+f in_object<T>(x: T, step: f(T): T): T = (for i in 0..3 |{ it: x, k: 0 }| |s| { it: step(s.it), k: s.k + 1 }).it
+f in_tuple<T>(x: T, step: f(T): T): T = (for i in 0..3 |(x, 0)| |s| (step(s.0), s.1 + 1)).0
+f all<T>(x: T, step: f(T): T): [T] = for i in 0..2 |[x]| |xs| xs.push(step(xs[i]))
+f nth<T>(x: T, step: f(T): T, n: i32): T = if n == 0 { x } else { nth(step(x), step, n - 1) }
+f done(e: E) = match e { E::B { e } => false, _ => true }
+for x in [mk(one), E::B { e: E::B { e: E::Z } }] {
+  print(name(times(x, sub, one)))
+  print(name(until(x, sub, done)))
+}
+print(name(times(E::B { e: E::Z }, sub, 3)))
+print(name(until(E::B { e: E::Z }, sub, done)))
+print(name(in_object(E::B { e: E::Z }, sub)))
+print(name(in_tuple(E::B { e: E::Z }, sub)))
+print((for e in all(E::B { e: E::Z }, sub) { name(e) }).join(" "))
+print((for e in all(mk(one), sub) { name(e) }).join(" "))
+print(name(nth(E::B { e: E::Z }, sub, one)))
+
+// Two values, which a `match` on what's given has to be ready for.
+f pick<T>(a: T, b: T, first: boolean): T = if first { a } else { b }
+f show(o: Option<i32>): string = match o { Option::Some { value } => "some ${value}", Option::None => "none" }
+print(show(pick(Option::Some { value: one }, Option::None, one == 1)))
+print(show(pick(Option::None, Option::Some { value: one }, one == 2)))
+print(name(pick(E::Z, E::A { n: one }, one == 2)))
+f pushed<T>(a: T, b: T): [T] = [a].push(b)
+print((for e in pushed(E::Z, mk(one)) { name(e) }).join(" "))

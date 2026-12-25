@@ -22,12 +22,16 @@ use super::Kind;
 
 /// The C runtime, which a program that starts a thread is linked with.
 pub const RUNTIME_C: &str = include_str!("thread.c");
+/// How many processors there are.
+pub const PROCESSORS_C: &str = include_str!("processors.c");
 
 /// `ds_thread_start(ptr task, ptr entry, ptr work)`: runs `entry(work, id, task)` on a thread.
 pub(crate) const START: &str = "ds_thread_start";
 /// `ds_thread_stopping(double id) -> i1`: whether the running thread's task has been
 /// cancelled.
 pub(crate) const STOPPING: &str = "ds_thread_stopping";
+/// `i64 ds_thread_processors()`: how many the program may use.
+pub(crate) const PROCESSORS: &str = "ds_thread_processors";
 
 fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
   r.map_err(|err| err.to_string())
@@ -57,26 +61,39 @@ const KEPT: [(&str, &str); 8] = [
 /// What in a value of `kind` can't be given to another thread, if anything.
 pub(crate) fn unshareable(generator: &super::LlvmGenerator<'_>, kind: Kind) -> Option<String> {
   let mut seen = Vec::new();
-  unshareable_in(generator, kind, &mut seen)
+  unshareable_in(generator, kind, false, &mut seen)
+}
+
+/// What in a value of `kind` can't be used by a thread that's started where it is (by what the
+/// thread's function captures, or the program's top level), if anything. A listener can (`net.c`), as
+/// the thread that made it isn't done before those it started.
+pub(crate) fn unlendable(generator: &super::LlvmGenerator<'_>, kind: Kind) -> Option<String> {
+  let mut seen = Vec::new();
+  unshareable_in(generator, kind, true, &mut seen)
 }
 
 fn unshareable_in(
   generator: &super::LlvmGenerator<'_>,
   kind: Kind,
-  seen: &mut Vec<Kind>,
+  lent: bool,
+  seen: &mut Vec<(Kind, bool)>,
 ) -> Option<String> {
-  if seen.contains(&kind) {
+  if seen.contains(&(kind, lent)) {
     return None;
   }
-  seen.push(kind);
+  seen.push((kind, lent));
   match kind {
     Kind::Task(_) => Some("a task".to_string()),
     Kind::Channel(_) => match generator.channel_carries(kind) {
-      Some(carried) => unshareable_in(generator, carried, seen),
+      // (What's sent may be kept by a thread for longer than its maker is there.)
+      Some(carried) => unshareable_in(generator, carried, false, seen),
       None => Some("a channel whose values' kind isn't known".to_string()),
     },
     Kind::Object(id) => {
       let shape = generator.shape(id);
+      if lent && shape.name.as_deref() == Some("net/Listener") {
+        return None;
+      }
       let kept = KEPT
         .iter()
         .find(|(name, _)| shape.name.as_deref() == Some(name));
@@ -85,25 +102,26 @@ fn unshareable_in(
         None => shape
           .fields
           .iter()
-          .find_map(|(_, k)| unshareable_in(generator, *k, seen)),
+          .find_map(|(_, k)| unshareable_in(generator, *k, lent, seen)),
       }
     }
     Kind::Func(id) => generator
       .func_shape(id)
       .captures
       .iter()
-      .find_map(|(_, k)| unshareable_in(generator, *k, seen)),
+      .find_map(|(_, k)| unshareable_in(generator, *k, lent, seen)),
     Kind::Union(_) => generator
       .members(kind)
       .into_iter()
-      .find_map(|k| unshareable_in(generator, k, seen)),
-    Kind::Boxed(id) => unshareable_in(generator, generator.box_inner(id), seen),
+      .find_map(|k| unshareable_in(generator, k, lent, seen)),
+    Kind::Boxed(id) => unshareable_in(generator, generator.box_inner(id), lent, seen),
     Kind::Array(arr) => generator
       .array_elem(arr)
-      .and_then(|k| unshareable_in(generator, k, seen)),
+      .and_then(|k| unshareable_in(generator, k, lent, seen)),
     Kind::Map(_) => {
       let (key, value) = generator.map_parts(kind)?;
-      unshareable_in(generator, key, seen).or_else(|| unshareable_in(generator, value, seen))
+      unshareable_in(generator, key, lent, seen)
+        .or_else(|| unshareable_in(generator, value, lent, seen))
     }
     _ => None,
   }

@@ -17,8 +17,14 @@ use super::Lowerer;
 use crate::llvm::Shape;
 
 impl Lowerer<'_, '_> {
-  /// `__thread_run(work)`: a task for what `work` returns, run on a thread.
-  pub(super) fn start_thread(&mut self, b: &mut FunctionBuilder, work: Var) -> Result<Var, String> {
+  /// `__thread_run(work)`: a task for what `work` returns, run on a thread: one of the pool's, or one
+  /// `apart` from it (`__thread_run_apart`).
+  pub(super) fn start_thread(
+    &mut self,
+    b: &mut FunctionBuilder,
+    work: Var,
+    apart: bool,
+  ) -> Result<Var, String> {
     let work_kind = b.kind(work);
     let Kind::Func(shape_id) = work_kind else {
       return Err(
@@ -27,7 +33,15 @@ impl Lowerer<'_, '_> {
       );
     };
     for (name, kind) in &self.generator.func_shape(shape_id).captures {
-      if let Some(why) = crate::llvm::threads::unshareable(self.generator, *kind) {
+      if let Some(why) = crate::llvm::threads::unlendable(self.generator, *kind) {
+        if apart {
+          return Err(format!(
+            "LLVM backend: the threads of a server (`threads`) share what its handlers capture, which has \
+             {}, and that stays on the thread it was made on: start each thread yourself, with a server and \
+             {} of its own, and give them all one listener (`listen_on`)",
+            why, why
+          ));
+        }
         return Err(format!(
           "LLVM backend: a thread's function can't capture `{}`, which has {}, and that stays on the \
            thread it was made on: make it in the function, or give it what it needs from it",
@@ -128,7 +142,7 @@ impl Lowerer<'_, '_> {
       self.functions.push(e.finish());
     }
     let task = Kind::Task(self.generator.intern_task(ret));
-    Ok(b.emit(task, Op::Thread(ThreadOp::Start(entry), vec![work])))
+    Ok(b.emit(task, Op::Thread(ThreadOp::Start(entry, apart), vec![work])))
   }
 }
 
@@ -198,7 +212,7 @@ pub(super) fn check_threads(
             // The others are set once, and there before the thread is: a function can only be called once
             // all it names is, and can't name what's set further down. (A name that's defined again
             // is another.)
-            let what = kind.and_then(|k| crate::llvm::threads::unshareable(generator, k));
+            let what = kind.and_then(|k| crate::llvm::threads::unlendable(generator, k));
             if let Some(what) = what {
               return Err(format!(
                 "LLVM backend: a thread's function can't use `{}`{}, which has {}, and that stays \

@@ -277,7 +277,10 @@ impl Display for Op {
       Op::Thread(op, args) => {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         match op {
-          ThreadOp::Start(entry) => write!(f, "thread.start {} {}", entry, args.join(" ")),
+          ThreadOp::Start(entry, apart) => {
+            let apart = if *apart { "_apart" } else { "" };
+            write!(f, "thread.start{} {} {}", apart, entry, args.join(" "))
+          }
           op => write!(f, "thread.{} {}", op.name(), args.join(" ")),
         }
       }

@@ -1,8 +1,9 @@
 
-use net::{ listen, listen_tls, Listener, Connection, __limit_reads, __limit_writes, __frame_body, __pipe, __read_line_within, __read_up_to, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
+use net::{ listen, listen_tls, Listener, Connection, __limit_reads, __limit_writes, __frame_body, __pipe, __read_line_within, __read_up_to, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered, __send_away, __sent_here }
+use thread::{ processors, shared, Shared, __thread_apart }
 use json::{ encode, stringify, Json }
 use time::{ within, now, monotonic, sleep }
-use task::{ race }
+use task::{ channel, race }
 use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
 use url::{ parse as parse_url, join as join_url, decode as url_decode, encode as url_encode, parse_query, Url }
 use mime::{ parse as parse_media, __token_params, MediaType }
@@ -539,6 +540,11 @@ pub struct Server {
   max_body: number = 1048576,
 }
 
+// A server that answers on `count` threads. The one that listens only accepts connections, and
+// gives each to the thread with fewest. It's a type of its own so that only programs that use it have
+// threads.
+pub struct OnThreads { server: Server, count: i32 }
+
 trait Routing {
   f route(self, method: string, path: string, handle);
   f middleware(self, stage);
@@ -553,6 +559,7 @@ trait Routing {
   f listen(self, address: string);
   f listen_tls(self, address: string, cert: bytes, key: bytes);
   f listen_on(self, listener: Listener);
+  f threads(self, count: i32 = 0);
 }
 
 impl Routing for Server {
@@ -627,6 +634,96 @@ impl Routing for Server {
   }
   // Serves requests on a listener already made, until accepting fails.
   f listen_on(self, listener: Listener) = __serve_within(listener, self.handler(), self.limits, self.max_body)
+  // The server with its requests answered on `count` threads of its own, or one for each
+  // processor. What its handlers capture is shared by them all.
+  f threads(self, count: i32): OnThreads =
+    OnThreads { server: self, count: if count >= 1 { count } else { processors() } }
+}
+
+// The threads of a server: where each is sent its connections (`__send_away`), and how many each has.
+// Closing it lets each thread end once it's done with those it has.
+struct Crew { inboxes: [Channel<number>], busy: Shared<[i32]> }
+
+impl Crew {
+  f close(self): boolean = for inbox in self.inboxes |true| |_| { inbox.close(); true }
+  // Gives `conn` to the thread with fewest.
+  f give(self, conn: Connection): boolean = {
+    let place = self.busy.change(f(busy) = {
+      let fewest = for n in busy |0| |at, i| if n < busy[at] { i } else { at }
+      (busy.set(fewest, busy[fewest] + 1), fewest)
+    })
+    self.inboxes[place].send(__send_away(conn))
+  }
+}
+
+f __serve_on_threads(listener: Listener, server: Server, count: i32) = {
+  let handle = server.handler()
+  let limits = server.limits
+  let max_body = server.max_body
+  let busy: Shared<[i32]> = shared(for i in 0..count { 0 })
+  let inboxes = for i in 0..count |[]| |all| {
+    let inbox: Channel<number> = channel()
+    let _ = __thread_apart(f(stop) = __serve_sent(inbox, busy, i, handle, limits, max_body).await)
+    all.push(inbox)
+  }
+  with let crew = (Crew { inboxes, busy }) {
+    let _ = __accept_patiently(listener)
+    while true |0| |served| {
+      let conn = listener.accept().await?
+      crew.give(conn)
+      served + 1
+    }
+  }
+}
+
+// On one of a server's threads, the `place`th: serves the connections sent to it, until `inbox`
+// is closed.
+f __serve_sent(
+  inbox: Channel<number>,
+  busy: Shared<[i32]>,
+  place: i32,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+  timeouts: Timeouts,
+  max_body: number,
+): Task<number> = while true |0| |served| {
+  match inbox.recv().await {
+    Option::Some { value } => {
+      let _ = __serve_one(__sent_here(value), busy, place, handle, timeouts, max_body)
+      served + 1
+    },
+    Option::None => break served,
+  }
+}
+
+f __serve_one(
+  conn: Connection,
+  busy: Shared<[i32]>,
+  place: i32,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+  timeouts: Timeouts,
+  max_body: number,
+) = {
+  let _ = __serve_connection(conn, handle, timeouts, max_body).await
+  busy.change(f(busy) = (busy.set(place, busy[place] - 1), 0))
+}
+
+trait Listening {
+  f listen(self, address: string);
+  f listen_tls(self, address: string, cert: bytes, key: bytes);
+  f listen_on(self, listener: Listener);
+}
+
+impl Listening for OnThreads {
+  // As a `Server`'s.
+  f listen(self, address: string) = {
+    let listener = listen(address).await?
+    __serve_on_threads(listener, self.server, self.count).await?
+  }
+  f listen_tls(self, address: string, cert: bytes, key: bytes) = {
+    let listener = listen_tls(address, cert, key).await?
+    __serve_on_threads(listener, self.server, self.count).await?
+  }
+  f listen_on(self, listener: Listener) = __serve_on_threads(listener, self.server, self.count)
 }
 
 // The middleware in order, each given the request the one before passed on, until one

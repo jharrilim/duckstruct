@@ -2519,6 +2519,47 @@ mod fold_types {
   }
 
   #[test]
+  fn variants_of_one_enum_are_one_type_parameter() {
+    let of = |rest: &str| {
+      let tycheck = check(&format!(
+        "enum E {{ A {{ n: i32 }}, Z }}\nenum G {{ Z }}\n\
+         f other(e: E): E = match e {{ E::A => E::Z, E::Z => E::A {{ n: 1 }} }}\n\
+         f same<T>(a: T, b: T): [T] = [a].push(b)\n\
+         f times<T>(x: T, step: f(T): T): T = for i in 0..3 |x| |x| step(x)\n\
+         f grown<T>(x: T, step: f(T): T): [T] = for i in 0..3 |[x]| |xs| xs.push(step(xs[i]))\n\
+         {rest}"
+      ));
+      messages(&tycheck)
+    };
+    for fine in [
+      "let r = same(E::Z, E::A { n: 1 })",
+      "let r = same(Option::None, Option::Some { value: 1 })",
+      "let r = times(E::Z, other)",
+      "let r = grown(E::Z, other)",
+      "let r: E = times(E::A { n: 2 }, other)",
+    ] {
+      assert_eq!(of(fine), Vec::<String>::new(), "{fine}");
+    }
+    // Other enums aren't, or one of something else.
+    for refused in [
+      "let r = same(E::Z, G::Z)",
+      "let r = same(E::Z, 1)",
+      "let r = same(Option::Some { value: 1 }, Option::Some { value: \"s\" })",
+      "let r = times(G::Z, other)",
+    ] {
+      let said = of(refused);
+      assert!(
+        said.len() == 1 && said[0].contains("`T` can't be both"),
+        "{}: {:?}",
+        refused,
+        said
+      );
+    }
+    // A `T` of one enum isn't more than that.
+    assert_eq!(of("let r: G = times(E::Z, other)").len(), 1);
+  }
+
+  #[test]
   fn a_fold_from_a_parameter_with_no_type_goes_by_the_call() {
     let fold = "f run(x, n: i32) = for i in 0..n |x| |a| a + 1\n\
                 f five(x, n: i32) = for i in 0..n |x| |a| 5\n";

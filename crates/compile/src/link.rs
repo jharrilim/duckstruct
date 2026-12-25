@@ -278,6 +278,9 @@ pub(crate) fn link_executable(
   if needs.cancel {
     runtime("cancel", tasks::CANCEL_C);
   }
+  if needs.threads || needs.processors {
+    runtime("processors", threads::PROCESSORS_C);
+  }
   if needs.threads {
     runtime("thread", threads::RUNTIME_C);
     parts.threads = true;

@@ -83,6 +83,8 @@ pub struct Needs {
   pub crypto_jobs: bool,
   /// It runs functions on threads (`thread.c`, with `net.c`).
   pub threads: bool,
+  /// It asks how many processors there are (`processors.c`), as `thread.c` does.
+  pub processors: bool,
   /// It can cancel tasks (`cancel.c`).
   pub cancel: bool,
   /// It uses maps (`map.c`).
@@ -629,6 +631,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       compress: compress::functions().any(|f| module::uses(module, &f)),
       crypto_jobs: module::uses(module, crypto::JOBS),
       threads: module::uses(module, threads::START),
+      processors: module::uses(module, threads::PROCESSORS),
       cancel: module::uses(module, tasks::CANCELS),
       maps: maps::FUNCTIONS.iter().any(|f| module::uses(module, f)),
       channels: channels::FUNCTIONS.iter().any(|f| module::uses(module, f)),

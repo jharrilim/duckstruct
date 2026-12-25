@@ -1,0 +1,17 @@
+// skip-js: `thread` needs a native build
+// What a thread gives has the type of what its function does, so `?` and `match` know it.
+use thread::{ thread }
+use time::{ sleep }
+f go(n: i32): Task<Result<i32, Error>> = { sleep(1).await; Result::Ok { value: n } }
+let t = thread(f(stop) = go(1).await)
+print(t.await?)
+let ts = for i in 0..2 { thread(f(stop) = go(i).await) }
+for t in ts { print(t.await?) }
+print(thread(f(stop) = "x").await)
+
+enum E { A, B { n: i32 } }
+f e(n: i32) = if n > 0 { E::A } else { E::B { n } }
+f shown(e: E) = match e { E::A => "a", E::B { n } => "b ${n}" }
+print(shown(thread(f(stop) = e(0)).await))
+print(shown(thread(f(stop) = E::A).await))
+print(thread(f(stop) { sleep(1).await; [1, 2] }).await.length())

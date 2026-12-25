@@ -98,7 +98,7 @@ impl Program {
   pub(crate) fn starts_threads(&self) -> bool {
     let functions = self.functions.iter().chain([&self.main]);
     let mut insts = functions.flat_map(|f| &f.blocks).flat_map(|b| &b.insts);
-    insts.any(|i| matches!(i.op, Op::Thread(ThreadOp::Start(_), _)))
+    insts.any(|i| matches!(i.op, Op::Thread(ThreadOp::Start(..), _)))
   }
 
   /// Whether the program can come to cancel a task: from its top level, whether some
@@ -116,7 +116,7 @@ impl Program {
         let called = match &inst.op {
           Op::Within { .. } | Op::Race => return true,
           Op::Call { func, .. } => Some(func.as_str()),
-          Op::Thread(ThreadOp::Start(entry), _) => Some(entry.as_str()),
+          Op::Thread(ThreadOp::Start(entry, _), _) => Some(entry.as_str()),
           _ => None,
         };
         if let Some(name) = called.filter(|name| seen.insert(name)) {
@@ -1037,8 +1037,11 @@ impl ChannelOp {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ThreadOp {
   /// Starts function version `entry` (a thread's entry: `lower::thread_entry`) on a thread,
-  /// with the function value, which it takes: a task for what the function returns.
-  Start(String),
+  /// with the function value, which it takes: a task for what the function returns. The thread is
+  /// one of the pool's, or if the second is true, one apart from it.
+  Start(String, bool),
+  /// How many processors the program may use: a number.
+  Processors,
   /// In a thread's entry, the function value `Start` was given, from the integer address the
   /// entry was given (which it frees).
   Take,
@@ -1058,7 +1061,8 @@ pub(crate) enum ThreadOp {
 impl ThreadOp {
   pub(crate) fn name(&self) -> &'static str {
     match self {
-      ThreadOp::Start(_) => "start",
+      ThreadOp::Start(..) => "start",
+      ThreadOp::Processors => "processors",
       ThreadOp::Take => "take",
       ThreadOp::Stopping => "stopping",
       ThreadOp::Done => "done",

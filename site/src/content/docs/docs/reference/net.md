@@ -512,6 +512,9 @@ pub opaque struct Listener
 
 A server listening for TCP connections. [`listen`](#listen) returns one.
 
+It's the one thing with a socket that [threads](../thread/#what-a-thread-can-use) can share: a thread's function can capture it, and
+accept from it beside the others. Each connection goes to one of them, and is that thread's.
+
 #### `Listener.accept`
 
 ```duckstruct nocheck
@@ -536,7 +539,7 @@ Returns the address it listens on, with the port it got.
 f close(self): boolean
 ```
 
-Stops listening: a waiting [`accept`](#listeneraccept) returns `NetError::Closed`.
+Stops listening: a waiting [`accept`](#listeneraccept) returns `NetError::Closed`, on every thread that has the listener.
 
 It returns `false` if it was already closed.
 

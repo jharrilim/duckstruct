@@ -180,7 +180,8 @@ impl TyCheck {
     // A body checked afresh is its own, naming its parameters: not one checked before for
     // other arguments, which names those.
     let fresh = std::mem::take(&mut self.fresh_body);
-    let given = std::mem::take(&mut self.held.given);
+    let mut given = std::mem::take(&mut self.held.given);
+    self.give_type_params(&function, bindings, &mut given);
     let (mut key, refers_before) = self.arguments_key(scope, function, bindings);
     for (at, holds) in &given {
       key.push(5);

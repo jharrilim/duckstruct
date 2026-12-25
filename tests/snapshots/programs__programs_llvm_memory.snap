@@ -64,6 +64,7 @@ enum_layout_threads: live=0 allocations=223 bytes=11203
 enums: live=0 allocations=8 bytes=337
 enums_recursive: live=0 allocations=2 bytes=96
 equality: live=0 allocations=22 bytes=823
+error_or_any: live=0 allocations=9 bytes=261
 ffi_callbacks: live=0 allocations=36 bytes=1889
 ffi_handles: live=0 allocations=32 bytes=1657
 ffi_libc: live=0 allocations=51 bytes=2772
@@ -96,6 +97,7 @@ function_globals: live=0 allocations=0 bytes=0
 function_typed_parameters: live=0 allocations=24 bytes=1122
 function_values_by_argument: live=0 allocations=3 bytes=94
 function_values_from_expressions: live=0 allocations=6 bytes=187
+generic_enum_arguments: live=0 allocations=50 bytes=1839
 generic_functions: live=0 allocations=1 bytes=27
 generics: live=0 allocations=6 bytes=169
 gfx: live=0 allocations=10147 bytes=1190217
@@ -312,6 +314,7 @@ task_types: live=0 allocations=54 bytes=3033
 term_keys: live=0 allocations=789 bytes=38788
 thread_basics: live=0 allocations=135 bytes=6206
 thread_copies_and_sets: live=0 allocations=66 bytes=3312
+thread_types: live=0 allocations=71 bytes=2790
 time_dates: live=0 allocations=4450 bytes=152353
 toml: live=0 allocations=17326 bytes=779885
 top_level_redefinition: live=0 allocations=0 bytes=0
