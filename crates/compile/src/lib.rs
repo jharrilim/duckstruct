@@ -114,7 +114,7 @@ fn stdlib_mistakes(
     return None;
   }
   let checked = CheckedModules::new(backend, cache);
-  deps.iter().filter(|m| m.tycheck.is_none()).find_map(|m| {
+  deps.iter().filter(|m| m.file.uri.is_none()).find_map(|m| {
     let name = m.file.path.strip_prefix("std::")?;
     if checked.without_mistakes(name) {
       return None;
@@ -930,10 +930,15 @@ impl Compiler {
       TargetLang::Llvm => duckstruct_std::Backend::Llvm,
     };
     // The program, linked with the modules it uses (none, often) and checked as one.
-    let (imports, deps) =
-      modules::load_modules(&entry_path, project_root.as_deref(), &ast, std_backend)?;
-    let deps = Built::new(deps, self);
     let label = entry_path.to_string_lossy();
+    let (deps, mut checked) = modules::load_modules_and_check(
+      &entry_path,
+      project_root.as_deref(),
+      &ast,
+      std_backend,
+      |imports, deps| modules::check_linked(ast.clone(), &label, imports, deps, std_backend, tests),
+    )?;
+    let deps = Built::new(deps, self);
     // The project's own modules, by name with their files: a library's header declares
     // what each exports under it.
     #[cfg(feature = "llvm")]
@@ -970,7 +975,6 @@ impl Compiler {
       duckstruct_std::Backend::Llvm => libraries::unknown(&ast, project_root.as_deref())?,
       duckstruct_std::Backend::Js => Vec::new(),
     };
-    let mut checked = modules::check_linked(ast, &label, &imports, &deps, std_backend, tests);
     for d in unknown_libraries {
       checked.diagnostics.push(d);
     }

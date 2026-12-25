@@ -1,4 +1,5 @@
-use self::parser::{Parse, Parser};
+pub use self::parser::Parse;
+use self::parser::Parser;
 use lexer::Lexer;
 use sink::Sink;
 

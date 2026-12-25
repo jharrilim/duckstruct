@@ -20,6 +20,7 @@ data-structures = { path = "../data-structures" }
 duckstruct-std = { path = "../std" }
 hir = { path = "../hir" }
 lexer = { path = "../lexer" }
+rowan = "0.15.4"
 parser = { path = "../parser" }
 syntax = { path = "../syntax" }
 tycheck = { path = "../tycheck" }

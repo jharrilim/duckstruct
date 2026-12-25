@@ -1,8 +1,8 @@
 # Quicker optimized builds
 
 Status: steps 1 and 2 are built (`rc.rs`, `tasks.rs`, `parts.rs` and `units.rs` in `crates/codegen/src/llvm/`). "Options"
-has what the prototypes measured, and "as built" what came of them. [Step 3](#step-3-loading-and-checking-modules) is
-prototyped.
+has what the prototypes measured, and "as built" what came of them. So is
+[step 3](#step-3-loading-and-checking-modules), in `modules.rs` (`crates/compile`) and `scope.rs` (`crates/tycheck`).
 
 ## Goal
 
@@ -309,13 +309,13 @@ of the process in their names, and an object has its source's name in it. Those 
 1. **Less code, and the object in parts.** Built.
 2. **Units and their cache**, with `--incremental`. Built.
 3. **Checking modules while the program is checked**, and two fixes to the checker: see
-   [below](#step-3-loading-and-checking-modules). Prototyped.
+   [below](#step-3-loading-and-checking-modules). Built.
 
 ## Step 3: loading and checking modules
 
-Status: prototyped and measured, not built.
+Status: built.
 
-What's left of an incremental build of `vector-db` after an edit is mostly checking, 1.0 of 1.3 s inside the compiler:
+What was left of an incremental build of `vector-db` after an edit was mostly checking, 1.0 of 1.3 s inside the compiler:
 
 | | Time |
 |---|--:|
@@ -358,20 +358,25 @@ Of the 7.7 billion instructions that `ds check` takes:
 
 ### What it gives
 
-`vector-db` with `--incremental`, a comment changed. The middle of 2 or 3:
+`vector-db` with a comment changed, before and after. The middle of 4, in turns:
+
+| | 4 processors | 2 | 1 |
+|---|--:|--:|--:|
+| `ds compile --incremental` | 1.45 s → 0.74 | 1.68 s → 1.18 | 1.56 s → 1.38 |
+| `ds compile --dev`, as `ds run` builds it | 1.69 s → 1.08 | 1.67 s → 1.13 | 1.71 s → 1.37 |
+| `ds check --json`, which editors run after each change | 1.17 s → 0.43 | | |
+
+What each part gave the prototype (the middle of 2 or 3):
 
 | | Loading and checking, 4 processors | The whole build, 4 processors | The whole build, 2 | The whole build, 1 |
 |---|--:|--:|--:|--:|
-| Now | 1.17 s | 1.60 s | 1.56 s | 1.43 s |
+| Before | 1.17 s | 1.60 s | 1.56 s | 1.43 s |
 | 2 and 3 | 0.97 s | 1.39 s | 1.43 s | 1.18 s |
-| **1, 2 and 3** | **0.40 s** | **0.83 s** | **1.13 s** | **1.20 s** |
+| 1, 2 and 3 | 0.40 s | 0.83 s | 1.13 s | 1.20 s |
 | Not checking the modules by themselves at all | 0.39 s | 0.86 s | 0.70 s | 0.65 s |
 
-A dev build, which is `ds run`'s, takes 0.97 s rather than 1.87. `ds check` and the language server load modules the same way. It uses
-as much memory as before (357 MB).
-
-With 2 and 3, 490 files (`tests/programs`, the examples and benchmarks) have the same diagnostics as before, and the 337 that were
-compared the same JavaScript.
+It uses as much memory as before (357 MB). 495 files (`tests/programs`, the examples and benchmarks) have the same diagnostics, and
+the 338 that were compared the same JavaScript.
 
 ### Not worth it
 
@@ -385,7 +390,9 @@ compared the same JavaScript.
 
 ### Tests
 
-- Two modules with mistakes: the first loaded is the one reported, and nothing of the program is. The same for warnings' order, and for
-  a module that doesn't parse after one with mistakes. Each with threads and without.
-- A closure made in a call in a call, with names redefined around it, and with one that waits for a function further down: the same as
-  flattening every frame. In debug builds, `flatten` can compare the two each time, so that all of `tests/programs` tests it.
+- `own_check_tests` in `modules.rs`: modules with mistakes, one that doesn't parse after one with mistakes, one that's missing, a mistake in a
+  module of a module, and warnings. Each comes to the same with 0, 1, 2 and 5 other threads as checking one after another.
+- In debug builds, `Scope::flatten` does it frame by frame too, and stops if any name differs, or the order they're in. So every
+  program the tests check tests it.
+- `scope.rs`: a closure made after a function its scope names is defined, and one made in a function that's checked ahead of being
+  reached. No program of `tests/programs` depends on either.

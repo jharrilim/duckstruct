@@ -120,7 +120,7 @@ impl Redefined {
     let source: String = std::iter::once(PRELUDE)
       .chain(MODULE_PRELUDES.iter().map(|(_, part)| *part))
       .collect();
-    let Some(prelude) = ast::Root::cast(parser::parse(&source).syntax()) else {
+    let Some(prelude) = parsed(&source) else {
       return redefined;
     };
     // (One defined twice is told about when the program is checked; the last counts.)
@@ -331,6 +331,27 @@ pub const MODULE_PRELUDES: &[(&str, &str)] = &[
   ("url", URL_PRELUDE),
   ("extern", FFI_PRELUDE),
 ];
+
+/// The syntax of `source`, some parts of the prelude, which is parsed once.
+pub(crate) fn parsed(source: &str) -> Option<ast::Root> {
+  use std::sync::{Mutex, PoisonError};
+  static PARSED: Mutex<Vec<(String, parser::Parse)>> = Mutex::new(Vec::new());
+  let mut all = PARSED.lock().unwrap_or_else(PoisonError::into_inner);
+  let at = all
+    .iter()
+    .position(|(s, _)| s == source)
+    .unwrap_or_else(|| {
+      let parse = parser::parse(source);
+      debug_assert!(
+        parse.errors.is_empty(),
+        "the prelude parses: {:?}",
+        parse.errors
+      );
+      all.push((source.to_string(), parse));
+      all.len() - 1
+    });
+  ast::Root::cast(all[at].1.syntax())
+}
 
 #[cfg(test)]
 mod tests {

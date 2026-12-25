@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
 use data_structures::FxIndexMap;
@@ -403,6 +403,86 @@ impl Frame {
       || self.own.as_ref().is_some_and(|own| *own.name == *name)
   }
 
+  /// That `other`, the same scope flattened frame by frame, has the same names in the same
+  /// order, for the same things.
+  #[cfg(debug_assertions)]
+  fn assert_same_names(&self, other: &Frame) {
+    fn same<T: Clone>(ours: &Names<T>, theirs: &Names<T>, eq: impl Fn(&T, &T) -> bool) -> bool {
+      let mut theirs = theirs.iter();
+      let all = ours.iter().all(|(name, value)| {
+        let their = theirs.next();
+        their.is_some_and(|(n, v)| n == name && eq(value, v))
+      });
+      all && theirs.next().is_none()
+    }
+    let is_same = same(&self.defs, &other.defs, PartialEq::eq)
+      && same(&self.args, &other.args, PartialEq::eq)
+      && same(&self.captured, &other.captured, Rc::ptr_eq)
+      && same(&self.captured_pending, &other.captured_pending, Rc::ptr_eq)
+      && same(&self.renamed, &other.renamed, PartialEq::eq)
+      && same(&self.hidden, &other.hidden, PartialEq::eq)
+      && same(&self.plain, &other.plain, PartialEq::eq)
+      && same(&self.lets, &other.lets, |_, _| true);
+    assert!(is_same, "{self:?}\nisn't\n{other:?}");
+  }
+
+  /// Flattens `frame`, the next one in, over this flattened one. Whether that's what it would
+  /// be later too: what a name refers to can wait for a function to be defined.
+  fn lay_over(&mut self, frame: &Frame) -> bool {
+    let settled = Cell::new(true);
+    let outside = |flat: &Frame, name: &str| {
+      let unhidden = |later: &Rc<Later>| later.hidden.is_none();
+      if flat.captured(name).is_some_and(unhidden) {
+        settled.set(false);
+      }
+      flat.plain_def(name)
+    };
+    let flat = self;
+    // What isn't defined yet gives way to what is, in the same frame.
+    let valued = |name: &&Rc<str>| frame.valuing.as_ref() != Some(*name);
+    let pending = frame.pending.iter().filter(|(name, _)| valued(name));
+    let own = frame.own.iter().map(|own| (&own.name, own));
+    for (name, later) in pending.chain(own).filter(|(name, _)| !frame.gives(name)) {
+      let plain = later.hidden.as_ref().and_then(|_| outside(flat, name));
+      flat.capture(name, later, plain);
+    }
+    for (name, later) in frame.all_captured() {
+      let plain = later.hidden.as_ref().and_then(|_| {
+        let here = frame.plain.get(name).copied();
+        here.or_else(|| outside(flat, name))
+      });
+      flat.capture(name, later, plain);
+    }
+    for (name, arg) in frame.args.iter() {
+      flat.forget(name);
+      flat.args.insert(Rc::clone(name), *arg);
+    }
+    for (name, def) in frame.defs.iter() {
+      // What the name written still refers to, if this goes by a hidden one.
+      let plain = frame.renamed.contains_key(name).then(|| {
+        let here = frame.plain.get(name).or_else(|| frame.args.get(name));
+        here.copied().or_else(|| outside(flat, name))
+      });
+      flat.forget(name);
+      flat.defs.insert(Rc::clone(name), *def);
+      if let Some(Some(plain)) = plain {
+        flat.plain.insert(Rc::clone(name), plain);
+      }
+    }
+    flat
+      .lets
+      .extend(frame.lets.keys().map(|n| (Rc::clone(n), ())));
+    let hidden = frame.hidden.iter();
+    flat
+      .hidden
+      .extend(hidden.map(|(n, def)| (Rc::clone(n), *def)));
+    let renamed = frame.renamed.iter();
+    flat
+      .renamed
+      .extend(renamed.map(|(n, binding)| (Rc::clone(n), Rc::clone(binding))));
+    settled.get()
+  }
+
   /// Has `name` mean a function without a definition yet in this flattened frame, given
   /// what the name written still refers to where that goes by a hidden one.
   fn capture(&mut self, name: &Rc<str>, later: &Rc<Later>, plain: Option<TypedDatabaseIdx>) {
@@ -425,6 +505,32 @@ pub struct Scope {
   frames: Vec<Rc<Frame>>,
   /// Set while this is the scope of a called function's body.
   watch: Option<Rc<Watch>>,
+  /// Likewise: the frames under the body's own, flattened once for all its closures.
+  below: Option<Rc<Below>>,
+}
+
+/// The frames under a called function's body, which stay as they are while it's checked:
+/// its caller's, and its closure's.
+#[derive(Debug)]
+struct Below {
+  /// How many there are.
+  frames: usize,
+  /// Them, flattened, once a closure needed them: `None` if that would be something else
+  /// later, as a function they name isn't defined yet.
+  flat: OnceCell<Option<Frame>>,
+  /// The same for the body the call is in.
+  outer: Option<Rc<Below>>,
+}
+
+impl Below {
+  /// `below`, or the one around it that's of `frames` frames or fewer.
+  fn within(below: Option<&Rc<Below>>, frames: usize) -> Option<Rc<Below>> {
+    let mut below = below;
+    while let Some(b) = below.filter(|b| b.frames > frames) {
+      below = b.outer.as_ref();
+    }
+    below.cloned()
+  }
 }
 
 impl Default for Scope {
@@ -432,6 +538,7 @@ impl Default for Scope {
     Self {
       frames: vec![Rc::new(Frame::global())],
       watch: None,
+      below: None,
     }
   }
 }
@@ -523,6 +630,11 @@ impl Scope {
       unsettled: Cell::new(None),
     });
     scope.watch = Some(Rc::clone(&watch));
+    scope.below = Some(Rc::new(Below {
+      frames: scope.frames.len(),
+      flat: OnceCell::new(),
+      outer: self.below.clone(),
+    }));
     (scope, watch)
   }
 
@@ -768,6 +880,8 @@ impl Scope {
     let mut scope = Scope {
       frames: self.frames[..=depth].to_vec(),
       watch: self.watch.clone(),
+      // (The block's own frame changes here.)
+      below: Below::within(self.below.as_ref(), depth),
     };
     let block = scope.current_frame_mut();
     block.ahead = true;
@@ -953,6 +1067,60 @@ impl Scope {
   /// name means there what it does here: the innermost frame that gives it says, whether
   /// that's by a definition or a parameter, or it's a function without a definition yet.
   pub fn flatten(&self) -> Scope {
+    let (mut flat, from) = match self.flat_below(self.below.as_ref()) {
+      Some((flat, from)) => (flat.clone(), from),
+      None => (self.flat_outermost(), 1),
+    };
+    for frame in &self.frames[from..] {
+      flat.lay_over(frame);
+    }
+    #[cfg(debug_assertions)]
+    {
+      let mut whole = self.flat_outermost();
+      for frame in &self.frames[1..] {
+        whole.lay_over(frame);
+      }
+      flat.assert_same_names(&whole);
+    }
+    flat.taken = self.watch.as_ref().map(|watch| {
+      Rc::new(Taken {
+        watch: Rc::clone(watch),
+        own: self.own_names(watch.base),
+      })
+    });
+    Scope {
+      frames: vec![Rc::new(flat)],
+      watch: None,
+      below: None,
+    }
+  }
+
+  /// The frames `below` is of, flattened, and how many they are: or those the body around
+  /// that has, and so on.
+  fn flat_below<'a>(&self, below: Option<&'a Rc<Below>>) -> Option<(&'a Frame, usize)> {
+    let below = below?;
+    if below.frames > self.frames.len() {
+      return self.flat_below(below.outer.as_ref());
+    }
+    let flat = below.flat.get_or_init(|| {
+      let (mut flat, from) = match self.flat_below(below.outer.as_ref()) {
+        Some((flat, from)) => (flat.clone(), from),
+        None => (self.flat_outermost(), 1),
+      };
+      let mut settled = true;
+      for frame in &self.frames[from..below.frames] {
+        settled &= flat.lay_over(frame);
+      }
+      settled.then_some(flat)
+    });
+    match flat {
+      Some(flat) => Some((flat, below.frames)),
+      None => self.flat_below(below.outer.as_ref()),
+    }
+  }
+
+  /// The outermost frame, to flatten the others over.
+  fn flat_outermost(&self) -> Frame {
     // The outermost has the most names, and is as it will be: the others' go over it. Its
     // tables are shared, not copied (see [`Names`]).
     let outermost = &self.frames[0];
@@ -990,60 +1158,7 @@ impl Scope {
         .captured_pending
         .insert(Rc::clone(&own.name), Rc::clone(own));
     }
-    for frame in &self.frames[1..] {
-      // What isn't defined yet gives way to what is, in the same frame.
-      let valued = |name: &&Rc<str>| frame.valuing.as_ref() != Some(*name);
-      let pending = frame.pending.iter().filter(|(name, _)| valued(name));
-      let own = frame.own.iter().map(|own| (&own.name, own));
-      for (name, later) in pending.chain(own).filter(|(name, _)| !frame.gives(name)) {
-        let plain = later.hidden.as_ref().and_then(|_| flat.plain_def(name));
-        flat.capture(name, later, plain);
-      }
-      for (name, later) in frame.all_captured() {
-        let plain = later.hidden.as_ref().and_then(|_| {
-          let here = frame.plain.get(name).copied();
-          here.or_else(|| flat.plain_def(name))
-        });
-        flat.capture(name, later, plain);
-      }
-      for (name, arg) in frame.args.iter() {
-        flat.forget(name);
-        flat.args.insert(Rc::clone(name), *arg);
-      }
-      for (name, def) in frame.defs.iter() {
-        // What the name written still refers to, if this goes by a hidden one.
-        let plain = frame.renamed.contains_key(name).then(|| {
-          let here = frame.plain.get(name).or_else(|| frame.args.get(name));
-          here.copied().or_else(|| flat.plain_def(name))
-        });
-        flat.forget(name);
-        flat.defs.insert(Rc::clone(name), *def);
-        if let Some(Some(plain)) = plain {
-          flat.plain.insert(Rc::clone(name), plain);
-        }
-      }
-      flat
-        .lets
-        .extend(frame.lets.keys().map(|n| (Rc::clone(n), ())));
-      let hidden = frame.hidden.iter();
-      flat
-        .hidden
-        .extend(hidden.map(|(n, def)| (Rc::clone(n), *def)));
-      let renamed = frame.renamed.iter();
-      flat
-        .renamed
-        .extend(renamed.map(|(n, binding)| (Rc::clone(n), Rc::clone(binding))));
-    }
-    flat.taken = self.watch.as_ref().map(|watch| {
-      Rc::new(Taken {
-        watch: Rc::clone(watch),
-        own: self.own_names(watch.base),
-      })
-    });
-    Scope {
-      frames: vec![Rc::new(flat)],
-      watch: None,
-    }
+    flat
   }
 
   /// The names the frames from `base` on give themselves: those they define (or will), and
@@ -1479,5 +1594,45 @@ mod tests {
     let mut other = caller.clone();
     other.define("argument".to_string(), two);
     assert!(other.gives(&taken));
+  }
+
+  /// The frames under a called body are flattened once for the closures made in it, but not
+  /// while a name in them waits for a function that isn't defined yet.
+  #[test]
+  pub fn test_closures_of_a_called_body_see_a_function_defined_since() {
+    let mut ty_db = mock_ty_db();
+    let (shadow, itself) = (ty_db.mock_ty(), ty_db.mock_ty());
+    let mut caller = Scope::default();
+    let own = Later::own("g", None);
+    caller.push_named_frame(&own);
+    caller.push_frame();
+    caller.define_let("g".to_string(), shadow);
+    caller.rename("g".to_string(), "g__ds_local1".to_string(), None);
+
+    let (mut body, _) = caller.called(&Scope::default());
+    body.push_frame();
+    assert_eq!(body.flatten().plain_def("g"), None);
+    own.reach(itself);
+    assert_eq!(body.flatten().plain_def("g"), Some(itself));
+    assert_eq!(body.flatten().def("g"), Some(shadow));
+  }
+
+  /// A block further out changes when a function it has further down is checked ahead of being
+  /// reached, so what was flattened with it in isn't used there.
+  #[test]
+  pub fn test_a_closure_made_ahead_has_what_its_block_has_since() {
+    let mut ty_db = mock_ty_db();
+    let (before, since) = (ty_db.mock_ty(), ty_db.mock_ty());
+    let (mut body, _) = Scope::default().called(&Scope::default());
+    body.push_frame();
+    body.define("own".to_string(), before);
+    assert_eq!(body.flatten().def("own"), Some(before));
+
+    let mut ahead = body.up_to(1);
+    ahead.define("since".to_string(), since);
+    ahead.push_frame();
+    let closure = ahead.flatten();
+    assert_eq!(closure.def("since"), Some(since));
+    assert_eq!(closure.def("own"), None);
   }
 }
