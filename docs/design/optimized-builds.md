@@ -193,7 +193,8 @@ checks the standard library.) And the programs, in instructions over those befor
 
 In time, the seven benchmarks whose code changed most took 0.96 as long on average, and the server answered as many
 searches a second, both within this machine's noise. (This is since [sharing.md](sharing.md)'s first two steps, which made
-the index quicker by themselves. The tables above are from before those.)
+the index quicker by themselves. The tables above are from before those. With the example searching on several threads, as it
+does now, it compiles in 8.0 s rather than 11.7, and answers as fast.)
 
 ## Tests
 

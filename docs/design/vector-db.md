@@ -257,11 +257,12 @@ answered between the pieces.
 ### Threads
 
 A thread was given a copy of what it uses. For this index that was **14.5 ms** each time, against 0.13 for a
-search. So searches run on the one thread that has the index, at most some 7,000 a second, and one that takes
-long holds up the rest. The Rust version is measured on one thread as well, and with several beside it.
+search. So searches ran on the one thread that has the index, and one that took long held up the rest.
 
-Values never change, so now threads share them. The example doesn't use that yet. It was tried on this
-program, in [sharing.md](sharing.md): 12,762 searches a second with 8 connections rather than 5,130.
+Values never change, so now threads share them ([sharing.md](sharing.md)), and the keeper has each search done on
+a thread. It answers questions in order otherwise, and makes a change once the searches that are running have ended.
+
+HTTP, JSON and changes are still the one thread's. That's what's left between it and Rust on 4 threads.
 
 ### Against Rust
 
@@ -269,23 +270,23 @@ program, in [sharing.md](sharing.md): 12,762 searches a second with 8 connection
 graph, find the same vectors, and save the same bytes. "Before" is an earlier, shorter run, with the compiler as it was
 at the start of step 5:
 
-| | Before | Now | Rust, one thread |
-|---|--:|--:|--:|
-| Building the index | 3,773 ms | 3,857 ms | 3,291 ms |
-| A search | 136 µs | 110 µs | 103 µs |
-| A search for a tag | 1,472 µs | 1,247 µs | 1,118 µs |
-| `PUT` | 539 µs | 356 µs | 302 µs |
-| `POST /search` | 441 µs | 240 µs | 171 µs |
-| Searches a second, 8 connections | 2,846 | 5,245 | 6,308 |
-| The most memory held | 46 MB | 31 MB | 34 MB |
-| Compiling | 12.6 s | 7.5 s | 3.4 s |
+| | Before | Now | Rust, one thread | Rust, 4 threads |
+|---|--:|--:|--:|--:|
+| Building the index | 3,773 ms | 3,622 ms | 3,116 ms | |
+| A search | 136 µs | 102 µs | 95.5 µs | |
+| A search for a tag | 1,472 µs | 1,204 µs | 1,096 µs | |
+| `PUT` | 539 µs | 337 µs | 297 µs | 368 µs |
+| `POST /search` | 441 µs | 273 µs | 176 µs | 205 µs |
+| Searches a second, 8 connections | 2,846 | 15,055 | 7,011 | 21,145 |
+| The most memory held | 46 MB | 34 MB | 36 MB | 39 MB |
+| Compiling | 12.6 s | 8.0 s | 3.7 s | |
 
 (Building took 8% less than before when the two were timed in turns: this machine is slower at some times than at
 others.)
 
 What it took: the JSON parser, asking the system about sockets only when there's nothing else to do and writing to them
-straight away ([net.md](net.md)), and counting references only on the side of an `if` that needs it
-([memory-management.md](memory-management.md)).
+straight away ([net.md](net.md)), counting references only on the side of an `if` that needs it
+([memory-management.md](memory-management.md)), and searching on several threads ([sharing.md](sharing.md)).
 
 ## Gaps
 

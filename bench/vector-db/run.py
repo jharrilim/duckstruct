@@ -116,7 +116,7 @@ def best(rounds, runs):
             measured, results = run()
             found.append(results)
             for what, value in measured.items():
-                better = max if what == "per-second" else min
+                better = max if what.endswith("per-second") else min
                 kept[name][what] = better(kept[name].get(what, value), value)
     if any(results != found[0] for results in found):
         sys.exit("they didn't find the same")
@@ -184,6 +184,8 @@ def main():
         ("search", "`POST /search`, µs", 1000),
         ("search-slow", "One in 100 takes longer than, µs", 1000),
         ("per-second", f"Searches a second, {args.connections} connections", 1),
+        ("busy-per-second", "The same, while vectors are replaced", 1),
+        ("puts-per-second", "Vectors replaced a second meanwhile", 1),
         ("memory", "The most memory held, MB", 1),
     ], measured)
     print(f"\nCompiling the server: {ds_took:.1f} s, and {rust_took:.1f} s for Rust (dependencies built)")
