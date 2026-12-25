@@ -57,7 +57,7 @@ pub f added(graph: Graph, vectors: [[f32]]): Graph {
   if highest >= 0 && vectors[near[0][0].place] == vector {
     let first = near[0][0].place
     let same = graph.same.push(graph.same[first]).set(first, place)
-    Graph { layers, entry: graph.entry, same }
+    Graph { ...graph, layers, same }
   } else {
     let linked = for found in near |layers| |layers, layer| {
       let chosen = spread_out(vectors, found, LINKS)
@@ -149,12 +149,7 @@ f walked(
     with_met(walk, vectors, query, found.place, width, is_wanted)
   while goes_on(walk, width) && walk.met < most |begun| |walk| {
     let from = walk.next.items[0].place
-    let left = Walk {
-      seen: walk.seen,
-      met: walk.met,
-      next: without_first(walk.next, is_better),
-      best: walk.best,
-    }
+    let left = Walk { ...walk, next: without_first(walk.next, is_better) }
     let on = for place in links[from] |left| |walk|
       with_met(walk, vectors, query, place, width, is_wanted)
     let next = if same.length() == 0 { NONE } else { same[from] }
@@ -182,7 +177,7 @@ f with_met(
   let seen = walk.seen.set(place, true)
   let is_full = walk.best.count == width
   if is_full && is_worse(found, walk.best.items[0]) {
-    Walk { seen, met: walk.met + 1, next: walk.next, best: walk.best }
+    Walk { ...walk, seen, met: walk.met + 1 }
   } else {
     Walk {
       seen,

@@ -216,8 +216,12 @@ pub enum Expr {
     index: Idx<Self>,
     span: syntax::TextRange,
   },
+  /// `Name { ...base, field: value }`.
   StructLiteral {
     type_expr: Idx<Self>,
+    /// What the fields not written come from. It's read once for each, so it's a variable, or
+    /// a field of one.
+    base: Option<Idx<Self>>,
     fields: FxIndexMap<String, Idx<Self>>,
     ast: ast::expr::StructLiteral,
   },

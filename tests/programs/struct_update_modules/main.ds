@@ -1,0 +1,10 @@
+// Structs of another module, made from others of them.
+use geometry
+use geometry::{ Point, moved, place, turtle }
+
+struct Input { x: number }
+let x = Input::decode("{\"x\": 3}")?.x
+
+print(geometry::Point { ...geometry::origin, x })
+print(Point { ...geometry::origin, x, tags: ["a"] })
+print(place(moved(moved(turtle(), x), 2)))

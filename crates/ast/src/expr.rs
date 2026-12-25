@@ -1210,7 +1210,8 @@ fn object_field_key(field: &SyntaxNode) -> String {
     .unwrap_or_default()
 }
 
-/// `TypeName { field: expr, ... }` struct construction.
+/// `TypeName { field: expr, ... }` struct construction, or `TypeName { ...base, field: expr }`:
+/// `base` with those fields replaced.
 #[derive(Debug, Clone)]
 pub struct StructLiteral(pub(crate) SyntaxNode);
 impl StructLiteral {
@@ -1224,6 +1225,15 @@ impl StructLiteral {
       .children()
       .filter(|c| c.kind() == SyntaxKind::ObjectField)
       .map(|c| (Self::field_key(&c), Self::field_value(&c)))
+  }
+
+  /// What gives the fields it leaves out: `p` in `Point { ...p, x: 1 }`.
+  pub fn base(&self) -> Option<Expr> {
+    let base = self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::StructBase)?;
+    base.children().find_map(Expr::cast)
   }
 
   /// The literal read as a call without arguments, for the calls that give the fields it

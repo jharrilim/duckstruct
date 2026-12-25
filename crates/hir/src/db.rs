@@ -1662,18 +1662,7 @@ impl Database {
             span: ast.span(),
           })
         }
-        ast::Expr::StructLiteral(sl) => {
-          let type_expr = self.lower_expr(sl.type_expr());
-          let mut fields = FxIndexMap::default();
-          for (k, v) in sl.fields() {
-            fields.insert(k, self.lower_expr(v));
-          }
-          self.exprs.alloc(Expr::StructLiteral {
-            type_expr,
-            fields,
-            ast: sl.clone(),
-          })
-        }
+        ast::Expr::StructLiteral(sl) => self.lower_struct_literal(sl),
         ast::Expr::ForExpression(ast) => self.lower_for_expression(ast),
         ast::Expr::With(ast) => self.lower_with(ast),
         ast::Expr::While(ast) => {
@@ -1810,6 +1799,61 @@ impl Database {
       stmts,
       span: expr_span,
     })
+  }
+
+  /// `S { ...base, n: 1 }` where `base` isn't just the name of something becomes
+  /// `{ let hidden = base; S { ...hidden, n: 1 } }`, as it's read once for each field.
+  fn lower_struct_literal(&mut self, ast: ast::expr::StructLiteral) -> DatabaseIdx {
+    let type_expr = self.lower_expr(ast.type_expr());
+    let base = ast.base().map(|base| self.lower_expr(Some(base)));
+    let mut hidden = None;
+    let base = base.map(|value| {
+      if self.is_named(value) {
+        return value;
+      }
+      let name = format!("__ds_destructure{}", self.destructure_count);
+      self.destructure_count += 1;
+      let span = self.exprs[value].span();
+      let read = self.exprs.alloc(Expr::PatternRead {
+        temp: name.clone(),
+        steps: Vec::new(),
+        span,
+      });
+      hidden = Some(Stmt::VariableDef {
+        name,
+        value,
+        pub_vis: false,
+        ty: None,
+      });
+      read
+    });
+    let mut fields = FxIndexMap::default();
+    for (k, v) in ast.fields() {
+      fields.insert(k, self.lower_expr(v));
+    }
+    let span = ast.span();
+    let literal = self.exprs.alloc(Expr::StructLiteral {
+      type_expr,
+      base,
+      fields,
+      ast,
+    });
+    match hidden {
+      Some(hidden) => self.exprs.alloc(Expr::Block {
+        stmts: vec![hidden, Stmt::Expr(literal)],
+        span,
+      }),
+      None => literal,
+    }
+  }
+
+  /// Whether `expr` is a variable, or a field of one: reading it again does nothing more.
+  fn is_named(&self, expr: DatabaseIdx) -> bool {
+    match &self.exprs[expr] {
+      Expr::VariableRef { .. } | Expr::PathRef { .. } => true,
+      Expr::ObjectFieldAccess { object, .. } => self.is_named(*object),
+      _ => false,
+    }
   }
 
   fn lower_object_field_access(&mut self, ast: ast::expr::ObjectFieldAccess) -> DatabaseIdx {

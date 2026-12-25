@@ -1046,6 +1046,28 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_struct_literal_with_a_base() {
+    let code = "P { ...a.b, x: 1 }";
+    assert!(parse(code).errors.is_empty());
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn struct_literal_bases_that_parse() {
+    for code in [
+      "P { ...p }",
+      "P { ...p, }",
+      "P { ...p\n  x: 1\n}",
+      "P { ...g(1).await?, x }",
+      "m::P { ...P { ...p, x: 1 }, y: 2 }",
+      "print((if c { p } else { P { ...p, x: 1 } }))",
+    ] {
+      let parsed = parse(code);
+      assert!(parsed.errors.is_empty(), "{}: {:?}", code, parsed.errors);
+    }
+  }
+
+  #[test]
   fn parse_pub_struct_empty_no_errors() {
     let code = "pub struct Bar {}\n";
     let parsed = parse(code);
@@ -1337,10 +1359,27 @@ let { kind: b"a" } = v"#;
         "if p == P { x: 1 } { 1 }",
         "match P { x: 1 } { _ => 0 }",
         "for q in P { x: 1 } { q }",
+        "if p == P { ...p, x: 1 } { 1 }",
       ] {
         let parsed = parse(code);
         assert_eq!(parsed.errors.len(), 1, "{:?}", parsed.errors);
         assert_eq!(parsed.errors[0].code(), "parse::struct_literal_in_header");
+      }
+    }
+
+    #[test]
+    fn a_misplaced_struct_base_is_reported() {
+      for code in [
+        "P { x: 1, ...p }",
+        "P { ...p, ...q }",
+        "P { ... }",
+        "P { ..., x: 1 }",
+        "let o = { ...p, x: 1 }",
+        "let o = { x: 1, ...p }",
+      ] {
+        let parsed = parse(code);
+        assert_eq!(parsed.errors.len(), 1, "{}: {:?}", code, parsed.errors);
+        assert_eq!(parsed.errors[0].code(), "parse::struct_base", "{}", code);
       }
     }
 

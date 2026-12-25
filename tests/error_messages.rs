@@ -252,6 +252,14 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   ("destructuring too many elements", "let [a, b, c] = [1, 2]"),
   ("destructuring a missing field", "let { y } = { x: 1 }"),
+  (
+    "a struct made from another struct",
+    "struct P { x: number }\nstruct Q { x: number }\nlet q = Q { x: 1 }\nlet p = P { ...q }",
+  ),
+  (
+    "a variant made from one that may be another",
+    "enum E { A { n: number }, B { n: number } }\nf go(e: E): E = E::A { ...e }",
+  ),
   ("destructuring a number as an array", "let [a] = 1"),
   ("for pattern missing a field", "for { x, z } in [{ x: 1 }] where z > 0 { x }"),
   ("for pattern testing a value", "for { x: 1, y } in [{ x: 1, y: 2 }] { y }"),
@@ -874,6 +882,12 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
     "`new` before a struct literal",
     "struct P { x: number }\nlet p = new P { x: 1 }",
   ),
+  (
+    "a struct literal's base after a field",
+    "let q = P { x: 1, ...p }",
+  ),
+  ("a struct literal's base with no value", "let q = P { ... }"),
+  ("a base in an object", "let q = { ...p, x: 1 }"),
   (
     "struct literal in an if header",
     "struct P { x: number }\nlet p = P { x: 1 }\nif p == P { x: 1 } { print(1) }",

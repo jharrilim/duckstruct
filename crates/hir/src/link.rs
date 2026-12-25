@@ -1212,9 +1212,15 @@ impl Renamer<'_> {
         self.expr(db, *index);
       }
       Expr::StructLiteral {
-        type_expr, fields, ..
+        type_expr,
+        base,
+        fields,
+        ..
       } => {
         self.expr(db, *type_expr);
+        if let Some(base) = base {
+          self.expr(db, *base);
+        }
         for v in fields.values() {
           self.expr(db, *v);
         }

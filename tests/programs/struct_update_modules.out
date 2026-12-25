@@ -1,0 +1,3 @@
+Point { x: 3, y: 0, tags: [] }
+Point { x: 3, y: 0, tags: ["a"] }
+(5, 2)

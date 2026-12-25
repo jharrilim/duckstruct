@@ -1,0 +1,33 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "P { ...a.b, x: 1 }"
+---
+Root@0..18
+  StructLiteralExpression@0..18
+    VariableReference@0..2
+      Identifier@0..1 "P"
+      Whitespace@1..2 " "
+    LeftBrace@2..3 "{"
+    Whitespace@3..4 " "
+    StructBase@4..10
+      Ellipsis@4..7 "..."
+      ObjectFieldAccessExpression@7..10
+        VariableReference@7..8
+          Identifier@7..8 "a"
+        Period@8..9 "."
+        ObjectFieldKey@9..10
+          Identifier@9..10 "b"
+    Comma@10..11 ","
+    Whitespace@11..12 " "
+    ObjectField@12..17
+      ObjectFieldKey@12..13
+        Identifier@12..13 "x"
+      Colon@13..14 ":"
+      Whitespace@14..15 " "
+      ObjectFieldValue@15..17
+        Number@15..17
+          Number@15..16 "1"
+          Whitespace@16..17 " "
+    RightBrace@17..18 "}"

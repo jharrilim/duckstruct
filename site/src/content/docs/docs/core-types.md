@@ -333,6 +333,27 @@ still works anywhere a function only needs its fields (see
 [duck constraints](../functions-and-traits/#duck-constraints)), and traits can be
 implemented for structs (see [Traits](../functions-and-traits/#traits)).
 
+### Changing some fields
+
+A value never changes, so `p` with another `x` is a new `Point`. `...p`, before the fields that differ, gives all the others:
+
+```duckstruct
+struct Point { x: number, y: number, name: string = "" }
+
+let p = Point { x: 3, y: 4, name: "p" }
+print(Point { ...p, x: 9 })             // Point { x: 9, y: 4, name: "p" }
+print(Point { ...p, x: 0, y: p.y * 2 })   // Point { x: 0, y: 8, name: "p" }
+```
+
+- It comes first, and there's only one. Any expression can follow the `...`, and is worked out once: `Point { ...points[0], x: 1 }`.
+- It has to be the same struct, not another with those fields, nor an object. For an enum it's the same variant, so check which it is first:
+  `match shape { Shape::Circle => Shape::Circle { ...shape, r: 1 }, ... }`.
+- It gives every field that isn't written, so no [default](#default-values) is used.
+- It does what writing `y: p.y, name: p.name` does, and takes as long. What's in the fields isn't copied: see
+  [Immutability](../concepts/immutability/).
+
+Objects don't take a `...`, as they have no struct to say what their fields are.
+
 ### Default values
 
 A field can have a default, after `=`. A struct literal that leaves the field out gets it:

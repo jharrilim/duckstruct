@@ -46,12 +46,11 @@ pub f put(index: Index, id: string, vector: [f32], tags: Map<string, string>): I
   let place = index.ids.length()
   let vectors = index.vectors.push(vector)
   Index {
-    dimensions: index.dimensions,
+    ...index,
     ids: index.ids.push(id),
     vectors,
     tags: index.tags.push(tags),
     removed: index.removed.push(false),
-    removed_count: index.removed_count,
     places: index.places.set(id, place),
     graph: graph::added(index.graph, vectors),
   }
@@ -60,15 +59,12 @@ pub f put(index: Index, id: string, vector: [f32], tags: Map<string, string>): I
 // `index` without the vector `id`, if it had it.
 pub f remove(index: Index, id: string): Index = match index.places.get(id) {
   Option::None => index,
+  // (It stays in the graph, as searches still walk through it.)
   Option::Some { value: place } => Index {
-    dimensions: index.dimensions,
-    ids: index.ids,
-    vectors: index.vectors,
-    tags: index.tags,
+    ...index,
     removed: index.removed.set(place, true),
     removed_count: index.removed_count + 1,
     places: index.places.remove(id),
-    graph: index.graph, // (searches still walk through it)
   },
 }
 

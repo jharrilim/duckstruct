@@ -1377,9 +1377,12 @@ impl TyCheck {
       } => return self.infer_range(scope, start, end, *inclusive, module_map),
       Expr::StructLiteral {
         type_expr,
+        base,
         fields,
         ast,
-      } => return self.infer_struct_literal(scope, type_expr, fields, ast, module_map),
+      } => {
+        return self.infer_struct_literal(scope, type_expr, base.as_ref(), fields, ast, module_map)
+      }
       // A path whose problem was reported when the program was linked.
       Expr::PathRef { .. } if self.hir_db.already_reported(expr_idx) => {
         return self.ty_db.alloc(TypedExpr::Error);
