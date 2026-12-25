@@ -748,13 +748,18 @@ impl Database {
     self.redefined_by(module)?.keeps_from(name)
   }
 
-  /// Adds a named definition. A `let` that redefines a name is kept after everything
-  /// before it, as it's written, and shadows the earlier definition from there on (which
+  /// Adds a named definition. A `let` that redefines a name, or a function that redefines a
+  /// `let`'s, is kept after everything before it, as it's written, and shadows the earlier definition from there on (which
   /// stays, for the code that uses it). Redefining a name any other way replaces the
   /// earlier definition in place.
   pub(crate) fn define(&mut self, name: String, stmt: Stmt) {
     if let Some(&i) = self.defs.get(&name) {
-      if matches!(stmt, Stmt::VariableDef { .. }) {
+      let shadows = match stmt {
+        Stmt::VariableDef { .. } => true,
+        Stmt::FunctionDef { .. } => matches!(self.stmts[i].1, Stmt::VariableDef { .. }),
+        _ => false,
+      };
+      if shadows {
         self.defs.insert(name.clone(), self.stmts.len());
         self.stmts.push((name, stmt));
         return;

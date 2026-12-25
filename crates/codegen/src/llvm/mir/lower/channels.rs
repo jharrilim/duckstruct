@@ -98,7 +98,7 @@ impl Lowerer<'_, '_> {
         let kind = self.generator.channel_kind(Some(b.kind(*value)));
         b.emit(kind, Op::Channel(ChannelOp::As, vec![channel]))
       }
-      (None, "__take", []) => match self.generator.kind_from_ty(ty) {
+      (None, "__take" | "__peek", []) => match self.generator.kind_from_ty(ty) {
         Some(carried) => {
           let kind = self.generator.channel_kind(Some(carried));
           b.emit(kind, Op::Channel(ChannelOp::As, vec![channel]))
@@ -127,13 +127,21 @@ impl Lowerer<'_, '_> {
           Op::Channel(ChannelOp::Send, vec![channel, value]),
         )
       }
-      ("__take", []) => {
+      ("__read", []) => simple(ChannelOp::Enter(false), Kind::Bool, b),
+      ("__change", []) => simple(ChannelOp::Enter(true), Kind::Bool, b),
+      ("__done_reading", [_]) => simple(ChannelOp::Leave(false), Kind::Bool, b),
+      ("__done_changing", []) => simple(ChannelOp::Leave(true), Kind::Bool, b),
+      ("__take" | "__peek", []) => {
         let carries = carries.ok_or_else(|| {
           "LLVM backend: what a channel carries isn't known where it's used: say where it's \
            made (`let ch: Channel<string> = channel()`)"
             .to_string()
         })?;
-        simple(ChannelOp::Take, carries, b)
+        let op = match method {
+          "__take" => ChannelOp::Take,
+          _ => ChannelOp::Peek,
+        };
+        simple(op, carries, b)
       }
       ("__wait", []) => {
         // A leaf's `{ ok, n, data, text }`, as the `net` runtime ends it.

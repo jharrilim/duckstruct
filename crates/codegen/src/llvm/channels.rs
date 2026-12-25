@@ -20,7 +20,7 @@ use super::Kind;
 pub const RUNTIME_C: &str = include_str!("channel.c");
 
 /// Its functions: a program that uses one needs it.
-pub(crate) const FUNCTIONS: [&str; 10] = [
+pub(crate) const FUNCTIONS: [&str; 13] = [
   "ds_chan_new",
   "ds_chan_length",
   "ds_chan_closed",
@@ -31,6 +31,9 @@ pub(crate) const FUNCTIONS: [&str; 10] = [
   "ds_chan_wait",
   "ds_chan_clear",
   "ds_chan_block",
+  "ds_chan_enter",
+  "ds_chan_leave",
+  "ds_chan_peek",
 ];
 
 fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
@@ -98,6 +101,20 @@ impl<'ctx> Rc<'_, 'ctx> {
         let got = self.channel_call(b, name, Some(i64_t.into()), &[channel()?.into()])?;
         Some(boolean(got)?)
       }
+      ChannelOp::Enter(alone) | ChannelOp::Leave(alone) => {
+        let name = match op {
+          ChannelOp::Enter(_) => "ds_chan_enter",
+          _ => "ds_chan_leave",
+        };
+        let alone = i64_t.const_int(alone.into(), false);
+        let args = [channel()?.into(), alone.into()];
+        Some(boolean(self.channel_call(
+          b,
+          name,
+          Some(i64_t.into()),
+          &args,
+        )?)?)
+      }
       ChannelOp::Send => {
         let kind = carried()?;
         let value = args.first().ok_or("channel.send without a value")?;
@@ -112,10 +129,14 @@ impl<'ctx> Rc<'_, 'ctx> {
         )?;
         Some(boolean(got)?)
       }
-      ChannelOp::Take => {
+      ChannelOp::Take | ChannelOp::Peek => {
         let ty = self.generator.kind_type(carried()?, self.context);
         let slot = self.channel_slot(b, ty)?;
-        self.channel_call(b, "ds_chan_take", None, &[channel()?.into(), slot.into()])?;
+        let name = match op {
+          ChannelOp::Take => "ds_chan_take",
+          _ => "ds_chan_peek",
+        };
+        self.channel_call(b, name, None, &[channel()?.into(), slot.into()])?;
         Some(e(b.build_load(ty, slot, "taken"))?)
       }
       ChannelOp::Wait => {

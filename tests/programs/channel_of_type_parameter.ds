@@ -1,0 +1,62 @@
+// What a channel made in a generic function carries: any of the type the first value is one of, not only what's
+// known of that one.
+use task::{ channel }
+
+enum State { Idle, Busy { with: string } }
+struct Kept<T> { held: Channel<T> }
+
+f kept<T>(value: T): Kept<T> {
+  let held: Channel<T> = channel()
+  held.send(value)
+  Kept { held }
+}
+// Through another, whose own parameter it is.
+f also<T>(value: T): Kept<T> = kept(value)
+
+// Closes it, and prints what it carried.
+f all(k) {
+  k.held.close()
+  for i in 0..k.held.length() { print(k.held.recv().await) }
+}
+
+// What the `let` says it's of.
+let names: Kept<[string]> = kept([])
+names.held.send(["a"])
+all(names).await
+let counts: Kept<Map<string, i32>> = also([:])
+counts.held.send(["x": 1])
+all(counts).await
+let maybe: Kept<Option<i32>> = kept(Option::None)
+maybe.held.send(Option::Some { value: 5 })
+all(maybe).await
+let small: Kept<u8> = kept(1)
+small.held.send(200)
+all(small).await
+
+// Any variant of the enum.
+let state = kept(State::Idle)
+state.held.send(State::Busy { with: "eggs" })
+all(state).await
+
+// What a parameter, a field, or what a function's declared to give says.
+f of(names: [string], state: State) = (kept(names), also(state))
+let (some, one) = of([], State::Idle)
+some.held.send(["b"])
+one.held.send(State::Busy { with: "ducks" })
+all(some).await
+all(one).await
+struct App { names: Kept<[string]>, states: [Kept<State>] }
+let app = App { names: kept([]), states: [kept(State::Idle), kept(State::Busy { with: "x" })] }
+app.names.held.send(["c"])
+app.states[1].held.send(State::Idle)
+all(app.names).await
+all(app.states[1]).await
+f empty(): Kept<[i32]> = also([])
+let none = empty()
+none.held.send([1])
+all(none).await
+f sent(k: Kept<[string]>) {
+  k.held.send(["d"])
+  all(k).await
+}
+sent(kept([])).await

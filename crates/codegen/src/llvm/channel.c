@@ -21,7 +21,11 @@
  * - A thread waits for a value by blocking (`ds_chan_block`) until one is sent, the channel
  *   is closed, or its task is cancelled. A task waits as before; a thread that sends to it
  *   can't end its leaf, which is the main thread's, so it hands the leaf over, through the
- *   thread runtime's pipe (`ds_chan_deliver`). */
+ *   thread runtime's pipe (`ds_chan_deliver`).
+ *
+ * `thread`'s `Shared` keeps its value in a channel of its own, as the one value in it. That's read where
+ * it is (`ds_chan_peek`), by any number of threads at once, and changed by one alone, between
+ * `ds_chan_enter` and `ds_chan_leave`. */
 
 #include <stdint.h>
 #include <stdio.h>
@@ -53,6 +57,9 @@ typedef struct chan {
   int64_t claimed;
   int64_t closed;
   waiter *first, *last;
+  /* A `Shared`'s: how many threads are reading it, how many wait to, how many of those go ahead of the
+   * next change, how many wait to change it, and whether one is. */
+  int64_t reading, to_read, ahead, to_change, changing;
 } chan;
 
 /* The `net` runtime's, which a program that waits for a channel is linked with. Weak, as one
@@ -306,6 +313,67 @@ void ds_chan_clear(chan *c) {
   int locked = lock_all();
   wake(c, 1, 0);
   unlock_all(locked);
+}
+
+/* The value at the front, to `out`, which has to count it. There must be one, that nothing's taking. */
+void ds_chan_peek(chan *c, void *out) {
+  memcpy(out, c->items + c->head * c->types->size, (size_t)c->types->size);
+}
+
+/* Whether this thread is using a `Shared`. */
+static _Thread_local int using;
+
+#ifdef DS_THREADS
+static pthread_mutex_t sharing = PTHREAD_MUTEX_INITIALIZER;
+/* Broadcast when a thread is done with a `Shared` that others wait for. */
+static pthread_cond_t shared = PTHREAD_COND_INITIALIZER;
+#define SHARING(what) if (threaded) pthread_mutex_##what(&sharing)
+#define WAIT_WHILE(what) while (what) pthread_cond_wait(&shared, &sharing)
+#else
+#define SHARING(what)
+#define WAIT_WHILE(what)
+#endif
+
+/* Before this thread reads the `Shared` in `c`, or changes it (`alone`): waits until nothing is changing it,
+ * or using it at all. Gives 0, at once, if this thread is using one already: it could wait for itself, or for
+ * another thread that waits for it.
+ *
+ * They take turns: a change goes ahead of those who come to read after it, and once it's done, those who
+ * waited to read go ahead of the next. */
+int64_t ds_chan_enter(chan *c, int64_t alone) {
+  if (using) return 0;
+  using = 1;
+  SHARING(lock);
+  if (alone) {
+    c->to_change++;
+    WAIT_WHILE(c->changing || c->reading || c->ahead);
+    c->to_change--;
+    c->changing = 1;
+  } else {
+    c->to_read++;
+    WAIT_WHILE(c->changing || (c->to_change && !c->ahead));
+    c->to_read--;
+    if (c->ahead) c->ahead--;
+    c->reading++;
+  }
+  SHARING(unlock);
+  return 1;
+}
+
+int64_t ds_chan_leave(chan *c, int64_t alone) {
+  SHARING(lock);
+  if (alone) {
+    c->changing = 0;
+    c->ahead = c->to_read;
+  } else {
+    c->reading--;
+  }
+#ifdef DS_THREADS
+  if (threaded && (c->to_change || c->to_read)) pthread_cond_broadcast(&shared);
+#endif
+  SHARING(unlock);
+  using = 0;
+  return 1;
 }
 
 #ifdef DS_THREADS

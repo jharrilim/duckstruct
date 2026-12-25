@@ -163,24 +163,23 @@ Returns a response with `body` as `text/html; charset=utf-8`.
 ### `json`
 
 ```duckstruct nocheck
-f json(status: number, value: Json): Response
+f json(status: number, value): Response
 ```
 
-Returns a response with `value` written as JSON, as `application/json`. It's written with
-[`json::stringify`](../json/#writing).
+Returns a response with `value` written as JSON, as `application/json`. `value` is a
+[`Json`](../json/#json), or anything JSON can hold, written as [`json::encode`](../json/#encode) writes it.
 
 ```duckstruct
 use http::{ json }
 
-// A type of your own, written as JSON with its `to_json`.
 struct Note { id: string, title: string }
 
-let res = json(200, Note::to_json(Note { id: "1", title: "eggs" }))
+let res = json(200, Note { id: "1", title: "eggs" })
 print(res.body.to_text_lossy())   // {"id":"1","title":"eggs"}
 ```
 
-A plain object needs no type of its own: [`json::to_json`](../json/#writing-any-value)
-writes any value, so `json(200, to_json({ ok: true, count: 3 }))` sends `{"count":3,"ok":true}`.
+A plain object needs no type of its own: `json(200, { ok: true, count: 3 })` sends
+`{"count":3,"ok":true}`.
 
 ### `redirect`
 

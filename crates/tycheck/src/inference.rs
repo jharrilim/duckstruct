@@ -5,6 +5,7 @@
 mod access;
 mod annotations;
 mod arguments;
+mod carried;
 mod compared;
 mod control;
 mod coverage;
@@ -123,6 +124,8 @@ pub struct TyCheck {
   keep_unguessed_branches: bool,
   trait_requirements: FxIndexMap<String, FxIndexMap<String, usize>>,
   impl_registry: FxHashSet<(String, String)>,
+  /// The methods of each impl checked, by its trait and type, and where the first is written.
+  impls_made: FxHashMap<((String, String), DatabaseIdx), Vec<TypedDatabaseIdx>>,
   pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
   /// Each impl method's checked function, and the HIR function it was checked from.
   impl_method_sources: FxHashMap<TypedDatabaseIdx, DatabaseIdx>,
@@ -258,6 +261,11 @@ pub struct TyCheck {
   /// The array literals that sets of a declared number type are made from (`[2, 1]` in
   /// `let s: Set<u8> = [2, 1].to_set()`), and that type (see `wanted.rs`).
   wanted_elements: FxHashMap<DatabaseIdx, Ty>,
+  /// The types that calls are wanted to give, for what the channels they make carry.
+  wanted_results: carried::WantedResults,
+  /// The types given to arguments that a channel is to carry, by where they're written, as the
+  /// check of the definition they're in found them.
+  carried: FxHashMap<DatabaseIdx, Ty>,
   /// A call given a number that isn't an `f64` (an `i32`, say), with its function's body
   /// checked for its arguments' types alone, not their values: the body a code generator
   /// that emits a function once for every call (JavaScript) emits a version of the function
@@ -410,6 +418,7 @@ impl TyCheck {
       keep_unguessed_branches: false,
       trait_requirements,
       impl_registry: FxHashSet::default(),
+      impls_made: FxHashMap::default(),
       trait_impl_methods: FxHashMap::default(),
       impl_method_sources: FxHashMap::default(),
       pure_methods_in_progress: Default::default(),
@@ -464,6 +473,8 @@ impl TyCheck {
       calls_through_variables: FxHashMap::default(),
       settled_literals: FxHashMap::default(),
       wanted_elements: FxHashMap::default(),
+      wanted_results: FxHashMap::default(),
+      carried: FxHashMap::default(),
       number_versions: FxHashMap::default(),
       version_bodies: FxHashMap::default(),
       version_callers: FxHashMap::default(),
@@ -818,18 +829,32 @@ impl TyCheck {
       };
       self.check_in(origin.map(Rc::from));
       let before = scope.frame_def(stmt_ident);
-      let mut typed_stmt = self.infer_stmt(&mut scope, Either::Left(statement), module_map);
+      let earlier = defined.get(stmt_ident).copied().unwrap_or_default();
+      let mut typed_stmt = match statement {
+        // (Its body calls it by that name too.)
+        Stmt::FunctionDef {
+          name,
+          value,
+          pub_vis,
+        } if earlier > 0 => {
+          let hidden = Some(shadow_name(name, earlier).into());
+          self.infer_function_def(&mut scope, name, value, *pub_vis, hidden, module_map)
+        }
+        _ => self.infer_stmt(&mut scope, Either::Left(statement), module_map),
+      };
       self.check_in(None);
       if let Stmt::Expr(e) = statement {
         self.warn_unused_result(e, &typed_stmt);
       }
-      // A `let` that redefines a top-level name shadows the earlier definition, which
-      // stays for what uses it: the new one goes by a hidden name of its own.
+      // A `let` or a function that redefines a top-level name shadows the earlier definition,
+      // which stays for what uses it: the new one goes by a hidden name of its own.
       if !stmt_ident.is_empty() {
         let count = defined.entry(stmt_ident.clone()).or_default();
         *count += 1;
-        if let (TypedStmt::VariableDef { name, .. }, 2..) = (&mut typed_stmt, *count) {
-          let binding = format!("{}__ds_shadow{}", stmt_ident, *count - 1);
+        if let (TypedStmt::VariableDef { name, .. } | TypedStmt::FunctionDef { name, .. }, 2..) =
+          (&mut typed_stmt, *count)
+        {
+          let binding = shadow_name(stmt_ident, *count - 1);
           *name = binding.clone();
           scope.rename(stmt_ident.clone(), binding.clone(), before);
           self.ty_db.define(binding.clone(), typed_stmt);
@@ -892,8 +917,12 @@ impl TyCheck {
             if !self.body_type_params.is_empty()
               && Self::is_open_channel(&self.ty_db.expr(&value).ty_ref())
             {
+              // (As parameters, not as what this call gives them, which may be an array of nothing known.)
               let in_body = std::mem::take(&mut self.body_type_params);
+              let declaring = self.type_param_scope.clone();
+              self.type_param_scope.extend(in_body.keys().cloned());
               let written = self.resolve_type(annotation, module_map);
+              self.type_param_scope = declaring;
               self.body_type_params = in_body;
               if Self::mentions_param(&written) {
                 self.channels_of_params.insert(value, written);
@@ -1586,6 +1615,7 @@ impl TyCheck {
       .map(|arg| self.infer_value(scope, arg, module_map))
       .collect::<Vec<_>>();
     self.unwant(wanted);
+    let args = self.as_carried(scope, call_hir, lhs, arg_hirs, args, module_map);
     self.note_arguments(scope, arg_hirs, &args);
     // `print` writes text: bytes have none until the program says how (hex, or as UTF-8).
     // So do `os`'s `eprint` and `Writer`'s methods, through `__os_write`: its first argument
@@ -1612,6 +1642,23 @@ impl TyCheck {
           );
         }
       }
+    }
+    // What a function given to a `Shared`'s `read` gives, which holds up those who'd change it.
+    let is_read = matches!(self.ty_db.expr(&lhs), TypedExpr::ObjectFieldAccess { field, .. } if field == "__done_reading");
+    let given = args.first().filter(|_| is_read);
+    if given.is_some_and(|given| matches!(self.ty_db.expr(given).ty(), Ty::Task(_))) {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::shared_waits",
+          "a function given to a `Shared`'s `read` can't wait".to_string(),
+          ast.span(),
+        )
+        .with_primary_label("this is after it, and it gives a task".to_string())
+        .with_help(
+          "`get()` gives the value as it is now, to be used after waiting: `let value = shared.get()`"
+            .to_string(),
+        ),
+      );
     }
     // `json`'s writer of any value: the value has to be one JSON can hold, all through.
     if source_name.as_deref() == Some("__json_text") {
@@ -3213,4 +3260,9 @@ fn c_memory_op(name: Option<&str>) -> Option<CMemoryOp> {
     "__c_start" => Some(CMemoryOp::Start),
     _ => None,
   }
+}
+
+/// What a top-level definition of `name` goes by, after `earlier` others of it.
+fn shadow_name(name: &str, earlier: usize) -> String {
+  format!("{}__ds_shadow{}", name, earlier)
 }

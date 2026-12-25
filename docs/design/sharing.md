@@ -1,7 +1,7 @@
 # Sharing values between threads
 
-Status: steps 1 (sharing), 2 (closures) and 3 (the example) are built. HTTP on several threads (step 4) isn't designed
-yet. What was found wrong on the way is fixed (see "Found on the way").
+Status: steps 1 (sharing), 2 (closures) and 3 (the example) are built. HTTP on several threads (step 4) is designed in
+[http-threads.md](http-threads.md). What was found wrong on the way is fixed (see "Found on the way").
 
 ## Goal
 
@@ -160,7 +160,7 @@ the 21 programs of `bench/` changes. Of 74 test programs, 35 count less and none
 ### 5. Not in this design
 
 - **Reading the program's top level from a thread.** It'd be safe for values set once before the first thread starts, but the
-  compiler would have to show that. Passing them in is one line.
+  compiler would have to show that. Passing them in is one line. (Built since: [http-threads.md](http-threads.md).)
 - **HTTP on several threads.** Above, one thread still does all the reading, JSON and writing. That's what's left between 16,878
   and Rust's 22,414. It's a bigger step: tasks, and the runtime that waits for the system, are the main thread's.
 - **A lone request.** Sending a search to a thread and back costs it 0.1 to 0.2 ms, so with one connection the server is slower: 2,997
@@ -207,7 +207,7 @@ by some 60 bytes a search.
    ThreadSanitizer. `threads.md` and the reference page for `thread` say so.
 2. **Closures that don't count what they read.** Every program gains, with threads or not.
 3. **The example uses it** (built): its keeper hands searches to threads, and is measured against the Rust server on 4. See below.
-4. **HTTP on several threads**: a design of its own. Step 3 shows that it's what's left.
+4. **HTTP on several threads**: designed in [http-threads.md](http-threads.md). Step 3 shows that it's what's left.
 
 ### Step 3, as built
 

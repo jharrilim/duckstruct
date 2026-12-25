@@ -34,7 +34,18 @@ pub(crate) const MAP_METHODS: &[&str] = &[
 
 /// The built-in methods of channels.
 pub(crate) const CHANNEL_METHODS: &[&str] = &[
-  "length", "__send", "__claim", "__take", "__closed", "__close", "__wait",
+  "length",
+  "__send",
+  "__claim",
+  "__take",
+  "__closed",
+  "__close",
+  "__wait",
+  "__read",
+  "__done_reading",
+  "__change",
+  "__done_changing",
+  "__peek",
 ];
 
 /// Whether the LLVM backend implements built-in `method` of `receiver`.

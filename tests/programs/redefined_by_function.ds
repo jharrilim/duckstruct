@@ -1,0 +1,22 @@
+// A function named as a `let` before it, at the top level: what's in between, and functions defined there, still
+// mean the `let`, as in a block.
+let size = "abc".split("").length()
+f twice() = size * 2
+print(size)
+f size(n: i32): i32 = if n <= 0 { 5i32 } else { size(n - 1) + 1 }
+f after() = size(2)
+print(twice())
+print("${size(3)} ${after()}")
+let size = size(1)
+print("${size} ${twice()} ${after()}")
+
+f in_a_block() {
+  let size = "abcd".split("").length()
+  f twice() = size * 2
+  print(size)
+  f size(n: i32): i32 = if n <= 0 { 5i32 } else { size(n - 1) + 1 }
+  print("${twice()} ${size(3)}")
+  let size = size(1)
+  "${size} ${twice()}"
+}
+print(in_a_block())

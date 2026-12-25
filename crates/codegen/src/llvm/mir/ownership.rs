@@ -453,6 +453,7 @@ fn result_is_borrowed(op: &Op) -> bool {
     Op::Field(..)
       | Op::ArrayGet(..)
       | Op::Map(MapOp::ValueAt, _)
+      | Op::Channel(ChannelOp::Peek, _)
       | Op::LoadGlobal(_)
       | Op::UnionMember(..)
       | Op::Unbox(_)

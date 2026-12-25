@@ -5,7 +5,7 @@ use os::{ env }
 use sqlite::{ open }
 
 // What the API reads and answers with. Every struct can be written as JSON
-// (`Type::to_json`) and read from it (`Type::decode`), as it's declared, and one whose
+// (`json`, `Type::encode`) and read from it (`Type::decode`), as it's declared, and one whose
 // fields are what a table's columns hold can be read from a row (`Type::from_row`).
 struct Greeting { message: string }
 struct Sum { a: number, b: number, sum: number }
@@ -35,11 +35,10 @@ f logged(req: Request) {
 }
 
 // An answer that isn't what was asked for, as JSON.
-f problem(status: number, why: string) = json(status, Problem::to_json(Problem { error: why }))
+f problem(status: number, why: string) = json(status, Problem { error: why })
 
 // GET /hello/:name
-f hello(req: Request) =
-  json(200, Greeting::to_json(Greeting { message: "hello, " + req.param("name") }))
+f hello(req: Request) = json(200, Greeting { message: "hello, " + req.param("name") })
 
 // A query parameter's number: `/add?a=1&b=2`.
 f number_in(req: Request, name: string) = match req.query_value(name) {
@@ -50,7 +49,7 @@ f number_in(req: Request, name: string) = match req.query_value(name) {
 // GET /add?a=..&b=..
 f add(req: Request) = match number_in(req, "a") {
   Option::Some { value: a } => match number_in(req, "b") {
-    Option::Some { value: b } => json(200, Sum::to_json(Sum { a, b, sum: a + b })),
+    Option::Some { value: b } => json(200, Sum { a, b, sum: a + b }),
     Option::None => problem(400, "`b` must be a number"),
   },
   Option::None => problem(400, "`a` must be a number"),
@@ -60,14 +59,14 @@ f add(req: Request) = match number_in(req, "a") {
 f list_ducks(req: Request) {
   let rows = db.query("select * from ducks order by id", [])?
   let ducks = for row in rows |[]| |ducks| ducks.push(Duck::from_row(row)?)
-  json(200, Flock::to_json(Flock { ducks }))
+  json(200, Flock { ducks })
 }
 
 // GET /ducks/:id
 f one_duck(req: Request) {
   let id = req.param("id")
   match db.query_one("select * from ducks where id = ?", [id])? {
-    Option::Some { value: row } => json(200, Duck::to_json(Duck::from_row(row)?)),
+    Option::Some { value: row } => json(200, Duck::from_row(row)?),
     Option::None => problem(404, "no duck " + id),
   }
 }
@@ -79,7 +78,7 @@ f add_duck(req: Request) = match NewDuck::decode(req.body.to_text_lossy()) {
     if quacks < 0 { problem(400, "a duck can't quack less than never") }
     else {
       let added = db.run("insert into ducks (name, quacks) values (?, ?)", [name, quacks])?
-      json(201, Duck::to_json(Duck { id: added.last_id, name, quacks }))
+      json(201, Duck { id: added.last_id, name, quacks })
     },
   Result::Err { error } => problem(400, error.message()),
 }

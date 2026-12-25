@@ -64,14 +64,14 @@ struct Listing { notes: [Note] }
 
 f list(req: Request) {
   let saved = load().await?
-  json(200, Listing::to_json(Listing { notes: saved.notes }))
+  json(200, Listing { notes: saved.notes })
 }
 
 f one(req: Request) {
   let id = req.param("id")
   let saved = load().await?
   match saved.notes.find(f(n: Note) = n.id == id) {
-    Option::Some { value } => json(200, Note::to_json(value)),
+    Option::Some { value } => json(200, value),
     Option::None => text(404, "no note " + id),
   }
 }
@@ -89,7 +89,7 @@ f create(req: Request) = match NewNote::decode(req.text()?) {
     let saved = load().await?
     let note = Note { id: "${saved.next}", title: value.title, done: false }
     save(Saved { next: saved.next + 1, notes: saved.notes.push(note) }).await?
-    json(201, Note::to_json(note))
+    json(201, note)
   },
 }
 
@@ -170,14 +170,14 @@ f save(saved: Saved) = write(store, Saved::encode(saved)).await?
 
 f list(req: Request) {
   let saved = load().await?
-  json(200, Listing::to_json(Listing { notes: saved.notes }))
+  json(200, Listing { notes: saved.notes })
 }
 
 f one(req: Request) {
   let id = req.param("id")
   let saved = load().await?
   match saved.notes.find(f(n: Note) = n.id == id) {
-    Option::Some { value } => json(200, Note::to_json(value)),
+    Option::Some { value } => json(200, value),
     Option::None => text(404, "no note " + id),
   }
 }
@@ -188,7 +188,7 @@ f create(req: Request) = match NewNote::decode(req.text()?) {
     let saved = load().await?
     let note = Note { id: "${saved.next}", title: value.title, done: false }
     save(Saved { next: saved.next + 1, notes: saved.notes.push(note) }).await?
-    json(201, Note::to_json(note))
+    json(201, note)
   },
 }
 
