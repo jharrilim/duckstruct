@@ -1,6 +1,7 @@
 # Quicker optimized builds
 
-Status: measured and prototyped, not built. Waiting for a decision on step 2 (see [Decisions](#decisions)).
+Status: step 1 is built (`rc.rs`, `tasks.rs` and `parts.rs` in `crates/codegen/src/llvm/`). Step 2 is prototyped, and waits
+for a decision (see [Decisions](#decisions)).
 
 ## Goal
 
@@ -154,38 +155,66 @@ be shipped with `ds`. A cache holds more after one build, and needs none of that
    can be for a profile of their own, with `release` staying whole.
 3. **No prebuilt library**, and no lower inlining limit.
 
-## Step 1 in detail
+## Step 1 as built
 
-- `release_then` (`rc.rs`) puts `contents` and `free` in `{name}_last`, given the block's payload. All its callers
-  (strings, bytes, arrays, maps, tasks) can work from that alone. `drop_boxes` and channels stay as they are.
-- `ds_task_new`, `_await`, `_finish` and `_stop` get `noinline` (`tasks.rs`).
-- `emit_object_file` (`module.rs`) cuts the module in the order it's in, by number of instructions. **How many parts
-  depends on the module's size, never on the machine**, so that the same source gives the same program anywhere. Only how
-  many are made at once depends on the processors. A small module is one part, made as now.
+- `release_then` (`rc.rs`) puts what happens at the last reference in `{name}_last`, given the block's address. That's
+  for strings, bytes, arrays, maps, tasks and channels. `drop_boxes` stays as it is: it's a loop.
+- `ds_task_new`, `_await`, `_finish` and `_stop` are never inlined (`tasks.rs`).
+- `parts.rs` cuts an optimized module into runs of functions, one part for each 10,000 instructions and 8 at most.
+  **How many depends on the module, never on the machine**, so that the same source gives the same program anywhere. Only
+  how many are made at once depends on the processors.
 - Functions and changing globals become `hidden` rather than `internal`, and constants `linkonce_odr hidden`, as in
-  `pieces.rs`. The first part has the globals.
-- The parts are linked in order, because `ds_backtrace` finds a function by where the next one starts (`backtrace.rs`).
-  `Needs::objects` carries them already.
-- A build with debug info, or for AddressSanitizer, stays in one part until it's been shown to work in several. So does
-  a library.
+  `pieces.rs`. The first part has the globals. The last is `index.o`, and has the function that marks where the program's
+  code ends, so it's linked last. The others are beside it (`index.0.o`, ...), and removed once the program is linked.
+- Made whole, as before: a program with debug info or a sanitizer, a library, one that isn't linked by `ds`, and **one that
+  links C libraries of its own**. There a function called `open` is `f_open`, which a C library can have too, and the linker
+  would now see both.
 
-**What sharing between threads changes:** its atomic counts are in `release_then` and `retain`, so whichever is merged
-second has a small conflict there. An atomic count belongs in the inline check, and `_last` doesn't change. If the check
-grows enough that LLVM stops inlining it, that's to be measured then.
+Parts of 10,000 instructions came out as quick as larger ones or quicker, on 4 processors. On one processor
+`vector-db` still takes less time than before, 9.4 s rather than 10.8.
+
+| Building | Before | Now |
+|---|--:|--:|
+| `examples/vector-db` | 10.8 s | 7.3 s |
+| `examples/api-server` | 5.7 s | 4.0 s |
+| `http_basic`, a small server | 4.3 s | 2.6 s |
+
+(The middle of 3 or 4, in turns. The first build with a new `ds` takes 1 to 2.5 s more, once: it compiles the C runtimes and
+checks the standard library.) And the programs, in instructions over those before:
+
+| | |
+|---|--:|
+| The 21 benchmarks, on average | 1.000 |
+| The one that loses most (`words`) | 1.008 |
+| The same with threads, whose counts are atomic: six that count the most | 1.000 to 1.014 |
+| `vector-db`: the index | 0.996 |
+| `vector-db`: the server | 0.98 |
+| Size of `vector-db`'s code | 0.83 |
+
+In time, the seven benchmarks whose code changed most took 0.96 as long on average, and the server answered as many
+searches a second, both within this machine's noise. (This is since [sharing.md](sharing.md)'s first two steps, which made
+the index quicker by themselves. The tables above are from before those.)
 
 ## Tests
 
-- Memory snapshots, with each changed line read, and the suites that use AddressSanitizer: they cover `_last`.
-- `tests/programs` with the object always in several parts, whatever the size: the same output, errors and backtraces.
-- The same source built with 1 thread and with 4: the same bytes.
-- `runt bench` and `bench/vector-db`, the old and the new compiler in turns, on a quiet machine. Instruction counts for
-  the same programs, where a benchmark over 1% worse has to be explained.
-- For units: a table of what goes in each unit for a small module. An edit compiles only its own again. Two programs that
+- `programs_llvm_in_parts`: every program of `tests/programs` in parts of 50 instructions, so nearly all are in several,
+  prints what it should, or fails with the same message and backtrace.
+- `llvm_large_programs_are_made_in_parts`: a small program is made whole, and one in parts is the same bytes each time.
+- `llvm_only_the_count_is_inlined_where_values_are_let_go`: `ds_drop_s_last` is called, and `ds_drop_s` isn't.
+- `parts.rs`: how many parts there are, and what goes in each.
+- The memory snapshot: every program makes as many allocations as before. Async functions' frames are other sizes.
+- For step 2: a table of what goes in each unit for a small module. An edit compiles only its own again. Two programs that
   differ only in whether they cancel tasks, or start threads, don't share what that changes.
+
+## Found on the way
+
+A program that bound a C function by a name one of its own functions gets when compiled (`f_fib__i32`) called its own, and
+said nothing. It was meant to be an error, but that only worked where the program's function had been compiled first. Now it
+is one either way.
 
 ## Steps
 
-1. **Less code, and the object in parts.** 10.3 s to about 7.0.
+1. **Less code, and the object in parts.** Built.
 2. **Units and their cache** (if decided): about 5.7 s the first time, and 2.5 to 2.8 after most edits. The prototype
    reads the whole module again for each unit, about 3 s of processor time that a real one wouldn't need. Before it
    ships: what size counts as small, and removing old entries, which `function-cache.md` still leaves undone.

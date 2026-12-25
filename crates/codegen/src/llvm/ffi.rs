@@ -124,6 +124,14 @@ pub(crate) fn widen<'ctx>(
   }
 }
 
+/// What's said of a C function whose name one of the compiled program's own functions has.
+pub(crate) fn same_name(symbol: &str) -> String {
+  format!(
+    "the C function `{}` has the name of one the compiled program defines itself: give it another symbol",
+    symbol
+  )
+}
+
 /// A call of the C function `symbol`, with its arguments' values: its result, if it gives
 /// one, a pointer as an `i64`. With `through`, an address (an `i64`), the call is of the
 /// function there instead, `symbol` naming its type.
@@ -175,10 +183,7 @@ pub(crate) fn call<'ctx>(
   }
   let f = match c.module.get_function(symbol) {
     Some(f) if f.count_basic_blocks() > 0 => {
-      return Err(format!(
-        "the C function `{}` has the name of one the compiled program defines itself: give it another symbol",
-        symbol
-      ))
+      return Err(same_name(symbol))
     }
     Some(f) if f.get_type() == ty => f,
     Some(f) => {

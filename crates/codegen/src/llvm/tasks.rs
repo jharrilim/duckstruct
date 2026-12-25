@@ -543,11 +543,24 @@ impl<'ctx> Tasks<'_, 'ctx> {
     e(b.build_unconditional_branch(more)).map(|_| ())
   }
 
+  /// A `defined` that's never inlined. An async function creates, waits for and ends tasks in
+  /// many places, and there a call is nothing beside what's waited for.
+  fn out_of_line(
+    &self,
+    name: &str,
+    ty: inkwell::types::FunctionType<'ctx>,
+    body: impl FnOnce(&Self, &Builder<'ctx>, FunctionValue<'ctx>) -> Result<(), String>,
+  ) -> Result<FunctionValue<'ctx>, String> {
+    let f = self.defined(name, ty, body)?;
+    super::rc::never_inline(self.context, f);
+    Ok(f)
+  }
+
   /// `ds_task_new(i64 payload_bytes) -> ptr`.
   pub(crate) fn task_new(&self) -> Result<FunctionValue<'ctx>, String> {
     let i64_t = self.context.i64_type();
     let ty = self.ptr_t().fn_type(&[i64_t.into()], false);
-    self.defined(TASK_NEW, ty, |t, b, f| {
+    self.out_of_line(TASK_NEW, ty, |t, b, f| {
       let bytes = f.get_nth_param(0).expect("bytes").into_int_value();
       let zero = i64_t.const_zero();
       let task = returned_ptr(e(b.build_call(
@@ -581,7 +594,7 @@ impl<'ctx> Tasks<'_, 'ctx> {
       .void_type()
       .fn_type(&[self.ptr_t().into()], false);
     let push = self.ready_push_node()?;
-    self.defined(name, ty, |t, b, f| {
+    self.out_of_line(name, ty, |t, b, f| {
       let i64_t = t.context.i64_type();
       let task = f.get_nth_param(0).expect("task").into_pointer_value();
       t.hook(b, hooks::ENDED, &[task.into()])?;
@@ -624,7 +637,7 @@ impl<'ctx> Tasks<'_, 'ctx> {
       .void_type()
       .fn_type(&[self.ptr_t().into(), self.ptr_t().into()], false);
     let push = self.ready_push()?;
-    self.defined(TASK_AWAIT, ty, |t, b, f| {
+    self.out_of_line(TASK_AWAIT, ty, |t, b, f| {
       let i64_t = t.context.i64_type();
       let task = f.get_nth_param(0).expect("task").into_pointer_value();
       let handle = f.get_nth_param(1).expect("handle").into_pointer_value();

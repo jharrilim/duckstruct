@@ -71,6 +71,57 @@ Option::Some { value: \"blue wing\" }
 Option::None
 ";
 
+/// A project whose C library has a function of the name `fib` gets in the compiled program, built
+/// in parts if it may be: what its binding `theirs` of the C function `symbol` prints.
+fn with_the_same_name(symbol: &str) -> Result<String, String> {
+  let dir = tempfile::tempdir().unwrap();
+  let root = project(
+    dir.path(),
+    "[libraries.clash]\nsources = [\"c/clash.c\"]\n",
+    &[
+      (
+        "c/clash.c",
+        "int f_fib__i32(int n) { return n + 100; }\nint c_fib(int n) { return f_fib__i32(n); }\n",
+      ),
+      (
+        "src/main.ds",
+        &r#"
+extern "c" from "clash" { f theirs(n: i32): i32 = "SYMBOL" }
+f fib(n: i32): i32 = if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+for i in 9i32..11i32 { print("${fib(i)} ${theirs(i)}") }
+"#
+        .replace("SYMBOL", symbol),
+      ),
+    ],
+  );
+  let out = dir.path().join("out");
+  let exe = compile::Compiler::new().with_part_size(20).compile_to_run(
+    root.join("src/main.ds"),
+    Some(root),
+    compile::TargetLang::Llvm,
+    &out,
+  )?;
+  Ok(text(&Command::new(exe).output().unwrap().stdout))
+}
+
+/// The program's own functions stay its own, whatever a library calls its: a program that links
+/// one isn't made in parts, as the linker sees the names of what goes between them.
+#[test]
+fn a_librarys_names_dont_clash_with_the_programs() {
+  assert_eq!(with_the_same_name("c_fib").unwrap(), "34 109\n55 110\n");
+}
+
+/// Binding a C function by a name that's taken says so, rather than call the program's.
+#[test]
+fn a_c_function_with_the_name_of_the_programs_own() {
+  let error = with_the_same_name("f_fib__i32").unwrap_err();
+  assert!(
+    error.contains("`f_fib__i32` has the name of one the compiled program defines itself"),
+    "{}",
+    error
+  );
+}
+
 /// C's layout of a struct, with the padding C puts between fields and a struct inside it,
 /// is the one Duckstruct reads and writes: C checks each field it's given, fills one in, and
 /// reads the second of an array of them Duckstruct wrote through a `Ptr`.

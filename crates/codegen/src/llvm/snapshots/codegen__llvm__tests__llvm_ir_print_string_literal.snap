@@ -513,15 +513,23 @@ done:                                             ; preds = %kept, %check, %entr
   ret void
 
 free:                                             ; preds = %counted
-  %field2 = getelementptr i8, ptr %0, i64 -24
-  call void @ds_free(ptr %field2)
+  call void @ds_drop_s_last(ptr %0)
   br label %kept
 
 kept:                                             ; preds = %free, %counted
   br label %done
 }
 
+; Function Attrs: noinline
+define private void @ds_drop_s_last(ptr %0) #4 {
+entry:
+  %field = getelementptr i8, ptr %0, i64 -24
+  call void @ds_free(ptr %field)
+  ret void
+}
+
 attributes #0 = { cold noinline noreturn }
 attributes #1 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
 attributes #2 = { cold noinline }
 attributes #3 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #4 = { noinline }

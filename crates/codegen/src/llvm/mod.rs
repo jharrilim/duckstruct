@@ -41,6 +41,7 @@ mod module;
 mod names;
 pub mod net;
 mod number_bytes;
+mod parts;
 mod pieces;
 pub mod printers;
 mod rc;
@@ -107,8 +108,11 @@ pub struct Needs {
   /// It's instrumented for ThreadSanitizer, which the C it's linked with is to be too.
   pub thread_sanitizer: bool,
   /// The objects its functions are in, when they're kept apart from the program's own
-  /// object (see `pieces`): to link ahead of it, in this order.
+  /// object (see `pieces` and `parts`): to link ahead of it, in this order.
   pub objects: Vec<std::path::PathBuf>,
+  /// Those of `objects` that are this build's alone, to remove once it's linked. The others are
+  /// in the function cache.
+  pub own_objects: Vec<std::path::PathBuf>,
 }
 
 pub struct LlvmGenerator<'tycheck> {
@@ -179,6 +183,9 @@ pub struct LlvmGenerator<'tycheck> {
   wide_loops: WideLoops,
   /// Where compiled functions are kept (see `with_function_cache`).
   function_cache: Option<std::path::PathBuf>,
+  /// Whether the object file can be made in parts, and about how many instructions are in each
+  /// if not the usual (see `with_parts`).
+  parts: Option<Option<usize>>,
   /// Write DWARF line tables, with the sources that aren't files written to this
   /// directory (see `with_debug_info`).
   debug_info: Option<std::path::PathBuf>,
@@ -232,6 +239,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       opt_level: crate::OptLevel::Full,
       wide_loops: WideLoops::default(),
       function_cache: None,
+      parts: None,
       debug_info: None,
       debug_variables: false,
       debug_files: RefCell::new(debug::Files::default()),
@@ -323,6 +331,17 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// to be linked after those of `Needs::objects`.
   pub fn with_function_cache(mut self, dir: Option<std::path::PathBuf>) -> Self {
     self.function_cache = dir;
+    self
+  }
+
+  /// Make the object file of a large optimized program in several parts at once (see `parts`): the
+  /// one given to `compile_to_files` is then to be linked after those of `Needs::objects`. `size`
+  /// is about how many instructions to put in each, for tests: by default, as many as pay off.
+  ///
+  /// The names of the program's functions can then clash with those of what it's linked with, so
+  /// it's not for a program with C libraries of its own.
+  pub fn with_parts(mut self, size: Option<usize>) -> Self {
+    self.parts = Some(size);
     self
   }
 
@@ -523,6 +542,27 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     pieces::objects(&pieces, cache, obj_path, &machine).map(Some)
   }
 
+  /// The parts of the object file ahead of `obj_path`, the last, or `None` when it's to be made whole:
+  /// unless `with_parts` was asked for, without optimizing, and with a sanitizer or debug info (whose
+  /// tables are of the whole program).
+  fn parts(
+    &self,
+    module: &Module,
+    obj_path: &Path,
+  ) -> Result<Option<Vec<std::path::PathBuf>>, String> {
+    match self.parts {
+      Some(size)
+        if self.opt_level == crate::OptLevel::Full
+          && self.sanitizer().is_none()
+          && self.debug_info.is_none()
+          && !self.library =>
+      {
+        parts::emit(module, obj_path, size)
+      }
+      _ => Ok(None),
+    }
+  }
+
   /// Compile the program once, optimize it, and write both the optimized LLVM IR
   /// (`ir_path`) and the native object file compiled from it (`obj_path`). Gives what the
   /// object must be linked with, besides what the modules it uses need.
@@ -536,15 +576,19 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     backtrace::add_table(&module, &source_names, &self.backtrace_files());
     let ir = module.print_to_string().to_string();
     std::fs::write(ir_path, &ir).map_err(|e| format!("Failed to write IR: {}", e))?;
-    let objects = match self.pieces(&ir, obj_path)? {
-      Some(objects) => objects,
-      None => {
-        module::emit_object_file(&module, self.opt_level, obj_path)?;
-        Vec::new()
-      }
+    let mut own_objects = Vec::new();
+    let objects = if let Some(objects) = self.pieces(&ir, obj_path)? {
+      objects
+    } else if let Some(objects) = self.parts(&module, obj_path)? {
+      own_objects = objects.clone();
+      objects
+    } else {
+      module::emit_object_file(&module, self.opt_level, obj_path)?;
+      Vec::new()
     };
     Ok(Needs {
       objects,
+      own_objects,
       debug_info: self.debug_info.is_some(),
       thread_sanitizer: self.thread_sanitizer,
       tls: [mir::NetOp::ConnectTls, mir::NetOp::Secure]

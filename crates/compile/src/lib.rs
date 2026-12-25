@@ -306,6 +306,9 @@ pub struct Compiler {
   memory_report: bool,
   /// LLVM only: see `LlvmGenerator::with_thread_sanitizer`.
   thread_sanitizer: bool,
+  /// LLVM only: see `with_part_size`.
+  #[cfg_attr(not(feature = "llvm"), allow(dead_code))]
+  part_size: Option<usize>,
   /// LLVM only: see `LlvmGenerator::with_wide_loops`.
   #[cfg(feature = "llvm")]
   wide_loops: codegen::llvm::WideLoops,
@@ -388,6 +391,7 @@ impl Compiler {
       build_cache: None,
       memory_report: false,
       thread_sanitizer: false,
+      part_size: None,
       #[cfg(feature = "llvm")]
       wide_loops: Default::default(),
       exiting_after: false,
@@ -460,6 +464,14 @@ impl Compiler {
   /// and debugging memory use.
   pub fn with_memory_report(mut self, memory_report: bool) -> Self {
     self.memory_report = memory_report;
+    self
+  }
+
+  /// LLVM only: put about `instructions` in each part of a program's object file, rather than as
+  /// many as pay off (see `LlvmGenerator::with_parts`). For tests, whose programs are too small to
+  /// have more than one.
+  pub fn with_part_size(mut self, instructions: usize) -> Self {
+    self.part_size = Some(instructions);
     self
   }
 
@@ -741,7 +753,12 @@ impl Compiler {
         &output.path,
         &output.executable,
         output.tests,
-        (self.memory_report, self.thread_sanitizer, wide_loops),
+        (
+          self.memory_report,
+          self.thread_sanitizer,
+          wide_loops,
+          self.part_size,
+        ),
         opt_level,
         debug,
         // Warnings are given again as they were rendered.
@@ -987,7 +1004,19 @@ impl Compiler {
       ),
       #[cfg(feature = "llvm")]
       TargetLang::Llvm => {
-        let generator = LlvmGenerator::new(&tycheck)
+        // Its object file can be made in parts when it's linked here, with no C library whose
+        // names could be the same as the program's.
+        let in_parts = output.executable.is_some()
+          && program_libraries.is_empty()
+          && deps
+            .iter()
+            .filter(|m| m.file.uri.is_some())
+            .all(|m| libraries::named(&m.syntax).is_empty());
+        let mut generator = LlvmGenerator::new(&tycheck);
+        if in_parts {
+          generator = generator.with_parts(self.part_size);
+        }
+        let generator = generator
           .with_external_functions(llvm_externals(global_external_fns, &deps))
           .with_memory_report(self.memory_report)
           .with_thread_sanitizer(self.thread_sanitizer)
@@ -1061,7 +1090,11 @@ impl Compiler {
           &needs,
           &foreign,
           output.library.as_ref().map(|_| exports.as_slice()),
-        )?;
+        );
+        for part in &needs.own_objects {
+          let _ = std::fs::remove_file(part);
+        }
+        let library_files = library_files?;
         wrote(&exe_path);
         // A library's header, beside it.
         let mut written = vec![output_path, obj_path, exe_path.clone()];

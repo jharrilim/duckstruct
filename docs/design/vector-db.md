@@ -278,7 +278,7 @@ at the start of step 5:
 | `POST /search` | 441 µs | 240 µs | 171 µs |
 | Searches a second, 8 connections | 2,846 | 5,245 | 6,308 |
 | The most memory held | 46 MB | 31 MB | 34 MB |
-| Compiling | 12.6 s | 11.1 s | 4.0 s |
+| Compiling | 12.6 s | 7.5 s | 3.4 s |
 
 (Building took 8% less than before when the two were timed in turns: this machine is slower at some times than at
 others.)
@@ -331,7 +331,7 @@ What's left:
 | No way to write a struct with some fields changed. `index.ds` writes every field of its `Index` out three times, and `graph.ds` its `Walk` four | Missing | To be decided |
 | A request that comes alone waits longer than the server works on it, as its caches are cold by then and it uses more of them than Rust's does | Slow | To be decided |
 | Writing an `f32` as text takes about 1 µs, as it tries more and more digits until the number comes back the same | Slow | To be decided |
-| Compiling takes 12 s, mostly LLVM's work on the program, the libraries it uses and the helpers copied into both | Slow | Designed: [optimized-builds.md](optimized-builds.md) |
+| Compiling takes twice as long as Rust's with its dependencies built, mostly LLVM's work on the program and the libraries it uses. It took three times as long | Slow | Step 1 of [optimized-builds.md](optimized-builds.md) is built |
 
 Smaller ones, met and written around: there are no literals like `1e30`; a parameter can't be a pattern
 (`f((x, y)) = ...`); and a struct has to come before a function that makes one, which a function needn't.

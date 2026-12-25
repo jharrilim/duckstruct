@@ -147,6 +147,9 @@ def main():
     rust_took = build_rust()
     ds = os.path.abspath(args.ds)
     ds_engine, _ = build_duckstruct(ds, "engine", os.path.join(HERE, "engine.ds"))
+    # Once ahead, as Rust's dependencies are: a new `ds` compiles the C it links programs with, and
+    # checks its standard library, the first time.
+    build_duckstruct(ds, "vector-db")
     ds_server, ds_took = build_duckstruct(ds, "vector-db")
     rust = os.path.join(BUILD, "release")
     size = (args.count, args.dimensions)

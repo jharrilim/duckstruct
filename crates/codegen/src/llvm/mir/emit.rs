@@ -1984,6 +1984,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
           context,
           module,
         };
+        // (Whether it's been emitted yet or not: until then it looks like one that's C's.)
+        if self.functions.contains_key(symbol) {
+          return Err(crate::llvm::ffi::same_name(symbol));
+        }
         crate::llvm::ffi::call(&c, builder, symbol, &args, *ret, None)?
       }
       Op::ForeignThrough {
