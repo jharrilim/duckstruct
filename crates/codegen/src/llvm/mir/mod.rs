@@ -115,7 +115,7 @@ impl Program {
       for inst in f.blocks.iter().flat_map(|b| &b.insts) {
         let called = match &inst.op {
           Op::Within { .. } | Op::Race => return true,
-          Op::Call { func, .. } => Some(func.as_str()),
+          Op::Call { func, .. } | Op::Erase { entry: func, .. } => Some(func.as_str()),
           _ => None,
         };
         if let Some(name) = called.filter(|name| seen.insert(name)) {
@@ -1395,6 +1395,17 @@ pub(crate) enum Op {
   },
   /// Which member a union holds, as an integer (its position among the members).
   UnionTag(Var),
+  /// The function value `value` as one whose definition isn't in its kind (`Kind::Erased`).
+  /// `entry` is what's called: it takes the address of what `value` captured, then its arguments.
+  Erase {
+    entry: String,
+    value: Var,
+  },
+  /// A call of an erased function, which owns what it's given.
+  CallErased {
+    f: Var,
+    args: Vec<Var>,
+  },
   /// A new box (`Kind::Boxed(boxed)`) holding `value`, the struct value it boxes.
   MakeBox {
     boxed: usize,
@@ -1497,6 +1508,7 @@ macro_rules! operands_of {
       | Op::UnionMember(v, _)
       | Op::MakeUnion { value: v, .. }
       | Op::MakeBox { value: v, .. }
+      | Op::Erase { value: v, .. }
       | Op::Unbox(v)
       | Op::StoreGlobal(_, v)
       | Op::ReplaceGlobal(_, v)
@@ -1568,6 +1580,9 @@ macro_rules! operands_of {
       | Op::Sqlite(_, args)
       | Op::Crypto(_, args)
       | Op::Compress(_, args) => args.$iter().map(|v| $var!(v)).collect(),
+      Op::CallErased { f, args } => std::iter::once($var!(f))
+        .chain(args.$iter().map(|v| $var!(v)))
+        .collect(),
       Op::Foreign { args, .. } => args.$iter().map(|(v, _, _)| $var!(v)).collect(),
       Op::ForeignThrough { address, args, .. } => std::iter::once($var!(address))
         .chain(args.$iter().map(|(v, _, _)| $var!(v)))

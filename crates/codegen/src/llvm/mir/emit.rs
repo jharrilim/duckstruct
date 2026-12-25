@@ -2371,6 +2371,64 @@ impl<'ctx> Emitter<'_, 'ctx> {
         e(builder.build_store(p, value(v)))?;
         Some(p.into())
       }
+      Op::Erase { entry, value: v } => {
+        let ty = self.generator.kind_type(func.kind(*v), context);
+        let size = ty
+          .size_of()
+          .ok_or("MIR: a function's captures have no size")?;
+        let i64_t = context.i64_type();
+        let size = e(builder.build_int_add(size, i64_t.const_int(16, false), "size"))?;
+        let zero = i64_t.const_zero();
+        let alloc = module
+          .get_function(crate::llvm::runtime::ALLOC_RC)
+          .ok_or("the runtime's ds_alloc_rc isn't defined")?;
+        let site =
+          e(builder.build_call(alloc, &[size.into(), zero.into(), zero.into()], "erased"))?;
+        let p = match site.try_as_basic_value() {
+          ValueKind::Basic(p) => p.into_pointer_value(),
+          _ => return Err("MIR: ds_alloc_rc returned no value".to_string()),
+        };
+        let entry = self
+          .functions
+          .get(entry)
+          .ok_or_else(|| format!("MIR: an erased function without code: {}", entry))?;
+        let drop = self.rc().drop_at(func.kind(*v))?;
+        e(builder.build_store(p, entry.as_global_value().as_pointer_value()))?;
+        let at = self.rc().erased_part(builder, p, 1)?;
+        e(builder.build_store(at, drop.as_global_value().as_pointer_value()))?;
+        let at = self.rc().erased_part(builder, p, 2)?;
+        e(builder.build_store(at, value(v)))?;
+        Some(p.into())
+      }
+      Op::CallErased { f, args } => {
+        let Kind::Erased(id) = func.kind(*f) else {
+          return Err("MIR: an erased call of something that isn't".to_string());
+        };
+        let (_, ret) = self.generator.erased_sig(id);
+        let p = value(f).into_pointer_value();
+        let ptr_t = context.ptr_type(inkwell::AddressSpace::default());
+        let code = e(builder.build_load(ptr_t, p, "code"))?.into_pointer_value();
+        let captures = self.rc().erased_part(builder, p, 2)?;
+        let captures = e(builder.build_ptr_to_int(captures, context.i64_type(), "captures"))?;
+        let mut given: Vec<BasicMetadataValueEnum> = vec![captures.into()];
+        let mut types: Vec<inkwell::types::BasicMetadataTypeEnum> = vec![context.i64_type().into()];
+        for arg in args {
+          let v = value(arg);
+          if !holds_nothing(v.get_type()) {
+            given.push(v.into());
+            types.push(v.get_type().into());
+          }
+        }
+        let ty = self
+          .generator
+          .kind_type(ret, context)
+          .fn_type(&types, false);
+        let site = e(builder.build_indirect_call(ty, code, &given, "erased"))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: an erased function gave no value".to_string()),
+        }
+      }
       Op::Unbox(bx) => {
         let Kind::Boxed(id) = func.kind(*bx) else {
           return Err("MIR: unbox of something that isn't a box".to_string());

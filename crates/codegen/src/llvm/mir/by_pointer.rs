@@ -42,7 +42,10 @@ impl ByPointer {
     // Those C calls, or that go by their address, are called as what they're declared to be.
     let mut fixed: HashSet<&str> = HashSet::new();
     for i in every().flat_map(|f| &f.blocks).flat_map(|b| &b.insts) {
-      if let Op::CallbackAddress(name) | Op::Thread(ThreadOp::Start(name), _) = &i.op {
+      if let Op::CallbackAddress(name)
+      | Op::Erase { entry: name, .. }
+      | Op::Thread(ThreadOp::Start(name), _) = &i.op
+      {
         fixed.insert(name);
       }
     }

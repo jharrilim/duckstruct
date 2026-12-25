@@ -224,7 +224,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         e(b.build_return(Some(&r)))?;
       }
       // A channel is itself: two are equal when they're the same one.
-      Kind::Channel(_) => {
+      Kind::Channel(_) | Kind::Erased(_) => {
         let r = e(b.build_int_compare(
           IntPredicate::EQ,
           e(b.build_ptr_to_int(a.into_pointer_value(), context.i64_type(), "a"))?,

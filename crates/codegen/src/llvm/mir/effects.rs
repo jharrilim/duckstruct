@@ -184,6 +184,7 @@ impl Effects {
   pub(crate) fn of_op(&self, op: &Op) -> Facts {
     match op {
       Op::Call { func, .. } => self.functions.get(func).copied().unwrap_or(Facts::ALL),
+      Op::CallErased { .. } => Facts::ALL,
       Op::LoadGlobal(name) if self.set_again.contains(name) => Facts::READS,
       Op::StoreGlobal(name, _) if self.set_again.contains(name) => Facts::ACTS,
       Op::StrMethod { method, .. } => of_str_method(*method),
@@ -251,6 +252,7 @@ impl Effects {
       | Op::MakeUnion { .. }
       | Op::UnionTag(_)
       | Op::MakeBox { .. }
+      | Op::Erase { .. }
       | Op::Unbox(_)
       | Op::UnionMember(..)
       | Op::Dup(_)

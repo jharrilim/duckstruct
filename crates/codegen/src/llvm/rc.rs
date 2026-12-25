@@ -57,7 +57,8 @@ impl LlvmGenerator<'_> {
       | Kind::Map(_)
       | Kind::Task(_)
       | Kind::Boxed(_)
-      | Kind::Channel(_) => true,
+      | Kind::Channel(_)
+      | Kind::Erased(_) => true,
       Kind::Object(id) => self
         .shape(id)
         .fields
@@ -128,7 +129,8 @@ impl<'ctx> Rc<'_, 'ctx> {
       | Kind::Map(_)
       | Kind::Task(_)
       | Kind::Boxed(_)
-      | Kind::Channel(_) => self.retain().map(Some),
+      | Kind::Channel(_)
+      | Kind::Erased(_) => self.retain().map(Some),
       Kind::Array(_) => self.array_fn("ds_dup", kind, |rc, b, _, data, _| {
         e(b.build_call(rc.retain()?, &[data.into()], "")).map(|_| ())
       }),
@@ -168,6 +170,22 @@ impl<'ctx> Rc<'_, 'ctx> {
         |rc, b, f| {
           let p = f.get_nth_param(0).expect("value").into_pointer_value();
           rc.release_then(b, f, p, |b, _, p| rc.clear_channel(b, p))
+        },
+      ),
+      // What it captured is dropped by a function that the block has the address of.
+      Kind::Erased(_) => self.defined(
+        &format!("ds_drop_{}", self.generator.code(kind)),
+        kind,
+        |rc, b, f| {
+          let p = f.get_nth_param(0).expect("value").into_pointer_value();
+          rc.release_then(b, f, p, |b, _, p| {
+            let ptr_t = rc.context.ptr_type(inkwell::AddressSpace::default());
+            let at = rc.erased_part(b, p, 1)?;
+            let drop = e(b.build_load(ptr_t, at, "drop"))?.into_pointer_value();
+            let captures = rc.erased_part(b, p, 2)?;
+            let ty = rc.context.void_type().fn_type(&[ptr_t.into()], false);
+            e(b.build_indirect_call(ty, drop, &[captures.into()], "")).map(|_| ())
+          })
         },
       ),
       Kind::Boxed(id) => self.defined(
@@ -301,6 +319,39 @@ impl<'ctx> Rc<'_, 'ctx> {
       }
     }
     e(b.build_return(None)).map(|_| ())
+  }
+
+  /// Part `i` of an erased function's block: its code, how to drop what it captured, and that.
+  pub(crate) fn erased_part(
+    &self,
+    b: &Builder<'ctx>,
+    p: PointerValue<'ctx>,
+    i: u64,
+  ) -> Result<PointerValue<'ctx>, String> {
+    let offset = self.context.i64_type().const_int(8 * i, false);
+    unsafe { e(b.build_gep(self.context.i8_type(), p, &[offset], "part")) }
+  }
+
+  /// `drop` for a value of `kind` that's at an address, for an erased function's captures.
+  pub(crate) fn drop_at(&self, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
+    let name = format!("ds_drop_at_{}", self.generator.code(kind));
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let ptr_t = self.context.ptr_type(inkwell::AddressSpace::default());
+    let ty = self.context.void_type().fn_type(&[ptr_t.into()], false);
+    let f = self.module.add_function(&name, ty, None);
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    b.position_at_end(self.context.append_basic_block(f, "entry"));
+    if let Some(drop) = self.drop(kind)? {
+      let ty = self.generator.kind_type(kind, self.context);
+      let at = f.get_nth_param(0).expect("address").into_pointer_value();
+      let v = e(b.build_load(ty, at, "captures"))?;
+      e(b.build_call(drop, &[v.into()], ""))?;
+    }
+    e(b.build_return(None))?;
+    Ok(f)
   }
 
   /// Frees the block whose payload is `p`.

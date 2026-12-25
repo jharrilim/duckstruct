@@ -8,9 +8,27 @@
 //! it, and an `Err` is a 500. A `Client` gives the same `Response`, or an `HttpError`, which
 //! programs using the module get in their prelude.
 
-use crate::registry::{BackendSet, ModuleDescriptor};
+use tycheck::typed_hir::Ty;
+
+use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
 const SOURCE: &str = include_str!("../ds/http.ds");
+
+/// `__erased(f)`: the function `f`, called through its address.
+fn erased_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::Generic],
+    ret: Some(Box::new(Ty::Generic)),
+  }
+}
+
+/// `__erased_either(f, direct, waiting)`: `waiting` erased if `f` gives a task, or else `direct`.
+fn either_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::Generic, Ty::Generic, Ty::Generic],
+    ret: Some(Box::new(Ty::Generic)),
+  }
+}
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "http",
@@ -18,5 +36,17 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   source: SOURCE,
   js_source: None,
   globals: &[],
-  externals: &[],
+  externals: &[ExternalDescriptor {
+    name: "__erased",
+    backends: BackendSet::LLVM,
+    signature: erased_ty,
+  }, ExternalDescriptor {
+    name: "__not_a_task",
+    backends: BackendSet::LLVM,
+    signature: erased_ty,
+  }, ExternalDescriptor {
+    name: "__erased_either",
+    backends: BackendSet::LLVM,
+    signature: either_ty,
+  }],
 };

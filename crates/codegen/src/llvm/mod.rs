@@ -137,6 +137,8 @@ pub struct LlvmGenerator<'tycheck> {
   tasks: RefCell<Vec<Kind>>,
   /// What channels carry, seen so far; `Kind::Channel(i)` carries `channels[i]`.
   channels: RefCell<Vec<Option<Kind>>>,
+  /// What erased functions take and give; `Kind::Erased(i)` is `erased[i]`.
+  erased: RefCell<Vec<(Vec<Kind>, Kind)>>,
   /// The structs `kind_from_ty` is in the middle of, to stop at one that holds itself.
   resolving: RefCell<Vec<String>>,
   /// The kinds the type parameters of the function being lowered stand for in the version
@@ -219,6 +221,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       union_slots: RefCell::new(HashMap::new()),
       tasks: RefCell::new(Vec::new()),
       channels: RefCell::new(Vec::new()),
+      erased: RefCell::new(Vec::new()),
       resolving: RefCell::new(Vec::new()),
       type_params: RefCell::new(HashMap::new()),
       boxing: RefCell::new(Vec::new()),

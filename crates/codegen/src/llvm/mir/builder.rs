@@ -55,6 +55,11 @@ impl FunctionBuilder {
     }
   }
 
+  /// Makes the function return what `value` is, where that isn't known until its body is made.
+  pub(crate) fn set_ret(&mut self, value: Var) {
+    self.func.ret = self.kind(value);
+  }
+
   /// Makes `at` the place of the instructions made from now on, and returns the place
   /// before. `None` keeps the place before.
   pub(crate) fn set_place(&mut self, at: Option<Place>) -> Option<Place> {

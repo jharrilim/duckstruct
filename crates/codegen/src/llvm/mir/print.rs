@@ -44,6 +44,7 @@ impl Display for Kind {
       Kind::Task(id) => write!(f, "task#{}", id),
       Kind::Boxed(id) => write!(f, "box#{}", id),
       Kind::Channel(id) => write!(f, "channel#{}", id),
+      Kind::Erased(id) => write!(f, "erased#{}", id),
     }
   }
 }
@@ -226,6 +227,8 @@ impl Display for Op {
       Op::ArraySorted(a, descending) => write!(f, "array_sorted {} {}", a, descending),
       Op::ArrayOrder(a, descending) => write!(f, "array_order {} {}", a, descending),
       Op::ArrayRest(a, from, trailing) => write!(f, "array_rest {} {} {}", a, from, trailing),
+      Op::Erase { entry, value } => write!(f, "erase {} {}", entry, value),
+      Op::CallErased { f: called, args } => write!(f, "call_erased {}({})", called, list(args)),
       Op::Call { func, args } => write!(f, "call {}({})", func, list(args)),
       Op::Print(v) => write!(f, "print {}", v),
       Op::Write { value, fd, line } => write!(f, "write {} to {} line {}", value, fd, line),

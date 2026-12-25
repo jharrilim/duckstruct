@@ -62,6 +62,7 @@ fn unshareable_in(
   seen.push(kind);
   match kind {
     Kind::Task(_) => Some("a task".to_string()),
+    Kind::Erased(_) => Some("a function that isn't known".to_string()),
     Kind::Channel(_) => match generator.channel_carries(kind) {
       Some(carried) => unshareable_in(generator, carried, seen),
       None => Some("a channel whose values' kind isn't known".to_string()),

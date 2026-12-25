@@ -146,6 +146,41 @@ What was found by trying:
 It would hold the 28% that's in every program, need a build of its own for each combination of whole-program facts, and
 be shipped with `ds`. A cache holds more after one build, and needs none of that. Not worth it.
 
+### Handlers called through their address
+
+Tried after step 1, for the cache. Natively a function value's kind says which function it is, so everything that holds a
+server's routes had a version for each set of handlers. In the prototype `route`, `middleware` and `after` make what they're
+given into an **erased** function (`Kind::Erased`): a pointer to a counted block with the address of its code, how to drop
+what it captured, and that. All that take and give the same are one kind.
+
+The same code between builds, going into LLVM, with copies of the small functions it calls:
+
+| Built before | Built now | Before | Erased |
+|---|---|--:|--:|
+| `vector-db` | with a route added | 93.4% | 99.8% |
+| `api-server` | with a route added | 83.9% | 98.2% |
+| `http_basic` | `api-server` | 54% | 59% |
+| `api-server` | `http_basic` | 70% | 78% |
+| `vector-db` | `api-server` | 8.5% | 9.0% |
+
+- **It's for edits to one program.** `vector-db` counts atomically since it searches on threads, and shares next to nothing
+  with programs that don't, erased or not.
+- **Without a cache it gains little**: 3 to 6% less processor time to build the examples, close to noise.
+- **The indirect call costs nothing to speak of, but what's around it can.** Instructions for a whole small request, over those before:
+
+  | | `api-server`, `/add` | `vector-db`, `/stats` |
+  |---|--:|--:|
+  | A task around each handler and around the server | 1.061 | 1.032 |
+  | Around each handler only | 1.040 | 1.007 |
+  | Around those that wait only | 1.007 | 1.007 |
+  | The same, with all routes one kind whether they wait or not | 1.023 | 1.009 |
+
+  Without the last, a program's first handler that waits, or doesn't, makes new versions again (94.2% for `vector-db`). Requests
+  a second were the same for all of these, within noise.
+- **An error loses its type** on the way out of `server.handler()`: it's one with the same message. Only a program that calls
+  the handler itself, as tests do, can tell. A real one could keep the error erased instead.
+- The prototype hides types from the checker (`__not_a_task`), which a real one shouldn't.
+
 ## Decisions
 
 1. **First, less code and the object in parts.** Both are small, neither depends on a cache being warm, and programs
