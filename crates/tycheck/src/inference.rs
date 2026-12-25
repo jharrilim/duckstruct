@@ -2839,6 +2839,8 @@ impl TyCheck {
         // An argument that doesn't fit its parameter is reported here; checking the body
         // with it would only report the same mistake again from inside.
         let mut misfit = false;
+        // The parameters given something whose type is still being learned.
+        let mut learned: Vec<TypedDatabaseIdx> = Vec::new();
         for (((param_name, formal_param_idx), arg_idx), arg_ast) in params
           .iter()
           .zip(args.iter())
@@ -2898,6 +2900,7 @@ impl TyCheck {
           // `self.year`) has only the shape its uses so far gave it: what it really is is
           // checked at each call, against this parameter too.
           if matches!(actual, Ty::Object(_)) && self.is_learned_object(scope, arg_idx) {
+            learned.push(*formal_param_idx);
             continue;
           }
           let object_label = Self::argument_object_label(&arg_ast);
@@ -3017,7 +3020,8 @@ impl TyCheck {
 
         // An annotated parameter given an argument of unknown type, or an array of
         // unknown elements (a fold's that started from `[]`), keeps its written type in
-        // the body, rather than becoming unknown.
+        // the body, rather than becoming unknown. So does one given something that's only known
+        // by the fields read of it so far.
         let bindings: FxIndexMap<String, TypedDatabaseIdx> = params
           .iter()
           .zip(args.iter().cloned())
@@ -3025,7 +3029,7 @@ impl TyCheck {
             let unknown = match &*self.ty_db.expr(&arg).ty_ref() {
               Ty::Generic => true,
               Ty::Array(ArrayTy::Of(elem)) => matches!(**elem, Ty::Generic),
-              _ => false,
+              _ => learned.contains(param),
             };
             if unknown && self.annotated_params.contains(param) {
               (name.clone(), *param)

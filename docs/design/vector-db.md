@@ -46,7 +46,7 @@ Settings come from the environment, as `examples/api-server`'s do: `PORT`, `DATA
    Each request carries a channel for its answer. This was the biggest unknown, and it works: a change and
    its answer take 0.7 µs, as many at 10,000 changes as at 80,000, so the arrays in the index are changed in
    place. Behind the HTTP server it answered 8,500 requests a second, with a Python client that was likely
-   the slower side.
+   the slower side. (It's a `Shared` now, which all threads read: see [Threads](#threads).)
 2. **Cosine similarity only.** Vectors are scaled to length 1 as they're added, so comparing two is a dot
    product. Other measures would be more code and no new question.
 3. **Each vector is an array of its own,** `[[f32]]`, not a part of one long `[f32]`. It's the natural way
@@ -81,9 +81,9 @@ examples/vector-db/
   duckstruct.toml
   README.md
   src/
-    main.ds       settings, routes, start and stop
-    api.ds        what requests and answers look like
-    keeper.ds     the task that holds the index
+    main.ds       settings, and starting the server
+    api.ds        what requests and answers look like, and the routes
+    store.ds      what requests share: the index
     index.ds      ids, tags, vectors: add, remove, search
     exact.ds      comparing with every vector
     graph.ds      HNSW
@@ -245,48 +245,52 @@ written and read 1,000 at a time, so neither the file nor what's in memory at on
 
 In the server, with 20,000 vectors of 128 numbers in 1,000 clusters, a file of 13 MB:
 
-| | ms |
-|---|--:|
-| `POST /save` | 39 to 47 |
-| The longest another request waited meanwhile | 15 to 21 |
-| Starting with the file | 30 |
+| | One thread, ms | 4 threads, ms |
+|---|--:|--:|
+| `POST /save` | 39 to 47 | 32 to 38 |
+| The longest another request waited meanwhile | 15 to 21 | 4 |
+| Starting with the file | 30 | 30 |
 
-5 to 9 ms of that wait is making bytes of everything but the vectors, in one go. While it's written, others are
-answered between the pieces.
+With one thread, 5 to 9 ms of that wait is making bytes of everything but the vectors, in one go. While it's written, others are
+answered between the pieces. With 4, the others go on meanwhile.
 
 ### Threads
 
 A thread was given a copy of what it uses. For this index that was **14.5 ms** each time, against 0.13 for a
 search. So searches ran on the one thread that has the index, and one that took long held up the rest.
 
-Values never change, so now threads share them ([sharing.md](sharing.md)), and the keeper has each search done on
-a thread. It answers questions in order otherwise, and makes a change once the searches that are running have ended.
+Values never change, so then threads shared them ([sharing.md](sharing.md)), and the keeper had each search done on
+a thread. HTTP, JSON and changes were still the one thread's, which was the limit: 71% of Rust's searches a second.
 
-HTTP, JSON and changes are still the one thread's. That's what's left between it and Rust on 4 threads.
+Now the server answers on several threads, and the index is in a `Shared` that they all read
+([http-threads.md](http-threads.md)). The keeper, its questions and the channels for the answers are gone: 162 lines are now 88,
+and handlers no longer wait for anything but a save. A request stays on one thread, where a slow search holds up that thread's
+other connections. The number of searches is in a `Shared` of its own, as counting would otherwise be a change to the index.
 
 ### Against Rust
 
 [`bench/vector-db`](../../bench/vector-db/README.md) has the whole tables, and what's behind them. Both build the same
 graph, find the same vectors, and save the same bytes. "Before" is an earlier, shorter run, with the compiler as it was
-at the start of step 5:
+at the start of step 5, and one thread:
 
-| | Before | Now | Rust, one thread | Rust, 4 threads |
-|---|--:|--:|--:|--:|
-| Building the index | 3,773 ms | 3,622 ms | 3,116 ms | |
-| A search | 136 µs | 102 µs | 95.5 µs | |
-| A search for a tag | 1,472 µs | 1,204 µs | 1,096 µs | |
-| `PUT` | 539 µs | 337 µs | 297 µs | 368 µs |
-| `POST /search` | 441 µs | 273 µs | 176 µs | 205 µs |
-| Searches a second, 8 connections | 2,846 | 15,055 | 7,011 | 21,145 |
-| The most memory held | 46 MB | 34 MB | 36 MB | 39 MB |
-| Compiling | 12.6 s | 8.0 s | 3.7 s | |
+| | Before | Now, 4 threads | Rust, 4 threads |
+|---|--:|--:|--:|
+| Building the index | 3,773 ms | 2,711 ms | 2,354 ms |
+| A search | 136 µs | 80 µs | 73 µs |
+| A search for a tag | 1,472 µs | 1,030 µs | 816 µs |
+| `PUT` | 539 µs | 265 µs | 273 µs |
+| `POST /search` | 441 µs | 229 µs | 166 µs |
+| Searches a second, 8 connections | 2,846 | 23,790 | 26,046 |
+| The same, while vectors are replaced | | 13,575 | 13,478 |
+| The most memory held | 46 MB | 34 MB | 39 MB |
+| Compiling | 12.6 s | 6.3 s | 3.6 s |
 
-(Building took 8% less than before when the two were timed in turns: this machine is slower at some times than at
-others.)
+("Before" was on a slower machine: Rust built the index in 3,116 ms on one like it. Building took 8% less than before when the two
+were timed in turns.)
 
 What it took: the JSON parser, asking the system about sockets only when there's nothing else to do and writing to them
 straight away ([net.md](net.md)), counting references only on the side of an `if` that needs it
-([memory-management.md](memory-management.md)), and searching on several threads ([sharing.md](sharing.md)).
+([memory-management.md](memory-management.md)), and answering on several threads ([sharing.md](sharing.md), [http-threads.md](http-threads.md)).
 
 ## Gaps
 
@@ -320,6 +324,8 @@ What's fixed, and with which step:
 | `read` gave nothing for `/proc`'s files | Wrong answer | Sharing |
 | Threads couldn't share a large value | Missing | Sharing |
 | Letting go of a channel that had channels left in it hung the program, once it had threads | Hang | Sharing |
+| A parameter without a type, whose field is read before it's given to a function that takes a struct (`f(index) = { let had = index.places.has(id); index::put(index, ...) }`), was only what was read of it in there: "`{ places: _ }` has no `ids`" | Refused | HTTP on threads |
+| Such a function couldn't be given for an `f(T): T` either: "`T` can't be both `Index` and `{ places: _ }`" | Refused | HTTP on threads |
 
 What's left:
 

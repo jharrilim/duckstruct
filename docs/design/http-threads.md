@@ -1,6 +1,6 @@
 # HTTP on several threads
 
-Status: steps 1 to 4 built. Step 4 of [sharing.md](sharing.md).
+Status: built. Step 4 of [sharing.md](sharing.md).
 
 ## Goal
 
@@ -262,6 +262,10 @@ that have one don't change.
 The example at about 20,000 searches a second with 8 connections, near Rust's 21,000. That's an estimate, from four servers that share
 nothing. A search by itself should be quicker too, as it's no longer handed over: that was some 50 µs of 250.
 
+**As built**, in turns on the same machine, best of 2: 19,900 searches a second with 8 connections, against 14,900 before and 22,800 for Rust.
+At a quieter time, best of 5, it was 23,800 against Rust's 26,000. While vectors are replaced they're level. A search by itself took 230 µs
+rather than 360. What's left is the work each request takes ([bench/vector-db](../../bench/vector-db/README.md)).
+
 ## Tests
 
 - ThreadSanitizer over every program with threads, as now, with new ones: servers on several threads, tasks and `within` on a
@@ -284,4 +288,4 @@ Each is of use by itself:
    2. A thread's function that waits is a coroutine, and its thread runs its loop. What can't leave a loop is refused, from the same
       moment. Built.
 4. **`Server.threads`** (decision 2), on top of it. Built.
-5. **The example uses both**, and is measured against Rust again.
+5. **The example uses both**, and is measured against Rust again. Built.

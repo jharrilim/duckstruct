@@ -180,7 +180,7 @@ fn main() {
     Some(port) => format!("0.0.0.0:{port}"),
     None => "127.0.0.1:8080".to_string(),
   };
-  // `THREADS=1` is as the Duckstruct program is.
+  // The Duckstruct program has the same setting.
   let runtime = match number("THREADS").unwrap_or(1) {
     1 => tokio::runtime::Builder::new_current_thread()
       .enable_all()

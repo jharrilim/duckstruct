@@ -2,7 +2,7 @@
 use http::{ Server, Request, Response, json }
 use index
 use index::{ Index, Wanted, Found, Kept, fitting }
-use keeper::{ Keeper, Stats, keeper }
+use store::{ Store, store }
 use saver::{ Saver, Saved, saver }
 
 // The most vectors a search may ask for, and the most candidates.
@@ -34,38 +34,38 @@ f stored(id: string, status: number): Response = json(status, Stored { id })
 
 // Every route, for the vectors `db` holds, each of `dimensions` numbers, which `to` saves if
 // there's a file for them.
-pub f api(db: Keeper, dimensions: i32, to: Option<Saver>): Server = Server {}
-  .put("/vectors/:id", f(req: Request) = put_vector(db, dimensions, req).await)
-  .get("/vectors/:id", f(req: Request) = get_vector(db, req).await)
-  .delete("/vectors/:id", f(req: Request) = delete_vector(db, req).await)
-  .post("/search", f(req: Request) = search(db, dimensions, req).await)
+pub f api(db: Store, dimensions: i32, to: Option<Saver>): Server = Server {}
+  .put("/vectors/:id", f(req: Request) = put_vector(db, dimensions, req))
+  .get("/vectors/:id", f(req: Request) = get_vector(db, req))
+  .delete("/vectors/:id", f(req: Request) = delete_vector(db, req))
+  .post("/search", f(req: Request) = search(db, dimensions, req))
   .post("/save", f(req: Request) = save(to).await)
-  .get("/stats", f(req: Request) = json(200, db.stats().await))
+  .get("/stats", f(req: Request) = json(200, db.stats()))
 
-f put_vector(db: Keeper, dimensions: i32, req: Request): Task<Response> =
+f put_vector(db: Store, dimensions: i32, req: Request): Response =
   match NewVector::decode(req.body.to_text_lossy()) {
     Result::Err { error } => problem(400, error.message()),
     Result::Ok { value: { vector, tags } } => match fitting(vector, dimensions) {
       Result::Err { error } => problem(400, error),
       Result::Ok { value: ready } => {
         let id = req.param("id")
-        let replaced = db.put(id, ready, or(tags, [:])).await
+        let replaced = db.put(id, ready, or(tags, [:]))
         stored(id, if replaced { 200 } else { 201 })
       },
     },
   }
 
-f get_vector(db: Keeper, req: Request): Task<Response> = match db.get(req.param("id")).await {
+f get_vector(db: Store, req: Request): Response = match db.get(req.param("id")) {
   Option::Some { value } => json(200, value),
   Option::None => not_found(req),
 }
 
-f delete_vector(db: Keeper, req: Request): Task<Response> =
-  if db.remove(req.param("id")).await { stored(req.param("id"), 200) } else { not_found(req) }
+f delete_vector(db: Store, req: Request): Response =
+  if db.remove(req.param("id")) { stored(req.param("id"), 200) } else { not_found(req) }
 
 f not_found(req: Request): Response = problem(404, "no vector ${req.param("id")}")
 
-f search(db: Keeper, dimensions: i32, req: Request): Task<Response> =
+f search(db: Store, dimensions: i32, req: Request): Response =
   match Query::decode(req.body.to_text_lossy()) {
     Result::Err { error } => problem(400, error.message()),
     Result::Ok { value: { vector, k: asked, tags, candidates: looked_for, exact } } => {
@@ -79,7 +79,7 @@ f search(db: Keeper, dimensions: i32, req: Request): Task<Response> =
         },
         Result::Ok { value: query } => {
           let wanted = Wanted { query, k, tags: or(tags, [:]), candidates, exact: or(exact, false) }
-          let results = db.search(wanted).await
+          let results = db.search(wanted)
           json(200, Results { results })
         },
       }
@@ -113,7 +113,7 @@ f answer(server: Server, method: string, path: string, body: string): Task<strin
 }
 
 test "vectors are added, found, replaced and removed" {
-  let db = keeper(index::empty(2))
+  let db = store(index::empty(2))
   let ask = f(method: string, path: string, body: string) =
     answer(api(db, 2, Option::None), method, path, body).await
   assert(
@@ -142,11 +142,10 @@ test "vectors are added, found, replaced and removed" {
   assert(ask("DELETE", "/vectors/north", "").await == "404 {\"error\":\"no vector north\"}")
   assert(ask("GET", "/vectors/north", "").await == "404 {\"error\":\"no vector north\"}")
   assert(ask("GET", "/stats", "").await == "200 {\"vectors\":1,\"dimensions\":2,\"searches\":3}")
-  db.stop()
 }
 
 test "says what's wrong with a request" {
-  let db = keeper(index::empty(2))
+  let db = store(index::empty(2))
   let ask = f(path: string, body: string) =
     answer(api(db, 2, Option::None), "POST", path, body).await
   assert(
@@ -168,7 +167,6 @@ test "says what's wrong with a request" {
   assert(ask("/search", "{").await.starts_with("400 "))
   assert(ask("/nowhere", "").await.starts_with("404 "))
   assert(ask("/save", "").await.starts_with("409 "))
-  db.stop()
 }
 
 use file
@@ -176,12 +174,11 @@ use random
 
 test "saves the vectors to a file" {
   let path = "/tmp/vectors-${random::uuid()}"
-  let db = keeper(index::empty(2))
-  db.put("east", [1f32, 0f32], [:]).await
+  let db = store(index::empty(2))
+  db.put("east", [1f32, 0f32], [:])
   let server = api(db, 2, Option::Some { value: saver(db, path) })
   assert(answer(server, "POST", "/save", "").await == "200 {\"vectors\":1,\"bytes\":92}")
   assert(file::remove(path).await is Result::Ok)
   let server = api(db, 2, Option::Some { value: saver(db, "/tmp/no-such-folder/x") })
   assert(answer(server, "POST", "/save", "").await.starts_with("500 "))
-  db.stop()
 }

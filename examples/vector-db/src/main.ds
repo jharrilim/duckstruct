@@ -2,8 +2,8 @@
 // then try it with curl (see README.md).
 //
 // - api.ds      what requests do
-// - keeper.ds   the task that holds the index, which requests ask
-// - saver.ds    the task that writes it to a file
+// - store.ds    what requests share: the index
+// - saver.ds    the task that writes the index to a file
 // - disk.ds     the file
 // - index.ds    ids, tags and vectors: adding, removing and searching
 // - graph.ds    searching along a graph that links vectors to near ones
@@ -16,9 +16,10 @@
 use api::{ api }
 use disk
 use index
-use keeper::{ keeper }
 use os::{ env, exit }
 use saver::{ saver }
+use store::{ store }
+use thread::{ processors }
 
 // Ends the program, saying why it can't start.
 f stop(why: string) {
@@ -38,15 +39,24 @@ let saved = match path {
   Option::None => Option::None,
 }
 
-// How many numbers each vector has: what the model that makes them gives.
-let wanted = match env("DIMENSIONS") {
+// What the setting `name` is, if it's set: a whole number from 1 to `most`.
+f number(name: string, most: number): Option<i32> = match env(name) {
   Option::Some { value } => match value.to_number() {
-    Option::Some { value: n } where n >= 1 && n <= 65536 && n % 1 == 0 => {
+    Option::Some { value: n } where n >= 1 && n <= most && n % 1 == 0 => {
       Option::Some { value: n as i32 }
     },
-    _ => stop("DIMENSIONS must be a whole number from 1 to 65536"),
+    _ => stop("${name} must be a whole number from 1 to ${most}"),
   },
   Option::None => Option::None,
+}
+
+// How many numbers each vector has: what the model that makes them gives.
+let wanted = number("DIMENSIONS", 65536)
+
+// How many threads answer requests.
+let count = match number("THREADS", 256) {
+  Option::Some { value } => value,
+  Option::None => processors(),
 }
 
 let index = match (saved, wanted) {
@@ -65,10 +75,10 @@ let address = match env("PORT") {
   Option::None => "127.0.0.1:8080",
 }
 
-let db = keeper(index)
+let db = store(index)
 let to = match path {
   Option::Some { value } => Option::Some { value: saver(db, value) },
   Option::None => Option::None,
 }
 print("listening on http://${address}, with ${index::count(index)} vectors of ${index.dimensions} numbers")
-api(db, index.dimensions, to).listen(address).await?
+api(db, index.dimensions, to).threads(count).listen(address).await?
