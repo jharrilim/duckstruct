@@ -2469,6 +2469,36 @@ impl<'ctx> Emitter<'_, 'ctx> {
           _ => return Err("MIR: set returned no value".to_string()),
         }
       }
+      Op::ArrayLone(xs) => {
+        let lone = self.rc().lone(func.kind(*xs))?;
+        let site = e(builder.build_call(lone, &[value(xs).into()], "lone"))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: lone returned no value".to_string()),
+        }
+      }
+      Op::ArrayTake { xs, i, x, lone } => {
+        let kind = func.kind(*x);
+        let dup = self.rc().dup(kind)?;
+        let dup = dup.ok_or_else(|| format!("MIR: `{}` on {}, which isn't counted", op, kind))?;
+        let within = builder.get_insert_block().and_then(|b| b.get_parent());
+        let within = within.ok_or("MIR: nowhere to write to")?;
+        let [taken, shared, next] =
+          ["taken", "shared", "own"].map(|name| context.append_basic_block(within, name));
+        let lone = value(lone).into_int_value();
+        e(builder.build_conditional_branch(lone, taken, shared))?;
+        builder.position_at_end(taken);
+        let ty = self.generator.kind_type(kind, context);
+        let (data, _) = array::array_parts(builder, values[xs].into_struct_value())?;
+        let place = array::element_ptr(builder, ty, data, values[i].into_int_value())?;
+        e(builder.build_store(place, ty.const_zero()))?;
+        e(builder.build_unconditional_branch(next))?;
+        builder.position_at_end(shared);
+        e(builder.build_call(dup, &[value(x).into()], ""))?;
+        e(builder.build_unconditional_branch(next))?;
+        builder.position_at_end(next);
+        None
+      }
       Op::ArrayOwnIf(xs, cond, is) => {
         let own = self.rc().own_if(dest_kind()?, *is)?;
         let site = e(builder.build_call(own, &[value(xs).into(), value(cond).into()], "own"))?;

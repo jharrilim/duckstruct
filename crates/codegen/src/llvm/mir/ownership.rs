@@ -62,9 +62,20 @@ pub(crate) fn insert_rc_program(program: &mut Program, generator: &LlvmGenerator
   let set_again = set_again(program);
   let borrowed = infer_borrowed(&program.functions, is_counted, &set_again);
   for f in program.functions.iter_mut().chain([&mut program.main]) {
+    // (Not with variables described: the array would show without the elements that are taken.)
+    let consumed = match generator.debug_variables() {
+      true => HashSet::new(),
+      false => consumed_vars(f, &is_counted, &borrowed, &set_again),
+    };
     let views = Views::of(f, &is_counted, &borrowed);
     super::fields::read_fields_first(f, &borrowed, &views);
     let lent = insert_rc(f, is_counted, &borrowed, &set_again);
+    let mut held = lent.clone();
+    if let Some(flags) = borrowed.get(&f.name) {
+      let params = f.params.iter().zip(flags);
+      held.extend(params.filter(|(_, b)| **b).map(|(p, _)| *p));
+    }
+    super::taken::take_elements(f, &consumed, &held);
     super::fields::dup_late(f);
     super::fields::take_fields(f, |k| generator.counted_parts(k));
     if !lent.is_empty() {
@@ -429,6 +440,8 @@ fn roles(op: &Op, borrowed: &Borrowed) -> (Vec<Var>, Vec<Var>) {
     Op::Map(MapOp::Remove | MapOp::Emptied | MapOp::EmptiedAt, args) => {
       (args[..1].to_vec(), args[1..].to_vec())
     }
+    // Its keys and values move to the array, if nothing else holds it.
+    Op::Map(MapOp::Values | MapOp::Entries, args) => (args.clone(), Vec::new()),
     // A value sent is the channel's: it's kept there, or dropped if the channel is closed.
     Op::Channel(ChannelOp::Send, args) => (args[1..].to_vec(), args[..1].to_vec()),
     // The same channel, as another kind.

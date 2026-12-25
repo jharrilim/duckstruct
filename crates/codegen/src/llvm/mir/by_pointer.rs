@@ -205,7 +205,15 @@ impl<'a> Held<'a> {
   fn of(func: &'a Function, lent: &'a HashSet<Var>) -> Self {
     let insts = func.blocks.iter().flat_map(|b| &b.insts);
     let read = insts.filter_map(|i| Some((i.dest?, &i.op)));
+    // (What's taken out of its array isn't there any more.)
+    let insts = func.blocks.iter().flat_map(|b| &b.insts);
+    let taken = insts.filter_map(|i| match i.op {
+      Op::ArrayTake { x, .. } => Some(x),
+      _ => None,
+    });
+    let taken: HashSet<Var> = taken.collect();
     let read: HashMap<Var, &Op> = read
+      .filter(|(v, _)| !taken.contains(v))
       .filter(|(_, op)| {
         matches!(
           op,

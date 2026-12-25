@@ -263,6 +263,10 @@ impl Display for Op {
       Op::ArrayReserve(n) => write!(f, "reserve {}", n),
       Op::ArraySet(xs, i, v) => write!(f, "set {}[{}] = {}", xs, i, v),
       Op::ArrayPut(xs, i, v) => write!(f, "put {}[{}] = {}", xs, i, v),
+      Op::ArrayLone(xs) => write!(f, "lone {}", xs),
+      Op::ArrayTake { xs, i, x, lone } => {
+        write!(f, "take {} from {}[{}] if {}", x, xs, i, lone)
+      }
       Op::ArrayOwnIf(xs, cond, is) => write!(f, "own {} if {} is {}", xs, cond, is),
       Op::ArrayInit(xs, i, v) => write!(f, "init {}[{}] = {}", xs, i, v),
       Op::ArrayPush(a, b) => write!(f, "push {} {}", a, b),

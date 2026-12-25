@@ -202,7 +202,8 @@ The same rule looks after an index that's still small, where exact is quicker an
 Adding those 20,000 took 4.1 to 4.6 s, against 3.1 to 3.2 for the prototype in Rust, and a search 121 to
 127 µs against 85 to 105. The prototype's data is much the same, but isn't the same: step 5 compares them
 properly. A first version, that changed the layers with `for links in graph.layers { links.push([]) }`, took
-11 s, as that copies each layer.
+11 s, as that copied each layer. (It doesn't any more, and is as quick: see
+[taken-elements.md](taken-elements.md). The example is back to it.)
 
 ### JSON
 
@@ -327,6 +328,7 @@ What's fixed, and with which step:
 | A parameter without a type, whose field is read before it's given to a function that takes a struct (`f(index) = { let had = index.places.has(id); index::put(index, ...) }`), was only what was read of it in there: "`{ places: _ }` has no `ids`" | Refused | HTTP on threads |
 | Such a function couldn't be given for an `f(T): T` either: "`T` can't be both `Index` and `{ places: _ }`" | Refused | HTTP on threads |
 | No way to write a struct with some fields changed. `index.ds` wrote every field of its `Index` out three times, and `graph.ds` its `Walk` four. Now it's `Index { ...index, places }` ([struct-update.md](struct-update.md)) | Missing | After |
+| `for x in xs { x.push(1) }` copied each `x`, even when nothing else held `xs`. Now each is taken out of it ([taken-elements.md](taken-elements.md)), and the graph's layers are changed by such a loop | Slow | After |
 
 What's left:
 
@@ -334,7 +336,6 @@ What's left:
 |---|---|---|
 | No heap in the standard library. The example's is 40 lines of plain code and quick enough, so it can stay there. It would be worth adding once a second program wants one | Missing | To be decided |
 | `random` can't be given a seed. What suited the example isn't a generator, which would be one more thing to hand on, but the `at`th number of a seed: `bits(seed, at)`, in 10 lines | Missing | To be decided |
-| `for x in xs { x.push(1) }` copies each `x`, even when nothing else holds `xs`. `xs.update(i, ...)` for each doesn't | Slow | To be decided |
 | Vectors are wherever they were allocated, among what else each request made. A search through them takes about twice as long as through ones made together: 12.5 ms for 50,000 of 128 numbers, where the prototype took 13 for 100,000 | Slow | To be decided |
 | A request that comes alone waits longer than the server works on it, as its caches are cold by then and it uses more of them than Rust's does | Slow | To be decided |
 | Writing an `f32` as text takes about 1 µs, as it tries more and more digits until the number comes back the same | Slow | To be decided |

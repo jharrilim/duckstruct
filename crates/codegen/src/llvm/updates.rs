@@ -143,6 +143,33 @@ impl<'ctx> Rc<'_, 'ctx> {
     Ok(f)
   }
 
+  /// `ds_lone_{code}(array) -> boolean`: whether nothing else holds it. (No to an empty one with no block.)
+  pub(crate) fn lone(&self, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
+    let name = format!("ds_lone_{}", self.generator.code(kind));
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let arr_ty = super::array::array_type(self.context);
+    let bool_t = self.context.bool_type();
+    let f = self
+      .module
+      .add_function(&name, bool_t.fn_type(&[arr_ty.into()], false), None);
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    let [entry, check, none] = self.blocks(f, ["entry", "check", "none"]);
+    b.position_at_end(entry);
+    let xs = f.get_nth_param(0).expect("array").into_struct_value();
+    let data = e(b.build_extract_value(xs, 0, "data"))?.into_pointer_value();
+    let is_null = e(b.build_is_null(data, "is_null"))?;
+    e(b.build_conditional_branch(is_null, none, check))?;
+    b.position_at_end(check);
+    let is_unique = self.is_unique(&b, data)?;
+    e(b.build_return(Some(&is_unique)))?;
+    b.position_at_end(none);
+    e(b.build_return(Some(&bool_t.const_zero())))?;
+    Ok(f)
+  }
+
   /// `ds_own_{code}(array, wanted) -> array`: if `wanted` is `is`, the array held by nothing else,
   /// which is a copy when something does hold it. Consumes the array. (For the other `is`, it's
   /// `ds_own_not_{code}`.)

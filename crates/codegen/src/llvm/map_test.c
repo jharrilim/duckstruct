@@ -138,14 +138,24 @@ static void run(const Types *t) {
     maps[v] = m;
     CHECK(ds_map_length(m) == l->n);
     if (below(8) == 0) {
-      int64_t *pairs = (int64_t *)ds_map_list(m, t, 0);
+      // (Its pairs or its values; and with the map kept, or given up for them.)
+      int all = below(2), kept = below(4) != 0;
+      if (kept && m != NULL) header(m)[0]++;
+      int64_t *made = (int64_t *)ds_map_list(m, t, all ? 0 : 2);
       for (int64_t n = 0; n < l->n; n++) {
-        CHECK(number(&pairs[2 * n], text_keys) == l->keys[n]);
-        CHECK(number(&pairs[2 * n + 1], text_values) == l->values[n]);
-        if (text_keys) drop_text(&pairs[2 * n]);
-        if (text_values) drop_text(&pairs[2 * n + 1]);
+        int64_t *value = all ? &made[2 * n + 1] : &made[n];
+        if (all) {
+          CHECK(number(&made[2 * n], text_keys) == l->keys[n]);
+          if (text_keys) drop_text(&made[2 * n]);
+        }
+        CHECK(number(value, text_values) == l->values[n]);
+        if (text_values) drop_text(value);
       }
-      if (pairs != NULL) freed(header((char *)pairs));
+      if (made != NULL) freed(header((char *)made));
+      if (!kept) {
+        maps[v] = m = NULL;
+        l->n = 0;
+      }
     }
     if (below(20) == 0) {
       const List *other = &lists[below(VERSIONS)];

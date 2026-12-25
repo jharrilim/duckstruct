@@ -772,6 +772,12 @@ fn check_kinds(
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*cond, "a boolean", |k| k == Kind::Bool);
     }
+    Op::ArrayLone(a) => expect(*a, "an array", |k| matches!(k, Kind::Array(_))),
+    Op::ArrayTake { xs, i, lone, .. } => {
+      expect(*xs, "an array", |k| matches!(k, Kind::Array(_)));
+      expect(*i, "an int index", |k| k == Kind::Int);
+      expect(*lone, "a boolean", |k| k == Kind::Bool);
+    }
     Op::ArrayReserve(n) => expect(*n, "an int", |k| k == Kind::Int),
     _ => {}
   }
