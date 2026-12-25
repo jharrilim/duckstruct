@@ -38,6 +38,9 @@ writes the digits.
 | The same as `f32`s | 1,175 ns | 55 ns |
 | Whole numbers | 26 ns | 18 ns |
 
+A search in the vector database's server, which writes 10 scores, takes 57 µs of the processor's time where it took 71, and 38 in Rust
+(300 vectors, one connection).
+
 By itself, without the string, it takes about 70% as long as Rust's `Display`.
 
 ## How it's checked
