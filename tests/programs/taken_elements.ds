@@ -1,0 +1,170 @@
+// Loops that change what they go through: in place when nothing else has it, and otherwise in a copy.
+use time::{ sleep }
+
+struct Input { n: i32, one: i32 }
+let input = Input::decode("{\"n\": 6, \"one\": 1}")?
+let n = input.n
+let one = input.one
+
+struct Row { cells: [i32], name: string, next: Option<Row> }
+enum Shape {
+  Big { a: [i32], b: string, c: i32, d: i32, e: i32, g: i32 },
+  None,
+  Small { s: string },
+}
+
+f grid(): [[i32]] = for r in 0..n { for i in 0..3 { i + r } }
+f row(r: i32): Row = Row {
+  cells: [r, r + 1],
+  name: "r${r}",
+  next: if r > 2 { Option::Some { value: row(r - 1) } } else { Option::None },
+}
+f rows(): [Row] = for r in 0..n { row(r) }
+f shapes(): [Shape] = for r in 0..n {
+  if r % 3 == 0 {
+    Shape::Big { a: [r], b: "b${r}", c: r, d: 1, e: 2, g: 3 }
+  } else if r % 3 == 1 {
+    Shape::None
+  } else {
+    Shape::Small { s: "s${r}" }
+  }
+}
+f more(xs: [[i32]]): [[i32]] = for x in xs { x.push(9) }
+
+f plain() {
+  print(more(grid()))
+  print(for x in grid() where x[0] % 2 == one { x.set(0, 7) })
+  print(for x in grid() { x.length() })
+  print(for x in grid() { if x[0] < 2 { x.push(1) } else { [] } })
+  print(for x in grid() { if x[0] == 3 { break }; x.push(1) })
+  print(for x in grid() |0| |acc| acc + x.push(one).length())
+  print(for x in grid() || |all| all + x.set(0, 5))
+  print(for [a, ...rest] in grid() { rest.push(a) })
+}
+
+// Each is used again, before the loop is done or after it.
+f shared() {
+  let xs = grid()
+  let ys = for x in xs { x.push(1) }
+  print((xs, ys))
+  let zs = grid()
+  print(for z in zs { z.push(zs[1][0]) })
+  print(for z in zs { z.push(1).length() + zs.length() })
+  let two = grid()
+  let kept = [two, two]
+  print(for x in two { x.push(4) })
+  print(kept[1])
+  let same = grid()[1]
+  let many = [same, same, same]
+  print(for x in many { x.push(5) })
+  print(for x in [same, same] { (x, x.push(6), x) })
+  let mine = grid()
+  let first = f() = mine[0]
+  print(for x in mine { x.push(first()[1]) })
+  print(for _ in 0..2 { for x in mine { x.push(8).length() } })
+  print(mine[0])
+  let again = grid()
+  print(for i in 0..3 { for x in again { x.push(i) } })
+  let thrice = grid()
+  print(for i in 0..3 { for x in thrice { x.push(i) } })
+  print(while { true } |{ at: 0, all: [again] }| |s| {
+    if s.at == 2 { break }
+    { at: s.at + 1, all: s.all.push(for x in again { x.push(s.at) }) }
+  })
+}
+
+f twice() = for x in grid() {
+  let y = x.push(1)
+  let z = x.push(2)
+  (y, z, x.length())
+}
+
+f nested() {
+  print(for m in [grid(), grid().slice(0, 1)] { for x in m { for y in 0..2 |x| |x| x.push(y) } })
+  let left = while { true } |{ xs: grid(), at: 0 }| |s| {
+    if s.at == 3 { break }
+    { xs: more(s.xs), at: s.at + 1 }
+  }
+  print(left.xs)
+}
+
+f structs() {
+  print(for r in rows() { Row { ...r, cells: r.cells.push(1) } })
+  print(for { cells, name } in rows() {
+    Row { name: name + "!", cells: cells.set(0, 0), next: Option::None }
+  })
+  print(for r in rows() { r.name + "?" })
+  print(for r in rows() { r.next })
+  let rs = rows()
+  print(for r in rs { r.cells.push(3) })
+  print(rs[1])
+  print(for s in shapes() {
+    match s {
+      Shape::Big { a, b } => Shape::Big { ...s, a: a.push(1), b: b + "." },
+      Shape::Small { s: text } => Shape::Small { s: text + "," },
+      _ => s,
+    }
+  })
+  print(for s in shapes() where s is Shape::Small { s })
+}
+
+f maps() {
+  let made = f() = for r in 0..n |[:]| |m| m.set("k${r}", [r, one])
+  print(for { key, value } in made() |[:]| |m| m.set(key + "'", value.push(0)))
+  print(for v in made().values() { v.push(5) })
+  print(for k in made().keys() { k + "!" })
+  print(made().remove("k1").entries())
+  let m = made()
+  print(for e in m { e.value.set(0, 9) })
+  print((m, m.values(), m.entries().length()))
+  let none = made().remove("k0")
+  print(for k in none.keys() |none| |m| m.remove(k))
+  print((for k in none.keys() |none| |m| m.remove(k)).values())
+}
+
+// A large one, read by a function of its own while the loop has it, and after it's changed.
+struct Large { a: [i32], b: string, c: string, d: string, e: string, g: i32 }
+f sum(l: Large, from: i32): i32 = if from == l.a.length() {
+  l.g + l.b.length()
+} else {
+  l.a[from] + sum(l, from + 1)
+}
+f large() {
+  let made = f() = for x in grid() {
+    Large { a: x, b: "b${x[0]}", c: "c", d: "d", e: "e", g: x[1] }
+  }
+  print(for l in made() {
+    let before = sum(l, 0)
+    let next = Large { ...l, a: l.a.push(before) }
+    (before, sum(next, 0), sum(l, 0), next.b)
+  })
+  print(for l in made() { (sum(l, 0), l.a.push(1), l.c) })
+}
+
+f waits(): Task<[[i32]]> = for x in grid() {
+  sleep(0).await
+  let y = x.push(1)
+  sleep(0).await
+  y.set(0, one)
+}
+
+f small(x: [i32]): Result<[i32], string> = if x[0] == 4 {
+  Result::Err { error: "four, of ${x.length()}" }
+} else {
+  Result::Ok { value: x.push(2) }
+}
+f early(xs: [[i32]]): Result<[[i32]], string> = for x in xs { small(x)? }
+
+plain()
+shared()
+print(twice())
+nested()
+structs()
+maps()
+large()
+print(waits().await)
+print(early(grid()))
+print(early(grid().slice(0, 2)))
+let top = grid()
+print(for x in top { x.push(1) })
+print(top)

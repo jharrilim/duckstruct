@@ -128,8 +128,9 @@ impl<'ctx> Rc<'_, 'ctx> {
         };
         let what = i64_t.const_int(what, false);
         let args = [map.into(), types.into(), what.into()];
-        let data = self.map_call(b, "ds_map_list", ptr_t.into(), &args)?;
+        // (First, as the map may be gone after.)
         let len = self.map_call(b, "ds_map_length", i64_t.into(), &[map.into()])?;
+        let data = self.map_call(b, "ds_map_list", ptr_t.into(), &args)?;
         let array = super::array::array_type(self.context).get_undef();
         let array = e(b.build_insert_value(array, data, 0, "array"))?;
         let array = e(b.build_insert_value(array, len, 1, "array"))?;

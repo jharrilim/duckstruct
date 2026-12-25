@@ -1223,6 +1223,63 @@ show(1, \"s\" + \"\")",
   }
 }
 
+/// Loops that change the elements of what they go through: in place where nothing else has them, and in a
+/// copy otherwise.
+#[test]
+fn llvm_loops_take_only_what_nothing_else_reads() {
+  let made = "f made(n: i32): [[i32]] = for i in 0..n { for j in 0..2 { i + j } }
+f more(xs: [[i32]]): [[i32]] = for x in xs { x.push(9) }
+struct Row { cells: [i32], name: string }
+f rows(n: i32): [Row] = for x in made(n) { Row { cells: x, name: \"r${n}\" } }
+f count(xs: [[i32]]): i32 = for x in xs |0| |acc| acc * 10 + x.length() as i32
+";
+  let programs = [
+    ("print(count(more(more(made(n)))))", "444\n"),
+    // Left in the middle, so the array's dropped with some of them in it.
+    (
+      "print(count(for x in made(n) { if x[0] == 1 { break }; x.push(1) }))",
+      "3\n",
+    ),
+    ("print(count(for x in made(n) where x[0] > 0 { x }))", "22\n"),
+    // Used after, in the loop, and by the same loop again.
+    (
+      "let xs = made(n); print(count(more(xs))); print(count(xs)); print(count(more(xs)))",
+      "333\n222\n333\n",
+    ),
+    (
+      "let xs = made(n); print(count(for x in xs { x.push(xs[1][1]) }))",
+      "333\n",
+    ),
+    (
+      "let xs = made(n); for i in 0..2 { print(count(for x in xs { x.push(i) })) }",
+      "333\n333\n",
+    ),
+    // The same one several times in an array.
+    (
+      "let x = made(n)[1]; print(count(more([x, x]))); print(x.length())",
+      "33\n2\n",
+    ),
+    // One field changed, and another let go of.
+    (
+      "for r in (for r in rows(n) { Row { ...r, cells: r.cells.push(1) } }) { print(r.name + \"!\") }
+print(count(for r in rows(n) { r.cells.push(1) }))",
+      "r3!\nr3!\nr3!\n333\n",
+    ),
+    // A map's, moved to an array and not.
+    (
+      "let m = for x in made(n) |[:]| |m| m.set(\"k${x[0]}\", x)
+print(count(for { value } in m { value.push(1) })); print(count(m.values()))
+let last = m.set(\"z\", [])
+print(count(for x in last.values() { x.push(1) }))",
+      "333\n222\n3331\n",
+    ),
+  ];
+  for (body, expected) in programs {
+    let source = format!("{made}f show(n: i32) {{\n{body}\n}}\nshow(3)");
+    assert_eq!(run_program(&source), expected, "output of:\n{source}");
+  }
+}
+
 /// Calling a variable that holds a computed function value calls that value, built where
 /// its captures exist, rather than the function the type checker found by following the
 /// variable's definition.

@@ -39,17 +39,17 @@ fn ask_once_in(func: &mut Function) {
 }
 
 /// A loop: a block that's come back to from others, and what's between.
-struct Loop {
-  head: usize,
+pub(super) struct Loop {
+  pub(super) head: usize,
   /// The one way in: a block that jumps to `head`.
-  before: usize,
+  pub(super) before: usize,
   /// Those that go back to `head`.
-  last: Vec<usize>,
-  blocks: HashSet<usize>,
+  pub(super) last: Vec<usize>,
+  pub(super) blocks: HashSet<usize>,
 }
 
 /// The loops of `func` with one way in, the outer ones first.
-fn loops(func: &Function) -> Vec<Loop> {
+pub(super) fn loops(func: &Function) -> Vec<Loop> {
   let order = func.reverse_postorder();
   let above = func.immediate_dominators(&order);
   let before = ways_to(func, &order);

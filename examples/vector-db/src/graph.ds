@@ -52,8 +52,7 @@ pub f added(graph: Graph, vectors: [[f32]]): Graph {
     nearest(graph.layers[layer], vectors, vector, start, CANDIDATES)
   }
   // It has a place on every layer, if only for its links to be empty.
-  let layers = for layer in 0..highest + 1 |graph.layers| |layers|
-    layers.update(layer, f(links) = links.push([]))
+  let layers = for links in graph.layers { links.push([]) }
   if highest >= 0 && vectors[near[0][0].place] == vector {
     let first = near[0][0].place
     let same = graph.same.push(graph.same[first]).set(first, place)

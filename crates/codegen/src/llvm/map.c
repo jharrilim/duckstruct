@@ -414,12 +414,14 @@ char *ds_map_emptied(char *m, const Types *t, const void *key) {
 }
 
 // A new array's buffer of `m`'s pairs (`what` 0), keys (1) or values (2), in order: null
-// when there are none.
+// when there are none. Takes `m`, but not for its keys: if nothing else holds it, what it has moves to
+// the array, and is held no more than it was.
 char *ds_map_list(char *m, const Types *t, int64_t what) {
+  if (m == NULL) return NULL;
   int64_t n = live(m);
-  if (n == 0) return NULL;
+  int moves = what != 1 && n > 0 && unique(m);
   int64_t size = what == 0 ? t->pair_size : what == 1 ? t->key_size : t->value_size;
-  char *out = t->alloc(n * size, n, n);
+  char *out = n == 0 ? NULL : t->alloc(n * size, n, n);
   char *at = out;
   uint8_t *tags = tags_of(m, t);
   Added *order = order_of(m, t);
@@ -429,9 +431,19 @@ char *ds_map_list(char *m, const Types *t, int64_t what) {
     int64_t b = order[i].bucket;
     if (tags[b] == REMOVED) continue;
     memcpy(at, what == 2 ? value_at(m, t, b) : key_at(m, t, b), (size_t)size);
+    at += size;
+    if (moves) {
+      if (what == 2 && t->drop_key != NULL) t->drop_key(key_at(m, t, b));
+      continue;
+    }
     if (what != 2 && t->dup_key != NULL) t->dup_key(key_at(m, t, b));
     if (what != 1 && t->dup_value != NULL) t->dup_value(value_at(m, t, b));
-    at += size;
+  }
+  if (moves) {
+    t->free(header(m));
+  } else if (what != 1 && given_up(m)) {
+    ds_map_clear(m, t);
+    t->free(header(m));
   }
   return out;
 }

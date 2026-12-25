@@ -129,6 +129,19 @@ let squares = for i in 0..1000 |[]| |acc| acc.push(i * i)
 The accumulator moves into each `push`, and nothing else holds it, so every `push` writes
 in place.
 
+A loop does the same for what it goes through. An array holds its elements, so changing one would copy it.
+But when nothing else holds the array, and the loop is the last to read it, each element is taken out as
+the loop comes to it:
+
+```duckstruct
+f with_end(rows: [[i32]]): [[i32]] = for row in rows { row.push(0) }
+
+print(with_end([[1, 2], [3]]))   // [[1, 2, 0], [3, 0]]
+```
+
+Every `push` here writes in place. Going through a map does too, by its entries or its `values()`. If the
+array is used again after the loop, or it's a `let` at the top level, which is kept for the whole run, each `row` is copied.
+
 ## Small blocks
 
 Blocks of up to 1024 bytes come from the program's own pool rather than from `malloc`.

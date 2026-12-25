@@ -24,6 +24,7 @@ mod recursion;
 mod room;
 mod sizes;
 mod split;
+mod taken;
 mod totals;
 mod unique;
 mod verify;
@@ -952,7 +953,8 @@ pub(crate) enum MapOp {
   Emptied,
   /// `Emptied`, given where `Find` said the key is rather than the key.
   EmptiedAt,
-  /// Arrays of its keys, values, and `{ key, value }`s.
+  /// Arrays of its keys, values, and `{ key, value }`s. The last two take the map: when nothing else
+  /// holds it, what's in it moves to the array.
   Keys,
   Values,
   Entries,
@@ -1402,6 +1404,16 @@ pub(crate) enum Op {
   /// The same array, held by nothing else (a copy, if something does), if the boolean is this
   /// one. Otherwise it's as it was.
   ArrayOwnIf(Var, Var, bool),
+  /// Whether nothing else holds an array.
+  ArrayLone(Var),
+  /// Makes `x`, just read from `xs` at `i`, the function's own: taken out of the array, which is left
+  /// with a zero value there, if it's `lone`, and otherwise `dup`ed (see `taken`).
+  ArrayTake {
+    xs: Var,
+    i: Var,
+    x: Var,
+    lone: Var,
+  },
   /// A new array of this many elements, none of them written yet: an `ArrayInit` follows
   /// for each, in order, before anything reads it.
   ArrayReserve(Var),
@@ -1582,6 +1594,10 @@ macro_rules! operands_of {
       Op::Within { ms, task } => vec![$var!(ms), $var!(task)],
       Op::RaceAdd { race, task, index } => vec![$var!(race), $var!(task), $var!(index)],
       Op::ArrayOwnIf(xs, cond, _) => vec![$var!(xs), $var!(cond)],
+      Op::ArrayLone(xs) => vec![$var!(xs)],
+      Op::ArrayTake { xs, i, x, lone } => {
+        vec![$var!(xs), $var!(i), $var!(x), $var!(lone)]
+      }
       Op::ArraySet(xs, i, v) | Op::ArrayPut(xs, i, v) | Op::ArrayInit(xs, i, v) => {
         vec![$var!(xs), $var!(i), $var!(v)]
       }

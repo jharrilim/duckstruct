@@ -2237,3 +2237,60 @@ fn counts_go_to_the_side_that_needs_them() {
     assert_eq!(found, (dups, drops), "{}\n{}", function, go);
   }
 }
+
+#[test]
+fn a_loop_takes_the_elements_of_an_array_thats_its_own() {
+  let takes = |body: &str| {
+    let mir = mir_rc_for(&format!(
+      "f made(n: i32): [[i32]] = for i in 0..n {{ for j in 0..3 {{ i + j }} }}
+f sum(xs: [i32]): i32 = for x in xs |0| |acc| acc + x
+struct Row {{ cells: [i32], name: string }}
+f rows(n: i32): [Row] = for x in made(n) {{ Row {{ cells: x, name: \"${{n}}\" }} }}
+f g(n: i32, given: [[i32]]) {{ {body} }}"
+    ));
+    let from = mir.find("fn f_g__").expect("a version of `g`");
+    let of_g = &mir[from..from + mir[from..].find("\n}").expect("its end")];
+    of_g
+      .lines()
+      .filter(|l| l.trim().starts_with("take "))
+      .count()
+  };
+  for (body, times) in [
+    ("print(for x in made(n) { x.push(n) })", 1),
+    ("print(for x in given { x.push(n) })", 1),
+    ("print(for x in made(n) where x[0] > 1 { x })", 1),
+    (
+      "print(for r in rows(n) { Row { ...r, cells: r.cells.push(n) } })",
+      1,
+    ),
+    (
+      "let xs = made(n); let ys = for x in xs { x.push(n) }; print(ys); print(xs.length())",
+      1,
+    ),
+    (
+      "print(for m in [made(n), given] { for x in m { x.push(n) } })",
+      2,
+    ),
+    // It's only read, so there's nothing to save.
+    ("print(for x in made(n) { sum(x) })", 0),
+    // The array's still used: after the loop, in it, by a function, or by another loop.
+    (
+      "let xs = made(n); let ys = for x in xs { x.push(n) }; print(ys); print(xs)",
+      0,
+    ),
+    (
+      "let xs = made(n); print(for x in xs { x.push(xs[0][1]) })",
+      0,
+    ),
+    (
+      "let xs = made(n); print(for x in xs { (x.push(n), xs) })",
+      0,
+    ),
+    (
+      "let xs = made(n); print(for i in 0..n { for x in xs { x.push(i) } })",
+      0,
+    ),
+  ] {
+    assert_eq!(takes(body), times, "{body}");
+  }
+}

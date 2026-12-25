@@ -241,6 +241,8 @@ impl Effects {
       | Op::ArraySet(..)
       | Op::ArrayPut(..)
       | Op::ArrayOwnIf(..)
+      | Op::ArrayLone(_)
+      | Op::ArrayTake { .. }
       | Op::ArrayReserve(_)
       // (Into an array that nothing has read yet.)
       | Op::ArrayInit(..)
