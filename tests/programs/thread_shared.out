@@ -1,0 +1,16 @@
+true 0
+2000 800 1
+8 9 new
+10000
+a
+ab
+true
+c
+2
+[1, 2, 3]
+2
+8 name 3 0
+name 0, name 7
+Result::Ok { value: Note { id: 7, tags: ["x", "y"] } }
+true
+a0

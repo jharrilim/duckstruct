@@ -140,9 +140,9 @@ impl Lowerer<'_, '_> {
 }
 
 /// What a thread's function can't use, and why: what it can reach (its own code, and every
-/// function it calls) is checked once the program is lowered. The top level's values may be set
-/// while it runs, so it can't read them; and the scheduler and the runtimes waiting for the system
-/// are the main thread's.
+/// function it calls) is checked once the program is lowered. A method of an `impl` in a block
+/// is made when the block runs, which may be while the thread does; and the scheduler and the runtimes
+/// waiting for the system are the main thread's.
 pub(super) fn check_threads(
   generator: &crate::llvm::LlvmGenerator<'_>,
   functions: &[super::super::Function],
@@ -196,16 +196,28 @@ pub(super) fn check_threads(
               Op::StoreGlobal(_, v) | Op::ReplaceGlobal(_, v) => Some(f.kind(*v)),
               _ => None,
             };
-            if kind.is_some_and(|k| generator.is_counted(k)) {
+            // A method of an `impl` in a block (`make_method`): it's set whenever the block runs, and can
+            // be called before that.
+            if !matches!(inst.op, Op::LoadGlobal(_)) || global.contains('$') {
               return Err(format!(
-                "LLVM backend: a thread's function can't use `{}`{}, a value of the program's \
-                 top level, which the tasks share. Start the thread in a function that's given \
-                 it, so the thread's function captures it: \
-                 `f work({}) = thread(f(stop) = ...)`",
-                global, place, global
+                "LLVM backend: a thread's function can't use the method `{}`{}, which is made \
+                 each time the block its `impl` is in runs. Move the `impl` out of the block",
+                global.split('$').next().unwrap_or_default(),
+                place
               ));
             }
-            None
+            // The others are set once, and there before the thread is: a function can only be called once
+            // all it names is, and can't name what's set further down. (A name that's defined again
+            // is another.)
+            let what = kind.and_then(|k| crate::llvm::threads::unshareable(generator, k));
+            if let Some(what) = what {
+              return Err(format!(
+                "LLVM backend: a thread's function can't use `{}`{}, which has {}, and that's \
+                 only for the tasks",
+                global, place, what
+              ));
+            }
+            continue;
           }
           Op::Net(..) | Op::ReadFileAsync(_) | Op::WriteFileAsync(..) => {
             Some("sockets, other programs or stdin, which it would wait for")

@@ -240,7 +240,7 @@ impl TyCheck {
     let mut bindings: FxIndexMap<String, Ty> = FxIndexMap::default();
     for (field, value) in fields {
       if let Some((_, declared_ty)) = declared.iter().find(|(n, _)| n == field) {
-        self.want_type(value, declared_ty);
+        self.want_type(value, declared_ty, module_map);
       }
       let typed = self.infer_value(scope, value, module_map);
       if let Some((_, declared_ty)) = declared.iter().find(|(n, _)| n == field) {

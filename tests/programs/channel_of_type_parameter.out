@@ -1,0 +1,22 @@
+Option::Some { value: [] }
+Option::Some { value: ["a"] }
+Option::Some { value: [:] }
+Option::Some { value: ["x": 1] }
+Option::Some { value: Option::None }
+Option::Some { value: Option::Some { value: 5 } }
+Option::Some { value: 1 }
+Option::Some { value: 200 }
+Option::Some { value: State::Idle }
+Option::Some { value: State::Busy { with: "eggs" } }
+Option::Some { value: [] }
+Option::Some { value: ["b"] }
+Option::Some { value: State::Idle }
+Option::Some { value: State::Busy { with: "ducks" } }
+Option::Some { value: [] }
+Option::Some { value: ["c"] }
+Option::Some { value: State::Busy { with: "x" } }
+Option::Some { value: State::Idle }
+Option::Some { value: [] }
+Option::Some { value: [1] }
+Option::Some { value: [] }
+Option::Some { value: ["d"] }

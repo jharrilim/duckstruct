@@ -1,6 +1,6 @@
 
 use net::{ listen, listen_tls, Listener, Connection, __limit_reads, __limit_writes, __frame_body, __pipe, __read_line_within, __read_up_to, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
-use json::{ stringify, Json }
+use json::{ encode, stringify, Json }
 use time::{ within, now, monotonic, sleep }
 use task::{ race }
 use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
@@ -381,9 +381,9 @@ pub f text(status: number, body: string): Response =
 pub f html(status: number, body: string): Response =
   send(status, body.to_bytes(), "text/html; charset=utf-8")
 
-// `value` written with `json::stringify`.
-pub f json(status: number, value: Json): Response =
-  send(status, stringify(value).to_bytes(), "application/json")
+// `value`, a `Json` or any other, written with `json::encode`.
+pub f json(status: number, value): Response =
+  send(status, encode(value).to_bytes(), "application/json")
 
 // `res`, gzipped if `req` accepts gzip and it's worth it, for `Server.after`: a body of 1 KiB
 // or more, of a type that compresses (text, JSON, JavaScript, XML, SVG, WebAssembly), not

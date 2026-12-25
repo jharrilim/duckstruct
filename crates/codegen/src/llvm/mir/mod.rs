@@ -987,6 +987,13 @@ pub(crate) enum ChannelOp {
   /// The channel as one of another kind: one made without saying what it carries
   /// (`channel()`'s), where it's said. The same pointer; it takes the operand.
   As,
+  /// For `Shared`, whose value is one in a channel: before it's read, or changed (`true`), waits until
+  /// nothing changes it, or uses it at all. A boolean, false if this thread is using a `Shared` already.
+  Enter(bool),
+  /// After it's been read, or changed: a boolean, always true.
+  Leave(bool),
+  /// The value at the front, which stays. There must be one, and nothing taking it.
+  Peek,
 }
 
 impl ChannelOp {
@@ -1002,6 +1009,11 @@ impl ChannelOp {
       ChannelOp::Wait => "wait",
       ChannelOp::Block => "block",
       ChannelOp::As => "as",
+      ChannelOp::Enter(false) => "enter_reading",
+      ChannelOp::Enter(true) => "enter_changing",
+      ChannelOp::Leave(false) => "leave_reading",
+      ChannelOp::Leave(true) => "leave_changing",
+      ChannelOp::Peek => "peek",
     }
   }
 }

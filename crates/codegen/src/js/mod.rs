@@ -1913,6 +1913,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::Number { ty, val: Some(val) } => js_number(*ty, *val),
       // A number whose value isn't known can't be a literal; only folding produces these.
       TypedExpr::Number { val: None, .. } => "NaN".to_string(),
+      // A value that's taken for any of its type.
+      TypedExpr::Cast { expr, ty } if !matches!(ty, Ty::Number(..)) => self.generate_expr(expr),
       TypedExpr::Cast { expr, ty } => {
         let from = match self.tycheck.ty_db.expr(expr).ty() {
           Ty::Number(t, v) if t != NumTy::Any => Some(runtime_num(t, v)),

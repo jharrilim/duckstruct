@@ -793,7 +793,13 @@ fn check_kinds(
     | Op::IntWithin(..)
     | Op::Equal(..)
     | Op::Channel(
-      ChannelOp::Send | ChannelOp::Claim | ChannelOp::Closed | ChannelOp::Close | ChannelOp::Block,
+      ChannelOp::Send
+      | ChannelOp::Claim
+      | ChannelOp::Closed
+      | ChannelOp::Close
+      | ChannelOp::Block
+      | ChannelOp::Enter(_)
+      | ChannelOp::Leave(_),
       _,
     )
     | Op::Thread(ThreadOp::Stopping | ThreadOp::Sleep, _)

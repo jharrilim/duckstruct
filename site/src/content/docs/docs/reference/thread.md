@@ -20,8 +20,8 @@ use thread::{ thread, Stop }
 every other for that second. `thread` runs a function on one of a pool of threads instead,
 and returns a task for what it returns. What the function captures is shared with it, not copied, so a thread can be given
 something large for next to nothing. That's safe because nothing changes a value once it's made. A
-channel is how they send each other more. See [What a thread can use](#what-a-thread-can-use) and
-[Channels](#channels).
+channel is how they send each other more, and a [`Shared`](#shared) holds a value that all of them read
+and any of them replaces. See [What a thread can use](#what-a-thread-can-use) and [Channels](#channels).
 
 ```duckstruct
 use thread::{ thread }
@@ -43,15 +43,42 @@ print(fibs(30, 31).await)   // [832040, 1346269]
 
 | Name | Description |
 | --- | --- |
+| [`shared`](#shared) | Returns a [`Shared`](#shared-1) holding `value`. |
 | [`thread`](#thread) | Runs `work` on a thread, and returns a task for what it returns. |
 
 ### Types
 
 | Name | Description |
 | --- | --- |
+| [`Shared`](#shared-1) | One value that threads and tasks read together and change in turn. |
 | [`Stop`](#stop) | What a function running on a thread asks whether it should stop. |
 
 ## Functions
+
+### `shared`
+
+```duckstruct nocheck
+f shared<T>(value: T): Shared<T>
+```
+
+Returns a [`Shared`](#shared-1) holding `value`.
+
+Any other `T` may take its place later, so what that is has to be known. One of an enum's variants says enough, as
+any of them may follow. An empty array or map doesn't: say what it's for where it's kept.
+
+```duckstruct
+use thread::{ shared, Shared }
+
+enum State { Idle, Busy { with: string } }
+
+let state = shared(State::Idle)
+state.set(State::Busy { with: "eggs" })
+print(state.get())   // State::Busy { with: "eggs" }
+
+let names: Shared<[string]> = shared([])
+names.set(["Dot"])
+print(names.get())   // ["Dot"]
+```
 
 ### `thread`
 
@@ -83,6 +110,84 @@ print(digest("hello".to_bytes()).await.length())   // 32
 ```
 
 ## Types
+
+### `Shared`
+
+```duckstruct nocheck
+pub opaque struct Shared<T>
+```
+
+One value that threads and tasks read together and change in turn. [`shared`](#shared) makes one. A copy of a
+`Shared` is the same one, so a thread's function captures it, or it's a value of the program's top level.
+
+The values themselves never change under anyone: a change puts another value in its place, and whoever has the one
+before keeps it as it was.
+
+```duckstruct
+use thread::{ thread, shared, Shared }
+
+struct Tally { words: Map<string, i32>, total: i32 }
+
+let tally: Shared<Tally> = shared(Tally { words: [:], total: 0 })
+
+f count(word: string) = tally.change(f(t) = {
+  let seen = match t.words.get(word) { Option::Some { value } => value + 1, Option::None => 1i32 }
+  (Tally { words: t.words.set(word, seen), total: t.total + 1 }, seen)
+})
+
+f counting() = {
+  let some = thread(f(stop) = { count("duck"); count("egg") })
+  let more = thread(f(stop) = { count("duck"); count("pond") })
+  some.await
+  more.await
+  tally.read(f(t) = (t.total, t.words["duck"]))
+}
+
+print(counting().await)   // (4, 2)
+```
+
+#### `Shared.change`
+
+```duckstruct nocheck
+f change<R>(self, by: f(T): (T, R)): R
+```
+
+Replaces the value with the first of what `by` gives for it, and returns the second. Nothing else reads or changes it
+meanwhile, so no change is lost: with `get` and then `set`, another could come between the two.
+
+It's changed in place, if nobody was given it to keep: adding to a map of a million entries costs what
+adding one does. While someone has it, from `get` or `read`, the change copies what it changes. Spell out each field
+of a struct, as above, for that: a second name for the value is a second holder.
+
+- **`by` can't wait**, as every other thread that wants the value would wait too. That's an error when compiling.
+- **`by` can't use a `Shared`**, this or another: two threads could each wait for the other for ever. That
+  stops the program.
+
+#### `Shared.get`
+
+```duckstruct nocheck
+f get(self): T
+```
+
+Returns the value as it is now. It stays as it is for whoever has it, whatever's changed afterwards, so it's what to use
+over a long time, or across an `await`.
+
+#### `Shared.read`
+
+```duckstruct nocheck
+f read<R>(self, by: f(T): R): R
+```
+
+Returns what `by` gives for the value. Any number of threads can be reading at once. A change waits until they're done, and
+then happens in place, where after a `get` it'd make a copy. `by` can't wait or use a `Shared`, as in [`change`](#sharedchange).
+
+#### `Shared.set`
+
+```duckstruct nocheck
+f set(self, value: T): boolean
+```
+
+Replaces the value with `value`, whatever it was. It always returns `true`.
 
 ### `Stop`
 
@@ -128,21 +233,16 @@ Any value can be shared with a thread, except a task. But what waits, and what t
 the tasks. The compiler refuses a function on a thread, or any function it calls, that would reach
 these:
 
-- **A value of the program's top level**, other than a number, a boolean or a function: start
-  the thread in a function that's given it, so the thread's function captures it.
-  ```duckstruct nocheck
-  let words = read_words()
-  f count(words: [string]) = thread(f(stop) = words.length())
-  print(count(words).await)
-  ```
 - **Waiting for anything but a channel, a file or `sleep`**: a task, a socket, another
   program, stdin. Await it before starting the thread, and give the thread what was waited
   for.
 - **What's the tasks'**: a task, `within` and `race`, sockets, other programs, and a
   database. A thread can't be given or return a task either.
 - **Another thread**: start it from the tasks.
+- **A method of an `impl` inside a block** that uses the block's names. Move the `impl` out of the block.
 
-Computing, printing, hashing, and drawing random numbers are all fine on a thread. So are
+Computing, printing, hashing, and drawing random numbers are all fine on a thread. So are the
+program's top-level values, which are there before the thread is, a [`Shared`](#shared-1), and
 channels: see [Channels](#channels).
 
 **`time::sleep` blocks the thread** for as long as it's asked, unless the thread's task is
@@ -258,4 +358,5 @@ have each ask [`Stop.requested`](#stoprequested) or close its channel.
 ## See also
 
 - [Tasks](../../async/), and [`task`](../task/) for groups and cancelling.
-- [Design notes](https://github.com/jharrilim/duckstruct/blob/main/docs/design/threads.md).
+- [Design notes](https://github.com/jharrilim/duckstruct/blob/main/docs/design/threads.md), and those on
+  [`Shared`](https://github.com/jharrilim/duckstruct/blob/main/docs/design/http-threads.md).

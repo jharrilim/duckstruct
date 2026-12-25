@@ -207,6 +207,14 @@ pub(super) fn debug_kind(g: &LlvmGenerator<'_>, k: Kind, depth: usize) -> String
   }
   match k {
     Kind::Task(id) => format!("{}<{}>", k, debug_kind(g, g.task_result(id), depth + 1)),
+    Kind::Array(id) => match g.array_elem(id) {
+      Some(element) => format!("{}<{}>", k, debug_kind(g, element, depth + 1)),
+      None => k.to_string(),
+    },
+    Kind::Channel(_) => match g.channel_carries(k) {
+      Some(carried) => format!("{}<{}>", k, debug_kind(g, carried, depth + 1)),
+      None => k.to_string(),
+    },
     Kind::Union(_) => format!(
       "{}[{}]",
       k,
@@ -804,6 +812,10 @@ impl Lowerer<'_, '_> {
       && arg_kinds.iter().any(|k| self.holds_num(*k))
       && holds_any_number(ret_ty)
     {
+      &Ty::Generic
+    } else if carries_unknown(ret_ty) {
+      // One with a channel of its own type parameter's (`f boxed<T>(v: T): Box<T> = make(v)`,
+      // where the checker only knows `make`'s `T` to be `boxed`'s).
       &Ty::Generic
     } else {
       ret_ty
@@ -2514,7 +2526,13 @@ impl Lowerer<'_, '_> {
         let v = self.expr(b, expr, scope)?;
         let to = match ty {
           Ty::Number(t, v) => Kind::number(tycheck::typed_hir::settle(*t, *v)),
-          _ => return Err("LLVM backend: `as` to something that isn't a number".to_string()),
+          // A value that's taken for any of its type.
+          _ => {
+            return match self.generator.kind_from_ty(ty) {
+              Some(kind) => self.coerce(b, v, kind),
+              None => Ok(v),
+            }
+          }
         };
         self.convert_number(b, v, to)
       }
@@ -9064,6 +9082,15 @@ fn math_intrinsic(name: &str) -> Option<(&'static str, usize)> {
 
 /// A struct field's name and the kind its declared type gives, if the backend can tell.
 type FieldKind = (String, Option<Kind>);
+
+/// Whether `ty` has a channel in it that doesn't say what it carries.
+fn carries_unknown(ty: &Ty) -> bool {
+  match ty {
+    Ty::Channel(carried) => carried.has_unknown() || TyCheck::mentions_param(carried),
+    Ty::Instance(_, args, _) => args.iter().any(|t| matches!(t, Ty::Generic)),
+    _ => false,
+  }
+}
 
 /// Whether `t` holds `number` (any number type) anywhere.
 fn holds_any_number(t: &Ty) -> bool {

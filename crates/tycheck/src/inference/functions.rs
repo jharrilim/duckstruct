@@ -756,7 +756,7 @@ impl TyCheck {
     false
   }
   /// Whether `ty` mentions a type parameter.
-  pub(super) fn mentions_param(ty: &Ty) -> bool {
+  pub fn mentions_param(ty: &Ty) -> bool {
     match ty {
       Ty::Param(_) => true,
       Ty::Instance(_, args, _) => args.iter().any(Self::mentions_param),

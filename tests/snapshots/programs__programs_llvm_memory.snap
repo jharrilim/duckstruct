@@ -34,7 +34,8 @@ bytes_long_text: live=0 allocations=2491 bytes=133710
 bytes_methods: live=0 allocations=35 bytes=1280
 cancel_converted_task: live=0 allocations=91 bytes=3642
 case_conversion: live=0 allocations=55 bytes=2081
-channel_messages: live=0 allocations=244 bytes=9958
+channel_messages: live=0 allocations=244 bytes=10318
+channel_of_type_parameter: live=0 allocations=319 bytes=14220
 chunks_windows: live=0 allocations=174 bytes=7740
 clock: live=0 allocations=12 bytes=492
 closure_shadowing: live=0 allocations=35 bytes=1708
@@ -121,10 +122,11 @@ http_params: live=0 allocations=599 bytes=29833
 http_redirects: live=0 allocations=11572 bytes=582500
 http_repeated_headers: live=0 allocations=1408 bytes=71937
 http_request_bodies: live=0 allocations=2980 bytes=4945432
-http_responses: live=0 allocations=292 bytes=14620
+http_responses: live=0 allocations=283 bytes=14182
 http_streaming: live=0 allocations=4428 bytes=210574
 http_timeouts: live=0 allocations=2505 bytes=160136146
 if_without_else: live=0 allocations=15 bytes=956
+impl_in_a_function: live=0 allocations=4 bytes=118
 index_rounds: live=0 allocations=67 bytes=13686
 indexing: live=0 allocations=6 bytes=190
 infinity: live=0 allocations=13 bytes=900
@@ -259,6 +261,7 @@ recursive_types_more: live=0 allocations=515 bytes=28631
 recursive_versions_for_three_variants: live=0 allocations=6 bytes=304
 recursive_versions_of_a_list: live=0 allocations=8 bytes=298
 redefined_after_function: live=0 allocations=9 bytes=740
+redefined_by_function: live=0 allocations=0 bytes=0
 regex: live=0 allocations=5531 bytes=518353
 regex_errors: live=0 allocations=807 bytes=4605157
 remainder: live=0 allocations=19 bytes=1381
@@ -302,8 +305,8 @@ structs: live=0 allocations=0 bytes=0
 sums: live=0 allocations=20 bytes=1426
 sync_given_tasks: live=0 allocations=136 bytes=5552
 sync_running_task_native: live=0 allocations=12 bytes=500
-task_cancel: live=0 allocations=109 bytes=4259
-task_group: live=0 allocations=973 bytes=44202
+task_cancel: live=0 allocations=109 bytes=4299
+task_group: live=0 allocations=973 bytes=45802
 task_types: live=0 allocations=54 bytes=3033
 term_keys: live=0 allocations=789 bytes=38788
 thread_basics: live=0 allocations=135 bytes=6206
@@ -330,7 +333,7 @@ tuples_of_literals: live=0 allocations=37 bytes=3360
 two_arrays: live=0 allocations=36 bytes=2871
 type_functions: live=0 allocations=125 bytes=6586
 type_parameters_in_unions: live=0 allocations=51 bytes=2372
-type_params_in_bodies: live=0 allocations=231 bytes=8104
+type_params_in_bodies: live=0 allocations=231 bytes=8304
 typed_traits: live=0 allocations=0 bytes=0
 union_types: live=0 allocations=1 bytes=72
 url: live=0 allocations=972 bytes=37205

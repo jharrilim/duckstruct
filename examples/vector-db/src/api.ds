@@ -28,10 +28,9 @@ f or<T>(given: Option<T>, otherwise: T): T = match given {
 }
 
 // An answer that isn't what was asked for, as JSON.
-f problem(status: number, error: string): Response =
-  json(status, Problem::to_json(Problem { error }))
+f problem(status: number, error: string): Response = json(status, Problem { error })
 
-f stored(id: string, status: number): Response = json(status, Stored::to_json(Stored { id }))
+f stored(id: string, status: number): Response = json(status, Stored { id })
 
 // Every route, for the vectors `db` holds, each of `dimensions` numbers, which `to` saves if
 // there's a file for them.
@@ -41,7 +40,7 @@ pub f api(db: Keeper, dimensions: i32, to: Option<Saver>): Server = Server {}
   .delete("/vectors/:id", f(req: Request) = delete_vector(db, req).await)
   .post("/search", f(req: Request) = search(db, dimensions, req).await)
   .post("/save", f(req: Request) = save(to).await)
-  .get("/stats", f(req: Request) = json(200, Stats::to_json(db.stats().await)))
+  .get("/stats", f(req: Request) = json(200, db.stats().await))
 
 f put_vector(db: Keeper, dimensions: i32, req: Request): Task<Response> =
   match NewVector::decode(req.body.to_text_lossy()) {
@@ -57,7 +56,7 @@ f put_vector(db: Keeper, dimensions: i32, req: Request): Task<Response> =
   }
 
 f get_vector(db: Keeper, req: Request): Task<Response> = match db.get(req.param("id")).await {
-  Option::Some { value } => json(200, Kept::to_json(value)),
+  Option::Some { value } => json(200, value),
   Option::None => not_found(req),
 }
 
@@ -81,7 +80,7 @@ f search(db: Keeper, dimensions: i32, req: Request): Task<Response> =
         Result::Ok { value: query } => {
           let wanted = Wanted { query, k, tags: or(tags, [:]), candidates, exact: or(exact, false) }
           let results = db.search(wanted).await
-          json(200, Results::to_json(Results { results }))
+          json(200, Results { results })
         },
       }
     },
@@ -89,7 +88,7 @@ f search(db: Keeper, dimensions: i32, req: Request): Task<Response> =
 
 f save(to: Option<Saver>): Task<Response> = match to {
   Option::Some { value } => match value.save().await {
-    Result::Ok { value: saved } => json(200, Saved::to_json(saved)),
+    Result::Ok { value: saved } => json(200, saved),
     Result::Err { error } => problem(500, error),
   },
   Option::None => problem(409, "there's no file to save to: start it with `DATA` set to one"),

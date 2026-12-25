@@ -164,7 +164,8 @@ pub enum TypedExpr {
     val: Option<Num>,
   },
   /// `expr as ty`, or a flexible number the checker made the type of what it met
-  /// (`x * 2` with `x` an `f64`): `expr`'s value converted to the number type `ty`.
+  /// (`x * 2` with `x` an `f64`): `expr`'s value converted to the number type `ty`. Or one that's
+  /// taken for any `ty` from here on, where more was known of it (`inference/carried.rs`).
   Cast {
     expr: TypedDatabaseIdx,
     ty: Ty,

@@ -49,6 +49,22 @@ Duckstruct.Lib.Primitive.Channel =
       __claim: function (channel) {
         return channel.items.length > channel.head;
       },
+      // For `Shared`, which only native programs have: with one thread there's nothing to wait for.
+      __read: function () {
+        return true;
+      },
+      __done_reading: function () {
+        return true;
+      },
+      __change: function () {
+        return true;
+      },
+      __done_changing: function () {
+        return true;
+      },
+      __peek: function (channel) {
+        return channel.items[channel.head];
+      },
       __closed: function (channel) {
         return channel.closed;
       },

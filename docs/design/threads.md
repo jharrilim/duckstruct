@@ -56,12 +56,14 @@ function it calls, that:
 - waits for anything else: a task, a socket, another program, stdin;
 - uses a task, `within` or `race`, sockets, other programs, or a database;
 - starts another thread;
-- reads or writes a value of the program's top level other than a number, a boolean or a
-  function: the tasks share it.
+- uses a method of an `impl` in a block, which is made each time the block runs, and can be called before.
+
+At first it couldn't use the program's top level either, other than a number, a boolean or a function. But what's there is
+set once, before any thread that can name it: see [http-threads.md](http-threads.md).
 
 A thread can't be given or return a task either, nor a channel carrying one.
 
-The top level was the hard choice: freezing its values in a program with threads (counts
+The top level was the hard choice then: freezing its values in a program with threads (counts
 never changed, never freed) would let threads read them, but every program would lose
 the memory report's check that it frees everything. Passing the value in as a parameter is
 one line.

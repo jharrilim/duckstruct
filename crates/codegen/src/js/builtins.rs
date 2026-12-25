@@ -146,7 +146,8 @@ pub fn call(
     ),
     (
       Channel,
-      m @ ("length" | "__send" | "__claim" | "__take" | "__closed" | "__close" | "__wait"),
+      m @ ("length" | "__send" | "__claim" | "__take" | "__closed" | "__close" | "__wait"
+      | "__read" | "__done_reading" | "__change" | "__done_changing" | "__peek"),
     ) => (
       format!(
         "Duckstruct.Lib.Primitive.Channel.{}({})",
