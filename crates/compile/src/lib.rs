@@ -309,6 +309,10 @@ pub struct Compiler {
   /// LLVM only: see `with_part_size`.
   #[cfg_attr(not(feature = "llvm"), allow(dead_code))]
   part_size: Option<usize>,
+  /// LLVM only: see [`Compiler::with_incremental`], and how many instructions a program has for it.
+  incremental: bool,
+  #[cfg_attr(not(feature = "llvm"), allow(dead_code))]
+  incremental_from: Option<usize>,
   /// LLVM only: see `LlvmGenerator::with_wide_loops`.
   #[cfg(feature = "llvm")]
   wide_loops: codegen::llvm::WideLoops,
@@ -392,6 +396,8 @@ impl Compiler {
       memory_report: false,
       thread_sanitizer: false,
       part_size: None,
+      incremental: false,
+      incremental_from: None,
       #[cfg(feature = "llvm")]
       wide_loops: Default::default(),
       exiting_after: false,
@@ -472,6 +478,23 @@ impl Compiler {
   /// have more than one.
   pub fn with_part_size(mut self, instructions: usize) -> Self {
     self.part_size = Some(instructions);
+    self
+  }
+
+  /// LLVM only: optimize a large program in units that are kept, so that building it again after an edit
+  /// takes a fraction of the time (`ds compile --incremental`). It can run a little slower than one that's
+  /// optimized whole, so it isn't what to ship. It takes a cache ([`Compiler::reusing_builds`]), and does
+  /// nothing for a program that isn't optimized, has debug info, or links C libraries of its own.
+  pub fn with_incremental(mut self, incremental: bool) -> Self {
+    self.incremental = incremental;
+    self
+  }
+
+  /// [`Compiler::with_incremental`], for a program of any number of `instructions` or more. For tests, whose
+  /// programs are small.
+  pub fn with_incremental_from(mut self, instructions: usize) -> Self {
+    self.incremental = true;
+    self.incremental_from = Some(instructions);
     self
   }
 
@@ -634,6 +657,8 @@ impl Compiler {
             root
               .join(output_dir)
               .join(match self.profile {
+                // (Nor is an incremental one.)
+                manifest::Profile::Release if self.incremental => "llvm-incremental",
                 manifest::Profile::Release => "llvm",
                 manifest::Profile::Dev => "llvm-dev",
               })
@@ -758,6 +783,8 @@ impl Compiler {
           self.thread_sanitizer,
           wide_loops,
           self.part_size,
+          self.incremental,
+          self.incremental_from,
         ),
         opt_level,
         debug,
@@ -1015,6 +1042,18 @@ impl Compiler {
         let mut generator = LlvmGenerator::new(&tycheck);
         if in_parts {
           generator = generator.with_parts(self.part_size);
+          let cache = self.build_cache.as_ref().filter(|_| self.incremental);
+          generator = generator.with_units(cache.map(|cache| {
+            codegen::llvm::Units {
+              cache: cache.join("units"),
+              libraries: deps
+                .iter()
+                .filter(|m| m.file.uri.is_none())
+                .map(|m| m.name.clone())
+                .collect(),
+              least: self.incremental_from,
+            }
+          }));
         }
         let generator = generator
           .with_external_functions(llvm_externals(global_external_fns, &deps))

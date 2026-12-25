@@ -18,21 +18,22 @@
 //! Anything in the text this doesn't know leaves the module whole (`cut` gives `None`), to
 //! be compiled as it always was.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use inkwell::context::Context;
 use inkwell::memory_buffer::MemoryBuffer;
+use inkwell::module::Module;
 use inkwell::targets::{FileType, TargetMachine};
 
 use super::names::stable_hash;
 
 /// Changed when what a piece's object depends on does, besides its text and LLVM's
 /// version: how pieces are cut, and how the target machine is made (`host_target_machine`).
-const FORMAT: &str = "1";
+const FORMAT: &str = "2";
 
 /// The functions that stay in the rest: the program's own top, and the end of its code.
-fn stays(name: &str) -> bool {
+pub(super) fn stays(name: &str) -> bool {
   name == "main" || name == "ds_frames_end" || name.starts_with("ds_top")
 }
 
@@ -44,7 +45,7 @@ pub(crate) struct Pieces {
 }
 
 /// One thing at the top level of a module's text.
-enum Item<'a> {
+pub(super) enum Item<'a> {
   /// `define ... { ... }`: its first line (attributes written out), and its body after it.
   Define { header: String, body: String },
   /// `declare ...`, attributes written out.
@@ -53,13 +54,15 @@ enum Item<'a> {
   Global(&'a str),
 }
 
-struct Text<'a> {
+pub(super) struct Text<'a> {
   /// `target datalayout` and `target triple`.
   target: String,
   types: Vec<(&'a str, &'a str)>,
   type_index: HashMap<&'a str, usize>,
-  items: Vec<(&'a str, Item<'a>)>,
-  index: HashMap<&'a str, usize>,
+  pub(super) items: Vec<(&'a str, Item<'a>)>,
+  pub(super) index: HashMap<&'a str, usize>,
+  /// `!3 = ...`: what's after the `=`, by its number.
+  metadata: HashMap<&'a str, &'a str>,
 }
 
 /// The name at the start of `s` (after its `@` or `%`), quotes included: `"f_a/b"`, `ds_x`.
@@ -76,7 +79,7 @@ fn name_at(s: &str) -> Option<&str> {
 
 /// The names in `text` after each `sigil` (`@` for functions and globals, `%` for types
 /// and, which nothing is found for, local values).
-fn names_after(text: &str, sigil: char) -> impl Iterator<Item = &str> {
+pub(super) fn names_after(text: &str, sigil: char) -> impl Iterator<Item = &str> {
   let mut rest = text;
   std::iter::from_fn(move || loop {
     let at = rest.find(sigil)?;
@@ -109,9 +112,60 @@ fn with_attributes(line: &str, groups: &HashMap<&str, &str>) -> Option<String> {
   Some(out)
 }
 
+/// The metadata a piece names, numbered as it comes to it: the numbers a module gives depend on all
+/// that's in it.
+struct Metadata<'t> {
+  of: &'t HashMap<&'t str, &'t str>,
+  numbers: HashMap<&'t str, usize>,
+  order: Vec<&'t str>,
+}
+
+impl<'t> Metadata<'t> {
+  /// `text` with the numbers of metadata (`!llvm.loop !7`) as this piece has them.
+  fn renumbered(&mut self, text: &str, out: &mut String) -> Option<()> {
+    let mut rest = text;
+    while let Some(at) = rest.find(['!', '"']) {
+      let after = &rest[at + 1..];
+      out.push_str(&rest[..at + 1]);
+      if rest[at..].starts_with('"') {
+        // A string or a quoted name, which can have a `!` in it.
+        let end = after.find('"')? + 1;
+        out.push_str(&after[..end]);
+        rest = &after[end..];
+        continue;
+      }
+      let digits = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+      if digits > 0 {
+        let (number, _) = self.of.get_key_value(&after[..digits])?;
+        let next = self.order.len();
+        let given = *self.numbers.entry(number).or_insert_with(|| {
+          self.order.push(number);
+          next
+        });
+        out.push_str(&given.to_string());
+      }
+      rest = &after[digits..];
+    }
+    out.push_str(rest);
+    Some(())
+  }
+
+  /// All that was named, and what that names, defined.
+  fn written(&mut self, out: &mut String) -> Option<()> {
+    let mut i = 0;
+    while let Some(number) = self.order.get(i).copied() {
+      out.push_str(&format!("!{} = ", i));
+      self.renumbered(self.of[number], out)?;
+      out.push('\n');
+      i += 1;
+    }
+    Some(())
+  }
+}
+
 impl<'a> Text<'a> {
   /// `ir` read, or `None` with something in it this doesn't know.
-  fn read(ir: &'a str) -> Option<Text<'a>> {
+  pub(super) fn read(ir: &'a str) -> Option<Text<'a>> {
     let mut groups: HashMap<&str, &str> = HashMap::new();
     for line in ir.lines() {
       if let Some(group) = line.strip_prefix("attributes #") {
@@ -125,6 +179,7 @@ impl<'a> Text<'a> {
       type_index: HashMap::new(),
       items: Vec::new(),
       index: HashMap::new(),
+      metadata: HashMap::new(),
     };
     let mut lines = ir.lines();
     while let Some(line) = lines.next() {
@@ -138,6 +193,12 @@ impl<'a> Text<'a> {
       if line.starts_with("target ") {
         text.target.push_str(line);
         text.target.push('\n');
+      } else if let Some((number, value)) = line
+        .strip_prefix('!')
+        .filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        .and_then(|rest| rest.split_once(" = "))
+      {
+        text.metadata.insert(number, value);
       } else if let Some(rest) = line.strip_prefix('%') {
         let name = name_at(rest)?;
         let definition = rest[name.len()..].strip_prefix(" = type ")?;
@@ -280,14 +341,21 @@ fn sharing(name: &str, global: &str) -> Option<Sharing> {
   })
 }
 
+/// Whether a global is one the rest defines.
+pub(super) fn in_the_rest(name: &str, global: &str) -> Option<bool> {
+  Some(matches!(sharing(name, global)?, Sharing::InTheRest { .. }))
+}
+
 /// A function's first line as a declaration of it, and as the definition other pieces
-/// link to: its own no longer (`internal`), since they're other objects.
+/// link to: its own no longer (`internal`), since they're other objects, but the program's (`hidden`).
 fn shared_header(header: &str) -> (String, String) {
   let words: Vec<&str> = header
     .split(' ')
     .enumerate()
-    .filter(|(i, w)| *i == 0 || !matches!(*w, "internal" | "private"))
-    .map(|(_, w)| w)
+    .map(|(i, w)| match w {
+      "internal" | "private" if i == 1 => "hidden",
+      w => w,
+    })
     .collect();
   let defined = words.join(" ");
   let declared = format!(
@@ -301,10 +369,15 @@ fn shared_header(header: &str) -> (String, String) {
 }
 
 /// A piece being put together: what it defines, and what that names.
-struct Piece<'t, 'a> {
+pub(super) struct Piece<'t, 'a> {
   text: &'t Text<'a>,
   /// The functions (and, for the rest, the globals) defined in it, by index.
-  defined: BTreeSet<usize>,
+  pub(super) defined: BTreeSet<usize>,
+  /// The functions it has a copy of if it names them, for LLVM to inline: the linker keeps one of
+  /// those that are left.
+  copyable: &'t HashSet<usize>,
+  /// Those of them it does name.
+  pub(super) copied: BTreeSet<usize>,
   /// What it names besides: by index, in the module's order.
   named: BTreeSet<usize>,
   types: BTreeSet<usize>,
@@ -312,7 +385,24 @@ struct Piece<'t, 'a> {
   rest: bool,
 }
 
-impl Piece<'_, '_> {
+impl<'t, 'a> Piece<'t, 'a> {
+  pub(super) fn new(
+    text: &'t Text<'a>,
+    defined: BTreeSet<usize>,
+    copyable: &'t HashSet<usize>,
+    rest: bool,
+  ) -> Self {
+    Piece {
+      text,
+      defined,
+      copyable,
+      copied: BTreeSet::new(),
+      named: BTreeSet::new(),
+      types: BTreeSet::new(),
+      rest,
+    }
+  }
+
   /// Notes what `text` names, and what the constants and types among that name.
   fn names(&mut self, text: &str) -> Option<()> {
     for name in names_after(text, '%') {
@@ -336,14 +426,21 @@ impl Piece<'_, '_> {
           _ => self.names(global)?,
         },
         // The types its declaration is written with.
-        Item::Define { header, .. } => self.names(header)?,
+        Item::Define { header, body } => {
+          self.names(header)?;
+          if self.copyable.contains(&i) {
+            self.copied.insert(i);
+            self.names(body)?;
+          }
+        }
         Item::Declare(line) => self.names(line)?,
       }
     }
     Some(())
   }
 
-  fn written(mut self) -> Option<String> {
+  /// Finds all that what it defines names.
+  pub(super) fn gather(&mut self) -> Option<()> {
     for i in self.defined.clone() {
       match &self.text.items[i].1 {
         Item::Define { header, body } => {
@@ -354,6 +451,16 @@ impl Piece<'_, '_> {
         Item::Declare(_) => {}
       }
     }
+    Some(())
+  }
+
+  /// Its text, once it's `gather`ed. The functions in `kept` are its own: nothing else names them.
+  pub(super) fn written(&self, kept: &HashSet<usize>) -> Option<String> {
+    let mut metadata = Metadata {
+      of: &self.text.metadata,
+      numbers: HashMap::new(),
+      order: Vec::new(),
+    };
     let mut out = self.text.target.clone();
     for &i in &self.types {
       let (name, definition) = self.text.types[i];
@@ -378,9 +485,26 @@ impl Piece<'_, '_> {
         }
         Item::Define { header, body } => {
           let (defined, declared) = shared_header(header);
-          if here {
-            functions.push_str(&defined);
-            functions.push_str(body);
+          if here || self.copied.contains(&i) {
+            if kept.contains(&i) {
+              functions.push_str(&defined.replacen("define hidden ", "define internal ", 1));
+            } else if here {
+              functions.push_str(&defined);
+            } else {
+              // In a group of its own where there are such, for the linker to leave out the others.
+              let comdat = !cfg!(target_os = "macos");
+              if comdat {
+                out.push_str(&format!("${} = comdat any\n", name));
+              }
+              let copy = defined.replacen("define hidden ", "define linkonce_odr hidden ", 1);
+              functions.push_str(copy.strip_suffix(" {\n")?);
+              functions.push_str(if comdat { " comdat {\n" } else { " {\n" });
+            }
+            if self.text.metadata.is_empty() {
+              functions.push_str(body);
+            } else {
+              metadata.renumbered(body, &mut functions)?;
+            }
           } else {
             functions.push_str(&declared);
           }
@@ -388,6 +512,7 @@ impl Piece<'_, '_> {
       }
     }
     out.push_str(&functions);
+    metadata.written(&mut out)?;
     Some(out)
   }
 }
@@ -395,28 +520,24 @@ impl Piece<'_, '_> {
 /// `ir`, a whole module's text, cut into pieces. `None` when it can't be.
 pub(crate) fn cut(ir: &str) -> Option<Pieces> {
   let text = Text::read(ir)?;
-  let piece = |defined: BTreeSet<usize>, rest: bool| Piece {
-    text: &text,
-    defined,
-    named: BTreeSet::new(),
-    types: BTreeSet::new(),
-    rest,
+  let copyable = HashSet::new();
+  let piece = |defined: BTreeSet<usize>, rest: bool| {
+    let mut piece = Piece::new(&text, defined, &copyable, rest);
+    piece.gather()?;
+    piece.written(&HashSet::new())
   };
   let mut functions = Vec::new();
   let mut rest = BTreeSet::new();
   for (i, (name, item)) in text.items.iter().enumerate() {
     match item {
       Item::Define { .. } if !stays(name.trim_matches('"')) => {
-        functions.push((
-          name.to_string(),
-          piece(BTreeSet::from([i]), false).written()?,
-        ));
+        functions.push((name.to_string(), piece(BTreeSet::from([i]), false)?));
       }
       Item::Define { .. } => {
         rest.insert(i);
       }
       Item::Global(global) => {
-        if let Sharing::InTheRest { .. } = sharing(name, global)? {
+        if in_the_rest(name, global)? {
           rest.insert(i);
         }
       }
@@ -425,14 +546,14 @@ pub(crate) fn cut(ir: &str) -> Option<Pieces> {
   }
   Some(Pieces {
     functions,
-    rest: piece(rest, true).written()?,
+    rest: piece(rest, true)?,
   })
 }
 
-/// What a piece's object is kept under: a hash of its text, and of what else decides the
-/// machine code made from it.
-fn key(text: &str, machine: &str) -> String {
-  let (format, machine, text) = (FORMAT.as_bytes(), machine.as_bytes(), text.as_bytes());
+/// What an object is kept under: a hash of the `text` it's made from, and of what else decides the
+/// machine code: `format`, for how it's made, and `machine`.
+pub(super) fn key(format: &str, text: &str, machine: &str) -> String {
+  let (format, machine, text) = (format.as_bytes(), machine.as_bytes(), text.as_bytes());
   format!(
     "{:016x}{:016x}",
     stable_hash(&[b"a", format, machine, text]),
@@ -440,19 +561,56 @@ fn key(text: &str, machine: &str) -> String {
   )
 }
 
-/// Compiles `text`, a module, to the object file `path`, with a machine made by `machine`.
-fn compile(text: &str, machine: &TargetMachine, path: &Path) -> Result<(), String> {
-  let context = Context::create();
+/// LLVM's version and the machine `m` makes code for, for `key`.
+pub(super) fn machine_name(m: &TargetMachine) -> String {
+  let (major, minor, patch) = inkwell::support::get_llvm_version();
+  format!(
+    "llvm {}.{}.{} {} {} {}",
+    major,
+    minor,
+    patch,
+    m.get_triple().as_str().to_string_lossy(),
+    m.get_cpu().to_string_lossy(),
+    m.get_feature_string().to_string_lossy()
+  )
+}
+
+/// `text`, a module, read.
+pub(super) fn module<'ctx>(text: &str, context: &'ctx Context) -> Result<Module<'ctx>, String> {
   let buffer = MemoryBuffer::create_from_memory_range_copy(text.as_bytes(), "piece");
-  let module = context.create_module_from_ir(buffer).map_err(|e| {
+  context.create_module_from_ir(buffer).map_err(|e| {
     format!(
       "a piece of the module doesn't read: {}",
       e.to_string_lossy()
     )
-  })?;
+  })
+}
+
+/// Compiles `text`, a module, to the object file `path`, with `machine`.
+fn compile(text: &str, machine: &TargetMachine, path: &Path) -> Result<(), String> {
+  let context = Context::create();
+  let module = module(text, &context)?;
   machine
     .write_to_file(&module, FileType::Object, path)
     .map_err(|e| format!("Failed to write object file: {}", e))
+}
+
+/// Has `write` make the file `path` of a cache. It's written beside it, then moved into place: another
+/// build, in this process or not, may be making the same one.
+pub(super) fn keep(
+  path: &Path,
+  write: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+  static WRITTEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+  let dir = path.parent().expect("in a directory of the cache");
+  std::fs::create_dir_all(dir).map_err(|e| format!("Failed to create {}: {}", dir.display(), e))?;
+  let partial = path.with_extension(format!(
+    "{}-{}.partial",
+    std::process::id(),
+    WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+  ));
+  write(&partial)?;
+  std::fs::rename(&partial, path).map_err(|e| format!("Failed to keep {}: {}", path.display(), e))
 }
 
 /// The object files of `pieces`: each function's from `cache`, compiled into it first if it
@@ -464,33 +622,16 @@ pub(crate) fn objects(
   rest_path: &Path,
   machine: &(dyn Fn() -> Result<TargetMachine, String> + Sync),
 ) -> Result<Vec<PathBuf>, String> {
-  let described = {
-    let m = machine()?;
-    let (major, minor, patch) = inkwell::support::get_llvm_version();
-    format!(
-      "llvm {}.{}.{} {} {} {}",
-      major,
-      minor,
-      patch,
-      m.get_triple().as_str().to_string_lossy(),
-      m.get_cpu().to_string_lossy(),
-      m.get_feature_string().to_string_lossy()
-    )
-  };
+  let described = machine_name(&machine()?);
   let paths: Vec<PathBuf> = pieces
     .functions
     .iter()
     .map(|(_, text)| {
-      let key = key(text, &described);
+      let key = key(FORMAT, text, &described);
       cache.join(&key[..2]).join(format!("{}.o", key))
     })
     .collect();
   let missing: Vec<usize> = (0..paths.len()).filter(|&i| !paths[i].is_file()).collect();
-  for &i in &missing {
-    let dir = paths[i].parent().expect("in a directory of the cache");
-    std::fs::create_dir_all(dir)
-      .map_err(|e| format!("Failed to create {}: {}", dir.display(), e))?;
-  }
   let next = std::sync::atomic::AtomicUsize::new(0);
   let threads = std::thread::available_parallelism()
     .map_or(1, |n| n.get())
@@ -502,18 +643,9 @@ pub(crate) fn objects(
       let Some(&i) = missing.get(n) else {
         return Ok(());
       };
-      // Written beside it, then moved into place: another build, in this process or not,
-      // may be making the same one.
-      static WRITTEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-      let partial = paths[i].with_extension(format!(
-        "{}-{}.partial",
-        std::process::id(),
-        WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-      ));
-      compile(&pieces.functions[i].1, &machine, &partial)
-        .map_err(|e| format!("{} (`{}`)", e, pieces.functions[i].0))?;
-      std::fs::rename(&partial, &paths[i])
-        .map_err(|e| format!("Failed to keep {}: {}", paths[i].display(), e))?;
+      let (name, text) = &pieces.functions[i];
+      keep(&paths[i], |path| compile(text, &machine, path))
+        .map_err(|e| format!("{} (`{}`)", e, name))?;
     }
   };
   let results: Vec<Result<(), String>> = std::thread::scope(|scope| {
@@ -583,7 +715,7 @@ attributes #1 = { "frame-pointer"="non-leaf" }
 @strlit_1 = linkonce_odr hidden constant [3 x i8] c"hi\00"
 @count = external hidden global i64
 declare void @puts(ptr) nounwind
-define i64 @"f_m/first"(%pair %0) "frame-pointer"="non-leaf" {
+define hidden i64 @"f_m/first"(%pair %0) "frame-pointer"="non-leaf" {
 entry:
   call void @puts(ptr @strlit_1) nounwind
   %n = load i64, ptr @count, align 8
@@ -596,8 +728,8 @@ entry:
       r#"target triple = "x86_64-pc-linux-gnu"
 %pair = type { ptr, i64 }
 @slots = external hidden thread_local(localexec) global [4 x ptr]
-declare i64 @"f_m/first"(%pair %0) "frame-pointer"="non-leaf"
-define void @second() "frame-pointer"="non-leaf" {
+declare hidden i64 @"f_m/first"(%pair %0) "frame-pointer"="non-leaf"
+define hidden void @second() "frame-pointer"="non-leaf" {
 entry:
   %s = load ptr, ptr @slots, align 8
   %r = call i64 @"f_m/first"(%pair zeroinitializer)
@@ -612,8 +744,8 @@ entry:
 @count = hidden global i64 0
 @slots = hidden thread_local(localexec) global [4 x ptr] zeroinitializer
 @table = constant [1 x ptr] [ptr @"f_m/first"]
-declare i64 @"f_m/first"(%pair %0) "frame-pointer"="non-leaf"
-declare void @second() "frame-pointer"="non-leaf"
+declare hidden i64 @"f_m/first"(%pair %0) "frame-pointer"="non-leaf"
+declare hidden void @second() "frame-pointer"="non-leaf"
 define i32 @main() "frame-pointer"="non-leaf" {
 entry:
   call void @second()
@@ -639,7 +771,11 @@ entry:
 
   #[test]
   fn what_is_not_known_leaves_the_module_whole() {
-    assert!(cut(&format!("{}!0 = !{{i32 1}}\n", MODULE)).is_none());
+    assert!(cut(&format!(
+      "{}!llvm.ident = !{{!0}}\n!0 = !{{i32 1}}\n",
+      MODULE
+    ))
+    .is_none());
     assert!(cut(&MODULE.replace("@second() #1 {", "@second() #1 personality ptr @p {")).is_none());
   }
 }

@@ -91,4 +91,5 @@ in its section: see [debug-info.md](debug-info.md).
 - A pass of the program suite at the dev level, comparing output and status but not
   backtraces, to catch anything that only works when optimized.
 - A cache of the standard library's compiled code, keyed by level. At the dev level it
-  would save about 0.25 s of api-server's 0.56 s; for release builds most of 3.5 s.
+  would save about 0.25 s of api-server's 0.56 s. For release builds it's there, with `--incremental`: see
+  [optimized-builds.md](optimized-builds.md).

@@ -21,6 +21,8 @@ pub struct Options {
   pub target: Option<Backend>,
   /// What to build the tests for: dev, unless `--release`.
   pub profile: manifest::Profile,
+  /// Optimize them in units that are kept.
+  pub incremental: bool,
   /// Give the tests debug info, whatever the profile says.
   pub debug: bool,
   /// Run only the tests whose names have this in them.
@@ -155,12 +157,13 @@ fn run_file(file: &Path, options: &Options) -> Result<Counts, String> {
     Some(target) => target,
     None => backend_of(root.as_deref())?,
   };
-  let purpose = format!("test-{}", options.profile.as_str());
+  let purpose = super::run::purpose("test", options.profile, options.incremental);
   let dir = compile::run_dir(file, root.as_deref(), &purpose)?;
   // Its path as it's given, so that messages have it.
   let program = Compiler::new()
     .reusing_builds()
     .with_profile(options.profile)
+    .with_incremental(options.incremental)
     .with_debug(options.debug)
     .compile_tests(file.to_path_buf(), root, TargetLang::from(backend), &dir)?;
   println!("{}", file.display());

@@ -133,9 +133,20 @@ pub(crate) fn emit(
       emit_part(bitcode, n, &part_of, path)?;
     }
   };
+  at_once(parts, work)?;
+  paths.pop();
+  Ok(Some(paths))
+}
+
+/// Runs `work` on as many threads as this machine has processors for, but no more than `most`, for it to
+/// share out what there is to do.
+pub(super) fn at_once(
+  most: usize,
+  work: impl Fn() -> Result<(), String> + Copy + Send,
+) -> Result<(), String> {
   let threads = std::thread::available_parallelism()
     .map_or(1, |n| n.get())
-    .min(parts);
+    .min(most);
   std::thread::scope(|scope| {
     let running = (0..threads)
       .map(|_| {
@@ -149,9 +160,7 @@ pub(crate) fn emit(
       t.join()
         .unwrap_or_else(|_| Err("a thread compiling stopped".to_string()))
     })
-  })?;
-  paths.pop();
-  Ok(Some(paths))
+  })
 }
 
 /// Writes part `n` of the module whose bitcode this is to `path`.

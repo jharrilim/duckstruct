@@ -41,6 +41,10 @@ enum Command {
     /// Native builds: give the program debug info (lines and variables) for debuggers and profilers
     #[arg(long)]
     debug: bool,
+    /// Native builds: optimize in units that are kept, quick to build again after an edit, into
+    /// `llvm-incremental` beside the release build, which can run a little faster
+    #[arg(long, conflicts_with_all = ["dev", "debug"])]
+    incremental: bool,
   },
 
   /// Compile a program and run it
@@ -53,6 +57,10 @@ enum Command {
     /// Build with the release profile, optimized as `ds compile` does, rather than dev
     #[arg(long)]
     release: bool,
+    /// With --release: optimize in units that are kept, quick to build again after an edit. The
+    /// program can run a little slower
+    #[arg(long, requires = "release", conflicts_with = "debug")]
+    incremental: bool,
     /// Native builds: give the program debug info (lines and variables) for debuggers and profilers
     #[arg(long)]
     debug: bool,
@@ -90,6 +98,10 @@ enum Command {
     /// Build with the release profile, optimized as `ds compile` does, rather than dev
     #[arg(long)]
     release: bool,
+    /// With --release: optimize in units that are kept, quick to build again after an edit. The
+    /// program can run a little slower
+    #[arg(long, requires = "release", conflicts_with = "debug")]
+    incremental: bool,
     /// Native builds: give the program debug info (lines and variables) for debuggers and profilers
     #[arg(long)]
     debug: bool,
@@ -289,6 +301,7 @@ pub fn run() -> Result<()> {
     path,
     target,
     release,
+    incremental,
     debug,
     args,
   }) = args.command
@@ -297,6 +310,7 @@ pub fn run() -> Result<()> {
       path,
       target,
       profile(release),
+      incremental,
       debug,
       &args,
     ));
@@ -328,6 +342,7 @@ pub fn run() -> Result<()> {
     path,
     target,
     release,
+    incremental,
     debug,
     only,
     timeout,
@@ -337,6 +352,7 @@ pub fn run() -> Result<()> {
       path,
       target,
       profile: profile(release),
+      incremental,
       debug,
       only,
       timeout,
@@ -344,9 +360,15 @@ pub fn run() -> Result<()> {
     std::process::exit(commands::test::run(options));
   }
 
-  if let Some(Command::Compile { path, dev, debug }) = args.command {
+  if let Some(Command::Compile {
+    path,
+    dev,
+    debug,
+    incremental,
+  }) = args.command
+  {
     let profile = if dev { Profile::Dev } else { Profile::Release };
-    if !commands::compile::run(path, profile, debug) {
+    if !commands::compile::run(path, profile, incremental, debug) {
       std::process::exit(1);
     }
     return Ok(());

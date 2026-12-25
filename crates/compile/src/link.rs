@@ -898,15 +898,14 @@ fn compile_runtime(
 ) -> Result<(), String> {
   static COMPILES: AtomicUsize = AtomicUsize::new(0);
   let nth = COMPILES.fetch_add(1, Ordering::Relaxed);
-  let making = |extension: &str| {
-    object.with_extension(format!(
-      "making-{}-{}.{}",
-      std::process::id(),
-      nth,
-      extension
-    ))
-  };
-  let (source, made) = (making("c"), making("o"));
+  let temporary = format!("making-{}-{}", std::process::id(), nth);
+  let making = object.with_extension(&temporary);
+  let made = object.with_extension(format!("{temporary}.o"));
+  // The object has its source's name in it, which is the same for each compile, so that a
+  // program is the same bytes whichever made its runtimes: it's the folder that differs.
+  let source = making.join(format!("{}.c", runtime.name));
+  std::fs::create_dir_all(&making)
+    .map_err(|e| format!("couldn't make {}: {}", making.display(), e))?;
   write(&source, runtime.text)?;
   // With debug info, the object names its source, which a debugger then shows: it's kept,
   // beside the object (any compile writing it writes the same).
@@ -923,9 +922,7 @@ fn compile_runtime(
     .arg("-o")
     .arg(&made)
     .output();
-  if !debug {
-    let _ = std::fs::remove_file(&source);
-  }
+  let _ = std::fs::remove_dir_all(&making);
   let output = output.map_err(|e| format!("couldn't run {}: {}", compiler.name, e))?;
   if !output.status.success() {
     let _ = std::fs::remove_file(&made);
@@ -1110,6 +1107,21 @@ mod tests {
       includes: &["headers"],
       flags: vec!["-O2"],
     }
+  }
+
+  #[test]
+  fn a_runtime_is_the_same_bytes_in_any_cache() {
+    let runtimes = [Runtime {
+      name: "one",
+      text: "static int a(void) { return 1; }\nint one(void) { return a(); }",
+    }];
+    let made = || {
+      let cache = tempfile::tempdir().unwrap();
+      let flags = ["-O2".to_string()];
+      let objects = runtime_objects(&runtimes, &flags, compiler(), cache.path()).unwrap();
+      std::fs::read(&objects[0]).unwrap()
+    };
+    assert_eq!(made(), made());
   }
 
   /// What's in the cache.

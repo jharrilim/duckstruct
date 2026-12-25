@@ -1607,6 +1607,48 @@ fn llvm_functions_are_compiled_once() {
   assert_eq!(new.len(), 1, "{:?}", new);
 }
 
+/// The objects of `source` optimized in units kept in `cache`, without the last, or none if it's made whole:
+/// with fewer than `least` instructions.
+fn unit_objects(
+  source: &str,
+  cache: &std::path::Path,
+  least: Option<usize>,
+) -> Vec<std::path::PathBuf> {
+  let dir = tempfile::tempdir().expect("temp dir");
+  let needs = with_prelude_generator(source, |g| {
+    g.with_units(Some(crate::llvm::Units {
+      cache: cache.to_path_buf(),
+      libraries: Default::default(),
+      least,
+    }))
+    .compile_to_files(&dir.path().join("prog.ll"), &dir.path().join("prog.o"))
+    .expect("compile")
+  });
+  assert!(dir.path().join("prog.o").is_file());
+  assert!(needs.own_objects.is_empty(), "they stay in the cache");
+  needs.objects
+}
+
+#[test]
+fn llvm_units_are_made_once() {
+  let program = |word: &str| {
+    format!(
+      "f shown(xs: [string], i: i32): string = xs[i] + \"{word}\"\n\
+       for i in 0..3 {{ print(shown([\"a\" + \"${{i}}\", \"b\", \"c\"], i)) }}\n"
+    )
+  };
+  let cache = tempfile::tempdir().expect("temp dir");
+  let first = unit_objects(&program("!"), cache.path(), Some(0));
+  assert!(first.len() > 2, "{:?}", first);
+  assert_eq!(unit_objects(&program("!"), cache.path(), Some(0)), first);
+  // The program's own code is one of them.
+  let edited = unit_objects(&program("?"), cache.path(), Some(0));
+  let new = edited.iter().filter(|p| !first.contains(p)).count();
+  assert_eq!((edited.len(), new), (first.len(), 1));
+  // A small program is optimized whole.
+  assert!(unit_objects(&program("!"), cache.path(), None).is_empty());
+}
+
 /// The object files of `source` optimized, made in parts of `size` instructions: those to link first,
 /// and the last.
 fn part_objects(source: &str, size: Option<usize>) -> Vec<Vec<u8>> {

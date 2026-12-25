@@ -53,10 +53,21 @@ pub(crate) mod strings;
 pub mod tasks;
 pub mod threads;
 mod unions;
+mod units;
 mod updates;
 mod values;
 
 pub(crate) use kinds::{FuncShape, Kind, Shape};
+
+/// How a program is made in units (see `LlvmGenerator::with_units`).
+pub struct Units {
+  /// Where they're kept.
+  pub cache: std::path::PathBuf,
+  /// The names of the library modules it uses: the others are its own.
+  pub libraries: std::collections::HashSet<String>,
+  /// How many instructions it has for this, or else it's optimized whole: `None` for the usual.
+  pub least: Option<usize>,
+}
 
 /// What a compiled program needs to be linked with, that its modules don't say.
 pub struct Needs {
@@ -183,6 +194,8 @@ pub struct LlvmGenerator<'tycheck> {
   wide_loops: WideLoops,
   /// Where compiled functions are kept (see `with_function_cache`).
   function_cache: Option<std::path::PathBuf>,
+  /// Whether, and where, to make the program in units (see `with_units`).
+  units: Option<Units>,
   /// Whether the object file can be made in parts, and about how many instructions are in each
   /// if not the usual (see `with_parts`).
   parts: Option<Option<usize>>,
@@ -239,6 +252,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       opt_level: crate::OptLevel::Full,
       wide_loops: WideLoops::default(),
       function_cache: None,
+      units: None,
       parts: None,
       debug_info: None,
       debug_variables: false,
@@ -331,6 +345,14 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// to be linked after those of `Needs::objects`.
   pub fn with_function_cache(mut self, dir: Option<std::path::PathBuf>) -> Self {
     self.function_cache = dir;
+    self
+  }
+
+  /// Make a large optimized program in units that are kept, so that it's quick to make again (see
+  /// `units`): the object file given to `compile_to_files` is then to be linked after those of
+  /// `Needs::objects`. The program may be a little slower. As with `with_parts`, names can clash.
+  pub fn with_units(mut self, units: Option<Units>) -> Self {
+    self.units = units;
     self
   }
 
@@ -563,6 +585,38 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     }
   }
 
+  /// The program made in units, its object files but the last, which is `obj_path`; `ir_path` then has its
+  /// IR as it was before it was cut and optimized. `None` when it's to be optimized whole: unless
+  /// `with_units` was asked for, for a small program, and where `parts` wouldn't cut one.
+  fn in_units(
+    &self,
+    module: &Module,
+    source_names: &HashMap<String, String>,
+    ir_path: &Path,
+    obj_path: &Path,
+  ) -> Result<Option<Vec<std::path::PathBuf>>, String> {
+    let Some(units) = &self.units else {
+      return Ok(None);
+    };
+    if self.opt_level != crate::OptLevel::Full
+      || self.sanitizer().is_some()
+      || self.debug_info.is_some()
+      || self.library
+    {
+      return Ok(None);
+    }
+    module::without_unused(module)?;
+    if units::instructions(module) < units.least.unwrap_or(units::LEAST) {
+      return Ok(None);
+    }
+    let how = units::How {
+      cache: &units.cache,
+      libraries: &units.libraries,
+      source_names,
+    };
+    units::objects(module, &how, ir_path, obj_path)
+  }
+
   /// Compile the program once, optimize it, and write both the optimized LLVM IR
   /// (`ir_path`) and the native object file compiled from it (`obj_path`). Gives what the
   /// object must be linked with, besides what the modules it uses need.
@@ -571,6 +625,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     let (module, source_names) = self.build_module(&context)?;
     if self.library {
       module::load_as_library(&context, &module)?;
+    }
+    if let Some(objects) = self.in_units(&module, &source_names, ir_path, obj_path)? {
+      return Ok(self.needs(&module, objects, Vec::new()));
     }
     module::optimize(&module, self.opt_level, self.sanitizer())?;
     backtrace::add_table(&module, &source_names, &self.backtrace_files());
@@ -586,24 +643,34 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       module::emit_object_file(&module, self.opt_level, obj_path)?;
       Vec::new()
     };
-    Ok(Needs {
+    Ok(self.needs(&module, objects, own_objects))
+  }
+
+  /// What `module` is to be linked with, besides its object files.
+  fn needs(
+    &self,
+    module: &Module,
+    objects: Vec<std::path::PathBuf>,
+    own_objects: Vec<std::path::PathBuf>,
+  ) -> Needs {
+    Needs {
       objects,
       own_objects,
       debug_info: self.debug_info.is_some(),
       thread_sanitizer: self.thread_sanitizer,
       tls: [mir::NetOp::ConnectTls, mir::NetOp::Secure]
         .iter()
-        .any(|op| module::uses(&module, &format!("ds_net_{}", op.name()))),
-      crypto: crypto::functions().any(|f| module::uses(&module, &f)),
-      compress: compress::functions().any(|f| module::uses(&module, &f)),
-      crypto_jobs: module::uses(&module, crypto::JOBS),
-      threads: module::uses(&module, threads::START),
-      cancel: module::uses(&module, tasks::CANCELS),
-      maps: maps::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
-      channels: channels::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
-      cpu: module::uses(&module, cpu::ASK),
-      sort: sort::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
-      process: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Spawn.name())),
+        .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),
+      crypto: crypto::functions().any(|f| module::uses(module, &f)),
+      compress: compress::functions().any(|f| module::uses(module, &f)),
+      crypto_jobs: module::uses(module, crypto::JOBS),
+      threads: module::uses(module, threads::START),
+      cancel: module::uses(module, tasks::CANCELS),
+      maps: maps::FUNCTIONS.iter().any(|f| module::uses(module, f)),
+      channels: channels::FUNCTIONS.iter().any(|f| module::uses(module, f)),
+      cpu: module::uses(module, cpu::ASK),
+      sort: sort::FUNCTIONS.iter().any(|f| module::uses(module, f)),
+      process: module::uses(module, &format!("ds_net_{}", mir::NetOp::Spawn.name())),
       signals: [
         mir::NetOp::SignalSet,
         mir::NetOp::SignalDone,
@@ -611,17 +678,17 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         mir::NetOp::ExitBy,
       ]
       .iter()
-      .any(|op| module::uses(&module, &format!("ds_net_{}", op.name()))),
-      websocket: module::uses(&module, &format!("ds_net_{}", mir::NetOp::WsOpen.name())),
-      files: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Fs.name())),
+      .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),
+      websocket: module::uses(module, &format!("ds_net_{}", mir::NetOp::WsOpen.name())),
+      files: module::uses(module, &format!("ds_net_{}", mir::NetOp::Fs.name())),
       system: string_methods::SYSTEM_FUNCTIONS
         .iter()
-        .any(|f| module::uses(&module, f)),
-      term: module::uses(&module, string_methods::TERM_FUNCTION),
-      testing: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Turn.name())),
+        .any(|f| module::uses(module, f)),
+      term: module::uses(module, string_methods::TERM_FUNCTION),
+      testing: module::uses(module, &format!("ds_net_{}", mir::NetOp::Turn.name())),
       net: module.get_function(net::FINISH).is_some(),
-      backtrace: module::uses(&module, backtrace::WALK),
-      ffi: ffi::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
-    })
+      backtrace: module::uses(module, backtrace::WALK),
+      ffi: ffi::FUNCTIONS.iter().any(|f| module::uses(module, f)),
+    }
   }
 }

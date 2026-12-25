@@ -34,6 +34,9 @@ A native program is built with the [release profile](#profiles), optimized to ru
 `ds compile --dev` builds it with the dev profile instead, into `output/llvm-dev/`, beside
 the release build.
 
+`ds compile --incremental` optimizes it too, but [keeps what it can for the next
+build](#incremental-builds), in `output/llvm-incremental/`.
+
 Aliases: `ds c`, `ds build`
 
 ### `ds run [path]`
@@ -56,7 +59,8 @@ What follows `--` is the program's own: a native one reads it with
 [`os::args`](../reference/os/#args).
 
 A native program is built with the [dev profile](#profiles), which compiles several times
-faster than `ds compile` does; `--release` builds it as `ds compile` does.
+faster than `ds compile` does; `--release` builds it as `ds compile` does, and
+`--release --incremental` makes [building it again](#incremental-builds) quick.
 
 ### `ds debug [path]`
 
@@ -178,6 +182,25 @@ optimize = "full"   # "none" (the default for dev) or "full"
 ```
 
 JavaScript is built the same way for both.
+
+### Incremental builds
+
+A large program takes a while to optimize, all over again after each edit. With `--incremental` it's
+optimized in parts that are kept, and only those an edit changes are made again:
+
+```bash
+ds compile --incremental .
+ds run --release --incremental
+ds test --release --incremental
+```
+
+A server that takes 6.5 seconds to build whole takes about 2 after an edit. The program does
+the same, but can run a little slower, 1 to 2% for the example servers, so ship what `ds compile` builds without it.
+
+The parts are kept in the cache folder (`~/.cache/duckstruct/units` on Linux,
+`~/Library/Caches/duckstruct/units` on macOS, or `$DUCKSTRUCT_CACHE/units`), and removed once
+no build has used them for 30 days. A small program, a library, and one that links
+[C libraries](../calling-c/) of its own are optimized whole all the same. It can't be used with `--dev` or `--debug`.
 
 ## Debugging
 

@@ -85,7 +85,7 @@ pub(crate) fn host_target_machine(level: OptLevel) -> Result<TargetMachine, Stri
 
 /// What's called from outside the module: `main` by the system, and the rest by the C
 /// runtimes (`net.c`, `sqlite.c`, `crypto.c`, `compress.c`, `thread.c`) linked with it.
-const CALLED_FROM_OUTSIDE: [&str; 10] = [
+pub(super) const CALLED_FROM_OUTSIDE: [&str; 10] = [
   "main",
   super::net::FINISH,
   super::net::BLOCK,
@@ -196,21 +196,8 @@ fn keep_to_itself(module: &Module) {
   }
 }
 
-/// Check `module` with LLVM's verifier, then run LLVM's standard optimization pipeline
-/// (`default<O2>`: inlining, constant propagation, dead code removal, ...) over it, once
-/// what the program never uses is dropped. At `OptLevel::None` the pipeline is
-/// `default<O0>`, which optimizes nothing but still lowers coroutines (async functions),
-/// which LLVM's coroutine passes must do at every level. The
-/// `OptimizationLevel` of the target machine only affects machine-code generation, so
-/// without this the generated IR would be compiled as is.
-///
-/// With a `sanitizer` (its pass, and the attribute of the functions it's for), every defined
-/// function is also instrumented for it, so the object must be linked with its `-fsanitize`.
-pub(crate) fn optimize(
-  module: &Module,
-  level: OptLevel,
-  sanitizer: Option<(&str, &str)>,
-) -> Result<(), String> {
+/// Checks `module` with LLVM's verifier, and makes it ready to be optimized for this machine.
+fn ready(module: &Module, level: OptLevel) -> Result<TargetMachine, String> {
   module
     .verify()
     .map_err(|e| format!("LLVM backend produced invalid IR: {}", e.to_string_lossy()))?;
@@ -230,7 +217,35 @@ pub(crate) fn optimize(
   {
     f.add_attribute(AttributeLoc::Function, frame_pointer);
   }
-  // First, so that no time goes into optimizing what's dropped.
+  Ok(machine)
+}
+
+/// `ready`, and without what the program never uses: how a module is cut into units (see `units`),
+/// each then optimized by itself.
+pub(crate) fn without_unused(module: &Module) -> Result<(), String> {
+  let machine = ready(module, OptLevel::Full)?;
+  module
+    .run_passes("globaldce", &machine, PassBuilderOptions::create())
+    .map_err(|e| format!("LLVM optimization failed: {}", e.to_string_lossy()))
+}
+
+/// Check `module` with LLVM's verifier, then run LLVM's standard optimization pipeline
+/// (`default<O2>`: inlining, constant propagation, dead code removal, ...) over it, once
+/// what the program never uses is dropped. At `OptLevel::None` the pipeline is
+/// `default<O0>`, which optimizes nothing but still lowers coroutines (async functions),
+/// which LLVM's coroutine passes must do at every level. The
+/// `OptimizationLevel` of the target machine only affects machine-code generation, so
+/// without this the generated IR would be compiled as is.
+///
+/// With a `sanitizer` (its pass, and the attribute of the functions it's for), every defined
+/// function is also instrumented for it, so the object must be linked with its `-fsanitize`.
+pub(crate) fn optimize(
+  module: &Module,
+  level: OptLevel,
+  sanitizer: Option<(&str, &str)>,
+) -> Result<(), String> {
+  let machine = ready(module, level)?;
+  // What's never used goes first, so that no time goes into optimizing it.
   let mut passes = match level {
     OptLevel::None => "globaldce,default<O0>",
     OptLevel::Full => "globaldce,default<O2>",
