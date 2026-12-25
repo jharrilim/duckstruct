@@ -1,6 +1,6 @@
 # HTTP on several threads
 
-Status: steps 1 and 2 built. Step 4 of [sharing.md](sharing.md).
+Status: steps 1 and 2 built, and the first half of 3. Step 4 of [sharing.md](sharing.md).
 
 ## Goal
 
@@ -77,6 +77,28 @@ thread wait for a slow one there, while another has nothing to do. `thread` is s
 
 What can't leave the loop it was made on: a task, a connection, a database. The compiler has to refuse a thread's function that
 captures one, as it refuses a task now. Signals, other programs and stdin stay the main thread's.
+
+**What stops, and when:**
+
+- **Cancelling a thread's task stops its function at its next wait**, or the one it's in, as it does a task's: what it opened
+  with `with` is closed, and nothing after the wait runs. So a `recv` or `time::sleep` on a thread no longer gives
+  something special when it's cancelled. A function that only computes still has to ask `stop.requested()`.
+- **Tasks it leaves going are finished first.** The thread's own task ends once they have, as a program does with those its top level
+  leaves.
+
+**What comes from other threads comes one way.** Each loop has an inbox, and one pipe that wakes it if it's waiting. A
+file that's been read, a hash, a name looked up, a thread's job that's over, a channel that has a value: each is a letter to the loop that
+asked for it. There were five pipes for these, each with a list and lock of its own, and all went to the main thread. One that isn't
+waiting isn't woken, which saves writing to the pipe and reading it.
+
+**As built so far**, what the runtimes keep is each thread's own (`PER_LOOP` in `net.c`, `files.c`, `crypto.c` and `cancel.c`, and
+the list of ready tasks) in programs that start threads, and in others it's as it was. Threads don't run their loops yet: that's the
+second half. `loop_test.c` runs six at once, with ThreadSanitizer. Open files are the exception: their numbers are the
+whole program's, with a lock, as one helper does what's asked of them, in order. So a `File` can go to another thread.
+
+The example's server, the `hello` one, 20,000 files written and read, and 50,000 round trips between a thread and a task all take
+what they took. Programs that wait for nothing compile to the same code.
+A thread that waits for a channel through its loop, rather than blocked on it, takes 29.8 µs for a round trip instead of 28.1.
 
 ### 2. A server asks for threads
 
@@ -204,6 +226,9 @@ Each is of use by itself:
 
 1. **Top-level values on threads, and JSON written once** (decisions 4 and 5). Small, and fixes what's documented to work. Built.
 2. **`Shared`** (decision 3). Threads that search can use it as they are. Built.
-3. **A loop for each thread** (decision 1). The large one.
+3. **A loop for each thread** (decision 1). The large one, in two halves:
+   1. The runtimes keep what's a loop's for each thread, with an inbox. Nothing to see from outside. Built.
+   2. A thread's function that waits is a coroutine, and its thread runs its loop. What can't leave a loop is refused, from the same
+      moment.
 4. **`Server.threads`** (decision 2), on top of it.
 5. **The example uses both**, and is measured against Rust again.

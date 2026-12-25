@@ -86,6 +86,16 @@ const READY_TAIL: &str = "ds_ready_tail";
 const READY_PUSH: &str = "ds_ready_push";
 const RUN_ONE: &str = "ds_run_one";
 
+/// In a program that starts threads, each has its own list of what's ready: a task stays on the
+/// thread that started it.
+pub(crate) fn one_list_each_thread(module: &Module<'_>) {
+  for name in [READY_HEAD, READY_TAIL] {
+    if let Some(g) = module.get_global(name) {
+      g.set_thread_local_mode(Some(inkwell::ThreadLocalMode::LocalExecTLSModel));
+    }
+  }
+}
+
 impl LlvmGenerator<'_> {
   /// A task's payload for a result of kind `result`: `{ i64 done, ptr waiters, result }`.
   pub(crate) fn task_payload_type<'ctx>(
@@ -512,24 +522,20 @@ impl<'ctx> Tasks<'_, 'ctx> {
     more: inkwell::basic_block::BasicBlock<'ctx>,
     none: inkwell::basic_block::BasicBlock<'ctx>,
   ) -> Result<(), String> {
-    let (Some(wait), Some(pending)) = (
-      self.module.get_function(super::io::WAIT),
-      self.module.get_global(super::io::PENDING),
-    ) else {
+    let Some(wait) = self.module.get_function(super::io::WAIT) else {
       return e(b.build_unconditional_branch(none)).map(|_| ());
     };
     let i64_t = self.context.i64_type();
-    let n = e(b.build_load(i64_t, pending.as_pointer_value(), "pending"))?.into_int_value();
-    // Tasks the socket runtime holds count too (`llvm::net`).
-    let n = match self.module.get_function(super::net::PENDING) {
-      Some(net_pending) => {
-        let held = match e(b.build_call(net_pending, &[], "net_pending"))?.try_as_basic_value() {
-          inkwell::values::ValueKind::Basic(v) => v.into_int_value(),
-          _ => return Err("ds_net_pending gave no value".to_string()),
-        };
-        e(b.build_int_add(n, held, "pending"))?
+    // Those the socket runtime holds (`llvm::net`) are all, in a program with it.
+    let n = match (
+      self.module.get_function(super::net::PENDING),
+      self.module.get_global(super::io::PENDING),
+    ) {
+      (Some(net_pending), _) => returned_int(e(b.build_call(net_pending, &[], "pending"))?)?,
+      (None, Some(pending)) => {
+        e(b.build_load(i64_t, pending.as_pointer_value(), "pending"))?.into_int_value()
       }
-      None => n,
+      (None, None) => return e(b.build_unconditional_branch(none)).map(|_| ()),
     };
     let busy = e(b.build_int_compare(IntPredicate::NE, n, i64_t.const_zero(), "busy"))?;
     let f = b

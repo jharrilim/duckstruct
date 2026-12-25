@@ -110,14 +110,14 @@ The same `Channel<T>` works between tasks and threads, so a worker is a thread l
 - **A thread waiting blocks** on a condition variable, broadcast when a value is sent, a
   channel closed, or a thread's task cancelled. It wakes with `Option::None` once the channel
   is closed and empty, or its task has been cancelled (`Stop.requested()` is then true).
-- **A thread that sends wakes the tasks waiting** through the pool's pipe: the tasks' leaves
-  are the main thread's, so it hands them over, and the main thread ends them.
+- **A thread that sends wakes the tasks waiting** through the inbox of the loop they're on
+  ([http-threads.md](http-threads.md)), which ends them: a task is only touched by its own thread.
 
 ## How it works
 
 - **`thread.c`** keeps the pool: a list of jobs, a mutex and a condition variable, threads
-  started as jobs wait for one. A job that's done goes on a list, and a byte down a pipe that
-  `net.c`'s wait watches, as the file and password-hashing helpers do. On the main thread,
+  started as jobs wait for one. A job that's done goes to the inbox of the loop that
+  started it, as what the file and password-hashing helpers do does. There
   the program's `finish` for its kind of task ends the task, then gives up the runtime's
   reference.
 - **Lowering** (`mir/lower/threads.rs`) makes an entry function for each thread function: it

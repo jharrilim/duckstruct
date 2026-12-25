@@ -1,6 +1,6 @@
 /* Cancelling tasks (see docs/design/cancelling.md). Linked, with the `net` runtime compiled
  * with `DS_CANCEL`, into a program that can cancel one: that can reach `time`'s `within`.
- * All on the program's main thread.
+ * All of it is about one loop's tasks (`net.c`), on that loop's thread.
  *
  * - Each running task has a record: the task that was running when it started, and those it
  *   has started, in order. A task's block is counted, and the last word of its header, which
@@ -84,7 +84,13 @@ void ds_signals_until(void *watch, double mask);
 void ds_signals_unwatch(void *watch);
 #endif
 
-static record *current;
+#ifdef DS_THREADS
+#define PER_LOOP _Thread_local
+#else
+#define PER_LOOP
+#endif
+
+static PER_LOOP record *current;
 
 #ifdef DS_THREADS
 /* `thread.c`'s: asks `task`'s thread to stop, if it's a thread's: `1` then. */
@@ -100,9 +106,9 @@ typedef struct later {
   int ok, with_n;
   double n;
 } later;
-static later *laters;
+static PER_LOOP later *laters;
 /* While cancelling: where the threads' tasks it asks to stop go. */
-static later *sweep;
+static PER_LOOP later *sweep;
 
 static void ask_later(void *t) {
   later *l = sweep;

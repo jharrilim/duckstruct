@@ -284,6 +284,9 @@ pub(crate) fn build_module<'ctx>(
   if let Some(debug) = debug {
     debug.finish(&module);
   }
+  if generator.threads() {
+    crate::llvm::tasks::one_list_each_thread(&module);
+  }
   Ok(module)
 }
 
