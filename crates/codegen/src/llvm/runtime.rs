@@ -435,6 +435,48 @@ fn define_large_pages<'ctx>(
   Ok(f)
 }
 
+/// The global that holds `thread.c`'s function for free blocks of other threads.
+const POOL_MORE: &str = "ds_pool_more";
+pub(crate) const POOL_LISTS: &str = "ds_pool_lists";
+pub(crate) const POOL_ASK: &str = "ds_pool_ask";
+
+/// Lets `thread.c` move free blocks between threads: `ds_pool_ask(ptr f)` has the pool ask `f` for
+/// a block before it makes one, and `ds_pool_lists() -> ptr` gives the running thread's lists (null
+/// where there's no pool).
+pub(crate) fn share_pool<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+) -> Result<(), String> {
+  if module.get_function(POOL_LISTS).is_some() {
+    return Ok(());
+  }
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let f = module.add_function(POOL_LISTS, ptr_t.fn_type(&[], false), None);
+  let b = context.create_builder();
+  b.position_at_end(context.append_basic_block(f, "entry"));
+  let lists = match module.get_global("ds_free_blocks") {
+    Some(lists) => {
+      let here = super::tasks::intrinsic(module, "llvm.threadlocal.address", &[ptr_t.into()])?;
+      let site = e(b.build_call(here, &[lists.as_pointer_value().into()], "here"))?;
+      match site.try_as_basic_value() {
+        ValueKind::Basic(v) => v.into_pointer_value(),
+        _ => return Err("llvm.threadlocal.address gave no value".to_string()),
+      }
+    }
+    None => ptr_t.const_null(),
+  };
+  e(b.build_return(Some(&lists)))?;
+  let void_t = context.void_type();
+  let ask = module.add_function(POOL_ASK, void_t.fn_type(&[ptr_t.into()], false), None);
+  b.position_at_end(context.append_basic_block(ask, "entry"));
+  if let Some(more) = module.get_global(POOL_MORE) {
+    let f = ask.get_nth_param(0).expect("function");
+    e(b.build_store(more.as_pointer_value(), f))?;
+  }
+  e(b.build_return(None))?;
+  Ok(())
+}
+
 /// Define the pool: `ds_pool_alloc(i64 size) -> ptr`, `ds_pool_free(ptr)` (not null) and
 /// `ds_pool_realloc(ptr, i64 old_size, i64 new_size) -> ptr`.
 ///
@@ -447,7 +489,8 @@ fn define_large_pages<'ctx>(
 ///
 /// The lists and the chunk being cut are each thread's own (thread-local), so a thread
 /// that allocates (the file helper, `llvm::io`) needs no lock. A block freed on another
-/// thread than the one it came from goes on that thread's list.
+/// thread than the one it came from goes on that thread's list, and from there to those that
+/// need one, in a program that starts threads (`share_pool`).
 fn define_pool<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
@@ -488,6 +531,11 @@ fn define_pool<'ctx>(
   let lists = thread_global("ds_free_blocks", lists_t.into());
   let next_cut = thread_global("ds_pool_next", ptr_t.into());
   let chunk_end = thread_global("ds_pool_end", ptr_t.into());
+  // What `thread.c` gives blocks that other threads freed with, in a program that has threads
+  // (`share_pool`). In any other nothing sets it, so it goes.
+  let more = module.add_global(ptr_t, None, POOL_MORE);
+  more.set_initializer(&ptr_t.const_null());
+  more.set_linkage(Linkage::Private);
   let int = |n: u64| i64_t.const_int(n, false);
   let at = |base, offset| unsafe { e(builder.build_gep(i8_t, base, &[offset], "at")) };
   let call = |f: FunctionValue<'ctx>, args: &[BasicMetadataValueEnum<'ctx>], name: &str| {
@@ -520,8 +568,9 @@ fn define_pool<'ctx>(
     unsafe { e(builder.build_gep(lists_t, here(lists)?, &[int(0), class], "list")) }
   };
 
-  // ds_pool_cut(class): a new block of `class`, cut from this thread's chunk, or from a new
-  // one when what's left of it is too small. Not on the way of most allocations.
+  // ds_pool_cut(class): one that another thread freed if there is one, or else a new block of
+  // `class`, cut from this thread's chunk, or from a new one when what's left of it is too
+  // small. Not on the way of most allocations.
   let cut = module.add_function("ds_pool_cut", ptr_t.fn_type(&[i64_t.into()], false), None);
   cut.set_linkage(Linkage::Private);
   for kind in ["noinline", "cold"] {
@@ -531,9 +580,24 @@ fn define_pool<'ctx>(
       context.create_enum_attribute(id, 0),
     );
   }
-  let [entry, fresh, take] = ["entry", "fresh", "take"].map(|n| context.append_basic_block(cut, n));
-  builder.position_at_end(entry);
+  let [start, ask, asked, entry, fresh, take] =
+    ["start", "ask", "asked", "cut", "fresh", "take"].map(|n| context.append_basic_block(cut, n));
+  builder.position_at_end(start);
   let class = cut.get_nth_param(0).expect("class").into_int_value();
+  let asks = e(builder.build_load(ptr_t, more.as_pointer_value(), "more"))?.into_pointer_value();
+  let alone = e(builder.build_is_null(asks, "alone"))?;
+  e(builder.build_conditional_branch(alone, entry, ask))?;
+  builder.position_at_end(ask);
+  let more_t = ptr_t.fn_type(&[i64_t.into()], false);
+  let site = e(builder.build_indirect_call(more_t, asks, &[class.into()], "freed"))?;
+  let ValueKind::Basic(freed) = site.try_as_basic_value() else {
+    return Err("ds_pool_more gave no value".to_string());
+  };
+  let none = e(builder.build_is_null(freed.into_pointer_value(), "none"))?;
+  e(builder.build_conditional_branch(none, entry, asked))?;
+  builder.position_at_end(asked);
+  e(builder.build_return(Some(&freed)))?;
+  builder.position_at_end(entry);
   let block_bytes = e(builder.build_int_mul(class, int(GRAIN), "bytes"))?;
   let slot = e(builder.build_int_add(block_bytes, int(GRAIN), "slot"))?;
   let (next_at, end_at) = (here(next_cut)?, here(chunk_end)?);

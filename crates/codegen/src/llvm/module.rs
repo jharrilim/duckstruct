@@ -84,8 +84,8 @@ pub(crate) fn host_target_machine(level: OptLevel) -> Result<TargetMachine, Stri
 }
 
 /// What's called from outside the module: `main` by the system, and the rest by the C
-/// runtimes (`net.c`, `sqlite.c`, `crypto.c`, `compress.c`) linked with it.
-const CALLED_FROM_OUTSIDE: [&str; 8] = [
+/// runtimes (`net.c`, `sqlite.c`, `crypto.c`, `compress.c`, `thread.c`) linked with it.
+const CALLED_FROM_OUTSIDE: [&str; 10] = [
   "main",
   super::net::FINISH,
   super::net::BLOCK,
@@ -94,6 +94,8 @@ const CALLED_FROM_OUTSIDE: [&str; 8] = [
   super::crypto::BLOCK,
   super::compress::BLOCK,
   super::ffi::BLOCK,
+  super::runtime::POOL_LISTS,
+  super::runtime::POOL_ASK,
 ];
 
 /// What a shared library runs as it's loaded (`kind = "library"`): the top level, `main`
@@ -388,6 +390,7 @@ mod tests {
       crate::llvm::crypto::RUNTIME_C,
       crate::llvm::compress::RUNTIME_C,
       crate::llvm::ffi::RUNTIME_C,
+      crate::llvm::threads::RUNTIME_C,
     ];
     let mut called = vec!["main"];
     for line in runtimes.iter().flat_map(|c| c.lines()) {

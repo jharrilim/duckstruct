@@ -150,6 +150,12 @@ and `await`'s result is read out of the task, so it's `dup`ed like a field.
   resumed it reads `t`'s result. This also makes output order match JavaScript.
 - **Finishing**: the body's value is stored in the task, which is marked done, its
   waiters are queued, and the coroutine releases its reference and frees its frame.
+- **Ending with itself**: `keep(asks, next).await`, last of all in `keep`, goes back to the
+  function's start with those arguments (`loop_awaits` in `mir/recursion.rs`), in any build. As a
+  call it left a task and its frame waiting in every round, so one that answers a channel for as
+  long as the program runs took more memory for each answer. It has to be the function itself: two
+  that end with each other still do, and so does any in JavaScript. All the rounds are one task, so
+  it ends without a turn for each of them, which JavaScript's takes.
 - `await` on an array or object awaits each task in it, one after another (a loop over an
   array of tasks; each field of an object). Tasks whose results have different layouts, or
   an array mixing tasks with other values, give an array of the join of the results.

@@ -44,7 +44,7 @@ mod number_bytes;
 mod pieces;
 pub mod printers;
 mod rc;
-mod runtime;
+pub(crate) mod runtime;
 pub mod sort;
 pub mod sqlite;
 mod string_methods;
@@ -381,6 +381,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       self.cancels.set(true);
       program = mir::lower_program(self)?;
     }
+    // (However it's built: a server that's only being tried is to run as long.)
+    mir::loop_awaits(&mut program);
     if self.opt_level != crate::OptLevel::None {
       // (Not with variables described: a total would show as more than it is.)
       if !self.debug_variables() {

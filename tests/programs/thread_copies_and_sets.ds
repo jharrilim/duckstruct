@@ -1,0 +1,30 @@
+// skip-js: `thread` needs a native build
+// An array that's both changed with `set` and given to threads: each has a copy of its own to make, and they're not
+// the same one. A thread's leaves the original as it was.
+use thread::{ thread }
+
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let n = count(5) as i32
+
+f total(xs: [i32]): i32 = for x in xs |0| |sum| sum + x
+f joined(names: [string]): string = names.join(",")
+
+// `xs` is still used after, so `set` copies it.
+f changed(xs: [i32], names: [string]) {
+  let ys = xs.set(0, 100)
+  let others = names.set(1, "changed ${n}")
+  print("${total(xs)} ${total(ys)} ${joined(names)} ${joined(others)}")
+}
+f threads(xs: [i32], names: [string]) {
+  let tasks = for i in 0..3 { thread(f(stop) = "${i}: ${total(xs)} ${joined(names)}") }
+  for t in tasks { print(t.await) }
+  let _ = thread(f(stop) = xs.set(0, 7).length() + names.set(0, "theirs").length()).await
+  print("${total(xs)} ${joined(names)}")
+}
+
+let xs = for i in 0..n { i }
+let names = for i in 0..n { "name ${i}" }
+changed(xs, names)
+threads(xs, names).await
+threads(xs, names).await
+changed(xs, names)

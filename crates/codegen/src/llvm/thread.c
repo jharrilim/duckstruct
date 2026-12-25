@@ -83,6 +83,60 @@ static void poke(void) {
   }
 }
 
+/* Free blocks, from one thread to another. The program's pool (`runtime.rs`) keeps what a thread
+ * frees for that thread. Where one thread makes what another lets go of, as with all that's
+ * captured or returned, one would have more and more while the other goes on making new ones. So a
+ * thread gives all it has here now and then (`ds_pool_give`), and one that has none looks here
+ * before it makes any (`more_blocks`).
+ *
+ * For each class (a size) that's a stack of lists. A free block's first word is the next in its
+ * list, and the first of each list has the next list in its second: the smallest have two. The
+ * lists are short, as a thread takes a whole one: with long ones, those that come next would find
+ * none, and make more than are needed, again and again. */
+enum { CLASSES = 1024 / 16 + 1, BATCH = 32 };
+extern void **ds_pool_lists(void);
+extern void ds_pool_ask(void *(*more)(int64_t));
+static void *_Atomic given[CLASSES];
+static pthread_mutex_t giving = PTHREAD_MUTEX_INITIALIZER;
+
+void ds_pool_give(void) {
+  void **lists = ds_pool_lists();
+  if (!lists) return;
+  /* (Cut up before it has the lock, as that reads each of them.) */
+  void **cut[CLASSES], **last[CLASSES];
+  for (int class = 0; class < CLASSES; class ++) {
+    void **first = cut[class] = lists[class];
+    lists[class] = NULL;
+    while (first) {
+      void **end = first;
+      for (int i = 1; i < BATCH && end[0]; i++) end = end[0];
+      void **rest = end[0];
+      end[0] = NULL;
+      first[1] = rest;
+      last[class] = first;
+      first = rest;
+    }
+  }
+  pthread_mutex_lock(&giving);
+  for (int class = 0; class < CLASSES; class ++) {
+    if (!cut[class]) continue;
+    last[class][1] = given[class];
+    given[class] = cut[class];
+  }
+  pthread_mutex_unlock(&giving);
+}
+
+/* A block of `class`, the rest of its list becoming this thread's: NULL if none was given. */
+static void *more_blocks(int64_t class) {
+  if (!atomic_load_explicit(&given[class], memory_order_relaxed)) return NULL;
+  pthread_mutex_lock(&giving);
+  void **first = given[class];
+  if (first) given[class] = first[1];
+  pthread_mutex_unlock(&giving);
+  if (first) ds_pool_lists()[class] = first[0];
+  return first;
+}
+
 static void *worker(void *slot) {
   int64_t at = (int64_t)(intptr_t)slot;
   for (;;) {
@@ -99,6 +153,7 @@ static void *worker(void *slot) {
     current = j;
     j->entry((int64_t)(intptr_t)j->work, j->id, (int64_t)(intptr_t)j);
     current = NULL;
+    ds_pool_give();
     pthread_mutex_lock(&mutex);
     running[at] = NULL;
     j->next = done_head;
@@ -114,6 +169,7 @@ static void setup(void) {
   long cpus = sysconf(_SC_NPROCESSORS_ONLN);
   most = cpus > 4 ? cpus : 4;
   running = must(calloc((size_t)most, sizeof *running));
+  ds_pool_ask(more_blocks);
   pthread_condattr_t attr;
   pthread_condattr_init(&attr);
   pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
@@ -238,6 +294,7 @@ int ds_threads_done(void) {
     in_order = next;
     any = 1;
   }
+  if (any) ds_pool_give();
   return any;
 }
 

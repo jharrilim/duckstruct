@@ -629,6 +629,34 @@ fn recursion_that_adds_up_is_a_loop() {
   }
 }
 
+/// An async function that ends by waiting for itself starts again, and one that has something left
+/// to do after that doesn't.
+#[test]
+fn an_async_function_that_ends_with_itself_is_a_loop() {
+  let calls_itself = |body: &str| {
+    let source = format!("f go(n: number, most: number, one: Task<number>): Task<number> = {body}");
+    with_mir(&source, |program, _| {
+      super::loop_awaits(program);
+      let go = |f: &&super::Function| f.name.starts_with("f_go") && f.coroutine;
+      let go = program.functions.iter().find(go).expect("go");
+      let insts = go.blocks.iter().flat_map(|b| &b.insts);
+      insts
+        .filter(|i| matches!(&i.op, Op::Call { func, .. } if *func == go.name))
+        .count()
+    })
+  };
+  let table = [
+    ("if n > most { n } else { go(n + one.await, most, one).await }", 0),
+    ("{ let m = one.await; if m > most { m } else if m == 2 { go(m + 2, most, one).await } else { go(m + 1, most, one).await } }", 0),
+    ("if n > most { n } else { 1 + go(n + one.await, most, one).await }", 1),
+    ("if n > most { n } else { let m = go(n + one.await, most, one).await; print(m); m }", 1),
+    ("if n > most { n } else { go(go(n + one.await, most, one).await, most, one).await }", 1),
+  ];
+  for (body, calls) in table {
+    assert_eq!(calls_itself(body), calls, "{body}");
+  }
+}
+
 /// (Nor is it one if it might overflow at two places: the programs `recursion_overflow_branches`
 /// and `recursion_overflow_twice`, as there are no places here.)
 #[test]

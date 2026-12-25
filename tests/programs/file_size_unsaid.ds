@@ -1,0 +1,16 @@
+// skip-js: `file` needs a native build
+// Files that don't say how long they are: `/proc`'s say 0, and a pipe has nothing to say. (Linux.) And one that's a
+// folder, which can't be read at all.
+use file::{ read }
+
+f shown(path: string) = match read(path).await {
+  Result::Ok { value } => "${value.length()} characters, ${value.split("\n").length()} lines",
+  Result::Err { error } => "an error",
+}
+let version = read("/proc/version").await?
+print(version.starts_with("Linux version"))
+print(version.ends_with("\n"))
+print(read("/proc/self/maps").await?.length() > 1000)
+print(shown("/proc/self/none").await)
+print(shown("/").await)
+print(shown("/dev/null").await)

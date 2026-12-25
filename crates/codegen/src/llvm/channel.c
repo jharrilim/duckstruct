@@ -75,6 +75,8 @@ static waiter *all;
 int ds_thread_on_worker(void);
 void ds_thread_poke(void);
 int64_t ds_thread_stopping(double id);
+/* Gives the blocks this thread has freed to the others. */
+void ds_pool_give(void);
 
 /* Set, on the main thread, once a channel is first shared: every channel is locked from then.
  * No thread can be using a channel before that. */
@@ -232,6 +234,12 @@ void ds_chan_take(chan *c, void *out) {
   c->count--;
   c->claimed--;
   unlock_all(locked);
+#ifdef DS_THREADS
+  /* What's taken was made by another thread, perhaps, and is let go of here. One that never has to
+   * wait for more gives that back now and then. */
+  static _Thread_local unsigned taken;
+  if (locked && ++taken % 256 == 0) ds_pool_give();
+#endif
 }
 
 /* Closes it: 1, or 0 if it was already. Those waiting go on, to find it closed. */
@@ -331,6 +339,11 @@ void ds_chan_share(chan *c, const Types *types) {
  * has been cancelled (`0`). */
 int64_t ds_chan_block(chan *c) {
   pthread_mutex_lock(&lock);
+  if (c->count <= c->claimed && !c->closed) {
+    pthread_mutex_unlock(&lock);
+    ds_pool_give();
+    pthread_mutex_lock(&lock);
+  }
   while (c->count <= c->claimed && !c->closed && !ds_thread_stopping(0))
     pthread_cond_wait(&changed, &lock);
   int64_t ok = c->count > c->claimed || c->closed;
