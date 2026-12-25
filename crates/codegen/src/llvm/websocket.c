@@ -17,8 +17,8 @@ typedef unsigned char byte;
 /* Numbers nobody can guess, from the system: 256 at a time, as asking costs more than the
  * few that are wanted. */
 static void random_bytes(byte *to, size_t n) {
-  static byte pool[256];
-  static size_t left;
+  static _Thread_local byte pool[256];
+  static _Thread_local size_t left;
   for (size_t i = 0; i < n; i++) {
     if (!left) {
       if (getentropy(pool, sizeof pool) != 0) {

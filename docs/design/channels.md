@@ -122,8 +122,8 @@ changes. It's decided when the program runs. `print` writes `Channel`, and JSON 
   `__wait` ends when something is sent or the channel is closed, and `recv` looks again, in
   case another task took the value first. `__claim` reserves the value at the front for the
   `__take` after it: between threads, another could take it between a `length` and a
-  `__take`. Its `ok` is false only on a thread whose task was
-  cancelled ([threads.md](threads.md), decision 6). A channel's method never folds.
+  `__take`. Its `ok` is false only for a `sync` one that was
+  cancelled, whose code goes on. A channel's method never folds.
   `settle_channel` gives `channel()`'s call the type it's converted to (`convert_to`: a
   `let`'s type, a field's, a parameter's).
 - **JavaScript** (`js/primitive/channel.js`): `{ items, head, closed, waiting }`, tagged with

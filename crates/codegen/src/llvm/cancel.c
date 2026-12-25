@@ -91,8 +91,31 @@ void ds_signals_unwatch(void *watch);
 #endif
 
 static PER_LOOP record *current;
+/* On a thread of `thread.c`'s, what starts all that its function does (`ds_task_root`). */
+static PER_LOOP record *root;
 
 #ifdef DS_THREADS
+static void cancel(record *r);
+static void unlink_from_starter(record *r);
+
+/* `thread.c`'s, before a thread runs a function: what it starts is started by a record with no task, so
+ * that all of it can be cancelled (`ds_task_root_cancel`), until it has ended. */
+void ds_task_root(void) {
+  root = calloc(1, sizeof *root);
+  if (!root) abort();
+  current = root;
+}
+
+void ds_task_root_cancel(void) {
+  for (record *child = root->first; child; child = child->next) cancel(child);
+}
+
+void ds_task_root_over(void) {
+  while (root->first) unlink_from_starter(root->first);
+  free(root);
+  root = current = NULL;
+}
+
 /* `thread.c`'s: asks `task`'s thread to stop, if it's a thread's: `1` then. */
 int ds_threads_drop(void *task);
 
@@ -232,10 +255,13 @@ void ds_task_adopt(void *t) {
   link_to(r, current);
 }
 
-/* Nobody will wait for `t`: it goes on whatever happens to who started it. */
+/* Nobody will wait for `t`: it goes on whatever happens to who started it. (But for a thread of
+ * `thread.c`'s: that stops with all it's running.) */
 void ds_task_let_go(void *t) {
   record *r = *record_of(t);
-  if (r) unlink_from_starter(r);
+  if (!r) return;
+  unlink_from_starter(r);
+  link_to(r, root);
 }
 
 static void forget(watch *w) {

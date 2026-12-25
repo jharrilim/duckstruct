@@ -78,10 +78,12 @@ void ds_net_finish(void *of, int64_t ok, double n, void *data, void *text) {
   drop(text);
 }
 
+void ds_net_release(void);
+
 // `thread.c`'s: every loop here is one of its threads'.
 int ds_thread_on_worker(void) { return 1; }
-int64_t ds_thread_stopping(double id) { return id != id; }
 void ds_pool_give(void) {}
+void ds_thread_waits(int waits) { (void)waits; }
 
 static task *asked(task *t) {
   *t = (task){.owner = me};
@@ -158,7 +160,7 @@ static void *loop(void *of) {
     ds_chan_take(channels[me], &came);
     CHECK(came == (me + LOOPS - 1) % LOOPS * 1000 + round);
     // One that has been given up on doesn't end, even if it's been woken since.
-    if (!given_up.done && ds_chan_drop(&given_up)) given_up.done = 1;
+    if (!given_up.done && ds_chan_drop(&given_up)) ds_net_release();
     else until(&given_up);
 
     ds_net_lookup(asked(&t), localhost);

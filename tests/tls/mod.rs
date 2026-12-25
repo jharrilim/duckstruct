@@ -695,3 +695,74 @@ print(match (Server {}).listen_tls("127.0.0.1:0", ec, file("rsa.key").await).awa
     )
   );
 }
+
+/// Two threads that serve HTTPS, and four that ask them, all at once: what Mbed TLS keeps for the whole
+/// program (its keys, its random numbers, the certificates it trusts) is shared by them. Watched by
+/// ThreadSanitizer, where there is one.
+#[test]
+fn https_on_threads() {
+  let source = r#"
+use thread::{ thread }
+use task::{ channel, cancel }
+use http::{ Client, Server, Request, text }
+use net::{ listen_tls }
+use file::{ read_bytes }
+use os::{ env }
+
+f var(name: string): string = match env(name) { Option::Some { value } => value, Option::None => "" }
+f asked(address: string, n: number): Task<string> = match (Client {}).get("https://localhost:" + address.split(":")[1] + "/?n=${n}").await {
+  Result::Ok { value } => "${value.status} " + value.body.to_text_lossy(),
+  Result::Err { error } => error.message(),
+}
+
+let cert = read_bytes(var("CERT")).await?
+let key = read_bytes(var("KEY")).await?
+let ready: Channel<string> = channel()
+let site = Server {}.get("/", f(req: Request) = text(200, "hello " + match req.query_value("n") { Option::Some { value } => value, Option::None => "" }))
+let servers = for i in 0..2 |[]| |all| all.push(thread(f(stop): Task<Result<number, Error>> = {
+  let listener = listen_tls("127.0.0.1:0", cert, key).await?
+  ready.send(listener.address())
+  site.listen_on(listener).await?
+  0
+}))
+let first = match ready.recv().await { Option::Some { value } => value, Option::None => "" }
+let second = match ready.recv().await { Option::Some { value } => value, Option::None => "" }
+let clients = for i in 0..4 |[]| |all| all.push(thread(f(stop) {
+  let here = asked(first, i)
+  let there = asked(second, i + 10)
+  here.await + ", " + there.await + ", " + asked(first, i + 20).await
+}))
+for c in clients { print(c.await) }
+for s in servers { print(cancel(s).await) }
+"#;
+  let servers = Servers::start();
+  let program = Program {
+    name: "https_on_threads".to_string(),
+    source: source.to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+    modules: Vec::new(),
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let clang = Command::new("clang-22").arg("--version").output();
+  let watched = clang.is_ok_and(|o| o.status.success());
+  let compiler = Compiler::new().with_thread_sanitizer(watched);
+  let exe = build_llvm(compiler, &program, dir.path()).expect("builds");
+  let (stdout, _) = run_with_stderr(
+    Command::new(&exe)
+      .env("SSL_CERT_FILE", servers.path("ca.pem"))
+      .env("CERT", servers.path("ec.pem"))
+      .env("KEY", servers.path("ec.key")),
+  )
+  .expect("runs");
+  let mut expected = String::new();
+  for i in 0..4 {
+    expected += &format!(
+      "200 hello {i}, 200 hello {}, 200 hello {}\n",
+      i + 10,
+      i + 20
+    );
+  }
+  assert_eq!(stdout, expected + "true\ntrue\n");
+}

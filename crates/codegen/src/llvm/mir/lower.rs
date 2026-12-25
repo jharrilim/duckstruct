@@ -87,6 +87,9 @@ struct Lowerer<'g, 't> {
   /// What recursive calls assumed versions in progress return: what the function's type
   /// says, or a number, unless a conditional showed otherwise (see `provisional`).
   assumed: HashMap<String, Kind>,
+  /// A version lowered as if its recursive calls never came back, to learn what it returns
+  /// without them (`returns_without_recursion`).
+  without_recursion: Option<String>,
   /// For each function being lowered (innermost last): the variables holding the result
   /// of a recursive call whose kind was assumed, and the version called. A conditional
   /// joining one with another kind gives it that kind, as the type checker does.
@@ -106,9 +109,6 @@ struct Lowerer<'g, 't> {
   /// Lowering a blocking version (for `sync`): calls to async functions call their
   /// blocking versions, which give values rather than tasks.
   blocking: bool,
-  /// Lowering a thread's function (`thread::thread`, see `lower::threads`), and so a blocking
-  /// version run on a thread: waiting for a channel blocks the thread.
-  on_thread: bool,
   /// Whether the program has any maps.
   has_maps: bool,
   /// For each function version being lowered (innermost last), the blocks where a `?`
@@ -289,13 +289,13 @@ fn lower_with<'g>(
     nested: HashMap::new(),
     endless: None,
     assumed: HashMap::new(),
+    without_recursion: None,
     provisional: Vec::new(),
     local_functions: LocalFunctions::default(),
     functions_around: HashMap::new(),
     unmade: HashMap::new(),
     groups: HashMap::new(),
     blocking: false,
-    on_thread: false,
     has_maps: tycheck
       .ty_db
       .exprs()
@@ -619,7 +619,6 @@ impl Lowerer<'_, '_> {
     let file_coroutines = self.file_coroutines.clone();
     let block_methods = self.block_methods.clone();
     let blocking = self.blocking;
-    let on_thread = self.on_thread;
     let result = self.probe_kind(stmt.value());
     if result.is_err() {
       self.functions.truncate(lowered);
@@ -636,7 +635,6 @@ impl Lowerer<'_, '_> {
       self.file_coroutines = file_coroutines;
       self.block_methods = block_methods;
       self.blocking = blocking;
-      self.on_thread = on_thread;
     }
     result.map(|_| ())
   }
@@ -776,12 +774,7 @@ impl Lowerer<'_, '_> {
     let blocking = is_async && self.blocking;
     let coroutine = is_async && !self.blocking;
     if blocking {
-      // On a thread, one that blocks the thread where the other runs the scheduler.
-      llvm_name.push_str(if self.on_thread {
-        "__onthread"
-      } else {
-        "__sync"
-      });
+      llvm_name.push_str("__sync");
     }
     if !self.source_names.contains_key(&llvm_name) {
       // A function value's own name, if it has one: `lambda` stands in for none. A test's
@@ -934,7 +927,8 @@ impl Lowerer<'_, '_> {
   /// failed, the assumption making it use a number where it can't), lowered again
   /// assuming each other kind it may return, until one gives that kind back. Tried in
   /// turn: the kinds `first` returned other than the assumed one, then the arguments'
-  /// (an accumulator's is often the result's), then a string, a boolean and an empty
+  /// (an accumulator's is often the result's), or if it failed, first the one it returns where it
+  /// doesn't call itself; then a string, a boolean and an empty
   /// array; and after any attempt giving another kind, that kind (`[]`, say, giving an
   /// array of numbers). Failing that, lowered with the kind `first` returned, or `first`'s
   /// error.
@@ -962,6 +956,10 @@ impl Lowerer<'_, '_> {
           .filter(|k| *k != assumed),
       );
     }
+    if first.is_err() {
+      candidates
+        .extend(self.returns_without_recursion(llvm_name, def, closure, arg_kinds, coroutine));
+    }
     candidates.extend(arg_kinds.iter().copied());
     let empty = Kind::Array(self.generator.intern_array(None));
     candidates.extend([Kind::Str, Kind::Bool, empty, self.generator.map_kind(None)]);
@@ -986,6 +984,29 @@ impl Lowerer<'_, '_> {
     let f = first?;
     self.ret_kinds.insert(llvm_name.to_string(), f.ret);
     self.lower_body(llvm_name, def, closure, arg_kinds, Some(f.ret), coroutine)
+  }
+
+  /// What a version returns where it doesn't call itself: a `Result` of what its base case gives and of the
+  /// errors it stops at (`go(n + 1)?`, which can't be lowered with the call a number). Lowered to
+  /// find out, and then forgotten.
+  fn returns_without_recursion(
+    &mut self,
+    llvm_name: &str,
+    def: &FunctionDef,
+    closure: Option<usize>,
+    arg_kinds: &[Kind],
+    coroutine: bool,
+  ) -> Option<Kind> {
+    let lowered = self.functions.len();
+    let (ret_kinds, assumed) = (self.ret_kinds.clone(), self.assumed.clone());
+    let file_coroutines = self.file_coroutines.clone();
+    let outer = self.without_recursion.replace(llvm_name.to_string());
+    let found = self.lower_body(llvm_name, def, closure, arg_kinds, None, coroutine);
+    self.without_recursion = outer;
+    self.functions.truncate(lowered);
+    (self.ret_kinds, self.assumed) = (ret_kinds, assumed);
+    self.file_coroutines = file_coroutines;
+    found.ok().map(|f| f.ret)
   }
 
   fn lower_body(
@@ -4533,12 +4554,6 @@ impl Lowerer<'_, '_> {
           let work = self.expr(b, work, scope)?;
           return self.start_thread(b, work);
         }
-        // `time::sleep` on a thread: the thread waits, unless its task is cancelled first.
-        ("__time_sleep", [ms]) if is_external && self.blocking && self.on_thread => {
-          let ms = self.expect_kind(b, ms, scope, Kind::Number)?;
-          let ok = b.emit(Kind::Bool, Op::Thread(super::ThreadOp::Sleep, vec![ms]));
-          return self.leaf_outcome(b, ok);
-        }
         ("__thread_stop_requested", [id]) if is_external => {
           let id = self.expect_kind(b, id, scope, Kind::Number)?;
           return Ok(b.emit(Kind::Bool, Op::Thread(super::ThreadOp::Stopping, vec![id])));
@@ -6110,6 +6125,10 @@ impl Lowerer<'_, '_> {
     ret: Kind,
     assumed: bool,
   ) -> Var {
+    if assumed && self.without_recursion.as_ref() == Some(&func) {
+      b.terminate(super::Terminator::Abort);
+      return self.never_value(b);
+    }
     let v = b.emit(
       ret,
       Op::Call {

@@ -147,14 +147,7 @@ impl Lowerer<'_, '_> {
         // A leaf's `{ ok, n, data, text }`, as the `net` runtime ends it.
         let kind = super::super::emit::outcome_task(self.generator);
         let _ = ty;
-        if self.blocking && self.on_thread {
-          // On a thread, the thread waits, and the outcome itself (which `await` gives as it
-          // is): `ok` false if the thread's task was cancelled.
-          let ok = simple(ChannelOp::Block, Kind::Bool, b);
-          self.leaf_outcome(b, ok)?
-        } else {
-          simple(ChannelOp::Wait, kind, b)
-        }
+        simple(ChannelOp::Wait, kind, b)
       }
       _ => {
         return Err(format!(

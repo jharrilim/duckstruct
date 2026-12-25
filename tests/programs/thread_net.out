@@ -1,0 +1,13 @@
+a listener on one thread, and clients on others
+ok 90
+ok 30
+ok 70
+a web server on a thread, until it's cancelled
+200 hi
+200 slow, 200 from a file, 404 Not Found
+200 slow, 200 from a file, 404 Not Found
+200 slow, 200 from a file, 404 Not Found
+200 slow, 200 from a file, 404 Not Found
+true
+gone
+end

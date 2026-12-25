@@ -40,6 +40,10 @@
  * signature isn't checked, and Mbed TLS's rules refuse it in the rest of a chain. */
 #define PSA_WANT_ALG_SHA_1 1
 
+/* Several threads can use it at once (`thread`'s). */
+#define MBEDTLS_THREADING_C
+#define MBEDTLS_THREADING_PTHREAD
+
 /* Reading certificates, and random numbers from the system. */
 #define MBEDTLS_FS_IO
 #define MBEDTLS_HAVE_TIME

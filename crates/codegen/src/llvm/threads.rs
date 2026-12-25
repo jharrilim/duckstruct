@@ -9,8 +9,9 @@
 //! - What the function returns is moved into the task. A block freed on another thread than the one
 //!   that made it goes from there to those that need one (`runtime::share_pool`).
 //! - A channel is one block they all change, under a lock (`channel.c`).
-//! - Tasks and the things the system keeps (a socket's number is a value, but what it's for isn't)
-//!   are the main thread's: a thread can't be given one.
+//! - Each thread runs a loop of its own for the tasks its function starts, as the main thread does
+//!   (docs/design/http-threads.md). A task stays on the thread that started it, and so does what
+//!   the system keeps for one (a connection, a database): a thread can't be given either ([`unshareable`]).
 
 use inkwell::module::Linkage;
 use inkwell::values::{BasicValueEnum, FunctionValue, ValueKind};
@@ -28,10 +29,6 @@ pub(crate) const START: &str = "ds_thread_start";
 /// cancelled.
 pub(crate) const STOPPING: &str = "ds_thread_stopping";
 
-/// `ds_thread_sleep(double ms) -> i1`, on a thread: waits `ms` milliseconds, or until the
-/// thread's task is cancelled (false then).
-pub(crate) const SLEEP: &str = "ds_thread_sleep";
-
 fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
   r.map_err(|err| err.to_string())
 }
@@ -45,7 +42,19 @@ fn returned<'ctx>(
   }
 }
 
-/// Why a value of `kind` can't be given to a thread, if it can't.
+/// The library's structs that name something kept for one thread's tasks, and what to say of each.
+const KEPT: [(&str, &str); 8] = [
+  ("net/Connection", "a connection"),
+  ("net/Listener", "a listener"),
+  ("net/Socket", "a UDP socket"),
+  ("websocket/WebSocket", "a WebSocket"),
+  ("sqlite/Db", "a database"),
+  ("os/Child", "a program that was started"),
+  ("os/Reader", "what a program writes"),
+  ("os/Stdin", "stdin"),
+];
+
+/// What in a value of `kind` can't be given to another thread, if anything.
 pub(crate) fn unshareable(generator: &super::LlvmGenerator<'_>, kind: Kind) -> Option<String> {
   let mut seen = Vec::new();
   unshareable_in(generator, kind, &mut seen)
@@ -66,11 +75,19 @@ fn unshareable_in(
       Some(carried) => unshareable_in(generator, carried, seen),
       None => Some("a channel whose values' kind isn't known".to_string()),
     },
-    Kind::Object(id) => generator
-      .shape(id)
-      .fields
-      .iter()
-      .find_map(|(_, k)| unshareable_in(generator, *k, seen)),
+    Kind::Object(id) => {
+      let shape = generator.shape(id);
+      let kept = KEPT
+        .iter()
+        .find(|(name, _)| shape.name.as_deref() == Some(name));
+      match kept {
+        Some((_, what)) => Some(what.to_string()),
+        None => shape
+          .fields
+          .iter()
+          .find_map(|(_, k)| unshareable_in(generator, *k, seen)),
+      }
+    }
     Kind::Func(id) => generator
       .func_shape(id)
       .captures

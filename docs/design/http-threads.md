@@ -1,6 +1,6 @@
 # HTTP on several threads
 
-Status: steps 1 and 2 built, and the first half of 3. Step 4 of [sharing.md](sharing.md).
+Status: steps 1 to 3 built. Step 4 of [sharing.md](sharing.md).
 
 ## Goal
 
@@ -91,14 +91,38 @@ file that's been read, a hash, a name looked up, a thread's job that's over, a c
 asked for it. There were five pipes for these, each with a list and lock of its own, and all went to the main thread. One that isn't
 waiting isn't woken, which saves writing to the pipe and reading it.
 
-**As built so far**, what the runtimes keep is each thread's own (`PER_LOOP` in `net.c`, `files.c`, `crypto.c` and `cancel.c`, and
-the list of ready tasks) in programs that start threads, and in others it's as it was. Threads don't run their loops yet: that's the
-second half. `loop_test.c` runs six at once, with ThreadSanitizer. Open files are the exception: their numbers are the
+**As built**, what the runtimes keep is each thread's own (`PER_LOOP` in `net.c`, `files.c`, `crypto.c`, `cancel.c` and `sqlite.c`,
+and the list of ready tasks) in programs that start threads, and in others it's as it was. `loop_test.c` runs six loops at once, with
+ThreadSanitizer. Open files are the exception: their numbers are the
 whole program's, with a lock, as one helper does what's asked of them, in order. So a `File` can go to another thread.
 
 The example's server, the `hello` one, 20,000 files written and read, and 50,000 round trips between a thread and a task all take
 what they took. Programs that wait for nothing compile to the same code.
-A thread that waits for a channel through its loop, rather than blocked on it, takes 29.8 µs for a round trip instead of 28.1.
+Threads that run their loops changed little either. The example answers 17,900 searches a second with 32 connections, and 12,900 with 8,
+where it was 17,600 and 13,300 on the same day. 50,000 round trips between a thread and a task take 1.46 s instead of 1.39. 20,000 files
+written and read on 4 threads take 1.0 to 1.2 s, against 3.9 on one.
+
+The first version of the pool answered only 10,400 with 32 connections. A burst of jobs started a thread for each, up to 30, and nothing
+kept them all from computing at once. The limit is on how many run, for starting a thread and for taking a job.
+
+**A thread's function is lowered as it'd be anywhere**, so one that waits is a coroutine. Its entry calls it, runs the
+loop until nothing's left (`ThreadOp::Loop`), and puts the value in the thread's task, unless that's been cancelled by then. What was
+opened and not closed is closed after that, connections kept for later among them.
+
+- **Cancelling is a letter** to the loop that's running the function. All that the function starts belongs to one record
+  (`ds_task_root`), and the letter cancels what's under it. That includes tasks nobody waits for (`let _ = ...`), which on the main thread
+  go on whatever happens to who started them: a cancelled web server would otherwise wait for its idle connections to time out.
+- **Threads that wait don't use up the pool.** It has as many places as processors, or 4, for threads that compute. One that's
+  waiting in its loop gives up its place, and there can be 256 of those (fewer where a program can have few files open). When they
+  wake, more can be running than there are processors, which the system shares out.
+- **A thread can start threads**, whose values come back to its loop. `Stop.requested()` goes by the thread's own number, so an inner
+  thread can ask the outer one's.
+- **A task that waits for a channel keeps its thread's loop going**, as another thread may send. On the main thread it doesn't keep the
+  program going, as before: once no thread is left, nobody will.
+- **Files are read and written on the thread itself**, if it has nothing else to do meanwhile. Otherwise one helper would do it for all.
+- **What's one thread's is refused by its type**: a task, and the library's `Connection`, `Listener`, `Socket`, `WebSocket`, `Db`,
+  `Child`, `Reader` and `Stdin`, or anything with one in it, wherever it'd cross (captured, returned, sent, or at the top level).
+- **Mbed TLS is compiled to be used by several threads** (`MBEDTLS_THREADING_C`), as its keys and random numbers are the whole program's.
 
 ### 2. A server asks for threads
 
@@ -204,8 +228,6 @@ that have one don't change.
 | `http.ds`, `net.ds` | `threads`, and giving a connection to another loop |
 | New | `Shared` |
 
-A thread's function that waits for a channel blocks its thread now. It'd run its loop instead, and look the same from outside.
-
 ## What to expect
 
 The example at about 20,000 searches a second with 8 connections, near Rust's 21,000. That's an estimate, from four servers that share
@@ -229,6 +251,6 @@ Each is of use by itself:
 3. **A loop for each thread** (decision 1). The large one, in two halves:
    1. The runtimes keep what's a loop's for each thread, with an inbox. Nothing to see from outside. Built.
    2. A thread's function that waits is a coroutine, and its thread runs its loop. What can't leave a loop is refused, from the same
-      moment.
+      moment. Built.
 4. **`Server.threads`** (decision 2), on top of it.
 5. **The example uses both**, and is measured against Rust again.

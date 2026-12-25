@@ -12,6 +12,7 @@
  * failures, and for TLS's, `TLS ` or `UNTRUSTED ` and the problem in words, for a person. */
 
 #include <errno.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +42,7 @@ typedef struct {
 static mbedtls_ssl_config config;
 static mbedtls_x509_crt roots;
 static int ready;
+static pthread_mutex_t setting_up = PTHREAD_MUTEX_INITIALIZER;
 
 /* Where systems keep the certificates they trust, in one file. */
 static const char *const ROOTS[] = {
@@ -73,7 +75,8 @@ static const char *load_roots(void) {
 
 static const char *protocols[] = {"http/1.1", NULL};
 
-static const char *set_up(void) {
+/* With the lock. */
+static const char *set_up_once(void) {
   if (ready) return NULL;
   if (psa_crypto_init() != PSA_SUCCESS) return "TLS it has no random numbers to use";
   const char *problem = load_roots();
@@ -90,6 +93,13 @@ static const char *set_up(void) {
   mbedtls_ssl_conf_ca_chain(&config, &roots, NULL);
   ready = 1;
   return NULL;
+}
+
+static const char *set_up(void) {
+  pthread_mutex_lock(&setting_up);
+  const char *problem = set_up_once();
+  pthread_mutex_unlock(&setting_up);
+  return problem;
 }
 
 static int send_some(void *to, const unsigned char *data, size_t len) {
@@ -125,7 +135,7 @@ static const char *untrusted(uint32_t flags) {
 
 /* The code for the failure `err` of a call on `t`. */
 static const char *why(tls *t, int err) {
-  static char other[48];
+  static _Thread_local char other[48];
   if (err == SOCKET_FAILED && t->err) return ds_net_errno_name(t->err);
   switch (err) {
   case MBEDTLS_ERR_X509_CERT_VERIFY_FAILED: return untrusted(mbedtls_ssl_get_verify_result(&t->ssl));

@@ -18,10 +18,9 @@
  *
  * - Every channel is changed under one lock, from when the first thread starts
  *   (`ds_chan_threads`). Until then, and in a program with none, it's never taken.
- * - A thread waits for a value by blocking (`ds_chan_block`) until one is sent, the channel
- *   is closed, or its task is cancelled. A task waits as before; a thread that sends to it
- *   can't end its leaf, which is the main thread's, so it hands the leaf over, through the
- *   thread runtime's pipe (`ds_chan_deliver`).
+ * - A task waits on the thread that started it. One that sends to it from another thread hands it to the
+ *   loop of its own (`ds_loop_post`), which ends it. On a thread of `thread.c`'s it keeps that
+ *   thread's loop waiting, as any other may send.
  *
  * `thread`'s `Shared` keeps its value in a channel of its own, as the one value in it. That's read where
  * it is (`ds_chan_peek`), by any number of threads at once, and changed by one alone, between
@@ -59,6 +58,10 @@ typedef struct waiter {
   struct waiter *next, *previous;     /* on its channel */
   struct waiter *next_all, *previous_all; /* of every channel, to find one by its task */
   int ok;
+  /* On a thread of `thread.c`'s, whether `net.c` was told of it when it began to wait: it goes on
+   * waiting, as another thread may send. On the main thread it's told once the task goes on, as with no
+   * thread running nothing will. */
+  int held;
 } waiter;
 
 typedef struct chan {
@@ -85,17 +88,14 @@ static waiter *all;
 /* `net.c`'s: this thread's loop, and sending it a letter. */
 void *ds_loop_here(void) __attribute__((weak));
 void ds_loop_post(void *sent) __attribute__((weak));
-/* `thread.c`'s: whether the running thread's task has been cancelled. */
-int64_t ds_thread_stopping(double id);
+/* `thread.c`'s: whether this is one of its threads. */
+int ds_thread_on_worker(void);
 /* Gives the blocks this thread has freed to the others. */
 void ds_pool_give(void);
 
 /* Set, on the main thread, before the first thread starts: every channel is locked from then. */
 static int threaded;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-/* Broadcast when a value is sent, a channel closed, or a thread's task cancelled. */
-static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
-
 static int lock_all(void) {
   if (!threaded) return 0;
   pthread_mutex_lock(&lock);
@@ -140,21 +140,17 @@ static void woken(letter *l) {
   waiter *w = (waiter *)l;
   pthread_mutex_lock(&lock);
   void *task = w->task;
-  int ok = w->ok;
+  int ok = w->ok, held = w->held;
   forget_waiter(w);
   pthread_mutex_unlock(&lock);
   if (!task) return;
-  ds_net_hold();
+  if (!held) ds_net_hold();
   ds_net_done(task, ok);
 }
 #endif
 
-/* The first task waiting goes on, or all of them; and the threads waiting look again. With
- * the lock, if there is one. */
+/* The first task waiting goes on, or all of them. With the lock, if there is one. */
 static void wake(chan *c, int every, int ok) {
-#ifdef DS_THREADS
-  if (threaded) pthread_cond_broadcast(&changed);
-#endif
   while (c->first) {
     waiter *w = c->first;
     void *task = w->task;
@@ -167,8 +163,9 @@ static void wake(chan *c, int every, int ok) {
       continue;
     }
 #endif
+    int held = w->held;
     forget_waiter(w);
-    ds_net_hold();
+    if (!held) ds_net_hold();
     ds_net_done(task, ok);
     if (!every) return;
   }
@@ -282,6 +279,7 @@ void ds_chan_wait(chan *c, void *task) {
 #ifdef DS_THREADS
   w->letter.to = ds_loop_here();
   w->letter.open = woken;
+  if ((w->held = ds_thread_on_worker())) ds_net_hold();
 #endif
   w->task = task;
   w->on = c;
@@ -295,11 +293,13 @@ void ds_chan_wait(chan *c, void *task) {
   unlock_all(locked);
 }
 
-/* For `net.c`'s `ds_net_drop`: if `task` is waiting for a channel, it no longer is, and 1. */
+/* For `net.c`'s `ds_net_drop`: if `task` is waiting for a channel, it no longer is, and 1. It's held
+ * from then on, for `net.c` to end. */
 int ds_chan_drop(void *task) {
   int locked = lock_all();
   for (waiter *w = all; w; w = w->next_all) {
     if (w->task != task) continue;
+    if (!w->held) ds_net_hold();
     /* (Or if it has been woken, and that's on its way.) */
     if (w->on) {
       unlink_waiter(w);
@@ -390,32 +390,6 @@ int64_t ds_chan_leave(chan *c, int64_t alone) {
 }
 
 #ifdef DS_THREADS
-
-/* On a thread: waits until there's a value in `c` or it's closed (`1`), or the thread's task
- * has been cancelled (`0`). */
-int64_t ds_chan_block(chan *c) {
-  pthread_mutex_lock(&lock);
-  if (c->count <= c->claimed && !c->closed) {
-    pthread_mutex_unlock(&lock);
-    ds_pool_give();
-    pthread_mutex_lock(&lock);
-  }
-  while (c->count <= c->claimed && !c->closed && !ds_thread_stopping(0))
-    pthread_cond_wait(&changed, &lock);
-  int64_t ok = c->count > c->claimed || c->closed;
-  pthread_mutex_unlock(&lock);
-  return ok;
-}
-
 /* `thread.c`'s, before the first thread starts. */
 void ds_chan_threads(void) { threaded = 1; }
-
-/* `thread.c`'s, once a thread's task has been asked to stop: the threads waiting look again. */
-void ds_chan_stir(void) {
-  if (!threaded) return;
-  pthread_mutex_lock(&lock);
-  pthread_cond_broadcast(&changed);
-  pthread_mutex_unlock(&lock);
-}
-
 #endif

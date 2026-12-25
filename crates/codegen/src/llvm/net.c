@@ -324,6 +324,8 @@ void ds_crypto_drop(void *task);
  * to the others. */
 int ds_thread_on_worker(void);
 void ds_pool_give(void);
+/* That this one, one of its own, waits from here on, or no longer does. */
+void ds_thread_waits(int waits);
 /* Children, signals and stdin are the main thread's. */
 #define ON_MAIN !ds_thread_on_worker()
 #else
@@ -1399,6 +1401,15 @@ void ds_loop_help(int64_t which, void *given, void (*run)(letter *), void (*open
   l->run = run;
   l->next = NULL;
   ds_loop_expect(l, open);
+#ifdef DS_THREADS
+  /* A whole file that's read or written on a thread with nothing else to do is no trouble there, and
+   * so files are read at once on several. */
+  if (which == READS && pending == 1 && !ON_MAIN) {
+    run(l);
+    ds_loop_post(l);
+    return;
+  }
+#endif
   pthread_mutex_lock(&h->mutex);
   if (!h->started) {
     pthread_t thread;
@@ -2446,11 +2457,7 @@ void ds_net_drop(void *task) {
   ds_crypto_drop(task);
 #endif
 #ifdef DS_CHANNELS
-  /* A channel's waits aren't held until they end, so this one is now. */
-  if (ds_chan_drop(task)) {
-    pending++;
-    fail(task, "");
-  }
+  if (ds_chan_drop(task)) fail(task, "");
 #endif
 }
 #endif
@@ -2478,6 +2485,15 @@ static int deliver(void) {
   }
   return any;
 }
+
+#ifdef DS_THREADS
+/* `thread.c`'s: a thread's function has returned, and nothing it started is still going. What it
+ * opened and didn't close is closed, as the program's is when that ends. */
+void ds_loop_over(void) {
+  for (int64_t i = 0; i < slot_count; i++)
+    if (slots[i].used) close_connection(&slots[i]);
+}
+#endif
 
 #ifdef __APPLE__
 /* `poll()`, but for devices too. macOS's refuses those that stdin can be (`/dev/null`,
@@ -2579,7 +2595,15 @@ int ds_net_wait(void) {
     abort();
   }
   int came = lettered && letters_came();
-  int got = wait_on(fds, n, ready_head || came ? 0 : until_limit());
+  int limit = ready_head || came ? 0 : until_limit();
+#ifdef DS_THREADS
+  int waits = limit != 0 && !ON_MAIN;
+  if (waits) ds_thread_waits(1);
+#endif
+  int got = wait_on(fds, n, limit);
+#ifdef DS_THREADS
+  if (waits) ds_thread_waits(0);
+#endif
   if (lettered) opened = open_letters(got > 0 && fds[0].revents);
   if (got > 0) {
     nfds_t k = lettered;

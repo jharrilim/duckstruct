@@ -986,11 +986,23 @@ impl<'ctx> Emitter<'_, 'ctx> {
           Some(v)
         }
       }
-      ThreadOp::Stopping | ThreadOp::Sleep => {
-        let name = match op {
-          ThreadOp::Sleep => crate::llvm::threads::SLEEP,
-          _ => crate::llvm::threads::STOPPING,
-        };
+      ThreadOp::Loop => {
+        let tasks = Tasks { context, module };
+        // (Its own task first, as it's an error if nothing's left that could end that.)
+        if let Some(task) = args.first() {
+          e(builder.build_call(tasks.run_until()?, &[values[task].into()], ""))?;
+        }
+        e(builder.build_call(tasks.run()?, &[], ""))?;
+        None
+      }
+      ThreadOp::Ended => {
+        let task = values[&args[0]].into_pointer_value();
+        let state = e(builder.build_load(i64_t, task, "state"))?.into_int_value();
+        let done = i64_t.const_int(1, false);
+        Some(e(builder.build_int_compare(inkwell::IntPredicate::EQ, state, done, "ended"))?.into())
+      }
+      ThreadOp::Stopping => {
+        let name = crate::llvm::threads::STOPPING;
         let stopping = libc(name, i64_t.fn_type(&[f64_t.into()], false));
         let n = returned(e(builder.build_call(
           stopping,

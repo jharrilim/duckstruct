@@ -113,8 +113,6 @@ wait; other tasks go on meanwhile.
 - Timers due at the same time finish in the order they were started.
 - `sleep(0)`, or less, finishes on the next turn, after the tasks that are ready now.
 - The program runs until its last `sleep` is over, waited for or not.
-- On a thread (`thread::thread`, native only), it blocks the thread, and cancelling the
-  thread's task wakes it at once: see [What a thread can use](../thread/#what-a-thread-can-use).
 - `sync sleep(ms)` stops everything for that long. In JavaScript that keeps the processor
   busy, and a page doesn't respond meanwhile.
 

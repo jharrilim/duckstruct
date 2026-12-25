@@ -1,0 +1,93 @@
+// skip-js: `net`, `http` and `thread` need a native build
+// memory-varies: when each side has read what the other wrote depends on the threads' timing
+// Sockets on threads (docs/design/http-threads.md): each has a loop, and what it opened, of its own.
+use thread::{ thread }
+use task::{ channel, cancel }
+use net::{ connect, listen, Connection }
+use http::{ Client, Server, Request, text, serve_on }
+use time::{ sleep }
+use file::{ read, write }
+
+// Answers each line with its length.
+f answer(conn: Connection, n: number): Task<Result<number, Error>> = match conn.read_line().await? {
+  Option::Some { value } => {
+    conn.write_text("${value.length()}\n").await?
+    answer(conn, n + 1).await?
+  },
+  Option::None => { conn.close(); n },
+}
+f value(ready: Channel<string>): Task<string> = match ready.recv().await {
+  Option::Some { value } => value,
+  Option::None => "closed",
+}
+f shown(r: Result<number, Error>): string = match r {
+  Result::Ok { value } => "ok ${value}",
+  Result::Err { error } => "error " + error.message(),
+}
+f lines(address: string, times: number): Task<Result<number, Error>> = {
+  let conn = connect(address).await?
+  let total = for i in 0..times |0| |sum| {
+    conn.write_text("a".repeat(i) + "\n").await?
+    match conn.read_line().await? {
+      Option::Some { value } => sum + value.length(),
+      Option::None => sum,
+    }
+  }
+  conn.close()
+  total
+}
+
+f get(address: string, path: string): Task<string> = match (Client {}).get("http://" + address + path).await {
+  Result::Ok { value } => "${value.status} " + value.body.to_text_lossy(),
+  Result::Err { error } => "error " + error.message(),
+}
+
+f main() = {
+  print("a listener on one thread, and clients on others")
+  let ready: Channel<string> = channel()
+  let server = thread(f(stop): Task<Result<number, Error>> = {
+    let listener = listen("127.0.0.1:0").await?
+    ready.send(listener.address())
+    let first = answer(listener.accept().await?, 0)
+    let second = answer(listener.accept().await?, 0)
+    let count = first.await? + second.await?
+    listener.close()
+    count
+  })
+  let address = value(ready).await
+  let a = thread(f(stop) = lines(address, 50).await)
+  let b = thread(f(stop) = lines(address, 20).await)
+  print(shown(a.await))
+  print(shown(b.await))
+  print(shown(server.await))
+
+  print("a web server on a thread, until it's cancelled")
+  write("page.txt", "from a file").await?
+  let site = Server {}
+    .get("/hi", f(req: Request) = text(200, "hi"))
+    .get("/slow", f(req: Request) = { sleep(20).await; text(200, "slow") })
+    .get("/file", f(req: Request) = { let page = read("page.txt").await?; text(200, page) })
+  let web = thread(f(stop): Task<Result<number, Error>> = {
+    let listener = listen("127.0.0.1:0").await?
+    ready.send(listener.address())
+    site.listen_on(listener).await?
+    0
+  })
+  let at = value(ready).await
+  print(get(at, "/hi").await)
+  let from = for i in 0..4 |[]| |all| all.push(thread(f(stop) {
+    // The second goes on the connection the first left open, this thread's own.
+    let slow = get(at, "/slow")
+    let page = get(at, "/file").await
+    slow.await + ", " + page + ", " + get(at, "/none").await
+  }))
+  for t in from { print(t.await) }
+  print(cancel(web).await)
+  print(match connect(at).await { Result::Ok { value } => "still there", Result::Err { error } => "gone" })
+  0
+}
+
+match main().await {
+  Result::Ok { value } => print("end"),
+  Result::Err { error } => print(error.message()),
+}

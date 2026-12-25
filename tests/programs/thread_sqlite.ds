@@ -1,0 +1,34 @@
+// skip-js: `sqlite` and `thread` need a native build
+// memory-varies: how long each thread waits for the other's lock depends on their timing
+// A database opened on each thread (docs/design/http-threads.md), which is that thread's own.
+use thread::{ thread }
+use sqlite::{ open, Value }
+
+f count(path: string, table: string): Result<number, SqliteError> = {
+  let db = open(path)?
+  let rows = db.query("select n from " + table, [])?
+  db.close()
+  rows.length()
+}
+f fill(path: string, table: string, many: number): Result<number, SqliteError> = {
+  let db = open(path)?
+  db.exec("create table " + table + " (n integer)")?
+  for i in 0..many { db.run("insert into " + table + " values (?)", [i])? }
+  // (Not closed: it is when the function has returned.)
+  many
+}
+f shown(r: Result<number, SqliteError>): string = match r {
+  Result::Ok { value } => "${value}",
+  Result::Err { error } => error.message(),
+}
+
+f main() = {
+  let threads = for i in 0..6 |[]| |all| all.push(thread(f(stop) = fill("ducks${i}.db", "t${i}", 10 * (i + 1))))
+  for t in threads { print(shown(t.await)) }
+  for i in 0..6 { print(shown(count("ducks${i}.db", "t${i}"))) }
+  // An error's message is the thread's own too.
+  let wrong = for i in 0..6 |[]| |all| all.push(thread(f(stop) = fill("ducks${i}.db", "t${i}", 1)))
+  for t in wrong { print(shown(t.await)) }
+}
+
+main().await

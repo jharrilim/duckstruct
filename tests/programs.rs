@@ -943,9 +943,8 @@ print(rows(input.xs, input.k))
 }
 
 /// What a thread's function may not touch is refused when compiling (docs/design/threads.md):
-/// a method that a block makes each time it runs, and what's the tasks' (sockets, tasks), in it or in what it
-/// calls. (It can wait for a channel or a timer, which blocks the thread: `thread_channels`,
-/// `thread_sleep`.)
+/// a method that a block makes each time it runs, what there's one of for the program (stdin, signals),
+/// and what's another thread's (its tasks, its connections), in it or in what it calls.
 #[cfg(feature = "llvm")]
 #[test]
 fn threads_refuse_what_the_tasks_share() {
@@ -956,11 +955,36 @@ fn threads_refuse_what_the_tasks_share() {
     ),
     (
       "use os::{ stdin }\nprint(thread(f(stop) = stdin().read_line().await).await)",
-      "can't use sockets, other programs or stdin, which it would wait for (in `read_line`, which it calls)",
+      "can't use stdin (in `os::stdin`, which it calls): only the program's main thread can",
+    ),
+    (
+      "use os::{ spawn }\nprint(thread(f(stop) { let _ = spawn(\"true\", []); 1 }).await)",
+      "can't use other programs (in ",
+    ),
+    (
+      "use os::{ on_signal, Signal }\nprint(thread(f(stop) { on_signal(Signal::Term, f(s) = 1); 1 }).await)",
+      "can't use signals (in ",
+    ),
+    // Each thread opens its own.
+    (
+      "use net::{ listen }\nf go(): Task<Result<string, Error>> = {\n  let l = listen(\"127.0.0.1:0\").await?\n  thread(f(stop) = l.address()).await\n}\nlet _ = go().await",
+      "can't capture `l`, which has a listener",
+    ),
+    (
+      "use net::{ connect }\nlet _ = thread(f(stop) = connect(\"127.0.0.1:1\").await).await",
+      "can't return a connection",
+    ),
+    (
+      "use sqlite::{ open }\nlet db = open(\":memory:\")?\nf go() = thread(f(stop) = db.exec(\"\"))\nlet _ = go().await",
+      "can't use `db`, which has a database",
+    ),
+    (
+      "use task::{ channel }\nuse net::{ Connection, connect }\nf go(): Task<number> = {\n  let c: Channel<Connection> = channel()\n  thread(f(stop) = c.length()).await\n}\nprint(go().await)\nprint(match connect(\"127.0.0.1:1\").await { Result::Ok { value } => 1, Result::Err { error } => 2 })",
+      "can't capture `c`, which has a connection",
     ),
     (
       "use task::{ channel }\nf hold(c: Channel<Task<number>>) = thread(f(stop) = c.length())\nlet c: Channel<Task<number>> = channel()\nprint(hold(c).await)",
-      "can't capture a task",
+      "can't capture `c`, which has a task",
     ),
     (
       "use time::{ sleep }\nlet waiting = sleep(1)\nf work() = thread(f(stop) = waiting.await)\nprint(work().await)",

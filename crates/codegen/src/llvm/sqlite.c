@@ -42,11 +42,17 @@ typedef struct {
   char *message; /* malloc'd, or NULL */
 } slot;
 
-static slot *slots;
-static int64_t slot_count;
-static int open_code;
-static char *open_message;
-static int exit_set;
+/* A database is its thread's alone, in a program that starts threads. */
+#ifdef DS_THREADS
+#define PER_LOOP _Thread_local
+#else
+#define PER_LOOP
+#endif
+static PER_LOOP slot *slots;
+static PER_LOOP int64_t slot_count;
+static PER_LOOP int open_code;
+static PER_LOOP char *open_message;
+static PER_LOOP int exit_set;
 
 static void *must(void *p) {
   if (!p) {
@@ -101,6 +107,11 @@ static void close_all(void) {
   free(open_message);
   open_message = NULL;
 }
+
+#ifdef DS_THREADS
+/* `thread.c`'s: a thread's function has returned, and what it opened and didn't close is. */
+void ds_sqlite_over(void) { close_all(); }
+#endif
 
 double ds_sqlite_open(const char *path) {
   if (memchr(path, 0, (size_t)length_of(path))) {

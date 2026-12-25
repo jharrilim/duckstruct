@@ -1,0 +1,53 @@
+// A function that calls itself with `?`, and is declared to give any `Error`: what it returns is what its
+// other branches do.
+use json::{ JsonError }
+use time::{ sleep }
+struct P { n: number }
+
+f count(texts: [string], n: number): Result<number, Error> = {
+  let p = P::decode(texts[n])?
+  if p.n > 0 { count(texts, n + 1)? } else { n }
+}
+f matched(texts: [string], n: number): Result<string, Error> = match P::decode(texts[n])? {
+  P { n: 0 } => "at ${n}",
+  P { n: k } => matched(texts, n + 1)? + "<${k}",
+}
+f later(texts: [string], n: number): Task<Result<number, Error>> = {
+  sleep(0).await
+  if P::decode(texts[n])?.n > 0 { later(texts, n + 1).await? } else { n }
+}
+f shown<T>(r: Result<T, Error>): string = match r {
+  Result::Ok { value } => "ok ${value}",
+  Result::Err { error } => error.message(),
+}
+
+let good = ["{\"n\": 3}", "{\"n\": 2}", "{\"n\": 0}"]
+let bad = ["{\"n\": 3}", "no"]
+for texts in [good, bad] {
+  print(shown(count(texts, 0)))
+  print(shown(matched(texts, 0)))
+  print(shown(later(texts, 0).await))
+}
+
+// A function's declared result is what it's taken to give, where it's given to another.
+f run<T>(g: f(number): T): T = g(1)
+print(shown(run(f(x): Result<number, Error> = { let p = P::decode(good[1])?; p.n + x })))
+
+// What a function that ends in `print` gives can be named, as long as it isn't used.
+f told(text: string) = { let p = P::decode(text)?; print(p.n) }
+for text in bad {
+  match told(text) {
+    Result::Ok { value } => print("told"),
+    Result::Err { error } => print("couldn't"),
+  }
+}
+
+// A lambda holds on to what it uses, and not what has the name of something inside it.
+f between(low: number, high: number) = {
+  let n = "not a number"
+  let within = f(n: number) = n > low && n < high
+  let x = 5
+  let shifted = f(by: number) = { let x = by * 2; x + low }
+  print("${within(3)} ${within(30)} ${shifted(x)} ${n} ${x}")
+}
+between(1, 10)

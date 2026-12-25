@@ -1,0 +1,34 @@
+several at once
+abc
+true
+1000
+race, within and group
+closed slow
+quick
+closed late
+took longer than 20 ms
+closed beside it
+Result::Err { error: Problem { why: "it broke" } }
+cancelled where it waits, with what it started
+begun
+closed inner
+closed outer
+true
+begun again
+closed a channel
+took longer than 20 ms
+what's left is finished first
+returned
+1
+returned
+closed left over
+true
+a task given back, and threads from threads
+its own
+here, there and further
+nested
+closed the second
+true
+asking
+true
+the outer one has to stop

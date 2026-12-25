@@ -1,10 +1,14 @@
 // skip-js: `thread` needs a native build
 // memory-varies: whether a task finds a tick already sent, or waits for it, depends on the threads' timing
-// `time::sleep` on a thread (docs/design/threads.md): it blocks the thread, and cancelling the
-// thread's task wakes it at once.
+// `time::sleep` on a thread (docs/design/http-threads.md): cancelling the thread's task ends the wait at
+// once, and the function with it, as a task's.
 use thread::{ thread, Stop }
 use task::{ cancel, channel }
 use time::{ sleep, now }
+
+struct Bed { name: string }
+trait Closes { f close(self); }
+impl Closes for Bed { f close(self) = print("closed " + self.name) }
 
 // Sends a tick every 20 ms until it's asked to stop, then gives how many it sent.
 f ticker(ticks: Channel<number>, stop: Stop, n: number): Task<number> = if stop.requested() { n } else {
@@ -31,14 +35,16 @@ f main() = {
   print(ticks.recv().await)
   print(cancel(ticking).await)
 
-  // Cancelled while asleep for a minute: it wakes at once, and sees why.
+  // Cancelled while asleep for a minute: it stops there at once, and what it opened is closed.
   let before = now()
-  let long = thread(f(stop: Stop) {
+  let asleep: Channel<string> = channel()
+  let long = thread(f(stop: Stop) = with let bed = (Bed { name: "the bed" }) {
+    asleep.send("yes")
     sleep(60000).await
-    print("woke, stopped: " + if stop.requested() { "yes" } else { "no" })
+    print("never: it was cancelled")
     1
   })
-  sleep(10).await
+  asleep.recv().await
   print(cancel(long).await)
   print(now() - before < 5000)
 
