@@ -38,14 +38,101 @@ error: could not compile `main.ds` due to 1 error
 
 ==== two structs with one name
 error[type::duplicate_type]: `P` is defined twice
- --> main.ds:2:16
+ --> main.ds:3:8
   |
 1 | struct P { x: number }
   |        - `P` first defined here
-2 | f a() { struct P { y: number }; 1 }
-  |                ^ `P` defined again here
+2 | f a() { 1 }
+3 | struct P { y: number }
+  |        ^ `P` defined again here
   |
-  = help: a type is known by its name in the whole file, even one defined in a function: call one of them something else
+  = help: a type is known by its name in the whole block or file: call one of them something else
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== two structs with one name in a function
+error[type::duplicate_type]: `P` is defined twice
+ --> main.ds:1:38
+  |
+1 | f a() { struct P { x: number }; enum P { A }; 1 }
+  |                -                     ^ `P` defined again here
+  |                |
+  |                `P` first defined here
+  |
+  = help: a type is known by its name in the whole block or file: call one of them something else
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a function's struct outside it
+error[type::unknown_type]: cannot find type `P` in this scope
+ --> main.ds:2:8
+  |
+2 | let p: P = a()
+  |        ^ not a type, struct or trait name
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a function's enum outside it
+error[type::undefined]: cannot find `E::A` in this scope
+ --> main.ds:3:7
+  |
+3 | print(E::A)
+  |       ^^^^ not found in this scope
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a missing variant of a function's enum
+error[type::variant_fields]: `E::B` needs its fields
+ --> main.ds:1:43
+  |
+1 | f a() { enum E { A, B { n: i32 } }; print(E::B); E::C }
+  |                                           ^^^^ a variant with fields is built with them
+  |
+  = help: write `E::B { n }`
+
+error[type::unknown_variant]: enum `E` has no variant `C`
+ --> main.ds:1:50
+  |
+1 | f a() { enum E { A, B { n: i32 } }; print(E::B); E::C }
+  |                                                  ^^^^ not one of its variants
+  |
+  = help: its variants are `E::A`, `E::B`
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== two types with one name
+error[type::argument]: this argument doesn't fit `g`'s `p` parameter
+ --> main.ds:4:9
+  |
+4 | print(g(a()))
+  |         ^^^ expected `P`, found `P`
+  |
+  = note: these are two types called `P`, defined in different places
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a path to nothing
+error[type::undefined]: cannot find `Nope::A` in this scope
+ --> main.ds:1:9
+  |
+1 | let x = Nope::A
+  |         ^^^^^^^ not found in this scope
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== pushing something else onto an enum's variants
+error[type::argument]: this argument doesn't fit `push`'s parameter
+ --> main.ds:2:19
+  |
+2 | print([E::A].push(1))
+  |                   ^ expected `E`, found `number`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -59,7 +146,7 @@ error[type::duplicate_type]: `P` is defined twice
 2 | struct P { x: number }
   |        ^ `P` defined again here
   |
-  = help: a type is known by its name in the whole file, even one defined in a function: call one of them something else
+  = help: a type is known by its name in the whole block or file: call one of them something else
 
 error: could not compile `main.ds` due to 1 error
 

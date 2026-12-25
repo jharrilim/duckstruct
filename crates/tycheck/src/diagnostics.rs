@@ -115,6 +115,10 @@ impl Diagnostics {
     }
     diagnostic.notes.iter_mut().for_each(plain);
     diagnostic.help.iter_mut().for_each(plain);
+    if let Some(name) = diagnostic.label.as_deref().and_then(same_name) {
+      let note = format!("these are two types called `{name}`, defined in different places");
+      diagnostic.notes.push(note);
+    }
   }
 
   /// All diagnostics with severity [`diagnostics::Severity::Error`].
@@ -217,6 +221,12 @@ fn at_call(diagnostic: Diagnostic, here: &InModule, call: TextRange) -> Diagnost
     labels,
     ..diagnostic
   }
+}
+
+/// The name in "expected `Point`, found `Point`".
+fn same_name(label: &str) -> Option<&str> {
+  let (expected, found) = label.strip_prefix("expected `")?.split_once("`, found `")?;
+  (found.strip_suffix('`') == Some(expected)).then_some(expected)
 }
 
 /// `text` with parameters that are patterns, which have no name, called by where they are:

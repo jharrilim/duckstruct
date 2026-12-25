@@ -1,0 +1,12 @@
+[T::N { v: 1 }, T::P, T::S { s: "3" }]
+[T::P, T::N { v: 2 }, T::S { s: "3" }]
+2
+T::S { s: "x" }
+["p", "x"]
+[T::P, T::N { v: 1 }]
+[(1, T::P), (2, T::N { v: 2 })]
+[Option::None, Option::Some { value: 2 }]
+["a": T::P, "b": T::N { v: 1 }]
+[T::P, T::N { v: 1 }, T::P, T::S { s: "3" }]
+[T::N { v: 1 }, T::P]
+[{ k: T::P }, { k: T::N { v: 3 } }]

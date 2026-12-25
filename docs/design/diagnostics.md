@@ -88,7 +88,7 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | `type::unknown_method` | Calling a method the value doesn't have. |
 | `type::missing_field` | `Struct { ... }` without one of its fields. |
 | `type::duplicate_field` | A struct declaring a field twice. |
-| `type::duplicate_type` | A struct, enum or trait with the name of another in its file, in a function or not, or a top-level one with the name of a `let` or function before it. A type is known by its name alone. |
+| `type::duplicate_type` | A struct, enum or trait with the name of another in the same block (or at the top level), or a top-level one with the name of a `let` or function before it. |
 | `type::duplicate_parameter` | A function naming two parameters the same, reported at the second. |
 | `type::recursive_struct` | A struct that contains itself. |
 | `type::not_a_struct` | A struct literal (`Name { ... }`) whose name isn't a struct. |

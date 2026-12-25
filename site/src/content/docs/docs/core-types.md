@@ -346,8 +346,26 @@ struct Point { x: number, y: number }
 ```
 
 Its [defaults](#default-values) can't be used there by code that runs before the definition,
-since a default can use what's defined ahead of its struct. No two structs, enums or traits in a file can
-have the same name, even in different functions.
+since a default can use what's defined ahead of its struct. No two structs, enums or traits at a file's
+top level can have the same name.
+
+A struct, enum or trait can be defined in a function, or in any other block, with its `impl`s. Only that
+block can name it, though its values can go anywhere, and another function may have one of the same name:
+
+```duckstruct
+f average(numbers) {
+  struct Sum { total: number, count: number }
+  impl Sum {
+    f add(self, n): Sum = Sum { total: self.total + n, count: self.count + 1 }
+  }
+  let sum = for n in numbers |Sum { total: 0.0, count: 0.0 }| |sum| { sum.add(n) }
+  sum.total / sum.count
+}
+
+print(average([1.0, 2.0, 6.0]))   // 3
+```
+
+Only a type of the top level can be [read from JSON](../reference/json/) or a database's rows.
 
 ### Changing some fields
 

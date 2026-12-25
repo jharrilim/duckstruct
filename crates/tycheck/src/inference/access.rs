@@ -26,10 +26,7 @@ impl TyCheck {
       return Some(self.ty_db.alloc(TypedExpr::Error));
     }
     // Its fields as written (the enum's definition may not have been checked yet).
-    let fields: Vec<String> = match self.hir_db.get_def_by_name(&name) {
-      Some(Stmt::StructDef { fields, .. }) => fields.iter().map(|f| f.name.clone()).collect(),
-      _ => Vec::new(),
-    };
+    let fields = self.variant_fields.get(&name).cloned().unwrap_or_default();
     if fields.is_empty() {
       // Its type parameters, if any, stay open (`Option::None` fits any `Option<T>`).
       return Some(self.ty_db.alloc(TypedExpr::StructInstance {

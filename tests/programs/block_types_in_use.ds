@@ -1,0 +1,67 @@
+// Types defined in functions, as they are used: in maps, async functions, folds, lists and errors.
+struct Input { n: i32 }
+let n = Input::decode("{\"n\": 2}")?.n
+f keys(n) {
+  struct Key { a: i32, b: string }
+  let m: Map<Key, i32> = [Key { a: n, b: "x" }: n, Key { a: 1, b: "y" }: 9]
+  m.get(Key { a: 2, b: "x" })
+}
+print(keys(n))
+f later(n) {
+  enum State { Waiting, Ready { value: i32 } }
+  impl State {
+    f value(self) = match self { State::Ready { value } => value, State::Waiting => 0 }
+  }
+  f wait(s: State): Task<State> { sleep(0).await; State::Ready { value: s.value() + n } }
+  let s = wait(State::Waiting).await
+  let t = wait(s).await
+  t.value()
+}
+print(later(n).await)
+f machine(input) {
+  enum Token { Num { v: i32 }, Plus, Bad { c: string } }
+  f token(c): Token = match c {
+    "+" => Token::Plus,
+    "1" | "2" => Token::Num { v: n },
+    _ => Token::Bad { c },
+  }
+  let tokens: [Token] = input.split(" ").flat_map(f(c) = [token(c)])
+  let total = for t in tokens |0| |acc| { match t { Token::Num { v } => acc + v, _ => acc } }
+  (tokens, total, tokens.contains(Token::Plus))
+}
+print(machine("1 + 2 ?"))
+f shared(n) {
+  struct Node { value: i32, next: Option<Node> }
+  f push(list: Option<Node>, value): Option<Node> = Option::Some {
+    value: Node { value, next: list },
+  }
+  f sum(list: Option<Node>): i32 = match list {
+    Option::Some { value: { value, next } } => value + sum(next),
+    Option::None => 0,
+  }
+  sum(push(push(Option::None, n), 5))
+}
+print(shared(n))
+f errors(n): Result<i32, string> {
+  struct Bad { why: string }
+  impl Error for Bad { f message(self) = "bad: " + self.why }
+  f check(n) = if n > 5 {
+    Result::Ok { value: n }
+  } else {
+    Result::Err { error: Bad { why: "" + n } }
+  }
+  match check(n) {
+    Result::Ok { value } => value,
+    Result::Err { error } => Result::Err { error: error.message() }?,
+  }
+}
+print(errors(n))
+f test_like(n) {
+  if n > 1 {
+    enum Side { Left, Right }
+    f flip(s: Side): Side = match s { Side::Left => Side::Right, Side::Right => Side::Left }
+    print(flip(flip(flip(Side::Left))))
+  }
+}
+test_like(n)
+use time::{ sleep }

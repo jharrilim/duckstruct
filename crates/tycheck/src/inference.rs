@@ -124,8 +124,9 @@ pub struct TyCheck {
   keep_unguessed_branches: bool,
   trait_requirements: FxIndexMap<String, FxIndexMap<String, usize>>,
   impl_registry: FxHashSet<(String, String)>,
-  /// The methods of each impl checked, by its trait and type, and where the first is written.
-  impls_made: FxHashMap<((String, String), DatabaseIdx), Vec<TypedDatabaseIdx>>,
+  /// The methods of each impl checked, by its trait and type, and where the first is written (if
+  /// it has any).
+  impls_made: FxHashMap<ImplAt, Vec<TypedDatabaseIdx>>,
   pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
   /// Each impl method's checked function, and the HIR function it was checked from.
   impl_method_sources: FxHashMap<TypedDatabaseIdx, DatabaseIdx>,
@@ -170,6 +171,8 @@ pub struct TyCheck {
   /// Each enum's variants (`E` to `E::A`, `E::B`, ...), in order: an enum is a struct per
   /// variant, named `E::A`, and `E` as a type is the union of them.
   enum_variants: FxIndexMap<String, Vec<String>>,
+  /// The names of each variant's fields, as written.
+  variant_fields: FxHashMap<String, Vec<String>>,
   /// The traits this module defines, known before their definitions are checked, so a
   /// trait name can be a type anywhere in the file.
   trait_names: FxHashSet<String>,
@@ -311,6 +314,9 @@ const MAX_UNROLLED_BODIES: usize = 4_096;
 const RED_ZONE: usize = 256 * 1024;
 const STACK_SEGMENT: usize = 4 * 1024 * 1024;
 
+/// An impl: its trait and type, and where its first method is written.
+type ImplAt = ((String, String), Option<DatabaseIdx>);
+
 impl TyCheck {
   /// Whether this is the prelude's code, checked without knowing of any built-in method
   /// (as the checker's own tests check): its calls of them are taken on trust.
@@ -319,33 +325,41 @@ impl TyCheck {
   }
 
   pub fn new(hir_db: hir::Database) -> Self {
-    let struct_names = hir_db
-      .defs_iter()
-      .into_iter()
-      .filter_map(|(_, stmt)| match stmt {
-        Stmt::StructDef { name, .. } => Some(name.clone()),
-        _ => None,
-      })
-      .collect::<FxHashSet<String>>();
-    let struct_params: FxIndexMap<String, Vec<String>> = hir_db
-      .defs_iter()
-      .into_iter()
-      .filter_map(|(_, stmt)| match stmt {
-        Stmt::StructDef {
-          name, type_params, ..
-        } if !type_params.is_empty() => Some((name.clone(), type_params.clone())),
-        _ => None,
-      })
+    // The types' statements: the top level's, and those in blocks, which have names of their own.
+    let top_level = hir_db.defs_iter().into_iter().map(|(_, stmt)| stmt);
+    let types: Vec<Stmt> = top_level
+      .chain(hir_db.block_stmts())
+      .filter(|stmt| matches!(stmt, Stmt::StructDef { .. } | Stmt::TraitDef { .. }))
+      .cloned()
       .collect();
+    let mut struct_names: FxHashSet<String> = FxHashSet::default();
+    let mut struct_params: FxIndexMap<String, Vec<String>> = FxIndexMap::default();
     let mut enum_variants: FxIndexMap<String, Vec<String>> = FxIndexMap::default();
-    for (_, stmt) in hir_db.defs_iter() {
-      if let Stmt::StructDef { name, .. } = stmt {
-        if let Some((enum_name, _)) = name.split_once("::") {
-          enum_variants
-            .entry(enum_name.to_string())
-            .or_default()
-            .push(name.clone());
+    let mut variant_fields: FxHashMap<String, Vec<String>> = FxHashMap::default();
+    let mut trait_names: FxHashSet<String> = FxHashSet::default();
+    for stmt in &types {
+      match stmt {
+        Stmt::StructDef {
+          name,
+          type_params,
+          fields,
+          ..
+        } => {
+          struct_names.insert(name.clone());
+          if !type_params.is_empty() {
+            struct_params.insert(name.clone(), type_params.clone());
+          }
+          if let Some((enum_name, _)) = name.split_once("::") {
+            let variants = enum_variants.entry(enum_name.to_string()).or_default();
+            variants.push(name.clone());
+            let fields = fields.iter().map(|f| f.name.clone()).collect();
+            variant_fields.insert(name.clone(), fields);
+          }
         }
+        Stmt::TraitDef { name, .. } => {
+          trait_names.insert(name.clone());
+        }
+        _ => {}
       }
     }
     crate::typed_hir::register_enums(
@@ -353,21 +367,13 @@ impl TyCheck {
         .iter()
         .map(|(name, variants)| (name.clone(), variants.clone())),
     );
-    let trait_names = hir_db
-      .defs_iter()
-      .into_iter()
-      .filter_map(|(_, stmt)| match stmt {
-        Stmt::TraitDef { name, .. } => Some(name.clone()),
-        _ => None,
-      })
-      .collect();
     // Each trait's methods and signatures, up front, so code before a trait's definition
     // can use it as a type. (Its definition registers them again, reporting bad types.)
     let mut trait_requirements: FxIndexMap<String, FxIndexMap<String, usize>> =
       FxIndexMap::default();
     let mut trait_signatures: FxIndexMap<String, FxIndexMap<String, TraitSignature>> =
       FxIndexMap::default();
-    for (_, stmt) in hir_db.defs_iter() {
+    for stmt in &types {
       if let Stmt::TraitDef { name, methods, .. } = stmt {
         trait_requirements.insert(
           name.clone(),
@@ -395,11 +401,11 @@ impl TyCheck {
         );
       }
     }
-    // Messages name a linked module's items by their own names (`square`, not
+    // Messages name a linked module's items, and a block's, by their own names (`square`, not
     // `lib/shapes/square`). Longest first: `shapes/` is also the end of
     // `geometry/shapes/`.
     let mut qualifiers: Vec<String> = hir_db
-      .linked_modules()
+      .name_owners()
       .map(|m| hir::qualified(m, ""))
       .collect();
     qualifiers.sort_by_key(|q| std::cmp::Reverse(q.len()));
@@ -441,6 +447,7 @@ impl TyCheck {
       recursive_results: FxHashMap::default(),
       ahead_log: Vec::new(),
       enum_variants,
+      variant_fields,
       trait_names,
       struct_fields: FxIndexMap::default(),
       struct_defaults: FxIndexMap::default(),
@@ -710,7 +717,7 @@ impl TyCheck {
         .with_primary_label(format!("`{name}` defined again here"))
         .with_label(twice.first, format!("`{name}` first defined here"))
         .with_help(
-          "a type is known by its name in the whole file, even one defined in a function: call one of them something else"
+          "a type is known by its name in the whole block or file: call one of them something else"
             .to_string(),
         ),
       );
@@ -1421,7 +1428,20 @@ impl TyCheck {
       Expr::PathRef { path, ast } => {
         let t = match self.enum_variant_value(path, ast.span()) {
           Some(variant) => variant,
-          None => self.infer_path_ref(scope, path, module_map),
+          None => {
+            let t = self.infer_path_ref(scope, path, module_map);
+            // (A call reports what it calls.)
+            let is_known = path.len() == 1 || !matches!(self.ty_db.expr(&t), TypedExpr::Error);
+            if !self.called_access && !is_known {
+              self.diagnostics.push_labeled(
+                "type::undefined",
+                format!("cannot find `{}` in this scope", path.join("::")),
+                ast.span(),
+                "not found in this scope".to_string(),
+              );
+            }
+            t
+          }
         };
         self.note_use(*expr_idx, t);
         return t;
@@ -1594,7 +1614,10 @@ impl TyCheck {
         t
       }
       None => {
-        self.called_access = matches!(self.hir_db.get_expr(lhs), Expr::ObjectFieldAccess { .. });
+        self.called_access = matches!(
+          self.hir_db.get_expr(lhs),
+          Expr::ObjectFieldAccess { .. } | Expr::PathRef { .. }
+        );
         let callee = self.infer_expr(scope, lhs, module_map);
         self.called_access = false;
         callee
@@ -1963,8 +1986,12 @@ impl TyCheck {
       .hir_db
       .defs_iter()
       .into_iter()
-      .filter(|(_, stmt)| matches!(stmt, hir::Stmt::FunctionDef { .. }))
-      .filter_map(|(name, _)| hir::own_name(name).strip_prefix(prefix.as_str()))
+      .map(|(_, stmt)| stmt)
+      .chain(self.hir_db.block_stmts())
+      .filter_map(|stmt| match stmt {
+        hir::Stmt::FunctionDef { name, .. } => hir::own_name(name).strip_prefix(prefix.as_str()),
+        _ => None,
+      })
       .filter(|f| !f.starts_with("__") && !f.contains('$'))
       .collect();
     if functions.is_empty() {

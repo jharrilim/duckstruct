@@ -785,6 +785,19 @@ mod tests {
     assert!(hover.contains("f g(a, _)"), "{hover}");
   }
 
+  /// Hover names a type defined in a function as it's written.
+  #[test]
+  fn ide_hover_on_a_value_of_a_functions_type() {
+    let dir = tempdir().unwrap();
+    let main_ds = dir.path().join("main.ds");
+    let main_src =
+      "f a(n) {\n  struct P { x: number }\n  let p: P = P { x: n }\n  p\n}\nlet r = a(1)\n";
+    fs::write(&main_ds, main_src).unwrap();
+    let r = ide_query_at_position(main_src, &main_ds, None, 5, 4);
+    let hover = r.hover.expect("a hover");
+    assert!(hover.contains("r: P"), "{hover}");
+  }
+
   /// Hover on the `r` of `let r = ...` in `main_src` (a project with `helper.ds`).
   fn hover_on_r(helper_src: &str, main_src: &str) -> IdeQueryResult {
     let dir = tempdir().unwrap();

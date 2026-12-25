@@ -1,0 +1,21 @@
+Point { x: 8, y: 7 }
+114
+12
+circle 2, dot, point 8
+true
+15
+[Shape::Circle { r: 2 }, Shape::Dot]
+58
+outer z
+Pair { a: "b", b: 2 }
+5
+2
+Option::Some { value: 2 }
+["e", "o"]
+Point { q: 2 }
+2
+20
+E::A { v: 7 }
+2
+P { x: 2, k: 5 }
+P { x: "out2" }

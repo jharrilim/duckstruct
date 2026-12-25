@@ -80,7 +80,10 @@ impl TyCheck {
     // The same one, in the body of a function that's checked again for a call: what its check in the
     // definition found stands.
     let written_at = methods.first().map(|m| m.value);
-    if let Some(made) = written_at.and_then(|at| self.impls_made.get(&(impl_key.clone(), at))) {
+    // (One without methods says nothing of where it is, so only a second in a block goes unreported.)
+    let known = written_at.is_some() || scope.depth() > 1;
+    let made = self.impls_made.get(&(impl_key.clone(), written_at));
+    if let Some(made) = made.filter(|_| known) {
       return made.clone();
     }
     if self.impl_registry.contains(&impl_key) {
@@ -247,9 +250,7 @@ impl TyCheck {
       }
     }
     let made: Vec<TypedDatabaseIdx> = impl_method_idxs.into_values().collect();
-    if let Some(at) = written_at {
-      self.impls_made.insert((impl_key, at), made.clone());
-    }
+    self.impls_made.insert((impl_key, written_at), made.clone());
     made
   }
 
@@ -384,9 +385,8 @@ impl TyCheck {
             format!("to use it, give this file's `{}` another name", hides),
           ));
         }
-        let module = trait_name
-          .rsplit_once('/')
-          .map(|(m, _)| m.replace('/', "::"))
+        let module = hir::module_of_item(trait_name)
+          .map(|m| m.replace('/', "::"))
           .unwrap_or_default();
         Some((
           "type::trait_not_in_scope",
@@ -414,7 +414,7 @@ impl TyCheck {
           "which one is meant isn't clear".to_string(),
           // Imported traits can be left out; the file's own (or the prelude's) can't.
           if traits.iter().any(|t| {
-            let owner = t.rsplit_once('/').map(|(m, _)| m.replace('/', "::"));
+            let owner = hir::module_of_item(t).map(|m| m.replace('/', "::"));
             owner.is_some() && owner.as_deref() != self.origin.as_deref()
           }) {
             "import only one of these traits in this file".to_string()

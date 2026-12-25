@@ -1,0 +1,86 @@
+// Types defined in functions and other blocks, which are theirs alone: two functions, the top level,
+// other files and the prelude may each have one of the same name.
+use one::{ a, outside }
+struct Input { n: i32, x: number }
+let input = Input::decode("{\"n\": 2, \"x\": 1.5}")?
+let n = input.n
+
+struct Point { z: string }
+trait Area { f area(self): string }
+impl Area for Point { f area(self) = "outer " + self.z }
+
+f shapes(n) {
+  let first: Shape = Shape::Circle { r: n }
+  enum Shape { Circle { r: number }, Dot }
+  struct Point { x: number, y: number = 7 }
+  trait Area { f area(self): number }
+  impl Area for Shape {
+    f area(self) = match self { Shape::Circle { r } => 3 * r * r, Shape::Dot => 0 }
+  }
+  impl Area for Point { f area(self) = self.x * self.y + n }
+  impl Point {
+    f of(x) = Point { x }
+    f moved(self, by = 1): Point = Point { ...self, x: self.x + by }
+    f twice(p: Point) = Point::of(p.x * 2)
+  }
+  f pick(i): Shape = if i > 1 { Shape::Dot } else { Shape::Circle { r: i } }
+  f kind(v: Shape | Point) = match v {
+    Point { x } => "point " + x,
+    Shape::Circle c => "circle " + c.r,
+    Shape::Dot => "dot",
+  }
+  let p: Point = Point::of(n).moved().moved(by=5)
+  print(p)
+  print(Point::twice(p).area())
+  print(first.area() + pick(n).area())
+  print(kind(first) + ", " + kind(pick(n)) + ", " + kind(p))
+  print(p is Point)
+  (p, [first, pick(n)])
+}
+let (p, all) = shapes(n)
+print(p.x + p.y)
+print(all)
+print(p.area())
+print(Point { z: "z" }.area())
+
+f generic(n) {
+  struct Pair<A, B> { a: A, b: B }
+  enum Tree<T> { Leaf { v: T }, Node { l: Tree<T>, r: Tree<T> } }
+  f swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair { a: p.b, b: p.a }
+  f sum(t: Tree<i32>): i32 = match t {
+    Tree::Leaf { v } => v,
+    Tree::Node { l, r } => sum(l) + sum(r),
+  }
+  print(swap(Pair { a: n, b: "b" }))
+  sum(Tree::Node { l: Tree::Leaf { v: n }, r: Tree::Leaf { v: 3 } })
+}
+print(generic(n))
+
+// The names of the prelude's types, and in a loop, a lambda and an `if`.
+f hides(n) {
+  enum Option { Yes { n: i32 }, No }
+  let o = if n > 1 { Option::Yes { n } } else { Option::No }
+  match o { Option::Yes { n } => n, Option::No => 0 }
+}
+print(hides(n))
+print([n].get(0))
+print(for i in 0..n {
+  enum Step { Even, Odd }
+  let s: Step = if i % 2 == 0 { Step::Even } else { Step::Odd }
+  match s { Step::Even => "e", Step::Odd => "o" }
+})
+let made = f(x) {
+  struct Point { q: i32 }
+  impl Point { f of(q) = Point { q } }
+  Point::of(x)
+}
+print(made(n))
+print(if n > 1 {
+  struct Point { w: i32 }
+  let p: Point = Point { w: n }
+  p.w
+} else {
+  0
+})
+print(a(n))
+print(outside(n))

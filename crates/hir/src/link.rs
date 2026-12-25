@@ -79,6 +79,30 @@ pub fn qualified(module: &str, name: &str) -> String {
   format!("{}/{}", module.replace("::", "/"), name)
 }
 
+/// What the name of each block that defines types starts with, before its number (see
+/// [`Database::blocks`]).
+const BLOCK: &str = "__block";
+
+/// The module that declares the item a linked program calls `name` (`lib/shapes`): `None` for
+/// the program's own, and in a block or not.
+pub fn module_of_item(name: &str) -> Option<&str> {
+  let (owner, _) = name.rsplit_once('/')?;
+  match owner.rsplit_once('/') {
+    Some((module, block)) if block.starts_with(BLOCK) => Some(module),
+    None if owner.starts_with(BLOCK) => None,
+    _ => Some(owner),
+  }
+}
+
+/// Whether `name` is an item of a block, as a linked program calls it.
+fn is_in_block(name: &str) -> bool {
+  let owner = name.rsplit_once('/').map_or("", |(owner, _)| owner);
+  owner
+    .rsplit('/')
+    .next()
+    .is_some_and(|b| b.starts_with(BLOCK))
+}
+
 /// An item's own name, without the module a linked program qualifies it with:
 /// `lib/shapes/square` is `square`. Any other name is itself.
 pub fn own_name(name: &str) -> &str {
@@ -488,6 +512,7 @@ fn link_generated(
         } else {
           Conversion::FromJson
         };
+        let reason = why_unconvertible(ty, reason);
         problems.push(unconvertible(db, *idx, ty, conversion, reason));
       }
     }
@@ -504,12 +529,21 @@ fn link_generated(
       crate::rows::generate(structs, db.prelude_name("Option"), &requests);
     for (idx, ty, _) in &rows {
       if let Some((_, reason)) = unreadable.iter().find(|(t, _)| t == ty) {
+        let reason = why_unconvertible(ty, reason);
         problems.push(unconvertible(db, *idx, ty, Conversion::FromRow, reason));
       }
     }
     out.push(add_generated(db, "sqlite", readers, rows, names, exports));
   }
   out
+}
+
+/// Why `ty` can't be converted, where `reason` is what looking for it found.
+fn why_unconvertible<'r>(ty: &str, reason: &'r str) -> &'r str {
+  match is_in_block(ty) {
+    true => "it's defined in a block, and only a type of the file's top level can be",
+    false => reason,
+  }
 }
 
 /// The problem with the path `idx`, asking for a `conversion` that `ty` doesn't have.
@@ -701,6 +735,37 @@ pub(crate) fn rename_hidden(db: &mut Database, stmt: Stmt) -> Stmt {
     problems: &mut Vec::new(),
   };
   renamer.top_level(db, stmt)
+}
+
+impl Database {
+  /// `stmt`, of a program with nothing linked, with the types its blocks define renamed.
+  pub(crate) fn rename_block_types(&mut self, stmt: Stmt) -> Stmt {
+    let mut renamer = Renamer {
+      names: FxHashMap::default(),
+      exports: &FxHashMap::default(),
+      imports: &Imports::default(),
+      imported: FxHashSet::default(),
+      modules: FxHashMap::default(),
+      scopes: Vec::new(),
+      at: None,
+      problems: &mut Vec::new(),
+    };
+    renamer.top_level(self, stmt)
+  }
+
+  /// A new block of `module` (or the program) that defines types: its name, as if it were a
+  /// module in that.
+  fn new_block(&mut self, module: Option<&str>) -> String {
+    let start = module.map_or(BLOCK.to_string(), |m| qualified(m, BLOCK));
+    let is_its = |b: &&String| {
+      let number = b.strip_prefix(&start);
+      number.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let count = self.blocks.iter().filter(is_its).count();
+    let block = format!("{start}{}", count + 1);
+    self.blocks.push(block.clone());
+    block
+  }
 }
 
 /// The name a top-level statement defines, and whether it's `pub`.
@@ -1031,38 +1096,47 @@ impl Renamer<'_> {
     }
   }
 
-  /// The types that a module's block, `stmts`, defines, with their functions. (The program's
-  /// types keep their names.)
-  fn types_to_qualify(&self, stmts: &[Stmt]) -> FxHashSet<String> {
-    let mut types = FxHashSet::default();
-    if self.at.is_none() {
-      return types;
-    }
+  /// Gives what a block's `stmts` define for types names that no other block or file has: a type
+  /// is known by its name alone, and two functions may each have a `Point`. The block's code
+  /// means them by those names, and the code outside it can't name them. Returns the names as
+  /// written, and what names meant before, for after the block.
+  fn qualify_types(
+    &mut self,
+    db: &mut Database,
+    stmts: &[Stmt],
+  ) -> Option<(FxHashSet<String>, FxHashMap<String, String>)> {
+    // An enum is its variants, `Shape::Circle`, and has a name too.
+    let type_of = |name: &str| name.split("::").next().unwrap_or(name).to_string();
+    let types: FxHashSet<String> = stmts
+      .iter()
+      .filter_map(|stmt| match stmt {
+        Stmt::StructDef { name, .. } => Some(type_of(name)),
+        // (`Point::self` holds methods of `Point`, which may be from outside the block.)
+        Stmt::TraitDef { name, .. } if !name.contains("::") => Some(name.clone()),
+        _ => None,
+      })
+      .collect();
+    let mut names = types.clone();
     for stmt in stmts {
-      match stmt {
-        Stmt::StructDef { name, .. } | Stmt::TraitDef { name, .. } => {
-          // An enum is its variants, and has a name too.
-          types.extend(name.split_once("::").map(|(of, _)| of.to_string()));
-          types.insert(name.clone());
+      if let Some((name, _)) = item_name(stmt).filter(|(name, _)| name.contains("::")) {
+        if self.at.is_some() || types.contains(&type_of(&name)) {
+          names.insert(name);
         }
-        Stmt::FunctionDef { name, .. } if name.contains("::") => {
-          types.insert(name.clone());
-        }
-        _ => {}
       }
     }
-    types
-  }
-
-  /// Gives `types`, a block's, names no other file's have, as the module's top-level ones do: a
-  /// type is known by its name alone. Returns what names meant before, for after the block.
-  fn qualify_types(&mut self, types: &FxHashSet<String>) -> FxHashMap<String, String> {
-    let outside = self.names.clone();
-    let module = self.at.clone().unwrap_or_default();
-    for name in types {
-      self.names.insert(name.clone(), qualified(&module, name));
+    if names.is_empty() {
+      return None;
     }
-    outside
+    let outside = self.names.clone();
+    let block = db.new_block(self.at.as_deref());
+    for name in &names {
+      let its = match types.contains(&type_of(name)) {
+        true => qualified(&block, name),
+        false => qualified(self.at.as_deref().unwrap_or_default(), name),
+      };
+      self.names.insert(name.clone(), its);
+    }
+    Some((names, outside))
   }
 
   fn bind(&mut self, name: &str) {
@@ -1141,8 +1215,12 @@ impl Renamer<'_> {
       }
       Expr::Block { stmts, .. } => {
         // Functions and types are known throughout their block; a `let` after its value.
-        let types = self.types_to_qualify(stmts);
-        let outside = (!types.is_empty()).then(|| self.qualify_types(&types));
+        let (types, outside) = self.qualify_types(db, stmts).unzip();
+        let is_type = |name: &String| {
+          types
+            .as_ref()
+            .is_some_and(|t: &FxHashSet<_>| t.contains(name))
+        };
         let hoisted: FxHashSet<String> = stmts
           .iter()
           .filter_map(|s| match s {
@@ -1151,7 +1229,7 @@ impl Renamer<'_> {
             | Stmt::TraitDef { name, .. } => Some(name.clone()),
             _ => None,
           })
-          .filter(|name| !types.contains(name))
+          .filter(|name| !is_type(name))
           .collect();
         self.scopes.push(hoisted);
         for stmt in stmts {
