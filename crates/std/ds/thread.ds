@@ -9,6 +9,6 @@ impl Stop {
 }
 
 // Runs `work` on one of the program's threads, beside the tasks, and returns a task for
-// what it returns. What `work` captures is copied for it, and what it returns is handed
-// back: it can't wait, nor read the top level's values.
+// what it returns. What `work` captures is shared with it, however large, as nothing changes a
+// value: it can't wait, nor read the top level's values.
 pub f thread<T>(work: f(Stop): T): Task<T> = __thread_run(work)

@@ -104,6 +104,8 @@ pub struct Needs {
   pub ffi: bool,
   /// It's built with debug info, which the C it's linked with is to have too.
   pub debug_info: bool,
+  /// It's instrumented for ThreadSanitizer, which the C it's linked with is to be too.
+  pub thread_sanitizer: bool,
   /// The objects its functions are in, when they're kept apart from the program's own
   /// object (see `pieces`): to link ahead of it, in this order.
   pub objects: Vec<std::path::PathBuf>,
@@ -159,12 +161,16 @@ pub struct LlvmGenerator<'tycheck> {
   /// Whether the program can cancel tasks, found out by lowering it once as if it couldn't
   /// (see `lower`).
   cancels: Cell<bool>,
+  /// Whether the program starts threads, which then share values (`threads.rs`).
+  threads: Cell<bool>,
   /// Count allocations and print them at exit (see `runtime`).
   memory_report: bool,
   /// Build a shared library C loads (see `with_library`).
   library: bool,
   /// Instrument object files for AddressSanitizer (see `with_address_sanitizer`).
   address_sanitizer: bool,
+  /// Instrument them for ThreadSanitizer (see `with_thread_sanitizer`).
+  thread_sanitizer: bool,
   /// Ask for large pages for large blocks (see `with_large_pages`).
   large_pages: bool,
   /// How much LLVM optimizes the program (see `with_opt_level`).
@@ -217,9 +223,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       site_labels: RefCell::new(names::Codes::default()),
       functions_by_body: std::cell::OnceCell::new(),
       cancels: Cell::new(false),
+      threads: Cell::new(false),
       memory_report: false,
       library: false,
       address_sanitizer: false,
+      thread_sanitizer: false,
       large_pages: runtime::LARGE_PAGES,
       opt_level: crate::OptLevel::Full,
       wide_loops: WideLoops::default(),
@@ -326,6 +334,15 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     self
   }
 
+  /// Instrument object files for ThreadSanitizer: two threads that use the same memory, one of
+  /// them writing, with nothing to say which is first, stops the program with a report. Link with
+  /// `-fsanitize=thread`, as the C runtimes are to be compiled (`Needs::thread_sanitizer`). For
+  /// tests of what threads share.
+  pub fn with_thread_sanitizer(mut self, thread_sanitizer: bool) -> Self {
+    self.thread_sanitizer = thread_sanitizer;
+    self
+  }
+
   /// Whether the program asks the system for large pages for its large blocks (see `runtime`):
   /// it does by default where that's known to be worth it. For tests of what's generated, which
   /// is then the same everywhere.
@@ -365,6 +382,18 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     self.address_sanitizer
   }
 
+  /// The LLVM pass that instruments the program, if one is to, and the attribute of the functions
+  /// it does that to.
+  fn sanitizer(&self) -> Option<(&'static str, &'static str)> {
+    if self.address_sanitizer {
+      Some(("asan", "sanitize_address"))
+    } else if self.thread_sanitizer {
+      Some(("tsan-module,function(tsan)", "sanitize_thread"))
+    } else {
+      None
+    }
+  }
+
   /// The program lowered to MIR, with reference counting inserted, printed (for tests and
   /// debugging).
   pub fn mir_text(&self) -> Result<String, String> {
@@ -381,6 +410,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       self.cancels.set(true);
       program = mir::lower_program(self)?;
     }
+    self.threads.set(program.starts_threads());
     // (However it's built: a server that's only being tried is to run as long.)
     mir::loop_awaits(&mut program);
     if self.opt_level != crate::OptLevel::None {
@@ -411,6 +441,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// Whether the program can cancel tasks.
   pub(crate) fn cancels(&self) -> bool {
     self.cancels.get()
+  }
+
+  /// Whether the program starts threads.
+  pub(crate) fn threads(&self) -> bool {
+    self.threads.get()
   }
 
   /// Lower the program to MIR, check it, and emit it as an LLVM module. Also gives the
@@ -462,7 +497,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     if self.library {
       module::load_as_library(&context, &module)?;
     }
-    module::optimize(&module, self.opt_level, self.address_sanitizer)?;
+    module::optimize(&module, self.opt_level, self.sanitizer())?;
     backtrace::add_table(&module, &source_names, &self.backtrace_files());
     module::emit_object_file(&module, self.opt_level, path)
   }
@@ -476,7 +511,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       return Ok(None);
     };
     if self.opt_level != crate::OptLevel::None
-      || self.address_sanitizer
+      || self.sanitizer().is_some()
       || self.debug_info.is_some()
     {
       return Ok(None);
@@ -497,7 +532,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     if self.library {
       module::load_as_library(&context, &module)?;
     }
-    module::optimize(&module, self.opt_level, self.address_sanitizer)?;
+    module::optimize(&module, self.opt_level, self.sanitizer())?;
     backtrace::add_table(&module, &source_names, &self.backtrace_files());
     let ir = module.print_to_string().to_string();
     std::fs::write(ir_path, &ir).map_err(|e| format!("Failed to write IR: {}", e))?;
@@ -511,6 +546,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     Ok(Needs {
       objects,
       debug_info: self.debug_info.is_some(),
+      thread_sanitizer: self.thread_sanitizer,
       tls: [mir::NetOp::ConnectTls, mir::NetOp::Secure]
         .iter()
         .any(|op| module::uses(&module, &format!("ds_net_{}", op.name()))),

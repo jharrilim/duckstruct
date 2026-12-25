@@ -1,8 +1,8 @@
 //! Lowering `thread::thread` (docs/design/threads.md): its function run on a thread.
 //!
-//! At the call, what the function captured is copied (`ThreadOp::Copy`) and given to the
-//! thread with the function's entry (`ThreadOp::Start`), which gives the task. The entry is a
-//! function of its own, run on the thread: it takes the copy, makes the `Stop`, calls the
+//! At the call, what the function captured is given to the thread with the function's entry
+//! (`ThreadOp::Start`), which gives the task. The entry is a
+//! function of its own, run on the thread: it takes that, makes the `Stop`, calls the
 //! function's version, and puts what it returns in the task (`ThreadOp::Done`). It skips the
 //! call if the task's been cancelled before it starts.
 //!
@@ -25,7 +25,7 @@ impl Lowerer<'_, '_> {
           .to_string(),
       );
     };
-    if let Some(why) = crate::llvm::threads::uncopyable(self.generator, work_kind) {
+    if let Some(why) = crate::llvm::threads::unshareable(self.generator, work_kind) {
       return Err(format!(
         "LLVM backend: a thread's function can't capture {}, which is only for the tasks: \
          pass what it needs from it instead",
@@ -63,7 +63,7 @@ impl Lowerer<'_, '_> {
     if assumed {
       return Err("LLVM backend: a thread's function can't start its own thread".to_string());
     }
-    if let Some(why) = crate::llvm::threads::uncopyable(self.generator, ret) {
+    if let Some(why) = crate::llvm::threads::unshareable(self.generator, ret) {
       return Err(format!(
         "LLVM backend: a thread's function can't return {}, which is only for the tasks",
         why
@@ -109,9 +109,8 @@ impl Lowerer<'_, '_> {
         .insert(entry.clone(), "a thread".to_string());
       self.functions.push(e.finish());
     }
-    let copy = b.emit(work_kind, Op::Thread(ThreadOp::Copy, vec![work]));
     let task = Kind::Task(self.generator.intern_task(ret));
-    Ok(b.emit(task, Op::Thread(ThreadOp::Start(entry), vec![copy])))
+    Ok(b.emit(task, Op::Thread(ThreadOp::Start(entry), vec![work])))
   }
 }
 
@@ -141,8 +140,8 @@ impl Lowerer<'_, '_> {
 }
 
 /// What a thread's function can't use, and why: what it can reach (its own code, and every
-/// function it calls) is checked once the program is lowered. Counts aren't atomic, so it
-/// can't touch what the tasks hold; and the scheduler and the runtimes waiting for the system
+/// function it calls) is checked once the program is lowered. The top level's values may be set
+/// while it runs, so it can't read them; and the scheduler and the runtimes waiting for the system
 /// are the main thread's.
 pub(super) fn check_threads(
   generator: &crate::llvm::LlvmGenerator<'_>,
@@ -201,7 +200,7 @@ pub(super) fn check_threads(
               return Err(format!(
                 "LLVM backend: a thread's function can't use `{}`{}, a value of the program's \
                  top level, which the tasks share. Start the thread in a function that's given \
-                 it, so the thread's function captures it and is given a copy: \
+                 it, so the thread's function captures it: \
                  `f work({}) = thread(f(stop) = ...)`",
                 global, place, global
               ));

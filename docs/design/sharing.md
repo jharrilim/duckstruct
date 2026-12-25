@@ -1,6 +1,7 @@
 # Sharing values between threads
 
-Status: designed and prototyped, not built. What the prototype found wrong on the way is fixed (see "Found on the way").
+Status: step 1 (sharing) is built. The closures and the example (steps 2 and 3) aren't. What was found wrong on the way is
+fixed (see "Found on the way").
 
 ## Goal
 
@@ -51,6 +52,20 @@ over time without:
 That's about 2% on average, and each is within 5 to 10% of noise. It's so little because most counting is left out already
 ([memory-management.md](memory-management.md)).
 
+**As built** (step 1), against the compiler before it, each run three times in turns. Searches a second, the middle one of
+the three:
+
+| | Copied | Shared |
+|---|--:|--:|
+| 1 thread for all of them | 4,617 | 7,047 |
+| 2 threads | 8,337 | 12,516 |
+| 4 threads | 10,538 | **22,132** |
+| Each search a thread of its own, 4 at a time | 74 | **11,400** |
+| Each a thread of its own, one at a time | 39 | 3,385 |
+
+200 changes with a search on a thread before each took 173 ms rather than 5,861. Building the index, which starts no
+threads but is in a program that does, takes the same as before.
+
 ## Decisions
 
 ### 1. Atomic counts, only in programs that use `thread`
@@ -71,6 +86,10 @@ How each part is done:
 | "Am I the only one?", before changing in place | count is 1 | the same, with an acquire load |
 | A literal (never counted) | count is below 0 | the same |
 
+**A "no" can turn into a "yes" at any time, though:** the other holder may let go right after it was asked. On one thread that
+couldn't happen between asking and copying, so the code was gone over for places that relied on it. Most give the old value up with an
+ordinary drop, which frees it if it was the last one after all. The map's copy just took 1 off, and would've left the map to nobody.
+
 The third is safe because only someone who holds a value can hand it on: if the count is 1, and it's mine, nobody can raise it
 meanwhile. The checks are in `rc.rs`, `updates.rs` (4 places), `map_paths.rs` and `map.c`, which is compiled with `DS_THREADS`
 for this, as `net.c` is.
@@ -79,6 +98,8 @@ for this, as `net.c` is.
 
 What a function captures is counted up rather than copied, and so is what's sent on a channel. There's nothing to choose and
 nothing new to learn. The generated copies (`ds_thread_copy_<kind>`, `ds_map_copy`) go.
+
+**Channels need no counting of their own.** Theirs was always atomic, in every program. Now it's as any other value's.
 
 **The channels' lock is turned on when the first thread starts.** Now it's turned on by copying a captured channel. The
 first prototype skipped the copy, and so missed channels inside of structs and closures, and crashed. Looking for them would take
@@ -134,23 +155,31 @@ All fixed already, as they were wrong in released programs, whether values are s
 | An async function that ends by waiting for itself, as a task that answers a channel does, kept every round's task | About 580 bytes for each request, for as long as the server ran. 123 MB after 210,000 | 3.2 MB. It goes back to its start |
 | `read` believed the size a file gives itself | `/proc`'s files say 0, so they were empty | It reads until there's no more |
 
-For the second, a thread hands over its free blocks after each job, in lists of 32, and one that runs out takes a list before it makes
+Two more turned up in building step 1:
+
+| | Was | Now |
+|---|---|---|
+| Letting go of a channel with channels left in it, as a question that nobody answered has, took the lock twice | The program hung, once a thread had used a channel | Nothing's let go of with the lock |
+| A thread given a `Buffer` (`ffi`) had a copy of its bytes, but a pointer to the first one's | It used the first's memory, freed or not | It's the same buffer, held by both |
+
+For the second above, a thread hands over its free blocks after each job, in lists of 32, and one that runs out takes a list before it makes
 new ones. Whole lists were tried first: one thread then took all there was, and the next had to make its own, so memory still grew,
 by some 60 bytes a search.
 
 ## Tests
 
 - The programs in `tests/programs/thread_*.ds`, which compare what's printed, and that nothing's left at the end.
-- New ones: a value held by several threads while it's changed; channels within structs and closures; a value whose last holder is a
+- `thread_shares.ds`: a value held by several threads while it's changed; channels within structs and closures; a value whose last holder is a
   thread; literals; every kind that's counted (text, bytes, arrays, maps, boxes, closures).
-- ThreadSanitizer on all of those, as an option beside the AddressSanitizer build. It's what would show a count that was missed.
-- Random programs: the same output with and without threads.
-- That a program without `thread` compiles to the same code as before.
+- ThreadSanitizer on all of those (`threads_race_nothing`), as an option beside the AddressSanitizer build. It's what shows a count that was
+  missed. Counting up plainly, letting go of a map plainly, and never locking channels were each tried, and each is reported.
+- That a program without `thread` compiles to the same machine code as before: compared for 207 of the test programs. Those that
+  differ use threads, or channels.
 - `bench/`, and the example's searches on 1, 2 and 4 threads.
 
 ## Steps
 
-1. **Sharing**: atomic counts in programs with threads, captures and channel values shared, the lock from the first thread on,
+1. **Sharing** (built): atomic counts in programs with threads, captures and channel values shared, the lock from the first thread on,
    ThreadSanitizer. `threads.md` and the reference page for `thread` say so.
 2. **Closures that don't count what they read.** Every program gains, with threads or not.
 3. **The example uses it**: its keeper hands searches to threads, and is measured against the Rust server on 4.

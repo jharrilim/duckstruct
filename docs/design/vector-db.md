@@ -256,11 +256,11 @@ answered between the pieces.
 
 ### Threads
 
-A thread is given a copy of what it uses. For this index that's **14.5 ms** each time, against 0.13 for a
+A thread was given a copy of what it uses. For this index that was **14.5 ms** each time, against 0.13 for a
 search. So searches run on the one thread that has the index, at most some 7,000 a second, and one that takes
 long holds up the rest. The Rust version is measured on one thread as well, and with several beside it.
 
-Values never change, so threads could share them if counting them were safe. That's designed, and tried on this
+Values never change, so now threads share them. The example doesn't use that yet. It was tried on this
 program, in [sharing.md](sharing.md): 12,762 searches a second with 8 connections rather than 5,130.
 
 ### Against Rust
@@ -317,6 +317,8 @@ What's fixed, and with which step:
 | Memory freed on another thread wasn't used again by the one that needed it | Leak | Sharing |
 | A program that gave an array to a thread, and changed one of the same type, could use freed memory | Crash | Sharing |
 | `read` gave nothing for `/proc`'s files | Wrong answer | Sharing |
+| Threads couldn't share a large value | Missing | Sharing |
+| Letting go of a channel that had channels left in it hung the program, once it had threads | Hang | Sharing |
 
 What's left:
 
@@ -330,7 +332,6 @@ What's left:
 | A request that comes alone waits longer than the server works on it, as its caches are cold by then and it uses more of them than Rust's does | Slow | To be decided |
 | Writing an `f32` as text takes about 1 µs, as it tries more and more digits until the number comes back the same | Slow | To be decided |
 | Compiling takes 12 s, mostly LLVM going over the HTTP library, which is compiled with every program | Slow | To be decided |
-| Threads can't share a large value | Missing | Designed: [sharing.md](sharing.md) |
 
 Smaller ones, met and written around: there are no literals like `1e30`; a parameter can't be a pattern
 (`f((x, y)) = ...`); and a struct has to come before a function that makes one, which a function needn't.

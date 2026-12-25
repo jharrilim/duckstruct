@@ -17,13 +17,17 @@
 //!
 //! Objects and function values are by-value structs with no count of their own; they're
 //! counted when they hold something counted. Numbers and booleans need nothing.
+//!
+//! In a program that starts threads, they share values (docs/design/sharing.md), and every count is
+//! changed atomically. Any other program has none of that (`LlvmGenerator::threads`).
 
+use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
 use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
-use inkwell::{AddressSpace, IntPredicate};
+use inkwell::values::{BasicValue, BasicValueEnum, FunctionValue, IntValue, PointerValue};
+use inkwell::{AddressSpace, AtomicOrdering, AtomicRMWBinOp, IntPredicate};
 
 use super::runtime::{FREE, HEADER_BYTES, STATIC_COUNT};
 use super::{Kind, LlvmGenerator};
@@ -109,11 +113,12 @@ impl<'ctx> Rc<'_, 'ctx> {
       return Ok(None);
     }
     match kind {
-      Kind::Str | Kind::Bytes | Kind::Map(_) | Kind::Task(_) | Kind::Boxed(_) => {
-        self.retain().map(Some)
-      }
-      // A channel's count is changed by threads too (`thread`'s), so atomically.
-      Kind::Channel(_) => self.retain_atomic().map(Some),
+      Kind::Str
+      | Kind::Bytes
+      | Kind::Map(_)
+      | Kind::Task(_)
+      | Kind::Boxed(_)
+      | Kind::Channel(_) => self.retain().map(Some),
       Kind::Array(_) => self.array_fn("ds_dup", kind, |rc, b, _, data, _| {
         e(b.build_call(rc.retain()?, &[data.into()], "")).map(|_| ())
       }),
@@ -152,7 +157,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         kind,
         |rc, b, f| {
           let p = f.get_nth_param(0).expect("value").into_pointer_value();
-          rc.release_atomic_then(b, f, p, |b, _| rc.clear_channel(b, p))
+          rc.release_then(b, f, p, |b, _| rc.clear_channel(b, p))
         },
       ),
       Kind::Boxed(id) => self.defined(
@@ -212,14 +217,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       e(b.build_unconditional_branch(head)).map(|_| ())
     };
     self.when_counted(b, f, p, |rc, b, count_ptr, count| {
-      let i64_t = rc.context.i64_type();
-      let next = e(b.build_int_sub(count, i64_t.const_int(1, false), "count"))?;
-      e(b.build_store(count_ptr, next))?;
-      let last = e(b.build_int_compare(IntPredicate::EQ, next, i64_t.const_zero(), "last"))?;
-      let free_bb = rc.context.append_basic_block(f, "free");
-      let kept_bb = rc.context.append_basic_block(f, "kept");
-      e(b.build_conditional_branch(last, free_bb, kept_bb))?;
-      b.position_at_end(free_bb);
+      let kept_bb = rc.count_down(b, f, count_ptr, count)?;
       let ty = rc.generator.kind_type(inner, rc.context);
       let held = e(b.build_load(ty, p, "boxed"))?;
       rc.free(b, p)?;
@@ -492,82 +490,16 @@ impl<'ctx> Rc<'_, 'ctx> {
     let p = f.get_nth_param(0).expect("ptr").into_pointer_value();
     self.when_counted(&b, f, p, |rc, b, count_ptr, count| {
       let one = rc.context.i64_type().const_int(1, false);
+      if rc.generator.threads() {
+        // (Nothing else has to have happened by then: it's held already, by who gives it.)
+        let add = AtomicRMWBinOp::Add;
+        return e(b.build_atomicrmw(add, count_ptr, one, AtomicOrdering::Monotonic)).map(|_| ());
+      }
       let next = e(b.build_int_add(count, one, "count"))?;
       e(b.build_store(count_ptr, next)).map(|_| ())
     })?;
     e(b.build_return(None))?;
     Ok(f)
-  }
-
-  /// `ds_retain_atomic(p)`: `retain`, atomically, for a block threads share (a channel's).
-  /// Never static.
-  pub(crate) fn retain_atomic(&self) -> Result<FunctionValue<'ctx>, String> {
-    let name = "ds_retain_atomic";
-    if let Some(f) = self.module.get_function(name) {
-      return Ok(f);
-    }
-    let ptr_t = self.context.ptr_type(AddressSpace::default());
-    let f = self.module.add_function(
-      name,
-      self.context.void_type().fn_type(&[ptr_t.into()], false),
-      None,
-    );
-    f.set_linkage(Linkage::Private);
-    let b = self.context.create_builder();
-    b.position_at_end(self.context.append_basic_block(f, "entry"));
-    let p = f.get_nth_param(0).expect("ptr").into_pointer_value();
-    let (counted, done) = (
-      self.context.append_basic_block(f, "counted"),
-      self.context.append_basic_block(f, "done"),
-    );
-    let is_null = e(b.build_is_null(p, "is_null"))?;
-    e(b.build_conditional_branch(is_null, done, counted))?;
-    b.position_at_end(counted);
-    let count_ptr = self.header_ptr(&b, p, 0)?;
-    e(b.build_atomicrmw(
-      inkwell::AtomicRMWBinOp::Add,
-      count_ptr,
-      self.context.i64_type().const_int(1, false),
-      inkwell::AtomicOrdering::Monotonic,
-    ))?;
-    e(b.build_unconditional_branch(done))?;
-    b.position_at_end(done);
-    e(b.build_return(None))?;
-    Ok(f)
-  }
-
-  /// `release_then`, atomically, for a block threads share (a channel's). Never static.
-  fn release_atomic_then(
-    &self,
-    b: &Builder<'ctx>,
-    f: FunctionValue<'ctx>,
-    p: PointerValue<'ctx>,
-    contents: impl FnOnce(&Builder<'ctx>, FunctionValue<'ctx>) -> Result<(), String>,
-  ) -> Result<(), String> {
-    let i64_t = self.context.i64_type();
-    let (counted, free_bb, done) = (
-      self.context.append_basic_block(f, "counted"),
-      self.context.append_basic_block(f, "free"),
-      self.context.append_basic_block(f, "done"),
-    );
-    let is_null = e(b.build_is_null(p, "is_null"))?;
-    e(b.build_conditional_branch(is_null, done, counted))?;
-    b.position_at_end(counted);
-    let count_ptr = self.header_ptr(b, p, 0)?;
-    let before = e(b.build_atomicrmw(
-      inkwell::AtomicRMWBinOp::Sub,
-      count_ptr,
-      i64_t.const_int(1, false),
-      inkwell::AtomicOrdering::AcquireRelease,
-    ))?;
-    let last = e(b.build_int_compare(IntPredicate::EQ, before, i64_t.const_int(1, false), "last"))?;
-    e(b.build_conditional_branch(last, free_bb, done))?;
-    b.position_at_end(free_bb);
-    contents(b, f)?;
-    self.free(b, p)?;
-    e(b.build_unconditional_branch(done))?;
-    b.position_at_end(done);
-    Ok(())
   }
 
   /// Decrement the count of the block whose payload is `p` (unless null or static); when it
@@ -580,25 +512,88 @@ impl<'ctx> Rc<'_, 'ctx> {
     contents: impl FnOnce(&Builder<'ctx>, FunctionValue<'ctx>) -> Result<(), String>,
   ) -> Result<(), String> {
     self.when_counted(b, f, p, |rc, b, count_ptr, count| {
-      let one = rc.context.i64_type().const_int(1, false);
-      let next = e(b.build_int_sub(count, one, "count"))?;
-      e(b.build_store(count_ptr, next))?;
-      let last = e(b.build_int_compare(
-        IntPredicate::EQ,
-        next,
-        rc.context.i64_type().const_zero(),
-        "last",
-      ))?;
-      let free_bb = rc.context.append_basic_block(f, "free");
-      let kept_bb = rc.context.append_basic_block(f, "kept");
-      e(b.build_conditional_branch(last, free_bb, kept_bb))?;
-      b.position_at_end(free_bb);
+      let kept_bb = rc.count_down(b, f, count_ptr, count)?;
       contents(b, f)?;
       rc.free(b, p)?;
       e(b.build_unconditional_branch(kept_bb))?;
       b.position_at_end(kept_bb);
       Ok(())
     })
+  }
+
+  /// The count of the block whose payload is `p`, counted, once less: goes on in a new block where
+  /// that was the last, and gives the block to go to otherwise.
+  ///
+  /// Where threads share values, someone else may let go of it meanwhile. But if the count is 1 it's
+  /// only held here, and nobody can hand it on, so that needs nothing atomic. Whoever frees it has
+  /// to see all that the others did with it before they let go.
+  fn count_down(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    count_ptr: PointerValue<'ctx>,
+    count: IntValue<'ctx>,
+  ) -> Result<BasicBlock<'ctx>, String> {
+    let i64_t = self.context.i64_type();
+    let one = i64_t.const_int(1, false);
+    let eq = IntPredicate::EQ;
+    let block = |name| self.context.append_basic_block(f, name);
+    let (free_bb, kept_bb);
+    if self.generator.threads() {
+      let shared_bb = block("shared");
+      (free_bb, kept_bb) = (block("free"), block("kept"));
+      let only = e(b.build_int_compare(eq, count, one, "only"))?;
+      e(b.build_conditional_branch(only, free_bb, shared_bb))?;
+      b.position_at_end(shared_bb);
+      let (sub, order) = (AtomicRMWBinOp::Sub, AtomicOrdering::AcquireRelease);
+      let before = e(b.build_atomicrmw(sub, count_ptr, one, order))?;
+      let last = e(b.build_int_compare(eq, before, one, "last"))?;
+      e(b.build_conditional_branch(last, free_bb, kept_bb))?;
+    } else {
+      let next = e(b.build_int_sub(count, one, "count"))?;
+      e(b.build_store(count_ptr, next))?;
+      let last = e(b.build_int_compare(eq, next, i64_t.const_zero(), "last"))?;
+      (free_bb, kept_bb) = (block("free"), block("kept"));
+      e(b.build_conditional_branch(last, free_bb, kept_bb))?;
+    }
+    b.position_at_end(free_bb);
+    Ok(kept_bb)
+  }
+
+  /// Where the count of the block whose payload is `p` is, and what it is. Where threads share
+  /// values, it's read so that if it's 1, all that others did with the block has happened.
+  fn count_of(
+    &self,
+    b: &Builder<'ctx>,
+    p: PointerValue<'ctx>,
+  ) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), String> {
+    let count_ptr = self.header_ptr(b, p, 0)?;
+    let count = e(b.build_load(self.context.i64_type(), count_ptr, "count"))?;
+    if self.generator.threads() {
+      let load = count.as_instruction_value().expect("a load");
+      load
+        .set_atomic_ordering(AtomicOrdering::Acquire)
+        .map_err(|e| e.to_string())?;
+      // (What an atomic one has to have, to be one instruction. A block always does.)
+      load.set_alignment(8).map_err(|e| e.to_string())?;
+    }
+    Ok((count_ptr, count.into_int_value()))
+  }
+
+  /// Whether nothing else holds the block whose payload is `p` (not null): it can then be changed
+  /// in place. A static block never says so.
+  ///
+  /// With threads, that it's held by others can stop being so at any time, but never the other way
+  /// around. So what's done where it says no has to be right even if it's the only one by then:
+  /// give the block up with a `drop`, say, which frees it if so.
+  pub(super) fn is_unique(
+    &self,
+    b: &Builder<'ctx>,
+    p: PointerValue<'ctx>,
+  ) -> Result<IntValue<'ctx>, String> {
+    let (_, count) = self.count_of(b, p)?;
+    let one = self.context.i64_type().const_int(1, false);
+    e(b.build_int_compare(IntPredicate::EQ, count, one, "is_unique"))
   }
 
   /// Run `body` with the count's address and value when `p` is neither null nor static, and
@@ -617,8 +612,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     let is_null = e(b.build_is_null(p, "is_null"))?;
     e(b.build_conditional_branch(is_null, done_bb, check_bb))?;
     b.position_at_end(check_bb);
-    let count_ptr = self.header_ptr(b, p, 0)?;
-    let count = e(b.build_load(i64_t, count_ptr, "count"))?.into_int_value();
+    let (count_ptr, count) = self.count_of(b, p)?;
     let is_static = e(b.build_int_compare(
       IntPredicate::EQ,
       count,

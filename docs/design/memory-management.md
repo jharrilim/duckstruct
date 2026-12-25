@@ -92,7 +92,8 @@ compiled code. Numbers and booleans need nothing.
 | `Func(shape)` | `dup` each capture | `drop` each capture |
 | `Boxed(id)` | count += 1 | count -= 1; at 0, `drop` the object it holds, then `free` |
 
-Single-threaded, so counts are plain loads and stores.
+Counts are plain loads and stores, but in a program that starts threads: those share values, so
+there every count is changed atomically ([sharing.md](sharing.md)).
 
 ### Ownership rules
 

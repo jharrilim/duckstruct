@@ -1,0 +1,163 @@
+// skip-js: `thread` needs a native build
+// memory-varies: whether others still hold what's changed, so that it's copied, depends on the threads' timing
+// Threads and tasks share what's captured and sent, rather than copy it: each still sees its own as it was, whoever
+// changes theirs, and whoever lets go last. (docs/design/sharing.md)
+use task::{ channel }
+use thread::{ thread, Stop }
+
+struct Line { text: string, rest: Option<Line> }
+enum Shape { Dot, Named { name: string, sides: [i32] } }
+struct Held {
+  name: string,
+  rows: [[i32]],
+  words: [string],
+  counts: Map<string, i32>,
+  lists: Map<string, [string]>,
+  line: Line,
+  shape: Shape,
+  data: bytes,
+}
+f line(n: i32): Line = if n == 0 {
+  Line { text: "end", rest: Option::None }
+} else {
+  Line { text: "line ${n}", rest: Option::Some { value: line(n - 1) } }
+}
+f made(n: i32): Held {
+  Held {
+    name: "held ${n}",
+    rows: for i in 0..8 { for j in 0..8 { i * j + n } },
+    words: for i in 0..8 { "word ${i} ${n}" },
+    counts: for i in 0..40 |[:]| |m| m.set("key ${i}", i + n),
+    lists: for i in 0..10 |[:]| |m| m.set("list ${i}", ["a${i}", "b${n}"]),
+    line: line(20),
+    shape: Shape::Named { name: "shape ${n}", sides: [n, n + 1] },
+    data: "data ${n}".to_bytes(),
+  }
+}
+f lines(l: Line, n: i32): i32 = match l.rest {
+  Option::Some { value } => lines(value, n + 1),
+  Option::None => n,
+}
+// Something of every part.
+f shown(h: Held): string {
+  let total = for row in h.rows |0| |n| for x in row |n| |n| n + x
+  let counted = for v in h.counts.values() |0| |n| n + v
+  let listed = for xs in h.lists.values() |0| |n| n + xs.join("").length()
+  let shape = match h.shape {
+    Shape::Dot => "dot",
+    Shape::Named { name, sides } => name + sides.length(),
+  }
+  "${h.name} ${total} ${h.words.join(",").length()} ${counted} ${listed} ${lines(h.line, 0)} ${shape} ${h.data.length()}"
+}
+// Another version of every part, made of `h`.
+f changed(h: Held, n: i32): Held = Held {
+  name: h.name + " and ${n}",
+  rows: h.rows.set(n % 8, h.rows[n % 8].push(n)),
+  words: h.words.push("more").set(0, "first ${n}"),
+  counts: h.counts.set("key ${n % 40}", 1000).remove("key ${(n + 1) % 40}").set("new ${n}", n),
+  lists: h.lists.update("list ${n % 10}", [], f(xs) = xs.push("c${n}")),
+  line: Line { text: "before", rest: Option::Some { value: h.line } },
+  shape: match h.shape {
+    Shape::Dot => Shape::Dot,
+    Shape::Named { name, sides } => Shape::Named { name: name + "'", sides: sides.push(n) },
+  },
+  data: h.data,
+}
+f many(h: Held, n: i32, rounds: i32): Held = for i in 0..rounds |h| |h| changed(h, n + i)
+
+// Several threads read it, and change theirs, while this changes its own.
+f together(h: Held): Task<[string]> {
+  let readers = for i in 0..4 {
+    thread(f(stop) = for r in 0..50 |""| |s| {
+      let now = shown(h)
+      assert(s == "" || s == now)
+      now
+    })
+  }
+  let changers = for i in 0..4 { thread(f(stop) = many(h, i, 50)) }
+  let mine = many(h, 7, 50)
+  let read = for t in readers { t.await }
+  let made = for t in changers { shown(t.await) }
+  assert(read == [shown(h), shown(h), shown(h), shown(h)])
+  [shown(h), shown(mine)] + made
+}
+for s in together(made(1)).await { print(s) }
+
+// Nothing but a thread holds it, by the end.
+f left(n: i32): Task<i32> {
+  let h = made(n)
+  thread(f(stop) = many(h, n, 3).counts.length())
+}
+let tasks = for n in 0..20 { left(n) }
+print(for t in tasks |0| |n| n + t.await)
+
+// A list as long as this is let go of without a call for each, on whichever thread is last.
+f long(n: i32): Line = for i in 0..n |Line { text: "end", rest: Option::None }| |l| Line {
+  text: "x",
+  rest: Option::Some { value: l },
+}
+f lengths(): Task<i32> {
+  let l = long(100000)
+  let tasks = for i in 0..4 { thread(f(stop) = lines(l, 0)) }
+  for t in tasks |0| |n| n + t.await
+}
+print(lengths().await)
+
+// A function, with what it has captured.
+f shouted(h: Held): Task<string> {
+  let mark = "!".repeat(h.rows.length())
+  let shout = f(s: string) = s + mark + shown(h)
+  let tasks = for i in 0..6 { thread(f(stop) = for r in 0..50 |""| |s| shout("x${i}")) }
+  let all = for t in tasks { t.await }
+  assert(all[5] == shout("x5"))
+  all[0]
+}
+print(shouted(made(3)).await)
+
+// Channels in structs, in functions, and in what's sent.
+struct Ask { held: Held, answer: Channel<Held> }
+struct Desk { asks: Channel<Ask> }
+f serve(desk: Desk): Task<i32> =
+  thread(f(stop: Stop) = while !stop.requested() |0| |n| match desk.asks.recv().await {
+    Option::Some { value: { held, answer } } => { answer.send(changed(held, n)); n + 1 },
+    Option::None => { break n },
+  })
+f asked(desk: Desk, held: Held): Task<Held> {
+  let answer: Channel<Held> = channel()
+  desk.asks.send(Ask { held, answer })
+  match answer.recv().await { Option::Some { value } => value, Option::None => held }
+}
+f desks(): Task<string> {
+  let desk = Desk { asks: channel() }
+  let workers = for i in 0..3 { serve(desk) }
+  let first = made(2)
+  let before = shown(first)
+  let answers = for i in 0..200 { asked(desk, first) }
+  let sizes = for a in answers |0| |n| n + a.await.words.length()
+  desk.asks.close()
+  let served = for w in workers |0| |n| n + w.await
+  assert(shown(first) == before)
+  "${sizes} ${served}"
+}
+print(desks().await)
+
+// One left with channels in it, that have something in them too.
+f unanswered(): boolean {
+  let desk = Desk { asks: channel() }
+  for i in 0..3 {
+    let answer: Channel<Held> = channel()
+    answer.send(made(i))
+    desk.asks.send(Ask { held: made(i), answer })
+  }
+  desk.asks.close()
+}
+print(unanswered())
+
+// What's written in the program is never counted.
+f written(): Task<string> {
+  let words = ["one", "two"]
+  let tasks = for i in 0..8 { thread(f(stop) = words.push("three").join(" ") + "!") }
+  let all = for t in tasks { t.await }
+  all[0] + " " + all.length()
+}
+print(written().await)

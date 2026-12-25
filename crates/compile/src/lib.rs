@@ -304,6 +304,8 @@ pub struct Compiler {
   /// LLVM only: make programs report their allocations at exit. See
   /// `LlvmGenerator::with_memory_report`.
   memory_report: bool,
+  /// LLVM only: see `LlvmGenerator::with_thread_sanitizer`.
+  thread_sanitizer: bool,
   /// LLVM only: see `LlvmGenerator::with_wide_loops`.
   #[cfg(feature = "llvm")]
   wide_loops: codegen::llvm::WideLoops,
@@ -385,6 +387,7 @@ impl Compiler {
     Self {
       build_cache: None,
       memory_report: false,
+      thread_sanitizer: false,
       #[cfg(feature = "llvm")]
       wide_loops: Default::default(),
       exiting_after: false,
@@ -457,6 +460,13 @@ impl Compiler {
   /// and debugging memory use.
   pub fn with_memory_report(mut self, memory_report: bool) -> Self {
     self.memory_report = memory_report;
+    self
+  }
+
+  /// LLVM only: make programs that stop, with a report, where two threads use the same memory
+  /// with nothing to say which is first (ThreadSanitizer). For tests; it takes `clang`.
+  pub fn with_thread_sanitizer(mut self, thread_sanitizer: bool) -> Self {
+    self.thread_sanitizer = thread_sanitizer;
     self
   }
 
@@ -731,7 +741,7 @@ impl Compiler {
         &output.path,
         &output.executable,
         output.tests,
-        (self.memory_report, wide_loops),
+        (self.memory_report, self.thread_sanitizer, wide_loops),
         opt_level,
         debug,
         // Warnings are given again as they were rendered.
@@ -980,6 +990,7 @@ impl Compiler {
         let generator = LlvmGenerator::new(&tycheck)
           .with_external_functions(llvm_externals(global_external_fns, &deps))
           .with_memory_report(self.memory_report)
+          .with_thread_sanitizer(self.thread_sanitizer)
           .with_wide_loops(self.wide_loops)
           .with_opt_level(opt_level.unwrap_or_default())
           // The standard library's sources, and the prelude, beside the build: in

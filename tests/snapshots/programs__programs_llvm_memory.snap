@@ -14,7 +14,6 @@ arrays: live=0 allocations=5 bytes=178
 arrays_made: live=0 allocations=146 bytes=408169
 arrays_made_counted: live=0 allocations=3038 bytes=189992
 assert: live=0 allocations=23 bytes=1357
-async_ends_with_itself: live=0 allocations=1649970 bytes=66934328
 async_files: live=0 allocations=217 bytes=9694
 async_files_many: live=0 allocations=1607 bytes=78318
 async_fire_and_forget: live=0 allocations=29 bytes=1309
@@ -34,7 +33,7 @@ bytes_long_text: live=0 allocations=2491 bytes=133710
 bytes_methods: live=0 allocations=35 bytes=1280
 cancel_converted_task: live=0 allocations=91 bytes=3642
 case_conversion: live=0 allocations=55 bytes=2081
-channel_messages: live=0 allocations=244 bytes=10046
+channel_messages: live=0 allocations=244 bytes=9974
 chunks_windows: live=0 allocations=174 bytes=7740
 clock: live=0 allocations=12 bytes=492
 closure_shadowing: live=0 allocations=35 bytes=1708
@@ -59,7 +58,7 @@ empty_object: live=0 allocations=1 bytes=32
 enum_equality: live=0 allocations=15 bytes=964
 enum_in_option_field: live=0 allocations=57 bytes=1746
 enum_layout: live=0 allocations=726 bytes=33156
-enum_layout_threads: live=0 allocations=233 bytes=11821
+enum_layout_threads: live=0 allocations=223 bytes=11203
 enums: live=0 allocations=8 bytes=337
 enums_recursive: live=0 allocations=2 bytes=96
 equality: live=0 allocations=22 bytes=823
@@ -73,7 +72,6 @@ field_named_proto: live=0 allocations=15 bytes=977
 fields_on_one_side: live=0 allocations=249 bytes=9007
 file_errors: live=0 allocations=72 bytes=3179
 file_open: live=0 allocations=551 bytes=22633
-file_size_unsaid: live=0 allocations=49 bytes=10212
 file_system: live=0 allocations=1325 bytes=53963
 flags_parse: live=0 allocations=1384 bytes=115925
 float_bits: live=0 allocations=196 bytes=6024
@@ -199,7 +197,6 @@ narrowed_inside_results: live=0 allocations=195 bytes=7761
 narrowing: live=0 allocations=5 bytes=180
 negative_zero: live=0 allocations=6 bytes=187
 nested_patterns: live=0 allocations=30 bytes=1553
-net_busy_channels: live=0 allocations=266150 bytes=10116345
 net_echo: live=0 allocations=223 bytes=9120
 net_errors: live=0 allocations=224 bytes=9102
 net_many: live=0 allocations=2462 bytes=106132
@@ -304,13 +301,12 @@ structs: live=0 allocations=0 bytes=0
 sums: live=0 allocations=20 bytes=1426
 sync_given_tasks: live=0 allocations=136 bytes=5552
 sync_running_task_native: live=0 allocations=12 bytes=500
-task_cancel: live=0 allocations=109 bytes=4267
-task_group: live=0 allocations=973 bytes=44522
+task_cancel: live=0 allocations=109 bytes=4259
+task_group: live=0 allocations=973 bytes=44202
 task_types: live=0 allocations=54 bytes=3033
 term_keys: live=0 allocations=789 bytes=38788
-thread_basics: live=0 allocations=146 bytes=6995
-thread_copies_and_sets: live=0 allocations=122 bytes=5384
-thread_memory: live=0 allocations=1925093 bytes=72830016
+thread_basics: live=0 allocations=135 bytes=6206
+thread_copies_and_sets: live=0 allocations=66 bytes=3312
 time_dates: live=0 allocations=4450 bytes=152353
 toml: live=0 allocations=17326 bytes=779885
 top_level_redefinition: live=0 allocations=0 bytes=0
@@ -333,7 +329,7 @@ tuples_of_literals: live=0 allocations=37 bytes=3360
 two_arrays: live=0 allocations=36 bytes=2871
 type_functions: live=0 allocations=125 bytes=6586
 type_parameters_in_unions: live=0 allocations=51 bytes=2372
-type_params_in_bodies: live=0 allocations=231 bytes=8152
+type_params_in_bodies: live=0 allocations=231 bytes=8112
 typed_traits: live=0 allocations=0 bytes=0
 union_types: live=0 allocations=1 bytes=72
 url: live=0 allocations=972 bytes=37205

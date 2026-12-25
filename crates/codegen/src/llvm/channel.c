@@ -4,7 +4,7 @@
  * - A channel is a counted block (the program's `ds_alloc_rc`) holding a `chan`: what's
  *   been sent and not yet taken, in a ring, and the tasks waiting for a value. It doesn't
  *   know what it carries: each `send` gives the `Types` of what it puts in, its size and
- *   how to drop and copy one, and the channel keeps the last for those left when it goes.
+ *   how to drop one, and the channel keeps the last for those left when it goes.
  * - A value sent is moved in (its bytes copied, the program giving up its reference), and
  *   one taken is moved out. One sent to a closed channel is dropped at once.
  * - A task waiting (`ds_chan_wait`, for the prelude's `recv`) is a `net` leaf, ended when a
@@ -14,13 +14,10 @@
  *   (`ds_net_drop`, from `cancel.c`) takes it off the list.
  *
  * With threads (`thread.c`, in a program compiled with `DS_THREADS`, see
- * docs/design/threads.md), a channel a thread's function captures is shared (`ds_chan_share`):
+ * docs/design/threads.md), they share channels, and what's sent on them:
  *
- * - Every channel is then changed under one lock, which a program that shares none never
- *   takes. Its count is changed atomically (the program's side does that for every channel).
- * - A value sent on a shared channel is copied first, by the sender (`Types.copy`), so whoever
- *   takes it holds the only references to it. Those in the channel as it's shared are copied
- *   then.
+ * - Every channel is changed under one lock, from when the first thread starts
+ *   (`ds_chan_threads`). Until then, and in a program with none, it's never taken.
  * - A thread waits for a value by blocking (`ds_chan_block`) until one is sent, the channel
  *   is closed, or its task is cancelled. A task waits as before; a thread that sends to it
  *   can't end its leaf, which is the main thread's, so it hands the leaf over, through the
@@ -39,9 +36,6 @@ typedef struct {
   int64_t size;
   /* Null where there's nothing to count. */
   void (*drop)(const void *value);
-  /* Replaces the value at an address with a copy sharing nothing counted with anything else,
-   * dropping the original. Null where there's nothing to copy, or no thread to copy for. */
-  void (*copy)(void *value);
 } Types;
 
 typedef struct waiter {
@@ -59,7 +53,6 @@ typedef struct chan {
   int64_t claimed;
   int64_t closed;
   waiter *first, *last;
-  int64_t shared;
 } chan;
 
 /* The `net` runtime's, which a program that waits for a channel is linked with. Weak, as one
@@ -78,8 +71,7 @@ int64_t ds_thread_stopping(double id);
 /* Gives the blocks this thread has freed to the others. */
 void ds_pool_give(void);
 
-/* Set, on the main thread, once a channel is first shared: every channel is locked from then.
- * No thread can be using a channel before that. */
+/* Set, on the main thread, before the first thread starts: every channel is locked from then. */
 static int threaded;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 /* Broadcast when a value is sent, a channel closed, or a thread's task cancelled. */
@@ -181,9 +173,8 @@ int64_t ds_chan_closed(chan *c) {
 }
 
 /* Moves the value at `value` in, at the back: 1, or 0 if the channel is closed, when it's
- * dropped. On a shared channel it's copied first. */
+ * dropped. */
 int64_t ds_chan_send(chan *c, const Types *types, void *value) {
-  if (c->shared && types->copy) types->copy(value);
   int locked = lock_all();
   if (c->closed) {
     unlock_all(locked);
@@ -306,30 +297,14 @@ int ds_chan_drop(void *task) {
 /* The channel's last reference is going: what's in it goes too. (Nothing can be waiting,
  * as a task waiting holds it; any that is ends without a value.) */
 void ds_chan_clear(chan *c) {
-  int locked = lock_all();
+  /* (Not with the lock, as nothing else has it, and letting go of a channel in it takes that.) */
   for (int64_t i = 0; i < c->count && c->types->drop; i++)
     c->types->drop(c->items + ((c->head + i) % c->room) * c->types->size);
   free(c->items);
   c->items = NULL;
   c->count = 0;
-  wake(c, 1, 0);
-  unlock_all(locked);
-}
-
-/* A thread's function captures `c`, which carries values of `types`: from now on threads
- * share it. On the main thread, before the thread starts: the values already in it are
- * copied, as those sent later will be. (Defined in a program without threads too, where a
- * channel's copy, for one carrying channels, names it and nothing calls it.) */
-void ds_chan_share(chan *c, const Types *types) {
-#ifdef DS_THREADS
-  threaded = 1;
-#endif
   int locked = lock_all();
-  if (!c->shared) {
-    c->shared = 1;
-    for (int64_t i = 0; i < c->count && types->copy; i++)
-      types->copy(c->items + ((c->head + i) % c->room) * types->size);
-  }
+  wake(c, 1, 0);
   unlock_all(locked);
 }
 
@@ -350,6 +325,9 @@ int64_t ds_chan_block(chan *c) {
   pthread_mutex_unlock(&lock);
   return ok;
 }
+
+/* `thread.c`'s, before the first thread starts. */
+void ds_chan_threads(void) { threaded = 1; }
 
 /* `thread.c`'s, once a thread's task has been asked to stop: the threads waiting look again. */
 void ds_chan_stir(void) {
