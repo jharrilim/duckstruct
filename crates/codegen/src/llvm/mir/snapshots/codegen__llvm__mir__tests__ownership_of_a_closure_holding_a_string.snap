@@ -1,6 +1,5 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
-assertion_line: 400
 expression: "mir_rc_for(\"f show(s: string) { let greet = f(n) = s + \\\"!\\\"; print(greet(1)); print(greet(2)) }\")"
 ---
 fn f_greet_impl122601cbd1__kc7c7eff206d__i32(v0 (captures): func#0, v1 (n): i32) -> string {
@@ -22,7 +21,6 @@ bb0:
   drop v3
   v5: i32 = num 2
   v6: string = call f_greet_impl122601cbd1__kc7c7eff206d__i32(v1, v5)
-  drop v1
   print v6
   drop v6
   v7: number = number 0

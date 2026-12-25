@@ -215,7 +215,7 @@ impl<'a> Held<'a> {
       .collect();
     // Only what something was read out of is asked about.
     let from: HashSet<Var> = read.values().filter_map(|op| op.read_out_of()).collect();
-    let live_in = super::ownership::liveness(func, &from);
+    let live_in = super::ownership::liveness(func, &from, &Default::default());
     let after = func.blocks.iter().map(|b| {
       let targets = b.term.targets().into_iter();
       let next = targets.flat_map(|t| live_in[t.block.0 as usize].iter().copied());

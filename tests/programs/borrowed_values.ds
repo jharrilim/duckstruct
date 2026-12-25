@@ -1,0 +1,123 @@
+// Function values that are only called, which hold nothing of what they captured: it's still there for as long as
+// they're used, and is changed in place, or not, as it was. And structs and enums made only to be read.
+struct Config { names: [string], sizes: Map<string, i32>, label: string }
+struct Pair { left: Config, right: Config }
+enum Shape { Named { name: string, parts: [string] }, Plain { size: i32 } }
+struct Input { words: [string] }
+
+let input = match Input::decode("{\"words\": [\"one\", \"two\", \"three\", \"four\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { words: [] },
+}
+let words = input.words
+
+f config(words: [string], label: string): Config = Config {
+  names: for word in words { "${word}." },
+  sizes: for word in words |[:]| |sizes| sizes.set(word, word.length() as i32),
+  label: "${label}!",
+}
+f total(c: Config): i32 = for name in c.names |0i32| |n| n + name.length() as i32
+f widest(p: Pair): string = if total(p.left) > total(p.right) {
+  p.left.label
+} else {
+  p.right.label
+}
+f shown(s: Shape): string = match s {
+  Shape::Named { name, parts } => "${name}: ${parts.join(" ")}",
+  Shape::Plain { size } => "${size}",
+}
+f apply(g: f(i32): string, n: i32): string = "${g(n)}${g(n + 1i32)}"
+// Changes what it's given, and reads what the function it's given has.
+f grown(xs: [string], g: f(): i32): [string] {
+  let more = xs.push("more")
+  let changed = more.set(0, "changed")
+  changed.push("${g()}")
+}
+
+// What a function captured is used once more after, or not.
+f captured(words: [string]) {
+  let xs = for word in words { "${word}-" }
+  let sizes = for word in words |[:]| |m| m.set(word, word.length() as i32)
+  print(words.all(f(word) = sizes.get(word) == Option::Some { value: word.length() as i32 }))
+  print(apply(f(n) = xs[n], 1i32))
+  let g = f(n: i32) = "${xs[n]}${sizes.length()}"
+  let ys = xs.push("last")
+  print(apply(g, 0i32))
+  print(ys.length())
+  print(xs.length())
+  // The array's given to be changed along with a function that has it.
+  print(grown(ys, f() = ys.length() as i32).join(","))
+  print(ys.join(","))
+}
+
+// Functions with functions in them, made in a loop, some of them never called.
+f nested(words: [string]) {
+  let text = for word in words |""| |text, i| {
+    let label = "${word}${i}"
+    let inner = f(n: i32) = "${label}/${n}"
+    let outer = f(n: i32) = "[${apply(inner, n)}]"
+    if i % 2 == 0 { text + apply(outer, i as i32) } else { "${text}(${label})" }
+  }
+  print(text)
+}
+
+// One that's kept: given back, put in an array, or gone on with.
+f maker(words: [string], label: string): f(i32): string {
+  let made = config(words, label)
+  f(n: i32) = "${made.label}${made.names[n]}"
+}
+f chosen(words: [string], first: boolean): string {
+  let a = "${words[0]}a"
+  let b = "${words[1]}b"
+  let g = if first { f(n: i32) = "${a}${n}" } else { f(n: i32) = "${b}${n}" }
+  apply(g, 5i32)
+}
+
+// Structs and enums, whole ones and ones in others.
+f structs(words: [string]) {
+  let made = config(words, "made")
+  print(total(Config { names: words, sizes: made.sizes, label: made.label }))
+  print(widest(Pair { left: made, right: Config { names: [], sizes: made.sizes, label: "right" } }))
+  let names = made.names.push("extra")
+  print(total(Config { names, sizes: made.sizes, label: "" }))
+  print(names.length())
+  print(made.names.length())
+  let shape = Shape::Named { name: made.label, parts: names }
+  print(shown(shape))
+  print(shown(Shape::Plain { size: names.length() as i32 }))
+  let kept = [Config { names, sizes: made.sizes, label: made.label }, made]
+  print(kept[0].names.length())
+  print(kept[1].names.length())
+}
+
+// One read out of again, and changed.
+f taken(words: [string]): [string] {
+  let c = Config { names: for word in words { "${word}+" }, sizes: [:], label: "taken" }
+  print(total(c))
+  let names = c.names.push("pushed")
+  print(total(c))
+  names
+}
+
+// It stops part of the way.
+f at(xs: [string], place: i32): string = apply(f(n) = xs[n + place], 0i32)
+
+f steps(words: [string], n: i32, sum: i32): i32 = if n == 0i32 {
+  sum
+} else {
+  let found = words.all(f(word) = word.length() as i32 != n)
+  steps(words, n - 1i32, if found { sum + 1i32 } else { sum })
+}
+
+captured(words)
+nested(words)
+let kept = for label in ["x", "y"] { maker(words, label) }
+print(kept[0](0i32))
+print(kept[1](3i32))
+print(kept[0](1i32))
+print(chosen(words, true))
+print(chosen(words, false))
+structs(words)
+print(taken(words).join(" "))
+print(steps(words, 1000i32, 0i32))
+print(at(words, 1i32))

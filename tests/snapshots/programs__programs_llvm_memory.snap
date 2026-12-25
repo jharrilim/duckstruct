@@ -26,6 +26,7 @@ block_comments: live=0 allocations=0 bytes=0
 block_functions_mutual: live=0 allocations=0 bytes=0
 block_redefinition: live=0 allocations=19 bytes=1183
 booleans: live=0 allocations=0 bytes=0
+borrowed_values: live=0 allocations=113 bytes=6582
 bytes: live=0 allocations=3 bytes=107
 bytes_as_numbers: live=0 allocations=150 bytes=6074
 bytes_files: live=0 allocations=68 bytes=2974

@@ -1,6 +1,6 @@
 # Sharing values between threads
 
-Status: step 1 (sharing) is built. The closures and the example (steps 2 and 3) aren't. What was found wrong on the way is
+Status: steps 1 (sharing) and 2 (closures) are built. The example (step 3) isn't. What was found wrong on the way is
 fixed (see "Found on the way").
 
 ## Goal
@@ -134,6 +134,28 @@ Two changes to the compiler, each useful alone:
   arguments, but not for what's put in a closure or a struct.
 
 The second alone is enough for the example. The first also helps closures that are kept: they hold on to less memory.
+
+**As built**: the second, as `Views` in `ownership.rs`. A closure that's only called, or given to what only calls it, owns nothing
+of what it captured. Instead that counts as used wherever the closure is, so whatever holds it does so for as long, and what
+the closure is made from can itself be borrowed: `fits` no longer counts anything, and nor does what calls it. One that's
+returned, put in something, sent, given to a thread or to a task's function, or that a loop goes on with, owns what it captured
+as before.
+
+The example's search as it's written, over 10,000 vectors, against step 1, three times in turns. Searches a second, the middle
+one of the three:
+
+| | Step 1 | Closures that borrow |
+|---|--:|--:|
+| 1 thread | 9,461 | 9,476 |
+| 2 threads | 12,655 | 22,530 |
+| 4 threads | 8,982 | **41,225** |
+
+A program without threads gains little, as its counts are cheap: about 3% on the example's search for a tag. None of
+the 21 programs of `bench/` changes. Of 74 test programs, 35 count less and none more.
+
+- **Structs and enums** could borrow what they're made of in the same way. Tried on those 74, it left 3 with less counting and 6 with
+  more: parts can be taken from a struct that owns them, without counting. So they're as they were.
+- **Capturing only the parts that are used** isn't built. It'd only matter now to closures that are kept.
 
 ### 5. Not in this design
 

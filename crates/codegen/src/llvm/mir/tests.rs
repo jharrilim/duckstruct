@@ -469,12 +469,50 @@ f show(s: string) { print(join([s, \"b\"])) }"
 fn ownership_of_a_closure_holding_a_string() {
   // The closure is built once, moving `s` into it; each call goes through `greet`
   // (the type checker records calls through variables holding computed function values).
-  // The closure's version takes the captures as its first parameter and only reads them
-  // (dup'ing `s` read out of them), so it borrows them: the calls neither dup nor consume
-  // the closure, and `show` drops it after the last one.
+  // The closure's version takes the captures as its first parameter and only reads them, so it borrows them. Nothing
+  // else is done with the closure, so it doesn't own `s`: `show` only borrows that from its caller too.
   assert_snapshot!(mir_rc_for(
     "f show(s: string) { let greet = f(n) = s + \"!\"; print(greet(1)); print(greet(2)) }"
   ));
+}
+
+#[test]
+fn a_function_value_only_owns_what_it_captured_if_its_kept() {
+  // What's counted up or down in `g`, which makes a function that has `xs`.
+  let counted = |g: &str| {
+    let mir = mir_rc_for(&format!(
+      "f all(xs: [string], test: f(string): boolean): boolean = for x in xs |true| |ok| ok && test(x)
+f twice(n: i32, h: f(i32): i32): i32 = h(h(n))
+f more(xs: [string], h: f(): i32): i32 = xs.push(\"x\").length() as i32 + h()
+{g}"
+    ));
+    let from = mir.find("fn f_g__").expect("a version of `g`");
+    let of_g = &mir[from..from + mir[from..].find("\n}").expect("its end")];
+    let counts = of_g.lines().map(str::trim);
+    let counts = counts.filter(|l| l.starts_with("dup") || l.starts_with("drop"));
+    counts.collect::<Vec<_>>().join(", ")
+  };
+  let taking = |body: &str| counted(&format!("f g(xs: [string], n: i32) = {body}"));
+  // Given to a function that only calls it, by itself or in another.
+  assert_eq!(taking("all(xs, f(x) = x == xs[n])"), "");
+  assert_eq!(
+    taking("{ let h = f(i: i32) = i + xs.length() as i32; twice(n, f(i) = h(i) + h(n)) }"),
+    ""
+  );
+  // An array of its own is held until the function's been called.
+  assert_eq!(
+    taking("{ let ys = [\"${n}\"]; all(xs, f(x) = x == ys[0]) }"),
+    "drop v3"
+  );
+  // What's changed while the function has it is copied, so it's counted for that.
+  assert_eq!(
+    taking("more(xs, f() = xs.length() as i32)"),
+    "dup v0, drop v0"
+  );
+  // Kept: given back, or put in an array.
+  assert_eq!(taking("(f(i: i32) = xs[i + n])"), "");
+  let kept = taking("{ let h = f(i: i32) = xs[i + n]; let hs = [h, h]; hs[n](n) }");
+  assert!(kept.starts_with("dup v2, "), "{kept}");
 }
 
 #[test]

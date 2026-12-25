@@ -271,14 +271,14 @@ at the start of step 5:
 
 | | Before | Now | Rust, one thread |
 |---|--:|--:|--:|
-| Building the index | 3,773 ms | 4,008 ms | 3,401 ms |
-| A search | 136 µs | 119 µs | 103 µs |
-| A search for a tag | 1,472 µs | 1,343 µs | 1,055 µs |
-| `PUT` | 539 µs | 368 µs | 314 µs |
-| `POST /search` | 441 µs | 327 µs | 206 µs |
-| Searches a second, 8 connections | 2,846 | 4,461 | 5,999 |
-| The most memory held | 46 MB | 46 MB | 34 MB |
-| Compiling | 12.6 s | 11.9 s | 3.7 s |
+| Building the index | 3,773 ms | 3,857 ms | 3,291 ms |
+| A search | 136 µs | 110 µs | 103 µs |
+| A search for a tag | 1,472 µs | 1,247 µs | 1,118 µs |
+| `PUT` | 539 µs | 356 µs | 302 µs |
+| `POST /search` | 441 µs | 240 µs | 171 µs |
+| Searches a second, 8 connections | 2,846 | 5,245 | 6,308 |
+| The most memory held | 46 MB | 31 MB | 34 MB |
+| Compiling | 12.6 s | 11.1 s | 4.0 s |
 
 (Building took 8% less than before when the two were timed in turns: this machine is slower at some times than at
 others.)

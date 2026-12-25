@@ -108,10 +108,12 @@ Every expression produces an **owned** reference (+1) that its consumer must use
   ownership and nothing is counted (stage 6).
 - **What's read out of a borrowed parameter** is *lent* where it's only read itself, at any depth, so it
   isn't counted either (stage 6).
-- **Closure captures** are owned by the closure value. Creating a closure moves or
-  `dup`s each captured variable. Calling a closure borrows its captures struct when the
-  body only reads captures (the struct is the version's first parameter, so this is
-  borrowed-parameter inference); the body `dup`s anything it moves out of it.
+- **Closure captures** are owned by the closure value, if it's kept. Creating one moves or
+  `dup`s each captured variable. One that's only borrowed owns nothing: what it captured
+  counts as used wherever it is (`Views` in `ownership.rs`, [sharing.md](sharing.md)).
+  Calling a closure borrows its captures struct when the body only reads captures (the
+  struct is the version's first parameter, so this is borrowed-parameter inference); the
+  body `dup`s anything it moves out of it.
 - **Loops:** the iterable is borrowed for the loop; each element is `dup`ed when bound
   (or borrowed, if the body never moves it). Outer variables used in the body are never
   a last use inside the body (it repeats), so they're `dup`ed there and dropped after the
