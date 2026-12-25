@@ -46,7 +46,7 @@ let sides = [input.w, input.h, input.w]
 let unread = [input.w, input.h]
 let size = unread.length()
 let a = shapes::area(input.w, input.h)
-print("area " + a + " " + input.label + " " + sides[1])
+print("area " + a + " " + input.label.replace("-", " ") + " " + sides[1])
 print("twice " + twice(input.w))
 print("later " + later(input.h).await)
 "#;

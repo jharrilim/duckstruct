@@ -1711,7 +1711,7 @@ fn what_is_only_read_is_not_counted() {
     (0, 0, "match t { Tree::Leaf => 1, Tree::Node { left, name, right } => 1 + go(left, xs) + go(right, xs) }"),
     (0, 0, "(for x in xs |0| |n| if x == xs[0] { n } else { n + x.length() })"),
     // A name that's kept: the function owns the tree it's from, and counts all that it reads.
-    (4, 10, "match t { Tree::Leaf => 1, Tree::Node { left, name, right } => [name, \"a\"].join(\"\").length() }"),
+    (3, 7, "match t { Tree::Leaf => 1, Tree::Node { left, name, right } => [name, \"a\"].join(\"\").length() }"),
   ] {
     let source = format!(
       "enum Tree {{ Leaf, Node {{ left: Tree, name: string, right: Tree }} }}
@@ -1743,7 +1743,7 @@ fn what_the_program_holds_is_not_counted() {
     (1, "names.push(\"a\").length()"),
     (1, "both.a.push(\"a\").length()"),
     // One that's set again may be let go of while it's read.
-    (2, "again[n].length()"),
+    (1, "again[n].length()"),
   ] {
     let source = format!(
       "struct Both {{ a: [string], b: [string] }}
@@ -2131,5 +2131,43 @@ fn a_loop_that_pushes_each_round_makes_room_first() {
     let go = go.split("\n}").next().expect("its end");
     let found = (go.matches(" = reserve ").count(), go.matches(" = push ").count());
     assert_eq!(found, (rooms, pushes), "{}\n{}", body, go);
+  }
+}
+
+/// Fields read ahead of an `if` are only counted on the side that needs them.
+#[test]
+fn counts_go_to_the_side_that_needs_them() {
+  let walk = "struct Walk { seen: [boolean], best: [i32], next: [i32] }\n";
+  // The function, and how many `dup`s and `drop`s there are in it.
+  for (dups, drops, function) in [
+    // All of them are given back as they were, or taken over.
+    (
+      0,
+      4,
+      "f go(w: Walk, x: i32): Walk = if w.seen[x] { w } else {
+         Walk { seen: w.seen.set(x, true), best: w.best.push(x), next: w.next.push(x) }
+       }",
+    ),
+    // One of them is taken, and the others let go of with the rest.
+    (
+      0,
+      3,
+      "f go(w: Walk, x: i32): [i32] = if x > 3 { w.best } else { [x] }",
+    ),
+    // Needed on both, so it's taken ahead of them.
+    (
+      0,
+      2,
+      "f go(w: Walk, x: i32): [[i32]] = { let b = w.best; if x > 3 { [b, [x]] } else { [[x], b] } }",
+    ),
+  ] {
+    let text = mir_rc_for(&format!(
+      "{}{}\nf g(w: Walk, x: i32) {{ go(w, x) }}",
+      walk, function
+    ));
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    let found = (go.matches("\n  dup ").count(), go.matches("\n  drop ").count());
+    assert_eq!(found, (dups, drops), "{}\n{}", function, go);
   }
 }

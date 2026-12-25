@@ -21,243 +21,313 @@ impl Error for JsonError {
     else { self.reason + " at " + self.path }
 }
 
-// The lexer's tokens and state, and the parser's (see `__lex` and `__step`).
-struct Tok { kind: string, text: string, at: number }
+// The parser goes over the text's bytes once, with a 0 after them so that it needn't ask each
+// time whether there's another. `stack` has the arrays and objects it's in, but for the innermost,
+// whose parts are the state's own; the text's one value goes into the outermost's `items`. (No
+// function calls itself, so text can be nested as deep as it likes.)
+struct __Open { object: boolean, items: [Json], fields: [Field], key: string }
 
-struct Lex { tokens: [Tok], mode: number, text: string, hex: string, high: number, start: number, error: string, at: number }
+struct __Reading {
+  at: i32,
+  want: i32,
+  object: boolean,
+  items: [Json],
+  fields: [Field],
+  key: string,
+  stack: [__Open],
+  error: string,
+}
 
-struct Open { object: boolean, items: [Json], fields: [Field], key: string }
+// What may come next.
+let __VALUE = 0
+let __VALUE_OR_CLOSE = 1
+let __KEY = 2
+let __KEY_OR_CLOSE = 3
+let __COLON = 4
+let __COMMA_OR_CLOSE = 5
+let __END = 6
+let __NOTHING = 7
 
-struct Parse { stack: [Open], done: [Json], want: string, error: string, at: number }
+f __wanted(want: i32): string = match want {
+  1 => "a value or `]`",
+  2 => "a string key",
+  3 => "a string key or `}`",
+  4 => "`:`",
+  5 => "`,` or a closing bracket",
+  6 => "the end of the text",
+  _ => "a value",
+}
 
-f __digit(c: string): boolean = c >= "0" && c <= "9" && c.length() == 1
+f __digit(c: i32): boolean = c >= 48 && c <= 57
 
-f __letter(c: string): boolean = c >= "a" && c <= "z" && c.length() == 1
+f __letter(c: i32): boolean = c >= 97 && c <= 122
 
-f __number_char(c: string): boolean = __digit(c) || c == "-" || c == "+" || c == "." || c == "e" || c == "E"
+// `-`, `+`, `.`, `e`, `E` or a digit.
+f __number_char(c: i32): boolean = __digit(c) || c == 45 || c == 43 || c == 46 || c == 101 || c == 69
 
-f __hex_value(c: string): number =
-  if __digit(c) { __code_of(c) - 48 }
-  else if c >= "a" && c <= "f" && c.length() == 1 { __code_of(c) - 87 }
-  else if c >= "A" && c <= "F" && c.length() == 1 { __code_of(c) - 55 }
+f __hex_value(c: i32): i32 =
+  if __digit(c) { c - 48 }
+  else if c >= 97 && c <= 102 { c - 87 }
+  else if c >= 65 && c <= 70 { c - 55 }
   else { -1 }
 
-f __hex_number(h: string): number = for c in h.chars() |0| |n, i| n * 16 + __hex_value(c)
+f __text_of(d: bytes, start: i32, end: i32): string = d.slice(start, end).to_text_lossy()
 
-f __number_state(s: number, c: string): number =
-  if s == 0 && c == "-" { 1 }
-  else if (s == 0 || s == 1) && c == "0" { 2 }
-  else if (s == 0 || s == 1) && __digit(c) { 3 }
-  else if s == 3 && __digit(c) { 3 }
-  else if (s == 2 || s == 3) && c == "." { 4 }
-  else if (s == 4 || s == 5) && __digit(c) { 5 }
-  else if (s == 2 || s == 3 || s == 5) && (c == "e" || c == "E") { 6 }
-  else if s == 6 && (c == "+" || c == "-") { 7 }
-  else if (s == 6 || s == 7 || s == 8) && __digit(c) { 8 }
-  else { -1 }
+// The character at `at`, of up to 4 bytes.
+f __char_at(d: bytes, at: i32): string = __text_of(d, at, at + 4).chars()[0]
 
-// Whether `t` is a number by JSON's grammar: `-`, then `0` or digits not starting with
-// `0`, then maybe `.` and digits, then maybe `e` or `E`, a sign and digits. The states:
-// 0 the start, 1 after `-`, 2 after a leading `0`, 3 in the whole digits, 4 after `.`,
-// 5 in the fraction's digits, 6 after `e`, 7 after its sign, 8 in its digits, -1 wrong.
-f __is_number(t: string): boolean = {
-  let s = for c in t.chars() |0| |s, i| __number_state(s, c)
-  s == 2 || s == 3 || s == 5 || s == 8
-}
+// Where the first byte from `at` that isn't whitespace is.
+f __blank(d: bytes, at: i32): i32 =
+  while d[at] == 32 || d[at] == 10 || d[at] == 13 || d[at] == 9 |at| |at| at + 1
 
-f __lex_fail(l: Lex, why: string, at: number): Lex =
-  Lex { tokens: l.tokens, mode: l.mode, text: l.text, hex: l.hex, high: l.high, start: l.start, error: why, at }
+// A string, and where what's after it starts; or an error, and where that is.
+struct __String { text: string, next: i32, error: string }
 
-// `l` in `mode`, with `more` added to the token so far. (Taken apart first, so the text
-// is its only owner's and grows in place.)
-f __append(l: Lex, mode: number, more: string): Lex = {
-  let { tokens, text, hex, high, start } = l
-  Lex { tokens, mode, text: text + more, hex, high, start, error: "", at: 0 }
-}
+// A string so far. `high` is a `\u` escape's high surrogate, waiting for its low one (or 0).
+struct __Piece { text: string, at: i32, high: i32, done: boolean, error: string }
 
-// The number or word `l` is in, ended before character `i`.
-f __lex_end(l: Lex, i: number): Lex =
-  if l.mode == 4 {
-    if __is_number(l.text) {
-      Lex { tokens: l.tokens.push(Tok { kind: "number", text: l.text, at: l.start }), mode: 0, text: "", hex: "", high: 0, start: i, error: "", at: 0 }
-    } else { __lex_fail(l, "malformed number `" + l.text + "`", l.start) }
-  } else if l.mode == 5 {
-    if l.text == "true" || l.text == "false" || l.text == "null" {
-      Lex { tokens: l.tokens.push(Tok { kind: "word", text: l.text, at: l.start }), mode: 0, text: "", hex: "", high: 0, start: i, error: "", at: 0 }
-    } else { __lex_fail(l, "unexpected `" + l.text + "`", l.start) }
-  } else { l }
-
-// Between tokens: whitespace, punctuation, or the start of one.
-f __between(l: Lex, c: string, i: number): Lex =
-  if l.error != "" { l }
-  else if c == " " || c == "\t" || c == "\n" || c == "\r" { l }
-  else if c == "{" || c == "}" || c == "[" || c == "]" || c == ":" || c == "," {
-    Lex { tokens: l.tokens.push(Tok { kind: c, text: c, at: i }), mode: 0, text: "", hex: "", high: 0, start: i, error: "", at: 0 }
-  }
-  else if c == "\"" { Lex { tokens: l.tokens, mode: 1, text: "", hex: "", high: 0, start: i, error: "", at: 0 } }
-  else if c == "-" || __digit(c) { Lex { tokens: l.tokens, mode: 4, text: c, hex: "", high: 0, start: i, error: "", at: 0 } }
-  else if __letter(c) { Lex { tokens: l.tokens, mode: 5, text: c, hex: "", high: 0, start: i, error: "", at: 0 } }
-  else { __lex_fail(l, "unexpected `" + c + "`", i) }
-
-f __in_string(l: Lex, c: string, i: number): Lex =
-  if l.high != 0 && c != "\\" { __lex_fail(l, "lone surrogate in a \\u escape", i) }
-  else if c == "\"" {
-    Lex { tokens: l.tokens.push(Tok { kind: "string", text: l.text, at: l.start }), mode: 0, text: "", hex: "", high: 0, start: i, error: "", at: 0 }
-  }
-  else if c == "\\" { __append(l, 2, "") }
-  else if __code_of(c) < 32 { __lex_fail(l, "control character in a string", i) }
-  else { __append(l, 1, c) }
-
-f __escape(l: Lex, c: string, i: number): Lex =
-  if c == "u" { Lex { tokens: l.tokens, mode: 3, text: l.text, hex: "", high: l.high, start: l.start, error: "", at: 0 } }
-  else if l.high != 0 { __lex_fail(l, "lone surrogate in a \\u escape", i) }
-  else if c == "\"" || c == "\\" || c == "/" { __append(l, 1, c) }
-  else if c == "n" { __append(l, 1, "\n") }
-  else if c == "t" { __append(l, 1, "\t") }
-  else if c == "r" { __append(l, 1, "\r") }
-  else if c == "b" { __append(l, 1, __from_code(8)) }
-  else if c == "f" { __append(l, 1, __from_code(12)) }
-  else { __lex_fail(l, "unknown escape `\\" + c + "`", i) }
-
-// `l` with its `\u` escape done.
-f __unescaped(l: Lex): Lex = {
-  let { tokens, text, start } = l
-  Lex { tokens, mode: 1, text, hex: "", high: 0, start, error: "", at: 0 }
-}
-
-f __hex_digit(l: Lex, c: string, i: number): Lex = {
-  let d = __hex_value(c)
-  if d < 0 { __lex_fail(l, "malformed \\u escape", i) }
-  else if l.hex.length() < 3 {
-    Lex { tokens: l.tokens, mode: 3, text: l.text, hex: l.hex + c, high: l.high, start: l.start, error: "", at: 0 }
-  } else {
-    let code = __hex_number(l.hex + c)
-    let high = l.high
-    if code >= 55296 && code < 56320 {
-      // A high surrogate: its low one must come next.
-      if high != 0 { __lex_fail(l, "lone surrogate in a \\u escape", i) }
-      else { Lex { tokens: l.tokens, mode: 1, text: l.text, hex: "", high: code, start: l.start, error: "", at: 0 } }
-    } else if code >= 56320 && code < 57344 {
-      if high == 0 { __lex_fail(l, "lone surrogate in a \\u escape", i) }
-      else { __append(__unescaped(l), 1, __from_code(65536 + (high - 55296) * 1024 + (code - 56320))) }
-    } else if high != 0 { __lex_fail(l, "lone surrogate in a \\u escape", i) }
-    else { __append(__unescaped(l), 1, __from_code(code)) }
-  }
-}
-
-f __lex_char(l: Lex, c: string, i: number): Lex =
-  if l.mode == 1 { __in_string(l, c, i) }
-  else if l.mode == 2 { __escape(l, c, i) }
-  else if l.mode == 3 { __hex_digit(l, c, i) }
-  else if l.mode == 4 && __number_char(c) { __append(l, 4, c) }
-  else if l.mode == 5 && __letter(c) { __append(l, 5, c) }
-  else { __between(__lex_end(l, i), c, i) }
-
-// Lexing: one character at a time. `mode` is where the lexer is: 0 between tokens, 1 in
-// a string, 2 just after a `\` in one, 3 in a `\u` escape's hex digits, 4 in a number,
-// 5 in a word (`true`, `false`, `null`). `text` is the token so far; `high` a `\u`
-// escape's high surrogate, waiting for its low one (or 0).
-
-f __lex(text: string): Lex = {
-  let first = Lex { tokens: [], mode: 0, text: "", hex: "", high: 0, start: 0, error: "", at: 0 }
-  let lexed = for c in text.chars() |first| |l, i| if l.error != "" { l } else { __lex_char(l, c, i) }
-  if lexed.error != "" { lexed }
-  else if lexed.mode == 1 || lexed.mode == 2 || lexed.mode == 3 { __lex_fail(lexed, "unterminated string", lexed.start) }
-  else { __lex_end(lexed, text.length()) }
-}
-
-// Parsing: one token at a time, with the arrays and objects still open in `stack` (the
-// innermost last) and the finished value in `done`. `want` is what may come next:
-// "value", "value or ]", "key", "key or }", ":", ", or close", or "end".
-
-f __start(): Parse = Parse { stack: [], done: [], want: "value", error: "", at: 0 }
-
-f __wanted(want: string): string =
-  if want == "value or ]" { "a value or `]`" }
-  else if want == "key" { "a string key" }
-  else if want == "key or }" { "a string key or `}`" }
-  else if want == ":" { "`:`" }
-  else if want == ", or close" { "`,` or a closing bracket" }
-  else if want == "end" { "the end of the text" }
-  else { "a value" }
-
-f __fail(p: Parse, t: Tok): Parse = {
-  let what = if t.kind == "end" { "end of text" } else if t.kind == "string" { "a string" } else if t.kind == "number" { "a number" } else { "`" + t.text + "`" }
-  Parse { stack: p.stack, done: p.done, want: p.want, error: "expected " + __wanted(p.want) + ", found " + what, at: t.at }
-}
-
-// `v` finished: the whole value, or the next of the innermost array or object.
-f __add(p: Parse, v: Json): Parse =
-  if p.stack.length() == 0 { Parse { stack: [], done: [v], want: "end", error: "", at: 0 } }
+// The string whose `"` is at `start`.
+f __string(d: bytes, start: i32): __String = {
+  let end = __plain(d, start + 1)
+  if d[end] == 34 { __String { text: __text_of(d, start + 1, end), next: end + 1, error: "" } }
   else {
-    // Taken apart first, so the innermost array's items have one owner and grow in place.
-    let { stack, done } = p
-    let [...below, top] = stack
-    let { object, items, fields, key } = top
-    Parse {
-      stack: below.push(Open {
-        object,
-        items: if object { items } else { items.push(v) },
-        fields: if object { fields.push(Field { key, value: v }) } else { fields },
-        key: "",
-      }),
-      done, want: ", or close", error: "", at: 0,
+    let first = __Piece { text: __text_of(d, start + 1, end), at: end, high: 0, done: false, error: "" }
+    let read = while !read.done |first| |read| __piece(d, start, read)
+    __String { text: read.text, next: read.at, error: read.error }
+  }
+}
+
+// Where the characters that are only themselves in a string end: at `"`, `\`, or a control
+// character.
+f __plain(d: bytes, at: i32): i32 = while d[at] != 34 && d[at] != 92 && d[at] >= 32 |at| |at| at + 1
+
+f __bad(error: string, at: i32): __Piece = __Piece { text: "", at, high: 0, done: true, error }
+
+// `read` with its next escape, or run of plain characters.
+f __piece(d: bytes, start: i32, read: __Piece): __Piece = {
+  let { text, at, high } = read
+  let last = d.length() - 1
+  let c = d[at] as i32
+  if at == last { __bad("unterminated string", start) }
+  else if c == 92 { __escape(d, start, text, at + 1, high) }
+  else if high != 0 { __bad("lone surrogate in a \\u escape", at) }
+  else if c == 34 { __Piece { text, at: at + 1, high: 0, done: true, error: "" } }
+  else if c < 32 { __bad("control character in a string", at) }
+  else {
+    let end = __plain(d, at)
+    __Piece { text: text + __text_of(d, at, end), at: end, high: 0, done: false, error: "" }
+  }
+}
+
+// `text` with the escape whose letter is at `at`.
+f __escape(d: bytes, start: i32, text: string, at: i32, high: i32): __Piece = {
+  let c = d[at] as i32
+  let more = f(c: string): __Piece = __Piece { text: text + c, at: at + 1, high: 0, done: false, error: "" }
+  if at == d.length() - 1 { __bad("unterminated string", start) }
+  else if c == 117 { __unicode(d, start, text, at + 1, high) }
+  else if high != 0 { __bad("lone surrogate in a \\u escape", at) }
+  else if c == 34 { more("\"") }
+  else if c == 92 { more("\\") }
+  else if c == 47 { more("/") }
+  else if c == 110 { more("\n") }
+  else if c == 116 { more("\t") }
+  else if c == 114 { more("\r") }
+  else if c == 98 { more(__from_code(8)) }
+  else if c == 102 { more(__from_code(12)) }
+  else { __bad("unknown escape `\\" + __char_at(d, at) + "`", at) }
+}
+
+// `text` with the `\u` escape whose four digits start at `at`.
+f __unicode(d: bytes, start: i32, text: string, at: i32, high: i32): __Piece = {
+  let digits = while n < 4 && __hex_value(d[at + n] as i32) >= 0 |0| |n| n + 1
+  if digits < 4 {
+    if at + digits == d.length() - 1 { __bad("unterminated string", start) }
+    else { __bad("malformed \\u escape", at + digits) }
+  } else {
+    let code = for n in 0..4 |0| |code| code * 16 + __hex_value(d[at + n] as i32)
+    let is_high = code >= 55296 && code < 56320
+    let is_low = code >= 56320 && code < 57344
+    if is_low != (high != 0) { __bad("lone surrogate in a \\u escape", at + 3) }
+    // A high surrogate: its low one must come next.
+    else if is_high { __Piece { text, at: at + 4, high: code, done: false, error: "" } }
+    else {
+      let whole = if is_low { 65536 + (high - 55296) * 1024 + (code - 56320) } else { code }
+      __Piece { text: text + __from_code(whole), at: at + 4, high: 0, done: false, error: "" }
     }
   }
-
-f __open(p: Parse, object: boolean, want: string): Parse = {
-  let { stack, done } = p
-  Parse { stack: stack.push(Open { object, items: [], fields: [], key: "" }), done, want, error: "", at: 0 }
 }
 
-// (A key is only wanted inside an object.)
-f __set_key(p: Parse, key: string): Parse = {
-  let { stack, done } = p
-  let [...below, top] = stack
-  let { object, items, fields } = top
-  Parse { stack: below.push(Open { object, items, fields, key }), done, want: ":", error: "", at: 0 }
+// A number, and where what's after it starts: -1 if it isn't one by JSON's grammar, `-`, then
+// `0` or digits not starting with `0`, then maybe `.` and digits, then maybe `e` or `E`, a sign
+// and digits.
+struct __Number { value: f64, next: i32 }
+
+// Digits as a whole number, `so_far` with those from `at` after it, and where they end. Once it's
+// over 2^53 no more are added.
+struct __Digits { value: i64, end: i32 }
+
+let __EXACT = 9007199254740992i64
+
+f __digits(d: bytes, at: i32, so_far: i64): __Digits =
+  while __digit(d[r.end] as i32) |__Digits { value: so_far, end: at }| |r| __Digits {
+    value: if r.value <= __EXACT { r.value * 10i64 + ((d[r.end] as i64) - 48i64) } else { r.value },
+    end: r.end + 1,
+  }
+
+let __POWERS = [
+  1f64, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, 10000000000,
+  100000000000, 1000000000000, 10000000000000, 100000000000000, 1000000000000000,
+  10000000000000000, 100000000000000000, 1000000000000000000, 10000000000000000000,
+  100000000000000000000.0, 1000000000000000000000.0, 10000000000000000000000.0,
+]
+
+f __number(d: bytes, start: i32): __Number = {
+  let first = if d[start] == 45 { start + 1 } else { start }
+  let whole = __digits(d, first, 0i64)
+  let has_point = d[whole.end] == 46
+  let all = if has_point { __digits(d, whole.end + 1, whole.value) } else { whole }
+  let has_power = d[all.end] == 101 || d[all.end] == 69
+  let sign = if has_power { d[all.end + 1] as i32 } else { 0 }
+  let from = all.end + (if sign == 43 || sign == 45 { 2 } else { 1 })
+  let power = if has_power { __digits(d, from, 0i64) } else { __Digits { value: 0i64, end: all.end } }
+  let is_number = whole.end > first
+    && (d[first] != 48 || whole.end == first + 1)
+    && (!has_point || all.end > whole.end + 1)
+    && (!has_power || power.end > from)
+    && !__number_char(d[power.end] as i32)
+  if !is_number { __Number { value: 0, next: -1 } }
+  else {
+    // Up to 2^53 and 10^22 both are exact as an `f64`, so one step, rounded once, is all it takes.
+    let decimals = if has_point { all.end - whole.end - 1 } else { 0 }
+    let tens = if power.value > 1000i64 { 1000 } else if sign == 45 { -(power.value as i32) } else { power.value as i32 }
+    let by = tens - decimals
+    let size = if all.value > __EXACT || by < -22 || by > 22 {
+      __parse_number(__text_of(d, first, power.end))
+    } else if by < 0 { (all.value as f64) / __POWERS[-by] }
+    else { (all.value as f64) * __POWERS[by] }
+    __Number { value: if first > start { -size } else { size }, next: power.end }
+  }
+}
+
+// `p`, stopped by the token at `at`, which isn't what it wants.
+f __unwanted(d: bytes, p: __Reading, at: i32): __Reading = {
+  let c = d[at] as i32
+  let found = "expected " + __wanted(p.want) + ", found "
+  if at == d.length() - 1 { __fail(at, found + "end of text") }
+  else if c == 34 {
+    let read = __string(d, at)
+    if read.error != "" { __fail(read.next, read.error) } else { __fail(at, found + "a string") }
+  }
+  else if c == 45 || __digit(c) {
+    if __number(d, at).next >= 0 { __fail(at, found + "a number") }
+    else {
+      let end = while __number_char(d[end] as i32) |at| |end| end + 1
+      __fail(at, "malformed number `" + __text_of(d, at, end) + "`")
+    }
+  }
+  else if __letter(c) {
+    let word = __word(d, at)
+    if word == "true" || word == "false" || word == "null" { __fail(at, found + "`" + word + "`") }
+    else { __fail(at, "unexpected `" + word + "`") }
+  }
+  else if c == 123 || c == 125 || c == 91 || c == 93 || c == 58 || c == 44 {
+    __fail(at, found + "`" + __char_at(d, at) + "`")
+  }
+  else { __fail(at, "unexpected `" + __char_at(d, at) + "`") }
+}
+
+f __word(d: bytes, at: i32): string =
+  __text_of(d, at, while __letter(d[end] as i32) |at| |end| end + 1)
+
+f __fail(at: i32, error: string): __Reading =
+  __Reading { at, want: __NOTHING, object: false, items: [], fields: [], key: "", stack: [], error }
+
+// `p` with `v`, which ends before `at`, in the innermost array or object.
+f __add(p: __Reading, v: Json, at: i32): __Reading = {
+  let { object, items, fields, key, stack } = p
+  __Reading {
+    at,
+    want: if stack.length() == 0 { __END } else { __COMMA_OR_CLOSE },
+    object,
+    items: if object { items } else { items.push(v) },
+    fields: if object { fields.push(Field { key, value: v }) } else { fields },
+    key: "",
+    stack,
+    error: "",
+  }
+}
+
+f __open(p: __Reading, object: boolean, want: i32, at: i32): __Reading = {
+  let { object: was_object, items, fields, key, stack } = p
+  __Reading {
+    at, want, object, items: [], fields: [], key: "",
+    stack: stack.push(__Open { object: was_object, items, fields, key }),
+    error: "",
+  }
 }
 
 // The innermost array or object, closed, as a value of the one around it. (Only called
 // with one open.)
-f __close(p: Parse): Parse = {
-  let [...below, top] = p.stack
+f __close(p: __Reading, at: i32): __Reading = {
+  let { object: was_object, items: made, fields: had, stack } = p
+  let [...below, top] = stack
+  let { object, items, fields, key } = top
   __add(
-    Parse { stack: below, done: p.done, want: p.want, error: "", at: 0 },
-    if top.object { Json::Object { fields: top.fields } } else { Json::Array { items: top.items } },
+    __Reading { at, want: __END, object, items, fields, key, stack: below, error: "" },
+    if was_object { Json::Object { fields: had } } else { Json::Array { items: made } },
+    at,
   )
 }
 
-f __step(p: Parse, t: Tok): Parse =
-  if p.error != "" { p }
-  else if p.want == "value" || p.want == "value or ]" {
-    if t.kind == "string" { __add(p, Json::String { value: t.text }) }
-    else if t.kind == "number" { __add(p, Json::Number { value: __parse_number(t.text) }) }
-    else if t.kind == "word" {
-      __add(p, if t.text == "null" { Json::Null } else { Json::Bool { value: t.text == "true" } })
+f __then(p: __Reading, want: i32, key: string, at: i32): __Reading = {
+  let { object, items, fields, stack } = p
+  __Reading { at, want, object, items, fields, key, stack, error: "" }
+}
+
+// `p` with the next token.
+f __step(d: bytes, p: __Reading): __Reading = {
+  let at = __blank(d, p.at)
+  let c = d[at] as i32
+  let want = p.want
+  if want == __VALUE || want == __VALUE_OR_CLOSE {
+    if c == 45 || __digit(c) {
+      let read = __number(d, at)
+      if read.next < 0 { __unwanted(d, p, at) } else { __add(p, Json::Number { value: read.value }, read.next) }
     }
-    else if t.kind == "[" { __open(p, false, "value or ]") }
-    else if t.kind == "{" { __open(p, true, "key or }") }
-    else if t.kind == "]" && p.want == "value or ]" { __close(p) }
-    else { __fail(p, t) }
+    else if c == 34 {
+      let read = __string(d, at)
+      if read.error != "" { __fail(read.next, read.error) } else { __add(p, Json::String { value: read.text }, read.next) }
+    }
+    else if c == 91 { __open(p, false, __VALUE_OR_CLOSE, at + 1) }
+    else if c == 123 { __open(p, true, __KEY_OR_CLOSE, at + 1) }
+    else if c == 93 && want == __VALUE_OR_CLOSE { __close(p, at + 1) }
+    else if __letter(c) {
+      let word = __word(d, at)
+      if word == "true" { __add(p, Json::Bool { value: true }, at + 4) }
+      else if word == "false" { __add(p, Json::Bool { value: false }, at + 5) }
+      else if word == "null" { __add(p, Json::Null, at + 4) }
+      else { __unwanted(d, p, at) }
+    }
+    else { __unwanted(d, p, at) }
   }
-  else if p.want == "key" || p.want == "key or }" {
-    if t.kind == "string" { __set_key(p, t.text) }
-    else if t.kind == "}" && p.want == "key or }" { __close(p) }
-    else { __fail(p, t) }
+  else if want == __COMMA_OR_CLOSE {
+    if c == 44 { __then(p, if p.object { __KEY } else { __VALUE }, "", at + 1) }
+    else if c == (if p.object { 125 } else { 93 }) { __close(p, at + 1) }
+    else { __unwanted(d, p, at) }
   }
-  else if p.want == ":" {
-    if t.kind == ":" { Parse { stack: p.stack, done: p.done, want: "value", error: "", at: 0 } } else { __fail(p, t) }
+  else if want == __COLON {
+    if c == 58 { __then(p, __VALUE, p.key, at + 1) } else { __unwanted(d, p, at) }
   }
-  else if p.want == ", or close" {
-    // Only ever wanted inside an array or object.
-    let [..., top] = p.stack
-    if t.kind == "," { Parse { stack: p.stack, done: p.done, want: if top.object { "key" } else { "value" }, error: "", at: 0 } }
-    else if (t.kind == "]" && !top.object) || (t.kind == "}" && top.object) { __close(p) }
-    else { __fail(p, t) }
+  else if want == __END {
+    if at == d.length() - 1 { __then(p, __NOTHING, "", at) } else { __unwanted(d, p, at) }
   }
-  else if t.kind == "end" { p }
-  else { __fail(p, t) }
+  else if c == 34 {
+    let read = __string(d, at)
+    if read.error != "" { __fail(read.next, read.error) } else { __then(p, __COLON, read.text, read.next) }
+  }
+  else if c == 125 && want == __KEY_OR_CLOSE { __close(p, at + 1) }
+  else { __unwanted(d, p, at) }
+}
 
 f __quote(s: string): string = __json_quote(s)
 
@@ -329,18 +399,13 @@ impl Access for Json {
 // The parser itself. (On JavaScript, `parse` calls the engine's `JSON.parse` and comes
 // here only where that could differ: see `crates/std/src/js/json.js`.)
 f __parse_text(text: string): Result<Json, JsonError> = {
-  let lexed = __lex(text)
-  if lexed.error != "" { Result::Err { error: JsonError { reason: lexed.error, at: lexed.at, path: "" } } }
+  let d = text.to_bytes() + b"\x00"
+  let start = __Reading { at: 0, want: __VALUE, object: false, items: [], fields: [], key: "", stack: [], error: "" }
+  let read = while p.want != __NOTHING |start| |p| __step(d, p)
+  if read.error == "" { Result::Ok { value: read.items[0] } }
   else {
-    let end = Tok { kind: "end", text: "", at: text.length() }
-    let read = for t in lexed.tokens.push(end) |__start()| |p, i| __step(p, t)
-    if read.error != "" { Result::Err { error: JsonError { reason: read.error, at: read.at, path: "" } } }
-    else {
-      match read.done.get(0) {
-        Option::Some { value } => Result::Ok { value },
-        Option::None => Result::Err { error: JsonError { reason: "no value", at: 0, path: "" } },
-      }
-    }
+    let at = __text_of(d, 0, read.at).length()
+    Result::Err { error: JsonError { reason: read.error, at, path: "" } }
   }
 }
 

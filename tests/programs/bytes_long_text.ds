@@ -1,0 +1,21 @@
+// Bytes to text, with what isn't ASCII, or isn't UTF-8, at each place around the eight bytes looked at together.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+f same(b: bytes): bytes = if z == 0 { b } else { b"" }
+
+for piece in [b"", b"\xc3\xa9", b"\xf0\x9f\x98\x80", b"\x80", b"\xff", b"\xc3", b"\xe2\x82", b"\xed\xa0\x80", b"\x00", b"\x7f"] {
+  let lines = for before in 0..19 {
+    let text = same("abcdefghijklmnopqrstuvwxyz".to_bytes().slice(0, before))
+    let all = text + piece + same(b"0123456789")
+    let ends = text + piece
+    let checked = for b in [all, ends] {
+      match b.to_text() {
+        Result::Ok { value } => "" + value.length() + (if value.to_bytes() == b { "=" } else { "?" }),
+        Result::Err { error } => error.message(),
+      }
+    }
+    checked.join(" ") + " " + all.to_text_lossy().to_bytes().to_hex() + " " + ends.to_text_lossy().length()
+  }
+  print(piece.to_hex())
+  for line in lines { print(line) }
+}

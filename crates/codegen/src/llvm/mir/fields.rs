@@ -18,6 +18,10 @@
 //! Once those are in, an object is often dropped as soon as its fields have been read, each `dup`ed as the
 //! object holds it too. Then the fields are taken from it instead (`take_fields`): a `dup` and the `drop` are
 //! left out for each, and only the fields that weren't read are dropped.
+//!
+//! A field read ahead of an `if` that only one side of needs would be counted for both. So each `dup` first goes
+//! on to where it's needed (`dup_late`): on a side that only drops the field it's left out with that
+//! `drop`, and on one that drops the object it can be taken.
 
 use std::collections::{HashMap, HashSet};
 
@@ -82,12 +86,178 @@ pub(super) fn read_fields_first(func: &mut Function, borrowed: &Borrowed) {
   plan.carry_out(func);
 }
 
+/// Moves each `dup` on, into both sides of a branch if need be, as far as what comes next only reads. That's done
+/// where it comes to a `drop` of the same value, which are then both left out, or of the object it was read out of
+/// (see `take_fields`).
+///
+/// What it passes can't tell: nothing there changes anything in place, or lets go of anything, so the value
+/// is still held by whatever held it before.
+pub(super) fn dup_late(func: &mut Function) {
+  let mut before = vec![0; func.blocks.len()];
+  for t in func.blocks.iter().flat_map(|b| b.term.targets()) {
+    before[t.block.0 as usize] += 1;
+  }
+  let read = fields_read(func);
+  for b in func.reverse_postorder() {
+    let b = b.0 as usize;
+    // From the last, so that those passed over are already where they belong.
+    for at in (0..func.blocks[b].insts.len()).rev() {
+      let Op::Dup(v) = func.blocks[b].insts[at].op else {
+        continue;
+      };
+      let late = Late {
+        v,
+        object: read.get(&v).map(|(from, _)| *from),
+        before: &before,
+      };
+      if late.gains(func, b, at + 1, 0) {
+        let dup = func.blocks[b].insts.remove(at);
+        late.put(func, b, at, dup, 0);
+      }
+    }
+  }
+  for block in &mut func.blocks {
+    leave_out_pairs(&mut block.insts);
+  }
+}
+
+/// What each variable that a field's read into was read out of, and which field.
+fn fields_read(func: &Function) -> HashMap<Var, (Var, usize)> {
+  let insts = func.blocks.iter().flat_map(|b| &b.insts);
+  let read = insts.filter_map(|i| match i.op {
+    Op::Field(from, index) => Some((i.dest?, (from, index))),
+    _ => None,
+  });
+  read.collect()
+}
+
+/// How many branches a `dup` goes past.
+const FARTHEST: usize = 6;
+
+/// A `dup` of `v`, read out of `object`, being moved on.
+struct Late<'a> {
+  v: Var,
+  object: Option<Var>,
+  /// How many ways there are to each block.
+  before: &'a [usize],
+}
+
+impl Late<'_> {
+  /// Whether there's a `drop` of it or its object ahead of anything but reads (and other `drop`s), on some way
+  /// from this place.
+  fn gains(&self, func: &Function, b: usize, at: usize, past: usize) -> bool {
+    for i in &func.blocks[b].insts[at..] {
+      match i.op {
+        Op::Drop(d) if d == self.v || Some(d) == self.object => return true,
+        Op::Drop(_) => {}
+        ref op if only_reads(op) => {}
+        _ => return false,
+      }
+    }
+    let sides = self.sides(func, b, past);
+    sides.iter().any(|s| self.gains(func, *s, 0, past + 1))
+  }
+
+  /// The blocks it can go on into from the end of this one: a branch's, each come to only from there.
+  fn sides(&self, func: &Function, b: usize, past: usize) -> Vec<usize> {
+    let targets = func.blocks[b].term.targets();
+    let sides: Vec<usize> = targets.iter().map(|t| t.block.0 as usize).collect();
+    let alone = sides.iter().all(|s| self.before[*s] == 1);
+    if past < FARTHEST && sides.len() == 2 && alone {
+      sides
+    } else {
+      Vec::new()
+    }
+  }
+
+  fn put(&self, func: &mut Function, b: usize, at: usize, dup: Inst, past: usize) {
+    let insts = &mut func.blocks[b].insts;
+    let stop = insts[at..].iter().position(|i| !only_reads(&i.op));
+    if let Some(n) = stop {
+      insts.insert(at + n, dup);
+      return;
+    }
+    let sides = self.sides(func, b, past);
+    if !sides.iter().any(|s| self.gains(func, *s, 0, past + 1)) {
+      func.blocks[b].insts.push(dup);
+      return;
+    }
+    for s in sides {
+      if self.gains(func, s, 0, past + 1) {
+        self.put(func, s, 0, dup.clone(), past + 1);
+      } else {
+        func.blocks[s].insts.insert(0, dup.clone());
+      }
+    }
+  }
+}
+
+/// Whether an operation only reads what it's given, and can't stop the program: it's the same whatever the
+/// counts are.
+fn only_reads(op: &Op) -> bool {
+  matches!(
+    op,
+    Op::Field(..)
+      | Op::Dup(_)
+      | Op::Number(_)
+      | Op::NumConst(_)
+      | Op::Int(_)
+      | Op::Bool(_)
+      | Op::Str(_)
+      | Op::Arith(..)
+      | Op::ArithOk(..)
+      | Op::Convert(_)
+      | Op::BitCast(_)
+      | Op::Neg(_)
+      | Op::Not(_)
+      | Op::Compare(..)
+      | Op::IntAdd(..)
+      | Op::IntSub(..)
+      | Op::IntLt(..)
+      | Op::IntEq(..)
+      | Op::IntWithin(..)
+      | Op::IntToNumber(_)
+      | Op::NumberToInt(_)
+      | Op::ArrayLen(_)
+      | Op::ArrayGet(..)
+      | Op::BytesLen(_)
+      | Op::ByteAt(..)
+      | Op::UnionTag(_)
+  )
+}
+
+/// Leaves out each `dup` with a `drop` of the same value after it, where there's nothing between them but reads and
+/// then other `drop`s.
+fn leave_out_pairs(insts: &mut Vec<Inst>) {
+  let mut at = 0;
+  while at < insts.len() {
+    let Op::Dup(v) = insts[at].op else {
+      at += 1;
+      continue;
+    };
+    let rest = &insts[at + 1..];
+    let reads = rest.iter().take_while(|i| only_reads(&i.op)).count();
+    let drops = rest[reads..]
+      .iter()
+      .take_while(|i| matches!(i.op, Op::Drop(_)));
+    let pair = drops.enumerate().find(|(_, i)| i.op == Op::Drop(v));
+    match pair.map(|(n, _)| at + 1 + reads + n) {
+      Some(drop) => {
+        insts.remove(drop);
+        insts.remove(at);
+      }
+      None => at += 1,
+    }
+  }
+}
+
 /// Has the fields that are `dup`ed just before the object they're in is dropped taken from it, with neither.
 /// `counted_parts` gives an object's counted fields: which they are, and their kinds.
 ///
 /// Just before, so that nothing in between can find that a field is held once while the object
 /// still has it, and change it in place.
 pub(super) fn take_fields(func: &mut Function, counted_parts: impl Fn(Kind) -> Vec<(u32, Kind)>) {
+  let read = fields_read(func);
   for b in 0..func.blocks.len() {
     let mut at = 0;
     while at < func.blocks[b].insts.len() {
@@ -106,21 +276,14 @@ pub(super) fn take_fields(func: &mut Function, counted_parts: impl Fn(Kind) -> V
         )
       };
       let start = at - insts[..at].iter().rev().take_while(only_reads).count();
-      // Which field each variable read out of it there is, and each field's `dup`: one, as the object holds it once.
-      let mut fields: HashMap<Var, usize> = HashMap::new();
+      // Each field's `dup`: one, as the object holds it once.
       let mut taken: Vec<(usize, usize)> = Vec::new();
       for (n, i) in insts[start..at].iter().enumerate() {
-        match (&i.op, i.dest) {
-          (Op::Field(from, index), Some(dest)) if *from == dropped => {
-            fields.insert(dest, *index);
-          }
-          (Op::Dup(v), _) => match fields.get(v) {
-            Some(index) if !taken.iter().any(|(there, _)| there == index) => {
-              taken.push((*index, start + n));
-            }
-            _ => {}
-          },
-          _ => {}
+        let Op::Dup(v) = i.op else { continue };
+        let index = read.get(&v).filter(|(from, _)| *from == dropped);
+        let Some((_, index)) = index else { continue };
+        if !taken.iter().any(|(there, _)| there == index) {
+          taken.push((*index, start + n));
         }
       }
       if taken.is_empty() {

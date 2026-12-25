@@ -193,6 +193,11 @@ call, as async.md planned for exactly this case. The registry's per-backend
   coroutine is ready, alongside the file helper thread. The helper thread now signals
   finished jobs by writing a byte to a pipe that `poll()` also watches, instead of a
   condition variable, so one wait covers both.
+- **It asks about the sockets only when it needs to.** With results to give already (a value from a channel,
+  say) those go first, for up to 16 turns in a row, unless a limit has passed. A request to
+  `examples/vector-db` goes through two channels, and took 8 `poll()`s. **A write is tried straight away**,
+  if none is waiting on that socket, as there's nearly always room. Together they took a server with 8
+  connections from 3,500 requests a second to 4,700.
 - **`poll()`, not `epoll`/`kqueue`**: it's the same on Linux and macOS, simple, and fast
   enough for the tens of connections a program here will have. Its cost grows with the
   number of sockets, so `epoll`/`kqueue` can replace it behind the same functions when
