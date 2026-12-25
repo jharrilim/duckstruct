@@ -1,0 +1,36 @@
+i8 true 37 true true 0
+u8 true 37 true true 0
+i16_le true 74 true true 0
+i16_be true 74 true true 0
+u16_le true 74 true true 0
+u16_be true 74 true true 0
+i32_le true 148 true true 0
+i32_be true 148 true true 0
+u32_le true 148 true true 0
+u32_be true 148 true true 0
+i64_le true 296 true true 0
+i64_be true 296 true true 0
+u64_le true 296 true true 0
+u64_be true 296 true true 0
+f16_le true 74 true true 0
+f16_be true 74 true true 0
+bf16_le true 74 true true 0
+bf16_be true 74 true true 0
+f32_le true 148 true true 0
+f32_be true 148 true true 0
+f64_le true 296 true true 0
+f64_be true 296 true true 0
+0100000002000000ffffffff
+3ff00000000000004004000000000000
+3f000000c0000000
+000000012a05f2000000000000000001
+[258]
+003e0040
+0
+[1, -1]
+[1, -1]
+00000025
+000000003f800000
+0025
+00000025
+2500000002000000

@@ -227,8 +227,9 @@ fn llvm_externals(
 ) -> std::collections::HashMap<String, usize> {
   let mut externals: std::collections::HashMap<String, usize> = global.into_iter().collect();
   if modules.iter().any(|m| m.name == "file") {
-    externals.insert("read".to_string(), 1);
-    externals.insert("write".to_string(), 2);
+    // (Names a program can't write: `read` may be one of its own functions.)
+    externals.insert("file/read".to_string(), 1);
+    externals.insert("file/__write".to_string(), 2);
   }
   // The leaves a linked standard library module calls (`math`'s `__sqrt`). Not `file`'s
   // `__io_read` and `__io_write`: LLVM implements the functions that call them itself.

@@ -298,6 +298,63 @@ f __read(b: bytes, at: i32, n: i32, big: boolean): u64 = {
     sum | ((b[at + k] as u64) << (shift as u64))
   }
 }
+// `count` numbers one after another, from a position.
+trait ReadManyNumbers {
+  f read_i8s(self, at: i32, count: i32);
+  f read_u8s(self, at: i32, count: i32);
+  f read_i16s_le(self, at: i32, count: i32);
+  f read_i16s_be(self, at: i32, count: i32);
+  f read_u16s_le(self, at: i32, count: i32);
+  f read_u16s_be(self, at: i32, count: i32);
+  f read_i32s_le(self, at: i32, count: i32);
+  f read_i32s_be(self, at: i32, count: i32);
+  f read_u32s_le(self, at: i32, count: i32);
+  f read_u32s_be(self, at: i32, count: i32);
+  f read_i64s_le(self, at: i32, count: i32);
+  f read_i64s_be(self, at: i32, count: i32);
+  f read_u64s_le(self, at: i32, count: i32);
+  f read_u64s_be(self, at: i32, count: i32);
+  f read_f16s_le(self, at: i32, count: i32);
+  f read_f16s_be(self, at: i32, count: i32);
+  f read_bf16s_le(self, at: i32, count: i32);
+  f read_bf16s_be(self, at: i32, count: i32);
+  f read_f32s_le(self, at: i32, count: i32);
+  f read_f32s_be(self, at: i32, count: i32);
+  f read_f64s_le(self, at: i32, count: i32);
+  f read_f64s_be(self, at: i32, count: i32);
+}
+impl ReadManyNumbers for bytes {
+  f read_i8s(self, at: i32, count: i32): [i8] = { __fits(self, at, count, 1); self.__i8s(at, count) }
+  f read_u8s(self, at: i32, count: i32): [u8] = { __fits(self, at, count, 1); self.__u8s(at, count) }
+  f read_i16s_le(self, at: i32, count: i32): [i16] = { __fits(self, at, count, 2); self.__i16s_le(at, count) }
+  f read_i16s_be(self, at: i32, count: i32): [i16] = { __fits(self, at, count, 2); self.__i16s_be(at, count) }
+  f read_u16s_le(self, at: i32, count: i32): [u16] = { __fits(self, at, count, 2); self.__u16s_le(at, count) }
+  f read_u16s_be(self, at: i32, count: i32): [u16] = { __fits(self, at, count, 2); self.__u16s_be(at, count) }
+  f read_i32s_le(self, at: i32, count: i32): [i32] = { __fits(self, at, count, 4); self.__i32s_le(at, count) }
+  f read_i32s_be(self, at: i32, count: i32): [i32] = { __fits(self, at, count, 4); self.__i32s_be(at, count) }
+  f read_u32s_le(self, at: i32, count: i32): [u32] = { __fits(self, at, count, 4); self.__u32s_le(at, count) }
+  f read_u32s_be(self, at: i32, count: i32): [u32] = { __fits(self, at, count, 4); self.__u32s_be(at, count) }
+  f read_i64s_le(self, at: i32, count: i32): [i64] = { __fits(self, at, count, 8); self.__i64s_le(at, count) }
+  f read_i64s_be(self, at: i32, count: i32): [i64] = { __fits(self, at, count, 8); self.__i64s_be(at, count) }
+  f read_u64s_le(self, at: i32, count: i32): [u64] = { __fits(self, at, count, 8); self.__u64s_le(at, count) }
+  f read_u64s_be(self, at: i32, count: i32): [u64] = { __fits(self, at, count, 8); self.__u64s_be(at, count) }
+  f read_f16s_le(self, at: i32, count: i32): [f16] = { __fits(self, at, count, 2); self.__f16s_le(at, count) }
+  f read_f16s_be(self, at: i32, count: i32): [f16] = { __fits(self, at, count, 2); self.__f16s_be(at, count) }
+  f read_bf16s_le(self, at: i32, count: i32): [bf16] = { __fits(self, at, count, 2); self.__bf16s_le(at, count) }
+  f read_bf16s_be(self, at: i32, count: i32): [bf16] = { __fits(self, at, count, 2); self.__bf16s_be(at, count) }
+  f read_f32s_le(self, at: i32, count: i32): [f32] = { __fits(self, at, count, 4); self.__f32s_le(at, count) }
+  f read_f32s_be(self, at: i32, count: i32): [f32] = { __fits(self, at, count, 4); self.__f32s_be(at, count) }
+  f read_f64s_le(self, at: i32, count: i32): [f64] = { __fits(self, at, count, 8); self.__f64s_le(at, count) }
+  f read_f64s_be(self, at: i32, count: i32): [f64] = { __fits(self, at, count, 8); self.__f64s_be(at, count) }
+}
+// Stops the program if there aren't `count` numbers of `size` bytes in `b` from `at`.
+f __fits(b: bytes, at: i32, count: i32, size: i32): boolean = {
+  let end = (at as i64) + (count as i64) * (size as i64)
+  if at < 0 || count < 0 || end > (b.length() as i64) {
+    __stop("can't read " + count + " numbers of " + size + " bytes at " + at + ": the bytes' length is " + b.length())
+  }
+  true
+}
 // `n`, not below 0, rounded down, in hex.
 f __hex_of(n): string = {
   let whole = n - n % 1

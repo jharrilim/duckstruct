@@ -38,26 +38,48 @@ print(parts[1].to_text_lossy())             // /index.html
 | [`length`](#length) | Returns how many bytes there are. |
 | [`read_bf16_be`](#read_bf16_be) | Reads the 2 bytes from `at` as a big-endian `bf16`. |
 | [`read_bf16_le`](#read_bf16_le) | Reads the 2 bytes from `at` as a little-endian `bf16`. |
-| [`read_f16_be`](#read_f16_be) | Reads the 2 bytes from `at` as an big-endian `f16`. |
-| [`read_f16_le`](#read_f16_le) | Reads the 2 bytes from `at` as an little-endian `f16`. |
-| [`read_f32_be`](#read_f32_be) | Reads the 4 bytes from `at` as an big-endian `f32`. |
-| [`read_f32_le`](#read_f32_le) | Reads the 4 bytes from `at` as an little-endian `f32`. |
-| [`read_f64_be`](#read_f64_be) | Reads the 8 bytes from `at` as an big-endian `f64`. |
-| [`read_f64_le`](#read_f64_le) | Reads the 8 bytes from `at` as an little-endian `f64`. |
-| [`read_i16_be`](#read_i16_be) | Reads the 2 bytes from `at` as an big-endian `i16`. |
-| [`read_i16_le`](#read_i16_le) | Reads the 2 bytes from `at` as an little-endian `i16`. |
-| [`read_i32_be`](#read_i32_be) | Reads the 4 bytes from `at` as an big-endian `i32`. |
-| [`read_i32_le`](#read_i32_le) | Reads the 4 bytes from `at` as an little-endian `i32`. |
-| [`read_i64_be`](#read_i64_be) | Reads the 8 bytes from `at` as an big-endian `i64`. |
-| [`read_i64_le`](#read_i64_le) | Reads the 8 bytes from `at` as an little-endian `i64`. |
+| [`read_bf16s_be`](#read_bf16s_be) | Reads `count` big-endian `bf16`s from `at`. |
+| [`read_bf16s_le`](#read_bf16s_le) | Reads `count` little-endian `bf16`s from `at`. |
+| [`read_f16_be`](#read_f16_be) | Reads the 2 bytes from `at` as a big-endian `f16`. |
+| [`read_f16_le`](#read_f16_le) | Reads the 2 bytes from `at` as a little-endian `f16`. |
+| [`read_f16s_be`](#read_f16s_be) | Reads `count` big-endian `f16`s from `at`. |
+| [`read_f16s_le`](#read_f16s_le) | Reads `count` little-endian `f16`s from `at`. |
+| [`read_f32_be`](#read_f32_be) | Reads the 4 bytes from `at` as a big-endian `f32`. |
+| [`read_f32_le`](#read_f32_le) | Reads the 4 bytes from `at` as a little-endian `f32`. |
+| [`read_f32s_be`](#read_f32s_be) | Reads `count` big-endian `f32`s from `at`. |
+| [`read_f32s_le`](#read_f32s_le) | Reads `count` little-endian `f32`s from `at`. |
+| [`read_f64_be`](#read_f64_be) | Reads the 8 bytes from `at` as a big-endian `f64`. |
+| [`read_f64_le`](#read_f64_le) | Reads the 8 bytes from `at` as a little-endian `f64`. |
+| [`read_f64s_be`](#read_f64s_be) | Reads `count` big-endian `f64`s from `at`. |
+| [`read_f64s_le`](#read_f64s_le) | Reads `count` little-endian `f64`s from `at`. |
+| [`read_i16_be`](#read_i16_be) | Reads the 2 bytes from `at` as a big-endian `i16`. |
+| [`read_i16_le`](#read_i16_le) | Reads the 2 bytes from `at` as a little-endian `i16`. |
+| [`read_i16s_be`](#read_i16s_be) | Reads `count` big-endian `i16`s from `at`. |
+| [`read_i16s_le`](#read_i16s_le) | Reads `count` little-endian `i16`s from `at`. |
+| [`read_i32_be`](#read_i32_be) | Reads the 4 bytes from `at` as a big-endian `i32`. |
+| [`read_i32_le`](#read_i32_le) | Reads the 4 bytes from `at` as a little-endian `i32`. |
+| [`read_i32s_be`](#read_i32s_be) | Reads `count` big-endian `i32`s from `at`. |
+| [`read_i32s_le`](#read_i32s_le) | Reads `count` little-endian `i32`s from `at`. |
+| [`read_i64_be`](#read_i64_be) | Reads the 8 bytes from `at` as a big-endian `i64`. |
+| [`read_i64_le`](#read_i64_le) | Reads the 8 bytes from `at` as a little-endian `i64`. |
+| [`read_i64s_be`](#read_i64s_be) | Reads `count` big-endian `i64`s from `at`. |
+| [`read_i64s_le`](#read_i64s_le) | Reads `count` little-endian `i64`s from `at`. |
 | [`read_i8`](#read_i8) | Reads the byte at `at` as an `i8`. |
+| [`read_i8s`](#read_i8s) | Reads `count` `i8`s from `at`. |
 | [`read_u16_be`](#read_u16_be) | Reads the 2 bytes from `at` as a big-endian `u16`. |
 | [`read_u16_le`](#read_u16_le) | Reads the 2 bytes from `at` as a little-endian `u16`. |
+| [`read_u16s_be`](#read_u16s_be) | Reads `count` big-endian `u16`s from `at`. |
+| [`read_u16s_le`](#read_u16s_le) | Reads `count` little-endian `u16`s from `at`. |
 | [`read_u32_be`](#read_u32_be) | Reads the 4 bytes from `at` as a big-endian `u32`. |
 | [`read_u32_le`](#read_u32_le) | Reads the 4 bytes from `at` as a little-endian `u32`. |
+| [`read_u32s_be`](#read_u32s_be) | Reads `count` big-endian `u32`s from `at`. |
+| [`read_u32s_le`](#read_u32s_le) | Reads `count` little-endian `u32`s from `at`. |
 | [`read_u64_be`](#read_u64_be) | Reads the 8 bytes from `at` as a big-endian `u64`. |
 | [`read_u64_le`](#read_u64_le) | Reads the 8 bytes from `at` as a little-endian `u64`. |
+| [`read_u64s_be`](#read_u64s_be) | Reads `count` big-endian `u64`s from `at`. |
+| [`read_u64s_le`](#read_u64s_le) | Reads `count` little-endian `u64`s from `at`. |
 | [`read_u8`](#read_u8) | Reads the byte at `at` as a `u8`. |
+| [`read_u8s`](#read_u8s) | Reads `count` `u8`s from `at`. |
 | [`slice`](#slice) | Returns the bytes from `start` up to `end`. |
 | [`split`](#split) | Returns the pieces between each `sep`. |
 | [`starts_with`](#starts_with) | Returns whether the bytes start with `x`. |
@@ -152,13 +174,35 @@ Reads the 2 bytes from `at` as a little-endian `bf16`. See [Numbers in bytes](#n
 
 **Stops the program** when there aren't 2 bytes from `at`.
 
+### `read_bf16s_be`
+
+```duckstruct nocheck
+f read_bf16s_be(self, at: i32, count: i32): [bf16]
+```
+
+Reads `count` big-endian `bf16`s one after another from `at`, 2 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 2` bytes from `at`, or `count` is negative.
+
+### `read_bf16s_le`
+
+```duckstruct nocheck
+f read_bf16s_le(self, at: i32, count: i32): [bf16]
+```
+
+Reads `count` little-endian `bf16`s one after another from `at`, 2 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 2` bytes from `at`, or `count` is negative.
+
 ### `read_f16_be`
 
 ```duckstruct nocheck
 f read_f16_be(self, at: i32): f16
 ```
 
-Reads the 2 bytes from `at` as an big-endian `f16`. See [Numbers in bytes](#numbers-in-bytes).
+Reads the 2 bytes from `at` as a big-endian `f16`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 2 bytes from `at`.
 
@@ -168,9 +212,31 @@ Reads the 2 bytes from `at` as an big-endian `f16`. See [Numbers in bytes](#numb
 f read_f16_le(self, at: i32): f16
 ```
 
-Reads the 2 bytes from `at` as an little-endian `f16`. See [Numbers in bytes](#numbers-in-bytes).
+Reads the 2 bytes from `at` as a little-endian `f16`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 2 bytes from `at`.
+
+### `read_f16s_be`
+
+```duckstruct nocheck
+f read_f16s_be(self, at: i32, count: i32): [f16]
+```
+
+Reads `count` big-endian `f16`s one after another from `at`, 2 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 2` bytes from `at`, or `count` is negative.
+
+### `read_f16s_le`
+
+```duckstruct nocheck
+f read_f16s_le(self, at: i32, count: i32): [f16]
+```
+
+Reads `count` little-endian `f16`s one after another from `at`, 2 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 2` bytes from `at`, or `count` is negative.
 
 ### `read_f32_be`
 
@@ -178,7 +244,7 @@ Reads the 2 bytes from `at` as an little-endian `f16`. See [Numbers in bytes](#n
 f read_f32_be(self, at: i32): f32
 ```
 
-Reads the 4 bytes from `at` as an big-endian `f32`. See [Numbers in bytes](#numbers-in-bytes).
+Reads the 4 bytes from `at` as a big-endian `f32`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 4 bytes from `at`.
 
@@ -188,9 +254,31 @@ Reads the 4 bytes from `at` as an big-endian `f32`. See [Numbers in bytes](#numb
 f read_f32_le(self, at: i32): f32
 ```
 
-Reads the 4 bytes from `at` as an little-endian `f32`. See [Numbers in bytes](#numbers-in-bytes).
+Reads the 4 bytes from `at` as a little-endian `f32`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 4 bytes from `at`.
+
+### `read_f32s_be`
+
+```duckstruct nocheck
+f read_f32s_be(self, at: i32, count: i32): [f32]
+```
+
+Reads `count` big-endian `f32`s one after another from `at`, 4 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 4` bytes from `at`, or `count` is negative.
+
+### `read_f32s_le`
+
+```duckstruct nocheck
+f read_f32s_le(self, at: i32, count: i32): [f32]
+```
+
+Reads `count` little-endian `f32`s one after another from `at`, 4 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 4` bytes from `at`, or `count` is negative.
 
 ### `read_f64_be`
 
@@ -198,7 +286,7 @@ Reads the 4 bytes from `at` as an little-endian `f32`. See [Numbers in bytes](#n
 f read_f64_be(self, at: i32): f64
 ```
 
-Reads the 8 bytes from `at` as an big-endian `f64`. See [Numbers in bytes](#numbers-in-bytes).
+Reads the 8 bytes from `at` as a big-endian `f64`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 8 bytes from `at`.
 
@@ -208,9 +296,31 @@ Reads the 8 bytes from `at` as an big-endian `f64`. See [Numbers in bytes](#numb
 f read_f64_le(self, at: i32): f64
 ```
 
-Reads the 8 bytes from `at` as an little-endian `f64`. See [Numbers in bytes](#numbers-in-bytes).
+Reads the 8 bytes from `at` as a little-endian `f64`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 8 bytes from `at`.
+
+### `read_f64s_be`
+
+```duckstruct nocheck
+f read_f64s_be(self, at: i32, count: i32): [f64]
+```
+
+Reads `count` big-endian `f64`s one after another from `at`, 8 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 8` bytes from `at`, or `count` is negative.
+
+### `read_f64s_le`
+
+```duckstruct nocheck
+f read_f64s_le(self, at: i32, count: i32): [f64]
+```
+
+Reads `count` little-endian `f64`s one after another from `at`, 8 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 8` bytes from `at`, or `count` is negative.
 
 ### `read_i16_be`
 
@@ -218,7 +328,7 @@ Reads the 8 bytes from `at` as an little-endian `f64`. See [Numbers in bytes](#n
 f read_i16_be(self, at: i32): i16
 ```
 
-Reads the 2 bytes from `at` as an big-endian `i16`. See [Numbers in bytes](#numbers-in-bytes).
+Reads the 2 bytes from `at` as a big-endian `i16`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 2 bytes from `at`.
 
@@ -228,9 +338,31 @@ Reads the 2 bytes from `at` as an big-endian `i16`. See [Numbers in bytes](#numb
 f read_i16_le(self, at: i32): i16
 ```
 
-Reads the 2 bytes from `at` as an little-endian `i16`. See [Numbers in bytes](#numbers-in-bytes).
+Reads the 2 bytes from `at` as a little-endian `i16`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 2 bytes from `at`.
+
+### `read_i16s_be`
+
+```duckstruct nocheck
+f read_i16s_be(self, at: i32, count: i32): [i16]
+```
+
+Reads `count` big-endian `i16`s one after another from `at`, 2 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 2` bytes from `at`, or `count` is negative.
+
+### `read_i16s_le`
+
+```duckstruct nocheck
+f read_i16s_le(self, at: i32, count: i32): [i16]
+```
+
+Reads `count` little-endian `i16`s one after another from `at`, 2 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 2` bytes from `at`, or `count` is negative.
 
 ### `read_i32_be`
 
@@ -238,7 +370,7 @@ Reads the 2 bytes from `at` as an little-endian `i16`. See [Numbers in bytes](#n
 f read_i32_be(self, at: i32): i32
 ```
 
-Reads the 4 bytes from `at` as an big-endian `i32`. See [Numbers in bytes](#numbers-in-bytes).
+Reads the 4 bytes from `at` as a big-endian `i32`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 4 bytes from `at`.
 
@@ -248,9 +380,31 @@ Reads the 4 bytes from `at` as an big-endian `i32`. See [Numbers in bytes](#numb
 f read_i32_le(self, at: i32): i32
 ```
 
-Reads the 4 bytes from `at` as an little-endian `i32`. See [Numbers in bytes](#numbers-in-bytes).
+Reads the 4 bytes from `at` as a little-endian `i32`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 4 bytes from `at`.
+
+### `read_i32s_be`
+
+```duckstruct nocheck
+f read_i32s_be(self, at: i32, count: i32): [i32]
+```
+
+Reads `count` big-endian `i32`s one after another from `at`, 4 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 4` bytes from `at`, or `count` is negative.
+
+### `read_i32s_le`
+
+```duckstruct nocheck
+f read_i32s_le(self, at: i32, count: i32): [i32]
+```
+
+Reads `count` little-endian `i32`s one after another from `at`, 4 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 4` bytes from `at`, or `count` is negative.
 
 ### `read_i64_be`
 
@@ -258,7 +412,7 @@ Reads the 4 bytes from `at` as an little-endian `i32`. See [Numbers in bytes](#n
 f read_i64_be(self, at: i32): i64
 ```
 
-Reads the 8 bytes from `at` as an big-endian `i64`. See [Numbers in bytes](#numbers-in-bytes).
+Reads the 8 bytes from `at` as a big-endian `i64`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 8 bytes from `at`.
 
@@ -268,9 +422,31 @@ Reads the 8 bytes from `at` as an big-endian `i64`. See [Numbers in bytes](#numb
 f read_i64_le(self, at: i32): i64
 ```
 
-Reads the 8 bytes from `at` as an little-endian `i64`. See [Numbers in bytes](#numbers-in-bytes).
+Reads the 8 bytes from `at` as a little-endian `i64`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 8 bytes from `at`.
+
+### `read_i64s_be`
+
+```duckstruct nocheck
+f read_i64s_be(self, at: i32, count: i32): [i64]
+```
+
+Reads `count` big-endian `i64`s one after another from `at`, 8 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 8` bytes from `at`, or `count` is negative.
+
+### `read_i64s_le`
+
+```duckstruct nocheck
+f read_i64s_le(self, at: i32, count: i32): [i64]
+```
+
+Reads `count` little-endian `i64`s one after another from `at`, 8 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 8` bytes from `at`, or `count` is negative.
 
 ### `read_i8`
 
@@ -281,6 +457,17 @@ f read_i8(self, at: i32): i8
 Reads the byte at `at` as an `i8`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when `at` isn't a position in the bytes.
+
+### `read_i8s`
+
+```duckstruct nocheck
+f read_i8s(self, at: i32, count: i32): [i8]
+```
+
+Reads `count` `i8`s one after another from `at`, a byte each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count` bytes from `at`, or `count` is negative.
 
 ### `read_u16_be`
 
@@ -302,6 +489,28 @@ Reads the 2 bytes from `at` as a little-endian `u16`. See [Numbers in bytes](#nu
 
 **Stops the program** when there aren't 2 bytes from `at`.
 
+### `read_u16s_be`
+
+```duckstruct nocheck
+f read_u16s_be(self, at: i32, count: i32): [u16]
+```
+
+Reads `count` big-endian `u16`s one after another from `at`, 2 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 2` bytes from `at`, or `count` is negative.
+
+### `read_u16s_le`
+
+```duckstruct nocheck
+f read_u16s_le(self, at: i32, count: i32): [u16]
+```
+
+Reads `count` little-endian `u16`s one after another from `at`, 2 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 2` bytes from `at`, or `count` is negative.
+
 ### `read_u32_be`
 
 ```duckstruct nocheck
@@ -321,6 +530,28 @@ f read_u32_le(self, at: i32): u32
 Reads the 4 bytes from `at` as a little-endian `u32`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when there aren't 4 bytes from `at`.
+
+### `read_u32s_be`
+
+```duckstruct nocheck
+f read_u32s_be(self, at: i32, count: i32): [u32]
+```
+
+Reads `count` big-endian `u32`s one after another from `at`, 4 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 4` bytes from `at`, or `count` is negative.
+
+### `read_u32s_le`
+
+```duckstruct nocheck
+f read_u32s_le(self, at: i32, count: i32): [u32]
+```
+
+Reads `count` little-endian `u32`s one after another from `at`, 4 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 4` bytes from `at`, or `count` is negative.
 
 ### `read_u64_be`
 
@@ -342,6 +573,28 @@ Reads the 8 bytes from `at` as a little-endian `u64`. See [Numbers in bytes](#nu
 
 **Stops the program** when there aren't 8 bytes from `at`.
 
+### `read_u64s_be`
+
+```duckstruct nocheck
+f read_u64s_be(self, at: i32, count: i32): [u64]
+```
+
+Reads `count` big-endian `u64`s one after another from `at`, 8 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 8` bytes from `at`, or `count` is negative.
+
+### `read_u64s_le`
+
+```duckstruct nocheck
+f read_u64s_le(self, at: i32, count: i32): [u64]
+```
+
+Reads `count` little-endian `u64`s one after another from `at`, 8 bytes each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count * 8` bytes from `at`, or `count` is negative.
+
 ### `read_u8`
 
 ```duckstruct nocheck
@@ -352,6 +605,17 @@ Reads the byte at `at` as a `u8`. See [Numbers in bytes](#numbers-in-bytes).
 
 **Stops the program** when `at` isn't a position in the bytes.
 
+
+### `read_u8s`
+
+```duckstruct nocheck
+f read_u8s(self, at: i32, count: i32): [u8]
+```
+
+Reads `count` `u8`s one after another from `at`, a byte each. See
+[Many numbers at once](#many-numbers-at-once).
+
+**Stops the program** when there aren't `count` bytes from `at`, or `count` is negative.
 
 ### `slice`
 
@@ -525,6 +789,7 @@ print((258u16).to_le_bytes().to_hex())    // 0201
 | [`s.to_bytes()`](../strings/#to_bytes) | a string's UTF-8 bytes |
 | [`xs.to_bytes()`](../arrays/#to_bytes) | an array of numbers as bytes |
 | [`x.to_le_bytes()`](#numberto_le_bytes), [`x.to_be_bytes()`](#numberto_be_bytes) | a number as the bytes of its type (see [Numbers in bytes](#numbers-in-bytes)) |
+| [`xs.to_le_bytes()`](../arrays/#to_le_bytes), [`xs.to_be_bytes()`](../arrays/#to_be_bytes) | each number of an array as the bytes of its type (see [Many numbers at once](#many-numbers-at-once)) |
 | `a + b` | the two joined |
 
 ```duckstruct
@@ -584,6 +849,38 @@ stops the program, as `b[i]` past the end does:
 can't read 4 bytes at 3: the bytes' length is 6
 ```
 
+### Many numbers at once
+
+An array of numbers gives all of its numbers' bytes, one after another, with
+[`to_le_bytes()`](../arrays/#to_le_bytes) and [`to_be_bytes()`](../arrays/#to_be_bytes), and
+the `read_` methods whose names have an `s` after the type read that many back as an array.
+Each copies them in one go, so it's much quicker than going through them one by one.
+
+```duckstruct
+let samples = [0.5f32, -1f32, 2f32]
+let data = samples.to_le_bytes()
+print(data.length())                        // 12
+print(data.read_f32s_le(0, 3))              // [0.5, -1, 2]
+print(data.read_f32s_le(4, 1))              // [-1]
+print(b"\x00\x01\x00\x02".read_u16s_be(0, 2))   // [1, 2]
+```
+
+The bytes don't say how many numbers there are. A format that has a list of them usually
+writes how many first:
+
+```duckstruct
+let sizes = [3, 14, 15]
+let data = sizes.length().to_le_bytes() + sizes.to_le_bytes()
+let count = data.read_i32_le(0)
+print(data.read_i32s_le(4, count))          // [3, 14, 15]
+```
+
+Reading more than there are stops the program:
+
+```text
+can't read 3 numbers of 4 bytes at 4: the bytes' length is 12
+```
+
 ### Things bytes don't do
 
 - `print(b)` and `"${b}"` are errors: write the bytes as text with
@@ -596,8 +893,9 @@ can't read 4 bytes at 3: the bytes' length is 6
 
 ### Where they come from
 
-[`to_text`](#to_text), the `read_` methods, `to_le_bytes` and `to_be_bytes` are written in
-duckstruct, in the [prelude](../prelude/). The other methods are built into the compiler.
+[`to_text`](#to_text), the `read_` methods, and a number's `to_le_bytes` and `to_be_bytes` are
+written in duckstruct, in the [prelude](../prelude/). The other methods are built into the
+compiler, and so is the copying that reading many numbers at once does.
 
 ## See also
 

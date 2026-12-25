@@ -728,7 +728,7 @@ error[type::unknown_method]: arrays have no field or method `nope`
 1 | print([1, 2].nope())
   |       ^^^^^^^^^^^ not part of arrays
   |
-  = help: arrays have the methods `length`, `push`, `set`, `dot`, `join`, `to_bytes`, `all`, `any`, `chunks`, `contains`, `count`, `distinct`, `enumerate`, `find`, `first`, `flat_map`, `flatten`, `get`, `group_by`, `join_by`, `last`, `max_by`, `min_by`, `position`, `reverse`, `skip_while`, `slice`, `sort`, `sort_by`, `swap`, `take_while`, `to_set`, `update`, `windows`, `zip`
+  = help: arrays have the methods `length`, `push`, `set`, `dot`, `join`, `to_bytes`, `to_le_bytes`, `to_be_bytes`, `all`, `any`, `chunks`, `contains`, `count`, `distinct`, `enumerate`, `find`, `first`, `flat_map`, `flatten`, `get`, `group_by`, `join_by`, `last`, `max_by`, `min_by`, `position`, `reverse`, `skip_while`, `slice`, `sort`, `sort_by`, `swap`, `take_while`, `to_set`, `update`, `windows`, `zip`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -1527,6 +1527,38 @@ error[type::trait_not_in_scope]: `sort` comes from the prelude's trait `Sort`, w
   = help: to use it, give this file's `Sort` another name
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== an `Ok` around what a function with `?` gives
+error[type::mismatch]: `quarter` returns the wrong type
+ --> main.ds:2:40
+  |
+2 |   f quarter(n: i32): Result<i32, string> {
+  |  ____________________-------------------_^
+  | |                    |
+  | |                    `quarter` is declared to return `Result<i32, string>` here
+3 | |   let h = half(n)?
+4 | |   half(h)
+5 | | }
+  | |_^ expected `Result<i32, string>`, found `Result<Result<i32, string>, string>`
+  |
+  = help: a function that uses `?` puts what comes last in `Ok` itself: give the value alone, or add a `?` to what gives a whole `Result`
+
+error[type::mismatch]: `first` returns the wrong type
+ --> main.ds:6:33
+  |
+6 |   f first(xs: [i32]): Option<i32> {
+  |  _____________________-----------_^
+  | |                     |
+  | |                     `first` is declared to return `Option<i32>` here
+7 | |   let x = xs.find(f(x) = x > 0)?
+8 | |   Option::Some { value: x }
+9 | | }
+  | |_^ expected `Option<i32>`, found `Option<Option::Some<i32>>`
+  |
+  = help: a function that uses `?` puts what comes last in `Some` itself: give the value alone, or add a `?` to what gives a whole `Option`
+
+error: could not compile `main.ds` due to 2 errors
 
 
 ==== `?` at the top level with an `Error` of the program's own

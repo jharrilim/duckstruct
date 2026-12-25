@@ -47,6 +47,7 @@ curl -d '{"vector": [1, 0, 0], "k": 2}' http://127.0.0.1:8080/search
 | `GET /vectors/:id` | Gives it back, scaled to a length of 1 |
 | `DELETE /vectors/:id` | Removes it |
 | `POST /search` | The vectors most like `vector`, the best first: `{"vector": [...]}`, and any of the settings below |
+| `POST /save` | Writes what there is to the file `DATA`, and says how many vectors and bytes that is |
 | `GET /stats` | How many vectors there are, how long each is, and how many searches there have been |
 
 A search can be told more:
@@ -66,7 +67,8 @@ A request that doesn't make sense gets a `400` that says why, and an id that isn
 
 | Setting | Is |
 |---|---|
-| `DIMENSIONS` | How many numbers each vector has (384 if it isn't set) |
+| `DIMENSIONS` | How many numbers each vector has (as many as those in the file, or 384, if it isn't set) |
+| `DATA` | The file to keep the vectors in. If it's there, it's loaded at the start |
 | `PORT` | The port to listen on, for connections from anywhere rather than only this machine |
 
 ## How it searches
@@ -80,10 +82,27 @@ It compares with every vector instead when that's quicker: when there are few ve
 the tags asked for.
 
 A vector that's removed or replaced stays in the graph for others to be found through, and isn't
-found itself. Once over a quarter of them are like that, the graph is built again without them. That
-holds up other requests: some 2.5 seconds for 15,000 vectors of 128 numbers.
+found itself. Once over a quarter of them are like that, saving builds the graph again without them.
+That holds up other requests: some 2.5 seconds for 15,000 vectors of 128 numbers.
 
-**What it holds is only in memory, for now:** stopping it loses it.
+## Saving
+
+Vectors are in memory. With `DATA` set, `POST /save` writes them to a file, which is loaded the next
+time it starts:
+
+```bash
+DIMENSIONS=3 DATA=/tmp/ducks.db ds run --release examples/vector-db
+```
+
+```bash
+curl -X POST http://127.0.0.1:8080/save
+```
+
+**What's added after the last save is lost** when it's stopped, or crashes. A crash during a save
+loses nothing more: it writes a new file beside the old one, and only then puts it in its place.
+
+Requests are answered during a save, though one may wait a little: at most 21 ms with 20,000 vectors
+of 128 numbers, a file of 13 MB. Saving those takes about 45 ms, and starting with them 30 ms.
 
 ## How it's made
 
@@ -92,6 +111,8 @@ holds up other requests: some 2.5 seconds for 15,000 vectors of 128 numbers.
 | `main.ds` | The settings, and starting the server |
 | `api.ds` | What each request does |
 | `keeper.ds` | The task that holds the index |
+| `saver.ds` | The task that writes the index to a file |
+| `disk.ds` | What's in the file: writing it, and reading it back |
 | `index.ds` | The index: ids, tags and vectors, and adding, removing and searching |
 | `graph.ds` | Searching along the graph, and adding to it |
 | `exact.ds` | Searching by comparing with every vector |
@@ -105,6 +126,9 @@ A value never changes in Duckstruct, so a request can't change an index the othe
 Instead one task holds it. A request sends that task a question on a channel, along with a
 channel for the answer, and the task goes on with the index the question leaves. As nothing
 else holds the index, its arrays are changed in place, however large they are.
+
+It's also why saving is simple. The task hands out the index as it is, and goes on: the one that's
+being written can't change halfway.
 
 Run its tests with:
 

@@ -336,6 +336,43 @@ Duckstruct.Lib.Values =
       return view.getFloat32(0);
     }
 
+    // Numbers as the bytes of their type `t`, the most significant first if `big`:
+    // `xs.to_le_bytes()` and `xs.to_be_bytes()`, and `count` of them read back from `at`, where
+    // they're known to be. Each NaN is written as the one with only its quiet bit set.
+    var numbers = {
+      i8: [1, "Int8"], u8: [1, "Uint8"], i16: [2, "Int16"], u16: [2, "Uint16"],
+      i32: [4, "Int32"], u32: [4, "Uint32"], i64: [8, "BigInt64"], u64: [8, "BigUint64"],
+      f16: [2, "Uint16", f16bits, f16ofBits], bf16: [2, "Uint16", bf16bits, bf16ofBits],
+      f32: [4, "Float32"], f64: [8, "Float64"],
+    };
+    function toNumberBytes(xs, t, big) {
+      var size = numbers[t][0];
+      var set = "set" + numbers[t][1];
+      var bits = numbers[t][2];
+      var out = new Uint8Array(xs.length * size);
+      var view = new DataView(out.buffer);
+      for (var i = 0; i < xs.length; i++) {
+        var x = xs[i];
+        if (bits) view[set](i * size, bits(x), !big);
+        else if (x === x) view[set](i * size, x, !big);
+        else if (size === 4) view.setUint32(i * size, 0x7fc00000, !big);
+        else view.setBigUint64(i * size, BigInt("0x7ff8000000000000"), !big);
+      }
+      return out;
+    }
+    function ofNumberBytes(b, at, count, t, big) {
+      var size = numbers[t][0];
+      var get = "get" + numbers[t][1];
+      var of = numbers[t][3];
+      var view = new DataView(b.buffer, b.byteOffset, b.length);
+      var out = [];
+      for (var i = 0; i < count; i++) {
+        var x = view[get](at + i * size, !big);
+        out.push(of ? of(x) : x);
+      }
+      return out;
+    }
+
     // `a..b` (`a..=b` when `inclusive`): the numbers from `a`, counting up by 1.
     function range(a, b, inclusive) {
       var out = [];
@@ -555,6 +592,8 @@ Duckstruct.Lib.Values =
       bf16round: bf16round,
       f16bits: f16bits,
       f16ofBits: f16ofBits,
+      toNumberBytes: toNumberBytes,
+      ofNumberBytes: ofNumberBytes,
       bf16bits: bf16bits,
       bf16ofBits: bf16ofBits,
     };

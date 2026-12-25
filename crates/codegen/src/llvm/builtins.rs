@@ -11,6 +11,8 @@ pub(crate) const ARRAY_METHODS: &[&str] = &[
   "set",
   "dot",
   "to_bytes",
+  "to_le_bytes",
+  "to_be_bytes",
   "join",
   "__order",
   "__sorted",
@@ -40,7 +42,10 @@ pub fn implements(receiver: PrimitiveReceiverKind, method: &str) -> bool {
   match receiver {
     PrimitiveReceiverKind::Array => ARRAY_METHODS.contains(&method),
     PrimitiveReceiverKind::String => super::string_methods::StrMethod::from_name(method).is_some(),
-    PrimitiveReceiverKind::Bytes => super::bytes_methods::BytesMethod::from_name(method).is_some(),
+    PrimitiveReceiverKind::Bytes => {
+      super::bytes_methods::BytesMethod::from_name(method).is_some()
+        || tycheck::primitive_methods::numbers_read_by(method).is_some()
+    }
     PrimitiveReceiverKind::Map => MAP_METHODS.contains(&method),
     PrimitiveReceiverKind::Channel => CHANNEL_METHODS.contains(&method),
   }

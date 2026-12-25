@@ -1,0 +1,225 @@
+// The file an index is kept in, so that it's still there when the program next starts.
+//
+// It's written beside the old one, which it then takes the place of in one step. So whatever goes
+// wrong meanwhile, what's at the path is all of one or all of the other.
+//
+// In the file, every number is 4 bytes, the least significant first. Lists of numbers and of
+// texts have how many there are before them:
+//
+// - `FORMAT`
+// - a list: how many numbers a vector has, how many vectors there are, how many layers the graph
+//   has, and its entry
+// - the ids; which are removed (1); how many tags each has, and the names and the values of those
+// - of the graph, `same`; and of each layer, how many links each vector has, and those links
+// - the vectors, to the end of the file
+use file
+use file::{ File, OpenMode }
+use graph::{ Graph }
+use index
+use index::{ Index }
+use math::{ Math }
+
+// What the file starts with. The last is the format's version.
+let FORMAT = b"DUCKVEC1"
+
+// How many vectors are read and written at a time.
+let AT_A_TIME = 1000
+
+// The longest list there can be: one of 2 GB.
+let MOST_AT_ONCE = 500000000
+
+// Writes `index` to the file at `path`, and gives how many bytes that took. The error says why it
+// couldn't.
+pub f save(index: Index, path: string): Task<Result<number, string>> {
+  let beside = path + ".new"
+  match written(index, beside).await {
+    Result::Err { error } => Result::Err { error: error.message() },
+    Result::Ok { value: size } => match file::rename(beside, path).await {
+      Result::Err { error } => Result::Err { error: error.message() },
+      _ => Result::Ok { value: size },
+    },
+  }
+}
+
+f written(index: Index, path: string): Task<Result<number, FileError>> =
+  with let out = file::open(path, OpenMode::Write).await? {
+    out.write(all_but_vectors(index)).await?
+    for piece in index.vectors.chunks(AT_A_TIME) {
+      out.write(piece.flatten().to_le_bytes()).await?
+    }
+    // (Otherwise a power cut could leave the new name without what's in it.)
+    out.sync_to_disk().await?
+    out.size().await?
+  }
+
+f all_but_vectors(index: Index): bytes {
+  let { dimensions, ids, tags, removed, graph } = index
+  let sizes = [dimensions, ids.length(), graph.layers.length(), graph.entry]
+  let names = tags.flat_map(f(own) = own.keys())
+  let values = tags.flat_map(f(own) = own.values())
+  let start =
+    FORMAT
+      + numbers(sizes)
+      + texts(ids)
+      + numbers(for is_removed in removed { if is_removed { 1 } else { 0 } })
+      + numbers(for own in tags { own.length() })
+      + texts(names)
+      + texts(values)
+      + numbers(graph.same)
+  for links in graph.layers |start| |so_far|
+    so_far + numbers(for own in links { own.length() }) + numbers(links.flatten())
+}
+
+f numbers(xs: [i32]): bytes = xs.length().to_le_bytes() + xs.to_le_bytes()
+
+// Texts as how many bytes each takes, and then all of them.
+f texts(xs: [string]): bytes =
+  numbers(for x in xs { x.to_bytes().length() }) + xs.join("").to_bytes()
+
+// The index in the file at `path`, or `None` if there's no file. The error says why it couldn't be
+// read.
+pub f load(path: string): Task<Result<Option<Index>, string>> = match file::open(path).await {
+  Result::Err { error } => if error is FileError::NotFound {
+    Result::Ok { value: Option::None }
+  } else {
+    Result::Err { error: error.message() }
+  },
+  Result::Ok { value: opened } => with let from = opened {
+    match read(from).await {
+      Result::Ok { value } => Result::Ok { value: Option::Some { value } },
+      Result::Err { error } => Result::Err { error: "${path} ${error}" },
+    }
+  },
+}
+
+// Something read, and where in the file it ends.
+struct Read<T> { value: T, end: number }
+
+// (With `?` in it, a function gives what comes last in an `Ok`.)
+f read(from: File): Task<Result<Index, string>> {
+  let format = bytes_at(from, 0, FORMAT.length()).await?
+  if format != FORMAT { wrong("isn't a file of vectors")? }
+  let sizes = numbers_at(from, FORMAT.length()).await?
+  if sizes.value.length() != 4 { wrong("is damaged")? }
+  let (dimensions, count) = (sizes.value[0], sizes.value[1])
+  let ids = texts_at(from, sizes.end).await?
+  let removed = numbers_at(from, ids.end).await?
+  let tag_counts = numbers_at(from, removed.end).await?
+  let names = texts_at(from, tag_counts.end).await?
+  let values = texts_at(from, names.end).await?
+  let same = numbers_at(from, values.end).await?
+  let graph = for _ in 0..sizes.value[2] |{ layers: [], end: same.end }| |so_far| {
+    let counts = numbers_at(from, so_far.end).await?
+    let links = numbers_at(from, counts.end).await?
+    { layers: so_far.layers.push(parts(links.value, counts.value)), end: links.end }
+  }
+  let size = dimensions * 4
+  let vectors = for first in 0..count where first % AT_A_TIME == 0 |[]| |vectors| {
+    let many = AT_A_TIME.min(count - first)
+    let data = bytes_at(from, graph.end + (first as f64) * (size as f64), many * size).await?
+    for i in 0..many |vectors| |vectors| vectors.push(data.read_f32s_le(i * size, dimensions))
+  }
+  let is_removed = for mark in removed.value { mark == 1 }
+  Index {
+    dimensions,
+    ids: ids.value,
+    vectors,
+    tags: for own in parts(names.value.zip(values.value), tag_counts.value) {
+      for (name, value) in own |[:]| |tags| tags.set(name, value)
+    },
+    removed: is_removed,
+    removed_count: is_removed.count(f(it) = it),
+    places: for id in ids.value |[:]| |places, place|
+      if is_removed[place] { places } else { places.set(id, place) },
+    graph: Graph { layers: graph.layers, entry: sizes.value[3], same: same.value },
+  }
+}
+
+f wrong(error: string): Result<boolean, string> = Result::Err { error }
+
+// `size` bytes from the one at `at`.
+f bytes_at(from: File, at: number, size: i32): Task<Result<bytes, string>> =
+  match from.read_at(at, size).await {
+    Result::Err { error } => Result::Err { error: "can't be read: ${error.message()}" },
+    Result::Ok { value } => if value.length() == size {
+      Result::Ok { value }
+    } else {
+      Result::Err { error: "ends too early" }
+    },
+  }
+
+// The list of numbers at `at`.
+f numbers_at(from: File, at: number): Task<Result<Read<[i32]>, string>> {
+  let count = bytes_at(from, at, 4).await?.read_i32_le(0)
+  if count < 0 || count > MOST_AT_ONCE { wrong("is damaged")? }
+  let data = bytes_at(from, at + 4, count * 4).await?
+  Read { value: data.read_i32s_le(0, count), end: at + 4 + count * 4 }
+}
+
+// The list of texts at `at`.
+f texts_at(from: File, at: number): Task<Result<Read<[string]>, string>> {
+  let sizes = numbers_at(from, at).await?
+  let all = bytes_at(from, sizes.end, for size in sizes.value |0| |sum| sum + size).await?
+  let read = for size in sizes.value |{ texts: [], end: 0 }| |so_far| {
+    let end = so_far.end + size
+    { texts: so_far.texts.push(all.slice(so_far.end, end).to_text_lossy()), end }
+  }
+  Read { value: read.texts, end: sizes.end + read.end }
+}
+
+// `xs` cut into pieces that have as many as `counts` says.
+f parts<T>(xs: [T], counts: [i32]): [[T]] {
+  let cut = for count in counts |{ pieces: [], end: 0 }| |so_far| {
+    let end = so_far.end + count
+    { pieces: so_far.pieces.push(xs.slice(so_far.end, end)), end }
+  }
+  cut.pieces
+}
+
+use random
+use sample
+
+let ids = ["a", "é", "", "a long id/with: things"]
+
+f sampled(): Index {
+  let made = sample::Sample { seed: 9, dimensions: 5, clusters: 9, spread: 0.5f32 }
+  let index = for i in 0..2500 |index::empty(5)| |index| {
+    let tags = if i % 3 == 0 { [:] } else { ["n": "${i}", "é": "🦆"] }
+    let id = if i < ids.length() { ids[i] } else { "v${i}" }
+    index::put(index, id, sample::vector(made, i % 2000), tags)
+  }
+  for i in 0..100 |index| |index| index::remove(index, "v${i * 20}")
+}
+
+f in_a_new_file(): string = "/tmp/vectors-" + random::uuid()
+
+test "an index is read back as it was written" {
+  let path = in_a_new_file()
+  let index = sampled()
+  let size = save(index, path).await
+  assert(size is Result::Ok)
+  assert(load(path).await == Result::Ok { value: Option::Some { value: index } })
+  // A second takes its place.
+  assert(save(index::empty(3), path).await is Result::Ok)
+  assert(load(path).await == Result::Ok { value: Option::Some { value: index::empty(3) } })
+  assert(!file::exists(path + ".new").await)
+  assert(file::remove(path).await is Result::Ok)
+}
+
+test "says what's wrong with a file" {
+  let path = in_a_new_file()
+  assert(load(path).await == Result::Ok { value: Option::None })
+  assert(file::write(path, "{\"vectors\": []}").await is Result::Ok)
+  assert(load(path).await == Result::Err { error: "${path} isn't a file of vectors" })
+  assert(save(sampled(), path).await is Result::Ok)
+  let all = match file::read_bytes(path).await {
+    Result::Ok { value } => value,
+    Result::Err { error } => b"",
+  }
+  for length in [4, 10, 100, all.length() - 1] {
+    assert(file::write_bytes(path, all.slice(0, length)).await is Result::Ok)
+    assert(load(path).await == Result::Err { error: "${path} ends too early" })
+  }
+  assert(file::remove(path).await is Result::Ok)
+  assert(save(index::empty(3), "/tmp/no-such-folder/x").await is Result::Err)
+}

@@ -155,6 +155,7 @@ logic_parentheses: live=0 allocations=60 bytes=3717
 long_lists: live=0 allocations=600036 bytes=28801970
 loop_break: live=0 allocations=107 bytes=5381
 loop_over_union_of_arrays: live=0 allocations=4 bytes=152
+loop_state_of_any_type: live=0 allocations=126 bytes=3988
 loops: live=0 allocations=4 bytes=148
 loops_by_count: live=0 allocations=395 bytes=18077
 loops_from_declared_types: live=0 allocations=279 bytes=10711
@@ -222,6 +223,7 @@ os_write: live=0 allocations=40 bytes=1690
 own_error: live=0 allocations=74 bytes=4747
 own_error_trait: live=0 allocations=37 bytes=2115
 own_file_error: live=0 allocations=33 bytes=2208
+own_function_called_as_a_modules: live=0 allocations=42 bytes=1720
 own_methods: live=0 allocations=120 bytes=6742
 own_module_names: live=0 allocations=9 bytes=313
 own_prelude_names: live=0 allocations=69 bytes=4206

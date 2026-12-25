@@ -6,6 +6,7 @@ use syntax::SyntaxKind;
 use crate::expressions::{expr, expr_binding_power};
 use crate::marker::{CompletedMarker, Marker};
 use crate::operators::PrefixOp;
+use crate::parse_error::Expectations;
 use crate::parser::Parser;
 use crate::statements;
 
@@ -45,7 +46,7 @@ pub(super) fn interpolated_string(p: &mut Parser) -> CompletedMarker {
   loop {
     if p.at(TokenKind::StringMiddle) || p.at(TokenKind::StringEnd) {
       // `${}`, with nothing in it.
-      p.report(crate::parse_error::Expectations::Expression);
+      p.report(Expectations::Expression);
     } else {
       // A struct literal is fine here: the `}` closing the value can't be mistaken.
       p.struct_literals(true, expr);
@@ -707,7 +708,7 @@ fn type_atom(p: &mut Parser) -> Option<CompletedMarker> {
 /// The value of a parameter's default or a named argument, after its `=`.
 fn value_after_equals(p: &mut Parser) {
   if p.at(TokenKind::Comma) || p.at(TokenKind::RightParenthesis) {
-    p.report(crate::parse_error::Expectations::ValueAfterEquals);
+    p.report(Expectations::ValueAfterEquals);
   } else {
     p.struct_literals(true, expr);
   }
@@ -727,7 +728,10 @@ pub(crate) fn parameter_list(p: &mut Parser) -> CompletedMarker {
         p.bump();
         break m.complete(p, SyntaxKind::ArgumentList);
       }
-      Some(TokenKind::Identifier) => {
+      Some(kind) if kind == TokenKind::Identifier || at_keyword_as_parameter(p) => {
+        if kind != TokenKind::Identifier {
+          p.report(Expectations::Tokens(vec![TokenKind::Identifier]));
+        }
         let param = p.start();
         p.bump();
         param.complete(p, SyntaxKind::VariableReference);
@@ -771,6 +775,16 @@ pub(crate) fn parameter_list(p: &mut Parser) -> CompletedMarker {
       }
     }
   }
+}
+
+/// Whether a keyword is where a parameter's name goes (`f(is) = ...`): it's read as one once
+/// that's reported, so that what comes after it still makes sense.
+fn at_keyword_as_parameter(p: &mut Parser) -> bool {
+  p.at_keyword()
+    && matches!(
+      p.source.peek_next_kind(),
+      Some(TokenKind::Comma | TokenKind::Colon | TokenKind::Equals | TokenKind::RightParenthesis)
+    )
 }
 
 /// `trait Name { f method(...) ; ... }` or `pub trait Name { ... }`.
@@ -959,7 +973,7 @@ fn guard_else(p: &mut Parser, value: Option<CompletedMarker>) {
       )
     )
   }) {
-    p.report(crate::parse_error::Expectations::BlockBeforeGuardElse);
+    p.report(Expectations::BlockBeforeGuardElse);
   }
   p.bump();
   if p.at(TokenKind::LeftBrace) {
@@ -1590,7 +1604,7 @@ fn literal_values(p: &mut Parser, kind: SyntaxKind) {
 
 /// A `|` after a pattern that can't be one of several: reported, and skipped.
 fn pattern_after_pipe(p: &mut Parser) {
-  p.report(crate::parse_error::Expectations::OrPattern);
+  p.report(Expectations::OrPattern);
   p.bump();
 }
 
@@ -1614,7 +1628,7 @@ fn case_pattern_alone(p: &mut Parser) {
 /// (`array [a, b]` is written `[a, b]`): one after a type is reported, and parsed.
 fn typed_parts(p: &mut Parser) {
   if p.at(TokenKind::Identifier) && p.source.peek_nth_kind(1) == Some(TokenKind::LeftBracket) {
-    p.report(crate::parse_error::Expectations::TypedArrayPattern);
+    p.report(Expectations::TypedArrayPattern);
   }
   // A `|` before a value (`string | 0`) isn't the type's: `case_pattern` reports it.
   union_type(p, |p| !starts_literal_value(p.source.peek_nth_kind(1)));
@@ -1697,7 +1711,7 @@ pub(crate) fn array_literal(p: &mut Parser) -> CompletedMarker {
               if at_value && !matches!(p.peek(), Some(TokenKind::Comma | TokenKind::RightBracket)) {
                 expr(p);
               } else {
-                p.report(crate::parse_error::Expectations::MapValue);
+                p.report(Expectations::MapValue);
               }
               entry.complete(p, SyntaxKind::MapEntry);
             }
@@ -1765,7 +1779,7 @@ pub(crate) fn maybe_struct_literal(p: &mut Parser, name: CompletedMarker) -> Com
     if !p.at_object_with_fields() {
       return name;
     }
-    p.report(crate::parse_error::Expectations::StructLiteralInHeader);
+    p.report(Expectations::StructLiteralInHeader);
   }
   let m = name.precede(p);
   p.bump();
@@ -1864,7 +1878,7 @@ pub(crate) fn with_expr(p: &mut Parser) -> CompletedMarker {
   if p.at(TokenKind::LeftBrace) {
     block_expr(p);
   } else {
-    p.report(crate::parse_error::Expectations::WithBlock);
+    p.report(Expectations::WithBlock);
   }
   m.complete(p, SyntaxKind::WithExpression)
 }
@@ -1903,7 +1917,7 @@ pub(crate) fn while_expr(p: &mut Parser) -> CompletedMarker {
       p.bump();
       m.complete(p, SyntaxKind::WhileState);
     } else {
-      p.report(crate::parse_error::Expectations::WhileState);
+      p.report(Expectations::WhileState);
     }
   }
   {

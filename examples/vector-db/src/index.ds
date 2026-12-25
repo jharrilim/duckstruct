@@ -60,7 +60,7 @@ pub f put(index: Index, id: string, vector: [f32], tags: Map<string, string>): I
 // `index` without the vector `id`, if it had it.
 pub f remove(index: Index, id: string): Index = match index.places.get(id) {
   Option::None => index,
-  Option::Some { value: place } => packed(Index {
+  Option::Some { value: place } => Index {
     dimensions: index.dimensions,
     ids: index.ids,
     vectors: index.vectors,
@@ -69,12 +69,12 @@ pub f remove(index: Index, id: string): Index = match index.places.get(id) {
     removed_count: index.removed_count + 1,
     places: index.places.remove(id),
     graph: index.graph, // (searches still walk through it)
-  }),
+  },
 }
 
 // `index` with the removed vectors' places taken back, once they're over a quarter of them. The
 // graph is built again without them, which takes a while.
-f packed(index: Index): Index = if index.removed_count * 4 <= index.ids.length() {
+pub f packed(index: Index): Index = if index.removed_count * 4 <= index.ids.length() {
   index
 } else {
   let kept = for place in 0..index.ids.length() where !index.removed[place] { place }
@@ -190,7 +190,10 @@ test "removed vectors' places are taken back" {
   let index = for i in 0..100 |empty(2)| |index| put(index, "v${i}", [1f32, 0f32], ["n": "${i}"])
   let index = for i in 0..90 |index| |index| remove(index, "v${i}")
   assert(count(index) == 10)
-  assert(index.ids.length() < 14)
+  assert(packed(three()) == three())
+  let index = packed(index)
+  assert(count(index) == 10)
+  assert(index.ids.length() == 10)
   for i in 90..100 {
     assert(match get(index, "v${i}") {
       Option::Some { value } => value.tags["n"] == "${i}",

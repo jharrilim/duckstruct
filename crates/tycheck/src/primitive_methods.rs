@@ -12,7 +12,7 @@
 //! (`codegen::js::builtins`, and the LLVM lowering), and a test checks every method in the
 //! table has both. This crate only defines the contract.
 
-use crate::typed_hir::Ty;
+use crate::typed_hir::{NumTy, Ty};
 
 /// Which surface type exposes the method (extend as new primitives gain methods).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +22,18 @@ pub enum PrimitiveReceiverKind {
   Bytes,
   Map,
   Channel,
+}
+
+/// What a built-in of bytes named `method` reads many of, and whether the most significant byte of
+/// each is first: `f32`s and `false` for `__f32s_le`, `u8`s for `__u8s`. `None` for the other
+/// built-ins.
+pub fn numbers_read_by(method: &str) -> Option<(NumTy, bool)> {
+  let name = method.strip_prefix("__")?;
+  let (name, big) = match name.strip_suffix("_be") {
+    Some(name) => (name, true),
+    None => (name.strip_suffix("_le").unwrap_or(name), false),
+  };
+  Some((NumTy::from_name(name.strip_suffix('s')?)?, big))
 }
 
 /// A primitive method's partial evaluator: the receiver's and arguments' types in, a

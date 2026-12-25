@@ -196,6 +196,32 @@ impl Display for Op {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "compress.{} {}", op.name(), args.join(" "))
       }
+      Op::BytesOfNumbers { xs, big } => {
+        write!(
+          f,
+          "bytes_of_numbers.{} {}",
+          if *big { "be" } else { "le" },
+          xs
+        )
+      }
+      Op::NumbersOfBytes {
+        bytes,
+        at,
+        count,
+        ty,
+        big,
+      } => {
+        let order = if *big { "be" } else { "le" };
+        write!(
+          f,
+          "{}s_of_bytes.{} {} {} {}",
+          ty.name(),
+          order,
+          bytes,
+          at,
+          count
+        )
+      }
       Op::ArrayDot(a, b) => write!(f, "dot {} {}", a, b),
       Op::ArraySorted(a, descending) => write!(f, "array_sorted {} {}", a, descending),
       Op::ArrayOrder(a, descending) => write!(f, "array_order {} {}", a, descending),

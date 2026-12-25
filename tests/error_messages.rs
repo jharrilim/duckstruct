@@ -372,6 +372,12 @@ const MISTAKES: &[(&str, &str)] = &[
     "struct Sort { n: number }\nprint([2, 1].sort())",
   ),
   (
+    "an `Ok` around what a function with `?` gives",
+    "f half(n: i32): Result<i32, string> = if n % 2 == 0 { Result::Ok { value: n / 2 } } else { Result::Err { error: \"odd\" } }\n\
+     f quarter(n: i32): Result<i32, string> {\n  let h = half(n)?\n  half(h)\n}\n\
+     f first(xs: [i32]): Option<i32> {\n  let x = xs.find(f(x) = x > 0)?\n  Option::Some { value: x }\n}",
+  ),
+  (
     "`?` at the top level with an `Error` of the program's own",
     "trait Error { f message(self): string; f code(self): number; }\nstruct Oops { why: string }\nimpl Error for Oops { f message(self) = self.why f code(self) = 1 }\nf r(n: number): Result<number, Oops> = Result::Ok { value: n }\nprint(r(1)?)",
   ),
@@ -892,6 +898,11 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
     "test inside a function",
     "f g() {\n  test \"adds\" { 1 }\n}",
   ),
+  (
+    "keyword as a parameter's name",
+    "let all = [true].count(f(is) = is)\nf g(let: i32, match = 1) { 1 }\nprint(1)",
+  ),
+  ("keyword as a name", "let match = 1"),
   ("unterminated comment", "/* outer /* inner */\nprint(1)"),
   ("comment end with no comment open", "let a = 1 */ 2"),
 ];

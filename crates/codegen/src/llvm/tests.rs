@@ -64,8 +64,8 @@ fn llvm_ir_with_file_module(source: &str) -> String {
   let mut ext: HashMap<String, usize> = external_functions_for_backend(Backend::Llvm)
     .into_iter()
     .collect();
-  ext.insert("read".to_string(), 1);
-  ext.insert("write".to_string(), 2);
+  ext.insert("file/read".to_string(), 1);
+  ext.insert("file/__write".to_string(), 2);
   LlvmGenerator::new(&tycheck)
     .with_external_functions(ext)
     .generate_llvm()
@@ -172,8 +172,8 @@ fn llvm_ir_snapshot_array_push_length_path() {
 #[test]
 fn llvm_ir_file_module_defines_read_write_and_libc() {
   let ir = llvm_ir_with_file_module("40 + 2");
-  assert!(ir.contains("define ptr @f_read"), "ir:\n{}", ir);
-  assert!(ir.contains("define double @f_write"), "ir:\n{}", ir);
+  assert!(ir.contains("define ptr @f_file_read"), "ir:\n{}", ir);
+  assert!(ir.contains("define double @f_file___write"), "ir:\n{}", ir);
   assert!(ir.contains("declare ptr @fopen"), "ir:\n{}", ir);
   assert!(ir.contains("declare i64 @fread"), "ir:\n{}", ir);
 }

@@ -3,6 +3,8 @@
 //
 // - api.ds      what requests do
 // - keeper.ds   the task that holds the index, which requests ask
+// - saver.ds    the task that writes it to a file
+// - disk.ds     the file
 // - index.ds    ids, tags and vectors: adding, removing and searching
 // - graph.ds    searching along a graph that links vectors to near ones
 // - exact.ds    searching by comparing with every vector
@@ -12,23 +14,48 @@
 // - seeded.ds   numbers that look random, the same each time
 // - sample.ds   made-up vectors, for the tests
 use api::{ api }
+use disk
 use index
 use keeper::{ keeper }
 use os::{ env, exit }
+use saver::{ saver }
 
-// An environment variable's value, or `otherwise` when it isn't set.
-f setting(name: string, otherwise: string): string = match env(name) {
-  Option::Some { value } => value,
-  Option::None => otherwise,
+// Ends the program, saying why it can't start.
+f stop(why: string) {
+  print(why)
+  exit(2)
+}
+
+// The file to keep the vectors in. Without one they're only in memory.
+let path = env("DATA")
+
+// What was saved, if anything was.
+let saved = match path {
+  Option::Some { value } => match disk::load(value).await {
+    Result::Ok { value: index } => index,
+    Result::Err { error } => stop(error),
+  },
+  Option::None => Option::None,
 }
 
 // How many numbers each vector has: what the model that makes them gives.
-let dimensions = match setting("DIMENSIONS", "384").to_number() {
-  Option::Some { value } where value >= 1 && value <= 65536 && value % 1 == 0 => value as i32,
-  _ => {
-    print("DIMENSIONS must be a whole number from 1 to 65536")
-    exit(2)
+let wanted = match env("DIMENSIONS") {
+  Option::Some { value } => match value.to_number() {
+    Option::Some { value: n } where n >= 1 && n <= 65536 && n % 1 == 0 => {
+      Option::Some { value: n as i32 }
+    },
+    _ => stop("DIMENSIONS must be a whole number from 1 to 65536"),
   },
+  Option::None => Option::None,
+}
+
+let index = match (saved, wanted) {
+  (Option::Some { value: index }, Option::Some { value: n }) where index.dimensions != n => {
+    stop("DIMENSIONS is ${n}, but the vectors saved have ${index.dimensions} numbers")
+  },
+  (Option::Some { value: index }, _) => index,
+  (_, Option::Some { value: n }) => index::empty(n),
+  _ => index::empty(384),
 }
 
 // A host that runs the server says which port to use in `PORT`, and connects from outside,
@@ -38,6 +65,10 @@ let address = match env("PORT") {
   Option::None => "127.0.0.1:8080",
 }
 
-let db = keeper(index::empty(dimensions))
-print("listening on http://${address}, for vectors of ${dimensions} numbers")
-api(db, dimensions).listen(address).await?
+let db = keeper(index)
+let to = match path {
+  Option::Some { value } => Option::Some { value: saver(db, value) },
+  Option::None => Option::None,
+}
+print("listening on http://${address}, with ${index::count(index)} vectors of ${index.dimensions} numbers")
+api(db, index.dimensions, to).listen(address).await?

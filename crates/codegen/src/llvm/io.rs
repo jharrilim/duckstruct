@@ -8,7 +8,7 @@
 //!   contents and task for it, and releases them when the job is done, so reference counts
 //!   are only ever changed on the main thread.
 //! - The helper thread (started by the first job) waits for jobs, runs the stdlib's
-//!   blocking `f_read`/`f_write` (the read allocates its string; the memory report's
+//!   blocking `f_file_read`/`f_file___write` (the read allocates its string; the memory report's
 //!   counters are atomic for that), puts each finished job on the done list, and then
 //!   writes a byte to a pipe.
 //! - When nothing is ready to run, the scheduler waits for finished jobs (`ds_io_wait`):
@@ -264,18 +264,18 @@ impl<'ctx> Io<'_, 'ctx> {
       b.position_at_end(read);
       let f_read = io
         .module
-        .get_function("f_read")
-        .ok_or("the stdlib's f_read isn't defined")?;
+        .get_function("f_file_read")
+        .ok_or("the stdlib's f_file_read isn't defined")?;
       let text = io
         .call(b, f_read, &[path.into()])?
-        .ok_or("f_read gave no value")?;
+        .ok_or("f_file_read gave no value")?;
       e(b.build_store(io.field(b, job, 4)?, text))?;
       e(b.build_unconditional_branch(ran))?;
       b.position_at_end(write);
       let f_write = io
         .module
-        .get_function("f_write")
-        .ok_or("the stdlib's f_write isn't defined")?;
+        .get_function("f_file___write")
+        .ok_or("the stdlib's f_file___write isn't defined")?;
       let contents = e(b.build_load(ptr_t, io.field(b, job, 2)?, "contents"))?;
       let n = io
         .call(b, f_write, &[path.into(), contents.into()])?

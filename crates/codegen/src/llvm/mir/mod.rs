@@ -1164,6 +1164,19 @@ pub(crate) enum Op {
   ArraySorted(Var, Var),
   /// The dot product of two arrays of the same float, which are of the same length.
   ArrayDot(Var, Var),
+  /// New bytes: those of each number of an array, the most significant first if `big`.
+  BytesOfNumbers {
+    xs: Var,
+    big: bool,
+  },
+  /// A new array of `count` numbers from the byte at `at`, both integers. Not checked.
+  NumbersOfBytes {
+    bytes: Var,
+    at: Var,
+    count: Var,
+    ty: tycheck::typed_hir::NumTy,
+    big: bool,
+  },
 
   /// A call to a function version (by LLVM name), with any captures struct first.
   Call {
@@ -1534,6 +1547,10 @@ macro_rules! operands_of {
       Op::ArraySet(xs, i, v) | Op::ArrayPut(xs, i, v) | Op::ArrayInit(xs, i, v) => {
         vec![$var!(xs), $var!(i), $var!(v)]
       }
+      Op::BytesOfNumbers { xs, .. } => vec![$var!(xs)],
+      Op::NumbersOfBytes {
+        bytes, at, count, ..
+      } => vec![$var!(bytes), $var!(at), $var!(count)],
       Op::ArrayRest(a, from, trailing) => vec![$var!(a), $var!(from), $var!(trailing)],
       Op::Write { value, fd, line } => vec![$var!(value), $var!(fd), $var!(line)],
       Op::Call { args, .. }

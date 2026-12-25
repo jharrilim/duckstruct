@@ -11,6 +11,7 @@ enum Ask {
   Get { id: string, answer: Channel<Option<Kept>> },
   Search { wanted: Wanted, answer: Channel<[Found]> },
   Stats { answer: Channel<Stats> },
+  Snapshot { answer: Channel<Index> },
 }
 
 pub struct Stats { vectors: i32, dimensions: i32, searches: i32 }
@@ -59,6 +60,11 @@ f answered(held: Held, ask: Ask): Held = match ask {
     })
     held
   },
+  Ask::Snapshot { answer } => {
+    let index = index::packed(held.index)
+    answer.send(index)
+    Held { index, searches: held.searches }
+  },
 }
 
 pub trait Asks {
@@ -69,6 +75,8 @@ pub trait Asks {
   f get(self, id: string): Task<Option<Kept>>
   f search(self, wanted: Wanted): Task<[Found]>
   f stats(self): Task<Stats>
+  // All of it as it is now, without what's been removed once that's over a quarter of it.
+  f snapshot(self): Task<Index>
   // Ends the task, once it has answered what's been asked.
   f stop(self): boolean
 }
@@ -80,6 +88,7 @@ impl Asks for Keeper {
   f get(self, id) = asked(self, f(answer: Channel<Option<Kept>>) = Ask::Get { id, answer })
   f search(self, wanted) = asked(self, f(answer: Channel<[Found]>) = Ask::Search { wanted, answer })
   f stats(self) = asked(self, f(answer: Channel<Stats>) = Ask::Stats { answer })
+  f snapshot(self) = asked(self, f(answer: Channel<Index>) = Ask::Snapshot { answer })
   f stop(self) = self.asks.close()
 }
 
@@ -104,5 +113,9 @@ test "each question sees what the ones before it did" {
   assert(!db.remove("a").await)
   assert(db.get("a").await == Option::None)
   assert(db.stats().await == Stats { vectors: 1, dimensions: 2, searches: 1 })
+  let before = db.snapshot().await
+  db.put("c", [1f32, 0f32], [:]).await
+  assert(index::count(before) == 1)
+  assert(index::count(db.snapshot().await) == 2)
   db.stop()
 }
