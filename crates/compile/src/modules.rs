@@ -1742,6 +1742,27 @@ mod linked_tests {
     insta::assert_snapshot!(out);
   }
 
+  /// Where a function given to a `Shared` waits: once each, at the `sync` where it's in the
+  /// program's own code.
+  #[test]
+  fn waiting_in_a_function_given_to_a_shared_is_reported_at_the_sync() {
+    let slow = "use time::{ sleep }\nf slow(n: i32): Task<i32> = { sleep(1).await; n }\n";
+    let (_, own) = check_for(
+      &format!("use thread::{{ shared }}\n{slow}print(shared(1).read(f(v) = sync slow(v)))\n"),
+      &[],
+      duckstruct_std::Backend::Llvm,
+    );
+    let (_, called) = check_for(
+      "use thread::{ shared }\nuse root::lib::slow::{ go }\nprint(shared(1).change(f(v) = (go(v), v)))\n",
+      &[(
+        "lib/slow.ds",
+        &format!("{slow}pub f go(n: i32): i32 = sync slow(n)\n"),
+      )],
+      duckstruct_std::Backend::Llvm,
+    );
+    insta::assert_snapshot!(format!("{own}\n{called}"));
+  }
+
   #[test]
   fn imports_of_private_and_missing_items_are_errors() {
     let (_, out) = check(

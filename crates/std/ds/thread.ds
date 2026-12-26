@@ -40,7 +40,7 @@ impl Shared {
   f get(self) = self.read(f(value) = value)
 
   // What `by` gives for the value. Others can read it at the same time, and changes wait until it's done, so
-  // `by` can't wait.
+  // `by` can't wait, with `await` or `sync`. (The checker knows this call and `change`'s by what they give `by`.)
   f read(self, by) {
     assert(self.held.__read(), __USED_WITHIN)
     let given = by(self.held.__peek())
