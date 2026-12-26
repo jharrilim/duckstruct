@@ -9,6 +9,7 @@
 use best::{ Match }
 use math::{ Math }
 use heap::{ Heap, with, with_first, without_first }
+use rows::{ Rows }
 use seeded::{ bits }
 
 // How many links a new vector gets on each layer. One may have twice as many on the lowest.
@@ -42,9 +43,9 @@ f top_layer(place: i32): i32 {
 }
 
 // `graph` with the last of `vectors` added, which has the others.
-pub f added(graph: Graph, vectors: [[f32]]): Graph {
+pub f added(graph: Graph, vectors: Rows<f32>): Graph {
   let place = vectors.length() - 1
-  let vector = vectors[place]
+  let vector = vectors.row(place)
   let top = top_layer(place)
   let highest = graph.layers.length() - 1
   let near = for layer in 0..top.min(highest) + 1 {
@@ -53,7 +54,7 @@ pub f added(graph: Graph, vectors: [[f32]]): Graph {
   }
   // It has a place on every layer, if only for its links to be empty.
   let layers = for links in graph.layers { links.push([]) }
-  if highest >= 0 && vectors[near[0][0].place] == vector {
+  if highest >= 0 && vectors.row(near[0][0].place) == vector {
     let first = near[0][0].place
     let same = graph.same.push(graph.same[first]).set(first, place)
     Graph { ...graph, layers, same }
@@ -67,7 +68,8 @@ pub f added(graph: Graph, vectors: [[f32]]): Graph {
       )
     }
     // The layers above all others have only this one on them.
-    let layers = for _ in highest..top |linked| |layers| layers.push(for _ in vectors { [] })
+    let layers = for _ in highest..top |linked| |layers|
+      layers.push(for _ in 0..vectors.length() { [] })
     Graph {
       layers,
       entry: if top > highest { place } else { graph.entry },
@@ -77,9 +79,10 @@ pub f added(graph: Graph, vectors: [[f32]]): Graph {
 }
 
 // A graph of all of `vectors`.
-pub f of(vectors: [[f32]]): Graph {
-  let built = for vector in vectors |{ graph: Graph {}, vectors: [] }| |so_far| {
-    let vectors = so_far.vectors.push(vector)
+pub f of(vectors: Rows<f32>): Graph {
+  let none: Rows<f32> = Rows::new(vectors.width())
+  let built = for place in 0..vectors.length() |{ graph: Graph {}, vectors: none }| |so_far| {
+    let vectors = so_far.vectors.push(vectors.row(place))
     { graph: added(so_far.graph, vectors), vectors }
   }
   built.graph
@@ -94,7 +97,7 @@ f any(place: i32): boolean = true
 // and isn't done: comparing with every one is quicker by then.
 pub f search(
   graph: Graph,
-  vectors: [[f32]],
+  vectors: Rows<f32>,
   query: [f32],
   width: i32,
   most: i32,
@@ -112,15 +115,15 @@ pub f search(
 }
 
 // The nearest to `query` found on the layers above `layer`, going down from the highest.
-f descended(graph: Graph, vectors: [[f32]], query: [f32], layer: i32): [Match] {
-  let entry = Match { place: graph.entry, score: vectors[graph.entry].dot(query) }
+f descended(graph: Graph, vectors: Rows<f32>, query: [f32], layer: i32): [Match] {
+  let entry = Match { place: graph.entry, score: vectors.dot(graph.entry, query) }
   let highest = graph.layers.length() - 1
   for down in 0..highest - layer |[entry]| |start|
     nearest(graph.layers[highest - down], vectors, query, start, 1)
 }
 
 // The `width` nearest to `query` on the layer with these `links`, going out from `start`.
-f nearest(links: [[i32]], vectors: [[f32]], query: [f32], start: [Match], width: i32): [Match] =
+f nearest(links: [[i32]], vectors: Rows<f32>, query: [f32], start: [Match], width: i32): [Match] =
   best_first(walked(links, [], vectors, query, start, width, vectors.length(), any).best)
 
 // A walk: which places it has met, and how many, those to go on from, the best first, and the best
@@ -131,7 +134,7 @@ struct Walk { seen: [boolean], met: i32, next: Heap<Match>, best: Heap<Match> }
 f walked(
   links: [[i32]],
   same: [i32],
-  vectors: [[f32]],
+  vectors: Rows<f32>,
   query: [f32],
   start: [Match],
   width: i32,
@@ -139,7 +142,7 @@ f walked(
   is_wanted: f(i32): boolean,
 ): Walk {
   let nothing = Walk {
-    seen: for _ in vectors { false },
+    seen: for _ in 0..vectors.length() { false },
     met: 0,
     next: Heap { items: [], count: 0 },
     best: Heap { items: [], count: 0 },
@@ -149,8 +152,11 @@ f walked(
   while goes_on(walk, width) && walk.met < most |begun| |walk| {
     let from = walk.next.items[0].place
     let left = Walk { ...walk, next: without_first(walk.next, is_better) }
-    let on = for place in links[from] |left| |walk|
-      with_met(walk, vectors, query, place, width, is_wanted)
+    // (Scored together, as that's quicker: see `Rows.dots`.)
+    let unseen = for place in links[from] where !left.seen[place] { place }
+    let scores = vectors.dots(unseen, query)
+    let on = for place in unseen |left| |walk, i|
+      with_scored(walk, Match { place, score: scores[i] }, width, is_wanted)
     let next = if same.length() == 0 { NONE } else { same[from] }
     if next == NONE { on } else { with_met(on, vectors, query, next, width, is_wanted) }
   }
@@ -164,7 +170,7 @@ f goes_on(walk: Walk, width: i32): boolean =
 // `walk` once it has met the one at `place`, if it hadn't.
 f with_met(
   walk: Walk,
-  vectors: [[f32]],
+  vectors: Rows<f32>,
   query: [f32],
   place: i32,
   width: i32,
@@ -172,8 +178,12 @@ f with_met(
 ): Walk = if walk.seen[place] {
   walk
 } else {
-  let found = Match { place, score: vectors[place].dot(query) }
-  let seen = walk.seen.set(place, true)
+  with_scored(walk, Match { place, score: vectors.dot(place, query) }, width, is_wanted)
+}
+
+// `walk` once it has met `found`, which it hadn't.
+f with_scored(walk: Walk, found: Match, width: i32, is_wanted: f(i32): boolean): Walk {
+  let seen = walk.seen.set(found.place, true)
   let is_full = walk.best.count == width
   if is_full && is_worse(found, walk.best.items[0]) {
     Walk { ...walk, seen, met: walk.met + 1 }
@@ -182,7 +192,7 @@ f with_met(
       seen,
       met: walk.met + 1,
       next: with(walk.next, found, is_better),
-      best: if !is_wanted(place) {
+      best: if !is_wanted(found.place) {
         walk.best
       } else if is_full {
         with_first(walk.best, found, is_worse)
@@ -204,10 +214,14 @@ f best_first(best: Heap<Match>): [Match] {
 // Up to `most` of `near`, which has the nearest first, to link to. One that's nearer to another
 // that's chosen than to what's linked is left out, as a walk comes to it from that one. So some
 // are chosen in each direction.
-f spread_out(vectors: [[f32]], near: [Match], most: i32): [i32] = for found in near |[]| |chosen| {
+f spread_out(
+  vectors: Rows<f32>,
+  near: [Match],
+  most: i32,
+): [i32] = for found in near |[]| |chosen| {
   if chosen.length() == most { break }
-  let vector = vectors[found.place]
-  if chosen.all(f(place) = vectors[place].dot(vector) <= found.score) {
+  let vector = vectors.row(found.place)
+  if chosen.all(f(place) = vectors.dot(place, vector) <= found.score) {
     chosen.push(found.place)
   } else {
     chosen
@@ -218,7 +232,7 @@ f spread_out(vectors: [[f32]], near: [Match], most: i32): [i32] = for found in n
 // keeps some of them.
 f linked_back(
   links: [[i32]],
-  vectors: [[f32]],
+  vectors: Rows<f32>,
   place: i32,
   chosen: [i32],
   most: i32,
@@ -227,8 +241,8 @@ f linked_back(
   links.set(from, if now.length() <= most {
     now
   } else {
-    let vector = vectors[from]
-    let all = for to in now { Match { place: to, score: vectors[to].dot(vector) } }
+    let scores = vectors.dots(now, vectors.row(from))
+    let all = for i in 0..now.length() { Match { place: now[i], score: scores[i] } }
     spread_out(vectors, all.sort_by(f(found) = (-found.score, found.place)), most)
   })
 }
@@ -241,8 +255,13 @@ let made = Sample { seed: 3, dimensions: 24, clusters: 40, spread: 0.6f32 }
 
 f sampled(from: i32, to: i32): [[f32]] = for at in from..to { sample::vector(made, at) }
 
+f rows(vectors: [[f32]]): Rows<f32> {
+  let none: Rows<f32> = Rows::new(made.dimensions)
+  none.push_all(vectors.flatten())
+}
+
 // How many of the true 10 nearest to each of `queries` a search finds.
-f found_of(vectors: [[f32]], queries: [[f32]], is_wanted: f(i32): boolean): i32 {
+f found_of(vectors: Rows<f32>, queries: [[f32]], is_wanted: f(i32): boolean): i32 {
   let graph = of(vectors)
   for query in queries |0| |sum| {
     let nearest = exact::search(vectors, query, 10, is_wanted)
@@ -256,18 +275,18 @@ f found_of(vectors: [[f32]], queries: [[f32]], is_wanted: f(i32): boolean): i32 
 }
 
 test "finds nearly all of the nearest" {
-  let found = found_of(sampled(0, 1000), sampled(1000, 1100), any)
+  let found = found_of(rows(sampled(0, 1000)), sampled(1000, 1100), any)
   assert(found >= 950, "found ${found} of 1000")
 }
 
 test "finds nearly all of the nearest that are wanted" {
-  let found = found_of(sampled(0, 1000), sampled(1000, 1100), f(place) = place % 3 == 0)
+  let found = found_of(rows(sampled(0, 1000)), sampled(1000, 1100), f(place) = place % 3 == 0)
   assert(found >= 950, "found ${found} of 1000")
 }
 
 test "finds as many as it's asked for of the same vector" {
-  let vectors = for at in 0..400 { sample::vector(made, if at % 2 == 0 { 0 } else { at }) }
-  let found = search(of(vectors), vectors, vectors[0], 200, 400, any)
+  let vectors = rows(for at in 0..400 { sample::vector(made, if at % 2 == 0 { 0 } else { at }) })
+  let found = search(of(vectors), vectors, vectors.row(0), 200, 400, any)
   assert(match found {
     Option::Some { value } => value.count(f(one) = one.place % 2 == 0) == 200,
     Option::None => false,
@@ -275,7 +294,7 @@ test "finds as many as it's asked for of the same vector" {
 }
 
 test "gives up when it has met too many" {
-  let vectors = sampled(0, 300)
-  let none = search(of(vectors), vectors, vectors[0], 10, 100, f(place) = false)
+  let vectors = rows(sampled(0, 300))
+  let none = search(of(vectors), vectors, vectors.row(0), 10, 100, f(place) = false)
   assert(none == Option::None)
 }

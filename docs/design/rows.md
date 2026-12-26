@@ -1,6 +1,6 @@
 # `Rows`: many vectors, kept together
 
-Status: step 1 is built, `crates/std/ds/rows.ds`, with [what it measured](#as-built). The measurements up to there are of prototypes:
+Status: steps 1 and 2 are built, `crates/std/ds/rows.ds` and `examples/vector-db`, with [what they measured](#as-built). The measurements up to there are of prototypes:
 [the vector database](vector-db.md) itself, changed to call a few lines of C.
 
 The vector database keeps an array for each vector, `[[f32]]`. Each is wherever it was allocated, among what else its request made, and a
@@ -147,7 +147,7 @@ Each is a pull request, and leaves an example that runs.
 
 1. **Built. The two helpers and `Rows`,** on both backends, with its reference page and tests: each type of float, rows shorter than 16 and ones that
    leave some over, rows across a block's end, a snapshot held while more are pushed, and the errors.
-2. **The example,** with the same file format and the same results.
+2. **Built. The example,** with the same file format and the same results.
 3. **Rust's version, and the tables** in `bench/vector-db/README.md`, all made again, with 20,000 vectors and with 100,000: what this changes
    shows most in the second. They're due already.
 
@@ -205,3 +205,27 @@ take 0.05 so. It has no say in where things are, and nothing to gain.
   them that came by a parameter's name was left as it was, so JavaScript kept `0.1` where a native program had the `f32`.
 - The native backend took a function that never comes back to give a number, and refused a loop that could start with one.
 - A version of a function in a module that didn't check wasn't noticed, and stopped the compiler as it wrote JavaScript.
+
+### The example
+
+It finds the same vectors with the same scores as before, and the files it saves are the same to the byte. The index by itself, before and after,
+best of 2 or 3 in turns:
+
+| | Building | A search | One in 100 longer than | An exact one | For a tag |
+|---|--:|--:|--:|--:|--:|
+| 20,000 of 128, before | 3,276 ms | 96 µs | 189 µs | 641 µs | 1,332 µs |
+| After | 2,496 ms | 66 µs | 124 µs | 394 µs | 1,047 µs |
+| 8,000 of 768, before | 2,656 ms | 191 µs | 301 µs | 881 µs | 1,538 µs |
+| After | 2,365 ms | 153 µs | 235 µs | 890 µs | 1,357 µs |
+| 1,000 of 128, before | 39.4 ms | 23.6 µs | 46.4 µs | 14.8 µs | 33.1 µs |
+| After | 40.8 ms | 24.5 µs | 44.1 µs | 15.6 µs | 33.4 µs |
+
+Saving 20,000 takes 26 ms rather than 33, as rows are written as they are, and loading them as long as before. Building the graph again without
+removed vectors (`packed`) holds a second copy of the others meanwhile, where it was a second reference to each.
+
+**What it needed first,** fixed with it:
+
+- **A statement that calls very many functions was refused.** The checker follows each call with the values it's given, up to 20,000 for a
+  statement. What a call past those gives was unknown, so a loop around one was an error, as in a test that sends the server a request. They're
+  still checked now for what their arguments are, once for all calls with the same types.
+- **A loop that starts from `[[]]` and fills the array inside** didn't compile natively.

@@ -3135,13 +3135,24 @@ impl TyCheck {
             .unwrap_or(Ty::Generic);
           let is_task = matches!(ty, Ty::Task(_));
           let again = matches!(ty, Ty::Generic) && self.is_given_the_same(lhs, args);
+          let unknown = matches!(ty, Ty::Generic);
           let call = self.ty_db.alloc(TypedExpr::FunctionCall {
             args: args.to_vec(),
             def: *lhs,
             ret: ret_idx,
             ty,
           });
-          if !is_task && !over_budget {
+          if over_budget {
+            // Its body is still checked for what its arguments are, though not for their
+            // values. That's done once for all calls with those types, so it isn't long.
+            let is_async = matches!(self.ty_db.expr(lhs), TypedExpr::FunctionDef(def)
+              if self.ty_db.contains_await(&def.body));
+            if !is_task && !is_async {
+              self.held.given = given;
+              self.version_past_budget(scope, call, *lhs, args, unknown, module_map);
+              self.held.given.clear();
+            }
+          } else if !is_task {
             self.held.given = given;
             self.number_version(scope, call, *lhs, args, module_map);
             self.held.given.clear();
@@ -3267,13 +3278,7 @@ impl TyCheck {
           // The body checked for known values doesn't always say what calling itself gives
           // (`from(xs, 0)` calls `from(xs, i + 1)`). Checked for any of their type, it may.
           if matches!(self.ty_db.expr(&call).ty_ref().as_ref(), Ty::Generic) {
-            let version = self.number_versions.get(&call);
-            let gives = version.map(|body| self.ty_db.expr(body).ty());
-            if let (Some(gives), TypedExpr::FunctionCall { ty, .. }) =
-              (gives, self.ty_db.expr_mut(&call))
-            {
-              *ty = gives.deconst();
-            }
+            self.gives_as_its_version(call);
           }
         }
         call

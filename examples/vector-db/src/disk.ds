@@ -18,6 +18,7 @@ use graph::{ Graph }
 use index
 use index::{ Index }
 use math::{ Math }
+use rows::{ Rows }
 
 // What the file starts with. The last is the format's version.
 let FORMAT = b"DUCKVEC1"
@@ -44,8 +45,10 @@ pub f save(index: Index, path: string): Task<Result<number, string>> {
 f written(index: Index, path: string): Task<Result<number, FileError>> =
   with let out = file::open(path, OpenMode::Write).await? {
     out.write(all_but_vectors(index)).await?
-    for piece in index.vectors.chunks(AT_A_TIME) {
-      out.write(piece.flatten().to_le_bytes()).await?
+    let count = index.vectors.length()
+    for first in 0..count where first % AT_A_TIME == 0 {
+      let numbers = index.vectors.numbers(first, count.min(first + AT_A_TIME))
+      out.write(numbers.to_le_bytes()).await?
     }
     // (Otherwise a power cut could leave the new name without what's in it.)
     out.sync_to_disk().await?
@@ -102,6 +105,7 @@ f read(from: File): Task<Result<Index, string>> {
   let sizes = numbers_at(from, FORMAT.length()).await?
   if sizes.value.length() != 4 { wrong("is damaged")? }
   let (dimensions, count) = (sizes.value[0], sizes.value[1])
+  if dimensions < 1 { wrong("is damaged")? }
   let ids = texts_at(from, sizes.end).await?
   let removed = numbers_at(from, ids.end).await?
   let tag_counts = numbers_at(from, removed.end).await?
@@ -114,10 +118,11 @@ f read(from: File): Task<Result<Index, string>> {
     { layers: so_far.layers.push(parts(links.value, counts.value)), end: links.end }
   }
   let size = dimensions * 4
-  let vectors = for first in 0..count where first % AT_A_TIME == 0 |[]| |vectors| {
+  let none: Rows<f32> = Rows::new(dimensions)
+  let vectors = for first in 0..count where first % AT_A_TIME == 0 |none| |vectors| {
     let many = AT_A_TIME.min(count - first)
     let data = bytes_at(from, graph.end + (first as f64) * (size as f64), many * size).await?
-    for i in 0..many |vectors| |vectors| vectors.push(data.read_f32s_le(i * size, dimensions))
+    vectors.push_all(data.read_f32s_le(0, many * dimensions))
   }
   let is_removed = for mark in removed.value { mark == 1 }
   Index {
@@ -211,6 +216,8 @@ test "says what's wrong with a file" {
   assert(load(path).await == Result::Ok { value: Option::None })
   assert(file::write(path, "{\"vectors\": []}").await is Result::Ok)
   assert(load(path).await == Result::Err { error: "${path} isn't a file of vectors" })
+  assert(file::write_bytes(path, FORMAT + numbers([0, 0, 0, 0])).await is Result::Ok)
+  assert(load(path).await == Result::Err { error: "${path} is damaged" })
   assert(save(sampled(), path).await is Result::Ok)
   let all = match file::read_bytes(path).await {
     Result::Ok { value } => value,

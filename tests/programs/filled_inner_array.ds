@@ -1,0 +1,11 @@
+// A loop that fills an array inside the one it starts from.
+
+f filled(n: i32, rows: [[i32]]) = for i in 0..n |rows| |rows| rows.update(0, f(row) = row.push(i))
+print(filled(3, [[]])[0].length())
+f words(n: i32, rows: [[string]]): [[string]] = for i in 0..n |rows| |rows|
+  rows.set(0, rows[0].push("w${i}")).push([])
+f deep(n: i32, rows: [[[i32]]]) = for i in 0..n |rows| |rows| rows.update(0, f(row) = row.push([i]))
+print(words(3, [[]])[0].join(","))
+print(words(0, [[]]).length())
+print(deep(3, [[]])[0][2][0])
+print(deep(2, [[], [[9]]])[1][0][0])

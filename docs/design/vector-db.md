@@ -50,7 +50,8 @@ Settings come from the environment, as `examples/api-server`'s do: `PORT`, `DATA
 2. **Cosine similarity only.** Vectors are scaled to length 1 as they're added, so comparing two is a dot
    product. Other measures would be more code and no new question.
 3. **Each vector is an array of its own,** `[[f32]]`, not a part of one long `[f32]`. It's the natural way
-   to write it, and also the quicker one today (13 ms against 20: see below).
+   to write it, and also the quicker one today (13 ms against 20: see below). (They're in a `Rows` now, which has
+   blocks of many: [rows.md](rows.md).)
 4. **Two searches.** *Exact* compares with every vector. *Graph* is HNSW: each vector is linked to some near
    ones, on layers that thin out by 16 each, and a search walks from link to link towards the query. Exact
    is what the graph is checked against, so it comes first.
@@ -337,7 +338,7 @@ What's left:
 |---|---|---|
 | No heap in the standard library. The example's is 40 lines of plain code and quick enough, so it can stay there. It would be worth adding once a second program wants one | Missing | To be decided |
 | `random` can't be given a seed. What suited the example isn't a generator, which would be one more thing to hand on, but the `at`th number of a seed: `bits(seed, at)`, in 10 lines | Missing | To be decided |
-| Vectors are wherever they were allocated, among what else each request made. A search through them takes about twice as long as through ones made together: 12.5 ms for 50,000 of 128 numbers, where the prototype took 13 for 100,000. The graph's walk waits for them too, wherever they are | Slow | Designed, in [rows.md](rows.md) |
+| Vectors are wherever they were allocated, among what else each request made. A search through them takes about twice as long as through ones made together: 12.5 ms for 50,000 of 128 numbers, where the prototype took 13 for 100,000. The graph's walk waits for them too, wherever they are | Slow | Fixed after, with `Rows`: [rows.md](rows.md) |
 | A request that comes alone waits longer than the server works on it, as its caches are cold by then and it uses more of them than Rust's does | Slow | To be decided |
 | Compiling takes twice as long as Rust's with its dependencies built, mostly LLVM's work on the program and the libraries it uses. It took three times as long | Slow | Built, in [optimized-builds.md](optimized-builds.md): `--incremental` takes about 2 s after an edit |
 

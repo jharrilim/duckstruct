@@ -1,0 +1,16 @@
+// Past what the checker works out of a statement's calls with their values, it still knows
+// what they give.
+struct Input { n: number }
+let input = Input::decode("{\"n\": 3}")?
+f fib(n: number) = if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+f twice(xs, change) { let ys = xs.set(0, change(xs[0])); ys }
+f long(n: number, words: [string], rows: [[i32]]) {
+  let a = fib(23)
+  let w = for i in 0..3 |words| |words| twice(words, f(w) = w + "!")
+  let r = for i in 0..3 |rows| |rows| rows.update(0, f(row) = row.push(i))
+  (a, w, r)
+}
+let (a, w, r) = long(input.n, ["a"], [[]])
+print(a)
+print(w.join(","))
+print(r[0].length())
