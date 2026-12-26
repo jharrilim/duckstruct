@@ -261,6 +261,21 @@ With 20,000, where less is waiting for memory, the heaps showed too: some 10 µs
 
 That took it to 62 µs and Rust's 57 with 20,000, and 88 and 85 with 100,000.
 
+### Tags
+
+A search for a tag asks for the tags of each vector good enough to keep, a `Map` for each. That took half of such a search
+with 100,000 vectors, some 390 µs, and 210 in Rust. Little of it was hashing: it waited for memory. In µs for a search, best in turns:
+
+| | 20,000 | 100,000 |
+|---|--:|--:|
+| Before | 880 | 762 |
+| Maps of few keys in two cache lines, asked for together ([map-layout.md](map-layout.md#few-buckets-first)) | 796 | 627 |
+| The wanted tags' values looked up once, not for each vector | 739 | 527 |
+| Rust | 702 | 448 |
+
+The first is for any program with many small maps. The second was the example's own: Rust's already did. The index with
+100,000 vectors holds 117 MB now, and 145 before.
+
 ### `swap`
 
 The example no longer swaps, but other programs do. Three things kept `xs.swap(i, j)` slow, and none is only about it:
