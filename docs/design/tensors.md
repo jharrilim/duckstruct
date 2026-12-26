@@ -26,19 +26,17 @@ Two n × n matrices of `f32`s on one thread, in ns for each number multiplied an
 | Every row with every column, by `dot` | 0.43 | 0.15 | 0.09 | 0.08 | 0.14 |
 | The same in Duckstruct now, with `slice` and `dot` | | | | 0.26 | |
 | Tiles, any processor | 0.21 | 0.09 | 0.060 | 0.059 | 0.059 |
-| Tiles, AVX2 | 0.21 | 0.05 | 0.030 | 0.028 | 0.029 |
-| Tiles, AVX-512 | 0.34 | 0.03 | 0.021 | 0.020 | 0.020 |
+| Tiles, AVX2, fused | 0.21 | 0.04 | 0.022 | 0.020 | 0.021 |
+| Tiles, AVX-512, fused | 0.31 | 0.02 | 0.013 | 0.012 | 0.012 |
 | Rust's `ndarray` | 0.12 | 0.03 | 0.023 | 0.020 | 0.021 |
 | NumPy (OpenBLAS) | 1.20 | 0.03 | 0.014 | 0.011 | 0.011 |
 
-**Tiles** work out 4 rows by 2 vectors of the answer at a time, which stay in registers while going down 256 of what's added up. The right-hand matrix
-is copied to strips of that width first, so it's read in order. Any good library does so, and it's why the time doesn't grow with n.
+**Tiles** work out a few rows by 2 vectors of the answer at a time, which stay in registers while going down 256 of what's added up. The right-hand matrix
+is copied to strips of that width first, so it's read in order. Any good library does so, and it's why the time doesn't grow with n. Of 4, 6, 8 and 12 rows,
+6 were best with AVX2 and 8 with AVX-512, which has twice the registers.
 
-**The tiles add in the same order as the plain loop,** as they go across the answer's columns and never split one sum in several. So the answer is the
-plain loop's to the last bit (checked up to 512), whatever the vectors' width.
-
-**What the others have is fused instructions,** which multiply and add with one rounding. They'd take AVX-512 from 0.020 to 0.013, and AVX2 from
-0.028 to 0.022, and change the last bits. Tiles of 6, 8 or 12 rows gained nothing without them.
+**Fused instructions** multiply and add with one rounding. Every processor with AVX2 that matters has them. Without them it's 0.028 with AVX2 and 0.020
+with AVX-512.
 
 ### Turning, and adding
 
@@ -61,13 +59,13 @@ Adding is mostly waiting for new memory. That's what taking the place of a tenso
 3. **In one piece, a row after another, always.** `reshape`, and taking a part along the first dimension (`t.at(3)`, `t.slice(0, 64)`), share the
    numbers. `transpose` and other parts copy. So a tensor is an array, where in it this one starts, and a shape.
    - Strides would make a transpose free, and every other operation two: one for numbers that lie together, and a slow one. NumPy programs
-     are full of `contiguous()` for that. It would save 2% above.
+     are full of `contiguous()` for that. It would save 2% above, or less: `matmul` copies its right-hand side to strips anyway, and could take it turned for nothing.
    - It can be given to C, a file or a GPU as it is.
-4. **The same answer everywhere, to the last bit.** No fused instructions, so a program gives the same on any processor and in JavaScript, as `dot`
-   does. **This is the one that costs something:** about a third of the speed AVX-512 could have, and a fifth of AVX2's. We'd still be level with `ndarray` where
-   there's AVX-512. If a program needs the rest, a `matmul_fused` could be added, and say what it is.
+4. **As quick as the processor can.** `matmul` uses fused instructions where there are any, and adds in whatever order is quickest. So the last bits of an
+   answer may differ between two processors, and from JavaScript's, as they do with NumPy, `ndarray` and every BLAS. On one machine a
+   program gives the same each time. JavaScript is for a page's small examples and has no say in this: it gets the plain loop.
 5. **`matmul` is C, linked where it's used** (`tensor.c`), as sorting and maps are, with a copy each for any processor, AVX2 and AVX-512, chosen by what
-   [`wide.rs`](wide-loops.md) already asks. In JavaScript it's the plain loop. Everything else is written in Duckstruct, in the module.
+   [`wide.rs`](wide-loops.md) already asks. Everything else is written in Duckstruct, in the module, and read as assembly before it's called done.
 6. **`f32` and `f64` to multiply.** Others are held, reshaped, added and converted (`t.to_f32()`). `bf16` and `f16` are how weights are stored, more than how they're worked with, and
    integers would have to stop at an overflow.
 7. **Shapes that don't fit stop the program, and say both:** "Tensor.matmul can't multiply [128, 256] by [64, 256]: 256 isn't 64". Where the shapes are
@@ -140,11 +138,10 @@ converts or fails: `weights.read_f32("layer.0.weight")?`.
 
 A module like this is only shown to be right by a program that needs it, as the vector database did for `Rows`. **A small language model, trained from
 nothing on a list of names, that then makes up new ones:** a transformer of a layer or two, the way back through it, an optimizer, and saving. It needs no download,
-it's a few hundred lines, and it uses every part above. The same in Rust with `ndarray` would be its benchmark, and as both add in a fixed order, the losses can be compared.
+it's a few hundred lines, and it uses every part above. The same in Rust with `ndarray` would be its benchmark, with the losses compared to a few digits.
 
 ## Left out
 
-- **Threads.** Rows of an answer can be worked out apart, with the same result. Worth doing once the example shows what it waits for.
 - **Compressed weights** (4 and 8 bits, in blocks with a scale). Each format is its own type, and they can be a module of their own later.
 - **GPUs** ([issue 68](https://github.com/jharrilim/duckstruct/issues/68)). Being in one piece is what they'd need of this.
 - **[SIMD types](https://github.com/jharrilim/duckstruct/issues/59).** With them `matmul` could be written in Duckstruct. It isn't a reason to wait.
@@ -155,13 +152,27 @@ it's a few hundred lines, and it uses every part above. The same in Rust with `n
 
 Each is a pull request.
 
-1. **The module,** on both backends, with `matmul` as a plain loop: its reference page, and tests of each operation, of shapes that don't fit, and of
-   0 and 1 as dimensions.
-2. **`tensor.c`:** the tiles, for each kind of processor, compared bit by bit with the plain loop for every size up to 70 or so, and a benchmark in `bench/` with
-   Rust's `ndarray` beside it.
+1. **The module, and `tensor.c` with it,** so that it's quick from the first day. The reference page, tests of each operation, of shapes that don't fit, and of
+   0 and 1 as dimensions, and `matmul` for each kind of processor against the plain loop, to within its rounding, for every size up to 70 or so. A benchmark in
+   `bench/` with Rust's `ndarray` beside it.
+2. **Threads for large products.** Rows of an answer can be worked out apart. NumPy does it by itself, so a comparison that anyone makes has it.
 3. **Shapes while compiling:** what's known kept in fields, and stops that are sure to happen.
 4. **The example, and the same in Rust.**
-5. **What the example shows:** threads, reusing memory, or whatever it is.
+5. **What the example shows:** reusing memory, or whatever it is.
+
+### And `dot`
+
+[`dot`](array-methods.md) is held back in the way this isn't: 16 running sums in a fixed order, so that it gives the same everywhere, JavaScript included. In C, ns for
+each, all in the cache:
+
+| Numbers | 32 | 128 | 768 | 4,096 |
+|---|--:|--:|--:|--:|
+| As it is | 5.4 | 11.3 | 56.7 | 258 |
+| AVX2, fused, 32 sums | 6.7 | 9.9 | 29.1 | 129 |
+| AVX-512, fused, 64 sums | 33.3 | 24.0 | 44.0 | 114 |
+
+768 is a usual size for the vectors of a search, and would take half as long. It's its own pull request: `Rows` and the [vector database](vector-db.md) use it, and
+`bench/vector-db` stops unless both languages save the same bytes, which would have to become the same to within rounding.
 
 ## What could go wrong
 

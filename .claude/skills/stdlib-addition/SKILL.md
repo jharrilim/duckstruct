@@ -27,7 +27,8 @@ Never implement anything on Node.
 Prefer the prelude, with a hidden helper if needed, over a big built-in. Every prelude method
 is code neither backend can get wrong.
 
-**Make it behave the same on both backends.** JavaScript's own functions often accept more than
+**Make it behave the same on both backends,** except that a native program is never slower for it: the last bits of
+a float may differ where that's what speed takes (see the `backend-performance` skill). JavaScript's own functions often accept more than
 C's or Rust's, or accept something different. Define the exact behaviour, and make each backend
 check for it:
 - `Number("")` is `0` and `strtod` reads `inf`. `to_number` takes decimal notation only, and
