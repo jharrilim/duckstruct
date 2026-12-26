@@ -1767,7 +1767,9 @@ impl TyCheck {
         }
       }
     }
-    self.infer_matched_call(scope, &callee_hir, &lhs, &args, ast, module_map)
+    let call = self.infer_matched_call(scope, &callee_hir, &lhs, &args, ast, module_map);
+    self.check_shared_waits(&args, &call, ast.span());
+    call
   }
 
   /// The prelude's `__c_read(p)`, `__c_write(p, value)`, `__c_offset(p, n)` and

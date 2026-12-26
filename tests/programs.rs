@@ -1032,6 +1032,23 @@ fn threads_refuse_what_the_tasks_share() {
       "use time::{ sleep }\nuse thread::{ shared }\nprint(shared(1).change(f(n) = { sleep(1).await\n (n, n) }))",
       "expected `f(_): (_, _)`, found `f(_): Task<(_, _)>`",
     ),
+    // Nor with `sync`, in a function they call or one of several they may.
+    (
+      "use time::{ sleep }\nuse thread::{ shared }\nf slow(n: i32): Task<i32> = { sleep(1).await\n n }\nprint(shared(1).read(f(n) = sync slow(n)))",
+      "a function given to a `Shared`'s `read` can't wait",
+    ),
+    (
+      "use time::{ sleep }\nuse thread::{ shared }\nf slow(n: i32): Task<i32> = { sleep(1).await\n n }\nprint(shared(1).change(f(n) = (sync slow(n), n)))",
+      "a function given to a `Shared`'s `change` can't wait",
+    ),
+    (
+      "use time::{ sleep }\nuse thread::{ shared }\nf slow(n: i32): Task<i32> = { sleep(1).await\n n }\nf twice(n: i32): i32 = 2 * sync slow(n)\nprint(shared(1).read(f(n) = twice(n) + 1))",
+      "a function given to a `Shared`'s `read` can't wait",
+    ),
+    (
+      "use os::{ args }\nuse time::{ sleep }\nuse thread::{ shared }\nf slow(n: i32): Task<i32> = { sleep(1).await\n n }\nlet by = if args().length() > 5 { f(n: i32) = n } else { f(n: i32) = sync slow(n) }\nprint(shared(1).read(by))",
+      "a function given to a `Shared`'s `read` can't wait",
+    ),
     // What it holds has to be known, as anything else of that type may take its place.
     (
       "use thread::{ shared }\nlet names = shared([])\nprint(names.get())",

@@ -1,0 +1,33 @@
+---
+source: crates/compile/src/modules.rs
+expression: "format!(\"{own}\\n{called}\")"
+---
+error[type::shared_waits]: a function given to a `Shared`'s `read` can't wait
+ --> src/main.ds:4:29
+  |
+4 | print(shared(1).read(f(v) = sync slow(v)))
+  |       ----------------------^^^^^^^^^^^^-
+  |       |                     |
+  |       |                     this waits, and so would whatever else wants the value
+  |       in what's given to this `read`
+  |
+  = help: `get()` gives the value as it is now, to be used while waiting: `let value = shared.get()`
+
+
+error[type::shared_waits]: a function given to a `Shared`'s `change` can't wait
+  --> src/main.ds:3:7
+   |
+ 3 | print(shared(1).change(f(v) = (go(v), v)))
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ in what this call runs
+   |
+  ::: std::thread:59:26
+   |
+59 |     let (value, given) = by(self.held.__take())
+   |                          ---------------------- this is given the value, and waits
+   |
+  ::: lib/slow.ds:3:25
+   |
+ 3 | pub f go(n: i32): i32 = sync slow(n)
+   |                         ------------ this waits, and so would whatever else wants the value
+   |
+   = help: wait before the change, and use what that gave in the function given to `change`

@@ -176,7 +176,9 @@ It's changed in place, if nobody was given it to keep: adding to a map of a mill
 adding one does. While someone has it, from `get` or `read`, the change copies what it changes. Spell out each field
 of a struct, as above, for that: a second name for the value is a second holder.
 
-- **`by` can't wait**, as every other thread that wants the value would wait too. That's an error when compiling.
+- **`by` can't wait**, with `await` or `sync`, as every other thread that wants the value would wait too. That's an
+  error when compiling, unless the waiting is in a function that's only known when the program runs, such as one picked
+  out of an array.
 - **`by` can't use a `Shared`**, this or another: two threads could each wait for the other for ever. That
   stops the program.
 

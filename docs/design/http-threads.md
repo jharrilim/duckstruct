@@ -199,7 +199,9 @@ let replaced = index.change(f(index) = {
 - `get` gives the value as it is, to keep: nothing copies it until the next change does. `set` replaces it. Rust programs
   use `ArcSwap` for that.
 - **Neither function can wait**, or use any `Shared`: the first would hold a lock while other tasks run, and the second could wait for
-  itself for ever. The compiler refuses the first. The second stops the program with an error, as it can depend on what's called.
+  itself for ever. The compiler refuses the first, `sync` as well as `await`, in the function and in what it calls. (It
+  can't look into a function that's only known when the program runs.) The second stops the program with an error, as it can
+  depend on what's called.
 - Waiting for a change blocks the thread, and so its other tasks: 0.2 ms for the example's. Rust's `RwLock` does the same.
 
 This is state that changes, which the language has only had inside channels until now. A value still never changes under anyone: what `read`
