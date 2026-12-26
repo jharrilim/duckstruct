@@ -22,7 +22,7 @@ use super::Kind;
 const SUMS: u32 = 16;
 
 impl<'ctx> Rc<'_, 'ctx> {
-  /// `ds_dot_<kind>(a, b)`: of two arrays of `elem`s, floats, of the same length.
+  /// `ds_dot_<kind>(a, b, n)`: of the `n` floats, `elem`s, that are at `a` and at `b`.
   pub(crate) fn array_dot(&self, elem: Kind) -> Result<FunctionValue<'ctx>, String> {
     let (name, float_t) = match elem {
       Kind::Number => ("f64", self.context.f64_type()),
@@ -35,17 +35,17 @@ impl<'ctx> Rc<'_, 'ctx> {
       ),
       other => return Err(format!("MIR: a dot product of {}s", other)),
     };
-    let array_t = super::array::array_type(self.context);
+    let ptr_t = self.context.ptr_type(Default::default());
     let i64_t = self.context.i64_type();
     let sums_t = float_t.vec_type(SUMS);
     self.str_fn(
       &format!("ds_dot_{}", name),
       float_t.into(),
-      &[array_t.into(), array_t.into()],
+      &[ptr_t.into(), ptr_t.into(), i64_t.into()],
       |rc, b, f| {
-        let param = |i| f.get_nth_param(i).expect("an array").into_struct_value();
-        let (a, n) = super::array::array_parts(b, param(0))?;
-        let (other, _) = super::array::array_parts(b, param(1))?;
+        let param = |i| f.get_nth_param(i).expect("three parameters");
+        let (a, other) = (param(0).into_pointer_value(), param(1).into_pointer_value());
+        let n = param(2).into_int_value();
         // The elements from `i`, one or 16, of both arrays, multiplied.
         let product = |ty: inkwell::types::BasicTypeEnum<'ctx>, i| -> Result<_, String> {
           let mut both = [a, other].into_iter().map(|data| {

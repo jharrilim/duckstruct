@@ -1,0 +1,5 @@
+backtrace:
+  in rows/__no_row
+  in __fetch_row
+  in dots
+  in the top level

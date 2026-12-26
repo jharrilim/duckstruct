@@ -1631,7 +1631,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
           let recv = self.generate_operand(object);
           let recv_ty = self.tycheck.ty_db.expr(object).ty();
           let mut args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
-          if let (Ty::Array(_), "dot", Ty::Number(t, v)) = (&recv_ty, field.as_str(), &ty) {
+          if let (Ty::Array(_), "dot" | "__dot_at", Ty::Number(t, v)) =
+            (&recv_ty, field.as_str(), &ty)
+          {
             args_v.push(format!("\"{}\"", runtime_num(*t, *v)));
           }
           if let (Ty::Array(a), "to_le_bytes" | "to_be_bytes") = (&recv_ty, field.as_str()) {

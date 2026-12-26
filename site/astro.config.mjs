@@ -133,6 +133,7 @@ export default defineConfig({
 						'docs/reference/mime',
 						'docs/reference/random',
 						'docs/reference/stats',
+						'docs/reference/rows',
 						'docs/reference/plot',
 						'docs/reference/gfx',
 						'docs/reference/regex',

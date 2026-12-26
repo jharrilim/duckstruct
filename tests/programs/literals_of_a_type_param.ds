@@ -1,0 +1,30 @@
+// Numbers written in the program, given for a type parameter that another argument decides: they're
+// that type, also when they come by a parameter's name.
+struct Input { xs: [f32], n: i64, rows: [[f32]] }
+let input = Input::decode("{\"xs\": [1, 2, 3], \"n\": 4, \"rows\": [[0.5]]}")?
+f both<T>(a: T, b: T): [T] = [a, b]
+f second<T>(a: [T], b: [T]): [T] = b
+print(both(input.xs[0], 0.1))
+print(both(3, input.n))
+print(second(input.xs, [0.1, 0.2]))
+f by_name(row) = second(input.xs, row)
+print(by_name([0.1, 0.7]))
+print(by_name([1, 2]))
+f added(rows, row) {
+  let row = second(rows[0], row)
+  rows.push(row)
+}
+print(added(input.rows, [0.1, 0.2]))
+
+// A struct declared to hold a type that its value doesn't say.
+struct Pile<T> { all: [[T]], count: i32 }
+impl Pile {
+  f new() = Pile { all: [], count: 0 }
+  f with(self, xs) = Pile { all: self.all.push(xs), count: self.count + 1 }
+  f total(self, i: i32, by) = self.all[i].dot(by)
+}
+let pile: Pile<f32> = Pile::new()
+let pile = for i in 0..3 |pile| |pile| pile.with(input.xs)
+print("${pile.count} ${pile.total(2, [0.1, 0.7, 0.3])} ${pile.total(1, input.xs)}")
+let unsaid = for i in 0..3 |Pile::new()| |pile| pile.with(input.xs)
+print(unsaid.total(2, for x in input.xs { x * 0.1f32 }))

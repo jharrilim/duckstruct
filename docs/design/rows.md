@@ -1,6 +1,7 @@
 # `Rows`: many vectors, kept together
 
-Status: designed. The measurements are of prototypes: [the vector database](vector-db.md) itself, changed to call a few lines of C.
+Status: step 1 is built, `crates/std/ds/rows.ds`, with [what it measured](#as-built). The measurements up to there are of prototypes:
+[the vector database](vector-db.md) itself, changed to call a few lines of C.
 
 The vector database keeps an array for each vector, `[[f32]]`. Each is wherever it was allocated, among what else its request made, and a
 search through them all takes about twice as long as through vectors made one after another. This started as a way to put them together.
@@ -54,8 +55,8 @@ Asking ahead is most of what a search gains, and being together about a third mo
 (In the same run as the first row, one array took 117 µs and blocks 129: 3 and 2.7 times as quick.) Rust's as it is took 129 µs and 17 s.
 
 With 10,000 vectors of 768 numbers, a search went from 248 µs to 170 in one array and 206 in blocks, and building from 3.8 s to 3.3 and
-3.8. That's one point where blocks were clearly behind, and step 1 has to find out why: a block is 3 MB there, below the 4 MB from which
-[large pages](large-pages.md) are asked for, where the one array has them.
+3.8. That's one point where blocks were clearly behind. It was [large pages](large-pages.md): a block is 3 MB there, below the 4 MB from which
+they're asked for, where the one array has them.
 
 ### What one array costs
 
@@ -79,8 +80,8 @@ A change is alone with the index, so every search waits those 13 ms, and it's 51
    It says nothing about memory, and does the same on both backends: in JavaScript it's just a loop.
 4. **Rows are the length `Rows::new` is told.** A row of another length stops the program, as `dot` does with two lengths.
 5. **`Rows` is written in Duckstruct,** in the module, over `[[T]]`. Two hidden helpers are all the compiler gets, as `__emptied` and others
-   are: `block.__dot_at(at, xs)`, the dot product with a part of an array, checked once ahead of the loop, and `block.__fetch(at, count)`,
-   which asks for it and gives nothing.
+   are. `xs.__dot_at(at, ys, from, count)` is the dot product of a part of one array with a part of another, checked once ahead of the loop.
+   `xs.__fetch(at, count)` asks for a part and gives nothing. Neither knows of rows: a product of two matrices is made of the first one too.
 6. **`dots` adds in `dot`'s order,** so it gives exactly what `dot` does, and the graph built is the same.
 
 ```duckstruct nocheck
@@ -95,6 +96,8 @@ vectors.dot(7, query)            // row 7 with `query`
 vectors.dots([3, 9, 4], query)   // those rows with it, in that order
 ```
 
+It has to be declared a `Rows<f32>`, or a program doesn't say what it holds until the first row.
+
 For files, `rows.numbers(from, to)` gives some rows' numbers in one array, and `rows.push_all(numbers)` takes them: the example writes and
 reads 1,000 at a time already.
 
@@ -108,10 +111,24 @@ reads 1,000 at a time already.
   same size that are between them. 768 numbers are past it.
 - **A `fetch` that programs call,** or a compiler that sees `vectors[place].dot(q)` in a loop and asks ahead itself. The first is easy to get
   wrong with nothing to show for it. The second is worth another look if other programs turn out to hop like this.
-- **Shapes, strides and views:** that's a tensor, [#60](https://github.com/jharrilim/duckstruct/issues/60). `Rows` is the least that a search
-  needs, and could be made of one later, with the same methods.
+- **Shapes, strides and views:** that's a tensor, and [another thing](#next-to-tensors).
 - **Smaller numbers** (`bf16`, `i8`), which would halve or quarter what's waited for. `Rows<bf16>` comes with `T`. `i8` needs a scale for each
   row and gives other scores, so it's a question of its own.
+
+### Next to tensors
+
+[Tensors](https://github.com/jharrilim/duckstruct/issues/60) are asked for too, and `Rows` looks like one of two dimensions. They want
+opposite things of memory:
+
+| | `Rows` | A tensor |
+|---|---|---|
+| What it's for | A collection that grows, and is searched | Numbers of a set shape, calculated with |
+| In memory | In blocks, so adding one never copies the rest | In one piece, so it can be reshaped without a copy, and given to C or a GPU as one pointer |
+| Its rows | Any few, wherever they are, asked for ahead | All of them, in order |
+
+So neither is made of the other, but they share what's under them. A tensor's product can use `__dot_at`. And a block is nothing but its
+rows' numbers, one after another, with no header or padding: rows × width, as a tensor has them, so one could be made of a block without
+a copy.
 
 ## In the example
 
@@ -128,9 +145,8 @@ reads 1,000 at a time already.
 
 Each is a pull request, and leaves an example that runs.
 
-1. **The two helpers and `Rows`,** on both backends, with its reference page and tests: each type of float, rows shorter than 16 and ones that
-   leave some over, rows across a block's end, a snapshot held while more are pushed, and the errors. Then how many rows a block has, for 128,
-   384, 768 and 1,536 numbers: by count (1,024) or by size, and whether to ask for large pages for them.
+1. **Built. The two helpers and `Rows`,** on both backends, with its reference page and tests: each type of float, rows shorter than 16 and ones that
+   leave some over, rows across a block's end, a snapshot held while more are pushed, and the errors.
 2. **The example,** with the same file format and the same results.
 3. **Rust's version, and the tables** in `bench/vector-db/README.md`, all made again, with 20,000 vectors and with 100,000: what this changes
    shows most in the second. They're due already.
@@ -142,3 +158,50 @@ Each is a pull request, and leaves an example that runs.
 - **A small array for each step of a walk,** of the places and of the scores. It's in the prototype's times above, and it's still quicker.
   If it shows, `dots` can be made one loop with what uses it, as [`merge.rs`](effects.md) does.
 - **Other processors.** An ARM one has the same instruction under another name, through LLVM's own `prefetch`. It isn't measured on one.
+
+## As built
+
+**Blocks are by size: 4 MB or more,** the least power of 2 of rows that makes. That's where [large pages](large-pages.md) start, and those were
+what the prototype's blocks lacked: a processor remembers where only so many pages are, and hops go to a new one each time. A search, and an exact
+one, in µs:
+
+| Rows to a block | 40,000 of 128 | | 12,000 of 768 | |
+|---|--:|--:|--:|--:|
+| 2,048 (1 MB, 6 MB) | | | 161 | 1,345 |
+| 4,096 (2 MB, 12 MB) | | | 180 | 1,397 |
+| 8,192 (4 MB, 24 MB) | 82 | 930 | 166 | 1,340 |
+| 16,384 (8 MB) | 79 | 867 | | |
+| 32,768 (16 MB) | 81 | 835 | | |
+| All in one | 92 | 839 | 171 | 1,320 |
+
+(Best of 2 and 3, in turns. With 60,000 of 128 it was 127 µs for 1,024 to a block, 86 for 8,192, and 86 in one.) So there's nothing to gain from
+larger ones, and what a change may have to copy stays below 8 MB, or one row.
+
+**16 rows ahead.** 4 ahead took 100 µs where 16 took 79, and 32 took 82. Of each, up to 512 bytes are asked for: past that the processor has
+seen where it's going.
+
+**The program,** with other things allocated between the vectors, as before. All gave the same scores:
+
+| | Building | A search | An exact one | For a tag |
+|---|--:|--:|--:|--:|
+| 20,000 of 128, as it is | 3,206 ms | 94 µs | 659 µs | 1,418 µs |
+| With the prototype's one array | 2,409 ms | 65 µs | 419 µs | 1,146 µs |
+| With `Rows` | 2,660 ms | 70 µs | 454 µs | 1,034 µs |
+| 8,000 of 768, as it is | 2,889 ms | 247 µs | 973 µs | 1,623 µs |
+| With the prototype's one array | 2,739 ms | 155 µs | 989 µs | 1,636 µs |
+| With `Rows` | 2,680 ms | 167 µs | 1,023 µs | 1,619 µs |
+| 1,000 of 128, as it is | 39.5 ms | 23.7 µs | 14.9 µs | 33.0 µs |
+| With `Rows` | 39.1 ms | 24.5 µs | 15.6 µs | 33.5 µs |
+
+With 1,000, all of it in the cache, there's about 4% to lose. A change while a snapshot is held took 0.04 to 0.27 ms, and each after it 0.1 to 0.2 µs.
+
+**In JavaScript a row is a block of its own.** An array is copied whole there to add to it, so 3,000 rows in blocks of 8,192 took over 10 seconds, and
+take 0.05 so. It has no say in where things are, and nothing to gain.
+
+**What it needed first.** Writing `Rows` as a program would found things that any program could meet, all fixed with it:
+
+- `let rows: Rows<f32> = Rows::new(3)` left out that it's of `f32`s, as the value doesn't say. In JavaScript each step then wasn't rounded to one.
+- A number written in the program wasn't made what another argument says a type parameter is: `both(3, n)`, `n` an `i64`, was an error. And an array of
+  them that came by a parameter's name was left as it was, so JavaScript kept `0.1` where a native program had the `f32`.
+- The native backend took a function that never comes back to give a number, and refused a loop that could start with one.
+- A version of a function in a module that didn't check wasn't noticed, and stopped the compiler as it wrote JavaScript.

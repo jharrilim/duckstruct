@@ -1,0 +1,6 @@
+// `push` of a row that isn't as wide as the others.
+use rows::{ Rows }
+struct Input { xs: [f32] }
+let input = Input::decode("{\"xs\": [1, 2, 3]}")?
+let rows: Rows<f32> = Rows::new(3)
+print(rows.push(input.xs).push(input.xs.slice(1)).length())

@@ -63,6 +63,20 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
   ),
   PrimitiveMethodDescriptor {
     receiver: Array,
+    name: "__dot_at",
+    arity: 4,
+    signature: array::array_dot_at_signature,
+    evaluate: None,
+  },
+  PrimitiveMethodDescriptor {
+    receiver: Array,
+    name: "__fetch",
+    arity: 2,
+    signature: array::array_fetch_signature,
+    evaluate: None,
+  },
+  PrimitiveMethodDescriptor {
+    receiver: Array,
     name: "__emptied",
     arity: 1,
     signature: array::array_emptied_signature,

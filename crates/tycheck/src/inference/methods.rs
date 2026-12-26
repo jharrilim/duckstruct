@@ -378,6 +378,19 @@ impl TyCheck {
           .collect();
         let args = &args;
         let fit = self.check_positional_args(method, &params, args, ast, module_map);
+        // The product of two arrays, one of which doesn't say what it holds, is what the other
+        // holds.
+        let other = match method {
+          "dot" => args.first(),
+          "__dot_at" => args.get(1),
+          _ => None,
+        };
+        let ret = match (&ret, other.map(|o| self.ty_db.expr(o).ty())) {
+          (Ty::Generic, Some(Ty::Array(of))) if of.element().num_ty().is_some() => {
+            of.element().deconst()
+          }
+          _ => ret,
+        };
         // Computed now when the receiver and arguments are known.
         let object_ty = self.ty_db.expr(&object).ty();
         let arg_tys: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();

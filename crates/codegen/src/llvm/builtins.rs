@@ -10,6 +10,8 @@ pub(crate) const ARRAY_METHODS: &[&str] = &[
   "push",
   "set",
   "dot",
+  "__dot_at",
+  "__fetch",
   "to_bytes",
   "to_le_bytes",
   "to_be_bytes",

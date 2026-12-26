@@ -165,6 +165,18 @@ fn any_flexible(ty: &Ty, path: &mut String, found: &mut impl FnMut(&str, NumTy, 
   }
 }
 
+/// Whether a value of type `ty` has a number in it that was written in the program without a
+/// type, which can still be made another.
+pub(super) fn holds_flexible(ty: &Ty) -> bool {
+  match ty {
+    Ty::Number(t, _) => t.is_flexible(),
+    Ty::Array(ArrayTy::Elements(of)) => of.iter().any(holds_flexible),
+    Ty::Tuple(of) => of.iter().any(holds_flexible),
+    Ty::Object(Some(fields)) => fields.values().any(holds_flexible),
+    _ => false,
+  }
+}
+
 /// Whether a value of type `own` has a flexible number where `required` has a number type it
 /// wouldn't settle on by itself (`1`, or `(1, "a")`, where there's an `i64`). Not where that's
 /// any `number`, which may be all that's known of what's an `i32`.
@@ -214,16 +226,11 @@ impl TyCheck {
     }
     // A literal settled on its own doesn't fit what the body does with it (`s.has(1)`, `s` a
     // `Set<i64>`): a version for this literal, which is the type it meets there.
-    let is_literal = |t: &Ty| {
-      let mut flexible = false;
-      any_flexible(t, &mut String::new(), &mut |_, _, _| flexible = true);
-      flexible
-    };
-    if own.iter().any(is_literal) {
+    if own.iter().any(holds_flexible) {
       let tys = own
         .into_iter()
         .zip(tys)
-        .map(|(own, ty)| if is_literal(&own) { own } else { ty })
+        .map(|(own, ty)| if holds_flexible(&own) { own } else { ty })
         .collect();
       self.number_version_of(scope, call, def, tys, &held, module_map);
     }
@@ -293,6 +300,7 @@ impl TyCheck {
       .collect();
     // What goes wrong in it was reported for the call, which knows more.
     let reported = self.diagnostics.bundle.items.len();
+    let errors = self.diagnostics.errors_found;
     let shadows = self.local_shadows;
     // It doesn't count towards the budget: which calls are worked out is the same with or
     // without it.
@@ -305,9 +313,8 @@ impl TyCheck {
     if let Some(declared) = self.declared_ret_types.get(&def).cloned() {
       body = self.convert_to(body, &declared, TextRange::default());
     }
-    let failed = self.diagnostics.bundle.items[reported..]
-      .iter()
-      .any(|d| d.is_error());
+    // (Those in a module's code that aren't recorded, too.)
+    let failed = self.diagnostics.errors_found > errors;
     self.diagnostics.bundle.items.truncate(reported);
     self.local_shadows = shadows;
     let callers = self.version_callers.remove(&key).unwrap_or_default();
@@ -528,6 +535,28 @@ impl TyCheck {
           None => part,
         }
       });
+    }
+    // An array literal that's here by a name (a parameter it was given for): its elements.
+    if let Ty::Array(ArrayTy::Elements(tys)) = &own {
+      if !has_literal_to_convert(&own, required) || !self.is_readable_twice(&expr) {
+        return expr;
+      }
+      let parts: Vec<TypedDatabaseIdx> = tys
+        .iter()
+        .enumerate()
+        .map(|(index, ty)| {
+          self.ty_db.alloc(TypedExpr::ArrayElement {
+            array: expr,
+            index,
+            ty: ty.clone(),
+          })
+        })
+        .collect();
+      let written = self.ty_db.alloc(TypedExpr::Array {
+        vals: Some(parts),
+        ty: own.clone(),
+      });
+      return self.convert_to(written, required, span);
     }
     // An array's literal, settled with those beside it, can still be what's asked for.
     if let Some(literal) = self.settled_literals.get(&expr).copied() {

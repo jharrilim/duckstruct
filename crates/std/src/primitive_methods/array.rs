@@ -108,6 +108,32 @@ pub(super) fn array_dot_signature(recv: &Ty) -> Option<Ty> {
   })
 }
 
+/// `xs.__dot_at(at, ys, from, count)`: the dot product of the `count` elements of `xs` from `at`
+/// with those of `ys` from `from`, added in the order `dot` adds in. What the `rows` module's
+/// products are made of (docs/design/rows.md).
+pub(super) fn array_dot_at_signature(recv: &Ty) -> Option<Ty> {
+  let Some(Ty::Function { mut params, ret }) = array_dot_signature(recv) else {
+    return None;
+  };
+  let index = || Ty::Number(NumTy::I32, None);
+  params.insert(0, index());
+  params.extend([index(), index()]);
+  Some(Ty::Function { params, ret })
+}
+
+/// `xs.__fetch(at, count)`: asks the processor to bring those elements closer, as they're about
+/// to be read. It changes nothing but how long that takes, so there needn't be any, and it's
+/// always `true`.
+pub(super) fn array_fetch_signature(recv: &Ty) -> Option<Ty> {
+  if !matches!(recv, Ty::Array(_)) {
+    return None;
+  }
+  Some(Ty::Function {
+    params: vec![Ty::Number(NumTy::I32, None); 2],
+    ret: Some(Box::new(Ty::Boolean(None))),
+  })
+}
+
 /// How many running sums `dot` has. Part of what it promises, as it decides how the result is
 /// rounded: the LLVM backend's `ds_dot` and JavaScript's `dot` have as many.
 const DOT_SUMS: usize = 16;

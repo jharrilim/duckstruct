@@ -999,6 +999,9 @@ impl TyCheck {
               );
             } else {
               let is_new = u32::from(value.into_raw()) >= before;
+              if is_new {
+                self.settle_struct(&value, &declared);
+              }
               value = self.declare_held(value, &declared, is_new);
             }
           }
@@ -3100,7 +3103,16 @@ impl TyCheck {
         }
         // A generic function's type parameters must each stand for one type.
         let formals: Vec<TypedDatabaseIdx> = params.values().skip(receivers).copied().collect();
-        let written_args: Vec<TypedDatabaseIdx> = args.iter().skip(receivers).copied().collect();
+        let mut written_args: Vec<TypedDatabaseIdx> =
+          args.iter().skip(receivers).copied().collect();
+        self.literals_as_type_params(&formals, &mut written_args, ast);
+        let args: Vec<TypedDatabaseIdx> = args
+          .iter()
+          .take(receivers)
+          .copied()
+          .chain(written_args.iter().copied())
+          .collect();
+        let args = args.as_slice();
         if !self.type_params_agree(&formals, &written_args, ast) {
           return self.ty_db.alloc(TypedExpr::Error);
         }
@@ -3124,7 +3136,7 @@ impl TyCheck {
           let is_task = matches!(ty, Ty::Task(_));
           let again = matches!(ty, Ty::Generic) && self.is_given_the_same(lhs, args);
           let call = self.ty_db.alloc(TypedExpr::FunctionCall {
-            args: args.clone(),
+            args: args.to_vec(),
             def: *lhs,
             ret: ret_idx,
             ty,
@@ -3235,7 +3247,7 @@ impl TyCheck {
           _ => self.ty_db.contains_await(&body),
         };
         let expr = TypedExpr::FunctionCall {
-          args: args.clone(),
+          args: args.to_vec(),
           ty: if is_async {
             Ty::Task(Box::new(body_ty))
           } else {

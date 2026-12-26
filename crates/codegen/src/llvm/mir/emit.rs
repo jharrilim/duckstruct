@@ -1770,11 +1770,61 @@ impl<'ctx> Emitter<'_, 'ctx> {
           .array_elem(of)
           .ok_or("MIR: a dot product of arrays of nothing")?;
         let dot = self.rc().array_dot(elem)?;
-        let args = [value(a).into(), value(b).into()];
+        let parts = |xs| array::array_parts(builder, value(xs).into_struct_value());
+        let ((a, n), (b, _)) = (parts(a)?, parts(b)?);
+        let args = [a.into(), b.into(), n.into()];
         match e(builder.build_call(dot, &args, "dot"))?.try_as_basic_value() {
           ValueKind::Basic(v) => Some(v),
           _ => return Err("MIR: dot returned no value".to_string()),
         }
+      }
+      Op::ArrayDotAt {
+        a,
+        at,
+        b,
+        from,
+        count,
+      } => {
+        let elem = match func.kind(*a) {
+          Kind::Array(of) => self.generator.array_elem(of),
+          _ => None,
+        };
+        let elem = elem.ok_or("MIR: a dot product of something other than numbers")?;
+        let dot = self.rc().array_dot(elem)?;
+        let ty = self.generator.kind_type(elem, context);
+        let place = |xs, i| {
+          let (data, _) = array::array_parts(builder, value(xs).into_struct_value())?;
+          unsafe { e(builder.build_gep(ty, data, &[value(i).into_int_value()], "part")) }
+        };
+        let args = [
+          place(a, at)?.into(),
+          place(b, from)?.into(),
+          value(count).into(),
+        ];
+        match e(builder.build_call(dot, &args, "dot"))?.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: dot returned no value".to_string()),
+        }
+      }
+      Op::ArrayFetch(xs, at, count) => {
+        let elem = match func.kind(*xs) {
+          Kind::Array(of) => self.generator.array_elem(of),
+          _ => None,
+        };
+        // (`[]` has nothing to ask for.)
+        if let Some(elem) = elem {
+          let ty = self.generator.kind_type(elem, context);
+          let (data, _) = array::array_parts(builder, value(xs).into_struct_value())?;
+          let size = ty.size_of().ok_or("MIR: elements of no size")?;
+          let bytes = e(builder.build_int_mul(value(count).into_int_value(), size, "bytes"))?;
+          // (Not `inbounds`: it may be a place there's nothing at.)
+          let from =
+            unsafe { e(builder.build_gep(ty, data, &[value(at).into_int_value()], "from"))? };
+          let fetch = self.rc().fetch()?;
+          e(builder.build_call(fetch, &[from.into(), bytes.into()], ""))?;
+        }
+        // (It always is.)
+        Some(context.bool_type().const_int(1, false).into())
       }
       Op::ArrayRest(arr, from, trailing) => {
         let rest = self.rc().array_rest(func.kind(*arr))?;

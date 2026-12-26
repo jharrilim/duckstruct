@@ -67,6 +67,12 @@ pub fn call(
       format!("Duckstruct.Lib.Values.dot({}, {})", recv, args.join(", ")),
       Some(super::VALUES_RUNTIME_ID),
     ),
+    (Array, "__dot_at") => (
+      format!("Duckstruct.Lib.Values.dotAt({}, {})", recv, args.join(", ")),
+      Some(super::VALUES_RUNTIME_ID),
+    ),
+    // (JavaScript has no way to ask for memory.)
+    (Array, "__fetch") => ("true".to_string(), None),
     (Array, "__emptied") => (format!("({}, {})", args.join(", "), recv), None),
     // Duckstruct's `push` returns a new array, unlike JavaScript's.
     (Array, "push") => (

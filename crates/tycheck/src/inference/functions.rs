@@ -870,6 +870,39 @@ impl TyCheck {
     }
   }
 
+  /// At a call of a generic function: the numbers written in the program among `args` are made
+  /// what the others say their type parameter is (`same(3, n)`, of `f same<T>(a: T, b: T)` and
+  /// `n` an `i64`), as they are for a parameter of a written type.
+  pub(super) fn literals_as_type_params(
+    &mut self,
+    formals: &[TypedDatabaseIdx],
+    args: &mut [TypedDatabaseIdx],
+    ast: &ast::expr::FunctionCall,
+  ) {
+    let mut said = FxIndexMap::default();
+    let mut literals = Vec::new();
+    for (i, (formal, arg)) in formals.iter().zip(args.iter()).enumerate() {
+      let Some(written) = self.generic_param_types.get(formal).cloned() else {
+        continue;
+      };
+      let ty = self.given_type(arg);
+      if super::numbers::holds_flexible(&ty) {
+        literals.push((i, written));
+      } else {
+        Self::bind_params(&written, &ty, &mut said);
+      }
+    }
+    if said.is_empty() {
+      return;
+    }
+    let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
+    for (i, written) in literals {
+      let required = Self::substitute(&written, &said);
+      let span = spans.get(i).copied().unwrap_or_else(|| ast.span());
+      args[i] = self.convert_element(args[i], &required, span);
+    }
+  }
+
   /// At a call of a generic function: each type parameter must stand for one type across
   /// the arguments (`f same<T>(a: T, b: T)` takes two of a kind). Reports the first
   /// argument that disagrees; returns whether all agree.

@@ -1,0 +1,4 @@
+backtrace:
+  in rows/__not_a_row
+  in push
+  in the top level

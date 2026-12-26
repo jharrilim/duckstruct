@@ -122,18 +122,23 @@ Duckstruct.Lib.Values =
         console.error("`dot` takes arrays of the same length, not of " + n + " and " + b.length);
         process.exit(1);
       }
+      return dotAt(a, 0, b, 0, n, t);
+    }
+
+    // `a.__dot_at(at, b, from, n)`: of the `n` numbers of `a` from `at` and those of `b` from `from`.
+    function dotAt(a, at, b, from, n, t) {
       var round =
         t === "f32" ? Math.fround : t === "f16" ? f16round : t === "bf16" ? bf16round : Number;
       var sums = new Array(16).fill(0);
       var i = 0;
       for (; i + 16 <= n; i += 16) {
-        for (var j = 0; j < 16; j++) sums[j] = round(sums[j] + round(a[i + j] * b[i + j]));
+        for (var j = 0; j < 16; j++) sums[j] = round(sums[j] + round(a[at + i + j] * b[from + i + j]));
       }
       for (var half = 8; half > 0; half >>= 1) {
         for (var k = 0; k < half; k++) sums[k] = round(sums[k] + sums[k + half]);
       }
       var sum = sums[0];
-      for (; i < n; i++) sum = round(sum + round(a[i] * b[i]));
+      for (; i < n; i++) sum = round(sum + round(a[at + i] * b[from + i]));
       return sum;
     }
 
@@ -584,6 +589,7 @@ Duckstruct.Lib.Values =
       shr: shr,
       cast: cast,
       dot: dot,
+      dotAt: dotAt,
       f16round: f16round,
       bf16round: bf16round,
       f16bits: f16bits,
