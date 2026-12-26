@@ -760,6 +760,7 @@ impl TyCheck {
         // Not a field, but a trait method on this struct (`p.area()`): call dispatch
         // resolves it.
         None if self.struct_has_trait_method(&name, field) => Ty::Generic,
+        None if self.is_being_made(&name, field, None) => Ty::Generic,
         None => {
           let declared = self.struct_fields_of(&name, module_map).unwrap_or_default();
           let mut methods: Vec<String> = self
@@ -1217,13 +1218,15 @@ impl TyCheck {
       // call checks is in scope).
       Ty::Union(members) => members.iter().all(|m| match m {
         Ty::Instance(variant, args, _) => {
-          self.instance_field(variant, args, field, None).is_some() || {
-            self.note_type(variant);
-            self
-              .trait_impl_methods
-              .keys()
-              .any(|(_, for_type, method)| for_type == variant && method == field)
-          }
+          self.instance_field(variant, args, field, None).is_some()
+            || self.is_being_made(variant, field, None)
+            || {
+              self.note_type(variant);
+              self
+                .trait_impl_methods
+                .keys()
+                .any(|(_, for_type, method)| for_type == variant && method == field)
+            }
         }
         _ => false,
       }),

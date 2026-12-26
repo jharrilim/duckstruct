@@ -90,6 +90,14 @@ impl TyCheck {
       if let Some(refusal) = self.trait_lookup_refusal(&lookup, &object_ty, method) {
         return MethodTarget::Refused(refusal);
       }
+      // What it gives is known when what calls it is checked for a call.
+      let made = |ty: &Ty| match ty {
+        Ty::Instance(name, ..) => self.is_being_made(name, method, Some(arg_count)),
+        _ => false,
+      };
+      if object_ty.members().iter().all(made) {
+        return MethodTarget::Dynamic;
+      }
     }
     // A union (an enum's variants) whose every member implements the method: which impl
     // runs is decided when the program runs.

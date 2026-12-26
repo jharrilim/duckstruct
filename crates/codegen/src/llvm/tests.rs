@@ -306,6 +306,7 @@ fn run_program_reporting(source: &str, memory_report: bool, cpu: &str) -> (Strin
     [
       (n.maps, "map.c", super::maps::RUNTIME_C),
       (n.sort, "sort.c", super::sort::RUNTIME_C),
+      (n.tensor, "tensor.c", super::tensor::RUNTIME_C),
       (n.backtrace, "backtrace.c", super::backtrace::RUNTIME_C),
       (n.ffi, "ffi.c", super::ffi::RUNTIME_C),
       (n.cpu, "cpu.c", cpu),
@@ -1578,10 +1579,10 @@ f wrong(n: number): i32 = for i in 0..(n as i32) |0i32| |wrong| {
   let sum = by_hand(i)
   if of32(i, 1).dot(of32(i, 5)) as f64 == sum && of64(i, 1).dot(of64(i, 5)) == sum { wrong } else { wrong + 1 }
 }
-f sixth(n: number): [f32] = for i in 0..(n as i32) { (i as f32) / 6 }
+f sevenths(n: i32): [f32] = for i in 0..n { (i as f32) / 7 }
 f show(n: number, m: number) {
   print(wrong(n))
-  print(sixth(m).dot(sixth(m)))
+  print(for i in 290..(m as i32) { sevenths(i).dot(sevenths(i)) })
 }
 show(700, 300)
 "#;
@@ -1594,12 +1595,15 @@ show(700, 300)
   for processor in (1..=3).filter(|p| has[p - 1]) {
     let cpu = format!("int ds_ask_wide(void) {{ return {processor}; }}");
     let (out, _) = run_program_reporting(source, false, &cpu);
-    let (wrong, sixths) = out.trim_end().split_once('\n').expect("two lines");
+    let (wrong, sevenths) = out.trim_end().split_once('\n').expect("two lines");
     assert_eq!(wrong, "0", "on processor {processor}");
-    // (299 * 300 * 599 / 6 / 36)
-    let sixths: f64 = sixths.parse().expect("a number");
-    assert!((sixths / 248751.38888888888 - 1.0).abs() < 1e-6, "{sixths}");
-    sums.push(sixths);
+    let of = |n: f64| (n - 1.0) * n * (2.0 * n - 1.0) / 6.0 / 49.0;
+    let given = sevenths.trim_matches(['[', ']']).split(", ");
+    for (n, sum) in (290..300).zip(given) {
+      let sum: f64 = sum.parse().expect("a number");
+      assert!((sum / of(n as f64) - 1.0).abs() < 1e-6, "{n}: {sum}");
+    }
+    sums.push(sevenths.to_string());
   }
   // They do go different ways: each rounds in its own.
   if sums.len() > 1 {

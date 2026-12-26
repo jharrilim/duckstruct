@@ -890,6 +890,59 @@ impl TyCheck {
     }
   }
 
+  /// `value`, declared in a generic function's body to be `written`, which is `declared` as far as it's
+  /// known: a number in it that's written in the program, where that's a type parameter which nothing
+  /// gives yet, is any `T`. Taken for an `i32`, so would be all that's worked out from it.
+  pub(super) fn numbers_of_params(
+    &mut self,
+    value: TypedDatabaseIdx,
+    written: &Ty,
+    declared: &Ty,
+  ) -> TypedDatabaseIdx {
+    if let (
+      TypedExpr::Array {
+        vals: Some(vals), ..
+      },
+      Ty::Array(of),
+      Ty::Array(known),
+    ) = (self.ty_db.expr(&value), written, declared)
+    {
+      let (vals, of, known) = (vals.clone(), of.element(), known.element());
+      let made: Vec<TypedDatabaseIdx> = vals
+        .iter()
+        .map(|v| self.numbers_of_params(*v, &of, &known))
+        .collect();
+      if made == vals {
+        return value;
+      }
+      let tys = made.iter().map(|v| self.ty_db.expr(v).ty()).collect();
+      return self.ty_db.alloc(TypedExpr::Array {
+        vals: Some(made),
+        ty: Ty::array_elements(tys),
+      });
+    }
+    match (self.ty_db.expr(&value).ty(), written, declared) {
+      (Ty::Number(t, _), Ty::Param(_), Ty::Generic) if t.is_flexible() => {
+        let any = self.ty_db.alloc(TypedExpr::Cast {
+          expr: value,
+          ty: Ty::Generic,
+        });
+        self.lets_of_params.insert(any, written.clone());
+        any
+      }
+      (Ty::Tuple(_), Ty::Tuple(of), Ty::Tuple(known)) => {
+        self.with_parts(value, |checker, name, part| {
+          let at = name.parse::<usize>().ok();
+          match at.and_then(|i| Some((of.get(i)?, known.get(i)?))) {
+            Some((of, known)) => checker.numbers_of_params(part, of, known),
+            None => part,
+          }
+        })
+      }
+      _ => value,
+    }
+  }
+
   /// The tuple or object `expr` with each of its parts what `part` gives for it (called with
   /// the part's name): written out again if one is another, from a variable's parts when
   /// that's what it is. As it is if it's neither, or something that can't be read twice.

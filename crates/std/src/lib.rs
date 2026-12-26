@@ -363,6 +363,7 @@ register_stdlib! {
     random => random::DESCRIPTOR;
     regex => regex::DESCRIPTOR;
     task => task::DESCRIPTOR;
+    tensor => tensor::DESCRIPTOR;
     term => term::DESCRIPTOR;
     thread => thread::DESCRIPTOR;
     time => time::DESCRIPTOR;

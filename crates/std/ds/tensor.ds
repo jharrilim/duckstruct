@@ -1,0 +1,357 @@
+// Numbers with a shape, and what's worked out with them (docs/design/tensors.md).
+
+// `count` numbers of `all` from `from` on, one row after another. A part of a tensor along its first
+// dimension, or one with another shape, has the same `all`.
+pub opaque struct Tensor<T> { all: [T], from: i32, count: i32, shape: [i32] }
+
+impl Tensor {
+  // `numbers`, one row after another, in `shape`.
+  f new(numbers, shape: [i32]) {
+    let count = __count("Tensor::new", shape)
+    if count != numbers.length() {
+      __stop(
+        "Tensor::new needs "
+          + count
+          + " numbers for "
+          + __shown(shape)
+          + ", not "
+          + numbers.length(),
+      )
+    }
+    Tensor { all: numbers, from: 0, count, shape }
+  }
+
+  // `x` everywhere.
+  f filled(shape: [i32], x) {
+    let count = __count("Tensor::filled", shape)
+    Tensor { all: for i in 0..count { x }, from: 0, count, shape }
+  }
+
+  // Each number what `work` gives for its place, such as `[2, 0]`.
+  f from(shape: [i32], work) {
+    let count = __count("Tensor::from", shape)
+    let steps = __steps(shape)
+    let place = f(i: i32): [i32] = for d in 0..shape.length() { i / steps[d] % shape[d] }
+    Tensor { all: for i in 0..count { work(place(i)) }, from: 0, count, shape }
+  }
+
+  f shape(self): [i32] = self.shape
+
+  // How many numbers it has.
+  f length(self): i32 = self.count
+
+  // Its numbers, one row after another.
+  f numbers(self) = if self.count == self.all.length() {
+    self.all
+  } else {
+    self.all.slice(self.from, self.from + self.count)
+  }
+
+  // The number at `place`, which has an index for each dimension.
+  f get(self, place: [i32]) {
+    let (all, from, shape) = (self.all, self.from, self.shape)
+    if place.length() != shape.length() { __no_place(place, shape) }
+    let at = for d in 0..shape.length() |0| |at| {
+      let i = place[d]
+      if i < 0 || i >= shape[d] { __no_place(place, shape) }
+      at * shape[d] + i
+    }
+    all[from + at]
+  }
+
+  // Part `i` along the first dimension, without that dimension.
+  f at(self, i: i32) {
+    let shape = self.shape
+    if shape.length() == 0 || i < 0 || i >= shape[0] {
+      __stop("Tensor.at has no part " + i + " of " + __shown(shape))
+    }
+    let count = self.count / shape[0]
+    Tensor { all: self.all, from: self.from + i * count, count, shape: shape.slice(1, shape.length()) }
+  }
+
+  // Parts `start` up to `end` along the first dimension.
+  f slice(self, start: i32, end: i32) {
+    let shape = self.shape
+    if shape.length() == 0 || start < 0 || end < start || end > shape[0] {
+      __stop("Tensor.slice has no parts " + start + " to " + end + " of " + __shown(shape))
+    }
+    let each = if shape[0] == 0 { 0 } else { self.count / shape[0] }
+    Tensor {
+      all: self.all,
+      from: self.from + start * each,
+      count: (end - start) * each,
+      shape: shape.set(0, end - start),
+    }
+  }
+
+  // The same numbers in the same order, in another shape.
+  f reshape(self, shape: [i32]) {
+    if __count("Tensor.reshape", shape) != self.count {
+      __stop(
+        "Tensor.reshape can't make "
+          + __shown(shape)
+          + " of "
+          + __shown(self.shape)
+          + ": that's "
+          + self.count
+          + " numbers",
+      )
+    }
+    Tensor { all: self.all, from: self.from, count: self.count, shape }
+  }
+
+  // With its last two dimensions swapped: each matrix's rows are its columns.
+  f transpose(self) {
+    let dims = self.shape.length()
+    if dims < 2 { __stop("Tensor.transpose needs two dimensions or more, not " + __shown(self.shape)) }
+    self.swap(dims - 2, dims - 1)
+  }
+
+  // With dimensions `a` and `b` swapped.
+  f swap(self, a: i32, b: i32) {
+    let shape = self.shape
+    let dims = shape.length()
+    if a < 0 || b < 0 || a >= dims || b >= dims {
+      __stop("Tensor.swap has no dimensions " + a + " and " + b + " of " + __shown(shape))
+    }
+    let steps = __steps(shape)
+    let sizes = shape.set(a, shape[b]).set(b, shape[a])
+    let steps = steps.set(a, steps[b]).set(b, steps[a])
+    let count = self.count
+    Tensor { all: self.all.__laid(self.from, count, sizes, steps), from: 0, count, shape: sizes }
+  }
+
+  // With dimensions that are 1, or missing before the first, repeated to make `shape`.
+  f repeat(self, shape: [i32]) {
+    let count = __count("Tensor.repeat", shape)
+    let own = self.shape
+    if !__repeats(own, shape) {
+      __stop("Tensor.repeat can't make " + __shown(shape) + " of " + __shown(own))
+    }
+    let more = shape.length() - own.length()
+    let steps = __steps(own)
+    let steps: [i32] = for d in 0..shape.length() {
+      if d < more || own[d - more] == 1 { 0 } else { steps[d - more] }
+    }
+    Tensor { all: self.all.__laid(self.from, count, shape, steps), from: 0, count, shape }
+  }
+
+  // Each number with the one of `other` in its place, or with `other` where that's a number.
+  f add(self, other) = self.__with("add", other, f(x, y) = x + y)
+  f sub(self, other) = self.__with("sub", other, f(x, y) = x - y)
+  f mul(self, other) = self.__with("mul", other, f(x, y) = x * y)
+  f div(self, other) = self.__with("div", other, f(x, y) = x / y)
+
+  f __with(self, name: string, other, work) = if other is Tensor {
+    if self.shape == other.shape {
+      self.__each(other, work)
+    } else if __repeats(other.shape, self.shape) {
+      self.__each(other.repeat(self.shape), work)
+    } else {
+      if !__repeats(self.shape, other.shape) { __no_fit(name, self.shape, other.shape) }
+      self.repeat(other.shape).__each(other, work)
+    }
+  } else {
+    let (all, from, count) = (self.all, self.from, self.count)
+    let y = __as_in(all, other)
+    Tensor { all: for i in 0..count { work(all[from + i], y) }, from: 0, count, shape: self.shape }
+  }
+
+  // `other` is of the same shape.
+  f __each(self, other, work) {
+    let (xs, ys) = (self.all, other.all)
+    let (from, start, count) = (self.from, other.from, self.count)
+    Tensor {
+      all: for i in 0..count { work(xs[from + i], ys[start + i]) },
+      from: 0,
+      count,
+      shape: self.shape,
+    }
+  }
+
+  // What `work` gives for each number.
+  f map(self, work) {
+    let (all, from, count) = (self.all, self.from, self.count)
+    Tensor { all: for i in 0..count { work(all[from + i]) }, from: 0, count, shape: self.shape }
+  }
+
+  // The product of matrices, the last two dimensions of each. Those before are stacks of them, the same
+  // in both, or none in `other`.
+  f matmul(self, other: Tensor) {
+    let (a, b) = (self.shape, other.shape)
+    let (m, n) = (a.length(), b.length())
+    if m < 2 || n < 2 {
+      __stop(
+        "Tensor.matmul needs two dimensions or more, not " + __shown(a) + " by " + __shown(b),
+      )
+    }
+    let (mid, cols) = (a[m - 1], b[n - 1])
+    if mid != b[n - 2] {
+      __stop(
+        "Tensor.matmul can't multiply "
+          + __shown(a)
+          + " by "
+          + __shown(b)
+          + ": "
+          + mid
+          + " isn't "
+          + b[n - 2],
+      )
+    }
+    if n > 2 && a.slice(0, m - 2) != b.slice(0, n - 2) {
+      __stop(
+        "Tensor.matmul can't multiply "
+          + __shown(a)
+          + " by "
+          + __shown(b)
+          + ": the stacks differ",
+      )
+    }
+    let shape = a.set(m - 1, cols)
+    let count = __count("Tensor.matmul", shape)
+    let all_rows = __product(a, 0, m - 1)
+    // One matrix for all of a stack: that's as one of all their rows.
+    let (stacks, rows) = if n == 2 { (1, all_rows) } else { (__product(a, 0, m - 2), a[m - 2]) }
+    let step = mid * cols
+    let (xs, ys, from, start) = (self.all, other.all, self.from, other.from)
+    let all = if cols == 1 {
+      for i in 0..count { xs.__dot_at(from + i * mid, ys, start + i / rows * step, mid) }
+    } else {
+      xs.__matmul(from, ys, start, stacks, step, rows, mid, cols)
+    }
+    Tensor { all, from: 0, count, shape }
+  }
+
+  // All its numbers, added up.
+  f sum(self) = __sum(self.all, self.from, self.count)
+
+  // The largest of its numbers.
+  f max(self) {
+    if self.count == 0 { __stop("Tensor.max needs a number, and there are none") }
+    __max(self.all, self.from, 1, self.count)
+  }
+
+  // The sums along dimension `d`, which is then 1.
+  f sum_along(self, d: i32) {
+    let (outer, along, inner) = self.__around("sum_along", d)
+    let (all, from) = (self.all, self.from)
+    let sums = if inner == 1 {
+      for i in 0..outer { __sum(all, from + i * along, along) }
+    } else {
+      __sums(all, from, outer, along, inner)
+    }
+    Tensor { all: sums, from: 0, count: outer * inner, shape: self.shape.set(d, 1) }
+  }
+
+  // The largest along dimension `d`, which is then 1.
+  f max_along(self, d: i32) {
+    let (outer, along, inner) = self.__around("max_along", d)
+    if along == 0 { __stop("Tensor.max_along needs a number, and there are none") }
+    let (all, from, count) = (self.all, self.from, outer * inner)
+    Tensor {
+      all: for i in 0..count {
+        __max(all, from + i / inner * along * inner + i % inner, inner, along)
+      },
+      from: 0,
+      count,
+      shape: self.shape.set(d, 1),
+    }
+  }
+
+  // Which is the largest along dimension `d`, the first if there are several. That's then 1.
+  f argmax(self, d: i32): Tensor<i32> {
+    let (outer, along, inner) = self.__around("argmax", d)
+    if along == 0 { __stop("Tensor.argmax needs a number, and there are none") }
+    let (all, from, count) = (self.all, self.from, outer * inner)
+    let largest: [i32] = for i in 0..count {
+      let first = from + i / inner * along * inner + i % inner
+      for k in 1..along |0| |at| if all[first + k * inner] > all[first + at * inner] { k } else { at }
+    }
+    Tensor { all: largest, from: 0, count, shape: self.shape.set(d, 1) }
+  }
+
+  // How many numbers there are for each place in the dimensions before `d`, in it, and after it.
+  f __around(self, name: string, d: i32): (i32, i32, i32) {
+    let shape = self.shape
+    if d < 0 || d >= shape.length() {
+      __stop("Tensor." + name + " has no dimension " + d + " of " + __shown(shape))
+    }
+    (__product(shape, 0, d), shape[d], __product(shape, d + 1, shape.length()))
+  }
+}
+
+// How many numbers a tensor of `shape` has.
+f __count(name: string, shape: [i32]): i32 {
+  let count = for n in shape |1i64| |count| {
+    if n < 0 { __stop(name + " can't make " + __shown(shape)) }
+    let count = count * n as i64
+    if count > 2147483647 { __stop(name + " can't make " + __shown(shape) + ": that's too many numbers") }
+    count
+  }
+  count as i32
+}
+
+f __product(shape: [i32], start: i32, end: i32): i32 = for d in start..end |1| |all| all * shape[d]
+
+// How far apart the numbers of a tensor of `shape` are along each dimension.
+f __steps(shape: [i32]): [i32] = for d in 0..shape.length() { __product(shape, d + 1, shape.length()) }
+
+// Whether a tensor of `shape` makes one of `whole` by repeating what's 1 or missing.
+f __repeats(shape: [i32], whole: [i32]): boolean = {
+  let more = whole.length() - shape.length()
+  more >= 0 && (0..shape.length()).all(f(d) = shape[d] == 1 || shape[d] == whole[d + more])
+}
+
+// `along` numbers added up. (By `dot`, of floats, which adds many at a time.)
+f __sum<T>(all: [T], from: i32, along: i32): T = {
+  let zero: T = 0
+  if (zero is f32 || zero is f64) && along >= 32 {
+    let ones = __ones(all, if along < 1024 { along } else { 1024 })
+    for i in 0..(along - 1) / 1024 + 1 |zero| |sum| {
+      let start = i * 1024
+      let left = along - start
+      sum + all.__dot_at(from + start, ones, 0, if left < 1024 { left } else { 1024 })
+    }
+  } else {
+    for i in 0..along |zero| |sum| sum + all[from + i]
+  }
+}
+
+// For each of `outer`, `along` rows of `inner` numbers added up.
+f __sums<T>(all: [T], from: i32, outer: i32, along: i32, inner: i32): [T] = {
+  let zero: T = 0
+  if zero is f32 || zero is f64 {
+    let ones = __ones(all, along)
+    (0..outer).flat_map(f(o) =
+      ones.__matmul(0, all, from + o * along * inner, 1, 0, 1, along, inner))
+  } else {
+    for i in 0..outer * inner {
+      let first = from + i / inner * along * inner + i % inner
+      for k in 0..along |zero| |sum| sum + all[first + k * inner]
+    }
+  }
+}
+
+// `x`, one of what `all` holds: a number written in the program is what it's put with.
+f __as_in<T>(all: [T], x: T): T = x
+
+// `count` 1s of what's in `like`.
+f __ones<T>(like: [T], count: i32): [T] = {
+  let one: T = 1
+  for i in 0..count { one }
+}
+
+// The largest of `count` numbers, `step` apart.
+f __max(all, from: i32, step: i32, count: i32) = for k in 1..count |all[from]| |most| {
+  let x = all[from + k * step]
+  if x > most { x } else { most }
+}
+
+f __shown(shape: [i32]): string = "[" + (for n in shape { "${n}" }).join(", ") + "]"
+
+// (Apart from what they're for, which is small then.)
+f __no_place(place: [i32], shape: [i32]) =
+  __stop("Tensor.get has no place " + __shown(place) + " in " + __shown(shape))
+
+f __no_fit(name: string, a: [i32], b: [i32]) =
+  __stop("Tensor." + name + " can't fit " + __shown(b) + " to " + __shown(a))

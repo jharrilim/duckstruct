@@ -606,6 +606,20 @@ fn check_kinds(
       expect(*at, "an int index", |k| k == Kind::Int);
       expect(*count, "an int count", |k| k == Kind::Int);
     }
+    Op::ArrayMatmul([a, b, ints @ ..]) => {
+      expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
+      expect(*b, "an array", |k| matches!(k, Kind::Array(_)));
+      for i in ints {
+        expect(*i, "an int", |k| k == Kind::Int);
+      }
+    }
+    Op::ArrayLaid([xs, at, count, sizes, steps]) => {
+      for a in [xs, sizes, steps] {
+        expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
+      }
+      expect(*at, "an int index", |k| k == Kind::Int);
+      expect(*count, "an int count", |k| k == Kind::Int);
+    }
     Op::ArrayRest(a, from, trailing) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*from, "an int index", |k| k == Kind::Int);

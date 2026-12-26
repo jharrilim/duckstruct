@@ -1240,6 +1240,15 @@ pub(crate) enum Op {
     from: Var,
     count: Var,
   },
+  /// The products of matrices of the same float, as a new array. The arrays that they're parts of,
+  /// and then, all integers and not checked: where in each they start, how many products there are,
+  /// how much further the right-hand matrix of the next is, and their rows, what's added up, and
+  /// their columns.
+  ArrayMatmul([Var; 9]),
+  /// A new array of an array's numbers, laid out as a tensor's: the array, the integers where it
+  /// starts and how many there are, and the arrays of the tensor's sizes and of how far apart the
+  /// numbers are in each dimension. Nothing's checked.
+  ArrayLaid([Var; 5]),
   /// Asks for an array's elements from an integer index, as many as an integer count, to be
   /// brought closer than memory. There needn't be any. Always true.
   ArrayFetch(Var, Var, Var),
@@ -1652,6 +1661,24 @@ macro_rules! operands_of {
         count,
       } => vec![$var!(a), $var!(at), $var!(b), $var!(from), $var!(count)],
       Op::ArrayFetch(a, at, count) => vec![$var!(a), $var!(at), $var!(count)],
+      Op::ArrayMatmul([a, b, at, from, count, step, rows, mid, cols]) => vec![
+        $var!(a),
+        $var!(b),
+        $var!(at),
+        $var!(from),
+        $var!(count),
+        $var!(step),
+        $var!(rows),
+        $var!(mid),
+        $var!(cols),
+      ],
+      Op::ArrayLaid([xs, at, count, sizes, steps]) => vec![
+        $var!(xs),
+        $var!(at),
+        $var!(count),
+        $var!(sizes),
+        $var!(steps),
+      ],
       Op::ArrayRest(a, from, trailing) => vec![$var!(a), $var!(from), $var!(trailing)],
       Op::Write { value, fd, line } => vec![$var!(value), $var!(fd), $var!(line)],
       Op::Call { args, .. }

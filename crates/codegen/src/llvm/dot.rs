@@ -128,7 +128,11 @@ impl<'ctx> Rc<'_, 'ctx> {
             let fused = Intrinsic::find("llvm.fma")
               .and_then(|f| f.get_declaration(rc.module, &[ty]))
               .ok_or("LLVM backend: no `llvm.fma`")?;
-            return returned(e(b.build_call(fused, &[x.into(), y.into(), sum.into()], "sum"))?);
+            return returned(e(b.build_call(
+              fused,
+              &[x.into(), y.into(), sum.into()],
+              "sum",
+            ))?);
           }
           Ok::<BasicValueEnum<'ctx>, String>(if ty.is_vector_type() {
             let xy = e(b.build_float_mul(x.into_vector_value(), y.into_vector_value(), "xy"))?;
@@ -171,13 +175,14 @@ impl<'ctx> Rc<'_, 'ctx> {
           e(b.build_shuffle_vector(of, undef, VectorType::const_vector(&which), "part"))
         };
         // The upper half of the sums added to the lower, until there are `until`.
-        let halved = |mut left: VectorValue<'ctx>, until: u32| -> Result<VectorValue<'ctx>, String> {
-          while left.get_type().get_size() > until {
-            let half = left.get_type().get_size() / 2;
-            left = e(b.build_float_add(part(left, 0, half)?, part(left, half, half)?, "halved"))?;
-          }
-          Ok(left)
-        };
+        let halved =
+          |mut left: VectorValue<'ctx>, until: u32| -> Result<VectorValue<'ctx>, String> {
+            while left.get_type().get_size() > until {
+              let half = left.get_type().get_size() / 2;
+              left = e(b.build_float_add(part(left, 0, half)?, part(left, half, half)?, "halved"))?;
+            }
+            Ok(left)
+          };
 
         let none = float_t.vec_type(sums).const_zero();
         let (all, at) = rounds(none.into(), i64_t.const_zero(), sums)?;

@@ -3,7 +3,7 @@ source: tests/programs.rs
 expression: "lines.join(\"\\n\")"
 ---
 annotations: live=0 allocations=0 bytes=0
-array_dot: live=0 allocations=198 bytes=52083
+array_dot: live=0 allocations=234 bytes=82671
 array_methods_on_parameters: live=0 allocations=21 bytes=3359
 array_params_keep_their_type: live=0 allocations=223 bytes=8738
 array_parts: live=0 allocations=185 bytes=8458
@@ -290,7 +290,7 @@ results_in_arrays: live=0 allocations=88 bytes=3146
 results_in_arrays_async: live=0 allocations=404 bytes=17377
 returned_closures: live=0 allocations=1 bytes=27
 room_ahead: live=0 allocations=1580 bytes=54504
-rows: live=0 allocations=782 bytes=112305880
+rows: live=0 allocations=788 bytes=112305134
 runtime_function_choice: live=0 allocations=0 bytes=0
 sequence_operators: live=0 allocations=1235 bytes=45498
 sets: live=0 allocations=474 bytes=23872

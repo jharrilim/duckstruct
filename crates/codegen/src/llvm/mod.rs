@@ -52,6 +52,7 @@ pub mod sqlite;
 mod string_methods;
 pub(crate) mod strings;
 pub mod tasks;
+pub mod tensor;
 pub mod threads;
 mod unions;
 mod units;
@@ -94,6 +95,8 @@ pub struct Needs {
   pub channels: bool,
   /// It sorts (`sort.c`).
   pub sort: bool,
+  /// It multiplies matrices, or lays out tensors (`tensor.c`).
+  pub tensor: bool,
   /// It writes floats as text, or reads JSON's (`number.c`).
   pub numbers: bool,
   /// It asks which processor it's on (`cpu.c`).
@@ -640,6 +643,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       channels: channels::FUNCTIONS.iter().any(|f| module::uses(module, f)),
       cpu: module::uses(module, cpu::ASK),
       sort: sort::FUNCTIONS.iter().any(|f| module::uses(module, f)),
+      tensor: tensor::FUNCTIONS.iter().any(|f| module::uses(module, f)),
       numbers: module::uses(module, crate::stdlib::NUMBER_TEXT)
         || module::uses(module, crate::stdlib::NUMBER_SCALED),
       process: module::uses(module, &format!("ds_net_{}", mir::NetOp::Spawn.name())),

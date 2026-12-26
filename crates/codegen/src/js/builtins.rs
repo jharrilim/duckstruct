@@ -71,6 +71,18 @@ pub fn call(
       format!("Duckstruct.Lib.Values.dotAt({}, {})", recv, args.join(", ")),
       Some(super::VALUES_RUNTIME_ID),
     ),
+    (Array, "__matmul") => (
+      format!(
+        "Duckstruct.Lib.Values.matmul({}, {})",
+        recv,
+        args.join(", ")
+      ),
+      Some(super::VALUES_RUNTIME_ID),
+    ),
+    (Array, "__laid") => (
+      format!("Duckstruct.Lib.Values.laid({}, {})", recv, args.join(", ")),
+      Some(super::VALUES_RUNTIME_ID),
+    ),
     // (JavaScript has no way to ask for memory.)
     (Array, "__fetch") => ("true".to_string(), None),
     (Array, "__emptied") => (format!("({}, {})", args.join(", "), recv), None),

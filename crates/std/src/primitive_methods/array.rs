@@ -121,6 +121,45 @@ pub(super) fn array_dot_at_signature(recv: &Ty) -> Option<Ty> {
   Some(Ty::Function { params, ret })
 }
 
+/// `xs.__matmul(at, ys, from, count, step, rows, mid, cols)`: `count` products of matrices, one after
+/// another: of `rows` by `mid` numbers of `xs`, from `at` on, with `mid` by `cols` of `ys`, from
+/// `from`, where the next is `step` further. Nothing's checked: it's what the `tensor` module's
+/// `matmul` is made of, which has (docs/design/tensors.md).
+pub(super) fn array_matmul_signature(recv: &Ty) -> Option<Ty> {
+  let elem = match recv {
+    Ty::Array(_) => array_element_ty(recv).deconst(),
+    _ => return None,
+  };
+  let fits = match &elem {
+    Ty::Number(t, _) => matches!(t, NumTy::F32 | NumTy::F64 | NumTy::Float | NumTy::Any),
+    Ty::Generic | Ty::Never => true,
+    _ => false,
+  };
+  let array = Ty::array_of(elem);
+  let int = || Ty::Number(NumTy::I32, None);
+  let mut params = vec![int(), array.clone()];
+  params.extend(vec![int(); 6]);
+  fits.then(|| Ty::Function {
+    params,
+    ret: Some(Box::new(array)),
+  })
+}
+
+/// `xs.__laid(at, count, sizes, steps)`: the `count` numbers of a tensor of `sizes`, one row after
+/// another, that are `steps` apart in `xs` in each dimension, from `at` on. Nothing's checked, as
+/// for `__matmul`.
+pub(super) fn array_laid_signature(recv: &Ty) -> Option<Ty> {
+  let elem = match recv {
+    Ty::Array(_) => array_element_ty(recv).deconst(),
+    _ => return None,
+  };
+  let int = || Ty::Number(NumTy::I32, None);
+  matches!(elem, Ty::Number(..) | Ty::Generic | Ty::Never).then(|| Ty::Function {
+    params: vec![int(), int(), Ty::array_of(int()), Ty::array_of(int())],
+    ret: Some(Box::new(Ty::array_of(elem))),
+  })
+}
+
 /// `xs.__fetch(at, count)`: asks the processor to bring those elements closer, as they're about
 /// to be read. It changes nothing but how long that takes, so there needn't be any, and it's
 /// always `true`.

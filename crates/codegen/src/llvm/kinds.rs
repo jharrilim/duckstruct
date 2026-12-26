@@ -708,6 +708,13 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     found
   }
 
+  /// What the type parameters in `written` stand for in a value of `kind`.
+  pub(crate) fn type_params_in(&self, written: &Ty, kind: Kind) -> HashMap<String, Kind> {
+    let mut found = HashMap::new();
+    self.bind_type_params(written, kind, &mut found);
+    found
+  }
+
   /// Adds to `found` what the type parameters in `written` stand for in a value of `kind`.
   fn bind_type_params(&self, written: &Ty, kind: Kind, found: &mut HashMap<String, Kind>) {
     match (written, kind) {

@@ -887,7 +887,12 @@ impl TyCheck {
         fails.push(m);
       }
     }
-    (Ty::union(passes), Ty::union(fails))
+    // (A number written in the program is still one, and becomes the type it's used with.)
+    let one = |members: Vec<Ty>| match members.as_slice() {
+      [number] if super::numbers::holds_flexible(number) => number.clone(),
+      _ => Ty::union(members),
+    };
+    (one(passes), one(fails))
   }
 
   /// What `condition` says about variables' types: in the branch taken when it's true,

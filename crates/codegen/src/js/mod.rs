@@ -1636,7 +1636,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
           {
             args_v.push(format!("\"{}\"", runtime_num(*t, *v)));
           }
-          if let (Ty::Array(a), "to_le_bytes" | "to_be_bytes") = (&recv_ty, field.as_str()) {
+          if let (Ty::Array(a), "to_le_bytes" | "to_be_bytes" | "__matmul") =
+            (&recv_ty, field.as_str())
+          {
             // (`[]` has no numbers, of any type.)
             let ty = match a.element() {
               Ty::Number(t, v) => runtime_num(t, v),

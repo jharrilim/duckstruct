@@ -1811,6 +1811,23 @@ impl<'ctx> Emitter<'_, 'ctx> {
           _ => return Err("MIR: dot returned no value".to_string()),
         }
       }
+      Op::ArrayMatmul([xs, ..]) | Op::ArrayLaid([xs, ..]) => {
+        let elem = match func.kind(*xs) {
+          Kind::Array(of) => self.generator.array_elem(of),
+          _ => None,
+        };
+        let elem = elem.ok_or("MIR: a tensor of something other than numbers")?;
+        let (f, vars) = match op {
+          Op::ArrayMatmul(vars) => (self.rc().array_matmul(elem)?, &vars[..]),
+          Op::ArrayLaid(vars) => (self.rc().array_laid(elem)?, &vars[..]),
+          _ => unreachable!(),
+        };
+        let args: Vec<BasicMetadataValueEnum> = vars.iter().map(|v| value(v).into()).collect();
+        match e(builder.build_call(f, &args, "tensor"))?.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: a tensor's function returned no value".to_string()),
+        }
+      }
       Op::ArrayFetch(xs, at, count) => {
         let elem = match func.kind(*xs) {
           Kind::Array(of) => self.generator.array_elem(of),
