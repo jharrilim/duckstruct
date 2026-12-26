@@ -55,51 +55,51 @@ The index by itself. Both found 9,999 of the 10,000 nearest:
 
 | | Duckstruct | Rust |
 |---|--:|--:|
-| Building the index, ms | 2,197 | 1,961 |
-| A search, µs | 58.4 | 55.8 |
-| One in 100 takes longer than, µs | 101 | 97.3 |
-| A search for a tag 1 in 4 have, µs | 791 | 742 |
-| An exact search, µs | 399 | 383 |
-| Saving, ms | 20.2 | 20.6 |
-| Loading, ms | 17.2 | 12.1 |
+| Building the index, ms | 1,828 | 1,649 |
+| A search, µs | 46.5 | 43.4 |
+| One in 100 takes longer than, µs | 90.6 | 86.3 |
+| A search for a tag 1 in 4 have, µs | 554 | 541 |
+| An exact search, µs | 345 | 340 |
+| Saving, ms | 15.8 | 15.6 |
+| Loading, ms | 15.6 | 10.9 |
 
 The server:
 
 | | Duckstruct, 1 thread | Rust, 1 thread | Duckstruct, 4 threads | Rust, 4 threads |
 |---|--:|--:|--:|--:|
-| `PUT`, µs | 181 | 157 | 183 | 170 |
-| One in 100 takes longer than, µs | 368 | 305 | 373 | 331 |
-| `POST /search`, µs | 122 | 108 | 126 | 114 |
-| One in 100 takes longer than, µs | 159 | 144 | 167 | 155 |
-| Searches a second, 8 connections | 9,105 | 10,187 | 42,904 | 36,386 |
-| The same, with numbers of 17 digits | 8,997 | 9,888 | 40,525 | 34,699 |
-| Searches a second, while vectors are replaced | 7,432 | 8,043 | 20,479 | 19,404 |
-| Vectors replaced a second meanwhile | 1,057 | 1,006 | 2,499 | 2,245 |
-| The most memory held, MB | 26.1 | 35.8 | 28 | 40 |
+| `PUT`, µs | 149 | 131 | 149 | 147 |
+| One in 100 takes longer than, µs | 294 | 253 | 293 | 268 |
+| `POST /search`, µs | 99.6 | 87.8 | 99.7 | 98.8 |
+| One in 100 takes longer than, µs | 134 | 123 | 136 | 135 |
+| Searches a second, 8 connections | 11,659 | 13,298 | 49,233 | 38,828 |
+| The same, with numbers of 17 digits | 11,585 | 13,523 | 42,905 | 37,323 |
+| Searches a second, while vectors are replaced | 9,758 | 10,771 | 24,401 | 22,284 |
+| Vectors replaced a second meanwhile | 1,294 | 1,345 | 2,878 | 2,554 |
+| The most memory held, MB | 26.4 | 36.7 | 28.5 | 41 |
 
 ### 100,000 vectors
 
 | | Duckstruct | Rust |
 |---|--:|--:|
-| Building the index, ms | 17,104 | 16,138 |
-| A search, µs | 88.6 | 87.3 |
-| One in 100 takes longer than, µs | 145 | 145 |
-| A search for a tag 1 in 4 have, µs | 487 | 480 |
-| An exact search, µs | 2,322 | 2,364 |
-| Saving, ms | 93.3 | 114 |
-| Loading, ms | 82 | 66.4 |
+| Building the index, ms | 12,953 | 11,981 |
+| A search, µs | 62.6 | 60.4 |
+| One in 100 takes longer than, µs | 109 | 108 |
+| A search for a tag 1 in 4 have, µs | 305 | 290 |
+| An exact search, µs | 1,722 | 1,750 |
+| Saving, ms | 76.5 | 85 |
+| Loading, ms | 75.5 | 60.1 |
 
 | | Duckstruct, 1 thread | Rust, 1 thread | Duckstruct, 4 threads | Rust, 4 threads |
 |---|--:|--:|--:|--:|
-| `PUT`, µs | 272 | 250 | 282 | 270 |
-| One in 100 takes longer than, µs | 512 | 462 | 538 | 506 |
-| `POST /search`, µs | 170 | 152 | 176 | 173 |
-| One in 100 takes longer than, µs | 238 | 206 | 270 | 250 |
-| Searches a second, 8 connections | 6,733 | 6,623 | 29,564 | 27,455 |
-| The same, with numbers of 17 digits | 6,523 | 6,588 | 28,550 | 27,284 |
-| Searches a second, while vectors are replaced | 5,542 | 5,831 | 15,142 | 13,472 |
-| Vectors replaced a second meanwhile | 755 | 729 | 1,771 | 1,596 |
-| The most memory held, MB | 117 | 155 | 119 | 158 |
+| `PUT`, µs | 187 | 171 | 187 | 192 |
+| One in 100 takes longer than, µs | 370 | 333 | 368 | 359 |
+| `POST /search`, µs | 120 | 111 | 121 | 121 |
+| One in 100 takes longer than, µs | 161 | 150 | 165 | 170 |
+| Searches a second, 8 connections | 9,547 | 10,509 | 38,885 | 32,411 |
+| The same, with numbers of 17 digits | 9,359 | 10,050 | 37,905 | 31,907 |
+| Searches a second, while vectors are replaced | 7,939 | 8,348 | 20,414 | 17,797 |
+| Vectors replaced a second meanwhile | 1,040 | 1,041 | 2,395 | 2,089 |
+| The most memory held, MB | 117 | 155 | 120 | 160 |
 
 Compiling the server takes `ds` 4.5 s, and `cargo` 2.8 s once its dependencies are built.
 
