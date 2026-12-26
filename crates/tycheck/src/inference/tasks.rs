@@ -5,6 +5,7 @@
 use diagnostics::Diagnostic;
 
 use super::*;
+use crate::places::SourceFile;
 
 impl TyCheck {
   pub(super) fn infer_await(
@@ -113,6 +114,135 @@ impl TyCheck {
       }
     };
     self.ty_db.alloc(TypedExpr::Sync { expr: inner, ty })
+  }
+
+  /// An error if `call`, of a function given to a `Shared`'s `read` or `change`, waits with
+  /// `sync`: whatever else wants the value would wait too. (One that waits with `await` gives a
+  /// task, which is an error of its own.) Those two are the calls in `thread` that are given what
+  /// a channel holds: in the function's own code, its parameter stands for that too.
+  pub(super) fn check_shared_waits(
+    &mut self,
+    args: &[TypedDatabaseIdx],
+    call: &TypedDatabaseIdx,
+    span: TextRange,
+  ) {
+    let [held] = args else {
+      return;
+    };
+    if self.origin.as_deref() != Some("thread") {
+      return;
+    }
+    let TypedExpr::FunctionCall { def, .. } = self.ty_db.expr(held) else {
+      return;
+    };
+    let (method, instead) = match self.ty_db.expr(def) {
+      TypedExpr::ObjectFieldAccess { field, .. } if field == "__peek" => (
+        "read",
+        "`get()` gives the value as it is now, to be used while waiting: `let value = shared.get()`",
+      ),
+      TypedExpr::ObjectFieldAccess { field, .. } if field == "__take" => (
+        "change",
+        "wait before the change, and use what that gave in the function given to `change`",
+      ),
+      _ => return,
+    };
+    let Some(waits) = self.sync_in(call) else {
+      return;
+    };
+    let message = format!("a function given to a `Shared`'s `{method}` can't wait");
+    let label = "this waits, and so would whatever else wants the value".to_string();
+    match (self.written_at(&waits), self.entry_call) {
+      // In the program's own code: that's the place to change.
+      (Some((SourceFile::Program, at)), Some(entry)) => {
+        let origin = self.check_in(None);
+        self.diagnostics.push(
+          Diagnostic::error("type::shared_waits", message, at)
+            .with_primary_label(label)
+            .with_label(entry, format!("in what's given to this `{method}`"))
+            .with_help(instead.to_string()),
+        );
+        self.check_in(origin);
+      }
+      (at, _) => {
+        let mut error = Diagnostic::error("type::shared_waits", message, span)
+          .with_primary_label("this is given the value, and waits".to_string())
+          .with_help(instead.to_string());
+        if let Some((SourceFile::Module(module), at)) = at {
+          error = error.with_label_in(module, at, label);
+        }
+        self.diagnostics.push(error);
+      }
+    }
+  }
+
+  /// A `sync` that evaluating `idx` runs, if there's one: in it, or in a function it calls.
+  /// What's called through a value that's only known when the program runs isn't looked into,
+  /// nor is an async function: it's started, and what it does after its first `await` is later.
+  fn sync_in(&self, idx: &TypedDatabaseIdx) -> Option<TypedDatabaseIdx> {
+    let mut seen = FxHashSet::default();
+    let mut next = vec![*idx];
+    while let Some(idx) = next.pop() {
+      if !seen.insert(idx) {
+        continue;
+      }
+      let expr = self.ty_db.expr(&idx);
+      let mut runs = expr.children();
+      match expr {
+        TypedExpr::Sync { expr, .. }
+          if matches!(self.ty_db.expr(expr).ty(), Ty::Task(_) | Ty::Generic) =>
+        {
+          return Some(idx);
+        }
+        TypedExpr::FunctionCall { def, ret, .. } => {
+          // `ret` is the body as this call runs it, where the checker followed it there.
+          let bodies = match self.ty_db.expr(ret) {
+            TypedExpr::VariableRef { .. } | TypedExpr::Unresolved => self.bodies_of(def),
+            _ => vec![*ret],
+          };
+          runs.extend(bodies.iter().filter(|b| !self.ty_db.contains_await(b)));
+        }
+        TypedExpr::DynamicMethodCall {
+          receiver,
+          method,
+          trait_name: Some(trait_name),
+          ..
+        } => {
+          for member in self.ty_db.expr(receiver).ty().each() {
+            let Ty::Instance(name, ..) = member else {
+              continue;
+            };
+            let key = (trait_name.clone(), name.to_string(), method.clone());
+            let bodies = self.trait_impl_methods.get(&key).map(|f| self.bodies_of(f));
+            let bodies = bodies.unwrap_or_default();
+            runs.extend(bodies.iter().filter(|b| !self.ty_db.contains_await(b)));
+          }
+        }
+        _ => {}
+      }
+      // The first one written is the one to say.
+      next.extend(runs.into_iter().rev());
+    }
+    None
+  }
+
+  /// The bodies of the functions that `function` may be, as far as that's known.
+  fn bodies_of(&self, function: &TypedDatabaseIdx) -> Vec<TypedDatabaseIdx> {
+    let mut seen = FxHashSet::default();
+    let mut next = vec![*function];
+    let mut bodies = Vec::new();
+    while let Some(function) = next.pop() {
+      if !seen.insert(function) {
+        continue;
+      }
+      self.ty_db.values_of(&function, &mut |value| {
+        if let TypedExpr::FunctionDef(FunctionDef { body, .. }) = self.ty_db.expr(&value) {
+          bodies.push(*body);
+        } else if let Some(Refers::To(to)) = self.refers.get(&value) {
+          next.push(*to);
+        }
+      });
+    }
+    bodies
   }
 
   /// An error for each argument of the call `sync` runs that has a task that's already
