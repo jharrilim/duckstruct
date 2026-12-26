@@ -1,0 +1,144 @@
+# `Rows`: many vectors, kept together
+
+Status: designed. The measurements are of prototypes: [the vector database](vector-db.md) itself, changed to call a few lines of C.
+
+The vector database keeps an array for each vector, `[[f32]]`. Each is wherever it was allocated, among what else its request made, and a
+search through them all takes about twice as long as through vectors made one after another. This started as a way to put them together.
+Measuring found that to be half of it, and the smaller half for the searches it does most.
+
+## What was measured
+
+### Two kinds of waiting
+
+A dot product of 128 `f32`s takes 12 ns when they're in the cache. The rest is waiting for memory. In C, ns for each vector of 100,000:
+
+| | One after another | Hopping about | Hopping, asked for ahead |
+|---|--:|--:|--:|
+| Apart, among other things | 122 | 154 | 65 |
+| Apart, nothing between | 44 | 120 | 44 |
+| 64 to a block | 41 | 121 | 41 |
+| 1,000 to a block | 40 | 115 | 45 |
+| All in one | 40 | 123 | 40 |
+| All in one, with 2 MB pages | 36 | 109 | 36 |
+
+- **An exact search goes through all of them,** and there it matters where they are: the processor sees where a loop is going and fetches
+  what comes next, but only if that's next in memory.
+- **A walk along the graph hops,** and being together does little for it by itself. But it knows where it's going: a vector's 32 links, of which it
+  compares every one. Telling the processor to fetch them all before comparing the first makes it 2.5 to 3 times as quick, as they arrive
+  while others are compared.
+- **1,000 to a block is as good as all in one.** So is 64.
+
+### In the program
+
+`engine.ds`, with other things allocated between the vectors, as a server's requests leave. All four variants found the same vectors,
+with the same scores. 20,000 vectors of 128, best of 4 in turns:
+
+| | Building | A search | An exact one | For a tag |
+|---|--:|--:|--:|--:|
+| As it is | 2,948 ms | 90 µs | 676 µs | 1,320 µs |
+| One array, asking ahead | 2,492 ms | 64 µs | 367 µs | 942 µs |
+| Blocks of 1,024, asking ahead | **2,427 ms** | **64 µs** | 375 µs | 962 µs |
+
+60,000 vectors, 31 MB, which is past the 8 MB of this machine's nearer caches. The first row is from one run, and the others the best of 2,
+at a quieter moment, so the first is only roughly comparable:
+
+| | Building | A search | An exact one | For a tag |
+|---|--:|--:|--:|--:|
+| As it is | 20.3 s | 348 µs | 8.6 ms | 1,164 µs |
+| Apart still, asking ahead | 13.5 s | 116 µs | 6.9 ms | 851 µs |
+| One array, asking ahead | 11.6 s | **79 µs** | **1.1 ms** | **576 µs** |
+| Blocks of 1,024, asking ahead | **10.2 s** | 91 µs | 1.2 ms | 738 µs |
+
+Asking ahead is most of what a search gains, and being together about a third more on top. For an exact search it's the other way round.
+
+(In the same run as the first row, one array took 117 µs and blocks 129: 3 and 2.7 times as quick.) Rust's as it is took 129 µs and 17 s.
+
+With 10,000 vectors of 768 numbers, a search went from 248 µs to 170 in one array and 206 in blocks, and building from 3.8 s to 3.3 and
+3.8. That's one point where blocks were clearly behind, and step 1 has to find out why: a block is 3 MB there, below the 4 MB from which
+[large pages](large-pages.md) are asked for, where the one array has them.
+
+### What one array costs
+
+While `POST /save` writes a snapshot of the index, the first change has to copy what the snapshot also holds. With 100,000 vectors of 128,
+the first change, and each one after:
+
+| | First | After |
+|---|--:|--:|
+| An array each | 0.5 to 1.5 ms | under 0.1 µs |
+| One array | **13 to 16 ms** | 0.25 µs |
+| Blocks of 1,000 | 0.02 to 0.2 ms | 0.2 µs |
+
+A change is alone with the index, so every search waits those 13 ms, and it's 51 MB more memory. With blocks, only the last is copied.
+
+## Decisions
+
+1. **Blocks, not one array.** Nearly as quick, and a change never costs more than a block. It also has no moment of holding everything twice.
+2. **A type in the standard library, `Rows`,** in a module `rows`. What makes it quick is asking for memory ahead, which isn't something a
+   program should have to write. It isn't something it could write well either: how far ahead, and how much of each, depends on the machine.
+3. **The operation that matters takes many places at once:** `rows.dots(places, query)`. That's what gives it something to ask for ahead.
+   It says nothing about memory, and does the same on both backends: in JavaScript it's just a loop.
+4. **Rows are the length `Rows::new` is told.** A row of another length stops the program, as `dot` does with two lengths.
+5. **`Rows` is written in Duckstruct,** in the module, over `[[T]]`. Two hidden helpers are all the compiler gets, as `__emptied` and others
+   are: `block.__dot_at(at, xs)`, the dot product with a part of an array, checked once ahead of the loop, and `block.__fetch(at, count)`,
+   which asks for it and gives nothing.
+6. **`dots` adds in `dot`'s order,** so it gives exactly what `dot` does, and the graph built is the same.
+
+```duckstruct nocheck
+use rows::{ Rows }
+
+let vectors: Rows<f32> = Rows::new(128)
+let vectors = vectors.push(vector)
+
+vectors.length()                 // how many rows
+vectors.row(7)                   // a copy of one, an [f32]
+vectors.dot(7, query)            // row 7 with `query`
+vectors.dots([3, 9, 4], query)   // those rows with it, in that order
+```
+
+For files, `rows.numbers(from, to)` gives some rows' numbers in one array, and `rows.push_all(numbers)` takes them: the example writes and
+reads 1,000 at a time already.
+
+`T` is a type of float, as for `dot`. An opaque struct, so a program can't rely on the blocks.
+
+### What was left out
+
+- **Making `[[f32]]` itself lie together.** Each array can be changed, shared and outlive the others, so each needs its own count and length.
+  The compiler would have to show that none do, for all of a program. And the walk would still wait for each.
+- **Placing them better when they're allocated,** by a pool for each size: the pool has that already, up to 1 KB. It's the other arrays of the
+  same size that are between them. 768 numbers are past it.
+- **A `fetch` that programs call,** or a compiler that sees `vectors[place].dot(q)` in a loop and asks ahead itself. The first is easy to get
+  wrong with nothing to show for it. The second is worth another look if other programs turn out to hop like this.
+- **Shapes, strides and views:** that's a tensor, [#60](https://github.com/jharrilim/duckstruct/issues/60). `Rows` is the least that a search
+  needs, and could be made of one later, with the same methods.
+- **Smaller numbers** (`bf16`, `i8`), which would halve or quarter what's waited for. `Rows<bf16>` comes with `T`. `i8` needs a scale for each
+  row and gives other scores, so it's a question of its own.
+
+## In the example
+
+- `Index.vectors` is a `Rows<f32>`, and so are the parameters of `graph.ds` and `exact.ds`.
+- A step of a walk first gathers the links it hasn't met, then compares them in one `dots`, then goes through the scores in the same order
+  as now. `linked_back` compares with all of a vector's links the same way.
+- `spread_out` still stops at the first that rules a vector out, so it compares one at a time, with `dot`.
+- `disk.ds` writes `numbers(first, last)` instead of flattening, and `packed` copies rows.
+
+**Rust gets the same.** A Rust programmer who had measured this would keep one `Vec<f32>`, and could ask ahead too. So its version in
+`bench/vector-db` will do both, as it has `dot`'s 16 sums. Otherwise the table would say more about the program than the language.
+
+## Steps
+
+Each is a pull request, and leaves an example that runs.
+
+1. **The two helpers and `Rows`,** on both backends, with its reference page and tests: each type of float, rows shorter than 16 and ones that
+   leave some over, rows across a block's end, a snapshot held while more are pushed, and the errors. Then how many rows a block has, for 128,
+   384, 768 and 1,536 numbers: by count (1,024) or by size, and whether to ask for large pages for them.
+2. **The example,** with the same file format and the same results.
+3. **Rust's version, and the tables** in `bench/vector-db/README.md`, all made again, with 20,000 vectors and with 100,000: what this changes
+   shows most in the second. They're due already.
+
+## What could go wrong
+
+- **More work where it's all in the cache.** With a few thousand vectors, asking ahead costs some 1 ns each for nothing. The C loop showed no
+  loss at 1,000 vectors, but step 2 has to check the whole program there.
+- **A small array for each step of a walk,** of the places and of the scores. It's in the prototype's times above, and it's still quicker.
+  If it shows, `dots` can be made one loop with what uses it, as [`merge.rs`](effects.md) does.
+- **Other processors.** An ARM one has the same instruction under another name, through LLVM's own `prefetch`. It isn't measured on one.
