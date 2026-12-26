@@ -5687,8 +5687,8 @@ impl Lowerer<'_, '_> {
         }
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
-          Length | IndexOf | IndexFrom | ParseNumber | Scaled | CodeOf | ToNumber | ArgCount | Now
-          | RandomU32 | LocalOffset | Monotonic | Chdir | CanRun | Pid | Term => Kind::Number,
+          Length | IndexOf | IndexFrom | ParseNumber | Scaled | CodeOf | ToNumber | ArgCount
+          | Now | RandomU32 | LocalOffset | Monotonic | Chdir | CanRun | Pid | Term => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
           Slice | Trim | TrimStart | TrimEnd | Fixed | SysInfo | Repeat | ToUppercase
           | ToLowercase | FromCode | Join | EnvGet | Arg | Cwd | JsonQuote => Kind::Str,

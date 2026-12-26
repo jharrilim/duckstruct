@@ -555,8 +555,7 @@ impl<'ctx> Rc<'_, 'ctx> {
           seen.add_incoming(&[(&now, any_step)]);
           e(b.build_unconditional_branch(any))?;
           b.position_at_end(asked);
-          let plain =
-            e(b.build_int_compare(IntPredicate::SGE, seenv, i8_t.const_zero(), "plain"))?;
+          let plain = e(b.build_int_compare(IntPredicate::SGE, seenv, i8_t.const_zero(), "plain"))?;
           e(b.build_conditional_branch(plain, ascii, other))?;
 
           b.position_at_end(ascii);
@@ -565,8 +564,12 @@ impl<'ctx> Rc<'_, 'ctx> {
           rc.each_index(b, f, len, |b, i| {
             let c = e(b.build_load(i8_t, rc.byte_ptr(b, s, i)?, "c"))?.into_int_value();
             let from = e(b.build_int_sub(c, first, "from"))?;
-            let changes =
-              e(b.build_int_compare(IntPredicate::ULT, from, i8_t.const_int(26, false), "changes"))?;
+            let changes = e(b.build_int_compare(
+              IntPredicate::ULT,
+              from,
+              i8_t.const_int(26, false),
+              "changes",
+            ))?;
             // (Their codes differ in one bit.)
             let changed = e(b.build_xor(c, i8_t.const_int(32, false), "changed"))?;
             let c = e(b.build_select(changes, changed, c, "c"))?;

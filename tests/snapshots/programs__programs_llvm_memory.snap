@@ -13,6 +13,7 @@ array_sort: live=0 allocations=1133 bytes=111793
 arrays: live=0 allocations=5 bytes=178
 arrays_made: live=0 allocations=146 bytes=408169
 arrays_made_counted: live=0 allocations=3038 bytes=189992
+ascii_case: live=0 allocations=165333 bytes=5808017
 assert: live=0 allocations=23 bytes=1357
 async_files: live=0 allocations=217 bytes=10350
 async_files_many: live=0 allocations=1607 bytes=84718
@@ -39,7 +40,7 @@ cancel_converted_task: live=0 allocations=91 bytes=3642
 case_conversion: live=0 allocations=55 bytes=2081
 channel_messages: live=0 allocations=244 bytes=10318
 channel_of_type_parameter: live=0 allocations=319 bytes=13928
-chunks_windows: live=0 allocations=174 bytes=7740
+chunks_windows: live=0 allocations=173 bytes=7710
 clock: live=0 allocations=12 bytes=492
 closure_shadowing: live=0 allocations=35 bytes=1708
 closures: live=0 allocations=0 bytes=0
@@ -143,11 +144,12 @@ interpolation: live=0 allocations=14 bytes=962
 json: live=0 allocations=297 bytes=15048
 json_any: live=0 allocations=195 bytes=9375
 json_decode: live=0 allocations=362 bytes=21728
-json_edges: live=0 allocations=6288 bytes=10013462
+json_edges: live=0 allocations=6283 bytes=10013281
 json_encode: live=0 allocations=228 bytes=13688
 json_fallback: live=0 allocations=206 bytes=10284
 json_large_integers: live=0 allocations=878 bytes=60418
 json_later_types: live=0 allocations=248 bytes=16370
+json_long_numbers: live=0 allocations=449 bytes=27599
 json_maps: live=0 allocations=475 bytes=28392
 known_parts: live=0 allocations=18 bytes=1177
 known_values_equal: live=0 allocations=7 bytes=445
@@ -215,7 +217,7 @@ net_errors: live=0 allocations=224 bytes=9078
 net_many: live=0 allocations=2462 bytes=105796
 net_sync: live=0 allocations=31 bytes=1151
 number_sort: live=0 allocations=3479 bytes=9572168
-number_text: live=0 allocations=345 bytes=11366
+number_text: live=0 allocations=344 bytes=11319
 number_text_edges: live=0 allocations=4412 bytes=212021
 number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=19 bytes=1216
@@ -335,7 +337,7 @@ thread_basics: live=0 allocations=135 bytes=5914
 thread_copies_and_sets: live=0 allocations=66 bytes=3312
 thread_types: live=0 allocations=71 bytes=2790
 time_dates: live=0 allocations=4450 bytes=152353
-toml: live=0 allocations=17392 bytes=749301
+toml: live=0 allocations=17391 bytes=749271
 top_level_redefinition: live=0 allocations=0 bytes=0
 totals: live=0 allocations=43 bytes=155874
 totals_passed: live=0 allocations=543 bytes=25948
@@ -369,4 +371,4 @@ with_let_async: live=0 allocations=87 bytes=3945
 within: live=0 allocations=597 bytes=24088
 within_http: live=0 allocations=1360 bytes=72767
 xml: live=0 allocations=1013756 bytes=74912883
-yaml: live=0 allocations=13911 bytes=643208
+yaml: live=0 allocations=13910 bytes=643178

@@ -66,4 +66,11 @@ Eisel and Lemire's way (Daniel Lemire, "Number Parsing at a Gigabyte per Second"
 - Neither does it for floats that are nearly 0 or too large, or more than 18 digits. Those still go to `strtod`, so every number is the
   nearest float. (Rust's `serde_json` is quick by not promising that, unless it's asked to: `float_roundtrip`.)
 
+For each of 128 numbers in an array, with everything else that reading it takes:
+
+| | Before | Now |
+|---|--:|--:|
+| Of 17 digits | 72 ns | 39 ns |
+| Of 7 digits, which were never `strtod`'s | 27 ns | 27 ns |
+
 `number_test.c` compares it with the C library for 1.6 million numbers, with those halfway between two floats among them.

@@ -332,6 +332,8 @@ What's fixed, and with which step:
 | No way to write a struct with some fields changed. `index.ds` wrote every field of its `Index` out three times, and `graph.ds` its `Walk` four. Now it's `Index { ...index, places }` ([struct-update.md](struct-update.md)) | Missing | After |
 | `for x in xs { x.push(1) }` copied each `x`, even when nothing else held `xs`. Now each is taken out of it ([taken-elements.md](taken-elements.md)), and the graph's layers are changed by such a loop | Slow | After |
 | Writing an `f32` as text took about 1 µs, as it tried more and more digits until the number came back the same. Now it takes about 0.05 ([number-text.md](number-text.md)) | Slow | After |
+| `to_lowercase` searched Unicode's table for each character, twice, plain letters too, so an HTTP server took 5 µs or more of each request over its headers' names. Text that's all ASCII now takes 22 ns where it took 465, for `Content-Length` | Slow | After |
+| JSON's numbers of 16 digits or more went to `strtod` ([number-text.md](number-text.md#reading-one)) | Slow | After |
 
 What's left:
 
