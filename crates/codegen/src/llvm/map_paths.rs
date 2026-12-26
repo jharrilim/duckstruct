@@ -26,6 +26,8 @@ const PAIRS: i64 = 24;
 /// How many tags are compared at a time (a bit for each in an `i16`), and how far down in a hash its tag is.
 const GROUP: u32 = 16;
 const TAG: u64 = 57;
+/// A cache line's bytes, on most processors.
+const LINE: i64 = 64;
 
 impl<'ctx> Rc<'_, 'ctx> {
   /// Whether maps' common paths are generated.
@@ -60,6 +62,16 @@ impl<'ctx> Rc<'_, 'ctx> {
   ) -> Result<IntValue<'ctx>, String> {
     let at = self.i64_at(b, base, offset)?;
     e(b.build_load(self.context.i64_type(), at, "n")).map(|v| v.into_int_value())
+  }
+
+  /// Asks for what's at `at`, to read soon. It needn't be memory of ours.
+  fn prefetch(&self, b: &Builder<'ctx>, at: PointerValue<'ctx>) -> Result<(), String> {
+    let prefetch = Intrinsic::find("llvm.prefetch")
+      .and_then(|i| i.get_declaration(self.module, &[self.ptr_t().into()]))
+      .ok_or("LLVM backend: no `llvm.prefetch`")?;
+    // To read, kept in every cache, and data.
+    let [read, near, data] = [0, 3, 1].map(|n| self.context.i32_type().const_int(n, false).into());
+    e(b.build_call(prefetch, &[at.into(), read, near, data], "")).map(|_| ())
   }
 
   /// The address of bucket `i`'s pair in map `m`, of kind `kind`.
@@ -264,6 +276,10 @@ impl<'ctx> Rc<'_, 'ctx> {
       e(b.build_conditional_branch(null, none, some))?;
 
       b.position_at_end(some);
+      // A small map's tags are mostly in the cache line after the table's. Asked for now, both
+      // come at once: where the tags are is only known once the table has.
+      let next_line = self.i64_at(b, m, LINE)?;
+      self.prefetch(b, next_line)?;
       let buckets = self.load_i64(b, m, BUCKETS)?;
       let tags = self.map_pair_at(b, m, kind, buckets)?;
       let mask = e(b.build_int_sub(buckets, i64_t.const_int(1, false), "mask"))?;

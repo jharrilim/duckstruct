@@ -243,6 +243,36 @@ programs built by `ds`, run with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, best o
 The maps of 1,000,000 took 3 MB more, of 67. A program would ask for them itself, for its large blocks:
 [large-pages.md](large-pages.md).
 
+## Few buckets first
+
+Built later, for the [vector database](vector-db.md)'s searches by tag, which look one key up in each of
+thousands of maps, most of one key. Those waited for memory three times: for the table, for its tags, and for
+the key's text.
+
+- **A map's first table has 4 buckets,** and room for 3 keys. With 16, one of strings took 456 bytes, and the
+  tags were 256 after the table. Now it takes 156.
+- **The next has 16,** not 8. Doubling from 4 made maps of 8 keys take twice as long to build, for one more move.
+- **Looking a key up asks for the table's next cache line at once.** A small map's tags are mostly there, so they
+  come with the table, not after it.
+- The tags after the last bucket's repeat until there are 16 more, so 16 can still be read from any.
+
+Nanoseconds for each map, or for each key looked up in one of 20,000 maps, too many for the cache:
+
+| Keys | 1 | 3 | 4 | 8 | 14 | 30 |
+|---|--:|--:|--:|--:|--:|--:|
+| Building, with strings, before | 33 | 71 | 94 | 160 | 256 | 898 |
+| After | 30 | 76 | 133 | 191 | 295 | 952 |
+| Building, with `i32`s, before | 25 | 51 | 66 | 130 | 232 | 782 |
+| After | 24 | 52 | 104 | 163 | 270 | 859 |
+| Looking up, before | 69 | 61 | 63 | 65 | 72 | 141 |
+| After | 45 | 44 | 64 | 62 | 66 | 143 |
+
+So a map of 4 keys or more costs some 40 ns more to build: the one move, however large it gets. Looking up in a
+map that's already in the cache takes 17 ns, as before.
+
+Whether a bucket is one of the first 16, whose tags are written twice, isn't branched on any more: it can't be
+guessed, and cost maps of 30 keys 50 ns or more.
+
 ## Steps
 
 1. **The layout,** in `map.c` and `map_paths.rs` at once, as each reads what the other makes. `set_at` no longer

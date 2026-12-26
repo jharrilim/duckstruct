@@ -1,0 +1,36 @@
+0: 0 0 false false true
+  0 2 false true true false
+  1 false true 0
+1: 1 0 false false true
+  1 2 false true true false
+  2 false true 0
+2: 2 1 false false true
+  2 3 false true true false
+  3 false true 1
+3: 3 5 false false true
+  3 4 false true true false
+  4 false true 5
+4: 4 14 false false true
+  4 5 false true true false
+  5 false true 14
+7: 7 91 false false true
+  7 8 false true true false
+  8 false true 91
+8: 8 140 false false true
+  8 9 false true true false
+  9 false true 140
+14: 14 819 false false true
+  14 15 false true true false
+  15 false true 819
+15: 15 1015 false false true
+  15 16 false true true false
+  16 false true 1015
+28: 28 6930 false false true
+  28 29 false true true false
+  29 false true 6930
+29: 29 7714 false false true
+  29 30 false true true false
+  30 false true 7714
+0 false
+["a": "a!", "b": "b!", "": "!", "dé": "dé!"]
+25
