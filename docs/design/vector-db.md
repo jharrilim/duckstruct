@@ -277,13 +277,13 @@ at the start of step 5, and one thread:
 
 | | Before | Now, 4 threads | Rust, 4 threads |
 |---|--:|--:|--:|
-| Building the index | 3,773 ms | 2,232 ms | 2,005 ms |
-| A search | 136 µs | 61 µs | 56 µs |
-| A search for a tag | 1,472 µs | 827 µs | 774 µs |
-| `PUT` | 539 µs | 184 µs | 173 µs |
-| `POST /search` | 441 µs | 128 µs | 120 µs |
-| Searches a second, 8 connections | 2,846 | 39,896 | 35,336 |
-| The same, while vectors are replaced | | 20,154 | 19,488 |
+| Building the index | 3,773 ms | 2,197 ms | 1,961 ms |
+| A search | 136 µs | 58 µs | 56 µs |
+| A search for a tag | 1,472 µs | 791 µs | 742 µs |
+| `PUT` | 539 µs | 183 µs | 170 µs |
+| `POST /search` | 441 µs | 126 µs | 114 µs |
+| Searches a second, 8 connections | 2,846 | 42,904 | 36,386 |
+| The same, while vectors are replaced | | 20,479 | 19,404 |
 | The most memory held | 46 MB | 28 MB | 40 MB |
 | Compiling | 12.6 s | 4.5 s | 3.3 s |
 
