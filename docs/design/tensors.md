@@ -144,7 +144,7 @@ it's a few hundred lines, and it uses every part above. The same in Rust with `n
 ## Left out
 
 - **Compressed weights** (4 and 8 bits, in blocks with a scale). Each format is its own type, and they can be a module of their own later.
-- **GPUs** ([issue 68](https://github.com/jharrilim/duckstruct/issues/68)). Being in one piece is what they'd need of this.
+- **GPUs** ([issue 68](https://github.com/jharrilim/duckstruct/issues/68)). Being in one piece is what they'd need of this: see [gpu.md](gpu.md).
 - **[SIMD types](https://github.com/jharrilim/duckstruct/issues/59).** With them `matmul` could be written in Duckstruct. It isn't a reason to wait.
 
 [`Rows`](rows.md#next-to-tensors) stays: it's for a collection that grows and is searched.
