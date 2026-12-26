@@ -7,7 +7,8 @@
 //
 //   Table            how many keys there are, how many buckets, and which value is let go of
 //   pairs            one for each bucket, some unused: a key and its value
-//   uint8_t tags[]   one for each bucket, then the first `GROUP` again
+//   uint8_t tags[]   one for each bucket, then the first `GROUP` again (over and over, if there
+//                    are fewer), so that `GROUP` can be read from any
 //   Added order[]    `capacity` of them, the first `added` used: the bucket of each key, in the
 //                    order they were added
 //
@@ -62,7 +63,10 @@ typedef struct {
   uint32_t bucket, hash;
 } Added;
 
-enum { HEADER = 24, GROUP = 16, FEWEST_BUCKETS = 16 };
+// A map starts with few buckets, as many never have more than a key or two and are then two cache
+// lines. Its next table has 16 or more: 8 would be soon outgrown, and moving is most of what
+// building a small map takes (docs/design/map-layout.md).
+enum { HEADER = 24, GROUP = 16, FEW_BUCKETS = 4, BUCKETS = 16 };
 // The tags of a bucket that has no key: never used since the map was built, or its key removed.
 // A key's are less than either.
 enum { EMPTY = 0xff, REMOVED = 0x80 };
@@ -80,6 +84,10 @@ static uint8_t *tags_of(char *m, const Types *t) {
 }
 static Added *order_of(char *m, const Types *t) {
   return (Added *)(tags_of(m, t) + table(m)->buckets + GROUP);
+}
+// How many of `buckets` can have a key: 7 of 8, or all but one of the fewest.
+static int64_t usable(int64_t buckets) {
+  return buckets == FEW_BUCKETS ? buckets - 1 : buckets / 8 * 7;
 }
 static int64_t bytes_for(const Types *t, int64_t buckets, int64_t capacity) {
   return (int64_t)sizeof(Table) + buckets * (t->pair_size + 1) + GROUP +
@@ -216,8 +224,15 @@ static uint8_t tag_of(uint64_t hash) { return (uint8_t)(hash >> 57); }
 
 static void set_tag(char *m, const Types *t, int64_t b, uint8_t tag) {
   uint8_t *tags = tags_of(m, t);
+  int64_t buckets = table(m)->buckets;
+  if (buckets == FEW_BUCKETS) {
+    for (int i = 0; i <= GROUP / FEW_BUCKETS; i++) tags[b + i * FEW_BUCKETS] = tag;
+    return;
+  }
+  // The first `GROUP` are after the last too. For any other, this is the same tag again: whether it's
+  // one of the first can't be guessed, so there's no branch.
   tags[b] = tag;
-  if (b < GROUP) tags[table(m)->buckets + b] = tag;
+  tags[((b - GROUP) & (buckets - 1)) + GROUP] = tag;
 }
 
 // Which bucket has `key`, or -1. (There's always an empty one, as not all can be used.)
@@ -302,13 +317,13 @@ static char *own(char *m, const Types *t) {
 // `m`, which nothing else holds, in a new block with room for `room` keys in all, those
 // removed being left out. Takes `m`.
 static char *rebuilt(char *m, const Types *t, int64_t room) {
-  int64_t buckets = FEWEST_BUCKETS;
-  while (buckets / 8 * 7 < room) buckets *= 2;
+  int64_t buckets = room <= usable(FEW_BUCKETS) ? FEW_BUCKETS : BUCKETS;
+  while (usable(buckets) < room) buckets *= 2;
   if (buckets > (int64_t)1 << 31) {
     fputs("a map can't hold this many keys\n", stderr);
     _exit(1);
   }
-  int64_t capacity = buckets / 8 * 7;
+  int64_t capacity = usable(buckets);
   char *to = t->alloc(bytes_for(t, buckets, capacity), 0, capacity);
   *table(to) = (Table){.live = live(m), .buckets = buckets, .emptied = -1};
   memset(tags_of(to, t), EMPTY, (size_t)buckets + GROUP);

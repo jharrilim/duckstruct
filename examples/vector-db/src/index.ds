@@ -105,9 +105,12 @@ pub f search(index: Index, wanted: Wanted): [Found] {
 
 f matches(index: Index, wanted: Wanted): [Match] {
   let { query, k, tags, candidates, exact } = wanted
-  let names = tags.keys()
+  let wanted_tags = tags.entries()
   let fits = f(place: i32) =
-    !index.removed[place] && names.all(f(name) = index.tags[place].get(name) == tags.get(name))
+    !index.removed[place]
+      && wanted_tags.all(
+        f(tag) = index.tags[place].get(tag.key) == Option::Some { value: tag.value },
+      )
   let walked = if exact {
     Option::None
   } else {

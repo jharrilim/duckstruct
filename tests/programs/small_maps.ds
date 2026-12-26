@@ -1,0 +1,35 @@
+// Maps of so few keys that their table moves, or doesn't: it has room for 3, then 14, then 28.
+
+struct Input { sizes: [i32], names: [string] }
+let input = Input::decode("{\"sizes\": [0, 1, 2, 3, 4, 7, 8, 14, 15, 28, 29], \"names\": [\"a\", \"b\", \"\", \"dé\"]}")?
+
+f named(n: i32): Map<string, i32> = for i in 0..n |[:]| |m| m.set("k${i}", i * i)
+f numbered(n: i32): Map<i32, string> = for i in 0..n |[:]| |m| m.set(i * 16, "v${i}")
+f found(m: Map<string, i32>, n: i32): i32 = for i in 0..n |0i32| |sum| {
+  match m.get("k${i}") { Option::Some { value } => sum + value, Option::None => sum - 1000i32 }
+}
+
+for n in input.sizes {
+  let m = named(n)
+  let ints = numbered(n)
+  // Everything's found, in order, and nothing that isn't there.
+  print("${n}: ${m.length()} ${found(m, n)} ${m.has("k${n}")} ${ints.has(n * 16)} ${ints.keys() == (for i in 0..n { i * 16 })}")
+  // A copy with one more, and the first as it was.
+  let more = m.set("more", 1).set("k0", 5)
+  print("  ${m.length()} ${more.length()} ${more.keys() == m.keys()} ${more.get("k0") == Option::Some { value: 5i32 }} ${m == named(n)} ${m == more}")
+  // One key at a time, let go of again: there's never an unused bucket for long.
+  let kept = for i in 0..40i32 |m| |m| m.set("t${i}", i).remove("t${i - 1}")
+  print("  ${kept.length()} ${kept.has("t38")} ${kept.has("t39")} ${found(kept, n)}")
+}
+
+// All taken out, and others put in.
+let emptied = for name in input.names |for name in input.names |[:]| |m| m.set(name, name)| |m|
+  m.remove(name)
+print("${emptied.length()} ${emptied.has("")}")
+let again = for name in input.names |emptied| |m| m.set(name, "${name}!")
+print(again)
+
+// A tag of each of many, as a search looks for them.
+let tags = for i in 0..200i32 { ["n": "${i % 8}"] }
+let wanted = ["n": "${input.names.length()}"].entries()
+print(tags.count(f(t) = wanted.all(f(tag) = t.get(tag.key) == Option::Some { value: tag.value })))
