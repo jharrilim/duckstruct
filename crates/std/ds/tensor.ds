@@ -66,7 +66,12 @@ impl Tensor {
       __stop("Tensor.at has no part " + i + " of " + __shown(shape))
     }
     let count = self.count / shape[0]
-    Tensor { all: self.all, from: self.from + i * count, count, shape: shape.slice(1, shape.length()) }
+    Tensor {
+      all: self.all,
+      from: self.from + i * count,
+      count,
+      shape: shape.slice(1, shape.length()),
+    }
   }
 
   // Parts `start` up to `end` along the first dimension.
@@ -103,7 +108,9 @@ impl Tensor {
   // With its last two dimensions swapped: each matrix's rows are its columns.
   f transpose(self) {
     let dims = self.shape.length()
-    if dims < 2 { __stop("Tensor.transpose needs two dimensions or more, not " + __shown(self.shape)) }
+    if dims < 2 {
+      __stop("Tensor.transpose needs two dimensions or more, not " + __shown(self.shape))
+    }
     self.swap(dims - 2, dims - 1)
   }
 
@@ -181,9 +188,7 @@ impl Tensor {
     let (a, b) = (self.shape, other.shape)
     let (m, n) = (a.length(), b.length())
     if m < 2 || n < 2 {
-      __stop(
-        "Tensor.matmul needs two dimensions or more, not " + __shown(a) + " by " + __shown(b),
-      )
+      __stop("Tensor.matmul needs two dimensions or more, not " + __shown(a) + " by " + __shown(b))
     }
     let (mid, cols) = (a[m - 1], b[n - 1])
     if mid != b[n - 2] {
@@ -200,11 +205,7 @@ impl Tensor {
     }
     if n > 2 && a.slice(0, m - 2) != b.slice(0, n - 2) {
       __stop(
-        "Tensor.matmul can't multiply "
-          + __shown(a)
-          + " by "
-          + __shown(b)
-          + ": the stacks differ",
+        "Tensor.matmul can't multiply " + __shown(a) + " by " + __shown(b) + ": the stacks differ",
       )
     }
     let shape = a.set(m - 1, cols)
@@ -264,8 +265,7 @@ impl Tensor {
     if along == 0 { __stop("Tensor.argmax needs a number, and there are none") }
     let (all, from, count) = (self.all, self.from, outer * inner)
     let largest: [i32] = for i in 0..count {
-      let first = from + i / inner * along * inner + i % inner
-      for k in 1..along |0| |at| if all[first + k * inner] > all[first + at * inner] { k } else { at }
+      __argmax(all, from + i / inner * along * inner + i % inner, inner, along)
     }
     Tensor { all: largest, from: 0, count, shape: self.shape.set(d, 1) }
   }
@@ -285,7 +285,9 @@ f __count(name: string, shape: [i32]): i32 {
   let count = for n in shape |1i64| |count| {
     if n < 0 { __stop(name + " can't make " + __shown(shape)) }
     let count = count * n as i64
-    if count > 2147483647 { __stop(name + " can't make " + __shown(shape) + ": that's too many numbers") }
+    if count > 2147483647 {
+      __stop(name + " can't make " + __shown(shape) + ": that's too many numbers")
+    }
     count
   }
   count as i32
@@ -294,16 +296,18 @@ f __count(name: string, shape: [i32]): i32 {
 f __product(shape: [i32], start: i32, end: i32): i32 = for d in start..end |1| |all| all * shape[d]
 
 // How far apart the numbers of a tensor of `shape` are along each dimension.
-f __steps(shape: [i32]): [i32] = for d in 0..shape.length() { __product(shape, d + 1, shape.length()) }
+f __steps(shape: [i32]): [i32] = for d in 0..shape.length() {
+  __product(shape, d + 1, shape.length())
+}
 
 // Whether a tensor of `shape` makes one of `whole` by repeating what's 1 or missing.
-f __repeats(shape: [i32], whole: [i32]): boolean = {
+f __repeats(shape: [i32], whole: [i32]): boolean {
   let more = whole.length() - shape.length()
   more >= 0 && (0..shape.length()).all(f(d) = shape[d] == 1 || shape[d] == whole[d + more])
 }
 
 // `along` numbers added up. (By `dot`, of floats, which adds many at a time.)
-f __sum<T>(all: [T], from: i32, along: i32): T = {
+f __sum<T>(all: [T], from: i32, along: i32): T {
   let zero: T = 0
   if (zero is f32 || zero is f64) && along >= 32 {
     let ones = __ones(all, if along < 1024 { along } else { 1024 })
@@ -318,12 +322,13 @@ f __sum<T>(all: [T], from: i32, along: i32): T = {
 }
 
 // For each of `outer`, `along` rows of `inner` numbers added up.
-f __sums<T>(all: [T], from: i32, outer: i32, along: i32, inner: i32): [T] = {
+f __sums<T>(all: [T], from: i32, outer: i32, along: i32, inner: i32): [T] {
   let zero: T = 0
   if zero is f32 || zero is f64 {
     let ones = __ones(all, along)
-    (0..outer).flat_map(f(o) =
-      ones.__matmul(0, all, from + o * along * inner, 1, 0, 1, along, inner))
+    (0..outer).flat_map(
+      f(o) = ones.__matmul(0, all, from + o * along * inner, 1, 0, 1, along, inner),
+    )
   } else {
     for i in 0..outer * inner {
       let first = from + i / inner * along * inner + i % inner
@@ -336,15 +341,51 @@ f __sums<T>(all: [T], from: i32, outer: i32, along: i32, inner: i32): [T] = {
 f __as_in<T>(all: [T], x: T): T = x
 
 // `count` 1s of what's in `like`.
-f __ones<T>(like: [T], count: i32): [T] = {
+f __ones<T>(like: [T], count: i32): [T] {
   let one: T = 1
   for i in 0..count { one }
 }
 
-// The largest of `count` numbers, `step` apart.
-f __max(all, from: i32, step: i32, count: i32) = for k in 1..count |all[from]| |most| {
-  let x = all[from + k * step]
-  if x > most { x } else { most }
+f __larger(x, y) = if y > x { y } else { x }
+
+// The largest of `count` numbers, `step` apart. Of many in a row, 8 are kept at a time, so that no
+// step waits for the one before. (If the first is `NaN`, so are the 8.)
+f __max(all, from: i32, step: i32, count: i32) = if step == 1 && count >= 64 {
+  let x = all[from]
+  let eights = for k in 0..count / 8 |{ a: x, b: x, c: x, d: x, e: x, g: x, h: x, i: x }| |most| {
+    let at = from + k * 8
+    {
+      a: __larger(most.a, all[at]),
+      b: __larger(most.b, all[at + 1]),
+      c: __larger(most.c, all[at + 2]),
+      d: __larger(most.d, all[at + 3]),
+      e: __larger(most.e, all[at + 4]),
+      g: __larger(most.g, all[at + 5]),
+      h: __larger(most.h, all[at + 6]),
+      i: __larger(most.i, all[at + 7]),
+    }
+  }
+  let ab = __larger(eights.a, eights.b)
+  let cd = __larger(eights.c, eights.d)
+  let eg = __larger(eights.e, eights.g)
+  let hi = __larger(eights.h, eights.i)
+  let most = __larger(__larger(ab, cd), __larger(eg, hi))
+  for k in count / 8 * 8..count |most| |most| __larger(most, all[from + k])
+} else {
+  for k in 1..count |all[from]| |most| __larger(most, all[from + k * step])
+}
+
+// Which of `count` numbers, `step` apart, is the largest, the first if there are several.
+f __argmax(all, from: i32, step: i32, count: i32): i32 = if step == 1 && count >= 32 {
+  // (Looking for a number that's known is quick. `NaN` isn't found, and is only given if it's first.)
+  let most = __max(all, from, step, count)
+  let at = for k in 0..count |count| |at| {
+    let here = if all[from + k] == most { k } else { count }
+    if here < at { here } else { at }
+  }
+  if at == count { 0 } else { at }
+} else {
+  for k in 1..count |0| |at| if all[from + k * step] > all[from + at * step] { k } else { at }
 }
 
 f __shown(shape: [i32]): string = "[" + (for n in shape { "${n}" }).join(", ") + "]"

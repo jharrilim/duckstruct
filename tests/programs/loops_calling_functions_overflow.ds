@@ -1,0 +1,12 @@
+// It stops in the function that the function called by the loop calls, and says so.
+struct Input { n: i32 }
+
+let input = Input::decode("{\"n\": 300}")?
+
+f next(x: i32): i32 = x + 1
+f after_next(x: i32): i32 = next(next(x))
+
+let numbers = for i in 0..input.n + 3 { if i == 200 { 2147483646 } else { i } }
+print(numbers.length())
+let later = for i in 0..input.n { after_next(numbers[i + 3]) }
+print(later.length())

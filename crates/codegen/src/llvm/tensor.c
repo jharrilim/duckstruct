@@ -197,19 +197,65 @@ FOR_EACH_KIND(ds_matmul_f64, f64, double)
       for (int64_t j = 0; j < n; j++) to[i0 * n + j] = from[j * apart + i0];                        \
   }
 
+// Of numbers of 4 bytes, in registers of 4 of them. (gcc has this since 12.)
+#if defined(__clang__) || __GNUC__ >= 12
+typedef uint32_t four __attribute__((vector_size(16)));
+static inline four four_at(const uint32_t *from) {
+  four x;
+  memcpy(&x, from, sizeof x);
+  return x;
+}
+static void turn_4(const uint32_t *restrict from, int64_t apart, uint32_t *restrict to, int64_t m,
+                   int64_t n) {
+  int64_t whole_m = m - m % 4, whole_n = n - n % 4;
+  // (8 rows at a time, so that a cache line at `from` is mostly used up while it's there.)
+  for (int64_t i0 = 0; i0 < whole_m; i0 += 8)
+    for (int64_t j = 0; j < whole_n; j += 4)
+      for (int64_t i = i0; i < least(i0 + 8, whole_m); i += 4) {
+        const uint32_t *at = from + j * apart + i;
+        four a = four_at(at), b = four_at(at + apart);
+        four c = four_at(at + 2 * apart), d = four_at(at + 3 * apart);
+        four ab = __builtin_shufflevector(a, b, 0, 4, 1, 5);
+        four cd = __builtin_shufflevector(c, d, 0, 4, 1, 5);
+        four ab2 = __builtin_shufflevector(a, b, 2, 6, 3, 7);
+        four cd2 = __builtin_shufflevector(c, d, 2, 6, 3, 7);
+        four rows[4] = {__builtin_shufflevector(ab, cd, 0, 1, 4, 5),
+                        __builtin_shufflevector(ab, cd, 2, 3, 6, 7),
+                        __builtin_shufflevector(ab2, cd2, 0, 1, 4, 5),
+                        __builtin_shufflevector(ab2, cd2, 2, 3, 6, 7)};
+        for (int r = 0; r < 4; r++) memcpy(to + (i + r) * n + j, &rows[r], sizeof rows[r]);
+      }
+  for (int64_t i = 0; i < whole_m; i++)
+    for (int64_t j = whole_n; j < n; j++) to[i * n + j] = from[j * apart + i];
+  for (int64_t i = whole_m; i < m; i++)
+    for (int64_t j = 0; j < n; j++) to[i * n + j] = from[j * apart + i];
+}
+#else
+TURN(turn_4, uint32_t)
+#endif
+
 // `NAME(from, to, sizes, steps, dims)`: at `to`, one after another, what's in a tensor of `sizes` whose
 // numbers are `steps` from each other in `from` in each dimension.
-#define LAY(NAME, NUMBER)                                                                           \
-  TURN(NAME##_turn, NUMBER)                                                                         \
+#define LAY(NAME, NUMBER, TURN)                                                                     \
   static NUMBER *NAME(const NUMBER *from, NUMBER *restrict to, const int64_t *sizes,                \
                       const int64_t *steps, int dims) {                                             \
     int64_t n = dims > 0 ? sizes[0] : 1, step = dims > 0 ? steps[0] : 1;                            \
+    /* Rows that lie together, as those of a stack with two dimensions swapped. */                  \
+    if (dims == 2 && steps[1] == 1) {                                                               \
+      int64_t each = sizes[1];                                                                      \
+      for (int64_t i = 0; i < n; i++, from += step, to += each) {                                   \
+        int64_t j = 0;                                                                              \
+        for (; j + 8 <= each; j += 8) memcpy(to + j, from + j, 8 * sizeof(NUMBER));                 \
+        for (; j < each; j++) to[j] = from[j];                                                      \
+      }                                                                                             \
+      return to;                                                                                    \
+    }                                                                                               \
     if (dims > 2 || (dims == 2 && step != 1)) {                                                     \
       for (int64_t i = 0; i < n; i++) to = NAME(from + i * step, to, sizes + 1, steps + 1, dims - 1); \
       return to;                                                                                    \
     }                                                                                               \
     if (dims == 2) {                                                                                \
-      NAME##_turn(from, steps[1], to, n, sizes[1]);                                                 \
+      TURN(from, steps[1], to, n, sizes[1]);                                                        \
       return to + n * sizes[1];                                                                     \
     }                                                                                               \
     if (step == 1) {                                                                                \
@@ -222,10 +268,13 @@ FOR_EACH_KIND(ds_matmul_f64, f64, double)
     }                                                                                               \
     return to + n;                                                                                  \
   }
-LAY(lay_2, uint16_t)
-LAY(lay_4, uint32_t)
-LAY(lay_8, uint64_t)
-LAY(lay_1, uint8_t)
+TURN(turn_1, uint8_t)
+TURN(turn_2, uint16_t)
+TURN(turn_8, uint64_t)
+LAY(lay_1, uint8_t, turn_1)
+LAY(lay_2, uint16_t, turn_2)
+LAY(lay_4, uint32_t, turn_4)
+LAY(lay_8, uint64_t, turn_8)
 
 // The same for numbers of `size` bytes, some of which there have to be.
 void ds_laid(int size, const void *from, void *to, const int32_t *sizes, const int32_t *steps,

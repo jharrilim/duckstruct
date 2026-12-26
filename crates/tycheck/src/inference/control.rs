@@ -1599,7 +1599,10 @@ impl TyCheck {
     scope.declare_pending(functions);
     self.declare_structs(scope, stmts, module_map);
     let count = stmts.len();
-    let stmts = stmts
+    // The first statement that surely ends the function, for the call its body is checked for, with
+    // how many mistakes had been found.
+    let mut left = None;
+    let mut stmts = stmts
       .iter()
       .enumerate()
       .map(|(i, stmt)| {
@@ -1654,10 +1657,27 @@ impl TyCheck {
         if let (Stmt::Expr(e), true) = (stmt, i + 1 < count) {
           self.warn_unused_result(e, &typed);
         }
+        if left.is_none() && !self.inlining.is_empty() && self.surely_leaves(typed.value()) {
+          left = Some((
+            i,
+            self.diagnostics.bundle.items.len(),
+            self.diagnostics.errors_found,
+          ));
+        }
         typed
       })
       .collect::<Vec<_>>();
-    let ty = if let Some(last) = stmts.last() {
+    // What's after it doesn't run, and may well be wrong for what the call gives (`if xs.length() < 2 {
+    // short()? }`, and then `xs[1]`): then it's left out.
+    let left = left.filter(|(.., errors)| self.diagnostics.errors_found > *errors);
+    if let Some((i, found, errors)) = left {
+      self.diagnostics.bundle.items.truncate(found);
+      self.diagnostics.errors_found = errors;
+      stmts.truncate(i + 1);
+    }
+    let ty = if left.is_some() {
+      Ty::Never
+    } else if let Some(last) = stmts.last() {
       self.ty_db.expr(last.value()).ty()
     } else {
       Ty::Generic
@@ -1666,5 +1686,20 @@ impl TyCheck {
     self.forget_ahead(scope.depth() - 1);
     scope.pop_frame();
     self.ty_db.alloc(TypedExpr::Block { stmts, ty })
+  }
+
+  /// Whether `idx` is a `?` on what's known to be an `Err` or a `None`, or ends the program.
+  fn surely_leaves(&self, idx: &TypedDatabaseIdx) -> bool {
+    match self.ty_db.expr(idx) {
+      TypedExpr::FunctionCall { ty: Ty::Never, .. } => true,
+      TypedExpr::Try { expr, fails, .. } => match self.ty_db.expr(expr).ty() {
+        Ty::Instance(name, ..) => *name == **fails,
+        _ => false,
+      },
+      TypedExpr::Block { stmts, .. } => stmts
+        .last()
+        .is_some_and(|last| self.surely_leaves(last.value())),
+      _ => false,
+    }
   }
 }

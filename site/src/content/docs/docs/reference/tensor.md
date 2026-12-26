@@ -438,3 +438,4 @@ fraction, its integers don't stop at an overflow, and `f32`s aren't rounded to o
 - [`dot`](../arrays/#dot) of two arrays.
 - [`rows`](../rows/), for a collection that rows are added to, and compared with another.
 - [`stats`](../stats/), for means, medians and spreads of arrays.
+- [The language model example](https://github.com/jharrilim/duckstruct/tree/main/examples/language-model), which learns with it.

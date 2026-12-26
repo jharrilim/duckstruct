@@ -36,6 +36,12 @@ A small vector database: a server that keeps vectors and finds the ones most lik
 as search by meaning does. It's the largest of these, in several modules with their tests
 beside them, and [its own README](vector-db/README.md) says how to run it and how it's made.
 
+## language-model
+
+A small transformer that learns from a list of names, a letter at a time, and makes up new ones. Nothing in it
+comes from a library but tensors: the way back through the model, the optimizer and the file it's saved in are all
+there to read. [Its own README](language-model/README.md) says how to run it and how it's made.
+
 ## api-server
 
 A small JSON API with the `http` module that keeps ducks in a SQLite database with the

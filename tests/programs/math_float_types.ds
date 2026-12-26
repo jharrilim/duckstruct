@@ -1,0 +1,50 @@
+// `Math`'s methods give a float of the type they're called on, and an `f64` for an integer.
+use math::{ Math, infinity, nan }
+
+struct Input { small: [f32], n: i32, d: f64 }
+
+let input = Input::decode("{\"small\": [0, 1, 2.25, -1.5, 88, 89, -104.5], \"n\": 4, \"d\": 2.25}")?
+let small = input.small
+// (It wouldn't compile if they were `f64`s.)
+print(for x in small { x.floor() + x.round() * 2f32 })
+print(small[2].sqrt() + 1f32)
+print(small[2].pow(2.0) + 1f32)
+print((input.d as f16).sqrt() + 1f16)
+print((input.d as bf16).sqrt() + 1bf16)
+print(input.n.sqrt() + 1.5)
+print(input.d.sqrt() + 1.5)
+print(2f32.sqrt())
+print(2.sqrt())
+let half: f32 = 2f32.sqrt()
+print(half == 2.0.sqrt() as f32)
+
+// Through a parameter of any type of number, called with one, or given to another function.
+f side(area: number) = area.sqrt()
+f twice(work, x) = work(work(x))
+print(side(small[2]) + 1f32)
+print(side(input.d) + 1.0)
+print(side(input.n) + 1.0)
+print(twice(side, 81f32) + 1f32)
+print(twice(f(x) = x.exp().ln().round(), small[2]) + 1f32)
+print([input.d, 16.0].flat_map(f(x) = [x.sqrt(), x.floor()]))
+
+// `exp` of an `f32` has its own way of being worked out, many at a time in a loop.
+f near(a: f32, b: f64): boolean {
+  let off = (a as f64 - b).abs()
+  off <= b * 0.0000002 || off < 1e-44
+}
+let places: [f32] = for i in 0..4000 { (i - 2070) as f32 / 20f32 }
+let raised = for x in places { x.exp() }
+let wrong = for i in 0..places.length() |0| |wrong| {
+  let right = (places[i] as f64).exp()
+  if right > 3.4028235e38 {
+    if raised[i] == infinity as f32 { wrong } else { wrong + 1 }
+  } else if near(raised[i], right) {
+    wrong
+  } else {
+    wrong + 1
+  }
+}
+print(wrong)
+print(for x in [0f32, infinity as f32, -infinity as f32, nan as f32, 1000f32, -1000f32] { x.exp() })
+print(small[0].exp())

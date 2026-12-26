@@ -1,0 +1,48 @@
+// Learning from names: guess the letters of some, see how far off that was, and change every weight a
+// little so that it would have been less.
+use adam
+use layers::{ loss }
+use math::{ Math }
+use model
+use model::{ Model }
+use names
+use names::{ Names }
+
+pub struct Settings {
+  steps: i32 = 2000,
+  // How many names are learned from in each step.
+  batch: i32 = 32,
+  // How far the weights are moved at the start. That goes down to 0, a little with each step.
+  size: f32 = 0.004,
+}
+
+// A model that has learned from `names`. `tell` is given the loss at a step, now and then.
+pub f trained(names: Names, settings: Settings, tell: f(i32, f32)): Model {
+  let { steps, batch, size } = settings
+  let weights = model::new(names::CHOICES, names.longest + 1).tensors()
+  let end = for step in 0..steps |{ weights, adam: adam::new(weights) }| |so_far| {
+    let { given, right } = names::batch(names, names::chosen(names, batch, step))
+    let guess = model::scored(model::of(so_far.weights), given)
+    let off = loss(guess.out, right)
+    if step % 250 == 0 { tell(step, off.out) }
+    let gradients = guess.back(off.back()).tensors()
+    let left = 1f32 - step as f32 / steps as f32
+    adam::step(so_far.adam, so_far.weights, gradients, size * left)
+  }
+  model::of(end.weights)
+}
+
+// How far off `model` is with all of `names`.
+pub f measured(model: Model, names: Names): f32 {
+  let { given, right } = names::batch(names, 0..names.all.length())
+  loss(model::scored(model, given).out, right).out
+}
+
+test "it learns" {
+  let few = names::of(["anna", "hannah", "nan", "ann"])?
+  let start = model::new(names::CHOICES, few.longest + 1)
+  // As likely to be right as any letter is.
+  assert((measured(start, few) - 3.2958f32).abs() < 0.001f32)
+  let model = trained(few, Settings { steps: 60, batch: 4 }, f(step, loss) = {})
+  assert(measured(model, few) < 0.7f32)
+}

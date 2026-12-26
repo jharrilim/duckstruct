@@ -56,6 +56,7 @@ csv_hex_base32: live=0 allocations=1859 bytes=88379
 declarations_before_called_functions: live=0 allocations=54 bytes=2117
 declared_sets: live=0 allocations=99 bytes=7152
 destructuring: live=0 allocations=2 bytes=88
+early_end_known_arguments: live=0 allocations=5 bytes=144
 element_of_nothing: live=0 allocations=41 bytes=2037
 empty_argument_after_await: live=0 allocations=44 bytes=1816
 empty_array_argument: live=0 allocations=11 bytes=806
@@ -176,6 +177,7 @@ loop_over_union_of_arrays: live=0 allocations=4 bytes=152
 loop_state_of_any_type: live=0 allocations=126 bytes=3988
 loops: live=0 allocations=4 bytes=148
 loops_by_count: live=0 allocations=307 bytes=12728
+loops_calling_functions: live=0 allocations=71 bytes=18391
 loops_from_declared_types: live=0 allocations=264 bytes=9892
 loops_without_checks: live=0 allocations=198 bytes=112515
 map_integer_keys: live=0 allocations=63 bytes=520324
@@ -190,6 +192,7 @@ match_literals: live=0 allocations=6 bytes=198
 match_or: live=0 allocations=46 bytes=2240
 match_patterns: live=0 allocations=10 bytes=327
 math_exp_ln: live=0 allocations=4 bytes=736
+math_float_types: live=0 allocations=46 bytes=34280
 math_log2_log10: live=0 allocations=3 bytes=552
 math_methods: live=0 allocations=85 bytes=2994
 math_pi: live=0 allocations=2 bytes=149
@@ -199,6 +202,7 @@ merged_loops: live=0 allocations=171 bytes=6264
 merged_loops_async: live=0 allocations=77 bytes=3538
 method_defaults_at_runtime: live=0 allocations=50 bytes=1974
 method_named_like_a_variable: live=0 allocations=9 bytes=740
+method_on_unknown_result: live=0 allocations=0 bytes=0
 methods: live=0 allocations=0 bytes=0
 methods_on_fields_in_impls: live=0 allocations=0 bytes=0
 methods_on_own_type: live=0 allocations=31 bytes=1572
@@ -217,6 +221,7 @@ net_echo: live=0 allocations=223 bytes=9112
 net_errors: live=0 allocations=224 bytes=9078
 net_many: live=0 allocations=2462 bytes=105796
 net_sync: live=0 allocations=31 bytes=1151
+number_results: live=0 allocations=35 bytes=1858
 number_sort: live=0 allocations=3479 bytes=9572168
 number_text: live=0 allocations=344 bytes=11319
 number_text_edges: live=0 allocations=4412 bytes=212021
@@ -335,6 +340,7 @@ task_cancel: live=0 allocations=109 bytes=4299
 task_group: live=0 allocations=973 bytes=45802
 task_types: live=0 allocations=54 bytes=3033
 tensor: live=0 allocations=59266 bytes=2995343
+tensor_largest: live=0 allocations=341 bytes=542810
 term_keys: live=0 allocations=789 bytes=38788
 thread_basics: live=0 allocations=135 bytes=5914
 thread_copies_and_sets: live=0 allocations=66 bytes=3312

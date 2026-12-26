@@ -56,6 +56,8 @@ const MORE_FOR_EACH: usize = 10;
 const MOST_WITHIN: usize = 240;
 /// The most instructions of a function that's put in place of a call.
 const MOST_CALLED: usize = 30;
+/// How many calls within calls are looked into.
+const DEEPEST: usize = 4;
 /// The fewest rounds that sums of the index are worked out ahead for, which takes about as long as
 /// a few rounds.
 const FEWEST: i64 = 8;
@@ -63,12 +65,38 @@ const FEWEST: i64 = 8;
 const MOST_ROUNDS: i64 = 1 << 62;
 
 pub(crate) fn check_ahead(program: &mut Program) {
-  let small = program.functions.iter().filter(|f| is_small(f));
-  let small: HashMap<String, Function> = small.map(|f| (f.name.clone(), f.clone())).collect();
+  let small = small_functions(program);
   for f in &mut program.functions {
     check_loops(f, &small);
   }
   check_loops(&mut program.main, &small);
+}
+
+/// The functions to put in place of calls, by name. One that calls others of them has what those do
+/// in place of its own calls: `f(x) = x.exp()` calls a method, which calls what works it out.
+fn small_functions(program: &Program) -> HashMap<String, Function> {
+  let (small, mut others): (Vec<_>, Vec<_>) = program.functions.iter().partition(|f| is_small(f));
+  let named = |f: &Function| (f.name.clone(), f.clone());
+  let mut small: HashMap<String, Function> = small.into_iter().map(named).collect();
+  for _ in 0..DEEPEST {
+    let mut found = Vec::new();
+    others.retain(|f| {
+      let size: usize = f.blocks.iter().map(|b| b.insts.len()).sum();
+      if f.coroutine || size > MOST_CALLED {
+        return true;
+      }
+      let whole = with_calls(f, &(0..f.blocks.len()).collect(), &small);
+      let whole = whole.filter(is_small);
+      let is_other = whole.is_none();
+      found.extend(whole.map(|whole| (f.name.clone(), whole)));
+      is_other
+    });
+    if found.is_empty() {
+      break;
+    }
+    small.extend(found);
+  }
+  small
 }
 
 fn check_loops(func: &mut Function, small: &HashMap<String, Function>) {

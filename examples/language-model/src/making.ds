@@ -1,0 +1,38 @@
+// Making up names: a model's shares for the first letter, one of those, the shares after that one, and
+// so on, until the end is what's chosen.
+use layers::{ softmax }
+use math::{ Math }
+use model
+use model::{ Model }
+use names
+use seeded::{ bits }
+
+// The `at`th name of `seed`. With more `heat`, less likely letters are chosen more often.
+pub f made(model: Model, seed: i32, at: i32, heat: f32): string {
+  let none: [i32] = []
+  let letters = for i in 0..model.longest() |none| |letters| {
+    let given = names::shares_of([0] + letters, [1, i + 1, names::CHOICES])
+    let scores = model::scored(model, given).out.at(0).at(i)
+    let next = chosen(softmax(scores.div(heat)).numbers(), bits(seed, at * 100 + i))
+    if next == 0 { break letters }
+    letters.push(next)
+  }
+  names::text(letters)
+}
+
+// One of the places in `shares`, each as often as its share of 1 says, by a `random` 32 bits.
+f chosen(shares: [f32], random: u64): i32 {
+  let point = (random as f64 / 4294967296.0) as f32
+  let found = for i in 0..shares.length() |{ sum: 0f32, at: 0 }| |so_far| {
+    if so_far.sum > point { break so_far }
+    { sum: so_far.sum + shares[i], at: i }
+  }
+  found.at
+}
+
+test "each is chosen as often as its share" {
+  let chosen = for i in 0..1000 { chosen([0.5f32, 0f32, 0.3f32, 0.2f32], bits(5, i)) }
+  let times = for n in 0..4 { chosen.count(f(c) = c == n) }
+  assert(times[1] == 0)
+  assert((times[0] - 500).abs() < 40 && (times[2] - 300).abs() < 40 && (times[3] - 200).abs() < 40)
+}

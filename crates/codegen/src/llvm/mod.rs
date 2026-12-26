@@ -29,6 +29,7 @@ pub mod cpu;
 pub mod crypto;
 mod debug;
 mod dot;
+mod exp;
 mod fetch;
 pub mod ffi;
 mod functions;
@@ -197,6 +198,8 @@ pub struct LlvmGenerator<'tycheck> {
   thread_sanitizer: bool,
   /// Ask for large pages for large blocks (see `with_large_pages`).
   large_pages: bool,
+  /// Keep memory the program is done with, for what it needs next (see `with_kept_memory`).
+  kept_memory: bool,
   /// How much LLVM optimizes the program (see `with_opt_level`).
   opt_level: crate::OptLevel,
   /// Which loops are made for wider processors too (see `with_wide_loops`).
@@ -256,6 +259,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       address_sanitizer: false,
       thread_sanitizer: false,
       large_pages: runtime::LARGE_PAGES,
+      kept_memory: runtime::KEEPS_MEMORY,
       opt_level: crate::OptLevel::Full,
       wide_loops: WideLoops::default(),
       units: None,
@@ -410,6 +414,19 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
 
   pub(crate) fn memory_report(&self) -> bool {
     self.memory_report
+  }
+
+  /// Whether the program keeps some of the memory it's done with, rather than give it back to the
+  /// system (see `runtime`): it does by default where the C library can be told to. For tests of
+  /// what's generated, which is then the same everywhere.
+  pub fn with_kept_memory(mut self, kept_memory: bool) -> Self {
+    self.kept_memory = kept_memory;
+    self
+  }
+
+  /// (A library leaves that to the program that loads it.)
+  pub(crate) fn kept_memory(&self) -> bool {
+    self.kept_memory && !self.library
   }
 
   pub(crate) fn large_pages(&self) -> bool {

@@ -74,6 +74,16 @@ cargo build -q --release --features llvm
 python3 bench/vector-db/run.py "$@"
 ```
 
+## Bench-language-model
+
+Time `examples/language-model`, learning, against the same in Rust with `ndarray`. Needs LLVM 22, and crates.io the first time. Extra arguments go to `bench/language-model/run.py`, e.g. `runt bench-language-model -- --rounds 2`. See `bench/language-model/README.md`.
+
+```bash
+set -euo pipefail
+cargo build -q --release --features llvm
+python3 bench/language-model/run.py "$@"
+```
+
 ## Docker
 
 Run things inside the resource-limited docker/test image.

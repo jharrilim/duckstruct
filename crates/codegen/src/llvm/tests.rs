@@ -21,6 +21,7 @@ fn llvm_for(source: &str) -> String {
   );
   LlvmGenerator::new(&tycheck)
     .with_large_pages(false)
+    .with_kept_memory(false)
     .generate_llvm()
     .expect("llvm generation")
 }
@@ -208,6 +209,7 @@ fn llvm_ir_snapshot_print_string_literal() {
   let ir = LlvmGenerator::new(&tycheck)
     .with_external_functions(ext)
     .with_large_pages(false)
+    .with_kept_memory(false)
     .generate_llvm()
     .expect("llvm generation");
   assert_snapshot!("llvm_ir_print_string_literal", normalize_llvm_ir(&ir));
@@ -246,7 +248,7 @@ fn with_prelude_generator<R>(source: &str, f: impl FnOnce(LlvmGenerator) -> R) -
 
 fn llvm_ir_with_prelude(source: &str) -> String {
   with_prelude_generator(source, |g| {
-    let g = g.with_large_pages(false);
+    let g = g.with_large_pages(false).with_kept_memory(false);
     g.generate_llvm().expect("llvm generation")
   })
 }

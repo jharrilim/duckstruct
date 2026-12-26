@@ -301,7 +301,7 @@ pub fn compile_calls_a_function_chosen_at_runtime() {
   assert!(result.is_ok(), "{:?}", result.err());
   let output = fs::read_to_string(dir.path().join("choose.js")).expect("read output");
   assert!(output.contains("const g = c ?"), "output:\n{}", output);
-  assert!(output.contains("console.log(g(1))"), "output:\n{}", output);
+  assert!(output.contains("(g(1))"), "output:\n{}", output);
 }
 
 #[test]

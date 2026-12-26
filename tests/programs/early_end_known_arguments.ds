@@ -1,0 +1,29 @@
+// Called with arrays whose lengths are known, for which they end before the places they don't have are read.
+f wrong(why: string): Result<i32, string> = Result::Err { error: why }
+
+f by_call(all: [i32]): Result<i32, string> {
+  if all.length() < 2 { wrong("one short")? }
+  all[1]
+}
+
+f by_value(all: [i32]): Result<i32, string> {
+  if all.length() < 2 { Result::Err { error: "too short" }? }
+  all[1]
+}
+
+f by_guard(all: [i32]): i32 {
+  guard all.length() >= 2 else { -1 }
+  all[1]
+}
+
+f shown(found: Result<i32, string>) = match found {
+  Result::Ok { value } => "${value}",
+  Result::Err { error } => error,
+}
+
+print(shown(by_call([])))
+print(shown(by_call([1, 2])))
+print(shown(by_value([7])))
+print(shown(by_value([7, 8])))
+print(by_guard([]))
+print(by_guard([1, 5]))

@@ -1,0 +1,29 @@
+// Functions declared to give a `number`: what they give has the type of what they're called with, also if they
+// call themselves or each other.
+struct In { a: i32, b: f64, c: i64, all: [f32] }
+let input = In::decode("{\"a\": 1000003, \"b\": 1000003.5, \"c\": 9007199254740991, \"all\": [1000003.25, 7]}")?
+f halved(x: number): number = if x < 2 { x } else { halved(x / 2) }
+f larger(x: number, y: number): number = if x > y { x } else { y }
+f doubled(x: number): number = x + x
+f even(x: number): number = if x < 1 { x } else { odd(x - 1) }
+f odd(x: number): number = if x < 1 { x } else { even(x - 1) }
+trait Half { f half(self): number; f twice_half(self): number }
+impl Half for number {
+  f half(self) = self / 2
+  f twice_half(self) = self / 4
+}
+print(halved(input.a))
+print(halved(input.b))
+print(halved(input.c))
+print(for x in input.all { halved(x) })
+print(for x in input.all { doubled(x) + 1f32 })
+print(doubled(input.c) + 1i64)
+print(doubled(input.a) + 1)
+print(for x in input.all { x.half() + 1f32 })
+print(input.a.twice_half())
+print(input.c.twice_half() + 1i64)
+print(for x in input.all { even(x % 10f32) })
+print(even(input.a % 100))
+print(larger(input.c, 3i64) + 1i64)
+let half: f(number): number = f(x) = x / 2
+print(half(7))
