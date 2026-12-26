@@ -1,11 +1,12 @@
 //! Finding the nearest vectors by comparing with every one.
 
 use crate::graph::Match;
+use crate::rows::Rows;
 use crate::vectors::dot;
 
 /// The `k` of `vectors` most like `query`, the best first, of those whose place `is_wanted`.
 pub fn search(
-  vectors: &[Vec<f32>],
+  vectors: Rows<'_>,
   query: &[f32],
   k: usize,
   is_wanted: impl Fn(usize) -> bool,

@@ -5,5 +5,6 @@ pub mod disk;
 pub mod exact;
 pub mod graph;
 pub mod index;
+pub mod rows;
 pub mod sample;
 pub mod vectors;

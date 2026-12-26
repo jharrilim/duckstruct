@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde::Serialize;
 
 use crate::graph::Graph;
+use crate::rows::Rows;
 use crate::vectors::scaled;
 use crate::{exact, graph::Match};
 
@@ -14,7 +15,8 @@ pub type Tags = BTreeMap<String, String>;
 pub struct Index {
   pub dimensions: usize,
   pub ids: Vec<String>,
-  pub vectors: Vec<Vec<f32>>,
+  /// All of their numbers, one vector after another: see `rows`.
+  pub vectors: Vec<f32>,
   pub tags: Vec<Tags>,
   pub removed: Vec<bool>,
   pub removed_count: usize,
@@ -52,15 +54,19 @@ impl Index {
     }
   }
 
+  pub fn rows(&self) -> Rows<'_> {
+    Rows::new(&self.vectors, self.dimensions)
+  }
+
   /// Adds a vector in place of the one that had its id: `true` if there was one.
   pub fn put(&mut self, id: String, vector: Vec<f32>, tags: Tags) -> bool {
     let replaced = self.remove(&id);
     self.places.insert(id.clone(), self.ids.len());
     self.ids.push(id);
-    self.vectors.push(vector);
+    self.vectors.extend(vector);
     self.tags.push(tags);
     self.removed.push(false);
-    self.graph.add(&self.vectors);
+    self.graph.add(Rows::new(&self.vectors, self.dimensions));
     replaced
   }
 
@@ -84,7 +90,12 @@ impl Index {
       xs.retain(|_| !gone.next().unwrap());
     }
     kept(&mut self.ids, &removed);
-    kept(&mut self.vectors, &removed);
+    let rows = self.rows().iter().zip(&removed);
+    self.vectors = rows
+      .filter(|(_, &gone)| !gone)
+      .flat_map(|(row, _)| row)
+      .copied()
+      .collect();
     kept(&mut self.tags, &removed);
     self.removed = vec![false; self.ids.len()];
     self.removed_count = 0;
@@ -94,14 +105,14 @@ impl Index {
       .enumerate()
       .map(|(i, id)| (id.clone(), i))
       .collect();
-    self.graph = Graph::of(&self.vectors);
+    self.graph = Graph::of(self.rows());
   }
 
   pub fn get(&self, id: &str) -> Option<Kept<'_>> {
     let place = *self.places.get(id)?;
     Some(Kept {
       id: &self.ids[place],
-      vector: &self.vectors[place],
+      vector: self.rows().row(place as u32),
       tags: &self.tags[place],
     })
   }
@@ -138,14 +149,14 @@ impl Index {
     if !exact {
       // A walk takes some 8 times as long for each vector it meets as comparing with every
       // one does.
-      let (width, most) = (*candidates.max(k), self.vectors.len() / 8);
-      let walked = self.graph.search(&self.vectors, query, width, most, fits);
+      let (width, most) = (*candidates.max(k), self.rows().len() / 8);
+      let walked = self.graph.search(self.rows(), query, width, most, fits);
       if let Some(mut found) = walked {
         found.truncate(*k);
         return found;
       }
     }
-    exact::search(&self.vectors, query, *k, fits)
+    exact::search(self.rows(), query, *k, fits)
   }
 
   /// `vector` made ready to add, or to search with. The error says what's wrong with it.
