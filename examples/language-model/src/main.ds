@@ -1,0 +1,93 @@
+// A small language model: it learns from a list of names, a letter at a time, and makes up new ones.
+//
+// - training.ds     learning
+// - making.ds       making up names
+// - model.ds        the model, a transformer, and the way back through it
+// - layers.ds       what that's made of
+// - adam.ds         how weights are changed
+// - names.ds        the names as numbers
+// - safetensors.ds  the file a model is kept in
+// - seeded.ds       numbers that look random, the same each time
+use flags::{ FlagError, Flags, Parsed }
+use making::{ made }
+use model
+use names
+use names::{ Names }
+use os::{ args, exit }
+use safetensors
+use training::{ measured, Settings, trained }
+
+let commands = Flags::new("language-model", "Learns from names, and makes up new ones.")
+  .command("train", Flags::new("language-model train", "Learns from a file of names.")
+    .option("names", "n", "names.txt", "The file, with a name on each line")
+    .option("model", "m", "names.safetensors", "Where to save what it learned")
+    .number("steps", "s", 2000, "How many times to change the weights"))
+  .command("make", Flags::new("language-model make", "Makes up names.")
+    .option("model", "m", "names.safetensors", "The file it was saved in")
+    .option("names", "n", "names.txt", "The names it learned from, to say which aren't new")
+    .number("count", "c", 20, "How many")
+    .number("seed", "s", 1, "Another gives other names")
+    .number("heat", "t", 0.8, "The higher, the stranger"))
+
+// Ends the program, saying why.
+f stop(why: string) {
+  print(why)
+  exit(2)
+}
+
+// The value of `result`, or the end of the program.
+f sure(result) = match result {
+  Result::Ok { value } => value,
+  Result::Err { error } => stop(error),
+}
+
+f whole(flags: Parsed, name: string, least: i32): i32 {
+  let n = flags.number(name)
+  if n % 1 != 0 || n < least || n > 1000000 {
+    stop("--${name} must be a whole number from ${least} to 1000000")
+  }
+  n as i32
+}
+
+f train(flags: Parsed) {
+  let steps = whole(flags, "steps", 1)
+  let { learned, kept } = names::split(sure(names::read(flags.get("names")).await))
+  print("learning from ${learned.all.length()} names, with ${kept.all.length()} kept apart")
+  let model = trained(
+    learned,
+    Settings { steps },
+    f(step, loss) = print("step ${step}: loss ${(loss as f64).to_fixed(3)}"),
+  )
+  let loss = measured(model, kept) as f64
+  print("done: loss ${loss.to_fixed(3)}, of the names kept apart")
+  sure(safetensors::save(flags.get("model"), model.named()).await)
+  print("saved ${flags.get("model")}")
+}
+
+f make(flags: Parsed) {
+  let path = flags.get("model")
+  let model = match model::from_named(sure(safetensors::load(path).await), names::CHOICES) {
+    Option::Some { value } => value,
+    Option::None => stop("${path} has another kind of model"),
+  }
+  let known =
+    (for name in sure(names::read(flags.get("names")).await).all { names::text(name) }).to_set()
+  let (seed, heat) = (whole(flags, "seed", 0), flags.number("heat") as f32)
+  if !(heat > 0f32) { stop("--heat must be above 0") }
+  for at in 0..whole(flags, "count", 1) {
+    let name = made(model, seed, at, heat)
+    print(if known.has(name) { name + " (a real one)" } else { name })
+  }
+}
+
+match commands.parse(args()) {
+  Result::Ok { value } => match value.command() {
+    Option::Some { value: { name, flags } } => if name == "train" {
+      train(flags)
+    } else {
+      make(flags)
+    },
+    Option::None => {},
+  },
+  Result::Err { error } => stop(error.message()),
+}

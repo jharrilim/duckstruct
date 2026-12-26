@@ -1,0 +1,103 @@
+// Tensors in a file, as `safetensors` has them, which most tools for models can read
+// (https://github.com/huggingface/safetensors):
+//
+// - 8 bytes: how long the next part is
+// - JSON: each tensor's name, with its type, its shape, and where its numbers start and end in the rest
+// - the numbers of all of them, the least significant byte first
+use file
+use json
+use json::{ Access }
+use tensor::{ Tensor }
+
+struct Entry { dtype: string, shape: [i32], data_offsets: [i32] }
+
+// Writes `tensors`, by their names. The error says why it couldn't.
+pub f save(path: string, tensors: Map<string,Tensor<f32>>): Task<Result<number, string>> {
+  let none: Map<string, Entry> = [:]
+  let header = for { key: name, value: t } in tensors |{ entries: none, end: 0 }| |so_far| {
+    let end = so_far.end + 4 * t.length()
+    let entry = Entry { dtype: "F32", shape: t.shape(), data_offsets: [so_far.end, end] }
+    { entries: so_far.entries.set(name, entry), end }
+  }
+  let text = json::encode(header.entries).to_bytes()
+  let start = (text.length() as i64).to_le_bytes() + text
+  let all = for { value } in tensors |start| |all| all + value.numbers().to_le_bytes()
+  match file::write_bytes(path, all).await {
+    Result::Ok { value } => Result::Ok { value },
+    Result::Err { error } => Result::Err { error: error.message() },
+  }
+}
+
+// The tensors in the file at `path`, by their names. The error says why there are none.
+pub f load(path: string): Task<Result<Map<string,Tensor<f32>>, string>> =
+  match file::read_bytes(path).await {
+    Result::Ok { value } => match read(value) {
+      Result::Ok { value } => Result::Ok { value },
+      Result::Err { error } => Result::Err { error: "${path} ${error}" },
+    },
+    Result::Err { error } => Result::Err { error: error.message() },
+  }
+
+f read(all: bytes): Result<Map<string,Tensor<f32>>, string> {
+  if all.length() < 8 { wrong("is too short to have tensors")? }
+  let size = all.read_i64_le(0)
+  if size < 2 || size > (all.length() - 8) as i64 { wrong("isn't a file of tensors")? }
+  let start = 8 + size as i32
+  let header = match all.slice(8, start).to_text() {
+    Result::Ok { value } => match json::parse(value) {
+      Result::Ok { value } => value.as_object(),
+      _ => Option::None,
+    },
+    _ => Option::None,
+  }
+  let entries = match header {
+    Option::Some { value } => value,
+    Option::None => wrong("isn't a file of tensors")?,
+  }
+  let none: Map<string,Tensor<f32>> = [:]
+  // (`__metadata__` is there for people to read.)
+  for { key, value } in entries where key != "__metadata__" |none| |tensors| {
+    let entry = match Entry::from_json(value) {
+      Result::Ok { value } => value,
+      Result::Err { error } => {
+        let why: Result<Entry, string> = Result::Err {
+          error: "has a \"${key}\" that isn't a tensor: ${error.message()}",
+        }
+        why?
+      },
+    }
+    if entry.dtype != "F32" {
+      wrong("has a \"${key}\" of ${entry.dtype}, where only F32 can be read")?
+    }
+    let count = for n in entry.shape |1i64| |count| count * n as i64
+    let fits = match entry.data_offsets {
+      [from, to] => from >= 0 && to <= all.length() - start && (to - from) as i64 == 4i64 * count,
+      _ => false,
+    }
+    if !fits { wrong("is damaged: \"${key}\" isn't all there")? }
+    let numbers = all.read_f32s_le(start + entry.data_offsets[0], count as i32)
+    tensors.set(key, Tensor::new(numbers, entry.shape))
+  }
+}
+
+f wrong(why: string): Result<Map<string,Tensor<f32>>, string> = Result::Err { error: why }
+
+test "tensors come back as they were" {
+  let one = Tensor::new([1.5f32, -2f32, 0f32, 1e-9f32, 5f32, 6f32], [2, 3])
+  let two = Tensor::new([7f32], [1])
+  let path = file::temp_folder().await?.path + "/some.safetensors"
+  save(path, ["one": one, "two": two]).await?
+  let back = load(path).await?
+  assert(back.keys() == ["one", "two"])
+  assert(back["one"].numbers() == one.numbers() && back["one"].shape() == [2, 3])
+  assert(back["two"].numbers() == [7])
+}
+
+test "what isn't a file of tensors is an error" {
+  assert(read(b"") is Result::Err)
+  assert(read(b"12345678{}") is Result::Err)
+  let header = "{\"a\":{\"dtype\":\"F32\",\"shape\":[2],\"data_offsets\":[0,8]}}"
+  let start = (header.length() as i64).to_le_bytes() + header.to_bytes()
+  assert(read(start + b"12345678") is Result::Ok)
+  assert(read(start + b"1234567") is Result::Err)
+}

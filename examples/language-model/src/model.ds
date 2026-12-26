@@ -1,0 +1,153 @@
+// A small transformer: it's given a text's first letters, and gives each letter a score for being the
+// next.
+use layers::{ attention, feed, flat, norm }
+use math::{ Math }
+use seeded::{ bits }
+use tensor::{ Tensor }
+
+// How a model is made: how many numbers stand for each place in a text, and how many blocks there are.
+let WIDTH = 64
+let BLOCKS = 2
+let HEADS = 4
+
+pub struct Block {
+  query: Tensor<f32>,
+  key: Tensor<f32>,
+  value: Tensor<f32>,
+  mix: Tensor<f32>,
+  up: Tensor<f32>,
+  down: Tensor<f32>,
+}
+
+// A model's weights. The gradients of them are kept as one of these too.
+pub struct Model {
+  // What stands for each letter, and what's added to it for each place in the text.
+  letters: Tensor<f32>,
+  places: Tensor<f32>,
+  blocks: [Block],
+  // From what stands for a place to a score for each letter.
+  scores: Tensor<f32>,
+}
+
+impl Model {
+  // How many letters of a text it can be given, at most.
+  f longest(self): i32 = self.places.shape()[0]
+
+  // Its tensors, in the order `of` takes them back.
+  f tensors(self): [Tensor<f32>] {
+    let of_blocks = self.blocks.flat_map(f(b) = [b.query, b.key, b.value, b.mix, b.up, b.down])
+    [self.letters, self.places] + of_blocks + [self.scores]
+  }
+
+  // The same by names, for a file.
+  f named(self): Map<string,Tensor<f32>> {
+    let none: Map<string,Tensor<f32>> = [:]
+    let tensors = self.tensors()
+    for i in 0..tensors.length() |none| |all| all.set(names(self.blocks.length())[i], tensors[i])
+  }
+}
+
+f names(blocks: i32): [string] {
+  let of_block = f(b: i32) = for part in ["query", "key", "value", "mix", "up", "down"] {
+    "blocks.${b}.${part}"
+  }
+  ["letters", "places"] + (0..blocks).flat_map(of_block) + ["scores"]
+}
+
+pub f of(tensors: [Tensor<f32>]): Model {
+  let count = (tensors.length() - 3) / 6
+  Model {
+    letters: tensors[0],
+    places: tensors[1],
+    blocks: for b in 0..count {
+      let [query, key, value, mix, up, down] = tensors.slice(2 + b * 6, 8 + b * 6)
+      Block { query, key, value, mix, up, down }
+    },
+    scores: tensors[2 + count * 6],
+  }
+}
+
+// The model for `choices` letters whose tensors were `named`, or `None` if these are something else's.
+pub f from_named(tensors: Map<string,Tensor<f32>>, choices: i32): Option<Model> {
+  let places = tensors.get("places")?.shape()
+  guard places.length() == 2 && places[0] > 0 else { Option::None? }
+  let like = new(choices, places[0])
+  let wanted = like.tensors()
+  let found = for name in names(like.blocks.length()) { tensors.get(name)? }
+  guard (0..found.length()).all(f(i) = found[i].shape() == wanted[i].shape()) else { Option::None? }
+  of(found)
+}
+
+// One that hasn't learned anything, for texts of up to `places` of `choices` letters.
+pub f new(choices: i32, places: i32): Model {
+  // Small numbers that look random, but are the same each time. What's added to a place starts as 0.
+  let random = f(seed: i32, rows: i32, cols: i32) {
+    let most = (3.0 / WIDTH as f64).sqrt()
+    let number = f(i: i32) = ((bits(seed, i) as f64 / 2147483647.5 - 1.0) * most) as f32
+    Tensor::new(for i in 0..rows * cols { number(i) }, [rows, cols])
+  }
+  Model {
+    letters: random(10, choices, WIDTH),
+    places: random(11, places, WIDTH),
+    blocks: for b in 0..BLOCKS {
+      let seed = 100 * (b + 1)
+      Block {
+        query: random(seed, WIDTH, WIDTH),
+        key: random(seed + 1, WIDTH, WIDTH),
+        value: random(seed + 2, WIDTH, WIDTH),
+        mix: Tensor::filled([WIDTH, WIDTH], 0f32),
+        up: random(seed + 3, WIDTH, 4 * WIDTH),
+        down: Tensor::filled([4 * WIDTH, WIDTH], 0f32),
+      }
+    },
+    scores: Tensor::filled([WIDTH, choices], 0f32),
+  }
+}
+
+// What `block` makes of `x`: each layer adds to what stands for a place.
+f through(block: Block, x: Tensor<f32>) {
+  let { query, key, value, mix, up, down } = block
+  let normed = norm(x)
+  let told = attention(normed.out, query, key, value, mix, HEADS)
+  let x = x.add(told.out)
+  let normed_again = norm(x)
+  let made = feed(normed_again.out, up, down)
+  let back = f(g: Tensor<f32>) {
+    let of_made = made.back(g)
+    let g = g.add(normed_again.back(of_made.x))
+    let of_told = told.back(g)
+    let { query, key, value, mix } = of_told
+    {
+      x: g.add(normed.back(of_told.x)),
+      block: Block { query, key, value, mix, up: of_made.up, down: of_made.down },
+    }
+  }
+  { out: x.add(made.out), back }
+}
+
+// The scores for what comes after each place of `given`, of shape [texts, places, letters], and the way
+// back from their gradient to those of the model's weights.
+pub f scored(model: Model, given: Tensor<f32>) {
+  let [texts, places, _] = given.shape()
+  let start = given.matmul(model.letters).add(model.places.slice(0, places))
+  let blocks = for block in model.blocks |{ x: start, backs: [] }| |so_far| {
+    let { out, back } = through(block, so_far.x)
+    { x: out, backs: so_far.backs.push(back) }
+  }
+  let normed = norm(blocks.x)
+  let back = f(g: Tensor<f32>) {
+    let of_x = normed.back(g.matmul(model.scores.transpose()))
+    let ends = for b in 0..blocks.backs.length() |{ g: of_x, blocks: [] }| |so_far| {
+      let made = blocks.backs[blocks.backs.length() - 1 - b](so_far.g)
+      { g: made.x, blocks: [made.block] + so_far.blocks }
+    }
+    let of_places = ends.g.sum_along(0).reshape([places, WIDTH])
+    Model {
+      letters: flat(given).transpose().matmul(flat(ends.g)),
+      places: of_places,
+      blocks: ends.blocks,
+      scores: flat(normed.out).transpose().matmul(flat(g)),
+    }
+  }
+  { out: normed.out.matmul(model.scores), back }
+}

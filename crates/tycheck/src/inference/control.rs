@@ -1599,10 +1599,15 @@ impl TyCheck {
     scope.declare_pending(functions);
     self.declare_structs(scope, stmts, module_map);
     let count = stmts.len();
+    // Whether a statement surely ends the function, for the call its body is checked for.
+    let mut left = false;
     let stmts = stmts
       .iter()
       .enumerate()
-      .map(|(i, stmt)| {
+      .map_while(|(i, stmt)| {
+        if left {
+          return None;
+        }
         // A `let` or function that shadows a name already in scope (an earlier one in this
         // block, or a parameter or definition around it) goes by a hidden name of its own,
         // which references after it use: the earlier binding keeps its name, for a `let`'s
@@ -1654,10 +1659,15 @@ impl TyCheck {
         if let (Stmt::Expr(e), true) = (stmt, i + 1 < count) {
           self.warn_unused_result(e, &typed);
         }
-        typed
+        // What's after it doesn't run, and may well be wrong for what the call gives (`if
+        // xs.length() < 2 { short()? }`, and then `xs[1]`).
+        left = !self.inlining.is_empty() && self.surely_leaves(typed.value());
+        Some(typed)
       })
       .collect::<Vec<_>>();
-    let ty = if let Some(last) = stmts.last() {
+    let ty = if left {
+      Ty::Never
+    } else if let Some(last) = stmts.last() {
       self.ty_db.expr(last.value()).ty()
     } else {
       Ty::Generic
@@ -1666,5 +1676,20 @@ impl TyCheck {
     self.forget_ahead(scope.depth() - 1);
     scope.pop_frame();
     self.ty_db.alloc(TypedExpr::Block { stmts, ty })
+  }
+
+  /// Whether `idx` is a `?` on what's known to be an `Err` or a `None`, or ends the program.
+  fn surely_leaves(&self, idx: &TypedDatabaseIdx) -> bool {
+    match self.ty_db.expr(idx) {
+      TypedExpr::FunctionCall { ty: Ty::Never, .. } => true,
+      TypedExpr::Try { expr, fails, .. } => match self.ty_db.expr(expr).ty() {
+        Ty::Instance(name, ..) => *name == **fails,
+        _ => false,
+      },
+      TypedExpr::Block { stmts, .. } => stmts
+        .last()
+        .is_some_and(|last| self.surely_leaves(last.value())),
+      _ => false,
+    }
   }
 }

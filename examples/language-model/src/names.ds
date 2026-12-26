@@ -1,0 +1,105 @@
+// The names to learn from, as numbers: what a model is given, and what it should have guessed.
+use file
+use seeded::{ bits }
+use tensor::{ Tensor }
+
+// What there is to guess: one of 26 letters, or that the name ends. That's 0, which every name starts
+// after too.
+pub let CHOICES = 27
+let END = 0
+let LETTERS = "abcdefghijklmnopqrstuvwxyz"
+
+// Each name as its letters' numbers, 1 to 26.
+pub struct Names { all: [[i32]], longest: i32 }
+
+// The names in the file at `path`, a line for each.
+pub f read(path: string): Task<Result<Names, string>> = match file::read(path).await {
+  Result::Err { error } => Result::Err { error: error.message() },
+  Result::Ok { value } => of(value.trim().split("\n")),
+}
+
+pub f of(names: [string]): Result<Names, string> {
+  let all = for name in names { numbers(name) }
+  match names.find(f(name) = !numbers(name).all(f(n) = n >= 1 && n <= 26)) {
+    Option::Some { value } => Result::Err { error: "\"${value}\" isn't all letters from a to z" },
+    Option::None => {
+      let longest = for name in all |0| |most| if name.length() > most {
+        name.length()
+      } else {
+        most
+      }
+      Result::Ok { value: Names { all, longest } }
+    },
+  }
+}
+
+f numbers(name: string): [i32] = for b in name.to_bytes() { b as i32 - 96 }
+
+// A name of its letters' numbers.
+pub f text(letters: [i32]): string = (for n in letters { LETTERS.slice(n - 1, n) }).join("")
+
+// One name in ten is kept apart, to see how well a model does with names it hasn't learned from.
+pub f split(names: Names): { learned: Names, kept: Names } {
+  let part = f(is_kept: boolean) = for i in 0..names.all.length() where (i % 10 == 0) == is_kept {
+    names.all[i]
+  }
+  {
+    learned: Names { ...names, all: part(false) },
+    kept: Names { ...names, all: part(true) },
+  }
+}
+
+// Several names at once. Both are of shape [names, places, `CHOICES`], with a 1 at what's there. In
+// `given`, place 0 has the start, and each after it the letter before. In `right` each has the letter that
+// belongs there, or the end; what's after that has no 1, so it doesn't count.
+pub struct Batch { given: Tensor<f32>, right: Tensor<f32> }
+
+pub f batch(names: Names, which: [i32]): Batch {
+  let places = names.longest + 1
+  let ones = f(at: f([i32], i32): i32) {
+    let choices = which.flat_map(f(i) = for place in 0..places { at(names.all[i], place) })
+    shares_of(choices, [which.length(), places, CHOICES])
+  }
+  Batch {
+    given: ones(f(name, place) = if place == 0 || place > name.length() {
+      END
+    } else {
+      name[place - 1]
+    }),
+    right: ones(f(name, place) = if place < name.length() {
+      name[place]
+    } else if place == name.length() {
+      END
+    } else {
+      -1
+    }),
+  }
+}
+
+// A 1 at each of `choices`, or none for -1.
+pub f shares_of(choices: [i32], shape: [i32]): Tensor<f32> = Tensor::new(
+  for i in 0..choices.length() * CHOICES {
+    if choices[i / CHOICES] == i % CHOICES { 1f32 } else { 0f32 }
+  },
+  shape,
+)
+
+// Which `count` names to learn from at `step`: any, but the same each time the program runs.
+pub f chosen(names: Names, count: i32, step: i32): [i32] =
+  for i in 0..count { (bits(2, step * count + i) % (names.all.length() as u64)) as i32 }
+
+test "a batch has each name after its start, and up to its end" {
+  let names = of(["ab", "c"])?
+  assert(names.longest == 2)
+  let { given, right } = batch(names, [0, 1])
+  assert(given.shape() == [2, 3, 27])
+  assert(given.argmax(2).numbers() == [0, 1, 2, 0, 3, 0])
+  assert(right.argmax(2).numbers() == [1, 2, 0, 3, 0, 0])
+  // What comes after the end of "c" doesn't count.
+  assert(right.sum_along(2).numbers() == [1, 1, 1, 1, 1, 0])
+}
+
+test "only letters can be learned" {
+  assert(of(["ab", "Bo"]) is Result::Err)
+  assert(text(numbers("zelda")) == "zelda")
+}

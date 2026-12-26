@@ -1369,6 +1369,18 @@ impl TyCheck {
           false => Some(*object),
         };
         if let Some(param_idx) = learned {
+          // What a call gives (`let out = x.twice()`, `x` a parameter) and isn't known yet: what's
+          // read of it, or called, isn't all that it has.
+          let value = self.ty_db.expr(&param_idx);
+          let named = matches!(
+            value,
+            TypedExpr::FunctionParameter { .. }
+              | TypedExpr::VariableRef { .. }
+              | TypedExpr::Object { .. }
+          );
+          if is_variable && !named && matches!(*value.ty_ref(), Ty::Generic) {
+            return;
+          }
           self
             .ty_db
             .edit_ty(&param_idx, |original_ty| match original_ty {

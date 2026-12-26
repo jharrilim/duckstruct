@@ -1,0 +1,13 @@
+// Numbers that look random but are worked out from a seed, so that each run gets the same ones.
+
+// 32 bits for the `at`th number of `seed`. (Each step can be undone, so no two `at`s of one seed
+// give the same. The multipliers are MurmurHash3's.)
+pub f bits(seed: i32, at: i32): u64 = stirred(stirred(seed as u32 as u64) ^ (at as u32 as u64))
+
+let MASK = 0xffffffffu64
+
+f stirred(x: u64): u64 {
+  let x = ((x ^ (x >> 16)) * 0x85ebca6bu64) & MASK
+  let x = ((x ^ (x >> 13)) * 0xc2b2ae35u64) & MASK
+  x ^ (x >> 16)
+}

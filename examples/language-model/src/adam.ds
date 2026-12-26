@@ -1,0 +1,47 @@
+// How weights are changed so that the loss goes down: a step against the gradient, of about the same
+// size for each number, however large its gradient. This is Adam ("Adam: A Method for Stochastic
+// Optimization", by Kingma and Ba).
+use math::{ Math }
+use tensor::{ Tensor }
+
+// What's kept of the gradients so far, for each tensor: a mean, and a mean of their squares, both
+// mostly of the latest.
+pub struct Adam { means: [Tensor<f32>], squares: [Tensor<f32>], steps: i32 }
+
+let KEPT = 0.9f32
+let SQUARES_KEPT = 0.99f32
+
+pub f new(weights: [Tensor<f32>]): Adam {
+  let none = for w in weights { Tensor::filled(w.shape(), 0f32) }
+  Adam { means: none, squares: none, steps: 0 }
+}
+
+// The weights after a step of `size`, and what to go on with.
+pub f step(adam: Adam, weights: [Tensor<f32>], gradients: [Tensor<f32>], size: f32) {
+  let steps = adam.steps + 1
+  let means = for i in 0..weights.length() {
+    adam.means[i].mul(KEPT).add(gradients[i].mul(1f32 - KEPT))
+  }
+  let squares = for i in 0..weights.length() {
+    adam.squares[i].mul(SQUARES_KEPT).add(gradients[i].mul(gradients[i]).mul(1f32 - SQUARES_KEPT))
+  }
+  // (They start at 0, so the first ones are too small by this.)
+  let whole = 1f32 - KEPT.pow(steps as f64) as f32
+  let squares_whole = 1f32 - SQUARES_KEPT.pow(steps as f64) as f32
+  let weights = for i in 0..weights.length() {
+    let far = squares[i].map(f(n) = (n / squares_whole).sqrt() as f32 + 1e-8f32)
+    weights[i].sub(means[i].mul(size / whole).div(far))
+  }
+  { weights, adam: Adam { means, squares, steps } }
+}
+
+test "it finds the lowest point" {
+  // The gradient of (x - 3)² + (y + 1)².
+  let gradient = f(at: Tensor<f32>) = at.sub(Tensor::new([3f32, -1f32], [2])).mul(2f32)
+  let start = [Tensor::new([0f32, 0f32], [2])]
+  let end = for _ in 0..500 |{ weights: start, adam: new(start) }| |so_far| {
+    step(so_far.adam, so_far.weights, [gradient(so_far.weights[0])], 0.05f32)
+  }
+  let [x, y] = end.weights[0].numbers()
+  assert((x - 3f32).abs() < 0.01f32 && (y + 1f32).abs() < 0.01f32)
+}

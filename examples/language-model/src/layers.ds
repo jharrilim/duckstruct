@@ -1,0 +1,169 @@
+// What a model is made of. Each layer gives what it makes of its input, `out`, and the way back
+// through it: `back(g)`, where `g` says how much the loss changes with each number of `out`, says how
+// much it changes with each number that went in, and with each weight. That's its gradient.
+//
+// (A function keeps what it uses of where it's written, so `back` has all that was worked out on the
+// way there.)
+//
+// `x` is of shape [batch, time, width]: several texts at once, and for each place in them the numbers
+// that stand for it.
+use math::{ Math }
+use tensor::{ Tensor }
+
+// Each place's numbers, made larger or smaller until the mean of their squares is 1.
+pub f norm(x: Tensor<f32>) {
+  let width = x.shape()[2] as f32
+  let scale = x.mul(x).sum_along(2).map(f(sum) = 1f32 / (sum / width + 0.00001f32).sqrt() as f32)
+  let out = x.mul(scale)
+  let back = f(g: Tensor<f32>) = g.sub(out.mul(out.mul(g).sum_along(2).div(width))).mul(scale)
+  { out, back }
+}
+
+// Each place by itself: more numbers made of its own, those below 0 dropped, and as many as before
+// made of those.
+pub f feed(x: Tensor<f32>, up: Tensor<f32>, down: Tensor<f32>) {
+  let sums = x.matmul(up)
+  let hidden = sums.map(f(n) = if n > 0f32 { n } else { 0f32 })
+  let back = f(g: Tensor<f32>) {
+    let kept = sums.map(f(n) = if n > 0f32 { 1f32 } else { 0f32 })
+    let inner = g.matmul(down.transpose()).mul(kept)
+    { x: inner.matmul(up.transpose()), up: weights(x, inner), down: weights(hidden, g) }
+  }
+  { out: hidden.matmul(down), back }
+}
+
+// How places learn of those before them. Each has a `query`, what it's looking for, a `key`, what it
+// has, and a `value`, what it tells. It gets a mix of the values before it and its own, mostly those
+// whose keys are like its query. There are several `heads`, each looking for something else with its
+// part of the numbers.
+pub f attention(
+  x: Tensor<f32>,
+  query: Tensor<f32>,
+  key: Tensor<f32>,
+  value: Tensor<f32>,
+  mix: Tensor<f32>,
+  heads: i32,
+) {
+  let (batch, time, width) = (x.shape()[0], x.shape()[1], x.shape()[2])
+  let part = width / heads
+  // From [batch, time, width] to [batch, heads, time, part], and back.
+  let apart = f(t: Tensor<f32>) = t.reshape([batch, time, heads, part]).swap(1, 2)
+  let together = f(t: Tensor<f32>) = t.swap(1, 2).reshape([batch, time, width])
+
+  let q = apart(x.matmul(query))
+  let k = apart(x.matmul(key))
+  let v = apart(x.matmul(value))
+  let scale = 1f32 / (part.sqrt() as f32)
+  let shares = softmax(q.matmul(k.transpose()).mul(scale).add(only_before(time)))
+  let told = together(shares.matmul(v))
+  let back = f(g: Tensor<f32>) {
+    let told_g = apart(g.matmul(mix.transpose()))
+    let shares_g = told_g.matmul(v.transpose())
+    let scores_g = shares.mul(shares_g.sub(shares.mul(shares_g).sum_along(3))).mul(scale)
+    let q_g = together(scores_g.matmul(k))
+    let k_g = together(scores_g.transpose().matmul(q))
+    let v_g = together(shares.transpose().matmul(told_g))
+    {
+      x: q_g
+        .matmul(query.transpose())
+        .add(k_g.matmul(key.transpose()))
+        .add(v_g.matmul(value.transpose())),
+      query: weights(x, q_g),
+      key: weights(x, k_g),
+      value: weights(x, v_g),
+      mix: weights(told, g),
+    }
+  }
+  { out: told.matmul(mix), back }
+}
+
+// How far off guesses are: the mean of `-ln(p)`, `p` being the share that was given to what's right. In
+// `right` each place has a 1 at that, or nothing if the place doesn't count.
+pub f loss(scores: Tensor<f32>, right: Tensor<f32>) {
+  let shares = softmax(scores)
+  let count = right.sum()
+  // (One too small for an `f32` would be 0, which has no logarithm.)
+  let out = right.mul(shares.map(f(p) = (p + 1e-30f32).ln() as f32)).sum() / -count
+  let back = f() = shares.mul(right.sum_along(2)).sub(right).div(count)
+  { out, back }
+}
+
+// Scores as shares of 1, along the last dimension.
+pub f softmax(scores: Tensor<f32>): Tensor<f32> {
+  let last = scores.shape().length() - 1
+  let raised = scores.sub(scores.max_along(last)).map(f(n) = n.exp() as f32)
+  raised.div(raised.sum_along(last))
+}
+
+// Added to scores of [time, time], it leaves only places up to each one's own.
+f only_before(time: i32): Tensor<f32> =
+  Tensor::from([time, time], f(at) = if at[1] > at[0] { -1e9f32 } else { 0f32 })
+
+// The gradient of weights that made something, whose gradient is `g`, of `x`: that from every place of
+// every text, added up.
+f weights(x: Tensor<f32>, g: Tensor<f32>): Tensor<f32> = flat(x).transpose().matmul(flat(g))
+
+// All places as the rows of one matrix.
+pub f flat(t: Tensor<f32>): Tensor<f32> {
+  let width = t.shape()[2]
+  t.reshape([t.length() / width, width])
+}
+
+// Numbers from -1 to 1 that look random.
+f made(shape: [i32], seed: i32): Tensor<f32> = Tensor::from(shape, f(at) {
+  let place = for i in at |seed| |n| (n * 31 + i * 17 + 7) % 1009
+  place as f32 / 504f32 - 1f32
+})
+
+// Whether `gradient` is that of `of` at `t`, tried out: how much what it gives changes when each number
+// is made a little larger, and a little smaller.
+f is_right(t: Tensor<f32>, gradient: Tensor<f32>, of: f(Tensor<f32>): f32): boolean {
+  let step = 0.001f32
+  let numbers = t.numbers()
+  gradient.shape() == t.shape() && (0..t.length()).all(f(i) {
+    let at = f(n: f32) = of(Tensor::new(numbers.set(i, numbers[i] + n), t.shape()))
+    let slope = (at(step) - at(-step)) / (2f32 * step)
+    (slope - gradient.numbers()[i]).abs() < 0.002f32
+  })
+}
+
+test "the way back through norm" {
+  let (x, g) = (made([2, 3, 4], 1), made([2, 3, 4], 2))
+  assert(is_right(x, norm(x).back(g), f(x) = norm(x).out.mul(g).sum()))
+}
+
+test "the way back through feed" {
+  let (x, up, down) = (made([2, 3, 4], 1), made([4, 6], 2), made([6, 4], 3))
+  let g = made([2, 3, 4], 4)
+  let back = feed(x, up, down).back(g)
+  assert(is_right(x, back.x, f(x) = feed(x, up, down).out.mul(g).sum()))
+  assert(is_right(up, back.up, f(up) = feed(x, up, down).out.mul(g).sum()))
+  assert(is_right(down, back.down, f(down) = feed(x, up, down).out.mul(g).sum()))
+}
+
+test "the way back through attention" {
+  let x = made([2, 3, 4], 1)
+  let (q, k, v, m) = (made([4, 4], 2), made([4, 4], 3), made([4, 4], 4), made([4, 4], 5))
+  let g = made([2, 3, 4], 6)
+  let back = attention(x, q, k, v, m, 2).back(g)
+  assert(is_right(x, back.x, f(x) = attention(x, q, k, v, m, 2).out.mul(g).sum()))
+  assert(is_right(q, back.query, f(q) = attention(x, q, k, v, m, 2).out.mul(g).sum()))
+  assert(is_right(k, back.key, f(k) = attention(x, q, k, v, m, 2).out.mul(g).sum()))
+  assert(is_right(v, back.value, f(v) = attention(x, q, k, v, m, 2).out.mul(g).sum()))
+  assert(is_right(m, back.mix, f(m) = attention(x, q, k, v, m, 2).out.mul(g).sum()))
+}
+
+test "a place isn't told of those after it" {
+  let w = made([4, 4], 2)
+  let of = f(x: Tensor<f32>) = attention(x, w, w, w, w, 2).out.at(0).slice(0, 2).numbers()
+  let x = made([1, 3, 4], 1)
+  assert(of(x) == of(Tensor::new(x.numbers().set(9, 100f32), x.shape())))
+}
+
+test "the way back from the loss" {
+  let scores = made([1, 3, 4], 1)
+  // (The last place doesn't count.)
+  let right =
+    Tensor::from([1, 3, 4], f(at) = if at[1] < 2 && at[2] == at[1] + 1 { 1f32 } else { 0f32 })
+  assert(is_right(scores, loss(scores, right).back(), f(scores) = loss(scores, right).out))
+}

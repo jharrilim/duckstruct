@@ -1,0 +1,6 @@
+entrypoint = "src/main.ds"
+name = "language-model"
+
+[target]
+backend = "llvm"
+link = true
