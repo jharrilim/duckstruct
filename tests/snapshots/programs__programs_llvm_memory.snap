@@ -27,6 +27,7 @@ block_functions_mutual: live=0 allocations=0 bytes=0
 block_redefinition: live=0 allocations=19 bytes=1183
 block_types: live=0 allocations=116 bytes=4162
 block_types_in_use: live=0 allocations=99 bytes=4822
+boolean_arrays: live=0 allocations=351 bytes=37570
 booleans: live=0 allocations=0 bytes=0
 borrowed_values: live=0 allocations=113 bytes=6582
 bytes: live=0 allocations=3 bytes=107

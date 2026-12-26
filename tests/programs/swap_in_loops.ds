@@ -1,0 +1,21 @@
+// `swap` where it's called, in arrays held by one and by several, up to an index that isn't there.
+struct Input { n: i32, words: [string] }
+let input = Input::decode("{\"n\": 9, \"words\": [\"a\", \"b\", \"c\", \"d\"]}")?
+
+struct Item { name: string, at: i32 }
+
+f reversed<T>(xs: [T]): [T] = for i in 0..xs.length() / 2 |xs| |xs| xs.swap(i, xs.length() - 1 - i)
+
+f sorted(xs: [i32]): [i32] = for _ in 0..xs.length() |xs| |xs|
+  for i in 1..xs.length() |xs| |xs| if xs[i - 1] > xs[i] { xs.swap(i - 1, i) } else { xs }
+
+let numbers = for i in 0..input.n { i * 7 % input.n }
+print(reversed(numbers))
+print(sorted(numbers))
+// (Still as it was.)
+print(numbers)
+print(reversed(input.words))
+print(input.words.swap(2, 2))
+let items = for at in 0..input.words.length() { Item { name: input.words[at], at } }
+print((for item in reversed(items) { "${item.name}${item.at}" }).join(" "))
+print(input.words.swap(1, input.n))

@@ -11,8 +11,8 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{
-  AggregateValueEnum, BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PhiValue,
-  PointerValue, StructValue, ValueKind,
+  AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum, FunctionValue,
+  InstructionOpcode, PhiValue, PointerValue, StructValue, ValueKind,
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
@@ -141,6 +141,13 @@ pub(crate) fn build_module<'ctx>(
           context.create_enum_attribute(id, value),
         );
       }
+    }
+    if f.is_small_but_for_failures() {
+      let id = inkwell::attributes::Attribute::get_named_enum_kind_id("inlinehint");
+      function.add_attribute(
+        inkwell::attributes::AttributeLoc::Function,
+        context.create_enum_attribute(id, 0),
+      );
     }
     // One C calls: narrow values widened as C's calling convention says.
     if let Some((params, ret)) = program.c_functions.get(&f.name) {
@@ -632,12 +639,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
             builder.set_current_debug_location(debug.location(context, f, *at));
           }
           let fail = self.rc().fail_with(parts)?;
-          let mut args: Vec<BasicMetadataValueEnum> = block
-            .term
-            .operands()
-            .iter()
-            .map(|v| values[v].into())
-            .collect();
+          let mut args: Vec<BasicMetadataValueEnum> = Vec::new();
+          for v in block.term.operands() {
+            args.push(converted_here(builder, values[&v])?.into());
+          }
           args.push(where_text(*at)?.into());
           args.push(failed_in()?.into());
           e(builder.build_call(fail, &args, ""))?;
@@ -2514,10 +2519,14 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let set = self.rc().set(dest_kind()?, sure)?;
         let args = [value(xs).into(), value(i).into(), value(x).into()];
         let site = e(builder.build_call(set, &args, "set"))?;
-        match site.try_as_basic_value() {
-          ValueKind::Basic(v) => Some(v),
-          _ => return Err("MIR: set returned no value".to_string()),
-        }
+        let ValueKind::Basic(v) = site.try_as_basic_value() else {
+          return Err("MIR: set returned no value".to_string());
+        };
+        // It's as long as before, which LLVM can't tell of a copy. So what was checked for the one
+        // before needs no other check.
+        let (_, len) = array::array_parts(builder, values[xs].into_struct_value())?;
+        let same = e(builder.build_insert_value(v.into_struct_value(), len, 1, "as_long"))?;
+        Some(same.into_struct_value().into())
       }
       Op::ArrayLone(xs) => {
         let lone = self.rc().lone(func.kind(*xs))?;
@@ -2704,4 +2713,25 @@ fn put_part<'ctx>(
     }
   };
   Ok(e(builder.build_insert_value(whole, part, *i, ""))?.into_struct_value())
+}
+
+/// `v`, or if it's a whole number made a float, that number made one here. It's for a message as
+/// the program stops: worked out ahead of the check, it would be each time that goes well too.
+fn converted_here<'ctx>(
+  builder: &Builder<'ctx>,
+  v: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, String> {
+  let made = v
+    .as_instruction_value()
+    .filter(|made| made.get_opcode() == InstructionOpcode::SIToFP);
+  let whole = made
+    .and_then(|made| made.get_operand(0))
+    .and_then(|from| from.value());
+  match whole {
+    Some(whole) => {
+      let float_t = v.get_type().into_float_type();
+      e(builder.build_signed_int_to_float(whole.into_int_value(), float_t, "said")).map(Into::into)
+    }
+    None => Ok(v),
+  }
 }

@@ -10,9 +10,10 @@
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::types::{BasicType, BasicTypeEnum, StructType};
+use inkwell::types::{BasicType, BasicTypeEnum, IntType, StructType};
 use inkwell::values::{
-  BasicMetadataValueEnum, BasicValueEnum, IntValue, PointerValue, StructValue, ValueKind,
+  BasicMetadataValueEnum, BasicValue, BasicValueEnum, IntValue, PointerValue, StructValue,
+  ValueKind,
 };
 use inkwell::AddressSpace;
 
@@ -112,7 +113,7 @@ pub(crate) fn build_array<'ctx>(
       let data = malloc_elements(context, module, builder, elem_ty, len)?;
       for (i, v) in elems.iter().enumerate() {
         let slot = element_ptr(builder, elem_ty, data, i64_t.const_int(i as u64, false))?;
-        builder.build_store(slot, *v).map_err(|e| e.to_string())?;
+        store_slot(builder, slot, *v)?;
       }
       data
     }
@@ -138,9 +139,68 @@ pub(crate) fn load_element<'ctx>(
   index: IntValue<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, String> {
   let slot = element_ptr(builder, elem_ty, data, index)?;
+  load_slot(builder, elem_ty, slot)
+}
+
+/// The element at `slot`, of type `elem_ty`.
+///
+/// A boolean takes a byte, 0 or 1, and is read and written as one here. LLVM does the same with an `i1`,
+/// but leaves loops that do alone: it wouldn't do several at a time, nor make one that fills an array a
+/// `memset`.
+pub(crate) fn load_slot<'ctx>(
+  builder: &Builder<'ctx>,
+  elem_ty: BasicTypeEnum<'ctx>,
+  slot: PointerValue<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, String> {
+  let Some(bool_t) = boolean_type(elem_ty) else {
+    return builder
+      .build_load(elem_ty, slot, "elem")
+      .map_err(|e| e.to_string());
+  };
+  let context = bool_t.get_context();
+  let byte_t = context.i8_type();
+  let byte = builder
+    .build_load(byte_t, slot, "elem")
+    .map_err(|e| e.to_string())?;
+  let limits = [0, 2].map(|x| byte_t.const_int(x, false).into());
+  if let Some(load) = byte.as_instruction_value() {
+    load
+      .set_metadata(context.metadata_node(&limits), context.get_kind_id("range"))
+      .map_err(|e| e.to_string())?;
+  }
   builder
-    .build_load(elem_ty, slot, "elem")
+    .build_int_truncate(byte.into_int_value(), bool_t, "elem_bool")
+    .map(Into::into)
     .map_err(|e| e.to_string())
+}
+
+/// Writes the element at `slot` (see [`load_slot`]).
+pub(crate) fn store_slot<'ctx>(
+  builder: &Builder<'ctx>,
+  slot: PointerValue<'ctx>,
+  value: BasicValueEnum<'ctx>,
+) -> Result<(), String> {
+  let value = match boolean_type(value.get_type()) {
+    Some(bool_t) => {
+      let byte_t = bool_t.get_context().i8_type();
+      builder
+        .build_int_z_extend(value.into_int_value(), byte_t, "elem_byte")
+        .map_err(|e| e.to_string())?
+        .into()
+    }
+    None => value,
+  };
+  builder
+    .build_store(slot, value)
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+fn boolean_type(ty: BasicTypeEnum) -> Option<IntType> {
+  match ty {
+    BasicTypeEnum::IntType(t) if t.get_bit_width() == 1 => Some(t),
+    _ => None,
+  }
 }
 
 /// Write element `index` of the array whose data starts at `data`.
@@ -151,8 +211,5 @@ pub(crate) fn store_element<'ctx>(
   value: BasicValueEnum<'ctx>,
 ) -> Result<(), String> {
   let slot = element_ptr(builder, value.get_type(), data, index)?;
-  builder
-    .build_store(slot, value)
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+  store_slot(builder, slot, value)
 }

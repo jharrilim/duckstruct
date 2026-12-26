@@ -211,8 +211,8 @@ impl<'ctx> Rc<'_, 'ctx> {
         b.position_at_end(body);
         let sa = unsafe { e(b.build_gep(elem_ty, da, &[iv], "sa"))? };
         let sc = unsafe { e(b.build_gep(elem_ty, dc, &[iv], "sc"))? };
-        let x = e(b.build_load(elem_ty, sa, "x"))?;
-        let y = e(b.build_load(elem_ty, sc, "y"))?;
+        let x = super::array::load_slot(&b, elem_ty, sa)?;
+        let y = super::array::load_slot(&b, elem_ty, sc)?;
         let r = returned(e(b.build_call(elem_eq, &[x.into(), y.into()], "elem_eq"))?)?;
         let next_i = e(b.build_int_add(iv, i64_t.const_int(1, false), "next_i"))?;
         let body_end = b.get_insert_block().expect("positioned");

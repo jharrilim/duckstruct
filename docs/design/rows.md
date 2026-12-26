@@ -233,6 +233,51 @@ removed vectors (`packed`) holds a second copy of the others meanwhile, where it
 ### Against Rust
 
 Rust's version keeps one `Vec<f32>` and asks 16 ahead. That took its searches of 20,000 from 75 µs to 57, and exact ones from 546 to 425. So both
-gained about as much, and the gap stayed: 65 µs and 55 in the [tables](../../bench/vector-db/README.md#results). It grows with how many vectors there
-are, from 1.06 times with 1,000 to 1.28 with 100,000. Filling an array of `false` with a loop rather than a `memset` is a part of it, and the rest
-is still to be found.
+gained about as much, and a gap stayed: 65 µs and 55 with 20,000 vectors, and 129 and 101 with 100,000.
+
+### The gap that was left
+
+A profiler, on a program that only searches, with 100,000 vectors, showed where each search's time went, in µs:
+
+| | Duckstruct | Rust |
+|---|--:|--:|
+| Clearing the array of which vectors were met | 9.7 | 6.7 |
+| Finding a vector's links, and the next one that's the same | 11.2 | 6.7 |
+| Reading the links | 8.8 | 10 |
+| Asking ahead | 23.6 | 19.5 |
+| `dot` | 20.3 | 21 |
+
+With 20,000, where less is waiting for memory, the heaps showed too: some 10 µs, where Rust's took 5 or 6. Four things came of it:
+
+- **Loops over booleans weren't done several at a time, in any program.** An array's booleans were read and written as LLVM's one-bit numbers. Those
+  take a byte in memory, but LLVM leaves loops over them alone, and makes no `memset` of one either. They're bytes in the code now too. With 20,000,
+  counting those that are true went from 18.6 µs to 0.39, turning each around from 3.9 to 0.36, and filling an array from 0.36 to 0.10.
+- **The example waited for memory twice.** It read the next of the same vectors after comparing with the links, where Rust reads it just before
+  finding them, so that both arrive together.
+- **It handed the whole walk to a function and back for each vector met,** nine words, though most aren't good enough to change anything. Now they're
+  marked as met when they're gathered, and only the good ones go on.
+- **Its heap swapped two items on each level.** Rust's carries the one that moves, and writes it once at the end. `swap` was also a call, which worked
+  out numbers for an error message each time: see [what came after](#swap).
+
+That took it to 62 µs and Rust's 57 with 20,000, and 88 and 85 with 100,000.
+
+### `swap`
+
+The example no longer swaps, but other programs do. Three things kept `xs.swap(i, j)` slow, and none is only about it:
+
+- **The numbers in a failure's message were made ahead of the check,** as floats, so each check that went well paid for them. They're made where it
+  fails now.
+- **LLVM couldn't tell that an array is as long after one of its elements is set,** as it may be a copy. So the second `set` checked its index again.
+  What `set` gives now has the length of the array it was given.
+- **It was too large to be put where it's called,** as LLVM counts what's there for a failure towards a function's size. A function that does at most 32
+  things apart from those, and has no loop, is now marked as one to put there. Few are: none to five in each of the programs in `bench/`.
+
+In ns, for 1,000 `i32`s, with C that checks both indexes too:
+
+| | Before | After | C |
+|---|--:|--:|--:|
+| Turning an array around, each swap | 1.99 | 0.94 | 0.55 |
+| Shuffling, each swap | 2.24 | 1.57 | 1.56 |
+| Sorting by swapping neighbours, each step | 2.07 | 1.26 | 0.60 |
+
+What's left is looking at whether something else holds the array, each time. The programs in `bench/` took as long as before.

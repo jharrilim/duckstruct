@@ -283,6 +283,48 @@ fn a_native_program_runs_unoptimized_unless_released() {
   );
 }
 
+/// LLVM leaves loops over an array of its one-bit numbers as they are, so booleans are bytes there.
+#[cfg(feature = "llvm")]
+#[test]
+fn loops_over_booleans_are_done_several_at_a_time() {
+  let main = r#"struct Input { n: i32 }
+let input = Input::decode("{\"n\": 1000}")?
+f none(n: i32): [boolean] = for _ in 0..n { false }
+f count(xs: [boolean]): i32 = for x in xs |0i32| |sum| if x { sum + 1i32 } else { sum }
+print(count(none(input.n)))
+"#;
+  let dir = project("llvm", main);
+  let out = run(dir.path(), &["run", "--release"]);
+  assert_eq!(text(&out.stdout), "0\n", "{}", text(&out.stderr));
+  let ir = built_ir(dir.path(), "run-release");
+  assert!(ir.contains("call void @llvm.memset"), "{}", ir);
+  assert!(ir.contains("x i8>"), "{}", ir);
+}
+
+/// A function that's small but for its failures is put where it's called, and the numbers of their
+/// messages are worked out only there.
+#[cfg(feature = "llvm")]
+#[test]
+fn swapping_in_a_loop_calls_nothing() {
+  let main = r#"struct Input { n: i32 }
+let input = Input::decode("{\"n\": 5}")?
+f reversed(xs: [i32]): [i32] = for i in 0..xs.length() / 2 |xs| |xs| xs.swap(i, xs.length() - 1 - i)
+f mixed(xs: [i32]): [i32] = for i in 1..xs.length() |xs| |xs| xs.swap(i, i * 7 % (i + 1))
+print(mixed(reversed(for i in 0..input.n { i })))
+"#;
+  let dir = project("llvm", main);
+  let out = run(dir.path(), &["run", "--release"]);
+  assert_eq!(
+    text(&out.stdout),
+    "[4, 1, 2, 0, 3]\n",
+    "{}",
+    text(&out.stderr)
+  );
+  let ir = built_ir(dir.path(), "run-release");
+  let is_call = |line: &&str| line.contains("call ") && line.contains("swap_impl");
+  assert_eq!(ir.lines().find(is_call), None);
+}
+
 #[cfg(feature = "llvm")]
 #[test]
 fn a_dev_compile_goes_beside_the_release_one() {

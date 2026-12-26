@@ -277,15 +277,15 @@ at the start of step 5, and one thread:
 
 | | Before | Now, 4 threads | Rust, 4 threads |
 |---|--:|--:|--:|
-| Building the index | 3,773 ms | 2,921 ms | 2,017 ms |
-| A search | 136 µs | 65 µs | 55 µs |
-| A search for a tag | 1,472 µs | 1,026 µs | 918 µs |
-| `PUT` | 539 µs | 227 µs | 215 µs |
-| `POST /search` | 441 µs | 139 µs | 136 µs |
-| Searches a second, 8 connections | 2,846 | 29,165 | 28,888 |
-| The same, while vectors are replaced | | 17,973 | 15,399 |
-| The most memory held | 46 MB | 33 MB | 39 MB |
-| Compiling | 12.6 s | 4.9 s | 3.6 s |
+| Building the index | 3,773 ms | 2,347 ms | 2,011 ms |
+| A search | 136 µs | 62 µs | 57 µs |
+| A search for a tag | 1,472 µs | 964 µs | 765 µs |
+| `PUT` | 539 µs | 182 µs | 173 µs |
+| `POST /search` | 441 µs | 129 µs | 118 µs |
+| Searches a second, 8 connections | 2,846 | 38,739 | 36,240 |
+| The same, while vectors are replaced | | 20,846 | 19,225 |
+| The most memory held | 46 MB | 34 MB | 40 MB |
+| Compiling | 12.6 s | 4.6 s | 3.0 s |
 
 ("Before" was on a slower machine: Rust built the index in 3,116 ms on one like it. Building took 8% less than before when the two
 were timed in turns.)

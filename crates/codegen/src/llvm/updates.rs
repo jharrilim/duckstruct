@@ -821,7 +821,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     v: BasicValueEnum<'ctx>,
   ) -> Result<(), String> {
     let slot = unsafe { e(b.build_gep(elem_ty, data, &[index], "slot"))? };
-    e(b.build_store(slot, v)).map(|_| ())
+    super::array::store_slot(b, slot, v)
   }
 
   fn return_array(

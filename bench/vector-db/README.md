@@ -50,67 +50,69 @@ The index by itself. Both found 9,999 of the 10,000 nearest:
 
 | | Duckstruct | Rust |
 |---|--:|--:|
-| Building the index, ms | 2,921 | 2,017 |
-| A search, µs | 65 | 54.6 |
-| One in 100 takes longer than, µs | 126 | 106 |
-| A search for a tag 1 in 4 have, µs | 1,026 | 918 |
-| An exact search, µs | 439 | 401 |
-| Saving, ms | 25.5 | 24.2 |
-| Loading, ms | 19.6 | 14.3 |
+| Building the index, ms | 2,347 | 2,011 |
+| A search, µs | 61.7 | 57.1 |
+| One in 100 takes longer than, µs | 106 | 101 |
+| A search for a tag 1 in 4 have, µs | 964 | 765 |
+| An exact search, µs | 407 | 374 |
+| Saving, ms | 23 | 22.5 |
+| Loading, ms | 19.3 | 12.6 |
 
 The server:
 
 | | Duckstruct, 1 thread | Rust, 1 thread | Duckstruct, 4 threads | Rust, 4 threads |
 |---|--:|--:|--:|--:|
-| `PUT`, µs | 231 | 171 | 227 | 215 |
-| One in 100 takes longer than, µs | 425 | 351 | 427 | 492 |
-| `POST /search`, µs | 160 | 113 | 139 | 136 |
-| One in 100 takes longer than, µs | 232 | 176 | 230 | 208 |
-| Searches a second, 8 connections | 7,928 | 9,678 | 29,165 | 28,888 |
-| The same, while vectors are replaced | 6,445 | 7,821 | 17,973 | 15,399 |
-| Vectors replaced a second meanwhile | 949 | 977 | 2,008 | 1,783 |
-| The most memory held, MB | 31.7 | 35.7 | 33 | 39 |
+| `PUT`, µs | 187 | 162 | 182 | 173 |
+| One in 100 takes longer than, µs | 381 | 317 | 371 | 328 |
+| `POST /search`, µs | 129 | 112 | 129 | 118 |
+| One in 100 takes longer than, µs | 167 | 149 | 170 | 156 |
+| Searches a second, 8 connections | 8,754 | 10,621 | 38,739 | 36,240 |
+| The same, while vectors are replaced | 7,272 | 8,428 | 20,846 | 19,225 |
+| Vectors replaced a second meanwhile | 996 | 1,054 | 2,265 | 2,216 |
+| The most memory held, MB | 32.2 | 36 | 34 | 40.4 |
 
 ### 100,000 vectors
 
 | | Duckstruct | Rust |
 |---|--:|--:|
-| Building the index, ms | 22,914 | 20,279 |
-| A search, µs | 129 | 101 |
-| One in 100 takes longer than, µs | 223 | 181 |
-| A search for a tag 1 in 4 have, µs | 1,163 | 752 |
-| An exact search, µs | 6,465 | 6,530 |
-| Saving, ms | 153 | 152 |
-| Loading, ms | 109 | 81 |
+| Building the index, ms | 16,670 | 15,635 |
+| A search, µs | 88.4 | 85.2 |
+| One in 100 takes longer than, µs | 140 | 140 |
+| A search for a tag 1 in 4 have, µs | 719 | 475 |
+| An exact search, µs | 2,765 | 2,428 |
+| Saving, ms | 103 | 114 |
+| Loading, ms | 86.1 | 64 |
 
 | | Duckstruct, 1 thread | Rust, 1 thread | Duckstruct, 4 threads | Rust, 4 threads |
 |---|--:|--:|--:|--:|
-| `PUT`, µs | 329 | 280 | 322 | 345 |
-| One in 100 takes longer than, µs | 706 | 542 | 647 | 714 |
-| `POST /search`, µs | 242 | 185 | 244 | 240 |
-| One in 100 takes longer than, µs | 369 | 317 | 395 | 470 |
-| Searches a second, 8 connections | 5,009 | 6,359 | 20,966 | 22,839 |
-| The same, while vectors are replaced | 4,000 | 5,021 | 10,662 | 10,090 |
-| Vectors replaced a second meanwhile | 605 | 628 | 1,249 | 1,195 |
-| The most memory held, MB | 145 | 154 | 147 | 157 |
+| `PUT`, µs | 262 | 234 | 259 | 256 |
+| One in 100 takes longer than, µs | 504 | 433 | 504 | 476 |
+| `POST /search`, µs | 167 | 152 | 168 | 168 |
+| One in 100 takes longer than, µs | 220 | 207 | 223 | 237 |
+| Searches a second, 8 connections | 6,823 | 7,278 | 31,446 | 28,601 |
+| The same, while vectors are replaced | 5,547 | 5,946 | 15,084 | 14,209 |
+| Vectors replaced a second meanwhile | 749 | 742 | 1,842 | 1,691 |
+| The most memory held, MB | 145 | 155 | 148 | 159 |
 
-Compiling the server takes `ds` 4.9 s, and `cargo` 3.6 s once its dependencies are built.
+Compiling the server takes `ds` 4.6 s, and `cargo` 3.0 s once its dependencies are built.
 
 ### What's behind the gaps
 
-- **A search by itself is 1.19 times as long with 20,000 vectors, and 1.28 with 100,000.** With 1,000, which all fit in the
-  processor's caches, it's 1.06 times (23.3 µs and 21.9). So it isn't the walk's own bookkeeping, but something that grows with how many
-  there are. A part is the array of which vectors a walk has met, made new for each layer: Rust clears it in one `memset`, and we
-  write it in a loop, 2.6 to 3.6 µs for 100,000 where Rust takes 1.6 to 1.8. That's a third of the gap at most. The rest hasn't been found.
-- **An exact search is as quick,** within 10%. It's all `dot`, and waiting for memory.
-- **A search for a tag takes 1.1 to 1.5 times as long.** It asks for the tags of each good match, and those are a map for each vector.
-- **Building takes 1.13 to 1.45 times as long,** as it's mostly searches.
-- **A request takes more work.** With 300 vectors, so that it's mostly HTTP and JSON, a search for 10 took 77 µs of a processor's time,
-  and 50 in Rust (the middle of 5 runs, in turns). That's why one thread answers 79 to 82% of what Rust's does.
-- **With 4 threads it's about level:** 101% with 20,000 vectors and 92% with 100,000. While vectors are replaced it answers more, 117% and 106%,
-  and replaces more, 113% and 105%.
-- **A request by itself adds 95 µs to the search,** and 58 in Rust, with one thread and 20,000 vectors. The server sleeps between requests that
+- **A search by itself is 1.08 times as long with 20,000 vectors, and 1.04 with 100,000.** It was 1.19 and 1.28 until the walk was gone through with
+  a profiler ([rows.md](../../docs/design/rows.md#the-gap-that-was-left)). What's left is spread out: each step makes an array of
+  the vectors to compare with and one of their scores, which Rust doesn't need.
+- **An exact search takes 1.09 to 1.14 times as long.** It's all `dot`, and waiting for memory.
+- **A search for a tag takes 1.3 to 1.5 times as long.** It asks for the tags of each good match, and those are a map for each vector.
+- **Building takes 1.07 to 1.17 times as long,** as it's mostly searches.
+- **A request takes more work.** With 300 vectors, so that it's mostly HTTP and JSON, a search for 10 took 57 µs of a processor's time,
+  and 38 in Rust (the middle of 5 runs, in turns). That's why one thread answers 82 to 94% of what Rust's does: the more vectors, the
+  less of it that is.
+- **With 4 threads it answers more than Rust's:** 107% with 20,000 vectors and 110% with 100,000. While vectors are replaced it's 108% and 106%,
+  and it replaces 102% and 109% as many.
+- **A request by itself adds 67 µs to the search,** and 55 in Rust, with one thread and 20,000 vectors. The server sleeps between requests that
   come one at a time, and starts each with less of what it needs in the processor's caches, of which we use more.
-- **It holds less memory,** 6 to 15%.
+- **It holds less memory,** 6 to 16%.
 - **Compiling** is mostly LLVM's work on the server and the libraries it uses
   ([optimized-builds.md](../../docs/design/optimized-builds.md)).
+
+With 1,000 vectors or so, a search says little about the graph: it gives up once it has met an eighth of them, and compares with them all.
