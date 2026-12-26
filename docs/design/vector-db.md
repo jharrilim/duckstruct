@@ -277,13 +277,13 @@ at the start of step 5, and one thread:
 
 | | Before | Now, 4 threads | Rust, 4 threads |
 |---|--:|--:|--:|
-| Building the index | 3,773 ms | 2,232 ms | 2,005 ms |
-| A search | 136 µs | 61 µs | 56 µs |
-| A search for a tag | 1,472 µs | 827 µs | 774 µs |
-| `PUT` | 539 µs | 184 µs | 173 µs |
-| `POST /search` | 441 µs | 128 µs | 120 µs |
-| Searches a second, 8 connections | 2,846 | 39,896 | 35,336 |
-| The same, while vectors are replaced | | 20,154 | 19,488 |
+| Building the index | 3,773 ms | 2,197 ms | 1,961 ms |
+| A search | 136 µs | 58 µs | 56 µs |
+| A search for a tag | 1,472 µs | 791 µs | 742 µs |
+| `PUT` | 539 µs | 183 µs | 170 µs |
+| `POST /search` | 441 µs | 126 µs | 114 µs |
+| Searches a second, 8 connections | 2,846 | 42,904 | 36,386 |
+| The same, while vectors are replaced | | 20,479 | 19,404 |
 | The most memory held | 46 MB | 28 MB | 40 MB |
 | Compiling | 12.6 s | 4.5 s | 3.3 s |
 
@@ -332,6 +332,8 @@ What's fixed, and with which step:
 | No way to write a struct with some fields changed. `index.ds` wrote every field of its `Index` out three times, and `graph.ds` its `Walk` four. Now it's `Index { ...index, places }` ([struct-update.md](struct-update.md)) | Missing | After |
 | `for x in xs { x.push(1) }` copied each `x`, even when nothing else held `xs`. Now each is taken out of it ([taken-elements.md](taken-elements.md)), and the graph's layers are changed by such a loop | Slow | After |
 | Writing an `f32` as text took about 1 µs, as it tried more and more digits until the number came back the same. Now it takes about 0.05 ([number-text.md](number-text.md)) | Slow | After |
+| `to_lowercase` searched Unicode's table for each character, twice, plain letters too, so an HTTP server took 5 µs or more of each request over its headers' names. Text that's all ASCII now takes 22 ns where it took 465, for `Content-Length` | Slow | After |
+| JSON's numbers of 16 digits or more went to `strtod` ([number-text.md](number-text.md#reading-one)) | Slow | After |
 
 What's left:
 

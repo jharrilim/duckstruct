@@ -81,13 +81,16 @@ fn main() {
       request("PUT", &format!("/vectors/v{i}"), &body)
     })
     .collect();
-  let searches: Vec<Vec<u8>> = (count..count + 1000)
+  let search = |numbers: String| {
+    request("POST", "/search", &format!(r#"{{"vector":{numbers}}}"#))
+  };
+  let asked = count..count + 1000;
+  let searches: Vec<Vec<u8>> = asked.clone().map(|i| search(numbers(i))).collect();
+  // The same vectors, as a language that has no `f32`, like Python, writes them: with up to 17 digits.
+  let long_searches: Vec<Vec<u8>> = asked
     .map(|i| {
-      request(
-        "POST",
-        "/search",
-        &format!(r#"{{"vector":{}}}"#, numbers(i)),
-      )
+      let wide: Vec<f64> = made.vector(i).into_iter().map(f64::from).collect();
+      search(serde_json::to_string(&wide).unwrap())
     })
     .collect();
 
@@ -112,7 +115,7 @@ fn main() {
 
   // Then as many as it can answer, for two seconds: searches alone, and with one more connection that
   // replaces vectors all the while.
-  let busy = |what: &str, and_put: bool| {
+  let busy = |what: &str, searches: &[Vec<u8>], and_put: bool| {
     let start = Instant::now();
     let going = || start.elapsed() < Duration::from_secs(2);
     let answered: usize = std::thread::scope(|scope| {
@@ -129,7 +132,7 @@ fn main() {
       });
       let asking: Vec<_> = (0..connections as usize)
         .map(|from| {
-          let (searches, going) = (&searches, &going);
+          let going = &going;
           scope.spawn(move || {
             let mut own = Connection::open(port);
             let mut asked = 0;
@@ -154,8 +157,9 @@ fn main() {
     });
     println!("{what} {}", answered as f64 / start.elapsed().as_secs_f64());
   };
-  busy("per-second", false);
-  busy("busy-per-second", true);
+  busy("per-second", &searches, false);
+  busy("long-per-second", &long_searches, false);
+  busy("busy-per-second", &searches, true);
 
   // The ids found, to see that every server gives the same.
   for answer in &answers {

@@ -163,14 +163,15 @@ f __unicode(d: bytes, start: i32, text: string, at: i32, high: i32): __Piece = {
 struct __Number { value: f64, next: i32 }
 
 // Digits as a whole number, `so_far` with those from `at` after it, and where they end. Once it's
-// over 2^53 no more are added.
+// over `__MOST` no more are added, as an `i64` may not hold them: there may be others then.
 struct __Digits { value: i64, end: i32 }
 
 let __EXACT = 9007199254740992i64
+let __MOST = 922337203685477579i64
 
 f __digits(d: bytes, at: i32, so_far: i64): __Digits =
   while __digit(d[r.end] as i32) |__Digits { value: so_far, end: at }| |r| __Digits {
-    value: if r.value <= __EXACT { r.value * 10i64 + ((d[r.end] as i64) - 48i64) } else { r.value },
+    value: if r.value <= __MOST { r.value * 10i64 + ((d[r.end] as i64) - 48i64) } else { r.value },
     end: r.end + 1,
   }
 
@@ -202,7 +203,8 @@ f __number(d: bytes, start: i32): __Number = {
     let tens = if power.value > 1000i64 { 1000 } else if sign == 45 { -(power.value as i32) } else { power.value as i32 }
     let by = tens - decimals
     let size = if all.value > __EXACT || by < -22 || by > 22 {
-      __parse_number(__text_of(d, first, power.end))
+      let near = if all.value > __MOST { -1 } else { __scaled(all.value, by) }
+      if near < 0 { __parse_number(__text_of(d, first, power.end)) } else { near }
     } else if by < 0 { (all.value as f64) / __POWERS[-by] }
     else { (all.value as f64) * __POWERS[by] }
     __Number { value: if first > start { -size } else { size }, next: power.end }

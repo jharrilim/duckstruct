@@ -72,6 +72,9 @@ pub(crate) enum StrMethod {
   /// character, or -1 for `""`; `__from_code(n)`, the character with code `n`, a Unicode
   /// scalar value (the module never gives a surrogate or anything past `0x10FFFF`).
   ParseNumber,
+  /// `__scaled(n, by)`: the float nearest to `n * 10^by`, or -1 where that's for `__parse_number`
+  /// to say (`number.c`). `n` is an `i64`, given as the `f64` with its bits.
+  Scaled,
   CodeOf,
   FromCode,
   /// The `os` module's leaves: `__env_has(name)`, whether the environment variable is set,
@@ -181,6 +184,7 @@ impl StrMethod {
       StrMethod::ToNumber => "__to_number",
       StrMethod::Join => "join",
       StrMethod::ParseNumber => "__parse_number",
+      StrMethod::Scaled => "__scaled",
       StrMethod::CodeOf => "__code_of",
       StrMethod::FromCode => "__from_code",
       StrMethod::EnvHas => "__env_has",
@@ -243,6 +247,7 @@ impl StrMethod {
         | StrMethod::RandomBytes
         | StrMethod::LocalOffset
         | StrMethod::Fixed
+        | StrMethod::Scaled
         | StrMethod::SysInfo
         | StrMethod::Term
     )
@@ -262,7 +267,7 @@ impl StrMethod {
   pub(crate) fn number_at(self, i: usize) -> bool {
     self.takes_numbers()
       || (matches!(self, StrMethod::IndexFrom | StrMethod::SplitTimes) && i == 2)
-      || self == StrMethod::Fixed
+      || matches!(self, StrMethod::Fixed | StrMethod::Scaled)
   }
 }
 
@@ -520,13 +525,59 @@ impl<'ctx> Rc<'_, 'ctx> {
           e(b.build_return(Some(&r))).map(|_| ())
         })
       }
-      // Measured, then written: the result's length isn't known until each character's
-      // mapping is (`ß` uppercases to two).
+      // Text that's all ASCII, as most is, a byte at a time, which LLVM does many of at once.
+      // Other text is measured, then written: the result's length isn't known until each
+      // character's mapping is (`ß` uppercases to two).
       StrMethod::ToUppercase | StrMethod::ToLowercase => {
         let upper = method == StrMethod::ToUppercase;
         self.str_fn(&name, ptr.into(), &[ptr.into()], |rc, b, f| {
           let s = param_ptr(f, 0);
           let len = rc.byte_len(b, s)?;
+          let (i8_t, i64_t) = (rc.context.i8_type(), rc.context.i64_type());
+          let entry = b.get_insert_block().unwrap();
+          let [any, any_step, asked, ascii, other] =
+            rc.blocks(f, ["any", "any_step", "asked", "ascii", "other"]);
+          e(b.build_unconditional_branch(any))?;
+          b.position_at_end(any);
+          let at = e(b.build_phi(i64_t, "at"))?;
+          let seen = e(b.build_phi(i8_t, "seen"))?;
+          at.add_incoming(&[(&i64_t.const_zero(), entry)]);
+          seen.add_incoming(&[(&i8_t.const_zero(), entry)]);
+          let atv = at.as_basic_value().into_int_value();
+          let seenv = seen.as_basic_value().into_int_value();
+          let more = e(b.build_int_compare(IntPredicate::ULT, atv, len, "more"))?;
+          e(b.build_conditional_branch(more, any_step, asked))?;
+          b.position_at_end(any_step);
+          let byte = e(b.build_load(i8_t, rc.byte_ptr(b, s, atv)?, "byte"))?.into_int_value();
+          let now = e(b.build_or(seenv, byte, "now"))?;
+          let next = e(b.build_int_add(atv, i64_t.const_int(1, false), "next"))?;
+          at.add_incoming(&[(&next, any_step)]);
+          seen.add_incoming(&[(&now, any_step)]);
+          e(b.build_unconditional_branch(any))?;
+          b.position_at_end(asked);
+          let plain = e(b.build_int_compare(IntPredicate::SGE, seenv, i8_t.const_zero(), "plain"))?;
+          e(b.build_conditional_branch(plain, ascii, other))?;
+
+          b.position_at_end(ascii);
+          let out = rc.new_string(b, len)?;
+          let first = i8_t.const_int(u64::from(if upper { b'a' } else { b'A' }), false);
+          rc.each_index(b, f, len, |b, i| {
+            let c = e(b.build_load(i8_t, rc.byte_ptr(b, s, i)?, "c"))?.into_int_value();
+            let from = e(b.build_int_sub(c, first, "from"))?;
+            let changes = e(b.build_int_compare(
+              IntPredicate::ULT,
+              from,
+              i8_t.const_int(26, false),
+              "changes",
+            ))?;
+            // (Their codes differ in one bit.)
+            let changed = e(b.build_xor(c, i8_t.const_int(32, false), "changed"))?;
+            let c = e(b.build_select(changes, changed, c, "c"))?;
+            e(b.build_store(rc.byte_ptr(b, out, i)?, c)).map(|_| ())
+          })?;
+          e(b.build_return(Some(&out)))?;
+
+          b.position_at_end(other);
           let walk = rc.case_walk(upper)?;
           let null = rc.ptr_t().const_null();
           let n = rc.call_int(b, walk, &[s.into(), len.into(), null.into()])?;
@@ -772,6 +823,23 @@ impl<'ctx> Rc<'_, 'ctx> {
           e(b.build_return(Some(&n))).map(|_| ())
         })
       }
+      StrMethod::Scaled => self.str_fn(
+        &name,
+        f64_t.into(),
+        &[f64_t.into(), f64_t.into()],
+        |rc, b, f| {
+          let (i64_t, i32_t) = (rc.context.i64_type(), rc.context.i32_type());
+          let n = e(b.build_bit_cast(f.get_nth_param(0).unwrap(), i64_t, "n"))?;
+          let by = f.get_nth_param(1).unwrap().into_float_value();
+          let by = e(b.build_float_to_signed_int(by, i32_t, "by"))?;
+          let scaled = rc.libc(
+            crate::stdlib::NUMBER_SCALED,
+            f64_t.fn_type(&[i64_t.into(), i32_t.into()], false),
+          );
+          let x = returned(e(b.build_call(scaled, &[n.into(), by.into()], "x"))?)?;
+          e(b.build_return(Some(&x))).map(|_| ())
+        },
+      ),
       // Whether `strtod` reads the whole string, and the string is decimal: it starts with
       // a digit or `.`, after a sign or none (not spaces, `inf` or `nan`), and has no `x`
       // (not hexadecimal). The rest of decimal's grammar is `strtod`'s own.

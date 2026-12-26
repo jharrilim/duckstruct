@@ -323,6 +323,7 @@ fn of_str_method(method: StrMethod) -> Facts {
     | StrMethod::Fixed
     | StrMethod::Join
     | StrMethod::ParseNumber
+    | StrMethod::Scaled
     | StrMethod::CodeOf
     | StrMethod::FromCode
     | StrMethod::JsonQuote
