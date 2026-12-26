@@ -2195,8 +2195,8 @@ let named = by_name([1.5f32], [0.5])"
     ));
     assert_eq!(errors(&tycheck), Vec::<String>::new());
     let of = |t| Ty::array_of(Ty::Number(t, None));
-    assert_eq!(ret_of(&tycheck, "after"), of(NumTy::I64));
-    assert_eq!(ret_of(&tycheck, "before"), of(NumTy::I64));
+    assert_eq!(ret_of(&tycheck, "after").deconst(), of(NumTy::I64));
+    assert_eq!(ret_of(&tycheck, "before").deconst(), of(NumTy::I64));
     // One it can't be is still another type.
     for (code, error) in [
       (

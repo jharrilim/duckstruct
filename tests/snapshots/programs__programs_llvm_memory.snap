@@ -54,9 +54,10 @@ csv_hex_base32: live=0 allocations=1859 bytes=88379
 declarations_before_called_functions: live=0 allocations=54 bytes=2117
 declared_sets: live=0 allocations=98 bytes=13892
 destructuring: live=0 allocations=2 bytes=88
+element_of_nothing: live=0 allocations=41 bytes=2037
 empty_argument_after_await: live=0 allocations=44 bytes=1816
 empty_array_argument: live=0 allocations=11 bytes=806
-empty_array_of_structs: live=0 allocations=32 bytes=1373
+empty_array_of_structs: live=0 allocations=32 bytes=1397
 empty_array_pattern: live=0 allocations=7 bytes=232
 empty_object: live=0 allocations=1 bytes=32
 enum_equality: live=0 allocations=15 bytes=964
@@ -159,6 +160,7 @@ later_function_names: live=0 allocations=1 bytes=39
 later_functions: live=0 allocations=13 bytes=874
 let_alias_of_shadowed_binding: live=0 allocations=14 bytes=914
 let_function_recursion: live=0 allocations=10 bytes=293
+literals_of_a_type_param: live=0 allocations=68 bytes=3960
 local_function_calls: live=0 allocations=10 bytes=298
 local_functions: live=0 allocations=2 bytes=65
 local_structs_modules: live=0 allocations=54 bytes=2084
@@ -283,6 +285,7 @@ results_in_arrays: live=0 allocations=88 bytes=3726
 results_in_arrays_async: live=0 allocations=404 bytes=17377
 returned_closures: live=0 allocations=1 bytes=27
 room_ahead: live=0 allocations=1580 bytes=54504
+rows: live=0 allocations=782 bytes=112305880
 runtime_function_choice: live=0 allocations=0 bytes=0
 sequence_operators: live=0 allocations=1234 bytes=48838
 sets: live=0 allocations=467 bytes=26232
