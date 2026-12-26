@@ -134,14 +134,14 @@ pub(super) fn array_fetch_signature(recv: &Ty) -> Option<Ty> {
   })
 }
 
-/// How many running sums `dot` has. Part of what it promises, as it decides how the result is
-/// rounded: the LLVM backend's `ds_dot` and JavaScript's `dot` have as many.
+/// How many running sums `dot` has here, as in JavaScript and on the least of processors. Others have
+/// more (the LLVM backend's `ds_dot`), so what's worked out here may have other last digits.
 const DOT_SUMS: usize = 16;
 
 /// The dot product of two known arrays. Element `i`'s product goes to running sum `i % 16`, as
 /// long as there are 16 elements to go. Then the upper half of the sums is added to the lower,
 /// until there's one, and what's left over is added to that in order. Each step is rounded to
-/// the elements' type, so every backend and processor gives the same.
+/// the elements' type.
 pub(super) fn array_dot_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
   let (Ty::Array(ArrayTy::Elements(a)), [Ty::Array(ArrayTy::Elements(b))]) = (recv, args) else {
     return None;

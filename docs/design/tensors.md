@@ -1,6 +1,6 @@
 # Tensors
 
-Status: a design, not built. The measurements are of prototypes in C. Asked for in
+Status: a design, of which only [what it says of `dot`](#and-dot) is built. The measurements are of prototypes in C. Asked for in
 [issue 60](https://github.com/jharrilim/duckstruct/issues/60).
 
 A tensor is numbers of one type with a shape: 128 × 256 of them, or 4 × 128 × 64. Neural networks, images and statistics are worked out with them,
@@ -162,17 +162,21 @@ Each is a pull request.
 
 ### And `dot`
 
-[`dot`](array-methods.md) is held back in the way this isn't: 16 running sums in a fixed order, so that it gives the same everywhere, JavaScript included. In C, ns for
-each, all in the cache:
+**Built.** [`dot`](array-methods.md) was held back in the way this isn't: 16 running sums in a fixed order, so that it gave the same everywhere, JavaScript
+included. Now it has 32 with AVX2, and 64 with AVX-512 from 256 numbers up, both fused (`dot.rs`). Then what's left goes a register at a time, and then one by one.
+In ns for each, called from Duckstruct, all in the cache:
 
-| Numbers | 32 | 128 | 768 | 4,096 |
-|---|--:|--:|--:|--:|
-| As it is | 5.4 | 11.3 | 56.7 | 258 |
-| AVX2, fused, 32 sums | 6.7 | 9.9 | 29.1 | 129 |
-| AVX-512, fused, 64 sums | 33.3 | 24.0 | 44.0 | 114 |
+| Numbers | 8 | 31 | 32 | 48 | 100 | 128 | 256 | 768 | 1,536 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| `f32`, before | 2.5 | 6.8 | 2.7 | 3.6 | 7.0 | 8.8 | 16.6 | 44.8 | 88.5 |
+| After | 2.3 | 5.1 | 2.7 | 3.3 | 6.1 | 6.1 | 9.8 | 28.7 | 57.4 |
+| `f64`, before | 2.8 | 6.6 | 4.5 | 6.1 | 12.9 | 16.4 | 30.3 | 86.1 | 167 |
+| After | 2.6 | 6.0 | 3.6 | 4.8 | 9.3 | 11.5 | 19.1 | 57.4 | 115 |
 
-768 is a usual size for the vectors of a search, and would take half as long. It's its own pull request: `Rows` and the [vector database](vector-db.md) use it, and
-`bench/vector-db` stops unless both languages save the same bytes, which would have to become the same to within rounding.
+768 is a usual size for the vectors of a search. Below 32 it goes as before, and never asks which processor it's on. In C, 2 registers of sums
+were slower than 4 from 256 numbers up, and 8 gained nothing. AVX-512 gains 8% over AVX2 there, and loses with fewer.
+
+Rust's version of the [vector database](vector-db.md) does the same, so both still find the same scores and save the same bytes.
 
 ## What could go wrong
 

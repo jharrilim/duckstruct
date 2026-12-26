@@ -112,10 +112,9 @@ Duckstruct.Lib.Values =
       return xs[i];
     }
 
-    // `a.dot(b)`, of `f64`s, or of the type `t` that each step is rounded to. The order it adds in
-    // is the same in a native program (the LLVM backend's `ds_dot`), so the result is too: 16
+    // `a.dot(b)`, of `f64`s, or of the type `t` that each step is rounded to. It has 16
     // running sums, the upper half of them added to the lower until there's one, and then what's
-    // left over.
+    // left over. (A native program has as many as suit the processor, so its last digits may differ.)
     function dot(a, b, t) {
       var n = a.length;
       if (b.length !== n) {

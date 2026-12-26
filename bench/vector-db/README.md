@@ -26,7 +26,8 @@ Times are the middle one, and the one that 1 in 100 takes longer than.
 ## What keeps it fair
 
 - **The Rust is what a Rust programmer would write:** `axum`, `serde` and `tokio`, the index behind an `RwLock`, and
-  `cargo build --release` as it comes. It has `dot`'s 16 running sums, as anyone who timed it would add some.
+  `cargo build --release` as it comes. Its `dot` has as many running sums as ours, and uses AVX2 or AVX-512 where the processor has them, as anyone who
+  timed it would end up doing. That's 100 lines there, some of them `unsafe`, and `a.dot(b)` here.
 - **Both keep their vectors together, and ask ahead.** Duckstruct's are in a [`Rows`](../../docs/design/rows.md). Rust's are in one
   `Vec<f32>` (`rust/src/rows.rs`), and it asks the processor for each some 16 before it's compared, as `Rows` does.
 - **Both build the same graph,** from the same made-up vectors and seed. `run.py` stops if they don't find the same

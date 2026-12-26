@@ -1,5 +1,5 @@
 // `Rows`: each product is what `dot` of the two arrays gives, to the last digit, for each type of
-// float, with widths on each side of the 16 it adds up at a time, and across a block's end.
+// float, with widths on each side of the 16 or 32 it adds up at a time, and across a block's end.
 use rows::{ Rows }
 struct Input { n: i32, widths: [i32], wide: i32, few: [f32], places: [i32] }
 let input = Input::decode("{\"n\": 40, \"widths\": [1, 15, 16, 17, 33, 128], \"wide\": 300000, \"few\": [1, 2, 3, 4, 5, 6], \"places\": [3, 39, 0, 3]}")?
@@ -17,7 +17,8 @@ for width in input.widths {
   let alike =
     (0..input.n).all(f(i) = all[i] == made(i, width).dot(query) && all[i] == rows.dot(i, query))
   print("${width}: ${rows.length()} ${rows.width()} ${alike}")
-  print(rows.dots(input.places, query))
+  // (Not all digits: the last depend on the processor.)
+  print((for sum in rows.dots(input.places, query) { sum.to_fixed(3) }).join(" "))
   print(rows.row(39) == made(39, width) && rows.numbers(3, 5) == made(3, width) + made(4, width))
 }
 

@@ -129,7 +129,7 @@ So there's now a `dot`: a method, `a.dot(b)`, for arrays of floats.
 
 - The lengths are compared once, before the loop. Different ones stop the program, or are an error when
   they're known as it's compiled.
-- **The order is part of what it promises:** 16 running sums, added up in a set order, and then what's left
+- **The order was part of what it promised,** until [speed came first](tensors.md#and-dot): 16 running sums, added up in a set order, and then what's left
   over. The answer is then the same on every processor, in JavaScript, and when it's worked out by the
   checker. "Any order" would let it depend on the machine.
 
@@ -146,8 +146,7 @@ Why 16, from a loop in C, in nanoseconds for one `dot` in the cache:
 
 16 `f32`s are four 128-bit registers. That's as many additions as a processor does at once where each takes
 four cycles, so an older one than this gains more from 16 over 8. 32 gains nothing here, and leaves more over to
-do one by one. The order can't change later, but how it's done can: a version for AVX2 would give the same
-answers. It's left out for now, as for vectors in memory it's mostly the memory that's waited for.
+do one by one. (Now there are 32 with AVX2, and 64 with AVX-512: [tensors.md](tensors.md#and-dot).)
 
 It gave, for vectors of 128 `f32`s in an array each:
 
