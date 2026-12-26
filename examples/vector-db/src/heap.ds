@@ -14,43 +14,43 @@ pub f with<T>(heap: Heap<T>, item: T, before: f(T, T): boolean): Heap<T> {
   } else {
     heap.items.push(item)
   }
-  Heap { items: raised(items, at, before), count: at + 1 }
+  Heap { items: raised(items, at, item, before), count: at + 1 }
 }
 
 // `heap`, which isn't empty, without its first.
 pub f without_first<T>(heap: Heap<T>, before: f(T, T): boolean): Heap<T> {
   let count = heap.count - 1
-  let items = heap.items.set(0, heap.items[count])
-  Heap { items: lowered(items, 0, count, before), count }
+  Heap { items: lowered(heap.items, 0, heap.items[count], count, before), count }
 }
 
 // `heap`, which isn't empty, with `item` in place of its first.
 pub f with_first<T>(heap: Heap<T>, item: T, before: f(T, T): boolean): Heap<T> =
-  Heap { items: lowered(heap.items.set(0, item), 0, heap.count, before), count: heap.count }
+  Heap { items: lowered(heap.items, 0, item, heap.count, before), count: heap.count }
 
-// `items` with the one at `at` moved up past those it's before.
-f raised<T>(items: [T], at: i32, before: f(T, T): boolean): [T] {
+// `items` with `item` at `at`, or above that: those it's before move down to make room for it. (So
+// that `item` is written once, wherever it ends up.)
+f raised<T>(items: [T], at: i32, item: T, before: f(T, T): boolean): [T] {
   let above = (at - 1) / 2
-  if at > 0 && before(items[at], items[above]) {
-    raised(items.swap(at, above), above, before)
+  if at > 0 && before(item, items[above]) {
+    raised(items.set(at, items[above]), above, item, before)
   } else {
-    items
+    items.set(at, item)
   }
 }
 
-// `items`, of which the first `count` are in the heap, with the one at `at` moved down past those
-// that are before it.
-f lowered<T>(items: [T], at: i32, count: i32, before: f(T, T): boolean): [T] {
+// `items`, of which the first `count` are in the heap, with `item` at `at`, or below that: those that
+// are before it move up.
+f lowered<T>(items: [T], at: i32, item: T, count: i32, before: f(T, T): boolean): [T] {
   let left = at * 2 + 1
   let right = left + 1
   if left >= count {
-    items
+    items.set(at, item)
   } else {
     let below = if right < count && before(items[right], items[left]) { right } else { left }
-    if before(items[below], items[at]) {
-      lowered(items.swap(at, below), below, count, before)
+    if before(items[below], item) {
+      lowered(items.set(at, items[below]), below, item, count, before)
     } else {
-      items
+      items.set(at, item)
     }
   }
 }

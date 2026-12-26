@@ -1,0 +1,47 @@
+// Loops over arrays of booleans, which are done several at a time: at lengths around how many.
+struct Input { lengths: [i32], flag: boolean }
+let input = Input::decode("{\"lengths\": [0, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64, 100, 1000], \"flag\": true}")?
+
+f filled(n: i32, x: boolean): [boolean] = for _ in 0..n { x }
+f nothing(n: i32): [boolean] = for _ in 0..n { false }
+f thirds(n: i32): [boolean] = for i in 0..n { i % 3 == 0 }
+f count(xs: [boolean]): i32 = for x in xs |0i32| |sum| if x { sum + 1i32 } else { sum }
+f flipped(xs: [boolean]): [boolean] = for x in xs { !x }
+f both(xs: [boolean], ys: [boolean]): [boolean] = for i in 0..xs.length() { xs[i] && ys[i] }
+f either(xs: [boolean], ys: [boolean]): [boolean] = for i in 0..xs.length() { xs[i] || ys[i] }
+f above(xs: [number], least: number): [boolean] = for x in xs { x > least }
+
+f assert_same(xs: [boolean], ys: [boolean]) { if xs != ys { print("different") } }
+
+for n in input.lengths {
+  let some = thirds(n)
+  let all = filled(n, input.flag)
+  let none = nothing(n)
+  let counts = [
+    count(some),
+    count(all),
+    count(none),
+    count(flipped(some)),
+    count(both(some, all)),
+    count(either(flipped(some), none)),
+    count(above(for i in 0..n { i as f64 }, 9.5)),
+  ]
+  print("${n}: " + (for c in counts { "${c}" }).join(" "))
+  assert_same(flipped(flipped(some)), some)
+  assert_same(both(some, none), none)
+}
+
+// Changed in place, put together, and in what else holds them.
+let marks = for i in input.lengths |nothing(40)| |marks| if i < 40i32 {
+  marks.set(i, true)
+} else {
+  marks
+}
+print(marks)
+print(marks.slice(6, 10).push(input.flag))
+print([input.flag, !input.flag, input.flag])
+print((for part in marks.chunks(16) { "${count(part)}" }).join(","))
+print(marks == marks.set(3, true))
+print(marks.set(3, true) == marks.set(3, input.flag))
+print([[input.flag], [], [false, true]])
+print(marks.contains(input.flag))

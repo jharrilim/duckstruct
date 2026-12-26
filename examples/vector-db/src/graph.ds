@@ -141,24 +141,31 @@ f walked(
   most: i32,
   is_wanted: f(i32): boolean,
 ): Walk {
+  let none = for _ in 0..vectors.length() { false }
   let nothing = Walk {
-    seen: for _ in 0..vectors.length() { false },
-    met: 0,
+    seen: for found in start |none| |seen| seen.set(found.place, true),
+    met: start.length(),
     next: Heap { items: [], count: 0 },
     best: Heap { items: [], count: 0 },
   }
-  let begun = for found in start |nothing| |walk|
-    with_met(walk, vectors, query, found.place, width, is_wanted)
+  let begun = for found in start |nothing| |walk| with_found(walk, found, width, is_wanted)
   while goes_on(walk, width) && walk.met < most |begun| |walk| {
     let from = walk.next.items[0].place
-    let left = Walk { ...walk, next: without_first(walk.next, is_better) }
-    // (Scored together, as that's quicker: see `Rows.dots`.)
-    let unseen = for place in links[from] where !left.seen[place] { place }
-    let scores = vectors.dots(unseen, query)
-    let on = for place in unseen |left| |walk, i|
-      with_scored(walk, Match { place, score: scores[i] }, width, is_wanted)
     let next = if same.length() == 0 { NONE } else { same[from] }
-    if next == NONE { on } else { with_met(on, vectors, query, next, width, is_wanted) }
+    let linked = for place in links[from] where !walk.seen[place] { place }
+    let unseen = if next == NONE || walk.seen[next] { linked } else { linked.push(next) }
+    // (Scored together, as that's quicker: see `Rows.dots`.)
+    let scores = vectors.dots(unseen, query)
+    let on = Walk {
+      ...walk,
+      seen: for place in unseen |walk.seen| |seen| seen.set(place, true),
+      met: walk.met + unseen.length(),
+      next: without_first(walk.next, is_better),
+    }
+    for place in unseen |on| |walk, i| {
+      let found = Match { place, score: scores[i] }
+      if is_enough(walk, found, width) { walk } else { with_found(walk, found, width, is_wanted) }
+    }
   }
 }
 
@@ -167,40 +174,21 @@ f goes_on(walk: Walk, width: i32): boolean =
   walk.next.count > 0
     && (walk.best.count < width || walk.next.items[0].score > walk.best.items[0].score)
 
-// `walk` once it has met the one at `place`, if it hadn't.
-f with_met(
-  walk: Walk,
-  vectors: Rows<f32>,
-  query: [f32],
-  place: i32,
-  width: i32,
-  is_wanted: f(i32): boolean,
-): Walk = if walk.seen[place] {
-  walk
-} else {
-  with_scored(walk, Match { place, score: vectors.dot(place, query) }, width, is_wanted)
-}
+// Whether `walk` already has `width` that are better than `found`, so that it leads nowhere.
+f is_enough(walk: Walk, found: Match, width: i32): boolean =
+  walk.best.count == width && is_worse(found, walk.best.items[0])
 
-// `walk` once it has met `found`, which it hadn't.
-f with_scored(walk: Walk, found: Match, width: i32, is_wanted: f(i32): boolean): Walk {
-  let seen = walk.seen.set(found.place, true)
-  let is_full = walk.best.count == width
-  if is_full && is_worse(found, walk.best.items[0]) {
-    Walk { ...walk, seen, met: walk.met + 1 }
+// `walk` with `found` to go on from, and among the best if it's wanted.
+f with_found(walk: Walk, found: Match, width: i32, is_wanted: f(i32): boolean): Walk = Walk {
+  ...walk,
+  next: with(walk.next, found, is_better),
+  best: if !is_wanted(found.place) {
+    walk.best
+  } else if walk.best.count == width {
+    with_first(walk.best, found, is_worse)
   } else {
-    Walk {
-      seen,
-      met: walk.met + 1,
-      next: with(walk.next, found, is_better),
-      best: if !is_wanted(found.place) {
-        walk.best
-      } else if is_full {
-        with_first(walk.best, found, is_worse)
-      } else {
-        with(walk.best, found, is_worse)
-      },
-    }
-  }
+    with(walk.best, found, is_worse)
+  },
 }
 
 f best_first(best: Heap<Match>): [Match] {
