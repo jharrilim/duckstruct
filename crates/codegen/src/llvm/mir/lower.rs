@@ -4523,6 +4523,21 @@ impl Lowerer<'_, '_> {
           let x = self.expect_kind(b, x, scope, Kind::number(from))?;
           return Ok(b.emit(Kind::number(to), Op::BitCast(x)));
         }
+        // The `json` module's `__scaled`. (An `i64`'s bits go as an `f64`'s, as `StrMethod`s only
+        // take those.)
+        ("__scaled", [n, by]) if is_external => {
+          use tycheck::typed_hir::NumTy;
+          let n = self.expect_kind(b, n, scope, Kind::number(NumTy::I64))?;
+          let n = b.emit(Kind::Number, Op::BitCast(n));
+          let by = self.expect_kind(b, by, scope, Kind::Number)?;
+          return Ok(b.emit(
+            Kind::Number,
+            Op::StrMethod {
+              method: crate::llvm::string_methods::StrMethod::Scaled,
+              args: vec![n, by],
+            },
+          ));
+        }
         // The prelude's `to_fixed`, written with `printf`.
         ("__fixed", [x, places]) if is_external => {
           let x = self.expect_kind(b, x, scope, Kind::Number)?;
@@ -5672,7 +5687,7 @@ impl Lowerer<'_, '_> {
         }
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
-          Length | IndexOf | IndexFrom | ParseNumber | CodeOf | ToNumber | ArgCount | Now
+          Length | IndexOf | IndexFrom | ParseNumber | Scaled | CodeOf | ToNumber | ArgCount | Now
           | RandomU32 | LocalOffset | Monotonic | Chdir | CanRun | Pid | Term => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
           Slice | Trim | TrimStart | TrimEnd | Fixed | SysInfo | Repeat | ToUppercase

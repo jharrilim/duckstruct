@@ -1,4 +1,4 @@
-# Floats as text
+# Floats as text, and back
 
 Status: built, in `crates/codegen/src/llvm/number.c`.
 
@@ -50,3 +50,20 @@ By itself, without the string, it takes about 70% as long as Rust's `Display`.
 - Once, by hand: 60 million numbers against what Node writes, with none that differ, and 66 million against Rust. Rust differs for 1 in
   2,400 of those, where two of the fewest digits are exactly as near (2^-25 is `2.98023223876953125e-8`): JavaScript takes the even
   one, and so does this, and Rust the larger.
+
+## Reading one
+
+JSON's numbers were read from their digits, or by `strtod` when they had more than 15 or 16, or a large power of 10. That's half of
+those a Python program sends, as it has no `f32` and writes up to 17 digits. Each was copied to a string of its own for it, too. With 128 of
+them in a request, that was 10 of the 26 µs it took longer than Rust's.
+
+**`ds_number_scaled(n, e)`** gives the float nearest to `n * 10^e`, from the table that's there for writing. It's the first step of
+Eisel and Lemire's way (Daniel Lemire, "Number Parsing at a Gigabyte per Second", 2021), with a simpler test of whether it's enough:
+
+- `n` times the power is kept to 128 bits. As the power is rounded, that may be too large, but by less than one in the last.
+- A float has 53 of those bits. It's rounded by whether the others are more or less than half, which one less doesn't change, unless they're
+  exactly half. Then it can't tell, and says so.
+- Neither does it for floats that are nearly 0 or too large, or more than 18 digits. Those still go to `strtod`, so every number is the
+  nearest float. (Rust's `serde_json` is quick by not promising that, unless it's asked to: `float_roundtrip`.)
+
+`number_test.c` compares it with the C library for 1.6 million numbers, with those halfway between two floats among them.

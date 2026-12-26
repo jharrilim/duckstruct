@@ -66,7 +66,44 @@ static void is(double x, const char *text) {
   CHECK(strcmp(out, text) == 0, "%a is written %s, not %s", x, out, text);
 }
 
+// `n * 10^e`, read by `ds_number_scaled` and the C library. Gives whether the first could tell.
+static int read(uint64_t n, int e) {
+  char text[40];
+  snprintf(text, sizeof text, "%llue%d", (unsigned long long)n, e);
+  double theirs = strtod(text, NULL), ours = ds_number_scaled((int64_t)n, e);
+  CHECK(ours == theirs || ours == -1, "%s is read as %a, not %a", text, ours, theirs);
+  return ours != -1;
+}
+
+static void check_reading(void) {
+  CHECK(ds_number_scaled(0, 400) == 0 && ds_number_scaled(0, -400) == 0, "0 isn't 0");
+  CHECK(read(12345678901234567, -17) && read(1, 0) && read(1, 308) && read(INT64_MAX, -30), "not told");
+  // Between two floats, or too large, or with fewer bits: not for this.
+  CHECK(!read(9007199254740993, 0) && !read(2, 308) && !read(1, 309) && !read(5, -324), "told");
+  CHECK(!read(22250738585072011, -324) && !read(1, -400) && !read(1, 400), "told");
+  uint64_t seed = 7;
+  int told = 0, asked = 0;
+  for (int i = 0; i < 400000; i++) {
+    seed = seed * 6364136223846793005 + 1442695040888963407;
+    uint64_t z = seed ^ (seed >> 29);
+    // Of every length, and by every power.
+    uint64_t n = (z >> 1) >> (z % 63);
+    int e = (int)(seed >> 40) % 700 - 370;
+    read(n, e);
+    // As floats are written: 17 digits, about 1. All can be told.
+    asked++, told += read(10000000000000000 + z % 90000000000000000, -17);
+    // Floats themselves, and halfway to the next, in all their digits.
+    uint64_t c = ((uint64_t)1 << 52 | z >> 12) >> (i % 50);
+    int down = i % 5;
+    uint64_t halfway = 2 * c + 1;
+    for (int k = 0; k < down && halfway < ((uint64_t)1 << 59); k++) halfway *= 5;
+    read(halfway, -down), read(halfway + 1, -down), read(halfway - 1, -down);
+  }
+  CHECK(told == asked, "%d of %d told", told, asked);
+}
+
 int main(void) {
+  check_reading();
   is(0, "0"), is(-0.0, "0"), is(NAN, "NaN"), is(INFINITY, "Infinity"), is(-INFINITY, "-Infinity");
   is(1, "1"), is(-120, "-120"), is(0.1, "0.1"), is(-0.5, "-0.5"), is(0.1 + 0.2, "0.30000000000000004");
   is(9007199254740991, "9007199254740991"), is(9007199254740992, "9007199254740992");

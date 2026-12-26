@@ -1,0 +1,37 @@
+// The case of text that's all ASCII, as long as it may be, and with one character that isn't.
+
+struct Input { plain: string, odd: [string] }
+let input = Input::decode("{
+  \"plain\": \"@AZ[`az{ 09~!Content-Length: 128; The Quick BROWN fox_jumps OVER 13 lazy DOGS.\",
+  \"odd\": [\"É\", \"ß\", \"İ\", \"日\", \"😀\", \"\"]
+}")?
+
+print(input.plain.to_lowercase())
+print(input.plain.to_uppercase())
+print("[${"".to_uppercase()}] [${input.odd[5].to_lowercase()}]")
+
+// Every length, against one character at a time.
+f lower(text: string): string = (for c in text.chars() { c.to_lowercase() }).join("")
+f upper(text: string): string = (for c in text.chars() { c.to_uppercase() }).join("")
+let n = input.plain.length()
+let wrong = for end in 0..n + 1 |0i32| |wrong| {
+  let text = input.plain.slice(0, end)
+  if text.to_lowercase() == lower(text) && text.to_uppercase() == upper(text) {
+    wrong
+  } else {
+    wrong + 1
+  }
+}
+print(wrong)
+
+for odd in input.odd {
+  let wrong = for at in 0..n |0i32| |wrong| {
+    let text = input.plain.slice(0, at) + odd + input.plain.slice(at, n)
+    if text.to_lowercase() == lower(text) && text.to_uppercase() == upper(text) {
+      wrong
+    } else {
+      wrong + 1
+    }
+  }
+  print("${odd.to_lowercase()} ${odd.to_uppercase()} ${wrong}")
+}

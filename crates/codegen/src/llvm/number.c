@@ -1,5 +1,5 @@
-// Numbers as text (docs/design/number-text.md), linked into a program that writes a float: `stdlib.rs`
-// is the program's side. It writes them as JavaScript does.
+// Numbers as text and back (docs/design/number-text.md), linked into a program that writes a float
+// or reads JSON: `stdlib.rs` is the program's side. It writes them as JavaScript does.
 //
 // The digits are the fewest that read back as the same number, and of those the nearest to it, found
 // as in "The Schubfach way to render doubles" (Raffaello Giulietti, 2020): the number and the ends of
@@ -121,6 +121,35 @@ static uint64_t shortest(uint64_t bits, int *exponent) {
   if (low != high) return below + (uint64_t)high;
   uint64_t middle = 4 * below + 2;
   return below + (value > middle || (value == middle && (below & 1)));
+}
+
+// The float nearest to `n * 10^e`, for an `n` that isn't below 0, or -1 if this can't tell.
+//
+// `power(e)` is at most one too much, so the product is too, in the last of the 128 bits kept: what's
+// left out of those is less than one more. Half of what the float leaves out is a whole number there.
+// So unless what it leaves out is just that, it's known which side of it the true product is on.
+// (That's rare: numbers exactly between two floats, and one in 2^74 others.)
+double ds_number_scaled(int64_t n, int32_t e) {
+  if (n == 0) return 0;
+  if (n < 0 || e < LEAST_POWER || e > 308) return -1;
+  int zeros = __builtin_clzll((uint64_t)n);
+  uint64_t digits = (uint64_t)n << zeros;
+  Wide by = power(e);
+  Wide low = (Wide)(uint64_t)by * digits;
+  Wide all = (Wide)(uint64_t)(by >> 64) * digits + (uint64_t)(low >> 64);
+  // The highest bit is one of the first two. A float has 53 from there.
+  int left_out = (int)(all >> 127) + 74;
+  uint64_t bits = (uint64_t)(all >> left_out);
+  Wide rest = all & (((Wide)1 << left_out) - 1), half = (Wide)1 << (left_out - 1);
+  int exponent = left_out - 63 - zeros + log2_of_10_to(e) + 1075;
+  // (Those near 0 have fewer bits, and the largest may be too large.)
+  if (rest == half || exponent < 1 || exponent > 2046) return -1;
+  // Rounded up, it may be the next power of 2, which adding makes right too.
+  bits = ((uint64_t)(exponent - 1) << 52) + bits + (rest > half);
+  if (bits == (uint64_t)0x7ff << 52) return -1;
+  double x;
+  memcpy(&x, &bits, sizeof x);
+  return x;
 }
 
 // Writes the digits of `n` to end just before `end`, and gives where they start.

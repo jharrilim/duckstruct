@@ -4,12 +4,14 @@
 //! Written in Duckstruct, as one loop over the text's bytes, with no recursion to overflow on
 //! long input. What it goes on with is what's wanted next, and a stack of the arrays and
 //! objects still open. Bytes that are plain are passed over together: a string without escapes
-//! is a slice of the text, and a number of up to 2^53, with a power of ten of up to 22, is
-//! worked out from its digits, which gives the closest float. It stops at the first mistake.
-//! Five leaves the backends implement by name do what the language can't yet:
+//! is a slice of the text, and a number of up to 18 digits is worked out from them, which gives
+//! the closest float. It stops at the first mistake.
+//! Six leaves the backends implement by name do what the language can't yet:
 //!
 //! - `__parse_number(text)`: a JSON number's text (already checked against JSON's grammar)
 //!   as a number. JavaScript's `Number`, C's `strtod` on LLVM.
+//! - `__scaled(n, by)`: the float nearest to `n * 10^by`, or -1 where it can't tell, which
+//!   `__parse_number` then does: always, on JavaScript. `number.c` on LLVM.
 //! - `__code_of(text)`: the code point of its first character, `-1` for `""`.
 //! - `__from_code(n)`: the character with code point `n`.
 //! - `__json_text(value)`: any value as JSON text, for `encode` and `to_json`: written by
@@ -24,7 +26,7 @@
 //! numbers as `print` does, a number that isn't finite as `null` (as JavaScript's
 //! `JSON.stringify` does), and escapes `"`, `\` and control characters.
 
-use tycheck::typed_hir::Ty;
+use tycheck::typed_hir::{NumTy, Ty};
 
 use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
@@ -41,6 +43,11 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
       name: "__parse_number",
       backends: BackendSet::ALL,
       signature: string_to_number,
+    },
+    ExternalDescriptor {
+      name: "__scaled",
+      backends: BackendSet::ALL,
+      signature: integer_and_power_to_number,
     },
     ExternalDescriptor {
       name: "__code_of",
@@ -68,6 +75,13 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 fn string_to_number() -> Ty {
   Ty::Function {
     params: vec![Ty::String(None)],
+    ret: Some(Box::new(Ty::f64())),
+  }
+}
+
+fn integer_and_power_to_number() -> Ty {
+  Ty::Function {
+    params: vec![Ty::num(NumTy::I64), Ty::i32()],
     ret: Some(Box::new(Ty::f64())),
   }
 }

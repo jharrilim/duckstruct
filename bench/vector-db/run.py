@@ -186,7 +186,8 @@ def main():
         ("search", "`POST /search`, µs", 1000),
         ("search-slow", "One in 100 takes longer than, µs", 1000),
         ("per-second", f"Searches a second, {args.connections} connections", 1),
-        ("busy-per-second", "The same, while vectors are replaced", 1),
+        ("long-per-second", "The same, with numbers of 17 digits", 1),
+        ("busy-per-second", "Searches a second, while vectors are replaced", 1),
         ("puts-per-second", "Vectors replaced a second meanwhile", 1),
         ("memory", "The most memory held, MB", 1),
     ], measured)

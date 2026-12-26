@@ -141,13 +141,17 @@ fn whole_text<'ctx>(
   Ok((start.into_pointer_value(), end))
 }
 
-/// The C runtime that writes a number as text, as JavaScript does. A program that writes one is linked
-/// with it.
+/// The C runtime that writes a number as text, as JavaScript does, and reads one. A program that does
+/// either is linked with it.
 pub const NUMBER_C: &str = include_str!("llvm/number.c");
 
 /// `ds_number_text(double x, i8* out) -> i64`: writes `x` to `out`, which has room for 32 bytes, with a
 /// NUL after it, and returns how many bytes it is without that (`number.c`).
 pub(crate) const NUMBER_TEXT: &str = "ds_number_text";
+
+/// `ds_number_scaled(i64 n, i32 e) -> double`: the float nearest to `n * 10^e`, or -1 if it can't tell
+/// (`number.c`).
+pub(crate) const NUMBER_SCALED: &str = "ds_number_scaled";
 
 /// [`NUMBER_TEXT`], declared once.
 fn number_text<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValue<'ctx> {

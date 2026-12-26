@@ -1764,6 +1764,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else if callee == "__parse_number" {
           // The `json` module's leaves.
           format!("Number({})", args_str)
+        } else if callee == "__scaled" {
+          // (`Number` reads any as fast.)
+          "-1".to_string()
         } else if callee == "__log_write" {
           format!("console.error({})", args_str)
         } else if callee == "__log_env" {
