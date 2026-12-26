@@ -1,0 +1,55 @@
+// `Rows`: each product is what `dot` of the two arrays gives, to the last digit, for each type of
+// float, with widths on each side of the 16 it adds up at a time, and across a block's end.
+use rows::{ Rows }
+struct Input { n: i32, widths: [i32], wide: i32, few: [f32], places: [i32] }
+let input = Input::decode("{\"n\": 40, \"widths\": [1, 15, 16, 17, 33, 128], \"wide\": 300000, \"few\": [1, 2, 3, 4, 5, 6], \"places\": [3, 39, 0, 3]}")?
+
+f made(at: i32, width: i32): [f32] = for k in 0..width {
+  ((at * 31 + k * 7) % 100) as f32 * 0.01f32 - 0.3f32
+}
+
+for width in input.widths {
+  let none: Rows<f32> = Rows::new(width)
+  let rows = for i in 0..input.n |none| |rows| rows.push(made(i, width))
+  let query = made(77, width)
+  // More than `dots` asks for ahead, and fewer.
+  let all = rows.dots(0..rows.length(), query)
+  let alike =
+    (0..input.n).all(f(i) = all[i] == made(i, width).dot(query) && all[i] == rows.dot(i, query))
+  print("${width}: ${rows.length()} ${rows.width()} ${alike}")
+  print(rows.dots(input.places, query))
+  print(rows.row(39) == made(39, width) && rows.numbers(3, 5) == made(3, width) + made(4, width))
+}
+
+// The other types of float.
+let doubles: Rows<f64> = Rows::new(3)
+let doubles = doubles.push(for x in input.few where x < 4 { x as f64 / 10 }).push([0.1, 0.2, 0.3])
+print(doubles.dots([0, 1], [0.1, 0.7, 0.3]))
+print(doubles.dot(1, doubles.row(0)))
+let halves: Rows<f16> = Rows::new(2)
+print(halves.push_all(for x in input.few { x as f16 / 7 }).dots([2, 1], [0.1, 0.7]))
+let brains: Rows<bf16> = Rows::new(2)
+print(brains.push_all(for x in input.few { x as bf16 / 7 }).dots([2, 1], [0.1, 0.7]))
+
+// What's written in the program is what the rows hold, wherever it comes in.
+let written: Rows<f32> = Rows::new(3)
+let written = written.push([0.1, 0.2, 0.3]).push([1, 2, 3]).push_all([0.7, 0.8, 0.9])
+print(written.row(0))
+print(written.numbers(1, 3))
+print(written.dots([0, 1, 2], [0.1, 0.2, 0.3]))
+
+// Wide enough that a block has 4 rows: what starts, ends and goes across one.
+let empty: Rows<f32> = Rows::new(input.wide)
+let large = for i in 0..10 |empty| |rows| rows.push(made(i, input.wide))
+print((for i in 0..10 { large.dot(i, large.row(4)) }) == large.dots(0..10, made(4, input.wide)))
+print(large.numbers(2, 9) == (2..9).flat_map(f(i) = made(i, input.wide)))
+print("${large.numbers(4, 8).length()} ${large.numbers(3, 5).length()} ${large.numbers(8, 8).length()}")
+
+// One that's held stays as it is.
+let more = large.push(made(10, input.wide))
+let other = large.push(made(11, input.wide))
+print("${large.length()} ${more.length()} ${other.length()} ${more.row(10) == made(10, input.wide)} ${other.row(10) == made(11, input.wide)}")
+
+// None.
+let nothing: Rows<f32> = Rows::new(3)
+print("${nothing.length()} ${nothing.dots([], input.few.slice(0, 3)).length()} ${nothing.numbers(0, 0).length()} ${nothing.push_all([]).length()}")

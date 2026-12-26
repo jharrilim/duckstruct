@@ -866,6 +866,8 @@ impl TyCheck {
             if field == "__order" || field == "__sorted" {
               return self.cannot_sort(&receiver_ty, span);
             }
+            // (What the `rows` module's `dot`s are written with.)
+            let field = if field == "__dot_at" { "dot" } else { field };
             let mut unknown = Diagnostic::error(
               "type::unknown_method",
               format!("`{}` has no method `{}`", receiver_ty.written(), field),

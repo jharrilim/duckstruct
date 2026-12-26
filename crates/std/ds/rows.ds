@@ -1,0 +1,144 @@
+// Many rows of floats, each of the same length, kept together in blocks (docs/design/rows.md).
+
+// How many rows ahead of the one it's at `dots` asks for.
+let __AHEAD = 16
+
+// A block has 2 to the power of `shift` rows, and all are full but the last. It's its rows' numbers, one row
+// after another, and nothing else.
+pub opaque struct Rows<T> { blocks: [[T]], width: i32, count: i32, shift: i32 }
+
+impl Rows {
+  // None yet, each to be of `width` numbers.
+  f new(width: i32) {
+    if width < 1 { __stop("Rows::new needs a width of 1 or more, not " + width) }
+    Rows { blocks: [], width, count: 0, shift: __shift(width) }
+  }
+
+  // How many there are.
+  f length(self): i32 = self.count
+
+  // How many numbers are in each.
+  f width(self): i32 = self.width
+
+  // With `row` after the others.
+  f push(self, row) {
+    self.__fits("push", row)
+    let row = __as_in(self.blocks, row)
+    let blocks = if self.__place(self.count) == 0 {
+      self.blocks.push(row)
+    } else {
+      self.blocks.update(
+        self.blocks.length() - 1,
+        f(block) = for x in row |block| |block| block.push(x),
+      )
+    }
+    Rows { blocks, width: self.width, count: self.count + 1, shift: self.shift }
+  }
+
+  // With the rows whose numbers these are, one row after another, after the others.
+  f push_all(self, numbers) {
+    if numbers.length() % self.width != 0 {
+      __stop(
+        "Rows.push_all needs whole rows of "
+          + self.width
+          + " numbers, not "
+          + numbers.length()
+          + " numbers",
+      )
+    }
+    let numbers = __as_in(self.blocks, numbers)
+    let width = self.width
+    for i in 0..numbers.length() / width |self| |rows|
+      rows.push(numbers.slice(i * width, (i + 1) * width))
+  }
+
+  // A copy of the one at `i`.
+  f row(self, i: i32) = self.numbers(i, i + 1)
+
+  // A copy of the numbers of those from `start` up to `end`, one row after another.
+  f numbers(self, start: i32, end: i32) {
+    if start < 0 || end < start || end > self.count {
+      __stop(
+        "Rows.numbers can't give rows "
+          + start
+          + " to "
+          + end
+          + ": the number of rows is "
+          + self.count,
+      )
+    }
+    if start == end {
+      []
+    } else {
+      let (first, last) = (start >> self.shift, (end - 1) >> self.shift)
+      let (from, to) = (self.__place(start) * self.width, (self.__place(end - 1) + 1) * self.width)
+      if first == last {
+        self.blocks[first].slice(from, to)
+      } else {
+        (first..=last).flat_map(f(b) {
+          let block = self.blocks[b]
+          block.slice(if b == first { from } else { 0 }, if b == last {
+            to
+          } else {
+            block.length()
+          })
+        })
+      }
+    }
+  }
+
+  // The dot product of the one at `i` with `with`.
+  f dot(self, i: i32, with) {
+    self.__fits("dot", with)
+    self.__there("dot", i)
+    self.__dot(i, with)
+  }
+
+  // Those of the ones at `places` with `with`, in that order.
+  f dots(self, places: [i32], with) {
+    self.__fits("dots", with)
+    let count = places.length()
+    for k in 0..(if count < __AHEAD { count } else { __AHEAD }) { self.__fetch_row(places[k]) }
+    for k in 0..count {
+      if k + __AHEAD < count { self.__fetch_row(places[k + __AHEAD]) }
+      self.__dot(places[k], with)
+    }
+  }
+
+  // Which of its block's rows the one at `i` is.
+  f __place(self, i: i32): i32 = i & ((1 << self.shift) - 1)
+
+  f __dot(self, i: i32, with) =
+    self.blocks[i >> self.shift].__dot_at(self.__place(i) * self.width, with, 0, self.width)
+
+  f __fetch_row(self, i: i32) {
+    self.__there("dots", i)
+    self.blocks[i >> self.shift].__fetch(self.__place(i) * self.width, self.width)
+  }
+
+  f __there(self, name: string, i: i32) {
+    if i < 0 || i >= self.count { __no_row(name, i, self.count) }
+  }
+
+  f __fits(self, name: string, row) {
+    if row.length() != self.width { __not_a_row(name, self.width, row.length()) }
+  }
+}
+
+// The least power of 2 of rows of `width` numbers that fills a block.
+f __shift(width: i32): i32 = for shift in 0..20 |20| |least| if least == 20
+  && (width as i64) << shift >= __ROOM as i64 {
+  shift
+} else {
+  least
+}
+
+// `row`, of the numbers `blocks` hold: decimals written in the program are what they're put among.
+f __as_in<T>(blocks: [[T]], row: [T]): [T] = row
+
+// (Apart from what they're for, which is small then, and done in place.)
+f __no_row(name: string, i: i32, count: i32) =
+  __stop("Rows." + name + " has no row " + i + ": the number of rows is " + count)
+
+f __not_a_row(name: string, width: i32, length: i32) =
+  __stop("Rows." + name + " needs a row of " + width + " numbers, not " + length)

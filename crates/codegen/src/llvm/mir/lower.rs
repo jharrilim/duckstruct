@@ -90,6 +90,8 @@ struct Lowerer<'g, 't> {
   /// A version lowered as if its recursive calls never came back, to learn what it returns
   /// without them (`returns_without_recursion`).
   without_recursion: Option<String>,
+  /// The versions that never come back, by their names: each run stops the program.
+  endings: HashSet<String>,
   /// For each function being lowered (innermost last): the variables holding the result
   /// of a recursive call whose kind was assumed, and the version called. A conditional
   /// joining one with another kind gives it that kind, as the type checker does.
@@ -290,6 +292,7 @@ fn lower_with<'g>(
     endless: None,
     assumed: HashMap::new(),
     without_recursion: None,
+    endings: HashSet::new(),
     provisional: Vec::new(),
     local_functions: LocalFunctions::default(),
     functions_around: HashMap::new(),
@@ -1111,6 +1114,13 @@ impl Lowerer<'_, '_> {
     self.provisional.pop();
     let result = result?;
     let whole = self.whole_result(def);
+    // (Where its calls of itself are left out, that they never come back says nothing.)
+    let is_whole = self.without_recursion.as_deref() != Some(llvm_name);
+    if early.is_empty() && !coroutine && is_whole && self.nevers.contains(&result) {
+      self.endings.insert(llvm_name.to_string());
+    } else {
+      self.endings.remove(llvm_name);
+    }
     if !early.is_empty() {
       let ret = self.return_early(&mut b, result, &early, [declared, whole])?;
       let mut func = b.finish();
@@ -5271,6 +5281,77 @@ impl Lowerer<'_, '_> {
     self.checked_number_result(b, sum, ty)
   }
 
+  /// `xs.__dot_at(at, ys, from, count)`, `xs` an array of `elem`s: that there are as many of each
+  /// is checked once. (By what's written in Duckstruct ahead of this, too, with a better message.)
+  fn array_dot_at(
+    &mut self,
+    b: &mut FunctionBuilder,
+    (xs, at): (Var, Var),
+    elem: Option<Kind>,
+    (ys, from): (Var, Var),
+    count: Var,
+    ty: &Ty,
+  ) -> Result<Var, String> {
+    let (at, from, count) = (
+      self.as_int(b, at)?,
+      self.as_int(b, from)?,
+      self.as_int(b, count)?,
+    );
+    let one = b.emit(Kind::Int, Op::Int(1));
+    for (array, at) in [(xs, at), (ys, from)] {
+      let len = Self::length_of(b, array);
+      // (Compared as they'd be without a sign, so a negative one is out of range too.)
+      let end = b.emit(Kind::Int, Op::IntAdd(len, one));
+      let starts = b.emit(Kind::Bool, Op::IntWithin(at, end));
+      let (started, ok, out) = (b.block(), b.block(), b.block());
+      b.branch(starts, (started, vec![]), (out, vec![]));
+      b.switch_to(started);
+      let left = b.emit(Kind::Int, Op::IntSub(end, at));
+      let ends = b.emit(Kind::Bool, Op::IntWithin(count, left));
+      b.branch(ends, (ok, vec![]), (out, vec![]));
+      b.switch_to(out);
+      let numbers = [count, at, len].map(|i| b.emit(Kind::Number, Op::IntToNumber(i)));
+      self.fail(
+        b,
+        &[
+          Piece::Text("can't multiply "),
+          Piece::Number(numbers[0]),
+          Piece::Text(" numbers at "),
+          Piece::Number(numbers[1]),
+          Piece::Text(": the array's length is "),
+          Piece::Number(numbers[2]),
+        ],
+      );
+      b.switch_to(ok);
+    }
+    let (Some(k), Some(_)) = (elem, self.array_elem(b.kind(ys))?) else {
+      let zero = b.emit(Kind::Number, Op::Number(0.0));
+      return self.checked_number_result(b, zero, ty);
+    };
+    if !k.num_ty().is_some_and(|t| t.is_float()) {
+      return Err(format!("LLVM backend: `dot` of an array of {}", k));
+    }
+    let ys = self.coerce(b, ys, b.kind(xs))?;
+    let product = Op::ArrayDotAt {
+      a: xs,
+      at,
+      b: ys,
+      from,
+      count,
+    };
+    let sum = b.emit(k, product);
+    self.checked_number_result(b, sum, ty)
+  }
+
+  /// The number `n`, which is whole, as an integer.
+  fn as_int(&mut self, b: &mut FunctionBuilder, n: Var) -> Result<Var, String> {
+    let n = self.convert_number(b, n, Kind::Number)?;
+    if let Some(i) = Self::whole(b, n) {
+      return Ok(i);
+    }
+    Ok(b.emit(Kind::Int, Op::NumberToInt(n)))
+  }
+
   /// The array `recv`, of `elem`s, and the value of `arg`, which is to be one of them: the same
   /// kind as they are.
   fn fitted(
@@ -5401,6 +5482,19 @@ impl Lowerer<'_, '_> {
           )),
         },
         ("dot", [other]) => self.array_dot(b, recv, elem, other, ty, scope),
+        ("__dot_at", [at, other, from, count]) => {
+          let at = self.expr(b, at, scope)?;
+          let other = self.expr(b, other, scope)?;
+          let from = self.expr(b, from, scope)?;
+          let count = self.expr(b, count, scope)?;
+          self.array_dot_at(b, (recv, at), elem, (other, from), count, ty)
+        }
+        ("__fetch", [at, count]) => {
+          let at = self.expr(b, at, scope)?;
+          let count = self.expr(b, count, scope)?;
+          let (at, count) = (self.as_int(b, at)?, self.as_int(b, count)?);
+          Ok(b.emit(Kind::Bool, Op::ArrayFetch(recv, at, count)))
+        }
         // (An element that isn't counted holds nothing to let go of.)
         ("__emptied", [at]) => {
           let n = self.expr(b, at, scope)?;
@@ -6160,6 +6254,9 @@ impl Lowerer<'_, '_> {
       if let Some(provisional) = self.provisional.last_mut() {
         provisional.insert(v, func);
       }
+    } else if self.endings.contains(&func) {
+      b.terminate(super::Terminator::Abort);
+      return self.never_value(b);
     }
     v
   }
@@ -8625,7 +8722,9 @@ impl Lowerer<'_, '_> {
         },
       }
     };
-    // An empty array whose element kind isn't known never runs the body.
+    // An empty array whose element kind isn't known never runs the body, and nor does a loop that
+    // starts with what's never there (an element of such an array).
+    let elem = elem.filter(|_| !self.nevers.contains(&init));
     let Some(elem) = elem else {
       return Ok(Ok(init));
     };

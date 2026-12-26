@@ -372,6 +372,7 @@ register_stdlib! {
     yaml => yaml::DESCRIPTOR;
     net => net::DESCRIPTOR;
     os => os::DESCRIPTOR;
+    rows => rows::DESCRIPTOR;
     sqlite => sqlite::DESCRIPTOR;
     testing => testing::DESCRIPTOR;
     url => url::DESCRIPTOR;

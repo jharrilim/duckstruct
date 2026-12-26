@@ -646,7 +646,14 @@ impl TypedExpr {
   }
 
   pub fn replace_ty(&mut self, ty: Ty) {
-    *self.ty_mut() = ty;
+    match (self, ty) {
+      // (Which keeps its type in parts.)
+      (Self::StructInstance { args, known, .. }, Ty::Instance(_, now_args, now_known)) => {
+        *args = now_args;
+        *known = now_known;
+      }
+      (expr, ty) => *expr.ty_mut() = ty,
+    }
   }
 }
 

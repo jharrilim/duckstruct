@@ -221,6 +221,29 @@ impl TyCheck {
     }
   }
 
+  /// `value` is declared to be `declared`: a struct with a type parameter that nothing says yet
+  /// (`Rows::new(3)`, declared a `Rows<f32>`) has what it's declared to.
+  pub(super) fn settle_struct(&mut self, value: &TypedDatabaseIdx, declared: &Ty) {
+    let Ty::Instance(name, declared_args, _) = declared else {
+      return;
+    };
+    if Self::mentions_param(declared) {
+      return;
+    }
+    let settled = match self.ty_db.expr(value).ty_ref().as_ref() {
+      Ty::Instance(own, args, known) if own == name => {
+        let settle = |(i, declared): (usize, &Ty)| match args.get(i) {
+          Some(arg) if !arg.has_unknown() => arg.clone(),
+          _ => declared.clone(),
+        };
+        let args = declared_args.iter().enumerate().map(settle).collect();
+        Ty::Instance(*name, args, known.clone())
+      }
+      _ => return,
+    };
+    self.ty_db.edit_ty(value, |_| settled.clone());
+  }
+
   /// Whether `ty` is a channel that doesn't say what it carries.
   pub(super) fn is_open_channel(ty: &Ty) -> bool {
     matches!(ty, Ty::Channel(t) if matches!(**t, Ty::Generic))

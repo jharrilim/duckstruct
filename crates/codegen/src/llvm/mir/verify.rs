@@ -588,6 +588,24 @@ fn check_kinds(
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*b, "an array", |k| matches!(k, Kind::Array(_)));
     }
+    Op::ArrayDotAt {
+      a,
+      at,
+      b,
+      from,
+      count,
+    } => {
+      expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
+      expect(*b, "an array", |k| matches!(k, Kind::Array(_)));
+      expect(*at, "an int index", |k| k == Kind::Int);
+      expect(*from, "an int index", |k| k == Kind::Int);
+      expect(*count, "an int count", |k| k == Kind::Int);
+    }
+    Op::ArrayFetch(a, at, count) => {
+      expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
+      expect(*at, "an int index", |k| k == Kind::Int);
+      expect(*count, "an int count", |k| k == Kind::Int);
+    }
     Op::ArrayRest(a, from, trailing) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*from, "an int index", |k| k == Kind::Int);

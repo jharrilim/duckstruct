@@ -29,6 +29,7 @@ pub mod cpu;
 pub mod crypto;
 mod debug;
 mod dot;
+mod fetch;
 pub mod ffi;
 mod functions;
 mod io;

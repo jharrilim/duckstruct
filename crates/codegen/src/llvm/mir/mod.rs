@@ -1204,6 +1204,18 @@ pub(crate) enum Op {
   ArraySorted(Var, Var),
   /// The dot product of two arrays of the same float, which are of the same length.
   ArrayDot(Var, Var),
+  /// The dot product of `count` elements of an array of floats from `at` with those of another
+  /// of the same from `from`. The numbers are integers, and not checked.
+  ArrayDotAt {
+    a: Var,
+    at: Var,
+    b: Var,
+    from: Var,
+    count: Var,
+  },
+  /// Asks for an array's elements from an integer index, as many as an integer count, to be
+  /// brought closer than memory. There needn't be any. Always true.
+  ArrayFetch(Var, Var, Var),
   /// New bytes: those of each number of an array, the most significant first if `big`.
   BytesOfNumbers {
     xs: Var,
@@ -1605,6 +1617,14 @@ macro_rules! operands_of {
       Op::NumbersOfBytes {
         bytes, at, count, ..
       } => vec![$var!(bytes), $var!(at), $var!(count)],
+      Op::ArrayDotAt {
+        a,
+        at,
+        b,
+        from,
+        count,
+      } => vec![$var!(a), $var!(at), $var!(b), $var!(from), $var!(count)],
+      Op::ArrayFetch(a, at, count) => vec![$var!(a), $var!(at), $var!(count)],
       Op::ArrayRest(a, from, trailing) => vec![$var!(a), $var!(from), $var!(trailing)],
       Op::Write { value, fd, line } => vec![$var!(value), $var!(fd), $var!(line)],
       Op::Call { args, .. }

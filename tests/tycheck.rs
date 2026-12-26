@@ -2171,6 +2171,69 @@ let known = [1.5, 2].dot([2, 3])",
   }
 
   #[test]
+  fn a_dot_product_is_of_what_either_array_says() {
+    let tycheck = check(
+      "struct Pile<T> { all: [[T]] }
+f of(pile, x: [f32]) { pile.all[0].dot(x) }
+f empty() { Pile { all: [] } }
+f unsaid(x: [f32]) { empty().all[0].dot(x) }",
+    );
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    assert_eq!(ret_of(&tycheck, "unsaid"), Ty::Number(NumTy::F32, None));
+  }
+
+  #[test]
+  fn a_literal_is_what_another_argument_says_a_type_parameter_is() {
+    let both = "f both<T>(a: T, b: T): [T] = [a, b]\n";
+    let tycheck = check(&format!(
+      "{both}f after(n: i64) {{ both(n, 3) }}
+f before(n: i64) {{ both(3, n) }}
+f among<T>(xs: [T], ys: [T]): [T] = ys
+f arrays(xs: [f32]) {{ among(xs, [0.5, 1]) }}
+f by_name(xs: [f32], ys) {{ among(xs, ys) }}
+let named = by_name([1.5f32], [0.5])"
+    ));
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    let of = |t| Ty::array_of(Ty::Number(t, None));
+    assert_eq!(ret_of(&tycheck, "after").deconst(), of(NumTy::I64));
+    assert_eq!(ret_of(&tycheck, "before").deconst(), of(NumTy::I64));
+    // One it can't be is still another type.
+    for (code, error) in [
+      (
+        "f no(n: i64) { both(n, 1.5) }",
+        "`T` can't be both `i64` and `f64`",
+      ),
+      (
+        "f no(n: i64, m: i32) { both(n, m) }",
+        "`T` can't be both `i64` and `i32`",
+      ),
+    ] {
+      assert_eq!(
+        errors(&check(&format!("{both}{code}"))),
+        [error],
+        "{}",
+        code
+      );
+    }
+  }
+
+  #[test]
+  fn a_struct_holds_what_its_let_says() {
+    let tycheck = check(
+      "struct Pile<T> { all: [T] }
+f empty() { Pile { all: [] } }
+let made: Pile<f32> = Pile { all: [] }
+let given: Pile<string> = empty()
+let a = made.all
+let b = given.all",
+    );
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    let ty_of = |name: &str| tycheck.ty_db.definition_expr(name).expect(name).ty();
+    assert_eq!(ty_of("made").written().to_string(), "Pile<f32>");
+    assert_eq!(ty_of("given").written().to_string(), "Pile<string>");
+  }
+
+  #[test]
   fn a_mixed_arrays_elements_are_a_union() {
     // Not the first element's type: a value of any of the element types may be pushed.
     let tycheck =

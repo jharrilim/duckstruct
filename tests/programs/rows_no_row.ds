@@ -1,0 +1,8 @@
+// `dots` of a place past the last row, which isn't known until it runs.
+use rows::{ Rows }
+struct Input { xs: [f32], places: [i32] }
+let input = Input::decode("{\"xs\": [1, 2, 3], \"places\": [0, 1]}")?
+let rows: Rows<f32> = Rows::new(3)
+let rows = rows.push(input.xs)
+print(rows.dots(input.places.slice(0, 1), input.xs))
+print(rows.dots(input.places, input.xs))

@@ -337,7 +337,7 @@ What's left:
 |---|---|---|
 | No heap in the standard library. The example's is 40 lines of plain code and quick enough, so it can stay there. It would be worth adding once a second program wants one | Missing | To be decided |
 | `random` can't be given a seed. What suited the example isn't a generator, which would be one more thing to hand on, but the `at`th number of a seed: `bits(seed, at)`, in 10 lines | Missing | To be decided |
-| Vectors are wherever they were allocated, among what else each request made. A search through them takes about twice as long as through ones made together: 12.5 ms for 50,000 of 128 numbers, where the prototype took 13 for 100,000 | Slow | To be decided |
+| Vectors are wherever they were allocated, among what else each request made. A search through them takes about twice as long as through ones made together: 12.5 ms for 50,000 of 128 numbers, where the prototype took 13 for 100,000. The graph's walk waits for them too, wherever they are | Slow | Designed, in [rows.md](rows.md) |
 | A request that comes alone waits longer than the server works on it, as its caches are cold by then and it uses more of them than Rust's does | Slow | To be decided |
 | Compiling takes twice as long as Rust's with its dependencies built, mostly LLVM's work on the program and the libraries it uses. It took three times as long | Slow | Built, in [optimized-builds.md](optimized-builds.md): `--incremental` takes about 2 s after an edit |
 

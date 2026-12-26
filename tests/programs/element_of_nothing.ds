@@ -1,0 +1,29 @@
+// What's done with an element of an array that has none, where a loop starts from one: it's never
+// reached, so it says nothing of what the loop makes.
+struct Input { n: i32, xs: [f32] }
+let input = Input::decode("{\"n\": 5, \"xs\": [1, 2, 3]}")?
+f add(blocks, count: i32, row) = if count % 2 == 0 {
+  blocks.push(row)
+} else {
+  blocks.update(blocks.length() - 1, f(block) = for x in row |block| |block| block.push(x))
+}
+print(for i in 0..input.n |[]| |all| add(all, i, input.xs))
+
+// A loop that starts with one.
+f grown(blocks, i: i32, row) = if i == 0 {
+  []
+} else {
+  let block = blocks[i]
+  for x in row |block| |block| block.push(x)
+}
+print(grown([], input.n - 5, input.xs))
+
+// And a function that only stops the program, by another's name.
+f refuse(n: i32) = assert(false, "no ${n}")
+f checked(xs: [f32], n: i32): [f32] = if n > 9 {
+  refuse(n)
+  xs
+} else {
+  xs
+}
+print(checked(input.xs, input.n))

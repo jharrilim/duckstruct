@@ -181,7 +181,8 @@ The elements are all `f64`s, or another float type, the same in both. For intege
 program is compiled, that's an error there.
 
 It's several times as fast as a loop that adds up `x * other[i]`, as it adds up 16 at a time: see
-[The order `dot` adds in](#the-order-dot-adds-in).
+[The order `dot` adds in](#the-order-dot-adds-in). To multiply one array with many, use
+[`Rows`](../rows/#rows).
 
 ```duckstruct
 let (apples, pears) = ([1.5, 0.5, 2.0], [2.0, 4.0, 1.0])
