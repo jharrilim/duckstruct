@@ -931,6 +931,47 @@ fn a_counter_is_asked_about_ahead_of_its_loop() {
   assert_eq!(later, sums.map(|s| format!("for x in xs |0| |c| {}", s)));
 }
 
+/// Loops that call a function: whether each is made twice, with what the function does in place of the
+/// call in one of them. A function that calls others is looked into, if those are small too.
+#[test]
+fn small_functions_that_call_others_go_in_a_loops_place() {
+  let functions = "f half(x: f64): f64 = x / 2.0
+    f quarter(x: f64): f64 = half(half(x))
+    f bent(x: f64): f64 = if x > 1.0 { quarter(x) } else { half(x) }
+    f deepest(x: f64): f64 = bent(quarter(x))
+    f above(x: f64): boolean = quarter(x) > 1.0
+    f down(x: f64): f64 = if x > 1.0 { down(half(x)) } else { x }
+    f written(x: f64): f64 = { print(x); half(x) }
+    f onward(x: f64): f64 = written(x) + 1.0";
+  for (twice, body) in [
+    (true, "for i in 0..n { half(xs[i + m]) }"),
+    (true, "for i in 0..n { quarter(xs[i + m]) }"),
+    (true, "for i in 0..n { deepest(xs[i + m]) }"),
+    (true, "for x in xs |0| |c| if above(x) { c + 1 } else { c }"),
+    // It calls itself, or does something else.
+    (false, "for i in 0..n { down(xs[i + m]) }"),
+    (false, "for i in 0..n { half(down(xs[i + m])) }"),
+    (false, "for i in 0..n { onward(xs[i + m]) }"),
+  ] {
+    let source = format!(
+      "{functions}\nf go(xs: [f64], n: i32, m: i32) = {body}\nf g(xs: [f64], n: i32, m: i32) {{ go(xs, n, m) }}"
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    // (A loop starts with a block given an `int` that asks if it's below the limit.)
+    let lines: Vec<&str> = go.lines().collect();
+    let starts =
+      |w: &&[&str]| w[0].starts_with("bb") && w[0].contains(": int") && w[1].contains("= int_lt ");
+    let loops = lines.windows(2).filter(starts).count();
+    assert_eq!(loops, 1 + twice as usize, "{}\n{}", body, go);
+    // Only the loop there was calls it.
+    let calls = go.matches("= call f_").count();
+    let in_loop = body.matches("half(").count() + body.matches("down(").count();
+    assert_eq!(calls, in_loop.max(1), "{}\n{}", body, go);
+  }
+}
+
 /// Loops with sums of the index: whether each is made twice, one of them with no overflow checks.
 #[test]
 fn a_sum_of_the_index_is_asked_about_ahead_of_its_loop() {

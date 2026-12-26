@@ -1,0 +1,26 @@
+// What a method gives isn't known in `norm`, whose `x` has no type: it's used by several methods, and in a
+// function made there.
+struct Weight { grams: f64 }
+
+impl Weight {
+  f twice(self) = Weight { grams: self.grams * 2.0 }
+  f plus(self, other: Weight) = Weight { grams: self.grams + other.grams }
+}
+
+f with_back(x) {
+  let out = x.twice()
+  let back = f(g) = out.plus(out.plus(g))
+  { out, back }
+}
+
+f chained(x) {
+  let out = x.twice()
+  let a = out.twice()
+  let b = out.plus(a)
+  a.plus(b).grams
+}
+
+let weight = Weight { grams: 1.5 }
+print(with_back(weight).back(weight).grams)
+print(with_back(weight).out.grams)
+print(chained(weight))

@@ -1599,15 +1599,13 @@ impl TyCheck {
     scope.declare_pending(functions);
     self.declare_structs(scope, stmts, module_map);
     let count = stmts.len();
-    // Whether a statement surely ends the function, for the call its body is checked for.
-    let mut left = false;
-    let stmts = stmts
+    // The first statement that surely ends the function, for the call its body is checked for, with
+    // how many mistakes had been found.
+    let mut left = None;
+    let mut stmts = stmts
       .iter()
       .enumerate()
-      .map_while(|(i, stmt)| {
-        if left {
-          return None;
-        }
+      .map(|(i, stmt)| {
         // A `let` or function that shadows a name already in scope (an earlier one in this
         // block, or a parameter or definition around it) goes by a hidden name of its own,
         // which references after it use: the earlier binding keeps its name, for a `let`'s
@@ -1659,13 +1657,25 @@ impl TyCheck {
         if let (Stmt::Expr(e), true) = (stmt, i + 1 < count) {
           self.warn_unused_result(e, &typed);
         }
-        // What's after it doesn't run, and may well be wrong for what the call gives (`if
-        // xs.length() < 2 { short()? }`, and then `xs[1]`).
-        left = !self.inlining.is_empty() && self.surely_leaves(typed.value());
-        Some(typed)
+        if left.is_none() && !self.inlining.is_empty() && self.surely_leaves(typed.value()) {
+          left = Some((
+            i,
+            self.diagnostics.bundle.items.len(),
+            self.diagnostics.errors_found,
+          ));
+        }
+        typed
       })
       .collect::<Vec<_>>();
-    let ty = if left {
+    // What's after it doesn't run, and may well be wrong for what the call gives (`if xs.length() < 2 {
+    // short()? }`, and then `xs[1]`): then it's left out.
+    let left = left.filter(|(.., errors)| self.diagnostics.errors_found > *errors);
+    if let Some((i, found, errors)) = left {
+      self.diagnostics.bundle.items.truncate(found);
+      self.diagnostics.errors_found = errors;
+      stmts.truncate(i + 1);
+    }
+    let ty = if left.is_some() {
       Ty::Never
     } else if let Some(last) = stmts.last() {
       self.ty_db.expr(last.value()).ty()

@@ -2657,7 +2657,10 @@ impl TyCheck {
       self.push_arity("this function", params.len(), args.len(), ast.span());
       return self.ty_db.alloc(TypedExpr::Error);
     }
-    let ret_ty = ret.map(|t| *t).unwrap_or(Ty::Void);
+    let mut ret_ty = ret.map(|t| *t).unwrap_or(Ty::Void);
+    if matches!(var, "__own" | "__own_exp") {
+      ret_ty = own_float(&self.ty_db.expr(&args[0]).ty());
+    }
     // A flexible number given for a parameter of a number type is that type.
     let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
     let args: Vec<TypedDatabaseIdx> = args
@@ -2670,6 +2673,17 @@ impl TyCheck {
       })
       .collect();
     let args = &args[..];
+    // What was worked out now stays so, as its own type.
+    if let ("__own", Ty::Number(to, _), Ty::Number(_, Some(y))) = (
+      var,
+      &ret_ty,
+      args.last().map_or(Ty::Error, |y| self.ty_db.expr(y).ty()),
+    ) {
+      if *to != NumTy::Any {
+        let ty = Ty::Number(*to, Some(y.cast(*to)));
+        return self.ty_db.alloc(TypedExpr::Cast { expr: args[1], ty });
+      }
+    }
     // A number leaf given known numbers (`__sqrt(2)`) is worked out now: its result
     // stands in for the body, so the call is pure and has a value, like any other
     // calculation on known numbers.
@@ -3414,6 +3428,18 @@ fn number_leaf(name: &str, args: &[f64]) -> Option<f64> {
     ("__abs", [x]) => Some(x.abs()),
     _ => None,
   }
+}
+
+/// What `math`'s `__own(x, y)` gives, for an `x` of this type: a float of the same, an `f64` for an
+/// integer, or any number where it may be any.
+fn own_float(x: &Ty) -> Ty {
+  let Ty::Number(ty, _) = x else {
+    return Ty::num(NumTy::Any);
+  };
+  Ty::num(match crate::typed_hir::settled(*ty) {
+    own @ (NumTy::Any | NumTy::F32 | NumTy::F16 | NumTy::BF16) => own,
+    _ => NumTy::F64,
+  })
 }
 
 /// The memory operation a prelude function of this name is, if it's one (`__c_read`).

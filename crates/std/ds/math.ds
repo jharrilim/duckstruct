@@ -6,10 +6,10 @@ pub let infinity = 1.0 / 0.0
 pub let nan = 0.0 / 0.0
 
 pub trait Math {
-  f floor(self): f64;
-  f ceil(self): f64;
-  f trunc(self): f64;
-  f round(self): f64;
+  f floor(self): number;
+  f ceil(self): number;
+  f trunc(self): number;
+  f round(self): number;
   f abs(self): number;
   f sign(self): number;
   f min(self, other: number): number;
@@ -17,28 +17,30 @@ pub trait Math {
   f clamp(self, low: number, high: number): number;
   f is_nan(self): boolean;
   f is_finite(self): boolean;
-  f sqrt(self): f64;
-  f exp(self): f64;
-  f ln(self): f64;
-  f pow(self, exponent: f64): f64;
-  f log2(self): f64;
-  f log10(self): f64;
-  f sin(self): f64;
-  f cos(self): f64;
-  f tan(self): f64;
-  f asin(self): f64;
-  f acos(self): f64;
-  f atan(self): f64;
-  f atan2(self, x: f64): f64;
-  f erf(self): f64;
-  f erfc(self): f64;
+  f sqrt(self): number;
+  f exp(self): number;
+  f ln(self): number;
+  f pow(self, exponent: f64): number;
+  f log2(self): number;
+  f log10(self): number;
+  f sin(self): number;
+  f cos(self): number;
+  f tan(self): number;
+  f asin(self): number;
+  f acos(self): number;
+  f atan(self): number;
+  f atan2(self, x: f64): number;
+  f erf(self): number;
+  f erfc(self): number;
 }
 
+// `__own(x, y)` is `y` as the type of float that `x` is. Of an integer it's an `f64`. `__own_exp(x, y)` is that of
+// `exp` of `y`.
 impl Math for number {
-  f floor(self) = floor_of(self as f64)
-  f ceil(self) = ceil_of(self as f64)
-  f trunc(self) = trunc_of(self as f64)
-  f round(self) = round_of(self as f64)
+  f floor(self) = __own(self, floor_of(self as f64))
+  f ceil(self) = __own(self, ceil_of(self as f64))
+  f trunc(self) = __own(self, trunc_of(self as f64))
+  f round(self) = __own(self, round_of(self as f64))
   f abs(self) = abs_of(self)
   f sign(self) = sign_of(self)
   f min(self, other) = min_of(self, other)
@@ -46,21 +48,21 @@ impl Math for number {
   f clamp(self, low, high) = clamp_of(self, low, high)
   f is_nan(self) = nan_of(self)
   f is_finite(self) = finite_of(self)
-  f sqrt(self) = sqrt_of(self as f64)
-  f exp(self) = exp_of(self as f64)
-  f ln(self) = ln_of(self as f64)
-  f pow(self, exponent) = pow_of(self as f64, exponent)
-  f log2(self) = log2_of(self as f64)
-  f log10(self) = log10_of(self as f64)
-  f sin(self) = sin_of(self as f64)
-  f cos(self) = cos_of(self as f64)
-  f tan(self) = tan_of(self as f64)
-  f asin(self) = asin_of(self as f64)
-  f acos(self) = acos_of(self as f64)
-  f atan(self) = atan_of(self as f64)
-  f atan2(self, x) = atan2_of(self as f64, x)
-  f erf(self) = erf_of(self as f64)
-  f erfc(self) = erfc_of(self as f64)
+  f sqrt(self) = __own(self, sqrt_of(self as f64))
+  f exp(self) = __own_exp(self, self as f64)
+  f ln(self) = __own(self, ln_of(self as f64))
+  f pow(self, exponent) = __own(self, pow_of(self as f64, exponent))
+  f log2(self) = __own(self, log2_of(self as f64))
+  f log10(self) = __own(self, log10_of(self as f64))
+  f sin(self) = __own(self, sin_of(self as f64))
+  f cos(self) = __own(self, cos_of(self as f64))
+  f tan(self) = __own(self, tan_of(self as f64))
+  f asin(self) = __own(self, asin_of(self as f64))
+  f acos(self) = __own(self, acos_of(self as f64))
+  f atan(self) = __own(self, atan_of(self as f64))
+  f atan2(self, x) = __own(self, atan2_of(self as f64, x))
+  f erf(self) = __own(self, erf_of(self as f64))
+  f erfc(self) = __own(self, erfc_of(self as f64))
 }
 
 f nan_of(x: number) = x != x

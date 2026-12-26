@@ -16,11 +16,13 @@
 //! special cases are JavaScript's (`**`).
 //!
 //! `abs`, `sign`, `min`, `max` and `clamp` give a number of the type they're called on
-//! (an `i32`'s is an `i32`); the others work in `f64`s, converting the number they're
-//! called on. `erf` and `erfc` are written in Duckstruct (fdlibm's approximations, as Go has
-//! them), since JavaScript has neither: arithmetic below 1.25, and `exp` above.
+//! (an `i32`'s is an `i32`). The others work in `f64`s, and give a float of the type they're
+//! called on, or an `f64` for an integer: `__own(x, y)` is `y` as that type of `x`'s. LLVM's `exp`
+//! of an `f32` is written out (`exp.rs`), so that a loop works out many at a time. `erf` and `erfc` are
+//! written in Duckstruct (fdlibm's approximations, as Go has them), since JavaScript has neither:
+//! arithmetic below 1.25, and `exp` above.
 
-use tycheck::typed_hir::Ty;
+use tycheck::typed_hir::{NumTy, Ty};
 
 use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
@@ -31,7 +33,7 @@ use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 const SOURCE: &str = include_str!("../ds/math.ds");
 
 /// The leaves, and how many numbers each takes: each backend implements them by name.
-const LEAVES: [(&str, usize); 18] = [
+const LEAVES: [(&str, usize); 20] = [
   ("__floor", 1),
   ("__ceil", 1),
   ("__trunc", 1),
@@ -50,7 +52,12 @@ const LEAVES: [(&str, usize); 18] = [
   ("__acos", 1),
   ("__atan", 1),
   ("__atan2", 2),
+  ("__own", 2),
+  ("__own_exp", 2),
 ];
+
+/// The first of those that give a number of the type of their first.
+const OWN: usize = 18;
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "math",
@@ -77,6 +84,8 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     leaf(15),
     leaf(16),
     leaf(17),
+    leaf(18),
+    leaf(19),
   ],
 };
 
@@ -84,7 +93,9 @@ const fn leaf(i: usize) -> ExternalDescriptor {
   ExternalDescriptor {
     name: LEAVES[i].0,
     backends: BackendSet::ALL,
-    signature: if LEAVES[i].1 == 2 {
+    signature: if i >= OWN {
+      own_and_number_to_own
+    } else if LEAVES[i].1 == 2 {
       numbers_to_number
     } else {
       number_to_number
@@ -103,6 +114,15 @@ fn numbers_to_number() -> Ty {
   Ty::Function {
     params: vec![Ty::f64(), Ty::f64()],
     ret: Some(Box::new(Ty::f64())),
+  }
+}
+
+/// Of a number of any type, and an `f64`. The checker makes it the first one's type if that's a
+/// float (see `own_float` there).
+fn own_and_number_to_own() -> Ty {
+  Ty::Function {
+    params: vec![Ty::num(NumTy::Any), Ty::f64()],
+    ret: Some(Box::new(Ty::num(NumTy::Any))),
   }
 }
 

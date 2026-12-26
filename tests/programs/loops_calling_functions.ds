@@ -1,0 +1,34 @@
+// Loops that call functions which call others: worked out many at a time, they give the same.
+use math::{ Math }
+use tensor::{ Tensor }
+
+struct Input { n: i32, m: i32, xs: [f32] }
+
+let input = Input::decode("{\"n\": 300, \"m\": 3, \"xs\": [0.5, 1.5, 2.5, 100, -1]}")?
+let { n, m } = input
+
+f half(x) = x / 2
+f quarter(x) = half(half(x))
+f bent(x) = if x > 40 { quarter(x) } else { half(x) }
+f next(x: i32): i32 = x + 1
+f after_next(x: i32): i32 = next(next(x))
+
+f added(all): f64 = for x in all |0.0| |sum| sum + x as f64
+
+let floats = for i in 0..n + m { (i % 97) as f32 + 0.5f32 }
+let whole = for i in 0..n + m { i % 97 }
+for count in [0, 1, 7, 127, 128, 131, n] {
+  let quarters = for i in 0..count { quarter(floats[i + m]) }
+  let bents = for i in 0..count { bent(whole[i + m]) }
+  let later = for i in 0..count { after_next(whole[i + m]) }
+  print("${count}: ${added(quarters)} ${added(bents)} ${added(later)}")
+}
+
+let t = Tensor::new(floats.slice(0, n), [3, 100])
+let one_by_one = for x in floats.slice(0, n) { x.sqrt() }
+let raised = t.map(f(x) = x.sqrt()).numbers()
+print(for i in 0..n |0| |off| if (raised[i] - one_by_one[i]).abs() > 0.000001f32 {
+  off + 1
+} else {
+  off
+})

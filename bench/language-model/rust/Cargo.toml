@@ -1,0 +1,11 @@
+[package]
+name = "language-model"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ndarray = "0.16"
+
+# Its own workspace, so that the compiler's build never includes it.
+[workspace]

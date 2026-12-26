@@ -58,7 +58,7 @@ print("${known.dot(known)} ${input.ks.dot(input.ks)} ${for x in input.ks |0f32| 
 print("${doubles.dot(doubles)} ${input.kd.dot(input.kd)} ${for x in input.kd |0.0| |sum| sum + x * x}")
 
 // In a function that isn't told the type.
-f alike(a, b) = (a.dot(b) as f64) / (a.dot(a).sqrt() * b.dot(b).sqrt())
+f alike(a, b) = a.dot(b) / (a.dot(a).sqrt() * b.dot(b).sqrt())
 print(alike(input.a, [0.3, 0.2, 0.1]))
 print(alike(input.b, input.c))
 

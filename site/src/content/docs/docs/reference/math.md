@@ -76,7 +76,8 @@ print(distance(3, 4))   // 5
 ## Methods
 
 Each is a method of a number `x`, from the `Math` trait. A method given a `nan` returns `nan`,
-and an infinity stays one: see [NaN and infinities](#nan-and-infinities).
+and an infinity stays one: see [NaN and infinities](#nan-and-infinities). A float gives a float of its
+own type, and an integer mostly an `f64`: see [Number types](#number-types).
 
 ### `abs`
 
@@ -89,7 +90,7 @@ Returns `x` without its sign: `(-3).abs()` is `3`.
 ### `acos`
 
 ```duckstruct nocheck
-f acos(self): f64
+f acos(self): number
 ```
 
 Returns the angle, in radians, whose cosine is `x`: `(1).acos()` is `0`, and it's `nan` for
@@ -98,7 +99,7 @@ an `x` outside -1 to 1. See [Speed and precision](#speed-and-precision).
 ### `asin`
 
 ```duckstruct nocheck
-f asin(self): f64
+f asin(self): number
 ```
 
 Returns the angle, in radians, whose sine is `x`: `(1).asin()` is `1.5707963267948966`
@@ -107,7 +108,7 @@ Returns the angle, in radians, whose sine is `x`: `(1).asin()` is `1.57079632679
 ### `atan`
 
 ```duckstruct nocheck
-f atan(self): f64
+f atan(self): number
 ```
 
 Returns the angle, in radians, whose tangent is `x`: `(1).atan()` is `0.7853981633974483`
@@ -116,7 +117,7 @@ Returns the angle, in radians, whose tangent is `x`: `(1).atan()` is `0.78539816
 ### `atan2`
 
 ```duckstruct nocheck
-f atan2(self, x: f64): f64
+f atan2(self, x: f64): number
 ```
 
 Returns the angle, in radians, from the positive x axis to the point (x, y), between -π and
@@ -133,7 +134,7 @@ print((1).atan2(1) * 180 / pi)       // 45
 ### `ceil`
 
 ```duckstruct nocheck
-f ceil(self): f64
+f ceil(self): number
 ```
 
 Returns the nearest whole number at or above `x`: `(-2.5).ceil()` is `-2`.
@@ -160,7 +161,7 @@ print((2.5).clamp(0, 5))     // 2.5
 ### `cos`
 
 ```duckstruct nocheck
-f cos(self): f64
+f cos(self): number
 ```
 
 Returns the cosine of the angle `x`, in radians: `(0).cos()` is `1`. See [Angles](#angles)
@@ -169,7 +170,7 @@ and [Speed and precision](#speed-and-precision).
 ### `erf`
 
 ```duckstruct nocheck
-f erf(self): f64
+f erf(self): number
 ```
 
 Returns the error function of `x`, from -1 to 1: `(1).erf()` is `0.8427007929497149`.
@@ -181,7 +182,7 @@ The chance that a normal value lies within `x` standard deviations of its mean i
 ### `erfc`
 
 ```duckstruct nocheck
-f erfc(self): f64
+f erfc(self): number
 ```
 
 Returns `1 - x.erf()`, without the cancellation for large `x`.
@@ -196,7 +197,7 @@ print(1 - (10).erf())    // 0
 ### `exp`
 
 ```duckstruct nocheck
-f exp(self): f64
+f exp(self): number
 ```
 
 Returns `e` to the power `x`: `(0).exp()` is `1`. See
@@ -205,7 +206,7 @@ Returns `e` to the power `x`: `(0).exp()` is `1`. See
 ### `floor`
 
 ```duckstruct nocheck
-f floor(self): f64
+f floor(self): number
 ```
 
 Returns the nearest whole number at or below `x`: `(-2.5).floor()` is `-3`.
@@ -236,7 +237,7 @@ print(nan == nan)       // false
 ### `ln`
 
 ```duckstruct nocheck
-f ln(self): f64
+f ln(self): number
 ```
 
 Returns the natural logarithm of `x`. It's the power `e` is raised to, to make `x`: `(1).ln()`
@@ -246,7 +247,7 @@ is `0`, `(0).ln()` is `-infinity`, and `(-1).ln()` is `nan`. See
 ### `log10`
 
 ```duckstruct nocheck
-f log10(self): f64
+f log10(self): number
 ```
 
 Returns the base-10 logarithm of `x`: `(1000).log10()` is `3`. Like [`ln`](#ln), it's `nan`
@@ -256,7 +257,7 @@ exactly; see [Speed and precision](#speed-and-precision).
 ### `log2`
 
 ```duckstruct nocheck
-f log2(self): f64
+f log2(self): number
 ```
 
 Returns the base-2 logarithm of `x`: `(8).log2()` is `3`, and `(10).log2()` is
@@ -284,7 +285,7 @@ Returns the smaller of `x` and `other`. If either is `nan`, it's `nan`.
 ### `pow`
 
 ```duckstruct nocheck
-f pow(self, exponent: f64): f64
+f pow(self, exponent: f64): number
 ```
 
 Returns `x` to the power `exponent`: `(2).pow(10)` is `1024`, and `(2).pow(0.5)` is
@@ -309,7 +310,7 @@ print((-0.0).pow(-3) == -infinity)      // true
 ### `round`
 
 ```duckstruct nocheck
-f round(self): f64
+f round(self): number
 ```
 
 Returns the nearest whole number, with halves away from zero: `(2.5).round()` is `3` and
@@ -326,7 +327,7 @@ Returns `1` for a positive `x`, `-1` for a negative one, and `0` for zero.
 ### `sin`
 
 ```duckstruct nocheck
-f sin(self): f64
+f sin(self): number
 ```
 
 Returns the sine of the angle `x`, in radians: `(pi / 2).sin()` is `1`. See [Angles](#angles)
@@ -335,7 +336,7 @@ and [Speed and precision](#speed-and-precision).
 ### `sqrt`
 
 ```duckstruct nocheck
-f sqrt(self): f64
+f sqrt(self): number
 ```
 
 Returns the square root of `x`: `(16).sqrt()` is `4`, and `(-1).sqrt()` is `nan`.
@@ -343,7 +344,7 @@ Returns the square root of `x`: `(16).sqrt()` is `4`, and `(-1).sqrt()` is `nan`
 ### `tan`
 
 ```duckstruct nocheck
-f tan(self): f64
+f tan(self): number
 ```
 
 Returns the tangent of the angle `x`, in radians. See [Angles](#angles) and
@@ -352,7 +353,7 @@ Returns the tangent of the angle `x`, in radians. See [Angles](#angles) and
 ### `trunc`
 
 ```duckstruct nocheck
-f trunc(self): f64
+f trunc(self): number
 ```
 
 Returns `x` without its fraction, toward zero: `(-2.5).trunc()` is `-2`.
@@ -440,6 +441,20 @@ Like the constants, the exact methods (all but `exp`, `ln`, `log2`, `log10`, `po
 `erfc` and the trigonometric ones) called on numbers known when compiling are worked out
 then: `(2).sqrt()` compiles to `1.4142135623730951`.
 
+### Number types
+
+- **`abs`, `sign`, `min`, `max` and `clamp`** return a number of the type they're called on. An `i32`'s is an `i32`.
+- **The others** return a float of the type they're called on: an `f32`'s square root is an `f32`. They're worked out as an
+  `f64` and then rounded, except for an `f32`'s `exp`. For an integer they return an `f64`.
+
+```duckstruct
+use math::{ Math }
+
+let side = 2f32
+print(side.sqrt() * 3f32)   // 4.242640495300293
+print((2).sqrt() * 3)       // 4.242640687119286
+```
+
 ### Speed and precision
 
 The methods are the platform's own functions: JavaScript's `Math.floor`, `Math.exp` and
@@ -462,6 +477,9 @@ f near(a: number, b: number) = (a - b).abs() <= 0.000000000001 * b.abs()
 
 print(near((10).ln().exp(), 10))   // true
 ```
+
+`exp` of an `f32` is written for the LLVM backend, so that a loop can work out up to 16 at a time. It's within 1.03
+units in the last place, for every `f32`.
 
 `log2` of a power of two and `log10` of a power of ten are whole numbers exactly, and so is
 `pow` of whole numbers when the result fits: `(2).pow(10)` is `1024` everywhere.

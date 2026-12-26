@@ -1752,6 +1752,18 @@ impl<'tycheck> JsGenerator<'tycheck> {
                 args_str
               )
             }
+            // Any type of number may be one of those.
+            [arg]
+              if matches!(
+                self.tycheck.ty_db.expr(arg).ty(),
+                Ty::Number(NumTy::Any, None)
+              ) =>
+            {
+              format!(
+                "console.log(((n) => typeof n === \"bigint\" ? String(n) : n)({}))",
+                args_str
+              )
+            }
             _ => format!("console.log({})", args_str),
           }
         } else if callee == tycheck::asserts::WRITTEN {
@@ -1760,6 +1772,26 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("{}.json({})", self.writes_values(), args_str)
         } else if callee == tycheck::asserts::STOP {
           format!("(console.error({}), process.exit(1))", args_str)
+        } else if let ("__own" | "__own_exp", [_, y]) = (callee, &args[..]) {
+          // `y`, or `exp` of it, as the type of float that the first is. (Where that isn't known
+          // here, it's left an `f64`.)
+          let to = match self.tycheck.ty_db.expr(expr_idx).ty() {
+            Ty::Number(t, v) if t != NumTy::Any => runtime_num(t, v),
+            _ => NumTy::F64,
+          };
+          let y = self.generate_expr(y);
+          let y = match callee {
+            "__own" => y,
+            _ => format!("Math.exp({})", y),
+          };
+          match (js_cast(&y, NumTy::F64, to), to) {
+            (_, NumTy::F32) => format!("Math.fround({})", y),
+            (Some(cast), _) => {
+              self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+              cast
+            }
+            (None, _) => y,
+          }
         } else if let Some(f) = math_leaf(callee) {
           // The `math` module's leaves: JavaScript's own `Math` functions.
           format!("Math.{}({})", f, args_str)

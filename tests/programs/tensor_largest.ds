@@ -1,0 +1,38 @@
+// Long rows are gone through 8 at a time. The same as one by one, whatever is in them.
+use math::{ nan }
+use tensor::{ Tensor }
+
+f one_by_one(all: [f32], from: i32, count: i32): i32 =
+  for k in 1..count |0| |at| if all[from + k] > all[from + at] { k } else { at }
+
+f same(a: f32, b: f32) = a == b || (a != a && b != b)
+
+// How many rows of `width` have another largest number, or another place for it.
+f wrong(all: [f32], width: i32): i32 {
+  let rows = all.length() / width
+  let t = Tensor::new(all, [rows, width])
+  let largest = t.max_along(1).numbers()
+  let places = t.argmax(1).numbers()
+  for r in 0..rows |0| |wrong| {
+    let at = one_by_one(all, r * width, width)
+    if places[r] == at && same(largest[r], all[r * width + at]) { wrong } else { wrong + 1 }
+  }
+}
+
+f numbers(count: i32, most: i32, holes: i32): [f32] = for i in 0..count {
+  let n = i * 7919 % 10007 % most
+  if holes > 0 && n % holes == 1 { nan as f32 } else { (n - most) as f32 }
+}
+
+let widths = [1, 7, 31, 32, 33, 39, 63, 64, 65, 71, 72, 127, 200]
+print(for w in widths { wrong(numbers(w * 40, 10007, 0), w) })
+// Many the same.
+print(for w in widths { wrong(numbers(w * 40, 3, 0), w) })
+print(for w in widths { wrong(numbers(w * 40, 50, 4), w) })
+print(for w in widths { wrong(numbers(w * 40, 2, 2), w) })
+
+let rows = numbers(300, 1000, 0)
+print(Tensor::new(rows, [3, 100]).argmax(1).numbers())
+print(Tensor::new(rows, [3, 100]).max_along(1).numbers())
+print(Tensor::new(rows, [100, 3]).argmax(0).numbers())
+print(Tensor::new(rows, [300]).max())

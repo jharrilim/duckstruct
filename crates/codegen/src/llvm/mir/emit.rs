@@ -288,6 +288,9 @@ pub(crate) fn build_module<'ctx>(
     }
     None => emitter.function(&program.main, main, true)?,
   }
+  if generator.kept_memory() {
+    crate::llvm::runtime::keep_memory(context, &module, main)?;
+  }
   if let Some(debug) = debug {
     debug.finish(&module);
   }
@@ -1603,7 +1606,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
         Some(e(builder.build_int_sub(last, above.into_int_value(), ""))?.into())
       }
       Op::NumberIntrinsic(name, args) => {
-        let decl = tasks::intrinsic(module, name, &[context.f64_type().into()])?;
+        let decl = match *name {
+          crate::llvm::exp::NAME => self.rc().exp_f32()?,
+          name => tasks::intrinsic(module, name, &[context.f64_type().into()])?,
+        };
         let args: Vec<_> = args.iter().map(|a| f(a).into()).collect();
         let call = e(builder.build_call(decl, &args, ""))?;
         match call.try_as_basic_value() {

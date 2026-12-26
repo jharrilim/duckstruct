@@ -435,6 +435,57 @@ fn define_large_pages<'ctx>(
   Ok(f)
 }
 
+/// Whether the C library is one that `keep_memory` says something to: glibc.
+pub(crate) const KEEPS_MEMORY: bool = cfg!(all(target_os = "linux", target_env = "gnu"));
+
+/// The size of the block that `main` starts with giving back.
+const KEPT: u64 = 4 << 20;
+
+/// Has a program that allocates keep up to 8 MB that it's done with, for what it allocates next. Linux's
+/// C library gives back all but 128 kB at a time, to then ask for it again, until a program frees a block
+/// of its own size: from then on it keeps twice as much. So `main` frees one first.
+pub(crate) fn keep_memory<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  main: FunctionValue<'ctx>,
+) -> Result<(), String> {
+  let Some(malloc) = module.get_function("malloc") else {
+    return Ok(());
+  };
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let void_t = context.void_type();
+  let free = libc(module, "free", void_t.fn_type(&[ptr_t.into()], false));
+  let f = module.add_function("ds_keep_memory", void_t.fn_type(&[], false), None);
+  f.set_linkage(Linkage::Private);
+  let [entry, made, done] = ["entry", "made", "done"].map(|n| context.append_basic_block(f, n));
+  let b = context.create_builder();
+  b.position_at_end(entry);
+  let size = context.i64_type().const_int(KEPT, false);
+  let block = e(b.build_call(malloc, &[size.into()], "block"))?;
+  let ValueKind::Basic(block) = block.try_as_basic_value() else {
+    return Err("malloc gave no value".to_string());
+  };
+  let block = block.into_pointer_value();
+  let none = e(b.build_is_null(block, "none"))?;
+  e(b.build_conditional_branch(none, done, made))?;
+  b.position_at_end(made);
+  // (LLVM leaves out a block that nothing is written to.)
+  let write = e(b.build_store(block, context.i8_type().const_zero()))?;
+  write.set_volatile(true).map_err(|x| x.to_string())?;
+  e(b.build_call(free, &[block.into()], ""))?;
+  e(b.build_unconditional_branch(done))?;
+  b.position_at_end(done);
+  e(b.build_return(None))?;
+
+  let entry = main.get_first_basic_block().ok_or("`main` has no body")?;
+  match entry.get_first_instruction() {
+    Some(first) => b.position_before(&first),
+    None => b.position_at_end(entry),
+  }
+  e(b.build_call(f, &[], ""))?;
+  Ok(())
+}
+
 /// The global that holds `thread.c`'s function for free blocks of other threads.
 const POOL_MORE: &str = "ds_pool_more";
 pub(crate) const POOL_LISTS: &str = "ds_pool_lists";

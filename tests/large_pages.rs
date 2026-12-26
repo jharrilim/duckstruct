@@ -85,9 +85,11 @@ fn large_blocks_ask_for_large_pages_whole() {
     assert_eq!(line, PRINTS);
     let asked: Vec<u64> = on.iter().filter(|(_, a)| *a).map(|(b, _)| *b).collect();
     // Every block that large, and all of it: had only the middle of one been asked for, what's
-    // at its ends would be mappings of their own, and it would be smaller than its block.
+    // at its ends would be mappings of their own, and it would be smaller than its block: by some 2 MB
+    // each. (Without, small blocks next to them are part of the same mappings.)
     let all: u64 = asked.iter().sum();
     let without: u64 = off.iter().map(|(b, _)| b).sum();
-    assert_eq!(all, without, "asked {on:?}, and without {off:?}");
+    let apart = without.abs_diff(all);
+    assert!(apart < 1 << 20, "asked {:?}, and without {:?}", on, off);
   }
 }

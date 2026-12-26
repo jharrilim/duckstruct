@@ -1,6 +1,6 @@
 # Tensors
 
-Status: [step 1](#step-1-as-built) is built: the module, and [what this says of `dot`](#and-dot). The first measurements here are of prototypes in C.
+Status: steps [1](#step-1-as-built) and [4](#step-4-as-built) are built: the module, [what this says of `dot`](#and-dot), and the example. The first measurements here are of prototypes in C.
 Asked for in [issue 60](https://github.com/jharrilim/duckstruct/issues/60). How to use it is in
 [the reference](../../site/src/content/docs/docs/reference/tensor.md).
 
@@ -158,8 +158,8 @@ Each is a pull request.
    `bench/` with Rust's `ndarray` beside it.
 2. **Threads for large products.** Rows of an answer can be worked out apart. NumPy does it by itself, so a comparison that anyone makes has it.
 3. **Shapes while compiling:** what's known kept in fields, and stops that are sure to happen.
-4. **The example, and the same in Rust.**
-5. **What the example shows:** reusing memory, or whatever it is.
+4. **Built. The example, and the same in Rust,** with [what it showed](#step-4-as-built) of `exp`, turning, the largest and memory.
+5. **What else the example shows:** adding a row to each row without a copy of it for each, and `mul` that writes over what nothing else holds.
 
 ### Step 1, as built
 
@@ -185,7 +185,7 @@ The other operations, of 128 × 256 `f32`s, in ns for each number, called from D
 | NumPy | | 0.10 | 0.20 | 0.26 | | 0.79 | 0.24 | 0.15 | 0.42 | 0.12 | 0.37 |
 
 - **Sums are products with 1s:** `dot` along the last dimension and `matmul` along the others, as both already add up many at a time.
-- **`exp` is ten times slower than NumPy's,** which works out 16 at a time where C's does one. `argmax` is ten times slower too. A `softmax` is mostly `exp`, so step 5 likely starts there.
+- **`exp` was ten times slower than NumPy's,** which works out 16 at a time where C's does one, and so was `argmax`. Both are in [step 4](#step-4-as-built).
 - **Transposing 1,024 × 1,024** takes 1.0 ns, not 3.1, by blocks of 8 × 8. At 128 to 512 it's 0.4.
 - **A new tensor for each step:** in `x.matmul(w).add(b).map(f)` the three make 0.33 ns a number of `add` and `map`. They stay loops of their own.
 
@@ -217,6 +217,35 @@ In ns for each, called from Duckstruct, all in the cache:
 were slower than 4 from 256 numbers up, and 8 gained nothing. AVX-512 gains 8% over AVX2 there, and loses with fewer.
 
 Rust's version of the [vector database](vector-db.md) does the same, so both still find the same scores and save the same bytes.
+
+### Step 4, as built
+
+[`examples/language-model`](../../examples/language-model/README.md) is a transformer of 103,000 weights that learns from 4,646 names, and
+[`bench/language-model`](../../bench/language-model/README.md) times it against the same with `ndarray`. Each layer gives its result and a closure that goes
+back through it. That needed nothing new of the module.
+
+At first the two took as long as each other: 11.6 s and 11.3 s. Of ours 44% was `matmul`, and most of the rest was these:
+
+| In ns for each number | Before | After |
+|---|--:|--:|
+TABLE
+
+- **`exp` of an `f32`** (`exp.rs`) is arithmetic without a branch, written out in LLVM, so a loop does 4 to 16 at a time. All 2³² `f32`s were tried: it's within 1.03
+  units in the last place. An `f64`'s stays the C library's. One made the same way was no closer, and slower one by one.
+- **`Math`'s methods give the type of float they're called on.** `f32.sqrt()` was an `f64`, so every use of one was followed by `as f32`. `__own(x, y)` has the
+  checker make `y` the type that `x` is, which no `if x is f32` can do where a parameter is only a `number`.
+- **Turning:** what lies together is copied as whole rows, and `f32`s are transposed 4 × 4 at a time, in registers.
+- **`max_along` and `argmax`** keep 8 numbers at a time instead of one, so that no step waits for the one before. `argmax` then looks for that number.
+- **Memory:** glibc gives back all but 128 kB of what's freed, and asks for it again. It stops doing so once a program frees a large block of its own, so `main` starts with
+  freeing one of 4 MB. That's 5% here, and 18% of `binary_trees`. A program holds up to 8 MB more than it needs.
+
+It also needed these of the checker:
+
+- What a method gives isn't "an object with only the methods used so far" when the value it's called on isn't known: `let out = x.twice()`, and then two methods of `out`.
+- After something that surely ends a function early, in a call whose arguments are known, what follows isn't checked: `if all.length() < 2 { wrong("short")? }` for `[]`.
+- A function declared to give a `number` gives the type of its arguments' in LLVM too. It was an `f64`, though the right one.
+
+And one limit is left: a closure's parameter with no type, used as an argument of one method and with a method of its own (`f(g) = g.sub(x.mul(g))`), has to say its type.
 
 ## What could go wrong
 

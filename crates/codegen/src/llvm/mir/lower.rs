@@ -805,18 +805,20 @@ impl Lowerer<'_, '_> {
     // A result the checker could only call `number` (an argument's number type wasn't known
     // where it worked the body out), from a version whose arguments are numbers of other
     // types: its body says what it gives (an `[i32]`, not an `[f64]` made from one).
-    let ret_ty = if declared_ty.is_none()
-      && arg_kinds.iter().any(|k| self.holds_num(*k))
-      && holds_any_number(ret_ty)
-    {
-      &Ty::Generic
-    } else if carries_unknown(ret_ty) {
-      // One with a channel of its own type parameter's (`f boxed<T>(v: T): Box<T> = make(v)`,
-      // where the checker only knows `make`'s `T` to be `boxed`'s).
-      &Ty::Generic
-    } else {
-      ret_ty
-    };
+    // Declared to give a `number`, it says no more.
+    let unsaid = declared_ty
+      .as_ref()
+      .is_none_or(|t| matches!(t, Ty::Number(tycheck::typed_hir::NumTy::Any, _)));
+    let ret_ty =
+      if unsaid && arg_kinds.iter().any(|k| self.holds_num(*k)) && holds_any_number(ret_ty) {
+        &Ty::Generic
+      } else if carries_unknown(ret_ty) {
+        // One with a channel of its own type parameter's (`f boxed<T>(v: T): Box<T> = make(v)`,
+        // where the checker only knows `make`'s `T` to be `boxed`'s).
+        &Ty::Generic
+      } else {
+        ret_ty
+      };
     let gives = |generator: &LlvmGenerator<'_>, kind: Kind| {
       if coroutine {
         Kind::Task(generator.intern_task(kind))
@@ -4554,6 +4556,24 @@ impl Lowerer<'_, '_> {
               args: vec![x, places],
             },
           ));
+        }
+        // `y`, or `exp` of it, as the type of float that `x` is.
+        (leaf @ ("__own" | "__own_exp"), [x, y]) if is_external => {
+          use tycheck::typed_hir::NumTy;
+          let x = self.expr(b, x, scope)?;
+          let own = match b.kind(x).num_ty() {
+            Some(t @ (NumTy::F32 | NumTy::F16 | NumTy::BF16)) => Kind::number(t),
+            _ => Kind::Number,
+          };
+          let mut y = self.expect_kind(b, y, scope, Kind::Number)?;
+          if leaf == "__own_exp" {
+            let exp = match own.num_ty() {
+              Some(NumTy::F32) => crate::llvm::exp::NAME,
+              _ => "llvm.exp.f64",
+            };
+            y = b.emit(Kind::Number, Op::NumberIntrinsic(exp, vec![y]));
+          }
+          return self.convert_number(b, y, own);
         }
         // The `math` module's leaves: LLVM's intrinsics, which become the C library's
         // functions or single instructions.

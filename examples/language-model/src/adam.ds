@@ -26,10 +26,10 @@ pub f step(adam: Adam, weights: [Tensor<f32>], gradients: [Tensor<f32>], size: f
     adam.squares[i].mul(SQUARES_KEPT).add(gradients[i].mul(gradients[i]).mul(1f32 - SQUARES_KEPT))
   }
   // (They start at 0, so the first ones are too small by this.)
-  let whole = 1f32 - KEPT.pow(steps as f64) as f32
-  let squares_whole = 1f32 - SQUARES_KEPT.pow(steps as f64) as f32
+  let whole = 1f32 - KEPT.pow(steps as f64)
+  let squares_whole = 1f32 - SQUARES_KEPT.pow(steps as f64)
   let weights = for i in 0..weights.length() {
-    let far = squares[i].map(f(n) = (n / squares_whole).sqrt() as f32 + 1e-8f32)
+    let far = squares[i].map(f(n) = (n / squares_whole).sqrt() + 1e-8f32)
     weights[i].sub(means[i].mul(size / whole).div(far))
   }
   { weights, adam: Adam { means, squares, steps } }

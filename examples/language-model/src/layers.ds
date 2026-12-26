@@ -13,7 +13,7 @@ use tensor::{ Tensor }
 // Each place's numbers, made larger or smaller until the mean of their squares is 1.
 pub f norm(x: Tensor<f32>) {
   let width = x.shape()[2] as f32
-  let scale = x.mul(x).sum_along(2).map(f(sum) = 1f32 / (sum / width + 0.00001f32).sqrt() as f32)
+  let scale = x.mul(x).sum_along(2).map(f(sum) = 1f32 / (sum / width + 0.00001f32).sqrt())
   let out = x.mul(scale)
   let back = f(g: Tensor<f32>) = g.sub(out.mul(out.mul(g).sum_along(2).div(width))).mul(scale)
   { out, back }
@@ -53,7 +53,7 @@ pub f attention(
   let q = apart(x.matmul(query))
   let k = apart(x.matmul(key))
   let v = apart(x.matmul(value))
-  let scale = 1f32 / (part.sqrt() as f32)
+  let scale = 1f32 / (part as f32).sqrt()
   let shares = softmax(q.matmul(k.transpose()).mul(scale).add(only_before(time)))
   let told = together(shares.matmul(v))
   let back = f(g: Tensor<f32>) {
@@ -83,7 +83,7 @@ pub f loss(scores: Tensor<f32>, right: Tensor<f32>) {
   let shares = softmax(scores)
   let count = right.sum()
   // (One too small for an `f32` would be 0, which has no logarithm.)
-  let out = right.mul(shares.map(f(p) = (p + 1e-30f32).ln() as f32)).sum() / -count
+  let out = right.mul(shares.map(f(p) = (p + 1e-30f32).ln())).sum() / -count
   let back = f() = shares.mul(right.sum_along(2)).sub(right).div(count)
   { out, back }
 }
@@ -91,7 +91,7 @@ pub f loss(scores: Tensor<f32>, right: Tensor<f32>) {
 // Scores as shares of 1, along the last dimension.
 pub f softmax(scores: Tensor<f32>): Tensor<f32> {
   let last = scores.shape().length() - 1
-  let raised = scores.sub(scores.max_along(last)).map(f(n) = n.exp() as f32)
+  let raised = scores.sub(scores.max_along(last)).map(f(n) = n.exp())
   raised.div(raised.sum_along(last))
 }
 
