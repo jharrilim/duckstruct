@@ -1,6 +1,6 @@
 # Tensors on a GPU
 
-Status: a design. Nothing is built, and nothing here was timed on a GPU yet: [step 0](#steps) does that. Asked for in
+Status: a design. Nothing is built, and nothing here was timed on a GPU yet: [step 0](#steps) does that, and is written. Asked for in
 [issue 68](https://github.com/jharrilim/duckstruct/issues/68), which also has compute shaders written in other languages: see [left out](#left-out).
 
 A graphics card multiplies large matrices some tens of times faster than a processor core. [`Tensor`](tensors.md) was made to be given to one as it is.
@@ -157,6 +157,7 @@ Each is a pull request but the first.
 
 0. **Measure.** A small C program, with the kernels in it as text, that needs only the driver and `cc`: what a start costs, a copy each way, `map` and `add` for a thousand to a hundred million numbers,
    `matmul` by cuBLAS and by tiles, and taking memory from the pool. It fills in this document's gaps, and can change it, before anything's built on it.
+   Written: [`bench/gpu`](../../bench/gpu/README.md). It hasn't been run on a card yet.
 1. **`Gpu::first()`, `gpu.tensor`, `to_tensor`, and `matmul`,** with memory that's let go of, and the stand-in. The checker's gap, too.
 2. **`map`, `add` and the like,** from closures, with the compile errors, and `Math`'s functions. Then `sum_along`, `max_along`, `argmax`, `swap` and `repeat`.
 3. **The example on the GPU:** `language-model train --gpu`, with a width and a batch that can be set, against PyTorch on the same card.
