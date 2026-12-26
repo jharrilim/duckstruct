@@ -233,6 +233,30 @@ removed vectors (`packed`) holds a second copy of the others meanwhile, where it
 ### Against Rust
 
 Rust's version keeps one `Vec<f32>` and asks 16 ahead. That took its searches of 20,000 from 75 µs to 57, and exact ones from 546 to 425. So both
-gained about as much, and the gap stayed: 65 µs and 55 in the [tables](../../bench/vector-db/README.md#results). It grows with how many vectors there
-are, from 1.06 times with 1,000 to 1.28 with 100,000. Filling an array of `false` with a loop rather than a `memset` is a part of it, and the rest
-is still to be found.
+gained about as much, and a gap stayed: 65 µs and 55 with 20,000 vectors, and 129 and 101 with 100,000.
+
+### The gap that was left
+
+A profiler, on a program that only searches, with 100,000 vectors, showed where each search's time went, in µs:
+
+| | Duckstruct | Rust |
+|---|--:|--:|
+| Clearing the array of which vectors were met | 9.7 | 6.7 |
+| Finding a vector's links, and the next one that's the same | 11.2 | 6.7 |
+| Reading the links | 8.8 | 10 |
+| Asking ahead | 23.6 | 19.5 |
+| `dot` | 20.3 | 21 |
+
+With 20,000, where less is waiting for memory, the heaps showed too: some 10 µs, where Rust's took 5 or 6. Four things came of it:
+
+- **Loops over booleans weren't done several at a time, in any program.** An array's booleans were read and written as LLVM's one-bit numbers. Those
+  take a byte in memory, but LLVM leaves loops over them alone, and makes no `memset` of one either. They're bytes in the code now too. With 20,000,
+  counting those that are true went from 18.6 µs to 0.39, turning each around from 3.9 to 0.36, and filling an array from 0.36 to 0.10.
+- **The example waited for memory twice.** It read the next of the same vectors after comparing with the links, where Rust reads it just before
+  finding them, so that both arrive together.
+- **It handed the whole walk to a function and back for each vector met,** nine words, though most aren't good enough to change anything. Now they're
+  marked as met when they're gathered, and only the good ones go on.
+- **Its heap swapped two items on each level.** Rust's carries the one that moves, and writes it once at the end. `swap` is also a call, which works
+  out numbers for an error message each time. That's still so, and would gain other programs something.
+
+That took it to 62 µs and Rust's 57 with 20,000, and 88 and 85 with 100,000.
