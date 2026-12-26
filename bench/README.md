@@ -1,7 +1,8 @@
 # Duckstruct against Rust
 
 The same programs written in both languages, timed side by side. Each of these does one thing;
-[vector-db/](vector-db/README.md) times a whole server.
+[vector-db/](vector-db/README.md) times a whole server, and
+[language-model/](language-model/README.md) a small network learning.
 
 ```bash
 runt bench                               # everything: about a minute, once built

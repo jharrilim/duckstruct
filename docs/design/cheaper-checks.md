@@ -83,6 +83,9 @@ it, which is after this. So in the loop with no checks, a call to a small functi
 that does: one of up to 30 instructions, with no loop, that stops only where it overflows. The other
 loop keeps the call, and so its line in a backtrace.
 
+A function that calls others counts as well, if those are small and all of it comes to no more than that, up to 4 calls deep. A closure that calls a
+method is two: `t.map(f(x) = x.exp())` took 5.5 ns a number, and takes 0.58.
+
 ### Limits
 
 Code grows, so only innermost loops of up to 60 instructions, that call nothing, take no memory and

@@ -224,25 +224,33 @@ Rust's version of the [vector database](vector-db.md) does the same, so both sti
 [`bench/language-model`](../../bench/language-model/README.md) times it against the same with `ndarray`. Each layer gives its result and a closure that goes
 back through it. That needed nothing new of the module.
 
-At first the two took as long as each other: 11.6 s and 11.3 s. Of ours 44% was `matmul`, and most of the rest was these:
+At first the two took as long as each other: 11.6 s and 11.3 s. Of ours 44% was `matmul`, and most of the rest was these. Now ours takes 9.2 s to
+11.9 s, on a machine whose times move by a few percent:
 
 | In ns for each number | Before | After |
 |---|--:|--:|
-TABLE
+| `map` of `exp` | 5.5 | 0.58 |
+| `argmax(1)` | 1.77 | 0.45 |
+| `max_along(1)` | 1.16 | 0.41 |
+| `swap`, of 16 numbers at a time | 0.56 | 0.25 |
+| `transpose` | 0.50 | 0.32 |
 
-- **`exp` of an `f32`** (`exp.rs`) is arithmetic without a branch, written out in LLVM, so a loop does 4 to 16 at a time. All 2³² `f32`s were tried: it's within 1.03
+- **`exp` of an `f32`** (`exp.rs`) is arithmetic without a branch, written out in LLVM, so a loop does 4 to 16 at a time. In C, the same arithmetic was tried for all 2³² `f32`s: it's within 1.03
   units in the last place. An `f64`'s stays the C library's. One made the same way was no closer, and slower one by one.
 - **`Math`'s methods give the type of float they're called on.** `f32.sqrt()` was an `f64`, so every use of one was followed by `as f32`. `__own(x, y)` has the
   checker make `y` the type that `x` is, which no `if x is f32` can do where a parameter is only a `number`.
+- **Calls within calls:** `t.map(f(x) = x.exp())` calls a closure, which calls a method, which works it out. A loop's checks were only asked about ahead if what it called
+  called nothing itself (`ahead.rs`). Now those are looked into, up to 4 deep, and any loop that calls small functions gains. It's most of what `exp` does above.
 - **Turning:** what lies together is copied as whole rows, and `f32`s are transposed 4 × 4 at a time, in registers.
 - **`max_along` and `argmax`** keep 8 numbers at a time instead of one, so that no step waits for the one before. `argmax` then looks for that number.
 - **Memory:** glibc gives back all but 128 kB of what's freed, and asks for it again. It stops doing so once a program frees a large block of its own, so `main` starts with
-  freeing one of 4 MB. That's 5% here, and 18% of `binary_trees`. A program holds up to 8 MB more than it needs.
+  freeing one of 4 MB. That's 7% here. The programs in `bench/` are as quick as before. A program may hold up to 8 MB more than it needs.
 
 It also needed these of the checker:
 
 - What a method gives isn't "an object with only the methods used so far" when the value it's called on isn't known: `let out = x.twice()`, and then two methods of `out`.
-- After something that surely ends a function early, in a call whose arguments are known, what follows isn't checked: `if all.length() < 2 { wrong("short")? }` for `[]`.
+- After something that surely ends a function early, in a call whose arguments are known, mistakes in what follows don't count: `if all.length() < 2 { wrong("short")? }`, and then
+  `all[1]`, for `[]`.
 - A function declared to give a `number` gives the type of its arguments' in LLVM too. It was an `f64`, though the right one.
 
 And one limit is left: a closure's parameter with no type, used as an argument of one method and with a method of its own (`f(g) = g.sub(x.mul(g))`), has to say its type.

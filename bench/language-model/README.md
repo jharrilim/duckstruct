@@ -25,12 +25,26 @@ It needs LLVM 22 to build `ds` with, and the first time crates.io for `ndarray`.
 
 ## Results
 
-RESULTS
+Measured on 2026-12-26, best of 4 rounds, with rustc 1.97.0, on one core of a cloud machine (Intel Xeon, 2.10 GHz, with AVX-512) shared with
+others. Its times move by 10% or so between runs.
+
+| 2,000 steps | Duckstruct | Rust |
+|---|--:|--:|
+| In all, s | 9.22 | 11.87 |
+| A step, ms | 4.61 | 5.94 |
+| The most memory held, MB | 64 | 49 |
+| Loss at the end, of names kept apart | 1.964 | 1.949 |
+
+Some of that is the processor: Duckstruct multiplies with AVX-512 where there is any, and `ndarray` with AVX2.
 
 ## What it showed
 
-- **`exp`** was 8% of the time, one at a time in C's library. An `f32`'s is now worked out 4 to 16 at a time.
+At first both took as long: 11.6 s and 11.3 s. This is what moved, and each is for any program:
+
+- **`exp`** was 8% of the time, one at a time in C's library. An `f32`'s is now worked out up to 16 at a time.
 - **Turning tensors around** was 17%: `swap` for the heads of `attention` copied one number after another. It copies whole rows now, and
   a transpose goes 4 × 4 numbers at a time.
 - **Giving memory back** to the system, to ask for it again in the next step, was some 9%. A program now keeps up to 8 MB.
-- **What's left** is 40% products. Views would save the Rust version copies that ours makes, though it's not where the time goes.
+- **Loops that call a function that calls another,** as `t.map(f(x) = x.exp())` does, are now done many at a time too.
+
+[The design](../../docs/design/tensors.md#step-4-as-built) has each by itself.
