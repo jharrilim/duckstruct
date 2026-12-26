@@ -212,6 +212,33 @@ impl Function {
     &self.blocks[id.0 as usize]
   }
 
+  /// Whether little is done where nothing fails, and no loop. LLVM counts what's there for a failure
+  /// towards a function's size, though it's hardly ever run, and wouldn't put one that checks two
+  /// indexes (`xs.swap(i, j)`) where it's called.
+  pub(crate) fn is_small_but_for_failures(&self) -> bool {
+    /// `swap` is 24.
+    const MOST: usize = 32;
+    let order = self.reverse_postorder();
+    let mut place = vec![usize::MAX; self.blocks.len()];
+    for (at, b) in order.iter().enumerate() {
+      place[b.0 as usize] = at;
+    }
+    let (mut size, mut fails) = (0, false);
+    for (at, b) in order.iter().enumerate() {
+      let Block { insts, term, .. } = self.block(*b);
+      if matches!(term, Terminator::Fail(..) | Terminator::FailWith { .. }) {
+        fails = true;
+        continue;
+      }
+      size += insts.len();
+      let targets = term.targets();
+      if size > MOST || targets.iter().any(|t| place[t.block.0 as usize] <= at) {
+        return false;
+      }
+    }
+    fails && !self.coroutine
+  }
+
   /// Blocks reachable from the entry, each after every block that dominates it (reverse
   /// postorder), so definitions are emitted before their uses.
   pub(crate) fn reverse_postorder(&self) -> Vec<BlockId> {

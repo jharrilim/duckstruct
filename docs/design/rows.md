@@ -256,7 +256,28 @@ With 20,000, where less is waiting for memory, the heaps showed too: some 10 µs
   finding them, so that both arrive together.
 - **It handed the whole walk to a function and back for each vector met,** nine words, though most aren't good enough to change anything. Now they're
   marked as met when they're gathered, and only the good ones go on.
-- **Its heap swapped two items on each level.** Rust's carries the one that moves, and writes it once at the end. `swap` is also a call, which works
-  out numbers for an error message each time. That's still so, and would gain other programs something.
+- **Its heap swapped two items on each level.** Rust's carries the one that moves, and writes it once at the end. `swap` was also a call, which worked
+  out numbers for an error message each time: see [what came after](#swap).
 
 That took it to 62 µs and Rust's 57 with 20,000, and 88 and 85 with 100,000.
+
+### `swap`
+
+The example no longer swaps, but other programs do. Three things kept `xs.swap(i, j)` slow, and none is only about it:
+
+- **The numbers in a failure's message were made ahead of the check,** as floats, so each check that went well paid for them. They're made where it
+  fails now.
+- **LLVM couldn't tell that an array is as long after one of its elements is set,** as it may be a copy. So the second `set` checked its index again.
+  What `set` gives now has the length of the array it was given.
+- **It was too large to be put where it's called,** as LLVM counts what's there for a failure towards a function's size. A function that does at most 32
+  things apart from those, and has no loop, is now marked as one to put there. Few are: none to five in each of the programs in `bench/`.
+
+In ns, for 1,000 `i32`s, with C that checks both indexes too:
+
+| | Before | After | C |
+|---|--:|--:|--:|
+| Turning an array around, each swap | 1.99 | 0.94 | 0.55 |
+| Shuffling, each swap | 2.24 | 1.57 | 1.56 |
+| Sorting by swapping neighbours, each step | 2.07 | 1.26 | 0.60 |
+
+What's left is looking at whether something else holds the array, each time. The programs in `bench/` took as long as before.
