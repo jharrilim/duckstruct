@@ -282,7 +282,7 @@ Connections and databases that a function opened and didn't close are closed onc
 
 ### Memory C can change
 
-A [`Buffer`](../ffi/) is the one value that's changed where it is. One that a thread's function captures is the
+A [`Buffer`](../../calling-c/) is the one value that's changed where it is. One that a thread's function captures is the
 same memory on both sides, so don't write to it on one while the other uses it.
 
 ### What it costs
