@@ -2035,15 +2035,17 @@ impl TyCheck {
     callee_display.rsplit("::").next().unwrap_or(callee_display)
   }
 
-  /// If a dependency module exports a public function with this basename, return `mod::name`.
   /// "`pi` is in the `math` module: ...", for a name the standard library exports.
   fn stdlib_use_help(&self, name: &str) -> Option<String> {
     let module = (self.stdlib_exports?)(name)?;
+    // (`Tensor::new` comes with `Tensor`.)
+    let used = name.split("::").next().unwrap_or(name);
     Some(format!(
-      "`{name}` is in the standard library's `{module}` module: add `use {module}::{{ {name} }}`"
+      "`{name}` is in the standard library's `{module}` module: add `use {module}::{{ {used} }}`"
     ))
   }
 
+  /// If a dependency module exports a public function with this basename, return `mod::name`.
   fn suggest_module_path_for_function(
     module_map: Option<&ModuleMap<'_>>,
     function_basename: &str,

@@ -217,7 +217,7 @@ impl TyCheck {
   ) {
     let own: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
     let tys: Vec<Ty> = own.iter().map(Ty::deconst).collect();
-    if !tys.iter().any(holds_exact_number) {
+    if !tys.iter().any(holds_exact_number) && !self.has_exact_fields(def, &tys) {
       return;
     }
     let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
@@ -233,6 +233,40 @@ impl TyCheck {
         .map(|(own, ty)| if holds_flexible(&own) { own } else { ty })
         .collect();
       self.number_version_of(scope, call, def, tys, &held, module_map);
+    }
+  }
+
+  /// Whether `def` is given a struct (or an enum's variant), of the types `tys` of its arguments, that
+  /// declares a field with a number that isn't an `f64`, for a parameter that doesn't say so: a
+  /// method's `self`, whose `self.cents / 2` is an integer's division.
+  fn has_exact_fields(&self, def: TypedDatabaseIdx, tys: &[Ty]) -> bool {
+    let TypedExpr::FunctionDef(FunctionDef { params, .. }) = self.ty_db.expr(&def) else {
+      return false;
+    };
+    let unsaid = |param: &TypedDatabaseIdx| !self.annotated_params.contains(param);
+    let mut seen = FxHashSet::default();
+    params
+      .values()
+      .zip(tys)
+      .any(|(param, ty)| unsaid(param) && self.declares_exact_number(ty, &mut seen))
+  }
+
+  fn declares_exact_number(&self, ty: &Ty, seen: &mut FxHashSet<String>) -> bool {
+    match ty {
+      Ty::Array(ArrayTy::Elements(of)) => of.iter().any(|t| self.declares_exact_number(t, seen)),
+      Ty::Tuple(of) => of.iter().any(|t| self.declares_exact_number(t, seen)),
+      Ty::Union(of) => of.iter().any(|t| self.declares_exact_number(t, seen)),
+      Ty::Array(ArrayTy::Of(t)) => self.declares_exact_number(t, seen),
+      Ty::Map(k, v) => self.declares_exact_number(k, seen) || self.declares_exact_number(v, seen),
+      Ty::Instance(name, ..) => {
+        seen.insert(name.to_string())
+          && self.struct_fields.get(name.as_str()).is_some_and(|fields| {
+            fields
+              .iter()
+              .any(|(_, t)| holds_exact_number(t) || self.declares_exact_number(t, seen))
+          })
+      }
+      _ => false,
     }
   }
 

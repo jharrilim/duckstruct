@@ -1,0 +1,45 @@
+// A type's methods called in its own `impl` on other values of it, wherever they're written.
+struct Money { cents: i32 }
+impl Money {
+  f of(cents: i32) = Money { cents }
+  f all(self, other: Money): i32 = other.half().cents + self.half().cents
+  f half(self) = Money { cents: self.cents / 2 }
+  f same(self, other) = if other is Money { other.half().cents == self.half().cents } else { false }
+  f more(self) = Money::of(self.cents + 3).half().half()
+}
+struct Input { a: i32, b: i32 }
+let input = Input::decode("{\"a\": 9, \"b\": 21}")?
+let (a, b) = (Money::of(input.a), Money::of(input.b))
+print("${a.all(b)} ${a.same(b)} ${a.same(Money::of(8))} ${a.same("8")} ${b.more().cents}")
+
+enum Tree { Leaf { n: i32 }, Node { left: Tree, right: Tree } }
+impl Tree {
+  f both(self, other: Tree): i32 {
+    let one = Tree::Node { left: self, right: other }
+    let some = if other.total() > 10 { one } else { self }
+    one.total() * 100 + some.total()
+  }
+  f either(self, other) = if other is Tree { other.both(self) } else { other }
+  f total(self): i32 = match self {
+    Tree::Leaf { n } => n,
+    Tree::Node { left, right } => left.total() + right.total(),
+  }
+}
+let tree = Tree::Node { left: Tree::Leaf { n: input.a }, right: Tree::Leaf { n: 1 } }
+let large = Tree::Leaf { n: input.b }
+print("${tree.both(large)} ${large.both(tree)} ${tree.either(large)} ${tree.either(7)}")
+
+// With a type parameter.
+struct Pile<T> { all: [T] }
+impl Pile {
+  f with(self, other) = if other is Pile {
+    self.joined(other)
+  } else {
+    Pile { all: self.all.push(other) }
+  }
+  f joined(self, other: Pile) = Pile { all: self.all + other.all.slice(0, other.count()) }
+  f count(self): i32 = self.all.length()
+}
+let pile = Pile { all: [input.a] }
+print(pile.with(3).with(pile).all)
+print(pile.with(pile.with(3)).count())

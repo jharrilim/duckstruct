@@ -1611,6 +1611,18 @@ show(700, 300)
   }
 }
 
+/// What the `tensor` module's C works out, against plain loops: matrices of random sizes, on each kind
+/// of processor of those that this one can be, and tensors laid out in random ways.
+#[test]
+fn llvm_tensors_are_as_plain_loops_have_them() {
+  let sources = [
+    ("cpu.c", super::cpu::RUNTIME_C),
+    ("tensor.c", super::tensor::RUNTIME_C),
+    ("tensor_test.c", include_str!("tensor_test.c")),
+  ];
+  run_c_test(&sources, "address,undefined", &[&["-O2"]]);
+}
+
 /// Keys looked up and then set, in maps something else holds and in ones nothing does: a copy
 /// has each key where it was found, after removed ones too.
 #[test]

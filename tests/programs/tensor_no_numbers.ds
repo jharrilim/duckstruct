@@ -1,0 +1,7 @@
+// The largest of no numbers.
+use tensor::{ Tensor }
+struct Input { few: [f32], shape: [i32] }
+let input = Input::decode("{\"few\": [1, 2, 3, 4, 5, 6], \"shape\": [2, 3]}")?
+let t = Tensor::new(input.few, input.shape)
+print((t.slice(0, 0).max_along(1)).numbers())
+print((t.slice(0, 0).max_along(0)).numbers())

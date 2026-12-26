@@ -214,10 +214,10 @@ impl Tensor {
     let (stacks, rows) = if n == 2 { (1, all_rows) } else { (__product(a, 0, m - 2), a[m - 2]) }
     let step = mid * cols
     let (xs, ys, from, start) = (self.all, other.all, self.from, other.from)
-    let all = if cols == 1 {
-      for i in 0..count { xs.__dot_at(from + i * mid, ys, start + i / rows * step, mid) }
-    } else {
+    let all = if cols != 1 {
       xs.__matmul(from, ys, start, stacks, step, rows, mid, cols)
+    } else {
+      for i in 0..count { xs.__dot_at(from + i * mid, ys, start + i / rows * step, mid) }
     }
     Tensor { all, from: 0, count, shape }
   }

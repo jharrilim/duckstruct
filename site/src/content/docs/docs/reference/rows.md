@@ -178,4 +178,5 @@ them all, also when something else still holds the rows as they were: it copies 
 ## See also
 
 - [`dot`](../arrays/#dot) of two arrays.
+- [`tensor`](../tensor/), for matrices, and multiplying them.
 - [The vector database example](https://github.com/jharrilim/duckstruct/tree/main/examples/vector-db).

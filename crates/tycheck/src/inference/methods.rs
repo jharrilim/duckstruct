@@ -385,7 +385,8 @@ impl TyCheck {
           })
           .collect();
         let args = &args;
-        let fit = self.check_positional_args(method, &params, args, ast, module_map);
+        let shown = super::access::shown_method(method);
+        let fit = self.check_positional_args(shown, &params, args, ast, module_map);
         // The product of two arrays, one of which doesn't say what it holds, is what the other
         // holds.
         let other = match method {

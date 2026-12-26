@@ -1,0 +1,31 @@
+// Numbers going through the layers of a small neural network, over and over: matrices multiplied, added
+// to, and each row made to add up to 1.
+use os::{ args }
+use tensor::{ Tensor }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+// Numbers from -1 to 1.
+f numbers(shape: [i32], seed: i32): Tensor<f32> =
+  Tensor::from(shape, f(at) = ((at[0] * seed + at[1] * 7 + 3) % 101) as f32 / 50.0f32 - 1.0f32)
+
+// What's above 0 of `x` times the weights, and the bias.
+f layer(x: Tensor<f32>, weights: Tensor<f32>, bias: Tensor<f32>): Tensor<f32> =
+  x.matmul(weights).add(bias).map(f(n) = if n > 0.0f32 { n } else { 0.0f32 })
+
+let rounds = size()
+let (first, second) = (numbers([256, 512], 13), numbers([512, 256], 29))
+let (more, less) = (numbers([1, 512], 5), numbers([1, 256], 17))
+
+let result = for _ in 0..rounds |numbers([128, 256], 11)| |x| {
+  let y = layer(layer(x, first, more), second, less)
+  y.div(y.sum_along(1).add(1.0f32))
+}
+
+// (To a few digits: what order they're added in is each library's own.)
+for row in [0, 50, 100] print((result.at(row).max() * 100000.0f32) as i32)
+print((result.sum() * 10.0f32) as i32)

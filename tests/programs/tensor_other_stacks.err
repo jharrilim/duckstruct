@@ -1,0 +1,1 @@
+Tensor.matmul can't multiply [1, 2, 3] by [4, 3, 2]: the stacks differ

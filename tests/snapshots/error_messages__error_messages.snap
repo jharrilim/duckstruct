@@ -183,6 +183,18 @@ error[parse::number_literal]: an `i32` is a whole number
 error: could not compile `main.ds` due to 1 error
 
 
+==== a type of a module that isn't used
+error[type::undefined]: cannot find function `Rows::new` in this scope
+ --> main.ds:1:7
+  |
+1 | print(Rows::new(3).length())
+  |       ^^^^^^^^^^^^ not found in this scope
+  |
+  = help: `Rows::new` is in the standard library's `rows` module: add `use rows::{ Rows }`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== a value in a parameter's pattern
 error[type::destructure]: a parameter's pattern can't test values
  --> main.ds:1:9

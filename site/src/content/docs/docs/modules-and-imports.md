@@ -357,6 +357,7 @@ See the Reference section for what each builtin module has:
 [`testing`](../testing/#testing-libraries) for making tests,
 [`stats`](../reference/stats/) for means, medians, quantiles, spreads, correlations and histograms,
 [`rows`](../reference/rows/) for many rows of floats, such as embeddings, and their dot products,
+[`tensor`](../reference/tensor/) for matrices and other numbers with a shape, and what's worked out with them,
 [`plot`](../reference/plot/) for charts as SVG,
 [`gfx`](../reference/gfx/) for drawing shapes and images into pixels and PNGs, and
 [`math`](../reference/math/) for mathematical constants, and the `Math` trait's

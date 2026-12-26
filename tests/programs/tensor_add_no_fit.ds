@@ -1,0 +1,7 @@
+// Tensors added that would both have to be repeated, which NumPy does.
+use tensor::{ Tensor }
+struct Input { few: [f32], shape: [i32] }
+let input = Input::decode("{\"few\": [1, 2, 3, 4, 5, 6], \"shape\": [2, 3]}")?
+let t = Tensor::new(input.few, input.shape)
+print((t.at(0).reshape([3, 1]).add(t.at(1).repeat([3, 3]))).numbers())
+print((t.at(0).reshape([3, 1]).add(t.at(1))).numbers())

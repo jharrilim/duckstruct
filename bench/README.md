@@ -39,6 +39,7 @@ Each benchmark is `duckstruct/<name>.ds` and `rust/src/bin/<name>.rs`:
 | `binary_trees` | Many small allocations |
 | `expressions` | Matching on a tree of an enum, and reading what it holds |
 | `rules` | A struct of twelve fields, given to a function that calls itself |
+| `layers` | The `tensor` module, against [`ndarray`](https://crates.io/crates/ndarray): mostly multiplying matrices |
 
 The Rust columns:
 

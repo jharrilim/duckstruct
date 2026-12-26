@@ -1,0 +1,54 @@
+// Numbers written in a generic function's body, declared to be of its type parameter: each call's own
+// type, also in what's worked out from them.
+struct Input { few: [f32], more: [f64], large: [i64], ints: [i32] }
+let input = Input::decode("{\"few\": [1, 2, 3.5], \"more\": [0.1, 0.7], \"large\": [5000000000, 7], \"ints\": [3, 4]}")?
+f sum<T>(xs: [T]): T {
+  let zero: T = 0
+  for x in xs |zero| |sum| sum + x
+}
+f by_index<T>(xs: [T]): T {
+  let zero: T = 0
+  for i in 0..xs.length() |zero| |sum| sum + xs[i]
+}
+f after<T>(xs: [T]): [T] {
+  let first: [T] = [0, 1]
+  for x in xs |first| |all| all.push(x)
+}
+f largest<T>(xs: [T]): (T, i32) {
+  let none: (T, i32) = (0, 0 - 1)
+  for i in 0..xs.length() |none| |most| if xs[i] > most.0 { (xs[i], i) } else { most }
+}
+f kind<T>(xs: [T]): string {
+  let zero: T = 0
+  if zero is f32 || zero is f64 { "float" } else if zero is i64 { "large" } else { "whole" }
+}
+print(sum(input.few))
+print(sum(input.more))
+print(sum(input.large))
+print(sum(input.ints))
+print("${by_index(input.few)} ${by_index(input.large)} ${sum([1, 2])} ${sum([1.5, 2])}")
+print(after(input.few))
+print(after(input.large))
+print(after([5]))
+print(largest(input.few))
+print(largest(input.large))
+print(largest(input.ints))
+print("${kind(input.few)} ${kind(input.more)} ${kind(input.large)} ${kind(input.ints)}")
+
+// One that comes by a name is what it's put with too, after a test of what it is as well.
+f as_in<T>(all: [T], x: T): T = x
+f second<T>(x: T, all: [T]): T = x
+struct Other { n: i32 }
+f scaled(xs, by) = if by is Other {
+  xs
+} else {
+  let by = as_in(xs, by)
+  for x in xs { x * by }
+}
+f moved(xs, by) = for x in xs { x + second(by, xs) }
+print(scaled(input.few, 2))
+print(scaled(input.few, 0.1))
+print(scaled(input.large, 2))
+print(scaled(input.more, 3))
+print(moved(input.few, 0.1))
+print(moved(input.large, 1))

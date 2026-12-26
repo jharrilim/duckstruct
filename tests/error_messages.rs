@@ -56,6 +56,10 @@ const MISTAKES: &[(&str, &str)] = &[
   ("a number too large for its type", "print(1e39f32)\nprint(1e400)"),
   ("a whole number with an exponent", "print(1e3i32)"),
   (
+    "a type of a module that isn't used",
+    "print(Rows::new(3).length())",
+  ),
+  (
     "a value in a parameter's pattern",
     "f a((x, 1)) = x\nprint(a((2, 1)))",
   ),

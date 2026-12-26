@@ -365,5 +365,5 @@ meets it, with a test, and not worked around in the example.
    else turned out to be behind. Built: see [Against Rust](#against-rust).
 
 The Rust version is what a Rust programmer would write, with the same graph, settings and data, `axum` and
-`serde`. It has `dot`'s 16 running sums, as anyone who measured it would add some. Both have to find the same
+`serde`. Its `dot` adds up as ours does (see [tensors.md](tensors.md#and-dot)), as anyone who measured it would. Both have to find the same
 vectors: `dot`'s set order makes that a fair thing to ask.
