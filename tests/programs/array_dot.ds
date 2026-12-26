@@ -1,5 +1,5 @@
-// `a.dot(b)`: the same to the last digit natively, in JavaScript and when compiling, for every
-// float type, and with lengths on each side of the 16 it adds up at a time.
+// `a.dot(b)`, for every float type, with lengths on each side of the 16, 32 or 64 it adds up at a time.
+// From 32 on the last digits are the processor's own, so those are only compared with a plain loop's.
 use math::{ Math }
 struct Input { a: [f64], b: [f32], c: [f32], none: [f64], ks: [f32], kd: [f64], n: [i32] }
 let ks = "[0.1, 0.7, 0.0000001, 3.3, 0.1, 9.9, 0.33, 0.77, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.1, 1.7]"
@@ -12,8 +12,48 @@ print("${input.none.dot(input.none)} ${input.none.dot([])} ${[].dot([])}")
 print("${input.b.dot([0.5, 1.5, 0.1])} ${[0.5, 1.5, 0.1].dot(input.b)} ${input.b.dot([1, 2, 3])}")
 
 // Known when compiling, and not, and added up in one sum, which rounds another way.
-let known = [0.1f32, 0.7, 0.0000001, 3.3, 0.1, 9.9, 0.33, 0.77, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.1, 1.7]
-let doubles = [0.1, 0.7, 0.0000001, 3.3, 0.1, 9.9, 0.33, 0.77, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.1, 1.7]
+let known = [
+  0.1f32,
+  0.7,
+  0.0000001,
+  3.3,
+  0.1,
+  9.9,
+  0.33,
+  0.77,
+  0.1,
+  0.2,
+  0.3,
+  0.4,
+  0.5,
+  0.6,
+  0.7,
+  0.8,
+  0.9,
+  1.1,
+  1.7,
+]
+let doubles = [
+  0.1,
+  0.7,
+  0.0000001,
+  3.3,
+  0.1,
+  9.9,
+  0.33,
+  0.77,
+  0.1,
+  0.2,
+  0.3,
+  0.4,
+  0.5,
+  0.6,
+  0.7,
+  0.8,
+  0.9,
+  1.1,
+  1.7,
+]
 print("${known.dot(known)} ${input.ks.dot(input.ks)} ${for x in input.ks |0f32| |sum| sum + x * x}")
 print("${doubles.dot(doubles)} ${input.kd.dot(input.kd)} ${for x in input.kd |0.0| |sum| sum + x * x}")
 
@@ -26,7 +66,20 @@ f made(n: i32, by: f32): [f32] = for i in 0..n { (i as f32) * by + 0.1f32 }
 f doubled(n: i32, by: f64): [f64] = for i in 0..n { (i as f64) * by + 0.1 }
 f halves(xs: [f32]): [f16] = for x in xs { x as f16 }
 f brains(xs: [f32]): [bf16] = for x in xs { x as bf16 }
+f whole(n: i32): [f32] = for i in 0..n { (i % 13 - 5) as f32 }
+f alike_to(sum: f64, a: [f64], b: [f64]): boolean {
+  let plain = for i in 0..a.length() |0.0| |sum| sum + a[i] * b[i]
+  let sizes = for i in 0..a.length() |0.0| |sum| sum + (a[i] * b[i]).abs()
+  (sum - plain).abs() <= sizes * 0.000001
+}
+f wide(xs: [f32]): [f64] = for x in xs { x as f64 }
 for n in input.n {
   let (a, b) = (made(n, 0.37f32), made(n, -1.1f32))
-  print("${n}: ${a.dot(b)} ${doubled(n, 0.37).dot(doubled(n, 0.0013))} ${halves(a).dot(halves(b)) as f64} ${brains(a).dot(brains(b)) as f64}")
+  let (c, d) = (doubled(n, 0.37), doubled(n, 0.0013))
+  let sums = if n < 32 {
+    "${a.dot(b)} ${c.dot(d)}"
+  } else {
+    "${alike_to(a.dot(b) as f64, wide(a), wide(b))} ${alike_to(c.dot(d), c, d)}"
+  }
+  print("${n}: ${sums} ${whole(n).dot(whole(n))} ${halves(a).dot(halves(b)) as f64} ${brains(a).dot(brains(b)) as f64}")
 }

@@ -90,6 +90,14 @@ impl TyCheck {
       if let Some(refusal) = self.trait_lookup_refusal(&lookup, &object_ty, method) {
         return MethodTarget::Refused(refusal);
       }
+      // What it gives is known when what calls it is checked for a call.
+      let made = |ty: &Ty| match ty {
+        Ty::Instance(name, ..) => self.is_being_made(name, method, Some(arg_count)),
+        _ => false,
+      };
+      if object_ty.members().iter().all(made) {
+        return MethodTarget::Dynamic;
+      }
     }
     // A union (an enum's variants) whose every member implements the method: which impl
     // runs is decided when the program runs.
@@ -377,7 +385,8 @@ impl TyCheck {
           })
           .collect();
         let args = &args;
-        let fit = self.check_positional_args(method, &params, args, ast, module_map);
+        let shown = super::access::shown_method(method);
+        let fit = self.check_positional_args(shown, &params, args, ast, module_map);
         // The product of two arrays, one of which doesn't say what it holds, is what the other
         // holds.
         let other = match method {

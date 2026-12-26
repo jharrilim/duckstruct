@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use codegen::llvm::{
-  backtrace, channels, compress, cpu, crypto, ffi, maps, mbedtls, net, sort, sqlite, tasks,
+  backtrace, channels, compress, cpu, crypto, ffi, maps, mbedtls, net, sort, sqlite, tasks, tensor,
   threads, Needs,
 };
 
@@ -247,6 +247,9 @@ pub(crate) fn link_executable(
   }
   if needs.sort {
     runtime("sort", sort::RUNTIME_C);
+  }
+  if needs.tensor {
+    runtime("tensor", tensor::RUNTIME_C);
   }
   if needs.numbers {
     runtime("number", codegen::stdlib::NUMBER_C);

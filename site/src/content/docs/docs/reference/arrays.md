@@ -180,7 +180,7 @@ The elements are all `f64`s, or another float type, the same in both. For intege
 **Stops the program** when the arrays aren't of the same length. Where the lengths are known when the
 program is compiled, that's an error there.
 
-It's several times as fast as a loop that adds up `x * other[i]`, as it adds up 16 at a time: see
+It's many times as fast as a loop that adds up `x * other[i]`, as it adds up 16 or more at a time: see
 [The order `dot` adds in](#the-order-dot-adds-in). To multiply one array with many, use
 [`Rows`](../rows/#rows).
 
@@ -788,13 +788,12 @@ elements, or keys, by these rules:
 ### The order `dot` adds in
 
 Floats are rounded at each step, so adding the same numbers in another order can change the last digits of
-the sum. The order [`dot`](#dot) uses is fixed, and so its result is the same on every processor and in
-JavaScript. It isn't always that of a loop with one running sum.
+the sum. [`dot`](#dot) adds in the order that's quickest on the processor it runs on, with 16, 32 or 64 running
+sums, and where there are instructions that multiply and add with one rounding, it uses those. So the last digits may
+differ between two kinds of processor, from JavaScript, and from a loop with one running sum. On one
+processor it's always the same.
 
-There are 16 running sums, starting at 0. As long as there are 16 elements to go, the product of the first
-is added to the first sum, and so on. The last 8 sums are then added to the first 8, one to each, the last
-4 of those to the first 4, and so on until there's one. The products of the elements left over are added to
-that, in order. Every product and sum is rounded to the elements' type.
+To compare results from different machines, allow for that: `(a - b).abs() < 0.0001` rather than `a == b`.
 
 ### Loops do the rest
 

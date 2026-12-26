@@ -28,8 +28,8 @@ pub(crate) const MAY_HAVE_WIDE: bool = cfg!(target_arch = "x86_64");
 /// calls it.
 pub(crate) fn widen(context: &Context, f: FunctionValue, wide: Wide) {
   let features = match wide {
-    Wide::W256 => "+avx2",
-    Wide::W512 => "+avx2,+avx512f,+avx512dq,+avx512bw,+avx512vl",
+    Wide::W256 => "+avx2,+fma",
+    Wide::W512 => "+avx2,+fma,+avx512f,+avx512dq,+avx512bw,+avx512vl",
   };
   let noinline = inkwell::attributes::Attribute::get_named_enum_kind_id("noinline");
   let attributes = [

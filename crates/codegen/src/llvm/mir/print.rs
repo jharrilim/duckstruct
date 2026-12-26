@@ -231,6 +231,8 @@ impl Display for Op {
         count,
       } => write!(f, "dot {}[{}..] {}[{}..] {}", a, at, b, from, count),
       Op::ArrayFetch(a, at, count) => write!(f, "fetch {}[{}..] {}", a, at, count),
+      Op::ArrayMatmul(args) => write!(f, "array_matmul {}", list(args)),
+      Op::ArrayLaid(args) => write!(f, "array_laid {}", list(args)),
       Op::ArraySorted(a, descending) => write!(f, "array_sorted {} {}", a, descending),
       Op::ArrayOrder(a, descending) => write!(f, "array_order {} {}", a, descending),
       Op::ArrayRest(a, from, trailing) => write!(f, "array_rest {} {} {}", a, from, trailing),

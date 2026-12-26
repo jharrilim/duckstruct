@@ -49,6 +49,7 @@ SIZES = {
     "binary_trees": 19,
     "expressions": 10_000,
     "rules": 120,
+    "layers": 500,
 }
 
 MANIFEST = """entrypoint = "{entry}"

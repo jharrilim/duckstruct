@@ -217,7 +217,7 @@ impl TyCheck {
   ) {
     let own: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
     let tys: Vec<Ty> = own.iter().map(Ty::deconst).collect();
-    if !tys.iter().any(holds_exact_number) {
+    if !tys.iter().any(holds_exact_number) && !self.has_exact_fields(def, &tys) {
       return;
     }
     let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
@@ -233,6 +233,40 @@ impl TyCheck {
         .map(|(own, ty)| if holds_flexible(&own) { own } else { ty })
         .collect();
       self.number_version_of(scope, call, def, tys, &held, module_map);
+    }
+  }
+
+  /// Whether `def` is given a struct (or an enum's variant), of the types `tys` of its arguments, that
+  /// declares a field with a number that isn't an `f64`, for a parameter that doesn't say so: a
+  /// method's `self`, whose `self.cents / 2` is an integer's division.
+  fn has_exact_fields(&self, def: TypedDatabaseIdx, tys: &[Ty]) -> bool {
+    let TypedExpr::FunctionDef(FunctionDef { params, .. }) = self.ty_db.expr(&def) else {
+      return false;
+    };
+    let unsaid = |param: &TypedDatabaseIdx| !self.annotated_params.contains(param);
+    let mut seen = FxHashSet::default();
+    params
+      .values()
+      .zip(tys)
+      .any(|(param, ty)| unsaid(param) && self.declares_exact_number(ty, &mut seen))
+  }
+
+  fn declares_exact_number(&self, ty: &Ty, seen: &mut FxHashSet<String>) -> bool {
+    match ty {
+      Ty::Array(ArrayTy::Elements(of)) => of.iter().any(|t| self.declares_exact_number(t, seen)),
+      Ty::Tuple(of) => of.iter().any(|t| self.declares_exact_number(t, seen)),
+      Ty::Union(of) => of.iter().any(|t| self.declares_exact_number(t, seen)),
+      Ty::Array(ArrayTy::Of(t)) => self.declares_exact_number(t, seen),
+      Ty::Map(k, v) => self.declares_exact_number(k, seen) || self.declares_exact_number(v, seen),
+      Ty::Instance(name, ..) => {
+        seen.insert(name.to_string())
+          && self.struct_fields.get(name.as_str()).is_some_and(|fields| {
+            fields
+              .iter()
+              .any(|(_, t)| holds_exact_number(t) || self.declares_exact_number(t, seen))
+          })
+      }
+      _ => false,
     }
   }
 
@@ -887,6 +921,59 @@ impl TyCheck {
       TypedExpr::VariableRef { .. } => true,
       TypedExpr::ObjectFieldAccess { object, .. } => self.is_readable_twice(object),
       _ => false,
+    }
+  }
+
+  /// `value`, declared in a generic function's body to be `written`, which is `declared` as far as it's
+  /// known: a number in it that's written in the program, where that's a type parameter which nothing
+  /// gives yet, is any `T`. Taken for an `i32`, so would be all that's worked out from it.
+  pub(super) fn numbers_of_params(
+    &mut self,
+    value: TypedDatabaseIdx,
+    written: &Ty,
+    declared: &Ty,
+  ) -> TypedDatabaseIdx {
+    if let (
+      TypedExpr::Array {
+        vals: Some(vals), ..
+      },
+      Ty::Array(of),
+      Ty::Array(known),
+    ) = (self.ty_db.expr(&value), written, declared)
+    {
+      let (vals, of, known) = (vals.clone(), of.element(), known.element());
+      let made: Vec<TypedDatabaseIdx> = vals
+        .iter()
+        .map(|v| self.numbers_of_params(*v, &of, &known))
+        .collect();
+      if made == vals {
+        return value;
+      }
+      let tys = made.iter().map(|v| self.ty_db.expr(v).ty()).collect();
+      return self.ty_db.alloc(TypedExpr::Array {
+        vals: Some(made),
+        ty: Ty::array_elements(tys),
+      });
+    }
+    match (self.ty_db.expr(&value).ty(), written, declared) {
+      (Ty::Number(t, _), Ty::Param(_), Ty::Generic) if t.is_flexible() => {
+        let any = self.ty_db.alloc(TypedExpr::Cast {
+          expr: value,
+          ty: Ty::Generic,
+        });
+        self.lets_of_params.insert(any, written.clone());
+        any
+      }
+      (Ty::Tuple(_), Ty::Tuple(of), Ty::Tuple(known)) => {
+        self.with_parts(value, |checker, name, part| {
+          let at = name.parse::<usize>().ok();
+          match at.and_then(|i| Some((of.get(i)?, known.get(i)?))) {
+            Some((of, known)) => checker.numbers_of_params(part, of, known),
+            None => part,
+          }
+        })
+      }
+      _ => value,
     }
   }
 

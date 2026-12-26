@@ -3,7 +3,7 @@ source: tests/programs.rs
 expression: "lines.join(\"\\n\")"
 ---
 annotations: live=0 allocations=0 bytes=0
-array_dot: live=0 allocations=198 bytes=52083
+array_dot: live=0 allocations=234 bytes=82671
 array_methods_on_parameters: live=0 allocations=21 bytes=3359
 array_params_keep_their_type: live=0 allocations=223 bytes=8738
 array_parts: live=0 allocations=185 bytes=8458
@@ -164,7 +164,7 @@ later_function_names: live=0 allocations=1 bytes=39
 later_functions: live=0 allocations=13 bytes=874
 let_alias_of_shadowed_binding: live=0 allocations=14 bytes=914
 let_function_recursion: live=0 allocations=10 bytes=293
-literals_of_a_type_param: live=0 allocations=68 bytes=3960
+literals_of_a_type_param: live=0 allocations=65 bytes=3744
 local_function_calls: live=0 allocations=10 bytes=298
 local_functions: live=0 allocations=2 bytes=65
 local_structs_modules: live=0 allocations=54 bytes=2084
@@ -201,6 +201,7 @@ method_defaults_at_runtime: live=0 allocations=50 bytes=1974
 method_named_like_a_variable: live=0 allocations=9 bytes=740
 methods: live=0 allocations=0 bytes=0
 methods_on_fields_in_impls: live=0 allocations=0 bytes=0
+methods_on_own_type: live=0 allocations=31 bytes=1572
 mime: live=0 allocations=730 bytes=35093
 mixed_arrays: live=0 allocations=1 bytes=72
 mixed_variant_fields: live=0 allocations=4 bytes=264
@@ -221,6 +222,7 @@ number_text: live=0 allocations=344 bytes=11319
 number_text_edges: live=0 allocations=4412 bytes=212021
 number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=19 bytes=1216
+numbers_of_type_params: live=0 allocations=88 bytes=4704
 object_fields_updated: live=0 allocations=58 bytes=114362
 object_function_fields: live=0 allocations=8 bytes=287
 object_spread: live=0 allocations=488 bytes=16498
@@ -290,7 +292,7 @@ results_in_arrays: live=0 allocations=88 bytes=3146
 results_in_arrays_async: live=0 allocations=404 bytes=17377
 returned_closures: live=0 allocations=1 bytes=27
 room_ahead: live=0 allocations=1580 bytes=54504
-rows: live=0 allocations=782 bytes=112305880
+rows: live=0 allocations=769 bytes=112303466
 runtime_function_choice: live=0 allocations=0 bytes=0
 sequence_operators: live=0 allocations=1235 bytes=45498
 sets: live=0 allocations=474 bytes=23872
@@ -332,6 +334,7 @@ taken_elements: live=0 allocations=3577 bytes=142624
 task_cancel: live=0 allocations=109 bytes=4299
 task_group: live=0 allocations=973 bytes=45802
 task_types: live=0 allocations=54 bytes=3033
+tensor: live=0 allocations=59266 bytes=2995343
 term_keys: live=0 allocations=789 bytes=38788
 thread_basics: live=0 allocations=135 bytes=5914
 thread_copies_and_sets: live=0 allocations=66 bytes=3312

@@ -134,6 +134,7 @@ export default defineConfig({
 						'docs/reference/random',
 						'docs/reference/stats',
 						'docs/reference/rows',
+						'docs/reference/tensor',
 						'docs/reference/plot',
 						'docs/reference/gfx',
 						'docs/reference/regex',

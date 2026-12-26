@@ -6,15 +6,16 @@
 
 #include <cpuid.h>
 
-/* `ds_wide`'s values: 1 for no more than all have, 2 for AVX2, and 3 for AVX-512 as well.
+/* `ds_wide`'s values: 1 for no more than all have, 2 for AVX2 and FMA, and 3 for AVX-512 as well.
  *
  * The first processors with that (Skylake's servers, up to Cooper Lake) slow down for a while after
  * using all 512 bits, so they're 2. Those since (Ice Lake, Zen 4) have VBMI2 too, which tells them
  * apart: nothing uses that itself. */
 int ds_ask_wide(void) {
   unsigned a, b, c, d;
-  /* That there are 256-bit registers (AVX), and that the system uses `xsave`. */
-  unsigned needed = 1u << 28 | 1u << 27;
+  /* That there are 256-bit registers (AVX), that the system uses `xsave`, and that there are fused
+   * multiplications (FMA), which all but a few with AVX2 have. */
+  unsigned needed = 1u << 28 | 1u << 27 | 1u << 12;
   if (!__get_cpuid(1, &a, &b, &c, &d) || (c & needed) != needed)
     return 1;
   /* That the system keeps those registers when it goes from one thread to another. */

@@ -268,7 +268,7 @@ fn run_program(source: &str) -> String {
 /// Like `run_program`, with the memory report on: also returns the report's counts
 /// (`live=... allocations=... bytes=...`).
 fn run_program_with_memory_report(source: &str) -> (String, String) {
-  let (stdout, stderr) = run_program_reporting(source, true);
+  let (stdout, stderr) = run_program_reporting(source, true, super::cpu::RUNTIME_C);
   let counts = stderr
     .lines()
     .find_map(|l| l.strip_prefix("ds-memory: "))
@@ -277,7 +277,8 @@ fn run_program_with_memory_report(source: &str) -> (String, String) {
   (stdout, counts)
 }
 
-fn run_program_reporting(source: &str, memory_report: bool) -> (String, String) {
+/// `cpu` is the C that says which processor it's on.
+fn run_program_reporting(source: &str, memory_report: bool, cpu: &str) -> (String, String) {
   let dir = tempfile::tempdir().expect("temp dir");
   let obj = dir.path().join("prog.o");
   let exe = dir.path().join("prog");
@@ -305,9 +306,10 @@ fn run_program_reporting(source: &str, memory_report: bool) -> (String, String) 
     [
       (n.maps, "map.c", super::maps::RUNTIME_C),
       (n.sort, "sort.c", super::sort::RUNTIME_C),
+      (n.tensor, "tensor.c", super::tensor::RUNTIME_C),
       (n.backtrace, "backtrace.c", super::backtrace::RUNTIME_C),
       (n.ffi, "ffi.c", super::ffi::RUNTIME_C),
-      (n.cpu, "cpu.c", super::cpu::RUNTIME_C),
+      (n.cpu, "cpu.c", cpu),
       (n.numbers, "number.c", crate::stdlib::NUMBER_C),
     ]
   });
@@ -1560,6 +1562,65 @@ fn run_c_test(sources: &[(&str, &str)], sanitizer: &str, ways: &[&[&str]]) {
     let said = String::from_utf8_lossy(&run.stderr);
     assert!(run.status.success(), "{flags:?}: {said}");
   }
+}
+
+/// `dot` as each kind of processor does it, of those that this one can be: of whole numbers, which
+/// are added exactly in any order, for every length up to where all have done several rounds, and with
+/// every element counted once.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn llvm_dot_is_right_on_every_processor() {
+  let source = r#"
+f of32(n: i32, from: i32): [f32] = for i in 0..n { ((i * 7 + from) % 23 - 9) as f32 }
+f of64(n: i32, from: i32): [f64] = for i in 0..n { ((i * 7 + from) % 23 - 9) as f64 }
+f by_hand(n: i32): f64 = for i in 0..n |0f64| |sum|
+  sum + ((((i * 7 + 1) % 23 - 9) * ((i * 7 + 5) % 23 - 9)) as f64)
+f wrong(n: number): i32 = for i in 0..(n as i32) |0i32| |wrong| {
+  let sum = by_hand(i)
+  if of32(i, 1).dot(of32(i, 5)) as f64 == sum && of64(i, 1).dot(of64(i, 5)) == sum { wrong } else { wrong + 1 }
+}
+f sevenths(n: i32): [f32] = for i in 0..n { (i as f32) / 7 }
+f show(n: number, m: number) {
+  print(wrong(n))
+  print(for i in 290..(m as i32) { sevenths(i).dot(sevenths(i)) })
+}
+show(700, 300)
+"#;
+  let has = [
+    true,
+    is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"),
+    is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512vl"),
+  ];
+  let mut sums = vec![];
+  for processor in (1..=3).filter(|p| has[p - 1]) {
+    let cpu = format!("int ds_ask_wide(void) {{ return {processor}; }}");
+    let (out, _) = run_program_reporting(source, false, &cpu);
+    let (wrong, sevenths) = out.trim_end().split_once('\n').expect("two lines");
+    assert_eq!(wrong, "0", "on processor {processor}");
+    let of = |n: f64| (n - 1.0) * n * (2.0 * n - 1.0) / 6.0 / 49.0;
+    let given = sevenths.trim_matches(['[', ']']).split(", ");
+    for (n, sum) in (290..300).zip(given) {
+      let sum: f64 = sum.parse().expect("a number");
+      assert!((sum / of(n as f64) - 1.0).abs() < 1e-6, "{n}: {sum}");
+    }
+    sums.push(sevenths.to_string());
+  }
+  // They do go different ways: each rounds in its own.
+  if sums.len() > 1 {
+    assert_ne!(sums[0], sums[1]);
+  }
+}
+
+/// What the `tensor` module's C works out, against plain loops: matrices of random sizes, on each kind
+/// of processor of those that this one can be, and tensors laid out in random ways.
+#[test]
+fn llvm_tensors_are_as_plain_loops_have_them() {
+  let sources = [
+    ("cpu.c", super::cpu::RUNTIME_C),
+    ("tensor.c", super::tensor::RUNTIME_C),
+    ("tensor_test.c", include_str!("tensor_test.c")),
+  ];
+  run_c_test(&sources, "address,undefined", &[&["-O2"]]);
 }
 
 /// Keys looked up and then set, in maps something else holds and in ones nothing does: a copy

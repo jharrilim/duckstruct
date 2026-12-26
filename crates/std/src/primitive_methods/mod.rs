@@ -70,6 +70,20 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
   },
   PrimitiveMethodDescriptor {
     receiver: Array,
+    name: "__matmul",
+    arity: 8,
+    signature: array::array_matmul_signature,
+    evaluate: None,
+  },
+  PrimitiveMethodDescriptor {
+    receiver: Array,
+    name: "__laid",
+    arity: 4,
+    signature: array::array_laid_signature,
+    evaluate: None,
+  },
+  PrimitiveMethodDescriptor {
+    receiver: Array,
     name: "__fetch",
     arity: 2,
     signature: array::array_fetch_signature,

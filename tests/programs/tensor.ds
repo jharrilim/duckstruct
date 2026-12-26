@@ -1,0 +1,94 @@
+// The `tensor` module: each thing a tensor does, for some types of number, and with dimensions of 0
+// and 1. What's multiplied is whole numbers, whose sums are exact in any order.
+use tensor::{ Tensor }
+struct Input { few: [f32], more: [f64], ints: [i32], shape: [i32], sizes: [i32] }
+let input = Input::decode("{\"few\": [1, 2, 3, 4, 5, 6], \"more\": [0.5, 1, 1.5, 2], \"ints\": [7, 8, 9, 10, 11, 12], \"shape\": [2, 3], \"sizes\": [1, 2, 3, 5, 8, 9, 16, 17, 33, 64, 70]}")?
+f text(t: Tensor): string {
+  let numbers = for x in t.numbers() { (x as f64).to_fixed(2) }
+  let sizes = for n in t.shape() { "${n}" }
+  "${sizes.join("x")}: ${numbers.join(" ")}"
+}
+let t = Tensor::new(input.few, input.shape)
+
+print("-- parts and shapes")
+print(text(t))
+print("${t.length()} ${t.get([1, 2])}")
+print(t.shape())
+print(t.numbers())
+print("${text(t.at(1))}, ${text(t.slice(1, 2))}, ${text(t.at(1).slice(1, 3))}, ${text(t.at(1).at(2))}")
+print("${text(t.at(1).reshape([3, 1]))}, ${text(t.reshape([3, 2]))}, ${text(t.slice(1, 1))}")
+print("${text(t.transpose())}, ${text(t.slice(1, 2).transpose())}")
+let deep = Tensor::from([2, 3, 4], f(at) = at[0] * 100 + at[1] * 10 + at[2])
+print(text(deep.at(1)))
+print(text(deep.swap(0, 1)))
+print(text(deep.swap(0, 2)))
+print(text(deep.at(1).swap(1, 0)))
+print(deep.swap(1, 2).numbers() == deep.transpose().numbers())
+print("${text(t.at(0).repeat([2, 3]))}, ${text(t.at(1).reshape([3, 1]).repeat([2, 3, 2]))}")
+print("${text(Tensor::filled([2, 2], input.few[4]))}, ${text(Tensor::filled([], 3))}, ${text(Tensor::filled([0, 3], 1))}")
+
+print("-- number by number")
+print("${text(t.add(t))}, ${text(t.sub(t))}, ${text(t.mul(t))}, ${text(t.div(t))}")
+print("${text(t.add(2))}, ${text(t.sub(0.5))}, ${text(t.mul(input.few[2]))}, ${text(t.div(4))}")
+print("${text(t.sub(t.at(0)))}, ${text(t.at(0).sub(t))}")
+print("${text(t.div(t.sum_along(1)))}, ${text(t.add(t.sum_along(0)))}")
+print("${text(t.add(Tensor::filled([1], 1f32)))}, ${text(t.add(Tensor::filled([], 1f32)))}")
+print(text(deep.add(deep.at(0).slice(1, 2))))
+print("${text(t.map(f(x) = x * x))}, ${text(t.at(1).map(f(x) = x as i32))}")
+let ints = Tensor::new(input.ints, input.shape)
+print("${text(ints.add(1).mul(ints))}, ${text(ints.sub(7))}, ${text(ints.map(f(x) = x as f32).add(t))}")
+
+print("-- sums and the largest")
+print("${t.sum()} ${t.max()} ${t.at(0).sum()} ${t.at(0).max()} ${ints.sum()} ${t.slice(0, 0).sum()}")
+print("${text(t.sum_along(0))}, ${text(t.sum_along(1))}, ${text(t.max_along(0))}, ${text(t.max_along(1))}")
+print("${text(deep.sum_along(0))}, ${text(deep.sum_along(1))}, ${text(deep.sum_along(2))}")
+print("${text(deep.map(f(x) = x as f64).sum_along(1))}, ${text(deep.max_along(1))}")
+print("${text(t.argmax(0))}, ${text(t.argmax(1))}, ${text(t.mul(0).argmax(1))}, ${text(deep.sub(50).map(f(x) = x * x).argmax(1))}")
+print("${text(t.slice(0, 0).sum_along(0))}, ${text(t.slice(0, 0).sum_along(1))}")
+// Longer than what's added up at a time.
+let long = Tensor::from([3, 2500], f(at) = (at[1] % 7 + at[0]) as f32)
+print("${long.sum()} ${text(long.sum_along(1))} ${long.at(1).sum()} ${text(long.sum_along(0).at(0).slice(0, 7))}")
+
+print("-- products")
+print("${text(t.matmul(t.transpose()))}, ${text(t.transpose().matmul(t))}")
+print("${text(t.matmul(t.at(1).reshape([3, 1])))}, ${text(t.slice(1, 2).matmul(t.transpose()))}")
+let halves = Tensor::new(input.more, [2, 2])
+print("${text(halves.matmul(halves))}, ${text(t.slice(0, 0).matmul(t.transpose()))}, ${text(t.transpose().slice(0, 0).transpose().matmul(t.slice(0, 0)))}")
+f made(rows: i32, cols: i32, by: i32): Tensor<f32> =
+  Tensor::from([rows, cols], f(at) = ((at[0] * by + at[1] * 3) % 11 - 5) as f32)
+f by_hand(a: Tensor<f32>, b: Tensor<f32>): [f32] {
+  let (mid, cols) = (b.shape()[0], b.shape()[1])
+  let (xs, ys) = (a.numbers(), b.numbers())
+  (0..a.shape()[0]).flat_map(f(i) = for j in 0..cols {
+    for k in 0..mid |0f32| |sum| sum + xs[i * mid + k] * ys[k * cols + j]
+  })
+}
+for n in input.sizes {
+  let (a, b) = (made(n, 20, 7), made(20, n, 5))
+  let square = made(n, n, 2)
+  let alike = a.matmul(b).numbers() == by_hand(a, b)
+    && b.matmul(a).numbers() == by_hand(b, a)
+    && square.matmul(square).numbers() == by_hand(square, square)
+    && square
+      .map(f(x) = x as f64)
+      .matmul(square.map(f(x) = x as f64))
+      .map(f(x) = x as f32)
+      .numbers()
+      == by_hand(square, square)
+  print("${n}: ${alike}")
+}
+// More than the first of the caches holds, and deeper than a tile goes.
+let (tall, wide) = (made(9, 600, 3), made(600, 40, 4))
+print(tall.matmul(wide).numbers() == by_hand(tall, wide))
+
+print("-- stacks of them")
+let stack = Tensor::from([2, 2, 3], f(at) = (at[0] * 6 + at[1] * 3 + at[2]) as f32)
+let turned = stack.transpose()
+let both = stack.matmul(turned)
+print(text(both))
+print("${both.at(1).numbers() == stack.at(1).matmul(turned.at(1)).numbers()} ${text(stack.matmul(turned.at(0)))}")
+print(text(stack.matmul(stack.slice(0, 2).reshape([2, 3, 2]).swap(1, 2).swap(1, 2).sum_along(2))))
+
+// One that's held stays as it is.
+let more = t.add(1)
+print("${text(t)}, ${text(more)}")

@@ -121,6 +121,45 @@ pub(super) fn array_dot_at_signature(recv: &Ty) -> Option<Ty> {
   Some(Ty::Function { params, ret })
 }
 
+/// `xs.__matmul(at, ys, from, count, step, rows, mid, cols)`: `count` products of matrices, one after
+/// another: of `rows` by `mid` numbers of `xs`, from `at` on, with `mid` by `cols` of `ys`, from
+/// `from`, where the next is `step` further. Nothing's checked: it's what the `tensor` module's
+/// `matmul` is made of, which has (docs/design/tensors.md).
+pub(super) fn array_matmul_signature(recv: &Ty) -> Option<Ty> {
+  let elem = match recv {
+    Ty::Array(_) => array_element_ty(recv).deconst(),
+    _ => return None,
+  };
+  let fits = match &elem {
+    Ty::Number(t, _) => matches!(t, NumTy::F32 | NumTy::F64 | NumTy::Float | NumTy::Any),
+    Ty::Generic | Ty::Never => true,
+    _ => false,
+  };
+  let array = Ty::array_of(elem);
+  let int = || Ty::Number(NumTy::I32, None);
+  let mut params = vec![int(), array.clone()];
+  params.extend(vec![int(); 6]);
+  fits.then(|| Ty::Function {
+    params,
+    ret: Some(Box::new(array)),
+  })
+}
+
+/// `xs.__laid(at, count, sizes, steps)`: the `count` numbers of a tensor of `sizes`, one row after
+/// another, that are `steps` apart in `xs` in each dimension, from `at` on. Nothing's checked, as
+/// for `__matmul`.
+pub(super) fn array_laid_signature(recv: &Ty) -> Option<Ty> {
+  let elem = match recv {
+    Ty::Array(_) => array_element_ty(recv).deconst(),
+    _ => return None,
+  };
+  let int = || Ty::Number(NumTy::I32, None);
+  matches!(elem, Ty::Number(..) | Ty::Generic | Ty::Never).then(|| Ty::Function {
+    params: vec![int(), int(), Ty::array_of(int()), Ty::array_of(int())],
+    ret: Some(Box::new(Ty::array_of(elem))),
+  })
+}
+
 /// `xs.__fetch(at, count)`: asks the processor to bring those elements closer, as they're about
 /// to be read. It changes nothing but how long that takes, so there needn't be any, and it's
 /// always `true`.
@@ -134,14 +173,14 @@ pub(super) fn array_fetch_signature(recv: &Ty) -> Option<Ty> {
   })
 }
 
-/// How many running sums `dot` has. Part of what it promises, as it decides how the result is
-/// rounded: the LLVM backend's `ds_dot` and JavaScript's `dot` have as many.
+/// How many running sums `dot` has here, as in JavaScript and on the least of processors. Others have
+/// more (the LLVM backend's `ds_dot`), so what's worked out here may have other last digits.
 const DOT_SUMS: usize = 16;
 
 /// The dot product of two known arrays. Element `i`'s product goes to running sum `i % 16`, as
 /// long as there are 16 elements to go. Then the upper half of the sums is added to the lower,
 /// until there's one, and what's left over is added to that in order. Each step is rounded to
-/// the elements' type, so every backend and processor gives the same.
+/// the elements' type.
 pub(super) fn array_dot_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
   let (Ty::Array(ArrayTy::Elements(a)), [Ty::Array(ArrayTy::Elements(b))]) = (recv, args) else {
     return None;

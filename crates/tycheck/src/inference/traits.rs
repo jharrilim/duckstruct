@@ -156,6 +156,14 @@ impl TyCheck {
     let mut impl_signatures = FxIndexMap::default();
     let mut method_spans: FxIndexMap<String, TextRange> = FxIndexMap::default();
     let mut impl_method_idxs = FxIndexMap::default();
+    let declared = methods
+      .iter()
+      .filter_map(|m| match self.hir_db.get_expr(&m.value) {
+        Expr::Function { params, .. } => Some((m.name.clone(), params.len())),
+        _ => None,
+      });
+    let declared = declared.collect();
+    self.impls_making.push((targets.clone(), declared));
     for method in methods {
       let (type_params, params, param_types, ret, body, ast) =
         match self.hir_db.get_expr(&method.value).clone() {
@@ -197,6 +205,7 @@ impl TyCheck {
       method_spans.insert(method.name.clone(), ast.span());
       impl_method_idxs.insert(method.name.clone(), fn_idx);
     }
+    self.impls_making.pop();
 
     for (required_name, required_arity) in required_methods {
       let mut valid_for_dispatch = false;
@@ -252,6 +261,17 @@ impl TyCheck {
     let made: Vec<TypedDatabaseIdx> = impl_method_idxs.into_values().collect();
     self.impls_made.insert((impl_key, written_at), made.clone());
     made
+  }
+
+  /// Whether `method` is one of an impl for the type `name` that's being checked, as one that calls it is, and
+  /// takes `args`, if that's said.
+  pub(super) fn is_being_made(&self, name: &str, method: &str, args: Option<usize>) -> bool {
+    self.impls_making.iter().any(|(types, methods)| {
+      types.iter().any(|t| t == name)
+        && methods
+          .get(method)
+          .is_some_and(|takes| *takes > 0 && args.is_none_or(|n| n + 1 == *takes))
+    })
   }
 
   pub(super) fn make_dynamic_method_call(

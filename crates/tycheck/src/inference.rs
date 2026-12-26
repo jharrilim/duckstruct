@@ -127,6 +127,9 @@ pub struct TyCheck {
   /// The methods of each impl checked, by its trait and type, and where the first is written (if
   /// it has any).
   impls_made: FxHashMap<ImplAt, Vec<TypedDatabaseIdx>>,
+  /// The types an impl is being checked for, and its methods with how many parameters each has: they
+  /// may be called in it, on any value of the type, before what they give is known.
+  pub(crate) impls_making: Vec<(Vec<String>, FxIndexMap<String, usize>)>,
   pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
   /// Each impl method's checked function, and the HIR function it was checked from.
   impl_method_sources: FxHashMap<TypedDatabaseIdx, DatabaseIdx>,
@@ -146,10 +149,11 @@ pub struct TyCheck {
   /// Those in scope in each function's body, by its definition, as their bounds have them
   /// (or, of a function defined in a body checked for one call, what that gave them).
   type_params_in: FxHashMap<TypedDatabaseIdx, FxIndexMap<String, Ty>>,
-  /// Channels made in a generic function's body that are declared to carry something of its
-  /// type parameters' (`let c: Channel<T> = channel()`), with the type as written. What it
-  /// is differs from call to call.
-  pub channels_of_params: FxHashMap<TypedDatabaseIdx, Ty>,
+  /// What a `let` in a generic function's body is given that takes its type from what's declared,
+  /// where that's of its type parameters: a channel (`let c: Channel<T> = channel()`), and each number
+  /// written in the program (`let zero: T = 0`). With the type as written: what it is differs from
+  /// call to call.
+  pub lets_of_params: FxHashMap<TypedDatabaseIdx, Ty>,
   /// A generic function's parameters typed with its type parameters (`p: Pair<A, B>`), by
   /// parameter, as written; calls check the type parameters agree.
   pub generic_param_types: FxHashMap<TypedDatabaseIdx, Ty>,
@@ -428,6 +432,7 @@ impl TyCheck {
       trait_requirements,
       impl_registry: FxHashSet::default(),
       impls_made: FxHashMap::default(),
+      impls_making: Vec::new(),
       trait_impl_methods: FxHashMap::default(),
       impl_method_sources: FxHashMap::default(),
       pure_methods_in_progress: Default::default(),
@@ -437,7 +442,7 @@ impl TyCheck {
       type_param_scope: Vec::new(),
       body_type_params: FxIndexMap::default(),
       type_params_in: FxHashMap::default(),
-      channels_of_params: FxHashMap::default(),
+      lets_of_params: FxHashMap::default(),
       generic_param_types: FxHashMap::default(),
       generic_ret_types: FxHashMap::default(),
       unsure_ret_types: FxHashMap::default(),
@@ -956,9 +961,10 @@ impl TyCheck {
             let declared = self.resolve_type(annotation, module_map);
             // `let x: f64 = 1`: the flexible number is the declared type.
             value = self.convert_to(value, &declared, value_span);
-            if !self.body_type_params.is_empty()
-              && Self::is_open_channel(&self.ty_db.expr(&value).ty_ref())
-            {
+            let open = Self::is_open_channel(&self.ty_db.expr(&value).ty_ref());
+            let numbers =
+              declared.has_unknown() && numbers::holds_flexible(&self.ty_db.expr(&value).ty_ref());
+            if !self.body_type_params.is_empty() && (open || numbers) {
               // (As parameters, not as what this call gives them, which may be an array of nothing known.)
               let in_body = std::mem::take(&mut self.body_type_params);
               let declaring = self.type_param_scope.clone();
@@ -966,8 +972,10 @@ impl TyCheck {
               let written = self.resolve_type(annotation, module_map);
               self.type_param_scope = declaring;
               self.body_type_params = in_body;
-              if Self::mentions_param(&written) {
-                self.channels_of_params.insert(value, written);
+              if numbers {
+                value = self.numbers_of_params(value, &written, &declared);
+              } else if Self::mentions_param(&written) {
+                self.lets_of_params.insert(value, written);
               }
             }
             self.settle_map(&value, &declared);
@@ -2029,15 +2037,17 @@ impl TyCheck {
     callee_display.rsplit("::").next().unwrap_or(callee_display)
   }
 
-  /// If a dependency module exports a public function with this basename, return `mod::name`.
   /// "`pi` is in the `math` module: ...", for a name the standard library exports.
   fn stdlib_use_help(&self, name: &str) -> Option<String> {
     let module = (self.stdlib_exports?)(name)?;
+    // (`Tensor::new` comes with `Tensor`.)
+    let used = name.split("::").next().unwrap_or(name);
     Some(format!(
-      "`{name}` is in the standard library's `{module}` module: add `use {module}::{{ {name} }}`"
+      "`{name}` is in the standard library's `{module}` module: add `use {module}::{{ {used} }}`"
     ))
   }
 
+  /// If a dependency module exports a public function with this basename, return `mod::name`.
   fn suggest_module_path_for_function(
     module_map: Option<&ModuleMap<'_>>,
     function_basename: &str,

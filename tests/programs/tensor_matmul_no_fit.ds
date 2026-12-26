@@ -1,0 +1,7 @@
+// Matrices multiplied whose sizes do not fit.
+use tensor::{ Tensor }
+struct Input { few: [f32], shape: [i32] }
+let input = Input::decode("{\"few\": [1, 2, 3, 4, 5, 6], \"shape\": [2, 3]}")?
+let t = Tensor::new(input.few, input.shape)
+print((t.matmul(t.transpose())).numbers())
+print((t.matmul(t)).numbers())

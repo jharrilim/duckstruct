@@ -112,10 +112,9 @@ Duckstruct.Lib.Values =
       return xs[i];
     }
 
-    // `a.dot(b)`, of `f64`s, or of the type `t` that each step is rounded to. The order it adds in
-    // is the same in a native program (the LLVM backend's `ds_dot`), so the result is too: 16
+    // `a.dot(b)`, of `f64`s, or of the type `t` that each step is rounded to. It has 16
     // running sums, the upper half of them added to the lower until there's one, and then what's
-    // left over.
+    // left over. (A native program has as many as suit the processor, so its last digits may differ.)
     function dot(a, b, t) {
       var n = a.length;
       if (b.length !== n) {
@@ -140,6 +139,40 @@ Duckstruct.Lib.Values =
       var sum = sums[0];
       for (; i < n; i++) sum = round(sum + round(a[at + i] * b[from + i]));
       return sum;
+    }
+
+    // `a.__matmul(at, b, from, count, step, rows, mid, cols)`: `count` products of the `rows` by `mid`
+    // numbers of `a` from `at`, and on, with the `mid` by `cols` of `b` from `from`, and each `step`
+    // after. (A native program adds in another order, as with `dot`.)
+    function matmul(a, at, b, from, count, step, rows, mid, cols, t) {
+      var round = t === "f32" ? Math.fround : Number;
+      var out = new Array(count * rows * cols).fill(0);
+      for (var z = 0; z < count; z++) {
+        for (var i = 0; i < rows; i++) {
+          var to = (z * rows + i) * cols;
+          for (var k = 0; k < mid; k++) {
+            var x = a[at + (z * rows + i) * mid + k], row = from + z * step + k * cols;
+            for (var j = 0; j < cols; j++) out[to + j] = round(out[to + j] + round(x * b[row + j]));
+          }
+        }
+      }
+      return out;
+    }
+
+    // `xs.__laid(at, count, sizes, steps)`: the `count` numbers of a tensor of `sizes` that are `steps`
+    // apart in `xs` in each dimension.
+    function laid(xs, at, count, sizes, steps) {
+      var out = [], places = sizes.map(function () { return 0; });
+      while (out.length < count) {
+        out.push(xs[at]);
+        for (var d = sizes.length - 1; d >= 0; d--) {
+          at += steps[d];
+          if (++places[d] < sizes[d]) break;
+          at -= places[d] * steps[d];
+          places[d] = 0;
+        }
+      }
+      return out;
     }
 
     // `xs.set(i, x)`: a copy with `x` at `i`, which is checked as `xs[i]`'s is.
@@ -590,6 +623,8 @@ Duckstruct.Lib.Values =
       cast: cast,
       dot: dot,
       dotAt: dotAt,
+      matmul: matmul,
+      laid: laid,
       f16round: f16round,
       bf16round: bf16round,
       f16bits: f16bits,

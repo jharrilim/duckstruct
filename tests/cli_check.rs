@@ -111,3 +111,24 @@ fn json_encode_of_what_json_can_hold_has_no_diagnostics() {
   );
   assert!(d.is_empty(), "{:?}", d);
 }
+
+/// What the `tensor` module is written with has names that nobody would know.
+#[test]
+fn tensors_that_cant_be_multiplied_are_said_to_be_for_matmul() {
+  let of = |numbers: &str, other: &str| {
+    let d = check(
+      &[],
+      &format!(
+        "use tensor::{{ Tensor }}\nlet t = Tensor::new({numbers}, [2, 2])\nprint(t.matmul({other}).numbers())\n"
+      ),
+    );
+    assert_eq!(d.len(), 1, "{:?}", d);
+    assert_eq!(d[0]["range"]["start"]["line"], 2);
+    d[0].to_string()
+  };
+  let ints = of("[1, 2, 3, 4]", "t");
+  assert!(ints.contains("`[i32]` has no method `matmul`"), "{}", ints);
+  let two = of("[1.0, 2.0, 3.0, 4.0]", "t.map(f(x) = x as f32)");
+  let expected = "`ys` doesn't fit `matmul`'s second parameter";
+  assert!(two.contains(expected), "{}", two);
+}

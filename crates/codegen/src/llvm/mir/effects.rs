@@ -220,6 +220,8 @@ impl Effects {
       | Op::ArrayDot(..)
       | Op::ArrayDotAt { .. }
       | Op::ArrayFetch(..)
+      | Op::ArrayMatmul(..)
+      | Op::ArrayLaid(..)
       | Op::BytesOfNumbers { .. }
       | Op::NumbersOfBytes { .. }
       | Op::IsNull(_)

@@ -1,0 +1,7 @@
+// A shape that is not of as many numbers.
+use tensor::{ Tensor }
+struct Input { few: [f32], shape: [i32] }
+let input = Input::decode("{\"few\": [1, 2, 3, 4, 5, 6], \"shape\": [2, 3]}")?
+let t = Tensor::new(input.few, input.shape)
+print((t.reshape([3, 2])).numbers())
+print((t.reshape([4, 2])).numbers())

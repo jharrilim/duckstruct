@@ -5,6 +5,16 @@ use diagnostics::Diagnostic;
 /// Help for a task used where its value is needed.
 const AWAIT_HELP: &str = "this is a `Task`: add `await` to wait for its value";
 
+/// The built-in `method` as an error names it: the hidden ones that the `rows` and `tensor` modules'
+/// methods are written with go by what those are called.
+pub(super) fn shown_method(method: &str) -> &str {
+  match method {
+    "__dot_at" => "dot",
+    "__matmul" => "matmul",
+    other => other,
+  }
+}
+
 impl TyCheck {
   /// `E::A` written as a value: the variant itself when it has no fields; reported when
   /// it has fields (which a struct literal gives) or the enum has no such variant. `None`
@@ -760,6 +770,7 @@ impl TyCheck {
         // Not a field, but a trait method on this struct (`p.area()`): call dispatch
         // resolves it.
         None if self.struct_has_trait_method(&name, field) => Ty::Generic,
+        None if self.is_being_made(&name, field, None) => Ty::Generic,
         None => {
           let declared = self.struct_fields_of(&name, module_map).unwrap_or_default();
           let mut methods: Vec<String> = self
@@ -866,8 +877,7 @@ impl TyCheck {
             if field == "__order" || field == "__sorted" {
               return self.cannot_sort(&receiver_ty, span);
             }
-            // (What the `rows` module's `dot`s are written with.)
-            let field = if field == "__dot_at" { "dot" } else { field };
+            let field = shown_method(field);
             let mut unknown = Diagnostic::error(
               "type::unknown_method",
               format!("`{}` has no method `{}`", receiver_ty.written(), field),
@@ -881,6 +891,13 @@ impl TyCheck {
             if field == "dot" && numbers {
               unknown = unknown.with_help(
                 "`dot` is for floats: convert each element with `as`, or add up integers in a loop"
+                  .to_string(),
+              );
+            }
+            if field == "matmul" && numbers {
+              unknown = unknown.with_help(
+                "`matmul` is for `f32` and `f64`: convert each number first, as in \
+                 `t.map(f(x) = x as f32)`"
                   .to_string(),
               );
             }
@@ -1217,13 +1234,15 @@ impl TyCheck {
       // call checks is in scope).
       Ty::Union(members) => members.iter().all(|m| match m {
         Ty::Instance(variant, args, _) => {
-          self.instance_field(variant, args, field, None).is_some() || {
-            self.note_type(variant);
-            self
-              .trait_impl_methods
-              .keys()
-              .any(|(_, for_type, method)| for_type == variant && method == field)
-          }
+          self.instance_field(variant, args, field, None).is_some()
+            || self.is_being_made(variant, field, None)
+            || {
+              self.note_type(variant);
+              self
+                .trait_impl_methods
+                .keys()
+                .any(|(_, for_type, method)| for_type == variant && method == field)
+            }
         }
         _ => false,
       }),

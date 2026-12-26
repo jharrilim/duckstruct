@@ -103,6 +103,10 @@ write a design in `docs/design/` first, with the measurements from step 3.
 
 **Rules that hold:**
 
+- **JavaScript never costs a native program speed.** JavaScript output is for a page, where nobody runs heavy work.
+  Native speed is what the language is sold on. So don't keep a slower order, algorithm or rounding so that both give
+  the same last bits: use what the processor has (fused instructions, more running sums), and let JavaScript do the plain thing.
+
 - A program runs on any processor of its architecture. An instruction that not all have needs a check as
   it runs, as `wide.rs` does.
 - An overflow still stops the program, with the same message and place.

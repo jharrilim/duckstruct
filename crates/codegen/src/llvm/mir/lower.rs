@@ -697,6 +697,7 @@ impl Lowerer<'_, '_> {
         return Err(format!("LLVM backend: `{}` has no definition", method));
       };
       let arg_vars = self.settle_empty_arrays(b, fn_def, arg_vars)?;
+      let arg_vars = self.settle_numbers(b, fn_def, arg_vars)?;
       let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
       let (func, ret, assumed) = self.version(method, fn_def, None, &kinds, ty)?;
       return Ok(self.emit_call(b, func, arg_vars, ret, assumed));
@@ -2103,12 +2104,16 @@ impl Lowerer<'_, '_> {
     // them may (a union); the checker may know which member this call gives (a loop over
     // constant elements that `break`s, say).
     // A channel made where what it carries isn't said (`channel()`'s), where it is.
+    // And a number that's declared to be of a type parameter is what that is in this version.
+    let of_params = self.generator.tycheck().lets_of_params.get(idx);
     let v = match self.generator.tycheck().ty_db.expr(idx).ty_ref().as_ref() {
-      ty @ Ty::Channel(_) => {
-        let of_params = self.generator.tycheck().channels_of_params.get(idx);
-        self.channel_as(b, v, of_params.unwrap_or(ty))
-      }
-      _ => v,
+      ty @ Ty::Channel(_) => self.channel_as(b, v, of_params.unwrap_or(ty)),
+      _ => match of_params.and_then(|written| self.generator.kind_from_ty(written)) {
+        Some(kind) if kind != b.kind(v) && self.can_coerce(b.kind(v), kind) => {
+          self.coerce(b, v, kind)?
+        }
+        _ => v,
+      },
     };
     match self.generator.tycheck().ty_db.expr(idx) {
       TypedExpr::FunctionCall { ty, .. } => self.narrow_to_ty(b, v, ty),
@@ -4820,9 +4825,59 @@ impl Lowerer<'_, '_> {
       return Ok(*never);
     }
     let arg_vars = self.settle_empty_arrays(b, fn_def, arg_vars)?;
+    let arg_vars = self.settle_numbers(b, fn_def, arg_vars)?;
     let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
     let (func, ret, assumed) = self.version(name, fn_def, None, &kinds, ty)?;
     Ok(self.emit_call(b, func, arg_vars, ret, assumed))
+  }
+
+  /// `arg_vars`, with the numbers that are to be of one type parameter (`f as_in<T>(all: [T], x: T)`)
+  /// made one kind. The checker has seen to it that they are, but for one written in the program
+  /// that came by a name (`by`, given a `2`), which is what the others are.
+  fn settle_numbers(
+    &mut self,
+    b: &mut FunctionBuilder,
+    def: &FunctionDef,
+    mut arg_vars: Vec<Var>,
+  ) -> Result<Vec<Var>, String> {
+    let tycheck = self.generator.tycheck();
+    let written: Vec<Option<&Ty>> = def
+      .params
+      .values()
+      .map(|p| tycheck.generic_param_types.get(p))
+      .collect();
+    if written.iter().flatten().count() < 2 {
+      return Ok(arg_vars);
+    }
+    let mut settled: HashMap<String, Kind> = HashMap::new();
+    let mut differ = false;
+    for (written, v) in written.iter().zip(&arg_vars) {
+      let Some(written) = written else { continue };
+      for (name, kind) in self.generator.type_params_in(written, b.kind(*v)) {
+        let known = settled.entry(name).or_insert(kind);
+        if kind != *known && kind.is_number() && known.is_number() {
+          differ = true;
+          if least_likely_written(kind) > least_likely_written(*known) {
+            *known = kind;
+          }
+        }
+      }
+    }
+    if !differ {
+      return Ok(arg_vars);
+    }
+    let outer = self.generator.type_params.replace(settled);
+    let wanted: Vec<Option<Kind>> = written
+      .iter()
+      .map(|w| w.and_then(|w| self.generator.kind_from_ty(w)))
+      .collect();
+    self.generator.type_params.replace(outer);
+    for (v, kind) in arg_vars.iter_mut().zip(wanted) {
+      if let Some(kind) = kind.filter(|k| *k != b.kind(*v) && self.can_coerce(b.kind(*v), *k)) {
+        *v = self.coerce(b, *v, kind)?;
+      }
+    }
+    Ok(arg_vars)
   }
 
   /// `arg_vars`, with each `[]` whose elements' kind isn't known given the array kind its
@@ -5509,6 +5564,36 @@ impl Lowerer<'_, '_> {
           let count = self.expr(b, count, scope)?;
           let (at, count) = (self.as_int(b, at)?, self.as_int(b, count)?);
           Ok(b.emit(Kind::Bool, Op::ArrayFetch(recv, at, count)))
+        }
+        ("__matmul", [at, other, rest @ ..]) if rest.len() == 6 => {
+          let at = self.expr(b, at, scope)?;
+          let other = self.expr(b, other, scope)?;
+          let other = self.coerce(b, other, b.kind(recv))?;
+          let mut args = [recv; 9];
+          args[1] = other;
+          args[2] = self.as_int(b, at)?;
+          for (arg, n) in args[3..].iter_mut().zip(rest) {
+            let n = self.expr(b, n, scope)?;
+            *arg = self.as_int(b, n)?;
+          }
+          let product = b.emit(b.kind(recv), Op::ArrayMatmul(args));
+          self.checked_number_result(b, product, ty)
+        }
+        ("__laid", [at, count, sizes, steps]) => {
+          let at = self.expr(b, at, scope)?;
+          let count = self.expr(b, count, scope)?;
+          let (at, count) = (self.as_int(b, at)?, self.as_int(b, count)?);
+          // (What C reads them as.)
+          let ints = self
+            .generator
+            .intern_array(Some(Kind::Num(tycheck::typed_hir::NumTy::I32)));
+          let sizes = self.expr(b, sizes, scope)?;
+          let sizes = self.coerce(b, sizes, Kind::Array(ints))?;
+          let steps = self.expr(b, steps, scope)?;
+          let steps = self.coerce(b, steps, Kind::Array(ints))?;
+          let laid = Op::ArrayLaid([recv, at, count, sizes, steps]);
+          let laid = b.emit(b.kind(recv), laid);
+          self.checked_number_result(b, laid, ty)
         }
         // (An element that isn't counted holds nothing to let go of.)
         ("__emptied", [at]) => {
@@ -9292,6 +9377,18 @@ fn carries_unknown(ty: &Ty) -> bool {
     Ty::Channel(carried) => carried.has_unknown() || TyCheck::mentions_param(carried),
     Ty::Instance(_, args, _) => args.iter().any(|t| matches!(t, Ty::Generic)),
     _ => false,
+  }
+}
+
+/// Of two kinds of number that should be one, the higher isn't what a number written in the program
+/// is by itself: an `i32`, or an `i64` if it's large, or an `f64` if it has decimals.
+fn least_likely_written(kind: Kind) -> u8 {
+  use tycheck::typed_hir::NumTy;
+  match kind.num_ty() {
+    Some(NumTy::I32) => 0,
+    Some(NumTy::I64) => 1,
+    Some(NumTy::F64) => 2,
+    _ => 3,
   }
 }
 
