@@ -101,25 +101,25 @@ The server:
 | Vectors replaced a second meanwhile | 1,040 | 1,041 | 2,395 | 2,089 |
 | The most memory held, MB | 117 | 155 | 120 | 160 |
 
-Compiling the server takes `ds` 4.5 s, and `cargo` 2.8 s once its dependencies are built.
+Compiling the server takes `ds` 3.9 s, and `cargo` 2.5 s once its dependencies are built.
 
 ### What's behind the gaps
 
-- **A search by itself is 1.05 times as long with 20,000 vectors, and as long with 100,000.** It was 1.19 and 1.28 until the walk was gone through with
+- **A search by itself is 1.07 times as long with 20,000 vectors, and 1.04 times with 100,000.** It was 1.19 and 1.28 until the walk was gone through with
   a profiler ([rows.md](../../docs/design/rows.md#the-gap-that-was-left)). What's left is spread out: each step makes an array of
   the vectors to compare with and one of their scores, which Rust doesn't need.
-- **An exact search takes about as long,** 0.98 to 1.04 times. It's all `dot`, and waiting for memory.
-- **A search for a tag takes 1.01 to 1.07 times as long.** It was 1.3 to 1.5: it waits for the tags of each good match, which are a map for each
+- **An exact search takes about as long,** 0.98 to 1.01 times. It's all `dot`, and waiting for memory.
+- **A search for a tag takes 1.02 to 1.05 times as long.** It was 1.3 to 1.5: it waits for the tags of each good match, which are a map for each
   vector, and maps of a few keys now take two cache lines that come together ([rows.md](../../docs/design/rows.md#tags)).
-- **Building takes 1.06 to 1.12 times as long,** as it's mostly searches.
+- **Building takes 1.08 to 1.11 times as long,** as it's mostly searches.
 - **A request takes more work.** With 300 vectors, so that it's mostly HTTP and JSON, a search for 10 took 48 µs of a processor's time,
   and 38 in Rust, and 52 and 42 with numbers of 17 digits (the middle of 5 runs, in turns). It was 52, and 62, until headers' names were made lower case
   without looking each letter up in Unicode's table, and long numbers read without `strtod`
   ([number-text.md](../../docs/design/number-text.md#reading-one)). What's left is spread over reading HTTP, writing the answer, and memory.
-- **One thread answers 89% of what Rust's does with 20,000 vectors, and as many with 100,000:** the more vectors, the less of it that is.
-- **With 4 threads it answers more than Rust's:** 118% with 20,000 vectors and 108% with 100,000. While vectors are replaced it's 106% and 112%,
-  and it replaces 111% as many.
-- **A request by itself adds 64 µs to the search,** and 52 in Rust, with one thread and 20,000 vectors. The server sleeps between requests that
+- **One thread answers 88% of what Rust's does with 20,000 vectors, and 91% with 100,000:** the more vectors, the less of it that is.
+- **With 4 threads it answers more than Rust's:** 127% with 20,000 vectors and 120% with 100,000. While vectors are replaced it's 109% and 115%,
+  and it replaces 113% and 115% as many.
+- **A request by itself adds 53 µs to the search,** and 44 in Rust, with one thread and 20,000 vectors. The server sleeps between requests that
   come one at a time, and starts each with less of what it needs in the processor's caches, of which we use more.
 - **It holds less memory,** 25 to 30%. It was 6 to 16% before maps of a few keys were made smaller.
 - **Compiling** is mostly LLVM's work on the server and the libraries it uses
