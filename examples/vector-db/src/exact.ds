@@ -1,10 +1,11 @@
 // Finding the nearest vectors by comparing with every one.
 use best::{ Match, belongs, with_match }
+use rows::{ Rows }
 
 // The `k` of `vectors` most like `query`, the best first, of those whose place `is_wanted`.
-pub f search(vectors: [[f32]], query: [f32], k: i32, is_wanted: f(i32): boolean): [Match] =
-  for vector in vectors |[]| |best, place| {
-    let score = vector.dot(query)
+pub f search(vectors: Rows<f32>, query: [f32], k: i32, is_wanted: f(i32): boolean): [Match] =
+  for place in 0..vectors.length() |[]| |best| {
+    let score = vectors.dot(place, query)
     // (Asked last, as it takes the longest, and few vectors get that far.)
     if belongs(best, k, score) && is_wanted(place) {
       with_match(best, k, Match { place, score })

@@ -8890,6 +8890,10 @@ impl Lowerer<'_, '_> {
           return Ok(Err(wider));
         }
       }
+      // (`[[]]`, of which the body fills the `[]`.)
+      if started != built && elems(started) && self.fits_in(acc_kind, body_kind) {
+        return Ok(Err(body_kind));
+      }
     }
     if let (Some(_), Some(_)) = (
       self.generator.map_parts(acc_kind),

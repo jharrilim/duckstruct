@@ -236,6 +236,44 @@ impl TyCheck {
     }
   }
 
+  /// [`TyCheck::number_version`] for a call past the budget of bodies to inline. If what it
+  /// gives is `unknown`, that's what its body checked for the arguments' types does, whether or
+  /// not any is a number.
+  pub(super) fn version_past_budget(
+    &mut self,
+    scope: &Scope,
+    call: TypedDatabaseIdx,
+    def: TypedDatabaseIdx,
+    args: &[TypedDatabaseIdx],
+    unknown: bool,
+    module_map: Option<&ModuleMap<'_>>,
+  ) {
+    if !unknown {
+      self.number_version(scope, call, def, args, module_map);
+      return;
+    }
+    let tys: Vec<Ty> = args
+      .iter()
+      .map(|a| self.ty_db.expr(a).ty().deconst())
+      .collect();
+    if tys.iter().any(holds_exact_number) {
+      self.number_version(scope, call, def, args, module_map);
+    } else {
+      let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
+      self.number_version_of(scope, call, def, tys, &held, module_map);
+    }
+    self.gives_as_its_version(call);
+  }
+
+  /// Makes `call`'s type the one that its version's body gives, if it has one.
+  pub(super) fn gives_as_its_version(&mut self, call: TypedDatabaseIdx) {
+    let version = self.number_versions.get(&call);
+    let gives = version.map(|body| self.ty_db.expr(body).ty());
+    if let (Some(gives), TypedExpr::FunctionCall { ty, .. }) = (gives, self.ty_db.expr_mut(&call)) {
+      *ty = gives.deconst();
+    }
+  }
+
   /// [`TyCheck::number_version`] for arguments of types `tys`, which may hold what `held` says
   /// (see `held.rs`). `false` if the body can't be checked with them.
   fn number_version_of(
@@ -270,7 +308,7 @@ impl TyCheck {
     else {
       return true;
     };
-    if params.len() != tys.len() || self.inlined_bodies >= MAX_INLINED_BODIES {
+    if params.len() != tys.len() {
       return true;
     }
     if self.endless.contains_key(&def) {

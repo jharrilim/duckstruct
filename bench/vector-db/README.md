@@ -42,6 +42,9 @@ Measured on 2026-12-25, best of 5 rounds, 20,000 vectors of 128 numbers in 1,000
 4 cores of a cloud machine (Intel Xeon, 2.30 GHz) shared with others. Its times move by 10% or so between runs, and
 at bad moments by a third.
 
+**These are from before the example kept its vectors in a [`Rows`](../../docs/design/rows.md),** which made its searches about a third quicker.
+They're to be made again once the Rust does the same.
+
 The index by itself. Both found 9,999 of the 10,000 nearest:
 
 | | Duckstruct | Rust |

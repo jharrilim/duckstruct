@@ -130,6 +130,10 @@ What they share is the index, in a `Shared`. Any number of them can search it at
 the searches that are running, and those that come after it wait for the change. So nothing else holds
 the index by then, and its arrays are changed in place, however large they are.
 
+The vectors are in a `Rows`, which keeps many of one length together. A step of a search compares with all of
+a vector's links at once, so that `Rows` can ask the processor for them ahead of time. Most of a search is
+waiting for memory otherwise.
+
 A slow search holds up the other connections of its thread, and no others.
 
 A value never changes in Duckstruct, so saving is simple. The task that saves is given the index as it

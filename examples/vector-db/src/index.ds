@@ -5,12 +5,13 @@ use exact
 use graph
 use graph::{ Graph }
 use math::{ Math }
+use rows::{ Rows }
 use vectors::{ scaled }
 
 pub struct Index {
   dimensions: i32, // how many numbers each vector has
   ids: [string] = [],
-  vectors: [[f32]] = [], // each 1 long
+  vectors: Rows<f32>, // each 1 long
   tags: [Map<string, string>] = [],
   removed: [boolean] = [], // a removed vector keeps its place until `packed`
   removed_count: i32 = 0,
@@ -35,7 +36,7 @@ pub struct Found { id: string, score: f32, tags: Map<string, string> }
 // A vector as it's kept.
 pub struct Kept { id: string, vector: [f32], tags: Map<string, string> }
 
-pub f empty(dimensions: i32): Index = Index { dimensions }
+pub f empty(dimensions: i32): Index = Index { dimensions, vectors: Rows::new(dimensions) }
 
 pub f count(index: Index): i32 = index.places.length()
 
@@ -74,7 +75,8 @@ pub f packed(index: Index): Index = if index.removed_count * 4 <= index.ids.leng
   index
 } else {
   let kept = for place in 0..index.ids.length() where !index.removed[place] { place }
-  let vectors = for place in kept { index.vectors[place] }
+  let none: Rows<f32> = Rows::new(index.dimensions)
+  let vectors = for place in kept |none| |vectors| vectors.push(index.vectors.row(place))
   Index {
     dimensions: index.dimensions,
     ids: for place in kept { index.ids[place] },
@@ -89,7 +91,7 @@ pub f packed(index: Index): Index = if index.removed_count * 4 <= index.ids.leng
 
 pub f get(index: Index, id: string): Option<Kept> = match index.places.get(id) {
   Option::Some { value: place } => Option::Some {
-    value: Kept { id, vector: index.vectors[place], tags: index.tags[place] },
+    value: Kept { id, vector: index.vectors.row(place), tags: index.tags[place] },
   },
   Option::None => Option::None,
 }
