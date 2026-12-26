@@ -1,6 +1,6 @@
 # `Rows`: many vectors, kept together
 
-Status: steps 1 and 2 are built, `crates/std/ds/rows.ds` and `examples/vector-db`, with [what they measured](#as-built). The measurements up to there are of prototypes:
+Status: built, `crates/std/ds/rows.ds` and `examples/vector-db`, with [what they measured](#as-built). The measurements up to there are of prototypes:
 [the vector database](vector-db.md) itself, changed to call a few lines of C.
 
 The vector database keeps an array for each vector, `[[f32]]`. Each is wherever it was allocated, among what else its request made, and a
@@ -148,7 +148,7 @@ Each is a pull request, and leaves an example that runs.
 1. **Built. The two helpers and `Rows`,** on both backends, with its reference page and tests: each type of float, rows shorter than 16 and ones that
    leave some over, rows across a block's end, a snapshot held while more are pushed, and the errors.
 2. **Built. The example,** with the same file format and the same results.
-3. **Rust's version, and the tables** in `bench/vector-db/README.md`, all made again, with 20,000 vectors and with 100,000: what this changes
+3. **Built. Rust's version, and the tables** in `bench/vector-db/README.md`, all made again, with 20,000 vectors and with 100,000: what this changes
    shows most in the second. They're due already.
 
 ## What could go wrong
@@ -229,3 +229,10 @@ removed vectors (`packed`) holds a second copy of the others meanwhile, where it
   statement. What a call past those gives was unknown, so a loop around one was an error, as in a test that sends the server a request. They're
   still checked now for what their arguments are, once for all calls with the same types.
 - **A loop that starts from `[[]]` and fills the array inside** didn't compile natively.
+
+### Against Rust
+
+Rust's version keeps one `Vec<f32>` and asks 16 ahead. That took its searches of 20,000 from 75 µs to 57, and exact ones from 546 to 425. So both
+gained about as much, and the gap stayed: 65 µs and 55 in the [tables](../../bench/vector-db/README.md#results). It grows with how many vectors there
+are, from 1.06 times with 1,000 to 1.28 with 100,000. Filling an array of `false` with a loop rather than a `memset` is a part of it, and the rest
+is still to be found.

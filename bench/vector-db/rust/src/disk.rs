@@ -36,9 +36,7 @@ pub fn bytes(index: &Index) -> Vec<u8> {
     numbers(&mut out, links.iter().map(|own| own.len() as u32));
     numbers(&mut out, links.iter().flatten().copied());
   }
-  for vector in &index.vectors {
-    out.extend(vector.iter().flat_map(|x| x.to_le_bytes()));
-  }
+  out.extend(index.vectors.iter().flat_map(|x| x.to_le_bytes()));
   out
 }
 
@@ -106,13 +104,13 @@ pub fn load(path: &Path) -> io::Result<Index> {
     layers.push(layer.collect());
   }
   let mut row = vec![0; dimensions as usize * 4];
-  let mut vectors = Vec::with_capacity(count as usize);
+  let mut vectors = Vec::with_capacity(count as usize * dimensions as usize);
   for _ in 0..count {
     from.read_exact(&mut row)?;
     let numbers = row
       .chunks_exact(4)
       .map(|x| f32::from_le_bytes(x.try_into().unwrap()));
-    vectors.push(numbers.collect());
+    vectors.extend(numbers);
   }
   Ok(Index {
     dimensions: dimensions as usize,

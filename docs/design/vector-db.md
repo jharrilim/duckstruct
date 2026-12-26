@@ -277,22 +277,23 @@ at the start of step 5, and one thread:
 
 | | Before | Now, 4 threads | Rust, 4 threads |
 |---|--:|--:|--:|
-| Building the index | 3,773 ms | 2,711 ms | 2,354 ms |
-| A search | 136 µs | 80 µs | 73 µs |
-| A search for a tag | 1,472 µs | 1,030 µs | 816 µs |
-| `PUT` | 539 µs | 265 µs | 273 µs |
-| `POST /search` | 441 µs | 229 µs | 166 µs |
-| Searches a second, 8 connections | 2,846 | 23,790 | 26,046 |
-| The same, while vectors are replaced | | 13,575 | 13,478 |
-| The most memory held | 46 MB | 34 MB | 39 MB |
-| Compiling | 12.6 s | 6.3 s | 3.6 s |
+| Building the index | 3,773 ms | 2,921 ms | 2,017 ms |
+| A search | 136 µs | 65 µs | 55 µs |
+| A search for a tag | 1,472 µs | 1,026 µs | 918 µs |
+| `PUT` | 539 µs | 227 µs | 215 µs |
+| `POST /search` | 441 µs | 139 µs | 136 µs |
+| Searches a second, 8 connections | 2,846 | 29,165 | 28,888 |
+| The same, while vectors are replaced | | 17,973 | 15,399 |
+| The most memory held | 46 MB | 33 MB | 39 MB |
+| Compiling | 12.6 s | 4.9 s | 3.6 s |
 
 ("Before" was on a slower machine: Rust built the index in 3,116 ms on one like it. Building took 8% less than before when the two
 were timed in turns.)
 
 What it took: the JSON parser, asking the system about sockets only when there's nothing else to do and writing to them
 straight away ([net.md](net.md)), counting references only on the side of an `if` that needs it
-([memory-management.md](memory-management.md)), and answering on several threads ([sharing.md](sharing.md), [http-threads.md](http-threads.md)).
+([memory-management.md](memory-management.md)), answering on several threads ([sharing.md](sharing.md), [http-threads.md](http-threads.md)),
+and keeping the vectors together ([rows.md](rows.md)), which the Rust version does since too.
 
 ## Gaps
 

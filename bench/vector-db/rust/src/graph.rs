@@ -3,6 +3,7 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
+use crate::rows::Rows;
 use crate::sample::bits;
 use crate::vectors::dot;
 
@@ -63,9 +64,9 @@ enum Walk {
 
 impl Graph {
   /// Adds the last of `vectors`, having the others.
-  pub fn add(&mut self, vectors: &[Vec<f32>]) {
+  pub fn add(&mut self, vectors: Rows<'_>) {
     let place = vectors.len() - 1;
-    let vector = &vectors[place];
+    let vector = vectors.row(place as u32);
     let top = top_layer(place);
     let had = self.layers.len();
     let near: Vec<Vec<Match>> = (0..(top + 1).min(had))
@@ -77,10 +78,10 @@ impl Graph {
     for links in &mut self.layers {
       links.push(Vec::new());
     }
-    if let Some(first) = near.first().map(|found| found[0].place as usize) {
-      if vectors[first] == *vector {
-        self.same.push(self.same[first]);
-        self.same[first] = place as i32;
+    if let Some(first) = near.first().map(|found| found[0].place) {
+      if vectors.row(first) == vector {
+        self.same.push(self.same[first as usize]);
+        self.same[first as usize] = place as i32;
         return;
       }
     }
@@ -107,10 +108,10 @@ impl Graph {
     self.same.push(NONE);
   }
 
-  pub fn of(vectors: &[Vec<f32>]) -> Graph {
+  pub fn of(vectors: Rows<'_>) -> Graph {
     let mut graph = Graph::default();
     for count in 1..=vectors.len() {
-      graph.add(&vectors[..count]);
+      graph.add(vectors.first(count));
     }
     graph
   }
@@ -119,7 +120,7 @@ impl Graph {
   /// met `most` vectors and isn't done.
   pub fn search(
     &self,
-    vectors: &[Vec<f32>],
+    vectors: Rows<'_>,
     query: &[f32],
     width: usize,
     most: usize,
@@ -145,8 +146,8 @@ impl Graph {
   }
 
   /// The nearest to `query` found on the layers above `layer`, going down from the highest.
-  fn descend(&self, vectors: &[Vec<f32>], query: &[f32], layer: usize) -> Vec<Match> {
-    let score = dot(&vectors[self.entry as usize], query);
+  fn descend(&self, vectors: Rows<'_>, query: &[f32], layer: usize) -> Vec<Match> {
+    let score = dot(vectors.row(self.entry), query);
     let mut start = vec![Match {
       score,
       place: self.entry,
@@ -160,7 +161,7 @@ impl Graph {
 
 fn nearest(
   links: &[Vec<u32>],
-  vectors: &[Vec<f32>],
+  vectors: Rows<'_>,
   query: &[f32],
   start: &[Match],
   width: usize,
@@ -187,7 +188,7 @@ fn best_first(best: BinaryHeap<Reverse<Match>>) -> Vec<Match> {
 fn walk(
   links: &[Vec<u32>],
   same: &[i32],
-  vectors: &[Vec<f32>],
+  vectors: Rows<'_>,
   query: &[f32],
   start: &[Match],
   width: usize,
@@ -198,30 +199,26 @@ fn walk(
   let mut met = 0;
   let mut next: BinaryHeap<Match> = BinaryHeap::new();
   let mut best: BinaryHeap<Reverse<Match>> = BinaryHeap::new();
-  let mut meet = |place: u32, next: &mut BinaryHeap<Match>, best: &mut BinaryHeap<_>| {
-    if std::mem::replace(&mut seen[place as usize], true) {
-      return 0;
-    }
-    let found = Match {
-      score: dot(&vectors[place as usize], query),
-      place,
-    };
+  // Of those a vector has links to, the ones not met yet: compared with together.
+  let mut unseen: Vec<u32> = Vec::new();
+  let meet = |found: Match, next: &mut BinaryHeap<Match>, best: &mut BinaryHeap<_>| {
     let is_full = best.len() == width;
     if is_full && best.peek().is_some_and(|Reverse(worst)| found < *worst) {
-      return 1;
+      return;
     }
     next.push(found);
-    if is_wanted(place as usize) {
+    if is_wanted(found.place as usize) {
       if is_full {
         *best.peek_mut().unwrap() = Reverse(found);
       } else {
         best.push(Reverse(found));
       }
     }
-    1
   };
-  for found in start {
-    met += meet(found.place, &mut next, &mut best);
+  for &found in start {
+    seen[found.place as usize] = true;
+    met += 1;
+    meet(found, &mut next, &mut best);
   }
   while let Some(&from) = next.peek() {
     if best.len() >= width && best.peek().is_some_and(|Reverse(w)| from.score <= w.score) {
@@ -231,14 +228,19 @@ fn walk(
       return Walk::TooMany;
     }
     next.pop();
-    for &place in &links[from.place as usize] {
-      met += meet(place, &mut next, &mut best);
-    }
-    if let Some(&other) = same
+    let other = same
       .get(from.place as usize)
       .filter(|&&other| other != NONE)
-    {
-      met += meet(other as u32, &mut next, &mut best);
+      .map(|&other| other as u32);
+    unseen.clear();
+    for &place in links[from.place as usize].iter().chain(&other) {
+      if !std::mem::replace(&mut seen[place as usize], true) {
+        unseen.push(place);
+      }
+    }
+    met += unseen.len();
+    for (place, score) in vectors.dots(&unseen, query) {
+      meet(Match { score, place }, &mut next, &mut best);
     }
   }
   Walk::Done(best)
@@ -246,16 +248,16 @@ fn walk(
 
 /// Up to `most` of `near`, which has the nearest first, to link to: not one that's nearer to
 /// another that's chosen than to what's linked.
-fn spread_out(vectors: &[Vec<f32>], near: &[Match], most: usize) -> Vec<u32> {
+fn spread_out(vectors: Rows<'_>, near: &[Match], most: usize) -> Vec<u32> {
   let mut chosen: Vec<u32> = Vec::with_capacity(most + 1);
   for found in near {
     if chosen.len() == most {
       break;
     }
-    let vector = &vectors[found.place as usize];
+    let vector = vectors.row(found.place);
     if chosen
       .iter()
-      .all(|&place| dot(&vectors[place as usize], vector) <= found.score)
+      .all(|&place| dot(vectors.row(place), vector) <= found.score)
     {
       chosen.push(found.place);
     }
@@ -265,16 +267,12 @@ fn spread_out(vectors: &[Vec<f32>], near: &[Match], most: usize) -> Vec<u32> {
 
 /// Links `from`, which has `links`, back to `place`. If it then has more than `most`, it keeps
 /// some of them.
-fn link_back(links: &mut Vec<u32>, vectors: &[Vec<f32>], from: u32, place: u32, most: usize) {
+fn link_back(links: &mut Vec<u32>, vectors: Rows<'_>, from: u32, place: u32, most: usize) {
   links.push(place);
   if links.len() > most {
-    let vector = &vectors[from as usize];
-    let mut all: Vec<Match> = links
-      .iter()
-      .map(|&place| Match {
-        score: dot(&vectors[place as usize], vector),
-        place,
-      })
+    let mut all: Vec<Match> = vectors
+      .dots(links, vectors.row(from))
+      .map(|(place, score)| Match { score, place })
       .collect();
     all.sort_unstable_by(|a, b| b.cmp(a));
     *links = spread_out(vectors, &all, most);
