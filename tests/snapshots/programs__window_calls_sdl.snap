@@ -49,7 +49,7 @@ scale 0
 pixels all 8 1,2,3,255
 colour 0,0,0,255
 clear
-draw all at 0,0 800x400
+draw part at 0,0 800x400
 present 7
 scale 1
 pixels all 8 1,2,3,255
@@ -64,11 +64,11 @@ scale 0
 pixels all 4 1,2,3,255
 colour 0,0,0,255
 clear
-draw all at 299,0 201x401
+draw part at 299,0 201x401
 present 7
 colour 0,0,0,255
 clear
-draw all at 299,0 201x401
+draw part at 299,0 201x401
 present 7
 destroy texture 7
 destroy renderer 7

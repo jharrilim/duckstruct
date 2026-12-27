@@ -78,7 +78,9 @@ or goes to `os::on_signal`, as in any other.
 
 `show` draws an image as large as fits with its shape kept. So a game can draw a small picture in
 a large window, and a toolkit one of the window's size. It's enlarged as squares unless asked
-otherwise, as small pictures are mostly pixel art. What was shown last is drawn again when the
+otherwise, as small pictures are mostly pixel art. At some sizes a row of the window falls right
+between two of the image's, and rounding gave one part of it to each; it's read from 1/64 of a
+pixel further on, so that the whole row goes one way. What was shown last is drawn again when the
 system says it needs to be.
 
 ### 6. Keys are what they type without Shift

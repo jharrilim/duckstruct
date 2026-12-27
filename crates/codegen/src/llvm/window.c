@@ -230,6 +230,7 @@ typedef struct {
   SDL_Renderer *renderer;
   SDL_Texture *texture; /* what was shown last */
   int texture_w, texture_h;
+  int smooth;
   uint32_t id;
   double w, h;
   event *queue; /* a ring */
@@ -507,7 +508,12 @@ static int draw(slot *s) {
   SDL_FRect to = {(float)((w - to_w) / 2), (float)((h - to_h) / 2), (float)to_w, (float)to_h};
   sdl.SetRenderDrawColor(s->renderer, 0, 0, 0, 255);
   sdl.RenderClear(s->renderer);
-  sdl.RenderTexture(s->renderer, s->texture, NULL, &to);
+  /* Enlarged as squares, a pixel of the window can be right between two of the image's: at 500
+   * rows for 240, say. Which it gets is then a matter of rounding, and isn't the same all along
+   * the row. A sliver less of the image, from its top left, puts none of them in between. */
+  const float sliver = 1 / 64.0f;
+  SDL_FRect from = {sliver, sliver, (float)s->texture_w - sliver, (float)s->texture_h - sliver};
+  sdl.RenderTexture(s->renderer, s->texture, s->smooth ? NULL : &from, &to);
   return sdl.RenderPresent(s->renderer);
 }
 
@@ -703,6 +709,7 @@ double ds_window_show(double handle, double w, double h, const char *rgba, doubl
     s->texture_w = (int)w;
     s->texture_h = (int)h;
   }
+  s->smooth = smooth != 0;
   sdl.SetTextureScaleMode(s->texture, smooth != 0 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
   if (!sdl.UpdateTexture(s->texture, NULL, rgba, (int)w * 4)) return 0;
   return draw(s);
