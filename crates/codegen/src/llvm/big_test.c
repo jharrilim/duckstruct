@@ -70,6 +70,10 @@ int main(void) {
     int by = (int)(any() % 300), base = (int)(any() % 35) + 2;
     CHECK(same(ds_big_shift(a, by), ds_big_mul(a, ds_big_pow(ds_big_of(2), by))), "shifted up");
     CHECK(same(ds_big_shift(ds_big_shift(a, by), -by), a), "shifted up and down");
+    /* As close as half a unit, and even at that. */
+    const char *near = ds_big_near(a, by + 1), *off = size_of(ds_big_sub(ds_big_shift(near, by + 1), a));
+    double much = ds_big_compare(off, ds_big_shift(one, by));
+    CHECK(much < 0 || (much == 0 && ds_big_sign(ds_big_rem(near, ds_big_of(2))) == 0), "the nearest");
     const char *down = ds_big_shift(a, -by), *rest = ds_big_sub(a, ds_big_shift(down, by));
     CHECK(ds_big_sign(rest) >= 0 && ds_big_bits(rest) <= by, "shifted down");
     const char *text = ds_big_text(a, base);

@@ -94,6 +94,15 @@ Duckstruct.Lib.Big =
           return a === 0n ? a : by >= 0 ? a << BigInt(by) : a >> BigInt(-by);
         });
       },
+      near: function (a, by) {
+        var size = magnitude(a);
+        var down = BigInt(by);
+        var kept = size >> down;
+        var left = size - (kept << down);
+        var half = 1n << (down - 1n);
+        if (left > half || (left === half && kept & 1n)) kept += 1n;
+        return a < 0n ? -kept : kept;
+      },
       pow: function (a, exponent) {
         var size = magnitude(a);
         if (size > 1n) {

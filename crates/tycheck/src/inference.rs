@@ -276,6 +276,9 @@ pub struct TyCheck {
   /// Functions defined further down being checked ahead of a call to them (see
   /// `call_ahead`), so two that call each other don't check each other forever.
   checking_ahead: Vec<DatabaseIdx>,
+  /// Whether one checked ahead uses an operator whose impl is further down still, so that what
+  /// it was found to give is only good until that's reached.
+  missed_operator: std::cell::Cell<bool>,
   /// What a call gives to each function that calls itself and doesn't declare its result,
   /// worked out where it's defined (see `infer_function`): a call that isn't followed (one
   /// with an unknown argument, inside a call to it) gives that, rather than a type that
@@ -612,6 +615,7 @@ impl TyCheck {
       repeats: repeats::Repeats::default(),
       local_shadows: 0,
       checking_ahead: Vec::new(),
+      missed_operator: std::cell::Cell::new(false),
       refers: FxHashMap::default(),
       ahead_defs: FxHashMap::default(),
       ahead_calls: FxHashMap::default(),
@@ -1324,6 +1328,9 @@ impl TyCheck {
           self.repeats.forget_types(&types);
           let methods = self.validate_trait_impl(scope, trait_name, for_type, methods, module_map);
           self.repeats.forget_types(&types);
+          if self.checking_ahead.is_empty() && self.missed_operator.take() {
+            self.forget_ahead_since(0);
+          }
           let value = self.ty_db.alloc(TypedExpr::Unresolved);
           TypedStmt::ImplDef {
             trait_name: trait_name.clone(),

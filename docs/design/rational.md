@@ -2,7 +2,7 @@
 
 Status: built, on both backends. Users' docs: the reference page (`site/.../reference/rational.md`).
 
-The last of the numbers that [jharrilim/duckstruct#64](https://github.com/jharrilim/duckstruct/issues/64) asks for, but for `BigFloat`. It's written in Duckstruct over [`big`](big.md), with no leaves of its own.
+Part of [jharrilim/duckstruct#64](https://github.com/jharrilim/duckstruct/issues/64). It's written in Duckstruct over [`big`](big.md), with no leaves of its own.
 
 ## Goal
 

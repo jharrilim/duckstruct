@@ -384,6 +384,7 @@ print(mile / foot)                      // 5280
 
 ## See also
 
+- [`bigfloat`](../bigfloat/): floats with as many digits as you ask for.
 - [`decimal`](../decimal/): exact numbers in base 10, which money is better as.
 - [`big`](../big/): whole numbers of any size.
 - [`math`](../math/): functions of floats.

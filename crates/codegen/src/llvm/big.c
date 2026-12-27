@@ -463,6 +463,27 @@ void *ds_big_shift(const char *x, double by) {
   return made;
 }
 
+/* `x` divided by 2 to the power `by`, which is above 0, to the nearest: from halfway, to the even one. */
+void *ds_big_near(const char *x, double by) {
+  big a = read_big(x);
+  if (by > (double)bits(a)) return ds_big_block("", 0);
+  int64_t down = (int64_t)by, limbs = down / 64, half = down - 1, n = a.n - limbs;
+  limb small[SMALL], *r = room(small, n + 2);
+  if (n > 0) shift_down(r, a.at + limbs, n, (int)(down % 64));
+  r[n > 0 ? n : 0] = 0;
+  if (n < 0) n = 0;
+  if (a.at[half / 64] >> (half % 64) & 1) {
+    int more = trimmed(a.at, half / 64) > 0 || (half % 64 && a.at[half / 64] << (64 - half % 64));
+    if (more || (n && r[0] & 1)) {
+      if (n) r[n] = add_1(r, r, n, 1);
+      else r[0] = 1;
+    }
+  }
+  void *made = give(r, n + 1, a.negative);
+  done(small, r);
+  return made;
+}
+
 /* `x` to the power `exponent`, which is a whole number from 0 on. */
 void *ds_big_pow(const char *x, double exponent) {
   big a = read_big(x);

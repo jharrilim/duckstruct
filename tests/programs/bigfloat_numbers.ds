@@ -1,0 +1,40 @@
+// Binary floats of any precision, from what's only known when it runs.
+use bigfloat::{ BigFloat }
+use big::{ BigInt }
+use decimal::{ Rounding }
+use rational::{ Rational }
+struct Input { a: string, b: string, n: i32, u: u64, x: f64, p: i32 }
+let t = Input::decode("{\"a\": \"0.1\", \"b\": \"-2.75\", \"n\": 3, \"u\": 7, \"x\": 0.1, \"p\": 100}")?
+let a = BigFloat::parse(t.a)?
+let b = BigFloat::parse(t.b)?
+print([a, b, a + b, a - b, a * b, a / b, -b])
+print([a + t.n, a - t.n, a * t.u, a / t.n, a + a + a - BigFloat::parse("0.3")?])
+print((a > b, a < 1, b >= -3, a == BigFloat::of(1) / 10, a.compare(BigFloat::parse("0.1", 20)?), a == a.with_precision(300)))
+print([[b: 1], [BigFloat::of(2): 2, BigFloat::of(4) / 2: 3]])
+// The more precise of the two decides, and a number is as precise as the other side.
+print(((a.with_precision(t.p) + b).precision(), (a.with_precision(t.p) * 3).precision(), a.with_precision(t.p) / 3))
+print([BigFloat::of(t.n, 10), BigFloat::of(BigInt::of(2).pow(100) + 1, 90), BigFloat::of(1000001, 5), BigFloat::of(0)])
+print([BigFloat::from_f64(t.x), BigFloat::from_f64(t.x, 24), BigFloat::from_f64(5e-324), BigFloat::from_f64(t.x / 0.0)])
+print([BigFloat::from_rational(Rational::of(t.n, 7), t.p), BigFloat::from_rational(Rational::of(0))])
+
+let x = BigFloat::of(t.n, t.p)
+print([x.sqrt(), x.exp(), x.ln(), x.pow(-5), x.pow(BigFloat::of(1, t.p) / 2), BigFloat::pi(t.p)])
+print([x.sin(), x.cos(), x.tan(), x.atan(), (x / 10).asin(), (x / 10).acos(), (-x).atan()])
+print([BigFloat::of(1).ln(), BigFloat::of(0).exp(), BigFloat::of(0).sin(), BigFloat::of(0).cos(), BigFloat::of(0).sqrt(), BigFloat::of(0).pow(0), x.pow(0)])
+print([BigFloat::of(1, 60).asin(), BigFloat::of(-1, 60).asin(), BigFloat::of(1, 60).acos(), BigFloat::of(-1, 60).acos()])
+print([BigFloat::parse("1e-200", 60)?.sin(), BigFloat::parse("1e200", 60)?.sin(), BigFloat::parse("1e200", 60)?.atan()])
+let long = BigFloat::pi(2000)
+print((long.to_string().length(), long.to_string().slice(590), long.sin() < BigFloat::parse("1e-600")?, (long / 6).sin().with_precision(1900)))
+print(BigFloat::of(2, 1300).ln().exp().with_precision(1280))
+
+print([b.round(), b.round(Rounding::Up), (b * 2).round(), BigFloat::of(10).pow(20).round()])
+print([a.to_decimal(3), b.to_decimal(1), b.to_decimal(1, Rounding::Ceiling), a.pow(100).to_decimal(5), a.pow(100).to_decimal(5, Rounding::Up)])
+print((b.to_rational(), BigFloat::of(6).to_rational(), BigFloat::parse("1e-300000000")?.round(), BigFloat::parse("1e-300000000")?.round(Rounding::Ceiling)))
+print((a.to_f64(), x.pow(700).to_f64(), x.pow(-690).to_f64(), x.pow(-900).to_f64(), long.to_f64()))
+print((b.abs(), b.sign(), (a - a).sign(), a.precision()))
+f read(text: string): string = match BigFloat::parse(text, 60) { Result::Ok { value } => "${value}", Result::Err { error } => error.message() }
+for text in ["1.50", "-1e-7", "0.000001", "123456789012345678901", "1e20", "1e21", "-2.5E+300000000", "1e300000001", "", "1.x", "nan"] { print("${text}: ${read(text)}") }
+
+// The logistic map loses a digit or so every other step: a float has none left after 100 of them, where 256 bits do.
+f steps(from: BigFloat): BigFloat = for _ in 0..100 |from| |x| { x * 4 * (-x + 1) }
+print((steps(a.with_precision(53)).to_f64(), steps(a).to_f64(), steps(a.with_precision(1000)).to_f64()))

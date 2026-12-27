@@ -380,6 +380,7 @@ A number's digits are a [`BigInt`](../big/), so it has [as many as one can](../b
 
 ## See also
 
+- [`bigfloat`](../bigfloat/): floats with as many digits as you ask for.
 - [`rational`](../rational/): exact fractions.
 - [`big`](../big/): whole numbers of any size.
 - [`number.to_fixed`](../strings/#numberto_fixed): writes a float with a number of places.

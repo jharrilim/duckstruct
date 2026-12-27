@@ -392,6 +392,7 @@ register_stdlib! {
     base32 => base32::DESCRIPTOR;
     base64 => base64::DESCRIPTOR;
     big => big::DESCRIPTOR;
+    bigfloat => bigfloat::DESCRIPTOR;
     complex => complex::DESCRIPTOR;
     compress => compress::DESCRIPTOR;
     crypto => crypto::DESCRIPTOR;

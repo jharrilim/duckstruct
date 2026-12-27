@@ -366,7 +366,8 @@ See the Reference section for what each builtin module has:
 [`complex`](../reference/complex/) for complex numbers,
 [`big`](../reference/big/) for whole numbers of any size,
 [`decimal`](../reference/decimal/) for exact numbers in base 10, such as money,
-[`rational`](../reference/rational/) for exact fractions, and
+[`rational`](../reference/rational/) for exact fractions,
+[`bigfloat`](../reference/bigfloat/) for floats with as many digits as you ask for, and
 [`math`](../reference/math/) for mathematical constants, and the `Math` trait's
 number methods (`floor`, `round`, `clamp` and others).
 
