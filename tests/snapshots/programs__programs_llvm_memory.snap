@@ -101,7 +101,7 @@ folds_from_the_first_element: live=0 allocations=77 bytes=4412
 folds_pushing_arrays: live=0 allocations=12 bytes=481
 folds_skipping_the_last_element: live=0 allocations=2 bytes=96
 folds_widening_type_arguments: live=0 allocations=14 bytes=482
-font: live=0 allocations=247458 bytes=12899830
+font: live=0 allocations=247500 bytes=12901606
 for_patterns: live=0 allocations=19 bytes=792
 for_shadowed_names: live=0 allocations=10 bytes=240768
 forward_calls: live=0 allocations=0 bytes=0
@@ -394,7 +394,8 @@ type_functions: live=0 allocations=125 bytes=5514
 type_parameters_in_unions: live=0 allocations=51 bytes=2372
 type_params_in_bodies: live=0 allocations=231 bytes=8304
 typed_traits: live=0 allocations=0 bytes=0
-ui: live=0 allocations=730642 bytes=358650093
+ui: live=0 allocations=481348 bytes=254321344
+ui_text_area: live=0 allocations=652411 bytes=374304233
 union_types: live=0 allocations=1 bytes=72
 unions_have_methods: live=0 allocations=34 bytes=1824
 url: live=0 allocations=970 bytes=37153

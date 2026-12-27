@@ -1,5 +1,5 @@
 use font::{ Font }
-use gfx::{ Color, Path, Surface }
+use gfx::{ Color, Image, Path, Surface, Transform }
 use math::{ Math }
 use window::{ Button, Event, Key, Modifiers, Window }
 
@@ -78,8 +78,25 @@ enum Kind { Page, Row, Scroll }
 struct Place { kind: Kind, id: string, left: f64, x: f64, y: f64, right: f64, tall: f64, view: Box, offset: f64 }
 
 // Where the caret is in the text input `id`, and the other end of what's selected, in
-// characters. `shift` is how much of the text is out of sight to the left.
-struct Edit { id: string, caret: i32, anchor: i32, shift: f64 }
+// characters. `shift` is how much of the text is out of sight to the left. `goal` is how far across the caret
+// tries to be as it goes up and down past shorter lines: below 0, where it is.
+struct Edit { id: string, caret: i32, anchor: i32, shift: f64, goal: f64 }
+
+// What was done to a text last: more of the same is undone with it.
+enum Did { Nothing, Typed, Erased, Other }
+struct Step { text: string, caret: i32, anchor: i32 }
+
+// What a text widget keeps besides the program's text: how that was before, for undoing, and with several
+// lines, how it's cut into them. When the program gives another text than `text`, what was done is forgotten.
+struct Kept { text: string, caret: i32, anchor: i32, undo: [Step], redo: [Step], did: Did, laid: Option<Laid> }
+
+// A text cut into lines that fit in `width`. A paragraph has its own, so only one that's changed is cut
+// again. A `soft` line goes on in the next.
+struct Line { from: i32, text: string, soft: boolean }
+struct Paragraph { text: string, length: i32, lines: [Line] }
+// A line of the whole text, from `from` up to `to`.
+struct Row { from: i32, to: i32, text: string, soft: boolean }
+struct Laid { text: string, width: f64, paragraphs: [Paragraph], rows: [Row] }
 
 struct Pointer { x: f64, y: f64, inside: boolean }
 
@@ -93,12 +110,14 @@ pub opaque struct Ui {
   grab: f64,
   edit: Edit,
   offsets: Map<string, f64>,
+  kept: Map<string, Kept>,
   pointer: Pointer,
   revealed: string,
   typing: boolean,
   drawn: [Shape],
   drawn_pixels: (i32, i32),
   drawn_scale: f64,
+  picture: Option<Image>,
   // This frame's.
   started: boolean,
   events: [Event],
@@ -113,6 +132,7 @@ pub opaque struct Ui {
   next_focus: string,
   next_held: string,
   next_typing: boolean,
+  next_kept: Map<string, Kept>,
   scrolled: boolean,
   reveal: Option<Box>,
   // What's on the clipboard, in a frame that pastes; or what this frame puts there, with `copied`.
@@ -260,7 +280,7 @@ f __slid(now: Sliding, scale: Scale, key: Key): Sliding = {
 
 // ---- Typing ----
 
-struct Typing { text: string, caret: i32, anchor: i32, focused: boolean, held: boolean, entered: boolean, clipboard: string, copied: boolean }
+struct Typing { text: string, caret: i32, anchor: i32, focused: boolean, held: boolean, entered: boolean, clipboard: string, copied: boolean, undo: [Step], redo: [Step], did: Did }
 
 enum Clip { Copy, Cut, Paste, Other }
 
@@ -276,24 +296,74 @@ f __clip(key: Key, held: Modifiers): Clip = {
   }
 }
 
-f __at(now: Typing, caret: i32, keep: boolean): Typing = Typing { ...now, caret, anchor: if keep { now.anchor } else { caret } }
+f __at(now: Typing, caret: i32, keep: boolean): Typing = Typing { ...now, did: Did::Nothing, caret, anchor: if keep { now.anchor } else { caret } }
 
 // What's selected, or from `from` up to `to` when nothing is, becomes `text`.
-f __replaced(now: Typing, from: i32, to: i32, text: string): Typing = {
+f __replaced(now: Typing, from: i32, to: i32, text: string, did: Did): Typing = {
   let (from, to) = if now.caret == now.anchor { (from, to) } else if now.caret < now.anchor { (now.caret, now.anchor) } else { (now.anchor, now.caret) }
   let caret = from + text.length()
-  Typing { ...now, text: now.text.slice(0, from) + text + now.text.slice(to, now.text.length()), caret, anchor: caret }
+  // Words are undone one at a time, and so is what's erased in one go.
+  let starts_word = from > 0 && text != "" && !__is_blank(text.slice(0, 1)) && __is_blank(now.text.slice(from - 1, from))
+  let more = now.caret == now.anchor && did == now.did && (did == Did::Erased || did == Did::Typed && !starts_word)
+  if from == to && text == "" { now }
+  else { Typing { ...now, undo: if more { now.undo } else { __remembered(now.undo, now) }, redo: [], did, text: now.text.slice(0, from) + text + now.text.slice(to, now.text.length()), caret, anchor: caret } }
+}
+
+// With how `now` is, for going back to. The oldest go when there are many, or the text is long.
+f __remembered(steps: [Step], now: Typing): [Step] = {
+  let most = (10000000 / now.text.length().max(1)).max(10).min(200)
+  let steps = if steps.length() >= most { steps.slice(steps.length() - most + 1, steps.length()) } else { steps }
+  steps.push(Step { text: now.text, caret: now.caret, anchor: now.anchor })
+}
+
+f __went_to(now: Typing, step: Step): Typing = Typing { ...now, text: step.text, caret: step.caret, anchor: step.anchor, did: Did::Nothing }
+
+f __undone(now: Typing): Typing = {
+  let n = now.undo.length()
+  if n == 0 { now }
+  else { Typing { ...__went_to(now, now.undo[n - 1]), undo: now.undo.slice(0, n - 1), redo: __remembered(now.redo, now) } }
+}
+f __redone(now: Typing): Typing = {
+  let n = now.redo.length()
+  if n == 0 { now }
+  else { Typing { ...__went_to(now, now.redo[n - 1]), redo: now.redo.slice(0, n - 1), undo: __remembered(now.undo, now) } }
+}
+
+f __is_blank(char: string): boolean = char == " " || char == "\n" || char == "\t"
+
+// Where a word is looked for, on either side of a place in the text: a run without a space that's longer than
+// this is gone through in parts.
+f __far(): i32 = 1000
+
+// How many characters there are up to `at`, and from it, that are blank, or that aren't.
+f __run_before(text: string, at: i32, blank: boolean): i32 = {
+  let chars = text.slice((at - __far()).max(0), at).chars()
+  let end = chars.length()
+  end - (while i > 0 && __is_blank(chars[i - 1]) == blank |end| |i| i - 1)
+}
+f __run_after(text: string, at: i32, blank: boolean): i32 = {
+  let chars = text.slice(at, at + __far()).chars()
+  while i < chars.length() && __is_blank(chars[i]) == blank |0| |i| i + 1
 }
 
 // The start of the word before `at`, and the end of the one after: past any spaces, and then to the next.
-f __word_before(chars: [string], at: i32): i32 = {
-  let word = while i > 0 && chars[i - 1] == " " |at| |i| i - 1
-  while i > 0 && chars[i - 1] != " " |word| |i| i - 1
+f __word_before(text: string, at: i32): i32 = {
+  let word = at - __run_before(text, at, true)
+  word - __run_before(text, word, false)
 }
-f __word_after(chars: [string], at: i32): i32 = {
-  let word = while i < chars.length() && chars[i] == " " |at| |i| i + 1
-  while i < chars.length() && chars[i] != " " |word| |i| i + 1
+f __word_after(text: string, at: i32): i32 = {
+  let word = at + __run_after(text, at, true)
+  word + __run_after(text, word, false)
 }
+
+// The word that `at` is in or beside, selected.
+f __on_word(now: Typing, at: i32): Typing =
+  Typing { ...__at(now, at + __run_after(now.text, at, false), false), anchor: at - __run_before(now.text, at, false) }
+
+// Whether the key undoes, or does again what was undone.
+f __undoes(key: Key, held: Modifiers): boolean = key == Key::Char { c: "z" } && (held.ctrl || held.meta) && !held.alt && !held.shift
+f __redoes(key: Key, held: Modifiers): boolean =
+  key == Key::Char { c: "z" } && (held.ctrl || held.meta) && !held.alt && held.shift || key == Key::Char { c: "y" } && held.ctrl && !held.alt
 
 // What's selected, on the clipboard. With nothing selected, it stays as it is.
 f __copied(now: Typing): Typing =
@@ -302,17 +372,17 @@ f __copied(now: Typing): Typing =
 
 f __key_typed(now: Typing, key: Key, held: Modifiers): Typing = match __clip(key, held) {
   Clip::Copy => __copied(now),
-  Clip::Cut => __replaced(__copied(now), now.caret, now.caret, ""),
-  Clip::Paste => __replaced(now, now.caret, now.caret, __pasted(now.clipboard)),
-  Clip::Other => __key_moved(now, key, held),
+  Clip::Cut => __replaced(__copied(now), now.caret, now.caret, "", Did::Other),
+  Clip::Paste => __replaced(now, now.caret, now.caret, __pasted(now.clipboard), Did::Other),
+  Clip::Other => if __undoes(key, held) { __undone(now) } else if __redoes(key, held) { __redone(now) } else { __key_moved(now, key, held) },
 }
 
 f __key_moved(now: Typing, key: Key, held: Modifiers): Typing = {
   let end = now.text.length()
   // Ctrl goes by words, and Alt does on a Mac, where Cmd goes to the ends.
   let words = held.ctrl || held.alt
-  let left = if held.meta { 0 } else if words { __word_before(now.text.chars(), now.caret) } else { (now.caret - 1).max(0) }
-  let right = if held.meta { end } else if words { __word_after(now.text.chars(), now.caret) } else { (now.caret + 1).min(end) }
+  let left = if held.meta { 0 } else if words { __word_before(now.text, now.caret) } else { (now.caret - 1).max(0) }
+  let right = if held.meta { end } else if words { __word_after(now.text, now.caret) } else { (now.caret + 1).min(end) }
   let selected = now.caret != now.anchor && !held.shift && !words && !held.meta
   match key {
     Key::Left => __at(now, if selected { now.caret.min(now.anchor) } else { left }, held.shift),
@@ -321,10 +391,10 @@ f __key_moved(now: Typing, key: Key, held: Modifiers): Typing = {
     Key::Up => __at(now, 0, held.shift),
     Key::End => __at(now, end, held.shift),
     Key::Down => __at(now, end, held.shift),
-    Key::Backspace => __replaced(now, left, now.caret, ""),
-    Key::Delete => __replaced(now, now.caret, right, ""),
+    Key::Backspace => __replaced(now, left, now.caret, "", Did::Erased),
+    Key::Delete => __replaced(now, now.caret, right, "", Did::Erased),
     Key::Enter => Typing { ...now, entered: true },
-    Key::Char { c } => if c == "a" && (held.ctrl || held.meta) { Typing { ...now, caret: end, anchor: 0 } } else { now },
+    Key::Char { c } => if c == "a" && (held.ctrl || held.meta) { Typing { ...__at(now, end, false), anchor: 0 } } else { now },
     _ => now,
   }
 }
@@ -349,18 +419,158 @@ f __pasted(text: string): string = {
   __one_line(text.slice(0, end))
 }
 
+// ---- Several lines ----
+
+// How a text is drawn: a tab as four spaces.
+f __shown(text: string): string = text.replace("\t", "    ")
+
+// Where each character of `text` starts, and the last ends.
+f __places(ui: Ui, text: string): [f64] = {
+  let places = ui.font.positions(__shown(text), ui.theme.size)
+  if !text.contains("\t") { places } else {
+    let (all, end) = for char in text.chars() |([], 0)| |(all, at)| (all.push(places[at]), at + (if char == "\t" { 4 } else { 1 }))
+    all.push(places[end])
+  }
+}
+
+// `text`, without a line break in it, cut into lines. One is broken after a space, which stays at its end, past the
+// edge if it has to; or in a word that's too long for a line.
+f __cut(ui: Ui, text: string, width: f64): Paragraph = {
+  let chars = text.chars()
+  let places = __places(ui, text)
+  let n = chars.length()
+  let line = f(from: i32, to: i32): Line = Line { from, text: chars.slice(from, to).join(""), soft: to < n }
+  let (from, _, lines) = for i in 0..n |(0, 0, [])| |(from, word, lines)| {
+    if __is_blank(chars[i]) { (from, i + 1, lines) }
+    else if places[i + 1] - places[from] <= width || i == from { (from, word, lines) }
+    // The word goes to the next line; or if it's all there is, or still too long there, what's left of it.
+    else if word > from && places[i + 1] - places[word] <= width { (word, word, lines.push(line(from, word))) }
+    else { (i, i, lines.push(line(from, i))) }
+  }
+  Paragraph { text, length: n, lines: lines.push(line(from, n)) }
+}
+
+f __lay(ui: Ui, text: string, width: f64, was: Option<Laid>): Laid = match was {
+  Option::Some { value } => if value.width == width && value.text == text { value } else { __lay_again(ui, text, width, if value.width == width { value.paragraphs } else { [] }) },
+  Option::None => __lay_again(ui, text, width, []),
+}
+
+// `was` is how the paragraphs were: those before and after what's changed are as they were.
+f __lay_again(ui: Ui, text: string, width: f64, was: [Paragraph]): Laid = {
+  let texts = text.split("\n")
+  let (n, m) = (texts.length(), was.length())
+  let before = while i < n && i < m && was[i].text == texts[i] |0| |i| i + 1
+  let after = while i < n - before && i < m - before && was[m - 1 - i].text == texts[n - 1 - i] |0| |i| i + 1
+  let paragraphs = for i in 0..n {
+    if i < before { was[i] } else if i >= n - after { was[m - (n - i)] } else { __cut(ui, texts[i], width) }
+  }
+  let (rows, _) = for p in paragraphs |([], 0)| |(rows, at)| {
+    let rows = for l in p.lines |rows| |rows| rows.push(Row { from: at + l.from, to: at + l.from + l.text.length(), text: l.text, soft: l.soft })
+    (rows, at + p.length + 1)
+  }
+  Laid { text, width, paragraphs, rows }
+}
+
+// The line that `at` is on: one at a break is on the line after.
+f __row_of(laid: Laid, at: i32): i32 = {
+  let (row, _) = while low + 1 < high |(0, laid.rows.length())| |(low, high)| {
+    let middle = (low + high) / 2
+    if laid.rows[middle].from <= at { (middle, high) } else { (low, middle) }
+  }
+  row
+}
+
+// The last place on a line. After the space where it's broken is the next line's.
+f __row_end(row: Row): i32 = if row.soft && row.to > row.from { row.to - 1 } else { row.to }
+
+// The place on line `i` that's nearest to `x` from its start.
+f __place_on(ui: Ui, laid: Laid, i: i32, x: f64): i32 = {
+  let row = laid.rows[i.max(0).min(laid.rows.length() - 1)]
+  let places = __places(ui, row.text)
+  let after = while k < places.length() - 1 && places[k] < x |0| |k| k + 1
+  let at = if after > 0 && x - places[after - 1] < places[after] - x { after - 1 } else { after }
+  (row.from + at).min(__row_end(row))
+}
+
+f __across(ui: Ui, laid: Laid, at: i32): f64 = {
+  let row = laid.rows[__row_of(laid, at)]
+  __places(ui, row.text)[at - row.from]
+}
+
+struct Writing { now: Typing, laid: Laid, goal: f64 }
+
+f __laid_out(ui: Ui, was: Writing, now: Typing): Writing =
+  Writing { now, laid: if now.text == was.laid.text { was.laid } else { __lay(ui, now.text, was.laid.width, Option::Some { value: was.laid }) }, goal: -1.0 }
+
+// `by` lines down, or up below 0, as far across as it was before it came to any that are shorter.
+f __down(ui: Ui, was: Writing, by: i32, keep: boolean): Writing = {
+  let { now, laid, goal } = was
+  let row = __row_of(laid, now.caret)
+  let goal = if goal < 0.0 { __across(ui, laid, now.caret) } else { goal }
+  let last = laid.rows.length() - 1
+  // From the first line up, and the last down, to its end.
+  let caret = if by < 0 && row == 0 { 0 } else if by > 0 && row == last { now.text.length() } else { __place_on(ui, laid, row + by, goal) }
+  Writing { now: __at(now, caret, keep), laid, goal }
+}
+
+// `page` is how many lines are seen.
+f __written(ui: Ui, was: Writing, key: Key, held: Modifiers, page: i32): Writing = {
+  let { now, laid } = was
+  let row = laid.rows[__row_of(laid, now.caret)]
+  let end = now.text.length()
+  let to = f(at: i32): Writing = __laid_out(ui, was, __at(now, at, held.shift))
+  let as_usual = f(): Writing = __laid_out(ui, was, __key_typed(now, key, held))
+  if __clip(key, held) == Clip::Paste { __laid_out(ui, was, __replaced(now, now.caret, now.caret, __lines(now.clipboard), Did::Other)) }
+  else if __clip(key, held) == Clip::Cut { as_usual() }
+  else {
+    match key {
+      Key::Up => if held.meta { to(0) } else { __down(ui, was, -1, held.shift) },
+      Key::Down => if held.meta { to(end) } else { __down(ui, was, 1, held.shift) },
+      Key::PageUp => __down(ui, was, -page, held.shift),
+      Key::PageDown => __down(ui, was, page, held.shift),
+      Key::Home => to(if held.ctrl || held.meta { 0 } else { row.from }),
+      Key::End => to(if held.ctrl || held.meta { end } else { __row_end(row) }),
+      Key::Left => if held.meta { to(row.from) } else { as_usual() },
+      Key::Right => if held.meta { to(__row_end(row)) } else { as_usual() },
+      Key::Backspace => if held.meta { __laid_out(ui, was, __replaced(now, row.from, now.caret, "", Did::Erased)) } else { as_usual() },
+      Key::Delete => if held.meta { __laid_out(ui, was, __replaced(now, now.caret, __row_end(row), "", Did::Erased)) } else { as_usual() },
+      Key::Enter => if held.ctrl || held.meta || held.alt { was } else { __laid_out(ui, was, __replaced(now, now.caret, now.caret, "\n", Did::Typed)) },
+      // (Shift, say, which comes before an arrow, doesn't change how far across it's going.)
+      _ => {
+        let next = __key_typed(now, key, held)
+        if next.text == now.text && next.caret == now.caret && next.anchor == now.anchor { Writing { ...was, now: next } } else { __laid_out(ui, was, next) }
+      },
+    }
+  }
+}
+
+// Every line break as "\n".
+f __lines(text: string): string = text.replace("\r\n", "\n").replace("\r", "\n")
+
+// What's kept for the text widget `id`, that holds `text`.
+f __kept(ui: Ui, id: string, text: string): Kept = {
+  let none = Kept { text, caret: 0, anchor: 0, undo: [], redo: [], did: Did::Nothing, laid: Option::None }
+  match ui.kept.get(id) {
+    Option::Some { value } => if value.text == text { value } else { Kept { ...none, caret: value.caret, anchor: value.caret, laid: value.laid } },
+    Option::None => none,
+  }
+}
+f __keep(ui: Ui, id: string, now: Typing, laid: Option<Laid>): Ui =
+  Ui { ...ui, next_kept: ui.next_kept.set(id, Kept { text: now.text, caret: now.caret, anchor: now.anchor, undo: now.undo, redo: now.redo, did: now.did, laid }) }
+
 // ---- The picture ----
 
 // Drawn as large as the window's pixels are fine. Edges and lines of text start at whole ones, so that they're sharp
 // at any scale.
-f __picture(ui: Ui): Surface = {
+// Only the pixels' rows from `from` up to `to`.
+f __painted(ui: Ui, from: i32, to: i32): Image = {
   let by = f(n: f64): f64 = (n * ui.scale).round()
   let snapped = f(at: Box): Box = {
     let (x, y) = (by(at.x), by(at.y))
     Box { x, y, w: (by(at.x + at.w) - x).max(1.0), h: (by(at.y + at.h) - y).max(1.0) }
   }
-  let blank = Surface::of(ui.pixels.0, ui.pixels.1, background=ui.theme.background)
-  for shape in ui.shapes |blank| |on| match shape {
+  let blank = Surface::of(ui.pixels.0, to - from, background=ui.theme.background).transform(Transform::translate(0, -from))
+  let on = for shape in ui.shapes |blank| |on| if !__is_in(__rows(ui, shape), (from, to)) { on } else { match shape {
     Shape::Fill { at, radius, color, inside } => {
       let edge = snapped(at)
       // As many whole pixels on every side, so a line around it is as thick all round.
@@ -379,7 +589,143 @@ f __picture(ui: Ui): Surface = {
       on.push_clip(x, y, w, h)
     },
     Shape::Unclip => on.pop_clip(),
+  } }
+  on.to_image()
+}
+
+// Which rows of pixels `shape` may be in, and one more on each side: every one for what a clip's end changes.
+f __rows(ui: Ui, shape: Shape): (i32, i32) = {
+  let rows = f(top: f64, bottom: f64): (i32, i32) = {
+    let high = ui.pixels.1 as f64
+    (((top * ui.scale).floor() - 1.0).max(0.0).min(high) as i32, ((bottom * ui.scale).ceil() + 1.0).max(0.0).min(high) as i32)
   }
+  match shape {
+    Shape::Fill { at, inside } => rows(at.y + inside.min(0.0), at.y + at.h - inside.min(0.0)),
+    // Accents and tails can go past the line.
+    Shape::Text { y, size } => rows(y - 2.0 * size, y + size),
+    Shape::Tick { at } => rows(at.y, at.y + at.h),
+    // Every clip, so that each end has its start.
+    _ => (0, ui.pixels.1),
+  }
+}
+
+f __is_in(rows: (i32, i32), band: (i32, i32)): boolean = rows.0 < band.1 && rows.1 > band.0
+
+// The rows that aren't as they were in the last frame's picture: those of the shapes that aren't the same. With as many
+// shapes as there were, each is held against the one in its place. Otherwise the same ones are those at the start and
+// at the end, up to the first that isn't.
+f __changed(ui: Ui): (i32, i32) = {
+  let (now, was) = (ui.shapes, ui.drawn)
+  let (n, m) = (now.length(), was.length())
+  let before = while i < n && i < m && now[i] == was[i] |0| |i| i + 1
+  let after = while i < n - before && i < m - before && now[n - 1 - i] == was[m - 1 - i] |0| |i| i + 1
+  let rows = f(shapes: [Shape], band: (i32, i32)): (i32, i32) = for shape in shapes |band| |band| {
+    // What's clipped otherwise is in the clip, as it was or as it is.
+    let rows = match shape {
+      Shape::Clip { at } => __rows(ui, Shape::Fill { at, radius: 0.0, color: ui.theme.text, inside: 0.0 }),
+      _ => __rows(ui, shape),
+    }
+    (band.0.min(rows.0), band.1.max(rows.1))
+  }
+  let none = (ui.pixels.1, 0)
+  if n == m {
+    for i in before..n - after |none| |band| if now[i] == was[i] { band } else { rows([now[i], was[i]], band) }
+  } else { rows(was.slice(before, m - after), rows(now.slice(before, n - after), none)) }
+}
+
+// The picture of this frame: the last one, with what's changed painted again.
+f __picture(ui: Ui): Image = {
+  let (width, height) = ui.pixels
+  let whole = f(): Image = __painted(ui, 0, height)
+  match ui.picture {
+    Option::Some { value } => if ui.pixels != ui.drawn_pixels || ui.scale != ui.drawn_scale { whole() } else {
+      let (from, to) = __changed(ui)
+      if from >= to { value } else if from == 0 && to == height { whole() } else {
+        let row = width * 4
+        let rgba = value.rgba.slice(0, from * row) + __painted(ui, from, to).rgba + value.rgba.slice(to * row, height * row)
+        Image { width, height, rgba }
+      }
+    },
+    Option::None => whole(),
+  }
+}
+
+// ---- Lists ----
+
+// How much room there is down to the window's end. (A list has no end, so there it's some.)
+f __room_below(ui: Ui): f64 = {
+  let place = __place(ui)
+  match place.kind { Kind::Scroll => 10.0 * __control_height(ui), _ => (ui.size.1 as f64) - __margin() - place.y }
+}
+
+// What's up to `__close_list` is seen through `view`, scrolled as far as the list `id` is.
+f __open_list(ui: Ui, id: string, view: Box): Ui = {
+  let offset = ui.offsets.get_or(id, 0.0)
+  // (Room beside what's in it for the line around a button that has the keyboard.)
+  let inside = Place {
+    kind: Kind::Scroll, id, left: view.x + 2.0, x: view.x + 2.0, y: view.y + 2.0 - offset, right: view.x + view.w - __bar() - 4.0, tall: 0.0, view, offset,
+  }
+  Ui { ...ui, places: ui.places.push(inside), shapes: ui.shapes.push(Shape::Clip { at: view }), clip: __meet(ui.clip, view), reveal: Option::None }
+}
+
+// Scrolls the list, and draws its bar. `reveal` is what in it has to be seen.
+f __close_list(ui: Ui): Ui = {
+  let list = __place(ui)
+  let { view, offset, id } = list
+  let theme = ui.theme
+  let seen = ui.clip
+  let clip = for place in ui.places.slice(0, ui.places.length() - 1) |Box { x: 0.0, y: 0.0, w: ui.size.0 as f64, h: ui.size.1 as f64 }| |clip|
+    match place.kind { Kind::Scroll => __meet(clip, place.view), _ => clip }
+  let high = (list.y - __gap() + 2.0 + offset - view.y).max(0.0)
+  let most = (high - view.h).max(0.0)
+
+  // The bar, as long in the space as the space is in the list.
+  let track = Box { x: view.x + view.w - __bar(), y: view.y, w: __bar(), h: view.h }
+  let length = if high <= 0.0 { view.h } else { (view.h * view.h / high).max(24.0).min(view.h) }
+  let run = view.h - length
+  let thumb = view.y + (if most > 0.0 { offset.min(most) / most * run } else { 0.0 })
+  let on_track = __meet(track, seen)
+  let from = f(y: f64, grab: f64): f64 = if run <= 0.0 { 0.0 } else { (y - view.y - grab) / run * most }
+  let dragged = for event in ui.events |(ui.held == id, ui.grab, offset)| |now| match event {
+    Event::PointerDown { x, y, button } => if !__is_left(button) { now } else if most <= 0.0 || !__in(on_track, x, y) { (false, now.1, now.2) } else {
+      // Beside the bar, its middle goes there.
+      let grab = if y >= thumb && y < thumb + length { y - thumb } else { length / 2.0 }
+      (true, grab, from(y, grab))
+    },
+    Event::PointerMoved { y } => if now.0 { (true, now.1, from(y, now.1)) } else { now },
+    Event::PointerUp { button } => if __is_left(button) { (false, now.1, now.2) } else { now },
+    _ => now,
+  }
+  let turned = if ui.scrolled { 0.0 } else {
+    for event in ui.events |0.0| |sum| match event {
+      Event::Scroll { x, y, dy } => if __in(seen, x, y) { sum + dy } else { sum },
+      _ => sum,
+    }
+  }
+  let wheeled = (dragged.2 - turned * 3.0 * __control_height(ui)).max(0.0).min(most)
+  // As little as it takes for what was given the keyboard to be seen.
+  let next = match ui.reveal {
+    Option::Some { value } => {
+      let top = value.y - view.y + offset - __gap()
+      wheeled.min(top).max(top + value.h + 2.0 * __gap() - view.h).max(0.0).min(most)
+    },
+    Option::None => wheeled,
+  }
+  // A list that can't go further leaves the wheel to the one around it.
+  let moved = turned != 0.0 && next != offset
+  let ui = Ui {
+    ...ui,
+    places: ui.places.slice(0, ui.places.length() - 1),
+    offsets: if next == offset { ui.offsets } else { ui.offsets.set(id, next) },
+    next_held: if dragged.0 { id } else { ui.next_held },
+    grab: if dragged.0 { dragged.1 } else { ui.grab },
+    scrolled: ui.scrolled || moved,
+    reveal: match ui.reveal { Option::Some { value } => Option::Some { value: Box { ...value, y: value.y + offset - next } }, Option::None => Option::None },
+  }
+  let ui = if most <= 0.0 { ui } else {
+    __fill(ui, Box { x: track.x + 2.0, y: thumb + 2.0, w: track.w - 4.0, h: length - 4.0 }, 3.0, if dragged.0 { theme.faint } else { theme.press })
+  }
+  Ui { ...ui, shapes: ui.shapes.push(Shape::Unclip), clip }
 }
 
 // The keyboard goes to the next widget that can have it for each Tab, or the one before with Shift.
@@ -406,14 +752,16 @@ impl Ui {
     focus: "",
     held: "",
     grab: 0.0,
-    edit: Edit { id: "", caret: 0, anchor: 0, shift: 0.0 },
+    edit: Edit { id: "", caret: 0, anchor: 0, shift: 0.0, goal: -1.0 },
     offsets: [:],
+    kept: [:],
     pointer: Pointer { x: 0.0, y: 0.0, inside: false },
     revealed: "",
     typing: false,
     drawn: [],
     drawn_pixels: (0, 0),
     drawn_scale: 0.0,
+    picture: Option::None,
     started: false,
     events: [],
     size: (0, 0),
@@ -427,6 +775,7 @@ impl Ui {
     next_focus: "",
     next_held: "",
     next_typing: false,
+    next_kept: [:],
     scrolled: false,
     reveal: Option::None,
     clipboard: "",
@@ -459,7 +808,7 @@ impl Ui {
     }
     Ui {
       ...self, started: true, events, size, pixels: (fine.width.max(1), fine.height.max(1)), scale: win.scale(), pointer, clip: all, places: [page], shapes: [], used: [:], order: [],
-      next_focus: "", next_held: "", next_typing: false, scrolled: false, reveal: Option::None,
+      next_focus: "", next_held: "", next_typing: false, next_kept: [:], scrolled: false, reveal: Option::None,
       clipboard: if pastes { win.clipboard() } else { "" }, copied: false,
     }
   }
@@ -473,15 +822,17 @@ impl Ui {
       Kind::Scroll => __ui_stop("`begin_scroll` has no `end_scroll`"),
     }
     if self.copied { win.set_clipboard(self.clipboard) }
+    let same = self.pixels == self.drawn_pixels && self.scale == self.drawn_scale && self.shapes == self.drawn
+    let picture = if !win.is_open() { Option::None } else if same { self.picture } else { Option::Some { value: __picture(self) } }
     if win.is_open() {
       if self.next_typing != self.typing { win.text_input(self.next_typing) }
-      if self.pixels != self.drawn_pixels || self.scale != self.drawn_scale || self.shapes != self.drawn { win.show(__picture(self).to_image()) }
+      match picture { Option::Some { value } => if !same { win.show(value) }, Option::None => {} }
     }
     let focus = __tabbed(self)
     Ui {
       ...self, started: false, focus, held: self.next_held, typing: self.next_typing, revealed: if focus == self.revealed { focus } else { "" },
-      drawn: self.shapes, drawn_pixels: self.pixels, drawn_scale: self.scale, shapes: [], events: self.events,
-      clipboard: "", copied: false,
+      drawn: self.shapes, drawn_pixels: self.pixels, drawn_scale: self.scale, picture, shapes: [], events: self.events,
+      clipboard: "", copied: false, kept: self.next_kept, next_kept: [:],
     }
   }
 
@@ -609,10 +960,11 @@ impl Ui {
     let start = at.x + __beside()
     let inner = at.w - 2.0 * __beside()
     // Given the keyboard by Tab, all of it is selected.
-    let edit = if ui.focus == id && ui.edit.id == id { ui.edit } else { Edit { id, caret: given.length(), anchor: 0, shift: 0.0 } }
+    let edit = if ui.focus == id && ui.edit.id == id { ui.edit } else { Edit { id, caret: given.length(), anchor: 0, shift: 0.0, goal: -1.0 } }
+    let kept = __kept(ui, id, given)
     let was = Typing {
       text: given, caret: edit.caret.min(given.length()), anchor: edit.anchor.min(given.length()), focused: ui.focus == id, held: ui.held == id, entered: false,
-      clipboard: ui.clipboard, copied: ui.copied,
+      clipboard: ui.clipboard, copied: ui.copied, undo: kept.undo, redo: kept.redo, did: kept.did,
     }
     let to = f(now: Typing, x: f64): i32 = __nearest(ui, now.text, x - start + edit.shift)
     let now = for event in ui.events |was| |now| match event {
@@ -621,15 +973,13 @@ impl Ui {
         else {
           let on = Typing { ...now, focused: true, held: true }
           let caret = to(now, x)
-          if clicks == 2 {
-            let chars = now.text.chars()
-            Typing { ...on, caret: __word_after(chars, caret), anchor: __word_before(chars, caret), held: false }
-          } else if clicks > 2 { Typing { ...on, caret: now.text.length(), anchor: 0, held: false } }
+          if clicks == 2 { Typing { ...__on_word(on, caret), held: false } }
+          else if clicks > 2 { Typing { ...__at(on, now.text.length(), false), anchor: 0, held: false } }
           else { __at(on, caret, held.shift && now.focused) }
         },
       Event::PointerMoved { x } => if now.held { __at(now, to(now, x), true) } else { now },
       Event::PointerUp { button } => if __is_left(button) { Typing { ...now, held: false } } else { now },
-      Event::Text { text } => if now.focused { __replaced(now, now.caret, now.caret, __one_line(text)) } else { now },
+      Event::Text { text } => if now.focused { __replaced(now, now.caret, now.caret, __one_line(text), Did::Typed) } else { now },
       Event::KeyDown { key, held } => if now.focused { __key_typed(now, key, held) } else { now },
       _ => now,
     }
@@ -638,8 +988,9 @@ impl Ui {
     let most = (ui.font.width(now.text, size) + 1.0 - inner).max(0.0)
     let shift = if !now.focused { 0.0 } else { edit.shift.min(caret).max(caret + 1.0 - inner).max(0.0).min(most) }
     let ui = if !now.focused { ui } else {
-      Ui { ...ui, next_focus: id, next_typing: true, edit: Edit { id, caret: now.caret, anchor: now.anchor, shift } }
+      Ui { ...ui, next_focus: id, next_typing: true, edit: Edit { id, caret: now.caret, anchor: now.anchor, shift, goal: -1.0 } }
     }
+    let ui = if now.undo.length() + now.redo.length() == 0 { ui } else { __keep(ui, id, now, Option::None) }
     let ui = if now.held { Ui { ...ui, next_held: id } } else { ui }
     let ui = Ui { ...ui, clipboard: now.clipboard, copied: now.copied }
 
@@ -661,6 +1012,111 @@ impl Ui {
     (ui, Typed { text: now.text, entered: now.entered })
   }
 
+  // Text of any number of lines to type into, that holds `text` now, and what it holds after. It's as large as
+  // `width` and `height` say, or as there's room for. What doesn't fit across goes on in the next line, and what
+  // doesn't fit down is scrolled to. `hint` is what it says when it's empty.
+  f text_area(self, id: string, text: string, height: number = 0, width: number = 0, hint: string = ""): (Ui, string) = {
+    let (ui, id) = __named(self, id)
+    let theme = ui.theme
+    let given = __lines(text)
+    let high = if height > 0 { height as f64 } else { __room_below(ui) }
+    let (ui, at) = __put(ui, (if width > 0 { width as f64 } else { ui.available_width() }).max(8.0 * __beside()), high.max(__control_height(ui)).floor())
+    let ui = __takes_keys(ui, id, at)
+    let given_keys = ui.reveal
+    let fresh = ui.focus == id && ui.edit.id != id
+    let kept = __kept(ui, id, given)
+    let edit = if ui.focus == id && !fresh { ui.edit } else { Edit { id, caret: kept.caret, anchor: kept.anchor, shift: 0.0, goal: -1.0 } }
+    let was = Typing {
+      text: given, caret: edit.caret.min(given.length()), anchor: edit.anchor.min(given.length()), focused: ui.focus == id, held: ui.held == id, entered: false,
+      clipboard: ui.clipboard, copied: ui.copied, undo: kept.undo, redo: kept.redo, did: kept.did,
+    }
+
+    // The text is a list that's scrolled, inside the edge.
+    let list = "${id}\nlines"
+    let view = Box { x: at.x + 2.0, y: at.y + 2.0, w: at.w - 4.0, h: at.h - 4.0 }
+    let offset = ui.offsets.get_or(list, 0.0)
+    let line = ui.font.line_height(theme.size).ceil()
+    let left = at.x + __beside()
+    let top = at.y + __above() - offset
+    let laid = __lay(ui, given, (view.x + view.w - __bar() - 4.0 - left).max(1.0), kept.laid)
+    let page = (((at.h - 2.0 * __above()) / line).floor() as i32 - 1).max(1)
+    let seen = __meet(at, ui.clip)
+    let bar = (laid.rows.length() as f64) * line + 2.0 * __above() > at.h
+    let on_bar = f(x: f64): boolean = bar && x >= view.x + view.w - __bar()
+    let to = f(was: Writing, x: f64, y: f64): i32 = {
+      let row = ((y - top) / line).floor().max(-1.0).min(was.laid.rows.length() as f64) as i32
+      __place_on(ui, was.laid, row, x - left)
+    }
+    let after = for event in ui.events |Writing { now: was, laid, goal: edit.goal }| |was| {
+      let now = was.now
+      match event {
+        Event::PointerDown { x, y, button, clicks, held } => if !__is_left(button) { was }
+          else if !__in(seen, x, y) { Writing { ...was, now: Typing { ...now, focused: false, held: false } } }
+          else if on_bar(x) { was }
+          else {
+            let on = Typing { ...now, focused: true, held: true }
+            let caret = to(was, x, y)
+            let next = if clicks == 2 { Typing { ...__on_word(on, caret), held: false } }
+              else if clicks > 2 {
+                let row = __row_of(was.laid, caret)
+                // The whole paragraph, whichever of its lines it was on.
+                let first = while i > 0 && was.laid.rows[i - 1].soft |row| |i| i - 1
+                let last = while was.laid.rows[i].soft |row| |i| i + 1
+                Typing { ...__at(on, was.laid.rows[last].to, false), anchor: was.laid.rows[first].from, held: false }
+              }
+              else { __at(on, caret, held.shift && now.focused) }
+            Writing { ...was, now: next, goal: -1.0 }
+          },
+        Event::PointerMoved { x, y } => if now.held { Writing { ...was, now: __at(now, to(was, x, y), true), goal: -1.0 } } else { was },
+        Event::PointerUp { button } => if __is_left(button) { Writing { ...was, now: Typing { ...now, held: false } } } else { was },
+        Event::Text { text } => if now.focused { __laid_out(ui, was, __replaced(now, now.caret, now.caret, __lines(text), Did::Typed)) } else { was },
+        Event::KeyDown { key, held } => if now.focused { __written(ui, was, key, held, page) } else { was },
+        _ => was,
+      }
+    }
+    let { now, laid, goal } = after
+    let ui = if !now.focused { ui } else {
+      Ui { ...ui, next_focus: id, next_typing: true, edit: Edit { id, caret: now.caret, anchor: now.anchor, shift: 0.0, goal } }
+    }
+    let ui = if now.held { Ui { ...ui, next_held: id } } else { ui }
+    let ui = __keep(Ui { ...ui, clipboard: now.clipboard, copied: now.copied }, id, now, Option::Some { value: laid })
+
+    let edge = if now.focused { 2.0 } else { 1.0 }
+    let ui = __fill(ui, at, 5.0, if now.focused { theme.accent } else { theme.border })
+    let ui = __fill(ui, at, 5.0 - edge, theme.field, edge)
+    let rows = laid.rows.length()
+    let row_at = f(i: i32): Box = Box { x: left, y: top + (i as f64) * line, w: at.w, h: line }
+    let ui = __open_list(ui, list, view)
+    // Only the lines in sight.
+    let first = ((view.y - top) / line).floor().max(0.0).min(rows as f64) as i32
+    let last = ((view.y + view.h - top) / line).ceil().max(0.0).min(rows as f64) as i32
+    let (start, end) = (now.caret.min(now.anchor), now.caret.max(now.anchor))
+    let ui = for i in first..last |ui| |ui| {
+      let row = laid.rows[i]
+      let on = row_at(i)
+      let ui = if !now.focused || start == end || end < row.from || start > row.to || start == row.to && row.soft || end == row.from { ui } else {
+        let places = __places(ui, row.text)
+        let from = places[start.max(row.from) - row.from]
+        // A line break that's selected is a little past the end.
+        let to = places[end.min(row.to) - row.from] + (if end > row.to { ui.theme.size * 0.3 } else { 0.0 })
+        __fill(ui, Box { ...on, x: left + from, w: to - from }, 0.0, theme.selection)
+      }
+      if row.text == "" { ui } else { __write(ui, on, __shown(row.text), left, theme.size, theme.text) }
+    }
+    let ui = if now.text == "" { __write(ui, row_at(0), hint, left, theme.size, theme.faint) } else { ui }
+    let caret = Box { ...row_at(__row_of(laid, now.caret)), x: left + __across(ui, laid, now.caret), w: 1.0 }
+    let ui = if now.focused { __fill(ui, caret, 0.0, theme.text) } else { ui }
+
+    // It's scrolled to the caret when that has moved, and otherwise left where it is.
+    let moved = now.focused && (fresh || now.text != was.text || now.caret != was.caret || now.anchor != was.anchor)
+    let { places } = ui
+    let inside = Place { ...__place(ui), y: top + (rows as f64) * line + __above() - 4.0 + __gap() }
+    let ui = __close_list(Ui {
+      ...ui, places: places.set(places.length() - 1, inside), reveal: if moved { Option::Some { value: caret } } else { Option::None },
+    })
+    (match given_keys { Option::Some => Ui { ...ui, reveal: given_keys }, Option::None => ui }, now.text)
+  }
+
   // What's up to `end_row` goes side by side.
   f begin_row(self): Ui = {
     let place = __place(self)
@@ -680,80 +1136,19 @@ impl Ui {
   f begin_scroll(self, id: string, height: number = 0): Ui = {
     let (ui, id) = __named(self, id)
     let place = __place(ui)
-    let bottom = match place.kind { Kind::Scroll => place.y + 10.0 * __control_height(ui), _ => (ui.size.1 as f64) - __margin() }
     let view = Box {
       x: place.x,
       y: place.y,
       w: (place.right - place.x).max(1.0),
-      h: (if height > 0 { height as f64 } else { bottom - place.y }).max(__control_height(ui)).floor(),
+      h: (if height > 0 { height as f64 } else { __room_below(ui) }).max(__control_height(ui)).floor(),
     }
-    let offset = ui.offsets.get_or(id, 0.0)
-    // (Room beside what's in it for the line around a button that has the keyboard.)
-    let inside = Place {
-      kind: Kind::Scroll, id, left: view.x + 2.0, x: view.x + 2.0, y: view.y + 2.0 - offset, right: view.x + view.w - __bar() - 4.0, tall: 0.0, view, offset,
-    }
-    Ui { ...ui, places: ui.places.push(inside), shapes: ui.shapes.push(Shape::Clip { at: view }), clip: __meet(ui.clip, view), reveal: Option::None }
+    __open_list(ui, id, view)
   }
 
   f end_scroll(self): Ui = {
-    let list = __place(self)
-    match list.kind { Kind::Scroll => {}, _ => __ui_stop("`end_scroll` has no `begin_scroll`") }
-    let { view, offset, id } = list
-    let theme = self.theme
-    let seen = self.clip
-    let clip = for place in self.places.slice(0, self.places.length() - 1) |Box { x: 0.0, y: 0.0, w: self.size.0 as f64, h: self.size.1 as f64 }| |clip|
-      match place.kind { Kind::Scroll => __meet(clip, place.view), _ => clip }
-    let high = (list.y - __gap() + 2.0 + offset - view.y).max(0.0)
-    let most = (high - view.h).max(0.0)
-
-    // The bar, as long in the space as the space is in the list.
-    let track = Box { x: view.x + view.w - __bar(), y: view.y, w: __bar(), h: view.h }
-    let length = if high <= 0.0 { view.h } else { (view.h * view.h / high).max(24.0).min(view.h) }
-    let run = view.h - length
-    let thumb = view.y + (if most > 0.0 { offset.min(most) / most * run } else { 0.0 })
-    let on_track = __meet(track, seen)
-    let from = f(y: f64, grab: f64): f64 = if run <= 0.0 { 0.0 } else { (y - view.y - grab) / run * most }
-    let dragged = for event in self.events |(self.held == id, self.grab, offset)| |now| match event {
-      Event::PointerDown { x, y, button } => if !__is_left(button) { now } else if most <= 0.0 || !__in(on_track, x, y) { (false, now.1, now.2) } else {
-        // Beside the bar, its middle goes there.
-        let grab = if y >= thumb && y < thumb + length { y - thumb } else { length / 2.0 }
-        (true, grab, from(y, grab))
-      },
-      Event::PointerMoved { y } => if now.0 { (true, now.1, from(y, now.1)) } else { now },
-      Event::PointerUp { button } => if __is_left(button) { (false, now.1, now.2) } else { now },
-      _ => now,
-    }
-    let turned = if self.scrolled { 0.0 } else {
-      for event in self.events |0.0| |sum| match event {
-        Event::Scroll { x, y, dy } => if __in(seen, x, y) { sum + dy } else { sum },
-        _ => sum,
-      }
-    }
-    let wheeled = (dragged.2 - turned * 3.0 * __control_height(self)).max(0.0).min(most)
-    // As little as it takes for what was given the keyboard to be seen.
-    let next = match self.reveal {
-      Option::Some { value } => {
-        let top = value.y - view.y + offset - __gap()
-        wheeled.min(top).max(top + value.h + 2.0 * __gap() - view.h).max(0.0).min(most)
-      },
-      Option::None => wheeled,
-    }
-    // A list that can't go further leaves the wheel to the one around it.
-    let moved = turned != 0.0 && next != offset
-    let ui = Ui {
-      ...self,
-      places: self.places.slice(0, self.places.length() - 1),
-      offsets: if next == offset { self.offsets } else { self.offsets.set(id, next) },
-      next_held: if dragged.0 { id } else { self.next_held },
-      grab: if dragged.0 { dragged.1 } else { self.grab },
-      scrolled: self.scrolled || moved,
-      reveal: match self.reveal { Option::Some { value } => Option::Some { value: Box { ...value, y: value.y + offset - next } }, Option::None => Option::None },
-    }
-    let ui = if most <= 0.0 { ui } else {
-      __fill(ui, Box { x: track.x + 2.0, y: thumb + 2.0, w: track.w - 4.0, h: length - 4.0 }, 3.0, if dragged.0 { theme.faint } else { theme.press })
-    }
-    let ui = Ui { ...ui, shapes: ui.shapes.push(Shape::Unclip), clip }
-    let (ui, _) = __put(ui, view.w, view.h)
+    let { kind, view } = __place(self)
+    match kind { Kind::Scroll => {}, _ => __ui_stop("`end_scroll` has no `begin_scroll`") }
+    let (ui, _) = __put(__close_list(self), view.w, view.h)
     ui
   }
 }

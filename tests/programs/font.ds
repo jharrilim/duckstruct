@@ -57,6 +57,9 @@ with(bytes_of(tiny), f(face: Font) = {
   print("-- pictures")
   picture(face, input.text + "ó", 16.0, 36, 18)
   picture(face, "Z\nΛ°", 12.0, 16, 28)
+  print("-- where each character is")
+  for text in ["", "AV", "VA A", "A\tV"] { print((for x in face.positions(text, 1000) { show(x) }).join(" ")) }
+
   print("-- wrapping")
   let wrapped = f(text: string, width: f64) = print(face.wrap(text, 1000, width))
   wrapped("AA AA AA", 2700.0)
