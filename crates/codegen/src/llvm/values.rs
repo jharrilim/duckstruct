@@ -90,6 +90,10 @@ impl<'ctx> Rc<'_, 'ctx> {
         ))?;
         e(b.build_return(Some(&r)))?;
       }
+      Kind::Vector(..) => {
+        let r = super::vectors::equal(&b, a.into_vector_value(), c.into_vector_value())?;
+        e(b.build_return(Some(&r)))?;
+      }
       Kind::Bytes => {
         let r = e(b.build_call(self.bytes_equal()?, &[a.into(), c.into()], "bytes_eq"))?;
         let ValueKind::Basic(r) = r.try_as_basic_value() else {

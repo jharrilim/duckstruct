@@ -1,0 +1,8 @@
+// skip-js: `simd` needs a native build
+// Numbers written to an array at a place before its start: none of them are.
+use simd::{ f64x2 }
+struct Input { xs: [f64] }
+let input = Input::decode("{\"xs\": [1, 2, 3]}")?
+let ones = f64x2::splat(1)
+f written(xs: [f64], at: i32) = ones.store(xs, at)
+for i in 0..3 { print(written(input.xs, 1 - i)) }

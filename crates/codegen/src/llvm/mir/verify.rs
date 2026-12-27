@@ -7,7 +7,8 @@ use std::collections::HashMap;
 
 use super::lower::debug_kind;
 use super::{
-  BlockId, ChannelOp, CmpOp, Function, Kind, MapOp, Op, Program, SplitOp, Terminator, ThreadOp, Var,
+  BlockId, ChannelOp, CmpOp, Function, Kind, MapOp, Op, Program, SplitOp, Terminator, ThreadOp,
+  Var, VectorOp,
 };
 use crate::llvm::LlvmGenerator;
 
@@ -154,7 +155,12 @@ impl Layouts<'_, '_, '_> {
         if let Some(d) = dest {
           flow("the array".to_string(), func.kind(*xs), d);
           if let Some(want) = elem(d) {
-            flow(format!("element {}", v), func.kind(*v), want);
+            // (Or a vector of what the array is of, by `simd`'s `store`.)
+            let got = match func.kind(*v) {
+              Kind::Vector(num, _) if want.is_number() => Kind::number(num),
+              got => got,
+            };
+            flow(format!("element {}", v), got, want);
           }
         }
       }
@@ -176,6 +182,11 @@ impl Layouts<'_, '_, '_> {
       Op::ArrayRest(xs, ..) => {
         if let Some(d) = dest {
           flow("the array".to_string(), d, func.kind(*xs));
+        }
+      }
+      Op::Vector(VectorOp::Load, args) => {
+        if let (Some(Kind::Vector(num, _)), Some(have)) = (dest, elem(func.kind(args[0]))) {
+          flow("a number".to_string(), Kind::number(num), have);
         }
       }
       Op::MakeObject { shape, fields } => {
@@ -812,6 +823,32 @@ fn check_kinds(
       expect(*lone, "a boolean", |k| k == Kind::Bool);
     }
     Op::ArrayReserve(n) => expect(*n, "an int", |k| k == Kind::Int),
+    Op::Vector(what, args) => {
+      let gives = dest.and_then(kind);
+      let of = |i: usize| args.get(i).copied().and_then(kind);
+      let number_of = |v: Option<Kind>| match v {
+        Some(Kind::Vector(num, _)) => Some(Kind::number(num)),
+        _ => None,
+      };
+      let is_vector = number_of(of(0)).is_some();
+      let is_int = |i: usize| of(i) == Some(Kind::Int);
+      let (count, fits) = match what {
+        VectorOp::Splat => (1, of(0).is_some() && of(0) == number_of(gives)),
+        VectorOp::Load => {
+          let is_array = matches!(of(0), Some(Kind::Array(_)));
+          (2, is_array && is_int(1) && number_of(gives).is_some())
+        }
+        VectorOp::At => (2, is_vector && is_int(1) && gives == number_of(of(0))),
+        VectorOp::Sum => (1, is_vector && gives == number_of(of(0))),
+        VectorOp::Neg => (1, is_vector && gives == of(0)),
+        VectorOp::Add | VectorOp::Sub | VectorOp::Mul | VectorOp::Div => {
+          (2, is_vector && gives == of(0) && of(1) == of(0))
+        }
+      };
+      if args.len() != count || !fits {
+        errors.push(format!("`{}` doesn't take or give these", op));
+      }
+    }
     _ => {}
   }
   // Operations with a fixed result kind.

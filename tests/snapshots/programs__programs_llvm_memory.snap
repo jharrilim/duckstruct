@@ -165,6 +165,7 @@ last_pushed: live=0 allocations=468 bytes=19439
 later_block_functions: live=0 allocations=0 bytes=0
 later_function_names: live=0 allocations=1 bytes=39
 later_functions: live=0 allocations=13 bytes=874
+learned_methods: live=0 allocations=5 bytes=154
 let_alias_of_shadowed_binding: live=0 allocations=14 bytes=914
 let_function_recursion: live=0 allocations=10 bytes=293
 literals_of_a_type_param: live=0 allocations=65 bytes=3744
@@ -306,6 +307,9 @@ sets: live=0 allocations=474 bytes=23872
 sets_keep_their_type: live=0 allocations=486 bytes=20839
 shadowed_functions: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
+simd: live=0 allocations=2527 bytes=110508
+simd_beside_loops: live=0 allocations=148 bytes=32144
+simd_held: live=0 allocations=864 bytes=56055
 sleep: live=0 allocations=120 bytes=4942
 small_maps: live=0 allocations=3756 bytes=192574
 small_numbers: live=0 allocations=2 bytes=64

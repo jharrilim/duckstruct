@@ -223,10 +223,18 @@ fn at_call(diagnostic: Diagnostic, here: &InModule, call: TextRange) -> Diagnost
   }
 }
 
-/// The name in "expected `Point`, found `Point`".
+/// The name in "expected `Point`, found `Point`", if a program can have two types called that: not
+/// `number`, nor an array of those.
 fn same_name(label: &str) -> Option<&str> {
   let (expected, found) = label.strip_prefix("expected `")?.split_once("`, found `")?;
-  (found.strip_suffix('`') == Some(expected)).then_some(expected)
+  let built_in = |word: &str| {
+    matches!(word, "number" | "string" | "boolean" | "bytes" | "f" | "_")
+      || word.starts_with(|c: char| c.is_ascii_digit())
+      || crate::typed_hir::NumTy::from_name(word).is_some()
+  };
+  let mut words = expected.split(|c: char| !c.is_alphanumeric() && c != '_');
+  let has_own = words.any(|w| !w.is_empty() && !built_in(w));
+  (has_own && found.strip_suffix('`') == Some(expected)).then_some(expected)
 }
 
 /// `text` with parameters that are patterns, which have no name, called by where they are:
@@ -253,5 +261,30 @@ fn ordinal(n: usize) -> String {
     2 => "second".to_string(),
     3 => "third".to_string(),
     n => format!("{n}th"),
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::same_name;
+
+  #[test]
+  fn only_a_programs_own_types_can_share_a_name() {
+    for own in ["Point", "[Point]", "geo/Point"] {
+      let label = format!("expected `{own}`, found `{own}`");
+      assert_eq!(same_name(&label), Some(own));
+    }
+    for built_in in [
+      "number",
+      "string",
+      "i32",
+      "[i32]",
+      "(f64, boolean)",
+      "f(i32): _",
+    ] {
+      let label = format!("expected `{built_in}`, found `{built_in}`");
+      assert_eq!(same_name(&label), None);
+    }
+    assert_eq!(same_name("expected `Point`, found `Line`"), None);
   }
 }

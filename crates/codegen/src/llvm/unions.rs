@@ -22,7 +22,7 @@ use inkwell::{
   builder::Builder,
   context::Context,
   types::{BasicTypeEnum, IntType},
-  values::{BasicValueEnum, IntValue, PointerValue, StructValue},
+  values::{BasicValueEnum, IntValue, PointerValue, StructValue, VectorValue},
   AddressSpace,
 };
 use tycheck::typed_hir::NumTy;
@@ -117,6 +117,20 @@ impl Layout {
     }
   }
 
+  /// A vector's: its words, whatever numbers those are of, each as if it were a field (see `part_of`).
+  fn of_vector(bytes: u64) -> Layout {
+    let word = |i: u64| Leaf {
+      path: vec![i as u32],
+      at: i * WORD,
+      scalar: Scalar::Int(64),
+    };
+    Layout {
+      leaves: (0..bytes / WORD).map(word).collect(),
+      size: bytes,
+      align: bytes,
+    }
+  }
+
   /// A struct's, from its fields', as LLVM lays one out.
   fn of_struct(fields: impl IntoIterator<Item = Layout>) -> Layout {
     let mut all = Layout {
@@ -157,6 +171,9 @@ fn slots_for(members: &[Layout]) -> Vec<Slot> {
       })
       .filter(|here| !here.is_empty());
     let Some(first) = held.next() else {
+      // (Ahead of a vector, or after what's in a struct with one. It's there all the same.)
+      slots.push((word * WORD, Scalar::Int(64)));
+      end = (word + 1) * WORD;
       continue;
     };
     // LLVM has each slot as soon after the last as it can be. That's sooner than it is in memory where
@@ -211,6 +228,7 @@ impl LlvmGenerator<'_> {
       | Kind::Boxed(_)
       | Kind::Map(_)
       | Kind::Channel(_) => Layout::of(Scalar::Pointer),
+      Kind::Vector(num, count) => Layout::of_vector(u64::from(num.bits() / 8 * count)),
       Kind::Array(_) => Layout::of_struct([Scalar::Pointer, Scalar::Int(64)].map(Layout::of)),
       Kind::Object(id) => {
         let fields = self.shape(id).fields;
@@ -289,7 +307,7 @@ impl LlvmGenerator<'_> {
     for leaf in self.layout(self.members(kind)[member]).leaves {
       let mut part = value;
       for field in &leaf.path {
-        part = e(b.build_extract_value(part.into_struct_value(), *field, ""))?;
+        part = part_of(b, part, *field)?;
       }
       match held(&slots, &leaf) {
         Held::Whole(i) => {
@@ -378,6 +396,40 @@ impl LlvmGenerator<'_> {
   }
 }
 
+/// The words that `vector` is, as a vector of those.
+fn words_of<'ctx>(
+  b: &Builder<'ctx>,
+  vector: VectorValue<'ctx>,
+) -> Result<VectorValue<'ctx>, String> {
+  let ty = vector.get_type();
+  let bits = match ty.get_element_type() {
+    BasicTypeEnum::FloatType(t) => t.get_bit_width(),
+    number => number.into_int_type().get_bit_width(),
+  };
+  let words = ty
+    .get_context()
+    .i64_type()
+    .vec_type(bits * ty.get_size() / 64);
+  Ok(e(b.build_bit_cast(vector, words, "words"))?.into_vector_value())
+}
+
+/// The field `field` of `value`, a struct, or that word of it if it's a vector.
+fn part_of<'ctx>(
+  b: &Builder<'ctx>,
+  value: BasicValueEnum<'ctx>,
+  field: u32,
+) -> Result<BasicValueEnum<'ctx>, String> {
+  if let BasicValueEnum::VectorValue(vector) = value {
+    let at = vector
+      .get_type()
+      .get_context()
+      .i64_type()
+      .const_int(field.into(), false);
+    return e(b.build_extract_element(words_of(b, vector)?, at, "word"));
+  }
+  e(b.build_extract_value(value.into_struct_value(), field, ""))
+}
+
 /// `value` with `part` as the field that `path` goes to.
 fn with_part<'ctx>(
   b: &Builder<'ctx>,
@@ -388,6 +440,15 @@ fn with_part<'ctx>(
   let Some((field, rest)) = path.split_first() else {
     return Ok(part);
   };
+  if let BasicValueEnum::VectorValue(vector) = value {
+    let ty = vector.get_type();
+    let at = ty
+      .get_context()
+      .i64_type()
+      .const_int((*field).into(), false);
+    let words = e(b.build_insert_element(words_of(b, vector)?, part, at, "words"))?;
+    return e(b.build_bit_cast(words, ty, "vector"));
+  }
   let value = value.into_struct_value();
   let part = if rest.is_empty() {
     part
@@ -486,6 +547,40 @@ mod tests {
             held(&slots, leaf);
           }
         }
+      }
+    }
+  }
+
+  #[test]
+  fn vectors_are_laid_out_as_llvm_does() {
+    let context = Context::create();
+    let machine = crate::llvm::module::host_target_machine(crate::OptLevel::None).unwrap();
+    let target = machine.get_target_data();
+    for (num, count) in [(NumTy::F32, 4), (NumTy::F64, 4), (NumTy::F32, 16)] {
+      let vector = crate::llvm::vectors::vector_type(&context, num, count);
+      let bytes = target.get_abi_size(&vector);
+      let ours = || Layout::of_vector(bytes);
+      assert_eq!(ours().align, u64::from(target.get_abi_alignment(&vector)));
+      // `{ f64, vector, i32 }`, which has room between, and after.
+      let holder = [F64.llvm(&context), vector.into(), Int(32).llvm(&context)];
+      let holder = context.struct_type(&holder, false);
+      let holds = || Layout::of_struct([Layout::of(F64), ours(), Layout::of(Int(32))]);
+      assert_eq!(holds().size, target.get_abi_size(&holder));
+      assert_eq!(
+        holds().leaves[1].at,
+        target.offset_of_element(&holder, 1).unwrap()
+      );
+      // A union of that and something else has all of it, where it says.
+      let slots = slots_for(&[holds(), all(&[Pointer])]);
+      let mut fields = vec![context.i64_type().into()];
+      fields.extend(slots.iter().map(|(_, s)| s.llvm(&context)));
+      let union = context.struct_type(&fields, false);
+      assert_eq!(target.get_abi_size(&union), WORD + holds().size);
+      for (i, (at, _)) in slots.iter().enumerate() {
+        assert_eq!(
+          target.offset_of_element(&union, i as u32 + 1),
+          Some(WORD + at)
+        );
       }
     }
   }
