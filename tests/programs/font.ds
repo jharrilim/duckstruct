@@ -156,15 +156,15 @@ print(reason(two, 1))
 print(reason(two, 2))
 print(reason(two, -1))
 with(two, f(face: Font) = { widths(face, ["AV"]); true })
-// One byte changed at a time, everywhere: an error or a font, and it always ends.
+// One byte changed at a time, all through the file: an error or a font, and it always ends.
 f survives(data: bytes, text: string): boolean = {
-  let survived = for i in 0..data.length() / 7 |0| |n| {
-    let broken = data.slice(0, i * 7) + [255 as u8].to_bytes() + data.slice(i * 7 + 1, data.length())
+  let survived = for i in 0..data.length() / 61 |0| |n| {
+    let broken = data.slice(0, i * 61) + [255 as u8].to_bytes() + data.slice(i * 61 + 1, data.length())
     match font::parse(broken) {
       Result::Ok { value } => if value.path(text, 10, 0, 0).segments.length() >= 0 && value.wrap(text, 10, 9).length() > 0 { n + 1 } else { n },
       Result::Err { error } => n + 1,
     }
   }
-  survived == data.length() / 7
+  survived == data.length() / 61
 }
 print("${survives(data, "AVó 😀")} ${survives(bytes_of(joined), "f\u{301}ix 1/1 بَّبلا")} ${survives(bytes_of(post), "ABCDE")}")

@@ -48,26 +48,26 @@ text in both directions, and breaking lines. The user docs are `site/src/content
 91,670 of directions and 20,171 of normal forms. `tests/programs/unicode_samples` has some of each, and
 `tests/unicode/sample.py` makes it, or a program with them all.
 
-Shaping was compared with HarfBuzz 15 (December 2026), glyph by glyph and to 1/1000 of the size, on random strings of each script's letters and marks, and
-sentences, in 60 fonts (DejaVu, Liberation, FreeFont, Inter, JetBrains Mono, Source Serif, Amiri, Scheherazade, and Noto's
-Naskh, Nastaliq, Hebrew and Thai among them):
+Shaping was compared with HarfBuzz 15 (December 2026), glyph by glyph and to 1/1000 of the size, on random strings of each
+script's letters and marks, and sentences, in 109 fonts (DejaVu, Liberation, FreeFont, Inter, JetBrains Mono, Source Serif,
+Amiri, Scheherazade, and Noto's Naskh, Nastaliq, Hebrew and Thai among them), twice:
 
 | | Strings | Different |
 | --- | --- | --- |
-| Latin, Greek, Cyrillic, Armenian, Georgian | 48,300 | 0 |
-| Hebrew | 11,600 | 0 |
-| Arabic | 10,800 | 2 |
-| Syriac, Thaana, N'Ko | 5,700 | 6 |
-| Thai, Lao | 1,700 | 0 |
-| Ethiopic, Korean, Japanese, Chinese | 900 | 0 |
+| Latin, Greek, Cyrillic, Armenian, Georgian | 96,700 | 0, but for one font |
+| Hebrew | 23,200 | 0 |
+| Arabic | 21,500 | 2 |
+| Syriac, Thaana, N'Ko | 11,500 | 10 |
+| Thai, Lao | 3,400 | 0 |
+| Ethiopic, Korean, Japanese, Chinese | 1,800 | 1 |
 
-The two in Arabic are letters of several languages in one word, in Nastaliq. Those in N'Ko start with punctuation. In a font with no
-`GPOS`, where marks are put by eye, some are a few thousandths of the size to the side.
+The two in Arabic are letters of several languages in one word, in Nastaliq. Those in N'Ko start with punctuation. The one in Korean has a tone mark, which
+old texts have, in a font without it. The one font is IPA Gothic, which has no `GPOS`: marks are put by eye in it, and in 109 of 912 strings some are a little to the side.
 
-The PostScript outlines of all 10,200 glyphs of three weights of Inter, and of Loma, are those that fontTools draws. The TrueType ones were compared
+The PostScript outlines of all 7,300 glyphs of two weights of Inter, and four of Loma, are those that fontTools draws. The TrueType ones were compared
 with HarfBuzz's: about 1,000 characters in 61 fonts are the same in 59, and in two one letter (`ΐ`) is 1/1000 of the size to the side.
 
-4,300 copies of seven fonts with bytes changed at random, mostly in the tables for shaping, or cut short, were each refused or drawn, none in more than a second or two.
+1,000 copies of seven fonts with bytes changed at random, mostly in the tables for shaping, or cut short, were each refused or drawn, none in more than a second.
 `tests/programs/font` does this in little, with fonts that `tests/fonts/tiny.py` makes.
 
 ## Speed
