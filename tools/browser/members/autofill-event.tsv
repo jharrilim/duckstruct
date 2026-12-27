@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+AutofillEvent.autofillValues	attribute	declared		autofill_values	AutofillEvent	no	
+AutofillEvent.new	constructor	declared		new	AutofillEvent	?	
+AutofillEvent.refill	attribute	declared		refill	AutofillEvent	no	

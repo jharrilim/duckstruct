@@ -1,0 +1,14 @@
+member	kind	status	waits for	name	types	mdn	page
+HandwritingDrawing.addStroke	operation	declared		add_stroke	HandwritingDrawing	?	
+HandwritingDrawing.clear	operation	declared		clear	HandwritingDrawing	?	
+HandwritingDrawing.getPrediction	operation	declared		get_prediction	HandwritingDrawing	?	
+HandwritingDrawing.getStrokes	operation	declared		get_strokes	HandwritingDrawing	?	
+HandwritingDrawing.removeStroke	operation	declared		remove_stroke	HandwritingDrawing	?	
+HandwritingRecognizer.finish	operation	declared		finish	HandwritingRecognizer	?	
+HandwritingRecognizer.startDrawing	operation	declared		start_drawing	HandwritingRecognizer	?	
+HandwritingStroke.addPoint	operation	declared		add_point	HandwritingStroke	no	
+HandwritingStroke.clear	operation	declared		clear	HandwritingStroke	no	
+HandwritingStroke.getPoints	operation	declared		get_points	HandwritingStroke	no	
+HandwritingStroke.new	constructor	declared		new	HandwritingStroke	no	
+Navigator.createHandwritingRecognizer	operation	declared		create_handwriting_recognizer	Navigator	no	
+Navigator.queryHandwritingRecognizer	operation	declared		query_handwriting_recognizer	Navigator	no	

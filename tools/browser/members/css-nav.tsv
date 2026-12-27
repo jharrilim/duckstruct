@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+Element.focusableAreas	operation	declared		focusable_areas	Element	?	
+Element.getSpatialNavigationContainer	operation	declared		get_spatial_navigation_container	Element	?	
+Element.spatialNavigationSearch	operation	declared		spatial_navigation_search	Element	?	
+NavigationEvent.dir	attribute	declared		dir	NavigationEvent	?	
+NavigationEvent.new	constructor	declared		new	NavigationEvent	?	
+NavigationEvent.relatedTarget	attribute	declared		related_target	NavigationEvent	?	
+Window.navigate	operation	declared		navigate	Window	?	

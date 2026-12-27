@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+EXT_polygon_offset_clamp.POLYGON_OFFSET_CLAMP_EXT	const	declared		POLYGON_OFFSET_CLAMP_EXT	EXT_polygon_offset_clamp	?	
+EXT_polygon_offset_clamp.polygonOffsetClampEXT	operation	declared		polygon_offset_clamp_ext	EXT_polygon_offset_clamp	yes	Web/API/EXT_polygon_offset_clamp/polygonOffsetClampEXT

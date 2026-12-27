@@ -1,0 +1,16 @@
+member	kind	status	waits for	name	types	mdn	page
+HTMLModelElement.autoplay	attribute	declared		autoplay	HTMLModelElement	no	
+HTMLModelElement.boundingBoxCenter	attribute	declared		bounding_box_center	HTMLModelElement	no	
+HTMLModelElement.boundingBoxExtents	attribute	declared		bounding_box_extents	HTMLModelElement	no	
+HTMLModelElement.crossOrigin	attribute	declared		cross_origin	HTMLModelElement	?	
+HTMLModelElement.entityTransform	attribute	declared		entity_transform	HTMLModelElement	no	
+HTMLModelElement.environmentMap	attribute	declared		environment_map	HTMLModelElement	no	
+HTMLModelElement.environmentMapReady	attribute	declared		environment_map_ready	HTMLModelElement	no	
+HTMLModelElement.environmentMapRotation	attribute	declared		environment_map_rotation	HTMLModelElement	?	
+HTMLModelElement.height	attribute	declared		height	HTMLModelElement	no	
+HTMLModelElement.loop	attribute	declared		loop	HTMLModelElement	no	
+HTMLModelElement.poster	attribute	declared		poster	HTMLModelElement	?	
+HTMLModelElement.ready	attribute	declared		ready	HTMLModelElement	no	
+HTMLModelElement.src	attribute	declared		src	HTMLModelElement	no	
+HTMLModelElement.stageMode	attribute	declared		stage_mode	HTMLModelElement	no	
+HTMLModelElement.width	attribute	declared		width	HTMLModelElement	no	

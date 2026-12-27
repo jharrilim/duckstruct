@@ -1,0 +1,10 @@
+member	kind	status	waits for	name	types	mdn	page
+XRFrame.getLightEstimate	operation	declared		get_light_estimate	XRFrame	no	Web/API/XRFrame/getLightEstimate
+XRLightEstimate.primaryLightDirection	attribute	declared		primary_light_direction	XRLightEstimate	no	Web/API/XRLightEstimate/primaryLightDirection
+XRLightEstimate.primaryLightIntensity	attribute	declared		primary_light_intensity	XRLightEstimate	no	Web/API/XRLightEstimate/primaryLightIntensity
+XRLightEstimate.sphericalHarmonicsCoefficients	attribute	declared		spherical_harmonics_coefficients	XRLightEstimate	no	Web/API/XRLightEstimate/sphericalHarmonicsCoefficients
+XRLightProbe.onreflectionchange	attribute	declared		onreflectionchange	XRLightProbe	no	Web/API/XRLightProbe/reflectionchange_event
+XRLightProbe.probeSpace	attribute	declared		probe_space	XRLightProbe	no	Web/API/XRLightProbe/probeSpace
+XRSession.preferredReflectionFormat	attribute	declared		preferred_reflection_format	XRSession	no	Web/API/XRSession/preferredReflectionFormat
+XRSession.requestLightProbe	operation	declared		request_light_probe	XRSession	no	Web/API/XRSession/requestLightProbe
+XRWebGLBinding.getReflectionCubeMap	operation	declared		get_reflection_cube_map	XRWebGLBinding	no	Web/API/XRWebGLBinding/getReflectionCubeMap

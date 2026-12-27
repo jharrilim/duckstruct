@@ -1,0 +1,10 @@
+member	kind	status	waits for	name	types	mdn	page
+MediaStreamTrackHandle.new	constructor	declared		new	MediaStreamTrackHandle	no	
+MediaStreamTrackProcessor.discardedFrames	attribute	declared		discarded_frames	MediaStreamTrackProcessor	no	Web/API/MediaStreamTrackProcessor/discardedFrames
+MediaStreamTrackProcessor.new	constructor	declared		new	MediaStreamTrackProcessor	no	Web/API/MediaStreamTrackProcessor/MediaStreamTrackProcessor
+MediaStreamTrackProcessor.readable	attribute	declared		readable	MediaStreamTrackProcessor	no	Web/API/MediaStreamTrackProcessor/readable
+MediaStreamTrackProcessor.totalFrames	attribute	declared		total_frames	MediaStreamTrackProcessor	no	Web/API/MediaStreamTrackProcessor/totalFrames
+VideoTrackGenerator.muted	attribute	declared		muted	VideoTrackGenerator	no	Web/API/VideoTrackGenerator/muted
+VideoTrackGenerator.new	constructor	declared		new	VideoTrackGenerator	no	Web/API/VideoTrackGenerator/VideoTrackGenerator
+VideoTrackGenerator.track	attribute	declared		track	VideoTrackGenerator	no	Web/API/VideoTrackGenerator/track
+VideoTrackGenerator.writable	attribute	declared		writable	VideoTrackGenerator	no	Web/API/VideoTrackGenerator/writable

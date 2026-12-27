@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+Gyroscope.new	constructor	declared		new	Gyroscope	no	Web/API/Gyroscope/Gyroscope
+Gyroscope.x	attribute	declared		x	Gyroscope	no	Web/API/Gyroscope/x
+Gyroscope.y	attribute	declared		y	Gyroscope	no	Web/API/Gyroscope/y
+Gyroscope.z	attribute	declared		z	Gyroscope	no	Web/API/Gyroscope/z

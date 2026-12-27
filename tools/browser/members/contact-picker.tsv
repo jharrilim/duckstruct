@@ -1,0 +1,15 @@
+member	kind	status	waits for	name	types	mdn	page
+ContactAddress.addressLine	attribute	declared		address_line	ContactAddress	no	Web/API/ContactAddress/addressLine
+ContactAddress.city	attribute	declared		city	ContactAddress	no	Web/API/ContactAddress/city
+ContactAddress.country	attribute	declared		country	ContactAddress	no	Web/API/ContactAddress/country
+ContactAddress.dependentLocality	attribute	declared		dependent_locality	ContactAddress	no	Web/API/ContactAddress/dependentLocality
+ContactAddress.organization	attribute	declared		organization	ContactAddress	no	Web/API/ContactAddress/organization
+ContactAddress.phone	attribute	declared		phone	ContactAddress	no	Web/API/ContactAddress/phone
+ContactAddress.postalCode	attribute	declared		postal_code	ContactAddress	no	Web/API/ContactAddress/postalCode
+ContactAddress.recipient	attribute	declared		recipient	ContactAddress	no	Web/API/ContactAddress/recipient
+ContactAddress.region	attribute	declared		region	ContactAddress	no	Web/API/ContactAddress/region
+ContactAddress.sortingCode	attribute	declared		sorting_code	ContactAddress	no	Web/API/ContactAddress/sortingCode
+ContactAddress.toJSON	operation	declared		to_json	ContactAddress	no	Web/API/ContactAddress/toJSON
+ContactsManager.getProperties	operation	declared		get_properties	ContactsManager	no	Web/API/ContactsManager/getProperties
+ContactsManager.select	operation	declared		select	ContactsManager	no	Web/API/ContactsManager/select
+Navigator.contacts	attribute	declared		contacts	Navigator	no	Web/API/Navigator/contacts

@@ -1,0 +1,47 @@
+member	kind	status	waits for	name	types	mdn	page
+FontFace.ascentOverride	attribute	declared		ascent_override	FontFace	yes	Web/API/FontFace/ascentOverride
+FontFace.descentOverride	attribute	declared		descent_override	FontFace	yes	Web/API/FontFace/descentOverride
+FontFace.display	attribute	declared		display	FontFace	yes	Web/API/FontFace/display
+FontFace.family	attribute	declared		family	FontFace	yes	Web/API/FontFace/family
+FontFace.featureSettings	attribute	declared		feature_settings	FontFace	yes	Web/API/FontFace/featureSettings
+FontFace.features	attribute	declared		features	FontFace	?	
+FontFace.lineGapOverride	attribute	declared		line_gap_override	FontFace	yes	Web/API/FontFace/lineGapOverride
+FontFace.load	operation	declared		load	FontFace	yes	Web/API/FontFace/load
+FontFace.loaded	attribute	declared		loaded	FontFace	yes	Web/API/FontFace/loaded
+FontFace.new	constructor	declared		new	FontFace	yes	Web/API/FontFace/FontFace
+FontFace.palettes	attribute	declared		palettes	FontFace	?	
+FontFace.sizeAdjust	attribute	declared		size_adjust	FontFace	yes	Web/API/FontFace/sizeAdjust
+FontFace.status	attribute	declared		status	FontFace	yes	Web/API/FontFace/status
+FontFace.style	attribute	declared		style	FontFace	yes	Web/API/FontFace/style
+FontFace.unicodeRange	attribute	declared		unicode_range	FontFace	yes	Web/API/FontFace/unicodeRange
+FontFace.variant	attribute	declared		variant	FontFace	no	Web/API/FontFace/variant
+FontFace.variationSettings	attribute	declared		variation_settings	FontFace	no	Web/API/FontFace/variationSettings
+FontFace.variations	attribute	declared		variations	FontFace	?	
+FontFace.weight	attribute	declared		weight	FontFace	yes	Web/API/FontFace/weight
+FontFace.width	attribute	declared		width	FontFace	yes	
+FontFacePalette.length	attribute	declared		length	FontFacePalette	?	
+FontFacePalette.usableWithDarkBackground	attribute	declared		usable_with_dark_background	FontFacePalette	?	
+FontFacePalette.usableWithLightBackground	attribute	declared		usable_with_light_background	FontFacePalette	?	
+FontFacePalettes.length	attribute	declared		length	FontFacePalettes	?	
+FontFaceSet.add	operation	declared		add	FontFaceSet	yes	Web/API/FontFaceSet/add
+FontFaceSet.check	operation	declared		check	FontFaceSet	yes	Web/API/FontFaceSet/check
+FontFaceSet.clear	operation	declared		clear	FontFaceSet	yes	Web/API/FontFaceSet/clear
+FontFaceSet.delete	operation	declared		delete	FontFaceSet	yes	Web/API/FontFaceSet/delete
+FontFaceSet.has	operation	declared		has	FontFaceSet	yes	Web/API/FontFaceSet/has
+FontFaceSet.load	operation	declared		load	FontFaceSet	yes	Web/API/FontFaceSet/load
+FontFaceSet.onloading	attribute	declared		onloading	FontFaceSet	yes	Web/API/FontFaceSet/loading_event
+FontFaceSet.onloadingdone	attribute	declared		onloadingdone	FontFaceSet	yes	Web/API/FontFaceSet/loadingdone_event
+FontFaceSet.onloadingerror	attribute	declared		onloadingerror	FontFaceSet	yes	Web/API/FontFaceSet/loadingerror_event
+FontFaceSet.ready	attribute	declared		ready	FontFaceSet	yes	Web/API/FontFaceSet/ready
+FontFaceSet.size	attribute	declared		size	FontFaceSet	yes	Web/API/FontFaceSet/size
+FontFaceSet.status	attribute	declared		status	FontFaceSet	yes	Web/API/FontFaceSet/status
+FontFaceSetLoadEvent.fontfaces	attribute	declared		fontfaces	FontFaceSetLoadEvent	no	Web/API/FontFaceSetLoadEvent/fontfaces
+FontFaceSetLoadEvent.new	constructor	declared		new	FontFaceSetLoadEvent	no	Web/API/FontFaceSetLoadEvent/FontFaceSetLoadEvent
+FontFaceSource.fonts	attribute	declared		fonts	Document WorkerGlobalScope	yes	Web/API/Document/fonts Web/API/WorkerGlobalScope/fonts
+FontFaceVariationAxis.axisTag	attribute	declared		axis_tag	FontFaceVariationAxis	?	
+FontFaceVariationAxis.defaultValue	attribute	declared		default_value	FontFaceVariationAxis	?	
+FontFaceVariationAxis.maximumValue	attribute	declared		maximum_value	FontFaceVariationAxis	?	
+FontFaceVariationAxis.minimumValue	attribute	declared		minimum_value	FontFaceVariationAxis	?	
+FontFaceVariationAxis.name	attribute	declared		name	FontFaceVariationAxis	?	
+FontFaceVariations.has	operation	declared		has	FontFaceVariations	?	
+FontFaceVariations.size	attribute	declared		size	FontFaceVariations	?	

@@ -1,0 +1,126 @@
+member	kind	status	waits for	name	types	mdn	page
+DOMMatrix.a	attribute	declared		a	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.b	attribute	declared		b	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.c	attribute	declared		c	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.d	attribute	declared		d	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.e	attribute	declared		e	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.f	attribute	declared		f	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.invertSelf	operation	declared		invert_self	DOMMatrix	yes	Web/API/DOMMatrix/invertSelf
+DOMMatrix.m11	attribute	declared		m11	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m12	attribute	declared		m12	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m13	attribute	declared		m13	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m14	attribute	declared		m14	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m21	attribute	declared		m21	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m22	attribute	declared		m22	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m23	attribute	declared		m23	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m24	attribute	declared		m24	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m31	attribute	declared		m31	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m32	attribute	declared		m32	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m33	attribute	declared		m33	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m34	attribute	declared		m34	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m41	attribute	declared		m41	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m42	attribute	declared		m42	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m43	attribute	declared		m43	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.m44	attribute	declared		m44	DOMMatrix	yes	Web/API/DOMMatrix#instance_properties
+DOMMatrix.multiplySelf	operation	declared		multiply_self	DOMMatrix	yes	Web/API/DOMMatrix/multiplySelf
+DOMMatrix.new	constructor	declared		new	DOMMatrix	yes	Web/API/DOMMatrix/DOMMatrix
+DOMMatrix.preMultiplySelf	operation	declared		pre_multiply_self	DOMMatrix	yes	Web/API/DOMMatrix/preMultiplySelf
+DOMMatrix.rotateAxisAngleSelf	operation	declared		rotate_axis_angle_self	DOMMatrix	yes	Web/API/DOMMatrix/rotateAxisAngleSelf
+DOMMatrix.rotateFromVectorSelf	operation	declared		rotate_from_vector_self	DOMMatrix	yes	Web/API/DOMMatrix/rotateFromVectorSelf
+DOMMatrix.rotateSelf	operation	declared		rotate_self	DOMMatrix	yes	Web/API/DOMMatrix/rotateSelf
+DOMMatrix.scale3dSelf	operation	declared		scale3d_self	DOMMatrix	yes	Web/API/DOMMatrix/scale3dSelf
+DOMMatrix.scaleSelf	operation	declared		scale_self	DOMMatrix	yes	Web/API/DOMMatrix/scaleSelf
+DOMMatrix.setMatrixValue	operation	declared		set_matrix_value	DOMMatrix	yes	Web/API/DOMMatrix/setMatrixValue
+DOMMatrix.skewXSelf	operation	declared		skew_x_self	DOMMatrix	yes	Web/API/DOMMatrix/skewXSelf
+DOMMatrix.skewYSelf	operation	declared		skew_y_self	DOMMatrix	yes	Web/API/DOMMatrix/skewYSelf
+DOMMatrix.static fromFloat32Array	operation	declared		from_float32_array	DOMMatrix	yes	Web/API/DOMMatrix/fromFloat32Array_static
+DOMMatrix.static fromFloat64Array	operation	declared		from_float64_array	DOMMatrix	yes	Web/API/DOMMatrix/fromFloat64Array_static
+DOMMatrix.static fromMatrix	operation	declared		from_matrix	DOMMatrix	yes	Web/API/DOMMatrix/fromMatrix_static
+DOMMatrix.translateSelf	operation	declared		translate_self	DOMMatrix	yes	Web/API/DOMMatrix/translateSelf
+DOMMatrixReadOnly.a	attribute	declared		a	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.b	attribute	declared		b	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.c	attribute	declared		c	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.d	attribute	declared		d	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.e	attribute	declared		e	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.f	attribute	declared		f	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.flipX	operation	declared		flip_x	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/flipX
+DOMMatrixReadOnly.flipY	operation	declared		flip_y	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/flipY
+DOMMatrixReadOnly.inverse	operation	declared		inverse	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/inverse
+DOMMatrixReadOnly.is2D	attribute	declared		is_2d	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/is2D
+DOMMatrixReadOnly.isIdentity	attribute	declared		is_identity	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/isIdentity
+DOMMatrixReadOnly.m11	attribute	declared		m11	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m12	attribute	declared		m12	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m13	attribute	declared		m13	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m14	attribute	declared		m14	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m21	attribute	declared		m21	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m22	attribute	declared		m22	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m23	attribute	declared		m23	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m24	attribute	declared		m24	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m31	attribute	declared		m31	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m32	attribute	declared		m32	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m33	attribute	declared		m33	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m34	attribute	declared		m34	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m41	attribute	declared		m41	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m42	attribute	declared		m42	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m43	attribute	declared		m43	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.m44	attribute	declared		m44	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly#instance_properties
+DOMMatrixReadOnly.multiply	operation	declared		multiply	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/multiply
+DOMMatrixReadOnly.new	constructor	declared		new	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/DOMMatrixReadOnly
+DOMMatrixReadOnly.rotate	operation	declared		rotate	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/rotate
+DOMMatrixReadOnly.rotateAxisAngle	operation	declared		rotate_axis_angle	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/rotateAxisAngle
+DOMMatrixReadOnly.rotateFromVector	operation	declared		rotate_from_vector	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/rotateFromVector
+DOMMatrixReadOnly.scale	operation	declared		scale	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/scale
+DOMMatrixReadOnly.scale3d	operation	declared		scale3d	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/scale3d
+DOMMatrixReadOnly.scaleNonUniform	operation	declared		scale_non_uniform	DOMMatrixReadOnly	yes	
+DOMMatrixReadOnly.skewX	operation	declared		skew_x	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/skewX
+DOMMatrixReadOnly.skewY	operation	declared		skew_y	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/skewY
+DOMMatrixReadOnly.static fromFloat32Array	operation	declared		from_float32_array	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/fromFloat32Array_static
+DOMMatrixReadOnly.static fromFloat64Array	operation	declared		from_float64_array	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/fromFloat64Array_static
+DOMMatrixReadOnly.static fromMatrix	operation	declared		from_matrix	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/fromMatrix_static
+DOMMatrixReadOnly.toFloat32Array	operation	declared		to_float32_array	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/toFloat32Array
+DOMMatrixReadOnly.toFloat64Array	operation	declared		to_float64_array	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/toFloat64Array
+DOMMatrixReadOnly.toJSON	operation	declared		to_json	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/toJSON
+DOMMatrixReadOnly.transformPoint	operation	declared		transform_point	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/transformPoint
+DOMMatrixReadOnly.translate	operation	declared		translate	DOMMatrixReadOnly	yes	Web/API/DOMMatrixReadOnly/translate
+DOMPoint.new	constructor	declared		new	DOMPoint	yes	Web/API/DOMPoint/DOMPoint
+DOMPoint.static fromPoint	operation	declared		from_point	DOMPoint	yes	Web/API/DOMPoint/fromPoint_static
+DOMPoint.w	attribute	declared		w	DOMPoint	yes	Web/API/DOMPoint/w
+DOMPoint.x	attribute	declared		x	DOMPoint	yes	Web/API/DOMPoint/x
+DOMPoint.y	attribute	declared		y	DOMPoint	yes	Web/API/DOMPoint/y
+DOMPoint.z	attribute	declared		z	DOMPoint	yes	Web/API/DOMPoint/z
+DOMPointReadOnly.matrixTransform	operation	declared		matrix_transform	DOMPointReadOnly	yes	Web/API/DOMPointReadOnly/matrixTransform
+DOMPointReadOnly.new	constructor	declared		new	DOMPointReadOnly	yes	Web/API/DOMPointReadOnly/DOMPointReadOnly
+DOMPointReadOnly.static fromPoint	operation	declared		from_point	DOMPointReadOnly	yes	Web/API/DOMPointReadOnly/fromPoint_static
+DOMPointReadOnly.toJSON	operation	declared		to_json	DOMPointReadOnly	yes	Web/API/DOMPointReadOnly/toJSON
+DOMPointReadOnly.w	attribute	declared		w	DOMPointReadOnly	yes	Web/API/DOMPointReadOnly/w
+DOMPointReadOnly.x	attribute	declared		x	DOMPointReadOnly	yes	Web/API/DOMPointReadOnly/x
+DOMPointReadOnly.y	attribute	declared		y	DOMPointReadOnly	yes	Web/API/DOMPointReadOnly/y
+DOMPointReadOnly.z	attribute	declared		z	DOMPointReadOnly	yes	Web/API/DOMPointReadOnly/z
+DOMQuad.getBounds	operation	declared		get_bounds	DOMQuad	yes	Web/API/DOMQuad/getBounds
+DOMQuad.new	constructor	declared		new	DOMQuad	yes	Web/API/DOMQuad/DOMQuad
+DOMQuad.p1	attribute	declared		p1	DOMQuad	yes	Web/API/DOMQuad/p1
+DOMQuad.p2	attribute	declared		p2	DOMQuad	yes	Web/API/DOMQuad/p2
+DOMQuad.p3	attribute	declared		p3	DOMQuad	yes	Web/API/DOMQuad/p3
+DOMQuad.p4	attribute	declared		p4	DOMQuad	yes	Web/API/DOMQuad/p4
+DOMQuad.static fromQuad	operation	declared		from_quad	DOMQuad	yes	Web/API/DOMQuad/fromQuad_static
+DOMQuad.static fromRect	operation	declared		from_rect	DOMQuad	yes	Web/API/DOMQuad/fromRect_static
+DOMQuad.toJSON	operation	declared		to_json	DOMQuad	yes	Web/API/DOMQuad/toJSON
+DOMRect.height	attribute	declared		height	DOMRect	yes	Web/API/DOMRect/height
+DOMRect.new	constructor	declared		new	DOMRect	yes	Web/API/DOMRect/DOMRect
+DOMRect.static fromRect	operation	declared		from_rect	DOMRect	yes	Web/API/DOMRect/fromRect_static
+DOMRect.width	attribute	declared		width	DOMRect	yes	Web/API/DOMRect/width
+DOMRect.x	attribute	declared		x	DOMRect	yes	Web/API/DOMRect/x
+DOMRect.y	attribute	declared		y	DOMRect	yes	Web/API/DOMRect/y
+DOMRectList.item	operation	declared		item	DOMRectList	yes	Web/API/DOMRectList/item
+DOMRectList.length	attribute	declared		length	DOMRectList	yes	Web/API/DOMRectList/length
+DOMRectReadOnly.bottom	attribute	declared		bottom	DOMRectReadOnly	yes	Web/API/DOMRectReadOnly/bottom
+DOMRectReadOnly.height	attribute	declared		height	DOMRectReadOnly	yes	Web/API/DOMRectReadOnly/height
+DOMRectReadOnly.left	attribute	declared		left	DOMRectReadOnly	yes	Web/API/DOMRectReadOnly/left
+DOMRectReadOnly.new	constructor	declared		new	DOMRectReadOnly	yes	Web/API/DOMRectReadOnly/DOMRectReadOnly
+DOMRectReadOnly.right	attribute	declared		right	DOMRectReadOnly	yes	Web/API/DOMRectReadOnly/right
+DOMRectReadOnly.static fromRect	operation	declared		from_rect	DOMRectReadOnly	yes	Web/API/DOMRectReadOnly/fromRect_static
+DOMRectReadOnly.toJSON	operation	declared		to_json	DOMRectReadOnly	yes	Web/API/DOMRectReadOnly/toJSON
+DOMRectReadOnly.top	attribute	declared		top	DOMRectReadOnly	yes	Web/API/DOMRectReadOnly/top
+DOMRectReadOnly.width	attribute	declared		width	DOMRectReadOnly	yes	Web/API/DOMRectReadOnly/width
+DOMRectReadOnly.x	attribute	declared		x	DOMRectReadOnly	yes	Web/API/DOMRectReadOnly/x
+DOMRectReadOnly.y	attribute	declared		y	DOMRectReadOnly	yes	Web/API/DOMRectReadOnly/y

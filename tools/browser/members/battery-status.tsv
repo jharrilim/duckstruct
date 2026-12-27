@@ -1,0 +1,10 @@
+member	kind	status	waits for	name	types	mdn	page
+BatteryManager.charging	attribute	declared		charging	BatteryManager	no	Web/API/BatteryManager/charging
+BatteryManager.chargingTime	attribute	declared		charging_time	BatteryManager	no	Web/API/BatteryManager/chargingTime
+BatteryManager.dischargingTime	attribute	declared		discharging_time	BatteryManager	no	Web/API/BatteryManager/dischargingTime
+BatteryManager.level	attribute	declared		level	BatteryManager	no	Web/API/BatteryManager/level
+BatteryManager.onchargingchange	attribute	declared		onchargingchange	BatteryManager	no	Web/API/BatteryManager/chargingchange_event
+BatteryManager.onchargingtimechange	attribute	declared		onchargingtimechange	BatteryManager	no	Web/API/BatteryManager/chargingtimechange_event
+BatteryManager.ondischargingtimechange	attribute	declared		ondischargingtimechange	BatteryManager	no	Web/API/BatteryManager/dischargingtimechange_event
+BatteryManager.onlevelchange	attribute	declared		onlevelchange	BatteryManager	no	Web/API/BatteryManager/levelchange_event
+Navigator.getBattery	operation	declared		get_battery	Navigator	no	Web/API/Navigator/getBattery

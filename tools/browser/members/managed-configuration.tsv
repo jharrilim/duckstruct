@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+Navigator.managed	attribute	declared		managed	Navigator	no	
+NavigatorManagedData.getManagedConfiguration	operation	declared		get_managed_configuration	NavigatorManagedData	no	
+NavigatorManagedData.onmanagedconfigurationchange	attribute	declared		onmanagedconfigurationchange	NavigatorManagedData	no	

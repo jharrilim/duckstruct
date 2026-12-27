@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+Keyboard.lock	operation	declared		lock	Keyboard	no	Web/API/Keyboard/lock
+Keyboard.unlock	operation	declared		unlock	Keyboard	no	Web/API/Keyboard/unlock
+Navigator.keyboard	attribute	declared		keyboard	Navigator	no	Web/API/Navigator/keyboard

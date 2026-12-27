@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+Navigator.login	attribute	declared		login	Navigator	no	Web/API/Navigator/login
+NavigatorLogin.setStatus	operation	declared		set_status	NavigatorLogin	no	Web/API/NavigatorLogin/setStatus

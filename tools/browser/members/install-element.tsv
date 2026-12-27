@@ -1,0 +1,11 @@
+member	kind	status	waits for	name	types	mdn	page
+GlobalEventHandlers.oninstallresult	attribute	declared		oninstallresult	Document HTMLElement MathMLElement SVGElement Window	?	
+HTMLInstallElement.invalidReason	attribute	declared		invalid_reason	HTMLInstallElement	no	Web/API/HTMLInstallElement/invalidReason
+HTMLInstallElement.isValid	attribute	declared		is_valid	HTMLInstallElement	no	Web/API/HTMLInstallElement/isValid
+HTMLInstallElement.manifest	attribute	declared		manifest	HTMLInstallElement	no	Web/API/HTMLInstallElement/manifest
+HTMLInstallElement.manifestId	attribute	declared		manifest_id	HTMLInstallElement	no	Web/API/HTMLInstallElement/manifestId
+HTMLInstallElement.new	constructor	declared		new	HTMLInstallElement	no	
+HTMLInstallElement.onvalidationstatuschange	attribute	declared		onvalidationstatuschange	HTMLInstallElement	no	Web/API/HTMLInstallElement/validationstatuschange_event
+InstallResultEvent.new	constructor	declared		new	InstallResultEvent	no	Web/API/InstallResultEvent/InstallResultEvent
+InstallResultEvent.result	attribute	declared		result	InstallResultEvent	no	Web/API/InstallResultEvent/result
+Navigator.install	operation	declared		install	Navigator	no	Web/API/Navigator/install

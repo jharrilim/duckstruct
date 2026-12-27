@@ -1,0 +1,96 @@
+member	kind	status	waits for	name	types	mdn	page
+IDBCursor.advance	operation	declared		advance	IDBCursor	yes	Web/API/IDBCursor/advance
+IDBCursor.continue	operation	declared		continue	IDBCursor	yes	Web/API/IDBCursor/continue
+IDBCursor.continuePrimaryKey	operation	declared		continue_primary_key	IDBCursor	yes	Web/API/IDBCursor/continuePrimaryKey
+IDBCursor.delete	operation	declared		delete	IDBCursor	yes	Web/API/IDBCursor/delete
+IDBCursor.direction	attribute	declared		direction	IDBCursor	yes	Web/API/IDBCursor/direction
+IDBCursor.key	attribute	declared		key	IDBCursor	yes	Web/API/IDBCursor/key
+IDBCursor.primaryKey	attribute	declared		primary_key	IDBCursor	yes	Web/API/IDBCursor/primaryKey
+IDBCursor.request	attribute	declared		request	IDBCursor	yes	Web/API/IDBCursor/request
+IDBCursor.source	attribute	declared		source	IDBCursor	yes	Web/API/IDBCursor/source
+IDBCursor.update	operation	declared		update	IDBCursor	yes	Web/API/IDBCursor/update
+IDBCursorWithValue.value	attribute	declared		value	IDBCursorWithValue	yes	Web/API/IDBCursorWithValue/value
+IDBDatabase.close	operation	declared		close	IDBDatabase	yes	Web/API/IDBDatabase/close
+IDBDatabase.createObjectStore	operation	declared		create_object_store	IDBDatabase	yes	Web/API/IDBDatabase/createObjectStore
+IDBDatabase.deleteObjectStore	operation	declared		delete_object_store	IDBDatabase	yes	Web/API/IDBDatabase/deleteObjectStore
+IDBDatabase.name	attribute	declared		name	IDBDatabase	yes	Web/API/IDBDatabase/name
+IDBDatabase.objectStoreNames	attribute	declared		object_store_names	IDBDatabase	yes	Web/API/IDBDatabase/objectStoreNames
+IDBDatabase.onabort	attribute	declared		onabort	IDBDatabase	yes	Web/API/IDBTransaction/abort_event
+IDBDatabase.onclose	attribute	declared		onclose	IDBDatabase	yes	Web/API/IDBDatabase/close_event
+IDBDatabase.onerror	attribute	declared		onerror	IDBDatabase	yes	Web/API/HTMLElement/error_event
+IDBDatabase.onversionchange	attribute	declared		onversionchange	IDBDatabase	yes	Web/API/IDBDatabase/versionchange_event
+IDBDatabase.transaction	operation	declared		transaction	IDBDatabase	yes	Web/API/IDBDatabase/transaction
+IDBDatabase.version	attribute	declared		version	IDBDatabase	yes	Web/API/IDBDatabase/version
+IDBFactory.cmp	operation	declared		cmp	IDBFactory	yes	Web/API/IDBFactory/cmp
+IDBFactory.databases	operation	declared		databases	IDBFactory	yes	Web/API/IDBFactory/databases
+IDBFactory.deleteDatabase	operation	declared		delete_database	IDBFactory	yes	Web/API/IDBFactory/deleteDatabase
+IDBFactory.open	operation	declared		open	IDBFactory	yes	Web/API/IDBFactory/open
+IDBIndex.count	operation	declared		count	IDBIndex	yes	Web/API/IDBIndex/count
+IDBIndex.get	operation	declared		get	IDBIndex	yes	Web/API/IDBIndex/get
+IDBIndex.getAll	operation	declared		get_all	IDBIndex	yes	Web/API/IDBIndex/getAll
+IDBIndex.getAllKeys	operation	declared		get_all_keys	IDBIndex	yes	Web/API/IDBIndex/getAllKeys
+IDBIndex.getAllRecords	operation	declared		get_all_records	IDBIndex	yes	Web/API/IDBIndex/getAllRecords
+IDBIndex.getKey	operation	declared		get_key	IDBIndex	yes	Web/API/IDBIndex/getKey
+IDBIndex.keyPath	attribute	declared		key_path	IDBIndex	yes	Web/API/IDBIndex/keyPath
+IDBIndex.multiEntry	attribute	declared		multi_entry	IDBIndex	yes	Web/API/IDBIndex/multiEntry
+IDBIndex.name	attribute	declared		name	IDBIndex	yes	Web/API/IDBIndex/name
+IDBIndex.objectStore	attribute	declared		object_store	IDBIndex	yes	Web/API/IDBIndex/objectStore
+IDBIndex.openCursor	operation	declared		open_cursor	IDBIndex	yes	Web/API/IDBIndex/openCursor
+IDBIndex.openKeyCursor	operation	declared		open_key_cursor	IDBIndex	yes	Web/API/IDBIndex/openKeyCursor
+IDBIndex.unique	attribute	declared		unique	IDBIndex	yes	Web/API/IDBIndex/unique
+IDBKeyRange.includes	operation	declared		includes	IDBKeyRange	yes	Web/API/IDBKeyRange/includes
+IDBKeyRange.lower	attribute	declared		lower	IDBKeyRange	yes	Web/API/IDBKeyRange/lower
+IDBKeyRange.lowerOpen	attribute	declared		lower_open	IDBKeyRange	yes	Web/API/IDBKeyRange/lowerOpen
+IDBKeyRange.static bound	operation	declared		bound	IDBKeyRange	yes	Web/API/IDBKeyRange/bound_static
+IDBKeyRange.static lowerBound	operation	declared		lower_bound	IDBKeyRange	yes	Web/API/IDBKeyRange/lowerBound_static
+IDBKeyRange.static only	operation	declared		only	IDBKeyRange	yes	Web/API/IDBKeyRange/only_static
+IDBKeyRange.static upperBound	operation	declared		upper_bound	IDBKeyRange	yes	Web/API/IDBKeyRange/upperBound_static
+IDBKeyRange.upper	attribute	declared		upper	IDBKeyRange	yes	Web/API/IDBKeyRange/upper
+IDBKeyRange.upperOpen	attribute	declared		upper_open	IDBKeyRange	yes	Web/API/IDBKeyRange/upperOpen
+IDBObjectStore.add	operation	declared		add	IDBObjectStore	yes	Web/API/IDBObjectStore/add
+IDBObjectStore.autoIncrement	attribute	declared		auto_increment	IDBObjectStore	yes	Web/API/IDBObjectStore/autoIncrement
+IDBObjectStore.clear	operation	declared		clear	IDBObjectStore	yes	Web/API/IDBObjectStore/clear
+IDBObjectStore.count	operation	declared		count	IDBObjectStore	yes	Web/API/IDBObjectStore/count
+IDBObjectStore.createIndex	operation	declared		create_index	IDBObjectStore	yes	Web/API/IDBObjectStore/createIndex
+IDBObjectStore.delete	operation	declared		delete	IDBObjectStore	yes	Web/API/IDBObjectStore/delete
+IDBObjectStore.deleteIndex	operation	declared		delete_index	IDBObjectStore	yes	Web/API/IDBObjectStore/deleteIndex
+IDBObjectStore.get	operation	declared		get	IDBObjectStore	yes	Web/API/IDBObjectStore/get
+IDBObjectStore.getAll	operation	declared		get_all	IDBObjectStore	yes	Web/API/IDBObjectStore/getAll
+IDBObjectStore.getAllKeys	operation	declared		get_all_keys	IDBObjectStore	yes	Web/API/IDBObjectStore/getAllKeys
+IDBObjectStore.getAllRecords	operation	declared		get_all_records	IDBObjectStore	yes	Web/API/IDBObjectStore/getAllRecords
+IDBObjectStore.getKey	operation	declared		get_key	IDBObjectStore	yes	Web/API/IDBObjectStore/getKey
+IDBObjectStore.index	operation	declared		index	IDBObjectStore	yes	Web/API/IDBObjectStore/index
+IDBObjectStore.indexNames	attribute	declared		index_names	IDBObjectStore	yes	Web/API/IDBObjectStore/indexNames
+IDBObjectStore.keyPath	attribute	declared		key_path	IDBObjectStore	yes	Web/API/IDBObjectStore/keyPath
+IDBObjectStore.name	attribute	declared		name	IDBObjectStore	yes	Web/API/IDBObjectStore/name
+IDBObjectStore.openCursor	operation	declared		open_cursor	IDBObjectStore	yes	Web/API/IDBObjectStore/openCursor
+IDBObjectStore.openKeyCursor	operation	declared		open_key_cursor	IDBObjectStore	yes	Web/API/IDBObjectStore/openKeyCursor
+IDBObjectStore.put	operation	declared		put	IDBObjectStore	yes	Web/API/IDBObjectStore/put
+IDBObjectStore.transaction	attribute	declared		transaction	IDBObjectStore	yes	Web/API/IDBObjectStore/transaction
+IDBOpenDBRequest.onblocked	attribute	declared		onblocked	IDBOpenDBRequest	yes	Web/API/IDBOpenDBRequest/blocked_event
+IDBOpenDBRequest.onupgradeneeded	attribute	declared		onupgradeneeded	IDBOpenDBRequest	yes	Web/API/IDBOpenDBRequest/upgradeneeded_event
+IDBRecord.key	attribute	declared		key	IDBRecord	yes	
+IDBRecord.primaryKey	attribute	declared		primary_key	IDBRecord	yes	
+IDBRecord.value	attribute	declared		value	IDBRecord	yes	
+IDBRequest.error	attribute	declared		error	IDBRequest	yes	Web/API/IDBRequest/error
+IDBRequest.onerror	attribute	declared		onerror	IDBRequest	yes	Web/API/IDBRequest/error_event
+IDBRequest.onsuccess	attribute	declared		onsuccess	IDBRequest	yes	Web/API/IDBRequest/success_event
+IDBRequest.readyState	attribute	declared		ready_state	IDBRequest	yes	Web/API/IDBRequest/readyState
+IDBRequest.result	attribute	declared		result	IDBRequest	yes	Web/API/IDBRequest/result
+IDBRequest.source	attribute	declared		source	IDBRequest	yes	Web/API/IDBRequest/source
+IDBRequest.transaction	attribute	declared		transaction	IDBRequest	yes	Web/API/IDBRequest/transaction
+IDBTransaction.abort	operation	declared		abort	IDBTransaction	yes	Web/API/IDBTransaction/abort
+IDBTransaction.commit	operation	declared		commit	IDBTransaction	yes	Web/API/IDBTransaction/commit
+IDBTransaction.db	attribute	declared		db	IDBTransaction	yes	Web/API/IDBTransaction/db
+IDBTransaction.durability	attribute	declared		durability	IDBTransaction	yes	Web/API/IDBTransaction/durability
+IDBTransaction.error	attribute	declared		error	IDBTransaction	yes	Web/API/IDBTransaction/error
+IDBTransaction.mode	attribute	declared		mode	IDBTransaction	yes	Web/API/IDBTransaction/mode
+IDBTransaction.objectStore	operation	declared		object_store	IDBTransaction	yes	Web/API/IDBTransaction/objectStore
+IDBTransaction.objectStoreNames	attribute	declared		object_store_names	IDBTransaction	yes	Web/API/IDBTransaction/objectStoreNames
+IDBTransaction.onabort	attribute	declared		onabort	IDBTransaction	yes	Web/API/IDBTransaction/abort_event
+IDBTransaction.oncomplete	attribute	declared		oncomplete	IDBTransaction	yes	Web/API/IDBTransaction/complete_event
+IDBTransaction.onerror	attribute	declared		onerror	IDBTransaction	yes	Web/API/IDBTransaction/error_event
+IDBVersionChangeEvent.new	constructor	declared		new	IDBVersionChangeEvent	yes	Web/API/IDBVersionChangeEvent/IDBVersionChangeEvent
+IDBVersionChangeEvent.newVersion	attribute	declared		new_version	IDBVersionChangeEvent	yes	Web/API/IDBVersionChangeEvent/newVersion
+IDBVersionChangeEvent.oldVersion	attribute	declared		old_version	IDBVersionChangeEvent	yes	Web/API/IDBVersionChangeEvent/oldVersion
+WindowOrWorkerGlobalScope.indexedDB	attribute	declared		indexed_db	Window WorkerGlobalScope	yes	Web/API/Window/indexedDB -

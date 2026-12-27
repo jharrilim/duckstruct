@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+CSS.supports	operation	declared		supports	CSS	yes	Web/API/CSS/supports_static
+CSSConditionRule.conditionText	attribute	declared		condition_text	CSSConditionRule	yes	Web/API/CSSConditionRule/conditionText
+CSSMediaRule.matches	attribute	declared		matches	CSSMediaRule	no	
+CSSMediaRule.media	attribute	declared		media	CSSMediaRule	yes	Web/API/CSSMediaRule/media
+CSSRule.SUPPORTS_RULE	const	declared		SUPPORTS_RULE	CSSRule	?	
+CSSSupportsRule.matches	attribute	declared		matches	CSSSupportsRule	no	

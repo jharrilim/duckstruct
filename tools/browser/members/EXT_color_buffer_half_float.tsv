@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+EXT_color_buffer_half_float.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT	const	declared		FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT	EXT_color_buffer_half_float	?	
+EXT_color_buffer_half_float.RGB16F_EXT	const	declared		RGB16F_EXT	EXT_color_buffer_half_float	?	
+EXT_color_buffer_half_float.RGBA16F_EXT	const	declared		RGBA16F_EXT	EXT_color_buffer_half_float	?	
+EXT_color_buffer_half_float.UNSIGNED_NORMALIZED_EXT	const	declared		UNSIGNED_NORMALIZED_EXT	EXT_color_buffer_half_float	?	

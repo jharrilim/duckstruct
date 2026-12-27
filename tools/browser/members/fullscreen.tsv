@@ -1,0 +1,10 @@
+member	kind	status	waits for	name	types	mdn	page
+Document.exitFullscreen	operation	declared		exit_fullscreen	Document	yes	Web/API/Document/exitFullscreen
+Document.fullscreen	attribute	declared		fullscreen	Document	yes	Web/API/Document/fullscreen
+Document.fullscreenEnabled	attribute	declared		fullscreen_enabled	Document	yes	Web/API/Document/fullscreenEnabled
+Document.onfullscreenchange	attribute	declared		onfullscreenchange	Document	yes	Web/API/Document/fullscreenchange_event
+Document.onfullscreenerror	attribute	declared		onfullscreenerror	Document	yes	Web/API/Document/fullscreenerror_event
+DocumentOrShadowRoot.fullscreenElement	attribute	declared		fullscreen_element	Document ShadowRoot	yes	Web/API/Document/fullscreenElement Web/API/ShadowRoot/fullscreenElement
+Element.onfullscreenchange	attribute	declared		onfullscreenchange	Element	yes	Web/API/Element/fullscreenchange_event
+Element.onfullscreenerror	attribute	declared		onfullscreenerror	Element	yes	Web/API/Element/fullscreenerror_event
+Element.requestFullscreen	operation	declared		request_fullscreen	Element	yes	Web/API/Element/requestFullscreen

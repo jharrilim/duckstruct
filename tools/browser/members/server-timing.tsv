@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+PerformanceResourceTiming.serverTiming	attribute	declared		server_timing	PerformanceResourceTiming	yes	Web/API/PerformanceResourceTiming/serverTiming
+PerformanceServerTiming.description	attribute	declared		description	PerformanceServerTiming	yes	Web/API/PerformanceServerTiming/description
+PerformanceServerTiming.duration	attribute	declared		duration	PerformanceServerTiming	yes	Web/API/PerformanceServerTiming/duration
+PerformanceServerTiming.name	attribute	declared		name	PerformanceServerTiming	yes	Web/API/PerformanceServerTiming/name
+PerformanceServerTiming.toJSON	operation	declared		to_json	PerformanceServerTiming	yes	Web/API/PerformanceServerTiming/toJSON

@@ -1,0 +1,9 @@
+member	kind	status	waits for	name	types	mdn	page
+LayoutShift.hadRecentInput	attribute	declared		had_recent_input	LayoutShift	no	Web/API/LayoutShift/hadRecentInput
+LayoutShift.lastInputTime	attribute	declared		last_input_time	LayoutShift	no	Web/API/LayoutShift/lastInputTime
+LayoutShift.sources	attribute	declared		sources	LayoutShift	no	Web/API/LayoutShift/sources
+LayoutShift.toJSON	operation	declared		to_json	LayoutShift	no	Web/API/LayoutShift/toJSON
+LayoutShift.value	attribute	declared		value	LayoutShift	no	Web/API/LayoutShift/value
+LayoutShiftAttribution.currentRect	attribute	declared		current_rect	LayoutShiftAttribution	no	Web/API/LayoutShiftAttribution/currentRect
+LayoutShiftAttribution.node	attribute	declared		node	LayoutShiftAttribution	no	Web/API/LayoutShiftAttribution/node
+LayoutShiftAttribution.previousRect	attribute	declared		previous_rect	LayoutShiftAttribution	no	Web/API/LayoutShiftAttribution/previousRect

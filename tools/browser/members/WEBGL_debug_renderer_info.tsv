@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_debug_renderer_info.UNMASKED_RENDERER_WEBGL	const	declared		UNMASKED_RENDERER_WEBGL	WEBGL_debug_renderer_info	?	
+WEBGL_debug_renderer_info.UNMASKED_VENDOR_WEBGL	const	declared		UNMASKED_VENDOR_WEBGL	WEBGL_debug_renderer_info	?	

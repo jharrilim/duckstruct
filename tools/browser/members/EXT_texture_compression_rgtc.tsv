@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+EXT_texture_compression_rgtc.COMPRESSED_RED_GREEN_RGTC2_EXT	const	declared		COMPRESSED_RED_GREEN_RGTC2_EXT	EXT_texture_compression_rgtc	?	
+EXT_texture_compression_rgtc.COMPRESSED_RED_RGTC1_EXT	const	declared		COMPRESSED_RED_RGTC1_EXT	EXT_texture_compression_rgtc	?	
+EXT_texture_compression_rgtc.COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT	const	declared		COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT	EXT_texture_compression_rgtc	?	
+EXT_texture_compression_rgtc.COMPRESSED_SIGNED_RED_RGTC1_EXT	const	declared		COMPRESSED_SIGNED_RED_RGTC1_EXT	EXT_texture_compression_rgtc	?	

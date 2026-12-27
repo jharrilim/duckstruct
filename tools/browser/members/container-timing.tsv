@@ -1,0 +1,19 @@
+member	kind	status	waits for	name	types	mdn	page
+ContentfulPaint.element	attribute	declared		element	ContentfulPaint	?	
+ContentfulPaint.id	attribute	declared		id	ContentfulPaint	?	
+ContentfulPaint.loadTime	attribute	declared		load_time	ContentfulPaint	?	
+ContentfulPaint.naturalHeight	attribute	declared		natural_height	ContentfulPaint	?	
+ContentfulPaint.naturalWidth	attribute	declared		natural_width	ContentfulPaint	?	
+ContentfulPaint.size	attribute	declared		size	ContentfulPaint	?	
+ContentfulPaint.toJSON	operation	declared		to_json	ContentfulPaint	?	
+ContentfulPaint.url	attribute	declared		url	ContentfulPaint	?	
+HTMLElement.containerTiming	attribute	declared		container_timing	HTMLElement	no	Web/API/HTMLElement/containerTiming
+HTMLElement.containerTimingIgnore	attribute	declared		container_timing_ignore	HTMLElement	no	Web/API/HTMLElement/containerTimingIgnore
+Performance.getContainerTiming	operation	declared		get_container_timing	Performance	?	
+PerformanceContainerTiming.firstContentfulPaint	attribute	declared		first_contentful_paint	PerformanceContainerTiming	?	
+PerformanceContainerTiming.identifier	attribute	declared		identifier	PerformanceContainerTiming	no	Web/API/PerformanceContainerTiming/identifier
+PerformanceContainerTiming.largestContentfulPaint	attribute	declared		largest_contentful_paint	PerformanceContainerTiming	?	
+PerformanceContainerTiming.largestNewElementPaint	attribute	declared		largest_new_element_paint	PerformanceContainerTiming	?	
+PerformanceContainerTiming.rootElement	attribute	declared		root_element	PerformanceContainerTiming	no	Web/API/PerformanceContainerTiming/rootElement
+PerformanceContainerTiming.size	attribute	declared		size	PerformanceContainerTiming	no	Web/API/PerformanceContainerTiming/size
+PerformanceContainerTiming.toJSON	operation	declared		to_json	PerformanceContainerTiming	no	Web/API/PerformanceContainerTiming/toJSON

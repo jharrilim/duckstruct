@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+Viewport.segments	attribute	declared		segments	Viewport	no	Web/API/Viewport/segments
+Window.viewport	attribute	declared		viewport	Window	no	Web/API/Window/viewport

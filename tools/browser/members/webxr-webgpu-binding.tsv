@@ -1,0 +1,16 @@
+member	kind	status	waits for	name	types	mdn	page
+XRGPUBinding.createCubeLayer	operation	declared		create_cube_layer	XRGPUBinding	no	
+XRGPUBinding.createCylinderLayer	operation	declared		create_cylinder_layer	XRGPUBinding	no	
+XRGPUBinding.createEquirectLayer	operation	declared		create_equirect_layer	XRGPUBinding	no	
+XRGPUBinding.createProjectionLayer	operation	declared		create_projection_layer	XRGPUBinding	no	
+XRGPUBinding.createQuadLayer	operation	declared		create_quad_layer	XRGPUBinding	no	
+XRGPUBinding.getPreferredColorFormat	operation	declared		get_preferred_color_format	XRGPUBinding	no	
+XRGPUBinding.getSubImage	operation	declared		get_sub_image	XRGPUBinding	no	
+XRGPUBinding.getViewSubImage	operation	declared		get_view_sub_image	XRGPUBinding	no	
+XRGPUBinding.nativeProjectionScaleFactor	attribute	declared		native_projection_scale_factor	XRGPUBinding	no	
+XRGPUBinding.new	constructor	declared		new	XRGPUBinding	no	
+XRGPUBinding.usesDepthValues	attribute	declared		uses_depth_values	XRGPUBinding	no	
+XRGPUSubImage.colorTexture	attribute	declared		color_texture	XRGPUSubImage	no	
+XRGPUSubImage.depthStencilTexture	attribute	declared		depth_stencil_texture	XRGPUSubImage	no	
+XRGPUSubImage.getViewDescriptor	operation	declared		get_view_descriptor	XRGPUSubImage	no	
+XRGPUSubImage.motionVectorTexture	attribute	declared		motion_vector_texture	XRGPUSubImage	no	

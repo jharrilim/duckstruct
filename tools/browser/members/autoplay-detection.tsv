@@ -1,0 +1,2 @@
+member	kind	status	waits for	name	types	mdn	page
+Navigator.getAutoplayPolicy	operation	declared		get_autoplay_policy	Navigator	no	Web/API/Navigator/getAutoplayPolicy

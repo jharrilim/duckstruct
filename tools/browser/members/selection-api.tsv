@@ -1,0 +1,29 @@
+member	kind	status	waits for	name	types	mdn	page
+Document.getSelection	operation	declared		get_selection	Document	yes	Web/API/Document/getSelection
+GlobalEventHandlers.onselectionchange	attribute	declared		onselectionchange	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Document/selectionchange_event - - - -
+GlobalEventHandlers.onselectstart	attribute	declared		onselectstart	Document HTMLElement MathMLElement SVGElement Window	?	
+Selection.addRange	operation	declared		add_range	Selection	yes	Web/API/Selection/addRange
+Selection.anchorNode	attribute	declared		anchor_node	Selection	yes	Web/API/Selection/anchorNode
+Selection.anchorOffset	attribute	declared		anchor_offset	Selection	yes	Web/API/Selection/anchorOffset
+Selection.collapse	operation	declared		collapse	Selection	yes	Web/API/Selection/collapse
+Selection.collapseToEnd	operation	declared		collapse_to_end	Selection	yes	Web/API/Selection/collapseToEnd
+Selection.collapseToStart	operation	declared		collapse_to_start	Selection	yes	Web/API/Selection/collapseToStart
+Selection.containsNode	operation	declared		contains_node	Selection	yes	Web/API/Selection/containsNode
+Selection.deleteFromDocument	operation	declared		delete_from_document	Selection	yes	Web/API/Selection/deleteFromDocument
+Selection.direction	attribute	declared		direction	Selection	yes	Web/API/Selection/direction
+Selection.empty	operation	declared		empty	Selection	yes	Web/API/Selection/empty
+Selection.extend	operation	declared		extend	Selection	yes	Web/API/Selection/extend
+Selection.focusNode	attribute	declared		focus_node	Selection	yes	Web/API/Selection/focusNode
+Selection.focusOffset	attribute	declared		focus_offset	Selection	yes	Web/API/Selection/focusOffset
+Selection.getComposedRanges	operation	declared		get_composed_ranges	Selection	yes	Web/API/Selection/getComposedRanges
+Selection.getRangeAt	operation	declared		get_range_at	Selection	yes	Web/API/Selection/getRangeAt
+Selection.isCollapsed	attribute	declared		is_collapsed	Selection	yes	Web/API/Selection/isCollapsed
+Selection.modify	operation	declared		modify	Selection	yes	Web/API/Selection/modify
+Selection.rangeCount	attribute	declared		range_count	Selection	yes	Web/API/Selection/rangeCount
+Selection.removeAllRanges	operation	declared		remove_all_ranges	Selection	yes	Web/API/Selection/removeAllRanges
+Selection.removeRange	operation	declared		remove_range	Selection	yes	Web/API/Selection/removeRange
+Selection.selectAllChildren	operation	declared		select_all_children	Selection	yes	Web/API/Selection/selectAllChildren
+Selection.setBaseAndExtent	operation	declared		set_base_and_extent	Selection	yes	Web/API/Selection/setBaseAndExtent
+Selection.setPosition	operation	declared		set_position	Selection	yes	Web/API/Selection/setPosition
+Selection.type	attribute	declared		type	Selection	yes	Web/API/Selection/type
+Window.getSelection	operation	declared		get_selection	Window	yes	Web/API/Window/getSelection

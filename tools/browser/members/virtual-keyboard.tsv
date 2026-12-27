@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+ElementContentEditable.virtualKeyboardPolicy	attribute	declared		virtual_keyboard_policy	HTMLElement	no	Web/API/HTMLElement/virtualKeyboardPolicy
+Navigator.virtualKeyboard	attribute	declared		virtual_keyboard	Navigator	no	Web/API/Navigator/virtualKeyboard
+VirtualKeyboard.boundingRect	attribute	declared		bounding_rect	VirtualKeyboard	no	Web/API/VirtualKeyboard/boundingRect
+VirtualKeyboard.hide	operation	declared		hide	VirtualKeyboard	no	Web/API/VirtualKeyboard/hide
+VirtualKeyboard.ongeometrychange	attribute	declared		ongeometrychange	VirtualKeyboard	no	Web/API/VirtualKeyboard/geometrychange_event
+VirtualKeyboard.overlaysContent	attribute	declared		overlays_content	VirtualKeyboard	no	Web/API/VirtualKeyboard/overlaysContent
+VirtualKeyboard.show	operation	declared		show	VirtualKeyboard	no	Web/API/VirtualKeyboard/show

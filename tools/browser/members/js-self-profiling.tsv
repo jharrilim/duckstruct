@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+Profiler.new	constructor	declared		new	Profiler	no	Web/API/Profiler/Profiler
+Profiler.sampleInterval	attribute	declared		sample_interval	Profiler	no	
+Profiler.stop	operation	declared		stop	Profiler	no	Web/API/Profiler/stop
+Profiler.stopped	attribute	declared		stopped	Profiler	no	

@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+AbsoluteOrientationSensor.new	constructor	declared		new	AbsoluteOrientationSensor	no	Web/API/AbsoluteOrientationSensor/AbsoluteOrientationSensor
+OrientationSensor.populateMatrix	operation	declared		populate_matrix	OrientationSensor	no	Web/API/OrientationSensor/populateMatrix
+OrientationSensor.quaternion	attribute	declared		quaternion	OrientationSensor	no	Web/API/OrientationSensor/quaternion
+RelativeOrientationSensor.new	constructor	declared		new	RelativeOrientationSensor	no	Web/API/RelativeOrientationSensor/RelativeOrientationSensor

@@ -1,0 +1,46 @@
+member	kind	status	waits for	name	types	mdn	page
+DeviceChangeEvent.devices	attribute	declared		devices	DeviceChangeEvent	?	
+DeviceChangeEvent.new	constructor	declared		new	DeviceChangeEvent	?	
+DeviceChangeEvent.userInsertedDevices	attribute	declared		user_inserted_devices	DeviceChangeEvent	?	
+InputDeviceInfo.getCapabilities	operation	declared		get_capabilities	InputDeviceInfo	no	Web/API/InputDeviceInfo/getCapabilities
+MediaDeviceInfo.deviceId	attribute	declared		device_id	MediaDeviceInfo	yes	Web/API/MediaDeviceInfo/deviceId
+MediaDeviceInfo.groupId	attribute	declared		group_id	MediaDeviceInfo	yes	Web/API/MediaDeviceInfo/groupId
+MediaDeviceInfo.kind	attribute	declared		kind	MediaDeviceInfo	yes	Web/API/MediaDeviceInfo/kind
+MediaDeviceInfo.label	attribute	declared		label	MediaDeviceInfo	yes	Web/API/MediaDeviceInfo/label
+MediaDeviceInfo.toJSON	operation	declared		to_json	MediaDeviceInfo	yes	Web/API/MediaDeviceInfo/toJSON
+MediaDevices.enumerateDevices	operation	declared		enumerate_devices	MediaDevices	yes	Web/API/MediaDevices/enumerateDevices
+MediaDevices.getSupportedConstraints	operation	declared		get_supported_constraints	MediaDevices	yes	Web/API/MediaDevices/getSupportedConstraints
+MediaDevices.getUserMedia	operation	declared		get_user_media	MediaDevices	yes	Web/API/MediaDevices/getUserMedia
+MediaDevices.ondevicechange	attribute	declared		ondevicechange	MediaDevices	yes	Web/API/MediaDevices/devicechange_event
+MediaStream.active	attribute	declared		active	MediaStream	yes	Web/API/MediaStream/active
+MediaStream.addTrack	operation	declared		add_track	MediaStream	yes	Web/API/MediaStream/addTrack
+MediaStream.clone	operation	declared		clone	MediaStream	yes	Web/API/MediaStream/clone
+MediaStream.getAudioTracks	operation	declared		get_audio_tracks	MediaStream	yes	Web/API/MediaStream/getAudioTracks
+MediaStream.getTrackById	operation	declared		get_track_by_id	MediaStream	yes	Web/API/MediaStream/getTrackById
+MediaStream.getTracks	operation	declared		get_tracks	MediaStream	yes	Web/API/MediaStream/getTracks
+MediaStream.getVideoTracks	operation	declared		get_video_tracks	MediaStream	yes	Web/API/MediaStream/getVideoTracks
+MediaStream.id	attribute	declared		id	MediaStream	yes	Web/API/MediaStream/id
+MediaStream.new	constructor	declared		new	MediaStream	yes	Web/API/MediaStream/MediaStream
+MediaStream.onaddtrack	attribute	declared		onaddtrack	MediaStream	yes	Web/API/MediaStream/addtrack_event
+MediaStream.onremovetrack	attribute	declared		onremovetrack	MediaStream	yes	Web/API/MediaStream/removetrack_event
+MediaStream.removeTrack	operation	declared		remove_track	MediaStream	yes	Web/API/MediaStream/removeTrack
+MediaStreamTrack.applyConstraints	operation	declared		apply_constraints	MediaStreamTrack	yes	Web/API/MediaStreamTrack/applyConstraints
+MediaStreamTrack.clone	operation	declared		clone	MediaStreamTrack	yes	Web/API/MediaStreamTrack/clone
+MediaStreamTrack.enabled	attribute	declared		enabled	MediaStreamTrack	yes	Web/API/MediaStreamTrack/enabled
+MediaStreamTrack.getCapabilities	operation	declared		get_capabilities	MediaStreamTrack	yes	Web/API/MediaStreamTrack/getCapabilities
+MediaStreamTrack.getConstraints	operation	declared		get_constraints	MediaStreamTrack	yes	Web/API/MediaStreamTrack/getConstraints
+MediaStreamTrack.getSettings	operation	declared		get_settings	MediaStreamTrack	yes	Web/API/MediaStreamTrack/getSettings
+MediaStreamTrack.id	attribute	declared		id	MediaStreamTrack	yes	Web/API/MediaStreamTrack/id
+MediaStreamTrack.kind	attribute	declared		kind	MediaStreamTrack	yes	Web/API/MediaStreamTrack/kind
+MediaStreamTrack.label	attribute	declared		label	MediaStreamTrack	yes	Web/API/MediaStreamTrack/label
+MediaStreamTrack.muted	attribute	declared		muted	MediaStreamTrack	yes	Web/API/MediaStreamTrack/muted
+MediaStreamTrack.onended	attribute	declared		onended	MediaStreamTrack	yes	Web/API/MediaStreamTrack/ended_event
+MediaStreamTrack.onmute	attribute	declared		onmute	MediaStreamTrack	yes	Web/API/MediaStreamTrack/mute_event
+MediaStreamTrack.onunmute	attribute	declared		onunmute	MediaStreamTrack	yes	Web/API/MediaStreamTrack/unmute_event
+MediaStreamTrack.readyState	attribute	declared		ready_state	MediaStreamTrack	yes	Web/API/MediaStreamTrack/readyState
+MediaStreamTrack.stop	operation	declared		stop	MediaStreamTrack	yes	Web/API/MediaStreamTrack/stop
+MediaStreamTrackEvent.new	constructor	declared		new	MediaStreamTrackEvent	yes	Web/API/MediaStreamTrackEvent/MediaStreamTrackEvent
+MediaStreamTrackEvent.track	attribute	declared		track	MediaStreamTrackEvent	yes	Web/API/MediaStreamTrackEvent/track
+Navigator.mediaDevices	attribute	declared		media_devices	Navigator	yes	Web/API/Navigator/mediaDevices
+OverconstrainedError.constraint	attribute	declared		constraint	OverconstrainedError	no	Web/API/OverconstrainedError/constraint
+OverconstrainedError.new	constructor	declared		new	OverconstrainedError	no	Web/API/OverconstrainedError/OverconstrainedError

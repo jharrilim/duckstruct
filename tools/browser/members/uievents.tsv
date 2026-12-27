@@ -1,0 +1,35 @@
+member	kind	status	waits for	name	types	mdn	page
+CompositionEvent.data	attribute	declared		data	CompositionEvent	yes	Web/API/CompositionEvent/data
+CompositionEvent.initCompositionEvent	operation	declared		init_composition_event	CompositionEvent	yes	Web/API/CompositionEvent/initCompositionEvent
+CompositionEvent.new	constructor	declared		new	CompositionEvent	yes	Web/API/CompositionEvent/CompositionEvent
+FocusEvent.new	constructor	declared		new	FocusEvent	yes	Web/API/FocusEvent/FocusEvent
+FocusEvent.relatedTarget	attribute	declared		related_target	FocusEvent	yes	Web/API/FocusEvent/relatedTarget
+InputEvent.data	attribute	declared		data	InputEvent	yes	Web/API/InputEvent/data
+InputEvent.inputType	attribute	declared		input_type	InputEvent	yes	Web/API/InputEvent/inputType
+InputEvent.isComposing	attribute	declared		is_composing	InputEvent	yes	Web/API/InputEvent/isComposing
+InputEvent.new	constructor	declared		new	InputEvent	yes	Web/API/InputEvent/InputEvent
+KeyboardEvent.DOM_KEY_LOCATION_LEFT	const	declared		DOM_KEY_LOCATION_LEFT	KeyboardEvent	?	
+KeyboardEvent.DOM_KEY_LOCATION_NUMPAD	const	declared		DOM_KEY_LOCATION_NUMPAD	KeyboardEvent	?	
+KeyboardEvent.DOM_KEY_LOCATION_RIGHT	const	declared		DOM_KEY_LOCATION_RIGHT	KeyboardEvent	?	
+KeyboardEvent.DOM_KEY_LOCATION_STANDARD	const	declared		DOM_KEY_LOCATION_STANDARD	KeyboardEvent	?	
+KeyboardEvent.altKey	attribute	declared		alt_key	KeyboardEvent	yes	Web/API/KeyboardEvent/altKey
+KeyboardEvent.charCode	attribute	declared		char_code	KeyboardEvent	yes	Web/API/KeyboardEvent/charCode
+KeyboardEvent.code	attribute	declared		code	KeyboardEvent	yes	Web/API/KeyboardEvent/code
+KeyboardEvent.ctrlKey	attribute	declared		ctrl_key	KeyboardEvent	yes	Web/API/KeyboardEvent/ctrlKey
+KeyboardEvent.getModifierState	operation	declared		get_modifier_state	KeyboardEvent	yes	Web/API/KeyboardEvent/getModifierState
+KeyboardEvent.initKeyboardEvent	operation	declared		init_keyboard_event	KeyboardEvent	yes	Web/API/KeyboardEvent/initKeyboardEvent
+KeyboardEvent.isComposing	attribute	declared		is_composing	KeyboardEvent	yes	Web/API/KeyboardEvent/isComposing
+KeyboardEvent.key	attribute	declared		key	KeyboardEvent	yes	Web/API/KeyboardEvent/key
+KeyboardEvent.keyCode	attribute	declared		key_code	KeyboardEvent	yes	Web/API/KeyboardEvent/keyCode
+KeyboardEvent.location	attribute	declared		location	KeyboardEvent	yes	Web/API/KeyboardEvent/location
+KeyboardEvent.metaKey	attribute	declared		meta_key	KeyboardEvent	yes	Web/API/KeyboardEvent/metaKey
+KeyboardEvent.new	constructor	declared		new	KeyboardEvent	yes	Web/API/KeyboardEvent/KeyboardEvent
+KeyboardEvent.repeat	attribute	declared		repeat	KeyboardEvent	yes	Web/API/KeyboardEvent/repeat
+KeyboardEvent.shiftKey	attribute	declared		shift_key	KeyboardEvent	yes	Web/API/KeyboardEvent/shiftKey
+TextEvent.data	attribute	declared		data	TextEvent	yes	Web/API/TextEvent/data
+TextEvent.initTextEvent	operation	declared		init_text_event	TextEvent	yes	Web/API/TextEvent/initTextEvent
+UIEvent.detail	attribute	declared		detail	UIEvent	yes	Web/API/UIEvent/detail
+UIEvent.initUIEvent	operation	declared		init_ui_event	UIEvent	yes	Web/API/UIEvent/initUIEvent
+UIEvent.new	constructor	declared		new	UIEvent	yes	Web/API/UIEvent/UIEvent
+UIEvent.view	attribute	declared		view	UIEvent	yes	Web/API/UIEvent/view
+UIEvent.which	attribute	declared		which	UIEvent	yes	Web/API/UIEvent/which

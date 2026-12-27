@@ -1,0 +1,10 @@
+member	kind	status	waits for	name	types	mdn	page
+GlobalEventHandlers.onoverscrollcancel	attribute	declared		onoverscrollcancel	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onoverscrollchanging	attribute	declared		onoverscrollchanging	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onoverscrollend	attribute	declared		onoverscrollend	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onoverscrollstart	attribute	declared		onoverscrollstart	Document HTMLElement MathMLElement SVGElement Window	?	
+HTMLElement.overscrollArea	attribute	declared		overscroll_area	HTMLElement	?	
+HTMLElement.overscrollContainer	attribute	declared		overscroll_container	HTMLElement	?	
+OverscrollEvent.new	constructor	declared		new	OverscrollEvent	no	
+OverscrollEvent.overscrollTarget	attribute	declared		overscroll_target	OverscrollEvent	no	
+OverscrollEvent.overscrolling	attribute	declared		overscrolling	OverscrollEvent	no	

@@ -1,0 +1,2 @@
+member	kind	status	waits for	name	types	mdn	page
+GlobalPrivacyControl.globalPrivacyControl	attribute	declared		global_privacy_control	Navigator WorkerNavigator	yes	Web/API/Navigator/globalPrivacyControl Web/API/WorkerNavigator/globalPrivacyControl

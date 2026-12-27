@@ -1,0 +1,13 @@
+member	kind	status	waits for	name	types	mdn	page
+URLPattern.exec	operation	declared		exec	URLPattern	yes	Web/API/URLPattern/exec
+URLPattern.hasRegExpGroups	attribute	declared		has_reg_exp_groups	URLPattern	yes	Web/API/URLPattern/hasRegExpGroups
+URLPattern.hash	attribute	declared		hash	URLPattern	yes	Web/API/URLPattern/hash
+URLPattern.hostname	attribute	declared		hostname	URLPattern	yes	Web/API/URLPattern/hostname
+URLPattern.new	constructor	declared		new	URLPattern	yes	Web/API/URLPattern/URLPattern
+URLPattern.password	attribute	declared		password	URLPattern	yes	Web/API/URLPattern/password
+URLPattern.pathname	attribute	declared		pathname	URLPattern	yes	Web/API/URLPattern/pathname
+URLPattern.port	attribute	declared		port	URLPattern	yes	Web/API/URLPattern/port
+URLPattern.protocol	attribute	declared		protocol	URLPattern	yes	Web/API/URLPattern/protocol
+URLPattern.search	attribute	declared		search	URLPattern	yes	Web/API/URLPattern/search
+URLPattern.test	operation	declared		test	URLPattern	yes	Web/API/URLPattern/test
+URLPattern.username	attribute	declared		username	URLPattern	yes	Web/API/URLPattern/username

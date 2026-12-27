@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+Performance.clearMarks	operation	declared		clear_marks	Performance	yes	Web/API/Performance/clearMarks
+Performance.clearMeasures	operation	declared		clear_measures	Performance	yes	Web/API/Performance/clearMeasures
+Performance.mark	operation	declared		mark	Performance	yes	Web/API/Performance/mark
+Performance.measure	operation	declared		measure	Performance	yes	Web/API/Performance/measure
+PerformanceMark.detail	attribute	declared		detail	PerformanceMark	yes	Web/API/PerformanceMark/detail
+PerformanceMark.new	constructor	declared		new	PerformanceMark	yes	Web/API/PerformanceMark/PerformanceMark
+PerformanceMeasure.detail	attribute	declared		detail	PerformanceMeasure	yes	Web/API/PerformanceMeasure/detail

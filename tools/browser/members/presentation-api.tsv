@@ -1,0 +1,30 @@
+member	kind	status	waits for	name	types	mdn	page
+Navigator.presentation	attribute	declared		presentation	Navigator	no	Web/API/Navigator/presentation
+Presentation.defaultRequest	attribute	declared		default_request	Presentation	no	Web/API/Presentation/defaultRequest
+Presentation.receiver	attribute	declared		receiver	Presentation	no	Web/API/Presentation/receiver
+PresentationAvailability.onchange	attribute	declared		onchange	PresentationAvailability	no	
+PresentationAvailability.value	attribute	declared		value	PresentationAvailability	no	Web/API/PresentationAvailability/value
+PresentationConnection.binaryType	attribute	declared		binary_type	PresentationConnection	no	Web/API/PresentationConnection/binaryType
+PresentationConnection.close	operation	declared		close	PresentationConnection	no	Web/API/PresentationConnection/close
+PresentationConnection.id	attribute	declared		id	PresentationConnection	no	Web/API/PresentationConnection/id
+PresentationConnection.onclose	attribute	declared		onclose	PresentationConnection	no	
+PresentationConnection.onconnect	attribute	declared		onconnect	PresentationConnection	no	
+PresentationConnection.onmessage	attribute	declared		onmessage	PresentationConnection	no	
+PresentationConnection.onterminate	attribute	declared		onterminate	PresentationConnection	no	
+PresentationConnection.send	operation	declared		send	PresentationConnection	no	Web/API/PresentationConnection/send
+PresentationConnection.state	attribute	declared		state	PresentationConnection	no	Web/API/PresentationConnection/state
+PresentationConnection.terminate	operation	declared		terminate	PresentationConnection	no	Web/API/PresentationConnection/terminate
+PresentationConnection.url	attribute	declared		url	PresentationConnection	no	Web/API/PresentationConnection/url
+PresentationConnectionAvailableEvent.connection	attribute	declared		connection	PresentationConnectionAvailableEvent	no	Web/API/PresentationConnectionAvailableEvent/connection
+PresentationConnectionAvailableEvent.new	constructor	declared		new	PresentationConnectionAvailableEvent	no	Web/API/PresentationConnectionAvailableEvent/PresentationConnectionAvailableEvent
+PresentationConnectionCloseEvent.message	attribute	declared		message	PresentationConnectionCloseEvent	no	
+PresentationConnectionCloseEvent.new	constructor	declared		new	PresentationConnectionCloseEvent	no	
+PresentationConnectionCloseEvent.reason	attribute	declared		reason	PresentationConnectionCloseEvent	no	
+PresentationConnectionList.connections	attribute	declared		connections	PresentationConnectionList	no	
+PresentationConnectionList.onconnectionavailable	attribute	declared		onconnectionavailable	PresentationConnectionList	no	
+PresentationReceiver.connectionList	attribute	declared		connection_list	PresentationReceiver	no	
+PresentationRequest.getAvailability	operation	declared		get_availability	PresentationRequest	no	Web/API/PresentationRequest/getAvailability
+PresentationRequest.new	constructor	declared		new	PresentationRequest	no	Web/API/PresentationRequest/PresentationRequest
+PresentationRequest.onconnectionavailable	attribute	declared		onconnectionavailable	PresentationRequest	no	
+PresentationRequest.reconnect	operation	declared		reconnect	PresentationRequest	no	Web/API/PresentationRequest/reconnect
+PresentationRequest.start	operation	declared		start	PresentationRequest	no	Web/API/PresentationRequest/start

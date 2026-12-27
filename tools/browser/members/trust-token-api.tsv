@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+Document.hasPrivateToken	operation	declared		has_private_token	Document	no	Web/API/Document/hasPrivateToken
+Document.hasRedemptionRecord	operation	declared		has_redemption_record	Document	no	Web/API/Document/hasRedemptionRecord
+HTMLIFrameElement.privateToken	attribute	declared		private_token	HTMLIFrameElement	no	Web/API/HTMLIFrameElement/privateToken
+XMLHttpRequest.setPrivateToken	operation	declared		set_private_token	XMLHttpRequest	no	Web/API/XMLHttpRequest/setPrivateToken

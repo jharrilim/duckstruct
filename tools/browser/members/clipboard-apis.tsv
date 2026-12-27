@@ -1,0 +1,16 @@
+member	kind	status	waits for	name	types	mdn	page
+Clipboard.read	operation	declared		read	Clipboard	yes	Web/API/Clipboard/read
+Clipboard.readText	operation	declared		read_text	Clipboard	yes	Web/API/Clipboard/readText
+Clipboard.write	operation	declared		write	Clipboard	yes	Web/API/Clipboard/write
+Clipboard.writeText	operation	declared		write_text	Clipboard	yes	Web/API/Clipboard/writeText
+ClipboardChangeEvent.changeId	attribute	declared		change_id	ClipboardChangeEvent	no	Web/API/ClipboardChangeEvent/changeId
+ClipboardChangeEvent.new	constructor	declared		new	ClipboardChangeEvent	no	Web/API/ClipboardChangeEvent/ClipboardChangeEvent
+ClipboardChangeEvent.types	attribute	declared		types	ClipboardChangeEvent	no	Web/API/ClipboardChangeEvent/types
+ClipboardEvent.clipboardData	attribute	declared		clipboard_data	ClipboardEvent	yes	Web/API/ClipboardEvent/clipboardData
+ClipboardEvent.new	constructor	declared		new	ClipboardEvent	yes	Web/API/ClipboardEvent/ClipboardEvent
+ClipboardItem.getType	operation	declared		get_type	ClipboardItem	yes	Web/API/ClipboardItem/getType
+ClipboardItem.new	constructor	declared		new	ClipboardItem	yes	Web/API/ClipboardItem/ClipboardItem
+ClipboardItem.presentationStyle	attribute	declared		presentation_style	ClipboardItem	no	Web/API/ClipboardItem/presentationStyle
+ClipboardItem.static supports	operation	declared		supports	ClipboardItem	yes	Web/API/ClipboardItem/supports_static
+ClipboardItem.types	attribute	declared		types	ClipboardItem	yes	Web/API/ClipboardItem/types
+Navigator.clipboard	attribute	declared		clipboard	Navigator	yes	Web/API/Navigator/clipboard

@@ -1,0 +1,778 @@
+member	kind	status	waits for	name	types	mdn	page
+CSSStyleProperties.accentColor	attribute	declared		accent_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/accent-color
+CSSStyleProperties.alignContent	attribute	declared		align_content	CSSStyleProperties	yes	Web/CSS/Reference/Properties/align-content
+CSSStyleProperties.alignItems	attribute	declared		align_items	CSSStyleProperties	yes	Web/CSS/Reference/Properties/align-items
+CSSStyleProperties.alignSelf	attribute	declared		align_self	CSSStyleProperties	yes	Web/CSS/Reference/Properties/align-self
+CSSStyleProperties.alignmentBaseline	attribute	declared		alignment_baseline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/alignment-baseline
+CSSStyleProperties.all	attribute	declared		all	CSSStyleProperties	yes	Web/CSS/Reference/Properties/all
+CSSStyleProperties.anchorName	attribute	declared		anchor_name	CSSStyleProperties	yes	Web/CSS/Reference/Properties/anchor-name
+CSSStyleProperties.anchorScope	attribute	declared		anchor_scope	CSSStyleProperties	yes	Web/CSS/Reference/Properties/anchor-scope
+CSSStyleProperties.animation	attribute	declared		animation	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation
+CSSStyleProperties.animationComposition	attribute	declared		animation_composition	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-composition
+CSSStyleProperties.animationDelay	attribute	declared		animation_delay	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-delay
+CSSStyleProperties.animationDelayEnd	attribute	declared		animation_delay_end	CSSStyleProperties	?	
+CSSStyleProperties.animationDelayStart	attribute	declared		animation_delay_start	CSSStyleProperties	?	
+CSSStyleProperties.animationDirection	attribute	declared		animation_direction	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-direction
+CSSStyleProperties.animationDuration	attribute	declared		animation_duration	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-duration
+CSSStyleProperties.animationFillMode	attribute	declared		animation_fill_mode	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-fill-mode
+CSSStyleProperties.animationIterationCount	attribute	declared		animation_iteration_count	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-iteration-count
+CSSStyleProperties.animationName	attribute	declared		animation_name	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-name
+CSSStyleProperties.animationPlayState	attribute	declared		animation_play_state	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-play-state
+CSSStyleProperties.animationRange	attribute	declared		animation_range	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-range
+CSSStyleProperties.animationRangeCenter	attribute	declared		animation_range_center	CSSStyleProperties	?	
+CSSStyleProperties.animationRangeEnd	attribute	declared		animation_range_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-range-end
+CSSStyleProperties.animationRangeStart	attribute	declared		animation_range_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-range-start
+CSSStyleProperties.animationTimeline	attribute	declared		animation_timeline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-timeline
+CSSStyleProperties.animationTimingFunction	attribute	declared		animation_timing_function	CSSStyleProperties	yes	Web/CSS/Reference/Properties/animation-timing-function
+CSSStyleProperties.animationTrigger	attribute	declared		animation_trigger	CSSStyleProperties	no	Web/CSS/Reference/Properties/animation-trigger
+CSSStyleProperties.appearance	attribute	declared		appearance	CSSStyleProperties	yes	Web/CSS/Reference/Properties/appearance
+CSSStyleProperties.aspectRatio	attribute	declared		aspect_ratio	CSSStyleProperties	yes	Web/CSS/Reference/Properties/aspect-ratio
+CSSStyleProperties.backdropFilter	attribute	declared		backdrop_filter	CSSStyleProperties	yes	Web/CSS/Reference/Properties/backdrop-filter
+CSSStyleProperties.backfaceVisibility	attribute	declared		backface_visibility	CSSStyleProperties	yes	Web/CSS/Reference/Properties/backface-visibility
+CSSStyleProperties.background	attribute	declared		background	CSSStyleProperties	yes	Web/CSS/Reference/Properties/background
+CSSStyleProperties.backgroundAttachment	attribute	declared		background_attachment	CSSStyleProperties	yes	Web/CSS/Reference/Properties/background-attachment
+CSSStyleProperties.backgroundBlendMode	attribute	declared		background_blend_mode	CSSStyleProperties	yes	Web/CSS/Reference/Properties/background-blend-mode
+CSSStyleProperties.backgroundClip	attribute	declared		background_clip	CSSStyleProperties	yes	Web/CSS/Reference/Properties/background-clip
+CSSStyleProperties.backgroundColor	attribute	declared		background_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/background-color
+CSSStyleProperties.backgroundImage	attribute	declared		background_image	CSSStyleProperties	yes	Web/CSS/Reference/Properties/background-image
+CSSStyleProperties.backgroundOrigin	attribute	declared		background_origin	CSSStyleProperties	yes	Web/CSS/Reference/Properties/background-origin
+CSSStyleProperties.backgroundPosition	attribute	declared		background_position	CSSStyleProperties	yes	Web/CSS/Reference/Properties/background-position
+CSSStyleProperties.backgroundPositionBlock	attribute	declared		background_position_block	CSSStyleProperties	?	
+CSSStyleProperties.backgroundPositionInline	attribute	declared		background_position_inline	CSSStyleProperties	?	
+CSSStyleProperties.backgroundPositionX	attribute	declared		background_position_x	CSSStyleProperties	yes	Web/CSS/Reference/Properties/background-position-x
+CSSStyleProperties.backgroundPositionY	attribute	declared		background_position_y	CSSStyleProperties	yes	Web/CSS/Reference/Properties/background-position-y
+CSSStyleProperties.backgroundRepeat	attribute	declared		background_repeat	CSSStyleProperties	yes	Web/CSS/Reference/Properties/background-repeat
+CSSStyleProperties.backgroundRepeatBlock	attribute	declared		background_repeat_block	CSSStyleProperties	?	
+CSSStyleProperties.backgroundRepeatInline	attribute	declared		background_repeat_inline	CSSStyleProperties	?	
+CSSStyleProperties.backgroundRepeatX	attribute	declared		background_repeat_x	CSSStyleProperties	?	
+CSSStyleProperties.backgroundRepeatY	attribute	declared		background_repeat_y	CSSStyleProperties	?	
+CSSStyleProperties.backgroundSize	attribute	declared		background_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/background-size
+CSSStyleProperties.baselineShift	attribute	declared		baseline_shift	CSSStyleProperties	yes	Web/CSS/Reference/Properties/baseline-shift
+CSSStyleProperties.baselineSource	attribute	declared		baseline_source	CSSStyleProperties	no	Web/CSS/Reference/Properties/baseline-source
+CSSStyleProperties.blockEllipsis	attribute	declared		block_ellipsis	CSSStyleProperties	no	
+CSSStyleProperties.blockSize	attribute	declared		block_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/block-size
+CSSStyleProperties.blockStep	attribute	declared		block_step	CSSStyleProperties	?	
+CSSStyleProperties.blockStepAlign	attribute	declared		block_step_align	CSSStyleProperties	?	
+CSSStyleProperties.blockStepInsert	attribute	declared		block_step_insert	CSSStyleProperties	?	
+CSSStyleProperties.blockStepRound	attribute	declared		block_step_round	CSSStyleProperties	?	
+CSSStyleProperties.blockStepSize	attribute	declared		block_step_size	CSSStyleProperties	?	
+CSSStyleProperties.bookmarkLabel	attribute	declared		bookmark_label	CSSStyleProperties	?	
+CSSStyleProperties.bookmarkLevel	attribute	declared		bookmark_level	CSSStyleProperties	?	
+CSSStyleProperties.bookmarkState	attribute	declared		bookmark_state	CSSStyleProperties	?	
+CSSStyleProperties.border	attribute	declared		border	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border
+CSSStyleProperties.borderBlock	attribute	declared		border_block	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-block
+CSSStyleProperties.borderBlockClip	attribute	declared		border_block_clip	CSSStyleProperties	?	
+CSSStyleProperties.borderBlockColor	attribute	declared		border_block_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-block-color
+CSSStyleProperties.borderBlockEnd	attribute	declared		border_block_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-block-end
+CSSStyleProperties.borderBlockEndClip	attribute	declared		border_block_end_clip	CSSStyleProperties	?	
+CSSStyleProperties.borderBlockEndColor	attribute	declared		border_block_end_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-block-end-color
+CSSStyleProperties.borderBlockEndRadius	attribute	declared		border_block_end_radius	CSSStyleProperties	no	
+CSSStyleProperties.borderBlockEndStyle	attribute	declared		border_block_end_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-block-end-style
+CSSStyleProperties.borderBlockEndWidth	attribute	declared		border_block_end_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-block-end-width
+CSSStyleProperties.borderBlockStart	attribute	declared		border_block_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-block-start
+CSSStyleProperties.borderBlockStartClip	attribute	declared		border_block_start_clip	CSSStyleProperties	?	
+CSSStyleProperties.borderBlockStartColor	attribute	declared		border_block_start_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-block-start-color
+CSSStyleProperties.borderBlockStartRadius	attribute	declared		border_block_start_radius	CSSStyleProperties	no	
+CSSStyleProperties.borderBlockStartStyle	attribute	declared		border_block_start_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-block-start-style
+CSSStyleProperties.borderBlockStartWidth	attribute	declared		border_block_start_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-block-start-width
+CSSStyleProperties.borderBlockStyle	attribute	declared		border_block_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-block-style
+CSSStyleProperties.borderBlockWidth	attribute	declared		border_block_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-block-width
+CSSStyleProperties.borderBottom	attribute	declared		border_bottom	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-bottom
+CSSStyleProperties.borderBottomClip	attribute	declared		border_bottom_clip	CSSStyleProperties	?	
+CSSStyleProperties.borderBottomColor	attribute	declared		border_bottom_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-bottom-color
+CSSStyleProperties.borderBottomLeftRadius	attribute	declared		border_bottom_left_radius	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-bottom-left-radius
+CSSStyleProperties.borderBottomRadius	attribute	declared		border_bottom_radius	CSSStyleProperties	no	
+CSSStyleProperties.borderBottomRightRadius	attribute	declared		border_bottom_right_radius	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-bottom-right-radius
+CSSStyleProperties.borderBottomStyle	attribute	declared		border_bottom_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-bottom-style
+CSSStyleProperties.borderBottomWidth	attribute	declared		border_bottom_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-bottom-width
+CSSStyleProperties.borderBoundary	attribute	declared		border_boundary	CSSStyleProperties	?	
+CSSStyleProperties.borderClip	attribute	declared		border_clip	CSSStyleProperties	?	
+CSSStyleProperties.borderCollapse	attribute	declared		border_collapse	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-collapse
+CSSStyleProperties.borderColor	attribute	declared		border_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-color
+CSSStyleProperties.borderEndEndRadius	attribute	declared		border_end_end_radius	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-end-end-radius
+CSSStyleProperties.borderEndStartRadius	attribute	declared		border_end_start_radius	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-end-start-radius
+CSSStyleProperties.borderImage	attribute	declared		border_image	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-image
+CSSStyleProperties.borderImageOutset	attribute	declared		border_image_outset	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-image-outset
+CSSStyleProperties.borderImageRepeat	attribute	declared		border_image_repeat	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-image-repeat
+CSSStyleProperties.borderImageSlice	attribute	declared		border_image_slice	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-image-slice
+CSSStyleProperties.borderImageSource	attribute	declared		border_image_source	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-image-source
+CSSStyleProperties.borderImageWidth	attribute	declared		border_image_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-image-width
+CSSStyleProperties.borderInline	attribute	declared		border_inline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-inline
+CSSStyleProperties.borderInlineClip	attribute	declared		border_inline_clip	CSSStyleProperties	?	
+CSSStyleProperties.borderInlineColor	attribute	declared		border_inline_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-inline-color
+CSSStyleProperties.borderInlineEnd	attribute	declared		border_inline_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-inline-end
+CSSStyleProperties.borderInlineEndClip	attribute	declared		border_inline_end_clip	CSSStyleProperties	?	
+CSSStyleProperties.borderInlineEndColor	attribute	declared		border_inline_end_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-inline-end-color
+CSSStyleProperties.borderInlineEndRadius	attribute	declared		border_inline_end_radius	CSSStyleProperties	no	
+CSSStyleProperties.borderInlineEndStyle	attribute	declared		border_inline_end_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-inline-end-style
+CSSStyleProperties.borderInlineEndWidth	attribute	declared		border_inline_end_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-inline-end-width
+CSSStyleProperties.borderInlineStart	attribute	declared		border_inline_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-inline-start
+CSSStyleProperties.borderInlineStartClip	attribute	declared		border_inline_start_clip	CSSStyleProperties	?	
+CSSStyleProperties.borderInlineStartColor	attribute	declared		border_inline_start_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-inline-start-color
+CSSStyleProperties.borderInlineStartRadius	attribute	declared		border_inline_start_radius	CSSStyleProperties	no	
+CSSStyleProperties.borderInlineStartStyle	attribute	declared		border_inline_start_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-inline-start-style
+CSSStyleProperties.borderInlineStartWidth	attribute	declared		border_inline_start_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-inline-start-width
+CSSStyleProperties.borderInlineStyle	attribute	declared		border_inline_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-inline-style
+CSSStyleProperties.borderInlineWidth	attribute	declared		border_inline_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-inline-width
+CSSStyleProperties.borderLeft	attribute	declared		border_left	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-left
+CSSStyleProperties.borderLeftClip	attribute	declared		border_left_clip	CSSStyleProperties	?	
+CSSStyleProperties.borderLeftColor	attribute	declared		border_left_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-left-color
+CSSStyleProperties.borderLeftRadius	attribute	declared		border_left_radius	CSSStyleProperties	no	
+CSSStyleProperties.borderLeftStyle	attribute	declared		border_left_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-left-style
+CSSStyleProperties.borderLeftWidth	attribute	declared		border_left_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-left-width
+CSSStyleProperties.borderLimit	attribute	declared		border_limit	CSSStyleProperties	?	
+CSSStyleProperties.borderRadius	attribute	declared		border_radius	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-radius
+CSSStyleProperties.borderRight	attribute	declared		border_right	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-right
+CSSStyleProperties.borderRightClip	attribute	declared		border_right_clip	CSSStyleProperties	?	
+CSSStyleProperties.borderRightColor	attribute	declared		border_right_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-right-color
+CSSStyleProperties.borderRightRadius	attribute	declared		border_right_radius	CSSStyleProperties	no	
+CSSStyleProperties.borderRightStyle	attribute	declared		border_right_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-right-style
+CSSStyleProperties.borderRightWidth	attribute	declared		border_right_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-right-width
+CSSStyleProperties.borderShape	attribute	declared		border_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/border-shape
+CSSStyleProperties.borderSpacing	attribute	declared		border_spacing	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-spacing
+CSSStyleProperties.borderStartEndRadius	attribute	declared		border_start_end_radius	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-start-end-radius
+CSSStyleProperties.borderStartStartRadius	attribute	declared		border_start_start_radius	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-start-start-radius
+CSSStyleProperties.borderStyle	attribute	declared		border_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-style
+CSSStyleProperties.borderTop	attribute	declared		border_top	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-top
+CSSStyleProperties.borderTopClip	attribute	declared		border_top_clip	CSSStyleProperties	?	
+CSSStyleProperties.borderTopColor	attribute	declared		border_top_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-top-color
+CSSStyleProperties.borderTopLeftRadius	attribute	declared		border_top_left_radius	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-top-left-radius
+CSSStyleProperties.borderTopRadius	attribute	declared		border_top_radius	CSSStyleProperties	no	
+CSSStyleProperties.borderTopRightRadius	attribute	declared		border_top_right_radius	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-top-right-radius
+CSSStyleProperties.borderTopStyle	attribute	declared		border_top_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-top-style
+CSSStyleProperties.borderTopWidth	attribute	declared		border_top_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-top-width
+CSSStyleProperties.borderWidth	attribute	declared		border_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/border-width
+CSSStyleProperties.bottom	attribute	declared		bottom	CSSStyleProperties	yes	Web/CSS/Reference/Properties/bottom
+CSSStyleProperties.boxDecorationBreak	attribute	declared		box_decoration_break	CSSStyleProperties	yes	Web/CSS/Reference/Properties/box-decoration-break
+CSSStyleProperties.boxShadow	attribute	declared		box_shadow	CSSStyleProperties	yes	Web/CSS/Reference/Properties/box-shadow
+CSSStyleProperties.boxShadowBlur	attribute	declared		box_shadow_blur	CSSStyleProperties	?	
+CSSStyleProperties.boxShadowColor	attribute	declared		box_shadow_color	CSSStyleProperties	?	
+CSSStyleProperties.boxShadowOffset	attribute	declared		box_shadow_offset	CSSStyleProperties	?	
+CSSStyleProperties.boxShadowPosition	attribute	declared		box_shadow_position	CSSStyleProperties	?	
+CSSStyleProperties.boxShadowSpread	attribute	declared		box_shadow_spread	CSSStyleProperties	?	
+CSSStyleProperties.boxSizing	attribute	declared		box_sizing	CSSStyleProperties	yes	Web/CSS/Reference/Properties/box-sizing
+CSSStyleProperties.boxSnap	attribute	declared		box_snap	CSSStyleProperties	?	
+CSSStyleProperties.breakAfter	attribute	declared		break_after	CSSStyleProperties	yes	Web/CSS/Reference/Properties/break-after
+CSSStyleProperties.breakBefore	attribute	declared		break_before	CSSStyleProperties	yes	Web/CSS/Reference/Properties/break-before
+CSSStyleProperties.breakInside	attribute	declared		break_inside	CSSStyleProperties	yes	Web/CSS/Reference/Properties/break-inside
+CSSStyleProperties.captionSide	attribute	declared		caption_side	CSSStyleProperties	yes	Web/CSS/Reference/Properties/caption-side
+CSSStyleProperties.caret	attribute	declared		caret	CSSStyleProperties	?	
+CSSStyleProperties.caretAnimation	attribute	declared		caret_animation	CSSStyleProperties	no	Web/CSS/Reference/Properties/caret-animation
+CSSStyleProperties.caretColor	attribute	declared		caret_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/caret-color
+CSSStyleProperties.caretShape	attribute	declared		caret_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/caret-shape
+CSSStyleProperties.clear	attribute	declared		clear	CSSStyleProperties	yes	Web/CSS/Reference/Properties/clear
+CSSStyleProperties.clip	attribute	declared		clip	CSSStyleProperties	yes	Web/CSS/Reference/Properties/clip
+CSSStyleProperties.clipPath	attribute	declared		clip_path	CSSStyleProperties	yes	Web/CSS/Reference/Properties/clip-path
+CSSStyleProperties.clipRule	attribute	declared		clip_rule	CSSStyleProperties	yes	Web/CSS/Reference/Properties/clip-rule
+CSSStyleProperties.color	attribute	declared		color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/color
+CSSStyleProperties.colorAdjust	attribute	declared		color_adjust	CSSStyleProperties	no	
+CSSStyleProperties.colorInterpolation	attribute	declared		color_interpolation	CSSStyleProperties	yes	Web/CSS/Reference/Properties/color-interpolation
+CSSStyleProperties.colorInterpolationFilters	attribute	declared		color_interpolation_filters	CSSStyleProperties	yes	Web/CSS/Reference/Properties/color-interpolation-filters
+CSSStyleProperties.colorScheme	attribute	declared		color_scheme	CSSStyleProperties	yes	Web/CSS/Reference/Properties/color-scheme
+CSSStyleProperties.columnCount	attribute	declared		column_count	CSSStyleProperties	yes	Web/CSS/Reference/Properties/column-count
+CSSStyleProperties.columnFill	attribute	declared		column_fill	CSSStyleProperties	yes	Web/CSS/Reference/Properties/column-fill
+CSSStyleProperties.columnGap	attribute	declared		column_gap	CSSStyleProperties	yes	Web/CSS/Reference/Properties/column-gap
+CSSStyleProperties.columnHeight	attribute	declared		column_height	CSSStyleProperties	no	Web/CSS/Reference/Properties/column-height
+CSSStyleProperties.columnRule	attribute	declared		column_rule	CSSStyleProperties	yes	Web/CSS/Reference/Properties/column-rule
+CSSStyleProperties.columnRuleBreak	attribute	declared		column_rule_break	CSSStyleProperties	no	Web/CSS/Reference/Properties/column-rule-break
+CSSStyleProperties.columnRuleColor	attribute	declared		column_rule_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/column-rule-color
+CSSStyleProperties.columnRuleInset	attribute	declared		column_rule_inset	CSSStyleProperties	no	Web/CSS/Reference/Properties/column-rule-inset
+CSSStyleProperties.columnRuleInsetCap	attribute	declared		column_rule_inset_cap	CSSStyleProperties	no	Web/CSS/Reference/Properties/column-rule-inset-cap
+CSSStyleProperties.columnRuleInsetCapEnd	attribute	declared		column_rule_inset_cap_end	CSSStyleProperties	no	Web/CSS/Reference/Properties/column-rule-inset-cap-end
+CSSStyleProperties.columnRuleInsetCapStart	attribute	declared		column_rule_inset_cap_start	CSSStyleProperties	no	Web/CSS/Reference/Properties/column-rule-inset-cap-start
+CSSStyleProperties.columnRuleInsetEnd	attribute	declared		column_rule_inset_end	CSSStyleProperties	no	
+CSSStyleProperties.columnRuleInsetJunction	attribute	declared		column_rule_inset_junction	CSSStyleProperties	no	Web/CSS/Reference/Properties/column-rule-inset-junction
+CSSStyleProperties.columnRuleInsetJunctionEnd	attribute	declared		column_rule_inset_junction_end	CSSStyleProperties	no	Web/CSS/Reference/Properties/column-rule-inset-junction-end
+CSSStyleProperties.columnRuleInsetJunctionStart	attribute	declared		column_rule_inset_junction_start	CSSStyleProperties	no	Web/CSS/Reference/Properties/column-rule-inset-junction-start
+CSSStyleProperties.columnRuleInsetStart	attribute	declared		column_rule_inset_start	CSSStyleProperties	no	
+CSSStyleProperties.columnRuleStyle	attribute	declared		column_rule_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/column-rule-style
+CSSStyleProperties.columnRuleVisibilityItems	attribute	declared		column_rule_visibility_items	CSSStyleProperties	no	Web/CSS/Reference/Properties/column-rule-visibility-items
+CSSStyleProperties.columnRuleWidth	attribute	declared		column_rule_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/column-rule-width
+CSSStyleProperties.columnSpan	attribute	declared		column_span	CSSStyleProperties	yes	Web/CSS/Reference/Properties/column-span
+CSSStyleProperties.columnWidth	attribute	declared		column_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/column-width
+CSSStyleProperties.columnWrap	attribute	declared		column_wrap	CSSStyleProperties	no	Web/CSS/Reference/Properties/column-wrap
+CSSStyleProperties.columns	attribute	declared		columns	CSSStyleProperties	yes	Web/CSS/Reference/Properties/columns
+CSSStyleProperties.contain	attribute	declared		contain	CSSStyleProperties	yes	Web/CSS/Reference/Properties/contain
+CSSStyleProperties.containIntrinsicBlockSize	attribute	declared		contain_intrinsic_block_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/contain-intrinsic-block-size
+CSSStyleProperties.containIntrinsicHeight	attribute	declared		contain_intrinsic_height	CSSStyleProperties	yes	Web/CSS/Reference/Properties/contain-intrinsic-height
+CSSStyleProperties.containIntrinsicInlineSize	attribute	declared		contain_intrinsic_inline_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/contain-intrinsic-inline-size
+CSSStyleProperties.containIntrinsicSize	attribute	declared		contain_intrinsic_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/contain-intrinsic-size
+CSSStyleProperties.containIntrinsicWidth	attribute	declared		contain_intrinsic_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/contain-intrinsic-width
+CSSStyleProperties.container	attribute	declared		container	CSSStyleProperties	yes	Web/CSS/Reference/Properties/container
+CSSStyleProperties.containerName	attribute	declared		container_name	CSSStyleProperties	yes	Web/CSS/Reference/Properties/container-name
+CSSStyleProperties.containerType	attribute	declared		container_type	CSSStyleProperties	yes	Web/CSS/Reference/Properties/container-type
+CSSStyleProperties.content	attribute	declared		content	CSSStyleProperties	yes	Web/CSS/Reference/Properties/content
+CSSStyleProperties.contentVisibility	attribute	declared		content_visibility	CSSStyleProperties	yes	Web/CSS/Reference/Properties/content-visibility
+CSSStyleProperties.continue	attribute	declared		continue	CSSStyleProperties	no	
+CSSStyleProperties.copyInto	attribute	declared		copy_into	CSSStyleProperties	?	
+CSSStyleProperties.corner	attribute	declared		corner	CSSStyleProperties	no	
+CSSStyleProperties.cornerBlockEnd	attribute	declared		corner_block_end	CSSStyleProperties	no	
+CSSStyleProperties.cornerBlockEndShape	attribute	declared		corner_block_end_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-block-end-shape
+CSSStyleProperties.cornerBlockStart	attribute	declared		corner_block_start	CSSStyleProperties	no	
+CSSStyleProperties.cornerBlockStartShape	attribute	declared		corner_block_start_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-block-start-shape
+CSSStyleProperties.cornerBottom	attribute	declared		corner_bottom	CSSStyleProperties	no	
+CSSStyleProperties.cornerBottomLeft	attribute	declared		corner_bottom_left	CSSStyleProperties	no	
+CSSStyleProperties.cornerBottomLeftShape	attribute	declared		corner_bottom_left_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-bottom-left-shape
+CSSStyleProperties.cornerBottomRight	attribute	declared		corner_bottom_right	CSSStyleProperties	no	
+CSSStyleProperties.cornerBottomRightShape	attribute	declared		corner_bottom_right_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-bottom-right-shape
+CSSStyleProperties.cornerBottomShape	attribute	declared		corner_bottom_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-bottom-shape
+CSSStyleProperties.cornerEndEnd	attribute	declared		corner_end_end	CSSStyleProperties	no	
+CSSStyleProperties.cornerEndEndShape	attribute	declared		corner_end_end_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-end-end-shape
+CSSStyleProperties.cornerEndStart	attribute	declared		corner_end_start	CSSStyleProperties	no	
+CSSStyleProperties.cornerEndStartShape	attribute	declared		corner_end_start_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-end-start-shape
+CSSStyleProperties.cornerInlineEnd	attribute	declared		corner_inline_end	CSSStyleProperties	no	
+CSSStyleProperties.cornerInlineEndShape	attribute	declared		corner_inline_end_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-inline-end-shape
+CSSStyleProperties.cornerInlineStart	attribute	declared		corner_inline_start	CSSStyleProperties	no	
+CSSStyleProperties.cornerInlineStartShape	attribute	declared		corner_inline_start_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-inline-start-shape
+CSSStyleProperties.cornerLeft	attribute	declared		corner_left	CSSStyleProperties	no	
+CSSStyleProperties.cornerLeftShape	attribute	declared		corner_left_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-left-shape
+CSSStyleProperties.cornerRight	attribute	declared		corner_right	CSSStyleProperties	no	
+CSSStyleProperties.cornerRightShape	attribute	declared		corner_right_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-right-shape
+CSSStyleProperties.cornerShape	attribute	declared		corner_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-shape
+CSSStyleProperties.cornerStartEnd	attribute	declared		corner_start_end	CSSStyleProperties	no	
+CSSStyleProperties.cornerStartEndShape	attribute	declared		corner_start_end_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-start-end-shape
+CSSStyleProperties.cornerStartStart	attribute	declared		corner_start_start	CSSStyleProperties	no	
+CSSStyleProperties.cornerStartStartShape	attribute	declared		corner_start_start_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-start-start-shape
+CSSStyleProperties.cornerTop	attribute	declared		corner_top	CSSStyleProperties	no	
+CSSStyleProperties.cornerTopLeft	attribute	declared		corner_top_left	CSSStyleProperties	no	
+CSSStyleProperties.cornerTopLeftShape	attribute	declared		corner_top_left_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-top-left-shape
+CSSStyleProperties.cornerTopRight	attribute	declared		corner_top_right	CSSStyleProperties	no	
+CSSStyleProperties.cornerTopRightShape	attribute	declared		corner_top_right_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-top-right-shape
+CSSStyleProperties.cornerTopShape	attribute	declared		corner_top_shape	CSSStyleProperties	no	Web/CSS/Reference/Properties/corner-top-shape
+CSSStyleProperties.counterIncrement	attribute	declared		counter_increment	CSSStyleProperties	yes	Web/CSS/Reference/Properties/counter-increment
+CSSStyleProperties.counterReset	attribute	declared		counter_reset	CSSStyleProperties	yes	Web/CSS/Reference/Properties/counter-reset
+CSSStyleProperties.counterSet	attribute	declared		counter_set	CSSStyleProperties	yes	Web/CSS/Reference/Properties/counter-set
+CSSStyleProperties.cue	attribute	declared		cue	CSSStyleProperties	?	
+CSSStyleProperties.cueAfter	attribute	declared		cue_after	CSSStyleProperties	?	
+CSSStyleProperties.cueBefore	attribute	declared		cue_before	CSSStyleProperties	?	
+CSSStyleProperties.cursor	attribute	declared		cursor	CSSStyleProperties	yes	Web/CSS/Reference/Properties/cursor
+CSSStyleProperties.cx	attribute	declared		cx	CSSStyleProperties	yes	Web/CSS/Reference/Properties/cx
+CSSStyleProperties.cy	attribute	declared		cy	CSSStyleProperties	yes	Web/CSS/Reference/Properties/cy
+CSSStyleProperties.d	attribute	declared		d	CSSStyleProperties	no	Web/CSS/Reference/Properties/d
+CSSStyleProperties.direction	attribute	declared		direction	CSSStyleProperties	yes	Web/CSS/Reference/Properties/direction
+CSSStyleProperties.display	attribute	declared		display	CSSStyleProperties	yes	Web/CSS/Reference/Properties/display
+CSSStyleProperties.displayVisibility	attribute	declared		display_visibility	CSSStyleProperties	?	
+CSSStyleProperties.dominantBaseline	attribute	declared		dominant_baseline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/dominant-baseline
+CSSStyleProperties.dynamicRangeLimit	attribute	declared		dynamic_range_limit	CSSStyleProperties	no	Web/CSS/Reference/Properties/dynamic-range-limit
+CSSStyleProperties.emptyCells	attribute	declared		empty_cells	CSSStyleProperties	yes	Web/CSS/Reference/Properties/empty-cells
+CSSStyleProperties.environment	attribute	declared		environment	CSSStyleProperties	?	
+CSSStyleProperties.environmentIntensity	attribute	declared		environment_intensity	CSSStyleProperties	?	
+CSSStyleProperties.environmentMap	attribute	declared		environment_map	CSSStyleProperties	?	
+CSSStyleProperties.environmentRotate	attribute	declared		environment_rotate	CSSStyleProperties	?	
+CSSStyleProperties.eventTrigger	attribute	declared		event_trigger	CSSStyleProperties	?	
+CSSStyleProperties.eventTriggerName	attribute	declared		event_trigger_name	CSSStyleProperties	?	
+CSSStyleProperties.eventTriggerSource	attribute	declared		event_trigger_source	CSSStyleProperties	?	
+CSSStyleProperties.fieldSizing	attribute	declared		field_sizing	CSSStyleProperties	yes	Web/CSS/Reference/Properties/field-sizing
+CSSStyleProperties.fill	attribute	declared		fill	CSSStyleProperties	yes	Web/CSS/Reference/Properties/fill
+CSSStyleProperties.fillBreak	attribute	declared		fill_break	CSSStyleProperties	?	
+CSSStyleProperties.fillColor	attribute	declared		fill_color	CSSStyleProperties	?	
+CSSStyleProperties.fillImage	attribute	declared		fill_image	CSSStyleProperties	?	
+CSSStyleProperties.fillOpacity	attribute	declared		fill_opacity	CSSStyleProperties	yes	Web/CSS/Reference/Properties/fill-opacity
+CSSStyleProperties.fillOrigin	attribute	declared		fill_origin	CSSStyleProperties	?	
+CSSStyleProperties.fillPosition	attribute	declared		fill_position	CSSStyleProperties	?	
+CSSStyleProperties.fillRepeat	attribute	declared		fill_repeat	CSSStyleProperties	?	
+CSSStyleProperties.fillRule	attribute	declared		fill_rule	CSSStyleProperties	yes	Web/CSS/Reference/Properties/fill-rule
+CSSStyleProperties.fillSize	attribute	declared		fill_size	CSSStyleProperties	?	
+CSSStyleProperties.filter	attribute	declared		filter	CSSStyleProperties	yes	Web/CSS/Reference/Properties/filter
+CSSStyleProperties.fitTolerance	attribute	declared		fit_tolerance	CSSStyleProperties	no	
+CSSStyleProperties.flex	attribute	declared		flex	CSSStyleProperties	yes	Web/CSS/Reference/Properties/flex
+CSSStyleProperties.flexBasis	attribute	declared		flex_basis	CSSStyleProperties	yes	Web/CSS/Reference/Properties/flex-basis
+CSSStyleProperties.flexDirection	attribute	declared		flex_direction	CSSStyleProperties	yes	Web/CSS/Reference/Properties/flex-direction
+CSSStyleProperties.flexFlow	attribute	declared		flex_flow	CSSStyleProperties	yes	Web/CSS/Reference/Properties/flex-flow
+CSSStyleProperties.flexGrow	attribute	declared		flex_grow	CSSStyleProperties	yes	Web/CSS/Reference/Properties/flex-grow
+CSSStyleProperties.flexLineCount	attribute	declared		flex_line_count	CSSStyleProperties	no	Web/CSS/Reference/Properties/flex-line-count
+CSSStyleProperties.flexShrink	attribute	declared		flex_shrink	CSSStyleProperties	yes	Web/CSS/Reference/Properties/flex-shrink
+CSSStyleProperties.flexWrap	attribute	declared		flex_wrap	CSSStyleProperties	yes	Web/CSS/Reference/Properties/flex-wrap
+CSSStyleProperties.floatDefer	attribute	declared		float_defer	CSSStyleProperties	?	
+CSSStyleProperties.floatOffset	attribute	declared		float_offset	CSSStyleProperties	?	
+CSSStyleProperties.floatReference	attribute	declared		float_reference	CSSStyleProperties	?	
+CSSStyleProperties.floodColor	attribute	declared		flood_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/flood-color
+CSSStyleProperties.floodOpacity	attribute	declared		flood_opacity	CSSStyleProperties	yes	Web/CSS/Reference/Properties/flood-opacity
+CSSStyleProperties.flowFrom	attribute	declared		flow_from	CSSStyleProperties	?	
+CSSStyleProperties.flowInto	attribute	declared		flow_into	CSSStyleProperties	?	
+CSSStyleProperties.font	attribute	declared		font	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font
+CSSStyleProperties.fontFamily	attribute	declared		font_family	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-family
+CSSStyleProperties.fontFeatureSettings	attribute	declared		font_feature_settings	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-feature-settings
+CSSStyleProperties.fontKerning	attribute	declared		font_kerning	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-kerning
+CSSStyleProperties.fontLanguageOverride	attribute	declared		font_language_override	CSSStyleProperties	no	Web/CSS/Reference/Properties/font-language-override
+CSSStyleProperties.fontOpticalSizing	attribute	declared		font_optical_sizing	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-optical-sizing
+CSSStyleProperties.fontPalette	attribute	declared		font_palette	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-palette
+CSSStyleProperties.fontSize	attribute	declared		font_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-size
+CSSStyleProperties.fontSizeAdjust	attribute	declared		font_size_adjust	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-size-adjust
+CSSStyleProperties.fontStyle	attribute	declared		font_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-style
+CSSStyleProperties.fontSynthesis	attribute	declared		font_synthesis	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-synthesis
+CSSStyleProperties.fontSynthesisPosition	attribute	declared		font_synthesis_position	CSSStyleProperties	no	Web/CSS/Reference/Properties/font-synthesis-position
+CSSStyleProperties.fontSynthesisSmallCaps	attribute	declared		font_synthesis_small_caps	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-synthesis-small-caps
+CSSStyleProperties.fontSynthesisStyle	attribute	declared		font_synthesis_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-synthesis-style
+CSSStyleProperties.fontSynthesisWeight	attribute	declared		font_synthesis_weight	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-synthesis-weight
+CSSStyleProperties.fontVariant	attribute	declared		font_variant	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-variant
+CSSStyleProperties.fontVariantAlternates	attribute	declared		font_variant_alternates	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-variant-alternates
+CSSStyleProperties.fontVariantCaps	attribute	declared		font_variant_caps	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-variant-caps
+CSSStyleProperties.fontVariantEastAsian	attribute	declared		font_variant_east_asian	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-variant-east-asian
+CSSStyleProperties.fontVariantEmoji	attribute	declared		font_variant_emoji	CSSStyleProperties	no	Web/CSS/Reference/Properties/font-variant-emoji
+CSSStyleProperties.fontVariantLigatures	attribute	declared		font_variant_ligatures	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-variant-ligatures
+CSSStyleProperties.fontVariantNumeric	attribute	declared		font_variant_numeric	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-variant-numeric
+CSSStyleProperties.fontVariantPosition	attribute	declared		font_variant_position	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-variant-position
+CSSStyleProperties.fontVariationSettings	attribute	declared		font_variation_settings	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-variation-settings
+CSSStyleProperties.fontWeight	attribute	declared		font_weight	CSSStyleProperties	yes	Web/CSS/Reference/Properties/font-weight
+CSSStyleProperties.fontWidth	attribute	declared		font_width	CSSStyleProperties	no	Web/CSS/Reference/Properties/font-width
+CSSStyleProperties.footnoteDisplay	attribute	declared		footnote_display	CSSStyleProperties	?	
+CSSStyleProperties.footnotePolicy	attribute	declared		footnote_policy	CSSStyleProperties	?	
+CSSStyleProperties.forcedColorAdjust	attribute	declared		forced_color_adjust	CSSStyleProperties	no	Web/CSS/Reference/Properties/forced-color-adjust
+CSSStyleProperties.frameSizing	attribute	declared		frame_sizing	CSSStyleProperties	no	Web/CSS/Reference/Properties/frame-sizing
+CSSStyleProperties.frontLimit	attribute	declared		front_limit	CSSStyleProperties	?	
+CSSStyleProperties.gap	attribute	declared		gap	CSSStyleProperties	yes	Web/CSS/Reference/Properties/gap
+CSSStyleProperties.glyphOrientationVertical	attribute	declared		glyph_orientation_vertical	CSSStyleProperties	no	
+CSSStyleProperties.grid	attribute	declared		grid	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid
+CSSStyleProperties.gridArea	attribute	declared		grid_area	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-area
+CSSStyleProperties.gridAutoColumns	attribute	declared		grid_auto_columns	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-auto-columns
+CSSStyleProperties.gridAutoFlow	attribute	declared		grid_auto_flow	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-auto-flow
+CSSStyleProperties.gridAutoRows	attribute	declared		grid_auto_rows	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-auto-rows
+CSSStyleProperties.gridColumn	attribute	declared		grid_column	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-column
+CSSStyleProperties.gridColumnEnd	attribute	declared		grid_column_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-column-end
+CSSStyleProperties.gridColumnStart	attribute	declared		grid_column_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-column-start
+CSSStyleProperties.gridRow	attribute	declared		grid_row	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-row
+CSSStyleProperties.gridRowEnd	attribute	declared		grid_row_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-row-end
+CSSStyleProperties.gridRowStart	attribute	declared		grid_row_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-row-start
+CSSStyleProperties.gridTemplate	attribute	declared		grid_template	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-template
+CSSStyleProperties.gridTemplateAreas	attribute	declared		grid_template_areas	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-template-areas
+CSSStyleProperties.gridTemplateColumns	attribute	declared		grid_template_columns	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-template-columns
+CSSStyleProperties.gridTemplateRows	attribute	declared		grid_template_rows	CSSStyleProperties	yes	Web/CSS/Reference/Properties/grid-template-rows
+CSSStyleProperties.hangingPunctuation	attribute	declared		hanging_punctuation	CSSStyleProperties	no	Web/CSS/Reference/Properties/hanging-punctuation
+CSSStyleProperties.height	attribute	declared		height	CSSStyleProperties	yes	Web/CSS/Reference/Properties/height
+CSSStyleProperties.hyphenateCharacter	attribute	declared		hyphenate_character	CSSStyleProperties	yes	Web/CSS/Reference/Properties/hyphenate-character
+CSSStyleProperties.hyphenateLimitChars	attribute	declared		hyphenate_limit_chars	CSSStyleProperties	yes	Web/CSS/Reference/Properties/hyphenate-limit-chars
+CSSStyleProperties.hyphenateLimitLast	attribute	declared		hyphenate_limit_last	CSSStyleProperties	?	
+CSSStyleProperties.hyphenateLimitLines	attribute	declared		hyphenate_limit_lines	CSSStyleProperties	no	Web/CSS/Reference/Properties/hyphenate-limit-lines
+CSSStyleProperties.hyphenateLimitZone	attribute	declared		hyphenate_limit_zone	CSSStyleProperties	?	
+CSSStyleProperties.hyphens	attribute	declared		hyphens	CSSStyleProperties	yes	Web/CSS/Reference/Properties/hyphens
+CSSStyleProperties.imageAnimation	attribute	declared		image_animation	CSSStyleProperties	?	
+CSSStyleProperties.imageOrientation	attribute	declared		image_orientation	CSSStyleProperties	yes	Web/CSS/Reference/Properties/image-orientation
+CSSStyleProperties.imageRendering	attribute	declared		image_rendering	CSSStyleProperties	yes	Web/CSS/Reference/Properties/image-rendering
+CSSStyleProperties.imageResolution	attribute	declared		image_resolution	CSSStyleProperties	?	
+CSSStyleProperties.initialLetter	attribute	declared		initial_letter	CSSStyleProperties	no	Web/CSS/Reference/Properties/initial-letter
+CSSStyleProperties.initialLetterAlign	attribute	declared		initial_letter_align	CSSStyleProperties	?	
+CSSStyleProperties.initialLetterWrap	attribute	declared		initial_letter_wrap	CSSStyleProperties	?	
+CSSStyleProperties.inlineSize	attribute	declared		inline_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/inline-size
+CSSStyleProperties.inlineSizing	attribute	declared		inline_sizing	CSSStyleProperties	?	
+CSSStyleProperties.inputSecurity	attribute	declared		input_security	CSSStyleProperties	?	
+CSSStyleProperties.inset	attribute	declared		inset	CSSStyleProperties	yes	Web/CSS/Reference/Properties/inset
+CSSStyleProperties.insetBack	attribute	declared		inset_back	CSSStyleProperties	?	
+CSSStyleProperties.insetBlock	attribute	declared		inset_block	CSSStyleProperties	yes	Web/CSS/Reference/Properties/inset-block
+CSSStyleProperties.insetBlockEnd	attribute	declared		inset_block_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/inset-block-end
+CSSStyleProperties.insetBlockStart	attribute	declared		inset_block_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/inset-block-start
+CSSStyleProperties.insetBottom	attribute	declared		inset_bottom	CSSStyleProperties	?	
+CSSStyleProperties.insetFront	attribute	declared		inset_front	CSSStyleProperties	?	
+CSSStyleProperties.insetInline	attribute	declared		inset_inline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/inset-inline
+CSSStyleProperties.insetInlineEnd	attribute	declared		inset_inline_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/inset-inline-end
+CSSStyleProperties.insetInlineStart	attribute	declared		inset_inline_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/inset-inline-start
+CSSStyleProperties.insetLeft	attribute	declared		inset_left	CSSStyleProperties	?	
+CSSStyleProperties.insetRight	attribute	declared		inset_right	CSSStyleProperties	?	
+CSSStyleProperties.insetTop	attribute	declared		inset_top	CSSStyleProperties	?	
+CSSStyleProperties.interactivity	attribute	declared		interactivity	CSSStyleProperties	no	Web/CSS/Reference/Properties/interactivity
+CSSStyleProperties.interestDelay	attribute	declared		interest_delay	CSSStyleProperties	no	Web/CSS/Reference/Properties/interest-delay
+CSSStyleProperties.interestDelayEnd	attribute	declared		interest_delay_end	CSSStyleProperties	no	Web/CSS/Reference/Properties/interest-delay-end
+CSSStyleProperties.interestDelayStart	attribute	declared		interest_delay_start	CSSStyleProperties	no	Web/CSS/Reference/Properties/interest-delay-start
+CSSStyleProperties.interpolateSize	attribute	declared		interpolate_size	CSSStyleProperties	no	Web/CSS/Reference/Properties/interpolate-size
+CSSStyleProperties.isolation	attribute	declared		isolation	CSSStyleProperties	yes	Web/CSS/Reference/Properties/isolation
+CSSStyleProperties.justifyContent	attribute	declared		justify_content	CSSStyleProperties	yes	Web/CSS/Reference/Properties/justify-content
+CSSStyleProperties.justifyItems	attribute	declared		justify_items	CSSStyleProperties	yes	Web/CSS/Reference/Properties/justify-items
+CSSStyleProperties.justifySelf	attribute	declared		justify_self	CSSStyleProperties	yes	Web/CSS/Reference/Properties/justify-self
+CSSStyleProperties.left	attribute	declared		left	CSSStyleProperties	yes	Web/CSS/Reference/Properties/left
+CSSStyleProperties.letterSpacing	attribute	declared		letter_spacing	CSSStyleProperties	yes	Web/CSS/Reference/Properties/letter-spacing
+CSSStyleProperties.lightingColor	attribute	declared		lighting_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/lighting-color
+CSSStyleProperties.lineBreak	attribute	declared		line_break	CSSStyleProperties	yes	Web/CSS/Reference/Properties/line-break
+CSSStyleProperties.lineClamp	attribute	declared		line_clamp	CSSStyleProperties	no	Web/CSS/Reference/Properties/line-clamp
+CSSStyleProperties.lineFitEdge	attribute	declared		line_fit_edge	CSSStyleProperties	?	
+CSSStyleProperties.lineGrid	attribute	declared		line_grid	CSSStyleProperties	?	
+CSSStyleProperties.lineHeight	attribute	declared		line_height	CSSStyleProperties	yes	Web/CSS/Reference/Properties/line-height
+CSSStyleProperties.lineHeightStep	attribute	declared		line_height_step	CSSStyleProperties	?	
+CSSStyleProperties.linePadding	attribute	declared		line_padding	CSSStyleProperties	?	
+CSSStyleProperties.lineSnap	attribute	declared		line_snap	CSSStyleProperties	?	
+CSSStyleProperties.linkParameters	attribute	declared		link_parameters	CSSStyleProperties	no	Web/CSS/Reference/Properties/link-parameters
+CSSStyleProperties.listStyle	attribute	declared		list_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/list-style
+CSSStyleProperties.listStyleImage	attribute	declared		list_style_image	CSSStyleProperties	yes	Web/CSS/Reference/Properties/list-style-image
+CSSStyleProperties.listStylePosition	attribute	declared		list_style_position	CSSStyleProperties	yes	Web/CSS/Reference/Properties/list-style-position
+CSSStyleProperties.listStyleType	attribute	declared		list_style_type	CSSStyleProperties	yes	Web/CSS/Reference/Properties/list-style-type
+CSSStyleProperties.margin	attribute	declared		margin	CSSStyleProperties	yes	Web/CSS/Reference/Properties/margin
+CSSStyleProperties.marginBlock	attribute	declared		margin_block	CSSStyleProperties	yes	Web/CSS/Reference/Properties/margin-block
+CSSStyleProperties.marginBlockEnd	attribute	declared		margin_block_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/margin-block-end
+CSSStyleProperties.marginBlockStart	attribute	declared		margin_block_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/margin-block-start
+CSSStyleProperties.marginBottom	attribute	declared		margin_bottom	CSSStyleProperties	yes	Web/CSS/Reference/Properties/margin-bottom
+CSSStyleProperties.marginBreak	attribute	declared		margin_break	CSSStyleProperties	?	
+CSSStyleProperties.marginInline	attribute	declared		margin_inline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/margin-inline
+CSSStyleProperties.marginInlineEnd	attribute	declared		margin_inline_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/margin-inline-end
+CSSStyleProperties.marginInlineStart	attribute	declared		margin_inline_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/margin-inline-start
+CSSStyleProperties.marginLeft	attribute	declared		margin_left	CSSStyleProperties	yes	Web/CSS/Reference/Properties/margin-left
+CSSStyleProperties.marginRight	attribute	declared		margin_right	CSSStyleProperties	yes	Web/CSS/Reference/Properties/margin-right
+CSSStyleProperties.marginTop	attribute	declared		margin_top	CSSStyleProperties	yes	Web/CSS/Reference/Properties/margin-top
+CSSStyleProperties.marginTrim	attribute	declared		margin_trim	CSSStyleProperties	no	Web/CSS/Reference/Properties/margin-trim
+CSSStyleProperties.marker	attribute	declared		marker	CSSStyleProperties	yes	Web/CSS/Reference/Properties/marker
+CSSStyleProperties.markerEnd	attribute	declared		marker_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/marker-end
+CSSStyleProperties.markerMid	attribute	declared		marker_mid	CSSStyleProperties	yes	Web/CSS/Reference/Properties/marker-mid
+CSSStyleProperties.markerSide	attribute	declared		marker_side	CSSStyleProperties	?	
+CSSStyleProperties.markerStart	attribute	declared		marker_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/marker-start
+CSSStyleProperties.mask	attribute	declared		mask	CSSStyleProperties	yes	Web/CSS/Reference/Properties/mask
+CSSStyleProperties.maskBorder	attribute	declared		mask_border	CSSStyleProperties	no	Web/CSS/Reference/Properties/mask-border
+CSSStyleProperties.maskBorderMode	attribute	declared		mask_border_mode	CSSStyleProperties	?	
+CSSStyleProperties.maskBorderOutset	attribute	declared		mask_border_outset	CSSStyleProperties	no	Web/CSS/Reference/Properties/mask-border-outset
+CSSStyleProperties.maskBorderRepeat	attribute	declared		mask_border_repeat	CSSStyleProperties	no	Web/CSS/Reference/Properties/mask-border-repeat
+CSSStyleProperties.maskBorderSlice	attribute	declared		mask_border_slice	CSSStyleProperties	no	Web/CSS/Reference/Properties/mask-border-slice
+CSSStyleProperties.maskBorderSource	attribute	declared		mask_border_source	CSSStyleProperties	no	Web/CSS/Reference/Properties/mask-border-source
+CSSStyleProperties.maskBorderWidth	attribute	declared		mask_border_width	CSSStyleProperties	no	Web/CSS/Reference/Properties/mask-border-width
+CSSStyleProperties.maskClip	attribute	declared		mask_clip	CSSStyleProperties	yes	Web/CSS/Reference/Properties/mask-clip
+CSSStyleProperties.maskComposite	attribute	declared		mask_composite	CSSStyleProperties	yes	Web/CSS/Reference/Properties/mask-composite
+CSSStyleProperties.maskImage	attribute	declared		mask_image	CSSStyleProperties	yes	Web/CSS/Reference/Properties/mask-image
+CSSStyleProperties.maskMode	attribute	declared		mask_mode	CSSStyleProperties	yes	Web/CSS/Reference/Properties/mask-mode
+CSSStyleProperties.maskOrigin	attribute	declared		mask_origin	CSSStyleProperties	yes	Web/CSS/Reference/Properties/mask-origin
+CSSStyleProperties.maskPosition	attribute	declared		mask_position	CSSStyleProperties	yes	Web/CSS/Reference/Properties/mask-position
+CSSStyleProperties.maskRepeat	attribute	declared		mask_repeat	CSSStyleProperties	yes	Web/CSS/Reference/Properties/mask-repeat
+CSSStyleProperties.maskSize	attribute	declared		mask_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/mask-size
+CSSStyleProperties.maskType	attribute	declared		mask_type	CSSStyleProperties	yes	Web/CSS/Reference/Properties/mask-type
+CSSStyleProperties.mathDepth	attribute	declared		math_depth	CSSStyleProperties	yes	Web/CSS/Reference/Properties/math-depth
+CSSStyleProperties.mathShift	attribute	declared		math_shift	CSSStyleProperties	yes	Web/CSS/Reference/Properties/math-shift
+CSSStyleProperties.mathStyle	attribute	declared		math_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/math-style
+CSSStyleProperties.maxBlockSize	attribute	declared		max_block_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/max-block-size
+CSSStyleProperties.maxHeight	attribute	declared		max_height	CSSStyleProperties	yes	Web/CSS/Reference/Properties/max-height
+CSSStyleProperties.maxInlineSize	attribute	declared		max_inline_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/max-inline-size
+CSSStyleProperties.maxLines	attribute	declared		max_lines	CSSStyleProperties	no	
+CSSStyleProperties.maxSize	attribute	declared		max_size	CSSStyleProperties	no	
+CSSStyleProperties.maxWidth	attribute	declared		max_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/max-width
+CSSStyleProperties.minBlockSize	attribute	declared		min_block_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/min-block-size
+CSSStyleProperties.minHeight	attribute	declared		min_height	CSSStyleProperties	yes	Web/CSS/Reference/Properties/min-height
+CSSStyleProperties.minInlineSize	attribute	declared		min_inline_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/min-inline-size
+CSSStyleProperties.minIntrinsicSizing	attribute	declared		min_intrinsic_sizing	CSSStyleProperties	?	
+CSSStyleProperties.minSize	attribute	declared		min_size	CSSStyleProperties	no	
+CSSStyleProperties.minWidth	attribute	declared		min_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/min-width
+CSSStyleProperties.mixBlendMode	attribute	declared		mix_blend_mode	CSSStyleProperties	yes	Web/CSS/Reference/Properties/mix-blend-mode
+CSSStyleProperties.navDown	attribute	declared		nav_down	CSSStyleProperties	?	
+CSSStyleProperties.navLeft	attribute	declared		nav_left	CSSStyleProperties	?	
+CSSStyleProperties.navRight	attribute	declared		nav_right	CSSStyleProperties	?	
+CSSStyleProperties.navUp	attribute	declared		nav_up	CSSStyleProperties	?	
+CSSStyleProperties.objectFit	attribute	declared		object_fit	CSSStyleProperties	yes	Web/CSS/Reference/Properties/object-fit
+CSSStyleProperties.objectPosition	attribute	declared		object_position	CSSStyleProperties	yes	Web/CSS/Reference/Properties/object-position
+CSSStyleProperties.objectViewBox	attribute	declared		object_view_box	CSSStyleProperties	no	Web/CSS/Reference/Properties/object-view-box
+CSSStyleProperties.offset	attribute	declared		offset	CSSStyleProperties	yes	Web/CSS/Reference/Properties/offset
+CSSStyleProperties.offsetAnchor	attribute	declared		offset_anchor	CSSStyleProperties	yes	Web/CSS/Reference/Properties/offset-anchor
+CSSStyleProperties.offsetDistance	attribute	declared		offset_distance	CSSStyleProperties	yes	Web/CSS/Reference/Properties/offset-distance
+CSSStyleProperties.offsetPath	attribute	declared		offset_path	CSSStyleProperties	yes	Web/CSS/Reference/Properties/offset-path
+CSSStyleProperties.offsetPosition	attribute	declared		offset_position	CSSStyleProperties	yes	Web/CSS/Reference/Properties/offset-position
+CSSStyleProperties.offsetRotate	attribute	declared		offset_rotate	CSSStyleProperties	yes	Web/CSS/Reference/Properties/offset-rotate
+CSSStyleProperties.opacity	attribute	declared		opacity	CSSStyleProperties	yes	Web/CSS/Reference/Properties/opacity
+CSSStyleProperties.order	attribute	declared		order	CSSStyleProperties	yes	Web/CSS/Reference/Properties/order
+CSSStyleProperties.orphans	attribute	declared		orphans	CSSStyleProperties	no	Web/CSS/Reference/Properties/orphans
+CSSStyleProperties.outline	attribute	declared		outline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/outline
+CSSStyleProperties.outlineColor	attribute	declared		outline_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/outline-color
+CSSStyleProperties.outlineOffset	attribute	declared		outline_offset	CSSStyleProperties	yes	Web/CSS/Reference/Properties/outline-offset
+CSSStyleProperties.outlineStyle	attribute	declared		outline_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/outline-style
+CSSStyleProperties.outlineWidth	attribute	declared		outline_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/outline-width
+CSSStyleProperties.overflow	attribute	declared		overflow	CSSStyleProperties	yes	Web/CSS/Reference/Properties/overflow
+CSSStyleProperties.overflowAnchor	attribute	declared		overflow_anchor	CSSStyleProperties	yes	Web/CSS/Reference/Properties/overflow-anchor
+CSSStyleProperties.overflowBlock	attribute	declared		overflow_block	CSSStyleProperties	yes	Web/CSS/Reference/Properties/overflow-block
+CSSStyleProperties.overflowClipMargin	attribute	declared		overflow_clip_margin	CSSStyleProperties	no	Web/CSS/Reference/Properties/overflow-clip-margin
+CSSStyleProperties.overflowClipMarginBlock	attribute	declared		overflow_clip_margin_block	CSSStyleProperties	?	
+CSSStyleProperties.overflowClipMarginBlockEnd	attribute	declared		overflow_clip_margin_block_end	CSSStyleProperties	?	
+CSSStyleProperties.overflowClipMarginBlockStart	attribute	declared		overflow_clip_margin_block_start	CSSStyleProperties	?	
+CSSStyleProperties.overflowClipMarginBottom	attribute	declared		overflow_clip_margin_bottom	CSSStyleProperties	?	
+CSSStyleProperties.overflowClipMarginInline	attribute	declared		overflow_clip_margin_inline	CSSStyleProperties	?	
+CSSStyleProperties.overflowClipMarginInlineEnd	attribute	declared		overflow_clip_margin_inline_end	CSSStyleProperties	?	
+CSSStyleProperties.overflowClipMarginInlineStart	attribute	declared		overflow_clip_margin_inline_start	CSSStyleProperties	?	
+CSSStyleProperties.overflowClipMarginLeft	attribute	declared		overflow_clip_margin_left	CSSStyleProperties	?	
+CSSStyleProperties.overflowClipMarginRight	attribute	declared		overflow_clip_margin_right	CSSStyleProperties	?	
+CSSStyleProperties.overflowClipMarginTop	attribute	declared		overflow_clip_margin_top	CSSStyleProperties	?	
+CSSStyleProperties.overflowInline	attribute	declared		overflow_inline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/overflow-inline
+CSSStyleProperties.overflowWrap	attribute	declared		overflow_wrap	CSSStyleProperties	yes	Web/CSS/Reference/Properties/overflow-wrap
+CSSStyleProperties.overflowX	attribute	declared		overflow_x	CSSStyleProperties	yes	Web/CSS/Reference/Properties/overflow-x
+CSSStyleProperties.overflowY	attribute	declared		overflow_y	CSSStyleProperties	yes	Web/CSS/Reference/Properties/overflow-y
+CSSStyleProperties.overlay	attribute	declared		overlay	CSSStyleProperties	no	Web/CSS/Reference/Properties/overlay
+CSSStyleProperties.overscrollBehavior	attribute	declared		overscroll_behavior	CSSStyleProperties	yes	Web/CSS/Reference/Properties/overscroll-behavior
+CSSStyleProperties.overscrollBehaviorBlock	attribute	declared		overscroll_behavior_block	CSSStyleProperties	yes	Web/CSS/Reference/Properties/overscroll-behavior-block
+CSSStyleProperties.overscrollBehaviorInline	attribute	declared		overscroll_behavior_inline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/overscroll-behavior-inline
+CSSStyleProperties.overscrollBehaviorX	attribute	declared		overscroll_behavior_x	CSSStyleProperties	yes	Web/CSS/Reference/Properties/overscroll-behavior-x
+CSSStyleProperties.overscrollBehaviorY	attribute	declared		overscroll_behavior_y	CSSStyleProperties	yes	Web/CSS/Reference/Properties/overscroll-behavior-y
+CSSStyleProperties.overscrollContainerType	attribute	declared		overscroll_container_type	CSSStyleProperties	no	
+CSSStyleProperties.padding	attribute	declared		padding	CSSStyleProperties	yes	Web/CSS/Reference/Properties/padding
+CSSStyleProperties.paddingBlock	attribute	declared		padding_block	CSSStyleProperties	yes	Web/CSS/Reference/Properties/padding-block
+CSSStyleProperties.paddingBlockEnd	attribute	declared		padding_block_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/padding-block-end
+CSSStyleProperties.paddingBlockStart	attribute	declared		padding_block_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/padding-block-start
+CSSStyleProperties.paddingBottom	attribute	declared		padding_bottom	CSSStyleProperties	yes	Web/CSS/Reference/Properties/padding-bottom
+CSSStyleProperties.paddingInline	attribute	declared		padding_inline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/padding-inline
+CSSStyleProperties.paddingInlineEnd	attribute	declared		padding_inline_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/padding-inline-end
+CSSStyleProperties.paddingInlineStart	attribute	declared		padding_inline_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/padding-inline-start
+CSSStyleProperties.paddingLeft	attribute	declared		padding_left	CSSStyleProperties	yes	Web/CSS/Reference/Properties/padding-left
+CSSStyleProperties.paddingRight	attribute	declared		padding_right	CSSStyleProperties	yes	Web/CSS/Reference/Properties/padding-right
+CSSStyleProperties.paddingTop	attribute	declared		padding_top	CSSStyleProperties	yes	Web/CSS/Reference/Properties/padding-top
+CSSStyleProperties.page	attribute	declared		page	CSSStyleProperties	yes	Web/CSS/Reference/Properties/page
+CSSStyleProperties.pageBreakAfter	attribute	declared		page_break_after	CSSStyleProperties	yes	Web/CSS/Reference/Properties/page-break-after
+CSSStyleProperties.pageBreakBefore	attribute	declared		page_break_before	CSSStyleProperties	yes	Web/CSS/Reference/Properties/page-break-before
+CSSStyleProperties.pageBreakInside	attribute	declared		page_break_inside	CSSStyleProperties	yes	Web/CSS/Reference/Properties/page-break-inside
+CSSStyleProperties.paintOrder	attribute	declared		paint_order	CSSStyleProperties	yes	Web/CSS/Reference/Properties/paint-order
+CSSStyleProperties.pathLength	attribute	declared		path_length	CSSStyleProperties	no	Web/CSS/Reference/Properties/path-length
+CSSStyleProperties.pause	attribute	declared		pause	CSSStyleProperties	?	
+CSSStyleProperties.pauseAfter	attribute	declared		pause_after	CSSStyleProperties	?	
+CSSStyleProperties.pauseBefore	attribute	declared		pause_before	CSSStyleProperties	?	
+CSSStyleProperties.perspective	attribute	declared		perspective	CSSStyleProperties	yes	Web/CSS/Reference/Properties/perspective
+CSSStyleProperties.perspectiveOrigin	attribute	declared		perspective_origin	CSSStyleProperties	yes	Web/CSS/Reference/Properties/perspective-origin
+CSSStyleProperties.placeContent	attribute	declared		place_content	CSSStyleProperties	yes	Web/CSS/Reference/Properties/place-content
+CSSStyleProperties.placeItems	attribute	declared		place_items	CSSStyleProperties	yes	Web/CSS/Reference/Properties/place-items
+CSSStyleProperties.placeSelf	attribute	declared		place_self	CSSStyleProperties	yes	Web/CSS/Reference/Properties/place-self
+CSSStyleProperties.pointerEvents	attribute	declared		pointer_events	CSSStyleProperties	yes	Web/CSS/Reference/Properties/pointer-events
+CSSStyleProperties.pointerTimeline	attribute	declared		pointer_timeline	CSSStyleProperties	?	
+CSSStyleProperties.pointerTimelineAxis	attribute	declared		pointer_timeline_axis	CSSStyleProperties	?	
+CSSStyleProperties.pointerTimelineName	attribute	declared		pointer_timeline_name	CSSStyleProperties	?	
+CSSStyleProperties.portalAction	attribute	declared		portal_action	CSSStyleProperties	?	
+CSSStyleProperties.portalStage	attribute	declared		portal_stage	CSSStyleProperties	?	
+CSSStyleProperties.portalTransform	attribute	declared		portal_transform	CSSStyleProperties	?	
+CSSStyleProperties.position	attribute	declared		position	CSSStyleProperties	yes	Web/CSS/Reference/Properties/position
+CSSStyleProperties.positionAnchor	attribute	declared		position_anchor	CSSStyleProperties	yes	Web/CSS/Reference/Properties/position-anchor
+CSSStyleProperties.positionArea	attribute	declared		position_area	CSSStyleProperties	yes	Web/CSS/Reference/Properties/position-area
+CSSStyleProperties.positionContext	attribute	declared		position_context	CSSStyleProperties	?	
+CSSStyleProperties.positionTry	attribute	declared		position_try	CSSStyleProperties	yes	Web/CSS/Reference/Properties/position-try
+CSSStyleProperties.positionTryFallbacks	attribute	declared		position_try_fallbacks	CSSStyleProperties	yes	Web/CSS/Reference/Properties/position-try-fallbacks
+CSSStyleProperties.positionTryOrder	attribute	declared		position_try_order	CSSStyleProperties	yes	Web/CSS/Reference/Properties/position-try-order
+CSSStyleProperties.positionVisibility	attribute	declared		position_visibility	CSSStyleProperties	yes	Web/CSS/Reference/Properties/position-visibility
+CSSStyleProperties.printColorAdjust	attribute	declared		print_color_adjust	CSSStyleProperties	yes	Web/CSS/Reference/Properties/print-color-adjust
+CSSStyleProperties.quotes	attribute	declared		quotes	CSSStyleProperties	yes	Web/CSS/Reference/Properties/quotes
+CSSStyleProperties.r	attribute	declared		r	CSSStyleProperties	yes	Web/CSS/Reference/Properties/r
+CSSStyleProperties.readingFlow	attribute	declared		reading_flow	CSSStyleProperties	no	Web/CSS/Reference/Properties/reading-flow
+CSSStyleProperties.readingOrder	attribute	declared		reading_order	CSSStyleProperties	no	Web/CSS/Reference/Properties/reading-order
+CSSStyleProperties.regionFragment	attribute	declared		region_fragment	CSSStyleProperties	?	
+CSSStyleProperties.resize	attribute	declared		resize	CSSStyleProperties	yes	Web/CSS/Reference/Properties/resize
+CSSStyleProperties.rest	attribute	declared		rest	CSSStyleProperties	?	
+CSSStyleProperties.restAfter	attribute	declared		rest_after	CSSStyleProperties	?	
+CSSStyleProperties.restBefore	attribute	declared		rest_before	CSSStyleProperties	?	
+CSSStyleProperties.right	attribute	declared		right	CSSStyleProperties	yes	Web/CSS/Reference/Properties/right
+CSSStyleProperties.rotate	attribute	declared		rotate	CSSStyleProperties	yes	Web/CSS/Reference/Properties/rotate
+CSSStyleProperties.rowGap	attribute	declared		row_gap	CSSStyleProperties	yes	Web/CSS/Reference/Properties/row-gap
+CSSStyleProperties.rowRule	attribute	declared		row_rule	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule
+CSSStyleProperties.rowRuleBreak	attribute	declared		row_rule_break	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule-break
+CSSStyleProperties.rowRuleColor	attribute	declared		row_rule_color	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule-color
+CSSStyleProperties.rowRuleInset	attribute	declared		row_rule_inset	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule-inset
+CSSStyleProperties.rowRuleInsetCap	attribute	declared		row_rule_inset_cap	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule-inset-cap
+CSSStyleProperties.rowRuleInsetCapEnd	attribute	declared		row_rule_inset_cap_end	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule-inset-cap-end
+CSSStyleProperties.rowRuleInsetCapStart	attribute	declared		row_rule_inset_cap_start	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule-inset-cap-start
+CSSStyleProperties.rowRuleInsetEnd	attribute	declared		row_rule_inset_end	CSSStyleProperties	no	
+CSSStyleProperties.rowRuleInsetJunction	attribute	declared		row_rule_inset_junction	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule-inset-junction
+CSSStyleProperties.rowRuleInsetJunctionEnd	attribute	declared		row_rule_inset_junction_end	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule-inset-junction-end
+CSSStyleProperties.rowRuleInsetJunctionStart	attribute	declared		row_rule_inset_junction_start	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule-inset-junction-start
+CSSStyleProperties.rowRuleInsetStart	attribute	declared		row_rule_inset_start	CSSStyleProperties	no	
+CSSStyleProperties.rowRuleStyle	attribute	declared		row_rule_style	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule-style
+CSSStyleProperties.rowRuleVisibilityItems	attribute	declared		row_rule_visibility_items	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule-visibility-items
+CSSStyleProperties.rowRuleWidth	attribute	declared		row_rule_width	CSSStyleProperties	no	Web/CSS/Reference/Properties/row-rule-width
+CSSStyleProperties.rubyAlign	attribute	declared		ruby_align	CSSStyleProperties	yes	Web/CSS/Reference/Properties/ruby-align
+CSSStyleProperties.rubyMerge	attribute	declared		ruby_merge	CSSStyleProperties	?	
+CSSStyleProperties.rubyOverhang	attribute	declared		ruby_overhang	CSSStyleProperties	no	Web/CSS/Reference/Properties/ruby-overhang
+CSSStyleProperties.rubyPosition	attribute	declared		ruby_position	CSSStyleProperties	yes	Web/CSS/Reference/Properties/ruby-position
+CSSStyleProperties.rule	attribute	declared		rule	CSSStyleProperties	no	Web/CSS/Reference/Properties/rule
+CSSStyleProperties.ruleBreak	attribute	declared		rule_break	CSSStyleProperties	no	Web/CSS/Reference/Properties/rule-break
+CSSStyleProperties.ruleColor	attribute	declared		rule_color	CSSStyleProperties	no	Web/CSS/Reference/Properties/rule-color
+CSSStyleProperties.ruleInset	attribute	declared		rule_inset	CSSStyleProperties	no	
+CSSStyleProperties.ruleInsetCap	attribute	declared		rule_inset_cap	CSSStyleProperties	no	Web/CSS/Reference/Properties/rule-inset-cap
+CSSStyleProperties.ruleInsetEnd	attribute	declared		rule_inset_end	CSSStyleProperties	no	
+CSSStyleProperties.ruleInsetJunction	attribute	declared		rule_inset_junction	CSSStyleProperties	no	Web/CSS/Reference/Properties/rule-inset-junction
+CSSStyleProperties.ruleInsetStart	attribute	declared		rule_inset_start	CSSStyleProperties	no	
+CSSStyleProperties.ruleOverlap	attribute	declared		rule_overlap	CSSStyleProperties	no	Web/CSS/Reference/Properties/rule-overlap
+CSSStyleProperties.ruleStyle	attribute	declared		rule_style	CSSStyleProperties	no	Web/CSS/Reference/Properties/rule-style
+CSSStyleProperties.ruleVisibilityItems	attribute	declared		rule_visibility_items	CSSStyleProperties	no	Web/CSS/Reference/Properties/rule-visibility-items
+CSSStyleProperties.ruleWidth	attribute	declared		rule_width	CSSStyleProperties	no	Web/CSS/Reference/Properties/rule-width
+CSSStyleProperties.rx	attribute	declared		rx	CSSStyleProperties	yes	Web/CSS/Reference/Properties/rx
+CSSStyleProperties.ry	attribute	declared		ry	CSSStyleProperties	yes	Web/CSS/Reference/Properties/ry
+CSSStyleProperties.scale	attribute	declared		scale	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scale
+CSSStyleProperties.scrollAxisLock	attribute	declared		scroll_axis_lock	CSSStyleProperties	no	
+CSSStyleProperties.scrollBehavior	attribute	declared		scroll_behavior	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-behavior
+CSSStyleProperties.scrollInitialTarget	attribute	declared		scroll_initial_target	CSSStyleProperties	no	Web/CSS/Reference/Properties/scroll-initial-target
+CSSStyleProperties.scrollMargin	attribute	declared		scroll_margin	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-margin
+CSSStyleProperties.scrollMarginBlock	attribute	declared		scroll_margin_block	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-margin-block
+CSSStyleProperties.scrollMarginBlockEnd	attribute	declared		scroll_margin_block_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-margin-block-end
+CSSStyleProperties.scrollMarginBlockStart	attribute	declared		scroll_margin_block_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-margin-block-start
+CSSStyleProperties.scrollMarginBottom	attribute	declared		scroll_margin_bottom	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-margin-bottom
+CSSStyleProperties.scrollMarginInline	attribute	declared		scroll_margin_inline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-margin-inline
+CSSStyleProperties.scrollMarginInlineEnd	attribute	declared		scroll_margin_inline_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-margin-inline-end
+CSSStyleProperties.scrollMarginInlineStart	attribute	declared		scroll_margin_inline_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-margin-inline-start
+CSSStyleProperties.scrollMarginLeft	attribute	declared		scroll_margin_left	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-margin-left
+CSSStyleProperties.scrollMarginRight	attribute	declared		scroll_margin_right	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-margin-right
+CSSStyleProperties.scrollMarginTop	attribute	declared		scroll_margin_top	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-margin-top
+CSSStyleProperties.scrollMarkerGroup	attribute	declared		scroll_marker_group	CSSStyleProperties	no	Web/CSS/Reference/Properties/scroll-marker-group
+CSSStyleProperties.scrollPadding	attribute	declared		scroll_padding	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-padding
+CSSStyleProperties.scrollPaddingBlock	attribute	declared		scroll_padding_block	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-padding-block
+CSSStyleProperties.scrollPaddingBlockEnd	attribute	declared		scroll_padding_block_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-padding-block-end
+CSSStyleProperties.scrollPaddingBlockStart	attribute	declared		scroll_padding_block_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-padding-block-start
+CSSStyleProperties.scrollPaddingBottom	attribute	declared		scroll_padding_bottom	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-padding-bottom
+CSSStyleProperties.scrollPaddingInline	attribute	declared		scroll_padding_inline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-padding-inline
+CSSStyleProperties.scrollPaddingInlineEnd	attribute	declared		scroll_padding_inline_end	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-padding-inline-end
+CSSStyleProperties.scrollPaddingInlineStart	attribute	declared		scroll_padding_inline_start	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-padding-inline-start
+CSSStyleProperties.scrollPaddingLeft	attribute	declared		scroll_padding_left	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-padding-left
+CSSStyleProperties.scrollPaddingRight	attribute	declared		scroll_padding_right	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-padding-right
+CSSStyleProperties.scrollPaddingTop	attribute	declared		scroll_padding_top	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-padding-top
+CSSStyleProperties.scrollSnapAlign	attribute	declared		scroll_snap_align	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-snap-align
+CSSStyleProperties.scrollSnapStop	attribute	declared		scroll_snap_stop	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-snap-stop
+CSSStyleProperties.scrollSnapType	attribute	declared		scroll_snap_type	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-snap-type
+CSSStyleProperties.scrollTargetGroup	attribute	declared		scroll_target_group	CSSStyleProperties	no	Web/CSS/Reference/Properties/scroll-target-group
+CSSStyleProperties.scrollTimeline	attribute	declared		scroll_timeline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-timeline
+CSSStyleProperties.scrollTimelineAxis	attribute	declared		scroll_timeline_axis	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-timeline-axis
+CSSStyleProperties.scrollTimelineName	attribute	declared		scroll_timeline_name	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scroll-timeline-name
+CSSStyleProperties.scrollbarColor	attribute	declared		scrollbar_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scrollbar-color
+CSSStyleProperties.scrollbarGutter	attribute	declared		scrollbar_gutter	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scrollbar-gutter
+CSSStyleProperties.scrollbarWidth	attribute	declared		scrollbar_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/scrollbar-width
+CSSStyleProperties.shapeImageThreshold	attribute	declared		shape_image_threshold	CSSStyleProperties	yes	Web/CSS/Reference/Properties/shape-image-threshold
+CSSStyleProperties.shapeInside	attribute	declared		shape_inside	CSSStyleProperties	?	
+CSSStyleProperties.shapeMargin	attribute	declared		shape_margin	CSSStyleProperties	yes	Web/CSS/Reference/Properties/shape-margin
+CSSStyleProperties.shapeOutside	attribute	declared		shape_outside	CSSStyleProperties	yes	Web/CSS/Reference/Properties/shape-outside
+CSSStyleProperties.shapePadding	attribute	declared		shape_padding	CSSStyleProperties	?	
+CSSStyleProperties.shapeRendering	attribute	declared		shape_rendering	CSSStyleProperties	yes	Web/CSS/Reference/Properties/shape-rendering
+CSSStyleProperties.size	attribute	declared		size	CSSStyleProperties	no	
+CSSStyleProperties.sliderOrientation	attribute	declared		slider_orientation	CSSStyleProperties	?	
+CSSStyleProperties.spatial	attribute	declared		spatial	CSSStyleProperties	?	
+CSSStyleProperties.spatialNavigationAction	attribute	declared		spatial_navigation_action	CSSStyleProperties	?	
+CSSStyleProperties.spatialNavigationContain	attribute	declared		spatial_navigation_contain	CSSStyleProperties	?	
+CSSStyleProperties.spatialNavigationFunction	attribute	declared		spatial_navigation_function	CSSStyleProperties	?	
+CSSStyleProperties.speak	attribute	declared		speak	CSSStyleProperties	no	
+CSSStyleProperties.speakAs	attribute	declared		speak_as	CSSStyleProperties	no	Web/CSS/Reference/Properties/speak-as
+CSSStyleProperties.stopColor	attribute	declared		stop_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/stop-color
+CSSStyleProperties.stopOpacity	attribute	declared		stop_opacity	CSSStyleProperties	yes	Web/CSS/Reference/Properties/stop-opacity
+CSSStyleProperties.stringSet	attribute	declared		string_set	CSSStyleProperties	?	
+CSSStyleProperties.stroke	attribute	declared		stroke	CSSStyleProperties	yes	Web/CSS/Reference/Properties/stroke
+CSSStyleProperties.strokeAlign	attribute	declared		stroke_align	CSSStyleProperties	?	
+CSSStyleProperties.strokeAlignment	attribute	declared		stroke_alignment	CSSStyleProperties	?	
+CSSStyleProperties.strokeBreak	attribute	declared		stroke_break	CSSStyleProperties	?	
+CSSStyleProperties.strokeColor	attribute	declared		stroke_color	CSSStyleProperties	no	
+CSSStyleProperties.strokeDashCorner	attribute	declared		stroke_dash_corner	CSSStyleProperties	?	
+CSSStyleProperties.strokeDashJustify	attribute	declared		stroke_dash_justify	CSSStyleProperties	?	
+CSSStyleProperties.strokeDashadjust	attribute	declared		stroke_dashadjust	CSSStyleProperties	?	
+CSSStyleProperties.strokeDasharray	attribute	declared		stroke_dasharray	CSSStyleProperties	yes	Web/CSS/Reference/Properties/stroke-dasharray
+CSSStyleProperties.strokeDashcorner	attribute	declared		stroke_dashcorner	CSSStyleProperties	?	
+CSSStyleProperties.strokeDashoffset	attribute	declared		stroke_dashoffset	CSSStyleProperties	yes	Web/CSS/Reference/Properties/stroke-dashoffset
+CSSStyleProperties.strokeImage	attribute	declared		stroke_image	CSSStyleProperties	?	
+CSSStyleProperties.strokeLinecap	attribute	declared		stroke_linecap	CSSStyleProperties	yes	Web/CSS/Reference/Properties/stroke-linecap
+CSSStyleProperties.strokeLinejoin	attribute	declared		stroke_linejoin	CSSStyleProperties	yes	Web/CSS/Reference/Properties/stroke-linejoin
+CSSStyleProperties.strokeMiterlimit	attribute	declared		stroke_miterlimit	CSSStyleProperties	yes	Web/CSS/Reference/Properties/stroke-miterlimit
+CSSStyleProperties.strokeOpacity	attribute	declared		stroke_opacity	CSSStyleProperties	yes	Web/CSS/Reference/Properties/stroke-opacity
+CSSStyleProperties.strokeOrigin	attribute	declared		stroke_origin	CSSStyleProperties	?	
+CSSStyleProperties.strokePosition	attribute	declared		stroke_position	CSSStyleProperties	?	
+CSSStyleProperties.strokeRepeat	attribute	declared		stroke_repeat	CSSStyleProperties	?	
+CSSStyleProperties.strokeSize	attribute	declared		stroke_size	CSSStyleProperties	?	
+CSSStyleProperties.strokeWidth	attribute	declared		stroke_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/stroke-width
+CSSStyleProperties.tabSize	attribute	declared		tab_size	CSSStyleProperties	yes	Web/CSS/Reference/Properties/tab-size
+CSSStyleProperties.tableLayout	attribute	declared		table_layout	CSSStyleProperties	yes	Web/CSS/Reference/Properties/table-layout
+CSSStyleProperties.textAlign	attribute	declared		text_align	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-align
+CSSStyleProperties.textAlignAll	attribute	declared		text_align_all	CSSStyleProperties	?	
+CSSStyleProperties.textAlignLast	attribute	declared		text_align_last	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-align-last
+CSSStyleProperties.textAnchor	attribute	declared		text_anchor	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-anchor
+CSSStyleProperties.textAutospace	attribute	declared		text_autospace	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-autospace
+CSSStyleProperties.textAutospaceSize	attribute	declared		text_autospace_size	CSSStyleProperties	no	Web/CSS/Reference/Properties/text-autospace-size
+CSSStyleProperties.textBox	attribute	declared		text_box	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-box
+CSSStyleProperties.textBoxEdge	attribute	declared		text_box_edge	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-box-edge
+CSSStyleProperties.textBoxTrim	attribute	declared		text_box_trim	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-box-trim
+CSSStyleProperties.textCombineUpright	attribute	declared		text_combine_upright	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-combine-upright
+CSSStyleProperties.textDecoration	attribute	declared		text_decoration	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-decoration
+CSSStyleProperties.textDecorationColor	attribute	declared		text_decoration_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-decoration-color
+CSSStyleProperties.textDecorationInset	attribute	declared		text_decoration_inset	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-decoration-inset
+CSSStyleProperties.textDecorationLine	attribute	declared		text_decoration_line	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-decoration-line
+CSSStyleProperties.textDecorationSkip	attribute	declared		text_decoration_skip	CSSStyleProperties	no	Web/CSS/Reference/Properties/text-decoration-skip
+CSSStyleProperties.textDecorationSkipBox	attribute	declared		text_decoration_skip_box	CSSStyleProperties	?	
+CSSStyleProperties.textDecorationSkipInk	attribute	declared		text_decoration_skip_ink	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-decoration-skip-ink
+CSSStyleProperties.textDecorationSkipSelf	attribute	declared		text_decoration_skip_self	CSSStyleProperties	?	
+CSSStyleProperties.textDecorationSkipSpaces	attribute	declared		text_decoration_skip_spaces	CSSStyleProperties	no	
+CSSStyleProperties.textDecorationStyle	attribute	declared		text_decoration_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-decoration-style
+CSSStyleProperties.textDecorationThickness	attribute	declared		text_decoration_thickness	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-decoration-thickness
+CSSStyleProperties.textEmphasis	attribute	declared		text_emphasis	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-emphasis
+CSSStyleProperties.textEmphasisColor	attribute	declared		text_emphasis_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-emphasis-color
+CSSStyleProperties.textEmphasisPosition	attribute	declared		text_emphasis_position	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-emphasis-position
+CSSStyleProperties.textEmphasisSkip	attribute	declared		text_emphasis_skip	CSSStyleProperties	?	
+CSSStyleProperties.textEmphasisStyle	attribute	declared		text_emphasis_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-emphasis-style
+CSSStyleProperties.textFit	attribute	declared		text_fit	CSSStyleProperties	no	Web/CSS/Reference/Properties/text-fit
+CSSStyleProperties.textGroupAlign	attribute	declared		text_group_align	CSSStyleProperties	?	
+CSSStyleProperties.textIndent	attribute	declared		text_indent	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-indent
+CSSStyleProperties.textJustify	attribute	declared		text_justify	CSSStyleProperties	no	Web/CSS/Reference/Properties/text-justify
+CSSStyleProperties.textOrientation	attribute	declared		text_orientation	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-orientation
+CSSStyleProperties.textOverflow	attribute	declared		text_overflow	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-overflow
+CSSStyleProperties.textRendering	attribute	declared		text_rendering	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-rendering
+CSSStyleProperties.textShadow	attribute	declared		text_shadow	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-shadow
+CSSStyleProperties.textSizeAdjust	attribute	declared		text_size_adjust	CSSStyleProperties	no	Web/CSS/Reference/Properties/text-size-adjust
+CSSStyleProperties.textSpacing	attribute	declared		text_spacing	CSSStyleProperties	?	
+CSSStyleProperties.textSpacingTrim	attribute	declared		text_spacing_trim	CSSStyleProperties	no	Web/CSS/Reference/Properties/text-spacing-trim
+CSSStyleProperties.textTransform	attribute	declared		text_transform	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-transform
+CSSStyleProperties.textUnderlineOffset	attribute	declared		text_underline_offset	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-underline-offset
+CSSStyleProperties.textUnderlinePosition	attribute	declared		text_underline_position	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-underline-position
+CSSStyleProperties.textWrap	attribute	declared		text_wrap	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-wrap
+CSSStyleProperties.textWrapMode	attribute	declared		text_wrap_mode	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-wrap-mode
+CSSStyleProperties.textWrapStyle	attribute	declared		text_wrap_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/text-wrap-style
+CSSStyleProperties.timelineScope	attribute	declared		timeline_scope	CSSStyleProperties	yes	Web/CSS/Reference/Properties/timeline-scope
+CSSStyleProperties.timelineTrigger	attribute	declared		timeline_trigger	CSSStyleProperties	no	Web/CSS/Reference/Properties/timeline-trigger
+CSSStyleProperties.timelineTriggerActivationRange	attribute	declared		timeline_trigger_activation_range	CSSStyleProperties	no	Web/CSS/Reference/Properties/timeline-trigger-activation-range
+CSSStyleProperties.timelineTriggerActivationRangeEnd	attribute	declared		timeline_trigger_activation_range_end	CSSStyleProperties	no	Web/CSS/Reference/Properties/timeline-trigger-activation-range-end
+CSSStyleProperties.timelineTriggerActivationRangeStart	attribute	declared		timeline_trigger_activation_range_start	CSSStyleProperties	no	Web/CSS/Reference/Properties/timeline-trigger-activation-range-start
+CSSStyleProperties.timelineTriggerActiveRange	attribute	declared		timeline_trigger_active_range	CSSStyleProperties	no	Web/CSS/Reference/Properties/timeline-trigger-active-range
+CSSStyleProperties.timelineTriggerActiveRangeEnd	attribute	declared		timeline_trigger_active_range_end	CSSStyleProperties	no	Web/CSS/Reference/Properties/timeline-trigger-active-range-end
+CSSStyleProperties.timelineTriggerActiveRangeStart	attribute	declared		timeline_trigger_active_range_start	CSSStyleProperties	no	Web/CSS/Reference/Properties/timeline-trigger-active-range-start
+CSSStyleProperties.timelineTriggerName	attribute	declared		timeline_trigger_name	CSSStyleProperties	no	Web/CSS/Reference/Properties/timeline-trigger-name
+CSSStyleProperties.timelineTriggerRange	attribute	declared		timeline_trigger_range	CSSStyleProperties	?	
+CSSStyleProperties.timelineTriggerSource	attribute	declared		timeline_trigger_source	CSSStyleProperties	no	Web/CSS/Reference/Properties/timeline-trigger-source
+CSSStyleProperties.top	attribute	declared		top	CSSStyleProperties	yes	Web/CSS/Reference/Properties/top
+CSSStyleProperties.touchAction	attribute	declared		touch_action	CSSStyleProperties	yes	Web/CSS/Reference/Properties/touch-action
+CSSStyleProperties.transform	attribute	declared		transform	CSSStyleProperties	yes	Web/CSS/Reference/Properties/transform
+CSSStyleProperties.transformBox	attribute	declared		transform_box	CSSStyleProperties	yes	Web/CSS/Reference/Properties/transform-box
+CSSStyleProperties.transformOrigin	attribute	declared		transform_origin	CSSStyleProperties	yes	Web/CSS/Reference/Properties/transform-origin
+CSSStyleProperties.transformStyle	attribute	declared		transform_style	CSSStyleProperties	yes	Web/CSS/Reference/Properties/transform-style
+CSSStyleProperties.transition	attribute	declared		transition	CSSStyleProperties	yes	Web/CSS/Reference/Properties/transition
+CSSStyleProperties.transitionBehavior	attribute	declared		transition_behavior	CSSStyleProperties	yes	Web/CSS/Reference/Properties/transition-behavior
+CSSStyleProperties.transitionDelay	attribute	declared		transition_delay	CSSStyleProperties	yes	Web/CSS/Reference/Properties/transition-delay
+CSSStyleProperties.transitionDuration	attribute	declared		transition_duration	CSSStyleProperties	yes	Web/CSS/Reference/Properties/transition-duration
+CSSStyleProperties.transitionProperty	attribute	declared		transition_property	CSSStyleProperties	yes	Web/CSS/Reference/Properties/transition-property
+CSSStyleProperties.transitionTimingFunction	attribute	declared		transition_timing_function	CSSStyleProperties	yes	Web/CSS/Reference/Properties/transition-timing-function
+CSSStyleProperties.translate	attribute	declared		translate	CSSStyleProperties	yes	Web/CSS/Reference/Properties/translate
+CSSStyleProperties.triggerScope	attribute	declared		trigger_scope	CSSStyleProperties	no	Web/CSS/Reference/Properties/trigger-scope
+CSSStyleProperties.unicodeBidi	attribute	declared		unicode_bidi	CSSStyleProperties	yes	Web/CSS/Reference/Properties/unicode-bidi
+CSSStyleProperties.userSelect	attribute	declared		user_select	CSSStyleProperties	yes	Web/CSS/Reference/Properties/user-select
+CSSStyleProperties.vectorEffect	attribute	declared		vector_effect	CSSStyleProperties	yes	Web/CSS/Reference/Properties/vector-effect
+CSSStyleProperties.verticalAlign	attribute	declared		vertical_align	CSSStyleProperties	yes	Web/CSS/Reference/Properties/vertical-align
+CSSStyleProperties.viewTimeline	attribute	declared		view_timeline	CSSStyleProperties	yes	Web/CSS/Reference/Properties/view-timeline
+CSSStyleProperties.viewTimelineAxis	attribute	declared		view_timeline_axis	CSSStyleProperties	yes	Web/CSS/Reference/Properties/view-timeline-axis
+CSSStyleProperties.viewTimelineInset	attribute	declared		view_timeline_inset	CSSStyleProperties	yes	Web/CSS/Reference/Properties/view-timeline-inset
+CSSStyleProperties.viewTimelineName	attribute	declared		view_timeline_name	CSSStyleProperties	yes	Web/CSS/Reference/Properties/view-timeline-name
+CSSStyleProperties.viewTransitionClass	attribute	declared		view_transition_class	CSSStyleProperties	yes	Web/CSS/Reference/Properties/view-transition-class
+CSSStyleProperties.viewTransitionGroup	attribute	declared		view_transition_group	CSSStyleProperties	no	
+CSSStyleProperties.viewTransitionName	attribute	declared		view_transition_name	CSSStyleProperties	yes	Web/CSS/Reference/Properties/view-transition-name
+CSSStyleProperties.viewTransitionScope	attribute	declared		view_transition_scope	CSSStyleProperties	no	Web/CSS/Reference/Properties/view-transition-scope
+CSSStyleProperties.visibility	attribute	declared		visibility	CSSStyleProperties	yes	Web/CSS/Reference/Properties/visibility
+CSSStyleProperties.voiceBalance	attribute	declared		voice_balance	CSSStyleProperties	?	
+CSSStyleProperties.voiceDuration	attribute	declared		voice_duration	CSSStyleProperties	?	
+CSSStyleProperties.voiceFamily	attribute	declared		voice_family	CSSStyleProperties	?	
+CSSStyleProperties.voicePitch	attribute	declared		voice_pitch	CSSStyleProperties	?	
+CSSStyleProperties.voiceRange	attribute	declared		voice_range	CSSStyleProperties	?	
+CSSStyleProperties.voiceRate	attribute	declared		voice_rate	CSSStyleProperties	?	
+CSSStyleProperties.voiceStress	attribute	declared		voice_stress	CSSStyleProperties	?	
+CSSStyleProperties.voiceVolume	attribute	declared		voice_volume	CSSStyleProperties	?	
+CSSStyleProperties.webkitBoxAlign	attribute	declared		webkit_box_align	CSSStyleProperties	?	
+CSSStyleProperties.webkitBoxFlex	attribute	declared		webkit_box_flex	CSSStyleProperties	?	
+CSSStyleProperties.webkitBoxOrdinalGroup	attribute	declared		webkit_box_ordinal_group	CSSStyleProperties	?	
+CSSStyleProperties.webkitBoxOrient	attribute	declared		webkit_box_orient	CSSStyleProperties	?	
+CSSStyleProperties.webkitBoxPack	attribute	declared		webkit_box_pack	CSSStyleProperties	?	
+CSSStyleProperties.webkitLineClamp	attribute	declared		webkit_line_clamp	CSSStyleProperties	?	
+CSSStyleProperties.webkitTextFillColor	attribute	declared		webkit_text_fill_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/-webkit-text-fill-color
+CSSStyleProperties.webkitTextStroke	attribute	declared		webkit_text_stroke	CSSStyleProperties	yes	Web/CSS/Reference/Properties/-webkit-text-stroke
+CSSStyleProperties.webkitTextStrokeColor	attribute	declared		webkit_text_stroke_color	CSSStyleProperties	yes	Web/CSS/Reference/Properties/-webkit-text-stroke-color
+CSSStyleProperties.webkitTextStrokeWidth	attribute	declared		webkit_text_stroke_width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/-webkit-text-stroke-width
+CSSStyleProperties.webkitUserSelect	attribute	declared		webkit_user_select	CSSStyleProperties	?	
+CSSStyleProperties.whiteSpace	attribute	declared		white_space	CSSStyleProperties	yes	Web/CSS/Reference/Properties/white-space
+CSSStyleProperties.whiteSpaceCollapse	attribute	declared		white_space_collapse	CSSStyleProperties	yes	Web/CSS/Reference/Properties/white-space-collapse
+CSSStyleProperties.whiteSpaceTrim	attribute	declared		white_space_trim	CSSStyleProperties	no	
+CSSStyleProperties.widows	attribute	declared		widows	CSSStyleProperties	no	Web/CSS/Reference/Properties/widows
+CSSStyleProperties.width	attribute	declared		width	CSSStyleProperties	yes	Web/CSS/Reference/Properties/width
+CSSStyleProperties.willChange	attribute	declared		will_change	CSSStyleProperties	yes	Web/CSS/Reference/Properties/will-change
+CSSStyleProperties.windowDrag	attribute	declared		window_drag	CSSStyleProperties	no	
+CSSStyleProperties.wordBreak	attribute	declared		word_break	CSSStyleProperties	yes	Web/CSS/Reference/Properties/word-break
+CSSStyleProperties.wordSpaceTransform	attribute	declared		word_space_transform	CSSStyleProperties	?	
+CSSStyleProperties.wordSpacing	attribute	declared		word_spacing	CSSStyleProperties	yes	Web/CSS/Reference/Properties/word-spacing
+CSSStyleProperties.wrapAfter	attribute	declared		wrap_after	CSSStyleProperties	?	
+CSSStyleProperties.wrapBefore	attribute	declared		wrap_before	CSSStyleProperties	?	
+CSSStyleProperties.wrapFlow	attribute	declared		wrap_flow	CSSStyleProperties	?	
+CSSStyleProperties.wrapInside	attribute	declared		wrap_inside	CSSStyleProperties	no	Web/CSS/Reference/Properties/wrap-inside
+CSSStyleProperties.wrapThrough	attribute	declared		wrap_through	CSSStyleProperties	?	
+CSSStyleProperties.writingMode	attribute	declared		writing_mode	CSSStyleProperties	yes	Web/CSS/Reference/Properties/writing-mode
+CSSStyleProperties.x	attribute	declared		x	CSSStyleProperties	yes	Web/CSS/Reference/Properties/x
+CSSStyleProperties.y	attribute	declared		y	CSSStyleProperties	yes	Web/CSS/Reference/Properties/y
+CSSStyleProperties.zAlignItems	attribute	declared		z_align_items	CSSStyleProperties	?	
+CSSStyleProperties.zAlignSelf	attribute	declared		z_align_self	CSSStyleProperties	?	
+CSSStyleProperties.zIndex	attribute	declared		z_index	CSSStyleProperties	yes	Web/CSS/Reference/Properties/z-index
+CSSStyleProperties.zoom	attribute	declared		zoom	CSSStyleProperties	yes	Web/CSS/Reference/Properties/zoom

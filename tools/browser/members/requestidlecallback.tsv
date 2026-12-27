@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+IdleDeadline.didTimeout	attribute	declared		did_timeout	IdleDeadline	no	Web/API/IdleDeadline/didTimeout
+IdleDeadline.timeRemaining	operation	declared		time_remaining	IdleDeadline	no	Web/API/IdleDeadline/timeRemaining
+Window.cancelIdleCallback	operation	declared		cancel_idle_callback	Window	no	Web/API/Window/cancelIdleCallback
+Window.requestIdleCallback	operation	declared		request_idle_callback	Window	no	Web/API/Window/requestIdleCallback

@@ -1,0 +1,27 @@
+member	kind	status	waits for	name	types	mdn	page
+PushEvent.data	attribute	declared		data	PushEvent	yes	Web/API/PushEvent/data
+PushEvent.new	constructor	declared		new	PushEvent	yes	Web/API/PushEvent/PushEvent
+PushEvent.notification	attribute	declared		notification	PushEvent	no	
+PushManager.getSubscription	operation	declared		get_subscription	PushManager	yes	Web/API/PushManager/getSubscription
+PushManager.permissionState	operation	declared		permission_state	PushManager	yes	Web/API/PushManager/permissionState
+PushManager.static supportedContentEncodings	attribute	declared		supported_content_encodings	PushManager	yes	Web/API/PushManager/supportedContentEncodings_static
+PushManager.subscribe	operation	declared		subscribe	PushManager	yes	Web/API/PushManager/subscribe
+PushManagerAttribute.pushManager	attribute	declared		push_manager	ServiceWorkerRegistration Window	yes	Web/API/ServiceWorkerRegistration/pushManager -
+PushMessageData.arrayBuffer	operation	declared		array_buffer	PushMessageData	yes	Web/API/PushMessageData/arrayBuffer
+PushMessageData.blob	operation	declared		blob	PushMessageData	yes	Web/API/PushMessageData/blob
+PushMessageData.bytes	operation	declared		bytes	PushMessageData	yes	Web/API/PushMessageData/bytes
+PushMessageData.json	operation	declared		json	PushMessageData	yes	Web/API/PushMessageData/json
+PushMessageData.text	operation	declared		text	PushMessageData	yes	Web/API/PushMessageData/text
+PushSubscription.endpoint	attribute	declared		endpoint	PushSubscription	yes	Web/API/PushSubscription/endpoint
+PushSubscription.expirationTime	attribute	declared		expiration_time	PushSubscription	yes	Web/API/PushSubscription/expirationTime
+PushSubscription.getKey	operation	declared		get_key	PushSubscription	yes	Web/API/PushSubscription/getKey
+PushSubscription.options	attribute	declared		options	PushSubscription	yes	Web/API/PushSubscription/options
+PushSubscription.toJSON	operation	declared		to_json	PushSubscription	yes	Web/API/PushSubscription/toJSON
+PushSubscription.unsubscribe	operation	declared		unsubscribe	PushSubscription	yes	Web/API/PushSubscription/unsubscribe
+PushSubscriptionChangeEvent.new	constructor	declared		new	PushSubscriptionChangeEvent	yes	
+PushSubscriptionChangeEvent.newSubscription	attribute	declared		new_subscription	PushSubscriptionChangeEvent	yes	
+PushSubscriptionChangeEvent.oldSubscription	attribute	declared		old_subscription	PushSubscriptionChangeEvent	yes	
+PushSubscriptionOptions.applicationServerKey	attribute	declared		application_server_key	PushSubscriptionOptions	yes	Web/API/PushSubscriptionOptions/applicationServerKey
+PushSubscriptionOptions.userVisibleOnly	attribute	declared		user_visible_only	PushSubscriptionOptions	no	Web/API/PushSubscriptionOptions/userVisibleOnly
+ServiceWorkerGlobalScope.onpush	attribute	declared		onpush	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/push_event
+ServiceWorkerGlobalScope.onpushsubscriptionchange	attribute	declared		onpushsubscriptionchange	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/pushsubscriptionchange_event

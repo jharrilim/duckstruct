@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+CanvasCaptureMediaStreamTrack.canvas	attribute	declared		canvas	CanvasCaptureMediaStreamTrack	no	Web/API/CanvasCaptureMediaStreamTrack/canvas
+CanvasCaptureMediaStreamTrack.requestFrame	operation	declared		request_frame	CanvasCaptureMediaStreamTrack	no	Web/API/CanvasCaptureMediaStreamTrack/requestFrame
+HTMLCanvasElement.captureStream	operation	declared		capture_stream	HTMLCanvasElement	yes	Web/API/HTMLCanvasElement/captureStream
+HTMLMediaElement.captureStream	operation	declared		capture_stream	HTMLMediaElement	no	Web/API/HTMLMediaElement/captureStream

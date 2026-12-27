@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+IdleDetector.new	constructor	declared		new	IdleDetector	no	Web/API/IdleDetector/IdleDetector
+IdleDetector.onchange	attribute	declared		onchange	IdleDetector	no	Web/API/IdleDetector/change_event
+IdleDetector.screenState	attribute	declared		screen_state	IdleDetector	no	Web/API/IdleDetector/screenState
+IdleDetector.start	operation	declared		start	IdleDetector	no	Web/API/IdleDetector/start
+IdleDetector.static requestPermission	operation	declared		request_permission	IdleDetector	no	Web/API/IdleDetector/requestPermission_static
+IdleDetector.userState	attribute	declared		user_state	IdleDetector	no	Web/API/IdleDetector/userState

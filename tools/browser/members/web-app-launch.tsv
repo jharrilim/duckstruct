@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+LaunchParams.files	attribute	declared		files	LaunchParams	no	Web/API/LaunchParams/files
+LaunchParams.targetURL	attribute	declared		target_url	LaunchParams	no	Web/API/LaunchParams/targetURL
+LaunchQueue.setConsumer	operation	declared		set_consumer	LaunchQueue	no	Web/API/LaunchQueue/setConsumer
+Window.launchQueue	attribute	declared		launch_queue	Window	no	Web/API/Window/launchQueue

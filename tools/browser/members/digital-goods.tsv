@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+DigitalGoodsService.consume	operation	declared		consume	DigitalGoodsService	?	
+DigitalGoodsService.getDetails	operation	declared		get_details	DigitalGoodsService	?	
+DigitalGoodsService.listPurchaseHistory	operation	declared		list_purchase_history	DigitalGoodsService	?	
+DigitalGoodsService.listPurchases	operation	declared		list_purchases	DigitalGoodsService	?	
+Window.getDigitalGoodsService	operation	declared		get_digital_goods_service	Window	no	

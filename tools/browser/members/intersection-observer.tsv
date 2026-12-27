@@ -1,0 +1,21 @@
+member	kind	status	waits for	name	types	mdn	page
+IntersectionObserver.delay	attribute	declared		delay	IntersectionObserver	no	Web/API/IntersectionObserver/delay
+IntersectionObserver.disconnect	operation	declared		disconnect	IntersectionObserver	yes	Web/API/IntersectionObserver/disconnect
+IntersectionObserver.new	constructor	declared		new	IntersectionObserver	yes	Web/API/IntersectionObserver/IntersectionObserver
+IntersectionObserver.observe	operation	declared		observe	IntersectionObserver	yes	Web/API/IntersectionObserver/observe
+IntersectionObserver.root	attribute	declared		root	IntersectionObserver	yes	Web/API/IntersectionObserver/root
+IntersectionObserver.rootMargin	attribute	declared		root_margin	IntersectionObserver	yes	Web/API/IntersectionObserver/rootMargin
+IntersectionObserver.scrollMargin	attribute	declared		scroll_margin	IntersectionObserver	yes	Web/API/IntersectionObserver/scrollMargin
+IntersectionObserver.takeRecords	operation	declared		take_records	IntersectionObserver	yes	Web/API/IntersectionObserver/takeRecords
+IntersectionObserver.thresholds	attribute	declared		thresholds	IntersectionObserver	yes	Web/API/IntersectionObserver/thresholds
+IntersectionObserver.trackVisibility	attribute	declared		track_visibility	IntersectionObserver	no	Web/API/IntersectionObserver/trackVisibility
+IntersectionObserver.unobserve	operation	declared		unobserve	IntersectionObserver	yes	Web/API/IntersectionObserver/unobserve
+IntersectionObserverEntry.boundingClientRect	attribute	declared		bounding_client_rect	IntersectionObserverEntry	yes	Web/API/IntersectionObserverEntry/boundingClientRect
+IntersectionObserverEntry.intersectionRatio	attribute	declared		intersection_ratio	IntersectionObserverEntry	yes	Web/API/IntersectionObserverEntry/intersectionRatio
+IntersectionObserverEntry.intersectionRect	attribute	declared		intersection_rect	IntersectionObserverEntry	yes	Web/API/IntersectionObserverEntry/intersectionRect
+IntersectionObserverEntry.isIntersecting	attribute	declared		is_intersecting	IntersectionObserverEntry	yes	Web/API/IntersectionObserverEntry/isIntersecting
+IntersectionObserverEntry.isVisible	attribute	declared		is_visible	IntersectionObserverEntry	no	
+IntersectionObserverEntry.new	constructor	declared		new	IntersectionObserverEntry	no	Web/API/IntersectionObserverEntry/IntersectionObserverEntry
+IntersectionObserverEntry.rootBounds	attribute	declared		root_bounds	IntersectionObserverEntry	yes	Web/API/IntersectionObserverEntry/rootBounds
+IntersectionObserverEntry.target	attribute	declared		target	IntersectionObserverEntry	yes	Web/API/IntersectionObserverEntry/target
+IntersectionObserverEntry.time	attribute	declared		time	IntersectionObserverEntry	yes	Web/API/IntersectionObserverEntry/time

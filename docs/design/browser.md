@@ -390,8 +390,8 @@ It's made in these parts, all but the tests in `tools/browser`, and `runt browse
 
 | | Reads | Writes |
 |---|---|---|
-| `generate.mjs` | the W3C's definitions, and MDN's data | `crates/std/browser/*.ds`, and `members.tsv`: every member, with what became of it |
-| `look.mjs` | `members.tsv` | `found.tsv`: which browsers have each |
+| `generate.mjs` | the W3C's definitions, and MDN's data | `crates/std/browser/*.ds`, and `members/*.tsv`: every member, with what became of it, in a file for its specification |
+| `look.mjs` | `members/*.tsv` | `found.tsv`: which browsers have each |
 | `types.mjs` | `crates/std/browser/*.ds` | nothing: it says which members gave another type than they're declared with |
 | `programs.mjs`, which `generate.mjs` runs | the definitions | the `browser_all_...` programs in `tests/browser` |
 | `cargo test --test browser_apis` | the programs in `tests/browser` | `tested.txt`: the members the checker sees them use |

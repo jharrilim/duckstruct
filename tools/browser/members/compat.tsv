@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+HTMLBodyElement.onorientationchange	attribute	declared		onorientationchange	HTMLBodyElement	no	
+Window.onorientationchange	attribute	declared		onorientationchange	Window	no	Web/API/Window/orientationchange_event
+Window.orientation	attribute	declared		orientation	Window	no	Web/API/Window/orientation

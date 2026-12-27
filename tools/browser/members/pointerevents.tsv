@@ -1,0 +1,57 @@
+member	kind	status	waits for	name	types	mdn	page
+Element.hasPointerCapture	operation	declared		has_pointer_capture	Element	yes	Web/API/Element/hasPointerCapture
+Element.releasePointerCapture	operation	declared		release_pointer_capture	Element	yes	Web/API/Element/releasePointerCapture
+Element.setPointerCapture	operation	declared		set_pointer_capture	Element	yes	Web/API/Element/setPointerCapture
+GlobalEventHandlers.ongotpointercapture	attribute	declared		ongotpointercapture	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/gotpointercapture_event Web/API/Element/gotpointercapture_event Web/API/Element/gotpointercapture_event Web/API/Element/gotpointercapture_event Web/API/Element/gotpointercapture_event
+GlobalEventHandlers.onlostpointercapture	attribute	declared		onlostpointercapture	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/lostpointercapture_event Web/API/Element/lostpointercapture_event Web/API/Element/lostpointercapture_event Web/API/Element/lostpointercapture_event Web/API/Element/lostpointercapture_event
+GlobalEventHandlers.onpointercancel	attribute	declared		onpointercancel	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/pointercancel_event Web/API/Element/pointercancel_event Web/API/Element/pointercancel_event Web/API/Element/pointercancel_event Web/API/Element/pointercancel_event
+GlobalEventHandlers.onpointerdown	attribute	declared		onpointerdown	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/pointerdown_event Web/API/Element/pointerdown_event Web/API/Element/pointerdown_event Web/API/Element/pointerdown_event Web/API/Element/pointerdown_event
+GlobalEventHandlers.onpointerenter	attribute	declared		onpointerenter	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/pointerenter_event Web/API/Element/pointerenter_event Web/API/Element/pointerenter_event Web/API/Element/pointerenter_event Web/API/Element/pointerenter_event
+GlobalEventHandlers.onpointerleave	attribute	declared		onpointerleave	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/pointerleave_event Web/API/Element/pointerleave_event Web/API/Element/pointerleave_event Web/API/Element/pointerleave_event Web/API/Element/pointerleave_event
+GlobalEventHandlers.onpointermove	attribute	declared		onpointermove	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/pointermove_event Web/API/Element/pointermove_event Web/API/Element/pointermove_event Web/API/Element/pointermove_event Web/API/Element/pointermove_event
+GlobalEventHandlers.onpointerout	attribute	declared		onpointerout	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/pointerout_event Web/API/Element/pointerout_event Web/API/Element/pointerout_event Web/API/Element/pointerout_event Web/API/Element/pointerout_event
+GlobalEventHandlers.onpointerover	attribute	declared		onpointerover	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/pointerover_event Web/API/Element/pointerover_event Web/API/Element/pointerover_event Web/API/Element/pointerover_event Web/API/Element/pointerover_event
+GlobalEventHandlers.onpointerrawupdate	attribute	declared		onpointerrawupdate	Document HTMLElement MathMLElement SVGElement Window	no	Web/API/Element/pointerrawupdate_event Web/API/Element/pointerrawupdate_event Web/API/Element/pointerrawupdate_event Web/API/Element/pointerrawupdate_event Web/API/Element/pointerrawupdate_event
+GlobalEventHandlers.onpointerup	attribute	declared		onpointerup	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/pointerup_event Web/API/Element/pointerup_event Web/API/Element/pointerup_event Web/API/Element/pointerup_event Web/API/Element/pointerup_event
+MouseEvent.altKey	attribute	declared		alt_key	MouseEvent	yes	Web/API/MouseEvent/altKey
+MouseEvent.button	attribute	declared		button	MouseEvent	yes	Web/API/MouseEvent/button
+MouseEvent.buttons	attribute	declared		buttons	MouseEvent	yes	Web/API/MouseEvent/buttons
+MouseEvent.clientX	attribute	declared		client_x	MouseEvent	yes	Web/API/MouseEvent/clientX
+MouseEvent.clientY	attribute	declared		client_y	MouseEvent	yes	Web/API/MouseEvent/clientY
+MouseEvent.ctrlKey	attribute	declared		ctrl_key	MouseEvent	yes	Web/API/MouseEvent/ctrlKey
+MouseEvent.getModifierState	operation	declared		get_modifier_state	MouseEvent	yes	Web/API/MouseEvent/getModifierState
+MouseEvent.initMouseEvent	operation	declared		init_mouse_event	MouseEvent	yes	Web/API/MouseEvent/initMouseEvent
+MouseEvent.layerX	attribute	declared		layer_x	MouseEvent	yes	Web/API/MouseEvent/layerX
+MouseEvent.layerY	attribute	declared		layer_y	MouseEvent	yes	Web/API/MouseEvent/layerY
+MouseEvent.metaKey	attribute	declared		meta_key	MouseEvent	yes	Web/API/MouseEvent/metaKey
+MouseEvent.new	constructor	declared		new	MouseEvent	yes	Web/API/MouseEvent/MouseEvent
+MouseEvent.relatedTarget	attribute	declared		related_target	MouseEvent	yes	Web/API/MouseEvent/relatedTarget
+MouseEvent.screenX	attribute	declared		screen_x	MouseEvent	yes	Web/API/MouseEvent/screenX
+MouseEvent.screenY	attribute	declared		screen_y	MouseEvent	yes	Web/API/MouseEvent/screenY
+MouseEvent.shiftKey	attribute	declared		shift_key	MouseEvent	yes	Web/API/MouseEvent/shiftKey
+Navigator.maxTouchPoints	attribute	declared		max_touch_points	Navigator	yes	Web/API/Navigator/maxTouchPoints
+PointerEvent.altitudeAngle	attribute	declared		altitude_angle	PointerEvent	yes	Web/API/PointerEvent/altitudeAngle
+PointerEvent.azimuthAngle	attribute	declared		azimuth_angle	PointerEvent	yes	Web/API/PointerEvent/azimuthAngle
+PointerEvent.getCoalescedEvents	operation	declared		get_coalesced_events	PointerEvent	yes	Web/API/PointerEvent/getCoalescedEvents
+PointerEvent.getPredictedEvents	operation	declared		get_predicted_events	PointerEvent	yes	Web/API/PointerEvent/getPredictedEvents
+PointerEvent.height	attribute	declared		height	PointerEvent	yes	Web/API/PointerEvent/height
+PointerEvent.isPrimary	attribute	declared		is_primary	PointerEvent	yes	Web/API/PointerEvent/isPrimary
+PointerEvent.new	constructor	declared		new	PointerEvent	yes	Web/API/PointerEvent/PointerEvent
+PointerEvent.persistentDeviceId	attribute	declared		persistent_device_id	PointerEvent	no	Web/API/PointerEvent/persistentDeviceId
+PointerEvent.pointerId	attribute	declared		pointer_id	PointerEvent	yes	Web/API/PointerEvent/pointerId
+PointerEvent.pointerType	attribute	declared		pointer_type	PointerEvent	yes	Web/API/PointerEvent/pointerType
+PointerEvent.pressure	attribute	declared		pressure	PointerEvent	yes	Web/API/PointerEvent/pressure
+PointerEvent.tangentialPressure	attribute	declared		tangential_pressure	PointerEvent	yes	Web/API/PointerEvent/tangentialPressure
+PointerEvent.tiltX	attribute	declared		tilt_x	PointerEvent	yes	Web/API/PointerEvent/tiltX
+PointerEvent.tiltY	attribute	declared		tilt_y	PointerEvent	yes	Web/API/PointerEvent/tiltY
+PointerEvent.twist	attribute	declared		twist	PointerEvent	yes	Web/API/PointerEvent/twist
+PointerEvent.width	attribute	declared		width	PointerEvent	yes	Web/API/PointerEvent/width
+WheelEvent.DOM_DELTA_LINE	const	declared		DOM_DELTA_LINE	WheelEvent	?	
+WheelEvent.DOM_DELTA_PAGE	const	declared		DOM_DELTA_PAGE	WheelEvent	?	
+WheelEvent.DOM_DELTA_PIXEL	const	declared		DOM_DELTA_PIXEL	WheelEvent	?	
+WheelEvent.deltaMode	attribute	declared		delta_mode	WheelEvent	yes	Web/API/WheelEvent/deltaMode
+WheelEvent.deltaX	attribute	declared		delta_x	WheelEvent	yes	Web/API/WheelEvent/deltaX
+WheelEvent.deltaY	attribute	declared		delta_y	WheelEvent	yes	Web/API/WheelEvent/deltaY
+WheelEvent.deltaZ	attribute	declared		delta_z	WheelEvent	yes	Web/API/WheelEvent/deltaZ
+WheelEvent.momentum	attribute	declared		momentum	WheelEvent	no	
+WheelEvent.new	constructor	declared		new	WheelEvent	yes	Web/API/WheelEvent/WheelEvent

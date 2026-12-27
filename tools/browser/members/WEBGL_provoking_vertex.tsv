@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_provoking_vertex.FIRST_VERTEX_CONVENTION_WEBGL	const	declared		FIRST_VERTEX_CONVENTION_WEBGL	WEBGL_provoking_vertex	?	
+WEBGL_provoking_vertex.LAST_VERTEX_CONVENTION_WEBGL	const	declared		LAST_VERTEX_CONVENTION_WEBGL	WEBGL_provoking_vertex	?	
+WEBGL_provoking_vertex.PROVOKING_VERTEX_WEBGL	const	declared		PROVOKING_VERTEX_WEBGL	WEBGL_provoking_vertex	?	
+WEBGL_provoking_vertex.provokingVertexWEBGL	operation	declared		provoking_vertex_webgl	WEBGL_provoking_vertex	?	

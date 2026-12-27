@@ -1,0 +1,12 @@
+member	kind	status	waits for	name	types	mdn	page
+XRAnchor.anchorSpace	attribute	declared		anchor_space	XRAnchor	no	Web/API/XRAnchor/anchorSpace
+XRAnchor.delete	operation	declared		delete	XRAnchor	no	Web/API/XRAnchor/delete
+XRAnchor.requestPersistentHandle	operation	declared		request_persistent_handle	XRAnchor	no	
+XRAnchorSet.has	operation	declared		has	XRAnchorSet	no	
+XRAnchorSet.size	attribute	declared		size	XRAnchorSet	no	
+XRFrame.createAnchor	operation	declared		create_anchor	XRFrame	no	Web/API/XRFrame/createAnchor
+XRFrame.trackedAnchors	attribute	declared		tracked_anchors	XRFrame	no	Web/API/XRFrame/trackedAnchors
+XRHitTestResult.createAnchor	operation	declared		create_anchor	XRHitTestResult	no	Web/API/XRHitTestResult/createAnchor
+XRSession.deletePersistentAnchor	operation	declared		delete_persistent_anchor	XRSession	no	
+XRSession.persistentAnchors	attribute	declared		persistent_anchors	XRSession	no	
+XRSession.restorePersistentAnchor	operation	declared		restore_persistent_anchor	XRSession	no	

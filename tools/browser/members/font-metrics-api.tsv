@@ -1,0 +1,21 @@
+member	kind	status	waits for	name	types	mdn	page
+Baseline.name	attribute	declared		name	Baseline	?	
+Baseline.value	attribute	declared		value	Baseline	?	
+Document.measureElement	operation	declared		measure_element	Document	?	
+Document.measureText	operation	declared		measure_text	Document	?	
+Font.glyphsRendered	attribute	declared		glyphs_rendered	Font	?	
+Font.name	attribute	declared		name	Font	?	
+FontMetrics.advances	attribute	declared		advances	FontMetrics	?	
+FontMetrics.baselines	attribute	declared		baselines	FontMetrics	?	
+FontMetrics.boundingBoxAscent	attribute	declared		bounding_box_ascent	FontMetrics	?	
+FontMetrics.boundingBoxDescent	attribute	declared		bounding_box_descent	FontMetrics	?	
+FontMetrics.boundingBoxLeft	attribute	declared		bounding_box_left	FontMetrics	?	
+FontMetrics.boundingBoxRight	attribute	declared		bounding_box_right	FontMetrics	?	
+FontMetrics.dominantBaseline	attribute	declared		dominant_baseline	FontMetrics	?	
+FontMetrics.emHeightAscent	attribute	declared		em_height_ascent	FontMetrics	?	
+FontMetrics.emHeightDescent	attribute	declared		em_height_descent	FontMetrics	?	
+FontMetrics.fontBoundingBoxAscent	attribute	declared		font_bounding_box_ascent	FontMetrics	?	
+FontMetrics.fontBoundingBoxDescent	attribute	declared		font_bounding_box_descent	FontMetrics	?	
+FontMetrics.fonts	attribute	declared		fonts	FontMetrics	?	
+FontMetrics.height	attribute	declared		height	FontMetrics	?	
+FontMetrics.width	attribute	declared		width	FontMetrics	?	

@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+EyeDropper.new	constructor	declared		new	EyeDropper	no	Web/API/EyeDropper/EyeDropper
+EyeDropper.open	operation	declared		open	EyeDropper	no	Web/API/EyeDropper/open

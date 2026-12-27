@@ -1,0 +1,21 @@
+member	kind	status	waits for	name	types	mdn	page
+Gamepad.axes	attribute	declared		axes	Gamepad	yes	Web/API/Gamepad/axes
+Gamepad.buttons	attribute	declared		buttons	Gamepad	yes	Web/API/Gamepad/buttons
+Gamepad.connected	attribute	declared		connected	Gamepad	yes	Web/API/Gamepad/connected
+Gamepad.id	attribute	declared		id	Gamepad	yes	Web/API/Gamepad/id
+Gamepad.index	attribute	declared		index	Gamepad	yes	Web/API/Gamepad/index
+Gamepad.mapping	attribute	declared		mapping	Gamepad	yes	Web/API/Gamepad/mapping
+Gamepad.timestamp	attribute	declared		timestamp	Gamepad	yes	Web/API/Gamepad/timestamp
+Gamepad.touches	attribute	declared		touches	Gamepad	?	
+Gamepad.vibrationActuator	attribute	declared		vibration_actuator	Gamepad	no	Web/API/Gamepad/vibrationActuator
+GamepadButton.pressed	attribute	declared		pressed	GamepadButton	yes	Web/API/GamepadButton/pressed
+GamepadButton.touched	attribute	declared		touched	GamepadButton	no	Web/API/GamepadButton/touched
+GamepadButton.value	attribute	declared		value	GamepadButton	yes	Web/API/GamepadButton/value
+GamepadEvent.gamepad	attribute	declared		gamepad	GamepadEvent	yes	Web/API/GamepadEvent/gamepad
+GamepadEvent.new	constructor	declared		new	GamepadEvent	yes	Web/API/GamepadEvent/GamepadEvent
+GamepadHapticActuator.effects	attribute	declared		effects	GamepadHapticActuator	no	Web/API/GamepadHapticActuator/effects
+GamepadHapticActuator.playEffect	operation	declared		play_effect	GamepadHapticActuator	no	Web/API/GamepadHapticActuator/playEffect
+GamepadHapticActuator.reset	operation	declared		reset	GamepadHapticActuator	no	Web/API/GamepadHapticActuator/reset
+Navigator.getGamepads	operation	declared		get_gamepads	Navigator	yes	Web/API/Navigator/getGamepads
+WindowEventHandlers.ongamepadconnected	attribute	declared		ongamepadconnected	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/gamepadconnected_event
+WindowEventHandlers.ongamepaddisconnected	attribute	declared		ongamepaddisconnected	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/gamepaddisconnected_event

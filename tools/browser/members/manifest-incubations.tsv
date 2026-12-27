@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+BeforeInstallPromptEvent.new	constructor	declared		new	BeforeInstallPromptEvent	no	Web/API/BeforeInstallPromptEvent/BeforeInstallPromptEvent
+BeforeInstallPromptEvent.prompt	operation	declared		prompt	BeforeInstallPromptEvent	no	Web/API/BeforeInstallPromptEvent/prompt
+Window.onappinstalled	attribute	declared		onappinstalled	Window	no	Web/API/Window/appinstalled_event
+Window.onbeforeinstallprompt	attribute	declared		onbeforeinstallprompt	Window	no	Web/API/Window/beforeinstallprompt_event

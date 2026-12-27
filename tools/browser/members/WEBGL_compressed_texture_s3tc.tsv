@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_compressed_texture_s3tc.COMPRESSED_RGBA_S3TC_DXT1_EXT	const	declared		COMPRESSED_RGBA_S3TC_DXT1_EXT	WEBGL_compressed_texture_s3tc	?	
+WEBGL_compressed_texture_s3tc.COMPRESSED_RGBA_S3TC_DXT3_EXT	const	declared		COMPRESSED_RGBA_S3TC_DXT3_EXT	WEBGL_compressed_texture_s3tc	?	
+WEBGL_compressed_texture_s3tc.COMPRESSED_RGBA_S3TC_DXT5_EXT	const	declared		COMPRESSED_RGBA_S3TC_DXT5_EXT	WEBGL_compressed_texture_s3tc	?	
+WEBGL_compressed_texture_s3tc.COMPRESSED_RGB_S3TC_DXT1_EXT	const	declared		COMPRESSED_RGB_S3TC_DXT1_EXT	WEBGL_compressed_texture_s3tc	?	

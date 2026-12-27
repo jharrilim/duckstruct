@@ -6,14 +6,16 @@
 // - crates/std/browser/*.ds: the module, one member to a line, as the compiler reads it. There's a
 //   file for each specification that defines a type, and `browser.ds` for what none of them does.
 //   `files.rs` puts them together.
-// - members.tsv: every member there is, with where it's defined, and whether it's declared, or
-//   why it isn't. page.mjs counts these.
+// - members/*.tsv: every member there is, in a file for the specification that defines it: whether
+//   it's declared, or what that waits for, its name here, the types that have it, whether MDN says
+//   all three browsers do, and its page there (or each type's). page.mjs counts these.
 //
 // Neither is edited. What's to be otherwise goes in by-hand.mjs.
 
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { MEMBERS } from "./members.mjs";
 import { writePrograms } from "./programs.mjs";
 import { AGAIN, ALWAYS, CLASSES, EVENTS, FILLS, PARAMETERS, LEFT_OUT, LINES, STAND_FOR, CONTEXTS, MAYBE, NAMES, TYPES } from "./by-hand.mjs";
 
@@ -802,18 +804,18 @@ function listed(row, js, types) {
 }
 
 const tsv = [...rows.values()].sort((a, b) => (a.spec === b.spec ? (a.id < b.id ? -1 : 1) : a.spec < b.spec ? -1 : 1));
-fs.writeFileSync(
-  path.join(here, "members.tsv"),
-  [
-    "# Written by generate.mjs: each member there is, with where it's defined, whether it's declared, what",
-    "# that waits for, its name here, the types that have it, whether MDN says all three browsers do, and",
-    "# its page there (or each type's).",
-    "spec\tmember\tkind\tstatus\twaits for\tname\ttypes\tmdn\tpage",
-    ...tsv.map((r) => [r.spec, r.id, r.kind, r.status, r.why, r.declares, r.types.join(" "), ...supported(r)].join("\t")),
-    "",
-  ].join("\n"),
-);
+fs.mkdirSync(MEMBERS, { recursive: true });
+for (const file of fs.readdirSync(MEMBERS)) if (file.endsWith(".tsv")) fs.unlinkSync(path.join(MEMBERS, file));
 const used = new Set(tsv.map((r) => r.spec));
+for (const spec of used) {
+  const all = tsv.filter((r) => r.spec === spec);
+  // (With nothing before the columns' names, GitHub shows it as a table.)
+  const lines = [
+    "member\tkind\tstatus\twaits for\tname\ttypes\tmdn\tpage",
+    ...all.map((r) => [r.id, r.kind, r.status, r.why, r.declares, r.types.join(" "), ...supported(r)].join("\t")),
+  ];
+  fs.writeFileSync(path.join(MEMBERS, `${spec}.tsv`), `${lines.join("\n")}\n`);
+}
 fs.writeFileSync(
   path.join(here, "specs.json"),
   JSON.stringify(Object.fromEntries(Object.entries(specs).filter(([s]) => used.has(s))), null, 1) + "\n",

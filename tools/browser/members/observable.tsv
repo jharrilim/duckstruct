@@ -1,0 +1,29 @@
+member	kind	status	waits for	name	types	mdn	page
+EventTarget.when	operation	declared		when	EventTarget	no	Web/API/EventTarget/when
+Observable.catch	operation	declared		catch	Observable	no	Web/API/Observable/catch
+Observable.drop	operation	declared		drop	Observable	no	Web/API/Observable/drop
+Observable.every	operation	declared		every	Observable	no	Web/API/Observable/every
+Observable.filter	operation	declared		filter	Observable	no	Web/API/Observable/filter
+Observable.finally	operation	declared		finally	Observable	no	Web/API/Observable/finally
+Observable.find	operation	declared		find	Observable	no	Web/API/Observable/find
+Observable.first	operation	declared		first	Observable	no	Web/API/Observable/first
+Observable.flatMap	operation	declared		flat_map	Observable	no	Web/API/Observable/flatMap
+Observable.forEach	operation	declared		for_each	Observable	no	Web/API/Observable/forEach
+Observable.inspect	operation	declared		inspect	Observable	no	Web/API/Observable/inspect
+Observable.last	operation	declared		last	Observable	no	Web/API/Observable/last
+Observable.map	operation	declared		map	Observable	no	Web/API/Observable/map
+Observable.new	constructor	declared		new	Observable	no	Web/API/Observable/Observable
+Observable.reduce	operation	declared		reduce	Observable	no	Web/API/Observable/reduce
+Observable.some	operation	declared		some	Observable	no	Web/API/Observable/some
+Observable.static from	operation	declared		from	Observable	no	Web/API/Observable/from_static
+Observable.subscribe	operation	declared		subscribe	Observable	no	Web/API/Observable/subscribe
+Observable.switchMap	operation	declared		switch_map	Observable	no	Web/API/Observable/switchMap
+Observable.take	operation	declared		take	Observable	no	Web/API/Observable/take
+Observable.takeUntil	operation	declared		take_until	Observable	no	Web/API/Observable/takeUntil
+Observable.toArray	operation	declared		to_array	Observable	no	Web/API/Observable/toArray
+Subscriber.active	attribute	declared		active	Subscriber	no	Web/API/Subscriber/active
+Subscriber.addTeardown	operation	declared		add_teardown	Subscriber	no	Web/API/Subscriber/addTeardown
+Subscriber.complete	operation	declared		complete	Subscriber	no	Web/API/Subscriber/complete
+Subscriber.error	operation	declared		error	Subscriber	no	Web/API/Subscriber/error
+Subscriber.next	operation	declared		next	Subscriber	no	Web/API/Subscriber/next
+Subscriber.signal	attribute	declared		signal	Subscriber	no	Web/API/Subscriber/signal

@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_stencil_texturing.DEPTH_STENCIL_TEXTURE_MODE_WEBGL	const	declared		DEPTH_STENCIL_TEXTURE_MODE_WEBGL	WEBGL_stencil_texturing	?	
+WEBGL_stencil_texturing.STENCIL_INDEX_WEBGL	const	declared		STENCIL_INDEX_WEBGL	WEBGL_stencil_texturing	?	

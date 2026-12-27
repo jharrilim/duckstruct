@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+AudioWorkletGlobalScope.performance	attribute	declared		performance	AudioWorkletGlobalScope	no	
+Performance.now	operation	declared		now	Performance	yes	Web/API/Performance/now
+Performance.timeOrigin	attribute	declared		time_origin	Performance	yes	Web/API/Performance/timeOrigin
+Performance.toJSON	operation	declared		to_json	Performance	yes	Web/API/Performance/toJSON
+WindowOrWorkerGlobalScope.performance	attribute	declared		performance	Window WorkerGlobalScope	yes	Web/API/Window/performance -
+WorkletPerformance.now	operation	declared		now	WorkletPerformance	no	

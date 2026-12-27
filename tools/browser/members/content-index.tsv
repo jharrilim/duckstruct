@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+ContentIndex.add	operation	declared		add	ContentIndex	no	Web/API/ContentIndex/add
+ContentIndex.delete	operation	declared		delete	ContentIndex	no	Web/API/ContentIndex/delete
+ContentIndex.getAll	operation	declared		get_all	ContentIndex	no	Web/API/ContentIndex/getAll
+ContentIndexEvent.id	attribute	declared		id	ContentIndexEvent	no	Web/API/ContentIndexEvent/id
+ContentIndexEvent.new	constructor	declared		new	ContentIndexEvent	no	Web/API/ContentIndexEvent/ContentIndexEvent
+ServiceWorkerGlobalScope.oncontentdelete	attribute	declared		oncontentdelete	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/contentdelete_event
+ServiceWorkerRegistration.index	attribute	declared		index	ServiceWorkerRegistration	no	Web/API/ServiceWorkerRegistration/index

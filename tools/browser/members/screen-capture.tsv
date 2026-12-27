@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+CaptureController.setFocusBehavior	operation	declared		set_focus_behavior	CaptureController	no	Web/API/CaptureController/setFocusBehavior
+MediaDevices.getDisplayMedia	operation	declared		get_display_media	MediaDevices	yes	Web/API/MediaDevices/getDisplayMedia

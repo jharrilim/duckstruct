@@ -1,0 +1,9 @@
+member	kind	status	waits for	name	types	mdn	page
+EXT_texture_norm16.R16_EXT	const	declared		R16_EXT	EXT_texture_norm16	?	
+EXT_texture_norm16.R16_SNORM_EXT	const	declared		R16_SNORM_EXT	EXT_texture_norm16	?	
+EXT_texture_norm16.RG16_EXT	const	declared		RG16_EXT	EXT_texture_norm16	?	
+EXT_texture_norm16.RG16_SNORM_EXT	const	declared		RG16_SNORM_EXT	EXT_texture_norm16	?	
+EXT_texture_norm16.RGB16_EXT	const	declared		RGB16_EXT	EXT_texture_norm16	?	
+EXT_texture_norm16.RGB16_SNORM_EXT	const	declared		RGB16_SNORM_EXT	EXT_texture_norm16	?	
+EXT_texture_norm16.RGBA16_EXT	const	declared		RGBA16_EXT	EXT_texture_norm16	?	
+EXT_texture_norm16.RGBA16_SNORM_EXT	const	declared		RGBA16_SNORM_EXT	EXT_texture_norm16	?	

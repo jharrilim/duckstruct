@@ -1,0 +1,40 @@
+member	kind	status	waits for	name	types	mdn	page
+Blob.arrayBuffer	operation	declared		array_buffer	Blob	yes	Web/API/Blob/arrayBuffer
+Blob.bytes	operation	declared		bytes	Blob	yes	Web/API/Blob/bytes
+Blob.new	constructor	declared		new	Blob	yes	Web/API/Blob/Blob
+Blob.size	attribute	declared		size	Blob	yes	Web/API/Blob/size
+Blob.slice	operation	declared		slice	Blob	yes	Web/API/Blob/slice
+Blob.stream	operation	declared		stream	Blob	yes	Web/API/Blob/stream
+Blob.text	operation	declared		text	Blob	yes	Web/API/Blob/text
+Blob.textStream	operation	declared		text_stream	Blob	no	Web/API/Blob/textStream
+Blob.type	attribute	declared		type	Blob	yes	Web/API/Blob/type
+File.lastModified	attribute	declared		last_modified	File	yes	Web/API/File/lastModified
+File.name	attribute	declared		name	File	yes	Web/API/File/name
+File.new	constructor	declared		new	File	yes	Web/API/File/File
+FileList.item	operation	declared		item	FileList	yes	Web/API/FileList/item
+FileList.length	attribute	declared		length	FileList	yes	Web/API/FileList/length
+FileReader.DONE	const	declared		DONE	FileReader	?	
+FileReader.EMPTY	const	declared		EMPTY	FileReader	?	
+FileReader.LOADING	const	declared		LOADING	FileReader	?	
+FileReader.abort	operation	declared		abort	FileReader	yes	Web/API/FileReader/abort
+FileReader.error	attribute	declared		error	FileReader	yes	Web/API/FileReader/error
+FileReader.new	constructor	declared		new	FileReader	yes	Web/API/FileReader/FileReader
+FileReader.onabort	attribute	declared		onabort	FileReader	yes	Web/API/FileReader/abort_event
+FileReader.onerror	attribute	declared		onerror	FileReader	yes	Web/API/FileReader/error_event
+FileReader.onload	attribute	declared		onload	FileReader	yes	Web/API/FileReader/load_event
+FileReader.onloadend	attribute	declared		onloadend	FileReader	yes	Web/API/FileReader/loadend_event
+FileReader.onloadstart	attribute	declared		onloadstart	FileReader	yes	Web/API/FileReader/loadstart_event
+FileReader.onprogress	attribute	declared		onprogress	FileReader	yes	Web/API/FileReader/progress_event
+FileReader.readAsArrayBuffer	operation	declared		read_as_array_buffer	FileReader	yes	Web/API/FileReader/readAsArrayBuffer
+FileReader.readAsBinaryString	operation	declared		read_as_binary_string	FileReader	yes	Web/API/FileReader/readAsBinaryString
+FileReader.readAsDataURL	operation	declared		read_as_data_url	FileReader	yes	Web/API/FileReader/readAsDataURL
+FileReader.readAsText	operation	declared		read_as_text	FileReader	yes	Web/API/FileReader/readAsText
+FileReader.readyState	attribute	declared		ready_state	FileReader	yes	Web/API/FileReader/readyState
+FileReader.result	attribute	declared		result	FileReader	yes	Web/API/FileReader/result
+FileReaderSync.new	constructor	declared		new	FileReaderSync	yes	Web/API/FileReaderSync/FileReaderSync
+FileReaderSync.readAsArrayBuffer	operation	declared		read_as_array_buffer	FileReaderSync	yes	Web/API/FileReaderSync/readAsArrayBuffer
+FileReaderSync.readAsBinaryString	operation	declared		read_as_binary_string	FileReaderSync	yes	Web/API/FileReaderSync/readAsBinaryString
+FileReaderSync.readAsDataURL	operation	declared		read_as_data_url	FileReaderSync	yes	Web/API/FileReaderSync/readAsDataURL
+FileReaderSync.readAsText	operation	declared		read_as_text	FileReaderSync	yes	Web/API/FileReaderSync/readAsText
+URL.static createObjectURL	operation	declared		create_object_url	URL	yes	Web/API/URL/createObjectURL_static
+URL.static revokeObjectURL	operation	declared		revoke_object_url	URL	yes	Web/API/URL/revokeObjectURL_static

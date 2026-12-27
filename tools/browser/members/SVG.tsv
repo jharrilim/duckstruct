@@ -1,0 +1,301 @@
+member	kind	status	waits for	name	types	mdn	page
+Document.rootElement	attribute	declared		root_element	Document	yes	Web/API/Document/rootElement
+SVGAElement.download	attribute	declared		download	SVGAElement	no	Web/API/SVGAElement/download
+SVGAElement.ping	attribute	declared		ping	SVGAElement	no	Web/API/SVGAElement/ping
+SVGAElement.referrerPolicy	attribute	declared		referrer_policy	SVGAElement	no	Web/API/SVGAElement/referrerPolicy
+SVGAElement.rel	attribute	declared		rel	SVGAElement	yes	Web/API/SVGAElement/rel
+SVGAElement.relList	attribute	declared		rel_list	SVGAElement	yes	Web/API/SVGAElement/relList
+SVGAElement.target	attribute	declared		target	SVGAElement	yes	Web/API/SVGAElement/target
+SVGAngle.SVG_ANGLETYPE_DEG	const	declared		SVG_ANGLETYPE_DEG	SVGAngle	?	
+SVGAngle.SVG_ANGLETYPE_GRAD	const	declared		SVG_ANGLETYPE_GRAD	SVGAngle	?	
+SVGAngle.SVG_ANGLETYPE_RAD	const	declared		SVG_ANGLETYPE_RAD	SVGAngle	?	
+SVGAngle.SVG_ANGLETYPE_UNKNOWN	const	declared		SVG_ANGLETYPE_UNKNOWN	SVGAngle	?	
+SVGAngle.SVG_ANGLETYPE_UNSPECIFIED	const	declared		SVG_ANGLETYPE_UNSPECIFIED	SVGAngle	?	
+SVGAngle.convertToSpecifiedUnits	operation	declared		convert_to_specified_units	SVGAngle	yes	Web/API/SVGAngle/convertToSpecifiedUnits
+SVGAngle.newValueSpecifiedUnits	operation	declared		new_value_specified_units	SVGAngle	yes	Web/API/SVGAngle/newValueSpecifiedUnits
+SVGAngle.unitType	attribute	declared		unit_type	SVGAngle	yes	Web/API/SVGAngle/unitType
+SVGAngle.value	attribute	declared		value	SVGAngle	yes	Web/API/SVGAngle/value
+SVGAngle.valueAsString	attribute	declared		value_as_string	SVGAngle	yes	Web/API/SVGAngle/valueAsString
+SVGAngle.valueInSpecifiedUnits	attribute	declared		value_in_specified_units	SVGAngle	yes	Web/API/SVGAngle/valueInSpecifiedUnits
+SVGAnimatedAngle.animVal	attribute	declared		anim_val	SVGAnimatedAngle	yes	Web/API/SVGAnimatedAngle/animVal
+SVGAnimatedAngle.baseVal	attribute	declared		base_val	SVGAnimatedAngle	yes	Web/API/SVGAnimatedAngle/baseVal
+SVGAnimatedBoolean.animVal	attribute	declared		anim_val	SVGAnimatedBoolean	yes	Web/API/SVGAnimatedBoolean/animVal
+SVGAnimatedBoolean.baseVal	attribute	declared		base_val	SVGAnimatedBoolean	yes	Web/API/SVGAnimatedBoolean/baseVal
+SVGAnimatedEnumeration.animVal	attribute	declared		anim_val	SVGAnimatedEnumeration	yes	Web/API/SVGAnimatedEnumeration/animVal
+SVGAnimatedEnumeration.baseVal	attribute	declared		base_val	SVGAnimatedEnumeration	yes	Web/API/SVGAnimatedEnumeration/baseVal
+SVGAnimatedInteger.animVal	attribute	declared		anim_val	SVGAnimatedInteger	yes	Web/API/SVGAnimatedInteger/animVal
+SVGAnimatedInteger.baseVal	attribute	declared		base_val	SVGAnimatedInteger	yes	Web/API/SVGAnimatedInteger/baseVal
+SVGAnimatedLength.animVal	attribute	declared		anim_val	SVGAnimatedLength	yes	Web/API/SVGAnimatedLength/animVal
+SVGAnimatedLength.baseVal	attribute	declared		base_val	SVGAnimatedLength	yes	Web/API/SVGAnimatedLength/baseVal
+SVGAnimatedLengthList.animVal	attribute	declared		anim_val	SVGAnimatedLengthList	yes	Web/API/SVGAnimatedLengthList/animVal
+SVGAnimatedLengthList.baseVal	attribute	declared		base_val	SVGAnimatedLengthList	yes	Web/API/SVGAnimatedLengthList/baseVal
+SVGAnimatedNumber.animVal	attribute	declared		anim_val	SVGAnimatedNumber	yes	Web/API/SVGAnimatedNumber/animVal
+SVGAnimatedNumber.baseVal	attribute	declared		base_val	SVGAnimatedNumber	yes	Web/API/SVGAnimatedNumber/baseVal
+SVGAnimatedNumberList.animVal	attribute	declared		anim_val	SVGAnimatedNumberList	yes	Web/API/SVGAnimatedNumberList/animVal
+SVGAnimatedNumberList.baseVal	attribute	declared		base_val	SVGAnimatedNumberList	yes	Web/API/SVGAnimatedNumberList/baseVal
+SVGAnimatedPoints.animatedPoints	attribute	declared		animated_points	SVGPolygonElement SVGPolylineElement	yes	Web/API/SVGPolygonElement/animatedPoints Web/API/SVGPolylineElement/animatedPoints
+SVGAnimatedPoints.points	attribute	declared		points	SVGPolygonElement SVGPolylineElement	yes	Web/API/SVGPolygonElement/points Web/API/SVGPolylineElement/points
+SVGAnimatedPreserveAspectRatio.animVal	attribute	declared		anim_val	SVGAnimatedPreserveAspectRatio	yes	Web/API/SVGAnimatedPreserveAspectRatio/animVal
+SVGAnimatedPreserveAspectRatio.baseVal	attribute	declared		base_val	SVGAnimatedPreserveAspectRatio	yes	Web/API/SVGAnimatedPreserveAspectRatio/baseVal
+SVGAnimatedRect.animVal	attribute	declared		anim_val	SVGAnimatedRect	yes	Web/API/SVGAnimatedRect/animVal
+SVGAnimatedRect.baseVal	attribute	declared		base_val	SVGAnimatedRect	yes	Web/API/SVGAnimatedRect/baseVal
+SVGAnimatedString.animVal	attribute	declared		anim_val	SVGAnimatedString	yes	Web/API/SVGAnimatedString/animVal
+SVGAnimatedString.baseVal	attribute	partly	trusted	base_val	SVGAnimatedString	yes	Web/API/SVGAnimatedString/baseVal
+SVGAnimatedTransformList.animVal	attribute	declared		anim_val	SVGAnimatedTransformList	yes	Web/API/SVGAnimatedTransformList/animVal
+SVGAnimatedTransformList.baseVal	attribute	declared		base_val	SVGAnimatedTransformList	yes	Web/API/SVGAnimatedTransformList/baseVal
+SVGCircleElement.cx	attribute	declared		cx	SVGCircleElement	yes	Web/API/SVGCircleElement/cx
+SVGCircleElement.cy	attribute	declared		cy	SVGCircleElement	yes	Web/API/SVGCircleElement/cy
+SVGCircleElement.r	attribute	declared		r	SVGCircleElement	yes	Web/API/SVGCircleElement/r
+SVGElement.className	attribute	declared		class_name	SVGElement	yes	
+SVGElement.ownerSVGElement	attribute	declared		owner_svg_element	SVGElement	yes	Web/API/SVGElement/ownerSVGElement
+SVGElement.viewportElement	attribute	declared		viewport_element	SVGElement	yes	Web/API/SVGElement/viewportElement
+SVGEllipseElement.cx	attribute	declared		cx	SVGEllipseElement	yes	Web/API/SVGEllipseElement/cx
+SVGEllipseElement.cy	attribute	declared		cy	SVGEllipseElement	yes	Web/API/SVGEllipseElement/cy
+SVGEllipseElement.rx	attribute	declared		rx	SVGEllipseElement	yes	Web/API/SVGEllipseElement/rx
+SVGEllipseElement.ry	attribute	declared		ry	SVGEllipseElement	yes	Web/API/SVGEllipseElement/ry
+SVGFitToViewBox.preserveAspectRatio	attribute	declared		preserve_aspect_ratio	SVGMarkerElement SVGPatternElement SVGSVGElement SVGSymbolElement SVGViewElement	yes	Web/API/SVGMarkerElement/preserveAspectRatio Web/API/SVGPatternElement/preserveAspectRatio Web/API/SVGSVGElement/preserveAspectRatio Web/API/SVGSymbolElement/preserveAspectRatio Web/API/SVGViewElement/preserveAspectRatio
+SVGFitToViewBox.viewBox	attribute	declared		view_box	SVGMarkerElement SVGPatternElement SVGSVGElement SVGSymbolElement SVGViewElement	yes	Web/API/SVGMarkerElement/viewBox Web/API/SVGPatternElement/viewBox Web/API/SVGSVGElement/viewBox Web/API/SVGSymbolElement/viewBox Web/API/SVGViewElement/viewBox
+SVGForeignObjectElement.height	attribute	declared		height	SVGForeignObjectElement	yes	Web/API/SVGForeignObjectElement/height
+SVGForeignObjectElement.width	attribute	declared		width	SVGForeignObjectElement	yes	Web/API/SVGForeignObjectElement/width
+SVGForeignObjectElement.x	attribute	declared		x	SVGForeignObjectElement	yes	Web/API/SVGForeignObjectElement/x
+SVGForeignObjectElement.y	attribute	declared		y	SVGForeignObjectElement	yes	Web/API/SVGForeignObjectElement/y
+SVGGeometryElement.getPointAtLength	operation	declared		get_point_at_length	SVGGeometryElement	yes	Web/API/SVGGeometryElement/getPointAtLength
+SVGGeometryElement.getTotalLength	operation	declared		get_total_length	SVGGeometryElement	yes	Web/API/SVGGeometryElement/getTotalLength
+SVGGeometryElement.isPointInFill	operation	declared		is_point_in_fill	SVGGeometryElement	yes	Web/API/SVGGeometryElement/isPointInFill
+SVGGeometryElement.isPointInStroke	operation	declared		is_point_in_stroke	SVGGeometryElement	yes	Web/API/SVGGeometryElement/isPointInStroke
+SVGGeometryElement.pathLength	attribute	declared		path_length	SVGGeometryElement	yes	Web/API/SVGGeometryElement/pathLength
+SVGGradientElement.SVG_SPREADMETHOD_PAD	const	declared		SVG_SPREADMETHOD_PAD	SVGGradientElement	?	
+SVGGradientElement.SVG_SPREADMETHOD_REFLECT	const	declared		SVG_SPREADMETHOD_REFLECT	SVGGradientElement	?	
+SVGGradientElement.SVG_SPREADMETHOD_REPEAT	const	declared		SVG_SPREADMETHOD_REPEAT	SVGGradientElement	?	
+SVGGradientElement.SVG_SPREADMETHOD_UNKNOWN	const	declared		SVG_SPREADMETHOD_UNKNOWN	SVGGradientElement	?	
+SVGGradientElement.gradientTransform	attribute	declared		gradient_transform	SVGGradientElement	yes	Web/API/SVGGradientElement/gradientTransform
+SVGGradientElement.gradientUnits	attribute	declared		gradient_units	SVGGradientElement	yes	Web/API/SVGGradientElement/gradientUnits
+SVGGradientElement.spreadMethod	attribute	declared		spread_method	SVGGradientElement	yes	Web/API/SVGGradientElement/spreadMethod
+SVGGraphicsElement.getBBox	operation	declared		get_bbox	SVGGraphicsElement	yes	Web/API/SVGGraphicsElement/getBBox
+SVGGraphicsElement.getCTM	operation	declared		get_ctm	SVGGraphicsElement	yes	Web/API/SVGGraphicsElement/getCTM
+SVGGraphicsElement.getScreenCTM	operation	declared		get_screen_ctm	SVGGraphicsElement	yes	Web/API/SVGGraphicsElement/getScreenCTM
+SVGGraphicsElement.transform	attribute	declared		transform	SVGGraphicsElement	yes	Web/API/SVGGraphicsElement/transform
+SVGImageElement.crossOrigin	attribute	declared		cross_origin	SVGImageElement	yes	Web/API/SVGImageElement/crossOrigin
+SVGImageElement.height	attribute	declared		height	SVGImageElement	yes	Web/API/SVGImageElement/height
+SVGImageElement.preserveAspectRatio	attribute	declared		preserve_aspect_ratio	SVGImageElement	yes	Web/API/SVGImageElement/preserveAspectRatio
+SVGImageElement.referrerPolicy	attribute	declared		referrer_policy	SVGImageElement	no	
+SVGImageElement.width	attribute	declared		width	SVGImageElement	yes	Web/API/SVGImageElement/width
+SVGImageElement.x	attribute	declared		x	SVGImageElement	yes	Web/API/SVGImageElement/x
+SVGImageElement.y	attribute	declared		y	SVGImageElement	yes	Web/API/SVGImageElement/y
+SVGLength.SVG_LENGTHTYPE_CM	const	declared		SVG_LENGTHTYPE_CM	SVGLength	?	
+SVGLength.SVG_LENGTHTYPE_EMS	const	declared		SVG_LENGTHTYPE_EMS	SVGLength	?	
+SVGLength.SVG_LENGTHTYPE_EXS	const	declared		SVG_LENGTHTYPE_EXS	SVGLength	?	
+SVGLength.SVG_LENGTHTYPE_IN	const	declared		SVG_LENGTHTYPE_IN	SVGLength	?	
+SVGLength.SVG_LENGTHTYPE_MM	const	declared		SVG_LENGTHTYPE_MM	SVGLength	?	
+SVGLength.SVG_LENGTHTYPE_NUMBER	const	declared		SVG_LENGTHTYPE_NUMBER	SVGLength	?	
+SVGLength.SVG_LENGTHTYPE_PC	const	declared		SVG_LENGTHTYPE_PC	SVGLength	?	
+SVGLength.SVG_LENGTHTYPE_PERCENTAGE	const	declared		SVG_LENGTHTYPE_PERCENTAGE	SVGLength	?	
+SVGLength.SVG_LENGTHTYPE_PT	const	declared		SVG_LENGTHTYPE_PT	SVGLength	?	
+SVGLength.SVG_LENGTHTYPE_PX	const	declared		SVG_LENGTHTYPE_PX	SVGLength	?	
+SVGLength.SVG_LENGTHTYPE_UNKNOWN	const	declared		SVG_LENGTHTYPE_UNKNOWN	SVGLength	?	
+SVGLength.convertToSpecifiedUnits	operation	declared		convert_to_specified_units	SVGLength	yes	Web/API/SVGLength/convertToSpecifiedUnits
+SVGLength.newValueSpecifiedUnits	operation	declared		new_value_specified_units	SVGLength	yes	Web/API/SVGLength/newValueSpecifiedUnits
+SVGLength.unitType	attribute	declared		unit_type	SVGLength	yes	Web/API/SVGLength/unitType
+SVGLength.value	attribute	declared		value	SVGLength	yes	Web/API/SVGLength/value
+SVGLength.valueAsString	attribute	declared		value_as_string	SVGLength	yes	Web/API/SVGLength/valueAsString
+SVGLength.valueInSpecifiedUnits	attribute	declared		value_in_specified_units	SVGLength	yes	Web/API/SVGLength/valueInSpecifiedUnits
+SVGLengthList.appendItem	operation	declared		append_item	SVGLengthList	yes	Web/API/SVGLengthList/appendItem
+SVGLengthList.clear	operation	declared		clear	SVGLengthList	yes	Web/API/SVGLengthList/clear
+SVGLengthList.getItem	operation	declared		get_item	SVGLengthList	yes	Web/API/SVGLengthList/getItem
+SVGLengthList.initialize	operation	declared		initialize	SVGLengthList	yes	Web/API/SVGLengthList/initialize
+SVGLengthList.insertItemBefore	operation	declared		insert_item_before	SVGLengthList	yes	Web/API/SVGLengthList/insertItemBefore
+SVGLengthList.length	attribute	declared		length	SVGLengthList	yes	Web/API/SVGLengthList/length
+SVGLengthList.numberOfItems	attribute	declared		number_of_items	SVGLengthList	yes	Web/API/SVGLengthList/numberOfItems
+SVGLengthList.removeItem	operation	declared		remove_item	SVGLengthList	yes	Web/API/SVGLengthList/removeItem
+SVGLengthList.replaceItem	operation	declared		replace_item	SVGLengthList	yes	Web/API/SVGLengthList/replaceItem
+SVGLineElement.x1	attribute	declared		x1	SVGLineElement	yes	Web/API/SVGLineElement/x1
+SVGLineElement.x2	attribute	declared		x2	SVGLineElement	yes	Web/API/SVGLineElement/x2
+SVGLineElement.y1	attribute	declared		y1	SVGLineElement	yes	Web/API/SVGLineElement/y1
+SVGLineElement.y2	attribute	declared		y2	SVGLineElement	yes	Web/API/SVGLineElement/y2
+SVGLinearGradientElement.x1	attribute	declared		x1	SVGLinearGradientElement	yes	Web/API/SVGLinearGradientElement/x1
+SVGLinearGradientElement.x2	attribute	declared		x2	SVGLinearGradientElement	yes	Web/API/SVGLinearGradientElement/x2
+SVGLinearGradientElement.y1	attribute	declared		y1	SVGLinearGradientElement	yes	Web/API/SVGLinearGradientElement/y1
+SVGLinearGradientElement.y2	attribute	declared		y2	SVGLinearGradientElement	yes	Web/API/SVGLinearGradientElement/y2
+SVGMarkerElement.SVG_MARKERUNITS_STROKEWIDTH	const	declared		SVG_MARKERUNITS_STROKEWIDTH	SVGMarkerElement	?	
+SVGMarkerElement.SVG_MARKERUNITS_UNKNOWN	const	declared		SVG_MARKERUNITS_UNKNOWN	SVGMarkerElement	?	
+SVGMarkerElement.SVG_MARKERUNITS_USERSPACEONUSE	const	declared		SVG_MARKERUNITS_USERSPACEONUSE	SVGMarkerElement	?	
+SVGMarkerElement.SVG_MARKER_ORIENT_ANGLE	const	declared		SVG_MARKER_ORIENT_ANGLE	SVGMarkerElement	?	
+SVGMarkerElement.SVG_MARKER_ORIENT_AUTO	const	declared		SVG_MARKER_ORIENT_AUTO	SVGMarkerElement	?	
+SVGMarkerElement.SVG_MARKER_ORIENT_AUTO_START_REVERSE	const	declared		SVG_MARKER_ORIENT_AUTO_START_REVERSE	SVGMarkerElement	?	
+SVGMarkerElement.SVG_MARKER_ORIENT_UNKNOWN	const	declared		SVG_MARKER_ORIENT_UNKNOWN	SVGMarkerElement	?	
+SVGMarkerElement.markerHeight	attribute	declared		marker_height	SVGMarkerElement	yes	Web/API/SVGMarkerElement/markerHeight
+SVGMarkerElement.markerUnits	attribute	declared		marker_units	SVGMarkerElement	yes	Web/API/SVGMarkerElement/markerUnits
+SVGMarkerElement.markerWidth	attribute	declared		marker_width	SVGMarkerElement	yes	Web/API/SVGMarkerElement/markerWidth
+SVGMarkerElement.orient	attribute	declared		orient	SVGMarkerElement	no	Web/API/SVGMarkerElement/orient
+SVGMarkerElement.orientAngle	attribute	declared		orient_angle	SVGMarkerElement	yes	Web/API/SVGMarkerElement/orientAngle
+SVGMarkerElement.orientType	attribute	declared		orient_type	SVGMarkerElement	yes	Web/API/SVGMarkerElement/orientType
+SVGMarkerElement.refX	attribute	declared		ref_x	SVGMarkerElement	yes	Web/API/SVGMarkerElement/refX
+SVGMarkerElement.refY	attribute	declared		ref_y	SVGMarkerElement	yes	Web/API/SVGMarkerElement/refY
+SVGMarkerElement.setOrientToAngle	operation	declared		set_orient_to_angle	SVGMarkerElement	yes	Web/API/SVGMarkerElement/setOrientToAngle
+SVGMarkerElement.setOrientToAuto	operation	declared		set_orient_to_auto	SVGMarkerElement	yes	Web/API/SVGMarkerElement/setOrientToAuto
+SVGNumber.value	attribute	declared		value	SVGNumber	yes	Web/API/SVGNumber/value
+SVGNumberList.appendItem	operation	declared		append_item	SVGNumberList	yes	Web/API/SVGNumberList/appendItem
+SVGNumberList.clear	operation	declared		clear	SVGNumberList	yes	Web/API/SVGNumberList/clear
+SVGNumberList.getItem	operation	declared		get_item	SVGNumberList	yes	Web/API/SVGNumberList/getItem
+SVGNumberList.initialize	operation	declared		initialize	SVGNumberList	yes	Web/API/SVGNumberList/initialize
+SVGNumberList.insertItemBefore	operation	declared		insert_item_before	SVGNumberList	yes	Web/API/SVGNumberList/insertItemBefore
+SVGNumberList.length	attribute	declared		length	SVGNumberList	yes	Web/API/SVGNumberList/length
+SVGNumberList.numberOfItems	attribute	declared		number_of_items	SVGNumberList	yes	Web/API/SVGNumberList/numberOfItems
+SVGNumberList.removeItem	operation	declared		remove_item	SVGNumberList	yes	Web/API/SVGNumberList/removeItem
+SVGNumberList.replaceItem	operation	declared		replace_item	SVGNumberList	yes	Web/API/SVGNumberList/replaceItem
+SVGPatternElement.height	attribute	declared		height	SVGPatternElement	yes	Web/API/SVGPatternElement/height
+SVGPatternElement.patternContentUnits	attribute	declared		pattern_content_units	SVGPatternElement	yes	Web/API/SVGPatternElement/patternContentUnits
+SVGPatternElement.patternTransform	attribute	declared		pattern_transform	SVGPatternElement	yes	Web/API/SVGPatternElement/patternTransform
+SVGPatternElement.patternUnits	attribute	declared		pattern_units	SVGPatternElement	yes	Web/API/SVGPatternElement/patternUnits
+SVGPatternElement.width	attribute	declared		width	SVGPatternElement	yes	Web/API/SVGPatternElement/width
+SVGPatternElement.x	attribute	declared		x	SVGPatternElement	yes	Web/API/SVGPatternElement/x
+SVGPatternElement.y	attribute	declared		y	SVGPatternElement	yes	Web/API/SVGPatternElement/y
+SVGPointList.appendItem	operation	declared		append_item	SVGPointList	yes	Web/API/SVGPointList/appendItem
+SVGPointList.clear	operation	declared		clear	SVGPointList	yes	Web/API/SVGPointList/clear
+SVGPointList.getItem	operation	declared		get_item	SVGPointList	yes	Web/API/SVGPointList/getItem
+SVGPointList.initialize	operation	declared		initialize	SVGPointList	yes	Web/API/SVGPointList/initialize
+SVGPointList.insertItemBefore	operation	declared		insert_item_before	SVGPointList	yes	Web/API/SVGPointList/insertItemBefore
+SVGPointList.length	attribute	declared		length	SVGPointList	yes	Web/API/SVGPointList/length
+SVGPointList.numberOfItems	attribute	declared		number_of_items	SVGPointList	yes	Web/API/SVGPointList/numberOfItems
+SVGPointList.removeItem	operation	declared		remove_item	SVGPointList	yes	Web/API/SVGPointList/removeItem
+SVGPointList.replaceItem	operation	declared		replace_item	SVGPointList	yes	Web/API/SVGPointList/replaceItem
+SVGPreserveAspectRatio.SVG_MEETORSLICE_MEET	const	declared		SVG_MEETORSLICE_MEET	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_MEETORSLICE_SLICE	const	declared		SVG_MEETORSLICE_SLICE	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_MEETORSLICE_UNKNOWN	const	declared		SVG_MEETORSLICE_UNKNOWN	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_NONE	const	declared		SVG_PRESERVEASPECTRATIO_NONE	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_UNKNOWN	const	declared		SVG_PRESERVEASPECTRATIO_UNKNOWN	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMAXYMAX	const	declared		SVG_PRESERVEASPECTRATIO_XMAXYMAX	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMAXYMID	const	declared		SVG_PRESERVEASPECTRATIO_XMAXYMID	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMAXYMIN	const	declared		SVG_PRESERVEASPECTRATIO_XMAXYMIN	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMIDYMAX	const	declared		SVG_PRESERVEASPECTRATIO_XMIDYMAX	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMIDYMID	const	declared		SVG_PRESERVEASPECTRATIO_XMIDYMID	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMIDYMIN	const	declared		SVG_PRESERVEASPECTRATIO_XMIDYMIN	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMINYMAX	const	declared		SVG_PRESERVEASPECTRATIO_XMINYMAX	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMINYMID	const	declared		SVG_PRESERVEASPECTRATIO_XMINYMID	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMINYMIN	const	declared		SVG_PRESERVEASPECTRATIO_XMINYMIN	SVGPreserveAspectRatio	?	
+SVGPreserveAspectRatio.align	attribute	declared		align	SVGPreserveAspectRatio	yes	Web/API/SVGPreserveAspectRatio/align
+SVGPreserveAspectRatio.meetOrSlice	attribute	declared		meet_or_slice	SVGPreserveAspectRatio	yes	Web/API/SVGPreserveAspectRatio/meetOrSlice
+SVGRadialGradientElement.cx	attribute	declared		cx	SVGRadialGradientElement	yes	Web/API/SVGRadialGradientElement/cx
+SVGRadialGradientElement.cy	attribute	declared		cy	SVGRadialGradientElement	yes	Web/API/SVGRadialGradientElement/cy
+SVGRadialGradientElement.fr	attribute	declared		fr	SVGRadialGradientElement	yes	Web/API/SVGRadialGradientElement/fr
+SVGRadialGradientElement.fx	attribute	declared		fx	SVGRadialGradientElement	yes	Web/API/SVGRadialGradientElement/fx
+SVGRadialGradientElement.fy	attribute	declared		fy	SVGRadialGradientElement	yes	Web/API/SVGRadialGradientElement/fy
+SVGRadialGradientElement.r	attribute	declared		r	SVGRadialGradientElement	yes	Web/API/SVGRadialGradientElement/r
+SVGRectElement.height	attribute	declared		height	SVGRectElement	yes	Web/API/SVGRectElement/height
+SVGRectElement.rx	attribute	declared		rx	SVGRectElement	yes	Web/API/SVGRectElement/rx
+SVGRectElement.ry	attribute	declared		ry	SVGRectElement	yes	Web/API/SVGRectElement/ry
+SVGRectElement.width	attribute	declared		width	SVGRectElement	yes	Web/API/SVGRectElement/width
+SVGRectElement.x	attribute	declared		x	SVGRectElement	yes	Web/API/SVGRectElement/x
+SVGRectElement.y	attribute	declared		y	SVGRectElement	yes	Web/API/SVGRectElement/y
+SVGSVGElement.checkEnclosure	operation	declared		check_enclosure	SVGSVGElement	no	Web/API/SVGSVGElement/checkEnclosure
+SVGSVGElement.checkIntersection	operation	declared		check_intersection	SVGSVGElement	no	Web/API/SVGSVGElement/checkIntersection
+SVGSVGElement.createSVGAngle	operation	declared		create_svg_angle	SVGSVGElement	yes	Web/API/SVGSVGElement/createSVGAngle
+SVGSVGElement.createSVGLength	operation	declared		create_svg_length	SVGSVGElement	yes	Web/API/SVGSVGElement/createSVGLength
+SVGSVGElement.createSVGMatrix	operation	declared		create_svg_matrix	SVGSVGElement	yes	Web/API/SVGSVGElement/createSVGMatrix
+SVGSVGElement.createSVGNumber	operation	declared		create_svg_number	SVGSVGElement	yes	Web/API/SVGSVGElement/createSVGNumber
+SVGSVGElement.createSVGPoint	operation	declared		create_svg_point	SVGSVGElement	yes	Web/API/SVGSVGElement/createSVGPoint
+SVGSVGElement.createSVGRect	operation	declared		create_svg_rect	SVGSVGElement	yes	Web/API/SVGSVGElement/createSVGRect
+SVGSVGElement.createSVGTransform	operation	declared		create_svg_transform	SVGSVGElement	yes	Web/API/SVGSVGElement/createSVGTransform
+SVGSVGElement.createSVGTransformFromMatrix	operation	declared		create_svg_transform_from_matrix	SVGSVGElement	yes	Web/API/SVGSVGElement/createSVGTransformFromMatrix
+SVGSVGElement.currentScale	attribute	declared		current_scale	SVGSVGElement	yes	Web/API/SVGSVGElement/currentScale
+SVGSVGElement.currentTranslate	attribute	declared		current_translate	SVGSVGElement	yes	Web/API/SVGSVGElement/currentTranslate
+SVGSVGElement.deselectAll	operation	declared		deselect_all	SVGSVGElement	yes	Web/API/SVGSVGElement/deselectAll
+SVGSVGElement.forceRedraw	operation	declared		force_redraw	SVGSVGElement	yes	
+SVGSVGElement.getElementById	operation	declared		get_element_by_id	SVGSVGElement	yes	Web/API/SVGSVGElement/getElementById
+SVGSVGElement.getEnclosureList	operation	declared		get_enclosure_list	SVGSVGElement	no	
+SVGSVGElement.getIntersectionList	operation	declared		get_intersection_list	SVGSVGElement	no	
+SVGSVGElement.height	attribute	declared		height	SVGSVGElement	yes	Web/API/SVGSVGElement/height
+SVGSVGElement.suspendRedraw	operation	declared		suspend_redraw	SVGSVGElement	yes	
+SVGSVGElement.unsuspendRedraw	operation	declared		unsuspend_redraw	SVGSVGElement	yes	
+SVGSVGElement.unsuspendRedrawAll	operation	declared		unsuspend_redraw_all	SVGSVGElement	yes	
+SVGSVGElement.width	attribute	declared		width	SVGSVGElement	yes	Web/API/SVGSVGElement/width
+SVGSVGElement.x	attribute	declared		x	SVGSVGElement	yes	Web/API/SVGSVGElement/x
+SVGSVGElement.y	attribute	declared		y	SVGSVGElement	yes	Web/API/SVGSVGElement/y
+SVGScriptElement.crossOrigin	attribute	declared		cross_origin	SVGScriptElement	no	Web/API/SVGScriptElement/crossOrigin
+SVGScriptElement.referrerPolicy	attribute	declared		referrer_policy	SVGScriptElement	no	
+SVGScriptElement.type	attribute	declared		type	SVGScriptElement	yes	Web/API/SVGScriptElement/type
+SVGStopElement.offset	attribute	declared		offset	SVGStopElement	yes	Web/API/SVGStopElement/offset
+SVGStringList.appendItem	operation	declared		append_item	SVGStringList	yes	Web/API/SVGStringList/appendItem
+SVGStringList.clear	operation	declared		clear	SVGStringList	yes	Web/API/SVGStringList/clear
+SVGStringList.getItem	operation	declared		get_item	SVGStringList	yes	Web/API/SVGStringList/getItem
+SVGStringList.initialize	operation	declared		initialize	SVGStringList	yes	Web/API/SVGStringList/initialize
+SVGStringList.insertItemBefore	operation	declared		insert_item_before	SVGStringList	yes	Web/API/SVGStringList/insertItemBefore
+SVGStringList.length	attribute	declared		length	SVGStringList	yes	Web/API/SVGStringList/length
+SVGStringList.numberOfItems	attribute	declared		number_of_items	SVGStringList	yes	Web/API/SVGStringList/numberOfItems
+SVGStringList.removeItem	operation	declared		remove_item	SVGStringList	yes	Web/API/SVGStringList/removeItem
+SVGStringList.replaceItem	operation	declared		replace_item	SVGStringList	yes	Web/API/SVGStringList/replaceItem
+SVGStyleElement.disabled	attribute	declared		disabled	SVGStyleElement	yes	Web/API/SVGStyleElement/disabled
+SVGStyleElement.media	attribute	declared		media	SVGStyleElement	yes	Web/API/SVGStyleElement/media
+SVGStyleElement.title	attribute	declared		title	SVGStyleElement	yes	Web/API/SVGStyleElement/title
+SVGStyleElement.type	attribute	declared		type	SVGStyleElement	yes	Web/API/SVGStyleElement/type
+SVGTests.requiredExtensions	attribute	declared		required_extensions	SVGAnimationElement SVGGraphicsElement	yes	Web/API/SVGAnimationElement/requiredExtensions Web/API/SVGGraphicsElement/requiredExtensions
+SVGTests.systemLanguage	attribute	declared		system_language	SVGAnimationElement SVGGraphicsElement	yes	Web/API/SVGAnimationElement/systemLanguage Web/API/SVGGraphicsElement/systemLanguage
+SVGTextContentElement.LENGTHADJUST_SPACING	const	declared		LENGTHADJUST_SPACING	SVGTextContentElement	?	
+SVGTextContentElement.LENGTHADJUST_SPACINGANDGLYPHS	const	declared		LENGTHADJUST_SPACINGANDGLYPHS	SVGTextContentElement	?	
+SVGTextContentElement.LENGTHADJUST_UNKNOWN	const	declared		LENGTHADJUST_UNKNOWN	SVGTextContentElement	?	
+SVGTextContentElement.getCharNumAtPosition	operation	declared		get_char_num_at_position	SVGTextContentElement	yes	Web/API/SVGTextContentElement/getCharNumAtPosition
+SVGTextContentElement.getComputedTextLength	operation	declared		get_computed_text_length	SVGTextContentElement	yes	Web/API/SVGTextContentElement/getComputedTextLength
+SVGTextContentElement.getEndPositionOfChar	operation	declared		get_end_position_of_char	SVGTextContentElement	yes	Web/API/SVGTextContentElement/getEndPositionOfChar
+SVGTextContentElement.getExtentOfChar	operation	declared		get_extent_of_char	SVGTextContentElement	yes	Web/API/SVGTextContentElement/getExtentOfChar
+SVGTextContentElement.getNumberOfChars	operation	declared		get_number_of_chars	SVGTextContentElement	yes	Web/API/SVGTextContentElement/getNumberOfChars
+SVGTextContentElement.getRotationOfChar	operation	declared		get_rotation_of_char	SVGTextContentElement	yes	Web/API/SVGTextContentElement/getRotationOfChar
+SVGTextContentElement.getStartPositionOfChar	operation	declared		get_start_position_of_char	SVGTextContentElement	yes	Web/API/SVGTextContentElement/getStartPositionOfChar
+SVGTextContentElement.getSubStringLength	operation	declared		get_sub_string_length	SVGTextContentElement	yes	Web/API/SVGTextContentElement/getSubStringLength
+SVGTextContentElement.lengthAdjust	attribute	declared		length_adjust	SVGTextContentElement	yes	Web/API/SVGTextContentElement/lengthAdjust
+SVGTextContentElement.selectSubString	operation	declared		select_sub_string	SVGTextContentElement	yes	
+SVGTextContentElement.textLength	attribute	declared		text_length	SVGTextContentElement	yes	Web/API/SVGTextContentElement/textLength
+SVGTextPathElement.TEXTPATH_METHODTYPE_ALIGN	const	declared		TEXTPATH_METHODTYPE_ALIGN	SVGTextPathElement	?	
+SVGTextPathElement.TEXTPATH_METHODTYPE_STRETCH	const	declared		TEXTPATH_METHODTYPE_STRETCH	SVGTextPathElement	?	
+SVGTextPathElement.TEXTPATH_METHODTYPE_UNKNOWN	const	declared		TEXTPATH_METHODTYPE_UNKNOWN	SVGTextPathElement	?	
+SVGTextPathElement.TEXTPATH_SIDETYPE_LEFT	const	declared		TEXTPATH_SIDETYPE_LEFT	SVGTextPathElement	?	
+SVGTextPathElement.TEXTPATH_SIDETYPE_RIGHT	const	declared		TEXTPATH_SIDETYPE_RIGHT	SVGTextPathElement	?	
+SVGTextPathElement.TEXTPATH_SIDETYPE_UNKNOWN	const	declared		TEXTPATH_SIDETYPE_UNKNOWN	SVGTextPathElement	?	
+SVGTextPathElement.TEXTPATH_SPACINGTYPE_AUTO	const	declared		TEXTPATH_SPACINGTYPE_AUTO	SVGTextPathElement	?	
+SVGTextPathElement.TEXTPATH_SPACINGTYPE_EXACT	const	declared		TEXTPATH_SPACINGTYPE_EXACT	SVGTextPathElement	?	
+SVGTextPathElement.TEXTPATH_SPACINGTYPE_UNKNOWN	const	declared		TEXTPATH_SPACINGTYPE_UNKNOWN	SVGTextPathElement	?	
+SVGTextPathElement.method	attribute	declared		method	SVGTextPathElement	yes	Web/API/SVGTextPathElement/method
+SVGTextPathElement.side	attribute	declared		side	SVGTextPathElement	no	Web/API/SVGTextPathElement/side
+SVGTextPathElement.spacing	attribute	declared		spacing	SVGTextPathElement	yes	Web/API/SVGTextPathElement/spacing
+SVGTextPathElement.startOffset	attribute	declared		start_offset	SVGTextPathElement	yes	Web/API/SVGTextPathElement/startOffset
+SVGTextPositioningElement.dx	attribute	declared		dx	SVGTextPositioningElement	yes	Web/API/SVGTextPositioningElement/dx
+SVGTextPositioningElement.dy	attribute	declared		dy	SVGTextPositioningElement	yes	Web/API/SVGTextPositioningElement/dy
+SVGTextPositioningElement.rotate	attribute	declared		rotate	SVGTextPositioningElement	yes	Web/API/SVGTextPositioningElement/rotate
+SVGTextPositioningElement.x	attribute	declared		x	SVGTextPositioningElement	yes	Web/API/SVGTextPositioningElement/x
+SVGTextPositioningElement.y	attribute	declared		y	SVGTextPositioningElement	yes	Web/API/SVGTextPositioningElement/y
+SVGTransform.SVG_TRANSFORM_MATRIX	const	declared		SVG_TRANSFORM_MATRIX	SVGTransform	?	
+SVGTransform.SVG_TRANSFORM_ROTATE	const	declared		SVG_TRANSFORM_ROTATE	SVGTransform	?	
+SVGTransform.SVG_TRANSFORM_SCALE	const	declared		SVG_TRANSFORM_SCALE	SVGTransform	?	
+SVGTransform.SVG_TRANSFORM_SKEWX	const	declared		SVG_TRANSFORM_SKEWX	SVGTransform	?	
+SVGTransform.SVG_TRANSFORM_SKEWY	const	declared		SVG_TRANSFORM_SKEWY	SVGTransform	?	
+SVGTransform.SVG_TRANSFORM_TRANSLATE	const	declared		SVG_TRANSFORM_TRANSLATE	SVGTransform	?	
+SVGTransform.SVG_TRANSFORM_UNKNOWN	const	declared		SVG_TRANSFORM_UNKNOWN	SVGTransform	?	
+SVGTransform.angle	attribute	declared		angle	SVGTransform	yes	Web/API/SVGTransform/angle
+SVGTransform.matrix	attribute	declared		matrix	SVGTransform	yes	Web/API/SVGTransform/matrix
+SVGTransform.setMatrix	operation	declared		set_matrix	SVGTransform	yes	Web/API/SVGTransform/setMatrix
+SVGTransform.setRotate	operation	declared		set_rotate	SVGTransform	yes	Web/API/SVGTransform/setRotate
+SVGTransform.setScale	operation	declared		set_scale	SVGTransform	yes	Web/API/SVGTransform/setScale
+SVGTransform.setSkewX	operation	declared		set_skew_x	SVGTransform	yes	Web/API/SVGTransform/setSkewX
+SVGTransform.setSkewY	operation	declared		set_skew_y	SVGTransform	yes	Web/API/SVGTransform/setSkewY
+SVGTransform.setTranslate	operation	declared		set_translate	SVGTransform	yes	Web/API/SVGTransform/setTranslate
+SVGTransform.type	attribute	declared		type	SVGTransform	yes	Web/API/SVGTransform/type
+SVGTransformList.appendItem	operation	declared		append_item	SVGTransformList	yes	Web/API/SVGTransformList/appendItem
+SVGTransformList.clear	operation	declared		clear	SVGTransformList	yes	Web/API/SVGTransformList/clear
+SVGTransformList.consolidate	operation	declared		consolidate	SVGTransformList	yes	Web/API/SVGTransformList/consolidate
+SVGTransformList.createSVGTransformFromMatrix	operation	declared		create_svg_transform_from_matrix	SVGTransformList	yes	Web/API/SVGTransformList/createSVGTransformFromMatrix
+SVGTransformList.getItem	operation	declared		get_item	SVGTransformList	yes	Web/API/SVGTransformList/getItem
+SVGTransformList.initialize	operation	declared		initialize	SVGTransformList	yes	Web/API/SVGTransformList/initialize
+SVGTransformList.insertItemBefore	operation	declared		insert_item_before	SVGTransformList	yes	Web/API/SVGTransformList/insertItemBefore
+SVGTransformList.length	attribute	declared		length	SVGTransformList	yes	Web/API/SVGTransformList/length
+SVGTransformList.numberOfItems	attribute	declared		number_of_items	SVGTransformList	yes	Web/API/SVGTransformList/numberOfItems
+SVGTransformList.removeItem	operation	declared		remove_item	SVGTransformList	yes	Web/API/SVGTransformList/removeItem
+SVGTransformList.replaceItem	operation	declared		replace_item	SVGTransformList	yes	Web/API/SVGTransformList/replaceItem
+SVGURIReference.href	attribute	declared		href	SVGAElement SVGFEImageElement SVGGradientElement SVGImageElement SVGMPathElement SVGPatternElement SVGScriptElement SVGTextPathElement SVGUseElement	yes	Web/API/SVGAElement/href Web/API/SVGFEImageElement/href Web/API/SVGGradientElement/href Web/API/SVGImageElement/href Web/API/SVGMPathElement/href Web/API/SVGPatternElement/href Web/API/SVGScriptElement/href Web/API/SVGTextPathElement/href Web/API/SVGUseElement/href
+SVGUnitTypes.SVG_UNIT_TYPE_OBJECTBOUNDINGBOX	const	declared		SVG_UNIT_TYPE_OBJECTBOUNDINGBOX	SVGUnitTypes	?	
+SVGUnitTypes.SVG_UNIT_TYPE_UNKNOWN	const	declared		SVG_UNIT_TYPE_UNKNOWN	SVGUnitTypes	?	
+SVGUnitTypes.SVG_UNIT_TYPE_USERSPACEONUSE	const	declared		SVG_UNIT_TYPE_USERSPACEONUSE	SVGUnitTypes	?	
+SVGUseElement.height	attribute	declared		height	SVGUseElement	yes	Web/API/SVGUseElement/height
+SVGUseElement.width	attribute	declared		width	SVGUseElement	yes	Web/API/SVGUseElement/width
+SVGUseElement.x	attribute	declared		x	SVGUseElement	yes	Web/API/SVGUseElement/x
+SVGUseElement.y	attribute	declared		y	SVGUseElement	yes	Web/API/SVGUseElement/y
+ShadowAnimation.new	constructor	declared		new	ShadowAnimation	?	
+ShadowAnimation.sourceAnimation	attribute	declared		source_animation	ShadowAnimation	?	

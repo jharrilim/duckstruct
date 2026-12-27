@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+GlobalEventHandlers.onsnapchanged	attribute	declared		onsnapchanged	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onsnapchanging	attribute	declared		onsnapchanging	Document HTMLElement MathMLElement SVGElement Window	?	
+SnapEvent.new	constructor	declared		new	SnapEvent	no	Web/API/SnapEvent/SnapEvent
+SnapEvent.snapTargetBlock	attribute	declared		snap_target_block	SnapEvent	no	Web/API/SnapEvent/snapTargetBlock
+SnapEvent.snapTargetInline	attribute	declared		snap_target_inline	SnapEvent	no	Web/API/SnapEvent/snapTargetInline

@@ -1,0 +1,19 @@
+member	kind	status	waits for	name	types	mdn	page
+Fence.disableUntrustedNetwork	operation	declared		disable_untrusted_network	Fence	?	
+Fence.getNestedConfigs	operation	declared		get_nested_configs	Fence	no	Web/API/Fence/getNestedConfigs
+Fence.notifyEvent	operation	declared		notify_event	Fence	?	
+Fence.reportEvent	operation	declared		report_event	Fence	no	Web/API/Fence/reportEvent
+Fence.setReportEventDataForAutomaticBeacons	operation	declared		set_report_event_data_for_automatic_beacons	Fence	no	Web/API/Fence/setReportEventDataForAutomaticBeacons
+FencedFrameConfig.new	constructor	declared		new	FencedFrameConfig	?	
+FencedFrameConfig.setSharedStorageContext	operation	declared		set_shared_storage_context	FencedFrameConfig	no	Web/API/FencedFrameConfig/setSharedStorageContext
+GlobalEventHandlers.onfencedtreeclick	attribute	declared		onfencedtreeclick	Document HTMLElement MathMLElement SVGElement Window	?	
+HTMLFencedFrameElement.allow	attribute	declared		allow	HTMLFencedFrameElement	no	Web/API/HTMLFencedFrameElement/allow
+HTMLFencedFrameElement.config	attribute	declared		config	HTMLFencedFrameElement	no	Web/API/HTMLFencedFrameElement/config
+HTMLFencedFrameElement.height	attribute	declared		height	HTMLFencedFrameElement	no	Web/API/HTMLFencedFrameElement/height
+HTMLFencedFrameElement.new	constructor	declared		new	HTMLFencedFrameElement	no	
+HTMLFencedFrameElement.sandbox	attribute	declared		sandbox	HTMLFencedFrameElement	no	
+HTMLFencedFrameElement.width	attribute	declared		width	HTMLFencedFrameElement	no	Web/API/HTMLFencedFrameElement/width
+Navigator.adAuctionComponents	operation	declared		ad_auction_components	Navigator	no	
+Navigator.deprecatedReplaceInURN	operation	declared		deprecated_replace_in_urn	Navigator	no	Web/API/Navigator/deprecatedReplaceInURN
+Navigator.deprecatedURNtoURL	operation	declared		deprecated_ur_nto_url	Navigator	?	
+Window.fence	attribute	declared		fence	Window	no	Web/API/Window/fence

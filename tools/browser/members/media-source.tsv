@@ -1,0 +1,49 @@
+member	kind	status	waits for	name	types	mdn	page
+AudioTrack.sourceBuffer	attribute	declared		source_buffer	AudioTrack	no	Web/API/AudioTrack/sourceBuffer
+BufferedChangeEvent.addedRanges	attribute	declared		added_ranges	BufferedChangeEvent	no	Web/API/BufferedChangeEvent/addedRanges
+BufferedChangeEvent.new	constructor	declared		new	BufferedChangeEvent	no	Web/API/BufferedChangeEvent/BufferedChangeEvent
+BufferedChangeEvent.removedRanges	attribute	declared		removed_ranges	BufferedChangeEvent	no	Web/API/BufferedChangeEvent/removedRanges
+ManagedMediaSource.new	constructor	declared		new	ManagedMediaSource	no	Web/API/ManagedMediaSource/ManagedMediaSource
+ManagedMediaSource.onendstreaming	attribute	declared		onendstreaming	ManagedMediaSource	no	Web/API/ManagedMediaSource/endstreaming_event
+ManagedMediaSource.onstartstreaming	attribute	declared		onstartstreaming	ManagedMediaSource	no	Web/API/ManagedMediaSource/startstreaming_event
+ManagedMediaSource.streaming	attribute	declared		streaming	ManagedMediaSource	no	Web/API/ManagedMediaSource/streaming
+ManagedSourceBuffer.onbufferedchange	attribute	declared		onbufferedchange	ManagedSourceBuffer	no	Web/API/ManagedSourceBuffer/bufferedchange_event
+MediaSource.activeSourceBuffers	attribute	declared		active_source_buffers	MediaSource	yes	Web/API/MediaSource/activeSourceBuffers
+MediaSource.addSourceBuffer	operation	declared		add_source_buffer	MediaSource	yes	Web/API/MediaSource/addSourceBuffer
+MediaSource.clearLiveSeekableRange	operation	declared		clear_live_seekable_range	MediaSource	yes	Web/API/MediaSource/clearLiveSeekableRange
+MediaSource.duration	attribute	declared		duration	MediaSource	yes	Web/API/MediaSource/duration
+MediaSource.endOfStream	operation	declared		end_of_stream	MediaSource	yes	Web/API/MediaSource/endOfStream
+MediaSource.handle	attribute	declared		handle	MediaSource	no	Web/API/MediaSource/handle
+MediaSource.new	constructor	declared		new	MediaSource	yes	Web/API/MediaSource/MediaSource
+MediaSource.onsourceclose	attribute	declared		onsourceclose	MediaSource	yes	Web/API/MediaSource/sourceclose_event
+MediaSource.onsourceended	attribute	declared		onsourceended	MediaSource	yes	Web/API/MediaSource/sourceended_event
+MediaSource.onsourceopen	attribute	declared		onsourceopen	MediaSource	yes	Web/API/MediaSource/sourceopen_event
+MediaSource.readyState	attribute	declared		ready_state	MediaSource	yes	Web/API/MediaSource/readyState
+MediaSource.removeSourceBuffer	operation	declared		remove_source_buffer	MediaSource	yes	Web/API/MediaSource/removeSourceBuffer
+MediaSource.setLiveSeekableRange	operation	declared		set_live_seekable_range	MediaSource	yes	Web/API/MediaSource/setLiveSeekableRange
+MediaSource.sourceBuffers	attribute	declared		source_buffers	MediaSource	yes	Web/API/MediaSource/sourceBuffers
+MediaSource.static canConstructInDedicatedWorker	attribute	declared		can_construct_in_dedicated_worker	MediaSource	no	Web/API/MediaSource/canConstructInDedicatedWorker_static
+MediaSource.static isTypeSupported	operation	declared		is_type_supported	MediaSource	yes	Web/API/MediaSource/isTypeSupported_static
+SourceBuffer.abort	operation	declared		abort	SourceBuffer	yes	Web/API/SourceBuffer/abort
+SourceBuffer.appendBuffer	operation	declared		append_buffer	SourceBuffer	yes	Web/API/SourceBuffer/appendBuffer
+SourceBuffer.appendWindowEnd	attribute	declared		append_window_end	SourceBuffer	yes	Web/API/SourceBuffer/appendWindowEnd
+SourceBuffer.appendWindowStart	attribute	declared		append_window_start	SourceBuffer	yes	Web/API/SourceBuffer/appendWindowStart
+SourceBuffer.audioTracks	attribute	declared		audio_tracks	SourceBuffer	no	Web/API/SourceBuffer/audioTracks
+SourceBuffer.buffered	attribute	declared		buffered	SourceBuffer	yes	Web/API/SourceBuffer/buffered
+SourceBuffer.changeType	operation	declared		change_type	SourceBuffer	yes	Web/API/SourceBuffer/changeType
+SourceBuffer.mode	attribute	declared		mode	SourceBuffer	yes	Web/API/SourceBuffer/mode
+SourceBuffer.onabort	attribute	declared		onabort	SourceBuffer	yes	Web/API/SourceBuffer/abort_event
+SourceBuffer.onerror	attribute	declared		onerror	SourceBuffer	yes	Web/API/SourceBuffer/error_event
+SourceBuffer.onupdate	attribute	declared		onupdate	SourceBuffer	yes	Web/API/SourceBuffer/update_event
+SourceBuffer.onupdateend	attribute	declared		onupdateend	SourceBuffer	yes	Web/API/SourceBuffer/updateend_event
+SourceBuffer.onupdatestart	attribute	declared		onupdatestart	SourceBuffer	yes	Web/API/SourceBuffer/updatestart_event
+SourceBuffer.remove	operation	declared		remove	SourceBuffer	yes	Web/API/SourceBuffer/remove
+SourceBuffer.textTracks	attribute	declared		text_tracks	SourceBuffer	no	Web/API/SourceBuffer/textTracks
+SourceBuffer.timestampOffset	attribute	declared		timestamp_offset	SourceBuffer	yes	Web/API/SourceBuffer/timestampOffset
+SourceBuffer.updating	attribute	declared		updating	SourceBuffer	yes	Web/API/SourceBuffer/updating
+SourceBuffer.videoTracks	attribute	declared		video_tracks	SourceBuffer	no	Web/API/SourceBuffer/videoTracks
+SourceBufferList.length	attribute	declared		length	SourceBufferList	yes	Web/API/SourceBufferList/length
+SourceBufferList.onaddsourcebuffer	attribute	declared		onaddsourcebuffer	SourceBufferList	yes	
+SourceBufferList.onremovesourcebuffer	attribute	declared		onremovesourcebuffer	SourceBufferList	yes	
+TextTrack.sourceBuffer	attribute	declared		source_buffer	TextTrack	no	Web/API/TextTrack/sourceBuffer
+VideoTrack.sourceBuffer	attribute	declared		source_buffer	VideoTrack	no	Web/API/VideoTrack/sourceBuffer

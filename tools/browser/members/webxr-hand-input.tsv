@@ -1,0 +1,9 @@
+member	kind	status	waits for	name	types	mdn	page
+XRFrame.fillJointRadii	operation	declared		fill_joint_radii	XRFrame	no	Web/API/XRFrame/fillJointRadii
+XRFrame.fillPoses	operation	declared		fill_poses	XRFrame	no	Web/API/XRFrame/fillPoses
+XRFrame.getJointPose	operation	declared		get_joint_pose	XRFrame	no	Web/API/XRFrame/getJointPose
+XRHand.get	operation	declared		get	XRHand	no	
+XRHand.size	attribute	declared		size	XRHand	no	
+XRInputSource.hand	attribute	declared		hand	XRInputSource	no	Web/API/XRInputSource/hand
+XRJointPose.radius	attribute	declared		radius	XRJointPose	no	Web/API/XRJointPose/radius
+XRJointSpace.jointName	attribute	declared		joint_name	XRJointSpace	no	Web/API/XRJointSpace/jointName

@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_polygon_mode.FILL_WEBGL	const	declared		FILL_WEBGL	WEBGL_polygon_mode	?	
+WEBGL_polygon_mode.LINE_WEBGL	const	declared		LINE_WEBGL	WEBGL_polygon_mode	?	
+WEBGL_polygon_mode.POLYGON_MODE_WEBGL	const	declared		POLYGON_MODE_WEBGL	WEBGL_polygon_mode	?	
+WEBGL_polygon_mode.POLYGON_OFFSET_LINE_WEBGL	const	declared		POLYGON_OFFSET_LINE_WEBGL	WEBGL_polygon_mode	?	
+WEBGL_polygon_mode.polygonModeWEBGL	operation	declared		polygon_mode_webgl	WEBGL_polygon_mode	no	

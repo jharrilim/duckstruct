@@ -1,0 +1,43 @@
+member	kind	status	waits for	name	types	mdn	page
+CreateMonitor.ondownloadprogress	attribute	declared		ondownloadprogress	CreateMonitor	no	Web/API/CreateMonitor/downloadprogress_event
+DestroyableModel.destroy	operation	declared		destroy	LanguageDetector LanguageModel Rewriter Summarizer Translator Writer	no	Web/API/LanguageDetector/destroy Web/API/LanguageModel/destroy - Web/API/Summarizer/destroy Web/API/Translator/destroy -
+Rewriter.expectedContextLanguages	attribute	declared		expected_context_languages	Rewriter	?	
+Rewriter.expectedInputLanguages	attribute	declared		expected_input_languages	Rewriter	?	
+Rewriter.format	attribute	declared		format	Rewriter	?	
+Rewriter.inputQuota	attribute	declared		input_quota	Rewriter	?	
+Rewriter.length	attribute	declared		length	Rewriter	?	
+Rewriter.measureInputUsage	operation	declared		measure_input_usage	Rewriter	?	
+Rewriter.outputLanguage	attribute	declared		output_language	Rewriter	?	
+Rewriter.rewrite	operation	declared		rewrite	Rewriter	?	
+Rewriter.rewriteStreaming	operation	declared		rewrite_streaming	Rewriter	?	
+Rewriter.sharedContext	attribute	declared		shared_context	Rewriter	?	
+Rewriter.static availability	operation	declared		availability	Rewriter	?	
+Rewriter.static create	operation	declared		create	Rewriter	?	
+Rewriter.tone	attribute	declared		tone	Rewriter	?	
+Summarizer.expectedContextLanguages	attribute	declared		expected_context_languages	Summarizer	no	Web/API/Summarizer/expectedContextLanguages
+Summarizer.expectedInputLanguages	attribute	declared		expected_input_languages	Summarizer	no	Web/API/Summarizer/expectedInputLanguages
+Summarizer.format	attribute	declared		format	Summarizer	no	Web/API/Summarizer/format
+Summarizer.inputQuota	attribute	declared		input_quota	Summarizer	no	Web/API/Summarizer/inputQuota
+Summarizer.length	attribute	declared		length	Summarizer	no	Web/API/Summarizer/length
+Summarizer.measureInputUsage	operation	declared		measure_input_usage	Summarizer	no	Web/API/Summarizer/measureInputUsage
+Summarizer.outputLanguage	attribute	declared		output_language	Summarizer	no	Web/API/Summarizer/outputLanguage
+Summarizer.preference	attribute	declared		preference	Summarizer	?	
+Summarizer.sharedContext	attribute	declared		shared_context	Summarizer	no	Web/API/Summarizer/sharedContext
+Summarizer.static availability	operation	declared		availability	Summarizer	no	Web/API/Summarizer/availability_static
+Summarizer.static create	operation	declared		create	Summarizer	no	Web/API/Summarizer/create_static
+Summarizer.summarize	operation	declared		summarize	Summarizer	no	Web/API/Summarizer/summarize
+Summarizer.summarizeStreaming	operation	declared		summarize_streaming	Summarizer	no	Web/API/Summarizer/summarizeStreaming
+Summarizer.type	attribute	declared		type	Summarizer	no	Web/API/Summarizer/type
+Writer.expectedContextLanguages	attribute	declared		expected_context_languages	Writer	?	
+Writer.expectedInputLanguages	attribute	declared		expected_input_languages	Writer	?	
+Writer.format	attribute	declared		format	Writer	?	
+Writer.inputQuota	attribute	declared		input_quota	Writer	?	
+Writer.length	attribute	declared		length	Writer	?	
+Writer.measureInputUsage	operation	declared		measure_input_usage	Writer	?	
+Writer.outputLanguage	attribute	declared		output_language	Writer	?	
+Writer.sharedContext	attribute	declared		shared_context	Writer	?	
+Writer.static availability	operation	declared		availability	Writer	?	
+Writer.static create	operation	declared		create	Writer	?	
+Writer.tone	attribute	declared		tone	Writer	?	
+Writer.write	operation	declared		write	Writer	?	
+Writer.writeStreaming	operation	declared		write_streaming	Writer	?	

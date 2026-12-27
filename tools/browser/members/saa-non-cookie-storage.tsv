@@ -1,0 +1,13 @@
+member	kind	status	waits for	name	types	mdn	page
+Document.hasUnpartitionedCookieAccess	operation	declared		has_unpartitioned_cookie_access	Document	no	Web/API/Document/hasUnpartitionedCookieAccess
+StorageAccessHandle.BroadcastChannel	operation	declared		broadcast_channel	StorageAccessHandle	no	Web/API/StorageAccessHandle/BroadcastChannel
+StorageAccessHandle.SharedWorker	operation	declared		shared_worker	StorageAccessHandle	no	Web/API/StorageAccessHandle/SharedWorker
+StorageAccessHandle.caches	attribute	declared		caches	StorageAccessHandle	no	Web/API/StorageAccessHandle/caches
+StorageAccessHandle.createObjectURL	operation	declared		create_object_url	StorageAccessHandle	no	Web/API/StorageAccessHandle/createObjectURL
+StorageAccessHandle.estimate	operation	declared		estimate	StorageAccessHandle	no	Web/API/StorageAccessHandle/estimate
+StorageAccessHandle.getDirectory	operation	declared		get_directory	StorageAccessHandle	no	Web/API/StorageAccessHandle/getDirectory
+StorageAccessHandle.indexedDB	attribute	declared		indexed_db	StorageAccessHandle	no	Web/API/StorageAccessHandle/indexedDB
+StorageAccessHandle.localStorage	attribute	declared		local_storage	StorageAccessHandle	no	Web/API/StorageAccessHandle/localStorage
+StorageAccessHandle.locks	attribute	declared		locks	StorageAccessHandle	no	Web/API/StorageAccessHandle/locks
+StorageAccessHandle.revokeObjectURL	operation	declared		revoke_object_url	StorageAccessHandle	no	Web/API/StorageAccessHandle/revokeObjectURL
+StorageAccessHandle.sessionStorage	attribute	declared		session_storage	StorageAccessHandle	no	Web/API/StorageAccessHandle/sessionStorage

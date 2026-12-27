@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+EXT_clip_control.CLIP_DEPTH_MODE_EXT	const	declared		CLIP_DEPTH_MODE_EXT	EXT_clip_control	?	
+EXT_clip_control.CLIP_ORIGIN_EXT	const	declared		CLIP_ORIGIN_EXT	EXT_clip_control	?	
+EXT_clip_control.LOWER_LEFT_EXT	const	declared		LOWER_LEFT_EXT	EXT_clip_control	?	
+EXT_clip_control.NEGATIVE_ONE_TO_ONE_EXT	const	declared		NEGATIVE_ONE_TO_ONE_EXT	EXT_clip_control	?	
+EXT_clip_control.UPPER_LEFT_EXT	const	declared		UPPER_LEFT_EXT	EXT_clip_control	?	
+EXT_clip_control.ZERO_TO_ONE_EXT	const	declared		ZERO_TO_ONE_EXT	EXT_clip_control	?	
+EXT_clip_control.clipControlEXT	operation	declared		clip_control_ext	EXT_clip_control	yes	

@@ -1,0 +1,12 @@
+member	kind	status	waits for	name	types	mdn	page
+ResizeObserver.disconnect	operation	declared		disconnect	ResizeObserver	yes	Web/API/ResizeObserver/disconnect
+ResizeObserver.new	constructor	declared		new	ResizeObserver	yes	Web/API/ResizeObserver/ResizeObserver
+ResizeObserver.observe	operation	declared		observe	ResizeObserver	yes	Web/API/ResizeObserver/observe
+ResizeObserver.unobserve	operation	declared		unobserve	ResizeObserver	yes	Web/API/ResizeObserver/unobserve
+ResizeObserverEntry.borderBoxSize	attribute	declared		border_box_size	ResizeObserverEntry	yes	Web/API/ResizeObserverEntry/borderBoxSize
+ResizeObserverEntry.contentBoxSize	attribute	declared		content_box_size	ResizeObserverEntry	yes	Web/API/ResizeObserverEntry/contentBoxSize
+ResizeObserverEntry.contentRect	attribute	declared		content_rect	ResizeObserverEntry	yes	Web/API/ResizeObserverEntry/contentRect
+ResizeObserverEntry.devicePixelContentBoxSize	attribute	declared		device_pixel_content_box_size	ResizeObserverEntry	no	Web/API/ResizeObserverEntry/devicePixelContentBoxSize
+ResizeObserverEntry.target	attribute	declared		target	ResizeObserverEntry	yes	Web/API/ResizeObserverEntry/target
+ResizeObserverSize.blockSize	attribute	declared		block_size	ResizeObserverSize	yes	Web/API/ResizeObserverSize/blockSize
+ResizeObserverSize.inlineSize	attribute	declared		inline_size	ResizeObserverSize	yes	Web/API/ResizeObserverSize/inlineSize

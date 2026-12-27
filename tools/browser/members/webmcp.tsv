@@ -1,0 +1,22 @@
+member	kind	status	waits for	name	types	mdn	page
+Document.modelContext	attribute	declared		model_context	Document	?	
+ModelContext.executeTool	operation	declared		execute_tool	ModelContext	?	
+ModelContext.getTools	operation	declared		get_tools	ModelContext	?	
+ModelContext.ontoolchange	attribute	declared		ontoolchange	ModelContext	?	
+Tool.annotations	attribute	declared		annotations	Tool	?	
+Tool.description	attribute	declared		description	Tool	?	
+Tool.inputSchema	attribute	declared		input_schema	Tool	?	
+Tool.name	attribute	declared		name	Tool	?	
+Tool.origin	attribute	declared		origin	Tool	?	
+Tool.outputSchema	attribute	declared		output_schema	Tool	?	
+Tool.source	attribute	declared		source	Tool	?	
+Tool.title	attribute	declared		title	Tool	?	
+ToolActivatedEvent.new	constructor	declared		new	ToolActivatedEvent	?	
+ToolActivatedEvent.toolName	attribute	declared		tool_name	ToolActivatedEvent	?	
+ToolCancelEvent.new	constructor	declared		new	ToolCancelEvent	?	
+ToolCancelEvent.toolName	attribute	declared		tool_name	ToolCancelEvent	?	
+ToolManager.ontoolactivated	attribute	declared		ontoolactivated	ToolManager	?	
+ToolManager.ontoolcancel	attribute	declared		ontoolcancel	ToolManager	?	
+ToolManager.registerTool	operation	declared		register_tool	ToolManager	?	
+ToolManager.waitForToolsUntil	operation	declared		wait_for_tools_until	ToolManager	?	
+Window.toolManager	attribute	declared		tool_manager	Window	?	

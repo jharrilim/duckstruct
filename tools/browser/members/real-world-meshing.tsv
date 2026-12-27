@@ -1,0 +1,9 @@
+member	kind	status	waits for	name	types	mdn	page
+XRFrame.detectedMeshes	attribute	declared		detected_meshes	XRFrame	no	
+XRMesh.indices	attribute	declared		indices	XRMesh	no	
+XRMesh.lastChangedTime	attribute	declared		last_changed_time	XRMesh	no	
+XRMesh.meshSpace	attribute	declared		mesh_space	XRMesh	no	
+XRMesh.semanticLabel	attribute	declared		semantic_label	XRMesh	no	
+XRMesh.vertices	attribute	declared		vertices	XRMesh	no	
+XRMeshSet.has	operation	declared		has	XRMeshSet	no	
+XRMeshSet.size	attribute	declared		size	XRMeshSet	no	

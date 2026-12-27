@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+NavigatorUA.userAgentData	attribute	declared		user_agent_data	Navigator WorkerNavigator	no	Web/API/Navigator/userAgentData Web/API/WorkerNavigator/userAgentData
+NavigatorUAData.brands	attribute	declared		brands	NavigatorUAData	no	Web/API/NavigatorUAData/brands
+NavigatorUAData.getHighEntropyValues	operation	declared		get_high_entropy_values	NavigatorUAData	no	Web/API/NavigatorUAData/getHighEntropyValues
+NavigatorUAData.mobile	attribute	declared		mobile	NavigatorUAData	no	Web/API/NavigatorUAData/mobile
+NavigatorUAData.platform	attribute	declared		platform	NavigatorUAData	no	Web/API/NavigatorUAData/platform
+NavigatorUAData.toJSON	operation	declared		to_json	NavigatorUAData	no	Web/API/NavigatorUAData/toJSON

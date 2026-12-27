@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+LargestContentfulPaint.element	attribute	declared		element	LargestContentfulPaint	yes	Web/API/LargestContentfulPaint/element
+LargestContentfulPaint.id	attribute	declared		id	LargestContentfulPaint	yes	Web/API/LargestContentfulPaint/id
+LargestContentfulPaint.loadTime	attribute	declared		load_time	LargestContentfulPaint	yes	Web/API/LargestContentfulPaint/loadTime
+LargestContentfulPaint.size	attribute	declared		size	LargestContentfulPaint	yes	Web/API/LargestContentfulPaint/size
+LargestContentfulPaint.toJSON	operation	declared		to_json	LargestContentfulPaint	yes	Web/API/LargestContentfulPaint/toJSON
+LargestContentfulPaint.url	attribute	declared		url	LargestContentfulPaint	yes	Web/API/LargestContentfulPaint/url

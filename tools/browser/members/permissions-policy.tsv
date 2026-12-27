@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+Document.permissionsPolicy	attribute	declared		permissions_policy	Document	?	
+HTMLIFrameElement.permissionsPolicy	attribute	declared		permissions_policy	HTMLIFrameElement	?	
+PermissionsPolicy.allowedFeatures	operation	declared		allowed_features	PermissionsPolicy	no	
+PermissionsPolicy.allowsFeature	operation	declared		allows_feature	PermissionsPolicy	no	
+PermissionsPolicy.features	operation	declared		features	PermissionsPolicy	no	
+PermissionsPolicy.getAllowlistForFeature	operation	declared		get_allowlist_for_feature	PermissionsPolicy	no	

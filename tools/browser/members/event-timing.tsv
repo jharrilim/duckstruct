@@ -1,0 +1,13 @@
+member	kind	status	waits for	name	types	mdn	page
+EventCounts.get	operation	declared		get	EventCounts	yes	
+EventCounts.has	operation	declared		has	EventCounts	yes	
+EventCounts.size	attribute	declared		size	EventCounts	yes	
+Performance.eventCounts	attribute	declared		event_counts	Performance	yes	Web/API/Performance/eventCounts
+Performance.interactionCount	attribute	declared		interaction_count	Performance	yes	Web/API/Performance/interactionCount
+PerformanceEventTiming.cancelable	attribute	declared		cancelable	PerformanceEventTiming	yes	Web/API/PerformanceEventTiming/cancelable
+PerformanceEventTiming.interactionId	attribute	declared		interaction_id	PerformanceEventTiming	yes	Web/API/PerformanceEventTiming/interactionId
+PerformanceEventTiming.processingEnd	attribute	declared		processing_end	PerformanceEventTiming	yes	Web/API/PerformanceEventTiming/processingEnd
+PerformanceEventTiming.processingStart	attribute	declared		processing_start	PerformanceEventTiming	yes	Web/API/PerformanceEventTiming/processingStart
+PerformanceEventTiming.target	attribute	declared		target	PerformanceEventTiming	yes	Web/API/PerformanceEventTiming/target
+PerformanceEventTiming.targetSelector	attribute	declared		target_selector	PerformanceEventTiming	no	
+PerformanceEventTiming.toJSON	operation	declared		to_json	PerformanceEventTiming	yes	Web/API/PerformanceEventTiming/toJSON

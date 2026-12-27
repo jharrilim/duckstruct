@@ -1,0 +1,18 @@
+member	kind	status	waits for	name	types	mdn	page
+Performance.getEntries	operation	declared		get_entries	Performance	yes	Web/API/Performance/getEntries
+Performance.getEntriesByName	operation	declared		get_entries_by_name	Performance	yes	Web/API/Performance/getEntriesByName
+Performance.getEntriesByType	operation	declared		get_entries_by_type	Performance	yes	Web/API/Performance/getEntriesByType
+PerformanceEntry.duration	attribute	declared		duration	PerformanceEntry	yes	Web/API/PerformanceEntry/duration
+PerformanceEntry.entryType	attribute	declared		entry_type	PerformanceEntry	yes	Web/API/PerformanceEntry/entryType
+PerformanceEntry.name	attribute	declared		name	PerformanceEntry	yes	Web/API/PerformanceEntry/name
+PerformanceEntry.navigationId	attribute	declared		navigation_id	PerformanceEntry	no	Web/API/PerformanceEntry/navigationId
+PerformanceEntry.startTime	attribute	declared		start_time	PerformanceEntry	yes	Web/API/PerformanceEntry/startTime
+PerformanceEntry.toJSON	operation	declared		to_json	PerformanceEntry	yes	Web/API/PerformanceEntry/toJSON
+PerformanceObserver.disconnect	operation	declared		disconnect	PerformanceObserver	yes	Web/API/PerformanceObserver/disconnect
+PerformanceObserver.new	constructor	declared		new	PerformanceObserver	yes	Web/API/PerformanceObserver/PerformanceObserver
+PerformanceObserver.observe	operation	declared		observe	PerformanceObserver	yes	Web/API/PerformanceObserver/observe
+PerformanceObserver.static supportedEntryTypes	attribute	declared		supported_entry_types	PerformanceObserver	yes	Web/API/PerformanceObserver/supportedEntryTypes_static
+PerformanceObserver.takeRecords	operation	declared		take_records	PerformanceObserver	yes	Web/API/PerformanceObserver/takeRecords
+PerformanceObserverEntryList.getEntries	operation	declared		get_entries	PerformanceObserverEntryList	yes	Web/API/PerformanceObserverEntryList/getEntries
+PerformanceObserverEntryList.getEntriesByName	operation	declared		get_entries_by_name	PerformanceObserverEntryList	yes	Web/API/PerformanceObserverEntryList/getEntriesByName
+PerformanceObserverEntryList.getEntriesByType	operation	declared		get_entries_by_type	PerformanceObserverEntryList	yes	Web/API/PerformanceObserverEntryList/getEntriesByType

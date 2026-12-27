@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+HTMLVideoElement.getVideoPlaybackQuality	operation	declared		get_video_playback_quality	HTMLVideoElement	yes	Web/API/HTMLVideoElement/getVideoPlaybackQuality
+VideoPlaybackQuality.corruptedVideoFrames	attribute	declared		corrupted_video_frames	VideoPlaybackQuality	no	Web/API/VideoPlaybackQuality/corruptedVideoFrames
+VideoPlaybackQuality.creationTime	attribute	declared		creation_time	VideoPlaybackQuality	yes	Web/API/VideoPlaybackQuality/creationTime
+VideoPlaybackQuality.droppedVideoFrames	attribute	declared		dropped_video_frames	VideoPlaybackQuality	yes	Web/API/VideoPlaybackQuality/droppedVideoFrames
+VideoPlaybackQuality.totalVideoFrames	attribute	declared		total_video_frames	VideoPlaybackQuality	yes	Web/API/VideoPlaybackQuality/totalVideoFrames

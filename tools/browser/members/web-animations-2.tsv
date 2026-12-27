@@ -1,0 +1,30 @@
+member	kind	status	waits for	name	types	mdn	page
+Animation.currentTime	attribute	declared		current_time	Animation	yes	Web/API/Animation/currentTime
+Animation.overallProgress	attribute	declared		overall_progress	Animation	yes	Web/API/Animation/overallProgress
+Animation.startTime	attribute	declared		start_time	Animation	yes	Web/API/Animation/startTime
+Animation.trigger	attribute	declared		trigger	Animation	?	
+AnimationEffect.after	operation	declared		after	AnimationEffect	?	
+AnimationEffect.before	operation	declared		before	AnimationEffect	?	
+AnimationEffect.nextSibling	attribute	declared		next_sibling	AnimationEffect	?	
+AnimationEffect.parent	attribute	declared		parent	AnimationEffect	?	
+AnimationEffect.previousSibling	attribute	declared		previous_sibling	AnimationEffect	?	
+AnimationEffect.remove	operation	declared		remove	AnimationEffect	?	
+AnimationEffect.replace	operation	declared		replace	AnimationEffect	?	
+AnimationNodeList.item	operation	declared		item	AnimationNodeList	?	
+AnimationNodeList.length	attribute	declared		length	AnimationNodeList	?	
+AnimationPlaybackEvent.currentTime	attribute	declared		current_time	AnimationPlaybackEvent	yes	Web/API/AnimationPlaybackEvent/currentTime
+AnimationPlaybackEvent.new	constructor	declared		new	AnimationPlaybackEvent	yes	Web/API/AnimationPlaybackEvent/AnimationPlaybackEvent
+AnimationPlaybackEvent.timelineTime	attribute	declared		timeline_time	AnimationPlaybackEvent	yes	Web/API/AnimationPlaybackEvent/timelineTime
+AnimationTimeline.currentTime	attribute	declared		current_time	AnimationTimeline	yes	Web/API/AnimationTimeline/currentTime
+AnimationTimeline.duration	attribute	declared		duration	AnimationTimeline	yes	Web/API/AnimationTimeline/duration
+AnimationTimeline.play	operation	declared		play	AnimationTimeline	?	
+GroupEffect.append	operation	declared		append	GroupEffect	?	
+GroupEffect.children	attribute	declared		children	GroupEffect	?	
+GroupEffect.clone	operation	declared		clone	GroupEffect	?	
+GroupEffect.firstChild	attribute	declared		first_child	GroupEffect	?	
+GroupEffect.lastChild	attribute	declared		last_child	GroupEffect	?	
+GroupEffect.new	constructor	declared		new	GroupEffect	?	
+GroupEffect.prepend	operation	declared		prepend	GroupEffect	?	
+KeyframeEffect.iterationComposite	attribute	declared		iteration_composite	KeyframeEffect	no	Web/API/KeyframeEffect/iterationComposite
+SequenceEffect.clone	operation	declared		clone	SequenceEffect	?	
+SequenceEffect.new	constructor	declared		new	SequenceEffect	?	

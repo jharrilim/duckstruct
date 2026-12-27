@@ -1,0 +1,21 @@
+member	kind	status	waits for	name	types	mdn	page
+FileSystemDirectoryHandle.getDirectoryHandle	operation	declared		get_directory_handle	FileSystemDirectoryHandle	yes	Web/API/FileSystemDirectoryHandle/getDirectoryHandle
+FileSystemDirectoryHandle.getFileHandle	operation	declared		get_file_handle	FileSystemDirectoryHandle	yes	Web/API/FileSystemDirectoryHandle/getFileHandle
+FileSystemDirectoryHandle.removeEntry	operation	declared		remove_entry	FileSystemDirectoryHandle	yes	Web/API/FileSystemDirectoryHandle/removeEntry
+FileSystemDirectoryHandle.resolve	operation	declared		resolve	FileSystemDirectoryHandle	yes	Web/API/FileSystemDirectoryHandle/resolve
+FileSystemFileHandle.createSyncAccessHandle	operation	declared		create_sync_access_handle	FileSystemFileHandle	yes	Web/API/FileSystemFileHandle/createSyncAccessHandle
+FileSystemFileHandle.createWritable	operation	declared		create_writable	FileSystemFileHandle	yes	Web/API/FileSystemFileHandle/createWritable
+FileSystemFileHandle.getFile	operation	declared		get_file	FileSystemFileHandle	yes	Web/API/FileSystemFileHandle/getFile
+FileSystemHandle.isSameEntry	operation	declared		is_same_entry	FileSystemHandle	yes	Web/API/FileSystemHandle/isSameEntry
+FileSystemHandle.kind	attribute	declared		kind	FileSystemHandle	yes	Web/API/FileSystemHandle/kind
+FileSystemHandle.name	attribute	declared		name	FileSystemHandle	yes	Web/API/FileSystemHandle/name
+FileSystemSyncAccessHandle.close	operation	declared		close	FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/close
+FileSystemSyncAccessHandle.flush	operation	declared		flush	FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/flush
+FileSystemSyncAccessHandle.getSize	operation	declared		get_size	FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/getSize
+FileSystemSyncAccessHandle.read	operation	declared		read	FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/read
+FileSystemSyncAccessHandle.truncate	operation	declared		truncate	FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/truncate
+FileSystemSyncAccessHandle.write	operation	declared		write	FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/write
+FileSystemWritableFileStream.seek	operation	declared		seek	FileSystemWritableFileStream	yes	Web/API/FileSystemWritableFileStream/seek
+FileSystemWritableFileStream.truncate	operation	declared		truncate	FileSystemWritableFileStream	yes	Web/API/FileSystemWritableFileStream/truncate
+FileSystemWritableFileStream.write	operation	declared		write	FileSystemWritableFileStream	yes	Web/API/FileSystemWritableFileStream/write
+StorageManager.getDirectory	operation	declared		get_directory	StorageManager	yes	Web/API/StorageManager/getDirectory

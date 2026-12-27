@@ -1,0 +1,33 @@
+member	kind	status	waits for	name	types	mdn	page
+DedicatedWorkerGlobalScope.onrtctransform	attribute	declared		onrtctransform	DedicatedWorkerGlobalScope	yes	Web/API/DedicatedWorkerGlobalScope/rtctransform_event
+KeyFrameRequestEvent.new	constructor	declared		new	KeyFrameRequestEvent	?	
+KeyFrameRequestEvent.rid	attribute	declared		rid	KeyFrameRequestEvent	?	
+RTCEncodedAudioFrame.data	attribute	declared		data	RTCEncodedAudioFrame	yes	Web/API/RTCEncodedAudioFrame/data
+RTCEncodedAudioFrame.getMetadata	operation	declared		get_metadata	RTCEncodedAudioFrame	yes	Web/API/RTCEncodedAudioFrame/getMetadata
+RTCEncodedAudioFrame.new	constructor	declared		new	RTCEncodedAudioFrame	yes	Web/API/RTCEncodedAudioFrame/RTCEncodedAudioFrame
+RTCEncodedVideoFrame.data	attribute	declared		data	RTCEncodedVideoFrame	yes	Web/API/RTCEncodedVideoFrame/data
+RTCEncodedVideoFrame.getMetadata	operation	declared		get_metadata	RTCEncodedVideoFrame	yes	Web/API/RTCEncodedVideoFrame/getMetadata
+RTCEncodedVideoFrame.new	constructor	declared		new	RTCEncodedVideoFrame	yes	Web/API/RTCEncodedVideoFrame/RTCEncodedVideoFrame
+RTCEncodedVideoFrame.type	attribute	declared		type	RTCEncodedVideoFrame	yes	Web/API/RTCEncodedVideoFrame/type
+RTCRtpReceiver.transform	attribute	declared		transform	RTCRtpReceiver	yes	Web/API/RTCRtpReceiver/transform
+RTCRtpSFrameDecryptor.new	constructor	declared		new	RTCRtpSFrameDecryptor	?	
+RTCRtpSFrameEncryptor.new	constructor	declared		new	RTCRtpSFrameEncryptor	?	
+RTCRtpScriptTransform.new	constructor	declared		new	RTCRtpScriptTransform	yes	Web/API/RTCRtpScriptTransform/RTCRtpScriptTransform
+RTCRtpScriptTransformer.generateKeyFrame	operation	declared		generate_key_frame	RTCRtpScriptTransformer	no	Web/API/RTCRtpScriptTransformer/generateKeyFrame
+RTCRtpScriptTransformer.onkeyframerequest	attribute	declared		onkeyframerequest	RTCRtpScriptTransformer	?	
+RTCRtpScriptTransformer.options	attribute	declared		options	RTCRtpScriptTransformer	yes	Web/API/RTCRtpScriptTransformer/options
+RTCRtpScriptTransformer.readable	attribute	declared		readable	RTCRtpScriptTransformer	yes	Web/API/RTCRtpScriptTransformer/readable
+RTCRtpScriptTransformer.sendKeyFrameRequest	operation	declared		send_key_frame_request	RTCRtpScriptTransformer	yes	Web/API/RTCRtpScriptTransformer/sendKeyFrameRequest
+RTCRtpScriptTransformer.writable	attribute	declared		writable	RTCRtpScriptTransformer	yes	Web/API/RTCRtpScriptTransformer/writable
+RTCRtpSender.transform	attribute	declared		transform	RTCRtpSender	yes	Web/API/RTCRtpSender/transform
+RTCTransformEvent.transformer	attribute	declared		transformer	RTCTransformEvent	yes	Web/API/RTCTransformEvent/transformer
+SFrameDecryptorManager.addDecryptionKey	operation	declared		add_decryption_key	RTCRtpSFrameDecryptor SFrameDecryptorStream	?	
+SFrameDecryptorManager.onerror	attribute	declared		onerror	RTCRtpSFrameDecryptor SFrameDecryptorStream	yes	Web/API/HTMLElement/error_event Web/API/HTMLElement/error_event
+SFrameDecryptorManager.removeDecryptionKey	operation	declared		remove_decryption_key	RTCRtpSFrameDecryptor SFrameDecryptorStream	?	
+SFrameDecryptorStream.new	constructor	declared		new	SFrameDecryptorStream	?	
+SFrameEncryptorManager.setEncryptionKey	operation	declared		set_encryption_key	RTCRtpSFrameEncryptor SFrameEncryptorStream	?	
+SFrameEncryptorStream.new	constructor	declared		new	SFrameEncryptorStream	?	
+SFrameTransformErrorEvent.errorType	attribute	declared		error_type	SFrameTransformErrorEvent	?	
+SFrameTransformErrorEvent.frame	attribute	declared		frame	SFrameTransformErrorEvent	?	
+SFrameTransformErrorEvent.keyID	attribute	declared		key_id	SFrameTransformErrorEvent	?	
+SFrameTransformErrorEvent.new	constructor	declared		new	SFrameTransformErrorEvent	?	

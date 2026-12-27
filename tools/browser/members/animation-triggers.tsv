@@ -1,0 +1,14 @@
+member	kind	status	waits for	name	types	mdn	page
+AnimationTrigger.activationRangeEnd	attribute	declared		activation_range_end	AnimationTrigger	?	
+AnimationTrigger.activationRangeStart	attribute	declared		activation_range_start	AnimationTrigger	?	
+AnimationTrigger.activeRangeEnd	attribute	declared		active_range_end	AnimationTrigger	?	
+AnimationTrigger.activeRangeStart	attribute	declared		active_range_start	AnimationTrigger	?	
+AnimationTrigger.behavior	attribute	declared		behavior	AnimationTrigger	?	
+AnimationTrigger.new	constructor	declared		new	AnimationTrigger	?	
+AnimationTrigger.timeline	attribute	declared		timeline	AnimationTrigger	?	
+TimelineTriggerRange.activationRangeEnd	attribute	declared		activation_range_end	TimelineTriggerRange	no	
+TimelineTriggerRange.activationRangeStart	attribute	declared		activation_range_start	TimelineTriggerRange	no	
+TimelineTriggerRange.activeRangeEnd	attribute	declared		active_range_end	TimelineTriggerRange	no	
+TimelineTriggerRange.activeRangeStart	attribute	declared		active_range_start	TimelineTriggerRange	no	
+TimelineTriggerRange.new	constructor	declared		new	TimelineTriggerRange	?	
+TimelineTriggerRange.timeline	attribute	declared		timeline	TimelineTriggerRange	no	

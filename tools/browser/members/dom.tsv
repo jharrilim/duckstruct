@@ -1,0 +1,350 @@
+member	kind	status	waits for	name	types	mdn	page
+AbortController.abort	operation	declared		abort	AbortController	yes	Web/API/AbortController/abort
+AbortController.new	constructor	declared		new	AbortController	yes	Web/API/AbortController/AbortController
+AbortController.signal	attribute	declared		signal	AbortController	yes	Web/API/AbortController/signal
+AbortSignal.aborted	attribute	declared		aborted	AbortSignal	yes	Web/API/AbortSignal/aborted
+AbortSignal.onabort	attribute	declared		onabort	AbortSignal	yes	Web/API/AbortSignal/abort_event
+AbortSignal.reason	attribute	declared		reason	AbortSignal	yes	Web/API/AbortSignal/reason
+AbortSignal.static abort	operation	declared		abort	AbortSignal	yes	Web/API/AbortSignal/abort_static
+AbortSignal.static any	operation	declared		any	AbortSignal	yes	Web/API/AbortSignal/any_static
+AbortSignal.static timeout	operation	declared		timeout	AbortSignal	yes	Web/API/AbortSignal/timeout_static
+AbortSignal.throwIfAborted	operation	declared		throw_if_aborted	AbortSignal	yes	Web/API/AbortSignal/throwIfAborted
+AbstractRange.collapsed	attribute	declared		collapsed	AbstractRange	yes	Web/API/AbstractRange/collapsed
+AbstractRange.endOffset	attribute	declared		end_offset	AbstractRange	yes	Web/API/AbstractRange/endOffset
+AbstractRange.startOffset	attribute	declared		start_offset	AbstractRange	yes	Web/API/AbstractRange/startOffset
+Attr.localName	attribute	declared		local_name	Attr	yes	Web/API/Attr/localName
+Attr.name	attribute	declared		name	Attr	yes	Web/API/Attr/name
+Attr.namespaceURI	attribute	declared		namespace_uri	Attr	yes	Web/API/Attr/namespaceURI
+Attr.ownerElement	attribute	declared		owner_element	Attr	yes	Web/API/Attr/ownerElement
+Attr.prefix	attribute	declared		prefix	Attr	yes	Web/API/Attr/prefix
+Attr.specified	attribute	declared		specified	Attr	yes	Web/API/Attr/specified
+Attr.value	attribute	declared		value	Attr	yes	Web/API/Attr/value
+CharacterData.appendData	operation	declared		append_data	CharacterData	yes	Web/API/CharacterData/appendData
+CharacterData.data	attribute	declared		data	CharacterData	yes	Web/API/CharacterData/data
+CharacterData.deleteData	operation	declared		delete_data	CharacterData	yes	Web/API/CharacterData/deleteData
+CharacterData.insertData	operation	declared		insert_data	CharacterData	yes	Web/API/CharacterData/insertData
+CharacterData.length	attribute	declared		length	CharacterData	yes	Web/API/CharacterData/length
+CharacterData.replaceData	operation	declared		replace_data	CharacterData	yes	Web/API/CharacterData/replaceData
+CharacterData.substringData	operation	declared		substring_data	CharacterData	yes	Web/API/CharacterData/substringData
+ChildNode.after	operation	declared		after	CharacterData DocumentType Element	yes	Web/API/CharacterData/after Web/API/DocumentType/after Web/API/Element/after
+ChildNode.before	operation	declared		before	CharacterData DocumentType Element	yes	Web/API/CharacterData/before Web/API/DocumentType/before Web/API/Element/before
+ChildNode.remove	operation	declared		remove	CharacterData DocumentType Element	yes	Web/API/CharacterData/remove Web/API/DocumentType/remove Web/API/Element/remove
+ChildNode.replaceWith	operation	declared		replace_with	CharacterData DocumentType Element	yes	Web/API/CharacterData/replaceWith Web/API/DocumentType/replaceWith Web/API/Element/replaceWith
+Comment.new	constructor	declared		new	Comment	yes	Web/API/Comment/Comment
+CustomEvent.detail	attribute	declared		detail	CustomEvent	yes	Web/API/CustomEvent/detail
+CustomEvent.initCustomEvent	operation	declared		init_custom_event	CustomEvent	yes	Web/API/CustomEvent/initCustomEvent
+CustomEvent.new	constructor	declared		new	CustomEvent	yes	Web/API/CustomEvent/CustomEvent
+DOMImplementation.createDocument	operation	declared		create_document	DOMImplementation	yes	Web/API/DOMImplementation/createDocument
+DOMImplementation.createDocumentType	operation	declared		create_document_type	DOMImplementation	yes	Web/API/DOMImplementation/createDocumentType
+DOMImplementation.createHTMLDocument	operation	declared		create_html_document	DOMImplementation	yes	Web/API/DOMImplementation/createHTMLDocument
+DOMImplementation.hasFeature	operation	declared		has_feature	DOMImplementation	yes	Web/API/DOMImplementation/hasFeature
+DOMTokenList.add	operation	declared		add	DOMTokenList	yes	Web/API/DOMTokenList/add
+DOMTokenList.contains	operation	declared		contains	DOMTokenList	yes	Web/API/DOMTokenList/contains
+DOMTokenList.item	operation	declared		item	DOMTokenList	yes	Web/API/DOMTokenList/item
+DOMTokenList.length	attribute	declared		length	DOMTokenList	yes	Web/API/DOMTokenList/length
+DOMTokenList.remove	operation	declared		remove	DOMTokenList	yes	Web/API/DOMTokenList/remove
+DOMTokenList.replace	operation	declared		replace	DOMTokenList	yes	Web/API/DOMTokenList/replace
+DOMTokenList.supports	operation	declared		supports	DOMTokenList	yes	Web/API/DOMTokenList/supports
+DOMTokenList.toggle	operation	declared		toggle	DOMTokenList	yes	Web/API/DOMTokenList/toggle
+DOMTokenList.value	attribute	declared		value	DOMTokenList	yes	Web/API/DOMTokenList/value
+Document.URL	attribute	declared		url	Document	yes	Web/API/Document/URL
+Document.adoptNode	operation	declared		adopt_node	Document	yes	Web/API/Document/adoptNode
+Document.characterSet	attribute	declared		character_set	Document	yes	Web/API/Document/characterSet
+Document.charset	attribute	declared		charset	Document	?	
+Document.compatMode	attribute	declared		compat_mode	Document	yes	Web/API/Document/compatMode
+Document.contentType	attribute	declared		content_type	Document	yes	Web/API/Document/contentType
+Document.createAttribute	operation	declared		create_attribute	Document	yes	Web/API/Document/createAttribute
+Document.createAttributeNS	operation	declared		create_attribute_ns	Document	yes	Web/API/Document/createAttributeNS
+Document.createCDATASection	operation	declared		create_cdata_section	Document	yes	Web/API/Document/createCDATASection
+Document.createComment	operation	declared		create_comment	Document	yes	Web/API/Document/createComment
+Document.createDocumentFragment	operation	declared		create_document_fragment	Document	yes	Web/API/Document/createDocumentFragment
+Document.createElement	operation	declared		create_element	Document	yes	Web/API/Document/createElement
+Document.createElementNS	operation	declared		create_element_ns	Document	yes	Web/API/Document/createElementNS
+Document.createEvent	operation	declared		create_event	Document	yes	Web/API/Document/createEvent
+Document.createNodeIterator	operation	declared		create_node_iterator	Document	yes	Web/API/Document/createNodeIterator
+Document.createProcessingInstruction	operation	declared		create_processing_instruction	Document	yes	Web/API/Document/createProcessingInstruction
+Document.createRange	operation	declared		create_range	Document	yes	Web/API/Document/createRange
+Document.createTextNode	operation	declared		create_text_node	Document	yes	Web/API/Document/createTextNode
+Document.createTreeWalker	operation	declared		create_tree_walker	Document	yes	Web/API/Document/createTreeWalker
+Document.doctype	attribute	declared		doctype	Document	yes	Web/API/Document/doctype
+Document.documentElement	attribute	declared		document_element	Document	yes	Web/API/Document/documentElement
+Document.documentURI	attribute	declared		document_uri	Document	yes	Web/API/Document/documentURI
+Document.getElementsByClassName	operation	declared		get_elements_by_class_name	Document	yes	Web/API/Document/getElementsByClassName
+Document.getElementsByTagName	operation	declared		get_elements_by_tag_name	Document	yes	Web/API/Document/getElementsByTagName
+Document.getElementsByTagNameNS	operation	declared		get_elements_by_tag_name_ns	Document	yes	Web/API/Document/getElementsByTagNameNS
+Document.implementation	attribute	declared		implementation	Document	yes	Web/API/Document/implementation
+Document.importNode	operation	declared		import_node	Document	yes	Web/API/Document/importNode
+Document.inputEncoding	attribute	declared		input_encoding	Document	?	
+Document.new	constructor	declared		new	Document	yes	Web/API/Document/Document
+DocumentFragment.new	constructor	declared		new	DocumentFragment	yes	Web/API/DocumentFragment/DocumentFragment
+DocumentOrShadowRoot.customElementRegistry	attribute	declared		custom_element_registry	Document ShadowRoot	yes	Web/API/Document/customElementRegistry Web/API/ShadowRoot/customElementRegistry
+DocumentType.name	attribute	declared		name	DocumentType	yes	Web/API/DocumentType/name
+DocumentType.publicId	attribute	declared		public_id	DocumentType	yes	Web/API/DocumentType/publicId
+DocumentType.systemId	attribute	declared		system_id	DocumentType	yes	Web/API/DocumentType/systemId
+Element.attachShadow	operation	declared		attach_shadow	Element	yes	Web/API/Element/attachShadow
+Element.attributes	attribute	declared		attributes	Element	yes	Web/API/Element/attributes
+Element.classList	attribute	declared		class_list	Element	yes	Web/API/Element/classList
+Element.className	attribute	declared		class_name	Element	yes	Web/API/Element/className
+Element.closest	operation	declared		closest	Element	yes	Web/API/Element/closest
+Element.customElementRegistry	attribute	declared		custom_element_registry	Element	yes	Web/API/Element/customElementRegistry
+Element.getAttribute	operation	declared		get_attribute	Element	yes	Web/API/Element/getAttribute
+Element.getAttributeNS	operation	declared		get_attribute_ns	Element	yes	Web/API/Element/getAttributeNS
+Element.getAttributeNames	operation	declared		get_attribute_names	Element	yes	Web/API/Element/getAttributeNames
+Element.getAttributeNode	operation	declared		get_attribute_node	Element	yes	Web/API/Element/getAttributeNode
+Element.getAttributeNodeNS	operation	declared		get_attribute_node_ns	Element	yes	Web/API/Element/getAttributeNodeNS
+Element.getElementsByClassName	operation	declared		get_elements_by_class_name	Element	yes	Web/API/Element/getElementsByClassName
+Element.getElementsByTagName	operation	declared		get_elements_by_tag_name	Element	yes	Web/API/Element/getElementsByTagName
+Element.getElementsByTagNameNS	operation	declared		get_elements_by_tag_name_ns	Element	yes	Web/API/Element/getElementsByTagNameNS
+Element.hasAttribute	operation	declared		has_attribute	Element	yes	Web/API/Element/hasAttribute
+Element.hasAttributeNS	operation	declared		has_attribute_ns	Element	yes	Web/API/Element/hasAttributeNS
+Element.hasAttributes	operation	declared		has_attributes	Element	yes	Web/API/Element/hasAttributes
+Element.id	attribute	declared		id	Element	yes	Web/API/Element/id
+Element.insertAdjacentElement	operation	declared		insert_adjacent_element	Element	yes	Web/API/Element/insertAdjacentElement
+Element.insertAdjacentText	operation	declared		insert_adjacent_text	Element	yes	Web/API/Element/insertAdjacentText
+Element.localName	attribute	declared		local_name	Element	yes	Web/API/Element/localName
+Element.matches	operation	declared		matches	Element	yes	Web/API/Element/matches
+Element.namespaceURI	attribute	declared		namespace_uri	Element	yes	Web/API/Element/namespaceURI
+Element.prefix	attribute	declared		prefix	Element	yes	Web/API/Element/prefix
+Element.removeAttribute	operation	declared		remove_attribute	Element	yes	Web/API/Element/removeAttribute
+Element.removeAttributeNS	operation	declared		remove_attribute_ns	Element	yes	Web/API/Element/removeAttributeNS
+Element.removeAttributeNode	operation	declared		remove_attribute_node	Element	yes	Web/API/Element/removeAttributeNode
+Element.setAttribute	operation	declared		set_attribute	Element	yes	Web/API/Element/setAttribute
+Element.setAttributeNS	operation	declared		set_attribute_ns	Element	yes	Web/API/Element/setAttributeNS
+Element.setAttributeNode	operation	declared		set_attribute_node	Element	yes	Web/API/Element/setAttributeNode
+Element.setAttributeNodeNS	operation	declared		set_attribute_node_ns	Element	yes	Web/API/Element/setAttributeNodeNS
+Element.shadowRoot	attribute	declared		shadow_root	Element	yes	Web/API/Element/shadowRoot
+Element.slot	attribute	declared		slot	Element	yes	Web/API/Element/slot
+Element.tagName	attribute	declared		tag_name	Element	yes	Web/API/Element/tagName
+Element.toggleAttribute	operation	declared		toggle_attribute	Element	yes	Web/API/Element/toggleAttribute
+Element.webkitMatchesSelector	operation	declared		webkit_matches_selector	Element	?	
+Event.AT_TARGET	const	declared		AT_TARGET	Event	?	
+Event.BUBBLING_PHASE	const	declared		BUBBLING_PHASE	Event	?	
+Event.CAPTURING_PHASE	const	declared		CAPTURING_PHASE	Event	?	
+Event.NONE	const	declared		NONE	Event	?	
+Event.bubbles	attribute	declared		bubbles	Event	yes	Web/API/Event/bubbles
+Event.cancelBubble	attribute	declared		cancel_bubble	Event	yes	Web/API/Event/cancelBubble
+Event.cancelable	attribute	declared		cancelable	Event	yes	Web/API/Event/cancelable
+Event.composed	attribute	declared		composed	Event	yes	Web/API/Event/composed
+Event.composedPath	operation	declared		composed_path	Event	yes	Web/API/Event/composedPath
+Event.currentTarget	attribute	declared		current_target	Event	yes	Web/API/Event/currentTarget
+Event.defaultPrevented	attribute	declared		default_prevented	Event	yes	Web/API/Event/defaultPrevented
+Event.eventPhase	attribute	declared		event_phase	Event	yes	Web/API/Event/eventPhase
+Event.initEvent	operation	declared		init_event	Event	yes	Web/API/Event/initEvent
+Event.isTrusted	attribute	declared		is_trusted	Event	yes	Web/API/Event/isTrusted
+Event.new	constructor	declared		new	Event	yes	Web/API/Event/Event
+Event.preventDefault	operation	declared		prevent_default	Event	yes	Web/API/Event/preventDefault
+Event.returnValue	attribute	declared		return_value	Event	yes	Web/API/Event/returnValue
+Event.srcElement	attribute	declared		src_element	Event	yes	Web/API/Event/srcElement
+Event.stopImmediatePropagation	operation	declared		stop_immediate_propagation	Event	yes	Web/API/Event/stopImmediatePropagation
+Event.stopPropagation	operation	declared		stop_propagation	Event	yes	Web/API/Event/stopPropagation
+Event.target	attribute	declared		target	Event	yes	Web/API/Event/target
+Event.timeStamp	attribute	declared		time_stamp	Event	yes	Web/API/Event/timeStamp
+Event.type	attribute	declared		type	Event	yes	Web/API/Event/type
+EventTarget.addEventListener	operation	declared		add_event_listener	EventTarget	yes	Web/API/EventTarget/addEventListener
+EventTarget.dispatchEvent	operation	declared		dispatch_event	EventTarget	yes	Web/API/EventTarget/dispatchEvent
+EventTarget.new	constructor	declared		new	EventTarget	yes	Web/API/EventTarget/EventTarget
+EventTarget.removeEventListener	operation	declared		remove_event_listener	EventTarget	yes	Web/API/EventTarget/removeEventListener
+HTMLCollection.item	operation	declared		item	HTMLCollection	yes	Web/API/HTMLCollection/item
+HTMLCollection.length	attribute	declared		length	HTMLCollection	yes	Web/API/HTMLCollection/length
+HTMLCollection.namedItem	operation	declared		named_item	HTMLCollection	yes	Web/API/HTMLCollection/namedItem
+MutationObserver.disconnect	operation	declared		disconnect	MutationObserver	yes	Web/API/MutationObserver/disconnect
+MutationObserver.new	constructor	declared		new	MutationObserver	yes	Web/API/MutationObserver/MutationObserver
+MutationObserver.observe	operation	declared		observe	MutationObserver	yes	Web/API/MutationObserver/observe
+MutationObserver.takeRecords	operation	declared		take_records	MutationObserver	yes	Web/API/MutationObserver/takeRecords
+MutationRecord.addedNodes	attribute	declared		added_nodes	MutationRecord	yes	Web/API/MutationRecord/addedNodes
+MutationRecord.attributeName	attribute	declared		attribute_name	MutationRecord	yes	Web/API/MutationRecord/attributeName
+MutationRecord.attributeNamespace	attribute	declared		attribute_namespace	MutationRecord	yes	Web/API/MutationRecord/attributeNamespace
+MutationRecord.nextSibling	attribute	declared		next_sibling	MutationRecord	yes	Web/API/MutationRecord/nextSibling
+MutationRecord.oldValue	attribute	declared		old_value	MutationRecord	yes	Web/API/MutationRecord/oldValue
+MutationRecord.previousSibling	attribute	declared		previous_sibling	MutationRecord	yes	Web/API/MutationRecord/previousSibling
+MutationRecord.removedNodes	attribute	declared		removed_nodes	MutationRecord	yes	Web/API/MutationRecord/removedNodes
+MutationRecord.target	attribute	declared		target	MutationRecord	yes	Web/API/MutationRecord/target
+MutationRecord.type	attribute	declared		type	MutationRecord	yes	Web/API/MutationRecord/type
+NamedNodeMap.getNamedItem	operation	declared		get_named_item	NamedNodeMap	yes	Web/API/NamedNodeMap/getNamedItem
+NamedNodeMap.getNamedItemNS	operation	declared		get_named_item_ns	NamedNodeMap	yes	Web/API/NamedNodeMap/getNamedItemNS
+NamedNodeMap.item	operation	declared		item	NamedNodeMap	yes	Web/API/NamedNodeMap/item
+NamedNodeMap.length	attribute	declared		length	NamedNodeMap	yes	Web/API/NamedNodeMap/length
+NamedNodeMap.removeNamedItem	operation	declared		remove_named_item	NamedNodeMap	yes	Web/API/NamedNodeMap/removeNamedItem
+NamedNodeMap.removeNamedItemNS	operation	declared		remove_named_item_ns	NamedNodeMap	yes	Web/API/NamedNodeMap/removeNamedItemNS
+NamedNodeMap.setNamedItem	operation	declared		set_named_item	NamedNodeMap	yes	Web/API/NamedNodeMap/setNamedItem
+NamedNodeMap.setNamedItemNS	operation	declared		set_named_item_ns	NamedNodeMap	yes	Web/API/NamedNodeMap/setNamedItemNS
+Node.ATTRIBUTE_NODE	const	declared		ATTRIBUTE_NODE	Node	?	
+Node.CDATA_SECTION_NODE	const	declared		CDATA_SECTION_NODE	Node	?	
+Node.COMMENT_NODE	const	declared		COMMENT_NODE	Node	?	
+Node.DOCUMENT_FRAGMENT_NODE	const	declared		DOCUMENT_FRAGMENT_NODE	Node	?	
+Node.DOCUMENT_NODE	const	declared		DOCUMENT_NODE	Node	?	
+Node.DOCUMENT_POSITION_CONTAINED_BY	const	declared		DOCUMENT_POSITION_CONTAINED_BY	Node	?	
+Node.DOCUMENT_POSITION_CONTAINS	const	declared		DOCUMENT_POSITION_CONTAINS	Node	?	
+Node.DOCUMENT_POSITION_DISCONNECTED	const	declared		DOCUMENT_POSITION_DISCONNECTED	Node	?	
+Node.DOCUMENT_POSITION_FOLLOWING	const	declared		DOCUMENT_POSITION_FOLLOWING	Node	?	
+Node.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC	const	declared		DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC	Node	?	
+Node.DOCUMENT_POSITION_PRECEDING	const	declared		DOCUMENT_POSITION_PRECEDING	Node	?	
+Node.DOCUMENT_TYPE_NODE	const	declared		DOCUMENT_TYPE_NODE	Node	?	
+Node.ELEMENT_NODE	const	declared		ELEMENT_NODE	Node	?	
+Node.ENTITY_NODE	const	declared		ENTITY_NODE	Node	?	
+Node.ENTITY_REFERENCE_NODE	const	declared		ENTITY_REFERENCE_NODE	Node	?	
+Node.NOTATION_NODE	const	declared		NOTATION_NODE	Node	?	
+Node.PROCESSING_INSTRUCTION_NODE	const	declared		PROCESSING_INSTRUCTION_NODE	Node	?	
+Node.TEXT_NODE	const	declared		TEXT_NODE	Node	?	
+Node.appendChild	operation	declared		append_child	Node	yes	Web/API/Node/appendChild
+Node.baseURI	attribute	declared		base_uri	Node	yes	Web/API/Node/baseURI
+Node.childNodes	attribute	declared		child_nodes	Node	yes	Web/API/Node/childNodes
+Node.cloneNode	operation	declared		clone_node	Node	yes	Web/API/Node/cloneNode
+Node.compareDocumentPosition	operation	declared		compare_document_position	Node	yes	Web/API/Node/compareDocumentPosition
+Node.contains	operation	declared		contains	Node	yes	Web/API/Node/contains
+Node.firstChild	attribute	declared		first_child	Node	yes	Web/API/Node/firstChild
+Node.getRootNode	operation	declared		get_root_node	Node	yes	Web/API/Node/getRootNode
+Node.hasChildNodes	operation	declared		has_child_nodes	Node	yes	Web/API/Node/hasChildNodes
+Node.insertBefore	operation	declared		insert_before	Node	yes	Web/API/Node/insertBefore
+Node.isConnected	attribute	declared		is_connected	Node	yes	Web/API/Node/isConnected
+Node.isDefaultNamespace	operation	declared		is_default_namespace	Node	yes	Web/API/Node/isDefaultNamespace
+Node.isEqualNode	operation	declared		is_equal_node	Node	yes	Web/API/Node/isEqualNode
+Node.isSameNode	operation	declared		is_same_node	Node	yes	Web/API/Node/isSameNode
+Node.lastChild	attribute	declared		last_child	Node	yes	Web/API/Node/lastChild
+Node.lookupNamespaceURI	operation	declared		lookup_namespace_uri	Node	yes	Web/API/Node/lookupNamespaceURI
+Node.lookupPrefix	operation	declared		lookup_prefix	Node	yes	Web/API/Node/lookupPrefix
+Node.nextSibling	attribute	declared		next_sibling	Node	yes	Web/API/Node/nextSibling
+Node.nodeName	attribute	declared		node_name	Node	yes	Web/API/Node/nodeName
+Node.nodeType	attribute	declared		node_type	Node	yes	Web/API/Node/nodeType
+Node.nodeValue	attribute	declared		node_value	Node	yes	Web/API/Node/nodeValue
+Node.normalize	operation	declared		normalize	Node	yes	Web/API/Node/normalize
+Node.ownerDocument	attribute	declared		owner_document	Node	yes	Web/API/Node/ownerDocument
+Node.parentElement	attribute	declared		parent_element	Node	yes	Web/API/Node/parentElement
+Node.parentNode	attribute	declared		parent_node	Node	yes	Web/API/Node/parentNode
+Node.previousSibling	attribute	declared		previous_sibling	Node	yes	Web/API/Node/previousSibling
+Node.removeChild	operation	declared		remove_child	Node	yes	Web/API/Node/removeChild
+Node.replaceChild	operation	declared		replace_child	Node	yes	Web/API/Node/replaceChild
+Node.textContent	attribute	declared		text_content	Node	yes	Web/API/Node/textContent
+NodeFilter.FILTER_ACCEPT	const	declared		FILTER_ACCEPT	NodeFilter	?	
+NodeFilter.FILTER_REJECT	const	declared		FILTER_REJECT	NodeFilter	?	
+NodeFilter.FILTER_SKIP	const	declared		FILTER_SKIP	NodeFilter	?	
+NodeFilter.SHOW_ALL	const	declared		SHOW_ALL	NodeFilter	?	
+NodeFilter.SHOW_ATTRIBUTE	const	declared		SHOW_ATTRIBUTE	NodeFilter	?	
+NodeFilter.SHOW_CDATA_SECTION	const	declared		SHOW_CDATA_SECTION	NodeFilter	?	
+NodeFilter.SHOW_COMMENT	const	declared		SHOW_COMMENT	NodeFilter	?	
+NodeFilter.SHOW_DOCUMENT	const	declared		SHOW_DOCUMENT	NodeFilter	?	
+NodeFilter.SHOW_DOCUMENT_FRAGMENT	const	declared		SHOW_DOCUMENT_FRAGMENT	NodeFilter	?	
+NodeFilter.SHOW_DOCUMENT_TYPE	const	declared		SHOW_DOCUMENT_TYPE	NodeFilter	?	
+NodeFilter.SHOW_ELEMENT	const	declared		SHOW_ELEMENT	NodeFilter	?	
+NodeFilter.SHOW_ENTITY	const	declared		SHOW_ENTITY	NodeFilter	?	
+NodeFilter.SHOW_ENTITY_REFERENCE	const	declared		SHOW_ENTITY_REFERENCE	NodeFilter	?	
+NodeFilter.SHOW_NOTATION	const	declared		SHOW_NOTATION	NodeFilter	?	
+NodeFilter.SHOW_PROCESSING_INSTRUCTION	const	declared		SHOW_PROCESSING_INSTRUCTION	NodeFilter	?	
+NodeFilter.SHOW_TEXT	const	declared		SHOW_TEXT	NodeFilter	?	
+NodeIterator.detach	operation	declared		detach	NodeIterator	yes	Web/API/NodeIterator/detach
+NodeIterator.filter	attribute	declared		filter	NodeIterator	yes	Web/API/NodeIterator/filter
+NodeIterator.nextNode	operation	declared		next_node	NodeIterator	yes	Web/API/NodeIterator/nextNode
+NodeIterator.pointerBeforeReferenceNode	attribute	declared		pointer_before_reference_node	NodeIterator	yes	Web/API/NodeIterator/pointerBeforeReferenceNode
+NodeIterator.previousNode	operation	declared		previous_node	NodeIterator	yes	Web/API/NodeIterator/previousNode
+NodeIterator.referenceNode	attribute	declared		reference_node	NodeIterator	yes	Web/API/NodeIterator/referenceNode
+NodeIterator.root	attribute	declared		root	NodeIterator	yes	Web/API/NodeIterator/root
+NodeIterator.whatToShow	attribute	declared		what_to_show	NodeIterator	yes	Web/API/NodeIterator/whatToShow
+NodeList.item	operation	declared		item	NodeList	yes	Web/API/NodeList/item
+NodeList.length	attribute	declared		length	NodeList	yes	Web/API/NodeList/length
+NodeRange.endContainer	attribute	declared		end_container	NodeRange	no	
+NodeRange.startContainer	attribute	declared		start_container	NodeRange	no	
+NonDocumentTypeChildNode.nextElementSibling	attribute	declared		next_element_sibling	CharacterData Element	yes	Web/API/CharacterData/nextElementSibling Web/API/Element/nextElementSibling
+NonDocumentTypeChildNode.previousElementSibling	attribute	declared		previous_element_sibling	CharacterData Element	yes	Web/API/CharacterData/previousElementSibling Web/API/Element/previousElementSibling
+NonElementParentNode.getElementById	operation	declared		get_element_by_id	Document DocumentFragment	yes	Web/API/Document/getElementById Web/API/DocumentFragment/getElementById
+ParentNode.append	operation	declared		append	Document DocumentFragment Element	yes	Web/API/Document/append Web/API/DocumentFragment/append Web/API/Element/append
+ParentNode.childElementCount	attribute	declared		child_element_count	Document DocumentFragment Element	yes	Web/API/Document/childElementCount Web/API/DocumentFragment/childElementCount Web/API/Element/childElementCount
+ParentNode.children	attribute	declared		children	Document DocumentFragment Element	yes	Web/API/Document/children Web/API/DocumentFragment/children Web/API/Element/children
+ParentNode.firstElementChild	attribute	declared		first_element_child	Document DocumentFragment Element	yes	Web/API/Document/firstElementChild Web/API/DocumentFragment/firstElementChild Web/API/Element/firstElementChild
+ParentNode.lastElementChild	attribute	declared		last_element_child	Document DocumentFragment Element	yes	Web/API/Document/lastElementChild Web/API/DocumentFragment/lastElementChild Web/API/Element/lastElementChild
+ParentNode.moveBefore	operation	declared		move_before	Document DocumentFragment Element	no	Web/API/Document/moveBefore Web/API/DocumentFragment/moveBefore Web/API/Element/moveBefore
+ParentNode.prepend	operation	declared		prepend	Document DocumentFragment Element	yes	Web/API/Document/prepend Web/API/DocumentFragment/prepend Web/API/Element/prepend
+ParentNode.querySelector	operation	declared		query_selector	Document DocumentFragment Element	yes	Web/API/Document/querySelector Web/API/DocumentFragment/querySelector Web/API/Element/querySelector
+ParentNode.querySelectorAll	operation	declared		query_selector_all	Document DocumentFragment Element	yes	Web/API/Document/querySelectorAll Web/API/DocumentFragment/querySelectorAll Web/API/Element/querySelectorAll
+ParentNode.replaceChildren	operation	declared		replace_children	Document DocumentFragment Element	yes	Web/API/Document/replaceChildren Web/API/DocumentFragment/replaceChildren Web/API/Element/replaceChildren
+ProcessingInstruction.getAttribute	operation	declared		get_attribute	ProcessingInstruction	no	Web/API/ProcessingInstruction/getAttribute
+ProcessingInstruction.getAttributeNames	operation	declared		get_attribute_names	ProcessingInstruction	no	Web/API/ProcessingInstruction/getAttributeNames
+ProcessingInstruction.hasAttribute	operation	declared		has_attribute	ProcessingInstruction	no	Web/API/ProcessingInstruction/hasAttribute
+ProcessingInstruction.hasAttributes	operation	declared		has_attributes	ProcessingInstruction	no	Web/API/ProcessingInstruction/hasAttributes
+ProcessingInstruction.new	constructor	declared		new	ProcessingInstruction	?	
+ProcessingInstruction.removeAttribute	operation	declared		remove_attribute	ProcessingInstruction	no	Web/API/ProcessingInstruction/removeAttribute
+ProcessingInstruction.setAttribute	operation	declared		set_attribute	ProcessingInstruction	no	Web/API/ProcessingInstruction/setAttribute
+ProcessingInstruction.target	attribute	declared		target	ProcessingInstruction	yes	Web/API/ProcessingInstruction/target
+ProcessingInstruction.toggleAttribute	operation	declared		toggle_attribute	ProcessingInstruction	no	Web/API/ProcessingInstruction/toggleAttribute
+Range.END_TO_END	const	declared		END_TO_END	Range	?	
+Range.END_TO_START	const	declared		END_TO_START	Range	?	
+Range.START_TO_END	const	declared		START_TO_END	Range	?	
+Range.START_TO_START	const	declared		START_TO_START	Range	?	
+Range.cloneContents	operation	declared		clone_contents	Range	yes	Web/API/Range/cloneContents
+Range.cloneRange	operation	declared		clone_range	Range	yes	Web/API/Range/cloneRange
+Range.collapse	operation	declared		collapse	Range	yes	Web/API/Range/collapse
+Range.commonAncestorContainer	attribute	declared		common_ancestor_container	Range	yes	Web/API/Range/commonAncestorContainer
+Range.compareBoundaryPoints	operation	declared		compare_boundary_points	Range	yes	Web/API/Range/compareBoundaryPoints
+Range.comparePoint	operation	declared		compare_point	Range	yes	Web/API/Range/comparePoint
+Range.deleteContents	operation	declared		delete_contents	Range	yes	Web/API/Range/deleteContents
+Range.detach	operation	declared		detach	Range	yes	Web/API/Range/detach
+Range.extractContents	operation	declared		extract_contents	Range	yes	Web/API/Range/extractContents
+Range.insertNode	operation	declared		insert_node	Range	yes	Web/API/Range/insertNode
+Range.intersectsNode	operation	declared		intersects_node	Range	yes	Web/API/Range/intersectsNode
+Range.isPointInRange	operation	declared		is_point_in_range	Range	yes	Web/API/Range/isPointInRange
+Range.new	constructor	declared		new	Range	yes	Web/API/Range/Range
+Range.selectNode	operation	declared		select_node	Range	yes	Web/API/Range/selectNode
+Range.selectNodeContents	operation	declared		select_node_contents	Range	yes	Web/API/Range/selectNodeContents
+Range.setEnd	operation	declared		set_end	Range	yes	Web/API/Range/setEnd
+Range.setEndAfter	operation	declared		set_end_after	Range	yes	Web/API/Range/setEndAfter
+Range.setEndBefore	operation	declared		set_end_before	Range	yes	Web/API/Range/setEndBefore
+Range.setStart	operation	declared		set_start	Range	yes	Web/API/Range/setStart
+Range.setStartAfter	operation	declared		set_start_after	Range	yes	Web/API/Range/setStartAfter
+Range.setStartBefore	operation	declared		set_start_before	Range	yes	Web/API/Range/setStartBefore
+Range.surroundContents	operation	declared		surround_contents	Range	yes	Web/API/Range/surroundContents
+ShadowRoot.clonable	attribute	declared		clonable	ShadowRoot	yes	Web/API/ShadowRoot/clonable
+ShadowRoot.delegatesFocus	attribute	declared		delegates_focus	ShadowRoot	yes	Web/API/ShadowRoot/delegatesFocus
+ShadowRoot.host	attribute	declared		host	ShadowRoot	yes	Web/API/ShadowRoot/host
+ShadowRoot.mode	attribute	declared		mode	ShadowRoot	yes	Web/API/ShadowRoot/mode
+ShadowRoot.onslotchange	attribute	declared		onslotchange	ShadowRoot	?	
+ShadowRoot.serializable	attribute	declared		serializable	ShadowRoot	yes	Web/API/ShadowRoot/serializable
+ShadowRoot.slotAssignment	attribute	declared		slot_assignment	ShadowRoot	yes	Web/API/ShadowRoot/slotAssignment
+Slottable.assignedSlot	attribute	declared		assigned_slot	Element Text	yes	Web/API/Element/assignedSlot Web/API/Text/assignedSlot
+StaticRange.new	constructor	declared		new	StaticRange	yes	Web/API/StaticRange/StaticRange
+Text.new	constructor	declared		new	Text	yes	Web/API/Text/Text
+Text.splitText	operation	declared		split_text	Text	yes	Web/API/Text/splitText
+Text.wholeText	attribute	declared		whole_text	Text	yes	Web/API/Text/wholeText
+TreeWalker.currentNode	attribute	declared		current_node	TreeWalker	yes	Web/API/TreeWalker/currentNode
+TreeWalker.filter	attribute	declared		filter	TreeWalker	yes	Web/API/TreeWalker/filter
+TreeWalker.firstChild	operation	declared		first_child	TreeWalker	yes	Web/API/TreeWalker/firstChild
+TreeWalker.lastChild	operation	declared		last_child	TreeWalker	yes	Web/API/TreeWalker/lastChild
+TreeWalker.nextNode	operation	declared		next_node	TreeWalker	yes	Web/API/TreeWalker/nextNode
+TreeWalker.nextSibling	operation	declared		next_sibling	TreeWalker	yes	Web/API/TreeWalker/nextSibling
+TreeWalker.parentNode	operation	declared		parent_node	TreeWalker	yes	Web/API/TreeWalker/parentNode
+TreeWalker.previousNode	operation	declared		previous_node	TreeWalker	yes	Web/API/TreeWalker/previousNode
+TreeWalker.previousSibling	operation	declared		previous_sibling	TreeWalker	yes	Web/API/TreeWalker/previousSibling
+TreeWalker.root	attribute	declared		root	TreeWalker	yes	Web/API/TreeWalker/root
+TreeWalker.whatToShow	attribute	declared		what_to_show	TreeWalker	yes	Web/API/TreeWalker/whatToShow
+Window.event	attribute	declared		event	Window	yes	Web/API/Window/event
+XPathEvaluator.new	constructor	declared		new	XPathEvaluator	yes	Web/API/XPathEvaluator/XPathEvaluator
+XPathEvaluatorBase.createExpression	operation	declared		create_expression	Document XPathEvaluator	yes	Web/API/Document/createExpression Web/API/XPathEvaluator/createExpression
+XPathEvaluatorBase.createNSResolver	operation	declared		create_ns_resolver	Document XPathEvaluator	yes	Web/API/Document/createNSResolver Web/API/XPathEvaluator/createNSResolver
+XPathEvaluatorBase.evaluate	operation	declared		evaluate	Document XPathEvaluator	yes	Web/API/Document/evaluate Web/API/XPathEvaluator/evaluate
+XPathExpression.evaluate	operation	declared		evaluate	XPathExpression	yes	Web/API/XPathExpression/evaluate
+XPathResult.ANY_TYPE	const	declared		ANY_TYPE	XPathResult	?	
+XPathResult.ANY_UNORDERED_NODE_TYPE	const	declared		ANY_UNORDERED_NODE_TYPE	XPathResult	?	
+XPathResult.BOOLEAN_TYPE	const	declared		BOOLEAN_TYPE	XPathResult	?	
+XPathResult.FIRST_ORDERED_NODE_TYPE	const	declared		FIRST_ORDERED_NODE_TYPE	XPathResult	?	
+XPathResult.NUMBER_TYPE	const	declared		NUMBER_TYPE	XPathResult	?	
+XPathResult.ORDERED_NODE_ITERATOR_TYPE	const	declared		ORDERED_NODE_ITERATOR_TYPE	XPathResult	?	
+XPathResult.ORDERED_NODE_SNAPSHOT_TYPE	const	declared		ORDERED_NODE_SNAPSHOT_TYPE	XPathResult	?	
+XPathResult.STRING_TYPE	const	declared		STRING_TYPE	XPathResult	?	
+XPathResult.UNORDERED_NODE_ITERATOR_TYPE	const	declared		UNORDERED_NODE_ITERATOR_TYPE	XPathResult	?	
+XPathResult.UNORDERED_NODE_SNAPSHOT_TYPE	const	declared		UNORDERED_NODE_SNAPSHOT_TYPE	XPathResult	?	
+XPathResult.booleanValue	attribute	declared		boolean_value	XPathResult	yes	Web/API/XPathResult/booleanValue
+XPathResult.invalidIteratorState	attribute	declared		invalid_iterator_state	XPathResult	yes	Web/API/XPathResult/invalidIteratorState
+XPathResult.iterateNext	operation	declared		iterate_next	XPathResult	yes	Web/API/XPathResult/iterateNext
+XPathResult.numberValue	attribute	declared		number_value	XPathResult	yes	Web/API/XPathResult/numberValue
+XPathResult.resultType	attribute	declared		result_type	XPathResult	yes	Web/API/XPathResult/resultType
+XPathResult.singleNodeValue	attribute	declared		single_node_value	XPathResult	yes	Web/API/XPathResult/singleNodeValue
+XPathResult.snapshotItem	operation	declared		snapshot_item	XPathResult	yes	Web/API/XPathResult/snapshotItem
+XPathResult.snapshotLength	attribute	declared		snapshot_length	XPathResult	yes	Web/API/XPathResult/snapshotLength
+XPathResult.stringValue	attribute	declared		string_value	XPathResult	yes	Web/API/XPathResult/stringValue
+XSLTProcessor.clearParameters	operation	declared		clear_parameters	XSLTProcessor	yes	Web/API/XSLTProcessor/clearParameters
+XSLTProcessor.getParameter	operation	declared		get_parameter	XSLTProcessor	yes	Web/API/XSLTProcessor/getParameter
+XSLTProcessor.importStylesheet	operation	declared		import_stylesheet	XSLTProcessor	yes	Web/API/XSLTProcessor/importStylesheet
+XSLTProcessor.new	constructor	declared		new	XSLTProcessor	yes	Web/API/XSLTProcessor/XSLTProcessor
+XSLTProcessor.removeParameter	operation	declared		remove_parameter	XSLTProcessor	yes	Web/API/XSLTProcessor/removeParameter
+XSLTProcessor.reset	operation	declared		reset	XSLTProcessor	yes	Web/API/XSLTProcessor/reset
+XSLTProcessor.setParameter	operation	declared		set_parameter	XSLTProcessor	yes	Web/API/XSLTProcessor/setParameter
+XSLTProcessor.transformToDocument	operation	declared		transform_to_document	XSLTProcessor	yes	Web/API/XSLTProcessor/transformToDocument
+XSLTProcessor.transformToFragment	operation	declared		transform_to_fragment	XSLTProcessor	yes	Web/API/XSLTProcessor/transformToFragment

@@ -1,0 +1,18 @@
+member	kind	status	waits for	name	types	mdn	page
+DataTransferItem.webkitGetAsEntry	operation	declared		webkit_get_as_entry	DataTransferItem	yes	Web/API/DataTransferItem/webkitGetAsEntry
+File.webkitRelativePath	attribute	declared		webkit_relative_path	File	yes	Web/API/File/webkitRelativePath
+FileSystem.name	attribute	declared		name	FileSystem	yes	Web/API/FileSystem/name
+FileSystem.root	attribute	declared		root	FileSystem	yes	Web/API/FileSystem/root
+FileSystemDirectoryEntry.createReader	operation	declared		create_reader	FileSystemDirectoryEntry	yes	Web/API/FileSystemDirectoryEntry/createReader
+FileSystemDirectoryEntry.getDirectory	operation	declared		get_directory	FileSystemDirectoryEntry	yes	Web/API/FileSystemDirectoryEntry/getDirectory
+FileSystemDirectoryEntry.getFile	operation	declared		get_file	FileSystemDirectoryEntry	yes	Web/API/FileSystemDirectoryEntry/getFile
+FileSystemDirectoryReader.readEntries	operation	declared		read_entries	FileSystemDirectoryReader	yes	Web/API/FileSystemDirectoryReader/readEntries
+FileSystemEntry.filesystem	attribute	declared		filesystem	FileSystemEntry	yes	Web/API/FileSystemEntry/filesystem
+FileSystemEntry.fullPath	attribute	declared		full_path	FileSystemEntry	yes	Web/API/FileSystemEntry/fullPath
+FileSystemEntry.getParent	operation	declared		get_parent	FileSystemEntry	yes	Web/API/FileSystemEntry/getParent
+FileSystemEntry.isDirectory	attribute	declared		is_directory	FileSystemEntry	yes	Web/API/FileSystemEntry/isDirectory
+FileSystemEntry.isFile	attribute	declared		is_file	FileSystemEntry	yes	Web/API/FileSystemEntry/isFile
+FileSystemEntry.name	attribute	declared		name	FileSystemEntry	yes	Web/API/FileSystemEntry/name
+FileSystemFileEntry.file	operation	declared		file	FileSystemFileEntry	yes	Web/API/FileSystemFileEntry/file
+HTMLInputElement.webkitEntries	attribute	declared		webkit_entries	HTMLInputElement	yes	Web/API/HTMLInputElement/webkitEntries
+HTMLInputElement.webkitdirectory	attribute	declared		webkitdirectory	HTMLInputElement	yes	Web/API/HTMLInputElement/webkitdirectory

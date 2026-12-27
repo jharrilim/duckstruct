@@ -1,0 +1,22 @@
+member	kind	status	waits for	name	types	mdn	page
+CanMakePaymentEvent.new	constructor	declared		new	CanMakePaymentEvent	no	Web/API/CanMakePaymentEvent/CanMakePaymentEvent
+CanMakePaymentEvent.respondWith	operation	declared		respond_with	CanMakePaymentEvent	no	Web/API/CanMakePaymentEvent/respondWith
+PaymentManager.enableDelegations	operation	declared		enable_delegations	PaymentManager	no	Web/API/PaymentManager/enableDelegations
+PaymentManager.userHint	attribute	declared		user_hint	PaymentManager	no	Web/API/PaymentManager/userHint
+PaymentRequestEvent.changePaymentMethod	operation	declared		change_payment_method	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/changePaymentMethod
+PaymentRequestEvent.changeShippingAddress	operation	declared		change_shipping_address	PaymentRequestEvent	no	
+PaymentRequestEvent.changeShippingOption	operation	declared		change_shipping_option	PaymentRequestEvent	no	
+PaymentRequestEvent.methodData	attribute	declared		method_data	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/methodData
+PaymentRequestEvent.modifiers	attribute	declared		modifiers	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/modifiers
+PaymentRequestEvent.new	constructor	declared		new	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/PaymentRequestEvent
+PaymentRequestEvent.openWindow	operation	declared		open_window	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/openWindow
+PaymentRequestEvent.paymentOptions	attribute	declared		payment_options	PaymentRequestEvent	no	
+PaymentRequestEvent.paymentRequestId	attribute	declared		payment_request_id	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/paymentRequestId
+PaymentRequestEvent.paymentRequestOrigin	attribute	declared		payment_request_origin	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/paymentRequestOrigin
+PaymentRequestEvent.respondWith	operation	declared		respond_with	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/respondWith
+PaymentRequestEvent.shippingOptions	attribute	declared		shipping_options	PaymentRequestEvent	no	
+PaymentRequestEvent.topOrigin	attribute	declared		top_origin	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/topOrigin
+PaymentRequestEvent.total	attribute	declared		total	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/total
+ServiceWorkerGlobalScope.oncanmakepayment	attribute	declared		oncanmakepayment	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/canmakepayment_event
+ServiceWorkerGlobalScope.onpaymentrequest	attribute	declared		onpaymentrequest	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/paymentrequest_event
+ServiceWorkerRegistration.paymentManager	attribute	declared		payment_manager	ServiceWorkerRegistration	no	Web/API/ServiceWorkerRegistration/paymentManager

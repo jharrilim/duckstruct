@@ -1,0 +1,21 @@
+member	kind	status	waits for	name	types	mdn	page
+XRCPUDepthInformation.data	attribute	declared		data	XRCPUDepthInformation	no	Web/API/XRCPUDepthInformation/data
+XRCPUDepthInformation.getDepthInMeters	operation	declared		get_depth_in_meters	XRCPUDepthInformation	no	Web/API/XRCPUDepthInformation/getDepthInMeters
+XRDepthInformation.height	attribute	declared		height	XRDepthInformation	no	Web/API/XRDepthInformation/height
+XRDepthInformation.normDepthBufferFromNormView	attribute	declared		norm_depth_buffer_from_norm_view	XRDepthInformation	no	Web/API/XRDepthInformation/normDepthBufferFromNormView
+XRDepthInformation.rawValueToMeters	attribute	declared		raw_value_to_meters	XRDepthInformation	no	Web/API/XRDepthInformation/rawValueToMeters
+XRDepthInformation.width	attribute	declared		width	XRDepthInformation	no	Web/API/XRDepthInformation/width
+XRFrame.getDepthInformation	operation	declared		get_depth_information	XRFrame	no	Web/API/XRFrame/getDepthInformation
+XRGPUBinding.getDepthInformation	operation	declared		get_depth_information	XRGPUBinding	?	
+XRGPUDepthInformation.getViewDescriptor	operation	declared		get_view_descriptor	XRGPUDepthInformation	?	
+XRGPUDepthInformation.texture	attribute	declared		texture	XRGPUDepthInformation	?	
+XRSession.depthActive	attribute	declared		depth_active	XRSession	no	
+XRSession.depthDataFormat	attribute	declared		depth_data_format	XRSession	no	Web/API/XRSession/depthDataFormat
+XRSession.depthType	attribute	declared		depth_type	XRSession	no	
+XRSession.depthUsage	attribute	declared		depth_usage	XRSession	no	Web/API/XRSession/depthUsage
+XRSession.pauseDepthSensing	operation	declared		pause_depth_sensing	XRSession	no	
+XRSession.resumeDepthSensing	operation	declared		resume_depth_sensing	XRSession	no	
+XRWebGLBinding.getDepthInformation	operation	declared		get_depth_information	XRWebGLBinding	no	Web/API/XRWebGLBinding/getDepthInformation
+XRWebGLDepthInformation.imageIndex	attribute	declared		image_index	XRWebGLDepthInformation	no	
+XRWebGLDepthInformation.texture	attribute	declared		texture	XRWebGLDepthInformation	no	Web/API/XRWebGLDepthInformation/texture
+XRWebGLDepthInformation.textureType	attribute	declared		texture_type	XRWebGLDepthInformation	no	

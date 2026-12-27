@@ -1,0 +1,19 @@
+member	kind	status	waits for	name	types	mdn	page
+TrustedHTML.toJSON	operation	declared		to_json	TrustedHTML	yes	Web/API/TrustedHTML/toJSON
+TrustedScript.toJSON	operation	declared		to_json	TrustedScript	yes	Web/API/TrustedScript/toJSON
+TrustedScriptURL.toJSON	operation	declared		to_json	TrustedScriptURL	yes	Web/API/TrustedScriptURL/toJSON
+TrustedTypePolicy.createHTML	operation	declared		create_html	TrustedTypePolicy	yes	Web/API/TrustedTypePolicy/createHTML
+TrustedTypePolicy.createParserOptions	operation	declared		create_parser_options	TrustedTypePolicy	no	
+TrustedTypePolicy.createScript	operation	declared		create_script	TrustedTypePolicy	yes	Web/API/TrustedTypePolicy/createScript
+TrustedTypePolicy.createScriptURL	operation	declared		create_script_url	TrustedTypePolicy	yes	Web/API/TrustedTypePolicy/createScriptURL
+TrustedTypePolicy.name	attribute	declared		name	TrustedTypePolicy	yes	Web/API/TrustedTypePolicy/name
+TrustedTypePolicyFactory.createPolicy	operation	declared		create_policy	TrustedTypePolicyFactory	yes	Web/API/TrustedTypePolicyFactory/createPolicy
+TrustedTypePolicyFactory.defaultPolicy	attribute	declared		default_policy	TrustedTypePolicyFactory	yes	Web/API/TrustedTypePolicyFactory/defaultPolicy
+TrustedTypePolicyFactory.emptyHTML	attribute	declared		empty_html	TrustedTypePolicyFactory	yes	Web/API/TrustedTypePolicyFactory/emptyHTML
+TrustedTypePolicyFactory.emptyScript	attribute	declared		empty_script	TrustedTypePolicyFactory	yes	Web/API/TrustedTypePolicyFactory/emptyScript
+TrustedTypePolicyFactory.getAttributeType	operation	declared		get_attribute_type	TrustedTypePolicyFactory	yes	Web/API/TrustedTypePolicyFactory/getAttributeType
+TrustedTypePolicyFactory.getPropertyType	operation	declared		get_property_type	TrustedTypePolicyFactory	yes	Web/API/TrustedTypePolicyFactory/getPropertyType
+TrustedTypePolicyFactory.isHTML	operation	declared		is_html	TrustedTypePolicyFactory	yes	Web/API/TrustedTypePolicyFactory/isHTML
+TrustedTypePolicyFactory.isScript	operation	declared		is_script	TrustedTypePolicyFactory	yes	Web/API/TrustedTypePolicyFactory/isScript
+TrustedTypePolicyFactory.isScriptURL	operation	declared		is_script_url	TrustedTypePolicyFactory	yes	Web/API/TrustedTypePolicyFactory/isScriptURL
+WindowOrWorkerGlobalScope.trustedTypes	attribute	declared		trusted_types	Window WorkerGlobalScope	yes	Web/API/Window/trustedTypes -

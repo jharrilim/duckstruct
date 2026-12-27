@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+HTMLIFrameElement.credentialless	attribute	declared		credentialless	HTMLIFrameElement	no	Web/API/HTMLIFrameElement/credentialless
+Window.credentialless	attribute	declared		credentialless	Window	no	Web/API/Window/credentialless

@@ -1,0 +1,11 @@
+member	kind	status	waits for	name	types	mdn	page
+PressureObserver.disconnect	operation	declared		disconnect	PressureObserver	no	Web/API/PressureObserver/disconnect
+PressureObserver.new	constructor	declared		new	PressureObserver	no	Web/API/PressureObserver/PressureObserver
+PressureObserver.observe	operation	declared		observe	PressureObserver	no	Web/API/PressureObserver/observe
+PressureObserver.static knownSources	attribute	declared		known_sources	PressureObserver	no	Web/API/PressureObserver/knownSources_static
+PressureObserver.takeRecords	operation	declared		take_records	PressureObserver	no	Web/API/PressureObserver/takeRecords
+PressureObserver.unobserve	operation	declared		unobserve	PressureObserver	no	Web/API/PressureObserver/unobserve
+PressureRecord.source	attribute	declared		source	PressureRecord	no	Web/API/PressureRecord/source
+PressureRecord.state	attribute	declared		state	PressureRecord	no	Web/API/PressureRecord/state
+PressureRecord.time	attribute	declared		time	PressureRecord	no	Web/API/PressureRecord/time
+PressureRecord.toJSON	operation	declared		to_json	PressureRecord	no	Web/API/PressureRecord/toJSON

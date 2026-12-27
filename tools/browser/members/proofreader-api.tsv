@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+Proofreader.correctionExplanationLanguage	attribute	declared		correction_explanation_language	Proofreader	?	
+Proofreader.expectedInputLanguages	attribute	declared		expected_input_languages	Proofreader	?	
+Proofreader.includeCorrectionExplanations	attribute	declared		include_correction_explanations	Proofreader	?	
+Proofreader.includeCorrectionTypes	attribute	declared		include_correction_types	Proofreader	?	
+Proofreader.proofread	operation	declared		proofread	Proofreader	?	
+Proofreader.static availability	operation	declared		availability	Proofreader	?	
+Proofreader.static create	operation	declared		create	Proofreader	?	

@@ -1,0 +1,18 @@
+member	kind	status	waits for	name	types	mdn	page
+ChapterInformation.artwork	attribute	declared		artwork	ChapterInformation	no	Web/API/ChapterInformation/artwork
+ChapterInformation.startTime	attribute	declared		start_time	ChapterInformation	no	Web/API/ChapterInformation/startTime
+ChapterInformation.title	attribute	declared		title	ChapterInformation	no	Web/API/ChapterInformation/title
+MediaMetadata.album	attribute	declared		album	MediaMetadata	yes	Web/API/MediaMetadata/album
+MediaMetadata.artist	attribute	declared		artist	MediaMetadata	yes	Web/API/MediaMetadata/artist
+MediaMetadata.artwork	attribute	declared		artwork	MediaMetadata	yes	Web/API/MediaMetadata/artwork
+MediaMetadata.chapterInfo	attribute	declared		chapter_info	MediaMetadata	no	Web/API/MediaMetadata/chapterInfo
+MediaMetadata.new	constructor	declared		new	MediaMetadata	yes	Web/API/MediaMetadata/MediaMetadata
+MediaMetadata.title	attribute	declared		title	MediaMetadata	yes	Web/API/MediaMetadata/title
+MediaSession.metadata	attribute	declared		metadata	MediaSession	yes	Web/API/MediaSession/metadata
+MediaSession.playbackState	attribute	declared		playback_state	MediaSession	yes	Web/API/MediaSession/playbackState
+MediaSession.setActionHandler	operation	declared		set_action_handler	MediaSession	yes	Web/API/MediaSession/setActionHandler
+MediaSession.setCameraActive	operation	declared		set_camera_active	MediaSession	no	Web/API/MediaSession/setCameraActive
+MediaSession.setMicrophoneActive	operation	declared		set_microphone_active	MediaSession	no	Web/API/MediaSession/setMicrophoneActive
+MediaSession.setPositionState	operation	declared		set_position_state	MediaSession	yes	Web/API/MediaSession/setPositionState
+MediaSession.setScreenshareActive	operation	declared		set_screenshare_active	MediaSession	no	Web/API/MediaSession/setScreenshareActive
+Navigator.mediaSession	attribute	declared		media_session	Navigator	yes	Web/API/Navigator/mediaSession

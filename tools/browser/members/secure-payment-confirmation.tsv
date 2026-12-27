@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+PaymentRequest.static getSecurePaymentConfirmationCapabilities	operation	declared		get_secure_payment_confirmation_capabilities	PaymentRequest	no	Web/API/PaymentRequest/getSecurePaymentConfirmationCapabilities_static
+PaymentRequest.static securePaymentConfirmationAvailability	operation	declared		secure_payment_confirmation_availability	PaymentRequest	no	Web/API/PaymentRequest/securePaymentConfirmationAvailability_static

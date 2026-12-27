@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+NavigatorStorage.storage	attribute	declared		storage	Navigator WorkerNavigator	yes	Web/API/Navigator/storage Web/API/WorkerNavigator/storage
+StorageManager.estimate	operation	declared		estimate	StorageManager	yes	Web/API/StorageManager/estimate
+StorageManager.persist	operation	declared		persist	StorageManager	yes	Web/API/StorageManager/persist
+StorageManager.persisted	operation	declared		persisted	StorageManager	yes	Web/API/StorageManager/persisted

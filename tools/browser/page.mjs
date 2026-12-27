@@ -2,7 +2,7 @@
 //
 //   node page.mjs            (`--check`: only say whether it's up to date)
 //
-// from members.tsv (generate.mjs), found.tsv (look.mjs) and tested.txt (`cargo test`, which says
+// from members/*.tsv (generate.mjs), found.tsv (look.mjs) and tested.txt (`cargo test`, which says
 // which members the programs in tests/browser use). It needs nothing but Node.
 //
 // It writes hover.tsv as well, beside the declarations: what an editor shows of each member that's
@@ -10,6 +10,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { everyMember } from "./members.mjs";
 
 const here = import.meta.dirname;
 const HOVER = path.join(here, "../../crates/std/browser/hover.tsv");
@@ -21,13 +22,10 @@ const read = (name) =>
     .split("\n")
     .filter((line) => line && !line.startsWith("#"));
 
-const members = read("members.tsv")
-  .slice(1)
-  .map((line) => {
-    const [spec, id, kind, status, waits, name, types, mdn, page = ""] = line.split("\t");
-    const js = kind === "constructor" ? "new" : id.slice(id.indexOf(".") + 1).replace(/^static /, "");
-    return { spec, id, js, status, waits: waits ? waits.split(", ") : [], types: types.split(" "), mdn, page, name };
-  });
+const members = everyMember().map((m) => ({
+  ...m,
+  js: m.kind === "constructor" ? "new" : m.id.slice(m.id.indexOf(".") + 1).replace(/^static /, ""),
+}));
 const [head, ...lines] = read("found.tsv");
 const browsers = head.split("\t").slice(1);
 const found = new Map(lines.map((line) => line.split("\t")));

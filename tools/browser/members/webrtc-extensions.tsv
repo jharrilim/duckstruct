@@ -1,0 +1,18 @@
+member	kind	status	waits for	name	types	mdn	page
+RTCIceCandidatePairEvent.candidatePair	attribute	declared		candidate_pair	RTCIceCandidatePairEvent	?	
+RTCIceCandidatePairEvent.new	constructor	declared		new	RTCIceCandidatePairEvent	?	
+RTCIceTransport.onicecandidatepairadd	attribute	declared		onicecandidatepairadd	RTCIceTransport	?	
+RTCIceTransport.onicecandidatepairnominate	attribute	declared		onicecandidatepairnominate	RTCIceTransport	?	
+RTCIceTransport.onicecandidatepairremove	attribute	declared		onicecandidatepairremove	RTCIceTransport	?	
+RTCIceTransport.removeCandidatePair	operation	declared		remove_candidate_pair	RTCIceTransport	?	
+RTCIceTransport.selectCandidatePair	operation	declared		select_candidate_pair	RTCIceTransport	?	
+RTCPeerConnection.static cancelDiagnosticLogging	operation	declared		cancel_diagnostic_logging	RTCPeerConnection	no	
+RTCPeerConnection.static startDiagnosticLogging	operation	declared		start_diagnostic_logging	RTCPeerConnection	no	
+RTCPeerConnection.static stopDiagnosticLogging	operation	declared		stop_diagnostic_logging	RTCPeerConnection	no	
+RTCRtpReceiver.oncsrcchange	attribute	declared		oncsrcchange	RTCRtpReceiver	?	
+RTCRtpReceiver.onssrcchange	attribute	declared		onssrcchange	RTCRtpReceiver	?	
+RTCRtpReceiver.static disableHardwareDecoding	operation	declared		disable_hardware_decoding	RTCRtpReceiver	?	
+RTCRtpSender.static disableHardwareEncoding	operation	declared		disable_hardware_encoding	RTCRtpSender	?	
+RTCRtpTransceiver.getHeaderExtensionsToNegotiate	operation	declared		get_header_extensions_to_negotiate	RTCRtpTransceiver	no	
+RTCRtpTransceiver.getNegotiatedHeaderExtensions	operation	declared		get_negotiated_header_extensions	RTCRtpTransceiver	no	
+RTCRtpTransceiver.setHeaderExtensionsToNegotiate	operation	declared		set_header_extensions_to_negotiate	RTCRtpTransceiver	no	

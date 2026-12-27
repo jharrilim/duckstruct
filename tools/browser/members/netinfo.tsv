@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+NavigatorNetworkInformation.connection	attribute	declared		connection	Navigator WorkerNavigator	no	Web/API/Navigator/connection Web/API/WorkerNavigator/connection
+NetworkInformation.downlink	attribute	declared		downlink	NetworkInformation	no	Web/API/NetworkInformation/downlink
+NetworkInformation.downlinkMax	attribute	declared		downlink_max	NetworkInformation	no	Web/API/NetworkInformation/downlinkMax
+NetworkInformation.effectiveType	attribute	declared		effective_type	NetworkInformation	no	Web/API/NetworkInformation/effectiveType
+NetworkInformation.onchange	attribute	declared		onchange	NetworkInformation	no	Web/API/NetworkInformation/change_event
+NetworkInformation.rtt	attribute	declared		rtt	NetworkInformation	no	Web/API/NetworkInformation/rtt
+NetworkInformation.type	attribute	declared		type	NetworkInformation	no	Web/API/NetworkInformation/type

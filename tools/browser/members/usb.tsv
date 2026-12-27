@@ -1,0 +1,80 @@
+member	kind	status	waits for	name	types	mdn	page
+Navigator.usb	attribute	declared		usb	Navigator	no	Web/API/Navigator/usb
+USB.getDevices	operation	declared		get_devices	USB	no	Web/API/USB/getDevices
+USB.onconnect	attribute	declared		onconnect	USB	no	Web/API/USB/connect_event
+USB.ondisconnect	attribute	declared		ondisconnect	USB	no	Web/API/USB/disconnect_event
+USB.requestDevice	operation	declared		request_device	USB	no	Web/API/USB/requestDevice
+USBAlternateInterface.alternateSetting	attribute	declared		alternate_setting	USBAlternateInterface	no	
+USBAlternateInterface.endpoints	attribute	declared		endpoints	USBAlternateInterface	no	
+USBAlternateInterface.interfaceClass	attribute	declared		interface_class	USBAlternateInterface	no	
+USBAlternateInterface.interfaceName	attribute	declared		interface_name	USBAlternateInterface	no	
+USBAlternateInterface.interfaceProtocol	attribute	declared		interface_protocol	USBAlternateInterface	no	
+USBAlternateInterface.interfaceSubclass	attribute	declared		interface_subclass	USBAlternateInterface	no	
+USBAlternateInterface.new	constructor	declared		new	USBAlternateInterface	no	
+USBConfiguration.configurationName	attribute	declared		configuration_name	USBConfiguration	no	Web/API/USBConfiguration/configurationName
+USBConfiguration.configurationValue	attribute	declared		configuration_value	USBConfiguration	no	Web/API/USBConfiguration/configurationValue
+USBConfiguration.interfaces	attribute	declared		interfaces	USBConfiguration	no	Web/API/USBConfiguration/interfaces
+USBConfiguration.new	constructor	declared		new	USBConfiguration	no	Web/API/USBConfiguration/USBConfiguration
+USBConnectionEvent.device	attribute	declared		device	USBConnectionEvent	no	Web/API/USBConnectionEvent/device
+USBConnectionEvent.new	constructor	declared		new	USBConnectionEvent	no	Web/API/USBConnectionEvent/USBConnectionEvent
+USBDevice.claimInterface	operation	declared		claim_interface	USBDevice	no	Web/API/USBDevice/claimInterface
+USBDevice.clearHalt	operation	declared		clear_halt	USBDevice	no	Web/API/USBDevice/clearHalt
+USBDevice.close	operation	declared		close	USBDevice	no	Web/API/USBDevice/close
+USBDevice.configuration	attribute	declared		configuration	USBDevice	no	Web/API/USBDevice/configuration
+USBDevice.configurations	attribute	declared		configurations	USBDevice	no	Web/API/USBDevice/configurations
+USBDevice.controlTransferIn	operation	declared		control_transfer_in	USBDevice	no	Web/API/USBDevice/controlTransferIn
+USBDevice.controlTransferOut	operation	declared		control_transfer_out	USBDevice	no	Web/API/USBDevice/controlTransferOut
+USBDevice.deviceClass	attribute	declared		device_class	USBDevice	no	Web/API/USBDevice/deviceClass
+USBDevice.deviceProtocol	attribute	declared		device_protocol	USBDevice	no	Web/API/USBDevice/deviceProtocol
+USBDevice.deviceSubclass	attribute	declared		device_subclass	USBDevice	no	Web/API/USBDevice/deviceSubclass
+USBDevice.deviceVersionMajor	attribute	declared		device_version_major	USBDevice	no	Web/API/USBDevice/deviceVersionMajor
+USBDevice.deviceVersionMinor	attribute	declared		device_version_minor	USBDevice	no	Web/API/USBDevice/deviceVersionMinor
+USBDevice.deviceVersionSubminor	attribute	declared		device_version_subminor	USBDevice	no	Web/API/USBDevice/deviceVersionSubminor
+USBDevice.forget	operation	declared		forget	USBDevice	no	Web/API/USBDevice/forget
+USBDevice.isochronousTransferIn	operation	declared		isochronous_transfer_in	USBDevice	no	Web/API/USBDevice/isochronousTransferIn
+USBDevice.isochronousTransferOut	operation	declared		isochronous_transfer_out	USBDevice	no	Web/API/USBDevice/isochronousTransferOut
+USBDevice.manufacturerName	attribute	declared		manufacturer_name	USBDevice	no	Web/API/USBDevice/manufacturerName
+USBDevice.open	operation	declared		open	USBDevice	no	Web/API/USBDevice/open
+USBDevice.opened	attribute	declared		opened	USBDevice	no	Web/API/USBDevice/opened
+USBDevice.productId	attribute	declared		product_id	USBDevice	no	Web/API/USBDevice/productId
+USBDevice.productName	attribute	declared		product_name	USBDevice	no	Web/API/USBDevice/productName
+USBDevice.releaseInterface	operation	declared		release_interface	USBDevice	no	Web/API/USBDevice/releaseInterface
+USBDevice.reset	operation	declared		reset	USBDevice	no	Web/API/USBDevice/reset
+USBDevice.selectAlternateInterface	operation	declared		select_alternate_interface	USBDevice	no	Web/API/USBDevice/selectAlternateInterface
+USBDevice.selectConfiguration	operation	declared		select_configuration	USBDevice	no	Web/API/USBDevice/selectConfiguration
+USBDevice.serialNumber	attribute	declared		serial_number	USBDevice	no	Web/API/USBDevice/serialNumber
+USBDevice.transferIn	operation	declared		transfer_in	USBDevice	no	Web/API/USBDevice/transferIn
+USBDevice.transferOut	operation	declared		transfer_out	USBDevice	no	Web/API/USBDevice/transferOut
+USBDevice.usbVersionMajor	attribute	declared		usb_version_major	USBDevice	no	Web/API/USBDevice/usbVersionMajor
+USBDevice.usbVersionMinor	attribute	declared		usb_version_minor	USBDevice	no	Web/API/USBDevice/usbVersionMinor
+USBDevice.usbVersionSubminor	attribute	declared		usb_version_subminor	USBDevice	no	Web/API/USBDevice/usbVersionSubminor
+USBDevice.vendorId	attribute	declared		vendor_id	USBDevice	no	Web/API/USBDevice/vendorId
+USBEndpoint.direction	attribute	declared		direction	USBEndpoint	no	
+USBEndpoint.endpointNumber	attribute	declared		endpoint_number	USBEndpoint	no	
+USBEndpoint.new	constructor	declared		new	USBEndpoint	no	
+USBEndpoint.packetSize	attribute	declared		packet_size	USBEndpoint	no	
+USBEndpoint.type	attribute	declared		type	USBEndpoint	no	
+USBInTransferResult.data	attribute	declared		data	USBInTransferResult	no	
+USBInTransferResult.new	constructor	declared		new	USBInTransferResult	no	
+USBInTransferResult.status	attribute	declared		status	USBInTransferResult	no	
+USBInterface.alternate	attribute	declared		alternate	USBInterface	no	
+USBInterface.alternates	attribute	declared		alternates	USBInterface	no	
+USBInterface.claimed	attribute	declared		claimed	USBInterface	no	
+USBInterface.interfaceNumber	attribute	declared		interface_number	USBInterface	no	
+USBInterface.new	constructor	declared		new	USBInterface	no	
+USBIsochronousInTransferPacket.data	attribute	declared		data	USBIsochronousInTransferPacket	no	
+USBIsochronousInTransferPacket.new	constructor	declared		new	USBIsochronousInTransferPacket	no	
+USBIsochronousInTransferPacket.status	attribute	declared		status	USBIsochronousInTransferPacket	no	
+USBIsochronousInTransferResult.data	attribute	declared		data	USBIsochronousInTransferResult	no	
+USBIsochronousInTransferResult.new	constructor	declared		new	USBIsochronousInTransferResult	no	
+USBIsochronousInTransferResult.packets	attribute	declared		packets	USBIsochronousInTransferResult	no	
+USBIsochronousOutTransferPacket.bytesWritten	attribute	declared		bytes_written	USBIsochronousOutTransferPacket	no	
+USBIsochronousOutTransferPacket.new	constructor	declared		new	USBIsochronousOutTransferPacket	no	
+USBIsochronousOutTransferPacket.status	attribute	declared		status	USBIsochronousOutTransferPacket	no	
+USBIsochronousOutTransferResult.new	constructor	declared		new	USBIsochronousOutTransferResult	no	
+USBIsochronousOutTransferResult.packets	attribute	declared		packets	USBIsochronousOutTransferResult	no	
+USBOutTransferResult.bytesWritten	attribute	declared		bytes_written	USBOutTransferResult	no	
+USBOutTransferResult.new	constructor	declared		new	USBOutTransferResult	no	
+USBOutTransferResult.status	attribute	declared		status	USBOutTransferResult	no	
+USBPermissionResult.devices	attribute	declared		devices	USBPermissionResult	?	
+WorkerNavigator.usb	attribute	declared		usb	WorkerNavigator	no	Web/API/WorkerNavigator/usb

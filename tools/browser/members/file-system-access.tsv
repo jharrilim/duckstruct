@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+DataTransferItem.getAsFileSystemHandle	operation	declared		get_as_file_system_handle	DataTransferItem	no	Web/API/DataTransferItem/getAsFileSystemHandle
+FileSystemHandle.queryPermission	operation	declared		query_permission	FileSystemHandle	no	Web/API/FileSystemHandle/queryPermission
+FileSystemHandle.requestPermission	operation	declared		request_permission	FileSystemHandle	no	Web/API/FileSystemHandle/requestPermission
+Window.showDirectoryPicker	operation	declared		show_directory_picker	Window	no	Web/API/Window/showDirectoryPicker
+Window.showOpenFilePicker	operation	declared		show_open_file_picker	Window	no	Web/API/Window/showOpenFilePicker
+Window.showSaveFilePicker	operation	declared		show_save_file_picker	Window	no	Web/API/Window/showSaveFilePicker

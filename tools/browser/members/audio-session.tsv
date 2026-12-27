@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+AudioSession.onstatechange	attribute	declared		onstatechange	AudioSession	no	Web/API/AudioSession/statechange_event
+AudioSession.state	attribute	declared		state	AudioSession	no	Web/API/AudioSession/state
+AudioSession.type	attribute	declared		type	AudioSession	no	Web/API/AudioSession/type
+Navigator.audioSession	attribute	declared		audio_session	Navigator	no	Web/API/Navigator/audioSession

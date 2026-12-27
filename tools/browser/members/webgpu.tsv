@@ -1,0 +1,191 @@
+member	kind	status	waits for	name	types	mdn	page
+GPU.getPreferredCanvasFormat	operation	declared		get_preferred_canvas_format	GPU	yes	Web/API/GPU/getPreferredCanvasFormat
+GPU.requestAdapter	operation	declared		request_adapter	GPU	yes	Web/API/GPU/requestAdapter
+GPU.wgslLanguageFeatures	attribute	declared		wgsl_language_features	GPU	yes	Web/API/GPU/wgslLanguageFeatures
+GPUAdapter.features	attribute	declared		features	GPUAdapter	yes	Web/API/GPUAdapter/features
+GPUAdapter.info	attribute	declared		info	GPUAdapter	yes	Web/API/GPUAdapter/info
+GPUAdapter.limits	attribute	declared		limits	GPUAdapter	yes	Web/API/GPUAdapter/limits
+GPUAdapter.requestDevice	operation	declared		request_device	GPUAdapter	yes	Web/API/GPUAdapter/requestDevice
+GPUAdapterInfo.architecture	attribute	declared		architecture	GPUAdapterInfo	yes	Web/API/GPUAdapterInfo/architecture
+GPUAdapterInfo.description	attribute	declared		description	GPUAdapterInfo	yes	Web/API/GPUAdapterInfo/description
+GPUAdapterInfo.device	attribute	declared		device	GPUAdapterInfo	yes	Web/API/GPUAdapterInfo/device
+GPUAdapterInfo.isFallbackAdapter	attribute	declared		is_fallback_adapter	GPUAdapterInfo	yes	Web/API/GPUAdapterInfo/isFallbackAdapter
+GPUAdapterInfo.subgroupMaxSize	attribute	declared		subgroup_max_size	GPUAdapterInfo	yes	Web/API/GPUAdapterInfo/subgroupMaxSize
+GPUAdapterInfo.subgroupMinSize	attribute	declared		subgroup_min_size	GPUAdapterInfo	yes	Web/API/GPUAdapterInfo/subgroupMinSize
+GPUAdapterInfo.vendor	attribute	declared		vendor	GPUAdapterInfo	yes	Web/API/GPUAdapterInfo/vendor
+GPUBindingCommandsMixin.setBindGroup	operation	declared		set_bind_group	GPUComputePassEncoder GPURenderBundleEncoder GPURenderPassEncoder	yes	Web/API/GPUComputePassEncoder/setBindGroup Web/API/GPURenderBundleEncoder/setBindGroup Web/API/GPURenderPassEncoder/setBindGroup
+GPUBindingCommandsMixin.setImmediates	operation	declared		set_immediates	GPUComputePassEncoder GPURenderBundleEncoder GPURenderPassEncoder	no	
+GPUBuffer.destroy	operation	declared		destroy	GPUBuffer	yes	Web/API/GPUBuffer/destroy
+GPUBuffer.getMappedRange	operation	declared		get_mapped_range	GPUBuffer	yes	Web/API/GPUBuffer/getMappedRange
+GPUBuffer.mapAsync	operation	declared		map_async	GPUBuffer	yes	Web/API/GPUBuffer/mapAsync
+GPUBuffer.mapState	attribute	declared		map_state	GPUBuffer	yes	Web/API/GPUBuffer/mapState
+GPUBuffer.size	attribute	declared		size	GPUBuffer	yes	Web/API/GPUBuffer/size
+GPUBuffer.unmap	operation	declared		unmap	GPUBuffer	yes	Web/API/GPUBuffer/unmap
+GPUBuffer.usage	attribute	declared		usage	GPUBuffer	yes	Web/API/GPUBuffer/usage
+GPUBufferUsage.COPY_DST	const	declared		COPY_DST	GPUBufferUsage	?	
+GPUBufferUsage.COPY_SRC	const	declared		COPY_SRC	GPUBufferUsage	?	
+GPUBufferUsage.INDEX	const	declared		INDEX	GPUBufferUsage	?	
+GPUBufferUsage.INDIRECT	const	declared		INDIRECT	GPUBufferUsage	?	
+GPUBufferUsage.MAP_READ	const	declared		MAP_READ	GPUBufferUsage	?	
+GPUBufferUsage.MAP_WRITE	const	declared		MAP_WRITE	GPUBufferUsage	?	
+GPUBufferUsage.QUERY_RESOLVE	const	declared		QUERY_RESOLVE	GPUBufferUsage	?	
+GPUBufferUsage.STORAGE	const	declared		STORAGE	GPUBufferUsage	?	
+GPUBufferUsage.UNIFORM	const	declared		UNIFORM	GPUBufferUsage	?	
+GPUBufferUsage.VERTEX	const	declared		VERTEX	GPUBufferUsage	?	
+GPUCanvasContext.canvas	attribute	declared		canvas	GPUCanvasContext	yes	Web/API/GPUCanvasContext/canvas
+GPUCanvasContext.configure	operation	declared		configure	GPUCanvasContext	yes	Web/API/GPUCanvasContext/configure
+GPUCanvasContext.getConfiguration	operation	declared		get_configuration	GPUCanvasContext	yes	Web/API/GPUCanvasContext/getConfiguration
+GPUCanvasContext.getCurrentTexture	operation	declared		get_current_texture	GPUCanvasContext	yes	Web/API/GPUCanvasContext/getCurrentTexture
+GPUCanvasContext.unconfigure	operation	declared		unconfigure	GPUCanvasContext	yes	Web/API/GPUCanvasContext/unconfigure
+GPUColorWrite.ALL	const	declared		ALL	GPUColorWrite	?	
+GPUColorWrite.ALPHA	const	declared		ALPHA	GPUColorWrite	?	
+GPUColorWrite.BLUE	const	declared		BLUE	GPUColorWrite	?	
+GPUColorWrite.GREEN	const	declared		GREEN	GPUColorWrite	?	
+GPUColorWrite.RED	const	declared		RED	GPUColorWrite	?	
+GPUCommandEncoder.beginComputePass	operation	declared		begin_compute_pass	GPUCommandEncoder	yes	Web/API/GPUCommandEncoder/beginComputePass
+GPUCommandEncoder.beginRenderPass	operation	declared		begin_render_pass	GPUCommandEncoder	yes	Web/API/GPUCommandEncoder/beginRenderPass
+GPUCommandEncoder.clearBuffer	operation	declared		clear_buffer	GPUCommandEncoder	yes	Web/API/GPUCommandEncoder/clearBuffer
+GPUCommandEncoder.copyBufferToBuffer	operation	declared		copy_buffer_to_buffer	GPUCommandEncoder	yes	Web/API/GPUCommandEncoder/copyBufferToBuffer
+GPUCommandEncoder.copyBufferToTexture	operation	declared		copy_buffer_to_texture	GPUCommandEncoder	yes	Web/API/GPUCommandEncoder/copyBufferToTexture
+GPUCommandEncoder.copyTextureToBuffer	operation	declared		copy_texture_to_buffer	GPUCommandEncoder	yes	Web/API/GPUCommandEncoder/copyTextureToBuffer
+GPUCommandEncoder.copyTextureToTexture	operation	declared		copy_texture_to_texture	GPUCommandEncoder	yes	Web/API/GPUCommandEncoder/copyTextureToTexture
+GPUCommandEncoder.finish	operation	declared		finish	GPUCommandEncoder	yes	Web/API/GPUCommandEncoder/finish
+GPUCommandEncoder.resolveQuerySet	operation	declared		resolve_query_set	GPUCommandEncoder	yes	Web/API/GPUCommandEncoder/resolveQuerySet
+GPUCompilationInfo.messages	attribute	declared		messages	GPUCompilationInfo	yes	Web/API/GPUCompilationInfo/messages
+GPUCompilationMessage.length	attribute	declared		length	GPUCompilationMessage	yes	Web/API/GPUCompilationMessage/length
+GPUCompilationMessage.lineNum	attribute	declared		line_num	GPUCompilationMessage	yes	Web/API/GPUCompilationMessage/lineNum
+GPUCompilationMessage.linePos	attribute	declared		line_pos	GPUCompilationMessage	yes	Web/API/GPUCompilationMessage/linePos
+GPUCompilationMessage.message	attribute	declared		message	GPUCompilationMessage	yes	Web/API/GPUCompilationMessage/message
+GPUCompilationMessage.offset	attribute	declared		offset	GPUCompilationMessage	yes	Web/API/GPUCompilationMessage/offset
+GPUCompilationMessage.type	attribute	declared		type	GPUCompilationMessage	yes	Web/API/GPUCompilationMessage/type
+GPUComputePassEncoder.dispatchWorkgroups	operation	declared		dispatch_workgroups	GPUComputePassEncoder	yes	Web/API/GPUComputePassEncoder/dispatchWorkgroups
+GPUComputePassEncoder.dispatchWorkgroupsIndirect	operation	declared		dispatch_workgroups_indirect	GPUComputePassEncoder	yes	Web/API/GPUComputePassEncoder/dispatchWorkgroupsIndirect
+GPUComputePassEncoder.end	operation	declared		end	GPUComputePassEncoder	yes	Web/API/GPUComputePassEncoder/end
+GPUComputePassEncoder.setPipeline	operation	declared		set_pipeline	GPUComputePassEncoder	yes	Web/API/GPUComputePassEncoder/setPipeline
+GPUDebugCommandsMixin.insertDebugMarker	operation	declared		insert_debug_marker	GPUCommandEncoder GPUComputePassEncoder GPURenderBundleEncoder GPURenderPassEncoder	yes	Web/API/GPUCommandEncoder/insertDebugMarker Web/API/GPUComputePassEncoder/insertDebugMarker Web/API/GPURenderBundleEncoder/insertDebugMarker Web/API/GPURenderPassEncoder/insertDebugMarker
+GPUDebugCommandsMixin.popDebugGroup	operation	declared		pop_debug_group	GPUCommandEncoder GPUComputePassEncoder GPURenderBundleEncoder GPURenderPassEncoder	yes	Web/API/GPUCommandEncoder/popDebugGroup Web/API/GPUComputePassEncoder/popDebugGroup Web/API/GPURenderBundleEncoder/popDebugGroup Web/API/GPURenderPassEncoder/popDebugGroup
+GPUDebugCommandsMixin.pushDebugGroup	operation	declared		push_debug_group	GPUCommandEncoder GPUComputePassEncoder GPURenderBundleEncoder GPURenderPassEncoder	yes	Web/API/GPUCommandEncoder/pushDebugGroup Web/API/GPUComputePassEncoder/pushDebugGroup Web/API/GPURenderBundleEncoder/pushDebugGroup Web/API/GPURenderPassEncoder/pushDebugGroup
+GPUDevice.adapterInfo	attribute	declared		adapter_info	GPUDevice	yes	Web/API/GPUDevice/adapterInfo
+GPUDevice.createBindGroup	operation	declared		create_bind_group	GPUDevice	yes	Web/API/GPUDevice/createBindGroup
+GPUDevice.createBindGroupLayout	operation	declared		create_bind_group_layout	GPUDevice	yes	Web/API/GPUDevice/createBindGroupLayout
+GPUDevice.createBuffer	operation	declared		create_buffer	GPUDevice	yes	Web/API/GPUDevice/createBuffer
+GPUDevice.createCommandEncoder	operation	declared		create_command_encoder	GPUDevice	yes	Web/API/GPUDevice/createCommandEncoder
+GPUDevice.createComputePipeline	operation	declared		create_compute_pipeline	GPUDevice	yes	Web/API/GPUDevice/createComputePipeline
+GPUDevice.createComputePipelineAsync	operation	declared		create_compute_pipeline_async	GPUDevice	yes	Web/API/GPUDevice/createComputePipelineAsync
+GPUDevice.createPipelineLayout	operation	declared		create_pipeline_layout	GPUDevice	yes	Web/API/GPUDevice/createPipelineLayout
+GPUDevice.createQuerySet	operation	declared		create_query_set	GPUDevice	yes	Web/API/GPUDevice/createQuerySet
+GPUDevice.createRenderBundleEncoder	operation	declared		create_render_bundle_encoder	GPUDevice	yes	Web/API/GPUDevice/createRenderBundleEncoder
+GPUDevice.createRenderPipeline	operation	declared		create_render_pipeline	GPUDevice	yes	Web/API/GPUDevice/createRenderPipeline
+GPUDevice.createRenderPipelineAsync	operation	declared		create_render_pipeline_async	GPUDevice	yes	Web/API/GPUDevice/createRenderPipelineAsync
+GPUDevice.createSampler	operation	declared		create_sampler	GPUDevice	yes	Web/API/GPUDevice/createSampler
+GPUDevice.createShaderModule	operation	declared		create_shader_module	GPUDevice	yes	Web/API/GPUDevice/createShaderModule
+GPUDevice.createTexture	operation	declared		create_texture	GPUDevice	yes	Web/API/GPUDevice/createTexture
+GPUDevice.destroy	operation	declared		destroy	GPUDevice	yes	Web/API/GPUDevice/destroy
+GPUDevice.features	attribute	declared		features	GPUDevice	yes	Web/API/GPUDevice/features
+GPUDevice.importExternalTexture	operation	declared		import_external_texture	GPUDevice	yes	Web/API/GPUDevice/importExternalTexture
+GPUDevice.limits	attribute	declared		limits	GPUDevice	yes	Web/API/GPUDevice/limits
+GPUDevice.lost	attribute	declared		lost	GPUDevice	yes	Web/API/GPUDevice/lost
+GPUDevice.onuncapturederror	attribute	declared		onuncapturederror	GPUDevice	yes	Web/API/GPUDevice/uncapturederror_event
+GPUDevice.popErrorScope	operation	declared		pop_error_scope	GPUDevice	yes	Web/API/GPUDevice/popErrorScope
+GPUDevice.pushErrorScope	operation	declared		push_error_scope	GPUDevice	yes	Web/API/GPUDevice/pushErrorScope
+GPUDevice.queue	attribute	declared		queue	GPUDevice	yes	Web/API/GPUDevice/queue
+GPUDeviceLostInfo.message	attribute	declared		message	GPUDeviceLostInfo	yes	Web/API/GPUDeviceLostInfo/message
+GPUDeviceLostInfo.reason	attribute	declared		reason	GPUDeviceLostInfo	yes	Web/API/GPUDeviceLostInfo/reason
+GPUError.message	attribute	declared		message	GPUError	yes	Web/API/GPUError/message
+GPUInternalError.new	constructor	declared		new	GPUInternalError	yes	Web/API/GPUInternalError/GPUInternalError
+GPUMapMode.READ	const	declared		READ	GPUMapMode	?	
+GPUMapMode.WRITE	const	declared		WRITE	GPUMapMode	?	
+GPUObjectBase.label	attribute	declared		label	GPUBindGroup GPUBindGroupLayout GPUBuffer GPUCommandBuffer GPUCommandEncoder GPUComputePassEncoder GPUComputePipeline GPUDevice GPUExternalTexture GPUPipelineLayout GPUQuerySet GPUQueue GPURenderBundle GPURenderBundleEncoder GPURenderPassEncoder GPURenderPipeline GPUSampler GPUShaderModule GPUTexture GPUTextureView	yes	Web/API/GPUBindGroup/label Web/API/GPUBindGroupLayout/label Web/API/GPUBuffer/label Web/API/GPUCommandBuffer/label Web/API/GPUCommandEncoder/label Web/API/GPUComputePassEncoder/label Web/API/GPUComputePipeline/label Web/API/GPUDevice/label Web/API/GPUExternalTexture/label Web/API/GPUPipelineLayout/label Web/API/GPUQuerySet/label Web/API/GPUQueue/label Web/API/GPURenderBundle/label Web/API/GPURenderBundleEncoder/label Web/API/GPURenderPassEncoder/label Web/API/GPURenderPipeline/label Web/API/GPUSampler/label Web/API/GPUShaderModule/label Web/API/GPUTexture/label Web/API/GPUTextureView/label
+GPUOutOfMemoryError.new	constructor	declared		new	GPUOutOfMemoryError	yes	Web/API/GPUOutOfMemoryError/GPUOutOfMemoryError
+GPUPipelineBase.getBindGroupLayout	operation	declared		get_bind_group_layout	GPUComputePipeline GPURenderPipeline	yes	Web/API/GPUComputePipeline/getBindGroupLayout Web/API/GPURenderPipeline/getBindGroupLayout
+GPUPipelineError.new	constructor	declared		new	GPUPipelineError	yes	Web/API/GPUPipelineError/GPUPipelineError
+GPUPipelineError.reason	attribute	declared		reason	GPUPipelineError	yes	Web/API/GPUPipelineError/reason
+GPUQuerySet.count	attribute	declared		count	GPUQuerySet	yes	Web/API/GPUQuerySet/count
+GPUQuerySet.destroy	operation	declared		destroy	GPUQuerySet	yes	Web/API/GPUQuerySet/destroy
+GPUQuerySet.type	attribute	declared		type	GPUQuerySet	yes	Web/API/GPUQuerySet/type
+GPUQueue.copyExternalImageToTexture	operation	declared		copy_external_image_to_texture	GPUQueue	yes	Web/API/GPUQueue/copyExternalImageToTexture
+GPUQueue.onSubmittedWorkDone	operation	declared		on_submitted_work_done	GPUQueue	yes	Web/API/GPUQueue/onSubmittedWorkDone
+GPUQueue.submit	operation	declared		submit	GPUQueue	yes	Web/API/GPUQueue/submit
+GPUQueue.writeBuffer	operation	declared		write_buffer	GPUQueue	yes	Web/API/GPUQueue/writeBuffer
+GPUQueue.writeTexture	operation	declared		write_texture	GPUQueue	yes	Web/API/GPUQueue/writeTexture
+GPURenderBundleEncoder.finish	operation	declared		finish	GPURenderBundleEncoder	yes	Web/API/GPURenderBundleEncoder/finish
+GPURenderCommandsMixin.draw	operation	declared		draw	GPURenderBundleEncoder GPURenderPassEncoder	yes	Web/API/GPURenderBundleEncoder/draw Web/API/GPURenderPassEncoder/draw
+GPURenderCommandsMixin.drawIndexed	operation	declared		draw_indexed	GPURenderBundleEncoder GPURenderPassEncoder	yes	Web/API/GPURenderBundleEncoder/drawIndexed Web/API/GPURenderPassEncoder/drawIndexed
+GPURenderCommandsMixin.drawIndexedIndirect	operation	declared		draw_indexed_indirect	GPURenderBundleEncoder GPURenderPassEncoder	yes	Web/API/GPURenderBundleEncoder/drawIndexedIndirect Web/API/GPURenderPassEncoder/drawIndexedIndirect
+GPURenderCommandsMixin.drawIndirect	operation	declared		draw_indirect	GPURenderBundleEncoder GPURenderPassEncoder	yes	Web/API/GPURenderBundleEncoder/drawIndirect Web/API/GPURenderPassEncoder/drawIndirect
+GPURenderCommandsMixin.setIndexBuffer	operation	declared		set_index_buffer	GPURenderBundleEncoder GPURenderPassEncoder	yes	Web/API/GPURenderBundleEncoder/setIndexBuffer Web/API/GPURenderPassEncoder/setIndexBuffer
+GPURenderCommandsMixin.setPipeline	operation	declared		set_pipeline	GPURenderBundleEncoder GPURenderPassEncoder	yes	Web/API/GPURenderBundleEncoder/setPipeline Web/API/GPURenderPassEncoder/setPipeline
+GPURenderCommandsMixin.setVertexBuffer	operation	declared		set_vertex_buffer	GPURenderBundleEncoder GPURenderPassEncoder	yes	Web/API/GPURenderBundleEncoder/setVertexBuffer Web/API/GPURenderPassEncoder/setVertexBuffer
+GPURenderPassEncoder.beginOcclusionQuery	operation	declared		begin_occlusion_query	GPURenderPassEncoder	yes	Web/API/GPURenderPassEncoder/beginOcclusionQuery
+GPURenderPassEncoder.end	operation	declared		end	GPURenderPassEncoder	yes	Web/API/GPURenderPassEncoder/end
+GPURenderPassEncoder.endOcclusionQuery	operation	declared		end_occlusion_query	GPURenderPassEncoder	yes	Web/API/GPURenderPassEncoder/endOcclusionQuery
+GPURenderPassEncoder.executeBundles	operation	declared		execute_bundles	GPURenderPassEncoder	yes	Web/API/GPURenderPassEncoder/executeBundles
+GPURenderPassEncoder.setBlendConstant	operation	declared		set_blend_constant	GPURenderPassEncoder	yes	Web/API/GPURenderPassEncoder/setBlendConstant
+GPURenderPassEncoder.setScissorRect	operation	declared		set_scissor_rect	GPURenderPassEncoder	yes	Web/API/GPURenderPassEncoder/setScissorRect
+GPURenderPassEncoder.setStencilReference	operation	declared		set_stencil_reference	GPURenderPassEncoder	yes	Web/API/GPURenderPassEncoder/setStencilReference
+GPURenderPassEncoder.setViewport	operation	declared		set_viewport	GPURenderPassEncoder	yes	Web/API/GPURenderPassEncoder/setViewport
+GPUShaderModule.getCompilationInfo	operation	declared		get_compilation_info	GPUShaderModule	yes	Web/API/GPUShaderModule/getCompilationInfo
+GPUShaderStage.COMPUTE	const	declared		COMPUTE	GPUShaderStage	?	
+GPUShaderStage.FRAGMENT	const	declared		FRAGMENT	GPUShaderStage	?	
+GPUShaderStage.VERTEX	const	declared		VERTEX	GPUShaderStage	?	
+GPUSupportedFeatures.has	operation	declared		has	GPUSupportedFeatures	yes	
+GPUSupportedFeatures.size	attribute	declared		size	GPUSupportedFeatures	yes	
+GPUSupportedLimits.maxBindGroups	attribute	declared		max_bind_groups	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxBindGroupsPlusVertexBuffers	attribute	declared		max_bind_groups_plus_vertex_buffers	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxBindingsPerBindGroup	attribute	declared		max_bindings_per_bind_group	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxBufferSize	attribute	declared		max_buffer_size	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxColorAttachmentBytesPerSample	attribute	declared		max_color_attachment_bytes_per_sample	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxColorAttachments	attribute	declared		max_color_attachments	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxComputeInvocationsPerWorkgroup	attribute	declared		max_compute_invocations_per_workgroup	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxComputeWorkgroupSizeX	attribute	declared		max_compute_workgroup_size_x	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxComputeWorkgroupSizeY	attribute	declared		max_compute_workgroup_size_y	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxComputeWorkgroupSizeZ	attribute	declared		max_compute_workgroup_size_z	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxComputeWorkgroupStorageSize	attribute	declared		max_compute_workgroup_storage_size	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxComputeWorkgroupsPerDimension	attribute	declared		max_compute_workgroups_per_dimension	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxDynamicStorageBuffersPerPipelineLayout	attribute	declared		max_dynamic_storage_buffers_per_pipeline_layout	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxDynamicUniformBuffersPerPipelineLayout	attribute	declared		max_dynamic_uniform_buffers_per_pipeline_layout	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxImmediateSize	attribute	declared		max_immediate_size	GPUSupportedLimits	no	
+GPUSupportedLimits.maxInterStageShaderVariables	attribute	declared		max_inter_stage_shader_variables	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxSampledTexturesPerShaderStage	attribute	declared		max_sampled_textures_per_shader_stage	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxSamplersPerShaderStage	attribute	declared		max_samplers_per_shader_stage	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxStorageBufferBindingSize	attribute	declared		max_storage_buffer_binding_size	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxStorageBuffersInFragmentStage	attribute	declared		max_storage_buffers_in_fragment_stage	GPUSupportedLimits	yes	
+GPUSupportedLimits.maxStorageBuffersInVertexStage	attribute	declared		max_storage_buffers_in_vertex_stage	GPUSupportedLimits	yes	
+GPUSupportedLimits.maxStorageBuffersPerShaderStage	attribute	declared		max_storage_buffers_per_shader_stage	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxStorageTexturesInFragmentStage	attribute	declared		max_storage_textures_in_fragment_stage	GPUSupportedLimits	yes	
+GPUSupportedLimits.maxStorageTexturesInVertexStage	attribute	declared		max_storage_textures_in_vertex_stage	GPUSupportedLimits	yes	
+GPUSupportedLimits.maxStorageTexturesPerShaderStage	attribute	declared		max_storage_textures_per_shader_stage	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxTextureArrayLayers	attribute	declared		max_texture_array_layers	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxTextureDimension1D	attribute	declared		max_texture_dimension_1d	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxTextureDimension2D	attribute	declared		max_texture_dimension_2d	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxTextureDimension3D	attribute	declared		max_texture_dimension_3d	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxUniformBufferBindingSize	attribute	declared		max_uniform_buffer_binding_size	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxUniformBuffersPerShaderStage	attribute	declared		max_uniform_buffers_per_shader_stage	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxVertexAttributes	attribute	declared		max_vertex_attributes	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxVertexBufferArrayStride	attribute	declared		max_vertex_buffer_array_stride	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.maxVertexBuffers	attribute	declared		max_vertex_buffers	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.minStorageBufferOffsetAlignment	attribute	declared		min_storage_buffer_offset_alignment	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUSupportedLimits.minUniformBufferOffsetAlignment	attribute	declared		min_uniform_buffer_offset_alignment	GPUSupportedLimits	yes	Web/API/GPUSupportedLimits#instance_properties
+GPUTexture.createView	operation	declared		create_view	GPUTexture	yes	Web/API/GPUTexture/createView
+GPUTexture.depthOrArrayLayers	attribute	declared		depth_or_array_layers	GPUTexture	yes	Web/API/GPUTexture/depthOrArrayLayers
+GPUTexture.destroy	operation	declared		destroy	GPUTexture	yes	Web/API/GPUTexture/destroy
+GPUTexture.dimension	attribute	declared		dimension	GPUTexture	yes	Web/API/GPUTexture/dimension
+GPUTexture.format	attribute	declared		format	GPUTexture	yes	Web/API/GPUTexture/format
+GPUTexture.height	attribute	declared		height	GPUTexture	yes	Web/API/GPUTexture/height
+GPUTexture.mipLevelCount	attribute	declared		mip_level_count	GPUTexture	yes	Web/API/GPUTexture/mipLevelCount
+GPUTexture.sampleCount	attribute	declared		sample_count	GPUTexture	yes	Web/API/GPUTexture/sampleCount
+GPUTexture.textureBindingViewDimension	attribute	declared		texture_binding_view_dimension	GPUTexture	no	
+GPUTexture.usage	attribute	declared		usage	GPUTexture	yes	Web/API/GPUTexture/usage
+GPUTexture.width	attribute	declared		width	GPUTexture	yes	Web/API/GPUTexture/width
+GPUTextureUsage.COPY_DST	const	declared		COPY_DST	GPUTextureUsage	?	
+GPUTextureUsage.COPY_SRC	const	declared		COPY_SRC	GPUTextureUsage	?	
+GPUTextureUsage.RENDER_ATTACHMENT	const	declared		RENDER_ATTACHMENT	GPUTextureUsage	?	
+GPUTextureUsage.STORAGE_BINDING	const	declared		STORAGE_BINDING	GPUTextureUsage	?	
+GPUTextureUsage.TEXTURE_BINDING	const	declared		TEXTURE_BINDING	GPUTextureUsage	?	
+GPUTextureUsage.TRANSIENT_ATTACHMENT	const	declared		TRANSIENT_ATTACHMENT	GPUTextureUsage	?	
+GPUUncapturedErrorEvent.error	attribute	declared		error	GPUUncapturedErrorEvent	yes	Web/API/GPUUncapturedErrorEvent/error
+GPUUncapturedErrorEvent.new	constructor	declared		new	GPUUncapturedErrorEvent	yes	Web/API/GPUUncapturedErrorEvent/GPUUncapturedErrorEvent
+GPUValidationError.new	constructor	declared		new	GPUValidationError	yes	Web/API/GPUValidationError/GPUValidationError
+NavigatorGPU.gpu	attribute	declared		gpu	Navigator WorkerNavigator	yes	Web/API/Navigator/gpu Web/API/WorkerNavigator/gpu
+WGSLLanguageFeatures.has	operation	declared		has	WGSLLanguageFeatures	yes	
+WGSLLanguageFeatures.size	attribute	declared		size	WGSLLanguageFeatures	yes	

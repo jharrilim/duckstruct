@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+CrossOriginStorageManager.getFileHandle	operation	declared		get_file_handle	CrossOriginStorageManager	?	
+NavigatorCrossOriginStorage.crossOriginStorage	attribute	declared		cross_origin_storage	Navigator WorkerNavigator	?	

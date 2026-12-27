@@ -1,0 +1,16 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_blend_equation_advanced_coherent.COLORBURN	const	declared		COLORBURN	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.COLORDODGE	const	declared		COLORDODGE	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.DARKEN	const	declared		DARKEN	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.DIFFERENCE	const	declared		DIFFERENCE	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.EXCLUSION	const	declared		EXCLUSION	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.HARDLIGHT	const	declared		HARDLIGHT	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.HSL_COLOR	const	declared		HSL_COLOR	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.HSL_HUE	const	declared		HSL_HUE	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.HSL_LUMINOSITY	const	declared		HSL_LUMINOSITY	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.HSL_SATURATION	const	declared		HSL_SATURATION	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.LIGHTEN	const	declared		LIGHTEN	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.MULTIPLY	const	declared		MULTIPLY	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.OVERLAY	const	declared		OVERLAY	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.SCREEN	const	declared		SCREEN	WEBGL_blend_equation_advanced_coherent	?	
+WEBGL_blend_equation_advanced_coherent.SOFTLIGHT	const	declared		SOFTLIGHT	WEBGL_blend_equation_advanced_coherent	?	

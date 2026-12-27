@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+CSSScopeRule.end	attribute	declared		end	CSSScopeRule	yes	Web/API/CSSScopeRule/end
+CSSScopeRule.start	attribute	declared		start	CSSScopeRule	yes	Web/API/CSSScopeRule/start
