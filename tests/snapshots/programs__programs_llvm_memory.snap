@@ -111,7 +111,7 @@ function_values_from_expressions: live=0 allocations=6 bytes=187
 generic_enum_arguments: live=0 allocations=50 bytes=1839
 generic_functions: live=0 allocations=1 bytes=27
 generics: live=0 allocations=6 bytes=169
-gfx: live=0 allocations=10349 bytes=1193113
+gfx: live=0 allocations=4511 bytes=606666
 grouping_in_expressions: live=0 allocations=61 bytes=2743
 guards: live=0 allocations=59 bytes=2896
 half_floats: live=0 allocations=63 bytes=3034
