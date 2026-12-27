@@ -185,7 +185,8 @@ Returns the products of each four numbers with the four in their place in `other
 Only vectors of `u8`s have it. `O` is a vector of as many `i8`s, and `S` one of `i32`s, a quarter as many: `u8x64` takes an `i8x64` and
 gives an `i32x16`. The sums are exact, and always fit.
 
-Dot products of bytes are what most of a language model's work is, once its weights are made small. Processors with AVX-512 do 64 products at once, with one instruction.
+Dot products of bytes are what most of a language model's work is, once its weights are made small. Processors with AVX-512 do 64 products at once, with one
+instruction, and those with AVX-VNNI 32.
 
 ```duckstruct
 use simd::{ i32x16, i8x64, u8x64 }
@@ -1041,13 +1042,13 @@ A program with any of these types runs on every processor of its kind, old ones 
 eights or four fours. So choose the longest that suits the loop, and not one for each processor.
 
 On x86-64, a function with a vector in a loop is made three times: for any processor, for those with AVX2, which work with 8 `f32`s or 4
-`f64`s at once, and for those with AVX-512, with twice as many. Calling it goes to the one for the processor that the program is on. There's
-nothing to write for that, but where the loop is matters:
+`f64`s at once, and for those with AVX-512, with twice as many. One with a [`dot4`](#dot4) is made a fourth time, for those with AVX-VNNI but not
+AVX-512. Calling it goes to the one for the processor that the program is on. There's nothing to write for that, but where the loop is matters:
 
 - **A function that's given or gives a vector, or that has none in a loop, doesn't choose by itself.** Called by one that has chosen, it's of
   the same kind. Called from elsewhere, it's the one for any processor. So have the whole loop in a function that's given arrays and gives a number
   or an array, as `distance` does.
-- **At the top level,** everything is made three times if there's a loop with vectors in it.
+- **At the top level,** everything is made as many times if there's a loop with vectors in it.
 - **An `async` function,** or a top level that awaits, is only made for any processor. Have it call a function that has the loop.
 - **A [dev build](../../cli/#profiles),** as `ds run` makes, is only for any processor, so `mul_add` rounds twice there.
 

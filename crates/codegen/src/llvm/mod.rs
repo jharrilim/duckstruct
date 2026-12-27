@@ -214,6 +214,8 @@ pub struct LlvmGenerator<'tycheck> {
   opt_level: crate::OptLevel,
   /// Which loops are made for wider processors too (see `with_wide_loops`).
   wide_loops: WideLoops,
+  /// Which processor the program takes it that it's on (see `with_processor`).
+  processor: Option<u32>,
   /// Whether, and where, to make the program in units (see `with_units`).
   units: Option<Units>,
   /// Whether the object file can be made in parts, and about how many instructions are in each
@@ -274,6 +276,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       kept_memory: runtime::KEEPS_MEMORY,
       opt_level: crate::OptLevel::Full,
       wide_loops: WideLoops::default(),
+      processor: None,
       units: None,
       parts: None,
       debug_info: None,
@@ -358,6 +361,13 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// same. For tests: by default it's those that gain from it.
   pub fn with_wide_loops(mut self, wide_loops: WideLoops) -> Self {
     self.wide_loops = wide_loops;
+    self
+  }
+
+  /// Has the program take it that it's on a processor of a kind, by its number in `cpu.c`, in place of asking. For
+  /// tests: it does the same on any that has what those of that kind do.
+  pub fn with_processor(mut self, processor: Option<u32>) -> Self {
+    self.processor = processor;
     self
   }
 
@@ -532,6 +542,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     }
     mir::verify_program(&program, self)?;
     let module = mir::build_module(self, context, &program)?;
+    if let Some(processor) = self.processor {
+      cpu::take_as(context, &module, processor);
+    }
     if let Some(call) = vectors::mixes_kinds(&module) {
       // (Better one that's slower than one that's wrong.)
       debug_assert!(false, "{call}");

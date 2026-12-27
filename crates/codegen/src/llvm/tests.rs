@@ -1653,10 +1653,12 @@ show(700, 300)
   let has = [
     true,
     is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"),
+    // (AVX-VNNI is nothing to these.)
+    false,
     is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512vl"),
   ];
   let mut sums = vec![];
-  for processor in (1..=3).filter(|p| has[p - 1]) {
+  for processor in (1..=4).filter(|p| has[p - 1]) {
     let cpu = format!("int ds_ask_wide(void) {{ return {processor}; }}");
     let (out, _) = run_program_reporting(source, false, &cpu);
     let (wrong, sevenths) = out.trim_end().split_once('\n').expect("two lines");
@@ -1672,6 +1674,41 @@ show(700, 300)
   // They do go different ways: each rounds in its own.
   if sums.len() > 1 {
     assert_ne!(sums[0], sums[1]);
+  }
+}
+
+/// What `cpu.c` says of this processor is what Rust's library does.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn llvm_programs_know_their_processor() {
+  let avx2 = is_x86_feature_detected!("avx2")
+    && is_x86_feature_detected!("fma")
+    && is_x86_feature_detected!("popcnt");
+  let avx512 = is_x86_feature_detected!("avx512f")
+    && is_x86_feature_detected!("avx512dq")
+    && is_x86_feature_detected!("avx512bw")
+    && is_x86_feature_detected!("avx512vl")
+    && is_x86_feature_detected!("avx512vbmi")
+    && is_x86_feature_detected!("avx512vbmi2")
+    && is_x86_feature_detected!("avx512vnni");
+  let kind = |avx512: bool| match (avx2, avx512, is_x86_feature_detected!("avxvnni")) {
+    (false, ..) => 1,
+    (_, true, _) => 4,
+    (.., true) => 3,
+    _ => 2,
+  };
+  let main =
+    "#include <assert.h>\n#include \"cpu.c\"\nint main(void) { assert(ds_ask_wide() == KIND); }";
+  // And what it'd say with no AVX-512.
+  let without = super::cpu::RUNTIME_C.replace("return 4;", ";");
+  assert_ne!(without, super::cpu::RUNTIME_C);
+  for (source, avx512) in [(super::cpu::RUNTIME_C, avx512), (without.as_str(), false)] {
+    let main = main.replace("KIND", &kind(avx512).to_string());
+    run_c_test(
+      &[("cpu.c", source), ("main.c", &main)],
+      "undefined",
+      &[&["-O2"]],
+    );
   }
 }
 

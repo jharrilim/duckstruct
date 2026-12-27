@@ -77,7 +77,9 @@ static int laid(int size) {
 }
 
 int main(void) {
+  // (AVX-VNNI is nothing to these.)
   int wrong = 0, kinds = ds_ask_wide();
+  kinds -= kinds > 2;
   for (int wide = 0; wide < kinds; wide++) {
     for (int n = 0; n <= 70; n++) {
       wrong += singles(wide, 1, n, n, n, 1) + doubles(wide, 1, n, n, n, 1);
