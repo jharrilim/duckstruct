@@ -76,9 +76,21 @@ impl TyCheck {
     // What a loop's body gives says what its state is, whether or not that's a mistake: a literal it
     // starts from can still be another type (`|[0]| |all| all + ys`).
     match self.learning_loops {
-      0 => self.ty_db.alloc(TypedExpr::Error),
+      0 => {
+        let error = self.ty_db.alloc(TypedExpr::Error);
+        self.reported_mixes.insert(error);
+        error
+      }
       _ => typed,
     }
+  }
+
+  /// Whether one of the things that `arm`, a branch, may give has been reported by `check_mix`: then
+  /// what's put together with it isn't another mistake.
+  pub(super) fn is_reported_mix(&self, arm: &TypedDatabaseIdx) -> bool {
+    let mut leaves = Vec::new();
+    self.leaves_of(arm, &mut leaves);
+    leaves.iter().any(|leaf| self.reported_mixes.contains(leaf))
   }
 
   /// Whether which branch of `node` runs goes by the type of a value that isn't known here (`if x is

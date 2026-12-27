@@ -1,22 +1,28 @@
-"""Makes the fonts in tests/programs/font.ds, as hex. They're drawn here, for the test only.
+"""Makes the fonts in tests/programs/font.ds, font_scripts.ds and web_fonts.ds, as hex. They're drawn
+here, for the tests only.
 
-Needs fontTools: `pip install fonttools`, then `python3 tests/fonts/tiny.py`.
+Needs fontTools: `pip install fonttools brotli`, then `python3 tests/fonts/tiny.py`.
 
 - `tiny` has kerning in `GPOS`, and a character past U+FFFF.
 - `old` has kerning in a `kern` table, and offsets to its glyphs in 4 bytes, not 2.
 - `joined` has letters that change by what's beside them, and marks that go on them.
 - `post` has PostScript outlines.
+- `signs` has letters of scripts that are reordered.
+- `woff`, `woff2`, `plain2`, `boxes2` and `collection2` are some of those, and some more, packed for the web.
 """
 
 import io
+import struct
 
+import brotli
 from fontTools.cffLib import SubrsIndex
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.fontBuilder import FontBuilder
 from fontTools.misc.psCharStrings import T2CharString
 from fontTools.pens.ttGlyphPen import TTGlyphPen
-from fontTools.ttLib import newTable
+from fontTools.ttLib import TTFont, newTable, woff2
 from fontTools.ttLib.tables._k_e_r_n import KernTable_format_0
+from fontTools.ttLib.tables.ttProgram import Program
 
 
 def drawn(glyphs, *contours):
@@ -202,5 +208,153 @@ def post():
     return saved(font)
 
 
-for name, data in (("tiny", made(False)), ("old", made(True)), ("joined", joined()), ("post", post())):
-    print(f'let {name} = "{data.hex()}"')
+def signs():
+    # The letters are named by their codes, and each is as wide as no other.
+    codes = [0x20, 0x25CC, 0x915, 0x930, 0x937, 0x93C, 0x93E, 0x93F, 0x94D, 0x902,  # Devanagari
+             0x995, 0x9B0, 0x9C7, 0x9BE, 0x9CD,  # Bengali, by the older rules
+             0x1780, 0x179A, 0x17B6, 0x17C1, 0x17BE, 0x17C6, 0x17D2,  # Khmer
+             0x1000, 0x1004, 0x101B, 0x1031, 0x102D, 0x1039, 0x103A, 0x103C,  # Burmese
+             0xA98F, 0xA9A0, 0xA9BA, 0xA9B6, 0xA9BF, 0xA9C0]  # Javanese
+    more = ["ka.half", "ssa.half", "reph", "kssa", "kra", "i.long", "ka.reph", "bra.reph", "ka.beng.half",
+            "ro.under", "ka.under", "kinzi", "ka.stacked", "ta.under"]
+    marks = {"u093C", "u094D", "u0902", "u09CD", "u17C6", "u17D2", "u102D", "u1039", "u103A", "uA9B6", "uA9C0",
+             "reph", "bra.reph", "ka.under", "kinzi", "ka.stacked", "ta.under"}
+    names = [".notdef"] + [f"u{c:04X}" for c in codes] + more
+    widths = {n: 0 if n in marks else 300 + 10 * k for k, n in enumerate(names)}
+    glyphs = {n: drawn(None, [(0, 0), (0, 100 + k), (max(w, 50), 100 + k), (max(w, 50), 0)]) if n != "u0020" else drawn(None)
+              for k, (n, w) in enumerate(widths.items())}
+    font = FontBuilder(1000, isTTF=True)
+    font.setupGlyphOrder(names)
+    font.setupHead(unitsPerEm=1000, created=3000000000, modified=3000000000)
+    font.font.recalcTimestamp = False
+    font.setupCharacterMap({c: f"u{c:04X}" for c in codes})
+    font.setupGlyf(glyphs)
+    font.setupHorizontalMetrics({n: (w, 0) for n, w in widths.items()})
+    font.setupHorizontalHeader(ascent=800, descent=-200)
+    font.setupOS2(sTypoAscender=800, sTypoDescender=-200, version=4)
+    letters = " ".join(n for n in names if n not in marks)
+    addOpenTypeFeaturesFromString(font.font, f"""
+        languagesystem DFLT dflt;
+        table GDEF {{ GlyphClassDef [{letters}], , [{" ".join(sorted(marks))}], ; }} GDEF;
+        markClass [reph u0902 bra.reph u17C6 kinzi u102D u103A uA9B6] <anchor 0 500> @ABOVE;
+        markClass [u094D u09CD u17D2 ka.under ka.stacked ta.under uA9C0] <anchor 0 0> @BELOW;
+        feature akhn {{ script dev2; sub u0915 u094D u0937 by kssa; }} akhn;
+        feature rphf {{
+            script dev2; sub u0930 u094D by reph;
+            script beng; sub u09B0 u09CD by bra.reph;
+            script mym2; sub u1004 u103A u1039 by kinzi;
+        }} rphf;
+        feature rkrf {{ script dev2; sub u0915 u094D u0930 by kra; }} rkrf;
+        feature half {{
+            script dev2; sub u0915 u094D by ka.half; sub u0937 u094D by ssa.half;
+            script beng; sub u0995 u09CD by ka.beng.half;
+        }} half;
+        feature pref {{ script khmr; sub u17D2 u179A by ro.under; }} pref;
+        feature blwf {{
+            script khmr; sub u17D2 u1780 by ka.under;
+            script mym2; sub u1039 u1000 by ka.stacked;
+            script java; sub uA9C0 uA9A0 by ta.under;
+        }} blwf;
+        feature pres {{ script dev2; sub u093F' [kssa ka.half] by i.long; }} pres;
+        feature abvs {{ script dev2; sub [u0915 u0937] reph by ka.reph; }} abvs;
+        feature abvm {{
+            pos base [{letters}] <anchor 150 700> mark @ABOVE;
+        }} abvm;
+        feature blwm {{
+            pos base [{letters}] <anchor 140 -50> mark @BELOW;
+        }} blwm;
+    """)
+    return saved(font)
+
+
+def web(data, flavor, changed=("glyf", "loca"), quality=11):
+    """`data` packed for the web, with the tables in `changed` in WOFF2's own form."""
+    font = TTFont(io.BytesIO(data), recalcBBoxes=False, recalcTimestamp=False)
+    font.flavor = flavor
+    if flavor == "woff2":
+        font.flavorData = woff2.WOFF2FlavorData(transformedTables=changed)
+    return saved(font)
+
+
+def boxes():
+    """A font whose glyphs have what the others don't: long moves, points off the grid of bytes, a program, parts that
+    overlap, and more points in a ring than one byte says."""
+    far = drawn(None, [(-3000, -2500), (-3000, 9000), (12000, 9000), (12000, -2500)], [(0, 0), (300, 1), (301, 300), (1, 299)])
+    far.program.fromBytecode(bytes([0xB0, 1, 0x2D]))
+    ring = drawn(None, [(k * 3, (k * k) % 700) for k in range(300)])
+    lapped = drawn(None, [(0, 0), (0, 500), (500, 500), (500, 0)], [(100, 100), (100, 900), (400, 900), (400, 100)])
+    lapped.flags[0] |= 0x40
+    pen = TTGlyphPen({"a": far, "b": ring})
+    pen.addComponent("a", (0.5, 0.25, -0.25, 0.5, 700, -400))
+    pen.addComponent("b", (1, 0, 0, 1, 5, 6))
+    both = pen.glyph()
+    both.program = Program()
+    both.program.fromBytecode(bytes([0xB0, 2, 0x2D]))
+    glyphs = {".notdef": drawn(None), "a": far, "b": ring, "c": lapped, "d": both}
+    font = FontBuilder(1000, isTTF=True)
+    font.setupGlyphOrder(list(glyphs))
+    font.setupHead(unitsPerEm=1000, created=3000000000, modified=3000000000)
+    font.font.recalcTimestamp = False
+    font.setupCharacterMap({ord(n): n for n in "abcd"})
+    font.setupGlyf(glyphs)
+    font.setupHorizontalMetrics({n: (600, getattr(g, "xMin", 0) if n != "c" else 7) for n, g in glyphs.items()})
+    font.setupHorizontalHeader(ascent=800, descent=-200)
+    font.setupOS2(sTypoAscender=800, sTypoDescender=-200, version=4)
+    return saved(font)
+
+
+def collection(*fonts):
+    """Fonts in one WOFF2 file, which fontTools doesn't write. What's the same in several is in it once."""
+    tables, indexes = [], []
+
+    def short(n):
+        return bytes([n]) if n < 253 else bytes([253]) + struct.pack(">H", n)
+
+    def long(n):
+        out = [n & 127]
+        while n := n >> 7:
+            out.insert(0, n & 127 | 128)
+        return bytes(out)
+
+    def add(entry):
+        # (The table of where glyphs are goes with the one of the glyphs just before it.)
+        if entry in tables and entry[0] not in (b"glyf", b"loca"):
+            return tables.index(entry)
+        tables.append(entry)
+        return len(tables) - 1
+
+    for data in fonts:
+        font = TTFont(io.BytesIO(data))
+        index = []
+        for tag in sorted(font.reader.keys()):
+            raw = font.reader[tag]
+            if tag == "glyf":
+                table = woff2.WOFF2GlyfTable("glyf")
+                table.__dict__.update(font["glyf"].__dict__)
+                index.append(add((b"glyf", table.transform(font), len(raw))))
+                index.append(add((b"loca", b"", len(font.reader["loca"]))))
+            elif tag != "loca":
+                index.append(add((tag.encode(), raw, len(raw))))
+        indexes.append(index)
+    out = b""
+    for tag, data, length in tables:
+        out += b"\x3f" + tag + long(length) + (long(len(data)) if tag in (b"glyf", b"loca") else b"")
+    out += struct.pack(">I", 0x00010000) + short(len(fonts))
+    for index in indexes:
+        out += short(len(index)) + b"\0\1\0\0" + b"".join(short(i) for i in index)
+    packed = brotli.compress(b"".join(t[1] for t in tables))
+    size = 48 + len(out) + len(packed)
+    return b"wOF2ttcf" + struct.pack(">IHHIIHH", size, len(tables), 0, 0, len(packed), 1, 0) + bytes(20) + out + packed
+
+
+def show(program, **fonts):
+    print(f"// ---- {program}")
+    for name, data in fonts.items():
+        print(f'let {name} = "{data.hex()}"')
+
+
+tiny = made(False)
+show("font.ds", tiny=tiny, old=made(True), joined=joined(), post=post())
+show("font_scripts.ds", signs=signs())
+show("web_fonts.ds", tiny=tiny, woff=web(tiny, "woff"), woff2=web(tiny, "woff2", ("glyf", "loca", "hmtx")),
+     plain2=web(tiny, "woff2", ()), boxes=boxes(), boxes2=web(boxes(), "woff2"), collection2=collection(tiny, made(True)))

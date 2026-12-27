@@ -184,3 +184,28 @@ f in_branches(xs: [i32], first: [i32]) = {
   print(first)
 }
 in_branches([1, 2, 3, 4, 5], [9])
+
+// A push of what's in the array already, which copied it each time.
+f again(first: [i32], n: i32) = {
+  let a = for i in 0..n |first| |out| out.push(out[i])
+  let b = for i in 0..n |Branching { n: 0, all: first, old: [] }| |s| Branching { n: s.n + 1, all: s.all.push(s.all[i] + s.all[s.all.length() - 1]), old: s.old }
+  // These keep the array as it was: they must copy.
+  let c = for i in 0..n |([], first)| |(kept, out)| (kept.push(f(): i32 = out[out.length() - 1]), out.push(out[i] + 1))
+  let d = for i in 0..n |[[1]]| |out| out.push(out[i].push(i))
+  print(a)
+  print(b)
+  print((for g in c.0 { g() }) + c.1)
+  print(d)
+  print(first)
+}
+again([7, 8, 9], 5)
+let long = for i in 0..400000 |[1, 2, 3]| |out| out.push(out[i])
+print("${long.length()} ${long[400002]}")
+// So did one in a `while` whose state is several things, natively: its elements weren't known to be of a type.
+let (steps, _) = while p < 200000 |([], 0)| |(out, p)| {
+  if p % 5 < 4 { (out.push(p as u8), p + 1) } else {
+    let back = out[out.length() - 2]
+    (out.push(back), p + 1)
+  }
+}
+print("${steps.length()} ${steps[4]} ${steps[199999]}")

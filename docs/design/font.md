@@ -1,6 +1,7 @@
 # The `font` and `unicode` modules
 
-Status: built, for [#41](https://github.com/jharrilim/duckstruct/issues/41): TrueType and PostScript outlines, shaping,
+Status: built, for [#41](https://github.com/jharrilim/duckstruct/issues/41) and
+[#277](https://github.com/jharrilim/duckstruct/issues/277): TrueType and PostScript outlines, shaping,
 text in both directions, and breaking lines. The user docs are `site/src/content/docs/docs/reference/font.md` and
 `unicode.md` beside it.
 
@@ -41,6 +42,13 @@ text in both directions, and breaking lines. The user docs are `site/src/content
 12. **Damage can't cost more than some.** A list in a font can say that it has 65,535 parts, each such a list. So reading the
     lookups, the lookups that name others, glyphs made of glyphs, the commands of an outline and how much one glyph can become
     are each counted, with room for far more than any real font has.
+13. **Scripts whose letters are reordered are divided into syllables by a table,** not by code for each. HarfBuzz describes a syllable of each kind
+    of script by a pattern of its letters' kinds. `font_tables.py` makes each pattern a small machine of states, and the kind of every letter a table, from Unicode's data
+    and Microsoft's notes on the Universal Shaping Engine. There are four ways then to put a syllable in order (`__first_order`, `__khmer_order`,
+    `__burmese_order` and `__other_order`), and which lookups of the font are for which letters is data (`__INDIAN_SUBS` and the rest). The tables are 71 KB.
+14. **Web fonts are a module apart, `woff`,** over `brotli`. WOFF2 is compressed with Brotli, whose dictionary is 120 KB (200 KB as written in the source), and
+    programs with a `.ttf` file shouldn't have that in them. So `font::parse` doesn't unpack them, but says what does. `compress` is
+    native only, over zlib, so `woff` has its own DEFLATE: 80 lines, over `brotli`'s codes.
 
 ## Checked
 
@@ -67,6 +75,15 @@ old texts have, in a font without it. The one font is IPA Gothic, which has no `
 The PostScript outlines of all 7,300 glyphs of two weights of Inter, and four of Loma, are those that fontTools draws. The TrueType ones were compared
 with HarfBuzz's: about 1,000 characters in 61 fonts are the same in 59, and in two one letter (`ΐ`) is 1/1000 of the size to the side.
 
+The scripts whose letters are reordered were compared so too, in about 290 fonts (Noto's and SIL's among them): 605,339 strings of random letters and signs, and
+187,989 words and names from Unicode's language data. No word is different. Of the random strings 81 are, 66 of them in Tibetan:
+
+- In 80 a mark is a little higher or lower. Where a later rule moves a mark, HarfBuzz leaves a second mark on it where it was, and here it goes along.
+- One is in Syriac, with a sign whose line is stretched over a word (`stch`), which isn't done here.
+
+`woff` unpacks 495 fonts that fontTools packed, or that came packed, into the same tables and glyphs, and `brotli` 338 streams of every quality and window. 6,000 damaged
+web fonts, half of them damaged under the compression, were each refused or unpacked, none in more than 0.4 seconds.
+
 1,000 copies of seven fonts with bytes changed at random, mostly in the tables for shaping, or cut short, were each refused or drawn, none in more than a second.
 `tests/programs/font` does this in little, with fonts that `tests/fonts/tiny.py` makes.
 
@@ -86,15 +103,15 @@ Milliseconds at size 16 with DejaVu Sans, best of 8 (December 2026):
 With kerning alone the width took 0.08 ms. A font with more rules takes longer: 1,000 characters in Inter 2 to 3 ms, in Noto's
 Naskh 2 to 4, and in its Nastaliq, which moves every letter by those after it, 18.
 
+1,000 characters in Devanagari take 5 ms, in Khmer 5 and in Tibetan 13. A web font of 500 KB takes about 30 ms to unpack, and on JavaScript 3 seconds from WOFF2 and 1.4 from WOFF.
+
 Most of the time goes to filling. That was 3 seconds on JavaScript, until a push in a branch of an
 `if` that gives a field could be done in place (`crates/codegen/src/js/owned.rs`).
 
 ## Later
 
-- The scripts whose letters are put in another order than they're written: Devanagari and the others of India, Khmer, Burmese,
-  Tibetan and the like. HarfBuzz has a shaper for each kind. What `font` does now is right for them only where nothing moves.
+- Syriac's sign over a word that's shortened (U+070F), which is stretched to go over all of it (`stch`).
 - Forms for one language (`locl`), and features asked for by name.
-- WOFF2, for which there's no Brotli yet.
 - Variable fonts' axes (`fvar`, `gvar`, CFF2), and Apple's own version of the `kern` table.
 - Another font for what one doesn't have.
 - Keeping the shapes of words: each call shapes its text again.

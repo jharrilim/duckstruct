@@ -76,7 +76,7 @@ impl TyCheck {
   }
 
   /// What `arm` may give, of the branches in it.
-  fn leaves_of(&self, arm: &TypedDatabaseIdx, into: &mut Vec<TypedDatabaseIdx>) {
+  pub(super) fn leaves_of(&self, arm: &TypedDatabaseIdx, into: &mut Vec<TypedDatabaseIdx>) {
     match self.ty_db.expr(arm) {
       TypedExpr::Block { stmts, .. } => match stmts.last() {
         Some(TypedStmt::Expr(last)) => self.leaves_of(last, into),

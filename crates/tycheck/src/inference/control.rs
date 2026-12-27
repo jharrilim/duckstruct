@@ -179,8 +179,7 @@ impl TyCheck {
         } else if left_out(&else_ty, else_calls > then_calls, &then_ty) {
           self.left_out_branches += 1;
           then_ty.clone()
-        } else if matches!(then_ty, Ty::Error) || matches!(else_ty, Ty::Error) {
-          // (Reported there.)
+        } else if self.is_reported_mix(&then_branch) || self.is_reported_mix(&else_branch) {
           Ty::Error
         } else if matches!(then_ty, Ty::Generic) || matches!(else_ty, Ty::Generic) {
           Ty::Generic
@@ -483,6 +482,7 @@ impl TyCheck {
       let literals = grows && acc_init_typed.is_some_and(|init| self.has_literals(&init));
       for _ in 0..6 {
         let reported = self.diagnostics.bundle.items.len();
+        let errors = self.diagnostics.errors_found;
         let shadows = self.local_shadows;
         let start_of_check = self.start_check();
         self.loop_scopes.push(LoopScope {
@@ -563,6 +563,7 @@ impl TyCheck {
         let nothing = Self::holding_nothing(&next, &start).filter(|_| is_settled);
         if let (None, Some(nothing)) = (&unlearned, nothing) {
           self.diagnostics.bundle.items.truncate(reported);
+          self.diagnostics.errors_found = errors;
           self.local_shadows = shadows;
           unlearned = Some(std::mem::replace(&mut acc_ty, nothing));
           continue;
@@ -572,6 +573,7 @@ impl TyCheck {
           .filter(|_| Self::still_nothing(&next, &start))
         {
           self.diagnostics.bundle.items.truncate(reported);
+          self.diagnostics.errors_found = errors;
           self.local_shadows = shadows;
           acc_ty = before.clone();
           break;
@@ -581,6 +583,7 @@ impl TyCheck {
           break;
         }
         self.diagnostics.bundle.items.truncate(reported);
+        self.diagnostics.errors_found = errors;
         self.local_shadows = shadows;
         if is_settled {
           break;
@@ -652,8 +655,10 @@ impl TyCheck {
         (where_shaped, body_shaped, breaks)
       };
       let before = self.diagnostics.bundle.items.len();
+      let errors = self.diagnostics.errors_found;
       let (_, others, _) = check(self, Ty::array_of(Ty::Never));
       self.diagnostics.bundle.items.truncate(before);
+      self.diagnostics.errors_found = errors;
       self.local_shadows = shadows;
       let others = self.ty_db.expr(&others).ty().deconst();
       let says = matches!(&others, Ty::Array(a) if !matches!(a.element(), Ty::Never));
@@ -672,6 +677,7 @@ impl TyCheck {
           // It doesn't hold for all of the body: as it was.
           self.diagnostics.bundle.items.truncate(reported_before_body);
           self.diagnostics.bundle.items.extend(reported);
+          self.diagnostics.errors_found = errors;
         }
       }
     }
@@ -1117,8 +1123,9 @@ impl TyCheck {
       // branches say of the elements that don't read them from it (as in a fold).
       let mut held_nothing = false;
       let literals = init.is_some_and(|init| self.has_literals(&init));
-      for _ in 0..4 {
+      for check in 0..6 {
         let reported = self.diagnostics.bundle.items.len();
+        let errors = self.diagnostics.errors_found;
         let shadows = self.local_shadows;
         let start_of_check = self.start_check();
         self.learning_loops += 1;
@@ -1138,6 +1145,8 @@ impl TyCheck {
         let gives = self.ty_db.expr(&body_typed).ty().deconst();
         let known = state_ty.clone().unwrap_or(Ty::Generic);
         let nothing = Ty::array_of(Ty::Never);
+        // The same, of the arrays that are parts of the state (`|([], 0)|`).
+        let parts_nothing = Self::unknown_as(&known, &gives, &Ty::Never);
         let next = match &start {
           _ if known == nothing => match &gives {
             Ty::Array(a) if !matches!(a.element(), Ty::Never) => Some(gives),
@@ -1149,6 +1158,14 @@ impl TyCheck {
           {
             held_nothing = true;
             Some(nothing)
+          }
+          _ if Self::holds_nothing(&known) => {
+            let told = Self::learned(&known, &gives);
+            Some(Self::unknown_as(&told, &told, &Ty::Generic))
+          }
+          _ if !held_nothing && check < 3 && parts_nothing != known => {
+            held_nothing = true;
+            Some(parts_nothing)
           }
           _ if matches!(gives, Ty::Never | Ty::Error | Ty::Generic) => None,
           Some(start)
@@ -1185,6 +1202,7 @@ impl TyCheck {
           break;
         }
         self.diagnostics.bundle.items.truncate(reported);
+        self.diagnostics.errors_found = errors;
         self.local_shadows = shadows;
         match next {
           Some(next) => state_ty = Some(next),
@@ -1736,6 +1754,48 @@ impl TyCheck {
   /// Whether `ty` is an array of nobody knows what.
   fn unknown_elements(ty: &Ty) -> bool {
     matches!(ty, Ty::Array(a) if matches!(a.element(), Ty::Generic))
+  }
+
+  /// `ty` with `element` as the elements of each array that's a part of it (a tuple's position, an
+  /// object's field) and holds what isn't known, in `given` either.
+  fn unknown_as(ty: &Ty, given: &Ty, element: &Ty) -> Ty {
+    let part = |t: &Ty, g: &Ty| match (t, g) {
+      (Ty::Array(a), Ty::Array(b))
+        if matches!(a.element(), Ty::Generic | Ty::Never)
+          && matches!(b.element(), Ty::Generic | Ty::Never) =>
+      {
+        Ty::array_of(element.clone())
+      }
+      _ => Self::unknown_as(t, g, element),
+    };
+    match (ty, given) {
+      (Ty::Tuple(ts), Ty::Tuple(gs)) if ts.len() == gs.len() => {
+        Ty::Tuple(ts.iter().zip(gs).map(|(t, g)| part(t, g)).collect())
+      }
+      (Ty::Object(Some(ts)), Ty::Object(Some(gs))) => Ty::Object(Some(
+        ts.iter()
+          .map(|(k, t)| {
+            (
+              k.clone(),
+              gs.get(k).map_or_else(|| t.clone(), |g| part(t, g)),
+            )
+          })
+          .collect(),
+      )),
+      _ => ty.clone(),
+    }
+  }
+
+  /// Whether an array that's a part of `ty` is one that holds nothing (see `unknown_as`).
+  fn holds_nothing(ty: &Ty) -> bool {
+    let part = |t: &Ty| {
+      matches!(t, Ty::Array(a) if matches!(a.element(), Ty::Never)) || Self::holds_nothing(t)
+    };
+    match ty {
+      Ty::Tuple(ts) => ts.iter().any(part),
+      Ty::Object(Some(fields)) => fields.values().any(part),
+      _ => false,
+    }
   }
 
   /// Whether `ty` holds a `[]` in a part of it (a tuple's position, an object's field): an

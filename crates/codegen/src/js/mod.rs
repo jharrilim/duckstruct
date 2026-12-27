@@ -109,7 +109,7 @@ fn js_string(s: &str, quote: char) -> String {
 }
 
 /// Names duckstruct allows that a binding can't have in the JavaScript output.
-/// (JavaScript's other reserved words, such as `new` and `await`, are duckstruct's too.)
+/// (JavaScript's other reserved words, such as `await` and `enum`, are duckstruct's too.)
 const RESERVED_NAMES: &[&str] = &[
   // Reserved words, strict mode's and modules' included.
   "arguments",
@@ -131,6 +131,7 @@ const RESERVED_NAMES: &[&str] = &[
   "import",
   "instanceof",
   "interface",
+  "new",
   "null",
   "package",
   "private",

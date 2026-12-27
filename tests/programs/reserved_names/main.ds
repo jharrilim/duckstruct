@@ -123,3 +123,6 @@ print(words.scale(var=told(5), with=told(this + 1)))
 f scaled(import: Scaled) = import.scale(var=this)
 print(scaled(words))
 print(scaled(Other { n: this }))
+
+f sum(old: i32, new: i32): i32 = for new in [new, 1] |old| |old| old + new
+print(sum(3, 4))

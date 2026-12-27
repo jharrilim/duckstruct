@@ -319,6 +319,8 @@ pub struct TyCheck {
   /// Expressions written where numbers of any type may be held together (`let xs: [number] =
   /// [n, 0.5]`): see `check_mix`.
   holds_any_number: FxHashSet<DatabaseIdx>,
+  /// The errors that stand for what `check_mix` reported.
+  reported_mixes: FxHashSet<TypedDatabaseIdx>,
   /// How many loops around here are being checked to learn what their state is.
   learning_loops: usize,
   /// The types that calls are wanted to give, for what the channels they make carry.
@@ -635,6 +637,7 @@ impl TyCheck {
       kept_casts: FxHashSet::default(),
       wanted_elements: FxHashMap::default(),
       holds_any_number: FxHashSet::default(),
+      reported_mixes: FxHashSet::default(),
       learning_loops: 0,
       wanted_results: FxHashMap::default(),
       carried: FxHashMap::default(),

@@ -1,0 +1,413 @@
+// Brotli (RFC 7932), as web fonts and HTTP's `br` encoding hold it. Both backends, and only decompressing.
+
+// Why `decompress` couldn't decompress what it was given: it's damaged, or it ends too soon.
+pub struct BrotliError { reason: string }
+
+impl Error for BrotliError {
+  f message(self) = "Brotli: " + self.reason
+}
+
+// ---- Bits, and the codes they're read with. (`woff` reads DEFLATE with these too.) ----
+
+// `n` of the same number.
+pub f __many(value: i32, n: i32): [i32] = (for _ in 0..n { value })
+
+// The bits from place `p` on, the first lowest: at least 25 of them, and 0s after the end.
+pub f __bits_at(data: bytes, p: i32): i32 = {
+  let at = p >> 3
+  let whole = if at + 4 <= data.length() { data.read_u32_le(at) } else {
+    for i in 0..4 |0 as u32| |sum| if at + i < data.length() { sum | ((data[at + i] as u32) << ((8 * i) as u32)) } else { sum }
+  }
+  (whole >> ((p & 7) as u32)) as i32 & 33554431
+}
+pub f __bits(data: bytes, p: i32, n: i32): i32 = __bits_at(data, p) & ((1 << n) - 1)
+
+// Codes of up to 15 bits for symbols, for `__symbol` to look up: a table of 256 for the first 8 bits, and tables after it
+// for those that are longer. A place has a symbol and 32 times that: how many bits it took, or, 16 and the bits that the
+// next table is for, with where that is in place of a symbol. Added to `all`, which may have others. `lengths` is how many bits
+// each symbol's code has. `[]` when they can't be codes.
+pub f __with_codes(all: [i32], lengths: [i32], from: i32, to: i32): [i32] = {
+  let counts = for i in from..to |__many(0, 16)| |counts| counts.set(lengths[i], counts[lengths[i]] + 1)
+  let used = to - from - counts[0]
+  let start = all.length()
+  if used == 1 {
+    // One symbol alone takes no bits.
+    let only = while i < to && lengths[i] == 0 |from| |i| i + 1
+    all + __many((only - from) * 32, 256)
+  } else {
+    // The symbols by length, and then in order.
+    let (places, _) = for n in 1..16 |(__many(0, 16), 0)| |(places, sum)| (places.set(n, sum), sum + counts[n])
+    let (sorted, _) = for i in from..to |(__many(0, used), places)| |(sorted, places)| {
+      let n = lengths[i]
+      if n == 0 { (sorted, places) } else { (sorted.set(places[n], i - from), places.set(n, places[n] + 1)) }
+    }
+    let ends = for n in 1..16 |0| |sum| sum * 2 + counts[n]
+    if used == 0 || ends > 32768 { [] } else {
+      let (all, _, _, _, _, _) = for k in 0..used |(all + __many(-1, 256), 0, 1, -1, 0, counts)| |(all, code, n, head, at, left)| {
+        let (code, n) = while left[n] == 0 |(code, n)| |(code, n)| (code * 2, n + 1)
+        // A code's first bit is its highest, and the lowest of those read.
+        let (_, turned) = for _ in 0..n |(code, 0)| |(code, turned)| (code >> 1, turned * 2 + (code & 1))
+        let left_after = left.set(n, left[n] - 1)
+        if n <= 8 {
+          let filled = while i < 256 |(all, turned)| |(all, i)| (all.set(start + i, sorted[k] * 32 + n), i + (1 << n))
+          (filled.0, code + 1, n, head, at, left_after)
+        } else {
+          let is_new = (turned & 255) != head
+          // A new table has room for the rest of the codes that start as this one does.
+          let (size, _) = if !is_new { (0, 0) } else {
+            while size < 7 && room > 0 |(n - 8, (1 << (n - 8)) - left[n])| |(size, room)| (size + 1, room * 2 - left[size + 9])
+          }
+          let at = if is_new { all.length() } else { at }
+          let all = if is_new { all.set(start + (turned & 255), (at - start) * 32 + 16 + size) + __many(-1, 1 << size) } else { all }
+          let filled = while i < all.length() |(all, at + (turned >> 8))| |(all, i)| (all.set(i, sorted[k] * 32 + n), i + (1 << (n - 8)))
+          (filled.0, code + 1, n, turned & 255, at, left_after)
+        }
+      }
+      all
+    }
+  }
+}
+
+// The symbol whose code is at place `p`, by the table at `start`, 32 times, and the bits it took. Below 0 for none.
+pub f __symbol(codes: [i32], start: i32, bits: i32): i32 = {
+  let entry = codes[start + (bits & 255)]
+  if entry < 0 || (entry & 16) == 0 { entry } else { codes[start + (entry >> 5) + ((bits >> 8) & ((1 << (entry & 15)) - 1))] }
+}
+
+// ---- What a stream is made of ----
+
+// Something read, and the place after it, which is below 0 when it can't be read.
+struct Read { value: i32, p: i32 }
+struct Codes { all: [i32], p: i32 }
+
+let __LENGTHS_ORDER = [1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+let __LENGTH_BITS = [2, 2, 2, 3, 2, 2, 2, 4, 2, 2, 2, 3, 2, 2, 2, 4]
+let __LENGTH_VALUES = [0, 4, 3, 2, 0, 4, 3, 1, 0, 4, 3, 2, 0, 4, 3, 5]
+
+// The codes for `size` symbols that are described at `p`, added to `all`.
+f __codes_at(data: bytes, p: i32, all: [i32], size: i32): Codes = {
+  let none = Codes { all, p: -1 }
+  let skipped = __bits(data, p, 2)
+  if skipped == 1 {
+    // Up to 4 symbols, by their numbers.
+    let n = __bits(data, p + 2, 2) + 1
+    let wide = while (1 << wide) < size |0| |wide| wide + 1
+    let symbols = for i in 0..n { __bits(data, p + 4 + i * wide, wide) }
+    let p = p + 4 + n * wide
+    let is_deep = n == 4 && __bits(data, p, 1) == 1
+    let bits = if n == 1 { [1] } else if n == 2 { [1, 1] } else if n == 3 { [1, 2, 2] } else if is_deep { [1, 2, 3, 3] } else { [2, 2, 2, 2] }
+    let (lengths, fine) = for (i, s) in symbols.enumerate() |(__many(0, size), true)| |(lengths, fine)|
+      if s >= size || lengths[s] != 0 { (lengths, false) } else { (lengths.set(s, bits[i]), fine) }
+    if !fine { none } else { Codes { all: __with_codes(all, lengths, 0, size), p: if n == 4 { p + 1 } else { p } } }
+  } else {
+    // How long each code is, in a code of its own, whose lengths come first.
+    let (lengths, p, room, count, _) = while i < 18 && room > 0 |(__many(0, 18), p + 2, 32, 0, skipped)| |(lengths, p, room, count, i)| {
+      let k = __bits(data, p, 4)
+      let n = __LENGTH_VALUES[k]
+      (lengths.set(__LENGTHS_ORDER[i], n), p + __LENGTH_BITS[k], if n == 0 { room } else { room - (32 >> n) }, if n == 0 { count } else { count + 1 }, i + 1)
+    }
+    let table = if count != 1 && room != 0 { [] } else { __with_codes([], lengths, 0, 18) }
+    if table.length() == 0 { none } else {
+      // (`last` is the last length, `run` how many of the same there have been, and `of` which.)
+      let (lengths, p, _, room, _, _, _) = while i < size && room > 0 |(__many(0, size), p, 0, 32768, 8, 0, 0)| |(lengths, p, i, room, last, run, of)| {
+        let entry = __symbol(table, 0, __bits_at(data, p))
+        let (n, p) = (entry >> 5, p + (entry & 31))
+        if n < 16 { (lengths.set(i, n), p, i + 1, if n == 0 { room } else { room - (32768 >> n) }, if n == 0 { last } else { n }, 0, of) } else {
+          let value = if n == 16 { last } else { 0 }
+          let was = if value == of { run } else { 0 }
+          let run = (if was > 0 { (was - 2) << (n - 14) } else { 0 }) + __bits(data, p, n - 14) + 3
+          let more = run - was
+          if i + more > size { (lengths, p, size, -1, last, 0, 0) } else {
+            let lengths = if value == 0 { lengths } else { for k in i..i + more |lengths| |lengths| lengths.set(k, value) }
+            (lengths, p + n - 14, i + more, if value == 0 { room } else { room - (more << (15 - value)) }, last, run, value)
+          }
+        }
+      }
+      if room != 0 { none } else { Codes { all: __with_codes(all, lengths, 0, size), p } }
+    }
+  }
+}
+
+// A number from 1 to 256.
+f __count_at(data: bytes, p: i32): Read = {
+  let bits = __bits_at(data, p)
+  let n = (bits >> 1) & 7
+  if (bits & 1) == 0 { Read { value: 1, p: p + 1 } } else { Read { value: (1 << n) + ((bits >> 4) & ((1 << n) - 1)) + 1, p: p + 4 + n } }
+}
+
+// Which codes each kind of place has, of `trees`.
+struct Kinds { of: [i32], p: i32 }
+f __kinds_at(data: bytes, p: i32, size: i32, trees: i32): Kinds = {
+  if trees == 1 { Kinds { of: __many(0, size), p } } else {
+    let longest = if __bits(data, p, 1) == 0 { 0 } else { __bits(data, p + 1, 4) + 1 }
+    let { all, p } = __codes_at(data, if longest == 0 { p + 1 } else { p + 5 }, [], trees + longest)
+    if p < 0 || all.length() == 0 { Kinds { of: [], p: -1 } } else {
+      let (of, p) = while of.length() < size && p >= 0 |([], p)| |(of, p)| {
+        let bits = __bits_at(data, p)
+        let entry = __symbol(all, 0, bits)
+        let (s, n) = (entry >> 5, entry & 31)
+        if s == 0 { (of.push(0), p + n) } else if s > longest { (of.push(s - longest), p + n) } else {
+          let run = (1 << s) + __bits(data, p + n, s)
+          if of.length() + run > size { (of, -1) } else { (for _ in 0..run |of| |of| of.push(0), p + n + s) }
+        }
+      }
+      if p < 0 || __bits(data, p, 1) == 0 { Kinds { of, p: if p < 0 { -1 } else { p + 1 } } } else {
+        // Each is where it was in a list whose first is the last that was named.
+        let (of, _) = for i in 0..size |(of, for k in 0..256 { k })| |(of, list)| {
+          let at = of[i]
+          let value = list[at]
+          let (_, list) = while k > 0 |(at, list)| |(k, list)| (k - 1, list.set(k, list[k - 1]))
+          (of.set(i, value), list.set(0, value))
+        }
+        Kinds { of, p: p + 1 }
+      }
+    }
+  }
+}
+
+// The blocks that literals, commands or distances are in: how many types there are, where the codes for the next one's
+// type and length are, and the first one.
+struct Blocks { types: i32, codes: [i32], lengths: i32, first: Block, p: i32 }
+// The type of a block, that of the one before, and how much of it is left.
+struct Block { type: i32, before: i32, left: i32 }
+
+let __BLOCK_BASE = [1, 5, 9, 13, 17, 25, 33, 41, 49, 65, 81, 97, 113, 145, 177, 209, 241, 305, 369, 497, 753, 1265, 2289, 4337, 8433, 16625]
+let __BLOCK_BITS = [2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 7, 8, 9, 10, 11, 12, 13, 24]
+
+f __blocks_at(data: bytes, p: i32): Blocks = {
+  let { value, p } = __count_at(data, p)
+  let first = Block { type: 0, before: 1, left: 16777216 }
+  let start = Blocks { types: value, codes: [], lengths: 0, first, p }
+  if value == 1 { start } else {
+    let types = __codes_at(data, p, [], value + 2)
+    let both = if types.p < 0 || types.all.length() == 0 { types } else { __codes_at(data, types.p, types.all, 26) }
+    if both.p < 0 || both.all.length() == 0 || types.all.length() == 0 { Blocks { ...start, p: -1 } } else {
+      let { value, p } = __length_at(data, both.p, both.all, types.all.length())
+      Blocks { ...start, codes: both.all, lengths: types.all.length(), first: Block { ...first, left: value }, p }
+    }
+  }
+}
+
+f __length_at(data: bytes, p: i32, codes: [i32], start: i32): Read = {
+  let entry = __symbol(codes, start, __bits_at(data, p))
+  let (k, p) = (entry >> 5, p + (entry & 31))
+  Read { value: __BLOCK_BASE[k] + __bits(data, p, __BLOCK_BITS[k]), p: p + __BLOCK_BITS[k] }
+}
+
+// The next block, whose type and length are at `p`, and the place after those.
+f __next_block(data: bytes, p: i32, all: Blocks, b: Block): (Block, i32) = {
+  if all.types == 1 { (Block { ...b, left: 16777216 }, p) } else {
+    let entry = __symbol(all.codes, 0, __bits_at(data, p))
+    let k = entry >> 5
+    let type = if k == 0 { b.before } else if k == 1 { (b.type + 1) % all.types } else { k - 2 }
+    let { value, p } = __length_at(data, p + (entry & 31), all.codes, all.lengths)
+    (Block { type, before: b.type, left: value }, p)
+  }
+}
+
+// ---- Words ----
+
+let __WORD_BITS = [0, 0, 0, 0, 10, 10, 11, 11, 10, 10, 10, 10, 10, 9, 9, 8, 7, 7, 8, 7, 7, 6, 6, 5, 5]
+
+// A word of `length` letters, by its number and how it's changed, and whether there's such a word.
+struct Word { letters: bytes, is_one: boolean }
+f __word(length: i32, id: i32): Word = {
+  let bits = if length < 4 || length > 24 { 0 } else { __WORD_BITS[length] }
+  let change = id >> bits
+  if bits == 0 || change >= 121 { Word { letters: b"", is_one: false } } else {
+    let start = for n in 4..length |0| |sum| sum + (n << __WORD_BITS[n])
+    let at = start + length * (id & ((1 << bits) - 1))
+    let how = __CHANGES[3 * change + 1] as i32
+    let (skipped, dropped) = if how >= 12 { (how - 11, 0) } else if how < 10 { (0, how) } else { (0, 0) }
+    let out = __with_affix([], __CHANGES[3 * change] as i32)
+    let from = out.length()
+    let out = for i in at + skipped..at + length - dropped |out| |out| out.push(__WORDS[i])
+    // Capitals, near enough: of the first letter, or all.
+    let out = if how != 10 && how != 11 { out } else {
+      let (out, _) = while i < out.length() && (i == from || how == 11) |(out, from)| |(out, i)| {
+        let c = out[i] as i32
+        if c < 192 { (if c >= 97 && c <= 122 { out.set(i, (c ^ 32) as u8) } else { out }, i + 1) }
+        else if c < 224 { (if i + 1 < out.length() { out.set(i + 1, out[i + 1] ^ (32 as u8)) } else { out }, i + 2) }
+        else { (if i + 2 < out.length() { out.set(i + 2, out[i + 2] ^ (5 as u8)) } else { out }, i + 3) }
+      }
+      out
+    }
+    Word { letters: __with_affix(out, __CHANGES[3 * change + 2] as i32).to_bytes(), is_one: true }
+  }
+}
+
+f __with_affix(out: [u8], k: i32): [u8] = {
+  let at = __AFFIX_STARTS[k] as i32
+  for i in at + 1..at + 1 + (__AFFIXES[at] as i32) |out| |out| out.push(__AFFIXES[i])
+}
+
+// ---- The whole ----
+
+// The last four distances, the latest first.
+struct Last { a: i32, b: i32, c: i32, d: i32 }
+
+// How far it's come: what there is, the place in the data, the last four distances, and why it stopped, if it did.
+struct Stream { out: [u8], p: i32, last: Last, done: boolean, failure: string }
+
+// What the 4th to 15th codes of distances add to the last one, or the one before it.
+let __NEAR = [-1, 1, -2, 2, -3, 3, -1, 1, -2, 2, -3, 3]
+let __INSERT_BASE = [0, 1, 2, 3, 4, 5, 6, 8, 10, 14, 18, 26, 34, 50, 66, 98, 130, 194, 322, 578, 1090, 2114, 6210, 22594]
+let __INSERT_BITS = [0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 7, 8, 9, 10, 12, 14, 24]
+let __COPY_BASE = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 18, 22, 30, 38, 54, 70, 102, 134, 198, 326, 582, 1094, 2118]
+let __COPY_BITS = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 7, 8, 9, 10, 24]
+let __INSERT_CELL = [0, 0, 0, 0, 8, 8, 0, 16, 8, 16, 16]
+let __COPY_CELL = [0, 8, 0, 8, 0, 8, 16, 0, 16, 8, 16]
+
+// The bytes `data` was compressed from: at most `limit` of them, unless it's below 0.
+pub f decompress(data: bytes, limit: i64 = -1): Result<bytes, BrotliError> = {
+  let failed = f(reason: string): Result<bytes, BrotliError> = Result::Err { error: BrotliError { reason } }
+  if data.length() == 0 { failed("there's no data") } else if data.length() > 268435000 { failed("there's too much data") } else {
+    // How far back a distance can go.
+    let bits = __bits_at(data, 0)
+    let (wide, p) = if (bits & 1) == 0 { (16, 1) } else if ((bits >> 1) & 7) != 0 { (17 + ((bits >> 1) & 7), 4) } else {
+      let n = (bits >> 4) & 7
+      (if n == 0 { 17 } else if n == 1 { 0 } else { 8 + n }, 7)
+    }
+    if wide == 0 { failed("it isn't Brotli, or it's a kind with a larger window") } else {
+      let start = Stream { out: [], p, last: Last { a: 4, b: 11, c: 15, d: 16 }, done: false, failure: "" }
+      let end = while !s.done |start| |s| {
+        let s = __block(data, s, (1 << wide) - 16, limit)
+        if s.failure == "" && limit >= 0 && (s.out.length() as i64) > limit { Stream { ...s, done: true, failure: "it decompresses to more than ${limit} bytes" } }
+        else if s.failure == "" && s.p > data.length() * 8 { Stream { ...s, done: true, failure: "it ends too soon" } } else { s }
+      }
+      if end.failure != "" { failed(end.failure) } else { Result::Ok { value: end.out.to_bytes() } }
+    }
+  }
+}
+
+// One part of a stream, a meta-block: its length, then bytes as they are, or codes and what's written in them.
+f __block(data: bytes, s: Stream, window: i32, limit: i64): Stream = {
+  let failed = f(failure: string): Stream = Stream { ...s, out: [], done: true, failure }
+  let is_last = __bits(data, s.p, 1) == 1
+  let is_empty = is_last && __bits(data, s.p + 1, 1) == 1
+  let p = if is_last { s.p + 2 } else { s.p + 1 }
+  let digits = __bits(data, p, 2) + 4
+  if is_empty { Stream { ...s, p, done: true } }
+  else if p > data.length() * 8 { failed("it ends too soon") }
+  else if digits == 7 {
+    // Something that isn't part of what was compressed.
+    let n = __bits(data, p + 3, 2)
+    let length = if n == 0 { 0 } else { __bits(data, p + 5, 8 * n) + 1 }
+    let next = (p + 5 + 8 * n + 7) / 8 + length
+    if __bits(data, p + 2, 1) != 0 || next > data.length() { failed("it's damaged") } else { Stream { ...s, p: next * 8, done: is_last } }
+  } else {
+    let length = __bits(data, p + 2, 4 * digits) + 1
+    let p = p + 2 + 4 * digits
+    if limit >= 0 && (s.out.length() as i64) + (length as i64) > limit { failed("it decompresses to more than ${limit} bytes") }
+    else if s.out.length() > 1610612736 { failed("it's too long") }
+    else if !is_last && __bits(data, p, 1) == 1 {
+      let at = (p + 8) / 8
+      if at + length > data.length() { failed("it ends too soon") }
+      else { Stream { ...s, out: for i in at..at + length |s.out| |out| out.push(data[i]), p: (at + length) * 8 } }
+    } else {
+      let end = __coded(data, Stream { ...s, p: if is_last { p } else { p + 1 } }, s.out.length() + length, window)
+      if end.failure != "" { end } else { Stream { ...end, done: is_last } }
+    }
+  }
+}
+
+// Several sets of codes, one after another, and where each starts.
+struct Trees { all: [i32], starts: [i32], p: i32 }
+f __trees_at(data: bytes, p: i32, count: i32, size: i32): Trees = {
+  let (all, starts, p) = while p >= 0 && starts.length() < count |([], [], p)| |(all, starts, p)| {
+    let start = all.length()
+    let next = __codes_at(data, p, all, size)
+    if next.p < 0 || next.all.length() <= start || next.p > data.length() * 8 + 64 { ([], [], -1) } else { (next.all, starts.push(start), next.p) }
+  }
+  Trees { all, starts, p }
+}
+
+// Where it's come to in a part: the blocks it's in, and what's still to do of a command. That's how many literals to read,
+// then how much to copy once it's read from how far, and then how much is left of that, `far` back or of a word (0).
+struct Step { literals: Block, commands: Block, distances: Block, last: Last, left: i32, copied: i32, is_near: boolean, more: i32, far: i32 }
+
+// A part that's in codes, up to where `out` is `end` long.
+f __coded(data: bytes, s: Stream, end: i32, window: i32): Stream = {
+  let damaged = Stream { ...s, out: [], done: true, failure: "it's damaged" }
+  let of_none = Blocks { types: 0, codes: [], lengths: 0, first: Block { type: 0, before: 0, left: 0 }, p: -1 }
+  let literals = __blocks_at(data, s.p)
+  let commands = if literals.p < 0 { of_none } else { __blocks_at(data, literals.p) }
+  let distances = if commands.p < 0 { of_none } else { __blocks_at(data, commands.p) }
+  if distances.p < 0 { damaged } else {
+    let p = distances.p
+    let postfix = __bits(data, p, 2)
+    let direct = __bits(data, p + 2, 4) << postfix
+    let modes = for i in 0..literals.types { __bits(data, p + 6 + 2 * i, 2) * 512 }
+    let count = __count_at(data, p + 6 + 2 * literals.types)
+    let kinds = __kinds_at(data, count.p, 64 * literals.types, count.value)
+    let count_2 = if kinds.p < 0 { Read { value: 0, p: -1 } } else { __count_at(data, kinds.p) }
+    let kinds_2 = if count_2.p < 0 { Kinds { of: [], p: -1 } } else { __kinds_at(data, count_2.p, 4 * distances.types, count_2.value) }
+    let trees = if kinds_2.p < 0 { Trees { all: [], starts: [], p: -1 } } else { __trees_at(data, kinds_2.p, count.value, 256) }
+    let trees_2 = if trees.p < 0 { trees } else { __trees_at(data, trees.p, commands.types, 704) }
+    let trees_3 = if trees_2.p < 0 { trees_2 } else { __trees_at(data, trees_2.p, count_2.value, 16 + direct + (48 << postfix)) }
+    if trees_3.p < 0 || (for k in kinds.of |false| |some| some || k >= count.value) || (for k in kinds_2.of |false| |some| some || k >= count_2.value) { damaged } else {
+      let starts = for k in kinds.of { trees.starts[k] }
+      let starts_2 = trees_2.starts
+      let starts_3 = for k in kinds_2.of { trees_3.starts[k] }
+      let (literal_codes, command_codes, distance_codes) = (trees.all, trees_2.all, trees_3.all)
+      let limit = data.length() * 8 + 64
+      let first = Step {
+        literals: literals.first, commands: commands.first, distances: distances.first, last: s.last, left: 0, copied: 0, is_near: false, more: 0, far: 0,
+      }
+      // (A byte at a time, in one loop: with loops in it for each command, JavaScript would copy `out` for each.)
+      let (out, p, step, _) = while out.length() < end && p >= 0 |(s.out, trees_3.p, first, b"")| |(out, p, s, word)| {
+        let n = out.length()
+        if s.left > 0 {
+          let (block, p) = if s.literals.left > 0 { (s.literals, p) } else { __next_block(data, p, literals, s.literals) }
+          let mode = modes[block.type]
+          let one = if n > 0 { out[n - 1] as i32 } else { 0 }
+          let two = if n > 1 { out[n - 2] as i32 } else { 0 }
+          let kind = (__CONTEXTS[mode + one] | __CONTEXTS[mode + 256 + two]) as i32
+          let entry = __symbol(literal_codes, starts[64 * block.type + kind], __bits_at(data, p))
+          (out.push((entry >> 5) as u8), p + (entry & 31), Step { ...s, literals: Block { ...block, left: block.left - 1 }, left: s.left - 1 }, word)
+        } else if s.more > 0 {
+          let next = if s.far > 0 { out[n - s.far] } else { word[word.length() - s.more] }
+          (out.push(next), p, Step { ...s, more: s.more - 1 }, word)
+        } else if s.copied == 0 {
+          // How many literals there are, and how much is copied after them. The first commands are for the last distance again.
+          let (block, p) = if s.commands.left > 0 { (s.commands, p) } else { __next_block(data, p, commands, s.commands) }
+          let entry = __symbol(command_codes, starts_2[block.type], __bits_at(data, p))
+          let (command, p) = (entry >> 5, p + (entry & 31))
+          let i = __INSERT_CELL[command >> 6] + ((command >> 3) & 7)
+          let k = __COPY_CELL[command >> 6] + (command & 7)
+          let left = __INSERT_BASE[i] + __bits(data, p, __INSERT_BITS[i])
+          let copied = __COPY_BASE[k] + __bits(data, p + __INSERT_BITS[i], __COPY_BITS[k])
+          let p = p + __INSERT_BITS[i] + __COPY_BITS[k]
+          let is_bad = p > limit || left > end - n
+          (out, if is_bad { -1 } else { p }, Step { ...s, commands: Block { ...block, left: block.left - 1 }, left, copied, is_near: command < 128 }, word)
+        } else {
+          let copied = s.copied
+          let (block, p) = if s.is_near || s.distances.left > 0 { (s.distances, p) } else { __next_block(data, p, distances, s.distances) }
+          let entry = if s.is_near { 0 } else { __symbol(distance_codes, starts_3[4 * block.type + (if copied > 4 { 3 } else { copied - 2 })], __bits_at(data, p)) }
+          let (code, p) = (entry >> 5, p + (entry & 31))
+          let block = if s.is_near { block } else { Block { ...block, left: block.left - 1 } }
+          let last = s.last
+          let (far, p) = if code < 4 { (if code == 0 { last.a } else if code == 1 { last.b } else if code == 2 { last.c } else { last.d }, p) }
+            else if code < 16 { ((if code < 10 { last.a } else { last.b }) + __NEAR[code - 4], p) }
+            else if code < 16 + direct { (code - 15, p) } else {
+              let k = code - 16 - direct
+              let n = 1 + (k >> (postfix + 1))
+              let high = ((2 + ((k >> postfix) & 1)) << n) - 4 + __bits(data, p, n)
+              ((high << postfix) + (k & ((1 << postfix) - 1)) + direct + 1, p + n)
+            }
+          let most = n.min(window)
+          let next = Step { ...s, distances: block, copied: 0 }
+          if far <= 0 || p > limit { (out, -1, s, word) }
+          else if far > most {
+            let { letters, is_one } = __word(copied, far - most - 1)
+            let more = letters.length()
+            (out, if !is_one || more > end - n { -1 } else { p }, Step { ...next, more, far: 0 }, letters)
+          } else if copied > end - n { (out, -1, s, word) } else {
+            (out, p, Step { ...next, more: copied, far, last: if code == 0 { last } else { Last { a: far, b: last.a, c: last.b, d: last.c } } }, word)
+          }
+        }
+      }
+      if p < 0 || p > limit { damaged } else { Stream { ...s, out, p, last: step.last } }
+    }
+  }
+}

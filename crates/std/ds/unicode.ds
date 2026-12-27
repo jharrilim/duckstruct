@@ -5,7 +5,7 @@
 // ---- The tables ----
 
 // What the last record of a table that starts at or before `code` says.
-f __said(table: bytes, code: i32): i32 = {
+pub f __said(table: bytes, code: i32): i32 = {
   let (low, _) = while low + 1 < high |(0, table.length() / 4)| |(low, high)| {
     let middle = (low + high) / 2
     if ((table.read_u32_be(4 * middle) >> (8 as u32)) as i32) <= code { (middle, high) } else { (low, middle) }
@@ -14,10 +14,10 @@ f __said(table: bytes, code: i32): i32 = {
 }
 
 // The number in the three bytes at `at`.
-f __three(table: bytes, at: i32): i32 = (table[at] as i32) * 65536 + (table[at + 1] as i32) * 256 + (table[at + 2] as i32)
+pub f __three(table: bytes, at: i32): i32 = (table[at] as i32) * 65536 + (table[at + 1] as i32) * 256 + (table[at + 2] as i32)
 
 // Where the record of `code` is, in a table of those of `size` bytes, or -1.
-f __record(table: bytes, size: i32, code: i32): i32 = {
+pub f __record(table: bytes, size: i32, code: i32): i32 = {
   let n = table.length() / size
   let (low, _) = while low < high |(0, n)| |(low, high)| {
     let middle = (low + high) / 2

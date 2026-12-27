@@ -16,7 +16,8 @@ use font::{ parse, Font, Line, FontError }
 
 **Backends:** both, and both place and draw text the same. `font` is a builtin module:
 `use font::...` means this one, not a `font.ds` of your own. It has no fonts of its own and
-doesn't look for the system's: give it the bytes of a `.ttf` or `.otf` file. A native program can read one
+doesn't look for the system's: give it the bytes of a `.ttf` or `.otf` file, or of a web font that
+[`woff`](../woff/) unpacked. A native program can read one
 with [`file::read_bytes`](../file/#read_bytes), and a page can fetch one.
 
 Sizes and distances are in `gfx`'s units, which are pixels when nothing is
@@ -70,7 +71,7 @@ Reads a font from the bytes of its file. That's a TrueType or OpenType file, `.t
 
 - The file isn't a TrueType or OpenType font, or it's cut short.
 - Its outlines are variable PostScript ones (CFF2), which are rare.
-- It's compressed for the web (`.woff`, `.woff2`).
+- It's compressed for the web (`.woff`, `.woff2`): [`woff::unpack`](../woff/#unpack) makes it one that can be read.
 - It has no font `index`.
 - It has no table of Unicode characters.
 
@@ -256,10 +257,13 @@ Returns how wide the line is, spaces at its end included.
 
 Text is *shaped*: which glyph a character is depends on what's beside it, by the font's own tables.
 
-<img src="/duckstruct/font/scripts.png" width="640" alt="Text in six fonts: English with a ligature, a fraction and accents, code with arrows as one glyph, Arabic with its vowels, Urdu in slanting letters, Hebrew with its points, and Thai." />
+<img src="/duckstruct/font/scripts.png" width="640" alt="Text in many scripts: English with a ligature, a fraction and accents, code with arrows as one glyph, Arabic with its vowels, Urdu in slanting letters, Hebrew with its points, Thai, Hindi, Tamil, Bengali, Malayalam, Khmer and Burmese." />
 
 - **Ligatures and forms:** `fi` as one glyph, `->` as an arrow in fonts for code, and `1⁄2` (with U+2044) as a fraction.
 - **Joined letters:** Arabic, Persian, Urdu, Syriac, N'Ko and others that are written the same way.
+- **Letters in another order than they're written:** Hindi's `कि` is written `क` and then `ि`, which is drawn first. Letters also become one
+  (`क्ष`), stack, or go over the next as a mark. That's done for the scripts of India, Sinhala, Khmer, Burmese, Tibetan, Javanese,
+  Balinese and the others that need it. A sign with no letter to go on is drawn on a dotted circle.
 - **Accents and vowel signs:** put where the font says for each letter, one on another too. A font that doesn't say has them
   above or below the letter's middle. An accent written apart (`e` and U+0301) looks as the letter with it does.
 - **Kerning:** pairs such as `AV` are moved together, by the font's `GPOS` table or its older `kern` one.
@@ -270,10 +274,8 @@ Control characters, tabs too, are neither drawn nor given any room.
 
 ### What it doesn't do yet
 
-- The scripts of India and South-East Asia whose vowels move to the other side of their letter, or whose letters stack: Devanagari, Bengali, Tamil, Khmer, Burmese and
-  the like. They're drawn in the order they're written, so many words come out wrong. Thai and Lao are fine.
 - Forms that a font has for one language only, or that are asked for by name, such as small capitals.
-- Web fonts (`.woff2`), colour emoji, and the axes of variable fonts, which are drawn at their default weight.
+- Colour emoji, and the axes of variable fonts, which are drawn at their default weight.
 - Taking what a font doesn't have from another font.
 - Hinting: small letters aren't moved to fit the pixels.
 
@@ -283,5 +285,6 @@ Control characters, tabs too, are neither drawn nor given any room.
 - [`window`](../window/), to show them.
 - [`ui`](../ui/), for buttons and text to type into.
 - [`unicode`](../unicode/), for the characters and words in a text.
+- [`woff`](../woff/), for web fonts.
 - [`file`](../file/), to read a font.
 - [Design notes](https://github.com/jharrilim/duckstruct/blob/main/docs/design/font.md).
