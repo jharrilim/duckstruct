@@ -62,6 +62,7 @@ early_end_known_arguments: live=0 allocations=5 bytes=144
 element_of_nothing: live=0 allocations=41 bytes=2037
 empty_argument_after_await: live=0 allocations=44 bytes=1816
 empty_array_argument: live=0 allocations=11 bytes=806
+empty_array_loops: live=0 allocations=131 bytes=4986
 empty_array_of_structs: live=0 allocations=32 bytes=1397
 empty_array_pattern: live=0 allocations=7 bytes=232
 empty_object: live=0 allocations=1 bytes=32
