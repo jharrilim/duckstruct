@@ -51,13 +51,13 @@ f __sum(start: Sum, data: bytes): Sum = {
 f __padded(data: bytes): bytes = if data.length() % 4 == 0 { data } else { data + (for _ in 0..4 - data.length() % 4 { 0 as u8 }).to_bytes() }
 
 // The directory at the start of a font: its tables by name, and where in the file each is.
-f __directory(kind: bytes, parts: [Part], places: [i32]): bytes = {
+f __directory(kind: bytes, parts: [Part], places: [i32], sums: [Sum]): bytes = {
   let n = parts.length()
   let log = while (2 << log) <= n |0| |log| log + 1
   let order = (for i in 0..n { i }).sort_by(f(i) = parts[i].tag.to_hex())
   let entries = for i in order |[]| |all| {
     let { tag, data } = parts[i]
-    let sum = __sum(Sum { high: 0, low: 0 }, data)
+    let sum = sums[i]
     all.push(tag).push(__u16s([sum.high, sum.low, places[i] >> 16, places[i], data.length() >> 16, data.length()]))
   }
   let start = kind + __u16s([n, 16 << log, log, 16 * n - (16 << log)])
@@ -76,7 +76,7 @@ f __without_sum(p: Part): Part =
 f __font(kind: bytes, given: [Part]): bytes = {
   let parts = for p in given { __without_sum(p) }
   let (places, _) = for p in parts |([], 12 + 16 * parts.length())| |(places, at)| (places.push(at), at + (p.data.length() + 3) / 4 * 4)
-  let directory = __directory(kind, parts, places)
+  let directory = __directory(kind, parts, places, for p in parts { __sum(Sum { high: 0, low: 0 }, p.data) })
   let sum = for p in parts |__sum(Sum { high: 0, low: 0 }, directory)| |sum| __sum(sum, p.data)
   let low = 44986 - sum.low
   let high = 45488 - sum.high - (if low < 0 { 1 } else { 0 })
@@ -242,7 +242,7 @@ f __second_kind(data: bytes): Result<bytes, WoffError> = {
       (fonts.push((data.slice(n.at, n.at + 4), all)), next)
     }
   }
-  let is_bad = count == 0 || (for (_, all) in fonts |false| |bad| for i in all |bad| |bad| bad || i >= count)
+  let is_bad = count == 0 || count > 4096 || (for (_, all) in fonts |false| |bad| for i in all |bad| |bad| bad || i >= count)
   if at + packed > data.length() { __failed("the web font is cut short") }
   else if total >= __MOST { __failed("the web font says that it's larger than fonts are") }
   else if is_bad { __failed("the web font is damaged") } else {
@@ -279,7 +279,8 @@ f __made(all: bytes, kind: bytes, entries: [Entry], fonts: [(bytes, [i32])]): Re
       let start = 12 + 4 * fonts.length()
       let (starts, at) = for (_, all) in fonts |([], start)| |(starts, at)| (starts.push(at), at + 12 + 16 * all.length())
       let (places, _) = for p in made |([], at)| |(places, at)| (places.push(at), at + (p.data.length() + 3) / 4 * 4)
-      let directories = for (kind, all) in fonts { __directory(kind, for i in all { made[i] }, for i in all { places[i] }) }
+      let sums = for p in made { __sum(Sum { high: 0, low: 0 }, p.data) }
+      let directories = for (kind, all) in fonts { __directory(kind, for i in all { made[i] }, for i in all { places[i] }, for i in all { sums[i] }) }
       let header = kind + __u16s([1, 0, 0, fonts.length()]) + __u16s(for at in starts |[]| |all| all.push(at >> 16).push(at))
       Result::Ok { value: __one(header, directories + (for p in made { __padded(p.data) })) }
     }
