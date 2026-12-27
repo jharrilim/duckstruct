@@ -403,6 +403,7 @@ register_stdlib! {
     base64 => base64::DESCRIPTOR;
     big => big::DESCRIPTOR;
     bigfloat => bigfloat::DESCRIPTOR;
+    brotli => brotli::DESCRIPTOR;
     complex => complex::DESCRIPTOR;
     compress => compress::DESCRIPTOR;
     crypto => crypto::DESCRIPTOR;
@@ -443,6 +444,7 @@ register_stdlib! {
     plot => plot::DESCRIPTOR;
     unicode => unicode::DESCRIPTOR;
     font => font::DESCRIPTOR;
+    woff => woff::DESCRIPTOR;
     ui => ui::DESCRIPTOR;
     gfx => gfx::DESCRIPTOR;
   }

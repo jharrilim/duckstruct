@@ -2563,6 +2563,28 @@ mod fold_types {
   }
 
   #[test]
+  fn a_while_learns_what_an_empty_array_in_its_state_holds() {
+    // One branch pushes what it read of the array, which says nothing of the elements: the
+    // other does. With neither, it isn't known.
+    for (body, expected) in [
+      ("if p < n { (out.push(p as u8), p + 1) } else { (out.push(out[0]), p + 1) }", "f(i32): ([u8], i32)"),
+      ("if p > n { let next = out[0]\n (out.push(next), p + 1) } else { (out.push(p as u8), p + 1) }", "f(i32): ([u8], i32)"),
+      ("if p < n { (out.push(p as u8), p + 1) } else { (for i in 0..2 |out| |out| out.push(out[i]), p + 1) }", "f(i32): ([u8], i32)"),
+      ("(out, p + 1)", "f(i32): (array, i32)"),
+    ] {
+      let tycheck = check(&format!(
+        "f g(n: i32) = while p < 2 * n |([], 0)| |(out, p)| {{ {body} }}\nlet found = g(3)"
+      ));
+      assert_eq!(messages(&tycheck), Vec::<String>::new(), "{body}");
+      let g = tycheck
+        .ty_db
+        .definition_expr("g")
+        .map(|e| e.ty().written().to_string());
+      assert_eq!(g.as_deref(), Some(expected), "{body}");
+    }
+  }
+
+  #[test]
   fn a_fold_learns_what_one_array_holds_from_what_another_does() {
     // `pairs` is of what's read of `open`, which isn't known either when the body is first
     // checked; and a branch may start one of them again.

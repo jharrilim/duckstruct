@@ -1,0 +1,28 @@
+WOFF: nothing changed
+true
+WOFF2: nothing changed
+true
+WOFF2, as they were: nothing changed
+true
+-- a program, long moves, points in a row, parts that overlap, and a left edge that isn't the outline's
+nothing changed
+true
+true
+true
+true
+1012 0002f448f63c2ee02328000300070003b0012d0111211101251305f4483a98d120012c01fed4f63c2cecd31409c40101 000001f40384000300070000711121112511211101f4fe70012c01f4fe0c640320fce000fffff416f6a01c9d1bbc00a7000102bcfe7020001000f00020000106000205060003b0022d000000
+-- a collection
+true
+nothing changed
+1100
+1120
+-- what isn't packed, and what isn't a font
+true
+the font is compressed for the web (WOFF): `woff::unpack` makes it one that can be read
+not a web font
+not a web font
+the web font is cut short
+the web font is cut short
+the web font is cut short
+-- damaged ones: an error or a font, and it always ends
+true true true true

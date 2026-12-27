@@ -15,8 +15,9 @@
 //!
 //! `set` is the same, but for one thing: a body that sets an element nearly always reads others.
 //! Reading one (`acc[i]`) doesn't count as a use of the array either, where it's read before the
-//! `set`: before the result is made, or in the arguments of a `set` onto the array itself. (Only
-//! where an element holds no array, which might be one the loop made.)
+//! `set`: before the result is made, or in the arguments of a `set` onto the array itself. Nor does it
+//! in those of a `push` (`out.push(out[i])`, which repeats what's before). (Only where an element
+//! holds no array, which might be one the loop made.)
 //!
 //! The accumulator's first value comes from outside the loop, so it may be shared: at
 //! run time such a push copies an array the first time and tags the copy with a token of
@@ -461,7 +462,7 @@ struct Counter<'a> {
   /// these run first (an `if`'s condition, a block's `let`s) runs before the result is
   /// made; what's in the result (its fields, a call's arguments) doesn't.
   on_path: bool,
-  /// The part whose `set` this is in the arguments of: it's as it was until they've run.
+  /// The part whose `set` or `push` this is in the arguments of: it's as it was until they've run.
   setting: Option<Option<String>>,
 }
 
@@ -471,11 +472,19 @@ impl Counter<'_> {
     part_of(self.db, e, self.acc, self.fields, &self.aliases)
   }
 
+  fn no_array_in(&self, ty: &Ty) -> bool {
+    scalar(ty) || (self.no_array)(ty)
+  }
+
   /// The uses of `let name = value`, run first by what's on the way to the result when
   /// `path`: none, when `name` stands for a part of the accumulator (its own uses count
   /// instead).
   fn let_uses(&mut self, name: &str, value: &TypedDatabaseIdx, path: bool) -> Uses {
     self.rebound |= name == self.acc;
+    if self.no_array_in(&self.db.expr(value).ty()) {
+      self.aliases.remove(name);
+      return self.uses_first(value, path);
+    }
     if bind(
       self.db,
       &mut self.aliases,
@@ -527,9 +536,9 @@ impl Counter<'_> {
           && matches!(db.expr(object), TypedExpr::VariableRef { .. })
           && self.part(object) == Some(None) =>
       {
-        // A number, string or boolean can't be an array the body pushes onto, nor share
-        // one: reading it doesn't count.
-        if scalar(ty) {
+        // What holds no array (a number, or a struct of them) can't be one the body pushes
+        // onto, nor share one: reading it doesn't count.
+        if self.no_array_in(ty) {
           Uses::new()
         } else {
           Uses::from([(Some(field.clone()), 1)])
@@ -597,6 +606,8 @@ impl Counter<'_> {
             TypedStmt::Expr(value) if i + 1 == stmts.len() => {
               used = sum(used, self.uses_on(value, path))
             }
+            // A name alone does nothing. (Taking the state of a `while` apart leaves one.)
+            TypedStmt::Expr(value) if matches!(db.expr(value), TypedExpr::VariableRef { .. }) => {}
             TypedStmt::Expr(value) => used = sum(used, self.uses_first(value, path)),
             _ => {}
           }
@@ -669,11 +680,10 @@ impl Counter<'_> {
       {
         self.uses(index)
       }
-      // `acc.set(i, x)`: one use, and those of `i` and `x`.
+      // `acc.set(i, x)` or `acc.push(x)`: one use, and those of `i` and `x`.
       TypedExpr::FunctionCall { def, args, .. }
-        if args.len() == 2
-          && matches!(db.expr(def), TypedExpr::ObjectFieldAccess { object, field, .. }
-            if field == "set"
+        if matches!(db.expr(def), TypedExpr::ObjectFieldAccess { object, field, .. }
+            if matches!((field.as_str(), args.len()), ("push", 1) | ("set", 2))
               && matches!(db.expr(object).ty(), Ty::Array(_))
               && self.part(object).is_some()) =>
       {
@@ -739,11 +749,11 @@ impl Counter<'_> {
   }
 }
 
-/// Whether a value of type `ty` holds no array: a number, string or boolean, or a map of
+/// Whether a value of type `ty` holds no array: a number, string, boolean or bytes, or a map of
 /// those.
 fn scalar(ty: &Ty) -> bool {
   match ty {
-    Ty::Number(..) | Ty::String(_) | Ty::Boolean(_) => true,
+    Ty::Number(..) | Ty::String(_) | Ty::Boolean(_) | Ty::Bytes(_) => true,
     Ty::Map(key, value) => scalar(key) && scalar(value),
     _ => false,
   }

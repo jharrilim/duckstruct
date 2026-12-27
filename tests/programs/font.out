@@ -171,7 +171,7 @@ E: M 200.0 -0.5 L 500.0 -0.5 L 500.0 -300.5 Z
 not a TrueType or OpenType font
 not a TrueType or OpenType font
 the font has no whole `CFF` table
-the font is compressed for the web (WOFF)
+the font is compressed for the web (WOFF): `woff::unpack` makes it one that can be read
 the file has no font 1
 the font has no whole `cmap` table
 a font
