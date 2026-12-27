@@ -137,6 +137,7 @@ export default defineConfig({
 						'docs/reference/tensor',
 						'docs/reference/plot',
 						'docs/reference/gfx',
+						'docs/reference/window',
 						'docs/reference/regex',
 						'docs/reference/task',
 						'docs/reference/term',

@@ -384,6 +384,7 @@ register_stdlib! {
     time => time::DESCRIPTOR;
     toml => toml::DESCRIPTOR;
     websocket => websocket::DESCRIPTOR;
+    window => window::DESCRIPTOR;
     xml => xml::DESCRIPTOR;
     yaml => yaml::DESCRIPTOR;
     net => net::DESCRIPTOR;
@@ -401,7 +402,7 @@ register_stdlib! {
 
 /// Whether standard library module `name` can be compiled for `backend`: `None` if
 /// there's no such module. `file`, `net`, `http`, `os`,
-/// `sqlite` and `compress` need a native build.
+/// `sqlite`, `window` and `compress` need a native build.
 pub fn module_supports(name: &str, backend: Backend) -> Option<bool> {
   MODULES
     .iter()

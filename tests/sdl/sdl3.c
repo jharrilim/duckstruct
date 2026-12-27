@@ -1,0 +1,130 @@
+/* Stands in for SDL 3 in `window_calls_sdl` (tests/programs.rs), which loads it as the real
+ * one: it says in the file `SDL_LOG` names what it's called with, and plays the events below.
+ * With no screen, and no SDL installed, that checks what `window.c` makes of each. How it
+ * declares SDL's structs is as SDL 3.4's headers do, for the fields that are used. */
+
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct { float x, y, w, h; } SDL_FRect;
+typedef struct {
+  uint32_t display, format;
+  int w, h;
+  float pixel_density, refresh_rate;
+  int numerator, denominator;
+  void *internal;
+} SDL_DisplayMode;
+
+static void say(const char *format, ...) {
+  FILE *to = fopen(getenv("SDL_LOG"), "a");
+  va_list args;
+  va_start(args, format);
+  vfprintf(to, format, args);
+  va_end(args);
+  fputc('\n', to);
+  fclose(to);
+}
+
+/* Each event as its bytes: a field is put where SDL's headers have it. */
+#define U8(at, v) event[at] = (v)
+#define U16(at, v) do { uint16_t x = (v); memcpy(event + at, &x, 2); } while (0)
+#define U32(at, v) do { uint32_t x = (v); memcpy(event + at, &x, 4); } while (0)
+#define FLOAT(at, v) do { float x = (v); memcpy(event + at, &x, 4); } while (0)
+#define EVENT(type, window) memset(event, 0, 128); U32(0, type); U32(16, window)
+#define KEY(type, place, key, mod, down, repeat) \
+  EVENT(type, 7); U32(24, place); U32(28, key); U16(32, mod); U8(36, down); U8(37, repeat)
+#define DOWN(place, key, mod) KEY(0x300, place, key, mod, 1, 0)
+#define UP(place, key, mod) KEY(0x301, place, key, mod, 0, 0)
+
+static uint16_t mods;
+
+/* The `n`th event, or false where a call of `events` finds no more. */
+static bool nth(int n, uint8_t *event) {
+  switch (n) {
+    case 0: DOWN(80, 0x40000050u, 0); return true;  /* left */
+    case 1: DOWN(229, 0x400000e5u, 0x2); return true; /* right shift */
+    case 2: DOWN(20, 'q', 0x2); return true;
+    case 3: KEY(0x300, 20, 'q', 0x2, 1, 1); return true;
+    case 4: DOWN(88, 0x40000058u, 0xf00); return true; /* the number pad's Enter */
+    case 5: return false;
+    /* The layout has changed since it was pressed: it's still the same key. */
+    case 6: UP(20, 'a', 0x40); return true;
+    case 7: UP(80, 0x40000050u, 0x80); return true;
+    case 8: EVENT(0x303, 7); { const char *text = "\xc3\xa9"; memcpy(event + 24, &text, sizeof text); } return true;
+    case 9: EVENT(0x400, 7); FLOAT(28, 1.5f); FLOAT(32, 2.25f); return true;
+    case 10: mods = 0x1; EVENT(0x401, 7); U8(24, 1); U8(25, 1); U8(26, 2); FLOAT(28, 3); FLOAT(32, 4); return true;
+    case 11: EVENT(0x402, 7); U8(24, 3); U8(26, 1); FLOAT(28, 5); FLOAT(32, 6); return true;
+    case 12: EVENT(0x403, 7); FLOAT(24, 0.5f); FLOAT(28, -1); FLOAT(36, 7); FLOAT(40, 8); return true;
+    case 13: EVENT(0x206, 7); U32(20, 800); U32(24, 400); return true;
+    case 14: EVENT(0x20d, 7); return true;
+    case 15: EVENT(0x20f, 7); return true;
+    case 16: EVENT(0x20e, 7); return true;
+    case 17: EVENT(0x210, 8); return true; /* the other window's */
+    case 18: EVENT(0x210, 99); return true; /* none's */
+    case 19: EVENT(0x205, 7); return true; /* moved: not one that's told of */
+    case 20: EVENT(0x1000, 0); return true;
+    case 21: return false;
+    case 22: EVENT(0x204, 7); return true; /* to be drawn again */
+    case 23: EVENT(0x100, 0); return true; /* quit, to both */
+    default: return false;
+  }
+}
+
+bool SDL_PollEvent(void *event) {
+  static int n;
+  return nth(n++, event);
+}
+
+const char *SDL_GetError(void) { return "the stand-in's error"; }
+bool SDL_SetHint(const char *name, const char *value) { say("hint %s=%s", name, value); return true; }
+bool SDL_Init(uint32_t flags) { say("init %x", flags); return !getenv("SDL_NO_SCREEN"); }
+void SDL_Quit(void) { say("quit"); }
+void *SDL_CreateWindow(const char *title, int w, int h, uint64_t flags) {
+  static int windows[2], made;
+  say("window %d %s %dx%d %llx", made + 7, title, w, h, (unsigned long long)flags);
+  windows[made] = made + 7;
+  return &windows[made++];
+}
+void SDL_DestroyWindow(int *w) { say("destroy window %d", *w); }
+uint32_t SDL_GetWindowID(int *w) { return (uint32_t)*w; }
+bool SDL_GetWindowSize(int *window, int *w, int *h) { (void)window; *w = 640; *h = 480; return true; }
+bool SDL_SetWindowTitle(int *w, const char *title) { say("title %d %s", *w, title); return true; }
+uint32_t SDL_GetDisplayForWindow(int *w) { (void)w; return 1; }
+const SDL_DisplayMode *SDL_GetCurrentDisplayMode(uint32_t display) {
+  static SDL_DisplayMode mode = {.refresh_rate = 200};
+  return display == 1 ? &mode : NULL;
+}
+uint16_t SDL_GetModState(void) { return mods; }
+bool SDL_StartTextInput(int *w) { say("typing %d", *w); return true; }
+bool SDL_StopTextInput(int *w) { say("no typing %d", *w); return true; }
+void *SDL_CreateRenderer(int *w, const char *name) { say("renderer %d %s", *w, name ? name : "any"); return w; }
+void SDL_DestroyRenderer(int *r) { say("destroy renderer %d", *r); }
+bool SDL_GetCurrentRenderOutputSize(int *r, int *w, int *h) { (void)r; *w = 800; *h = 401; return true; }
+void *SDL_CreateTexture(int *r, uint32_t format, int access, int w, int h) {
+  say("texture %d %x %d %dx%d", *r, format, access, w, h);
+  return r;
+}
+void SDL_DestroyTexture(int *t) { say("destroy texture %d", *t); }
+bool SDL_SetTextureBlendMode(int *t, uint32_t mode) { (void)t; say("blend %u", mode); return true; }
+bool SDL_SetTextureScaleMode(int *t, int mode) { (void)t; say("scale %d", mode); return true; }
+bool SDL_UpdateTexture(int *t, const void *rect, const uint8_t *p, int pitch) {
+  (void)t;
+  say("pixels %s %d %d,%d,%d,%d", rect ? "part" : "all", pitch, p[0], p[1], p[2], p[3]);
+  return true;
+}
+bool SDL_SetRenderDrawColor(int *r, uint8_t red, uint8_t g, uint8_t b, uint8_t a) {
+  (void)r;
+  say("colour %d,%d,%d,%d", red, g, b, a);
+  return true;
+}
+bool SDL_RenderClear(int *r) { (void)r; say("clear"); return true; }
+bool SDL_RenderTexture(int *r, int *t, const SDL_FRect *from, const SDL_FRect *to) {
+  (void)r, (void)t;
+  say("draw %s at %g,%g %gx%g", from ? "part" : "all", to->x, to->y, to->w, to->h);
+  return true;
+}
+bool SDL_RenderPresent(int *r) { say("present %d", *r); return true; }

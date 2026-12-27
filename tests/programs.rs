@@ -1035,6 +1035,10 @@ fn threads_refuse_what_the_tasks_share() {
       "can't use `db`, which has a database",
     ),
     (
+      "use window::{ Window }\nlet win = Window::hidden(8, 8)\nf go() = thread(f(stop) = win.close())\nlet _ = go().await",
+      "can't use `win`, which has a window",
+    ),
+    (
       "use task::{ channel }\nuse net::{ Connection, connect }\nf go(): Task<number> = {\n  let c: Channel<Connection> = channel()\n  thread(f(stop) = c.length()).await\n}\nprint(go().await)\nprint(match connect(\"127.0.0.1:1\").await { Result::Ok { value } => 1, Result::Err { error } => 2 })",
       "can't capture `c`, which has a connection",
     ),
@@ -2212,6 +2216,149 @@ print(got.late > 0)
   let (stdout, stderr) = run_with_stderr(&mut Command::new(exe)).expect("runs");
   assert_eq!(stdout, "200\n200\ntrue\ntrue\n");
   assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
+}
+
+/// `window` with a stand-in for SDL (`tests/sdl/sdl3.c`), which a program loads as it would the
+/// real one: what it's asked for to open windows and show images in them, and what its events
+/// become. Then what the program says with no screen, with an SDL that has too little, and on a
+/// thread; and that it takes the SDL beside it before any other. (`tests/programs/window_hidden.ds` has the rest, with no SDL.)
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+#[test]
+fn window_calls_sdl() {
+  let program = Program {
+    name: "window_calls_sdl".to_string(),
+    modules: Vec::new(),
+    source: r#"use window::{ Window, Key }
+use gfx::{ Image }
+use thread::{ thread }
+use os::{ args }
+
+f on_a_thread() = thread(f(stop) = match Window::open("thread's", 1, 1) {
+  Result::Ok { value } => "opened",
+  Result::Err { error } => error.message(),
+})
+
+f report(win: Window) {
+  for e in win.events() { print(e) }
+  print(for key in [Key::Left, Key::Shift, Key::Char { c: "q" }, Key::Enter] where win.is_down(key) key)
+}
+
+if args().length() > 0 { print(on_a_thread().await) } else {
+  match Window::open("one 🦆", 320, 240, resizable=true) {
+    Result::Ok { value: win } => {
+      let other = Window::open("two", 64, 64)?
+      print(win.size())
+      win.text_input(true)
+      win.text_input(false)
+      win.set_title("renamed")
+      report(win)
+      let pixels = b"\x01\x02\x03\xff\x04\x05\x06\xff"
+      print(win.show(Image { width: 2, height: 1, rgba: pixels }))
+      print(win.show(Image { width: 2, height: 1, rgba: pixels }, smooth=true))
+      print(win.show(Image { width: 1, height: 2, rgba: pixels }))
+      print(win.shown())
+      report(win)
+      print(win.size())
+      report(win)
+      print(other.events())
+      let first = win.next_frame().await
+      let took = for i in 0..20 |0.0| |sum| sum + win.next_frame().await
+      print([first == 5.0, took >= 95.0, took < 200.0])
+      print([win.close(), win.is_open(), other.is_open()])
+    },
+    Result::Err { error } => print(error.message()),
+  }
+}
+"#
+    .to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  // An SDL made of `source`, in a folder of its own.
+  let sdl = |name: &str, source: &Path| {
+    let at = dir.path().join(name);
+    fs::create_dir_all(&at).expect("a folder");
+    let built = Command::new("clang")
+      .args(["-shared", "-fPIC", "-o"])
+      .arg(at.join("libSDL3.so.0"))
+      .arg(source)
+      .status()
+      .expect("run clang");
+    assert!(built.success(), "{} doesn't compile", source.display());
+    at
+  };
+  let stand_in = sdl(
+    "sdl",
+    &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sdl/sdl3.c"),
+  );
+  let empty = dir.path().join("empty.c");
+  fs::write(&empty, "int SDL_nothing;\n").expect("write");
+  let too_old = sdl("old", &empty);
+  let log = dir.path().join("log.txt");
+  let run_at = |exe: &Path, sdl: &Path, args: &[&str], env: &[(&str, &str)]| {
+    let _ = fs::remove_file(&log);
+    let out = Command::new(exe)
+      .args(args)
+      .env("LD_LIBRARY_PATH", sdl)
+      .env("SDL_LOG", &log)
+      .envs(env.iter().copied())
+      .output()
+      .expect("run the program");
+    let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    let log = fs::read_to_string(&log).unwrap_or_default();
+    format!("{}--- SDL ---\n{}", text, log)
+  };
+  let run = |sdl: &Path, args: &[&str], env: &[(&str, &str)]| run_at(&exe, sdl, args, env);
+  insta::assert_snapshot!("window_calls_sdl", run(&stand_in, &[], &[]));
+  let no_screen = run(&stand_in, &[], &[("SDL_NO_SCREEN", "1")]);
+  assert!(
+    no_screen.starts_with("the stand-in's error\n--- SDL"),
+    "{}",
+    no_screen
+  );
+  assert_eq!(
+    run(&too_old, &[], &[]),
+    "the SDL 3 that was found is too old: it has no SDL_GetError\n--- SDL ---\n"
+  );
+  assert_eq!(
+    run(&stand_in, &["thread"], &[]),
+    "a window can only be opened by the program's first thread\n--- SDL ---\n"
+  );
+
+  // An SDL in the program's own folder, here reached through a link from another: it's taken
+  // before the one that's installed.
+  let game = dir.path().join("game");
+  fs::create_dir_all(&game).expect("a folder");
+  fs::copy(&exe, game.join("game")).expect("copy the program");
+  let link = dir.path().join("link");
+  std::os::unix::fs::symlink(game.join("game"), &link).expect("a link");
+  let beside = game.join("libSDL3.so.0");
+  fs::copy(stand_in.join("libSDL3.so.0"), &beside).expect("copy the stand-in");
+  let no_screen = &[("SDL_NO_SCREEN", "1")];
+  let took_beside = run_at(&link, &too_old, &[], no_screen);
+  assert!(
+    took_beside.starts_with("the stand-in's error\n"),
+    "{}",
+    took_beside
+  );
+  // One there that can't be loaded: the one that's installed does, and with none, it says why.
+  fs::write(&beside, "not a library").expect("write");
+  let took_installed = run_at(&link, &stand_in, &[], no_screen);
+  assert!(
+    took_installed.starts_with("the stand-in's error\n"),
+    "{}",
+    took_installed
+  );
+  let neither = run_at(&link, &game.join("none"), &[], &[]);
+  assert!(
+    neither.starts_with("the SDL 3 beside the program can't be loaded: ")
+      && neither.contains("game/libSDL3.so.0: "),
+    "{}",
+    neither
+  );
 }
 
 /// `term` on a real terminal (docs/design/terminal.md), a pseudo-terminal of 24 rows and 80

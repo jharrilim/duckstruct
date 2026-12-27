@@ -11,7 +11,7 @@ use std::sync::{Mutex, OnceLock};
 
 use codegen::llvm::{
   backtrace, channels, compress, cpu, crypto, ffi, maps, mbedtls, net, sort, sqlite, tasks, tensor,
-  threads, Needs,
+  threads, window, Needs,
 };
 
 use crate::libraries::Used;
@@ -222,6 +222,13 @@ pub(crate) fn link_executable(
       "sqlite" => {
         runtime("sqlite", sqlite::RUNTIME_C);
         sqlite = true;
+      }
+      "window" => {
+        runtime("window", window::RUNTIME_C);
+        // For `dlopen`, in glibc's own library before 2.34.
+        if cfg!(target_os = "linux") {
+          parts.link_flags.push("-ldl");
+        }
       }
       "compress" if needs.compress => {
         runtime("compress", compress::RUNTIME_C);

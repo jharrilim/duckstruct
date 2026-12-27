@@ -1,0 +1,121 @@
+// The game in a window: what's done with the keyboard and mouse there, and the time that passes.
+
+use math::{ Math }
+use window::{ Window, Event, Key, Button, Size, Modifiers }
+use game::{ Game, Phase, new_game, launched, moved_to, step, STEP, WIDTH, HEIGHT, PADDLE_WIDTH }
+use drawing::{ picture }
+
+// What's kept from one frame to the next. `behind` is how many seconds the game has yet to
+// catch up on: less than a step.
+pub struct Playing { game: Game, paused: boolean, behind: f64 }
+
+pub f start(): Playing = Playing { game: new_game(), paused: false, behind: 0.0 }
+
+// One frame, `ms` milliseconds after the last: what's happened since, the steps that were due,
+// and the picture.
+pub f frame(win: Window, was: Playing, ms: f64): Playing {
+  let now = for event in win.events() |was| |now| after(win, now, event)
+  let left = win.is_down(Key::Left) || win.is_down(Key::Char { c: "a" })
+  let right = win.is_down(Key::Right) || win.is_down(Key::Char { c: "d" })
+  let push = if left == right { 0.0 } else if left { -1.0 } else { 1.0 }
+  let now = if now.paused { now } else { caught_up(now, ms, push) }
+  win.show(picture(now.game, now.paused))
+  now
+}
+
+// However long a frame was, steps are all as long, so the game goes the same way at any speed.
+// After a very long one the game waits rather than leaps.
+f caught_up(now: Playing, ms: f64, push: f64): Playing {
+  let behind = now.behind + ms.min(100.0) / 1000.0
+  let steps = (behind / STEP).floor()
+  let game = for _ in 0..steps as i32 |now.game| |game| step(game, push)
+  Playing { ...now, game, behind: behind - steps * STEP }
+}
+
+f after(win: Window, now: Playing, event: Event): Playing = match event {
+  Event::CloseRequested => closed(win, now),
+  Event::Focus { focused: false } => Playing { ...now, paused: now.game.phase == Phase::Playing },
+  Event::PointerMoved { x } => if now.paused {
+    now
+  } else {
+    Playing { ...now, game: moved_to(now.game, across(win.size(), x)) }
+  },
+  Event::PointerDown { button: Button::Left } => pressed(now),
+  Event::KeyDown { key, repeat: false } => match key {
+    Key::Esc => closed(win, now),
+    Key::Char { c: " " } => pressed(now),
+    Key::Enter => pressed(now),
+    Key::Char { c: "p" } => Playing {
+      ...now,
+      paused: !now.paused && now.game.phase == Phase::Playing,
+    },
+    _ => now,
+  },
+  _ => now,
+}
+
+f closed(win: Window, now: Playing): Playing {
+  win.close()
+  now
+}
+
+// The space bar, or the mouse's button: on with whatever is waiting for it.
+f pressed(now: Playing): Playing = if now.paused {
+  Playing { ...now, paused: false }
+} else {
+  Playing { ...now, game: launched(now.game) }
+}
+
+// Where `x` across the window is across the field, which `show` fits in the window's middle.
+f across(size: Size, x: f64): f64 {
+  let scale = ((size.width as f64) / WIDTH).min((size.height as f64) / HEIGHT)
+  (x - ((size.width as f64) - WIDTH * scale) / 2.0) / scale
+}
+
+f key(key: Key): Event = Event::KeyDown { key, held: Modifiers::none(), repeat: false }
+
+f frames(win: Window, playing: Playing, count: i32): Playing =
+  for _ in 0..count |playing| |now| frame(win, now, 1000.0 / 60.0)
+
+test "the arrow keys move the paddle for as long as they're held" {
+  let win = Window::hidden(640, 480)
+  win.send(key(Key::Right))
+  let held = frames(win, start(), 12)
+  assert((held.game.paddle - 212.0).abs() < 2.0)
+  win.send(Event::KeyUp { key: Key::Right, held: Modifiers::none() })
+  assert(frames(win, held, 12).game.paddle == held.game.paddle)
+}
+
+test "the mouse moves the paddle, in a window of any shape" {
+  for (width, height, x) in [(640, 480, 200.0), (960, 480, 360.0), (320, 480, 100.0)] {
+    let win = Window::hidden(width, height)
+    win.send(Event::PointerMoved { x, y: 10.0 })
+    assert(frames(win, start(), 1).game.paddle == 100.0)
+  }
+}
+
+test "the space bar launches the ball, and goes on after a pause" {
+  let win = Window::hidden(640, 480)
+  win.send(key(Key::Char { c: " " }))
+  let launched = frames(win, start(), 2)
+  assert(launched.game.phase == Phase::Playing)
+  win.send(Event::Focus { focused: false })
+  let paused = frames(win, launched, 30)
+  assert(paused.paused && paused.game == launched.game)
+  win.send(key(Key::Char { c: " " }))
+  assert(!frames(win, paused, 1).paused)
+}
+
+test "Esc closes the window" {
+  let win = Window::hidden(640, 480)
+  win.send(key(Key::Esc))
+  frames(win, start(), 1)
+  assert(!win.is_open())
+}
+
+test "the game goes the same way however often there's a frame" {
+  let played = f(ms: f64, count: i32) = for _ in 0..count |pressed(start())| |now|
+    caught_up(now, ms, 0.0)
+  let (slow, fast) = (played(26.0, 104), played(6.5, 416))
+  assert(slow.game == fast.game && slow.game.score > 0)
+}

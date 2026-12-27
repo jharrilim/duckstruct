@@ -1,0 +1,6 @@
+entrypoint = "src/main.ds"
+name = "brick-breaker"
+
+[target]
+backend = "llvm"
+link = true

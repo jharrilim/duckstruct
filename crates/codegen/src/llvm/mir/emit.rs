@@ -2295,6 +2295,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
         };
         Some(crate::llvm::sqlite::emit(&c, builder, *op, &args)?)
       }
+      Op::Window(op, args) => {
+        let args: Vec<BasicValueEnum<'ctx>> = args.iter().map(&value).collect();
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        Some(crate::llvm::window::emit(&c, builder, *op, &args)?)
+      }
       Op::Crypto(op, args) => {
         let args: Vec<BasicValueEnum<'ctx>> = args.iter().map(&value).collect();
         let c = crate::llvm::net::Net {

@@ -1,0 +1,95 @@
+// What the game looks like.
+
+use math::{ Math }
+use gfx::{ Surface, Path, Color, Image }
+use levels::{ Brick, Paint, BRICK_WIDTH, BRICK_HEIGHT }
+use letters::{ lettering, width }
+use game::{ Game, Phase, WIDTH, HEIGHT, TOP, RADIUS, PADDLE_Y, PADDLE_WIDTH, PADDLE_HEIGHT }
+
+let BACKGROUND = Color::hex("#10131a")
+let FAINT = Color::hex("#8a93a6")
+let BRIGHT = Color::hex("#f2f4f8")
+
+let PAINTS = [
+  (Paint::Red, Color::hex("#e5484d")),
+  (Paint::Orange, Color::hex("#f0802b")),
+  (Paint::Yellow, Color::hex("#f2c744")),
+  (Paint::Green, Color::hex("#4cb86b")),
+  (Paint::Blue, Color::hex("#4a8fe7")),
+  (Paint::Silver, Color::hex("#b4bcc9")),
+]
+
+pub f picture(game: Game, paused: boolean): Image {
+  let field = Surface::of(WIDTH as i32, HEIGHT as i32, background=BACKGROUND).fill_rect(
+    0.0,
+    TOP - 1.0,
+    WIDTH,
+    1.0,
+    Color::hex("#2a3040"),
+  )
+  let playing = with_paddle_and_ball(with_bricks(field, game.bricks), game)
+  with_message(with_score(playing, game), game, paused).to_image()
+}
+
+// Every brick of a colour is one path, so there's a fill for each colour rather than each brick.
+f with_bricks(on: Surface, bricks: [Brick]): Surface {
+  let painted = for (paint, color) in PAINTS |on| |on| on.fill_path(
+    rects(for b in bricks where b.paint == paint { (b.x, b.y, BRICK_WIDTH, BRICK_HEIGHT) }),
+    color,
+  )
+  let light = for b in bricks { (b.x, b.y, BRICK_WIDTH, 1.0) }
+  let shade = for b in bricks { (b.x, b.y + BRICK_HEIGHT - 1.0, BRICK_WIDTH, 1.0) }
+  // A silver brick that's been hit has a crack across it.
+  let cracks = for b in bricks where b.paint == Paint::Silver && b.hits == 1 |Path::empty()| |path|
+    path.append(Path::start(b.x + 11.0, b.y)
+      .line_to(b.x + 15.0, b.y + 3.0)
+      .line_to(b.x + 12.0, b.y + 5.0)
+      .line_to(b.x + 17.0, b.y + 8.0))
+  painted
+    .fill_path(rects(light), Color::rgba(255, 255, 255, 0.35))
+    .fill_path(rects(shade), Color::rgba(0, 0, 0, 0.25))
+    .stroke_path(cracks, 1.0, BACKGROUND)
+}
+
+f rects(all: [(f64, f64, f64, f64)]): Path =
+  for (x, y, w, h) in all |Path::empty()| |path| path.append(Path::rect(x, y, w, h))
+
+f with_paddle_and_ball(on: Surface, game: Game): Surface = on
+  .fill_rounded_rect(
+    game.paddle - PADDLE_WIDTH / 2.0,
+    PADDLE_Y,
+    PADDLE_WIDTH,
+    PADDLE_HEIGHT,
+    2.5,
+    BRIGHT,
+  )
+  .fill_circle(game.ball.x, game.ball.y, RADIUS, BRIGHT)
+
+// Along the top: the score, the level, and a ball for each life.
+f with_score(on: Surface, game: Game): Surface {
+  let level = "LEVEL ${game.level + 1}"
+  let words = lettering("SCORE ${game.score}", 11.0, 5.0, 1.0).append(
+    lettering(level, middle(level, 1.0), 5.0, 1.0),
+  )
+  for i in 0..game.lives |on.fill_path(words, FAINT)| |on|
+    on.fill_circle(WIDTH - 14.0 - (i as f64) * 9.0, 7.5, RADIUS, BRIGHT)
+}
+
+f with_message(on: Surface, game: Game, paused: boolean): Surface {
+  let (title, more) = if paused {
+    ("PAUSED", "SPACE TO GO ON")
+  } else {
+    match game.phase {
+      Phase::Serving => ("", "SPACE TO LAUNCH"),
+      Phase::Playing => ("", ""),
+      Phase::Won => ("YOU WIN", "SPACE TO PLAY AGAIN"),
+      Phase::Lost => ("GAME OVER", "SPACE TO PLAY AGAIN"),
+    }
+  }
+  on
+    .fill_path(lettering(title, middle(title, 4.0), 130.0, 4.0), BRIGHT)
+    .fill_path(lettering(more, middle(more, 1.0), 165.0, 1.0), FAINT)
+}
+
+// Where `text` starts, to be in the middle.
+f middle(text: string, size: f64): f64 = ((WIDTH - width(text, size)) / 2.0).floor()

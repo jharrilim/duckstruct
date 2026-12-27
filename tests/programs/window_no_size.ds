@@ -1,0 +1,7 @@
+// skip-js: `window` needs a native build
+// A window with no room in it is a bug in the program: it stops.
+use window::{ Window }
+struct In { w: i32 }
+let i = match In::decode("{\"w\": 0}") { Result::Ok { value } => value, Result::Err { error } => In { w: 1 } }
+print(Window::hidden(i.w + 1, 8).size())
+print(Window::hidden(i.w, 8).size())

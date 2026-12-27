@@ -4,6 +4,7 @@ expression: "lines.join(\"\\n\")"
 ---
 annotations: live=0 allocations=0 bytes=0
 array_dot: live=0 allocations=234 bytes=82671
+array_equal_kinds: live=0 allocations=91 bytes=4027
 array_methods_on_parameters: live=0 allocations=21 bytes=3359
 array_params_keep_their_type: live=0 allocations=223 bytes=8738
 array_parts: live=0 allocations=185 bytes=8458
@@ -55,6 +56,7 @@ crypto_passwords: live=0 allocations=3153 bytes=133821
 csv_hex_base32: live=0 allocations=1859 bytes=88379
 declarations_before_called_functions: live=0 allocations=54 bytes=2117
 declared_sets: live=0 allocations=99 bytes=7152
+destructure_tuple_unions: live=0 allocations=190 bytes=6677
 destructuring: live=0 allocations=2 bytes=88
 early_end_known_arguments: live=0 allocations=5 bytes=144
 element_of_nothing: live=0 allocations=41 bytes=2037
@@ -375,6 +377,7 @@ while_loops: live=0 allocations=11 bytes=340
 while_true_breaks: live=0 allocations=13 bytes=907
 whole_literals_together: live=0 allocations=54 bytes=3557
 wider_declared_results: live=0 allocations=17 bytes=625
+window_hidden: live=0 allocations=271 bytes=24758
 with_let: live=0 allocations=52 bytes=1701
 with_let_async: live=0 allocations=87 bytes=3945
 within: live=0 allocations=597 bytes=24088
