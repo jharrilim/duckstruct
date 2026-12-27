@@ -30,6 +30,10 @@
 //! - what the backend writes for itself (`ds_set_...`) is written again for each (`LlvmGenerator::code`), and
 //!   `llvm::vectors::mixes_kinds` looks over the whole.
 //!
+//! What comes to a `dot4`, by itself or in what it calls, has one more: for processors with AVX2 and AVX-VNNI, which add up
+//! products of bytes at once. It's picked where there's no AVX-512. It calls others of its kind where there are any, and
+//! those for AVX2 where there aren't, which have vectors in the same registers.
+//!
 //! The top level picks too, if it has a vector in a loop. Tasks don't: LLVM takes those apart, and what each part
 //! would have to say for itself isn't worth it before something needs it.
 //!
@@ -39,7 +43,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::effects::Loops;
 use super::{Block, BlockId, Function, Inst, Kind, Op, Program};
-use super::{Target, Terminator, ThreadOp, Var, VarInfo, Wide};
+use super::{Target, Terminator, ThreadOp, Var, VarInfo, VectorOp, Wide};
 use crate::llvm::LlvmGenerator;
 
 /// What the name of the version for any processor ends with.
@@ -49,6 +53,7 @@ const ANY: &str = ".any";
 fn suffix(wide: Wide) -> &'static str {
   match wide {
     Wide::W256 => ".wide",
+    Wide::W256Vnni => ".vnni",
     Wide::W512 => ".widest",
   }
 }
@@ -56,7 +61,8 @@ fn suffix(wide: Wide) -> &'static str {
 /// Whether `name` is of a version of the top level.
 pub(super) fn is_top_level(name: &str) -> bool {
   let version = name.strip_prefix("main");
-  version.is_some_and(|v| [ANY, suffix(Wide::W256), suffix(Wide::W512)].contains(&v))
+  let suffixes = [Wide::W256, Wide::W256Vnni, Wide::W512].map(suffix);
+  version.is_some_and(|v| v == ANY || suffixes.contains(&v))
 }
 
 /// Gives the names of the functions that only run where there's nothing wider, which needn't ask again.
@@ -67,7 +73,7 @@ pub(crate) fn make_versions(program: &mut Program, generator: &LlvmGenerator) ->
   }
   let mut functions = std::mem::take(&mut program.functions);
   if all.top_level {
-    let to_pick = picks(&program.main);
+    let to_pick = picks(&program.main, all.products.contains(&program.main.name));
     functions.push(std::mem::replace(&mut program.main, to_pick));
   }
   let mut narrow = HashSet::new();
@@ -84,9 +90,13 @@ pub(crate) fn make_versions(program: &mut Program, generator: &LlvmGenerator) ->
       false => program.source_names.get(&f.name).cloned(),
     };
     if picks_one && !is_top {
-      program.functions.push(picks(&f));
+      program
+        .functions
+        .push(picks(&f, all.products.contains(&f.name)));
     }
-    for wide in [None, Some(Wide::W256), Some(Wide::W512)] {
+    let vnni = all.products.contains(&f.name).then_some(Wide::W256Vnni);
+    let kinds = [Some(Wide::W256), vnni, Some(Wide::W512)];
+    for wide in std::iter::once(None).chain(kinds.into_iter().flatten().map(Some)) {
       let mut one = f.clone();
       // (One that doesn't pick is still what's called from outside.)
       one.name.push_str(match wide {
@@ -118,6 +128,8 @@ struct Versions {
   top_level: bool,
   /// Those that others with versions call.
   called: HashSet<String>,
+  /// Those with versions that come to a `dot4`.
+  products: HashSet<String>,
 }
 
 impl Versions {
@@ -195,11 +207,16 @@ impl Versions {
         }
       }
       if cannot.is_empty() {
+        let versions = picked.iter().chain(&given);
+        let mut with: Vec<&Function> = versions.map(|f| by_name[f.as_str()]).collect();
+        with.extend(top_level.then_some(&program.main));
+        let products = come_to_products(&with, calls);
         return Versions {
           picked,
           given,
           top_level,
           called,
+          products,
         };
       }
       without.extend(cannot);
@@ -213,12 +230,43 @@ impl Versions {
         continue;
       };
       let own = match f.wide {
+        Some(Wide::W256Vnni) if self.products.contains(func) => suffix(Wide::W256Vnni),
+        Some(Wide::W256Vnni) if self.picked.contains(func) || self.given.contains(func) => {
+          suffix(Wide::W256)
+        }
         Some(wide) if self.picked.contains(func) || self.given.contains(func) => suffix(wide),
         None if self.picked.contains(func) => ANY,
         _ => continue,
       };
       func.push_str(own);
     }
+  }
+}
+
+/// The names of those of `functions` that have a `dot4`, or call one of them that does.
+fn come_to_products(
+  functions: &[&Function],
+  calls: impl Fn(&Function) -> Vec<String>,
+) -> HashSet<String> {
+  let has = |f: &&&Function| {
+    let mut insts = f.blocks.iter().flat_map(|b| &b.insts);
+    insts.any(|i| matches!(i.op, Op::Vector(VectorOp::Dot4, _)))
+  };
+  let mut found: HashSet<String> = functions
+    .iter()
+    .filter(has)
+    .map(|f| f.name.clone())
+    .collect();
+  loop {
+    let others = functions.iter().filter(|f| !found.contains(&f.name));
+    let more: Vec<String> = others
+      .filter(|f| calls(f).iter().any(|c| found.contains(c)))
+      .map(|f| f.name.clone())
+      .collect();
+    if found.is_empty() || more.is_empty() {
+      return found;
+    }
+    found.extend(more);
   }
 }
 
@@ -253,8 +301,8 @@ fn loops_with_vector(f: &Function) -> bool {
   })
 }
 
-/// The function that goes on with the version of `f` for the processor it's on.
-fn picks(f: &Function) -> Function {
+/// The function that goes on with the version of `f` for the processor it's on, which has one for AVX-VNNI if `products`.
+fn picks(f: &Function, products: bool) -> Function {
   let given: Vec<Var> = (0..f.params.len() as u32).map(Var).collect();
   let mut vars: Vec<VarInfo> = f
     .params
@@ -287,8 +335,13 @@ fn picks(f: &Function) -> Function {
     };
     block(has, Op::HasWide(wide), term)
   };
-  let mut blocks = vec![asks(Wide::W256, 1, 2), asks(Wide::W512, 3, 4)];
-  for own in [ANY, suffix(Wide::W512), suffix(Wide::W256)] {
+  // (AVX-VNNI is asked about last, as processors with AVX-512 mayn't have it.)
+  let narrower = if products { 6 } else { 4 };
+  let mut blocks = vec![asks(Wide::W256, 1, 2), asks(Wide::W512, 3, narrower)];
+  let last = products.then(|| asks(Wide::W256Vnni, 5, 4));
+  let mut kinds = vec![ANY, suffix(Wide::W512), suffix(Wide::W256)];
+  kinds.extend(products.then_some(suffix(Wide::W256Vnni)));
+  for own in kinds {
     let gives = var(f.ret);
     let call = Op::Call {
       func: format!("{}{own}", f.name),
@@ -296,6 +349,7 @@ fn picks(f: &Function) -> Function {
     };
     blocks.push(block(gives, call, Terminator::Ret(gives)));
   }
+  blocks.extend(last);
   Function {
     name: f.name.clone(),
     params: given,

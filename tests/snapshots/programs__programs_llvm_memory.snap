@@ -343,6 +343,7 @@ simd_products: live=0 allocations=4585 bytes=261365
 simd_small_integers: live=0 allocations=4751 bytes=286378
 simd_store_loops: live=0 allocations=270 bytes=117757
 simd_versions: live=0 allocations=414 bytes=21830
+simd_versions_products: live=0 allocations=1700 bytes=95809
 simd_versions_top: live=0 allocations=146 bytes=5996
 sleep: live=0 allocations=120 bytes=4942
 small_maps: live=0 allocations=3756 bytes=192574

@@ -59,7 +59,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         let call = |with| -> Result<(), String> {
           let suffix = match with {
             None => "any",
-            Some(Wide::W256) => "wide",
+            Some(Wide::W256 | Wide::W256Vnni) => "wide",
             Some(Wide::W512) => "widest",
           };
           let dot = rc.dot_with(&format!("{name}.{suffix}"), float_t, with)?;
