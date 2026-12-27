@@ -1,6 +1,6 @@
 # Vectors of numbers (SIMD)
 
-Status: steps 1 to [6](#step-6-as-built) are built. The first measurements here are of prototypes in C and LLVM IR, but where they say Duckstruct.
+Status: steps 1 to [6](#step-6-as-built) are built, and [7](#step-7-matmul-stays-in-c) was tried: `matmul` stays in C. The first measurements here are of prototypes in C and LLVM IR, but where they say Duckstruct.
 Asked for in [issue 59](https://github.com/jharrilim/duckstruct/issues/59). [What was to be decided](#decided) is at the end.
 
 A vector here is a few numbers that a processor works with at once: 16 `f32`s, or 64 `u8`s. LLVM makes most simple loops do that by themselves.
@@ -141,7 +141,8 @@ Each is a pull request, and measured before the next.
    - [As built](#step-5-as-built).
 6. **VNNI without AVX-512** (Intel's laptops since 2021), **and ARM's `dotprod`,** each a further copy of only the functions with `dot4`. The first was 380 to 150 ns in the prototype.
    - Built, [as here](#step-6-as-built), with `i8mm` as well.
-7. **`matmul` in Duckstruct,** to see whether it can do without `tensor.c`. If it's 5% slower, `tensor.c` stays, and this says why.
+7. **Tried. `matmul` in Duckstruct,** to see whether it can do without `tensor.c`. If it's 5% slower, `tensor.c` stays, and this says why.
+   - It's 16 to 26% slower with AVX-512, so [it stays](#step-7-matmul-stays-in-c).
 
 1 and 2 are most of the work. After 4, the issue's example can be written.
 
@@ -365,6 +366,46 @@ three times, for any, for `dotprod` and for `i8mm`. **None of it is measured, as
 It's tested by an emulator, which has all three kinds: the programs with vectors, 80 random ones of `dot4` with numbers at the ends of their types, and what the system says.
 
 **Compiling a large function** is quicker, on any processor: which blocks come before which was worked out with a set for each block. `simd_products` took 105 s, and takes 9.
+
+## Step 7: `matmul` stays in C
+
+`tensor.c`'s way was written in Duckstruct: tiles of a few rows, whose sums stay in registers, over strips of the right-hand matrix that are copied next to each other. A tile is one loop, and this is it with two rows and one vector across:
+
+```duckstruct nocheck
+let sums = for k in 0..deep |{ s0: zero, s1: zero }| |s| {
+  let x = f32x16::load(b, at + k * apart)
+  let y0 = f32x16::splat(a[from + k])
+  let y1 = f32x16::splat(a[from + mid + k])
+  { s0: y0.mul_add(x, s.s0), s1: y1.mul_add(x, s.s1) }
+}
+```
+
+Two n × n matrices of `f32`s, in ns for each number multiplied and added, and how many times as long as `tensor.c` that is. The best of 15, in turns with it, on one processor with AVX-512 that's told it's each kind. A second run was within 0.1 of each ratio, and mostly 0.03:
+
+| n | 32 | 64 | 256 | 512 |
+|---|--:|--:|--:|--:|
+| **AVX-512,** `tensor.c` | 0.0149 | 0.0126 | 0.0122 | 0.0129 |
+| 8 rows by two `f32x16` | 0.0188, 1.26 | 0.0148, 1.18 | 0.0152, 1.24 | 0.0152, 1.17 |
+| 6 rows by one | 0.0263, 1.82 | 0.0219, 1.73 | 0.0203, 1.64 | 0.0202, 1.58 |
+| **AVX2,** `tensor.c` | 0.0227 | 0.0194 | 0.0198 | 0.0205 |
+| 8 by two | 0.0398, 1.76 | 0.0354, 1.82 | 0.0341, 1.72 | 0.0347, 1.69 |
+| 6 by one | 0.0273, 1.25 | 0.0226, 1.16 | 0.0206, 1.08 | 0.0208, 1.05 |
+| **Any processor,** `tensor.c` | 0.0634 | 0.0583 | 0.0579 | 0.0584 |
+| 8 by two | 0.0609, 0.96 | 0.0575, 0.99 | 0.0566, 0.98 | 0.0572, 0.98 |
+| 6 by one | 0.0643, 1.03 | 0.0601, 1.03 | 0.0591, 1.03 | 0.0596, 1.03 |
+
+The numbers were the same as `tensor.c`'s. It only did widths that are a multiple of a tile's, and `f32`: the rest would have been written if this had been quick enough.
+
+**The loop itself is as good as C's.** With AVX-512, a round of 8 by two is 16 `vfmadd`, 8 numbers spread over a register, two loads and four instructions to go round: fewer than `tensor.c`'s. All its checks went ahead of it. What's slower is around that:
+
+- **One shape for all processors.** AVX-512 has 32 registers, so a tile of 16 sums keeps it busy. AVX2 has 16, half as wide: there the same tile's sums are 32 registers' worth, and most go to memory and back in each round. A tile that fits AVX2 has 6 sums
+  with AVX-512, which waits for them. `tensor.c` has a shape for each, and a program [can't ask](#decisions) which processor it's on. This is the one that no work on the compiler's loops would mend.
+- **Where an array's numbers start,** 24 bytes into a block. So each load of 64 bytes from a strip is of two cache lines, and `tensor.c` puts its strips where none is. Its own strips moved by 24 bytes cost it 12 to 14% at 512 and 1,024, and nothing at 64, where it makes none.
+- **About 30 ns for each tile,** to ask whether all that it reads and writes is there. That's nearly all of the difference at 32 and 64, and 4% where a tile goes down 256.
+- **Setting the answer to 0 first** is 1 to 2% for large matrices, and 6 to 7% at 32 and 128. `tensor.c` is given room that isn't set yet.
+
+**What would change this.** Arrays whose numbers start at a cache line, for the large ones at least, would be of use to every loop with vectors: it's what [step 4](#step-4-as-built)'s loop was over its aim by. That isn't enough here without a way to say how many
+registers there are, such as a number that each version has its own of. Nothing else has asked for one yet.
 
 ## Tests
 
