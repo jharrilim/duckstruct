@@ -432,7 +432,10 @@ impl TyCheck {
       .trait_impl_methods
       .keys()
       .filter(|(_, t, _)| t == for_type)
-      .map(|(trait_name, _, method)| {
+      .map(|(trait_name, _, method)| (trait_name, method))
+      // And those of an impl that's being checked, which may call them on others of its type.
+      .chain(self.methods_being_made(for_type))
+      .map(|(trait_name, method)| {
         let arity = self
           .trait_requirements
           .get(trait_name)
@@ -448,6 +451,7 @@ impl TyCheck {
       })
       .collect();
     methods.sort_by(|a, b| a.0.cmp(&b.0));
+    methods.dedup_by(|a, b| a.0 == b.0);
     methods
   }
 

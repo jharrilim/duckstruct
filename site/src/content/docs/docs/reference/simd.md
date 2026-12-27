@@ -34,6 +34,7 @@ A program with them runs on any processor of its kind: see [Which processors](#w
 | --- | --- |
 | [`at`](#at) | Returns the number at index `i`, from 0. |
 | [`load`](#load) | Returns the vector of the numbers of `xs` from index `at` on. |
+| [`mul_add`](#mul_add) | Returns the vector times `by`, plus `plus`, in each place. |
 | [`splat`](#splat) | Returns a vector that has `x` in every place. |
 | [`store`](#store) | Returns `xs` with the vector's numbers in place of its own from index `at` on. |
 | [`sum`](#sum) | Returns the vector's numbers added up. |
@@ -80,6 +81,26 @@ Any `at` is as good as another: it needn't be a multiple of `N`.
 
 **Stops the program** when `xs` doesn't have `N` numbers there. A loop does what's left at an array's end one by
 one: see [An array's last numbers](#an-arrays-last-numbers).
+
+### `mul_add`
+
+```duckstruct nocheck
+f mul_add(self, by: V, plus: V): V
+```
+
+Returns the vector times `by`, plus `plus`, in each place.
+
+It does in one instruction what `v * by + plus` does in two, where the processor has one for it. That rounds each result
+once, where `*` and `+` round it twice. Elsewhere it does those: on an older processor, and in a function that's made for
+[any processor](#which-processors). So its last digits can differ from one to another, as those of [`dot`](../arrays/#dot) can.
+`v * by + plus` is the same everywhere.
+
+```duckstruct
+use simd::{ f32x4 }
+
+let v = f32x4::load([1, 2, 3, 4], 0)
+print(v.mul_add(f32x4::splat(10), f32x4::splat(0.5)))   // f32x4 { 10.5, 20.5, 30.5, 40.5 }
+```
 
 ### `splat`
 
@@ -219,7 +240,7 @@ f distance(a: [f32], b: [f32]): f32 {
   let whole = a.length() / 16
   let sums = for i in 0..whole |f32x16::splat(0)| |sums| {
     let apart = f32x16::load(a, i * 16) - f32x16::load(b, i * 16)
-    sums + apart * apart
+    apart.mul_add(apart, sums)
   }
   for i in whole * 16..a.length() |sums.sum()| |sum| {
     let apart = a[i] - b[i]
@@ -242,7 +263,16 @@ what's left one by one.
 A program with any of these types runs on every processor of its kind, old ones too. One that can't work with 16 `f32`s at once does it as two
 eights or four fours. So choose the longest that suits the loop, and not one for each processor.
 
-For now that's what all of them do: a program is made for what every processor of its kind has, which is 4 `f32`s or 2 `f64`s at once.
+On x86-64, a function with a vector in a loop is made three times: for any processor, for those with AVX2, which work with 8 `f32`s or 4
+`f64`s at once, and for those with AVX-512, with twice as many. Calling it goes to the one for the processor that the program is on. There's
+nothing to write for that, but where the loop is matters:
+
+- **A function that's given or gives a vector, or that has none in a loop, doesn't choose by itself.** Called by one that has chosen, it's of
+  the same kind. Called from elsewhere, it's the one for any processor. So have the whole loop in a function that's given arrays and gives a number
+  or an array, as `distance` does.
+- **At the top level,** everything is made three times if there's a loop with vectors in it.
+- **An `async` function,** or a top level that awaits, is only made for any processor. Have it call a function that has the loop.
+- **A [dev build](../../cli/#profiles),** as `ds run` makes, is only for any processor, so `mul_add` rounds twice there.
 
 ### As text and JSON
 

@@ -44,6 +44,7 @@ print([1, 2].get(5))            // Option::None
 | [`Set`](#set) | Holds values each once. |
 | [`Sub`](#sub) | Gives a type `-` between two values. |
 | [`TextError`](#texterror) | Says where bytes stop being UTF-8 text. |
+| [`ToString`](#tostring) | Says how a type is written. |
 
 ## Functions
 
@@ -67,7 +68,7 @@ Writes a value on its own line. It returns no value, so its result can't be used
 
 Numbers are written the way JavaScript writes them (`3.5`, `120`, `0.30000000000000004`),
 with either backend, and anything that isn't a number, a string or a boolean as it's written
-in a program: see [Printing](../../syntax/#printing). It doesn't take
+in a program, or as its [`ToString`](#tostring) says: see [Printing](../../syntax/#printing). It doesn't take
 [bytes](../bytes/#things-bytes-dont-do).
 
 ```duckstruct
@@ -373,6 +374,41 @@ Says where bytes stop being UTF-8 text.
 
 It's what bytes' [`to_text()`](../bytes/#to_text) returns when they aren't. It implements [`Error`](#error). See [`TextError`](../bytes/#texterror) on
 the Bytes page.
+
+### `ToString`
+
+```duckstruct nocheck
+trait ToString {
+  f to_string(self): string;
+}
+```
+
+Says how a type is written.
+
+[`print`](#print), a string's `${x}` and a failed [`assert`](../../testing/) write a struct or an
+enum that implements it as its `to_string` says, also one inside an array, a map or another struct. Numbers,
+strings and booleans implement it, and other built-in types can't.
+
+#### `ToString.to_string`
+
+```duckstruct nocheck
+f to_string(self): string
+```
+
+Returns the value as text.
+
+It can't put `self` itself in a string, which would call it again without end.
+
+```duckstruct
+struct Celsius { degrees: number }
+
+impl ToString for Celsius { f to_string(self) = "${self.degrees}°C" }
+
+let today = Celsius { degrees: 21 }
+print(today)              // 21°C
+print("it's ${today}")    // it's 21°C
+print([today])            // [21°C]
+```
 
 ## Notes
 

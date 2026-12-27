@@ -81,6 +81,18 @@ print([win.clipboard()])
 print([win.set_clipboard("a\u{0}🦆\n${input.letter}"), win.clipboard() == "a\u{0}🦆\n${input.letter}"])
 print([Window::hidden(1, 1).clipboard(), if win.set_clipboard("") { win.clipboard() } else { "not set" }])
 
+// On a screen that shows things larger. What's in the queue isn't so yet.
+print([win.scale(), win.pixels() == win.size()])
+let fine = Window::hidden(input.width + 1, input.height, scale=1.5)
+print((fine.size(), fine.scale(), fine.pixels()))
+fine.send(Event::Resized { width: 100, height: 50 })
+fine.send(Event::Rescaled { scale: 2 })
+print(fine.pixels())
+print(fine.events())
+print((fine.size(), fine.scale(), fine.pixels()))
+fine.close()
+print((fine.size(), fine.scale(), fine.pixels()))
+
 // Frames are a 60th of a second, and don't wait.
 print((win.next_frame().await * 60.0).round())
 print([win.set_title("other"), win.text_input(true), win.is_open()])

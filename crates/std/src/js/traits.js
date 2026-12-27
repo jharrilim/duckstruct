@@ -17,6 +17,9 @@ Duckstruct.Lib.Traits =
     // traits[name] = the trait's method names
     var traits = {};
 
+    // What the trait by which a type says how it's written (`ToString`) is called here.
+    var writes;
+
     function typeKey(value) {
       switch (typeof value) {
         case "number":
@@ -92,6 +95,15 @@ Duckstruct.Lib.Traits =
       compare: function (a, b, trait, blocking) {
         var found = own(a, trait, "compare");
         return found ? run(found, blocking)(a, b) : Duckstruct.Lib.Values.compare(a, b);
+      },
+      // Has values be written by the `to_string` of `trait` that their types have.
+      writeBy: function (trait) {
+        writes = trait;
+      },
+      // The function that writes `value`, if its type says how it's written.
+      text: function (value) {
+        var found = writes && own(value, writes, "to_string");
+        return found && found.fn;
       },
       // Marks `value` as an instance of struct `name`.
       tag: function (value, name) {

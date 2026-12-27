@@ -840,6 +840,10 @@ fn check_kinds(
         }
         VectorOp::At => (2, is_vector && is_int(1) && gives == number_of(of(0))),
         VectorOp::Sum => (1, is_vector && gives == number_of(of(0))),
+        VectorOp::MulAdd => {
+          let same = (0..3).all(|i| of(i) == gives);
+          (3, is_vector && same)
+        }
         VectorOp::Neg => (1, is_vector && gives == of(0)),
         VectorOp::Add | VectorOp::Sub | VectorOp::Mul | VectorOp::Div => {
           (2, is_vector && gives == of(0) && of(1) == of(0))

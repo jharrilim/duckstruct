@@ -249,7 +249,7 @@ Returns the query's names and values, decoded, in order: `url::parse_query(u.que
 f to_string(self): string
 ```
 
-Returns the URL as text.
+Returns the URL as text, which is also how `print` and a string's `${...}` write it.
 
 The scheme and host are in lowercase, `user` and `password` are encoded again, and a `?`, `#`
 or `:` with nothing after it is left out. A URL with no host is written without `//`, except

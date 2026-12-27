@@ -51,14 +51,21 @@ pub enum WideLoops {
   None,
 }
 
-pub(crate) fn widen_loops(program: &mut Program, generator: &LlvmGenerator, which: WideLoops) {
+/// `narrow` are the functions that only run where there's nothing wider (`make_versions`).
+pub(crate) fn widen_loops(
+  program: &mut Program,
+  generator: &LlvmGenerator,
+  which: WideLoops,
+  narrow: &HashSet<String>,
+) {
   let fewest = match which {
     WideLoops::Long => FEWEST,
     WideLoops::Any => 1,
     WideLoops::None => return,
   };
   let mut made = Vec::new();
-  for f in program.functions.iter_mut().chain([&mut program.main]) {
+  let functions = program.functions.iter_mut().chain([&mut program.main]);
+  for f in functions.filter(|f| f.wide.is_none() && !narrow.contains(&f.name)) {
     let loops = Loops::of(f);
     let mut heads: Vec<usize> = loops.innermost_counted().map(|(h, _)| h).collect();
     heads.sort_unstable();
@@ -130,7 +137,8 @@ fn find(func: &Function, generator: &LlvmGenerator, head: usize) -> Option<Found
       Op::ArrayInit(_, _, v) => counted(v),
       _ => inst.dest.is_some_and(counted),
     };
-    if !light || counts || matches!(inst.op, Op::ArithOk(..)) {
+    // (What has vectors is seen to by `versions`.)
+    if !light || counts || matches!(inst.op, Op::ArithOk(..) | Op::Vector(..)) {
       return None;
     }
   }
@@ -498,6 +506,7 @@ fn copy_of(func: &Function, generator: &LlvmGenerator, found: &Found, name: Stri
     coroutine: false,
     at: func.at,
     wide: Some(Wide::W256),
+    from_narrow: true,
   };
 
   let mut new: HashMap<Var, Var> = HashMap::new();

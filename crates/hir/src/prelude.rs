@@ -39,6 +39,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "Rem",
   "Neg",
   "Compare",
+  "ToString",
   "Search",
   "TextError",
   "ToText",

@@ -510,6 +510,8 @@ Duckstruct.Lib.Values =
       }
       if (isForeign(v)) return kind(v);
       var name = v[STRUCT];
+      var says = name !== undefined && Duckstruct.Lib.Traits && Duckstruct.Lib.Traits.text(v);
+      if (says) return says(v);
       var keys = (name !== undefined && declared[name]) || Object.keys(v).sort();
       var own = name === undefined ? "" : name.slice(name.lastIndexOf("/") + 1);
       // The prelude's `Set`: its elements alone.
@@ -618,6 +620,11 @@ Duckstruct.Lib.Values =
       return typeof v === "object" || typeof v === "function" ? text(v) : v;
     }
 
+    // `v` in a string, `"${v}"`, where its type may say how it's written.
+    function string(v) {
+      return isObject(v) ? text(v) : v;
+    }
+
     return {
       equals: equals,
       add: add,
@@ -634,6 +641,7 @@ Duckstruct.Lib.Values =
       text: text,
       json: json,
       printed: printed,
+      string: string,
       fit: fit,
       big: big,
       idiv: idiv,

@@ -1073,6 +1073,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
   fn writes_values(&self) -> &'static str {
     self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
     self.writes.set(true);
+    // (By the types that say how they're written: `Traits.writeBy`.)
+    if let Some((trait_name, _)) = self.tycheck.own_text() {
+      self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+      let mut uses = self.dynamic_trait_uses.borrow_mut();
+      uses.insert(trait_name.to_string());
+    }
     VALUES
   }
 
@@ -1491,6 +1497,17 @@ impl<'tycheck> JsGenerator<'tycheck> {
         js_string(trait_name, '"'),
         methods.join(", ")
       ));
+      if self
+        .tycheck
+        .own_text()
+        .is_some_and(|(t, _)| t == trait_name)
+      {
+        done.js.push(format!(
+          "{}.writeBy({});",
+          TRAITS,
+          js_string(trait_name, '"')
+        ));
+      }
     }
     for (for_type, method, fn_idx, takes_receiver, trait_name) in self.tycheck.trait_impls() {
       let key = (for_type.clone(), method.clone(), trait_name.clone());
@@ -3126,7 +3143,17 @@ impl<'tycheck> JsGenerator<'tycheck> {
         if !starts_with_text {
           out.push("\"\"".to_string());
         }
-        out.extend(parts.iter().map(|p| self.generate_operand(p)));
+        for part in parts {
+          let ty = self.tycheck.ty_db.expr(part).ty();
+          out.push(match self.tycheck.may_have_own_text(&ty) {
+            true => format!(
+              "{}.string({})",
+              self.writes_values(),
+              self.generate_expr(part)
+            ),
+            false => self.generate_operand(part),
+          });
+        }
         format!("({})", out.join(" + "))
       }
       // `a..b`, built when it runs (a short one with known ends is a literal, above).

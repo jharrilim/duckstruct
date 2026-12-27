@@ -1,0 +1,4 @@
+backtrace:
+  in simd/f32x8::load
+  in gathered
+  in the top level

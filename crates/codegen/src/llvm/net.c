@@ -2546,13 +2546,12 @@ static int until_limit(void) {
  * connections kept long enough, and finishes the timers that are due. */
 static void expire(void) {
   int64_t now = 0;
-#ifdef DS_CANCEL
-  int on_the_way = ready_head != NULL;
-#endif
   while (timer_count && now_ms() >= timers[0].at) {
     timer t = timers[0];
 #ifdef DS_CANCEL
-    if (t.watch && on_the_way) break;
+    /* What came before it goes first, a timer finished here too: with both late, as when the program was
+     * busy, the one due first still is. */
+    if (t.watch && ready_head) break;
 #endif
     remove_timer(0);
 #ifdef DS_CANCEL

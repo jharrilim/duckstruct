@@ -165,6 +165,7 @@ large_inputs_in_linear_time: live=0 allocations=819026 bytes=36656818
 large_values: live=0 allocations=757 bytes=27238
 large_whole_numbers: live=0 allocations=20 bytes=971
 last_pushed: live=0 allocations=468 bytes=19439
+late_timers: live=0 allocations=65 bytes=2746
 later_block_functions: live=0 allocations=0 bytes=0
 later_function_names: live=0 allocations=1 bytes=39
 later_functions: live=0 allocations=13 bytes=874
@@ -319,6 +320,8 @@ side_effects: live=0 allocations=0 bytes=0
 simd: live=0 allocations=2527 bytes=110508
 simd_beside_loops: live=0 allocations=148 bytes=32144
 simd_held: live=0 allocations=864 bytes=56055
+simd_versions: live=0 allocations=414 bytes=21830
+simd_versions_top: live=0 allocations=146 bytes=5996
 sleep: live=0 allocations=120 bytes=4942
 small_maps: live=0 allocations=3756 bytes=192574
 small_numbers: live=0 allocations=2 bytes=64
@@ -361,6 +364,8 @@ thread_basics: live=0 allocations=135 bytes=5914
 thread_copies_and_sets: live=0 allocations=66 bytes=3312
 thread_types: live=0 allocations=71 bytes=2790
 time_dates: live=0 allocations=4450 bytes=152353
+to_string: live=0 allocations=423 bytes=14665
+to_string_held: live=0 allocations=253 bytes=8391
 toml: live=0 allocations=17391 bytes=749271
 top_level_redefinition: live=0 allocations=0 bytes=0
 totals: live=0 allocations=43 bytes=155874
@@ -384,7 +389,7 @@ type_functions: live=0 allocations=125 bytes=5514
 type_parameters_in_unions: live=0 allocations=51 bytes=2372
 type_params_in_bodies: live=0 allocations=231 bytes=8304
 typed_traits: live=0 allocations=0 bytes=0
-ui: live=0 allocations=676676 bytes=318224281
+ui: live=0 allocations=681303 bytes=325041574
 union_types: live=0 allocations=1 bytes=72
 unions_have_methods: live=0 allocations=34 bytes=1824
 url: live=0 allocations=970 bytes=37153
@@ -392,7 +397,7 @@ while_loops: live=0 allocations=11 bytes=340
 while_true_breaks: live=0 allocations=13 bytes=907
 whole_literals_together: live=0 allocations=54 bytes=3557
 wider_declared_results: live=0 allocations=17 bytes=625
-window_hidden: live=0 allocations=343 bytes=26803
+window_hidden: live=0 allocations=380 bytes=28905
 with_let: live=0 allocations=52 bytes=1701
 with_let_async: live=0 allocations=87 bytes=3945
 within: live=0 allocations=597 bytes=24088

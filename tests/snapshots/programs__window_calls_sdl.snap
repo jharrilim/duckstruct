@@ -2,7 +2,7 @@
 source: tests/programs.rs
 expression: "run(&stand_in, &[], &[])"
 ---
-Size { width: 640, height: 480 }
+(Size { width: 640, height: 480 }, 1, Size { width: 640, height: 480 })
 café �
 [true, true]
 Event::KeyDown { key: Key::Left, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false }, repeat: false }
@@ -27,9 +27,11 @@ Event::PointerLeft
 Event::Focus { focused: false }
 Event::Focus { focused: true }
 []
-Size { width: 800, height: 400 }
+(Size { width: 800, height: 400 }, 1, Size { width: 800, height: 400 })
+Event::Rescaled { scale: 1.5 }
 Event::CloseRequested
 []
+(Size { width: 800, height: 400 }, 1.5, Size { width: 1200, height: 600 })
 [Event::CloseRequested, Event::CloseRequested]
 [true, true, true]
 [true, false, true]
@@ -38,9 +40,9 @@ hint SDL_NO_SIGNAL_HANDLERS=1
 hint SDL_QUIT_ON_LAST_WINDOW_CLOSE=0
 hint SDL_KEYCODE_OPTIONS=hide_numpad,french_numbers,latin_letters
 init 20
-window 7 one 🦆 320x240 20
+window 7 one 🦆 320x240 2020
 renderer 7 any
-window 8 two 64x64 0
+window 8 two 64x64 2000
 renderer 8 any
 typing 7
 no typing 7

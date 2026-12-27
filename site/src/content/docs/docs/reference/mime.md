@@ -175,7 +175,7 @@ Returns the value of the parameter named `name`, in any case.
 f to_string(self): string
 ```
 
-Returns the media type as a header writes it, `text/html; charset=utf-8`, with a value in
+Returns the media type as a header writes it (and as `print` and a string's `${...}` do), `text/html; charset=utf-8`, with a value in
 quotes (and a `\` before each `"` and `\` in it) if it has to be.
 
 ### `MimeError`

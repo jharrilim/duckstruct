@@ -14,8 +14,6 @@ pub struct MediaType { kind: string, params: [Pair] }
 trait MediaTypeParts {
   // The value of the parameter named `name` (in any case).
   f param(self, name: string): Option<string>;
-  // As a header writes it: `text/html; charset=utf-8`, a value quoted if it has to be.
-  f to_string(self): string;
 }
 
 impl MediaTypeParts for MediaType {
@@ -26,6 +24,10 @@ impl MediaTypeParts for MediaType {
       Option::None => Option::None,
     }
   }
+}
+
+// As a header writes it: `text/html; charset=utf-8`, a value quoted if it has to be.
+impl ToString for MediaType {
   f to_string(self): string =
     self.kind + (for p in self.params { "; " + p.name + "=" + __quoted(p.value) }).join("")
 }

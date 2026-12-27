@@ -31,6 +31,7 @@ impl FunctionBuilder {
       coroutine: false,
       at: None,
       wide: None,
+      from_narrow: false,
     };
     Self {
       func,

@@ -20,7 +20,7 @@ pub f frame(win: Window, was: Playing, ms: f64): Playing {
   let push = if left == right { 0.0 } else if left { -1.0 } else { 1.0 }
   let now = if now.paused { now } else { caught_up(now, ms, push) }
   // (A window made as small as can be still has a picture.)
-  if win.is_open() { win.show(picture(now.game, now.paused, scale(win.size()).max(0.1))) }
+  if win.is_open() { win.show(picture(now.game, now.paused, scale(win.pixels()).max(0.1))) }
   now
 }
 
@@ -67,7 +67,7 @@ f pressed(now: Playing): Playing = if now.paused {
   Playing { ...now, game: launched(now.game) }
 }
 
-// How large the field's units are in a window of this size: as large as fit.
+// How large the field's units are in a window of this size, or of so many pixels: as large as fit.
 f scale(size: Size): f64 = ((size.width as f64) / WIDTH).min((size.height as f64) / HEIGHT)
 
 // Where `x` across the window is across the field, which `show` fits in the window's middle.
@@ -96,6 +96,12 @@ test "the mouse moves the paddle, in a window of any shape" {
     win.send(Event::PointerMoved { x, y: 10.0 })
     assert(frames(win, start(), 1).game.paddle == 100.0)
   }
+}
+
+test "the picture is as fine as the window's pixels" {
+  let win = Window::hidden(640, 480, scale=1.5)
+  frames(win, start(), 1)
+  assert(match win.shown() { Option::Some { value } => value.width == 960, Option::None => false })
 }
 
 test "the space bar launches the ball, and goes on after a pause" {

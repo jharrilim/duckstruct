@@ -861,7 +861,7 @@ error[type::unknown_field]: `string` has no field or method `size`
 1 | print("abc".size())
   |       ^^^^^^^^^^ this is a `string`
   |
-  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `trim_start`, `trim_end`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`, `code`, `count`, `ends_with_ignoring_case`, `equals_ignoring_case`, `is_empty`, `last_index_of`, `lines`, `pad_end`, `pad_start`, `replace`, `replace_first`, `starts_with_ignoring_case`, `strip_prefix`, `strip_suffix`, `to_number`, `trim_matches`, `truncate`, `words`
+  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `trim_start`, `trim_end`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`, `code`, `count`, `ends_with_ignoring_case`, `equals_ignoring_case`, `is_empty`, `last_index_of`, `lines`, `pad_end`, `pad_start`, `replace`, `replace_first`, `starts_with_ignoring_case`, `strip_prefix`, `strip_suffix`, `to_number`, `to_string`, `trim_matches`, `truncate`, `words`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -965,7 +965,7 @@ error[type::unknown_field]: `string` has no field or method `size`
 2 | print(s.size())
   |       ^^^^^^ `s` is a `string`
   |
-  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `trim_start`, `trim_end`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`, `code`, `count`, `ends_with_ignoring_case`, `equals_ignoring_case`, `is_empty`, `last_index_of`, `lines`, `pad_end`, `pad_start`, `replace`, `replace_first`, `starts_with_ignoring_case`, `strip_prefix`, `strip_suffix`, `to_number`, `trim_matches`, `truncate`, `words`
+  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `trim_start`, `trim_end`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`, `code`, `count`, `ends_with_ignoring_case`, `equals_ignoring_case`, `is_empty`, `last_index_of`, `lines`, `pad_end`, `pad_start`, `replace`, `replace_first`, `starts_with_ignoring_case`, `strip_prefix`, `strip_suffix`, `to_number`, `to_string`, `trim_matches`, `truncate`, `words`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -1331,7 +1331,7 @@ error[type::unknown_field]: `number` has no field or method `nope`
 1 | f g(n: number) { n.nope() }
   |                  ^^^^^^ `n` is declared `number`
   |
-  = help: numbers have the methods `to_be_bytes`, `to_bits`, `to_fixed`, `to_hex`, `to_le_bytes`
+  = help: numbers have the methods `to_be_bytes`, `to_bits`, `to_fixed`, `to_hex`, `to_le_bytes`, `to_string`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -2512,6 +2512,92 @@ error[type::operand]: cannot add a `number` to a `V | W`
 error: could not compile `main.ds` due to 1 error
 
 
+==== a type in a string
+error[type::interpolation]: cannot put a `V` in a string
+ --> main.ds:3:10
+  |
+3 | print("${V { x: 1 }}")
+  |          ^^^^^^^^^^ this is a `V`
+  |
+  = help: to say how a `V` is written, implement `ToString`: `impl ToString for V { f to_string(self) = ... }`
+
+error[type::interpolation]: cannot put an `E::A` in a string
+ --> main.ds:4:10
+  |
+4 | print("${E::A}")
+  |          ^^^^ this is an `E::A`
+  |
+  = help: to say how an `E` is written, implement `ToString`: `impl ToString for E { f to_string(self) = ... }`
+
+error[type::interpolation]: cannot put a `[i32]` in a string
+ --> main.ds:5:10
+  |
+5 | print("${[1]}")
+  |          ^^^ this is a `[i32]`
+  |
+  = help: a string can hold strings, numbers and booleans
+
+error: could not compile `main.ds` due to 3 errors
+
+
+==== one of the types in a string
+error[type::interpolation]: cannot put a `V | W` in a string
+ --> main.ds:4:20
+  |
+4 | f g(v: V | W) = "${v}"
+  |                    ^ this is a `V | W`
+  |
+  = help: to say how a `V` is written, implement `ToString`: `impl ToString for V { f to_string(self) = ... }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a to_string that doesn't give a string
+error[type::mismatch]: `to_string` returns the wrong type
+ --> main.ds:2:43
+  |
+2 | impl ToString for V { f to_string(self) = self.x }
+  |                                           ^^^^^^ expected `string`, found `f64`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a mistake in a to_string
+error[type::unknown_field]: struct `V` has no field `y`
+ --> main.ds:2:46
+  |
+2 | impl ToString for V { f to_string(self) = "${self.y}" }
+  |                                              ^^^^^^ unknown field
+  |
+  = help: `V` has `x: f64`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a to_string for a built-in type
+error[type::impl_target]: cannot implement `ToString` for `array`
+ --> main.ds:1:27
+  |
+1 | impl ToString for array { f to_string(self) = "" }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^ `array` is a built-in type
+  |
+  = help: a struct or an enum can say how it's written
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a ToString of the file's own
+error[type::interpolation]: cannot put a `V` in a string
+ --> main.ds:4:10
+  |
+4 | print("${V { x: 1 }}")
+  |          ^^^^^^^^^^ this is a `V`
+  |
+  = help: the prelude's `ToString` says how a type is written, but this file has a `ToString` of its own: give it another name
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== a method of some of the types it may be
 error[type::argument]: `each`'s `y` parameter needs `.half()`
  --> main.ds:5:17
@@ -3245,7 +3331,7 @@ error[type::unknown_field]: `string` has no field or method `size`
 4 |   a.size
   |   ^^^^^^ `a` is a `string`
   |
-  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `trim_start`, `trim_end`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`, `code`, `count`, `ends_with_ignoring_case`, `equals_ignoring_case`, `is_empty`, `last_index_of`, `lines`, `pad_end`, `pad_start`, `replace`, `replace_first`, `starts_with_ignoring_case`, `strip_prefix`, `strip_suffix`, `to_number`, `trim_matches`, `truncate`, `words`
+  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `trim_start`, `trim_end`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`, `code`, `count`, `ends_with_ignoring_case`, `equals_ignoring_case`, `is_empty`, `last_index_of`, `lines`, `pad_end`, `pad_start`, `replace`, `replace_first`, `starts_with_ignoring_case`, `strip_prefix`, `strip_suffix`, `to_number`, `to_string`, `trim_matches`, `truncate`, `words`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -3293,7 +3379,7 @@ error[type::unknown_field]: `number` has no field or method `foo`
 1 | f a(x: i32) = x.foo
   |               ^^^^^ `x` is declared `number`
   |
-  = help: numbers have the methods `to_be_bytes`, `to_bits`, `to_fixed`, `to_hex`, `to_le_bytes`
+  = help: numbers have the methods `to_be_bytes`, `to_bits`, `to_fixed`, `to_hex`, `to_le_bytes`, `to_string`
 
 error[type::argument]: this argument doesn't fit `all`'s `test` parameter
  --> main.ds:4:25

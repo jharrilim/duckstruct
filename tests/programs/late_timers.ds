@@ -1,0 +1,20 @@
+// Timers that are all late, as the program was busy when they were due, still go off in the order they were
+// due: a step that was before a limit is taken, and the limit doesn't cut it off.
+use time::{ now, sleep, within }
+
+f counting() = for i in 1..4 |0| |n| { print(i); sleep(20).await; n + 1 }
+f busy_until(at: number) = while now() < at |0| |n| { n + 1 }
+f hog(ms: number) = { sleep(1).await; busy_until(now() + ms) }
+
+let first = hog(60)
+match within(30, counting()).await {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print(error.message()),
+}
+
+// And one limit inside another that's as late: the inner one's is first.
+let second = hog(60)
+match within(30, within(20, sleep(1000))).await {
+  Result::Ok { value } => print(value is Result::Err),
+  Result::Err { error } => print(error.message()),
+}
