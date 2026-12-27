@@ -36,6 +36,7 @@ block_types_in_use: live=0 allocations=99 bytes=4434
 boolean_arrays: live=0 allocations=351 bytes=37570
 booleans: live=0 allocations=0 bytes=0
 borrowed_values: live=0 allocations=117 bytes=7206
+brotli: live=0 allocations=55734 bytes=34246375
 built_ins_as_values: live=0 allocations=11 bytes=354
 bytes: live=0 allocations=3 bytes=107
 bytes_as_numbers: live=0 allocations=150 bytes=6074
@@ -109,7 +110,8 @@ folds_from_the_first_element: live=0 allocations=77 bytes=4412
 folds_pushing_arrays: live=0 allocations=12 bytes=481
 folds_skipping_the_last_element: live=0 allocations=2 bytes=96
 folds_widening_type_arguments: live=0 allocations=14 bytes=482
-font: live=0 allocations=305714 bytes=12424402
+font: live=0 allocations=306738 bytes=31051734
+font_scripts: live=0 allocations=12338 bytes=845142
 for_patterns: live=0 allocations=19 bytes=792
 for_shadowed_names: live=0 allocations=10 bytes=240768
 forward_calls: live=0 allocations=0 bytes=0
@@ -294,7 +296,7 @@ pool_sizes: live=0 allocations=203 bytes=37715
 print_values: live=0 allocations=712 bytes=26937
 products: live=0 allocations=1279 bytes=2466382
 products_and_more: live=0 allocations=189 bytes=15196
-push_in_place: live=0 allocations=460 bytes=17186
+push_in_place: live=0 allocations=552 bytes=1882774
 push_in_place_recursive: live=0 allocations=94 bytes=3077
 push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=0 bytes=0
@@ -417,14 +419,15 @@ type_parameters_in_unions: live=0 allocations=51 bytes=2372
 type_params_in_bodies: live=0 allocations=231 bytes=8304
 type_test_after_use: live=0 allocations=8 bytes=274
 typed_traits: live=0 allocations=0 bytes=0
-ui: live=0 allocations=520721 bytes=255332585
-ui_scripts: live=0 allocations=197865 bytes=105814339
-ui_text_area: live=0 allocations=729066 bytes=377602019
+ui: live=0 allocations=520893 bytes=255506075
+ui_scripts: live=0 allocations=195639 bytes=106202423
+ui_text_area: live=0 allocations=761725 bytes=380192160
 unicode: live=0 allocations=1821 bytes=67799
 unicode_samples: live=0 allocations=336557 bytes=12163343
 union_types: live=0 allocations=1 bytes=72
 unions_have_methods: live=0 allocations=34 bytes=1824
 url: live=0 allocations=970 bytes=37153
+web_fonts: live=0 allocations=420121 bytes=97596255
 while_loops: live=0 allocations=11 bytes=340
 while_true_breaks: live=0 allocations=13 bytes=907
 whole_literals_together: live=0 allocations=54 bytes=3557

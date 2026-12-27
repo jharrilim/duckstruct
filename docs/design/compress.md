@@ -14,7 +14,7 @@ and gzip (RFC 1952, `.gz` files and HTTP's `gzip`). Then they can read and write
 archives over them.
 
 Not goals, for now: the browser (see Decisions), streaming (see Later), and formats other
-than DEFLATE's (brotli, zstd, xz).
+than DEFLATE's (zstd, xz; unpacking Brotli is a module of its own, `brotli`, for web fonts).
 
 ```duckstruct nocheck
 use compress::{ Gzip, CompressError }

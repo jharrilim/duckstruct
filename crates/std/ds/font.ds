@@ -1,8 +1,3 @@
-use gfx::{ Path, Segment }
-use math::{ Math }
-use unicode
-use unicode::{ Direction }
-
 // OpenType fonts, of TrueType outlines or PostScript ones: a font file taken apart, and text shaped into glyphs,
 // measured, wrapped and made into a path for `gfx` to fill (docs/design/font.md). Both backends.
 
@@ -21,8 +16,8 @@ struct Table { at: i32, length: i32 }
 struct Programs { glyphs: i32, shared: i32, own: [i32], select: i32, names: i32 }
 
 // `units` is how many of the font's units are as long as a line's size. `glyf` and `loca` are where TrueType's
-// outlines are, and `programs` PostScript's. `subs` and `moves` are its lookups, `plans` which of them are for each
-// script, and `places` whether it says where marks go. `kern` is where the older table's pairs are, and how many.
+// outlines are, and `programs` PostScript's. `subs` and `moves` are its lookups, `lists` where those are in the file, `plans` which of them
+// are for each script, and `places` whether it says where marks go. `kern` is where the older table's pairs are, and how many.
 pub opaque struct Font {
   data: bytes,
   units: f64,
@@ -43,6 +38,7 @@ pub opaque struct Font {
   subs: [Lookup],
   moves: [Lookup],
   places: boolean,
+  lists: (i32, i32),
   plans: [Plan],
 }
 
@@ -102,7 +98,7 @@ f __parsed(data: bytes, start: i32): Result<Font, FontError> = {
   let outlines = if kind == "OTTO" { [("CFF ", cff, 8)] } else { [("loca", loca, 2), ("glyf", glyf, 0)] }
   let missing = for t in [("head", head, 54), ("hhea", hhea, 36), ("maxp", maxp, 6), ("hmtx", hmtx, 4), ("cmap", cmap, 4)] + outlines
     where t.1.length < t.2 || t.1.at == 0 { t.0 }
-  if kind == "wOFF" || kind == "wOF2" { __failed("the font is compressed for the web (WOFF)") }
+  if kind == "wOFF" || kind == "wOF2" { __failed("the font is compressed for the web (WOFF): `woff::unpack` makes it one that can be read") }
   else if kind != "true" && kind != "OTTO" && data.slice(start, start + 4).to_hex() != "00010000" { __failed("not a TrueType or OpenType font") }
   else if kind == "OTTO" && cff.length == 0 && table("CFF2").length > 0 { __failed("the font's outlines are variable PostScript ones (CFF2), which can't be read") }
   else if missing.length() > 0 { __failed("the font has no whole `" + missing[0].trim_end() + "` table") }
@@ -138,6 +134,7 @@ f __parsed(data: bytes, start: i32): Result<Font, FontError> = {
         subs: __lookups(data, gsub, 7),
         moves: __lookups(data, gpos, 9),
         places: gpos > 0,
+        lists: (gsub, gpos),
         plans: __plans(data, gsub, gpos),
       } }
     }
@@ -715,13 +712,27 @@ f __bits_of(data: bytes, at: i32, bits: (i32, i32, i32)): (i32, i32, i32) = {
   }
 }
 
-// A lookup the font uses, and the glyphs it's for: those that have one of the bits of `mask`. `joiners` is whether the
-// characters that join letters, or keep them apart, are left out of what's matched.
-struct Use { lookup: i32, mask: i32, joiners: boolean }
+// A lookup the font uses, and the glyphs it's for: those that have one of the bits of `mask`. `how` has a bit for whether
+// U+200D, which joins letters, is left out of what's matched (1), and U+200C, which keeps them apart, out of what's
+// beside it (2), and whether it's all in one syllable (4). Two more are for `__would`. A `lookup` below 0 isn't one, but
+// what to do between them (`__between`).
+struct Use { lookup: i32, mask: i32, how: i32 }
+let __BY_ITSELF = 8
+let __NOTHING_BESIDE = 16
 
 // What the font does for a script: the lookups that change glyphs, in stages, and those that move them. `joined` is for
-// scripts whose letters have forms for where they are in a word.
-struct Plan { script: string, joined: boolean, subs: [Use], moves: [Use], kerned: boolean }
+// scripts whose letters have forms for where they are in a word. `ways` is which way the script is shaped, `old` whether the font
+// has India's scripts as they were before 2005, `has` the names of what it does, and `tests` the lookups that say what
+// becomes of a consonant (`__TESTS`).
+struct Plan { script: string, ways: i32, old: boolean, joined: boolean, subs: [Use], moves: [Use], kerned: boolean, tests: [[i32]] }
+
+// The ways: as it's written, as Arabic, and those that put letters in order in each syllable.
+let __PLAIN = 0
+let __ARABIC = 1
+let __INDIAN = 2
+let __KHMER = 3
+let __BURMESE = 4
+let __OTHERS = 5
 
 // The bits of `Glyph.mask`.
 let __ALL = 1
@@ -741,59 +752,108 @@ let __BELOW = 8192
 let __SECOND_FINAL = 16384
 let __THIRD_FINAL = 32768
 let __SECOND_MIDDLE = 65536
+// For the scripts with syllables, where the others aren't used.
+let __REPH = 256
+let __PREF = 512
+let __UNDER = 1024
+let __OVER = 16384
+let __HALF = 32768
+let __POST = 65536
 
-// What's done with glyphs, in the order it's done, and which glyphs it's for. For joined scripts, a letter's form is
-// chosen before others are looked at.
+// What's done with glyphs, in the order it's done: the names of features, which glyphs they're for, and how (`Use.how`). For
+// joined scripts, a letter's form is chosen before others are looked at. One with no name is what's done between.
+let __FIRST = [("ltra ltrm", 2, 3), ("rtla", 4, 3), ("rtlm", 8, 3), ("frac", 2048, 3), ("numr", 4096, 3), ("dnom", 8192, 3)]
 let __JOINED_SUBS = [
-  [("ccmp", 1), ("locl", 1), ("ltra", 2), ("ltrm", 2), ("rtla", 4), ("rtlm", 8), ("frac", 2048), ("numr", 4096), ("dnom", 8192)],
-  [("isol", 16)], [("fina", 32)], [("fin2", 16384)], [("fin3", 32768)], [("medi", 64)], [("med2", 65536)], [("init", 128)],
-  [("rlig", 1)], [("calt", 1)], [("rclt", 1)], [("liga", 1), ("clig", 1), ("mset", 1)],
+  [("ccmp locl", 1, 2), ("ltra ltrm", 2, 2), ("rtla", 4, 2), ("rtlm", 8, 2), ("frac", 2048, 2), ("numr", 4096, 2), ("dnom", 8192, 2)],
+  [("isol", 16, 2)], [("fina", 32, 2)], [("fin2", 16384, 2)], [("fin3", 32768, 2)], [("medi", 64, 2)], [("med2", 65536, 2)], [("init", 128, 2)],
+  [("rlig", 1, 2)], [("calt", 1, 2)], [("rclt", 1, 2)], [("liga clig mset", 1, 2)],
 ]
-let __OTHER_SUBS = [[
-  ("ltra", 2), ("ltrm", 2), ("rtla", 4), ("rtlm", 8), ("frac", 2048), ("numr", 4096), ("dnom", 8192), ("abvm", 1), ("blwm", 1), ("ccmp", 1), ("locl", 1), ("rlig", 1), ("calt", 1), ("clig", 1), ("liga", 1),
-  ("rclt", 1), ("ljmo", 256), ("vjmo", 512), ("tjmo", 1024),
-]]
-let __MOVES = [[("abvm", 1), ("blwm", 1), ("mark", 1), ("mkmk", 1), ("curs", 1), ("dist", 1), ("kern", 1)]]
+let __OTHER_SUBS = [__FIRST + [("abvm blwm ccmp locl rlig calt clig liga rclt", 1, 3), ("ljmo", 256, 3), ("vjmo", 512, 3), ("tjmo", 1024, 3)]]
+let __INDIAN_SUBS = [
+  __FIRST, [("ccmp locl", 1, 7)], [("", 1, 0)],
+  [("nukt", 1, 4)], [("akhn", 1, 4)], [("rphf", 256, 4)], [("rkrf", 1, 4)], [("pref", 512, 4)], [("blwf", 1024, 4)], [("abvf", 16384, 4)], [("half", 32768, 4)],
+  [("pstf", 65536, 4)], [("vatu", 1, 4)], [("cjct", 1, 4)], [("", 2, 0)],
+  [("init", 128, 4), ("pres abvs blws psts haln", 1, 4), ("abvm blwm rlig calt clig rclt", 1, 3)],
+]
+let __KHMER_SUBS = [
+  __FIRST, [("", 1, 0)], [("ccmp locl", 1, 7), ("pref", 512, 4), ("blwf", 1024, 4), ("abvf", 16384, 4), ("pstf", 65536, 4), ("cfar", 64, 4)],
+  [("pres abvs blws psts", 1, 0), ("abvm blwm rlig calt clig rclt", 1, 3)],
+]
+let __BURMESE_SUBS = [
+  __FIRST, [("ccmp locl", 1, 7)], [("", 1, 0)], [("rphf", 1, 6)], [("pref", 1, 6)], [("blwf", 1, 6)], [("pstf", 1, 6)],
+  [("pres abvs blws psts", 1, 2), ("abvm blwm rlig calt clig liga rclt", 1, 3)],
+]
+let __OTHERS_SUBS = [
+  __FIRST, [("ccmp locl nukt", 1, 7), ("akhn", 1, 6)], [("", 3, 0)], [("rphf", 256, 6)], [("", 4, 0)], [("pref", 1, 6)], [("", 5, 0)],
+  [("rkrf abvf blwf half pstf vatu cjct", 1, 6)], [("", 1, 0)], [("isol", 16, 3), ("init", 128, 3), ("medi", 64, 3), ("fina", 32, 3)],
+  [("abvs blws haln pres psts", 1, 2), ("abvm blwm rlig calt clig liga rclt", 1, 3)],
+]
+let __MOVES = [[("mark mkmk", 1, 2), ("abvm blwm curs dist kern", 1, 3)]]
 
-// The scripts whose letters join.
-let __JOINED = "arab mong syrc nko  phag mand mani phlp adlm rohg sogd chrs ougr"
+// The scripts whose letters join, and those that are shaped as `__OTHERS`.
+let __JOINED = "arab syrc mong nkoo phag mand mani phlp adlm rohg sogd chrs ougr"
+let __WITH_SYLLABLES = "tibt mong sinh buhd hano tglg tagb limb tale bugi khar sylo tfng bali nkoo phag cham kali lepc rjng saur sund egyp java kthi mtei lana tavt batk brah mand cakm plrd shrd takr dupl gran khoj sind mahj mani modi hmng phlp sidd tirh ahom mult adlm bhks marc newa gonm soyo zanb dogr gong rohg maka medf sogo sogd elym nand hmnp wcho chrs diak kits yezi cpmn ougr tnsa toto vith kawi nagm gara gukh krai onao sunu todr tutg berf sidt tayo tols jurc pcun seal"
+// Those of India that are shaped in their own way. `tag` is what a font calls one since 2005, with a 2 or 3. `reph` is where an R
+// goes that's over its letter, and `ways` has bits for whether that's asked for with U+200D (1), or has a character of its own
+// (2), and whether only consonants after the main one are under it (4).
+struct Indian { script: string, tag: string, virama: i32, reph: i32, ways: i32 }
+let __INDIA = [
+  Indian { script: "deva", tag: "dev", virama: 2381, reph: __AT_BEFORE_POST, ways: 0 }, Indian { script: "beng", tag: "bng", virama: 2509, reph: __AT_AFTER_SUB, ways: 0 },
+  Indian { script: "guru", tag: "gur", virama: 2637, reph: __AT_BEFORE_SUB, ways: 0 }, Indian { script: "gujr", tag: "gjr", virama: 2765, reph: __AT_BEFORE_POST, ways: 0 },
+  Indian { script: "orya", tag: "ory", virama: 2893, reph: __AT_AFTER_MAIN, ways: 0 }, Indian { script: "taml", tag: "tml", virama: 3021, reph: __AT_AFTER_POST, ways: 0 },
+  Indian { script: "telu", tag: "tel", virama: 3149, reph: __AT_AFTER_POST, ways: 5 }, Indian { script: "knda", tag: "knd", virama: 3277, reph: __AT_AFTER_POST, ways: 4 },
+  Indian { script: "mlym", tag: "mlm", virama: 3405, reph: __AT_AFTER_MAIN, ways: 2 },
+]
+// Which of them a script is, or -1, by its own name or a font's.
+f __india(name: string): i32 = {
+  let k = while k < __INDIA.length() && __INDIA[k].script != name && !(name.starts_with(__INDIA[k].tag) && name.length() == 4 && (name.ends_with("2") || name.ends_with("3"))) |0| |k| k + 1
+  if k < __INDIA.length() { k } else { -1 }
+}
+// The features that say what becomes of a consonant after another.
+let __TESTS = ["rphf", "pref", "blwf", "pstf", "vatu"]
 
-// Where the features of a script are, in `GSUB` or `GPOS`: those of its default language. 0 when it has none.
-f __features_of(data: bytes, table: i32, tags: [string]): i32 = {
+// Where the features of a script are, in `GSUB` or `GPOS`: those of its default language, or 0 when it has none. And which of
+// `tags` the font has.
+f __features_of(data: bytes, table: i32, tags: [string]): (i32, string) = {
   let scripts = table + __u16(data, table + 4)
   let count = if table == 0 { 0 } else { __u16(data, scripts) }
   let named = f(name: string): i32 = {
     let i = while i < count && __tag(data, scripts + 2 + 6 * i) != name |0| |i| i + 1
     if i == count { 0 } else { scripts + __u16(data, scripts + 6 + 6 * i) }
   }
-  let script = for tag in tags |0| |found| if found == 0 { named(tag) } else { found }
-  if script == 0 || __u16(data, script) == 0 { 0 } else { script + __u16(data, script) }
+  let (script, chosen) = for tag in tags |(0, "")| |(found, chosen)| if found == 0 { let at = named(tag); (at, if at == 0 { "" } else { tag }) } else { (found, chosen) }
+  (if script == 0 || __u16(data, script) == 0 { 0 } else { script + __u16(data, script) }, chosen)
 }
 
 // The lookups of each stage, in order, with the masks of the features that use them. And the names of the features.
-f __used(data: bytes, table: i32, language: i32, stages: [[(string, i32)]], joined: boolean): ([[Use]], string) = {
+f __used(data: bytes, table: i32, language: i32, stages: [[(string, i32, i32)]]): ([[Use]], string, [[i32]]) = {
   let features = table + __u16(data, table + 6)
   let entry = f(i: i32): i32 = features + 2 + 6 * i
   let own = if language == 0 { [] } else { for i in 0..__u16(data, language + 4).min(1000) { __u16(data, language + 6 + 2 * i) } }
   let required = if language == 0 { 65535 } else { __u16(data, language + 2) }
   let tagged = for i in own { (__tag(data, entry(i)), features + __u16(data, entry(i) + 4)) }
   let all = for (n, stage) in stages.enumerate() {
-    let wanted = for (tag, at) in tagged |[]| |wanted| {
-      let mask = for (name, mask) in stage |0| |found| if name == tag { mask } else { found }
-      if mask == 0 { wanted } else { wanted.push((at, mask)) }
-    }
-    let wanted = if n == 0 && required != 65535 { wanted.push((features + __u16(data, entry(required) + 4), 1)) } else { wanted }
-    let uses = for (at, mask) in wanted |[]| |uses| {
-      for i in 0..(if uses.length() > 10000 { 0 } else { __u16(data, at + 2) }) |uses| |uses| uses.push((__u16(data, at + 4 + 2 * i), mask))
-    }
-    let sorted = uses.sort_by(f(u) = u.0)
-    for (lookup, mask) in sorted |[]| |uses| {
-      let last = uses.length() - 1
-      if last >= 0 && uses[last].lookup == lookup { uses.set(last, Use { lookup, mask: uses[last].mask | mask, joiners: !joined }) }
-      else { uses.push(Use { lookup, mask, joiners: !joined }) }
+    if stage[0].0 == "" { [Use { lookup: 0 - stage[0].1, mask: 0, how: 0 }] } else {
+      let wanted = for (tag, at) in tagged |[]| |wanted| {
+        let (mask, how) = for (names, mask, how) in stage |(0, 0)| |found| if names.contains(tag) { (mask, how) } else { found }
+        if mask == 0 { wanted } else { wanted.push((at, mask, how)) }
+      }
+      let wanted = if n == 0 && required != 65535 { wanted.push((features + __u16(data, entry(required) + 4), 1, 3)) } else { wanted }
+      let uses = for (at, mask, how) in wanted |[]| |uses| {
+        for i in 0..(if uses.length() > 10000 { 0 } else { __u16(data, at + 2) }) |uses| |uses| uses.push((__u16(data, at + 4 + 2 * i), mask, how))
+      }
+      let sorted = uses.sort_by(f(u) = u.0)
+      for (lookup, mask, how) in sorted |[]| |uses| {
+        let last = uses.length() - 1
+        if last >= 0 && uses[last].lookup == lookup { uses.set(last, Use { lookup, mask: uses[last].mask | mask, how: uses[last].how & (how | 4) }) }
+        else { uses.push(Use { lookup, mask, how }) }
+      }
     }
   }
-  (for uses in all where uses.length() > 0 { uses }, (for t in tagged { t.0 }).join(" "))
+  let tests = for name in __TESTS {
+    for (tag, at) in tagged where tag == name |[]| |all| { for i in 0..__u16(data, at + 2).min(1000) |all| |all| all.push(__u16(data, at + 4 + 2 * i)) }
+  }
+  (for uses in all where uses.length() > 0 { uses }, (for t in tagged { t.0 }).join(" "), tests)
 }
 
 // How a font names a script in its tables, newest first, and what it's by when it doesn't.
@@ -801,35 +861,60 @@ f __tags(script: string): [string] = {
   let own = match script {
     "yiii" => "yi  ", "nkoo" => "nko ", "vaii" => "vai ", "laoo" => "lao ", "hira" => "kana", _ => script,
   }
-  [own, "DFLT", "dflt", "latn"]
+  let k = __india(script)
+  let newer = if k >= 0 { [__INDIA[k].tag + "3", __INDIA[k].tag + "2"] } else if script == "mymr" { ["mym2"] } else { [] }
+  newer + [own, "DFLT", "dflt", "latn"]
+}
+// The script that a font means by a name in its tables: the one with that name, but for a few.
+f __meant(tag: string): string = match tag {
+  "yi  " => "yiii", "nko " => "nkoo", "vai " => "vaii", "lao " => "laoo", "mym2" => "mymr",
+  _ => { let k = __india(tag); if k >= 0 { __INDIA[k].script } else { tag } },
+}
+
+// Which way a script is shaped by a font that has it as `chosen`. One that has it only among the rest is taken to have done all that's to be done.
+f __ways(script: string, chosen: string): i32 = {
+  let rest = chosen == "DFLT" || chosen == "latn"
+  if script == "arab" { __ARABIC } else if script == "khmr" { __KHMER } else if rest { __PLAIN }
+  else if script == "syrc" { __ARABIC }
+  else if script == "mymr" { if chosen == "mymr" { __PLAIN } else { __BURMESE } }
+  else if __india(script) >= 0 { if chosen.ends_with("3") { __OTHERS } else { __INDIAN } }
+  else if __WITH_SYLLABLES.contains(script) { __OTHERS } else { __PLAIN }
 }
 
 f __planned(data: bytes, gsub: i32, gpos: i32, script: string): Plan = {
   let tags = __tags(script)
-  let joined = __JOINED.contains(tags[0])
-  let (subs, _) = __used(data, gsub, __features_of(data, gsub, tags), if joined { __JOINED_SUBS } else { __OTHER_SUBS }, joined)
-  let (moves, names) = __used(data, gpos, __features_of(data, gpos, tags), __MOVES, false)
-  Plan { script, joined, subs: subs.flatten(), moves: moves.flatten(), kerned: names.contains("kern") }
+  let (language, chosen) = __features_of(data, gsub, tags)
+  let ways = __ways(script, chosen)
+  let stages = if ways == __PLAIN { __OTHER_SUBS } else if ways == __ARABIC { __JOINED_SUBS } else if ways == __INDIAN { __INDIAN_SUBS }
+    else if ways == __KHMER { __KHMER_SUBS } else if ways == __BURMESE { __BURMESE_SUBS } else { __OTHERS_SUBS }
+  let (subs, _, tests) = __used(data, gsub, language, stages)
+  let (moves, names, _) = __used(data, gpos, __features_of(data, gpos, tags).0, __MOVES)
+  Plan {
+    script, ways, old: !chosen.ends_with("2"), joined: ways == __ARABIC || ways == __OTHERS && __JOINED.contains(script), subs: subs.flatten(), moves: moves.flatten(),
+    kerned: names.contains("kern"), tests,
+  }
 }
 
 // A plan for each script the font's tables have, and, first, one for the rest.
 f __plans(data: bytes, gsub: i32, gpos: i32): [Plan] = {
   let named = f(table: i32): [string] = {
     let scripts = table + __u16(data, table + 4)
-    for i in 0..(if table == 0 { 0 } else { __u16(data, scripts) }) { __tag(data, scripts + 2 + 6 * i) }
+    for i in 0..(if table == 0 { 0 } else { __u16(data, scripts) }) { __meant(__tag(data, scripts + 2 + 6 * i)) }
   }
   let scripts = (named(gsub) + named(gpos)).slice(0, 400).distinct()
-  // (Kept by the four letters of a script, which differ from the font's name for a few.)
-  let ours = f(tag: string): string = match tag { "yi  " => "yiii", "nko " => "nkoo", "vai " => "vaii", "lao " => "laoo", _ => tag }
-  [__planned(data, gsub, gpos, "DFLT")] + (for tag in scripts where tag != "DFLT" && tag != "dflt" { __planned(data, gsub, gpos, ours(tag)) })
+  [__planned(data, gsub, gpos, "DFLT")] + (for tag in scripts where tag != "DFLT" && tag != "dflt" { __planned(data, gsub, gpos, tag) })
 }
 
 // ---- Shaping ----
 
 // A glyph as it's worked on. `at` is the first character it's of, and `code` that character. `class` is what `GDEF` says
 // it is, with 256 times the kind of mark. `ligature` is a number that the marks on a ligature share with it, `part` which
-// of its letters a mark is on (or which of the glyphs that one became), and `parts` how many a ligature has.
-struct Glyph { id: i32, at: i32, code: i32, mask: i32, class: i32, ligature: i32, part: i32, parts: i32, multiplied: boolean }
+// of its letters a mark is on (or which of the glyphs that one became), and `parts` how many a ligature has. `changed` is whether a lookup has changed it, `ligated` to
+// one for several, and `multiplied` to one of several. `kind`, `place` and `syllable` are for scripts with those (see `__told`).
+struct Glyph {
+  id: i32, at: i32, code: i32, mask: i32, class: i32, ligature: i32, part: i32, parts: i32, changed: boolean, ligated: boolean, multiplied: boolean, kind: i32, place: i32,
+  syllable: i32,
+}
 
 // Where a glyph is put: how far the next is, and how far from there it's moved. `on` is how many places away the glyph
 // is that it's moved with, and `cursive` whether that's as one that joins it.
@@ -892,12 +977,14 @@ f __fits(data: bytes, wanted: Wanted, k: i32, id: i32): boolean = {
 // there's none, or it isn't the first that has to be looked at. `beside` is for the glyphs on either side of what's changed.
 f __next(font: Font, glyphs: [Glyph], l: Lookup, by: Use, moving: boolean, at: i32, step: i32, beside: boolean, wanted: Wanted, k: i32): i32 = {
   let n = glyphs.length()
+  let syllable = if (by.how & 4) != 0 && at < n { glyphs[at].syllable } else { 0 }
   let (_, found) = while i >= 0 && i < n && found == -2 |(at + step, -2)| |(i, found)| {
     let g = glyphs[i]
     if !__looks_at(font, l, g) { (i + step, -2) } else {
-      let fits = (beside || (g.mask & by.mask) != 0) && __fits(font.data, wanted, k, g.id)
-      let passes = __is_unseen(g.code) && !g.multiplied && (moving || beside || g.code != 8204) && (moving || beside || by.joiners || g.code != 8205)
-      if fits { (i, i) } else if passes { (i + step, -2) } else { (i, -1) }
+      let fits = (beside || (g.mask & by.mask) != 0) && (syllable == 0 || g.syllable == syllable) && __fits(font.data, wanted, k, g.id)
+      let passes = !g.changed && __is_unseen(g.code) && (moving && g.code != 8205
+        || (if g.code == 8204 { beside && (by.how & 2) != 0 } else if g.code == 8205 { beside || (by.how & 1) != 0 } else { g.code < 6155 || g.code > 6159 || g.code == 6158 }))
+      if fits && !(passes && wanted.how == 0) { (i, i) } else if passes { (i + step, -2) } else { (i, -1) }
     }
   }
   found.max(-1)
@@ -927,7 +1014,7 @@ f __one_edit(font: Font, g: Glyph, i: i32, ids: i32, id: i32): Edit =
   Edit { done: true, from: i, to: i + 1, made: [__as(font, g, id)], tail: [], next: i + 1, ids, left: 0 }
 
 // Glyph `g` changed to `id`.
-f __as(font: Font, g: Glyph, id: i32): Glyph = Glyph { ...g, id, class: __class_of(font, id, g.class) }
+f __as(font: Font, g: Glyph, id: i32): Glyph = Glyph { ...g, id, class: __class_of(font, id, g.class), changed: true }
 
 // The glyphs at `places` made one, `id`.
 f __ligated(font: Font, glyphs: [Glyph], ids: i32, places: [i32], id: i32): Edit = {
@@ -936,13 +1023,14 @@ f __ligated(font: Font, glyphs: [Glyph], ids: i32, places: [i32], id: i32): Edit
   // One of marks alone goes on as a mark where they were. One of a letter and its marks is a letter.
   let of_letters = !marks && (for k in 1..places.length() |false| |some| some || !is_mark(places[k]))
   let ids = if of_letters { ids + 1 } else { ids }
-  let parts_of = f(g: Glyph): i32 = if g.ligature > 0 && g.part == 0 { g.parts } else { 1 }
+  let parts_of = f(g: Glyph): i32 = if g.ligature > 0 && g.part == 0 && g.class % 256 == 2 { g.parts } else { 1 }
   let total = for p in places |0| |n| n + parts_of(glyphs[p])
   let first = glyphs[places[0]]
   let at = for p in places |first.at| |at| at.min(glyphs[p].at)
   let made = Glyph {
     ...first, id, at, class: __class_of(font, id, if marks { 3 } else { 2 }),
     ligature: if of_letters { ids } else { first.ligature }, part: if of_letters { 0 } else { first.part }, parts: if of_letters { total } else { first.parts },
+    changed: true, ligated: true, multiplied: false,
   }
   // What was passed over stays after it, on the part it was on.
   let start = places[0]
@@ -963,7 +1051,7 @@ f __ligated(font: Font, glyphs: [Glyph], ids: i32, places: [i32], id: i32): Edit
 // One glyph as several.
 f __multiplied(font: Font, g: Glyph, ids: [i32]): [Glyph] =
   for (k, id) in ids.enumerate() {
-    Glyph { ...g, id, class: __class_of(font, id, if g.class == 2 { 1 } else { g.class }), part: if g.ligature > 0 { g.part } else { k }, multiplied: true }
+    Glyph { ...g, id, class: __class_of(font, id, if g.class == 2 { 1 } else { g.class }), part: if g.ligature > 0 { g.part } else { k }, changed: true, multiplied: true }
   }
 
 // What a table of one glyph for another has for `id`, or -1.
@@ -1022,7 +1110,7 @@ f __edited_by(font: Font, glyphs: [Glyph], ids: i32, l: Lookup, by: Use, at: i32
         let ligature = set + __u16(data, set + 2 + 2 * n)
         let count = __u16(data, ligature + 2) - 1
         let places = if count <= 0 { [] } else { __row(font, glyphs, l, by, false, i, 1, false, count, Wanted { how: 1, base: 0, list: ligature + 4 }) }
-        (n + 1, if count == 0 { __one_edit(font, g, i, ids, __u16(data, ligature)) } else if places.length() < count || count < 0 { edit } else { __ligated(font, glyphs, ids, [i] + places, __u16(data, ligature)) })
+        (n + 1, if (by.how & __BY_ITSELF) != 0 && count + 1 != glyphs.length() { edit } else if count == 0 { __one_edit(font, g, i, ids, __u16(data, ligature)) } else if places.length() < count || count < 0 { edit } else { __ligated(font, glyphs, ids, [i] + places, __u16(data, ligature)) })
       }
       edit
     }
@@ -1088,8 +1176,10 @@ f __in_context(font: Font, glyphs: [Glyph], l: Lookup, by: Use, moving: boolean,
       __row(font, glyphs, l, by, moving, from, step, part.at != within.at, part.length, Wanted { how, base, list: part.at })
     let places = if within.length < 0 { [] } else { row(i, 1, within, bases.1) }
     let last = if places.length() == 0 { i } else { places[places.length() - 1] }
-    let fits = within.length >= 0 && places.length() == within.length
-      && row(i, -1, before, bases.0).length() == before.length && row(last, 1, after, bases.2).length() == after.length
+    let fits = if (by.how & __BY_ITSELF) != 0 {
+      places.length() == within.length && within.length + 1 == glyphs.length() && ((by.how & __NOTHING_BESIDE) == 0 || before.length == 0 && after.length == 0)
+    } else { within.length >= 0 && places.length() == within.length
+      && row(i, -1, before, bases.0).length() == before.length && row(last, 1, after, bases.2).length() == after.length }
     (n + 1, if fits { Found { places: [i] + places, count, records } } else { __NOT_FOUND })
   }
   found
@@ -1316,13 +1406,15 @@ f __bits(glyphs: [Glyph]): (i32, i32, i32) = for g in glyphs |(0, 0, 0)| |(a, b,
 f __starts(l: Lookup, by: Use, g: Glyph): boolean = (g.mask & by.mask) != 0 && __may_start(l, __bit(g.id), __bit(g.id / 31), __bit(g.id / 961))
 
 // Goes through a run with each lookup.
-f __substituted(font: Font, glyphs: [Glyph], uses: [Use]): [Glyph] = {
+f __substituted(font: Font, glyphs: [Glyph], plan: Plan): [Glyph] = {
   let most = glyphs.length() * 64 + 1000
-  let (glyphs, _, _) = for by in uses where by.lookup < font.subs.length() |(glyphs, __bits(glyphs), 0)| |(glyphs, seen, ids)| {
+  let (glyphs, _, _) = for by in plan.subs where by.lookup < font.subs.length() |(glyphs, __bits(glyphs), 0)| |(glyphs, seen, ids)| {
+    if by.lookup < 0 { let after = __between(font, plan, glyphs, by.lookup); (after, __bits(after), ids) } else {
     let l = font.subs[by.lookup]
     if !__may_start(l, seen.0, seen.1, seen.2) || glyphs.length() > most { (glyphs, seen, ids) } else {
       let (after, ids) = __gone_through(font, glyphs, l, by, ids)
       (after, __bits(after), ids)
+    }
     }
   }
   glyphs
@@ -1397,25 +1489,30 @@ f __kerning(font: Font, left: i32, right: i32): i32 = {
 // How marks are put in order for a font to find them, which for Hebrew, Arabic and a few others isn't Unicode's order.
 f __order_of(code: i32): i32 = {
   let class = unicode::__combining(code)
-  if class < 10 || class > 132 { class }
+  // (Three signs go after a tone or a vowel, or before one.)
+  if code == 6752 || code == 4038 { 254 } else if code == 3897 { 127 }
+  else if class < 10 || class > 132 { class }
   else if class <= 26 { [22, 15, 16, 17, 23, 18, 19, 20, 21, 14, 24, 12, 25, 13, 10, 11, 26][class - 10] }
   else if class <= 33 { [28, 29, 30, 31, 32, 33, 27][class - 27] }
-  else if class == 84 || class == 91 { 0 } else if class == 103 { 3 } else if class == 130 { 132 } else if class == 132 { 131 } else { class }
+  else if class == 84 { 4 } else if class == 91 { 5 } else if class == 103 { 3 } else if class == 130 { 132 } else if class == 132 { 131 } else { class }
 }
 
 struct Letter { code: i32, at: i32 }
 
 // The characters of a run as the font has them: one that it lacks as those it's made of, and a letter and its marks
 // as one where it has that.
-f __normal(font: Font, letters: [Letter]): [Letter] = {
-  let plain = for l in letters |true| |all| all && l.code < 768 && (l.code < 127 || __glyph(font, l.code) != 0)
+f __normal(font: Font, letters: [Letter], ways: i32): [Letter] = {
+  let plain = ways < __INDIAN && for l in letters |true| |all| all && l.code < 768 && (l.code < 127 || __glyph(font, l.code) != 0)
   if plain { letters } else {
     let has = f(code: i32): boolean = __glyph(font, code) != 0
     let n = letters.length()
     let is_mark = f(i: i32): boolean = i < n && __is_mark_code(letters[i].code)
     let apart = for i in 0..n |[]| |all| {
       let l = letters[i]
-      if has(l.code) && !is_mark(i) && !is_mark(i + 1) { all.push(l) } else { __apart(font, all, l, has(l.code)) }
+      // A vowel on two sides of its letter is made two.
+      if ways == __KHMER && (l.code >= 6078 && l.code <= 6080 || l.code == 6084 || l.code == 6085) { all.push(Letter { code: 6081, at: l.at }).push(l) }
+      else if ways == __INDIAN && (l.code == 2353 || l.code == 2524 || l.code == 2525 || l.code == 2964) { all.push(l) }
+      else if ways < __INDIAN && has(l.code) && !is_mark(i) && !is_mark(i + 1) { all.push(l) } else { __apart(font, all, l) }
     }
     // Marks in order, each row of them.
     let sorted = for i in 0..apart.length() |apart| |all| {
@@ -1425,15 +1522,19 @@ f __normal(font: Font, letters: [Letter]): [Letter] = {
         all
       }
     }
+    // (A letter that's one sign with another is left as two when there's no other sign, as others do.)
+    let is_apart = ways >= __INDIAN && (for i in 1..letters.length() |true| |none| none && !__is_sign(letters[i].code))
+    if is_apart { sorted } else {
     let (all, _, _) = for l in __moved_marks(sorted) |([], -1, 0)| |(all, base, last)| {
       let order = __order_of(l.code)
-      let is_part = l.code >= 4449 && l.code <= 4607 || __is_mark_code(l.code)
+      let is_part = if ways >= __INDIAN { base >= 0 && unicode::__said(__UNIVERSAL, all[base].code) <= __U_B } else { l.code >= 4449 && l.code <= 4607 || __is_mark_code(l.code) }
       let beside = base >= 0 && is_part && (all.length() - 1 == base || last != 0 && last < order)
-      let made = if beside { unicode::__joined(all[base].code, l.code) } else { 0 }
+      let made = if !beside { 0 } else if ways == __INDIAN && all[base].code == 2479 && l.code == 2492 { 2527 } else { unicode::__joined(all[base].code, l.code) }
       if made > 0 && has(made) { (all.set(base, Letter { code: made, at: all[base].at }), base, last) }
       else if order == 0 { (all.push(l), all.length(), 0) } else { (all.push(l), base, order) }
     }
     all
+    }
   }
 }
 
@@ -1466,11 +1567,11 @@ f __moved_marks(letters: [Letter]): [Letter] = {
 }
 
 // `l` as the characters it's made of, as far as the font has those.
-f __apart(font: Font, all: [Letter], l: Letter, had: boolean): [Letter] = {
+f __apart(font: Font, all: [Letter], l: Letter): [Letter] = {
   let (a, b) = unicode::__split(l.code)
   if a == 0 || b != 0 && __glyph(font, b) == 0 { all.push(l) } else {
     let first = Letter { code: a, at: l.at }
-    let deeper = __apart(font, [], first, __glyph(font, a) != 0)
+    let deeper = __apart(font, [], first)
     if __glyph(font, deeper[0].code) == 0 { all.push(l) } else {
       let all = for d in deeper |all| |all| all.push(d)
       if b == 0 { all } else { all.push(Letter { code: b, at: l.at }) }
@@ -1497,13 +1598,405 @@ f __forms(letters: [Letter]): [i32] = {
       // Syriac's alaph has more forms, by what it's after, and what's after it.
       let (p, n) = (beside(i, -1), beside(i, 1))
       let before = if p < 0 { 0 } else { letters[p].code }
-      let goes_on = n < letters.length() && (kinds[n] == unicode::__J_R || kinds[n] == unicode::__J_D)
+      let goes_on = n < letters.length() && (kinds[n] == unicode::__J_R || kinds[n] == unicode::__J_D || kinds[n] == unicode::__J_C)
       if back { if goes_on { __SECOND_MIDDLE } else { __FINAL } }
       else if goes_on || p < 0 || kinds[p] != unicode::__J_R { __ISOLATED }
-      else if before == 1813 || before == 1814 || before == 1822 || before == 1834 || before == 1839 { __THIRD_FINAL } else { __SECOND_FINAL }
+      else if before == 1813 || before == 1814 || before == 1834 || before == 1839 { __THIRD_FINAL } else { __SECOND_FINAL }
     }
     else if back && on { __MIDDLE } else if back { __FINAL } else if on { __INITIAL } else { __ISOLATED }
   }
+}
+
+// The plan for a script. A font that doesn't name it has the one for the rest, unless the script has a way of its own.
+f __plan_for(font: Font, script: string): Plan = {
+  let i = while i < font.plans.length() && font.plans[i].script != script |0| |i| i + 1
+  if i < font.plans.length() { font.plans[i] }
+  else if __ways(script, "") == __PLAIN { font.plans[0] } else { __planned(font.data, font.lists.0, font.lists.1, script) }
+}
+
+// ---- Scripts whose letters are put in another order ----
+
+// The scripts of India, Khmer, Burmese and many more are written with vowels before the consonant they're said after, and
+// with consonants over, under and round one another. A run is taken apart into syllables, letters in each are put where the
+// font's features look for them, and once those have made their glyphs, a few more are moved.
+
+// Letters and signs that would look like another letter get a dotted circle between.
+f __kept_apart(letters: [Letter]): [Letter] = {
+  let n = letters.length()
+  let has = f(at: i32, i: i32): boolean = { let code = unicode::__three(__APART, at); code == 0 || i < n && letters[i].code == code }
+  let (all, _) = while i < n |([], 0)| |(all, i)| {
+    let l = letters[i]
+    let first = if l.code < 2309 || i + 1 == n { -1 } else { unicode::__record(__APART, 9, l.code) }
+    let from = if first < 0 { __APART.length() } else { first }
+    let at = while at < __APART.length() && unicode::__three(__APART, at) == l.code && !(has(at + 3, i + 1) && has(at + 6, i + 2)) |from| |at| at + 9
+    if at >= __APART.length() || unicode::__three(__APART, at) != l.code { (all.push(l), i + 1) } else {
+      let last = if unicode::__three(__APART, at + 6) == 0 { i + 1 } else { i + 2 }
+      let all = if last == i + 2 { all.push(l).push(letters[i + 1]) } else { all.push(l) }
+      (all.push(Letter { code: 9676, at: letters[last].at }).push(letters[last]), last + 1)
+    }
+  }
+  all
+}
+
+// Whether a character of these scripts is a sign on a letter, or beside one.
+f __is_sign(code: i32): boolean = {
+  let k = unicode::__said(__UNIVERSAL, code)
+  k == __U_SUB || k == __U_H || k == __U_HVM || k == __U_HN || k == __U_IS || k == __U_Sk || k >= __U_HM && k != __U_HR || code == 847 || code >= 65024 && code <= 65039
+}
+
+// What each letter is, and which syllable it's in: 16 for each syllable there was, and what it is (1 for a letter by
+// itself, 2 for signs with no letter to be on, 3, and 4 when its letters stay where they are).
+f __told(glyphs: [Glyph], plan: Plan): [Glyph] = {
+  let ways = plan.ways
+  let n = glyphs.length()
+  let all = for g in glyphs {
+    if ways == __OTHERS { Glyph { ...g, kind: unicode::__said(__UNIVERSAL, g.code) } } else {
+      let k = unicode::__said(__INDIC, g.code)
+      Glyph { ...g, kind: __INDIC_KINDS[k] as i32, place: __INDIC_PLACES[k] as i32 }
+    }
+  }
+  let (table, kinds) = if ways == __INDIAN { (__INDIC_SYLLABLES, 36) } else if ways == __KHMER { (__KHMER_SYLLABLES, 36) }
+    else if ways == __BURMESE { (__BURMESE_SYLLABLES, 36) } else { (__OTHER_SYLLABLES, 45) }
+  // Some letters are of a syllable whatever they are, and aren't looked at.
+  let is_passed = f(i: i32): boolean = ways == __OTHERS && (all[i].kind == __U_CGJ || all[i].kind == __U_ZWNJ && {
+    let next = while next < n && all[next].kind == __U_CGJ |i + 1| |next| next + 1
+    next < n && __is_sign(all[next].code)
+  })
+  let looked = for i in 0..n where !is_passed(i) { i }
+  let m = looked.length()
+  let (all, _, _) = while at < m |(all, 0, 1)| |(all, at, count)| {
+    let (_, _, end, what) = while state > 0 && i < m |(1, at, at, 0)| |(state, i, end, what)| {
+      let next = table[(state - 1) * kinds + all[looked[i]].kind + 1] as i32
+      let kind = if next == 0 { 0 } else { table[(next - 1) * kinds] as i32 }
+      (next, i + 1, if kind > 0 { i + 1 } else { end }, if kind > 0 { kind } else { what })
+    }
+    let end = end.max(at + 1)
+    let to = if end < m { looked[end] } else { n }
+    (for i in looked[at]..to |all| |all| all.set(i, Glyph { ...all[i], syllable: count * 16 + what }), end, count + 1)
+  }
+  if ways != __OTHERS { all } else { __with_forms(all, plan) }
+}
+
+f __syllable_end(glyphs: [Glyph], from: i32): i32 = while to < glyphs.length() && glyphs[to].syllable == glyphs[from].syllable |from + 1| |to| to + 1
+
+// Which glyphs may become a sign over the letter, and, but for scripts whose letters join, the form of each syllable in a word.
+f __with_forms(glyphs: [Glyph], plan: Plan): [Glyph] = {
+  let n = glyphs.length()
+  let joins = f(i: i32): boolean = i >= 0 && i < n && glyphs[i].syllable % 16 > 1
+  let (all, _) = while from < n |(glyphs, 0)| |(all, from)| {
+    let to = __syllable_end(glyphs, from)
+    let (before, after) = (joins(from - 1), joins(to))
+    let form = if plan.joined || !joins(from) { 0 } else if before && after { __MIDDLE } else if before { __FINAL } else if after { __INITIAL } else { __ISOLATED }
+    let signs = from + (if glyphs[from].kind == __U_R { 1 } else { 3 })
+    (for i in from..to |all| |all| all.set(i, Glyph { ...all[i], mask: all[i].mask | form | (if i < signs { __REPH } else { 0 }) }), to)
+  }
+  all
+}
+
+// What's done between the lookups: see where the plans' stages are (`__INDIAN_SUBS` and on).
+f __between(font: Font, plan: Plan, glyphs: [Glyph], what: i32): [Glyph] = {
+  let is_first = what == -1
+  if what == -3 { for g in glyphs { if g.changed { Glyph { ...g, changed: false } } else { g } } } else {
+    let virama = if plan.ways == __INDIAN { __glyph(font, __INDIA[__india(plan.script)].virama) } else { 0 }
+    let circle = if is_first && (for g in glyphs |false| |some| some || g.syllable % 16 == 2) { __glyph(font, 9676) } else { 0 }
+    let (all, _) = while from < glyphs.length() |([], 0)| |(all, from)| {
+      let to = __syllable_end(glyphs, from)
+      let what_it_is = glyphs[from].syllable % 16
+      let s = glyphs.slice(from, to)
+      let s = if circle > 0 && what_it_is == 2 { __with_circle(s, plan.ways, circle) } else { s }
+      let s = if what == -4 || what == -5 { __noted(s, what == -4) }
+        else if is_first && what_it_is != 2 && what_it_is != 3 { s }
+        else if what == -2 { __last_order(plan, s, virama, all.length() == 0 || __ends_word(all[all.length() - 1])) }
+        else if plan.ways == __INDIAN { __first_order(font, plan, s, virama) }
+        else if plan.ways == __KHMER { __khmer_order(s) } else if plan.ways == __BURMESE { __burmese_order(s) } else { __other_order(s) }
+      (for g in s |all| |all| all.push(g), to)
+    }
+    all
+  }
+}
+
+// Signs with no letter to be on get a dotted circle, after one that goes over what's next.
+f __with_circle(s: [Glyph], ways: i32, circle: i32): [Glyph] = {
+  let sign = if ways == __OTHERS { __U_R } else if ways == __INDIAN { __K_Repha } else { -1 }
+  let k = while k < s.length() && s[k].kind == sign |0| |k| k + 1
+  let made = Glyph {
+    ...s[0], id: circle, code: 9676, class: 0, ligature: 0, part: 0, parts: 1, changed: false, ligated: false, multiplied: false,
+    kind: if ways == __OTHERS { __U_B } else { __K_CIRCLE }, place: __AT_END,
+  }
+  s.slice(0, k).push(made) + s.slice(k)
+}
+
+// Notes that the font has made a sign that goes over the letter (`rphf`), or one that goes before it (`pref`).
+f __noted(s: [Glyph], over: boolean): [Glyph] = {
+  let k = while k < s.length() && !s[k].changed && (!over || (s[k].mask & __REPH) != 0) |0| |k| k + 1
+  let found = k < s.length() && s[k].changed && (!over || (s[k].mask & __REPH) != 0)
+  let s = if found { s.set(k, Glyph { ...s[k], kind: if over { __U_R } else { __U_VPre } }) } else { s }
+  if over { for g in s { if g.changed { Glyph { ...g, changed: false } } else { g } } } else { s }
+}
+
+// What is set in Unicode's data as a letter or a sign, near enough.
+f __ends_word(g: Glyph): boolean = g.kind == __K_X || g.kind == __K_PLACEHOLDER && g.code != 2432 && g.code != 2556 || g.kind == __K_CIRCLE
+
+// Kinds of glyphs, a bit for each.
+let __CONSONANTS = (1 << 1) | (1 << 18) | (1 << 15) | (1 << 16) | (1 << 2) | (1 << 10) | (1 << 11)
+let __JOINERS = (1 << 5) | (1 << 6)
+let __VOWEL_SIGNS = (1 << 7) | (1 << 13)
+let __HALANT = 1 << 4
+let __NUKTA = 1 << 3
+// Whether it's one of those, and still by itself.
+f __of(g: Glyph, kinds: i32): boolean = !g.ligated && g.kind < 31 && ((1 << g.kind) & kinds) != 0
+// Whether it is or was.
+f __was(g: Glyph, kinds: i32): boolean = g.kind < 31 && ((1 << g.kind) & kinds) != 0
+
+// `s` with the glyph at `from` at `to`, and those between moved up.
+f __put_at(s: [Glyph], from: i32, to: i32): [Glyph] = {
+  let g = s[from]
+  let step = if to > from { 1 } else { -1 }
+  let (_, s) = while k != to |(from, s)| |(k, s)| (k + step, s.set(k, s[k + step]))
+  s.set(to, g)
+}
+
+// In order of place, those in the same place as they were.
+f __in_place(s: [Glyph]): [Glyph] = for i in 1..s.length() |s| |s| {
+  let g = s[i]
+  if s[i - 1].place <= g.place { s } else {
+    let to = while to > 0 && s[to - 1].place > g.place |i - 1| |to| to - 1
+    __put_at(s, i, to)
+  }
+}
+
+// Vowel signs that go before the letter, `from..to`, are the other way round, each with the marks on it.
+f __flipped(s: [Glyph], from: i32, to: i32, kinds: i32): [Glyph] = {
+  let (made, end) = for k in 0..to - from |([], to)| |(made, end)| {
+    let i = to - 1 - k
+    let is_one = if kinds == 0 { s[i].kind == __K_VPre } else { __was(s[i], kinds) }
+    if is_one { (made + s.slice(i, end), i) } else { (made, end) }
+  }
+  for (k, g) in (made + s.slice(from, end)).enumerate() |s| |s| s.set(from + k, g)
+}
+
+// Whether a feature (which of `__TESTS`) would make something of these glyphs, and no others.
+f __would(font: Font, plan: Plan, test: i32, ids: [i32]): boolean = {
+  let how = __BY_ITSELF | (if plan.old || plan.script == "mlym" { 0 } else { __NOTHING_BESIDE })
+  let lookups = plan.tests[test]
+  if lookups.length() == 0 { false } else {
+    let glyphs = for id in ids {
+      Glyph { id, at: 0, code: 0, mask: 1, class: 0, ligature: 0, part: 0, parts: 1, changed: false, ligated: false, multiplied: false, kind: 0, place: 0, syllable: 0 }
+    }
+    let k = while k < lookups.length() && !(lookups[k] < font.subs.length() && {
+      let l = font.subs[lookups[k]]
+      let by = Use { lookup: lookups[k], mask: 1, how }
+      l.kind >= 4 && l.kind <= 6 && __starts(l, by, glyphs[0]) && __edited(font, glyphs, 0, by, 0, 8).done
+    }) |0| |k| k + 1
+    k < lookups.length()
+  }
+}
+
+// What the font makes of a consonant after another: a sign under it, one after it, or nothing. (Some fonts have the
+// virama after the consonant, as was done before 2005.)
+f __place_of(font: Font, plan: Plan, id: i32, virama: i32): i32 = {
+  let would = f(test: i32): boolean = __would(font, plan, test, [virama, id]) || __would(font, plan, test, [id, virama])
+  if would(2) || would(4) { __AT_BELOW } else if would(3) || would(1) { __AT_POST } else { __AT_BASE }
+}
+
+// Puts the letters of a syllable in the order that the features of a script of India are for: finds the main consonant, and
+// has what's round it by place (`__AT_`).
+f __first_order(font: Font, plan: Plan, s: [Glyph], virama: i32): [Glyph] = {
+  let n = s.length()
+  let way = __INDIA[__india(plan.script)].ways
+  let s = if virama == 0 { s } else { for g in s { if g.place == __AT_BASE { Glyph { ...g, place: __place_of(font, plan, g.id, virama) } } else { g } } }
+  let s = if plan.script == "knda" && n >= 3 && __of(s[0], 1 << __K_Ra) && __of(s[1], __HALANT) && __of(s[2], 1 << __K_ZWJ) { __put_at(s, 2, 1) } else { s }
+
+  // An R at the start may go over the rest.
+  let is_explicit = (way & 1) != 0
+  let is_reph = if (way & 2) != 0 { s[0].kind == __K_Repha } else if n < 3 || (if is_explicit { s[2].kind != __K_ZWJ } else { __of(s[2], __JOINERS) }) { false } else {
+    __would(font, plan, 0, [s[0].id, s[1].id]) || is_explicit && __would(font, plan, 0, [s[0].id, s[1].id, s[2].id])
+  }
+  let limit = if !is_reph { 0 } else { while k < n && __of(s[k], __JOINERS) |if (way & 2) != 0 { 1 } else { 2 }| |k| k + 1 }
+  // The main consonant is the last that the font makes no sign of.
+  let (_, base, _) = while i >= limit |(n - 1, if is_reph { 0 } else { n }, false)| |(i, base, below)| {
+    let g = s[i]
+    if __of(g, __CONSONANTS) {
+      if g.place != __AT_BELOW && (g.place != __AT_POST || below) { (-1, i, below) } else { (i - 1, i, below || g.place == __AT_BELOW) }
+    } else if i > 0 && g.kind == __K_ZWJ && s[i - 1].kind == __K_H { (-1, base, below) } else { (i - 1, base, below) }
+  }
+  let is_reph = is_reph && !(base == 0 && limit <= 2)
+  let s = for (i, g) in s.enumerate() {
+    if i == 0 && is_reph { Glyph { ...g, place: __AT_REPH } } else if i < base { if g.place > __AT_PRE_C { Glyph { ...g, place: __AT_PRE_C } } else { g } }
+    else if i == base { Glyph { ...g, place: __AT_BASE } } else { g }
+  }
+  // Before 2005 the virama was after the last consonant.
+  let first = if plan.old { while i < n && s[i].kind != __K_H |base + 1| |i| i + 1 } else { n }
+  let s = if first >= n { s } else {
+    let last = while j > first && !(__of(s[j], __CONSONANTS) || plan.script == "knda" && s[j].kind == __K_H) |n - 1| |j| j - 1
+    if last > first && s[last].kind != __K_H { __put_at(s, first, last) } else { s }
+  }
+  // Marks go with what's before them.
+  let (s, _) = for i in 0..n |(s, __AT_START)| |(s, last)| {
+    let g = s[i]
+    if __was(g, __JOINERS | __NUKTA | __HALANT | 1 << 12 | 1 << 16) {
+      let place = if g.kind != __K_H || last != __AT_PRE_M { last } else {
+        let j = while j > 0 && s[j - 1].place == __AT_PRE_M |i| |j| j - 1
+        if j > 0 { s[j - 1].place } else { last }
+      }
+      (s.set(i, Glyph { ...g, place }), last)
+    } else if g.place == __AT_SMVD { (s, last) }
+    else if g.kind == __K_MPst && i > 0 && s[i - 1].kind == __K_SM { (s.set(i - 1, Glyph { ...s[i - 1], place: g.place }), g.place) } else { (s, g.place) }
+  }
+  // And what's before a consonant after the main one goes with it.
+  let (s, _) = for i in base + 1..n |(s, base)| |(s, last)| {
+    if __of(s[i], __CONSONANTS) {
+      let place = s[i].place
+      (for j in last + 1..i |s| |s| if s[j].place < __AT_SMVD { s.set(j, Glyph { ...s[j], place }) } else { s }, i)
+    } else { (s, if __was(s[i], __VOWEL_SIGNS) { i } else { last }) }
+  }
+  let s = __in_place(s)
+  let base = while i < n && s[i].place != __AT_BASE |0| |i| i + 1
+  let left = while i < base && s[i].place != __AT_PRE_M |0| |i| i + 1
+  let right = while i < base && s[i].place == __AT_PRE_M |left| |i| i + 1
+  let s = if right > left + 1 { __flipped(s, left, right, __VOWEL_SIGNS) } else { s }
+
+  // Which features each is for.
+  let before = __HALF | (if plan.old || (way & 4) != 0 { 0 } else { __UNDER })
+  let is_old_ra = f(i: i32): boolean = plan.old && plan.script == "deva" && i >= 0 && i + 1 < base && __of(s[i], 1 << __K_Ra) && __of(s[i + 1], __HALANT) && (i + 2 == base || !__of(s[i + 2], 1 << __K_ZWJ))
+  let pref = if plan.tests[1].length() == 0 || base + 2 >= n { n } else { while i + 1 < n && !__would(font, plan, 1, [s[i].id, s[i + 1].id]) |base + 1| |i| i + 1 }
+  let signs = while i < n && s[i].place == __AT_REPH |0| |i| i + 1
+  let s = for (i, g) in s.enumerate() {
+    let mask = (if i < base { before } else if i > base { __UNDER | __OVER | __POST } else { 0 }) | (if i < signs { __REPH } else { 0 })
+      | (if is_old_ra(i) || is_old_ra(i - 1) { __UNDER } else { 0 }) | (if pref + 1 < n && (i == pref || i == pref + 1) { __PREF } else { 0 })
+    Glyph { ...g, mask: g.mask | mask }
+  }
+  // A U+200C keeps what's before it from being half a letter.
+  for i in 1..n |s| |s| if !__of(s[i], 1 << __K_ZWNJ) { s } else {
+    let j = while j > 0 && !__of(s[j], __CONSONANTS) |i - 1| |j| j - 1
+    for k in j..i |s| |s| s.set(k, Glyph { ...s[k], mask: s[k].mask & (-1 - __HALF) })
+  }
+}
+
+// Moves the signs that the font has made to where they go: a vowel nearer to its letter, an R over it, and one before it.
+f __last_order(plan: Plan, s: [Glyph], virama: i32, starts: boolean): [Glyph] = {
+  let n = s.length()
+  let s = for g in s { if virama > 0 && g.id == virama && g.ligated && g.multiplied { Glyph { ...g, kind: __K_H, ligated: false, multiplied: false } } else { g } }
+  let made_one = f(g: Glyph): boolean = g.ligated && !g.multiplied
+  let has_no_half = plan.script == "mlym" || plan.script == "taml"
+
+  // Where the main consonant is now.
+  let base = while i < n && s[i].place < __AT_BASE |0| |i| i + 1
+  let pref = if plan.tests[1].length() == 0 { n } else { while i < n && (s[i].mask & __PREF) == 0 |base + 1| |i| i + 1 }
+  let is_lost = pref < n && !(s[pref].changed && made_one(s[pref]))
+  let moves_pref = plan.tests[1].length() > 0 && !is_lost
+  let base = if !is_lost { base } else { while i < n && __of(s[i], __HALANT) |pref| |i| i + 1 }
+  let s = if is_lost && base < n { s.set(base, Glyph { ...s[base], place: __AT_BASE }) } else { s }
+  let (s, base) = if base >= n { (s, base) } else {
+    let (s, base, _) = if plan.script != "mlym" { (s, base, 0) } else {
+      while i < n |(s, base, base + 1)| |(s, base, i)| {
+        let i = while i < n && __of(s[i], __JOINERS) |i| |i| i + 1
+        if i >= n || !__of(s[i], __HALANT) { (s, base, n) } else {
+          let i = while i < n && __of(s[i], __JOINERS) |i + 1| |i| i + 1
+          if i < n && __of(s[i], __CONSONANTS) && s[i].place == __AT_BELOW { (s.set(i, Glyph { ...s[i], place: __AT_BASE }), i, i + 1) } else { (s, base, i + 1) }
+        }
+      }
+    }
+    (s, if base > 0 && s[base].place > __AT_BASE { base - 1 } else { base })
+  }
+  let base = if base == n && base > 0 && __of(s[base - 1], 1 << __K_ZWJ) { base - 1 } else { base }
+  let base = if base >= n { base } else { while i > 0 && __of(s[i], __NUKTA | __HALANT) |base| |i| i - 1 }
+
+  // A vowel before the letter goes after the last virama that's still seen.
+  let (s, base) = if n < 2 || base == 0 { (s, base) } else {
+    let from = if base == n { base - 2 } else { base - 1 }
+    let to = if has_no_half { from } else {
+      let (at, _) = while !done |(from, false)| |(at, done)| {
+        let at = while at > 0 && !__of(s[at], __VOWEL_SIGNS | __HALANT) |at| |at| at - 1
+        if !__of(s[at], __HALANT) || s[at].place == __AT_PRE_M { (0, true) }
+        else if at > 0 && at + 1 < n && s[at + 1].kind == __K_ZWJ { (at - 1, false) } else { (at, true) }
+      }
+      at
+    }
+    if to <= 0 || s[to].place == __AT_PRE_M { (s, base) } else {
+      let (s, base, _, _) = while i >= 0 |(s, base, to, to - 1)| |(s, base, to, i)| {
+        if s[i].place != __AT_PRE_M { (s, base, to, i - 1) } else { (__put_at(s, i, to), if i < base && base <= to { base - 1 } else { base }, to - 1, i - 1) }
+      }
+      (s, base)
+    }
+  }
+
+  // An R that's a sign goes over the main consonant, or after the rest, by script.
+  let (s, base) = if n < 2 || s[0].place != __AT_REPH || (s[0].kind == __K_Repha) == made_one(s[0]) { (s, base) } else {
+    let place = __INDIA[__india(plan.script)].reph
+    let seen = while i < base && !__of(s[i], __HALANT) |1| |i| i + 1
+    let to = if seen < base { if seen + 1 < base && __of(s[seen + 1], __JOINERS) { seen + 1 } else { seen } }
+      else if place == __AT_AFTER_MAIN && base < n { while i + 1 < n && s[i + 1].place <= __AT_AFTER_MAIN |base| |i| i + 1 }
+      else if place == __AT_AFTER_SUB && base < n {
+        while i + 1 < n && s[i + 1].place != __AT_POST && s[i + 1].place != __AT_AFTER_POST && s[i + 1].place != __AT_SMVD |base| |i| i + 1
+      } else {
+        let end = while i > 0 && s[i].place == __AT_SMVD |n - 1| |i| i - 1
+        if !__of(s[end], __HALANT) { end } else {
+          let (_, end) = while i < end |(base + 1, end)| |(i, end)| (i + 1, if __was(s[i], __VOWEL_SIGNS) { end - 1 } else { end })
+          end
+        }
+      }
+    (__put_at(s, 0, to), if base > 0 && base <= to { base - 1 } else { base })
+  }
+
+  // And an R that goes before it, there.
+  let from = if !moves_pref { n } else { while i < n && (s[i].mask & __PREF) == 0 |base + 1| |i| i + 1 }
+  let s = if from >= n || !made_one(s[from]) { s } else {
+    let to = if has_no_half { base } else { while i > 0 && !__of(s[i - 1], __VOWEL_SIGNS | __HALANT) |base| |i| i - 1 }
+    __put_at(s, from, if to > 0 && __of(s[to - 1], __HALANT) && __of(s[to], __JOINERS) { to + 1 } else { to })
+  }
+  if starts && s[0].place == __AT_PRE_M { s.set(0, Glyph { ...s[0], mask: s[0].mask | __INITIAL }) } else { s }
+}
+
+f __khmer_order(s: [Glyph]): [Glyph] = {
+  let n = s.length()
+  let s = for (i, g) in s.enumerate() { if i == 0 { g } else { Glyph { ...g, mask: g.mask | __UNDER | __OVER | __POST } } }
+  let (s, _) = for i in 1..n |(s, 0)| |(s, signs)| {
+    if s[i].kind == __K_H && signs <= 2 && i + 1 < n {
+      // A Ro under the letter goes before it, and what's after is told that.
+      if s[i + 1].kind != __K_Ra { (s, signs + 1) } else {
+        let s = for k in i..n |s| |s| s.set(k, Glyph { ...s[k], mask: s[k].mask | (if k < i + 2 { __PREF } else { __MIDDLE }) })
+        (__put_at(__put_at(s, i, 0), i + 1, 1), 2)
+      }
+    } else if s[i].kind == __K_VPre { (__put_at(s, i, 0), signs) } else { (s, signs) }
+  }
+  s
+}
+
+f __burmese_order(s: [Glyph]): [Glyph] = {
+  let n = s.length()
+  let is_reph = n >= 3 && s[0].kind == __K_Ra && s[1].kind == __K_As && s[2].kind == __K_H
+  let start = if is_reph { 3 } else { 0 }
+  let found = while i < n && !__of(s[i], __CONSONANTS & (-1 - (1 << 16))) |start| |i| i + 1
+  let base = if found < n { found } else { 0 }
+  let (s, _) = for i in 0..n |(s, __AT_AFTER_MAIN)| |(s, last)| {
+    let kind = s[i].kind
+    let (place, last) = if i < start { (__AT_AFTER_MAIN, last) } else if i < base { (__AT_PRE_C, last) } else if i == base.max(start) { (__AT_BASE, last) }
+      else if kind == __K_MR { (__AT_PRE_C, last) } else if kind == __K_VPre { (__AT_PRE_M, last) } else if kind == __K_VS { (s[i - 1].place, last) }
+      else if last == __AT_AFTER_MAIN && kind == __K_VBlw { (__AT_BELOW, __AT_BELOW) }
+      else if last == __AT_BELOW && kind == __K_A { (__AT_BEFORE_SUB, last) } else if last == __AT_BELOW && kind == __K_VBlw { (last, last) }
+      else if last == __AT_BELOW { (__AT_AFTER_SUB, __AT_AFTER_SUB) } else { (last, last) }
+    (s.set(i, Glyph { ...s[i], place }), last)
+  }
+  let s = __in_place(s)
+  let left = while i < n && s[i].place != __AT_PRE_M |0| |i| i + 1
+  let right = while i < n && s[i].place == __AT_PRE_M |left| |i| i + 1
+  if right > left + 1 { __flipped(s, left, right, 0) } else { s }
+}
+
+f __other_order(s: [Glyph]): [Glyph] = {
+  let n = s.length()
+  let is_virama = f(g: Glyph): boolean = !g.ligated && (g.kind == __U_H || g.kind == __U_HVM || g.kind == __U_IS)
+  let is_after = f(g: Glyph): boolean = is_virama(g) || g.kind >= __U_FAbv && !(g.kind >= __U_CMAbv && g.kind <= __U_CMBlw) && !(g.kind >= __U_SMAbv && g.kind <= __U_SMBlw)
+  let s = if s[0].kind != __U_R || n < 2 { s } else {
+    let to = while i < n && !is_after(s[i]) |1| |i| i + 1
+    __put_at(s, 0, to - 1)
+  }
+  let (s, _) = for i in 0..n |(s, 0)| |(s, to)| {
+    let g = s[i]
+    if is_virama(g) { (s, i + 1) } else if (g.kind == __U_VPre || g.kind == __U_VMPre) && g.part == 0 && to < i { (__put_at(s, i, to), to) } else { (s, to) }
+  }
+  s
 }
 
 // How wide a space is that the font doesn't have, of its size.
@@ -1513,7 +2006,8 @@ f __space(code: i32): f64 =
 
 // The glyphs of a run of characters, `letters`, all in one script and going one way, in the order they're read.
 f __shaped(font: Font, letters: [Letter], script: string, backwards: boolean): Run = {
-  let plan = for p in font.plans |font.plans[0]| |found| if p.script == script { p } else { found }
+  let plan = __plan_for(font, script)
+  let ways = plan.ways
   // Thai and Lao have a vowel that's a mark and a letter, and the mark goes before a tone.
   let letters = if script != "thai" && script != "laoo" { letters } else {
     for l in letters |[]| |all| if l.code != 3635 && l.code != 3763 { all.push(l) } else {
@@ -1523,7 +2017,7 @@ f __shaped(font: Font, letters: [Letter], script: string, backwards: boolean): R
       (all.slice(0, j).push(mark) + all.slice(j)).push(Letter { code: 3634 + more, at: l.at })
     }
   }
-  let letters = __normal(font, letters)
+  let letters = __normal(font, if ways == __INDIAN || ways == __OTHERS { __kept_apart(letters) } else { letters }, ways)
   let way = if backwards { __RIGHT_TO_LEFT } else { __LEFT_TO_RIGHT }
   let forms = if plan.joined { __forms(letters) } else { [] }
   let glyphs = for (i, l) in letters.enumerate() {
@@ -1533,26 +2027,33 @@ f __shaped(font: Font, letters: [Letter], script: string, backwards: boolean): R
     let id = if id != 0 { id } else if l.code == 8209 { __glyph(font, 8208) } else if l.code == 160 || __space(l.code) > 0.0 { __glyph(font, 32) } else { 0 }
     let jamo = if l.code < 4352 || l.code > 4607 { 0 } else if l.code < 4448 { __LEAD } else if l.code < 4520 { __VOWEL } else { __TAIL }
     let guess = if !__is_unseen(l.code) && __is_mark_code(l.code) { 3 } else { 1 }
-    let mask = __ALL | way | mirror | jamo | (if plan.joined { forms[i] } else { 0 })
-    Glyph { id, at: l.at, code: l.code, mask, class: __class_of(font, id, guess), ligature: 0, part: 0, parts: 1, multiplied: false }
+    // (Mongolian's selectors choose among the shapes of the letter before them.)
+    let own_form = while k > 0 && letters[k].code >= 6155 && letters[k].code <= 6159 && letters[k].code != 6158 |i| |k| k - 1
+    let mask = __ALL | way | mirror | jamo | (if plan.joined { forms[own_form] } else { 0 })
+    Glyph { id, at: l.at, code: l.code, mask, class: __class_of(font, id, guess), ligature: 0, part: 0, parts: 1, changed: false, ligated: false, multiplied: false, kind: 0, place: 0, syllable: 0 }
   }
   let glyphs = __fractions(glyphs)
-  let glyphs = __substituted(font, glyphs, plan.subs)
+  let glyphs = if ways < __INDIAN { glyphs } else { __told(glyphs, plan) }
+  let glyphs = __substituted(font, glyphs, plan)
+  // What was moved is of a letter with what it was moved over.
+  let glyphs = if ways < __INDIAN { glyphs } else {
+    (for i in 1..glyphs.length() |glyphs| |all| { let k = all.length() - 1 - i; if all[k].at > all[k + 1].at { all.set(k, Glyph { ...all[k], at: all[k + 1].at }) } else { all } })
+  }
   let spots = for g in glyphs {
     let space = if g.code >= 8192 && __space(g.code) > 0.0 && __glyph(font, g.code) == 0 { __space(g.code) * font.units } else { __advance(font, g.id) as f64 }
-    Spot { wide: if __is_unseen(g.code) && !g.multiplied && g.ligature == 0 { 0.0 } else { space }, dx: 0.0, dy: 0.0, on: 0, cursive: false }
+    Spot { wide: if __is_unseen(g.code) && !g.changed || ways >= __BURMESE && g.class % 256 == 3 { 0.0 } else { space }, dx: 0.0, dy: 0.0, on: 0, cursive: false }
   }
   let run = Run { glyphs, spots: if plan.moves.length() == 0 { spots } else { __placed(font, glyphs, spots, plan.moves, backwards) }, backwards }
-  let run = if plan.kerned || font.kern.length == 0 { run } else { __old_kerned(font, run) }
+  let run = if plan.kerned || font.kern.length == 0 || ways >= __INDIAN { run } else { __old_kerned(font, run) }
   // Marks take no room.
   let spots = for (i, g) in run.glyphs.enumerate() |run.spots| |spots| {
-    if g.class % 256 != 3 { spots } else {
+    if g.class % 256 != 3 || ways >= __INDIAN { spots } else {
       let s = spots[i]
       spots.set(i, Spot { ...s, wide: 0.0, dx: if !font.places && !backwards { s.dx - s.wide } else { s.dx } })
     }
   }
   let run = Run { ...run, spots: __together(Run { ...run, spots }) }
-  if font.places { run } else { __marked(font, run) }
+  if font.places || ways >= __INDIAN { run } else { __marked(font, run) }
 }
 
 // Marks the digits around a `⁄` as the parts of a fraction.
@@ -1657,7 +2158,7 @@ f __lined_up(font: Font, text: string, size: number, direction: Direction): Line
     let (all, end) = for k in 0..count |(all, x)| |(all, x)| {
       let i = if backwards { count - 1 - k } else { k }
       let (g, s) = (run.glyphs[i], run.spots[i])
-      let hidden = __is_unseen(g.code) && !g.multiplied && g.ligature == 0
+      let hidden = __is_unseen(g.code) && !g.changed
       (if hidden { all } else { all.push(Put { id: g.id, x: x + s.dx, y: s.dy }) }, x + s.wide)
     }
     (all, __edges(edges, run, part, stops, x, end), end)
