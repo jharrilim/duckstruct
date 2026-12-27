@@ -38,6 +38,10 @@ text inputs and lists that scroll, natively. The user docs are
    and `end` writes what a widget copied. Between them it's a part of the `Ui`, as everything is, so what's cut from
    one text input can be pasted in another in the same frame, and a widget still changes nothing outside it.
 
+10. **It's laid out in the window's units and drawn in its pixels.** So an interface is the same on every screen, and
+    as sharp as each can show. At a scale such as 1.5 an edge would fall between two pixels, so the picture puts each
+    at a whole one, and lines around things are measured from there, to be as thick on every side.
+
 ## Speed
 
 Natively, with a button and a label in each row, in a window of 640 by 480 (December 2026):
@@ -66,6 +70,5 @@ it's left alone.
 - Text of more than one line, undo, and a caret that goes by what a person sees as one character.
 - Checkboxes, sliders, columns, menus, and images.
 - Lists that only go through the rows in sight.
-- Sharp text on scaled screens, once `window` can say how large its pixels are.
 - Accessibility.
 - A page, once `window` has one.

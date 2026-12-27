@@ -22,7 +22,8 @@ impl Error for WindowError {
 // An open window. Copies of it are the same window.
 pub opaque struct Window { handle: number }
 
-// How big a window is: what's in it, without the title bar around it.
+// How big a window is: what's in it, without the title bar around it. In units that look about as large on
+// any screen (`size`), or in pixels (`pixels`).
 pub struct Size { width: i32, height: i32 }
 
 // A key of the keyboard.
@@ -77,6 +78,8 @@ pub enum Event {
   // right: a part of one at a time on a touchpad.
   Scroll { x: f64, y: f64, dx: f64, dy: f64, held: Modifiers },
   Resized { width: i32, height: i32 },
+  // It's on a screen with another scale now, or its screen's was changed: see `scale()`.
+  Rescaled { scale: f64 },
   // The keyboard's keys go to this window now, or no longer do.
   Focus { focused: boolean },
   // The window's close button was pressed, say. It stays open until `close()`.
@@ -103,9 +106,11 @@ impl Window {
   }
 
   // A window that's only in memory: `send` says what happens in it, and `shown` what it was shown.
-  f hidden(width: i32, height: i32): Window = {
+  // Each of its units is `scale` pixels large.
+  f hidden(width: i32, height: i32, scale: number = 1): Window = {
     __check_size("a window", width, height)
-    Window { handle: __window_hidden(width as f64, height as f64) }
+    if !(scale > 0) { __stop("window: a window's scale is above 0, not ${scale}") }
+    Window { handle: __window_hidden(width as f64, height as f64, scale as f64) }
   }
 }
 
@@ -144,6 +149,13 @@ impl Window {
 
   // How big it is, as of the last `events()`: 0 by 0 once it's closed.
   f size(self): Size = Size { width: __window_size(self.handle, 0) as i32, height: __window_size(self.handle, 1) as i32 }
+
+  // How many pixels each of its units is across, as of the last `events()`: 1 on most screens, 2 on a Mac's
+  // Retina display, and 1.25 or 1.5 on some. What's drawn that much larger is as sharp as the screen can show.
+  f scale(self): f64 = __window_size(self.handle, 2) as f64
+
+  // How many pixels it has, as of the last `events()`: an image of this size is shown as it is.
+  f pixels(self): Size = Size { width: __window_size(self.handle, 3) as i32, height: __window_size(self.handle, 4) as i32 }
 
   // Whether it's still open: until `close()`.
   f is_open(self): boolean = __window_is_open(self.handle) == 1
@@ -194,6 +206,7 @@ f __event(w: number, kind: number): Option<Event> = {
   else if kind == 9 { Option::Some { value: Event::Focus { focused: at(0) == 1.0 } } }
   else if kind == 10 { Option::Some { value: Event::CloseRequested } }
   else if kind == 11 { Option::Some { value: Event::PointerLeft } }
+  else if kind == 12 { Option::Some { value: Event::Rescaled { scale: at(0) } } }
   else { Option::None }
 }
 
@@ -211,6 +224,7 @@ f __send(w: number, event: Event): number = {
     Event::Focus { focused } => put(9, __number(focused), 0, 0, 0, 0),
     Event::CloseRequested => put(10, 0, 0, 0, 0, 0),
     Event::PointerLeft => put(11, 0, 0, 0, 0, 0),
+    Event::Rescaled { scale } => put(12, scale, 0, 0, 0, 0),
   }
 }
 

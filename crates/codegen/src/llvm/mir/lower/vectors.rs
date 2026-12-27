@@ -63,6 +63,9 @@ impl Lowerer<'_, '_> {
         b.switch_to(ok);
         Ok(b.emit(number, Op::Vector(VectorOp::At, vec![*v, i])))
       }
+      ("mul_add", [v, by, plus]) if [v, by, plus].iter().all(|v| b.kind(**v) == vector) => {
+        Ok(b.emit(vector, Op::Vector(VectorOp::MulAdd, vec![*v, *by, *plus])))
+      }
       ("sum", [v]) if b.kind(*v) == vector => {
         Ok(b.emit(number, Op::Vector(VectorOp::Sum, vec![*v])))
       }

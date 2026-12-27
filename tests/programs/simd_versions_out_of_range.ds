@@ -1,0 +1,14 @@
+// skip-js: `simd` needs a native build
+// A loop whose vectors' numbers are looked for ahead, and aren't all there: it does what it did till then, and what
+// stops it says where that is, once for each function and not by its versions.
+use simd::{ f32x8 }
+struct Input { xs: [f32], ys: [f32] }
+let input = Input::decode("{\"xs\": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], \"ys\": [1, 2, 3, 4, 5, 6, 7, 8, 9]}")?
+f rounded(v: f32x8): f32x8 = v + v
+f dot(xs: [f32], ys: [f32]): f32 {
+  let sums = for i in 0..xs.length() / 8 |f32x8::splat(0)| |s| f32x8::load(xs, i * 8).mul_add(f32x8::load(ys, i * 8), s)
+  rounded(sums).sum()
+}
+f of_both(xs: [f32], ys: [f32]) = dot(xs, ys) + 1
+print(of_both(input.xs, input.xs))
+print(of_both(input.xs, input.ys))

@@ -300,8 +300,8 @@ fn plan(ir: &str, how: &How) -> Option<Vec<Unit>> {
       .union(&piece.copied)
       .filter(|i| matches!(text.items[**i].1, Item::Define { .. }))
       .map(|i| {
-        let base = name(*i).split('.').next().unwrap_or_default();
-        (base.to_string(), how.source_names.get(base).cloned())
+        let source = backtrace::source_name(name(*i), |n| how.source_names.get(n).cloned());
+        (name(*i).to_string(), source)
       })
       .collect();
     out.push(Unit {

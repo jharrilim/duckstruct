@@ -146,7 +146,16 @@ fn next(
     }
     let whole = with_calls(func, inside, small)?;
     let loops = Loops::of(&whole);
-    let found = find(&whole, &loops, head, loops.from(head)?)?;
+    let inside = loops.from(head)?;
+    let found = find(&whole, &loops, head, inside)?;
+    // (What still stops the program would say it was here, and not in what's called.)
+    let is_called_ones = |v: &Var| v.0 as usize >= func.vars.len() && !found.checks.contains(v);
+    let mut checks = inside.iter().flat_map(|b| &whole.blocks[*b].insts);
+    if checks
+      .any(|i| matches!(i.op, Op::IntWithin(..)) && i.dest.as_ref().is_some_and(is_called_ones))
+    {
+      return None;
+    }
     Some((found, Some(whole)))
   })
 }
@@ -159,7 +168,9 @@ fn called<'f>(op: &Op, small: &'f HashMap<String, Function>) -> Option<&'f Funct
 }
 
 /// Whether it's a function to put in place of a call: a few light instructions with no loop,
-/// that only stops where it overflows. (Any other stop says which function it was in.)
+/// that only stops where it overflows. (Any other stop says which function it was in.) One with
+/// `simd`'s vectors may also where an array doesn't have what it reads, as `load` does: `next`
+/// sees to it that it's asked ahead.
 fn is_small(func: &Function) -> bool {
   let order = func.reverse_postorder();
   if func.coroutine || order.len() > MOST_CALLED {
@@ -169,6 +180,7 @@ fn is_small(func: &Function) -> bool {
   for (i, b) in order.iter().enumerate() {
     place[b.0 as usize] = i;
   }
+  let has_vectors = func.vars.iter().any(|v| matches!(v.kind, Kind::Vector(..)));
   let mut stops: HashSet<usize> = HashSet::new();
   let mut size = 0;
   for (i, b) in order.iter().enumerate() {
@@ -194,9 +206,19 @@ fn is_small(func: &Function) -> bool {
       Terminator::Branch {
         cond, otherwise, ..
       } => {
-        let checks = |i: &Inst| i.dest == Some(*cond) && matches!(i.op, Op::ArithOk(..));
+        let is_check = |op: &Op| match op {
+          Op::ArithOk(..) => true,
+          Op::IntWithin(..) => has_vectors,
+          _ => false,
+        };
+        let checks = |i: &Inst| i.dest == Some(*cond) && is_check(&i.op);
         let to = func.block(otherwise.block);
-        if block.insts.iter().any(checks) && matches!(to.term, Terminator::Fail(..)) {
+        let is_stop = |term: &Terminator| match term {
+          Terminator::Fail(..) => true,
+          Terminator::FailWith { .. } => has_vectors,
+          _ => false,
+        };
+        if block.insts.iter().any(checks) && is_stop(&to.term) {
           stops.insert(otherwise.block.0 as usize);
         }
       }
@@ -627,7 +649,7 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
 fn has_float(func: &Function, v: Var) -> bool {
   let is_float = |k: Kind| match k {
     Kind::Number => true,
-    Kind::Num(n) => n.is_float(),
+    Kind::Num(n) | Kind::Vector(n, _) => n.is_float(),
     _ => false,
   };
   let of = func.kind(v);
@@ -697,6 +719,7 @@ pub(super) fn is_light(func: &Function, op: &Op) -> bool {
         | Op::UnionTag(_)
         | Op::UnionMember(..)
         | Op::LoadGlobal(_)
+        | Op::Vector(..)
     ),
   }
 }

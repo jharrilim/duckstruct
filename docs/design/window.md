@@ -109,6 +109,15 @@ SDL has to be started for either, and a hidden window then has one of its own, s
 the user's. What's read comes as bytes, since another program may have put anything there, and any that aren't UTF-8
 become `�`. There's no event for it changing, as reading it unasked is what systems warn people of.
 
+### 10. A unit looks as large on every screen
+
+Systems show things larger on a fine screen in two ways, and SDL passes both on. macOS and Wayland enlarge what a
+window shows: a window of 640 is 640 of SDL's units there, and 1,280 pixels, if it asks for them. X11 and Windows
+enlarge nothing, and tell a program by how much it should: 640 of SDL's units are 640 pixels, half as large as was
+meant. So the module's unit is one that's as large on each: `scale()` pixels, SDL's "display scale". `window.c` turns
+SDL's units into it, opens a window that many times larger on X11, and always asks for the pixels, as `show` fits an
+image to them anyway. A program that doesn't ask for `pixels()` draws what it always did.
+
 ## How it works
 
 - **`window.c`:** a table of windows with generations, as `sqlite.c` has of databases. Linked,
@@ -126,16 +135,14 @@ become `�`. There's no event for it changing, as reading it unasked is what sy
 - `window_calls_sdl` (`tests/programs.rs`): a stand-in for SDL (`tests/sdl/sdl3.c`) that writes
   down what it's called with and plays events. It checks each of SDL's events, two windows, the
   layout changed while a key is held, where an image is drawn, and the errors: no screen, an SDL
-  that's too old, and another thread. Then an SDL beside the program, one there that can't be
+  that's too old, and another thread; and screens as a Mac's and X11's are at 200%. Then an SDL beside the program, one there that can't be
   loaded, and a program started through a link. The test image has no SDL, and no screen.
 - By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: keys, modifiers, the number
-  pad, text, clicks, the wheel, resizing, a request to close, two windows, and Ctrl-C.
+  pad, text, clicks, the wheel, resizing, a request to close, two windows, and Ctrl-C; at 100%, 150% and 200% (`Xft.dpi`); and on a virtual Wayland one at 200% (Weston). Not on macOS.
 
 ## Later
 
 - Pictures on the clipboard, the cursor's shape, full screen, and hiding or holding the mouse.
-- Sharp pictures on scaled screens: SDL's high-density windows, and a `scale()` to draw for.
-  Nothing changes for a program that doesn't ask, as `show` already fits the image.
 - Drawing while a window is being resized, which on macOS holds up the loop.
 - A page's canvas as a window, for JavaScript.
 - Bundling SDL, or having `ds` put it beside the program.

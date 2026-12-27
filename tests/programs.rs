@@ -1944,6 +1944,35 @@ fn loops_beside_vectors_are_made_for_wider_processors() {
   assert!(!made("lent"));
 }
 
+/// A function with vectors is made for each kind of processor, and each calls its own kind (docs/design/simd.md). One
+/// that a vector of more than 128 bits goes in or comes out of is only called by that, as another would have it in
+/// other registers: `codegen` looks over every call, and makes such a program for any processor where it finds one.
+#[cfg(all(feature = "llvm", target_arch = "x86_64"))]
+#[test]
+fn functions_with_vectors_are_made_for_each_processor() {
+  let ir = ir_of("simd_versions");
+  let made = |f: &str, kind: &str| {
+    let mut lines = ir.lines().filter(|l| l.starts_with("define "));
+    lines.any(|l| l.contains(&format!("f_{f}__")) && l.contains(&format!(".{kind}(")))
+  };
+  for f in ["dot", "outside", "folded", "run", "stored", "points"] {
+    assert!(made(f, "wide"), "{}", f);
+    assert!(made(f, "widest"), "{}", f);
+  }
+  // Small ones are part of what calls them, if that's of their kind.
+  assert!(!made("square", "wide"));
+  // Asking takes longer than anything it would save.
+  assert!(!ir_of("simd_at_out_of_range").contains(".wide"));
+  // It gives a vector to what's for any processor, which would look for it elsewhere.
+  assert!(!made("two", "wide"));
+  // A task there's one kind of has a vector where any processor would, so what gives it one is of one kind too.
+  assert!(!made("started", "wide"));
+  let ir = ir_of("simd_versions_top");
+  assert!(ir.contains("@main.wide(") && ir.contains("@main.widest("));
+  // One rounding where there's an instruction for it. Told to do the same without, LLVM would call C's for each number.
+  assert!(ir.contains("@llvm.fma.v8f64(") && !ir.contains("@fma("));
+}
+
 /// The programs with vectors, made to stop where they use memory that isn't theirs (AddressSanitizer).
 /// They're read and written where LLVM wouldn't put them by itself: in arrays' blocks, boxes, maps and
 /// tasks' frames (docs/design/simd.md).
@@ -2037,7 +2066,7 @@ fn servers_do_the_same_on_threads() {
   });
 }
 
-/// The programs about loops that are made without checks do the same with none of those made for
+/// The programs about loops that are made without checks, and those with vectors, do the same with nothing made for
 /// wider processors, and as `ds compile` makes them, on this one, on one that has only what all
 /// have, and on one with AVX2 and no more. (An emulator is those, `qemu-x86_64`, if it's installed.)
 #[cfg(all(feature = "llvm", target_arch = "x86_64"))]
@@ -2064,7 +2093,13 @@ fn loops_do_the_same_on_any_processor() {
     "counters_overflow",
     "products",
     "products_overflow",
+    "simd",
     "simd_beside_loops",
+    "simd_held",
+    "simd_versions",
+    "simd_versions_out_of_range",
+    "simd_versions_out_of_range_by_data",
+    "simd_versions_top",
     "sums",
     "sums_overflow",
     "sums_wrap",
@@ -2094,7 +2129,25 @@ print(for x in xs |0| |a| a + x)
     backtrace: None,
     modules: Vec::new(),
   };
-  let programs: Vec<Program> = programs.into_iter().chain([long]).collect();
+  // Functions with vectors that call each other last, for longer than there's stack for. (Built to run fast, that
+  // takes none.)
+  let deep = Program {
+    name: "deep".to_string(),
+    source: "use os::{ args }
+use simd::{ f32x8 }
+f down(n: i32, xs: [f32], sum: f32): f32 {
+  let v = for i in 0..1 |f32x8::splat(0)| |s| s + f32x8::load(xs, n % 8 + i)
+  if n == 0 { sum + v.sum() } else { across(n - 1, xs, sum + v.at(0)) }
+}
+f across(n: i32, xs: [f32], sum: f32): f32 = down(n, xs, sum - 1)
+let xs = for i in 0..16 { (i + 1) as f32 }
+print(down(args().length() as i32 + 1000000, xs, 0))
+"
+    .to_string(),
+    expected: "3500036\n".to_string(),
+    ..long.clone()
+  };
+  let programs: Vec<Program> = programs.into_iter().chain([long, deep]).collect();
   let ways = [WideLoops::None, WideLoops::Long, WideLoops::Any];
   let failures = in_parallel(programs.len() * ways.len(), |i| {
     let (program, wide) = (&programs[i / ways.len()], ways[i % ways.len()]);
@@ -2102,10 +2155,16 @@ print(for x in xs |0| |a| a + x)
     let exe =
       build_llvm(Compiler::new().with_wide_loops(wide), program, dir.path()).expect("builds");
     let ir = fs::read_to_string(exe.with_file_name("index.ll")).expect("read IR");
-    let has = ir.contains(".wide1");
+    // (A `dot` of an array is one that's always made so, however loops are.)
+    let mut made = ir
+      .lines()
+      .filter(|l| l.starts_with("define ") && !l.contains("@ds_"));
+    let has = made.any(|l| l.contains(".wide"));
     assert_eq!(has, wide != WideLoops::None, "{} {:?}", program.name, wide);
-    // (Without this, what's after one can be a lot slower.)
-    assert_eq!(ir.contains("call void @llvm.x86.avx.vzeroupper"), has);
+    // (Without this, what's after one can be a lot slower. LLVM says it by itself of what has vectors.)
+    if ir.contains(".wide1") {
+      assert!(ir.contains("call void @llvm.x86.avx.vzeroupper"));
+    }
     let on = |cpu: &str| {
       let mut cmd = Command::new("qemu-x86_64");
       cmd.args(["-cpu", cpu]).arg(&exe);
@@ -2119,7 +2178,13 @@ print(for x in xs |0| |a| a + x)
     }
     let differ = runs.iter_mut().filter_map(|(on, cmd)| {
       let how = format!("{} ({:?}) {}", program.name, wide, on);
-      match run(program, cmd.current_dir(dir.path()), true) {
+      let cmd = cmd.current_dir(dir.path());
+      // (Of the versions of a function, some are part of what calls them.)
+      let ran = match program.source.contains("use simd") {
+        true => run_whatever_is_inlined(program, cmd),
+        false => run(program, cmd, true),
+      };
+      match ran {
         Ok(stdout) if stdout == program.expected => None,
         Ok(stdout) => Some(format!("{how}: prints\n{stdout}")),
         Err(e) => Some(format!("{how}: {e}")),
@@ -2301,7 +2366,7 @@ if args().length() > 0 { print(on_a_thread().await) } else {
   match Window::open("one 🦆", 320, 240, resizable=true) {
     Result::Ok { value: win } => {
       let other = Window::open("two", 64, 64)?
-      print(win.size())
+      print((win.size(), win.scale(), win.pixels()))
       win.text_input(true)
       win.text_input(false)
       win.set_title("renamed")
@@ -2314,8 +2379,9 @@ if args().length() > 0 { print(on_a_thread().await) } else {
       print(win.show(Image { width: 1, height: 2, rgba: pixels }))
       print(win.shown())
       report(win)
-      print(win.size())
+      print((win.size(), win.scale(), win.pixels()))
       report(win)
+      print((win.size(), win.scale(), win.pixels()))
       print(other.events())
       let first = win.next_frame().await
       let took = for i in 0..20 |0.0| |sum| sum + win.next_frame().await
@@ -2369,6 +2435,26 @@ if args().length() > 0 { print(on_a_thread().await) } else {
   };
   let run = |sdl: &Path, args: &[&str], env: &[(&str, &str)]| run_at(&exe, sdl, args, env);
   insta::assert_snapshot!("window_calls_sdl", run(&stand_in, &[], &[]));
+  // On a Mac's Retina screen, and on X11 with everything twice as large: the same but for the pixels,
+  // or for what SDL is asked for and says.
+  let on = |density, content| {
+    let screen = [("SDL_DENSITY", density), ("SDL_CONTENT", content)];
+    let said = run(&stand_in, &[], &screen);
+    let shown = |line: &&str| {
+      !["KeyDown", "KeyUp", "Text", "Focus", "hint"]
+        .iter()
+        .any(|w| line.contains(w))
+    };
+    let (first, _) = said.split_once("\ndestroy window").unwrap_or((&said, ""));
+    first
+      .lines()
+      .filter(shown)
+      .take(40)
+      .collect::<Vec<_>>()
+      .join("\n")
+  };
+  insta::assert_snapshot!("window_on_a_retina_screen", on("2", "1"));
+  insta::assert_snapshot!("window_on_a_scaled_x11", on("1", "2"));
   let no_screen = run(&stand_in, &[], &[("SDL_NO_SCREEN", "1")]);
   assert!(
     no_screen.starts_with("the stand-in's error\n--- SDL"),

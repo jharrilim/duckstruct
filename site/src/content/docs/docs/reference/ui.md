@@ -308,7 +308,6 @@ was drawn is in [`shown`](../window/#windowshown).
 - Text inputs of more than one line, and undoing what's typed.
 - Checkboxes, sliders, menus, columns and images.
 - Screen readers.
-- Sharper text on scaled screens, where it's enlarged with the rest of the window.
 
 ## See also
 

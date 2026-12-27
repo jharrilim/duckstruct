@@ -106,7 +106,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       &[ptr_t.into(), ptr_t.into(), i64_t.into()],
       |rc, b, f| {
         if let Some(wide) = wide {
-          cpu::widen(rc.context, f, wide);
+          cpu::widen_apart(rc.context, f, wide);
         }
         let param = |i| f.get_nth_param(i).expect("three parameters");
         let (a, other) = (param(0).into_pointer_value(), param(1).into_pointer_value());

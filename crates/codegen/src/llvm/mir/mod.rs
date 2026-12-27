@@ -28,6 +28,7 @@ mod taken;
 mod totals;
 mod unique;
 mod verify;
+mod versions;
 mod wide;
 
 #[cfg(test)]
@@ -51,6 +52,7 @@ pub(crate) use unique::ask_once;
 #[cfg(test)]
 pub(crate) use verify::verify;
 pub(crate) use verify::verify_program;
+pub(crate) use versions::make_versions;
 pub(crate) use wide::widen_loops;
 pub use wide::WideLoops;
 
@@ -201,6 +203,9 @@ pub(crate) struct Function {
   /// Compiled for processors with this, which not all have, so it's only called where there's one
   /// (`Op::HasWide`).
   pub(crate) wide: Option<Wide>,
+  /// Whether that's all it's called by functions for any processor, and not by others of its kind: it then says
+  /// when it's done with the wider registers (`cpu::end_wide`).
+  pub(crate) from_narrow: bool,
 }
 
 impl Function {
@@ -934,8 +939,8 @@ impl WindowOp {
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
       WindowOp::Open => &[Kind::Str, Kind::Number, Kind::Number, Kind::Number],
-      WindowOp::Hidden
-      | WindowOp::Field
+      WindowOp::Hidden => &[Kind::Number, Kind::Number, Kind::Number],
+      WindowOp::Field
       | WindowOp::Down
       | WindowOp::ShownSize
       | WindowOp::Size
@@ -1281,6 +1286,9 @@ pub(crate) enum VectorOp {
   Mul,
   Div,
   Neg,
+  /// `(a, b, c)`: `a * b + c` of each three. It's rounded once in a function for processors that can, and twice in
+  /// others.
+  MulAdd,
   /// `(v)`: all of its numbers added up, in an order that's the same everywhere (`llvm::vectors`).
   Sum,
 }

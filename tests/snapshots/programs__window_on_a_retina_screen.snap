@@ -1,0 +1,44 @@
+---
+source: tests/programs.rs
+expression: "on(\"2\", \"1\")"
+---
+(Size { width: 640, height: 480 }, 2, Size { width: 1280, height: 960 })
+café �
+[true, true]
+[Key::Left, Key::Shift, Key::Char { c: "q" }, Key::Enter]
+true
+true
+true
+Option::None
+Event::PointerMoved { x: 1.5, y: 2.25 }
+Event::PointerDown { x: 3, y: 4, button: Button::Left, clicks: 2, held: Modifiers { shift: true, ctrl: false, alt: false, meta: false } }
+Event::PointerUp { x: 5, y: 6, button: Button::Right, held: Modifiers { shift: true, ctrl: false, alt: false, meta: false } }
+Event::Scroll { x: 7, y: 8, dx: 0.5, dy: -1, held: Modifiers { shift: true, ctrl: false, alt: false, meta: false } }
+Event::Resized { width: 800, height: 400 }
+Event::PointerLeft
+[]
+(Size { width: 800, height: 400 }, 2, Size { width: 1600, height: 800 })
+Event::Rescaled { scale: 3 }
+Event::CloseRequested
+[]
+(Size { width: 800, height: 400 }, 3, Size { width: 2400, height: 1200 })
+[Event::CloseRequested, Event::CloseRequested]
+[true, true, true]
+[true, false, true]
+--- SDL ---
+init 20
+window 7 one 🦆 320x240 2020
+renderer 7 any
+window 8 two 64x64 2000
+renderer 8 any
+typing 7
+no typing 7
+title 7 renamed
+clipboard
+free
+to the clipboard 🦆
+
+clipboard
+free
+texture 7 16762004 1 2x1
+blend 1
