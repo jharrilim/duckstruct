@@ -1,0 +1,64 @@
+// The levels, drawn with letters: a brick for each, ten to a row, and nothing for a dot.
+
+pub enum Paint { Red, Orange, Yellow, Green, Blue, Silver }
+
+// `x` and `y` are its top left corner. It breaks when it's been hit `hits` more times.
+pub struct Brick { x: f64, y: f64, paint: Paint, hits: i32 }
+
+pub let BRICK_WIDTH = 28.0
+pub let BRICK_HEIGHT = 8.0
+
+let LEVELS = [
+  ["rrrrrrrrrr", "oooooooooo", "yyyyyyyyyy", "gggggggggg", "bbbbbbbbbb"],
+  [
+    "....rr....",
+    "...rrrr...",
+    "..oooooo..",
+    ".yyyyyyyy.",
+    "gggggggggg",
+    "..........",
+    "s.s.ss.s.s",
+  ],
+  [
+    "ssssssssss",
+    "r.o.yy.o.r",
+    "r.o.gg.o.r",
+    "r.o.bb.o.r",
+    "r.o.gg.o.r",
+    "r.o.yy.o.r",
+    "s.ss..ss.s",
+  ],
+]
+
+pub f level_count(): i32 = LEVELS.length()
+
+// The bricks of level `n`, from 0.
+pub f bricks(n: i32): [Brick] = (for (row, line) in LEVELS[n].enumerate() {
+  for (column, letter) in line.chars().enumerate() where letter != "." {
+    Brick {
+      x: 11.0 + (column as f64) * (BRICK_WIDTH + 2.0),
+      y: 32.0 + (row as f64) * (BRICK_HEIGHT + 2.0),
+      paint: paint(letter),
+      hits: if letter == "s" { 2 } else { 1 },
+    }
+  }
+}).flatten()
+
+f paint(letter: string): Paint = match letter {
+  "r" => Paint::Red,
+  "o" => Paint::Orange,
+  "y" => Paint::Yellow,
+  "g" => Paint::Green,
+  "b" => Paint::Blue,
+  _ => Paint::Silver,
+}
+
+test "every row is ten wide" {
+  for level in LEVELS { for line in level { assert(line.length() == 10) } }
+}
+
+test "bricks are where their letters are" {
+  let second = bricks(1)
+  assert(second[0] == Brick { x: 131.0, y: 32.0, paint: Paint::Red, hits: 1 })
+  assert(second[second.length() - 1] == Brick { x: 281.0, y: 92.0, paint: Paint::Silver, hits: 2 })
+}
