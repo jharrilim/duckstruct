@@ -148,6 +148,15 @@ let centred = sans.path(title, 24, (640.0 - sans.width(title, 24)) / 2.0, 40)
 A character that the font doesn't have is drawn as the font's own sign for that, most often an empty
 box.
 
+#### `Font.positions`
+
+```duckstruct nocheck
+f positions(self, text: string, size: number): [f64]
+```
+
+Returns how far from the start of `text`, one line, each of its characters starts at `size`, and then where the last ends.
+So there's one more than there are characters. It's where a caret goes, or which character was clicked.
+
 #### `Font.width`
 
 ```duckstruct nocheck

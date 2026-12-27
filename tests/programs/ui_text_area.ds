@@ -1,0 +1,173 @@
+// skip-js: `window` needs a native build
+// `Ui.text_area`, and undoing in text inputs, in a window that's only in memory. The font is as in ui.ds: a character
+// is 9.6 wide, a space 4, and a line 16 high.
+use font
+use font::{ Font }
+use hex
+use ui::{ Ui }
+use window::{ Window, Event, Key, Button, Modifiers }
+
+let tiny = "00010000000900800003001047504f536b927ab9000003a4000000f84f532f32448a42f60000011800000060636d617001e4ff4d000001a0000000dc676c7966ba8d78dc000002940000011068656164c807ff880000009c000000366868656106d90294000000d400000024686d74781356012000000178000000266c6f6361019e01650000027c000000166d61787000140020000000f80000002000010000000100009c29b6495f0f3cf5000103e800000000b2d05e0000000000b2d05e000000ffec035202bc000000030002000000000000000100000320ff38006403840000ffce035200010000000000000000000000000000000900010000000a00080002001400050002000000000000000000000000000200020004022b0190000500040000000000000000000000000000000000000000000000000000000000000000000000830200000000000000000000003f3f3f3f00800020ffff02eeff060000000000000000000000000000000000000000002000020258006400fa000002580000025800320258003200c80000025800320384000d025800190000000000000003000000030000001c000300010000001c0003000a0000006c0004005000000010001000030000002000410056006f00b000f3039bffff0000002000410056006f00b000f3039bffffffe1ffc1ffadff95ff58ff13fc6e000100000000000000000000000000000000000c00000000007000000000000000080000002000000020000000010000004100000041000000020000005600000056000000030000006f0000006f00000004000000b0000000b000000008000000f3000000f3000000060000039b0000039b000000090001f6000001f6000000000700000013001300250037004b005800640074007e0088000000020064000001f402bc0003000700003311211125331123640190fed4c8c802bcfd446401f4000100000000025802bc0006000031133313230303fa64fa64c8c802bcfd440230fdd000000100000000025802bc000600001133131333032364c8c864fa6402bcfdd00230fd4400000200320000022601f400030007000032102010242010203201f4fe70012cfed401f4fe0c64012c00010000022600c802bc00030000113733076464780226969600ffff00320000022602bc0026000400000007000500e60000ffff000dffec0352028a00670006012cffec4000300000460008000020004000ffff001901900113028a000f0004000001902000ffff00000000025802bc000f0003025802bcc0000001000000120026000a0003004000300038000344464c5400466772656b00426c61746e004600036b65726e00366b65726e004274657374003c0002000000010036000200000001003a000200000002003e005e004000000046000000000001000000000001000200000002000000010001004c00040000000100520001004c00040000000100520001004c00040000000100520000ffff0002000100020000ffff0002000000020002003c0004000000380044000100020000ffce00010001000900010003ff3800010001000400010003fed400010001000200010003ff9c000200000001000200030009000100040003000100000001"
+
+let none = Modifiers::none()
+let shift = Modifiers { ...none, shift: true }
+let ctrl = Modifiers { ...none, ctrl: true }
+let meta = Modifiers { ...none, meta: true }
+
+f k(key: Key): Event = Event::KeyDown { key, held: Modifiers::none(), repeat: false }
+f with(held: Modifiers, key: Key): Event = Event::KeyDown { key, held, repeat: false }
+f c(held: Modifiers, c: string): Event = with(held, Key::Char { c })
+f t(text: string): Event = Event::Text { text }
+f press(x: f64, y: f64, clicks: i32): Event = Event::PointerDown { x, y, button: Button::Left, clicks, held: Modifiers::none() }
+f up(): Event = Event::PointerUp { x: 0.0, y: 0.0, button: Button::Left, held: Modifiers::none() }
+f move(x: f64, y: f64): Event = Event::PointerMoved { x, y }
+f times(n: i32, event: Event): [Event] = for _ in 0..n { event }
+
+f tests(face: Font): boolean = {
+  let win = Window::hidden(200, 200)
+  // An area from 12 to 112 across and 12 to 76 down: 4 lines are seen, the first from 18 down, from 22 across, and
+  // 74 wide. A frame for each group of events; a mark is then typed where the caret is.
+  let area = f(text: string, groups: [[Event]]): (Ui, string) =
+    for events in groups |(Ui::new(face), text)| |(ui, text)| {
+      for e in events { win.send(e) }
+      let (ui, text) = ui.begin(win).text_area("area", text, 64, 100)
+      (ui.end(win), text)
+    }
+  let shown = f(text: string): string = text.replace("\n", "/").replace("\t", ">")
+  let log = f(what: string, text: string, groups: [[Event]]) =
+    print("${what}: ${shown(area(text, groups).1)}   ${shown(area(text, groups.push([t("|")])).1)}")
+  let at = f(x: f64, y: f64): [Event] = [press(x, y, 1), up()]
+  let start = at(22.0, 20.0)
+  // Of its lines, the second goes on in the third: "Vo", "AA AA ", "VVVV", "", "o".
+  let text = "Vo\nAA AA VVVV\n\no"
+
+  print("-- where the caret goes")
+  log("no keyboard", text, [[t("x")]])
+  log("clicked", text, [at(33.0, 20.0)])
+  log("on the line that goes on", text, [at(33.0, 52.0)])
+  log("past the end of one that's broken", text, [at(96.0, 36.0)])
+  log("past the end of one", text, [at(96.0, 52.0)])
+  log("below them all", "Vo\nA", [at(33.0, 70.0)])
+  log("down, and down to a shorter one", text, [at(33.0, 36.0), [k(Key::Down)]])
+  log("as far across as before", text, [at(52.0, 52.0), [k(Key::Down)], [with(none, Key::Shift), k(Key::Up)]])
+  log("down past the last", text, [at(22.0, 68.0), [k(Key::Down), k(Key::Down), k(Key::Down)]])
+  log("up past the first", text, [at(43.0, 36.0), [k(Key::Up), k(Key::Up)]])
+  log("End and Home", text, [at(33.0, 36.0), [k(Key::End), t("1"), k(Key::Home), t("2")]])
+  log("Ctrl End and Home", text, [at(33.0, 36.0), [with(ctrl, Key::End), t("1"), with(ctrl, Key::Home), t("2")]])
+  log("Cmd and the arrows", text, [at(33.0, 36.0), [with(meta, Key::Right), t("1"), with(meta, Key::Left), t("2"), with(meta, Key::Down), t("3"), with(meta, Key::Up), t("4")]])
+  log("a page down, and up", "1\n2\n3\n4\n5\n6\n7", [start, [k(Key::PageDown), t("a"), k(Key::PageDown), t("b"), k(Key::PageUp), t("c")]])
+  log("over a line break", text, [at(96.0, 20.0), [k(Key::Right)]])
+  log("by words", text, [start, times(2, with(ctrl, Key::Right))])
+  log("Tab leaves it", text, [start, [k(Key::Tab)], [k(Key::Tab)]])
+
+  print("-- typing")
+  log("Enter", "AA", [at(31.0, 20.0), [k(Key::Enter), t("V")]])
+  log("in what's empty", "", [start, [k(Key::Enter), k(Key::Enter), t("o"), k(Key::Up), t("A")]])
+  log("Backspace joins two lines", text, [at(22.0, 36.0), [k(Key::Backspace)]])
+  log("Delete does", text, [at(96.0, 20.0), [k(Key::Delete)]])
+  log("a word too long for a line", "", [start, times(17, t("A")), [k(Key::Up), t("1")]])
+  log("a click after what's typed in the frame", "", [start, times(9, t("A")) + [press(22.0, 36.0, 1), up(), t("1")]])
+  log("line breaks as Windows has them", "A\r\nV\ro", [start, [k(Key::Down)]])
+  log("a tab is four spaces wide", "\tA\t", [at(37.0, 20.0)])
+
+  print("-- selecting")
+  log("dragged over lines", text, [[press(33.0, 20.0, 1)], [move(33.0, 52.0)], [up()], [t("-")]])
+  log("with Shift, down and back", text, [at(33.0, 20.0), [with(shift, Key::Down), with(shift, Key::Down), with(shift, Key::Up)], [t("-")]])
+  log("a word", text, [[press(60.0, 36.0, 2), up()], [t("-")]])
+  log("a paragraph", text, [[press(33.0, 52.0, 3), up()], [t("-")]])
+  log("all", text, [start, [c(ctrl, "a"), t("-")]])
+  win.set_clipboard("1\r\n2")
+  log("pasted", text, [at(33.0, 20.0), [c(ctrl, "v")]])
+  log("cut, and pasted at the end", text, [[press(33.0, 52.0, 3), up()], [c(ctrl, "x"), with(ctrl, Key::End), c(ctrl, "v")]])
+
+  print("-- scrolling")
+  let long = (for i in 0..30 { "${i % 10}" }).join("\n")
+  // The line that's clicked says how far it's scrolled.
+  let top = f(what: string, groups: [[Event]]) = print("${what}: ${area(long, groups.push([]).push(at(22.0, 20.0)).push([t("|")])).1.split("|")[0].split("\n").length()}")
+  let wheel = f(dy: f64): Event = Event::Scroll { x: 40.0, y: 40.0, dx: 0.0, dy, held: Modifiers::none() }
+  top("at first", [[]])
+  top("the wheel", [[wheel(-1.0)]])
+  top("to the end", [[wheel(-99.0)]])
+  top("the caret going down", [start, times(5, k(Key::Down))])
+  top("and to the end", [start, [with(ctrl, Key::End)]])
+  top("away from the caret, and back to it", [start, [wheel(-99.0)], [], [k(Key::Down)]])
+  top("the bar dragged", [[press(105.0, 16.0, 1)], [move(105.0, 300.0)], [up()]])
+  // The bar isn't the text, so the caret stays.
+  print(shown(area("1\n2\n3\n4\n5\n6", [start, [press(105.0, 70.0, 1), up()], [t("|")]]).1))
+
+  print("-- undoing")
+  let undo = c(ctrl, "z")
+  let redo = c(Modifiers { ...ctrl, shift: true }, "z")
+  let typed = [t("A"), t("A"), t(" "), t("V"), t("o"), k(Key::Enter), t("o")]
+  log("a word at a time", "", [start, typed, [undo]])
+  log("twice", "", [start, typed, [undo], [undo]])
+  log("three times, and once too often", "", [start, typed, [undo, undo, undo, undo]])
+  log("and again", "", [start, typed, [undo, undo, undo, redo]])
+  log("all of it, and once too often", "", [start, typed, [undo, undo, undo], [redo, redo, c(ctrl, "y"), redo]])
+  log("with Cmd", "", [start, typed, [c(meta, "z")]])
+  log("typing forgets what was undone", "", [start, typed, [undo, t("1"), redo]])
+  log("what's erased in one go", "AAAA", [at(90.0, 20.0), times(3, k(Key::Backspace)), [undo]])
+  log("moving between is another go", "AAAA", [at(90.0, 20.0), [k(Key::Backspace), k(Key::Left), k(Key::Backspace), undo]])
+  log("typed over what's selected", "AA VV", [[press(27.0, 20.0, 2), up()], [t("1"), t("2")], [undo]])
+  log("pasted and cut", "A", [start, [c(ctrl, "v"), c(ctrl, "a"), c(ctrl, "x"), undo]])
+  log("after going elsewhere", "", [start, typed, [press(190.0, 190.0, 1), up()], [], start, [undo]])
+  log("nothing to undo", "A", [start, [undo, redo]])
+  // The program has another text for it: what was done isn't to that one.
+  let (ui, _) = area("", [start, typed])
+  for e in [undo] { win.send(e) }
+  let (ui, other) = ui.begin(win).text_area("area", "other", 64, 100)
+  ui.end(win)
+  print(other)
+
+  print("-- undoing in a line")
+  let line = f(what: string, groups: [[Event]]) = {
+    let done = for events in groups |(Ui::new(face), "")| |(ui, text)| {
+      for e in events { win.send(e) }
+      let (ui, typed) = ui.begin(win).text_input("line", text)
+      (ui.end(win), typed.text)
+    }
+    print("${what}: ${done.1}")
+  }
+  line("a word at a time", [start, [t("A"), t(" "), t("V"), t("V")], [undo]])
+  line("and again", [start, [t("A"), t(" "), t("V"), t("V")], [undo, undo, redo, redo]])
+
+  print("-- a hint, and nothing else to draw")
+  let picture = f(text: string, hint: string): boolean = {
+    let (ui, _) = Ui::new(face).begin(win).text_area("area", text, 64, 100, hint)
+    ui.end(win)
+    match win.shown() { Option::Some { value } => value.rgba.slice((26 * 200 + 22) * 4, (26 * 200 + 40) * 4) == value.rgba.slice((60 * 200 + 22) * 4, (60 * 200 + 40) * 4), Option::None => false }
+  }
+  print([picture("", ""), picture("", "V"), picture("V", ""), picture("\n", "V")])
+  // Only what's changed is painted again, which comes to the same as painting it all: as after a frame in a window
+  // that's closed, which leaves no picture to go on from.
+  let (one, other, closed) = (Window::hidden(200, 200, scale=1.5), Window::hidden(200, 200, scale=1.5), Window::hidden(200, 200))
+  closed.close()
+  let view = f(ui: Ui, win: Window, text: string, events: [Event]): (Ui, string) = {
+    for e in events { win.send(e) }
+    let (ui, text) = ui.begin(win).label("${text.length()}").text_area("area", text, 64, 100)
+    let (ui, _) = ui.button("A")
+    (ui.end(win), text)
+  }
+  let steps = [
+    [], [press(33.0, 40.0, 1)], [move(60.0, 72.0)], [up()], [t("A")], [t("\n")], [t("o")], [k(Key::Up)], [undo], [undo], [k(Key::PageDown)],
+    [wheel(1.0)], [k(Key::Tab)], [press(20.0, 115.0, 1)], [move(1.0, 1.0)], [],
+  ]
+  let (_, _, _, same) = for events in steps |(Ui::new(face), Ui::new(face), text, true)| |(a, b, text, same)| {
+    let (a, next) = view(a, one, text, events)
+    let (b, _) = view(b, other, text, events)
+    let (b, _) = view(b, closed, next, [])
+    (a, b, next, same && one.shown() == other.shown())
+  }
+  print(same)
+  // In a list, at the window's end, and where there's little room.
+  let ui = Ui::new(face).begin(win).begin_scroll("list")
+  let (ui, _) = ui.text_area("area", "A")
+  let (ui, _) = ui.end_scroll().text_area("small", "A\nV", 1, 1)
+  ui.end(win)
+  true
+}
+
+match font::parse(match hex::decode(tiny) { Result::Ok { value } => value, Result::Err { error } => "".to_bytes() }) {
+  Result::Ok { value } => tests(value),
+  Result::Err { error } => { print(error.message()); false },
+}

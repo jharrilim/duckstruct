@@ -1,0 +1,65 @@
+-- where the caret goes
+no keyboard: Vo/AA AA VVVV//o   Vo/AA AA VVVV//o
+clicked: Vo/AA AA VVVV//o   V|o/AA AA VVVV//o
+on the line that goes on: Vo/AA AA VVVV//o   Vo/AA AA V|VVV//o
+past the end of one that's broken: Vo/AA AA VVVV//o   Vo/AA AA| VVVV//o
+past the end of one: Vo/AA AA VVVV//o   Vo/AA AA VVVV|//o
+below them all: Vo/A   Vo/A|
+down, and down to a shorter one: Vo/AA AA VVVV//o   Vo/AA AA V|VVV//o
+as far across as before: Vo/AA AA VVVV//o   Vo/AA AA VVV|V//o
+down past the last: Vo/AA AA VVVV//o   Vo/AA AA VVVV//o|
+up past the first: Vo/AA AA VVVV//o   |Vo/AA AA VVVV//o
+End and Home: Vo/2AA AA1 VVVV//o   Vo/2|AA AA1 VVVV//o
+Ctrl End and Home: 2Vo/AA AA VVVV//o1   2|Vo/AA AA VVVV//o1
+Cmd and the arrows: 4Vo/2AA AA1 VVVV//o3   4|Vo/2AA AA1 VVVV//o3
+a page down, and up: 1/2/a3c/4/5b/6/7   1/2/a3c|/4/5b/6/7
+over a line break: Vo/AA AA VVVV//o   Vo/|AA AA VVVV//o
+by words: Vo/AA AA VVVV//o   Vo/AA| AA VVVV//o
+Tab leaves it: Vo/AA AA VVVV//o   |Vo/AA AA VVVV//o
+-- typing
+Enter: A/VA   A/V|A
+in what's empty: /A/o   /A|/o
+Backspace joins two lines: VoAA AA VVVV//o   Vo|AA AA VVVV//o
+Delete does: VoAA AA VVVV//o   Vo|AA AA VVVV//o
+a word too long for a line: AAAAAAAAAA1AAAAAAA   AAAAAAAAAA1|AAAAAAA
+a click after what's typed in the frame: AAAAAAA1AA   AAAAAAA1|AA
+line breaks as Windows has them: A/V/o   A/|V/o
+a tab is four spaces wide: >A>   >|A>
+-- selecting
+dragged over lines: V-VVV//o   V-|VVV//o
+with Shift, down and back: V-A AA VVVV//o   V-|A AA VVVV//o
+a word: Vo/AA - VVVV//o   Vo/AA -| VVVV//o
+a paragraph: Vo/-//o   Vo/-|//o
+all: -   -|
+pasted: V1/2o/AA AA VVVV//o   V1/2|o/AA AA VVVV//o
+cut, and pasted at the end: Vo///oAA AA VVVV   Vo///oAA AA VVVV|
+-- scrolling
+at first: 1
+the wheel: 6
+to the end: 27
+the caret going down: 4
+and to the end: 27
+away from the caret, and back to it: 1
+the bar dragged: 27
+|1/2/3/4/5/6
+-- undoing
+a word at a time: AA Vo/   AA Vo/|
+twice: AA    AA |
+three times, and once too often:    |
+and again: AA    AA |
+all of it, and once too often: AA Vo/o   AA Vo/o|
+with Cmd: AA Vo/   AA Vo/|
+typing forgets what was undone: AA Vo/1   AA Vo/1|
+what's erased in one go: AAAA   AAAA|
+moving between is another go: AAA   AA|A
+typed over what's selected: AA VV   | VV
+pasted and cut: AA AA VVVVA   |
+after going elsewhere: AA Vo/   AA Vo/|
+nothing to undo: A   |A
+other
+-- undoing in a line
+a word at a time: A 
+and again: A VV
+-- a hint, and nothing else to draw
+[true, false, false, true]
+true

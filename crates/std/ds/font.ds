@@ -480,6 +480,8 @@ trait Lettering {
   f has(self, char: string): boolean;
   // How wide `text` is: its widest line.
   f width(self, text: string, size: number): f64;
+  // Where each character of the line `text` starts, and then where the last ends.
+  f positions(self, text: string, size: number): [f64];
   // The outlines of `text`, its first line's baseline starting at `x`, `y`.
   f path(self, text: string, size: number, x: number, y: number): Path;
   // `text` cut into lines at most `width` wide.
@@ -497,6 +499,12 @@ impl Lettering for Font {
       if placed.length() == 0 { most } else { most.max(placed[placed.length() - 1].to) }
     }
     widest * (size as f64) / self.units
+  }
+  f positions(self, text: string, size: number): [f64] = {
+    let scale = (size as f64) / self.units
+    let placed = __placed(self, text.chars())
+    let all = for p in placed |[]| |all| all.push(p.from * scale)
+    all.push(if placed.length() == 0 { 0.0 } else { placed[placed.length() - 1].to * scale })
   }
   f path(self, text: string, size: number, x: number, y: number): Path = {
     let scale = (size as f64) / self.units
