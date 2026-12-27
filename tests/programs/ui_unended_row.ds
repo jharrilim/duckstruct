@@ -11,7 +11,9 @@ match font::parse(match hex::decode(tiny) { Result::Ok { value } => value, Resul
   Result::Ok { value } => {
     let win = Window::hidden(200, 200)
     print(Ui::new(value).begin(win).begin_row().label("A").end_row().available_width())
-    Ui::new(value).begin(win).begin_row().label("A").end(win)
+    // (Called twice, `end` stays a function of its own, and so in the backtrace.)
+    let ui = Ui::new(value).begin(win).label("A").end(win)
+    ui.begin(win).begin_row().label("A").end(win)
     print("not reached")
   },
   Result::Err { error } => print(error.message()),

@@ -1210,7 +1210,10 @@ impl Renamer<'_> {
         self.expr(db, *subject);
         self.ty(ty);
       }
-      Expr::Cast { value, .. } => self.expr(db, *value),
+      Expr::Cast { value, ty, .. } => {
+        self.expr(db, *value);
+        self.ty(ty);
+      }
       Expr::Binary { lhs, rhs, .. } => {
         self.expr(db, *lhs);
         self.expr(db, *rhs);

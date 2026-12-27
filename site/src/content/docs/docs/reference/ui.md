@@ -1,11 +1,11 @@
 ---
 title: ui
-description: Labels, buttons, text inputs and lists that scroll, in a window.
+description: Labels, buttons, checkboxes, sliders, text inputs and lists that scroll, in a window.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
-Labels, buttons, text to type into and lists to scroll, in a [`window`](../window/).
+Labels, buttons, checkboxes, sliders, text to type into and lists to scroll, in a [`window`](../window/).
 
 ```duckstruct nocheck
 use ui::{ Ui, Theme, Typed }
@@ -21,6 +21,8 @@ everything is, so each widget returns the next one:
 
 - One that only draws returns a `Ui`, so they chain: `ui.heading("To do").label("Nothing yet.")`.
 - One that's used returns it in a pair, with what was done: `let (ui, pressed) = ui.button("Add")`.
+- One that changes something is given how it is now, and returns how it is after, for the program to keep:
+  `let (ui, loud) = ui.checkbox("Play a sound", loud)`.
 
 ```duckstruct nocheck
 use file::{ read_bytes }
@@ -41,7 +43,7 @@ let _ = while win.is_open() |(Ui::new(sans), 0)| |(ui, count)| {
 }
 ```
 
-![A to-do list in a window: a text input with "Half typed words" in it, the last of them selected, a button that says "Add", and a list of things to do, each with buttons that say "Done" and "Remove"](/duckstruct/ui/todo.png)
+<img src="/duckstruct/ui/todo.png" width="420" alt="A to-do list in a window: a text input with &quot;Half typed words&quot; in it, the last of them selected, a button that says &quot;Add&quot;, and a list of things to do, each with a button that says &quot;Remove&quot; and a checkbox, one of them ticked">
 
 [A to-do list](https://github.com/jharrilim/duckstruct/tree/main/examples/todo) is the whole program that's
 pictured, with its tests.
@@ -71,7 +73,7 @@ pub struct Theme {
   press: Color,       // a button that's held, and a list's bar
   field: Color,       // what's typed into
   border: Color,
-  accent: Color,      // around what has the keyboard
+  accent: Color,      // around what has the keyboard, a ticked checkbox, and a slider's line up to its knob
   selection: Color,
 }
 ```
@@ -175,6 +177,21 @@ Returns whether the button was pressed, with the next `Ui`: with the mouse, or w
 it has the [keyboard](#the-keyboard). The mouse's button has to go down and up on it. Its id is its
 `text` unless it's given one: see [Ids](#ids).
 
+#### `Ui.checkbox`
+
+```duckstruct nocheck
+f checkbox(self, text: string, checked: boolean, id: string = ""): (Ui, boolean)
+```
+
+Shows a box that's ticked when `checked`, with `text` beside it, and returns whether it's ticked after this frame,
+with the next `Ui`. A click on the box or its text turns it, and so do Enter and the space bar when it has the
+[keyboard](#the-keyboard). Its id is its `text` unless it's given one: see [Ids](#ids).
+
+```duckstruct nocheck
+let (ui, loud) = ui.checkbox("Play a sound", app.loud)
+let app = App { ...app, loud }
+```
+
 #### `Ui.end`
 
 ```duckstruct nocheck
@@ -239,6 +256,37 @@ f new(font: Font, theme: Theme = Theme::light()): Ui
 
 Returns an interface that writes with `font`. Make one before the first frame.
 
+#### `Ui.slider`
+
+```duckstruct nocheck
+f slider(self, id: string, value: number, from: number, to: number, step: number = 0, width: number = 0): (Ui, f64)
+```
+
+Shows a knob to slide between `from` and `to`, that's at `value`, and returns where it is after this frame, with the
+next `Ui`. It goes by `step` from `from`, or with 0 anywhere between. With a `width` of 0 it's as wide as there's
+room for. See [Ids](#ids) for `id`.
+
+It shows no number, so put a label beside it:
+
+```duckstruct nocheck
+let (ui, volume) = ui.begin_row().label("Volume").slider("volume", app.volume, 0, 100, step=1, width=200)
+let ui = ui.label("${volume}").end_row()
+let app = App { ...app, volume }
+```
+
+The knob can be dragged, and a click beside it brings it there. When the slider has the
+[keyboard](#the-keyboard):
+
+| | |
+| --- | --- |
+| The right and up arrows, and the left and down ones | Go a step on, and back: with no `step`, a hundredth of the way |
+| Page Up and Page Down | Go 10 steps |
+| Home and End | Go to `from` and `to` |
+
+A `value` that's outside the ends, or between two steps, is returned as it is until the knob is moved.
+
+**Stops the program** when `to` is below `from`, or `step` is below 0.
+
 #### `Ui.space`
 
 ```duckstruct nocheck
@@ -293,8 +341,8 @@ let (ui, remove) = ui.button("Remove", id="remove ${item.id}")
 
 ### The keyboard
 
-Tab goes on to the next button or text input, and Shift-Tab back to the one before. A click on a text input goes
-to it, and a click anywhere else leaves it. The one that has the keyboard has a line around it.
+Tab goes on to the next widget that can be used, and Shift-Tab back to the one before. A click on a text input or a
+slider goes to it, and a click anywhere else leaves it. The one that has the keyboard has a line around it.
 
 ### Testing
 
@@ -306,7 +354,7 @@ was drawn is in [`shown`](../window/#windowshown).
 ### What it doesn't do yet
 
 - Text inputs of more than one line, and undoing what's typed.
-- Checkboxes, sliders, menus, columns and images.
+- Menus, choices of one from several, columns and images.
 - Screen readers.
 
 ## See also

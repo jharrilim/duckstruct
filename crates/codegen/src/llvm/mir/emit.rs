@@ -2584,6 +2584,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let ValueKind::Basic(v) = site.try_as_basic_value() else {
           return Err("MIR: set returned no value".to_string());
         };
+        // (Bytes have their length with them.)
+        if v.is_pointer_value() {
+          return Ok(Some(v));
+        }
         // It's as long as before, which LLVM can't tell of a copy. So what was checked for the one
         // before needs no other check.
         let (_, len) = array::array_parts(builder, values[xs].into_struct_value())?;
@@ -2689,15 +2693,16 @@ impl<'ctx> Emitter<'_, 'ctx> {
         )?)
       }
       Op::Vector(op, args) => {
-        let args: Vec<BasicValueEnum> = args.iter().map(value).collect();
-        Some(crate::llvm::vectors::emit(
+        let vectors = crate::llvm::vectors::Vectors {
           module,
-          builder,
-          *op,
-          &args,
-          dest_type()?,
-          func.wide.is_some(),
-        )?)
+          b: builder,
+          of: func.kind(args[0]),
+          gives: dest_kind()?,
+          ty: dest_type()?,
+          fuses: func.wide.is_some(),
+        };
+        let args: Vec<BasicValueEnum> = args.iter().map(value).collect();
+        Some(vectors.emit(*op, &args)?)
       }
       // A function value is the struct of what it captured.
       Op::MakeFunc { captures, .. } => {

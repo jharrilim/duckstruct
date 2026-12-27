@@ -123,7 +123,9 @@ impl TyCheck {
       Ty::Never | Ty::Generic | Ty::Param(_) | Ty::Error => None,
       // Told apart by which one it is.
       Ty::Host(_) => None,
-      ty if crate::vectors::vector_of(ty).is_some() => Some(None),
+      ty if crate::vectors::vector_of(ty).is_some() || crate::vectors::mask_of(ty).is_some() => {
+        Some(None)
+      }
       Ty::Instance(name, args, _) => {
         // (A struct may hold others of itself.)
         if inside.contains(name) {

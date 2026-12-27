@@ -1236,6 +1236,9 @@ impl TyCheck {
   ) -> TypedDatabaseIdx {
     let expr = self.infer_value(scope, value, module_map);
     let target = self.resolve_type(ty, module_map);
+    if let Some(of) = crate::vectors::vector_of(&target) {
+      return self.infer_vector_cast(expr, target, of, ast);
+    }
     let to = match target {
       Ty::Number(t, _) if t != NumTy::Any => t,
       Ty::Error => return self.ty_db.alloc(TypedExpr::Error),
@@ -1258,22 +1261,76 @@ impl TyCheck {
       Ty::Generic => Ty::num(to),
       Ty::Error => return expr,
       other => {
-        self.diagnostics.push(
-          Diagnostic::error(
-            "type::cast",
-            format!(
-              "cannot convert {} to `{}`",
-              crate::english::a(other.written()),
-              to
-            ),
-            ast.span(),
-          )
-          .with_primary_label("`as` converts a number to another number type".to_string()),
-        );
+        let mut d = Diagnostic::error(
+          "type::cast",
+          format!(
+            "cannot convert {} to `{}`",
+            crate::english::a(other.written()),
+            to
+          ),
+          ast.span(),
+        )
+        .with_primary_label("`as` converts a number to another number type".to_string());
+        // (There's none of some: 4 `u8`s are too few to be one.)
+        let count = crate::vectors::vector_of(&other).map(|(_, count)| count);
+        if let Some(count) = count.filter(|count| to.bits() * count >= 128) {
+          d = d.with_help(format!(
+            "a vector is converted to one of as many numbers: `as {}`",
+            crate::vectors::vector_name((to, count))
+          ));
+        }
+        self.diagnostics.push(d);
         return self.ty_db.alloc(TypedExpr::Error);
       }
     };
     self.ty_db.alloc(TypedExpr::Cast { expr, ty: value_ty })
+  }
+
+  /// `value as f32x8`: a vector of as many numbers, each made another type.
+  fn infer_vector_cast(
+    &mut self,
+    expr: TypedDatabaseIdx,
+    target: Ty,
+    (num, count): (NumTy, u32),
+    ast: &ast::expr::CastExpr,
+  ) -> TypedDatabaseIdx {
+    use crate::vectors::{vector_name, vector_of};
+    let from = self.ty_db.expr(&expr).ty();
+    let label = match (&from, vector_of(&from)) {
+      (Ty::Error, _) => return expr,
+      (Ty::Generic, _) => return self.ty_db.alloc(TypedExpr::Cast { expr, ty: target }),
+      (_, Some((_, have))) if have == count => {
+        return self.ty_db.alloc(TypedExpr::Cast { expr, ty: target });
+      }
+      (_, Some((_, have))) => format!(
+        "one has {} numbers and the other {}: `as` keeps how many there are",
+        have, count
+      ),
+      _ => "`as` converts a vector to one of as many numbers".to_string(),
+    };
+    let title = format!(
+      "cannot convert {} to `{}`",
+      crate::english::a(from.written()),
+      target.written()
+    );
+    let mut d = Diagnostic::error("type::cast", title, ast.span()).with_primary_label(label);
+    match (&from, vector_of(&from)) {
+      (_, Some((_, have))) if have > count => {
+        d = d.with_help("`low()` and `high()` give the halves of a vector".to_string());
+      }
+      (_, Some(_)) => {
+        d = d.with_help("`a.join(b)` makes one vector of two".to_string());
+      }
+      (Ty::Number(..), _) => {
+        d = d.with_help(format!(
+          "make a vector of the number: `{}::splat(...)`",
+          vector_name((num, count))
+        ));
+      }
+      _ => {}
+    }
+    self.diagnostics.push(d);
+    self.ty_db.alloc(TypedExpr::Error)
   }
 
   /// Numbers of types that don't mix (`i32 + f64`).
@@ -1366,7 +1423,7 @@ impl TyCheck {
   }
 
   /// A shift by `n`, which a value of type `t` can't be shifted by.
-  fn push_shift_amount(&mut self, t: NumTy, n: i128, span: TextRange) {
+  pub(super) fn push_shift_amount(&mut self, t: NumTy, n: i128, span: TextRange) {
     let limit = crate::typed_hir::shift_limit(t);
     let what = if t == NumTy::Int {
       "a whole number".to_string()

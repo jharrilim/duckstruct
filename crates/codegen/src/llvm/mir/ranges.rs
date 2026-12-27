@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use tycheck::typed_hir::Num;
 
-use super::{ArithOp, BlockId, CmpOp, Function, Kind, MapOp, Op, Terminator, Var};
+use super::{ArithOp, BlockId, CmpOp, Function, Kind, MapOp, Op, Terminator, Var, VectorOp};
 
 /// From `lo` to `hi`, both included. Every integer type's values fit, and the sum, difference
 /// or product of two.
@@ -410,6 +410,10 @@ impl<'f> Ranges<'f> {
       Op::ArrayLen(_) | Op::BytesLen(_) | Op::Map(MapOp::Len, _) => int(0, i128::from(i64::MAX)),
       Op::Map(MapOp::Find | MapOp::FindHashed, _) => int(-1, i128::from(u32::MAX)),
       Op::UnionTag(_) => int(0, i128::from(u32::MAX)),
+      Op::Vector(VectorOp::Count, args) => match self.func.kind(args[0]) {
+        Kind::Mask(count) => int(0, count.into()),
+        _ => Value::any(kind),
+      },
       Op::SameBits(v) => self.at(block, *v),
       Op::MakeObject { fields, .. } => {
         Value::Object(fields.iter().map(|v| self.at(block, *v)).collect())

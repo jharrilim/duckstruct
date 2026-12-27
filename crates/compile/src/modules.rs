@@ -2770,6 +2770,85 @@ let r = until_signal([2], 3)
     }
   }
 
+  /// Vectors of integers have operators that others don't, and none of `/`. Comparing gives masks, which have their own.
+  #[test]
+  fn operators_of_integers_and_masks() {
+    let check = |rest: &str| {
+      let main = format!(
+        "use simd::{{ f32x4, f32x8, f64x4, i32x4, i32x8, u8x16, u32x4, mask4 }}\nlet v = i32x4::splat(1)\nlet u = u32x4::splat(1)\nlet x = f32x4::splat(1)\n\
+         let m = v.less(v)\n{rest}\n"
+      );
+      check_for(&main, &[], duckstruct_std::Backend::Llvm).1
+    };
+    let fine = "let a: i32x4 = (v + v * v - -v) & ~v | v ^ v << 3 >> 1u8\nlet b: mask4 = m & ~m | m ^ x.same(x)\n\
+      let c: i32x4 = m.choose(v, v)\nlet d: f32x4 = m.choose(x, v as f32x4)\nlet e: i32 = m.count() + v.sum()\n\
+      let g: boolean = m.any() || m.all() || m.at(0) || m == m\nlet h: i32x8 = v.join(v)\nlet i: i32x4 = h.high()\n\
+      let j: [u8] = u8x16::splat(1).store([0, 0], 0)\nlet k: bytes = u8x16::splat(1).store(b\"a\", 0)\n\
+      let l: u8x16 = u8x16::load(b\"a\", 0).max(u8x16::load([1, 2], 0))\nlet n: f64x4 = x as f64x4\n\
+      let o: [i32] = v.to_array()\nlet p: u32x4 = v.abs().wrapping_mul(v) as u32x4\n\
+      f pick(m, a, b) = m.choose(a, b)\nlet q: f32x4 = pick(m, x, x)\nlet r: i32x4 = pick(m, v, v)";
+    assert_eq!(check(fine), "");
+
+    for (wrong, said) in [
+      (
+        "let a = v / v",
+        "cannot divide an `i32x4` by an `i32x4`|no processor divides several integers at once|convert them to floats",
+      ),
+      ("let a = v < v", "`<` has one answer|`a.less(b)`"),
+      ("let a = v & 1", "make a vector of the number: `i32x4::splat(...)`"),
+      ("let a = x & x", "`&` takes vectors of integers"),
+      ("let a = v & m", "cannot apply `&` to an `i32x4` and a `mask4`"),
+      ("let a = x << 1", "`<<` takes a vector of integers, and one amount"),
+      ("let a = v << v", "`<<` takes a vector of integers, and one amount"),
+      ("let a = v << 32", "cannot shift by 32"),
+      ("let a = u >> 1.5", "`>>` needs integers"),
+      ("let a = -u", "cannot negate a `u32x4`"),
+      ("let a = ~x", "cannot flip the bits of an `f32x4`"),
+      ("let a = -m", "cannot negate a `mask4`"),
+      ("let a = m + m", "cannot add a `mask4` to a `mask4`"),
+      ("let a = !m", "cannot apply `!` to a `mask4`|`~` gives a mask"),
+      ("let a = if m { 1 } else { 2 }", "expected `boolean`, found `mask4`"),
+      (
+        "let a = m & f32x8::splat(1).less(f32x8::splat(2))",
+        "`&` takes two masks of one type",
+      ),
+      ("let a = m.choose(v, x)", "`b` parameter|expected `i32x4`, found `f32x4`"),
+      ("let a = m.choose(1, 2)", "`a` parameter|found `number`"),
+      (
+        "let a = m.choose(f32x8::splat(1), f32x8::splat(1))",
+        "`a` parameter|found `f32x8`",
+      ),
+      (
+        "let a = v as f32x8",
+        "cannot convert an `i32x4` to `f32x8`|one has 4 numbers and the other 8|`a.join(b)`",
+      ),
+      (
+        "let a = f32x8::splat(1) as i32x4",
+        "cannot convert an `f32x8` to `i32x4`|`low()` and `high()`",
+      ),
+      ("let a = 1 as f32x4", "cannot convert a `number` to `f32x4`|`f32x4::splat(...)`"),
+      ("let a = v as f32", "cannot convert an `i32x4` to `f32`|`as f32x4`"),
+      ("let a = v as mask4", "cannot convert to `mask4` with `as`"),
+      ("let a = i32x4::of([1, 2, 3])", "`i32x4::of` takes 4 numbers, not 3"),
+      ("let a = u8x16::load(\"a\", 0)", "expected `[u8] | bytes`, found `string`"),
+      ("let a = u8x16::load([1.5], 0)", "expected `[u8]`"),
+      ("let a = i32x4::load(b\"a\", 0)", "expected `[i32]`, found `bytes`"),
+      ("let a = u8x16::splat(1).store(\"a\", 0)", "expected `[u8] | bytes`, found `string`"),
+      ("let a = v.sqrt()", "error["),
+      ("let a = [m: 1]", "a `mask4` can't be a map's key"),
+      (
+        "impl Add for mask4 { f add(self, other) = other }",
+        "cannot implement `Add` for `mask4`",
+      ),
+    ] {
+      let out = check(wrong);
+      assert_eq!(out.matches("error[").count(), 1, "{wrong}:\n{out}");
+      for said in said.split('|') {
+        assert!(out.contains(said), "{wrong}, not {said}:\n{out}");
+      }
+    }
+  }
+
   /// A parameter that says no type may be a vector, if all that's called on it is what one has.
   #[test]
   fn a_parameter_without_a_type_may_be_a_vector() {

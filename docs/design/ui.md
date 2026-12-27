@@ -1,7 +1,7 @@
 # The `ui` module
 
 Status: the first part of [#46](https://github.com/jharrilim/duckstruct/issues/46) is built: labels, buttons,
-text inputs and lists that scroll, natively. The user docs are
+checkboxes, sliders, text inputs and lists that scroll, natively. The user docs are
 `site/src/content/docs/docs/reference/ui.md`, and `examples/todo` is a whole program.
 
 ## Decisions
@@ -42,6 +42,11 @@ text inputs and lists that scroll, natively. The user docs are
     as sharp as each can show. At a scale such as 1.5 an edge would fall between two pixels, so the picture puts each
     at a whole one, and lines around things are measured from there, to be as thick on every side.
 
+11. **A widget that changes something keeps nothing of it.** A checkbox, a slider and a text input are given how the
+    program has it and return how it is after, so there's one copy, the program's. A slider returns a value outside its
+    ends as it was given until someone moves it, so that showing a program's state never changes it. A step such as 0.1
+    is counted in tenths, since adding up tenths gives 0.30000000000000004.
+
 ## Speed
 
 Natively, with a button and a label in each row, in a window of 640 by 480 (December 2026):
@@ -58,8 +63,8 @@ it's left alone.
 
 ## Tests
 
-- `tests/programs/ui.ds`: each widget, with the mouse and the keyboard, in hidden windows; `ui_unended_row.ds` stops
-  the program.
+- `tests/programs/ui.ds`: each widget, with the mouse and the keyboard, in hidden windows; `ui_unended_row.ds` and
+  `ui_slider_ends.ds` stop the program.
 - `examples/todo` has its own.
 - By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: `examples/todo`, typed into, scrolled, selected
   in, resized, and left alone; and text copied, cut and pasted between it and `xclip`. Not on a real screen, nor on macOS.
@@ -68,7 +73,7 @@ it's left alone.
 
 - The pointer's shape over text, which `window` can't change yet, and menus for copying and pasting.
 - Text of more than one line, undo, and a caret that goes by what a person sees as one character.
-- Checkboxes, sliders, columns, menus, and images.
+- Radio buttons, columns, menus, and images.
 - Lists that only go through the rows in sight.
 - Accessibility.
 - A page, once `window` has one.

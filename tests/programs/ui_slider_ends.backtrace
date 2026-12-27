@@ -1,0 +1,4 @@
+backtrace:
+  in ui/__ui_stop
+  in slider
+  in the top level

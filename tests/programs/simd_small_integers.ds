@@ -1,0 +1,164 @@
+// skip-js: `simd` needs a native build
+// As `simd_integers`, of 8 and 16 bits.
+use simd::{ i8x16, i8x32, i8x64, u8x16, u8x32, u8x64, i16x8, i16x16, i16x32, u16x8, u16x16, u16x32 }
+
+struct Input { n: i32 }
+let input = Input::decode("{ \"n\": 1 }")?
+// Both ends of each type, and what's near them and 0. (Read when it runs, for nothing to be worked out before.)
+let i8s = for x in [-128i8, 127, 0, 1, -127, 126, 2, 3, 5, 7, 63, 64, 42, 100, 64, -1, -2, -3, -64, -100, -64, -43] { x ^ (input.n as i8 >> 1) }
+let u8s = for x in [0u8, 255, 0, 1, 1, 254, 2, 3, 5, 7, 127, 128, 85, 100, 64] { x ^ (input.n as u8 >> 1) }
+let i16s = for x in [-32768i16, 32767, 0, 1, -32767, 32766, 2, 3, 5, 7, 16383, 16384, 10922, 100, 64, -1, -2, -3, -16384, -100, -64, -10923] { x ^ (input.n as i16 >> 1) }
+let u16s = for x in [0u16, 65535, 0, 1, 1, 65534, 2, 3, 5, 7, 32767, 32768, 21845, 100, 64] { x ^ (input.n as u16 >> 1) }
+
+// What wraps, in 64 bits: `as` keeps the last bits of it, which are what a shorter type's would be.
+f plus(x: u64, y: u64): u64 = if x > ~y { x - ~y - 1 } else { x + y }
+f less(x: u64, y: u64): u64 = plus(plus(x, ~y), 1)
+f times(x: u64, y: u64): u64 {
+  let low = 4294967295u64
+  let middle = plus((x >> 32) * (y & low), (x & low) * (y >> 32)) & low
+  plus((x & low) * (y & low), middle << 32)
+}
+
+// `v` and `w` have the numbers of `xs` and `ys`, of `bits` bits. How many of what was asked of them is right, and what of
+// it isn't.
+f right(v, w, xs, ys, bits: i32, to) {
+  let count = xs.length()
+  let each = f(work) = for i in 0..count { work(xs[i], ys[i]) }
+  // Few enough bits for any of them to fit.
+  let (a, b, half) = (v >> bits / 2, w >> bits / 2, bits / 2)
+  let (under, same_place, most) = (v.less(w), v.same(w), v.at_most(w))
+  let answers = [
+    v.to_array() == xs,
+    (for i in 0..count { w.at(i) }) == ys,
+    v.wrapping_add(w).to_array() == each(f(x, y) = to(plus(x as u64, y as u64))),
+    v.wrapping_sub(w).to_array() == each(f(x, y) = to(less(x as u64, y as u64))),
+    v.wrapping_mul(w).to_array() == each(f(x, y) = to(times(x as u64, y as u64))),
+    (a + b).to_array() == each(f(x, y) = (x >> half) + (y >> half)),
+    (a.max(b) - a.min(b)).to_array() == each(f(x, y) = {
+      let (p, q) = (x >> half, y >> half)
+      if p > q { p - q } else { q - p }
+    }),
+    (a * b).to_array() == each(f(x, y) = (x >> half) * (y >> half)),
+    (v & w).to_array() == each(f(x, y) = x & y),
+    (v | w).to_array() == each(f(x, y) = x | y),
+    (v ^ w).to_array() == each(f(x, y) = x ^ y),
+    (~v).to_array() == each(f(x, y) = ~x),
+    (for by in 0..bits { (v << by).to_array() == each(f(x, y) = x << by) }).all(f(a) = a),
+    (for by in 0..bits { (v >> by).to_array() == each(f(x, y) = x >> by) }).all(f(a) = a),
+    v.min(w).to_array() == each(f(x, y) = if y < x { y } else { x }),
+    v.max(w).to_array() == each(f(x, y) = if y > x { y } else { x }),
+    v.min_lane() == (for x in xs |xs[0]| |least| if x < least { x } else { least }),
+    v.max_lane() == (for x in xs |xs[0]| |most| if x > most { x } else { most }),
+    // (64 of the least that are left fit an `i8`.)
+    (v >> 6).sum() == (for x in xs |to(0)| |sum| sum + (x >> 6)),
+    (for i in 0..count { under.at(i) }) == each(f(x, y) = x < y),
+    (for i in 0..count { same_place.at(i) }) == each(f(x, y) = x == y),
+    (for i in 0..count { most.at(i) }) == each(f(x, y) = x <= y),
+    under.count() == each(f(x, y) = x < y).count(f(a) = a) as i32,
+    (under | same_place) == most,
+    under.choose(v, w) == v.min(w),
+    under.choose(w, v) == v.max(w),
+    v == v,
+    !(v == w),
+    v != w,
+    // Loads and stores that begin at any place.
+    v.store([to(1), to(2)] + ys + [to(3)], 2) == [to(1), to(2)] + xs + [to(3)],
+  ]
+  (answers.count(f(a) = a), (for i in 0..answers.length() { i }).flat_map(f(i) = if answers[i] { [] } else { [i] }))
+}
+
+// What only numbers that may be below 0 have.
+f signed(v, w, xs, bits: i32) {
+  let a = v >> 1
+  let sizes = for x in xs { if x < 0 { -(x >> 1) } else { x >> 1 } }
+  ((-a).to_array() == (for x in xs { -(x >> 1) }), a.abs().to_array() == sizes)
+}
+
+// An array of `count` of the numbers of `from`, beginning anywhere and going through them by `step`.
+f some(from, count: i32, start: i32, step: i32) = for i in 0..count { from[(start + i * step) % from.length()] }
+
+// The end of the type that a sum or a difference goes past.
+f saturating(v, w, xs, ys, least: i64, most: i64) {
+  let end = f(n: i64): i64 = if n < least { least } else if n > most { most } else { n }
+  let sums = for i in 0..xs.length() { end(xs[i] as i64 + ys[i] as i64) }
+  let differences = for i in 0..xs.length() { end(xs[i] as i64 - ys[i] as i64) }
+  (
+    (for x in v.saturating_add(w).to_array() { x as i64 }) == sums,
+    (for x in v.saturating_sub(w).to_array() { x as i64 }) == differences,
+  )
+}
+
+for start in 0..3 {
+  let n = start * 5 + input.n
+  let (x16, y16) = (some(i8s, 16, n, 1), some(i8s, 16, n + 3, 5))
+  let (v16, w16) = (i8x16::of(x16), i8x16::load(y16.slice(0, 1) + y16, 1))
+  print(("i8x16", right(v16, w16, x16, y16, 8, f(n): i8 = n as i8)))
+  print(signed(v16, w16, x16, 8))
+  print(saturating(v16, w16, x16, y16, -128, 127))
+  print((v16.join(w16).low() == v16, v16.join(w16).high() == w16, v16.join(w16).to_array() == x16 + y16))
+  let (x32, y32) = (some(i8s, 32, n, 1), some(i8s, 32, n + 3, 5))
+  let (v32, w32) = (i8x32::of(x32), i8x32::load(y32.slice(0, 1) + y32, 1))
+  print(("i8x32", right(v32, w32, x32, y32, 8, f(n): i8 = n as i8)))
+  print(signed(v32, w32, x32, 8))
+  print(saturating(v32, w32, x32, y32, -128, 127))
+  print((v32.join(w32).low() == v32, v32.join(w32).high() == w32, v32.join(w32).to_array() == x32 + y32))
+  let (x64, y64) = (some(i8s, 64, n, 1), some(i8s, 64, n + 3, 5))
+  let (v64, w64) = (i8x64::of(x64), i8x64::load(y64.slice(0, 1) + y64, 1))
+  print(("i8x64", right(v64, w64, x64, y64, 8, f(n): i8 = n as i8)))
+  print(signed(v64, w64, x64, 8))
+  print(saturating(v64, w64, x64, y64, -128, 127))
+}
+for start in 0..3 {
+  let n = start * 5 + input.n
+  let (x16, y16) = (some(u8s, 16, n, 1), some(u8s, 16, n + 3, 5))
+  let (v16, w16) = (u8x16::of(x16), u8x16::load(y16.slice(0, 1) + y16, 1))
+  print(("u8x16", right(v16, w16, x16, y16, 8, f(n): u8 = n as u8)))
+  print(saturating(v16, w16, x16, y16, 0, 255))
+  print((v16.join(w16).low() == v16, v16.join(w16).high() == w16, v16.join(w16).to_array() == x16 + y16))
+  let (x32, y32) = (some(u8s, 32, n, 1), some(u8s, 32, n + 3, 5))
+  let (v32, w32) = (u8x32::of(x32), u8x32::load(y32.slice(0, 1) + y32, 1))
+  print(("u8x32", right(v32, w32, x32, y32, 8, f(n): u8 = n as u8)))
+  print(saturating(v32, w32, x32, y32, 0, 255))
+  print((v32.join(w32).low() == v32, v32.join(w32).high() == w32, v32.join(w32).to_array() == x32 + y32))
+  let (x64, y64) = (some(u8s, 64, n, 1), some(u8s, 64, n + 3, 5))
+  let (v64, w64) = (u8x64::of(x64), u8x64::load(y64.slice(0, 1) + y64, 1))
+  print(("u8x64", right(v64, w64, x64, y64, 8, f(n): u8 = n as u8)))
+  print(saturating(v64, w64, x64, y64, 0, 255))
+}
+for start in 0..3 {
+  let n = start * 5 + input.n
+  let (x8, y8) = (some(i16s, 8, n, 1), some(i16s, 8, n + 3, 5))
+  let (v8, w8) = (i16x8::of(x8), i16x8::load(y8.slice(0, 1) + y8, 1))
+  print(("i16x8", right(v8, w8, x8, y8, 16, f(n): i16 = n as i16)))
+  print(signed(v8, w8, x8, 16))
+  print(saturating(v8, w8, x8, y8, -32768, 32767))
+  print((v8.join(w8).low() == v8, v8.join(w8).high() == w8, v8.join(w8).to_array() == x8 + y8))
+  let (x16, y16) = (some(i16s, 16, n, 1), some(i16s, 16, n + 3, 5))
+  let (v16, w16) = (i16x16::of(x16), i16x16::load(y16.slice(0, 1) + y16, 1))
+  print(("i16x16", right(v16, w16, x16, y16, 16, f(n): i16 = n as i16)))
+  print(signed(v16, w16, x16, 16))
+  print(saturating(v16, w16, x16, y16, -32768, 32767))
+  print((v16.join(w16).low() == v16, v16.join(w16).high() == w16, v16.join(w16).to_array() == x16 + y16))
+  let (x32, y32) = (some(i16s, 32, n, 1), some(i16s, 32, n + 3, 5))
+  let (v32, w32) = (i16x32::of(x32), i16x32::load(y32.slice(0, 1) + y32, 1))
+  print(("i16x32", right(v32, w32, x32, y32, 16, f(n): i16 = n as i16)))
+  print(signed(v32, w32, x32, 16))
+  print(saturating(v32, w32, x32, y32, -32768, 32767))
+}
+for start in 0..3 {
+  let n = start * 5 + input.n
+  let (x8, y8) = (some(u16s, 8, n, 1), some(u16s, 8, n + 3, 5))
+  let (v8, w8) = (u16x8::of(x8), u16x8::load(y8.slice(0, 1) + y8, 1))
+  print(("u16x8", right(v8, w8, x8, y8, 16, f(n): u16 = n as u16)))
+  print(saturating(v8, w8, x8, y8, 0, 65535))
+  print((v8.join(w8).low() == v8, v8.join(w8).high() == w8, v8.join(w8).to_array() == x8 + y8))
+  let (x16, y16) = (some(u16s, 16, n, 1), some(u16s, 16, n + 3, 5))
+  let (v16, w16) = (u16x16::of(x16), u16x16::load(y16.slice(0, 1) + y16, 1))
+  print(("u16x16", right(v16, w16, x16, y16, 16, f(n): u16 = n as u16)))
+  print(saturating(v16, w16, x16, y16, 0, 65535))
+  print((v16.join(w16).low() == v16, v16.join(w16).high() == w16, v16.join(w16).to_array() == x16 + y16))
+  let (x32, y32) = (some(u16s, 32, n, 1), some(u16s, 32, n + 3, 5))
+  let (v32, w32) = (u16x32::of(x32), u16x32::load(y32.slice(0, 1) + y32, 1))
+  print(("u16x32", right(v32, w32, x32, y32, 16, f(n): u16 = n as u16)))
+  print(saturating(v32, w32, x32, y32, 0, 65535))
+}

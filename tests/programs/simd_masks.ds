@@ -1,0 +1,99 @@
+// skip-js: `simd` needs a native build
+// Masks of every count, and in whatever a value can be in (docs/design/simd.md).
+use simd::{ i64x2, i32x4, i32x8, f32x8, i32x16, i16x32, i8x64, mask2, mask4, mask8, mask16, mask32, mask64 }
+use json::{ encode }
+use thread::{ thread }
+use time::{ sleep }
+
+struct Input { n: i32 }
+let input = Input::decode("{ \"n\": 1 }")?
+
+// `mask`'s answers are those of `answers`, whatever's asked of it. How many of these are right.
+f right(mask, answers: [boolean], other, others: [boolean]): number {
+  let count = answers.length()
+  let read = f(m) = for i in 0..count { m.at(i) }
+  let each = f(work) = for i in 0..count { work(answers[i], others[i]) }
+  [
+    read(mask) == answers,
+    mask.any() == answers.any(f(a) = a),
+    mask.all() == answers.all(f(a) = a),
+    mask.count() == answers.count(f(a) = a) as i32,
+    read(~mask) == (for a in answers { !a }),
+    ~~mask == mask,
+    (~mask != mask),
+    read(mask & other) == each(f(a, b) = a && b),
+    read(mask | other) == each(f(a, b) = a || b),
+    read(mask ^ other) == each(f(a, b) = a != b),
+    !(mask & ~mask).any(),
+    (mask | ~mask).all(),
+    (mask == other) == (answers == others),
+  ].count(f(a) = a)
+}
+
+// None, all, one at each end, and some.
+let patterns = [f(i, n) = false, f(i, n) = true, f(i, n) = i == 0, f(i, n) = i == n - 1, f(i, n) = i % 3 == 1]
+f of(pattern, count: i32) = for i in 0..count { pattern(i, count) }
+let one = input.n
+for p in patterns {
+  let (a, b) = (of(p, 2), of(patterns[4], 2))
+  let make = f(xs) = i64x2::of(for x in xs { if x { one as i64 } else { 0 } }).same(i64x2::splat(1))
+  print(("mask2", right(make(a), a, make(b), b)))
+}
+for p in patterns {
+  let (a, b) = (of(p, 4), of(patterns[4], 4))
+  let make = f(xs) = i32x4::of(for x in xs { if x { one } else { 0 } }).same(i32x4::splat(1))
+  print(("mask4", right(make(a), a, make(b), b)))
+}
+for p in patterns {
+  let (a, b) = (of(p, 8), of(patterns[4], 8))
+  let make = f(xs) = i32x8::of(for x in xs { if x { one } else { 0 } }).same(i32x8::splat(1))
+  print(("mask8", right(make(a), a, make(b), b)))
+}
+for p in patterns {
+  let (a, b) = (of(p, 16), of(patterns[4], 16))
+  let make = f(xs) = i32x16::of(for x in xs { if x { one } else { 0 } }).same(i32x16::splat(1))
+  print(("mask16", right(make(a), a, make(b), b)))
+}
+for p in patterns {
+  let (a, b) = (of(p, 32), of(patterns[4], 32))
+  let make = f(xs) = i16x32::of(for x in xs { if x { one as i16 } else { 0 } }).same(i16x32::splat(1))
+  print(("mask32", right(make(a), a, make(b), b)))
+}
+for p in patterns {
+  let (a, b) = (of(p, 64), of(patterns[4], 64))
+  let make = f(xs) = i8x64::of(for x in xs { if x { one as i8 } else { 0 } }).same(i8x64::splat(1))
+  print(("mask64", right(make(a), a, make(b), b)))
+}
+
+// From one function to another, whichever processor each is made for.
+let xs = for i in 0..16 { i - 5 + one }
+f under(v: i32x16, most: i32): mask16 = v.less(i32x16::splat(most))
+f counted(xs: [i32], most: i32): i32 = for i in 0..xs.length() / 16 |0| |sum| sum + under(i32x16::load(xs, i * 16), most).count()
+f chosen(m: mask8, x, y) = m.choose(x, y)
+print((counted(xs + xs, 3), counted(xs, -100)))
+let (a, b) = (i32x8::load(xs, 0), i32x8::load(xs, 8))
+print(chosen(a.less(i32x8::splat(0)), a, b))
+print(chosen(a.less(i32x8::splat(0)), a as f32x8, f32x8::splat(0.5)))
+
+// In a struct, a tuple, an array, a map, an `Option`, an enum, and either of two types.
+struct Found { name: string, at: mask4, whole: mask64 }
+enum Said { Yes { m: mask8 }, No }
+let few = i32x4::load(xs, 3).less(i32x4::splat(0))
+let found = Found { name: "it", at: few, whole: i8x64::splat(one as i8).same(i8x64::splat(1)) }
+print((found.at, found.whole.all(), found == Found { ...found, at: ~few }, found == found))
+let masks = for i in 0..5 { i32x4::load(xs, i).less(i32x4::splat(0)) }
+print((masks.length(), masks[1], for m in masks { m.count() }, masks.set(1, ~few)[1]))
+let by_name = ["few": few, "rest": ~few]
+print((by_name["rest"], by_name.length()))
+f say(m: mask8) = if m.any() { Said::Yes { m } } else { Said::No }
+let said = say(a.less(i32x8::splat(0)))
+print(match said { Said::Yes { m } => m.count(), Said::No => -1 })
+let either = if one == 1 { few } else { "none" }
+print(either is mask4)
+print(encode((few, found.at)))
+print(thread(f(_) = (few, ~few)).await)
+f later(m: mask16, ms: i32) {
+  sleep(ms).await
+  ~m
+}
+print(later(under(i32x16::load(xs, 0), 0), 1).await)

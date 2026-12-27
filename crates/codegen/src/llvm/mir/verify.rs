@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use super::lower::debug_kind;
 use super::{
-  BlockId, ChannelOp, CmpOp, Function, Kind, MapOp, Op, Program, SplitOp, Terminator, ThreadOp,
-  Var, VectorOp,
+  ArithOp, BlockId, ChannelOp, CmpOp, Function, Kind, MapOp, Op, Program, SplitOp, Terminator,
+  ThreadOp, Var, VectorOp,
 };
 use crate::llvm::LlvmGenerator;
 
@@ -808,6 +808,12 @@ fn check_kinds(
         }
       }
     }
+    // (`simd`'s `store` of `u8`s in bytes.)
+    Op::ArraySet(a, i, v) | Op::ArrayPut(a, i, v) if kind(*a) == Some(Kind::Bytes) => {
+      let u8s = |k| matches!(k, Kind::Vector(tycheck::typed_hir::NumTy::U8, _));
+      expect(*v, "a vector of `u8`s", u8s);
+      expect(*i, "an int index", |k| k == Kind::Int);
+    }
     Op::ArrayGet(a, i) | Op::ArraySet(a, i, _) | Op::ArrayPut(a, i, _) | Op::ArrayInit(a, i, _) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*i, "an int index", |k| k == Kind::Int);
@@ -828,26 +834,91 @@ fn check_kinds(
       let of = |i: usize| args.get(i).copied().and_then(kind);
       let number_of = |v: Option<Kind>| match v {
         Some(Kind::Vector(num, _)) => Some(Kind::number(num)),
+        Some(Kind::Mask(_)) => Some(Kind::Bool),
         _ => None,
       };
-      let is_vector = number_of(of(0)).is_some();
+      let count_of = |v: Option<Kind>| match v {
+        Some(Kind::Vector(_, count) | Kind::Mask(count)) => count,
+        _ => 0,
+      };
+      let is_vector = matches!(of(0), Some(Kind::Vector(..)));
+      let is_mask = matches!(of(0), Some(Kind::Mask(_)));
+      let has_ints = is_vector && number_of(of(0)).is_some_and(|k| k.is_integer());
+      let has_floats = is_vector && !has_ints;
       let is_int = |i: usize| of(i) == Some(Kind::Int);
+      // Each argument is of the first's kind, and so is what it gives.
+      let alike = (0..args.len()).all(|i| of(i) == of(0));
+      let keeps = alike && gives == of(0);
+      let gives_bool = gives == Some(Kind::Bool);
+      let half_of = |whole: Option<Kind>, half: Option<Kind>| {
+        number_of(whole) == number_of(half) && count_of(whole) == 2 * count_of(half)
+      };
       let (count, fits) = match what {
         VectorOp::Splat => (1, of(0).is_some() && of(0) == number_of(gives)),
+        VectorOp::Of => {
+          let is_one = of(0).is_some() && of(0) == number_of(gives);
+          (count_of(gives) as usize, is_one && alike)
+        }
         VectorOp::Load => {
-          let is_array = matches!(of(0), Some(Kind::Array(_)));
-          (2, is_array && is_int(1) && number_of(gives).is_some())
+          let bytes = Some(Kind::Num(tycheck::typed_hir::NumTy::U8));
+          let is_there = match of(0) {
+            Some(Kind::Array(_)) => number_of(gives).is_some(),
+            Some(Kind::Bytes) => number_of(gives) == bytes,
+            _ => false,
+          };
+          (2, is_there && is_int(1))
         }
-        VectorOp::At => (2, is_vector && is_int(1) && gives == number_of(of(0))),
-        VectorOp::Sum => (1, is_vector && gives == number_of(of(0))),
-        VectorOp::MulAdd => {
-          let same = (0..3).all(|i| of(i) == gives);
-          (3, is_vector && same)
+        VectorOp::At => {
+          let is_one = is_vector || is_mask;
+          (2, is_one && is_int(1) && gives == number_of(of(0)))
         }
-        VectorOp::Neg => (1, is_vector && gives == of(0)),
-        VectorOp::Add | VectorOp::Sub | VectorOp::Mul | VectorOp::Div => {
-          (2, is_vector && gives == of(0) && of(1) == of(0))
+        VectorOp::Arith(ArithOp::And | ArithOp::Or | ArithOp::Xor) => {
+          (2, (has_ints || is_mask) && keeps)
         }
+        VectorOp::Arith(ArithOp::Add | ArithOp::Sub | ArithOp::Mul) => (2, is_vector && keeps),
+        VectorOp::Arith(ArithOp::Div) => (2, has_floats && keeps),
+        VectorOp::Arith(ArithOp::Shl | ArithOp::Shr) => (2, has_ints && keeps),
+        VectorOp::Arith(ArithOp::Rem) => (2, false),
+        VectorOp::Fits(op) => {
+          let is_checked = matches!(op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul);
+          (2, is_checked && has_ints && alike && gives_bool)
+        }
+        VectorOp::Saturating(op) => (
+          2,
+          matches!(op, ArithOp::Add | ArithOp::Sub) && has_ints && keeps,
+        ),
+        VectorOp::Sum | VectorOp::MinLane | VectorOp::MaxLane => {
+          (1, is_vector && gives == number_of(of(0)))
+        }
+        VectorOp::SumFits => (1, has_ints && gives_bool),
+        VectorOp::MulAdd => (3, has_floats && keeps),
+        VectorOp::Neg | VectorOp::Sqrt => (1, has_floats && keeps),
+        VectorOp::Abs => (1, is_vector && keeps),
+        VectorOp::Min | VectorOp::Max => (2, is_vector && keeps),
+        VectorOp::Less | VectorOp::AtMost | VectorOp::Same => (
+          2,
+          is_vector && alike && gives == Some(Kind::Mask(count_of(of(0)))),
+        ),
+        VectorOp::Not => (1, is_mask && keeps),
+        VectorOp::Any | VectorOp::All => (1, is_mask && gives_bool),
+        VectorOp::Count => (
+          1,
+          is_mask && gives == Some(Kind::Num(tycheck::typed_hir::NumTy::I32)),
+        ),
+        VectorOp::Choose => {
+          let is_one = matches!(gives, Some(Kind::Vector(..)));
+          let same = of(1) == gives && of(2) == gives;
+          (
+            3,
+            is_mask && is_one && same && count_of(of(0)) == count_of(gives),
+          )
+        }
+        VectorOp::Convert => {
+          let is_one = matches!(gives, Some(Kind::Vector(..)));
+          (1, is_vector && is_one && count_of(of(0)) == count_of(gives))
+        }
+        VectorOp::Low | VectorOp::High => (1, is_vector && half_of(of(0), gives)),
+        VectorOp::Join => (2, is_vector && alike && half_of(gives, of(0))),
       };
       if args.len() != count || !fits {
         errors.push(format!("`{}` doesn't take or give these", op));
