@@ -72,16 +72,19 @@ with HarfBuzz's: about 1,000 characters in 61 fonts are the same in 59, and in t
 
 ## Speed
 
-Milliseconds at size 16, best of 8:
+Milliseconds at size 16 with DejaVu Sans, best of 8 (December 2026):
 
 | | LLVM | JavaScript |
 | --- | --- | --- |
-| `parse` | 0.003 | 0.14 |
-| the width of 1,000 characters | 0.08 | 10 |
-| wrapping them | 0.09 | 10 |
-| their path | 0.9 | 33 |
-| filling it, and the pixels (640 by 480) | 14 | 231 |
-| the path of a label of 10 | 0.009 | 0.3 |
+| `parse` | 0.04 | 0.6 |
+| the width of 1,000 characters | 0.7 | 48 |
+| wrapping them | 0.9 | 83 |
+| their path | 1.8 | 92 |
+| filling it, and the pixels (640 by 480) | 19 | 640 |
+| the path of a label of 10 | 0.02 | 0.9 |
+
+With kerning alone the width took 0.08 ms. A font with more rules takes longer: 1,000 characters in Inter 2 to 3 ms, in Noto's
+Naskh 2 to 4, and in its Nastaliq, which moves every letter by those after it, 18.
 
 Most of the time goes to filling. That was 3 seconds on JavaScript, until a push in a branch of an
 `if` that gives a field could be done in place (`crates/codegen/src/js/owned.rs`).

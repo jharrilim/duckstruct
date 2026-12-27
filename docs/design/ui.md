@@ -68,10 +68,13 @@ Natively, with a button and a label in each row, in a window of 640 by 480 (Dece
 
 | Rows | A frame that's the same | One that's scrolled |
 | --- | --- | --- |
-| 10 | 0.06 ms | |
-| 100 | 0.6 ms | 3.6 ms |
-| 1,000 | 5.5 ms | 8.6 ms |
-| 10,000 | 58 ms | 61 ms |
+| 10 | 0.04 ms | 0.15 ms |
+| 100 | 0.3 ms | 0.3 ms |
+| 1,000 | 3 ms | 3 to 4 ms |
+| 10,000 | 58 ms | 60 ms |
+
+Shaping each row's text again in every frame made that ten times as much, so `Ui` keeps how wide each text was in the
+last frame, and the lines of a label.
 
 So a list of a few thousand rows is as much as fits in a frame. `examples/todo` takes 0 to 1% of a processor when
 it's left alone.
@@ -80,11 +83,11 @@ A text area that fills the window, in a paragraph for each 100 characters, at 10
 
 | Characters | The same | A letter typed | One that's scrolled |
 | --- | --- | --- | --- |
-| 1,000 | 0.02 ms | 2 to 5 ms | |
-| 10,000 | 0.04 ms | 2 to 5 ms | 5 to 10 ms |
-| 200,000 | 0.5 ms | 4 to 7 ms | 15 to 27 ms |
+| 1,000 | 0.07 ms | 3 to 5 ms | |
+| 10,000 | 0.09 ms | 3 to 5 ms | 7 to 10 ms |
+| 200,000 | 0.7 ms | 6 to 10 ms | 25 to 30 ms |
 
-100,000 in one paragraph take 30 ms for each letter. Most of the rest is filling the letters' outlines, which keeping
+100,000 in one paragraph take 140 to 180 ms for each letter, since all of it is shaped again. Most of the rest is filling the letters' outlines, which keeping
 their pictures would save.
 
 ## Tests
