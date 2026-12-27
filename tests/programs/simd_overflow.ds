@@ -1,0 +1,12 @@
+// skip-js: `simd` needs a native build
+// One sum of eight that doesn't fit, in a loop that goes well for a while.
+use simd::{ i32x8 }
+struct Input { xs: [i32] }
+let input = Input::decode("{\"xs\": [1, 2, 3, 4, 5, 6, 7, 268435456]}")?
+f doubled(xs: [i32], times: i32): [i32] = for i in 0..times |xs| |out| {
+  print(out)
+  let v = i32x8::load(out, 0)
+  (v + v).store(out, 0)
+}
+print(doubled(input.xs, 2))
+print(doubled(input.xs, 3))

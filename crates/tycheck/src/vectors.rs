@@ -18,15 +18,63 @@ pub fn vector_of(ty: &Ty) -> Option<(NumTy, u32)> {
   }
 }
 
-/// Whether a vector has a method of this name.
-pub fn is_vector_method(name: &str) -> bool {
-  matches!(name, "at" | "mul_add" | "store" | "sum")
+/// How many answers a mask has, what comparing two vectors gives (`mask8`), where `name` is the type of one.
+pub fn mask_type(name: &str) -> Option<u32> {
+  own_mask(name.strip_prefix("simd/")?)
 }
 
-/// The type and the operation that `simd`'s leaf `name` is of: `__f32x8_load` is `load` of 8 `f32`s.
-pub fn vector_leaf(name: &str) -> Option<((NumTy, u32), &str)> {
+/// [`mask_type`] of a type, if it's that of a mask.
+pub fn mask_of(ty: &Ty) -> Option<u32> {
+  match ty {
+    Ty::Instance(name, _, _) => mask_type(name),
+    _ => None,
+  }
+}
+
+/// Whether a vector or a mask has a method of this name.
+pub fn is_vector_method(name: &str) -> bool {
+  !matches!(name, "splat" | "load" | "of") && LEAVES.iter().any(|(leaf, _)| *leaf == name)
+}
+
+/// `simd`'s leaves, `__simd_sum` and so on, but for those that make a vector of a type (`__f32x8_splat`), and how many
+/// arguments each takes. The first is the vector or the mask.
+pub const LEAVES: [(&str, usize); 26] = [
+  ("store", 3),
+  ("at", 2),
+  ("to_array", 1),
+  ("mul_add", 3),
+  ("sum", 1),
+  ("min", 2),
+  ("max", 2),
+  ("abs", 1),
+  ("sqrt", 1),
+  ("min_lane", 1),
+  ("max_lane", 1),
+  ("wrapping_add", 2),
+  ("wrapping_sub", 2),
+  ("wrapping_mul", 2),
+  ("saturating_add", 2),
+  ("saturating_sub", 2),
+  ("less", 2),
+  ("at_most", 2),
+  ("same", 2),
+  ("low", 1),
+  ("high", 1),
+  ("join", 2),
+  ("any", 1),
+  ("all", 1),
+  ("count", 1),
+  ("choose", 3),
+];
+
+/// What `simd`'s leaf `name` does, and the type it's of if it's one that makes a vector: `__f32x8_load` is `load` of
+/// 8 `f32`s, and `__simd_sum` is `sum` of whatever it's given.
+pub fn vector_leaf(name: &str) -> Option<(Option<(NumTy, u32)>, &str)> {
   let (of, op) = name.strip_prefix("__")?.split_once('_')?;
-  Some((own_type(of)?, op))
+  match of {
+    "simd" => Some((None, op)),
+    _ => Some((Some(own_type(of)?), op)),
+  }
 }
 
 /// The name of the type of `count` `num`s in a program that `simd` is linked into: [`vector_type`] the other way.
@@ -39,9 +87,24 @@ pub fn vector_name((num, count): (NumTy, u32)) -> String {
   format!("{}x{}", num.name(), count)
 }
 
-fn own_type(name: &str) -> Option<(NumTy, u32)> {
+/// The name of the type of a mask of `count` answers in a program that `simd` is linked into.
+pub fn mask_item(count: u32) -> String {
+  format!("simd/{}", mask_name(count))
+}
+
+/// What `simd` itself calls that.
+pub fn mask_name(count: u32) -> String {
+  format!("mask{count}")
+}
+
+/// The type `name` of `simd`, as the module itself knows it.
+pub(crate) fn own_type(name: &str) -> Option<(NumTy, u32)> {
   let (num, count) = name.split_once('x')?;
   Some((NumTy::from_name(num)?, count.parse().ok()?))
+}
+
+pub(crate) fn own_mask(name: &str) -> Option<u32> {
+  name.strip_prefix("mask")?.parse().ok()
 }
 
 #[cfg(test)]
@@ -65,7 +128,16 @@ mod tests {
     ] {
       assert_eq!(vector_type(other), None, "{other}");
     }
-    assert_eq!(vector_leaf("__f32x8_load"), Some(((NumTy::F32, 8), "load")));
+    assert_eq!(
+      vector_leaf("__f32x8_load"),
+      Some((Some((NumTy::F32, 8)), "load"))
+    );
+    assert_eq!(vector_leaf("__simd_min_lane"), Some((None, "min_lane")));
+    assert_eq!(mask_type("simd/mask8"), Some(8));
+    assert_eq!(mask_item(8), "simd/mask8");
+    assert_eq!(mask_type("simd/f32x8"), None);
+    assert_eq!(mask_type("simd/masks"), None);
+    assert!(is_vector_method("choose") && !is_vector_method("load"));
     assert_eq!(vector_leaf("__io_read"), None);
   }
 }

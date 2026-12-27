@@ -7,7 +7,7 @@ use inkwell::AddressSpace;
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{ArrayTy, FunctionDef, NumTy, Ty, TypedExpr},
-  vectors::vector_of,
+  vectors::{mask_of, vector_of},
 };
 
 use super::array;
@@ -68,6 +68,9 @@ pub(crate) enum Kind {
   Channel(usize),
   /// One of `simd`'s vectors: so many numbers of a type, which is never a flexible one (see `vectors`).
   Vector(NumTy, u32),
+  /// What comparing two of those gives: so many answers. It's an integer with a bit for each, the first the lowest, so
+  /// that functions for any processor are given one alike (LLVM's own `<8 x i1>` goes in other registers on some).
+  Mask(u32),
 }
 
 /// LLVM's integer type of `bits` bits (8, 16, 32 or 64).
@@ -501,6 +504,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         Some(self.pointer_kind(Some(inner?)))
       }
       ty if vector_of(ty).is_some() => vector_of(ty).map(|(num, count)| Kind::Vector(num, count)),
+      ty if mask_of(ty).is_some() => mask_of(ty).map(Kind::Mask),
       Ty::Instance(name, args, _) if self.holds_itself(name) => self.box_kind(name, args),
       Ty::Instance(name, _, _) if self.resolving.borrow().iter().any(|r| r == name) => None,
       Ty::Instance(name, args, _) => {
@@ -846,6 +850,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       }
       Kind::Array(_) => array::array_type(context).into(),
       Kind::Vector(num, count) => super::vectors::vector_type(context, num, count).into(),
+      Kind::Mask(count) => int_type(context, super::vectors::mask_bits(count)).into(),
       Kind::Int => context.i64_type().into(),
       Kind::Task(_) | Kind::Boxed(_) | Kind::Map(_) | Kind::Channel(_) => {
         context.ptr_type(AddressSpace::default()).into()

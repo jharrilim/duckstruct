@@ -1,0 +1,141 @@
+// skip-js: `simd` needs a native build
+// Every operation of vectors of integers, against the same worked out one number at a time (docs/design/simd.md).
+use simd::{ i32x4, i32x8, i32x16, u32x4, u32x8, u32x16, i64x2, i64x4, i64x8, u64x2, u64x4, u64x8 }
+
+struct Input { n: i32 }
+let input = Input::decode("{ \"n\": 1 }")?
+// Both ends of each type, and what's near them and 0. (Read when it runs, for nothing to be worked out before.)
+let i32s = for x in [-2147483648i32, 2147483647, 0, 1, -2147483647, 2147483646, 2, 3, 5, 7, 1073741823, 1073741824, 715827882, 100, 64, -1, -2, -3, -1073741824, -100, -64, -715827883] { x ^ (input.n as i32 >> 1) }
+let u32s = for x in [0u32, 4294967295, 0, 1, 1, 4294967294, 2, 3, 5, 7, 2147483647, 2147483648, 1431655765, 100, 64] { x ^ (input.n as u32 >> 1) }
+let i64s = for x in [-9223372036854775808i64, 9223372036854775807, 0, 1, -9223372036854775807, 9223372036854775806, 2, 3, 5, 7, 4611686018427387903, 4611686018427387904, 3074457345618258602, 100, 64, -1, -2, -3, -4611686018427387904, -100, -64, -3074457345618258603] { x ^ (input.n as i64 >> 1) }
+let u64s = for x in [0u64, 18446744073709551615, 0, 1, 1, 18446744073709551614, 2, 3, 5, 7, 9223372036854775807, 9223372036854775808, 6148914691236517205, 100, 64] { x ^ (input.n as u64 >> 1) }
+
+// What wraps, in 64 bits: `as` keeps the last bits of it, which are what a shorter type's would be.
+f plus(x: u64, y: u64): u64 = if x > ~y { x - ~y - 1 } else { x + y }
+f less(x: u64, y: u64): u64 = plus(plus(x, ~y), 1)
+f times(x: u64, y: u64): u64 {
+  let low = 4294967295u64
+  let middle = plus((x >> 32) * (y & low), (x & low) * (y >> 32)) & low
+  plus((x & low) * (y & low), middle << 32)
+}
+
+// `v` and `w` have the numbers of `xs` and `ys`, of `bits` bits. How many of what was asked of them is right, and what of
+// it isn't.
+f right(v, w, xs, ys, bits: i32, to) {
+  let count = xs.length()
+  let each = f(work) = for i in 0..count { work(xs[i], ys[i]) }
+  // Few enough bits for any of them to fit.
+  let (a, b, half) = (v >> bits / 2, w >> bits / 2, bits / 2)
+  let (under, same_place, most) = (v.less(w), v.same(w), v.at_most(w))
+  let answers = [
+    v.to_array() == xs,
+    (for i in 0..count { w.at(i) }) == ys,
+    v.wrapping_add(w).to_array() == each(f(x, y) = to(plus(x as u64, y as u64))),
+    v.wrapping_sub(w).to_array() == each(f(x, y) = to(less(x as u64, y as u64))),
+    v.wrapping_mul(w).to_array() == each(f(x, y) = to(times(x as u64, y as u64))),
+    (a + b).to_array() == each(f(x, y) = (x >> half) + (y >> half)),
+    (a.max(b) - a.min(b)).to_array() == each(f(x, y) = {
+      let (p, q) = (x >> half, y >> half)
+      if p > q { p - q } else { q - p }
+    }),
+    (a * b).to_array() == each(f(x, y) = (x >> half) * (y >> half)),
+    (v & w).to_array() == each(f(x, y) = x & y),
+    (v | w).to_array() == each(f(x, y) = x | y),
+    (v ^ w).to_array() == each(f(x, y) = x ^ y),
+    (~v).to_array() == each(f(x, y) = ~x),
+    (for by in 0..bits { (v << by).to_array() == each(f(x, y) = x << by) }).all(f(a) = a),
+    (for by in 0..bits { (v >> by).to_array() == each(f(x, y) = x >> by) }).all(f(a) = a),
+    v.min(w).to_array() == each(f(x, y) = if y < x { y } else { x }),
+    v.max(w).to_array() == each(f(x, y) = if y > x { y } else { x }),
+    v.min_lane() == (for x in xs |xs[0]| |least| if x < least { x } else { least }),
+    v.max_lane() == (for x in xs |xs[0]| |most| if x > most { x } else { most }),
+    // (64 of the least that are left fit an `i8`.)
+    (v >> 6).sum() == (for x in xs |to(0)| |sum| sum + (x >> 6)),
+    (for i in 0..count { under.at(i) }) == each(f(x, y) = x < y),
+    (for i in 0..count { same_place.at(i) }) == each(f(x, y) = x == y),
+    (for i in 0..count { most.at(i) }) == each(f(x, y) = x <= y),
+    under.count() == each(f(x, y) = x < y).count(f(a) = a) as i32,
+    (under | same_place) == most,
+    under.choose(v, w) == v.min(w),
+    under.choose(w, v) == v.max(w),
+    v == v,
+    !(v == w),
+    v != w,
+    // Loads and stores that begin at any place.
+    v.store([to(1), to(2)] + ys + [to(3)], 2) == [to(1), to(2)] + xs + [to(3)],
+  ]
+  (answers.count(f(a) = a), (for i in 0..answers.length() { i }).flat_map(f(i) = if answers[i] { [] } else { [i] }))
+}
+
+// What only numbers that may be below 0 have.
+f signed(v, w, xs, bits: i32) {
+  let a = v >> 1
+  let sizes = for x in xs { if x < 0 { -(x >> 1) } else { x >> 1 } }
+  ((-a).to_array() == (for x in xs { -(x >> 1) }), a.abs().to_array() == sizes)
+}
+
+// An array of `count` of the numbers of `from`, beginning anywhere and going through them by `step`.
+f some(from, count: i32, start: i32, step: i32) = for i in 0..count { from[(start + i * step) % from.length()] }
+
+for start in 0..3 {
+  let n = start * 5 + input.n
+  let (x4, y4) = (some(i32s, 4, n, 1), some(i32s, 4, n + 3, 5))
+  let (v4, w4) = (i32x4::of(x4), i32x4::load(y4.slice(0, 1) + y4, 1))
+  print(("i32x4", right(v4, w4, x4, y4, 32, f(n): i32 = n as i32)))
+  print(signed(v4, w4, x4, 32))
+  print((v4.join(w4).low() == v4, v4.join(w4).high() == w4, v4.join(w4).to_array() == x4 + y4))
+  let (x8, y8) = (some(i32s, 8, n, 1), some(i32s, 8, n + 3, 5))
+  let (v8, w8) = (i32x8::of(x8), i32x8::load(y8.slice(0, 1) + y8, 1))
+  print(("i32x8", right(v8, w8, x8, y8, 32, f(n): i32 = n as i32)))
+  print(signed(v8, w8, x8, 32))
+  print((v8.join(w8).low() == v8, v8.join(w8).high() == w8, v8.join(w8).to_array() == x8 + y8))
+  let (x16, y16) = (some(i32s, 16, n, 1), some(i32s, 16, n + 3, 5))
+  let (v16, w16) = (i32x16::of(x16), i32x16::load(y16.slice(0, 1) + y16, 1))
+  print(("i32x16", right(v16, w16, x16, y16, 32, f(n): i32 = n as i32)))
+  print(signed(v16, w16, x16, 32))
+}
+for start in 0..3 {
+  let n = start * 5 + input.n
+  let (x4, y4) = (some(u32s, 4, n, 1), some(u32s, 4, n + 3, 5))
+  let (v4, w4) = (u32x4::of(x4), u32x4::load(y4.slice(0, 1) + y4, 1))
+  print(("u32x4", right(v4, w4, x4, y4, 32, f(n): u32 = n as u32)))
+  print((v4.join(w4).low() == v4, v4.join(w4).high() == w4, v4.join(w4).to_array() == x4 + y4))
+  let (x8, y8) = (some(u32s, 8, n, 1), some(u32s, 8, n + 3, 5))
+  let (v8, w8) = (u32x8::of(x8), u32x8::load(y8.slice(0, 1) + y8, 1))
+  print(("u32x8", right(v8, w8, x8, y8, 32, f(n): u32 = n as u32)))
+  print((v8.join(w8).low() == v8, v8.join(w8).high() == w8, v8.join(w8).to_array() == x8 + y8))
+  let (x16, y16) = (some(u32s, 16, n, 1), some(u32s, 16, n + 3, 5))
+  let (v16, w16) = (u32x16::of(x16), u32x16::load(y16.slice(0, 1) + y16, 1))
+  print(("u32x16", right(v16, w16, x16, y16, 32, f(n): u32 = n as u32)))
+}
+for start in 0..3 {
+  let n = start * 5 + input.n
+  let (x2, y2) = (some(i64s, 2, n, 1), some(i64s, 2, n + 3, 5))
+  let (v2, w2) = (i64x2::of(x2), i64x2::load(y2.slice(0, 1) + y2, 1))
+  print(("i64x2", right(v2, w2, x2, y2, 64, f(n): i64 = n as i64)))
+  print(signed(v2, w2, x2, 64))
+  print((v2.join(w2).low() == v2, v2.join(w2).high() == w2, v2.join(w2).to_array() == x2 + y2))
+  let (x4, y4) = (some(i64s, 4, n, 1), some(i64s, 4, n + 3, 5))
+  let (v4, w4) = (i64x4::of(x4), i64x4::load(y4.slice(0, 1) + y4, 1))
+  print(("i64x4", right(v4, w4, x4, y4, 64, f(n): i64 = n as i64)))
+  print(signed(v4, w4, x4, 64))
+  print((v4.join(w4).low() == v4, v4.join(w4).high() == w4, v4.join(w4).to_array() == x4 + y4))
+  let (x8, y8) = (some(i64s, 8, n, 1), some(i64s, 8, n + 3, 5))
+  let (v8, w8) = (i64x8::of(x8), i64x8::load(y8.slice(0, 1) + y8, 1))
+  print(("i64x8", right(v8, w8, x8, y8, 64, f(n): i64 = n as i64)))
+  print(signed(v8, w8, x8, 64))
+}
+for start in 0..3 {
+  let n = start * 5 + input.n
+  let (x2, y2) = (some(u64s, 2, n, 1), some(u64s, 2, n + 3, 5))
+  let (v2, w2) = (u64x2::of(x2), u64x2::load(y2.slice(0, 1) + y2, 1))
+  print(("u64x2", right(v2, w2, x2, y2, 64, f(n): u64 = n as u64)))
+  print((v2.join(w2).low() == v2, v2.join(w2).high() == w2, v2.join(w2).to_array() == x2 + y2))
+  let (x4, y4) = (some(u64s, 4, n, 1), some(u64s, 4, n + 3, 5))
+  let (v4, w4) = (u64x4::of(x4), u64x4::load(y4.slice(0, 1) + y4, 1))
+  print(("u64x4", right(v4, w4, x4, y4, 64, f(n): u64 = n as u64)))
+  print((v4.join(w4).low() == v4, v4.join(w4).high() == w4, v4.join(w4).to_array() == x4 + y4))
+  let (x8, y8) = (some(u64s, 8, n, 1), some(u64s, 8, n + 3, 5))
+  let (v8, w8) = (u64x8::of(x8), u64x8::load(y8.slice(0, 1) + y8, 1))
+  print(("u64x8", right(v8, w8, x8, y8, 64, f(n): u64 = n as u64)))
+}

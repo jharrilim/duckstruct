@@ -1973,6 +1973,189 @@ fn functions_with_vectors_are_made_for_each_processor() {
   assert!(ir.contains("@llvm.fma.v8f64(") && !ir.contains("@fma("));
 }
 
+/// An operator of a vector of integers stops the program where one of its results doesn't fit, whichever it is, and only
+/// there: for every type, at both of its ends, as made for each kind of processor. And shifts, where the amount is no
+/// number of bits. One program does whichever it's told to.
+#[cfg(feature = "llvm")]
+#[test]
+fn vectors_stop_where_a_number_does_not_fit() {
+  // Each type's name and its number's, how many it has, and whether they can be below 0 and of how many bits.
+  let mut types: Vec<(String, String, u32, bool, u32)> = Vec::new();
+  for signed in [true, false] {
+    for bits in [8, 16, 32, 64] {
+      for count in [128 / bits, 256 / bits, 512 / bits] {
+        let number = format!("{}{}", if signed { "i" } else { "u" }, bits);
+        types.push((format!("{number}x{count}"), number, count, signed, bits));
+      }
+    }
+  }
+  let ends = |signed: bool, bits: u32| match signed {
+    true => (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1),
+    false => (0, (1i128 << bits) - 1),
+  };
+  let names: Vec<&str> = types.iter().map(|(name, ..)| name.as_str()).collect();
+  let mut source = format!("use os::{{ args }}\nuse simd::{{ {} }}\n", names.join(", "));
+  let mut calls = String::new();
+  for (name, number, count, signed, bits) in &types {
+    let (least, most) = ends(*signed, *bits);
+    let (operators, value) = match signed {
+      true => (
+        "\"neg\" => -v,\n      \"abs\" => v.abs(),",
+        format!("\"-1\" => -1{number},"),
+      ),
+      false => ("", String::new()),
+    };
+    source += &format!(
+      "f {name}_does(op: string, at: i32, x: {number}, y: {number}, rest: {number}, by: i32) {{
+  let xs = for i in 0..{count} {{ if i == at {{ x }} else {{ rest }} }}
+  let ys = for i in 0..{count} {{ if i == at {{ y }} else {{ 1 }} }}
+  for i in 0..1 |{name}::splat(0)| |r| {{
+    let (v, w) = ({name}::load(xs, i), {name}::load(ys, i))
+    match op {{
+      \"add\" => v + w,
+      \"sub\" => v - w,
+      \"mul\" => v * w,
+      \"sum\" => {name}::splat(v.sum()),
+      \"left\" => v << by,
+      \"right\" => v >> by,
+      {operators}
+      _ => r
+    }}
+  }}
+}}
+f {name}_of(text: string): {number} = match text {{
+  \"least\" => {least}{number},
+  \"most\" => {most}{number},
+  \"2\" => 2{number},
+  \"1\" => 1{number},
+  {value}
+  _ => 0{number}
+}}
+"
+    );
+    calls += &format!(
+      "  \"{name}\" => print({name}_does(op, at, {name}_of(x), {name}_of(y), {name}_of(rest), by).at(at)),\n"
+    );
+  }
+  source += &format!(
+    "let (type, op, x, y, rest) = (args()[0], args()[1], args()[3], args()[4], args()[5])
+f whole(text: string): i32 = match text.to_number() {{ Option::Some {{ value }} => value as i32, _ => 0 }}
+let (at, by) = (whole(args()[2]), whole(args()[6]))
+match type {{\n{calls}  _ => print(\"none\")\n}}\n"
+  );
+  let program = Program {
+    name: "vectors_that_stop".to_string(),
+    source,
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+    modules: Vec::new(),
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  let emulator = Command::new("qemu-x86_64").arg("--version").output();
+  let emulates = emulator.is_ok_and(|o| o.status.success());
+
+  // Each with the numbers at one place, the rest, and an amount to shift by: what it gives there, or nothing.
+  // A type, its count, the program's input, and what it gives: a number, or a message.
+  type Case = (String, u32, [String; 5], Result<i128, String>);
+  let mut cases: Vec<Case> = Vec::new();
+  for (name, number, count, signed, bits) in &types {
+    let (least, most) = ends(*signed, *bits);
+    let article = if *signed { "an" } else { "a" };
+    let over = || {
+      Err(format!(
+        "integer overflow: the result doesn't fit in {article} {number}"
+      ))
+    };
+    let mut add = |op: &str, x: &str, y: &str, rest: &str, by: i32, gives: Result<i128, String>| {
+      let given = [op, x, y, rest, &by.to_string()].map(str::to_string);
+      cases.push((name.clone(), *count, given, gives));
+    };
+    add("add", "most", "1", "1", 0, over());
+    add("add", "most", "0", "1", 0, Ok(most));
+    add("add", "most", "most", "1", 0, over());
+    add("sub", "least", "1", "1", 0, over());
+    add("sub", "least", "0", "1", 0, Ok(least));
+    add("mul", "most", "2", "1", 0, over());
+    add("mul", "most", "1", "1", 0, Ok(most));
+    add("mul", "most", "most", "1", 0, over());
+    add("mul", "most", "0", "1", 0, Ok(0));
+    add("sum", "most", "0", "0", 0, Ok(most));
+    add("sum", "most", "0", "1", 0, over());
+    add("sum", "1", "0", "most", 0, over());
+    if *signed {
+      add("add", "least", "-1", "1", 0, over());
+      add("add", "least", "most", "1", 0, Ok(-1));
+      add("sub", "most", "-1", "1", 0, over());
+      add("sub", "0", "least", "1", 0, over());
+      add("sub", "-1", "least", "1", 0, Ok(most));
+      add("mul", "least", "-1", "1", 0, over());
+      add("mul", "-1", "least", "1", 0, over());
+      add("mul", "least", "1", "1", 0, Ok(least));
+      add("neg", "least", "0", "1", 0, over());
+      add("neg", "most", "0", "1", 0, Ok(-most));
+      add("abs", "least", "0", "1", 0, over());
+      add("abs", "-1", "0", "least", 0, over());
+      add("abs", "-1", "0", "1", 0, Ok(1));
+      add("sum", "least", "0", "0", 0, Ok(least));
+      add("sum", "least", "0", "-1", 0, over());
+    }
+    let last = *bits as i32 - 1;
+    let range = format!("shift amount is out of range: {article} {number} shifts by 0 to {last}");
+    let top = if *signed { least } else { 1i128 << last };
+    add("left", "1", "0", "1", last, Ok(top));
+    add("right", "most", "0", "1", last - 1, Ok(most >> (last - 1)));
+    for op in &["left", "right"] {
+      add(op, "1", "0", "1", last + 1, Err(range.clone()));
+      add(op, "1", "0", "1", -1, Err(range.clone()));
+    }
+  }
+  assert_eq!(cases.len(), 12 * 18 + 12 * 33);
+  let failures = in_parallel(cases.len(), |i| {
+    let (name, count, [op, x, y, rest, by], gives) = &cases[i];
+    let mut wrong = Vec::new();
+    let places = [0, count / 2, count - 1];
+    let on = |cpu: Option<&str>| match cpu {
+      Some(cpu) => {
+        let mut cmd = Command::new("qemu-x86_64");
+        cmd.args(["-cpu", cpu]).arg(&exe);
+        cmd
+      }
+      None => Command::new(&exe),
+    };
+    let mut runs = vec![(None, places[0]), (None, places[1]), (None, places[2])];
+    if emulates {
+      // (One place each, as that's slower.)
+      runs.push((Some("Nehalem"), places[i % 3]));
+      runs.push((Some("max"), places[(i + 1) % 3]));
+    }
+    for (cpu, at) in runs {
+      let mut cmd = on(cpu);
+      let ran = cmd
+        .args([name, op, &at.to_string(), x, y, rest, by])
+        .output();
+      let ran = ran.expect("it runs");
+      let (out, err) = (
+        String::from_utf8_lossy(&ran.stdout).trim().to_string(),
+        String::from_utf8_lossy(&ran.stderr).to_string(),
+      );
+      let right = match gives {
+        Ok(n) => ran.status.success() && out == n.to_string(),
+        Err(why) => !ran.status.success() && err.lines().next() == Some(why) && out.is_empty(),
+      };
+      if !right {
+        wrong.push(format!(
+          "{name} {op} {x} {y} {rest} {by} at {at} on {cpu:?}: {out} {err}, not {gives:?}"
+        ));
+      }
+    }
+    wrong
+  });
+  let failures: Vec<String> = failures.into_iter().flatten().collect();
+  assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// The programs with vectors, made to stop where they use memory that isn't theirs (AddressSanitizer).
 /// They're read and written where LLVM wouldn't put them by itself: in arrays' blocks, boxes, maps and
 /// tasks' frames (docs/design/simd.md).
@@ -2094,8 +2277,15 @@ fn loops_do_the_same_on_any_processor() {
     "products",
     "products_overflow",
     "simd",
+    "simd_as",
     "simd_beside_loops",
+    "simd_bytes",
     "simd_held",
+    "simd_integers",
+    "simd_masks",
+    "simd_count_overflow",
+    "simd_overflow",
+    "simd_small_integers",
     "simd_versions",
     "simd_versions_out_of_range",
     "simd_versions_out_of_range_by_data",

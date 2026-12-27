@@ -2758,15 +2758,96 @@ impl TyCheck {
     idx
   }
 
-  /// `simd`'s type of so many numbers: by the name it has in what's being checked, a program that the module is
-  /// linked into, or the module by itself.
-  fn vector_ty(&self, of: (NumTy, u32)) -> Ty {
-    let linked = crate::vectors::vector_item(of);
+  /// `simd`'s type `own`, as the module itself calls it: by the name it has in what's being checked, a program that the
+  /// module is linked into, or the module by itself.
+  fn simd_type(&self, own: String) -> Ty {
+    let linked = format!("simd/{own}");
     let name = match self.struct_names.contains(&linked) {
       true => linked,
-      false => crate::vectors::vector_name(of),
+      false => own,
     };
     Ty::Instance(name.into(), vec![], None)
+  }
+
+  /// What argument `i` of a call of `name`, one of `simd`'s functions, has to be, where its parameter can't say:
+  /// `mask.choose(a, b)` takes two vectors of one type, whichever it is, and `load` and `store` of `u8`s take an array or
+  /// bytes. (Every argument is in `args`, the vector or mask it's called on as well.)
+  fn vector_param(&self, name: Option<&str>, args: &[TypedDatabaseIdx], i: usize) -> Option<Ty> {
+    use crate::vectors::{mask_of, vector_item, vector_of, vector_type};
+    use ast::num::NUM_TYS;
+    // (A method is known by its own name alone, and what isn't one by its type's as well.)
+    let (of, method) = name?.rsplit_once("::").unwrap_or(("", name?));
+    if !matches!(method, "choose" | "load" | "store") {
+      return None;
+    }
+    let given = |i: usize| args.get(i).map(|a| self.ty_db.expr(a).ty());
+    if let (Some(count), "choose") = (given(0).as_ref().and_then(mask_of), method) {
+      let first = given(1)?;
+      let is_one = vector_of(&first).is_some_and(|(_, n)| n == count);
+      return match i {
+        1 if is_one || matches!(first, Ty::Generic | Ty::Error) => None,
+        1 => {
+          let named = NUM_TYS.iter().map(|t| vector_item((*t, count)));
+          let there = named.filter(|n| self.struct_names.contains(n));
+          let types: Vec<Ty> = there
+            .map(|n| Ty::Instance(n.into(), vec![], None))
+            .collect();
+          Some(Ty::union(types))
+        }
+        2 if is_one => Some(first),
+        _ => None,
+      };
+    }
+    let (place, of) = match method {
+      "load" => (0, vector_type(of)),
+      _ => (1, given(0).as_ref().and_then(vector_of)),
+    };
+    if i != place || !matches!(of, Some((NumTy::U8, _))) {
+      return None;
+    }
+    let array = Ty::array_of(Ty::num(NumTy::U8));
+    match given(i)? {
+      Ty::Array(_) => Some(array),
+      Ty::Generic | Ty::Error | Ty::Bytes(_) => None,
+      _ => Some(Ty::union(vec![array, Ty::Bytes(None)])),
+    }
+  }
+
+  /// What `simd`'s leaf `op` gives, of the type `of` or of what it's given.
+  fn vector_leaf_ty(&self, of: Option<(NumTy, u32)>, op: &str, given: &[Ty]) -> Ty {
+    use crate::vectors::{mask_name, own_mask, own_type, vector_name};
+    if let Some(of) = of {
+      return self.simd_type(vector_name(of));
+    }
+    // (The module calls its types by their own names, when it's checked by itself.)
+    let name = |i: usize| match given.get(i) {
+      Some(Ty::Instance(name, ..)) => name.strip_prefix("simd/").unwrap_or(name).to_string(),
+      _ => String::new(),
+    };
+    if own_mask(&name(0)).is_some() {
+      return match op {
+        "at" | "any" | "all" => Ty::Boolean(None),
+        "count" => Ty::i32(),
+        "choose" => given[1].clone(),
+        _ => Ty::Generic,
+      };
+    }
+    let Some((num, count)) = own_type(&name(0)) else {
+      return Ty::Generic;
+    };
+    match op {
+      "at" | "sum" | "min_lane" | "max_lane" => Ty::num(num),
+      "to_array" => Ty::array_of(Ty::num(num)),
+      "store" => match &given[1] {
+        Ty::Array(_) => Ty::array_of(Ty::num(num)),
+        Ty::Bytes(_) => Ty::Bytes(None),
+        _ => Ty::Generic,
+      },
+      "less" | "at_most" | "same" => self.simd_type(mask_name(count)),
+      "low" | "high" => self.simd_type(vector_name((num, count / 2))),
+      "join" => self.simd_type(vector_name((num, count * 2))),
+      _ => given[0].clone(),
+    }
   }
 
   /// A call of `callee`, a reference to a function whose body isn't followed here: typed
@@ -2793,8 +2874,9 @@ impl TyCheck {
     if matches!(var, "__own" | "__own_exp") {
       ret_ty = own_float(&self.ty_db.expr(&args[0]).ty());
     }
-    if let Some((of, "splat" | "load" | "mul_add")) = crate::vectors::vector_leaf(var) {
-      ret_ty = self.vector_ty(of);
+    if let Some((of, op)) = crate::vectors::vector_leaf(var) {
+      let given: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
+      ret_ty = self.vector_leaf_ty(of, op, &given);
     }
     // A flexible number given for a parameter of a number type is that type.
     let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
@@ -3110,10 +3192,11 @@ impl TyCheck {
           .zip(args.iter())
           .enumerate()
           .map(|(i, (param, arg))| {
-            if !self.annotated_params.contains(param) {
-              return *arg;
-            }
-            let required = self.ty_db.expr(param).ty();
+            let required = match self.vector_param(name.as_deref(), args, i) {
+              Some(required) => required,
+              None if self.annotated_params.contains(param) => self.ty_db.expr(param).ty(),
+              None => return *arg,
+            };
             let span = i
               .checked_sub(receivers)
               .and_then(|i| arg_spans.get(i).copied())
@@ -3127,13 +3210,36 @@ impl TyCheck {
         let mut misfit = false;
         // The parameters given something whose type is still being learned.
         let mut learned: Vec<TypedDatabaseIdx> = Vec::new();
-        for (((param_name, formal_param_idx), arg_idx), arg_ast) in params
+        for (place, (((param_name, formal_param_idx), arg_idx), arg_ast)) in params
           .iter()
           .zip(args.iter())
           .skip(receivers)
           .zip(ast.args())
+          .enumerate()
         {
-          let required = self.ty_db.expr(formal_param_idx).ty();
+          // `f32x4::of([1, 2, 3])` stops the program whenever it's come to.
+          let of = name.as_deref().and_then(|n| n.strip_suffix("::of"));
+          if let (Some((_, count)), Ty::Array(ArrayTy::Elements(given))) = (
+            of.and_then(crate::vectors::vector_type),
+            self.ty_db.expr(arg_idx).ty(),
+          ) {
+            if given.len() != count as usize {
+              misfit = true;
+              let own = of.map(hir::own_name).unwrap_or_default();
+              self.diagnostics.push(
+                Diagnostic::error(
+                  "type::argument",
+                  format!("`{own}::of` takes {count} numbers, not {}", given.len()),
+                  arg_ast.span(),
+                )
+                .with_primary_label(format!("this array's length is {}", given.len())),
+              );
+              continue;
+            }
+          }
+          let required = self
+            .vector_param(name.as_deref(), args, receivers + place)
+            .unwrap_or_else(|| self.ty_db.expr(formal_param_idx).ty());
           // A trait-typed parameter takes values whose type implements the trait.
           if Self::mentions_trait(&required) {
             let actual = self.ty_db.expr(arg_idx).ty();

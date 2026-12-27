@@ -45,7 +45,7 @@ use super::effects::Loops;
 use super::merge::{rename, var};
 use super::ranges::Range;
 use super::{ArithOp, Block, BlockId, CmpOp, Function, Inst, Kind, Op, Program};
-use super::{Target, Terminator, Var};
+use super::{Target, Terminator, Var, VectorOp};
 
 /// The most instructions of a loop that's made twice.
 const MOST_COPIED: usize = 60;
@@ -789,8 +789,33 @@ impl Growth<'_> {
     }
   }
 
+  /// The most that `v` ever is, where it's known never to be below 0: a constant, or how many of a mask's answers are so.
+  fn at_most(&self, v: Var) -> Option<i128> {
+    // (What a call gave is what's jumped on with, where its body is in place of it.)
+    if let Some((block, i)) = self.params.get(&v).filter(|(b, _)| *b != self.head) {
+      let given = self.given(*block, *i);
+      let each: Option<Vec<i128>> = given.iter().map(|v| self.at_most(*v)).collect();
+      return each?.into_iter().max();
+    }
+    match self.made.get(&v).map(|(_, op)| *op) {
+      Some(Op::Vector(VectorOp::Count, args)) => match self.func.kind(args[0]) {
+        Kind::Mask(count) => Some(count.into()),
+        _ => None,
+      },
+      // (Every type of integer holds as many as there can be.)
+      Some(Op::Convert(from)) if self.func.kind(v).is_integer() => {
+        let is_count = matches!(
+          self.made.get(from),
+          Some((_, Op::Vector(VectorOp::Count, _)))
+        );
+        is_count.then(|| self.at_most(*from)).flatten()
+      }
+      _ => self.constant(v),
+    }
+  }
+
   fn sum(&mut self, a: Var, b: Var, path: &[usize]) -> Option<i128> {
-    let (to, n) = match (self.constant(a), self.constant(b)) {
+    let (to, n) = match (self.at_most(a), self.at_most(b)) {
       (_, Some(n)) => (a, n),
       (Some(n), None) => (b, n),
       _ => return None,

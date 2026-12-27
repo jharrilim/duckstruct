@@ -1,5 +1,6 @@
 // skip-js: `simd` needs a native build
 // Every operation of every type, against the same worked out one number at a time (docs/design/simd.md).
+use math::{ Math }
 use simd::{ f32x4, f32x8, f32x16, f64x2, f64x4, f64x8 }
 
 struct Input { xs: [f32], ys: [f32], xs64: [f64], ys64: [f64], n: i32 }
@@ -24,6 +25,11 @@ f halved(xs): f64 | f32 = if xs.length() == 1 { xs[0] } else {
 f right(v, w, xs, ys, at: i32, count: i32): i32 {
   let numbers = f(v) = for i in 0..count { v.at(i) }
   let each = f(work) = for i in at..at + count { work(xs[i], ys[i]) }
+  let (under, most, alike) = (v.less(w), v.at_most(w), v.same(w))
+  let extreme = f(is_further) = for i in at..at + count |v.at(0)| |sofar| {
+    let x = xs[i]
+    if x != x || is_further(x, sofar) { x } else { sofar }
+  }
   let answers = [
     same(numbers(v), each(f(x, y) = x)),
     same(numbers(w), each(f(x, y) = y)),
@@ -34,6 +40,18 @@ f right(v, w, xs, ys, at: i32, count: i32): i32 {
     same(numbers(-v), each(f(x, y) = -x)),
     same([v.sum()], [halved(numbers(v))]),
     same([(v * w).sum()], [halved(each(f(x, y) = x * y))]),
+    same(numbers(v.min(w)), each(f(x, y) = x.min(y))),
+    same(numbers(v.max(w)), each(f(x, y) = x.max(y))),
+    same(numbers(v.abs()), each(f(x, y) = x.abs())),
+    same(numbers(v.sqrt()), each(f(x, y) = x.sqrt())),
+    same([v.min_lane()], [extreme(f(x, y) = x < y)]),
+    same([v.max_lane()], [extreme(f(x, y) = x > y)]),
+    same(v.to_array(), numbers(v)),
+    (for i in 0..count { under.at(i) }) == each(f(x, y) = x < y),
+    (for i in 0..count { most.at(i) }) == each(f(x, y) = x <= y),
+    (for i in 0..count { alike.at(i) }) == each(f(x, y) = x == y),
+    same(numbers(under.choose(w, v)), each(f(x, y) = if x < y { y } else { x })),
+    under.count() == each(f(x, y) = x < y).count(f(a) = a) as i32,
     v == v,
     v != w,
     !(v == w),
@@ -57,6 +75,27 @@ print(right(f64x2::load(xs64, 8), f64x2::load(ys64, 8), xs64, ys64, 8, 2))
 print(right(f64x4::load(xs64, 3), f64x4::load(ys64, 3), xs64, ys64, 3, 4))
 print(right(f64x8::load(xs64, 0), f64x8::load(ys64, 0), xs64, ys64, 0, 8))
 print(right(f64x8::load(xs64, 2), f64x8::load(ys64, 2), xs64, ys64, 2, 8))
+
+// NaN on either side and both, infinities, and 0 and -0, which `min` and `max` take for the same.
+let none = (input.n - 1) as f32
+let (nan, endless) = (none / none, 1 / none)
+let odd = [nan, 1, nan, endless, -endless, 0, -none, endless, 2, nan, endless, 3, 4, 5, -1, 9]
+let odder = [1, nan, nan, 1, 1, -none, 0, -endless, 2, 4, nan, 5, 3, -5, nan, 9]
+let (v, w) = (f32x16::of(odd), f32x16::of(odder))
+print((v.min(w), v.max(w), v.less(w), v.at_most(w), v.same(w)))
+let each = f(work) = for i in 0..16 { work(odd[i], odder[i]) }
+print((
+  // (Written by what they're divided into, since 0 and -0 are written the same.)
+  same(for x in v.min(w).to_array() { 1 / x }, each(f(x, y) = 1 / x.min(y))),
+  same(for x in v.max(w).to_array() { 1 / x }, each(f(x, y) = 1 / x.max(y))),
+  (for i in 0..16 { v.less(w).at(i) }) == each(f(x, y) = x < y),
+  (for i in 0..16 { v.at_most(w).at(i) }) == each(f(x, y) = x <= y),
+  (for i in 0..16 { v.same(w).at(i) }) == each(f(x, y) = x == y),
+))
+print((v.min_lane(), v.max_lane(), (f32x4::of([1, 2, 3, nan]).max_lane(), f32x4::of([-1, -2, endless, 0]).max_lane())))
+
+// Of numbers that are written out, in their order.
+print((f32x4::of([xs[0], xs[1] + 1, nan, 4]), f64x2::of([xs64[1], 2]), f32x4::of(xs.slice(0, 4))))
 
 // One number, in every place.
 print(f32x4::splat(xs[2]))

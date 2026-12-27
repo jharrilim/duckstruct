@@ -97,6 +97,9 @@ impl<'ctx> Rc<'_, 'ctx> {
     given: Kind,
     sure: bool,
   ) -> Result<FunctionValue<'ctx>, String> {
+    if kind == Kind::Bytes {
+      return self.set_bytes(given, sure);
+    }
     let elem = self.element_of(kind)?;
     let several = matches!(given, Kind::Vector(..)) && given != elem;
     let name = format!(
@@ -157,6 +160,86 @@ impl<'ctx> Rc<'_, 'ctx> {
       e(b.build_call(drop, &[old.into()], ""))?;
     }
     e(b.build_return(Some(&xs)))?;
+    Ok(f)
+  }
+
+  /// `ds_set_{code}_{code}(bytes, index, vector) -> bytes`: `set`, of bytes and a vector of `u8`s.
+  fn set_bytes(&self, given: Kind, sure: bool) -> Result<FunctionValue<'ctx>, String> {
+    let name = format!(
+      "ds_{}_{}_{}",
+      if sure { "put" } else { "set" },
+      self.generator.code(Kind::Bytes),
+      self.generator.code(given)
+    );
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let own = if sure { None } else { Some(self.own_bytes()?) };
+    let ptr_t = self.context.ptr_type(AddressSpace::default());
+    let index_ty = self.context.i64_type();
+    let given_ty = self.generator.kind_type(given, self.context);
+    let f = self.module.add_function(
+      &name,
+      ptr_t.fn_type(&[ptr_t.into(), index_ty.into(), given_ty.into()], false),
+      None,
+    );
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    b.position_at_end(self.context.append_basic_block(f, "entry"));
+    let mut data = f.get_nth_param(0).expect("bytes").into_pointer_value();
+    let i = f.get_nth_param(1).expect("index").into_int_value();
+    let v = f.get_nth_param(2).expect("vector");
+    if let Some(own) = own {
+      let ValueKind::Basic(owned) =
+        e(b.build_call(own, &[data.into()], "own"))?.try_as_basic_value()
+      else {
+        return Err("LLVM backend: owning bytes gave no value".to_string());
+      };
+      data = owned.into_pointer_value();
+    }
+    self.store_element(&b, self.context.i8_type().into(), data, i, v)?;
+    e(b.build_return(Some(&data)))?;
+    Ok(f)
+  }
+
+  /// `ds_own_y(bytes) -> bytes`: the bytes held by nothing else, which is a copy when something does hold them.
+  /// Consumes them. (They aren't empty, so there's a block.)
+  fn own_bytes(&self) -> Result<FunctionValue<'ctx>, String> {
+    let name = format!("ds_own_{}", self.generator.code(Kind::Bytes));
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let i64_t = self.context.i64_type();
+    let ptr_t = self.context.ptr_type(AddressSpace::default());
+    let f = self
+      .module
+      .add_function(&name, ptr_t.fn_type(&[ptr_t.into()], false), None);
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    let [entry, shared, done] = self.blocks(f, ["entry", "shared", "done"]);
+    b.position_at_end(entry);
+    let data = f.get_nth_param(0).expect("bytes").into_pointer_value();
+    let is_unique = self.is_unique(&b, data)?;
+    e(b.build_conditional_branch(is_unique, done, shared))?;
+    b.position_at_end(shared);
+    let len = self.header_field(&b, data, 1)?;
+    // With the NUL after them.
+    let one = i64_t.const_int(1, false);
+    let size = e(b.build_int_add(len, one, "bytes"))?;
+    let alloc_rc = self
+      .module
+      .get_function(ALLOC_RC)
+      .ok_or_else(|| "LLVM module is missing the runtime's ds_alloc_rc".to_string())?;
+    let site = e(b.build_call(alloc_rc, &[size.into(), len.into(), len.into()], "buffer"))?;
+    let ValueKind::Basic(buffer) = site.try_as_basic_value() else {
+      return Err("ds_alloc_rc returned no value".to_string());
+    };
+    e(b.build_memcpy(buffer.into_pointer_value(), 1, data, 1, size))?;
+    let drop = self.drop(Kind::Bytes)?.expect("bytes are counted");
+    e(b.build_call(drop, &[data.into()], ""))?;
+    e(b.build_return(Some(&buffer)))?;
+    b.position_at_end(done);
+    e(b.build_return(Some(&data)))?;
     Ok(f)
   }
 

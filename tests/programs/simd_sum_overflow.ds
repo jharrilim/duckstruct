@@ -1,0 +1,8 @@
+// skip-js: `simd` needs a native build
+// Numbers that don't fit their type when they're added up, though each does.
+use simd::{ i16x16, u8x16 }
+struct Input { xs: [i16] }
+let input = Input::decode("{\"xs\": [32767, 1, -1, 32767, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -32767, 1]}")?
+// (The two that are too much together are never so with the rest.)
+print(i16x16::load(input.xs.set(15, 0), 0).sum())
+print(i16x16::load(input.xs, 0).sum())

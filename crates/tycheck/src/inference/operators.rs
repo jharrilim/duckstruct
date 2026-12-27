@@ -413,7 +413,10 @@ impl TyCheck {
         rhs.written()
       ));
     };
-    if implements(lhs) || crate::vectors::vector_of(lhs).is_some() {
+    if implements(lhs)
+      || crate::vectors::vector_of(lhs).is_some()
+      || crate::vectors::mask_of(lhs).is_some()
+    {
       return None;
     }
     // The impl for an enum is for each of its variants.

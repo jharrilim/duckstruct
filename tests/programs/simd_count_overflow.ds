@@ -1,0 +1,27 @@
+// skip-js: `simd` needs a native build
+// How many answers of a mask are so is never more than it has, so the loop's checks go ahead of it. They still stop it
+// where the count doesn't fit.
+use simd::{ u8x16, u8x64 }
+
+struct Input { from: i32, byte: u8 }
+
+f times(data: bytes, byte: u8, from: i32): i32 {
+  let wanted = u8x16::splat(byte)
+  for i in 0..data.length() / 16 |from| |n| n + u8x16::load(data, i * 16).same(wanted).count()
+}
+
+// One vector from each index, as the check that's ahead of a loop leaves some room: it takes many rounds to need it.
+f again(data: bytes, byte: u8, from: i32): i32 {
+  let wanted = u8x64::splat(byte)
+  for i in 0..data.length() - 63 |from| |n| n + u8x64::load(data, i).same(wanted).count()
+}
+
+let input = Input::decode("{\"from\": 2147483447, \"byte\": 97}")?
+let data = "abaaabaaabaaabaaabaaabaaabaaabaa".repeat(8).to_bytes()
+print(times(data, input.byte, 0))
+print(times(data, input.byte, input.from + 8))
+
+// 16,777,216 rounds of 64.
+let same = "a".repeat(16777279).to_bytes()
+print(again(same, input.byte, input.from - 1073741624))
+print(again(same, input.byte, input.from - 1073741623))

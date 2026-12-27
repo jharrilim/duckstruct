@@ -1271,26 +1271,64 @@ pub(crate) enum ArithOp {
   Shr,
 }
 
-/// What's done with `simd`'s vectors (docs/design/simd.md). What's read or written is known to be there: lowering
-/// checks it first. `+`, `-`, `*`, `/` and `-v` are of each two numbers, or each.
+/// What's done with `simd`'s vectors, and the masks that comparing them gives (docs/design/simd.md). What's read or
+/// written is known to be there, and what's worked out to fit: lowering checks it first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VectorOp {
   /// `(x)`: that number, as many times as the destination has.
   Splat,
-  /// `(xs, i)`: the numbers of an array from an integer index.
+  /// As many numbers as the destination has: those.
+  Of,
+  /// `(xs, i)`: the numbers of an array, or `u8`s of bytes, from an integer index.
   Load,
-  /// `(v, i)`: the number at an integer index.
+  /// `(v, i)`: the number, or a mask's answer, at an integer index.
   At,
-  Add,
-  Sub,
-  Mul,
-  Div,
+  /// `(a, b)`: of each two numbers. Integers wrap, as they do in [`Op::Arith`]. Shifts are by a vector as well, of amounts
+  /// that are known to be fewer than there are bits. `And`, `Or` and `Xor` take two masks too.
+  Arith(ArithOp),
+  /// `(a, b)`: whether `Arith` of these integers (`Add`, `Sub` or `Mul`) fits, for each two.
+  Fits(ArithOp),
+  /// `(a, b)`: `Add` or `Sub` of each two integers, or the end of the type that it goes past.
+  Saturating(ArithOp),
+  /// `(v)`: of floats.
   Neg,
   /// `(a, b, c)`: `a * b + c` of each three. It's rounded once in a function for processors that can, and twice in
   /// others.
   MulAdd,
-  /// `(v)`: all of its numbers added up, in an order that's the same everywhere (`llvm::vectors`).
+  /// `(v)`: all of its numbers added up. Floats are in an order that's the same everywhere (`llvm::vectors`). Integers
+  /// wrap.
   Sum,
+  /// `(v)`: whether the sum of these integers fits their type.
+  SumFits,
+  /// `(a, b)`: the smaller of each two, as `math`'s `min` has it.
+  Min,
+  Max,
+  /// `(v)`: each without its sign.
+  Abs,
+  Sqrt,
+  /// `(v)`: the smallest of them.
+  MinLane,
+  MaxLane,
+  /// `(a, b)`: a mask of whether each is less than the other.
+  Less,
+  AtMost,
+  Same,
+  /// `(mask)`: each answer the other way.
+  Not,
+  /// `(mask)`: whether any is `true`.
+  Any,
+  All,
+  /// `(mask)`: how many are, an `i32`.
+  Count,
+  /// `(mask, a, b)`: each number of `a` where the answer is `true`, and that of `b` where it isn't.
+  Choose,
+  /// `(v)`: each number as the destination's type, as [`Op::Convert`] makes it.
+  Convert,
+  /// `(v)`: the first half of its numbers.
+  Low,
+  High,
+  /// `(a, b)`: the numbers of one and then the other.
+  Join,
 }
 
 /// A comparison. On numbers, booleans (`Eq`/`Ne` only) or strings, by the operands' kind.

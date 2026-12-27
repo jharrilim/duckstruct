@@ -91,8 +91,12 @@ impl Lowerer<'_, '_> {
       }
       Kind::Object(id) => self.write_object(b, v, id),
       // `f32x4 { 1, 2, 3, 4 }`, as a `Set` is written.
-      Kind::Vector(num, count) => {
-        let name = tycheck::vectors::vector_name((num, count));
+      kind @ (Kind::Vector(..) | Kind::Mask(_)) => {
+        let name = match kind {
+          Kind::Mask(count) => tycheck::vectors::mask_name(count),
+          Kind::Vector(num, count) => tycheck::vectors::vector_name((num, count)),
+          other => other.to_string(),
+        };
         let open = Self::word(b, &format!("{} {{ ", name));
         let text = self.each_of_vector(b, v, open, ", ", Self::written)?;
         let close = Self::word(b, " }");
@@ -277,7 +281,7 @@ impl Lowerer<'_, '_> {
     Ok(b.emit(Kind::Str, Op::Concat(text, close)))
   }
 
-  /// `text`, then each number of the vector `v` as `write` has it, with `between` between each two.
+  /// `text`, then each number of the vector `v`, or answer if it's a mask, as `write` has it, with `between` between each two.
   pub(super) fn each_of_vector(
     &mut self,
     b: &mut FunctionBuilder,
@@ -286,8 +290,10 @@ impl Lowerer<'_, '_> {
     between: &str,
     write: impl Fn(&mut Self, &mut FunctionBuilder, Var) -> Result<Var, String>,
   ) -> Result<Var, String> {
-    let Kind::Vector(num, count) = b.kind(v) else {
-      return Err(format!("LLVM backend: {} isn't a vector", b.kind(v)));
+    let (one, count) = match b.kind(v) {
+      Kind::Vector(num, count) => (Kind::number(num), count),
+      Kind::Mask(count) => (Kind::Bool, count),
+      other => return Err(format!("LLVM backend: {} isn't a vector", other)),
     };
     let count = b.emit(Kind::Int, Op::Int(count.into()));
     Self::each_below(b, count, text, |b, i, text| {
@@ -295,7 +301,7 @@ impl Lowerer<'_, '_> {
       let first = b.emit(Kind::Bool, Op::IntEq(i, zero));
       let comma = Self::either(b, first, |b| Self::word(b, ""), |b| Self::word(b, between));
       let text = b.emit(Kind::Str, Op::Concat(text, comma));
-      let x = b.emit(Kind::number(num), Op::Vector(VectorOp::At, vec![v, i]));
+      let x = b.emit(one, Op::Vector(VectorOp::At, vec![v, i]));
       let written = write(self, b, x)?;
       Ok(b.emit(Kind::Str, Op::Concat(text, written)))
     })

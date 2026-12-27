@@ -102,6 +102,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       Kind::Bytes => "y".to_string(),
       Kind::Int => "i".to_string(),
       Kind::Vector(num, count) => tycheck::vectors::vector_name((num, count)),
+      Kind::Mask(count) => tycheck::vectors::mask_name(count),
       other => self
         .codes
         .borrow()

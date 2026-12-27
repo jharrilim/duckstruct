@@ -20,13 +20,17 @@ use inkwell::{
   types::{BasicTypeEnum, VectorType},
   values::{
     AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum, CallSiteValue,
-    FunctionValue, InstructionOpcode, IntValue, PointerValue, VectorValue,
+    FunctionValue, InstructionOpcode, IntMathValue, IntValue, PointerValue, VectorValue,
   },
   FloatPredicate, IntPredicate,
 };
 use tycheck::typed_hir::NumTy;
 
-use super::{kinds::int_type, mir::VectorOp, Kind, LlvmGenerator};
+use super::{
+  kinds::int_type,
+  mir::{ArithOp, VectorOp},
+  Kind, LlvmGenerator,
+};
 
 /// The bits of the registers that every processor has.
 const IN_ANY_REGISTER: u32 = 128;
@@ -102,6 +106,7 @@ impl LlvmGenerator<'_> {
         | Kind::Str
         | Kind::Bytes
         | Kind::Int
+        | Kind::Mask(_)
         | Kind::Vector(..) => {}
       }
     }
@@ -176,82 +181,410 @@ fn is_wide(ty: BasicTypeEnum) -> bool {
   }
 }
 
-/// `op` of `args`, giving a value of type `gives`.
-///
-/// `fuses` is whether the function they're in is for processors that round `a * b + c` once.
-pub(crate) fn emit<'ctx>(
-  module: &Module<'ctx>,
-  b: &Builder<'ctx>,
-  op: VectorOp,
-  args: &[BasicValueEnum<'ctx>],
-  gives: BasicTypeEnum<'ctx>,
-  fuses: bool,
-) -> Result<BasicValueEnum<'ctx>, String> {
-  let vector = |i: usize| args[i].into_vector_value();
-  Ok(match op {
-    VectorOp::Splat => {
-      let ty = gives.into_vector_type();
-      let zero = ty.get_context().i64_type().const_zero();
-      let first = e(b.build_insert_element(ty.get_poison(), args[0], zero, "first"))?;
-      let everywhere = ty
-        .get_context()
-        .i32_type()
-        .vec_type(ty.get_size())
-        .const_zero();
-      e(b.build_shuffle_vector(first, ty.get_poison(), everywhere, "splat"))?.into()
-    }
-    VectorOp::Load => {
-      let (data, _) = super::array::array_parts(b, args[0].into_struct_value())?;
-      let number = gives.into_vector_type().get_element_type();
-      let from = super::array::element_ptr(b, number, data, args[1].into_int_value())?;
-      let load = e(b.build_load(gives, from, "vector"))?;
-      // (An array's numbers are only where one of them can be.)
-      let bytes = size_of(number);
-      if let Some(load) = load.as_instruction_value() {
-        e(load.set_alignment(bytes))?;
-      }
-      load
-    }
-    VectorOp::At => e(b.build_extract_element(vector(0), args[1].into_int_value(), "at"))?,
-    VectorOp::Add => e(b.build_float_add(vector(0), vector(1), ""))?.into(),
-    VectorOp::Sub => e(b.build_float_sub(vector(0), vector(1), ""))?.into(),
-    VectorOp::Mul => e(b.build_float_mul(vector(0), vector(1), ""))?.into(),
-    VectorOp::Div => e(b.build_float_div(vector(0), vector(1), ""))?.into(),
-    VectorOp::Neg => e(b.build_float_neg(vector(0), ""))?.into(),
-    VectorOp::MulAdd if fuses || cfg!(target_arch = "aarch64") => {
-      let fused = Intrinsic::find("llvm.fma")
-        .and_then(|f| f.get_declaration(module, &[gives]))
-        .ok_or("LLVM backend: no `llvm.fma`")?;
-      let args: Vec<BasicMetadataValueEnum> = args.iter().map(|a| (*a).into()).collect();
-      super::string_methods::returned(e(b.build_call(fused, &args, "fused"))?)?
-    }
-    // (Told to round once, it'd call C's `fma` for each number.)
-    VectorOp::MulAdd => {
-      let product = e(b.build_float_mul(vector(0), vector(1), ""))?;
-      e(b.build_float_add(product, vector(2), ""))?.into()
-    }
-    VectorOp::Sum => sum(b, vector(0))?,
-  })
+/// The bits of the integer that a mask of `count` answers is.
+pub(crate) fn mask_bits(count: u32) -> u32 {
+  count.max(8)
 }
 
-/// All its numbers added up: its second half to its first, then the second half of that to its first, until there's
-/// one. That's the order on every processor, so the sum is the same on each.
-fn sum<'ctx>(b: &Builder<'ctx>, v: VectorValue<'ctx>) -> Result<BasicValueEnum<'ctx>, String> {
-  let i32_t = v.get_type().get_context().i32_type();
-  let mut left = v;
-  let mut count = v.get_type().get_size();
-  while count > 1 {
-    count /= 2;
-    let half = |from: u32| {
-      let places: Vec<_> = (from..from + count)
-        .map(|i| i32_t.const_int(i.into(), false))
-        .collect();
-      let places = VectorType::const_vector(&places);
-      e(b.build_shuffle_vector(left, left.get_type().get_poison(), places, "half"))
-    };
-    left = e(b.build_float_add(half(0)?, half(count)?, "sum"))?;
+/// What [`emit`] works with: where it writes, and what the operation is of and gives.
+pub(crate) struct Vectors<'a, 'ctx> {
+  pub module: &'a Module<'ctx>,
+  pub b: &'a Builder<'ctx>,
+  /// The kind of its first argument.
+  pub of: Kind,
+  pub gives: Kind,
+  /// The type of a value of that kind.
+  pub ty: BasicTypeEnum<'ctx>,
+  /// Whether the function they're in is for processors that round `a * b + c` once.
+  pub fuses: bool,
+}
+
+impl<'ctx> Vectors<'_, 'ctx> {
+  /// `op` of `args`.
+  pub(crate) fn emit(
+    &self,
+    op: VectorOp,
+    args: &[BasicValueEnum<'ctx>],
+  ) -> Result<BasicValueEnum<'ctx>, String> {
+    let b = self.b;
+    let vector = |i: usize| args[i].into_vector_value();
+    let mask = |i: usize| args[i].into_int_value();
+    let is_float = matches!(self.of, Kind::Vector(num, _) if num.is_float());
+    Ok(match op {
+      VectorOp::Splat => {
+        let ty = self.ty.into_vector_type();
+        let zero = ty.get_context().i64_type().const_zero();
+        let first = e(b.build_insert_element(ty.get_poison(), args[0], zero, "first"))?;
+        let everywhere = ty
+          .get_context()
+          .i32_type()
+          .vec_type(ty.get_size())
+          .const_zero();
+        e(b.build_shuffle_vector(first, ty.get_poison(), everywhere, "splat"))?.into()
+      }
+      VectorOp::Of => {
+        let ty = self.ty.into_vector_type();
+        let i32_t = ty.get_context().i32_type();
+        let mut made = ty.get_poison();
+        for (i, x) in args.iter().enumerate() {
+          let at = i32_t.const_int(i as u64, false);
+          made = e(b.build_insert_element(made, *x, at, "of"))?;
+        }
+        made.into()
+      }
+      VectorOp::Load => {
+        let data = match args[0] {
+          // Bytes are where they point.
+          BasicValueEnum::PointerValue(data) => data,
+          array => super::array::array_parts(b, array.into_struct_value())?.0,
+        };
+        let number = self.ty.into_vector_type().get_element_type();
+        let from = super::array::element_ptr(b, number, data, args[1].into_int_value())?;
+        let load = e(b.build_load(self.ty, from, "vector"))?;
+        // (An array's numbers are only where one of them can be.)
+        let bytes = size_of(number);
+        if let Some(load) = load.as_instruction_value() {
+          e(load.set_alignment(bytes))?;
+        }
+        load
+      }
+      VectorOp::At => match self.of {
+        Kind::Mask(_) => {
+          let bits = mask(0);
+          let at = e(b.build_int_cast(args[1].into_int_value(), bits.get_type(), "at"))?;
+          let first = e(b.build_right_shift(bits, at, false, "from"))?;
+          let bool_t = bits.get_type().get_context().bool_type();
+          e(b.build_int_truncate(first, bool_t, "answer"))?.into()
+        }
+        _ => e(b.build_extract_element(vector(0), args[1].into_int_value(), "at"))?,
+      },
+      VectorOp::Arith(op) => match self.of {
+        Kind::Mask(_) => self.bitwise(op, mask(0), mask(1))?.into(),
+        _ if is_float => {
+          let (x, y) = (vector(0), vector(1));
+          match op {
+            ArithOp::Add => e(b.build_float_add(x, y, ""))?.into(),
+            ArithOp::Sub => e(b.build_float_sub(x, y, ""))?.into(),
+            ArithOp::Mul => e(b.build_float_mul(x, y, ""))?.into(),
+            ArithOp::Div => e(b.build_float_div(x, y, ""))?.into(),
+            _ => return Err(format!("LLVM backend: no vectors of floats have `{op}`")),
+          }
+        }
+        _ => {
+          let (x, y) = (vector(0), vector(1));
+          match op {
+            ArithOp::Add => e(b.build_int_add(x, y, ""))?.into(),
+            ArithOp::Sub => e(b.build_int_sub(x, y, ""))?.into(),
+            ArithOp::Mul => e(b.build_int_mul(x, y, ""))?.into(),
+            ArithOp::Shl => e(b.build_left_shift(x, y, ""))?.into(),
+            ArithOp::Shr => e(b.build_right_shift(x, y, self.is_signed(), ""))?.into(),
+            op => self.bitwise(op, x, y)?.into(),
+          }
+        }
+      },
+      // The result has another sign than both numbers, or for `-` than the first, where that's another than the second's.
+      // (A sign is quicker to ask for than what LLVM makes of the intrinsic below.)
+      VectorOp::Fits(op @ (ArithOp::Add | ArithOp::Sub)) if self.is_signed() => {
+        let (x, y) = (vector(0), vector(1));
+        let (result, second) = match op {
+          ArithOp::Add => {
+            let sum = e(b.build_int_add(x, y, ""))?;
+            (sum, e(b.build_xor(y, sum, "second"))?)
+          }
+          _ => (
+            e(b.build_int_sub(x, y, ""))?,
+            e(b.build_xor(x, y, "second"))?,
+          ),
+        };
+        let first = e(b.build_xor(x, result, "first"))?;
+        let changed = e(b.build_and(first, second, "changed"))?;
+        let below = changed.get_type().const_zero();
+        let over = e(b.build_int_compare(IntPredicate::SLT, changed, below, "overflowed"))?;
+        let over = bits_of(b, over)?;
+        let none = over.get_type().const_zero();
+        e(b.build_int_compare(IntPredicate::EQ, over, none, "fits"))?.into()
+      }
+      VectorOp::Fits(op) => {
+        let name = match op {
+          ArithOp::Add => "add",
+          ArithOp::Sub => "sub",
+          _ => "mul",
+        };
+        let sign = if self.is_signed() { "s" } else { "u" };
+        let name = format!("llvm.{sign}{name}.with.overflow");
+        let pair = self.call(&name, &[args[0].get_type()], args)?;
+        let over = e(b.build_extract_value(pair.into_struct_value(), 1, "overflowed"))?;
+        let over = bits_of(b, over.into_vector_value())?;
+        let none = over.get_type().const_zero();
+        e(b.build_int_compare(IntPredicate::EQ, over, none, "fits"))?.into()
+      }
+      VectorOp::Saturating(op) => {
+        let sign = if self.is_signed() { "s" } else { "u" };
+        let name = match op {
+          ArithOp::Add => "add",
+          _ => "sub",
+        };
+        self.call(&format!("llvm.{sign}{name}.sat"), &[self.ty], args)?
+      }
+      VectorOp::Neg => e(b.build_float_neg(vector(0), ""))?.into(),
+      VectorOp::MulAdd if self.fuses || cfg!(target_arch = "aarch64") => {
+        self.call("llvm.fma", &[self.ty], args)?
+      }
+      // (Told to round once, it'd call C's `fma` for each number.)
+      VectorOp::MulAdd => {
+        let product = e(b.build_float_mul(vector(0), vector(1), ""))?;
+        e(b.build_float_add(product, vector(2), ""))?.into()
+      }
+      VectorOp::Sum if is_float => halved(b, vector(0), |x, y| e(b.build_float_add(x, y, "sum")))?,
+      VectorOp::Sum => {
+        let sum = self.whole_sum(vector(0))?;
+        e(b.build_int_truncate(sum, self.ty.into_int_type(), "sum"))?.into()
+      }
+      VectorOp::SumFits => {
+        let sum = self.whole_sum(vector(0))?;
+        let own = vector(0).get_type().get_element_type().into_int_type();
+        let short = e(b.build_int_truncate(sum, own, "sum"))?;
+        let same = match self.is_signed() {
+          true => e(b.build_int_s_extend(short, sum.get_type(), "same"))?,
+          false => e(b.build_int_z_extend(short, sum.get_type(), "same"))?,
+        };
+        e(b.build_int_compare(IntPredicate::EQ, sum, same, "fits"))?.into()
+      }
+      VectorOp::Min | VectorOp::Max => {
+        let least = op == VectorOp::Min;
+        self.extreme(least, is_float, vector(0), vector(1))?.into()
+      }
+      VectorOp::MinLane | VectorOp::MaxLane if is_float => {
+        let least = op == VectorOp::MinLane;
+        halved(b, vector(0), |x, y| self.extreme(least, true, x, y))?
+      }
+      VectorOp::MinLane | VectorOp::MaxLane => {
+        let which = if op == VectorOp::MinLane {
+          "min"
+        } else {
+          "max"
+        };
+        let sign = if self.is_signed() { "s" } else { "u" };
+        let name = format!("llvm.vector.reduce.{sign}{which}");
+        self.call(&name, &[args[0].get_type()], args)?
+      }
+      VectorOp::Abs if is_float => self.call("llvm.fabs", &[self.ty], args)?,
+      VectorOp::Abs if self.is_signed() => {
+        let wraps = self
+          .b
+          .get_insert_block()
+          .ok_or("LLVM backend: nowhere to write to")?;
+        let wraps = wraps.get_context().bool_type().const_zero();
+        self.call("llvm.abs", &[self.ty], &[args[0], wraps.into()])?
+      }
+      VectorOp::Abs => args[0],
+      VectorOp::Sqrt => self.call("llvm.sqrt", &[self.ty], args)?,
+      VectorOp::Less | VectorOp::AtMost | VectorOp::Same => {
+        let (x, y) = (vector(0), vector(1));
+        let each = if is_float {
+          let is = match op {
+            VectorOp::Less => FloatPredicate::OLT,
+            VectorOp::AtMost => FloatPredicate::OLE,
+            _ => FloatPredicate::OEQ,
+          };
+          e(b.build_float_compare(is, x, y, "each"))?
+        } else {
+          let is = match (op, self.is_signed()) {
+            (VectorOp::Less, true) => IntPredicate::SLT,
+            (VectorOp::Less, false) => IntPredicate::ULT,
+            (VectorOp::AtMost, true) => IntPredicate::SLE,
+            (VectorOp::AtMost, false) => IntPredicate::ULE,
+            _ => IntPredicate::EQ,
+          };
+          e(b.build_int_compare(is, x, y, "each"))?
+        };
+        let bits = bits_of(b, each)?;
+        // (`mask2` and `mask4` have bits that are for no answer, which are always 0.)
+        e(b.build_int_z_extend_or_bit_cast(bits, self.ty.into_int_type(), "mask"))?.into()
+      }
+      VectorOp::Not => e(b.build_xor(mask(0), self.all_of(mask(0)), "not"))?.into(),
+      VectorOp::Any => {
+        let none = mask(0).get_type().const_zero();
+        e(b.build_int_compare(IntPredicate::NE, mask(0), none, "any"))?.into()
+      }
+      VectorOp::All => {
+        let all = self.all_of(mask(0));
+        e(b.build_int_compare(IntPredicate::EQ, mask(0), all, "all"))?.into()
+      }
+      VectorOp::Count => {
+        let count = self.call("llvm.ctpop", &[args[0].get_type()], args)?;
+        e(b.build_int_cast(count.into_int_value(), self.ty.into_int_type(), "count"))?.into()
+      }
+      VectorOp::Choose => {
+        let count = vector(1).get_type().get_size();
+        let context = mask(0).get_type().get_context();
+        let bits = e(context.custom_width_int_type(count.try_into().expect("a few numbers")))?;
+        let own = e(b.build_int_truncate_or_bit_cast(mask(0), bits, "answers"))?;
+        let each = e(b.build_bit_cast(own, context.bool_type().vec_type(count), "each"))?;
+        e(b.build_select(each.into_vector_value(), args[1], args[2], "chosen"))?
+      }
+      VectorOp::Convert => self.convert(vector(0))?,
+      VectorOp::Low => part(b, vector(0), None, 0)?.into(),
+      VectorOp::High => part(b, vector(0), None, vector(0).get_type().get_size() / 2)?.into(),
+      VectorOp::Join => part(b, vector(0), Some(vector(1)), 0)?.into(),
+    })
   }
-  e(b.build_extract_element(left, i32_t.const_zero(), "sum"))
+
+  /// Whether what the operation is of is numbers that can be below 0.
+  fn is_signed(&self) -> bool {
+    matches!(self.of, Kind::Vector(num, _) if num.is_signed())
+  }
+
+  /// LLVM's function `name`, for these types, of `args`.
+  fn call(
+    &self,
+    name: &str,
+    types: &[BasicTypeEnum<'ctx>],
+    args: &[BasicValueEnum<'ctx>],
+  ) -> Result<BasicValueEnum<'ctx>, String> {
+    let f = Intrinsic::find(name)
+      .and_then(|f| f.get_declaration(self.module, types))
+      .ok_or_else(|| format!("LLVM backend: no `{name}`"))?;
+    let args: Vec<BasicMetadataValueEnum> = args.iter().map(|a| (*a).into()).collect();
+    super::string_methods::returned(e(self.b.build_call(f, &args, ""))?)
+  }
+
+  /// `&`, `|` or `^`.
+  fn bitwise<T: IntMathValue<'ctx>>(&self, op: ArithOp, x: T, y: T) -> Result<T, String> {
+    match op {
+      ArithOp::And => e(self.b.build_and(x, y, "")),
+      ArithOp::Or => e(self.b.build_or(x, y, "")),
+      ArithOp::Xor => e(self.b.build_xor(x, y, "")),
+      _ => Err(format!("LLVM backend: no vectors have `{op}`")),
+    }
+  }
+
+  /// The mask that `mask` would be if all its answers were `true`.
+  fn all_of(&self, mask: IntValue<'ctx>) -> IntValue<'ctx> {
+    let count = match self.of {
+      Kind::Mask(count) => count,
+      _ => 64,
+    };
+    let bits = u64::MAX >> (64 - count);
+    mask.get_type().const_int(bits, false)
+  }
+
+  /// The smaller of each two if `least`, or the larger. Of floats, that's `NaN` where one is, and `x` where they're equal
+  /// (`0` and `-0`): what `math`'s `min` does with two.
+  fn extreme(
+    &self,
+    least: bool,
+    is_float: bool,
+    x: VectorValue<'ctx>,
+    y: VectorValue<'ctx>,
+  ) -> Result<VectorValue<'ctx>, String> {
+    let b = self.b;
+    if !is_float {
+      let sign = if self.is_signed() { "s" } else { "u" };
+      let name = format!("llvm.{sign}{}", if least { "min" } else { "max" });
+      let of = x.get_type().into();
+      let each = self.call(&name, &[of], &[x.into(), y.into()])?;
+      return Ok(each.into_vector_value());
+    }
+    let is = match least {
+      true => FloatPredicate::OLT,
+      false => FloatPredicate::OGT,
+    };
+    let further = e(b.build_float_compare(is, y, x, "further"))?;
+    let either = e(b.build_select(further, y, x, "either"))?.into_vector_value();
+    // `x` unless `y` is further, so that it's `x` where that's `NaN`. Which leaves `y`'s.
+    let is_nan = e(b.build_float_compare(FloatPredicate::UNO, y, y, "is_nan"))?;
+    Ok(e(b.build_select(is_nan, y, either, "extreme"))?.into_vector_value())
+  }
+
+  /// All these integers added up, in a type that the sum is sure to fit.
+  fn whole_sum(&self, v: VectorValue<'ctx>) -> Result<IntValue<'ctx>, String> {
+    let ty = v.get_type();
+    let context = ty.get_context();
+    let wide = match ty.get_element_type().into_int_type().get_bit_width() {
+      8 | 16 => context.i32_type(),
+      32 => context.i64_type(),
+      _ => context.i128_type(),
+    };
+    let wide = wide.vec_type(ty.get_size());
+    let each = match self.is_signed() {
+      true => e(self.b.build_int_s_extend(v, wide, "wide"))?,
+      false => e(self.b.build_int_z_extend(v, wide, "wide"))?,
+    };
+    let sum = self.call("llvm.vector.reduce.add", &[wide.into()], &[each.into()])?;
+    Ok(sum.into_int_value())
+  }
+
+  /// Each number of `v` as the type of what's given, as `as` makes it (`Emitter::convert` does one).
+  fn convert(&self, v: VectorValue<'ctx>) -> Result<BasicValueEnum<'ctx>, String> {
+    let (b, to) = (self.b, self.ty.into_vector_type());
+    let (Kind::Vector(f, _), Kind::Vector(t, _)) = (self.of, self.gives) else {
+      return Err(format!(
+        "LLVM backend: no vector of {} as {}",
+        self.of, self.gives
+      ));
+    };
+    Ok(match (f.is_int(), t.is_int()) {
+      _ if f == t => v.into(),
+      (false, false) if t.bits() > f.bits() => e(b.build_float_ext(v, to, ""))?.into(),
+      (false, false) => e(b.build_float_trunc(v, to, ""))?.into(),
+      (true, false) if f.is_signed() => e(b.build_signed_int_to_float(v, to, ""))?.into(),
+      (true, false) => e(b.build_unsigned_int_to_float(v, to, ""))?.into(),
+      (false, true) => {
+        let name = match t.is_signed() {
+          true => "llvm.fptosi.sat",
+          false => "llvm.fptoui.sat",
+        };
+        self.call(name, &[self.ty, v.get_type().into()], &[v.into()])?
+      }
+      (true, true) if t.bits() == f.bits() => v.into(),
+      (true, true) if t.bits() < f.bits() => e(b.build_int_truncate(v, to, ""))?.into(),
+      (true, true) if f.is_signed() => e(b.build_int_s_extend(v, to, ""))?.into(),
+      (true, true) => e(b.build_int_z_extend(v, to, ""))?.into(),
+    })
+  }
+}
+
+/// A bit for each of these, a comparison's answers: the first is the lowest.
+fn bits_of<'ctx>(b: &Builder<'ctx>, each: VectorValue<'ctx>) -> Result<IntValue<'ctx>, String> {
+  let ty = each.get_type();
+  let count = ty.get_size().try_into().expect("a few numbers");
+  let bits = e(ty.get_context().custom_width_int_type(count))?;
+  Ok(e(b.build_bit_cast(each, bits, "bits"))?.into_int_value())
+}
+
+/// Half as many numbers of `v` from `from` on, or all of `v` and then of `next`.
+fn part<'ctx>(
+  b: &Builder<'ctx>,
+  v: VectorValue<'ctx>,
+  next: Option<VectorValue<'ctx>>,
+  from: u32,
+) -> Result<VectorValue<'ctx>, String> {
+  let i32_t = v.get_type().get_context().i32_type();
+  let count = v.get_type().get_size();
+  let count = if next.is_some() { count * 2 } else { count / 2 };
+  let places: Vec<_> = (from..from + count)
+    .map(|i| i32_t.const_int(i.into(), false))
+    .collect();
+  let places = VectorType::const_vector(&places);
+  let next = next.unwrap_or(v.get_type().get_poison());
+  e(b.build_shuffle_vector(v, next, places, "part"))
+}
+
+/// What `v`'s numbers come to by `join`: of its first half and its second, then of the halves of that, until there's
+/// one. That's the order on every processor, so it's the same on each.
+fn halved<'ctx>(
+  b: &Builder<'ctx>,
+  v: VectorValue<'ctx>,
+  join: impl Fn(VectorValue<'ctx>, VectorValue<'ctx>) -> Result<VectorValue<'ctx>, String>,
+) -> Result<BasicValueEnum<'ctx>, String> {
+  let mut left = v;
+  while left.get_type().get_size() > 1 {
+    let half = left.get_type().get_size() / 2;
+    left = join(part(b, left, None, 0)?, part(b, left, None, half)?)?;
+  }
+  let first = v.get_type().get_context().i32_type().const_zero();
+  e(b.build_extract_element(left, first, "whole"))
 }
 
 /// Whether each number of `x` is equal to that of `y`.
@@ -260,15 +593,13 @@ pub(crate) fn equal<'ctx>(
   x: VectorValue<'ctx>,
   y: VectorValue<'ctx>,
 ) -> Result<IntValue<'ctx>, String> {
-  let each = e(b.build_float_compare(FloatPredicate::OEQ, x, y, "each"))?;
-  let count = x.get_type().get_size();
-  let bits = x
-    .get_type()
-    .get_context()
-    .custom_width_int_type(count.try_into().expect("a few numbers"));
-  let bits = e(bits)?;
-  let each = e(b.build_bit_cast(each, bits, "each"))?.into_int_value();
-  e(b.build_int_compare(IntPredicate::EQ, each, bits.const_all_ones(), "all"))
+  let each = match x.get_type().get_element_type() {
+    BasicTypeEnum::IntType(_) => e(b.build_int_compare(IntPredicate::EQ, x, y, "each"))?,
+    _ => e(b.build_float_compare(FloatPredicate::OEQ, x, y, "each"))?,
+  };
+  let each = bits_of(b, each)?;
+  let all = each.get_type().const_all_ones();
+  e(b.build_int_compare(IntPredicate::EQ, each, all, "all"))
 }
 
 /// The bytes that a number of type `ty` is.
