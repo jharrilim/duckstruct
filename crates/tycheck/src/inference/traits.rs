@@ -165,6 +165,11 @@ impl TyCheck {
       return Vec::new();
     }
 
+    let is_plain = is_own
+      && targets
+        .iter()
+        .all(|target| self.params_of(target, module_map).is_empty());
+
     let Some(required_methods) = self.trait_requirements.get(trait_name).cloned() else {
       self.diagnostics.push_labeled(
         "type::undefined",
@@ -213,8 +218,20 @@ impl TyCheck {
         };
       // The impl inherits the trait's annotations where it doesn't write its own; where
       // both annotate, they must agree.
-      let (param_types, ret) =
+      let (mut param_types, ret) =
         self.merge_trait_annotations(trait_name, &method.name, &params, param_types, ret, &ast);
+      // `self` is one of the type, if its name is all there is to say of which.
+      if let (true, Some(unsaid @ None), Some("self")) = (
+        is_plain,
+        param_types.first_mut(),
+        params.first().map(String::as_str),
+      ) {
+        *unsaid = Some(hir::ty::TypeExpr::Named {
+          path: vec![for_type.to_string()],
+          args: Vec::new(),
+          span: ast.span(),
+        });
+      }
       let fn_idx = self.infer_function(
         scope,
         &Some(method.name.clone()),
@@ -295,14 +312,21 @@ impl TyCheck {
     made
   }
 
-  /// Whether `method` is one of an impl for the type `name` that's being checked, as one that calls it is, and
-  /// takes `args`, if that's said.
+  /// Whether `method` is one that an impl gives the type `name`, that one of an impl being checked may
+  /// call though it isn't known yet what it gives: it's one beside it, or further down. It takes `args`,
+  /// if that's said, besides those with a default.
   pub(super) fn is_being_made(&self, name: &str, method: &str, args: Option<usize>) -> bool {
-    self.impls_making.iter().any(|(_, types, methods)| {
-      types.iter().any(|t| t == name)
-        && methods
-          .get(method)
-          .is_some_and(|(takes, _)| *takes > 0 && args.is_none_or(|n| n + 1 == *takes))
+    if self.impls_making.is_empty() {
+      return false;
+    }
+    let mut ahead = self.impls_ahead.get(name).into_iter().flatten();
+    ahead.any(|(trait_name, m, takes)| {
+      if m != method || *takes == 0 {
+        return false;
+      }
+      let defaults = self.method_defaults(trait_name, method);
+      let can_be_left_out = defaults.iter().flatten().count();
+      args.is_none_or(|n| n < *takes && n + 1 + can_be_left_out >= *takes)
     })
   }
 

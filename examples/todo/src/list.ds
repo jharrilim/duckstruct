@@ -1,0 +1,51 @@
+// What there is to do. It knows nothing of windows.
+
+// `id` is an item's own, for as long as the list lasts.
+pub struct Item { id: i32, text: string, done: boolean }
+
+// `next` is the id of the item added next, and `typed` what's been typed of it so far.
+pub struct List { items: [Item], next: i32, typed: string }
+
+pub f empty(): List = List { items: [], next: 0, typed: "" }
+
+pub f typing(list: List, typed: string): List = List { ...list, typed }
+
+// What's typed becomes an item, unless there's nothing to it.
+pub f added(list: List): List {
+  let text = list.typed.trim()
+  if text == "" {
+    list
+  } else {
+    List {
+      items: list.items.push(Item { id: list.next, text, done: false }),
+      next: list.next + 1,
+      typed: "",
+    }
+  }
+}
+
+// The item `id` done, or no longer done.
+pub f turned(list: List, id: i32): List = List {
+  ...list,
+  items: for t in list.items { if t.id == id { Item { ...t, done: !t.done } } else { t } },
+}
+
+pub f without(list: List, id: i32): List = List {
+  ...list,
+  items: for t in list.items where t.id != id { t },
+}
+
+// How many there are still to do.
+pub f left(list: List): i32 = (for t in list.items where !t.done { t }).length()
+
+test "an item is added, done, and taken away" {
+  let list = added(typing(added(typing(empty(), " Milk ")), "Bread"))
+  assert(list.items[0].text == "Milk" && list.typed == "" && left(list) == 2)
+  assert(left(turned(list, 0)) == 1 && turned(turned(list, 0), 0) == list)
+  let rest = without(list, 0)
+  assert(rest.items.length() == 1 && added(typing(rest, "Eggs")).items[1].id == 2)
+}
+
+test "nothing isn't an item" {
+  assert(added(typing(empty(), "  ")).items.length() == 0)
+}

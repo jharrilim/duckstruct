@@ -76,6 +76,11 @@ print(win.shown())
 print(win.show(Image { width: 1, height: 1, rgba: b"\x07\x08\x09\xff" }, smooth=true))
 print(win.shown())
 
+// Its clipboard is its own.
+print([win.clipboard()])
+print([win.set_clipboard("a\u{0}🦆\n${input.letter}"), win.clipboard() == "a\u{0}🦆\n${input.letter}"])
+print([Window::hidden(1, 1).clipboard(), if win.set_clipboard("") { win.clipboard() } else { "not set" }])
+
 // Frames are a 60th of a second, and don't wait.
 print((win.next_frame().await * 60.0).round())
 print([win.set_title("other"), win.text_input(true), win.is_open()])
@@ -91,5 +96,6 @@ print([win.is_open(), win.show(small), win.send(Event::CloseRequested), win.is_d
 print(win.events())
 print(win.size())
 print(win.shown())
+print([win.set_clipboard("a"), win.clipboard() != ""])
 print([other.size(), third.size()])
 print(third.events())

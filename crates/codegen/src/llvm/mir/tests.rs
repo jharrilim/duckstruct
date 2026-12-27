@@ -2084,9 +2084,8 @@ fn what_was_pushed_last_is_not_read_back() {
     (1, 0, "for i in 0..n |[0]| |a| a.push(a[i] + 1).set(0, i)"),
     // From an array whose last isn't known, or that may have none.
     (1, 0, "for i in 0..n |xs| |a| a.push(a[a.length() - 1] + i)"),
-    // (The other is where its numbers are made `i32`s after.)
     (
-      2,
+      1,
       0,
       "for i in 0..n |[]| |a| if i == 0 { a.push(1) } else { a.push(a[i - 1]) }",
     ),

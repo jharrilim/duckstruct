@@ -218,7 +218,8 @@ impl TyCheck {
         // parameter without one.
         "_" => Ty::Generic,
         // `Task<T>`: what calling an async function gives.
-        "Task" => {
+        // (Unless the program has a `Task` of its own.)
+        "Task" if !self.struct_names.contains(name) && !self.enum_variants.contains_key(name) => {
           let args = self.checked_args(name, 1, args, span);
           Ty::Task(Box::new(args.into_iter().next().unwrap_or(Ty::Generic)))
         }

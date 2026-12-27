@@ -4,7 +4,7 @@
 use math::{ Math, pi }
 use levels::{ Brick, Paint, bricks, level_count, BRICK_WIDTH, BRICK_HEIGHT }
 
-// The field, which the picture is as large as. The ball stays below `TOP`, where the score is.
+// The field, in units that are pixels in a window of this size. The ball stays below `TOP`, where the score is.
 pub let WIDTH = 320.0
 pub let HEIGHT = 240.0
 pub let TOP = 16.0
@@ -16,7 +16,7 @@ pub let PADDLE_Y = 222.0
 pub let PADDLE_WIDTH = 44.0
 pub let PADDLE_HEIGHT = 5.0
 
-// Speeds, in pixels a second. The ball gets faster each time the paddle hits it.
+// Speeds, in units a second. The ball gets faster each time the paddle hits it.
 let PADDLE_SPEED = 260.0
 let SLOWEST = 130.0
 let FASTEST = 240.0

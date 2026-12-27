@@ -1,0 +1,112 @@
+// The `font` module, with two small fonts made by tests/fonts/tiny.py.
+use font
+use font::{ Font }
+use gfx::{ Surface, Path, Color, Segment }
+use hex
+use math::{ Math }
+
+let tiny = "00010000000900800003001047504f536b927ab9000003a4000000f84f532f32448a42f60000011800000060636d617001e4ff4d000001a0000000dc676c7966ba8d78dc000002940000011068656164c807ff880000009c000000366868656106d90294000000d400000024686d74781356012000000178000000266c6f6361019e01650000027c000000166d61787000140020000000f80000002000010000000100009c29b6495f0f3cf5000103e800000000b2d05e0000000000b2d05e000000ffec035202bc000000030002000000000000000100000320ff38006403840000ffce035200010000000000000000000000000000000900010000000a00080002001400050002000000000000000000000000000200020004022b0190000500040000000000000000000000000000000000000000000000000000000000000000000000830200000000000000000000003f3f3f3f00800020ffff02eeff060000000000000000000000000000000000000000002000020258006400fa000002580000025800320258003200c80000025800320384000d025800190000000000000003000000030000001c000300010000001c0003000a0000006c0004005000000010001000030000002000410056006f00b000f3039bffff0000002000410056006f00b000f3039bffffffe1ffc1ffadff95ff58ff13fc6e000100000000000000000000000000000000000c00000000007000000000000000080000002000000020000000010000004100000041000000020000005600000056000000030000006f0000006f00000004000000b0000000b000000008000000f3000000f3000000060000039b0000039b000000090001f6000001f6000000000700000013001300250037004b005800640074007e0088000000020064000001f402bc0003000700003311211125331123640190fed4c8c802bcfd446401f4000100000000025802bc0006000031133313230303fa64fa64c8c802bcfd440230fdd000000100000000025802bc000600001133131333032364c8c864fa6402bcfdd00230fd4400000200320000022601f400030007000032102010242010203201f4fe70012cfed401f4fe0c64012c00010000022600c802bc00030000113733076464780226969600ffff00320000022602bc0026000400000007000500e60000ffff000dffec0352028a00670006012cffec4000300000460008000020004000ffff001901900113028a000f0004000001902000ffff00000000025802bc000f0003025802bcc0000001000000120026000a0003004000300038000344464c5400466772656b00426c61746e004600036b65726e00366b65726e004274657374003c0002000000010036000200000001003a000200000002003e005e004000000046000000000001000000000001000200000002000000010001004c00040000000100520001004c00040000000100520001004c00040000000100520000ffff0002000100020000ffff0002000000020002003c0004000000380044000100020000ffce00010001000900010003ff3800010001000400010003fed400010001000200010003ff9c000200000001000200030009000100040003000100000001"
+let old = "0001000000090080000300104f532f32448944100000011800000060636d617001d2055e000001a000000064676c7966ba8d78dc0000021c0000011068656164c807ff880000009c000000366868656106d90294000000d400000024686d74781356012000000178000000266b65726effecffd20000032c0000001e6c6f6361019e016500000204000000166d61787000140020000000f80000002000010000000100004f877d605f0f3cf5000103e800000000b2d05e0000000000b2d05e000000ffec035202bc000000030002000000000000000100000320ff38006403840000ffce035200010000000000000000000000000000000900010000000a00080002001400050002000000000000000000000000000200020004022b0190000500040000000000000000000000000000000000000000000000000000000000000000000000830000000000000000000000003f3f3f3f00000020039b02eeff060000000000000000000000000000000000000000002000000258006400fa000002580000025800320258003200c80000025800320384000d025800190000000000000002000000030000001400030001000000140004005000000010001000030000002000410056006f00b000f3039bffff0000002000410056006f00b000f3039bffffffe1ffc1ffadff95ff58ff13fc6e00010000000000000000000000000000000000000013001300250037004b005800640074007e0088000000020064000001f402bc0003000700003311211125331123640190fed4c8c802bcfd446401f4000100000000025802bc0006000031133313230303fa64fa64c8c802bcfd440230fdd000000100000000025802bc000600001133131333032364c8c864fa6402bcfdd00230fd4400000200320000022601f400030007000032102010242010203201f4fe70012cfed401f4fe0c64012c00010000022600c802bc00030000113733076464780226969600ffff00320000022602bc0026000400000007000500e60000ffff000dffec0352028a00670006012cffec4000300000460008000020004000ffff001901900113028a000f0004000001902000ffff00000000025802bc000f0003025802bcc000000000010000001a00010002000c0001000000020003ffb000040002ffd80000"
+struct Input { text: string }
+let input = match Input::decode("{\"text\": \"AVo\"}") { Result::Ok { value } => value, Result::Err { error } => Input { text: "" } }
+
+f bytes_of(text: string): bytes = match hex::decode(text) { Result::Ok { value } => value, Result::Err { error } => text.to_bytes() }
+f reason(data: bytes, index: i32): string = match font::parse(data, index) { Result::Ok { value } => "a font", Result::Err { error } => error.message() }
+f with(data: bytes, use_it: f(Font): boolean): boolean = match font::parse(data) { Result::Ok { value } => use_it(value), Result::Err { error } => { print(error.message()); false } }
+
+// Numbers here are multiples of 1/1000 of the size, so 1000 shows the font's own.
+f show(x: f64): string = ((x * 100.0).round() / 100.0).to_fixed(1)
+f widths(face: Font, texts: [string]) = print((for t in texts { "${t} ${show(face.width(t, 1000))}" }).join(", "))
+f outline(p: Path) = for s in p.segments {
+  print(match s {
+    Segment::Move { x, y } => "move ${show(x)} ${show(y)}",
+    Segment::Line { x, y } => "line ${show(x)} ${show(y)}",
+    Segment::Quad { cx, cy, x, y } => "quad ${show(cx)} ${show(cy)} ${show(x)} ${show(y)}",
+    Segment::Cubic { x, y } => "cubic",
+    Segment::Close => "close",
+  })
+}
+f picture(face: Font, text: string, size: f64, w: i32, h: i32) = {
+  let pixels = Surface::of(w, h).fill_path(face.path(text, size, 1, size), Color::black()).pixels()
+  for y in 0..h {
+    print((for x in 0..w {
+      let a = pixels[(y * w + x) * 4 + 3]
+      if a > 170 { "#" } else if a > 85 { "+" } else if a > 20 { "." } else { " " }
+    }).join("").trim_end())
+  }
+}
+
+with(bytes_of(tiny), f(face: Font) = {
+  print("-- heights")
+  print(show(face.ascent(1000)))
+  print(show(face.descent(1000)))
+  print(show(face.line_height(1000)))
+  print(face.line_height(16))
+  print("-- widths, with kerning")
+  widths(face, ["", " ", "A", "V", "o", "AV", "VA", "VV", "Vo", "Vó", "ΛV", "ΛΛ", "oV", "AVoV", input.text])
+  print("-- lines, control characters, and what the font doesn't have")
+  widths(face, ["A\nAV\nA", "\n", "A\tV", "Z", "ZZ", "😀", "😀°Λ"])
+  print((for c in ["A", "ó", "😀", " ", "Z", "é", "", "AV"] { "${face.has(c)}" }).join(" "))
+  print("-- outlines")
+  outline(face.path("V", 1000, 0, 0))
+  outline(face.path("o", 100, 10, 200))
+  outline(face.path("ó", 1000, 0, 0))
+  outline(face.path("° Λ", 1000, 0, 0))
+  print(face.path("😀", 1000, 0, 0).segments.length())
+  print(face.path(" \t\n", 1000, 0, 0).segments.length())
+  print("-- pictures")
+  picture(face, input.text + "ó", 16.0, 36, 18)
+  picture(face, "Z\nΛ°", 12.0, 16, 28)
+  print("-- wrapping")
+  let wrapped = f(text: string, width: f64) = print(face.wrap(text, 1000, width))
+  wrapped("AA AA AA", 2700.0)
+  wrapped("AA AA AA", 2650.0)
+  wrapped("AA AA AA", 2649.0)
+  wrapped("  A  A   A ", 1700.0)
+  wrapped("AVA AV", 1700.0)
+  wrapped("A AAAAA A", 1850.0)
+  wrapped("AAA", 100.0)
+  wrapped("A\n\nA A\n", 600.0)
+  wrapped("", 100.0)
+  wrapped("   ", 100.0)
+  true
+})
+
+print("-- the older kerning table")
+with(bytes_of(old), f(face: Font) = {
+  widths(face, ["AV", "oA", "VA", "Vo", "AVoA", "😀"])
+  print("${show(face.ascent(1000))} ${show(face.descent(1000))} ${show(face.line_height(1000))}")
+  print(face.path("AVóΛ°", 1000, 0, 0).segments.length())
+  true
+})
+
+print("-- files that aren't fonts, and damaged ones")
+let data = bytes_of(tiny)
+print(reason("".to_bytes(), 0))
+print(reason("hello, this is not a font".to_bytes(), 0))
+print(reason("OTTO".to_bytes() + data.slice(4, data.length()), 0))
+print(reason("wOF2".to_bytes() + data.slice(4, data.length()), 0))
+print(reason(data, 1))
+print(reason(data.slice(0, 600), 0))
+// A collection: its first 20 bytes, and then a font whose tables are 20 bytes further on.
+let count = data.read_u16_be(4) as i32
+let moved = for i in 0..count |data.slice(0, 12)| |all| {
+  let at = 12 + 16 * i
+  all + data.slice(at, at + 8) + ((data.read_u32_be(at + 8) + 20) as u32).to_be_bytes() + data.slice(at + 12, at + 16)
+}
+let collection = "ttcf".to_bytes() + [0, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 20, 0, 0, 0, 9].to_bytes() + [0, 0, 0, 0].to_bytes()
+let two = collection.slice(0, 20) + moved + data.slice(12 + 16 * count, data.length())
+print(reason(two, 0))
+print(reason(two, 1))
+print(reason(two, 2))
+print(reason(two, -1))
+with(two, f(face: Font) = { widths(face, ["AV"]); true })
+// One byte changed at a time, everywhere: an error or a font, and it always ends.
+let survived = for i in 0..data.length() / 7 |0| |n| {
+  let broken = data.slice(0, i * 7) + [255 as u8].to_bytes() + data.slice(i * 7 + 1, data.length())
+  match font::parse(broken) {
+    Result::Ok { value } => if value.path("AVó 😀", 10, 0, 0).segments.length() >= 0 && value.wrap("AV Vo", 10, 9).length() > 0 { n + 1 } else { n },
+    Result::Err { error } => n + 1,
+  }
+}
+print(survived == data.length() / 7)

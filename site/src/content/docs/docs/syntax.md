@@ -285,6 +285,8 @@ one above, gives nothing. Two optional parts make it a filter or a fold:
   value becomes the new `acc`. Name a second one, `|acc, i|`, for the element's index.
   Since a `|` ends the parts of a loop's head, a [bitwise or](#bitwise-operators) in
   `xs`, the `where` condition or `init` goes in brackets: `|(a | b)|`.
+  An accumulator of several parts can be taken apart there, as a `let` would:
+  `|(0, 1)| |(sum, product)|`, or `|(sum, product), i|` with the index.
   The accumulator's names shadow the element's: in `for i in 0..n |0| |acc, i|`, `i`
   is the index (here the same number as the element).
 
@@ -296,6 +298,7 @@ let total = for x in xs |0| |acc| acc + x
 let small_total = for x in xs where x < 4 |0| |acc| acc + x
 let doubled = for x in xs |[]| |acc| acc.push(x * 2)
 let weighted = for x in xs |0| |acc, i| acc + x * i
+let (evens, odds) = for x in xs |(0, 0)| |(e, o)| if x % 2 == 0 { (e + 1, o) } else { (e, o + 1) }
 
 print(squares.length())         // 5
 print(small_squares.length())   // 3
@@ -303,6 +306,7 @@ print(total)              // 15
 print(small_total)        // 6
 print(doubled.length())   // 5
 print(weighted)           // 40
+print("${evens} ${odds}")   // 2 3
 ```
 
 With `||` in place of `|init|`, the fold starts from the first element (the first
@@ -409,6 +413,9 @@ print(halved)              // 0.78125
 print(squares.length())    // 5
 print(collatz.steps)       // 111
 ```
+
+A state of several parts can be taken apart where it's named, as in a `for` loop, for the
+condition and the body: `while a < 100 |(1, 1)| |(a, b)| (b, a + b)`.
 
 `break` ends it early, as in a `for` loop: `break value` gives `value`, and a bare
 `break` the state so far.

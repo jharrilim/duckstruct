@@ -102,6 +102,13 @@ macOS only lets a process's first thread have windows, so that's the rule everyw
 on another thread is an `Err`. A `Window` can't be given to a thread, which is a compile error, as
 for a database.
 
+### 9. The clipboard is a window's, and only read when asked
+
+There's one clipboard for the whole system, but `clipboard()` and `set_clipboard(text)` are a `Window`'s methods:
+SDL has to be started for either, and a hidden window then has one of its own, so a test neither reads nor changes
+the user's. What's read comes as bytes, since another program may have put anything there, and any that aren't UTF-8
+become `�`. There's no event for it changing, as reading it unasked is what systems warn people of.
+
 ## How it works
 
 - **`window.c`:** a table of windows with generations, as `sqlite.c` has of databases. Linked,
@@ -114,7 +121,7 @@ for a database.
 ## Tests
 
 - `tests/programs/window_hidden.ds`: every event and key sent and read back, `is_down`, focus,
-  size, what's shown, frames, and closed windows. `window_image_size.ds` and `window_no_size.ds`
+  size, what's shown, the clipboard, frames, and closed windows. `window_image_size.ds` and `window_no_size.ds`
   stop the program.
 - `window_calls_sdl` (`tests/programs.rs`): a stand-in for SDL (`tests/sdl/sdl3.c`) that writes
   down what it's called with and plays events. It checks each of SDL's events, two windows, the
@@ -126,7 +133,7 @@ for a database.
 
 ## Later
 
-- The clipboard, the cursor's shape, full screen, and hiding or holding the mouse.
+- Pictures on the clipboard, the cursor's shape, full screen, and hiding or holding the mouse.
 - Sharp pictures on scaled screens: SDL's high-density windows, and a `scale()` to draw for.
   Nothing changes for a program that doesn't ask, as `show` already fits the image.
 - Drawing while a window is being resized, which on macOS holds up the loop.
