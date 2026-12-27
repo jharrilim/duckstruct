@@ -1,0 +1,5 @@
+backtrace:
+  in simd/f32x8::load
+  in dot
+  in of_both
+  in the top level

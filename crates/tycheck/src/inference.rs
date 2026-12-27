@@ -2672,7 +2672,7 @@ impl TyCheck {
     if matches!(var, "__own" | "__own_exp") {
       ret_ty = own_float(&self.ty_db.expr(&args[0]).ty());
     }
-    if let Some((of, "splat" | "load")) = crate::vectors::vector_leaf(var) {
+    if let Some((of, "splat" | "load" | "mul_add")) = crate::vectors::vector_leaf(var) {
       ret_ty = self.vector_ty(of);
     }
     // A flexible number given for a parameter of a number type is that type.

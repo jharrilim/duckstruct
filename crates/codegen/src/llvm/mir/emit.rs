@@ -105,7 +105,11 @@ pub(crate) fn build_module<'ctx>(
   }
 
   // Declare every version first, so calls can refer to ones emitted later.
-  let by_pointer = ByPointer::of(program, |k| generator.is_large(k));
+  let by_pointer = ByPointer::of(
+    program,
+    |k| generator.is_large(k),
+    |k| generator.holds_wide_vector(k),
+  );
   let mut functions: HashMap<String, FunctionValue<'ctx>> = HashMap::new();
   for f in &program.functions {
     let mut params: Vec<BasicMetadataTypeEnum> = Vec::new();
@@ -154,7 +158,10 @@ pub(crate) fn build_module<'ctx>(
       crate::llvm::ffi::widen(context, function, params, *ret);
     }
     if let Some(wide) = f.wide {
-      crate::llvm::cpu::widen(context, function, wide);
+      match f.from_narrow {
+        true => crate::llvm::cpu::widen_apart(context, function, wide),
+        false => crate::llvm::cpu::widen(context, function, wide),
+      }
     }
     // One C calls by its name: kept as the module's, for C to find.
     if program.exported.contains(&f.name) {
@@ -279,8 +286,12 @@ pub(crate) fn build_module<'ctx>(
     given: RefCell::new(HashMap::new()),
   };
   for f in &program.functions {
+    // (What the backend writes for a wider one is for the same processors.)
+    generator.written_for.set(f.wide);
     emitter.function(f, functions[&f.name], false)?;
   }
+  generator.written_for.set(None);
+  crate::llvm::cpu::widen_helpers(context, &module);
   match top {
     Some(top) => {
       emitter.function(&program.main, top, false)?;
@@ -374,6 +385,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
       let llvm_name = llvm.get_name().to_string_lossy().into_owned();
       let source = self.source_names.get(&llvm_name).map(String::as_str);
       let name = crate::llvm::debug::subprogram_name(&llvm_name, source, is_main);
+      // (A version of the top level is the top level.)
+      let name = match super::versions::is_top_level(&name) {
+        true => "main".to_string(),
+        false => name,
+      };
       let described = debug.describe(llvm, &name, at);
       Some((debug, described))
     });
@@ -439,6 +455,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
     // Block parameters become phis, filled in once every block is emitted.
     let mut phis: HashMap<Var, Vec<(Vec<u32>, PhiValue<'ctx>)>> = HashMap::new();
     let optimized = self.generator.opt_level != crate::OptLevel::None;
+    // (What a function calls last takes its place, as long as there's nothing to do after it. LLVM sees to the registers
+    // before such a call.)
+    let calls_last = || {
+      func
+        .blocks
+        .iter()
+        .any(|b| super::by_pointer::last_call(func, b).is_some())
+    };
+    let ends_wide = func.from_narrow && !calls_last();
     if is_main {
       builder.position_at_end(blocks[&BlockId(0)]);
       self.keep_arguments(llvm)?;
@@ -565,7 +590,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           if is_main {
             self.finish_main()?;
           } else {
-            if func.wide.is_some() {
+            if ends_wide {
               crate::llvm::cpu::end_wide(context, self.module, builder)?;
             }
             e(builder.build_return(Some(&values[v])))?;
@@ -2666,10 +2691,12 @@ impl<'ctx> Emitter<'_, 'ctx> {
       Op::Vector(op, args) => {
         let args: Vec<BasicValueEnum> = args.iter().map(value).collect();
         Some(crate::llvm::vectors::emit(
+          module,
           builder,
           *op,
           &args,
           dest_type()?,
+          func.wide.is_some(),
         )?)
       }
       // A function value is the struct of what it captured.

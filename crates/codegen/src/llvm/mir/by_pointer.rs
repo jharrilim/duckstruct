@@ -36,8 +36,13 @@ pub(crate) struct ByPointer {
 }
 
 impl ByPointer {
-  /// `is_large` says which kinds of value are passed by pointer.
-  pub(crate) fn of(program: &Program, is_large: impl Fn(Kind) -> bool) -> ByPointer {
+  /// `is_large` says which kinds of value are passed by pointer, and `is_wide` which hold a vector that functions for
+  /// wider processors have in other registers.
+  pub(crate) fn of(
+    program: &Program,
+    is_large: impl Fn(Kind) -> bool,
+    is_wide: impl Fn(Kind) -> bool,
+  ) -> ByPointer {
     let every = || program.functions.iter().chain([&program.main]);
     // Those C calls, or that go by their address, are called as what they're declared to be.
     let mut fixed: HashSet<&str> = HashSet::new();
@@ -63,6 +68,12 @@ impl ByPointer {
       params,
       in_place: HashMap::new(),
     };
+    // Where a function has versions for those, each would look for such a vector where its own kind does, and only in
+    // memory is it in one place for all. So it's always that, though a function in the way of a last call then is one.
+    let has_versions = program.functions.iter().any(|f| f.wide.is_some());
+    let kept = program.functions.iter().filter(|_| has_versions);
+    let kept = kept.filter(|f| f.params.iter().any(|p| is_wide(f.kind(*p))));
+    let kept: HashSet<&str> = kept.map(|f| f.name.as_str()).collect();
     let none = HashSet::new();
     // (What a function is given as its fields isn't somewhere that it can point to in turn.)
     while !found.params.is_empty() {
@@ -72,7 +83,8 @@ impl ByPointer {
           (f.name.clone(), found.in_place_in(f, lent))
         })
         .collect();
-      let in_the_way = found.in_the_way(&program.functions);
+      let mut in_the_way = found.in_the_way(&program.functions);
+      in_the_way.retain(|name| !kept.contains(name.as_str()));
       if in_the_way.is_empty() {
         break;
       }
@@ -167,7 +179,7 @@ impl ByPointer {
 
 /// The call that `block` ends with, if what it gives is what `func` does, with nothing in between: that, what's
 /// called, and how many arguments it has.
-fn last_call<'a>(func: &'a Function, block: &'a Block) -> Option<(Var, &'a str, usize)> {
+pub(super) fn last_call<'a>(func: &'a Function, block: &'a Block) -> Option<(Var, &'a str, usize)> {
   let last = block.insts.last()?;
   let (Op::Call { func: callee, args }, Some(dest)) = (&last.op, last.dest) else {
     return None;

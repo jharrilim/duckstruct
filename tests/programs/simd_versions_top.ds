@@ -1,0 +1,24 @@
+// skip-js: `simd` needs a native build
+// A loop with vectors at the top level, all of which is then made for each kind of processor. The names that it gives
+// are there for the functions, and what it holds is let go of once.
+use simd::{ f32x8, f64x8 }
+struct Input { xs: [f32], n: i32 }
+let input = Input::decode("{\"xs\": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], \"n\": 2}")?
+let xs = input.xs
+let names = for i in 0..input.n { "name " + i }
+f named(i: i32) = names[i] + "!"
+f part(i: i32) = f32x8::load(xs, i * 8)
+let sum = for i in 0..xs.length() / 8 |f32x8::splat(0)| |s| s + part(i) * f32x8::load(xs, i)
+print(sum)
+f after() = sum.sum()
+print((after(), named(1)))
+let doubled = for i in 0..input.n |xs| |out| {
+  let v = f32x8::load(out, i * 8)
+  (v + v).store(out, i * 8)
+}
+print(doubled)
+print(xs)
+for i in 0..input.n {
+  let v = f64x8::splat(i as f64)
+  print((names[i], v.mul_add(v, v)))
+}

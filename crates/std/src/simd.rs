@@ -29,6 +29,8 @@ macro_rules! vectors {
       "  f load(xs: [", $num, "], at: i32): ", $name, " = __", $name, "_load(xs, at)\n\n",
       "  // `xs` with these in place of its ", $count, " numbers from index `at`. Stops the program if it doesn't have them all.\n",
       "  f store(self, xs: [", $num, "], at: i32): [", $num, "] = __", $name, "_store(self, xs, at)\n\n",
+      "  // Each times the one in its place in `by`, plus the one in `plus`: rounded once by a processor that can.\n",
+      "  f mul_add(self, by: ", $name, ", plus: ", $name, "): ", $name, " = __", $name, "_mul_add(self, by, plus)\n\n",
       "  // The number at index `i`, from 0. Stops the program if there's none.\n",
       "  f at(self, i: i32): ", $num, " = __", $name, "_at(self, i)\n\n",
       "  // All of them added up: each of the first half and the one as far into the second, and so on with those sums.\n",
@@ -41,6 +43,9 @@ macro_rules! vectors {
       leaf(concat!("__", $name, "_load"), || function([array(NumTy::$ty), Ty::i32()], Ty::Generic)),
       leaf(concat!("__", $name, "_store"), || {
         function([Ty::Generic, array(NumTy::$ty), Ty::i32()], array(NumTy::$ty))
+      }),
+      leaf(concat!("__", $name, "_mul_add"), || {
+        function([Ty::Generic, Ty::Generic, Ty::Generic], Ty::Generic)
       }),
       leaf(concat!("__", $name, "_at"), || function([Ty::Generic, Ty::i32()], Ty::num(NumTy::$ty))),
       leaf(concat!("__", $name, "_sum"), || function([Ty::Generic], Ty::num(NumTy::$ty))),
@@ -106,9 +111,9 @@ mod tests {
       assert!(SOURCE.contains(&format!("// {count} `{}`s that are", num.name())));
       let leaves = EXTERNALS.iter().filter_map(|e| vector_leaf(e.name));
       let ops: Vec<&str> = leaves.filter(|(of, _)| *of == (num, count)).map(|(_, op)| op).collect();
-      assert_eq!(ops, ["splat", "load", "store", "at", "sum"], "{name}");
+      assert_eq!(ops, ["splat", "load", "store", "mul_add", "at", "sum"], "{name}");
     }
-    assert_eq!(EXTERNALS.len(), 30);
+    assert_eq!(EXTERNALS.len(), 36);
     // Those that the checker takes to be a vector's methods are.
     for line in SOURCE.lines().filter_map(|l| l.strip_prefix("  f ")) {
       let (name, params) = line.split_once('(').expect("a function");
