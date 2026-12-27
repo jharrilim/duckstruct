@@ -1236,6 +1236,44 @@ fn an_index_worked_out_from_the_loops_is_asked_about_ahead_of_it() {
   }
 }
 
+/// What's asked about ahead fits, so in the loop without checks an index is worked out in 64 bits: how many steps of
+/// each are. (None of these has an `i64` otherwise.)
+#[test]
+fn an_index_that_fits_is_worked_out_in_64_bits() {
+  for (steps, body) in [
+    (1, "for i in 0..n |0.0| |c| c + xs[i * 4]"),
+    // `m * n` is the same in every round.
+    (1, "for i in 0..n |0.0| |c| c + xs[m * n + i]"),
+    (3, "for i in 0..n |0.0| |c| c + xs[(i + m) * 3 / 2]"),
+    (1, "for i in 0..n |0.0| |c| c + xs[(i as u8 * 4) as i32]"),
+    (2, "for i in 0..n |0.0| |c| c + xs[i * 4] * xs[i * 5]"),
+    // As it is, one that isn't only up or down, one that's checked in some rounds, and one that isn't an index.
+    (0, "for i in 0..n |0.0| |c| c + xs[i]"),
+    (0, "for i in 0..n |0.0| |c| c + xs[i * i % 7]"),
+    (
+      0,
+      "for i in 0..n |0.0| |c| if c > 9.0 { c + xs[n % 7] } else { c }",
+    ),
+    (0, "for i in 0..n |0| |c| c ^ (i * 4)"),
+  ] {
+    let source = format!(
+      "f go(xs: [f64], n: i32, m: i32) = {body}\nf g(xs: [f64], n: i32, m: i32) {{ go(xs, n, m) }}"
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    let is_step = |l: &&str| {
+      let made = l.split(": i64 = ").nth(1);
+      made.is_some_and(|op| {
+        ["add ", "sub ", "mul ", "div "]
+          .iter()
+          .any(|o| op.starts_with(o))
+      })
+    };
+    assert_eq!(go.lines().filter(is_step).count(), steps, "{body}\n{go}");
+  }
+}
+
 /// `if`s on whether a number is odd or even: how many values are chosen with no branch, and
 /// whether a division is made a shift.
 #[test]

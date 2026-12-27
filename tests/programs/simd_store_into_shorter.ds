@@ -1,0 +1,16 @@
+// skip-js: `simd` needs a native build
+// The array a loop changes is another, and a shorter one, from some round on: how long the first was says nothing of it.
+use simd::{ i32x8 }
+
+struct Input { n: i32 }
+let n = Input::decode("{\"n\": 5}")?.n
+
+f swapped(xs: [i32], short: [i32], at: i32, rounds: i32): [i32] = for i in 0..rounds |xs| |out| {
+  let now = i32x8::splat(i).store(out, i * 8)
+  if i == at { short } else { now }
+}
+let xs = for i in 0..80 { i }
+let short = for i in 0..n * 8 { -i }
+print(swapped(xs, short, 40, 10))
+print(swapped(xs, short, 2, 5))
+print(swapped(xs, short, 2, 10))

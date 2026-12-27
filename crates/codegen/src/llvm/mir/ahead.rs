@@ -39,7 +39,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use tycheck::typed_hir::Num;
+use tycheck::typed_hir::{Num, NumTy};
 
 use super::effects::Loops;
 use super::merge::{rename, var};
@@ -56,11 +56,16 @@ const MORE_FOR_EACH: usize = 10;
 const MOST_WITHIN: usize = 240;
 /// The most instructions of a function that's put in place of a call.
 const MOST_CALLED: usize = 30;
+/// The same of one with `simd`'s vectors, where an instruction does the work of several. (A loop with them may have
+/// [`MOST_WITHIN`], as that's made twice so that it can be written with a few running sums.)
+const MOST_CALLED_WITH_VECTORS: usize = 80;
 /// How many calls within calls are looked into.
 const DEEPEST: usize = 4;
 /// The fewest rounds that sums of the index are worked out ahead for, which takes about as long as
 /// a few rounds.
 const FEWEST: i64 = 8;
+/// The same of a loop with vectors, each round of which has more to check, and there are fewer of.
+const FEWEST_WITH_VECTORS: i64 = 4;
 /// The most rounds a loop is made for that doesn't say how many are too many.
 const MOST_ROUNDS: i64 = 1 << 62;
 
@@ -82,7 +87,7 @@ fn small_functions(program: &Program) -> HashMap<String, Function> {
     let mut found = Vec::new();
     others.retain(|f| {
       let size: usize = f.blocks.iter().map(|b| b.insts.len()).sum();
-      if f.coroutine || size > MOST_CALLED {
+      if f.coroutine || size > most_called(f) {
         return true;
       }
       let whole = with_calls(f, &(0..f.blocks.len()).collect(), &small);
@@ -97,6 +102,19 @@ fn small_functions(program: &Program) -> HashMap<String, Function> {
     small.extend(found);
   }
   small
+}
+
+fn has_vectors(func: &Function) -> bool {
+  let is_vector = |k: Kind| matches!(k, Kind::Vector(..));
+  func.vars.iter().any(|v| is_vector(v.kind))
+}
+
+/// The most instructions of `func` for it to be put in place of a call.
+fn most_called(func: &Function) -> usize {
+  match has_vectors(func) {
+    true => MOST_CALLED_WITH_VECTORS,
+    false => MOST_CALLED,
+  }
 }
 
 fn check_loops(func: &mut Function, small: &HashMap<String, Function>) {
@@ -173,14 +191,15 @@ fn called<'f>(op: &Op, small: &'f HashMap<String, Function>) -> Option<&'f Funct
 /// sees to it that it's asked ahead.
 fn is_small(func: &Function) -> bool {
   let order = func.reverse_postorder();
-  if func.coroutine || order.len() > MOST_CALLED {
+  let most = most_called(func);
+  if func.coroutine || order.len() > most {
     return false;
   }
   let mut place = vec![0; func.blocks.len()];
   for (i, b) in order.iter().enumerate() {
     place[b.0 as usize] = i;
   }
-  let has_vectors = func.vars.iter().any(|v| matches!(v.kind, Kind::Vector(..)));
+  let has_vectors = has_vectors(func);
   let mut stops: HashSet<usize> = HashSet::new();
   let mut size = 0;
   for (i, b) in order.iter().enumerate() {
@@ -189,8 +208,8 @@ fn is_small(func: &Function) -> bool {
       continue;
     }
     size += block.insts.len();
-    let light = |i: &Inst| is_light(func, &i.op);
-    if size > MOST_CALLED || !block.insts.iter().all(light) {
+    let light = |i: &Inst| is_light(func, &i.op) || is_store(func, &i.op);
+    if size > most || !block.insts.iter().all(light) {
       return false;
     }
     if block
@@ -241,7 +260,7 @@ fn with_calls(
   for inst in insts {
     match called(&inst.op, small) {
       Some(_) => calls += 1,
-      None if is_light(func, &inst.op) => {}
+      None if is_light(func, &inst.op) || is_store(func, &inst.op) => {}
       None => return None,
     }
   }
@@ -319,6 +338,8 @@ struct Found {
   /// What its index starts at, and what it stays below.
   start: Var,
   limit: Var,
+  /// The fewest rounds it's worth asking for.
+  fewest: i64,
   /// The most rounds that nothing overflows in, if each of `lows` is as low as it says.
   rounds: i64,
   lows: Vec<Low>,
@@ -387,6 +408,10 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
     blocks.extend(more);
   }
   let copied = inside.iter().flat_map(|b| &func.blocks[*b].insts);
+  let (mut most, fewest) = match copied.clone().any(|i| matches!(i.op, Op::Vector(..))) {
+    true => (MOST_WITHIN, FEWEST_WITH_VECTORS),
+    false => (MOST_COPIED, FEWEST),
+  };
   let size = copied.filter(|i| !matches!(i.op, Op::ArithOk(..))).count();
   if size > MOST_WITHIN {
     return None;
@@ -419,7 +444,7 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
   }
 
   let insts = || inside.iter().flat_map(|b| &func.blocks[*b].insts);
-  if !insts().all(|i| is_light(func, &i.op)) {
+  if !insts().all(|i| is_light(func, &i.op) || is_store(func, &i.op)) {
     return None;
   }
   let oks: Vec<(Var, ArithOp, Var, Var)> = insts()
@@ -501,8 +526,7 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
     .filter(|b| inside.contains(b))
     .collect();
   // Gives whether the loop is short enough to be made twice.
-  let ask_within = |trends: &mut Trends, checks: &mut HashSet<Var>| {
-    let mut most = MOST_COPIED;
+  let mut ask_within = |trends: &mut Trends, checks: &mut HashSet<Var>| {
     for (b, cond, i, length) in &within {
       let every = ends_of.iter().all(|end| loops.dominates(*b, *end));
       if !every || checks.contains(cond) || i == count && is_limit(length) {
@@ -545,7 +569,7 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
       continue;
     };
     let is_low = |s: &Start| matches!(s, Start::Known(n) if *n <= all.hi / 2);
-    if branched(ok) && growth.starts.iter().all(is_low) && all.hi / 2 / most >= FEWEST.into() {
+    if branched(ok) && growth.starts.iter().all(is_low) && all.hi / 2 / most >= fewest.into() {
       sums.push((ok, all.hi, most));
     }
   }
@@ -589,6 +613,7 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
       checks,
       start: entry.args[at],
       limit: *limit,
+      fewest,
       rounds: MOST_ROUNDS,
       lows: Vec::new(),
       ends: trends.ends,
@@ -614,7 +639,7 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
   // Each may use half of what its kind holds in the loop, and start as high as the other half.
   let rounds = counters.iter().map(|(all, most, _)| all / 2 / most);
   let rounds = rounds.min().unwrap_or(i128::MAX).min(MOST_ROUNDS.into());
-  if rounds == 0 || (rounds < FEWEST.into() && !trends.ends.asks.is_empty()) {
+  if rounds == 0 || (rounds < fewest.into() && !trends.ends.asks.is_empty()) {
     return None;
   }
   let fields = field_kinds(func);
@@ -645,9 +670,9 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
 
   let mut checks = oks.iter().map(|ok| ok.0).collect::<HashSet<Var>>();
   checks.extend(sums.iter().map(|sum| sum.0));
-  let is_short = match rounds >= FEWEST.into() {
+  let is_short = match rounds >= fewest.into() {
     true => ask_within(&mut trends, &mut checks),
-    false => size <= MOST_COPIED,
+    false => size <= most,
   };
   if !is_short {
     return None;
@@ -661,6 +686,7 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
     checks,
     start: entry.args[at],
     limit: *limit,
+    fewest,
     rounds: rounds as i64,
     lows,
     ends: trends.ends,
@@ -747,6 +773,12 @@ pub(super) fn is_light(func: &Function, op: &Op) -> bool {
   }
 }
 
+/// Whether it's `store` of a vector, which changes the array it's given: that's the loop's alone from the first round
+/// on, unless something else holds it, and then the first makes a copy.
+fn is_store(func: &Function, op: &Op) -> bool {
+  matches!(op, Op::ArraySet(_, _, v) if matches!(func.kind(*v), Kind::Vector(..)))
+}
+
 /// What a running value starts from.
 enum Start {
   Known(i128),
@@ -797,18 +829,29 @@ impl Growth<'_> {
     to.map(|t| t.args[i]).collect()
   }
 
-  fn starts_from(&mut self, v: Var, path: Vec<usize>) {
+  fn starts_from(&mut self, mut v: Var, mut path: Vec<usize>) {
+    // (Of an object made before the loop, that field is what it was made with.)
+    while let (Some(i), Some(Op::MakeObject { fields, .. })) = (path.first(), self.op_of(v)) {
+      let Some(field) = fields.get(*i) else { break };
+      v = *field;
+      path.remove(0);
+    }
     self.starts.push(match self.constant(v) {
       Some(n) if path.is_empty() => Start::Known(n),
       _ => Start::Leaf((v, path)),
     });
   }
 
+  /// What gives `v`, in the loop or before it.
+  fn op_of(&self, v: Var) -> Option<&Op> {
+    let mut insts = self.func.blocks.iter().flat_map(|b| &b.insts);
+    insts.find(|i| i.dest == Some(v)).map(|i| &i.op)
+  }
+
   /// What `v` is in every round, if that's known. For a vector it's how far each of its numbers is from 0, as a sum of
   /// those can go past either end.
   fn constant(&self, v: Var) -> Option<i128> {
-    let mut insts = self.func.blocks.iter().flat_map(|b| &b.insts);
-    match insts.find(|i| i.dest == Some(v)).map(|i| &i.op) {
+    match self.op_of(v) {
       Some(Op::NumConst(Num::Int(n))) => Some(*n),
       Some(Op::Vector(VectorOp::Splat, x)) => self.constant(x[0]).map(i128::abs),
       _ => None,
@@ -1099,6 +1142,7 @@ impl Trends<'_> {
       Op::Number(_) | Op::NumConst(_) | Op::Int(_) => Some(Trend::Same),
       // (A loop that's light sets none.)
       Op::LoadGlobal(_) if Range::of_kind(self.func.kind(v)).is_some() => Some(Trend::Same),
+      Op::ArrayLen(of) | Op::BytesLen(of) if self.as_long_as(*of).is_some() => Some(Trend::Same),
       Op::Field(of, _) | Op::ArrayLen(of) | Op::BytesLen(of) | Op::IntToNumber(of) => {
         self.same(*of)
       }
@@ -1140,6 +1184,59 @@ impl Trends<'_> {
       }
       _ => None,
     }
+  }
+
+  /// The array from before the loop that `v` is as long as: `v`, or one the loop is given and then only sets elements
+  /// of. That's a name for it as far as its length goes, and nothing else is worked out from an array that changes.
+  fn as_long_as(&mut self, v: Var) -> Option<Var> {
+    let mut set = v;
+    while let Some(before) = self.set_from(set) {
+      set = before;
+    }
+    let (block, i) = match self.params.get(&set) {
+      Some((block, i)) if *block == self.head => (*block, *i),
+      _ => return None,
+    };
+    let mut first = None;
+    for from in &self.into[&block] {
+      for t in self.func.blocks[*from].term.targets() {
+        if t.block.0 as usize != block {
+          continue;
+        }
+        let mut given = t.args[i];
+        if !self.inside.contains(from) {
+          first = Some(given);
+          continue;
+        }
+        while let Some(before) = self.set_from(given) {
+          given = before;
+        }
+        if given != set {
+          return None;
+        }
+      }
+    }
+    let first = first?;
+    self.ends.names.insert(v, first);
+    Some(first)
+  }
+
+  /// The array that `v` is with an element set, or that it's another name for.
+  fn set_from(&self, v: Var) -> Option<Var> {
+    if let Some((_, op)) = self.made.get(&v) {
+      return match op {
+        Op::ArraySet(xs, ..) => Some(*xs),
+        _ => None,
+      };
+    }
+    let (block, i) = self.params.get(&v).filter(|(b, _)| *b != self.head)?;
+    let from = self.into[block].iter();
+    let targets = from.flat_map(|b| self.func.blocks[*b].term.targets());
+    let mut given = targets
+      .filter(|t| t.block.0 as usize == *block)
+      .map(|t| t.args[*i]);
+    let one = given.next()?;
+    given.all(|v| v == one).then_some(one)
   }
 
   fn same(&mut self, v: Var) -> Option<Trend> {
@@ -1269,9 +1366,9 @@ fn rewrite(func: &mut Function, found: Found) {
   let mut most = found.rounds + 1;
   if !found.ends.asks.is_empty() {
     // Or from the fewest it's worth it for, so that there's a first and a last.
-    let fewest = add(func, &mut insts, Kind::Int, Op::Int(FEWEST));
+    let fewest = add(func, &mut insts, Kind::Int, Op::Int(found.fewest));
     rounds = add(func, &mut insts, Kind::Int, Op::IntSub(rounds, fewest));
-    most -= FEWEST;
+    most -= found.fewest;
   }
   let most = add(func, &mut insts, Kind::Int, Op::Int(most));
   let few = Op::IntWithin(rounds, most);
@@ -1385,6 +1482,60 @@ pub(super) fn add(func: &mut Function, insts: &mut Vec<Inst>, kind: Kind, op: Op
   });
   dest
 }
+/// Works out the places that the loop with no checks reads and writes in 64 bits all along.
+///
+/// `i * 32 + from` in 32 bits, made a place in an array, is one LLVM works out from the start in each round: it can't
+/// say that it goes up by 32, as it doesn't know that it fits. All that's worked out from the index does here, or the
+/// loop wouldn't have been come to, and so it's the same in 64.
+struct Wider<'f> {
+  /// What's worked out from the index and changes with it. All of it was asked about.
+  steps: HashMap<Var, &'f Op>,
+  names: &'f HashMap<Var, Var>,
+}
+
+impl Wider<'_> {
+  fn widen(&self, func: &mut Function, insts: &mut Vec<Inst>) {
+    let mut now = Vec::new();
+    for mut inst in std::mem::take(insts) {
+      let is_place = inst.dest.is_some_and(|d| func.kind(d) == Kind::Int);
+      if let (true, Op::Convert(v)) = (is_place, &mut inst.op) {
+        let narrow = matches!(func.kind(*v), Kind::Num(t) if t.is_int() && t.bits() < 64);
+        if narrow && self.steps.contains_key(&self.named(*v)) {
+          *v = self.of(func, &mut now, *v);
+        }
+      }
+      now.push(inst);
+    }
+    *insts = now;
+  }
+
+  fn named(&self, mut v: Var) -> Var {
+    while let Some(of) = self.names.get(&v) {
+      v = *of;
+    }
+    v
+  }
+
+  /// `v` as an `i64`.
+  fn of(&self, func: &mut Function, insts: &mut Vec<Inst>, v: Var) -> Var {
+    let v = self.named(v);
+    let wide = Kind::Num(NumTy::I64);
+    // (A `u64` can be more than an `i64` holds, on the way to a place that isn't.)
+    let steps = self.steps.get(&v);
+    let op = match steps.filter(|_| func.kind(v) != Kind::Num(NumTy::U64)) {
+      Some(Op::Convert(from)) if func.kind(*from).is_integer() || func.kind(*from) == Kind::Int => {
+        return self.of(func, insts, *from);
+      }
+      Some(Op::Arith(op, a, b)) => {
+        let (a, b) = (self.of(func, insts, *a), self.of(func, insts, *b));
+        Op::Arith(*op, a, b)
+      }
+      _ if func.kind(v) == wide => return v,
+      _ => Op::Convert(v),
+    };
+    add(func, insts, wide, op)
+  }
+}
 
 /// The loop again, going on from each check as if it held. Gives where it starts.
 fn copy_unchecked(func: &mut Function, found: &Found) -> BlockId {
@@ -1392,6 +1543,11 @@ fn copy_unchecked(func: &mut Function, found: &Found) -> BlockId {
   let places = found.blocks.iter().enumerate();
   let place: HashMap<usize, u32> = places.map(|(i, b)| (*b, (first + i) as u32)).collect();
   let mut new: HashMap<Var, Var> = HashMap::new();
+  let steps = found.ends.steps.iter().filter(|(_, _, same)| !same);
+  let wider = Wider {
+    steps: steps.map(|(v, op, _)| (*v, op)).collect(),
+    names: &found.ends.names,
+  };
   for b in &found.blocks {
     let mut block = func.blocks[*b].clone();
     if let Terminator::Branch { cond, then, .. } = &block.term {
@@ -1408,6 +1564,7 @@ fn copy_unchecked(func: &mut Function, found: &Found) -> BlockId {
       new.insert(*v, now);
       *v = now;
     }
+    wider.widen(func, &mut block.insts);
     for d in block.insts.iter_mut().filter_map(|i| i.dest.as_mut()) {
       let now = var(func, func.kind(*d));
       new.insert(*d, now);

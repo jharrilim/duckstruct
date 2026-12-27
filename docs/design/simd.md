@@ -1,6 +1,6 @@
 # Vectors of numbers (SIMD)
 
-Status: steps 1 to [4](#step-4-as-built) are built. The first measurements here are of prototypes in C and LLVM IR, but where they say Duckstruct.
+Status: steps 1 to [5](#step-5-as-built) are built. The first measurements here are of prototypes in C and LLVM IR, but where they say Duckstruct.
 Asked for in [issue 59](https://github.com/jharrilim/duckstruct/issues/59). [What was to be decided](#decided) is at the end.
 
 A vector here is a few numbers that a processor works with at once: 16 `f32`s, or 64 `u8`s. LLVM makes most simple loops do that by themselves.
@@ -136,9 +136,9 @@ Each is a pull request, and measured before the next.
    - [As built](#step-3-as-built).
 4. **Built. `dot4`, `dot2`, `lookup`, `interleave`, `swizzle`,** with VNNI. *Done when* the first table's loop is under 250 ns here, and a new benchmark, the 4-bit weights above, is within 10% of Rust with intrinsics and
    `is_x86_feature_detected!`.
-   - [As built](#step-4-as-built), neither is quite so: the loop takes 274 ns, and the benchmark 1.5 times as long as Rust.
-5. **Checks ahead of the loop:** `store`'s. (`load`'s are, since step 2, and the overflow of a running sum of `dot4`s, since step 4.) And what [step 4](#step-4-as-built) found is left: saying that an index worked out in the loop without checks
-   can't overflow, and several running sums in place of one.
+   - [As built](#step-4-as-built), neither was quite so: the loop took 274 ns, and the benchmark 1.5 times as long as Rust. [Step 5](#step-5-as-built) got the first to 184, and the second to 1.3.
+5. **Built. Checks ahead of the loop:** `store`'s. (`load`'s are, since step 2, and the overflow of a running sum of `dot4`s, since step 4.) And what [step 4](#step-4-as-built) found was left: indexes in the loop without checks, and several running sums.
+   - [As built](#step-5-as-built).
 6. **ARM's `dotprod`, and VNNI without AVX-512** (Intel's laptops since 2021), each a further copy of only the functions with `dot4`. The second is 380 to 150 ns.
 7. **`matmul` in Duckstruct,** to see whether it can do without `tensor.c`. If it's 5% slower, `tensor.c` stays, and this says why.
 
@@ -286,6 +286,45 @@ The second would gain plain loops too, and changes programs without vectors, so 
 
 **Tests.** `simd_products` does each operation against the same one number at a time, at both ends of each type, and four programs stop where a sum or a place is too much. Each safeguard was taken out to see one fail. Besides, 400 random programs gave what
 a model of them in Python said, on three kinds of processor.
+
+## Step 5, as built
+
+**`store`.** Whether there's room is asked once, for the first place and the last, as for `load`. A loop goes on with the array that `store` gives, so each round's is another as far as the compiler can see. It's as long as the first, if all that's
+done to it on every way round is setting elements, and that's what is asked about. In ns, for 4,096 numbers, before and after:
+
+| | Before | After |
+|---|--:|--:|
+| `xs * by + out`, `f32x16` | 459 | 216 |
+| `out * by`, `f32x8` | 666 | 223 |
+| `out ^ 1`, `u8x32` | 173 | 58 |
+
+**Indexes.** In the loop without checks, a place in an array is worked out in 64 bits. All its steps were asked about, so they fit, and it's the same number. LLVM then sees that it goes up by as much each round. Telling it instead that `i * 32`
+doesn't overflow changed nothing: it doesn't make use of that where the index has been made an `i32`. It goes for loops without vectors too: see [cheaper-checks.md](cheaper-checks.md#places-in-64-bits). The dot product of 16,384 `u8`s and `i8`s went from
+237 ns to 184.
+
+**`interleave` of bits of one vector,** as with `x & 15` and `x >> 4`, makes that one's numbers twice as large and shifts them. What step 4 used, `vpermt2b`, is three steps for Intel's processors. This was the most of what the benchmark had left: Rust's
+own version takes 169 ms with it, and 141 without.
+
+**Several running sums aren't made of one.** Rust's version of the benchmark is up to 10% quicker for its four, but Duckstruct's isn't, written so by hand: 173 ms, and 166 with one. A program can have them, as it must for floats, whose sums can't be put in
+another order. Such a loop had all its checks left. So now, for loops with vectors:
+
+- They may have 240 instructions, and what they call 80, where other loops may have 60 and 30.
+- They're asked about from 4 rounds on, not 8.
+- A sum's first value may be in a struct that's made before the loop.
+- A shift by a number that's written out isn't checked.
+
+**Against Rust,** in ms, on a shared machine that moves by 10% or more:
+
+| | Step 4 | Step 5 | Rust |
+|---|--:|--:|--:|
+| `weights` | 195 | 168 | 127 |
+
+That's 1.3 times as long. About 3 ns around each row of 16 rounds is most of what's left: the questions, and `sum()`, which looks at whether its result fits. The loop itself takes as long as the same one written in Rust.
+
+**What it changes for programs without vectors.** 26 of the 500 without have other code, for the indexes, and of the benchmarks `layers` and `tally`, which take the same time.
+
+**Tests.** `simd_store_loops` holds each kind of loop against the same one number at a time, and `index_kinds` does for indexes of each type of integer. Three programs stop as they did. Each safeguard was taken out to see one fail. Besides, 3,160 random
+loops, one in eight of which stops, do the same as those made by step 4's compiler, down to the backtrace. Half were also run on two emulated processors.
 
 ## Tests
 
