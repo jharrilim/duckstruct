@@ -36,7 +36,8 @@ print(png.length())   // 256283
 
 ![A white card with rounded corners, a blue half circle cut off by its bottom edge, a green wave across it, and an orange star turned a little, partly over the wave](/duckstruct/gfx/card.png)
 
-In a native program, write the PNG with [`file::write_bytes`](../file/). In a page,
+In a native program, write the PNG with [`file::write_bytes`](../file/), or show it in a
+[window](../window/). In a page,
 [`pixels()`](#surfacepixels) are what a canvas's `ImageData` holds.
 
 ## Index
@@ -530,4 +531,5 @@ with more lines for a curve that bends more sharply or is drawn bigger.
 
 - [`file`](../file/): `write_bytes`, to save a PNG.
 - [`plot`](../plot/): charts as SVG.
+- [`window`](../window/): showing what's drawn in a window on the screen.
 - [`math`](../math/): `pi`, for `Transform::rotate`.

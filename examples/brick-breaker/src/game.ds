@@ -1,0 +1,265 @@
+// The rules: what's where, and how it moves. Nothing here knows of a window, so the tests can
+// play it without one.
+
+use math::{ Math, pi }
+use levels::{ Brick, Paint, bricks, level_count, BRICK_WIDTH, BRICK_HEIGHT }
+
+// The field, which the picture is as large as. The ball stays below `TOP`, where the score is.
+pub let WIDTH = 320.0
+pub let HEIGHT = 240.0
+pub let TOP = 16.0
+
+pub let RADIUS = 3.0
+
+// The paddle: how far down its top is, and its size.
+pub let PADDLE_Y = 222.0
+pub let PADDLE_WIDTH = 44.0
+pub let PADDLE_HEIGHT = 5.0
+
+// Speeds, in pixels a second. The ball gets faster each time the paddle hits it.
+let PADDLE_SPEED = 260.0
+let SLOWEST = 130.0
+let FASTEST = 240.0
+
+// How long a step is, in seconds. The ball moves less than its radius in one, so it can't pass
+// through anything.
+pub let STEP = 1.0 / 240.0
+
+// Where the ball's middle is, and how far it moves in a second.
+pub struct Ball { x: f64, y: f64, dx: f64, dy: f64 }
+
+pub enum Phase { Serving, Playing, Won, Lost }
+
+// `paddle` is where its middle is.
+pub struct Game {
+  phase: Phase,
+  level: i32,
+  bricks: [Brick],
+  ball: Ball,
+  paddle: f64,
+  score: i32,
+  lives: i32,
+}
+
+pub f new_game(): Game = Game {
+  phase: Phase::Serving,
+  level: 0,
+  bricks: bricks(0),
+  ball: on_paddle(WIDTH / 2.0),
+  paddle: WIDTH / 2.0,
+  score: 0,
+  lives: 3,
+}
+
+f on_paddle(paddle: f64): Ball = Ball { x: paddle, y: PADDLE_Y - RADIUS, dx: 0.0, dy: 0.0 }
+
+// The ball let go of; or once a game is over, a new one.
+pub f launched(game: Game): Game = match game.phase {
+  Phase::Serving => Game {
+    ...game,
+    phase: Phase::Playing,
+    ball: Ball { ...game.ball, dx: SLOWEST * 0.5, dy: -SLOWEST * 0.866 },
+  },
+  Phase::Playing => game,
+  _ => new_game(),
+}
+
+// The paddle with its middle at `x`, or as near as it can be.
+pub f moved_to(game: Game, x: f64): Game {
+  let paddle = x.max(PADDLE_WIDTH / 2.0).min(WIDTH - PADDLE_WIDTH / 2.0)
+  match game.phase {
+    Phase::Serving => Game { ...game, paddle, ball: on_paddle(paddle) },
+    Phase::Playing => Game { ...game, paddle },
+    _ => game,
+  }
+}
+
+// `game` a step later, with the paddle moving left for a `push` of -1, or right for 1.
+pub f step(game: Game, push: f64): Game {
+  let game = moved_to(game, game.paddle + push * PADDLE_SPEED * STEP)
+  if game.phase != Phase::Playing {
+    game
+  } else {
+    let { x, y, dx, dy } = game.ball
+    let ball =
+      off_paddle(off_walls(Ball { x: x + dx * STEP, y: y + dy * STEP, dx, dy }), game.paddle)
+    let game = off_bricks(Game { ...game, ball })
+    if game.bricks.length() == 0 { cleared(game) }
+    else if game.ball.y > HEIGHT + RADIUS { missed(game) }
+    else { game }
+  }
+}
+
+f off_walls(ball: Ball): Ball {
+  let dx =
+    if ball.x < RADIUS { ball.dx.abs() }
+    else if ball.x > WIDTH - RADIUS { -ball.dx.abs() }
+    else { ball.dx }
+  let dy = if ball.y < TOP + RADIUS { ball.dy.abs() } else { ball.dy }
+  Ball { ...ball, dx, dy }
+}
+
+// The ball goes straight up from the paddle's middle, and further to the side the nearer it is
+// to an end.
+f off_paddle(ball: Ball, paddle: f64): Ball {
+  let across = (ball.x - paddle) / (PADDLE_WIDTH / 2.0 + RADIUS)
+  let down = ball.y + RADIUS - PADDLE_Y
+  if ball.dy < 0.0 || across.abs() > 1.0 || down < 0.0 || down > PADDLE_HEIGHT {
+    ball
+  } else {
+    let speed = ((ball.dx * ball.dx + ball.dy * ball.dy).sqrt() * 1.03).min(FASTEST)
+    let angle = across * pi / 3.0
+    Ball { ...ball, dx: speed * angle.sin(), dy: -speed * angle.cos() }
+  }
+}
+
+// How far the ball's middle is from the nearest part of `brick`: across, and down.
+f from_brick(ball: Ball, brick: Brick): (f64, f64) = (
+  ball.x - ball.x.max(brick.x).min(brick.x + BRICK_WIDTH),
+  ball.y - ball.y.max(brick.y).min(brick.y + BRICK_HEIGHT),
+)
+
+f distance(ball: Ball, brick: Brick): f64 {
+  let (across, down) = from_brick(ball, brick)
+  (across * across + down * down).sqrt()
+}
+
+// A brick the ball touches is hit, and the ball goes back from the side it's on. Of two that it
+// touches, that's the nearer: it's what's really in the way, where the other's corner isn't.
+f off_bricks(game: Game): Game {
+  let ball = game.ball
+  let touched = for b in game.bricks where distance(ball, b) <= RADIUS b
+  match touched.min_by(f(b) = distance(ball, b)) {
+    Option::None => game,
+    Option::Some { value: brick } => {
+      let (across, down) = from_brick(ball, brick)
+      let ball = if across.abs() > down.abs() {
+        Ball { ...ball, dx: if across > 0.0 { ball.dx.abs() } else { -ball.dx.abs() } }
+      } else {
+        Ball { ...ball, dy: if down > 0.0 { ball.dy.abs() } else { -ball.dy.abs() } }
+      }
+      let hit = for b in game.bricks {
+        if b == brick { Brick { ...b, hits: b.hits - 1 } } else { b }
+      }
+      Game {
+        ...game,
+        ball,
+        bricks: for b in hit where b.hits > 0 b,
+        score: game.score + points(brick.paint),
+      }
+    },
+  }
+}
+
+f points(paint: Paint): i32 = match paint {
+  Paint::Red => 50,
+  Paint::Orange => 40,
+  Paint::Yellow => 30,
+  Paint::Green => 20,
+  Paint::Blue => 10,
+  Paint::Silver => 25,
+}
+
+// Every brick is broken: on to the next level.
+f cleared(game: Game): Game {
+  let level = game.level + 1
+  if level == level_count() {
+    Game { ...game, phase: Phase::Won }
+  } else {
+    Game {
+      ...game,
+      phase: Phase::Serving,
+      level,
+      bricks: bricks(level),
+      ball: on_paddle(game.paddle),
+    }
+  }
+}
+
+f missed(game: Game): Game {
+  let lives = game.lives - 1
+  if lives == 0 {
+    Game { ...game, phase: Phase::Lost, lives }
+  } else {
+    Game { ...game, phase: Phase::Serving, lives, ball: on_paddle(game.paddle) }
+  }
+}
+
+// `game` being played, with the ball at `x` and `y`, and one brick at 100 across and 100 down.
+f with_ball(x: f64, y: f64, dx: f64, dy: f64): Game = Game {
+  ...new_game(),
+  phase: Phase::Playing,
+  bricks: [Brick { x: 100.0, y: 100.0, paint: Paint::Silver, hits: 2 }],
+  ball: Ball { x, y, dx, dy },
+}
+
+f steps(game: Game, count: i32): Game = for _ in 0..count |game| |game| step(game, 0.0)
+
+test "the ball waits on the paddle until it's launched" {
+  let game = steps(moved_to(new_game(), 50.0), 100)
+  assert(game.ball == on_paddle(50.0))
+  assert(steps(launched(game), 24).ball.y < PADDLE_Y - 10.0)
+}
+
+test "the paddle stops at the walls" {
+  let pushed = for _ in 0..1000 |new_game()| |game| step(game, 1.0)
+  assert(pushed.paddle == WIDTH - PADDLE_WIDTH / 2.0)
+  assert(moved_to(new_game(), -20.0).paddle == PADDLE_WIDTH / 2.0)
+}
+
+test "the ball goes back from each wall" {
+  assert(steps(with_ball(4.0, 180.0, -120.0, 0.0), 10).ball.dx == 120.0)
+  assert(steps(with_ball(316.0, 180.0, 120.0, 0.0), 10).ball.dx == -120.0)
+  assert(steps(with_ball(200.0, 20.0, 0.0, -120.0), 10).ball.dy == 120.0)
+}
+
+test "a brick is hit from the side the ball is on" {
+  let below = steps(with_ball(110.0, 112.0, 60.0, -120.0), 8)
+  assert((below.ball.dx, below.ball.dy) == (60.0, 120.0))
+  let above = steps(with_ball(110.0, 96.0, 60.0, 120.0), 8)
+  assert((above.ball.dx, above.ball.dy) == (60.0, -120.0))
+  let left = steps(with_ball(96.0, 104.0, 120.0, 60.0), 8)
+  assert((left.ball.dx, left.ball.dy) == (-120.0, 60.0))
+  for game in [below, above, left] { assert((game.bricks[0].hits, game.score) == (1, 25)) }
+}
+
+test "two bricks side by side are as flat as one" {
+  // Straight up at the gap between them, and at a corner beside it.
+  for x in [129.0, 129.9, 130.5] {
+    let game = with_ball(x, 114.0, 0.0, -120.0)
+    let two = Game { ...game, bricks: [game.bricks[0], Brick { ...game.bricks[0], x: 130.0 }] }
+    let after = steps(two, 20)
+    assert((after.ball.dx, after.ball.dy) == (0.0, 120.0))
+  }
+}
+
+test "the paddle sends the ball the way of the end it hits" {
+  let hit = f(from: f64) = steps(with_ball(160.0 + from, 212.0, 0.0, 120.0), 80).ball
+  assert(hit(-15.0).dx < 0.0 && hit(15.0).dx > 0.0 && hit(0.0).dx == 0.0)
+  assert(hit(15.0).dy < 0.0)
+}
+
+test "a missed ball takes a life, and the last ends the game" {
+  let missed = f(game: Game) =
+    steps(Game { ...with_ball(20.0, 230.0, 0.0, 120.0), lives: game.lives }, 40)
+  let once = missed(new_game())
+  assert((once.phase, once.lives) == (Phase::Serving, 2))
+  let over = missed(missed(once))
+  assert((over.phase, over.lives) == (Phase::Lost, 0))
+  assert(launched(over) == new_game())
+}
+
+// A player who's always under the ball, a little to one side or the other.
+f play(game: Game, count: i32): Game = for i in 0..count |game| |game| {
+  let aside = ((i / 240 % 9) as f64) * 4.0 - 16.0
+  let game = moved_to(game, game.ball.x + aside)
+  step(if game.phase == Phase::Serving { launched(game) } else { game }, 0.0)
+}
+
+test "a good player wins without losing a life" {
+  let end = play(new_game(), 200000)
+  assert((end.phase, end.level, end.lives) == (Phase::Won, level_count() - 1, 3))
+  // Each brick's points once for each hit it takes.
+  let all = (for n in 0..level_count() { bricks(n) }).flatten()
+  assert(end.score == for b in all |0| |sum| sum + points(b.paint) * b.hits)
+}

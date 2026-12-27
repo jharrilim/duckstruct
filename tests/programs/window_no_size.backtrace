@@ -1,0 +1,4 @@
+backtrace:
+  in window/__check_size
+  in window/Window::hidden
+  in the top level

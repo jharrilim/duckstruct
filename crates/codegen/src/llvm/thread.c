@@ -45,8 +45,9 @@ typedef struct letter {
 void ds_loop_expect(void *sent, void (*open)(letter *));
 void *ds_loop_here(void);
 void ds_loop_over(void);
-/* `sqlite.c`'s and `cancel.c`'s, in a program that has them. */
+/* `sqlite.c`'s, `window.c`'s and `cancel.c`'s, in a program that has them. */
 void ds_sqlite_over(void) __attribute__((weak));
+void ds_window_over(void) __attribute__((weak));
 void ds_task_root(void) __attribute__((weak));
 void ds_task_root_cancel(void) __attribute__((weak));
 void ds_task_root_over(void) __attribute__((weak));
@@ -195,6 +196,7 @@ static void run(job *j, void *here) {
   if (ds_task_root_over) ds_task_root_over();
   ds_loop_over();
   if (ds_sqlite_over) ds_sqlite_over();
+  if (ds_window_over) ds_window_over();
   current = NULL;
   ds_pool_give();
   pthread_mutex_lock(&mutex);

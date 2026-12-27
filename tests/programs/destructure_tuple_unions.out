@@ -1,0 +1,8 @@
+["o0", "s3"]
+9
+[true, true]
+1.5
+one
+["x1true", "y2false"]
+["r: 0", "o: 0", "s: 3"]
+Option::Some { value: (Paint::Silver { shine: 3 }, "s") }
