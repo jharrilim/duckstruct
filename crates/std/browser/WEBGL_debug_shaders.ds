@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_debug_shaders Khronos Ratified Extension Specification: https://registry.khronos.org/webgl/extensions/WEBGL_debug_shaders/
+
+pub extern "js" {
+  type WEBGL_debug_shaders {
+    f get_translated_shader_source(self, shader: WebGLShader): string = "getTranslatedShaderSource"
+  }
+}

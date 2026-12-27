@@ -1,0 +1,16 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Screen Wake Lock API: https://w3c.github.io/screen-wake-lock/
+
+pub extern "js" {
+  type WakeLock {
+    f request(self, type?: WakeLockType): Task<Result<WakeLockSentinel, BrowserError>>
+  }
+  type WakeLockSentinel: EventTarget {
+    let released: boolean
+    let type: WakeLockType
+    f release(self): Task<Result<_, BrowserError>>
+    onrelease: Option<f(Event)>
+  }
+  type WakeLockType = "screen"
+}

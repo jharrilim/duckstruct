@@ -1,0 +1,38 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// JS Self-Profiling API: https://wicg.github.io/js-self-profiling/
+
+pub extern "js" {
+  type Profiler: EventTarget {
+    let sample_interval: f64 = "sampleInterval"
+    let stopped: boolean
+    f new(options: ProfilerInitOptions): Profiler
+    f stop(self): Task<Result<ProfilerTrace, BrowserError>>
+  }
+  type ProfilerFrame = {
+    name: string
+    resource_id?: f64 = "resourceId"
+    line?: f64
+    column?: f64
+  }
+  type ProfilerInitOptions = {
+    sample_interval: f64 = "sampleInterval"
+    max_buffer_size: u32 = "maxBufferSize"
+  }
+  type ProfilerMarker = "script" | "gc" | "style" | "layout" | "paint" | "other"
+  type ProfilerSample = {
+    timestamp: f64
+    stack_id?: f64 = "stackId"
+    marker?: Option<ProfilerMarker>
+  }
+  type ProfilerStack = {
+    parent_id?: f64 = "parentId"
+    frame_id: f64 = "frameId"
+  }
+  type ProfilerTrace = {
+    resources: [string]
+    frames: [ProfilerFrame]
+    stacks: [ProfilerStack]
+    samples: [ProfilerSample]
+  }
+}

@@ -1,0 +1,37 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebSockets Standard: https://websockets.spec.whatwg.org/
+
+pub extern "js" {
+  type CloseEvent: Event {
+    f new(type: string, event_init_dict?: CloseEventInit): CloseEvent
+    let was_clean: boolean = "wasClean"
+    let code: i32
+    let reason: string
+  }
+  type WebSocket: EventTarget {
+    f new(url: string, protocols?: string | [string]): WebSocket
+    let url: string
+    let CONNECTING: i32
+    let OPEN: i32
+    let CLOSING: i32
+    let CLOSED: i32
+    let ready_state: i32 = "readyState"
+    let buffered_amount: f64 = "bufferedAmount"
+    onopen: Option<f(Event)>
+    onerror: Option<f(Event)>
+    onclose: Option<f(CloseEvent)>
+    let extensions: string
+    let protocol: string
+    f close(self, code?: i32, reason?: string)
+    onmessage: Option<f(MessageEvent)>
+    binary_type: BinaryType = "binaryType"
+    f send(self, data: BufferSource | Blob | string)
+  }
+  type BinaryType = "blob" | "arraybuffer"
+  type CloseEventInit: EventInit = {
+    was_clean?: boolean = "wasClean"
+    code?: i32
+    reason?: string
+  }
+}

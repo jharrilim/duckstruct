@@ -1,0 +1,206 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Authentication: An API for accessing Public Key Credentials - Level 3: https://w3c.github.io/webauthn/
+
+pub extern "js" {
+  type AuthenticatorAssertionResponse: AuthenticatorResponse {
+    let authenticator_data: ArrayBuffer = "authenticatorData"
+    let signature: ArrayBuffer
+    let user_handle: Option<ArrayBuffer> = "userHandle"
+  }
+  type AuthenticatorAttestationResponse: AuthenticatorResponse {
+    let attestation_object: ArrayBuffer = "attestationObject"
+    f get_transports(self): [string] = "getTransports"
+    f get_authenticator_data(self): ArrayBuffer = "getAuthenticatorData"
+    f get_public_key(self): Option<ArrayBuffer> = "getPublicKey"
+    f get_public_key_algorithm(self): i32 = "getPublicKeyAlgorithm"
+  }
+  type AuthenticatorResponse {
+    let client_data_json: ArrayBuffer = "clientDataJSON"
+  }
+  type PublicKeyCredential: Credential {
+    let raw_id: ArrayBuffer = "rawId"
+    let response: AuthenticatorResponse
+    let authenticator_attachment: Option<string> = "authenticatorAttachment"
+    f get_client_extension_results(self): AuthenticationExtensionsClientOutputs = "getClientExtensionResults"
+    f is_conditional_mediation_available(): Task<Result<boolean, BrowserError>> = "isConditionalMediationAvailable"
+    f to_json(self): JsValue = "toJSON"
+    f is_user_verifying_platform_authenticator_available(): Task<Result<boolean, BrowserError>> = "isUserVerifyingPlatformAuthenticatorAvailable"
+    f get_client_capabilities(): Task<Result<Map<string, boolean>, BrowserError>> = "getClientCapabilities"
+    f parse_creation_options_from_json(options: PublicKeyCredentialCreationOptionsJSON): PublicKeyCredentialCreationOptions = "parseCreationOptionsFromJSON"
+    f parse_request_options_from_json(options: PublicKeyCredentialRequestOptionsJSON): PublicKeyCredentialRequestOptions = "parseRequestOptionsFromJSON"
+    f signal_unknown_credential(options: UnknownCredentialOptions): Task<Result<_, BrowserError>> = "signalUnknownCredential"
+    f signal_all_accepted_credentials(options: AllAcceptedCredentialsOptions): Task<Result<_, BrowserError>> = "signalAllAcceptedCredentials"
+    f signal_current_user_details(options: CurrentUserDetailsOptions): Task<Result<_, BrowserError>> = "signalCurrentUserDetails"
+  }
+  type AllAcceptedCredentialsOptions = {
+    rp_id: string = "rpId"
+    user_id: string = "userId"
+    all_accepted_credential_ids: [string] = "allAcceptedCredentialIds"
+  }
+  type AuthenticationExtensionsClientInputs = {
+    credential_protection_policy?: string = "credentialProtectionPolicy"
+    enforce_credential_protection_policy?: boolean = "enforceCredentialProtectionPolicy"
+    cred_blob?: ArrayBuffer = "credBlob"
+    get_cred_blob?: boolean = "getCredBlob"
+    min_pin_length?: boolean = "minPinLength"
+    pin_complexity_policy?: boolean = "pinComplexityPolicy"
+    hmac_create_secret?: boolean = "hmacCreateSecret"
+    hmac_get_secret?: HMACGetSecretInput = "hmacGetSecret"
+    payment?: AuthenticationExtensionsPaymentInputs
+    appid?: string
+    appid_exclude?: string = "appidExclude"
+    cred_props?: boolean = "credProps"
+    prf?: AuthenticationExtensionsPRFInputs
+    large_blob?: AuthenticationExtensionsLargeBlobInputs = "largeBlob"
+    remote_client_data_json?: string = "remoteClientDataJSON"
+  }
+  type AuthenticationExtensionsClientInputsJSON = {
+    appid?: string
+    appid_exclude?: string = "appidExclude"
+    cred_props?: boolean = "credProps"
+    prf?: AuthenticationExtensionsPRFInputsJSON
+    large_blob?: AuthenticationExtensionsLargeBlobInputsJSON = "largeBlob"
+    remote_client_data_json?: string = "remoteClientDataJSON"
+  }
+  type AuthenticationExtensionsClientOutputs = {
+    cred_blob?: boolean = "credBlob"
+    get_cred_blob?: ArrayBuffer = "getCredBlob"
+    hmac_create_secret?: boolean = "hmacCreateSecret"
+    hmac_get_secret?: HMACGetSecretOutput = "hmacGetSecret"
+    payment?: AuthenticationExtensionsPaymentOutputs
+    appid?: boolean
+    appid_exclude?: boolean = "appidExclude"
+    cred_props?: CredentialPropertiesOutput = "credProps"
+    prf?: AuthenticationExtensionsPRFOutputs
+    large_blob?: AuthenticationExtensionsLargeBlobOutputs = "largeBlob"
+    remote_client_data_json?: boolean = "remoteClientDataJSON"
+  }
+  type AuthenticationExtensionsLargeBlobInputs = {
+    support?: string
+    read?: boolean
+    write?: BufferSource
+  }
+  type AuthenticationExtensionsLargeBlobInputsJSON = {
+    support?: string
+    read?: boolean
+    write?: string
+  }
+  type AuthenticationExtensionsLargeBlobOutputs = {
+    supported?: boolean
+    blob?: ArrayBuffer
+    written?: boolean
+  }
+  type AuthenticationExtensionsPRFInputs = {
+    eval?: AuthenticationExtensionsPRFValues
+    eval_by_credential?: Map<string, AuthenticationExtensionsPRFValues> = "evalByCredential"
+  }
+  type AuthenticationExtensionsPRFInputsJSON = {
+    eval?: AuthenticationExtensionsPRFValuesJSON
+    eval_by_credential?: Map<string, AuthenticationExtensionsPRFValuesJSON> = "evalByCredential"
+  }
+  type AuthenticationExtensionsPRFOutputs = {
+    enabled?: boolean
+    results?: AuthenticationExtensionsPRFValues
+  }
+  type AuthenticationExtensionsPRFValues = {
+    first: BufferSource
+    second?: BufferSource
+  }
+  type AuthenticationExtensionsPRFValuesJSON = {
+    first: string
+    second?: string
+  }
+  type AuthenticatorSelectionCriteria = {
+    authenticator_attachment?: string = "authenticatorAttachment"
+    resident_key?: string = "residentKey"
+    require_resident_key?: boolean = "requireResidentKey"
+    user_verification?: string = "userVerification"
+  }
+  type CredentialPropertiesOutput = {
+    rk?: boolean
+  }
+  type CurrentUserDetailsOptions = {
+    rp_id: string = "rpId"
+    user_id: string = "userId"
+    name: string
+    display_name: string = "displayName"
+  }
+  type PublicKeyCredentialCreationOptions = {
+    rp: PublicKeyCredentialRpEntity
+    user: PublicKeyCredentialUserEntity
+    challenge: BufferSource
+    pub_key_cred_params: [PublicKeyCredentialParameters] = "pubKeyCredParams"
+    timeout?: u32
+    exclude_credentials?: [PublicKeyCredentialDescriptor] = "excludeCredentials"
+    authenticator_selection?: AuthenticatorSelectionCriteria = "authenticatorSelection"
+    hints?: [string]
+    attestation?: string
+    attestation_formats?: [string] = "attestationFormats"
+    extensions?: AuthenticationExtensionsClientInputs
+  }
+  type PublicKeyCredentialCreationOptionsJSON = {
+    rp: PublicKeyCredentialRpEntity
+    user: PublicKeyCredentialUserEntityJSON
+    challenge: string
+    pub_key_cred_params: [PublicKeyCredentialParameters] = "pubKeyCredParams"
+    timeout?: u32
+    exclude_credentials?: [PublicKeyCredentialDescriptorJSON] = "excludeCredentials"
+    authenticator_selection?: AuthenticatorSelectionCriteria = "authenticatorSelection"
+    hints?: [string]
+    attestation?: string
+    attestation_formats?: [string] = "attestationFormats"
+    extensions?: AuthenticationExtensionsClientInputsJSON
+  }
+  type PublicKeyCredentialDescriptor = {
+    type: string
+    id: BufferSource
+    transports?: [string]
+  }
+  type PublicKeyCredentialDescriptorJSON = {
+    type: string
+    id: string
+    transports?: [string]
+  }
+  type PublicKeyCredentialEntity = {
+    name: string
+  }
+  type PublicKeyCredentialParameters = {
+    type: string
+    alg: i32
+  }
+  type PublicKeyCredentialRequestOptions = {
+    challenge: BufferSource
+    timeout?: u32
+    rp_id?: string = "rpId"
+    allow_credentials?: [PublicKeyCredentialDescriptor] = "allowCredentials"
+    user_verification?: string = "userVerification"
+    hints?: [string]
+    extensions?: AuthenticationExtensionsClientInputs
+  }
+  type PublicKeyCredentialRequestOptionsJSON = {
+    challenge: string
+    timeout?: u32
+    rp_id?: string = "rpId"
+    allow_credentials?: [PublicKeyCredentialDescriptorJSON] = "allowCredentials"
+    user_verification?: string = "userVerification"
+    hints?: [string]
+    extensions?: AuthenticationExtensionsClientInputsJSON
+  }
+  type PublicKeyCredentialRpEntity: PublicKeyCredentialEntity = {
+    id?: string
+  }
+  type PublicKeyCredentialUserEntity: PublicKeyCredentialEntity = {
+    id: BufferSource
+    display_name: string = "displayName"
+  }
+  type PublicKeyCredentialUserEntityJSON = {
+    id: string
+    name: string
+    display_name: string = "displayName"
+  }
+  type UnknownCredentialOptions = {
+    rp_id: string = "rpId"
+    credential_id: string = "credentialId"
+  }
+}

@@ -1,0 +1,55 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Federated Credential Management API: https://w3c-fedid.github.io/FedCM/
+
+pub extern "js" {
+  type IdentityCredential: Credential {
+    f disconnect(options: IdentityCredentialDisconnectOptions): Task<Result<_, BrowserError>>
+    let token: JsValue
+    let is_auto_selected: boolean = "isAutoSelected"
+    let config_url: string = "configURL"
+  }
+  type IdentityCredentialError: DOMException {
+    f new(message?: string, options?: IdentityCredentialErrorInit): IdentityCredentialError
+    let error: string
+    let url: string
+  }
+  type IdentityProvider {
+    f close()
+    f resolve(token: JsValue, options?: IdentityResolveOptions): Task<Result<_, BrowserError>>
+    f get_user_info(config: IdentityProviderConfig): Task<Result<[IdentityUserInfo], BrowserError>> = "getUserInfo"
+  }
+  type IdentityCredentialDisconnectOptions: IdentityProviderConfig = {
+    account_hint: string = "accountHint"
+  }
+  type IdentityCredentialErrorInit = {
+    error?: string
+    url?: string
+  }
+  type IdentityCredentialRequestOptions = {
+    providers: [IdentityProviderRequestOptions]
+    context?: IdentityCredentialRequestOptionsContext
+    mode?: IdentityCredentialRequestOptionsMode
+  }
+  type IdentityCredentialRequestOptionsContext = "signin" | "signup" | "use" | "continue"
+  type IdentityCredentialRequestOptionsMode = "active" | "passive"
+  type IdentityProviderConfig = {
+    config_url: string = "configURL"
+    client_id: string = "clientId"
+  }
+  type IdentityProviderRequestOptions: IdentityProviderConfig = {
+    login_hint?: string = "loginHint"
+    domain_hint?: string = "domainHint"
+    fields?: [string]
+    params?: JsValue
+  }
+  type IdentityResolveOptions = {
+    account_id?: string = "accountId"
+  }
+  type IdentityUserInfo = {
+    email?: string
+    name?: string
+    given_name?: string = "givenName"
+    picture?: string
+  }
+}

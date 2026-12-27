@@ -1,0 +1,35 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Performance Timeline: https://w3c.github.io/performance-timeline/
+
+pub extern "js" {
+  type PerformanceEntry {
+    let name: string
+    let entry_type: string = "entryType"
+    let start_time: f64 = "startTime"
+    let duration: f64
+    let navigation_id: f64 = "navigationId"
+    f to_json(self): JsValue = "toJSON"
+  }
+  type PerformanceObserver {
+    f new(callback: f(PerformanceObserverEntryList, PerformanceObserver, PerformanceObserverCallbackOptions)): PerformanceObserver
+    f observe(self, options?: PerformanceObserverInit)
+    f disconnect(self)
+    f take_records(self): [PerformanceEntry] = "takeRecords"
+    let ::supported_entry_types: [string] = "supportedEntryTypes"
+  }
+  type PerformanceObserverEntryList {
+    f get_entries(self): [PerformanceEntry] = "getEntries"
+    f get_entries_by_type(self, type: string): [PerformanceEntry] = "getEntriesByType"
+    f get_entries_by_name(self, name: string, type?: string): [PerformanceEntry] = "getEntriesByName"
+  }
+  type PerformanceObserverCallbackOptions = {
+    dropped_entries_count?: f64 = "droppedEntriesCount"
+  }
+  type PerformanceObserverInit = {
+    duration_threshold?: f64 = "durationThreshold"
+    entry_types?: [string] = "entryTypes"
+    type?: string
+    buffered?: boolean
+  }
+}

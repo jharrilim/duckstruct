@@ -1,0 +1,16 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Storage Standard: https://storage.spec.whatwg.org/
+
+pub extern "js" {
+  type StorageManager {
+    f get_directory(self): Task<Result<FileSystemDirectoryHandle, BrowserError>> = "getDirectory"
+    f persisted(self): Task<Result<boolean, BrowserError>>
+    f persist(self): Task<Result<boolean, BrowserError>>
+    f estimate(self): Task<Result<StorageEstimate, BrowserError>>
+  }
+  type StorageEstimate = {
+    usage: f64
+    quota: f64
+  }
+}

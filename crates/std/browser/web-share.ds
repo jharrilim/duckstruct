@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Share API: https://w3c.github.io/web-share/
+
+pub extern "js" {
+  type ShareData = {
+    files?: [File]
+    title?: string
+    text?: string
+    url?: string
+  }
+}

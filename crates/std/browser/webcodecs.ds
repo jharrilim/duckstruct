@@ -1,0 +1,335 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebCodecs: https://w3c.github.io/webcodecs/
+
+pub extern "js" {
+  type AudioData {
+    f new(init: AudioDataInit): AudioData
+    let format: Option<AudioSampleFormat>
+    let sample_rate: f64 = "sampleRate"
+    let number_of_frames: u32 = "numberOfFrames"
+    let number_of_channels: u32 = "numberOfChannels"
+    let duration: f64
+    let timestamp: f64
+    f allocation_size(self, options: AudioDataCopyToOptions): u32 = "allocationSize"
+    f clone(self): AudioData
+    f close(self)
+  }
+  type AudioDecoder: EventTarget {
+    f new(init: AudioDecoderInit): AudioDecoder
+    let state: CodecState
+    let decode_queue_size: u32 = "decodeQueueSize"
+    ondequeue: Option<f(Event)>
+    f configure(self, config: AudioDecoderConfig)
+    f decode(self, chunk: EncodedAudioChunk)
+    f flush(self): Task<Result<_, BrowserError>>
+    f reset(self)
+    f close(self)
+    f is_config_supported(config: AudioDecoderConfig): Task<Result<AudioDecoderSupport, BrowserError>> = "isConfigSupported"
+  }
+  type AudioEncoder: EventTarget {
+    f new(init: AudioEncoderInit): AudioEncoder
+    let state: CodecState
+    let encode_queue_size: u32 = "encodeQueueSize"
+    ondequeue: Option<f(Event)>
+    f configure(self, config: AudioEncoderConfig)
+    f encode(self, data: AudioData)
+    f flush(self): Task<Result<_, BrowserError>>
+    f reset(self)
+    f close(self)
+    f is_config_supported(config: AudioEncoderConfig): Task<Result<AudioEncoderSupport, BrowserError>> = "isConfigSupported"
+  }
+  type EncodedAudioChunk {
+    f new(init: EncodedAudioChunkInit): EncodedAudioChunk
+    let type: EncodedAudioChunkType
+    let timestamp: f64
+    let duration: Option<f64>
+    let byte_length: u32 = "byteLength"
+  }
+  type EncodedVideoChunk {
+    f new(init: EncodedVideoChunkInit): EncodedVideoChunk
+    let type: EncodedVideoChunkType
+    let timestamp: f64
+    let duration: Option<f64>
+    let byte_length: u32 = "byteLength"
+  }
+  type ImageDecoder {
+    f new(init: ImageDecoderInit): ImageDecoder
+    let type: string
+    let complete: boolean
+    let completed: Task<Result<_, BrowserError>>
+    let tracks: ImageTrackList
+    f decode(self, options?: ImageDecodeOptions): Task<Result<ImageDecodeResult, BrowserError>>
+    f reset(self)
+    f close(self)
+    f is_type_supported(type: string): Task<Result<boolean, BrowserError>> = "isTypeSupported"
+  }
+  type ImageTrack {
+    let animated: boolean
+    let frame_count: u32 = "frameCount"
+    let repetition_count: f64 = "repetitionCount"
+    selected: boolean
+  }
+  type ImageTrackList {
+    let ready: Task<Result<_, BrowserError>>
+    let length: u32
+    let selected_index: i32 = "selectedIndex"
+    let selected_track: Option<ImageTrack> = "selectedTrack"
+    f get(self, index: u32): Option<ImageTrack> = "[]"
+    f for(self): [ImageTrack]
+  }
+  type VideoColorSpace {
+    f new(init?: VideoColorSpaceInit): VideoColorSpace
+    let primaries: Option<VideoColorPrimaries>
+    let transfer: Option<VideoTransferCharacteristics>
+    let matrix: Option<VideoMatrixCoefficients>
+    let full_range: Option<boolean> = "fullRange"
+    f to_json(self): VideoColorSpaceInit = "toJSON"
+  }
+  type VideoDecoder: EventTarget {
+    f new(init: VideoDecoderInit): VideoDecoder
+    let state: CodecState
+    let decode_queue_size: u32 = "decodeQueueSize"
+    ondequeue: Option<f(Event)>
+    f configure(self, config: VideoDecoderConfig)
+    f decode(self, chunk: EncodedVideoChunk)
+    f flush(self): Task<Result<_, BrowserError>>
+    f reset(self)
+    f close(self)
+    f is_config_supported(config: VideoDecoderConfig): Task<Result<VideoDecoderSupport, BrowserError>> = "isConfigSupported"
+  }
+  type VideoEncoder: EventTarget {
+    f new(init: VideoEncoderInit): VideoEncoder
+    let state: CodecState
+    let encode_queue_size: u32 = "encodeQueueSize"
+    ondequeue: Option<f(Event)>
+    f configure(self, config: VideoEncoderConfig)
+    f encode(self, frame: VideoFrame, options?: VideoEncoderEncodeOptions)
+    f flush(self): Task<Result<_, BrowserError>>
+    f reset(self)
+    f close(self)
+    f is_config_supported(config: VideoEncoderConfig): Task<Result<VideoEncoderSupport, BrowserError>> = "isConfigSupported"
+  }
+  type VideoFrame {
+    f new(image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame, init?: VideoFrameInit): VideoFrame
+    f new(data: BufferSource, init: VideoFrameBufferInit): VideoFrame
+    let format: Option<VideoPixelFormat>
+    let coded_width: u32 = "codedWidth"
+    let coded_height: u32 = "codedHeight"
+    let coded_rect: Option<DOMRectReadOnly> = "codedRect"
+    let visible_rect: Option<DOMRectReadOnly> = "visibleRect"
+    let rotation: f64
+    let flip: boolean
+    let display_width: u32 = "displayWidth"
+    let display_height: u32 = "displayHeight"
+    let duration: Option<f64>
+    let timestamp: f64
+    let color_space: VideoColorSpace = "colorSpace"
+    f metadata(self): VideoFrameMetadata
+    f allocation_size(self, options?: VideoFrameCopyToOptions): u32 = "allocationSize"
+    f clone(self): VideoFrame
+    f close(self)
+  }
+  type AlphaOption = "keep" | "discard"
+  type AudioDataCopyToOptions = {
+    plane_index: u32 = "planeIndex"
+    frame_offset?: u32 = "frameOffset"
+    frame_count?: u32 = "frameCount"
+    format?: AudioSampleFormat
+  }
+  type AudioDataInit = {
+    format: AudioSampleFormat
+    sample_rate: f64 = "sampleRate"
+    number_of_frames: u32 = "numberOfFrames"
+    number_of_channels: u32 = "numberOfChannels"
+    timestamp: f64
+    data: BufferSource
+    transfer?: [ArrayBuffer]
+  }
+  type AudioDecoderConfig = {
+    codec: string
+    sample_rate: u32 = "sampleRate"
+    number_of_channels: u32 = "numberOfChannels"
+    description?: BufferSource
+  }
+  type AudioDecoderInit = {
+    output: f(AudioData)
+    error: f(DOMException)
+  }
+  type AudioDecoderSupport = {
+    supported: boolean
+    config: AudioDecoderConfig
+  }
+  type AudioEncoderConfig = {
+    aac?: AacEncoderConfig
+    flac?: FlacEncoderConfig
+    opus?: OpusEncoderConfig
+    codec: string
+    sample_rate: u32 = "sampleRate"
+    number_of_channels: u32 = "numberOfChannels"
+    bitrate?: f64
+    bitrate_mode?: BitrateMode = "bitrateMode"
+  }
+  type AudioEncoderInit = {
+    output: f(EncodedAudioChunk, EncodedAudioChunkMetadata)
+    error: f(DOMException)
+  }
+  type AudioEncoderSupport = {
+    supported: boolean
+    config: AudioEncoderConfig
+  }
+  type AudioSampleFormat = "u8" | "s16" | "s32" | "f32" | "u8-planar" | "s16-planar" | "s32-planar" | "f32-planar"
+  type CodecState = "unconfigured" | "configured" | "closed"
+  type EncodedAudioChunkInit = {
+    type: EncodedAudioChunkType
+    timestamp: f64
+    duration?: f64
+    data: BufferSource
+    transfer?: [ArrayBuffer]
+  }
+  type EncodedAudioChunkMetadata = {
+    decoder_config?: AudioDecoderConfig = "decoderConfig"
+  }
+  type EncodedAudioChunkType = "key" | "delta"
+  type EncodedVideoChunkInit = {
+    type: EncodedVideoChunkType
+    timestamp: f64
+    duration?: f64
+    data: BufferSource
+    transfer?: [ArrayBuffer]
+  }
+  type EncodedVideoChunkMetadata = {
+    decoder_config?: VideoDecoderConfig = "decoderConfig"
+    svc?: SvcOutputMetadata
+    alpha_side_data?: BufferSource = "alphaSideData"
+  }
+  type EncodedVideoChunkType = "key" | "delta"
+  type HardwareAcceleration = "no-preference" | "prefer-hardware" | "prefer-software"
+  type ImageDecodeOptions = {
+    frame_index?: u32 = "frameIndex"
+    complete_frames_only?: boolean = "completeFramesOnly"
+  }
+  type ImageDecodeResult = {
+    image: VideoFrame
+    complete: boolean
+  }
+  type ImageDecoderInit = {
+    type: string
+    data: BufferSource | ReadableStream
+    color_space_conversion?: ColorSpaceConversion = "colorSpaceConversion"
+    desired_width?: u32 = "desiredWidth"
+    desired_height?: u32 = "desiredHeight"
+    prefer_animation?: boolean = "preferAnimation"
+    transfer?: [ArrayBuffer]
+  }
+  type LatencyMode = "quality" | "realtime"
+  type PlaneLayout = {
+    offset: u32
+    stride: u32
+  }
+  type SvcOutputMetadata = {
+    temporal_layer_id?: u32 = "temporalLayerId"
+  }
+  type VideoColorPrimaries = "bt709" | "bt470bg" | "smpte170m" | "bt2020" | "smpte432"
+  type VideoColorSpaceInit = {
+    primaries?: Option<VideoColorPrimaries>
+    transfer?: Option<VideoTransferCharacteristics>
+    matrix?: Option<VideoMatrixCoefficients>
+    full_range?: Option<boolean> = "fullRange"
+  }
+  type VideoDecoderConfig = {
+    codec: string
+    description?: BufferSource
+    coded_width?: u32 = "codedWidth"
+    coded_height?: u32 = "codedHeight"
+    display_aspect_width?: u32 = "displayAspectWidth"
+    display_aspect_height?: u32 = "displayAspectHeight"
+    color_space?: VideoColorSpaceInit = "colorSpace"
+    hardware_acceleration?: HardwareAcceleration = "hardwareAcceleration"
+    optimize_for_latency?: boolean = "optimizeForLatency"
+    rotation?: f64
+    flip?: boolean
+  }
+  type VideoDecoderInit = {
+    output: f(VideoFrame)
+    error: f(DOMException)
+  }
+  type VideoDecoderSupport = {
+    supported: boolean
+    config: VideoDecoderConfig
+  }
+  type VideoEncoderBitrateMode = "constant" | "variable" | "quantizer"
+  type VideoEncoderConfig = {
+    avc?: AvcEncoderConfig
+    hevc?: HevcEncoderConfig
+    codec: string
+    width: u32
+    height: u32
+    display_width?: u32 = "displayWidth"
+    display_height?: u32 = "displayHeight"
+    bitrate?: f64
+    framerate?: f64
+    hardware_acceleration?: HardwareAcceleration = "hardwareAcceleration"
+    alpha?: AlphaOption
+    scalability_mode?: string = "scalabilityMode"
+    bitrate_mode?: VideoEncoderBitrateMode = "bitrateMode"
+    latency_mode?: LatencyMode = "latencyMode"
+    content_hint?: string = "contentHint"
+  }
+  type VideoEncoderEncodeOptions = {
+    av1?: VideoEncoderEncodeOptionsForAv1
+    avc?: VideoEncoderEncodeOptionsForAvc
+    hevc?: VideoEncoderEncodeOptionsForHevc
+    vp9?: VideoEncoderEncodeOptionsForVp9
+    key_frame?: boolean = "keyFrame"
+  }
+  type VideoEncoderInit = {
+    output: f(EncodedVideoChunk, EncodedVideoChunkMetadata)
+    error: f(DOMException)
+  }
+  type VideoEncoderSupport = {
+    supported: boolean
+    config: VideoEncoderConfig
+  }
+  type VideoFrameBufferInit = {
+    format: VideoPixelFormat
+    coded_width: u32 = "codedWidth"
+    coded_height: u32 = "codedHeight"
+    timestamp: f64
+    duration?: f64
+    layout?: [PlaneLayout]
+    visible_rect?: DOMRectInit = "visibleRect"
+    rotation?: f64
+    flip?: boolean
+    display_width?: u32 = "displayWidth"
+    display_height?: u32 = "displayHeight"
+    color_space?: VideoColorSpaceInit = "colorSpace"
+    transfer?: [ArrayBuffer]
+    metadata?: VideoFrameMetadata
+  }
+  type VideoFrameCopyToOptions = {
+    rect?: DOMRectInit
+    layout?: [PlaneLayout]
+    format?: VideoPixelFormat
+    color_space?: PredefinedColorSpace = "colorSpace"
+  }
+  type VideoFrameInit = {
+    duration?: f64
+    timestamp?: f64
+    alpha?: AlphaOption
+    visible_rect?: DOMRectInit = "visibleRect"
+    rotation?: f64
+    flip?: boolean
+    display_width?: u32 = "displayWidth"
+    display_height?: u32 = "displayHeight"
+    metadata?: VideoFrameMetadata
+  }
+  type VideoFrameMetadata = {
+    segments?: [Segment]
+    background_blur?: BackgroundBlur = "backgroundBlur"
+    background_segmentation_mask?: ImageBitmap = "backgroundSegmentationMask"
+  }
+  type VideoMatrixCoefficients = "rgb" | "bt709" | "bt470bg" | "smpte170m" | "bt2020-ncl"
+  type VideoPixelFormat = "I420" | "I420P10" | "I420P12" | "I420A" | "I420AP10" | "I420AP12" | "I422" | "I422P10" | "I422P12" | "I422A" | "I422AP10" | "I422AP12" | "I444" | "I444P10" | "I444P12" | "I444A" | "I444AP10" | "I444AP12" | "NV12" | "RGBA" | "RGBX" | "BGRA" | "BGRX"
+  type VideoTransferCharacteristics = "bt709" | "smpte170m" | "iec61966-2-1" | "linear" | "pq" | "hlg"
+}

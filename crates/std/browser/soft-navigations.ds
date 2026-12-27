@@ -1,0 +1,23 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Soft Navigations and Interaction Contentful Paint: https://wicg.github.io/soft-navigations/
+
+pub extern "js" {
+  type InteractionContentfulPaint: PerformanceEntry {
+    let largest_contentful_paint: LargestContentfulPaint = "largestContentfulPaint"
+    let interaction_id: f64 = "interactionId"
+    f to_json(self): JsValue = "toJSON"
+    let paint_time: f64 = "paintTime"
+    let presentation_time: Option<f64> = "presentationTime"
+    let render_time: f64 = "renderTime"
+  }
+  type PerformanceSoftNavigation: PerformanceEntry {
+    let navigation_type: NavigationType = "navigationType"
+    let interaction_id: f64 = "interactionId"
+    f get_largest_interaction_contentful_paint(self): Option<InteractionContentfulPaint> = "getLargestInteractionContentfulPaint"
+    f to_json(self): JsValue = "toJSON"
+    let paint_time: f64 = "paintTime"
+    let presentation_time: Option<f64> = "presentationTime"
+    let render_time: f64 = "renderTime"
+  }
+}

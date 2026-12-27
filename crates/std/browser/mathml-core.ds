@@ -1,0 +1,142 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// MathML Core: https://w3c.github.io/mathml-core/
+
+pub extern "js" {
+  type MathMLAnchorElement: MathMLElement {
+    href: string
+    target: string
+    let origin: string
+    protocol: string
+    username: string
+    password: string
+    host: string
+    hostname: string
+    port: string
+    pathname: string
+    search: string
+    hash: string
+    hreflang: string
+    type: string
+  }
+  type MathMLElement: Element {
+    let attribute_style_map: StylePropertyMap = "attributeStyleMap"
+    let style: CSSStyleProperties
+    onanimationstart: Option<f(AnimationEvent)>
+    onanimationiteration: Option<f(AnimationEvent)>
+    onanimationend: Option<f(AnimationEvent)>
+    onanimationcancel: Option<f(AnimationEvent)>
+    onoverscrollstart: Option<f(OverscrollEvent)>
+    onoverscrollchanging: Option<f(OverscrollEvent)>
+    onoverscrollend: Option<f(OverscrollEvent)>
+    onoverscrollcancel: Option<f(OverscrollEvent)>
+    onsnapchanged: Option<f(Event)>
+    onsnapchanging: Option<f(Event)>
+    ontransitionrun: Option<f(TransitionEvent)>
+    ontransitionstart: Option<f(TransitionEvent)>
+    ontransitionend: Option<f(TransitionEvent)>
+    ontransitioncancel: Option<f(TransitionEvent)>
+    onfencedtreeclick: Option<f(Event)>
+    onabort: Option<f(Event)>
+    onauxclick: Option<f(PointerEvent)>
+    onbeforeinput: Option<f(InputEvent)>
+    onbeforematch: Option<f(Event)>
+    onbeforetoggle: Option<f(ToggleEvent)>
+    onblur: Option<f(FocusEvent)>
+    oncancel: Option<f(Event)>
+    oncanplay: Option<f(Event)>
+    oncanplaythrough: Option<f(Event)>
+    onchange: Option<f(Event)>
+    onclick: Option<f(PointerEvent)>
+    onclose: Option<f(Event)>
+    oncommand: Option<f(CommandEvent)>
+    oncontextlost: Option<f(Event)>
+    oncontextmenu: Option<f(PointerEvent)>
+    oncontextrestored: Option<f(Event)>
+    oncopy: Option<f(ClipboardEvent)>
+    oncuechange: Option<f(Event)>
+    oncut: Option<f(ClipboardEvent)>
+    ondblclick: Option<f(MouseEvent)>
+    ondrag: Option<f(DragEvent)>
+    ondragend: Option<f(DragEvent)>
+    ondragenter: Option<f(DragEvent)>
+    ondragleave: Option<f(DragEvent)>
+    ondragover: Option<f(DragEvent)>
+    ondragstart: Option<f(DragEvent)>
+    ondrop: Option<f(DragEvent)>
+    ondurationchange: Option<f(Event)>
+    onemptied: Option<f(Event)>
+    onended: Option<f(Event)>
+    onerror: Option<f(Event | string, string, u32, u32, JsValue)>
+    onfocus: Option<f(FocusEvent)>
+    onformdata: Option<f(FormDataEvent)>
+    oninput: Option<f(Event)>
+    oninvalid: Option<f(Event)>
+    onkeydown: Option<f(KeyboardEvent)>
+    onkeypress: Option<f(KeyboardEvent)>
+    onkeyup: Option<f(KeyboardEvent)>
+    onload: Option<f(Event)>
+    onloadeddata: Option<f(Event)>
+    onloadedmetadata: Option<f(Event)>
+    onloadstart: Option<f(Event)>
+    onmousedown: Option<f(MouseEvent)>
+    onmouseenter: Option<f(MouseEvent)>
+    onmouseleave: Option<f(MouseEvent)>
+    onmousemove: Option<f(MouseEvent)>
+    onmouseout: Option<f(MouseEvent)>
+    onmouseover: Option<f(MouseEvent)>
+    onmouseup: Option<f(MouseEvent)>
+    onpaste: Option<f(ClipboardEvent)>
+    onpause: Option<f(Event)>
+    onplay: Option<f(Event)>
+    onplaying: Option<f(Event)>
+    onprogress: Option<f(Event)>
+    onratechange: Option<f(Event)>
+    onreset: Option<f(Event)>
+    onresize: Option<f(Event)>
+    onscroll: Option<f(Event)>
+    onscrollend: Option<f(Event)>
+    onsecuritypolicyviolation: Option<f(SecurityPolicyViolationEvent)>
+    onseeked: Option<f(Event)>
+    onseeking: Option<f(Event)>
+    onselect: Option<f(Event)>
+    onslotchange: Option<f(Event)>
+    onstalled: Option<f(Event)>
+    onsubmit: Option<f(SubmitEvent)>
+    onsuspend: Option<f(Event)>
+    ontimeupdate: Option<f(Event)>
+    ontoggle: Option<f(ToggleEvent)>
+    onvolumechange: Option<f(Event)>
+    onwaiting: Option<f(Event)>
+    onwebkitanimationend: Option<f(Event)>
+    onwebkitanimationiteration: Option<f(Event)>
+    onwebkitanimationstart: Option<f(Event)>
+    onwebkittransitionend: Option<f(Event)>
+    onwheel: Option<f(WheelEvent)>
+    oninstallresult: Option<f(InstallResultEvent)>
+    onpointerover: Option<f(PointerEvent)>
+    onpointerenter: Option<f(PointerEvent)>
+    onpointerdown: Option<f(PointerEvent)>
+    onpointermove: Option<f(PointerEvent)>
+    onpointerrawupdate: Option<f(PointerEvent)>
+    onpointerup: Option<f(PointerEvent)>
+    onpointercancel: Option<f(PointerEvent)>
+    onpointerout: Option<f(PointerEvent)>
+    onpointerleave: Option<f(PointerEvent)>
+    ongotpointercapture: Option<f(PointerEvent)>
+    onlostpointercapture: Option<f(PointerEvent)>
+    onselectstart: Option<f(Event)>
+    onselectionchange: Option<f(Event)>
+    ontouchstart: Option<f(TouchEvent)>
+    ontouchend: Option<f(TouchEvent)>
+    ontouchmove: Option<f(TouchEvent)>
+    ontouchcancel: Option<f(TouchEvent)>
+    onbeforexrselect: Option<f(XRSessionEvent)>
+    let dataset: DOMStringMap
+    nonce: string
+    autofocus: boolean
+    tab_index: i32 = "tabIndex"
+    f focus(self, options?: FocusOptions)
+    f blur(self)
+  }
+}

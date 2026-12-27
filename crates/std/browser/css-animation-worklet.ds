@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Animation Worklet API: https://drafts.css-houdini.org/css-animationworklet-1/
+
+pub extern "js" {
+  type WorkletAnimation: Animation {
+    f new(animator_name: string, effects?: Option<AnimationEffect | [AnimationEffect]>, timeline?: Option<AnimationTimeline>, options?: JsValue): WorkletAnimation
+    let animator_name: string = "animatorName"
+  }
+}

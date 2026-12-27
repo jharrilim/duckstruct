@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// FLAC WebCodecs Registration: https://w3c.github.io/webcodecs/flac_codec_registration.html
+
+pub extern "js" {
+  type FlacEncoderConfig = {
+    block_size?: u32 = "blockSize"
+    compress_level?: u32 = "compressLevel"
+  }
+}

@@ -1,0 +1,65 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Cookie Store API Standard: https://cookiestore.spec.whatwg.org/
+
+pub extern "js" {
+  type CookieChangeEvent: Event {
+    f new(type: string, event_init_dict?: CookieChangeEventInit): CookieChangeEvent
+    let changed: [CookieListItem]
+    let deleted: [CookieListItem]
+  }
+  type CookieStore: EventTarget {
+    f get(self, name: string): Task<Result<Option<CookieListItem>, BrowserError>>
+    f get(self, options?: CookieStoreGetOptions): Task<Result<Option<CookieListItem>, BrowserError>>
+    f get_all(self, name: string): Task<Result<[CookieListItem], BrowserError>> = "getAll"
+    f get_all(self, options?: CookieStoreGetOptions): Task<Result<[CookieListItem], BrowserError>> = "getAll"
+    f set(self, name: string, value: string): Task<Result<_, BrowserError>>
+    f set(self, options: CookieInit): Task<Result<_, BrowserError>>
+    f delete(self, name: string): Task<Result<_, BrowserError>>
+    f delete(self, options: CookieStoreDeleteOptions): Task<Result<_, BrowserError>>
+    onchange: Option<f(CookieChangeEvent)>
+  }
+  type CookieStoreManager {
+    f subscribe(self, subscriptions: [CookieStoreGetOptions]): Task<Result<_, BrowserError>>
+    f get_subscriptions(self): Task<Result<[CookieStoreGetOptions], BrowserError>> = "getSubscriptions"
+    f unsubscribe(self, subscriptions: [CookieStoreGetOptions]): Task<Result<_, BrowserError>>
+  }
+  type ExtendableCookieChangeEvent: ExtendableEvent {
+    f new(type: string, event_init_dict?: ExtendableCookieChangeEventInit): ExtendableCookieChangeEvent
+    let changed: [CookieListItem]
+    let deleted: [CookieListItem]
+  }
+  type CookieChangeEventInit: EventInit = {
+    changed?: [CookieListItem]
+    deleted?: [CookieListItem]
+  }
+  type CookieInit = {
+    name: string
+    value: string
+    expires?: Option<f64>
+    domain?: Option<string>
+    path?: string
+    same_site?: CookieSameSite = "sameSite"
+    partitioned?: boolean
+    max_age?: Option<f64> = "maxAge"
+  }
+  type CookieListItem = {
+    name?: string
+    value?: string
+  }
+  type CookieSameSite = "strict" | "lax" | "none"
+  type CookieStoreDeleteOptions = {
+    name: string
+    domain?: Option<string>
+    path?: string
+    partitioned?: boolean
+  }
+  type CookieStoreGetOptions = {
+    name?: string
+    url?: string
+  }
+  type ExtendableCookieChangeEventInit: ExtendableEventInit = {
+    changed?: [CookieListItem]
+    deleted?: [CookieListItem]
+  }
+}

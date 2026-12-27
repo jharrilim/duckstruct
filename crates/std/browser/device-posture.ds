@@ -1,0 +1,11 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Device Posture API: https://w3c.github.io/device-posture/
+
+pub extern "js" {
+  type DevicePosture: EventTarget {
+    let type: DevicePostureType
+    onchange: Option<f(Event)>
+  }
+  type DevicePostureType = "continuous" | "folded"
+}

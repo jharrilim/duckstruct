@@ -1,0 +1,98 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebHID Standard: https://hid.spec.whatwg.org/
+
+pub extern "js" {
+  type HID: EventTarget {
+    onconnect: Option<f(HIDConnectionEvent)>
+    ondisconnect: Option<f(HIDConnectionEvent)>
+    f get_devices(self): Task<Result<[HIDDevice], BrowserError>> = "getDevices"
+    f request_device(self, options: HIDDeviceRequestOptions): Task<Result<[HIDDevice], BrowserError>> = "requestDevice"
+  }
+  type HIDConnectionEvent: Event {
+    f new(type: string, event_init_dict: HIDConnectionEventInit): HIDConnectionEvent
+    let device: HIDDevice
+  }
+  type HIDDevice: EventTarget {
+    oninputreport: Option<f(HIDInputReportEvent)>
+    let opened: boolean
+    let vendor_id: i32 = "vendorId"
+    let product_id: i32 = "productId"
+    let product_name: string = "productName"
+    let collections: [HIDCollectionInfo]
+    f open(self): Task<Result<_, BrowserError>>
+    f close(self): Task<Result<_, BrowserError>>
+    f forget(self): Task<Result<_, BrowserError>>
+    f send_report(self, report_id: i32, data: BufferSource): Task<Result<_, BrowserError>> = "sendReport"
+    f send_feature_report(self, report_id: i32, data: BufferSource): Task<Result<_, BrowserError>> = "sendFeatureReport"
+    f receive_feature_report(self, report_id: i32): Task<Result<DataView, BrowserError>> = "receiveFeatureReport"
+  }
+  type HIDInputReportEvent: Event {
+    f new(type: string, event_init_dict: HIDInputReportEventInit): HIDInputReportEvent
+    let device: HIDDevice
+    let report_id: i32 = "reportId"
+    let data: DataView
+  }
+  type HIDCollectionInfo = {
+    usage_page?: i32 = "usagePage"
+    usage?: i32
+    type?: i32
+    children?: [HIDCollectionInfo]
+    input_reports?: [HIDReportInfo] = "inputReports"
+    output_reports?: [HIDReportInfo] = "outputReports"
+    feature_reports?: [HIDReportInfo] = "featureReports"
+  }
+  type HIDConnectionEventInit: EventInit = {
+    device: HIDDevice
+  }
+  type HIDDeviceFilter = {
+    vendor_id?: i32 = "vendorId"
+    product_id?: i32 = "productId"
+    usage_page?: i32 = "usagePage"
+    usage?: i32
+  }
+  type HIDDeviceRequestOptions = {
+    filters: [HIDDeviceFilter]
+    exclusion_filters?: [HIDDeviceFilter] = "exclusionFilters"
+  }
+  type HIDInputReportEventInit: EventInit = {
+    device: HIDDevice
+    report_id: i32 = "reportId"
+    data: DataView
+  }
+  type HIDReportInfo = {
+    report_id?: i32 = "reportId"
+    items?: [HIDReportItem]
+  }
+  type HIDReportItem = {
+    is_absolute?: boolean = "isAbsolute"
+    is_array?: boolean = "isArray"
+    is_buffered_bytes?: boolean = "isBufferedBytes"
+    is_constant?: boolean = "isConstant"
+    is_linear?: boolean = "isLinear"
+    is_range?: boolean = "isRange"
+    is_volatile?: boolean = "isVolatile"
+    has_null?: boolean = "hasNull"
+    has_preferred_state?: boolean = "hasPreferredState"
+    wrap?: boolean
+    usages?: [u32]
+    usage_minimum?: u32 = "usageMinimum"
+    usage_maximum?: u32 = "usageMaximum"
+    report_size?: i32 = "reportSize"
+    report_count?: i32 = "reportCount"
+    unit_exponent?: i32 = "unitExponent"
+    unit_system?: HIDUnitSystem = "unitSystem"
+    unit_factor_length_exponent?: i32 = "unitFactorLengthExponent"
+    unit_factor_mass_exponent?: i32 = "unitFactorMassExponent"
+    unit_factor_time_exponent?: i32 = "unitFactorTimeExponent"
+    unit_factor_temperature_exponent?: i32 = "unitFactorTemperatureExponent"
+    unit_factor_current_exponent?: i32 = "unitFactorCurrentExponent"
+    unit_factor_luminous_intensity_exponent?: i32 = "unitFactorLuminousIntensityExponent"
+    logical_minimum?: i32 = "logicalMinimum"
+    logical_maximum?: i32 = "logicalMaximum"
+    physical_minimum?: i32 = "physicalMinimum"
+    physical_maximum?: i32 = "physicalMaximum"
+    strings?: [string]
+  }
+  type HIDUnitSystem = "none" | "si-linear" | "si-rotation" | "english-linear" | "english-rotation" | "vendor-defined" | "reserved"
+}

@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Media Capture from DOM Elements: https://w3c.github.io/mediacapture-fromelement/
+
+pub extern "js" {
+  type CanvasCaptureMediaStreamTrack: MediaStreamTrack {
+    let canvas: HTMLCanvasElement
+    f request_frame(self) = "requestFrame"
+  }
+}

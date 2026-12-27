@@ -1,0 +1,25 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// MediaStreamTrack Insertable Media Processing using Streams: https://w3c.github.io/mediacapture-transform/
+
+pub extern "js" {
+  type MediaStreamTrackHandle {
+    f new(track: MediaStreamTrack): MediaStreamTrackHandle
+  }
+  type MediaStreamTrackProcessor {
+    f new(init: MediaStreamTrackProcessorInit): MediaStreamTrackProcessor
+    let readable: ReadableStream
+    let discarded_frames: f64 = "discardedFrames"
+    let total_frames: f64 = "totalFrames"
+  }
+  type VideoTrackGenerator {
+    f new(): VideoTrackGenerator
+    let writable: WritableStream
+    muted: boolean
+    let track: MediaStreamTrack
+  }
+  type MediaStreamTrackProcessorInit = {
+    track: MediaStreamTrack | MediaStreamTrackHandle
+    max_buffer_size?: i32 = "maxBufferSize"
+  }
+}

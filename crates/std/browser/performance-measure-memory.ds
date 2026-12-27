@@ -1,0 +1,24 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Measure Memory API: https://wicg.github.io/performance-measure-memory/
+
+pub extern "js" {
+  type MemoryAttribution = {
+    url?: string
+    container?: MemoryAttributionContainer
+    scope?: string
+  }
+  type MemoryAttributionContainer = {
+    id?: string
+    src?: string
+  }
+  type MemoryBreakdownEntry = {
+    bytes?: f64
+    attribution?: [MemoryAttribution]
+    types?: [string]
+  }
+  type MemoryMeasurement = {
+    bytes?: f64
+    breakdown?: [MemoryBreakdownEntry]
+  }
+}

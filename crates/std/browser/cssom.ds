@@ -1,0 +1,983 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Object Model (CSSOM) Module Level 1: https://drafts.csswg.org/cssom-1/
+
+pub extern "js" {
+  type CSS {
+    let ::animation_worklet: Worklet = "animationWorklet"
+    f supports(property: string, value: string): boolean
+    f supports(condition_text: string): boolean
+    let ::highlights: HighlightRegistry
+    let ::element_sources: JsValue = "elementSources"
+    let ::layout_worklet: Worklet = "layoutWorklet"
+    let ::paint_worklet: Worklet = "paintWorklet"
+    f parse_stylesheet(css: string | ReadableStream, options?: CSSParserOptions): Task<Result<[CSSParserRule], BrowserError>> = "parseStylesheet"
+    f parse_rule_list(css: string | ReadableStream, options?: CSSParserOptions): Task<Result<[CSSParserRule], BrowserError>> = "parseRuleList"
+    f parse_rule(css: string | ReadableStream, options?: CSSParserOptions): Task<Result<CSSParserRule, BrowserError>> = "parseRule"
+    f parse_declaration_list(css: string | ReadableStream, options?: CSSParserOptions): Task<Result<[CSSParserRule], BrowserError>> = "parseDeclarationList"
+    f parse_declaration(css: string, options?: CSSParserOptions): CSSParserDeclaration = "parseDeclaration"
+    f parse_value(css: string): string | CSSStyleValue | CSSParserValue = "parseValue"
+    f parse_value_list(css: string): [string | CSSStyleValue | CSSParserValue] = "parseValueList"
+    f parse_comma_value_list(css: string): [[string | CSSStyleValue | CSSParserValue]] = "parseCommaValueList"
+    f register_property(definition: PropertyDefinition) = "registerProperty"
+    f number(value: f64): CSSUnitValue
+    f percent(value: f64): CSSUnitValue
+    f cap(value: f64): CSSUnitValue
+    f ch(value: f64): CSSUnitValue
+    f em(value: f64): CSSUnitValue
+    f ex(value: f64): CSSUnitValue
+    f ic(value: f64): CSSUnitValue
+    f lh(value: f64): CSSUnitValue
+    f rcap(value: f64): CSSUnitValue
+    f rch(value: f64): CSSUnitValue
+    f rem(value: f64): CSSUnitValue
+    f rex(value: f64): CSSUnitValue
+    f ric(value: f64): CSSUnitValue
+    f rlh(value: f64): CSSUnitValue
+    f vw(value: f64): CSSUnitValue
+    f vh(value: f64): CSSUnitValue
+    f vi(value: f64): CSSUnitValue
+    f vb(value: f64): CSSUnitValue
+    f vmin(value: f64): CSSUnitValue
+    f vmax(value: f64): CSSUnitValue
+    f svw(value: f64): CSSUnitValue
+    f svh(value: f64): CSSUnitValue
+    f svi(value: f64): CSSUnitValue
+    f svb(value: f64): CSSUnitValue
+    f svmin(value: f64): CSSUnitValue
+    f svmax(value: f64): CSSUnitValue
+    f lvw(value: f64): CSSUnitValue
+    f lvh(value: f64): CSSUnitValue
+    f lvi(value: f64): CSSUnitValue
+    f lvb(value: f64): CSSUnitValue
+    f lvmin(value: f64): CSSUnitValue
+    f lvmax(value: f64): CSSUnitValue
+    f dvw(value: f64): CSSUnitValue
+    f dvh(value: f64): CSSUnitValue
+    f dvi(value: f64): CSSUnitValue
+    f dvb(value: f64): CSSUnitValue
+    f dvmin(value: f64): CSSUnitValue
+    f dvmax(value: f64): CSSUnitValue
+    f cqw(value: f64): CSSUnitValue
+    f cqh(value: f64): CSSUnitValue
+    f cqi(value: f64): CSSUnitValue
+    f cqb(value: f64): CSSUnitValue
+    f cqmin(value: f64): CSSUnitValue
+    f cqmax(value: f64): CSSUnitValue
+    f cm(value: f64): CSSUnitValue
+    f mm(value: f64): CSSUnitValue
+    f q(value: f64): CSSUnitValue = "Q"
+    f in(value: f64): CSSUnitValue
+    f pt(value: f64): CSSUnitValue
+    f pc(value: f64): CSSUnitValue
+    f px(value: f64): CSSUnitValue
+    f deg(value: f64): CSSUnitValue
+    f grad(value: f64): CSSUnitValue
+    f rad(value: f64): CSSUnitValue
+    f turn(value: f64): CSSUnitValue
+    f s(value: f64): CSSUnitValue
+    f ms(value: f64): CSSUnitValue
+    f hz(value: f64): CSSUnitValue = "Hz"
+    f khz(value: f64): CSSUnitValue = "kHz"
+    f dpi(value: f64): CSSUnitValue
+    f dpcm(value: f64): CSSUnitValue
+    f dppx(value: f64): CSSUnitValue
+    f fr(value: f64): CSSUnitValue
+    f escape(ident: string): string
+  }
+  type CSSGroupingRule: CSSRule {
+    let css_rules: CSSRuleList = "cssRules"
+    f insert_rule(self, rule: string, index?: u32): u32 = "insertRule"
+    f delete_rule(self, index: u32) = "deleteRule"
+  }
+  type CSSImportRule: CSSRule {
+    let href: string
+    let media: MediaList
+    let style_sheet: Option<CSSStyleSheet> = "styleSheet"
+    let layer_name: Option<string> = "layerName"
+    let supports_text: Option<string> = "supportsText"
+  }
+  type CSSMarginRule: CSSRule {
+    let name: string
+    let style: CSSStyleDeclaration
+  }
+  type CSSNamespaceRule: CSSRule {
+    let namespace_uri: string = "namespaceURI"
+    let prefix: string
+  }
+  type CSSPageDescriptors: CSSStyleDeclaration {
+    margin: string
+    margin_top: string = "marginTop"
+    margin_right: string = "marginRight"
+    margin_bottom: string = "marginBottom"
+    margin_left: string = "marginLeft"
+    size: string
+    page_orientation: string = "pageOrientation"
+    marks: string
+    bleed: string
+  }
+  type CSSPageRule: CSSGroupingRule {
+    selector_text: string = "selectorText"
+    let style: CSSPageDescriptors
+  }
+  type CSSRule {
+    let KEYFRAMES_RULE: i32
+    let KEYFRAME_RULE: i32
+    let SUPPORTS_RULE: i32
+    let COUNTER_STYLE_RULE: i32
+    let FONT_FEATURE_VALUES_RULE: i32
+    css_text: string = "cssText"
+    let parent_rule: Option<CSSRule> = "parentRule"
+    let parent_style_sheet: Option<CSSStyleSheet> = "parentStyleSheet"
+    let type: i32
+    let STYLE_RULE: i32
+    let CHARSET_RULE: i32
+    let IMPORT_RULE: i32
+    let MEDIA_RULE: i32
+    let FONT_FACE_RULE: i32
+    let PAGE_RULE: i32
+    let MARGIN_RULE: i32
+    let NAMESPACE_RULE: i32
+  }
+  type CSSRuleList {
+    f item(self, index: u32): Option<CSSRule>
+    let length: u32
+    f for(self): [CSSRule]
+  }
+  type CSSStyleDeclaration {
+    css_text: string = "cssText"
+    let length: u32
+    f item(self, index: u32): string
+    f get_property_value(self, property: string): string = "getPropertyValue"
+    f get_property_priority(self, property: string): string = "getPropertyPriority"
+    f set_property(self, property: string, value: string, priority?: string) = "setProperty"
+    f remove_property(self, property: string): string = "removeProperty"
+    let parent_rule: Option<CSSRule> = "parentRule"
+    f for(self): [string]
+  }
+  type CSSStyleProperties: CSSStyleDeclaration {
+    css_float: string = "cssFloat"
+    webkit_box_align: string = "webkitBoxAlign"
+    webkit_box_flex: string = "webkitBoxFlex"
+    webkit_box_ordinal_group: string = "webkitBoxOrdinalGroup"
+    webkit_box_orient: string = "webkitBoxOrient"
+    webkit_box_pack: string = "webkitBoxPack"
+    webkit_line_clamp: string = "webkitLineClamp"
+    webkit_text_fill_color: string = "webkitTextFillColor"
+    webkit_text_stroke: string = "webkitTextStroke"
+    webkit_text_stroke_color: string = "webkitTextStrokeColor"
+    webkit_text_stroke_width: string = "webkitTextStrokeWidth"
+    webkit_user_select: string = "webkitUserSelect"
+    accent_color: string = "accentColor"
+    align_content: string = "alignContent"
+    align_items: string = "alignItems"
+    align_self: string = "alignSelf"
+    alignment_baseline: string = "alignmentBaseline"
+    all: string
+    anchor_name: string = "anchorName"
+    anchor_scope: string = "anchorScope"
+    animation: string
+    animation_composition: string = "animationComposition"
+    animation_delay: string = "animationDelay"
+    animation_delay_end: string = "animationDelayEnd"
+    animation_delay_start: string = "animationDelayStart"
+    animation_direction: string = "animationDirection"
+    animation_duration: string = "animationDuration"
+    animation_fill_mode: string = "animationFillMode"
+    animation_iteration_count: string = "animationIterationCount"
+    animation_name: string = "animationName"
+    animation_play_state: string = "animationPlayState"
+    animation_range: string = "animationRange"
+    animation_range_center: string = "animationRangeCenter"
+    animation_range_end: string = "animationRangeEnd"
+    animation_range_start: string = "animationRangeStart"
+    animation_timeline: string = "animationTimeline"
+    animation_timing_function: string = "animationTimingFunction"
+    animation_trigger: string = "animationTrigger"
+    appearance: string
+    aspect_ratio: string = "aspectRatio"
+    backdrop_filter: string = "backdropFilter"
+    backface_visibility: string = "backfaceVisibility"
+    background: string
+    background_attachment: string = "backgroundAttachment"
+    background_blend_mode: string = "backgroundBlendMode"
+    background_clip: string = "backgroundClip"
+    background_color: string = "backgroundColor"
+    background_image: string = "backgroundImage"
+    background_origin: string = "backgroundOrigin"
+    background_position: string = "backgroundPosition"
+    background_position_block: string = "backgroundPositionBlock"
+    background_position_inline: string = "backgroundPositionInline"
+    background_position_x: string = "backgroundPositionX"
+    background_position_y: string = "backgroundPositionY"
+    background_repeat: string = "backgroundRepeat"
+    background_repeat_block: string = "backgroundRepeatBlock"
+    background_repeat_inline: string = "backgroundRepeatInline"
+    background_repeat_x: string = "backgroundRepeatX"
+    background_repeat_y: string = "backgroundRepeatY"
+    background_size: string = "backgroundSize"
+    baseline_shift: string = "baselineShift"
+    baseline_source: string = "baselineSource"
+    block_ellipsis: string = "blockEllipsis"
+    block_size: string = "blockSize"
+    block_step: string = "blockStep"
+    block_step_align: string = "blockStepAlign"
+    block_step_insert: string = "blockStepInsert"
+    block_step_round: string = "blockStepRound"
+    block_step_size: string = "blockStepSize"
+    bookmark_label: string = "bookmarkLabel"
+    bookmark_level: string = "bookmarkLevel"
+    bookmark_state: string = "bookmarkState"
+    border: string
+    border_block: string = "borderBlock"
+    border_block_clip: string = "borderBlockClip"
+    border_block_color: string = "borderBlockColor"
+    border_block_end: string = "borderBlockEnd"
+    border_block_end_clip: string = "borderBlockEndClip"
+    border_block_end_color: string = "borderBlockEndColor"
+    border_block_end_radius: string = "borderBlockEndRadius"
+    border_block_end_style: string = "borderBlockEndStyle"
+    border_block_end_width: string = "borderBlockEndWidth"
+    border_block_start: string = "borderBlockStart"
+    border_block_start_clip: string = "borderBlockStartClip"
+    border_block_start_color: string = "borderBlockStartColor"
+    border_block_start_radius: string = "borderBlockStartRadius"
+    border_block_start_style: string = "borderBlockStartStyle"
+    border_block_start_width: string = "borderBlockStartWidth"
+    border_block_style: string = "borderBlockStyle"
+    border_block_width: string = "borderBlockWidth"
+    border_bottom: string = "borderBottom"
+    border_bottom_clip: string = "borderBottomClip"
+    border_bottom_color: string = "borderBottomColor"
+    border_bottom_left_radius: string = "borderBottomLeftRadius"
+    border_bottom_radius: string = "borderBottomRadius"
+    border_bottom_right_radius: string = "borderBottomRightRadius"
+    border_bottom_style: string = "borderBottomStyle"
+    border_bottom_width: string = "borderBottomWidth"
+    border_boundary: string = "borderBoundary"
+    border_clip: string = "borderClip"
+    border_collapse: string = "borderCollapse"
+    border_color: string = "borderColor"
+    border_end_end_radius: string = "borderEndEndRadius"
+    border_end_start_radius: string = "borderEndStartRadius"
+    border_image: string = "borderImage"
+    border_image_outset: string = "borderImageOutset"
+    border_image_repeat: string = "borderImageRepeat"
+    border_image_slice: string = "borderImageSlice"
+    border_image_source: string = "borderImageSource"
+    border_image_width: string = "borderImageWidth"
+    border_inline: string = "borderInline"
+    border_inline_clip: string = "borderInlineClip"
+    border_inline_color: string = "borderInlineColor"
+    border_inline_end: string = "borderInlineEnd"
+    border_inline_end_clip: string = "borderInlineEndClip"
+    border_inline_end_color: string = "borderInlineEndColor"
+    border_inline_end_radius: string = "borderInlineEndRadius"
+    border_inline_end_style: string = "borderInlineEndStyle"
+    border_inline_end_width: string = "borderInlineEndWidth"
+    border_inline_start: string = "borderInlineStart"
+    border_inline_start_clip: string = "borderInlineStartClip"
+    border_inline_start_color: string = "borderInlineStartColor"
+    border_inline_start_radius: string = "borderInlineStartRadius"
+    border_inline_start_style: string = "borderInlineStartStyle"
+    border_inline_start_width: string = "borderInlineStartWidth"
+    border_inline_style: string = "borderInlineStyle"
+    border_inline_width: string = "borderInlineWidth"
+    border_left: string = "borderLeft"
+    border_left_clip: string = "borderLeftClip"
+    border_left_color: string = "borderLeftColor"
+    border_left_radius: string = "borderLeftRadius"
+    border_left_style: string = "borderLeftStyle"
+    border_left_width: string = "borderLeftWidth"
+    border_limit: string = "borderLimit"
+    border_radius: string = "borderRadius"
+    border_right: string = "borderRight"
+    border_right_clip: string = "borderRightClip"
+    border_right_color: string = "borderRightColor"
+    border_right_radius: string = "borderRightRadius"
+    border_right_style: string = "borderRightStyle"
+    border_right_width: string = "borderRightWidth"
+    border_shape: string = "borderShape"
+    border_spacing: string = "borderSpacing"
+    border_start_end_radius: string = "borderStartEndRadius"
+    border_start_start_radius: string = "borderStartStartRadius"
+    border_style: string = "borderStyle"
+    border_top: string = "borderTop"
+    border_top_clip: string = "borderTopClip"
+    border_top_color: string = "borderTopColor"
+    border_top_left_radius: string = "borderTopLeftRadius"
+    border_top_radius: string = "borderTopRadius"
+    border_top_right_radius: string = "borderTopRightRadius"
+    border_top_style: string = "borderTopStyle"
+    border_top_width: string = "borderTopWidth"
+    border_width: string = "borderWidth"
+    bottom: string
+    box_decoration_break: string = "boxDecorationBreak"
+    box_shadow: string = "boxShadow"
+    box_shadow_blur: string = "boxShadowBlur"
+    box_shadow_color: string = "boxShadowColor"
+    box_shadow_offset: string = "boxShadowOffset"
+    box_shadow_position: string = "boxShadowPosition"
+    box_shadow_spread: string = "boxShadowSpread"
+    box_sizing: string = "boxSizing"
+    box_snap: string = "boxSnap"
+    break_after: string = "breakAfter"
+    break_before: string = "breakBefore"
+    break_inside: string = "breakInside"
+    caption_side: string = "captionSide"
+    caret: string
+    caret_animation: string = "caretAnimation"
+    caret_color: string = "caretColor"
+    caret_shape: string = "caretShape"
+    clear: string
+    clip: string
+    clip_path: string = "clipPath"
+    clip_rule: string = "clipRule"
+    color: string
+    color_adjust: string = "colorAdjust"
+    color_interpolation: string = "colorInterpolation"
+    color_interpolation_filters: string = "colorInterpolationFilters"
+    color_scheme: string = "colorScheme"
+    column_count: string = "columnCount"
+    column_fill: string = "columnFill"
+    column_gap: string = "columnGap"
+    column_height: string = "columnHeight"
+    column_rule: string = "columnRule"
+    column_rule_break: string = "columnRuleBreak"
+    column_rule_color: string = "columnRuleColor"
+    column_rule_inset: string = "columnRuleInset"
+    column_rule_inset_cap: string = "columnRuleInsetCap"
+    column_rule_inset_cap_end: string = "columnRuleInsetCapEnd"
+    column_rule_inset_cap_start: string = "columnRuleInsetCapStart"
+    column_rule_inset_end: string = "columnRuleInsetEnd"
+    column_rule_inset_junction: string = "columnRuleInsetJunction"
+    column_rule_inset_junction_end: string = "columnRuleInsetJunctionEnd"
+    column_rule_inset_junction_start: string = "columnRuleInsetJunctionStart"
+    column_rule_inset_start: string = "columnRuleInsetStart"
+    column_rule_style: string = "columnRuleStyle"
+    column_rule_visibility_items: string = "columnRuleVisibilityItems"
+    column_rule_width: string = "columnRuleWidth"
+    column_span: string = "columnSpan"
+    column_width: string = "columnWidth"
+    column_wrap: string = "columnWrap"
+    columns: string
+    contain: string
+    contain_intrinsic_block_size: string = "containIntrinsicBlockSize"
+    contain_intrinsic_height: string = "containIntrinsicHeight"
+    contain_intrinsic_inline_size: string = "containIntrinsicInlineSize"
+    contain_intrinsic_size: string = "containIntrinsicSize"
+    contain_intrinsic_width: string = "containIntrinsicWidth"
+    container: string
+    container_name: string = "containerName"
+    container_type: string = "containerType"
+    content: string
+    content_visibility: string = "contentVisibility"
+    continue: string
+    copy_into: string = "copyInto"
+    corner: string
+    corner_block_end: string = "cornerBlockEnd"
+    corner_block_end_shape: string = "cornerBlockEndShape"
+    corner_block_start: string = "cornerBlockStart"
+    corner_block_start_shape: string = "cornerBlockStartShape"
+    corner_bottom: string = "cornerBottom"
+    corner_bottom_left: string = "cornerBottomLeft"
+    corner_bottom_left_shape: string = "cornerBottomLeftShape"
+    corner_bottom_right: string = "cornerBottomRight"
+    corner_bottom_right_shape: string = "cornerBottomRightShape"
+    corner_bottom_shape: string = "cornerBottomShape"
+    corner_end_end: string = "cornerEndEnd"
+    corner_end_end_shape: string = "cornerEndEndShape"
+    corner_end_start: string = "cornerEndStart"
+    corner_end_start_shape: string = "cornerEndStartShape"
+    corner_inline_end: string = "cornerInlineEnd"
+    corner_inline_end_shape: string = "cornerInlineEndShape"
+    corner_inline_start: string = "cornerInlineStart"
+    corner_inline_start_shape: string = "cornerInlineStartShape"
+    corner_left: string = "cornerLeft"
+    corner_left_shape: string = "cornerLeftShape"
+    corner_right: string = "cornerRight"
+    corner_right_shape: string = "cornerRightShape"
+    corner_shape: string = "cornerShape"
+    corner_start_end: string = "cornerStartEnd"
+    corner_start_end_shape: string = "cornerStartEndShape"
+    corner_start_start: string = "cornerStartStart"
+    corner_start_start_shape: string = "cornerStartStartShape"
+    corner_top: string = "cornerTop"
+    corner_top_left: string = "cornerTopLeft"
+    corner_top_left_shape: string = "cornerTopLeftShape"
+    corner_top_right: string = "cornerTopRight"
+    corner_top_right_shape: string = "cornerTopRightShape"
+    corner_top_shape: string = "cornerTopShape"
+    counter_increment: string = "counterIncrement"
+    counter_reset: string = "counterReset"
+    counter_set: string = "counterSet"
+    cue: string
+    cue_after: string = "cueAfter"
+    cue_before: string = "cueBefore"
+    cursor: string
+    cx: string
+    cy: string
+    d: string
+    direction: string
+    display: string
+    display_visibility: string = "displayVisibility"
+    dominant_baseline: string = "dominantBaseline"
+    dynamic_range_limit: string = "dynamicRangeLimit"
+    empty_cells: string = "emptyCells"
+    environment: string
+    environment_intensity: string = "environmentIntensity"
+    environment_map: string = "environmentMap"
+    environment_rotate: string = "environmentRotate"
+    event_trigger: string = "eventTrigger"
+    event_trigger_name: string = "eventTriggerName"
+    event_trigger_source: string = "eventTriggerSource"
+    field_sizing: string = "fieldSizing"
+    fill: string
+    fill_break: string = "fillBreak"
+    fill_color: string = "fillColor"
+    fill_image: string = "fillImage"
+    fill_opacity: string = "fillOpacity"
+    fill_origin: string = "fillOrigin"
+    fill_position: string = "fillPosition"
+    fill_repeat: string = "fillRepeat"
+    fill_rule: string = "fillRule"
+    fill_size: string = "fillSize"
+    filter: string
+    fit_tolerance: string = "fitTolerance"
+    flex: string
+    flex_basis: string = "flexBasis"
+    flex_direction: string = "flexDirection"
+    flex_flow: string = "flexFlow"
+    flex_grow: string = "flexGrow"
+    flex_line_count: string = "flexLineCount"
+    flex_shrink: string = "flexShrink"
+    flex_wrap: string = "flexWrap"
+    float_defer: string = "floatDefer"
+    float_offset: string = "floatOffset"
+    float_reference: string = "floatReference"
+    flood_color: string = "floodColor"
+    flood_opacity: string = "floodOpacity"
+    flow_from: string = "flowFrom"
+    flow_into: string = "flowInto"
+    font: string
+    font_family: string = "fontFamily"
+    font_feature_settings: string = "fontFeatureSettings"
+    font_kerning: string = "fontKerning"
+    font_language_override: string = "fontLanguageOverride"
+    font_optical_sizing: string = "fontOpticalSizing"
+    font_palette: string = "fontPalette"
+    font_size: string = "fontSize"
+    font_size_adjust: string = "fontSizeAdjust"
+    font_style: string = "fontStyle"
+    font_synthesis: string = "fontSynthesis"
+    font_synthesis_position: string = "fontSynthesisPosition"
+    font_synthesis_small_caps: string = "fontSynthesisSmallCaps"
+    font_synthesis_style: string = "fontSynthesisStyle"
+    font_synthesis_weight: string = "fontSynthesisWeight"
+    font_variant: string = "fontVariant"
+    font_variant_alternates: string = "fontVariantAlternates"
+    font_variant_caps: string = "fontVariantCaps"
+    font_variant_east_asian: string = "fontVariantEastAsian"
+    font_variant_emoji: string = "fontVariantEmoji"
+    font_variant_ligatures: string = "fontVariantLigatures"
+    font_variant_numeric: string = "fontVariantNumeric"
+    font_variant_position: string = "fontVariantPosition"
+    font_variation_settings: string = "fontVariationSettings"
+    font_weight: string = "fontWeight"
+    font_width: string = "fontWidth"
+    footnote_display: string = "footnoteDisplay"
+    footnote_policy: string = "footnotePolicy"
+    forced_color_adjust: string = "forcedColorAdjust"
+    frame_sizing: string = "frameSizing"
+    front_limit: string = "frontLimit"
+    gap: string
+    glyph_orientation_vertical: string = "glyphOrientationVertical"
+    grid: string
+    grid_area: string = "gridArea"
+    grid_auto_columns: string = "gridAutoColumns"
+    grid_auto_flow: string = "gridAutoFlow"
+    grid_auto_rows: string = "gridAutoRows"
+    grid_column: string = "gridColumn"
+    grid_column_end: string = "gridColumnEnd"
+    grid_column_start: string = "gridColumnStart"
+    grid_row: string = "gridRow"
+    grid_row_end: string = "gridRowEnd"
+    grid_row_start: string = "gridRowStart"
+    grid_template: string = "gridTemplate"
+    grid_template_areas: string = "gridTemplateAreas"
+    grid_template_columns: string = "gridTemplateColumns"
+    grid_template_rows: string = "gridTemplateRows"
+    hanging_punctuation: string = "hangingPunctuation"
+    height: string
+    hyphenate_character: string = "hyphenateCharacter"
+    hyphenate_limit_chars: string = "hyphenateLimitChars"
+    hyphenate_limit_last: string = "hyphenateLimitLast"
+    hyphenate_limit_lines: string = "hyphenateLimitLines"
+    hyphenate_limit_zone: string = "hyphenateLimitZone"
+    hyphens: string
+    image_animation: string = "imageAnimation"
+    image_orientation: string = "imageOrientation"
+    image_rendering: string = "imageRendering"
+    image_resolution: string = "imageResolution"
+    initial_letter: string = "initialLetter"
+    initial_letter_align: string = "initialLetterAlign"
+    initial_letter_wrap: string = "initialLetterWrap"
+    inline_size: string = "inlineSize"
+    inline_sizing: string = "inlineSizing"
+    input_security: string = "inputSecurity"
+    inset: string
+    inset_back: string = "insetBack"
+    inset_block: string = "insetBlock"
+    inset_block_end: string = "insetBlockEnd"
+    inset_block_start: string = "insetBlockStart"
+    inset_bottom: string = "insetBottom"
+    inset_front: string = "insetFront"
+    inset_inline: string = "insetInline"
+    inset_inline_end: string = "insetInlineEnd"
+    inset_inline_start: string = "insetInlineStart"
+    inset_left: string = "insetLeft"
+    inset_right: string = "insetRight"
+    inset_top: string = "insetTop"
+    interactivity: string
+    interest_delay: string = "interestDelay"
+    interest_delay_end: string = "interestDelayEnd"
+    interest_delay_start: string = "interestDelayStart"
+    interpolate_size: string = "interpolateSize"
+    isolation: string
+    justify_content: string = "justifyContent"
+    justify_items: string = "justifyItems"
+    justify_self: string = "justifySelf"
+    left: string
+    letter_spacing: string = "letterSpacing"
+    lighting_color: string = "lightingColor"
+    line_break: string = "lineBreak"
+    line_clamp: string = "lineClamp"
+    line_fit_edge: string = "lineFitEdge"
+    line_grid: string = "lineGrid"
+    line_height: string = "lineHeight"
+    line_height_step: string = "lineHeightStep"
+    line_padding: string = "linePadding"
+    line_snap: string = "lineSnap"
+    link_parameters: string = "linkParameters"
+    list_style: string = "listStyle"
+    list_style_image: string = "listStyleImage"
+    list_style_position: string = "listStylePosition"
+    list_style_type: string = "listStyleType"
+    margin: string
+    margin_block: string = "marginBlock"
+    margin_block_end: string = "marginBlockEnd"
+    margin_block_start: string = "marginBlockStart"
+    margin_bottom: string = "marginBottom"
+    margin_break: string = "marginBreak"
+    margin_inline: string = "marginInline"
+    margin_inline_end: string = "marginInlineEnd"
+    margin_inline_start: string = "marginInlineStart"
+    margin_left: string = "marginLeft"
+    margin_right: string = "marginRight"
+    margin_top: string = "marginTop"
+    margin_trim: string = "marginTrim"
+    marker: string
+    marker_end: string = "markerEnd"
+    marker_mid: string = "markerMid"
+    marker_side: string = "markerSide"
+    marker_start: string = "markerStart"
+    mask: string
+    mask_border: string = "maskBorder"
+    mask_border_mode: string = "maskBorderMode"
+    mask_border_outset: string = "maskBorderOutset"
+    mask_border_repeat: string = "maskBorderRepeat"
+    mask_border_slice: string = "maskBorderSlice"
+    mask_border_source: string = "maskBorderSource"
+    mask_border_width: string = "maskBorderWidth"
+    mask_clip: string = "maskClip"
+    mask_composite: string = "maskComposite"
+    mask_image: string = "maskImage"
+    mask_mode: string = "maskMode"
+    mask_origin: string = "maskOrigin"
+    mask_position: string = "maskPosition"
+    mask_repeat: string = "maskRepeat"
+    mask_size: string = "maskSize"
+    mask_type: string = "maskType"
+    math_depth: string = "mathDepth"
+    math_shift: string = "mathShift"
+    math_style: string = "mathStyle"
+    max_block_size: string = "maxBlockSize"
+    max_height: string = "maxHeight"
+    max_inline_size: string = "maxInlineSize"
+    max_lines: string = "maxLines"
+    max_size: string = "maxSize"
+    max_width: string = "maxWidth"
+    min_block_size: string = "minBlockSize"
+    min_height: string = "minHeight"
+    min_inline_size: string = "minInlineSize"
+    min_intrinsic_sizing: string = "minIntrinsicSizing"
+    min_size: string = "minSize"
+    min_width: string = "minWidth"
+    mix_blend_mode: string = "mixBlendMode"
+    nav_down: string = "navDown"
+    nav_left: string = "navLeft"
+    nav_right: string = "navRight"
+    nav_up: string = "navUp"
+    object_fit: string = "objectFit"
+    object_position: string = "objectPosition"
+    object_view_box: string = "objectViewBox"
+    offset: string
+    offset_anchor: string = "offsetAnchor"
+    offset_distance: string = "offsetDistance"
+    offset_path: string = "offsetPath"
+    offset_position: string = "offsetPosition"
+    offset_rotate: string = "offsetRotate"
+    opacity: string
+    order: string
+    orphans: string
+    outline: string
+    outline_color: string = "outlineColor"
+    outline_offset: string = "outlineOffset"
+    outline_style: string = "outlineStyle"
+    outline_width: string = "outlineWidth"
+    overflow: string
+    overflow_anchor: string = "overflowAnchor"
+    overflow_block: string = "overflowBlock"
+    overflow_clip_margin: string = "overflowClipMargin"
+    overflow_clip_margin_block: string = "overflowClipMarginBlock"
+    overflow_clip_margin_block_end: string = "overflowClipMarginBlockEnd"
+    overflow_clip_margin_block_start: string = "overflowClipMarginBlockStart"
+    overflow_clip_margin_bottom: string = "overflowClipMarginBottom"
+    overflow_clip_margin_inline: string = "overflowClipMarginInline"
+    overflow_clip_margin_inline_end: string = "overflowClipMarginInlineEnd"
+    overflow_clip_margin_inline_start: string = "overflowClipMarginInlineStart"
+    overflow_clip_margin_left: string = "overflowClipMarginLeft"
+    overflow_clip_margin_right: string = "overflowClipMarginRight"
+    overflow_clip_margin_top: string = "overflowClipMarginTop"
+    overflow_inline: string = "overflowInline"
+    overflow_wrap: string = "overflowWrap"
+    overflow_x: string = "overflowX"
+    overflow_y: string = "overflowY"
+    overlay: string
+    overscroll_behavior: string = "overscrollBehavior"
+    overscroll_behavior_block: string = "overscrollBehaviorBlock"
+    overscroll_behavior_inline: string = "overscrollBehaviorInline"
+    overscroll_behavior_x: string = "overscrollBehaviorX"
+    overscroll_behavior_y: string = "overscrollBehaviorY"
+    overscroll_container_type: string = "overscrollContainerType"
+    padding: string
+    padding_block: string = "paddingBlock"
+    padding_block_end: string = "paddingBlockEnd"
+    padding_block_start: string = "paddingBlockStart"
+    padding_bottom: string = "paddingBottom"
+    padding_inline: string = "paddingInline"
+    padding_inline_end: string = "paddingInlineEnd"
+    padding_inline_start: string = "paddingInlineStart"
+    padding_left: string = "paddingLeft"
+    padding_right: string = "paddingRight"
+    padding_top: string = "paddingTop"
+    page: string
+    page_break_after: string = "pageBreakAfter"
+    page_break_before: string = "pageBreakBefore"
+    page_break_inside: string = "pageBreakInside"
+    paint_order: string = "paintOrder"
+    path_length: string = "pathLength"
+    pause: string
+    pause_after: string = "pauseAfter"
+    pause_before: string = "pauseBefore"
+    perspective: string
+    perspective_origin: string = "perspectiveOrigin"
+    place_content: string = "placeContent"
+    place_items: string = "placeItems"
+    place_self: string = "placeSelf"
+    pointer_events: string = "pointerEvents"
+    pointer_timeline: string = "pointerTimeline"
+    pointer_timeline_axis: string = "pointerTimelineAxis"
+    pointer_timeline_name: string = "pointerTimelineName"
+    portal_action: string = "portalAction"
+    portal_stage: string = "portalStage"
+    portal_transform: string = "portalTransform"
+    position: string
+    position_anchor: string = "positionAnchor"
+    position_area: string = "positionArea"
+    position_context: string = "positionContext"
+    position_try: string = "positionTry"
+    position_try_fallbacks: string = "positionTryFallbacks"
+    position_try_order: string = "positionTryOrder"
+    position_visibility: string = "positionVisibility"
+    print_color_adjust: string = "printColorAdjust"
+    quotes: string
+    r: string
+    reading_flow: string = "readingFlow"
+    reading_order: string = "readingOrder"
+    region_fragment: string = "regionFragment"
+    resize: string
+    rest: string
+    rest_after: string = "restAfter"
+    rest_before: string = "restBefore"
+    right: string
+    rotate: string
+    row_gap: string = "rowGap"
+    row_rule: string = "rowRule"
+    row_rule_break: string = "rowRuleBreak"
+    row_rule_color: string = "rowRuleColor"
+    row_rule_inset: string = "rowRuleInset"
+    row_rule_inset_cap: string = "rowRuleInsetCap"
+    row_rule_inset_cap_end: string = "rowRuleInsetCapEnd"
+    row_rule_inset_cap_start: string = "rowRuleInsetCapStart"
+    row_rule_inset_end: string = "rowRuleInsetEnd"
+    row_rule_inset_junction: string = "rowRuleInsetJunction"
+    row_rule_inset_junction_end: string = "rowRuleInsetJunctionEnd"
+    row_rule_inset_junction_start: string = "rowRuleInsetJunctionStart"
+    row_rule_inset_start: string = "rowRuleInsetStart"
+    row_rule_style: string = "rowRuleStyle"
+    row_rule_visibility_items: string = "rowRuleVisibilityItems"
+    row_rule_width: string = "rowRuleWidth"
+    ruby_align: string = "rubyAlign"
+    ruby_merge: string = "rubyMerge"
+    ruby_overhang: string = "rubyOverhang"
+    ruby_position: string = "rubyPosition"
+    rule: string
+    rule_break: string = "ruleBreak"
+    rule_color: string = "ruleColor"
+    rule_inset: string = "ruleInset"
+    rule_inset_cap: string = "ruleInsetCap"
+    rule_inset_end: string = "ruleInsetEnd"
+    rule_inset_junction: string = "ruleInsetJunction"
+    rule_inset_start: string = "ruleInsetStart"
+    rule_overlap: string = "ruleOverlap"
+    rule_style: string = "ruleStyle"
+    rule_visibility_items: string = "ruleVisibilityItems"
+    rule_width: string = "ruleWidth"
+    rx: string
+    ry: string
+    scale: string
+    scroll_axis_lock: string = "scrollAxisLock"
+    scroll_behavior: string = "scrollBehavior"
+    scroll_initial_target: string = "scrollInitialTarget"
+    scroll_margin: string = "scrollMargin"
+    scroll_margin_block: string = "scrollMarginBlock"
+    scroll_margin_block_end: string = "scrollMarginBlockEnd"
+    scroll_margin_block_start: string = "scrollMarginBlockStart"
+    scroll_margin_bottom: string = "scrollMarginBottom"
+    scroll_margin_inline: string = "scrollMarginInline"
+    scroll_margin_inline_end: string = "scrollMarginInlineEnd"
+    scroll_margin_inline_start: string = "scrollMarginInlineStart"
+    scroll_margin_left: string = "scrollMarginLeft"
+    scroll_margin_right: string = "scrollMarginRight"
+    scroll_margin_top: string = "scrollMarginTop"
+    scroll_marker_group: string = "scrollMarkerGroup"
+    scroll_padding: string = "scrollPadding"
+    scroll_padding_block: string = "scrollPaddingBlock"
+    scroll_padding_block_end: string = "scrollPaddingBlockEnd"
+    scroll_padding_block_start: string = "scrollPaddingBlockStart"
+    scroll_padding_bottom: string = "scrollPaddingBottom"
+    scroll_padding_inline: string = "scrollPaddingInline"
+    scroll_padding_inline_end: string = "scrollPaddingInlineEnd"
+    scroll_padding_inline_start: string = "scrollPaddingInlineStart"
+    scroll_padding_left: string = "scrollPaddingLeft"
+    scroll_padding_right: string = "scrollPaddingRight"
+    scroll_padding_top: string = "scrollPaddingTop"
+    scroll_snap_align: string = "scrollSnapAlign"
+    scroll_snap_stop: string = "scrollSnapStop"
+    scroll_snap_type: string = "scrollSnapType"
+    scroll_target_group: string = "scrollTargetGroup"
+    scroll_timeline: string = "scrollTimeline"
+    scroll_timeline_axis: string = "scrollTimelineAxis"
+    scroll_timeline_name: string = "scrollTimelineName"
+    scrollbar_color: string = "scrollbarColor"
+    scrollbar_gutter: string = "scrollbarGutter"
+    scrollbar_width: string = "scrollbarWidth"
+    shape_image_threshold: string = "shapeImageThreshold"
+    shape_inside: string = "shapeInside"
+    shape_margin: string = "shapeMargin"
+    shape_outside: string = "shapeOutside"
+    shape_padding: string = "shapePadding"
+    shape_rendering: string = "shapeRendering"
+    size: string
+    slider_orientation: string = "sliderOrientation"
+    spatial: string
+    spatial_navigation_action: string = "spatialNavigationAction"
+    spatial_navigation_contain: string = "spatialNavigationContain"
+    spatial_navigation_function: string = "spatialNavigationFunction"
+    speak: string
+    speak_as: string = "speakAs"
+    stop_color: string = "stopColor"
+    stop_opacity: string = "stopOpacity"
+    string_set: string = "stringSet"
+    stroke: string
+    stroke_align: string = "strokeAlign"
+    stroke_alignment: string = "strokeAlignment"
+    stroke_break: string = "strokeBreak"
+    stroke_color: string = "strokeColor"
+    stroke_dash_corner: string = "strokeDashCorner"
+    stroke_dash_justify: string = "strokeDashJustify"
+    stroke_dashadjust: string = "strokeDashadjust"
+    stroke_dasharray: string = "strokeDasharray"
+    stroke_dashcorner: string = "strokeDashcorner"
+    stroke_dashoffset: string = "strokeDashoffset"
+    stroke_image: string = "strokeImage"
+    stroke_linecap: string = "strokeLinecap"
+    stroke_linejoin: string = "strokeLinejoin"
+    stroke_miterlimit: string = "strokeMiterlimit"
+    stroke_opacity: string = "strokeOpacity"
+    stroke_origin: string = "strokeOrigin"
+    stroke_position: string = "strokePosition"
+    stroke_repeat: string = "strokeRepeat"
+    stroke_size: string = "strokeSize"
+    stroke_width: string = "strokeWidth"
+    tab_size: string = "tabSize"
+    table_layout: string = "tableLayout"
+    text_align: string = "textAlign"
+    text_align_all: string = "textAlignAll"
+    text_align_last: string = "textAlignLast"
+    text_anchor: string = "textAnchor"
+    text_autospace: string = "textAutospace"
+    text_autospace_size: string = "textAutospaceSize"
+    text_box: string = "textBox"
+    text_box_edge: string = "textBoxEdge"
+    text_box_trim: string = "textBoxTrim"
+    text_combine_upright: string = "textCombineUpright"
+    text_decoration: string = "textDecoration"
+    text_decoration_color: string = "textDecorationColor"
+    text_decoration_inset: string = "textDecorationInset"
+    text_decoration_line: string = "textDecorationLine"
+    text_decoration_skip: string = "textDecorationSkip"
+    text_decoration_skip_box: string = "textDecorationSkipBox"
+    text_decoration_skip_ink: string = "textDecorationSkipInk"
+    text_decoration_skip_self: string = "textDecorationSkipSelf"
+    text_decoration_skip_spaces: string = "textDecorationSkipSpaces"
+    text_decoration_style: string = "textDecorationStyle"
+    text_decoration_thickness: string = "textDecorationThickness"
+    text_emphasis: string = "textEmphasis"
+    text_emphasis_color: string = "textEmphasisColor"
+    text_emphasis_position: string = "textEmphasisPosition"
+    text_emphasis_skip: string = "textEmphasisSkip"
+    text_emphasis_style: string = "textEmphasisStyle"
+    text_fit: string = "textFit"
+    text_group_align: string = "textGroupAlign"
+    text_indent: string = "textIndent"
+    text_justify: string = "textJustify"
+    text_orientation: string = "textOrientation"
+    text_overflow: string = "textOverflow"
+    text_rendering: string = "textRendering"
+    text_shadow: string = "textShadow"
+    text_size_adjust: string = "textSizeAdjust"
+    text_spacing: string = "textSpacing"
+    text_spacing_trim: string = "textSpacingTrim"
+    text_transform: string = "textTransform"
+    text_underline_offset: string = "textUnderlineOffset"
+    text_underline_position: string = "textUnderlinePosition"
+    text_wrap: string = "textWrap"
+    text_wrap_mode: string = "textWrapMode"
+    text_wrap_style: string = "textWrapStyle"
+    timeline_scope: string = "timelineScope"
+    timeline_trigger: string = "timelineTrigger"
+    timeline_trigger_activation_range: string = "timelineTriggerActivationRange"
+    timeline_trigger_activation_range_end: string = "timelineTriggerActivationRangeEnd"
+    timeline_trigger_activation_range_start: string = "timelineTriggerActivationRangeStart"
+    timeline_trigger_active_range: string = "timelineTriggerActiveRange"
+    timeline_trigger_active_range_end: string = "timelineTriggerActiveRangeEnd"
+    timeline_trigger_active_range_start: string = "timelineTriggerActiveRangeStart"
+    timeline_trigger_name: string = "timelineTriggerName"
+    timeline_trigger_range: string = "timelineTriggerRange"
+    timeline_trigger_source: string = "timelineTriggerSource"
+    top: string
+    touch_action: string = "touchAction"
+    transform: string
+    transform_box: string = "transformBox"
+    transform_origin: string = "transformOrigin"
+    transform_style: string = "transformStyle"
+    transition: string
+    transition_behavior: string = "transitionBehavior"
+    transition_delay: string = "transitionDelay"
+    transition_duration: string = "transitionDuration"
+    transition_property: string = "transitionProperty"
+    transition_timing_function: string = "transitionTimingFunction"
+    translate: string
+    trigger_scope: string = "triggerScope"
+    unicode_bidi: string = "unicodeBidi"
+    user_select: string = "userSelect"
+    vector_effect: string = "vectorEffect"
+    vertical_align: string = "verticalAlign"
+    view_timeline: string = "viewTimeline"
+    view_timeline_axis: string = "viewTimelineAxis"
+    view_timeline_inset: string = "viewTimelineInset"
+    view_timeline_name: string = "viewTimelineName"
+    view_transition_class: string = "viewTransitionClass"
+    view_transition_group: string = "viewTransitionGroup"
+    view_transition_name: string = "viewTransitionName"
+    view_transition_scope: string = "viewTransitionScope"
+    visibility: string
+    voice_balance: string = "voiceBalance"
+    voice_duration: string = "voiceDuration"
+    voice_family: string = "voiceFamily"
+    voice_pitch: string = "voicePitch"
+    voice_range: string = "voiceRange"
+    voice_rate: string = "voiceRate"
+    voice_stress: string = "voiceStress"
+    voice_volume: string = "voiceVolume"
+    white_space: string = "whiteSpace"
+    white_space_collapse: string = "whiteSpaceCollapse"
+    white_space_trim: string = "whiteSpaceTrim"
+    widows: string
+    width: string
+    will_change: string = "willChange"
+    window_drag: string = "windowDrag"
+    word_break: string = "wordBreak"
+    word_space_transform: string = "wordSpaceTransform"
+    word_spacing: string = "wordSpacing"
+    wrap_after: string = "wrapAfter"
+    wrap_before: string = "wrapBefore"
+    wrap_flow: string = "wrapFlow"
+    wrap_inside: string = "wrapInside"
+    wrap_through: string = "wrapThrough"
+    writing_mode: string = "writingMode"
+    x: string
+    y: string
+    z_align_items: string = "zAlignItems"
+    z_align_self: string = "zAlignSelf"
+    z_index: string = "zIndex"
+    zoom: string
+  }
+  type CSSStyleRule: CSSGroupingRule {
+    let style_map: StylePropertyMap = "styleMap"
+    selector_text: string = "selectorText"
+    let style: CSSStyleProperties
+  }
+  type CSSStyleSheet: StyleSheet {
+    f new(options?: CSSStyleSheetInit): CSSStyleSheet
+    let owner_rule: Option<CSSRule> = "ownerRule"
+    let css_rules: CSSRuleList = "cssRules"
+    f insert_rule(self, rule: string, index?: u32): u32 = "insertRule"
+    f delete_rule(self, index: u32) = "deleteRule"
+    f replace(self, text: string): Task<Result<CSSStyleSheet, BrowserError>>
+    f replace_sync(self, text: string) = "replaceSync"
+    let rules: CSSRuleList
+    f add_rule(self, selector?: string, style?: string, index?: u32): i32 = "addRule"
+    f remove_rule(self, index?: u32) = "removeRule"
+  }
+  type MediaList {
+    media_text: string = "mediaText"
+    let length: u32
+    f item(self, index: u32): Option<string>
+    f append_medium(self, medium: string) = "appendMedium"
+    f delete_medium(self, medium: string) = "deleteMedium"
+    f to_string(self): string = "toString"
+    f for(self): [string]
+  }
+  type StyleSheet {
+    let type: string
+    let href: Option<string>
+    let owner_node: Option<Element | ProcessingInstruction> = "ownerNode"
+    let parent_style_sheet: Option<CSSStyleSheet> = "parentStyleSheet"
+    let title: Option<string>
+    let media: MediaList
+    disabled: boolean
+  }
+  type StyleSheetList {
+    f item(self, index: u32): Option<CSSStyleSheet>
+    let length: u32
+    f for(self): [CSSStyleSheet]
+  }
+  type CSSStyleSheetInit = {
+    base_url?: Option<string> = "baseURL"
+    media?: MediaList | string
+    disabled?: boolean
+  }
+}

@@ -1,0 +1,24 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Document Picture-in-Picture Specification: https://wicg.github.io/document-picture-in-picture/
+
+pub extern "js" {
+  type DocumentPictureInPicture: EventTarget {
+    f request_window(self, options?: DocumentPictureInPictureOptions): Task<Result<Window, BrowserError>> = "requestWindow"
+    let window: Option<Window>
+    onenter: Option<f(DocumentPictureInPictureEvent)>
+  }
+  type DocumentPictureInPictureEvent: Event {
+    f new(type: string, event_init_dict: DocumentPictureInPictureEventInit): DocumentPictureInPictureEvent
+    let window: Window
+  }
+  type DocumentPictureInPictureEventInit: EventInit = {
+    window: Window
+  }
+  type DocumentPictureInPictureOptions = {
+    width?: f64
+    height?: f64
+    disallow_return_to_opener?: boolean = "disallowReturnToOpener"
+    prefer_initial_window_placement?: boolean = "preferInitialWindowPlacement"
+  }
+}

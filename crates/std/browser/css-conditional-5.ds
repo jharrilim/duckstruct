@@ -1,0 +1,22 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Conditional Rules Module Level 5: https://drafts.csswg.org/css-conditional-5/
+
+pub extern "js" {
+  type CSSContainerRule: CSSConditionRule {
+    let container_name: string = "containerName"
+    let container_query: string = "containerQuery"
+    let conditions: [CSSContainerCondition]
+  }
+  type CSSSupportsConditionRule: CSSGroupingRule {
+    let name: string
+  }
+  type ContainerQueryList {
+    let query: string
+    let matches: boolean
+  }
+  type CSSContainerCondition = {
+    name: string
+    query: string
+  }
+}

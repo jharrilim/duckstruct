@@ -1,0 +1,437 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebRTC: Real-Time Communication in Browsers: https://w3c.github.io/webrtc-pc/
+
+pub extern "js" {
+  type RTCCertificate {
+    let expires: f64
+    f get_fingerprints(self): [RTCDtlsFingerprint] = "getFingerprints"
+  }
+  type RTCDTMFSender: EventTarget {
+    f insert_dtmf(self, tones: string, duration?: u32, inter_tone_gap?: u32) = "insertDTMF"
+    ontonechange: Option<f(RTCDTMFToneChangeEvent)>
+    let can_insert_dtmf: boolean = "canInsertDTMF"
+    let tone_buffer: string = "toneBuffer"
+  }
+  type RTCDTMFToneChangeEvent: Event {
+    f new(type: string, event_init_dict?: RTCDTMFToneChangeEventInit): RTCDTMFToneChangeEvent
+    let tone: string
+  }
+  type RTCDataChannel: EventTarget {
+    let priority: RTCPriorityType
+    let label: string
+    let ordered: boolean
+    let max_packet_life_time: Option<i32> = "maxPacketLifeTime"
+    let max_retransmits: Option<i32> = "maxRetransmits"
+    let protocol: string
+    let negotiated: boolean
+    let id: Option<i32>
+    let ready_state: RTCDataChannelState = "readyState"
+    let buffered_amount: u32 = "bufferedAmount"
+    buffered_amount_low_threshold: u32 = "bufferedAmountLowThreshold"
+    onopen: Option<f(Event)>
+    onbufferedamountlow: Option<f(Event)>
+    onerror: Option<f(RTCErrorEvent)>
+    onclosing: Option<f(Event)>
+    onclose: Option<f(Event)>
+    f close(self)
+    onmessage: Option<f(MessageEvent)>
+    binary_type: BinaryType = "binaryType"
+    f send(self, data: string)
+    f send(self, data: Blob)
+    f send(self, data: ArrayBuffer)
+    f send(self, data: BufferSource)
+  }
+  type RTCDataChannelEvent: Event {
+    f new(type: string, event_init_dict: RTCDataChannelEventInit): RTCDataChannelEvent
+    let channel: RTCDataChannel
+  }
+  type RTCDtlsTransport: EventTarget {
+    let ice_transport: RTCIceTransport = "iceTransport"
+    let state: RTCDtlsTransportState
+    f get_remote_certificates(self): [ArrayBuffer] = "getRemoteCertificates"
+    onstatechange: Option<f(Event)>
+    onerror: Option<f(RTCErrorEvent)>
+  }
+  type RTCError: DOMException {
+    let http_request_status_code: Option<i32> = "httpRequestStatusCode"
+    f new(init: RTCErrorInit, message?: string): RTCError
+    let error_detail: RTCErrorDetailType = "errorDetail"
+    let sdp_line_number: Option<i32> = "sdpLineNumber"
+    let sctp_cause_code: Option<i32> = "sctpCauseCode"
+    let received_alert: Option<u32> = "receivedAlert"
+    let sent_alert: Option<u32> = "sentAlert"
+  }
+  type RTCErrorEvent: Event {
+    f new(type: string, event_init_dict: RTCErrorEventInit): RTCErrorEvent
+    let error: RTCError
+  }
+  type RTCIceCandidate {
+    f new(candidate_init_dict?: RTCLocalIceCandidateInit): RTCIceCandidate
+    let candidate: string
+    let sdp_mid: Option<string> = "sdpMid"
+    let sdp_mline_index: Option<i32> = "sdpMLineIndex"
+    let foundation: Option<string>
+    let component: Option<RTCIceComponent>
+    let priority: Option<u32>
+    let address: Option<string>
+    let protocol: Option<RTCIceProtocol>
+    let port: Option<i32>
+    let type: Option<RTCIceCandidateType>
+    let tcp_type: Option<RTCIceTcpCandidateType> = "tcpType"
+    let related_address: Option<string> = "relatedAddress"
+    let related_port: Option<i32> = "relatedPort"
+    let username_fragment: Option<string> = "usernameFragment"
+    let relay_protocol: Option<RTCIceServerTransportProtocol> = "relayProtocol"
+    let url: Option<string>
+    f to_json(self): RTCIceCandidateInit = "toJSON"
+  }
+  type RTCIceCandidatePair {
+    let local: RTCIceCandidate
+    let remote: RTCIceCandidate
+  }
+  type RTCIceTransport: EventTarget {
+    onicecandidatepairadd: Option<f(RTCIceCandidatePairEvent)>
+    onicecandidatepairremove: Option<f(RTCIceCandidatePairEvent)>
+    onicecandidatepairnominate: Option<f(RTCIceCandidatePairEvent)>
+    f select_candidate_pair(self, candidate_pair: RTCIceCandidatePair): Task<Result<_, BrowserError>> = "selectCandidatePair"
+    f remove_candidate_pair(self, candidate_pair: RTCIceCandidatePair): Task<Result<_, BrowserError>> = "removeCandidatePair"
+    f new(): RTCIceTransport
+    f gather(self, options?: RTCIceGatherOptions)
+    f start(self, remote_parameters?: RTCIceParameters, role?: RTCIceRole)
+    f stop(self)
+    f add_remote_candidate(self, remote_candidate?: RTCIceCandidateInit | RTCIceCandidate) = "addRemoteCandidate"
+    onerror: Option<f(Event)>
+    onicecandidate: Option<f(RTCPeerConnectionIceEvent)>
+    let role: Option<RTCIceRole>
+    let component: RTCIceComponent
+    let state: RTCIceTransportState
+    let gathering_state: RTCIceGathererState = "gatheringState"
+    f get_local_candidates(self): [RTCIceCandidate] = "getLocalCandidates"
+    f get_remote_candidates(self): [RTCIceCandidate] = "getRemoteCandidates"
+    f get_selected_candidate_pair(self): Option<RTCIceCandidatePair> = "getSelectedCandidatePair"
+    f get_local_parameters(self): Option<RTCIceParameters> = "getLocalParameters"
+    f get_remote_parameters(self): Option<RTCIceParameters> = "getRemoteParameters"
+    onstatechange: Option<f(Event)>
+    ongatheringstatechange: Option<f(Event)>
+    onselectedcandidatepairchange: Option<f(Event)>
+  }
+  type RTCPeerConnection: EventTarget {
+    f start_diagnostic_logging(options?: RTCDiagnosticLoggingOptions): string = "startDiagnosticLogging"
+    f stop_diagnostic_logging() = "stopDiagnosticLogging"
+    f cancel_diagnostic_logging() = "cancelDiagnosticLogging"
+    f set_identity_provider(self, provider: string, options?: RTCIdentityProviderOptions) = "setIdentityProvider"
+    f get_identity_assertion(self): Task<Result<string, BrowserError>> = "getIdentityAssertion"
+    let peer_identity: Task<Result<RTCIdentityAssertion, BrowserError>> = "peerIdentity"
+    let idp_login_url: Option<string> = "idpLoginUrl"
+    let idp_error_info: Option<string> = "idpErrorInfo"
+    f new(configuration?: RTCConfiguration): RTCPeerConnection
+    f create_offer(self, options?: RTCOfferOptions): Task<Result<RTCSessionDescriptionInit, BrowserError>> = "createOffer"
+    f create_offer(self, success_callback: f(RTCSessionDescriptionInit), failure_callback: f(DOMException), options?: RTCOfferOptions): Task<Result<_, BrowserError>> = "createOffer"
+    f create_answer(self, options?: RTCAnswerOptions): Task<Result<RTCSessionDescriptionInit, BrowserError>> = "createAnswer"
+    f create_answer(self, success_callback: f(RTCSessionDescriptionInit), failure_callback: f(DOMException)): Task<Result<_, BrowserError>> = "createAnswer"
+    f set_local_description(self, description?: RTCLocalSessionDescriptionInit | RTCSessionDescriptionInit | RTCSessionDescription): Task<Result<_, BrowserError>> = "setLocalDescription"
+    f set_local_description(self, description: RTCLocalSessionDescriptionInit | RTCSessionDescriptionInit | RTCSessionDescription, success_callback: f(), failure_callback: f(DOMException)): Task<Result<_, BrowserError>> = "setLocalDescription"
+    let local_description: Option<RTCSessionDescription> = "localDescription"
+    let current_local_description: Option<RTCSessionDescription> = "currentLocalDescription"
+    let pending_local_description: Option<RTCSessionDescription> = "pendingLocalDescription"
+    f set_remote_description(self, description: RTCSessionDescriptionInit | RTCSessionDescription): Task<Result<_, BrowserError>> = "setRemoteDescription"
+    f set_remote_description(self, description: RTCSessionDescriptionInit | RTCSessionDescription, success_callback: f(), failure_callback: f(DOMException)): Task<Result<_, BrowserError>> = "setRemoteDescription"
+    let remote_description: Option<RTCSessionDescription> = "remoteDescription"
+    let current_remote_description: Option<RTCSessionDescription> = "currentRemoteDescription"
+    let pending_remote_description: Option<RTCSessionDescription> = "pendingRemoteDescription"
+    f add_ice_candidate(self, candidate?: RTCIceCandidateInit | RTCIceCandidate): Task<Result<_, BrowserError>> = "addIceCandidate"
+    f add_ice_candidate(self, candidate: RTCIceCandidateInit | RTCIceCandidate, success_callback: f(), failure_callback: f(DOMException)): Task<Result<_, BrowserError>> = "addIceCandidate"
+    let signaling_state: RTCSignalingState = "signalingState"
+    let ice_gathering_state: RTCIceGatheringState = "iceGatheringState"
+    let ice_connection_state: RTCIceConnectionState = "iceConnectionState"
+    let connection_state: RTCPeerConnectionState = "connectionState"
+    let can_trickle_ice_candidates: Option<boolean> = "canTrickleIceCandidates"
+    f restart_ice(self) = "restartIce"
+    f get_configuration(self): RTCConfiguration = "getConfiguration"
+    f set_configuration(self, configuration?: RTCConfiguration) = "setConfiguration"
+    f close(self)
+    onnegotiationneeded: Option<f(Event)>
+    onicecandidate: Option<f(RTCPeerConnectionIceEvent)>
+    onicecandidateerror: Option<f(RTCPeerConnectionIceErrorEvent)>
+    onsignalingstatechange: Option<f(Event)>
+    oniceconnectionstatechange: Option<f(Event)>
+    onicegatheringstatechange: Option<f(Event)>
+    onconnectionstatechange: Option<f(Event)>
+    f generate_certificate(keygen_algorithm: JsValue): Task<Result<RTCCertificate, BrowserError>> = "generateCertificate"
+    f get_senders(self): [RTCRtpSender] = "getSenders"
+    f get_receivers(self): [RTCRtpReceiver] = "getReceivers"
+    f get_transceivers(self): [RTCRtpTransceiver] = "getTransceivers"
+    f add_track(self, track: MediaStreamTrack, streams: ...MediaStream): RTCRtpSender = "addTrack"
+    f remove_track(self, sender: RTCRtpSender) = "removeTrack"
+    f add_transceiver(self, track_or_kind: MediaStreamTrack | string, init?: RTCRtpTransceiverInit): RTCRtpTransceiver = "addTransceiver"
+    ontrack: Option<f(RTCTrackEvent)>
+    let sctp: Option<RTCSctpTransport>
+    f create_data_channel(self, label: string, data_channel_dict?: RTCDataChannelInit): RTCDataChannel = "createDataChannel"
+    ondatachannel: Option<f(RTCDataChannelEvent)>
+    f get_stats(self, selector?: Option<MediaStreamTrack>): Task<Result<RTCStatsReport, BrowserError>> = "getStats"
+  }
+  type RTCPeerConnectionIceErrorEvent: Event {
+    f new(type: string, event_init_dict: RTCPeerConnectionIceErrorEventInit): RTCPeerConnectionIceErrorEvent
+    let address: Option<string>
+    let port: Option<i32>
+    let url: string
+    let error_code: i32 = "errorCode"
+    let error_text: string = "errorText"
+  }
+  type RTCPeerConnectionIceEvent: Event {
+    f new(type: string, event_init_dict?: RTCPeerConnectionIceEventInit): RTCPeerConnectionIceEvent
+    let candidate: Option<RTCIceCandidate>
+    let url: Option<string>
+  }
+  type RTCRtpReceiver {
+    transform: Option<RTCRtpSFrameDecryptor | RTCRtpScriptTransform>
+    onssrcchange: Option<f(Event)>
+    oncsrcchange: Option<f(Event)>
+    f disable_hardware_decoding() = "disableHardwareDecoding"
+    let track: MediaStreamTrack
+    let transport: Option<RTCDtlsTransport>
+    f get_capabilities(kind: string): Option<RTCRtpCapabilities> = "getCapabilities"
+    f get_parameters(self): RTCRtpReceiveParameters = "getParameters"
+    f get_contributing_sources(self): [RTCRtpContributingSource] = "getContributingSources"
+    f get_synchronization_sources(self): [RTCRtpSynchronizationSource] = "getSynchronizationSources"
+    f get_stats(self): Task<Result<RTCStatsReport, BrowserError>> = "getStats"
+    jitter_buffer_target: Option<f64> = "jitterBufferTarget"
+  }
+  type RTCRtpSender {
+    transform: Option<RTCRtpSFrameEncryptor | RTCRtpScriptTransform>
+    f disable_hardware_encoding() = "disableHardwareEncoding"
+    let track: Option<MediaStreamTrack>
+    let transport: Option<RTCDtlsTransport>
+    f get_capabilities(kind: string): Option<RTCRtpCapabilities> = "getCapabilities"
+    f set_parameters(self, parameters: RTCRtpSendParameters, set_parameter_options?: RTCSetParameterOptions): Task<Result<_, BrowserError>> = "setParameters"
+    f get_parameters(self): RTCRtpSendParameters = "getParameters"
+    f replace_track(self, with_track: Option<MediaStreamTrack>): Task<Result<_, BrowserError>> = "replaceTrack"
+    f set_streams(self, streams: ...MediaStream) = "setStreams"
+    f get_stats(self): Task<Result<RTCStatsReport, BrowserError>> = "getStats"
+    let dtmf: Option<RTCDTMFSender>
+  }
+  type RTCRtpTransceiver {
+    f get_header_extensions_to_negotiate(self): [RTCRtpHeaderExtensionCapability] = "getHeaderExtensionsToNegotiate"
+    f set_header_extensions_to_negotiate(self, extensions: [RTCRtpHeaderExtensionCapability]) = "setHeaderExtensionsToNegotiate"
+    f get_negotiated_header_extensions(self): [RTCRtpHeaderExtensionCapability] = "getNegotiatedHeaderExtensions"
+    let mid: Option<string>
+    let sender: RTCRtpSender
+    let receiver: RTCRtpReceiver
+    direction: RTCRtpTransceiverDirection
+    let current_direction: Option<RTCRtpTransceiverDirection> = "currentDirection"
+    f stop(self)
+    f set_codec_preferences(self, codecs: [RTCRtpCodec]) = "setCodecPreferences"
+  }
+  type RTCSctpTransport: EventTarget {
+    let transport: RTCDtlsTransport
+    let state: RTCSctpTransportState
+    let max_message_size: Option<f64> = "maxMessageSize"
+    let max_channels: Option<i32> = "maxChannels"
+    onstatechange: Option<f(Event)>
+  }
+  type RTCSessionDescription {
+    f new(description_init_dict: RTCSessionDescriptionInit | RTCSessionDescription): RTCSessionDescription
+    let type: RTCSdpType
+    let sdp: string
+    f to_json(self): RTCSessionDescriptionInit = "toJSON"
+  }
+  type RTCStatsReport {
+    let size: u32
+    f has(self, key: string): boolean
+    f get(self, key: string): Option<JsValue>
+    f for(self): [(string, JsValue)]
+  }
+  type RTCTrackEvent: Event {
+    f new(type: string, event_init_dict: RTCTrackEventInit): RTCTrackEvent
+    let receiver: RTCRtpReceiver
+    let track: MediaStreamTrack
+    let streams: [MediaStream]
+    let transceiver: RTCRtpTransceiver
+  }
+  type RTCAnswerOptions: RTCOfferAnswerOptions = {}
+  type RTCBundlePolicy = "balanced" | "max-compat" | "max-bundle"
+  type RTCConfiguration = {
+    rtp_header_encryption_policy?: RTCRtpHeaderEncryptionPolicy = "rtpHeaderEncryptionPolicy"
+    always_negotiate_data_channels?: boolean = "alwaysNegotiateDataChannels"
+    target_latency?: RTCConfigurationTargetLatency = "targetLatency"
+    peer_identity?: string = "peerIdentity"
+    ice_servers?: [RTCIceServer] = "iceServers"
+    ice_transport_policy?: RTCIceTransportPolicy = "iceTransportPolicy"
+    bundle_policy?: RTCBundlePolicy = "bundlePolicy"
+    rtcp_mux_policy?: RTCRtcpMuxPolicy = "rtcpMuxPolicy"
+    certificates?: [RTCCertificate]
+    ice_candidate_pool_size?: i32 = "iceCandidatePoolSize"
+  }
+  type RTCDTMFToneChangeEventInit: EventInit = {
+    tone?: string
+  }
+  type RTCDataChannelEventInit: EventInit = {
+    channel: RTCDataChannel
+  }
+  type RTCDataChannelInit = {
+    priority?: RTCPriorityType
+    ordered?: boolean
+    max_packet_life_time?: i32 = "maxPacketLifeTime"
+    max_retransmits?: i32 = "maxRetransmits"
+    protocol?: string
+    negotiated?: boolean
+    id?: i32
+  }
+  type RTCDataChannelState = "connecting" | "open" | "closing" | "closed"
+  type RTCDtlsFingerprint = {
+    algorithm?: string
+    value?: string
+  }
+  type RTCDtlsTransportState = "new" | "connecting" | "connected" | "closed" | "failed"
+  type RTCErrorDetailType = "data-channel-failure" | "dtls-failure" | "fingerprint-failure" | "sctp-failure" | "sdp-syntax-error" | "hardware-encoder-not-available" | "hardware-encoder-error"
+  type RTCErrorEventInit: EventInit = {
+    error: RTCError
+  }
+  type RTCErrorInit = {
+    http_request_status_code?: i32 = "httpRequestStatusCode"
+    error_detail: RTCErrorDetailType = "errorDetail"
+    sdp_line_number?: i32 = "sdpLineNumber"
+    sctp_cause_code?: i32 = "sctpCauseCode"
+    received_alert?: u32 = "receivedAlert"
+    sent_alert?: u32 = "sentAlert"
+  }
+  type RTCIceCandidateInit = {
+    candidate?: string
+    sdp_mid?: Option<string> = "sdpMid"
+    sdp_mline_index?: Option<i32> = "sdpMLineIndex"
+    username_fragment?: Option<string> = "usernameFragment"
+  }
+  type RTCIceCandidateType = "host" | "srflx" | "prflx" | "relay"
+  type RTCIceComponent = "rtp" | "rtcp"
+  type RTCIceConnectionState = "closed" | "failed" | "disconnected" | "new" | "checking" | "completed" | "connected"
+  type RTCIceGathererState = "new" | "gathering" | "complete"
+  type RTCIceGatheringState = "new" | "gathering" | "complete"
+  type RTCIceParameters = {
+    ice_lite?: boolean = "iceLite"
+    username_fragment?: string = "usernameFragment"
+    password?: string
+  }
+  type RTCIceProtocol = "udp" | "tcp"
+  type RTCIceRole = "unknown" | "controlling" | "controlled"
+  type RTCIceServer = {
+    urls: string | [string]
+    username?: string
+    credential?: string
+  }
+  type RTCIceServerTransportProtocol = "udp" | "tcp" | "tls"
+  type RTCIceTcpCandidateType = "active" | "passive" | "so"
+  type RTCIceTransportPolicy = "relay" | "all"
+  type RTCIceTransportState = "closed" | "failed" | "disconnected" | "new" | "checking" | "completed" | "connected"
+  type RTCLocalIceCandidateInit: RTCIceCandidateInit = {
+    relay_protocol?: Option<RTCIceServerTransportProtocol> = "relayProtocol"
+    url?: Option<string>
+  }
+  type RTCLocalSessionDescriptionInit = {
+    type?: RTCSdpType
+    sdp?: string
+  }
+  type RTCOfferAnswerOptions = {}
+  type RTCOfferOptions: RTCOfferAnswerOptions = {
+    ice_restart?: boolean = "iceRestart"
+    offer_to_receive_audio?: boolean = "offerToReceiveAudio"
+    offer_to_receive_video?: boolean = "offerToReceiveVideo"
+  }
+  type RTCPeerConnectionIceErrorEventInit: EventInit = {
+    address?: Option<string>
+    port?: Option<i32>
+    url?: string
+    error_code: i32 = "errorCode"
+    error_text?: string = "errorText"
+  }
+  type RTCPeerConnectionIceEventInit: EventInit = {
+    candidate?: Option<RTCIceCandidate>
+    url?: Option<string>
+  }
+  type RTCPeerConnectionState = "closed" | "failed" | "disconnected" | "new" | "connecting" | "connected"
+  type RTCRtcpMuxPolicy = "require"
+  type RTCRtcpParameters = {
+    cname?: string
+    reduced_size?: boolean = "reducedSize"
+  }
+  type RTCRtpCapabilities = {
+    codecs: [RTCRtpCodec]
+    header_extensions: [RTCRtpHeaderExtensionCapability] = "headerExtensions"
+  }
+  type RTCRtpCodec = {
+    mime_type: string = "mimeType"
+    clock_rate: u32 = "clockRate"
+    channels?: i32
+    sdp_fmtp_line?: string = "sdpFmtpLine"
+  }
+  type RTCRtpCodecParameters: RTCRtpCodec = {
+    payload_type: i32 = "payloadType"
+  }
+  type RTCRtpCodingParameters = {
+    rid?: string
+  }
+  type RTCRtpContributingSource = {
+    capture_timestamp?: f64 = "captureTimestamp"
+    sender_capture_time_offset?: f64 = "senderCaptureTimeOffset"
+    timestamp: f64
+    source: u32
+    audio_level?: f64 = "audioLevel"
+    rtp_timestamp: u32 = "rtpTimestamp"
+  }
+  type RTCRtpEncodingParameters: RTCRtpCodingParameters = {
+    scale_resolution_down_to?: RTCResolutionRestriction = "scaleResolutionDownTo"
+    ptime?: u32
+    adaptive_ptime?: boolean = "adaptivePtime"
+    priority?: RTCPriorityType
+    network_priority?: RTCPriorityType = "networkPriority"
+    scalability_mode?: string = "scalabilityMode"
+    active?: boolean
+    codec?: RTCRtpCodec
+    max_bitrate?: u32 = "maxBitrate"
+    max_framerate?: f64 = "maxFramerate"
+    scale_resolution_down_by?: f64 = "scaleResolutionDownBy"
+  }
+  type RTCRtpHeaderExtensionCapability = {
+    direction?: RTCRtpTransceiverDirection
+    uri: string
+  }
+  type RTCRtpHeaderExtensionParameters = {
+    uri: string
+    id: i32
+    encrypted?: boolean
+  }
+  type RTCRtpParameters = {
+    header_extensions: [RTCRtpHeaderExtensionParameters] = "headerExtensions"
+    rtcp: RTCRtcpParameters
+    codecs: [RTCRtpCodecParameters]
+  }
+  type RTCRtpReceiveParameters: RTCRtpParameters = {}
+  type RTCRtpSendParameters: RTCRtpParameters = {
+    degradation_preference?: RTCDegradationPreference = "degradationPreference"
+    transaction_id: string = "transactionId"
+    encodings: [RTCRtpEncodingParameters]
+  }
+  type RTCRtpSynchronizationSource: RTCRtpContributingSource = {}
+  type RTCRtpTransceiverDirection = "sendrecv" | "sendonly" | "recvonly" | "inactive" | "stopped"
+  type RTCRtpTransceiverInit = {
+    direction?: RTCRtpTransceiverDirection
+    streams?: [MediaStream]
+    send_encodings?: [RTCRtpEncodingParameters] = "sendEncodings"
+  }
+  type RTCSctpTransportState = "connecting" | "connected" | "closed"
+  type RTCSdpType = "offer" | "pranswer" | "answer" | "rollback"
+  type RTCSessionDescriptionInit = {
+    type: RTCSdpType
+    sdp?: string
+  }
+  type RTCSetParameterOptions = {
+    encoding_options?: [RTCEncodingOptions] = "encodingOptions"
+  }
+  type RTCSignalingState = "stable" | "have-local-offer" | "have-remote-offer" | "have-local-pranswer" | "have-remote-pranswer" | "closed"
+  type RTCTrackEventInit: EventInit = {
+    receiver: RTCRtpReceiver
+    track: MediaStreamTrack
+    streams?: [MediaStream]
+    transceiver: RTCRtpTransceiver
+  }
+}

@@ -1,0 +1,49 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Background Fetch: https://wicg.github.io/background-fetch/
+
+pub extern "js" {
+  type BackgroundFetchEvent: ExtendableEvent {
+    f new(type: string, init: BackgroundFetchEventInit): BackgroundFetchEvent
+    let registration: BackgroundFetchRegistration
+  }
+  type BackgroundFetchManager {
+    f fetch(self, id: string, requests: Request | string | [Request | string], options?: BackgroundFetchOptions): Task<Result<BackgroundFetchRegistration, BrowserError>>
+    f get(self, id: string): Task<Result<Option<BackgroundFetchRegistration>, BrowserError>>
+    f get_ids(self): Task<Result<[string], BrowserError>> = "getIds"
+  }
+  type BackgroundFetchRecord {
+    let request: Request
+    let response_ready: Task<Result<Response, BrowserError>> = "responseReady"
+  }
+  type BackgroundFetchRegistration: EventTarget {
+    let id: string
+    let upload_total: f64 = "uploadTotal"
+    let uploaded: f64
+    let download_total: f64 = "downloadTotal"
+    let downloaded: f64
+    let result: BackgroundFetchResult
+    let failure_reason: BackgroundFetchFailureReason = "failureReason"
+    let records_available: boolean = "recordsAvailable"
+    onprogress: Option<f(Event)>
+    f abort(self): Task<Result<boolean, BrowserError>>
+    f match(self, request: Request | string, options?: CacheQueryOptions): Task<Result<BackgroundFetchRecord, BrowserError>>
+    f match_all(self, request?: Request | string, options?: CacheQueryOptions): Task<Result<[BackgroundFetchRecord], BrowserError>> = "matchAll"
+  }
+  type BackgroundFetchUpdateUIEvent: BackgroundFetchEvent {
+    f new(type: string, init: BackgroundFetchEventInit): BackgroundFetchUpdateUIEvent
+    f update_ui(self, options?: BackgroundFetchUIOptions): Task<Result<_, BrowserError>> = "updateUI"
+  }
+  type BackgroundFetchEventInit: ExtendableEventInit = {
+    registration: BackgroundFetchRegistration
+  }
+  type BackgroundFetchFailureReason = "" | "aborted" | "bad-status" | "fetch-error" | "quota-exceeded" | "download-total-exceeded"
+  type BackgroundFetchOptions: BackgroundFetchUIOptions = {
+    download_total?: f64 = "downloadTotal"
+  }
+  type BackgroundFetchResult = "" | "success" | "failure"
+  type BackgroundFetchUIOptions = {
+    icons?: [ImageResource]
+    title?: string
+  }
+}

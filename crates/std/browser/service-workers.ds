@@ -1,0 +1,203 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Service Workers Nightly: https://w3c.github.io/ServiceWorker/
+
+pub extern "js" {
+  type Cache {
+    f match(self, request: Request | string, options?: CacheQueryOptions): Task<Result<Option<Response>, BrowserError>>
+    f match_all(self, request?: Request | string, options?: CacheQueryOptions): Task<Result<[Response], BrowserError>> = "matchAll"
+    f add(self, request: Request | string): Task<Result<_, BrowserError>>
+    f add_all(self, requests: [Request | string]): Task<Result<_, BrowserError>> = "addAll"
+    f put(self, request: Request | string, response: Response): Task<Result<_, BrowserError>>
+    f delete(self, request: Request | string, options?: CacheQueryOptions): Task<Result<boolean, BrowserError>>
+    f keys(self, request?: Request | string, options?: CacheQueryOptions): Task<Result<[Request], BrowserError>>
+  }
+  type CacheStorage {
+    f match(self, request: Request | string, options?: MultiCacheQueryOptions): Task<Result<Option<Response>, BrowserError>>
+    f has(self, cache_name: string): Task<Result<boolean, BrowserError>>
+    f open(self, cache_name: string): Task<Result<Cache, BrowserError>>
+    f delete(self, cache_name: string): Task<Result<boolean, BrowserError>>
+    f keys(self): Task<Result<[string], BrowserError>>
+  }
+  type Client {
+    let lifecycle_state: ClientLifecycleState = "lifecycleState"
+    let url: string
+    let frame_type: FrameType = "frameType"
+    let id: string
+    let type: ClientType
+    f post_message(self, message: JsValue, transfer: [JsValue]) = "postMessage"
+    f post_message(self, message: JsValue, options?: StructuredSerializeOptions) = "postMessage"
+  }
+  type Clients {
+    f get(self, id: string): Task<Result<Option<Client>, BrowserError>>
+    f match_all(self, options?: ClientQueryOptions): Task<Result<[Client], BrowserError>> = "matchAll"
+    f open_window(self, url: string): Task<Result<Option<WindowClient>, BrowserError>> = "openWindow"
+    f claim(self): Task<Result<_, BrowserError>>
+  }
+  type ExtendableEvent: Event {
+    f new(type: string, event_init_dict?: ExtendableEventInit): ExtendableEvent
+    f wait_until(self, f: Task<JsValue>) = "waitUntil"
+  }
+  type ExtendableMessageEvent: ExtendableEvent {
+    f new(type: string, event_init_dict?: ExtendableMessageEventInit): ExtendableMessageEvent
+    let data: JsValue
+    let origin: string
+    let last_event_id: string = "lastEventId"
+    let source: Option<Client | ServiceWorker | MessagePort>
+    let ports: [MessagePort]
+  }
+  type FetchEvent: ExtendableEvent {
+    f new(type: string, event_init_dict: FetchEventInit): FetchEvent
+    let request: Request
+    let preload_response: Task<Result<JsValue, BrowserError>> = "preloadResponse"
+    let client_id: string = "clientId"
+    let resulting_client_id: string = "resultingClientId"
+    let replaces_client_id: string = "replacesClientId"
+    let handled: Task<Result<_, BrowserError>>
+    f respond_with(self, r: Response | Task<Response>) = "respondWith"
+  }
+  type InstallEvent: ExtendableEvent {
+    f new(type: string, event_init_dict?: ExtendableEventInit): InstallEvent
+    f add_routes(self, rules: RouterRule | [RouterRule]): Task<Result<_, BrowserError>> = "addRoutes"
+  }
+  type NavigationPreloadManager {
+    f enable(self): Task<Result<_, BrowserError>>
+    f disable(self): Task<Result<_, BrowserError>>
+    f set_header_value(self, value: string): Task<Result<_, BrowserError>> = "setHeaderValue"
+    f get_state(self): Task<Result<NavigationPreloadState, BrowserError>> = "getState"
+  }
+  type ServiceWorker: EventTarget {
+    let script_url: string = "scriptURL"
+    let state: ServiceWorkerState
+    f post_message(self, message: JsValue, transfer: [JsValue]) = "postMessage"
+    f post_message(self, message: JsValue, options?: StructuredSerializeOptions) = "postMessage"
+    onstatechange: Option<f(Event)>
+    onerror: Option<f(Event)>
+  }
+  type ServiceWorkerContainer: EventTarget {
+    let controller: Option<ServiceWorker>
+    let ready: Task<Result<ServiceWorkerRegistration, BrowserError>>
+    f register(self, script_url: string | TrustedScriptURL, options?: RegistrationOptions): Task<Result<ServiceWorkerRegistration, BrowserError>>
+    f get_registration(self, client_url?: string): Task<Result<Option<ServiceWorkerRegistration>, BrowserError>> = "getRegistration"
+    f get_registrations(self): Task<Result<[ServiceWorkerRegistration], BrowserError>> = "getRegistrations"
+    f start_messages(self) = "startMessages"
+    oncontrollerchange: Option<f(Event)>
+    onmessage: Option<f(MessageEvent)>
+    onmessageerror: Option<f(MessageEvent)>
+  }
+  type ServiceWorkerGlobalScope: WorkerGlobalScope {
+    onbackgroundfetchsuccess: Option<f(BackgroundFetchUpdateUIEvent)>
+    onbackgroundfetchfail: Option<f(BackgroundFetchUpdateUIEvent)>
+    onbackgroundfetchabort: Option<f(BackgroundFetchEvent)>
+    onbackgroundfetchclick: Option<f(BackgroundFetchEvent)>
+    onsync: Option<f(SyncEvent)>
+    oncontentdelete: Option<f(ContentIndexEvent)>
+    let cookie_store: CookieStore = "cookieStore"
+    oncookiechange: Option<f(ExtendableCookieChangeEvent)>
+    onnotificationclick: Option<f(NotificationEvent)>
+    onnotificationclose: Option<f(NotificationEvent)>
+    onperiodicsync: Option<f(PeriodicSyncEvent)>
+    onpush: Option<f(PushEvent)>
+    onpushsubscriptionchange: Option<f(PushSubscriptionChangeEvent)>
+    let clients: Clients
+    let registration: ServiceWorkerRegistration
+    let service_worker: ServiceWorker = "serviceWorker"
+    f skip_waiting(self): Task<Result<_, BrowserError>> = "skipWaiting"
+    oninstall: Option<f(InstallEvent)>
+    onactivate: Option<f(ExtendableEvent)>
+    onfetch: Option<f(FetchEvent)>
+    onmessage: Option<f(ExtendableMessageEvent)>
+    onmessageerror: Option<f(ExtendableMessageEvent)>
+    oncanmakepayment: Option<f(CanMakePaymentEvent)>
+    onpaymentrequest: Option<f(PaymentRequestEvent)>
+    browser: Browser
+    f add_event_listener(self, type: string, callback: f(ServiceWorkerEventOf<type>), options?: AddEventListenerOptions | boolean) = "addEventListener"
+    f remove_event_listener(self, type: string, callback: f(ServiceWorkerEventOf<type>), options?: EventListenerOptions | boolean) = "removeEventListener"
+  }
+  type ServiceWorkerRegistration: EventTarget {
+    let background_fetch: BackgroundFetchManager = "backgroundFetch"
+    let sync: SyncManager
+    let index: ContentIndex
+    let cookies: CookieStoreManager
+    f show_notification(self, title: string, options?: NotificationOptions): Task<Result<_, BrowserError>> = "showNotification"
+    f get_notifications(self, filter?: GetNotificationOptions): Task<Result<[Notification], BrowserError>> = "getNotifications"
+    let periodic_sync: PeriodicSyncManager = "periodicSync"
+    let installing: Option<ServiceWorker>
+    let waiting: Option<ServiceWorker>
+    let active: Option<ServiceWorker>
+    let navigation_preload: NavigationPreloadManager = "navigationPreload"
+    let scope: string
+    let update_via_cache: ServiceWorkerUpdateViaCache = "updateViaCache"
+    f update(self): Task<Result<ServiceWorkerRegistration, BrowserError>>
+    f unregister(self): Task<Result<boolean, BrowserError>>
+    onupdatefound: Option<f(Event)>
+    let payment_manager: PaymentManager = "paymentManager"
+    let push_manager: PushManager = "pushManager"
+  }
+  type WindowClient: Client {
+    let visibility_state: DocumentVisibilityState = "visibilityState"
+    let focused: boolean
+    let ancestor_origins: [string] = "ancestorOrigins"
+    f focus(self): Task<Result<WindowClient, BrowserError>>
+    f navigate(self, url: string): Task<Result<Option<WindowClient>, BrowserError>>
+  }
+  type CacheQueryOptions = {
+    ignore_search?: boolean = "ignoreSearch"
+    ignore_method?: boolean = "ignoreMethod"
+    ignore_vary?: boolean = "ignoreVary"
+  }
+  type ClientQueryOptions = {
+    include_uncontrolled?: boolean = "includeUncontrolled"
+    type?: ClientType
+  }
+  type ClientType = "window" | "worker" | "sharedworker" | "all"
+  type ExtendableEventInit: EventInit = {}
+  type ExtendableMessageEventInit: ExtendableEventInit = {
+    data?: JsValue
+    origin?: string
+    last_event_id?: string = "lastEventId"
+    source?: Option<Client | ServiceWorker | MessagePort>
+    ports?: [MessagePort]
+  }
+  type FetchEventInit: ExtendableEventInit = {
+    request: Request
+    preload_response?: Task<Result<JsValue, BrowserError>> = "preloadResponse"
+    client_id?: string = "clientId"
+    resulting_client_id?: string = "resultingClientId"
+    replaces_client_id?: string = "replacesClientId"
+    handled?: Task<Result<_, BrowserError>>
+  }
+  type FrameType = "auxiliary" | "top-level" | "nested" | "none"
+  type MultiCacheQueryOptions: CacheQueryOptions = {
+    cache_name?: string = "cacheName"
+  }
+  type NavigationPreloadState = {
+    enabled: boolean
+    header_value: string = "headerValue"
+  }
+  type RegistrationOptions = {
+    scope?: string
+    type?: WorkerType
+    update_via_cache?: ServiceWorkerUpdateViaCache = "updateViaCache"
+  }
+  type RouterCondition = {
+    url_pattern?: string | URLPatternInit | URLPattern = "urlPattern"
+    request_method?: string = "requestMethod"
+    request_mode?: RequestMode = "requestMode"
+    request_destination?: RequestDestination = "requestDestination"
+    running_status?: RunningStatus = "runningStatus"
+    or?: [RouterCondition]
+    not?: RouterCondition
+  }
+  type RouterRule = {
+    condition: RouterCondition
+    source: RouterSourceDict | RouterSourceEnum
+  }
+  type RouterSourceDict = {
+    cache_name?: string = "cacheName"
+  }
+  type RouterSourceEnum = "cache" | "fetch-event" | "network" | "race-network-and-fetch-handler"
+  type RunningStatus = "running" | "not-running"
+  type ServiceWorkerState = "parsed" | "installing" | "installed" | "activating" | "activated" | "redundant"
+  type ServiceWorkerUpdateViaCache = "imports" | "all" | "none"
+}

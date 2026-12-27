@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web App Launch Handler API: https://wicg.github.io/web-app-launch/
+
+pub extern "js" {
+  type LaunchParams {
+    let target_url: Option<string> = "targetURL"
+    let files: [FileSystemHandle]
+  }
+  type LaunchQueue {
+    f set_consumer(self, consumer: f(LaunchParams)) = "setConsumer"
+  }
+}

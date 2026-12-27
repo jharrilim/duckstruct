@@ -1,0 +1,76 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// EditContext API: https://w3c.github.io/edit-context/
+
+pub extern "js" {
+  type CharacterBoundsUpdateEvent: Event {
+    f new(type: string, options?: CharacterBoundsUpdateEventInit): CharacterBoundsUpdateEvent
+    let range_start: u32 = "rangeStart"
+    let range_end: u32 = "rangeEnd"
+  }
+  type EditContext: EventTarget {
+    f new(options?: EditContextInit): EditContext
+    f update_text(self, range_start: u32, range_end: u32, text: string) = "updateText"
+    f update_selection(self, start: u32, end: u32) = "updateSelection"
+    f update_control_bounds(self, control_bounds: DOMRect) = "updateControlBounds"
+    f update_selection_bounds(self, selection_bounds: DOMRect) = "updateSelectionBounds"
+    f update_character_bounds(self, range_start: u32, character_bounds: [DOMRect]) = "updateCharacterBounds"
+    f attached_elements(self): [HTMLElement] = "attachedElements"
+    let text: string
+    let selection_start: u32 = "selectionStart"
+    let selection_end: u32 = "selectionEnd"
+    let character_bounds_range_start: u32 = "characterBoundsRangeStart"
+    f character_bounds(self): [DOMRect] = "characterBounds"
+    ontextupdate: Option<f(TextUpdateEvent)>
+    ontextformatupdate: Option<f(TextFormatUpdateEvent)>
+    oncharacterboundsupdate: Option<f(CharacterBoundsUpdateEvent)>
+    oncompositionstart: Option<f(CompositionEvent)>
+    oncompositionend: Option<f(CompositionEvent)>
+  }
+  type TextFormat {
+    f new(options?: TextFormatInit): TextFormat
+    let range_start: u32 = "rangeStart"
+    let range_end: u32 = "rangeEnd"
+    let underline_style: UnderlineStyle = "underlineStyle"
+    let underline_thickness: UnderlineThickness = "underlineThickness"
+  }
+  type TextFormatUpdateEvent: Event {
+    f new(type: string, options?: TextFormatUpdateEventInit): TextFormatUpdateEvent
+    f get_text_formats(self): [TextFormat] = "getTextFormats"
+  }
+  type TextUpdateEvent: Event {
+    f new(type: string, options?: TextUpdateEventInit): TextUpdateEvent
+    let update_range_start: u32 = "updateRangeStart"
+    let update_range_end: u32 = "updateRangeEnd"
+    let text: string
+    let selection_start: u32 = "selectionStart"
+    let selection_end: u32 = "selectionEnd"
+  }
+  type CharacterBoundsUpdateEventInit: EventInit = {
+    range_start?: u32 = "rangeStart"
+    range_end?: u32 = "rangeEnd"
+  }
+  type EditContextInit = {
+    text?: string
+    selection_start?: u32 = "selectionStart"
+    selection_end?: u32 = "selectionEnd"
+  }
+  type TextFormatInit = {
+    range_start?: u32 = "rangeStart"
+    range_end?: u32 = "rangeEnd"
+    underline_style?: UnderlineStyle = "underlineStyle"
+    underline_thickness?: UnderlineThickness = "underlineThickness"
+  }
+  type TextFormatUpdateEventInit: EventInit = {
+    text_formats?: [TextFormat] = "textFormats"
+  }
+  type TextUpdateEventInit: EventInit = {
+    update_range_start?: u32 = "updateRangeStart"
+    update_range_end?: u32 = "updateRangeEnd"
+    text?: string
+    selection_start?: u32 = "selectionStart"
+    selection_end?: u32 = "selectionEnd"
+  }
+  type UnderlineStyle = "none" | "solid" | "dotted" | "dashed" | "wavy"
+  type UnderlineThickness = "none" | "thin" | "thick"
+}

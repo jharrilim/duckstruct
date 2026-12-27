@@ -1,0 +1,16 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Remote Playback API: https://w3c.github.io/remote-playback/
+
+pub extern "js" {
+  type RemotePlayback: EventTarget {
+    f watch_availability(self, callback: f(boolean)): Task<Result<i32, BrowserError>> = "watchAvailability"
+    f cancel_watch_availability(self, id?: i32): Task<Result<_, BrowserError>> = "cancelWatchAvailability"
+    let state: RemotePlaybackState
+    onconnecting: Option<f(Event)>
+    onconnect: Option<f(Event)>
+    ondisconnect: Option<f(Event)>
+    f prompt(self): Task<Result<_, BrowserError>>
+  }
+  type RemotePlaybackState = "connecting" | "connected" | "disconnected"
+}

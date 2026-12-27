@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_texture_compression_rgtc Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_texture_compression_rgtc/
+
+pub extern "js" {
+  type EXT_texture_compression_rgtc {
+    let COMPRESSED_RED_RGTC1_EXT: u32
+    let COMPRESSED_SIGNED_RED_RGTC1_EXT: u32
+    let COMPRESSED_RED_GREEN_RGTC2_EXT: u32
+    let COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT: u32
+  }
+}

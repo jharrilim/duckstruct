@@ -1,0 +1,14 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// The Capture-Handle Actions Mechanism: https://w3c.github.io/mediacapture-handle/actions/
+
+pub extern "js" {
+  type CaptureActionEvent: Event {
+    f new(init?: CaptureActionEventInit): CaptureActionEvent
+    let action: CaptureAction
+  }
+  type CaptureAction = "next" | "previous" | "first" | "last"
+  type CaptureActionEventInit: EventInit = {
+    action?: string
+  }
+}

@@ -1,0 +1,63 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Touch Events - Level 2: https://w3c.github.io/touch-events/
+
+pub extern "js" {
+  type Touch {
+    f new(touch_init_dict: TouchInit): Touch
+    let identifier: i32
+    let target: EventTarget
+    let screen_x: f64 = "screenX"
+    let screen_y: f64 = "screenY"
+    let client_x: f64 = "clientX"
+    let client_y: f64 = "clientY"
+    let page_x: f64 = "pageX"
+    let page_y: f64 = "pageY"
+    let radius_x: f64 = "radiusX"
+    let radius_y: f64 = "radiusY"
+    let rotation_angle: f64 = "rotationAngle"
+    let force: f64
+    let altitude_angle: f64 = "altitudeAngle"
+    let azimuth_angle: f64 = "azimuthAngle"
+    let touch_type: TouchType = "touchType"
+  }
+  type TouchEvent: UIEvent {
+    f new(type: string, event_init_dict?: TouchEventInit): TouchEvent
+    let touches: TouchList
+    let target_touches: TouchList = "targetTouches"
+    let changed_touches: TouchList = "changedTouches"
+    let alt_key: boolean = "altKey"
+    let meta_key: boolean = "metaKey"
+    let ctrl_key: boolean = "ctrlKey"
+    let shift_key: boolean = "shiftKey"
+    f get_modifier_state(self, key_arg: string): boolean = "getModifierState"
+  }
+  type TouchList {
+    let length: u32
+    f item(self, index: u32): Option<Touch>
+    f for(self): [Touch]
+  }
+  type TouchEventInit: EventModifierInit = {
+    touches?: [Touch]
+    target_touches?: [Touch] = "targetTouches"
+    changed_touches?: [Touch] = "changedTouches"
+  }
+  type TouchInit = {
+    identifier: i32
+    target: EventTarget
+    client_x?: f64 = "clientX"
+    client_y?: f64 = "clientY"
+    screen_x?: f64 = "screenX"
+    screen_y?: f64 = "screenY"
+    page_x?: f64 = "pageX"
+    page_y?: f64 = "pageY"
+    radius_x?: f64 = "radiusX"
+    radius_y?: f64 = "radiusY"
+    rotation_angle?: f64 = "rotationAngle"
+    force?: f64
+    altitude_angle?: f64 = "altitudeAngle"
+    azimuth_angle?: f64 = "azimuthAngle"
+    touch_type?: TouchType = "touchType"
+  }
+  type TouchType = "direct" | "stylus"
+}

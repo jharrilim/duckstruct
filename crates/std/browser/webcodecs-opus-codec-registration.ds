@@ -1,0 +1,19 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Opus WebCodecs Registration: https://w3c.github.io/webcodecs/opus_codec_registration.html
+
+pub extern "js" {
+  type OpusApplication = "voip" | "audio" | "lowdelay"
+  type OpusBitstreamFormat = "opus" | "ogg"
+  type OpusEncoderConfig = {
+    format?: OpusBitstreamFormat
+    signal?: OpusSignal
+    application?: OpusApplication
+    frame_duration?: f64 = "frameDuration"
+    complexity?: u32
+    packetlossperc?: u32
+    useinbandfec?: boolean
+    usedtx?: boolean
+  }
+  type OpusSignal = "auto" | "music" | "voice"
+}

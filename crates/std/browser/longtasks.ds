@@ -1,0 +1,25 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Long Tasks API: https://wicg.github.io/longtasks/
+
+pub extern "js" {
+  type PerformanceLongTaskTiming: PerformanceEntry {
+    let start_time: f64 = "startTime"
+    let duration: f64
+    let name: string
+    let entry_type: string = "entryType"
+    let attribution: [TaskAttributionTiming]
+    f to_json(self): JsValue = "toJSON"
+  }
+  type TaskAttributionTiming: PerformanceEntry {
+    let start_time: f64 = "startTime"
+    let duration: f64
+    let name: string
+    let entry_type: string = "entryType"
+    let container_type: string = "containerType"
+    let container_src: string = "containerSrc"
+    let container_id: string = "containerId"
+    let container_name: string = "containerName"
+    f to_json(self): JsValue = "toJSON"
+  }
+}

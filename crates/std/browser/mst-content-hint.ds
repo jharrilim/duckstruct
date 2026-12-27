@@ -1,0 +1,7 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// MediaStreamTrack Content Hints: https://w3c.github.io/mst-content-hint/
+
+pub extern "js" {
+  type RTCDegradationPreference = "maintain-framerate" | "maintain-resolution" | "balanced" | "maintain-framerate-and-resolution"
+}

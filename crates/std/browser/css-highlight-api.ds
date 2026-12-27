@@ -1,0 +1,35 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Custom Highlight API Module Level 1: https://drafts.csswg.org/css-highlight-api-1/
+
+pub extern "js" {
+  type Highlight {
+    f new(initial_ranges: ...AbstractRange): Highlight
+    priority: i32
+    type: HighlightType
+    let size: u32
+    f has(self, key: AbstractRange): boolean
+    f add(self, key: AbstractRange)
+    f delete(self, key: AbstractRange): boolean
+    f clear(self)
+    f for(self): [AbstractRange]
+  }
+  type HighlightRegistry {
+    f highlights_from_point(self, x: f64, y: f64, options?: HighlightsFromPointOptions): [HighlightHitResult] = "highlightsFromPoint"
+    let size: u32
+    f has(self, key: string): boolean
+    f get(self, key: string): Option<Highlight>
+    f set(self, key: string, value: Highlight)
+    f delete(self, key: string): boolean
+    f clear(self)
+    f for(self): [(string, Highlight)]
+  }
+  type HighlightHitResult = {
+    highlight?: Highlight
+    ranges?: [AbstractRange]
+  }
+  type HighlightType = "highlight" | "spelling-error" | "grammar-error"
+  type HighlightsFromPointOptions = {
+    shadow_roots?: [ShadowRoot] = "shadowRoots"
+  }
+}

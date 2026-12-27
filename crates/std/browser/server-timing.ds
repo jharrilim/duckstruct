@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Server Timing: https://w3c.github.io/server-timing/
+
+pub extern "js" {
+  type PerformanceServerTiming {
+    let name: string
+    let duration: f64
+    let description: string
+    f to_json(self): JsValue = "toJSON"
+  }
+}

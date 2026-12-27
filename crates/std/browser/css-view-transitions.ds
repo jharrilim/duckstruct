@@ -1,0 +1,32 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS View Transitions Module Level 2: https://drafts.csswg.org/css-view-transitions-2/
+
+pub extern "js" {
+  type CSSViewTransitionRule: CSSRule {
+    let navigation: string
+    let types: [string]
+  }
+  type ViewTransition {
+    let update_callback_done: Task<Result<_, BrowserError>> = "updateCallbackDone"
+    let ready: Task<Result<_, BrowserError>>
+    let finished: Task<Result<_, BrowserError>>
+    f skip_transition(self) = "skipTransition"
+    let types: ViewTransitionTypeSet
+    let transition_root: Element = "transitionRoot"
+    f wait_until(self, promise: Task<JsValue>) = "waitUntil"
+  }
+  type ViewTransitionTypeSet {
+    let size: u32
+    f has(self, key: string): boolean
+    f add(self, key: string)
+    f delete(self, key: string): boolean
+    f clear(self)
+    f for(self): [string]
+  }
+  type StartViewTransitionOptions = {
+    update?: Option<f()>
+    types?: Option<[string]>
+    shadow_roots?: [ShadowRoot] = "shadowRoots"
+  }
+}

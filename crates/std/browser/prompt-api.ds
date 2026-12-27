@@ -1,0 +1,116 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Prompt API: https://webmachinelearning.github.io/prompt-api/
+
+pub extern "js" {
+  type LanguageModel: EventTarget {
+    f create(options?: LanguageModelCreateOptions): Task<Result<LanguageModel, BrowserError>>
+    f availability(options?: LanguageModelCreateCoreOptions): Task<Result<Availability, BrowserError>>
+    f params(): Task<Result<Option<LanguageModelParams>, BrowserError>>
+    f prompt(self, input: [LanguageModelMessage] | string, options?: LanguageModelPromptOptions): Task<Result<string | [LanguageModelMessageContent], BrowserError>>
+    f prompt_streaming(self, input: [LanguageModelMessage] | string, options?: LanguageModelPromptOptions): ReadableStream = "promptStreaming"
+    f append(self, input: [LanguageModelMessage] | string, options?: LanguageModelAppendOptions): Task<Result<_, BrowserError>>
+    f measure_context_usage(self, input: [LanguageModelMessage] | string, options?: LanguageModelPromptOptions): Task<Result<f64, BrowserError>> = "measureContextUsage"
+    let context_usage: f64 = "contextUsage"
+    let context_window: f64 = "contextWindow"
+    oncontextoverflow: Option<f(Event)>
+    f measure_input_usage(self, input: [LanguageModelMessage] | string, options?: LanguageModelPromptOptions): Task<Result<f64, BrowserError>> = "measureInputUsage"
+    let input_usage: f64 = "inputUsage"
+    let input_quota: f64 = "inputQuota"
+    onquotaoverflow: Option<f(Event)>
+    let top_k: u32 = "topK"
+    let temperature: f64
+    let sampling_mode: Option<LanguageModelSamplingMode> = "samplingMode"
+    f clone(self, options?: LanguageModelCloneOptions): Task<Result<LanguageModel, BrowserError>>
+    f destroy(self)
+  }
+  type LanguageModelParams {
+    let default_top_k: u32 = "defaultTopK"
+    let max_top_k: u32 = "maxTopK"
+    let default_temperature: f64 = "defaultTemperature"
+    let max_temperature: f64 = "maxTemperature"
+  }
+  type LanguageModelToolCall {
+    f new(init: LanguageModelToolCallInit): LanguageModelToolCall
+    let call_id: string = "callId"
+    let name: string
+    let arguments: Option<JsValue>
+  }
+  type LanguageModelToolError {
+    f new(init: LanguageModelToolErrorInit): LanguageModelToolError
+    let call_id: string = "callId"
+    let name: string
+    let error_message: string = "errorMessage"
+  }
+  type LanguageModelToolSuccess {
+    f new(init: LanguageModelToolSuccessInit): LanguageModelToolSuccess
+    let call_id: string = "callId"
+    let name: string
+    let result: [LanguageModelToolResultContent]
+  }
+  type LanguageModelAppendOptions = {
+    signal?: AbortSignal
+  }
+  type LanguageModelCloneOptions = {
+    signal?: AbortSignal
+  }
+  type LanguageModelCreateCoreOptions = {
+    top_k?: f64 = "topK"
+    temperature?: f64
+    sampling_mode?: LanguageModelSamplingMode = "samplingMode"
+    expected_inputs?: [LanguageModelExpected] = "expectedInputs"
+    expected_outputs?: [LanguageModelExpected] = "expectedOutputs"
+    tools?: [LanguageModelToolDeclaration]
+  }
+  type LanguageModelCreateOptions: LanguageModelCreateCoreOptions = {
+    signal?: AbortSignal
+    monitor?: f(CreateMonitor)
+    initial_prompts?: [LanguageModelMessage] = "initialPrompts"
+  }
+  type LanguageModelExpected = {
+    type: LanguageModelMessageType
+    languages?: [string]
+  }
+  type LanguageModelMessage = {
+    role: LanguageModelMessageRole
+    content: string | [LanguageModelMessageContent]
+    prefix?: boolean
+  }
+  type LanguageModelMessageContent = {
+    type: LanguageModelMessageType
+    value: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame | Blob | ImageData | AudioBuffer | BufferSource | string | LanguageModelToolCall | LanguageModelToolSuccess | LanguageModelToolError
+  }
+  type LanguageModelMessageRole = "system" | "user" | "assistant"
+  type LanguageModelMessageType = "text" | "image" | "audio" | "tool-call" | "tool-response"
+  type LanguageModelPromptOptions = {
+    response_constraint?: JsValue = "responseConstraint"
+    omit_response_constraint_input?: boolean = "omitResponseConstraintInput"
+    signal?: AbortSignal
+  }
+  type LanguageModelSamplingMode = "most-predictable" | "predictable" | "slightly-predictable" | "balanced" | "slightly-creative" | "creative" | "most-creative"
+  type LanguageModelToolCallInit = {
+    call_id: string = "callId"
+    name: string
+    arguments?: JsValue
+  }
+  type LanguageModelToolDeclaration = {
+    name: string
+    description: string
+    input_schema: JsValue = "inputSchema"
+  }
+  type LanguageModelToolErrorInit = {
+    call_id: string = "callId"
+    name: string
+    error_message: string = "errorMessage"
+  }
+  type LanguageModelToolResultContent = {
+    type: LanguageModelToolResultType
+    value: JsValue
+  }
+  type LanguageModelToolResultType = "text" | "image" | "audio" | "object"
+  type LanguageModelToolSuccessInit = {
+    call_id: string = "callId"
+    name: string
+    result: [LanguageModelToolResultContent]
+  }
+}

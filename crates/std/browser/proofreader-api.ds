@@ -1,0 +1,40 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Proofreader API: https://webmachinelearning.github.io/proofreader-api/
+
+pub extern "js" {
+  type Proofreader {
+    f create(options?: ProofreaderCreateOptions): Task<Result<Proofreader, BrowserError>>
+    f availability(options?: ProofreaderCreateCoreOptions): Task<Result<Availability, BrowserError>>
+    f proofread(self, input: string, options?: ProofreaderProofreadOptions): Task<Result<ProofreadResult, BrowserError>>
+    let include_correction_types: boolean = "includeCorrectionTypes"
+    let include_correction_explanations: boolean = "includeCorrectionExplanations"
+    let expected_input_languages: Option<[string]> = "expectedInputLanguages"
+    let correction_explanation_language: Option<string> = "correctionExplanationLanguage"
+  }
+  type CorrectionType = "spelling" | "punctuation" | "capitalization" | "grammar"
+  type ProofreadCorrection = {
+    start_index?: f64 = "startIndex"
+    end_index?: f64 = "endIndex"
+    correction?: string
+    types?: [CorrectionType]
+    explanation?: string
+  }
+  type ProofreadResult = {
+    corrected_input?: string = "correctedInput"
+    corrections?: [ProofreadCorrection]
+  }
+  type ProofreaderCreateCoreOptions = {
+    include_correction_types?: boolean = "includeCorrectionTypes"
+    include_correction_explanations?: boolean = "includeCorrectionExplanations"
+    expected_input_languages?: [string] = "expectedInputLanguages"
+    correction_explanation_language?: string = "correctionExplanationLanguage"
+  }
+  type ProofreaderCreateOptions: ProofreaderCreateCoreOptions = {
+    signal?: AbortSignal
+    monitor?: f(CreateMonitor)
+  }
+  type ProofreaderProofreadOptions = {
+    signal?: AbortSignal
+  }
+}

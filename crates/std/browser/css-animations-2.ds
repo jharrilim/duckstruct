@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Animations Module Level 2: https://drafts.csswg.org/css-animations-2/
+
+pub extern "js" {
+  type CSSAnimation: Animation {
+    let animation_name: string = "animationName"
+  }
+}

@@ -1,0 +1,2578 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// HTML Standard: https://html.spec.whatwg.org/multipage/
+
+pub extern "js" {
+  type AudioTrack {
+    let id: string
+    let kind: string
+    let label: string
+    let language: string
+    enabled: boolean
+    let source_buffer: Option<SourceBuffer> = "sourceBuffer"
+  }
+  type AudioTrackList: EventTarget {
+    let length: u32
+    f get_track_by_id(self, id: string): Option<AudioTrack> = "getTrackById"
+    onchange: Option<f(Event)>
+    onaddtrack: Option<f(TrackEvent)>
+    onremovetrack: Option<f(TrackEvent)>
+    f get(self, index: u32): Option<AudioTrack> = "[]"
+    f for(self): [AudioTrack]
+  }
+  type BarProp {
+    let visible: boolean
+  }
+  type BeforeUnloadEvent: Event {
+    return_value: string = "returnValue"
+  }
+  type BroadcastChannel: EventTarget {
+    f new(name: string): BroadcastChannel
+    let name: string
+    f post_message(self, message: JsValue) = "postMessage"
+    f close(self)
+    onmessage: Option<f(MessageEvent)>
+    onmessageerror: Option<f(MessageEvent)>
+  }
+  type CanvasGradient {
+    f add_color_stop(self, offset: f64, color: string) = "addColorStop"
+  }
+  type CanvasPattern {
+    f set_transform(self, transform?: DOMMatrix2DInit | DOMMatrixReadOnly) = "setTransform"
+  }
+  type CanvasRenderingContext2D {
+    let canvas: HTMLCanvasElement
+    f get_context_attributes(self): CanvasRenderingContext2DSettings = "getContextAttributes"
+    f save(self)
+    f restore(self)
+    f reset(self)
+    f is_context_lost(self): boolean = "isContextLost"
+    f scale(self, x: f64, y: f64)
+    f rotate(self, angle: f64)
+    f translate(self, x: f64, y: f64)
+    f transform(self, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64)
+    f get_transform(self): DOMMatrix = "getTransform"
+    f set_transform(self, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) = "setTransform"
+    f set_transform(self, transform?: DOMMatrix2DInit | DOMMatrixReadOnly) = "setTransform"
+    f reset_transform(self) = "resetTransform"
+    global_alpha: f64 = "globalAlpha"
+    global_composite_operation: string = "globalCompositeOperation"
+    image_smoothing_enabled: boolean = "imageSmoothingEnabled"
+    image_smoothing_quality: ImageSmoothingQuality = "imageSmoothingQuality"
+    stroke_style: string | CanvasGradient | CanvasPattern = "strokeStyle"
+    fill_style: string | CanvasGradient | CanvasPattern = "fillStyle"
+    f create_linear_gradient(self, x0: f64, y0: f64, x1: f64, y1: f64): CanvasGradient = "createLinearGradient"
+    f create_radial_gradient(self, x0: f64, y0: f64, r0: f64, x1: f64, y1: f64, r1: f64): CanvasGradient = "createRadialGradient"
+    f create_conic_gradient(self, start_angle: f64, x: f64, y: f64): CanvasGradient = "createConicGradient"
+    f create_pattern(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame, repetition: string): Option<CanvasPattern> = "createPattern"
+    shadow_offset_x: f64 = "shadowOffsetX"
+    shadow_offset_y: f64 = "shadowOffsetY"
+    shadow_blur: f64 = "shadowBlur"
+    shadow_color: string = "shadowColor"
+    filter: string
+    f clear_rect(self, x: f64, y: f64, w: f64, h: f64) = "clearRect"
+    f fill_rect(self, x: f64, y: f64, w: f64, h: f64) = "fillRect"
+    f stroke_rect(self, x: f64, y: f64, w: f64, h: f64) = "strokeRect"
+    f begin_path(self) = "beginPath"
+    f fill(self, fill_rule?: CanvasFillRule)
+    f fill(self, path: Path2D, fill_rule?: CanvasFillRule)
+    f stroke(self, path?: Path2D)
+    f clip(self, fill_rule?: CanvasFillRule)
+    f clip(self, path: Path2D, fill_rule?: CanvasFillRule)
+    f is_point_in_path(self, x: f64, y: f64, fill_rule?: CanvasFillRule): boolean = "isPointInPath"
+    f is_point_in_path(self, path: Path2D, x: f64, y: f64, fill_rule?: CanvasFillRule): boolean = "isPointInPath"
+    f is_point_in_stroke(self, x: f64, y: f64): boolean = "isPointInStroke"
+    f is_point_in_stroke(self, path: Path2D, x: f64, y: f64): boolean = "isPointInStroke"
+    f draw_focus_if_needed(self, element: Element) = "drawFocusIfNeeded"
+    f draw_focus_if_needed(self, path: Path2D, element: Element) = "drawFocusIfNeeded"
+    f fill_text(self, text: string, x: f64, y: f64, max_width?: f64) = "fillText"
+    f stroke_text(self, text: string, x: f64, y: f64, max_width?: f64) = "strokeText"
+    f measure_text(self, text: string): TextMetrics = "measureText"
+    f draw_image(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame, dx: f64, dy: f64) = "drawImage"
+    f draw_image(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame, dx: f64, dy: f64, dw: f64, dh: f64) = "drawImage"
+    f draw_image(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame, sx: f64, sy: f64, sw: f64, sh: f64, dx: f64, dy: f64, dw: f64, dh: f64) = "drawImage"
+    f create_image_data(self, sw: i32, sh: i32, settings?: ImageDataSettings): ImageData = "createImageData"
+    f create_image_data(self, image_data: ImageData): ImageData = "createImageData"
+    f get_image_data(self, sx: i32, sy: i32, sw: i32, sh: i32, settings?: ImageDataSettings): ImageData = "getImageData"
+    f put_image_data(self, image_data: ImageData, dx: i32, dy: i32) = "putImageData"
+    f put_image_data(self, image_data: ImageData, dx: i32, dy: i32, dirty_x: i32, dirty_y: i32, dirty_width: i32, dirty_height: i32) = "putImageData"
+    line_width: f64 = "lineWidth"
+    line_cap: CanvasLineCap = "lineCap"
+    line_join: CanvasLineJoin = "lineJoin"
+    miter_limit: f64 = "miterLimit"
+    f set_line_dash(self, segments: [f64]) = "setLineDash"
+    f get_line_dash(self): [f64] = "getLineDash"
+    line_dash_offset: f64 = "lineDashOffset"
+    lang: string
+    font: string
+    text_align: CanvasTextAlign = "textAlign"
+    text_baseline: CanvasTextBaseline = "textBaseline"
+    direction: CanvasDirection
+    letter_spacing: string = "letterSpacing"
+    font_kerning: CanvasFontKerning = "fontKerning"
+    font_stretch: CanvasFontStretch = "fontStretch"
+    font_variant_caps: CanvasFontVariantCaps = "fontVariantCaps"
+    text_rendering: CanvasTextRendering = "textRendering"
+    word_spacing: string = "wordSpacing"
+    f close_path(self) = "closePath"
+    f move_to(self, x: f64, y: f64) = "moveTo"
+    f line_to(self, x: f64, y: f64) = "lineTo"
+    f quadratic_curve_to(self, cpx: f64, cpy: f64, x: f64, y: f64) = "quadraticCurveTo"
+    f bezier_curve_to(self, cp1x: f64, cp1y: f64, cp2x: f64, cp2y: f64, x: f64, y: f64) = "bezierCurveTo"
+    f arc_to(self, x1: f64, y1: f64, x2: f64, y2: f64, radius: f64) = "arcTo"
+    f rect(self, x: f64, y: f64, w: f64, h: f64)
+    f round_rect(self, x: f64, y: f64, w: f64, h: f64, radii?: f64 | DOMPointInit | DOMPointReadOnly | [f64 | DOMPointInit | DOMPointReadOnly]) = "roundRect"
+    f arc(self, x: f64, y: f64, radius: f64, start_angle: f64, end_angle: f64, counterclockwise?: boolean)
+    f ellipse(self, x: f64, y: f64, radius_x: f64, radius_y: f64, rotation: f64, start_angle: f64, end_angle: f64, counterclockwise?: boolean)
+  }
+  type CloseWatcher: EventTarget {
+    f new(options?: CloseWatcherOptions): CloseWatcher
+    f request_close(self) = "requestClose"
+    f close(self)
+    f destroy(self)
+    oncancel: Option<f(Event)>
+    onclose: Option<f(Event)>
+  }
+  type CommandEvent: Event {
+    f new(type: string, event_init_dict?: CommandEventInit): CommandEvent
+    let source: Option<Element>
+    let command: string
+  }
+  type CustomElementRegistry {
+    f new(): CustomElementRegistry
+    f define(self, name: string, element: ElementClass, options?: ElementDefinitionOptions) = "!define"
+    f get(self, name: string): Option<f(): HTMLElement>
+    f get_name(self, constructor: f(): HTMLElement): Option<string> = "getName"
+    f when_defined(self, name: string): Task<Result<f(): HTMLElement, BrowserError>> = "whenDefined"
+    f upgrade(self, root: Node)
+    f initialize(self, root: Node)
+  }
+  type CustomStateSet {
+    let size: u32
+    f has(self, key: string): boolean
+    f add(self, key: string)
+    f delete(self, key: string): boolean
+    f clear(self)
+    f for(self): [string]
+  }
+  type DOMParser {
+    f new(): DOMParser
+    f parse_from_string(self, string: string | TrustedHTML, type: DOMParserSupportedType): Document = "parseFromString"
+  }
+  type DOMStringList {
+    let length: u32
+    f item(self, index: u32): Option<string>
+    f contains(self, string: string): boolean
+    f for(self): [string]
+  }
+  type DOMStringMap {
+    f get(self, name: string): Option<string> = "[]"
+    f set(self, name: string, value: string) = "[]="
+    f delete(self, name: string) = "delete []"
+  }
+  type DataTransfer {
+    f new(): DataTransfer
+    drop_effect: string = "dropEffect"
+    effect_allowed: string = "effectAllowed"
+    let items: DataTransferItemList
+    f set_drag_image(self, image: Element, x: i32, y: i32) = "setDragImage"
+    let types: [string]
+    f get_data(self, format: string): string = "getData"
+    f set_data(self, format: string, data: string) = "setData"
+    f clear_data(self, format?: string) = "clearData"
+    let files: FileList
+  }
+  type DataTransferItem {
+    f webkit_get_as_entry(self): Option<FileSystemEntry> = "webkitGetAsEntry"
+    f get_as_file_system_handle(self): Task<Result<Option<FileSystemHandle>, BrowserError>> = "getAsFileSystemHandle"
+    let kind: string
+    let type: string
+    f get_as_string(self, callback: Option<f(string)>) = "getAsString"
+    f get_as_file(self): Option<File> = "getAsFile"
+  }
+  type DataTransferItemList {
+    let length: u32
+    f add(self, data: string, type: string): Option<DataTransferItem>
+    f add(self, data: File): Option<DataTransferItem>
+    f remove(self, index: u32)
+    f clear(self)
+    f get(self, index: u32): Option<DataTransferItem> = "[]"
+    f for(self): [DataTransferItem]
+  }
+  type DedicatedWorkerGlobalScope: WorkerGlobalScope {
+    let name: string
+    f post_message(self, message: JsValue, transfer: [JsValue]) = "postMessage"
+    f post_message(self, message: JsValue, options?: StructuredSerializeOptions) = "postMessage"
+    f close(self)
+    onrtctransform: Option<f(RTCTransformEvent)>
+    f request_animation_frame(self, callback: f(f64)): u32 = "requestAnimationFrame"
+    f cancel_animation_frame(self, handle: u32) = "cancelAnimationFrame"
+    onmessage: Option<f(MessageEvent)>
+    onmessageerror: Option<f(MessageEvent)>
+  }
+  type DragEvent: MouseEvent {
+    f new(type: string, event_init_dict?: DragEventInit): DragEvent
+    let data_transfer: Option<DataTransfer> = "dataTransfer"
+  }
+  type ElementInternals {
+    let shadow_root: Option<ShadowRoot> = "shadowRoot"
+    f set_form_value(self, value: Option<File | string | FormData>, state?: Option<File | string | FormData>) = "setFormValue"
+    let form: Option<HTMLFormElement>
+    f set_validity(self, flags?: ValidityStateFlags, message?: string, anchor?: HTMLElement) = "setValidity"
+    let will_validate: boolean = "willValidate"
+    let validity: ValidityState
+    let validation_message: string = "validationMessage"
+    f check_validity(self): boolean = "checkValidity"
+    f report_validity(self): boolean = "reportValidity"
+    let labels: NodeList
+    let states: CustomStateSet
+    role: Option<string>
+    aria_active_descendant_element: Option<Element> = "ariaActiveDescendantElement"
+    aria_atomic: Option<string> = "ariaAtomic"
+    aria_auto_complete: Option<string> = "ariaAutoComplete"
+    aria_braille_label: Option<string> = "ariaBrailleLabel"
+    aria_braille_role_description: Option<string> = "ariaBrailleRoleDescription"
+    aria_busy: Option<string> = "ariaBusy"
+    aria_checked: Option<string> = "ariaChecked"
+    aria_col_count: Option<string> = "ariaColCount"
+    aria_col_index: Option<string> = "ariaColIndex"
+    aria_col_index_text: Option<string> = "ariaColIndexText"
+    aria_col_span: Option<string> = "ariaColSpan"
+    aria_controls_elements: Option<[Element]> = "ariaControlsElements"
+    aria_current: Option<string> = "ariaCurrent"
+    aria_described_by_elements: Option<[Element]> = "ariaDescribedByElements"
+    aria_description: Option<string> = "ariaDescription"
+    aria_details_elements: Option<[Element]> = "ariaDetailsElements"
+    aria_disabled: Option<string> = "ariaDisabled"
+    aria_error_message_elements: Option<[Element]> = "ariaErrorMessageElements"
+    aria_expanded: Option<string> = "ariaExpanded"
+    aria_flow_to_elements: Option<[Element]> = "ariaFlowToElements"
+    aria_has_popup: Option<string> = "ariaHasPopup"
+    aria_hidden: Option<string> = "ariaHidden"
+    aria_invalid: Option<string> = "ariaInvalid"
+    aria_key_shortcuts: Option<string> = "ariaKeyShortcuts"
+    aria_label: Option<string> = "ariaLabel"
+    aria_labelled_by_elements: Option<[Element]> = "ariaLabelledByElements"
+    aria_level: Option<string> = "ariaLevel"
+    aria_live: Option<string> = "ariaLive"
+    aria_modal: Option<string> = "ariaModal"
+    aria_multi_line: Option<string> = "ariaMultiLine"
+    aria_multi_selectable: Option<string> = "ariaMultiSelectable"
+    aria_orientation: Option<string> = "ariaOrientation"
+    aria_owns_elements: Option<[Element]> = "ariaOwnsElements"
+    aria_placeholder: Option<string> = "ariaPlaceholder"
+    aria_pos_in_set: Option<string> = "ariaPosInSet"
+    aria_pressed: Option<string> = "ariaPressed"
+    aria_read_only: Option<string> = "ariaReadOnly"
+    aria_relevant: Option<string> = "ariaRelevant"
+    aria_required: Option<string> = "ariaRequired"
+    aria_role_description: Option<string> = "ariaRoleDescription"
+    aria_row_count: Option<string> = "ariaRowCount"
+    aria_row_index: Option<string> = "ariaRowIndex"
+    aria_row_index_text: Option<string> = "ariaRowIndexText"
+    aria_row_span: Option<string> = "ariaRowSpan"
+    aria_selected: Option<string> = "ariaSelected"
+    aria_set_size: Option<string> = "ariaSetSize"
+    aria_sort: Option<string> = "ariaSort"
+    aria_value_max: Option<string> = "ariaValueMax"
+    aria_value_min: Option<string> = "ariaValueMin"
+    aria_value_now: Option<string> = "ariaValueNow"
+    aria_value_text: Option<string> = "ariaValueText"
+  }
+  type ErrorEvent: Event {
+    f new(type: string, event_init_dict?: ErrorEventInit): ErrorEvent
+    let message: string
+    let filename: string
+    let lineno: u32
+    let colno: u32
+    let error: JsValue
+  }
+  type EventSource: EventTarget {
+    f new(url: string, event_source_init_dict?: EventSourceInit): EventSource
+    let url: string
+    let with_credentials: boolean = "withCredentials"
+    let CONNECTING: i32
+    let OPEN: i32
+    let CLOSED: i32
+    let ready_state: i32 = "readyState"
+    onopen: Option<f(Event)>
+    onmessage: Option<f(MessageEvent)>
+    onerror: Option<f(Event)>
+    f close(self)
+  }
+  type External {
+    f add_search_provider(self) = "AddSearchProvider"
+    f is_search_provider_installed(self) = "IsSearchProviderInstalled"
+  }
+  type FormDataEvent: Event {
+    f new(type: string, event_init_dict: FormDataEventInit): FormDataEvent
+    let form_data: FormData = "formData"
+  }
+  type HTMLAllCollection {
+    let length: u32
+    f named_item(self, name: string): Option<HTMLCollection | Element> = "namedItem"
+    f item(self, name_or_index?: string): Option<HTMLCollection | Element>
+    f for(self): [Element]
+  }
+  type HTMLAnchorElement: HTMLElement {
+    f new(): HTMLAnchorElement
+    download: string
+    ping: string
+    rel: string
+    let rel_list: DOMTokenList = "relList"
+    text: string
+    referrer_policy: string = "referrerPolicy"
+    coords: string
+    charset: string
+    name: string
+    rev: string
+    shape: string
+    attribution_source_id: u32 = "attributionSourceId"
+    let origin: string
+    protocol: string
+    username: string
+    password: string
+    host: string
+    hostname: string
+    port: string
+    pathname: string
+    search: string
+    hash: string
+    hreflang: string
+    type: string
+    href: string
+    target: string
+    f to_string(self): string = "toString"
+  }
+  type HTMLAreaElement: HTMLElement {
+    f new(): HTMLAreaElement
+    alt: string
+    coords: string
+    shape: string
+    download: string
+    ping: string
+    rel: string
+    let rel_list: DOMTokenList = "relList"
+    referrer_policy: string = "referrerPolicy"
+    no_href: boolean = "noHref"
+    let origin: string
+    protocol: string
+    username: string
+    password: string
+    host: string
+    hostname: string
+    port: string
+    pathname: string
+    search: string
+    hash: string
+    hreflang: string
+    type: string
+    href: string
+    target: string
+    f to_string(self): string = "toString"
+  }
+  type HTMLAudioElement: HTMLMediaElement {
+    f new(): HTMLAudioElement
+  }
+  type HTMLBRElement: HTMLElement {
+    f new(): HTMLBRElement
+    clear: string
+  }
+  type HTMLBaseElement: HTMLElement {
+    f new(): HTMLBaseElement
+    href: string
+    target: string
+  }
+  type HTMLBodyElement: HTMLElement {
+    onorientationchange: Option<f(Event)>
+    f new(): HTMLBodyElement
+    text: string
+    link: string
+    v_link: string = "vLink"
+    a_link: string = "aLink"
+    bg_color: string = "bgColor"
+    background: string
+    ongamepadconnected: Option<f(GamepadEvent)>
+    ongamepaddisconnected: Option<f(GamepadEvent)>
+    onafterprint: Option<f(Event)>
+    onbeforeprint: Option<f(Event)>
+    onbeforeunload: Option<f(Event): Option<string>>
+    onhashchange: Option<f(HashChangeEvent)>
+    onlanguagechange: Option<f(Event)>
+    onmessage: Option<f(MessageEvent)>
+    onmessageerror: Option<f(MessageEvent)>
+    onoffline: Option<f(Event)>
+    ononline: Option<f(Event)>
+    onpagehide: Option<f(PageTransitionEvent)>
+    onpagereveal: Option<f(PageRevealEvent)>
+    onpageshow: Option<f(PageTransitionEvent)>
+    onpageswap: Option<f(PageSwapEvent)>
+    onpopstate: Option<f(PopStateEvent)>
+    onrejectionhandled: Option<f(PromiseRejectionEvent)>
+    onstorage: Option<f(StorageEvent)>
+    onunhandledrejection: Option<f(PromiseRejectionEvent)>
+    onunload: Option<f(Event)>
+    onportalactivate: Option<f(PortalActivateEvent)>
+  }
+  type HTMLButtonElement: HTMLElement {
+    f new(): HTMLButtonElement
+    command: string
+    command_for_element: Option<Element> = "commandForElement"
+    disabled: boolean
+    let form: Option<HTMLFormElement>
+    form_action: string = "formAction"
+    form_enctype: string = "formEnctype"
+    form_method: string = "formMethod"
+    form_no_validate: boolean = "formNoValidate"
+    form_target: string = "formTarget"
+    name: string
+    type: string
+    value: string
+    let will_validate: boolean = "willValidate"
+    let validity: ValidityState
+    let validation_message: string = "validationMessage"
+    f check_validity(self): boolean = "checkValidity"
+    f report_validity(self): boolean = "reportValidity"
+    f set_custom_validity(self, error: string) = "setCustomValidity"
+    let labels: NodeList
+    popover_target_element: Option<Element> = "popoverTargetElement"
+    popover_target_action: string = "popoverTargetAction"
+  }
+  type HTMLCanvasElement: HTMLElement {
+    f new(): HTMLCanvasElement
+    width: u32
+    height: u32
+    f get_context(self, context_id: string, options?: CanvasRenderingContext2DSettings | WebGLContextAttributes | ImageBitmapRenderingContextSettings): Option<ContextOf<context_id>> = "getContext"
+    f to_data_url(self, type?: string, quality?: JsValue): string = "toDataURL"
+    f to_blob(self, callback: f(Option<Blob>), type?: string, quality?: JsValue) = "toBlob"
+    f transfer_control_to_offscreen(self): OffscreenCanvas = "transferControlToOffscreen"
+    f capture_stream(self, frame_request_rate?: f64): MediaStream = "captureStream"
+  }
+  type HTMLDListElement: HTMLElement {
+    f new(): HTMLDListElement
+    compact: boolean
+  }
+  type HTMLDataElement: HTMLElement {
+    f new(): HTMLDataElement
+    value: string
+  }
+  type HTMLDataListElement: HTMLElement {
+    f new(): HTMLDataListElement
+    let options: HTMLCollection
+  }
+  type HTMLDetailsElement: HTMLElement {
+    f new(): HTMLDetailsElement
+    name: string
+    open: boolean
+  }
+  type HTMLDialogElement: HTMLElement {
+    f new(): HTMLDialogElement
+    open: boolean
+    return_value: string = "returnValue"
+    closed_by: string = "closedBy"
+    f show(self)
+    f show_modal(self) = "showModal"
+    f close(self, return_value?: string)
+    f request_close(self, return_value?: string) = "requestClose"
+  }
+  type HTMLDirectoryElement: HTMLElement {
+    f new(): HTMLDirectoryElement
+    compact: boolean
+  }
+  type HTMLDivElement: HTMLElement {
+    f new(): HTMLDivElement
+    align: string
+  }
+  type HTMLElement: Element {
+    container_timing: string = "containerTiming"
+    container_timing_ignore: boolean = "containerTimingIgnore"
+    overscroll_container: boolean = "overscrollContainer"
+    overscroll_area: boolean = "overscrollArea"
+    let scroll_parent: Option<Element> = "scrollParent"
+    let offset_parent: Option<Element> = "offsetParent"
+    let offset_top: i32 = "offsetTop"
+    let offset_left: i32 = "offsetLeft"
+    let offset_width: i32 = "offsetWidth"
+    let offset_height: i32 = "offsetHeight"
+    edit_context: Option<EditContext> = "editContext"
+    f new(): HTMLElement
+    title: string
+    lang: string
+    translate: boolean
+    dir: string
+    hidden: Option<boolean | f64 | string>
+    inert: boolean
+    f click(self)
+    access_key: string = "accessKey"
+    let access_key_label: string = "accessKeyLabel"
+    draggable: boolean
+    spellcheck: boolean
+    writing_suggestions: string = "writingSuggestions"
+    autocapitalize: string
+    autocorrect: boolean
+    html_custom_element_registry: string = "htmlCustomElementRegistry"
+    inner_text: string = "innerText"
+    outer_text: string = "outerText"
+    f attach_internals(self): ElementInternals = "attachInternals"
+    f show_popover(self, options?: ShowPopoverOptions) = "showPopover"
+    f hide_popover(self) = "hidePopover"
+    f toggle_popover(self, options?: TogglePopoverOptions | boolean): boolean = "togglePopover"
+    popover: Option<string>
+    heading_offset: u32 = "headingOffset"
+    heading_reset: boolean = "headingReset"
+    let attribute_style_map: StylePropertyMap = "attributeStyleMap"
+    let style: CSSStyleProperties
+    onanimationstart: Option<f(AnimationEvent)>
+    onanimationiteration: Option<f(AnimationEvent)>
+    onanimationend: Option<f(AnimationEvent)>
+    onanimationcancel: Option<f(AnimationEvent)>
+    onoverscrollstart: Option<f(OverscrollEvent)>
+    onoverscrollchanging: Option<f(OverscrollEvent)>
+    onoverscrollend: Option<f(OverscrollEvent)>
+    onoverscrollcancel: Option<f(OverscrollEvent)>
+    onsnapchanged: Option<f(Event)>
+    onsnapchanging: Option<f(Event)>
+    ontransitionrun: Option<f(TransitionEvent)>
+    ontransitionstart: Option<f(TransitionEvent)>
+    ontransitionend: Option<f(TransitionEvent)>
+    ontransitioncancel: Option<f(TransitionEvent)>
+    onfencedtreeclick: Option<f(Event)>
+    onabort: Option<f(Event)>
+    onauxclick: Option<f(PointerEvent)>
+    onbeforeinput: Option<f(InputEvent)>
+    onbeforematch: Option<f(Event)>
+    onbeforetoggle: Option<f(ToggleEvent)>
+    onblur: Option<f(FocusEvent)>
+    oncancel: Option<f(Event)>
+    oncanplay: Option<f(Event)>
+    oncanplaythrough: Option<f(Event)>
+    onchange: Option<f(Event)>
+    onclick: Option<f(PointerEvent)>
+    onclose: Option<f(Event)>
+    oncommand: Option<f(CommandEvent)>
+    oncontextlost: Option<f(Event)>
+    oncontextmenu: Option<f(PointerEvent)>
+    oncontextrestored: Option<f(Event)>
+    oncopy: Option<f(ClipboardEvent)>
+    oncuechange: Option<f(Event)>
+    oncut: Option<f(ClipboardEvent)>
+    ondblclick: Option<f(MouseEvent)>
+    ondrag: Option<f(DragEvent)>
+    ondragend: Option<f(DragEvent)>
+    ondragenter: Option<f(DragEvent)>
+    ondragleave: Option<f(DragEvent)>
+    ondragover: Option<f(DragEvent)>
+    ondragstart: Option<f(DragEvent)>
+    ondrop: Option<f(DragEvent)>
+    ondurationchange: Option<f(Event)>
+    onemptied: Option<f(Event)>
+    onended: Option<f(Event)>
+    onerror: Option<f(Event | string, string, u32, u32, JsValue)>
+    onfocus: Option<f(FocusEvent)>
+    onformdata: Option<f(FormDataEvent)>
+    oninput: Option<f(Event)>
+    oninvalid: Option<f(Event)>
+    onkeydown: Option<f(KeyboardEvent)>
+    onkeypress: Option<f(KeyboardEvent)>
+    onkeyup: Option<f(KeyboardEvent)>
+    onload: Option<f(Event)>
+    onloadeddata: Option<f(Event)>
+    onloadedmetadata: Option<f(Event)>
+    onloadstart: Option<f(Event)>
+    onmousedown: Option<f(MouseEvent)>
+    onmouseenter: Option<f(MouseEvent)>
+    onmouseleave: Option<f(MouseEvent)>
+    onmousemove: Option<f(MouseEvent)>
+    onmouseout: Option<f(MouseEvent)>
+    onmouseover: Option<f(MouseEvent)>
+    onmouseup: Option<f(MouseEvent)>
+    onpaste: Option<f(ClipboardEvent)>
+    onpause: Option<f(Event)>
+    onplay: Option<f(Event)>
+    onplaying: Option<f(Event)>
+    onprogress: Option<f(Event)>
+    onratechange: Option<f(Event)>
+    onreset: Option<f(Event)>
+    onresize: Option<f(Event)>
+    onscroll: Option<f(Event)>
+    onscrollend: Option<f(Event)>
+    onsecuritypolicyviolation: Option<f(SecurityPolicyViolationEvent)>
+    onseeked: Option<f(Event)>
+    onseeking: Option<f(Event)>
+    onselect: Option<f(Event)>
+    onslotchange: Option<f(Event)>
+    onstalled: Option<f(Event)>
+    onsubmit: Option<f(SubmitEvent)>
+    onsuspend: Option<f(Event)>
+    ontimeupdate: Option<f(Event)>
+    ontoggle: Option<f(ToggleEvent)>
+    onvolumechange: Option<f(Event)>
+    onwaiting: Option<f(Event)>
+    onwebkitanimationend: Option<f(Event)>
+    onwebkitanimationiteration: Option<f(Event)>
+    onwebkitanimationstart: Option<f(Event)>
+    onwebkittransitionend: Option<f(Event)>
+    onwheel: Option<f(WheelEvent)>
+    oninstallresult: Option<f(InstallResultEvent)>
+    onpointerover: Option<f(PointerEvent)>
+    onpointerenter: Option<f(PointerEvent)>
+    onpointerdown: Option<f(PointerEvent)>
+    onpointermove: Option<f(PointerEvent)>
+    onpointerrawupdate: Option<f(PointerEvent)>
+    onpointerup: Option<f(PointerEvent)>
+    onpointercancel: Option<f(PointerEvent)>
+    onpointerout: Option<f(PointerEvent)>
+    onpointerleave: Option<f(PointerEvent)>
+    ongotpointercapture: Option<f(PointerEvent)>
+    onlostpointercapture: Option<f(PointerEvent)>
+    onselectstart: Option<f(Event)>
+    onselectionchange: Option<f(Event)>
+    ontouchstart: Option<f(TouchEvent)>
+    ontouchend: Option<f(TouchEvent)>
+    ontouchmove: Option<f(TouchEvent)>
+    ontouchcancel: Option<f(TouchEvent)>
+    onbeforexrselect: Option<f(XRSessionEvent)>
+    content_editable: string = "contentEditable"
+    enter_key_hint: string = "enterKeyHint"
+    let is_content_editable: boolean = "isContentEditable"
+    input_mode: string = "inputMode"
+    virtual_keyboard_policy: string = "virtualKeyboardPolicy"
+    let dataset: DOMStringMap
+    nonce: string
+    autofocus: boolean
+    tab_index: i32 = "tabIndex"
+    f focus(self, options?: FocusOptions)
+    f blur(self)
+  }
+  type HTMLEmbedElement: HTMLElement {
+    f new(): HTMLEmbedElement
+    src: string
+    type: string
+    width: string
+    height: string
+    f get_svg_document(self): Option<Document> = "getSVGDocument"
+    align: string
+    name: string
+    hspace: u32
+    vspace: u32
+  }
+  type HTMLFieldSetElement: HTMLElement {
+    f new(): HTMLFieldSetElement
+    disabled: boolean
+    let form: Option<HTMLFormElement>
+    name: string
+    let type: string
+    let elements: HTMLCollection
+    let will_validate: boolean = "willValidate"
+    let validity: ValidityState
+    let validation_message: string = "validationMessage"
+    f check_validity(self): boolean = "checkValidity"
+    f report_validity(self): boolean = "reportValidity"
+    f set_custom_validity(self, error: string) = "setCustomValidity"
+  }
+  type HTMLFontElement: HTMLElement {
+    f new(): HTMLFontElement
+    color: string
+    face: string
+    size: string
+  }
+  type HTMLFormControlsCollection: HTMLCollection {
+    f named_item(self, name: string): Option<RadioNodeList | Element> = "namedItem"
+  }
+  type HTMLFormElement: HTMLElement {
+    f new(): HTMLFormElement
+    accept_charset: string = "acceptCharset"
+    action: string
+    autocomplete: string
+    enctype: string
+    encoding: string
+    method: string
+    name: string
+    no_validate: boolean = "noValidate"
+    target: string
+    rel: string
+    let rel_list: DOMTokenList = "relList"
+    let elements: HTMLFormControlsCollection
+    let length: u32
+    f submit(self)
+    f request_submit(self, submitter?: Option<HTMLElement>) = "requestSubmit"
+    f reset(self)
+    f check_validity(self): boolean = "checkValidity"
+    f report_validity(self): boolean = "reportValidity"
+    f get(self, index: u32): Option<Element> = "[]"
+    f for(self): [Element]
+  }
+  type HTMLFrameElement: HTMLElement {
+    f new(): HTMLFrameElement
+    name: string
+    scrolling: string
+    src: string
+    frame_border: string = "frameBorder"
+    long_desc: string = "longDesc"
+    no_resize: boolean = "noResize"
+    let content_document: Option<Document> = "contentDocument"
+    let content_window: Option<Window> = "contentWindow"
+    margin_height: string = "marginHeight"
+    margin_width: string = "marginWidth"
+  }
+  type HTMLFrameSetElement: HTMLElement {
+    f new(): HTMLFrameSetElement
+    cols: string
+    rows: string
+    ongamepadconnected: Option<f(GamepadEvent)>
+    ongamepaddisconnected: Option<f(GamepadEvent)>
+    onafterprint: Option<f(Event)>
+    onbeforeprint: Option<f(Event)>
+    onbeforeunload: Option<f(Event): Option<string>>
+    onhashchange: Option<f(HashChangeEvent)>
+    onlanguagechange: Option<f(Event)>
+    onmessage: Option<f(MessageEvent)>
+    onmessageerror: Option<f(MessageEvent)>
+    onoffline: Option<f(Event)>
+    ononline: Option<f(Event)>
+    onpagehide: Option<f(PageTransitionEvent)>
+    onpagereveal: Option<f(PageRevealEvent)>
+    onpageshow: Option<f(PageTransitionEvent)>
+    onpageswap: Option<f(PageSwapEvent)>
+    onpopstate: Option<f(PopStateEvent)>
+    onrejectionhandled: Option<f(PromiseRejectionEvent)>
+    onstorage: Option<f(StorageEvent)>
+    onunhandledrejection: Option<f(PromiseRejectionEvent)>
+    onunload: Option<f(Event)>
+    onportalactivate: Option<f(PortalActivateEvent)>
+  }
+  type HTMLHRElement: HTMLElement {
+    f new(): HTMLHRElement
+    align: string
+    color: string
+    no_shade: boolean = "noShade"
+    size: string
+    width: string
+  }
+  type HTMLHeadElement: HTMLElement {
+    f new(): HTMLHeadElement
+  }
+  type HTMLHeadingElement: HTMLElement {
+    f new(): HTMLHeadingElement
+    align: string
+  }
+  type HTMLHtmlElement: HTMLElement {
+    f new(): HTMLHtmlElement
+    version: string
+  }
+  type HTMLIFrameElement: HTMLElement {
+    credentialless: boolean
+    connection_allowlist: string = "connectionAllowlist"
+    csp: string
+    f new(): HTMLIFrameElement
+    src: string
+    srcdoc: string
+    name: string
+    let sandbox: DOMTokenList
+    allow: string
+    allow_fullscreen: boolean = "allowFullscreen"
+    width: string
+    height: string
+    referrer_policy: string = "referrerPolicy"
+    loading: string
+    let content_document: Option<Document> = "contentDocument"
+    let content_window: Option<Window> = "contentWindow"
+    f get_svg_document(self): Option<Document> = "getSVGDocument"
+    align: string
+    scrolling: string
+    frame_border: string = "frameBorder"
+    long_desc: string = "longDesc"
+    margin_height: string = "marginHeight"
+    margin_width: string = "marginWidth"
+    let permissions_policy: PermissionsPolicy = "permissionsPolicy"
+    private_token: string = "privateToken"
+  }
+  type HTMLImageElement: HTMLElement {
+    let x: i32
+    let y: i32
+    f new(): HTMLImageElement
+    alt: string
+    src: string
+    srcset: string
+    sizes: string
+    cross_origin: Option<string> = "crossOrigin"
+    use_map: string = "useMap"
+    is_map: boolean = "isMap"
+    controls: boolean
+    width: u32
+    height: u32
+    let natural_width: u32 = "naturalWidth"
+    let natural_height: u32 = "naturalHeight"
+    let complete: boolean
+    let current_src: string = "currentSrc"
+    referrer_policy: string = "referrerPolicy"
+    decoding: string
+    loading: string
+    fetch_priority: string = "fetchPriority"
+    f decode(self): Task<Result<_, BrowserError>>
+    name: string
+    lowsrc: string
+    align: string
+    hspace: u32
+    vspace: u32
+    long_desc: string = "longDesc"
+    border: string
+  }
+  type HTMLInputElement: HTMLElement {
+    webkitdirectory: boolean
+    let webkit_entries: [FileSystemEntry] = "webkitEntries"
+    capture: string
+    f new(): HTMLInputElement
+    accept: string
+    alpha: boolean
+    alt: string
+    autocomplete: string
+    default_checked: boolean = "defaultChecked"
+    checked: boolean
+    color_space: string = "colorSpace"
+    dir_name: string = "dirName"
+    disabled: boolean
+    let form: Option<HTMLFormElement>
+    files: Option<FileList>
+    form_action: string = "formAction"
+    form_enctype: string = "formEnctype"
+    form_method: string = "formMethod"
+    form_no_validate: boolean = "formNoValidate"
+    form_target: string = "formTarget"
+    height: u32
+    indeterminate: boolean
+    let list: Option<HTMLDataListElement>
+    max: string
+    max_length: i32 = "maxLength"
+    min: string
+    min_length: i32 = "minLength"
+    multiple: boolean
+    name: string
+    pattern: string
+    placeholder: string
+    read_only: boolean = "readOnly"
+    required: boolean
+    size: u32
+    src: string
+    step: string
+    switch: boolean
+    type: string
+    default_value: string = "defaultValue"
+    value: string
+    value_as_date: Option<JsValue> = "valueAsDate"
+    value_as_number: f64 = "valueAsNumber"
+    width: u32
+    f step_up(self, n?: i32) = "stepUp"
+    f step_down(self, n?: i32) = "stepDown"
+    let will_validate: boolean = "willValidate"
+    let validity: ValidityState
+    let validation_message: string = "validationMessage"
+    f check_validity(self): boolean = "checkValidity"
+    f report_validity(self): boolean = "reportValidity"
+    f set_custom_validity(self, error: string) = "setCustomValidity"
+    let labels: Option<NodeList>
+    f select(self)
+    selection_start: Option<u32> = "selectionStart"
+    selection_end: Option<u32> = "selectionEnd"
+    selection_direction: Option<string> = "selectionDirection"
+    f set_range_text(self, replacement: string) = "setRangeText"
+    f set_range_text(self, replacement: string, start: u32, end: u32, selection_mode?: SelectionMode) = "setRangeText"
+    f set_selection_range(self, start: u32, end: u32, direction?: string) = "setSelectionRange"
+    f show_picker(self) = "showPicker"
+    align: string
+    use_map: string = "useMap"
+    hspace: u32
+    vspace: u32
+    popover_target_element: Option<Element> = "popoverTargetElement"
+    popover_target_action: string = "popoverTargetAction"
+  }
+  type HTMLLIElement: HTMLElement {
+    f new(): HTMLLIElement
+    value: i32
+    type: string
+  }
+  type HTMLLabelElement: HTMLElement {
+    f new(): HTMLLabelElement
+    let form: Option<HTMLFormElement>
+    html_for: string = "htmlFor"
+    let control: Option<HTMLElement>
+  }
+  type HTMLLegendElement: HTMLElement {
+    f new(): HTMLLegendElement
+    let form: Option<HTMLFormElement>
+    align: string
+  }
+  type HTMLLinkElement: HTMLElement {
+    f new(): HTMLLinkElement
+    href: string
+    cross_origin: Option<string> = "crossOrigin"
+    rel: string
+    as: string
+    let rel_list: DOMTokenList = "relList"
+    media: string
+    integrity: string
+    hreflang: string
+    type: string
+    let sizes: DOMTokenList
+    image_srcset: string = "imageSrcset"
+    image_sizes: string = "imageSizes"
+    referrer_policy: string = "referrerPolicy"
+    let blocking: DOMTokenList
+    disabled: boolean
+    fetch_priority: string = "fetchPriority"
+    charset: string
+    rev: string
+    target: string
+    let sheet: Option<CSSStyleSheet>
+  }
+  type HTMLMapElement: HTMLElement {
+    f new(): HTMLMapElement
+    name: string
+    let areas: HTMLCollection
+  }
+  type HTMLMarqueeElement: HTMLElement {
+    f new(): HTMLMarqueeElement
+    behavior: string
+    bg_color: string = "bgColor"
+    direction: string
+    height: string
+    hspace: u32
+    loop: i32
+    scroll_amount: u32 = "scrollAmount"
+    scroll_delay: u32 = "scrollDelay"
+    true_speed: boolean = "trueSpeed"
+    vspace: u32
+    width: string
+    f start(self)
+    f stop(self)
+  }
+  type HTMLMediaElement: HTMLElement {
+    let sink_id: string = "sinkId"
+    f set_sink_id(self, sink_id: string): Task<Result<_, BrowserError>> = "setSinkId"
+    let media_keys: Option<MediaKeys> = "mediaKeys"
+    onencrypted: Option<f(MediaEncryptedEvent)>
+    onwaitingforkey: Option<f(Event)>
+    f set_media_keys(self, media_keys: Option<MediaKeys>): Task<Result<_, BrowserError>> = "setMediaKeys"
+    let error: Option<MediaError>
+    src: string
+    src_object: Option<MediaStream | MediaSource | Blob> = "srcObject"
+    let current_src: string = "currentSrc"
+    cross_origin: Option<string> = "crossOrigin"
+    let NETWORK_EMPTY: i32
+    let NETWORK_IDLE: i32
+    let NETWORK_LOADING: i32
+    let NETWORK_NO_SOURCE: i32
+    let network_state: i32 = "networkState"
+    preload: string
+    let buffered: TimeRanges
+    f load(self)
+    f can_play_type(self, type: string): CanPlayTypeResult = "canPlayType"
+    let HAVE_NOTHING: i32
+    let HAVE_METADATA: i32
+    let HAVE_CURRENT_DATA: i32
+    let HAVE_FUTURE_DATA: i32
+    let HAVE_ENOUGH_DATA: i32
+    let ready_state: i32 = "readyState"
+    let seeking: boolean
+    current_time: f64 = "currentTime"
+    f fast_seek(self, time: f64) = "fastSeek"
+    let duration: f64
+    f get_start_date(self): JsValue = "getStartDate"
+    let paused: boolean
+    default_playback_rate: f64 = "defaultPlaybackRate"
+    playback_rate: f64 = "playbackRate"
+    preserves_pitch: boolean = "preservesPitch"
+    let played: TimeRanges
+    let seekable: TimeRanges
+    let ended: boolean
+    autoplay: boolean
+    loop: boolean
+    f play(self): Task<Result<_, BrowserError>>
+    f pause(self)
+    controls: boolean
+    volume: f64
+    muted: boolean
+    default_muted: boolean = "defaultMuted"
+    loading: string
+    let audio_tracks: AudioTrackList = "audioTracks"
+    let video_tracks: VideoTrackList = "videoTracks"
+    let text_tracks: TextTrackList = "textTracks"
+    f add_text_track(self, kind: TextTrackKind, label?: string, language?: string): TextTrack = "addTextTrack"
+    f capture_stream(self): MediaStream = "captureStream"
+    let remote: RemotePlayback
+    disable_remote_playback: boolean = "disableRemotePlayback"
+  }
+  type HTMLMenuElement: HTMLElement {
+    f new(): HTMLMenuElement
+    compact: boolean
+  }
+  type HTMLMetaElement: HTMLElement {
+    f new(): HTMLMetaElement
+    name: string
+    http_equiv: string = "httpEquiv"
+    content: string
+    media: string
+    scheme: string
+  }
+  type HTMLMeterElement: HTMLElement {
+    f new(): HTMLMeterElement
+    value: f64
+    min: f64
+    max: f64
+    low: f64
+    high: f64
+    optimum: f64
+    let labels: NodeList
+  }
+  type HTMLModElement: HTMLElement {
+    f new(): HTMLModElement
+    cite: string
+    date_time: string = "dateTime"
+  }
+  type HTMLOListElement: HTMLElement {
+    f new(): HTMLOListElement
+    reversed: boolean
+    start: i32
+    type: string
+    compact: boolean
+  }
+  type HTMLObjectElement: HTMLElement {
+    f new(): HTMLObjectElement
+    data: string
+    type: string
+    name: string
+    let form: Option<HTMLFormElement>
+    width: string
+    height: string
+    let content_document: Option<Document> = "contentDocument"
+    let content_window: Option<Window> = "contentWindow"
+    f get_svg_document(self): Option<Document> = "getSVGDocument"
+    let will_validate: boolean = "willValidate"
+    let validity: ValidityState
+    let validation_message: string = "validationMessage"
+    f check_validity(self): boolean = "checkValidity"
+    f report_validity(self): boolean = "reportValidity"
+    f set_custom_validity(self, error: string) = "setCustomValidity"
+    align: string
+    archive: string
+    code: string
+    declare: boolean
+    hspace: u32
+    standby: string
+    vspace: u32
+    code_base: string = "codeBase"
+    code_type: string = "codeType"
+    use_map: string = "useMap"
+    border: string
+  }
+  type HTMLOptGroupElement: HTMLElement {
+    f new(): HTMLOptGroupElement
+    disabled: boolean
+    label: string
+  }
+  type HTMLOptionElement: HTMLElement {
+    f new(): HTMLOptionElement
+    disabled: boolean
+    let form: Option<HTMLFormElement>
+    label: string
+    default_selected: boolean = "defaultSelected"
+    selected: boolean
+    value: string
+    text: string
+    let index: i32
+  }
+  type HTMLOptionsCollection: HTMLCollection {
+    length: u32
+    f add(self, element: HTMLOptionElement | HTMLOptGroupElement, before?: Option<HTMLElement | i32>)
+    f remove(self, index: i32)
+    selected_index: i32 = "selectedIndex"
+    f set(self, index: u32, value: Option<HTMLOptionElement>) = "[]="
+  }
+  type HTMLOutputElement: HTMLElement {
+    f new(): HTMLOutputElement
+    let html_for: DOMTokenList = "htmlFor"
+    let form: Option<HTMLFormElement>
+    name: string
+    let type: string
+    default_value: string = "defaultValue"
+    value: string
+    let will_validate: boolean = "willValidate"
+    let validity: ValidityState
+    let validation_message: string = "validationMessage"
+    f check_validity(self): boolean = "checkValidity"
+    f report_validity(self): boolean = "reportValidity"
+    f set_custom_validity(self, error: string) = "setCustomValidity"
+    let labels: NodeList
+  }
+  type HTMLParagraphElement: HTMLElement {
+    f new(): HTMLParagraphElement
+    align: string
+  }
+  type HTMLParamElement: HTMLElement {
+    f new(): HTMLParamElement
+    name: string
+    value: string
+    type: string
+    value_type: string = "valueType"
+  }
+  type HTMLPictureElement: HTMLElement {
+    f new(): HTMLPictureElement
+  }
+  type HTMLPreElement: HTMLElement {
+    f new(): HTMLPreElement
+    width: i32
+  }
+  type HTMLProgressElement: HTMLElement {
+    f new(): HTMLProgressElement
+    value: f64
+    max: f64
+    let position: f64
+    let labels: NodeList
+  }
+  type HTMLQuoteElement: HTMLElement {
+    f new(): HTMLQuoteElement
+    cite: string
+  }
+  type HTMLScriptElement: HTMLElement {
+    f new(): HTMLScriptElement
+    type: string
+    src: string
+    no_module: boolean = "noModule"
+    async: boolean
+    defer: boolean
+    let blocking: DOMTokenList
+    cross_origin: Option<string> = "crossOrigin"
+    referrer_policy: string = "referrerPolicy"
+    integrity: string
+    fetch_priority: string = "fetchPriority"
+    inner_text: string = "innerText"
+    text_content: Option<string> = "textContent"
+    text: string
+    f supports(type: string): boolean
+    charset: string
+    event: string
+    html_for: string = "htmlFor"
+  }
+  type HTMLSelectElement: HTMLElement {
+    f new(): HTMLSelectElement
+    autocomplete: string
+    disabled: boolean
+    let form: Option<HTMLFormElement>
+    multiple: boolean
+    name: string
+    required: boolean
+    size: u32
+    let type: string
+    let options: HTMLOptionsCollection
+    length: u32
+    f item(self, index: u32): Option<HTMLOptionElement>
+    f named_item(self, name: string): Option<HTMLOptionElement> = "namedItem"
+    f add(self, element: HTMLOptionElement | HTMLOptGroupElement, before?: Option<HTMLElement | i32>)
+    f remove(self, index?: i32)
+    let selected_options: HTMLCollection = "selectedOptions"
+    selected_index: i32 = "selectedIndex"
+    value: string
+    let will_validate: boolean = "willValidate"
+    let validity: ValidityState
+    let validation_message: string = "validationMessage"
+    f check_validity(self): boolean = "checkValidity"
+    f report_validity(self): boolean = "reportValidity"
+    f set_custom_validity(self, error: string) = "setCustomValidity"
+    f show_picker(self) = "showPicker"
+    let labels: NodeList
+    f set(self, index: u32, value: Option<HTMLOptionElement>) = "[]="
+    f for(self): [HTMLOptionElement]
+  }
+  type HTMLSelectedContentElement: HTMLElement {
+    f new(): HTMLSelectedContentElement
+  }
+  type HTMLSlotElement: HTMLElement {
+    f new(): HTMLSlotElement
+    name: string
+    f assigned_nodes(self, options?: AssignedNodesOptions): [Node] = "assignedNodes"
+    f assigned_elements(self, options?: AssignedNodesOptions): [Element] = "assignedElements"
+    f assign(self, nodes: ...(Element | Text))
+  }
+  type HTMLSourceElement: HTMLElement {
+    f new(): HTMLSourceElement
+    src: string
+    type: string
+    srcset: string
+    sizes: string
+    media: string
+    width: u32
+    height: u32
+  }
+  type HTMLSpanElement: HTMLElement {
+    f new(): HTMLSpanElement
+  }
+  type HTMLStyleElement: HTMLElement {
+    f new(): HTMLStyleElement
+    disabled: boolean
+    media: string
+    let blocking: DOMTokenList
+    type: string
+    let sheet: Option<CSSStyleSheet>
+  }
+  type HTMLTableCaptionElement: HTMLElement {
+    f new(): HTMLTableCaptionElement
+    align: string
+  }
+  type HTMLTableCellElement: HTMLElement {
+    f new(): HTMLTableCellElement
+    col_span: u32 = "colSpan"
+    row_span: u32 = "rowSpan"
+    headers: string
+    let cell_index: i32 = "cellIndex"
+    scope: string
+    abbr: string
+    align: string
+    axis: string
+    height: string
+    width: string
+    ch: string
+    ch_off: string = "chOff"
+    no_wrap: boolean = "noWrap"
+    v_align: string = "vAlign"
+    bg_color: string = "bgColor"
+  }
+  type HTMLTableColElement: HTMLElement {
+    f new(): HTMLTableColElement
+    span: u32
+    align: string
+    ch: string
+    ch_off: string = "chOff"
+    v_align: string = "vAlign"
+    width: string
+  }
+  type HTMLTableElement: HTMLElement {
+    f new(): HTMLTableElement
+    caption: Option<HTMLTableCaptionElement>
+    f create_caption(self): HTMLTableCaptionElement = "createCaption"
+    f delete_caption(self) = "deleteCaption"
+    thead: Option<HTMLTableSectionElement> = "tHead"
+    f create_thead(self): HTMLTableSectionElement = "createTHead"
+    f delete_thead(self) = "deleteTHead"
+    tfoot: Option<HTMLTableSectionElement> = "tFoot"
+    f create_tfoot(self): HTMLTableSectionElement = "createTFoot"
+    f delete_tfoot(self) = "deleteTFoot"
+    let tbodies: HTMLCollection = "tBodies"
+    f create_tbody(self): HTMLTableSectionElement = "createTBody"
+    let rows: HTMLCollection
+    f insert_row(self, index?: i32): HTMLTableRowElement = "insertRow"
+    f delete_row(self, index: i32) = "deleteRow"
+    align: string
+    border: string
+    frame: string
+    rules: string
+    summary: string
+    width: string
+    bg_color: string = "bgColor"
+    cell_padding: string = "cellPadding"
+    cell_spacing: string = "cellSpacing"
+  }
+  type HTMLTableRowElement: HTMLElement {
+    f new(): HTMLTableRowElement
+    let row_index: i32 = "rowIndex"
+    let section_row_index: i32 = "sectionRowIndex"
+    let cells: HTMLCollection
+    f insert_cell(self, index?: i32): HTMLTableCellElement = "insertCell"
+    f delete_cell(self, index: i32) = "deleteCell"
+    align: string
+    ch: string
+    ch_off: string = "chOff"
+    v_align: string = "vAlign"
+    bg_color: string = "bgColor"
+  }
+  type HTMLTableSectionElement: HTMLElement {
+    f new(): HTMLTableSectionElement
+    let rows: HTMLCollection
+    f insert_row(self, index?: i32): HTMLTableRowElement = "insertRow"
+    f delete_row(self, index: i32) = "deleteRow"
+    align: string
+    ch: string
+    ch_off: string = "chOff"
+    v_align: string = "vAlign"
+  }
+  type HTMLTemplateElement: HTMLElement {
+    f new(): HTMLTemplateElement
+    let content: DocumentFragment
+    html_for: string = "htmlFor"
+    shadow_root_mode: string = "shadowRootMode"
+    shadow_root_delegates_focus: boolean = "shadowRootDelegatesFocus"
+    shadow_root_serializable: boolean = "shadowRootSerializable"
+    shadow_root_slot_assignment: string = "shadowRootSlotAssignment"
+    shadow_root_clonable: boolean = "shadowRootClonable"
+    shadow_root_custom_element_registry: string = "shadowRootCustomElementRegistry"
+  }
+  type HTMLTextAreaElement: HTMLElement {
+    f new(): HTMLTextAreaElement
+    autocomplete: string
+    cols: u32
+    dir_name: string = "dirName"
+    disabled: boolean
+    let form: Option<HTMLFormElement>
+    max_length: i32 = "maxLength"
+    min_length: i32 = "minLength"
+    name: string
+    placeholder: string
+    read_only: boolean = "readOnly"
+    required: boolean
+    rows: u32
+    wrap: string
+    let type: string
+    default_value: string = "defaultValue"
+    value: string
+    let text_length: u32 = "textLength"
+    let will_validate: boolean = "willValidate"
+    let validity: ValidityState
+    let validation_message: string = "validationMessage"
+    f check_validity(self): boolean = "checkValidity"
+    f report_validity(self): boolean = "reportValidity"
+    f set_custom_validity(self, error: string) = "setCustomValidity"
+    let labels: NodeList
+    f select(self)
+    selection_start: u32 = "selectionStart"
+    selection_end: u32 = "selectionEnd"
+    selection_direction: string = "selectionDirection"
+    f set_range_text(self, replacement: string) = "setRangeText"
+    f set_range_text(self, replacement: string, start: u32, end: u32, selection_mode?: SelectionMode) = "setRangeText"
+    f set_selection_range(self, start: u32, end: u32, direction?: string) = "setSelectionRange"
+  }
+  type HTMLTimeElement: HTMLElement {
+    f new(): HTMLTimeElement
+    date_time: string = "dateTime"
+  }
+  type HTMLTitleElement: HTMLElement {
+    f new(): HTMLTitleElement
+    text: string
+  }
+  type HTMLTrackElement: HTMLElement {
+    f new(): HTMLTrackElement
+    kind: string
+    src: string
+    srclang: string
+    label: string
+    default: boolean
+    let NONE: i32
+    let LOADING: i32
+    let LOADED: i32
+    let ERROR: i32
+    let ready_state: i32 = "readyState"
+    let track: TextTrack
+  }
+  type HTMLUListElement: HTMLElement {
+    f new(): HTMLUListElement
+    compact: boolean
+    type: string
+  }
+  type HTMLUnknownElement: HTMLElement {}
+  type HTMLVideoElement: HTMLMediaElement {
+    f new(): HTMLVideoElement
+    width: u32
+    height: u32
+    let video_width: u32 = "videoWidth"
+    let video_height: u32 = "videoHeight"
+    poster: string
+    plays_inline: boolean = "playsInline"
+    f get_video_playback_quality(self): VideoPlaybackQuality = "getVideoPlaybackQuality"
+    f request_picture_in_picture(self): Task<Result<PictureInPictureWindow, BrowserError>> = "requestPictureInPicture"
+    onenterpictureinpicture: Option<f(PictureInPictureEvent)>
+    onleavepictureinpicture: Option<f(PictureInPictureEvent)>
+    disable_picture_in_picture: boolean = "disablePictureInPicture"
+    f request_video_frame_callback(self, callback: f(f64, VideoFrameCallbackMetadata)): u32 = "requestVideoFrameCallback"
+    f cancel_video_frame_callback(self, handle: u32) = "cancelVideoFrameCallback"
+  }
+  type HashChangeEvent: Event {
+    f new(type: string, event_init_dict?: HashChangeEventInit): HashChangeEvent
+    let old_url: string = "oldURL"
+    let new_url: string = "newURL"
+  }
+  type History {
+    let length: u32
+    scroll_restoration: ScrollRestoration = "scrollRestoration"
+    let state: JsValue
+    f go(self, delta?: i32)
+    f back(self)
+    f forward(self)
+    f push_state(self, data: JsValue, unused: string, url?: Option<string>) = "pushState"
+    f replace_state(self, data: JsValue, unused: string, url?: Option<string>) = "replaceState"
+  }
+  type ImageBitmap {
+    let width: u32
+    let height: u32
+    f close(self)
+  }
+  type ImageBitmapRenderingContext {
+    let canvas: HTMLCanvasElement | OffscreenCanvas
+    f transfer_from_image_bitmap(self, bitmap: Option<ImageBitmap>) = "transferFromImageBitmap"
+  }
+  type ImageData {
+    f new(sw: u32, sh: u32, settings?: ImageDataSettings): ImageData
+    f new(data: Uint8ClampedArray | Float16Array, sw: u32, sh?: u32, settings?: ImageDataSettings): ImageData
+    let width: u32
+    let height: u32
+    let data: Uint8ClampedArray
+    let pixel_format: ImageDataPixelFormat = "pixelFormat"
+    let color_space: PredefinedColorSpace = "colorSpace"
+  }
+  type Location {
+    href: string
+    let origin: string
+    protocol: string
+    host: string
+    hostname: string
+    port: string
+    pathname: string
+    search: string
+    hash: string
+    f assign(self, url: string)
+    f replace(self, url: string)
+    f reload(self)
+    let ancestor_origins: DOMStringList = "ancestorOrigins"
+    f to_string(self): string = "toString"
+  }
+  type MediaError {
+    let MEDIA_ERR_ABORTED: i32
+    let MEDIA_ERR_NETWORK: i32
+    let MEDIA_ERR_DECODE: i32
+    let MEDIA_ERR_SRC_NOT_SUPPORTED: i32
+    let code: i32
+    let message: string
+  }
+  type MessageChannel {
+    f new(): MessageChannel
+    let port1: MessagePort
+    let port2: MessagePort
+  }
+  type MessageEvent: Event {
+    f new(type: string, event_init_dict?: MessageEventInit): MessageEvent
+    let data: JsValue
+    let origin: string
+    let last_event_id: string = "lastEventId"
+    let source: Option<Window | MessagePort | ServiceWorker>
+    let ports: [MessagePort]
+    f init_message_event(self, type: string, bubbles?: boolean, cancelable?: boolean, data?: JsValue, origin?: string, last_event_id?: string, source?: Option<Window | MessagePort | ServiceWorker>, ports?: [MessagePort]) = "initMessageEvent"
+  }
+  type MessagePort: EventTarget {
+    f post_message(self, message: JsValue, transfer: [JsValue]) = "postMessage"
+    f post_message(self, message: JsValue, options?: StructuredSerializeOptions) = "postMessage"
+    f start(self)
+    f close(self)
+    onmessage: Option<f(MessageEvent)>
+    onmessageerror: Option<f(MessageEvent)>
+  }
+  type MimeType {
+    let type: string
+    let description: string
+    let suffixes: string
+    let enabled_plugin: Plugin = "enabledPlugin"
+  }
+  type MimeTypeArray {
+    let length: u32
+    f item(self, index: u32): Option<MimeType>
+    f named_item(self, name: string): Option<MimeType> = "namedItem"
+    f for(self): [MimeType]
+  }
+  type NavigateEvent: Event {
+    f new(type: string, event_init_dict: NavigateEventInit): NavigateEvent
+    let navigation_type: NavigationType = "navigationType"
+    let destination: NavigationDestination
+    let can_intercept: boolean = "canIntercept"
+    let user_initiated: boolean = "userInitiated"
+    let hash_change: boolean = "hashChange"
+    let signal: AbortSignal
+    let form_data: Option<FormData> = "formData"
+    let download_request: Option<string> = "downloadRequest"
+    let info: JsValue
+    let has_ua_visual_transition: boolean = "hasUAVisualTransition"
+    let source_element: Option<Element> = "sourceElement"
+    f intercept(self, options?: NavigationInterceptOptions)
+    f scroll(self)
+  }
+  type Navigation: EventTarget {
+    f entries(self): [NavigationHistoryEntry]
+    let current_entry: Option<NavigationHistoryEntry> = "currentEntry"
+    f update_current_entry(self, options: NavigationUpdateCurrentEntryOptions) = "updateCurrentEntry"
+    let transition: Option<NavigationTransition>
+    let activation: Option<NavigationActivation>
+    let can_go_back: boolean = "canGoBack"
+    let can_go_forward: boolean = "canGoForward"
+    f navigate(self, url: string, options?: NavigationNavigateOptions): NavigationResult
+    f reload(self, options?: NavigationReloadOptions): NavigationResult
+    f traverse_to(self, key: string, options?: NavigationOptions): NavigationResult = "traverseTo"
+    f back(self, options?: NavigationOptions): NavigationResult
+    f forward(self, options?: NavigationOptions): NavigationResult
+    onnavigate: Option<f(NavigateEvent)>
+    onnavigatesuccess: Option<f(Event)>
+    onnavigateerror: Option<f(ErrorEvent)>
+    oncurrententrychange: Option<f(NavigationCurrentEntryChangeEvent)>
+  }
+  type NavigationActivation {
+    let from: Option<NavigationHistoryEntry>
+    let entry: NavigationHistoryEntry
+    let navigation_type: NavigationType = "navigationType"
+  }
+  type NavigationCurrentEntryChangeEvent: Event {
+    f new(type: string, event_init_dict: NavigationCurrentEntryChangeEventInit): NavigationCurrentEntryChangeEvent
+    let navigation_type: Option<NavigationType> = "navigationType"
+    let from: NavigationHistoryEntry
+  }
+  type NavigationDestination {
+    let url: string
+    let key: string
+    let id: string
+    let index: f64
+    let same_document: boolean = "sameDocument"
+    f get_state(self): JsValue = "getState"
+  }
+  type NavigationHistoryEntry: EventTarget {
+    let url: Option<string>
+    let key: string
+    let id: string
+    let index: f64
+    let same_document: boolean = "sameDocument"
+    f get_state(self): JsValue = "getState"
+    ondispose: Option<f(Event)>
+  }
+  type NavigationPrecommitController {
+    f redirect(self, url: string, options?: NavigationNavigateOptions)
+    f add_handler(self, handler: f()) = "addHandler"
+  }
+  type NavigationTransition {
+    let navigation_type: NavigationType = "navigationType"
+    let from: NavigationHistoryEntry
+    let to: NavigationDestination
+    let committed: Task<Result<_, BrowserError>>
+    let finished: Task<Result<_, BrowserError>>
+  }
+  type Navigator {
+    let attribution: Attribution
+    let audio_session: AudioSession = "audioSession"
+    f get_autoplay_policy(self, type: AutoplayPolicyMediaType): AutoplayPolicy = "getAutoplayPolicy"
+    f get_autoplay_policy(self, element: HTMLMediaElement): AutoplayPolicy = "getAutoplayPolicy"
+    f get_autoplay_policy(self, context: AudioContext): AutoplayPolicy = "getAutoplayPolicy"
+    f get_battery(self): Task<Result<BatteryManager, BrowserError>> = "getBattery"
+    f send_beacon(self, url: string, data?: Option<ReadableStream | Blob | BufferSource | FormData | URLSearchParams | string>): boolean = "sendBeacon"
+    let bluetooth: Bluetooth
+    let clipboard: Clipboard
+    let contacts: ContactsManager
+    let cpu_performance: i32 = "cpuPerformance"
+    let credentials: CredentialsContainer
+    let device_posture: DevicePosture = "devicePosture"
+    f request_media_key_system_access(self, key_system: string, supported_configurations: [MediaKeySystemConfiguration]): Task<Result<MediaKeySystemAccess, BrowserError>> = "requestMediaKeySystemAccess"
+    f deprecated_replace_in_urn(self, urn_or_config: string | FencedFrameConfig, replacements: Map<string, string>): Task<Result<_, BrowserError>> = "deprecatedReplaceInURN"
+    f deprecated_ur_nto_url(self, urn_or_config: string | FencedFrameConfig, send_reports?: boolean): Task<Result<string, BrowserError>> = "deprecatedURNtoURL"
+    f ad_auction_components(self, num_ad_components: i32): [string] = "adAuctionComponents"
+    f get_gamepads(self): [Option<Gamepad>] = "getGamepads"
+    let geolocation: Geolocation
+    f get_installed_related_apps(self): Task<Result<[RelatedApplication], BrowserError>> = "getInstalledRelatedApps"
+    f query_handwriting_recognizer(self, constraint: HandwritingModelConstraint): Task<Result<Option<HandwritingRecognizerQueryResult>, BrowserError>> = "queryHandwritingRecognizer"
+    f create_handwriting_recognizer(self, constraint: HandwritingModelConstraint): Task<Result<HandwritingRecognizer, BrowserError>> = "createHandwritingRecognizer"
+    let hid: HID
+    let user_activation: UserActivation = "userActivation"
+    let ink: Ink
+    f install(self, options?: InstallParams): Task<Result<WebInstallResult, BrowserError>>
+    let scheduling: Scheduling
+    let keyboard: Keyboard
+    let login: NavigatorLogin
+    let managed: NavigatorManagedData
+    let media_capabilities: MediaCapabilities = "mediaCapabilities"
+    let media_devices: MediaDevices = "mediaDevices"
+    let preferences: PreferenceManager
+    let media_session: MediaSession = "mediaSession"
+    let permissions: Permissions
+    let max_touch_points: i32 = "maxTouchPoints"
+    let presentation: Presentation
+    let wake_lock: WakeLock = "wakeLock"
+    let serial: Serial
+    let service_worker: ServiceWorkerContainer = "serviceWorker"
+    let usb: USB
+    f vibrate(self, pattern: u32 | [u32]): boolean
+    let virtual_keyboard: VirtualKeyboard = "virtualKeyboard"
+    f share(self, data?: ShareData): Task<Result<_, BrowserError>>
+    f can_share(self, data?: ShareData): boolean = "canShare"
+    f request_midi_access(self, options?: MIDIOptions): Task<Result<MIDIAccess, BrowserError>> = "requestMIDIAccess"
+    let xr: XRSystem
+    let window_controls_overlay: WindowControlsOverlay = "windowControlsOverlay"
+    f set_app_badge(self, contents?: f64): Task<Result<_, BrowserError>> = "setAppBadge"
+    f clear_app_badge(self): Task<Result<_, BrowserError>> = "clearAppBadge"
+    let cross_origin_storage: CrossOriginStorageManager = "crossOriginStorage"
+    let device_memory: f64 = "deviceMemory"
+    let global_privacy_control: boolean = "globalPrivacyControl"
+    let app_code_name: string = "appCodeName"
+    let app_name: string = "appName"
+    let app_version: string = "appVersion"
+    let platform: string
+    let product: string
+    let product_sub: string = "productSub"
+    let user_agent: string = "userAgent"
+    let vendor: string
+    let vendor_sub: string = "vendorSub"
+    f taint_enabled(self): boolean = "taintEnabled"
+    let oscpu: string
+    let language: string
+    let languages: [string]
+    let on_line: boolean = "onLine"
+    f register_protocol_handler(self, scheme: string, url: string) = "registerProtocolHandler"
+    f unregister_protocol_handler(self, scheme: string, url: string) = "unregisterProtocolHandler"
+    let cookie_enabled: boolean = "cookieEnabled"
+    let plugins: PluginArray
+    let mime_types: MimeTypeArray = "mimeTypes"
+    f java_enabled(self): boolean = "javaEnabled"
+    let pdf_viewer_enabled: boolean = "pdfViewerEnabled"
+    let hardware_concurrency: f64 = "hardwareConcurrency"
+    let connection: NetworkInformation
+    let storage_buckets: StorageBucketManager = "storageBuckets"
+    let storage: StorageManager
+    let user_agent_data: NavigatorUAData = "userAgentData"
+    let locks: LockManager
+    let webdriver: boolean
+    let gpu: GPU
+    let ml: ML
+  }
+  type NotRestoredReasonDetails {
+    let reason: string
+    f to_json(self): JsValue = "toJSON"
+  }
+  type NotRestoredReasons {
+    let src: Option<string>
+    let id: Option<string>
+    let name: Option<string>
+    let url: Option<string>
+    let reasons: Option<[NotRestoredReasonDetails]>
+    let children: Option<[NotRestoredReasons]>
+    f to_json(self): JsValue = "toJSON"
+  }
+  type OffscreenCanvas: EventTarget {
+    f new(width: f64, height: f64): OffscreenCanvas
+    width: f64
+    height: f64
+    f get_context(self, context_id: OffscreenRenderingContextId, options?: CanvasRenderingContext2DSettings | WebGLContextAttributes | ImageBitmapRenderingContextSettings): Option<OffscreenContextOf<context_id>> = "getContext"
+    f transfer_to_image_bitmap(self): ImageBitmap = "transferToImageBitmap"
+    f convert_to_blob(self, options?: ImageEncodeOptions): Task<Result<Blob, BrowserError>> = "convertToBlob"
+    oncontextlost: Option<f(Event)>
+    oncontextrestored: Option<f(Event)>
+  }
+  type OffscreenCanvasRenderingContext2D {
+    let canvas: OffscreenCanvas
+    f get_context_attributes(self): CanvasRenderingContext2DSettings = "getContextAttributes"
+    f save(self)
+    f restore(self)
+    f reset(self)
+    f is_context_lost(self): boolean = "isContextLost"
+    f scale(self, x: f64, y: f64)
+    f rotate(self, angle: f64)
+    f translate(self, x: f64, y: f64)
+    f transform(self, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64)
+    f get_transform(self): DOMMatrix = "getTransform"
+    f set_transform(self, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) = "setTransform"
+    f set_transform(self, transform?: DOMMatrix2DInit | DOMMatrixReadOnly) = "setTransform"
+    f reset_transform(self) = "resetTransform"
+    global_alpha: f64 = "globalAlpha"
+    global_composite_operation: string = "globalCompositeOperation"
+    image_smoothing_enabled: boolean = "imageSmoothingEnabled"
+    image_smoothing_quality: ImageSmoothingQuality = "imageSmoothingQuality"
+    stroke_style: string | CanvasGradient | CanvasPattern = "strokeStyle"
+    fill_style: string | CanvasGradient | CanvasPattern = "fillStyle"
+    f create_linear_gradient(self, x0: f64, y0: f64, x1: f64, y1: f64): CanvasGradient = "createLinearGradient"
+    f create_radial_gradient(self, x0: f64, y0: f64, r0: f64, x1: f64, y1: f64, r1: f64): CanvasGradient = "createRadialGradient"
+    f create_conic_gradient(self, start_angle: f64, x: f64, y: f64): CanvasGradient = "createConicGradient"
+    f create_pattern(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame, repetition: string): Option<CanvasPattern> = "createPattern"
+    shadow_offset_x: f64 = "shadowOffsetX"
+    shadow_offset_y: f64 = "shadowOffsetY"
+    shadow_blur: f64 = "shadowBlur"
+    shadow_color: string = "shadowColor"
+    filter: string
+    f clear_rect(self, x: f64, y: f64, w: f64, h: f64) = "clearRect"
+    f fill_rect(self, x: f64, y: f64, w: f64, h: f64) = "fillRect"
+    f stroke_rect(self, x: f64, y: f64, w: f64, h: f64) = "strokeRect"
+    f begin_path(self) = "beginPath"
+    f fill(self, fill_rule?: CanvasFillRule)
+    f fill(self, path: Path2D, fill_rule?: CanvasFillRule)
+    f stroke(self, path?: Path2D)
+    f clip(self, fill_rule?: CanvasFillRule)
+    f clip(self, path: Path2D, fill_rule?: CanvasFillRule)
+    f is_point_in_path(self, x: f64, y: f64, fill_rule?: CanvasFillRule): boolean = "isPointInPath"
+    f is_point_in_path(self, path: Path2D, x: f64, y: f64, fill_rule?: CanvasFillRule): boolean = "isPointInPath"
+    f is_point_in_stroke(self, x: f64, y: f64): boolean = "isPointInStroke"
+    f is_point_in_stroke(self, path: Path2D, x: f64, y: f64): boolean = "isPointInStroke"
+    f fill_text(self, text: string, x: f64, y: f64, max_width?: f64) = "fillText"
+    f stroke_text(self, text: string, x: f64, y: f64, max_width?: f64) = "strokeText"
+    f measure_text(self, text: string): TextMetrics = "measureText"
+    f draw_image(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame, dx: f64, dy: f64) = "drawImage"
+    f draw_image(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame, dx: f64, dy: f64, dw: f64, dh: f64) = "drawImage"
+    f draw_image(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame, sx: f64, sy: f64, sw: f64, sh: f64, dx: f64, dy: f64, dw: f64, dh: f64) = "drawImage"
+    f create_image_data(self, sw: i32, sh: i32, settings?: ImageDataSettings): ImageData = "createImageData"
+    f create_image_data(self, image_data: ImageData): ImageData = "createImageData"
+    f get_image_data(self, sx: i32, sy: i32, sw: i32, sh: i32, settings?: ImageDataSettings): ImageData = "getImageData"
+    f put_image_data(self, image_data: ImageData, dx: i32, dy: i32) = "putImageData"
+    f put_image_data(self, image_data: ImageData, dx: i32, dy: i32, dirty_x: i32, dirty_y: i32, dirty_width: i32, dirty_height: i32) = "putImageData"
+    line_width: f64 = "lineWidth"
+    line_cap: CanvasLineCap = "lineCap"
+    line_join: CanvasLineJoin = "lineJoin"
+    miter_limit: f64 = "miterLimit"
+    f set_line_dash(self, segments: [f64]) = "setLineDash"
+    f get_line_dash(self): [f64] = "getLineDash"
+    line_dash_offset: f64 = "lineDashOffset"
+    lang: string
+    font: string
+    text_align: CanvasTextAlign = "textAlign"
+    text_baseline: CanvasTextBaseline = "textBaseline"
+    direction: CanvasDirection
+    letter_spacing: string = "letterSpacing"
+    font_kerning: CanvasFontKerning = "fontKerning"
+    font_stretch: CanvasFontStretch = "fontStretch"
+    font_variant_caps: CanvasFontVariantCaps = "fontVariantCaps"
+    text_rendering: CanvasTextRendering = "textRendering"
+    word_spacing: string = "wordSpacing"
+    f close_path(self) = "closePath"
+    f move_to(self, x: f64, y: f64) = "moveTo"
+    f line_to(self, x: f64, y: f64) = "lineTo"
+    f quadratic_curve_to(self, cpx: f64, cpy: f64, x: f64, y: f64) = "quadraticCurveTo"
+    f bezier_curve_to(self, cp1x: f64, cp1y: f64, cp2x: f64, cp2y: f64, x: f64, y: f64) = "bezierCurveTo"
+    f arc_to(self, x1: f64, y1: f64, x2: f64, y2: f64, radius: f64) = "arcTo"
+    f rect(self, x: f64, y: f64, w: f64, h: f64)
+    f round_rect(self, x: f64, y: f64, w: f64, h: f64, radii?: f64 | DOMPointInit | DOMPointReadOnly | [f64 | DOMPointInit | DOMPointReadOnly]) = "roundRect"
+    f arc(self, x: f64, y: f64, radius: f64, start_angle: f64, end_angle: f64, counterclockwise?: boolean)
+    f ellipse(self, x: f64, y: f64, radius_x: f64, radius_y: f64, rotation: f64, start_angle: f64, end_angle: f64, counterclockwise?: boolean)
+  }
+  type Origin {
+    f new(): Origin
+    f from(value: JsValue): Origin
+    let opaque: boolean
+    f is_same_origin(self, other: Origin): boolean = "isSameOrigin"
+    f is_same_site(self, other: Origin): boolean = "isSameSite"
+  }
+  type PageRevealEvent: Event {
+    f new(type: string, event_init_dict?: PageRevealEventInit): PageRevealEvent
+    let view_transition: Option<ViewTransition> = "viewTransition"
+  }
+  type PageSwapEvent: Event {
+    f new(type: string, event_init_dict?: PageSwapEventInit): PageSwapEvent
+    let activation: Option<NavigationActivation>
+    let view_transition: Option<ViewTransition> = "viewTransition"
+  }
+  type PageTransitionEvent: Event {
+    f new(type: string, event_init_dict?: PageTransitionEventInit): PageTransitionEvent
+    let persisted: boolean
+  }
+  type Path2D {
+    f new(path?: Path2D | string): Path2D
+    f add_path(self, path: Path2D, transform?: DOMMatrix2DInit | DOMMatrixReadOnly) = "addPath"
+    f close_path(self) = "closePath"
+    f move_to(self, x: f64, y: f64) = "moveTo"
+    f line_to(self, x: f64, y: f64) = "lineTo"
+    f quadratic_curve_to(self, cpx: f64, cpy: f64, x: f64, y: f64) = "quadraticCurveTo"
+    f bezier_curve_to(self, cp1x: f64, cp1y: f64, cp2x: f64, cp2y: f64, x: f64, y: f64) = "bezierCurveTo"
+    f arc_to(self, x1: f64, y1: f64, x2: f64, y2: f64, radius: f64) = "arcTo"
+    f rect(self, x: f64, y: f64, w: f64, h: f64)
+    f round_rect(self, x: f64, y: f64, w: f64, h: f64, radii?: f64 | DOMPointInit | DOMPointReadOnly | [f64 | DOMPointInit | DOMPointReadOnly]) = "roundRect"
+    f arc(self, x: f64, y: f64, radius: f64, start_angle: f64, end_angle: f64, counterclockwise?: boolean)
+    f ellipse(self, x: f64, y: f64, radius_x: f64, radius_y: f64, rotation: f64, start_angle: f64, end_angle: f64, counterclockwise?: boolean)
+  }
+  type Plugin {
+    let name: string
+    let description: string
+    let filename: string
+    let length: u32
+    f item(self, index: u32): Option<MimeType>
+    f named_item(self, name: string): Option<MimeType> = "namedItem"
+    f for(self): [MimeType]
+  }
+  type PluginArray {
+    f refresh(self)
+    let length: u32
+    f item(self, index: u32): Option<Plugin>
+    f named_item(self, name: string): Option<Plugin> = "namedItem"
+    f for(self): [Plugin]
+  }
+  type PopStateEvent: Event {
+    f new(type: string, event_init_dict?: PopStateEventInit): PopStateEvent
+    let state: JsValue
+    let has_ua_visual_transition: boolean = "hasUAVisualTransition"
+  }
+  type PromiseRejectionEvent: Event {
+    f new(type: string, event_init_dict: PromiseRejectionEventInit): PromiseRejectionEvent
+    let promise: JsValue
+    let reason: JsValue
+  }
+  type RadioNodeList: NodeList {
+    value: string
+  }
+  type Sanitizer {
+    f new(configuration?: SanitizerConfig | SanitizerPresets): Sanitizer
+    f get(self): SanitizerConfig
+    f allow_element(self, element: string | SanitizerElementNamespaceWithAttributes): boolean = "allowElement"
+    f remove_element(self, element: string | SanitizerElementNamespace): boolean = "removeElement"
+    f replace_element_with_children(self, element: string | SanitizerElementNamespace): boolean = "replaceElementWithChildren"
+    f allow_processing_instruction(self, pi: string | SanitizerProcessingInstruction): boolean = "allowProcessingInstruction"
+    f remove_processing_instruction(self, pi: string | SanitizerProcessingInstruction): boolean = "removeProcessingInstruction"
+    f allow_attribute(self, attribute: string | SanitizerAttributeNamespace): boolean = "allowAttribute"
+    f remove_attribute(self, attribute: string | SanitizerAttributeNamespace): boolean = "removeAttribute"
+    f set_comments(self, allow: boolean): boolean = "setComments"
+    f set_data_attributes(self, allow: boolean): boolean = "setDataAttributes"
+    f set_javascript_ur_ls(self, allow: boolean): boolean = "setJavascriptURLs"
+    f remove_unsafe(self): boolean = "removeUnsafe"
+  }
+  type SharedWorker: EventTarget {
+    f new(script_url: string | TrustedScriptURL, options?: string | SharedWorkerOptions): SharedWorker
+    let port: MessagePort
+    onerror: Option<f(Event)>
+  }
+  type SharedWorkerGlobalScope: WorkerGlobalScope {
+    let name: string
+    f close(self)
+    onconnect: Option<f(MessageEvent)>
+  }
+  type Storage {
+    let length: u32
+    f key(self, index: u32): Option<string>
+    f get_item(self, key: string): Option<string> = "getItem"
+    f set_item(self, key: string, value: string) = "setItem"
+    f remove_item(self, key: string) = "removeItem"
+    f clear(self)
+  }
+  type StorageEvent: Event {
+    f new(type: string, event_init_dict?: StorageEventInit): StorageEvent
+    let key: Option<string>
+    let old_value: Option<string> = "oldValue"
+    let new_value: Option<string> = "newValue"
+    let url: string
+    let storage_area: Option<Storage> = "storageArea"
+    f init_storage_event(self, type: string, bubbles?: boolean, cancelable?: boolean, key?: Option<string>, old_value?: Option<string>, new_value?: Option<string>, url?: string, storage_area?: Option<Storage>) = "initStorageEvent"
+  }
+  type SubmitEvent: Event {
+    f new(type: string, event_init_dict?: SubmitEventInit): SubmitEvent
+    let submitter: Option<HTMLElement>
+  }
+  type TextMetrics {
+    let width: f64
+    let actual_bounding_box_left: f64 = "actualBoundingBoxLeft"
+    let actual_bounding_box_right: f64 = "actualBoundingBoxRight"
+    let font_bounding_box_ascent: f64 = "fontBoundingBoxAscent"
+    let font_bounding_box_descent: f64 = "fontBoundingBoxDescent"
+    let actual_bounding_box_ascent: f64 = "actualBoundingBoxAscent"
+    let actual_bounding_box_descent: f64 = "actualBoundingBoxDescent"
+    let em_height_ascent: f64 = "emHeightAscent"
+    let em_height_descent: f64 = "emHeightDescent"
+    let hanging_baseline: f64 = "hangingBaseline"
+    let alphabetic_baseline: f64 = "alphabeticBaseline"
+    let ideographic_baseline: f64 = "ideographicBaseline"
+  }
+  type TextTrack: EventTarget {
+    let kind: TextTrackKind
+    let label: string
+    let language: string
+    let id: string
+    let in_band_metadata_track_dispatch_type: string = "inBandMetadataTrackDispatchType"
+    mode: TextTrackMode
+    let cues: Option<TextTrackCueList>
+    let active_cues: Option<TextTrackCueList> = "activeCues"
+    f add_cue(self, cue: TextTrackCue) = "addCue"
+    f remove_cue(self, cue: TextTrackCue) = "removeCue"
+    oncuechange: Option<f(Event)>
+    let source_buffer: Option<SourceBuffer> = "sourceBuffer"
+  }
+  type TextTrackCue: EventTarget {
+    let track: Option<TextTrack>
+    id: string
+    start_time: f64 = "startTime"
+    end_time: f64 = "endTime"
+    pause_on_exit: boolean = "pauseOnExit"
+    onenter: Option<f(Event)>
+    onexit: Option<f(Event)>
+  }
+  type TextTrackCueList {
+    let length: u32
+    f get_cue_by_id(self, id: string): Option<TextTrackCue> = "getCueById"
+    f get(self, index: u32): Option<TextTrackCue> = "[]"
+    f for(self): [TextTrackCue]
+  }
+  type TextTrackList: EventTarget {
+    let length: u32
+    f get_track_by_id(self, id: string): Option<TextTrack> = "getTrackById"
+    onchange: Option<f(Event)>
+    onaddtrack: Option<f(TrackEvent)>
+    onremovetrack: Option<f(TrackEvent)>
+    f get(self, index: u32): Option<TextTrack> = "[]"
+    f for(self): [TextTrack]
+  }
+  type TimeRanges {
+    let length: u32
+    f start(self, index: u32): f64
+    f end(self, index: u32): f64
+  }
+  type ToggleEvent: Event {
+    f new(type: string, event_init_dict?: ToggleEventInit): ToggleEvent
+    let old_state: string = "oldState"
+    let new_state: string = "newState"
+    let source: Option<Element>
+  }
+  type TrackEvent: Event {
+    f new(type: string, event_init_dict?: TrackEventInit): TrackEvent
+    let track: Option<VideoTrack | AudioTrack | TextTrack>
+  }
+  type UserActivation {
+    let has_been_active: boolean = "hasBeenActive"
+    let is_active: boolean = "isActive"
+  }
+  type ValidityState {
+    let value_missing: boolean = "valueMissing"
+    let type_mismatch: boolean = "typeMismatch"
+    let pattern_mismatch: boolean = "patternMismatch"
+    let too_long: boolean = "tooLong"
+    let too_short: boolean = "tooShort"
+    let range_underflow: boolean = "rangeUnderflow"
+    let range_overflow: boolean = "rangeOverflow"
+    let step_mismatch: boolean = "stepMismatch"
+    let bad_input: boolean = "badInput"
+    let custom_error: boolean = "customError"
+    let valid: boolean
+  }
+  type VideoTrack {
+    let id: string
+    let kind: string
+    let label: string
+    let language: string
+    selected: boolean
+    let source_buffer: Option<SourceBuffer> = "sourceBuffer"
+  }
+  type VideoTrackList: EventTarget {
+    let length: u32
+    f get_track_by_id(self, id: string): Option<VideoTrack> = "getTrackById"
+    let selected_index: i32 = "selectedIndex"
+    onchange: Option<f(Event)>
+    onaddtrack: Option<f(TrackEvent)>
+    onremovetrack: Option<f(TrackEvent)>
+    f get(self, index: u32): Option<VideoTrack> = "[]"
+    f for(self): [VideoTrack]
+  }
+  type VisibilityStateEntry: PerformanceEntry {
+    let name: string
+    let entry_type: string = "entryType"
+    let start_time: f64 = "startTime"
+    let duration: u32
+  }
+  type Window: EventTarget {
+    let credentialless: boolean
+    let orientation: i32
+    onorientationchange: Option<f(Event)>
+    let cookie_store: CookieStore = "cookieStore"
+    let crash_report: CrashReportContext = "crashReport"
+    f navigate(self, dir: SpatialNavigationDirection)
+    f request_resize(self) = "requestResize"
+    let viewport: Viewport
+    f match_media(self, query: string): MediaQueryList = "matchMedia"
+    let screen: Screen
+    let visual_viewport: Option<VisualViewport> = "visualViewport"
+    f move_to(self, x: i32, y: i32) = "moveTo"
+    f move_by(self, x: i32, y: i32) = "moveBy"
+    f resize_to(self, width: i32, height: i32) = "resizeTo"
+    f resize_by(self, x: i32, y: i32) = "resizeBy"
+    let inner_width: i32 = "innerWidth"
+    let inner_height: i32 = "innerHeight"
+    let scroll_x: f64 = "scrollX"
+    let page_x_offset: f64 = "pageXOffset"
+    let scroll_y: f64 = "scrollY"
+    let page_y_offset: f64 = "pageYOffset"
+    f scroll(self, options?: ScrollToOptions)
+    f scroll(self, x: f64, y: f64)
+    f scroll_to(self, options?: ScrollToOptions) = "scrollTo"
+    f scroll_to(self, x: f64, y: f64) = "scrollTo"
+    f scroll_by(self, options?: ScrollToOptions) = "scrollBy"
+    f scroll_by(self, x: f64, y: f64) = "scrollBy"
+    let screen_x: i32 = "screenX"
+    let screen_left: i32 = "screenLeft"
+    let screen_y: i32 = "screenY"
+    let screen_top: i32 = "screenTop"
+    let outer_width: i32 = "outerWidth"
+    let outer_height: i32 = "outerHeight"
+    let device_pixel_ratio: f64 = "devicePixelRatio"
+    f get_computed_style(self, elt: Element, pseudo_elt?: Option<string>): CSSStyleProperties = "getComputedStyle"
+    f get_digital_goods_service(self, service_provider: string): Task<Result<DigitalGoodsService, BrowserError>> = "getDigitalGoodsService"
+    let document_picture_in_picture: DocumentPictureInPicture = "documentPictureInPicture"
+    let event: Option<Event>
+    let fence: Option<Fence>
+    f fetch_later(self, input: Request | string, init?: DeferredRequestInit): FetchLaterResult = "fetchLater"
+    f show_open_file_picker(self, options?: OpenFilePickerOptions): Task<Result<[FileSystemFileHandle], BrowserError>> = "showOpenFilePicker"
+    f show_save_file_picker(self, options?: SaveFilePickerOptions): Task<Result<FileSystemFileHandle, BrowserError>> = "showSaveFilePicker"
+    f show_directory_picker(self, options?: DirectoryPickerOptions): Task<Result<FileSystemDirectoryHandle, BrowserError>> = "showDirectoryPicker"
+    let window: Window
+    let self: Window
+    let document: Document
+    name: string
+    let location: Location
+    let history: History
+    let navigation: Navigation
+    let custom_elements: CustomElementRegistry = "customElements"
+    let locationbar: BarProp
+    let menubar: BarProp
+    let personalbar: BarProp
+    let scrollbars: BarProp
+    let statusbar: BarProp
+    let toolbar: BarProp
+    status: string
+    f close(self)
+    let closed: boolean
+    f stop(self)
+    f focus(self)
+    f blur(self)
+    let frames: Window
+    let length: u32
+    let top: Option<Window>
+    opener: JsValue
+    let parent: Option<Window>
+    let frame_element: Option<Element> = "frameElement"
+    f open(self, url?: string, target?: string, features?: string): Option<Window>
+    let navigator: Navigator
+    let client_information: Navigator = "clientInformation"
+    let origin_agent_cluster: boolean = "originAgentCluster"
+    f alert(self, message?: string)
+    f confirm(self, message?: string): boolean
+    f prompt(self, message?: string, default?: string): Option<string>
+    f print(self)
+    f post_message(self, message: JsValue, target_origin: string, transfer?: [JsValue]) = "postMessage"
+    f post_message(self, message: JsValue, options?: WindowPostMessageOptions) = "postMessage"
+    f capture_events(self) = "captureEvents"
+    f release_events(self) = "releaseEvents"
+    let external: External
+    f query_local_fonts(self, options?: QueryOptions): Task<Result<[FontData], BrowserError>> = "queryLocalFonts"
+    onappinstalled: Option<f(Event)>
+    onbeforeinstallprompt: Option<f(BeforeInstallPromptEvent)>
+    ondeviceorientation: Option<f(DeviceOrientationEvent)>
+    ondeviceorientationabsolute: Option<f(DeviceOrientationEvent)>
+    ondevicemotion: Option<f(DeviceMotionEvent)>
+    let portal_host: Option<PortalHost> = "portalHost"
+    f request_idle_callback(self, callback: f(IdleDeadline), options?: IdleRequestOptions): u32 = "requestIdleCallback"
+    f cancel_idle_callback(self, handle: u32) = "cancelIdleCallback"
+    f get_selection(self): Option<Selection> = "getSelection"
+    let speech_synthesis: SpeechSynthesis = "speechSynthesis"
+    let launch_queue: LaunchQueue = "launchQueue"
+    browser: Browser
+    let tool_manager: ToolManager = "toolManager"
+    f get_screen_details(self): Task<Result<ScreenDetails, BrowserError>> = "getScreenDetails"
+    f minimize(self): Task<Result<_, BrowserError>>
+    f maximize(self): Task<Result<_, BrowserError>>
+    f restore(self): Task<Result<_, BrowserError>>
+    f set_resizable(self, resizable: boolean): Task<Result<_, BrowserError>> = "setResizable"
+    let always_on_top_popup: boolean = "alwaysOnTopPopup"
+    onanimationstart: Option<f(AnimationEvent)>
+    onanimationiteration: Option<f(AnimationEvent)>
+    onanimationend: Option<f(AnimationEvent)>
+    onanimationcancel: Option<f(AnimationEvent)>
+    onoverscrollstart: Option<f(OverscrollEvent)>
+    onoverscrollchanging: Option<f(OverscrollEvent)>
+    onoverscrollend: Option<f(OverscrollEvent)>
+    onoverscrollcancel: Option<f(OverscrollEvent)>
+    onsnapchanged: Option<f(Event)>
+    onsnapchanging: Option<f(Event)>
+    ontransitionrun: Option<f(TransitionEvent)>
+    ontransitionstart: Option<f(TransitionEvent)>
+    ontransitionend: Option<f(TransitionEvent)>
+    ontransitioncancel: Option<f(TransitionEvent)>
+    onfencedtreeclick: Option<f(Event)>
+    onabort: Option<f(Event)>
+    onauxclick: Option<f(PointerEvent)>
+    onbeforeinput: Option<f(InputEvent)>
+    onbeforematch: Option<f(Event)>
+    onbeforetoggle: Option<f(ToggleEvent)>
+    onblur: Option<f(FocusEvent)>
+    oncancel: Option<f(Event)>
+    oncanplay: Option<f(Event)>
+    oncanplaythrough: Option<f(Event)>
+    onchange: Option<f(Event)>
+    onclick: Option<f(PointerEvent)>
+    onclose: Option<f(Event)>
+    oncommand: Option<f(CommandEvent)>
+    oncontextlost: Option<f(Event)>
+    oncontextmenu: Option<f(PointerEvent)>
+    oncontextrestored: Option<f(Event)>
+    oncopy: Option<f(ClipboardEvent)>
+    oncuechange: Option<f(Event)>
+    oncut: Option<f(ClipboardEvent)>
+    ondblclick: Option<f(MouseEvent)>
+    ondrag: Option<f(DragEvent)>
+    ondragend: Option<f(DragEvent)>
+    ondragenter: Option<f(DragEvent)>
+    ondragleave: Option<f(DragEvent)>
+    ondragover: Option<f(DragEvent)>
+    ondragstart: Option<f(DragEvent)>
+    ondrop: Option<f(DragEvent)>
+    ondurationchange: Option<f(Event)>
+    onemptied: Option<f(Event)>
+    onended: Option<f(Event)>
+    onerror: Option<f(Event | string, string, u32, u32, JsValue)>
+    onfocus: Option<f(FocusEvent)>
+    onformdata: Option<f(FormDataEvent)>
+    oninput: Option<f(Event)>
+    oninvalid: Option<f(Event)>
+    onkeydown: Option<f(KeyboardEvent)>
+    onkeypress: Option<f(KeyboardEvent)>
+    onkeyup: Option<f(KeyboardEvent)>
+    onload: Option<f(Event)>
+    onloadeddata: Option<f(Event)>
+    onloadedmetadata: Option<f(Event)>
+    onloadstart: Option<f(Event)>
+    onmousedown: Option<f(MouseEvent)>
+    onmouseenter: Option<f(MouseEvent)>
+    onmouseleave: Option<f(MouseEvent)>
+    onmousemove: Option<f(MouseEvent)>
+    onmouseout: Option<f(MouseEvent)>
+    onmouseover: Option<f(MouseEvent)>
+    onmouseup: Option<f(MouseEvent)>
+    onpaste: Option<f(ClipboardEvent)>
+    onpause: Option<f(Event)>
+    onplay: Option<f(Event)>
+    onplaying: Option<f(Event)>
+    onprogress: Option<f(Event)>
+    onratechange: Option<f(Event)>
+    onreset: Option<f(Event)>
+    onresize: Option<f(Event)>
+    onscroll: Option<f(Event)>
+    onscrollend: Option<f(Event)>
+    onsecuritypolicyviolation: Option<f(SecurityPolicyViolationEvent)>
+    onseeked: Option<f(Event)>
+    onseeking: Option<f(Event)>
+    onselect: Option<f(Event)>
+    onslotchange: Option<f(Event)>
+    onstalled: Option<f(Event)>
+    onsubmit: Option<f(SubmitEvent)>
+    onsuspend: Option<f(Event)>
+    ontimeupdate: Option<f(Event)>
+    ontoggle: Option<f(ToggleEvent)>
+    onvolumechange: Option<f(Event)>
+    onwaiting: Option<f(Event)>
+    onwebkitanimationend: Option<f(Event)>
+    onwebkitanimationiteration: Option<f(Event)>
+    onwebkitanimationstart: Option<f(Event)>
+    onwebkittransitionend: Option<f(Event)>
+    onwheel: Option<f(WheelEvent)>
+    oninstallresult: Option<f(InstallResultEvent)>
+    onpointerover: Option<f(PointerEvent)>
+    onpointerenter: Option<f(PointerEvent)>
+    onpointerdown: Option<f(PointerEvent)>
+    onpointermove: Option<f(PointerEvent)>
+    onpointerrawupdate: Option<f(PointerEvent)>
+    onpointerup: Option<f(PointerEvent)>
+    onpointercancel: Option<f(PointerEvent)>
+    onpointerout: Option<f(PointerEvent)>
+    onpointerleave: Option<f(PointerEvent)>
+    ongotpointercapture: Option<f(PointerEvent)>
+    onlostpointercapture: Option<f(PointerEvent)>
+    onselectstart: Option<f(Event)>
+    onselectionchange: Option<f(Event)>
+    ontouchstart: Option<f(TouchEvent)>
+    ontouchend: Option<f(TouchEvent)>
+    ontouchmove: Option<f(TouchEvent)>
+    ontouchcancel: Option<f(TouchEvent)>
+    onbeforexrselect: Option<f(XRSessionEvent)>
+    ongamepadconnected: Option<f(GamepadEvent)>
+    ongamepaddisconnected: Option<f(GamepadEvent)>
+    onafterprint: Option<f(Event)>
+    onbeforeprint: Option<f(Event)>
+    onbeforeunload: Option<f(Event): Option<string>>
+    onhashchange: Option<f(HashChangeEvent)>
+    onlanguagechange: Option<f(Event)>
+    onmessage: Option<f(MessageEvent)>
+    onmessageerror: Option<f(MessageEvent)>
+    onoffline: Option<f(Event)>
+    ononline: Option<f(Event)>
+    onpagehide: Option<f(PageTransitionEvent)>
+    onpagereveal: Option<f(PageRevealEvent)>
+    onpageshow: Option<f(PageTransitionEvent)>
+    onpageswap: Option<f(PageSwapEvent)>
+    onpopstate: Option<f(PopStateEvent)>
+    onrejectionhandled: Option<f(PromiseRejectionEvent)>
+    onstorage: Option<f(StorageEvent)>
+    onunhandledrejection: Option<f(PromiseRejectionEvent)>
+    onunload: Option<f(Event)>
+    onportalactivate: Option<f(PortalActivateEvent)>
+    let indexed_db: IDBFactory = "indexedDB"
+    f fetch(self, input: Request | string, init?: RequestInit): Task<Result<Response, BrowserError>>
+    let performance: Performance
+    let origin: string
+    let is_secure_context: boolean = "isSecureContext"
+    let cross_origin_isolated: boolean = "crossOriginIsolated"
+    f report_error(self, e: JsValue) = "reportError"
+    f btoa(self, data: string): string
+    f atob(self, data: string): string
+    f set_timeout(self, handler: string | f() | TrustedScript, timeout?: i32, arguments: ...JsValue): i32 = "setTimeout"
+    f clear_timeout(self, id?: i32) = "clearTimeout"
+    f set_interval(self, handler: string | f() | TrustedScript, timeout?: i32, arguments: ...JsValue): i32 = "setInterval"
+    f clear_interval(self, id?: i32) = "clearInterval"
+    f queue_microtask(self, callback: f()) = "queueMicrotask"
+    f create_image_bitmap(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame | Blob | ImageData, options?: ImageBitmapOptions): Task<Result<ImageBitmap, BrowserError>> = "createImageBitmap"
+    f create_image_bitmap(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame | Blob | ImageData, sx: i32, sy: i32, sw: i32, sh: i32, options?: ImageBitmapOptions): Task<Result<ImageBitmap, BrowserError>> = "createImageBitmap"
+    f structured_clone(self, value: JsValue, options?: StructuredSerializeOptions): JsValue = "structuredClone"
+    let scheduler: Scheduler
+    let caches: CacheStorage
+    let trusted_types: TrustedTypePolicyFactory = "trustedTypes"
+    let crypto: Crypto
+    f request_animation_frame(self, callback: f(f64)): u32 = "requestAnimationFrame"
+    f cancel_animation_frame(self, handle: u32) = "cancelAnimationFrame"
+    let session_storage: Storage = "sessionStorage"
+    let local_storage: Storage = "localStorage"
+    let push_manager: PushManager = "pushManager"
+    f add_event_listener(self, type: string, callback: f(PageEventOf<type>), options?: AddEventListenerOptions | boolean) = "addEventListener"
+    f remove_event_listener(self, type: string, callback: f(PageEventOf<type>), options?: EventListenerOptions | boolean) = "removeEventListener"
+  }
+  type Worker: EventTarget {
+    f new(script_url: string | TrustedScriptURL, options?: WorkerOptions): Worker
+    f terminate(self)
+    f post_message(self, message: JsValue, transfer: [JsValue]) = "postMessage"
+    f post_message(self, message: JsValue, options?: StructuredSerializeOptions) = "postMessage"
+    onerror: Option<f(Event)>
+    onmessage: Option<f(MessageEvent)>
+    onmessageerror: Option<f(MessageEvent)>
+  }
+  type WorkerGlobalScope: EventTarget {
+    let self: WorkerGlobalScope
+    let location: WorkerLocation
+    let navigator: WorkerNavigator
+    f import_scripts(self, urls: ...(string | TrustedScriptURL)) = "importScripts"
+    onerror: Option<f(Event | string, string, u32, u32, JsValue)>
+    onlanguagechange: Option<f(Event)>
+    onoffline: Option<f(Event)>
+    ononline: Option<f(Event)>
+    onrejectionhandled: Option<f(PromiseRejectionEvent)>
+    onunhandledrejection: Option<f(PromiseRejectionEvent)>
+    let fonts: FontFaceSet
+    let indexed_db: IDBFactory = "indexedDB"
+    f fetch(self, input: Request | string, init?: RequestInit): Task<Result<Response, BrowserError>>
+    let performance: Performance
+    let origin: string
+    let is_secure_context: boolean = "isSecureContext"
+    let cross_origin_isolated: boolean = "crossOriginIsolated"
+    f report_error(self, e: JsValue) = "reportError"
+    f btoa(self, data: string): string
+    f atob(self, data: string): string
+    f set_timeout(self, handler: string | f() | TrustedScript, timeout?: i32, arguments: ...JsValue): i32 = "setTimeout"
+    f clear_timeout(self, id?: i32) = "clearTimeout"
+    f set_interval(self, handler: string | f() | TrustedScript, timeout?: i32, arguments: ...JsValue): i32 = "setInterval"
+    f clear_interval(self, id?: i32) = "clearInterval"
+    f queue_microtask(self, callback: f()) = "queueMicrotask"
+    f create_image_bitmap(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame | Blob | ImageData, options?: ImageBitmapOptions): Task<Result<ImageBitmap, BrowserError>> = "createImageBitmap"
+    f create_image_bitmap(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame | Blob | ImageData, sx: i32, sy: i32, sw: i32, sh: i32, options?: ImageBitmapOptions): Task<Result<ImageBitmap, BrowserError>> = "createImageBitmap"
+    f structured_clone(self, value: JsValue, options?: StructuredSerializeOptions): JsValue = "structuredClone"
+    let scheduler: Scheduler
+    let caches: CacheStorage
+    let trusted_types: TrustedTypePolicyFactory = "trustedTypes"
+    let crypto: Crypto
+  }
+  type WorkerLocation {
+    let href: string
+    let origin: string
+    let protocol: string
+    let host: string
+    let hostname: string
+    let port: string
+    let pathname: string
+    let search: string
+    let hash: string
+    f to_string(self): string = "toString"
+  }
+  type WorkerNavigator {
+    let hid: HID
+    let media_capabilities: MediaCapabilities = "mediaCapabilities"
+    let permissions: Permissions
+    let serial: Serial
+    let service_worker: ServiceWorkerContainer = "serviceWorker"
+    let usb: USB
+    f set_app_badge(self, contents?: f64): Task<Result<_, BrowserError>> = "setAppBadge"
+    f clear_app_badge(self): Task<Result<_, BrowserError>> = "clearAppBadge"
+    let cross_origin_storage: CrossOriginStorageManager = "crossOriginStorage"
+    let device_memory: f64 = "deviceMemory"
+    let global_privacy_control: boolean = "globalPrivacyControl"
+    let app_code_name: string = "appCodeName"
+    let app_name: string = "appName"
+    let app_version: string = "appVersion"
+    let platform: string
+    let product: string
+    let product_sub: string = "productSub"
+    let user_agent: string = "userAgent"
+    let vendor: string
+    let vendor_sub: string = "vendorSub"
+    f taint_enabled(self): boolean = "taintEnabled"
+    let oscpu: string
+    let language: string
+    let languages: [string]
+    let on_line: boolean = "onLine"
+    let hardware_concurrency: f64 = "hardwareConcurrency"
+    let connection: NetworkInformation
+    let storage_buckets: StorageBucketManager = "storageBuckets"
+    let storage: StorageManager
+    let user_agent_data: NavigatorUAData = "userAgentData"
+    let locks: LockManager
+    let gpu: GPU
+    let ml: ML
+  }
+  type Worklet {
+    f add_module(self, module_url: string, options?: WorkletOptions): Task<Result<_, BrowserError>> = "addModule"
+  }
+  type XMLSerializer {
+    f new(): XMLSerializer
+    f serialize_to_string(self, root: Node): string = "serializeToString"
+  }
+  type AssignedNodesOptions = {
+    flatten?: boolean
+  }
+  type CanPlayTypeResult = "" | "maybe" | "probably"
+  type CanvasColorType = "unorm8" | "float16"
+  type CanvasDirection = "ltr" | "rtl" | "inherit"
+  type CanvasFillRule = "nonzero" | "evenodd"
+  type CanvasFontKerning = "auto" | "normal" | "none"
+  type CanvasFontStretch = "ultra-condensed" | "extra-condensed" | "condensed" | "semi-condensed" | "normal" | "semi-expanded" | "expanded" | "extra-expanded" | "ultra-expanded"
+  type CanvasFontVariantCaps = "normal" | "small-caps" | "all-small-caps" | "petite-caps" | "all-petite-caps" | "unicase" | "titling-caps"
+  type CanvasLineCap = "butt" | "round" | "square"
+  type CanvasLineJoin = "round" | "bevel" | "miter"
+  type CanvasRenderingContext2DSettings = {
+    alpha?: boolean
+    desynchronized?: boolean
+    color_space?: PredefinedColorSpace = "colorSpace"
+    tone_mapping?: CanvasToneMapping = "toneMapping"
+    color_type?: CanvasColorType = "colorType"
+    will_read_frequently?: boolean = "willReadFrequently"
+  }
+  type CanvasTextAlign = "start" | "end" | "left" | "right" | "center"
+  type CanvasTextBaseline = "top" | "hanging" | "middle" | "alphabetic" | "ideographic" | "bottom"
+  type CanvasTextRendering = "auto" | "optimizeSpeed" | "optimizeLegibility" | "geometricPrecision"
+  type CanvasToneMapping = {
+    mode?: CanvasToneMappingMode
+  }
+  type CanvasToneMappingMode = "standard" | "extended"
+  type CloseWatcherOptions = {
+    signal?: AbortSignal
+  }
+  type ColorSpaceConversion = "none" | "default"
+  type CommandEventInit: EventInit = {
+    source?: Option<Element>
+    command?: string
+  }
+  type DOMParserSupportedType = "text/html" | "text/xml" | "application/xml" | "application/xhtml+xml" | "image/svg+xml"
+  type DocumentReadyState = "loading" | "interactive" | "complete"
+  type DocumentVisibilityState = "visible" | "hidden"
+  type DragEventInit: MouseEventInit = {
+    data_transfer?: Option<DataTransfer> = "dataTransfer"
+  }
+  type ElementDefinitionOptions = {
+    extends?: string
+  }
+  type ErrorEventInit: EventInit = {
+    message?: string
+    filename?: string
+    lineno?: u32
+    colno?: u32
+    error?: JsValue
+  }
+  type EventSourceInit = {
+    with_credentials?: boolean = "withCredentials"
+  }
+  type FocusOptions = {
+    prevent_scroll?: boolean = "preventScroll"
+    focus_visible?: boolean = "focusVisible"
+  }
+  type FormDataEventInit: EventInit = {
+    form_data: FormData = "formData"
+  }
+  type GetHTMLOptions = {
+    serializable_shadow_roots?: boolean = "serializableShadowRoots"
+    shadow_roots?: [ShadowRoot] = "shadowRoots"
+  }
+  type HashChangeEventInit: EventInit = {
+    old_url?: string = "oldURL"
+    new_url?: string = "newURL"
+  }
+  type ImageBitmapOptions = {
+    image_orientation?: ImageOrientation = "imageOrientation"
+    premultiply_alpha?: PremultiplyAlpha = "premultiplyAlpha"
+    color_space_conversion?: ColorSpaceConversion = "colorSpaceConversion"
+    resize_width?: u32 = "resizeWidth"
+    resize_height?: u32 = "resizeHeight"
+    resize_quality?: ResizeQuality = "resizeQuality"
+  }
+  type ImageBitmapRenderingContextSettings = {
+    alpha?: boolean
+  }
+  type ImageDataPixelFormat = "rgba-unorm8" | "rgba-float16"
+  type ImageDataSettings = {
+    color_space?: PredefinedColorSpace = "colorSpace"
+    pixel_format?: ImageDataPixelFormat = "pixelFormat"
+  }
+  type ImageEncodeOptions = {
+    type?: string
+    quality?: f64
+  }
+  type ImageOrientation = "from-image" | "flipY"
+  type ImageSmoothingQuality = "low" | "medium" | "high"
+  type MessageEventInit: EventInit = {
+    data?: JsValue
+    origin?: string
+    last_event_id?: string = "lastEventId"
+    source?: Option<Window | MessagePort | ServiceWorker>
+    ports?: [MessagePort]
+  }
+  type NavigateEventInit: EventInit = {
+    navigation_type?: NavigationType = "navigationType"
+    destination: NavigationDestination
+    can_intercept?: boolean = "canIntercept"
+    user_initiated?: boolean = "userInitiated"
+    hash_change?: boolean = "hashChange"
+    signal: AbortSignal
+    form_data?: Option<FormData> = "formData"
+    download_request?: Option<string> = "downloadRequest"
+    info?: JsValue
+    has_ua_visual_transition?: boolean = "hasUAVisualTransition"
+    source_element?: Option<Element> = "sourceElement"
+  }
+  type NavigationCurrentEntryChangeEventInit: EventInit = {
+    navigation_type?: Option<NavigationType> = "navigationType"
+    from: NavigationHistoryEntry
+  }
+  type NavigationFocusReset = "after-transition" | "manual"
+  type NavigationHistoryBehavior = "auto" | "push" | "replace"
+  type NavigationInterceptOptions = {
+    precommit_handler?: f(NavigationPrecommitController) = "precommitHandler"
+    handler?: f()
+    focus_reset?: NavigationFocusReset = "focusReset"
+    scroll?: NavigationScrollBehavior
+  }
+  type NavigationNavigateOptions: NavigationOptions = {
+    state?: JsValue
+    history?: NavigationHistoryBehavior
+  }
+  type NavigationOptions = {
+    info?: JsValue
+  }
+  type NavigationReloadOptions: NavigationOptions = {
+    state?: JsValue
+  }
+  type NavigationResult = {
+    committed: Task<Result<NavigationHistoryEntry, BrowserError>>
+    finished: Task<Result<NavigationHistoryEntry, BrowserError>>
+  }
+  type NavigationScrollBehavior = "after-transition" | "manual"
+  type NavigationType = "push" | "replace" | "reload" | "traverse"
+  type NavigationUpdateCurrentEntryOptions = {
+    state: JsValue
+  }
+  type OffscreenRenderingContextId = "2d" | "bitmaprenderer" | "webgl" | "webgl2" | "webgpu"
+  type PageRevealEventInit: EventInit = {
+    view_transition?: Option<ViewTransition> = "viewTransition"
+  }
+  type PageSwapEventInit: EventInit = {
+    activation?: Option<NavigationActivation>
+    view_transition?: Option<ViewTransition> = "viewTransition"
+  }
+  type PageTransitionEventInit: EventInit = {
+    persisted?: boolean
+  }
+  type ParseHTMLUnsafeOptions = {
+    sanitizer?: Sanitizer | SanitizerConfig | SanitizerPresets
+  }
+  type PopStateEventInit: EventInit = {
+    state?: JsValue
+    has_ua_visual_transition?: boolean = "hasUAVisualTransition"
+  }
+  type PredefinedColorSpace = "srgb" | "srgb-linear" | "display-p3" | "display-p3-linear"
+  type PremultiplyAlpha = "none" | "premultiply" | "default"
+  type PromiseRejectionEventInit: EventInit = {
+    promise: JsValue
+    reason?: JsValue
+  }
+  type ResizeQuality = "pixelated" | "low" | "medium" | "high"
+  type SanitizerAttributeNamespace = {
+    name: string
+    namespace?: Option<string>
+  }
+  type SanitizerConfig = {
+    elements?: [string | SanitizerElementNamespaceWithAttributes]
+    remove_elements?: [string | SanitizerElementNamespace] = "removeElements"
+    replace_with_children_elements?: [string | SanitizerElementNamespace] = "replaceWithChildrenElements"
+    processing_instructions?: [string | SanitizerProcessingInstruction] = "processingInstructions"
+    remove_processing_instructions?: [string | SanitizerProcessingInstruction] = "removeProcessingInstructions"
+    attributes?: [string | SanitizerAttributeNamespace]
+    remove_attributes?: [string | SanitizerAttributeNamespace] = "removeAttributes"
+    comments?: boolean
+    data_attributes?: boolean = "dataAttributes"
+    javascript_ur_ls?: boolean = "javascriptURLs"
+  }
+  type SanitizerElementNamespace = {
+    name: string
+    namespace?: Option<string>
+  }
+  type SanitizerElementNamespaceWithAttributes: SanitizerElementNamespace = {
+    attributes?: [string | SanitizerAttributeNamespace]
+    remove_attributes?: [string | SanitizerAttributeNamespace] = "removeAttributes"
+  }
+  type SanitizerPresets = "default"
+  type SanitizerProcessingInstruction = {
+    target: string
+  }
+  type ScrollRestoration = "auto" | "manual"
+  type SelectionMode = "select" | "start" | "end" | "preserve"
+  type SetHTMLOptions = {
+    sanitizer?: Sanitizer | SanitizerConfig | SanitizerPresets
+  }
+  type SetHTMLUnsafeOptions = {
+    sanitizer?: Sanitizer | SanitizerConfig | SanitizerPresets
+    run_scripts?: boolean = "runScripts"
+  }
+  type SharedWorkerOptions: WorkerOptions = {
+    extended_lifetime?: boolean = "extendedLifetime"
+    same_site_cookies?: SameSiteCookiesType = "sameSiteCookies"
+  }
+  type ShowPopoverOptions = {
+    source?: HTMLElement
+  }
+  type StorageEventInit: EventInit = {
+    key?: Option<string>
+    old_value?: Option<string> = "oldValue"
+    new_value?: Option<string> = "newValue"
+    url?: string
+    storage_area?: Option<Storage> = "storageArea"
+  }
+  type StructuredSerializeOptions = {
+    transfer?: [JsValue]
+  }
+  type SubmitEventInit: EventInit = {
+    submitter?: Option<HTMLElement>
+  }
+  type TextTrackKind = "subtitles" | "captions" | "descriptions" | "chapters" | "metadata"
+  type TextTrackMode = "disabled" | "hidden" | "showing"
+  type ToggleEventInit: EventInit = {
+    old_state?: string = "oldState"
+    new_state?: string = "newState"
+    source?: Option<Element>
+  }
+  type TogglePopoverOptions: ShowPopoverOptions = {
+    force?: boolean
+  }
+  type TrackEventInit: EventInit = {
+    track?: Option<VideoTrack | AudioTrack | TextTrack>
+  }
+  type ValidityStateFlags = {
+    value_missing?: boolean = "valueMissing"
+    type_mismatch?: boolean = "typeMismatch"
+    pattern_mismatch?: boolean = "patternMismatch"
+    too_long?: boolean = "tooLong"
+    too_short?: boolean = "tooShort"
+    range_underflow?: boolean = "rangeUnderflow"
+    range_overflow?: boolean = "rangeOverflow"
+    step_mismatch?: boolean = "stepMismatch"
+    bad_input?: boolean = "badInput"
+    custom_error?: boolean = "customError"
+  }
+  type WindowPostMessageOptions: StructuredSerializeOptions = {
+    target_origin?: string = "targetOrigin"
+  }
+  type WorkerOptions = {
+    name?: string
+    type?: WorkerType
+    credentials?: RequestCredentials
+  }
+  type WorkerType = "classic" | "module"
+  type WorkletOptions = {
+    credentials?: RequestCredentials
+  }
+}

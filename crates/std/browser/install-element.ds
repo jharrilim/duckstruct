@@ -1,0 +1,27 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Install: https://wicg.github.io/install-element/
+
+pub extern "js" {
+  type HTMLInstallElement: HTMLElement {
+    f new(): HTMLInstallElement
+    manifest: string
+    manifest_id: string = "manifestId"
+    let is_valid: boolean = "isValid"
+    let invalid_reason: string = "invalidReason"
+    onvalidationstatuschange: Option<f(Event)>
+  }
+  type InstallResultEvent: Event {
+    f new(type: string, event_init_dict?: InstallResultEventInit): InstallResultEvent
+    let result: InstallResult
+  }
+  type InstallParams = {
+    manifest: string
+    manifest_id?: Option<string> = "manifestId"
+  }
+  type InstallResult = "success" | "aborted" | "invalid-data"
+  type InstallResultEventInit: EventInit = {
+    result?: InstallResult
+  }
+  type WebInstallResult = {}
+}

@@ -1,0 +1,31 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Portals: https://wicg.github.io/portals/
+
+pub extern "js" {
+  type HTMLPortalElement: HTMLElement {
+    f new(): HTMLPortalElement
+    src: string
+    referrer_policy: string = "referrerPolicy"
+    f activate(self, options?: PortalActivateOptions): Task<Result<_, BrowserError>>
+    f post_message(self, message: JsValue, options?: StructuredSerializeOptions) = "postMessage"
+    onmessage: Option<f(MessageEvent)>
+    onmessageerror: Option<f(MessageEvent)>
+  }
+  type PortalActivateEvent: Event {
+    f new(type: string, event_init_dict?: PortalActivateEventInit): PortalActivateEvent
+    let data: JsValue
+    f adopt_predecessor(self): HTMLPortalElement = "adoptPredecessor"
+  }
+  type PortalHost: EventTarget {
+    f post_message(self, message: JsValue, options?: StructuredSerializeOptions) = "postMessage"
+    onmessage: Option<f(MessageEvent)>
+    onmessageerror: Option<f(MessageEvent)>
+  }
+  type PortalActivateEventInit: EventInit = {
+    data?: JsValue
+  }
+  type PortalActivateOptions: StructuredSerializeOptions = {
+    data?: JsValue
+  }
+}

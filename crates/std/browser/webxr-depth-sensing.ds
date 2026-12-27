@@ -1,0 +1,36 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebXR Depth Sensing Module: https://immersive-web.github.io/depth-sensing/
+
+pub extern "js" {
+  type XRCPUDepthInformation: XRDepthInformation {
+    let data: ArrayBuffer
+    f get_depth_in_meters(self, x: f64, y: f64): f64 = "getDepthInMeters"
+  }
+  type XRDepthInformation {
+    let width: u32
+    let height: u32
+    let norm_depth_buffer_from_norm_view: XRRigidTransform = "normDepthBufferFromNormView"
+    let raw_value_to_meters: f64 = "rawValueToMeters"
+    let projection_matrix: Float32Array = "projectionMatrix"
+    let transform: XRRigidTransform
+  }
+  type XRGPUDepthInformation: XRDepthInformation {
+    let texture: GPUTexture
+    f get_view_descriptor(self): GPUTextureViewDescriptor = "getViewDescriptor"
+  }
+  type XRWebGLDepthInformation: XRDepthInformation {
+    let texture: WebGLTexture
+    let texture_type: XRTextureType = "textureType"
+    let image_index: Option<u32> = "imageIndex"
+  }
+  type XRDepthDataFormat = "luminance-alpha" | "float32" | "unsigned-short"
+  type XRDepthStateInit = {
+    usage_preference: [XRDepthUsage] = "usagePreference"
+    data_format_preference: [XRDepthDataFormat] = "dataFormatPreference"
+    depth_type_request?: [XRDepthType] = "depthTypeRequest"
+    match_depth_view?: boolean = "matchDepthView"
+  }
+  type XRDepthType = "raw" | "smooth"
+  type XRDepthUsage = "cpu-optimized" | "gpu-optimized"
+}

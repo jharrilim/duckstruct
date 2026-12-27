@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Ambient Light Sensor: https://w3c.github.io/ambient-light/
+
+pub extern "js" {
+  type AmbientLightSensor: Sensor {
+    f new(sensor_options?: SensorOptions): AmbientLightSensor
+    let illuminance: Option<f64>
+  }
+}

@@ -1,0 +1,99 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// UI Events: https://w3c.github.io/uievents/
+
+pub extern "js" {
+  type CompositionEvent: UIEvent {
+    f new(type: string, event_init_dict?: CompositionEventInit): CompositionEvent
+    let data: string
+    f init_composition_event(self, type_arg: string, bubbles_arg?: boolean, cancelable_arg?: boolean, view_arg?: Option<Window>, data_arg?: string) = "initCompositionEvent"
+  }
+  type FocusEvent: UIEvent {
+    f new(type: string, event_init_dict?: FocusEventInit): FocusEvent
+    let related_target: Option<EventTarget> = "relatedTarget"
+  }
+  type InputEvent: UIEvent {
+    let data_transfer: Option<DataTransfer> = "dataTransfer"
+    f get_target_ranges(self): [StaticRange] = "getTargetRanges"
+    f new(type: string, event_init_dict?: InputEventInit): InputEvent
+    let data: Option<string>
+    let is_composing: boolean = "isComposing"
+    let input_type: string = "inputType"
+  }
+  type KeyboardEvent: UIEvent {
+    f new(type: string, event_init_dict?: KeyboardEventInit): KeyboardEvent
+    let DOM_KEY_LOCATION_STANDARD: u32
+    let DOM_KEY_LOCATION_LEFT: u32
+    let DOM_KEY_LOCATION_RIGHT: u32
+    let DOM_KEY_LOCATION_NUMPAD: u32
+    let key: string
+    let code: string
+    let location: u32
+    let ctrl_key: boolean = "ctrlKey"
+    let shift_key: boolean = "shiftKey"
+    let alt_key: boolean = "altKey"
+    let meta_key: boolean = "metaKey"
+    let repeat: boolean
+    let is_composing: boolean = "isComposing"
+    f get_modifier_state(self, key_arg: string): boolean = "getModifierState"
+    f init_keyboard_event(self, type_arg: string, bubbles_arg?: boolean, cancelable_arg?: boolean, view_arg?: Option<Window>, key_arg?: string, location_arg?: u32, ctrl_key?: boolean, alt_key?: boolean, shift_key?: boolean, meta_key?: boolean) = "initKeyboardEvent"
+    let char_code: u32 = "charCode"
+    let key_code: u32 = "keyCode"
+  }
+  type TextEvent: UIEvent {
+    let data: string
+    f init_text_event(self, type: string, bubbles?: boolean, cancelable?: boolean, view?: Option<Window>, data?: string) = "initTextEvent"
+  }
+  type UIEvent: Event {
+    let source_capabilities: Option<InputDeviceCapabilities> = "sourceCapabilities"
+    f new(type: string, event_init_dict?: UIEventInit): UIEvent
+    let view: Option<Window>
+    let detail: i32
+    f init_ui_event(self, type_arg: string, bubbles_arg?: boolean, cancelable_arg?: boolean, view_arg?: Option<Window>, detail_arg?: i32) = "initUIEvent"
+    let which: u32
+  }
+  type CompositionEventInit: UIEventInit = {
+    data?: string
+  }
+  type EventModifierInit: UIEventInit = {
+    ctrl_key?: boolean = "ctrlKey"
+    shift_key?: boolean = "shiftKey"
+    alt_key?: boolean = "altKey"
+    meta_key?: boolean = "metaKey"
+    modifier_alt_graph?: boolean = "modifierAltGraph"
+    modifier_caps_lock?: boolean = "modifierCapsLock"
+    modifier_fn?: boolean = "modifierFn"
+    modifier_fn_lock?: boolean = "modifierFnLock"
+    modifier_hyper?: boolean = "modifierHyper"
+    modifier_num_lock?: boolean = "modifierNumLock"
+    modifier_scroll_lock?: boolean = "modifierScrollLock"
+    modifier_super?: boolean = "modifierSuper"
+    modifier_symbol?: boolean = "modifierSymbol"
+    modifier_symbol_lock?: boolean = "modifierSymbolLock"
+  }
+  type FocusEventInit: UIEventInit = {
+    related_target?: Option<EventTarget> = "relatedTarget"
+  }
+  type InputEventInit: UIEventInit = {
+    data_transfer?: Option<DataTransfer> = "dataTransfer"
+    target_ranges?: [StaticRange] = "targetRanges"
+    data?: Option<string>
+    is_composing?: boolean = "isComposing"
+    input_type?: string = "inputType"
+  }
+  type KeyboardEventInit: EventModifierInit = {
+    key?: string
+    code?: string
+    location?: u32
+    repeat?: boolean
+    is_composing?: boolean = "isComposing"
+    char_code?: u32 = "charCode"
+    key_code?: u32 = "keyCode"
+  }
+  type UIEventInit: EventInit = {
+    source_capabilities?: Option<InputDeviceCapabilities> = "sourceCapabilities"
+    view?: Option<Window>
+    detail?: i32
+    which?: u32
+  }
+}

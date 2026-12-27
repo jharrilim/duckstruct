@@ -1,0 +1,27 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Scroll-driven Animations Module Level 1: https://drafts.csswg.org/scroll-animations-1/
+
+pub extern "js" {
+  type ScrollTimeline: AnimationTimeline {
+    f new(options?: ScrollTimelineOptions): ScrollTimeline
+    let source: Option<Element>
+    let axis: ScrollAxis
+  }
+  type ViewTimeline: ScrollTimeline {
+    f new(options: ViewTimelineOptions): ViewTimeline
+    let subject: Element
+    let start_offset: CSSNumericValue = "startOffset"
+    let end_offset: CSSNumericValue = "endOffset"
+  }
+  type ScrollAxis = "block" | "inline" | "x" | "y"
+  type ScrollTimelineOptions = {
+    source?: Option<Element>
+    axis?: ScrollAxis
+  }
+  type ViewTimelineOptions = {
+    subject: Element
+    axis?: ScrollAxis
+    inset?: string | [CSSNumericValue | CSSKeywordValue]
+  }
+}

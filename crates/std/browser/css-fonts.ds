@@ -1,0 +1,30 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Fonts Module Level 4: https://drafts.csswg.org/css-fonts-4/
+
+pub extern "js" {
+  type CSSFontFeatureValuesMap {
+    f set(self, feature_value_name: string, values: u32 | [u32])
+    let size: u32
+    f has(self, key: string): boolean
+    f get(self, key: string): Option<[u32]>
+    f delete(self, key: string): boolean
+    f clear(self)
+    f for(self): [(string, [u32])]
+  }
+  type CSSFontFeatureValuesRule: CSSRule {
+    font_family: string = "fontFamily"
+    let annotation: CSSFontFeatureValuesMap
+    let ornaments: CSSFontFeatureValuesMap
+    let stylistic: CSSFontFeatureValuesMap
+    let swash: CSSFontFeatureValuesMap
+    let character_variant: CSSFontFeatureValuesMap = "characterVariant"
+    let styleset: CSSFontFeatureValuesMap
+  }
+  type CSSFontPaletteValuesRule: CSSRule {
+    let name: string
+    let font_family: string = "fontFamily"
+    let base_palette: string = "basePalette"
+    let override_colors: string = "overrideColors"
+  }
+}

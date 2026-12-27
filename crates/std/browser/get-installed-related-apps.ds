@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Get Installed Related Apps API: https://wicg.github.io/get-installed-related-apps/spec/
+
+pub extern "js" {
+  type RelatedApplication = {
+    platform: string
+    url?: string
+    id?: string
+    version?: string
+  }
+}

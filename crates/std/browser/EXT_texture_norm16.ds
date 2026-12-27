@@ -1,0 +1,16 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_texture_norm16 Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_texture_norm16/
+
+pub extern "js" {
+  type EXT_texture_norm16 {
+    let R16_EXT: u32
+    let RG16_EXT: u32
+    let RGB16_EXT: u32
+    let RGBA16_EXT: u32
+    let R16_SNORM_EXT: u32
+    let RG16_SNORM_EXT: u32
+    let RGB16_SNORM_EXT: u32
+    let RGBA16_SNORM_EXT: u32
+  }
+}

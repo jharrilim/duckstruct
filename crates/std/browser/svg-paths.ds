@@ -1,0 +1,21 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// SVG Paths: https://svgwg.org/specs/paths/
+
+pub extern "js" {
+  type SVGPathElement: SVGGeometryElement {
+    let path_length: SVGAnimatedNumber = "pathLength"
+    f get_total_length(self): f64 = "getTotalLength"
+    f get_point_at_length(self, distance: f64): DOMPoint = "getPointAtLength"
+    f get_path_segment_at_length(self, distance: f64): Option<SVGPathSegment> = "getPathSegmentAtLength"
+    f get_path_data(self, settings?: SVGPathDataSettings): [SVGPathSegment] = "getPathData"
+    f set_path_data(self, path_data: [SVGPathSegment]) = "setPathData"
+  }
+  type SVGPathSegment {
+    type: string
+    values: [f64]
+  }
+  type SVGPathDataSettings = {
+    normalize?: boolean
+  }
+}

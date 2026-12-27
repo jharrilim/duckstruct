@@ -1,0 +1,138 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebUSB API: https://usb.spec.whatwg.org/
+
+pub extern "js" {
+  type USB: EventTarget {
+    onconnect: Option<f(USBConnectionEvent)>
+    ondisconnect: Option<f(USBConnectionEvent)>
+    f get_devices(self): Task<Result<[USBDevice], BrowserError>> = "getDevices"
+    f request_device(self, options: USBDeviceRequestOptions): Task<Result<USBDevice, BrowserError>> = "requestDevice"
+  }
+  type USBAlternateInterface {
+    f new(device_interface: USBInterface, alternate_setting: i32): USBAlternateInterface
+    let alternate_setting: i32 = "alternateSetting"
+    let interface_class: i32 = "interfaceClass"
+    let interface_subclass: i32 = "interfaceSubclass"
+    let interface_protocol: i32 = "interfaceProtocol"
+    let interface_name: Option<string> = "interfaceName"
+    let endpoints: [USBEndpoint]
+  }
+  type USBConfiguration {
+    f new(device: USBDevice, configuration_value: i32): USBConfiguration
+    let configuration_value: i32 = "configurationValue"
+    let configuration_name: Option<string> = "configurationName"
+    let interfaces: [USBInterface]
+  }
+  type USBConnectionEvent: Event {
+    f new(type: string, event_init_dict: USBConnectionEventInit): USBConnectionEvent
+    let device: USBDevice
+  }
+  type USBDevice {
+    let usb_version_major: i32 = "usbVersionMajor"
+    let usb_version_minor: i32 = "usbVersionMinor"
+    let usb_version_subminor: i32 = "usbVersionSubminor"
+    let device_class: i32 = "deviceClass"
+    let device_subclass: i32 = "deviceSubclass"
+    let device_protocol: i32 = "deviceProtocol"
+    let vendor_id: i32 = "vendorId"
+    let product_id: i32 = "productId"
+    let device_version_major: i32 = "deviceVersionMajor"
+    let device_version_minor: i32 = "deviceVersionMinor"
+    let device_version_subminor: i32 = "deviceVersionSubminor"
+    let manufacturer_name: Option<string> = "manufacturerName"
+    let product_name: Option<string> = "productName"
+    let serial_number: Option<string> = "serialNumber"
+    let configuration: Option<USBConfiguration>
+    let configurations: [USBConfiguration]
+    let opened: boolean
+    f open(self): Task<Result<_, BrowserError>>
+    f close(self): Task<Result<_, BrowserError>>
+    f forget(self): Task<Result<_, BrowserError>>
+    f select_configuration(self, configuration_value: i32): Task<Result<_, BrowserError>> = "selectConfiguration"
+    f claim_interface(self, interface_number: i32): Task<Result<_, BrowserError>> = "claimInterface"
+    f release_interface(self, interface_number: i32): Task<Result<_, BrowserError>> = "releaseInterface"
+    f select_alternate_interface(self, interface_number: i32, alternate_setting: i32): Task<Result<_, BrowserError>> = "selectAlternateInterface"
+    f control_transfer_in(self, setup: USBControlTransferParameters, length: i32): Task<Result<USBInTransferResult, BrowserError>> = "controlTransferIn"
+    f control_transfer_out(self, setup: USBControlTransferParameters, data?: BufferSource): Task<Result<USBOutTransferResult, BrowserError>> = "controlTransferOut"
+    f clear_halt(self, direction: USBDirection, endpoint_number: i32): Task<Result<_, BrowserError>> = "clearHalt"
+    f transfer_in(self, endpoint_number: i32, length: u32): Task<Result<USBInTransferResult, BrowserError>> = "transferIn"
+    f transfer_out(self, endpoint_number: i32, data: BufferSource): Task<Result<USBOutTransferResult, BrowserError>> = "transferOut"
+    f isochronous_transfer_in(self, endpoint_number: i32, packet_lengths: [u32]): Task<Result<USBIsochronousInTransferResult, BrowserError>> = "isochronousTransferIn"
+    f isochronous_transfer_out(self, endpoint_number: i32, data: BufferSource, packet_lengths: [u32]): Task<Result<USBIsochronousOutTransferResult, BrowserError>> = "isochronousTransferOut"
+    f reset(self): Task<Result<_, BrowserError>>
+  }
+  type USBEndpoint {
+    f new(alternate: USBAlternateInterface, endpoint_number: i32, direction: USBDirection): USBEndpoint
+    let endpoint_number: i32 = "endpointNumber"
+    let direction: USBDirection
+    let type: USBEndpointType
+    let packet_size: u32 = "packetSize"
+  }
+  type USBInTransferResult {
+    f new(status: USBTransferStatus, data?: Option<DataView>): USBInTransferResult
+    let data: Option<DataView>
+    let status: USBTransferStatus
+  }
+  type USBInterface {
+    f new(configuration: USBConfiguration, interface_number: i32): USBInterface
+    let interface_number: i32 = "interfaceNumber"
+    let alternate: USBAlternateInterface
+    let alternates: [USBAlternateInterface]
+    let claimed: boolean
+  }
+  type USBIsochronousInTransferPacket {
+    f new(status: USBTransferStatus, data?: Option<DataView>): USBIsochronousInTransferPacket
+    let data: Option<DataView>
+    let status: USBTransferStatus
+  }
+  type USBIsochronousInTransferResult {
+    f new(packets: [USBIsochronousInTransferPacket], data?: Option<DataView>): USBIsochronousInTransferResult
+    let data: Option<DataView>
+    let packets: [USBIsochronousInTransferPacket]
+  }
+  type USBIsochronousOutTransferPacket {
+    f new(status: USBTransferStatus, bytes_written?: u32): USBIsochronousOutTransferPacket
+    let bytes_written: u32 = "bytesWritten"
+    let status: USBTransferStatus
+  }
+  type USBIsochronousOutTransferResult {
+    f new(packets: [USBIsochronousOutTransferPacket]): USBIsochronousOutTransferResult
+    let packets: [USBIsochronousOutTransferPacket]
+  }
+  type USBOutTransferResult {
+    f new(status: USBTransferStatus, bytes_written?: u32): USBOutTransferResult
+    let bytes_written: u32 = "bytesWritten"
+    let status: USBTransferStatus
+  }
+  type USBPermissionResult: PermissionStatus {
+    devices: [USBDevice]
+  }
+  type USBConnectionEventInit: EventInit = {
+    device: USBDevice
+  }
+  type USBControlTransferParameters = {
+    request_type: USBRequestType = "requestType"
+    recipient: USBRecipient
+    request: i32
+    value: i32
+    index: i32
+  }
+  type USBDeviceFilter = {
+    vendor_id?: i32 = "vendorId"
+    product_id?: i32 = "productId"
+    class_code?: i32 = "classCode"
+    subclass_code?: i32 = "subclassCode"
+    protocol_code?: i32 = "protocolCode"
+    serial_number?: string = "serialNumber"
+  }
+  type USBDeviceRequestOptions = {
+    filters: [USBDeviceFilter]
+    exclusion_filters?: [USBDeviceFilter] = "exclusionFilters"
+  }
+  type USBDirection = "in" | "out"
+  type USBEndpointType = "bulk" | "interrupt" | "isochronous"
+  type USBRecipient = "device" | "interface" | "endpoint" | "other"
+  type USBRequestType = "standard" | "class" | "vendor"
+  type USBTransferStatus = "ok" | "stall" | "babble"
+}

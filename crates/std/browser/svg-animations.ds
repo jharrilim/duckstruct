@@ -1,0 +1,33 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// SVG Animations: https://svgwg.org/specs/animations/
+
+pub extern "js" {
+  type SVGAnimateElement: SVGAnimationElement {}
+  type SVGAnimateMotionElement: SVGAnimationElement {}
+  type SVGAnimateTransformElement: SVGAnimationElement {}
+  type SVGAnimationElement: SVGElement {
+    let target_element: Option<SVGElement> = "targetElement"
+    onbegin: Option<f(TimeEvent)>
+    onend: Option<f(TimeEvent)>
+    onrepeat: Option<f(TimeEvent)>
+    f get_start_time(self): f64 = "getStartTime"
+    f get_current_time(self): f64 = "getCurrentTime"
+    f get_simple_duration(self): f64 = "getSimpleDuration"
+    f begin_element(self) = "beginElement"
+    f begin_element_at(self, offset: f64) = "beginElementAt"
+    f end_element(self) = "endElement"
+    f end_element_at(self, offset: f64) = "endElementAt"
+    let required_extensions: SVGStringList = "requiredExtensions"
+    let system_language: SVGStringList = "systemLanguage"
+  }
+  type SVGMPathElement: SVGElement {
+    let href: SVGAnimatedString
+  }
+  type SVGSetElement: SVGAnimationElement {}
+  type TimeEvent: Event {
+    let view: Option<Window>
+    let detail: i32
+    f init_time_event(self, type_arg: string, view_arg?: Option<Window>, detail_arg?: i32) = "initTimeEvent"
+  }
+}

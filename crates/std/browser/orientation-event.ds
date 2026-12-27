@@ -1,0 +1,54 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Device Orientation and Motion: https://w3c.github.io/deviceorientation/
+
+pub extern "js" {
+  type DeviceMotionEvent: Event {
+    f new(type: string, event_init_dict?: DeviceMotionEventInit): DeviceMotionEvent
+    let acceleration: Option<DeviceMotionEventAcceleration>
+    let acceleration_including_gravity: Option<DeviceMotionEventAcceleration> = "accelerationIncludingGravity"
+    let rotation_rate: Option<DeviceMotionEventRotationRate> = "rotationRate"
+    let interval: f64
+    f request_permission(): Task<Result<PermissionState, BrowserError>> = "requestPermission"
+  }
+  type DeviceMotionEventAcceleration {
+    let x: Option<f64>
+    let y: Option<f64>
+    let z: Option<f64>
+  }
+  type DeviceMotionEventRotationRate {
+    let alpha: Option<f64>
+    let beta: Option<f64>
+    let gamma: Option<f64>
+  }
+  type DeviceOrientationEvent: Event {
+    f new(type: string, event_init_dict?: DeviceOrientationEventInit): DeviceOrientationEvent
+    let alpha: Option<f64>
+    let beta: Option<f64>
+    let gamma: Option<f64>
+    let absolute: boolean
+    f request_permission(absolute?: boolean): Task<Result<PermissionState, BrowserError>> = "requestPermission"
+  }
+  type DeviceMotionEventAccelerationInit = {
+    x?: Option<f64>
+    y?: Option<f64>
+    z?: Option<f64>
+  }
+  type DeviceMotionEventInit: EventInit = {
+    acceleration?: DeviceMotionEventAccelerationInit
+    acceleration_including_gravity?: DeviceMotionEventAccelerationInit = "accelerationIncludingGravity"
+    rotation_rate?: DeviceMotionEventRotationRateInit = "rotationRate"
+    interval?: f64
+  }
+  type DeviceMotionEventRotationRateInit = {
+    alpha?: Option<f64>
+    beta?: Option<f64>
+    gamma?: Option<f64>
+  }
+  type DeviceOrientationEventInit: EventInit = {
+    alpha?: Option<f64>
+    beta?: Option<f64>
+    gamma?: Option<f64>
+    absolute?: boolean
+  }
+}

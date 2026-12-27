@@ -1,0 +1,117 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Animations Module Level 1: https://drafts.csswg.org/web-animations-1/
+
+pub extern "js" {
+  type Animation: EventTarget {
+    start_time: Option<f64 | CSSNumericValue> = "startTime"
+    current_time: Option<f64 | CSSNumericValue> = "currentTime"
+    trigger: Option<AnimationTrigger>
+    let overall_progress: Option<f64> = "overallProgress"
+    f new(effect?: Option<AnimationEffect>, timeline?: Option<AnimationTimeline>): Animation
+    id: string
+    effect: Option<AnimationEffect>
+    timeline: Option<AnimationTimeline>
+    playback_rate: f64 = "playbackRate"
+    let play_state: AnimationPlayState = "playState"
+    let replace_state: AnimationReplaceState = "replaceState"
+    let pending: boolean
+    let ready: Task<Result<Animation, BrowserError>>
+    let finished: Task<Result<Animation, BrowserError>>
+    onfinish: Option<f(AnimationPlaybackEvent)>
+    oncancel: Option<f(AnimationPlaybackEvent)>
+    onremove: Option<f(AnimationPlaybackEvent)>
+    f cancel(self)
+    f finish(self)
+    f play(self)
+    f pause(self)
+    f update_playback_rate(self, playback_rate: f64) = "updatePlaybackRate"
+    f reverse(self)
+    f persist(self)
+    f commit_styles(self) = "commitStyles"
+  }
+  type AnimationEffect {
+    let parent: Option<GroupEffect>
+    let previous_sibling: Option<AnimationEffect> = "previousSibling"
+    let next_sibling: Option<AnimationEffect> = "nextSibling"
+    f before(self, effects: ...AnimationEffect)
+    f after(self, effects: ...AnimationEffect)
+    f replace(self, effects: ...AnimationEffect)
+    f remove(self)
+    f get_timing(self): EffectTiming = "getTiming"
+    f get_computed_timing(self): ComputedEffectTiming = "getComputedTiming"
+    f update_timing(self, timing?: OptionalEffectTiming) = "updateTiming"
+  }
+  type AnimationTimeline {
+    let current_time: Option<f64 | CSSNumericValue> = "currentTime"
+    let duration: Option<f64 | CSSNumericValue>
+    f play(self, effect?: Option<AnimationEffect>): Animation
+  }
+  type DocumentTimeline: AnimationTimeline {
+    f new(options?: DocumentTimelineOptions): DocumentTimeline
+  }
+  type KeyframeEffect: AnimationEffect {
+    iteration_composite: IterationCompositeOperation = "iterationComposite"
+    f new(target: Option<Element>, keyframes: Option<JsValue>, options?: f64 | KeyframeEffectOptions): KeyframeEffect
+    f new(source: KeyframeEffect): KeyframeEffect
+    target: Option<Element>
+    pseudo_element: Option<string> = "pseudoElement"
+    composite: CompositeOperation
+    f get_keyframes(self): [JsValue] = "getKeyframes"
+    f set_keyframes(self, keyframes: Option<JsValue>) = "setKeyframes"
+  }
+  type AnimationPlayState = "idle" | "running" | "paused" | "finished"
+  type AnimationReplaceState = "active" | "removed" | "persisted"
+  type CompositeOperation = "replace" | "add" | "accumulate"
+  type ComputedEffectTiming: EffectTiming = {
+    start_time?: f64 | CSSNumericValue = "startTime"
+    end_time?: f64 | CSSNumericValue = "endTime"
+    active_duration?: f64 | CSSNumericValue = "activeDuration"
+    local_time?: Option<f64 | CSSNumericValue> = "localTime"
+    progress?: Option<f64>
+    current_iteration?: Option<f64> = "currentIteration"
+  }
+  type DocumentTimelineOptions = {
+    origin_time?: f64 = "originTime"
+  }
+  type EffectTiming = {
+    delay?: f64
+    end_delay?: f64 = "endDelay"
+    playback_rate?: f64 = "playbackRate"
+    duration?: f64 | CSSNumericValue | string
+    fill?: FillMode
+    iteration_start?: f64 = "iterationStart"
+    iterations?: f64
+    direction?: PlaybackDirection
+    easing?: string
+  }
+  type FillMode = "none" | "forwards" | "backwards" | "both" | "auto"
+  type GetAnimationsOptions = {
+    subtree?: boolean
+    pseudo_element?: Option<string> = "pseudoElement"
+  }
+  type KeyframeAnimationOptions: KeyframeEffectOptions = {
+    range_start?: TimelineRangeOffset | CSSNumericValue | CSSKeywordValue | string = "rangeStart"
+    range_end?: TimelineRangeOffset | CSSNumericValue | CSSKeywordValue | string = "rangeEnd"
+    trigger?: Option<AnimationTrigger>
+    id?: string
+    timeline?: Option<AnimationTimeline>
+  }
+  type KeyframeEffectOptions: EffectTiming = {
+    iteration_composite?: IterationCompositeOperation = "iterationComposite"
+    composite?: CompositeOperation
+    pseudo_element?: Option<string> = "pseudoElement"
+  }
+  type OptionalEffectTiming = {
+    playback_rate?: f64 = "playbackRate"
+    delay?: f64
+    end_delay?: f64 = "endDelay"
+    fill?: FillMode
+    iteration_start?: f64 = "iterationStart"
+    iterations?: f64
+    duration?: f64 | string
+    direction?: PlaybackDirection
+    easing?: string
+  }
+  type PlaybackDirection = "normal" | "reverse" | "alternate" | "alternate-reverse"
+}

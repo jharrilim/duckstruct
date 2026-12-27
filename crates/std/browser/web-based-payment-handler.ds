@@ -1,0 +1,70 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web-based Payment Handler API: https://w3c.github.io/web-based-payment-handler/
+
+pub extern "js" {
+  type CanMakePaymentEvent: ExtendableEvent {
+    f new(type: string): CanMakePaymentEvent
+    f respond_with(self, can_make_payment_response: boolean | Task<boolean>) = "respondWith"
+  }
+  type PaymentManager {
+    user_hint: string = "userHint"
+    f enable_delegations(self, delegations: [PaymentDelegation]): Task<Result<_, BrowserError>> = "enableDelegations"
+  }
+  type PaymentRequestEvent: ExtendableEvent {
+    f new(type: string, event_init_dict?: PaymentRequestEventInit): PaymentRequestEvent
+    let top_origin: string = "topOrigin"
+    let payment_request_origin: string = "paymentRequestOrigin"
+    let payment_request_id: string = "paymentRequestId"
+    let method_data: [PaymentMethodData] = "methodData"
+    let total: JsValue
+    let modifiers: [PaymentDetailsModifier]
+    let payment_options: Option<JsValue> = "paymentOptions"
+    let shipping_options: Option<[PaymentShippingOption]> = "shippingOptions"
+    f open_window(self, url: string): Task<Result<Option<WindowClient>, BrowserError>> = "openWindow"
+    f change_payment_method(self, method_name: string, method_details?: Option<JsValue>): Task<Result<Option<PaymentRequestDetailsUpdate>, BrowserError>> = "changePaymentMethod"
+    f change_shipping_address(self, shipping_address?: AddressInit): Task<Result<Option<PaymentRequestDetailsUpdate>, BrowserError>> = "changeShippingAddress"
+    f change_shipping_option(self, shipping_option: string): Task<Result<Option<PaymentRequestDetailsUpdate>, BrowserError>> = "changeShippingOption"
+    f respond_with(self, handler_response_promise: PaymentHandlerResponse | Task<PaymentHandlerResponse>) = "respondWith"
+  }
+  type AddressInit = {
+    country?: string
+    address_line?: [string] = "addressLine"
+    region?: string
+    city?: string
+    dependent_locality?: string = "dependentLocality"
+    postal_code?: string = "postalCode"
+    sorting_code?: string = "sortingCode"
+    organization?: string
+    recipient?: string
+    phone?: string
+  }
+  type PaymentDelegation = "shippingAddress" | "payerName" | "payerPhone" | "payerEmail"
+  type PaymentHandlerResponse = {
+    method_name?: string = "methodName"
+    details?: JsValue
+    payer_name?: Option<string> = "payerName"
+    payer_email?: Option<string> = "payerEmail"
+    payer_phone?: Option<string> = "payerPhone"
+    shipping_address?: AddressInit = "shippingAddress"
+    shipping_option?: Option<string> = "shippingOption"
+  }
+  type PaymentRequestDetailsUpdate = {
+    error?: string
+    total?: PaymentCurrencyAmount
+    modifiers?: [PaymentDetailsModifier]
+    shipping_options?: [PaymentShippingOption] = "shippingOptions"
+    payment_method_errors?: JsValue = "paymentMethodErrors"
+    shipping_address_errors?: AddressErrors = "shippingAddressErrors"
+  }
+  type PaymentRequestEventInit: ExtendableEventInit = {
+    top_origin?: string = "topOrigin"
+    payment_request_origin?: string = "paymentRequestOrigin"
+    payment_request_id?: string = "paymentRequestId"
+    method_data?: [PaymentMethodData] = "methodData"
+    total?: PaymentCurrencyAmount
+    modifiers?: [PaymentDetailsModifier]
+    payment_options?: PaymentOptions = "paymentOptions"
+    shipping_options?: [PaymentShippingOption] = "shippingOptions"
+  }
+}

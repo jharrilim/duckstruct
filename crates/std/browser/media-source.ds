@@ -1,0 +1,73 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Media Source Extensions™: https://w3c.github.io/media-source/
+
+pub extern "js" {
+  type BufferedChangeEvent: Event {
+    f new(type: string, event_init_dict?: BufferedChangeEventInit): BufferedChangeEvent
+    let added_ranges: TimeRanges = "addedRanges"
+    let removed_ranges: TimeRanges = "removedRanges"
+  }
+  type ManagedMediaSource: MediaSource {
+    f new(): ManagedMediaSource
+    let streaming: boolean
+    onstartstreaming: Option<f(Event)>
+    onendstreaming: Option<f(Event)>
+  }
+  type ManagedSourceBuffer: SourceBuffer {
+    onbufferedchange: Option<f(BufferedChangeEvent)>
+  }
+  type MediaSource: EventTarget {
+    f new(): MediaSource
+    let handle: MediaSourceHandle
+    let source_buffers: SourceBufferList = "sourceBuffers"
+    let active_source_buffers: SourceBufferList = "activeSourceBuffers"
+    let ready_state: ReadyState = "readyState"
+    duration: f64
+    onsourceopen: Option<f(Event)>
+    onsourceended: Option<f(Event)>
+    onsourceclose: Option<f(Event)>
+    let ::can_construct_in_dedicated_worker: boolean = "canConstructInDedicatedWorker"
+    f add_source_buffer(self, type: string): SourceBuffer = "addSourceBuffer"
+    f remove_source_buffer(self, source_buffer: SourceBuffer) = "removeSourceBuffer"
+    f end_of_stream(self, error?: EndOfStreamError) = "endOfStream"
+    f set_live_seekable_range(self, start: f64, end: f64) = "setLiveSeekableRange"
+    f clear_live_seekable_range(self) = "clearLiveSeekableRange"
+    f is_type_supported(type: string): boolean = "isTypeSupported"
+  }
+  type MediaSourceHandle {}
+  type SourceBuffer: EventTarget {
+    mode: AppendMode
+    let updating: boolean
+    let buffered: TimeRanges
+    timestamp_offset: f64 = "timestampOffset"
+    let audio_tracks: AudioTrackList = "audioTracks"
+    let video_tracks: VideoTrackList = "videoTracks"
+    let text_tracks: TextTrackList = "textTracks"
+    append_window_start: f64 = "appendWindowStart"
+    append_window_end: f64 = "appendWindowEnd"
+    onupdatestart: Option<f(Event)>
+    onupdate: Option<f(Event)>
+    onupdateend: Option<f(Event)>
+    onerror: Option<f(Event)>
+    onabort: Option<f(Event)>
+    f append_buffer(self, data: BufferSource) = "appendBuffer"
+    f abort(self)
+    f change_type(self, type: string) = "changeType"
+    f remove(self, start: f64, end: f64)
+  }
+  type SourceBufferList: EventTarget {
+    let length: u32
+    onaddsourcebuffer: Option<f(Event)>
+    onremovesourcebuffer: Option<f(Event)>
+    f get(self, index: u32): Option<SourceBuffer> = "[]"
+    f for(self): [SourceBuffer]
+  }
+  type AppendMode = "segments" | "sequence"
+  type BufferedChangeEventInit: EventInit = {
+    added_ranges?: TimeRanges = "addedRanges"
+    removed_ranges?: TimeRanges = "removedRanges"
+  }
+  type EndOfStreamError = "network" | "decode"
+  type ReadyState = "closed" | "open" | "ended"
+}

@@ -1,0 +1,50 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// URL Pattern Standard: https://urlpattern.spec.whatwg.org/
+
+pub extern "js" {
+  type URLPattern {
+    f new(input: string | URLPatternInit, base_url: string, options?: URLPatternOptions): URLPattern
+    f new(input?: string | URLPatternInit, options?: URLPatternOptions): URLPattern
+    f test(self, input?: string | URLPatternInit, base_url?: string): boolean
+    f exec(self, input?: string | URLPatternInit, base_url?: string): Option<URLPatternResult>
+    let protocol: string
+    let username: string
+    let password: string
+    let hostname: string
+    let port: string
+    let pathname: string
+    let search: string
+    let hash: string
+    let has_reg_exp_groups: boolean = "hasRegExpGroups"
+  }
+  type URLPatternComponentResult = {
+    input: string
+    groups: Map<string, Option<string>>
+  }
+  type URLPatternInit = {
+    protocol?: string
+    username?: string
+    password?: string
+    hostname?: string
+    port?: string
+    pathname?: string
+    search?: string
+    hash?: string
+    base_url?: string = "baseURL"
+  }
+  type URLPatternOptions = {
+    ignore_case?: boolean = "ignoreCase"
+  }
+  type URLPatternResult = {
+    inputs: [string | URLPatternInit]
+    protocol: URLPatternComponentResult
+    username: URLPatternComponentResult
+    password: URLPatternComponentResult
+    hostname: URLPatternComponentResult
+    port: URLPatternComponentResult
+    pathname: URLPatternComponentResult
+    search: URLPatternComponentResult
+    hash: URLPatternComponentResult
+  }
+}

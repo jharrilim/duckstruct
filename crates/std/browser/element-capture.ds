@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Element Capture: https://screen-share.github.io/element-capture/
+
+pub extern "js" {
+  type RestrictionTarget {
+    f from_element(element: Element): Task<Result<RestrictionTarget, BrowserError>> = "fromElement"
+  }
+}

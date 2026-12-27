@@ -1,0 +1,107 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Fetch Standard: https://fetch.spec.whatwg.org/
+
+pub extern "js" {
+  type FetchLaterResult {
+    let activated: boolean
+  }
+  type Headers {
+    f new(init?: [(string, string)] | Map<string, string> | Headers): Headers
+    f append(self, name: string, value: string)
+    f delete(self, name: string)
+    f get(self, name: string): Option<string>
+    f get_set_cookie(self): [string] = "getSetCookie"
+    f has(self, name: string): boolean
+    f set(self, name: string, value: string)
+    f for(self): [(string, string)]
+  }
+  type Request {
+    f new(input: Request | string, init?: RequestInit): Request
+    let method: string
+    let url: string
+    let headers: Headers
+    let destination: RequestDestination
+    let referrer: string
+    let referrer_policy: ReferrerPolicy = "referrerPolicy"
+    let mode: RequestMode
+    let credentials: RequestCredentials
+    let cache: RequestCache
+    let redirect: RequestRedirect
+    let integrity: string
+    let keepalive: boolean
+    let is_reload_navigation: boolean = "isReloadNavigation"
+    let is_history_navigation: boolean = "isHistoryNavigation"
+    let signal: AbortSignal
+    let duplex: RequestDuplex
+    f clone(self): Request
+    let target_address_space: IPAddressSpace = "targetAddressSpace"
+    let body: Option<ReadableStream>
+    let body_used: boolean = "bodyUsed"
+    f array_buffer(self): Task<Result<ArrayBuffer, BrowserError>> = "arrayBuffer"
+    f blob(self): Task<Result<Blob, BrowserError>>
+    f bytes(self): Task<Result<Uint8Array, BrowserError>>
+    f form_data(self): Task<Result<FormData, BrowserError>> = "formData"
+    f json(self): Task<Result<JsValue, BrowserError>>
+    f text(self): Task<Result<string, BrowserError>>
+    f text_stream(self): ReadableStream = "textStream"
+  }
+  type Response {
+    f new(body?: Option<ReadableStream | Blob | BufferSource | FormData | URLSearchParams | string>, init?: ResponseInit): Response
+    f error(): Response
+    f redirect(url: string, status?: i32): Response
+    f json(data: JsValue, init?: ResponseInit): Response
+    let type: ResponseType
+    let url: string
+    let redirected: boolean
+    let status: i32
+    let ok: boolean
+    let status_text: string = "statusText"
+    let headers: Headers
+    f clone(self): Response
+    let body: Option<ReadableStream>
+    let body_used: boolean = "bodyUsed"
+    f array_buffer(self): Task<Result<ArrayBuffer, BrowserError>> = "arrayBuffer"
+    f blob(self): Task<Result<Blob, BrowserError>>
+    f bytes(self): Task<Result<Uint8Array, BrowserError>>
+    f form_data(self): Task<Result<FormData, BrowserError>> = "formData"
+    f json(self): Task<Result<JsValue, BrowserError>>
+    f text(self): Task<Result<string, BrowserError>>
+    f text_stream(self): ReadableStream = "textStream"
+  }
+  type DeferredRequestInit: RequestInit = {
+    activate_after?: f64 = "activateAfter"
+  }
+  type RequestCache = "default" | "no-store" | "reload" | "no-cache" | "force-cache" | "only-if-cached"
+  type RequestCredentials = "omit" | "same-origin" | "include"
+  type RequestDestination = "" | "audio" | "audioworklet" | "document" | "embed" | "font" | "frame" | "iframe" | "image" | "json" | "manifest" | "object" | "paintworklet" | "report" | "script" | "sharedworker" | "style" | "text" | "track" | "video" | "worker" | "xslt"
+  type RequestDuplex = "half"
+  type RequestInit = {
+    method?: string
+    headers?: [(string, string)] | Map<string, string> | Headers
+    body?: Option<ReadableStream | Blob | BufferSource | FormData | URLSearchParams | string>
+    referrer?: string
+    referrer_policy?: ReferrerPolicy = "referrerPolicy"
+    mode?: RequestMode
+    credentials?: RequestCredentials
+    cache?: RequestCache
+    redirect?: RequestRedirect
+    integrity?: string
+    keepalive?: boolean
+    signal?: Option<AbortSignal>
+    duplex?: RequestDuplex
+    priority?: RequestPriority
+    window?: JsValue
+    target_address_space?: IPAddressSpace = "targetAddressSpace"
+    private_token?: PrivateToken = "privateToken"
+  }
+  type RequestMode = "navigate" | "same-origin" | "no-cors" | "cors"
+  type RequestPriority = "high" | "low" | "auto"
+  type RequestRedirect = "follow" | "error" | "manual"
+  type ResponseInit = {
+    status?: i32
+    status_text?: string = "statusText"
+    headers?: [(string, string)] | Map<string, string> | Headers
+  }
+  type ResponseType = "basic" | "cors" | "default" | "error" | "opaque" | "opaqueredirect"
+}

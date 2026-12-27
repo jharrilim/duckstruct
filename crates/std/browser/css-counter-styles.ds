@@ -1,0 +1,19 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Counter Styles Module Level 3: https://drafts.csswg.org/css-counter-styles-3/
+
+pub extern "js" {
+  type CSSCounterStyleRule: CSSRule {
+    name: string
+    system: string
+    symbols: string
+    additive_symbols: string = "additiveSymbols"
+    negative: string
+    prefix: string
+    suffix: string
+    range: string
+    pad: string
+    speak_as: string = "speakAs"
+    fallback: string
+  }
+}

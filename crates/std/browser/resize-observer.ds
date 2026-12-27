@@ -1,0 +1,27 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Resize Observer Module Level 1: https://drafts.csswg.org/resize-observer-1/
+
+pub extern "js" {
+  type ResizeObserver {
+    f new(callback: f([ResizeObserverEntry], ResizeObserver)): ResizeObserver
+    f observe(self, target: Element, options?: ResizeObserverOptions)
+    f unobserve(self, target: Element)
+    f disconnect(self)
+  }
+  type ResizeObserverEntry {
+    let target: Element
+    let content_rect: DOMRectReadOnly = "contentRect"
+    let border_box_size: [ResizeObserverSize] = "borderBoxSize"
+    let content_box_size: [ResizeObserverSize] = "contentBoxSize"
+    let device_pixel_content_box_size: [ResizeObserverSize] = "devicePixelContentBoxSize"
+  }
+  type ResizeObserverSize {
+    let inline_size: f64 = "inlineSize"
+    let block_size: f64 = "blockSize"
+  }
+  type ResizeObserverBoxOptions = "border-box" | "content-box" | "device-pixel-content-box"
+  type ResizeObserverOptions = {
+    box?: ResizeObserverBoxOptions
+  }
+}

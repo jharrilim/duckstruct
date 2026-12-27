@@ -1,0 +1,33 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Extensions: https://w3c.github.io/webextensions/specification/
+
+pub extern "js" {
+  type Alarms {
+    f create(self, alarm_info?: AlarmCreateInfo): Task<Result<_, BrowserError>>
+    f create(self, name: string, alarm_info?: AlarmCreateInfo): Task<Result<_, BrowserError>>
+    f get(self, name?: string): Task<Result<Option<Alarm>, BrowserError>>
+    f get_all(self): Task<Result<[Alarm], BrowserError>> = "getAll"
+    f clear(self, name?: string): Task<Result<boolean, BrowserError>>
+    f clear_all(self): Task<Result<_, BrowserError>> = "clearAll"
+    on_alarm: OnAlarmEvent = "onAlarm"
+  }
+  type OnAlarmEvent {
+    f add_listener(self, listener: f(Alarm)) = "addListener"
+    f remove_listener(self, listener: f(Alarm)) = "removeListener"
+    f has_listener(self, listener: f(Alarm)): boolean = "hasListener"
+  }
+  type Alarm = {
+    name: string
+    scheduled_time: f64 = "scheduledTime"
+    period_in_minutes?: f64 = "periodInMinutes"
+    persist_across_sessions: boolean = "persistAcrossSessions"
+  }
+  type AlarmCreateInfo = {
+    name?: string
+    when?: f64
+    delay_in_minutes?: f64 = "delayInMinutes"
+    period_in_minutes?: f64 = "periodInMinutes"
+    persist_across_sessions?: boolean = "persistAcrossSessions"
+  }
+}

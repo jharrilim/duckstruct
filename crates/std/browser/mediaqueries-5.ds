@@ -1,0 +1,25 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Media Queries Level 5: https://drafts.csswg.org/mediaqueries-5/
+
+pub extern "js" {
+  type CSSCustomMediaRule: CSSRule {
+    let name: string
+    let query: MediaList | boolean
+  }
+  type PreferenceManager {
+    let color_scheme: PreferenceObject = "colorScheme"
+    let contrast: PreferenceObject
+    let reduced_motion: PreferenceObject = "reducedMotion"
+    let reduced_transparency: PreferenceObject = "reducedTransparency"
+    let reduced_data: PreferenceObject = "reducedData"
+  }
+  type PreferenceObject: EventTarget {
+    let override: Option<string>
+    let value: string
+    let valid_values: [string] = "validValues"
+    f clear_override(self) = "clearOverride"
+    f request_override(self, value: Option<string>): Task<Result<_, BrowserError>> = "requestOverride"
+    onchange: Option<f(Event)>
+  }
+}

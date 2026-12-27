@@ -1,0 +1,23 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// The <model> element: https://immersive-web.github.io/model-element/
+
+pub extern "js" {
+  type HTMLModelElement: HTMLElement {
+    width: u32
+    height: u32
+    src: string
+    autoplay: boolean
+    loop: boolean
+    cross_origin: Option<string> = "crossOrigin"
+    poster: string
+    let ready: Task<Result<HTMLModelElement, BrowserError>>
+    let bounding_box_center: DOMPointReadOnly = "boundingBoxCenter"
+    let bounding_box_extents: DOMPointReadOnly = "boundingBoxExtents"
+    entity_transform: DOMMatrixReadOnly = "entityTransform"
+    environment_map: string = "environmentMap"
+    let environment_map_ready: Task<Result<_, BrowserError>> = "environmentMapReady"
+    environment_map_rotation: DOMMatrixReadOnly = "environmentMapRotation"
+    stage_mode: string = "stageMode"
+  }
+}

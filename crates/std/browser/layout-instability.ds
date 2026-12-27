@@ -1,0 +1,18 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Layout Instability API: https://wicg.github.io/layout-instability/
+
+pub extern "js" {
+  type LayoutShift: PerformanceEntry {
+    let value: f64
+    let had_recent_input: boolean = "hadRecentInput"
+    let last_input_time: f64 = "lastInputTime"
+    let sources: [LayoutShiftAttribution]
+    f to_json(self): JsValue = "toJSON"
+  }
+  type LayoutShiftAttribution {
+    let node: Option<Node>
+    let previous_rect: DOMRectReadOnly = "previousRect"
+    let current_rect: DOMRectReadOnly = "currentRect"
+  }
+}

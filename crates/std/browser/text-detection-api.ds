@@ -1,0 +1,24 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Accelerated Text Detection in Images: https://wicg.github.io/shape-detection-api/text.html
+
+pub extern "js" {
+  type TextDetector {
+    f new(): TextDetector
+    f availability(options: TextDetectorOptions): Task<Result<Availability, BrowserError>>
+    f create(options?: TextDetectorCreateOptions): Task<Result<TextDetector, BrowserError>>
+    f detect(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame | Blob | ImageData): Task<Result<[DetectedText], BrowserError>>
+  }
+  type DetectedText = {
+    bounding_box: DOMRectReadOnly = "boundingBox"
+    raw_value: string = "rawValue"
+    corner_points: [Point2D] = "cornerPoints"
+  }
+  type TextDetectorCreateOptions = {
+    signal?: AbortSignal
+    languages?: [string]
+  }
+  type TextDetectorOptions = {
+    languages: [string]
+  }
+}

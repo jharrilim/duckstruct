@@ -1,0 +1,30 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// High Resolution Time: https://w3c.github.io/hr-time/
+
+pub extern "js" {
+  type Performance: EventTarget {
+    f get_container_timing(self, element: HTMLElement): Option<PerformanceContainerTiming> = "getContainerTiming"
+    let event_counts: EventCounts = "eventCounts"
+    let interaction_count: f64 = "interactionCount"
+    f now(self): f64
+    let time_origin: f64 = "timeOrigin"
+    f to_json(self): JsValue = "toJSON"
+    let timing: PerformanceTiming
+    let navigation: PerformanceNavigation
+    f measure_user_agent_specific_memory(self): Task<Result<MemoryMeasurement, BrowserError>> = "measureUserAgentSpecificMemory"
+    f get_entries(self): [PerformanceEntry] = "getEntries"
+    f get_entries_by_type(self, type: string): [PerformanceEntry] = "getEntriesByType"
+    f get_entries_by_name(self, name: string, type?: string): [PerformanceEntry] = "getEntriesByName"
+    f clear_resource_timings(self) = "clearResourceTimings"
+    f set_resource_timing_buffer_size(self, max_size: u32) = "setResourceTimingBufferSize"
+    onresourcetimingbufferfull: Option<f(Event)>
+    f mark(self, mark_name: string, mark_options?: PerformanceMarkOptions): PerformanceMark
+    f clear_marks(self, mark_name?: string) = "clearMarks"
+    f measure(self, measure_name: string, start_or_measure_options?: string | PerformanceMeasureOptions, end_mark?: string): PerformanceMeasure
+    f clear_measures(self, measure_name?: string) = "clearMeasures"
+  }
+  type WorkletPerformance {
+    f now(self): f64
+  }
+}

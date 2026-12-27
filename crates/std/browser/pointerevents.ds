@@ -1,0 +1,96 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Pointer Events: https://w3c.github.io/pointerevents/
+
+pub extern "js" {
+  type MouseEvent: UIEvent {
+    let page_x: f64 = "pageX"
+    let page_y: f64 = "pageY"
+    let x: f64
+    let y: f64
+    let offset_x: f64 = "offsetX"
+    let offset_y: f64 = "offsetY"
+    f new(type: string, event_init_dict?: MouseEventInit): MouseEvent
+    let screen_x: i32 = "screenX"
+    let screen_y: i32 = "screenY"
+    let client_x: i32 = "clientX"
+    let client_y: i32 = "clientY"
+    let layer_x: i32 = "layerX"
+    let layer_y: i32 = "layerY"
+    let ctrl_key: boolean = "ctrlKey"
+    let shift_key: boolean = "shiftKey"
+    let alt_key: boolean = "altKey"
+    let meta_key: boolean = "metaKey"
+    let button: i32
+    let buttons: i32
+    let related_target: Option<EventTarget> = "relatedTarget"
+    f get_modifier_state(self, key_arg: string): boolean = "getModifierState"
+    f init_mouse_event(self, type_arg: string, bubbles_arg?: boolean, cancelable_arg?: boolean, view_arg?: Option<Window>, detail_arg?: i32, screen_x_arg?: i32, screen_y_arg?: i32, client_x_arg?: i32, client_y_arg?: i32, ctrl_key_arg?: boolean, alt_key_arg?: boolean, shift_key_arg?: boolean, meta_key_arg?: boolean, button_arg?: i32, related_target_arg?: Option<EventTarget>) = "initMouseEvent"
+    let movement_x: f64 = "movementX"
+    let movement_y: f64 = "movementY"
+  }
+  type PointerEvent: MouseEvent {
+    f new(type: string, event_init_dict?: PointerEventInit): PointerEvent
+    let pointer_id: i32 = "pointerId"
+    let width: f64
+    let height: f64
+    let pressure: f64
+    let tangential_pressure: f64 = "tangentialPressure"
+    let tilt_x: i32 = "tiltX"
+    let tilt_y: i32 = "tiltY"
+    let twist: i32
+    let altitude_angle: f64 = "altitudeAngle"
+    let azimuth_angle: f64 = "azimuthAngle"
+    let pointer_type: string = "pointerType"
+    let is_primary: boolean = "isPrimary"
+    let persistent_device_id: i32 = "persistentDeviceId"
+    f get_coalesced_events(self): [PointerEvent] = "getCoalescedEvents"
+    f get_predicted_events(self): [PointerEvent] = "getPredictedEvents"
+  }
+  type WheelEvent: MouseEvent {
+    f new(type: string, event_init_dict?: WheelEventInit): WheelEvent
+    let DOM_DELTA_PIXEL: u32
+    let DOM_DELTA_LINE: u32
+    let DOM_DELTA_PAGE: u32
+    let delta_x: f64 = "deltaX"
+    let delta_y: f64 = "deltaY"
+    let delta_z: f64 = "deltaZ"
+    let delta_mode: u32 = "deltaMode"
+    let momentum: boolean
+  }
+  type MouseEventInit: EventModifierInit = {
+    screen_x?: i32 = "screenX"
+    screen_y?: i32 = "screenY"
+    client_x?: i32 = "clientX"
+    client_y?: i32 = "clientY"
+    button?: i32
+    buttons?: i32
+    related_target?: Option<EventTarget> = "relatedTarget"
+    movement_x?: f64 = "movementX"
+    movement_y?: f64 = "movementY"
+  }
+  type PointerEventInit: MouseEventInit = {
+    pointer_id?: i32 = "pointerId"
+    width?: f64
+    height?: f64
+    pressure?: f64
+    tangential_pressure?: f64 = "tangentialPressure"
+    tilt_x?: i32 = "tiltX"
+    tilt_y?: i32 = "tiltY"
+    twist?: i32
+    altitude_angle?: f64 = "altitudeAngle"
+    azimuth_angle?: f64 = "azimuthAngle"
+    pointer_type?: string = "pointerType"
+    is_primary?: boolean = "isPrimary"
+    persistent_device_id?: i32 = "persistentDeviceId"
+    coalesced_events?: [PointerEvent] = "coalescedEvents"
+    predicted_events?: [PointerEvent] = "predictedEvents"
+  }
+  type WheelEventInit: MouseEventInit = {
+    delta_x?: f64 = "deltaX"
+    delta_y?: f64 = "deltaY"
+    delta_z?: f64 = "deltaZ"
+    delta_mode?: u32 = "deltaMode"
+    momentum?: boolean
+  }
+}

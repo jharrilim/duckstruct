@@ -1,0 +1,58 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web NFC: https://w3c-cg.github.io/web-nfc/
+
+pub extern "js" {
+  type NDEFMessage {
+    f new(message_init: NDEFMessageInit): NDEFMessage
+    let records: [NDEFRecord]
+  }
+  type NDEFReader: EventTarget {
+    f new(): NDEFReader
+    onreading: Option<f(NDEFReadingEvent)>
+    onreadingerror: Option<f(Event)>
+    f scan(self, options?: NDEFScanOptions): Task<Result<_, BrowserError>>
+    f write(self, message: string | BufferSource | NDEFMessageInit, options?: NDEFWriteOptions): Task<Result<_, BrowserError>>
+    f make_read_only(self, options?: NDEFMakeReadOnlyOptions): Task<Result<_, BrowserError>> = "makeReadOnly"
+  }
+  type NDEFReadingEvent: Event {
+    f new(type: string, reading_event_init_dict: NDEFReadingEventInit): NDEFReadingEvent
+    let serial_number: string = "serialNumber"
+    let message: NDEFMessage
+  }
+  type NDEFRecord {
+    f new(record_init: NDEFRecordInit): NDEFRecord
+    let record_type: string = "recordType"
+    let media_type: Option<string> = "mediaType"
+    let id: Option<string>
+    let data: Option<DataView>
+    let encoding: Option<string>
+    let lang: Option<string>
+    f to_records(self): Option<[NDEFRecord]> = "toRecords"
+  }
+  type NDEFMakeReadOnlyOptions = {
+    signal?: Option<AbortSignal>
+  }
+  type NDEFMessageInit = {
+    records: [NDEFRecordInit]
+  }
+  type NDEFReadingEventInit: EventInit = {
+    serial_number?: Option<string> = "serialNumber"
+    message: NDEFMessageInit
+  }
+  type NDEFRecordInit = {
+    record_type: string = "recordType"
+    media_type?: string = "mediaType"
+    id?: string
+    encoding?: string
+    lang?: string
+    data?: JsValue
+  }
+  type NDEFScanOptions = {
+    signal?: AbortSignal
+  }
+  type NDEFWriteOptions = {
+    overwrite?: boolean
+    signal?: Option<AbortSignal>
+  }
+}

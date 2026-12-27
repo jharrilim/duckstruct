@@ -1,0 +1,70 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Cryptography API Level 2: https://w3c.github.io/webcrypto/
+
+pub extern "js" {
+  type Crypto {
+    let subtle: SubtleCrypto
+    f get_random_values(self, array: BufferSource): Filled<array> = "getRandomValues"
+    f random_uuid(self): string = "randomUUID"
+  }
+  type CryptoKey {
+    let type: KeyType
+    let extractable: boolean
+    let algorithm: JsValue
+    let usages: JsValue
+  }
+  type SubtleCrypto {
+    f encapsulate_key(self, encapsulation_algorithm: JsValue, encapsulation_key: CryptoKey, shared_key_algorithm: JsValue, extractable: boolean, key_usages: [KeyUsage]): Task<Result<EncapsulatedKey, BrowserError>> = "encapsulateKey"
+    f encapsulate_bits(self, encapsulation_algorithm: JsValue, encapsulation_key: CryptoKey): Task<Result<EncapsulatedBits, BrowserError>> = "encapsulateBits"
+    f decapsulate_key(self, decapsulation_algorithm: JsValue, decapsulation_key: CryptoKey, ciphertext: BufferSource, shared_key_algorithm: JsValue, extractable: boolean, key_usages: [KeyUsage]): Task<Result<CryptoKey, BrowserError>> = "decapsulateKey"
+    f decapsulate_bits(self, decapsulation_algorithm: JsValue, decapsulation_key: CryptoKey, ciphertext: BufferSource): Task<Result<ArrayBuffer, BrowserError>> = "decapsulateBits"
+    f get_public_key(self, key: CryptoKey, key_usages: [KeyUsage]): Task<Result<CryptoKey, BrowserError>> = "getPublicKey"
+    f supports(operation: string, algorithm: JsValue, length?: Option<u32>): boolean
+    f supports(operation: string, algorithm: JsValue, additional_algorithm: JsValue): boolean
+    f encrypt(self, algorithm: JsValue, key: CryptoKey, data: BufferSource): Task<Result<ArrayBuffer, BrowserError>>
+    f decrypt(self, algorithm: JsValue, key: CryptoKey, data: BufferSource): Task<Result<ArrayBuffer, BrowserError>>
+    f sign(self, algorithm: JsValue, key: CryptoKey, data: BufferSource): Task<Result<ArrayBuffer, BrowserError>>
+    f verify(self, algorithm: JsValue, key: CryptoKey, signature: BufferSource, data: BufferSource): Task<Result<boolean, BrowserError>>
+    f digest(self, algorithm: JsValue, data: BufferSource): Task<Result<ArrayBuffer, BrowserError>>
+    f generate_key(self, algorithm: JsValue, extractable: boolean, key_usages: [KeyUsage]): Task<Result<CryptoKey | CryptoKeyPair, BrowserError>> = "generateKey"
+    f derive_key(self, algorithm: JsValue, base_key: CryptoKey, derived_key_type: JsValue, extractable: boolean, key_usages: [KeyUsage]): Task<Result<CryptoKey, BrowserError>> = "deriveKey"
+    f derive_bits(self, algorithm: JsValue, base_key: CryptoKey, length?: Option<u32>): Task<Result<ArrayBuffer, BrowserError>> = "deriveBits"
+    f import_key(self, format: KeyFormat, key_data: BufferSource | JsonWebKey, algorithm: JsValue, extractable: boolean, key_usages: [KeyUsage]): Task<Result<CryptoKey, BrowserError>> = "importKey"
+    f export_key(self, format: KeyFormat, key: CryptoKey): Task<Result<ArrayBuffer | JsonWebKey, BrowserError>> = "exportKey"
+    f wrap_key(self, format: KeyFormat, key: CryptoKey, wrapping_key: CryptoKey, wrap_algorithm: JsValue): Task<Result<ArrayBuffer, BrowserError>> = "wrapKey"
+    f unwrap_key(self, format: KeyFormat, wrapped_key: BufferSource, unwrapping_key: CryptoKey, unwrap_algorithm: JsValue, unwrapped_key_algorithm: JsValue, extractable: boolean, key_usages: [KeyUsage]): Task<Result<CryptoKey, BrowserError>> = "unwrapKey"
+  }
+  type CryptoKeyPair = {
+    public_key: CryptoKey = "publicKey"
+    private_key: CryptoKey = "privateKey"
+  }
+  type JsonWebKey = {
+    pub?: string
+    priv?: string
+    kty?: string
+    use?: string
+    key_ops?: [string]
+    alg?: string
+    ext?: boolean
+    crv?: string
+    x?: string
+    y?: string
+    d?: string
+    n?: string
+    e?: string
+    p?: string
+    q?: string
+    dp?: string
+    dq?: string
+    qi?: string
+    oth?: [RsaOtherPrimesInfo]
+    k?: string
+  }
+  type KeyType = "public" | "private" | "secret"
+  type RsaOtherPrimesInfo = {
+    r?: string
+    d?: string
+    t?: string
+  }
+}

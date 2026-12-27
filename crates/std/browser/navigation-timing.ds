@@ -1,0 +1,63 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Navigation Timing Level 2: https://w3c.github.io/navigation-timing/
+
+pub extern "js" {
+  type PerformanceNavigation {
+    let TYPE_NAVIGATE: i32
+    let TYPE_RELOAD: i32
+    let TYPE_BACK_FORWARD: i32
+    let TYPE_RESERVED: i32
+    let type: i32
+    let redirect_count: i32 = "redirectCount"
+    f to_json(self): JsValue = "toJSON"
+  }
+  type PerformanceNavigationTiming: PerformanceResourceTiming {
+    let unload_event_start: f64 = "unloadEventStart"
+    let unload_event_end: f64 = "unloadEventEnd"
+    let dom_interactive: f64 = "domInteractive"
+    let dom_content_loaded_event_start: f64 = "domContentLoadedEventStart"
+    let dom_content_loaded_event_end: f64 = "domContentLoadedEventEnd"
+    let dom_complete: f64 = "domComplete"
+    let load_event_start: f64 = "loadEventStart"
+    let load_event_end: f64 = "loadEventEnd"
+    let type: NavigationTimingType
+    let redirect_count: i32 = "redirectCount"
+    let critical_ch_restart: f64 = "criticalCHRestart"
+    let not_restored_reasons: Option<NotRestoredReasons> = "notRestoredReasons"
+    let confidence: Option<PerformanceTimingConfidence>
+    f to_json(self): JsValue = "toJSON"
+    let activation_start: f64 = "activationStart"
+  }
+  type PerformanceTiming {
+    let navigation_start: f64 = "navigationStart"
+    let unload_event_start: f64 = "unloadEventStart"
+    let unload_event_end: f64 = "unloadEventEnd"
+    let redirect_start: f64 = "redirectStart"
+    let redirect_end: f64 = "redirectEnd"
+    let fetch_start: f64 = "fetchStart"
+    let domain_lookup_start: f64 = "domainLookupStart"
+    let domain_lookup_end: f64 = "domainLookupEnd"
+    let connect_start: f64 = "connectStart"
+    let connect_end: f64 = "connectEnd"
+    let secure_connection_start: f64 = "secureConnectionStart"
+    let request_start: f64 = "requestStart"
+    let response_start: f64 = "responseStart"
+    let response_end: f64 = "responseEnd"
+    let dom_loading: f64 = "domLoading"
+    let dom_interactive: f64 = "domInteractive"
+    let dom_content_loaded_event_start: f64 = "domContentLoadedEventStart"
+    let dom_content_loaded_event_end: f64 = "domContentLoadedEventEnd"
+    let dom_complete: f64 = "domComplete"
+    let load_event_start: f64 = "loadEventStart"
+    let load_event_end: f64 = "loadEventEnd"
+    f to_json(self): JsValue = "toJSON"
+  }
+  type PerformanceTimingConfidence {
+    let randomized_trigger_rate: f64 = "randomizedTriggerRate"
+    let value: PerformanceTimingConfidenceValue
+    f to_json(self): JsValue = "toJSON"
+  }
+  type NavigationTimingType = "navigate" | "reload" | "back_forward"
+  type PerformanceTimingConfidenceValue = "high" | "low"
+}

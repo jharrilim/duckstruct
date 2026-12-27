@@ -1,9 +1,9 @@
-// Reads browser.ds: what it declares, as plain data. It takes no more of the syntax than the file has.
+// Reads what `browser` declares, as plain data. It takes no more of the syntax than the files have.
 
 import fs from "node:fs";
 import path from "node:path";
 
-const FILE = path.join(import.meta.dirname, "../../crates/std/browser/browser.ds");
+const DIR = path.join(import.meta.dirname, "../../crates/std/browser");
 
 // `string | [Node]`, and what else a type may be:
 //
@@ -84,7 +84,8 @@ function member(line) {
 
 export function declared() {
   const types = {};
-  const lines = fs.readFileSync(FILE, "utf8").split("\n");
+  const files = fs.readdirSync(DIR).filter((file) => file.endsWith(".ds"));
+  const lines = files.flatMap((file) => fs.readFileSync(path.join(DIR, file), "utf8").split("\n"));
   for (let i = 0; i < lines.length; i++) {
     const head = lines[i].match(/^  type (\w+)(?:: (\w+))?(.*)$/);
     if (!head) continue;

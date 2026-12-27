@@ -1,0 +1,24 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Spatial Navigation Module Level 1: https://drafts.csswg.org/css-spatial-nav-1/
+
+pub extern "js" {
+  type NavigationEvent: UIEvent {
+    f new(type: string, event_init_dict?: NavigationEventInit): NavigationEvent
+    let dir: SpatialNavigationDirection
+    let related_target: Option<EventTarget> = "relatedTarget"
+  }
+  type FocusableAreaSearchMode = "visible" | "all"
+  type FocusableAreasOption = {
+    mode?: FocusableAreaSearchMode
+  }
+  type NavigationEventInit: UIEventInit = {
+    dir?: SpatialNavigationDirection
+    related_target?: Option<EventTarget> = "relatedTarget"
+  }
+  type SpatialNavigationDirection = "up" | "down" | "left" | "right"
+  type SpatialNavigationSearchOptions = {
+    candidates?: Option<[Node]>
+    container?: Option<Node>
+  }
+}

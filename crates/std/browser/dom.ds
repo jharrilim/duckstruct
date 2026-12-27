@@ -1,0 +1,895 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// DOM Standard: https://dom.spec.whatwg.org/
+
+pub extern "js" {
+  type AbortController {
+    f new(): AbortController
+    let signal: AbortSignal
+    f abort(self, reason?: JsValue)
+  }
+  type AbortSignal: EventTarget {
+    f abort(reason?: JsValue): AbortSignal
+    f timeout(milliseconds: f64): AbortSignal
+    f any(signals: [AbortSignal]): AbortSignal
+    let aborted: boolean
+    let reason: JsValue
+    f throw_if_aborted(self) = "throwIfAborted"
+    onabort: Option<f(Event)>
+  }
+  type AbstractRange {
+    let start_offset: u32 = "startOffset"
+    let end_offset: u32 = "endOffset"
+    let collapsed: boolean
+  }
+  type Attr: Node {
+    let namespace_uri: Option<string> = "namespaceURI"
+    let prefix: Option<string>
+    let local_name: string = "localName"
+    let name: string
+    value: string
+    let owner_element: Option<Element> = "ownerElement"
+    let specified: boolean
+  }
+  type CDATASection: Text {}
+  type CharacterData: Node {
+    data: string
+    let length: u32
+    f substring_data(self, offset: u32, count: u32): string = "substringData"
+    f append_data(self, data: string) = "appendData"
+    f insert_data(self, offset: u32, data: string) = "insertData"
+    f delete_data(self, offset: u32, count: u32) = "deleteData"
+    f replace_data(self, offset: u32, count: u32, data: string) = "replaceData"
+    let previous_element_sibling: Option<Element> = "previousElementSibling"
+    let next_element_sibling: Option<Element> = "nextElementSibling"
+    f before_html(self, html: string, options?: SetHTMLOptions) = "beforeHTML"
+    f after_html(self, html: string, options?: SetHTMLOptions) = "afterHTML"
+    f replace_with_html(self, html: string, options?: SetHTMLOptions) = "replaceWithHTML"
+    f stream_before_html(self, options?: SetHTMLOptions): WritableStream = "streamBeforeHTML"
+    f stream_after_html(self, options?: SetHTMLOptions): WritableStream = "streamAfterHTML"
+    f stream_replace_with_html(self, options?: SetHTMLOptions): WritableStream = "streamReplaceWithHTML"
+    f before_html_unsafe(self, html: string | TrustedHTML, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions) = "beforeHTMLUnsafe"
+    f after_html_unsafe(self, html: string | TrustedHTML, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions) = "afterHTMLUnsafe"
+    f replace_with_html_unsafe(self, html: string | TrustedHTML, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions) = "replaceWithHTMLUnsafe"
+    f stream_before_html_unsafe(self, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions): WritableStream = "streamBeforeHTMLUnsafe"
+    f stream_after_html_unsafe(self, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions): WritableStream = "streamAfterHTMLUnsafe"
+    f stream_replace_with_html_unsafe(self, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions): WritableStream = "streamReplaceWithHTMLUnsafe"
+    f before(self, nodes: ...(Node | string))
+    f after(self, nodes: ...(Node | string))
+    f replace_with(self, nodes: ...(Node | string)) = "replaceWith"
+    f remove(self)
+  }
+  type Comment: CharacterData {
+    f new(data?: string): Comment
+  }
+  type CustomEvent: Event {
+    f new(type: string, event_init_dict?: CustomEventInit): CustomEvent
+    let detail: JsValue
+    f init_custom_event(self, type: string, bubbles?: boolean, cancelable?: boolean, detail?: JsValue) = "initCustomEvent"
+  }
+  type DOMImplementation {
+    f create_document_type(self, name: string, public_id: string, system_id: string): DocumentType = "createDocumentType"
+    f create_document(self, namespace: Option<string>, qualified_name: string, doctype?: Option<DocumentType>): XMLDocument = "createDocument"
+    f create_html_document(self, title?: string): Document = "createHTMLDocument"
+    f has_feature(self): boolean = "hasFeature"
+  }
+  type DOMTokenList {
+    let length: u32
+    f item(self, index: u32): Option<string>
+    f contains(self, token: string): boolean
+    f add(self, tokens: ...string)
+    f remove(self, tokens: ...string)
+    f toggle(self, token: string, force?: boolean): boolean
+    f replace(self, token: string, new_token: string): boolean
+    f supports(self, token: string): boolean
+    value: string
+    f to_string(self): string = "toString"
+    f for(self): [string]
+  }
+  type Document: Node {
+    let root_element: Option<SVGSVGElement> = "rootElement"
+    let named_flows: NamedFlowMap = "namedFlows"
+    f start_view_transition(self, callback_options?: f() | StartViewTransitionOptions): ViewTransition = "startViewTransition"
+    let active_view_transition: Option<ViewTransition> = "activeViewTransition"
+    f element_from_point(self, x: f64, y: f64): Option<Element> = "elementFromPoint"
+    f elements_from_point(self, x: f64, y: f64): [Element] = "elementsFromPoint"
+    f caret_position_from_point(self, x: f64, y: f64, options?: CaretPositionFromPointOptions): Option<CaretPosition> = "caretPositionFromPoint"
+    let scrolling_element: Option<Element> = "scrollingElement"
+    f new(): Document
+    let implementation: DOMImplementation
+    let url: string = "URL"
+    let document_uri: string = "documentURI"
+    let compat_mode: string = "compatMode"
+    let character_set: string = "characterSet"
+    let charset: string
+    let input_encoding: string = "inputEncoding"
+    let content_type: string = "contentType"
+    let doctype: Option<DocumentType>
+    let document_element: Option<Element> = "documentElement"
+    f get_elements_by_tag_name(self, qualified_name: string): HTMLCollection = "getElementsByTagName"
+    f get_elements_by_tag_name_ns(self, namespace: Option<string>, local_name: string): HTMLCollection = "getElementsByTagNameNS"
+    f get_elements_by_class_name(self, class_names: string): HTMLCollection = "getElementsByClassName"
+    f create_element(self, local_name: string, options?: string | ElementCreationOptions): ElementOf<local_name> = "createElement"
+    f create_element_ns(self, namespace: Option<string>, qualified_name: string, options?: string | ElementCreationOptions): Element = "createElementNS"
+    f create_document_fragment(self): DocumentFragment = "createDocumentFragment"
+    f create_text_node(self, data: string): Text = "createTextNode"
+    f create_cdata_section(self, data: string): CDATASection = "createCDATASection"
+    f create_comment(self, data: string): Comment = "createComment"
+    f create_processing_instruction(self, target: string, data: string): ProcessingInstruction = "createProcessingInstruction"
+    f import_node(self, node: Node, options?: boolean | ImportNodeOptions): Node = "importNode"
+    f adopt_node(self, node: Node): Node = "adoptNode"
+    f create_attribute(self, local_name: string): Attr = "createAttribute"
+    f create_attribute_ns(self, namespace: Option<string>, qualified_name: string): Attr = "createAttributeNS"
+    f create_event(self, interface: string): Event = "createEvent"
+    f create_range(self): Range = "createRange"
+    f create_node_iterator(self, root: Node, what_to_show?: u32, filter?: Option<f(Node): i32>): NodeIterator = "createNodeIterator"
+    f create_tree_walker(self, root: Node, what_to_show?: u32, filter?: Option<f(Node): i32>): TreeWalker = "createTreeWalker"
+    f measure_element(self, element: Element): FontMetrics = "measureElement"
+    f measure_text(self, text: string, style_map: StylePropertyMapReadOnly): FontMetrics = "measureText"
+    let fullscreen_enabled: boolean = "fullscreenEnabled"
+    let fullscreen: boolean
+    f exit_fullscreen(self): Task<Result<_, BrowserError>> = "exitFullscreen"
+    onfullscreenchange: Option<f(Event)>
+    onfullscreenerror: Option<f(Event)>
+    f parse_html_unsafe(html: string | TrustedHTML, options?: ParseHTMLUnsafeOptions | TrustedHTMLParserOptions): Document = "parseHTMLUnsafe"
+    f parse_html(html: string, options?: SetHTMLOptions): Document = "parseHTML"
+    let location: Option<Location>
+    domain: string
+    let referrer: string
+    cookie: string
+    let last_modified: string = "lastModified"
+    let ready_state: DocumentReadyState = "readyState"
+    title: string
+    dir: string
+    body: Option<HTMLElement>
+    let head: Option<HTMLHeadElement>
+    let images: HTMLCollection
+    let embeds: HTMLCollection
+    let plugins: HTMLCollection
+    let links: HTMLCollection
+    let forms: HTMLCollection
+    let scripts: HTMLCollection
+    f get_elements_by_name(self, element_name: string): NodeList = "getElementsByName"
+    let current_script: Option<HTMLScriptElement | SVGScriptElement> = "currentScript"
+    f open(self, unused1?: string, unused2?: string): Document
+    f open(self, url: string, name: string, features: string): Option<Window>
+    f close(self)
+    f write(self, text: ...(string | TrustedHTML))
+    f writeln(self, text: ...(string | TrustedHTML))
+    let default_view: Option<Window> = "defaultView"
+    f has_focus(self): boolean = "hasFocus"
+    design_mode: string = "designMode"
+    f exec_command(self, command_id: string, show_ui?: boolean, value?: string): boolean = "execCommand"
+    f query_command_enabled(self, command_id: string): boolean = "queryCommandEnabled"
+    f query_command_indeterm(self, command_id: string): boolean = "queryCommandIndeterm"
+    f query_command_state(self, command_id: string): boolean = "queryCommandState"
+    f query_command_supported(self, command_id: string): boolean = "queryCommandSupported"
+    f query_command_value(self, command_id: string): string = "queryCommandValue"
+    let hidden: boolean
+    let visibility_state: DocumentVisibilityState = "visibilityState"
+    onreadystatechange: Option<f(Event)>
+    onvisibilitychange: Option<f(Event)>
+    fg_color: string = "fgColor"
+    link_color: string = "linkColor"
+    vlink_color: string = "vlinkColor"
+    alink_color: string = "alinkColor"
+    bg_color: string = "bgColor"
+    let anchors: HTMLCollection
+    let applets: HTMLCollection
+    f clear(self)
+    f capture_events(self) = "captureEvents"
+    f release_events(self) = "releaseEvents"
+    let all: HTMLAllCollection
+    onfreeze: Option<f(Event)>
+    onresume: Option<f(Event)>
+    let was_discarded: boolean = "wasDiscarded"
+    let permissions_policy: PermissionsPolicy = "permissionsPolicy"
+    let picture_in_picture_enabled: boolean = "pictureInPictureEnabled"
+    f exit_picture_in_picture(self): Task<Result<_, BrowserError>> = "exitPictureInPicture"
+    onpointerlockchange: Option<f(Event)>
+    onpointerlockerror: Option<f(Event)>
+    f exit_pointer_lock(self) = "exitPointerLock"
+    let prerendering: boolean
+    onprerenderingchange: Option<f(Event)>
+    f has_unpartitioned_cookie_access(self): Task<Result<boolean, BrowserError>> = "hasUnpartitionedCookieAccess"
+    let fragment_directive: FragmentDirective = "fragmentDirective"
+    f get_selection(self): Option<Selection> = "getSelection"
+    f has_storage_access(self): Task<Result<boolean, BrowserError>> = "hasStorageAccess"
+    f request_storage_access(self): Task<Result<_, BrowserError>> = "requestStorageAccess"
+    f has_private_token(self, issuer: string): Task<Result<boolean, BrowserError>> = "hasPrivateToken"
+    f has_redemption_record(self, issuer: string): Task<Result<boolean, BrowserError>> = "hasRedemptionRecord"
+    let timeline: DocumentTimeline
+    let model_context: ModelContext = "modelContext"
+    let fonts: FontFaceSet
+    f get_box_quads(self, options?: BoxQuadOptions): [DOMQuad] = "getBoxQuads"
+    f convert_quad_from_node(self, quad: DOMQuadInit | DOMQuad, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertQuadFromNode"
+    f convert_rect_from_node(self, rect: DOMRectReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertRectFromNode"
+    f convert_point_from_node(self, point: DOMPointInit | DOMPointReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMPoint = "convertPointFromNode"
+    f get_element_by_id(self, element_id: string): Option<Element> = "getElementById"
+    let style_sheets: StyleSheetList = "styleSheets"
+    adopted_style_sheets: [CSSStyleSheet] = "adoptedStyleSheets"
+    let custom_element_registry: Option<CustomElementRegistry> = "customElementRegistry"
+    let fullscreen_element: Option<Element> = "fullscreenElement"
+    let active_element: Option<Element> = "activeElement"
+    let picture_in_picture_element: Option<Element> = "pictureInPictureElement"
+    let pointer_lock_element: Option<Element> = "pointerLockElement"
+    f get_animations(self): [Animation] = "getAnimations"
+    let children: HTMLCollection
+    let first_element_child: Option<Element> = "firstElementChild"
+    let last_element_child: Option<Element> = "lastElementChild"
+    let child_element_count: u32 = "childElementCount"
+    f prepend(self, nodes: ...(Node | string))
+    f append(self, nodes: ...(Node | string))
+    f replace_children(self, nodes: ...(Node | string)) = "replaceChildren"
+    f move_before(self, node: Node, child: Option<Node>) = "moveBefore"
+    f query_selector(self, selectors: string): Option<Element> = "querySelector"
+    f query_selector_all(self, selectors: string): NodeList = "querySelectorAll"
+    f create_expression(self, expression: string, resolver?: Option<f(Option<string>): Option<string>>): XPathExpression = "createExpression"
+    f create_ns_resolver(self, node_resolver: Node): Node = "createNSResolver"
+    f evaluate(self, expression: string, context_node: Node, resolver?: Option<f(Option<string>): Option<string>>, type?: i32, result?: Option<XPathResult>): XPathResult
+    onanimationstart: Option<f(AnimationEvent)>
+    onanimationiteration: Option<f(AnimationEvent)>
+    onanimationend: Option<f(AnimationEvent)>
+    onanimationcancel: Option<f(AnimationEvent)>
+    onoverscrollstart: Option<f(OverscrollEvent)>
+    onoverscrollchanging: Option<f(OverscrollEvent)>
+    onoverscrollend: Option<f(OverscrollEvent)>
+    onoverscrollcancel: Option<f(OverscrollEvent)>
+    onsnapchanged: Option<f(Event)>
+    onsnapchanging: Option<f(Event)>
+    ontransitionrun: Option<f(TransitionEvent)>
+    ontransitionstart: Option<f(TransitionEvent)>
+    ontransitionend: Option<f(TransitionEvent)>
+    ontransitioncancel: Option<f(TransitionEvent)>
+    onfencedtreeclick: Option<f(Event)>
+    onabort: Option<f(Event)>
+    onauxclick: Option<f(PointerEvent)>
+    onbeforeinput: Option<f(InputEvent)>
+    onbeforematch: Option<f(Event)>
+    onbeforetoggle: Option<f(ToggleEvent)>
+    onblur: Option<f(FocusEvent)>
+    oncancel: Option<f(Event)>
+    oncanplay: Option<f(Event)>
+    oncanplaythrough: Option<f(Event)>
+    onchange: Option<f(Event)>
+    onclick: Option<f(PointerEvent)>
+    onclose: Option<f(Event)>
+    oncommand: Option<f(CommandEvent)>
+    oncontextlost: Option<f(Event)>
+    oncontextmenu: Option<f(PointerEvent)>
+    oncontextrestored: Option<f(Event)>
+    oncopy: Option<f(ClipboardEvent)>
+    oncuechange: Option<f(Event)>
+    oncut: Option<f(ClipboardEvent)>
+    ondblclick: Option<f(MouseEvent)>
+    ondrag: Option<f(DragEvent)>
+    ondragend: Option<f(DragEvent)>
+    ondragenter: Option<f(DragEvent)>
+    ondragleave: Option<f(DragEvent)>
+    ondragover: Option<f(DragEvent)>
+    ondragstart: Option<f(DragEvent)>
+    ondrop: Option<f(DragEvent)>
+    ondurationchange: Option<f(Event)>
+    onemptied: Option<f(Event)>
+    onended: Option<f(Event)>
+    onerror: Option<f(Event | string, string, u32, u32, JsValue)>
+    onfocus: Option<f(FocusEvent)>
+    onformdata: Option<f(FormDataEvent)>
+    oninput: Option<f(Event)>
+    oninvalid: Option<f(Event)>
+    onkeydown: Option<f(KeyboardEvent)>
+    onkeypress: Option<f(KeyboardEvent)>
+    onkeyup: Option<f(KeyboardEvent)>
+    onload: Option<f(Event)>
+    onloadeddata: Option<f(Event)>
+    onloadedmetadata: Option<f(Event)>
+    onloadstart: Option<f(Event)>
+    onmousedown: Option<f(MouseEvent)>
+    onmouseenter: Option<f(MouseEvent)>
+    onmouseleave: Option<f(MouseEvent)>
+    onmousemove: Option<f(MouseEvent)>
+    onmouseout: Option<f(MouseEvent)>
+    onmouseover: Option<f(MouseEvent)>
+    onmouseup: Option<f(MouseEvent)>
+    onpaste: Option<f(ClipboardEvent)>
+    onpause: Option<f(Event)>
+    onplay: Option<f(Event)>
+    onplaying: Option<f(Event)>
+    onprogress: Option<f(Event)>
+    onratechange: Option<f(Event)>
+    onreset: Option<f(Event)>
+    onresize: Option<f(Event)>
+    onscroll: Option<f(Event)>
+    onscrollend: Option<f(Event)>
+    onsecuritypolicyviolation: Option<f(SecurityPolicyViolationEvent)>
+    onseeked: Option<f(Event)>
+    onseeking: Option<f(Event)>
+    onselect: Option<f(Event)>
+    onslotchange: Option<f(Event)>
+    onstalled: Option<f(Event)>
+    onsubmit: Option<f(SubmitEvent)>
+    onsuspend: Option<f(Event)>
+    ontimeupdate: Option<f(Event)>
+    ontoggle: Option<f(ToggleEvent)>
+    onvolumechange: Option<f(Event)>
+    onwaiting: Option<f(Event)>
+    onwebkitanimationend: Option<f(Event)>
+    onwebkitanimationiteration: Option<f(Event)>
+    onwebkitanimationstart: Option<f(Event)>
+    onwebkittransitionend: Option<f(Event)>
+    onwheel: Option<f(WheelEvent)>
+    oninstallresult: Option<f(InstallResultEvent)>
+    onpointerover: Option<f(PointerEvent)>
+    onpointerenter: Option<f(PointerEvent)>
+    onpointerdown: Option<f(PointerEvent)>
+    onpointermove: Option<f(PointerEvent)>
+    onpointerrawupdate: Option<f(PointerEvent)>
+    onpointerup: Option<f(PointerEvent)>
+    onpointercancel: Option<f(PointerEvent)>
+    onpointerout: Option<f(PointerEvent)>
+    onpointerleave: Option<f(PointerEvent)>
+    ongotpointercapture: Option<f(PointerEvent)>
+    onlostpointercapture: Option<f(PointerEvent)>
+    onselectstart: Option<f(Event)>
+    onselectionchange: Option<f(Event)>
+    ontouchstart: Option<f(TouchEvent)>
+    ontouchend: Option<f(TouchEvent)>
+    ontouchmove: Option<f(TouchEvent)>
+    ontouchcancel: Option<f(TouchEvent)>
+    onbeforexrselect: Option<f(XRSessionEvent)>
+    f aria_notify(self, announcement: string, options?: AriaNotificationOptions) = "ariaNotify"
+  }
+  type DocumentFragment: Node {
+    f new(): DocumentFragment
+    f get_element_by_id(self, element_id: string): Option<Element> = "getElementById"
+    let children: HTMLCollection
+    let first_element_child: Option<Element> = "firstElementChild"
+    let last_element_child: Option<Element> = "lastElementChild"
+    let child_element_count: u32 = "childElementCount"
+    f prepend(self, nodes: ...(Node | string))
+    f append(self, nodes: ...(Node | string))
+    f replace_children(self, nodes: ...(Node | string)) = "replaceChildren"
+    f move_before(self, node: Node, child: Option<Node>) = "moveBefore"
+    f query_selector(self, selectors: string): Option<Element> = "querySelector"
+    f query_selector_all(self, selectors: string): NodeList = "querySelectorAll"
+  }
+  type DocumentType: Node {
+    let name: string
+    let public_id: string = "publicId"
+    let system_id: string = "systemId"
+    f before(self, nodes: ...(Node | string))
+    f after(self, nodes: ...(Node | string))
+    f replace_with(self, nodes: ...(Node | string)) = "replaceWith"
+    f remove(self)
+  }
+  type Element: Node {
+    f match_container(self, query: string): ContainerQueryList = "matchContainer"
+    f get_spatial_navigation_container(self): Node = "getSpatialNavigationContainer"
+    f focusable_areas(self, option?: FocusableAreasOption): [Node] = "focusableAreas"
+    f spatial_navigation_search(self, dir: SpatialNavigationDirection, options?: SpatialNavigationSearchOptions): Option<Node> = "spatialNavigationSearch"
+    f pseudo(self, type: string): Option<CSSPseudoElement>
+    let part: DOMTokenList
+    f computed_style_map(self): StylePropertyMapReadOnly = "computedStyleMap"
+    f start_view_transition(self, callback_options?: f() | StartViewTransitionOptions): ViewTransition = "startViewTransition"
+    let active_view_transition: Option<ViewTransition> = "activeViewTransition"
+    f get_client_rects(self): DOMRectList = "getClientRects"
+    f get_bounding_client_rect(self): DOMRect = "getBoundingClientRect"
+    f check_visibility(self, options?: CheckVisibilityOptions): boolean = "checkVisibility"
+    f scroll_into_view(self, arg?: boolean | ScrollIntoViewOptions) = "scrollIntoView"
+    f scroll(self, options?: ScrollToOptions)
+    f scroll(self, x: f64, y: f64)
+    f scroll_to(self, options?: ScrollToOptions) = "scrollTo"
+    f scroll_to(self, x: f64, y: f64) = "scrollTo"
+    f scroll_by(self, options?: ScrollToOptions) = "scrollBy"
+    f scroll_by(self, x: f64, y: f64) = "scrollBy"
+    scroll_top: f64 = "scrollTop"
+    scroll_left: f64 = "scrollLeft"
+    let scroll_width: i32 = "scrollWidth"
+    let scroll_height: i32 = "scrollHeight"
+    let client_top: i32 = "clientTop"
+    let client_left: i32 = "clientLeft"
+    let client_width: i32 = "clientWidth"
+    let client_height: i32 = "clientHeight"
+    let current_css_zoom: f64 = "currentCSSZoom"
+    let namespace_uri: Option<string> = "namespaceURI"
+    let prefix: Option<string>
+    let local_name: string = "localName"
+    let tag_name: string = "tagName"
+    id: string
+    class_name: string = "className"
+    let class_list: DOMTokenList = "classList"
+    slot: string
+    f has_attributes(self): boolean = "hasAttributes"
+    let attributes: NamedNodeMap
+    f get_attribute_names(self): [string] = "getAttributeNames"
+    f get_attribute(self, qualified_name: string): Option<string> = "getAttribute"
+    f get_attribute_ns(self, namespace: Option<string>, local_name: string): Option<string> = "getAttributeNS"
+    f set_attribute(self, qualified_name: string, value: string | TrustedHTML | TrustedScript | TrustedScriptURL) = "setAttribute"
+    f set_attribute_ns(self, namespace: Option<string>, qualified_name: string, value: string | TrustedHTML | TrustedScript | TrustedScriptURL) = "setAttributeNS"
+    f remove_attribute(self, qualified_name: string) = "removeAttribute"
+    f remove_attribute_ns(self, namespace: Option<string>, local_name: string) = "removeAttributeNS"
+    f toggle_attribute(self, qualified_name: string, force?: boolean): boolean = "toggleAttribute"
+    f has_attribute(self, qualified_name: string): boolean = "hasAttribute"
+    f has_attribute_ns(self, namespace: Option<string>, local_name: string): boolean = "hasAttributeNS"
+    f get_attribute_node(self, qualified_name: string): Option<Attr> = "getAttributeNode"
+    f get_attribute_node_ns(self, namespace: Option<string>, local_name: string): Option<Attr> = "getAttributeNodeNS"
+    f set_attribute_node(self, attr: Attr): Option<Attr> = "setAttributeNode"
+    f set_attribute_node_ns(self, attr: Attr): Option<Attr> = "setAttributeNodeNS"
+    f remove_attribute_node(self, attr: Attr): Attr = "removeAttributeNode"
+    f attach_shadow(self, init: ShadowRootInit): ShadowRoot = "attachShadow"
+    let shadow_root: Option<ShadowRoot> = "shadowRoot"
+    let custom_element_registry: Option<CustomElementRegistry> = "customElementRegistry"
+    f closest(self, selectors: string): Option<Element>
+    f matches(self, selectors: string): boolean
+    f webkit_matches_selector(self, selectors: string): boolean = "webkitMatchesSelector"
+    f get_elements_by_tag_name(self, qualified_name: string): HTMLCollection = "getElementsByTagName"
+    f get_elements_by_tag_name_ns(self, namespace: Option<string>, local_name: string): HTMLCollection = "getElementsByTagNameNS"
+    f get_elements_by_class_name(self, class_names: string): HTMLCollection = "getElementsByClassName"
+    f insert_adjacent_element(self, where: string, element: Element): Option<Element> = "insertAdjacentElement"
+    f insert_adjacent_text(self, where: string, data: string) = "insertAdjacentText"
+    element_timing: string = "elementTiming"
+    f request_fullscreen(self, options?: FullscreenOptions): Task<Result<_, BrowserError>> = "requestFullscreen"
+    onfullscreenchange: Option<f(Event)>
+    onfullscreenerror: Option<f(Event)>
+    f set_html(self, html: string, options?: SetHTMLOptions) = "setHTML"
+    f append_html(self, html: string, options?: SetHTMLOptions) = "appendHTML"
+    f prepend_html(self, html: string, options?: SetHTMLOptions) = "prependHTML"
+    f stream_html(self, options?: SetHTMLOptions): WritableStream = "streamHTML"
+    f stream_append_html(self, options?: SetHTMLOptions): WritableStream = "streamAppendHTML"
+    f stream_prepend_html(self, options?: SetHTMLOptions): WritableStream = "streamPrependHTML"
+    f set_html_unsafe(self, html: string | TrustedHTML, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions) = "setHTMLUnsafe"
+    f append_html_unsafe(self, html: string | TrustedHTML, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions) = "appendHTMLUnsafe"
+    f prepend_html_unsafe(self, html: string | TrustedHTML, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions) = "prependHTMLUnsafe"
+    f stream_html_unsafe(self, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions): WritableStream = "streamHTMLUnsafe"
+    f stream_append_html_unsafe(self, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions): WritableStream = "streamAppendHTMLUnsafe"
+    f stream_prepend_html_unsafe(self, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions): WritableStream = "streamPrependHTMLUnsafe"
+    f get_html(self, options?: GetHTMLOptions): string = "getHTML"
+    inner_html: string = "innerHTML"
+    outer_html: string = "outerHTML"
+    f insert_adjacent_html(self, position: string, string: string | TrustedHTML) = "insertAdjacentHTML"
+    f set_pointer_capture(self, pointer_id: i32) = "setPointerCapture"
+    f release_pointer_capture(self, pointer_id: i32) = "releasePointerCapture"
+    f has_pointer_capture(self, pointer_id: i32): boolean = "hasPointerCapture"
+    f request_pointer_lock(self, options?: PointerLockOptions): Task<Result<_, BrowserError>> = "requestPointerLock"
+    let region_overset: string = "regionOverset"
+    f get_region_flow_ranges(self): Option<[Range]> = "getRegionFlowRanges"
+    f get_box_quads(self, options?: BoxQuadOptions): [DOMQuad] = "getBoxQuads"
+    f convert_quad_from_node(self, quad: DOMQuadInit | DOMQuad, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertQuadFromNode"
+    f convert_rect_from_node(self, rect: DOMRectReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertRectFromNode"
+    f convert_point_from_node(self, point: DOMPointInit | DOMPointReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMPoint = "convertPointFromNode"
+    let children: HTMLCollection
+    let first_element_child: Option<Element> = "firstElementChild"
+    let last_element_child: Option<Element> = "lastElementChild"
+    let child_element_count: u32 = "childElementCount"
+    f prepend(self, nodes: ...(Node | string))
+    f append(self, nodes: ...(Node | string))
+    f replace_children(self, nodes: ...(Node | string)) = "replaceChildren"
+    f move_before(self, node: Node, child: Option<Node>) = "moveBefore"
+    f query_selector(self, selectors: string): Option<Element> = "querySelector"
+    f query_selector_all(self, selectors: string): NodeList = "querySelectorAll"
+    let previous_element_sibling: Option<Element> = "previousElementSibling"
+    let next_element_sibling: Option<Element> = "nextElementSibling"
+    f before_html(self, html: string, options?: SetHTMLOptions) = "beforeHTML"
+    f after_html(self, html: string, options?: SetHTMLOptions) = "afterHTML"
+    f replace_with_html(self, html: string, options?: SetHTMLOptions) = "replaceWithHTML"
+    f stream_before_html(self, options?: SetHTMLOptions): WritableStream = "streamBeforeHTML"
+    f stream_after_html(self, options?: SetHTMLOptions): WritableStream = "streamAfterHTML"
+    f stream_replace_with_html(self, options?: SetHTMLOptions): WritableStream = "streamReplaceWithHTML"
+    f before_html_unsafe(self, html: string | TrustedHTML, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions) = "beforeHTMLUnsafe"
+    f after_html_unsafe(self, html: string | TrustedHTML, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions) = "afterHTMLUnsafe"
+    f replace_with_html_unsafe(self, html: string | TrustedHTML, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions) = "replaceWithHTMLUnsafe"
+    f stream_before_html_unsafe(self, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions): WritableStream = "streamBeforeHTMLUnsafe"
+    f stream_after_html_unsafe(self, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions): WritableStream = "streamAfterHTMLUnsafe"
+    f stream_replace_with_html_unsafe(self, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions): WritableStream = "streamReplaceWithHTMLUnsafe"
+    f before(self, nodes: ...(Node | string))
+    f after(self, nodes: ...(Node | string))
+    f replace_with(self, nodes: ...(Node | string)) = "replaceWith"
+    f remove(self)
+    let assigned_slot: Option<HTMLSlotElement> = "assignedSlot"
+    role: Option<string>
+    aria_active_descendant_element: Option<Element> = "ariaActiveDescendantElement"
+    aria_atomic: Option<string> = "ariaAtomic"
+    aria_auto_complete: Option<string> = "ariaAutoComplete"
+    aria_braille_label: Option<string> = "ariaBrailleLabel"
+    aria_braille_role_description: Option<string> = "ariaBrailleRoleDescription"
+    aria_busy: Option<string> = "ariaBusy"
+    aria_checked: Option<string> = "ariaChecked"
+    aria_col_count: Option<string> = "ariaColCount"
+    aria_col_index: Option<string> = "ariaColIndex"
+    aria_col_index_text: Option<string> = "ariaColIndexText"
+    aria_col_span: Option<string> = "ariaColSpan"
+    aria_controls_elements: Option<[Element]> = "ariaControlsElements"
+    aria_current: Option<string> = "ariaCurrent"
+    aria_described_by_elements: Option<[Element]> = "ariaDescribedByElements"
+    aria_description: Option<string> = "ariaDescription"
+    aria_details_elements: Option<[Element]> = "ariaDetailsElements"
+    aria_disabled: Option<string> = "ariaDisabled"
+    aria_error_message_elements: Option<[Element]> = "ariaErrorMessageElements"
+    aria_expanded: Option<string> = "ariaExpanded"
+    aria_flow_to_elements: Option<[Element]> = "ariaFlowToElements"
+    aria_has_popup: Option<string> = "ariaHasPopup"
+    aria_hidden: Option<string> = "ariaHidden"
+    aria_invalid: Option<string> = "ariaInvalid"
+    aria_key_shortcuts: Option<string> = "ariaKeyShortcuts"
+    aria_label: Option<string> = "ariaLabel"
+    aria_labelled_by_elements: Option<[Element]> = "ariaLabelledByElements"
+    aria_level: Option<string> = "ariaLevel"
+    aria_live: Option<string> = "ariaLive"
+    aria_modal: Option<string> = "ariaModal"
+    aria_multi_line: Option<string> = "ariaMultiLine"
+    aria_multi_selectable: Option<string> = "ariaMultiSelectable"
+    aria_orientation: Option<string> = "ariaOrientation"
+    aria_owns_elements: Option<[Element]> = "ariaOwnsElements"
+    aria_placeholder: Option<string> = "ariaPlaceholder"
+    aria_pos_in_set: Option<string> = "ariaPosInSet"
+    aria_pressed: Option<string> = "ariaPressed"
+    aria_read_only: Option<string> = "ariaReadOnly"
+    aria_relevant: Option<string> = "ariaRelevant"
+    aria_required: Option<string> = "ariaRequired"
+    aria_role_description: Option<string> = "ariaRoleDescription"
+    aria_row_count: Option<string> = "ariaRowCount"
+    aria_row_index: Option<string> = "ariaRowIndex"
+    aria_row_index_text: Option<string> = "ariaRowIndexText"
+    aria_row_span: Option<string> = "ariaRowSpan"
+    aria_selected: Option<string> = "ariaSelected"
+    aria_set_size: Option<string> = "ariaSetSize"
+    aria_sort: Option<string> = "ariaSort"
+    aria_value_max: Option<string> = "ariaValueMax"
+    aria_value_min: Option<string> = "ariaValueMin"
+    aria_value_now: Option<string> = "ariaValueNow"
+    aria_value_text: Option<string> = "ariaValueText"
+    f aria_notify(self, announcement: string, options?: AriaNotificationOptions) = "ariaNotify"
+    f animate(self, keyframes: Option<JsValue>, options?: f64 | KeyframeAnimationOptions): Animation
+    f get_animations(self, options?: GetAnimationsOptions): [Animation] = "getAnimations"
+    text_content: string = "textContent"
+  }
+  type Event {
+    f new(type: string, event_init_dict?: EventInit): Event
+    let type: string
+    let target: Option<EventTarget>
+    let src_element: Option<EventTarget> = "srcElement"
+    let current_target: Option<EventTarget> = "currentTarget"
+    f composed_path(self): [EventTarget] = "composedPath"
+    let NONE: i32
+    let CAPTURING_PHASE: i32
+    let AT_TARGET: i32
+    let BUBBLING_PHASE: i32
+    let event_phase: i32 = "eventPhase"
+    f stop_propagation(self) = "stopPropagation"
+    cancel_bubble: boolean = "cancelBubble"
+    f stop_immediate_propagation(self) = "stopImmediatePropagation"
+    let bubbles: boolean
+    let cancelable: boolean
+    return_value: boolean = "returnValue"
+    f prevent_default(self) = "preventDefault"
+    let default_prevented: boolean = "defaultPrevented"
+    let composed: boolean
+    let is_trusted: boolean = "isTrusted"
+    let time_stamp: f64 = "timeStamp"
+    f init_event(self, type: string, bubbles?: boolean, cancelable?: boolean) = "initEvent"
+  }
+  type EventTarget {
+    f new(): EventTarget
+    f add_event_listener(self, type: string, callback: f(EventOf<type>), options?: AddEventListenerOptions | boolean) = "addEventListener"
+    f remove_event_listener(self, type: string, callback: f(EventOf<type>), options?: EventListenerOptions | boolean) = "removeEventListener"
+    f dispatch_event(self, event: Event): boolean = "dispatchEvent"
+    f when(self, type: string, options?: ObservableEventListenerOptions): Observable
+  }
+  type HTMLCollection {
+    let length: u32
+    f item(self, index: u32): Option<Element>
+    f named_item(self, name: string): Option<Element> = "namedItem"
+    f for(self): [Element]
+  }
+  type MutationObserver {
+    f new(callback: f([MutationRecord], MutationObserver)): MutationObserver
+    f observe(self, target: Node, options?: MutationObserverInit)
+    f disconnect(self)
+    f take_records(self): [MutationRecord] = "takeRecords"
+  }
+  type MutationRecord {
+    let type: string
+    let target: Node
+    let added_nodes: NodeList = "addedNodes"
+    let removed_nodes: NodeList = "removedNodes"
+    let previous_sibling: Option<Node> = "previousSibling"
+    let next_sibling: Option<Node> = "nextSibling"
+    let attribute_name: Option<string> = "attributeName"
+    let attribute_namespace: Option<string> = "attributeNamespace"
+    let old_value: Option<string> = "oldValue"
+  }
+  type NamedNodeMap {
+    let length: u32
+    f item(self, index: u32): Option<Attr>
+    f get_named_item(self, qualified_name: string): Option<Attr> = "getNamedItem"
+    f get_named_item_ns(self, namespace: Option<string>, local_name: string): Option<Attr> = "getNamedItemNS"
+    f set_named_item(self, attr: Attr): Option<Attr> = "setNamedItem"
+    f set_named_item_ns(self, attr: Attr): Option<Attr> = "setNamedItemNS"
+    f remove_named_item(self, qualified_name: string): Attr = "removeNamedItem"
+    f remove_named_item_ns(self, namespace: Option<string>, local_name: string): Attr = "removeNamedItemNS"
+    f for(self): [Attr]
+  }
+  type Node: EventTarget {
+    let ELEMENT_NODE: i32
+    let ATTRIBUTE_NODE: i32
+    let TEXT_NODE: i32
+    let CDATA_SECTION_NODE: i32
+    let ENTITY_REFERENCE_NODE: i32
+    let ENTITY_NODE: i32
+    let PROCESSING_INSTRUCTION_NODE: i32
+    let COMMENT_NODE: i32
+    let DOCUMENT_NODE: i32
+    let DOCUMENT_TYPE_NODE: i32
+    let DOCUMENT_FRAGMENT_NODE: i32
+    let NOTATION_NODE: i32
+    let node_type: i32 = "nodeType"
+    let node_name: string = "nodeName"
+    let base_uri: string = "baseURI"
+    let is_connected: boolean = "isConnected"
+    let owner_document: Option<Document> = "ownerDocument"
+    f get_root_node(self, options?: GetRootNodeOptions): Node = "getRootNode"
+    let parent_node: Option<Node> = "parentNode"
+    let parent_element: Option<Element> = "parentElement"
+    f has_child_nodes(self): boolean = "hasChildNodes"
+    let child_nodes: NodeList = "childNodes"
+    let first_child: Option<Node> = "firstChild"
+    let last_child: Option<Node> = "lastChild"
+    let previous_sibling: Option<Node> = "previousSibling"
+    let next_sibling: Option<Node> = "nextSibling"
+    node_value: Option<string> = "nodeValue"
+    text_content: Option<string> = "textContent"
+    f normalize(self)
+    f clone_node(self, subtree?: boolean): Node = "cloneNode"
+    f is_equal_node(self, other_node: Option<Node>): boolean = "isEqualNode"
+    f is_same_node(self, other_node: Option<Node>): boolean = "isSameNode"
+    let DOCUMENT_POSITION_DISCONNECTED: i32
+    let DOCUMENT_POSITION_PRECEDING: i32
+    let DOCUMENT_POSITION_FOLLOWING: i32
+    let DOCUMENT_POSITION_CONTAINS: i32
+    let DOCUMENT_POSITION_CONTAINED_BY: i32
+    let DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: i32
+    f compare_document_position(self, other: Node): i32 = "compareDocumentPosition"
+    f contains(self, other: Option<Node>): boolean
+    f lookup_prefix(self, namespace: Option<string>): Option<string> = "lookupPrefix"
+    f lookup_namespace_uri(self, prefix: Option<string>): Option<string> = "lookupNamespaceURI"
+    f is_default_namespace(self, namespace: Option<string>): boolean = "isDefaultNamespace"
+    f insert_before(self, node: Node, child: Option<Node>): Node = "insertBefore"
+    f append_child(self, node: Node): Node = "appendChild"
+    f replace_child(self, node: Node, child: Node): Node = "replaceChild"
+    f remove_child(self, child: Node): Node = "removeChild"
+    f add_event_listener(self, type: string, callback: f(PageEventOf<type>), options?: AddEventListenerOptions | boolean) = "addEventListener"
+    f remove_event_listener(self, type: string, callback: f(PageEventOf<type>), options?: EventListenerOptions | boolean) = "removeEventListener"
+  }
+  type NodeFilter {
+    let FILTER_ACCEPT: i32
+    let FILTER_REJECT: i32
+    let FILTER_SKIP: i32
+    let SHOW_ALL: u32
+    let SHOW_ELEMENT: u32
+    let SHOW_ATTRIBUTE: u32
+    let SHOW_TEXT: u32
+    let SHOW_CDATA_SECTION: u32
+    let SHOW_ENTITY_REFERENCE: u32
+    let SHOW_ENTITY: u32
+    let SHOW_PROCESSING_INSTRUCTION: u32
+    let SHOW_COMMENT: u32
+    let SHOW_DOCUMENT: u32
+    let SHOW_DOCUMENT_TYPE: u32
+    let SHOW_DOCUMENT_FRAGMENT: u32
+    let SHOW_NOTATION: u32
+  }
+  type NodeIterator {
+    let root: Node
+    let reference_node: Node = "referenceNode"
+    let pointer_before_reference_node: boolean = "pointerBeforeReferenceNode"
+    let what_to_show: u32 = "whatToShow"
+    let filter: Option<f(Node): i32>
+    f next_node(self): Option<Node> = "nextNode"
+    f previous_node(self): Option<Node> = "previousNode"
+    f detach(self)
+  }
+  type NodeList {
+    f item(self, index: u32): Option<Node>
+    let length: u32
+    f for(self): [Node]
+  }
+  type NodeRange: AbstractRange {
+    let start_container: Node = "startContainer"
+    let end_container: Node = "endContainer"
+  }
+  type ProcessingInstruction: CharacterData {
+    f new(target: string, data?: string): ProcessingInstruction
+    let target: string
+    f has_attributes(self): boolean = "hasAttributes"
+    f get_attribute_names(self): [string] = "getAttributeNames"
+    f get_attribute(self, name: string): Option<string> = "getAttribute"
+    f set_attribute(self, name: string, value: string) = "setAttribute"
+    f remove_attribute(self, name: string) = "removeAttribute"
+    f toggle_attribute(self, name: string, force?: boolean): boolean = "toggleAttribute"
+    f has_attribute(self, name: string): boolean = "hasAttribute"
+    let sheet: Option<CSSStyleSheet>
+  }
+  type Range: NodeRange {
+    f get_client_rects(self): DOMRectList = "getClientRects"
+    f get_bounding_client_rect(self): DOMRect = "getBoundingClientRect"
+    f new(): Range
+    let common_ancestor_container: Node = "commonAncestorContainer"
+    f set_start(self, node: Node, offset: u32) = "setStart"
+    f set_end(self, node: Node, offset: u32) = "setEnd"
+    f set_start_before(self, node: Node) = "setStartBefore"
+    f set_start_after(self, node: Node) = "setStartAfter"
+    f set_end_before(self, node: Node) = "setEndBefore"
+    f set_end_after(self, node: Node) = "setEndAfter"
+    f collapse(self, to_start?: boolean)
+    f select_node(self, node: Node) = "selectNode"
+    f select_node_contents(self, node: Node) = "selectNodeContents"
+    let START_TO_START: i32
+    let START_TO_END: i32
+    let END_TO_END: i32
+    let END_TO_START: i32
+    f compare_boundary_points(self, how: i32, source_range: Range): i32 = "compareBoundaryPoints"
+    f delete_contents(self) = "deleteContents"
+    f extract_contents(self): DocumentFragment = "extractContents"
+    f clone_contents(self): DocumentFragment = "cloneContents"
+    f insert_node(self, node: Node) = "insertNode"
+    f surround_contents(self, new_parent: Node) = "surroundContents"
+    f clone_range(self): Range = "cloneRange"
+    f detach(self)
+    f is_point_in_range(self, node: Node, offset: u32): boolean = "isPointInRange"
+    f compare_point(self, node: Node, offset: u32): i32 = "comparePoint"
+    f intersects_node(self, node: Node): boolean = "intersectsNode"
+    f create_contextual_fragment(self, string: string | TrustedHTML): DocumentFragment = "createContextualFragment"
+    f to_string(self): string = "toString"
+  }
+  type ShadowRoot: DocumentFragment {
+    let mode: ShadowRootMode
+    let delegates_focus: boolean = "delegatesFocus"
+    let serializable: boolean
+    let slot_assignment: SlotAssignmentMode = "slotAssignment"
+    let clonable: boolean
+    let host: Element
+    onslotchange: Option<f(Event)>
+    f set_html(self, html: string, options?: SetHTMLOptions) = "setHTML"
+    f append_html(self, html: string, options?: SetHTMLOptions) = "appendHTML"
+    f prepend_html(self, html: string, options?: SetHTMLOptions) = "prependHTML"
+    f stream_html(self, options?: SetHTMLOptions): WritableStream = "streamHTML"
+    f stream_append_html(self, options?: SetHTMLOptions): WritableStream = "streamAppendHTML"
+    f stream_prepend_html(self, options?: SetHTMLOptions): WritableStream = "streamPrependHTML"
+    f set_html_unsafe(self, html: string | TrustedHTML, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions) = "setHTMLUnsafe"
+    f append_html_unsafe(self, html: string | TrustedHTML, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions) = "appendHTMLUnsafe"
+    f prepend_html_unsafe(self, html: string | TrustedHTML, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions) = "prependHTMLUnsafe"
+    f stream_html_unsafe(self, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions): WritableStream = "streamHTMLUnsafe"
+    f stream_append_html_unsafe(self, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions): WritableStream = "streamAppendHTMLUnsafe"
+    f stream_prepend_html_unsafe(self, options?: SetHTMLUnsafeOptions | TrustedHTMLParserOptions): WritableStream = "streamPrependHTMLUnsafe"
+    f get_html(self, options?: GetHTMLOptions): string = "getHTML"
+    inner_html: string = "innerHTML"
+    let style_sheets: StyleSheetList = "styleSheets"
+    adopted_style_sheets: [CSSStyleSheet] = "adoptedStyleSheets"
+    let custom_element_registry: Option<CustomElementRegistry> = "customElementRegistry"
+    let fullscreen_element: Option<Element> = "fullscreenElement"
+    let active_element: Option<Element> = "activeElement"
+    let picture_in_picture_element: Option<Element> = "pictureInPictureElement"
+    let pointer_lock_element: Option<Element> = "pointerLockElement"
+    f get_animations(self): [Animation] = "getAnimations"
+  }
+  type StaticRange: NodeRange {
+    f new(init: StaticRangeInit): StaticRange
+  }
+  type Text: CharacterData {
+    f new(data?: string): Text
+    f split_text(self, offset: u32): Text = "splitText"
+    let whole_text: string = "wholeText"
+    f get_box_quads(self, options?: BoxQuadOptions): [DOMQuad] = "getBoxQuads"
+    f convert_quad_from_node(self, quad: DOMQuadInit | DOMQuad, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertQuadFromNode"
+    f convert_rect_from_node(self, rect: DOMRectReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertRectFromNode"
+    f convert_point_from_node(self, point: DOMPointInit | DOMPointReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMPoint = "convertPointFromNode"
+    let assigned_slot: Option<HTMLSlotElement> = "assignedSlot"
+  }
+  type TreeWalker {
+    let root: Node
+    let what_to_show: u32 = "whatToShow"
+    let filter: Option<f(Node): i32>
+    current_node: Node = "currentNode"
+    f parent_node(self): Option<Node> = "parentNode"
+    f first_child(self): Option<Node> = "firstChild"
+    f last_child(self): Option<Node> = "lastChild"
+    f previous_sibling(self): Option<Node> = "previousSibling"
+    f next_sibling(self): Option<Node> = "nextSibling"
+    f previous_node(self): Option<Node> = "previousNode"
+    f next_node(self): Option<Node> = "nextNode"
+  }
+  type XMLDocument: Document {}
+  type XPathEvaluator {
+    f new(): XPathEvaluator
+    f create_expression(self, expression: string, resolver?: Option<f(Option<string>): Option<string>>): XPathExpression = "createExpression"
+    f create_ns_resolver(self, node_resolver: Node): Node = "createNSResolver"
+    f evaluate(self, expression: string, context_node: Node, resolver?: Option<f(Option<string>): Option<string>>, type?: i32, result?: Option<XPathResult>): XPathResult
+  }
+  type XPathExpression {
+    f evaluate(self, context_node: Node, type?: i32, result?: Option<XPathResult>): XPathResult
+  }
+  type XPathResult {
+    let ANY_TYPE: i32
+    let NUMBER_TYPE: i32
+    let STRING_TYPE: i32
+    let BOOLEAN_TYPE: i32
+    let UNORDERED_NODE_ITERATOR_TYPE: i32
+    let ORDERED_NODE_ITERATOR_TYPE: i32
+    let UNORDERED_NODE_SNAPSHOT_TYPE: i32
+    let ORDERED_NODE_SNAPSHOT_TYPE: i32
+    let ANY_UNORDERED_NODE_TYPE: i32
+    let FIRST_ORDERED_NODE_TYPE: i32
+    let result_type: i32 = "resultType"
+    let number_value: f64 = "numberValue"
+    let string_value: string = "stringValue"
+    let boolean_value: boolean = "booleanValue"
+    let single_node_value: Option<Node> = "singleNodeValue"
+    let invalid_iterator_state: boolean = "invalidIteratorState"
+    let snapshot_length: u32 = "snapshotLength"
+    f iterate_next(self): Option<Node> = "iterateNext"
+    f snapshot_item(self, index: u32): Option<Node> = "snapshotItem"
+  }
+  type XSLTProcessor {
+    f new(): XSLTProcessor
+    f import_stylesheet(self, style: Node) = "importStylesheet"
+    f transform_to_fragment(self, source: Node, output: Document): DocumentFragment = "transformToFragment"
+    f transform_to_document(self, source: Node): Document = "transformToDocument"
+    f set_parameter(self, namespace_uri: string, local_name: string, value: JsValue) = "setParameter"
+    f get_parameter(self, namespace_uri: string, local_name: string): JsValue = "getParameter"
+    f remove_parameter(self, namespace_uri: string, local_name: string) = "removeParameter"
+    f clear_parameters(self) = "clearParameters"
+    f reset(self)
+  }
+  type AddEventListenerOptions: EventListenerOptions = {
+    passive?: boolean
+    once?: boolean
+    signal?: AbortSignal
+  }
+  type CustomEventInit: EventInit = {
+    detail?: JsValue
+  }
+  type ElementCreationOptions = {
+    custom_element_registry?: Option<CustomElementRegistry> = "customElementRegistry"
+    is?: string
+  }
+  type EventInit = {
+    bubbles?: boolean
+    cancelable?: boolean
+    composed?: boolean
+  }
+  type EventListenerOptions = {
+    capture?: boolean
+  }
+  type GetRootNodeOptions = {
+    composed?: boolean
+  }
+  type ImportNodeOptions = {
+    custom_element_registry?: CustomElementRegistry = "customElementRegistry"
+    self_only?: boolean = "selfOnly"
+  }
+  type MutationObserverInit = {
+    child_list?: boolean = "childList"
+    attributes?: boolean
+    character_data?: boolean = "characterData"
+    subtree?: boolean
+    attribute_old_value?: boolean = "attributeOldValue"
+    character_data_old_value?: boolean = "characterDataOldValue"
+    attribute_filter?: [string] = "attributeFilter"
+  }
+  type ShadowRootInit = {
+    mode: ShadowRootMode
+    delegates_focus?: boolean = "delegatesFocus"
+    serializable?: boolean
+    slot_assignment?: SlotAssignmentMode = "slotAssignment"
+    clonable?: boolean
+    custom_element_registry?: Option<CustomElementRegistry> = "customElementRegistry"
+  }
+  type ShadowRootMode = "open" | "closed"
+  type SlotAssignmentMode = "manual" | "named"
+  type StaticRangeInit = {
+    start_container: Node = "startContainer"
+    start_offset: u32 = "startOffset"
+    end_container: Node = "endContainer"
+    end_offset: u32 = "endOffset"
+  }
+}

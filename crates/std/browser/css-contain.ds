@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Containment Module Level 2: https://drafts.csswg.org/css-contain-2/
+
+pub extern "js" {
+  type ContentVisibilityAutoStateChangeEvent: Event {
+    f new(type: string, event_init_dict?: ContentVisibilityAutoStateChangeEventInit): ContentVisibilityAutoStateChangeEvent
+    let skipped: boolean
+  }
+  type ContentVisibilityAutoStateChangeEventInit: EventInit = {
+    skipped?: boolean
+  }
+}

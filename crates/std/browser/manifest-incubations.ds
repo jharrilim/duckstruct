@@ -1,0 +1,14 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Manifest Incubations: https://wicg.github.io/manifest-incubations/
+
+pub extern "js" {
+  type BeforeInstallPromptEvent: Event {
+    f new(type: string, event_init_dict?: EventInit): BeforeInstallPromptEvent
+    f prompt(self): Task<Result<PromptResponseObject, BrowserError>>
+  }
+  type AppBannerPromptOutcome = "accepted" | "dismissed"
+  type PromptResponseObject = {
+    user_choice?: AppBannerPromptOutcome = "userChoice"
+  }
+}

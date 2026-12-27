@@ -1,0 +1,22 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Window Management: https://w3c.github.io/window-management/
+
+pub extern "js" {
+  type ScreenDetailed: Screen {
+    let avail_left: i32 = "availLeft"
+    let avail_top: i32 = "availTop"
+    let left: i32
+    let top: i32
+    let is_primary: boolean = "isPrimary"
+    let is_internal: boolean = "isInternal"
+    let device_pixel_ratio: f64 = "devicePixelRatio"
+    let label: string
+  }
+  type ScreenDetails: EventTarget {
+    let screens: [ScreenDetailed]
+    let current_screen: ScreenDetailed = "currentScreen"
+    onscreenschange: Option<f(Event)>
+    oncurrentscreenchange: Option<f(Event)>
+  }
+}

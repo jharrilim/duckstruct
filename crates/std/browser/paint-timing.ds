@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Paint Timing: https://w3c.github.io/paint-timing/
+
+pub extern "js" {
+  type PerformancePaintTiming: PerformanceEntry {
+    f to_json(self): JsValue = "toJSON"
+    let paint_time: f64 = "paintTime"
+    let presentation_time: Option<f64> = "presentationTime"
+    let render_time: f64 = "renderTime"
+  }
+}

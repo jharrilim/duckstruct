@@ -1,0 +1,16 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Gyroscope: https://w3c.github.io/gyroscope/
+
+pub extern "js" {
+  type Gyroscope: Sensor {
+    f new(sensor_options?: GyroscopeSensorOptions): Gyroscope
+    let x: Option<f64>
+    let y: Option<f64>
+    let z: Option<f64>
+  }
+  type GyroscopeLocalCoordinateSystem = "device" | "screen"
+  type GyroscopeSensorOptions: SensorOptions = {
+    reference_frame?: GyroscopeLocalCoordinateSystem = "referenceFrame"
+  }
+}

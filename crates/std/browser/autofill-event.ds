@@ -1,0 +1,19 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Autofill Event: https://wicg.github.io/autofill-event/
+
+pub extern "js" {
+  type AutofillEvent: Event {
+    f new(type: string, event_init_dict?: AutofillEventInit): AutofillEvent
+    let autofill_values: [AutofillValueEntry] = "autofillValues"
+    let refill: Option<f()>
+  }
+  type AutofillEventInit: EventInit = {
+    autofill_values?: [AutofillValueEntry] = "autofillValues"
+    allow_refill?: boolean = "allowRefill"
+  }
+  type AutofillValueEntry = {
+    field: HTMLElement
+    value: string
+  }
+}

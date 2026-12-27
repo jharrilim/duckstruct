@@ -1,0 +1,17 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Compression Standard: https://compression.spec.whatwg.org/
+
+pub extern "js" {
+  type CompressionStream {
+    f new(format: CompressionFormat): CompressionStream
+    let readable: ReadableStream
+    let writable: WritableStream
+  }
+  type DecompressionStream {
+    f new(format: CompressionFormat): DecompressionStream
+    let readable: ReadableStream
+    let writable: WritableStream
+  }
+  type CompressionFormat = "brotli" | "deflate" | "deflate-raw" | "gzip"
+}

@@ -1,0 +1,15 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Overscroll Behavior Module Level 2: https://drafts.csswg.org/css-overscroll-2/
+
+pub extern "js" {
+  type OverscrollEvent: Event {
+    f new(type: string, event_init_dict?: OverscrollEventInit): OverscrollEvent
+    let overscroll_target: Option<Element> = "overscrollTarget"
+    let overscrolling: boolean
+  }
+  type OverscrollEventInit: EventInit = {
+    overscroll_target?: Option<Element> = "overscrollTarget"
+    overscrolling?: boolean
+  }
+}

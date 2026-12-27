@@ -1,0 +1,18 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Picture-in-Picture: https://w3c.github.io/picture-in-picture/
+
+pub extern "js" {
+  type PictureInPictureEvent: Event {
+    f new(type: string, event_init_dict: PictureInPictureEventInit): PictureInPictureEvent
+    let picture_in_picture_window: PictureInPictureWindow = "pictureInPictureWindow"
+  }
+  type PictureInPictureWindow: EventTarget {
+    let width: i32
+    let height: i32
+    onresize: Option<f(Event)>
+  }
+  type PictureInPictureEventInit: EventInit = {
+    picture_in_picture_window: PictureInPictureWindow = "pictureInPictureWindow"
+  }
+}

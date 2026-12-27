@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Audio Session: https://w3c.github.io/audio-session/
+
+pub extern "js" {
+  type AudioSession: EventTarget {
+    type: AudioSessionType
+    let state: AudioSessionState
+    onstatechange: Option<f(Event)>
+  }
+  type AudioSessionState = "inactive" | "active" | "interrupted"
+  type AudioSessionType = "auto" | "playback" | "transient" | "transient-solo" | "ambient" | "play-and-record"
+}

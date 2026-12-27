@@ -1,0 +1,48 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Bluetooth Scanning: https://bluetooth.spec.whatwg.org/scanning.html
+
+pub extern "js" {
+  type BluetoothDataFilter {
+    f new(init?: BluetoothDataFilterInit): BluetoothDataFilter
+    let data_prefix: ArrayBuffer = "dataPrefix"
+    let mask: ArrayBuffer
+  }
+  type BluetoothLEScan {
+    let filters: [BluetoothLEScanFilter]
+    let keep_repeated_devices: boolean = "keepRepeatedDevices"
+    let accept_all_advertisements: boolean = "acceptAllAdvertisements"
+    let active: boolean
+    f stop(self)
+  }
+  type BluetoothLEScanFilter {
+    f new(init?: BluetoothLEScanFilterInit): BluetoothLEScanFilter
+    let name: Option<string>
+    let name_prefix: Option<string> = "namePrefix"
+    let services: [string]
+    let manufacturer_data: BluetoothManufacturerDataFilter = "manufacturerData"
+    let service_data: BluetoothServiceDataFilter = "serviceData"
+  }
+  type BluetoothLEScanPermissionResult: PermissionStatus {
+    scans: [BluetoothLEScan]
+  }
+  type BluetoothManufacturerDataFilter {
+    f new(init?: JsValue): BluetoothManufacturerDataFilter
+    let size: u32
+    f has(self, key: i32): boolean
+    f get(self, key: i32): Option<BluetoothDataFilter>
+    f for(self): [(i32, BluetoothDataFilter)]
+  }
+  type BluetoothServiceDataFilter {
+    f new(init?: JsValue): BluetoothServiceDataFilter
+    let size: u32
+    f has(self, key: string): boolean
+    f get(self, key: string): Option<BluetoothDataFilter>
+    f for(self): [(string, BluetoothDataFilter)]
+  }
+  type BluetoothLEScanOptions = {
+    filters?: [BluetoothLEScanFilterInit]
+    keep_repeated_devices?: boolean = "keepRepeatedDevices"
+    accept_all_advertisements?: boolean = "acceptAllAdvertisements"
+  }
+}

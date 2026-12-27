@@ -1,0 +1,18 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebXR Mesh Detection Module: https://immersive-web.github.io/real-world-meshing/
+
+pub extern "js" {
+  type XRMesh {
+    let mesh_space: XRSpace = "meshSpace"
+    let vertices: Float32Array
+    let indices: Uint32Array
+    let last_changed_time: f64 = "lastChangedTime"
+    let semantic_label: Option<string> = "semanticLabel"
+  }
+  type XRMeshSet {
+    let size: u32
+    f has(self, key: XRMesh): boolean
+    f for(self): [XRMesh]
+  }
+}

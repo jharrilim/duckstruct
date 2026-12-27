@@ -1,0 +1,63 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// File API: https://w3c.github.io/FileAPI/
+
+pub extern "js" {
+  type Blob {
+    f new(blob_parts?: [BufferSource | Blob | string], options?: BlobPropertyBag): Blob
+    let size: f64
+    let type: string
+    f slice(self, start?: f64, end?: f64, content_type?: string): Blob
+    f stream(self): ReadableStream
+    f text(self): Task<Result<string, BrowserError>>
+    f array_buffer(self): Task<Result<ArrayBuffer, BrowserError>> = "arrayBuffer"
+    f text_stream(self): ReadableStream = "textStream"
+    f bytes(self): Task<Result<Uint8Array, BrowserError>>
+  }
+  type File: Blob {
+    f new(file_bits: [BufferSource | Blob | string], file_name: string, options?: FilePropertyBag): File
+    let name: string
+    let last_modified: f64 = "lastModified"
+    let webkit_relative_path: string = "webkitRelativePath"
+  }
+  type FileList {
+    f item(self, index: u32): Option<File>
+    let length: u32
+    f for(self): [File]
+  }
+  type FileReader: EventTarget {
+    f new(): FileReader
+    f read_as_array_buffer(self, blob: Blob) = "readAsArrayBuffer"
+    f read_as_binary_string(self, blob: Blob) = "readAsBinaryString"
+    f read_as_text(self, blob: Blob, encoding?: string) = "readAsText"
+    f read_as_data_url(self, blob: Blob) = "readAsDataURL"
+    f abort(self)
+    let EMPTY: i32
+    let LOADING: i32
+    let DONE: i32
+    let ready_state: i32 = "readyState"
+    let result: Option<string | ArrayBuffer>
+    let error: Option<DOMException>
+    onloadstart: Option<f(ProgressEvent)>
+    onprogress: Option<f(ProgressEvent)>
+    onload: Option<f(ProgressEvent)>
+    onabort: Option<f(ProgressEvent)>
+    onerror: Option<f(ProgressEvent)>
+    onloadend: Option<f(ProgressEvent)>
+  }
+  type FileReaderSync {
+    f new(): FileReaderSync
+    f read_as_array_buffer(self, blob: Blob): ArrayBuffer = "readAsArrayBuffer"
+    f read_as_binary_string(self, blob: Blob): string = "readAsBinaryString"
+    f read_as_text(self, blob: Blob, encoding?: string): string = "readAsText"
+    f read_as_data_url(self, blob: Blob): string = "readAsDataURL"
+  }
+  type BlobPropertyBag = {
+    type?: string
+    endings?: EndingType
+  }
+  type EndingType = "transparent" | "native"
+  type FilePropertyBag: BlobPropertyBag = {
+    last_modified?: f64 = "lastModified"
+  }
+}

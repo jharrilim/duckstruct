@@ -1,0 +1,20 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Element Timing API: https://w3c.github.io/element-timing/
+
+pub extern "js" {
+  type PerformanceElementTiming: PerformanceEntry {
+    let load_time: f64 = "loadTime"
+    let intersection_rect: DOMRectReadOnly = "intersectionRect"
+    let identifier: string
+    let natural_width: u32 = "naturalWidth"
+    let natural_height: u32 = "naturalHeight"
+    let id: string
+    let element: Option<Element>
+    let url: string
+    f to_json(self): JsValue = "toJSON"
+    let paint_time: f64 = "paintTime"
+    let presentation_time: Option<f64> = "presentationTime"
+    let render_time: f64 = "renderTime"
+  }
+}

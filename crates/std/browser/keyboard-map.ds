@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Keyboard Map: https://wicg.github.io/keyboard-map/
+
+pub extern "js" {
+  type KeyboardLayoutMap {
+    let size: u32
+    f has(self, key: string): boolean
+    f get(self, key: string): Option<string>
+    f for(self): [(string, string)]
+  }
+}

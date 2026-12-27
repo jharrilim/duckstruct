@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Audio Output Devices API: https://w3c.github.io/mediacapture-output/
+
+pub extern "js" {
+  type AudioOutputOptions = {
+    device_id?: string = "deviceId"
+  }
+}

@@ -1,0 +1,72 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebMCP: https://webmachinelearning.github.io/webmcp/
+
+pub extern "js" {
+  type ModelContext: EventTarget {
+    f get_tools(self, options?: ModelContextGetToolOptions): Task<Result<[Tool], BrowserError>> = "getTools"
+    f execute_tool(self, tool: Tool, input_object?: JsValue, options?: ModelContextExecuteToolOptions): Task<Result<string, BrowserError>> = "executeTool"
+    ontoolchange: Option<f(Event)>
+  }
+  type Tool {
+    let name: string
+    let title: string
+    let description: string
+    let input_schema: Option<JsValue> = "inputSchema"
+    let output_schema: Option<JsValue> = "outputSchema"
+    let source: Option<Window>
+    let origin: string
+    let annotations: Option<JsValue>
+  }
+  type ToolActivatedEvent: Event {
+    f new(type: string, event_init_dict?: ToolActivatedEventInit): ToolActivatedEvent
+    let tool_name: string = "toolName"
+  }
+  type ToolCancelEvent: Event {
+    f new(type: string, event_init_dict?: ToolCancelEventInit): ToolCancelEvent
+    let tool_name: string = "toolName"
+  }
+  type ToolManager: EventTarget {
+    f register_tool(self, tool: ToolManagerTool, options?: ToolManagerRegisterToolOptions): Task<Result<_, BrowserError>> = "registerTool"
+    f wait_for_tools_until(self, promise: Task<JsValue>) = "waitForToolsUntil"
+    ontoolactivated: Option<f(ToolActivatedEvent)>
+    ontoolcancel: Option<f(ToolCancelEvent)>
+  }
+  type ModelContextExecuteToolOptions = {
+    signal?: AbortSignal
+  }
+  type ModelContextGetToolOptions = {
+    from_origins?: [string] = "fromOrigins"
+  }
+  type NaturalLanguageProperties = {
+    title?: string
+    description: string
+    input_schema: JsValue = "inputSchema"
+    output_schema: JsValue = "outputSchema"
+    annotations?: ToolAnnotations
+  }
+  type ToolActivatedEventInit: EventInit = {
+    tool_name?: string = "toolName"
+  }
+  type ToolAnnotations = {
+    read_only_hint?: boolean = "readOnlyHint"
+    untrusted_content_hint?: boolean = "untrustedContentHint"
+    consequential_hint?: boolean = "consequentialHint"
+    debugging?: boolean
+  }
+  type ToolCancelEventInit: EventInit = {
+    tool_name?: string = "toolName"
+  }
+  type ToolExecuteCallbackOptions = {
+    signal: AbortSignal
+  }
+  type ToolManagerRegisterToolOptions = {
+    exposed_to?: [string] = "exposedTo"
+    signal?: AbortSignal
+  }
+  type ToolManagerTool = {
+    name: string
+    natural_language_properties?: NaturalLanguageProperties = "naturalLanguageProperties"
+    execute: f(JsValue, ToolExecuteCallbackOptions)
+  }
+}

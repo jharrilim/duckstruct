@@ -1,0 +1,48 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Intersection Observer: https://w3c.github.io/IntersectionObserver/
+
+pub extern "js" {
+  type IntersectionObserver {
+    f new(callback: f([IntersectionObserverEntry], IntersectionObserver), options?: IntersectionObserverInit): IntersectionObserver
+    let root: Option<Element | Document>
+    let root_margin: string = "rootMargin"
+    let scroll_margin: string = "scrollMargin"
+    let thresholds: [f64]
+    let delay: i32
+    let track_visibility: boolean = "trackVisibility"
+    f observe(self, target: Element)
+    f unobserve(self, target: Element)
+    f disconnect(self)
+    f take_records(self): [IntersectionObserverEntry] = "takeRecords"
+  }
+  type IntersectionObserverEntry {
+    f new(intersection_observer_entry_init: IntersectionObserverEntryInit): IntersectionObserverEntry
+    let time: f64
+    let root_bounds: Option<DOMRectReadOnly> = "rootBounds"
+    let bounding_client_rect: DOMRectReadOnly = "boundingClientRect"
+    let intersection_rect: DOMRectReadOnly = "intersectionRect"
+    let is_intersecting: boolean = "isIntersecting"
+    let is_visible: boolean = "isVisible"
+    let intersection_ratio: f64 = "intersectionRatio"
+    let target: Element
+  }
+  type IntersectionObserverEntryInit = {
+    time: f64
+    root_bounds: Option<DOMRectInit> = "rootBounds"
+    bounding_client_rect: DOMRectInit = "boundingClientRect"
+    intersection_rect: DOMRectInit = "intersectionRect"
+    is_intersecting: boolean = "isIntersecting"
+    is_visible: boolean = "isVisible"
+    intersection_ratio: f64 = "intersectionRatio"
+    target: Element
+  }
+  type IntersectionObserverInit = {
+    root?: Option<Element | Document>
+    root_margin?: string = "rootMargin"
+    scroll_margin?: string = "scrollMargin"
+    threshold?: f64 | [f64]
+    delay?: i32
+    track_visibility?: boolean = "trackVisibility"
+  }
+}

@@ -1,0 +1,17 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Permissions: https://w3c.github.io/permissions/
+
+pub extern "js" {
+  type PermissionStatus: EventTarget {
+    let state: PermissionState
+    let name: string
+    onchange: Option<f(Event)>
+  }
+  type Permissions {
+    f request(self, permission_desc: JsValue): Task<Result<PermissionStatus, BrowserError>>
+    f revoke(self, permission_desc: JsValue): Task<Result<PermissionStatus, BrowserError>>
+    f query(self, permission_desc: JsValue): Task<Result<PermissionStatus, BrowserError>>
+  }
+  type PermissionState = "granted" | "denied" | "prompt"
+}

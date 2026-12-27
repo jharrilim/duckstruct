@@ -1,0 +1,14 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Region Capture: https://w3c.github.io/mediacapture-region/
+
+pub extern "js" {
+  type BrowserCaptureMediaStreamTrack: MediaStreamTrack {
+    f restrict_to(self, restriction_target: Option<RestrictionTarget>): Task<Result<_, BrowserError>> = "restrictTo"
+    f crop_to(self, crop_target: Option<CropTarget>): Task<Result<_, BrowserError>> = "cropTo"
+    f clone(self): BrowserCaptureMediaStreamTrack
+  }
+  type CropTarget {
+    f from_element(element: Element): Task<Result<CropTarget, BrowserError>> = "fromElement"
+  }
+}

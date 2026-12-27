@@ -1,0 +1,7 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_conservative_depth Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_conservative_depth/
+
+pub extern "js" {
+  type EXT_conservative_depth {}
+}

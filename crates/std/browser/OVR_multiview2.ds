@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL OVR_multiview2 Extension Specification: https://registry.khronos.org/webgl/extensions/OVR_multiview2/
+
+pub extern "js" {
+  type OVR_multiview2 {
+    let FRAMEBUFFER_ATTACHMENT_TEXTURE_NUM_VIEWS_OVR: u32
+    let FRAMEBUFFER_ATTACHMENT_TEXTURE_BASE_VIEW_INDEX_OVR: u32
+    let MAX_VIEWS_OVR: u32
+    let FRAMEBUFFER_INCOMPLETE_VIEW_TARGETS_OVR: u32
+    f framebuffer_texture_multiview_ovr(self, target: u32, attachment: u32, texture: Option<WebGLTexture>, level: i32, base_view_index: i32, num_views: i32) = "framebufferTextureMultiviewOVR"
+  }
+}

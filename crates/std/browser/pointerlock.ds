@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Pointer Lock 2.0: https://w3c.github.io/pointerlock/
+
+pub extern "js" {
+  type PointerLockOptions = {
+    unadjusted_movement?: boolean = "unadjustedMovement"
+  }
+}

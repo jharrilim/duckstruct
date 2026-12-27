@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// window.browser: https://w3c.github.io/webextensions/specification/window.browser.html
+
+pub extern "js" {
+  type Browser {
+    alarms: Alarms
+  }
+}

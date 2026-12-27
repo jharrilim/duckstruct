@@ -1,0 +1,16 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Battery Status API: https://w3c.github.io/battery/
+
+pub extern "js" {
+  type BatteryManager: EventTarget {
+    let charging: boolean
+    let charging_time: f64 = "chargingTime"
+    let discharging_time: f64 = "dischargingTime"
+    let level: f64
+    onchargingchange: Option<f(Event)>
+    onchargingtimechange: Option<f(Event)>
+    ondischargingtimechange: Option<f(Event)>
+    onlevelchange: Option<f(Event)>
+  }
+}

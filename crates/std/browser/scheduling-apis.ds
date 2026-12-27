@@ -1,0 +1,38 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Prioritized Task Scheduling: https://wicg.github.io/scheduling-apis/
+
+pub extern "js" {
+  type Scheduler {
+    f post_task(self, callback: f(), options?: SchedulerPostTaskOptions): Task<Result<JsValue, BrowserError>> = "postTask"
+    f yield(self): Task<Result<_, BrowserError>>
+  }
+  type TaskController: AbortController {
+    f new(init?: TaskControllerInit): TaskController
+    f set_priority(self, priority: TaskPriority) = "setPriority"
+  }
+  type TaskPriorityChangeEvent: Event {
+    f new(type: string, priority_change_event_init_dict: TaskPriorityChangeEventInit): TaskPriorityChangeEvent
+    let previous_priority: TaskPriority = "previousPriority"
+  }
+  type TaskSignal: AbortSignal {
+    f any(signals: [AbortSignal], init?: TaskSignalAnyInit): TaskSignal
+    let priority: TaskPriority
+    onprioritychange: Option<f(TaskPriorityChangeEvent)>
+  }
+  type SchedulerPostTaskOptions = {
+    signal?: AbortSignal
+    priority?: TaskPriority
+    delay?: f64
+  }
+  type TaskControllerInit = {
+    priority?: TaskPriority
+  }
+  type TaskPriority = "user-blocking" | "user-visible" | "background"
+  type TaskPriorityChangeEventInit: EventInit = {
+    previous_priority: TaskPriority = "previousPriority"
+  }
+  type TaskSignalAnyInit = {
+    priority?: TaskPriority | TaskSignal
+  }
+}

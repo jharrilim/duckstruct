@@ -1,0 +1,41 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// MediaStream Image Capture: https://w3c.github.io/mediacapture-image/
+
+pub extern "js" {
+  type ImageCapture {
+    f new(video_track: MediaStreamTrack): ImageCapture
+    f take_photo(self, photo_settings?: PhotoSettings): Task<Result<Blob, BrowserError>> = "takePhoto"
+    f get_photo_capabilities(self): Task<Result<PhotoCapabilities, BrowserError>> = "getPhotoCapabilities"
+    f get_photo_settings(self): Task<Result<PhotoSettings, BrowserError>> = "getPhotoSettings"
+    f grab_frame(self): Task<Result<ImageBitmap, BrowserError>> = "grabFrame"
+    let track: MediaStreamTrack
+  }
+  type ConstrainPoint2DParameters = {
+    exact?: [Point2D]
+    ideal?: [Point2D]
+  }
+  type FillLightMode = "auto" | "off" | "flash"
+  type MediaSettingsRange = {
+    max?: f64
+    min?: f64
+    step?: f64
+  }
+  type PhotoCapabilities = {
+    red_eye_reduction?: RedEyeReduction = "redEyeReduction"
+    image_height?: MediaSettingsRange = "imageHeight"
+    image_width?: MediaSettingsRange = "imageWidth"
+    fill_light_mode?: [FillLightMode] = "fillLightMode"
+  }
+  type PhotoSettings = {
+    fill_light_mode?: FillLightMode = "fillLightMode"
+    image_height?: f64 = "imageHeight"
+    image_width?: f64 = "imageWidth"
+    red_eye_reduction?: boolean = "redEyeReduction"
+  }
+  type Point2D = {
+    x?: f64
+    y?: f64
+  }
+  type RedEyeReduction = "never" | "always" | "controllable"
+}

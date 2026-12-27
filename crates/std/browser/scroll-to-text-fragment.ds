@@ -1,0 +1,7 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// URL Fragment Text Directives: https://wicg.github.io/scroll-to-text-fragment/
+
+pub extern "js" {
+  type FragmentDirective {}
+}

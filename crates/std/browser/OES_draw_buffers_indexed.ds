@@ -1,0 +1,15 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL OES_draw_buffers_indexed Extension Specification: https://registry.khronos.org/webgl/extensions/OES_draw_buffers_indexed/
+
+pub extern "js" {
+  type OES_draw_buffers_indexed {
+    f enablei_oes(self, target: u32, index: u32) = "enableiOES"
+    f disablei_oes(self, target: u32, index: u32) = "disableiOES"
+    f blend_equationi_oes(self, buf: u32, mode: u32) = "blendEquationiOES"
+    f blend_equation_separatei_oes(self, buf: u32, mode_rgb: u32, mode_alpha: u32) = "blendEquationSeparateiOES"
+    f blend_funci_oes(self, buf: u32, src: u32, dst: u32) = "blendFunciOES"
+    f blend_func_separatei_oes(self, buf: u32, src_rgb: u32, dst_rgb: u32, src_alpha: u32, dst_alpha: u32) = "blendFuncSeparateiOES"
+    f color_maski_oes(self, buf: u32, r: boolean, g: boolean, b: boolean, a: boolean) = "colorMaskiOES"
+  }
+}

@@ -1,0 +1,20 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Orientation Sensor: https://w3c.github.io/orientation-sensor/
+
+pub extern "js" {
+  type AbsoluteOrientationSensor: OrientationSensor {
+    f new(sensor_options?: OrientationSensorOptions): AbsoluteOrientationSensor
+  }
+  type OrientationSensor: Sensor {
+    let quaternion: Option<[f64]>
+    f populate_matrix(self, target_matrix: Float32Array | Float64Array | DOMMatrix) = "populateMatrix"
+  }
+  type RelativeOrientationSensor: OrientationSensor {
+    f new(sensor_options?: OrientationSensorOptions): RelativeOrientationSensor
+  }
+  type OrientationSensorLocalCoordinateSystem = "device" | "screen"
+  type OrientationSensorOptions: SensorOptions = {
+    reference_frame?: OrientationSensorLocalCoordinateSystem = "referenceFrame"
+  }
+}

@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_compressed_texture_etc1 Extension Specification: https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_etc1/
+
+pub extern "js" {
+  type WEBGL_compressed_texture_etc1 {
+    let COMPRESSED_RGB_ETC1_WEBGL: u32
+  }
+}

@@ -1,4 +1,4 @@
-// Checks what browser.ds says of each type against what a browser gives, and prints what's wrong:
+// Checks what `browser` declares of each type against what a browser gives, and prints what's wrong:
 //
 //   node types.mjs chromium=/path/to/chromium firefox=... webkit=...
 //

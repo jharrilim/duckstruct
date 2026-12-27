@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebOTP API: https://wicg.github.io/web-otp/
+
+pub extern "js" {
+  type OTPCredential: Credential {
+    let code: string
+  }
+  type OTPCredentialRequestOptions = {
+    transport?: [OTPCredentialTransportType]
+  }
+  type OTPCredentialTransportType = "sms"
+}

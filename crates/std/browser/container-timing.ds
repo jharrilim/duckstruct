@@ -1,0 +1,31 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Container Timing API: https://w3c.github.io/container-timing/
+
+pub extern "js" {
+  type ContentfulPaint: PerformanceEntry {
+    let load_time: f64 = "loadTime"
+    let size: f64
+    let natural_width: u32 = "naturalWidth"
+    let natural_height: u32 = "naturalHeight"
+    let id: string
+    let element: Option<Element>
+    let url: string
+    f to_json(self): JsValue = "toJSON"
+    let paint_time: f64 = "paintTime"
+    let presentation_time: Option<f64> = "presentationTime"
+    let render_time: f64 = "renderTime"
+  }
+  type PerformanceContainerTiming: PerformanceEntry {
+    let identifier: string
+    let root_element: Option<HTMLElement> = "rootElement"
+    let size: f64
+    let largest_new_element_paint: ContentfulPaint = "largestNewElementPaint"
+    let largest_contentful_paint: Option<LargestContentfulPaint> = "largestContentfulPaint"
+    let first_contentful_paint: PerformancePaintTiming = "firstContentfulPaint"
+    f to_json(self): JsValue = "toJSON"
+    let paint_time: f64 = "paintTime"
+    let presentation_time: Option<f64> = "presentationTime"
+    let render_time: f64 = "renderTime"
+  }
+}

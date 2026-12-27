@@ -1,0 +1,27 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Storage Buckets API: https://wicg.github.io/storage-buckets/
+
+pub extern "js" {
+  type StorageBucket {
+    let name: string
+    f persist(self): Task<Result<boolean, BrowserError>>
+    f persisted(self): Task<Result<boolean, BrowserError>>
+    f estimate(self): Task<Result<StorageEstimate, BrowserError>>
+    f set_expires(self, expires: f64): Task<Result<_, BrowserError>> = "setExpires"
+    f expires(self): Task<Result<Option<f64>, BrowserError>>
+    let indexed_db: IDBFactory = "indexedDB"
+    let caches: CacheStorage
+    f get_directory(self): Task<Result<FileSystemDirectoryHandle, BrowserError>> = "getDirectory"
+  }
+  type StorageBucketManager {
+    f open(self, name: string, options?: StorageBucketOptions): Task<Result<StorageBucket, BrowserError>>
+    f keys(self): Task<Result<[string], BrowserError>>
+    f delete(self, name: string): Task<Result<_, BrowserError>>
+  }
+  type StorageBucketOptions = {
+    persisted?: boolean
+    quota?: f64
+    expires?: f64
+  }
+}

@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_disjoint_timer_query_webgl2 Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/
+
+pub extern "js" {
+  type EXT_disjoint_timer_query_webgl2 {
+    let QUERY_COUNTER_BITS_EXT: u32
+    let TIME_ELAPSED_EXT: u32
+    let TIMESTAMP_EXT: u32
+    let GPU_DISJOINT_EXT: u32
+    f query_counter_ext(self, query: WebGLQuery, target: u32) = "queryCounterEXT"
+  }
+}

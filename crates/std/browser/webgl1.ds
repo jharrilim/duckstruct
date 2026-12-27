@@ -1,0 +1,492 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL Specification: https://registry.khronos.org/webgl/specs/latest/1.0/
+
+pub extern "js" {
+  type WebGLActiveInfo {
+    let size: i32
+    let type: u32
+    let name: string
+  }
+  type WebGLBuffer: WebGLObject {}
+  type WebGLContextEvent: Event {
+    f new(type: string, event_init?: WebGLContextEventInit): WebGLContextEvent
+    let status_message: string = "statusMessage"
+  }
+  type WebGLFramebuffer: WebGLObject {}
+  type WebGLObject {
+    label: string
+  }
+  type WebGLProgram: WebGLObject {}
+  type WebGLRenderbuffer: WebGLObject {}
+  type WebGLRenderingContext {
+    let DEPTH_BUFFER_BIT: u32
+    let STENCIL_BUFFER_BIT: u32
+    let COLOR_BUFFER_BIT: u32
+    let POINTS: u32
+    let LINES: u32
+    let LINE_LOOP: u32
+    let LINE_STRIP: u32
+    let TRIANGLES: u32
+    let TRIANGLE_STRIP: u32
+    let TRIANGLE_FAN: u32
+    let ZERO: u32
+    let ONE: u32
+    let SRC_COLOR: u32
+    let ONE_MINUS_SRC_COLOR: u32
+    let SRC_ALPHA: u32
+    let ONE_MINUS_SRC_ALPHA: u32
+    let DST_ALPHA: u32
+    let ONE_MINUS_DST_ALPHA: u32
+    let DST_COLOR: u32
+    let ONE_MINUS_DST_COLOR: u32
+    let SRC_ALPHA_SATURATE: u32
+    let FUNC_ADD: u32
+    let BLEND_EQUATION: u32
+    let BLEND_EQUATION_RGB: u32
+    let BLEND_EQUATION_ALPHA: u32
+    let FUNC_SUBTRACT: u32
+    let FUNC_REVERSE_SUBTRACT: u32
+    let BLEND_DST_RGB: u32
+    let BLEND_SRC_RGB: u32
+    let BLEND_DST_ALPHA: u32
+    let BLEND_SRC_ALPHA: u32
+    let CONSTANT_COLOR: u32
+    let ONE_MINUS_CONSTANT_COLOR: u32
+    let CONSTANT_ALPHA: u32
+    let ONE_MINUS_CONSTANT_ALPHA: u32
+    let BLEND_COLOR: u32
+    let ARRAY_BUFFER: u32
+    let ELEMENT_ARRAY_BUFFER: u32
+    let ARRAY_BUFFER_BINDING: u32
+    let ELEMENT_ARRAY_BUFFER_BINDING: u32
+    let STREAM_DRAW: u32
+    let STATIC_DRAW: u32
+    let DYNAMIC_DRAW: u32
+    let BUFFER_SIZE: u32
+    let BUFFER_USAGE: u32
+    let CURRENT_VERTEX_ATTRIB: u32
+    let FRONT: u32
+    let BACK: u32
+    let FRONT_AND_BACK: u32
+    let CULL_FACE: u32
+    let BLEND: u32
+    let DITHER: u32
+    let STENCIL_TEST: u32
+    let DEPTH_TEST: u32
+    let SCISSOR_TEST: u32
+    let POLYGON_OFFSET_FILL: u32
+    let SAMPLE_ALPHA_TO_COVERAGE: u32
+    let SAMPLE_COVERAGE: u32
+    let NO_ERROR: u32
+    let INVALID_ENUM: u32
+    let INVALID_VALUE: u32
+    let INVALID_OPERATION: u32
+    let OUT_OF_MEMORY: u32
+    let CW: u32
+    let CCW: u32
+    let LINE_WIDTH: u32
+    let ALIASED_POINT_SIZE_RANGE: u32
+    let ALIASED_LINE_WIDTH_RANGE: u32
+    let CULL_FACE_MODE: u32
+    let FRONT_FACE: u32
+    let DEPTH_RANGE: u32
+    let DEPTH_WRITEMASK: u32
+    let DEPTH_CLEAR_VALUE: u32
+    let DEPTH_FUNC: u32
+    let STENCIL_CLEAR_VALUE: u32
+    let STENCIL_FUNC: u32
+    let STENCIL_FAIL: u32
+    let STENCIL_PASS_DEPTH_FAIL: u32
+    let STENCIL_PASS_DEPTH_PASS: u32
+    let STENCIL_REF: u32
+    let STENCIL_VALUE_MASK: u32
+    let STENCIL_WRITEMASK: u32
+    let STENCIL_BACK_FUNC: u32
+    let STENCIL_BACK_FAIL: u32
+    let STENCIL_BACK_PASS_DEPTH_FAIL: u32
+    let STENCIL_BACK_PASS_DEPTH_PASS: u32
+    let STENCIL_BACK_REF: u32
+    let STENCIL_BACK_VALUE_MASK: u32
+    let STENCIL_BACK_WRITEMASK: u32
+    let VIEWPORT: u32
+    let SCISSOR_BOX: u32
+    let COLOR_CLEAR_VALUE: u32
+    let COLOR_WRITEMASK: u32
+    let UNPACK_ALIGNMENT: u32
+    let PACK_ALIGNMENT: u32
+    let MAX_TEXTURE_SIZE: u32
+    let MAX_VIEWPORT_DIMS: u32
+    let SUBPIXEL_BITS: u32
+    let RED_BITS: u32
+    let GREEN_BITS: u32
+    let BLUE_BITS: u32
+    let ALPHA_BITS: u32
+    let DEPTH_BITS: u32
+    let STENCIL_BITS: u32
+    let POLYGON_OFFSET_UNITS: u32
+    let POLYGON_OFFSET_FACTOR: u32
+    let TEXTURE_BINDING_2D: u32
+    let SAMPLE_BUFFERS: u32
+    let SAMPLES: u32
+    let SAMPLE_COVERAGE_VALUE: u32
+    let SAMPLE_COVERAGE_INVERT: u32
+    let COMPRESSED_TEXTURE_FORMATS: u32
+    let DONT_CARE: u32
+    let FASTEST: u32
+    let NICEST: u32
+    let GENERATE_MIPMAP_HINT: u32
+    let BYTE: u32
+    let UNSIGNED_BYTE: u32
+    let SHORT: u32
+    let UNSIGNED_SHORT: u32
+    let INT: u32
+    let UNSIGNED_INT: u32
+    let FLOAT: u32
+    let DEPTH_COMPONENT: u32
+    let ALPHA: u32
+    let RGB: u32
+    let RGBA: u32
+    let LUMINANCE: u32
+    let LUMINANCE_ALPHA: u32
+    let UNSIGNED_SHORT_4_4_4_4: u32
+    let UNSIGNED_SHORT_5_5_5_1: u32
+    let UNSIGNED_SHORT_5_6_5: u32
+    let FRAGMENT_SHADER: u32
+    let VERTEX_SHADER: u32
+    let MAX_VERTEX_ATTRIBS: u32
+    let MAX_VERTEX_UNIFORM_VECTORS: u32
+    let MAX_VARYING_VECTORS: u32
+    let MAX_COMBINED_TEXTURE_IMAGE_UNITS: u32
+    let MAX_VERTEX_TEXTURE_IMAGE_UNITS: u32
+    let MAX_TEXTURE_IMAGE_UNITS: u32
+    let MAX_FRAGMENT_UNIFORM_VECTORS: u32
+    let SHADER_TYPE: u32
+    let DELETE_STATUS: u32
+    let LINK_STATUS: u32
+    let VALIDATE_STATUS: u32
+    let ATTACHED_SHADERS: u32
+    let ACTIVE_UNIFORMS: u32
+    let ACTIVE_ATTRIBUTES: u32
+    let SHADING_LANGUAGE_VERSION: u32
+    let CURRENT_PROGRAM: u32
+    let NEVER: u32
+    let LESS: u32
+    let EQUAL: u32
+    let LEQUAL: u32
+    let GREATER: u32
+    let NOTEQUAL: u32
+    let GEQUAL: u32
+    let ALWAYS: u32
+    let KEEP: u32
+    let REPLACE: u32
+    let INCR: u32
+    let DECR: u32
+    let INVERT: u32
+    let INCR_WRAP: u32
+    let DECR_WRAP: u32
+    let VENDOR: u32
+    let RENDERER: u32
+    let VERSION: u32
+    let NEAREST: u32
+    let LINEAR: u32
+    let NEAREST_MIPMAP_NEAREST: u32
+    let LINEAR_MIPMAP_NEAREST: u32
+    let NEAREST_MIPMAP_LINEAR: u32
+    let LINEAR_MIPMAP_LINEAR: u32
+    let TEXTURE_MAG_FILTER: u32
+    let TEXTURE_MIN_FILTER: u32
+    let TEXTURE_WRAP_S: u32
+    let TEXTURE_WRAP_T: u32
+    let TEXTURE_2D: u32
+    let TEXTURE: u32
+    let TEXTURE_CUBE_MAP: u32
+    let TEXTURE_BINDING_CUBE_MAP: u32
+    let TEXTURE_CUBE_MAP_POSITIVE_X: u32
+    let TEXTURE_CUBE_MAP_NEGATIVE_X: u32
+    let TEXTURE_CUBE_MAP_POSITIVE_Y: u32
+    let TEXTURE_CUBE_MAP_NEGATIVE_Y: u32
+    let TEXTURE_CUBE_MAP_POSITIVE_Z: u32
+    let TEXTURE_CUBE_MAP_NEGATIVE_Z: u32
+    let MAX_CUBE_MAP_TEXTURE_SIZE: u32
+    let TEXTURE0: u32
+    let TEXTURE1: u32
+    let TEXTURE2: u32
+    let TEXTURE3: u32
+    let TEXTURE4: u32
+    let TEXTURE5: u32
+    let TEXTURE6: u32
+    let TEXTURE7: u32
+    let TEXTURE8: u32
+    let TEXTURE9: u32
+    let TEXTURE10: u32
+    let TEXTURE11: u32
+    let TEXTURE12: u32
+    let TEXTURE13: u32
+    let TEXTURE14: u32
+    let TEXTURE15: u32
+    let TEXTURE16: u32
+    let TEXTURE17: u32
+    let TEXTURE18: u32
+    let TEXTURE19: u32
+    let TEXTURE20: u32
+    let TEXTURE21: u32
+    let TEXTURE22: u32
+    let TEXTURE23: u32
+    let TEXTURE24: u32
+    let TEXTURE25: u32
+    let TEXTURE26: u32
+    let TEXTURE27: u32
+    let TEXTURE28: u32
+    let TEXTURE29: u32
+    let TEXTURE30: u32
+    let TEXTURE31: u32
+    let ACTIVE_TEXTURE: u32
+    let REPEAT: u32
+    let CLAMP_TO_EDGE: u32
+    let MIRRORED_REPEAT: u32
+    let FLOAT_VEC2: u32
+    let FLOAT_VEC3: u32
+    let FLOAT_VEC4: u32
+    let INT_VEC2: u32
+    let INT_VEC3: u32
+    let INT_VEC4: u32
+    let BOOL: u32
+    let BOOL_VEC2: u32
+    let BOOL_VEC3: u32
+    let BOOL_VEC4: u32
+    let FLOAT_MAT2: u32
+    let FLOAT_MAT3: u32
+    let FLOAT_MAT4: u32
+    let SAMPLER_2D: u32
+    let SAMPLER_CUBE: u32
+    let VERTEX_ATTRIB_ARRAY_ENABLED: u32
+    let VERTEX_ATTRIB_ARRAY_SIZE: u32
+    let VERTEX_ATTRIB_ARRAY_STRIDE: u32
+    let VERTEX_ATTRIB_ARRAY_TYPE: u32
+    let VERTEX_ATTRIB_ARRAY_NORMALIZED: u32
+    let VERTEX_ATTRIB_ARRAY_POINTER: u32
+    let VERTEX_ATTRIB_ARRAY_BUFFER_BINDING: u32
+    let IMPLEMENTATION_COLOR_READ_TYPE: u32
+    let IMPLEMENTATION_COLOR_READ_FORMAT: u32
+    let COMPILE_STATUS: u32
+    let LOW_FLOAT: u32
+    let MEDIUM_FLOAT: u32
+    let HIGH_FLOAT: u32
+    let LOW_INT: u32
+    let MEDIUM_INT: u32
+    let HIGH_INT: u32
+    let FRAMEBUFFER: u32
+    let RENDERBUFFER: u32
+    let RGBA4: u32
+    let RGB5_A1: u32
+    let RGBA8: u32
+    let RGB565: u32
+    let DEPTH_COMPONENT16: u32
+    let STENCIL_INDEX8: u32
+    let DEPTH_STENCIL: u32
+    let RENDERBUFFER_WIDTH: u32
+    let RENDERBUFFER_HEIGHT: u32
+    let RENDERBUFFER_INTERNAL_FORMAT: u32
+    let RENDERBUFFER_RED_SIZE: u32
+    let RENDERBUFFER_GREEN_SIZE: u32
+    let RENDERBUFFER_BLUE_SIZE: u32
+    let RENDERBUFFER_ALPHA_SIZE: u32
+    let RENDERBUFFER_DEPTH_SIZE: u32
+    let RENDERBUFFER_STENCIL_SIZE: u32
+    let FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE: u32
+    let FRAMEBUFFER_ATTACHMENT_OBJECT_NAME: u32
+    let FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL: u32
+    let FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE: u32
+    let COLOR_ATTACHMENT0: u32
+    let DEPTH_ATTACHMENT: u32
+    let STENCIL_ATTACHMENT: u32
+    let DEPTH_STENCIL_ATTACHMENT: u32
+    let NONE: u32
+    let FRAMEBUFFER_COMPLETE: u32
+    let FRAMEBUFFER_INCOMPLETE_ATTACHMENT: u32
+    let FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT: u32
+    let FRAMEBUFFER_INCOMPLETE_DIMENSIONS: u32
+    let FRAMEBUFFER_UNSUPPORTED: u32
+    let FRAMEBUFFER_BINDING: u32
+    let RENDERBUFFER_BINDING: u32
+    let MAX_RENDERBUFFER_SIZE: u32
+    let INVALID_FRAMEBUFFER_OPERATION: u32
+    let UNPACK_FLIP_Y_WEBGL: u32
+    let UNPACK_PREMULTIPLY_ALPHA_WEBGL: u32
+    let CONTEXT_LOST_WEBGL: u32
+    let UNPACK_COLORSPACE_CONVERSION_WEBGL: u32
+    let BROWSER_DEFAULT_WEBGL: u32
+    let canvas: HTMLCanvasElement | OffscreenCanvas
+    let drawing_buffer_width: i32 = "drawingBufferWidth"
+    let drawing_buffer_height: i32 = "drawingBufferHeight"
+    let drawing_buffer_format: u32 = "drawingBufferFormat"
+    drawing_buffer_color_space: PredefinedColorSpace = "drawingBufferColorSpace"
+    unpack_color_space: PredefinedColorSpace = "unpackColorSpace"
+    f get_context_attributes(self): Option<WebGLContextAttributes> = "getContextAttributes"
+    f is_context_lost(self): boolean = "isContextLost"
+    f get_supported_extensions(self): Option<[string]> = "getSupportedExtensions"
+    f get_extension(self, name: string): Option<ExtensionOf<name>> = "getExtension"
+    f drawing_buffer_storage(self, sized_format: u32, width: u32, height: u32) = "drawingBufferStorage"
+    f active_texture(self, texture: u32) = "activeTexture"
+    f attach_shader(self, program: WebGLProgram, shader: WebGLShader) = "attachShader"
+    f bind_attrib_location(self, program: WebGLProgram, index: u32, name: string) = "bindAttribLocation"
+    f bind_buffer(self, target: u32, buffer: Option<WebGLBuffer>) = "bindBuffer"
+    f bind_framebuffer(self, target: u32, framebuffer: Option<WebGLFramebuffer>) = "bindFramebuffer"
+    f bind_renderbuffer(self, target: u32, renderbuffer: Option<WebGLRenderbuffer>) = "bindRenderbuffer"
+    f bind_texture(self, target: u32, texture: Option<WebGLTexture>) = "bindTexture"
+    f blend_color(self, red: f64, green: f64, blue: f64, alpha: f64) = "blendColor"
+    f blend_equation(self, mode: u32) = "blendEquation"
+    f blend_equation_separate(self, mode_rgb: u32, mode_alpha: u32) = "blendEquationSeparate"
+    f blend_func(self, sfactor: u32, dfactor: u32) = "blendFunc"
+    f blend_func_separate(self, src_rgb: u32, dst_rgb: u32, src_alpha: u32, dst_alpha: u32) = "blendFuncSeparate"
+    f check_framebuffer_status(self, target: u32): u32 = "checkFramebufferStatus"
+    f clear(self, mask: u32)
+    f clear_color(self, red: f64, green: f64, blue: f64, alpha: f64) = "clearColor"
+    f clear_depth(self, depth: f64) = "clearDepth"
+    f clear_stencil(self, s: i32) = "clearStencil"
+    f color_mask(self, red: boolean, green: boolean, blue: boolean, alpha: boolean) = "colorMask"
+    f compile_shader(self, shader: WebGLShader) = "compileShader"
+    f copy_tex_image_2d(self, target: u32, level: i32, internalformat: u32, x: i32, y: i32, width: i32, height: i32, border: i32) = "copyTexImage2D"
+    f copy_tex_sub_image_2d(self, target: u32, level: i32, xoffset: i32, yoffset: i32, x: i32, y: i32, width: i32, height: i32) = "copyTexSubImage2D"
+    f create_buffer(self): WebGLBuffer = "createBuffer"
+    f create_framebuffer(self): WebGLFramebuffer = "createFramebuffer"
+    f create_program(self): WebGLProgram = "createProgram"
+    f create_renderbuffer(self): WebGLRenderbuffer = "createRenderbuffer"
+    f create_shader(self, type: u32): Option<WebGLShader> = "createShader"
+    f create_texture(self): WebGLTexture = "createTexture"
+    f cull_face(self, mode: u32) = "cullFace"
+    f delete_buffer(self, buffer: Option<WebGLBuffer>) = "deleteBuffer"
+    f delete_framebuffer(self, framebuffer: Option<WebGLFramebuffer>) = "deleteFramebuffer"
+    f delete_program(self, program: Option<WebGLProgram>) = "deleteProgram"
+    f delete_renderbuffer(self, renderbuffer: Option<WebGLRenderbuffer>) = "deleteRenderbuffer"
+    f delete_shader(self, shader: Option<WebGLShader>) = "deleteShader"
+    f delete_texture(self, texture: Option<WebGLTexture>) = "deleteTexture"
+    f depth_func(self, func: u32) = "depthFunc"
+    f depth_mask(self, flag: boolean) = "depthMask"
+    f depth_range(self, z_near: f64, z_far: f64) = "depthRange"
+    f detach_shader(self, program: WebGLProgram, shader: WebGLShader) = "detachShader"
+    f disable(self, cap: u32)
+    f disable_vertex_attrib_array(self, index: u32) = "disableVertexAttribArray"
+    f draw_arrays(self, mode: u32, first: i32, count: i32) = "drawArrays"
+    f draw_elements(self, mode: u32, count: i32, type: u32, offset: f64) = "drawElements"
+    f enable(self, cap: u32)
+    f enable_vertex_attrib_array(self, index: u32) = "enableVertexAttribArray"
+    f finish(self)
+    f flush(self)
+    f framebuffer_renderbuffer(self, target: u32, attachment: u32, renderbuffertarget: u32, renderbuffer: Option<WebGLRenderbuffer>) = "framebufferRenderbuffer"
+    f framebuffer_texture_2d(self, target: u32, attachment: u32, textarget: u32, texture: Option<WebGLTexture>, level: i32) = "framebufferTexture2D"
+    f front_face(self, mode: u32) = "frontFace"
+    f generate_mipmap(self, target: u32) = "generateMipmap"
+    f get_active_attrib(self, program: WebGLProgram, index: u32): Option<WebGLActiveInfo> = "getActiveAttrib"
+    f get_active_uniform(self, program: WebGLProgram, index: u32): Option<WebGLActiveInfo> = "getActiveUniform"
+    f get_attached_shaders(self, program: WebGLProgram): Option<[WebGLShader]> = "getAttachedShaders"
+    f get_attrib_location(self, program: WebGLProgram, name: string): i32 = "getAttribLocation"
+    f get_buffer_parameter(self, target: u32, pname: u32): JsValue = "getBufferParameter"
+    f get_parameter(self, pname: u32): JsValue = "getParameter"
+    f get_error(self): u32 = "getError"
+    f get_framebuffer_attachment_parameter(self, target: u32, attachment: u32, pname: u32): JsValue = "getFramebufferAttachmentParameter"
+    f get_program_parameter(self, program: WebGLProgram, pname: u32): JsValue = "getProgramParameter"
+    f get_program_info_log(self, program: WebGLProgram): Option<string> = "getProgramInfoLog"
+    f get_renderbuffer_parameter(self, target: u32, pname: u32): JsValue = "getRenderbufferParameter"
+    f get_shader_parameter(self, shader: WebGLShader, pname: u32): JsValue = "getShaderParameter"
+    f get_shader_precision_format(self, shadertype: u32, precisiontype: u32): Option<WebGLShaderPrecisionFormat> = "getShaderPrecisionFormat"
+    f get_shader_info_log(self, shader: WebGLShader): Option<string> = "getShaderInfoLog"
+    f get_shader_source(self, shader: WebGLShader): Option<string> = "getShaderSource"
+    f get_tex_parameter(self, target: u32, pname: u32): JsValue = "getTexParameter"
+    f get_uniform(self, program: WebGLProgram, location: WebGLUniformLocation): JsValue = "getUniform"
+    f get_uniform_location(self, program: WebGLProgram, name: string): Option<WebGLUniformLocation> = "getUniformLocation"
+    f get_vertex_attrib(self, index: u32, pname: u32): JsValue = "getVertexAttrib"
+    f get_vertex_attrib_offset(self, index: u32, pname: u32): f64 = "getVertexAttribOffset"
+    f hint(self, target: u32, mode: u32)
+    f is_buffer(self, buffer: Option<WebGLBuffer>): boolean = "isBuffer"
+    f is_enabled(self, cap: u32): boolean = "isEnabled"
+    f is_framebuffer(self, framebuffer: Option<WebGLFramebuffer>): boolean = "isFramebuffer"
+    f is_program(self, program: Option<WebGLProgram>): boolean = "isProgram"
+    f is_renderbuffer(self, renderbuffer: Option<WebGLRenderbuffer>): boolean = "isRenderbuffer"
+    f is_shader(self, shader: Option<WebGLShader>): boolean = "isShader"
+    f is_texture(self, texture: Option<WebGLTexture>): boolean = "isTexture"
+    f line_width(self, width: f64) = "lineWidth"
+    f link_program(self, program: WebGLProgram) = "linkProgram"
+    f pixel_storei(self, pname: u32, param: i32) = "pixelStorei"
+    f polygon_offset(self, factor: f64, units: f64) = "polygonOffset"
+    f renderbuffer_storage(self, target: u32, internalformat: u32, width: i32, height: i32) = "renderbufferStorage"
+    f sample_coverage(self, value: f64, invert: boolean) = "sampleCoverage"
+    f scissor(self, x: i32, y: i32, width: i32, height: i32)
+    f shader_source(self, shader: WebGLShader, source: string) = "shaderSource"
+    f stencil_func(self, func: u32, ref: i32, mask: u32) = "stencilFunc"
+    f stencil_func_separate(self, face: u32, func: u32, ref: i32, mask: u32) = "stencilFuncSeparate"
+    f stencil_mask(self, mask: u32) = "stencilMask"
+    f stencil_mask_separate(self, face: u32, mask: u32) = "stencilMaskSeparate"
+    f stencil_op(self, fail: u32, zfail: u32, zpass: u32) = "stencilOp"
+    f stencil_op_separate(self, face: u32, fail: u32, zfail: u32, zpass: u32) = "stencilOpSeparate"
+    f tex_parameterf(self, target: u32, pname: u32, param: f64) = "texParameterf"
+    f tex_parameteri(self, target: u32, pname: u32, param: i32) = "texParameteri"
+    f uniform1f(self, location: Option<WebGLUniformLocation>, x: f64)
+    f uniform2f(self, location: Option<WebGLUniformLocation>, x: f64, y: f64)
+    f uniform3f(self, location: Option<WebGLUniformLocation>, x: f64, y: f64, z: f64)
+    f uniform4f(self, location: Option<WebGLUniformLocation>, x: f64, y: f64, z: f64, w: f64)
+    f uniform1i(self, location: Option<WebGLUniformLocation>, x: i32)
+    f uniform2i(self, location: Option<WebGLUniformLocation>, x: i32, y: i32)
+    f uniform3i(self, location: Option<WebGLUniformLocation>, x: i32, y: i32, z: i32)
+    f uniform4i(self, location: Option<WebGLUniformLocation>, x: i32, y: i32, z: i32, w: i32)
+    f use_program(self, program: Option<WebGLProgram>) = "useProgram"
+    f validate_program(self, program: WebGLProgram) = "validateProgram"
+    f vertex_attrib1f(self, index: u32, x: f64) = "vertexAttrib1f"
+    f vertex_attrib2f(self, index: u32, x: f64, y: f64) = "vertexAttrib2f"
+    f vertex_attrib3f(self, index: u32, x: f64, y: f64, z: f64) = "vertexAttrib3f"
+    f vertex_attrib4f(self, index: u32, x: f64, y: f64, z: f64, w: f64) = "vertexAttrib4f"
+    f vertex_attrib1fv(self, index: u32, values: Float32Array | [f64]) = "vertexAttrib1fv"
+    f vertex_attrib2fv(self, index: u32, values: Float32Array | [f64]) = "vertexAttrib2fv"
+    f vertex_attrib3fv(self, index: u32, values: Float32Array | [f64]) = "vertexAttrib3fv"
+    f vertex_attrib4fv(self, index: u32, values: Float32Array | [f64]) = "vertexAttrib4fv"
+    f vertex_attrib_pointer(self, index: u32, size: i32, type: u32, normalized: boolean, stride: i32, offset: f64) = "vertexAttribPointer"
+    f viewport(self, x: i32, y: i32, width: i32, height: i32)
+    f make_xr_compatible(self): Task<Result<_, BrowserError>> = "makeXRCompatible"
+    f buffer_data(self, target: u32, size: f64, usage: u32) = "bufferData"
+    f buffer_data(self, target: u32, data: Option<BufferSource>, usage: u32) = "bufferData"
+    f buffer_sub_data(self, target: u32, offset: f64, data: BufferSource) = "bufferSubData"
+    f compressed_tex_image_2d(self, target: u32, level: i32, internalformat: u32, width: i32, height: i32, border: i32, data: BufferSource) = "compressedTexImage2D"
+    f compressed_tex_sub_image_2d(self, target: u32, level: i32, xoffset: i32, yoffset: i32, width: i32, height: i32, format: u32, data: BufferSource) = "compressedTexSubImage2D"
+    f read_pixels(self, x: i32, y: i32, width: i32, height: i32, format: u32, type: u32, pixels: Option<BufferSource>): Filled<pixels> = "readPixels"
+    f tex_image_2d(self, target: u32, level: i32, internalformat: i32, width: i32, height: i32, border: i32, format: u32, type: u32, pixels: Option<BufferSource>) = "texImage2D"
+    f tex_image_2d(self, target: u32, level: i32, internalformat: i32, format: u32, type: u32, source: ImageBitmap | ImageData | HTMLImageElement | HTMLCanvasElement | HTMLVideoElement | OffscreenCanvas | VideoFrame) = "texImage2D"
+    f tex_sub_image_2d(self, target: u32, level: i32, xoffset: i32, yoffset: i32, width: i32, height: i32, format: u32, type: u32, pixels: Option<BufferSource>) = "texSubImage2D"
+    f tex_sub_image_2d(self, target: u32, level: i32, xoffset: i32, yoffset: i32, format: u32, type: u32, source: ImageBitmap | ImageData | HTMLImageElement | HTMLCanvasElement | HTMLVideoElement | OffscreenCanvas | VideoFrame) = "texSubImage2D"
+    f uniform1fv(self, location: Option<WebGLUniformLocation>, v: Float32Array | [f64])
+    f uniform2fv(self, location: Option<WebGLUniformLocation>, v: Float32Array | [f64])
+    f uniform3fv(self, location: Option<WebGLUniformLocation>, v: Float32Array | [f64])
+    f uniform4fv(self, location: Option<WebGLUniformLocation>, v: Float32Array | [f64])
+    f uniform1iv(self, location: Option<WebGLUniformLocation>, v: Int32Array | [i32])
+    f uniform2iv(self, location: Option<WebGLUniformLocation>, v: Int32Array | [i32])
+    f uniform3iv(self, location: Option<WebGLUniformLocation>, v: Int32Array | [i32])
+    f uniform4iv(self, location: Option<WebGLUniformLocation>, v: Int32Array | [i32])
+    f uniform_matrix2fv(self, location: Option<WebGLUniformLocation>, transpose: boolean, value: Float32Array | [f64]) = "uniformMatrix2fv"
+    f uniform_matrix3fv(self, location: Option<WebGLUniformLocation>, transpose: boolean, value: Float32Array | [f64]) = "uniformMatrix3fv"
+    f uniform_matrix4fv(self, location: Option<WebGLUniformLocation>, transpose: boolean, value: Float32Array | [f64]) = "uniformMatrix4fv"
+  }
+  type WebGLShader: WebGLObject {}
+  type WebGLShaderPrecisionFormat {
+    let range_min: i32 = "rangeMin"
+    let range_max: i32 = "rangeMax"
+    let precision: i32
+  }
+  type WebGLTexture: WebGLObject {}
+  type WebGLUniformLocation {}
+  type WebGLContextAttributes = {
+    alpha?: boolean
+    depth?: boolean
+    stencil?: boolean
+    antialias?: boolean
+    premultiplied_alpha?: boolean = "premultipliedAlpha"
+    preserve_drawing_buffer?: boolean = "preserveDrawingBuffer"
+    power_preference?: WebGLPowerPreference = "powerPreference"
+    fail_if_major_performance_caveat?: boolean = "failIfMajorPerformanceCaveat"
+    desynchronized?: boolean
+    xr_compatible?: boolean = "xrCompatible"
+  }
+  type WebGLContextEventInit: EventInit = {
+    status_message?: string = "statusMessage"
+  }
+  type WebGLPowerPreference = "default" | "low-power" | "high-performance"
+}

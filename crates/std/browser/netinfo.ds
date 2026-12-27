@@ -1,0 +1,17 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Network Information API: https://wicg.github.io/netinfo/
+
+pub extern "js" {
+  type NetworkInformation: EventTarget {
+    let type: ConnectionType
+    let effective_type: EffectiveConnectionType = "effectiveType"
+    let downlink_max: f64 = "downlinkMax"
+    let downlink: f64
+    let rtt: f64
+    onchange: Option<f(Event)>
+    let save_data: boolean = "saveData"
+  }
+  type ConnectionType = "bluetooth" | "cellular" | "ethernet" | "mixed" | "none" | "other" | "unknown" | "wifi" | "wimax"
+  type EffectiveConnectionType = "2g" | "3g" | "4g" | "slow-2g"
+}

@@ -1,0 +1,7 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Page Lifecycle: https://wicg.github.io/page-lifecycle/
+
+pub extern "js" {
+  type ClientLifecycleState = "active" | "frozen"
+}

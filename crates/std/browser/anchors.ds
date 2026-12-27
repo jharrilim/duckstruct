@@ -1,0 +1,16 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebXR Anchors Module: https://immersive-web.github.io/anchors/
+
+pub extern "js" {
+  type XRAnchor {
+    let anchor_space: XRSpace = "anchorSpace"
+    f request_persistent_handle(self): Task<Result<string, BrowserError>> = "requestPersistentHandle"
+    f delete(self)
+  }
+  type XRAnchorSet {
+    let size: u32
+    f has(self, key: XRAnchor): boolean
+    f for(self): [XRAnchor]
+  }
+}

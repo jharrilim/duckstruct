@@ -1,0 +1,295 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Filter Effects Module Level 1: https://drafts.csswg.org/filter-effects-1/
+
+pub extern "js" {
+  type SVGComponentTransferFunctionElement: SVGElement {
+    let SVG_FECOMPONENTTRANSFER_TYPE_UNKNOWN: i32
+    let SVG_FECOMPONENTTRANSFER_TYPE_IDENTITY: i32
+    let SVG_FECOMPONENTTRANSFER_TYPE_TABLE: i32
+    let SVG_FECOMPONENTTRANSFER_TYPE_DISCRETE: i32
+    let SVG_FECOMPONENTTRANSFER_TYPE_LINEAR: i32
+    let SVG_FECOMPONENTTRANSFER_TYPE_GAMMA: i32
+    let type: SVGAnimatedEnumeration
+    let table_values: SVGAnimatedNumberList = "tableValues"
+    let slope: SVGAnimatedNumber
+    let intercept: SVGAnimatedNumber
+    let amplitude: SVGAnimatedNumber
+    let exponent: SVGAnimatedNumber
+    let offset: SVGAnimatedNumber
+  }
+  type SVGFEBlendElement: SVGElement {
+    let SVG_FEBLEND_MODE_UNKNOWN: i32
+    let SVG_FEBLEND_MODE_NORMAL: i32
+    let SVG_FEBLEND_MODE_MULTIPLY: i32
+    let SVG_FEBLEND_MODE_SCREEN: i32
+    let SVG_FEBLEND_MODE_DARKEN: i32
+    let SVG_FEBLEND_MODE_LIGHTEN: i32
+    let SVG_FEBLEND_MODE_OVERLAY: i32
+    let SVG_FEBLEND_MODE_COLOR_DODGE: i32
+    let SVG_FEBLEND_MODE_COLOR_BURN: i32
+    let SVG_FEBLEND_MODE_HARD_LIGHT: i32
+    let SVG_FEBLEND_MODE_SOFT_LIGHT: i32
+    let SVG_FEBLEND_MODE_DIFFERENCE: i32
+    let SVG_FEBLEND_MODE_EXCLUSION: i32
+    let SVG_FEBLEND_MODE_HUE: i32
+    let SVG_FEBLEND_MODE_SATURATION: i32
+    let SVG_FEBLEND_MODE_COLOR: i32
+    let SVG_FEBLEND_MODE_LUMINOSITY: i32
+    let in1: SVGAnimatedString
+    let in2: SVGAnimatedString
+    let mode: SVGAnimatedEnumeration
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFEColorMatrixElement: SVGElement {
+    let SVG_FECOLORMATRIX_TYPE_UNKNOWN: i32
+    let SVG_FECOLORMATRIX_TYPE_MATRIX: i32
+    let SVG_FECOLORMATRIX_TYPE_SATURATE: i32
+    let SVG_FECOLORMATRIX_TYPE_HUEROTATE: i32
+    let SVG_FECOLORMATRIX_TYPE_LUMINANCETOALPHA: i32
+    let in1: SVGAnimatedString
+    let type: SVGAnimatedEnumeration
+    let values: SVGAnimatedNumberList
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFEComponentTransferElement: SVGElement {
+    let in1: SVGAnimatedString
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFECompositeElement: SVGElement {
+    let SVG_FECOMPOSITE_OPERATOR_UNKNOWN: i32
+    let SVG_FECOMPOSITE_OPERATOR_OVER: i32
+    let SVG_FECOMPOSITE_OPERATOR_IN: i32
+    let SVG_FECOMPOSITE_OPERATOR_OUT: i32
+    let SVG_FECOMPOSITE_OPERATOR_ATOP: i32
+    let SVG_FECOMPOSITE_OPERATOR_XOR: i32
+    let SVG_FECOMPOSITE_OPERATOR_ARITHMETIC: i32
+    let in1: SVGAnimatedString
+    let in2: SVGAnimatedString
+    let operator: SVGAnimatedEnumeration
+    let k1: SVGAnimatedNumber
+    let k2: SVGAnimatedNumber
+    let k3: SVGAnimatedNumber
+    let k4: SVGAnimatedNumber
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFEConvolveMatrixElement: SVGElement {
+    let SVG_EDGEMODE_UNKNOWN: i32
+    let SVG_EDGEMODE_DUPLICATE: i32
+    let SVG_EDGEMODE_WRAP: i32
+    let SVG_EDGEMODE_NONE: i32
+    let in1: SVGAnimatedString
+    let order_x: SVGAnimatedInteger = "orderX"
+    let order_y: SVGAnimatedInteger = "orderY"
+    let kernel_matrix: SVGAnimatedNumberList = "kernelMatrix"
+    let divisor: SVGAnimatedNumber
+    let bias: SVGAnimatedNumber
+    let target_x: SVGAnimatedInteger = "targetX"
+    let target_y: SVGAnimatedInteger = "targetY"
+    let edge_mode: SVGAnimatedEnumeration = "edgeMode"
+    let kernel_unit_length_x: SVGAnimatedNumber = "kernelUnitLengthX"
+    let kernel_unit_length_y: SVGAnimatedNumber = "kernelUnitLengthY"
+    let preserve_alpha: SVGAnimatedBoolean = "preserveAlpha"
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFEDiffuseLightingElement: SVGElement {
+    let in1: SVGAnimatedString
+    let surface_scale: SVGAnimatedNumber = "surfaceScale"
+    let diffuse_constant: SVGAnimatedNumber = "diffuseConstant"
+    let kernel_unit_length_x: SVGAnimatedNumber = "kernelUnitLengthX"
+    let kernel_unit_length_y: SVGAnimatedNumber = "kernelUnitLengthY"
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFEDisplacementMapElement: SVGElement {
+    let SVG_CHANNEL_UNKNOWN: i32
+    let SVG_CHANNEL_R: i32
+    let SVG_CHANNEL_G: i32
+    let SVG_CHANNEL_B: i32
+    let SVG_CHANNEL_A: i32
+    let in1: SVGAnimatedString
+    let in2: SVGAnimatedString
+    let scale: SVGAnimatedNumber
+    let x_channel_selector: SVGAnimatedEnumeration = "xChannelSelector"
+    let y_channel_selector: SVGAnimatedEnumeration = "yChannelSelector"
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFEDistantLightElement: SVGElement {
+    let azimuth: SVGAnimatedNumber
+    let elevation: SVGAnimatedNumber
+  }
+  type SVGFEDropShadowElement: SVGElement {
+    let in1: SVGAnimatedString
+    let dx: SVGAnimatedNumber
+    let dy: SVGAnimatedNumber
+    let std_deviation_x: SVGAnimatedNumber = "stdDeviationX"
+    let std_deviation_y: SVGAnimatedNumber = "stdDeviationY"
+    f set_std_deviation(self, std_deviation_x: f64, std_deviation_y: f64) = "setStdDeviation"
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFEFloodElement: SVGElement {
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFEFuncAElement: SVGComponentTransferFunctionElement {}
+  type SVGFEFuncBElement: SVGComponentTransferFunctionElement {}
+  type SVGFEFuncGElement: SVGComponentTransferFunctionElement {}
+  type SVGFEFuncRElement: SVGComponentTransferFunctionElement {}
+  type SVGFEGaussianBlurElement: SVGElement {
+    let SVG_EDGEMODE_UNKNOWN: i32
+    let SVG_EDGEMODE_DUPLICATE: i32
+    let SVG_EDGEMODE_WRAP: i32
+    let SVG_EDGEMODE_NONE: i32
+    let in1: SVGAnimatedString
+    let std_deviation_x: SVGAnimatedNumber = "stdDeviationX"
+    let std_deviation_y: SVGAnimatedNumber = "stdDeviationY"
+    let edge_mode: SVGAnimatedEnumeration = "edgeMode"
+    f set_std_deviation(self, std_deviation_x: f64, std_deviation_y: f64) = "setStdDeviation"
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFEImageElement: SVGElement {
+    let preserve_aspect_ratio: SVGAnimatedPreserveAspectRatio = "preserveAspectRatio"
+    let cross_origin: SVGAnimatedString = "crossOrigin"
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+    let href: SVGAnimatedString
+  }
+  type SVGFEMergeElement: SVGElement {
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFEMergeNodeElement: SVGElement {
+    let in1: SVGAnimatedString
+  }
+  type SVGFEMorphologyElement: SVGElement {
+    let SVG_MORPHOLOGY_OPERATOR_UNKNOWN: i32
+    let SVG_MORPHOLOGY_OPERATOR_ERODE: i32
+    let SVG_MORPHOLOGY_OPERATOR_DILATE: i32
+    let in1: SVGAnimatedString
+    let operator: SVGAnimatedEnumeration
+    let radius_x: SVGAnimatedNumber = "radiusX"
+    let radius_y: SVGAnimatedNumber = "radiusY"
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFEOffsetElement: SVGElement {
+    let in1: SVGAnimatedString
+    let dx: SVGAnimatedNumber
+    let dy: SVGAnimatedNumber
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFEPointLightElement: SVGElement {
+    let x: SVGAnimatedNumber
+    let y: SVGAnimatedNumber
+    let z: SVGAnimatedNumber
+  }
+  type SVGFESpecularLightingElement: SVGElement {
+    let in1: SVGAnimatedString
+    let surface_scale: SVGAnimatedNumber = "surfaceScale"
+    let specular_constant: SVGAnimatedNumber = "specularConstant"
+    let specular_exponent: SVGAnimatedNumber = "specularExponent"
+    let kernel_unit_length_x: SVGAnimatedNumber = "kernelUnitLengthX"
+    let kernel_unit_length_y: SVGAnimatedNumber = "kernelUnitLengthY"
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFESpotLightElement: SVGElement {
+    let x: SVGAnimatedNumber
+    let y: SVGAnimatedNumber
+    let z: SVGAnimatedNumber
+    let points_at_x: SVGAnimatedNumber = "pointsAtX"
+    let points_at_y: SVGAnimatedNumber = "pointsAtY"
+    let points_at_z: SVGAnimatedNumber = "pointsAtZ"
+    let specular_exponent: SVGAnimatedNumber = "specularExponent"
+    let limiting_cone_angle: SVGAnimatedNumber = "limitingConeAngle"
+  }
+  type SVGFETileElement: SVGElement {
+    let in1: SVGAnimatedString
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFETurbulenceElement: SVGElement {
+    let SVG_TURBULENCE_TYPE_UNKNOWN: i32
+    let SVG_TURBULENCE_TYPE_FRACTALNOISE: i32
+    let SVG_TURBULENCE_TYPE_TURBULENCE: i32
+    let SVG_STITCHTYPE_UNKNOWN: i32
+    let SVG_STITCHTYPE_STITCH: i32
+    let SVG_STITCHTYPE_NOSTITCH: i32
+    let base_frequency_x: SVGAnimatedNumber = "baseFrequencyX"
+    let base_frequency_y: SVGAnimatedNumber = "baseFrequencyY"
+    let num_octaves: SVGAnimatedInteger = "numOctaves"
+    let seed: SVGAnimatedNumber
+    let stitch_tiles: SVGAnimatedEnumeration = "stitchTiles"
+    let type: SVGAnimatedEnumeration
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let result: SVGAnimatedString
+  }
+  type SVGFilterElement: SVGElement {
+    let filter_units: SVGAnimatedEnumeration = "filterUnits"
+    let primitive_units: SVGAnimatedEnumeration = "primitiveUnits"
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+  }
+}

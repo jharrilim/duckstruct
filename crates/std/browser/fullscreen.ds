@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Fullscreen API Standard: https://fullscreen.spec.whatwg.org/
+
+pub extern "js" {
+  type FullscreenKeyboardLock = "browser" | "none"
+  type FullscreenNavigationUI = "auto" | "show" | "hide"
+  type FullscreenOptions = {
+    keyboard_lock?: FullscreenKeyboardLock = "keyboardLock"
+    navigation_ui?: FullscreenNavigationUI = "navigationUI"
+    screen?: ScreenDetailed
+  }
+}

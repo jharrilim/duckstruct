@@ -1,0 +1,38 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Trusted Types: https://w3c.github.io/trusted-types/dist/spec/
+
+pub extern "js" {
+  type TrustedHTML {
+    f to_json(self): string = "toJSON"
+    f to_string(self): string = "toString"
+  }
+  type TrustedHTMLParserOptions {}
+  type TrustedScript {
+    f to_json(self): string = "toJSON"
+    f to_string(self): string = "toString"
+  }
+  type TrustedScriptURL {
+    f to_json(self): string = "toJSON"
+    f to_string(self): string = "toString"
+  }
+  type TrustedTypePolicy {
+    let name: string
+    f create_html(self, input: string, arguments: ...JsValue): TrustedHTML = "createHTML"
+    f create_script(self, input: string, arguments: ...JsValue): TrustedScript = "createScript"
+    f create_script_url(self, input: string, arguments: ...JsValue): TrustedScriptURL = "createScriptURL"
+    f create_parser_options(self, options?: SetHTMLUnsafeOptions, arguments: ...JsValue): TrustedHTMLParserOptions = "createParserOptions"
+  }
+  type TrustedTypePolicyFactory {
+    f create_policy(self, policy_name: string, policy_options?: TrustedTypePolicyOptions): TrustedTypePolicy = "createPolicy"
+    f is_html(self, value: JsValue): boolean = "isHTML"
+    f is_script(self, value: JsValue): boolean = "isScript"
+    f is_script_url(self, value: JsValue): boolean = "isScriptURL"
+    let empty_html: TrustedHTML = "emptyHTML"
+    let empty_script: TrustedScript = "emptyScript"
+    f get_attribute_type(self, tag_name: string, attribute: string, element_ns?: Option<string>, attr_ns?: Option<string>): Option<string> = "getAttributeType"
+    f get_property_type(self, tag_name: string, property: string, element_ns?: Option<string>): Option<string> = "getPropertyType"
+    let default_policy: Option<TrustedTypePolicy> = "defaultPolicy"
+  }
+  type TrustedTypePolicyOptions = {}
+}

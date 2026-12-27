@@ -1,0 +1,23 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_blend_equation_advanced_coherent Extension Draft Specification: https://registry.khronos.org/webgl/extensions/WEBGL_blend_equation_advanced_coherent/
+
+pub extern "js" {
+  type WEBGL_blend_equation_advanced_coherent {
+    let MULTIPLY: u32
+    let SCREEN: u32
+    let OVERLAY: u32
+    let DARKEN: u32
+    let LIGHTEN: u32
+    let COLORDODGE: u32
+    let COLORBURN: u32
+    let HARDLIGHT: u32
+    let SOFTLIGHT: u32
+    let DIFFERENCE: u32
+    let EXCLUSION: u32
+    let HSL_HUE: u32
+    let HSL_SATURATION: u32
+    let HSL_COLOR: u32
+    let HSL_LUMINOSITY: u32
+  }
+}

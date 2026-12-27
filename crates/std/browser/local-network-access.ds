@@ -1,0 +1,7 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Local Network Access: https://wicg.github.io/local-network-access/
+
+pub extern "js" {
+  type IPAddressSpace = "public" | "local" | "loopback"
+}

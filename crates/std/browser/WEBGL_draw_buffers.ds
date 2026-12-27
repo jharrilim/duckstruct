@@ -1,0 +1,43 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_draw_buffers Khronos Ratified Extension Specification: https://registry.khronos.org/webgl/extensions/WEBGL_draw_buffers/
+
+pub extern "js" {
+  type WEBGL_draw_buffers {
+    let COLOR_ATTACHMENT0_WEBGL: u32
+    let COLOR_ATTACHMENT1_WEBGL: u32
+    let COLOR_ATTACHMENT2_WEBGL: u32
+    let COLOR_ATTACHMENT3_WEBGL: u32
+    let COLOR_ATTACHMENT4_WEBGL: u32
+    let COLOR_ATTACHMENT5_WEBGL: u32
+    let COLOR_ATTACHMENT6_WEBGL: u32
+    let COLOR_ATTACHMENT7_WEBGL: u32
+    let COLOR_ATTACHMENT8_WEBGL: u32
+    let COLOR_ATTACHMENT9_WEBGL: u32
+    let COLOR_ATTACHMENT10_WEBGL: u32
+    let COLOR_ATTACHMENT11_WEBGL: u32
+    let COLOR_ATTACHMENT12_WEBGL: u32
+    let COLOR_ATTACHMENT13_WEBGL: u32
+    let COLOR_ATTACHMENT14_WEBGL: u32
+    let COLOR_ATTACHMENT15_WEBGL: u32
+    let DRAW_BUFFER0_WEBGL: u32
+    let DRAW_BUFFER1_WEBGL: u32
+    let DRAW_BUFFER2_WEBGL: u32
+    let DRAW_BUFFER3_WEBGL: u32
+    let DRAW_BUFFER4_WEBGL: u32
+    let DRAW_BUFFER5_WEBGL: u32
+    let DRAW_BUFFER6_WEBGL: u32
+    let DRAW_BUFFER7_WEBGL: u32
+    let DRAW_BUFFER8_WEBGL: u32
+    let DRAW_BUFFER9_WEBGL: u32
+    let DRAW_BUFFER10_WEBGL: u32
+    let DRAW_BUFFER11_WEBGL: u32
+    let DRAW_BUFFER12_WEBGL: u32
+    let DRAW_BUFFER13_WEBGL: u32
+    let DRAW_BUFFER14_WEBGL: u32
+    let DRAW_BUFFER15_WEBGL: u32
+    let MAX_COLOR_ATTACHMENTS_WEBGL: u32
+    let MAX_DRAW_BUFFERS_WEBGL: u32
+    f draw_buffers_webgl(self, buffers: [u32]) = "drawBuffersWEBGL"
+  }
+}

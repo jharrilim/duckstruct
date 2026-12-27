@@ -1,0 +1,18 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Masking Module Level 1: https://drafts.csswg.org/css-masking-1/
+
+pub extern "js" {
+  type SVGClipPathElement: SVGElement {
+    let clip_path_units: SVGAnimatedEnumeration = "clipPathUnits"
+    let transform: SVGAnimatedTransformList
+  }
+  type SVGMaskElement: SVGElement {
+    let mask_units: SVGAnimatedEnumeration = "maskUnits"
+    let mask_content_units: SVGAnimatedEnumeration = "maskContentUnits"
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+  }
+}

@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Test Utils Standard: https://testutils.spec.whatwg.org/
+
+pub extern "js" {
+  type TestUtils {
+    f gc(): Task<Result<_, BrowserError>>
+  }
+}

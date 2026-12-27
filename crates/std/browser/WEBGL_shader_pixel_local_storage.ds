@@ -1,0 +1,33 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_shader_pixel_local_storage Extension Specification: https://registry.khronos.org/webgl/extensions/WEBGL_shader_pixel_local_storage/
+
+pub extern "js" {
+  type WEBGL_shader_pixel_local_storage {
+    let MAX_PIXEL_LOCAL_STORAGE_PLANES_WEBGL: u32
+    let MAX_COMBINED_DRAW_BUFFERS_AND_PIXEL_LOCAL_STORAGE_PLANES_WEBGL: u32
+    let PIXEL_LOCAL_STORAGE_ACTIVE_PLANES_WEBGL: u32
+    let LOAD_OP_ZERO_WEBGL: u32
+    let LOAD_OP_CLEAR_WEBGL: u32
+    let LOAD_OP_LOAD_WEBGL: u32
+    let STORE_OP_STORE_WEBGL: u32
+    let PIXEL_LOCAL_INTERNAL_FORMAT_WEBGL: u32
+    let PIXEL_LOCAL_TEXTURE_NAME_WEBGL: u32
+    let PIXEL_LOCAL_TEXTURE_LEVEL_WEBGL: u32
+    let PIXEL_LOCAL_TEXTURE_LAYER_WEBGL: u32
+    let PIXEL_LOCAL_USAGE_WEBGL: u32
+    let PIXEL_LOCAL_CLEAR_VALUE_FLOAT_WEBGL: u32
+    let PIXEL_LOCAL_CLEAR_VALUE_INT_WEBGL: u32
+    let PIXEL_LOCAL_CLEAR_VALUE_UNSIGNED_INT_WEBGL: u32
+    let PIXEL_LOCAL_USAGE_ALWAYS_NONCOHERENT_BIT_WEBGL: u32
+    f is_coherent(self): boolean = "isCoherent"
+    f framebuffer_texture_pixel_local_storage_webgl(self, plane: i32, texture: Option<WebGLTexture>, level: i32, layer: i32, usage: u32) = "framebufferTexturePixelLocalStorageWEBGL"
+    f framebuffer_pixel_local_clear_valuefv_webgl(self, plane: i32, value: Float32Array | [f64], src_offset?: f64) = "framebufferPixelLocalClearValuefvWEBGL"
+    f framebuffer_pixel_local_clear_valueiv_webgl(self, plane: i32, value: Int32Array | [i32], src_offset?: f64) = "framebufferPixelLocalClearValueivWEBGL"
+    f framebuffer_pixel_local_clear_valueuiv_webgl(self, plane: i32, value: Uint32Array | [u32], src_offset?: f64) = "framebufferPixelLocalClearValueuivWEBGL"
+    f begin_pixel_local_storage_webgl(self, loadops: [u32]) = "beginPixelLocalStorageWEBGL"
+    f end_pixel_local_storage_webgl(self, storeops: [u32]) = "endPixelLocalStorageWEBGL"
+    f pixel_local_storage_barrier_webgl(self) = "pixelLocalStorageBarrierWEBGL"
+    f get_framebuffer_pixel_local_storage_parameter_webgl(self, plane: i32, pname: u32): JsValue = "getFramebufferPixelLocalStorageParameterWEBGL"
+  }
+}

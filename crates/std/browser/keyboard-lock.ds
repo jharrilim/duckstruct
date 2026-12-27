@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Keyboard Lock: https://wicg.github.io/keyboard-lock/
+
+pub extern "js" {
+  type Keyboard: EventTarget {
+    f lock(self, key_codes?: [string]): Task<Result<_, BrowserError>>
+    f unlock(self)
+    f get_layout_map(self): Task<Result<KeyboardLayoutMap, BrowserError>> = "getLayoutMap"
+    onlayoutchange: Option<f(Event)>
+  }
+}

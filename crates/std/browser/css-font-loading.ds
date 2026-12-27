@@ -1,0 +1,90 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Font Loading Module Level 3: https://drafts.csswg.org/css-font-loading-3/
+
+pub extern "js" {
+  type FontFace {
+    f new(family: string, source: string | BufferSource, descriptors?: FontFaceDescriptors): FontFace
+    family: string
+    style: string
+    weight: string
+    width: string
+    unicode_range: string = "unicodeRange"
+    variant: string
+    feature_settings: string = "featureSettings"
+    variation_settings: string = "variationSettings"
+    display: string
+    ascent_override: string = "ascentOverride"
+    descent_override: string = "descentOverride"
+    line_gap_override: string = "lineGapOverride"
+    size_adjust: string = "sizeAdjust"
+    let status: FontFaceLoadStatus
+    f load(self): Task<Result<FontFace, BrowserError>>
+    let loaded: Task<Result<FontFace, BrowserError>>
+    let features: FontFaceFeatures
+    let variations: FontFaceVariations
+    let palettes: FontFacePalettes
+  }
+  type FontFaceFeatures {}
+  type FontFacePalette {
+    let length: u32
+    let usable_with_light_background: boolean = "usableWithLightBackground"
+    let usable_with_dark_background: boolean = "usableWithDarkBackground"
+    f get(self, index: u32): Option<string> = "[]"
+    f for(self): [string]
+  }
+  type FontFacePalettes {
+    let length: u32
+    f get(self, index: u32): Option<FontFacePalette> = "[]"
+    f for(self): [FontFacePalette]
+  }
+  type FontFaceSet: EventTarget {
+    f add(self, font: FontFace): FontFaceSet
+    f delete(self, font: FontFace): boolean
+    f clear(self)
+    onloading: Option<f(FontFaceSetLoadEvent)>
+    onloadingdone: Option<f(FontFaceSetLoadEvent)>
+    onloadingerror: Option<f(FontFaceSetLoadEvent)>
+    f load(self, font: string, text?: string): Task<Result<[FontFace], BrowserError>>
+    f check(self, font: string, text?: string): boolean
+    let ready: Task<Result<FontFaceSet, BrowserError>>
+    let status: FontFaceSetLoadStatus
+    let size: u32
+    f has(self, key: FontFace): boolean
+    f for(self): [FontFace]
+  }
+  type FontFaceSetLoadEvent: Event {
+    f new(type: string, event_init_dict?: FontFaceSetLoadEventInit): FontFaceSetLoadEvent
+    let fontfaces: [FontFace]
+  }
+  type FontFaceVariationAxis {
+    let name: string
+    let axis_tag: string = "axisTag"
+    let minimum_value: f64 = "minimumValue"
+    let maximum_value: f64 = "maximumValue"
+    let default_value: f64 = "defaultValue"
+  }
+  type FontFaceVariations {
+    let size: u32
+    f has(self, key: FontFaceVariationAxis): boolean
+    f for(self): [FontFaceVariationAxis]
+  }
+  type FontFaceDescriptors = {
+    style?: string
+    weight?: string
+    width?: string
+    stretch?: string
+    unicode_range?: string = "unicodeRange"
+    feature_settings?: string = "featureSettings"
+    variation_settings?: string = "variationSettings"
+    display?: string
+    ascent_override?: string = "ascentOverride"
+    descent_override?: string = "descentOverride"
+    line_gap_override?: string = "lineGapOverride"
+  }
+  type FontFaceLoadStatus = "unloaded" | "loading" | "loaded" | "error"
+  type FontFaceSetLoadEventInit: EventInit = {
+    fontfaces?: [FontFace]
+  }
+  type FontFaceSetLoadStatus = "loading" | "loaded"
+}

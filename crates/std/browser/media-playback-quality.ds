@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Media Playback Quality: https://w3c.github.io/media-playback-quality/
+
+pub extern "js" {
+  type VideoPlaybackQuality {
+    let creation_time: f64 = "creationTime"
+    let dropped_video_frames: u32 = "droppedVideoFrames"
+    let total_video_frames: u32 = "totalVideoFrames"
+    let corrupted_video_frames: u32 = "corruptedVideoFrames"
+  }
+}

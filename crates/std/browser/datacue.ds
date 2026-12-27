@@ -1,0 +1,11 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// DataCue API: https://wicg.github.io/datacue/
+
+pub extern "js" {
+  type DataCue: TextTrackCue {
+    f new(start_time: f64, end_time: f64, value: JsValue, type?: string): DataCue
+    value: JsValue
+    let type: string
+  }
+}

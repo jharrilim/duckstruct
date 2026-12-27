@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_stencil_texturing Extension Specification: https://registry.khronos.org/webgl/extensions/WEBGL_stencil_texturing/
+
+pub extern "js" {
+  type WEBGL_stencil_texturing {
+    let DEPTH_STENCIL_TEXTURE_MODE_WEBGL: u32
+    let STENCIL_INDEX_WEBGL: u32
+  }
+}

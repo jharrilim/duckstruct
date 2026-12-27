@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_texture_filter_anisotropic Khronos Ratified Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_texture_filter_anisotropic/
+
+pub extern "js" {
+  type EXT_texture_filter_anisotropic {
+    let TEXTURE_MAX_ANISOTROPY_EXT: u32
+    let MAX_TEXTURE_MAX_ANISOTROPY_EXT: u32
+  }
+}

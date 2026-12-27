@@ -1,0 +1,17 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Pseudo-Elements Module Level 4: https://drafts.csswg.org/css-pseudo-4/
+
+pub extern "js" {
+  type CSSPseudoElement {
+    let type: string
+    let element: Element
+    let parent: Element | CSSPseudoElement
+    let selector_text: string = "selectorText"
+    f pseudo(self, type: string): Option<CSSPseudoElement>
+    f get_box_quads(self, options?: BoxQuadOptions): [DOMQuad] = "getBoxQuads"
+    f convert_quad_from_node(self, quad: DOMQuadInit | DOMQuad, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertQuadFromNode"
+    f convert_rect_from_node(self, rect: DOMRectReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertRectFromNode"
+    f convert_point_from_node(self, point: DOMPointInit | DOMPointReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMPoint = "convertPointFromNode"
+  }
+}

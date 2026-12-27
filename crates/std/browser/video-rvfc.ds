@@ -1,0 +1,18 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// HTMLVideoElement.requestVideoFrameCallback(): https://wicg.github.io/video-rvfc/
+
+pub extern "js" {
+  type VideoFrameCallbackMetadata = {
+    presentation_time: f64 = "presentationTime"
+    expected_display_time: f64 = "expectedDisplayTime"
+    width: u32
+    height: u32
+    media_time: f64 = "mediaTime"
+    presented_frames: u32 = "presentedFrames"
+    processing_duration?: f64 = "processingDuration"
+    capture_time?: f64 = "captureTime"
+    receive_time?: f64 = "receiveTime"
+    rtp_timestamp?: u32 = "rtpTimestamp"
+  }
+}

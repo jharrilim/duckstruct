@@ -1,0 +1,15 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Input Device Capabilities: https://wicg.github.io/input-device-capabilities/
+
+pub extern "js" {
+  type InputDeviceCapabilities {
+    f new(device_init_dict?: InputDeviceCapabilitiesInit): InputDeviceCapabilities
+    let fires_touch_events: boolean = "firesTouchEvents"
+    let pointer_movement_scrolls: boolean = "pointerMovementScrolls"
+  }
+  type InputDeviceCapabilitiesInit = {
+    fires_touch_events?: boolean = "firesTouchEvents"
+    pointer_movement_scrolls?: boolean = "pointerMovementScrolls"
+  }
+}

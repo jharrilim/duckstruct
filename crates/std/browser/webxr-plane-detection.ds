@@ -1,0 +1,19 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebXR Plane Detection Module: https://immersive-web.github.io/plane-detection/
+
+pub extern "js" {
+  type XRPlane {
+    let plane_space: XRSpace = "planeSpace"
+    let polygon: [DOMPointReadOnly]
+    let orientation: Option<XRPlaneOrientation>
+    let last_changed_time: f64 = "lastChangedTime"
+    let semantic_label: Option<string> = "semanticLabel"
+  }
+  type XRPlaneSet {
+    let size: u32
+    f has(self, key: XRPlane): boolean
+    f for(self): [XRPlane]
+  }
+  type XRPlaneOrientation = "horizontal" | "vertical"
+}

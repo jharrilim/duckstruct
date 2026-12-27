@@ -1,0 +1,16 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Conditional Rules Module Level 3: https://drafts.csswg.org/css-conditional-3/
+
+pub extern "js" {
+  type CSSConditionRule: CSSGroupingRule {
+    let condition_text: string = "conditionText"
+  }
+  type CSSMediaRule: CSSConditionRule {
+    let media: MediaList
+    let matches: boolean
+  }
+  type CSSSupportsRule: CSSConditionRule {
+    let matches: boolean
+  }
+}

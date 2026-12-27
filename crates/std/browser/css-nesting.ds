@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Nesting Module Level 1: https://drafts.csswg.org/css-nesting-1/
+
+pub extern "js" {
+  type CSSNestedDeclarations: CSSRule {
+    let style: CSSStyleProperties
+  }
+}

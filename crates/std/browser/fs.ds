@@ -1,0 +1,61 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// File System Standard: https://fs.spec.whatwg.org/
+
+pub extern "js" {
+  type FileSystemDirectoryHandle: FileSystemHandle {
+    f get_file_handle(self, name: string, options?: FileSystemGetFileOptions): Task<Result<FileSystemFileHandle, BrowserError>> = "getFileHandle"
+    f get_directory_handle(self, name: string, options?: FileSystemGetDirectoryOptions): Task<Result<FileSystemDirectoryHandle, BrowserError>> = "getDirectoryHandle"
+    f remove_entry(self, name: string, options?: FileSystemRemoveOptions): Task<Result<_, BrowserError>> = "removeEntry"
+    f resolve(self, possible_descendant: FileSystemHandle): Task<Result<Option<[string]>, BrowserError>>
+    f entries(self): Task<Result<[(string, FileSystemHandle)], BrowserError>> = "for await entries"
+  }
+  type FileSystemFileHandle: FileSystemHandle {
+    f get_file(self): Task<Result<File, BrowserError>> = "getFile"
+    f create_writable(self, options?: FileSystemCreateWritableOptions): Task<Result<FileSystemWritableFileStream, BrowserError>> = "createWritable"
+    f create_sync_access_handle(self): Task<Result<FileSystemSyncAccessHandle, BrowserError>> = "createSyncAccessHandle"
+  }
+  type FileSystemHandle {
+    f query_permission(self, descriptor?: FileSystemHandlePermissionDescriptor): Task<Result<PermissionState, BrowserError>> = "queryPermission"
+    f request_permission(self, descriptor?: FileSystemHandlePermissionDescriptor): Task<Result<PermissionState, BrowserError>> = "requestPermission"
+    let kind: FileSystemHandleKind
+    let name: string
+    f is_same_entry(self, other: FileSystemHandle): Task<Result<boolean, BrowserError>> = "isSameEntry"
+  }
+  type FileSystemSyncAccessHandle {
+    f read(self, buffer: BufferSource, options?: FileSystemReadWriteOptions): Filled<buffer>
+    f write(self, buffer: BufferSource, options?: FileSystemReadWriteOptions): f64
+    f truncate(self, new_size: f64)
+    f get_size(self): f64 = "getSize"
+    f flush(self)
+    f close(self)
+  }
+  type FileSystemWritableFileStream: WritableStream {
+    f write(self, data: BufferSource | Blob | string | WriteParams): Task<Result<_, BrowserError>>
+    f seek(self, position: f64): Task<Result<_, BrowserError>>
+    f truncate(self, size: f64): Task<Result<_, BrowserError>>
+  }
+  type FileSystemCreateWritableOptions = {
+    keep_existing_data?: boolean = "keepExistingData"
+  }
+  type FileSystemGetDirectoryOptions = {
+    create?: boolean
+  }
+  type FileSystemGetFileOptions = {
+    create?: boolean
+  }
+  type FileSystemHandleKind = "file" | "directory"
+  type FileSystemReadWriteOptions = {
+    at?: f64
+  }
+  type FileSystemRemoveOptions = {
+    recursive?: boolean
+  }
+  type WriteCommandType = "write" | "seek" | "truncate"
+  type WriteParams = {
+    type: WriteCommandType
+    size?: Option<f64>
+    position?: Option<f64>
+    data?: Option<BufferSource | Blob | string>
+  }
+}
