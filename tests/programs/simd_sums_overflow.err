@@ -1,0 +1,2 @@
+integer overflow: the result doesn't fit in an i32
+  at main.ds:10:3

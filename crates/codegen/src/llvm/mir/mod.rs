@@ -1273,7 +1273,7 @@ pub(crate) enum ArithOp {
 
 /// What's done with `simd`'s vectors, and the masks that comparing them gives (docs/design/simd.md). What's read or
 /// written is known to be there, and what's worked out to fit: lowering checks it first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum VectorOp {
   /// `(x)`: that number, as many times as the destination has.
   Splat,
@@ -1329,6 +1329,17 @@ pub(crate) enum VectorOp {
   High,
   /// `(a, b)`: the numbers of one and then the other.
   Join,
+  /// `(a, b)`: the first of one, the first of the other, the second of one, and so on.
+  Interleave,
+  /// `(v)`: its numbers at these places, which it has.
+  Swizzle(Box<[u8]>),
+  /// `(a, b)`: the products of each four `u8`s with four `i8`s, added up as an `i32`.
+  Dot4,
+  /// `(a, b)`: the products of each two `i16`s with two others, added up as an `i32`. The one sum that doesn't fit wraps
+  /// to the least there is, which no other gives.
+  Dot2,
+  /// `(table, places)`: which of 16 numbers of a byte is at each of these `u8`s, all under 16.
+  Lookup,
 }
 
 /// A comparison. On numbers, booleans (`Eq`/`Ne` only) or strings, by the operands' kind.

@@ -2756,6 +2756,70 @@ let r = until_signal([2], 3)
     }
   }
 
+  /// What `dot4`, `dot2`, `lookup`, `interleave` and `swizzle` take and give.
+  #[test]
+  fn products_and_places_of_vectors() {
+    let check = |rest: &str| {
+      let main = format!(
+        "use os::{{ args }}\nuse simd::{{ f32x4, i8x16, i8x64, i16x8, i32x4, i32x16, u8x16, u8x32, u8x64 }}\nlet x = u8x16::splat(1)\n\
+         let y = i8x16::splat(1)\nlet w = i16x8::splat(1)\nlet v = f32x4::splat(1)\nlet n = args().length() as i32\n{rest}\n"
+      );
+      check_for(&main, &[], duckstruct_std::Backend::Llvm).1
+    };
+    let fine = "let a: i32x4 = x.dot4(y) + w.dot2(w)\nlet b: i8x16 = y.lookup(x)\nlet c: i8x64 = y.lookup(u8x64::splat(1))\n\
+      let d: u8x32 = x.lookup(x.interleave(x))\nlet e: f32x4 = v.swizzle([3, 3, 0, 1])\nlet back = [3, 2, 1, 0]\n\
+      let g: f32x4 = v.swizzle(back)\nf turned(a) = a.swizzle([1, 0, 3, 2])\nlet h: i32x4 = turned(turned(a))\n\
+      let i: i32x16 = u8x64::splat(1).dot4(c)\nf both(a, b) = a.interleave(b)\nlet j: u8x32 = both(x, x)";
+    assert_eq!(check(fine), "");
+    let known = "`swizzle` needs places that are known when the program is compiled";
+    for (wrong, said) in [
+      ("let a = x.dot4(x)", "expected `i8x16`, found `u8x16`"),
+      ("let a = y.dot4(x)", "error["),
+      ("let a = v.dot2(v)", "error["),
+      (
+        "let a = x.dot4(i8x64::splat(1))",
+        "expected `i8x16`, found `i8x64`",
+      ),
+      ("let a = y.lookup(y)", "found `i8x16`"),
+      ("let a = y.lookup(3)", "found `number`"),
+      ("let a = u8x32::splat(1).lookup(x)", "error["),
+      ("let a = x.interleave(y)", "expected `u8x16`, found `i8x16`"),
+      (
+        "let a = u8x64::splat(1).interleave(u8x64::splat(1))",
+        "error[",
+      ),
+      (
+        "let a = v.swizzle([1, 2, 3])",
+        "`swizzle` takes 4 places, not 3|this array's length is 3",
+      ),
+      (
+        "let a = v.swizzle([1, 2, 3, 4])",
+        "`swizzle` has no place 4: they go from 0 to 3|one of these is 4",
+      ),
+      (
+        "let a = v.swizzle([1, -2, 3, 0])",
+        "`swizzle` has no place -2",
+      ),
+      (
+        "let a = v.swizzle([1, n, 3, 0])",
+        &format!("{known}|write them out"),
+      ),
+      ("let a = v.swizzle(for i in 0..4 { i + n })", known),
+      (
+        "let a = x.swizzle(for i in 0..16 { i + n })",
+        &format!("{known}|`lookup` takes a vector of places"),
+      ),
+      ("let a = v.swizzle([1, 2, 3, 0.5])", "error[type::argument]"),
+      ("let a = v.swizzle(\"1230\")", "error[type::argument]"),
+    ] {
+      let out = check(wrong);
+      assert_eq!(out.matches("error[").count(), 1, "{wrong}:\n{out}");
+      for said in said.split('|') {
+        assert!(out.contains(said), "{wrong}, not {said}:\n{out}");
+      }
+    }
+  }
+
   /// A parameter that says no type may be a vector, if all that's called on it is what one has.
   #[test]
   fn a_parameter_without_a_type_may_be_a_vector() {

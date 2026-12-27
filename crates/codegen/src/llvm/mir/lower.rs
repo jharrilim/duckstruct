@@ -4502,6 +4502,9 @@ impl Lowerer<'_, '_> {
     if let Some(v) = self.vector_of_literal(b, def, args, scope)? {
       return Ok(v);
     }
+    if let Some(v) = self.vector_call(b, def, args, ty, scope)? {
+      return Ok(v);
+    }
     let tycheck = self.generator.tycheck();
     let externals = self.generator.external_functions();
     let callee = tycheck.ty_db.expr(def);

@@ -1,0 +1,14 @@
+// skip-js: `simd` needs a native build
+use simd::{ u8x16, u8x32 }
+
+struct Input { place: u8 }
+let place = Input::decode("{\"place\": 16}")?.place
+
+f looked_up(table: u8x16, places: [u8]): [u8] = for i in 0..places.length() / 32 |places| |out| {
+  table.lookup(u8x32::load(out, i * 32)).store(out, i * 32)
+}
+let table = u8x16::of(for i in 0..16 { (i * i) as u8 })
+let places = for i in 0..64 { i as u8 / 4 }
+print(looked_up(table, places))
+print(table.lookup(u8x32::splat(place).min(u8x32::splat(15))).at(0))
+print(looked_up(table, places.set(51, place).set(35, place - 1)))

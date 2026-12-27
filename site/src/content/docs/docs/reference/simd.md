@@ -35,10 +35,14 @@ A program with them runs on any processor of its kind: see [Which processors](#w
 | [`abs`](#abs) | Returns each number without its sign. |
 | [`at`](#at) | Returns the number at index `i`, from 0. |
 | [`at_most`](#at_most) | Returns a mask of whether each number is less than the one in its place in `other`, or the same. |
+| [`dot2`](#dot2) | Returns the products of each two numbers with the two in their place in `other`, added up. |
+| [`dot4`](#dot4) | Returns the products of each four numbers with the four in their place in `other`, added up. |
 | [`high`](#high) | Returns the second half of the numbers, as a vector. |
+| [`interleave`](#interleave) | Returns the first of these numbers, the first of `other`, the second of these, and so on. |
 | [`join`](#join) | Returns a vector of these numbers, and then those of `high`. |
 | [`less`](#less) | Returns a mask of whether each number is less than the one in its place in `other`. |
 | [`load`](#load) | Returns the vector of the numbers of `xs` from index `at` on. |
+| [`lookup`](#lookup) | Returns the number at each of `places`: this vector is a table of 16. |
 | [`low`](#low) | Returns the first half of the numbers, as a vector. |
 | [`max`](#max) | Returns the larger of each two numbers, or `NaN` where either is. |
 | [`max_lane`](#max_lane) | Returns the largest of the vector's numbers, or `NaN` if one is. |
@@ -53,6 +57,7 @@ A program with them runs on any processor of its kind: see [Which processors](#w
 | [`sqrt`](#sqrt) | Returns the square root of each number. |
 | [`store`](#store) | Returns `xs` with the vector's numbers in place of its own from index `at` on. |
 | [`sum`](#sum) | Returns the vector's numbers added up. |
+| [`swizzle`](#swizzle) | Returns a vector of the numbers at `places`, in that order. |
 | [`to_array`](#to_array) | Returns an array of the numbers. |
 | [`wrapping_add`](#wrapping_add) | Returns what `+` gives, going round to the type's other end where that doesn't fit. |
 | [`wrapping_mul`](#wrapping_mul) | Returns what `*` gives, going round to the type's other end where that doesn't fit. |
@@ -150,6 +155,54 @@ Returns a mask of whether each number is less than the one in its place in `othe
 
 As with `<=`, it's `false` where either is `NaN`. For "at least", turn them round: `other.at_most(self)`.
 
+### `dot2`
+
+```duckstruct nocheck
+f dot2(self, other: V): S
+```
+
+Returns the products of each two numbers with the two in their place in `other`, added up.
+
+Only vectors of `i16`s have it. `S` is a vector of `i32`s, half as many: `i16x16` gives an `i32x8`.
+
+**Stops the program** when a sum doesn't fit an `i32`, which is only where all four numbers are -32768.
+
+```duckstruct
+use simd::{ i16x8 }
+
+let v = i16x8::of([1, 2, 3, 4, 5, 6, 7, 8])
+print(v.dot2(i16x8::splat(10)))   // i32x4 { 30, 70, 110, 150 }
+```
+
+### `dot4`
+
+```duckstruct nocheck
+f dot4(self, other: O): S
+```
+
+Returns the products of each four numbers with the four in their place in `other`, added up.
+
+Only vectors of `u8`s have it. `O` is a vector of as many `i8`s, and `S` one of `i32`s, a quarter as many: `u8x64` takes an `i8x64` and
+gives an `i32x16`. The sums are exact, and always fit.
+
+Dot products of bytes are what most of a language model's work is, once its weights are made small. Processors with AVX-512 do 64 products at once, with one instruction.
+
+```duckstruct
+use simd::{ i32x16, i8x64, u8x64 }
+
+// `xs` and `ys` have as many numbers, a multiple of 64.
+f dot(xs: [u8], ys: [i8]): i32 {
+  let sums = for i in 0..xs.length() / 64 |i32x16::splat(0)| |sums| {
+    sums + u8x64::load(xs, i * 64).dot4(i8x64::load(ys, i * 64))
+  }
+  sums.sum()
+}
+
+let xs = for i in 0..128 { i as u8 }
+let ys = for i in 0..128 { (i % 3 - 1) as i8 }
+print(dot(xs, ys))                // -42
+```
+
 ### `high`
 
 ```duckstruct nocheck
@@ -159,6 +212,24 @@ f high(self): H
 Returns the second half of the numbers, as a vector.
 
 `H` is the type with half as many of the same numbers: `f32x4` for `f32x8`. The shortest vectors, of 128 bits, have none.
+
+### `interleave`
+
+```duckstruct nocheck
+f interleave(self, other: V): D
+```
+
+Returns the first of these numbers, the first of `other`, the second of these, and so on.
+
+`D` is the type with twice as many of the same numbers: `u8x32` for `u8x16`. The longest vectors, of 512 bits, have none.
+
+```duckstruct
+use simd::{ i32x4 }
+
+print(i32x4::of([1, 2, 3, 4]).interleave(i32x4::splat(0)))   // i32x8 { 1, 0, 2, 0, 3, 0, 4, 0 }
+```
+
+Two numbers of 4 bits in each byte become a byte each with `(pairs & u8x32::splat(15)).interleave(pairs >> 4)`.
 
 ### `join`
 
@@ -209,6 +280,33 @@ A vector of `u8`s can be loaded from [`bytes`](../bytes/) too: `u8x16::load(data
 
 **Stops the program** when `xs` doesn't have `N` numbers there. A loop does what's left at an array's end one by
 one: see [An array's last numbers](#an-arrays-last-numbers).
+
+### `lookup`
+
+```duckstruct nocheck
+f lookup(self, places: P): R
+```
+
+Returns the number at each of `places`: this vector is a table of 16.
+
+Only `i8x16` and `u8x16` have it. `P` is `u8x16`, `u8x32` or `u8x64`, and `R` has as many numbers as that, of the table's type.
+
+It takes the place of `table[place]` for many places at once. For places that are known when the program's compiled, use [`swizzle`](#swizzle).
+
+**Stops the program** when a place is over 15, and says which is the largest. Nothing's checked where that's seen from how the places
+are made: by `& u8x32::splat(15)` or `>> 4`, say.
+
+On a processor without AVX2, it looks each up by itself.
+
+```duckstruct
+use simd::{ u8x16 }
+
+// The digits, in hex, of the lower 4 bits of each byte.
+let digits = u8x16::load("0123456789abcdef".to_bytes(), 0)
+let bytes = u8x16::load("The quick brown fox".to_bytes(), 0)
+let low = digits.lookup(bytes & u8x16::splat(15))
+print(low.store(b"................", 0).to_text())   // Result::Ok { value: "48501593b022f7e0" }
+```
 
 ### `low`
 
@@ -397,6 +495,27 @@ is the same on every processor.
 
 **Stops the program** when the sum of integers doesn't fit their type. It's only the whole sum that has to: `i8`s of 100, 100 and
 -100 are 100. To add up small integers, convert them first, as in [Integers](#integers).
+
+### `swizzle`
+
+```duckstruct nocheck
+f swizzle(self, places: [i32]): V
+```
+
+Returns a vector of the numbers at `places`, in that order.
+
+There are as many places as the vector has numbers, from 0 to `N - 1`. One can be there more than once, or not at all.
+
+They have to be known when the program's compiled, as the processor's instruction is chosen by them. So they're written out, there or in a `let`. For
+places that are only known when it runs, there's [`lookup`](#lookup).
+
+```duckstruct
+use simd::{ f32x4 }
+
+let v = f32x4::of([1, 2, 3, 4])
+print(v.swizzle([3, 2, 1, 0]))    // f32x4 { 4, 3, 2, 1 }
+print(v.swizzle([0, 0, 2, 2]))    // f32x4 { 1, 1, 3, 3 }
+```
 
 ### `to_array`
 
