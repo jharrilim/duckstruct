@@ -625,16 +625,15 @@ mod expressions {
   }
 
   #[test]
-  fn tycheck_reassignment_holds_ref_to_original() {
-    let code = "
-      let a = 1;
-      let b = a;
-      a = 2;
-      b
-    ";
-    let tycheck = tycheck(code);
-
-    expect_type_for_definition(&tycheck, "b", Ty::int(1));
+  fn a_name_keeps_its_value() {
+    let code = "let a = 1\nlet b = a\na = 2\nb";
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut t = TyCheck::new(hir::lower(root));
+    t.infer_with_modules(None, None, None, None);
+    let codes: Vec<_> = t.diagnostics.items().iter().map(|d| &d.code).collect();
+    assert_eq!(codes, ["type::assign"]);
+    let b = t.ty_db.definition_expr("b").unwrap();
+    assert_eq!(b.ty(), Ty::int(1));
   }
 }
 
@@ -4226,12 +4225,12 @@ mod statement_order {
     // The prelude's impls (`ToString` for numbers, booleans and strings, `Search`, `Get`, `Sequence` and `Sort` for arrays, `Error` for `TextError`, `ToText`
     // for bytes, `Replace`, `ToNumber`, `Parts`, `Strip`, `Find`, `IgnoringCase`, `Shape` and `CodePoint`
     // for strings, `Digits`, `Bits` and `ToBytes` for numbers, `ReadNumbers` and `ReadManyNumbers` for bytes, `Lookup` and
-    // `Update` for maps, then `Change`, `Pairs`, `Flatten`, `Grouping`, `Extremes`, `Edges`, `Runs`, `Chunks`
+    // `Update` for maps, then `Change`, `Pairs`, `Flatten`, `Grouping`, `Extremes`, `Edges`, `Expect` for `Option`, `Runs`, `Chunks`
     // and `ToSet` for arrays, `Members` for `Set`, and `ChannelMethods` for channels) come first,
     // before the program's own.
     assert_eq!(
       kinds,
-      [vec!["impl"; 35], vec!["expr", "impl", "expr"]].concat()
+      [vec!["impl"; 36], vec!["expr", "impl", "expr"]].concat()
     );
   }
 }
@@ -6862,6 +6861,26 @@ mod bitwise {
     assert_eq!(errors("f g(x: i32) = x >> -1"), vec!["cannot shift by -1"]);
     assert_eq!(errors("let a = 1 << 64"), vec!["cannot shift by 64"]);
     assert_eq!(errors("let a = 1i64 << 63"), Vec::<String>::new());
+  }
+
+  #[test]
+  fn a_literal_in_a_generic_struct_is_the_type_asked_for() {
+    let pair = "struct P<T> { x: T }\n";
+    let ok = [
+      "let a: P<f32> = P { x: 1 }",
+      "let a: P<P<u8>> = P { x: P { x: 3 } }",
+      "f g(p: P<u16>) = p.x\nlet a = g(P { x: 1 })",
+    ];
+    for program in ok {
+      assert_eq!(errors(&format!("{pair}{program}")), Vec::<String>::new());
+    }
+    assert_eq!(
+      errors(&format!("{pair}let a: P<u8> = P {{ x: 300 }}")),
+      vec!["`300` doesn't fit in a `u8`"]
+    );
+    // One that's an `i32` already isn't a literal.
+    let named = errors(&format!("{pair}let n = 1i32\nlet a: P<u8> = P {{ x: n }}"));
+    assert_eq!(named.len(), 1, "{named:?}");
   }
 
   #[test]

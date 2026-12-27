@@ -1,0 +1,112 @@
+// Elements of a program's own: an object of functions is what the browser calls as each is made, put
+// in the page, changed and taken out. What `start` gives is that element's, and the others are given it.
+use browser::{ document, window, attempt, FormData, HTMLAnchorElement, HTMLFormElement }
+use task::{ channel }
+
+struct Told { name: string, lines: Channel<string> }
+
+let made: Channel<Told> = channel()
+let elements = window.custom_elements
+elements.define("x-duck", {
+  observed: ["sound", "size"],
+  start: f(el) {
+    let shadow = el.attach_shadow({ mode: "open" })
+    shadow.inner_html = "<b></b><slot></slot>"
+    let lines: Channel<string> = channel()
+    let told = Told { name: el.local_name, lines }
+    made.send(told)
+    told
+  },
+  connected: f(el, told) = told.lines.send("${told.name} in ${el.parent_element is Option::Some}"),
+  disconnected: f(_el, told) = told.lines.send("${told.name} out"),
+  adopted: f(_el, from, to, told) = told.lines.send("from '${from.title}' to '${to.title}'"),
+  attribute_changed: f(el, name, before, now, told) {
+    let was = match before { Option::Some { value } => value, Option::None => "nothing" }
+    let is_now = match now { Option::Some { value } => value, Option::None => "nothing" }
+    told.lines.send("${name}: ${was}, then ${is_now}")
+    match el.shadow_root {
+      Option::Some { value } => match value.query_selector("b") {
+        Option::Some { value } => { value.text_content = is_now },
+        Option::None => {},
+      },
+      Option::None => {},
+    }
+  },
+})
+
+document.title = "here"
+let page = document.create_element("main")
+match document.body {
+  Option::Some { value } => value.append(page),
+  Option::None => {},
+}
+let duck = document.create_element("x-duck")
+duck.set_attribute("sound", "quack")
+page.append(duck)
+duck.set_attribute("sound", "QUACK")
+duck.set_attribute("colour", "green")
+duck.remove_attribute("sound")
+let _ = document.implementation.create_html_document("there").adopt_node(duck)
+let other = document.create_element("x-duck")
+page.append(other)
+
+f show(count: i32): Task<_> = match made.recv().await {
+  Option::Some { value } => for _ in 0..count { print(value.lines.recv().await) },
+  Option::None => {},
+}
+show(6).await
+show(1).await
+
+// One already in the page, that's made as its kind is defined: with only the functions it needs.
+page.insert_adjacent_html("beforeend", "<x-late id=late>quack</x-late>")
+elements.define("x-late", {
+  connected: f(el) { el.text_content = "${el.text_content}, late" },
+})
+match document.query_selector("#late") {
+  Option::Some { value } => print(value.text_content),
+  Option::None => print("none"),
+}
+print((elements.get("x-late") is Option::Some, elements.get("x-none") is Option::Some))
+
+// One that extends a kind of element there is.
+elements.define("x-link", { connected: f(el) { el.title = "a link" } }, { extends: "a" })
+page.insert_adjacent_html("beforeend", "<a is=x-link id=link href=/duck></a>")
+match document.query_selector("#link") {
+  Option::Some { value } => match value {
+    HTMLAnchorElement a => print((a.title, a.pathname)),
+    _ => print("not a link"),
+  },
+  Option::None => print("none"),
+}
+
+// A field of a form.
+elements.define("x-field", {
+  is_form_associated: true,
+  start: f(el) = el.attach_internals(),
+  connected: f(_el, inside) = inside.set_form_value("mallard"),
+  form_associated: f(_el, form) = print(("form", form is Option::Some)),
+  form_disabled: f(_el, disabled) = print(("disabled", disabled)),
+  form_reset: f(_el, inside) = inside.set_form_value("reset"),
+})
+page.insert_adjacent_html(
+  "beforeend",
+  "<form id=form><fieldset id=set><x-field name=bird></x-field></fieldset></form>",
+)
+match document.query_selector("#form") {
+  Option::Some { value } => match value {
+    HTMLFormElement form => {
+      print(FormData::new(form).get("bird"))
+      form.reset()
+      print(FormData::new(form).get("bird"))
+    },
+    _ => {},
+  },
+  Option::None => {},
+}
+match document.query_selector("#set") {
+  Option::Some { value } => { value.set_attribute("disabled", "") },
+  Option::None => {},
+}
+
+// A name that can't be one is the browser's error, as elsewhere.
+print(attempt(f() = elements.define("duck", {})))

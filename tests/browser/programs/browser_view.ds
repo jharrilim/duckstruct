@@ -1,0 +1,189 @@
+// Where things are, how big, how far they're scrolled, and moving them over time.
+use browser::{
+  document,
+  window,
+  Animation,
+  KeyframeEffect,
+  IntersectionObserver,
+  ResizeObserver,
+  MutationObserver,
+  AnimationPlaybackEvent,
+}
+
+let body = document.body.expect("a page has one")
+body.style.margin = "0"
+f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+let box = document.create_element("div")
+box.style.css_text = "position: absolute; left: 10px; top: 20px; width: 100px; height: 50px; padding: 5px; border: 2px solid; overflow: scroll; scrollbar-width: none"
+box.inner_html = "<div style='width: 300px; height: 400px'></div>"
+body.append(box)
+
+let rect = box.get_bounding_client_rect()
+print((rect.x, rect.y, rect.width, rect.height, rect.left, rect.top, rect.right, rect.bottom))
+print((
+  box.offset_left,
+  box.offset_top,
+  box.offset_width,
+  box.offset_height,
+  same(box.offset_parent, body),
+))
+print((
+  box.client_left,
+  box.client_top,
+  box.client_width,
+  box.client_height,
+  box.scroll_width,
+  box.scroll_height,
+))
+print((
+  box.get_client_rects().length,
+  box.get_client_rects().item(0).expect("one").width,
+  box.check_visibility(),
+))
+
+box.scroll_to(30, 40)
+print((box.scroll_left, box.scroll_top))
+box.scroll_by({ left: 5, top: 0 - 10, behavior: "instant" })
+print((box.scroll_left, box.scroll_top))
+box.scroll_top = 1000
+print(box.scroll_top as i32 == box.scroll_height - box.client_height)
+box.scroll({ top: 0, left: 0 })
+print((box.scroll_left, box.scroll_top))
+box.last_element_child.expect("one").scroll_into_view({ block: "end" })
+print(box.scroll_top > 0)
+print((
+  same(document.element_from_point(50, 40), box.first_element_child.expect("one")),
+  document.elements_from_point(11, 21).length() > 1,
+))
+print((
+  window.inner_width > 0,
+  window.inner_height > 0,
+  window.scroll_x,
+  window.page_y_offset,
+  window.device_pixel_ratio,
+  window.screen.width > 0,
+))
+print((
+  window.screen.color_depth,
+  window.screen.orientation.type.length() > 0,
+  document.scrolling_element is Option::Some,
+))
+let view = window.visual_viewport.expect("there's one")
+print((view.scale, view.offset_left, view.width as i32 == window.inner_width))
+
+// Moving one: started, stopped, and put where it's wanted.
+let slide = box.animate([{ left: "0px", offset: 0 }, { left: "100px" }], {
+  duration: 1000,
+  fill: "both",
+  easing: "linear",
+  id: "slide",
+})
+print((
+  slide.id,
+  slide.play_state,
+  slide.pending,
+  box.get_animations().length(),
+  document.get_animations().length(),
+))
+slide.pause()
+slide.current_time = 500
+print((slide.current_time, window.get_computed_style(box).left, slide.play_state))
+slide.playback_rate = 2
+print((slide.playback_rate, slide.replace_state))
+match slide.effect {
+  Option::Some { value: KeyframeEffect effect } => {
+    print((
+      same(effect.target, box),
+      effect.composite,
+      effect.pseudo_element,
+      effect.get_keyframes().length(),
+    ))
+    let timing = effect.get_timing()
+    print((
+      timing.duration,
+      timing.fill,
+      timing.easing,
+      timing.iterations,
+      timing.direction,
+      timing.delay,
+    ))
+    let now = effect.get_computed_timing()
+    print((now.progress, now.current_iteration, now.active_duration, now.end_time, now.local_time))
+    effect.update_timing({ duration: 2000 })
+    print(effect.get_computed_timing().progress)
+  },
+  _ => print("nothing to move"),
+}
+slide.onfinish = f(e) = match e {
+  AnimationPlaybackEvent done => print((done.type, done.current_time)),
+  _ => print("another"),
+}
+slide.finish()
+print(((await slide.finished)? == slide, slide.play_state, window.get_computed_style(box).left))
+slide.commit_styles()
+slide.cancel()
+print((slide.play_state, slide.current_time, box.style.left))
+let short =
+  Animation::new(KeyframeEffect::new(box, [{ opacity: 0 }, { opacity: 1 }], 20), document.timeline)
+short.play()
+let _ = await short.ready
+let _ = await short.finished
+print((short.play_state, document.timeline.current_time is Option::Some))
+short.reverse()
+print(short.playback_rate)
+short.cancel()
+
+// Told when it changes, is seen, or is another size.
+let changes = MutationObserver::new(f(records, observer) {
+  for record in records {
+    print((
+      record.type,
+      record.attribute_name,
+      record.old_value,
+      record.added_nodes.length,
+      record.removed_nodes.length,
+    ))
+  }
+  observer.disconnect()
+})
+changes.observe(box, {
+  attributes: true,
+  child_list: true,
+  attribute_old_value: true,
+  attribute_filter: ["title"],
+})
+box.title = "a"
+box.title = "b"
+box.lang = "en"
+box.append("text")
+print(changes.take_records().length())
+box.replace_children()
+let sizes = ResizeObserver::new(f(entries, observer) {
+  for entry in entries {
+    print((
+      entry.content_rect.width,
+      for size in entry.content_box_size { size.inline_size },
+      entry.target == box,
+    ))
+  }
+  observer.unobserve(box)
+  observer.disconnect()
+  window.request_animation_frame(f(time) = print(time > 0))
+})
+let seen = IntersectionObserver::new(
+  f(entries, observer) {
+    for entry in entries {
+      print((
+        entry.is_intersecting,
+        entry.intersection_ratio,
+        entry.target == box,
+        entry.bounding_client_rect.width,
+      ))
+    }
+    observer.disconnect()
+    sizes.observe(box, { box: "content-box" })
+  },
+  { threshold: [0, 1], root_margin: "5px" },
+)
+print((seen.thresholds, seen.root_margin, seen.root))
+seen.observe(box)

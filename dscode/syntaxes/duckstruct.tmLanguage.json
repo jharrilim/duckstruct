@@ -131,7 +131,7 @@
     "keyword": {
       "patterns": [
         { "name": "keyword.control.duckstruct", "match": "\\bwith(?= +let\\b)" },
-        { "name": "storage.modifier.duckstruct", "match": "^extern(?= +\")" },
+        { "name": "storage.modifier.duckstruct", "match": "(?<=^|^pub )extern(?= +\")" },
         { "name": "storage.modifier.duckstruct", "match": "^export(?= +(f|type) +[A-Za-z_])" },
         { "name": "storage.modifier.duckstruct", "match": "(?<=: |keep )extern(?= +f *\\()" },
         { "name": "keyword.control.import.duckstruct", "match": "\\bfrom(?= +\"[^\"]*\" *\\{)" },
@@ -139,11 +139,11 @@
         { "name": "storage.type.duckstruct", "match": "^ *type(?= +[A-Za-z_])" },
         { "name": "storage.modifier.duckstruct", "match": "(?<=: )(out|take|keep)(?= +[A-Za-z_])" },
         { "name": "keyword.control.duckstruct", "match": "^test(?= +(\"|[A-Za-z_][A-Za-z0-9_:]*\\())" },
-        { "name": "keyword.control.duckstruct", "match": "\\b(if|else|for|in|while|where|break|match|guard|await|sync)\\b" },
-        { "name": "keyword.control.import.duckstruct", "match": "\\b(use|as|mod|root)\\b" },
+        { "name": "keyword.control.duckstruct", "match": "\\bawait\\b|(?<![^.]\\.)\\b(if|else|for|in|while|where|break|match|guard|sync)\\b" },
+        { "name": "keyword.control.import.duckstruct", "match": "(?<![^.]\\.)\\b(use|as|mod|root)\\b" },
         { "name": "keyword.operator.word.duckstruct", "match": "\\bis\\b" },
         { "name": "storage.modifier.duckstruct", "match": "\\bpub\\b" },
-        { "name": "storage.type.duckstruct", "match": "\\b(f|let|struct|enum|trait|impl)\\b" },
+        { "name": "storage.type.duckstruct", "match": "(?<![^.]\\.)\\b(f|let|struct|enum|trait|impl)\\b" },
         { "name": "variable.language.self.duckstruct", "match": "\\bself\\b" }
       ]
     },

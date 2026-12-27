@@ -1,0 +1,250 @@
+// Pictures and sounds as they're coded, played and recorded; and code of another language's.
+use browser::{
+  window,
+  document,
+  VideoEncoder,
+  VideoDecoder,
+  VideoFrame,
+  EncodedVideoChunk,
+  AudioData,
+  ImageDecoder,
+  MediaStream,
+  MediaRecorder,
+  MediaSource,
+  VTTCue,
+  WebAssembly,
+  WebAssemblyModule,
+  WebAssemblyInstance,
+  WebAssemblyMemory,
+  WebAssemblyGlobal,
+  WebAssemblyTable,
+  Response,
+  CanvasCaptureMediaStreamTrack,
+}
+
+// A module that adds two numbers and has a memory.
+let digits = "0123456789abcdef"
+f code(hex: string) = (for i in 0..(hex.length() / 2) {
+  digits.index_of(hex.slice(i * 2, i * 2 + 1)) * 16
+    + digits.index_of(hex.slice(i * 2 + 1, i * 2 + 2))
+}).to_bytes()
+let add = code("0061736d0100000001070160027f7f017f030201000503010001071002036164640000066d656d6f727902000a09010700200020016a0b")
+print((WebAssembly::validate(add), WebAssembly::validate("no".to_bytes())))
+let module = (await WebAssembly::compile(add))?
+print(for one in WebAssemblyModule::exports(module) { (one.name, one.kind) })
+print((
+  WebAssemblyModule::imports(module).length(),
+  WebAssemblyModule::custom_sections(module, "none").length(),
+))
+let ready = (await WebAssembly::instantiate(add))?
+match ready.instance.exports { object it => print(it.add(2, 3)), _ => print("nothing") }
+let own = WebAssemblyInstance::new(module)
+match own.exports {
+  object it => match it.memory {
+    WebAssemblyMemory memory =>
+      print((memory.buffer.length(), memory.grow(1), memory.buffer.length())),
+    _ => print("no memory"),
+  },
+  _ => print("nothing"),
+}
+print(match await WebAssembly::instantiate("no".to_bytes()) {
+  Result::Err { error } => error.name,
+  _ => "it's one",
+})
+let streamed = Response::new(add, { headers: [("content-type", "application/wasm")] })
+print((await WebAssembly::instantiate_streaming(streamed))?.module is WebAssemblyModule)
+let global = WebAssemblyGlobal::new({ value: "i32", mutable: true }, 5)
+global.value = 6
+print((global.value, global.value_of()))
+let table = WebAssemblyTable::new({ element: "anyfunc", initial: 2, maximum: 3 })
+print((table.length, table.grow(1), table.length, table.get(0)))
+
+// A frame, and coding some.
+let canvas = document.create_element("canvas")
+canvas.width = 32
+canvas.height = 16
+let ctx = canvas.get_context("2d").expect("it draws")
+ctx.fill_style = "rgb(200, 0, 0)"
+ctx.fill_rect(0, 0, 32, 16)
+let frame = VideoFrame::new(canvas, { timestamp: 7, duration: 40, alpha: "discard" })
+print((
+  frame.coded_width,
+  frame.display_height,
+  frame.timestamp,
+  frame.duration,
+  frame.visible_rect.expect("some").width,
+))
+print((frame.clone().timestamp, frame.allocation_size({ format: "RGBA" })))
+let raw = VideoFrame::new((for i in 0..16 { i }).to_bytes(), {
+  format: "RGBA",
+  coded_width: 2,
+  coded_height: 2,
+  timestamp: 0,
+  color_space: { primaries: "bt709", full_range: true },
+})
+print((raw.format, raw.color_space.primaries, raw.color_space.full_range))
+raw.close()
+print(raw.format)
+let decoder = VideoDecoder::new({
+  output: f(shown) {
+    print(("shown", shown.display_width, shown.timestamp))
+    ctx.clear_rect(0, 0, 32, 16)
+    ctx.draw_image(shown, 0, 0)
+    shown.close()
+  },
+  error: f(e) = print(e.message),
+})
+let config = { codec: "vp8", coded_width: 32, coded_height: 16 }
+decoder.configure(config)
+let encoder = VideoEncoder::new({
+  output: f(chunk, about) {
+    print((chunk.type, chunk.timestamp, chunk.duration, chunk.byte_length > 0))
+    decoder.decode(chunk)
+  },
+  error: f(e) = print(e.message),
+})
+print((
+  (await VideoEncoder::is_config_supported({ codec: "vp8", width: 32, height: 16 }))?.supported,
+  (await VideoDecoder::is_config_supported(config))?.supported,
+))
+print(encoder.state)
+encoder.configure({
+  codec: "vp8",
+  width: 32,
+  height: 16,
+  bitrate: 100000,
+  framerate: 25,
+  latency_mode: "realtime",
+})
+encoder.encode(frame, { key_frame: true })
+let _ = (await encoder.flush())?
+let _ = (await decoder.flush())?
+print((encoder.state, decoder.state, encoder.encode_queue_size, decoder.decode_queue_size))
+encoder.close()
+decoder.close()
+frame.close()
+print((encoder.state, ctx.get_image_data(5, 5, 1, 1).data.to_array().get(0).expect("red") > 150))
+let chunk = EncodedVideoChunk::new({ type: "delta", timestamp: 3, data: [1, 2, 3].to_bytes() })
+print((chunk.type, chunk.byte_length, chunk.duration))
+
+let heard = AudioData::new({
+  format: "f32",
+  sample_rate: 8000,
+  number_of_frames: 4,
+  number_of_channels: 1,
+  timestamp: 9,
+  data: [0.5f32, 0, 1, 0],
+})
+print((
+  heard.format,
+  heard.number_of_frames,
+  heard.duration,
+  heard.timestamp,
+  heard.allocation_size({ plane_index: 0 }),
+))
+heard.close()
+
+// A picture in a file.
+let made = (await window.fetch(canvas.to_data_url()))?
+let pictures = ImageDecoder::new({ data: (await made.array_buffer())?, type: "image/png" })
+let _ = (await pictures.tracks.ready)?
+let first = (await pictures.decode())?
+print((
+  pictures.type,
+  pictures.complete,
+  pictures.tracks.length,
+  first.complete,
+  first.image.display_width,
+))
+print((await ImageDecoder::is_type_supported("image/nonsense"))?)
+
+// Words beside a film.
+let film = document.create_element("video")
+let words = film.add_text_track("captions", "Words", "en")
+words.mode = "hidden"
+let cue = VTTCue::new(0, 1.5, "<b>Quack</b>")
+cue.line = -1
+cue.align = "start"
+cue.id = "one"
+words.add_cue(cue)
+print((
+  words.kind,
+  words.label,
+  words.language,
+  words.mode,
+  words.cues.expect("some").length,
+  film.text_tracks.length,
+))
+print((
+  cue.start_time,
+  cue.end_time,
+  cue.text,
+  cue.line,
+  cue.align,
+  cue.position,
+  cue.get_cue_as_html().text_content,
+))
+words.remove_cue(cue)
+print((
+  film.paused,
+  film.ended,
+  film.duration > 0,
+  film.current_time,
+  film.volume,
+  film.ready_state,
+  film.network_state == film.NETWORK_EMPTY,
+))
+print((
+  film.can_play_type("video/webm") != "",
+  film.can_play_type("video/nonsense") == "",
+  film.buffered.length,
+  film.error,
+))
+film.volume = 0.5
+film.muted = true
+film.playback_rate = 2
+print((film.volume, film.muted, film.playback_rate, film.default_playback_rate))
+print((
+  MediaSource::is_type_supported("video/webm; codecs=vp8"),
+  MediaRecorder::is_type_supported("video/nonsense"),
+))
+
+// What's drawn, as it's drawn.
+f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+let stream = canvas.capture_stream(0)
+let track = stream.get_video_tracks().get(0).expect("one")
+print((
+  stream.active,
+  stream.get_tracks().length(),
+  stream.get_audio_tracks().length(),
+  track.kind,
+  track.enabled,
+  track.ready_state,
+  track.muted,
+))
+let other = MediaStream::new([track])
+print((
+  other.id != stream.id,
+  same(other.get_track_by_id(track.id), track),
+  other.clone().get_tracks().length(),
+))
+
+other.remove_track(track)
+print(other.get_tracks().length())
+film.src_object = Option::Some { value: stream }
+print(film.src_object is Option::Some)
+let recorder = MediaRecorder::new(stream, { mime_type: "video/webm" })
+print((recorder.state, recorder.mime_type))
+recorder.onstart = f(_) = recorder.stop()
+recorder.ondataavailable = f(e) = print(("recorded", e.data.type))
+recorder.onstop = f(_) {
+  track.stop()
+  print((recorder.state, track.ready_state, stream.active))
+}
+recorder.start()
+// (It begins with the first picture.)
+ctx.fill_rect(0, 0, 32, 16)
+match track {
+  CanvasCaptureMediaStreamTrack drawn => drawn.request_frame(),
+  _ => print("another kind"),
+}

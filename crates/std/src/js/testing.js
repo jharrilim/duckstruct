@@ -29,11 +29,6 @@ Duckstruct.Lib.Testing =
       console.log(word + " " + line);
     }
 
-    function stop(message) {
-      console.error(message);
-      process.exit(1);
-    }
-
     function advance() {
       for (;;) {
         var group = groups[groups.length - 1];
@@ -67,14 +62,14 @@ Duckstruct.Lib.Testing =
       turn: function (name, what) {
         name = name.replace(/\n/g, " ");
         if (!collecting) {
-          stop(
+          Duckstruct.Lib.stop(
             what === CASE || what === GROUP
               ? "`" + name + "` is added by a test that's running: add it in its group"
               : "`after` is called by a test that's running: call it in the test's group",
           );
         }
         if (within > 0 && (what === CASE || what === GROUP)) {
-          stop(
+          Duckstruct.Lib.stop(
             "`" +
               name +
               "` is added inside `with let`, which closes its value before the test runs: use `let`, and close it in `after`",

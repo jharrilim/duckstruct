@@ -27,7 +27,8 @@ Compiles a `.ds` file or a project directory.
 
 Default project output locations:
 
-- JavaScript: `output/js/index.js` (unless `output` is set in `duckstruct.toml`)
+- JavaScript: `output/js/index.js` (unless `output` is set in `duckstruct.toml`), with the project's
+  [workers](../reference/browser/#workers) and [packages](../calling-javascript/#packages) beside it
 - LLVM: `output/llvm/index.ll` (when configured)
 
 A native program is built with the [release profile](#profiles), optimized to run fast.
@@ -326,7 +327,8 @@ The two backends are for two places a program runs:
 - **LLVM** builds a native program: a command-line tool or a server. Set
   `backend = "llvm"` (and `link = true` for an executable). With `kind = "library"` it
   builds a [shared library C calls](../calling-c/#building-a-library-c-calls) instead.
-- **JavaScript** (the default) is for the browser. Node runs it too.
+- **JavaScript** (the default) is for the browser (see [In a page](#in-a-page)). Node runs it
+  too.
 
 Modules that need the system a program runs on, or a C library it's built with,
 [`file`](../reference/file/), [`net`](../reference/net/), [`http`](../reference/http/),
@@ -340,6 +342,28 @@ use file::{ read }
 print(read("notes.txt").await?)   // error: `file` can't be compiled to JavaScript
 ```
 
+[`browser`](../reference/browser/), for what a page has, is the other way round: it needs a JavaScript
+build, and using it in a native one is an error.
+
+### In a page
+
+Load the output as a module, which keeps the program's names apart from the page's and those
+of its other scripts:
+
+```html
+<script type="module" src="index.js"></script>
+```
+
+`print` writes to the browser's console. The [`browser`](../reference/browser/) module has the page itself:
+its elements and events. A program that uses the page can't be run with `ds run`, which has none.
+
+A page can't be ended as a native program is. Where one would stop with a message, for an
+index out of range or a `?` that fails at the top level, a page stops only the code that's
+running, as an error nothing catches does in JavaScript. That's the task it's in and the ones
+waiting for that, or at the top level what's left of the program. The message is in the console,
+and is what `window`'s `error` and `unhandledrejection` events are given. What the code had open
+in a `with let` is closed.
+
 ## `duckstruct.toml`
 
 Common keys:
@@ -352,6 +376,14 @@ name = "my-tool"
 
 # Optional: where build artifacts go (default: "output")
 output = "dist"
+
+# JavaScript-only: programs built beside the page's own, each to `<name>.js` (optional)
+[workers]
+counter = "src/counter.ds"
+
+# JavaScript-only: where the packages are that `extern "js" from` names (optional)
+[packages]
+pond = { file = "js/pond.js" }
 
 [target]
 # "js" (default) or "llvm"

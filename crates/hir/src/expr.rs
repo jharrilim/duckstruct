@@ -289,6 +289,13 @@ pub enum Expr {
     through: bool,
     span: syntax::TextRange,
   },
+  /// `target = value`, which gives nothing: a property of a browser object, `target` its
+  /// `ObjectFieldAccess` (docs/design/browser.md). Anything else is a mistake.
+  Set {
+    target: Idx<Self>,
+    value: Idx<Self>,
+    span: syntax::TextRange,
+  },
   /// `unsafe { body }`: raw memory can be read in `body` (docs/design/ffi.md).
   Unsafe {
     body: Idx<Self>,
@@ -314,7 +321,7 @@ impl Expr {
       Expr::String { ast, .. } => ast.span(),
       Expr::Bytes { ast, .. } => ast.span(),
       Expr::Boolean { ast, .. } => ast.span(),
-      Expr::Block { span, .. } => *span,
+      Expr::Block { span, .. } | Expr::Set { span, .. } => *span,
       Expr::Index { span, .. } | Expr::Range { span, .. } | Expr::Interpolated { span, .. } => {
         *span
       }
@@ -377,6 +384,8 @@ pub enum UnaryOp {
   Not,
   /// `~x`: every bit of an integer flipped.
   BitNot,
+  /// `...xs`, in a call: each of an array's elements as an argument.
+  Spread,
 }
 
 /// A step from a destructured value to one of its parts.

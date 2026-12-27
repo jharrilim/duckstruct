@@ -3176,6 +3176,8 @@ impl Lowerer<'_, '_> {
       }
       TypedExpr::Unresolved => Err("LLVM backend: unresolved expression".to_string()),
       TypedExpr::Error => Err("LLVM backend: typed expression error".to_string()),
+      // (`module::browser_only` was reported.)
+      TypedExpr::Host { .. } => Err("LLVM backend: a page's own functions and values".to_string()),
     }
   }
 
@@ -4151,6 +4153,8 @@ impl Lowerer<'_, '_> {
       TypeTest::Boolean => kind == Kind::Bool,
       TypeTest::Array => matches!(kind, Kind::Array(_)),
       TypeTest::Map => matches!(kind, Kind::Map(_)),
+      // (No native value is the browser's.)
+      TypeTest::Host(_) => false,
       TypeTest::Object => is_struct,
       TypeTest::Struct(name) => is_struct && key.as_deref() == Some(name),
       TypeTest::Trait(name) => match (&key, kind) {

@@ -157,6 +157,29 @@ fn path_dependencies_and_theirs() {
   );
   assert_eq!(runs(&root.join("app"), &cache), "10\n16\nquack!\n");
 
+  // A module of one with the name of the project's own, in a folder no module could be named
+  // for.
+  write(
+    root,
+    &[
+      ("my-lib.v2/duckstruct.toml", "entrypoint = \"lib.ds\"\n"),
+      (
+        "my-lib.v2/lib.ds",
+        "use util::{ quiet }\npub f hush(s: string): string = quiet(s) + \".\"\n",
+      ),
+      (
+        "my-lib.v2/util.ds",
+        "pub f quiet(s: string): string = \"(\" + s + \")\"\n",
+      ),
+    ],
+  );
+  app(
+    &root.join("app"),
+    "hushed = { path = \"../my-lib.v2\" }\n",
+    "use util::{ shout }\nuse hushed::{ hush }\nprint(shout(hush(\"quack\")))\n",
+  );
+  assert_eq!(runs(&root.join("app"), &cache), "(quack).!\n");
+
   // One that isn't there.
   app(
     &root.join("app"),

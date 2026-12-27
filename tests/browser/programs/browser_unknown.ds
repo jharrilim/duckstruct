@@ -1,0 +1,61 @@
+// The same through a function that doesn't say what it takes, so nothing is known of it.
+use browser::{
+  document,
+  window,
+  attempt,
+  Response,
+  Element,
+  URLSearchParams,
+  AbortSignal,
+  Headers,
+  CustomEvent,
+  TextDecoder,
+}
+
+let body = document.body.expect("a page has one")
+
+f read(r) = r.json()
+f named(r, name) = r.headers.get(name)
+f scroll(el, options) { el.scroll_to(options) }
+f bytes_of(r) = r.array_buffer()
+f each(list) = for (a, b) in list { "${a}=${b}" }
+f listen(el, name, handler, options) { el.add_event_listener(name, handler, options) }
+f told(e) = match e { CustomEvent c => c.detail, _ => "another" }
+
+for r in [Response::new("[1, 2]", { headers: [("x-a", "1")] })] {
+  print(named(r, "x-a"))
+  print(named(r, "x-b"))
+  print(read(r).await)
+}
+print(bytes_of(Response::new("abc")).await)
+print(each(URLSearchParams::new("a=1&b=2")))
+
+let box = document.create_element("div")
+box.style.css_text = "height: 20px; overflow: scroll"
+box.inner_html = "<p style='height: 900px'>tall</p>"
+body.append(box)
+scroll(box, { top: 7, behavior: "instant" })
+print(box.scroll_top)
+
+listen(box, "click", f(e) = print(e.type), { once: true })
+box.click()
+box.click()
+f heard(e) { print(told(e)) }
+box.add_event_listener("a", heard)
+box.dispatch_event(CustomEvent::new("a", { detail: [1, 2] }))
+box.remove_event_listener("a", heard)
+box.dispatch_event(CustomEvent::new("a", { detail: [3] }))
+
+// Any value, kept in what isn't the browser's.
+let kept = [Response::new("{\"a\": {\"b\": [1, null]}}").json().await?, 5, "x"]
+print(kept)
+print(kept[0] == { a: { b: [1, 2] } })
+let first = kept[0]
+if first is object { print(first.a) }
+let v = Response::json("x").json().await?
+print((v == "x", v is string))
+let h = Headers::new()
+h.set("a", "b")
+print(for (k, w) in h { k + w })
+print(h.get("c") == Option::None)
+window.set_timeout(f() = print("later"), 5)

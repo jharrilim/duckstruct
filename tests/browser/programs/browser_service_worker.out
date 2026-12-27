@@ -1,0 +1,14 @@
+(Option::None, 0)
+(true, "none")
+(true, Option::None)
+true
+(true, "yes")
+(Option::None, true)
+true
+(true, 0)
+TypeError
+(["heard", { quack: 1 }], true)
+("activated", true)
+made by the worker
+true
+true

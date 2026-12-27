@@ -1,0 +1,24 @@
+// An array's elements, each an argument of its own.
+use browser::{ document, Element }
+
+let list = document.create_element("ul")
+let made = for name in ["duck", "goose", "swan"] {
+  let item = document.create_element("li")
+  item.text_content = name
+  item
+}
+list.append(...made)
+print(list.inner_html)
+list.replace_children(...made.slice(1, 3))
+print(list.children.length)
+list.append("one ", ...["two ", "three "], ...[], "four")
+print(list.text_content)
+f add(el: Element, words: [string]) { el.class_list.add(...words) }
+add(list, ["a", "b"])
+print(list.class_name)
+let mixed: [Element | string] = ["x", document.create_element("i")]
+list.replace_children(...mixed)
+print(list.inner_html)
+f through(el: Element, given) { el.replace_children(...given) }
+through(list, ["y"])
+print(list.text_content)

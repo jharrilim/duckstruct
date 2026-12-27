@@ -1,0 +1,38 @@
+// The notes there are, and which key of the keyboard plays each. It knows nothing of sound.
+
+use math::{ Math }
+
+// `at` is how many half steps it is above middle C.
+pub struct Note { key: string, name: string, at: i32 }
+
+let NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+// The letters lie as a piano's keys do: the white ones in one row, the black in the row above.
+let KEYS = "awsedftgyhujk"
+
+pub let NOTES: [Note] = for (at, key) in KEYS.chars().enumerate() {
+  Note { key, name: NAMES[at % 12], at }
+}
+
+pub f is_black(note: Note): boolean = note.name.ends_with("#")
+
+pub f by_key(key: string): Option<Note> = NOTES.find(f(note) = note.key == key.to_lowercase())
+
+// How many times a second it goes back and forth: the A above middle C is 440, and twelve half
+// steps are twice as many.
+pub f frequency(note: Note): f64 = 440 * (2).pow((note.at - 9) as f64 / 12)
+
+test "there's a key for each note from C to C" {
+  assert((for note in NOTES { note.name }).join(" ") == "C C# D D# E F F# G G# A A# B C")
+  assert((for note in NOTES where is_black(note) { note.key }).join("") == "wetyu")
+}
+
+test "a note is found by its key" {
+  assert(by_key("H").expect("a note").name == "A" && by_key("q") is Option::None)
+}
+
+test "A is 440, and C is its own" {
+  assert(frequency(by_key("h").expect("a note")) == 440)
+  assert(frequency(NOTES[0]).to_fixed(2) == "261.63")
+  assert(frequency(NOTES[12]).to_fixed(2) == "523.25")
+}

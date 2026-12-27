@@ -1,0 +1,61 @@
+// Handlers set as properties, constants, and what an event is where it's sent.
+use browser::{ document, window, Element }
+
+let body = document.body.expect("no body")
+let el = document.create_element("section")
+body.append(el)
+
+// Set, and called with the event its name is of.
+el.onclick = f(e) = print("clicked ${e.type} ${e.pointer_type == ""}")
+el.click()
+let told = f(e) = print("told ${e.type}")
+el.onclick = told
+el.click()
+print(el.onclick is Option::Some)
+el.onclick = Option::None
+el.click()
+print(el.onclick is Option::Some)
+el.onclick = Option::Some { value: told }
+el.click()
+
+// A constant has the name it has in JavaScript.
+print((el.node_type == el.ELEMENT_NODE, document.node_type == document.ELEMENT_NODE))
+
+// What an element's name makes, and what's in it.
+let table = document.create_element("table")
+let row = table.insert_row()
+print((table.rows.length, row.row_index))
+let picture = document.create_element("canvas")
+picture.width = 20
+print((picture.width, picture.to_data_url().starts_with("data:image/png")))
+
+// Classes, attributes and data, through objects of the element's.
+el.class_list.add("a", "b")
+el.class_list.toggle("a")
+print((el.class_name, el.class_list.contains("b"), el.class_list.length))
+el.set_attribute("data-kind", "duck")
+f kind(of: Element) = of.matches("[data-kind=duck]")
+print((kind(el), kind(body)))
+print(el.get_attribute_names())
+
+// CSS, by its names in snake_case.
+el.style.background_color = "gold"
+el.style.margin_top = "4px"
+print((el.style.background_color, el.style.css_text))
+print(window.get_computed_style(el).background_color)
+
+// Shapes and storage.
+let box = el.get_bounding_client_rect()
+print(box.width > 0.0)
+window.local_storage.set_item("count", "3")
+print(window.local_storage.get_item("count"))
+window.local_storage.remove_item("count")
+print(window.local_storage.get_item("count"))
+
+// A selection of the page's text.
+el.text_content = "some words"
+let range = document.create_range()
+range.select_node_contents(el)
+let chosen = window.get_selection().expect("a page has one")
+chosen.add_range(range)
+print((chosen.to_string(), chosen.range_count))

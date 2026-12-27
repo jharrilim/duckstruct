@@ -89,6 +89,9 @@ impl TyCheck {
       module_map,
     );
     self.defining.pop();
+    if !self.top_level_functions.contains(&body) {
+      self.note_function_value(func_value);
+    }
     if let Expr::Function { defaults, .. } = self.hir_db.get_expr(value) {
       if defaults.iter().any(Option::is_some) {
         let defaults = defaults.clone();
@@ -484,7 +487,10 @@ impl TyCheck {
           body_ty = self.ty_db.expr(&body_idx).ty();
         }
       }
-      if !self.conforms(&body_ty, &declared, module_map) && !matches!(body_ty, Ty::Error) {
+      let given = self.value_of(body_idx);
+      let fits =
+        self.conforms(&body_ty, &declared, module_map) || self.may_be_given(&given, &declared);
+      if !fits && !matches!(body_ty, Ty::Error) {
         let what = name
           .as_deref()
           .map(|n| format!("`{}`", n))

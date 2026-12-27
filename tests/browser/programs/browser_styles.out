@@ -1,0 +1,47 @@
+(1, 8, "text/css", false, 0)
+true
+("p", "red", 5, "important")
+("(min-width: 1px)", "(min-width: 1px)", 1)
+("spin", 3, "50%", "2px")
+3
+(display: grid)
+base
+("box", "(width > 1px)")
+("--size", "<length>", false, Option::Some { value: "3px" })
+Duck
+rgb(255, 0, 0)
+p, q { color: blue; margin: 1px 2px !important; }
+rgb(0, 0, 255)
+8
+rgb(0, 255, 0)
+rgb(0, 0, 0)
+SyntaxError
+(1, "all", "rgb(0, 128, 128)")
+2
+rgb(0, 0, 128)
+(2, Option::Some { value: "print" })
+rgb(0, 0, 255)
+(2, "color", "5px", Option::Some { value: "color: rgb(1, 2, 3); --mine: 5px;" })
+("50px", "important", "50px", "")
+true
+left
+(true, false, "\\31 a\\ b")
+(true, "(min-width: 1px)", false)
+(5, true, "20px")
+(20, "px", true)
+block
+none
+(true, Option::None)
+0
+("calc(5px + 2em)", Option::Some { value: 1 }, "50%", "6px")
+(true, "7px", 0.5)
+("sum", 2)
+calc(1px + 2em)
+(3, true, "translate(5px, 6px) scale(2, 3) rotate(90deg)")
+(5, 6, true)
+red
+("--mine", Option::None)
+("Pond", "700", "normal", "unloaded", "swap")
+(true, true, true)
+NetworkError
+("error", true, false)

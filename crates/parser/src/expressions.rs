@@ -121,6 +121,10 @@ pub(super) fn expr_binding_power(
           let m = p.start();
           p.bump();
           m.complete(p, SyntaxKind::ObjectFieldKey);
+        } else if p.at_any_name() {
+          let m = p.start();
+          p.bump_name();
+          m.complete(p, SyntaxKind::ObjectFieldKey);
         } else {
           p.expect(TokenKind::Identifier);
           let m = p.start();

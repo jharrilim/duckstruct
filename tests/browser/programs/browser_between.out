@@ -1,0 +1,26 @@
+({ a: [1, 2] }, "text")
+(true, true)
+("begin", "mark", 5, "why", 10)
+(2, 1)
+0
+(true, 1)
+true
+("pond", "exclusive")
+true
+Result::Ok { value: "after waiting" }
+true
+ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+(36, 4)
+("secret", true, ["sign", "verify"])
+(32, true, false)
+6b6579
+(true, false, true)
+SyntaxError
+("ws://localhost:1/", true, 0, "", "blob")
+{ at: 0, heard: ["a", 1] }
+("ducks", "quack")
+("from the worker", 42)
+("the worker failed", true)
+("inside", true, 1)
+("to itself", true, true)
+[("watched", "mark")]

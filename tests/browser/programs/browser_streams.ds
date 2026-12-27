@@ -1,0 +1,157 @@
+// Streams made by hand, a database by cursors, sources of films, and what a page may be given.
+use browser::{
+  ReadableStream,
+  ReadableStreamDefaultReader,
+  ReadableStreamBYOBReader,
+  ReadableByteStreamController,
+  ReadableStreamDefaultController,
+  TransformStream,
+  TransformStreamDefaultController,
+  WritableStream,
+  WritableStreamDefaultWriter,
+  WritableStreamDefaultController,
+  ByteLengthQueuingStrategy,
+  CountQueuingStrategy,
+  TextEncoderStream,
+  Response,
+  Request,
+  Headers,
+  URLPattern,
+  XMLHttpRequest,
+  FileReader,
+  Blob,
+}
+
+f failed(r) = match r { Result::Err { error } => error.name, _ => "nothing wrong" }
+
+// Streams, by what gives and takes.
+let given = ReadableStream::new(
+  {
+    start: f(c: ReadableStreamDefaultController) {
+      c.enqueue("a")
+      print(c.desired_size)
+      c.close()
+    },
+  },
+  CountQueuingStrategy::new({ high_water_mark: 3 }),
+)
+let reader = ReadableStreamDefaultReader::new(given)
+print((await reader.read(), await reader.read()))
+print(await reader.closed)
+reader.release_lock()
+let broken = ReadableStream::new({
+  start: f(c: ReadableStreamDefaultController) = c.error("broken"),
+}).get_reader()
+print((await broken.read()) is Result::Err)
+let left = ReadableStream::new().get_reader()
+print(await left.cancel("enough"))
+
+let bytes = ReadableStream::new({
+  type: "bytes",
+  pull: f(c: ReadableByteStreamController) {
+    match c.byob_request {
+      Option::Some { value: asked } => match asked.view {
+        Option::Some { value: view } => { print(view.length()); asked.respond(2) },
+        _ => print("no view"),
+      },
+      _ => { c.enqueue([1, 2, 3].to_bytes()); print(c.desired_size); c.close() },
+    }
+  },
+})
+let by_own = ReadableStreamBYOBReader::new(bytes)
+print(await by_own.read([0, 0, 0, 0].to_bytes()))
+by_own.release_lock()
+print(await bytes.get_reader().read())
+let bad =
+  ReadableStream::new({ type: "bytes", start: f(c: ReadableByteStreamController) = c.error("bad") })
+print((await bad.get_reader().read()) is Result::Err)
+
+let twice = TransformStream::new({
+  transform: f(chunk, c: TransformStreamDefaultController) {
+    c.enqueue(chunk)
+    if chunk == "end" { c.terminate() }
+  },
+  start: f(c: TransformStreamDefaultController) = print(c.desired_size),
+})
+let writer = twice.writable.get_writer()
+let _ = writer.write("one")
+let _ = writer.write("end")
+let out = twice.readable.get_reader()
+print((await out.read(), await out.read(), await out.read()))
+let wrong =
+  TransformStream::new({ start: f(c: TransformStreamDefaultController) = c.error("wrong") })
+print((await wrong.readable.get_reader().read()) is Result::Err)
+let coder = TextEncoderStream::new()
+let into = coder.writable.get_writer()
+let _ = into.write("hi")
+print(await coder.readable.get_reader().read())
+
+let sink = WritableStream::new({
+  start: f(c: WritableStreamDefaultController) = print(c.signal.aborted),
+  abort: f(why) = print("stopped: ${why}"),
+})
+let last = WritableStreamDefaultWriter::new(sink)
+print(await last.abort("why not"))
+print((await last.closed) is Result::Err)
+last.release_lock()
+print(await WritableStream::new().abort())
+let failing =
+  WritableStream::new({ start: f(c: WritableStreamDefaultController) = c.error("no") }).get_writer()
+print((await failing.write("x")) is Result::Err)
+let by_size = ByteLengthQueuingStrategy::new({ high_water_mark: 9 })
+print((by_size.high_water_mark, CountQueuingStrategy::new({ high_water_mark: 4 }).high_water_mark))
+
+// What's sent and got, a little more.
+let answer =
+  Response::new("words", { headers: Headers::new([("set-cookie", "a=1"), ("set-cookie", "b=2")]) })
+let copy = answer.clone()
+print((copy.body is Option::Some, (await copy.bytes()), await answer.text()))
+print(Headers::new([("set-cookie", "a=1"), ("set-cookie", "b=2")]).get_set_cookie())
+let asked = Request::new("/x", { integrity: "sha256-abc", referrer: "" })
+print((asked.integrity, asked.referrer))
+let older = XMLHttpRequest::new()
+older.open("GET", "data:text/xml,<a>1</a>")
+older.override_mime_type("text/xml")
+older.with_credentials = false
+older.onloadstart = f(_) = print("asked")
+older.onload = f(_) = print((
+  older.response is string,
+  older.with_credentials,
+  match older.response_xml {
+    Option::Some { value } => value.document_element.expect("a").text_content,
+    _ => Option::None,
+  },
+))
+older.onloadend = f(_) = print("ended")
+older.send()
+let stopped = XMLHttpRequest::new()
+stopped.open("GET", "/n/slow")
+stopped.onabort = f(_) = print("aborted")
+stopped.upload.onabort = f(_) = print("not sent")
+stopped.send()
+stopped.abort()
+let pages = URLPattern::new("https://*.example.com/birds/:id\\?q=*#x")
+print((
+  pages.protocol,
+  pages.hostname,
+  pages.pathname,
+  pages.search,
+  pages.hash,
+  pages.port,
+  pages.username,
+  pages.password,
+  pages.has_reg_exp_groups,
+))
+print(match pages.exec("https://a.example.com/birds/5?q=1#x") {
+  Option::Some { value } => value.pathname.input,
+  _ => "none",
+})
+let file = FileReader::new()
+file.onloadstart = f(_) = print("reading")
+file.onprogress = f(e) = print((e.loaded, e.total))
+file.onload = f(_) = print(file.result)
+file.read_as_binary_string(Blob::new(["abc"]))
+let given_up = FileReader::new()
+given_up.onabort = f(_) = print("given up")
+given_up.read_as_text(Blob::new(["abc"]))
+given_up.abort()

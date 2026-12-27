@@ -116,12 +116,14 @@ impl<'l, 'input> Parser<'l, 'input> {
     {
       return true;
     }
-    self.source.peek_nth_kind(0) == Some(TokenKind::LeftBrace)
-      && self.source.peek_nth_kind(1) == Some(TokenKind::Identifier)
-      && matches!(
-        self.source.peek_nth_kind(2),
-        Some(TokenKind::Colon | TokenKind::Comma)
-      )
+    if self.source.peek_nth_kind(0) != Some(TokenKind::LeftBrace) {
+      return false;
+    }
+    match (self.source.peek_nth_kind(1), self.source.peek_nth_kind(2)) {
+      (Some(TokenKind::Identifier), Some(TokenKind::Colon | TokenKind::Comma)) => true,
+      (Some(kind), Some(TokenKind::Colon)) => kind.is_word(),
+      _ => false,
+    }
   }
 
   /// Reports a mistake at the current token with its own message (`expected`), consuming
@@ -342,6 +344,22 @@ impl<'l, 'input> Parser<'l, 'input> {
     if let Some(token) = self.source.next_token() {
       self.last_line = Some(token.line);
       self.events.push(Event::AddToken);
+    }
+  }
+
+  /// Whether a name is here, or a keyword on the line of what's before it: where only a name can
+  /// be, it's one (`cache.match`).
+  pub(crate) fn at_any_name(&mut self) -> bool {
+    self.at(TokenKind::Identifier)
+      || self.next_on_same_line() && self.peek().is_some_and(TokenKind::is_word)
+  }
+
+  /// [`Parser::bump`], for a name that may be a keyword.
+  pub(crate) fn bump_name(&mut self) {
+    self.expected_kinds.clear();
+    if let Some(token) = self.source.next_token() {
+      self.last_line = Some(token.line);
+      self.events.push(Event::AddName);
     }
   }
 

@@ -1,0 +1,202 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "extern \"js\" {\n  type Size: Base = { width?: f64 = \"w\"; unit: Unit }\n  type Unit = \"px\" | \"em\"\n  type Any = _\n  type Numbers = [f32]\n  type Several = Numbers | bytes\n  type Module = \"WebAssembly.Module\" {\n    let ::most: i32\n    f for(self): [(string, string)]\n    f go(self): Filled<a>\n    f go(self, a: i32)\n  }\n}"
+---
+Root@0..314
+  ExternBlock@0..314
+    Identifier@0..6 "extern"
+    Whitespace@6..7 " "
+    String@7..11 "\"js\""
+    Whitespace@11..12 " "
+    LeftBrace@12..13 "{"
+    Whitespace@13..16 "\n  "
+    ExternType@16..70
+      ExternMode@16..21
+        Identifier@16..20 "type"
+        Whitespace@20..21 " "
+      Identifier@21..25 "Size"
+      TypeAnnotation@25..32
+        Colon@25..26 ":"
+        Whitespace@26..27 " "
+        NamedType@27..32
+          Identifier@27..31 "Base"
+          Whitespace@31..32 " "
+      Equals@32..33 "="
+      Whitespace@33..34 " "
+      LeftBrace@34..35 "{"
+      Whitespace@35..36 " "
+      ExternProperty@36..53
+        Identifier@36..41 "width"
+        ExternOptional@41..42
+          Question@41..42 "?"
+        TypeAnnotation@42..48
+          Colon@42..43 ":"
+          Whitespace@43..44 " "
+          NamedType@44..48
+            Identifier@44..47 "f64"
+            Whitespace@47..48 " "
+        ExternSymbol@48..53
+          Equals@48..49 "="
+          Whitespace@49..50 " "
+          String@50..53 "\"w\""
+      Semicolon@53..54 ";"
+      Whitespace@54..55 " "
+      ExternProperty@55..66
+        Identifier@55..59 "unit"
+        TypeAnnotation@59..66
+          Colon@59..60 ":"
+          Whitespace@60..61 " "
+          NamedType@61..66
+            Identifier@61..65 "Unit"
+            Whitespace@65..66 " "
+      RightBrace@66..67 "}"
+      Whitespace@67..70 "\n  "
+    ExternType@70..96
+      ExternMode@70..75
+        Identifier@70..74 "type"
+        Whitespace@74..75 " "
+      Identifier@75..79 "Unit"
+      Whitespace@79..80 " "
+      Equals@80..81 "="
+      Whitespace@81..82 " "
+      String@82..86 "\"px\""
+      Whitespace@86..87 " "
+      Pipe@87..88 "|"
+      Whitespace@88..89 " "
+      String@89..93 "\"em\""
+      Whitespace@93..96 "\n  "
+    ExternType@96..111
+      ExternMode@96..101
+        Identifier@96..100 "type"
+        Whitespace@100..101 " "
+      Identifier@101..104 "Any"
+      Whitespace@104..105 " "
+      Equals@105..106 "="
+      Whitespace@106..107 " "
+      NamedType@107..111
+        Identifier@107..108 "_"
+        Whitespace@108..111 "\n  "
+    ExternType@111..134
+      ExternMode@111..116
+        Identifier@111..115 "type"
+        Whitespace@115..116 " "
+      Identifier@116..123 "Numbers"
+      Whitespace@123..124 " "
+      Equals@124..125 "="
+      Whitespace@125..126 " "
+      ArrayType@126..134
+        LeftBracket@126..127 "["
+        NamedType@127..130
+          Identifier@127..130 "f32"
+        RightBracket@130..131 "]"
+        Whitespace@131..134 "\n  "
+    ExternType@134..167
+      ExternMode@134..139
+        Identifier@134..138 "type"
+        Whitespace@138..139 " "
+      Identifier@139..146 "Several"
+      Whitespace@146..147 " "
+      Equals@147..148 "="
+      Whitespace@148..149 " "
+      UnionType@149..167
+        NamedType@149..157
+          Identifier@149..156 "Numbers"
+          Whitespace@156..157 " "
+        Pipe@157..158 "|"
+        Whitespace@158..159 " "
+        NamedType@159..167
+          Identifier@159..164 "bytes"
+          Whitespace@164..167 "\n  "
+    ExternType@167..313
+      ExternMode@167..172
+        Identifier@167..171 "type"
+        Whitespace@171..172 " "
+      Identifier@172..178 "Module"
+      Whitespace@178..179 " "
+      ExternSymbol@179..202
+        Equals@179..180 "="
+        Whitespace@180..181 " "
+        String@181..201 "\"WebAssembly.Module\""
+        Whitespace@201..202 " "
+      LeftBrace@202..203 "{"
+      Whitespace@203..208 "\n    "
+      ExternProperty@208..228
+        Let@208..211 "let"
+        Whitespace@211..212 " "
+        DoubleColon@212..214 "::"
+        Identifier@214..218 "most"
+        TypeAnnotation@218..228
+          Colon@218..219 ":"
+          Whitespace@219..220 " "
+          NamedType@220..228
+            Identifier@220..223 "i32"
+            Whitespace@223..228 "\n    "
+      ExternFunction@228..264
+        Function@228..229 "f"
+        Whitespace@229..230 " "
+        Identifier@230..233 "for"
+        ArgumentList@233..239
+          LeftParenthesis@233..234 "("
+          VariableReference@234..238
+            Identifier@234..238 "self"
+          RightParenthesis@238..239 ")"
+        TypeAnnotation@239..264
+          Colon@239..240 ":"
+          Whitespace@240..241 " "
+          ArrayType@241..264
+            LeftBracket@241..242 "["
+            TupleType@242..258
+              LeftParenthesis@242..243 "("
+              NamedType@243..249
+                Identifier@243..249 "string"
+              Comma@249..250 ","
+              Whitespace@250..251 " "
+              NamedType@251..257
+                Identifier@251..257 "string"
+              RightParenthesis@257..258 ")"
+            RightBracket@258..259 "]"
+            Whitespace@259..264 "\n    "
+      ExternFunction@264..290
+        Function@264..265 "f"
+        Whitespace@265..266 " "
+        Identifier@266..268 "go"
+        ArgumentList@268..274
+          LeftParenthesis@268..269 "("
+          VariableReference@269..273
+            Identifier@269..273 "self"
+          RightParenthesis@273..274 ")"
+        TypeAnnotation@274..290
+          Colon@274..275 ":"
+          Whitespace@275..276 " "
+          NamedType@276..290
+            Identifier@276..282 "Filled"
+            TypeArgs@282..290
+              LessThan@282..283 "<"
+              NamedType@283..284
+                Identifier@283..284 "a"
+              GreaterThan@284..285 ">"
+              Whitespace@285..290 "\n    "
+      ExternFunction@290..311
+        Function@290..291 "f"
+        Whitespace@291..292 " "
+        Identifier@292..294 "go"
+        ArgumentList@294..311
+          LeftParenthesis@294..295 "("
+          VariableReference@295..299
+            Identifier@295..299 "self"
+          Comma@299..300 ","
+          Whitespace@300..301 " "
+          VariableReference@301..302
+            Identifier@301..302 "a"
+          TypeAnnotation@302..307
+            Colon@302..303 ":"
+            Whitespace@303..304 " "
+            NamedType@304..307
+              Identifier@304..307 "i32"
+          RightParenthesis@307..308 ")"
+          Whitespace@308..311 "\n  "
+      RightBrace@311..312 "}"
+      Whitespace@312..313 "\n"
+    RightBrace@313..314 "}"

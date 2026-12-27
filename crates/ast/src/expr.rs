@@ -848,7 +848,7 @@ impl UnaryExpr {
       .find(|token| {
         matches!(
           token.kind(),
-          SyntaxKind::Minus | SyntaxKind::Bang | SyntaxKind::Tilde
+          SyntaxKind::Minus | SyntaxKind::Bang | SyntaxKind::Tilde | SyntaxKind::Ellipsis
         )
       })
   }
@@ -861,6 +861,16 @@ impl UnaryExpr {
 #[derive(Debug, Clone)]
 pub struct VariableRef(SyntaxNode);
 impl VariableRef {
+  /// A function without parameters written where it is, that stands for it.
+  pub fn as_function(&self) -> Function {
+    Function(self.0.clone())
+  }
+
+  /// The same, a call without arguments.
+  pub fn as_call(&self) -> FunctionCall {
+    FunctionCall::new(self.0.clone())
+  }
+
   pub fn name(&self) -> String {
     // First token should be Identifier
     self.0.first_token().unwrap().text().to_string()
@@ -1369,6 +1379,16 @@ impl ObjectFieldAccess {
       .unwrap()
       .text()
       .to_string()
+  }
+
+  /// For a property that's set, `object.field = value`: that as a call given `value`.
+  pub fn set_as_call(&self) -> FunctionCall {
+    let node = self.0.parent().unwrap_or_else(|| self.0.clone());
+    let value = node.children().filter_map(Expr::cast).last();
+    FunctionCall {
+      node,
+      in_order: Some(value.into_iter().collect()),
+    }
   }
 
   /// Where the field's (or method's) name is written: `area` in `c.area()`.

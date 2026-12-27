@@ -1,0 +1,52 @@
+("UL", "ul", "UL", 1, true)
+(2, 2, 2, 2)
+(true, true)
+(true, true, Option::None)
+(true, true, true, true)
+(true, true)
+(true, false, true, false)
+true
+(true, 2, Option::None)
+(true, true, false)
+(2, true)
+(3, 2, 2, "three")
+1
+["three", "one", "two"]
+["HR", "B", "#text", "#text", "I", "LI", "#text"]
+start<hr><b></b>textbefore<i></i>after
+("<ul id=\"list\">only</ul>", true)
+false
+(Option::Some { value: "/x" }, Option::None, true, true)
+(["href", "title"], true, false, true)
+["href=/x", "inert="]
+("href", "/x", true, true)
+(true, true, true, Option::Some { value: "v" }, "v z w", 3)
+("one two", 7, "one two", "two")
+<two!
+("<t", "wo!", 2)
+("c", "a")
+(false, true, 0)
+true
+<i>1</i><p>2</p><u></u>
+(0, 1)
+(true, false)
+("from a template", 0)
+(true, true, "open")
+("name", ["Mallard"])
+1
+(true, "name", true)
+true
+[Option::Some { value: "a" }, Option::Some { value: "b" }, Option::Some { value: "c" }]
+(true, 4, Option::Some { value: "c" })
+("B", Option::None, Option::Some { value: HTMLDivElement })
+(true, "P", "P")
+(false, true, 0, 2, "abc")
+("c", true)
+(Option::Some { value: "c" }, "ab", true)
+<p>a<b>b</b></p><s><hr></s>
+("birds", 2, "text/xml")
+<birds><bird n="1"/><bird n="2"/></birds>
+(3, 1)
+(2, true)
+("another", true, Option::None)
+true

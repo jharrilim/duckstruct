@@ -1097,3 +1097,250 @@ fn syntax_error_messages() {
   }
   insta::assert_snapshot!(out);
 }
+
+/// Mistakes with browser objects (docs/design/browser.md): after [`BROWSER`].
+const BROWSER_MISTAKES: &[(&str, &str)] = &[
+  ("a browser's name", "el.querySelector(\"p\")"),
+  ("a browser's name, set", "el.textContent = \"x\""),
+  ("a misspelled property", "el.text_contnet = \"x\""),
+  ("a member that isn't there", "el.wobble"),
+  ("a property that's only read", "el.tag_name = \"x\""),
+  ("a property of another type", "el.text_content = 5"),
+  (
+    "a property that isn't an Option",
+    "el.title = Option::Some { value: \"x\" }",
+  ),
+  ("too few arguments", "el.set_attribute(\"a\")"),
+  (
+    "too many arguments",
+    "el.set_attribute(\"a\", \"b\", \"c\")",
+  ),
+  ("an argument of another type", "el.set_attribute(\"a\", 1)"),
+  ("one of any number of arguments", "el.append(el, 5)"),
+  (
+    "an argument by name",
+    "document.create_element(local_name = \"p\")",
+  ),
+  ("a sibling type", "let b: HTMLButtonElement = el"),
+  ("what isn't a browser object", "let e: Element = 5"),
+  ("a method as a value", "let g = el.query_selector"),
+  ("a function of a type as a value", "let e = Event::new"),
+  (
+    "a member an event doesn't have",
+    "el.add_event_listener(\"click\", f(e) = print(e.key))",
+  ),
+  (
+    "a handler for another event",
+    "el.add_event_listener(\"keydown\", f(e: MouseEvent) = print(e.client_x))",
+  ),
+  (
+    "a handler that takes more",
+    "el.add_event_listener(\"click\", f(a, b) = a)",
+  ),
+  (
+    "a handler that isn't a function",
+    "el.add_event_listener(\"click\", 5)",
+  ),
+  (
+    "a member an event doesn't have, in a handler set",
+    "el.onclick = f(e) = print(e.key)",
+  ),
+  (
+    "a handler set that takes more",
+    "el.onkeydown = f(a, b) = print(a.key)",
+  ),
+  ("a handler set that isn't a function", "el.onclick = 5"),
+  (
+    "an Option used as what's in it",
+    "el.query_selector(\"p\").text_content",
+  ),
+  ("a name given another value", "let x = 1\nx = 2"),
+  (
+    "a field of a struct set",
+    "struct P { x: number }\nlet p = P { x: 1 }\np.x = 2",
+  ),
+  (
+    "a field set through a parameter",
+    "f go(v) { v.id = \"1\" }\ngo(el)\ngo({ id: \"2\" })",
+  ),
+  ("an element of an array set", "let xs = [1, 2]\nxs[0] = 5"),
+  ("arithmetic", "el + 1"),
+  ("an order", "el < el"),
+  (
+    "options with a name that isn't one",
+    "el.scroll_to({ top: 5, behaviour: \"smooth\" })",
+  ),
+  (
+    "options with a browser's name",
+    "KeyboardEvent::new(\"keydown\", { ctrlKey: true })",
+  ),
+  (
+    "options without one they need",
+    "el.attach_shadow({ delegates_focus: true })",
+  ),
+  (
+    "options with one of another type",
+    "el.scroll_to({ top: \"5\" })",
+  ),
+  (
+    "options that aren't an object",
+    "KeyboardEvent::new(\"keydown\", 5)",
+  ),
+  (
+    "a string that isn't one of those it takes",
+    "el.scroll_to({ behavior: \"smoth\" })",
+  ),
+  (
+    "a string that isn't one of those, as an argument",
+    "document.create_element(\"canvas\").to_blob(f(b) = b)\nel.attach_shadow({ mode: \"opened\" })",
+  ),
+  (
+    "what none of a function's signatures take",
+    "el.scroll_to(\"5\", 5)",
+  ),
+  (
+    "a list as each of what a function takes by itself",
+    "let xs = [1, 2]\nel.scroll_to(...xs)\nprint(...xs)",
+  ),
+  (
+    "a function for an element that wants what none makes",
+    "window.custom_elements.define(\"x-a\", { connected: f(el, kept) = print(kept) })",
+  ),
+  (
+    "a function for an element that's called with something else",
+    "window.custom_elements.define(\"x-a\", { attribute_changed: f(el, name: i32) = print(name) })",
+  ),
+  (
+    "what a processor keeps, as another type",
+    "use browser::{ audio_worklet }\naudio_worklet.register_processor(\"a\", { start: f() = 0, process: f(a, b, c, n) = { state: \"${n}\" } })",
+  ),
+  (
+    "a processor that gives what isn't sound",
+    "use browser::{ audio_worklet }\naudio_worklet.register_processor(\"a\", { process: f(a) = { outputs: a[0] } })",
+  ),
+  (
+    "a number of arguments none of its signatures take",
+    "el.scroll_to(1, 2, 3)",
+  ),
+  (
+    "a promise used as what it comes to",
+    "print(window.fetch(\"/a\").status)",
+  ),
+  (
+    "a promise's Result used as what's in it",
+    "print(window.fetch(\"/a\").await.status)",
+  ),
+  (
+    "any value used as one of a type",
+    "let v = Response::new(\"5\").json().await?\nprint(v + 1)\nprint(v.a)",
+  ),
+  (
+    "a test for a type of options",
+    "use browser::{ ScrollToOptions }\nprint(el is ScrollToOptions)",
+  ),
+  ("a constant that isn't there", "print(Element::NODE)"),
+  ("a loop over what has no list", "for a in el { print(a) }"),
+  (
+    "`attempt` with what isn't a function",
+    "attempt(URL::new(\"/\"))",
+  ),
+  ("numbers that don't fit a buffer", "DOMMatrix::new([\"a\"])"),
+  (
+    "a trait for a browser type",
+    "trait Shown { f shown(self); }\nimpl Shown for Element { f shown(self) = 1 }",
+  ),
+];
+
+const BROWSER: &str = "use browser::{ document, Element, Event, HTMLButtonElement, MouseEvent, KeyboardEvent, Response, URL, DOMMatrix, window, attempt }\nlet el = document.create_element(\"p\")\n";
+
+/// And in what an `extern "js"` block says.
+const DECLARATION_MISTAKES: &[(&str, &str)] = &[
+  (
+    "none: a parameter with a keyword's name",
+    "extern \"js\" {\n  f go(root: string, type: string): string\n}\nlet a = go(\"a\", \"b\")",
+  ),
+  (
+    "no such type",
+    "extern \"js\" {\n  type A: B { let a: C }\n}",
+  ),
+  (
+    "a parameter without a type",
+    "extern \"js\" {\n  type A { f go(self, b) }\n}",
+  ),
+  (
+    "any number, before the last",
+    "extern \"js\" {\n  f go(a: ...string, b: string)\n}",
+  ),
+  (
+    "a package, in a file without a project",
+    "extern \"js\" from \"pond\" {\n  let depth: i32\n}\nprint(depth)",
+  ),
+  ("`self` outside a type", "extern \"js\" {\n  f go(self)\n}"),
+  (
+    "two with one name",
+    "extern \"js\" {\n  let a: string\n  let a: number\n}",
+  ),
+  (
+    "a type that inherits from itself",
+    "extern \"js\" {\n  type A: B { let a: string }\n  type B: A { let b: string }\n}",
+  ),
+  (
+    "a member twice",
+    "extern \"js\" {\n  type A { let a: string; f a(self); f new(): A }\n}",
+  ),
+  (
+    "none: a function with several signatures",
+    "extern \"js\" {\n  type A { f go(self); f go(self, b: [Option<string>]); f new(): A; f new(b: string): A }\n}",
+  ),
+  (
+    "options with a method",
+    "extern \"js\" {\n  type A = { a?: string; f go(self) }\n}",
+  ),
+  (
+    "`?` in a type that isn't options",
+    "extern \"js\" {\n  type A { a?: string }\n}",
+  ),
+  (
+    "strings and a type",
+    "extern \"js\" {\n  type A = \"a\" | string\n}",
+  ),
+  (
+    "options in place of a type's parent",
+    "extern \"js\" {\n  type A { let a: string }\n  type B: A = { b?: string }\n}",
+  ),
+  (
+    "what a function fills that isn't its parameter",
+    "extern \"js\" {\n  type A { f go(self, a: string): Filled<b> }\n}",
+  ),
+  (
+    "a type for a loop with a parameter",
+    "extern \"js\" {\n  type A { f for(self, a: string): [string] }\n}",
+  ),
+];
+
+#[test]
+fn browser_error_messages() {
+  let config = HumanEmitConfig {
+    colors: false,
+    file_label: "main.ds".into(),
+    summary: true,
+    files: Default::default(),
+  };
+  let mut out = String::new();
+  let programs = BROWSER_MISTAKES
+    .iter()
+    .map(|(name, code)| (name, format!("{BROWSER}{code}\n")))
+    .chain(
+      DECLARATION_MISTAKES
+        .iter()
+        .map(|(name, code)| (name, code.to_string())),
+    );
+  for (name, code) in programs {
+    let rendered = match compile::Compiler::new().compile_js_source(&code, &config) {
+      Ok(_) => "(compiles)".to_string(),
+      Err(errors) => errors,
+    };
+    out.push_str(&format!("==== {}\n{}\n\n", name, rendered));
+  }
+  insta::assert_snapshot!(out);
+}

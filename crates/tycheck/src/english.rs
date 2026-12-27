@@ -22,6 +22,16 @@ fn article(word: &str) -> &'static str {
   let ends = |c: char| !c.is_alphanumeric() && !"_/".contains(c);
   let name = &word[..word.find(ends).unwrap_or(word.len())];
   let own = name.rfind('/').map_or(word, |at| &word[at + 1..]);
+  // Letters read by their names: "an `HTMLElement`", "a `UIEvent`".
+  let mut letters = own.chars();
+  if let (Some(first), Some(second)) = (letters.next(), letters.next()) {
+    if first.is_ascii_uppercase() && second.is_ascii_uppercase() {
+      return match "AEFHILMNORSX".contains(first) {
+        true => "an",
+        false => "a",
+      };
+    }
+  }
   let lower = own.to_lowercase();
   let mut chars = lower.chars();
   let Some(first) = chars.next() else {

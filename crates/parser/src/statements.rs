@@ -1,4 +1,5 @@
 use lexer::token::TokenKind;
+use syntax::SyntaxKind;
 
 use super::expressions::expr;
 use super::parsers;
@@ -55,6 +56,7 @@ pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::Identifier) if p.source.at_extern() => Some(parsers::extern_block(p)),
     Some(TokenKind::Identifier) if p.source.at_export() => Some(parsers::function_definition(p)),
     Some(TokenKind::Identifier) if p.source.at_export_type() => Some(parsers::export_type(p)),
+    Some(TokenKind::Pub) if p.source.at_pub_extern() => Some(parsers::extern_block(p)),
     Some(TokenKind::Pub) => match p.source.peek_next_kind() {
       Some(TokenKind::Let) => Some(parsers::let_stmt(p)),
       Some(TokenKind::Function) => Some(parsers::function_definition(p)),
@@ -73,11 +75,26 @@ pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::Trait) => Some(parsers::trait_definition(p)),
     Some(TokenKind::Impl) => Some(parsers::impl_definition(p)),
     Some(TokenKind::Guard) => Some(parsers::guard_stmt(p)),
-    _ => expr(p),
+    _ => {
+      let value = expr(p);
+      match value {
+        Some(target) if p.at(TokenKind::Equals) => Some(set_stmt(p, target)),
+        value => value,
+      }
+    }
   };
 
   end_stmt(p);
   r
+}
+
+/// The rest of `target = value`. What can be a target is for later to say: `x = 1` is a mistake
+/// there's more to say of than where it is.
+fn set_stmt(p: &mut Parser, target: CompletedMarker) -> CompletedMarker {
+  let m = target.precede(p);
+  p.bump();
+  expr(p);
+  m.complete(p, SyntaxKind::SetStatement)
 }
 
 /// `test "name" { ... }`, or `test describe(...)`, at a file's top level.

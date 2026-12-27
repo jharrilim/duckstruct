@@ -1,0 +1,91 @@
+// What there is to do. It knows nothing of pages.
+
+// `id` is an item's own, for as long as the list lasts.
+pub struct Item { id: i32, text: string, done: boolean }
+
+// `next` is the id of the item added next.
+pub struct List { items: [Item], next: i32 }
+
+pub enum Shown { All, Left, Done }
+
+// What may be done to a list.
+pub enum Change {
+  Added { text: string },
+  Turned { id: i32 },
+  Moved { id: i32, before: i32 },
+  Removed { id: i32 },
+  Cleared,
+}
+
+pub f empty(): List = List { items: [], next: 0 }
+
+pub f changed(list: List, change: Change): List = match change {
+  Change::Added { text } => {
+    let text = text.trim()
+    if text == "" {
+      list
+    } else {
+      List {
+        items: list.items.push(Item { id: list.next, text, done: false }),
+        next: list.next + 1,
+      }
+    }
+  },
+  Change::Turned { id } => List {
+    ...list,
+    items: for t in list.items { if t.id == id { Item { ...t, done: !t.done } } else { t } },
+  },
+  Change::Moved { id, before } => moved(list, id, before),
+  Change::Removed { id } => List { ...list, items: for t in list.items where t.id != id { t } },
+  Change::Cleared => List { ...list, items: for t in list.items where !t.done { t } },
+}
+
+// The item `id` just before the item `before`.
+f moved(list: List, id: i32, before: i32): List = match list.items.find(f(t) = t.id == id) {
+  Option::Some { value: own } where id != before => List {
+    ...list,
+    items: list.items.flat_map(f(t) = if t.id == before {
+      [own, t]
+    } else {
+      if t.id == id { [] } else { [t] }
+    }),
+  },
+  _ => list,
+}
+
+pub f shown(list: List, which: Shown): [Item] = match which {
+  Shown::All => list.items,
+  Shown::Left => for t in list.items where !t.done { t },
+  Shown::Done => for t in list.items where t.done { t },
+}
+
+pub f count(list: List): string = match shown(list, Shown::Left).length() {
+  0 => if list.items.length() == 0 { "Nothing yet." } else { "All done." },
+  1 => "1 thing left.",
+  _ => "${shown(list, Shown::Left).length()} things left.",
+}
+
+f after(changes: [Change]): List = for change in changes |empty()| |list| changed(list, change)
+
+f texts(items: [Item]): string = (for t in items { t.text }).join(" ")
+
+test "an item is added, done, and taken away" {
+  let list = after([Change::Added { text: " Milk " }, Change::Added { text: "Bread" }])
+  assert(texts(list.items) == "Milk Bread" && count(list) == "2 things left.")
+  let list = changed(list, Change::Turned { id: 0 })
+  assert(texts(shown(list, Shown::Done)) == "Milk" && texts(shown(list, Shown::Left)) == "Bread")
+  assert(texts(changed(list, Change::Cleared).items) == "Bread")
+  assert(texts(changed(list, Change::Removed { id: 1 }).items) == "Milk")
+}
+
+test "nothing isn't an item" {
+  assert(after([Change::Added { text: "  " }]).items.length() == 0)
+}
+
+test "an item is moved before another" {
+  let list =
+    after([Change::Added { text: "a" }, Change::Added { text: "b" }, Change::Added { text: "c" }])
+  assert(texts(changed(list, Change::Moved { id: 2, before: 0 }).items) == "c a b")
+  assert(texts(changed(list, Change::Moved { id: 0, before: 2 }).items) == "b a c")
+  assert(texts(changed(list, Change::Moved { id: 1, before: 1 }).items) == "a b c")
+}

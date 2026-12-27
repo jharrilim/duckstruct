@@ -1,0 +1,8 @@
+// A function that's a value stops the program where what it works out doesn't fit, as one
+// called by its name does.
+struct Input { n: i32 }
+let input = Input::decode("{\"n\": 7}")?
+f call(by, a) = by(a)
+let scaled = f(a) = a * 1000
+print(call(scaled, input.n))
+print(call(scaled, input.n * 1000000))

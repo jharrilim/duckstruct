@@ -1,0 +1,4 @@
+Kept { duck: Duck { name: "Mallard", year: 3 }, times: 3 }
+6
+Mallard
+3

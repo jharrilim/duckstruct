@@ -1,0 +1,24 @@
+// JavaScript packages: one that's a file of the project's, and one at an address, which is the same
+// file here, so what each has is the same.
+use root::src::pond::{ Pond, depth, greet, quack_all }
+
+extern "js" from "@far/away" {
+  let far_depth: i32 = "depth"
+  f far_greet(name: string): string = "default"
+}
+
+let pond = Pond::new(5)
+pond.add("a", ...["b", "c"]).size = 7
+print((pond.size, pond.how_many, depth, greet("you")))
+quack_all(pond, f(name, at) = print("${at} ${name}"))
+print((Pond::of_ducks(2).how_many, pond.later(true).await, pond.later(false).await))
+print((far_depth, far_greet("them")))
+
+// What one is can be asked, and what may be one read.
+f kind(x: Pond | string) = match x {
+  Pond p => "a pond of ${p.how_many}",
+  string s => s,
+}
+print((kind(pond), kind("no pond")))
+f how_many(x) = x.how_many
+print((how_many(pond), how_many({ how_many: 9 })))

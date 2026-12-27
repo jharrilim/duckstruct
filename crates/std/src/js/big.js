@@ -11,8 +11,7 @@ Duckstruct.Lib.Big =
     var PREFIX = { 2: "0b", 8: "0o", 10: "", 16: "0x" };
 
     function tooLarge() {
-      console.error("a BigInt can't have more than " + MOST_BITS + " bits");
-      process.exit(1);
+      Duckstruct.Lib.stop("a BigInt can't have more than " + MOST_BITS + " bits");
     }
 
     // What `make` gives, which an engine may have no room for.

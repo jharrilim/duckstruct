@@ -1,0 +1,237 @@
+// Asking for what's elsewhere, addresses, streams, and what's made of bytes.
+use browser::{
+  window,
+  Request,
+  Response,
+  Headers,
+  URL,
+  URLSearchParams,
+  URLPattern,
+  AbortController,
+  AbortSignal,
+  XMLHttpRequest,
+  Blob,
+  File,
+  FileReader,
+  FormData,
+  ReadableStream,
+  WritableStream,
+  TransformStream,
+  CompressionStream,
+  DecompressionStream,
+  TextEncoder,
+  TextDecoder,
+  CountQueuingStrategy,
+  attempt,
+}
+
+let main = (await window.fetch("main.js"))?
+print((
+  main.ok,
+  main.status,
+  main.type,
+  main.redirected,
+  main.url.ends_with("main.js"),
+  main.body_used,
+))
+print(((await main.text())?.length() > 0, main.body_used))
+let missing = (await window.fetch("missing"))?
+print((missing.ok, missing.status))
+
+// A request, and what it says.
+let asked = Request::new("a/b?c", {
+  method: "POST",
+  headers: [("X-Bird", "duck")],
+  body: "hello",
+  mode: "same-origin",
+  cache: "no-store",
+  redirect: "manual",
+  referrer_policy: "origin",
+  integrity: "",
+  keepalive: true,
+})
+print((
+  asked.method,
+  asked.url.ends_with("a/b?c"),
+  asked.headers.get("x-bird"),
+  asked.mode,
+  asked.cache,
+  asked.redirect,
+))
+print((
+  asked.credentials,
+  asked.referrer_policy,
+  asked.keepalive,
+  asked.destination,
+  asked.signal.aborted,
+))
+print(((await asked.clone().text())?, asked.body_used))
+
+let headers = Headers::new([("a", "1")])
+headers.append("a", "2")
+headers.set("b", "3")
+print((headers.get("A"), headers.has("b"), headers.get("c")))
+headers.delete("b")
+print(for (name, value) in headers { "${name}: ${value}" })
+
+// An answer that's made here.
+let made = Response::new("[1, 2]", {
+  status: 201,
+  status_text: "Made",
+  headers: [("content-type", "application/json")],
+})
+print((
+  made.status,
+  made.status_text,
+  made.ok,
+  made.headers.get("content-type"),
+  (await made.json())?,
+))
+print((
+  (await Response::json({ a: 1 }).text())?,
+  Response::error().type,
+  Response::redirect("/x", 302).status,
+))
+let blob = (await Response::new("abc").blob())?
+print((blob.size, (await Response::new("abc").array_buffer())?.length()))
+let form = FormData::new()
+form.append("a", "b")
+print((await Response::new(form).form_data())?.get("a"))
+
+// Stopping it.
+let stop = AbortController::new()
+stop.abort()
+print(match await window.fetch("main.js", { signal: stop.signal }) {
+  Result::Err { error } => error.name,
+  _ => "got it",
+})
+print(match await window.fetch("main.js", { signal: AbortSignal::timeout(0) }) {
+  Result::Err { error } => error.name,
+  _ => "TimeoutError",
+})
+
+// An address.
+let url = URL::new("../c?x=1&y=2#z", "https://me:pw@duck.example:8080/a/b")
+print((url.href, url.origin, url.protocol, url.username, url.password))
+print((url.host, url.hostname, url.port, url.pathname, url.search, url.hash))
+url.search_params.append("w", "a b")
+url.port = "443"
+url.hash = ""
+print((url.to_string(), url.to_json() == url.href))
+print((
+  URL::can_parse("not one"),
+  URL::parse("not one"),
+  URL::parse("/a", "https://b.example") is Option::Some,
+))
+let params = URLSearchParams::new("b=2&a=1&b=3")
+params.sort()
+print((params.to_string(), params.get_all("b"), params.size, params.has("a"), params.get("none")))
+params.delete("b")
+params.set("c", "é")
+print(params.to_string())
+print(for (name, value) in URLSearchParams::new([("q", "x")]) { "${name}: ${value}" })
+let pattern = URLPattern::new({ pathname: "/birds/:name" })
+print((
+  pattern.pathname,
+  pattern.test({ pathname: "/birds/duck" }),
+  pattern.test("https://a.example/fish/duck"),
+))
+let kept = URL::create_object_url(blob)
+print((kept.starts_with("blob:"), (await (await window.fetch(kept))?.text())?))
+URL::revoke_object_url(kept)
+
+// Bytes and files.
+let whole = Blob::new(["héllo", " there"], { type: "text/plain" })
+print((
+  whole.size,
+  whole.type,
+  (await whole.text())?,
+  (await whole.slice(0, 1).text())?,
+  (await whole.bytes())?.length(),
+))
+let file = File::new([whole], "a.txt", { last_modified: 5, type: "text/plain" })
+print((file.name, file.last_modified, file.size, file.webkit_relative_path))
+let encoder = TextEncoder::new()
+let bytes = encoder.encode("é")
+print((
+  encoder.encoding,
+  bytes.length,
+  TextDecoder::new().decode(bytes),
+  TextDecoder::new("utf-16le", { fatal: true, ignore_bom: true }).encoding,
+))
+print(match attempt(f() = TextDecoder::new("nonsense")) {
+  Result::Err { error } => error.name,
+  _ => "known",
+})
+
+// Streams: one that's read, one that's written to, and one in between.
+let source = ReadableStream::new({
+  start: f(controller) {
+    controller.enqueue("a")
+    controller.enqueue("b")
+    controller.close()
+  },
+})
+let [one, two] = source.tee()
+let pulled = one.get_reader()
+print((
+  (await pulled.read())?,
+  (await pulled.read())?.value,
+  (await pulled.read())?.done,
+  one.locked,
+))
+pulled.release_lock()
+let louder =
+  TransformStream::new({ transform: f(chunk, controller) = controller.enqueue("${chunk}!") })
+let sink = WritableStream::new(
+  { write: f(chunk, _) = print("written ${chunk}"), close: f() = print("closed") },
+  CountQueuingStrategy::new({ high_water_mark: 2 }),
+)
+print((await two.pipe_through(louder).pipe_to(sink)) is Result::Ok)
+let written = WritableStream::new({ write: f(chunk, _) = print(chunk) })
+let writer = written.get_writer()
+print((writer.desired_size, written.locked))
+let _ = await writer.ready
+let _ = await writer.write("last")
+let _ = await writer.close()
+print(match await writer.write("too late") { Result::Err { error } => error.name, _ => "written" })
+let small = (await Response::new(Blob::new(["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"])
+  .stream()
+  .pipe_through(CompressionStream::new("gzip"))).blob())?
+print(small.size < 51)
+print(
+  (
+    await Response::new(small.stream().pipe_through(DecompressionStream::new("gzip"))).text()
+  )?.length(),
+)
+let refused = ReadableStream::new({ cancel: f(why) = print("cancelled: ${why}") })
+let _ = await refused.cancel("enough")
+
+// The older ways, which tell of it: one after the other.
+let reader = FileReader::new()
+reader.add_event_listener(
+  "loadend",
+  f() {
+    print((reader.ready_state == FileReader::DONE, reader.result, reader.error))
+    reader.onloadend = f(_) = print(reader.result)
+    reader.read_as_data_url(Blob::new(["abc"], { type: "text/plain" }))
+  },
+  { once: true },
+)
+let old = XMLHttpRequest::new()
+old.open("GET", "main.js")
+old.response_type = "text"
+old.set_request_header("X-Bird", "duck")
+old.add_event_listener("load", f() {
+  print((
+    old.status,
+    old.status_text.length() > 0,
+    old.ready_state == XMLHttpRequest::DONE,
+    old.response_text.length() > 0,
+    old.response_url.ends_with("main.js"),
+  ))
+  print((old.get_response_header("none"), old.get_all_response_headers().length() > 0))
+  reader.read_as_text(file)
+})
+old.timeout = 5000
+old.send()

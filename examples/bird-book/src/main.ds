@@ -1,0 +1,22 @@
+// The birds from the network, or the ones kept from last time where there's none.
+
+use fetching::{ fetched }
+use shelf::{ keep, kept }
+use page::{ say, show }
+
+match await fetched("birds.json", f(bytes) = say("${bytes} bytes so far")) {
+  Result::Ok { value: birds } => {
+    show(birds)
+    say(match await keep(birds) {
+      Result::Ok => "Up to date, and kept for when there's no network.",
+      Result::Err { error } => "Up to date, but not kept: ${error}.",
+    })
+  },
+  Result::Err { error } => match await kept() {
+    Option::Some { value } => {
+      show(value)
+      say("As it was last time: ${error}.")
+    },
+    Option::None => say("There are no birds: ${error}."),
+  },
+}

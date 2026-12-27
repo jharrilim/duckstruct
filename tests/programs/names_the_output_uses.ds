@@ -1,0 +1,51 @@
+// A program's own names that JavaScript output uses for itself (`DataView`, `setTimeout`), and
+// those a page has already, some of which a script can't have again (`top`, `window`).
+use time::{ now, sleep, within }
+use random::{ bytes }
+
+f DataView(ArrayBuffer) = ArrayBuffer + 1
+f setTimeout(clearTimeout) = clearTimeout + 2
+f isFinite(isNaN) = isNaN > 2
+f BigInt(Boolean) = Boolean * 2
+let performance = 5
+let crypto = "none"
+let URL = "home"
+let Set = 3
+let WeakSet = 4
+let Date = 2026
+let Int32Array = [1, 2]
+let Uint32Array = [3]
+let atob = "a"
+let btoa = "b"
+let WebSocket = false
+
+let top = 1
+let window = 2
+let document = 3
+f location(top) = top + window
+let name = "page"
+let status = 200
+f close(parent) = parent
+f fetch(self) = self + "!"
+
+// What only the output's own use of them gives.
+let n = (now() * 0.0) as i32 + 7
+let big = (now() * 0.0) as i64 + 9007199254740993
+print(big / 2)
+print([n, 2].to_le_bytes().to_hex())
+print(within(5, sleep(500)).await is Result::Err)
+print(bytes(4).length())
+print([1.5, 2.5].dot([2.0, n as f64]))
+print([2, 1].to_set().has(n - 5))
+
+print(DataView(n))
+print(setTimeout(n))
+print(isFinite(n))
+print(BigInt(n))
+print(performance + Set + WeakSet + Date)
+print(crypto + URL + atob + btoa)
+print([Int32Array, Uint32Array])
+print(WebSocket)
+print(top + window + document)
+print(location(n))
+print(name + "${status}" + close(fetch("x")))

@@ -1,0 +1,213 @@
+// A form and what's in it: values, whether they'll do, and what it sends.
+use browser::{
+  document,
+  FormData,
+  HTMLInputElement,
+  HTMLSelectElement,
+  HTMLTextAreaElement,
+  HTMLOutputElement,
+  SubmitEvent,
+  FormDataEvent,
+  Event,
+  Blob,
+  File,
+  RadioNodeList,
+}
+
+let body = document.body.expect("a page has one")
+f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+
+let form = document.create_element("form")
+form.inner_html =
+  "<label for=name>Name</label><input name=name id=name value=Mallard required maxlength=20>
+  <input name=count type=number min=1 max=9 step=2 value=3>
+  <input name=wet type=checkbox value=yes>
+  <input name=size type=radio value=s><input name=size type=radio value=m checked>
+  <select name=pond><option value=a>First</option><optgroup label=more><option value=b selected>Second</option></optgroup></select>
+  <textarea name=notes rows=3>Quacks</textarea>
+  <output name=sum for=count>3</output>
+  <button name=go value=1>Save</button>"
+form.name = "bird"
+body.append(form)
+
+// Its parts, by name.
+print((form.length, form.elements.length, form.method, form.no_validate, document.forms.length))
+f part(name: string) = form.elements.named_item(name).expect(name)
+print(match part("size") { RadioNodeList all => (all.value, all.length), _ => ("one", 0) })
+let name = match part("name") { HTMLInputElement input => input, _ => HTMLInputElement::new() }
+let count = match part("count") { HTMLInputElement input => input, _ => name }
+let wet = match part("wet") { HTMLInputElement input => input, _ => name }
+print((
+  name.value,
+  name.default_value,
+  name.type,
+  name.max_length,
+  name.required,
+  same(name.form, form),
+))
+print(match name.labels {
+  Option::Some { value } => value.item(0).expect("one").text_content,
+  _ => "none",
+})
+
+// A number's.
+print((count.value, count.value_as_number, count.min, count.step))
+count.step_up()
+count.step_up(2)
+print(count.value)
+count.step_down()
+print(count.value)
+count.value = "4"
+print((
+  count.validity.valid,
+  count.validity.step_mismatch,
+  count.check_validity(),
+  form.check_validity(),
+))
+count.value = "11"
+print((count.validity.range_overflow, count.validity.range_underflow))
+count.value_as_number = 5
+print((count.value, form.check_validity()))
+
+// Whether it'll do.
+name.add_event_listener("invalid", f(e) = print("invalid: ${e.type}"))
+name.value = ""
+print((name.validity.value_missing, name.will_validate, name.check_validity()))
+name.value = "Teal"
+name.set_custom_validity("no teals")
+print((name.validity.custom_error, name.validation_message, name.matches(":invalid")))
+name.set_custom_validity("")
+print(name.report_validity())
+
+// What's selected in a text.
+name.select()
+print((name.selection_start, name.selection_end))
+name.set_selection_range(1, 3, "backward")
+print((name.selection_start, name.selection_end, name.selection_direction))
+name.set_range_text("--")
+print(name.value)
+name.set_range_text("ea", 1, 3, "end")
+print((name.value, name.selection_start))
+
+// A list to choose from.
+let pond = match part("pond") { HTMLSelectElement s => s, _ => document.create_element("select") }
+print((pond.value, pond.selected_index, pond.length, pond.type, pond.multiple, pond.options.length))
+print(for option in pond.selected_options { option.text_content })
+pond.value = "a"
+print((pond.selected_index, pond.item(1).expect("b").text_content))
+let third = document.create_element("option")
+third.value = "c"
+third.text = "Third"
+pond.add(third)
+print((pond.length, third.index, third.label, third.selected, third.disabled))
+pond.options.length = 2
+print(pond.length)
+print(match pond.item(1) { Option::Some { value } => value.default_selected, _ => false })
+
+let notes = match part("notes") {
+  HTMLTextAreaElement t => t,
+  _ => document.create_element("textarea"),
+}
+print((notes.value, notes.text_length, notes.rows, notes.default_value, notes.type))
+let sum = match part("sum") { HTMLOutputElement o => o, _ => document.create_element("output") }
+sum.value = "9"
+print((sum.value, sum.text_content, sum.default_value, sum.html_for.value))
+
+// What it sends.
+wet.checked = true
+let data = FormData::new(form)
+print(for (name, value) in data { match value { string s => "${name}=${s}", _ => name } })
+data.append("photo", Blob::new(["abc"]), "duck.png")
+data.set("name", "Eider")
+data.delete("notes")
+print((data.has("notes"), data.get("name"), data.get_all("size"), data.get("none")))
+print(match data.get("photo") {
+  Option::Some { value: File file } => (file.name, file.size),
+  _ => ("none", 0),
+})
+
+// Sending it: a listener can stop that.
+form.add_event_listener("submit", f(e) {
+  e.prevent_default()
+  match e { SubmitEvent s => print((s.type, s.submitter is Option::Some)), _ => print("another") }
+})
+form.add_event_listener("formdata", f(e) = match e {
+  FormDataEvent d => print(d.form_data.get("name")),
+  _ => print("another"),
+})
+form.request_submit()
+document.query_selector("button").expect("one").dispatch_event(Event::new("nothing"))
+let button = form.query_selector("button").expect("one")
+match button { HTMLInputElement i => print(i), _ => print(button.get_attribute("value")) }
+let _ = FormData::new(form)
+form.add_event_listener("reset", f(e) = print(e.type))
+form.reset()
+print((name.value, wet.checked, count.value, sum.value, pond.value))
+
+// More kinds of input.
+let input = document.create_element("input")
+input.type = "date"
+input.value = "2024-02-29"
+print((input.value, input.value_as_number))
+input.value = "not a day"
+print(input.value)
+input.type = "color"
+print(input.value)
+input.type = "range"
+input.value = "1000"
+print((input.value, input.type))
+input.type = "nonsense"
+print((input.type, input.files))
+input.type = "file"
+input.accept = "image/*"
+input.multiple = true
+print((
+  input.accept,
+  input.multiple,
+  match input.files { Option::Some { value } => value.length, _ => 99 },
+))
+
+// A table.
+let table = document.create_element("table")
+table.create_caption().text_content = "Birds"
+let row = table.create_thead().insert_row()
+row.insert_cell().text_content = "Name"
+for bird in ["Mallard", "Teal"] {
+  let line = table.insert_row()
+  line.insert_cell(0).text_content = bird
+}
+print((table.rows.length, table.tbodies.length, table.caption is Option::Some))
+print(for line in table.rows { line.text_content })
+print((row.row_index, row.section_row_index, row.cells.length))
+table.delete_row(1)
+table.delete_caption()
+print((table.rows.length, table.caption is Option::Some, table.tfoot))
+
+// What opens, and shows how far.
+let details = document.create_element("details")
+details.inner_html = "<summary>more</summary>text"
+body.append(details)
+let dialog = document.create_element("dialog")
+body.append(dialog)
+// (What each tells of comes later: one after the other.)
+dialog.add_event_listener("close", f() {
+  print("closed with ${dialog.return_value}")
+  details.open = true
+})
+details.add_event_listener(
+  "toggle",
+  f() = print("details are ${if details.open { "open" } else { "closed" }}"),
+)
+dialog.show_modal()
+print((dialog.open, dialog.matches(":modal")))
+dialog.close("yes")
+print(dialog.open)
+let progress = document.create_element("progress")
+print((progress.position, progress.max))
+progress.value = 0.25
+print((progress.value, progress.position))
+let meter = document.create_element("meter")
+meter.max = 10
+meter.high = 8
+meter.value = 12
+print((meter.value, meter.min, meter.max, meter.high, meter.low))

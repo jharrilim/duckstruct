@@ -1,0 +1,81 @@
+// Two ends of a call, both in this page.
+use browser::{ RTCPeerConnection, RTCSessionDescription, RTCIceCandidate }
+
+let here = RTCPeerConnection::new({ ice_servers: [], bundle_policy: "max-bundle" })
+let there = RTCPeerConnection::new()
+print((
+  here.signaling_state,
+  here.connection_state,
+  here.ice_gathering_state,
+  here.local_description,
+  here.get_configuration().bundle_policy,
+))
+here.onicecandidate = f(e) = match e.candidate {
+  Option::Some { value } => { let _ = there.add_ice_candidate(value) },
+  Option::None => {},
+}
+there.onicecandidate = f(e) = match e.candidate {
+  Option::Some { value } => { let _ = here.add_ice_candidate(value) },
+  Option::None => {},
+}
+
+let line = here.create_data_channel("ducks", { ordered: true, protocol: "quack" })
+print((
+  line.label,
+  line.ordered,
+  line.protocol,
+  line.ready_state,
+  line.negotiated,
+  line.max_retransmits,
+))
+line.onopen = f(_) {
+  print(("open", line.ready_state, line.buffered_amount))
+  line.send("hello")
+}
+line.onmessage = f(e) {
+  print(("here", e.data))
+  line.close()
+}
+line.onclose = f(_) {
+  print("closed")
+  here.close()
+  there.close()
+  print((here.signaling_state, there.connection_state))
+}
+there.ondatachannel = f(e) {
+  let other = e.channel
+  other.binary_type = "arraybuffer"
+  other.onmessage = f(m) {
+    print(("there", m.data))
+    other.send("and to you")
+  }
+}
+
+let ways = here.add_transceiver("audio", { direction: "recvonly" })
+print((
+  ways.direction,
+  ways.mid,
+  here.get_transceivers().length(),
+  here.get_receivers().length(),
+  ways.receiver.track.kind,
+  ways.sender.track,
+))
+let offer = (await here.create_offer())?
+print((offer.type, offer.sdp is Option::Some))
+let _ = (await here.set_local_description(offer))?
+let _ = (await there.set_remote_description(offer))?
+print((here.signaling_state, there.signaling_state))
+let answer = (await there.create_answer())?
+let _ = (await there.set_local_description(answer))?
+let _ = (
+  await here.set_remote_description(
+    RTCSessionDescription::new({ type: "answer", sdp: there.local_description.expect("one").sdp }),
+  )
+)?
+print((here.signaling_state, ways.mid, ways.current_direction))
+let candidate = RTCIceCandidate::new({
+  candidate: "candidate:1 1 udp 2 192.0.2.1 9 typ host",
+  sdp_mid: "0",
+  sdp_mline_index: 0,
+})
+print((candidate.address, candidate.port, candidate.type, candidate.protocol, candidate.sdp_mid))

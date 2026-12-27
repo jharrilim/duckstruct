@@ -1,0 +1,82 @@
+// Options, strings that are one of a few, methods called in several ways, and lists.
+use browser::{
+  document,
+  window,
+  Element,
+  Node,
+  NodeFilter,
+  KeyboardEvent,
+  CustomEvent,
+  Event,
+  MutationObserver,
+  URL,
+  CSS,
+  HTMLElement,
+  DOMMatrix,
+}
+
+let body = document.body.expect("a page has one")
+
+// Options, and what a browser gives that has the same names.
+let host = document.create_element("div")
+let shadow = host.attach_shadow({ mode: "open", delegates_focus: true })
+print((shadow.mode, shadow.delegates_focus))
+let key = KeyboardEvent::new("keydown", { key: "a", ctrl_key: true, bubbles: true })
+print((key.key, key.ctrl_key, key.bubbles, key.alt_key))
+let maybe: Option<string> = Option::None
+print(KeyboardEvent::new("keydown", { key: maybe, code: Option::Some { value: "KeyA" } }).code)
+
+// Asked once, by an option.
+body.add_event_listener("click", f(e) = print("clicked once"), { once: true })
+body.click()
+body.click()
+
+// The way that fits what's given.
+let box = document.create_element("div")
+box.style.css_text = "height: 20px; overflow: scroll"
+box.append(document.create_element("p"))
+box.inner_html = "<p style='height: 900px'>tall</p>"
+body.append(box)
+box.scroll_to(0, 10)
+print(box.scroll_top)
+box.scroll_to({ top: 30, behavior: "instant" })
+print(box.scroll_top)
+let canvas = document.create_element("canvas")
+let context = canvas.get_context("2d").expect("a canvas has one")
+print(DOMMatrix::new([1, 0, 0, 1, 5, 6]).e)
+
+// Lists the browser has, and what's in them as they're looped over.
+let list = document.create_element("ul")
+for text in ["one", "two", "three"] {
+  let item = document.create_element("li")
+  item.text_content = text
+  item.class_list.add("item", text)
+  list.append(item)
+}
+let words = for item in list.query_selector_all("li") { item.text_content }
+print(words)
+for item in list.children { item.remove() }
+print(list.children.length)
+for name in box.get_attribute_names() { print(name) }
+for a in box.attributes { print("${a.name}=${a.value}") }
+
+// Values of a type's own.
+print((Node::ELEMENT_NODE, NodeFilter::SHOW_ELEMENT, box.node_type == Node::ELEMENT_NODE))
+let walker =
+  document.create_tree_walker(box, NodeFilter::SHOW_TEXT, f(n) = NodeFilter::FILTER_ACCEPT)
+print(walker.next_node().expect("some text").text_content)
+print((CSS::supports("display", "grid"), CSS::escape("a b")))
+
+// What the browser calls a function with may be a list.
+let watcher = MutationObserver::new(f(changes) = for c in changes {
+  print("${c.type}: ${c.added_nodes.length} added")
+})
+watcher.observe(box, { child_list: true })
+box.append("more")
+
+// Anything can go with an event.
+box.add_event_listener("saved", f(e) = match e {
+  CustomEvent c => print(c.detail),
+  _ => print("another"),
+})
+box.dispatch_event(CustomEvent::new("saved", { detail: { id: 5 } }))

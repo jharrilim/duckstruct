@@ -636,6 +636,43 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_extern_js_block() {
+    let code = "pub extern \"js\" {\n  type Node: EventTarget {\n    f new(type: string): Node\n    let kind: string = \"nodeKind\"\n    text: Option<string>\n    f add(self, all: ...(Node | string), deep?: boolean) = \"addAll\"\n  }\n  type NodeOf = match { \"a\" => Node, _ => EventTarget }\n  let top: Node\n  f fetch(url: string): NodeOf<url>\n}";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_extern_js_from_a_package() {
+    let code =
+      "pub extern \"js\" from \"@far/away\" {\n  let depth: i32\n}\nadd(1, ...xs)\nlet from = 1";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  /// What crosses as something else, options, one of some strings, and what's a type's own.
+  #[test]
+  fn parse_extern_js_types() {
+    let code = "extern \"js\" {\n  type Size: Base = { width?: f64 = \"w\"; unit: Unit }\n  type Unit = \"px\" | \"em\"\n  type Any = _\n  type Numbers = [f32]\n  type Several = Numbers | bytes\n  type Module = \"WebAssembly.Module\" {\n    let ::most: i32\n    f for(self): [(string, string)]\n    f go(self): Filled<a>\n    f go(self, a: i32)\n  }\n}";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_setting_a_property() {
+    let code = "el.id = \"a\" + b\nf g(x) = { x.id = 1; x.id == 2 }";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_keywords_as_the_names_of_members() {
+    let code = "cache.match(a.in, { in: 1, f: 2 }.f)\na.as.type";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_extern_block_from_a_library() {
     let code = "extern \"c\" from \"moofile\" {\n  f moofile_version(): string\n}";
     assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);

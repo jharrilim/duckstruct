@@ -470,6 +470,13 @@ impl TyCheck {
           );
           return self.ty_db.alloc(TypedExpr::Error);
         }
+        let ret = match ret {
+          Ty::Generic => {
+            let gives = self.dispatch_gives(scope, &trait_name, method, args, module_map);
+            gives.unwrap_or(Ty::Generic)
+          }
+          ret => ret,
+        };
         let call = self.make_dynamic_method_call(object, method, args, Some(trait_name));
         if let TypedExpr::DynamicMethodCall { ty, .. } = self.ty_db.expr_mut(&call) {
           *ty = ret;
@@ -519,6 +526,12 @@ impl TyCheck {
               _ => None,
             })
         });
+        let ret = match &trait_name {
+          Some(of) if ret.is_none() => self
+            .dispatch_gives(scope, of, method, args, module_map)
+            .or_else(|| self.members_give(scope, object, method, args, module_map)),
+          _ => ret,
+        };
         let call = self.make_dynamic_method_call(object, method, args, trait_name);
         if let (Some(ret), TypedExpr::DynamicMethodCall { ty, .. }) =
           (ret, self.ty_db.expr_mut(&call))
@@ -570,7 +583,7 @@ impl TyCheck {
       // `ps: [P]`), which its fields alone don't say, and a number one of `number` even
       // when `number` has trait methods.
       let own = self.ty_db.expr(arg_idx).ty();
-      if self.conforms(&own, formal, module_map) {
+      if self.conforms(&own, formal, module_map) || self.may_be_given(arg_idx, formal) {
         continue;
       }
       // Otherwise a shape-typed parameter sees its fields and trait methods.

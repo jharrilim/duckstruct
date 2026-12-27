@@ -1,0 +1,81 @@
+// What a browser promises is a task, whose failing is a value.
+use browser::{
+  window,
+  attempt,
+  document,
+  Request,
+  Response,
+  URL,
+  AbortController,
+  Blob,
+  FileReader,
+}
+
+let page = window.fetch("main.js").await?
+print((page.status, page.ok, page.headers.get("content-type")))
+print(page.text().await?.length() > 100)
+
+// One that doesn't work: a server that isn't there, and a page that isn't JSON.
+match window.fetch("http://nowhere.example/").await {
+  Result::Ok { value } => print(value.status),
+  Result::Err { error } => print("${error.name}: ${error.message()}"),
+}
+match window.fetch(".").await?.json().await {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print(error.name),
+}
+
+// Options are an object, with names in snake_case.
+let request = Request::new("/save", {
+  method: "POST",
+  body: "{\"a\": 1}",
+  headers: ["content-type": "application/json"],
+  cache: "no-store",
+})
+print((request.method, request.cache, request.headers.get("content-type")))
+let how = { status: 404, status_text: "gone", headers: [("x-a", "1"), ("x-b", "2")] }
+let answer = Response::new("nothing", how)
+print((answer.status, answer.status_text))
+for (name, value) in answer.headers { print("${name}: ${value}") }
+
+// Any value is a `JsValue`, looked at with `is`.
+f what(v) = match v {
+  string s => "the string ${s}",
+  number n => "the number ${n}",
+  boolean b => "the boolean ${b}",
+  array a => "${a.length()} things",
+  object o => "an object",
+  _ => "nothing",
+}
+for text in ["\"a\"", "1.5", "true", "[1, 2, 3]", "{\"a\": 1}", "null"] {
+  print(what(Response::new(text).json().await?))
+}
+let data = Response::json({ name: "duck", legs: 2 }).json().await?
+if data is object { print(data.name) }
+
+// A method that throws stops the program, unless it's asked not to.
+match attempt(f() = document.query_selector("a[")) {
+  Result::Ok { value } => print(value is Option::Some),
+  Result::Err { error } => print(error.name),
+}
+print(match attempt(f() = URL::new("https://a.example/b?c=d").search) {
+  Result::Ok { value } => value,
+  _ => "",
+})
+for (name, value) in URL::new("https://a.example/b?c=d&e=f").search_params {
+  print("${name} is ${value}")
+}
+
+// Waiting for one can be stopped.
+let stop = AbortController::new()
+let waiting = window.fetch(".", { signal: stop.signal })
+stop.abort()
+match waiting.await {
+  Result::Ok { value } => print(value.ok),
+  Result::Err { error } => print(error.name),
+}
+
+// Bytes, both ways.
+let blob = Blob::new(["one ", "two ".to_bytes()], { type: "text/plain" })
+print((blob.size, blob.type, blob.text().await?))
+print(blob.array_buffer().await?.to_hex())

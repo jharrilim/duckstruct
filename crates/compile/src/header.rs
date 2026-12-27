@@ -25,6 +25,9 @@ pub(crate) fn pointer_types(program: &Root) -> BTreeMap<String, PointerType> {
     let ast::Stmt::Extern(block) = stmt else {
       continue;
     };
+    if block.is_js() {
+      continue;
+    }
     for ty in block.types() {
       let (Some(name), Some(signature)) = (ty.name(), ty.signature()) else {
         continue;

@@ -36,6 +36,37 @@ impl Database {
     matches!(&self.exprs[*func], Expr::VariableRef { var, .. } if var == "testing/here")
   }
 
+  /// The function that `idx`, a name that isn't called where it's written, gives when it means a
+  /// built-in: `print` is `f(a) = print(a)`.
+  pub fn built_in_as_value(&self, idx: DatabaseIdx) -> Option<DatabaseIdx> {
+    self.built_ins_as_values.get(&idx).copied()
+  }
+
+  /// Lowers that function for the name `idx`, if a built-in has it.
+  pub(crate) fn lower_built_in_as_value(&mut self, idx: DatabaseIdx) {
+    let Expr::VariableRef { var, ast } = self.exprs[idx].clone() else {
+      return;
+    };
+    if !matches!(var.as_str(), "print" | "assert") {
+      return;
+    }
+    let given = "__ds_given";
+    let param = self.reference(given, ast.clone());
+    let call = self.call_leaf(&var, vec![param], &ast.as_call());
+    self.lower_assert(call);
+    let function = self.exprs.alloc(Expr::Function {
+      name: None,
+      type_params: Vec::new(),
+      params: vec![given.to_string()],
+      param_types: vec![None],
+      defaults: vec![None],
+      ret: None,
+      body: call,
+      ast: ast.as_function(),
+    });
+    self.built_ins_as_values.insert(idx, function);
+  }
+
   /// Whether `idx` is what an `assert` says should hold.
   pub fn is_asserted(&self, idx: DatabaseIdx) -> bool {
     self.asserted.contains(&idx)
@@ -76,10 +107,13 @@ impl Database {
         tested = self.exprs.alloc(Expr::Binary { op, lhs, rhs, ast });
       }
     }
-    let mut pieces = vec![Piece::Text(format!(
-      "assertion failed: {}",
-      ast.first_argument_text()
-    ))];
+    // (Without one, it's what `assert` is when it's given as a value.)
+    let mut failed = "assertion failed".to_string();
+    let written = ast.first_argument_text();
+    if !written.is_empty() {
+      failed.push_str(&format!(": {}", written));
+    }
+    let mut pieces = vec![Piece::Text(failed)];
     if let Some(why) = why {
       pieces.extend([Piece::Text("\n  ".to_string()), Piece::Value(why)]);
     }

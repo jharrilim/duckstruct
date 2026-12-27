@@ -1,0 +1,194 @@
+// SVG: shapes in the page, measured and changed.
+use browser::{
+  document,
+  SVGSVGElement,
+  SVGRectElement,
+  SVGCircleElement,
+  SVGPathElement,
+  SVGTextElement,
+  SVGPolygonElement,
+  SVGLinearGradientElement,
+  SVGStopElement,
+  SVGFEGaussianBlurElement,
+  SVGAElement,
+  SVGUseElement,
+  SVGLength,
+  SVGTransform,
+  SVGAngle,
+  SVGPreserveAspectRatio,
+  SVGUnitTypes,
+  SVGFilterElement,
+}
+
+let body = document.body.expect("a page has one")
+body.style.margin = "0"
+let box = document.create_element("div")
+box.inner_html =
+  "<svg id=all width=200 height=100 viewBox='0 0 100 50' preserveAspectRatio='xMidYMid meet'>
+  <defs>
+    <linearGradient id=g x1=0 x2=1><stop id=o offset=0.5 stop-color=red /></linearGradient>
+    <filter id=f><feGaussianBlur id=b stdDeviation='2 3' in=SourceGraphic result=out /></filter>
+  </defs>
+  <rect id=r x=10 y=5 width=20 height=10 rx=2 fill='url(#g)' transform='translate(5 5) scale(2)' />
+  <circle id=c cx=50 cy=25 r=5 class='round one' />
+  <path id=p d='M 0 0 H 30 V 40' pathLength=7 />
+  <polygon id=s points='0,0 10,0 10,10' />
+  <text id=t x='1 2' y=10 font-family=monospace font-size=10>Duck</text>
+  <a id=a href='#x'><use id=u href='#r' x=3 /></a>
+</svg>"
+body.append(box)
+f named(id: string) = document.get_element_by_id(id).expect(id)
+
+match named("all") {
+  SVGSVGElement svg => {
+    let view = svg.view_box.base_val
+    print((
+      svg.width.base_val.value,
+      view.width,
+      view.height,
+      svg.current_scale,
+      svg.view_box.anim_val.x,
+    ))
+    print(
+      svg.preserve_aspect_ratio.base_val.align
+        == SVGPreserveAspectRatio::SVG_PRESERVEASPECTRATIO_XMIDYMID,
+    )
+    let point = svg.create_svg_point()
+    point.x = 10
+    let at = point.matrix_transform(svg.get_screen_ctm().expect("it's shown"))
+    print((at.x, at.y))
+    let turn = svg.create_svg_transform()
+    turn.set_rotate(90, 0, 0)
+    print((turn.type == SVGTransform::SVG_TRANSFORM_ROTATE, turn.angle, turn.matrix.b))
+    let angle = svg.create_svg_angle()
+    angle.new_value_specified_units(SVGAngle::SVG_ANGLETYPE_DEG, 45)
+    print((angle.value, angle.value_as_string))
+    let number = svg.create_svg_number()
+    number.value = 2.5
+    print((number.value, svg.create_svg_rect().width, svg.create_svg_matrix().a))
+    svg.pause_animations()
+    svg.set_current_time(2)
+    print(svg.animations_paused())
+    print((svg.get_element_by_id("c") is Option::Some, svg.owner_svg_element, svg.viewport_element))
+    let length = svg.create_svg_length()
+    length.value_as_string = "2in"
+    print((
+      length.value,
+      length.value_in_specified_units,
+      length.unit_type == SVGLength::SVG_LENGTHTYPE_IN,
+    ))
+    length.convert_to_specified_units(SVGLength::SVG_LENGTHTYPE_PX)
+    print(length.value_as_string)
+  },
+  _ => print("not one"),
+}
+
+match (named("r"), named("all")) {
+  (SVGRectElement rect, SVGSVGElement svg) => {
+    let turned = svg.create_svg_matrix().translate(7, 0)
+    let bounds = rect.get_bbox()
+    print((bounds.x, bounds.y, bounds.width, bounds.height))
+    rect.width.base_val.value = 30
+    print((rect.get_attribute("width"), rect.x.base_val.value, rect.rx.base_val.value))
+    let moves = rect.transform.base_val
+    print((moves.number_of_items, moves.get_item(0).matrix.e, moves.get_item(1).matrix.a))
+    let _ = moves.append_item(moves.create_svg_transform_from_matrix(turned))
+    print((moves.length, rect.get_attribute("transform")))
+    print(moves.consolidate().expect("one").matrix.e)
+    print((
+      rect.get_ctm().expect("some").a,
+      rect.is_point_in_fill({ x: 15, y: 10 }),
+      rect.is_point_in_fill({ x: 1, y: 1 }),
+    ))
+    print(rect.owner_svg_element is Option::Some)
+  },
+  _ => print("not one"),
+}
+
+match named("c") {
+  SVGCircleElement circle => {
+    print((
+      circle.class_name.base_val,
+      circle.r.base_val.value,
+      circle.get_total_length() > 30,
+      circle.class_list.length,
+    ))
+    circle.class_name.base_val = "square"
+    circle.style.fill = "red"
+    circle.tab_index = 0
+    circle.dataset.set("size", "5")
+    print((circle.get_attribute("class"), circle.style.fill, circle.dataset.get("size")))
+  },
+  _ => print("not one"),
+}
+
+match named("p") {
+  SVGPathElement path => {
+    print((path.get_total_length(), path.path_length.base_val))
+    let half = path.get_point_at_length(35)
+    print((half.x > 29.9 && half.x < 30.1, half.y))
+  },
+  _ => print("not one"),
+}
+
+match named("s") {
+  SVGPolygonElement shape => {
+    print((shape.points.number_of_items, shape.points.get_item(1).x, shape.animated_points.length))
+    let _ = shape.points.remove_item(0)
+    shape.points.get_item(0).y = 3
+    print(shape.get_attribute("points"))
+    shape.points.clear()
+    print(shape.points.length)
+  },
+  _ => print("not one"),
+}
+
+match named("t") {
+  SVGTextElement text => {
+    print((
+      text.get_number_of_chars(),
+      text.get_computed_text_length() > 10,
+      text.x.base_val.number_of_items,
+      text.x.base_val.get_item(1).value,
+    ))
+    print((
+      text.get_start_position_of_char(1).x,
+      text.get_sub_string_length(0, 2) > 5,
+      text.get_rotation_of_char(0),
+      text.get_extent_of_char(0).height > 5,
+    ))
+    print(text.get_char_num_at_position({ x: 100, y: 100 }))
+    text.select_sub_string(0, 1)
+  },
+  _ => print("not one"),
+}
+
+match (named("a"), named("u")) {
+  (SVGAElement link, SVGUseElement uses) =>
+    print((link.href.base_val, link.target.base_val, uses.href.base_val, uses.x.base_val.value)),
+  _ => print("not them"),
+}
+match (named("g"), named("o")) {
+  (SVGLinearGradientElement fade, SVGStopElement stop) => {
+    print((
+      fade.x2.base_val.value_as_string,
+      fade.gradient_units.base_val == SVGUnitTypes::SVG_UNIT_TYPE_OBJECTBOUNDINGBOX,
+      fade.gradient_transform.base_val.length,
+      stop.offset.base_val,
+    ))
+  },
+  _ => print("not them"),
+}
+match (named("f"), named("b")) {
+  (SVGFilterElement _, SVGFEGaussianBlurElement blur) => {
+    print((
+      blur.std_deviation_x.base_val,
+      blur.std_deviation_y.anim_val,
+      blur.in1.base_val,
+      blur.result.base_val,
+    ))
+    blur.set_std_deviation(4, 5)
+    print(blur.std_deviation_x.base_val)
+  },
+  _ => print("not them"),
+}

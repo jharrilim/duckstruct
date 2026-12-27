@@ -1,0 +1,19 @@
+{
+  "name": "duckstruct-browser",
+  "private": true,
+  "description": "Writes the declarations of the `browser` module from the W3C's definitions (docs/design/browser.md)",
+  "type": "module",
+  "scripts": {
+    "generate": "node generate.mjs",
+    "look": "node look.mjs",
+    "page": "node page.mjs"
+  },
+  "devDependencies": {
+    "@mdn/browser-compat-data": "8.1.14",
+    "@webref/css": "8.8.4",
+    "@webref/elements": "2.9.2",
+    "@webref/events": "1.30.1",
+    "@webref/idl": "3.88.3",
+    "webidl2": "24.5.0"
+  }
+}

@@ -1,0 +1,6 @@
+entrypoint = "src/main.ds"
+name = "packages"
+
+[packages]
+pond = { file = "js/pond.js" }
+"@far/away" = { url = "./packages/pond.js" }

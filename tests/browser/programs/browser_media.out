@@ -1,0 +1,36 @@
+(true, false)
+[("add", "function"), ("memory", "memory")]
+(0, 0)
+5
+(65536, 1, 131072)
+CompileError
+true
+(6, 6)
+(2, 2, 3, null)
+(32, 16, 7, Option::Some { value: 40 }, 32)
+(7, 2048)
+(Option::Some { value: "RGBA" }, Option::Some { value: "bt709" }, Option::Some { value: true })
+Option::None
+(true, true)
+unconfigured
+("key", 7, Option::Some { value: 40 }, true)
+("shown", 32, 7)
+("configured", "configured", 0, 0)
+("closed", true)
+("delta", 3, Option::None)
+(Option::Some { value: "f32" }, 4, 500, 9, 16)
+("image/png", true, 1, true, 32)
+false
+("captions", "Words", "en", "hidden", 1, 1)
+(0, 1.5, "<b>Quack</b>", -1, "start", "auto", Option::Some { value: "Quack" })
+(true, false, false, 0, 1, 0, true)
+(true, true, 0, Option::None)
+(0.5, true, 2, 1)
+(true, false)
+(true, 1, 0, "video", true, "live", false)
+(true, true, 1)
+0
+true
+("inactive", "video/webm")
+("recorded", "video/webm;codecs=vp8")
+("inactive", "ended", false)

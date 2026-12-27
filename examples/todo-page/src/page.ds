@@ -1,0 +1,76 @@
+// The list in the page: what's drawn of it, and what's done to it there.
+
+use browser::{ document, Element, HTMLElement, HTMLFormElement, HTMLInputElement }
+use list::{ List, Item, Shown, Change, shown, count }
+
+// What someone does: something to the list, or choosing how much of it to see.
+pub enum Done { Changed { change: Change }, Chosen { which: Shown } }
+
+// The page's own element `id`.
+f by_id(id: string): Element = document.get_element_by_id(id).expect("the page has no #${id}")
+
+// Listens to what's there from the start: the form and the buttons under the list.
+pub f listen(say: f(Done)) {
+  match (by_id("new"), by_id("text")) {
+    (HTMLFormElement form, HTMLInputElement text) => form.add_event_listener("submit", f(e) {
+      e.prevent_default()
+      say(Done::Changed { change: Change::Added { text: text.value } })
+      text.value = ""
+    }),
+    _ => print("the page has no form"),
+  }
+  for (id, which) in [("all", Shown::All), ("left", Shown::Left), ("done", Shown::Done)] {
+    by_id(id).add_event_listener("click", f() = say(Done::Chosen { which }))
+  }
+  by_id("clear").add_event_listener("click", f() = say(Done::Changed { change: Change::Cleared }))
+}
+
+pub f draw(list: List, which: Shown, say: f(Done)) {
+  let items = by_id("items")
+  items.replace_children()
+  for item in shown(list, which) { items.append(row(item, say)) }
+  by_id("count").text_content = count(list)
+  for (id, one) in [("all", Shown::All), ("left", Shown::Left), ("done", Shown::Done)] {
+    by_id(id).aria_pressed = Option::Some { value: "${one == which}" }
+  }
+}
+
+f row(item: Item, say: f(Done)): HTMLElement {
+  let change = f(change: Change) = say(Done::Changed { change })
+
+  let box = document.create_element("input")
+  box.type = "checkbox"
+  box.checked = item.done
+  box.add_event_listener("change", f() = change(Change::Turned { id: item.id }))
+
+  let text = document.create_element("label")
+  text.append(box, item.text)
+
+  let remove = document.create_element("button")
+  remove.text_content = "Remove"
+  remove.aria_label = Option::Some { value: "Remove ${item.text}" }
+  remove.add_event_listener("click", f() = change(Change::Removed { id: item.id }))
+
+  let row = document.create_element("li")
+  row.class_list.toggle("done", item.done)
+  row.append(text, remove)
+
+  // An item is moved by dragging it onto another.
+  row.draggable = true
+  row.add_event_listener("dragstart", f(e) = match e.data_transfer {
+    Option::Some { value } => value.set_data("text/plain", "${item.id}"),
+    Option::None => {},
+  })
+  row.add_event_listener("dragover", f(e) = e.prevent_default())
+  row.add_event_listener("drop", f(e) {
+    e.prevent_default()
+    match e.data_transfer {
+      Option::Some { value } => match value.get_data("text/plain").to_number() {
+        Option::Some { value } => change(Change::Moved { id: value as i32, before: item.id }),
+        Option::None => {},
+      },
+      Option::None => {},
+    }
+  })
+  row
+}

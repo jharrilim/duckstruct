@@ -50,6 +50,18 @@ impl<'l, 'input> Source<'l, 'input> {
     self.word_before_at(0, "extern", TokenKind::String)
   }
 
+  /// Whether `pub extern "js"` starts here.
+  pub(crate) fn at_pub_extern(&self) -> bool {
+    self.word_before_at(1, "extern", TokenKind::String)
+  }
+
+  /// Whether the `extern` block here is of the browser's things (`extern "js"`) rather than C's.
+  pub(crate) fn at_extern_js(&self) -> bool {
+    let mut tokens = self.tokens.iter().skip(self.cursor);
+    let string = tokens.find(|t| t.kind == TokenKind::String);
+    string.is_some_and(|t| t.text == "\"js\"")
+  }
+
   /// Whether `export f` is here, on one line: a function C calls by its name.
   pub(crate) fn at_export(&self) -> bool {
     self.word_before_at(0, "export", TokenKind::Function)
@@ -96,6 +108,14 @@ impl<'l, 'input> Source<'l, 'input> {
   /// Whether `type Name` is here, on one line, in an `extern` block.
   pub(crate) fn at_extern_type(&self) -> bool {
     self.word_before_at(0, "type", TokenKind::Identifier)
+  }
+
+  /// Whether `= "name" {` is here: what JavaScript calls a type, before what's in it.
+  pub(crate) fn at_equals_string_brace(&self) -> bool {
+    let kinds = [TokenKind::Equals, TokenKind::String, TokenKind::LeftBrace];
+    (0..)
+      .zip(kinds)
+      .all(|(n, kind)| self.peek_nth_kind(n) == Some(kind))
   }
 
   /// Whether `out`, `take` or `keep` is here before a C function's parameter's type, on one

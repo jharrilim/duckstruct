@@ -1,0 +1,44 @@
+("Ducks and drakes", true, "UTF-8", "CSS1Compat", "text/html")
+(true, true, "visible", false)
+(true, "off", "", true, 19)
+("html", "HTML", true)
+(0, 0, 0, Option::None)
+(Option::Some { value: "http://www.w3.org/2000/svg" }, "x")
+true
+false
+("http:", "127.0.0.1", true, true)
+(true, "", "")
+(1, "?page=1", { page: 1 })
+("?page=1", "#two", { page: 2 }, "auto")
+(2, Option::Some { value: "1" }, Option::None, Option::None)
+(1, Option::Some { value: "b" })
+(2, Option::Some { value: "1" }, Option::None, Option::None)
+(1, Option::Some { value: "b" })
+(true, true, true, 0, "", false)
+(true, false, true, Option::None)
+(true, "", false)
+("ZHVjaw==", "duck")
+(true, true, true, true, true)
+(true, 0, true, false)
+(Option::Some { value: "duck" }, Option::Some { value: "duck" }, Option::None)
+false
+Option::Some { value: "by name" }
+(0, Option::Some { value: true })
+("one<br>two", "one\ntwo", "one\ntwo")
+(true, "true", -1, false, true, true)
+("rtl", "k", "go", "numeric", "none")
+("closed", "open")
+true
+("open", "closed")
+false
+(false, 1, "Range", 0, 2)
+("two", true, true)
+("one", "one", "forward")
+(true, 3)
+one two
+<p></p><p>three</p>
+(1, true, 1, 0, "highlight")
+("", "", "auto", "auto", false)
+soon
+("back", null, "")
+("no picture", true, 0)

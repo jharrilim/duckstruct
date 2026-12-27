@@ -1,0 +1,31 @@
+// Goes round: draws the list, waits for something to be done to it, keeps it, and starts again.
+
+use browser::{ window }
+use task::{ channel }
+use list::{ List, Shown, empty, changed }
+use page::{ Done, listen, draw }
+
+f kept(): List = match window.local_storage.get_item("list") {
+  Option::Some { value } => match List::decode(value) {
+    Result::Ok { value } => value,
+    Result::Err => empty(),
+  },
+  Option::None => empty(),
+}
+
+let done: Channel<Done> = channel()
+let say = f(one: Done) { done.send(one) }
+
+listen(say)
+while true |(kept(), Shown::All)| |(list, which)| {
+  draw(list, which, say)
+  match await done.recv() {
+    Option::Some { value: Done::Changed { change } } => {
+      let list = changed(list, change)
+      window.local_storage.set_item("list", List::encode(list))
+      (list, which)
+    },
+    Option::Some { value: Done::Chosen { which } } => (list, which),
+    Option::None => break (list, which),
+  }
+}

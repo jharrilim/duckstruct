@@ -1,0 +1,64 @@
+// A page with one of each kind of worker, whose programs are files of the same project.
+use browser::{
+  window,
+  AudioWorkletNode,
+  JsValue,
+  MessageEvent,
+  OfflineAudioContext,
+  SharedWorker,
+  Worker,
+  beside,
+}
+use task::{ channel }
+
+let heard: Channel<JsValue> = channel()
+f hears(e: MessageEvent) = heard.send(e.data)
+
+// A dedicated one, which is sent an array, and sends back an object.
+let squares = Worker::new(beside("squares.js"), { type: "module", name: "sums" })
+squares.onmessage = hears
+squares.post_message([1.0, 2.0, 1.5])
+print(heard.recv().await)
+squares.terminate()
+
+// A shared one, connected to twice.
+let first = SharedWorker::new(beside("counter.js"), { type: "module" })
+first.port.onmessage = hears
+first.port.post_message("a duck")
+print(heard.recv().await)
+let second = SharedWorker::new(beside("counter.js"), { type: "module" })
+second.port.onmessage = hears
+second.port.post_message("a goose")
+print(heard.recv().await)
+
+// A service worker, which gives what the page fetches from then on.
+let service = window.navigator.service_worker
+service.onmessage = hears
+service.oncontrollerchange = f(_) = heard.send("in control")
+print((service.register(beside("offline.js"), { type: "module" }).await) is Result::Ok)
+print(heard.recv().await)
+match window.fetch(beside("duck")).await {
+  Result::Ok { value } => print((value.status, value.text().await)),
+  Result::Err { error } => print(error.message),
+}
+match service.controller {
+  Option::Some { value } => value.post_message("the page"),
+  Option::None => print("no worker"),
+}
+print(heard.recv().await)
+
+// An audio worklet's two processors, one after the other.
+let context = OfflineAudioContext::new(1, 384, 8000.0)
+print((context.audio_worklet.add_module(beside("tone.js")).await) is Result::Ok)
+let steps = AudioWorkletNode::new(context, "steps", { number_of_inputs: 0 })
+steps.port.onmessage = hears
+let louder = AudioWorkletNode::new(context, "louder", { parameter_data: ["times": 4.0] })
+let _ = steps.connect(louder).connect(context.destination)
+match context.start_rendering().await {
+  Result::Ok { value } => {
+    let sound = value.get_channel_data(0)
+    print((sound[0], sound[127], sound[128], sound[255], sound[256], sound[383]))
+  },
+  Result::Err { error } => print(error.message),
+}
+print(heard.recv().await)

@@ -23,6 +23,7 @@ const USES: &[(&str, &[&str])] = &[
   ("Strip", &["Option"]),
   ("Extremes", &["Option"]),
   ("Edges", &["Option"]),
+  ("Expect", &["Option"]),
   ("ChannelMethods", &["Option"]),
 ];
 
@@ -73,6 +74,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "Grouping",
   "Extremes",
   "Edges",
+  "Expect",
   "Runs",
   "Chunks",
   "Set",
@@ -86,6 +88,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "ProcessError",
   "WebSocketError",
   "Pair",
+  "BrowserError",
   "Ptr",
   "Buffer",
 ];
@@ -365,6 +368,10 @@ pub const URL_PRELUDE: &str = include_str!("../ds/prelude/url.ds");
 /// (docs/design/ffi.md). It's added as if they used a module named `extern`.
 pub const FFI_PRELUDE: &str = include_str!("../ds/prelude/ffi.ds");
 
+/// The `browser` module's part of the prelude: `BrowserError`, why something the browser promised
+/// didn't come.
+pub const BROWSER_PRELUDE: &str = include_str!("../ds/prelude/browser.ds");
+
 /// The parts of the prelude a standard library module adds to the programs that use it
 /// (and to the module itself): each module's name, and its part.
 pub const MODULE_PRELUDES: &[(&str, &str)] = &[
@@ -375,6 +382,7 @@ pub const MODULE_PRELUDES: &[(&str, &str)] = &[
   ("os", OS_PRELUDE),
   ("websocket", WEBSOCKET_PRELUDE),
   ("url", URL_PRELUDE),
+  ("browser", BROWSER_PRELUDE),
   ("extern", FFI_PRELUDE),
 ];
 

@@ -1,0 +1,15 @@
+Option::Some { value: "sound: nothing, then quack" }
+Option::Some { value: "x-duck in true" }
+Option::Some { value: "sound: quack, then QUACK" }
+Option::Some { value: "sound: QUACK, then nothing" }
+Option::Some { value: "x-duck out" }
+Option::Some { value: "from 'here' to 'there'" }
+Option::Some { value: "x-duck in true" }
+quack, late
+(true, false)
+("a link", "/duck")
+("form", true)
+Option::Some { value: "mallard" }
+Option::Some { value: "reset" }
+("disabled", true)
+Result::Err { error: BrowserError { name: "SyntaxError", message: "Failed to execute 'define' on 'CustomElementRegistry': \"duck\" is not a valid custom element name" } }

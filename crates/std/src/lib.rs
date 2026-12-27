@@ -17,6 +17,7 @@ mod globals;
 mod primitive_methods;
 mod registry;
 
+pub use browser::{members as browser_members, shown as browser_shown, words};
 pub use globals::{
   external_functions_for_backend, external_signatures_for_backend, globals_for_backend,
 };
@@ -33,10 +34,31 @@ pub struct JsRuntimeAsset {
 /// Every JavaScript runtime file, in the order they're bundled. The JavaScript generator
 /// records the ids a program uses.
 pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
+  // What ends a program that can't go on (`Duckstruct.Lib.stop`). Before the others, which
+  // bring it with them.
+  JsRuntimeAsset {
+    id: "stop",
+    source: include_str!("js/stop.js"),
+  },
   // Trait method calls dispatched on a value's type (`Duckstruct.Lib.Traits`).
   JsRuntimeAsset {
     id: "traits",
     source: include_str!("js/traits.js"),
+  },
+  // The browser's objects, for `extern "js"` blocks (`Duckstruct.Lib.Host`).
+  JsRuntimeAsset {
+    id: "host",
+    source: include_str!("js/host.js"),
+  },
+  // What crosses to the browser as something else, and back (`Duckstruct.Lib.Cross`).
+  JsRuntimeAsset {
+    id: "cross",
+    source: include_str!("js/cross.js"),
+  },
+  // The classes that the browser wants of a program's functions (`Duckstruct.Lib.Classes`).
+  JsRuntimeAsset {
+    id: "classes",
+    source: include_str!("js/classes.js"),
   },
   // `==` and `+` on values that may be arrays or objects, `xs[i]` and ranges
   // (`Duckstruct.Lib.Values`).
@@ -122,12 +144,23 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
   },
 ];
 
-/// The runtime files with these ids, concatenated in bundling order, each once.
+/// The runtime files with these ids, concatenated in bundling order, each once: with `stop`
+/// if any of them calls it.
 pub fn js_runtime_for_ids(ids: &std::collections::HashSet<&'static str>) -> String {
+  let wanted = |rt: &&JsRuntimeAsset| ids.contains(rt.id);
+  let stops = JS_RUNTIMES
+    .iter()
+    .filter(wanted)
+    .any(|rt| rt.source.contains("Duckstruct.Lib.stop"));
   let mut out = String::new();
-  for rt in JS_RUNTIMES.iter().filter(|rt| ids.contains(rt.id)) {
-    out.push_str(rt.source);
-    if !rt.source.ends_with('\n') {
+  for rt in JS_RUNTIMES
+    .iter()
+    .filter(|rt| wanted(rt) || (stops && rt.id == "stop"))
+  {
+    // What's a line of its own in a page's download is for whoever reads the source here.
+    let is_comment = |line: &&str| line.trim_start().starts_with("//");
+    for line in rt.source.lines().filter(|line| !is_comment(line)) {
+      out.push_str(line);
       out.push('\n');
     }
   }
@@ -146,7 +179,7 @@ pub struct StdlibModule {
   /// The stdlib modules its source `use`s, in the order written.
   pub uses: Vec<String>,
   /// The module's duckstruct source, for showing its lines in errors.
-  pub source: &'static str,
+  pub source: std::borrow::Cow<'static, str>,
 }
 
 /// Declarative registry for the duckstruct stdlib. Expands to the per-module
@@ -238,7 +271,7 @@ fn written_ty() -> Ty {
 fn stop_ty() -> Ty {
   Ty::Function {
     params: vec![Ty::String(None)],
-    ret: None,
+    ret: Some(Box::new(Ty::Never)),
   }
 }
 
@@ -383,6 +416,7 @@ register_stdlib! {
     toml => toml::DESCRIPTOR;
     websocket => websocket::DESCRIPTOR;
     window => window::DESCRIPTOR;
+    browser => browser::DESCRIPTOR;
     xml => xml::DESCRIPTOR;
     yaml => yaml::DESCRIPTOR;
     net => net::DESCRIPTOR;
@@ -402,7 +436,7 @@ register_stdlib! {
 
 /// Whether standard library module `name` can be compiled for `backend`: `None` if
 /// there's no such module. `file`, `net`, `http`, `os`,
-/// `sqlite`, `window` and `compress` need a native build.
+/// `sqlite`, `window` and `compress` need a native build, and `browser` a JavaScript one.
 pub fn module_supports(name: &str, backend: Backend) -> Option<bool> {
   MODULES
     .iter()
@@ -446,7 +480,19 @@ pub fn load_stdlib_module(name: &str, backend: Backend) -> Result<StdlibModule, 
     name: descriptor.name.to_string(),
     uses: registry::module_uses(&syntax),
     syntax,
-    source: descriptor.source_for(backend),
+    source: descriptor.source_for(backend).into(),
+  })
+}
+
+/// The `browser` module as a program with these words needs it, which is a small part of what
+/// there is (see `browser.rs`). All of it is [`load_stdlib_module`]'s.
+pub fn load_browser_for(program: &std::collections::HashSet<&str>) -> Result<StdlibModule, String> {
+  let source = browser::excerpt(program);
+  Ok(StdlibModule {
+    name: browser::DESCRIPTOR.name.to_string(),
+    uses: Vec::new(),
+    syntax: registry::parsed(browser::DESCRIPTOR.name, &source)?,
+    source: source.into(),
   })
 }
 
@@ -478,7 +524,8 @@ pub fn stdlib_module_exporting(name: &str) -> Option<&'static str> {
   static EXPORTS: std::sync::OnceLock<Vec<(String, &'static str)>> = std::sync::OnceLock::new();
   let exports = EXPORTS.get_or_init(|| {
     let mut out = Vec::new();
-    for m in MODULES.iter() {
+    // (`browser` has an index of its own, and is a lot to read.)
+    for m in MODULES.iter().filter(|m| m.name != "browser") {
       let Ok(module) = registry::build_module_hir(m, Backend::Llvm, MODULES) else {
         continue;
       };
@@ -502,6 +549,7 @@ pub fn stdlib_module_exporting(name: &str) -> Option<&'static str> {
     .iter()
     .find(|(n, _)| n == name)
     .map(|(_, module)| *module)
+    .or_else(|| browser::declares(name).then_some("browser"))
 }
 
 #[cfg(test)]

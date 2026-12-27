@@ -123,6 +123,9 @@ pub enum UnaryOp {
   Not,
   /// `~`: every bit of an integer flipped.
   BitNot,
+  /// `...`, in a call: each of an array's elements as an argument. Only while it's checked: a
+  /// call of the browser's has the array, and says that it's given so (`HostTypes::spread`).
+  Spread,
 }
 
 impl From<&hir::UnaryOp> for UnaryOp {
@@ -131,6 +134,7 @@ impl From<&hir::UnaryOp> for UnaryOp {
       hir::UnaryOp::Neg => Self::Neg,
       hir::UnaryOp::Not => Self::Not,
       hir::UnaryOp::BitNot => Self::BitNot,
+      hir::UnaryOp::Spread => Self::Spread,
     }
   }
 }
@@ -141,6 +145,7 @@ impl Display for UnaryOp {
       UnaryOp::Neg => write!(f, "-"),
       UnaryOp::Not => write!(f, "!"),
       UnaryOp::BitNot => write!(f, "~"),
+      UnaryOp::Spread => write!(f, "..."),
     }
   }
 }

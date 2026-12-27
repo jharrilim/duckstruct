@@ -9,8 +9,10 @@ mod carried;
 mod compared;
 mod control;
 mod coverage;
+pub(crate) mod function_values;
 mod functions;
 mod held;
+pub mod hosts;
 mod index;
 mod interpolation;
 pub(crate) mod maps;
@@ -78,6 +80,8 @@ enum Refers {
   Later(Rc<Later>),
 }
 
+/// See [`TyCheck::host_names`].
+pub type HostNames = fn(&str) -> Vec<(&'static str, &'static str)>;
 /// An impl being checked: its trait, the types it's for, and its methods, with how many parameters each
 /// has and what it's declared to give. They may be called in it, on any value of the type, before what
 /// they give is known.
@@ -94,17 +98,24 @@ pub struct TyCheck {
   /// The standard library module that exports a name, if any (`pi` → `math`), to suggest
   /// its `use` when the name isn't defined. Set by the compiler, which has the library.
   pub stdlib_exports: Option<fn(&str) -> Option<&'static str>>,
+  /// Every member of a type of `browser`'s, by name, each with the browser's own for it: a program
+  /// is only given those it names.
+  pub host_names: Option<HostNames>,
   /// Whether a linked module is the standard library's (`http`): its traits come with the
   /// types it declares (see `opaque.rs`). Set by the compiler, which has the library.
   pub stdlib_modules: Option<fn(&str) -> bool>,
-  /// Whether it's for JavaScript. Nothing there can wait for a task that's already running
-  /// without pausing, so giving one to a `sync` call is an error; and a method called on a value
-  /// whose type isn't known until then needs a body for its type (see `version_impls`). Set by the
-  /// compiler.
+  /// Whether it's for JavaScript, where nothing can wait for a task that's already running
+  /// without pausing: giving one to a `sync` call is an error. Set by the compiler.
   pub for_js: bool,
+  /// Whether functions that are values get versions for what they're called with, as
+  /// JavaScript's do (see `function_values.rs`). Set by the compiler: a native build makes
+  /// its own.
+  pub versions_values: bool,
   /// The files it's made of, for `assert` and `here()` to say where they are. Set by the
   /// compiler, which has them.
   pub files: crate::places::Files,
+  /// What the names of the built-in functions mean where nothing else has them.
+  built_ins: FxHashSet<TypedDatabaseIdx>,
   /// What the name `assert` means where nothing else has it.
   assert_builtin: Option<TypedDatabaseIdx>,
   /// The linked module whose code is being checked (`None`: the program's own). See
@@ -316,9 +327,23 @@ pub struct TyCheck {
   version_callers: FxHashMap<(TypedDatabaseIdx, String), Vec<TypedDatabaseIdx>>,
   /// The versions whose body can't be checked with their arguments' types.
   failed_versions: FxHashSet<(TypedDatabaseIdx, String)>,
+  /// What function values are called with, and their versions for that (see
+  /// `function_values.rs`).
+  pub function_values: function_values::FunctionValues,
+  /// The bodies of the top level's functions.
+  top_level_functions: FxHashSet<DatabaseIdx>,
+  /// Whether what's being checked is a body followed for one call, which isn't in the output.
+  follows_call: bool,
   /// Structs some `x is Name` tests for: the JavaScript backend tags their instances, so
   /// the test can be made at runtime.
   pub tested_structs: FxHashSet<String>,
+  /// What the program's `extern "js"` blocks declare (see `hosts.rs`).
+  hosts: Rc<hir::host::HostTable>,
+  /// The call the browser makes of a function it's given: by the call it's given in, and which
+  /// of that's arguments it is.
+  pub handler_calls: FxHashMap<(TypedDatabaseIdx, usize), TypedDatabaseIdx>,
+  /// The same of one in options it's given, by the function.
+  pub option_handlers: FxHashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
 }
 
 /// How deep calls to one function may be inlined when every argument is a known
@@ -327,6 +352,10 @@ const MAX_CONSTANT_INLINE_DEPTH: usize = 64;
 /// How many versions of a function's body may be within each other, for calls it makes to
 /// itself with other types, before it's taken to have no end of them.
 const MAX_VERSION_DEPTH: usize = MAX_CONSTANT_INLINE_DEPTH + 36;
+
+/// How deep in calls to one function its versions are still for the very functions they're
+/// given, rather than for any of their type.
+const MAX_FUNCTIONS_GIVEN: usize = 2;
 /// How many function bodies one top-level statement may inline for its calls. The depth
 /// limit alone still lets a function that calls itself twice (`fib(40)`) inline 2^depth
 /// bodies; past this budget a call is kept with a result that isn't known.
@@ -497,6 +526,7 @@ impl TyCheck {
     // Messages name a linked module's items, and a block's, by their own names (`square`, not
     // `lib/shapes/square`). Longest first: `shapes/` is also the end of
     // `geometry/shapes/`.
+    let hosts = Rc::new(hir_db.hosts());
     let mut qualifiers: Vec<String> = hir_db
       .name_owners()
       .map(|m| hir::qualified(m, ""))
@@ -508,6 +538,9 @@ impl TyCheck {
     };
     Self {
       hir_db: Rc::new(hir_db),
+      hosts,
+      handler_calls: FxHashMap::default(),
+      option_handlers: FxHashMap::default(),
       ty_db: TypedDatabase::default(),
       diagnostics,
       names: names::Names::default(),
@@ -557,9 +590,12 @@ impl TyCheck {
       annotated_params: FxHashSet::default(),
       learned_elements: FxHashSet::default(),
       stdlib_exports: None,
+      host_names: None,
       stdlib_modules: None,
       for_js: false,
+      versions_values: true,
       files: Default::default(),
+      built_ins: FxHashSet::default(),
       assert_builtin: None,
       origin: None,
       entry_call: None,
@@ -589,6 +625,9 @@ impl TyCheck {
       version_callers: FxHashMap::default(),
       failed_versions: FxHashSet::default(),
       fresh_body: false,
+      function_values: function_values::FunctionValues::default(),
+      top_level_functions: FxHashSet::default(),
+      follows_call: false,
       tested_structs: FxHashSet::default(),
     }
   }
@@ -891,6 +930,7 @@ impl TyCheck {
           },
         );
         scope.define(name.clone(), idx);
+        self.built_ins.insert(idx);
         if name == "assert" {
           self.assert_builtin = Some(idx);
         }
@@ -943,10 +983,18 @@ impl TyCheck {
       .into_iter()
       .map(|(_, s)| s.clone())
       .collect();
+    for statement in &top_level {
+      if let Stmt::FunctionDef { value, .. } = statement {
+        if let Expr::Function { body, .. } = self.hir_db.get_expr(value) {
+          self.top_level_functions.insert(*body);
+        }
+      }
+    }
     let functions = self.function_definitions(&top_level).into_iter();
     // A `let` that defines a name first keeps it.
     scope.declare_pending(functions.map(|(name, def)| (name, def, None)));
     self.declare_structs(&mut scope, &top_level, module_map);
+    self.declare_hosts(&mut scope, module_map);
     // How many times each top-level name has been defined so far.
     let mut defined: FxHashMap<String, usize> = FxHashMap::default();
     for (stmt_ident, statement) in self.hir_db.clone().defs_iter() {
@@ -999,9 +1047,7 @@ impl TyCheck {
       self.ty_db.define(stmt_ident.clone(), typed_stmt);
     }
     self.check_own_texts(&scope, module_map);
-    if self.for_js {
-      self.version_impls(&scope, module_map);
-    }
+    self.version_function_values(&scope, module_map);
   }
 
   pub fn infer_stmt(
@@ -1077,7 +1123,9 @@ impl TyCheck {
             }
             self.settle_map(&value, &declared);
             let actual = self.ty_db.expr(&value).ty();
-            if !self.conforms(&actual, &declared, module_map) && !matches!(actual, Ty::Error) {
+            let fits =
+              self.conforms(&actual, &declared, module_map) || self.may_be_given(&value, &declared);
+            if !fits && !matches!(actual, Ty::Error) {
               // A destructuring `let` is lowered through a hidden variable.
               let (what, title) = if name.starts_with("__ds_destructure") {
                 (
@@ -1193,6 +1241,20 @@ impl TyCheck {
           TypedStmt::StructDef {
             name: name.clone(),
             value: ctor,
+            pub_vis: *pub_vis,
+          }
+        }
+        // (Defined up front: see `declare_hosts`. Like a trait, it's nothing that runs.)
+        Stmt::Host {
+          name,
+          pub_vis,
+          item,
+        } => {
+          self.check_host(name, item, module_map);
+          let value = self.ty_db.alloc(TypedExpr::Unresolved);
+          TypedStmt::TraitDef {
+            name: name.clone(),
+            value,
             pub_vis: *pub_vis,
           }
         }
@@ -1319,6 +1381,11 @@ impl TyCheck {
     let expr = match expr {
       Expr::VariableRef { var, ast } => {
         let t = self.infer_variable_ref(scope, var);
+        if self.built_ins.contains(&t) {
+          if let Some(function) = self.hir_db.built_in_as_value(*expr_idx) {
+            return self.infer_expr(scope, &function, module_map);
+          }
+        }
         // An undefined name. (A call's callee is looked up without this, so calling an
         // undefined function reports the call's own error, with its suggestions.)
         if matches!(self.ty_db.expr(&t), TypedExpr::Error) && scope.def(var).is_none() {
@@ -1337,7 +1404,11 @@ impl TyCheck {
             self.diagnostics.push(d);
           }
         }
+        if !self.check_host_value(t, ast.span()) {
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
         self.note_use(*expr_idx, t);
+        self.note_named_value(scope, t);
         return t;
       }
       Expr::Foreign {
@@ -1432,7 +1503,7 @@ impl TyCheck {
         ast,
         ..
       } => {
-        return self.infer_function(
+        let function = self.infer_function(
           scope,
           name,
           name.as_deref().map(|name| Later::own(name, None)),
@@ -1443,7 +1514,9 @@ impl TyCheck {
           body,
           ast,
           module_map,
-        )
+        );
+        self.note_function_value(function);
+        return function;
       }
       Expr::FunctionCall { args, func, ast } => {
         if let Some(block) = self.hir_db.assert_block(*expr_idx) {
@@ -1508,6 +1581,11 @@ impl TyCheck {
       Expr::Object { base, fields, .. } => {
         return self.infer_object(scope, base.as_ref(), fields, module_map)
       }
+      Expr::Set {
+        target,
+        value,
+        span,
+      } => return self.infer_set(scope, target, value, *span, module_map),
       Expr::ObjectFieldAccess { object, field, ast } => {
         return self.infer_object_field_access(scope, object, field, ast, module_map)
       }
@@ -1547,6 +1625,9 @@ impl TyCheck {
                 ast.span(),
                 "not found in this scope".to_string(),
               );
+            }
+            if !self.called_access && !self.check_host_value(t, ast.span()) {
+              return self.ty_db.alloc(TypedExpr::Error);
             }
             t
           }
@@ -1733,8 +1814,13 @@ impl TyCheck {
           self.hir_db.get_expr(lhs),
           Expr::ObjectFieldAccess { .. } | Expr::PathRef { .. }
         );
+        let values = self.function_values.count();
         let callee = self.infer_expr(scope, lhs, module_map);
         self.called_access = false;
+        // A function called by its name isn't a value for it.
+        if matches!(self.hir_db.get_expr(lhs), Expr::VariableRef { .. }) {
+          self.function_values.truncate(values);
+        }
         callee
       }
     };
@@ -2004,6 +2090,7 @@ impl TyCheck {
       Ty::Task(_) => Some(("a task".to_string(), at)),
       Ty::Bytes(_) => Some(("bytes".to_string(), at)),
       Ty::Trait(name) => Some((format!("a `{}` (a trait's value)", name.as_str()), at)),
+      Ty::Host(_) => Some((format!("a `{}` (the browser's)", ty.written()), at)),
       Ty::Map(k, v) => {
         if k
           .each()
@@ -2072,6 +2159,7 @@ impl TyCheck {
     if !named_here {
       self.calls_through_variables.remove(&call);
     }
+    self.note_value_call(scope, *callee, call);
     // The function the call was followed to, where that isn't what's written.
     let followed = match self.ty_db.expr(&call) {
       TypedExpr::FunctionCall { def, .. } if def != callee => *def,
@@ -2942,11 +3030,20 @@ impl TyCheck {
     ast: &ast::expr::FunctionCall,
   ) -> TypedDatabaseIdx {
     let (ret, params) = match self.ty_db.expr(callee).ty() {
-      Ty::Function { ret, params } => (ret, params),
-      // Nothing's known of what a parameter is given, where a method's checked for any argument
-      // (see `version_impls`).
+      Ty::Function { ret, params, .. } => (ret, params),
+      // Whatever a loop goes over, say, which may be functions.
       Ty::Generic => return self.opaque_call(callee, args),
-      _ => return self.ty_db.alloc(TypedExpr::Error),
+      Ty::Error => return self.ty_db.alloc(TypedExpr::Error),
+      ty => {
+        let name = crate::scope::called_name(var);
+        self.diagnostics.push_labeled(
+          "type::not_callable",
+          format!("`{}` is not a function", name),
+          ast.span(),
+          format!("`{}` is {}", name, crate::english::a(ty.written())),
+        );
+        return self.ty_db.alloc(TypedExpr::Error);
+      }
     };
     if args.len() != params.len() {
       self.push_arity("this function", params.len(), args.len(), ast.span());
@@ -3487,7 +3584,6 @@ impl TyCheck {
             .declared_call_ty(lhs)
             .or_else(|| self.recursive_results.get(lhs).cloned())
             .unwrap_or(Ty::Generic);
-          let is_task = matches!(ty, Ty::Task(_));
           let again = matches!(ty, Ty::Generic) && self.is_given_the_same(lhs, args);
           let unknown = matches!(ty, Ty::Generic);
           let call = self.ty_db.alloc(TypedExpr::FunctionCall {
@@ -3499,14 +3595,10 @@ impl TyCheck {
           if over_budget {
             // Its body is still checked for what its arguments are, though not for their
             // values. That's done once for all calls with those types, so it isn't long.
-            let is_async = matches!(self.ty_db.expr(lhs), TypedExpr::FunctionDef(def)
-              if self.ty_db.contains_await(&def.body));
-            if !is_task && !is_async {
-              self.held.given = given;
-              self.version_past_budget(scope, call, *lhs, args, unknown, module_map);
-              self.held.given.clear();
-            }
-          } else if !is_task {
+            self.held.given = given;
+            self.version_past_budget(scope, call, *lhs, args, unknown, module_map);
+            self.held.given.clear();
+          } else {
             self.held.given = given;
             self.number_version(scope, call, *lhs, args, module_map);
             self.held.given.clear();
@@ -3572,6 +3664,7 @@ impl TyCheck {
         self.diagnostics.prelude_call = prelude_call;
         self.module_calls = module_calls;
         self.entry_call = entry_call;
+        self.check_in(self.origin.clone());
         // A declared number result: a flexible number the body gives is that type.
         if let Some(declared) = self.declared_ret_types.get(lhs).cloned() {
           let converted = self.convert_to(body, &declared, ast.span());
@@ -3622,18 +3715,22 @@ impl TyCheck {
           def: *lhs,
         };
         let call = self.ty_db.alloc(expr);
-        if !is_async {
+        // The body checked for known values doesn't always say what calling itself gives
+        // (`from(xs, 0)` calls `from(xs, i + 1)`). Checked for any of their type, it may.
+        let unknown = match self.ty_db.expr(&call).ty_ref().as_ref() {
+          Ty::Task(value) => is_async && matches!(**value, Ty::Generic),
+          ty => matches!(ty, Ty::Generic),
+        };
+        if unknown || self.in_output() {
           self.held.given = given;
           self.number_version(scope, call, *lhs, args, module_map);
           self.held.given.clear();
           if self.inlining.is_empty() {
             self.report_endless(ast);
           }
-          // The body checked for known values doesn't always say what calling itself gives
-          // (`from(xs, 0)` calls `from(xs, i + 1)`). Checked for any of their type, it may.
-          if matches!(self.ty_db.expr(&call).ty_ref().as_ref(), Ty::Generic) {
-            self.gives_as_its_version(call);
-          }
+        }
+        if unknown {
+          self.gives_as_its_version(call);
         }
         call
       }
@@ -3699,7 +3796,9 @@ impl TyCheck {
           self.push_used_before_definition(&name, ast.span());
           return self.ty_db.alloc(TypedExpr::Error);
         }
-        if let Some(name) = Self::function_call_callee_display_name(ast) {
+        if let Some(name) =
+          Self::function_call_callee_display_name(ast).filter(|name| scope.def(name).is_none())
+        {
           let mut d = Diagnostic::error(
             "type::undefined",
             format!("cannot find function `{}` in this scope", name),

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>To do</title>
+    <style>
+      body { font: 1rem/1.5 system-ui, sans-serif; max-width: 30rem; margin: 2rem auto; padding: 0 1rem; }
+      form, li, footer { display: flex; gap: 0.5rem; align-items: center; }
+      #text, li label { flex: 1; }
+      input, button { font: inherit; }
+      ul { list-style: none; padding: 0; }
+      li { padding: 0.25rem 0; border-bottom: 1px solid #ddd; cursor: grab; }
+      .done label { text-decoration: line-through; color: #666; }
+      #count { flex: 1; }
+      [aria-pressed="true"] { font-weight: bold; }
+    </style>
+  </head>
+  <body>
+    <h1>To do</h1>
+    <form id="new">
+      <input id="text" aria-label="What's next?" placeholder="What's next?" autocomplete="off" autofocus />
+      <button>Add</button>
+    </form>
+    <ul id="items"></ul>
+    <footer>
+      <span id="count" role="status"></span>
+      <button id="all">All</button>
+      <button id="left">Left</button>
+      <button id="done">Done</button>
+      <button id="clear">Clear done</button>
+    </footer>
+    <script type="module" src="output/js/index.js"></script>
+  </body>
+</html>

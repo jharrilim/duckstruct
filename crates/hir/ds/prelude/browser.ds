@@ -1,0 +1,3 @@
+
+struct BrowserError { name: string, message: string }
+impl Error for BrowserError { f message(self) = self.message }

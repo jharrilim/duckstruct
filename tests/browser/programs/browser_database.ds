@@ -1,0 +1,131 @@
+// A database by its cursors, and undoing what was done to one.
+use browser::{
+  window,
+  IDBDatabase,
+  IDBObjectStore,
+  IDBKeyRange,
+  IDBCursorWithValue,
+  IDBCursor,
+  IDBVersionChangeEvent,
+}
+
+f cursors(birds: IDBObjectStore) {
+  let walk = birds.open_cursor(IDBKeyRange::upper_bound(3))
+  walk.onsuccess = f(_) = match walk.result {
+    IDBCursorWithValue here => {
+      print((
+        here.key,
+        here.value,
+        match here.source { IDBObjectStore s => s.name, _ => "an index" },
+        here.request == walk,
+      ))
+      if here.key == 1 { here.update({ id: 1, name: "swan", legs: 2 }) }
+      if here.key == 2 { here.delete() }
+      here.continue()
+    },
+    _ => keys(birds),
+  }
+}
+f keys(birds: IDBObjectStore) {
+  let walk = birds.open_key_cursor()
+  walk.onsuccess = f(_) = match walk.result {
+    IDBCursor here => {
+      print((here.primary_key, here.direction))
+      if here.key == 1 { here.advance(2) } else { here.continue() }
+    },
+    _ => by_name(birds),
+  }
+}
+f by_name(birds: IDBObjectStore) {
+  let names = birds.index("name")
+  let walk = names.open_key_cursor()
+  walk.onsuccess = f(_) = match walk.result {
+    IDBCursor here => {
+      print((here.key, here.primary_key))
+      if here.key == "duck" { here.continue_primary_key("goose", 5) } else { here.continue() }
+    },
+    _ => {
+      print((names.object_store.name, birds.transaction.mode))
+      let all = names.get_all("goose")
+      all.onsuccess = f(_) = print(all.result)
+      let some = names.get_all_keys("goose")
+      some.onsuccess = f(_) = print(some.result)
+      let key = birds.get_key(3)
+      key.onsuccess = f(_) {
+        print((
+          key.result,
+          match key.source { Option::Some { value: IDBObjectStore s } => s.name, _ => "?" },
+          key.transaction is Option::Some,
+        ))
+        let _ = birds.clear()
+        birds.transaction.commit()
+      }
+    },
+  }
+}
+f undone(db: IDBDatabase) {
+  let work = db.transaction("birds", "readwrite")
+  work.object_store("birds").put({ id: 9, name: "crow" })
+  work.onabort = f(_) {
+    print(("undone", work.error is Option::None))
+    let twice = db.transaction("birds", "readwrite")
+    let birds = twice.object_store("birds")
+    let _ = birds.add({ id: 1, name: "a" })
+    let _ = birds.add({ id: 1, name: "b" })
+    twice.onerror = f(_) = print("refused")
+    twice.onabort = f(_) {
+      print(match twice.error { Option::Some { value } => value.name, _ => "none" })
+      again(db)
+    }
+  }
+  work.abort()
+}
+f again(db: IDBDatabase) {
+  db.onclose = f(_) = print("closed")
+  db.onabort = f(_) = print("undone")
+  db.onerror = f(_) = print("wrong")
+  db.onversionchange = f(e: IDBVersionChangeEvent) {
+    print((e.old_version, e.new_version))
+  }
+  let next = window.indexed_db.open("more", 2)
+  next.onblocked = f(e) {
+    print("held up")
+    db.close()
+  }
+  next.onupgradeneeded = f(_) = match next.result {
+    IDBDatabase db => {
+      match next.transaction {
+        Option::Some { value } => value.object_store("birds").delete_index("name"),
+        _ => print("none"),
+      }
+      db.delete_object_store("birds")
+      print(db.object_store_names.length)
+    },
+    _ => print("no database"),
+  }
+  next.onsuccess = f(_) = print("done")
+}
+let opening = window.indexed_db.open("more", 1)
+opening.onupgradeneeded = f(_) = match opening.result {
+  IDBDatabase db => {
+    let birds = db.create_object_store("birds", { key_path: "id" })
+    let _ = birds.create_index("name", "name")
+    for id in [1, 2, 3, 4, 5] {
+      birds.add({ id: id, name: if id == 1 { "duck" } else { "goose" } })
+    }
+  },
+  _ => print("no database"),
+}
+opening.onsuccess = f(_) = match opening.result {
+  IDBDatabase db => {
+    let work = db.transaction("birds", "readwrite")
+    work.oncomplete = f(_) = undone(db)
+    cursors(work.object_store("birds"))
+  },
+  _ => print("no database"),
+}
+print(match await window.indexed_db.databases() {
+  Result::Ok { value } => value.length() <= 1,
+  _ => false,
+})
+print((IDBVersionChangeEvent::new("versionchange", { old_version: 1, new_version: 2 }).new_version))

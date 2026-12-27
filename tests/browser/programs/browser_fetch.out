@@ -1,0 +1,42 @@
+(true, 200, "basic", false, true, false)
+(true, true)
+(false, 404)
+("POST", true, Option::Some { value: "duck" }, "same-origin", "no-store", "manual")
+("same-origin", "origin", true, "", false)
+("hello", false)
+(Option::Some { value: "1, 2" }, true, Option::None)
+["a: 1, 2"]
+(201, "Made", true, Option::Some { value: "application/json" }, [1, 2])
+("{\"a\":1}", "error", 302)
+(3, 3)
+Option::Some { value: "b" }
+AbortError
+TimeoutError
+("https://me:pw@duck.example:8080/c?x=1&y=2#z", "https://duck.example:8080", "https:", "me", "pw")
+("duck.example:8080", "duck.example", "8080", "/c", "?x=1&y=2", "#z")
+("https://me:pw@duck.example/c?x=1&y=2&w=a+b", true)
+(false, Option::None, true)
+("a=1&b=2&b=3", ["2", "3"], 3, true, Option::None)
+a=1&c=%C3%A9
+["q: x"]
+("/birds/:name", true, false)
+(true, "abc")
+(12, "text/plain", "héllo there", "h", 12)
+("a.txt", 5, 12, "")
+("utf-8", 2, "é", "utf-16le")
+RangeError
+({ done: false, value: "a" }, "b", true, true)
+written a!
+written b!
+closed
+true
+(Option::Some { value: 1 }, true)
+last
+TypeError
+true
+51
+cancelled: enough
+(200, true, true, true, true)
+(Option::None, true)
+(true, Option::Some { value: "héllo there" }, Option::None)
+Option::Some { value: "data:text/plain;base64,YWJj" }

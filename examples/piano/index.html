@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Piano</title>
+    <style>
+      body { font: 1rem/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+      canvas { width: 100%; height: 8rem; border: 1px solid #ccc; box-sizing: border-box; }
+      #keys { display: flex; height: 12rem; touch-action: none; user-select: none; }
+      #keys button { font: inherit; padding-top: 6rem; border: 1px solid #333; border-radius: 0 0 0.4rem 0.4rem; }
+      .white { flex: 2; background: white; color: black; }
+      .black { flex: 1.2; height: 62%; margin: 0 -0.7rem; z-index: 1; padding-top: 3rem !important; background: #222; color: white; }
+      #keys .down { background: teal; color: white; }
+    </style>
+  </head>
+  <body>
+    <h1>Piano</h1>
+    <p>Press the keys, or the letters on them.</p>
+    <canvas id="picture" width="1200" height="240"></canvas>
+    <div id="keys"></div>
+    <script type="module" src="output/js/index.js"></script>
+  </body>
+</html>

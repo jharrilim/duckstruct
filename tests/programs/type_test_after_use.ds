@@ -1,0 +1,34 @@
+// What a parameter was used for doesn't say it isn't of a type that has that.
+struct Frog { name: string }
+struct Toad { name: string, warts: number }
+struct Rock { mass: number }
+
+trait Loud { f shout(self): string }
+impl Loud for number { f shout(self): string = "number!" }
+impl Loud for Rock { f shout(self): string = "rock!" }
+
+f of_some(x) {
+  print(x.name)
+  match x {
+    Frog frog => print("a frog, ${frog.name}"),
+    Toad toad => print("a toad with ${toad.warts} warts"),
+    _ => print("something else"),
+  }
+}
+of_some(Frog { name: "Fred" })
+of_some(Toad { name: "Tess", warts: 3 })
+of_some({ name: "nobody" })
+
+f of_a_shape(x: { name: string }) {
+  if x is Toad { print("toad ${x.warts}") } else { print("not a toad: ${x.name}") }
+}
+of_a_shape(Toad { name: "Tess", warts: 4 })
+of_a_shape(Frog { name: "Fred" })
+
+f loud(x) {
+  print(x.shout())
+  if x is number { print("a number") }
+  match x { Rock rock => print("a rock of ${rock.mass}"), _ => print("no rock") }
+}
+loud(5)
+loud(Rock { mass: 7 })

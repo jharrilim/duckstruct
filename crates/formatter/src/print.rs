@@ -64,6 +64,12 @@ fn inner(node: &SyntaxNode) -> Option<SyntaxNode> {
   node.children().next()
 }
 
+/// Whether `node` has a token of the kind `kind` itself.
+fn has(node: &SyntaxNode, kind: SyntaxKind) -> bool {
+  let mut tokens = node.children_with_tokens();
+  tokens.any(|t| t.as_token().is_some_and(|t| t.kind() == kind))
+}
+
 fn is_function(kind: SyntaxKind) -> bool {
   matches!(
     kind,
@@ -300,7 +306,24 @@ impl Printer<'_> {
       StructStatement | EnumStatement | EnumVariant => self.declaration(node),
       // An `extern` block's functions are laid out as a trait's methods are.
       TraitStatement | ExternBlock => self.trait_statement(node),
-      // `from "lib"`, `type Name`, `unsafe { ... }`, `export type cname = Type`
+      // `type Name: Parent { ... }`, and `type Name = match { ... }`, in an `extern "js"` block.
+      ExternType if has(node, Match) => self.after_head(node, BRACES),
+      ExternType if has(node, LeftBrace) => self.trait_statement(node),
+      // `let name: Type = "itsName"`
+      ExternProperty => self.let_statement(node),
+      // `target = value`
+      SetStatement => self.let_statement(node),
+      // `: ...Type`
+      TypeAnnotation if node.children().any(|n| n.kind() == ExternVariadic) => {
+        let parts = parts(node);
+        concat([
+          self.part(&parts[0]),
+          text(" "),
+          concat(parts[1..].iter().map(|p| self.part(p))),
+        ])
+      }
+      // `from "lib"`, `type Name`, `unsafe { ... }`, `export type cname = Type`, `"a" => Type`
+      ExternCase | ExternSymbol => self.joined(node, " "),
       ExternFrom | ExternType | UnsafeExpression | ExportType => self.joined(node, " "),
       Export => self.joined(node, ""),
       ImplStatement => self.impl_statement(node),
@@ -492,6 +515,7 @@ impl Printer<'_> {
   fn let_statement(&self, node: &SyntaxNode) -> Doc {
     let mut docs: Vec<Doc> = Vec::new();
     let mut after_equals = false;
+    let mut after_colons = false;
     for part in parts(node) {
       match part {
         SyntaxElement::Node(value) if after_equals => {
@@ -499,9 +523,15 @@ impl Printer<'_> {
           after_equals = false;
         }
         part => {
-          if !docs.is_empty() && part.kind() != SyntaxKind::TypeAnnotation {
+          // (`let ::max: i32` and `name?: string` in an `extern` block.)
+          let adjoins = matches!(
+            part.kind(),
+            SyntaxKind::TypeAnnotation | SyntaxKind::ExternOptional
+          );
+          if !docs.is_empty() && !adjoins && !after_colons {
             docs.push(text(" "));
           }
+          after_colons = part.kind() == SyntaxKind::DoubleColon;
           after_equals = part.kind() == SyntaxKind::Equals;
           docs.push(self.part(&part));
         }
@@ -534,7 +564,11 @@ impl Printer<'_> {
   fn head(&self, parts: &[SyntaxElement]) -> Vec<Doc> {
     let mut docs = Vec::new();
     for part in parts {
-      if !docs.is_empty() && part.kind() != SyntaxKind::TypeParams {
+      let adjoins = matches!(
+        part.kind(),
+        SyntaxKind::TypeParams | SyntaxKind::TypeAnnotation
+      );
+      if !docs.is_empty() && !adjoins {
         docs.push(text(" "));
       }
       docs.push(self.part(part));
@@ -760,7 +794,9 @@ impl Printer<'_> {
             || is_colon
             || matches!(
               part.kind(),
-              SyntaxKind::TypeAnnotation | SyntaxKind::ParameterDefault
+              SyntaxKind::TypeAnnotation
+                | SyntaxKind::ParameterDefault
+                | SyntaxKind::ExternOptional
             ) =>
         {
           docs.push(self.part(part));

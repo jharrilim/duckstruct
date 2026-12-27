@@ -1,0 +1,373 @@
+// WebGL: shapes sent, drawn and read back; what's asked of it; and what version 2 adds.
+use browser::{ document, WebGLProgram, OffscreenCanvas }
+
+let canvas = document.create_element("canvas")
+canvas.width = 4
+canvas.height = 4
+let gl = canvas
+  .get_context("webgl", {
+    antialias: false,
+    preserve_drawing_buffer: true,
+    stencil: true,
+    depth: true,
+  })
+  .expect("it draws")
+let how = gl.get_context_attributes().expect("it's there")
+print((
+  how.antialias,
+  how.preserve_drawing_buffer,
+  how.stencil,
+  gl.drawing_buffer_width,
+  gl.drawing_buffer_height,
+  gl.is_context_lost(),
+))
+
+f program(gl, vertex: string, fragment: string, before: f(WebGLProgram)): WebGLProgram {
+  let made = gl.create_program()
+  for (kind, source) in [(gl.VERTEX_SHADER, vertex), (gl.FRAGMENT_SHADER, fragment)] {
+    let shader = gl.create_shader(kind).expect("a shader")
+    gl.shader_source(shader, source)
+    gl.compile_shader(shader)
+    if gl.get_shader_parameter(shader, gl.COMPILE_STATUS) != true {
+      print(gl.get_shader_info_log(shader))
+    }
+    gl.attach_shader(made, shader)
+  }
+  before(made)
+  gl.link_program(made)
+  if gl.get_program_parameter(made, gl.LINK_STATUS) != true { print(gl.get_program_info_log(made)) }
+  made
+}
+f seen(gl, x: i32, y: i32) =
+  gl.read_pixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, [0, 0, 0, 0].to_bytes()).to_array()
+
+gl.clear_color(1, 0, 0.2, 1)
+gl.clear_depth(1)
+gl.clear_stencil(3)
+gl.clear(gl.COLOR_BUFFER_BIT + gl.DEPTH_BUFFER_BIT + gl.STENCIL_BUFFER_BIT)
+print(seen(gl, 0, 0))
+
+// A triangle over half of it.
+let flat = program(
+  gl,
+  "attribute vec2 at; attribute float shade; varying float s; uniform mat4 turn; void main() { s = shade; gl_Position = turn * vec4(at, 0, 1); }",
+  "precision mediump float; varying float s; uniform vec4 colour; uniform sampler2D picture; uniform float amount; void main() { gl_FragColor = mix(colour * s, texture2D(picture, vec2(0.5)), amount); }",
+  f(made) = gl.bind_attrib_location(made, 0, "at"),
+)
+gl.use_program(flat)
+let corners = gl.create_buffer()
+gl.bind_buffer(gl.ARRAY_BUFFER, corners)
+gl.buffer_data(gl.ARRAY_BUFFER, [-1.0f32, -1, 3, -1, -1, 3], gl.STATIC_DRAW)
+gl.enable_vertex_attrib_array(0)
+gl.vertex_attrib_pointer(0, 2, gl.FLOAT, false, 0, 0)
+let shade = gl.get_attrib_location(flat, "shade")
+gl.vertex_attrib1f(shade as u32, 1)
+let colour = gl.get_uniform_location(flat, "colour")
+gl.uniform_matrix4fv(gl.get_uniform_location(flat, "turn"), false, [
+  1,
+  0,
+  0,
+  0,
+  0,
+  1,
+  0,
+  0,
+  0,
+  0,
+  1,
+  0,
+  0,
+  0,
+  0,
+  1,
+])
+gl.uniform4f(colour, 0, 1, 0, 1)
+gl.uniform1f(gl.get_uniform_location(flat, "amount"), 0)
+gl.viewport(0, 0, 4, 4)
+gl.enable(gl.SCISSOR_TEST)
+gl.scissor(0, 0, 2, 4)
+gl.draw_arrays(gl.TRIANGLES, 0, 3)
+print((
+  seen(gl, 1, 1),
+  seen(gl, 3, 1),
+  gl.is_enabled(gl.SCISSOR_TEST),
+  gl.get_error() == gl.NO_ERROR,
+))
+gl.disable(gl.SCISSOR_TEST)
+
+// By its corners' numbers, with a picture.
+let order = gl.create_buffer()
+gl.bind_buffer(gl.ELEMENT_ARRAY_BUFFER, order)
+gl.buffer_data(gl.ELEMENT_ARRAY_BUFFER, [0u16, 1, 2], gl.STATIC_DRAW)
+let picture = gl.create_texture()
+gl.active_texture(gl.TEXTURE0)
+gl.bind_texture(gl.TEXTURE_2D, picture)
+gl.pixel_storei(gl.UNPACK_ALIGNMENT, 1)
+gl.tex_image_2d(
+  gl.TEXTURE_2D,
+  0,
+  gl.RGBA as i32,
+  1,
+  1,
+  0,
+  gl.RGBA,
+  gl.UNSIGNED_BYTE,
+  [10, 20, 30, 255].to_bytes(),
+)
+gl.tex_parameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST as i32)
+gl.tex_parameterf(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST as f64)
+gl.uniform1i(gl.get_uniform_location(flat, "picture"), 0)
+gl.uniform1f(gl.get_uniform_location(flat, "amount"), 1)
+gl.draw_elements(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0)
+print((seen(gl, 3, 3), gl.get_tex_parameter(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER) == gl.NEAREST))
+gl.tex_sub_image_2d(
+  gl.TEXTURE_2D,
+  0,
+  0,
+  0,
+  1,
+  1,
+  gl.RGBA,
+  gl.UNSIGNED_BYTE,
+  [40, 50, 60, 255].to_bytes(),
+)
+gl.draw_arrays(gl.TRIANGLES, 0, 3)
+print(seen(gl, 0, 3))
+let drawn = document.create_element("canvas")
+drawn.width = 1
+drawn.height = 1
+let ctx = drawn.get_context("2d").expect("it draws")
+ctx.fill_style = "rgb(70, 80, 90)"
+ctx.fill_rect(0, 0, 1, 1)
+gl.tex_image_2d(gl.TEXTURE_2D, 0, gl.RGBA as i32, gl.RGBA, gl.UNSIGNED_BYTE, drawn)
+gl.generate_mipmap(gl.TEXTURE_2D)
+gl.draw_arrays(gl.TRIANGLES, 0, 3)
+print(seen(gl, 0, 0))
+
+// Mixed with what's there, and only where it may be.
+gl.uniform1f(gl.get_uniform_location(flat, "amount"), 0)
+gl.uniform4fv(colour, [0, 0, 1, 0.5])
+print(gl.get_uniform(flat, colour.expect("it has one")))
+gl.clear_color(1, 0, 0, 1)
+gl.clear(gl.COLOR_BUFFER_BIT)
+gl.enable(gl.BLEND)
+gl.blend_color(0, 0, 0, 0)
+gl.blend_equation(gl.FUNC_ADD)
+gl.blend_equation_separate(gl.FUNC_ADD, gl.FUNC_ADD)
+gl.blend_func(gl.ONE, gl.ONE)
+gl.blend_func_separate(gl.ONE, gl.ONE, gl.ONE, gl.ONE)
+gl.color_mask(true, true, true, true)
+gl.draw_arrays(gl.TRIANGLES, 0, 3)
+print(seen(gl, 0, 0))
+gl.disable(gl.BLEND)
+gl.enable(gl.STENCIL_TEST)
+gl.stencil_mask(255)
+gl.stencil_op(gl.KEEP, gl.KEEP, gl.REPLACE)
+gl.stencil_func(gl.EQUAL, 1, 255)
+gl.uniform4f(colour, 1, 1, 1, 1)
+gl.draw_arrays(gl.TRIANGLES, 0, 3)
+print(seen(gl, 0, 0))
+gl.stencil_func_separate(gl.FRONT_AND_BACK, gl.EQUAL, 3, 255)
+gl.stencil_op_separate(gl.FRONT, gl.KEEP, gl.KEEP, gl.KEEP)
+gl.stencil_mask_separate(gl.FRONT_AND_BACK, 0)
+gl.draw_arrays(gl.TRIANGLES, 0, 3)
+print(seen(gl, 0, 0))
+gl.disable(gl.STENCIL_TEST)
+gl.enable(gl.CULL_FACE)
+gl.cull_face(gl.FRONT)
+gl.front_face(gl.CCW)
+gl.uniform4f(colour, 0, 0, 0, 1)
+gl.draw_arrays(gl.TRIANGLES, 0, 3)
+print(seen(gl, 0, 0))
+gl.disable(gl.CULL_FACE)
+gl.enable(gl.DEPTH_TEST)
+gl.depth_func(gl.LESS)
+gl.depth_mask(true)
+gl.depth_range(0, 1)
+gl.polygon_offset(0, 0)
+gl.sample_coverage(1, false)
+gl.hint(gl.GENERATE_MIPMAP_HINT, gl.FASTEST)
+gl.line_width(1)
+gl.disable(gl.DEPTH_TEST)
+gl.flush()
+gl.finish()
+
+// Onto what isn't shown.
+let off = gl.create_framebuffer()
+let target = gl.create_texture()
+gl.bind_texture(gl.TEXTURE_2D, target)
+gl.tex_image_2d(gl.TEXTURE_2D, 0, gl.RGBA as i32, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, Option::None)
+gl.bind_framebuffer(gl.FRAMEBUFFER, off)
+gl.framebuffer_texture_2d(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0)
+let deep = gl.create_renderbuffer()
+gl.bind_renderbuffer(gl.RENDERBUFFER, deep)
+gl.renderbuffer_storage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, 2, 2)
+gl.framebuffer_renderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, deep)
+print((
+  gl.check_framebuffer_status(gl.FRAMEBUFFER) == gl.FRAMEBUFFER_COMPLETE,
+  gl.get_renderbuffer_parameter(gl.RENDERBUFFER, gl.RENDERBUFFER_WIDTH),
+))
+print(
+  gl.get_framebuffer_attachment_parameter(
+    gl.FRAMEBUFFER,
+    gl.COLOR_ATTACHMENT0,
+    gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,
+  )
+    == gl.TEXTURE,
+)
+gl.clear_color(0, 1, 1, 1)
+gl.clear(gl.COLOR_BUFFER_BIT)
+print(seen(gl, 1, 1))
+gl.bind_texture(gl.TEXTURE_2D, picture)
+gl.copy_tex_sub_image_2d(gl.TEXTURE_2D, 0, 0, 0, 0, 0, 1, 1)
+gl.bind_framebuffer(gl.FRAMEBUFFER, Option::None)
+print(seen(gl, 1, 1))
+
+// What it says of itself.
+print((
+  gl.get_parameter(gl.VIEWPORT),
+  gl.get_parameter(gl.CURRENT_PROGRAM) == flat,
+  gl.get_parameter(gl.VERSION),
+))
+print((
+  gl.get_program_parameter(flat, gl.ACTIVE_ATTRIBUTES),
+  gl.get_attached_shaders(flat).expect("two").length(),
+))
+let info = gl.get_active_attrib(flat, 0).expect("one")
+print((
+  info.name,
+  info.size,
+  info.type == gl.FLOAT_VEC2,
+  gl.get_active_uniform(flat, 0) is Option::Some,
+))
+print((
+  gl.get_buffer_parameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE),
+  gl.get_vertex_attrib(0, gl.VERTEX_ATTRIB_ARRAY_SIZE),
+  gl.get_vertex_attrib_offset(0, gl.VERTEX_ATTRIB_ARRAY_POINTER),
+))
+let exact = gl.get_shader_precision_format(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT).expect("it knows")
+print((exact.precision, exact.range_min, exact.range_max))
+print((
+  gl.is_buffer(corners),
+  gl.is_program(flat),
+  gl.is_texture(picture),
+  gl.is_framebuffer(off),
+  gl.is_renderbuffer(deep),
+  gl.is_buffer(Option::None),
+))
+gl.delete_buffer(corners)
+gl.delete_texture(picture)
+gl.delete_framebuffer(off)
+gl.delete_renderbuffer(deep)
+gl.delete_program(flat)
+print((gl.is_buffer(corners), gl.get_error()))
+gl.enable(5)
+print((
+  gl.get_error() == gl.INVALID_ENUM,
+  gl.get_supported_extensions().expect("some").length() > 0,
+  gl.get_extension("nonsense"),
+))
+canvas.add_event_listener("webglcontextlost", f(e) = print(e.type))
+gl.get_extension("WEBGL_lose_context").expect("it can be").lose_context()
+print(gl.is_context_lost())
+
+// Version 2.
+let g2 = OffscreenCanvas::new(2, 2).get_context("webgl2", { antialias: false }).expect("it draws")
+let doubled = g2.create_buffer()
+let twice = program(g2, "#version 300 es
+in float x; in ivec4 n; layout(std140) uniform Sizes { float by; }; out float y; void main() { y = x * by + float(n.x); gl_Position = vec4(0, 0, 0, 1); gl_PointSize = 4.0; }", "#version 300 es
+precision highp float; uniform uint tint; out vec4 colour; void main() { colour = vec4(float(tint) / 255.0, 0, 0, 1); }", f(
+  made,
+) = g2.transform_feedback_varyings(made, ["y"], g2.SEPARATE_ATTRIBS))
+g2.use_program(twice)
+let all = g2.create_vertex_array()
+g2.bind_vertex_array(all)
+let given = g2.create_buffer()
+g2.bind_buffer(g2.ARRAY_BUFFER, given)
+g2.buffer_data(g2.ARRAY_BUFFER, [1.5f32, 2, 4], g2.STATIC_DRAW)
+let x = g2.get_attrib_location(twice, "x") as u32
+g2.enable_vertex_attrib_array(x)
+g2.vertex_attrib_pointer(x, 1, g2.FLOAT, false, 0, 0)
+g2.vertex_attrib_i4i(g2.get_attrib_location(twice, "n") as u32, 1, 0, 0, 0)
+let block = g2.get_uniform_block_index(twice, "Sizes")
+g2.uniform_block_binding(twice, block, 0)
+let sizes = g2.create_buffer()
+g2.bind_buffer_base(g2.UNIFORM_BUFFER, 0, sizes)
+g2.buffer_data(g2.UNIFORM_BUFFER, [2.0f32, 0, 0, 0], g2.STATIC_DRAW)
+print((
+  g2.get_active_uniform_block_name(twice, block),
+  g2.get_active_uniform_block_parameter(twice, block, g2.UNIFORM_BLOCK_DATA_SIZE),
+))
+g2.bind_buffer(g2.TRANSFORM_FEEDBACK_BUFFER, doubled)
+g2.buffer_data(g2.TRANSFORM_FEEDBACK_BUFFER, 12, g2.STREAM_READ)
+g2.bind_buffer(g2.TRANSFORM_FEEDBACK_BUFFER, Option::None)
+let feedback = g2.create_transform_feedback()
+g2.bind_transform_feedback(g2.TRANSFORM_FEEDBACK, feedback)
+g2.bind_buffer_base(g2.TRANSFORM_FEEDBACK_BUFFER, 0, doubled)
+let query = g2.create_query()
+g2.enable(g2.RASTERIZER_DISCARD)
+g2.begin_query(g2.TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, query)
+g2.begin_transform_feedback(g2.POINTS)
+g2.draw_arrays(g2.POINTS, 0, 3)
+g2.end_transform_feedback()
+g2.end_query(g2.TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN)
+g2.disable(g2.RASTERIZER_DISCARD)
+g2.bind_transform_feedback(g2.TRANSFORM_FEEDBACK, Option::None)
+g2.bind_buffer(g2.TRANSFORM_FEEDBACK_BUFFER, doubled)
+print(g2.get_buffer_sub_data(g2.TRANSFORM_FEEDBACK_BUFFER, 0, [0.0f32, 0, 0]))
+print((
+  g2.get_transform_feedback_varying(twice, 0).expect("one").name,
+  g2.is_query(query),
+  g2.is_transform_feedback(feedback),
+  g2.is_vertex_array(all),
+))
+g2.uniform1ui(g2.get_uniform_location(twice, "tint"), 128)
+g2.draw_arrays_instanced(g2.POINTS, 0, 1, 2)
+print(seen(g2, 1, 1))
+g2.clear_bufferfv(g2.COLOR, 0, [0, 1, 0, 1])
+print(seen(g2, 0, 0))
+let layers = g2.create_texture()
+g2.bind_texture(g2.TEXTURE_2D_ARRAY, layers)
+g2.tex_storage_3d(g2.TEXTURE_2D_ARRAY, 1, g2.RGBA8, 1, 1, 2)
+g2.tex_sub_image_3d(
+  g2.TEXTURE_2D_ARRAY,
+  0,
+  0,
+  0,
+  1,
+  1,
+  1,
+  1,
+  g2.RGBA,
+  g2.UNSIGNED_BYTE,
+  [1, 2, 3, 4].to_bytes(),
+)
+let away = g2.create_framebuffer()
+g2.bind_framebuffer(g2.READ_FRAMEBUFFER, away)
+g2.framebuffer_texture_layer(g2.READ_FRAMEBUFFER, g2.COLOR_ATTACHMENT0, layers, 0, 1)
+print(seen(g2, 0, 0))
+g2.bind_framebuffer(g2.DRAW_FRAMEBUFFER, Option::None)
+g2.blit_framebuffer(0, 0, 1, 1, 0, 0, 1, 1, g2.COLOR_BUFFER_BIT, g2.NEAREST)
+g2.bind_framebuffer(g2.READ_FRAMEBUFFER, Option::None)
+print(seen(g2, 0, 0))
+let sampler = g2.create_sampler()
+g2.sampler_parameteri(sampler, g2.TEXTURE_WRAP_S, g2.CLAMP_TO_EDGE as i32)
+g2.bind_sampler(0, sampler)
+print((
+  g2.is_sampler(sampler),
+  g2.get_sampler_parameter(sampler, g2.TEXTURE_WRAP_S) == g2.CLAMP_TO_EDGE,
+))
+let fence = g2.fence_sync(g2.SYNC_GPU_COMMANDS_COMPLETE, 0).expect("a fence")
+g2.flush()
+print((g2.is_sync(fence), g2.get_sync_parameter(fence, g2.OBJECT_TYPE) == g2.SYNC_FENCE))
+g2.copy_buffer_sub_data(g2.ARRAY_BUFFER, g2.UNIFORM_BUFFER, 0, 0, 4)
+print((
+  g2.get_buffer_sub_data(g2.UNIFORM_BUFFER, 0, [0.0f32]),
+  g2.get_indexed_parameter(g2.UNIFORM_BUFFER_BINDING, 0) == sizes,
+))
+g2.delete_sync(fence)
+g2.delete_sampler(sampler)
+g2.delete_query(query)
+g2.delete_transform_feedback(feedback)
+g2.delete_vertex_array(all)
+print((g2.is_vertex_array(all), g2.get_error() == g2.NO_ERROR))
