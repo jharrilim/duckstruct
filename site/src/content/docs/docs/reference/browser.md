@@ -54,12 +54,14 @@ JavaScript.
 | --- | --- |
 | [`document`](#document) | Is the page the program is in. |
 | [`window`](#window) | Is the window, or the tab, that the page is in. |
+| [`worker`, `shared_worker`, `service_worker`, `audio_worklet`](#worker-shared_worker-service_worker-audio_worklet) | Is what a program that's a worker has instead of a window. |
 
 ### Functions
 
 | Name | Description |
 | --- | --- |
 | [`attempt`](#attempt) | Returns what a function gives, or what the browser threw. |
+| [`beside`](#beside) | Returns the address of a file that's beside the program. |
 
 ### Types
 
@@ -110,6 +112,19 @@ window.add_event_listener("resize", f() = print(window.inner_width))
 What JavaScript has without saying where from is here too: `window.navigator`, `window.local_storage`,
 `window.set_timeout(...)`.
 
+### `worker`, `shared_worker`, `service_worker`, `audio_worklet`
+
+```duckstruct nocheck
+let worker: DedicatedWorkerGlobalScope
+let shared_worker: SharedWorkerGlobalScope
+let service_worker: ServiceWorkerGlobalScope
+let audio_worklet: AudioWorkletGlobalScope
+```
+
+Is what a program that's a worker has instead of a window: use the one for the kind of worker it is. Each has what
+JavaScript has there without saying where from, as `self` does: `worker.post_message(...)`, `service_worker.clients`.
+See [Workers](#workers).
+
 ## Functions
 
 ### `attempt`
@@ -134,6 +149,22 @@ match find("a[") {
   Result::Err { error } => print(error.name),   // SyntaxError
 }
 ```
+
+### `beside`
+
+```duckstruct nocheck
+f beside(file: string): string
+```
+
+Returns the address of `file`, which is beside the program's own JavaScript, wherever the page that loads it is.
+
+```duckstruct
+use browser::{ window, beside }
+
+print(window.fetch(beside("birds.json")).await?.status)
+```
+
+A program that uses it has to be loaded as a module: `<script type="module">`.
 
 ## Types
 
@@ -268,6 +299,19 @@ A name that isn't one of them is an error, and so is a string where the browser 
 Some methods can be called in more than one way, and the one that fits is found from what's given:
 `el.scroll_to(0, 100)`, or `el.scroll_to({ top: 100 })`.
 
+One that takes any number of arguments takes an array of them after `...`:
+
+```duckstruct
+use browser::{ document }
+
+let items = for name in ["Mallard", "Teal"] {
+  let item = document.create_element("li")
+  item.text_content = name
+  item
+}
+document.create_element("ul").replace_children(...items)
+```
+
 ### Lists
 
 A `for` loop goes over what JavaScript's would: a `NodeList`, a `class_list`, the headers of a response. It goes
@@ -370,6 +414,115 @@ window.add_event_listener("keydown", told)
 window.remove_event_listener("keydown", told)
 ```
 
+### Elements of your own
+
+`custom_elements.define` takes an object of functions where JavaScript takes a class. The browser calls each with the
+element: as it's made, put in the page, changed, and taken out.
+
+```duckstruct
+use browser::{ window }
+
+window.custom_elements.define("x-duck", {
+  observed: ["sound"],
+  start: f(el) = {
+    let shadow = el.attach_shadow({ mode: "open" })
+    shadow.inner_html = "<b></b> says <slot></slot>"
+    shadow
+  },
+  connected: f(el, _shadow) = { el.title = "a duck" },
+  attribute_changed: f(_el, _name, _before, now, shadow) = {
+    let sound = shadow.query_selector("b").expect("it's in the HTML")
+    sound.text_content = match now { Option::Some { value } => value, Option::None => "" }
+  },
+})
+```
+
+| Function | Is called with | When |
+| --- | --- | --- |
+| `start` | The element | It's made |
+| `connected`, `disconnected`, `moved` | The element | It's put in the page, taken out, or moved in it |
+| `attribute_changed` | The element, the attribute's name, what it was, and what it is | One of the `observed` attributes changes |
+| `adopted` | The element, the document it was in, and the one it's in | It goes to another document |
+| `form_associated`, `form_disabled`, `form_reset`, `form_restored` | The element, and the form, whether it's disabled, nothing, or its state and why | It's a field of a form, as `is_form_associated: true` says |
+
+- **All of them can be left out**, and so can a function's last parameters.
+- **What `start` gives is kept for that element**, and given to each of the others last. It's the place for its shadow
+  root, or a channel that a loop with the element's state reads. Without a `start` there's no such parameter.
+- **`start` runs before the element has attributes or children**, as a constructor does in JavaScript. Read those in
+  `connected`.
+- **One that extends a kind there is** says so after: `{ extends: "a" }`. Safari has none of those.
+
+### Workers
+
+A worker is a program of its own, in a file of its own. `[workers]` in
+[`duckstruct.toml`](../../cli/#duckstructtoml) names each, and `ds build` builds it beside the page's:
+
+```toml
+entrypoint = "src/main.ds"
+
+[workers]
+squares = "src/squares.ds"
+```
+
+```duckstruct
+// src/squares.ds
+use browser::{ worker }
+
+worker.onmessage = f(e) = match e.data {
+  array numbers => worker.post_message(for n in numbers { n * n }),
+  _ => worker.close(),
+}
+```
+
+```duckstruct
+// src/main.ds
+use browser::{ Worker, beside }
+
+let squares = Worker::new(beside("squares.js"), { type: "module" })
+squares.onmessage = f(e) = print(e.data)
+squares.post_message([1, 2, 3])
+```
+
+- **It has to be a module:** `{ type: "module" }`, for a `SharedWorker` too, and where a service worker is registered.
+- **They share the project's modules**, but no values: each has its own of everything, and they send each other
+  messages. What comes in one is a [`JsValue`](#jsvalue), and a struct comes as an object with its fields.
+- **A worker has no page.** `document` and `window` in the file of one are an error, and so is `worker` in the page's.
+- **Set a worker's handlers before anything it awaits.** The browser looks for them as it starts, a service worker's
+  above all.
+- **A service worker** is for the pages under where its file is. Build it to the top of the site, or have the server send
+  `Service-Worker-Allowed`.
+
+### Audio worklets
+
+An audio worklet is a worker too, that makes sound or changes it. `register_processor` takes an object of functions, as
+`custom_elements.define` does:
+
+```duckstruct
+// src/tone.ds: `[workers]` has `tone = "src/tone.ds"`
+use browser::{ audio_worklet }
+
+audio_worklet.register_processor("steps", {
+  parameters: [{ name: "level", default_value: 0.5 }],
+  start: f(_port, _options) = 0.0,
+  process: f(_inputs, outputs, parameters, at) = {
+    let level = parameters.get("level").expect("it's a parameter")[0]
+    let samples = for i in 0..outputs[0][0].length() {
+      (((at + i as f64) % 100.0) / 100.0) as f32 * level
+    }
+    { outputs: [[samples]], state: at + samples.length() as f64 }
+  },
+})
+```
+
+The page adds it with `context.audio_worklet.add_module(beside("tone.js"))`, and makes an
+`AudioWorkletNode::new(context, "steps")`.
+
+- **`process` is called for each 128 samples**, with the channels of each input, those of each output (all zero), and each
+  parameter's values. What it gives as `outputs` is heard: for each output, its channels, each an array of `f32`.
+- **`start` gives what's kept**, and `process` is given it last. As nothing here changes, what `process` gives as `state` is
+  what's kept for the next time. It has to be of the same type.
+- **`done: true`** ends the processor.
+
 ### Methods are for calling
 
 A method of a browser object can't be a value (`let find = document.query_selector`), as it needs its
@@ -399,5 +552,6 @@ more than the number of characters before it.
   [a piano](https://github.com/jharrilim/duckstruct/tree/main/examples/piano) with Web Audio and a canvas.
 - [In a page](../../cli/#in-a-page): loading the program, and what stops it.
 - [`task`](../task/): channels, for what handlers send.
+- [Calling JavaScript](../../calling-javascript/): what a page or a package has that isn't the browser's.
 - [`time`](../time/), [`websocket`](../websocket/), [`url`](../url/), [`json`](../json/): what works in a page and
   natively.

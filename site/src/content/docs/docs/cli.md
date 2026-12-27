@@ -27,7 +27,8 @@ Compiles a `.ds` file or a project directory.
 
 Default project output locations:
 
-- JavaScript: `output/js/index.js` (unless `output` is set in `duckstruct.toml`)
+- JavaScript: `output/js/index.js` (unless `output` is set in `duckstruct.toml`), with the project's
+  [workers](../reference/browser/#workers) and [packages](../calling-javascript/#packages) beside it
 - LLVM: `output/llvm/index.ll` (when configured)
 
 A native program is built with the [release profile](#profiles), optimized to run fast.
@@ -375,6 +376,14 @@ name = "my-tool"
 
 # Optional: where build artifacts go (default: "output")
 output = "dist"
+
+# JavaScript-only: programs built beside the page's own, each to `<name>.js` (optional)
+[workers]
+counter = "src/counter.ds"
+
+# JavaScript-only: where the packages are that `extern "js" from` names (optional)
+[packages]
+pond = { file = "js/pond.js" }
 
 [target]
 # "js" (default) or "llvm"

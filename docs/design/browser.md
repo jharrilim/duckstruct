@@ -1,8 +1,8 @@
 # The `browser` module: every browser API
 
-Status: steps 1 to 5 are done: `browser` is generated, with 8,745 of the 9,027 members there are, and
-[a page](../../site/src/content/docs/docs/reference/browser-apis.md) counts them. Of the 5,160 that Chromium,
-Firefox and WebKit all have, 4,299 are used by a test in a page. What declarations can't do is next (step 6).
+Status: done. `browser` is generated, with 8,919 of the 9,027 members there are, and
+[a page](../../site/src/content/docs/docs/reference/browser-apis.md) counts them. Of the 5,274 that Chromium,
+Firefox and WebKit all have, 4,359 are used by a test, in a page or a worker.
 Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54), as a smaller module
 (see [What #54 asks for](#what-54-asks-for)).
 
@@ -187,8 +187,10 @@ checker asks for them, and nothing after the parser had to change.
 - The hint for a name that isn't defined asks it too.
 - The Playground's download has the file in it: 150 KB compressed.
 
-A program can write such a block too, for what's a global in the page. What it can't yet do is say
-which package something comes from (step 6). Its docs wait for that.
+A program can write such a block too, for what's a global in the page. `extern "js" from "pond"` is one for what the
+package `pond` exports (step 6): `[packages]` in `duckstruct.toml` says where that is, as `[libraries]` does for C.
+The output imports it, and `Duckstruct.From["pond"]` is what it has.
+[Calling JavaScript](../../site/src/content/docs/docs/calling-javascript.md) is the page on both.
 
 ### 3. Names in `snake_case`
 
@@ -479,13 +481,28 @@ Each is useful, and can be merged, without the next.
    - Three faults of the checker that had nothing to do with browsers: a `match` that dropped a case for a type
      after one of its fields had been read, a number beside a string in a list (`[1, "b"]` where either will do), and
      a parameter whose type is learned from its use, given on to something that wants a whole one.
-6. **What declarations can't do.**
-   - **Classes the browser makes**: custom elements and audio worklets want a JavaScript class that
-     extends theirs. `define_element("x-duck", { connected: f(el) = ... })` can make one.
-   - **Workers**: a program would have to be split into two files.
-   - **An array for as many arguments as it has**: `list.replace_children(...items)`. A loop with `append` does the
-     same now.
-   - **`extern "js"` for programs**, with where a package comes from in `duckstruct.toml`.
+6. **What declarations can't do. Done.**
+   - **An array for as many arguments as it has**: `list.replace_children(...items)`. Only for a function of
+     JavaScript's that takes any number: the language's own take as many as they say.
+   - **`extern "js"` for programs**, with where a package comes from (decision 2).
+   - **Workers.** `[workers]` in `duckstruct.toml` names each with its file, a program of its own, which is built beside
+     the page's. `beside("counter.js")` is its address, from the output's own. What a worker has, 174 members more, is
+     declared as the rest is, and is reached through `worker`, `shared_worker`, `service_worker` or
+     `audio_worklet`: JavaScript has one name for all four, `self`, which couldn't have one type. A worker's file that
+     uses `document` or `window` is an error, and so is a page's that uses one of those. Splitting one program into
+     both was the other way: what a function given to a worker closes over would have had to be sent there, and which
+     code runs where would be hard to see.
+   - **Classes the browser makes.** `custom_elements.define` and `audio_worklet.register_processor` are where they are in
+     JavaScript, and take an object of functions for the class, which `classes.js` makes. An object of the class has
+     state, and a value here can't change, so a `start` among the functions gives what's kept for each, and the
+     others are given it last: `Kept` in the declarations, whose type is whatever `start` gives. An element's stays
+     the same, a channel say. A processor's `process` gives the next.
+
+   What a worklet that draws or lays out has isn't declared: 45 members, none of which MDN has in all three browsers.
+
+   Of what didn't work before and does now, two had nothing to do with browsers' classes: a function among some options
+   that may be left out wasn't checked for what it's called with, and a parameter whose type is learned from its use
+   couldn't be kept in a struct's field, a `let` with a type, or given back, though it could be an argument.
 
 ## Tests
 
