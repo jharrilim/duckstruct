@@ -1,0 +1,131 @@
+// skip-js: `simd` needs a native build
+// Sums of products, lookups, and numbers moved about: each against the same done one at a time.
+use simd::{ f32x16, f32x4, f32x8, f64x2, f64x4, f64x8, i16x16, i16x32, i16x8, i32x16, i32x4, i32x8, i64x2, i64x4, i64x8, i8x16, i8x32, i8x64, u16x16, u16x32, u16x8, u32x16, u32x4, u32x8, u64x2, u64x4, u64x8, u8x16, u8x32, u8x64 }
+
+struct Input { n: i32 }
+let input = Input::decode("{ \"n\": 1 }")?
+let off = input.n - 1
+f of_count(xs, count: i32, from: i32) = for i in 0..count { xs[(i * 7 + from) % xs.length()] }
+
+// Every pairing of what's at the ends of each type, in turn.
+let u8s = for x in [255u8, 0, 128, 127, 1, 254, 129, 200, 255, 255, 3] { x ^ off as u8 }
+let i8s = for x in [-128i8, 127, -127, 0, 1, -1, 126, -128, -128, 50, -77, 127, 127] { x ^ off as i8 }
+let i16s = for x in [-32768i16, 32767, -32767, 0, 1, -1, 255, -256, 12345, -32768, 32767] { x ^ off as i16 }
+// (Never two of the least beside each other: that stops the program.)
+let others = for x in [32767i16, -32768, 7, 32766, -32767, 32767, -1, 300, 0, 32767, 9, -12345, 32767] { x ^ off as i16 }
+
+f fours(xs: [u8], ys: [i8]): [i32] = for i in 0..xs.length() / 4 {
+  for j in i * 4..i * 4 + 4 |0i32| |sum| sum + xs[j] as i32 * ys[j] as i32
+}
+f twos(xs: [i16], ys: [i16]): [i32] = for i in 0..xs.length() / 2 {
+  xs[i * 2] as i32 * ys[i * 2] as i32 + xs[i * 2 + 1] as i32 * ys[i * 2 + 1] as i32
+}
+print(("dot4", 16, (for from in 0..143 {
+  let (xs, ys) = (of_count(u8s, 16, from), of_count(i8s, 16, from * 3))
+  u8x16::of(xs).dot4(i8x16::of(ys)).to_array() == fours(xs, ys)
+}).all(f(a) = a)))
+print(("dot4", 32, (for from in 0..143 {
+  let (xs, ys) = (of_count(u8s, 32, from), of_count(i8s, 32, from * 3))
+  u8x32::of(xs).dot4(i8x32::of(ys)).to_array() == fours(xs, ys)
+}).all(f(a) = a)))
+print(("dot4", 64, (for from in 0..143 {
+  let (xs, ys) = (of_count(u8s, 64, from), of_count(i8s, 64, from * 3))
+  u8x64::of(xs).dot4(i8x64::of(ys)).to_array() == fours(xs, ys)
+}).all(f(a) = a)))
+print(("dot2", 8, (for from in 0..143 {
+  let (xs, ys) = (of_count(i16s, 8, from), of_count(others, 8, from * 3))
+  i16x8::of(xs).dot2(i16x8::of(ys)).to_array() == twos(xs, ys)
+}).all(f(a) = a)))
+print(("dot2", 16, (for from in 0..143 {
+  let (xs, ys) = (of_count(i16s, 16, from), of_count(others, 16, from * 3))
+  i16x16::of(xs).dot2(i16x16::of(ys)).to_array() == twos(xs, ys)
+}).all(f(a) = a)))
+print(("dot2", 32, (for from in 0..143 {
+  let (xs, ys) = (of_count(i16s, 32, from), of_count(others, 32, from * 3))
+  i16x32::of(xs).dot2(i16x32::of(ys)).to_array() == twos(xs, ys)
+}).all(f(a) = a)))
+print(u8x16::splat(255).dot4(i8x16::splat(-128)))
+print(i16x8::splat(-32768).dot2(i16x8::splat(32767)))
+
+let table = of_count(i8s, 16, 0)
+let unsigned = of_count(u8s, 16, 0)
+let places = for i in 0..64 { ((i * 5 + 3 + i / 16) % 16 + off) as u8 }
+print(("lookup", 16, i8x16::of(table).lookup(u8x16::load(places, 0)).to_array() == (for i in 0..16 { table[places[i] as i32] }),
+  u8x16::of(unsigned).lookup(u8x16::load(places, 0)).to_array() == (for i in 0..16 { unsigned[places[i] as i32] })))
+print(("lookup", 32, i8x16::of(table).lookup(u8x32::load(places, 0)).to_array() == (for i in 0..32 { table[places[i] as i32] }),
+  u8x16::of(unsigned).lookup(u8x32::load(places, 0)).to_array() == (for i in 0..32 { unsigned[places[i] as i32] })))
+print(("lookup", 64, i8x16::of(table).lookup(u8x64::load(places, 0)).to_array() == (for i in 0..64 { table[places[i] as i32] }),
+  u8x16::of(unsigned).lookup(u8x64::load(places, 0)).to_array() == (for i in 0..64 { unsigned[places[i] as i32] })))
+
+// Places that are seen to be in the table, by how they're made: nothing's asked of those.
+f codes(pairs: u8x32) = (pairs & u8x32::splat(15)).interleave(pairs >> 4)
+let packed = for i in 0..32 { (i * 37 + 11 + off) as u8 }
+let unpacked = for i in 0..64 { if i % 2 == 0 { packed[i / 2] & 15 } else { packed[i / 2] >> 4 } }
+print(codes(u8x32::of(packed)).to_array() == unpacked)
+print(i8x16::of(table).lookup((u8x32::of(packed) & u8x32::splat(15)).interleave(u8x32::of(packed) >> 4)).to_array() == (for p in unpacked { table[p as i32] }))
+print(i8x16::of(table).lookup((u8x16::load(packed, 0) >> 5).swizzle([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])).to_array() == (for i in 0..16 { table[(packed[15 - i] >> 5) as i32] }))
+print(i8x16::of(table).lookup((u8x32::of(packed) & u8x32::splat(9)).high().min(u8x16::splat(200))).to_array() == (for i in 16..32 { table[(packed[i] & 9) as i32] }))
+
+// Of every type.
+let v = i8x16::of((for i in 0..16 { (i * 3 + 1 + off) as i8 }))
+print(("i8x16", v.swizzle([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..16 { v.at(15 - i) }), v.swizzle([0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0]).to_array() == (for i in [0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0] { v.at(i) }), v.interleave(v.swizzle([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])).to_array() == (for i in 0..32 { if i % 2 == 0 { v.at(i / 2) } else { v.at(15 - i / 2) } })))
+let v = i8x32::of((for i in 0..32 { (i * 3 + 1 + off) as i8 }))
+print(("i8x32", v.swizzle([31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..32 { v.at(31 - i) }), v.swizzle([0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5]).to_array() == (for i in [0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5] { v.at(i) }), v.interleave(v.swizzle([31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])).to_array() == (for i in 0..64 { if i % 2 == 0 { v.at(i / 2) } else { v.at(31 - i / 2) } })))
+let v = i8x64::of((for i in 0..64 { (i * 3 + 1 + off) as i8 }))
+print(("i8x64", v.swizzle([63, 62, 61, 60, 59, 58, 57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..64 { v.at(63 - i) }), v.swizzle([0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16]).to_array() == (for i in [0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16] { v.at(i) })))
+let v = i16x8::of((for i in 0..8 { (i * 3 + 1 + off) as i16 }))
+print(("i16x8", v.swizzle([7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..8 { v.at(7 - i) }), v.swizzle([0, 5, 2, 0, 5, 2, 0, 5]).to_array() == (for i in [0, 5, 2, 0, 5, 2, 0, 5] { v.at(i) }), v.interleave(v.swizzle([7, 6, 5, 4, 3, 2, 1, 0])).to_array() == (for i in 0..16 { if i % 2 == 0 { v.at(i / 2) } else { v.at(7 - i / 2) } })))
+let v = i16x16::of((for i in 0..16 { (i * 3 + 1 + off) as i16 }))
+print(("i16x16", v.swizzle([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..16 { v.at(15 - i) }), v.swizzle([0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0]).to_array() == (for i in [0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0] { v.at(i) }), v.interleave(v.swizzle([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])).to_array() == (for i in 0..32 { if i % 2 == 0 { v.at(i / 2) } else { v.at(15 - i / 2) } })))
+let v = i16x32::of((for i in 0..32 { (i * 3 + 1 + off) as i16 }))
+print(("i16x32", v.swizzle([31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..32 { v.at(31 - i) }), v.swizzle([0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5]).to_array() == (for i in [0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5] { v.at(i) })))
+let v = i32x4::of((for i in 0..4 { (i * 3 + 1 + off) as i32 }))
+print(("i32x4", v.swizzle([3, 2, 1, 0]).to_array() == (for i in 0..4 { v.at(3 - i) }), v.swizzle([0, 1, 2, 0]).to_array() == (for i in [0, 1, 2, 0] { v.at(i) }), v.interleave(v.swizzle([3, 2, 1, 0])).to_array() == (for i in 0..8 { if i % 2 == 0 { v.at(i / 2) } else { v.at(3 - i / 2) } })))
+let v = i32x8::of((for i in 0..8 { (i * 3 + 1 + off) as i32 }))
+print(("i32x8", v.swizzle([7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..8 { v.at(7 - i) }), v.swizzle([0, 5, 2, 0, 5, 2, 0, 5]).to_array() == (for i in [0, 5, 2, 0, 5, 2, 0, 5] { v.at(i) }), v.interleave(v.swizzle([7, 6, 5, 4, 3, 2, 1, 0])).to_array() == (for i in 0..16 { if i % 2 == 0 { v.at(i / 2) } else { v.at(7 - i / 2) } })))
+let v = i32x16::of((for i in 0..16 { (i * 3 + 1 + off) as i32 }))
+print(("i32x16", v.swizzle([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..16 { v.at(15 - i) }), v.swizzle([0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0]).to_array() == (for i in [0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0] { v.at(i) })))
+let v = i64x2::of((for i in 0..2 { (i * 3 + 1 + off) as i64 }))
+print(("i64x2", v.swizzle([1, 0]).to_array() == (for i in 0..2 { v.at(1 - i) }), v.swizzle([0, 1]).to_array() == (for i in [0, 1] { v.at(i) }), v.interleave(v.swizzle([1, 0])).to_array() == (for i in 0..4 { if i % 2 == 0 { v.at(i / 2) } else { v.at(1 - i / 2) } })))
+let v = i64x4::of((for i in 0..4 { (i * 3 + 1 + off) as i64 }))
+print(("i64x4", v.swizzle([3, 2, 1, 0]).to_array() == (for i in 0..4 { v.at(3 - i) }), v.swizzle([0, 1, 2, 0]).to_array() == (for i in [0, 1, 2, 0] { v.at(i) }), v.interleave(v.swizzle([3, 2, 1, 0])).to_array() == (for i in 0..8 { if i % 2 == 0 { v.at(i / 2) } else { v.at(3 - i / 2) } })))
+let v = i64x8::of((for i in 0..8 { (i * 3 + 1 + off) as i64 }))
+print(("i64x8", v.swizzle([7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..8 { v.at(7 - i) }), v.swizzle([0, 5, 2, 0, 5, 2, 0, 5]).to_array() == (for i in [0, 5, 2, 0, 5, 2, 0, 5] { v.at(i) })))
+let v = u8x16::of((for i in 0..16 { (i * 3 + 1 + off) as u8 }))
+print(("u8x16", v.swizzle([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..16 { v.at(15 - i) }), v.swizzle([0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0]).to_array() == (for i in [0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0] { v.at(i) }), v.interleave(v.swizzle([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])).to_array() == (for i in 0..32 { if i % 2 == 0 { v.at(i / 2) } else { v.at(15 - i / 2) } })))
+let v = u8x32::of((for i in 0..32 { (i * 3 + 1 + off) as u8 }))
+print(("u8x32", v.swizzle([31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..32 { v.at(31 - i) }), v.swizzle([0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5]).to_array() == (for i in [0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5] { v.at(i) }), v.interleave(v.swizzle([31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])).to_array() == (for i in 0..64 { if i % 2 == 0 { v.at(i / 2) } else { v.at(31 - i / 2) } })))
+let v = u8x64::of((for i in 0..64 { (i * 3 + 1 + off) as u8 }))
+print(("u8x64", v.swizzle([63, 62, 61, 60, 59, 58, 57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..64 { v.at(63 - i) }), v.swizzle([0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16]).to_array() == (for i in [0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16, 21, 26, 32, 37, 42, 48, 53, 58, 0, 5, 10, 16] { v.at(i) })))
+let v = u16x8::of((for i in 0..8 { (i * 3 + 1 + off) as u16 }))
+print(("u16x8", v.swizzle([7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..8 { v.at(7 - i) }), v.swizzle([0, 5, 2, 0, 5, 2, 0, 5]).to_array() == (for i in [0, 5, 2, 0, 5, 2, 0, 5] { v.at(i) }), v.interleave(v.swizzle([7, 6, 5, 4, 3, 2, 1, 0])).to_array() == (for i in 0..16 { if i % 2 == 0 { v.at(i / 2) } else { v.at(7 - i / 2) } })))
+let v = u16x16::of((for i in 0..16 { (i * 3 + 1 + off) as u16 }))
+print(("u16x16", v.swizzle([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..16 { v.at(15 - i) }), v.swizzle([0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0]).to_array() == (for i in [0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0] { v.at(i) }), v.interleave(v.swizzle([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])).to_array() == (for i in 0..32 { if i % 2 == 0 { v.at(i / 2) } else { v.at(15 - i / 2) } })))
+let v = u16x32::of((for i in 0..32 { (i * 3 + 1 + off) as u16 }))
+print(("u16x32", v.swizzle([31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..32 { v.at(31 - i) }), v.swizzle([0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5]).to_array() == (for i in [0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5, 10, 16, 21, 26, 0, 5] { v.at(i) })))
+let v = u32x4::of((for i in 0..4 { (i * 3 + 1 + off) as u32 }))
+print(("u32x4", v.swizzle([3, 2, 1, 0]).to_array() == (for i in 0..4 { v.at(3 - i) }), v.swizzle([0, 1, 2, 0]).to_array() == (for i in [0, 1, 2, 0] { v.at(i) }), v.interleave(v.swizzle([3, 2, 1, 0])).to_array() == (for i in 0..8 { if i % 2 == 0 { v.at(i / 2) } else { v.at(3 - i / 2) } })))
+let v = u32x8::of((for i in 0..8 { (i * 3 + 1 + off) as u32 }))
+print(("u32x8", v.swizzle([7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..8 { v.at(7 - i) }), v.swizzle([0, 5, 2, 0, 5, 2, 0, 5]).to_array() == (for i in [0, 5, 2, 0, 5, 2, 0, 5] { v.at(i) }), v.interleave(v.swizzle([7, 6, 5, 4, 3, 2, 1, 0])).to_array() == (for i in 0..16 { if i % 2 == 0 { v.at(i / 2) } else { v.at(7 - i / 2) } })))
+let v = u32x16::of((for i in 0..16 { (i * 3 + 1 + off) as u32 }))
+print(("u32x16", v.swizzle([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..16 { v.at(15 - i) }), v.swizzle([0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0]).to_array() == (for i in [0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0] { v.at(i) })))
+let v = u64x2::of((for i in 0..2 { (i * 3 + 1 + off) as u64 }))
+print(("u64x2", v.swizzle([1, 0]).to_array() == (for i in 0..2 { v.at(1 - i) }), v.swizzle([0, 1]).to_array() == (for i in [0, 1] { v.at(i) }), v.interleave(v.swizzle([1, 0])).to_array() == (for i in 0..4 { if i % 2 == 0 { v.at(i / 2) } else { v.at(1 - i / 2) } })))
+let v = u64x4::of((for i in 0..4 { (i * 3 + 1 + off) as u64 }))
+print(("u64x4", v.swizzle([3, 2, 1, 0]).to_array() == (for i in 0..4 { v.at(3 - i) }), v.swizzle([0, 1, 2, 0]).to_array() == (for i in [0, 1, 2, 0] { v.at(i) }), v.interleave(v.swizzle([3, 2, 1, 0])).to_array() == (for i in 0..8 { if i % 2 == 0 { v.at(i / 2) } else { v.at(3 - i / 2) } })))
+let v = u64x8::of((for i in 0..8 { (i * 3 + 1 + off) as u64 }))
+print(("u64x8", v.swizzle([7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..8 { v.at(7 - i) }), v.swizzle([0, 5, 2, 0, 5, 2, 0, 5]).to_array() == (for i in [0, 5, 2, 0, 5, 2, 0, 5] { v.at(i) })))
+let v = f32x4::of((for i in 0..4 { (i * 3 + 1 + off) as f32 }))
+print(("f32x4", v.swizzle([3, 2, 1, 0]).to_array() == (for i in 0..4 { v.at(3 - i) }), v.swizzle([0, 1, 2, 0]).to_array() == (for i in [0, 1, 2, 0] { v.at(i) }), v.interleave(v.swizzle([3, 2, 1, 0])).to_array() == (for i in 0..8 { if i % 2 == 0 { v.at(i / 2) } else { v.at(3 - i / 2) } })))
+let v = f32x8::of((for i in 0..8 { (i * 3 + 1 + off) as f32 }))
+print(("f32x8", v.swizzle([7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..8 { v.at(7 - i) }), v.swizzle([0, 5, 2, 0, 5, 2, 0, 5]).to_array() == (for i in [0, 5, 2, 0, 5, 2, 0, 5] { v.at(i) }), v.interleave(v.swizzle([7, 6, 5, 4, 3, 2, 1, 0])).to_array() == (for i in 0..16 { if i % 2 == 0 { v.at(i / 2) } else { v.at(7 - i / 2) } })))
+let v = f32x16::of((for i in 0..16 { (i * 3 + 1 + off) as f32 }))
+print(("f32x16", v.swizzle([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..16 { v.at(15 - i) }), v.swizzle([0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0]).to_array() == (for i in [0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0, 5, 10, 0] { v.at(i) })))
+let v = f64x2::of((for i in 0..2 { (i * 3 + 1 + off) as f64 }))
+print(("f64x2", v.swizzle([1, 0]).to_array() == (for i in 0..2 { v.at(1 - i) }), v.swizzle([0, 1]).to_array() == (for i in [0, 1] { v.at(i) }), v.interleave(v.swizzle([1, 0])).to_array() == (for i in 0..4 { if i % 2 == 0 { v.at(i / 2) } else { v.at(1 - i / 2) } })))
+let v = f64x4::of((for i in 0..4 { (i * 3 + 1 + off) as f64 }))
+print(("f64x4", v.swizzle([3, 2, 1, 0]).to_array() == (for i in 0..4 { v.at(3 - i) }), v.swizzle([0, 1, 2, 0]).to_array() == (for i in [0, 1, 2, 0] { v.at(i) }), v.interleave(v.swizzle([3, 2, 1, 0])).to_array() == (for i in 0..8 { if i % 2 == 0 { v.at(i / 2) } else { v.at(3 - i / 2) } })))
+let v = f64x8::of((for i in 0..8 { (i * 3 + 1 + off) as f64 }))
+print(("f64x8", v.swizzle([7, 6, 5, 4, 3, 2, 1, 0]).to_array() == (for i in 0..8 { v.at(7 - i) }), v.swizzle([0, 5, 2, 0, 5, 2, 0, 5]).to_array() == (for i in [0, 5, 2, 0, 5, 2, 0, 5] { v.at(i) })))
+let rows = [1, 0, 3, 2]
+print(f32x4::of([1.5, 2, 3, 4]).swizzle(rows))

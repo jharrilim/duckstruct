@@ -1,0 +1,9 @@
+// skip-js: `simd` needs a native build
+use simd::{ i8x16, u32x16 }
+struct Input { one: i8 }
+let one = Input::decode("{\"one\": -1}")?.one
+f unsigned(xs: [i8]): u32x16 = for i in 0..xs.length() / 16 |u32x16::splat(0)| |sums| {
+  sums + i8x16::load(xs, i * 16) as u32x16
+}
+print(unsigned(for i in 0..160 { if i < 16 { one } else { 0 } }).at(0))
+print(unsigned(for _ in 0..160 { one }))

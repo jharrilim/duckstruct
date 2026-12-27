@@ -1,6 +1,6 @@
 # Vectors of numbers (SIMD)
 
-Status: [step 1](#step-1-as-built) is built: vectors of floats, for any processor. The first measurements here are of prototypes in C and LLVM IR, but where they say Duckstruct.
+Status: steps 1 to [4](#step-4-as-built) are built. The first measurements here are of prototypes in C and LLVM IR, but where they say Duckstruct.
 Asked for in [issue 59](https://github.com/jharrilim/duckstruct/issues/59). [What was to be decided](#decided) is at the end.
 
 A vector here is a few numbers that a processor works with at once: 16 `f32`s, or 64 `u8`s. LLVM makes most simple loops do that by themselves.
@@ -134,10 +134,11 @@ Each is a pull request, and measured before the next.
 3. **Built. Integers and masks,** with overflow, `as`, comparing, wrapping and saturating. And what's left of the table for floats: `of`, `to_array`, `min`, `max`, `abs`, `sqrt`, `min_lane` and `max_lane`,
    and `load` and `store` of `bytes`, which is for vectors of `u8`s.
    - [As built](#step-3-as-built).
-4. **`dot4`, `dot2`, `lookup`, `interleave`, `swizzle`,** with VNNI. *Done when* the first table's loop is under 250 ns here, and a new benchmark, the 4-bit weights above, is within 10% of Rust with intrinsics and
+4. **Built. `dot4`, `dot2`, `lookup`, `interleave`, `swizzle`,** with VNNI. *Done when* the first table's loop is under 250 ns here, and a new benchmark, the 4-bit weights above, is within 10% of Rust with intrinsics and
    `is_x86_feature_detected!`.
-5. **Checks ahead of the loop:** `store`'s (`load`'s are, since step 2), and the overflow of a running sum. `dot4` adds at most 130,560, so 16,000 rounds from 0 can't overflow an `i32`. That's the rule for
-   [counters](cheaper-checks.md#1-one-check-ahead-of-a-loop), and is worth the 220 to 85 ns.
+   - [As built](#step-4-as-built), neither is quite so: the loop takes 274 ns, and the benchmark 1.5 times as long as Rust.
+5. **Checks ahead of the loop:** `store`'s. (`load`'s are, since step 2, and the overflow of a running sum of `dot4`s, since step 4.) And what [step 4](#step-4-as-built) found is left: saying that an index worked out in the loop without checks
+   can't overflow, and several running sums in place of one.
 6. **ARM's `dotprod`, and VNNI without AVX-512** (Intel's laptops since 2021), each a further copy of only the functions with `dot4`. The second is 380 to 150 ns.
 7. **`matmul` in Duckstruct,** to see whether it can do without `tensor.c`. If it's 5% slower, `tensor.c` stays, and this says why.
 
@@ -248,6 +249,43 @@ So for adding up integers or arrays of them, the plain loop is as good. `a + b` 
 
 **Tests.** `vectors_stop_where_a_number_does_not_fit` has 612 overflows, or numbers next to one, in the first place, the last and one between, and each on three kinds of processor. `simd_integers`, `simd_small_integers`, `simd_as`, `simd_masks` and
 `simd_bytes` do every operation of every type against the same one number at a time. Besides, 480 random programs gave what a model of them in Python said, on all three. What made those isn't in the repository.
+
+## Step 4, as built
+
+**How quick it is.** In ns, the best of some runs, with AVX-512 and VNNI:
+
+| | Vectors | A plain loop |
+|---|--:|--:|
+| `u8`s times `i8`s, 16,384 of each | 274 | 709 |
+| Weights of 4 bits, 8,192 | 197 | 10,600 |
+| `i16`s times `i16`s, 16,384 of each | 830 | |
+
+They take the same with `+` as with `wrapping_add`. The first is over the 250 aimed for. It reads arrays, whose numbers start 24 bytes into a block, so each read of 64 is from two cache lines, and that's most of the time.
+
+**Against Rust.** The benchmark [`weights`](../../bench/README.md) is a matrix of 512 rows of 1,024 weights of 4 bits. Rust's is written with the processor's instructions by name, and takes 115 ms where this takes 174: **1.5 times as long, and not
+within 10%.** With rows of 4,096, 148 and 211. The machine was shared, and moved by 10% or more. What the difference is, from Rust written in other ways:
+
+- **Four running sums.** Rust's has four, as each has to wait for its last, and adds products straight into them. Ours has one, and adds the products apart. Rust written so takes 131 (and 168).
+- **Indices.** `i * 32` is worked out and widened to 64 bits in each round, where Rust's goes up by 32. The loop without checks has the same sums as the one with them, and LLVM isn't told that they fit.
+- **What's around a short loop.** Some 25 instructions ask whether its checks hold, and `sum()` adds in 64 bits to see whether the sum fits. That's 5 ns for each row of 16 rounds.
+
+The second would gain plain loops too, and changes programs without vectors, so it's apart from this.
+
+**What wasn't in the design:**
+
+- **`lookup` stops the program at a place over 15,** where processors differ: x86's gives 0 or takes the last 4 bits, and ARM's gives 0. The check goes where lowering sees that it can't fail (`most_of`), as with `& 15` and `>> 4`. What's left of the loop
+  then has no stop of its own, so its other checks go ahead.
+- **`dot2` can overflow, in one case:** four times -32,768. The instruction gives the least `i32` for that, which no other sum is, so one comparison finds it.
+- **What can't stop the program isn't called.** `a.interleave(b)` is the operation itself, not a call to `simd`'s function that does it (`Lowerer::vector_call`). The passes that look at loops see what it is, and there's less for LLVM to put in place.
+- **Running sums are bounded** by what's added: `dot4`, and vectors of small integers made larger with `as`. That was for step 5. Up to 8,000 rounds aren't checked, and longer loops are as they were.
+- **AVX2 has no better `dot4`** that's exact. Splitting off each `u8`'s top bit keeps `vpmaddubsw`'s sums in 16 bits, and was only 3 to 5% quicker.
+- **On processors without AVX2** `lookup` reads the table one number at a time, as what every x86-64 has can't do it.
+- **AVX-512's versions use VBMI too,** for `interleave`: 3 instructions, not 11. The program asks for it and VNNI. All processors that were picked before have both.
+
+**What it costs.** The 495 programs without vectors give the same LLVM IR, but for the names of VBMI and VNNI where a loop is made for processors with AVX-512. (LLVM may choose other instructions for those.)
+
+**Tests.** `simd_products` does each operation against the same one number at a time, at both ends of each type, and four programs stop where a sum or a place is too much. Each safeguard was taken out to see one fail. Besides, 400 random programs gave what
+a model of them in Python said, on three kinds of processor.
 
 ## Tests
 

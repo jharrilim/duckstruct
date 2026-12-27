@@ -1,0 +1,26 @@
+// skip-js: `simd` needs a native build
+// Running sums whose checks go ahead of the loop, as what's added is known to be small: they still stop it where a sum
+// doesn't fit, at either end.
+use simd::{ i8x64, u8x64, i16x16, i32x16 }
+
+struct Input { most: u8, least: i8, short: i16 }
+let input = Input::decode("{\"most\": 255, \"least\": -128, \"short\": -32768}")?
+
+f total(xs: [u8], ys: [i8]): i32x16 = for i in 0..xs.length() / 64 |i32x16::splat(0)| |sums| {
+  sums + u8x64::load(xs, i * 64).dot4(i8x64::load(ys, i * 64))
+}
+f widened(xs: [i16]): i32x16 = for i in 0..xs.length() / 16 |i32x16::splat(0)| |sums| {
+  sums + i16x16::load(xs, i * 16) as i32x16
+}
+let xs = for _ in 0..16449 * 64 { input.most }
+let ys = for _ in 0..16449 * 64 { input.least }
+// 100 rounds, where nothing's checked, and 16,448, the most that fit.
+print(total(xs.slice(0, 6400), ys.slice(0, 6400)).at(15))
+print(total(xs.slice(0, 16448 * 64), ys.slice(0, 16448 * 64)).at(15))
+// 65,536 times -32,768 is the least there is.
+let shorts = for _ in 0..65537 * 16 { input.short }
+print(widened(shorts.slice(0, 160)).at(3))
+print(widened(shorts.slice(0, 65536 * 16)).at(3))
+let tops = for i in 0..65536 * 16 { if input.short < 0 { 32767i16 } else { 0 } }
+print(widened(tops).at(3))
+print(total(xs, ys))

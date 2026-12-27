@@ -2,7 +2,7 @@
 //! docs/design/simd.md). Each is an `opaque struct` of that module, known here by its name, as the
 //! prelude's `Ptr` is: it says what the numbers are and how many, which is all there is to one.
 
-use crate::typed_hir::{NumTy, Ty};
+use crate::typed_hir::{ArrayTy, Num, NumTy, Ty};
 
 /// What the numbers of the vector type `name` are, and how many: `None` for any other name. `name` is
 /// as it's known in a program that `simd` is linked into.
@@ -38,7 +38,7 @@ pub fn is_vector_method(name: &str) -> bool {
 
 /// `simd`'s leaves, `__simd_sum` and so on, but for those that make a vector of a type (`__f32x8_splat`), and how many
 /// arguments each takes. The first is the vector or the mask.
-pub const LEAVES: [(&str, usize); 26] = [
+pub const LEAVES: [(&str, usize); 31] = [
   ("store", 3),
   ("at", 2),
   ("to_array", 1),
@@ -61,11 +61,28 @@ pub const LEAVES: [(&str, usize); 26] = [
   ("low", 1),
   ("high", 1),
   ("join", 2),
+  ("interleave", 2),
+  ("swizzle", 2),
+  ("dot4", 2),
+  ("dot2", 2),
+  ("lookup", 2),
   ("any", 1),
   ("all", 1),
   ("count", 1),
   ("choose", 3),
 ];
+
+/// The numbers that `places`, given to `swizzle`, is known to have: `None` if they aren't all.
+pub fn known_places(places: &Ty) -> Option<Vec<i64>> {
+  let Ty::Array(ArrayTy::Elements(places)) = places else {
+    return None;
+  };
+  let known = places.iter().map(|p| match p {
+    Ty::Number(_, Some(Num::Int(n))) => i64::try_from(*n).ok(),
+    _ => None,
+  });
+  known.collect()
+}
 
 /// What `simd`'s leaf `name` does, and the type it's of if it's one that makes a vector: `__f32x8_load` is `load` of
 /// 8 `f32`s, and `__simd_sum` is `sum` of whatever it's given.

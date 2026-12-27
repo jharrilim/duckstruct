@@ -2702,10 +2702,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
           of: func.kind(args[0]),
           gives: dest_kind()?,
           ty: dest_type()?,
-          fuses: func.wide.is_some(),
+          wide: func.wide,
         };
         let args: Vec<BasicValueEnum> = args.iter().map(value).collect();
-        Some(vectors.emit(*op, &args)?)
+        Some(vectors.emit(op, &args)?)
       }
       // A function value is the struct of what it captured.
       Op::MakeFunc { captures, .. } => {

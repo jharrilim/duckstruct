@@ -327,6 +327,7 @@ simd_bytes: live=0 allocations=2108 bytes=207196
 simd_held: live=0 allocations=864 bytes=56055
 simd_integers: live=0 allocations=9683 bytes=563356
 simd_masks: live=0 allocations=1123 bytes=44207
+simd_products: live=0 allocations=4585 bytes=261365
 simd_small_integers: live=0 allocations=4751 bytes=286378
 simd_versions: live=0 allocations=414 bytes=21830
 simd_versions_top: live=0 allocations=146 bytes=5996

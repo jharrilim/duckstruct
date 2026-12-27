@@ -41,6 +41,7 @@ Each benchmark is `duckstruct/<name>.ds` and `rust/src/bin/<name>.rs`:
 | `expressions` | Matching on a tree of an enum, and reading what it holds |
 | `rules` | A struct of twelve fields, given to a function that calls itself |
 | `layers` | The `tensor` module, against [`ndarray`](https://crates.io/crates/ndarray): mostly multiplying matrices |
+| `weights` | The `simd` module, against the processor's instructions by name (`std::arch`): bytes times weights of 4 bits |
 
 The Rust columns:
 
@@ -122,6 +123,9 @@ Geometric mean vs Rust, checked: 0.53x
 the means are 0.81x and 0.73x. Without `layers` they'd be 0.82x and 0.53x.
 
 No program's middle run was over 10% slower than its best this time.
+
+`weights` is newer than these results, so it isn't among them. When it was added the machine was too busy to measure them all again. By itself it
+took about 1.5x as long as Rust (see [simd.md](../docs/design/simd.md#step-4-as-built)).
 
 What's behind the larger gaps:
 
