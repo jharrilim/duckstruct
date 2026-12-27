@@ -110,6 +110,9 @@ pub opaque struct Ui {
   next_typing: boolean,
   scrolled: boolean,
   reveal: Option<Box>,
+  // What's on the clipboard, in a frame that pastes; or what this frame puts there, with `copied`.
+  clipboard: string,
+  copied: boolean,
 }
 
 f __ui_stop(what: string) = __stop("ui: " + what)
@@ -216,7 +219,21 @@ f __presses(ui: Ui, id: string, at: Box): Press =
 
 // ---- Typing ----
 
-struct Typing { text: string, caret: i32, anchor: i32, focused: boolean, held: boolean, entered: boolean }
+struct Typing { text: string, caret: i32, anchor: i32, focused: boolean, held: boolean, entered: boolean, clipboard: string, copied: boolean }
+
+enum Clip { Copy, Cut, Paste, Other }
+
+// What a key does with the clipboard: Ctrl or Cmd with C, X or V, or the older keys that go with Shift
+// and Ctrl. (Ctrl with Alt is how some keyboards type a character.)
+f __clip(key: Key, held: Modifiers): Clip = {
+  let with = (held.ctrl || held.meta) && !held.alt
+  match key {
+    Key::Char { c } => if !with { Clip::Other } else if c == "c" { Clip::Copy } else if c == "x" { Clip::Cut } else if c == "v" { Clip::Paste } else { Clip::Other },
+    Key::Insert => if with && !held.shift { Clip::Copy } else if held.shift && !held.ctrl { Clip::Paste } else { Clip::Other },
+    Key::Delete => if held.shift && !held.ctrl && !held.alt && !held.meta { Clip::Cut } else { Clip::Other },
+    _ => Clip::Other,
+  }
+}
 
 f __at(now: Typing, caret: i32, keep: boolean): Typing = Typing { ...now, caret, anchor: if keep { now.anchor } else { caret } }
 
@@ -237,7 +254,19 @@ f __word_after(chars: [string], at: i32): i32 = {
   while i < chars.length() && chars[i] != " " |word| |i| i + 1
 }
 
-f __key_typed(now: Typing, key: Key, held: Modifiers): Typing = {
+// What's selected, on the clipboard. With nothing selected, it stays as it is.
+f __copied(now: Typing): Typing =
+  if now.caret == now.anchor { now }
+  else { Typing { ...now, clipboard: now.text.slice(now.caret.min(now.anchor), now.caret.max(now.anchor)), copied: true } }
+
+f __key_typed(now: Typing, key: Key, held: Modifiers): Typing = match __clip(key, held) {
+  Clip::Copy => __copied(now),
+  Clip::Cut => __replaced(__copied(now), now.caret, now.caret, ""),
+  Clip::Paste => __replaced(now, now.caret, now.caret, __pasted(now.clipboard)),
+  Clip::Other => __key_moved(now, key, held),
+}
+
+f __key_moved(now: Typing, key: Key, held: Modifiers): Typing = {
   let end = now.text.length()
   // Ctrl goes by words, and Alt does on a Mac, where Cmd goes to the ends.
   let words = held.ctrl || held.alt
@@ -271,6 +300,13 @@ f __nearest(ui: Ui, text: string, x: f64): i32 = {
 
 // One line: what's typed or given can't have others in it.
 f __one_line(text: string): string = text.replace("\r", "").replace("\n", " ")
+
+// As it goes in a line: a whole line that was copied has its end with it, which is left out.
+f __pasted(text: string): string = {
+  let text = text.replace("\r", "").replace("\t", " ")
+  let end = while n > 0 && text.slice(n - 1, n) == "\n" |text.length()| |n| n - 1
+  __one_line(text.slice(0, end))
+}
 
 // ---- The picture ----
 
@@ -329,6 +365,8 @@ impl Ui {
     next_typing: false,
     scrolled: false,
     reveal: Option::None,
+    clipboard: "",
+    copied: false,
   }
 }
 
@@ -348,6 +386,8 @@ impl Ui {
       Event::PointerLeft => Pointer { ...now, inside: false },
       _ => now,
     }
+    // Only read when it's wanted: it's other programs' too.
+    let pastes = events.any(f(event) = match event { Event::KeyDown { key, held } => __clip(key, held) == Clip::Paste, _ => false })
     let page = Place {
       kind: Kind::Page, id: "", left: __margin(), x: __margin(), y: __margin(), right: (all.w - __margin()).max(__margin() + 1.0),
       tall: 0.0, view: all, offset: 0.0,
@@ -355,6 +395,7 @@ impl Ui {
     Ui {
       ...self, started: true, events, size, pointer, clip: all, places: [page], shapes: [], used: [:], order: [],
       next_focus: "", next_held: "", next_typing: false, scrolled: false, reveal: Option::None,
+      clipboard: if pastes { win.clipboard() } else { "" }, copied: false,
     }
   }
 
@@ -366,6 +407,7 @@ impl Ui {
       Kind::Row => __ui_stop("`begin_row` has no `end_row`"),
       Kind::Scroll => __ui_stop("`begin_scroll` has no `end_scroll`"),
     }
+    if self.copied { win.set_clipboard(self.clipboard) }
     if win.is_open() {
       if self.next_typing != self.typing { win.text_input(self.next_typing) }
       if self.size != self.drawn_size || self.shapes != self.drawn { win.show(__picture(self).to_image()) }
@@ -374,6 +416,7 @@ impl Ui {
     Ui {
       ...self, started: false, focus, held: self.next_held, typing: self.next_typing, revealed: if focus == self.revealed { focus } else { "" },
       drawn: self.shapes, drawn_size: self.size, shapes: [], events: self.events,
+      clipboard: "", copied: false,
     }
   }
 
@@ -432,6 +475,7 @@ impl Ui {
     let edit = if ui.focus == id && ui.edit.id == id { ui.edit } else { Edit { id, caret: given.length(), anchor: 0, shift: 0.0 } }
     let was = Typing {
       text: given, caret: edit.caret.min(given.length()), anchor: edit.anchor.min(given.length()), focused: ui.focus == id, held: ui.held == id, entered: false,
+      clipboard: ui.clipboard, copied: ui.copied,
     }
     let to = f(now: Typing, x: f64): i32 = __nearest(ui, now.text, x - start + edit.shift)
     let now = for event in ui.events |was| |now| match event {
@@ -460,6 +504,7 @@ impl Ui {
       Ui { ...ui, next_focus: id, next_typing: true, edit: Edit { id, caret: now.caret, anchor: now.anchor, shift } }
     }
     let ui = if now.held { Ui { ...ui, next_held: id } } else { ui }
+    let ui = Ui { ...ui, clipboard: now.clipboard, copied: now.copied }
 
     let edge = if now.focused { 2.0 } else { 1.0 }
     let ui = __fill(ui, at, 5.0, if now.focused { theme.accent } else { theme.border })

@@ -149,6 +149,9 @@ enum {
   X(uint16_t, GetModState, (void)) \
   X(bool, StartTextInput, (SDL_Window *window)) \
   X(bool, StopTextInput, (SDL_Window *window)) \
+  X(char *, GetClipboardText, (void)) \
+  X(bool, SetClipboardText, (const char *text)) \
+  X(void, free, (void *memory)) \
   X(SDL_Renderer *, CreateRenderer, (SDL_Window *window, const char *name)) \
   X(void, DestroyRenderer, (SDL_Renderer *renderer)) \
   X(bool, GetCurrentRenderOutputSize, (SDL_Renderer *renderer, int *w, int *h)) \
@@ -241,6 +244,8 @@ typedef struct {
   char *shown; /* what a hidden window was shown last */
   int64_t shown_length;
   double shown_w, shown_h;
+  char *copied; /* a hidden window's clipboard, which is its own */
+  int64_t copied_length;
   double due, last; /* when the next frame starts and the last one did, in milliseconds */
 } slot;
 
@@ -295,6 +300,7 @@ static void release(slot *s) {
   free(s->now.text);
   free(s->down);
   free(s->shown);
+  free(s->copied);
   int64_t gen = s->gen + 1;
   memset(s, 0, sizeof(slot));
   s->gen = gen;
@@ -671,6 +677,30 @@ double ds_window_typing(double handle, double on) {
   if (!s) return 0;
   if (!s->window) return 1;
   return on != 0 ? sdl.StartTextInput(s->window) : sdl.StopTextInput(s->window);
+}
+
+/* ---- The clipboard ---- */
+
+/* The text on it, as bytes: another program may have put any there. Empty when it has none. */
+void *ds_window_clipboard(double handle) {
+  slot *s = find(handle);
+  if (!s) return ds_window_block("", 0);
+  if (!s->window) return ds_window_block(s->copied ? s->copied : "", s->copied_length);
+  char *text = sdl.GetClipboardText();
+  void *block = ds_window_block(text ? text : "", text ? (int64_t)strlen(text) : 0);
+  sdl.free(text);
+  return block;
+}
+
+double ds_window_copy(double handle, const char *text) {
+  slot *s = find(handle);
+  if (!s) return 0;
+  if (s->window) return sdl.SetClipboardText(text);
+  int64_t length = length_of(text);
+  s->copied = must(realloc(s->copied, (size_t)length + 1));
+  memcpy(s->copied, text, (size_t)length);
+  s->copied_length = length;
+  return 1;
 }
 
 /* ---- What's in them ---- */

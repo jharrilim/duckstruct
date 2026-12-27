@@ -272,8 +272,11 @@ Its keys are the usual ones:
 | Shift with any of those, or dragging the mouse | Selects |
 | Ctrl-A or Cmd-A, or three clicks | Selects all of it |
 | Two clicks | Select a word |
+| Ctrl or Cmd with C, X or V | Copies what's selected, cuts it, or pastes |
+| Ctrl-Insert, Shift-Delete, Shift-Insert | The same three |
 
-It holds one line: a line break that's given or typed becomes a space.
+It holds one line: a line break that's given, typed or pasted becomes a space, but for those at the end of what's
+pasted, which are left out.
 
 ## Notes
 
@@ -296,12 +299,12 @@ to it, and a click anywhere else leaves it. The one that has the keyboard has a 
 ### Testing
 
 A [hidden window](../window/#windowhidden) needs no screen, so a test can
-[`send`](../window/#windowsend) it clicks and keys, go round a frame, and look at the program's state. What
+[`send`](../window/#windowsend) it clicks and keys, go round a frame, and look at the program's state. Its
+[clipboard](../window/#windowset_clipboard) is its own, so a test can paste too. What
 was drawn is in [`shown`](../window/#windowshown).
 
 ### What it doesn't do yet
 
-- Copying and pasting.
 - Text inputs of more than one line, and undoing what's typed.
 - Checkboxes, sliders, menus, columns and images.
 - Screen readers.

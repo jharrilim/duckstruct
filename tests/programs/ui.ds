@@ -93,6 +93,34 @@ f tests(face: Font): boolean = {
   typed("a shift click", [at(22.0), [Event::PointerDown { x: 42.0, y: 125.0, button: Button::Left, clicks: 1, held: shift }], [text("1")]])
   typed("lines", [at(75.0), [text("1\n2\r")]])
   typed("Enter", [at(75.0), enter])
+  print("-- the clipboard")
+  let c = f(c: string, held: Modifiers): Event = key(Key::Char { c }, held)
+  let meta = Modifiers { ...none, meta: true }
+  let clip = f(what: string, before: string, groups: [[Event]]) = {
+    win.set_clipboard(before)
+    typed(what, groups)
+    print("  then '${win.clipboard()}'")
+  }
+  let two = [key(Key::Left, shift), key(Key::Left, shift)]
+  clip("copied", "old", [at(75.0), two, [c("c", ctrl)]])
+  clip("cut", "old", [at(75.0), two, [c("x", ctrl)]])
+  clip("nothing selected", "old", [at(75.0), [c("c", ctrl), c("x", ctrl)]])
+  clip("no keyboard", "old", [[c("v", ctrl), c("x", ctrl)]])
+  clip("pasted", "óV", [at(32.5), [c("v", ctrl)], [text("1")]])
+  clip("over what's selected", "óV", [at(75.0), two, [c("v", ctrl)]])
+  clip("with Cmd", "", [at(75.0), two, [c("x", meta)], k(Key::Home), [c("v", meta), c("v", meta)]])
+  clip("with Insert and Delete", "", [at(75.0), two, [key(Key::Insert, ctrl)], [key(Key::Delete, shift)], k(Key::Home), [key(Key::Insert, shift)]])
+  clip("with Alt too", "óV", [at(75.0), [c("v", Modifiers { ...ctrl, alt: true })]])
+  clip("lines and a tab", "\r\na\r\nb\tc\r\n\n", [at(75.0), [c("v", ctrl)]])
+  clip("nothing on it", "", [at(75.0), two, [c("v", ctrl)]])
+  clip("all in one frame", "old", [at(75.0), two.push(c("x", ctrl)).push(key(Key::Home, none)).push(c("v", ctrl))])
+  clip("from one to the other in one frame", "old", [at(75.0), [c("a", ctrl), c("c", ctrl), down(30.0, 160.0), up(30.0, 160.0), c("v", ctrl)]])
+  // It's another program's by the next frame.
+  let cut = frames(win, (fresh.0, App { ...fresh.1, text: "Vo" }), [at(75.0), [c("a", ctrl), c("x", ctrl)]])
+  win.set_clipboard("AA")
+  print(frames(win, cut, [[c("v", ctrl)]]).1.text)
+
+  print("-- longer")
   // It's 48 wide inside, and the caret's place stays in sight: the click is on what's seen there.
   typed("longer than fits", [at(75.0), [text("AAAAAAAAAA")], at(22.0), [text("1")]])
   // What the program gives it back may be shorter than where the caret was.

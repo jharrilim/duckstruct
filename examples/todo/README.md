@@ -20,6 +20,7 @@ TODO_FONT=path/to/a/font.ttf ds run
 ```
 
 Tab goes from one thing to the next, and Enter or the space bar presses a button.
+What's typed can be copied, cut and pasted with the usual keys.
 
 ## How it's made
 

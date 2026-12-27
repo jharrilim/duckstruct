@@ -34,6 +34,10 @@ text inputs and lists that scroll, natively. The user docs are
 8. **What a list shows is a frame behind the wheel:** how far it can go is known only at its end. That's a 60th of a
    second.
 
+9. **The clipboard is read and written at the frame's ends.** `begin` reads it only when a key in the frame pastes,
+   and `end` writes what a widget copied. Between them it's a part of the `Ui`, as everything is, so what's cut from
+   one text input can be pasted in another in the same frame, and a widget still changes nothing outside it.
+
 ## Speed
 
 Natively, with a button and a label in each row, in a window of 640 by 480 (December 2026):
@@ -54,12 +58,11 @@ it's left alone.
   the program.
 - `examples/todo` has its own.
 - By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: `examples/todo`, typed into, scrolled, selected
-  in, resized, and left alone. Not on a real screen, nor on macOS.
+  in, resized, and left alone; and text copied, cut and pasted between it and `xclip`. Not on a real screen, nor on macOS.
 
 ## Later
 
-- Copy, cut and paste, which need the clipboard in `window`
-  ([#47](https://github.com/jharrilim/duckstruct/issues/47)), and the pointer's shape over text.
+- The pointer's shape over text, which `window` can't change yet, and menus for copying and pasting.
 - Text of more than one line, undo, and a caret that goes by what a person sees as one character.
 - Checkboxes, sliders, columns, menus, and images.
 - Lists that only go through the rows in sight.

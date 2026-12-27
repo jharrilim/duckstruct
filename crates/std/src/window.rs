@@ -63,6 +63,8 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     leaf("__window_size", || signature("nn", 'n')),
     leaf("__window_title", || signature("ns", 'n')),
     leaf("__window_typing", || signature("nn", 'n')),
+    leaf("__window_clipboard", || signature("n", 'b')),
+    leaf("__window_copy", || signature("ns", 'n')),
     leaf("__window_wait", || signature("n", 'n')),
     leaf("__window_frame", || signature("n", 'n')),
   ],
