@@ -295,6 +295,40 @@ f space(self, size: number): Ui
 
 Leaves room with nothing in it, `size` high, or `size` wide in a row.
 
+#### `Ui.text_area`
+
+```duckstruct nocheck
+f text_area(self, id: string, text: string, height: number = 0, width: number = 0, hint: string = ""): (Ui, string)
+```
+
+Shows any number of lines of text to type into, that holds `text`, and returns what it holds after this frame, with
+the next `Ui`. With a `height` or a `width` of 0 it's as large as there's room for. `hint` is shown when it's empty.
+See [Ids](#ids) for `id`.
+
+```duckstruct nocheck
+let (ui, note) = ui.text_area("note", app.note, height=200, hint="Dear diary")
+let app = App { ...app, note }
+```
+
+A line that's too long goes on in the next, broken after a space, which changes nothing in the text. What doesn't fit
+is scrolled to, with the wheel, the bar or the caret.
+
+Its keys are those of [`text_input`](#uitext_input), and:
+
+| | |
+| --- | --- |
+| Enter | Starts a new line |
+| The up and down arrows, Page Up and Page Down | Go up and down |
+| Home and End | Go to the ends of the line |
+| Ctrl-Home and Ctrl-End, or Cmd with up and down | Go to the ends of the text |
+| Three clicks | Select a paragraph |
+
+Tab goes on to the next widget, so it can't be typed. A tab in the text, pasted say, is as wide as four spaces. Line
+breaks are returned as `"\n"`, however they're given.
+
+A long text is no slower to type in than a short one, up to a few hundred thousand characters, unless it's all one
+paragraph.
+
 #### `Ui.text_input`
 
 ```duckstruct nocheck
@@ -322,8 +356,10 @@ Its keys are the usual ones:
 | Two clicks | Select a word |
 | Ctrl or Cmd with C, X or V | Copies what's selected, cuts it, or pastes |
 | Ctrl-Insert, Shift-Delete, Shift-Insert | The same three |
+| Ctrl-Z or Cmd-Z | [Undoes](#undoing) what was done last |
+| Shift with those, or Ctrl-Y | Does it again |
 
-It holds one line: a line break that's given, typed or pasted becomes a space, but for those at the end of what's
+It holds one line, and [`text_area`](#uitext_area) any number. A line break that's given, typed or pasted becomes a space, but for those at the end of what's
 pasted, which are left out.
 
 ## Notes
@@ -344,6 +380,12 @@ let (ui, remove) = ui.button("Remove", id="remove ${item.id}")
 Tab goes on to the next widget that can be used, and Shift-Tab back to the one before. A click on a text input or a
 slider goes to it, and a click anywhere else leaves it. The one that has the keyboard has a line around it.
 
+### Undoing
+
+What's typed is undone a word at a time, and what's erased in one go. Each text input and text area has its own, kept
+for as long as it's there in every frame, and forgotten when the program gives it another text than it returned: when it's
+cleared after Enter, say. The last 200 are kept, or fewer of a very long text.
+
 ### Testing
 
 A [hidden window](../window/#windowhidden) needs no screen, so a test can
@@ -353,7 +395,7 @@ was drawn is in [`shown`](../window/#windowshown).
 
 ### What it doesn't do yet
 
-- Text inputs of more than one line, and undoing what's typed.
+- Bold and coloured text, line numbers, and finding text.
 - Menus, choices of one from several, columns and images.
 - Screen readers.
 

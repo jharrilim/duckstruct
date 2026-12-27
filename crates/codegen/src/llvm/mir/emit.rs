@@ -1638,7 +1638,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
       Op::NumberIntrinsic(name, args) => {
         let decl = match *name {
           crate::llvm::exp::NAME => self.rc().exp_f32()?,
-          name => tasks::intrinsic(module, name, &[context.f64_type().into()])?,
+          name if name.starts_with("llvm.") => {
+            tasks::intrinsic(module, name, &[context.f64_type().into()])?
+          }
+          name => c_math(context, module, name, args.len()),
         };
         let args: Vec<_> = args.iter().map(|a| f(a).into()).collect();
         let call = e(builder.build_call(decl, &args, ""))?;
@@ -2725,6 +2728,30 @@ impl<'ctx> Emitter<'_, 'ctx> {
       }
     })
   }
+}
+
+/// The C math library's function `name`, of `takes` numbers. It gives a number and does nothing else (what it
+/// may leave in `errno` isn't read), so LLVM may leave out a call whose number isn't used, or make one of two.
+fn c_math<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  name: &str,
+  takes: usize,
+) -> FunctionValue<'ctx> {
+  module.get_function(name).unwrap_or_else(|| {
+    let number = context.f64_type();
+    let ty = number.fn_type(&vec![number.into(); takes], false);
+    let f = module.add_function(name, ty, None);
+    // (`memory` is a number of two bits for each kind of memory: 0 is none of them.)
+    for kind in ["nounwind", "willreturn", "memory"] {
+      let id = inkwell::attributes::Attribute::get_named_enum_kind_id(kind);
+      f.add_attribute(
+        inkwell::attributes::AttributeLoc::Function,
+        context.create_enum_attribute(id, 0),
+      );
+    }
+    f
+  })
 }
 
 /// Whether a value of `ty` holds nothing: an empty struct (a function with nothing captured,

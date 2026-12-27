@@ -67,9 +67,11 @@ pub fn compile_lambda_calculus() {
 pub fn compile_with_use_bundles_deps() {
   let dir = tempfile::tempdir().expect("temp dir");
   let root = dir.path();
+  // (A call of known numbers is worked out, and leaves the function unused.)
+  let main = fs::read_to_string(codestub("main_use.ds")).unwrap();
   fs::write(
     root.join("main_use.ds"),
-    fs::read_to_string(codestub("main_use.ds")).unwrap(),
+    format!("{main}\nf doubled(n: number) = double(n)\n"),
   )
   .expect("write main_use.ds");
   fs::write(

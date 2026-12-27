@@ -9553,7 +9553,7 @@ fn option_argument(ty: &Ty, option: &str) -> Option<Ty> {
   })
 }
 
-/// The LLVM intrinsic a `math` module leaf is, and how many numbers it takes.
+/// The LLVM intrinsic a `math` module leaf is, or the C library's function, and how many numbers it takes.
 fn math_intrinsic(name: &str) -> Option<(&'static str, usize)> {
   Some(match name {
     "__floor" => ("llvm.floor.f64", 1),
@@ -9574,6 +9574,21 @@ fn math_intrinsic(name: &str) -> Option<(&'static str, usize)> {
     "__acos" => ("llvm.acos.f64", 1),
     "__atan" => ("llvm.atan.f64", 1),
     "__atan2" => ("llvm.atan2.f64", 2),
+    "__sinh" => ("llvm.sinh.f64", 1),
+    "__cosh" => ("llvm.cosh.f64", 1),
+    "__tanh" => ("llvm.tanh.f64", 1),
+    "__fma" => ("llvm.fma.f64", 3),
+    // (`llvm.roundeven` becomes a function not every C library has, where the processor can't. This rounds
+    // the way that's set, which no program changes.)
+    "__round_even" => ("llvm.rint.f64", 1),
+    // LLVM has none for these.
+    "__asinh" => ("asinh", 1),
+    "__acosh" => ("acosh", 1),
+    "__atanh" => ("atanh", 1),
+    "__log1p" => ("log1p", 1),
+    "__expm1" => ("expm1", 1),
+    "__cbrt" => ("cbrt", 1),
+    "__hypot" => ("hypot", 2),
     _ => return None,
   })
 }

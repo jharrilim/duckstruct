@@ -42,6 +42,7 @@ const WEBSOCKET_RUNTIME_ID: &str = "websocket";
 const BASE64_RUNTIME_ID: &str = "base64";
 const RANDOM_RUNTIME_ID: &str = "random";
 const CRYPTO_RUNTIME_ID: &str = "crypto";
+const MATH_RUNTIME_ID: &str = "math";
 /// The runtime of tasks that can be cancelled, and the running one in an async function.
 const TASKS: &str = "Duckstruct.Lib.Tasks";
 const TASK: &str = "__ds_task";
@@ -351,6 +352,9 @@ pub struct JsGenerator<'tycheck> {
   /// Functions the generated code calls beside the program's definitions, in the order
   /// first needed; each is emitted once.
   wanted: RefCell<Vec<Wanted>>,
+  /// The names of the linked modules' items in what's been written (`math$sin_of`): only a function of theirs
+  /// that's one of them is.
+  mentioned: RefCell<HashSet<String>>,
   /// What each trait method called or registered so far goes by in the output.
   method_names: RefCell<HashMap<TypedDatabaseIdx, String>>,
   /// The versions of functions that calls run (see `version_of`).
@@ -442,6 +446,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       sync_mode: Cell::new(false),
       in_sync_argument: Cell::new(false),
       wanted: RefCell::new(Vec::new()),
+      mentioned: RefCell::default(),
       method_names: RefCell::new(HashMap::new()),
       versions: RefCell::default(),
       value_numbers: RefCell::default(),
@@ -756,10 +761,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
       self.method_name(def)?
     } else {
       let name = self.top_level_function(def)?;
-      if blocking {
-        self.want(Wanted::Blocking(name.to_string()));
+      let base = js_name(name);
+      match blocking {
+        true => self.want(Wanted::Blocking(name.to_string())),
+        // (The version may turn out to be the function itself.)
+        false => self.mention(&base),
       }
-      js_name(name)
+      base
     };
     if blocking {
       base.push_str("__sync");
@@ -779,6 +787,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
         let js = self.generate_expr(body);
         self.returning(body, &js)
       })
+    };
+    let write = |body: &TypedDatabaseIdx, blocking: bool| {
+      let js = write(body, blocking);
+      self.mention(&js);
+      js
     };
     let mut from = from;
     loop {
@@ -803,6 +816,16 @@ impl<'tycheck> JsGenerator<'tycheck> {
           self.versions.borrow_mut().write(n, text, params, runtimes);
           from = n + 1;
         }
+      }
+    }
+  }
+
+  /// Notes the names in `js` that may be of a linked module's items: those with a `$`.
+  fn mention(&self, js: &str) {
+    let mut mentioned = self.mentioned.borrow_mut();
+    for name in js.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$')) {
+      if name.contains('$') && !mentioned.contains(name) {
+        mentioned.insert(name.to_string());
       }
     }
   }
@@ -1293,6 +1316,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     let mut body: Vec<String> = Vec::new();
     let mut top_level_awaits = false;
     let mut prelude_defaults: Vec<(String, String, HashSet<&'static str>)> = Vec::new();
+    let mut of_modules = Vec::new();
     for (name, stmt) in defs {
       // A built-in: but not a program's own function named `assert`.
       let own = name == "assert" && matches!(stmt, TypedStmt::FunctionDef { .. });
@@ -1318,7 +1342,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
       // uses them, and with them the runtimes they call.
       if matches!(stmt, TypedStmt::FunctionDef { .. }) && self.tycheck.hir_db.is_prelude(name) {
         let (js, runtimes) = self.with_runtimes(|| self.generate_stmt(name, stmt));
+        self.mention(&js);
         prelude_defaults.push((js_name(name), js, runtimes));
+        continue;
+      }
+      // A linked module's function: once something that's written calls it.
+      if matches!(stmt, TypedStmt::FunctionDef { .. }) && name.contains('/') {
+        of_modules.push((js_name(name), name, stmt));
         continue;
       }
       // Definitions with nothing to run (a struct, a trait) give nothing.
@@ -1338,13 +1368,27 @@ impl<'tycheck> JsGenerator<'tycheck> {
     let mut registered = Registrations::default();
     let (mut emitted, mut written) = (0, 0);
     let mut given: FxIndexMap<TypedDatabaseIdx, Vec<(usize, String)>> = FxIndexMap::default();
+    // How much of `body` and of the registrations has had its names noted.
+    let (mut read, mut read_registered) = (0, 0);
     loop {
       emitted = self.generate_wanted(emitted, &mut body);
       let before = written;
       written = self.write_versions(before);
       let gives = self.give_versions(&mut given);
       let gives = self.give_method_versions(&mut registered.methods) || gives;
-      if !self.register_traits(&mut registered) && written == before && !gives {
+      let any_registered = self.register_traits(&mut registered);
+      for js in body[read..].iter().chain(&registered.js[read_registered..]) {
+        self.mention(js);
+      }
+      (read, read_registered) = (body.len(), registered.js.len());
+      of_modules.retain(|(js, name, stmt)| {
+        let mentioned = self.mentioned.borrow().contains(js);
+        if mentioned {
+          body.push(self.generate_stmt(name, stmt));
+        }
+        !mentioned
+      });
+      if !any_registered && !gives && written == before && body.len() == read {
         break;
       }
     }
@@ -1468,7 +1512,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// Registers with the trait runtime the program's traits and impls that aren't yet; a
   /// prelude trait and its impls only when the generated code dispatches one of its
   /// methods at run time (or tests for it with `is`): calls on a known type call the
-  /// method directly. Whether there were any.
+  /// method directly. A linked module's methods for a built-in type (`math`'s for numbers) are
+  /// registered one by one, each for the same reasons. Whether there were any.
   fn register_traits(&self, done: &mut Registrations) -> bool {
     let needed = |trait_name: &str, methods: &[String]| {
       let uses = self.dynamic_trait_uses.borrow();
@@ -1510,6 +1555,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
     }
     for (for_type, method, fn_idx, takes_receiver, trait_name) in self.tycheck.trait_impls() {
+      let built_in = matches!(
+        for_type.as_str(),
+        "number" | "string" | "boolean" | "array" | "bytes"
+      );
       let key = (for_type.clone(), method.clone(), trait_name.clone());
       if done.impls.contains(&key)
         && !done.blocking.contains(&key)
@@ -1543,7 +1592,15 @@ impl<'tycheck> JsGenerator<'tycheck> {
         done.blocking.insert(key);
         continue;
       }
-      if done.impls.contains(&key) || !needed(&trait_name, &methods_of(&trait_name)) {
+      // A built-in type's, only where it's called on a value whose type isn't known.
+      let dispatched = {
+        let uses = self.dynamic_trait_uses.borrow();
+        uses.contains(&method) || uses.contains(&trait_name)
+      };
+      if done.impls.contains(&key)
+        || !needed(&trait_name, &methods_of(&trait_name))
+        || (built_in && trait_name.contains('/') && !dispatched)
+      {
         continue;
       }
       done.impls.insert(key.clone());
@@ -2306,6 +2363,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else if let Some(f) = math_leaf(callee) {
           // The `math` module's leaves: JavaScript's own `Math` functions.
           format!("Math.{}({})", f, args_str)
+        } else if let "__fma" | "__round_even" = callee {
+          // (JavaScript has neither.)
+          self.used_runtime_ids.borrow_mut().insert(MATH_RUNTIME_ID);
+          format!("Duckstruct.Lib.Math.{}({})", &callee[2..], args_str)
         } else if callee == "__parse_number" {
           // The `json` module's leaves.
           format!("Number({})", args_str)
@@ -3234,6 +3295,16 @@ fn math_leaf(name: &str) -> Option<&'static str> {
     "__acos" => "acos",
     "__atan" => "atan",
     "__atan2" => "atan2",
+    "__sinh" => "sinh",
+    "__cosh" => "cosh",
+    "__tanh" => "tanh",
+    "__asinh" => "asinh",
+    "__acosh" => "acosh",
+    "__atanh" => "atanh",
+    "__log1p" => "log1p",
+    "__expm1" => "expm1",
+    "__cbrt" => "cbrt",
+    "__hypot" => "hypot",
     _ => return None,
   })
 }

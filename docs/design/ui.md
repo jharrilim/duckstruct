@@ -1,7 +1,7 @@
 # The `ui` module
 
 Status: the first part of [#46](https://github.com/jharrilim/duckstruct/issues/46) is built: labels, buttons,
-checkboxes, sliders, text inputs and lists that scroll, natively. The user docs are
+checkboxes, sliders, text inputs, text of several lines and lists that scroll, natively. The user docs are
 `site/src/content/docs/docs/reference/ui.md`, and `examples/todo` is a whole program.
 
 ## Decisions
@@ -29,6 +29,8 @@ checkboxes, sliders, text inputs and lists that scroll, natively. The user docs 
    changes when one before it goes, so the docs say to give those in a list ids.
 6. **A frame that looks the same isn't drawn.** Widgets make a list of shapes, and `end` compares it with the
    last frame's. A window nobody's touching costs the widgets, and no pixels. A widget out of sight adds no shapes.
+   In one that doesn't, only the rows of pixels that a changed shape is in are painted, over the last picture: a
+   letter typed at 200% took 24 ms, and takes 5.
 7. **It's over `window`,** and so native only. `begin` takes the window's events and `end` shows the picture. A
    test uses `Window::hidden`, `send` and `shown`, so there's no second way in for tests.
 8. **What a list shows is a frame behind the wheel:** how far it can go is known only at its end. That's a 60th of a
@@ -47,6 +49,15 @@ checkboxes, sliders, text inputs and lists that scroll, natively. The user docs 
     ends as it was given until someone moves it, so that showing a program's state never changes it. A step such as 0.1
     is counted in tenths, since adding up tenths gives 0.30000000000000004.
 
+12. **What a text widget keeps is by its id, beside the program's text:** the caret, the steps for undoing, and how the
+    text was cut into lines. A step is the whole text as it was, which strings make cheap to keep and hard to get wrong.
+    When the program gives another text than was returned, the steps are of something else, and are dropped.
+13. **A text area cuts only what's changed into lines.** It's kept as paragraphs, and those before and after the
+    ones that changed are used again. So a letter typed in 200,000 characters costs about what it does in 1,000, unless
+    they're one paragraph. It's scrolled by what scrolls a list, and draws the lines in sight.
+14. **A place at a soft break is on the next line.** It's one place in the text and could be shown on either line.
+    So End, and a click past the end, go to before the space the line was broken at.
+
 ## Speed
 
 Natively, with a button and a label in each row, in a window of 640 by 480 (December 2026):
@@ -61,9 +72,21 @@ Natively, with a button and a label in each row, in a window of 640 by 480 (Dece
 So a list of a few thousand rows is as much as fits in a frame. `examples/todo` takes 0 to 1% of a processor when
 it's left alone.
 
+A text area that fills the window, in a paragraph for each 100 characters, at 100% and at 200%:
+
+| Characters | The same | A letter typed | One that's scrolled |
+| --- | --- | --- | --- |
+| 1,000 | 0.02 ms | 2 to 5 ms | |
+| 10,000 | 0.04 ms | 2 to 5 ms | 5 to 10 ms |
+| 200,000 | 0.5 ms | 4 to 7 ms | 15 to 27 ms |
+
+100,000 in one paragraph take 30 ms for each letter. Most of the rest is filling the letters' outlines, which keeping
+their pictures would save.
+
 ## Tests
 
-- `tests/programs/ui.ds`: each widget, with the mouse and the keyboard, in hidden windows; `ui_unended_row.ds` and
+- `tests/programs/ui.ds`: each widget, with the mouse and the keyboard, in hidden windows; `ui_text_area.ds`: several lines, undoing,
+  and that painting only what's changed comes to the same; `ui_unended_row.ds` and
   `ui_slider_ends.ds` stop the program.
 - `examples/todo` has its own.
 - By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: `examples/todo`, typed into, scrolled, selected
@@ -72,7 +95,8 @@ it's left alone.
 ## Later
 
 - The pointer's shape over text, which `window` can't change yet, and menus for copying and pasting.
-- Text of more than one line, undo, and a caret that goes by what a person sees as one character.
+- A caret that goes by what a person sees as one character, scrolling while a selection is dragged past the edge, and
+  keeping the letters' pictures.
 - Radio buttons, columns, menus, and images.
 - Lists that only go through the rows in sight.
 - Accessibility.
