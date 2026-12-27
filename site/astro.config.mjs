@@ -126,6 +126,7 @@ export default defineConfig({
 						'docs/reference/compress',
 						'docs/reference/crypto',
 						'docs/reference/csv',
+						'docs/reference/decimal',
 						'docs/reference/maps',
 						'docs/reference/sets',
 						'docs/reference/file',

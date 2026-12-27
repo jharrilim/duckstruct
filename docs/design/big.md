@@ -3,7 +3,7 @@
 Status: built, on both backends. Users' docs: the reference page (`site/.../reference/big.md`).
 
 Asked for in [jharrilim/duckstruct#44](https://github.com/jharrilim/duckstruct/issues/44), for a game server's SRP6 login, which needs powers of 256-bit numbers modulo another. It's part of
-[jharrilim/duckstruct#64](https://github.com/jharrilim/duckstruct/issues/64), whose `Decimal` and `Rational` are to be built on it.
+[jharrilim/duckstruct#64](https://github.com/jharrilim/duckstruct/issues/64), whose [`Decimal`](decimal.md) is built on it, and whose `Rational` is to be.
 
 ## Goal
 
