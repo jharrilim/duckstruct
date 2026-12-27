@@ -56,6 +56,7 @@ crypto_passwords: live=0 allocations=3153 bytes=133821
 csv_hex_base32: live=0 allocations=1859 bytes=88379
 declarations_before_called_functions: live=0 allocations=54 bytes=2117
 declared_sets: live=0 allocations=99 bytes=7152
+destructure_tuple_unions: live=0 allocations=190 bytes=6677
 destructuring: live=0 allocations=2 bytes=88
 early_end_known_arguments: live=0 allocations=5 bytes=144
 element_of_nothing: live=0 allocations=41 bytes=2037

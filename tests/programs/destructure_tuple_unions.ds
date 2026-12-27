@@ -1,0 +1,29 @@
+// A tuple pattern on one of several kinds of tuple, all as long: each name is any of what's in
+// its place.
+enum Paint { Red, Orange, Silver { shine: i32 } }
+let paints = [(Paint::Red, "r"), (Paint::Orange, "o"), (Paint::Silver { shine: 3 }, "s")]
+
+f shine(paint: Paint): i32 = match paint {
+  Paint::Silver { shine } => shine,
+  _ => 0,
+}
+
+print(for (paint, letter) in paints where paint != Paint::Red { "${letter}${shine(paint)}" })
+print(for (at, (paint, letter)) in paints.enumerate() |0| |sum| sum + at * shine(paint) + letter.length())
+
+struct Input { n: i32 }
+let input = Input::decode("{\"n\": 1}")?
+let (paint, letter) = paints[input.n]
+print([paint == Paint::Orange, letter == "o"])
+
+// Kinds that aren't an enum's.
+let (first, second) = if input.n == 1 { (1.5, "one") } else { ("two", 2) }
+print(first)
+print(second)
+let nested = for (name, (a, b)) in [("x", (Paint::Red, 1)), ("y", (Paint::Orange, 2))] { "${name}${b}${a == Paint::Red}" }
+print(nested)
+
+// A function's parameters are taken apart the same way.
+f named((paint, letter): (Paint, string)): string = "${letter}: ${shine(paint)}"
+print(for pair in paints named(pair))
+print(paints.find(f((paint, letter)) = letter == "s"))
