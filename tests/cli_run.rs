@@ -92,6 +92,52 @@ fn a_file_with_modules_of_the_same_name_runs() {
   }
 }
 
+/// A function that's given to a module's, or that a module has, works on integers as one
+/// that's called by its name does.
+#[test]
+fn functions_given_between_modules_work_on_integers() {
+  let dir = tempfile::tempdir().unwrap();
+  let files = [
+    (
+      "ops.ds",
+      "use time::{ sleep }\n\
+       pub f apply(by, a) = by(a)\n\
+       pub f half(a) = a / 2\n\
+       pub f twice(by) = f(a) = by(by(a))\n\
+       pub let third = f(a) = a / 3\n\
+       pub f later(by, a) = {\n  sleep(1).await\n  by(a)\n}\n\
+       pub struct Op { run: f(i32): i32 }\n\
+       pub let ops = [Op { run: half }, Op { run: f(a) = a / 3 }]\n\
+       pub f run_all(a: i32) = for op in ops { op.run(a) }\n",
+    ),
+    (
+      "main.ds",
+      "use ops::{ apply, half, twice, third, later, run_all, Op }\n\
+       struct Input { n: i32, big: i64 }\n\
+       let input = Input::decode(\"{\\\"n\\\": 47, \\\"big\\\": 48}\")?\n\
+       let n = input.n\n\
+       print(\"${apply(half, n)} ${apply(half, input.big)} ${apply(half, 47.0)}\")\n\
+       print(\"${apply(f(a) = a / 4, n)} ${apply(third, n)} ${third(input.big)}\")\n\
+       print(\"${twice(half)(n)} ${later(half, n).await} ${sync later(third, n)}\")\n\
+       let mine = Op { run: f(a) = a / 10 }\n\
+       print(mine.run(n))\n\
+       print(run_all(n))\n",
+    ),
+  ];
+  for (name, source) in files {
+    std::fs::write(dir.path().join(name), source).unwrap();
+  }
+  for target in targets() {
+    let out = run(dir.path(), &["run", "main.ds", "--target", target]);
+    assert_eq!(
+      text(&out.stdout),
+      "23 24 23.5\n11 15 16\n11 23 15\n4\n[23, 15]\n",
+      "{}",
+      text(&out.stderr)
+    );
+  }
+}
+
 #[test]
 fn a_project_runs_from_anywhere_inside_it() {
   for target in targets() {

@@ -94,6 +94,21 @@ that, and the native backend couldn't use integer instructions.
   shared body's. Versions that call themselves or each other, and are otherwise alike, are
   one: they're named once all are written (`crates/codegen/src/js/versions.rs`). LLVM
   already made a version per argument kind.
+- **A function that's a value carries its versions.** `by(n)` can't name one, as `by` may be
+  any function. So each call through a value whose arguments hold a number that isn't an
+  `f64` is given a number for their types, and asks for it: `(by.__n1 || by)(n)`. Once a
+  program is checked, each function that's a value, wherever it's made, is checked again for
+  the types it's asked for: those of the calls it can come to, where the checker sees them,
+  and of every call of an unknown function that gives as many arguments. It's then written
+  as `Object.assign(a => a / 2, { __n1: ... })`, with only the versions that something that
+  runs asks for and that do something else. (`function_values.rs`, in the checker and in
+  `crates/codegen/src/js`.) A function made in a function that's made in another has a
+  version for each combination, so there's a limit of 256 for one written function. Past it
+  a call gets the function as it's written.
+- **Known not to be right in JavaScript:** a trait's method called on a value that's only
+  known by its trait (`for shape in shapes { shape.scale(n) }`, with `shapes: [Scale]`) runs
+  the method's own body, not a version. Its parameters are right where the `impl` gives
+  their types.
 - **In LLVM, `number` is an `f64`**, and numbers of different types meeting where one
   kind must hold both (a union, a `Task<number>` given a `Task<i32>`, a `Tree<number>`
   holding a `Tree<i32>`) are converted to it. A constant is converted while compiling.

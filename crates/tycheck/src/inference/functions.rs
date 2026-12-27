@@ -89,6 +89,9 @@ impl TyCheck {
       module_map,
     );
     self.defining.pop();
+    if !self.top_level_functions.contains(&body) {
+      self.note_function_value(func_value);
+    }
     if let Expr::Function { defaults, .. } = self.hir_db.get_expr(value) {
       if defaults.iter().any(Option::is_some) {
         let defaults = defaults.clone();

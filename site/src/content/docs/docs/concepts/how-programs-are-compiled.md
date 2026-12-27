@@ -181,6 +181,23 @@ function half(x) { return (() => { return x / 2; })(); }
 function half__n1(x) { return (() => { return Duckstruct.Lib.Values.idiv(x, 2, "i32"); })(); }
 ```
 
+A call of a function that was given as a value can't say which by its name, so the function
+carries its versions, and the call asks for the one it needs:
+
+```duckstruct
+f call(by: f(i32): i32, x: i32) = by(x)
+f report(a: i32) { print(call(f(x) = x / 2, a)) }
+report(7)   // 3
+```
+
+```js
+function call(by, x) { return (by.__n1 || by)(x); }
+function report(a) { return (() => { return console.log(call(Object.assign(x => x / 2, { __n1: x => Duckstruct.Lib.Values.idiv(x, 2, "i32") }), a)); })(); }
+```
+
+It has only those that some call asks for, and that do something else than the function
+itself. Most functions have none.
+
 ## Native programs
 
 The LLVM backend has stages of its own:

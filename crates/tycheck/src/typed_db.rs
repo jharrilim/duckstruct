@@ -38,6 +38,7 @@ pub struct TypedDatabase {
 struct Known {
   awaits: Option<bool>,
   pure: Option<bool>,
+  mistaken: Option<bool>,
 }
 
 impl TypedDatabase {
@@ -97,6 +98,19 @@ impl TypedDatabase {
       || match self.expr(idx) {
         TypedExpr::Await { .. } => true,
         _ => self.any_part(idx, |c| self.contains_await(c)),
+      },
+    )
+  }
+
+  /// Whether something in `idx`, or in a function made in it, couldn't be checked.
+  pub fn contains_error(&self, idx: &TypedDatabaseIdx) -> bool {
+    self.known(
+      idx,
+      |known| &mut known.mistaken,
+      || match self.expr(idx) {
+        TypedExpr::Error => true,
+        TypedExpr::FunctionDef(f) => self.contains_error(&f.body),
+        _ => self.any_part(idx, |c| self.contains_error(c)),
       },
     )
   }

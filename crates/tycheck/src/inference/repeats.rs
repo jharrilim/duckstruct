@@ -235,7 +235,10 @@ impl TyCheck {
     let own = own.collect();
     let around = self.held.start_called(own);
     let type_params = self.type_params_given(&function, bindings);
+    // A version's body is in the output. Another is only looked at.
+    let follows_call = std::mem::replace(&mut self.follows_call, !fresh);
     let (body, ty) = self.infer_body_with(&type_params, &mut called, body_hir, module_map);
+    self.follows_call = follows_call;
     self.held.end_called(around);
     self.repeats.body_from = around_from;
     self.diagnostics.quiet_warnings -= 1;

@@ -78,16 +78,16 @@ signatures, as nearly every type of the page does. It also has no answer for inh
 `HTMLInputElement` has 455 members, and 64 are its own. The others come from 4 types above it and
 14 mixins.
 
-**What goes wrong today**, the first three seen in Chromium and the last in Node:
+**What went wrong**, the first three seen in Chromium and the last in Node. Step 1 put them right:
 
-| | Now |
+| | Before |
 |---|---|
 | `a == b` for a `<div>` and a `<p>` | `true`: it compares fields, and neither has any |
 | `print(element)` | `{}` |
 | An index out of range | its message, then `process is not defined`: there's no `process` in a page |
 | `call() is string \| number` | runs `call()` twice when the first test fails |
 
-The third is every runtime error, in programs without `browser` too.
+The third was every runtime error, in programs without `browser` too.
 
 ## Decisions
 
@@ -249,20 +249,19 @@ on a struct it's itself. (Decision 5 needs this too, whatever the names are.) Mo
 knows. But `f label(el) = el.text_content` is one function in the output, for whatever it's given.
 
 - **A function given a browser object gets a version of its own**, as one given an `i32` does now
-  (`half__n1`, in `crates/codegen/src/js/versions.rs`). Those that await have no versions yet, and a
-  page has many.
-- **A function given as a value gets none, which is wrong today without `browser`:**
+  (`half__n1`, in `crates/codegen/src/js/versions.rs`), those that await included.
+- **So does a function that's a value**, wherever it's kept. It carries its versions, and a call asks
+  for the one it needs ([numeric-types.md](numeric-types.md#how-it-works-out)). Until step 1 it had none, which
+  was wrong without `browser` too:
   ```duckstruct nocheck
   f half(n) = n / 2
   f call(by, n) = by(n)
   half(n)         // 3, with `n` an i32 of 7 that's only known when it runs
-  call(half, n)   // 3.5
+  call(half, n)   // 3.5, and now 3
   ```
-  A native build makes a version of `call` for each function it's given ([effects.md](effects.md)), and
-  JavaScript should too.
-- **Anywhere else** (a function kept in a struct, say) it's looked up when the program runs. The
-  compiler writes the browser's name for the one that's there. Of all the names, only `url` stands
-  for two: `URL` on a `Document`, `url` elsewhere.
+- **Where the checker doesn't know what a value is** (one of a trait's type, say) the name is looked up
+  when the program runs. The compiler writes the browser's name for the one that's there. Of all the
+  names, only `url` stands for two: `URL` on a `Document`, `url` elsewhere.
 
 And names in objects:
 
@@ -328,16 +327,17 @@ platform shows up as members not declared.
 
 Each is useful, and can be merged, without the next.
 
-1. **JavaScript output that's right in a page.** The four problems above: one `stop` for all runtime
-   errors that needs no `process`; `==`, `print` and JSON for objects that aren't Duckstruct's; `is`
-   evaluating once. Functions given as values get versions, and those that await (decision 9). And
-   `tests/browser`: programs run in headless Chromium, and compared with `.out` files as
-   `tests/programs` are.
-   *Done when* the programs of `tests/programs` that run on JavaScript give the same in Chromium.
+1. **JavaScript output that's right in a page. Done.** The four problems above: one `stop` for all
+   runtime errors that needs no `process`; `==`, `print` and JSON for objects that aren't
+   Duckstruct's; `is` evaluating once. Functions given as values get versions, and those that await
+   (decision 9). And `tests/browser`: programs run in headless Chromium, and compared with `.out`
+   files as `tests/programs` are.
+   The programs of `tests/programs` that run on JavaScript give the same in Chromium.
 2. **The language's part, with a small `browser` by hand.** `Ty::Host`, `extern "js"`, the browser's
    names in the output (decision 9), setting a property, keywords after `.`, `Option` and its
    `expect`, functions given as handlers, and `module::browser_only`. About 15 types: `Node`,
-   `Element`, `Document`, `Event`, `Window` and what they need.
+   `Element`, `Document`, `Event`, `Window` and what they need. A map tells its keys apart by their
+   fields, so a browser object has to be told by which one it is (`textOf`, in `primitive/map.js`).
    *Done when* the example at the top runs in Chromium, and compiles to under 10 KB. **Decide on the
    syntax for good here:** after this it's in thousands of generated lines.
 3. **The generator, and the page that tracks it.** `tools/browser` (Node, only to update it) writes the
@@ -377,8 +377,9 @@ Each is useful, and can be merged, without the next.
   string that isn't one, an options key that isn't one, a native build.
 - **Names**: `text_content` read through a parameter without a type, in a function given as a value, in
   one that awaits, and in one kept in a struct, each given a browser object and a struct.
-- **`tests/browser`**: as above. It needs Playwright, so it's a command of its own (`runt test
-  browser`), and is skipped with a message without it, as `tests/programs` are without `node`.
+- **`tests/browser`**: as above. It drives a Chrome or Chromium itself, so it needs nothing else but
+  Node. It's part of `cargo test`, and a command of its own (`runt browser`), and is skipped with a
+  message where either is missing.
 - **That unused types cost nothing**: the size of a small page's JavaScript is a snapshot.
 - **Each member is there**, in three browsers, when the declarations are updated.
 

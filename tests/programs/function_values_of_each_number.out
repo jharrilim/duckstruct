@@ -1,0 +1,23 @@
+given by name: 3 4503599627370496 3.5
+given as it's written: 3 9007199254740995
+a byte: 66, an f32: 0.30000001192092896
+through another: 3 4503599627370496
+shadowed: 2 3
+kept: 3 3.5 4503599627370496 3 3.5 3
+in a block: 2 2 7 4 4.5
+made: 3 11 3
+of others: 1 3 4
+giving it
+given back: 3
+chosen: 3 3 2
+each: 3
+each: 2
+half: 3
+third: 2
+in a variant: 3
+declared: 3 3 4503599627370496
+generic: 3 4503599627370496 3
+again: 17 458
+[8, 9, 7]
+[3: [7], 4: [8, 9]]
+in a struct: 3 3

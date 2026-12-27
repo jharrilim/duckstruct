@@ -9,6 +9,7 @@ mod carried;
 mod compared;
 mod control;
 mod coverage;
+mod function_values;
 mod functions;
 mod held;
 mod index;
@@ -88,6 +89,10 @@ pub struct TyCheck {
   /// Whether it's for JavaScript, where nothing can wait for a task that's already running
   /// without pausing: giving one to a `sync` call is an error. Set by the compiler.
   pub sync_needs_calls: bool,
+  /// Whether functions that are values get versions for what they're called with, as
+  /// JavaScript's do (see `function_values.rs`). Set by the compiler: a native build makes
+  /// its own.
+  pub versions_values: bool,
   /// The files it's made of, for `assert` and `here()` to say where they are. Set by the
   /// compiler, which has them.
   pub files: crate::places::Files,
@@ -291,6 +296,13 @@ pub struct TyCheck {
   version_callers: FxHashMap<(TypedDatabaseIdx, String), Vec<TypedDatabaseIdx>>,
   /// The versions whose body can't be checked with their arguments' types.
   failed_versions: FxHashSet<(TypedDatabaseIdx, String)>,
+  /// What function values are called with, and their versions for that (see
+  /// `function_values.rs`).
+  pub function_values: function_values::FunctionValues,
+  /// The bodies of the top level's functions.
+  top_level_functions: FxHashSet<DatabaseIdx>,
+  /// Whether what's being checked is a body followed for one call, which isn't in the output.
+  follows_call: bool,
   /// Structs some `x is Name` tests for: the JavaScript backend tags their instances, so
   /// the test can be made at runtime.
   pub tested_structs: FxHashSet<String>,
@@ -302,6 +314,10 @@ const MAX_CONSTANT_INLINE_DEPTH: usize = 64;
 /// How many versions of a function's body may be within each other, for calls it makes to
 /// itself with other types, before it's taken to have no end of them.
 const MAX_VERSION_DEPTH: usize = MAX_CONSTANT_INLINE_DEPTH + 36;
+
+/// How deep in calls to one function its versions are still for the very functions they're
+/// given, rather than for any of their type.
+const MAX_FUNCTIONS_GIVEN: usize = 2;
 /// How many function bodies one top-level statement may inline for its calls. The depth
 /// limit alone still lets a function that calls itself twice (`fib(40)`) inline 2^depth
 /// bodies; past this budget a call is kept with a result that isn't known.
@@ -466,6 +482,7 @@ impl TyCheck {
       stdlib_exports: None,
       stdlib_modules: None,
       sync_needs_calls: false,
+      versions_values: true,
       files: Default::default(),
       assert_builtin: None,
       origin: None,
@@ -496,6 +513,9 @@ impl TyCheck {
       version_callers: FxHashMap::default(),
       failed_versions: FxHashSet::default(),
       fresh_body: false,
+      function_values: function_values::FunctionValues::default(),
+      top_level_functions: FxHashSet::default(),
+      follows_call: false,
       tested_structs: FxHashSet::default(),
     }
   }
@@ -850,6 +870,13 @@ impl TyCheck {
       .into_iter()
       .map(|(_, s)| s.clone())
       .collect();
+    for statement in &top_level {
+      if let Stmt::FunctionDef { value, .. } = statement {
+        if let Expr::Function { body, .. } = self.hir_db.get_expr(value) {
+          self.top_level_functions.insert(*body);
+        }
+      }
+    }
     let functions = self.function_definitions(&top_level).into_iter();
     // A `let` that defines a name first keeps it.
     scope.declare_pending(functions.map(|(name, def)| (name, def, None)));
@@ -905,6 +932,7 @@ impl TyCheck {
       }
       self.ty_db.define(stmt_ident.clone(), typed_stmt);
     }
+    self.version_function_values(&scope, module_map);
   }
 
   pub fn infer_stmt(
@@ -1241,6 +1269,7 @@ impl TyCheck {
           }
         }
         self.note_use(*expr_idx, t);
+        self.note_named_value(scope, t);
         return t;
       }
       Expr::Foreign {
@@ -1335,7 +1364,7 @@ impl TyCheck {
         ast,
         ..
       } => {
-        return self.infer_function(
+        let function = self.infer_function(
           scope,
           name,
           name.as_deref().map(|name| Later::own(name, None)),
@@ -1346,7 +1375,9 @@ impl TyCheck {
           body,
           ast,
           module_map,
-        )
+        );
+        self.note_function_value(function);
+        return function;
       }
       Expr::FunctionCall { args, func, ast } => {
         if let Some(block) = self.hir_db.assert_block(*expr_idx) {
@@ -1629,8 +1660,13 @@ impl TyCheck {
           self.hir_db.get_expr(lhs),
           Expr::ObjectFieldAccess { .. } | Expr::PathRef { .. }
         );
+        let values = self.function_values.count();
         let callee = self.infer_expr(scope, lhs, module_map);
         self.called_access = false;
+        // A function called by its name isn't a value for it.
+        if matches!(self.hir_db.get_expr(lhs), Expr::VariableRef { .. }) {
+          self.function_values.truncate(values);
+        }
         callee
       }
     };
@@ -1962,6 +1998,7 @@ impl TyCheck {
     if !named_here {
       self.calls_through_variables.remove(&call);
     }
+    self.note_value_call(scope, *callee, call);
     // The function the call was followed to, where that isn't what's written.
     let followed = match self.ty_db.expr(&call) {
       TypedExpr::FunctionCall { def, .. } if def != callee => *def,
@@ -3159,7 +3196,6 @@ impl TyCheck {
             .declared_call_ty(lhs)
             .or_else(|| self.recursive_results.get(lhs).cloned())
             .unwrap_or(Ty::Generic);
-          let is_task = matches!(ty, Ty::Task(_));
           let again = matches!(ty, Ty::Generic) && self.is_given_the_same(lhs, args);
           let unknown = matches!(ty, Ty::Generic);
           let call = self.ty_db.alloc(TypedExpr::FunctionCall {
@@ -3171,14 +3207,10 @@ impl TyCheck {
           if over_budget {
             // Its body is still checked for what its arguments are, though not for their
             // values. That's done once for all calls with those types, so it isn't long.
-            let is_async = matches!(self.ty_db.expr(lhs), TypedExpr::FunctionDef(def)
-              if self.ty_db.contains_await(&def.body));
-            if !is_task && !is_async {
-              self.held.given = given;
-              self.version_past_budget(scope, call, *lhs, args, unknown, module_map);
-              self.held.given.clear();
-            }
-          } else if !is_task {
+            self.held.given = given;
+            self.version_past_budget(scope, call, *lhs, args, unknown, module_map);
+            self.held.given.clear();
+          } else {
             self.held.given = given;
             self.number_version(scope, call, *lhs, args, module_map);
             self.held.given.clear();
@@ -3244,6 +3276,7 @@ impl TyCheck {
         self.diagnostics.prelude_call = prelude_call;
         self.module_calls = module_calls;
         self.entry_call = entry_call;
+        self.check_in(self.origin.clone());
         // A declared number result: a flexible number the body gives is that type.
         if let Some(declared) = self.declared_ret_types.get(lhs).cloned() {
           let converted = self.convert_to(body, &declared, ast.span());
@@ -3294,18 +3327,22 @@ impl TyCheck {
           def: *lhs,
         };
         let call = self.ty_db.alloc(expr);
-        if !is_async {
+        // The body checked for known values doesn't always say what calling itself gives
+        // (`from(xs, 0)` calls `from(xs, i + 1)`). Checked for any of their type, it may.
+        let unknown = match self.ty_db.expr(&call).ty_ref().as_ref() {
+          Ty::Task(value) => is_async && matches!(**value, Ty::Generic),
+          ty => matches!(ty, Ty::Generic),
+        };
+        if unknown || self.in_output() {
           self.held.given = given;
           self.number_version(scope, call, *lhs, args, module_map);
           self.held.given.clear();
           if self.inlining.is_empty() {
             self.report_endless(ast);
           }
-          // The body checked for known values doesn't always say what calling itself gives
-          // (`from(xs, 0)` calls `from(xs, i + 1)`). Checked for any of their type, it may.
-          if matches!(self.ty_db.expr(&call).ty_ref().as_ref(), Ty::Generic) {
-            self.gives_as_its_version(call);
-          }
+        }
+        if unknown {
+          self.gives_as_its_version(call);
         }
         call
       }

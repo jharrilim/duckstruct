@@ -301,7 +301,64 @@ pub fn compile_calls_a_function_chosen_at_runtime() {
   assert!(result.is_ok(), "{:?}", result.err());
   let output = fs::read_to_string(dir.path().join("choose.js")).expect("read output");
   assert!(output.contains("const g = c ?"), "output:\n{}", output);
-  assert!(output.contains("(g(1))"), "output:\n{}", output);
+  // Its version for an `i32`, which `1` is.
+  assert!(output.contains("((g.__n1 || g)(1))"), "output:\n{}", output);
+}
+
+/// A function that's a value has versions only for what it's called with, and only where
+/// they do something else.
+#[test]
+pub fn compile_gives_function_values_the_versions_they_need() {
+  let compiled = |rest: &str| {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let entry = dir.path().join("values.ds");
+    let source = format!(
+      "struct Input {{ n: i32, x: number }}\n\
+       let input = Input::decode(\"{{}}\")?\n\
+       f half(a) = a / 2\n\
+       {rest}\n"
+    );
+    fs::write(&entry, source).expect("write source");
+    let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+    assert!(result.is_ok(), "{:?}", result.err());
+    fs::read_to_string(dir.path().join("values.js")).expect("read output")
+  };
+  let has = |output: &str, part: &str| assert!(output.contains(part), "output:\n{}", output);
+  // An `f64` is what a function as it's written is for.
+  let output = compiled(
+    "f call(by, a) = by(a)\nprint(call(half, input.x))\nprint(call(f(a) = a / 2, input.x))",
+  );
+  has(&output, "(a => a / 2, input.x)");
+  assert!(!output.contains("half.__n"), "output:\n{}", output);
+  // An `i32` isn't, but not all functions do anything else with one.
+  let output = compiled("f go(by: f(i32): i32) = by(input.n)\nf same(a) = a\nprint(go(half))\nprint(go(same))\nprint(go(f(a) = a))\nprint(go(f(a) = a / 3))");
+  has(&output, "Object.assign(half, { __n1: half__n1 });");
+  has(&output, "go(a => a)");
+  has(&output, "go(Object.assign(a => a / 3, { __n1: a => ");
+  assert!(
+    !output.contains("Object.assign(same"),
+    "output:\n{}",
+    output
+  );
+}
+
+/// A function in a function in a function has versions for what they're all called with
+/// together: up to a limit, as that would be tens of thousands here.
+#[test]
+pub fn compile_limits_the_versions_of_nested_functions() {
+  let types = ["i32", "i64", "f32", "u8", "u16", "u32", "u64", "i8"];
+  let calls = types.map(|t| format!("f call_{t}(by, a: {t}) = by(a)\n"));
+  let source = format!(
+    "{}let nested = f(a) = f(b) = f(c) = f(d) = f(e) = a(b)(c)(d)(e)\nprint(1)\n",
+    calls.concat()
+  );
+  let dir = tempfile::tempdir().expect("temp dir");
+  let entry = dir.path().join("nested.ds");
+  fs::write(&entry, source).expect("write source");
+  let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+  assert!(result.is_ok(), "{:?}", result.err());
+  let output = fs::read_to_string(dir.path().join("nested.js")).expect("read output");
+  assert!(output.len() < 300_000, "{} bytes", output.len());
 }
 
 #[test]

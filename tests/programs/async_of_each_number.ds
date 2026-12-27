@@ -1,0 +1,39 @@
+// An async function works on the numbers it's given as one that doesn't wait does, waited
+// for or run with `sync`, called by its name or as a value.
+use time::{ sleep }
+struct Input { n: i32, big: i64, x: number }
+let input = Input::decode("{\"n\": 7, \"big\": 9007199254740991, \"x\": 7}")?
+let n = input.n
+let big = input.big + 2i64
+let x = input.x
+
+f half(a) = {
+  sleep(1).await
+  a / 2
+}
+print("waited for: ${half(n).await} ${half(big).await} ${half(x).await}")
+print("with sync: ${sync half(n)} ${sync half(big)} ${sync half(x)}")
+
+// Through others, async or not.
+f third(a) = a / 3
+f both(a) = half(a).await + third(a)
+print("both: ${both(n).await} ${sync both(n)} ${both(x).await > 5.8}")
+f total(a) = if a == 0 { 0 / 1 } else { half(a).await + total(a - 1).await }
+print("again: ${total(n).await} ${sync total(n)}")
+
+// As a value.
+f wait_for(by, a) = by(a).await
+f call_later(by, a) = {
+  sleep(1).await
+  by(a)
+}
+let kept = f(a) = {
+  sleep(1).await
+  a / 2
+}
+print("given: ${wait_for(half, n).await} ${wait_for(kept, big).await}")
+print("kept: ${kept(n).await} ${kept(x).await}")
+print("called later: ${call_later(third, n).await} ${call_later(f(a) = a / 2, big).await}")
+print("with sync: ${sync call_later(third, n)} ${sync call_later(f(a) = a / 2, n)}")
+let started = for a in [n, n + 1, n + 2] { kept(a) }
+for one in started { print("started: ${one.await}") }
