@@ -1,0 +1,48 @@
+// A type that implements `ToString` is written by it, wherever it's written (docs/design/to-string.md).
+struct Input { n: i32 }
+let input = match Input::decode("{\"n\": 1250}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0 },
+}
+struct Money { cents: i32 }
+f two(n: number): string = if n < 10 { "0${n}" } else { "${n}" }
+let price = Money { cents: input.n }
+f early() = "early ${price}"
+impl ToString for Money {
+  f to_string(self) = "$${self.cents / 100}.${two(self.cents % 100)}"
+}
+print(early())
+struct Order { id: number, total: Money, notes: [string] }
+enum Shape { Dot, Circle { r: number }, Many { of: [Shape] } }
+impl ToString for Shape {
+  f to_string(self) = match self {
+    Shape::Dot => ".",
+    Shape::Circle { r } => "(${r})",
+    Shape::Many { of } => of.flat_map(f(s) = [s.to_string()]).join("+"),
+  }
+}
+print(price)
+print("costs ${price}, or ${price} for ${2}")
+print([price, Money { cents: 5 }])
+print(Order { id: 1, total: price, notes: ["a"] })
+print((price, Option::Some { value: price }))
+print(["a": price])
+f circle(r: number): Shape = Shape::Circle { r: r }
+let many: Shape = Shape::Many { of: [circle(input.n), Shape::Dot] }
+print(many)
+print([many, Shape::Dot])
+print("${many}")
+f show(x) = "<${x}>"
+f shown<T: ToString>(x: T) = "<${x}>" + x.to_string()
+f given(x: ToString): string = "${x}"
+print((show(price), show(1), show("s"), show(many)))
+print((shown(price), shown(1), shown("s"), shown(true), shown(many)))
+print((given(price), given(2)))
+print([price].flat_map(f(x) = ["${x}", x.to_string()]))
+f either(b: boolean) = if b { price } else { "none" }
+print("${either(input.n > 1)} ${either(input.n > 9999)}")
+print(either(input.n > 1))
+f named(p) = p.to_string() + "${p}"
+print(named(price))
+print((price is ToString, 1 is ToString, [1] is ToString))
+print(true.to_string() + 1.5.to_string())

@@ -13,6 +13,12 @@ trait Div { f div(self, other); }
 trait Rem { f rem(self, other); }
 trait Neg { f neg(self); }
 trait Compare { f compare(self, other): i32; }
+// How a value is written, by `print` and in a string's `${x}` (docs/design/to-string.md): for a
+// program's own type, in place of how a program writes one (`Point { x: 1 }`).
+trait ToString { f to_string(self): string; }
+impl ToString for number { f to_string(self): string = "${self}" }
+impl ToString for boolean { f to_string(self): string = "${self}" }
+impl ToString for string { f to_string(self): string = self }
 
 trait Search {
   f find(self, keep: f(_): boolean);

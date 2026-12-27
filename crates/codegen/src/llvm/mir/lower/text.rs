@@ -7,6 +7,7 @@ use super::super::{CmpOp, FunctionBuilder, Kind, Op, Var, VectorOp};
 use super::Lowerer;
 use crate::llvm::bytes_methods::BytesMethod;
 use crate::llvm::string_methods::StrMethod;
+use tycheck::{typed_db::TypedDatabaseIdx, typed_hir::Ty};
 
 impl Lowerer<'_, '_> {
   /// `v` as a program writes it: a string in quotes.
@@ -24,7 +25,7 @@ impl Lowerer<'_, '_> {
   /// kind's calls those of the kinds in it, its own for a struct that holds itself.
   fn text_function(&mut self, kind: Kind) -> Result<String, String> {
     let name = format!("ds_text_{}", self.generator.code(kind));
-    if self.text_functions.insert(self.generator.code(kind)) {
+    if self.text_functions.insert(name.clone()) {
       let func = self.in_own_function(|this| {
         let mut b = FunctionBuilder::new(&name, Kind::Str);
         let v = b.param(kind, Some("value"));
@@ -37,7 +38,29 @@ impl Lowerer<'_, '_> {
     Ok(name)
   }
 
+  /// The method that writes values of kind `kind`, if they're of one of the program's types that says how
+  /// it's written (docs/design/to-string.md).
+  pub(super) fn own_text(&self, kind: Kind) -> Option<TypedDatabaseIdx> {
+    let Kind::Object(shape) = self.generator.seen_through(kind) else {
+      return None;
+    };
+    let (trait_name, method) = self.generator.tycheck().own_text()?;
+    let name = self.generator.shape(shape).name?;
+    let tycheck = self.generator.tycheck();
+    Some(tycheck.trait_impl_for(&name, method, Some(trait_name))?.0)
+  }
+
   fn write_value(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
+    if let Some(def) = self.own_text(b.kind(v)) {
+      let text = self.call_trait_method(b, "to_string", &def, vec![v], &Ty::String(None))?;
+      if b.kind(text) != Kind::Str && !self.nevers.contains(&text) {
+        let gives = b.kind(text);
+        return Err(format!(
+          "LLVM backend: `to_string()` gives {gives}, not a string"
+        ));
+      }
+      return Ok(text);
+    }
     match b.kind(v) {
       Kind::Number | Kind::Num(_) | Kind::Bool => self.as_text(b, v),
       Kind::Int => {

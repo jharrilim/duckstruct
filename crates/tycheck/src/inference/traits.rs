@@ -167,6 +167,22 @@ impl TyCheck {
       return Vec::new();
     }
 
+    // `impl ToString for array`: only the prelude says how built-in types are written.
+    let from_prelude = methods.iter().any(|m| self.hir_db.is_from_prelude(m.value));
+    if self.is_text_trait(trait_name) && !is_own && !from_prelude {
+      let own = hir::own_name(trait_name);
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::impl_target",
+          format!("cannot implement `{own}` for `{shown_type}`"),
+          fallback_span,
+        )
+        .with_primary_label(format!("`{shown_type}` is a built-in type"))
+        .with_help("a struct or an enum can say how it's written".to_string()),
+      );
+      return Vec::new();
+    }
+
     let is_plain = is_own
       && targets
         .iter()
@@ -310,6 +326,11 @@ impl TyCheck {
       }
     }
     let made: Vec<TypedDatabaseIdx> = impl_method_idxs.into_values().collect();
+    if self.is_text_trait(trait_name) && is_own {
+      if let [def] = made[..] {
+        self.own_texts.push((def, for_type.to_string()));
+      }
+    }
     self.impls_made.insert((impl_key, written_at), made.clone());
     made
   }
@@ -330,6 +351,16 @@ impl TyCheck {
       let can_be_left_out = defaults.iter().flatten().count();
       args.is_none_or(|n| n < *takes && n + 1 + can_be_left_out >= *takes)
     })
+  }
+
+  /// The methods of the impls for the type `name` that are being checked, each with its trait.
+  pub(super) fn methods_being_made<'a>(
+    &'a self,
+    name: &'a str,
+  ) -> impl Iterator<Item = (&'a String, &'a String)> {
+    let making = self.impls_making.iter();
+    let making = making.filter(move |(_, types, _)| types.iter().any(|t| t == name));
+    making.flat_map(|(trait_name, _, methods)| methods.keys().map(move |m| (trait_name, m)))
   }
 
   /// Whether an impl of `trait_name` for the type `name` is being checked.
