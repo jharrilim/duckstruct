@@ -166,7 +166,7 @@ export default defineConfig({
 						'docs/reference/sqlite',
 					],
 				},
-				{ label: 'Tooling', items: ['docs/cli'] },
+				{ label: 'Tooling', items: ['docs/cli', 'docs/workspaces'] },
 				// Newest first, after the index.
 				{ label: 'Blog', items: ['blog', 'blog/comparing-duckstruct-binaries-with-rust'] },
 			],

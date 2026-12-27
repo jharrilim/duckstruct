@@ -1,0 +1,6 @@
+entrypoint = "src/list.ds"
+name = "todo-shared"
+
+[target]
+# For the other two to use: checked and tested for both backends, and built to nothing.
+kind = "modules"

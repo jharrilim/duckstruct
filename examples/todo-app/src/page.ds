@@ -1,0 +1,14 @@
+// The page's files, which are in the program: what `web` builds to, and what's in its `public`.
+
+use http::{ Response, send, text }
+use web
+
+pub f file(path: string): Response = match web::file(path) {
+  Option::Some { value } => send(200, value.body, value.kind),
+  Option::None => text(404, "there's no ${path}"),
+}
+
+test "the page is in the program" {
+  assert(file("index.html").status == 200 && file("index.js").status == 200)
+  assert(file("nothing").status == 404)
+}
