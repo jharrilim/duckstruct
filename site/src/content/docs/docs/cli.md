@@ -16,6 +16,10 @@ Creates a new project in the given directory (or the current directory):
 - `src/main.ds`
 - `.gitignore`
 
+It never overwrites a file. If the directory already has a `duckstruct.toml`, `ds init` fails
+and changes nothing. Otherwise, a `src/main.ds` or `.gitignore` that's already there is left as
+it is; if you have your own `.gitignore`, add `output/` to it to ignore what's compiled.
+
 ### `ds compile <path>`
 
 Compiles a `.ds` file or a project directory.
