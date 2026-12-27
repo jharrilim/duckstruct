@@ -127,8 +127,8 @@ aren't the same on every machine. `to_bits` comes from the prelude.
 ### Values in strings
 
 `${...}` in a string puts a value in its place. The value can be any expression that
-gives a string, a number or a boolean; numbers and booleans are written as `print`
-writes them.
+gives a string, a number or a boolean, or a type that implements
+[`ToString`](../reference/prelude/#tostring). It's written as `print` writes it.
 
 ```duckstruct
 let name = "Ada"

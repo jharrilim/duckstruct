@@ -23,13 +23,12 @@ pub struct Url {
 }
 
 trait UrlParts {
-  // The URL as text: what it was parsed from, with its scheme and host in lowercase.
-  f to_string(self): string;
   // The query's names and values, decoded, in order (a `+` as a space).
   f query_pairs(self): [Pair];
 }
 
-impl UrlParts for Url {
+// The URL as text: what it was parsed from, with its scheme and host in lowercase.
+impl ToString for Url {
   f to_string(self): string = {
     let info = if self.user == "" && self.password == "" { "" }
       else if self.password == "" { encode(self.user) + "@" }
@@ -40,6 +39,9 @@ impl UrlParts for Url {
     let fragment = if self.fragment == "" { "" } else { "#" + self.fragment }
     self.scheme + ":" + authority + self.path + query + fragment
   }
+}
+
+impl UrlParts for Url {
   f query_pairs(self): [Pair] = parse_query(self.query)
 }
 

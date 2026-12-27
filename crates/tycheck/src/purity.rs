@@ -80,7 +80,9 @@ impl TyCheck {
         self.is_pure(array) && self.is_pure(index) && self.is_index_in_range(array, index)
       }
       TypedExpr::Range { start, end, .. } => self.is_pure(start) && self.is_pure(end),
-      TypedExpr::Interpolated { parts, .. } => parts.iter().all(|p| self.is_pure(p)),
+      TypedExpr::Interpolated { parts, .. } => parts
+        .iter()
+        .all(|p| self.is_pure(p) && !self.may_have_own_text(&self.ty_db.expr(p).ty())),
       TypedExpr::ArrayElement { array, .. }
       | TypedExpr::ArrayElementFromEnd { array, .. }
       | TypedExpr::ArrayRest { array, .. } => {

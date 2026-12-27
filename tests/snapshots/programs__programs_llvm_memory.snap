@@ -361,6 +361,8 @@ thread_basics: live=0 allocations=135 bytes=5914
 thread_copies_and_sets: live=0 allocations=66 bytes=3312
 thread_types: live=0 allocations=71 bytes=2790
 time_dates: live=0 allocations=4450 bytes=152353
+to_string: live=0 allocations=423 bytes=14665
+to_string_held: live=0 allocations=253 bytes=8391
 toml: live=0 allocations=17391 bytes=749271
 top_level_redefinition: live=0 allocations=0 bytes=0
 totals: live=0 allocations=43 bytes=155874

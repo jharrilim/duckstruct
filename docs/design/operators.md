@@ -94,7 +94,6 @@ runtime is now given the body checked for the type the impl is for, and turns a 
 
 ## Later
 
-- **How a type is written as text,** by `print` and in `"${x}"`: a `Decimal` should print as `12.50`. It's the other half of what number types need.
 - **`sort()` on a type with `Compare`,** and `max` and `min`, which take numbers and strings today.
 - **Operators on `Tensor`,** which has `add` and `mul` as methods of its own.
 - **Bitwise operators,** if a type turns up that wants them (big integers may).

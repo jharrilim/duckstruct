@@ -1427,7 +1427,13 @@ fn signals_end_a_program() {
 use os::{ args, on_signal, reset_signal, exit_by, run, Signal }
 use time::{ sleep }
 
-f send(name: string) = { let _ = await run("sh", ["-c", "kill -" + name + " $PPID"]); await sleep(50) }
+f send(name: string) = {
+  match await run("sh", ["-c", "kill -" + name + " $PPID"]) {
+    Result::Ok { value } => if !value.ok() { print(value.exit) },
+    Result::Err { error } => print("sh: " + error.message()),
+  }
+  await sleep(50)
+}
 
 let what = args()[0]
 if what == "exit_by" { print("tidied"); exit_by(Signal::Term) }

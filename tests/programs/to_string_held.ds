@@ -1,0 +1,36 @@
+// `ToString` for types that hold others of theirs, that are generic, made in a block, or a module's.
+use url::{ parse }
+struct Big { n: i64 }
+impl ToString for Big { f to_string(self) = "#${self.n / 2}" }
+struct P { cents: number, by: string }
+impl ToString for P { f to_string(self) = self.by }
+f named(p) = { let a = p.cents; "${p}:${a}" }
+print(named(P { cents: 3, by: "me" }))
+print("${Big { n: 9 }}")
+match parse("HTTPS://example.com/a?b=1#c") { Result::Ok { value } => { print(value); print("${value}"); print(value.to_string()); print(value.query_pairs()) }, _ => 0 }
+print(Set::of([1, 2]))
+struct Id { n: number }
+impl ToString for Id { f to_string(self) = "id-${self.n}" }
+print([Id { n: 1 }].to_set())
+print([Id { n: 1 }: "x"])
+f block(n: number) = {
+  struct L { a: number }
+  let before = "b${n}"
+  impl ToString for L { f to_string(self) = before + "/${self.a}" }
+  "${L { a: n }}"
+}
+print((block(1), block(2)))
+struct Tree { v: number, kids: [Tree] }
+impl ToString for Tree { f to_string(self) = "${self.v}(" + (for k in self.kids { "${k}" }).join(",") + ")" }
+print(Tree { v: 1, kids: [Tree { v: 2, kids: [] }, Tree { v: 3, kids: [] }] })
+struct Pt<T> { x: T }
+impl ToString for Pt { f to_string(self) = "<${self.x}>" }
+print((Pt { x: 1 }, Pt { x: "a" }, Pt { x: Id { n: 7 } }))
+print({ a: Id { n: 3 } })
+f lots(id: Id) = for i in 0..3 { "${i}${id}" }
+print(lots(Id { n: 4 }))
+// One that uses functions defined further down.
+struct Clock { minutes: number }
+impl ToString for Clock { f to_string(self) = padded(self.minutes) + "m" }
+f padded(n: number) = if n < 10 { "0${n}" } else { "${n}" }
+print([Clock { minutes: 5 }, Clock { minutes: 10 }])

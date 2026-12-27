@@ -144,6 +144,11 @@ pub struct TyCheck {
   /// The operators' traits that types of the program's implement, wherever they do, and those types
   /// (see `operators.rs`).
   operator_impls: FxHashSet<(String, String)>,
+  /// The program's types that say how they're written, by implementing `ToString` (see
+  /// `interpolation.rs`).
+  text_impls: FxHashSet<String>,
+  /// The `to_string` of each, and the type it's for: checked once everything's defined.
+  own_texts: Vec<(TypedDatabaseIdx, String)>,
   /// The impls being checked (see `ImplMaking`).
   impls_making: Vec<ImplMaking>,
   /// The methods that impls anywhere in the program give each type (and each variant of an enum): the
@@ -360,9 +365,24 @@ impl TyCheck {
       .iter()
       .map(|(name, _)| hir_db.prelude_name(name))
       .collect();
-    let top_level = hir_db.defs_iter().into_iter().map(|(_, stmt)| stmt);
-    let operator_impls: FxHashSet<(String, String)> = top_level
-      .chain(hir_db.block_stmts())
+    let stmts = || {
+      let top_level = hir_db.defs_iter().into_iter().map(|(_, stmt)| stmt);
+      top_level.chain(hir_db.block_stmts())
+    };
+    let to_string = hir_db.prelude_name(interpolation::TO_STRING);
+    let text_impls: FxHashSet<String> = stmts()
+      .filter_map(|stmt| match stmt {
+        Stmt::ImplDef {
+          trait_name,
+          for_type,
+          ..
+        } if trait_name == to_string && !interpolation::WITH_TEXT.contains(&for_type.as_str()) => {
+          Some(for_type.clone())
+        }
+        _ => None,
+      })
+      .collect();
+    let operator_impls: FxHashSet<(String, String)> = stmts()
       .filter_map(|stmt| match stmt {
         Stmt::ImplDef {
           trait_name,
@@ -502,6 +522,8 @@ impl TyCheck {
       impl_registry: FxHashSet::default(),
       impls_made: FxHashMap::default(),
       operator_impls,
+      text_impls,
+      own_texts: Vec::new(),
       impls_making: Vec::new(),
       impls_ahead,
       trait_impl_methods: FxHashMap::default(),
@@ -976,6 +998,7 @@ impl TyCheck {
       }
       self.ty_db.define(stmt_ident.clone(), typed_stmt);
     }
+    self.check_own_texts(&scope, module_map);
     if self.for_js {
       self.version_impls(&scope, module_map);
     }
@@ -2578,6 +2601,20 @@ impl TyCheck {
     arg_tys: &[Ty],
     module_map: Option<&ModuleMap<'_>>,
   ) -> Option<Ty> {
+    let reported = self.diagnostics.bundle.items.len();
+    let result = self.result_or_errors(scope, def, arg_tys, module_map);
+    self.diagnostics.bundle.items.truncate(reported);
+    result
+  }
+
+  /// [`TyCheck::result_for`], reporting what's wrong with the body.
+  fn result_or_errors(
+    &mut self,
+    scope: &Scope,
+    def: TypedDatabaseIdx,
+    arg_tys: &[Ty],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Ty> {
     let TypedExpr::FunctionDef(FunctionDef {
       params,
       body,
@@ -2617,7 +2654,6 @@ impl TyCheck {
     let failed = self.diagnostics.bundle.items[reported..]
       .iter()
       .any(|d| d.is_error());
-    self.diagnostics.bundle.items.truncate(reported);
     self.local_shadows = shadows;
     if failed {
       return Some(Ty::Error);
