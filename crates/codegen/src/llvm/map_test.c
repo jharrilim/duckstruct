@@ -48,9 +48,9 @@ static void drop_text(const void *at) {
 
 enum { INTS, TEXT_KEYS, TEXT_VALUES, KINDS };
 static const Types kinds[KINDS] = {
-    [INTS] = {16, 8, 8, 8, hash_int, same_int, 0, 0, 0, 0, allocated, freed},
-    [TEXT_KEYS] = {16, 8, 8, 8, hash_text, same_text, dup_text, drop_text, 0, 0, allocated, freed},
-    [TEXT_VALUES] = {16, 8, 8, 8, hash_int, same_int, 0, 0, dup_text, drop_text, allocated, freed},
+    [INTS] = {16, 8, 8, 8, hash_int, same_int, 0, 0, 0, 0, allocated, allocated, freed},
+    [TEXT_KEYS] = {16, 8, 8, 8, hash_text, same_text, dup_text, drop_text, 0, 0, allocated, allocated, freed},
+    [TEXT_VALUES] = {16, 8, 8, 8, hash_int, same_int, 0, 0, dup_text, drop_text, allocated, allocated, freed},
 };
 
 // `n` as a key or a value, and back.

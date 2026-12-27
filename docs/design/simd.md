@@ -404,8 +404,8 @@ The numbers were the same as `tensor.c`'s. It only did widths that are a multipl
 - **About 30 ns for each tile,** to ask whether all that it reads and writes is there. That's nearly all of the difference at 32 and 64, and 4% where a tile goes down 256.
 - **Setting the answer to 0 first** is 1 to 2% for large matrices, and 6 to 7% at 32 and 128. `tensor.c` is given room that isn't set yet.
 
-**What would change this.** Arrays whose numbers start at a cache line, for the large ones at least, would be of use to every loop with vectors: it's what [step 4](#step-4-as-built)'s loop was over its aim by. That isn't enough here without a way to say how many
-registers there are, such as a number that each version has its own of. Nothing else has asked for one yet.
+**Since then, [large arrays start at a cache line](aligned-arrays.md),** which came of this. With AVX-512, 8 by two now takes 1.27, 1.24, 1.08 and 1.05 times as long as `tensor.c`, and with AVX2, 6 by one takes 1.27, 1.20, 1.06 and 1.05 times. So large matrices are close, and small ones as
+far behind: `tensor.c` reads those where they are, and got quicker too. What's left is the checks, and that no one shape does for both. That would take a way to say how many registers there are, such as a number that each version has its own of. Nothing else has asked for one yet.
 
 ## Tests
 

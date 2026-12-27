@@ -1,8 +1,8 @@
 //! `simd`'s vectors (`Kind::Vector`): each is one of LLVM's own (`<8 x float>`), whose instructions are the
 //! processor's for several numbers at once, or as many of those as it takes. See docs/design/simd.md.
 //!
-//! In memory LLVM would have one start at a multiple of its size, which nothing here does: an array's elements start
-//! 8 past a multiple of 16 (`runtime::HEADER_BYTES`), and other blocks at one. Reading one there as LLVM would by
+//! In memory LLVM would have one start at a multiple of its size, which not everything here does: a small array's elements
+//! start 8 past a multiple of 16 (`runtime::HEADER_BYTES`), a large one's at one of 64, and other blocks at one of 16. Reading one there as LLVM would by
 //! itself ends the program, where it isn't at such a place by chance. So:
 //!
 //! - every load and store of something with a vector in it is told that it's only where a word can be (`unalign`);
