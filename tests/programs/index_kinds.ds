@@ -1,0 +1,31 @@
+// Indexes worked out in types of every size, in loops asked about once ahead of them: in the one without checks they're
+// worked out in 64 bits.
+struct Input { sizes: [i32], k: i32, large: i64 }
+let input = Input::decode("{\"sizes\": [0, 3, 8, 20, 60], \"k\": 2, \"large\": 9000000000}")?
+let (k, large) = (input.k, input.large)
+let xs = for i in 0..500 { (i * i % 89) as f64 }
+let ns = for i in 0..500 { i * 37 % 101 }
+
+f in_i32(xs: [f64], n: i32): f64 = for i in 0..n |0f64| |s| s + xs[(i - k) * 4 + 8]
+f in_u8(xs: [f64], n: i32): f64 = for i in 0..n |0f64| |s| s + xs[(i as u8 * 4 + 3) as i32]
+f in_i16(ns: [i32], n: i32): i32 = for i in 0..n |0| |s| s ^ ns[(300i16 - i as i16 * 5) as i32]
+f in_u32(xs: [f64], n: i32): f64 = for i in 0..n |0f64| |s| s + xs[((i as u32 + 7) * 3 / 2) as i32]
+f in_i64(ns: [i32], n: i32): i32 = for i in 0..n |0| |s| s ^ ns[(i as i64 * large / large) as i32 * k]
+f in_u64(xs: [f64], n: i32): f64 = for i in 0..n |0f64| |s| s + xs[((i as u64 + 18000000000000000000u64) / 1000000000000000000u64) as i32 + i]
+f fallen(xs: [f64], n: i32): f64 = for i in 0..n |0f64| |s| s + xs[499 - i * i]
+f from(xs: [f64], n: i32): f64 = for i in k..n + k |0f64| |s| s + xs[(i - k) / 3 * 3 + i]
+f sum(of: [i32]): f64 = for i in of |0f64| |s| s + xs[i]
+f mixed(of: [i32]): i32 = for i in of |0| |s| s ^ ns[i]
+for n in input.sizes {
+  let least = if n < 22 { n } else { 22 }
+  print((
+    in_i32(xs, n) == sum(for i in 0..n { i * 4 }), in_u8(xs, n) == sum(for i in 0..n { i * 4 + 3 }),
+    in_i16(ns, n) == mixed(for i in 0..n { 300 - i * 5 }), in_u32(xs, n) == sum(for i in 0..n { (i + 7) * 3 / 2 }),
+    in_i64(ns, n) == mixed(for i in 0..n { i * 2 }), in_u64(xs, n) == sum(for i in 0..n { i + 18 }),
+    fallen(xs, least) == sum(for i in 0..least { 499 - i * i }), from(xs, n) == sum(for i in 0..n { i / 3 * 3 + i + 2 }),
+  ))
+}
+print((in_i32(xs, 9), in_u8(xs, 9), in_i16(ns, 9), in_u32(xs, 9), in_i64(ns, 9), in_u64(xs, 9), fallen(xs, 9), from(xs, 9)))
+// The last that a `u8` holds, and one that it doesn't.
+print(in_u8(xs, 64))
+print(in_u8(xs, 65))

@@ -1996,6 +1996,37 @@ fn functions_with_vectors_are_made_for_each_processor() {
   assert!(ir.contains("@llvm.fma.v8f64(") && !ir.contains("@fma("));
 }
 
+/// Whether an array has room for each `store` is asked once, ahead of the loop, and the place isn't worked out from the
+/// start in each round: the loop is one block that reads, writes and goes round.
+#[cfg(all(feature = "llvm", target_arch = "x86_64"))]
+#[test]
+fn loops_that_store_vectors_have_no_checks() {
+  let ir = ir_of("simd_store_loops");
+  for f in ["axpy", "backwards", "in_u32"] {
+    for kind in ["wide", "widest"] {
+      let starts = |l: &str| {
+        l.starts_with("define ")
+          && l.contains(&format!("@f_{f}__"))
+          && l.contains(&format!(".{kind}("))
+      };
+      let lines = ir.lines().skip_while(|l| !starts(l));
+      let body: Vec<&str> = lines.take_while(|l| *l != "}").collect();
+      let blocks = body.split(|l| l.is_empty());
+      let quick = blocks.filter(|block| {
+        let label = block[0].split(':').next().expect("its label");
+        let again = format!("label %{label}");
+        let ends = block.last().expect("its end");
+        ends.split(", ").any(|to| to.trim() == again)
+          && block.iter().any(|l| l.contains("store <8 x "))
+          && !block
+            .iter()
+            .any(|l| l.contains(" = sext ") || l.contains(" = trunc "))
+      });
+      assert!(quick.count() > 0, "{f} {kind}:\n{}", body.join("\n"));
+    }
+  }
+}
+
 /// An operator of a vector of integers stops the program where one of its results doesn't fit, whichever it is, and only
 /// there: for every type, at both of its ends, as made for each kind of processor. And shifts, where the amount is no
 /// number of bits. One program does whichever it's told to.
@@ -2309,6 +2340,9 @@ fn loops_do_the_same_on_any_processor() {
     "simd_lookup_out_of_range",
     "simd_masks",
     "simd_products",
+    "simd_store_into_shorter",
+    "simd_store_loops",
+    "simd_store_loop_out_of_range",
     "simd_sums_overflow",
     "simd_unsigned_sums_overflow",
     "simd_count_overflow",

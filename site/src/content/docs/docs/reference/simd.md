@@ -1022,6 +1022,19 @@ print(distance(a, b))             // 400
 An array's length is seldom a multiple of a vector's. As in `distance` above, go through as many whole vectors as it has, and then through
 what's left one by one.
 
+### Checks in a loop
+
+[`load`](#load) and [`store`](#store) look at whether the array has room, and `+` at whether a sum fits. In most loops that's asked once, before the
+first round, and the rounds have no checks. For that:
+
+- **The place only goes up, or only down,** with the loop's index: `i * 8`, `from + i * 32` or `n - i * 8`, but not `i * 8 % n`.
+- **It's read or written in every round,** and not only where an `if` says so.
+- **What's added to a running sum of integers is known to be small,** as what [`dot4`](#dot4) gives is, or a vector of `u8`s made one of `i32`s with `as`. Other sums of integers are looked at in each round.
+- **There are at least 4 rounds.**
+
+A loop that can't do without its checks does the same, and takes longer. It can have a few running sums, in a struct, which helps where each round
+waits for the last one's `f32`s.
+
 ### Which processors
 
 A program with any of these types runs on every processor of its kind, old ones too. One that can't work with 16 `f32`s at once does it as two

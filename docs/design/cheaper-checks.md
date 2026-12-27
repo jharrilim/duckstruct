@@ -196,6 +196,21 @@ rounds of 4 over two arrays:
 Rounds of 8 of 128 `f32`s, with a running sum for each, went from 112 ns to about 15, as LLVM now does four at a time.
 No benchmark has such a loop, so none changed: all 21 compile to the same code.
 
+### Places in 64 bits
+
+A place in an array is 64 bits, and `y * width + x` is 32. LLVM can't say that the place goes up by one with `x`, as for all it knows the 32 bits go round. So it works it out from the start in each round. But in the
+loop with no checks all of it has been asked about, and fits. So there it's worked out in 64 bits from the index on, which gives the same number. (A `u64` stays one, as it can be more than an `i64` holds.)
+
+Nanoseconds to call each, before and after, best of 100:
+
+| Numbers | A row of `f64`s | | A column | | A row of `i32`s, `^` | |
+|---|--:|--:|--:|--:|--:|--:|
+| 16 | 4.9 | 3.0 | 4.8 | 3.2 | 3.8 | 3.6 |
+| 100 | 30.4 | 24.0 | 31.5 | 24.6 | 8.4 | 7.2 |
+| 1,000 | 483 | 464 | 487 | 474 | 26.3 | 25.6 |
+
+No benchmark got quicker or slower.
+
 ## 2. An `if` with no branch
 
 ```

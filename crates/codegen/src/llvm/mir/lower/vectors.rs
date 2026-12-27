@@ -432,7 +432,13 @@ impl Lowerer<'_, '_> {
       BinaryOp::Shl => ArithOp::Shl,
       _ => ArithOp::Shr,
     };
-    let by = self.shift_amount(b, Kind::number(num), r)?;
+    // (Most are written out. A check of one is one less thing for a loop to be asked about ahead.)
+    let by = match constant(b, r) {
+      Some(n) if (0..num.bits().into()).contains(&n) => {
+        b.emit(Kind::number(num), Op::NumConst(Num::Int(n)))
+      }
+      _ => self.shift_amount(b, Kind::number(num), r)?,
+    };
     let by = b.emit(kind, Op::Vector(VectorOp::Splat, vec![by]));
     Ok(b.emit(kind, Op::Vector(VectorOp::Arith(op), vec![l, by])))
   }
@@ -517,29 +523,33 @@ impl Lowerer<'_, '_> {
   }
 }
 
+/// The integer that `v` always is, if that's written out.
+fn constant(b: &FunctionBuilder, mut v: Var) -> Option<i128> {
+  loop {
+    match b.made(v)? {
+      Op::NumConst(Num::Int(n)) => return Some(*n),
+      Op::Convert(from) => v = *from,
+      _ => return None,
+    }
+  }
+}
+
 /// The most that any of `v`'s `u8`s can be, from how it's made: those of `v & u8x16::splat(15)` are at most 15.
 fn most_of(b: &FunctionBuilder, v: Var, depth: usize) -> i128 {
   let any = u8::MAX.into();
-  let constant = |mut v: Var| loop {
-    match b.made(v) {
-      Some(Op::NumConst(Num::Int(n))) => return Some(*n),
-      Some(Op::Convert(from)) => v = *from,
-      _ => return None,
-    }
-  };
   let Some(Op::Vector(op, args)) = b.made(v).filter(|_| depth < 16) else {
     return any;
   };
   let of = |i: usize| most_of(b, args[i], depth + 1);
   match op {
     // (Converting one that isn't a `u8` gives another.)
-    VectorOp::Splat => constant(args[0])
+    VectorOp::Splat => constant(b, args[0])
       .filter(|n| (0..=any).contains(n))
       .unwrap_or(any),
     VectorOp::Arith(ArithOp::And) | VectorOp::Min => of(0).min(of(1)),
     VectorOp::Arith(ArithOp::Shr) => {
       let by = match b.made(args[1]) {
-        Some(Op::Vector(VectorOp::Splat, by)) => constant(by[0]),
+        Some(Op::Vector(VectorOp::Splat, by)) => constant(b, by[0]),
         _ => None,
       };
       of(0) >> by.unwrap_or(0).clamp(0, 7)

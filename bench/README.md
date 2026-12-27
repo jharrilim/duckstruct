@@ -125,7 +125,7 @@ the means are 0.81x and 0.73x. Without `layers` they'd be 0.82x and 0.53x.
 No program's middle run was over 10% slower than its best this time.
 
 `weights` is newer than these results, so it isn't among them. When it was added the machine was too busy to measure them all again. By itself it
-took about 1.5x as long as Rust (see [simd.md](../docs/design/simd.md#step-4-as-built)).
+takes about 1.3x as long as Rust (see [simd.md](../docs/design/simd.md#step-5-as-built)).
 
 What's behind the larger gaps:
 

@@ -1,0 +1,88 @@
+// skip-js: `simd` needs a native build
+// Loops that change an array a vector at a time, which are asked about once ahead of them. Each is held against the
+// same one number at a time.
+use simd::{ f32x8, i16x16, i32x8, u8x32 }
+
+struct Input { sizes: [i32], n: i32, by: f32 }
+let input = Input::decode("{\"sizes\": [0, 8, 24, 32, 40, 64, 200, 1000], \"n\": 3, \"by\": 1.5}")?
+let n = input.n
+f made(size: i32): [f32] = for i in 0..size { (i * 7 % 31) as f32 }
+f whole(size: i32): [i32] = for i in 0..size { i * 31 % 17 }
+
+// What's read is the array as it's been left so far.
+f axpy(xs: [f32], ys: [f32], by: f32): [f32] = for i in 0..xs.length() / 8 |ys| |out| {
+  f32x8::load(xs, i * 8).mul_add(f32x8::splat(by), f32x8::load(out, i * 8)).store(out, i * 8)
+}
+f axpy_each(xs: [f32], ys: [f32], by: f32): [f32] = for i in 0..xs.length() { xs[i] * by + ys[i] }
+// Each has the last one's in it.
+f running(xs: [i32]): [i32] = for i in 1..xs.length() / 8 |xs| |out| {
+  (i32x8::load(out, i * 8) + i32x8::load(out, i * 8 - 8)).store(out, i * 8)
+}
+f running_each(xs: [i32]): [i32] = for i in 8..xs.length() |xs| |out| out.set(i, out[i] + out[i - 8])
+// The place goes down, is worked out in another type, or both arms change it.
+f backwards(xs: [i32]): [i32] = for i in 0..xs.length() / 8 |xs| |out| {
+  i32x8::load(xs, i * 8).store(out, xs.length() - i * 8 - 8)
+}
+f backwards_each(xs: [i32]): [i32] = for i in 0..xs.length() { xs[xs.length() - i / 8 * 8 - 8 + i % 8] }
+f in_u32(xs: [i32]): [i32] = for i in 0..xs.length() / 8 |xs| |out| {
+  let at = (i as u32 * 16 / 2) as i32
+  (i32x8::load(out, at) ^ i32x8::splat(5)).store(out, at)
+}
+f by_turns(xs: [i32]): [i32] = for i in 0..xs.length() / 8 |xs| |out| {
+  let v = i32x8::load(out, i * 8)
+  if i % 3 == 1 { (v << 2).store(out, i * 8) } else { (v - i32x8::splat(i)).store(out, i * 8) }
+}
+f by_turns_each(xs: [i32]): [i32] = for i in 0..xs.length() { if i / 8 % 3 == 1 { xs[i] << 2 } else { xs[i] - i / 8 } }
+// Two of them in a round, and one that the loop may leave as it is.
+f twice(xs: [i32]): [i32] = for i in 0..xs.length() / 8 |xs| |out| {
+  let once = i32x8::splat(i).store(out, 0)
+  i32x8::load(once, 0).store(once, i * 8)
+}
+f sometimes(xs: [i32]): [i32] = for i in 0..xs.length() / 8 |xs| |out| {
+  if i % 4 == 2 { out } else { i32x8::splat(i).store(out, i * 8) }
+}
+// Sums kept apart, in a struct, with what each adds in a function.
+struct Sums { a: i32x8, b: i32x8 }
+f part(xs: [i32], at: i32): i32x8 = (i32x8::load(xs, at) >> 1) & i32x8::splat(255)
+f apart(xs: [i32]): i32 {
+  let s = for i in 0..xs.length() / 16 |Sums { a: i32x8::splat(0), b: i32x8::splat(1) }| |s| {
+    Sums { a: s.a + part(xs, i * 16), b: s.b + part(xs, i * 16 + 8) }
+  }
+  (s.a + s.b).sum()
+}
+f apart_each(xs: [i32]): i32 = for i in 0..xs.length() / 16 * 16 |8| |s| s + (xs[i] >> 1)
+
+for size in input.sizes {
+  let (xs, ys, ns) = (made(size), for i in 0..size + n { (i % 5) as f32 }, whole(size))
+  let changed = axpy(xs, ys, input.by)
+  print((size, changed.slice(0, size) == axpy_each(xs, ys, input.by), running(ns) == running_each(ns)))
+  print((backwards(ns) == backwards_each(ns), in_u32(ns) == (for x in ns { x ^ 5 }), by_turns(ns) == by_turns_each(ns)))
+  let small = size / 8
+  let twos = twice(ns)
+  let wanted = for i in 0..size { if i < 8 { small - 1 } else { i / 8 } }
+  print((twos == wanted, sometimes(ns) == (for i in 0..size { if i / 8 % 4 == 2 { ns[i] } else { i / 8 } })))
+  print((apart(ns) == apart_each(ns), ns == whole(size), ys.length() == size + n))
+}
+
+// Something else holds the array, or it's one of an array's: what's held isn't changed.
+let held = whole(64)
+let rows = for r in 0..3 |[held, held]| |rows| rows.push(running(held))
+print((held == whole(64), rows[0] == held, rows[1] == held, rows[2] == rows[4], rows[2] == running_each(held)))
+
+// Bits of one vector next to each other, whichever they are.
+f unpacked(bs: [u8], by: i32): [u8] = for i in 0..bs.length() / 32 |bs + bs| |out| {
+  let v = u8x32::load(bs, i * 32)
+  let pairs = if by == 0 { (v & u8x32::splat(15)).interleave(v >> 4) } else { (v >> 3).interleave(v & u8x32::splat(200)) }
+  pairs.store(out, i * 64)
+}
+let bs = for i in 0..256 { i as u8 }
+print(unpacked(bs, n - 3) == (for i in 0..512 { if i % 2 == 0 { bs[i / 2] & 15 } else { bs[i / 2] >> 4 } }))
+print(unpacked(bs, n) == (for i in 0..512 { if i % 2 == 0 { bs[i / 2] >> 3 } else { bs[i / 2] & 200 } }))
+f other_way(bs: [u8]): [u8] = for i in 0..bs.length() / 32 |bs + bs| |out| {
+  let v = u8x32::load(bs, i * 32)
+  (v & u8x32::splat(200)).interleave(v >> 3).store(out, i * 64)
+}
+print(other_way(bs) == (for i in 0..512 { if i % 2 == 0 { bs[i / 2] & 200 } else { bs[i / 2] >> 3 } }))
+let ends = i16x16::of(for i in 0..16 { (i * 4099 - 32768) as i16 })
+print((ends & i16x16::splat(255)).interleave(ends & i16x16::splat(-256)))
+print((ends >> 0).interleave(ends >> 15))

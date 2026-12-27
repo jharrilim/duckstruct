@@ -10,6 +10,7 @@
 //!   wants it (`aligned_frame`).
 
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroU32;
 
 use inkwell::{
   attributes::AttributeLoc,
@@ -19,8 +20,9 @@ use inkwell::{
   module::Module,
   types::{BasicTypeEnum, VectorType},
   values::{
-    AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum, CallSiteValue,
-    FunctionValue, InstructionOpcode, IntMathValue, IntValue, PointerValue, VectorValue,
+    AggregateValueEnum, AsValueRef, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
+    CallSiteValue, FunctionValue, InstructionOpcode, IntMathValue, IntValue, PointerValue,
+    VectorValue,
   },
   FloatPredicate, IntPredicate,
 };
@@ -428,6 +430,13 @@ impl<'ctx> Vectors<'_, 'ctx> {
       VectorOp::High => part(b, vector(0), None, vector(0).get_type().get_size() / 2)?.into(),
       VectorOp::Join => part(b, vector(0), Some(vector(1)), 0)?.into(),
       VectorOp::Interleave => {
+        let (x, y) = (vector(0), vector(1));
+        if let (Some(_), Some((x, low)), Some((y, high))) = (self.wide, some_bits(x), some_bits(y))
+        {
+          if x == y {
+            return Ok(self.interleaved_bits(x, low, high)?.into());
+          }
+        }
         let count = vector(0).get_type().get_size();
         let places = (0..count).flat_map(|i| [i, count + i]);
         moved(b, vector(0), Some(vector(1)), places)?.into()
@@ -443,6 +452,47 @@ impl<'ctx> Vectors<'_, 'ctx> {
         self.in_registers(vector(1), vector(1), |places, _| self.lookup(table, places))?
       }
     })
+  }
+
+  /// `low` and `high` of each number of `v`, interleaved: as one integer of twice the size, whose lower half is `low`.
+  /// `v` is made larger once, and shifted, where what AVX has to move bytes from two vectors is 3 steps to that one's 1.
+  fn interleaved_bits(
+    &self,
+    v: VectorValue<'ctx>,
+    low: Bits,
+    high: Bits,
+  ) -> Result<VectorValue<'ctx>, String> {
+    let (b, own) = (self.b, v.get_type());
+    let (number, count) = (own.get_element_type().into_int_type(), own.get_size());
+    let size = number.get_bit_width();
+    let twice = NonZeroU32::new(size * 2).ok_or("an integer of no bits")?;
+    let twice = own.get_context().custom_width_int_type(twice)?;
+    let every = |n: u64| VectorType::const_vector(&vec![twice.const_int(n, false); count as usize]);
+    let v = e(b.build_int_z_extend(v, twice.vec_type(count), "larger"))?;
+    let up = |by: u32| e(b.build_left_shift(v, every(by.into()), "up"));
+    let all = (1u64 << size) - 1;
+    let both = match (low, high) {
+      // (Neither has any where the other's are kept.)
+      (Bits::And(low), Bits::From(from)) if low >> (size - from) == 0 => {
+        let both = e(b.build_or(v, up(size - from)?, "both"))?;
+        e(b.build_and(both, every(low | (all >> from) << size), "both"))?
+      }
+      _ => {
+        let low = match low {
+          Bits::And(bits) => e(b.build_and(v, every(bits), "low"))?,
+          Bits::From(from) => e(b.build_right_shift(v, every(from.into()), false, "low"))?,
+        };
+        let high = match high {
+          Bits::And(bits) => e(b.build_and(up(size)?, every(bits << size), "high"))?,
+          Bits::From(from) => {
+            e(b.build_and(up(size - from)?, every((all >> from) << size), "high"))?
+          }
+        };
+        e(b.build_or(low, high, "both"))?
+      }
+    };
+    let made = number.vec_type(count * 2);
+    Ok(e(b.build_bit_cast(both, made, "interleaved"))?.into_vector_value())
   }
 
   /// Whether what the operation is of is numbers that can be below 0.
@@ -728,6 +778,50 @@ fn moved<'ctx>(
   let places = VectorType::const_vector(&places);
   let next = next.unwrap_or(v.get_type().get_poison());
   e(b.build_shuffle_vector(v, next, places, "moved"))
+}
+
+/// Some of the bits of a number: those of `v & 15`, or of `v >> 4`.
+#[derive(Clone, Copy)]
+enum Bits {
+  And(u64),
+  From(u32),
+}
+
+/// What `v` is bits of, the same ones of each number: `None` if it's anything else, or too large to be made larger.
+fn some_bits<'ctx>(v: VectorValue<'ctx>) -> Option<(VectorValue<'ctx>, Bits)> {
+  let BasicTypeEnum::IntType(number) = v.get_type().get_element_type() else {
+    return None;
+  };
+  let size = number.get_bit_width();
+  let made = v.as_instruction()?;
+  let operand = |i| match made.get_operand(i)? {
+    inkwell::values::Operand::Value(BasicValueEnum::VectorValue(v)) => Some(v),
+    _ => None,
+  };
+  let (of, by) = (operand(0)?, operand(1)?);
+  if size >= 64 || !by.is_const() {
+    return None;
+  }
+  let mut each = (0..v.get_type().get_size()).map(|i| {
+    // (`get_element_as_constant` is only for some constants, and one of only zeros isn't one of those.)
+    let by = unsafe {
+      let by = inkwell::llvm_sys::core::LLVMGetAggregateElement(by.as_value_ref(), i);
+      (!by.is_null()).then(|| BasicValueEnum::new(by))
+    };
+    match by {
+      Some(BasicValueEnum::IntValue(by)) => by.get_zero_extended_constant(),
+      _ => None,
+    }
+  });
+  let by = each.next()??;
+  if !each.all(|n| n == Some(by)) {
+    return None;
+  }
+  match made.get_opcode() {
+    InstructionOpcode::And => Some((of, Bits::And(by))),
+    InstructionOpcode::LShr if by < size.into() => Some((of, Bits::From(by as u32))),
+    _ => None,
+  }
 }
 
 /// Half as many numbers of `v` from `from` on, or all of `v` and then of `next`.

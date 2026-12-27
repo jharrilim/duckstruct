@@ -1,0 +1,13 @@
+// skip-js: `simd` needs a native build
+// Places that fit in all rounds but the last, where the program stops as it would with no question ahead.
+use simd::{ i32x8 }
+
+struct Input { n: i32 }
+let n = Input::decode("{\"n\": 100}")?.n
+
+f counted(xs: [i32], rounds: i32): [i32] = for i in 0..rounds |xs| |out| {
+  i32x8::splat(i).store(out, i * 8 + 4)
+}
+let xs = for i in 0..n { i }
+print(counted(xs, n / 8))
+print(counted(xs, n / 8 + 1))
