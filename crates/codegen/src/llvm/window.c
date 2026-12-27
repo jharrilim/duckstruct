@@ -3,8 +3,9 @@
  * into a program that uses `window`.
  *
  * - SDL 3 does what's different on each system. It's loaded with `dlopen` when the first
- *   window is opened, so a program builds, and runs until then, without it. What's used of it
- *   is declared here, as its headers have it: those of 3.2 on, whose ABI SDL keeps.
+ *   window is opened, so a program builds, and runs until then, without it. The one beside the
+ *   program comes before one that's installed. What's used of it is declared here, as its
+ *   headers have it: those of 3.2 on, whose ABI SDL keeps.
  * - Open windows are a table of slots. A handle is a slot's index plus 1, plus 65536
  *   times the slot's generation, which goes up each time the slot is freed: so 0 is never
  *   one, and a closed handle never names the window that takes its slot next.
@@ -19,6 +20,7 @@
  *   call. */
 
 #include <dlfcn.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -26,6 +28,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 /* The program's side (window.rs): a new counted block holding a copy of `text`. */
 extern void *ds_window_block(const char *text, int64_t length);
@@ -162,8 +168,20 @@ static struct {
 #undef FIELD
 } sdl;
 
-/* Where SDL is: found as any library is, or where Homebrew and SDL's own download put it. */
-static const char *const LIBRARIES[] = {
+/* Where an SDL that comes with the program is, from the program's own folder. */
+static const char *const BESIDE[] = {
+#ifdef __APPLE__
+  "libSDL3.0.dylib",
+  "../Frameworks/libSDL3.0.dylib", /* In an app's bundle. */
+  "../Frameworks/SDL3.framework/Versions/A/SDL3",
+#else
+  "libSDL3.so.0",
+#endif
+};
+
+/* Where one that's installed is: found as any library is, or where Homebrew and SDL's own
+ * download put it. */
+static const char *const INSTALLED[] = {
 #ifdef __APPLE__
   "libSDL3.0.dylib",
   "/opt/homebrew/lib/libSDL3.0.dylib",
@@ -322,6 +340,55 @@ static double add(double w, double h) {
   return (double)(slots[i].gen * MAX_SLOTS + i + 1);
 }
 
+/* The folder the program's file is in, through any links to it; or 0. */
+static int own_folder(char folder[PATH_MAX]) {
+#ifdef __APPLE__
+  char path[PATH_MAX];
+  uint32_t size = sizeof path;
+  if (_NSGetExecutablePath(path, &size) || !realpath(path, folder)) return 0;
+#else
+  ssize_t n = readlink("/proc/self/exe", folder, PATH_MAX);
+  if (n <= 0 || n >= PATH_MAX) return 0;
+  folder[n] = 0;
+#endif
+  char *name = strrchr(folder, '/');
+  if (!name) return 0;
+  *name = 0;
+  return 1;
+}
+
+/* SDL: the one that comes with the program, or else one that's installed. NULL when there's
+ * neither, which `fail` has the reason for. */
+static void *load(void) {
+  char folder[PATH_MAX], path[PATH_MAX + 64], unusable[2 * PATH_MAX] = "";
+  if (own_folder(folder)) {
+    for (size_t i = 0; i < sizeof BESIDE / sizeof *BESIDE; i++) {
+      snprintf(path, sizeof path, "%s/%s", folder, BESIDE[i]);
+      if (access(path, F_OK)) continue;
+      void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+      if (library) return library;
+      /* For another kind of machine, say. One that's installed may still do. */
+      const char *reason = dlerror();
+      snprintf(unusable, sizeof unusable, "the SDL 3 beside the program can't be loaded: %s",
+               reason ? reason : path);
+    }
+  }
+  for (size_t i = 0; i < sizeof INSTALLED / sizeof *INSTALLED; i++) {
+    void *library = dlopen(INSTALLED[i], RTLD_NOW | RTLD_LOCAL);
+    if (library) return library;
+  }
+  if (*unusable) {
+    fail(NO_SDL, unusable);
+    return NULL;
+  }
+#ifdef __APPLE__
+  fail(NO_SDL, "SDL 3 isn't installed, which windows need: `brew install sdl3`");
+#else
+  fail(NO_SDL, "SDL 3 isn't installed, which windows need: there's no libSDL3.so.0");
+#endif
+  return NULL;
+}
+
 /* Loads SDL and starts it, the first time. */
 static int start(void) {
   if (started) return 1;
@@ -330,19 +397,11 @@ static int start(void) {
     return 0;
   }
   static void *library;
-  for (size_t i = 0; !library && i < sizeof LIBRARIES / sizeof *LIBRARIES; i++)
-    library = dlopen(LIBRARIES[i], RTLD_NOW | RTLD_LOCAL);
-  if (!library) {
-#ifdef __APPLE__
-    fail(NO_SDL, "SDL 3 isn't installed, which windows need: `brew install sdl3`");
-#else
-    fail(NO_SDL, "SDL 3 isn't installed, which windows need: there's no libSDL3.so.0");
-#endif
-    return 0;
-  }
+  if (!library) library = load();
+  if (!library) return 0;
 #define LOAD(gives, name, takes) \
   if (!(*(void **)&sdl.name = dlsym(library, "SDL_" #name))) { \
-    fail(NO_SDL, "the SDL 3 that's installed is too old: it has no SDL_" #name); \
+    fail(NO_SDL, "the SDL 3 that was found is too old: it has no SDL_" #name); \
     return 0; \
   }
   SDL_FUNCTIONS(LOAD)

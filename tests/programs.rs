@@ -2198,7 +2198,7 @@ print(got.late > 0)
 /// `window` with a stand-in for SDL (`tests/sdl/sdl3.c`), which a program loads as it would the
 /// real one: what it's asked for to open windows and show images in them, and what its events
 /// become. Then what the program says with no screen, with an SDL that has too little, and on a
-/// thread. (`tests/programs/window_hidden.ds` has the rest, with no SDL.)
+/// thread; and that it takes the SDL beside it before any other. (`tests/programs/window_hidden.ds` has the rest, with no SDL.)
 #[cfg(all(feature = "llvm", target_os = "linux"))]
 #[test]
 fn window_calls_sdl() {
@@ -2275,9 +2275,9 @@ if args().length() > 0 { print(on_a_thread().await) } else {
   fs::write(&empty, "int SDL_nothing;\n").expect("write");
   let too_old = sdl("old", &empty);
   let log = dir.path().join("log.txt");
-  let run = |sdl: &Path, args: &[&str], env: &[(&str, &str)]| {
+  let run_at = |exe: &Path, sdl: &Path, args: &[&str], env: &[(&str, &str)]| {
     let _ = fs::remove_file(&log);
-    let out = Command::new(&exe)
+    let out = Command::new(exe)
       .args(args)
       .env("LD_LIBRARY_PATH", sdl)
       .env("SDL_LOG", &log)
@@ -2288,6 +2288,7 @@ if args().length() > 0 { print(on_a_thread().await) } else {
     let log = fs::read_to_string(&log).unwrap_or_default();
     format!("{}--- SDL ---\n{}", text, log)
   };
+  let run = |sdl: &Path, args: &[&str], env: &[(&str, &str)]| run_at(&exe, sdl, args, env);
   insta::assert_snapshot!("window_calls_sdl", run(&stand_in, &[], &[]));
   let no_screen = run(&stand_in, &[], &[("SDL_NO_SCREEN", "1")]);
   assert!(
@@ -2297,11 +2298,43 @@ if args().length() > 0 { print(on_a_thread().await) } else {
   );
   assert_eq!(
     run(&too_old, &[], &[]),
-    "the SDL 3 that's installed is too old: it has no SDL_GetError\n--- SDL ---\n"
+    "the SDL 3 that was found is too old: it has no SDL_GetError\n--- SDL ---\n"
   );
   assert_eq!(
     run(&stand_in, &["thread"], &[]),
     "a window can only be opened by the program's first thread\n--- SDL ---\n"
+  );
+
+  // An SDL in the program's own folder, here reached through a link from another: it's taken
+  // before the one that's installed.
+  let game = dir.path().join("game");
+  fs::create_dir_all(&game).expect("a folder");
+  fs::copy(&exe, game.join("game")).expect("copy the program");
+  let link = dir.path().join("link");
+  std::os::unix::fs::symlink(game.join("game"), &link).expect("a link");
+  let beside = game.join("libSDL3.so.0");
+  fs::copy(stand_in.join("libSDL3.so.0"), &beside).expect("copy the stand-in");
+  let no_screen = &[("SDL_NO_SCREEN", "1")];
+  let took_beside = run_at(&link, &too_old, &[], no_screen);
+  assert!(
+    took_beside.starts_with("the stand-in's error\n"),
+    "{}",
+    took_beside
+  );
+  // One there that can't be loaded: the one that's installed does, and with none, it says why.
+  fs::write(&beside, "not a library").expect("write");
+  let took_installed = run_at(&link, &stand_in, &[], no_screen);
+  assert!(
+    took_installed.starts_with("the stand-in's error\n"),
+    "{}",
+    took_installed
+  );
+  let neither = run_at(&link, &game.join("none"), &[], &[]);
+  assert!(
+    neither.starts_with("the SDL 3 beside the program can't be loaded: ")
+      && neither.contains("game/libSDL3.so.0: "),
+    "{}",
+    neither
   );
 }
 

@@ -28,6 +28,13 @@ SDL has windows, keyboards, mice and text input on every system, so there's one 
 
 Bundling it can come later with no change to programs.
 
+A library in the program's own folder is taken before one that's installed, so a game can be
+given to someone who has no SDL: a folder with two files in it. That's what most programs that
+use SDL do. The folder is where the program's file really is (`/proc/self/exe`,
+`_NSGetExecutablePath`), not where it was started from. One there that can't be loaded falls back
+to the installed one, and its reason is only reported when there's neither. On macOS an app's
+`Frameworks` folder counts too.
+
 `window.c` declares what it uses of SDL itself, rather than including its headers, so those
 aren't needed to build either. The declarations were compared with the headers of 3.4.22 by the C
 compiler: each field's place, each constant, and each function's type. SDL keeps its ABI within
@@ -110,7 +117,8 @@ for a database.
 - `window_calls_sdl` (`tests/programs.rs`): a stand-in for SDL (`tests/sdl/sdl3.c`) that writes
   down what it's called with and plays events. It checks each of SDL's events, two windows, the
   layout changed while a key is held, where an image is drawn, and the errors: no screen, an SDL
-  that's too old, and another thread. The test image has no SDL, and no screen.
+  that's too old, and another thread. Then an SDL beside the program, one there that can't be
+  loaded, and a program started through a link. The test image has no SDL, and no screen.
 - By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: keys, modifiers, the number
   pad, text, clicks, the wheel, resizing, a request to close, two windows, and Ctrl-C.
 
@@ -121,4 +129,4 @@ for a database.
   Nothing changes for a program that doesn't ask, as `show` already fits the image.
 - Drawing while a window is being resized, which on macOS holds up the loop.
 - A page's canvas as a window, for JavaScript.
-- Bundling SDL, or saying more helpfully how to install it.
+- Bundling SDL, or having `ds` put it beside the program.

@@ -13,7 +13,8 @@ use window::{ Window, Event, Key }
 ```
 
 **Backends:** native only. See [Targets](../../cli/#targets). A program needs
-[SDL 3](#installing-sdl) where it runs, though not where it's built.
+[SDL 3](#sdl) where it runs, [beside it](#sdl-beside-the-program) or installed, though not where
+it's built.
 
 A program goes round a loop, once for each frame: it waits until it's time for one with
 [`next_frame`](#windownext_frame), reads what has happened with [`events`](#windowevents), and
@@ -283,7 +284,7 @@ f open(title: string, width: i32, height: i32, resizable: boolean = false): Resu
 Opens a window on the screen, `width` by `height` inside. With `resizable=true`, its size can be
 changed with the mouse.
 
-**Errors:** [`WindowError::NoSdl`](#windowerror) when SDL 3 [isn't installed](#installing-sdl), and
+**Errors:** [`WindowError::NoSdl`](#windowerror) when there's no [SDL 3](#sdl), and
 `WindowError::Failed` when there's no screen, or when it isn't the program's first thread that
 opens it.
 
@@ -363,7 +364,7 @@ pub enum WindowError {
 }
 ```
 
-Why a window couldn't be opened. `NoSdl` is that SDL 3 isn't installed, or is too old. `Failed`
+Why a window couldn't be opened. `NoSdl` is that there's no [SDL 3](#sdl), or it's too old. `Failed`
 is anything else, with SDL's own reason: there's no screen, say. `message()` returns the message
 of either.
 
@@ -378,10 +379,12 @@ match Window::open("Ducks", 640, 480) {
 
 ## Notes
 
-### Installing SDL
+### SDL
 
 [SDL 3](https://libsdl.org) is what opens windows on each system. It's looked for when a program
 opens its first window, so a program that opens none doesn't need it. Any 3.2 or later will do.
+The one [beside the program](#sdl-beside-the-program) is taken first, and then one that's
+installed.
 
 | System | How to install it |
 | --- | --- |
@@ -391,6 +394,21 @@ opens its first window, so a program that opens none doesn't need it. Any 3.2 or
 | Arch | `pacman -S sdl3` |
 
 On an older system, [build it](https://wiki.libsdl.org/SDL3/Installation).
+
+### SDL beside the program
+
+To give a program to someone who may not have SDL, put its library in the same folder as the
+program, under the name the program looks for:
+
+| System | Name |
+| --- | --- |
+| Linux | `libSDL3.so.0` |
+| macOS | `libSDL3.0.dylib`, there or in an app's `Frameworks` folder |
+
+The folder is the program's own, even when it's started from another or through a link. SDL's
+[license](https://github.com/libsdl-org/SDL/blob/main/LICENSE.txt) allows this. The library has to be for the same kind
+of machine as the program, and on Linux, for a system as old as the oldest it's to run on. When
+one there can't be loaded, one that's installed is used instead.
 
 ### Sizes
 
