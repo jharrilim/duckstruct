@@ -1,0 +1,16 @@
+member	kind	status	waits for	name	types	mdn	page
+HTMLPortalElement.activate	operation	declared		activate	HTMLPortalElement	?	
+HTMLPortalElement.new	constructor	declared		new	HTMLPortalElement	?	
+HTMLPortalElement.onmessage	attribute	declared		onmessage	HTMLPortalElement	?	
+HTMLPortalElement.onmessageerror	attribute	declared		onmessageerror	HTMLPortalElement	?	
+HTMLPortalElement.postMessage	operation	declared		post_message	HTMLPortalElement	?	
+HTMLPortalElement.referrerPolicy	attribute	declared		referrer_policy	HTMLPortalElement	?	
+HTMLPortalElement.src	attribute	declared		src	HTMLPortalElement	?	
+PortalActivateEvent.adoptPredecessor	operation	declared		adopt_predecessor	PortalActivateEvent	?	
+PortalActivateEvent.data	attribute	declared		data	PortalActivateEvent	?	
+PortalActivateEvent.new	constructor	declared		new	PortalActivateEvent	?	
+PortalHost.onmessage	attribute	declared		onmessage	PortalHost	?	
+PortalHost.onmessageerror	attribute	declared		onmessageerror	PortalHost	?	
+PortalHost.postMessage	operation	declared		post_message	PortalHost	?	
+Window.portalHost	attribute	declared		portal_host	Window	?	
+WindowEventHandlers.onportalactivate	attribute	declared		onportalactivate	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	?	

@@ -1,0 +1,21 @@
+member	kind	status	waits for	name	types	mdn	page
+Screen.isExtended	attribute	declared		is_extended	Screen	no	Web/API/Screen/isExtended
+Screen.onchange	attribute	declared		onchange	Screen	no	Web/API/Screen/change_event
+ScreenDetailed.availLeft	attribute	declared		avail_left	ScreenDetailed	no	Web/API/ScreenDetailed/availLeft
+ScreenDetailed.availTop	attribute	declared		avail_top	ScreenDetailed	no	Web/API/ScreenDetailed/availTop
+ScreenDetailed.devicePixelRatio	attribute	declared		device_pixel_ratio	ScreenDetailed	no	Web/API/ScreenDetailed/devicePixelRatio
+ScreenDetailed.isInternal	attribute	declared		is_internal	ScreenDetailed	no	Web/API/ScreenDetailed/isInternal
+ScreenDetailed.isPrimary	attribute	declared		is_primary	ScreenDetailed	no	Web/API/ScreenDetailed/isPrimary
+ScreenDetailed.label	attribute	declared		label	ScreenDetailed	no	Web/API/ScreenDetailed/label
+ScreenDetailed.left	attribute	declared		left	ScreenDetailed	no	Web/API/ScreenDetailed/left
+ScreenDetailed.top	attribute	declared		top	ScreenDetailed	no	Web/API/ScreenDetailed/top
+ScreenDetails.currentScreen	attribute	declared		current_screen	ScreenDetails	no	Web/API/ScreenDetails/currentScreen
+ScreenDetails.oncurrentscreenchange	attribute	declared		oncurrentscreenchange	ScreenDetails	no	Web/API/ScreenDetails/currentscreenchange_event
+ScreenDetails.onscreenschange	attribute	declared		onscreenschange	ScreenDetails	no	Web/API/ScreenDetails/screenschange_event
+ScreenDetails.screens	attribute	declared		screens	ScreenDetails	no	Web/API/ScreenDetails/screens
+Window.alwaysOnTopPopup	attribute	declared		always_on_top_popup	Window	?	
+Window.getScreenDetails	operation	declared		get_screen_details	Window	no	Web/API/Window/getScreenDetails
+Window.maximize	operation	declared		maximize	Window	no	
+Window.minimize	operation	declared		minimize	Window	no	
+Window.restore	operation	declared		restore	Window	no	
+Window.setResizable	operation	declared		set_resizable	Window	no	Web/API/Window/setResizable

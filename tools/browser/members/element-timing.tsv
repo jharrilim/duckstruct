@@ -1,0 +1,11 @@
+member	kind	status	waits for	name	types	mdn	page
+Element.elementTiming	attribute	declared		element_timing	Element	no	Web/API/Element/elementTiming
+PerformanceElementTiming.element	attribute	declared		element	PerformanceElementTiming	no	Web/API/PerformanceElementTiming/element
+PerformanceElementTiming.id	attribute	declared		id	PerformanceElementTiming	no	Web/API/PerformanceElementTiming/id
+PerformanceElementTiming.identifier	attribute	declared		identifier	PerformanceElementTiming	no	Web/API/PerformanceElementTiming/identifier
+PerformanceElementTiming.intersectionRect	attribute	declared		intersection_rect	PerformanceElementTiming	no	Web/API/PerformanceElementTiming/intersectionRect
+PerformanceElementTiming.loadTime	attribute	declared		load_time	PerformanceElementTiming	no	Web/API/PerformanceElementTiming/loadTime
+PerformanceElementTiming.naturalHeight	attribute	declared		natural_height	PerformanceElementTiming	no	Web/API/PerformanceElementTiming/naturalHeight
+PerformanceElementTiming.naturalWidth	attribute	declared		natural_width	PerformanceElementTiming	no	Web/API/PerformanceElementTiming/naturalWidth
+PerformanceElementTiming.toJSON	operation	declared		to_json	PerformanceElementTiming	no	Web/API/PerformanceElementTiming/toJSON
+PerformanceElementTiming.url	attribute	declared		url	PerformanceElementTiming	no	Web/API/PerformanceElementTiming/url

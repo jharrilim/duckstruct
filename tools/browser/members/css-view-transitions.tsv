@@ -1,0 +1,19 @@
+member	kind	status	waits for	name	types	mdn	page
+CSSViewTransitionRule.navigation	attribute	declared		navigation	CSSViewTransitionRule	yes	Web/API/CSSViewTransitionRule/navigation
+CSSViewTransitionRule.types	attribute	declared		types	CSSViewTransitionRule	yes	Web/API/CSSViewTransitionRule/types
+Document.activeViewTransition	attribute	declared		active_view_transition	Document	yes	Web/API/Document/activeViewTransition
+Document.startViewTransition	operation	declared		start_view_transition	Document	yes	Web/API/Document/startViewTransition
+Element.activeViewTransition	attribute	declared		active_view_transition	Element	no	Web/API/Element/activeViewTransition
+Element.startViewTransition	operation	declared		start_view_transition	Element	no	Web/API/Element/startViewTransition
+ViewTransition.finished	attribute	declared		finished	ViewTransition	yes	Web/API/ViewTransition/finished
+ViewTransition.ready	attribute	declared		ready	ViewTransition	yes	Web/API/ViewTransition/ready
+ViewTransition.skipTransition	operation	declared		skip_transition	ViewTransition	yes	Web/API/ViewTransition/skipTransition
+ViewTransition.transitionRoot	attribute	declared		transition_root	ViewTransition	no	Web/API/ViewTransition/transitionRoot
+ViewTransition.types	attribute	declared		types	ViewTransition	yes	Web/API/ViewTransition/types
+ViewTransition.updateCallbackDone	attribute	declared		update_callback_done	ViewTransition	yes	Web/API/ViewTransition/updateCallbackDone
+ViewTransition.waitUntil	operation	declared		wait_until	ViewTransition	no	Web/API/ViewTransition/waitUntil
+ViewTransitionTypeSet.add	operation	declared		add	ViewTransitionTypeSet	yes	
+ViewTransitionTypeSet.clear	operation	declared		clear	ViewTransitionTypeSet	yes	
+ViewTransitionTypeSet.delete	operation	declared		delete	ViewTransitionTypeSet	yes	
+ViewTransitionTypeSet.has	operation	declared		has	ViewTransitionTypeSet	yes	
+ViewTransitionTypeSet.size	attribute	declared		size	ViewTransitionTypeSet	yes	

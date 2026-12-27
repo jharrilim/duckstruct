@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+CaptureActionEvent.action	attribute	declared		action	CaptureActionEvent	?	
+CaptureActionEvent.new	constructor	declared		new	CaptureActionEvent	?	
+MediaDevices.oncaptureaction	attribute	declared		oncaptureaction	MediaDevices	?	
+MediaDevices.setSupportedCaptureActions	operation	declared		set_supported_capture_actions	MediaDevices	?	
+MediaStreamTrack.getSupportedCaptureActions	operation	declared		get_supported_capture_actions	MediaStreamTrack	?	
+MediaStreamTrack.sendCaptureAction	operation	declared		send_capture_action	MediaStreamTrack	?	

@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+PointerTimeline.axis	attribute	declared		axis	PointerTimeline	?	
+PointerTimeline.new	constructor	declared		new	PointerTimeline	?	
+PointerTimeline.source	attribute	declared		source	PointerTimeline	?	

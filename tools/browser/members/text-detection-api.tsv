@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+TextDetector.detect	operation	declared		detect	TextDetector	no	
+TextDetector.new	constructor	declared		new	TextDetector	no	
+TextDetector.static availability	operation	declared		availability	TextDetector	?	
+TextDetector.static create	operation	declared		create	TextDetector	no	

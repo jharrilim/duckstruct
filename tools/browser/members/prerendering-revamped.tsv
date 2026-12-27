@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+Document.onprerenderingchange	attribute	declared		onprerenderingchange	Document	no	Web/API/Document/prerenderingchange_event
+Document.prerendering	attribute	declared		prerendering	Document	no	Web/API/Document/prerendering
+PerformanceNavigationTiming.activationStart	attribute	declared		activation_start	PerformanceNavigationTiming	no	Web/API/PerformanceNavigationTiming/activationStart

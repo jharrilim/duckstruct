@@ -1,0 +1,35 @@
+member	kind	status	waits for	name	types	mdn	page
+LanguageModel.append	operation	declared		append	LanguageModel	no	Web/API/LanguageModel/append
+LanguageModel.clone	operation	declared		clone	LanguageModel	no	Web/API/LanguageModel/clone
+LanguageModel.contextUsage	attribute	declared		context_usage	LanguageModel	no	Web/API/LanguageModel/contextUsage
+LanguageModel.contextWindow	attribute	declared		context_window	LanguageModel	no	Web/API/LanguageModel/contextWindow
+LanguageModel.inputQuota	attribute	declared		input_quota	LanguageModel	?	
+LanguageModel.inputUsage	attribute	declared		input_usage	LanguageModel	?	
+LanguageModel.measureContextUsage	operation	declared		measure_context_usage	LanguageModel	no	Web/API/LanguageModel/measureContextUsage
+LanguageModel.measureInputUsage	operation	declared		measure_input_usage	LanguageModel	?	
+LanguageModel.oncontextoverflow	attribute	declared		oncontextoverflow	LanguageModel	no	Web/API/LanguageModel/contextoverflow_event
+LanguageModel.onquotaoverflow	attribute	declared		onquotaoverflow	LanguageModel	?	
+LanguageModel.prompt	operation	declared		prompt	LanguageModel	no	Web/API/LanguageModel/prompt
+LanguageModel.promptStreaming	operation	declared		prompt_streaming	LanguageModel	no	Web/API/LanguageModel/promptStreaming
+LanguageModel.samplingMode	attribute	declared		sampling_mode	LanguageModel	no	
+LanguageModel.static availability	operation	declared		availability	LanguageModel	no	Web/API/LanguageModel/availability_static
+LanguageModel.static create	operation	declared		create	LanguageModel	no	Web/API/LanguageModel/create_static
+LanguageModel.static params	operation	declared		params	LanguageModel	?	
+LanguageModel.temperature	attribute	declared		temperature	LanguageModel	?	
+LanguageModel.topK	attribute	declared		top_k	LanguageModel	?	
+LanguageModelParams.defaultTemperature	attribute	declared		default_temperature	LanguageModelParams	?	
+LanguageModelParams.defaultTopK	attribute	declared		default_top_k	LanguageModelParams	?	
+LanguageModelParams.maxTemperature	attribute	declared		max_temperature	LanguageModelParams	?	
+LanguageModelParams.maxTopK	attribute	declared		max_top_k	LanguageModelParams	?	
+LanguageModelToolCall.arguments	attribute	declared		arguments	LanguageModelToolCall	no	
+LanguageModelToolCall.callId	attribute	declared		call_id	LanguageModelToolCall	no	
+LanguageModelToolCall.name	attribute	declared		name	LanguageModelToolCall	no	
+LanguageModelToolCall.new	constructor	declared		new	LanguageModelToolCall	no	
+LanguageModelToolError.callId	attribute	declared		call_id	LanguageModelToolError	no	
+LanguageModelToolError.errorMessage	attribute	declared		error_message	LanguageModelToolError	no	
+LanguageModelToolError.name	attribute	declared		name	LanguageModelToolError	no	
+LanguageModelToolError.new	constructor	declared		new	LanguageModelToolError	no	
+LanguageModelToolSuccess.callId	attribute	declared		call_id	LanguageModelToolSuccess	no	
+LanguageModelToolSuccess.name	attribute	declared		name	LanguageModelToolSuccess	no	
+LanguageModelToolSuccess.new	constructor	declared		new	LanguageModelToolSuccess	no	
+LanguageModelToolSuccess.result	attribute	declared		result	LanguageModelToolSuccess	no	

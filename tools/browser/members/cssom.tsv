@@ -1,0 +1,84 @@
+member	kind	status	waits for	name	types	mdn	page
+CSS.escape	operation	declared		escape	CSS	yes	Web/API/CSS/escape_static
+CSSGroupingRule.cssRules	attribute	declared		css_rules	CSSGroupingRule	yes	Web/API/CSSGroupingRule/cssRules
+CSSGroupingRule.deleteRule	operation	declared		delete_rule	CSSGroupingRule	yes	Web/API/CSSGroupingRule/deleteRule
+CSSGroupingRule.insertRule	operation	declared		insert_rule	CSSGroupingRule	yes	Web/API/CSSGroupingRule/insertRule
+CSSImportRule.href	attribute	declared		href	CSSImportRule	yes	Web/API/CSSImportRule/href
+CSSImportRule.layerName	attribute	declared		layer_name	CSSImportRule	yes	Web/API/CSSImportRule/layerName
+CSSImportRule.media	attribute	declared		media	CSSImportRule	yes	Web/API/CSSImportRule/media
+CSSImportRule.styleSheet	attribute	declared		style_sheet	CSSImportRule	yes	Web/API/CSSImportRule/styleSheet
+CSSImportRule.supportsText	attribute	declared		supports_text	CSSImportRule	yes	Web/API/CSSImportRule/supportsText
+CSSMarginRule.name	attribute	declared		name	CSSMarginRule	no	
+CSSMarginRule.style	attribute	declared		style	CSSMarginRule	no	
+CSSNamespaceRule.namespaceURI	attribute	declared		namespace_uri	CSSNamespaceRule	yes	Web/API/CSSNamespaceRule/namespaceURI
+CSSNamespaceRule.prefix	attribute	declared		prefix	CSSNamespaceRule	yes	Web/API/CSSNamespaceRule/prefix
+CSSPageDescriptors.bleed	attribute	declared		bleed	CSSPageDescriptors	?	
+CSSPageDescriptors.margin	attribute	declared		margin	CSSPageDescriptors	no	Web/API/CSSPageDescriptors#margin
+CSSPageDescriptors.margin-bottom	attribute	left out	name		CSSPageDescriptors	no	Web/API/CSSPageDescriptors#margin-bottom
+CSSPageDescriptors.margin-left	attribute	left out	name		CSSPageDescriptors	no	Web/API/CSSPageDescriptors#margin-left
+CSSPageDescriptors.margin-right	attribute	left out	name		CSSPageDescriptors	no	Web/API/CSSPageDescriptors#margin-right
+CSSPageDescriptors.margin-top	attribute	left out	name		CSSPageDescriptors	no	Web/API/CSSPageDescriptors#margin-top
+CSSPageDescriptors.marginBottom	attribute	declared		margin_bottom	CSSPageDescriptors	no	Web/API/CSSPageDescriptors#marginbottom
+CSSPageDescriptors.marginLeft	attribute	declared		margin_left	CSSPageDescriptors	no	Web/API/CSSPageDescriptors#marginleft
+CSSPageDescriptors.marginRight	attribute	declared		margin_right	CSSPageDescriptors	no	Web/API/CSSPageDescriptors#marginright
+CSSPageDescriptors.marginTop	attribute	declared		margin_top	CSSPageDescriptors	no	Web/API/CSSPageDescriptors#margintop
+CSSPageDescriptors.marks	attribute	declared		marks	CSSPageDescriptors	?	
+CSSPageDescriptors.page-orientation	attribute	left out	name		CSSPageDescriptors	no	Web/API/CSSPageDescriptors#page-orientation
+CSSPageDescriptors.pageOrientation	attribute	declared		page_orientation	CSSPageDescriptors	no	Web/API/CSSPageDescriptors#pageorientation
+CSSPageDescriptors.size	attribute	declared		size	CSSPageDescriptors	no	Web/API/CSSPageDescriptors#size
+CSSPageRule.selectorText	attribute	declared		selector_text	CSSPageRule	yes	Web/API/CSSPageRule/selectorText
+CSSPageRule.style	attribute	declared		style	CSSPageRule	yes	Web/API/CSSPageRule/style
+CSSRule.CHARSET_RULE	const	declared		CHARSET_RULE	CSSRule	?	
+CSSRule.FONT_FACE_RULE	const	declared		FONT_FACE_RULE	CSSRule	?	
+CSSRule.IMPORT_RULE	const	declared		IMPORT_RULE	CSSRule	?	
+CSSRule.MARGIN_RULE	const	declared		MARGIN_RULE	CSSRule	?	
+CSSRule.MEDIA_RULE	const	declared		MEDIA_RULE	CSSRule	?	
+CSSRule.NAMESPACE_RULE	const	declared		NAMESPACE_RULE	CSSRule	?	
+CSSRule.PAGE_RULE	const	declared		PAGE_RULE	CSSRule	?	
+CSSRule.STYLE_RULE	const	declared		STYLE_RULE	CSSRule	?	
+CSSRule.cssText	attribute	declared		css_text	CSSRule	yes	Web/API/CSSRule/cssText
+CSSRule.parentRule	attribute	declared		parent_rule	CSSRule	yes	Web/API/CSSRule/parentRule
+CSSRule.parentStyleSheet	attribute	declared		parent_style_sheet	CSSRule	yes	Web/API/CSSRule/parentStyleSheet
+CSSRule.type	attribute	declared		type	CSSRule	yes	Web/API/CSSRule/type
+CSSRuleList.item	operation	declared		item	CSSRuleList	yes	Web/API/CSSRuleList/item
+CSSRuleList.length	attribute	declared		length	CSSRuleList	yes	Web/API/CSSRuleList/length
+CSSStyleDeclaration.cssText	attribute	declared		css_text	CSSStyleDeclaration	yes	Web/API/CSSStyleDeclaration/cssText
+CSSStyleDeclaration.getPropertyPriority	operation	declared		get_property_priority	CSSStyleDeclaration	yes	Web/API/CSSStyleDeclaration/getPropertyPriority
+CSSStyleDeclaration.getPropertyValue	operation	declared		get_property_value	CSSStyleDeclaration	yes	Web/API/CSSStyleDeclaration/getPropertyValue
+CSSStyleDeclaration.item	operation	declared		item	CSSStyleDeclaration	yes	Web/API/CSSStyleDeclaration/item
+CSSStyleDeclaration.length	attribute	declared		length	CSSStyleDeclaration	yes	Web/API/CSSStyleDeclaration/length
+CSSStyleDeclaration.parentRule	attribute	declared		parent_rule	CSSStyleDeclaration	yes	Web/API/CSSStyleDeclaration/parentRule
+CSSStyleDeclaration.removeProperty	operation	declared		remove_property	CSSStyleDeclaration	yes	Web/API/CSSStyleDeclaration/removeProperty
+CSSStyleDeclaration.setProperty	operation	declared		set_property	CSSStyleDeclaration	yes	Web/API/CSSStyleDeclaration/setProperty
+CSSStyleProperties.cssFloat	attribute	declared		css_float	CSSStyleProperties	no	Web/API/CSSStyleProperties/cssFloat
+CSSStyleRule.selectorText	attribute	declared		selector_text	CSSStyleRule	yes	Web/API/CSSStyleRule/selectorText
+CSSStyleRule.style	attribute	declared		style	CSSStyleRule	yes	Web/API/CSSStyleRule/style
+CSSStyleSheet.addRule	operation	declared		add_rule	CSSStyleSheet	yes	Web/API/CSSStyleSheet/addRule
+CSSStyleSheet.cssRules	attribute	declared		css_rules	CSSStyleSheet	yes	Web/API/CSSStyleSheet/cssRules
+CSSStyleSheet.deleteRule	operation	declared		delete_rule	CSSStyleSheet	yes	Web/API/CSSStyleSheet/deleteRule
+CSSStyleSheet.insertRule	operation	declared		insert_rule	CSSStyleSheet	yes	Web/API/CSSStyleSheet/insertRule
+CSSStyleSheet.new	constructor	declared		new	CSSStyleSheet	yes	Web/API/CSSStyleSheet/CSSStyleSheet
+CSSStyleSheet.ownerRule	attribute	declared		owner_rule	CSSStyleSheet	yes	Web/API/CSSStyleSheet/ownerRule
+CSSStyleSheet.removeRule	operation	declared		remove_rule	CSSStyleSheet	yes	Web/API/CSSStyleSheet/removeRule
+CSSStyleSheet.replace	operation	declared		replace	CSSStyleSheet	yes	Web/API/CSSStyleSheet/replace
+CSSStyleSheet.replaceSync	operation	declared		replace_sync	CSSStyleSheet	yes	Web/API/CSSStyleSheet/replaceSync
+CSSStyleSheet.rules	attribute	declared		rules	CSSStyleSheet	yes	Web/API/CSSStyleSheet/rules
+DocumentOrShadowRoot.adoptedStyleSheets	attribute	declared		adopted_style_sheets	Document ShadowRoot	yes	Web/API/Document/adoptedStyleSheets Web/API/ShadowRoot/adoptedStyleSheets
+DocumentOrShadowRoot.styleSheets	attribute	declared		style_sheets	Document ShadowRoot	yes	Web/API/Document/styleSheets Web/API/ShadowRoot/styleSheets
+ElementCSSInlineStyle.style	attribute	declared		style	HTMLElement MathMLElement SVGElement	yes	Web/API/HTMLElement/style Web/API/MathMLElement/style Web/API/SVGElement/style
+LinkStyle.sheet	attribute	declared		sheet	HTMLLinkElement HTMLStyleElement ProcessingInstruction SVGStyleElement	yes	Web/API/HTMLLinkElement/sheet Web/API/HTMLStyleElement/sheet Web/API/ProcessingInstruction/sheet Web/API/SVGStyleElement/sheet
+MediaList.appendMedium	operation	declared		append_medium	MediaList	yes	Web/API/MediaList/appendMedium
+MediaList.deleteMedium	operation	declared		delete_medium	MediaList	yes	Web/API/MediaList/deleteMedium
+MediaList.item	operation	declared		item	MediaList	yes	Web/API/MediaList/item
+MediaList.length	attribute	declared		length	MediaList	yes	Web/API/MediaList/length
+MediaList.mediaText	attribute	declared		media_text	MediaList	yes	Web/API/MediaList/mediaText
+StyleSheet.disabled	attribute	declared		disabled	StyleSheet	yes	Web/API/StyleSheet/disabled
+StyleSheet.href	attribute	declared		href	StyleSheet	yes	Web/API/StyleSheet/href
+StyleSheet.media	attribute	declared		media	StyleSheet	yes	Web/API/StyleSheet/media
+StyleSheet.ownerNode	attribute	declared		owner_node	StyleSheet	yes	Web/API/StyleSheet/ownerNode
+StyleSheet.parentStyleSheet	attribute	declared		parent_style_sheet	StyleSheet	yes	Web/API/StyleSheet/parentStyleSheet
+StyleSheet.title	attribute	declared		title	StyleSheet	yes	Web/API/StyleSheet/title
+StyleSheet.type	attribute	declared		type	StyleSheet	yes	Web/API/StyleSheet/type
+StyleSheetList.item	operation	declared		item	StyleSheetList	yes	Web/API/StyleSheetList/item
+StyleSheetList.length	attribute	declared		length	StyleSheetList	yes	Web/API/StyleSheetList/length
+Window.getComputedStyle	operation	declared		get_computed_style	Window	yes	Web/API/Window/getComputedStyle

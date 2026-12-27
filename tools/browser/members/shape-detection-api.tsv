@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+BarcodeDetector.detect	operation	declared		detect	BarcodeDetector	no	Web/API/BarcodeDetector/detect
+BarcodeDetector.new	constructor	declared		new	BarcodeDetector	no	Web/API/BarcodeDetector/BarcodeDetector
+BarcodeDetector.static getSupportedFormats	operation	declared		get_supported_formats	BarcodeDetector	no	Web/API/BarcodeDetector/getSupportedFormats_static
+FaceDetector.detect	operation	declared		detect	FaceDetector	no	
+FaceDetector.new	constructor	declared		new	FaceDetector	no	

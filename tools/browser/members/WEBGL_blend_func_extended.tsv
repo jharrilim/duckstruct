@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_blend_func_extended.MAX_DUAL_SOURCE_DRAW_BUFFERS_WEBGL	const	declared		MAX_DUAL_SOURCE_DRAW_BUFFERS_WEBGL	WEBGL_blend_func_extended	?	
+WEBGL_blend_func_extended.ONE_MINUS_SRC1_ALPHA_WEBGL	const	declared		ONE_MINUS_SRC1_ALPHA_WEBGL	WEBGL_blend_func_extended	?	
+WEBGL_blend_func_extended.ONE_MINUS_SRC1_COLOR_WEBGL	const	declared		ONE_MINUS_SRC1_COLOR_WEBGL	WEBGL_blend_func_extended	?	
+WEBGL_blend_func_extended.SRC1_ALPHA_WEBGL	const	declared		SRC1_ALPHA_WEBGL	WEBGL_blend_func_extended	?	
+WEBGL_blend_func_extended.SRC1_COLOR_WEBGL	const	declared		SRC1_COLOR_WEBGL	WEBGL_blend_func_extended	?	

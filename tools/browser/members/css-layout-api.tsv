@@ -1,0 +1,36 @@
+member	kind	status	waits for	name	types	mdn	page
+BreakToken.childBreakTokens	attribute	left out	worklet		BreakToken	?	
+BreakToken.data	attribute	left out	worklet		BreakToken	?	
+CSS.layoutWorklet	attribute	declared		layout_worklet	CSS	no	
+ChildBreakToken.breakType	attribute	left out	worklet		ChildBreakToken	?	
+ChildBreakToken.child	attribute	left out	worklet		ChildBreakToken	?	
+FragmentResult.blockSize	attribute	left out	worklet		FragmentResult	?	
+FragmentResult.inlineSize	attribute	left out	worklet		FragmentResult	?	
+FragmentResult.new	constructor	left out	worklet		FragmentResult	?	
+IntrinsicSizes.maxContentSize	attribute	left out	worklet		IntrinsicSizes	?	
+IntrinsicSizes.minContentSize	attribute	left out	worklet		IntrinsicSizes	?	
+LayoutChild.intrinsicSizes	operation	left out	worklet		LayoutChild	?	
+LayoutChild.layoutNextFragment	operation	left out	worklet		LayoutChild	?	
+LayoutChild.styleMap	attribute	left out	worklet		LayoutChild	?	
+LayoutConstraints.availableBlockSize	attribute	left out	worklet		LayoutConstraints	?	
+LayoutConstraints.availableInlineSize	attribute	left out	worklet		LayoutConstraints	?	
+LayoutConstraints.blockFragmentationOffset	attribute	left out	worklet		LayoutConstraints	?	
+LayoutConstraints.blockFragmentationType	attribute	left out	worklet		LayoutConstraints	?	
+LayoutConstraints.data	attribute	left out	worklet		LayoutConstraints	?	
+LayoutConstraints.fixedBlockSize	attribute	left out	worklet		LayoutConstraints	?	
+LayoutConstraints.fixedInlineSize	attribute	left out	worklet		LayoutConstraints	?	
+LayoutConstraints.percentageBlockSize	attribute	left out	worklet		LayoutConstraints	?	
+LayoutConstraints.percentageInlineSize	attribute	left out	worklet		LayoutConstraints	?	
+LayoutEdges.block	attribute	left out	worklet		LayoutEdges	?	
+LayoutEdges.blockEnd	attribute	left out	worklet		LayoutEdges	?	
+LayoutEdges.blockStart	attribute	left out	worklet		LayoutEdges	?	
+LayoutEdges.inline	attribute	left out	worklet		LayoutEdges	?	
+LayoutEdges.inlineEnd	attribute	left out	worklet		LayoutEdges	?	
+LayoutEdges.inlineStart	attribute	left out	worklet		LayoutEdges	?	
+LayoutFragment.blockOffset	attribute	left out	worklet		LayoutFragment	?	
+LayoutFragment.blockSize	attribute	left out	worklet		LayoutFragment	?	
+LayoutFragment.breakToken	attribute	left out	worklet		LayoutFragment	?	
+LayoutFragment.data	attribute	left out	worklet		LayoutFragment	?	
+LayoutFragment.inlineOffset	attribute	left out	worklet		LayoutFragment	?	
+LayoutFragment.inlineSize	attribute	left out	worklet		LayoutFragment	?	
+LayoutWorkletGlobalScope.registerLayout	operation	left out	worklet		LayoutWorkletGlobalScope	?	

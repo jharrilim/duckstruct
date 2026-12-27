@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+CSSPseudoElement.element	attribute	declared		element	CSSPseudoElement	no	Web/API/CSSPseudoElement/element
+CSSPseudoElement.parent	attribute	declared		parent	CSSPseudoElement	no	Web/API/CSSPseudoElement/parent
+CSSPseudoElement.pseudo	operation	declared		pseudo	CSSPseudoElement	no	Web/API/CSSPseudoElement/pseudo
+CSSPseudoElement.selectorText	attribute	declared		selector_text	CSSPseudoElement	no	
+CSSPseudoElement.type	attribute	declared		type	CSSPseudoElement	no	Web/API/CSSPseudoElement/type
+Element.pseudo	operation	declared		pseudo	Element	no	Web/API/Element/pseudo

@@ -1,0 +1,14 @@
+member	kind	status	waits for	name	types	mdn	page
+XRFrame.getHitTestResults	operation	declared		get_hit_test_results	XRFrame	no	Web/API/XRFrame/getHitTestResults
+XRFrame.getHitTestResultsForTransientInput	operation	declared		get_hit_test_results_for_transient_input	XRFrame	no	Web/API/XRFrame/getHitTestResultsForTransientInput
+XRHitTestResult.getPose	operation	declared		get_pose	XRHitTestResult	no	Web/API/XRHitTestResult/getPose
+XRHitTestSource.cancel	operation	declared		cancel	XRHitTestSource	no	Web/API/XRHitTestSource/cancel
+XRRay.direction	attribute	declared		direction	XRRay	no	Web/API/XRRay/direction
+XRRay.matrix	attribute	declared		matrix	XRRay	no	Web/API/XRRay/matrix
+XRRay.new	constructor	declared		new	XRRay	no	Web/API/XRRay/XRRay
+XRRay.origin	attribute	declared		origin	XRRay	no	Web/API/XRRay/origin
+XRSession.requestHitTestSource	operation	declared		request_hit_test_source	XRSession	no	Web/API/XRSession/requestHitTestSource
+XRSession.requestHitTestSourceForTransientInput	operation	declared		request_hit_test_source_for_transient_input	XRSession	no	Web/API/XRSession/requestHitTestSourceForTransientInput
+XRTransientInputHitTestResult.inputSource	attribute	declared		input_source	XRTransientInputHitTestResult	no	Web/API/XRTransientInputHitTestResult/inputSource
+XRTransientInputHitTestResult.results	attribute	declared		results	XRTransientInputHitTestResult	no	Web/API/XRTransientInputHitTestResult/results
+XRTransientInputHitTestSource.cancel	operation	declared		cancel	XRTransientInputHitTestSource	no	Web/API/XRTransientInputHitTestSource/cancel

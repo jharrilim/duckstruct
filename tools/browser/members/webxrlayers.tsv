@@ -1,0 +1,69 @@
+member	kind	status	waits for	name	types	mdn	page
+XRCompositionLayer.blendTextureSourceAlpha	attribute	declared		blend_texture_source_alpha	XRCompositionLayer	no	Web/API/XRCompositionLayer/blendTextureSourceAlpha
+XRCompositionLayer.destroy	operation	declared		destroy	XRCompositionLayer	no	Web/API/XRCompositionLayer/destroy
+XRCompositionLayer.forceMonoPresentation	attribute	declared		force_mono_presentation	XRCompositionLayer	no	
+XRCompositionLayer.layout	attribute	declared		layout	XRCompositionLayer	no	Web/API/XRCompositionLayer/layout
+XRCompositionLayer.mipLevels	attribute	declared		mip_levels	XRCompositionLayer	no	Web/API/XRCompositionLayer/mipLevels
+XRCompositionLayer.needsRedraw	attribute	declared		needs_redraw	XRCompositionLayer	no	Web/API/XRCompositionLayer/needsRedraw
+XRCompositionLayer.opacity	attribute	declared		opacity	XRCompositionLayer	no	
+XRCompositionLayer.quality	attribute	declared		quality	XRCompositionLayer	no	
+XRCubeLayer.onredraw	attribute	declared		onredraw	XRCubeLayer	no	Web/API/XRCubeLayer/redraw_event
+XRCubeLayer.orientation	attribute	declared		orientation	XRCubeLayer	no	Web/API/XRCubeLayer/orientation
+XRCubeLayer.space	attribute	declared		space	XRCubeLayer	no	Web/API/XRCubeLayer/space
+XRCylinderLayer.aspectRatio	attribute	declared		aspect_ratio	XRCylinderLayer	no	Web/API/XRCylinderLayer/aspectRatio
+XRCylinderLayer.centralAngle	attribute	declared		central_angle	XRCylinderLayer	no	Web/API/XRCylinderLayer/centralAngle
+XRCylinderLayer.onredraw	attribute	declared		onredraw	XRCylinderLayer	no	Web/API/XRCylinderLayer/redraw_event
+XRCylinderLayer.radius	attribute	declared		radius	XRCylinderLayer	no	Web/API/XRCylinderLayer/radius
+XRCylinderLayer.space	attribute	declared		space	XRCylinderLayer	no	Web/API/XRCylinderLayer/space
+XRCylinderLayer.transform	attribute	declared		transform	XRCylinderLayer	no	Web/API/XRCylinderLayer/transform
+XREquirectLayer.centralHorizontalAngle	attribute	declared		central_horizontal_angle	XREquirectLayer	no	Web/API/XREquirectLayer/centralHorizontalAngle
+XREquirectLayer.lowerVerticalAngle	attribute	declared		lower_vertical_angle	XREquirectLayer	no	Web/API/XREquirectLayer/lowerVerticalAngle
+XREquirectLayer.onredraw	attribute	declared		onredraw	XREquirectLayer	no	Web/API/XREquirectLayer/redraw_event
+XREquirectLayer.radius	attribute	declared		radius	XREquirectLayer	no	Web/API/XREquirectLayer/radius
+XREquirectLayer.space	attribute	declared		space	XREquirectLayer	no	Web/API/XREquirectLayer/space
+XREquirectLayer.transform	attribute	declared		transform	XREquirectLayer	no	Web/API/XREquirectLayer/transform
+XREquirectLayer.upperVerticalAngle	attribute	declared		upper_vertical_angle	XREquirectLayer	no	Web/API/XREquirectLayer/upperVerticalAngle
+XRFisheyeLayer.onredraw	attribute	declared		onredraw	XRFisheyeLayer	?	
+XRFisheyeLayer.space	attribute	declared		space	XRFisheyeLayer	?	
+XRFisheyeLayer.transform	attribute	declared		transform	XRFisheyeLayer	?	
+XRFisheyeLayer.visibleFieldOfView	attribute	declared		visible_field_of_view	XRFisheyeLayer	?	
+XRLayerEvent.layer	attribute	declared		layer	XRLayerEvent	no	Web/API/XRLayerEvent/layer
+XRLayerEvent.new	constructor	declared		new	XRLayerEvent	no	Web/API/XRLayerEvent/XRLayerEvent
+XRMediaBinding.createCylinderLayer	operation	declared		create_cylinder_layer	XRMediaBinding	no	Web/API/XRMediaBinding/createCylinderLayer
+XRMediaBinding.createEquirectLayer	operation	declared		create_equirect_layer	XRMediaBinding	no	Web/API/XRMediaBinding/createEquirectLayer
+XRMediaBinding.createFisheyeLayer	operation	declared		create_fisheye_layer	XRMediaBinding	?	
+XRMediaBinding.createQuadLayer	operation	declared		create_quad_layer	XRMediaBinding	no	Web/API/XRMediaBinding/createQuadLayer
+XRMediaBinding.new	constructor	declared		new	XRMediaBinding	no	Web/API/XRMediaBinding/XRMediaBinding
+XRProjectionLayer.deltaPose	attribute	declared		delta_pose	XRProjectionLayer	no	
+XRProjectionLayer.fixedFoveation	attribute	declared		fixed_foveation	XRProjectionLayer	no	Web/API/XRProjectionLayer/fixedFoveation
+XRProjectionLayer.ignoreDepthValues	attribute	declared		ignore_depth_values	XRProjectionLayer	no	Web/API/XRProjectionLayer/ignoreDepthValues
+XRProjectionLayer.textureArrayLength	attribute	declared		texture_array_length	XRProjectionLayer	no	Web/API/XRProjectionLayer/textureArrayLength
+XRProjectionLayer.textureHeight	attribute	declared		texture_height	XRProjectionLayer	no	Web/API/XRProjectionLayer/textureHeight
+XRProjectionLayer.textureWidth	attribute	declared		texture_width	XRProjectionLayer	no	Web/API/XRProjectionLayer/textureWidth
+XRQuadLayer.height	attribute	declared		height	XRQuadLayer	no	Web/API/XRQuadLayer/height
+XRQuadLayer.onredraw	attribute	declared		onredraw	XRQuadLayer	no	Web/API/XRQuadLayer/redraw_event
+XRQuadLayer.space	attribute	declared		space	XRQuadLayer	no	Web/API/XRQuadLayer/space
+XRQuadLayer.transform	attribute	declared		transform	XRQuadLayer	no	Web/API/XRQuadLayer/transform
+XRQuadLayer.width	attribute	declared		width	XRQuadLayer	no	Web/API/XRQuadLayer/width
+XRRenderState.layers	attribute	declared		layers	XRRenderState	no	Web/API/XRRenderState/layers
+XRSession.maxRenderLayers	attribute	declared		max_render_layers	XRSession	no	
+XRSubImage.viewport	attribute	declared		viewport	XRSubImage	no	Web/API/XRSubImage/viewport
+XRWebGLBinding.createCubeLayer	operation	declared		create_cube_layer	XRWebGLBinding	no	Web/API/XRWebGLBinding/createCubeLayer
+XRWebGLBinding.createCylinderLayer	operation	declared		create_cylinder_layer	XRWebGLBinding	no	Web/API/XRWebGLBinding/createCylinderLayer
+XRWebGLBinding.createEquirectLayer	operation	declared		create_equirect_layer	XRWebGLBinding	no	Web/API/XRWebGLBinding/createEquirectLayer
+XRWebGLBinding.createProjectionLayer	operation	declared		create_projection_layer	XRWebGLBinding	no	Web/API/XRWebGLBinding/createProjectionLayer
+XRWebGLBinding.createQuadLayer	operation	declared		create_quad_layer	XRWebGLBinding	no	Web/API/XRWebGLBinding/createQuadLayer
+XRWebGLBinding.foveateBoundTexture	operation	declared		foveate_bound_texture	XRWebGLBinding	no	
+XRWebGLBinding.getSubImage	operation	declared		get_sub_image	XRWebGLBinding	no	Web/API/XRWebGLBinding/getSubImage
+XRWebGLBinding.getViewSubImage	operation	declared		get_view_sub_image	XRWebGLBinding	no	Web/API/XRWebGLBinding/getViewSubImage
+XRWebGLBinding.nativeProjectionScaleFactor	attribute	declared		native_projection_scale_factor	XRWebGLBinding	no	Web/API/XRWebGLBinding/nativeProjectionScaleFactor
+XRWebGLBinding.new	constructor	declared		new	XRWebGLBinding	no	Web/API/XRWebGLBinding/XRWebGLBinding
+XRWebGLBinding.usesDepthValues	attribute	declared		uses_depth_values	XRWebGLBinding	no	
+XRWebGLSubImage.colorTexture	attribute	declared		color_texture	XRWebGLSubImage	no	Web/API/XRWebGLSubImage/colorTexture
+XRWebGLSubImage.colorTextureHeight	attribute	declared		color_texture_height	XRWebGLSubImage	no	Web/API/XRWebGLSubImage/colorTextureHeight
+XRWebGLSubImage.colorTextureWidth	attribute	declared		color_texture_width	XRWebGLSubImage	no	Web/API/XRWebGLSubImage/colorTextureWidth
+XRWebGLSubImage.depthStencilTexture	attribute	declared		depth_stencil_texture	XRWebGLSubImage	no	Web/API/XRWebGLSubImage/depthStencilTexture
+XRWebGLSubImage.depthStencilTextureHeight	attribute	declared		depth_stencil_texture_height	XRWebGLSubImage	no	
+XRWebGLSubImage.depthStencilTextureWidth	attribute	declared		depth_stencil_texture_width	XRWebGLSubImage	no	
+XRWebGLSubImage.imageIndex	attribute	declared		image_index	XRWebGLSubImage	no	Web/API/XRWebGLSubImage/imageIndex
+XRWebGLSubImage.motionVectorTexture	attribute	declared		motion_vector_texture	XRWebGLSubImage	no	

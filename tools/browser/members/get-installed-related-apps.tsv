@@ -1,0 +1,2 @@
+member	kind	status	waits for	name	types	mdn	page
+Navigator.getInstalledRelatedApps	operation	declared		get_installed_related_apps	Navigator	no	Web/API/Navigator/getInstalledRelatedApps

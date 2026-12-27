@@ -1,0 +1,13 @@
+member	kind	status	waits for	name	types	mdn	page
+CSSApplyBlockRule.getArguments	operation	declared		get_arguments	CSSApplyBlockRule	?	
+CSSApplyBlockRule.name	attribute	declared		name	CSSApplyBlockRule	?	
+CSSApplyStatementRule.getArguments	operation	declared		get_arguments	CSSApplyStatementRule	?	
+CSSApplyStatementRule.name	attribute	declared		name	CSSApplyStatementRule	?	
+CSSFunctionDeclarations.style	attribute	declared		style	CSSFunctionDeclarations	no	Web/API/CSSFunctionDeclarations/style
+CSSFunctionDescriptors.result	attribute	declared		result	CSSFunctionDescriptors	no	Web/API/CSSFunctionDescriptors/result
+CSSFunctionRule.getParameters	operation	declared		get_parameters	CSSFunctionRule	no	Web/API/CSSFunctionRule/getParameters
+CSSFunctionRule.name	attribute	declared		name	CSSFunctionRule	no	Web/API/CSSFunctionRule/name
+CSSFunctionRule.returnType	attribute	declared		return_type	CSSFunctionRule	no	Web/API/CSSFunctionRule/returnType
+CSSMixinRule.contents	attribute	declared		contents	CSSMixinRule	?	
+CSSMixinRule.getParameters	operation	declared		get_parameters	CSSMixinRule	?	
+CSSMixinRule.name	attribute	declared		name	CSSMixinRule	no	

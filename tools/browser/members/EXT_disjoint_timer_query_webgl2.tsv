@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+EXT_disjoint_timer_query_webgl2.GPU_DISJOINT_EXT	const	declared		GPU_DISJOINT_EXT	EXT_disjoint_timer_query_webgl2	?	
+EXT_disjoint_timer_query_webgl2.QUERY_COUNTER_BITS_EXT	const	declared		QUERY_COUNTER_BITS_EXT	EXT_disjoint_timer_query_webgl2	?	
+EXT_disjoint_timer_query_webgl2.TIMESTAMP_EXT	const	declared		TIMESTAMP_EXT	EXT_disjoint_timer_query_webgl2	?	
+EXT_disjoint_timer_query_webgl2.TIME_ELAPSED_EXT	const	declared		TIME_ELAPSED_EXT	EXT_disjoint_timer_query_webgl2	?	
+EXT_disjoint_timer_query_webgl2.queryCounterEXT	operation	declared		query_counter_ext	EXT_disjoint_timer_query_webgl2	no	

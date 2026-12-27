@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+SubtleCrypto.decapsulateBits	operation	declared		decapsulate_bits	SubtleCrypto	no	
+SubtleCrypto.decapsulateKey	operation	declared		decapsulate_key	SubtleCrypto	no	
+SubtleCrypto.encapsulateBits	operation	declared		encapsulate_bits	SubtleCrypto	no	
+SubtleCrypto.encapsulateKey	operation	declared		encapsulate_key	SubtleCrypto	no	
+SubtleCrypto.getPublicKey	operation	declared		get_public_key	SubtleCrypto	no	
+SubtleCrypto.static supports	operation	declared		supports	SubtleCrypto	no	

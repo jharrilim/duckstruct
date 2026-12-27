@@ -1,0 +1,21 @@
+member	kind	status	waits for	name	types	mdn	page
+Geolocation.clearWatch	operation	declared		clear_watch	Geolocation	yes	Web/API/Geolocation/clearWatch
+Geolocation.getCurrentPosition	operation	declared		get_current_position	Geolocation	yes	Web/API/Geolocation/getCurrentPosition
+Geolocation.watchPosition	operation	declared		watch_position	Geolocation	yes	Web/API/Geolocation/watchPosition
+GeolocationCoordinates.accuracy	attribute	declared		accuracy	GeolocationCoordinates	yes	Web/API/GeolocationCoordinates/accuracy
+GeolocationCoordinates.altitude	attribute	declared		altitude	GeolocationCoordinates	yes	Web/API/GeolocationCoordinates/altitude
+GeolocationCoordinates.altitudeAccuracy	attribute	declared		altitude_accuracy	GeolocationCoordinates	yes	Web/API/GeolocationCoordinates/altitudeAccuracy
+GeolocationCoordinates.heading	attribute	declared		heading	GeolocationCoordinates	yes	Web/API/GeolocationCoordinates/heading
+GeolocationCoordinates.latitude	attribute	declared		latitude	GeolocationCoordinates	yes	Web/API/GeolocationCoordinates/latitude
+GeolocationCoordinates.longitude	attribute	declared		longitude	GeolocationCoordinates	yes	Web/API/GeolocationCoordinates/longitude
+GeolocationCoordinates.speed	attribute	declared		speed	GeolocationCoordinates	yes	Web/API/GeolocationCoordinates/speed
+GeolocationCoordinates.toJSON	operation	declared		to_json	GeolocationCoordinates	yes	Web/API/GeolocationCoordinates/toJSON
+GeolocationPosition.coords	attribute	declared		coords	GeolocationPosition	yes	Web/API/GeolocationPosition/coords
+GeolocationPosition.timestamp	attribute	declared		timestamp	GeolocationPosition	yes	Web/API/GeolocationPosition/timestamp
+GeolocationPosition.toJSON	operation	declared		to_json	GeolocationPosition	yes	Web/API/GeolocationPosition/toJSON
+GeolocationPositionError.PERMISSION_DENIED	const	declared		PERMISSION_DENIED	GeolocationPositionError	?	
+GeolocationPositionError.POSITION_UNAVAILABLE	const	declared		POSITION_UNAVAILABLE	GeolocationPositionError	?	
+GeolocationPositionError.TIMEOUT	const	declared		TIMEOUT	GeolocationPositionError	?	
+GeolocationPositionError.code	attribute	declared		code	GeolocationPositionError	yes	Web/API/GeolocationPositionError/code
+GeolocationPositionError.message	attribute	declared		message	GeolocationPositionError	yes	Web/API/GeolocationPositionError/message
+Navigator.geolocation	attribute	declared		geolocation	Navigator	yes	Web/API/Navigator/geolocation

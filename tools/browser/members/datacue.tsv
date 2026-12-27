@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+DataCue.new	constructor	declared		new	DataCue	no	Web/API/DataCue/DataCue
+DataCue.type	attribute	declared		type	DataCue	no	Web/API/DataCue/type
+DataCue.value	attribute	declared		value	DataCue	no	Web/API/DataCue/value

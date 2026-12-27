@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+CSSContainerRule.conditions	attribute	declared		conditions	CSSContainerRule	yes	Web/API/CSSContainerRule/conditions
+CSSContainerRule.containerName	attribute	declared		container_name	CSSContainerRule	yes	Web/API/CSSContainerRule/containerName
+CSSContainerRule.containerQuery	attribute	declared		container_query	CSSContainerRule	yes	Web/API/CSSContainerRule/containerQuery
+CSSSupportsConditionRule.name	attribute	declared		name	CSSSupportsConditionRule	?	
+ContainerQueryList.matches	attribute	declared		matches	ContainerQueryList	?	
+ContainerQueryList.query	attribute	declared		query	ContainerQueryList	?	
+Element.matchContainer	operation	declared		match_container	Element	?	

@@ -1,0 +1,15 @@
+member	kind	status	waits for	name	types	mdn	page
+CSSCustomMediaRule.name	attribute	declared		name	CSSCustomMediaRule	?	
+CSSCustomMediaRule.query	attribute	declared		query	CSSCustomMediaRule	?	
+Navigator.preferences	attribute	declared		preferences	Navigator	no	Web/API/Navigator/preferences
+PreferenceManager.colorScheme	attribute	declared		color_scheme	PreferenceManager	no	Web/API/PreferenceManager/colorScheme
+PreferenceManager.contrast	attribute	declared		contrast	PreferenceManager	no	Web/API/PreferenceManager/contrast
+PreferenceManager.reducedData	attribute	declared		reduced_data	PreferenceManager	no	Web/API/PreferenceManager/reducedData
+PreferenceManager.reducedMotion	attribute	declared		reduced_motion	PreferenceManager	no	Web/API/PreferenceManager/reducedMotion
+PreferenceManager.reducedTransparency	attribute	declared		reduced_transparency	PreferenceManager	no	Web/API/PreferenceManager/reducedTransparency
+PreferenceObject.clearOverride	operation	declared		clear_override	PreferenceObject	no	Web/API/PreferenceObject/clearOverride
+PreferenceObject.onchange	attribute	declared		onchange	PreferenceObject	no	Web/API/PreferenceObject/change_event
+PreferenceObject.override	attribute	declared		override	PreferenceObject	no	Web/API/PreferenceObject/override
+PreferenceObject.requestOverride	operation	declared		request_override	PreferenceObject	no	Web/API/PreferenceObject/requestOverride
+PreferenceObject.validValues	attribute	declared		valid_values	PreferenceObject	no	Web/API/PreferenceObject/validValues
+PreferenceObject.value	attribute	declared		value	PreferenceObject	no	Web/API/PreferenceObject/value

@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+Document.hasStorageAccess	operation	declared		has_storage_access	Document	yes	Web/API/Document/hasStorageAccess
+Document.requestStorageAccess	operation	declared		request_storage_access	Document	yes	Web/API/Document/requestStorageAccess

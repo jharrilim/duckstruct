@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+Attribution.aggregationServices	attribute	declared		aggregation_services	Attribution	?	
+Attribution.measureConversion	operation	declared		measure_conversion	Attribution	?	
+Attribution.saveImpression	operation	declared		save_impression	Attribution	?	
+AttributionAggregationServices.get	operation	declared		get	AttributionAggregationServices	?	
+AttributionAggregationServices.has	operation	declared		has	AttributionAggregationServices	?	
+AttributionAggregationServices.size	attribute	declared		size	AttributionAggregationServices	?	
+Navigator.attribution	attribute	declared		attribution	Navigator	?	

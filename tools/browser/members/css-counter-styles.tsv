@@ -1,0 +1,13 @@
+member	kind	status	waits for	name	types	mdn	page
+CSSCounterStyleRule.additiveSymbols	attribute	declared		additive_symbols	CSSCounterStyleRule	yes	Web/API/CSSCounterStyleRule/additiveSymbols
+CSSCounterStyleRule.fallback	attribute	declared		fallback	CSSCounterStyleRule	yes	Web/API/CSSCounterStyleRule/fallback
+CSSCounterStyleRule.name	attribute	declared		name	CSSCounterStyleRule	yes	Web/API/CSSCounterStyleRule/name
+CSSCounterStyleRule.negative	attribute	declared		negative	CSSCounterStyleRule	yes	Web/API/CSSCounterStyleRule/negative
+CSSCounterStyleRule.pad	attribute	declared		pad	CSSCounterStyleRule	yes	Web/API/CSSCounterStyleRule/pad
+CSSCounterStyleRule.prefix	attribute	declared		prefix	CSSCounterStyleRule	yes	Web/API/CSSCounterStyleRule/prefix
+CSSCounterStyleRule.range	attribute	declared		range	CSSCounterStyleRule	yes	Web/API/CSSCounterStyleRule/range
+CSSCounterStyleRule.speakAs	attribute	declared		speak_as	CSSCounterStyleRule	yes	Web/API/CSSCounterStyleRule/speakAs
+CSSCounterStyleRule.suffix	attribute	declared		suffix	CSSCounterStyleRule	yes	Web/API/CSSCounterStyleRule/suffix
+CSSCounterStyleRule.symbols	attribute	declared		symbols	CSSCounterStyleRule	yes	Web/API/CSSCounterStyleRule/symbols
+CSSCounterStyleRule.system	attribute	declared		system	CSSCounterStyleRule	yes	Web/API/CSSCounterStyleRule/system
+CSSRule.COUNTER_STYLE_RULE	const	declared		COUNTER_STYLE_RULE	CSSRule	?	

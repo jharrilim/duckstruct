@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+AnimationEvent.animation	attribute	declared		animation	AnimationEvent	yes	Web/API/AnimationEvent/animation
+CSSAnimation.animationName	attribute	declared		animation_name	CSSAnimation	yes	Web/API/CSSAnimation/animationName

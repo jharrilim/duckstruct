@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+Navigator.canShare	operation	declared		can_share	Navigator	no	Web/API/Navigator/canShare
+Navigator.share	operation	declared		share	Navigator	no	Web/API/Navigator/share

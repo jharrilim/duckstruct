@@ -1,0 +1,22 @@
+member	kind	status	waits for	name	types	mdn	page
+CloseEvent.code	attribute	declared		code	CloseEvent	yes	Web/API/CloseEvent/code
+CloseEvent.new	constructor	declared		new	CloseEvent	yes	Web/API/CloseEvent/CloseEvent
+CloseEvent.reason	attribute	declared		reason	CloseEvent	yes	Web/API/CloseEvent/reason
+CloseEvent.wasClean	attribute	declared		was_clean	CloseEvent	yes	Web/API/CloseEvent/wasClean
+WebSocket.CLOSED	const	declared		CLOSED	WebSocket	?	
+WebSocket.CLOSING	const	declared		CLOSING	WebSocket	?	
+WebSocket.CONNECTING	const	declared		CONNECTING	WebSocket	?	
+WebSocket.OPEN	const	declared		OPEN	WebSocket	?	
+WebSocket.binaryType	attribute	declared		binary_type	WebSocket	yes	Web/API/WebSocket/binaryType
+WebSocket.bufferedAmount	attribute	declared		buffered_amount	WebSocket	yes	Web/API/WebSocket/bufferedAmount
+WebSocket.close	operation	declared		close	WebSocket	yes	Web/API/WebSocket/close
+WebSocket.extensions	attribute	declared		extensions	WebSocket	yes	Web/API/WebSocket/extensions
+WebSocket.new	constructor	declared		new	WebSocket	yes	Web/API/WebSocket/WebSocket
+WebSocket.onclose	attribute	declared		onclose	WebSocket	yes	Web/API/WebSocket/close_event
+WebSocket.onerror	attribute	declared		onerror	WebSocket	yes	Web/API/WebSocket/error_event
+WebSocket.onmessage	attribute	declared		onmessage	WebSocket	yes	Web/API/WebSocket/message_event
+WebSocket.onopen	attribute	declared		onopen	WebSocket	yes	Web/API/WebSocket/open_event
+WebSocket.protocol	attribute	declared		protocol	WebSocket	yes	Web/API/WebSocket/protocol
+WebSocket.readyState	attribute	declared		ready_state	WebSocket	yes	Web/API/WebSocket/readyState
+WebSocket.send	operation	declared		send	WebSocket	yes	Web/API/WebSocket/send
+WebSocket.url	attribute	declared		url	WebSocket	yes	Web/API/WebSocket/url

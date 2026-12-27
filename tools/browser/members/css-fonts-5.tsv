@@ -1,0 +1,43 @@
+member	kind	status	waits for	name	types	mdn	page
+CSSFontFaceDescriptors.ascent-override	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.ascentOverride	attribute	declared		ascent_override	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.descent-override	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.descentOverride	attribute	declared		descent_override	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.font-display	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.font-family	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.font-feature-settings	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.font-language-override	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.font-named-instance	attribute	left out	name		CSSFontFaceDescriptors	?	
+CSSFontFaceDescriptors.font-size	attribute	left out	name		CSSFontFaceDescriptors	?	
+CSSFontFaceDescriptors.font-stretch	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.font-style	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.font-variation-settings	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.font-weight	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.font-width	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.fontDisplay	attribute	declared		font_display	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.fontFamily	attribute	declared		font_family	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.fontFeatureSettings	attribute	declared		font_feature_settings	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.fontLanguageOverride	attribute	declared		font_language_override	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.fontNamedInstance	attribute	declared		font_named_instance	CSSFontFaceDescriptors	?	
+CSSFontFaceDescriptors.fontSize	attribute	declared		font_size	CSSFontFaceDescriptors	?	
+CSSFontFaceDescriptors.fontStretch	attribute	declared		font_stretch	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.fontStyle	attribute	declared		font_style	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.fontVariationSettings	attribute	declared		font_variation_settings	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.fontWeight	attribute	declared		font_weight	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.fontWidth	attribute	declared		font_width	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.line-gap-override	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.lineGapOverride	attribute	declared		line_gap_override	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.size-adjust	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.sizeAdjust	attribute	declared		size_adjust	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.src	attribute	declared		src	CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.subscript-position-override	attribute	left out	name		CSSFontFaceDescriptors	?	
+CSSFontFaceDescriptors.subscript-size-override	attribute	left out	name		CSSFontFaceDescriptors	?	
+CSSFontFaceDescriptors.subscriptPositionOverride	attribute	declared		subscript_position_override	CSSFontFaceDescriptors	?	
+CSSFontFaceDescriptors.subscriptSizeOverride	attribute	declared		subscript_size_override	CSSFontFaceDescriptors	?	
+CSSFontFaceDescriptors.superscript-position-override	attribute	left out	name		CSSFontFaceDescriptors	?	
+CSSFontFaceDescriptors.superscript-size-override	attribute	left out	name		CSSFontFaceDescriptors	?	
+CSSFontFaceDescriptors.superscriptPositionOverride	attribute	declared		superscript_position_override	CSSFontFaceDescriptors	?	
+CSSFontFaceDescriptors.superscriptSizeOverride	attribute	declared		superscript_size_override	CSSFontFaceDescriptors	?	
+CSSFontFaceDescriptors.unicode-range	attribute	left out	name		CSSFontFaceDescriptors	no	
+CSSFontFaceDescriptors.unicodeRange	attribute	declared		unicode_range	CSSFontFaceDescriptors	no	
+CSSFontFaceRule.style	attribute	declared		style	CSSFontFaceRule	yes	Web/API/CSSFontFaceRule/style

@@ -1,0 +1,18 @@
+member	kind	status	waits for	name	types	mdn	page
+Navigator.serial	attribute	declared		serial	Navigator	no	Web/API/Navigator/serial
+Serial.getPorts	operation	declared		get_ports	Serial	no	Web/API/Serial/getPorts
+Serial.onconnect	attribute	declared		onconnect	Serial	?	
+Serial.ondisconnect	attribute	declared		ondisconnect	Serial	?	
+Serial.requestPort	operation	declared		request_port	Serial	no	Web/API/Serial/requestPort
+SerialPort.close	operation	declared		close	SerialPort	no	Web/API/SerialPort/close
+SerialPort.connected	attribute	declared		connected	SerialPort	no	Web/API/SerialPort/connected
+SerialPort.forget	operation	declared		forget	SerialPort	no	Web/API/SerialPort/forget
+SerialPort.getInfo	operation	declared		get_info	SerialPort	no	Web/API/SerialPort/getInfo
+SerialPort.getSignals	operation	declared		get_signals	SerialPort	no	Web/API/SerialPort/getSignals
+SerialPort.onconnect	attribute	declared		onconnect	SerialPort	no	Web/API/SerialPort/connect_event
+SerialPort.ondisconnect	attribute	declared		ondisconnect	SerialPort	no	Web/API/SerialPort/disconnect_event
+SerialPort.open	operation	declared		open	SerialPort	no	Web/API/SerialPort/open
+SerialPort.readable	attribute	declared		readable	SerialPort	no	Web/API/SerialPort/readable
+SerialPort.setSignals	operation	declared		set_signals	SerialPort	no	Web/API/SerialPort/setSignals
+SerialPort.writable	attribute	declared		writable	SerialPort	no	Web/API/SerialPort/writable
+WorkerNavigator.serial	attribute	declared		serial	WorkerNavigator	no	Web/API/WorkerNavigator/serial

@@ -1,0 +1,186 @@
+member	kind	status	waits for	name	types	mdn	page
+CSS.Hz	operation	declared		hz	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.Q	operation	declared		q	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.cap	operation	declared		cap	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.ch	operation	declared		ch	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.cm	operation	declared		cm	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.cqb	operation	declared		cqb	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.cqh	operation	declared		cqh	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.cqi	operation	declared		cqi	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.cqmax	operation	declared		cqmax	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.cqmin	operation	declared		cqmin	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.cqw	operation	declared		cqw	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.deg	operation	declared		deg	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.dpcm	operation	declared		dpcm	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.dpi	operation	declared		dpi	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.dppx	operation	declared		dppx	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.dvb	operation	declared		dvb	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.dvh	operation	declared		dvh	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.dvi	operation	declared		dvi	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.dvmax	operation	declared		dvmax	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.dvmin	operation	declared		dvmin	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.dvw	operation	declared		dvw	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.em	operation	declared		em	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.ex	operation	declared		ex	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.fr	operation	declared		fr	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.grad	operation	declared		grad	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.ic	operation	declared		ic	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.in	operation	declared		in	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.kHz	operation	declared		khz	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.lh	operation	declared		lh	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.lvb	operation	declared		lvb	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.lvh	operation	declared		lvh	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.lvi	operation	declared		lvi	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.lvmax	operation	declared		lvmax	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.lvmin	operation	declared		lvmin	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.lvw	operation	declared		lvw	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.mm	operation	declared		mm	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.ms	operation	declared		ms	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.number	operation	declared		number	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.pc	operation	declared		pc	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.percent	operation	declared		percent	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.pt	operation	declared		pt	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.px	operation	declared		px	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.rad	operation	declared		rad	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.rcap	operation	declared		rcap	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.rch	operation	declared		rch	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.rem	operation	declared		rem	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.rex	operation	declared		rex	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.ric	operation	declared		ric	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.rlh	operation	declared		rlh	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.s	operation	declared		s	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.svb	operation	declared		svb	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.svh	operation	declared		svh	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.svi	operation	declared		svi	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.svmax	operation	declared		svmax	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.svmin	operation	declared		svmin	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.svw	operation	declared		svw	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.turn	operation	declared		turn	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.vb	operation	declared		vb	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.vh	operation	declared		vh	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.vi	operation	declared		vi	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.vmax	operation	declared		vmax	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.vmin	operation	declared		vmin	CSS	yes	Web/API/CSS/factory_functions_static
+CSS.vw	operation	declared		vw	CSS	yes	Web/API/CSS/factory_functions_static
+CSSColor.alpha	attribute	declared		alpha	CSSColor	?	
+CSSColor.channels	attribute	declared		channels	CSSColor	?	
+CSSColor.colorSpace	attribute	declared		color_space	CSSColor	?	
+CSSColor.new	constructor	declared		new	CSSColor	?	
+CSSColorValue.static parse	operation	declared		parse	CSSColorValue	no	
+CSSHSL.alpha	attribute	declared		alpha	CSSHSL	no	
+CSSHSL.h	attribute	declared		h	CSSHSL	no	
+CSSHSL.l	attribute	declared		l	CSSHSL	no	
+CSSHSL.new	constructor	declared		new	CSSHSL	no	
+CSSHSL.s	attribute	declared		s	CSSHSL	no	
+CSSHWB.alpha	attribute	declared		alpha	CSSHWB	no	
+CSSHWB.b	attribute	declared		b	CSSHWB	no	
+CSSHWB.h	attribute	declared		h	CSSHWB	no	
+CSSHWB.new	constructor	declared		new	CSSHWB	no	
+CSSHWB.w	attribute	declared		w	CSSHWB	no	
+CSSKeywordValue.new	constructor	declared		new	CSSKeywordValue	yes	Web/API/CSSKeywordValue/CSSKeywordValue
+CSSKeywordValue.value	attribute	declared		value	CSSKeywordValue	yes	Web/API/CSSKeywordValue/value
+CSSLCH.alpha	attribute	declared		alpha	CSSLCH	?	
+CSSLCH.c	attribute	declared		c	CSSLCH	?	
+CSSLCH.h	attribute	declared		h	CSSLCH	?	
+CSSLCH.l	attribute	declared		l	CSSLCH	?	
+CSSLCH.new	constructor	declared		new	CSSLCH	?	
+CSSLab.a	attribute	declared		a	CSSLab	?	
+CSSLab.alpha	attribute	declared		alpha	CSSLab	?	
+CSSLab.b	attribute	declared		b	CSSLab	?	
+CSSLab.l	attribute	declared		l	CSSLab	?	
+CSSLab.new	constructor	declared		new	CSSLab	?	
+CSSMathClamp.lower	attribute	declared		lower	CSSMathClamp	yes	Web/API/CSSMathClamp/lower
+CSSMathClamp.new	constructor	declared		new	CSSMathClamp	yes	Web/API/CSSMathClamp/CSSMathClamp
+CSSMathClamp.upper	attribute	declared		upper	CSSMathClamp	yes	Web/API/CSSMathClamp/upper
+CSSMathClamp.value	attribute	declared		value	CSSMathClamp	yes	Web/API/CSSMathClamp/value
+CSSMathInvert.new	constructor	declared		new	CSSMathInvert	yes	Web/API/CSSMathInvert/CSSMathInvert
+CSSMathInvert.value	attribute	declared		value	CSSMathInvert	yes	Web/API/CSSMathInvert/value
+CSSMathMax.new	constructor	declared		new	CSSMathMax	no	Web/API/CSSMathMax/CSSMathMax
+CSSMathMax.values	attribute	declared		values	CSSMathMax	yes	Web/API/CSSMathMax/values
+CSSMathMin.new	constructor	declared		new	CSSMathMin	no	Web/API/CSSMathMin/CSSMathMin
+CSSMathMin.values	attribute	declared		values	CSSMathMin	yes	Web/API/CSSMathMin/values
+CSSMathNegate.new	constructor	declared		new	CSSMathNegate	yes	Web/API/CSSMathNegate/CSSMathNegate
+CSSMathNegate.value	attribute	declared		value	CSSMathNegate	yes	Web/API/CSSMathNegate/value
+CSSMathProduct.new	constructor	declared		new	CSSMathProduct	no	Web/API/CSSMathProduct/CSSMathProduct
+CSSMathProduct.values	attribute	declared		values	CSSMathProduct	yes	Web/API/CSSMathProduct/values
+CSSMathSum.new	constructor	declared		new	CSSMathSum	no	Web/API/CSSMathSum/CSSMathSum
+CSSMathSum.values	attribute	declared		values	CSSMathSum	yes	Web/API/CSSMathSum/values
+CSSMathValue.operator	attribute	declared		operator	CSSMathValue	yes	Web/API/CSSMathValue/operator
+CSSMatrixComponent.matrix	attribute	declared		matrix	CSSMatrixComponent	yes	Web/API/CSSMatrixComponent/matrix
+CSSMatrixComponent.new	constructor	declared		new	CSSMatrixComponent	yes	Web/API/CSSMatrixComponent/CSSMatrixComponent
+CSSNumericArray.length	attribute	declared		length	CSSNumericArray	yes	Web/API/CSSNumericArray/length
+CSSNumericValue.add	operation	declared		add	CSSNumericValue	yes	Web/API/CSSNumericValue/add
+CSSNumericValue.div	operation	declared		div	CSSNumericValue	yes	Web/API/CSSNumericValue/div
+CSSNumericValue.equals	operation	declared		equals	CSSNumericValue	yes	Web/API/CSSNumericValue/equals
+CSSNumericValue.max	operation	declared		max	CSSNumericValue	yes	Web/API/CSSNumericValue/max
+CSSNumericValue.min	operation	declared		min	CSSNumericValue	yes	Web/API/CSSNumericValue/min
+CSSNumericValue.mul	operation	declared		mul	CSSNumericValue	yes	Web/API/CSSNumericValue/mul
+CSSNumericValue.static parse	operation	declared		parse	CSSNumericValue	yes	Web/API/CSSNumericValue/parse_static
+CSSNumericValue.sub	operation	declared		sub	CSSNumericValue	yes	Web/API/CSSNumericValue/sub
+CSSNumericValue.to	operation	declared		to	CSSNumericValue	yes	Web/API/CSSNumericValue/to
+CSSNumericValue.toSum	operation	declared		to_sum	CSSNumericValue	yes	Web/API/CSSNumericValue/toSum
+CSSNumericValue.type	operation	declared		type	CSSNumericValue	yes	Web/API/CSSNumericValue/type
+CSSOKLCH.alpha	attribute	declared		alpha	CSSOKLCH	?	
+CSSOKLCH.c	attribute	declared		c	CSSOKLCH	?	
+CSSOKLCH.h	attribute	declared		h	CSSOKLCH	?	
+CSSOKLCH.l	attribute	declared		l	CSSOKLCH	?	
+CSSOKLCH.new	constructor	declared		new	CSSOKLCH	?	
+CSSOKLab.a	attribute	declared		a	CSSOKLab	?	
+CSSOKLab.alpha	attribute	declared		alpha	CSSOKLab	?	
+CSSOKLab.b	attribute	declared		b	CSSOKLab	?	
+CSSOKLab.l	attribute	declared		l	CSSOKLab	?	
+CSSOKLab.new	constructor	declared		new	CSSOKLab	?	
+CSSPerspective.length	attribute	declared		length	CSSPerspective	yes	Web/API/CSSPerspective/length
+CSSPerspective.new	constructor	declared		new	CSSPerspective	yes	Web/API/CSSPerspective/CSSPerspective
+CSSRGB.alpha	attribute	declared		alpha	CSSRGB	no	
+CSSRGB.b	attribute	declared		b	CSSRGB	no	
+CSSRGB.g	attribute	declared		g	CSSRGB	no	
+CSSRGB.new	constructor	declared		new	CSSRGB	no	
+CSSRGB.r	attribute	declared		r	CSSRGB	no	
+CSSRotate.angle	attribute	declared		angle	CSSRotate	yes	Web/API/CSSRotate/angle
+CSSRotate.new	constructor	declared		new	CSSRotate	yes	Web/API/CSSRotate/CSSRotate
+CSSRotate.x	attribute	declared		x	CSSRotate	yes	Web/API/CSSRotate/x
+CSSRotate.y	attribute	declared		y	CSSRotate	yes	Web/API/CSSRotate/y
+CSSRotate.z	attribute	declared		z	CSSRotate	yes	Web/API/CSSRotate/z
+CSSScale.new	constructor	declared		new	CSSScale	yes	Web/API/CSSScale/CSSScale
+CSSScale.x	attribute	declared		x	CSSScale	yes	Web/API/CSSScale/x
+CSSScale.y	attribute	declared		y	CSSScale	yes	Web/API/CSSScale/y
+CSSScale.z	attribute	declared		z	CSSScale	yes	Web/API/CSSScale/z
+CSSSkew.ax	attribute	declared		ax	CSSSkew	yes	Web/API/CSSSkew/ax
+CSSSkew.ay	attribute	declared		ay	CSSSkew	yes	Web/API/CSSSkew/ay
+CSSSkew.new	constructor	declared		new	CSSSkew	yes	Web/API/CSSSkew/CSSSkew
+CSSSkewX.ax	attribute	declared		ax	CSSSkewX	yes	Web/API/CSSSkewX/ax
+CSSSkewX.new	constructor	declared		new	CSSSkewX	yes	Web/API/CSSSkewX/CSSSkewX
+CSSSkewY.ay	attribute	declared		ay	CSSSkewY	yes	Web/API/CSSSkewY/ay
+CSSSkewY.new	constructor	declared		new	CSSSkewY	yes	Web/API/CSSSkewY/CSSSkewY
+CSSStyleRule.styleMap	attribute	declared		style_map	CSSStyleRule	yes	Web/API/CSSStyleRule/styleMap
+CSSStyleValue.static parse	operation	declared		parse	CSSStyleValue	yes	Web/API/CSSStyleValue/parse_static
+CSSStyleValue.static parseAll	operation	declared		parse_all	CSSStyleValue	yes	Web/API/CSSStyleValue/parseAll_static
+CSSTransformComponent.is2D	attribute	declared		is_2d	CSSTransformComponent	yes	Web/API/CSSTransformComponent/is2D
+CSSTransformComponent.toMatrix	operation	declared		to_matrix	CSSTransformComponent	yes	Web/API/CSSTransformComponent/toMatrix
+CSSTransformValue.is2D	attribute	declared		is_2d	CSSTransformValue	yes	Web/API/CSSTransformValue/is2D
+CSSTransformValue.length	attribute	declared		length	CSSTransformValue	yes	Web/API/CSSTransformValue/length
+CSSTransformValue.new	constructor	declared		new	CSSTransformValue	yes	Web/API/CSSTransformValue/CSSTransformValue
+CSSTransformValue.toMatrix	operation	declared		to_matrix	CSSTransformValue	yes	Web/API/CSSTransformValue/toMatrix
+CSSTranslate.new	constructor	declared		new	CSSTranslate	yes	Web/API/CSSTranslate/CSSTranslate
+CSSTranslate.x	attribute	declared		x	CSSTranslate	yes	Web/API/CSSTranslate/x
+CSSTranslate.y	attribute	declared		y	CSSTranslate	yes	Web/API/CSSTranslate/y
+CSSTranslate.z	attribute	declared		z	CSSTranslate	yes	Web/API/CSSTranslate/z
+CSSUnitValue.new	constructor	declared		new	CSSUnitValue	yes	Web/API/CSSUnitValue/CSSUnitValue
+CSSUnitValue.unit	attribute	declared		unit	CSSUnitValue	yes	Web/API/CSSUnitValue/unit
+CSSUnitValue.value	attribute	declared		value	CSSUnitValue	yes	Web/API/CSSUnitValue/value
+CSSUnparsedValue.length	attribute	declared		length	CSSUnparsedValue	yes	Web/API/CSSUnparsedValue/length
+CSSUnparsedValue.new	constructor	declared		new	CSSUnparsedValue	yes	Web/API/CSSUnparsedValue/CSSUnparsedValue
+CSSVariableReferenceValue.fallback	attribute	declared		fallback	CSSVariableReferenceValue	yes	Web/API/CSSVariableReferenceValue/fallback
+CSSVariableReferenceValue.new	constructor	declared		new	CSSVariableReferenceValue	yes	Web/API/CSSVariableReferenceValue/CSSVariableReferenceValue
+CSSVariableReferenceValue.variable	attribute	declared		variable	CSSVariableReferenceValue	yes	Web/API/CSSVariableReferenceValue/variable
+Element.computedStyleMap	operation	declared		computed_style_map	Element	yes	Web/API/Element/computedStyleMap
+ElementCSSInlineStyle.attributeStyleMap	attribute	declared		attribute_style_map	HTMLElement MathMLElement SVGElement	yes	Web/API/HTMLElement/attributeStyleMap Web/API/MathMLElement/attributeStyleMap Web/API/SVGElement/attributeStyleMap
+StylePropertyMap.append	operation	declared		append	StylePropertyMap	yes	Web/API/StylePropertyMap/append
+StylePropertyMap.clear	operation	declared		clear	StylePropertyMap	yes	Web/API/StylePropertyMap/clear
+StylePropertyMap.delete	operation	declared		delete	StylePropertyMap	yes	Web/API/StylePropertyMap/delete
+StylePropertyMap.set	operation	declared		set	StylePropertyMap	yes	Web/API/StylePropertyMap/set
+StylePropertyMapReadOnly.get	operation	declared		get	StylePropertyMapReadOnly	yes	Web/API/StylePropertyMapReadOnly/get
+StylePropertyMapReadOnly.getAll	operation	declared		get_all	StylePropertyMapReadOnly	yes	Web/API/StylePropertyMapReadOnly/getAll
+StylePropertyMapReadOnly.has	operation	declared		has	StylePropertyMapReadOnly	yes	Web/API/StylePropertyMapReadOnly/has
+StylePropertyMapReadOnly.size	attribute	declared		size	StylePropertyMapReadOnly	yes	Web/API/StylePropertyMapReadOnly/size

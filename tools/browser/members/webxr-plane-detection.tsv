@@ -1,0 +1,10 @@
+member	kind	status	waits for	name	types	mdn	page
+XRFrame.detectedPlanes	attribute	declared		detected_planes	XRFrame	no	
+XRPlane.lastChangedTime	attribute	declared		last_changed_time	XRPlane	no	
+XRPlane.orientation	attribute	declared		orientation	XRPlane	no	
+XRPlane.planeSpace	attribute	declared		plane_space	XRPlane	no	
+XRPlane.polygon	attribute	declared		polygon	XRPlane	no	
+XRPlane.semanticLabel	attribute	declared		semantic_label	XRPlane	no	
+XRPlaneSet.has	operation	declared		has	XRPlaneSet	no	
+XRPlaneSet.size	attribute	declared		size	XRPlaneSet	no	
+XRSession.initiateRoomCapture	operation	declared		initiate_room_capture	XRSession	no	

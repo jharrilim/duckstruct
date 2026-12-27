@@ -1,0 +1,16 @@
+member	kind	status	waits for	name	types	mdn	page
+PerformanceLongTaskTiming.attribution	attribute	declared		attribution	PerformanceLongTaskTiming	no	Web/API/PerformanceLongTaskTiming/attribution
+PerformanceLongTaskTiming.duration	attribute	declared		duration	PerformanceLongTaskTiming	?	
+PerformanceLongTaskTiming.entryType	attribute	declared		entry_type	PerformanceLongTaskTiming	?	
+PerformanceLongTaskTiming.name	attribute	declared		name	PerformanceLongTaskTiming	?	
+PerformanceLongTaskTiming.startTime	attribute	declared		start_time	PerformanceLongTaskTiming	?	
+PerformanceLongTaskTiming.toJSON	operation	declared		to_json	PerformanceLongTaskTiming	no	Web/API/PerformanceLongTaskTiming/toJSON
+TaskAttributionTiming.containerId	attribute	declared		container_id	TaskAttributionTiming	no	Web/API/TaskAttributionTiming/containerId
+TaskAttributionTiming.containerName	attribute	declared		container_name	TaskAttributionTiming	no	Web/API/TaskAttributionTiming/containerName
+TaskAttributionTiming.containerSrc	attribute	declared		container_src	TaskAttributionTiming	no	Web/API/TaskAttributionTiming/containerSrc
+TaskAttributionTiming.containerType	attribute	declared		container_type	TaskAttributionTiming	no	Web/API/TaskAttributionTiming/containerType
+TaskAttributionTiming.duration	attribute	declared		duration	TaskAttributionTiming	?	
+TaskAttributionTiming.entryType	attribute	declared		entry_type	TaskAttributionTiming	?	
+TaskAttributionTiming.name	attribute	declared		name	TaskAttributionTiming	?	
+TaskAttributionTiming.startTime	attribute	declared		start_time	TaskAttributionTiming	?	
+TaskAttributionTiming.toJSON	operation	declared		to_json	TaskAttributionTiming	no	Web/API/TaskAttributionTiming/toJSON

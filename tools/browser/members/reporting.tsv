@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+ReportingObserver.disconnect	operation	declared		disconnect	ReportingObserver	yes	Web/API/ReportingObserver/disconnect
+ReportingObserver.new	constructor	declared		new	ReportingObserver	yes	Web/API/ReportingObserver/ReportingObserver
+ReportingObserver.observe	operation	declared		observe	ReportingObserver	yes	Web/API/ReportingObserver/observe
+ReportingObserver.takeRecords	operation	declared		take_records	ReportingObserver	yes	Web/API/ReportingObserver/takeRecords

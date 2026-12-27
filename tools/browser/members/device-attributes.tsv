@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+NavigatorManagedData.getAnnotatedAssetId	operation	declared		get_annotated_asset_id	NavigatorManagedData	?	
+NavigatorManagedData.getAnnotatedLocation	operation	declared		get_annotated_location	NavigatorManagedData	?	
+NavigatorManagedData.getDirectoryId	operation	declared		get_directory_id	NavigatorManagedData	?	
+NavigatorManagedData.getHostname	operation	declared		get_hostname	NavigatorManagedData	?	
+NavigatorManagedData.getSerialNumber	operation	declared		get_serial_number	NavigatorManagedData	?	

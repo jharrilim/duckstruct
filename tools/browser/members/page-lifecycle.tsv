@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+Client.lifecycleState	attribute	declared		lifecycle_state	Client	?	
+Document.onfreeze	attribute	declared		onfreeze	Document	no	
+Document.onresume	attribute	declared		onresume	Document	no	
+Document.wasDiscarded	attribute	declared		was_discarded	Document	no	

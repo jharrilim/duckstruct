@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+InputDeviceCapabilities.firesTouchEvents	attribute	declared		fires_touch_events	InputDeviceCapabilities	no	Web/API/InputDeviceCapabilities/firesTouchEvents
+InputDeviceCapabilities.new	constructor	declared		new	InputDeviceCapabilities	no	Web/API/InputDeviceCapabilities/InputDeviceCapabilities
+InputDeviceCapabilities.pointerMovementScrolls	attribute	declared		pointer_movement_scrolls	InputDeviceCapabilities	?	
+UIEvent.sourceCapabilities	attribute	declared		source_capabilities	UIEvent	no	Web/API/UIEvent/sourceCapabilities

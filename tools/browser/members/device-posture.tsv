@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+DevicePosture.onchange	attribute	declared		onchange	DevicePosture	no	Web/API/DevicePosture/change_event
+DevicePosture.type	attribute	declared		type	DevicePosture	no	Web/API/DevicePosture/type
+Navigator.devicePosture	attribute	declared		device_posture	Navigator	no	Web/API/Navigator/devicePosture

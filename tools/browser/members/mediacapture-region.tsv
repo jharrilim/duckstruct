@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+BrowserCaptureMediaStreamTrack.clone	operation	declared		clone	BrowserCaptureMediaStreamTrack	no	Web/API/BrowserCaptureMediaStreamTrack/clone
+BrowserCaptureMediaStreamTrack.cropTo	operation	declared		crop_to	BrowserCaptureMediaStreamTrack	no	Web/API/BrowserCaptureMediaStreamTrack/cropTo
+CropTarget.static fromElement	operation	declared		from_element	CropTarget	no	Web/API/CropTarget/fromElement_static

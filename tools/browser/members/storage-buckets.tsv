@@ -1,0 +1,14 @@
+member	kind	status	waits for	name	types	mdn	page
+NavigatorStorageBuckets.storageBuckets	attribute	declared		storage_buckets	Navigator WorkerNavigator	no	
+StorageBucket.caches	attribute	declared		caches	StorageBucket	no	
+StorageBucket.estimate	operation	declared		estimate	StorageBucket	no	
+StorageBucket.expires	operation	declared		expires	StorageBucket	no	
+StorageBucket.getDirectory	operation	declared		get_directory	StorageBucket	no	
+StorageBucket.indexedDB	attribute	declared		indexed_db	StorageBucket	no	
+StorageBucket.name	attribute	declared		name	StorageBucket	no	
+StorageBucket.persist	operation	declared		persist	StorageBucket	no	
+StorageBucket.persisted	operation	declared		persisted	StorageBucket	no	
+StorageBucket.setExpires	operation	declared		set_expires	StorageBucket	no	
+StorageBucketManager.delete	operation	declared		delete	StorageBucketManager	no	
+StorageBucketManager.keys	operation	declared		keys	StorageBucketManager	no	
+StorageBucketManager.open	operation	declared		open	StorageBucketManager	no	

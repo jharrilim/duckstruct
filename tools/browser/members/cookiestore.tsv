@@ -1,0 +1,19 @@
+member	kind	status	waits for	name	types	mdn	page
+CookieChangeEvent.changed	attribute	declared		changed	CookieChangeEvent	yes	Web/API/CookieChangeEvent/changed
+CookieChangeEvent.deleted	attribute	declared		deleted	CookieChangeEvent	yes	Web/API/CookieChangeEvent/deleted
+CookieChangeEvent.new	constructor	declared		new	CookieChangeEvent	yes	Web/API/CookieChangeEvent/CookieChangeEvent
+CookieStore.delete	operation	declared		delete	CookieStore	yes	Web/API/CookieStore/delete
+CookieStore.get	operation	declared		get	CookieStore	yes	Web/API/CookieStore/get
+CookieStore.getAll	operation	declared		get_all	CookieStore	yes	Web/API/CookieStore/getAll
+CookieStore.onchange	attribute	declared		onchange	CookieStore	yes	Web/API/CookieStore/change_event
+CookieStore.set	operation	declared		set	CookieStore	yes	Web/API/CookieStore/set
+CookieStoreManager.getSubscriptions	operation	declared		get_subscriptions	CookieStoreManager	no	Web/API/CookieStoreManager/getSubscriptions
+CookieStoreManager.subscribe	operation	declared		subscribe	CookieStoreManager	no	Web/API/CookieStoreManager/subscribe
+CookieStoreManager.unsubscribe	operation	declared		unsubscribe	CookieStoreManager	no	Web/API/CookieStoreManager/unsubscribe
+ExtendableCookieChangeEvent.changed	attribute	declared		changed	ExtendableCookieChangeEvent	no	Web/API/ExtendableCookieChangeEvent/changed
+ExtendableCookieChangeEvent.deleted	attribute	declared		deleted	ExtendableCookieChangeEvent	no	Web/API/ExtendableCookieChangeEvent/deleted
+ExtendableCookieChangeEvent.new	constructor	declared		new	ExtendableCookieChangeEvent	no	Web/API/ExtendableCookieChangeEvent/ExtendableCookieChangeEvent
+ServiceWorkerGlobalScope.cookieStore	attribute	declared		cookie_store	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/cookieStore
+ServiceWorkerGlobalScope.oncookiechange	attribute	declared		oncookiechange	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/cookiechange_event
+ServiceWorkerRegistration.cookies	attribute	declared		cookies	ServiceWorkerRegistration	no	Web/API/ServiceWorkerRegistration/cookies
+Window.cookieStore	attribute	declared		cookie_store	Window	yes	Web/API/Window/cookieStore

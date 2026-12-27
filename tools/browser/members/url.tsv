@@ -1,0 +1,26 @@
+member	kind	status	waits for	name	types	mdn	page
+URL.hash	attribute	declared		hash	URL	yes	Web/API/URL/hash
+URL.host	attribute	declared		host	URL	yes	Web/API/URL/host
+URL.hostname	attribute	declared		hostname	URL	yes	Web/API/URL/hostname
+URL.href	attribute	declared		href	URL	yes	Web/API/URL/href
+URL.new	constructor	declared		new	URL	yes	Web/API/URL/URL
+URL.origin	attribute	declared		origin	URL	yes	Web/API/URL/origin
+URL.password	attribute	declared		password	URL	yes	Web/API/URL/password
+URL.pathname	attribute	declared		pathname	URL	yes	Web/API/URL/pathname
+URL.port	attribute	declared		port	URL	yes	Web/API/URL/port
+URL.protocol	attribute	declared		protocol	URL	yes	Web/API/URL/protocol
+URL.search	attribute	declared		search	URL	yes	Web/API/URL/search
+URL.searchParams	attribute	declared		search_params	URL	yes	Web/API/URL/searchParams
+URL.static canParse	operation	declared		can_parse	URL	yes	Web/API/URL/canParse_static
+URL.static parse	operation	declared		parse	URL	yes	Web/API/URL/parse_static
+URL.toJSON	operation	declared		to_json	URL	yes	Web/API/URL/toJSON
+URL.username	attribute	declared		username	URL	yes	Web/API/URL/username
+URLSearchParams.append	operation	declared		append	URLSearchParams	yes	Web/API/URLSearchParams/append
+URLSearchParams.delete	operation	declared		delete	URLSearchParams	yes	Web/API/URLSearchParams/delete
+URLSearchParams.get	operation	declared		get	URLSearchParams	yes	Web/API/URLSearchParams/get
+URLSearchParams.getAll	operation	declared		get_all	URLSearchParams	yes	Web/API/URLSearchParams/getAll
+URLSearchParams.has	operation	declared		has	URLSearchParams	yes	Web/API/URLSearchParams/has
+URLSearchParams.new	constructor	declared		new	URLSearchParams	yes	Web/API/URLSearchParams/URLSearchParams
+URLSearchParams.set	operation	declared		set	URLSearchParams	yes	Web/API/URLSearchParams/set
+URLSearchParams.size	attribute	declared		size	URLSearchParams	yes	Web/API/URLSearchParams/size
+URLSearchParams.sort	operation	declared		sort	URLSearchParams	yes	Web/API/URLSearchParams/sort

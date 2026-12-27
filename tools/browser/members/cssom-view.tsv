@@ -1,0 +1,91 @@
+member	kind	status	waits for	name	types	mdn	page
+CaretPosition.getClientRect	operation	declared		get_client_rect	CaretPosition	yes	Web/API/CaretPosition/getClientRect
+CaretPosition.offset	attribute	declared		offset	CaretPosition	yes	Web/API/CaretPosition/offset
+CaretPosition.offsetNode	attribute	declared		offset_node	CaretPosition	yes	Web/API/CaretPosition/offsetNode
+Document.caretPositionFromPoint	operation	declared		caret_position_from_point	Document	yes	Web/API/Document/caretPositionFromPoint
+Document.elementFromPoint	operation	declared		element_from_point	Document	yes	Web/API/Document/elementFromPoint
+Document.elementsFromPoint	operation	declared		elements_from_point	Document	yes	Web/API/Document/elementsFromPoint
+Document.scrollingElement	attribute	declared		scrolling_element	Document	yes	Web/API/Document/scrollingElement
+Element.checkVisibility	operation	declared		check_visibility	Element	yes	Web/API/Element/checkVisibility
+Element.clientHeight	attribute	declared		client_height	Element	yes	Web/API/Element/clientHeight
+Element.clientLeft	attribute	declared		client_left	Element	yes	Web/API/Element/clientLeft
+Element.clientTop	attribute	declared		client_top	Element	yes	Web/API/Element/clientTop
+Element.clientWidth	attribute	declared		client_width	Element	yes	Web/API/Element/clientWidth
+Element.currentCSSZoom	attribute	declared		current_css_zoom	Element	yes	Web/API/Element/currentCSSZoom
+Element.getBoundingClientRect	operation	declared		get_bounding_client_rect	Element	yes	Web/API/Element/getBoundingClientRect
+Element.getClientRects	operation	declared		get_client_rects	Element	yes	Web/API/Element/getClientRects
+Element.scroll	operation	declared		scroll	Element	yes	Web/API/Element/scroll
+Element.scrollBy	operation	declared		scroll_by	Element	yes	Web/API/Element/scrollBy
+Element.scrollHeight	attribute	declared		scroll_height	Element	yes	Web/API/Element/scrollHeight
+Element.scrollIntoView	operation	declared		scroll_into_view	Element	yes	Web/API/Element/scrollIntoView
+Element.scrollLeft	attribute	declared		scroll_left	Element	yes	Web/API/Element/scrollLeft
+Element.scrollTo	operation	declared		scroll_to	Element	yes	Web/API/Element/scrollTo
+Element.scrollTop	attribute	declared		scroll_top	Element	yes	Web/API/Element/scrollTop
+Element.scrollWidth	attribute	declared		scroll_width	Element	yes	Web/API/Element/scrollWidth
+GeometryUtils.convertPointFromNode	operation	declared		convert_point_from_node	CSSPseudoElement Document Element Text	no	
+GeometryUtils.convertQuadFromNode	operation	declared		convert_quad_from_node	CSSPseudoElement Document Element Text	no	
+GeometryUtils.convertRectFromNode	operation	declared		convert_rect_from_node	CSSPseudoElement Document Element Text	no	
+GeometryUtils.getBoxQuads	operation	declared		get_box_quads	CSSPseudoElement Document Element Text	no	
+HTMLElement.offsetHeight	attribute	declared		offset_height	HTMLElement	yes	Web/API/HTMLElement/offsetHeight
+HTMLElement.offsetLeft	attribute	declared		offset_left	HTMLElement	yes	Web/API/HTMLElement/offsetLeft
+HTMLElement.offsetParent	attribute	declared		offset_parent	HTMLElement	yes	Web/API/HTMLElement/offsetParent
+HTMLElement.offsetTop	attribute	declared		offset_top	HTMLElement	yes	Web/API/HTMLElement/offsetTop
+HTMLElement.offsetWidth	attribute	declared		offset_width	HTMLElement	yes	Web/API/HTMLElement/offsetWidth
+HTMLElement.scrollParent	attribute	declared		scroll_parent	HTMLElement	no	
+HTMLImageElement.x	attribute	declared		x	HTMLImageElement	yes	Web/API/HTMLImageElement/x
+HTMLImageElement.y	attribute	declared		y	HTMLImageElement	yes	Web/API/HTMLImageElement/y
+MediaQueryList.addListener	operation	declared		add_listener	MediaQueryList	yes	Web/API/MediaQueryList/addListener
+MediaQueryList.matches	attribute	declared		matches	MediaQueryList	yes	Web/API/MediaQueryList/matches
+MediaQueryList.media	attribute	declared		media	MediaQueryList	yes	Web/API/MediaQueryList/media
+MediaQueryList.onchange	attribute	declared		onchange	MediaQueryList	yes	Web/API/MediaQueryList/change_event
+MediaQueryList.removeListener	operation	declared		remove_listener	MediaQueryList	yes	Web/API/MediaQueryList/removeListener
+MediaQueryListEvent.matches	attribute	declared		matches	MediaQueryListEvent	yes	Web/API/MediaQueryListEvent/matches
+MediaQueryListEvent.media	attribute	declared		media	MediaQueryListEvent	yes	Web/API/MediaQueryListEvent/media
+MediaQueryListEvent.new	constructor	declared		new	MediaQueryListEvent	yes	Web/API/MediaQueryListEvent/MediaQueryListEvent
+MouseEvent.offsetX	attribute	declared		offset_x	MouseEvent	yes	Web/API/MouseEvent/offsetX
+MouseEvent.offsetY	attribute	declared		offset_y	MouseEvent	yes	Web/API/MouseEvent/offsetY
+MouseEvent.pageX	attribute	declared		page_x	MouseEvent	yes	Web/API/MouseEvent/pageX
+MouseEvent.pageY	attribute	declared		page_y	MouseEvent	yes	Web/API/MouseEvent/pageY
+MouseEvent.x	attribute	declared		x	MouseEvent	yes	Web/API/MouseEvent/x
+MouseEvent.y	attribute	declared		y	MouseEvent	yes	Web/API/MouseEvent/y
+Range.getBoundingClientRect	operation	declared		get_bounding_client_rect	Range	yes	Web/API/Range/getBoundingClientRect
+Range.getClientRects	operation	declared		get_client_rects	Range	yes	Web/API/Range/getClientRects
+Screen.availHeight	attribute	declared		avail_height	Screen	yes	Web/API/Screen/availHeight
+Screen.availWidth	attribute	declared		avail_width	Screen	yes	Web/API/Screen/availWidth
+Screen.colorDepth	attribute	declared		color_depth	Screen	yes	Web/API/Screen/colorDepth
+Screen.height	attribute	declared		height	Screen	yes	Web/API/Screen/height
+Screen.pixelDepth	attribute	declared		pixel_depth	Screen	yes	Web/API/Screen/pixelDepth
+Screen.width	attribute	declared		width	Screen	yes	Web/API/Screen/width
+VisualViewport.height	attribute	declared		height	VisualViewport	yes	Web/API/VisualViewport/height
+VisualViewport.offsetLeft	attribute	declared		offset_left	VisualViewport	yes	Web/API/VisualViewport/offsetLeft
+VisualViewport.offsetTop	attribute	declared		offset_top	VisualViewport	yes	Web/API/VisualViewport/offsetTop
+VisualViewport.onresize	attribute	declared		onresize	VisualViewport	yes	Web/API/VisualViewport/resize_event
+VisualViewport.onscroll	attribute	declared		onscroll	VisualViewport	yes	Web/API/VisualViewport/scroll_event
+VisualViewport.onscrollend	attribute	declared		onscrollend	VisualViewport	no	Web/API/VisualViewport/scrollend_event
+VisualViewport.pageLeft	attribute	declared		page_left	VisualViewport	yes	Web/API/VisualViewport/pageLeft
+VisualViewport.pageTop	attribute	declared		page_top	VisualViewport	yes	Web/API/VisualViewport/pageTop
+VisualViewport.scale	attribute	declared		scale	VisualViewport	yes	Web/API/VisualViewport/scale
+VisualViewport.width	attribute	declared		width	VisualViewport	yes	Web/API/VisualViewport/width
+Window.devicePixelRatio	attribute	declared		device_pixel_ratio	Window	yes	Web/API/Window/devicePixelRatio
+Window.innerHeight	attribute	declared		inner_height	Window	yes	Web/API/Window/innerHeight
+Window.innerWidth	attribute	declared		inner_width	Window	yes	Web/API/Window/innerWidth
+Window.matchMedia	operation	declared		match_media	Window	yes	Web/API/Window/matchMedia
+Window.moveBy	operation	declared		move_by	Window	yes	Web/API/Window/moveBy
+Window.moveTo	operation	declared		move_to	Window	yes	Web/API/Window/moveTo
+Window.outerHeight	attribute	declared		outer_height	Window	yes	Web/API/Window/outerHeight
+Window.outerWidth	attribute	declared		outer_width	Window	yes	Web/API/Window/outerWidth
+Window.pageXOffset	attribute	declared		page_x_offset	Window	?	
+Window.pageYOffset	attribute	declared		page_y_offset	Window	?	
+Window.resizeBy	operation	declared		resize_by	Window	yes	Web/API/Window/resizeBy
+Window.resizeTo	operation	declared		resize_to	Window	yes	Web/API/Window/resizeTo
+Window.screen	attribute	declared		screen	Window	yes	Web/API/Window/screen
+Window.screenLeft	attribute	declared		screen_left	Window	yes	Web/API/Window/screenLeft
+Window.screenTop	attribute	declared		screen_top	Window	yes	Web/API/Window/screenTop
+Window.screenX	attribute	declared		screen_x	Window	yes	Web/API/Window/screenX
+Window.screenY	attribute	declared		screen_y	Window	yes	Web/API/Window/screenY
+Window.scroll	operation	declared		scroll	Window	yes	Web/API/Window/scroll
+Window.scrollBy	operation	declared		scroll_by	Window	yes	Web/API/Window/scrollBy
+Window.scrollTo	operation	declared		scroll_to	Window	yes	Web/API/Window/scrollTo
+Window.scrollX	attribute	declared		scroll_x	Window	yes	Web/API/Window/scrollX
+Window.scrollY	attribute	declared		scroll_y	Window	yes	Web/API/Window/scrollY
+Window.visualViewport	attribute	declared		visual_viewport	Window	yes	Web/API/Window/visualViewport

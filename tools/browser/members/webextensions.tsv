@@ -1,0 +1,11 @@
+member	kind	status	waits for	name	types	mdn	page
+Alarms.clear	operation	declared		clear	Alarms	?	
+Alarms.clearAll	operation	declared		clear_all	Alarms	?	
+Alarms.create	operation	declared		create	Alarms	?	
+Alarms.get	operation	declared		get	Alarms	?	
+Alarms.getAll	operation	declared		get_all	Alarms	?	
+Alarms.onAlarm	attribute	declared		on_alarm	Alarms	?	
+Browser.alarms	attribute	declared		alarms	Browser	?	
+OnAlarmEvent.addListener	operation	declared		add_listener	OnAlarmEvent	?	
+OnAlarmEvent.hasListener	operation	declared		has_listener	OnAlarmEvent	?	
+OnAlarmEvent.removeListener	operation	declared		remove_listener	OnAlarmEvent	?	

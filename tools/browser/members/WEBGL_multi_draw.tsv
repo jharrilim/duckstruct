@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_multi_draw.multiDrawArraysInstancedWEBGL	operation	declared		multi_draw_arrays_instanced_webgl	WEBGL_multi_draw	no	Web/API/WEBGL_multi_draw/multiDrawArraysInstancedWEBGL
+WEBGL_multi_draw.multiDrawArraysWEBGL	operation	declared		multi_draw_arrays_webgl	WEBGL_multi_draw	no	Web/API/WEBGL_multi_draw/multiDrawArraysWEBGL
+WEBGL_multi_draw.multiDrawElementsInstancedWEBGL	operation	declared		multi_draw_elements_instanced_webgl	WEBGL_multi_draw	no	Web/API/WEBGL_multi_draw/multiDrawElementsInstancedWEBGL
+WEBGL_multi_draw.multiDrawElementsWEBGL	operation	declared		multi_draw_elements_webgl	WEBGL_multi_draw	no	Web/API/WEBGL_multi_draw/multiDrawElementsWEBGL

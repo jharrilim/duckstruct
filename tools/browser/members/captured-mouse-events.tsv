@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+CaptureController.oncapturedmousechange	attribute	declared		oncapturedmousechange	CaptureController	?	
+CapturedMouseEvent.new	constructor	declared		new	CapturedMouseEvent	?	
+CapturedMouseEvent.surfaceX	attribute	declared		surface_x	CapturedMouseEvent	?	
+CapturedMouseEvent.surfaceY	attribute	declared		surface_y	CapturedMouseEvent	?	

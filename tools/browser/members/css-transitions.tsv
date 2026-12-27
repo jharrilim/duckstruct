@@ -1,0 +1,9 @@
+member	kind	status	waits for	name	types	mdn	page
+GlobalEventHandlers.ontransitioncancel	attribute	declared		ontransitioncancel	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/transitioncancel_event Web/API/Element/transitioncancel_event Web/API/Element/transitioncancel_event Web/API/Element/transitioncancel_event Web/API/Element/transitioncancel_event
+GlobalEventHandlers.ontransitionend	attribute	declared		ontransitionend	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/transitionend_event Web/API/Element/transitionend_event Web/API/Element/transitionend_event Web/API/Element/transitionend_event Web/API/Element/transitionend_event
+GlobalEventHandlers.ontransitionrun	attribute	declared		ontransitionrun	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/transitionrun_event Web/API/Element/transitionrun_event Web/API/Element/transitionrun_event Web/API/Element/transitionrun_event Web/API/Element/transitionrun_event
+GlobalEventHandlers.ontransitionstart	attribute	declared		ontransitionstart	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/transitionstart_event Web/API/Element/transitionstart_event Web/API/Element/transitionstart_event Web/API/Element/transitionstart_event Web/API/Element/transitionstart_event
+TransitionEvent.elapsedTime	attribute	declared		elapsed_time	TransitionEvent	yes	Web/API/TransitionEvent/elapsedTime
+TransitionEvent.new	constructor	declared		new	TransitionEvent	yes	Web/API/TransitionEvent/TransitionEvent
+TransitionEvent.propertyName	attribute	declared		property_name	TransitionEvent	yes	Web/API/TransitionEvent/propertyName
+TransitionEvent.pseudoElement	attribute	declared		pseudo_element	TransitionEvent	yes	Web/API/TransitionEvent/pseudoElement

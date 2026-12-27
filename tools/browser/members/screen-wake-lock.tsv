@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+Navigator.wakeLock	attribute	declared		wake_lock	Navigator	yes	Web/API/Navigator/wakeLock
+WakeLock.request	operation	declared		request	WakeLock	yes	Web/API/WakeLock/request
+WakeLockSentinel.onrelease	attribute	declared		onrelease	WakeLockSentinel	yes	Web/API/WakeLockSentinel/release_event
+WakeLockSentinel.release	operation	declared		release	WakeLockSentinel	yes	Web/API/WakeLockSentinel/release
+WakeLockSentinel.released	attribute	declared		released	WakeLockSentinel	yes	Web/API/WakeLockSentinel/released
+WakeLockSentinel.type	attribute	declared		type	WakeLockSentinel	yes	Web/API/WakeLockSentinel/type

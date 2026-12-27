@@ -1,0 +1,23 @@
+member	kind	status	waits for	name	types	mdn	page
+BlobEvent.data	attribute	declared		data	BlobEvent	yes	Web/API/BlobEvent/data
+BlobEvent.new	constructor	declared		new	BlobEvent	yes	Web/API/BlobEvent/BlobEvent
+BlobEvent.timecode	attribute	declared		timecode	BlobEvent	no	Web/API/BlobEvent/timecode
+MediaRecorder.audioBitrateMode	attribute	declared		audio_bitrate_mode	MediaRecorder	no	Web/API/MediaRecorder/audioBitrateMode
+MediaRecorder.audioBitsPerSecond	attribute	declared		audio_bits_per_second	MediaRecorder	yes	Web/API/MediaRecorder/audioBitsPerSecond
+MediaRecorder.mimeType	attribute	declared		mime_type	MediaRecorder	yes	Web/API/MediaRecorder/mimeType
+MediaRecorder.new	constructor	declared		new	MediaRecorder	yes	Web/API/MediaRecorder/MediaRecorder
+MediaRecorder.ondataavailable	attribute	declared		ondataavailable	MediaRecorder	yes	Web/API/MediaRecorder/dataavailable_event
+MediaRecorder.onerror	attribute	declared		onerror	MediaRecorder	yes	Web/API/MediaRecorder/error_event
+MediaRecorder.onpause	attribute	declared		onpause	MediaRecorder	yes	Web/API/MediaRecorder/pause_event
+MediaRecorder.onresume	attribute	declared		onresume	MediaRecorder	yes	Web/API/MediaRecorder/resume_event
+MediaRecorder.onstart	attribute	declared		onstart	MediaRecorder	yes	Web/API/MediaRecorder/start_event
+MediaRecorder.onstop	attribute	declared		onstop	MediaRecorder	yes	Web/API/MediaRecorder/stop_event
+MediaRecorder.pause	operation	declared		pause	MediaRecorder	yes	Web/API/MediaRecorder/pause
+MediaRecorder.requestData	operation	declared		request_data	MediaRecorder	yes	Web/API/MediaRecorder/requestData
+MediaRecorder.resume	operation	declared		resume	MediaRecorder	yes	Web/API/MediaRecorder/resume
+MediaRecorder.start	operation	declared		start	MediaRecorder	yes	Web/API/MediaRecorder/start
+MediaRecorder.state	attribute	declared		state	MediaRecorder	yes	Web/API/MediaRecorder/state
+MediaRecorder.static isTypeSupported	operation	declared		is_type_supported	MediaRecorder	yes	Web/API/MediaRecorder/isTypeSupported_static
+MediaRecorder.stop	operation	declared		stop	MediaRecorder	yes	Web/API/MediaRecorder/stop
+MediaRecorder.stream	attribute	declared		stream	MediaRecorder	yes	Web/API/MediaRecorder/stream
+MediaRecorder.videoBitsPerSecond	attribute	declared		video_bits_per_second	MediaRecorder	yes	Web/API/MediaRecorder/videoBitsPerSecond

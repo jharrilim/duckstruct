@@ -1,0 +1,9 @@
+member	kind	status	waits for	name	types	mdn	page
+SVGPathData.getPathData	operation	declared		get_path_data	SVGPathElement	no	Web/API/SVGPathElement/getPathData
+SVGPathData.setPathData	operation	declared		set_path_data	SVGPathElement	no	Web/API/SVGPathElement/setPathData
+SVGPathElement.getPathSegmentAtLength	operation	declared		get_path_segment_at_length	SVGPathElement	no	Web/API/SVGPathElement/getPathSegmentAtLength
+SVGPathElement.getPointAtLength	operation	declared		get_point_at_length	SVGPathElement	yes	Web/API/SVGPathElement/getPointAtLength
+SVGPathElement.getTotalLength	operation	declared		get_total_length	SVGPathElement	yes	Web/API/SVGPathElement/getTotalLength
+SVGPathElement.pathLength	attribute	declared		path_length	SVGPathElement	yes	Web/API/SVGPathElement/pathLength
+SVGPathSegment.type	attribute	declared		type	SVGPathSegment	?	
+SVGPathSegment.values	attribute	declared		values	SVGPathSegment	?	

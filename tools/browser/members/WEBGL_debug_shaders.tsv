@@ -1,0 +1,2 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_debug_shaders.getTranslatedShaderSource	operation	declared		get_translated_shader_source	WEBGL_debug_shaders	yes	Web/API/WEBGL_debug_shaders/getTranslatedShaderSource

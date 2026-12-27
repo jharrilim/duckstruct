@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+HTMLVideoElement.cancelVideoFrameCallback	operation	declared		cancel_video_frame_callback	HTMLVideoElement	yes	Web/API/HTMLVideoElement/cancelVideoFrameCallback
+HTMLVideoElement.requestVideoFrameCallback	operation	declared		request_video_frame_callback	HTMLVideoElement	yes	Web/API/HTMLVideoElement/requestVideoFrameCallback

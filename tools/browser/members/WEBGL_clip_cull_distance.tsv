@@ -1,0 +1,12 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_clip_cull_distance.CLIP_DISTANCE0_WEBGL	const	declared		CLIP_DISTANCE0_WEBGL	WEBGL_clip_cull_distance	?	
+WEBGL_clip_cull_distance.CLIP_DISTANCE1_WEBGL	const	declared		CLIP_DISTANCE1_WEBGL	WEBGL_clip_cull_distance	?	
+WEBGL_clip_cull_distance.CLIP_DISTANCE2_WEBGL	const	declared		CLIP_DISTANCE2_WEBGL	WEBGL_clip_cull_distance	?	
+WEBGL_clip_cull_distance.CLIP_DISTANCE3_WEBGL	const	declared		CLIP_DISTANCE3_WEBGL	WEBGL_clip_cull_distance	?	
+WEBGL_clip_cull_distance.CLIP_DISTANCE4_WEBGL	const	declared		CLIP_DISTANCE4_WEBGL	WEBGL_clip_cull_distance	?	
+WEBGL_clip_cull_distance.CLIP_DISTANCE5_WEBGL	const	declared		CLIP_DISTANCE5_WEBGL	WEBGL_clip_cull_distance	?	
+WEBGL_clip_cull_distance.CLIP_DISTANCE6_WEBGL	const	declared		CLIP_DISTANCE6_WEBGL	WEBGL_clip_cull_distance	?	
+WEBGL_clip_cull_distance.CLIP_DISTANCE7_WEBGL	const	declared		CLIP_DISTANCE7_WEBGL	WEBGL_clip_cull_distance	?	
+WEBGL_clip_cull_distance.MAX_CLIP_DISTANCES_WEBGL	const	declared		MAX_CLIP_DISTANCES_WEBGL	WEBGL_clip_cull_distance	?	
+WEBGL_clip_cull_distance.MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL	const	declared		MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL	WEBGL_clip_cull_distance	?	
+WEBGL_clip_cull_distance.MAX_CULL_DISTANCES_WEBGL	const	declared		MAX_CULL_DISTANCES_WEBGL	WEBGL_clip_cull_distance	?	

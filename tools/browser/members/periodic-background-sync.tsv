@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+PeriodicSyncEvent.new	constructor	declared		new	PeriodicSyncEvent	no	Web/API/PeriodicSyncEvent/PeriodicSyncEvent
+PeriodicSyncEvent.tag	attribute	declared		tag	PeriodicSyncEvent	no	Web/API/PeriodicSyncEvent/tag
+PeriodicSyncManager.getTags	operation	declared		get_tags	PeriodicSyncManager	no	Web/API/PeriodicSyncManager/getTags
+PeriodicSyncManager.register	operation	declared		register	PeriodicSyncManager	no	Web/API/PeriodicSyncManager/register
+PeriodicSyncManager.unregister	operation	declared		unregister	PeriodicSyncManager	no	Web/API/PeriodicSyncManager/unregister
+ServiceWorkerGlobalScope.onperiodicsync	attribute	declared		onperiodicsync	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/periodicsync_event
+ServiceWorkerRegistration.periodicSync	attribute	declared		periodic_sync	ServiceWorkerRegistration	no	Web/API/ServiceWorkerRegistration/periodicSync

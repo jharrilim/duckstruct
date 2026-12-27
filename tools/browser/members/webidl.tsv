@@ -1,0 +1,33 @@
+member	kind	status	waits for	name	types	mdn	page
+DOMException.ABORT_ERR	const	declared		ABORT_ERR	DOMException	?	
+DOMException.DATA_CLONE_ERR	const	declared		DATA_CLONE_ERR	DOMException	?	
+DOMException.DOMSTRING_SIZE_ERR	const	declared		DOMSTRING_SIZE_ERR	DOMException	?	
+DOMException.HIERARCHY_REQUEST_ERR	const	declared		HIERARCHY_REQUEST_ERR	DOMException	?	
+DOMException.INDEX_SIZE_ERR	const	declared		INDEX_SIZE_ERR	DOMException	?	
+DOMException.INUSE_ATTRIBUTE_ERR	const	declared		INUSE_ATTRIBUTE_ERR	DOMException	?	
+DOMException.INVALID_ACCESS_ERR	const	declared		INVALID_ACCESS_ERR	DOMException	?	
+DOMException.INVALID_CHARACTER_ERR	const	declared		INVALID_CHARACTER_ERR	DOMException	?	
+DOMException.INVALID_MODIFICATION_ERR	const	declared		INVALID_MODIFICATION_ERR	DOMException	?	
+DOMException.INVALID_NODE_TYPE_ERR	const	declared		INVALID_NODE_TYPE_ERR	DOMException	?	
+DOMException.INVALID_STATE_ERR	const	declared		INVALID_STATE_ERR	DOMException	?	
+DOMException.NAMESPACE_ERR	const	declared		NAMESPACE_ERR	DOMException	?	
+DOMException.NETWORK_ERR	const	declared		NETWORK_ERR	DOMException	?	
+DOMException.NOT_FOUND_ERR	const	declared		NOT_FOUND_ERR	DOMException	?	
+DOMException.NOT_SUPPORTED_ERR	const	declared		NOT_SUPPORTED_ERR	DOMException	?	
+DOMException.NO_DATA_ALLOWED_ERR	const	declared		NO_DATA_ALLOWED_ERR	DOMException	?	
+DOMException.NO_MODIFICATION_ALLOWED_ERR	const	declared		NO_MODIFICATION_ALLOWED_ERR	DOMException	?	
+DOMException.QUOTA_EXCEEDED_ERR	const	declared		QUOTA_EXCEEDED_ERR	DOMException	?	
+DOMException.SECURITY_ERR	const	declared		SECURITY_ERR	DOMException	?	
+DOMException.SYNTAX_ERR	const	declared		SYNTAX_ERR	DOMException	?	
+DOMException.TIMEOUT_ERR	const	declared		TIMEOUT_ERR	DOMException	?	
+DOMException.TYPE_MISMATCH_ERR	const	declared		TYPE_MISMATCH_ERR	DOMException	?	
+DOMException.URL_MISMATCH_ERR	const	declared		URL_MISMATCH_ERR	DOMException	?	
+DOMException.VALIDATION_ERR	const	declared		VALIDATION_ERR	DOMException	?	
+DOMException.WRONG_DOCUMENT_ERR	const	declared		WRONG_DOCUMENT_ERR	DOMException	?	
+DOMException.code	attribute	declared		code	DOMException	yes	Web/API/DOMException/code
+DOMException.message	attribute	declared		message	DOMException	yes	Web/API/DOMException/message
+DOMException.name	attribute	declared		name	DOMException	yes	Web/API/DOMException/name
+DOMException.new	constructor	declared		new	DOMException	yes	Web/API/DOMException/DOMException
+QuotaExceededError.new	constructor	declared		new	QuotaExceededError	no	Web/API/QuotaExceededError/QuotaExceededError
+QuotaExceededError.quota	attribute	declared		quota	QuotaExceededError	no	Web/API/QuotaExceededError/quota
+QuotaExceededError.requested	attribute	declared		requested	QuotaExceededError	no	Web/API/QuotaExceededError/requested

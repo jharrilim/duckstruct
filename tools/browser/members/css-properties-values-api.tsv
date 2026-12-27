@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+CSS.registerProperty	operation	declared		register_property	CSS	yes	Web/API/CSS/registerProperty_static
+CSSPropertyRule.inherits	attribute	declared		inherits	CSSPropertyRule	yes	Web/API/CSSPropertyRule/inherits
+CSSPropertyRule.initialValue	attribute	declared		initial_value	CSSPropertyRule	yes	Web/API/CSSPropertyRule/initialValue
+CSSPropertyRule.name	attribute	declared		name	CSSPropertyRule	yes	Web/API/CSSPropertyRule/name
+CSSPropertyRule.syntax	attribute	declared		syntax	CSSPropertyRule	yes	Web/API/CSSPropertyRule/syntax

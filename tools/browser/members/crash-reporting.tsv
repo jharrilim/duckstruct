@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+CrashReportContext.delete	operation	declared		delete	CrashReportContext	no	Web/API/CrashReportContext/delete
+CrashReportContext.initialize	operation	declared		initialize	CrashReportContext	no	Web/API/CrashReportContext/initialize
+CrashReportContext.set	operation	declared		set	CrashReportContext	no	Web/API/CrashReportContext/set
+Window.crashReport	attribute	declared		crash_report	Window	no	Web/API/Window/crashReport

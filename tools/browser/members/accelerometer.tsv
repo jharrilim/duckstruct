@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+Accelerometer.new	constructor	declared		new	Accelerometer	no	Web/API/Accelerometer/Accelerometer
+Accelerometer.x	attribute	declared		x	Accelerometer	no	Web/API/Accelerometer/x
+Accelerometer.y	attribute	declared		y	Accelerometer	no	Web/API/Accelerometer/y
+Accelerometer.z	attribute	declared		z	Accelerometer	no	Web/API/Accelerometer/z
+GravitySensor.new	constructor	declared		new	GravitySensor	no	Web/API/GravitySensor/GravitySensor
+LinearAccelerationSensor.new	constructor	declared		new	LinearAccelerationSensor	no	Web/API/LinearAccelerationSensor/LinearAccelerationSensor

@@ -10,19 +10,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ask, BROWSERS, given, version } from "./in-browser.mjs";
+import { everyMember } from "./members.mjs";
 
 const here = import.meta.dirname;
 const FOUND = path.join(here, "found.tsv");
 
-const rows = fs
-  .readFileSync(path.join(here, "members.tsv"), "utf8")
-  .split("\n")
-  .filter((line) => line && !line.startsWith("#"))
-  .slice(1)
-  .map((line) => line.split("\t"));
-const members = rows
-  .filter(([, , , , why]) => why !== "worklet")
-  .map(([, id, kind, , , , types]) => [id, kind, types.split(" ")]);
+const rows = everyMember();
+const members = rows.filter((m) => m.waits.join() !== "worklet").map((m) => [m.id, m.kind, m.types]);
 
 // The members there are where this is run, by their places in `members`.
 function look(members) {
@@ -117,7 +111,7 @@ const WORKERS = {
 };
 
 const versions = {};
-const has = new Map(rows.map(([, id]) => [id, new Set()]));
+const has = new Map(rows.map(({ id }) => [id, new Set()]));
 if (fs.existsSync(FOUND)) {
   const [first, ...lines] = fs.readFileSync(FOUND, "utf8").trimEnd().split("\n").filter((l) => !l.startsWith("#"));
   first.split("\t").slice(1).forEach((v) => (versions[v.split(" ")[0]] = v.split(" ")[1]));

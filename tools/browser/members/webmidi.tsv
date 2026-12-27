@@ -1,0 +1,29 @@
+member	kind	status	waits for	name	types	mdn	page
+MIDIAccess.inputs	attribute	declared		inputs	MIDIAccess	no	Web/API/MIDIAccess/inputs
+MIDIAccess.onstatechange	attribute	declared		onstatechange	MIDIAccess	no	Web/API/MIDIAccess/statechange_event
+MIDIAccess.outputs	attribute	declared		outputs	MIDIAccess	no	Web/API/MIDIAccess/outputs
+MIDIAccess.sysexEnabled	attribute	declared		sysex_enabled	MIDIAccess	no	Web/API/MIDIAccess/sysexEnabled
+MIDIConnectionEvent.new	constructor	declared		new	MIDIConnectionEvent	no	Web/API/MIDIConnectionEvent/MIDIConnectionEvent
+MIDIConnectionEvent.port	attribute	declared		port	MIDIConnectionEvent	no	Web/API/MIDIConnectionEvent/port
+MIDIInput.onmidimessage	attribute	declared		onmidimessage	MIDIInput	no	Web/API/MIDIInput/midimessage_event
+MIDIInputMap.get	operation	declared		get	MIDIInputMap	no	
+MIDIInputMap.has	operation	declared		has	MIDIInputMap	no	
+MIDIInputMap.size	attribute	declared		size	MIDIInputMap	no	
+MIDIMessageEvent.data	attribute	declared		data	MIDIMessageEvent	no	Web/API/MIDIMessageEvent/data
+MIDIMessageEvent.new	constructor	declared		new	MIDIMessageEvent	no	Web/API/MIDIMessageEvent/MIDIMessageEvent
+MIDIOutput.clear	operation	declared		clear	MIDIOutput	no	Web/API/MIDIOutput/clear
+MIDIOutput.send	operation	declared		send	MIDIOutput	no	Web/API/MIDIOutput/send
+MIDIOutputMap.get	operation	declared		get	MIDIOutputMap	no	
+MIDIOutputMap.has	operation	declared		has	MIDIOutputMap	no	
+MIDIOutputMap.size	attribute	declared		size	MIDIOutputMap	no	
+MIDIPort.close	operation	declared		close	MIDIPort	no	Web/API/MIDIPort/close
+MIDIPort.connection	attribute	declared		connection	MIDIPort	no	Web/API/MIDIPort/connection
+MIDIPort.id	attribute	declared		id	MIDIPort	no	Web/API/MIDIPort/id
+MIDIPort.manufacturer	attribute	declared		manufacturer	MIDIPort	no	Web/API/MIDIPort/manufacturer
+MIDIPort.name	attribute	declared		name	MIDIPort	no	Web/API/MIDIPort/name
+MIDIPort.onstatechange	attribute	declared		onstatechange	MIDIPort	no	Web/API/MIDIPort/statechange_event
+MIDIPort.open	operation	declared		open	MIDIPort	no	Web/API/MIDIPort/open
+MIDIPort.state	attribute	declared		state	MIDIPort	no	Web/API/MIDIPort/state
+MIDIPort.type	attribute	declared		type	MIDIPort	no	Web/API/MIDIPort/type
+MIDIPort.version	attribute	declared		version	MIDIPort	no	Web/API/MIDIPort/version
+Navigator.requestMIDIAccess	operation	declared		request_midi_access	Navigator	no	Web/API/Navigator/requestMIDIAccess

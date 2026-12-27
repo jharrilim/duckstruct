@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+CSSColorProfileRule.components	attribute	declared		components	CSSColorProfileRule	?	
+CSSColorProfileRule.name	attribute	declared		name	CSSColorProfileRule	?	
+CSSColorProfileRule.renderingIntent	attribute	declared		rendering_intent	CSSColorProfileRule	?	
+CSSColorProfileRule.src	attribute	declared		src	CSSColorProfileRule	?	

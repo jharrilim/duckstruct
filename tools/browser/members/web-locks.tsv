@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+Lock.mode	attribute	declared		mode	Lock	yes	Web/API/Lock/mode
+Lock.name	attribute	declared		name	Lock	yes	Web/API/Lock/name
+LockManager.query	operation	declared		query	LockManager	yes	Web/API/LockManager/query
+LockManager.request	operation	declared		request	LockManager	yes	Web/API/LockManager/request
+NavigatorLocks.locks	attribute	declared		locks	Navigator WorkerNavigator	yes	Web/API/Navigator/locks Web/API/WorkerNavigator/locks

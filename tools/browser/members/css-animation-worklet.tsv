@@ -1,0 +1,9 @@
+member	kind	status	waits for	name	types	mdn	page
+AnimationWorkletGlobalScope.registerAnimator	operation	left out	worklet		AnimationWorkletGlobalScope	?	
+CSS.animationWorklet	attribute	declared		animation_worklet	CSS	?	
+WorkletAnimation.animatorName	attribute	declared		animator_name	WorkletAnimation	?	
+WorkletAnimation.new	constructor	declared		new	WorkletAnimation	?	
+WorkletAnimationEffect.getComputedTiming	operation	left out	worklet		WorkletAnimationEffect	?	
+WorkletAnimationEffect.getTiming	operation	left out	worklet		WorkletAnimationEffect	?	
+WorkletAnimationEffect.localTime	attribute	left out	worklet		WorkletAnimationEffect	?	
+WorkletGroupEffect.getChildren	operation	left out	worklet		WorkletGroupEffect	?	

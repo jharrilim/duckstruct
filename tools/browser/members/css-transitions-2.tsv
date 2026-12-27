@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+CSSTransition.transitionProperty	attribute	declared		transition_property	CSSTransition	yes	Web/API/CSSTransition/transitionProperty
+TransitionEvent.animation	attribute	declared		animation	TransitionEvent	yes	Web/API/TransitionEvent/animation

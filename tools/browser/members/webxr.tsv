@@ -1,0 +1,97 @@
+member	kind	status	waits for	name	types	mdn	page
+Navigator.xr	attribute	declared		xr	Navigator	no	Web/API/Navigator/xr
+WebGLRenderingContextBase.makeXRCompatible	operation	declared		make_xr_compatible	WebGL2RenderingContext WebGLRenderingContext	no	Web/API/WebGLRenderingContext/makeXRCompatible Web/API/WebGLRenderingContext/makeXRCompatible
+XRBoundedReferenceSpace.boundsGeometry	attribute	declared		bounds_geometry	XRBoundedReferenceSpace	no	Web/API/XRBoundedReferenceSpace/boundsGeometry
+XRFrame.getPose	operation	declared		get_pose	XRFrame	no	Web/API/XRFrame/getPose
+XRFrame.getViewerPose	operation	declared		get_viewer_pose	XRFrame	no	Web/API/XRFrame/getViewerPose
+XRFrame.predictedDisplayTime	attribute	declared		predicted_display_time	XRFrame	no	
+XRFrame.session	attribute	declared		session	XRFrame	no	Web/API/XRFrame/session
+XRInputSource.gripSpace	attribute	declared		grip_space	XRInputSource	no	Web/API/XRInputSource/gripSpace
+XRInputSource.handedness	attribute	declared		handedness	XRInputSource	no	Web/API/XRInputSource/handedness
+XRInputSource.profiles	attribute	declared		profiles	XRInputSource	no	Web/API/XRInputSource/profiles
+XRInputSource.skipRendering	attribute	declared		skip_rendering	XRInputSource	no	
+XRInputSource.targetRayMode	attribute	declared		target_ray_mode	XRInputSource	no	Web/API/XRInputSource/targetRayMode
+XRInputSource.targetRaySpace	attribute	declared		target_ray_space	XRInputSource	no	Web/API/XRInputSource/targetRaySpace
+XRInputSourceArray.length	attribute	declared		length	XRInputSourceArray	no	Web/API/XRInputSourceArray/length
+XRInputSourceEvent.frame	attribute	declared		frame	XRInputSourceEvent	no	Web/API/XRInputSourceEvent/frame
+XRInputSourceEvent.inputSource	attribute	declared		input_source	XRInputSourceEvent	no	Web/API/XRInputSourceEvent/inputSource
+XRInputSourceEvent.new	constructor	declared		new	XRInputSourceEvent	no	Web/API/XRInputSourceEvent/XRInputSourceEvent
+XRInputSourcesChangeEvent.added	attribute	declared		added	XRInputSourcesChangeEvent	no	Web/API/XRInputSourcesChangeEvent/added
+XRInputSourcesChangeEvent.new	constructor	declared		new	XRInputSourcesChangeEvent	no	Web/API/XRInputSourcesChangeEvent/XRInputSourcesChangeEvent
+XRInputSourcesChangeEvent.removed	attribute	declared		removed	XRInputSourcesChangeEvent	no	Web/API/XRInputSourcesChangeEvent/removed
+XRInputSourcesChangeEvent.session	attribute	declared		session	XRInputSourcesChangeEvent	no	Web/API/XRInputSourcesChangeEvent/session
+XRPermissionStatus.granted	attribute	declared		granted	XRPermissionStatus	?	
+XRPose.angularVelocity	attribute	declared		angular_velocity	XRPose	no	Web/API/XRPose/angularVelocity
+XRPose.emulatedPosition	attribute	declared		emulated_position	XRPose	no	Web/API/XRPose/emulatedPosition
+XRPose.linearVelocity	attribute	declared		linear_velocity	XRPose	no	Web/API/XRPose/linearVelocity
+XRPose.transform	attribute	declared		transform	XRPose	no	Web/API/XRPose/transform
+XRReferenceSpace.getOffsetReferenceSpace	operation	declared		get_offset_reference_space	XRReferenceSpace	no	Web/API/XRReferenceSpace/getOffsetReferenceSpace
+XRReferenceSpace.onreset	attribute	declared		onreset	XRReferenceSpace	no	Web/API/XRReferenceSpace/reset_event
+XRReferenceSpaceEvent.new	constructor	declared		new	XRReferenceSpaceEvent	no	Web/API/XRReferenceSpaceEvent/XRReferenceSpaceEvent
+XRReferenceSpaceEvent.referenceSpace	attribute	declared		reference_space	XRReferenceSpaceEvent	no	Web/API/XRReferenceSpaceEvent/referenceSpace
+XRReferenceSpaceEvent.transform	attribute	declared		transform	XRReferenceSpaceEvent	no	Web/API/XRReferenceSpaceEvent/transform
+XRRenderState.baseLayer	attribute	declared		base_layer	XRRenderState	no	Web/API/XRRenderState/baseLayer
+XRRenderState.depthFar	attribute	declared		depth_far	XRRenderState	no	Web/API/XRRenderState/depthFar
+XRRenderState.depthNear	attribute	declared		depth_near	XRRenderState	no	Web/API/XRRenderState/depthNear
+XRRenderState.inlineVerticalFieldOfView	attribute	declared		inline_vertical_field_of_view	XRRenderState	no	Web/API/XRRenderState/inlineVerticalFieldOfView
+XRRenderState.passthroughFullyObscured	attribute	declared		passthrough_fully_obscured	XRRenderState	no	
+XRRigidTransform.inverse	attribute	declared		inverse	XRRigidTransform	no	Web/API/XRRigidTransform/inverse
+XRRigidTransform.matrix	attribute	declared		matrix	XRRigidTransform	no	Web/API/XRRigidTransform/matrix
+XRRigidTransform.new	constructor	declared		new	XRRigidTransform	no	Web/API/XRRigidTransform/XRRigidTransform
+XRRigidTransform.orientation	attribute	declared		orientation	XRRigidTransform	no	Web/API/XRRigidTransform/orientation
+XRRigidTransform.position	attribute	declared		position	XRRigidTransform	no	Web/API/XRRigidTransform/position
+XRSession.cancelAnimationFrame	operation	declared		cancel_animation_frame	XRSession	no	Web/API/XRSession/cancelAnimationFrame
+XRSession.enabledFeatures	attribute	declared		enabled_features	XRSession	no	Web/API/XRSession/enabledFeatures
+XRSession.end	operation	declared		end	XRSession	no	Web/API/XRSession/end
+XRSession.frameRate	attribute	declared		frame_rate	XRSession	no	
+XRSession.inputSources	attribute	declared		input_sources	XRSession	no	Web/API/XRSession/inputSources
+XRSession.isSystemKeyboardSupported	attribute	declared		is_system_keyboard_supported	XRSession	no	
+XRSession.onend	attribute	declared		onend	XRSession	no	Web/API/XRSession/end_event
+XRSession.onframeratechange	attribute	declared		onframeratechange	XRSession	no	
+XRSession.oninputsourceschange	attribute	declared		oninputsourceschange	XRSession	no	Web/API/XRSession/inputsourceschange_event
+XRSession.onselect	attribute	declared		onselect	XRSession	no	Web/API/XRSession/select_event
+XRSession.onselectend	attribute	declared		onselectend	XRSession	no	Web/API/XRSession/selectend_event
+XRSession.onselectstart	attribute	declared		onselectstart	XRSession	no	Web/API/XRSession/selectstart_event
+XRSession.onsqueeze	attribute	declared		onsqueeze	XRSession	no	Web/API/XRSession/squeeze_event
+XRSession.onsqueezeend	attribute	declared		onsqueezeend	XRSession	no	Web/API/XRSession/squeezeend_event
+XRSession.onsqueezestart	attribute	declared		onsqueezestart	XRSession	no	Web/API/XRSession/squeezestart_event
+XRSession.onvisibilitychange	attribute	declared		onvisibilitychange	XRSession	no	Web/API/XRSession/visibilitychange_event
+XRSession.renderState	attribute	declared		render_state	XRSession	no	Web/API/XRSession/renderState
+XRSession.requestAnimationFrame	operation	declared		request_animation_frame	XRSession	no	Web/API/XRSession/requestAnimationFrame
+XRSession.requestReferenceSpace	operation	declared		request_reference_space	XRSession	no	Web/API/XRSession/requestReferenceSpace
+XRSession.supportedFrameRates	attribute	declared		supported_frame_rates	XRSession	no	
+XRSession.trackedSources	attribute	declared		tracked_sources	XRSession	no	
+XRSession.updateRenderState	operation	declared		update_render_state	XRSession	no	Web/API/XRSession/updateRenderState
+XRSession.updateTargetFrameRate	operation	declared		update_target_frame_rate	XRSession	no	
+XRSession.visibilityState	attribute	declared		visibility_state	XRSession	no	Web/API/XRSession/visibilityState
+XRSessionEvent.new	constructor	declared		new	XRSessionEvent	no	Web/API/XRSessionEvent/XRSessionEvent
+XRSessionEvent.session	attribute	declared		session	XRSessionEvent	no	Web/API/XRSessionEvent/session
+XRSystem.isSessionSupported	operation	declared		is_session_supported	XRSystem	no	Web/API/XRSystem/isSessionSupported
+XRSystem.ondevicechange	attribute	declared		ondevicechange	XRSystem	no	Web/API/XRSystem/devicechange_event
+XRSystem.requestSession	operation	declared		request_session	XRSystem	no	Web/API/XRSystem/requestSession
+XRView.eye	attribute	declared		eye	XRView	no	Web/API/XRView/eye
+XRView.index	attribute	declared		index	XRView	no	Web/API/XRView/index
+XRView.recommendedViewportScale	attribute	declared		recommended_viewport_scale	XRView	no	Web/API/XRView/recommendedViewportScale
+XRView.requestViewportScale	operation	declared		request_viewport_scale	XRView	no	Web/API/XRView/requestViewportScale
+XRViewGeometry.projectionMatrix	attribute	declared		projection_matrix	XRDepthInformation XRView	no	- Web/API/XRView/projectionMatrix
+XRViewGeometry.transform	attribute	declared		transform	XRDepthInformation XRView	no	- Web/API/XRView/transform
+XRViewerPose.views	attribute	declared		views	XRViewerPose	no	Web/API/XRViewerPose/views
+XRViewport.height	attribute	declared		height	XRViewport	no	Web/API/XRViewport/height
+XRViewport.width	attribute	declared		width	XRViewport	no	Web/API/XRViewport/width
+XRViewport.x	attribute	declared		x	XRViewport	no	Web/API/XRViewport/x
+XRViewport.y	attribute	declared		y	XRViewport	no	Web/API/XRViewport/y
+XRVisibilityMaskChangeEvent.eye	attribute	declared		eye	XRVisibilityMaskChangeEvent	no	Web/API/XRVisibilityMaskChangeEvent/eye
+XRVisibilityMaskChangeEvent.index	attribute	declared		index	XRVisibilityMaskChangeEvent	no	Web/API/XRVisibilityMaskChangeEvent/index
+XRVisibilityMaskChangeEvent.indices	attribute	declared		indices	XRVisibilityMaskChangeEvent	no	Web/API/XRVisibilityMaskChangeEvent/indices
+XRVisibilityMaskChangeEvent.new	constructor	declared		new	XRVisibilityMaskChangeEvent	no	Web/API/XRVisibilityMaskChangeEvent/XRVisibilityMaskChangeEvent
+XRVisibilityMaskChangeEvent.session	attribute	declared		session	XRVisibilityMaskChangeEvent	no	Web/API/XRVisibilityMaskChangeEvent/session
+XRVisibilityMaskChangeEvent.vertices	attribute	declared		vertices	XRVisibilityMaskChangeEvent	no	Web/API/XRVisibilityMaskChangeEvent/vertices
+XRWebGLLayer.antialias	attribute	declared		antialias	XRWebGLLayer	no	Web/API/XRWebGLLayer/antialias
+XRWebGLLayer.fixedFoveation	attribute	declared		fixed_foveation	XRWebGLLayer	no	Web/API/XRWebGLLayer/fixedFoveation
+XRWebGLLayer.framebuffer	attribute	declared		framebuffer	XRWebGLLayer	no	Web/API/XRWebGLLayer/framebuffer
+XRWebGLLayer.framebufferHeight	attribute	declared		framebuffer_height	XRWebGLLayer	no	Web/API/XRWebGLLayer/framebufferHeight
+XRWebGLLayer.framebufferWidth	attribute	declared		framebuffer_width	XRWebGLLayer	no	Web/API/XRWebGLLayer/framebufferWidth
+XRWebGLLayer.getViewport	operation	declared		get_viewport	XRWebGLLayer	no	Web/API/XRWebGLLayer/getViewport
+XRWebGLLayer.ignoreDepthValues	attribute	declared		ignore_depth_values	XRWebGLLayer	no	Web/API/XRWebGLLayer/ignoreDepthValues
+XRWebGLLayer.new	constructor	declared		new	XRWebGLLayer	no	Web/API/XRWebGLLayer/XRWebGLLayer
+XRWebGLLayer.static getNativeFramebufferScaleFactor	operation	declared		get_native_framebuffer_scale_factor	XRWebGLLayer	no	Web/API/XRWebGLLayer/getNativeFramebufferScaleFactor_static

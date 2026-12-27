@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+RTCIceTransport.addRemoteCandidate	operation	declared		add_remote_candidate	RTCIceTransport	?	
+RTCIceTransport.gather	operation	declared		gather	RTCIceTransport	?	
+RTCIceTransport.new	constructor	declared		new	RTCIceTransport	?	
+RTCIceTransport.onerror	attribute	declared		onerror	RTCIceTransport	yes	Web/API/HTMLElement/error_event
+RTCIceTransport.onicecandidate	attribute	declared		onicecandidate	RTCIceTransport	?	
+RTCIceTransport.start	operation	declared		start	RTCIceTransport	?	
+RTCIceTransport.stop	operation	declared		stop	RTCIceTransport	?	

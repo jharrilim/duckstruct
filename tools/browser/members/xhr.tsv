@@ -1,0 +1,44 @@
+member	kind	status	waits for	name	types	mdn	page
+FormData.append	operation	declared		append	FormData	yes	Web/API/FormData/append
+FormData.delete	operation	declared		delete	FormData	yes	Web/API/FormData/delete
+FormData.get	operation	declared		get	FormData	yes	Web/API/FormData/get
+FormData.getAll	operation	declared		get_all	FormData	yes	Web/API/FormData/getAll
+FormData.has	operation	declared		has	FormData	yes	Web/API/FormData/has
+FormData.new	constructor	declared		new	FormData	yes	Web/API/FormData/FormData
+FormData.set	operation	declared		set	FormData	yes	Web/API/FormData/set
+ProgressEvent.lengthComputable	attribute	declared		length_computable	ProgressEvent	yes	Web/API/ProgressEvent/lengthComputable
+ProgressEvent.loaded	attribute	declared		loaded	ProgressEvent	yes	Web/API/ProgressEvent/loaded
+ProgressEvent.new	constructor	declared		new	ProgressEvent	yes	Web/API/ProgressEvent/ProgressEvent
+ProgressEvent.total	attribute	declared		total	ProgressEvent	yes	Web/API/ProgressEvent/total
+XMLHttpRequest.DONE	const	declared		DONE	XMLHttpRequest	?	
+XMLHttpRequest.HEADERS_RECEIVED	const	declared		HEADERS_RECEIVED	XMLHttpRequest	?	
+XMLHttpRequest.LOADING	const	declared		LOADING	XMLHttpRequest	?	
+XMLHttpRequest.OPENED	const	declared		OPENED	XMLHttpRequest	?	
+XMLHttpRequest.UNSENT	const	declared		UNSENT	XMLHttpRequest	?	
+XMLHttpRequest.abort	operation	declared		abort	XMLHttpRequest	yes	Web/API/XMLHttpRequest/abort
+XMLHttpRequest.getAllResponseHeaders	operation	declared		get_all_response_headers	XMLHttpRequest	yes	Web/API/XMLHttpRequest/getAllResponseHeaders
+XMLHttpRequest.getResponseHeader	operation	declared		get_response_header	XMLHttpRequest	yes	Web/API/XMLHttpRequest/getResponseHeader
+XMLHttpRequest.new	constructor	declared		new	XMLHttpRequest	yes	Web/API/XMLHttpRequest/XMLHttpRequest
+XMLHttpRequest.onreadystatechange	attribute	declared		onreadystatechange	XMLHttpRequest	yes	Web/API/XMLHttpRequest/readystatechange_event
+XMLHttpRequest.open	operation	declared		open	XMLHttpRequest	yes	Web/API/XMLHttpRequest/open
+XMLHttpRequest.overrideMimeType	operation	declared		override_mime_type	XMLHttpRequest	yes	Web/API/XMLHttpRequest/overrideMimeType
+XMLHttpRequest.readyState	attribute	declared		ready_state	XMLHttpRequest	yes	Web/API/XMLHttpRequest/readyState
+XMLHttpRequest.response	attribute	declared		response	XMLHttpRequest	yes	Web/API/XMLHttpRequest/response
+XMLHttpRequest.responseText	attribute	declared		response_text	XMLHttpRequest	yes	Web/API/XMLHttpRequest/responseText
+XMLHttpRequest.responseType	attribute	declared		response_type	XMLHttpRequest	yes	Web/API/XMLHttpRequest/responseType
+XMLHttpRequest.responseURL	attribute	declared		response_url	XMLHttpRequest	yes	Web/API/XMLHttpRequest/responseURL
+XMLHttpRequest.responseXML	attribute	declared		response_xml	XMLHttpRequest	yes	Web/API/XMLHttpRequest/responseXML
+XMLHttpRequest.send	operation	declared		send	XMLHttpRequest	yes	Web/API/XMLHttpRequest/send
+XMLHttpRequest.setRequestHeader	operation	declared		set_request_header	XMLHttpRequest	yes	Web/API/XMLHttpRequest/setRequestHeader
+XMLHttpRequest.status	attribute	declared		status	XMLHttpRequest	yes	Web/API/XMLHttpRequest/status
+XMLHttpRequest.statusText	attribute	declared		status_text	XMLHttpRequest	yes	Web/API/XMLHttpRequest/statusText
+XMLHttpRequest.timeout	attribute	declared		timeout	XMLHttpRequest	yes	Web/API/XMLHttpRequest/timeout
+XMLHttpRequest.upload	attribute	declared		upload	XMLHttpRequest	yes	Web/API/XMLHttpRequest/upload
+XMLHttpRequest.withCredentials	attribute	declared		with_credentials	XMLHttpRequest	yes	Web/API/XMLHttpRequest/withCredentials
+XMLHttpRequestEventTarget.onabort	attribute	declared		onabort	XMLHttpRequestEventTarget	?	
+XMLHttpRequestEventTarget.onerror	attribute	declared		onerror	XMLHttpRequestEventTarget	yes	Web/API/HTMLElement/error_event
+XMLHttpRequestEventTarget.onload	attribute	declared		onload	XMLHttpRequestEventTarget	yes	Web/API/HTMLElement/load_event
+XMLHttpRequestEventTarget.onloadend	attribute	declared		onloadend	XMLHttpRequestEventTarget	?	
+XMLHttpRequestEventTarget.onloadstart	attribute	declared		onloadstart	XMLHttpRequestEventTarget	?	
+XMLHttpRequestEventTarget.onprogress	attribute	declared		onprogress	XMLHttpRequestEventTarget	?	
+XMLHttpRequestEventTarget.ontimeout	attribute	declared		ontimeout	XMLHttpRequestEventTarget	?	

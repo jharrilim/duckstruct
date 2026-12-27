@@ -1,0 +1,105 @@
+member	kind	status	waits for	name	types	mdn	page
+AudioData.allocationSize	operation	declared		allocation_size	AudioData	yes	Web/API/AudioData/allocationSize
+AudioData.clone	operation	declared		clone	AudioData	yes	Web/API/AudioData/clone
+AudioData.close	operation	declared		close	AudioData	yes	Web/API/AudioData/close
+AudioData.copyTo	operation	left out	fills		AudioData	yes	Web/API/AudioData/copyTo
+AudioData.duration	attribute	declared		duration	AudioData	yes	Web/API/AudioData/duration
+AudioData.format	attribute	declared		format	AudioData	yes	Web/API/AudioData/format
+AudioData.new	constructor	declared		new	AudioData	yes	Web/API/AudioData/AudioData
+AudioData.numberOfChannels	attribute	declared		number_of_channels	AudioData	yes	Web/API/AudioData/numberOfChannels
+AudioData.numberOfFrames	attribute	declared		number_of_frames	AudioData	yes	Web/API/AudioData/numberOfFrames
+AudioData.sampleRate	attribute	declared		sample_rate	AudioData	yes	Web/API/AudioData/sampleRate
+AudioData.timestamp	attribute	declared		timestamp	AudioData	yes	Web/API/AudioData/timestamp
+AudioDecoder.close	operation	declared		close	AudioDecoder	yes	Web/API/AudioDecoder/close
+AudioDecoder.configure	operation	declared		configure	AudioDecoder	yes	Web/API/AudioDecoder/configure
+AudioDecoder.decode	operation	declared		decode	AudioDecoder	yes	Web/API/AudioDecoder/decode
+AudioDecoder.decodeQueueSize	attribute	declared		decode_queue_size	AudioDecoder	yes	Web/API/AudioDecoder/decodeQueueSize
+AudioDecoder.flush	operation	declared		flush	AudioDecoder	yes	Web/API/AudioDecoder/flush
+AudioDecoder.new	constructor	declared		new	AudioDecoder	yes	Web/API/AudioDecoder/AudioDecoder
+AudioDecoder.ondequeue	attribute	declared		ondequeue	AudioDecoder	yes	Web/API/AudioDecoder/dequeue_event
+AudioDecoder.reset	operation	declared		reset	AudioDecoder	yes	Web/API/AudioDecoder/reset
+AudioDecoder.state	attribute	declared		state	AudioDecoder	yes	Web/API/AudioDecoder/state
+AudioDecoder.static isConfigSupported	operation	declared		is_config_supported	AudioDecoder	yes	Web/API/AudioDecoder/isConfigSupported_static
+AudioEncoder.close	operation	declared		close	AudioEncoder	yes	Web/API/AudioEncoder/close
+AudioEncoder.configure	operation	declared		configure	AudioEncoder	yes	Web/API/AudioEncoder/configure
+AudioEncoder.encode	operation	declared		encode	AudioEncoder	yes	Web/API/AudioEncoder/encode
+AudioEncoder.encodeQueueSize	attribute	declared		encode_queue_size	AudioEncoder	yes	Web/API/AudioEncoder/encodeQueueSize
+AudioEncoder.flush	operation	declared		flush	AudioEncoder	yes	Web/API/AudioEncoder/flush
+AudioEncoder.new	constructor	declared		new	AudioEncoder	yes	Web/API/AudioEncoder/AudioEncoder
+AudioEncoder.ondequeue	attribute	declared		ondequeue	AudioEncoder	yes	Web/API/AudioEncoder/dequeue_event
+AudioEncoder.reset	operation	declared		reset	AudioEncoder	yes	Web/API/AudioEncoder/reset
+AudioEncoder.state	attribute	declared		state	AudioEncoder	yes	Web/API/AudioEncoder/state
+AudioEncoder.static isConfigSupported	operation	declared		is_config_supported	AudioEncoder	yes	Web/API/AudioEncoder/isConfigSupported_static
+EncodedAudioChunk.byteLength	attribute	declared		byte_length	EncodedAudioChunk	yes	Web/API/EncodedAudioChunk/byteLength
+EncodedAudioChunk.copyTo	operation	left out	fills		EncodedAudioChunk	yes	Web/API/EncodedAudioChunk/copyTo
+EncodedAudioChunk.duration	attribute	declared		duration	EncodedAudioChunk	yes	Web/API/EncodedAudioChunk/duration
+EncodedAudioChunk.new	constructor	declared		new	EncodedAudioChunk	yes	Web/API/EncodedAudioChunk/EncodedAudioChunk
+EncodedAudioChunk.timestamp	attribute	declared		timestamp	EncodedAudioChunk	yes	Web/API/EncodedAudioChunk/timestamp
+EncodedAudioChunk.type	attribute	declared		type	EncodedAudioChunk	yes	Web/API/EncodedAudioChunk/type
+EncodedVideoChunk.byteLength	attribute	declared		byte_length	EncodedVideoChunk	yes	Web/API/EncodedVideoChunk/byteLength
+EncodedVideoChunk.copyTo	operation	left out	fills		EncodedVideoChunk	yes	Web/API/EncodedVideoChunk/copyTo
+EncodedVideoChunk.duration	attribute	declared		duration	EncodedVideoChunk	yes	Web/API/EncodedVideoChunk/duration
+EncodedVideoChunk.new	constructor	declared		new	EncodedVideoChunk	yes	Web/API/EncodedVideoChunk/EncodedVideoChunk
+EncodedVideoChunk.timestamp	attribute	declared		timestamp	EncodedVideoChunk	yes	Web/API/EncodedVideoChunk/timestamp
+EncodedVideoChunk.type	attribute	declared		type	EncodedVideoChunk	yes	Web/API/EncodedVideoChunk/type
+ImageDecoder.close	operation	declared		close	ImageDecoder	yes	Web/API/ImageDecoder/close
+ImageDecoder.complete	attribute	declared		complete	ImageDecoder	yes	Web/API/ImageDecoder/complete
+ImageDecoder.completed	attribute	declared		completed	ImageDecoder	yes	Web/API/ImageDecoder/completed
+ImageDecoder.decode	operation	declared		decode	ImageDecoder	yes	Web/API/ImageDecoder/decode
+ImageDecoder.new	constructor	declared		new	ImageDecoder	yes	Web/API/ImageDecoder/ImageDecoder
+ImageDecoder.reset	operation	declared		reset	ImageDecoder	yes	Web/API/ImageDecoder/reset
+ImageDecoder.static isTypeSupported	operation	declared		is_type_supported	ImageDecoder	yes	Web/API/ImageDecoder/isTypeSupported_static
+ImageDecoder.tracks	attribute	declared		tracks	ImageDecoder	yes	Web/API/ImageDecoder/tracks
+ImageDecoder.type	attribute	declared		type	ImageDecoder	yes	Web/API/ImageDecoder/type
+ImageTrack.animated	attribute	declared		animated	ImageTrack	yes	Web/API/ImageTrack/animated
+ImageTrack.frameCount	attribute	declared		frame_count	ImageTrack	yes	Web/API/ImageTrack/frameCount
+ImageTrack.repetitionCount	attribute	declared		repetition_count	ImageTrack	yes	Web/API/ImageTrack/repetitionCount
+ImageTrack.selected	attribute	declared		selected	ImageTrack	yes	Web/API/ImageTrack/selected
+ImageTrackList.length	attribute	declared		length	ImageTrackList	yes	Web/API/ImageTrackList/length
+ImageTrackList.ready	attribute	declared		ready	ImageTrackList	yes	Web/API/ImageTrackList/ready
+ImageTrackList.selectedIndex	attribute	declared		selected_index	ImageTrackList	yes	Web/API/ImageTrackList/selectedIndex
+ImageTrackList.selectedTrack	attribute	declared		selected_track	ImageTrackList	yes	Web/API/ImageTrackList/selectedTrack
+VideoColorSpace.fullRange	attribute	declared		full_range	VideoColorSpace	yes	Web/API/VideoColorSpace/fullRange
+VideoColorSpace.matrix	attribute	declared		matrix	VideoColorSpace	yes	Web/API/VideoColorSpace/matrix
+VideoColorSpace.new	constructor	declared		new	VideoColorSpace	yes	Web/API/VideoColorSpace/VideoColorSpace
+VideoColorSpace.primaries	attribute	declared		primaries	VideoColorSpace	yes	Web/API/VideoColorSpace/primaries
+VideoColorSpace.toJSON	operation	declared		to_json	VideoColorSpace	yes	Web/API/VideoColorSpace/toJSON
+VideoColorSpace.transfer	attribute	declared		transfer	VideoColorSpace	yes	Web/API/VideoColorSpace/transfer
+VideoDecoder.close	operation	declared		close	VideoDecoder	yes	Web/API/VideoDecoder/close
+VideoDecoder.configure	operation	declared		configure	VideoDecoder	yes	Web/API/VideoDecoder/configure
+VideoDecoder.decode	operation	declared		decode	VideoDecoder	yes	Web/API/VideoDecoder/decode
+VideoDecoder.decodeQueueSize	attribute	declared		decode_queue_size	VideoDecoder	yes	Web/API/VideoDecoder/decodeQueueSize
+VideoDecoder.flush	operation	declared		flush	VideoDecoder	yes	Web/API/VideoDecoder/flush
+VideoDecoder.new	constructor	declared		new	VideoDecoder	yes	Web/API/VideoDecoder/VideoDecoder
+VideoDecoder.ondequeue	attribute	declared		ondequeue	VideoDecoder	yes	Web/API/VideoDecoder/dequeue_event
+VideoDecoder.reset	operation	declared		reset	VideoDecoder	yes	Web/API/VideoDecoder/reset
+VideoDecoder.state	attribute	declared		state	VideoDecoder	yes	Web/API/VideoDecoder/state
+VideoDecoder.static isConfigSupported	operation	declared		is_config_supported	VideoDecoder	yes	Web/API/VideoDecoder/isConfigSupported_static
+VideoEncoder.close	operation	declared		close	VideoEncoder	yes	Web/API/VideoEncoder/close
+VideoEncoder.configure	operation	declared		configure	VideoEncoder	yes	Web/API/VideoEncoder/configure
+VideoEncoder.encode	operation	declared		encode	VideoEncoder	yes	Web/API/VideoEncoder/encode
+VideoEncoder.encodeQueueSize	attribute	declared		encode_queue_size	VideoEncoder	yes	Web/API/VideoEncoder/encodeQueueSize
+VideoEncoder.flush	operation	declared		flush	VideoEncoder	yes	Web/API/VideoEncoder/flush
+VideoEncoder.new	constructor	declared		new	VideoEncoder	yes	Web/API/VideoEncoder/VideoEncoder
+VideoEncoder.ondequeue	attribute	declared		ondequeue	VideoEncoder	yes	Web/API/VideoEncoder/dequeue_event
+VideoEncoder.reset	operation	declared		reset	VideoEncoder	yes	Web/API/VideoEncoder/reset
+VideoEncoder.state	attribute	declared		state	VideoEncoder	yes	Web/API/VideoEncoder/state
+VideoEncoder.static isConfigSupported	operation	declared		is_config_supported	VideoEncoder	yes	Web/API/VideoEncoder/isConfigSupported_static
+VideoFrame.allocationSize	operation	declared		allocation_size	VideoFrame	yes	Web/API/VideoFrame/allocationSize
+VideoFrame.clone	operation	declared		clone	VideoFrame	yes	Web/API/VideoFrame/clone
+VideoFrame.close	operation	declared		close	VideoFrame	yes	Web/API/VideoFrame/close
+VideoFrame.codedHeight	attribute	declared		coded_height	VideoFrame	yes	Web/API/VideoFrame/codedHeight
+VideoFrame.codedRect	attribute	declared		coded_rect	VideoFrame	yes	Web/API/VideoFrame/codedRect
+VideoFrame.codedWidth	attribute	declared		coded_width	VideoFrame	yes	Web/API/VideoFrame/codedWidth
+VideoFrame.colorSpace	attribute	declared		color_space	VideoFrame	yes	Web/API/VideoFrame/colorSpace
+VideoFrame.copyTo	operation	left out	fills		VideoFrame	yes	Web/API/VideoFrame/copyTo
+VideoFrame.displayHeight	attribute	declared		display_height	VideoFrame	yes	Web/API/VideoFrame/displayHeight
+VideoFrame.displayWidth	attribute	declared		display_width	VideoFrame	yes	Web/API/VideoFrame/displayWidth
+VideoFrame.duration	attribute	declared		duration	VideoFrame	yes	Web/API/VideoFrame/duration
+VideoFrame.flip	attribute	declared		flip	VideoFrame	no	Web/API/VideoFrame/flip
+VideoFrame.format	attribute	declared		format	VideoFrame	yes	Web/API/VideoFrame/format
+VideoFrame.metadata	operation	declared		metadata	VideoFrame	no	Web/API/VideoFrame/metadata
+VideoFrame.new	constructor	declared		new	VideoFrame	yes	Web/API/VideoFrame/VideoFrame
+VideoFrame.rotation	attribute	declared		rotation	VideoFrame	no	Web/API/VideoFrame/rotation
+VideoFrame.timestamp	attribute	declared		timestamp	VideoFrame	yes	Web/API/VideoFrame/timestamp
+VideoFrame.visibleRect	attribute	declared		visible_rect	VideoFrame	yes	Web/API/VideoFrame/visibleRect

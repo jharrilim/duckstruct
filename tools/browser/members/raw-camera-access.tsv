@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+XRCamera.height	attribute	declared		height	XRCamera	no	
+XRCamera.width	attribute	declared		width	XRCamera	no	
+XRView.camera	attribute	declared		camera	XRView	no	
+XRWebGLBinding.getCameraImage	operation	declared		get_camera_image	XRWebGLBinding	no	

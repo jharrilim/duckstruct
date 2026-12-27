@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+Document.exitPointerLock	operation	declared		exit_pointer_lock	Document	yes	Web/API/Document/exitPointerLock
+Document.onpointerlockchange	attribute	declared		onpointerlockchange	Document	yes	Web/API/Document/pointerlockchange_event
+Document.onpointerlockerror	attribute	declared		onpointerlockerror	Document	yes	Web/API/Document/pointerlockerror_event
+DocumentOrShadowRoot.pointerLockElement	attribute	declared		pointer_lock_element	Document ShadowRoot	yes	Web/API/Document/pointerLockElement Web/API/ShadowRoot/pointerLockElement
+Element.requestPointerLock	operation	declared		request_pointer_lock	Element	yes	Web/API/Element/requestPointerLock
+MouseEvent.movementX	attribute	declared		movement_x	MouseEvent	yes	Web/API/MouseEvent/movementX
+MouseEvent.movementY	attribute	declared		movement_y	MouseEvent	yes	Web/API/MouseEvent/movementY

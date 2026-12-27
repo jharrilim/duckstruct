@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+FontData.blob	operation	declared		blob	FontData	no	Web/API/FontData/blob
+FontData.family	attribute	declared		family	FontData	no	Web/API/FontData/family
+FontData.fullName	attribute	declared		full_name	FontData	no	Web/API/FontData/fullName
+FontData.postscriptName	attribute	declared		postscript_name	FontData	no	Web/API/FontData/postscriptName
+FontData.style	attribute	declared		style	FontData	no	Web/API/FontData/style
+Window.queryLocalFonts	operation	declared		query_local_fonts	Window	no	Web/API/Window/queryLocalFonts

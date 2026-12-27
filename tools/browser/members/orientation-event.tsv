@@ -1,0 +1,22 @@
+member	kind	status	waits for	name	types	mdn	page
+DeviceMotionEvent.acceleration	attribute	declared		acceleration	DeviceMotionEvent	yes	Web/API/DeviceMotionEvent/acceleration
+DeviceMotionEvent.accelerationIncludingGravity	attribute	declared		acceleration_including_gravity	DeviceMotionEvent	yes	Web/API/DeviceMotionEvent/accelerationIncludingGravity
+DeviceMotionEvent.interval	attribute	declared		interval	DeviceMotionEvent	yes	Web/API/DeviceMotionEvent/interval
+DeviceMotionEvent.new	constructor	declared		new	DeviceMotionEvent	no	Web/API/DeviceMotionEvent/DeviceMotionEvent
+DeviceMotionEvent.rotationRate	attribute	declared		rotation_rate	DeviceMotionEvent	yes	Web/API/DeviceMotionEvent/rotationRate
+DeviceMotionEvent.static requestPermission	operation	declared		request_permission	DeviceMotionEvent	no	Web/API/DeviceMotionEvent/requestPermission_static
+DeviceMotionEventAcceleration.x	attribute	declared		x	DeviceMotionEventAcceleration	no	Web/API/DeviceMotionEventAcceleration/x
+DeviceMotionEventAcceleration.y	attribute	declared		y	DeviceMotionEventAcceleration	no	Web/API/DeviceMotionEventAcceleration/y
+DeviceMotionEventAcceleration.z	attribute	declared		z	DeviceMotionEventAcceleration	no	Web/API/DeviceMotionEventAcceleration/z
+DeviceMotionEventRotationRate.alpha	attribute	declared		alpha	DeviceMotionEventRotationRate	no	Web/API/DeviceMotionEventRotationRate/alpha
+DeviceMotionEventRotationRate.beta	attribute	declared		beta	DeviceMotionEventRotationRate	no	Web/API/DeviceMotionEventRotationRate/beta
+DeviceMotionEventRotationRate.gamma	attribute	declared		gamma	DeviceMotionEventRotationRate	no	Web/API/DeviceMotionEventRotationRate/gamma
+DeviceOrientationEvent.absolute	attribute	declared		absolute	DeviceOrientationEvent	yes	Web/API/DeviceOrientationEvent/absolute
+DeviceOrientationEvent.alpha	attribute	declared		alpha	DeviceOrientationEvent	yes	Web/API/DeviceOrientationEvent/alpha
+DeviceOrientationEvent.beta	attribute	declared		beta	DeviceOrientationEvent	yes	Web/API/DeviceOrientationEvent/beta
+DeviceOrientationEvent.gamma	attribute	declared		gamma	DeviceOrientationEvent	yes	Web/API/DeviceOrientationEvent/gamma
+DeviceOrientationEvent.new	constructor	declared		new	DeviceOrientationEvent	no	Web/API/DeviceOrientationEvent/DeviceOrientationEvent
+DeviceOrientationEvent.static requestPermission	operation	declared		request_permission	DeviceOrientationEvent	no	Web/API/DeviceOrientationEvent/requestPermission_static
+Window.ondevicemotion	attribute	declared		ondevicemotion	Window	yes	Web/API/Window/devicemotion_event
+Window.ondeviceorientation	attribute	declared		ondeviceorientation	Window	yes	Web/API/Window/deviceorientation_event
+Window.ondeviceorientationabsolute	attribute	declared		ondeviceorientationabsolute	Window	no	Web/API/Window/deviceorientationabsolute_event

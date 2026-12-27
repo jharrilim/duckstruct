@@ -1,0 +1,25 @@
+member	kind	status	waits for	name	types	mdn	page
+HID.getDevices	operation	declared		get_devices	HID	no	Web/API/HID/getDevices
+HID.onconnect	attribute	declared		onconnect	HID	no	Web/API/HID/connect_event
+HID.ondisconnect	attribute	declared		ondisconnect	HID	no	Web/API/HID/disconnect_event
+HID.requestDevice	operation	declared		request_device	HID	no	Web/API/HID/requestDevice
+HIDConnectionEvent.device	attribute	declared		device	HIDConnectionEvent	no	Web/API/HIDConnectionEvent/device
+HIDConnectionEvent.new	constructor	declared		new	HIDConnectionEvent	no	Web/API/HIDConnectionEvent/HIDConnectionEvent
+HIDDevice.close	operation	declared		close	HIDDevice	no	Web/API/HIDDevice/close
+HIDDevice.collections	attribute	declared		collections	HIDDevice	no	Web/API/HIDDevice/collections
+HIDDevice.forget	operation	declared		forget	HIDDevice	no	Web/API/HIDDevice/forget
+HIDDevice.oninputreport	attribute	declared		oninputreport	HIDDevice	no	Web/API/HIDDevice/inputreport_event
+HIDDevice.open	operation	declared		open	HIDDevice	no	Web/API/HIDDevice/open
+HIDDevice.opened	attribute	declared		opened	HIDDevice	no	Web/API/HIDDevice/opened
+HIDDevice.productId	attribute	declared		product_id	HIDDevice	no	Web/API/HIDDevice/productId
+HIDDevice.productName	attribute	declared		product_name	HIDDevice	no	Web/API/HIDDevice/productName
+HIDDevice.receiveFeatureReport	operation	declared		receive_feature_report	HIDDevice	no	Web/API/HIDDevice/receiveFeatureReport
+HIDDevice.sendFeatureReport	operation	declared		send_feature_report	HIDDevice	no	Web/API/HIDDevice/sendFeatureReport
+HIDDevice.sendReport	operation	declared		send_report	HIDDevice	no	Web/API/HIDDevice/sendReport
+HIDDevice.vendorId	attribute	declared		vendor_id	HIDDevice	no	Web/API/HIDDevice/vendorId
+HIDInputReportEvent.data	attribute	declared		data	HIDInputReportEvent	no	Web/API/HIDInputReportEvent/data
+HIDInputReportEvent.device	attribute	declared		device	HIDInputReportEvent	no	Web/API/HIDInputReportEvent/device
+HIDInputReportEvent.new	constructor	declared		new	HIDInputReportEvent	?	
+HIDInputReportEvent.reportId	attribute	declared		report_id	HIDInputReportEvent	no	Web/API/HIDInputReportEvent/reportId
+Navigator.hid	attribute	declared		hid	Navigator	no	Web/API/Navigator/hid
+WorkerNavigator.hid	attribute	declared		hid	WorkerNavigator	no	Web/API/WorkerNavigator/hid

@@ -1,0 +1,10 @@
+member	kind	status	waits for	name	types	mdn	page
+HTMLMediaElement.disableRemotePlayback	attribute	declared		disable_remote_playback	HTMLMediaElement	no	Web/API/HTMLMediaElement/disableRemotePlayback
+HTMLMediaElement.remote	attribute	declared		remote	HTMLMediaElement	no	Web/API/HTMLMediaElement/remote
+RemotePlayback.cancelWatchAvailability	operation	declared		cancel_watch_availability	RemotePlayback	no	Web/API/RemotePlayback/cancelWatchAvailability
+RemotePlayback.onconnect	attribute	declared		onconnect	RemotePlayback	no	Web/API/RemotePlayback/connect_event
+RemotePlayback.onconnecting	attribute	declared		onconnecting	RemotePlayback	no	Web/API/RemotePlayback/connecting_event
+RemotePlayback.ondisconnect	attribute	declared		ondisconnect	RemotePlayback	no	Web/API/RemotePlayback/disconnect_event
+RemotePlayback.prompt	operation	declared		prompt	RemotePlayback	no	Web/API/RemotePlayback/prompt
+RemotePlayback.state	attribute	declared		state	RemotePlayback	no	Web/API/RemotePlayback/state
+RemotePlayback.watchAvailability	operation	declared		watch_availability	RemotePlayback	no	Web/API/RemotePlayback/watchAvailability

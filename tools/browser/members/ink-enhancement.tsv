@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+DelegatedInkTrailPresenter.presentationArea	attribute	declared		presentation_area	DelegatedInkTrailPresenter	no	Web/API/DelegatedInkTrailPresenter/presentationArea
+DelegatedInkTrailPresenter.updateInkTrailStartPoint	operation	declared		update_ink_trail_start_point	DelegatedInkTrailPresenter	no	Web/API/DelegatedInkTrailPresenter/updateInkTrailStartPoint
+Ink.requestPresenter	operation	declared		request_presenter	Ink	no	Web/API/Ink/requestPresenter
+Navigator.ink	attribute	declared		ink	Navigator	no	Web/API/Navigator/ink

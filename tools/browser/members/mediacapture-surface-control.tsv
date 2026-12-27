@@ -1,0 +1,9 @@
+member	kind	status	waits for	name	types	mdn	page
+CaptureController.decreaseZoomLevel	operation	declared		decrease_zoom_level	CaptureController	no	Web/API/CaptureController/decreaseZoomLevel
+CaptureController.forwardWheel	operation	declared		forward_wheel	CaptureController	no	Web/API/CaptureController/forwardWheel
+CaptureController.getSupportedZoomLevels	operation	declared		get_supported_zoom_levels	CaptureController	no	Web/API/CaptureController/getSupportedZoomLevels
+CaptureController.increaseZoomLevel	operation	declared		increase_zoom_level	CaptureController	no	Web/API/CaptureController/increaseZoomLevel
+CaptureController.new	constructor	declared		new	CaptureController	no	Web/API/CaptureController/CaptureController
+CaptureController.onzoomlevelchange	attribute	declared		onzoomlevelchange	CaptureController	no	Web/API/CaptureController/zoomlevelchange_event
+CaptureController.resetZoomLevel	operation	declared		reset_zoom_level	CaptureController	no	Web/API/CaptureController/resetZoomLevel
+CaptureController.zoomLevel	attribute	declared		zoom_level	CaptureController	no	Web/API/CaptureController/zoomLevel

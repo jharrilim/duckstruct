@@ -1,0 +1,36 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_draw_buffers.COLOR_ATTACHMENT0_WEBGL	const	declared		COLOR_ATTACHMENT0_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT10_WEBGL	const	declared		COLOR_ATTACHMENT10_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT11_WEBGL	const	declared		COLOR_ATTACHMENT11_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT12_WEBGL	const	declared		COLOR_ATTACHMENT12_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT13_WEBGL	const	declared		COLOR_ATTACHMENT13_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT14_WEBGL	const	declared		COLOR_ATTACHMENT14_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT15_WEBGL	const	declared		COLOR_ATTACHMENT15_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT1_WEBGL	const	declared		COLOR_ATTACHMENT1_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT2_WEBGL	const	declared		COLOR_ATTACHMENT2_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT3_WEBGL	const	declared		COLOR_ATTACHMENT3_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT4_WEBGL	const	declared		COLOR_ATTACHMENT4_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT5_WEBGL	const	declared		COLOR_ATTACHMENT5_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT6_WEBGL	const	declared		COLOR_ATTACHMENT6_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT7_WEBGL	const	declared		COLOR_ATTACHMENT7_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT8_WEBGL	const	declared		COLOR_ATTACHMENT8_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.COLOR_ATTACHMENT9_WEBGL	const	declared		COLOR_ATTACHMENT9_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER0_WEBGL	const	declared		DRAW_BUFFER0_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER10_WEBGL	const	declared		DRAW_BUFFER10_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER11_WEBGL	const	declared		DRAW_BUFFER11_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER12_WEBGL	const	declared		DRAW_BUFFER12_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER13_WEBGL	const	declared		DRAW_BUFFER13_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER14_WEBGL	const	declared		DRAW_BUFFER14_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER15_WEBGL	const	declared		DRAW_BUFFER15_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER1_WEBGL	const	declared		DRAW_BUFFER1_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER2_WEBGL	const	declared		DRAW_BUFFER2_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER3_WEBGL	const	declared		DRAW_BUFFER3_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER4_WEBGL	const	declared		DRAW_BUFFER4_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER5_WEBGL	const	declared		DRAW_BUFFER5_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER6_WEBGL	const	declared		DRAW_BUFFER6_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER7_WEBGL	const	declared		DRAW_BUFFER7_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER8_WEBGL	const	declared		DRAW_BUFFER8_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.DRAW_BUFFER9_WEBGL	const	declared		DRAW_BUFFER9_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.MAX_COLOR_ATTACHMENTS_WEBGL	const	declared		MAX_COLOR_ATTACHMENTS_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.MAX_DRAW_BUFFERS_WEBGL	const	declared		MAX_DRAW_BUFFERS_WEBGL	WEBGL_draw_buffers	?	
+WEBGL_draw_buffers.drawBuffersWEBGL	operation	declared		draw_buffers_webgl	WEBGL_draw_buffers	yes	Web/API/WEBGL_draw_buffers/drawBuffersWEBGL

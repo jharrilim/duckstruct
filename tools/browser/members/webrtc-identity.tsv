@@ -1,0 +1,14 @@
+member	kind	status	waits for	name	types	mdn	page
+MediaStreamTrack.isolated	attribute	declared		isolated	MediaStreamTrack	?	
+MediaStreamTrack.onisolationchange	attribute	declared		onisolationchange	MediaStreamTrack	?	
+RTCError.httpRequestStatusCode	attribute	declared		http_request_status_code	RTCError	no	
+RTCIdentityAssertion.idp	attribute	declared		idp	RTCIdentityAssertion	no	Web/API/RTCIdentityAssertion/idp
+RTCIdentityAssertion.name	attribute	declared		name	RTCIdentityAssertion	no	Web/API/RTCIdentityAssertion/name
+RTCIdentityAssertion.new	constructor	declared		new	RTCIdentityAssertion	?	
+RTCIdentityProviderGlobalScope.rtcIdentityProvider	attribute	left out	worklet		RTCIdentityProviderGlobalScope	?	
+RTCIdentityProviderRegistrar.register	operation	left out	worklet		RTCIdentityProviderRegistrar	?	
+RTCPeerConnection.getIdentityAssertion	operation	declared		get_identity_assertion	RTCPeerConnection	no	Web/API/RTCPeerConnection/getIdentityAssertion
+RTCPeerConnection.idpErrorInfo	attribute	declared		idp_error_info	RTCPeerConnection	?	
+RTCPeerConnection.idpLoginUrl	attribute	declared		idp_login_url	RTCPeerConnection	no	Web/API/RTCPeerConnection/idpLoginUrl
+RTCPeerConnection.peerIdentity	attribute	declared		peer_identity	RTCPeerConnection	no	Web/API/RTCPeerConnection/peerIdentity
+RTCPeerConnection.setIdentityProvider	operation	declared		set_identity_provider	RTCPeerConnection	no	Web/API/RTCPeerConnection/setIdentityProvider

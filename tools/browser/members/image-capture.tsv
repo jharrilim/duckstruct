@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+ImageCapture.getPhotoCapabilities	operation	declared		get_photo_capabilities	ImageCapture	no	Web/API/ImageCapture/getPhotoCapabilities
+ImageCapture.getPhotoSettings	operation	declared		get_photo_settings	ImageCapture	no	Web/API/ImageCapture/getPhotoSettings
+ImageCapture.grabFrame	operation	declared		grab_frame	ImageCapture	no	Web/API/ImageCapture/grabFrame
+ImageCapture.new	constructor	declared		new	ImageCapture	no	Web/API/ImageCapture/ImageCapture
+ImageCapture.takePhoto	operation	declared		take_photo	ImageCapture	no	Web/API/ImageCapture/takePhoto
+ImageCapture.track	attribute	declared		track	ImageCapture	no	Web/API/ImageCapture/track

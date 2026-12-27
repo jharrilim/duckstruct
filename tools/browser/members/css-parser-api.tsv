@@ -1,0 +1,25 @@
+member	kind	status	waits for	name	types	mdn	page
+CSS.parseCommaValueList	operation	declared		parse_comma_value_list	CSS	?	
+CSS.parseDeclaration	operation	declared		parse_declaration	CSS	?	
+CSS.parseDeclarationList	operation	declared		parse_declaration_list	CSS	?	
+CSS.parseRule	operation	declared		parse_rule	CSS	?	
+CSS.parseRuleList	operation	declared		parse_rule_list	CSS	?	
+CSS.parseStylesheet	operation	declared		parse_stylesheet	CSS	?	
+CSS.parseValue	operation	declared		parse_value	CSS	?	
+CSS.parseValueList	operation	declared		parse_value_list	CSS	?	
+CSSParserAtRule.body	attribute	declared		body	CSSParserAtRule	?	
+CSSParserAtRule.name	attribute	declared		name	CSSParserAtRule	?	
+CSSParserAtRule.new	constructor	declared		new	CSSParserAtRule	?	
+CSSParserAtRule.prelude	attribute	declared		prelude	CSSParserAtRule	?	
+CSSParserBlock.body	attribute	declared		body	CSSParserBlock	?	
+CSSParserBlock.name	attribute	declared		name	CSSParserBlock	?	
+CSSParserBlock.new	constructor	declared		new	CSSParserBlock	?	
+CSSParserDeclaration.body	attribute	declared		body	CSSParserDeclaration	?	
+CSSParserDeclaration.name	attribute	declared		name	CSSParserDeclaration	?	
+CSSParserDeclaration.new	constructor	declared		new	CSSParserDeclaration	?	
+CSSParserFunction.args	attribute	declared		args	CSSParserFunction	?	
+CSSParserFunction.name	attribute	declared		name	CSSParserFunction	?	
+CSSParserFunction.new	constructor	declared		new	CSSParserFunction	?	
+CSSParserQualifiedRule.body	attribute	declared		body	CSSParserQualifiedRule	?	
+CSSParserQualifiedRule.new	constructor	declared		new	CSSParserQualifiedRule	?	
+CSSParserQualifiedRule.prelude	attribute	declared		prelude	CSSParserQualifiedRule	?	

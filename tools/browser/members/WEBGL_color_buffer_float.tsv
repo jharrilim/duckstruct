@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_color_buffer_float.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT	const	declared		FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT	WEBGL_color_buffer_float	?	
+WEBGL_color_buffer_float.RGBA32F_EXT	const	declared		RGBA32F_EXT	WEBGL_color_buffer_float	?	
+WEBGL_color_buffer_float.UNSIGNED_NORMALIZED_EXT	const	declared		UNSIGNED_NORMALIZED_EXT	WEBGL_color_buffer_float	?	

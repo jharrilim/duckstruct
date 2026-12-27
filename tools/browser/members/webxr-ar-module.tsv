@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+XRSession.environmentBlendMode	attribute	declared		environment_blend_mode	XRSession	no	Web/API/XRSession/environmentBlendMode
+XRSession.interactionMode	attribute	declared		interaction_mode	XRSession	no	Web/API/XRSession/interactionMode
+XRView.isFirstPersonObserver	attribute	declared		is_first_person_observer	XRView	no	Web/API/XRView/isFirstPersonObserver

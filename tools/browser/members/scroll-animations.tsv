@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+ScrollTimeline.axis	attribute	declared		axis	ScrollTimeline	yes	Web/API/ScrollTimeline/axis
+ScrollTimeline.new	constructor	declared		new	ScrollTimeline	yes	Web/API/ScrollTimeline/ScrollTimeline
+ScrollTimeline.source	attribute	declared		source	ScrollTimeline	yes	Web/API/ScrollTimeline/source
+ViewTimeline.endOffset	attribute	declared		end_offset	ViewTimeline	yes	Web/API/ViewTimeline/endOffset
+ViewTimeline.new	constructor	declared		new	ViewTimeline	yes	Web/API/ViewTimeline/ViewTimeline
+ViewTimeline.startOffset	attribute	declared		start_offset	ViewTimeline	yes	Web/API/ViewTimeline/startOffset
+ViewTimeline.subject	attribute	declared		subject	ViewTimeline	yes	Web/API/ViewTimeline/subject

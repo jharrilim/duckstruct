@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+Navigator.scheduling	attribute	declared		scheduling	Navigator	no	Web/API/Navigator/scheduling
+Scheduling.isInputPending	operation	declared		is_input_pending	Scheduling	no	Web/API/Scheduling/isInputPending

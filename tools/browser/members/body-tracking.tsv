@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+XRBody.get	operation	declared		get	XRBody	no	
+XRBody.size	attribute	declared		size	XRBody	no	
+XRBodySpace.jointName	attribute	declared		joint_name	XRBodySpace	no	
+XRFrame.body	attribute	declared		body	XRFrame	no	

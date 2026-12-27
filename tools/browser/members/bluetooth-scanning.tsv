@@ -1,0 +1,25 @@
+member	kind	status	waits for	name	types	mdn	page
+Bluetooth.requestLEScan	operation	declared		request_le_scan	Bluetooth	no	
+BluetoothDataFilter.dataPrefix	attribute	declared		data_prefix	BluetoothDataFilter	?	
+BluetoothDataFilter.mask	attribute	declared		mask	BluetoothDataFilter	?	
+BluetoothDataFilter.new	constructor	declared		new	BluetoothDataFilter	?	
+BluetoothLEScan.acceptAllAdvertisements	attribute	declared		accept_all_advertisements	BluetoothLEScan	no	
+BluetoothLEScan.active	attribute	declared		active	BluetoothLEScan	no	
+BluetoothLEScan.filters	attribute	declared		filters	BluetoothLEScan	no	
+BluetoothLEScan.keepRepeatedDevices	attribute	declared		keep_repeated_devices	BluetoothLEScan	no	
+BluetoothLEScan.stop	operation	declared		stop	BluetoothLEScan	no	
+BluetoothLEScanFilter.manufacturerData	attribute	declared		manufacturer_data	BluetoothLEScanFilter	?	
+BluetoothLEScanFilter.name	attribute	declared		name	BluetoothLEScanFilter	?	
+BluetoothLEScanFilter.namePrefix	attribute	declared		name_prefix	BluetoothLEScanFilter	?	
+BluetoothLEScanFilter.new	constructor	declared		new	BluetoothLEScanFilter	?	
+BluetoothLEScanFilter.serviceData	attribute	declared		service_data	BluetoothLEScanFilter	?	
+BluetoothLEScanFilter.services	attribute	declared		services	BluetoothLEScanFilter	?	
+BluetoothLEScanPermissionResult.scans	attribute	declared		scans	BluetoothLEScanPermissionResult	?	
+BluetoothManufacturerDataFilter.get	operation	declared		get	BluetoothManufacturerDataFilter	?	
+BluetoothManufacturerDataFilter.has	operation	declared		has	BluetoothManufacturerDataFilter	?	
+BluetoothManufacturerDataFilter.new	constructor	declared		new	BluetoothManufacturerDataFilter	?	
+BluetoothManufacturerDataFilter.size	attribute	declared		size	BluetoothManufacturerDataFilter	?	
+BluetoothServiceDataFilter.get	operation	declared		get	BluetoothServiceDataFilter	?	
+BluetoothServiceDataFilter.has	operation	declared		has	BluetoothServiceDataFilter	?	
+BluetoothServiceDataFilter.new	constructor	declared		new	BluetoothServiceDataFilter	?	
+BluetoothServiceDataFilter.size	attribute	declared		size	BluetoothServiceDataFilter	?	

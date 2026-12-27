@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+InputEvent.dataTransfer	attribute	declared		data_transfer	InputEvent	yes	Web/API/InputEvent/dataTransfer
+InputEvent.getTargetRanges	operation	declared		get_target_ranges	InputEvent	yes	Web/API/InputEvent/getTargetRanges

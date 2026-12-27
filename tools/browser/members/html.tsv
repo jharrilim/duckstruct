@@ -1,0 +1,1443 @@
+member	kind	status	waits for	name	types	mdn	page
+AbstractWorker.onerror	attribute	declared		onerror	ServiceWorker SharedWorker Worker	yes	Web/API/ServiceWorker/error_event Web/API/SharedWorker/error_event Web/API/Worker/error_event
+AnimationFrameProvider.cancelAnimationFrame	operation	declared		cancel_animation_frame	DedicatedWorkerGlobalScope Window	yes	Web/API/DedicatedWorkerGlobalScope/cancelAnimationFrame Web/API/Window/cancelAnimationFrame
+AnimationFrameProvider.requestAnimationFrame	operation	declared		request_animation_frame	DedicatedWorkerGlobalScope Window	yes	Web/API/DedicatedWorkerGlobalScope/requestAnimationFrame Web/API/Window/requestAnimationFrame
+AudioTrack.enabled	attribute	declared		enabled	AudioTrack	no	Web/API/AudioTrack/enabled
+AudioTrack.id	attribute	declared		id	AudioTrack	no	Web/API/AudioTrack/id
+AudioTrack.kind	attribute	declared		kind	AudioTrack	no	Web/API/AudioTrack/kind
+AudioTrack.label	attribute	declared		label	AudioTrack	no	Web/API/AudioTrack/label
+AudioTrack.language	attribute	declared		language	AudioTrack	no	Web/API/AudioTrack/language
+AudioTrackList.getTrackById	operation	declared		get_track_by_id	AudioTrackList	no	Web/API/AudioTrackList/getTrackById
+AudioTrackList.length	attribute	declared		length	AudioTrackList	no	Web/API/AudioTrackList/length
+AudioTrackList.onaddtrack	attribute	declared		onaddtrack	AudioTrackList	no	Web/API/AudioTrackList/addtrack_event
+AudioTrackList.onchange	attribute	declared		onchange	AudioTrackList	no	Web/API/AudioTrackList/change_event
+AudioTrackList.onremovetrack	attribute	declared		onremovetrack	AudioTrackList	no	Web/API/AudioTrackList/removetrack_event
+BarProp.visible	attribute	declared		visible	BarProp	yes	Web/API/BarProp/visible
+BeforeUnloadEvent.returnValue	attribute	declared		return_value	BeforeUnloadEvent	yes	Web/API/BeforeUnloadEvent/returnValue
+BroadcastChannel.close	operation	declared		close	BroadcastChannel	yes	Web/API/BroadcastChannel/close
+BroadcastChannel.name	attribute	declared		name	BroadcastChannel	yes	Web/API/BroadcastChannel/name
+BroadcastChannel.new	constructor	declared		new	BroadcastChannel	yes	Web/API/BroadcastChannel/BroadcastChannel
+BroadcastChannel.onmessage	attribute	declared		onmessage	BroadcastChannel	yes	Web/API/BroadcastChannel/message_event
+BroadcastChannel.onmessageerror	attribute	declared		onmessageerror	BroadcastChannel	yes	Web/API/BroadcastChannel/messageerror_event
+BroadcastChannel.postMessage	operation	declared		post_message	BroadcastChannel	yes	Web/API/BroadcastChannel/postMessage
+CanvasCompositing.globalAlpha	attribute	declared		global_alpha	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/globalAlpha Web/API/CanvasRenderingContext2D/globalAlpha Web/API/CanvasRenderingContext2D/globalAlpha
+CanvasCompositing.globalCompositeOperation	attribute	declared		global_composite_operation	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/globalCompositeOperation Web/API/CanvasRenderingContext2D/globalCompositeOperation Web/API/CanvasRenderingContext2D/globalCompositeOperation
+CanvasDrawImage.drawImage	operation	declared		draw_image	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/drawImage Web/API/CanvasRenderingContext2D/drawImage Web/API/CanvasRenderingContext2D/drawImage
+CanvasDrawPath.beginPath	operation	declared		begin_path	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/beginPath Web/API/CanvasRenderingContext2D/beginPath Web/API/CanvasRenderingContext2D/beginPath
+CanvasDrawPath.clip	operation	declared		clip	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/clip Web/API/CanvasRenderingContext2D/clip Web/API/CanvasRenderingContext2D/clip
+CanvasDrawPath.fill	operation	declared		fill	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/fill Web/API/CanvasRenderingContext2D/fill Web/API/CanvasRenderingContext2D/fill
+CanvasDrawPath.isPointInPath	operation	declared		is_point_in_path	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/isPointInPath Web/API/CanvasRenderingContext2D/isPointInPath Web/API/CanvasRenderingContext2D/isPointInPath
+CanvasDrawPath.isPointInStroke	operation	declared		is_point_in_stroke	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/isPointInStroke Web/API/CanvasRenderingContext2D/isPointInStroke Web/API/CanvasRenderingContext2D/isPointInStroke
+CanvasDrawPath.stroke	operation	declared		stroke	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/stroke Web/API/CanvasRenderingContext2D/stroke Web/API/CanvasRenderingContext2D/stroke
+CanvasFillStrokeStyles.createConicGradient	operation	declared		create_conic_gradient	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/createConicGradient Web/API/CanvasRenderingContext2D/createConicGradient -
+CanvasFillStrokeStyles.createLinearGradient	operation	declared		create_linear_gradient	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/createLinearGradient Web/API/CanvasRenderingContext2D/createLinearGradient Web/API/CanvasRenderingContext2D/createLinearGradient
+CanvasFillStrokeStyles.createPattern	operation	declared		create_pattern	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/createPattern Web/API/CanvasRenderingContext2D/createPattern Web/API/CanvasRenderingContext2D/createPattern
+CanvasFillStrokeStyles.createRadialGradient	operation	declared		create_radial_gradient	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/createRadialGradient Web/API/CanvasRenderingContext2D/createRadialGradient Web/API/CanvasRenderingContext2D/createRadialGradient
+CanvasFillStrokeStyles.fillStyle	attribute	declared		fill_style	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/fillStyle Web/API/CanvasRenderingContext2D/fillStyle Web/API/CanvasRenderingContext2D/fillStyle
+CanvasFillStrokeStyles.strokeStyle	attribute	declared		stroke_style	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/strokeStyle Web/API/CanvasRenderingContext2D/strokeStyle Web/API/CanvasRenderingContext2D/strokeStyle
+CanvasFilters.filter	attribute	declared		filter	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	no	Web/API/CanvasRenderingContext2D/filter Web/API/CanvasRenderingContext2D/filter
+CanvasGradient.addColorStop	operation	declared		add_color_stop	CanvasGradient	yes	Web/API/CanvasGradient/addColorStop
+CanvasImageData.createImageData	operation	declared		create_image_data	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/createImageData Web/API/CanvasRenderingContext2D/createImageData
+CanvasImageData.getImageData	operation	declared		get_image_data	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/getImageData Web/API/CanvasRenderingContext2D/getImageData
+CanvasImageData.putImageData	operation	declared		put_image_data	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/putImageData Web/API/CanvasRenderingContext2D/putImageData
+CanvasImageSmoothing.imageSmoothingEnabled	attribute	declared		image_smoothing_enabled	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/imageSmoothingEnabled Web/API/CanvasRenderingContext2D/imageSmoothingEnabled Web/API/CanvasRenderingContext2D/imageSmoothingEnabled
+CanvasImageSmoothing.imageSmoothingQuality	attribute	declared		image_smoothing_quality	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	no	Web/API/CanvasRenderingContext2D/imageSmoothingQuality Web/API/CanvasRenderingContext2D/imageSmoothingQuality Web/API/CanvasRenderingContext2D/imageSmoothingQuality
+CanvasPath.arc	operation	declared		arc	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D Path2D	yes	Web/API/CanvasRenderingContext2D/arc Web/API/CanvasRenderingContext2D/arc - Web/API/CanvasRenderingContext2D/arc
+CanvasPath.arcTo	operation	declared		arc_to	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D Path2D	yes	Web/API/CanvasRenderingContext2D/arcTo Web/API/CanvasRenderingContext2D/arcTo - Web/API/CanvasRenderingContext2D/arcTo
+CanvasPath.bezierCurveTo	operation	declared		bezier_curve_to	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D Path2D	yes	Web/API/CanvasRenderingContext2D/bezierCurveTo Web/API/CanvasRenderingContext2D/bezierCurveTo - Web/API/CanvasRenderingContext2D/bezierCurveTo
+CanvasPath.closePath	operation	declared		close_path	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D Path2D	yes	Web/API/CanvasRenderingContext2D/closePath Web/API/CanvasRenderingContext2D/closePath - Web/API/CanvasRenderingContext2D/closePath
+CanvasPath.ellipse	operation	declared		ellipse	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D Path2D	yes	Web/API/CanvasRenderingContext2D/ellipse Web/API/CanvasRenderingContext2D/ellipse - Web/API/CanvasRenderingContext2D/ellipse
+CanvasPath.lineTo	operation	declared		line_to	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D Path2D	yes	Web/API/CanvasRenderingContext2D/lineTo Web/API/CanvasRenderingContext2D/lineTo - Web/API/CanvasRenderingContext2D/lineTo
+CanvasPath.moveTo	operation	declared		move_to	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D Path2D	yes	Web/API/CanvasRenderingContext2D/moveTo Web/API/CanvasRenderingContext2D/moveTo - Web/API/CanvasRenderingContext2D/moveTo
+CanvasPath.quadraticCurveTo	operation	declared		quadratic_curve_to	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D Path2D	yes	Web/API/CanvasRenderingContext2D/quadraticCurveTo Web/API/CanvasRenderingContext2D/quadraticCurveTo - Web/API/CanvasRenderingContext2D/quadraticCurveTo
+CanvasPath.rect	operation	declared		rect	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D Path2D	yes	Web/API/CanvasRenderingContext2D/rect Web/API/CanvasRenderingContext2D/rect - Web/API/CanvasRenderingContext2D/rect
+CanvasPath.roundRect	operation	declared		round_rect	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D Path2D	yes	Web/API/CanvasRenderingContext2D/roundRect Web/API/CanvasRenderingContext2D/roundRect - Web/API/CanvasRenderingContext2D/roundRect
+CanvasPathDrawingStyles.getLineDash	operation	declared		get_line_dash	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/getLineDash Web/API/CanvasRenderingContext2D/getLineDash Web/API/CanvasRenderingContext2D/getLineDash
+CanvasPathDrawingStyles.lineCap	attribute	declared		line_cap	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/lineCap Web/API/CanvasRenderingContext2D/lineCap Web/API/CanvasRenderingContext2D/lineCap
+CanvasPathDrawingStyles.lineDashOffset	attribute	declared		line_dash_offset	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/lineDashOffset Web/API/CanvasRenderingContext2D/lineDashOffset Web/API/CanvasRenderingContext2D/lineDashOffset
+CanvasPathDrawingStyles.lineJoin	attribute	declared		line_join	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/lineJoin Web/API/CanvasRenderingContext2D/lineJoin Web/API/CanvasRenderingContext2D/lineJoin
+CanvasPathDrawingStyles.lineWidth	attribute	declared		line_width	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/lineWidth Web/API/CanvasRenderingContext2D/lineWidth Web/API/CanvasRenderingContext2D/lineWidth
+CanvasPathDrawingStyles.miterLimit	attribute	declared		miter_limit	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/miterLimit Web/API/CanvasRenderingContext2D/miterLimit Web/API/CanvasRenderingContext2D/miterLimit
+CanvasPathDrawingStyles.setLineDash	operation	declared		set_line_dash	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/setLineDash Web/API/CanvasRenderingContext2D/setLineDash Web/API/CanvasRenderingContext2D/setLineDash
+CanvasPattern.setTransform	operation	declared		set_transform	CanvasPattern	yes	Web/API/CanvasPattern/setTransform
+CanvasRect.clearRect	operation	declared		clear_rect	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/clearRect Web/API/CanvasRenderingContext2D/clearRect Web/API/CanvasRenderingContext2D/clearRect
+CanvasRect.fillRect	operation	declared		fill_rect	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/fillRect Web/API/CanvasRenderingContext2D/fillRect Web/API/CanvasRenderingContext2D/fillRect
+CanvasRect.strokeRect	operation	declared		stroke_rect	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/strokeRect Web/API/CanvasRenderingContext2D/strokeRect Web/API/CanvasRenderingContext2D/strokeRect
+CanvasRenderingContext2D.canvas	attribute	declared		canvas	CanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/canvas
+CanvasSettings.getContextAttributes	operation	declared		get_context_attributes	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/getContextAttributes Web/API/CanvasRenderingContext2D/getContextAttributes
+CanvasShadowStyles.shadowBlur	attribute	declared		shadow_blur	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/shadowBlur Web/API/CanvasRenderingContext2D/shadowBlur Web/API/CanvasRenderingContext2D/shadowBlur
+CanvasShadowStyles.shadowColor	attribute	declared		shadow_color	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/shadowColor Web/API/CanvasRenderingContext2D/shadowColor Web/API/CanvasRenderingContext2D/shadowColor
+CanvasShadowStyles.shadowOffsetX	attribute	declared		shadow_offset_x	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/shadowOffsetX Web/API/CanvasRenderingContext2D/shadowOffsetX Web/API/CanvasRenderingContext2D/shadowOffsetX
+CanvasShadowStyles.shadowOffsetY	attribute	declared		shadow_offset_y	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/shadowOffsetY Web/API/CanvasRenderingContext2D/shadowOffsetY Web/API/CanvasRenderingContext2D/shadowOffsetY
+CanvasState.isContextLost	operation	declared		is_context_lost	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	no	Web/API/CanvasRenderingContext2D/isContextLost Web/API/CanvasRenderingContext2D/isContextLost -
+CanvasState.reset	operation	declared		reset	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/reset Web/API/CanvasRenderingContext2D/reset -
+CanvasState.restore	operation	declared		restore	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/restore Web/API/CanvasRenderingContext2D/restore Web/API/CanvasRenderingContext2D/restore
+CanvasState.save	operation	declared		save	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/save Web/API/CanvasRenderingContext2D/save Web/API/CanvasRenderingContext2D/save
+CanvasText.fillText	operation	declared		fill_text	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/fillText Web/API/CanvasRenderingContext2D/fillText
+CanvasText.measureText	operation	declared		measure_text	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/measureText Web/API/CanvasRenderingContext2D/measureText
+CanvasText.strokeText	operation	declared		stroke_text	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/strokeText Web/API/CanvasRenderingContext2D/strokeText
+CanvasTextDrawingStyles.direction	attribute	declared		direction	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/direction Web/API/CanvasRenderingContext2D/direction
+CanvasTextDrawingStyles.font	attribute	declared		font	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/font Web/API/CanvasRenderingContext2D/font
+CanvasTextDrawingStyles.fontKerning	attribute	declared		font_kerning	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	no	Web/API/CanvasRenderingContext2D/fontKerning Web/API/CanvasRenderingContext2D/fontKerning
+CanvasTextDrawingStyles.fontStretch	attribute	declared		font_stretch	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	no	Web/API/CanvasRenderingContext2D/fontStretch Web/API/CanvasRenderingContext2D/fontStretch
+CanvasTextDrawingStyles.fontVariantCaps	attribute	declared		font_variant_caps	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	no	Web/API/CanvasRenderingContext2D/fontVariantCaps Web/API/CanvasRenderingContext2D/fontVariantCaps
+CanvasTextDrawingStyles.lang	attribute	declared		lang	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	no	Web/API/CanvasRenderingContext2D/lang Web/API/CanvasRenderingContext2D/lang
+CanvasTextDrawingStyles.letterSpacing	attribute	declared		letter_spacing	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/letterSpacing Web/API/CanvasRenderingContext2D/letterSpacing
+CanvasTextDrawingStyles.textAlign	attribute	declared		text_align	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/textAlign Web/API/CanvasRenderingContext2D/textAlign
+CanvasTextDrawingStyles.textBaseline	attribute	declared		text_baseline	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/textBaseline Web/API/CanvasRenderingContext2D/textBaseline
+CanvasTextDrawingStyles.textRendering	attribute	declared		text_rendering	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	no	Web/API/CanvasRenderingContext2D/textRendering Web/API/CanvasRenderingContext2D/textRendering
+CanvasTextDrawingStyles.wordSpacing	attribute	declared		word_spacing	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/wordSpacing Web/API/CanvasRenderingContext2D/wordSpacing
+CanvasTransform.getTransform	operation	declared		get_transform	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/getTransform Web/API/CanvasRenderingContext2D/getTransform Web/API/CanvasRenderingContext2D/getTransform
+CanvasTransform.resetTransform	operation	declared		reset_transform	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/resetTransform Web/API/CanvasRenderingContext2D/resetTransform Web/API/CanvasRenderingContext2D/resetTransform
+CanvasTransform.rotate	operation	declared		rotate	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/rotate Web/API/CanvasRenderingContext2D/rotate Web/API/CanvasRenderingContext2D/rotate
+CanvasTransform.scale	operation	declared		scale	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/scale Web/API/CanvasRenderingContext2D/scale Web/API/CanvasRenderingContext2D/scale
+CanvasTransform.setTransform	operation	declared		set_transform	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/setTransform Web/API/CanvasRenderingContext2D/setTransform Web/API/CanvasRenderingContext2D/setTransform
+CanvasTransform.transform	operation	declared		transform	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/transform Web/API/CanvasRenderingContext2D/transform Web/API/CanvasRenderingContext2D/transform
+CanvasTransform.translate	operation	declared		translate	CanvasRenderingContext2D OffscreenCanvasRenderingContext2D PaintRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/translate Web/API/CanvasRenderingContext2D/translate Web/API/CanvasRenderingContext2D/translate
+CanvasUserInterface.drawFocusIfNeeded	operation	declared		draw_focus_if_needed	CanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/drawFocusIfNeeded
+CloseWatcher.close	operation	declared		close	CloseWatcher	yes	Web/API/CloseWatcher/close
+CloseWatcher.destroy	operation	declared		destroy	CloseWatcher	yes	Web/API/CloseWatcher/destroy
+CloseWatcher.new	constructor	declared		new	CloseWatcher	yes	Web/API/CloseWatcher/CloseWatcher
+CloseWatcher.oncancel	attribute	declared		oncancel	CloseWatcher	yes	Web/API/CloseWatcher/cancel_event
+CloseWatcher.onclose	attribute	declared		onclose	CloseWatcher	yes	Web/API/CloseWatcher/close_event
+CloseWatcher.requestClose	operation	declared		request_close	CloseWatcher	yes	Web/API/CloseWatcher/requestClose
+CommandEvent.command	attribute	declared		command	CommandEvent	yes	Web/API/CommandEvent/command
+CommandEvent.new	constructor	declared		new	CommandEvent	yes	Web/API/CommandEvent/CommandEvent
+CommandEvent.source	attribute	declared		source	CommandEvent	yes	Web/API/CommandEvent/source
+CustomElementRegistry.define	operation	declared		define	CustomElementRegistry	yes	Web/API/CustomElementRegistry/define
+CustomElementRegistry.get	operation	declared		get	CustomElementRegistry	yes	Web/API/CustomElementRegistry/get
+CustomElementRegistry.getName	operation	declared		get_name	CustomElementRegistry	yes	Web/API/CustomElementRegistry/getName
+CustomElementRegistry.initialize	operation	declared		initialize	CustomElementRegistry	yes	Web/API/CustomElementRegistry/initialize
+CustomElementRegistry.new	constructor	declared		new	CustomElementRegistry	yes	Web/API/CustomElementRegistry/CustomElementRegistry
+CustomElementRegistry.upgrade	operation	declared		upgrade	CustomElementRegistry	yes	Web/API/CustomElementRegistry/upgrade
+CustomElementRegistry.whenDefined	operation	declared		when_defined	CustomElementRegistry	yes	Web/API/CustomElementRegistry/whenDefined
+CustomStateSet.add	operation	declared		add	CustomStateSet	yes	Web/API/CustomStateSet/add
+CustomStateSet.clear	operation	declared		clear	CustomStateSet	yes	Web/API/CustomStateSet/clear
+CustomStateSet.delete	operation	declared		delete	CustomStateSet	yes	Web/API/CustomStateSet/delete
+CustomStateSet.has	operation	declared		has	CustomStateSet	yes	Web/API/CustomStateSet/has
+CustomStateSet.size	attribute	declared		size	CustomStateSet	yes	Web/API/CustomStateSet/size
+DOMParser.new	constructor	declared		new	DOMParser	yes	Web/API/DOMParser/DOMParser
+DOMParser.parseFromString	operation	declared		parse_from_string	DOMParser	yes	Web/API/DOMParser/parseFromString
+DOMStringList.contains	operation	declared		contains	DOMStringList	yes	Web/API/DOMStringList/contains
+DOMStringList.item	operation	declared		item	DOMStringList	yes	Web/API/DOMStringList/item
+DOMStringList.length	attribute	declared		length	DOMStringList	yes	Web/API/DOMStringList/length
+DataTransfer.clearData	operation	declared		clear_data	DataTransfer	yes	Web/API/DataTransfer/clearData
+DataTransfer.dropEffect	attribute	declared		drop_effect	DataTransfer	yes	Web/API/DataTransfer/dropEffect
+DataTransfer.effectAllowed	attribute	declared		effect_allowed	DataTransfer	yes	Web/API/DataTransfer/effectAllowed
+DataTransfer.files	attribute	declared		files	DataTransfer	yes	Web/API/DataTransfer/files
+DataTransfer.getData	operation	declared		get_data	DataTransfer	yes	Web/API/DataTransfer/getData
+DataTransfer.items	attribute	declared		items	DataTransfer	yes	Web/API/DataTransfer/items
+DataTransfer.new	constructor	declared		new	DataTransfer	yes	Web/API/DataTransfer/DataTransfer
+DataTransfer.setData	operation	declared		set_data	DataTransfer	yes	Web/API/DataTransfer/setData
+DataTransfer.setDragImage	operation	declared		set_drag_image	DataTransfer	yes	Web/API/DataTransfer/setDragImage
+DataTransfer.types	attribute	declared		types	DataTransfer	yes	Web/API/DataTransfer/types
+DataTransferItem.getAsFile	operation	declared		get_as_file	DataTransferItem	yes	Web/API/DataTransferItem/getAsFile
+DataTransferItem.getAsString	operation	declared		get_as_string	DataTransferItem	yes	Web/API/DataTransferItem/getAsString
+DataTransferItem.kind	attribute	declared		kind	DataTransferItem	yes	Web/API/DataTransferItem/kind
+DataTransferItem.type	attribute	declared		type	DataTransferItem	yes	Web/API/DataTransferItem/type
+DataTransferItemList.add	operation	declared		add	DataTransferItemList	yes	Web/API/DataTransferItemList/add
+DataTransferItemList.clear	operation	declared		clear	DataTransferItemList	yes	Web/API/DataTransferItemList/clear
+DataTransferItemList.length	attribute	declared		length	DataTransferItemList	yes	Web/API/DataTransferItemList/length
+DataTransferItemList.remove	operation	declared		remove	DataTransferItemList	yes	Web/API/DataTransferItemList/remove
+DedicatedWorkerGlobalScope.close	operation	declared		close	DedicatedWorkerGlobalScope	yes	Web/API/DedicatedWorkerGlobalScope/close
+DedicatedWorkerGlobalScope.name	attribute	declared		name	DedicatedWorkerGlobalScope	yes	Web/API/DedicatedWorkerGlobalScope/name
+DedicatedWorkerGlobalScope.postMessage	operation	declared		post_message	DedicatedWorkerGlobalScope	yes	Web/API/DedicatedWorkerGlobalScope/postMessage
+Document.alinkColor	attribute	declared		alink_color	Document	yes	Web/API/Document/alinkColor
+Document.all	attribute	declared		all	Document	yes	Web/API/Document/all
+Document.anchors	attribute	declared		anchors	Document	yes	Web/API/Document/anchors
+Document.applets	attribute	declared		applets	Document	yes	Web/API/Document/applets
+Document.bgColor	attribute	declared		bg_color	Document	yes	Web/API/Document/bgColor
+Document.body	attribute	declared		body	Document	yes	Web/API/Document/body
+Document.captureEvents	operation	declared		capture_events	Document	yes	
+Document.clear	operation	declared		clear	Document	yes	Web/API/Document/clear
+Document.close	operation	declared		close	Document	yes	Web/API/Document/close
+Document.cookie	attribute	declared		cookie	Document	yes	Web/API/Document/cookie
+Document.currentScript	attribute	declared		current_script	Document	yes	Web/API/Document/currentScript
+Document.defaultView	attribute	declared		default_view	Document	yes	Web/API/Document/defaultView
+Document.designMode	attribute	declared		design_mode	Document	yes	Web/API/Document/designMode
+Document.dir	attribute	declared		dir	Document	yes	Web/API/Document/dir
+Document.domain	attribute	declared		domain	Document	yes	Web/API/Document/domain
+Document.embeds	attribute	declared		embeds	Document	yes	Web/API/Document/embeds
+Document.execCommand	operation	declared		exec_command	Document	yes	Web/API/Document/execCommand
+Document.fgColor	attribute	declared		fg_color	Document	yes	Web/API/Document/fgColor
+Document.forms	attribute	declared		forms	Document	yes	Web/API/Document/forms
+Document.getElementsByName	operation	declared		get_elements_by_name	Document	yes	Web/API/Document/getElementsByName
+Document.hasFocus	operation	declared		has_focus	Document	yes	Web/API/Document/hasFocus
+Document.head	attribute	declared		head	Document	yes	Web/API/Document/head
+Document.hidden	attribute	declared		hidden	Document	yes	Web/API/Document/hidden
+Document.images	attribute	declared		images	Document	yes	Web/API/Document/images
+Document.lastModified	attribute	declared		last_modified	Document	yes	Web/API/Document/lastModified
+Document.linkColor	attribute	declared		link_color	Document	yes	Web/API/Document/linkColor
+Document.links	attribute	declared		links	Document	yes	Web/API/Document/links
+Document.location	attribute	declared		location	Document	yes	Web/API/Document/location
+Document.onreadystatechange	attribute	declared		onreadystatechange	Document	yes	Web/API/Document/readystatechange_event
+Document.onvisibilitychange	attribute	declared		onvisibilitychange	Document	yes	Web/API/Document/visibilitychange_event
+Document.open	operation	declared		open	Document	yes	Web/API/Document/open
+Document.plugins	attribute	declared		plugins	Document	yes	Web/API/Document/plugins
+Document.queryCommandEnabled	operation	declared		query_command_enabled	Document	yes	Web/API/Document/queryCommandEnabled
+Document.queryCommandIndeterm	operation	declared		query_command_indeterm	Document	yes	
+Document.queryCommandState	operation	declared		query_command_state	Document	yes	Web/API/Document/queryCommandState
+Document.queryCommandSupported	operation	declared		query_command_supported	Document	yes	Web/API/Document/queryCommandSupported
+Document.queryCommandValue	operation	declared		query_command_value	Document	yes	
+Document.readyState	attribute	declared		ready_state	Document	yes	Web/API/Document/readyState
+Document.referrer	attribute	declared		referrer	Document	yes	Web/API/Document/referrer
+Document.releaseEvents	operation	declared		release_events	Document	yes	
+Document.scripts	attribute	declared		scripts	Document	yes	Web/API/Document/scripts
+Document.static parseHTML	operation	declared		parse_html	Document	no	Web/API/Document/parseHTML_static
+Document.static parseHTMLUnsafe	operation	declared		parse_html_unsafe	Document	yes	Web/API/Document/parseHTMLUnsafe_static
+Document.title	attribute	declared		title	Document	yes	Web/API/Document/title
+Document.visibilityState	attribute	declared		visibility_state	Document	yes	Web/API/Document/visibilityState
+Document.vlinkColor	attribute	declared		vlink_color	Document	yes	Web/API/Document/vlinkColor
+Document.write	operation	declared		write	Document	yes	Web/API/Document/write
+Document.writeln	operation	declared		writeln	Document	yes	Web/API/Document/writeln
+DocumentOrShadowRoot.activeElement	attribute	declared		active_element	Document ShadowRoot	yes	Web/API/Document/activeElement Web/API/ShadowRoot/activeElement
+DragEvent.dataTransfer	attribute	declared		data_transfer	DragEvent	yes	Web/API/DragEvent/dataTransfer
+DragEvent.new	constructor	declared		new	DragEvent	yes	Web/API/DragEvent/DragEvent
+Element.appendHTML	operation	declared		append_html	Element	no	Web/API/Element/appendHTML
+Element.appendHTMLUnsafe	operation	declared		append_html_unsafe	Element	no	Web/API/Element/appendHTMLUnsafe
+Element.getHTML	operation	declared		get_html	Element	yes	Web/API/Element/getHTML
+Element.innerHTML	attribute	partly	trusted	inner_html	Element	yes	Web/API/Element/innerHTML
+Element.insertAdjacentHTML	operation	declared		insert_adjacent_html	Element	yes	Web/API/Element/insertAdjacentHTML
+Element.outerHTML	attribute	partly	trusted	outer_html	Element	yes	Web/API/Element/outerHTML
+Element.prependHTML	operation	declared		prepend_html	Element	no	Web/API/Element/prependHTML
+Element.prependHTMLUnsafe	operation	declared		prepend_html_unsafe	Element	no	Web/API/Element/prependHTMLUnsafe
+Element.setHTML	operation	declared		set_html	Element	no	Web/API/Element/setHTML
+Element.setHTMLUnsafe	operation	declared		set_html_unsafe	Element	yes	Web/API/Element/setHTMLUnsafe
+Element.streamAppendHTML	operation	declared		stream_append_html	Element	no	
+Element.streamAppendHTMLUnsafe	operation	declared		stream_append_html_unsafe	Element	no	
+Element.streamHTML	operation	declared		stream_html	Element	no	
+Element.streamHTMLUnsafe	operation	declared		stream_html_unsafe	Element	no	
+Element.streamPrependHTML	operation	declared		stream_prepend_html	Element	no	
+Element.streamPrependHTMLUnsafe	operation	declared		stream_prepend_html_unsafe	Element	no	
+ElementContentEditable.contentEditable	attribute	declared		content_editable	HTMLElement	yes	Web/API/HTMLElement/contentEditable
+ElementContentEditable.enterKeyHint	attribute	declared		enter_key_hint	HTMLElement	yes	Web/API/HTMLElement/enterKeyHint
+ElementContentEditable.inputMode	attribute	declared		input_mode	HTMLElement	yes	Web/API/HTMLElement/inputMode
+ElementContentEditable.isContentEditable	attribute	declared		is_content_editable	HTMLElement	yes	Web/API/HTMLElement/isContentEditable
+ElementInternals.checkValidity	operation	declared		check_validity	ElementInternals	yes	Web/API/ElementInternals/checkValidity
+ElementInternals.form	attribute	declared		form	ElementInternals	yes	Web/API/ElementInternals/form
+ElementInternals.labels	attribute	declared		labels	ElementInternals	yes	Web/API/ElementInternals/labels
+ElementInternals.reportValidity	operation	declared		report_validity	ElementInternals	yes	Web/API/ElementInternals/reportValidity
+ElementInternals.setFormValue	operation	declared		set_form_value	ElementInternals	yes	Web/API/ElementInternals/setFormValue
+ElementInternals.setValidity	operation	declared		set_validity	ElementInternals	yes	Web/API/ElementInternals/setValidity
+ElementInternals.shadowRoot	attribute	declared		shadow_root	ElementInternals	yes	Web/API/ElementInternals/shadowRoot
+ElementInternals.states	attribute	declared		states	ElementInternals	yes	Web/API/ElementInternals/states
+ElementInternals.validationMessage	attribute	declared		validation_message	ElementInternals	yes	Web/API/ElementInternals/validationMessage
+ElementInternals.validity	attribute	declared		validity	ElementInternals	yes	Web/API/ElementInternals/validity
+ElementInternals.willValidate	attribute	declared		will_validate	ElementInternals	yes	Web/API/ElementInternals/willValidate
+ErrorEvent.colno	attribute	declared		colno	ErrorEvent	yes	Web/API/ErrorEvent/colno
+ErrorEvent.error	attribute	declared		error	ErrorEvent	yes	Web/API/ErrorEvent/error
+ErrorEvent.filename	attribute	declared		filename	ErrorEvent	yes	Web/API/ErrorEvent/filename
+ErrorEvent.lineno	attribute	declared		lineno	ErrorEvent	yes	Web/API/ErrorEvent/lineno
+ErrorEvent.message	attribute	declared		message	ErrorEvent	yes	Web/API/ErrorEvent/message
+ErrorEvent.new	constructor	declared		new	ErrorEvent	yes	Web/API/ErrorEvent/ErrorEvent
+EventSource.CLOSED	const	declared		CLOSED	EventSource	?	
+EventSource.CONNECTING	const	declared		CONNECTING	EventSource	?	
+EventSource.OPEN	const	declared		OPEN	EventSource	?	
+EventSource.close	operation	declared		close	EventSource	yes	Web/API/EventSource/close
+EventSource.new	constructor	declared		new	EventSource	yes	Web/API/EventSource/EventSource
+EventSource.onerror	attribute	declared		onerror	EventSource	yes	Web/API/EventSource/error_event
+EventSource.onmessage	attribute	declared		onmessage	EventSource	yes	Web/API/EventSource/message_event
+EventSource.onopen	attribute	declared		onopen	EventSource	yes	Web/API/EventSource/open_event
+EventSource.readyState	attribute	declared		ready_state	EventSource	yes	Web/API/EventSource/readyState
+EventSource.url	attribute	declared		url	EventSource	yes	Web/API/EventSource/url
+EventSource.withCredentials	attribute	declared		with_credentials	EventSource	yes	Web/API/EventSource/withCredentials
+External.AddSearchProvider	operation	declared		add_search_provider	External	no	
+External.IsSearchProviderInstalled	operation	declared		is_search_provider_installed	External	no	
+FormDataEvent.formData	attribute	declared		form_data	FormDataEvent	yes	Web/API/FormDataEvent/formData
+FormDataEvent.new	constructor	declared		new	FormDataEvent	yes	Web/API/FormDataEvent/FormDataEvent
+GlobalEventHandlers.onabort	attribute	declared		onabort	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onauxclick	attribute	declared		onauxclick	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/auxclick_event Web/API/Element/auxclick_event Web/API/Element/auxclick_event Web/API/Element/auxclick_event Web/API/Element/auxclick_event
+GlobalEventHandlers.onbeforeinput	attribute	declared		onbeforeinput	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/beforeinput_event Web/API/Element/beforeinput_event Web/API/Element/beforeinput_event Web/API/Element/beforeinput_event Web/API/Element/beforeinput_event
+GlobalEventHandlers.onbeforematch	attribute	declared		onbeforematch	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/beforematch_event Web/API/Element/beforematch_event Web/API/Element/beforematch_event Web/API/Element/beforematch_event Web/API/Element/beforematch_event
+GlobalEventHandlers.onbeforetoggle	attribute	declared		onbeforetoggle	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/beforetoggle_event Web/API/HTMLElement/beforetoggle_event Web/API/HTMLElement/beforetoggle_event Web/API/HTMLElement/beforetoggle_event Web/API/HTMLElement/beforetoggle_event
+GlobalEventHandlers.onblur	attribute	declared		onblur	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/blur_event Web/API/Element/blur_event Web/API/Element/blur_event Web/API/Element/blur_event Web/API/Window/blur_event
+GlobalEventHandlers.oncancel	attribute	declared		oncancel	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.oncanplay	attribute	declared		oncanplay	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.oncanplaythrough	attribute	declared		oncanplaythrough	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onchange	attribute	declared		onchange	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/change_event Web/API/HTMLElement/change_event Web/API/HTMLElement/change_event Web/API/HTMLElement/change_event Web/API/HTMLElement/change_event
+GlobalEventHandlers.onclick	attribute	declared		onclick	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/click_event Web/API/Element/click_event Web/API/Element/click_event Web/API/Element/click_event Web/API/Element/click_event
+GlobalEventHandlers.onclose	attribute	declared		onclose	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.oncommand	attribute	declared		oncommand	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/command_event Web/API/HTMLElement/command_event Web/API/HTMLElement/command_event Web/API/HTMLElement/command_event Web/API/HTMLElement/command_event
+GlobalEventHandlers.oncontextlost	attribute	declared		oncontextlost	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.oncontextmenu	attribute	declared		oncontextmenu	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/contextmenu_event Web/API/Element/contextmenu_event Web/API/Element/contextmenu_event Web/API/Element/contextmenu_event Web/API/Element/contextmenu_event
+GlobalEventHandlers.oncontextrestored	attribute	declared		oncontextrestored	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.oncopy	attribute	declared		oncopy	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/copy_event Web/API/Element/copy_event Web/API/Element/copy_event Web/API/Element/copy_event Web/API/Element/copy_event
+GlobalEventHandlers.oncuechange	attribute	declared		oncuechange	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.oncut	attribute	declared		oncut	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/cut_event Web/API/Element/cut_event Web/API/Element/cut_event Web/API/Element/cut_event Web/API/Element/cut_event
+GlobalEventHandlers.ondblclick	attribute	declared		ondblclick	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/dblclick_event Web/API/Element/dblclick_event Web/API/Element/dblclick_event Web/API/Element/dblclick_event Web/API/Element/dblclick_event
+GlobalEventHandlers.ondrag	attribute	declared		ondrag	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/drag_event Web/API/HTMLElement/drag_event Web/API/HTMLElement/drag_event Web/API/HTMLElement/drag_event Web/API/HTMLElement/drag_event
+GlobalEventHandlers.ondragend	attribute	declared		ondragend	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/dragend_event Web/API/HTMLElement/dragend_event Web/API/HTMLElement/dragend_event Web/API/HTMLElement/dragend_event Web/API/HTMLElement/dragend_event
+GlobalEventHandlers.ondragenter	attribute	declared		ondragenter	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/dragenter_event Web/API/HTMLElement/dragenter_event Web/API/HTMLElement/dragenter_event Web/API/HTMLElement/dragenter_event Web/API/HTMLElement/dragenter_event
+GlobalEventHandlers.ondragleave	attribute	declared		ondragleave	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/dragleave_event Web/API/HTMLElement/dragleave_event Web/API/HTMLElement/dragleave_event Web/API/HTMLElement/dragleave_event Web/API/HTMLElement/dragleave_event
+GlobalEventHandlers.ondragover	attribute	declared		ondragover	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/dragover_event Web/API/HTMLElement/dragover_event Web/API/HTMLElement/dragover_event Web/API/HTMLElement/dragover_event Web/API/HTMLElement/dragover_event
+GlobalEventHandlers.ondragstart	attribute	declared		ondragstart	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/dragstart_event Web/API/HTMLElement/dragstart_event Web/API/HTMLElement/dragstart_event Web/API/HTMLElement/dragstart_event Web/API/HTMLElement/dragstart_event
+GlobalEventHandlers.ondrop	attribute	declared		ondrop	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/drop_event Web/API/HTMLElement/drop_event Web/API/HTMLElement/drop_event Web/API/HTMLElement/drop_event Web/API/HTMLElement/drop_event
+GlobalEventHandlers.ondurationchange	attribute	declared		ondurationchange	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onemptied	attribute	declared		onemptied	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onended	attribute	declared		onended	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onerror	attribute	declared		onerror	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/error_event Web/API/HTMLElement/error_event Web/API/HTMLElement/error_event Web/API/SVGElement/error_event Web/API/Window/error_event
+GlobalEventHandlers.onfocus	attribute	declared		onfocus	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/focus_event Web/API/Element/focus_event Web/API/Element/focus_event Web/API/Element/focus_event Web/API/Window/focus_event
+GlobalEventHandlers.onformdata	attribute	declared		onformdata	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.oninput	attribute	declared		oninput	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/input_event Web/API/Element/input_event Web/API/Element/input_event Web/API/Element/input_event Web/API/Element/input_event
+GlobalEventHandlers.oninvalid	attribute	declared		oninvalid	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onkeydown	attribute	declared		onkeydown	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/keydown_event Web/API/Element/keydown_event Web/API/Element/keydown_event Web/API/Element/keydown_event Web/API/Element/keydown_event
+GlobalEventHandlers.onkeypress	attribute	declared		onkeypress	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/keypress_event Web/API/Element/keypress_event Web/API/Element/keypress_event Web/API/Element/keypress_event Web/API/Element/keypress_event
+GlobalEventHandlers.onkeyup	attribute	declared		onkeyup	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/keyup_event Web/API/Element/keyup_event Web/API/Element/keyup_event Web/API/Element/keyup_event Web/API/Element/keyup_event
+GlobalEventHandlers.onload	attribute	declared		onload	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/load_event Web/API/HTMLElement/load_event Web/API/HTMLElement/load_event Web/API/SVGElement/load_event Web/API/Window/load_event
+GlobalEventHandlers.onloadeddata	attribute	declared		onloadeddata	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onloadedmetadata	attribute	declared		onloadedmetadata	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onloadstart	attribute	declared		onloadstart	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onmousedown	attribute	declared		onmousedown	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/mousedown_event Web/API/Element/mousedown_event Web/API/Element/mousedown_event Web/API/Element/mousedown_event Web/API/Element/mousedown_event
+GlobalEventHandlers.onmouseenter	attribute	declared		onmouseenter	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/mouseenter_event Web/API/Element/mouseenter_event Web/API/Element/mouseenter_event Web/API/Element/mouseenter_event Web/API/Element/mouseenter_event
+GlobalEventHandlers.onmouseleave	attribute	declared		onmouseleave	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/mouseleave_event Web/API/Element/mouseleave_event Web/API/Element/mouseleave_event Web/API/Element/mouseleave_event Web/API/Element/mouseleave_event
+GlobalEventHandlers.onmousemove	attribute	declared		onmousemove	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/mousemove_event Web/API/Element/mousemove_event Web/API/Element/mousemove_event Web/API/Element/mousemove_event Web/API/Element/mousemove_event
+GlobalEventHandlers.onmouseout	attribute	declared		onmouseout	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/mouseout_event Web/API/Element/mouseout_event Web/API/Element/mouseout_event Web/API/Element/mouseout_event Web/API/Element/mouseout_event
+GlobalEventHandlers.onmouseover	attribute	declared		onmouseover	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/mouseover_event Web/API/Element/mouseover_event Web/API/Element/mouseover_event Web/API/Element/mouseover_event Web/API/Element/mouseover_event
+GlobalEventHandlers.onmouseup	attribute	declared		onmouseup	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/mouseup_event Web/API/Element/mouseup_event Web/API/Element/mouseup_event Web/API/Element/mouseup_event Web/API/Element/mouseup_event
+GlobalEventHandlers.onpaste	attribute	declared		onpaste	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/paste_event Web/API/Element/paste_event Web/API/Element/paste_event Web/API/Element/paste_event Web/API/Element/paste_event
+GlobalEventHandlers.onpause	attribute	declared		onpause	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onplay	attribute	declared		onplay	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onplaying	attribute	declared		onplaying	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onprogress	attribute	declared		onprogress	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onratechange	attribute	declared		onratechange	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onreset	attribute	declared		onreset	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onresize	attribute	declared		onresize	Document HTMLElement MathMLElement SVGElement Window	yes	- - - - Web/API/Window/resize_event
+GlobalEventHandlers.onscroll	attribute	declared		onscroll	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Document/scroll_event Web/API/Element/scroll_event Web/API/Element/scroll_event Web/API/Element/scroll_event Web/API/Element/scroll_event
+GlobalEventHandlers.onscrollend	attribute	declared		onscrollend	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Document/scrollend_event Web/API/Element/scrollend_event Web/API/Element/scrollend_event Web/API/Element/scrollend_event Web/API/Element/scrollend_event
+GlobalEventHandlers.onsecuritypolicyviolation	attribute	declared		onsecuritypolicyviolation	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Document/securitypolicyviolation_event Web/API/Element/securitypolicyviolation_event Web/API/Element/securitypolicyviolation_event Web/API/Element/securitypolicyviolation_event Web/API/Element/securitypolicyviolation_event
+GlobalEventHandlers.onseeked	attribute	declared		onseeked	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onseeking	attribute	declared		onseeking	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onselect	attribute	declared		onselect	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onslotchange	attribute	declared		onslotchange	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onstalled	attribute	declared		onstalled	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onsubmit	attribute	declared		onsubmit	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onsuspend	attribute	declared		onsuspend	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.ontimeupdate	attribute	declared		ontimeupdate	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.ontoggle	attribute	declared		ontoggle	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/HTMLElement/toggle_event Web/API/HTMLElement/toggle_event Web/API/HTMLElement/toggle_event Web/API/HTMLElement/toggle_event Web/API/HTMLElement/toggle_event
+GlobalEventHandlers.onvolumechange	attribute	declared		onvolumechange	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onwaiting	attribute	declared		onwaiting	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onwebkitanimationend	attribute	declared		onwebkitanimationend	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onwebkitanimationiteration	attribute	declared		onwebkitanimationiteration	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onwebkitanimationstart	attribute	declared		onwebkitanimationstart	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onwebkittransitionend	attribute	declared		onwebkittransitionend	Document HTMLElement MathMLElement SVGElement Window	?	
+GlobalEventHandlers.onwheel	attribute	declared		onwheel	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/wheel_event Web/API/Element/wheel_event Web/API/Element/wheel_event Web/API/Element/wheel_event Web/API/Element/wheel_event
+HTMLAllCollection.item	operation	declared		item	HTMLAllCollection	yes	Web/API/HTMLAllCollection/item
+HTMLAllCollection.length	attribute	declared		length	HTMLAllCollection	yes	Web/API/HTMLAllCollection/length
+HTMLAllCollection.namedItem	operation	declared		named_item	HTMLAllCollection	yes	Web/API/HTMLAllCollection/namedItem
+HTMLAnchorElement.charset	attribute	declared		charset	HTMLAnchorElement	yes	
+HTMLAnchorElement.coords	attribute	declared		coords	HTMLAnchorElement	yes	
+HTMLAnchorElement.download	attribute	declared		download	HTMLAnchorElement	yes	Web/API/HTMLAnchorElement/download
+HTMLAnchorElement.name	attribute	declared		name	HTMLAnchorElement	yes	
+HTMLAnchorElement.new	constructor	declared		new	HTMLAnchorElement	no	
+HTMLAnchorElement.ping	attribute	declared		ping	HTMLAnchorElement	yes	Web/API/HTMLAnchorElement/ping
+HTMLAnchorElement.referrerPolicy	attribute	declared		referrer_policy	HTMLAnchorElement	yes	Web/API/HTMLAnchorElement/referrerPolicy
+HTMLAnchorElement.rel	attribute	declared		rel	HTMLAnchorElement	yes	Web/API/HTMLAnchorElement/rel
+HTMLAnchorElement.relList	attribute	declared		rel_list	HTMLAnchorElement	yes	Web/API/HTMLAnchorElement/relList
+HTMLAnchorElement.rev	attribute	declared		rev	HTMLAnchorElement	yes	
+HTMLAnchorElement.shape	attribute	declared		shape	HTMLAnchorElement	yes	
+HTMLAnchorElement.text	attribute	declared		text	HTMLAnchorElement	yes	Web/API/HTMLAnchorElement/text
+HTMLAreaElement.alt	attribute	declared		alt	HTMLAreaElement	yes	Web/API/HTMLAreaElement/alt
+HTMLAreaElement.coords	attribute	declared		coords	HTMLAreaElement	yes	Web/API/HTMLAreaElement/coords
+HTMLAreaElement.download	attribute	declared		download	HTMLAreaElement	yes	Web/API/HTMLAreaElement/download
+HTMLAreaElement.new	constructor	declared		new	HTMLAreaElement	no	
+HTMLAreaElement.noHref	attribute	declared		no_href	HTMLAreaElement	yes	
+HTMLAreaElement.ping	attribute	declared		ping	HTMLAreaElement	yes	Web/API/HTMLAreaElement/ping
+HTMLAreaElement.referrerPolicy	attribute	declared		referrer_policy	HTMLAreaElement	yes	Web/API/HTMLAreaElement/referrerPolicy
+HTMLAreaElement.rel	attribute	declared		rel	HTMLAreaElement	yes	Web/API/HTMLAreaElement/rel
+HTMLAreaElement.relList	attribute	declared		rel_list	HTMLAreaElement	yes	Web/API/HTMLAreaElement/relList
+HTMLAreaElement.shape	attribute	declared		shape	HTMLAreaElement	yes	Web/API/HTMLAreaElement/shape
+HTMLAudioElement.new	constructor	declared		new	HTMLAudioElement	no	
+HTMLBRElement.clear	attribute	declared		clear	HTMLBRElement	yes	
+HTMLBRElement.new	constructor	declared		new	HTMLBRElement	no	
+HTMLBaseElement.href	attribute	declared		href	HTMLBaseElement	yes	Web/API/HTMLBaseElement/href
+HTMLBaseElement.new	constructor	declared		new	HTMLBaseElement	no	
+HTMLBaseElement.target	attribute	declared		target	HTMLBaseElement	yes	Web/API/HTMLBaseElement/target
+HTMLBodyElement.aLink	attribute	declared		a_link	HTMLBodyElement	yes	
+HTMLBodyElement.background	attribute	declared		background	HTMLBodyElement	yes	
+HTMLBodyElement.bgColor	attribute	declared		bg_color	HTMLBodyElement	yes	
+HTMLBodyElement.link	attribute	declared		link	HTMLBodyElement	yes	
+HTMLBodyElement.new	constructor	declared		new	HTMLBodyElement	no	
+HTMLBodyElement.text	attribute	declared		text	HTMLBodyElement	yes	
+HTMLBodyElement.vLink	attribute	declared		v_link	HTMLBodyElement	yes	
+HTMLButtonElement.checkValidity	operation	declared		check_validity	HTMLButtonElement	yes	Web/API/HTMLButtonElement/checkValidity
+HTMLButtonElement.command	attribute	declared		command	HTMLButtonElement	yes	Web/API/HTMLButtonElement/command
+HTMLButtonElement.commandForElement	attribute	declared		command_for_element	HTMLButtonElement	yes	Web/API/HTMLButtonElement/commandForElement
+HTMLButtonElement.disabled	attribute	declared		disabled	HTMLButtonElement	yes	Web/API/HTMLButtonElement/disabled
+HTMLButtonElement.form	attribute	declared		form	HTMLButtonElement	yes	Web/API/HTMLButtonElement/form
+HTMLButtonElement.formAction	attribute	declared		form_action	HTMLButtonElement	yes	Web/API/HTMLButtonElement/formAction
+HTMLButtonElement.formEnctype	attribute	declared		form_enctype	HTMLButtonElement	yes	Web/API/HTMLButtonElement/formEnctype
+HTMLButtonElement.formMethod	attribute	declared		form_method	HTMLButtonElement	yes	Web/API/HTMLButtonElement/formMethod
+HTMLButtonElement.formNoValidate	attribute	declared		form_no_validate	HTMLButtonElement	yes	Web/API/HTMLButtonElement/formNoValidate
+HTMLButtonElement.formTarget	attribute	declared		form_target	HTMLButtonElement	yes	Web/API/HTMLButtonElement/formTarget
+HTMLButtonElement.labels	attribute	declared		labels	HTMLButtonElement	yes	Web/API/HTMLButtonElement/labels
+HTMLButtonElement.name	attribute	declared		name	HTMLButtonElement	yes	Web/API/HTMLButtonElement/name
+HTMLButtonElement.new	constructor	declared		new	HTMLButtonElement	no	
+HTMLButtonElement.reportValidity	operation	declared		report_validity	HTMLButtonElement	yes	Web/API/HTMLButtonElement/reportValidity
+HTMLButtonElement.setCustomValidity	operation	declared		set_custom_validity	HTMLButtonElement	yes	Web/API/HTMLButtonElement/setCustomValidity
+HTMLButtonElement.type	attribute	declared		type	HTMLButtonElement	yes	Web/API/HTMLButtonElement/type
+HTMLButtonElement.validationMessage	attribute	declared		validation_message	HTMLButtonElement	yes	Web/API/HTMLButtonElement/validationMessage
+HTMLButtonElement.validity	attribute	declared		validity	HTMLButtonElement	yes	Web/API/HTMLButtonElement/validity
+HTMLButtonElement.value	attribute	declared		value	HTMLButtonElement	yes	Web/API/HTMLButtonElement/value
+HTMLButtonElement.willValidate	attribute	declared		will_validate	HTMLButtonElement	yes	Web/API/HTMLButtonElement/willValidate
+HTMLCanvasElement.getContext	operation	declared		get_context	HTMLCanvasElement	yes	Web/API/HTMLCanvasElement/getContext
+HTMLCanvasElement.height	attribute	declared		height	HTMLCanvasElement	yes	Web/API/HTMLCanvasElement/height
+HTMLCanvasElement.new	constructor	declared		new	HTMLCanvasElement	no	
+HTMLCanvasElement.toBlob	operation	declared		to_blob	HTMLCanvasElement	yes	Web/API/HTMLCanvasElement/toBlob
+HTMLCanvasElement.toDataURL	operation	declared		to_data_url	HTMLCanvasElement	yes	Web/API/HTMLCanvasElement/toDataURL
+HTMLCanvasElement.transferControlToOffscreen	operation	declared		transfer_control_to_offscreen	HTMLCanvasElement	yes	Web/API/HTMLCanvasElement/transferControlToOffscreen
+HTMLCanvasElement.width	attribute	declared		width	HTMLCanvasElement	yes	Web/API/HTMLCanvasElement/width
+HTMLDListElement.compact	attribute	declared		compact	HTMLDListElement	yes	Web/API/HTMLDListElement/compact
+HTMLDListElement.new	constructor	declared		new	HTMLDListElement	no	
+HTMLDataElement.new	constructor	declared		new	HTMLDataElement	no	
+HTMLDataElement.value	attribute	declared		value	HTMLDataElement	yes	Web/API/HTMLDataElement/value
+HTMLDataListElement.new	constructor	declared		new	HTMLDataListElement	no	
+HTMLDataListElement.options	attribute	declared		options	HTMLDataListElement	yes	Web/API/HTMLDataListElement/options
+HTMLDetailsElement.name	attribute	declared		name	HTMLDetailsElement	yes	Web/API/HTMLDetailsElement/name
+HTMLDetailsElement.new	constructor	declared		new	HTMLDetailsElement	no	
+HTMLDetailsElement.open	attribute	declared		open	HTMLDetailsElement	yes	Web/API/HTMLDetailsElement/open
+HTMLDialogElement.close	operation	declared		close	HTMLDialogElement	yes	Web/API/HTMLDialogElement/close
+HTMLDialogElement.closedBy	attribute	declared		closed_by	HTMLDialogElement	yes	Web/API/HTMLDialogElement/closedBy
+HTMLDialogElement.new	constructor	declared		new	HTMLDialogElement	no	
+HTMLDialogElement.open	attribute	declared		open	HTMLDialogElement	yes	Web/API/HTMLDialogElement/open
+HTMLDialogElement.requestClose	operation	declared		request_close	HTMLDialogElement	yes	Web/API/HTMLDialogElement/requestClose
+HTMLDialogElement.returnValue	attribute	declared		return_value	HTMLDialogElement	yes	Web/API/HTMLDialogElement/returnValue
+HTMLDialogElement.show	operation	declared		show	HTMLDialogElement	yes	Web/API/HTMLDialogElement/show
+HTMLDialogElement.showModal	operation	declared		show_modal	HTMLDialogElement	yes	Web/API/HTMLDialogElement/showModal
+HTMLDirectoryElement.compact	attribute	declared		compact	HTMLDirectoryElement	yes	
+HTMLDirectoryElement.new	constructor	declared		new	HTMLDirectoryElement	no	
+HTMLDivElement.align	attribute	declared		align	HTMLDivElement	yes	
+HTMLDivElement.new	constructor	declared		new	HTMLDivElement	no	
+HTMLElement.accessKey	attribute	declared		access_key	HTMLElement	yes	Web/API/HTMLElement/accessKey
+HTMLElement.accessKeyLabel	attribute	declared		access_key_label	HTMLElement	no	Web/API/HTMLElement/accessKeyLabel
+HTMLElement.attachInternals	operation	declared		attach_internals	HTMLElement	yes	Web/API/HTMLElement/attachInternals
+HTMLElement.autocapitalize	attribute	declared		autocapitalize	HTMLElement	no	Web/API/HTMLElement/autocapitalize
+HTMLElement.autocorrect	attribute	declared		autocorrect	HTMLElement	yes	Web/API/HTMLElement/autocorrect
+HTMLElement.click	operation	declared		click	HTMLElement	yes	Web/API/HTMLElement/click
+HTMLElement.dir	attribute	declared		dir	HTMLElement	yes	Web/API/HTMLElement/dir
+HTMLElement.draggable	attribute	declared		draggable	HTMLElement	yes	Web/API/HTMLElement/draggable
+HTMLElement.headingOffset	attribute	declared		heading_offset	HTMLElement	no	
+HTMLElement.headingReset	attribute	declared		heading_reset	HTMLElement	no	
+HTMLElement.hidden	attribute	declared		hidden	HTMLElement	yes	Web/API/HTMLElement/hidden
+HTMLElement.hidePopover	operation	declared		hide_popover	HTMLElement	yes	Web/API/HTMLElement/hidePopover
+HTMLElement.htmlCustomElementRegistry	attribute	declared		html_custom_element_registry	HTMLElement	?	
+HTMLElement.inert	attribute	declared		inert	HTMLElement	yes	Web/API/HTMLElement/inert
+HTMLElement.innerText	attribute	declared		inner_text	HTMLElement	yes	Web/API/HTMLElement/innerText
+HTMLElement.lang	attribute	declared		lang	HTMLElement	yes	Web/API/HTMLElement/lang
+HTMLElement.new	constructor	declared		new	HTMLElement	no	
+HTMLElement.outerText	attribute	declared		outer_text	HTMLElement	yes	Web/API/HTMLElement/outerText
+HTMLElement.popover	attribute	declared		popover	HTMLElement	yes	Web/API/HTMLElement/popover
+HTMLElement.showPopover	operation	declared		show_popover	HTMLElement	yes	Web/API/HTMLElement/showPopover
+HTMLElement.spellcheck	attribute	declared		spellcheck	HTMLElement	yes	Web/API/HTMLElement/spellcheck
+HTMLElement.title	attribute	declared		title	HTMLElement	yes	Web/API/HTMLElement/title
+HTMLElement.togglePopover	operation	declared		toggle_popover	HTMLElement	yes	Web/API/HTMLElement/togglePopover
+HTMLElement.translate	attribute	declared		translate	HTMLElement	yes	Web/API/HTMLElement/translate
+HTMLElement.writingSuggestions	attribute	declared		writing_suggestions	HTMLElement	no	Web/API/HTMLElement/writingSuggestions
+HTMLEmbedElement.align	attribute	declared		align	HTMLEmbedElement	yes	
+HTMLEmbedElement.getSVGDocument	operation	declared		get_svg_document	HTMLEmbedElement	yes	Web/API/HTMLEmbedElement/getSVGDocument
+HTMLEmbedElement.height	attribute	declared		height	HTMLEmbedElement	yes	Web/API/HTMLEmbedElement/height
+HTMLEmbedElement.hspace	attribute	declared		hspace	HTMLEmbedElement	?	
+HTMLEmbedElement.name	attribute	declared		name	HTMLEmbedElement	yes	
+HTMLEmbedElement.new	constructor	declared		new	HTMLEmbedElement	no	
+HTMLEmbedElement.src	attribute	declared		src	HTMLEmbedElement	yes	Web/API/HTMLEmbedElement/src
+HTMLEmbedElement.type	attribute	declared		type	HTMLEmbedElement	yes	Web/API/HTMLEmbedElement/type
+HTMLEmbedElement.vspace	attribute	declared		vspace	HTMLEmbedElement	?	
+HTMLEmbedElement.width	attribute	declared		width	HTMLEmbedElement	yes	Web/API/HTMLEmbedElement/width
+HTMLFieldSetElement.checkValidity	operation	declared		check_validity	HTMLFieldSetElement	yes	Web/API/HTMLFieldSetElement/checkValidity
+HTMLFieldSetElement.disabled	attribute	declared		disabled	HTMLFieldSetElement	yes	Web/API/HTMLFieldSetElement/disabled
+HTMLFieldSetElement.elements	attribute	declared		elements	HTMLFieldSetElement	yes	Web/API/HTMLFieldSetElement/elements
+HTMLFieldSetElement.form	attribute	declared		form	HTMLFieldSetElement	yes	Web/API/HTMLFieldSetElement/form
+HTMLFieldSetElement.name	attribute	declared		name	HTMLFieldSetElement	yes	Web/API/HTMLFieldSetElement/name
+HTMLFieldSetElement.new	constructor	declared		new	HTMLFieldSetElement	no	
+HTMLFieldSetElement.reportValidity	operation	declared		report_validity	HTMLFieldSetElement	yes	Web/API/HTMLFieldSetElement/reportValidity
+HTMLFieldSetElement.setCustomValidity	operation	declared		set_custom_validity	HTMLFieldSetElement	yes	Web/API/HTMLFieldSetElement/setCustomValidity
+HTMLFieldSetElement.type	attribute	declared		type	HTMLFieldSetElement	yes	Web/API/HTMLFieldSetElement/type
+HTMLFieldSetElement.validationMessage	attribute	declared		validation_message	HTMLFieldSetElement	yes	Web/API/HTMLFieldSetElement/validationMessage
+HTMLFieldSetElement.validity	attribute	declared		validity	HTMLFieldSetElement	yes	Web/API/HTMLFieldSetElement/validity
+HTMLFieldSetElement.willValidate	attribute	declared		will_validate	HTMLFieldSetElement	yes	Web/API/HTMLFieldSetElement/willValidate
+HTMLFontElement.color	attribute	declared		color	HTMLFontElement	yes	Web/API/HTMLFontElement/color
+HTMLFontElement.face	attribute	declared		face	HTMLFontElement	yes	Web/API/HTMLFontElement/face
+HTMLFontElement.new	constructor	declared		new	HTMLFontElement	no	
+HTMLFontElement.size	attribute	declared		size	HTMLFontElement	yes	Web/API/HTMLFontElement/size
+HTMLFormControlsCollection.namedItem	operation	declared		named_item	HTMLFormControlsCollection	yes	Web/API/HTMLFormControlsCollection/namedItem
+HTMLFormElement.acceptCharset	attribute	declared		accept_charset	HTMLFormElement	yes	Web/API/HTMLFormElement/acceptCharset
+HTMLFormElement.action	attribute	declared		action	HTMLFormElement	yes	Web/API/HTMLFormElement/action
+HTMLFormElement.autocomplete	attribute	declared		autocomplete	HTMLFormElement	yes	Web/API/HTMLFormElement/autocomplete
+HTMLFormElement.checkValidity	operation	declared		check_validity	HTMLFormElement	yes	Web/API/HTMLFormElement/checkValidity
+HTMLFormElement.elements	attribute	declared		elements	HTMLFormElement	yes	Web/API/HTMLFormElement/elements
+HTMLFormElement.encoding	attribute	declared		encoding	HTMLFormElement	yes	Web/API/HTMLFormElement/encoding
+HTMLFormElement.enctype	attribute	declared		enctype	HTMLFormElement	yes	Web/API/HTMLFormElement/enctype
+HTMLFormElement.length	attribute	declared		length	HTMLFormElement	yes	Web/API/HTMLFormElement/length
+HTMLFormElement.method	attribute	declared		method	HTMLFormElement	yes	Web/API/HTMLFormElement/method
+HTMLFormElement.name	attribute	declared		name	HTMLFormElement	yes	Web/API/HTMLFormElement/name
+HTMLFormElement.new	constructor	declared		new	HTMLFormElement	no	
+HTMLFormElement.noValidate	attribute	declared		no_validate	HTMLFormElement	yes	Web/API/HTMLFormElement/noValidate
+HTMLFormElement.rel	attribute	declared		rel	HTMLFormElement	yes	Web/API/HTMLFormElement/rel
+HTMLFormElement.relList	attribute	declared		rel_list	HTMLFormElement	yes	Web/API/HTMLFormElement/relList
+HTMLFormElement.reportValidity	operation	declared		report_validity	HTMLFormElement	yes	Web/API/HTMLFormElement/reportValidity
+HTMLFormElement.requestSubmit	operation	declared		request_submit	HTMLFormElement	yes	Web/API/HTMLFormElement/requestSubmit
+HTMLFormElement.reset	operation	declared		reset	HTMLFormElement	yes	Web/API/HTMLFormElement/reset
+HTMLFormElement.submit	operation	declared		submit	HTMLFormElement	yes	Web/API/HTMLFormElement/submit
+HTMLFormElement.target	attribute	declared		target	HTMLFormElement	yes	Web/API/HTMLFormElement/target
+HTMLFrameElement.contentDocument	attribute	declared		content_document	HTMLFrameElement	yes	
+HTMLFrameElement.contentWindow	attribute	declared		content_window	HTMLFrameElement	yes	
+HTMLFrameElement.frameBorder	attribute	declared		frame_border	HTMLFrameElement	yes	
+HTMLFrameElement.longDesc	attribute	declared		long_desc	HTMLFrameElement	yes	
+HTMLFrameElement.marginHeight	attribute	declared		margin_height	HTMLFrameElement	yes	
+HTMLFrameElement.marginWidth	attribute	declared		margin_width	HTMLFrameElement	yes	
+HTMLFrameElement.name	attribute	declared		name	HTMLFrameElement	yes	
+HTMLFrameElement.new	constructor	declared		new	HTMLFrameElement	no	
+HTMLFrameElement.noResize	attribute	declared		no_resize	HTMLFrameElement	yes	
+HTMLFrameElement.scrolling	attribute	declared		scrolling	HTMLFrameElement	yes	
+HTMLFrameElement.src	attribute	declared		src	HTMLFrameElement	yes	
+HTMLFrameSetElement.cols	attribute	declared		cols	HTMLFrameSetElement	yes	
+HTMLFrameSetElement.new	constructor	declared		new	HTMLFrameSetElement	no	
+HTMLFrameSetElement.rows	attribute	declared		rows	HTMLFrameSetElement	yes	
+HTMLHRElement.align	attribute	declared		align	HTMLHRElement	yes	
+HTMLHRElement.color	attribute	declared		color	HTMLHRElement	yes	
+HTMLHRElement.new	constructor	declared		new	HTMLHRElement	no	
+HTMLHRElement.noShade	attribute	declared		no_shade	HTMLHRElement	yes	
+HTMLHRElement.size	attribute	declared		size	HTMLHRElement	yes	
+HTMLHRElement.width	attribute	declared		width	HTMLHRElement	yes	
+HTMLHeadElement.new	constructor	declared		new	HTMLHeadElement	no	
+HTMLHeadingElement.align	attribute	declared		align	HTMLHeadingElement	yes	
+HTMLHeadingElement.new	constructor	declared		new	HTMLHeadingElement	no	
+HTMLHtmlElement.new	constructor	declared		new	HTMLHtmlElement	no	
+HTMLHtmlElement.version	attribute	declared		version	HTMLHtmlElement	yes	Web/API/HTMLHtmlElement/version
+HTMLHyperlinkElementUtils.href	attribute	declared		href	HTMLAnchorElement HTMLAreaElement	yes	Web/API/HTMLAnchorElement/href Web/API/HTMLAreaElement/href
+HTMLHyperlinkElementUtils.target	attribute	declared		target	HTMLAnchorElement HTMLAreaElement	yes	Web/API/HTMLAnchorElement/target Web/API/HTMLAreaElement/target
+HTMLIFrameElement.align	attribute	declared		align	HTMLIFrameElement	yes	
+HTMLIFrameElement.allow	attribute	declared		allow	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/allow
+HTMLIFrameElement.allowFullscreen	attribute	declared		allow_fullscreen	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/allowFullscreen
+HTMLIFrameElement.contentDocument	attribute	declared		content_document	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/contentDocument
+HTMLIFrameElement.contentWindow	attribute	declared		content_window	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/contentWindow
+HTMLIFrameElement.frameBorder	attribute	declared		frame_border	HTMLIFrameElement	yes	
+HTMLIFrameElement.getSVGDocument	operation	declared		get_svg_document	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/getSVGDocument
+HTMLIFrameElement.height	attribute	declared		height	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/height
+HTMLIFrameElement.loading	attribute	declared		loading	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/loading
+HTMLIFrameElement.longDesc	attribute	declared		long_desc	HTMLIFrameElement	yes	
+HTMLIFrameElement.marginHeight	attribute	declared		margin_height	HTMLIFrameElement	yes	
+HTMLIFrameElement.marginWidth	attribute	declared		margin_width	HTMLIFrameElement	yes	
+HTMLIFrameElement.name	attribute	declared		name	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/name
+HTMLIFrameElement.new	constructor	declared		new	HTMLIFrameElement	no	
+HTMLIFrameElement.referrerPolicy	attribute	declared		referrer_policy	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/referrerPolicy
+HTMLIFrameElement.sandbox	attribute	declared		sandbox	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/sandbox
+HTMLIFrameElement.scrolling	attribute	declared		scrolling	HTMLIFrameElement	yes	
+HTMLIFrameElement.src	attribute	declared		src	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/src
+HTMLIFrameElement.srcdoc	attribute	partly	trusted	srcdoc	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/srcdoc
+HTMLIFrameElement.width	attribute	declared		width	HTMLIFrameElement	yes	Web/API/HTMLIFrameElement/width
+HTMLImageElement.align	attribute	declared		align	HTMLImageElement	yes	Web/API/HTMLImageElement/align
+HTMLImageElement.alt	attribute	declared		alt	HTMLImageElement	yes	Web/API/HTMLImageElement/alt
+HTMLImageElement.border	attribute	declared		border	HTMLImageElement	yes	Web/API/HTMLImageElement/border
+HTMLImageElement.complete	attribute	declared		complete	HTMLImageElement	yes	Web/API/HTMLImageElement/complete
+HTMLImageElement.controls	attribute	declared		controls	HTMLImageElement	?	
+HTMLImageElement.crossOrigin	attribute	declared		cross_origin	HTMLImageElement	yes	Web/API/HTMLImageElement/crossOrigin
+HTMLImageElement.currentSrc	attribute	declared		current_src	HTMLImageElement	yes	Web/API/HTMLImageElement/currentSrc
+HTMLImageElement.decode	operation	declared		decode	HTMLImageElement	yes	Web/API/HTMLImageElement/decode
+HTMLImageElement.decoding	attribute	declared		decoding	HTMLImageElement	yes	Web/API/HTMLImageElement/decoding
+HTMLImageElement.fetchPriority	attribute	declared		fetch_priority	HTMLImageElement	yes	Web/API/HTMLImageElement/fetchPriority
+HTMLImageElement.height	attribute	declared		height	HTMLImageElement	yes	Web/API/HTMLImageElement/height
+HTMLImageElement.hspace	attribute	declared		hspace	HTMLImageElement	yes	Web/API/HTMLImageElement/hspace
+HTMLImageElement.isMap	attribute	declared		is_map	HTMLImageElement	yes	Web/API/HTMLImageElement/isMap
+HTMLImageElement.loading	attribute	declared		loading	HTMLImageElement	yes	Web/API/HTMLImageElement/loading
+HTMLImageElement.longDesc	attribute	declared		long_desc	HTMLImageElement	yes	Web/API/HTMLImageElement/longDesc
+HTMLImageElement.lowsrc	attribute	declared		lowsrc	HTMLImageElement	yes	
+HTMLImageElement.name	attribute	declared		name	HTMLImageElement	yes	Web/API/HTMLImageElement/name
+HTMLImageElement.naturalHeight	attribute	declared		natural_height	HTMLImageElement	yes	Web/API/HTMLImageElement/naturalHeight
+HTMLImageElement.naturalWidth	attribute	declared		natural_width	HTMLImageElement	yes	Web/API/HTMLImageElement/naturalWidth
+HTMLImageElement.new	constructor	declared		new	HTMLImageElement	no	
+HTMLImageElement.referrerPolicy	attribute	declared		referrer_policy	HTMLImageElement	yes	Web/API/HTMLImageElement/referrerPolicy
+HTMLImageElement.sizes	attribute	declared		sizes	HTMLImageElement	yes	Web/API/HTMLImageElement/sizes
+HTMLImageElement.src	attribute	declared		src	HTMLImageElement	yes	Web/API/HTMLImageElement/src
+HTMLImageElement.srcset	attribute	declared		srcset	HTMLImageElement	yes	Web/API/HTMLImageElement/srcset
+HTMLImageElement.useMap	attribute	declared		use_map	HTMLImageElement	yes	Web/API/HTMLImageElement/useMap
+HTMLImageElement.vspace	attribute	declared		vspace	HTMLImageElement	yes	Web/API/HTMLImageElement/vspace
+HTMLImageElement.width	attribute	declared		width	HTMLImageElement	yes	Web/API/HTMLImageElement/width
+HTMLInputElement.accept	attribute	declared		accept	HTMLInputElement	yes	Web/API/HTMLInputElement/accept
+HTMLInputElement.align	attribute	declared		align	HTMLInputElement	yes	
+HTMLInputElement.alpha	attribute	declared		alpha	HTMLInputElement	no	Web/API/HTMLInputElement/alpha
+HTMLInputElement.alt	attribute	declared		alt	HTMLInputElement	yes	Web/API/HTMLInputElement/alt
+HTMLInputElement.autocomplete	attribute	declared		autocomplete	HTMLInputElement	yes	Web/API/HTMLInputElement/autocomplete
+HTMLInputElement.checkValidity	operation	declared		check_validity	HTMLInputElement	yes	Web/API/HTMLInputElement/checkValidity
+HTMLInputElement.checked	attribute	declared		checked	HTMLInputElement	yes	Web/API/HTMLInputElement/checked
+HTMLInputElement.colorSpace	attribute	declared		color_space	HTMLInputElement	no	Web/API/HTMLInputElement/colorSpace
+HTMLInputElement.defaultChecked	attribute	declared		default_checked	HTMLInputElement	yes	Web/API/HTMLInputElement/defaultChecked
+HTMLInputElement.defaultValue	attribute	declared		default_value	HTMLInputElement	yes	Web/API/HTMLInputElement/defaultValue
+HTMLInputElement.dirName	attribute	declared		dir_name	HTMLInputElement	yes	Web/API/HTMLInputElement/dirName
+HTMLInputElement.disabled	attribute	declared		disabled	HTMLInputElement	yes	Web/API/HTMLInputElement/disabled
+HTMLInputElement.files	attribute	declared		files	HTMLInputElement	yes	Web/API/HTMLInputElement/files
+HTMLInputElement.form	attribute	declared		form	HTMLInputElement	yes	Web/API/HTMLInputElement/form
+HTMLInputElement.formAction	attribute	declared		form_action	HTMLInputElement	yes	Web/API/HTMLInputElement/formAction
+HTMLInputElement.formEnctype	attribute	declared		form_enctype	HTMLInputElement	yes	Web/API/HTMLInputElement/formEnctype
+HTMLInputElement.formMethod	attribute	declared		form_method	HTMLInputElement	yes	Web/API/HTMLInputElement/formMethod
+HTMLInputElement.formNoValidate	attribute	declared		form_no_validate	HTMLInputElement	yes	Web/API/HTMLInputElement/formNoValidate
+HTMLInputElement.formTarget	attribute	declared		form_target	HTMLInputElement	yes	Web/API/HTMLInputElement/formTarget
+HTMLInputElement.height	attribute	declared		height	HTMLInputElement	yes	Web/API/HTMLInputElement/height
+HTMLInputElement.hspace	attribute	declared		hspace	HTMLInputElement	?	
+HTMLInputElement.indeterminate	attribute	declared		indeterminate	HTMLInputElement	yes	Web/API/HTMLInputElement/indeterminate
+HTMLInputElement.labels	attribute	declared		labels	HTMLInputElement	yes	Web/API/HTMLInputElement/labels
+HTMLInputElement.list	attribute	declared		list	HTMLInputElement	yes	Web/API/HTMLInputElement/list
+HTMLInputElement.max	attribute	declared		max	HTMLInputElement	yes	Web/API/HTMLInputElement/max
+HTMLInputElement.maxLength	attribute	declared		max_length	HTMLInputElement	yes	Web/API/HTMLInputElement/maxLength
+HTMLInputElement.min	attribute	declared		min	HTMLInputElement	yes	Web/API/HTMLInputElement/min
+HTMLInputElement.minLength	attribute	declared		min_length	HTMLInputElement	yes	Web/API/HTMLInputElement/minLength
+HTMLInputElement.multiple	attribute	declared		multiple	HTMLInputElement	yes	Web/API/HTMLInputElement/multiple
+HTMLInputElement.name	attribute	declared		name	HTMLInputElement	yes	Web/API/HTMLInputElement/name
+HTMLInputElement.new	constructor	declared		new	HTMLInputElement	no	
+HTMLInputElement.pattern	attribute	declared		pattern	HTMLInputElement	yes	Web/API/HTMLInputElement/pattern
+HTMLInputElement.placeholder	attribute	declared		placeholder	HTMLInputElement	yes	Web/API/HTMLInputElement/placeholder
+HTMLInputElement.readOnly	attribute	declared		read_only	HTMLInputElement	yes	Web/API/HTMLInputElement/readOnly
+HTMLInputElement.reportValidity	operation	declared		report_validity	HTMLInputElement	yes	Web/API/HTMLInputElement/reportValidity
+HTMLInputElement.required	attribute	declared		required	HTMLInputElement	yes	Web/API/HTMLInputElement/required
+HTMLInputElement.select	operation	declared		select	HTMLInputElement	yes	Web/API/HTMLInputElement/select
+HTMLInputElement.selectionDirection	attribute	declared		selection_direction	HTMLInputElement	yes	Web/API/HTMLInputElement/selectionDirection
+HTMLInputElement.selectionEnd	attribute	declared		selection_end	HTMLInputElement	yes	Web/API/HTMLInputElement/selectionEnd
+HTMLInputElement.selectionStart	attribute	declared		selection_start	HTMLInputElement	yes	Web/API/HTMLInputElement/selectionStart
+HTMLInputElement.setCustomValidity	operation	declared		set_custom_validity	HTMLInputElement	yes	Web/API/HTMLInputElement/setCustomValidity
+HTMLInputElement.setRangeText	operation	declared		set_range_text	HTMLInputElement	yes	Web/API/HTMLInputElement/setRangeText
+HTMLInputElement.setSelectionRange	operation	declared		set_selection_range	HTMLInputElement	yes	Web/API/HTMLInputElement/setSelectionRange
+HTMLInputElement.showPicker	operation	declared		show_picker	HTMLInputElement	yes	Web/API/HTMLInputElement/showPicker
+HTMLInputElement.size	attribute	declared		size	HTMLInputElement	yes	Web/API/HTMLInputElement/size
+HTMLInputElement.src	attribute	declared		src	HTMLInputElement	yes	Web/API/HTMLInputElement/src
+HTMLInputElement.step	attribute	declared		step	HTMLInputElement	yes	Web/API/HTMLInputElement/step
+HTMLInputElement.stepDown	operation	declared		step_down	HTMLInputElement	yes	Web/API/HTMLInputElement/stepDown
+HTMLInputElement.stepUp	operation	declared		step_up	HTMLInputElement	yes	Web/API/HTMLInputElement/stepUp
+HTMLInputElement.switch	attribute	declared		switch	HTMLInputElement	no	
+HTMLInputElement.type	attribute	declared		type	HTMLInputElement	yes	Web/API/HTMLInputElement/type
+HTMLInputElement.useMap	attribute	declared		use_map	HTMLInputElement	yes	
+HTMLInputElement.validationMessage	attribute	declared		validation_message	HTMLInputElement	yes	Web/API/HTMLInputElement/validationMessage
+HTMLInputElement.validity	attribute	declared		validity	HTMLInputElement	yes	Web/API/HTMLInputElement/validity
+HTMLInputElement.value	attribute	declared		value	HTMLInputElement	yes	Web/API/HTMLInputElement/value
+HTMLInputElement.valueAsDate	attribute	declared		value_as_date	HTMLInputElement	yes	Web/API/HTMLInputElement/valueAsDate
+HTMLInputElement.valueAsNumber	attribute	declared		value_as_number	HTMLInputElement	yes	Web/API/HTMLInputElement/valueAsNumber
+HTMLInputElement.vspace	attribute	declared		vspace	HTMLInputElement	?	
+HTMLInputElement.width	attribute	declared		width	HTMLInputElement	yes	Web/API/HTMLInputElement/width
+HTMLInputElement.willValidate	attribute	declared		will_validate	HTMLInputElement	yes	Web/API/HTMLInputElement/willValidate
+HTMLLIElement.new	constructor	declared		new	HTMLLIElement	no	
+HTMLLIElement.type	attribute	declared		type	HTMLLIElement	yes	
+HTMLLIElement.value	attribute	declared		value	HTMLLIElement	yes	Web/API/HTMLLIElement/value
+HTMLLabelElement.control	attribute	declared		control	HTMLLabelElement	yes	Web/API/HTMLLabelElement/control
+HTMLLabelElement.form	attribute	declared		form	HTMLLabelElement	yes	Web/API/HTMLLabelElement/form
+HTMLLabelElement.htmlFor	attribute	declared		html_for	HTMLLabelElement	yes	Web/API/HTMLLabelElement/htmlFor
+HTMLLabelElement.new	constructor	declared		new	HTMLLabelElement	no	
+HTMLLegendElement.align	attribute	declared		align	HTMLLegendElement	yes	
+HTMLLegendElement.form	attribute	declared		form	HTMLLegendElement	yes	Web/API/HTMLLegendElement/form
+HTMLLegendElement.new	constructor	declared		new	HTMLLegendElement	no	
+HTMLLinkElement.as	attribute	declared		as	HTMLLinkElement	yes	Web/API/HTMLLinkElement/as
+HTMLLinkElement.blocking	attribute	declared		blocking	HTMLLinkElement	yes	Web/API/HTMLLinkElement/blocking
+HTMLLinkElement.charset	attribute	declared		charset	HTMLLinkElement	yes	
+HTMLLinkElement.crossOrigin	attribute	declared		cross_origin	HTMLLinkElement	yes	Web/API/HTMLLinkElement/crossOrigin
+HTMLLinkElement.disabled	attribute	declared		disabled	HTMLLinkElement	yes	Web/API/HTMLLinkElement/disabled
+HTMLLinkElement.fetchPriority	attribute	declared		fetch_priority	HTMLLinkElement	yes	Web/API/HTMLLinkElement/fetchPriority
+HTMLLinkElement.href	attribute	declared		href	HTMLLinkElement	yes	Web/API/HTMLLinkElement/href
+HTMLLinkElement.hreflang	attribute	declared		hreflang	HTMLLinkElement	yes	Web/API/HTMLLinkElement/hreflang
+HTMLLinkElement.imageSizes	attribute	declared		image_sizes	HTMLLinkElement	yes	Web/API/HTMLLinkElement/imageSizes
+HTMLLinkElement.imageSrcset	attribute	declared		image_srcset	HTMLLinkElement	yes	Web/API/HTMLLinkElement/imageSrcset
+HTMLLinkElement.integrity	attribute	declared		integrity	HTMLLinkElement	yes	Web/API/HTMLLinkElement/integrity
+HTMLLinkElement.media	attribute	declared		media	HTMLLinkElement	yes	Web/API/HTMLLinkElement/media
+HTMLLinkElement.new	constructor	declared		new	HTMLLinkElement	no	
+HTMLLinkElement.referrerPolicy	attribute	declared		referrer_policy	HTMLLinkElement	yes	Web/API/HTMLLinkElement/referrerPolicy
+HTMLLinkElement.rel	attribute	declared		rel	HTMLLinkElement	yes	Web/API/HTMLLinkElement/rel
+HTMLLinkElement.relList	attribute	declared		rel_list	HTMLLinkElement	yes	Web/API/HTMLLinkElement/relList
+HTMLLinkElement.rev	attribute	declared		rev	HTMLLinkElement	yes	
+HTMLLinkElement.sizes	attribute	declared		sizes	HTMLLinkElement	yes	Web/API/HTMLLinkElement/sizes
+HTMLLinkElement.target	attribute	declared		target	HTMLLinkElement	yes	
+HTMLLinkElement.type	attribute	declared		type	HTMLLinkElement	yes	Web/API/HTMLLinkElement/type
+HTMLMapElement.areas	attribute	declared		areas	HTMLMapElement	yes	Web/API/HTMLMapElement/areas
+HTMLMapElement.name	attribute	declared		name	HTMLMapElement	yes	Web/API/HTMLMapElement/name
+HTMLMapElement.new	constructor	declared		new	HTMLMapElement	no	
+HTMLMarqueeElement.behavior	attribute	declared		behavior	HTMLMarqueeElement	yes	
+HTMLMarqueeElement.bgColor	attribute	declared		bg_color	HTMLMarqueeElement	yes	
+HTMLMarqueeElement.direction	attribute	declared		direction	HTMLMarqueeElement	yes	
+HTMLMarqueeElement.height	attribute	declared		height	HTMLMarqueeElement	yes	
+HTMLMarqueeElement.hspace	attribute	declared		hspace	HTMLMarqueeElement	yes	
+HTMLMarqueeElement.loop	attribute	declared		loop	HTMLMarqueeElement	yes	
+HTMLMarqueeElement.new	constructor	declared		new	HTMLMarqueeElement	no	
+HTMLMarqueeElement.scrollAmount	attribute	declared		scroll_amount	HTMLMarqueeElement	yes	
+HTMLMarqueeElement.scrollDelay	attribute	declared		scroll_delay	HTMLMarqueeElement	yes	
+HTMLMarqueeElement.start	operation	declared		start	HTMLMarqueeElement	yes	
+HTMLMarqueeElement.stop	operation	declared		stop	HTMLMarqueeElement	yes	
+HTMLMarqueeElement.trueSpeed	attribute	declared		true_speed	HTMLMarqueeElement	yes	
+HTMLMarqueeElement.vspace	attribute	declared		vspace	HTMLMarqueeElement	yes	
+HTMLMarqueeElement.width	attribute	declared		width	HTMLMarqueeElement	yes	
+HTMLMediaElement.HAVE_CURRENT_DATA	const	declared		HAVE_CURRENT_DATA	HTMLMediaElement	?	
+HTMLMediaElement.HAVE_ENOUGH_DATA	const	declared		HAVE_ENOUGH_DATA	HTMLMediaElement	?	
+HTMLMediaElement.HAVE_FUTURE_DATA	const	declared		HAVE_FUTURE_DATA	HTMLMediaElement	?	
+HTMLMediaElement.HAVE_METADATA	const	declared		HAVE_METADATA	HTMLMediaElement	?	
+HTMLMediaElement.HAVE_NOTHING	const	declared		HAVE_NOTHING	HTMLMediaElement	?	
+HTMLMediaElement.NETWORK_EMPTY	const	declared		NETWORK_EMPTY	HTMLMediaElement	?	
+HTMLMediaElement.NETWORK_IDLE	const	declared		NETWORK_IDLE	HTMLMediaElement	?	
+HTMLMediaElement.NETWORK_LOADING	const	declared		NETWORK_LOADING	HTMLMediaElement	?	
+HTMLMediaElement.NETWORK_NO_SOURCE	const	declared		NETWORK_NO_SOURCE	HTMLMediaElement	?	
+HTMLMediaElement.addTextTrack	operation	declared		add_text_track	HTMLMediaElement	yes	Web/API/HTMLMediaElement/addTextTrack
+HTMLMediaElement.audioTracks	attribute	declared		audio_tracks	HTMLMediaElement	no	Web/API/HTMLMediaElement/audioTracks
+HTMLMediaElement.autoplay	attribute	declared		autoplay	HTMLMediaElement	yes	Web/API/HTMLMediaElement/autoplay
+HTMLMediaElement.buffered	attribute	declared		buffered	HTMLMediaElement	yes	Web/API/HTMLMediaElement/buffered
+HTMLMediaElement.canPlayType	operation	declared		can_play_type	HTMLMediaElement	yes	Web/API/HTMLMediaElement/canPlayType
+HTMLMediaElement.controls	attribute	declared		controls	HTMLMediaElement	yes	Web/API/HTMLMediaElement/controls
+HTMLMediaElement.crossOrigin	attribute	declared		cross_origin	HTMLMediaElement	yes	Web/API/HTMLMediaElement/crossOrigin
+HTMLMediaElement.currentSrc	attribute	declared		current_src	HTMLMediaElement	yes	Web/API/HTMLMediaElement/currentSrc
+HTMLMediaElement.currentTime	attribute	declared		current_time	HTMLMediaElement	yes	Web/API/HTMLMediaElement/currentTime
+HTMLMediaElement.defaultMuted	attribute	declared		default_muted	HTMLMediaElement	yes	Web/API/HTMLMediaElement/defaultMuted
+HTMLMediaElement.defaultPlaybackRate	attribute	declared		default_playback_rate	HTMLMediaElement	yes	Web/API/HTMLMediaElement/defaultPlaybackRate
+HTMLMediaElement.duration	attribute	declared		duration	HTMLMediaElement	yes	Web/API/HTMLMediaElement/duration
+HTMLMediaElement.ended	attribute	declared		ended	HTMLMediaElement	yes	Web/API/HTMLMediaElement/ended
+HTMLMediaElement.error	attribute	declared		error	HTMLMediaElement	yes	Web/API/HTMLMediaElement/error
+HTMLMediaElement.fastSeek	operation	declared		fast_seek	HTMLMediaElement	no	Web/API/HTMLMediaElement/fastSeek
+HTMLMediaElement.getStartDate	operation	declared		get_start_date	HTMLMediaElement	no	Web/API/HTMLMediaElement/getStartDate
+HTMLMediaElement.load	operation	declared		load	HTMLMediaElement	yes	Web/API/HTMLMediaElement/load
+HTMLMediaElement.loading	attribute	declared		loading	HTMLMediaElement	no	Web/API/HTMLMediaElement/loading
+HTMLMediaElement.loop	attribute	declared		loop	HTMLMediaElement	yes	Web/API/HTMLMediaElement/loop
+HTMLMediaElement.muted	attribute	declared		muted	HTMLMediaElement	yes	Web/API/HTMLMediaElement/muted
+HTMLMediaElement.networkState	attribute	declared		network_state	HTMLMediaElement	yes	Web/API/HTMLMediaElement/networkState
+HTMLMediaElement.pause	operation	declared		pause	HTMLMediaElement	yes	Web/API/HTMLMediaElement/pause
+HTMLMediaElement.paused	attribute	declared		paused	HTMLMediaElement	yes	Web/API/HTMLMediaElement/paused
+HTMLMediaElement.play	operation	declared		play	HTMLMediaElement	yes	Web/API/HTMLMediaElement/play
+HTMLMediaElement.playbackRate	attribute	declared		playback_rate	HTMLMediaElement	yes	Web/API/HTMLMediaElement/playbackRate
+HTMLMediaElement.played	attribute	declared		played	HTMLMediaElement	yes	Web/API/HTMLMediaElement/played
+HTMLMediaElement.preload	attribute	declared		preload	HTMLMediaElement	yes	Web/API/HTMLMediaElement/preload
+HTMLMediaElement.preservesPitch	attribute	declared		preserves_pitch	HTMLMediaElement	yes	Web/API/HTMLMediaElement/preservesPitch
+HTMLMediaElement.readyState	attribute	declared		ready_state	HTMLMediaElement	yes	Web/API/HTMLMediaElement/readyState
+HTMLMediaElement.seekable	attribute	declared		seekable	HTMLMediaElement	yes	Web/API/HTMLMediaElement/seekable
+HTMLMediaElement.seeking	attribute	declared		seeking	HTMLMediaElement	yes	Web/API/HTMLMediaElement/seeking
+HTMLMediaElement.src	attribute	declared		src	HTMLMediaElement	yes	Web/API/HTMLMediaElement/src
+HTMLMediaElement.srcObject	attribute	declared		src_object	HTMLMediaElement	yes	Web/API/HTMLMediaElement/srcObject
+HTMLMediaElement.textTracks	attribute	declared		text_tracks	HTMLMediaElement	yes	Web/API/HTMLMediaElement/textTracks
+HTMLMediaElement.videoTracks	attribute	declared		video_tracks	HTMLMediaElement	no	Web/API/HTMLMediaElement/videoTracks
+HTMLMediaElement.volume	attribute	declared		volume	HTMLMediaElement	yes	Web/API/HTMLMediaElement/volume
+HTMLMenuElement.compact	attribute	declared		compact	HTMLMenuElement	yes	Web/API/HTMLMenuElement/compact
+HTMLMenuElement.new	constructor	declared		new	HTMLMenuElement	no	
+HTMLMetaElement.content	attribute	declared		content	HTMLMetaElement	yes	Web/API/HTMLMetaElement/content
+HTMLMetaElement.httpEquiv	attribute	declared		http_equiv	HTMLMetaElement	yes	Web/API/HTMLMetaElement/httpEquiv
+HTMLMetaElement.media	attribute	declared		media	HTMLMetaElement	yes	Web/API/HTMLMetaElement/media
+HTMLMetaElement.name	attribute	declared		name	HTMLMetaElement	yes	Web/API/HTMLMetaElement/name
+HTMLMetaElement.new	constructor	declared		new	HTMLMetaElement	no	
+HTMLMetaElement.scheme	attribute	declared		scheme	HTMLMetaElement	yes	Web/API/HTMLMetaElement/scheme
+HTMLMeterElement.high	attribute	declared		high	HTMLMeterElement	yes	Web/API/HTMLMeterElement/high
+HTMLMeterElement.labels	attribute	declared		labels	HTMLMeterElement	yes	Web/API/HTMLMeterElement/labels
+HTMLMeterElement.low	attribute	declared		low	HTMLMeterElement	yes	Web/API/HTMLMeterElement/low
+HTMLMeterElement.max	attribute	declared		max	HTMLMeterElement	yes	Web/API/HTMLMeterElement/max
+HTMLMeterElement.min	attribute	declared		min	HTMLMeterElement	yes	Web/API/HTMLMeterElement/min
+HTMLMeterElement.new	constructor	declared		new	HTMLMeterElement	no	
+HTMLMeterElement.optimum	attribute	declared		optimum	HTMLMeterElement	yes	Web/API/HTMLMeterElement/optimum
+HTMLMeterElement.value	attribute	declared		value	HTMLMeterElement	yes	Web/API/HTMLMeterElement/value
+HTMLModElement.cite	attribute	declared		cite	HTMLModElement	yes	Web/API/HTMLModElement/cite
+HTMLModElement.dateTime	attribute	declared		date_time	HTMLModElement	yes	Web/API/HTMLModElement/dateTime
+HTMLModElement.new	constructor	declared		new	HTMLModElement	no	
+HTMLOListElement.compact	attribute	declared		compact	HTMLOListElement	yes	Web/API/HTMLOListElement/compact
+HTMLOListElement.new	constructor	declared		new	HTMLOListElement	no	
+HTMLOListElement.reversed	attribute	declared		reversed	HTMLOListElement	yes	Web/API/HTMLOListElement/reversed
+HTMLOListElement.start	attribute	declared		start	HTMLOListElement	yes	Web/API/HTMLOListElement/start
+HTMLOListElement.type	attribute	declared		type	HTMLOListElement	yes	Web/API/HTMLOListElement/type
+HTMLObjectElement.align	attribute	declared		align	HTMLObjectElement	yes	
+HTMLObjectElement.archive	attribute	declared		archive	HTMLObjectElement	yes	
+HTMLObjectElement.border	attribute	declared		border	HTMLObjectElement	yes	
+HTMLObjectElement.checkValidity	operation	declared		check_validity	HTMLObjectElement	yes	Web/API/HTMLObjectElement/checkValidity
+HTMLObjectElement.code	attribute	declared		code	HTMLObjectElement	yes	
+HTMLObjectElement.codeBase	attribute	declared		code_base	HTMLObjectElement	yes	
+HTMLObjectElement.codeType	attribute	declared		code_type	HTMLObjectElement	yes	
+HTMLObjectElement.contentDocument	attribute	declared		content_document	HTMLObjectElement	yes	Web/API/HTMLObjectElement/contentDocument
+HTMLObjectElement.contentWindow	attribute	declared		content_window	HTMLObjectElement	yes	Web/API/HTMLObjectElement/contentWindow
+HTMLObjectElement.data	attribute	declared		data	HTMLObjectElement	yes	Web/API/HTMLObjectElement/data
+HTMLObjectElement.declare	attribute	declared		declare	HTMLObjectElement	yes	
+HTMLObjectElement.form	attribute	declared		form	HTMLObjectElement	yes	Web/API/HTMLObjectElement/form
+HTMLObjectElement.getSVGDocument	operation	declared		get_svg_document	HTMLObjectElement	yes	Web/API/HTMLObjectElement/getSVGDocument
+HTMLObjectElement.height	attribute	declared		height	HTMLObjectElement	yes	Web/API/HTMLObjectElement/height
+HTMLObjectElement.hspace	attribute	declared		hspace	HTMLObjectElement	yes	
+HTMLObjectElement.name	attribute	declared		name	HTMLObjectElement	yes	Web/API/HTMLObjectElement/name
+HTMLObjectElement.new	constructor	declared		new	HTMLObjectElement	no	
+HTMLObjectElement.reportValidity	operation	declared		report_validity	HTMLObjectElement	yes	Web/API/HTMLObjectElement/reportValidity
+HTMLObjectElement.setCustomValidity	operation	declared		set_custom_validity	HTMLObjectElement	yes	Web/API/HTMLObjectElement/setCustomValidity
+HTMLObjectElement.standby	attribute	declared		standby	HTMLObjectElement	yes	
+HTMLObjectElement.type	attribute	declared		type	HTMLObjectElement	yes	Web/API/HTMLObjectElement/type
+HTMLObjectElement.useMap	attribute	declared		use_map	HTMLObjectElement	yes	Web/API/HTMLObjectElement/useMap
+HTMLObjectElement.validationMessage	attribute	declared		validation_message	HTMLObjectElement	yes	Web/API/HTMLObjectElement/validationMessage
+HTMLObjectElement.validity	attribute	declared		validity	HTMLObjectElement	yes	Web/API/HTMLObjectElement/validity
+HTMLObjectElement.vspace	attribute	declared		vspace	HTMLObjectElement	yes	
+HTMLObjectElement.width	attribute	declared		width	HTMLObjectElement	yes	Web/API/HTMLObjectElement/width
+HTMLObjectElement.willValidate	attribute	declared		will_validate	HTMLObjectElement	yes	Web/API/HTMLObjectElement/willValidate
+HTMLOptGroupElement.disabled	attribute	declared		disabled	HTMLOptGroupElement	yes	Web/API/HTMLOptGroupElement/disabled
+HTMLOptGroupElement.label	attribute	declared		label	HTMLOptGroupElement	yes	Web/API/HTMLOptGroupElement/label
+HTMLOptGroupElement.new	constructor	declared		new	HTMLOptGroupElement	no	
+HTMLOptionElement.defaultSelected	attribute	declared		default_selected	HTMLOptionElement	yes	Web/API/HTMLOptionElement/defaultSelected
+HTMLOptionElement.disabled	attribute	declared		disabled	HTMLOptionElement	yes	Web/API/HTMLOptionElement/disabled
+HTMLOptionElement.form	attribute	declared		form	HTMLOptionElement	yes	Web/API/HTMLOptionElement/form
+HTMLOptionElement.index	attribute	declared		index	HTMLOptionElement	yes	Web/API/HTMLOptionElement/index
+HTMLOptionElement.label	attribute	declared		label	HTMLOptionElement	yes	Web/API/HTMLOptionElement/label
+HTMLOptionElement.new	constructor	declared		new	HTMLOptionElement	no	
+HTMLOptionElement.selected	attribute	declared		selected	HTMLOptionElement	yes	Web/API/HTMLOptionElement/selected
+HTMLOptionElement.text	attribute	declared		text	HTMLOptionElement	yes	Web/API/HTMLOptionElement/text
+HTMLOptionElement.value	attribute	declared		value	HTMLOptionElement	yes	Web/API/HTMLOptionElement/value
+HTMLOptionsCollection.add	operation	declared		add	HTMLOptionsCollection	yes	Web/API/HTMLOptionsCollection/add
+HTMLOptionsCollection.length	attribute	declared		length	HTMLOptionsCollection	yes	Web/API/HTMLOptionsCollection/length
+HTMLOptionsCollection.remove	operation	declared		remove	HTMLOptionsCollection	yes	Web/API/HTMLOptionsCollection/remove
+HTMLOptionsCollection.selectedIndex	attribute	declared		selected_index	HTMLOptionsCollection	yes	Web/API/HTMLOptionsCollection/selectedIndex
+HTMLOrSVGOrMathMLElement.autofocus	attribute	declared		autofocus	HTMLElement MathMLElement SVGElement	yes	Web/API/HTMLElement/autofocus Web/API/MathMLElement/autofocus Web/API/SVGElement/autofocus
+HTMLOrSVGOrMathMLElement.blur	operation	declared		blur	HTMLElement MathMLElement SVGElement	yes	Web/API/HTMLElement/blur Web/API/MathMLElement/blur Web/API/SVGElement/blur
+HTMLOrSVGOrMathMLElement.dataset	attribute	declared		dataset	HTMLElement MathMLElement SVGElement	yes	Web/API/HTMLElement/dataset Web/API/MathMLElement/dataset Web/API/SVGElement/dataset
+HTMLOrSVGOrMathMLElement.focus	operation	declared		focus	HTMLElement MathMLElement SVGElement	yes	Web/API/HTMLElement/focus Web/API/MathMLElement/focus Web/API/SVGElement/focus
+HTMLOrSVGOrMathMLElement.nonce	attribute	declared		nonce	HTMLElement MathMLElement SVGElement	yes	Web/API/HTMLElement/nonce Web/API/MathMLElement/nonce Web/API/SVGElement/nonce
+HTMLOrSVGOrMathMLElement.tabIndex	attribute	declared		tab_index	HTMLElement MathMLElement SVGElement	yes	Web/API/HTMLElement/tabIndex Web/API/MathMLElement/tabIndex Web/API/SVGElement/tabIndex
+HTMLOutputElement.checkValidity	operation	declared		check_validity	HTMLOutputElement	yes	Web/API/HTMLOutputElement/checkValidity
+HTMLOutputElement.defaultValue	attribute	declared		default_value	HTMLOutputElement	yes	Web/API/HTMLOutputElement/defaultValue
+HTMLOutputElement.form	attribute	declared		form	HTMLOutputElement	yes	Web/API/HTMLOutputElement/form
+HTMLOutputElement.htmlFor	attribute	declared		html_for	HTMLOutputElement	yes	Web/API/HTMLOutputElement/htmlFor
+HTMLOutputElement.labels	attribute	declared		labels	HTMLOutputElement	yes	Web/API/HTMLOutputElement/labels
+HTMLOutputElement.name	attribute	declared		name	HTMLOutputElement	yes	Web/API/HTMLOutputElement/name
+HTMLOutputElement.new	constructor	declared		new	HTMLOutputElement	no	Web/API/HTMLOutputElement/HTMLOutputElement
+HTMLOutputElement.reportValidity	operation	declared		report_validity	HTMLOutputElement	yes	Web/API/HTMLOutputElement/reportValidity
+HTMLOutputElement.setCustomValidity	operation	declared		set_custom_validity	HTMLOutputElement	yes	Web/API/HTMLOutputElement/setCustomValidity
+HTMLOutputElement.type	attribute	declared		type	HTMLOutputElement	yes	Web/API/HTMLOutputElement/type
+HTMLOutputElement.validationMessage	attribute	declared		validation_message	HTMLOutputElement	yes	Web/API/HTMLOutputElement/validationMessage
+HTMLOutputElement.validity	attribute	declared		validity	HTMLOutputElement	yes	Web/API/HTMLOutputElement/validity
+HTMLOutputElement.value	attribute	declared		value	HTMLOutputElement	yes	Web/API/HTMLOutputElement/value
+HTMLOutputElement.willValidate	attribute	declared		will_validate	HTMLOutputElement	yes	Web/API/HTMLOutputElement/willValidate
+HTMLParagraphElement.align	attribute	declared		align	HTMLParagraphElement	yes	
+HTMLParagraphElement.new	constructor	declared		new	HTMLParagraphElement	no	
+HTMLParamElement.name	attribute	declared		name	HTMLParamElement	yes	
+HTMLParamElement.new	constructor	declared		new	HTMLParamElement	no	
+HTMLParamElement.type	attribute	declared		type	HTMLParamElement	yes	
+HTMLParamElement.value	attribute	declared		value	HTMLParamElement	yes	
+HTMLParamElement.valueType	attribute	declared		value_type	HTMLParamElement	yes	
+HTMLPictureElement.new	constructor	declared		new	HTMLPictureElement	no	
+HTMLPreElement.new	constructor	declared		new	HTMLPreElement	no	
+HTMLPreElement.width	attribute	declared		width	HTMLPreElement	yes	
+HTMLProgressElement.labels	attribute	declared		labels	HTMLProgressElement	yes	Web/API/HTMLProgressElement/labels
+HTMLProgressElement.max	attribute	declared		max	HTMLProgressElement	yes	Web/API/HTMLProgressElement/max
+HTMLProgressElement.new	constructor	declared		new	HTMLProgressElement	no	
+HTMLProgressElement.position	attribute	declared		position	HTMLProgressElement	yes	Web/API/HTMLProgressElement/position
+HTMLProgressElement.value	attribute	declared		value	HTMLProgressElement	yes	Web/API/HTMLProgressElement/value
+HTMLQuoteElement.cite	attribute	declared		cite	HTMLQuoteElement	yes	Web/API/HTMLQuoteElement/cite
+HTMLQuoteElement.new	constructor	declared		new	HTMLQuoteElement	no	
+HTMLScriptElement.async	attribute	declared		async	HTMLScriptElement	yes	Web/API/HTMLScriptElement/async
+HTMLScriptElement.blocking	attribute	declared		blocking	HTMLScriptElement	yes	Web/API/HTMLScriptElement/blocking
+HTMLScriptElement.charset	attribute	declared		charset	HTMLScriptElement	yes	
+HTMLScriptElement.crossOrigin	attribute	declared		cross_origin	HTMLScriptElement	yes	Web/API/HTMLScriptElement/crossOrigin
+HTMLScriptElement.defer	attribute	declared		defer	HTMLScriptElement	yes	Web/API/HTMLScriptElement/defer
+HTMLScriptElement.event	attribute	declared		event	HTMLScriptElement	yes	
+HTMLScriptElement.fetchPriority	attribute	declared		fetch_priority	HTMLScriptElement	yes	Web/API/HTMLScriptElement/fetchPriority
+HTMLScriptElement.htmlFor	attribute	declared		html_for	HTMLScriptElement	yes	
+HTMLScriptElement.innerText	attribute	partly	trusted	inner_text	HTMLScriptElement	yes	Web/API/HTMLScriptElement/innerText
+HTMLScriptElement.integrity	attribute	declared		integrity	HTMLScriptElement	yes	Web/API/HTMLScriptElement/integrity
+HTMLScriptElement.new	constructor	declared		new	HTMLScriptElement	no	
+HTMLScriptElement.noModule	attribute	declared		no_module	HTMLScriptElement	yes	Web/API/HTMLScriptElement/noModule
+HTMLScriptElement.referrerPolicy	attribute	declared		referrer_policy	HTMLScriptElement	yes	Web/API/HTMLScriptElement/referrerPolicy
+HTMLScriptElement.src	attribute	partly	trusted	src	HTMLScriptElement	yes	Web/API/HTMLScriptElement/src
+HTMLScriptElement.static supports	operation	declared		supports	HTMLScriptElement	yes	Web/API/HTMLScriptElement/supports_static
+HTMLScriptElement.text	attribute	partly	trusted	text	HTMLScriptElement	yes	Web/API/HTMLScriptElement/text
+HTMLScriptElement.textContent	attribute	partly	trusted	text_content	HTMLScriptElement	yes	Web/API/HTMLScriptElement/textContent
+HTMLScriptElement.type	attribute	declared		type	HTMLScriptElement	yes	Web/API/HTMLScriptElement/type
+HTMLSelectElement.add	operation	declared		add	HTMLSelectElement	yes	Web/API/HTMLSelectElement/add
+HTMLSelectElement.autocomplete	attribute	declared		autocomplete	HTMLSelectElement	yes	Web/API/HTMLSelectElement/autocomplete
+HTMLSelectElement.checkValidity	operation	declared		check_validity	HTMLSelectElement	yes	Web/API/HTMLSelectElement/checkValidity
+HTMLSelectElement.disabled	attribute	declared		disabled	HTMLSelectElement	yes	Web/API/HTMLSelectElement/disabled
+HTMLSelectElement.form	attribute	declared		form	HTMLSelectElement	yes	Web/API/HTMLSelectElement/form
+HTMLSelectElement.item	operation	declared		item	HTMLSelectElement	yes	Web/API/HTMLSelectElement/item
+HTMLSelectElement.labels	attribute	declared		labels	HTMLSelectElement	yes	Web/API/HTMLSelectElement/labels
+HTMLSelectElement.length	attribute	declared		length	HTMLSelectElement	yes	Web/API/HTMLSelectElement/length
+HTMLSelectElement.multiple	attribute	declared		multiple	HTMLSelectElement	yes	Web/API/HTMLSelectElement/multiple
+HTMLSelectElement.name	attribute	declared		name	HTMLSelectElement	yes	Web/API/HTMLSelectElement/name
+HTMLSelectElement.namedItem	operation	declared		named_item	HTMLSelectElement	yes	Web/API/HTMLSelectElement/namedItem
+HTMLSelectElement.new	constructor	declared		new	HTMLSelectElement	no	
+HTMLSelectElement.options	attribute	declared		options	HTMLSelectElement	yes	Web/API/HTMLSelectElement/options
+HTMLSelectElement.remove	operation	declared		remove	HTMLSelectElement	yes	Web/API/HTMLSelectElement/remove
+HTMLSelectElement.reportValidity	operation	declared		report_validity	HTMLSelectElement	yes	Web/API/HTMLSelectElement/reportValidity
+HTMLSelectElement.required	attribute	declared		required	HTMLSelectElement	yes	Web/API/HTMLSelectElement/required
+HTMLSelectElement.selectedIndex	attribute	declared		selected_index	HTMLSelectElement	yes	Web/API/HTMLSelectElement/selectedIndex
+HTMLSelectElement.selectedOptions	attribute	declared		selected_options	HTMLSelectElement	yes	Web/API/HTMLSelectElement/selectedOptions
+HTMLSelectElement.setCustomValidity	operation	declared		set_custom_validity	HTMLSelectElement	yes	Web/API/HTMLSelectElement/setCustomValidity
+HTMLSelectElement.showPicker	operation	declared		show_picker	HTMLSelectElement	no	Web/API/HTMLSelectElement/showPicker
+HTMLSelectElement.size	attribute	declared		size	HTMLSelectElement	yes	Web/API/HTMLSelectElement/size
+HTMLSelectElement.type	attribute	declared		type	HTMLSelectElement	yes	Web/API/HTMLSelectElement/type
+HTMLSelectElement.validationMessage	attribute	declared		validation_message	HTMLSelectElement	yes	Web/API/HTMLSelectElement/validationMessage
+HTMLSelectElement.validity	attribute	declared		validity	HTMLSelectElement	yes	Web/API/HTMLSelectElement/validity
+HTMLSelectElement.value	attribute	declared		value	HTMLSelectElement	yes	Web/API/HTMLSelectElement/value
+HTMLSelectElement.willValidate	attribute	declared		will_validate	HTMLSelectElement	yes	Web/API/HTMLSelectElement/willValidate
+HTMLSelectedContentElement.new	constructor	declared		new	HTMLSelectedContentElement	no	
+HTMLSlotElement.assign	operation	declared		assign	HTMLSlotElement	yes	Web/API/HTMLSlotElement/assign
+HTMLSlotElement.assignedElements	operation	declared		assigned_elements	HTMLSlotElement	yes	Web/API/HTMLSlotElement/assignedElements
+HTMLSlotElement.assignedNodes	operation	declared		assigned_nodes	HTMLSlotElement	yes	Web/API/HTMLSlotElement/assignedNodes
+HTMLSlotElement.name	attribute	declared		name	HTMLSlotElement	yes	Web/API/HTMLSlotElement/name
+HTMLSlotElement.new	constructor	declared		new	HTMLSlotElement	no	
+HTMLSourceElement.height	attribute	declared		height	HTMLSourceElement	yes	Web/API/HTMLSourceElement/height
+HTMLSourceElement.media	attribute	declared		media	HTMLSourceElement	yes	Web/API/HTMLSourceElement/media
+HTMLSourceElement.new	constructor	declared		new	HTMLSourceElement	no	
+HTMLSourceElement.sizes	attribute	declared		sizes	HTMLSourceElement	yes	Web/API/HTMLSourceElement/sizes
+HTMLSourceElement.src	attribute	declared		src	HTMLSourceElement	yes	Web/API/HTMLSourceElement/src
+HTMLSourceElement.srcset	attribute	declared		srcset	HTMLSourceElement	yes	Web/API/HTMLSourceElement/srcset
+HTMLSourceElement.type	attribute	declared		type	HTMLSourceElement	yes	Web/API/HTMLSourceElement/type
+HTMLSourceElement.width	attribute	declared		width	HTMLSourceElement	yes	Web/API/HTMLSourceElement/width
+HTMLSpanElement.new	constructor	declared		new	HTMLSpanElement	no	
+HTMLStyleElement.blocking	attribute	declared		blocking	HTMLStyleElement	yes	Web/API/HTMLStyleElement/blocking
+HTMLStyleElement.disabled	attribute	declared		disabled	HTMLStyleElement	yes	Web/API/HTMLStyleElement/disabled
+HTMLStyleElement.media	attribute	declared		media	HTMLStyleElement	yes	Web/API/HTMLStyleElement/media
+HTMLStyleElement.new	constructor	declared		new	HTMLStyleElement	no	
+HTMLStyleElement.type	attribute	declared		type	HTMLStyleElement	yes	Web/API/HTMLStyleElement/type
+HTMLTableCaptionElement.align	attribute	declared		align	HTMLTableCaptionElement	yes	Web/API/HTMLTableCaptionElement/align
+HTMLTableCaptionElement.new	constructor	declared		new	HTMLTableCaptionElement	no	
+HTMLTableCellElement.abbr	attribute	declared		abbr	HTMLTableCellElement	yes	Web/API/HTMLTableCellElement/abbr
+HTMLTableCellElement.align	attribute	declared		align	HTMLTableCellElement	yes	Web/API/HTMLTableCellElement/align
+HTMLTableCellElement.axis	attribute	declared		axis	HTMLTableCellElement	yes	
+HTMLTableCellElement.bgColor	attribute	declared		bg_color	HTMLTableCellElement	yes	Web/API/HTMLTableCellElement/bgColor
+HTMLTableCellElement.cellIndex	attribute	declared		cell_index	HTMLTableCellElement	yes	Web/API/HTMLTableCellElement/cellIndex
+HTMLTableCellElement.ch	attribute	declared		ch	HTMLTableCellElement	yes	Web/API/HTMLTableCellElement/ch
+HTMLTableCellElement.chOff	attribute	declared		ch_off	HTMLTableCellElement	yes	Web/API/HTMLTableCellElement/chOff
+HTMLTableCellElement.colSpan	attribute	declared		col_span	HTMLTableCellElement	yes	Web/API/HTMLTableCellElement/colSpan
+HTMLTableCellElement.headers	attribute	declared		headers	HTMLTableCellElement	yes	Web/API/HTMLTableCellElement/headers
+HTMLTableCellElement.height	attribute	declared		height	HTMLTableCellElement	yes	
+HTMLTableCellElement.new	constructor	declared		new	HTMLTableCellElement	no	
+HTMLTableCellElement.noWrap	attribute	declared		no_wrap	HTMLTableCellElement	yes	Web/API/HTMLTableCellElement/noWrap
+HTMLTableCellElement.rowSpan	attribute	declared		row_span	HTMLTableCellElement	yes	Web/API/HTMLTableCellElement/rowSpan
+HTMLTableCellElement.scope	attribute	declared		scope	HTMLTableCellElement	yes	Web/API/HTMLTableCellElement/scope
+HTMLTableCellElement.vAlign	attribute	declared		v_align	HTMLTableCellElement	yes	Web/API/HTMLTableCellElement/vAlign
+HTMLTableCellElement.width	attribute	declared		width	HTMLTableCellElement	yes	
+HTMLTableColElement.align	attribute	declared		align	HTMLTableColElement	yes	Web/API/HTMLTableColElement/align
+HTMLTableColElement.ch	attribute	declared		ch	HTMLTableColElement	yes	Web/API/HTMLTableColElement/ch
+HTMLTableColElement.chOff	attribute	declared		ch_off	HTMLTableColElement	yes	Web/API/HTMLTableColElement/chOff
+HTMLTableColElement.new	constructor	declared		new	HTMLTableColElement	no	
+HTMLTableColElement.span	attribute	declared		span	HTMLTableColElement	yes	Web/API/HTMLTableColElement/span
+HTMLTableColElement.vAlign	attribute	declared		v_align	HTMLTableColElement	yes	Web/API/HTMLTableColElement/vAlign
+HTMLTableColElement.width	attribute	declared		width	HTMLTableColElement	yes	
+HTMLTableElement.align	attribute	declared		align	HTMLTableElement	yes	Web/API/HTMLTableElement/align
+HTMLTableElement.bgColor	attribute	declared		bg_color	HTMLTableElement	yes	Web/API/HTMLTableElement/bgColor
+HTMLTableElement.border	attribute	declared		border	HTMLTableElement	yes	Web/API/HTMLTableElement/border
+HTMLTableElement.caption	attribute	declared		caption	HTMLTableElement	yes	Web/API/HTMLTableElement/caption
+HTMLTableElement.cellPadding	attribute	declared		cell_padding	HTMLTableElement	yes	Web/API/HTMLTableElement/cellPadding
+HTMLTableElement.cellSpacing	attribute	declared		cell_spacing	HTMLTableElement	yes	Web/API/HTMLTableElement/cellSpacing
+HTMLTableElement.createCaption	operation	declared		create_caption	HTMLTableElement	yes	Web/API/HTMLTableElement/createCaption
+HTMLTableElement.createTBody	operation	declared		create_tbody	HTMLTableElement	yes	Web/API/HTMLTableElement/createTBody
+HTMLTableElement.createTFoot	operation	declared		create_tfoot	HTMLTableElement	yes	Web/API/HTMLTableElement/createTFoot
+HTMLTableElement.createTHead	operation	declared		create_thead	HTMLTableElement	yes	Web/API/HTMLTableElement/createTHead
+HTMLTableElement.deleteCaption	operation	declared		delete_caption	HTMLTableElement	yes	Web/API/HTMLTableElement/deleteCaption
+HTMLTableElement.deleteRow	operation	declared		delete_row	HTMLTableElement	yes	Web/API/HTMLTableElement/deleteRow
+HTMLTableElement.deleteTFoot	operation	declared		delete_tfoot	HTMLTableElement	yes	Web/API/HTMLTableElement/deleteTFoot
+HTMLTableElement.deleteTHead	operation	declared		delete_thead	HTMLTableElement	yes	Web/API/HTMLTableElement/deleteTHead
+HTMLTableElement.frame	attribute	declared		frame	HTMLTableElement	yes	Web/API/HTMLTableElement/frame
+HTMLTableElement.insertRow	operation	declared		insert_row	HTMLTableElement	yes	Web/API/HTMLTableElement/insertRow
+HTMLTableElement.new	constructor	declared		new	HTMLTableElement	no	
+HTMLTableElement.rows	attribute	declared		rows	HTMLTableElement	yes	Web/API/HTMLTableElement/rows
+HTMLTableElement.rules	attribute	declared		rules	HTMLTableElement	yes	Web/API/HTMLTableElement/rules
+HTMLTableElement.summary	attribute	declared		summary	HTMLTableElement	yes	Web/API/HTMLTableElement/summary
+HTMLTableElement.tBodies	attribute	declared		tbodies	HTMLTableElement	yes	Web/API/HTMLTableElement/tBodies
+HTMLTableElement.tFoot	attribute	declared		tfoot	HTMLTableElement	yes	Web/API/HTMLTableElement/tFoot
+HTMLTableElement.tHead	attribute	declared		thead	HTMLTableElement	yes	Web/API/HTMLTableElement/tHead
+HTMLTableElement.width	attribute	declared		width	HTMLTableElement	yes	Web/API/HTMLTableElement/width
+HTMLTableRowElement.align	attribute	declared		align	HTMLTableRowElement	yes	Web/API/HTMLTableRowElement/align
+HTMLTableRowElement.bgColor	attribute	declared		bg_color	HTMLTableRowElement	yes	Web/API/HTMLTableRowElement/bgColor
+HTMLTableRowElement.cells	attribute	declared		cells	HTMLTableRowElement	yes	Web/API/HTMLTableRowElement/cells
+HTMLTableRowElement.ch	attribute	declared		ch	HTMLTableRowElement	yes	Web/API/HTMLTableRowElement/ch
+HTMLTableRowElement.chOff	attribute	declared		ch_off	HTMLTableRowElement	yes	Web/API/HTMLTableRowElement/chOff
+HTMLTableRowElement.deleteCell	operation	declared		delete_cell	HTMLTableRowElement	yes	Web/API/HTMLTableRowElement/deleteCell
+HTMLTableRowElement.insertCell	operation	declared		insert_cell	HTMLTableRowElement	yes	Web/API/HTMLTableRowElement/insertCell
+HTMLTableRowElement.new	constructor	declared		new	HTMLTableRowElement	no	
+HTMLTableRowElement.rowIndex	attribute	declared		row_index	HTMLTableRowElement	yes	Web/API/HTMLTableRowElement/rowIndex
+HTMLTableRowElement.sectionRowIndex	attribute	declared		section_row_index	HTMLTableRowElement	yes	Web/API/HTMLTableRowElement/sectionRowIndex
+HTMLTableRowElement.vAlign	attribute	declared		v_align	HTMLTableRowElement	yes	Web/API/HTMLTableRowElement/vAlign
+HTMLTableSectionElement.align	attribute	declared		align	HTMLTableSectionElement	yes	Web/API/HTMLTableSectionElement/align
+HTMLTableSectionElement.ch	attribute	declared		ch	HTMLTableSectionElement	yes	Web/API/HTMLTableSectionElement/ch
+HTMLTableSectionElement.chOff	attribute	declared		ch_off	HTMLTableSectionElement	yes	Web/API/HTMLTableSectionElement/chOff
+HTMLTableSectionElement.deleteRow	operation	declared		delete_row	HTMLTableSectionElement	yes	Web/API/HTMLTableSectionElement/deleteRow
+HTMLTableSectionElement.insertRow	operation	declared		insert_row	HTMLTableSectionElement	yes	Web/API/HTMLTableSectionElement/insertRow
+HTMLTableSectionElement.new	constructor	declared		new	HTMLTableSectionElement	no	
+HTMLTableSectionElement.rows	attribute	declared		rows	HTMLTableSectionElement	yes	Web/API/HTMLTableSectionElement/rows
+HTMLTableSectionElement.vAlign	attribute	declared		v_align	HTMLTableSectionElement	yes	Web/API/HTMLTableSectionElement/vAlign
+HTMLTemplateElement.content	attribute	declared		content	HTMLTemplateElement	yes	Web/API/HTMLTemplateElement/content
+HTMLTemplateElement.htmlFor	attribute	declared		html_for	HTMLTemplateElement	no	Web/API/HTMLTemplateElement/htmlFor
+HTMLTemplateElement.new	constructor	declared		new	HTMLTemplateElement	no	
+HTMLTemplateElement.shadowRootClonable	attribute	declared		shadow_root_clonable	HTMLTemplateElement	yes	Web/API/HTMLTemplateElement/shadowRootClonable
+HTMLTemplateElement.shadowRootCustomElementRegistry	attribute	declared		shadow_root_custom_element_registry	HTMLTemplateElement	yes	Web/API/HTMLTemplateElement/shadowRootCustomElementRegistry
+HTMLTemplateElement.shadowRootDelegatesFocus	attribute	declared		shadow_root_delegates_focus	HTMLTemplateElement	yes	Web/API/HTMLTemplateElement/shadowRootDelegatesFocus
+HTMLTemplateElement.shadowRootMode	attribute	declared		shadow_root_mode	HTMLTemplateElement	yes	Web/API/HTMLTemplateElement/shadowRootMode
+HTMLTemplateElement.shadowRootSerializable	attribute	declared		shadow_root_serializable	HTMLTemplateElement	yes	Web/API/HTMLTemplateElement/shadowRootSerializable
+HTMLTemplateElement.shadowRootSlotAssignment	attribute	declared		shadow_root_slot_assignment	HTMLTemplateElement	yes	Web/API/HTMLTemplateElement/shadowRootSlotAssignment
+HTMLTextAreaElement.autocomplete	attribute	declared		autocomplete	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/autocomplete
+HTMLTextAreaElement.checkValidity	operation	declared		check_validity	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/checkValidity
+HTMLTextAreaElement.cols	attribute	declared		cols	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/cols
+HTMLTextAreaElement.defaultValue	attribute	declared		default_value	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/defaultValue
+HTMLTextAreaElement.dirName	attribute	declared		dir_name	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/dirName
+HTMLTextAreaElement.disabled	attribute	declared		disabled	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/disabled
+HTMLTextAreaElement.form	attribute	declared		form	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/form
+HTMLTextAreaElement.labels	attribute	declared		labels	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/labels
+HTMLTextAreaElement.maxLength	attribute	declared		max_length	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/maxLength
+HTMLTextAreaElement.minLength	attribute	declared		min_length	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/minLength
+HTMLTextAreaElement.name	attribute	declared		name	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/name
+HTMLTextAreaElement.new	constructor	declared		new	HTMLTextAreaElement	no	
+HTMLTextAreaElement.placeholder	attribute	declared		placeholder	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/placeholder
+HTMLTextAreaElement.readOnly	attribute	declared		read_only	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/readOnly
+HTMLTextAreaElement.reportValidity	operation	declared		report_validity	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/reportValidity
+HTMLTextAreaElement.required	attribute	declared		required	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/required
+HTMLTextAreaElement.rows	attribute	declared		rows	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/rows
+HTMLTextAreaElement.select	operation	declared		select	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/select
+HTMLTextAreaElement.selectionDirection	attribute	declared		selection_direction	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/selectionDirection
+HTMLTextAreaElement.selectionEnd	attribute	declared		selection_end	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/selectionEnd
+HTMLTextAreaElement.selectionStart	attribute	declared		selection_start	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/selectionStart
+HTMLTextAreaElement.setCustomValidity	operation	declared		set_custom_validity	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/setCustomValidity
+HTMLTextAreaElement.setRangeText	operation	declared		set_range_text	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/setRangeText
+HTMLTextAreaElement.setSelectionRange	operation	declared		set_selection_range	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/setSelectionRange
+HTMLTextAreaElement.textLength	attribute	declared		text_length	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/textLength
+HTMLTextAreaElement.type	attribute	declared		type	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/type
+HTMLTextAreaElement.validationMessage	attribute	declared		validation_message	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/validationMessage
+HTMLTextAreaElement.validity	attribute	declared		validity	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/validity
+HTMLTextAreaElement.value	attribute	declared		value	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/value
+HTMLTextAreaElement.willValidate	attribute	declared		will_validate	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/willValidate
+HTMLTextAreaElement.wrap	attribute	declared		wrap	HTMLTextAreaElement	yes	Web/API/HTMLTextAreaElement/wrap
+HTMLTimeElement.dateTime	attribute	declared		date_time	HTMLTimeElement	yes	Web/API/HTMLTimeElement/dateTime
+HTMLTimeElement.new	constructor	declared		new	HTMLTimeElement	no	
+HTMLTitleElement.new	constructor	declared		new	HTMLTitleElement	no	
+HTMLTitleElement.text	attribute	declared		text	HTMLTitleElement	yes	Web/API/HTMLTitleElement/text
+HTMLTrackElement.ERROR	const	declared		ERROR	HTMLTrackElement	?	
+HTMLTrackElement.LOADED	const	declared		LOADED	HTMLTrackElement	?	
+HTMLTrackElement.LOADING	const	declared		LOADING	HTMLTrackElement	?	
+HTMLTrackElement.NONE	const	declared		NONE	HTMLTrackElement	?	
+HTMLTrackElement.default	attribute	declared		default	HTMLTrackElement	yes	Web/API/HTMLTrackElement/default
+HTMLTrackElement.kind	attribute	declared		kind	HTMLTrackElement	yes	Web/API/HTMLTrackElement/kind
+HTMLTrackElement.label	attribute	declared		label	HTMLTrackElement	yes	Web/API/HTMLTrackElement/label
+HTMLTrackElement.new	constructor	declared		new	HTMLTrackElement	no	
+HTMLTrackElement.readyState	attribute	declared		ready_state	HTMLTrackElement	yes	Web/API/HTMLTrackElement/readyState
+HTMLTrackElement.src	attribute	declared		src	HTMLTrackElement	yes	Web/API/HTMLTrackElement/src
+HTMLTrackElement.srclang	attribute	declared		srclang	HTMLTrackElement	yes	Web/API/HTMLTrackElement/srclang
+HTMLTrackElement.track	attribute	declared		track	HTMLTrackElement	yes	Web/API/HTMLTrackElement/track
+HTMLUListElement.compact	attribute	declared		compact	HTMLUListElement	yes	Web/API/HTMLUListElement/compact
+HTMLUListElement.new	constructor	declared		new	HTMLUListElement	no	
+HTMLUListElement.type	attribute	declared		type	HTMLUListElement	yes	
+HTMLVideoElement.height	attribute	declared		height	HTMLVideoElement	yes	Web/API/HTMLVideoElement/height
+HTMLVideoElement.new	constructor	declared		new	HTMLVideoElement	no	
+HTMLVideoElement.playsInline	attribute	declared		plays_inline	HTMLVideoElement	no	
+HTMLVideoElement.poster	attribute	declared		poster	HTMLVideoElement	yes	Web/API/HTMLVideoElement/poster
+HTMLVideoElement.videoHeight	attribute	declared		video_height	HTMLVideoElement	yes	Web/API/HTMLVideoElement/videoHeight
+HTMLVideoElement.videoWidth	attribute	declared		video_width	HTMLVideoElement	yes	Web/API/HTMLVideoElement/videoWidth
+HTMLVideoElement.width	attribute	declared		width	HTMLVideoElement	yes	Web/API/HTMLVideoElement/width
+HashChangeEvent.new	constructor	declared		new	HashChangeEvent	yes	Web/API/HashChangeEvent/HashChangeEvent
+HashChangeEvent.newURL	attribute	declared		new_url	HashChangeEvent	yes	Web/API/HashChangeEvent/newURL
+HashChangeEvent.oldURL	attribute	declared		old_url	HashChangeEvent	yes	Web/API/HashChangeEvent/oldURL
+History.back	operation	declared		back	History	yes	Web/API/History/back
+History.forward	operation	declared		forward	History	yes	Web/API/History/forward
+History.go	operation	declared		go	History	yes	Web/API/History/go
+History.length	attribute	declared		length	History	yes	Web/API/History/length
+History.pushState	operation	declared		push_state	History	yes	Web/API/History/pushState
+History.replaceState	operation	declared		replace_state	History	yes	Web/API/History/replaceState
+History.scrollRestoration	attribute	declared		scroll_restoration	History	yes	Web/API/History/scrollRestoration
+History.state	attribute	declared		state	History	yes	Web/API/History/state
+HyperlinkElementUtils.hash	attribute	declared		hash	HTMLAnchorElement HTMLAreaElement MathMLAnchorElement SVGAElement	yes	Web/API/HTMLAnchorElement/hash Web/API/HTMLAreaElement/hash Web/API/MathMLAnchorElement/hash Web/API/SVGAElement/hash
+HyperlinkElementUtils.host	attribute	declared		host	HTMLAnchorElement HTMLAreaElement MathMLAnchorElement SVGAElement	yes	Web/API/HTMLAnchorElement/host Web/API/HTMLAreaElement/host Web/API/MathMLAnchorElement/host Web/API/SVGAElement/host
+HyperlinkElementUtils.hostname	attribute	declared		hostname	HTMLAnchorElement HTMLAreaElement MathMLAnchorElement SVGAElement	yes	Web/API/HTMLAnchorElement/hostname Web/API/HTMLAreaElement/hostname Web/API/MathMLAnchorElement/hostname Web/API/SVGAElement/hostname
+HyperlinkElementUtils.hreflang	attribute	declared		hreflang	HTMLAnchorElement HTMLAreaElement MathMLAnchorElement SVGAElement	yes	Web/API/HTMLAnchorElement/hreflang - Web/API/MathMLAnchorElement/hreflang Web/API/SVGAElement/hreflang
+HyperlinkElementUtils.origin	attribute	declared		origin	HTMLAnchorElement HTMLAreaElement MathMLAnchorElement SVGAElement	yes	Web/API/HTMLAnchorElement/origin Web/API/HTMLAreaElement/origin Web/API/MathMLAnchorElement/origin Web/API/SVGAElement/origin
+HyperlinkElementUtils.password	attribute	declared		password	HTMLAnchorElement HTMLAreaElement MathMLAnchorElement SVGAElement	yes	Web/API/HTMLAnchorElement/password Web/API/HTMLAreaElement/password Web/API/MathMLAnchorElement/password Web/API/SVGAElement/password
+HyperlinkElementUtils.pathname	attribute	declared		pathname	HTMLAnchorElement HTMLAreaElement MathMLAnchorElement SVGAElement	yes	Web/API/HTMLAnchorElement/pathname Web/API/HTMLAreaElement/pathname Web/API/MathMLAnchorElement/pathname Web/API/SVGAElement/pathname
+HyperlinkElementUtils.port	attribute	declared		port	HTMLAnchorElement HTMLAreaElement MathMLAnchorElement SVGAElement	yes	Web/API/HTMLAnchorElement/port Web/API/HTMLAreaElement/port Web/API/MathMLAnchorElement/port Web/API/SVGAElement/port
+HyperlinkElementUtils.protocol	attribute	declared		protocol	HTMLAnchorElement HTMLAreaElement MathMLAnchorElement SVGAElement	yes	Web/API/HTMLAnchorElement/protocol Web/API/HTMLAreaElement/protocol Web/API/MathMLAnchorElement/protocol Web/API/SVGAElement/protocol
+HyperlinkElementUtils.search	attribute	declared		search	HTMLAnchorElement HTMLAreaElement MathMLAnchorElement SVGAElement	yes	Web/API/HTMLAnchorElement/search Web/API/HTMLAreaElement/search Web/API/MathMLAnchorElement/search Web/API/SVGAElement/search
+HyperlinkElementUtils.type	attribute	declared		type	HTMLAnchorElement HTMLAreaElement MathMLAnchorElement SVGAElement	yes	Web/API/HTMLAnchorElement/type - Web/API/MathMLAnchorElement/type Web/API/SVGAElement/type
+HyperlinkElementUtils.username	attribute	declared		username	HTMLAnchorElement HTMLAreaElement MathMLAnchorElement SVGAElement	yes	Web/API/HTMLAnchorElement/username Web/API/HTMLAreaElement/username Web/API/MathMLAnchorElement/username Web/API/SVGAElement/username
+ImageBitmap.close	operation	declared		close	ImageBitmap	yes	Web/API/ImageBitmap/close
+ImageBitmap.height	attribute	declared		height	ImageBitmap	yes	Web/API/ImageBitmap/height
+ImageBitmap.width	attribute	declared		width	ImageBitmap	yes	Web/API/ImageBitmap/width
+ImageBitmapRenderingContext.canvas	attribute	declared		canvas	ImageBitmapRenderingContext	yes	Web/API/ImageBitmapRenderingContext/canvas
+ImageBitmapRenderingContext.transferFromImageBitmap	operation	declared		transfer_from_image_bitmap	ImageBitmapRenderingContext	yes	Web/API/ImageBitmapRenderingContext/transferFromImageBitmap
+ImageData.colorSpace	attribute	declared		color_space	ImageData	no	Web/API/ImageData/colorSpace
+ImageData.data	attribute	declared		data	ImageData	yes	Web/API/ImageData/data
+ImageData.height	attribute	declared		height	ImageData	yes	Web/API/ImageData/height
+ImageData.new	constructor	declared		new	ImageData	yes	Web/API/ImageData/ImageData
+ImageData.pixelFormat	attribute	declared		pixel_format	ImageData	no	Web/API/ImageData/pixelFormat
+ImageData.width	attribute	declared		width	ImageData	yes	Web/API/ImageData/width
+Location.ancestorOrigins	attribute	declared		ancestor_origins	Location	yes	Web/API/Location/ancestorOrigins
+Location.assign	operation	declared		assign	Location	yes	Web/API/Location/assign
+Location.hash	attribute	declared		hash	Location	yes	Web/API/Location/hash
+Location.host	attribute	declared		host	Location	yes	Web/API/Location/host
+Location.hostname	attribute	declared		hostname	Location	yes	Web/API/Location/hostname
+Location.href	attribute	declared		href	Location	yes	Web/API/Location/href
+Location.origin	attribute	declared		origin	Location	yes	Web/API/Location/origin
+Location.pathname	attribute	declared		pathname	Location	yes	Web/API/Location/pathname
+Location.port	attribute	declared		port	Location	yes	Web/API/Location/port
+Location.protocol	attribute	declared		protocol	Location	yes	Web/API/Location/protocol
+Location.reload	operation	declared		reload	Location	yes	Web/API/Location/reload
+Location.replace	operation	declared		replace	Location	yes	Web/API/Location/replace
+Location.search	attribute	declared		search	Location	yes	Web/API/Location/search
+MediaError.MEDIA_ERR_ABORTED	const	declared		MEDIA_ERR_ABORTED	MediaError	?	
+MediaError.MEDIA_ERR_DECODE	const	declared		MEDIA_ERR_DECODE	MediaError	?	
+MediaError.MEDIA_ERR_NETWORK	const	declared		MEDIA_ERR_NETWORK	MediaError	?	
+MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED	const	declared		MEDIA_ERR_SRC_NOT_SUPPORTED	MediaError	?	
+MediaError.code	attribute	declared		code	MediaError	yes	Web/API/MediaError/code
+MediaError.message	attribute	declared		message	MediaError	yes	Web/API/MediaError/message
+MessageChannel.new	constructor	declared		new	MessageChannel	yes	Web/API/MessageChannel/MessageChannel
+MessageChannel.port1	attribute	declared		port1	MessageChannel	yes	Web/API/MessageChannel/port1
+MessageChannel.port2	attribute	declared		port2	MessageChannel	yes	Web/API/MessageChannel/port2
+MessageEvent.data	attribute	declared		data	MessageEvent	yes	Web/API/MessageEvent/data
+MessageEvent.initMessageEvent	operation	declared		init_message_event	MessageEvent	yes	
+MessageEvent.lastEventId	attribute	declared		last_event_id	MessageEvent	yes	Web/API/MessageEvent/lastEventId
+MessageEvent.new	constructor	declared		new	MessageEvent	yes	Web/API/MessageEvent/MessageEvent
+MessageEvent.origin	attribute	declared		origin	MessageEvent	yes	Web/API/MessageEvent/origin
+MessageEvent.ports	attribute	declared		ports	MessageEvent	yes	Web/API/MessageEvent/ports
+MessageEvent.source	attribute	declared		source	MessageEvent	yes	Web/API/MessageEvent/source
+MessageEventTarget.onmessage	attribute	declared		onmessage	DedicatedWorkerGlobalScope MessagePort Worker	yes	Web/API/DedicatedWorkerGlobalScope/message_event Web/API/MessagePort/message_event Web/API/Worker/message_event
+MessageEventTarget.onmessageerror	attribute	declared		onmessageerror	DedicatedWorkerGlobalScope MessagePort Worker	yes	Web/API/DedicatedWorkerGlobalScope/messageerror_event Web/API/MessagePort/messageerror_event Web/API/Worker/messageerror_event
+MessagePort.close	operation	declared		close	MessagePort	yes	Web/API/MessagePort/close
+MessagePort.postMessage	operation	declared		post_message	MessagePort	yes	Web/API/MessagePort/postMessage
+MessagePort.start	operation	declared		start	MessagePort	yes	Web/API/MessagePort/start
+MimeType.description	attribute	declared		description	MimeType	yes	
+MimeType.enabledPlugin	attribute	declared		enabled_plugin	MimeType	yes	
+MimeType.suffixes	attribute	declared		suffixes	MimeType	yes	
+MimeType.type	attribute	declared		type	MimeType	yes	
+MimeTypeArray.item	operation	declared		item	MimeTypeArray	yes	
+MimeTypeArray.length	attribute	declared		length	MimeTypeArray	yes	
+MimeTypeArray.namedItem	operation	declared		named_item	MimeTypeArray	yes	
+NavigateEvent.canIntercept	attribute	declared		can_intercept	NavigateEvent	yes	Web/API/NavigateEvent/canIntercept
+NavigateEvent.destination	attribute	declared		destination	NavigateEvent	yes	Web/API/NavigateEvent/destination
+NavigateEvent.downloadRequest	attribute	declared		download_request	NavigateEvent	yes	Web/API/NavigateEvent/downloadRequest
+NavigateEvent.formData	attribute	declared		form_data	NavigateEvent	yes	Web/API/NavigateEvent/formData
+NavigateEvent.hasUAVisualTransition	attribute	declared		has_ua_visual_transition	NavigateEvent	yes	Web/API/NavigateEvent/hasUAVisualTransition
+NavigateEvent.hashChange	attribute	declared		hash_change	NavigateEvent	yes	Web/API/NavigateEvent/hashChange
+NavigateEvent.info	attribute	declared		info	NavigateEvent	yes	Web/API/NavigateEvent/info
+NavigateEvent.intercept	operation	declared		intercept	NavigateEvent	yes	Web/API/NavigateEvent/intercept
+NavigateEvent.navigationType	attribute	declared		navigation_type	NavigateEvent	yes	Web/API/NavigateEvent/navigationType
+NavigateEvent.new	constructor	declared		new	NavigateEvent	yes	Web/API/NavigateEvent/NavigateEvent
+NavigateEvent.scroll	operation	declared		scroll	NavigateEvent	yes	Web/API/NavigateEvent/scroll
+NavigateEvent.signal	attribute	declared		signal	NavigateEvent	yes	Web/API/NavigateEvent/signal
+NavigateEvent.sourceElement	attribute	declared		source_element	NavigateEvent	yes	Web/API/NavigateEvent/sourceElement
+NavigateEvent.userInitiated	attribute	declared		user_initiated	NavigateEvent	yes	Web/API/NavigateEvent/userInitiated
+Navigation.activation	attribute	declared		activation	Navigation	yes	Web/API/Navigation/activation
+Navigation.back	operation	declared		back	Navigation	yes	Web/API/Navigation/back
+Navigation.canGoBack	attribute	declared		can_go_back	Navigation	yes	Web/API/Navigation/canGoBack
+Navigation.canGoForward	attribute	declared		can_go_forward	Navigation	yes	Web/API/Navigation/canGoForward
+Navigation.currentEntry	attribute	declared		current_entry	Navigation	yes	Web/API/Navigation/currentEntry
+Navigation.entries	operation	declared		entries	Navigation	yes	Web/API/Navigation/entries
+Navigation.forward	operation	declared		forward	Navigation	yes	Web/API/Navigation/forward
+Navigation.navigate	operation	declared		navigate	Navigation	yes	Web/API/Navigation/navigate
+Navigation.oncurrententrychange	attribute	declared		oncurrententrychange	Navigation	yes	Web/API/Navigation/currententrychange_event
+Navigation.onnavigate	attribute	declared		onnavigate	Navigation	yes	Web/API/Navigation/navigate_event
+Navigation.onnavigateerror	attribute	declared		onnavigateerror	Navigation	yes	Web/API/Navigation/navigateerror_event
+Navigation.onnavigatesuccess	attribute	declared		onnavigatesuccess	Navigation	yes	Web/API/Navigation/navigatesuccess_event
+Navigation.reload	operation	declared		reload	Navigation	yes	Web/API/Navigation/reload
+Navigation.transition	attribute	declared		transition	Navigation	yes	Web/API/Navigation/transition
+Navigation.traverseTo	operation	declared		traverse_to	Navigation	yes	Web/API/Navigation/traverseTo
+Navigation.updateCurrentEntry	operation	declared		update_current_entry	Navigation	yes	Web/API/Navigation/updateCurrentEntry
+NavigationActivation.entry	attribute	declared		entry	NavigationActivation	yes	Web/API/NavigationActivation/entry
+NavigationActivation.from	attribute	declared		from	NavigationActivation	yes	Web/API/NavigationActivation/from
+NavigationActivation.navigationType	attribute	declared		navigation_type	NavigationActivation	yes	Web/API/NavigationActivation/navigationType
+NavigationCurrentEntryChangeEvent.from	attribute	declared		from	NavigationCurrentEntryChangeEvent	yes	Web/API/NavigationCurrentEntryChangeEvent/from
+NavigationCurrentEntryChangeEvent.navigationType	attribute	declared		navigation_type	NavigationCurrentEntryChangeEvent	yes	Web/API/NavigationCurrentEntryChangeEvent/navigationType
+NavigationCurrentEntryChangeEvent.new	constructor	declared		new	NavigationCurrentEntryChangeEvent	yes	Web/API/NavigationCurrentEntryChangeEvent/NavigationCurrentEntryChangeEvent
+NavigationDestination.getState	operation	declared		get_state	NavigationDestination	yes	Web/API/NavigationDestination/getState
+NavigationDestination.id	attribute	declared		id	NavigationDestination	yes	Web/API/NavigationDestination/id
+NavigationDestination.index	attribute	declared		index	NavigationDestination	yes	Web/API/NavigationDestination/index
+NavigationDestination.key	attribute	declared		key	NavigationDestination	yes	Web/API/NavigationDestination/key
+NavigationDestination.sameDocument	attribute	declared		same_document	NavigationDestination	yes	Web/API/NavigationDestination/sameDocument
+NavigationDestination.url	attribute	declared		url	NavigationDestination	yes	Web/API/NavigationDestination/url
+NavigationHistoryEntry.getState	operation	declared		get_state	NavigationHistoryEntry	yes	Web/API/NavigationHistoryEntry/getState
+NavigationHistoryEntry.id	attribute	declared		id	NavigationHistoryEntry	yes	Web/API/NavigationHistoryEntry/id
+NavigationHistoryEntry.index	attribute	declared		index	NavigationHistoryEntry	yes	Web/API/NavigationHistoryEntry/index
+NavigationHistoryEntry.key	attribute	declared		key	NavigationHistoryEntry	yes	Web/API/NavigationHistoryEntry/key
+NavigationHistoryEntry.ondispose	attribute	declared		ondispose	NavigationHistoryEntry	yes	Web/API/NavigationHistoryEntry/dispose_event
+NavigationHistoryEntry.sameDocument	attribute	declared		same_document	NavigationHistoryEntry	yes	Web/API/NavigationHistoryEntry/sameDocument
+NavigationHistoryEntry.url	attribute	declared		url	NavigationHistoryEntry	yes	Web/API/NavigationHistoryEntry/url
+NavigationPrecommitController.addHandler	operation	declared		add_handler	NavigationPrecommitController	yes	Web/API/NavigationPrecommitController/addHandler
+NavigationPrecommitController.redirect	operation	declared		redirect	NavigationPrecommitController	yes	Web/API/NavigationPrecommitController/redirect
+NavigationTransition.committed	attribute	declared		committed	NavigationTransition	yes	Web/API/NavigationTransition/committed
+NavigationTransition.finished	attribute	declared		finished	NavigationTransition	yes	Web/API/NavigationTransition/finished
+NavigationTransition.from	attribute	declared		from	NavigationTransition	yes	Web/API/NavigationTransition/from
+NavigationTransition.navigationType	attribute	declared		navigation_type	NavigationTransition	yes	Web/API/NavigationTransition/navigationType
+NavigationTransition.to	attribute	declared		to	NavigationTransition	yes	Web/API/NavigationTransition/to
+Navigator.userActivation	attribute	declared		user_activation	Navigator	yes	Web/API/Navigator/userActivation
+NavigatorConcurrentHardware.hardwareConcurrency	attribute	declared		hardware_concurrency	Navigator WorkerNavigator	yes	Web/API/Navigator/hardwareConcurrency Web/API/WorkerNavigator/hardwareConcurrency
+NavigatorContentUtils.registerProtocolHandler	operation	declared		register_protocol_handler	Navigator	no	Web/API/Navigator/registerProtocolHandler
+NavigatorContentUtils.unregisterProtocolHandler	operation	declared		unregister_protocol_handler	Navigator	no	Web/API/Navigator/unregisterProtocolHandler
+NavigatorCookies.cookieEnabled	attribute	declared		cookie_enabled	Navigator	yes	Web/API/Navigator/cookieEnabled
+NavigatorID.appCodeName	attribute	declared		app_code_name	Navigator WorkerNavigator	yes	Web/API/Navigator/appCodeName Web/API/WorkerNavigator/appCodeName
+NavigatorID.appName	attribute	declared		app_name	Navigator WorkerNavigator	yes	Web/API/Navigator/appName Web/API/WorkerNavigator/appName
+NavigatorID.appVersion	attribute	declared		app_version	Navigator WorkerNavigator	yes	Web/API/Navigator/appVersion Web/API/WorkerNavigator/appVersion
+NavigatorID.oscpu	attribute	declared		oscpu	Navigator WorkerNavigator	no	Web/API/Navigator/oscpu -
+NavigatorID.platform	attribute	declared		platform	Navigator WorkerNavigator	yes	Web/API/Navigator/platform Web/API/WorkerNavigator/platform
+NavigatorID.product	attribute	declared		product	Navigator WorkerNavigator	yes	Web/API/Navigator/product Web/API/WorkerNavigator/product
+NavigatorID.productSub	attribute	declared		product_sub	Navigator WorkerNavigator	yes	Web/API/Navigator/productSub -
+NavigatorID.taintEnabled	operation	declared		taint_enabled	Navigator WorkerNavigator	no	Web/API/Navigator/taintEnabled -
+NavigatorID.userAgent	attribute	declared		user_agent	Navigator WorkerNavigator	yes	Web/API/Navigator/userAgent Web/API/WorkerNavigator/userAgent
+NavigatorID.vendor	attribute	declared		vendor	Navigator WorkerNavigator	yes	Web/API/Navigator/vendor -
+NavigatorID.vendorSub	attribute	declared		vendor_sub	Navigator WorkerNavigator	yes	Web/API/Navigator/vendorSub -
+NavigatorLanguage.language	attribute	declared		language	Navigator WorkerNavigator	yes	Web/API/Navigator/language Web/API/WorkerNavigator/language
+NavigatorLanguage.languages	attribute	declared		languages	Navigator WorkerNavigator	yes	Web/API/Navigator/languages Web/API/WorkerNavigator/languages
+NavigatorOnLine.onLine	attribute	declared		on_line	Navigator WorkerNavigator	yes	Web/API/Navigator/onLine Web/API/WorkerNavigator/onLine
+NavigatorPlugins.javaEnabled	operation	declared		java_enabled	Navigator	yes	Web/API/Navigator/javaEnabled
+NavigatorPlugins.mimeTypes	attribute	declared		mime_types	Navigator	yes	Web/API/Navigator/mimeTypes
+NavigatorPlugins.pdfViewerEnabled	attribute	declared		pdf_viewer_enabled	Navigator	yes	Web/API/Navigator/pdfViewerEnabled
+NavigatorPlugins.plugins	attribute	declared		plugins	Navigator	yes	Web/API/Navigator/plugins
+NonDocumentTypeChildNode.afterHTML	operation	declared		after_html	CharacterData Element	no	Web/API/CharacterData/afterHTML Web/API/Element/afterHTML
+NonDocumentTypeChildNode.afterHTMLUnsafe	operation	declared		after_html_unsafe	CharacterData Element	no	Web/API/CharacterData/afterHTMLUnsafe Web/API/Element/afterHTMLUnsafe
+NonDocumentTypeChildNode.beforeHTML	operation	declared		before_html	CharacterData Element	no	Web/API/CharacterData/beforeHTML Web/API/Element/beforeHTML
+NonDocumentTypeChildNode.beforeHTMLUnsafe	operation	declared		before_html_unsafe	CharacterData Element	no	Web/API/CharacterData/beforeHTMLUnsafe Web/API/Element/beforeHTMLUnsafe
+NonDocumentTypeChildNode.replaceWithHTML	operation	declared		replace_with_html	CharacterData Element	no	Web/API/CharacterData/replaceWithHTML Web/API/Element/replaceWithHTML
+NonDocumentTypeChildNode.replaceWithHTMLUnsafe	operation	declared		replace_with_html_unsafe	CharacterData Element	no	Web/API/CharacterData/replaceWithHTMLUnsafe Web/API/Element/replaceWithHTMLUnsafe
+NonDocumentTypeChildNode.streamAfterHTML	operation	declared		stream_after_html	CharacterData Element	no	
+NonDocumentTypeChildNode.streamAfterHTMLUnsafe	operation	declared		stream_after_html_unsafe	CharacterData Element	no	
+NonDocumentTypeChildNode.streamBeforeHTML	operation	declared		stream_before_html	CharacterData Element	no	
+NonDocumentTypeChildNode.streamBeforeHTMLUnsafe	operation	declared		stream_before_html_unsafe	CharacterData Element	no	
+NonDocumentTypeChildNode.streamReplaceWithHTML	operation	declared		stream_replace_with_html	CharacterData Element	no	
+NonDocumentTypeChildNode.streamReplaceWithHTMLUnsafe	operation	declared		stream_replace_with_html_unsafe	CharacterData Element	no	
+NotRestoredReasonDetails.reason	attribute	declared		reason	NotRestoredReasonDetails	no	Web/API/NotRestoredReasonDetails/reason
+NotRestoredReasonDetails.toJSON	operation	declared		to_json	NotRestoredReasonDetails	no	Web/API/NotRestoredReasonDetails/toJSON
+NotRestoredReasons.children	attribute	declared		children	NotRestoredReasons	no	Web/API/NotRestoredReasons/children
+NotRestoredReasons.id	attribute	declared		id	NotRestoredReasons	no	Web/API/NotRestoredReasons/id
+NotRestoredReasons.name	attribute	declared		name	NotRestoredReasons	no	Web/API/NotRestoredReasons/name
+NotRestoredReasons.reasons	attribute	declared		reasons	NotRestoredReasons	no	Web/API/NotRestoredReasons/reasons
+NotRestoredReasons.src	attribute	declared		src	NotRestoredReasons	no	Web/API/NotRestoredReasons/src
+NotRestoredReasons.toJSON	operation	declared		to_json	NotRestoredReasons	no	Web/API/NotRestoredReasons/toJSON
+NotRestoredReasons.url	attribute	declared		url	NotRestoredReasons	no	Web/API/NotRestoredReasons/url
+OffscreenCanvas.convertToBlob	operation	declared		convert_to_blob	OffscreenCanvas	yes	Web/API/OffscreenCanvas/convertToBlob
+OffscreenCanvas.getContext	operation	declared		get_context	OffscreenCanvas	yes	Web/API/OffscreenCanvas/getContext
+OffscreenCanvas.height	attribute	declared		height	OffscreenCanvas	yes	Web/API/OffscreenCanvas/height
+OffscreenCanvas.new	constructor	declared		new	OffscreenCanvas	yes	Web/API/OffscreenCanvas/OffscreenCanvas
+OffscreenCanvas.oncontextlost	attribute	declared		oncontextlost	OffscreenCanvas	no	Web/API/OffscreenCanvas/contextlost_event
+OffscreenCanvas.oncontextrestored	attribute	declared		oncontextrestored	OffscreenCanvas	no	Web/API/OffscreenCanvas/contextrestored_event
+OffscreenCanvas.transferToImageBitmap	operation	declared		transfer_to_image_bitmap	OffscreenCanvas	yes	Web/API/OffscreenCanvas/transferToImageBitmap
+OffscreenCanvas.width	attribute	declared		width	OffscreenCanvas	yes	Web/API/OffscreenCanvas/width
+OffscreenCanvasRenderingContext2D.canvas	attribute	declared		canvas	OffscreenCanvasRenderingContext2D	yes	Web/API/CanvasRenderingContext2D/canvas
+Origin.isSameOrigin	operation	declared		is_same_origin	Origin	no	
+Origin.isSameSite	operation	declared		is_same_site	Origin	no	
+Origin.new	constructor	declared		new	Origin	no	
+Origin.opaque	attribute	declared		opaque	Origin	no	
+Origin.static from	operation	declared		from	Origin	no	
+PageRevealEvent.new	constructor	declared		new	PageRevealEvent	yes	Web/API/PageRevealEvent/PageRevealEvent
+PageRevealEvent.viewTransition	attribute	declared		view_transition	PageRevealEvent	yes	Web/API/PageRevealEvent/viewTransition
+PageSwapEvent.activation	attribute	declared		activation	PageSwapEvent	yes	Web/API/PageSwapEvent/activation
+PageSwapEvent.new	constructor	declared		new	PageSwapEvent	yes	Web/API/PageSwapEvent/PageSwapEvent
+PageSwapEvent.viewTransition	attribute	declared		view_transition	PageSwapEvent	yes	Web/API/PageSwapEvent/viewTransition
+PageTransitionEvent.new	constructor	declared		new	PageTransitionEvent	yes	Web/API/PageTransitionEvent/PageTransitionEvent
+PageTransitionEvent.persisted	attribute	declared		persisted	PageTransitionEvent	yes	Web/API/PageTransitionEvent/persisted
+Path2D.addPath	operation	declared		add_path	Path2D	yes	Web/API/Path2D/addPath
+Path2D.new	constructor	declared		new	Path2D	yes	Web/API/Path2D/Path2D
+Plugin.description	attribute	declared		description	Plugin	yes	
+Plugin.filename	attribute	declared		filename	Plugin	yes	
+Plugin.item	operation	declared		item	Plugin	yes	
+Plugin.length	attribute	declared		length	Plugin	yes	
+Plugin.name	attribute	declared		name	Plugin	yes	
+Plugin.namedItem	operation	declared		named_item	Plugin	yes	
+PluginArray.item	operation	declared		item	PluginArray	yes	
+PluginArray.length	attribute	declared		length	PluginArray	yes	
+PluginArray.namedItem	operation	declared		named_item	PluginArray	yes	
+PluginArray.refresh	operation	declared		refresh	PluginArray	yes	
+PopStateEvent.hasUAVisualTransition	attribute	declared		has_ua_visual_transition	PopStateEvent	yes	Web/API/PopStateEvent/hasUAVisualTransition
+PopStateEvent.new	constructor	declared		new	PopStateEvent	yes	Web/API/PopStateEvent/PopStateEvent
+PopStateEvent.state	attribute	declared		state	PopStateEvent	yes	Web/API/PopStateEvent/state
+PopoverTargetAttributes.popoverTargetAction	attribute	declared		popover_target_action	HTMLButtonElement HTMLInputElement	yes	Web/API/HTMLButtonElement/popoverTargetAction Web/API/HTMLInputElement/popoverTargetAction
+PopoverTargetAttributes.popoverTargetElement	attribute	declared		popover_target_element	HTMLButtonElement HTMLInputElement	yes	Web/API/HTMLButtonElement/popoverTargetElement Web/API/HTMLInputElement/popoverTargetElement
+PromiseRejectionEvent.new	constructor	declared		new	PromiseRejectionEvent	yes	Web/API/PromiseRejectionEvent/PromiseRejectionEvent
+PromiseRejectionEvent.promise	attribute	declared		promise	PromiseRejectionEvent	yes	Web/API/PromiseRejectionEvent/promise
+PromiseRejectionEvent.reason	attribute	declared		reason	PromiseRejectionEvent	yes	Web/API/PromiseRejectionEvent/reason
+RadioNodeList.value	attribute	declared		value	RadioNodeList	yes	Web/API/RadioNodeList/value
+Range.createContextualFragment	operation	declared		create_contextual_fragment	Range	yes	Web/API/Range/createContextualFragment
+Sanitizer.allowAttribute	operation	declared		allow_attribute	Sanitizer	no	Web/API/Sanitizer/allowAttribute
+Sanitizer.allowElement	operation	declared		allow_element	Sanitizer	no	Web/API/Sanitizer/allowElement
+Sanitizer.allowProcessingInstruction	operation	declared		allow_processing_instruction	Sanitizer	no	Web/API/Sanitizer/allowProcessingInstruction
+Sanitizer.get	operation	declared		get	Sanitizer	no	Web/API/Sanitizer/get
+Sanitizer.new	constructor	declared		new	Sanitizer	no	Web/API/Sanitizer/Sanitizer
+Sanitizer.removeAttribute	operation	declared		remove_attribute	Sanitizer	no	Web/API/Sanitizer/removeAttribute
+Sanitizer.removeElement	operation	declared		remove_element	Sanitizer	no	Web/API/Sanitizer/removeElement
+Sanitizer.removeProcessingInstruction	operation	declared		remove_processing_instruction	Sanitizer	no	Web/API/Sanitizer/removeProcessingInstruction
+Sanitizer.removeUnsafe	operation	declared		remove_unsafe	Sanitizer	no	Web/API/Sanitizer/removeUnsafe
+Sanitizer.replaceElementWithChildren	operation	declared		replace_element_with_children	Sanitizer	no	Web/API/Sanitizer/replaceElementWithChildren
+Sanitizer.setComments	operation	declared		set_comments	Sanitizer	no	Web/API/Sanitizer/setComments
+Sanitizer.setDataAttributes	operation	declared		set_data_attributes	Sanitizer	no	Web/API/Sanitizer/setDataAttributes
+Sanitizer.setJavascriptURLs	operation	declared		set_javascript_ur_ls	Sanitizer	no	
+ShadowRoot.appendHTML	operation	declared		append_html	ShadowRoot	no	Web/API/ShadowRoot/appendHTML
+ShadowRoot.appendHTMLUnsafe	operation	declared		append_html_unsafe	ShadowRoot	no	Web/API/ShadowRoot/appendHTMLUnsafe
+ShadowRoot.getHTML	operation	declared		get_html	ShadowRoot	yes	Web/API/ShadowRoot/getHTML
+ShadowRoot.innerHTML	attribute	partly	trusted	inner_html	ShadowRoot	yes	Web/API/ShadowRoot/innerHTML
+ShadowRoot.prependHTML	operation	declared		prepend_html	ShadowRoot	no	Web/API/ShadowRoot/prependHTML
+ShadowRoot.prependHTMLUnsafe	operation	declared		prepend_html_unsafe	ShadowRoot	no	Web/API/ShadowRoot/prependHTMLUnsafe
+ShadowRoot.setHTML	operation	declared		set_html	ShadowRoot	no	Web/API/ShadowRoot/setHTML
+ShadowRoot.setHTMLUnsafe	operation	declared		set_html_unsafe	ShadowRoot	yes	Web/API/ShadowRoot/setHTMLUnsafe
+ShadowRoot.streamAppendHTML	operation	declared		stream_append_html	ShadowRoot	no	
+ShadowRoot.streamAppendHTMLUnsafe	operation	declared		stream_append_html_unsafe	ShadowRoot	no	
+ShadowRoot.streamHTML	operation	declared		stream_html	ShadowRoot	no	
+ShadowRoot.streamHTMLUnsafe	operation	declared		stream_html_unsafe	ShadowRoot	no	
+ShadowRoot.streamPrependHTML	operation	declared		stream_prepend_html	ShadowRoot	no	
+ShadowRoot.streamPrependHTMLUnsafe	operation	declared		stream_prepend_html_unsafe	ShadowRoot	no	
+SharedWorker.new	constructor	declared		new	SharedWorker	yes	Web/API/SharedWorker/SharedWorker
+SharedWorker.port	attribute	declared		port	SharedWorker	yes	Web/API/SharedWorker/port
+SharedWorkerGlobalScope.close	operation	declared		close	SharedWorkerGlobalScope	yes	Web/API/SharedWorkerGlobalScope/close
+SharedWorkerGlobalScope.name	attribute	declared		name	SharedWorkerGlobalScope	yes	Web/API/SharedWorkerGlobalScope/name
+SharedWorkerGlobalScope.onconnect	attribute	declared		onconnect	SharedWorkerGlobalScope	yes	Web/API/SharedWorkerGlobalScope/connect_event
+Storage.clear	operation	declared		clear	Storage	yes	Web/API/Storage/clear
+Storage.getItem	operation	declared		get_item	Storage	yes	Web/API/Storage/getItem
+Storage.key	operation	declared		key	Storage	yes	Web/API/Storage/key
+Storage.length	attribute	declared		length	Storage	yes	Web/API/Storage/length
+Storage.removeItem	operation	declared		remove_item	Storage	yes	Web/API/Storage/removeItem
+Storage.setItem	operation	declared		set_item	Storage	yes	Web/API/Storage/setItem
+StorageEvent.initStorageEvent	operation	declared		init_storage_event	StorageEvent	yes	Web/API/StorageEvent/initStorageEvent
+StorageEvent.key	attribute	declared		key	StorageEvent	yes	Web/API/StorageEvent/key
+StorageEvent.new	constructor	declared		new	StorageEvent	yes	Web/API/StorageEvent/StorageEvent
+StorageEvent.newValue	attribute	declared		new_value	StorageEvent	yes	Web/API/StorageEvent/newValue
+StorageEvent.oldValue	attribute	declared		old_value	StorageEvent	yes	Web/API/StorageEvent/oldValue
+StorageEvent.storageArea	attribute	declared		storage_area	StorageEvent	yes	Web/API/StorageEvent/storageArea
+StorageEvent.url	attribute	declared		url	StorageEvent	yes	Web/API/StorageEvent/url
+SubmitEvent.new	constructor	declared		new	SubmitEvent	yes	Web/API/SubmitEvent/SubmitEvent
+SubmitEvent.submitter	attribute	declared		submitter	SubmitEvent	yes	Web/API/SubmitEvent/submitter
+TextMetrics.actualBoundingBoxAscent	attribute	declared		actual_bounding_box_ascent	TextMetrics	yes	Web/API/TextMetrics/actualBoundingBoxAscent
+TextMetrics.actualBoundingBoxDescent	attribute	declared		actual_bounding_box_descent	TextMetrics	yes	Web/API/TextMetrics/actualBoundingBoxDescent
+TextMetrics.actualBoundingBoxLeft	attribute	declared		actual_bounding_box_left	TextMetrics	yes	Web/API/TextMetrics/actualBoundingBoxLeft
+TextMetrics.actualBoundingBoxRight	attribute	declared		actual_bounding_box_right	TextMetrics	yes	Web/API/TextMetrics/actualBoundingBoxRight
+TextMetrics.alphabeticBaseline	attribute	declared		alphabetic_baseline	TextMetrics	yes	Web/API/TextMetrics/alphabeticBaseline
+TextMetrics.emHeightAscent	attribute	declared		em_height_ascent	TextMetrics	no	Web/API/TextMetrics/emHeightAscent
+TextMetrics.emHeightDescent	attribute	declared		em_height_descent	TextMetrics	no	Web/API/TextMetrics/emHeightDescent
+TextMetrics.fontBoundingBoxAscent	attribute	declared		font_bounding_box_ascent	TextMetrics	yes	Web/API/TextMetrics/fontBoundingBoxAscent
+TextMetrics.fontBoundingBoxDescent	attribute	declared		font_bounding_box_descent	TextMetrics	yes	Web/API/TextMetrics/fontBoundingBoxDescent
+TextMetrics.hangingBaseline	attribute	declared		hanging_baseline	TextMetrics	yes	Web/API/TextMetrics/hangingBaseline
+TextMetrics.ideographicBaseline	attribute	declared		ideographic_baseline	TextMetrics	yes	Web/API/TextMetrics/ideographicBaseline
+TextMetrics.width	attribute	declared		width	TextMetrics	yes	Web/API/TextMetrics/width
+TextTrack.activeCues	attribute	declared		active_cues	TextTrack	yes	Web/API/TextTrack/activeCues
+TextTrack.addCue	operation	declared		add_cue	TextTrack	yes	Web/API/TextTrack/addCue
+TextTrack.cues	attribute	declared		cues	TextTrack	yes	Web/API/TextTrack/cues
+TextTrack.id	attribute	declared		id	TextTrack	yes	Web/API/TextTrack/id
+TextTrack.inBandMetadataTrackDispatchType	attribute	declared		in_band_metadata_track_dispatch_type	TextTrack	no	Web/API/TextTrack/inBandMetadataTrackDispatchType
+TextTrack.kind	attribute	declared		kind	TextTrack	yes	Web/API/TextTrack/kind
+TextTrack.label	attribute	declared		label	TextTrack	yes	Web/API/TextTrack/label
+TextTrack.language	attribute	declared		language	TextTrack	yes	Web/API/TextTrack/language
+TextTrack.mode	attribute	declared		mode	TextTrack	yes	Web/API/TextTrack/mode
+TextTrack.oncuechange	attribute	declared		oncuechange	TextTrack	yes	Web/API/TextTrack/cuechange_event
+TextTrack.removeCue	operation	declared		remove_cue	TextTrack	yes	Web/API/TextTrack/removeCue
+TextTrackCue.endTime	attribute	declared		end_time	TextTrackCue	yes	Web/API/TextTrackCue/endTime
+TextTrackCue.id	attribute	declared		id	TextTrackCue	yes	Web/API/TextTrackCue/id
+TextTrackCue.onenter	attribute	declared		onenter	TextTrackCue	yes	Web/API/TextTrackCue/enter_event
+TextTrackCue.onexit	attribute	declared		onexit	TextTrackCue	yes	Web/API/TextTrackCue/exit_event
+TextTrackCue.pauseOnExit	attribute	declared		pause_on_exit	TextTrackCue	yes	Web/API/TextTrackCue/pauseOnExit
+TextTrackCue.startTime	attribute	declared		start_time	TextTrackCue	yes	Web/API/TextTrackCue/startTime
+TextTrackCue.track	attribute	declared		track	TextTrackCue	yes	Web/API/TextTrackCue/track
+TextTrackCueList.getCueById	operation	declared		get_cue_by_id	TextTrackCueList	yes	Web/API/TextTrackCueList/getCueById
+TextTrackCueList.length	attribute	declared		length	TextTrackCueList	yes	Web/API/TextTrackCueList/length
+TextTrackList.getTrackById	operation	declared		get_track_by_id	TextTrackList	yes	Web/API/TextTrackList/getTrackById
+TextTrackList.length	attribute	declared		length	TextTrackList	yes	Web/API/TextTrackList/length
+TextTrackList.onaddtrack	attribute	declared		onaddtrack	TextTrackList	yes	Web/API/TextTrackList/addtrack_event
+TextTrackList.onchange	attribute	declared		onchange	TextTrackList	yes	Web/API/TextTrackList/change_event
+TextTrackList.onremovetrack	attribute	declared		onremovetrack	TextTrackList	yes	Web/API/TextTrackList/removetrack_event
+TimeRanges.end	operation	declared		end	TimeRanges	yes	Web/API/TimeRanges/end
+TimeRanges.length	attribute	declared		length	TimeRanges	yes	Web/API/TimeRanges/length
+TimeRanges.start	operation	declared		start	TimeRanges	yes	Web/API/TimeRanges/start
+ToggleEvent.new	constructor	declared		new	ToggleEvent	yes	Web/API/ToggleEvent/ToggleEvent
+ToggleEvent.newState	attribute	declared		new_state	ToggleEvent	yes	Web/API/ToggleEvent/newState
+ToggleEvent.oldState	attribute	declared		old_state	ToggleEvent	yes	Web/API/ToggleEvent/oldState
+ToggleEvent.source	attribute	declared		source	ToggleEvent	yes	Web/API/ToggleEvent/source
+TrackEvent.new	constructor	declared		new	TrackEvent	yes	Web/API/TrackEvent/TrackEvent
+TrackEvent.track	attribute	declared		track	TrackEvent	yes	Web/API/TrackEvent/track
+UserActivation.hasBeenActive	attribute	declared		has_been_active	UserActivation	yes	Web/API/UserActivation/hasBeenActive
+UserActivation.isActive	attribute	declared		is_active	UserActivation	yes	Web/API/UserActivation/isActive
+ValidityState.badInput	attribute	declared		bad_input	ValidityState	yes	Web/API/ValidityState/badInput
+ValidityState.customError	attribute	declared		custom_error	ValidityState	yes	Web/API/ValidityState/customError
+ValidityState.patternMismatch	attribute	declared		pattern_mismatch	ValidityState	yes	Web/API/ValidityState/patternMismatch
+ValidityState.rangeOverflow	attribute	declared		range_overflow	ValidityState	yes	Web/API/ValidityState/rangeOverflow
+ValidityState.rangeUnderflow	attribute	declared		range_underflow	ValidityState	yes	Web/API/ValidityState/rangeUnderflow
+ValidityState.stepMismatch	attribute	declared		step_mismatch	ValidityState	yes	Web/API/ValidityState/stepMismatch
+ValidityState.tooLong	attribute	declared		too_long	ValidityState	yes	Web/API/ValidityState/tooLong
+ValidityState.tooShort	attribute	declared		too_short	ValidityState	yes	Web/API/ValidityState/tooShort
+ValidityState.typeMismatch	attribute	declared		type_mismatch	ValidityState	yes	Web/API/ValidityState/typeMismatch
+ValidityState.valid	attribute	declared		valid	ValidityState	yes	Web/API/ValidityState/valid
+ValidityState.valueMissing	attribute	declared		value_missing	ValidityState	yes	Web/API/ValidityState/valueMissing
+VideoTrack.id	attribute	declared		id	VideoTrack	no	Web/API/VideoTrack/id
+VideoTrack.kind	attribute	declared		kind	VideoTrack	no	Web/API/VideoTrack/kind
+VideoTrack.label	attribute	declared		label	VideoTrack	no	Web/API/VideoTrack/label
+VideoTrack.language	attribute	declared		language	VideoTrack	no	Web/API/VideoTrack/language
+VideoTrack.selected	attribute	declared		selected	VideoTrack	no	Web/API/VideoTrack/selected
+VideoTrackList.getTrackById	operation	declared		get_track_by_id	VideoTrackList	no	Web/API/VideoTrackList/getTrackById
+VideoTrackList.length	attribute	declared		length	VideoTrackList	no	Web/API/VideoTrackList/length
+VideoTrackList.onaddtrack	attribute	declared		onaddtrack	VideoTrackList	no	Web/API/VideoTrackList/addtrack_event
+VideoTrackList.onchange	attribute	declared		onchange	VideoTrackList	no	Web/API/VideoTrackList/change_event
+VideoTrackList.onremovetrack	attribute	declared		onremovetrack	VideoTrackList	no	Web/API/VideoTrackList/removetrack_event
+VideoTrackList.selectedIndex	attribute	declared		selected_index	VideoTrackList	no	Web/API/VideoTrackList/selectedIndex
+VisibilityStateEntry.duration	attribute	declared		duration	VisibilityStateEntry	no	
+VisibilityStateEntry.entryType	attribute	declared		entry_type	VisibilityStateEntry	no	
+VisibilityStateEntry.name	attribute	declared		name	VisibilityStateEntry	no	
+VisibilityStateEntry.startTime	attribute	declared		start_time	VisibilityStateEntry	no	
+Window.alert	operation	declared		alert	Window	yes	Web/API/Window/alert
+Window.blur	operation	declared		blur	Window	yes	Web/API/Window/blur
+Window.captureEvents	operation	declared		capture_events	Window	yes	Web/API/Window/captureEvents
+Window.clientInformation	attribute	declared		client_information	Window	?	
+Window.close	operation	declared		close	Window	yes	Web/API/Window/close
+Window.closed	attribute	declared		closed	Window	yes	Web/API/Window/closed
+Window.confirm	operation	declared		confirm	Window	yes	Web/API/Window/confirm
+Window.customElements	attribute	declared		custom_elements	Window	yes	Web/API/Window/customElements
+Window.document	attribute	declared		document	Window	yes	Web/API/Window/document
+Window.external	attribute	declared		external	Window	no	Web/API/Window/external
+Window.focus	operation	declared		focus	Window	yes	Web/API/Window/focus
+Window.frameElement	attribute	declared		frame_element	Window	yes	Web/API/Window/frameElement
+Window.frames	attribute	declared		frames	Window	yes	Web/API/Window/frames
+Window.history	attribute	declared		history	Window	yes	Web/API/Window/history
+Window.length	attribute	declared		length	Window	yes	Web/API/Window/length
+Window.location	attribute	declared		location	Window	yes	Web/API/Window/location
+Window.locationbar	attribute	declared		locationbar	Window	yes	Web/API/Window/locationbar
+Window.menubar	attribute	declared		menubar	Window	yes	Web/API/Window/menubar
+Window.name	attribute	declared		name	Window	yes	Web/API/Window/name
+Window.navigation	attribute	declared		navigation	Window	yes	Web/API/Window/navigation
+Window.navigator	attribute	declared		navigator	Window	yes	Web/API/Window/navigator
+Window.open	operation	declared		open	Window	yes	Web/API/Window/open
+Window.opener	attribute	declared		opener	Window	yes	Web/API/Window/opener
+Window.originAgentCluster	attribute	declared		origin_agent_cluster	Window	yes	Web/API/Window/originAgentCluster
+Window.parent	attribute	declared		parent	Window	yes	Web/API/Window/parent
+Window.personalbar	attribute	declared		personalbar	Window	yes	Web/API/Window/personalbar
+Window.postMessage	operation	declared		post_message	Window	yes	Web/API/Window/postMessage
+Window.print	operation	declared		print	Window	yes	Web/API/Window/print
+Window.prompt	operation	declared		prompt	Window	yes	Web/API/Window/prompt
+Window.releaseEvents	operation	declared		release_events	Window	yes	Web/API/Window/releaseEvents
+Window.scrollbars	attribute	declared		scrollbars	Window	yes	Web/API/Window/scrollbars
+Window.self	attribute	declared		self	Window	yes	Web/API/Window/self
+Window.status	attribute	declared		status	Window	yes	Web/API/Window/status
+Window.statusbar	attribute	declared		statusbar	Window	yes	Web/API/Window/statusbar
+Window.stop	operation	declared		stop	Window	yes	Web/API/Window/stop
+Window.toolbar	attribute	declared		toolbar	Window	yes	Web/API/Window/toolbar
+Window.top	attribute	declared		top	Window	yes	Web/API/Window/top
+Window.window	attribute	declared		window	Window	yes	Web/API/Window/window
+WindowEventHandlers.onafterprint	attribute	declared		onafterprint	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/afterprint_event
+WindowEventHandlers.onbeforeprint	attribute	declared		onbeforeprint	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/beforeprint_event
+WindowEventHandlers.onbeforeunload	attribute	declared		onbeforeunload	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/beforeunload_event
+WindowEventHandlers.onhashchange	attribute	declared		onhashchange	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/hashchange_event
+WindowEventHandlers.onlanguagechange	attribute	declared		onlanguagechange	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/languagechange_event
+WindowEventHandlers.onmessage	attribute	declared		onmessage	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/message_event
+WindowEventHandlers.onmessageerror	attribute	declared		onmessageerror	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/messageerror_event
+WindowEventHandlers.onoffline	attribute	declared		onoffline	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/offline_event
+WindowEventHandlers.ononline	attribute	declared		ononline	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/online_event
+WindowEventHandlers.onpagehide	attribute	declared		onpagehide	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/pagehide_event
+WindowEventHandlers.onpagereveal	attribute	declared		onpagereveal	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/pagereveal_event
+WindowEventHandlers.onpageshow	attribute	declared		onpageshow	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/pageshow_event
+WindowEventHandlers.onpageswap	attribute	declared		onpageswap	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/pageswap_event
+WindowEventHandlers.onpopstate	attribute	declared		onpopstate	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/popstate_event
+WindowEventHandlers.onrejectionhandled	attribute	declared		onrejectionhandled	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/rejectionhandled_event
+WindowEventHandlers.onstorage	attribute	declared		onstorage	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/storage_event
+WindowEventHandlers.onunhandledrejection	attribute	declared		onunhandledrejection	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/unhandledrejection_event
+WindowEventHandlers.onunload	attribute	declared		onunload	HTMLBodyElement HTMLFrameSetElement SVGSVGElement Window	yes	- - - Web/API/Window/unload_event
+WindowLocalStorage.localStorage	attribute	declared		local_storage	Window	yes	Web/API/Window/localStorage
+WindowOrWorkerGlobalScope.atob	operation	declared		atob	Window WorkerGlobalScope	yes	Web/API/Window/atob -
+WindowOrWorkerGlobalScope.btoa	operation	declared		btoa	Window WorkerGlobalScope	yes	Web/API/Window/btoa -
+WindowOrWorkerGlobalScope.clearInterval	operation	declared		clear_interval	Window WorkerGlobalScope	yes	Web/API/Window/clearInterval -
+WindowOrWorkerGlobalScope.clearTimeout	operation	declared		clear_timeout	Window WorkerGlobalScope	yes	Web/API/Window/clearTimeout -
+WindowOrWorkerGlobalScope.createImageBitmap	operation	declared		create_image_bitmap	Window WorkerGlobalScope	yes	Web/API/Window/createImageBitmap -
+WindowOrWorkerGlobalScope.crossOriginIsolated	attribute	declared		cross_origin_isolated	Window WorkerGlobalScope	yes	Web/API/Window/crossOriginIsolated -
+WindowOrWorkerGlobalScope.isSecureContext	attribute	declared		is_secure_context	Window WorkerGlobalScope	yes	Web/API/Window/isSecureContext -
+WindowOrWorkerGlobalScope.origin	attribute	declared		origin	Window WorkerGlobalScope	yes	Web/API/Window/origin -
+WindowOrWorkerGlobalScope.queueMicrotask	operation	declared		queue_microtask	Window WorkerGlobalScope	yes	Web/API/Window/queueMicrotask -
+WindowOrWorkerGlobalScope.reportError	operation	declared		report_error	Window WorkerGlobalScope	yes	Web/API/Window/reportError -
+WindowOrWorkerGlobalScope.setInterval	operation	declared		set_interval	Window WorkerGlobalScope	yes	Web/API/Window/setInterval -
+WindowOrWorkerGlobalScope.setTimeout	operation	declared		set_timeout	Window WorkerGlobalScope	yes	Web/API/Window/setTimeout -
+WindowOrWorkerGlobalScope.structuredClone	operation	declared		structured_clone	Window WorkerGlobalScope	yes	Web/API/Window/structuredClone -
+WindowSessionStorage.sessionStorage	attribute	declared		session_storage	Window	yes	Web/API/Window/sessionStorage
+Worker.new	constructor	declared		new	Worker	yes	Web/API/Worker/Worker
+Worker.postMessage	operation	declared		post_message	Worker	yes	Web/API/Worker/postMessage
+Worker.terminate	operation	declared		terminate	Worker	yes	Web/API/Worker/terminate
+WorkerGlobalScope.importScripts	operation	declared		import_scripts	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/importScripts
+WorkerGlobalScope.location	attribute	declared		location	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/location
+WorkerGlobalScope.navigator	attribute	declared		navigator	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/navigator
+WorkerGlobalScope.onerror	attribute	declared		onerror	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/error_event
+WorkerGlobalScope.onlanguagechange	attribute	declared		onlanguagechange	WorkerGlobalScope	no	Web/API/WorkerGlobalScope/languagechange_event
+WorkerGlobalScope.onoffline	attribute	declared		onoffline	WorkerGlobalScope	no	Web/API/WorkerGlobalScope/offline_event
+WorkerGlobalScope.ononline	attribute	declared		ononline	WorkerGlobalScope	no	Web/API/WorkerGlobalScope/online_event
+WorkerGlobalScope.onrejectionhandled	attribute	declared		onrejectionhandled	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/rejectionhandled_event
+WorkerGlobalScope.onunhandledrejection	attribute	declared		onunhandledrejection	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/unhandledrejection_event
+WorkerGlobalScope.self	attribute	declared		self	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/self
+WorkerLocation.hash	attribute	declared		hash	WorkerLocation	yes	Web/API/WorkerLocation/hash
+WorkerLocation.host	attribute	declared		host	WorkerLocation	yes	Web/API/WorkerLocation/host
+WorkerLocation.hostname	attribute	declared		hostname	WorkerLocation	yes	Web/API/WorkerLocation/hostname
+WorkerLocation.href	attribute	declared		href	WorkerLocation	yes	Web/API/WorkerLocation/href
+WorkerLocation.origin	attribute	declared		origin	WorkerLocation	yes	Web/API/WorkerLocation/origin
+WorkerLocation.pathname	attribute	declared		pathname	WorkerLocation	yes	Web/API/WorkerLocation/pathname
+WorkerLocation.port	attribute	declared		port	WorkerLocation	yes	Web/API/WorkerLocation/port
+WorkerLocation.protocol	attribute	declared		protocol	WorkerLocation	yes	Web/API/WorkerLocation/protocol
+WorkerLocation.search	attribute	declared		search	WorkerLocation	yes	Web/API/WorkerLocation/search
+Worklet.addModule	operation	declared		add_module	Worklet	yes	Web/API/Worklet/addModule
+XMLSerializer.new	constructor	declared		new	XMLSerializer	yes	Web/API/XMLSerializer/XMLSerializer
+XMLSerializer.serializeToString	operation	declared		serialize_to_string	XMLSerializer	yes	Web/API/XMLSerializer/serializeToString

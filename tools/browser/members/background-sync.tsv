@@ -1,0 +1,8 @@
+member	kind	status	waits for	name	types	mdn	page
+ServiceWorkerGlobalScope.onsync	attribute	declared		onsync	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/sync_event
+ServiceWorkerRegistration.sync	attribute	declared		sync	ServiceWorkerRegistration	no	Web/API/ServiceWorkerRegistration/sync
+SyncEvent.lastChance	attribute	declared		last_chance	SyncEvent	no	Web/API/SyncEvent/lastChance
+SyncEvent.new	constructor	declared		new	SyncEvent	no	Web/API/SyncEvent/SyncEvent
+SyncEvent.tag	attribute	declared		tag	SyncEvent	no	Web/API/SyncEvent/tag
+SyncManager.getTags	operation	declared		get_tags	SyncManager	no	Web/API/SyncManager/getTags
+SyncManager.register	operation	declared		register	SyncManager	no	Web/API/SyncManager/register

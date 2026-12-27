@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+WEBGL_lose_context.loseContext	operation	declared		lose_context	WEBGL_lose_context	yes	Web/API/WEBGL_lose_context/loseContext
+WEBGL_lose_context.restoreContext	operation	declared		restore_context	WEBGL_lose_context	yes	Web/API/WEBGL_lose_context/restoreContext

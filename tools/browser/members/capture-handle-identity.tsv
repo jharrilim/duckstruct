@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+MediaDevices.setCaptureHandleConfig	operation	declared		set_capture_handle_config	MediaDevices	no	
+MediaStreamTrack.getCaptureHandle	operation	declared		get_capture_handle	MediaStreamTrack	no	
+MediaStreamTrack.oncapturehandlechange	attribute	declared		oncapturehandlechange	MediaStreamTrack	no	

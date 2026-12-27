@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+DocumentPictureInPicture.onenter	attribute	declared		onenter	DocumentPictureInPicture	no	Web/API/DocumentPictureInPicture/enter_event
+DocumentPictureInPicture.requestWindow	operation	declared		request_window	DocumentPictureInPicture	no	Web/API/DocumentPictureInPicture/requestWindow
+DocumentPictureInPicture.window	attribute	declared		window	DocumentPictureInPicture	no	Web/API/DocumentPictureInPicture/window
+DocumentPictureInPictureEvent.new	constructor	declared		new	DocumentPictureInPictureEvent	no	Web/API/DocumentPictureInPictureEvent/DocumentPictureInPictureEvent
+DocumentPictureInPictureEvent.window	attribute	declared		window	DocumentPictureInPictureEvent	no	Web/API/DocumentPictureInPictureEvent/window
+Window.documentPictureInPicture	attribute	declared		document_picture_in_picture	Window	no	Web/API/Window/documentPictureInPicture

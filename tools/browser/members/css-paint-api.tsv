@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+CSS.paintWorklet	attribute	declared		paint_worklet	CSS	no	Web/API/CSS/paintWorklet_static
+PaintSize.height	attribute	left out	worklet		PaintSize	no	Web/API/PaintSize/height
+PaintSize.width	attribute	left out	worklet		PaintSize	no	Web/API/PaintSize/width
+PaintWorkletGlobalScope.devicePixelRatio	attribute	left out	worklet		PaintWorkletGlobalScope	no	Web/API/PaintWorkletGlobalScope/devicePixelRatio
+PaintWorkletGlobalScope.registerPaint	operation	left out	worklet		PaintWorkletGlobalScope	no	Web/API/PaintWorkletGlobalScope/registerPaint

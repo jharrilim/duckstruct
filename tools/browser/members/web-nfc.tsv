@@ -1,0 +1,20 @@
+member	kind	status	waits for	name	types	mdn	page
+NDEFMessage.new	constructor	declared		new	NDEFMessage	no	Web/API/NDEFMessage/NDEFMessage
+NDEFMessage.records	attribute	declared		records	NDEFMessage	no	Web/API/NDEFMessage/records
+NDEFReader.makeReadOnly	operation	declared		make_read_only	NDEFReader	no	
+NDEFReader.new	constructor	declared		new	NDEFReader	no	Web/API/NDEFReader/NDEFReader
+NDEFReader.onreading	attribute	declared		onreading	NDEFReader	no	Web/API/NDEFReader/reading_event
+NDEFReader.onreadingerror	attribute	declared		onreadingerror	NDEFReader	no	Web/API/NDEFReader/readingerror_event
+NDEFReader.scan	operation	declared		scan	NDEFReader	no	Web/API/NDEFReader/scan
+NDEFReader.write	operation	declared		write	NDEFReader	no	Web/API/NDEFReader/write
+NDEFReadingEvent.message	attribute	declared		message	NDEFReadingEvent	no	Web/API/NDEFReadingEvent/message
+NDEFReadingEvent.new	constructor	declared		new	NDEFReadingEvent	no	Web/API/NDEFReadingEvent/NDEFReadingEvent
+NDEFReadingEvent.serialNumber	attribute	declared		serial_number	NDEFReadingEvent	no	Web/API/NDEFReadingEvent/serialNumber
+NDEFRecord.data	attribute	declared		data	NDEFRecord	no	Web/API/NDEFRecord/data
+NDEFRecord.encoding	attribute	declared		encoding	NDEFRecord	no	Web/API/NDEFRecord/encoding
+NDEFRecord.id	attribute	declared		id	NDEFRecord	no	Web/API/NDEFRecord/id
+NDEFRecord.lang	attribute	declared		lang	NDEFRecord	no	Web/API/NDEFRecord/lang
+NDEFRecord.mediaType	attribute	declared		media_type	NDEFRecord	no	Web/API/NDEFRecord/mediaType
+NDEFRecord.new	constructor	declared		new	NDEFRecord	no	Web/API/NDEFRecord/NDEFRecord
+NDEFRecord.recordType	attribute	declared		record_type	NDEFRecord	no	Web/API/NDEFRecord/recordType
+NDEFRecord.toRecords	operation	declared		to_records	NDEFRecord	no	Web/API/NDEFRecord/toRecords

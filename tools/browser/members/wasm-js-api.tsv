@@ -1,0 +1,29 @@
+member	kind	status	waits for	name	types	mdn	page
+Exception.getArg	operation	declared		get_arg	WebAssembly.Exception	yes	WebAssembly/Reference/JavaScript_interface/Exception/getArg
+Exception.is	operation	declared		is	WebAssembly.Exception	yes	WebAssembly/Reference/JavaScript_interface/Exception/is
+Exception.new	constructor	declared		new	WebAssembly.Exception	yes	WebAssembly/Reference/JavaScript_interface/Exception/Exception
+Exception.stack	attribute	declared		stack	WebAssembly.Exception	yes	WebAssembly/Reference/JavaScript_interface/Exception/stack
+Global.new	constructor	declared		new	WebAssembly.Global	yes	WebAssembly/Reference/JavaScript_interface/Global/Global
+Global.value	attribute	declared		value	WebAssembly.Global	yes	WebAssembly/Reference/JavaScript_interface/Global/value
+Global.valueOf	operation	declared		value_of	WebAssembly.Global	yes	WebAssembly/Reference/JavaScript_interface/Global/valueOf
+Instance.exports	attribute	declared		exports	WebAssembly.Instance	yes	WebAssembly/Reference/JavaScript_interface/Instance/exports
+Instance.new	constructor	declared		new	WebAssembly.Instance	yes	WebAssembly/Reference/JavaScript_interface/Instance/Instance
+Memory.buffer	attribute	declared		buffer	WebAssembly.Memory	yes	WebAssembly/Reference/JavaScript_interface/Memory/buffer
+Memory.grow	operation	declared		grow	WebAssembly.Memory	yes	WebAssembly/Reference/JavaScript_interface/Memory/grow
+Memory.new	constructor	declared		new	WebAssembly.Memory	yes	WebAssembly/Reference/JavaScript_interface/Memory/Memory
+Memory.toFixedLengthBuffer	operation	declared		to_fixed_length_buffer	WebAssembly.Memory	yes	
+Memory.toResizableBuffer	operation	declared		to_resizable_buffer	WebAssembly.Memory	yes	
+Module.new	constructor	declared		new	WebAssembly.Module	yes	WebAssembly/Reference/JavaScript_interface/Module/Module
+Module.static customSections	operation	declared		custom_sections	WebAssembly.Module	yes	WebAssembly/Reference/JavaScript_interface/Module/customSections_static
+Module.static exports	operation	declared		exports	WebAssembly.Module	yes	WebAssembly/Reference/JavaScript_interface/Module/exports_static
+Module.static imports	operation	declared		imports	WebAssembly.Module	yes	WebAssembly/Reference/JavaScript_interface/Module/imports_static
+Table.get	operation	declared		get	WebAssembly.Table	yes	WebAssembly/Reference/JavaScript_interface/Table/get
+Table.grow	operation	declared		grow	WebAssembly.Table	yes	WebAssembly/Reference/JavaScript_interface/Table/grow
+Table.length	attribute	declared		length	WebAssembly.Table	yes	WebAssembly/Reference/JavaScript_interface/Table/length
+Table.new	constructor	declared		new	WebAssembly.Table	yes	WebAssembly/Reference/JavaScript_interface/Table/Table
+Table.set	operation	declared		set	WebAssembly.Table	yes	WebAssembly/Reference/JavaScript_interface/Table/set
+Tag.new	constructor	declared		new	WebAssembly.Tag	yes	WebAssembly/Reference/JavaScript_interface/Tag/Tag
+WebAssembly.JSTag	attribute	declared		js_tag	WebAssembly	?	
+WebAssembly.compile	operation	declared		compile	WebAssembly	?	
+WebAssembly.instantiate	operation	declared		instantiate	WebAssembly	?	
+WebAssembly.validate	operation	declared		validate	WebAssembly	?	

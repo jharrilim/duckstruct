@@ -1,0 +1,16 @@
+member	kind	status	waits for	name	types	mdn	page
+Document.namedFlows	attribute	declared		named_flows	Document	?	
+NamedFlow.firstEmptyRegionIndex	attribute	declared		first_empty_region_index	NamedFlow	?	
+NamedFlow.getContent	operation	declared		get_content	NamedFlow	?	
+NamedFlow.getRegions	operation	declared		get_regions	NamedFlow	?	
+NamedFlow.getRegionsByContent	operation	declared		get_regions_by_content	NamedFlow	?	
+NamedFlow.name	attribute	declared		name	NamedFlow	?	
+NamedFlow.overset	attribute	declared		overset	NamedFlow	?	
+NamedFlowMap.clear	operation	declared		clear	NamedFlowMap	?	
+NamedFlowMap.delete	operation	declared		delete	NamedFlowMap	?	
+NamedFlowMap.get	operation	declared		get	NamedFlowMap	?	
+NamedFlowMap.has	operation	declared		has	NamedFlowMap	?	
+NamedFlowMap.set	operation	declared		set	NamedFlowMap	?	
+NamedFlowMap.size	attribute	declared		size	NamedFlowMap	?	
+Region.getRegionFlowRanges	operation	declared		get_region_flow_ranges	Element	?	
+Region.regionOverset	attribute	declared		region_overset	Element	?	

@@ -1,0 +1,50 @@
+member	kind	status	waits for	name	types	mdn	page
+Body.arrayBuffer	operation	declared		array_buffer	Request Response	yes	Web/API/Request/arrayBuffer Web/API/Response/arrayBuffer
+Body.blob	operation	declared		blob	Request Response	yes	Web/API/Request/blob Web/API/Response/blob
+Body.body	attribute	declared		body	Request Response	yes	Web/API/Request/body Web/API/Response/body
+Body.bodyUsed	attribute	declared		body_used	Request Response	yes	Web/API/Request/bodyUsed Web/API/Response/bodyUsed
+Body.bytes	operation	declared		bytes	Request Response	yes	Web/API/Request/bytes Web/API/Response/bytes
+Body.formData	operation	declared		form_data	Request Response	yes	Web/API/Request/formData Web/API/Response/formData
+Body.json	operation	declared		json	Request Response	yes	Web/API/Request/json Web/API/Response/json
+Body.text	operation	declared		text	Request Response	yes	Web/API/Request/text Web/API/Response/text
+Body.textStream	operation	declared		text_stream	Request Response	no	Web/API/Request/textStream Web/API/Response/textStream
+FetchLaterResult.activated	attribute	declared		activated	FetchLaterResult	no	Web/API/FetchLaterResult/activated
+Headers.append	operation	declared		append	Headers	yes	Web/API/Headers/append
+Headers.delete	operation	declared		delete	Headers	yes	Web/API/Headers/delete
+Headers.get	operation	declared		get	Headers	yes	Web/API/Headers/get
+Headers.getSetCookie	operation	declared		get_set_cookie	Headers	yes	Web/API/Headers/getSetCookie
+Headers.has	operation	declared		has	Headers	yes	Web/API/Headers/has
+Headers.new	constructor	declared		new	Headers	yes	Web/API/Headers/Headers
+Headers.set	operation	declared		set	Headers	yes	Web/API/Headers/set
+Request.cache	attribute	declared		cache	Request	yes	Web/API/Request/cache
+Request.clone	operation	declared		clone	Request	yes	Web/API/Request/clone
+Request.credentials	attribute	declared		credentials	Request	yes	Web/API/Request/credentials
+Request.destination	attribute	declared		destination	Request	yes	Web/API/Request/destination
+Request.duplex	attribute	declared		duplex	Request	yes	Web/API/Request/duplex
+Request.headers	attribute	declared		headers	Request	yes	Web/API/Request/headers
+Request.integrity	attribute	declared		integrity	Request	yes	Web/API/Request/integrity
+Request.isHistoryNavigation	attribute	declared		is_history_navigation	Request	no	Web/API/Request/isHistoryNavigation
+Request.isReloadNavigation	attribute	declared		is_reload_navigation	Request	no	Web/API/Request/isReloadNavigation
+Request.keepalive	attribute	declared		keepalive	Request	yes	Web/API/Request/keepalive
+Request.method	attribute	declared		method	Request	yes	Web/API/Request/method
+Request.mode	attribute	declared		mode	Request	yes	Web/API/Request/mode
+Request.new	constructor	declared		new	Request	yes	Web/API/Request/Request
+Request.redirect	attribute	declared		redirect	Request	yes	Web/API/Request/redirect
+Request.referrer	attribute	declared		referrer	Request	yes	Web/API/Request/referrer
+Request.referrerPolicy	attribute	declared		referrer_policy	Request	yes	Web/API/Request/referrerPolicy
+Request.signal	attribute	declared		signal	Request	yes	Web/API/Request/signal
+Request.url	attribute	declared		url	Request	yes	Web/API/Request/url
+Response.clone	operation	declared		clone	Response	yes	Web/API/Response/clone
+Response.headers	attribute	declared		headers	Response	yes	Web/API/Response/headers
+Response.new	constructor	declared		new	Response	yes	Web/API/Response/Response
+Response.ok	attribute	declared		ok	Response	yes	Web/API/Response/ok
+Response.redirected	attribute	declared		redirected	Response	yes	Web/API/Response/redirected
+Response.static error	operation	declared		error	Response	yes	Web/API/Response/error_static
+Response.static json	operation	declared		json	Response	yes	Web/API/Response/json_static
+Response.static redirect	operation	declared		redirect	Response	yes	Web/API/Response/redirect_static
+Response.status	attribute	declared		status	Response	yes	Web/API/Response/status
+Response.statusText	attribute	declared		status_text	Response	yes	Web/API/Response/statusText
+Response.type	attribute	declared		type	Response	yes	Web/API/Response/type
+Response.url	attribute	declared		url	Response	yes	Web/API/Response/url
+Window.fetchLater	operation	declared		fetch_later	Window	no	Web/API/Window/fetchLater
+WindowOrWorkerGlobalScope.fetch	operation	declared		fetch	Window WorkerGlobalScope	yes	Web/API/Window/fetch -

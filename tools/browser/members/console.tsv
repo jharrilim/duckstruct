@@ -1,0 +1,20 @@
+member	kind	status	waits for	name	types	mdn	page
+console.assert	operation	declared		assert	console	yes	Web/API/console/assert_static
+console.clear	operation	declared		clear	console	yes	Web/API/console/clear_static
+console.count	operation	declared		count	console	yes	Web/API/console/count_static
+console.countReset	operation	declared		count_reset	console	yes	Web/API/console/countReset_static
+console.debug	operation	declared		debug	console	yes	Web/API/console/debug_static
+console.dir	operation	declared		dir	console	yes	Web/API/console/dir_static
+console.dirxml	operation	declared		dirxml	console	yes	Web/API/console/dirxml_static
+console.error	operation	declared		error	console	yes	Web/API/console/error_static
+console.group	operation	declared		group	console	yes	Web/API/console/group_static
+console.groupCollapsed	operation	declared		group_collapsed	console	yes	Web/API/console/groupCollapsed_static
+console.groupEnd	operation	declared		group_end	console	yes	Web/API/console/groupEnd_static
+console.info	operation	declared		info	console	yes	Web/API/console/info_static
+console.log	operation	declared		log	console	yes	Web/API/console/log_static
+console.table	operation	declared		table	console	yes	Web/API/console/table_static
+console.time	operation	declared		time	console	yes	Web/API/console/time_static
+console.timeEnd	operation	declared		time_end	console	yes	Web/API/console/timeEnd_static
+console.timeLog	operation	declared		time_log	console	yes	Web/API/console/timeLog_static
+console.trace	operation	declared		trace	console	yes	Web/API/console/trace_static
+console.warn	operation	declared		warn	console	yes	Web/API/console/warn_static

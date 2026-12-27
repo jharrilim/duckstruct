@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+ProximitySensor.distance	attribute	declared		distance	ProximitySensor	?	
+ProximitySensor.max	attribute	declared		max	ProximitySensor	?	
+ProximitySensor.near	attribute	declared		near	ProximitySensor	?	
+ProximitySensor.new	constructor	declared		new	ProximitySensor	?	

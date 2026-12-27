@@ -1,0 +1,11 @@
+member	kind	status	waits for	name	types	mdn	page
+IdentityCredential.configURL	attribute	declared		config_url	IdentityCredential	no	Web/API/IdentityCredential/configURL
+IdentityCredential.isAutoSelected	attribute	declared		is_auto_selected	IdentityCredential	no	Web/API/IdentityCredential/isAutoSelected
+IdentityCredential.static disconnect	operation	declared		disconnect	IdentityCredential	no	Web/API/IdentityCredential/disconnect_static
+IdentityCredential.token	attribute	declared		token	IdentityCredential	no	Web/API/IdentityCredential/token
+IdentityCredentialError.error	attribute	declared		error	IdentityCredentialError	no	Web/API/IdentityCredentialError/error
+IdentityCredentialError.new	constructor	declared		new	IdentityCredentialError	no	Web/API/IdentityCredentialError/IdentityCredentialError
+IdentityCredentialError.url	attribute	declared		url	IdentityCredentialError	no	Web/API/IdentityCredentialError/url
+IdentityProvider.static close	operation	declared		close	IdentityProvider	no	Web/API/IdentityProvider/close_static
+IdentityProvider.static getUserInfo	operation	declared		get_user_info	IdentityProvider	no	Web/API/IdentityProvider/getUserInfo_static
+IdentityProvider.static resolve	operation	declared		resolve	IdentityProvider	no	

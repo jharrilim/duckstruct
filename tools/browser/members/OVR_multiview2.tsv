@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+OVR_multiview2.FRAMEBUFFER_ATTACHMENT_TEXTURE_BASE_VIEW_INDEX_OVR	const	declared		FRAMEBUFFER_ATTACHMENT_TEXTURE_BASE_VIEW_INDEX_OVR	OVR_multiview2	?	
+OVR_multiview2.FRAMEBUFFER_ATTACHMENT_TEXTURE_NUM_VIEWS_OVR	const	declared		FRAMEBUFFER_ATTACHMENT_TEXTURE_NUM_VIEWS_OVR	OVR_multiview2	?	
+OVR_multiview2.FRAMEBUFFER_INCOMPLETE_VIEW_TARGETS_OVR	const	declared		FRAMEBUFFER_INCOMPLETE_VIEW_TARGETS_OVR	OVR_multiview2	?	
+OVR_multiview2.MAX_VIEWS_OVR	const	declared		MAX_VIEWS_OVR	OVR_multiview2	?	
+OVR_multiview2.framebufferTextureMultiviewOVR	operation	declared		framebuffer_texture_multiview_ovr	OVR_multiview2	no	Web/API/OVR_multiview2/framebufferTextureMultiviewOVR

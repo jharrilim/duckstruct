@@ -1,0 +1,4 @@
+member	kind	status	waits for	name	types	mdn	page
+HTMLMediaElement.setSinkId	operation	declared		set_sink_id	HTMLMediaElement	yes	Web/API/HTMLMediaElement/setSinkId
+HTMLMediaElement.sinkId	attribute	declared		sink_id	HTMLMediaElement	yes	Web/API/HTMLMediaElement/sinkId
+MediaDevices.selectAudioOutput	operation	declared		select_audio_output	MediaDevices	no	Web/API/MediaDevices/selectAudioOutput

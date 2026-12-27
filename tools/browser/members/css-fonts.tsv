@@ -1,0 +1,19 @@
+member	kind	status	waits for	name	types	mdn	page
+CSSFontFeatureValuesMap.clear	operation	declared		clear	CSSFontFeatureValuesMap	no	Web/API/CSSFontFeatureValuesMap/clear
+CSSFontFeatureValuesMap.delete	operation	declared		delete	CSSFontFeatureValuesMap	no	Web/API/CSSFontFeatureValuesMap/delete
+CSSFontFeatureValuesMap.get	operation	declared		get	CSSFontFeatureValuesMap	no	Web/API/CSSFontFeatureValuesMap/get
+CSSFontFeatureValuesMap.has	operation	declared		has	CSSFontFeatureValuesMap	no	Web/API/CSSFontFeatureValuesMap/has
+CSSFontFeatureValuesMap.set	operation	declared		set	CSSFontFeatureValuesMap	no	Web/API/CSSFontFeatureValuesMap/set
+CSSFontFeatureValuesMap.size	attribute	declared		size	CSSFontFeatureValuesMap	no	Web/API/CSSFontFeatureValuesMap/size
+CSSFontFeatureValuesRule.annotation	attribute	declared		annotation	CSSFontFeatureValuesRule	no	Web/API/CSSFontFeatureValuesRule/annotation
+CSSFontFeatureValuesRule.characterVariant	attribute	declared		character_variant	CSSFontFeatureValuesRule	no	Web/API/CSSFontFeatureValuesRule/characterVariant
+CSSFontFeatureValuesRule.fontFamily	attribute	declared		font_family	CSSFontFeatureValuesRule	yes	Web/API/CSSFontFeatureValuesRule/fontFamily
+CSSFontFeatureValuesRule.ornaments	attribute	declared		ornaments	CSSFontFeatureValuesRule	no	Web/API/CSSFontFeatureValuesRule/ornaments
+CSSFontFeatureValuesRule.styleset	attribute	declared		styleset	CSSFontFeatureValuesRule	no	Web/API/CSSFontFeatureValuesRule/styleset
+CSSFontFeatureValuesRule.stylistic	attribute	declared		stylistic	CSSFontFeatureValuesRule	no	Web/API/CSSFontFeatureValuesRule/stylistic
+CSSFontFeatureValuesRule.swash	attribute	declared		swash	CSSFontFeatureValuesRule	no	Web/API/CSSFontFeatureValuesRule/swash
+CSSFontPaletteValuesRule.basePalette	attribute	declared		base_palette	CSSFontPaletteValuesRule	yes	Web/API/CSSFontPaletteValuesRule/basePalette
+CSSFontPaletteValuesRule.fontFamily	attribute	declared		font_family	CSSFontPaletteValuesRule	yes	Web/API/CSSFontPaletteValuesRule/fontFamily
+CSSFontPaletteValuesRule.name	attribute	declared		name	CSSFontPaletteValuesRule	yes	Web/API/CSSFontPaletteValuesRule/name
+CSSFontPaletteValuesRule.overrideColors	attribute	declared		override_colors	CSSFontPaletteValuesRule	yes	Web/API/CSSFontPaletteValuesRule/overrideColors
+CSSRule.FONT_FEATURE_VALUES_RULE	const	declared		FONT_FEATURE_VALUES_RULE	CSSRule	?	

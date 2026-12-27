@@ -1,0 +1,17 @@
+member	kind	status	waits for	name	types	mdn	page
+CSS.highlights	attribute	declared		highlights	CSS	yes	Web/API/CSS/highlights_static
+Highlight.add	operation	declared		add	Highlight	yes	Web/API/Highlight/add
+Highlight.clear	operation	declared		clear	Highlight	yes	Web/API/Highlight/clear
+Highlight.delete	operation	declared		delete	Highlight	yes	Web/API/Highlight/delete
+Highlight.has	operation	declared		has	Highlight	yes	Web/API/Highlight/has
+Highlight.new	constructor	declared		new	Highlight	yes	Web/API/Highlight/Highlight
+Highlight.priority	attribute	declared		priority	Highlight	yes	Web/API/Highlight/priority
+Highlight.size	attribute	declared		size	Highlight	yes	Web/API/Highlight/size
+Highlight.type	attribute	declared		type	Highlight	yes	Web/API/Highlight/type
+HighlightRegistry.clear	operation	declared		clear	HighlightRegistry	yes	Web/API/HighlightRegistry/clear
+HighlightRegistry.delete	operation	declared		delete	HighlightRegistry	yes	Web/API/HighlightRegistry/delete
+HighlightRegistry.get	operation	declared		get	HighlightRegistry	yes	Web/API/HighlightRegistry/get
+HighlightRegistry.has	operation	declared		has	HighlightRegistry	yes	Web/API/HighlightRegistry/has
+HighlightRegistry.highlightsFromPoint	operation	declared		highlights_from_point	HighlightRegistry	yes	Web/API/HighlightRegistry/highlightsFromPoint
+HighlightRegistry.set	operation	declared		set	HighlightRegistry	yes	Web/API/HighlightRegistry/set
+HighlightRegistry.size	attribute	declared		size	HighlightRegistry	yes	Web/API/HighlightRegistry/size

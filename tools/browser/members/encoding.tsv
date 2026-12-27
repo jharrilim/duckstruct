@@ -1,0 +1,12 @@
+member	kind	status	waits for	name	types	mdn	page
+TextDecoder.decode	operation	declared		decode	TextDecoder	yes	Web/API/TextDecoder/decode
+TextDecoder.new	constructor	declared		new	TextDecoder	yes	Web/API/TextDecoder/TextDecoder
+TextDecoderCommon.encoding	attribute	declared		encoding	TextDecoder TextDecoderStream	yes	Web/API/TextDecoder/encoding Web/API/TextDecoderStream/encoding
+TextDecoderCommon.fatal	attribute	declared		fatal	TextDecoder TextDecoderStream	yes	Web/API/TextDecoder/fatal Web/API/TextDecoderStream/fatal
+TextDecoderCommon.ignoreBOM	attribute	declared		ignore_bom	TextDecoder TextDecoderStream	yes	Web/API/TextDecoder/ignoreBOM Web/API/TextDecoderStream/ignoreBOM
+TextDecoderStream.new	constructor	declared		new	TextDecoderStream	yes	Web/API/TextDecoderStream/TextDecoderStream
+TextEncoder.encode	operation	declared		encode	TextEncoder	yes	Web/API/TextEncoder/encode
+TextEncoder.encodeInto	operation	left out	fills		TextEncoder	yes	Web/API/TextEncoder/encodeInto
+TextEncoder.new	constructor	declared		new	TextEncoder	yes	Web/API/TextEncoder/TextEncoder
+TextEncoderCommon.encoding	attribute	declared		encoding	TextEncoder TextEncoderStream	yes	Web/API/TextEncoder/encoding Web/API/TextEncoderStream/encoding
+TextEncoderStream.new	constructor	declared		new	TextEncoderStream	yes	Web/API/TextEncoderStream/TextEncoderStream

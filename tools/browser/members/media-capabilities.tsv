@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+MediaCapabilities.decodingInfo	operation	declared		decoding_info	MediaCapabilities	yes	Web/API/MediaCapabilities/decodingInfo
+MediaCapabilities.encodingInfo	operation	declared		encoding_info	MediaCapabilities	yes	Web/API/MediaCapabilities/encodingInfo
+Navigator.mediaCapabilities	attribute	declared		media_capabilities	Navigator	yes	Web/API/Navigator/mediaCapabilities
+WorkerNavigator.mediaCapabilities	attribute	declared		media_capabilities	WorkerNavigator	yes	Web/API/WorkerNavigator/mediaCapabilities

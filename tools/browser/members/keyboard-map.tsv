@@ -1,0 +1,6 @@
+member	kind	status	waits for	name	types	mdn	page
+Keyboard.getLayoutMap	operation	declared		get_layout_map	Keyboard	no	Web/API/Keyboard/getLayoutMap
+Keyboard.onlayoutchange	attribute	declared		onlayoutchange	Keyboard	?	
+KeyboardLayoutMap.get	operation	declared		get	KeyboardLayoutMap	no	Web/API/KeyboardLayoutMap/get
+KeyboardLayoutMap.has	operation	declared		has	KeyboardLayoutMap	no	Web/API/KeyboardLayoutMap/has
+KeyboardLayoutMap.size	attribute	declared		size	KeyboardLayoutMap	no	Web/API/KeyboardLayoutMap/size

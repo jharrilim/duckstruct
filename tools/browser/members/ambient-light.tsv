@@ -1,0 +1,3 @@
+member	kind	status	waits for	name	types	mdn	page
+AmbientLightSensor.illuminance	attribute	declared		illuminance	AmbientLightSensor	no	Web/API/AmbientLightSensor/illuminance
+AmbientLightSensor.new	constructor	declared		new	AmbientLightSensor	no	Web/API/AmbientLightSensor/AmbientLightSensor

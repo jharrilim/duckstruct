@@ -1,0 +1,11 @@
+member	kind	status	waits for	name	types	mdn	page
+Scheduler.postTask	operation	declared		post_task	Scheduler	no	Web/API/Scheduler/postTask
+Scheduler.yield	operation	declared		yield	Scheduler	no	Web/API/Scheduler/yield
+TaskController.new	constructor	declared		new	TaskController	no	Web/API/TaskController/TaskController
+TaskController.setPriority	operation	declared		set_priority	TaskController	no	Web/API/TaskController/setPriority
+TaskPriorityChangeEvent.new	constructor	declared		new	TaskPriorityChangeEvent	no	Web/API/TaskPriorityChangeEvent/TaskPriorityChangeEvent
+TaskPriorityChangeEvent.previousPriority	attribute	declared		previous_priority	TaskPriorityChangeEvent	no	Web/API/TaskPriorityChangeEvent/previousPriority
+TaskSignal.onprioritychange	attribute	declared		onprioritychange	TaskSignal	no	Web/API/TaskSignal/prioritychange_event
+TaskSignal.priority	attribute	declared		priority	TaskSignal	no	Web/API/TaskSignal/priority
+TaskSignal.static any	operation	declared		any	TaskSignal	no	Web/API/TaskSignal/any_static
+WindowOrWorkerGlobalScope.scheduler	attribute	declared		scheduler	Window WorkerGlobalScope	no	Web/API/Window/scheduler -

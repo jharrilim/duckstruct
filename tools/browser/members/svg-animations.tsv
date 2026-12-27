@@ -1,0 +1,20 @@
+member	kind	status	waits for	name	types	mdn	page
+SVGAnimationElement.beginElement	operation	declared		begin_element	SVGAnimationElement	yes	Web/API/SVGAnimationElement/beginElement
+SVGAnimationElement.beginElementAt	operation	declared		begin_element_at	SVGAnimationElement	yes	Web/API/SVGAnimationElement/beginElementAt
+SVGAnimationElement.endElement	operation	declared		end_element	SVGAnimationElement	yes	Web/API/SVGAnimationElement/endElement
+SVGAnimationElement.endElementAt	operation	declared		end_element_at	SVGAnimationElement	yes	Web/API/SVGAnimationElement/endElementAt
+SVGAnimationElement.getCurrentTime	operation	declared		get_current_time	SVGAnimationElement	yes	Web/API/SVGAnimationElement/getCurrentTime
+SVGAnimationElement.getSimpleDuration	operation	declared		get_simple_duration	SVGAnimationElement	yes	Web/API/SVGAnimationElement/getSimpleDuration
+SVGAnimationElement.getStartTime	operation	declared		get_start_time	SVGAnimationElement	yes	Web/API/SVGAnimationElement/getStartTime
+SVGAnimationElement.onbegin	attribute	declared		onbegin	SVGAnimationElement	?	
+SVGAnimationElement.onend	attribute	declared		onend	SVGAnimationElement	?	
+SVGAnimationElement.onrepeat	attribute	declared		onrepeat	SVGAnimationElement	?	
+SVGAnimationElement.targetElement	attribute	declared		target_element	SVGAnimationElement	yes	Web/API/SVGAnimationElement/targetElement
+SVGSVGElement.animationsPaused	operation	declared		animations_paused	SVGSVGElement	yes	Web/API/SVGSVGElement/animationsPaused
+SVGSVGElement.getCurrentTime	operation	declared		get_current_time	SVGSVGElement	yes	Web/API/SVGSVGElement/getCurrentTime
+SVGSVGElement.pauseAnimations	operation	declared		pause_animations	SVGSVGElement	yes	Web/API/SVGSVGElement/pauseAnimations
+SVGSVGElement.setCurrentTime	operation	declared		set_current_time	SVGSVGElement	yes	Web/API/SVGSVGElement/setCurrentTime
+SVGSVGElement.unpauseAnimations	operation	declared		unpause_animations	SVGSVGElement	yes	Web/API/SVGSVGElement/unpauseAnimations
+TimeEvent.detail	attribute	declared		detail	TimeEvent	no	Web/API/TimeEvent/detail
+TimeEvent.initTimeEvent	operation	declared		init_time_event	TimeEvent	no	Web/API/TimeEvent/initTimeEvent
+TimeEvent.view	attribute	declared		view	TimeEvent	no	Web/API/TimeEvent/view

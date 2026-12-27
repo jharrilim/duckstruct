@@ -1,0 +1,21 @@
+member	kind	status	waits for	name	types	mdn	page
+Crypto.getRandomValues	operation	declared		get_random_values	Crypto	yes	Web/API/Crypto/getRandomValues
+Crypto.randomUUID	operation	declared		random_uuid	Crypto	yes	Web/API/Crypto/randomUUID
+Crypto.subtle	attribute	declared		subtle	Crypto	yes	Web/API/Crypto/subtle
+CryptoKey.algorithm	attribute	declared		algorithm	CryptoKey	yes	Web/API/CryptoKey/algorithm
+CryptoKey.extractable	attribute	declared		extractable	CryptoKey	yes	Web/API/CryptoKey/extractable
+CryptoKey.type	attribute	declared		type	CryptoKey	yes	Web/API/CryptoKey/type
+CryptoKey.usages	attribute	declared		usages	CryptoKey	yes	Web/API/CryptoKey/usages
+SubtleCrypto.decrypt	operation	declared		decrypt	SubtleCrypto	yes	Web/API/SubtleCrypto/decrypt
+SubtleCrypto.deriveBits	operation	declared		derive_bits	SubtleCrypto	yes	Web/API/SubtleCrypto/deriveBits
+SubtleCrypto.deriveKey	operation	declared		derive_key	SubtleCrypto	yes	Web/API/SubtleCrypto/deriveKey
+SubtleCrypto.digest	operation	declared		digest	SubtleCrypto	yes	Web/API/SubtleCrypto/digest
+SubtleCrypto.encrypt	operation	declared		encrypt	SubtleCrypto	yes	Web/API/SubtleCrypto/encrypt
+SubtleCrypto.exportKey	operation	declared		export_key	SubtleCrypto	yes	Web/API/SubtleCrypto/exportKey
+SubtleCrypto.generateKey	operation	declared		generate_key	SubtleCrypto	yes	Web/API/SubtleCrypto/generateKey
+SubtleCrypto.importKey	operation	declared		import_key	SubtleCrypto	yes	Web/API/SubtleCrypto/importKey
+SubtleCrypto.sign	operation	declared		sign	SubtleCrypto	yes	Web/API/SubtleCrypto/sign
+SubtleCrypto.unwrapKey	operation	declared		unwrap_key	SubtleCrypto	yes	Web/API/SubtleCrypto/unwrapKey
+SubtleCrypto.verify	operation	declared		verify	SubtleCrypto	yes	Web/API/SubtleCrypto/verify
+SubtleCrypto.wrapKey	operation	declared		wrap_key	SubtleCrypto	yes	Web/API/SubtleCrypto/wrapKey
+WindowOrWorkerGlobalScope.crypto	attribute	declared		crypto	Window WorkerGlobalScope	yes	Web/API/Window/crypto -

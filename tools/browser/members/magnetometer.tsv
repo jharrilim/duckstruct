@@ -1,0 +1,12 @@
+member	kind	status	waits for	name	types	mdn	page
+Magnetometer.new	constructor	declared		new	Magnetometer	no	Web/API/Magnetometer/Magnetometer
+Magnetometer.x	attribute	declared		x	Magnetometer	no	Web/API/Magnetometer/x
+Magnetometer.y	attribute	declared		y	Magnetometer	no	Web/API/Magnetometer/y
+Magnetometer.z	attribute	declared		z	Magnetometer	no	Web/API/Magnetometer/z
+UncalibratedMagnetometer.new	constructor	declared		new	UncalibratedMagnetometer	?	
+UncalibratedMagnetometer.x	attribute	declared		x	UncalibratedMagnetometer	?	
+UncalibratedMagnetometer.xBias	attribute	declared		x_bias	UncalibratedMagnetometer	?	
+UncalibratedMagnetometer.y	attribute	declared		y	UncalibratedMagnetometer	?	
+UncalibratedMagnetometer.yBias	attribute	declared		y_bias	UncalibratedMagnetometer	?	
+UncalibratedMagnetometer.z	attribute	declared		z	UncalibratedMagnetometer	?	
+UncalibratedMagnetometer.zBias	attribute	declared		z_bias	UncalibratedMagnetometer	?	

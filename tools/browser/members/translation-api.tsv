@@ -1,0 +1,15 @@
+member	kind	status	waits for	name	types	mdn	page
+LanguageDetector.detect	operation	declared		detect	LanguageDetector	no	Web/API/LanguageDetector/detect
+LanguageDetector.expectedInputLanguages	attribute	declared		expected_input_languages	LanguageDetector	no	Web/API/LanguageDetector/expectedInputLanguages
+LanguageDetector.inputQuota	attribute	declared		input_quota	LanguageDetector	no	Web/API/LanguageDetector/inputQuota
+LanguageDetector.measureInputUsage	operation	declared		measure_input_usage	LanguageDetector	no	Web/API/LanguageDetector/measureInputUsage
+LanguageDetector.static availability	operation	declared		availability	LanguageDetector	no	Web/API/LanguageDetector/availability_static
+LanguageDetector.static create	operation	declared		create	LanguageDetector	no	Web/API/LanguageDetector/create_static
+Translator.inputQuota	attribute	declared		input_quota	Translator	no	Web/API/Translator/inputQuota
+Translator.measureInputUsage	operation	declared		measure_input_usage	Translator	no	Web/API/Translator/measureInputUsage
+Translator.sourceLanguage	attribute	declared		source_language	Translator	no	Web/API/Translator/sourceLanguage
+Translator.static availability	operation	declared		availability	Translator	no	Web/API/Translator/availability_static
+Translator.static create	operation	declared		create	Translator	no	Web/API/Translator/create_static
+Translator.targetLanguage	attribute	declared		target_language	Translator	no	Web/API/Translator/targetLanguage
+Translator.translate	operation	declared		translate	Translator	no	Web/API/Translator/translate
+Translator.translateStreaming	operation	declared		translate_streaming	Translator	no	Web/API/Translator/translateStreaming

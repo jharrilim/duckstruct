@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+Navigator.permissions	attribute	declared		permissions	Navigator	yes	Web/API/Navigator/permissions
+PermissionStatus.name	attribute	declared		name	PermissionStatus	yes	Web/API/PermissionStatus/name
+PermissionStatus.onchange	attribute	declared		onchange	PermissionStatus	yes	Web/API/PermissionStatus/change_event
+PermissionStatus.state	attribute	declared		state	PermissionStatus	yes	Web/API/PermissionStatus/state
+Permissions.query	operation	declared		query	Permissions	yes	Web/API/Permissions/query
+WorkerNavigator.permissions	attribute	declared		permissions	WorkerNavigator	yes	Web/API/WorkerNavigator/permissions

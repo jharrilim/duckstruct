@@ -1,0 +1,5 @@
+member	kind	status	waits for	name	types	mdn	page
+EXT_sRGB.FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING_EXT	const	declared		FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING_EXT	EXT_sRGB	?	
+EXT_sRGB.SRGB8_ALPHA8_EXT	const	declared		SRGB8_ALPHA8_EXT	EXT_sRGB	?	
+EXT_sRGB.SRGB_ALPHA_EXT	const	declared		SRGB_ALPHA_EXT	EXT_sRGB	?	
+EXT_sRGB.SRGB_EXT	const	declared		SRGB_EXT	EXT_sRGB	?	

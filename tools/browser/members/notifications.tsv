@@ -1,0 +1,32 @@
+member	kind	status	waits for	name	types	mdn	page
+Notification.actions	attribute	declared		actions	Notification	no	Web/API/Notification/actions
+Notification.badge	attribute	declared		badge	Notification	no	Web/API/Notification/badge
+Notification.body	attribute	declared		body	Notification	yes	Web/API/Notification/body
+Notification.close	operation	declared		close	Notification	yes	Web/API/Notification/close
+Notification.data	attribute	declared		data	Notification	yes	Web/API/Notification/data
+Notification.dir	attribute	declared		dir	Notification	yes	Web/API/Notification/dir
+Notification.icon	attribute	declared		icon	Notification	no	Web/API/Notification/icon
+Notification.image	attribute	declared		image	Notification	no	Web/API/Notification/image
+Notification.lang	attribute	declared		lang	Notification	yes	Web/API/Notification/lang
+Notification.navigate	attribute	declared		navigate	Notification	no	Web/API/Notification/navigate
+Notification.new	constructor	declared		new	Notification	yes	Web/API/Notification/Notification
+Notification.onclick	attribute	declared		onclick	Notification	yes	Web/API/Notification/click_event
+Notification.onclose	attribute	declared		onclose	Notification	yes	Web/API/Notification/close_event
+Notification.onerror	attribute	declared		onerror	Notification	yes	Web/API/Notification/error_event
+Notification.onshow	attribute	declared		onshow	Notification	yes	Web/API/Notification/show_event
+Notification.renotify	attribute	declared		renotify	Notification	no	Web/API/Notification/renotify
+Notification.requireInteraction	attribute	declared		require_interaction	Notification	no	Web/API/Notification/requireInteraction
+Notification.silent	attribute	declared		silent	Notification	yes	Web/API/Notification/silent
+Notification.static maxActions	attribute	declared		max_actions	Notification	no	Web/API/Notification/maxActions_static
+Notification.static permission	attribute	declared		permission	Notification	yes	Web/API/Notification/permission_static
+Notification.static requestPermission	operation	declared		request_permission	Notification	yes	Web/API/Notification/requestPermission_static
+Notification.tag	attribute	declared		tag	Notification	no	Web/API/Notification/tag
+Notification.timestamp	attribute	declared		timestamp	Notification	no	Web/API/Notification/timestamp
+Notification.title	attribute	declared		title	Notification	yes	Web/API/Notification/title
+NotificationEvent.action	attribute	declared		action	NotificationEvent	no	Web/API/NotificationEvent/action
+NotificationEvent.new	constructor	declared		new	NotificationEvent	yes	Web/API/NotificationEvent/NotificationEvent
+NotificationEvent.notification	attribute	declared		notification	NotificationEvent	no	Web/API/NotificationEvent/notification
+ServiceWorkerGlobalScope.onnotificationclick	attribute	declared		onnotificationclick	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/notificationclick_event
+ServiceWorkerGlobalScope.onnotificationclose	attribute	declared		onnotificationclose	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/notificationclose_event
+ServiceWorkerRegistration.getNotifications	operation	declared		get_notifications	ServiceWorkerRegistration	yes	Web/API/ServiceWorkerRegistration/getNotifications
+ServiceWorkerRegistration.showNotification	operation	declared		show_notification	ServiceWorkerRegistration	yes	Web/API/ServiceWorkerRegistration/showNotification

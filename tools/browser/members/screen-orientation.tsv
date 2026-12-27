@@ -1,0 +1,7 @@
+member	kind	status	waits for	name	types	mdn	page
+Screen.orientation	attribute	declared		orientation	Screen	yes	Web/API/Screen/orientation
+ScreenOrientation.angle	attribute	declared		angle	ScreenOrientation	yes	Web/API/ScreenOrientation/angle
+ScreenOrientation.lock	operation	declared		lock	ScreenOrientation	no	Web/API/ScreenOrientation/lock
+ScreenOrientation.onchange	attribute	declared		onchange	ScreenOrientation	yes	Web/API/ScreenOrientation/change_event
+ScreenOrientation.type	attribute	declared		type	ScreenOrientation	yes	Web/API/ScreenOrientation/type
+ScreenOrientation.unlock	operation	declared		unlock	ScreenOrientation	no	Web/API/ScreenOrientation/unlock

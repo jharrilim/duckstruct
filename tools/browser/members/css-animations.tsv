@@ -1,0 +1,19 @@
+member	kind	status	waits for	name	types	mdn	page
+AnimationEvent.animationName	attribute	declared		animation_name	AnimationEvent	yes	Web/API/AnimationEvent/animationName
+AnimationEvent.elapsedTime	attribute	declared		elapsed_time	AnimationEvent	yes	Web/API/AnimationEvent/elapsedTime
+AnimationEvent.new	constructor	declared		new	AnimationEvent	yes	Web/API/AnimationEvent/AnimationEvent
+AnimationEvent.pseudoElement	attribute	declared		pseudo_element	AnimationEvent	yes	Web/API/AnimationEvent/pseudoElement
+CSSKeyframeRule.keyText	attribute	declared		key_text	CSSKeyframeRule	yes	Web/API/CSSKeyframeRule/keyText
+CSSKeyframeRule.style	attribute	declared		style	CSSKeyframeRule	yes	Web/API/CSSKeyframeRule/style
+CSSKeyframesRule.appendRule	operation	declared		append_rule	CSSKeyframesRule	yes	Web/API/CSSKeyframesRule/appendRule
+CSSKeyframesRule.cssRules	attribute	declared		css_rules	CSSKeyframesRule	yes	Web/API/CSSKeyframesRule/cssRules
+CSSKeyframesRule.deleteRule	operation	declared		delete_rule	CSSKeyframesRule	yes	Web/API/CSSKeyframesRule/deleteRule
+CSSKeyframesRule.findRule	operation	declared		find_rule	CSSKeyframesRule	yes	Web/API/CSSKeyframesRule/findRule
+CSSKeyframesRule.length	attribute	declared		length	CSSKeyframesRule	yes	Web/API/CSSKeyframesRule/length
+CSSKeyframesRule.name	attribute	declared		name	CSSKeyframesRule	yes	Web/API/CSSKeyframesRule/name
+CSSRule.KEYFRAMES_RULE	const	declared		KEYFRAMES_RULE	CSSRule	?	
+CSSRule.KEYFRAME_RULE	const	declared		KEYFRAME_RULE	CSSRule	?	
+GlobalEventHandlers.onanimationcancel	attribute	declared		onanimationcancel	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/animationcancel_event Web/API/Element/animationcancel_event Web/API/Element/animationcancel_event Web/API/Element/animationcancel_event Web/API/Element/animationcancel_event
+GlobalEventHandlers.onanimationend	attribute	declared		onanimationend	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/animationend_event Web/API/Element/animationend_event Web/API/Element/animationend_event Web/API/Element/animationend_event Web/API/Element/animationend_event
+GlobalEventHandlers.onanimationiteration	attribute	declared		onanimationiteration	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/animationiteration_event Web/API/Element/animationiteration_event Web/API/Element/animationiteration_event Web/API/Element/animationiteration_event Web/API/Element/animationiteration_event
+GlobalEventHandlers.onanimationstart	attribute	declared		onanimationstart	Document HTMLElement MathMLElement SVGElement Window	yes	Web/API/Element/animationstart_event Web/API/Element/animationstart_event Web/API/Element/animationstart_event Web/API/Element/animationstart_event Web/API/Element/animationstart_event

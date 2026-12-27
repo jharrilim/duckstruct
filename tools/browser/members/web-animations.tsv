@@ -1,0 +1,36 @@
+member	kind	status	waits for	name	types	mdn	page
+Animatable.animate	operation	declared		animate	Element	yes	Web/API/Element/animate
+Animatable.getAnimations	operation	declared		get_animations	Element	yes	Web/API/Element/getAnimations
+Animation.cancel	operation	declared		cancel	Animation	yes	Web/API/Animation/cancel
+Animation.commitStyles	operation	declared		commit_styles	Animation	yes	Web/API/Animation/commitStyles
+Animation.effect	attribute	declared		effect	Animation	yes	Web/API/Animation/effect
+Animation.finish	operation	declared		finish	Animation	yes	Web/API/Animation/finish
+Animation.finished	attribute	declared		finished	Animation	yes	Web/API/Animation/finished
+Animation.id	attribute	declared		id	Animation	yes	Web/API/Animation/id
+Animation.new	constructor	declared		new	Animation	yes	Web/API/Animation/Animation
+Animation.oncancel	attribute	declared		oncancel	Animation	yes	Web/API/Animation/cancel_event
+Animation.onfinish	attribute	declared		onfinish	Animation	yes	Web/API/Animation/finish_event
+Animation.onremove	attribute	declared		onremove	Animation	yes	Web/API/Animation/remove_event
+Animation.pause	operation	declared		pause	Animation	yes	Web/API/Animation/pause
+Animation.pending	attribute	declared		pending	Animation	yes	Web/API/Animation/pending
+Animation.persist	operation	declared		persist	Animation	yes	Web/API/Animation/persist
+Animation.play	operation	declared		play	Animation	yes	Web/API/Animation/play
+Animation.playState	attribute	declared		play_state	Animation	yes	Web/API/Animation/playState
+Animation.playbackRate	attribute	declared		playback_rate	Animation	yes	Web/API/Animation/playbackRate
+Animation.ready	attribute	declared		ready	Animation	yes	Web/API/Animation/ready
+Animation.replaceState	attribute	declared		replace_state	Animation	yes	Web/API/Animation/replaceState
+Animation.reverse	operation	declared		reverse	Animation	yes	Web/API/Animation/reverse
+Animation.timeline	attribute	declared		timeline	Animation	yes	Web/API/Animation/timeline
+Animation.updatePlaybackRate	operation	declared		update_playback_rate	Animation	yes	Web/API/Animation/updatePlaybackRate
+AnimationEffect.getComputedTiming	operation	declared		get_computed_timing	AnimationEffect	yes	Web/API/AnimationEffect/getComputedTiming
+AnimationEffect.getTiming	operation	declared		get_timing	AnimationEffect	yes	Web/API/AnimationEffect/getTiming
+AnimationEffect.updateTiming	operation	declared		update_timing	AnimationEffect	yes	Web/API/AnimationEffect/updateTiming
+Document.timeline	attribute	declared		timeline	Document	yes	Web/API/Document/timeline
+DocumentOrShadowRoot.getAnimations	operation	declared		get_animations	Document ShadowRoot	yes	Web/API/Document/getAnimations Web/API/ShadowRoot/getAnimations
+DocumentTimeline.new	constructor	declared		new	DocumentTimeline	yes	Web/API/DocumentTimeline/DocumentTimeline
+KeyframeEffect.composite	attribute	declared		composite	KeyframeEffect	yes	Web/API/KeyframeEffect/composite
+KeyframeEffect.getKeyframes	operation	declared		get_keyframes	KeyframeEffect	yes	Web/API/KeyframeEffect/getKeyframes
+KeyframeEffect.new	constructor	declared		new	KeyframeEffect	yes	Web/API/KeyframeEffect/KeyframeEffect
+KeyframeEffect.pseudoElement	attribute	declared		pseudo_element	KeyframeEffect	yes	Web/API/KeyframeEffect/pseudoElement
+KeyframeEffect.setKeyframes	operation	declared		set_keyframes	KeyframeEffect	yes	Web/API/KeyframeEffect/setKeyframes
+KeyframeEffect.target	attribute	declared		target	KeyframeEffect	yes	Web/API/KeyframeEffect/target

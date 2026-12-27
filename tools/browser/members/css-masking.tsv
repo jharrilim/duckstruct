@@ -1,0 +1,9 @@
+member	kind	status	waits for	name	types	mdn	page
+SVGClipPathElement.clipPathUnits	attribute	declared		clip_path_units	SVGClipPathElement	yes	Web/API/SVGClipPathElement/clipPathUnits
+SVGClipPathElement.transform	attribute	declared		transform	SVGClipPathElement	yes	Web/API/SVGClipPathElement/transform
+SVGMaskElement.height	attribute	declared		height	SVGMaskElement	yes	Web/API/SVGMaskElement/height
+SVGMaskElement.maskContentUnits	attribute	declared		mask_content_units	SVGMaskElement	yes	Web/API/SVGMaskElement/maskContentUnits
+SVGMaskElement.maskUnits	attribute	declared		mask_units	SVGMaskElement	yes	Web/API/SVGMaskElement/maskUnits
+SVGMaskElement.width	attribute	declared		width	SVGMaskElement	yes	Web/API/SVGMaskElement/width
+SVGMaskElement.x	attribute	declared		x	SVGMaskElement	yes	Web/API/SVGMaskElement/x
+SVGMaskElement.y	attribute	declared		y	SVGMaskElement	yes	Web/API/SVGMaskElement/y

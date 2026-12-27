@@ -1,0 +1,2 @@
+member	kind	status	waits for	name	types	mdn	page
+NavigatorDeviceMemory.deviceMemory	attribute	declared		device_memory	Navigator WorkerNavigator	no	Web/API/Navigator/deviceMemory Web/API/WorkerNavigator/deviceMemory

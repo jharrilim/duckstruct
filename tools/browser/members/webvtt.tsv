@@ -1,0 +1,22 @@
+member	kind	status	waits for	name	types	mdn	page
+VTTCue.align	attribute	declared		align	VTTCue	yes	Web/API/VTTCue/align
+VTTCue.getCueAsHTML	operation	declared		get_cue_as_html	VTTCue	yes	Web/API/VTTCue/getCueAsHTML
+VTTCue.line	attribute	declared		line	VTTCue	yes	Web/API/VTTCue/line
+VTTCue.lineAlign	attribute	declared		line_align	VTTCue	no	Web/API/VTTCue/lineAlign
+VTTCue.new	constructor	declared		new	VTTCue	yes	Web/API/VTTCue/VTTCue
+VTTCue.position	attribute	declared		position	VTTCue	yes	Web/API/VTTCue/position
+VTTCue.positionAlign	attribute	declared		position_align	VTTCue	no	Web/API/VTTCue/positionAlign
+VTTCue.region	attribute	declared		region	VTTCue	no	Web/API/VTTCue/region
+VTTCue.size	attribute	declared		size	VTTCue	yes	Web/API/VTTCue/size
+VTTCue.snapToLines	attribute	declared		snap_to_lines	VTTCue	yes	Web/API/VTTCue/snapToLines
+VTTCue.text	attribute	declared		text	VTTCue	yes	Web/API/VTTCue/text
+VTTCue.vertical	attribute	declared		vertical	VTTCue	yes	Web/API/VTTCue/vertical
+VTTRegion.id	attribute	declared		id	VTTRegion	no	Web/API/VTTRegion/id
+VTTRegion.lines	attribute	declared		lines	VTTRegion	no	Web/API/VTTRegion/lines
+VTTRegion.new	constructor	declared		new	VTTRegion	no	Web/API/VTTRegion/VTTRegion
+VTTRegion.regionAnchorX	attribute	declared		region_anchor_x	VTTRegion	no	Web/API/VTTRegion/regionAnchorX
+VTTRegion.regionAnchorY	attribute	declared		region_anchor_y	VTTRegion	no	Web/API/VTTRegion/regionAnchorY
+VTTRegion.scroll	attribute	declared		scroll	VTTRegion	no	Web/API/VTTRegion/scroll
+VTTRegion.viewportAnchorX	attribute	declared		viewport_anchor_x	VTTRegion	no	Web/API/VTTRegion/viewportAnchorX
+VTTRegion.viewportAnchorY	attribute	declared		viewport_anchor_y	VTTRegion	no	Web/API/VTTRegion/viewportAnchorY
+VTTRegion.width	attribute	declared		width	VTTRegion	no	Web/API/VTTRegion/width

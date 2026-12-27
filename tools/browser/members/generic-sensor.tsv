@@ -1,0 +1,11 @@
+member	kind	status	waits for	name	types	mdn	page
+Sensor.activated	attribute	declared		activated	Sensor	no	Web/API/Sensor/activated
+Sensor.hasReading	attribute	declared		has_reading	Sensor	no	Web/API/Sensor/hasReading
+Sensor.onactivate	attribute	declared		onactivate	Sensor	no	Web/API/Sensor/activate_event
+Sensor.onerror	attribute	declared		onerror	Sensor	no	Web/API/Sensor/error_event
+Sensor.onreading	attribute	declared		onreading	Sensor	no	Web/API/Sensor/reading_event
+Sensor.start	operation	declared		start	Sensor	no	Web/API/Sensor/start
+Sensor.stop	operation	declared		stop	Sensor	no	Web/API/Sensor/stop
+Sensor.timestamp	attribute	declared		timestamp	Sensor	no	Web/API/Sensor/timestamp
+SensorErrorEvent.error	attribute	declared		error	SensorErrorEvent	no	Web/API/SensorErrorEvent/error
+SensorErrorEvent.new	constructor	declared		new	SensorErrorEvent	no	Web/API/SensorErrorEvent/SensorErrorEvent
