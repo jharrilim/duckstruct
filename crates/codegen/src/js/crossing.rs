@@ -101,6 +101,7 @@ impl JsGenerator<'_> {
             }
             ty => self.came_as(ty),
           },
+          HostItem::Any => Some(format!("(v) => {}.any(v)", cross())),
           _ => None,
         }
       }
@@ -433,6 +434,9 @@ impl JsGenerator<'_> {
 
   /// `arg`, given to the browser as a `ty`.
   pub(super) fn given_as(&self, arg: &TypedDatabaseIdx, ty: &TypeExpr) -> String {
+    if let Some(handler) = self.tycheck.option_handlers.get(arg) {
+      return self.handler(handler, arg, Some(ty));
+    }
     let given = self.tycheck.ty_db.expr(arg).ty();
     let bare = option_in(ty).map_or(ty, |(_, of)| of);
     let each = match bare {

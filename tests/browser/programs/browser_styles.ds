@@ -1,0 +1,196 @@
+// Style sheets, rules, what an element ends up with, and values that have types.
+use browser::{
+  attempt,
+  document,
+  window,
+  CSSStyleSheet,
+  CSSStyleRule,
+  CSSMediaRule,
+  CSSKeyframesRule,
+  CSSFontFaceRule,
+  CSSSupportsRule,
+  CSSLayerBlockRule,
+  CSSContainerRule,
+  CSSPropertyRule,
+  FontFace,
+  CSS,
+  CSSUnitValue,
+  CSSKeywordValue,
+  CSSMathSum,
+  CSSTransformValue,
+  CSSTranslate,
+  CSSRotate,
+  CSSScale,
+  CSSVariableReferenceValue,
+  CSSNumericValue,
+  CSSStyleValue,
+}
+
+let body = document.body.expect("a page has one")
+let style = document.create_element("style")
+style.text_content = "
+  p { color: red; margin: 1px 2px !important }
+  @media (min-width: 1px) { p { left: 5px } }
+  @keyframes spin { from { left: 0 } 50% { left: 1px } to { left: 2px } }
+  @supports (display: grid) { b { top: 0 } }
+  @layer base { i { top: 0 } }
+  @container box (width > 1px) { u { top: 0 } }
+  @property --size { syntax: '<length>'; inherits: false; initial-value: 3px }
+  @font-face { font-family: Duck; src: url(duck.woff) }
+"
+document.head.expect("a head").append(style)
+let sheet = style.sheet.expect("it's in the page")
+print((
+  document.style_sheets.length,
+  sheet.css_rules.length,
+  sheet.type,
+  sheet.disabled,
+  sheet.media.length,
+))
+print(match sheet.owner_node { Option::Some { value } => value == style, _ => false })
+
+for rule in sheet.css_rules {
+  match rule {
+    CSSStyleRule r => print((
+      r.selector_text,
+      r.style.color,
+      r.style.length,
+      r.style.get_property_priority("margin-top"),
+    )),
+    CSSMediaRule r => print((r.condition_text, r.media.media_text, r.css_rules.length)),
+    CSSKeyframesRule r => {
+      print((
+        r.name,
+        r.length,
+        r.find_rule("50%").expect("half").key_text,
+        r.find_rule("to").expect("the end").style.left,
+      ))
+      r.append_rule("75% { left: 9px }")
+      r.delete_rule("50%")
+      print(r.css_rules.length)
+    },
+    CSSSupportsRule r => print(r.condition_text),
+    CSSLayerBlockRule r => print(r.name),
+    CSSContainerRule r => print((r.container_name, r.container_query)),
+    CSSPropertyRule r => print((r.name, r.syntax, r.inherits, r.initial_value)),
+    CSSFontFaceRule r => print(r.style.get_property_value("font-family")),
+    _ => print(rule.css_text),
+  }
+}
+
+// Changing one.
+let p = document.create_element("p")
+p.text_content = "text"
+body.append(p)
+print(window.get_computed_style(p).color)
+match sheet.css_rules.item(0) {
+  Option::Some { value: CSSStyleRule first } => {
+    first.style.color = "blue"
+    first.selector_text = "p, q"
+    print(first.css_text)
+  },
+  _ => print("none"),
+}
+print(window.get_computed_style(p).color)
+print(sheet.insert_rule("p { color: lime }", sheet.css_rules.length))
+print(window.get_computed_style(p).get_property_value("color"))
+sheet.delete_rule(sheet.css_rules.length - 1)
+sheet.disabled = true
+print(window.get_computed_style(p).color)
+sheet.disabled = false
+print(match attempt(f() = sheet.insert_rule("not a rule")) {
+  Result::Err { error } => error.name,
+  Result::Ok => "a rule",
+})
+
+// One made without an element.
+let made = CSSStyleSheet::new({ media: "all" })
+made.replace_sync("p { color: teal }")
+document.adopted_style_sheets = [made]
+print((made.css_rules.length, made.media.media_text, window.get_computed_style(p).color))
+print((await made.replace("p { color: navy } q { color: red }"))?.css_rules.length)
+print(window.get_computed_style(p).color)
+made.media.append_medium("print")
+print((made.media.length, made.media.item(1)))
+made.media.delete_medium("print")
+made.media.media_text = "print"
+print(window.get_computed_style(p).color)
+
+// An element's own.
+p.style.css_text = "color: rgb(1, 2, 3); --mine: 5px"
+print((
+  p.style.length,
+  p.style.item(0),
+  p.style.get_property_value("--mine"),
+  p.get_attribute("style"),
+))
+p.style.set_property("width", "50px", "important")
+print((
+  p.style.width,
+  p.style.get_property_priority("width"),
+  p.style.remove_property("width"),
+  p.style.width,
+))
+p.style.background_color = "not a colour"
+print(p.style.background_color == "")
+p.style.css_float = "left"
+print(p.style.get_property_value("float"))
+
+// Whether something's known, and names as CSS writes them.
+print((CSS::supports("display", "grid"), CSS::supports("display: nonsense"), CSS::escape("1a b")))
+let wide = window.match_media("(min-width: 1px)")
+print((wide.matches, wide.media, window.match_media("(max-width: 1px)").matches))
+
+// Values with their types.
+let map = p.attribute_style_map
+map.set("width", CSSUnitValue::new(20, "px"))
+map.set("display", CSSKeywordValue::new("inline-block"))
+print((map.size, map.has("width"), p.style.width))
+match map.get("width") {
+  Option::Some { value: CSSUnitValue width } =>
+    print((width.value, width.unit, width.to("in").value > 0.2)),
+  _ => print("none"),
+}
+match p.computed_style_map().get("display") {
+  Option::Some { value } => print(value.to_string()),
+  _ => print("none"),
+}
+map.append("background-image", "none")
+print(p.style.background_image)
+map.delete("width")
+print((p.style.width == "", map.get("width")))
+map.clear()
+print(map.size)
+let sum = CSS::px(5).add(CSS::em(2))
+print((
+  sum.to_string(),
+  sum.type().length,
+  CSS::percent(50).to_string(),
+  CSS::px(3).mul(2).to_string(),
+))
+print((
+  CSS::px(1).equals(CSS::px(1)),
+  CSS::px(3).max(CSS::px(7)).to_string(),
+  CSS::deg(180).to("turn").value,
+))
+match sum { CSSMathSum s => print((s.operator, s.values.length)), _ => print("not a sum") }
+print(CSSNumericValue::parse("calc(1px + 2em)").to_string())
+let moved = CSSTransformValue::new([
+  CSSTranslate::new(CSS::px(5), CSS::px(6)),
+  CSSScale::new(2, 3),
+  CSSRotate::new(CSS::deg(90)),
+])
+print((moved.length, moved.is_2d, moved.to_string()))
+let matrix = moved.to_matrix()
+print((matrix.e, matrix.f, matrix.is_2d))
+print(CSSStyleValue::parse("color", "red").to_string())
+let variable = CSSVariableReferenceValue::new("--mine")
+print((variable.variable, variable.fallback))
+
+// Fonts.
+let face = FontFace::new("Pond", "url(none.woff)", { weight: "700", display: "swap" })
+print((face.family, face.weight, face.style, face.status, face.display))
+document.fonts.add(face)
+print((document.fonts.has(face), document.fonts.size > 0, document.fonts.check("12px serif")))
+print(match await face.load() { Result::Err { error } => error.name, Result::Ok => "loaded" })
+print((face.status, document.fonts.delete(face), document.fonts.has(face)))

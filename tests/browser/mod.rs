@@ -32,8 +32,8 @@ struct Script<'a> {
   classic: bool,
   /// What it's to print, after which it's done.
   out: &'a str,
-  /// Whether an error is to end it.
-  fails: bool,
+  /// How many lines its errors are to be.
+  errors: usize,
 }
 
 /// How many pages are open at a time in one browser. (They mostly wait.)
@@ -77,7 +77,7 @@ fn run_in_pages(browser: &str, scripts: &[Script]) -> Result<Vec<Printed>, Strin
   let programs: Vec<serde_json::Value> = scripts
     .iter()
     .map(
-      |s| serde_json::json!({ "js": s.js, "classic": s.classic, "out": s.out, "fails": s.fails }),
+      |s| serde_json::json!({ "js": s.js, "classic": s.classic, "out": s.out, "errors": s.errors }),
     )
     .collect();
   let wanted = serde_json::json!({ "jobs": PAGES, "programs": programs });
@@ -120,24 +120,29 @@ fn compare(program: &Program, printed: &Printed) -> Result<(), String> {
 
 /// Compiles `programs` and checks what each prints in a page, failing with every mismatch.
 fn check_in_pages(browser: &str, programs: &[Program]) {
-  let several: Vec<&[Program]> = programs.chunks(PROGRAMS).collect();
+  let made = in_parallel(programs.len(), |i| {
+    let dir = tempfile::tempdir().expect("temp dir");
+    match compile_js(&programs[i], dir.path()) {
+      Ok(()) => Ok((&programs[i], dir.path().join("main.js"), dir)),
+      Err(e) => Err(format!("{} (in a page): {}", programs[i].name, e)),
+    }
+  });
+  let (made, wrong): (Vec<_>, Vec<_>) = made.into_iter().partition(Result::is_ok);
+  let made: Vec<_> = made.into_iter().flatten().collect();
+  let several: Vec<_> = made.chunks(PROGRAMS).collect();
   let failures = in_parallel(several.len(), |i| {
     let mut failures = Vec::new();
-    let mut compiled = Vec::new();
-    for program in several[i] {
-      let dir = tempfile::tempdir().expect("temp dir");
-      match compile_js(program, dir.path()) {
-        Ok(()) => compiled.push((program, dir.path().join("main.js"), dir)),
-        Err(e) => failures.push(format!("{} (in a page): {}", program.name, e)),
-      }
-    }
+    let compiled = several[i];
     let scripts: Vec<Script> = compiled
       .iter()
       .map(|(program, js, _)| Script {
         js,
         classic: false,
         out: &program.expected,
-        fails: program.failure.is_some(),
+        errors: program
+          .failure
+          .as_deref()
+          .map_or(0, |failure| failure.lines().count()),
       })
       .collect();
     match run_in_pages(browser, &scripts) {
@@ -151,7 +156,11 @@ fn check_in_pages(browser: &str, programs: &[Program]) {
     }
     failures
   });
-  let failures: Vec<String> = failures.into_iter().flatten().collect();
+  let failures: Vec<String> = wrong
+    .into_iter()
+    .filter_map(Result::err)
+    .chain(failures.into_iter().flatten())
+    .collect();
   assert!(
     failures.is_empty(),
     "{} of {} programs failed in a page:\n\n{}",
@@ -192,7 +201,7 @@ fn a_program_as_a_classic_script() {
     js: &dir.path().join("main.js"),
     classic: true,
     out: &program.expected,
-    fails: false,
+    errors: 0,
   };
   let printed = run_in_pages(&browser, &[script]).expect("runs");
   if let Err(e) = compare(program, &printed[0]) {
@@ -249,7 +258,7 @@ true
     js: &js,
     classic: false,
     out: expected,
-    fails: false,
+    errors: 0,
   };
   let printed = run_in_pages(&browser, &[script]).expect("runs");
   assert_eq!(printed[0].uncaught, Vec::<String>::new());

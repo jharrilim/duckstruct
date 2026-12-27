@@ -1,0 +1,219 @@
+// The page's tree: making it, moving in it, changing it, and reading it out.
+use browser::{ document, Node, NodeFilter, DOMParser, XMLSerializer, HTMLSlotElement, XPathResult }
+
+let body = document.body.expect("a page has one")
+f make(html: string) {
+  let box = document.create_element("div")
+  box.inner_html = html
+  body.append(box)
+  box
+}
+// Whether what was found is `one`.
+f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+
+let box = make("<ul id=list><li class='a b'>one</li><li>two</li></ul><!--end-->")
+let list = document.get_element_by_id("list").expect("it was made")
+
+// Around one.
+print((list.tag_name, list.local_name, list.node_name, list.node_type, list.is_connected))
+print((
+  list.child_element_count,
+  list.children.length,
+  list.child_nodes.length,
+  box.child_nodes.length,
+))
+let first = list.first_element_child.expect("one")
+let last = list.last_element_child.expect("two")
+print((same(first.next_element_sibling, last), same(last.previous_element_sibling, first)))
+print((same(first.next_sibling, last), same(last.previous_sibling, first), last.next_sibling))
+print((
+  same(first.parent_node, list),
+  same(first.parent_element, list),
+  same(list.first_child, first),
+  same(list.last_child, last),
+))
+print((same(first.owner_document, document), first.get_root_node() == document))
+print((
+  list.contains(first),
+  first.contains(list),
+  first.is_same_node(first),
+  first.is_equal_node(last),
+))
+print(first.compare_document_position(last) == Node::DOCUMENT_POSITION_FOLLOWING)
+
+// Finding.
+print((
+  same(box.query_selector("li"), first),
+  box.query_selector_all("li").length,
+  box.query_selector("b"),
+))
+print((same(first.closest("div"), box), first.matches(".a.b"), first.matches("li + li")))
+print((
+  box.get_elements_by_tag_name("li").length,
+  same(box.get_elements_by_class_name("a").item(0), first),
+))
+
+// Changing: a list from the tree is as it is now, and one that was asked for by a selector isn't.
+let now = list.children
+let then = list.query_selector_all("li")
+let third = document.create_element("li")
+third.append("th", "ree")
+list.append_child(third)
+print((now.length, then.length, third.child_nodes.length, third.text_content))
+third.normalize()
+print(third.child_nodes.length)
+list.insert_before(third, first)
+print(for item in list.children { item.text_content })
+list.replace_child(document.create_element("hr"), third)
+last.before("before", document.create_element("i"))
+last.after("after")
+first.replace_with(document.create_element("b"), "text")
+print(for node in list.child_nodes { node.node_name })
+last.remove()
+list.prepend("start")
+print(list.inner_html)
+list.replace_children("only")
+print((list.outer_html, list.has_child_nodes()))
+print(first.is_connected)
+
+// Attributes.
+let a = document.create_element("a")
+a.set_attribute("href", "/x")
+a.set_attribute("title", "t")
+print((
+  a.get_attribute("href"),
+  a.get_attribute("none"),
+  a.has_attribute("title"),
+  a.has_attributes(),
+))
+print((
+  a.get_attribute_names(),
+  a.toggle_attribute("hidden"),
+  a.toggle_attribute("hidden"),
+  a.toggle_attribute("inert", true),
+))
+a.remove_attribute("title")
+print(for one in a.attributes { "${one.name}=${one.value}" })
+let own = a.get_attribute_node("href").expect("it has one")
+print((own.name, own.value, own.specified, same(own.owner_element, a)))
+a.class_name = "x y"
+let classes = a.class_list
+classes.add("z")
+classes.remove("x")
+print((
+  classes.toggle("w"),
+  classes.replace("y", "v"),
+  classes.contains("v"),
+  classes.item(0),
+  classes.value,
+  classes.length,
+))
+
+// Text and what else there is.
+let text = document.create_text_node("one two")
+print((text.data, text.length, text.whole_text, text.substring_data(4, 3)))
+text.append_data("!")
+text.insert_data(0, ">")
+text.delete_data(1, 4)
+text.replace_data(0, 1, "<")
+print(text.data)
+let more = document.create_element("p")
+more.append(text)
+let rest = text.split_text(2)
+print((text.data, rest.data, more.child_nodes.length))
+print((document.create_comment("c").data, document.create_processing_instruction("a", "b").target))
+let copy = box.clone_node(true)
+print((copy == box, copy.is_equal_node(box), box.clone_node().child_nodes.length))
+
+// Putting text and tags beside one.
+let mark = document.create_element("p")
+let around = document.create_element("div")
+around.append(mark)
+mark.insert_adjacent_html("beforebegin", "<i>1</i>")
+mark.insert_adjacent_text("afterbegin", "2")
+print(mark.insert_adjacent_element("afterend", document.create_element("u")) is Option::Some)
+print(around.inner_html)
+
+// A template's isn't in the page until it's copied there.
+let template = document.create_element("template")
+template.inner_html = "<p>from a template</p>"
+print((template.child_nodes.length, template.content.child_nodes.length))
+let part = document.import_node(template.content, true)
+print((part.node_type == Node::DOCUMENT_FRAGMENT_NODE, part.is_connected))
+around.replace_children(part)
+print((around.text_content, part.child_nodes.length))
+
+// What's in the shadow of one, and where its own are put.
+let host = document.create_element("div")
+body.append(host)
+host.inner_html = "<span slot=name>Mallard</span>"
+let shadow = host.attach_shadow({ mode: "open" })
+shadow.inner_html = "<slot name=name>nobody</slot>"
+print((same(host.shadow_root, shadow), shadow.host == host, shadow.mode))
+match shadow.query_selector("slot") {
+  Option::Some { value: HTMLSlotElement slot } => {
+    print((slot.name, for one in slot.assigned_elements() { one.text_content }))
+    print(slot.assigned_nodes().length())
+  },
+  _ => print("no slot"),
+}
+let named = host.first_element_child.expect("one")
+print((named.assigned_slot is Option::Some, named.slot, named.get_root_node() == document))
+print(named.get_root_node({ composed: true }) == document)
+
+// Walking through it.
+let trees = make("<p>a<b>b</b></p><p>c</p>")
+let walker = document.create_tree_walker(trees, NodeFilter::SHOW_TEXT)
+let found = while true |[]| |all| {
+  match walker.next_node() {
+    Option::Some { value } => all.push(value.text_content),
+    Option::None => break all,
+  }
+}
+print(found)
+print((walker.root == trees, walker.what_to_show, walker.current_node.text_content))
+let only =
+  document.create_tree_walker(trees, NodeFilter::SHOW_ELEMENT, f(node) = match node.node_name {
+    "P" => NodeFilter::FILTER_SKIP,
+    _ => NodeFilter::FILTER_ACCEPT,
+  })
+print((only.next_node().expect("a b").node_name, only.next_node(), only.parent_node()))
+let nodes = document.create_node_iterator(trees)
+print((
+  same(nodes.next_node(), trees),
+  nodes.next_node().expect("p").node_name,
+  nodes.previous_node().expect("p").node_name,
+))
+
+// A range: from one place to another.
+let range = document.create_range()
+range.select_node_contents(trees)
+print((
+  range.collapsed,
+  range.start_container == trees,
+  range.start_offset,
+  range.end_offset,
+  range.to_string(),
+))
+range.set_start(trees, 1)
+print((range.to_string(), range.common_ancestor_container == trees))
+let taken = range.extract_contents()
+print((taken.text_content, trees.text_content, range.collapsed))
+range.insert_node(document.create_element("hr"))
+range.surround_contents(document.create_element("s"))
+print(trees.inner_html)
+range.detach()
+
+// Text to a tree, and back.
+let parsed =
+  DOMParser::new().parse_from_string("<birds><bird n='1'/><bird n='2'/></birds>", "text/xml")
+let birds = parsed.document_element.expect("a root")
+print((birds.node_name, birds.children.length, parsed.content_type))
+print(XMLSerializer::new().serialize_to_string(birds))
+let sum = parsed.evaluate("sum(//bird/@n)", parsed, Option::None, XPathResult::NUMBER_TYPE)
+print((sum.number_value, sum.result_type))
+let each = parsed.evaluate("//bird", parsed, Option::None, XPathResult::ORDERED_NODE_SNAPSHOT_TYPE)
+print((each.snapshot_length, same(each.snapshot_item(1), birds.last_element_child.expect("one"))))
+let other = document.implementation.create_html_document("another")
+print((other.title, other.body is Option::Some, other.default_view))
+print(same(document.adopt_node(first).owner_document, document))

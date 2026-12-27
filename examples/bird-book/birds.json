@@ -1,0 +1,24 @@
+{
+  "birds": [
+    {"name": "Mallard", "latin": "Anas platyrhynchos", "length": 58, "places": ["ponds", "rivers", "parks"]},
+    {"name": "Eurasian teal", "latin": "Anas crecca", "length": 36, "places": ["marshes", "lakes"]},
+    {"name": "Tufted duck", "latin": "Aythya fuligula", "length": 43, "places": ["lakes", "ponds"]},
+    {"name": "Mute swan", "latin": "Cygnus olor", "length": 150, "places": ["lakes", "rivers", "parks"]},
+    {"name": "Moorhen", "latin": "Gallinula chloropus", "length": 33, "places": ["ponds", "marshes"]},
+    {"name": "Eurasian coot", "latin": "Fulica atra", "length": 38, "places": ["lakes", "ponds"]},
+    {"name": "Grey heron", "latin": "Ardea cinerea", "length": 94, "places": ["rivers", "marshes", "ponds"]},
+    {"name": "Common kingfisher", "latin": "Alcedo atthis", "length": 17, "places": ["rivers", "streams"]},
+    {"name": "White-throated dipper", "latin": "Cinclus cinclus", "length": 18, "places": ["streams"]},
+    {"name": "European robin", "latin": "Erithacus rubecula", "length": 14, "places": ["gardens", "woods", "parks"]},
+    {"name": "Common blackbird", "latin": "Turdus merula", "length": 25, "places": ["gardens", "woods", "parks"]},
+    {"name": "Great tit", "latin": "Parus major", "length": 14, "places": ["gardens", "woods"]},
+    {"name": "Eurasian wren", "latin": "Troglodytes troglodytes", "length": 10, "places": ["gardens", "woods"]},
+    {"name": "River warbler", "latin": "Locustella fluviatilis", "length": 15, "places": ["woods", "marshes"]},
+    {"name": "Tawny owl", "latin": "Strix aluco", "length": 38, "places": ["woods", "parks"]},
+    {"name": "Barn owl", "latin": "Tyto alba", "length": 35, "places": ["farms"]},
+    {"name": "Peregrine falcon", "latin": "Falco peregrinus", "length": 45, "places": ["cliffs", "towns"]},
+    {"name": "Atlantic puffin", "latin": "Fratercula arctica", "length": 28, "places": ["cliffs", "sea"]},
+    {"name": "Northern gannet", "latin": "Morus bassanus", "length": 92, "places": ["cliffs", "sea"]},
+    {"name": "Herring gull", "latin": "Larus argentatus", "length": 60, "places": ["sea", "towns"]}
+  ]
+}

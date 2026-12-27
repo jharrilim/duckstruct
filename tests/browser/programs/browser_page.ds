@@ -1,0 +1,295 @@
+// What a page has for itself: where it's been, what it may do, and what it's told of.
+use browser::{
+  window,
+  document,
+  NavigateEvent,
+  NavigationCurrentEntryChangeEvent,
+  PromiseRejectionEvent,
+  PerformanceObserver,
+  PerformanceResourceTiming,
+  StorageEvent,
+  MessageEvent,
+  UIEvent,
+  KeyboardEvent,
+  CompositionEvent,
+  TextEvent,
+  MediaQueryListEvent,
+  CookieChangeEvent,
+  FontFace,
+  CSSCounterStyleRule,
+  CSSPageRule,
+  CSSNamespaceRule,
+  CSSImportRule,
+  CSSMediaRule,
+  CSSStyleRule,
+  CSSPositionTryRule,
+  ScrollTimeline,
+  ViewTimeline,
+  BroadcastChannel,
+}
+
+let body = document.body.expect("a page has one")
+
+// Going about, without leaving.
+let nav = window.navigation
+let here = nav.current_entry.expect("somewhere")
+print((
+  nav.can_go_back,
+  nav.can_go_forward,
+  nav.entries().length() > 0,
+  nav.transition,
+  here.same_document,
+  here.index >= 0,
+  here.id == "",
+  here.key == "",
+  here.url is Option::Some,
+))
+nav.update_current_entry({ state: { at: 1 } })
+print((here.get_state(), nav.activation is Option::Some))
+nav.onnavigate = f(e: NavigateEvent) {
+  print((
+    e.navigation_type,
+    e.can_intercept,
+    e.user_initiated,
+    e.hash_change,
+    e.info,
+    e.download_request,
+    e.form_data,
+    e.source_element,
+    e.has_ua_visual_transition,
+    e.signal.aborted,
+  ))
+  let to = e.destination
+  print((
+    to.url.ends_with("#there"),
+    to.same_document,
+    to.index,
+    to.id == "",
+    to.key == "",
+    to.get_state(),
+  ))
+}
+nav.oncurrententrychange = f(e: NavigationCurrentEntryChangeEvent) =
+  print((e.navigation_type, e.from == here))
+nav.onnavigatesuccess = f(_) = print("there")
+nav.onnavigateerror = f(_) = print("not there")
+let gone = nav.navigate("#there", { info: "why", state: 5, history: "push" })
+print(match await gone.finished { Result::Ok { value } => value.get_state(), _ => "no" })
+nav.onnavigate = Option::None
+let back = nav.back()
+print((await back.committed) is Result::Ok)
+print((
+  nav.can_go_forward,
+  (await nav.forward().finished) is Result::Ok,
+  (await nav.traverse_to(here.key).finished) is Result::Ok,
+))
+
+// The window and its bars.
+print((
+  window.locationbar.visible,
+  window.toolbar.visible is boolean,
+  window.scrollbars.visible is boolean,
+  window.personalbar.visible is boolean,
+  window.statusbar.visible is boolean,
+))
+print((
+  window.outer_width > 0,
+  window.outer_height > 0,
+  window.screen_x == window.screen_left,
+  window.screen_y == window.screen_top,
+  window.screen.avail_width > 0,
+  window.screen.avail_height > 0,
+))
+body.style.height = "5000px"
+window.scroll_to(0, 100)
+window.scroll_by(0, 50)
+print((window.scroll_y, window.page_y_offset, window.page_x_offset))
+window.scroll({ top: 0 })
+print(window.scroll_y)
+let ticks = window.set_interval(f() {}, 5)
+window.clear_interval(ticks)
+print((
+  window.custom_elements.get("x-none"),
+  window.navigator.product,
+  window.navigator.app_code_name,
+  window.navigator.vendor_sub == "",
+  window.navigator.app_name,
+  window.navigator.java_enabled(),
+))
+print((
+  window.navigator.plugins.length == window.navigator.plugins.length,
+  window.navigator.mime_types.named_item("none"),
+  window.navigator.plugins.named_item("none"),
+))
+let view = window.visual_viewport.expect("one")
+print((view.height > 0, view.offset_top, view.page_top, view.page_left))
+
+// Older names for things.
+print((
+  document.implementation.has_feature(),
+  document.bg_color,
+  document.query_command_supported("copy"),
+  document.query_command_enabled("bold"),
+  document.exec_command("bold"),
+  document.referrer,
+))
+document.fg_color = "red"
+document.link_color = "blue"
+document.clear()
+print((
+  document.applets.length,
+  document.anchors.length,
+  document.plugins.length,
+  document.all.length > 0,
+))
+
+// Events by the ways before `new`.
+let key = KeyboardEvent::new("keydown", { key: "a", key_code: 65, char_code: 97, shift_key: true })
+print((key.key_code, key.char_code, key.which, key.get_modifier_state("Shift")))
+key.init_keyboard_event("keyup", true, true, Option::None, "b")
+print(key.type)
+let written = CompositionEvent::new("compositionstart")
+written.init_composition_event("compositionend", true, true, Option::None, "x")
+print((written.type, written.data))
+let ui = UIEvent::new("x")
+ui.init_ui_event("y", true, true, Option::None, 5)
+print((ui.type, ui.detail, ui.which))
+match document.create_event("TextEvent") {
+  TextEvent e => { e.init_text_event("textInput", true, true, Option::None, "t"); print(e.data) },
+  _ => print("another"),
+}
+let kept = StorageEvent::new("storage")
+kept.init_storage_event("storage", false, false, "k", "old", "new")
+print((kept.key, kept.old_value, kept.new_value))
+let told = MessageEvent::new("message")
+told.init_message_event("message", false, false, [1], "https://a.example")
+print((told.data, told.origin))
+let wide = MediaQueryListEvent::new("change", { media: "(width)", matches: true })
+print((wide.media, wide.matches))
+print(CookieChangeEvent::new("change", { changed: [{ name: "a", value: "1" }] }).changed.length())
+let refused = PromiseRejectionEvent::new("unhandledrejection", {
+  promise: window.create_image_bitmap(document.create_element("canvas")),
+  reason: "why",
+})
+print(refused.reason)
+
+// Rules of a sheet that aren't for an element.
+let style = document.create_element("style")
+style.text_content = "@import url(data:text/css,) layer(a) supports(color: red) print; @namespace b url(http://example.com/b); @page :first { margin: 1px } @counter-style quack { system: fixed; symbols: a b; prefix: '<'; suffix: '>'; range: 1 2; pad: 2 '0'; negative: '-'; speak-as: bullets; fallback: decimal; additive-symbols: 1 'i' } @position-try --p { left: 1px; right: 2px; margin-top: 3px } @media (width) { p { color: red } }"
+style.disabled = false
+document.head.expect("one").append(style)
+let sheet = style.sheet.expect("one")
+print((
+  sheet.title,
+  sheet.href,
+  sheet.parent_style_sheet,
+  sheet.owner_rule,
+  sheet.rules.length,
+  document.style_sheets.item(0) is Option::Some,
+  style.disabled,
+))
+for rule in sheet.css_rules {
+  match rule {
+    CSSImportRule r => print((
+      r.href,
+      r.layer_name,
+      r.media.media_text,
+      r.supports_text,
+      r.style_sheet is Option::Some,
+    )),
+    CSSNamespaceRule r => print((r.prefix, r.namespace_uri)),
+    CSSPageRule r => print((r.selector_text, r.style.css_text, r.type)),
+    CSSCounterStyleRule r => print((
+      r.name,
+      r.system,
+      r.symbols,
+      r.prefix,
+      r.suffix,
+      r.range,
+      r.pad,
+      r.negative,
+      r.speak_as,
+      r.fallback,
+      r.additive_symbols,
+    )),
+    CSSPositionTryRule r =>
+      print((r.name, r.style.left, r.style.right, r.style.margin_top, r.style.top)),
+    CSSMediaRule r => {
+      print((
+        r.insert_rule("b { top: 0 }", 1),
+        r.css_rules.length,
+        r.parent_style_sheet is Option::Some,
+      ))
+      match r.css_rules.item(0) {
+        Option::Some { value: CSSStyleRule p } => print((
+          match p.parent_rule { Option::Some { value } => value == r, _ => false },
+          p.style.parent_rule is Option::Some,
+        )),
+        _ => print("none"),
+      }
+      r.delete_rule(1)
+      print(r.css_rules.length)
+    },
+    _ => print("another"),
+  }
+}
+print((sheet.add_rule("i", "top: 0"), sheet.rules.length))
+sheet.remove_rule(0)
+
+// Letters to draw with.
+let letters =
+  FontFace::new("quack", b"not a font", { unicode_range: "U+0-7F", feature_settings: "normal" })
+print((letters.unicode_range, letters.feature_settings, (await letters.loaded) is Result::Err))
+let fonts = document.fonts
+let _ = fonts.add(letters)
+print((fonts.size, fonts.status, (await fonts.ready) is Result::Ok))
+print((await fonts.load("12px none")) is Result::Ok)
+fonts.clear()
+print(fonts.size)
+
+// How long things took.
+let _ = await window.fetch("/n/hello")
+match window.performance.get_entries_by_type("resource").get(0) {
+  Option::Some { value: PerformanceResourceTiming it } => print((
+    it.initiator_type != "",
+    it.next_hop_protocol,
+    it.fetch_start > 0,
+    it.response_end >= it.request_start,
+    it.to_json() is object,
+  )),
+  _ => print("nothing got"),
+}
+print(window.performance.get_entries().length() > 0)
+window.performance.set_resource_timing_buffer_size(50)
+window.performance.clear_resource_timings()
+print(window.performance.get_entries_by_type("resource").length())
+let _ = window.performance.mark("one")
+let watch = PerformanceObserver::new(
+  f(list, _) =
+    print((list.get_entries_by_name("two").length(), list.get_entries_by_type("mark").length())),
+)
+watch.observe({ entry_types: ["mark"] })
+print(watch.take_records().length())
+let _ = window.performance.mark("two")
+
+// Drawing by the page's scrolling.
+let along = ScrollTimeline::new({ source: document.document_element.expect("one"), axis: "inline" })
+print((along.axis, along.source is Option::Some))
+let seen = ViewTimeline::new({ subject: body, axis: "block" })
+print((seen.subject == body, seen.start_offset is Option::Some, seen.end_offset is Option::Some))
+let moving = body.animate([{ opacity: 0 }, { opacity: 1 }], 1000)
+moving.update_playback_rate(2)
+moving.oncancel = f(_) = print("cancelled")
+moving.persist()
+moving.cancel()
+let change = document.start_view_transition(f() = print("changed"))
+print((await change.update_callback_done) is Result::Ok)
+change.skip_transition()
+let _ = await change.ready
+print((await change.finished) is Result::Ok)
+
+// Things sent back and forth.
+let channel = BroadcastChannel::new("quack")
+channel.onmessageerror = f(_) = print("unreadable")
+channel.close()
+window.report_error("told")

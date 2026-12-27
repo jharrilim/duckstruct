@@ -863,17 +863,28 @@ impl TyCheck {
   ) -> (Vec<TypedDatabaseIdx>, Vec<Ty>) {
     let mut made = self.settle_elements(vals.clone(), spans);
     let flexible = |t: &Ty| t.num_ty().is_some_and(|n| n.is_flexible());
+    let has_type = |t: &Ty| t.num_ty().is_some_and(|n| !n.is_flexible());
     if made == vals
       && tys.iter().any(flexible)
       && !tys.iter().all(flexible)
       && tys.windows(2).any(|w| w[0].num_ty() != w[1].num_ty())
     {
       let elem = Ty::union(tys.iter().cloned());
-      made = vals
-        .iter()
-        .zip(spans)
-        .map(|(v, span)| self.convert_to(*v, &elem, *span))
-        .collect();
+      let any_typed = tys.iter().any(has_type);
+      made = Vec::with_capacity(vals.len());
+      for ((v, ty), span) in vals.iter().zip(&tys).zip(spans) {
+        // (What's in another element settles with a number that has a type, if there's one.)
+        if !any_typed && !flexible(ty) {
+          made.push(*v);
+          continue;
+        }
+        let settled = self.convert_to(*v, &elem, *span);
+        // Beside a string, say, it can still be made what the array is given for.
+        if !any_typed && settled != *v && !matches!(self.ty_db.expr(&settled), TypedExpr::Error) {
+          self.settled_literals.insert(settled, *v);
+        }
+        made.push(settled);
+      }
     }
     if made == vals {
       return (vals, tys);

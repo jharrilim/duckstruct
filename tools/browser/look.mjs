@@ -8,15 +8,11 @@
 // that isn't given keeps what was found in it before.
 
 import fs from "node:fs";
-import http from "node:http";
-import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { ask, BROWSERS, given, version } from "./in-browser.mjs";
 
 const here = import.meta.dirname;
 const FOUND = path.join(here, "found.tsv");
-const BROWSERS = ["chromium", "firefox", "webkit"];
-const LIMIT = 60000;
 
 const rows = fs
   .readFileSync(path.join(here, "members.tsv"), "utf8")
@@ -71,61 +67,6 @@ function look(members) {
   return { found, agent: navigator.userAgent };
 }
 
-const page = `<!doctype html><meta charset="utf-8"><title>looking</title><script type="module">
-const members = await (await fetch("/members")).json();
-const got = (${look})(members);
-await fetch("/found", { method: "POST", body: JSON.stringify(got) });
-</script>`;
-
-function within(ms, promise, what) {
-  let timer;
-  const late = new Promise((_, no) => (timer = setTimeout(() => no(new Error(what)), ms)));
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
-}
-
-async function ask(browser, command) {
-  let answer;
-  const answered = new Promise((yes) => (answer = yes));
-  const server = http.createServer((req, res) => {
-    if (req.url === "/members") return res.end(JSON.stringify(members));
-    if (req.url === "/found") {
-      let body = "";
-      req.on("data", (d) => (body += d));
-      return req.on("end", () => (res.end(), answer(JSON.parse(body))));
-    }
-    res.writeHead(200, { "content-type": "text/html" }).end(req.url === "/" ? page : "");
-  });
-  await new Promise((yes) => server.listen(0, "127.0.0.1", yes));
-  const url = `http://127.0.0.1:${server.address().port}/`;
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ds-look-"));
-  const args = {
-    chromium: ["--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", `--user-data-dir=${home}`, url],
-    firefox: ["--headless", "--no-remote", "--profile", home, url],
-    webkit: [url],
-  }[browser];
-  const env = { ...process.env, HOME: home, no_proxy: "127.0.0.1", NO_PROXY: "127.0.0.1" };
-  // (It has processes of its own, which end with it as a group.)
-  const child = spawn(command, args, { env, stdio: "ignore", detached: true });
-  const failed = new Promise((_, no) => child.on("error", no));
-  try {
-    return await within(LIMIT, Promise.race([answered, failed]), `${browser} didn't answer`);
-  } finally {
-    try {
-      process.kill(-child.pid, "SIGKILL");
-    } catch {}
-    server.close();
-    server.closeAllConnections();
-    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  }
-}
-
-// What the agent says it is: its name and version.
-function version(browser, agent) {
-  const [, v] =
-    agent.match({ chromium: /Chrome\/(\d+)/, firefox: /Firefox\/(\d+)/, webkit: /Version\/([\d.]+)/ }[browser]) || [];
-  return v || "?";
-}
-
 const versions = {};
 const has = new Map(rows.map(([, id]) => [id, new Set()]));
 if (fs.existsSync(FOUND)) {
@@ -136,10 +77,9 @@ if (fs.existsSync(FOUND)) {
     in_.join("\t").split(" ").forEach((b) => b && has.get(id)?.add(b));
   }
 }
-for (const given of process.argv.slice(2)) {
-  const [browser, command] = [given.slice(0, given.indexOf("=")), given.slice(given.indexOf("=") + 1)];
-  if (!BROWSERS.includes(browser)) throw new Error(`${browser} isn't one of ${BROWSERS.join(", ")}`);
-  const { found, agent } = await ask(browser, command);
+for (const argument of process.argv.slice(2)) {
+  const [browser, command] = given(argument);
+  const { found, agent } = await ask(browser, command, look, members);
   versions[browser] = version(browser, agent);
   for (const set of has.values()) set.delete(browser);
   for (const i of found) has.get(members[i][0]).add(browser);

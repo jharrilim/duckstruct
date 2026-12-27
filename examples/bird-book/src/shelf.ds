@@ -1,0 +1,48 @@
+// The book as it's kept in the browser, in IndexedDB, for when there's no network.
+
+use browser::{ window, IDBDatabase, IDBRequest, JsValue }
+use task::{ channel }
+use birds::{ Bird, Book }
+
+// What a request gives, once it has: IndexedDB is from before promises.
+f got(request: IDBRequest): Task<Result<JsValue, string>> {
+  let done: Channel<Result<JsValue, string>> = channel()
+  request.onsuccess = f(_) { done.send(Result::Ok { value: request.result }) }
+  request.onerror = f(_) {
+    done.send(Result::Err { error: request.error.expect("a reason").message })
+  }
+  (await done.recv()).expect("an answer")
+}
+
+f opened(): Task<Result<IDBDatabase, string>> {
+  let request = window.indexed_db.open("bird-book", 1)
+  request.onupgradeneeded = f(_) = match request.result {
+    IDBDatabase db => { let _ = db.create_object_store("books") },
+    _ => {},
+  }
+  match await got(request) {
+    Result::Ok { value: IDBDatabase db } => Result::Ok { value: db },
+    Result::Ok => Result::Err { error: "what was opened isn't a database" },
+    Result::Err { error } => Result::Err { error },
+  }
+}
+
+pub f keep(birds: [Bird]): Task<Result<_, string>> {
+  let books = (await opened())?.transaction("books", "readwrite").object_store("books")
+  (await got(books.put(Book::encode(Book { birds }), "birds")))?
+}
+
+pub f kept(): Task<Option<[Bird]>> {
+  let asked = match await opened() {
+    Result::Ok { value } =>
+      await got(value.transaction("books").object_store("books").get("birds")),
+    Result::Err { error } => Result::Err { error },
+  }
+  match asked {
+    Result::Ok { value: string text } => match Book::decode(text) {
+      Result::Ok { value } => Option::Some { value: value.birds },
+      Result::Err => Option::None,
+    },
+    _ => Option::None,
+  }
+}

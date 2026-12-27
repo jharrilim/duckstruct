@@ -1,0 +1,544 @@
+// Each property of SVG's elements that follows an attribute. Written by tools/browser/programs.mjs.
+use browser::{
+  document,
+  SVGAElement,
+  SVGCircleElement,
+  SVGEllipseElement,
+  SVGForeignObjectElement,
+  SVGImageElement,
+  SVGLineElement,
+  SVGLinearGradientElement,
+  SVGMarkerElement,
+  SVGPatternElement,
+  SVGRadialGradientElement,
+  SVGRectElement,
+  SVGSVGElement,
+  SVGStopElement,
+  SVGTextPathElement,
+  SVGUseElement,
+  SVGClipPathElement,
+  SVGMaskElement,
+  SVGFEBlendElement,
+  SVGFEColorMatrixElement,
+  SVGFEComponentTransferElement,
+  SVGFECompositeElement,
+  SVGFEConvolveMatrixElement,
+  SVGFEDiffuseLightingElement,
+  SVGFEDisplacementMapElement,
+  SVGFEDistantLightElement,
+  SVGFEDropShadowElement,
+  SVGFEGaussianBlurElement,
+  SVGFEMergeNodeElement,
+  SVGFEMorphologyElement,
+  SVGFEOffsetElement,
+  SVGFEPointLightElement,
+  SVGFESpecularLightingElement,
+  SVGFESpotLightElement,
+  SVGFETileElement,
+  SVGFETurbulenceElement,
+  SVGFilterElement,
+  SVGPathElement,
+}
+
+f check(name: string, right: boolean) { if !right { print(name) } }
+f made(name: string) = document.create_element_ns("http://www.w3.org/2000/svg", name)
+
+match made("a") {
+  SVGAElement it => {
+    it.set_attribute("target", "a")
+    check("SVGAElement.target", it.target.base_val == "a" && it.target.anim_val == "a")
+  },
+  _ => print("SVGAElement"),
+}
+
+match made("circle") {
+  SVGCircleElement it => {
+    it.set_attribute("cx", "5")
+    check("SVGCircleElement.cx", it.cx.base_val.value == 5 && it.cx.anim_val.value == 5)
+    it.set_attribute("cy", "5")
+    check("SVGCircleElement.cy", it.cy.base_val.value == 5 && it.cy.anim_val.value == 5)
+    it.set_attribute("r", "5")
+    check("SVGCircleElement.r", it.r.base_val.value == 5 && it.r.anim_val.value == 5)
+  },
+  _ => print("SVGCircleElement"),
+}
+
+match made("ellipse") {
+  SVGEllipseElement it => {
+    it.set_attribute("cx", "5")
+    check("SVGEllipseElement.cx", it.cx.base_val.value == 5 && it.cx.anim_val.value == 5)
+    it.set_attribute("cy", "5")
+    check("SVGEllipseElement.cy", it.cy.base_val.value == 5 && it.cy.anim_val.value == 5)
+    it.set_attribute("rx", "5")
+    check("SVGEllipseElement.rx", it.rx.base_val.value == 5 && it.rx.anim_val.value == 5)
+    it.set_attribute("ry", "5")
+    check("SVGEllipseElement.ry", it.ry.base_val.value == 5 && it.ry.anim_val.value == 5)
+  },
+  _ => print("SVGEllipseElement"),
+}
+
+match made("foreignObject") {
+  SVGForeignObjectElement it => {
+    it.set_attribute("height", "5")
+    check("SVGForeignObjectElement.height", it.height.base_val.value == 5 && it.height.anim_val.value == 5)
+    it.set_attribute("width", "5")
+    check("SVGForeignObjectElement.width", it.width.base_val.value == 5 && it.width.anim_val.value == 5)
+    it.set_attribute("x", "5")
+    check("SVGForeignObjectElement.x", it.x.base_val.value == 5 && it.x.anim_val.value == 5)
+    it.set_attribute("y", "5")
+    check("SVGForeignObjectElement.y", it.y.base_val.value == 5 && it.y.anim_val.value == 5)
+  },
+  _ => print("SVGForeignObjectElement"),
+}
+
+match made("image") {
+  SVGImageElement it => {
+    it.set_attribute("height", "5")
+    check("SVGImageElement.height", it.height.base_val.value == 5 && it.height.anim_val.value == 5)
+    it.set_attribute("width", "5")
+    check("SVGImageElement.width", it.width.base_val.value == 5 && it.width.anim_val.value == 5)
+    it.set_attribute("x", "5")
+    check("SVGImageElement.x", it.x.base_val.value == 5 && it.x.anim_val.value == 5)
+    it.set_attribute("y", "5")
+    check("SVGImageElement.y", it.y.base_val.value == 5 && it.y.anim_val.value == 5)
+  },
+  _ => print("SVGImageElement"),
+}
+
+match made("line") {
+  SVGLineElement it => {
+    it.set_attribute("x1", "5")
+    check("SVGLineElement.x1", it.x1.base_val.value == 5 && it.x1.anim_val.value == 5)
+    it.set_attribute("x2", "5")
+    check("SVGLineElement.x2", it.x2.base_val.value == 5 && it.x2.anim_val.value == 5)
+    it.set_attribute("y1", "5")
+    check("SVGLineElement.y1", it.y1.base_val.value == 5 && it.y1.anim_val.value == 5)
+    it.set_attribute("y2", "5")
+    check("SVGLineElement.y2", it.y2.base_val.value == 5 && it.y2.anim_val.value == 5)
+  },
+  _ => print("SVGLineElement"),
+}
+
+match made("linearGradient") {
+  SVGLinearGradientElement it => {
+    it.set_attribute("x1", "5")
+    check("SVGLinearGradientElement.x1", it.x1.base_val.value == 5 && it.x1.anim_val.value == 5)
+    it.set_attribute("x2", "5")
+    check("SVGLinearGradientElement.x2", it.x2.base_val.value == 5 && it.x2.anim_val.value == 5)
+    it.set_attribute("y1", "5")
+    check("SVGLinearGradientElement.y1", it.y1.base_val.value == 5 && it.y1.anim_val.value == 5)
+    it.set_attribute("y2", "5")
+    check("SVGLinearGradientElement.y2", it.y2.base_val.value == 5 && it.y2.anim_val.value == 5)
+  },
+  _ => print("SVGLinearGradientElement"),
+}
+
+match made("marker") {
+  SVGMarkerElement it => {
+    it.set_attribute("markerHeight", "5")
+    check("SVGMarkerElement.marker_height", it.marker_height.base_val.value == 5 && it.marker_height.anim_val.value == 5)
+    it.set_attribute("markerWidth", "5")
+    check("SVGMarkerElement.marker_width", it.marker_width.base_val.value == 5 && it.marker_width.anim_val.value == 5)
+    it.set_attribute("refX", "5")
+    check("SVGMarkerElement.ref_x", it.ref_x.base_val.value == 5 && it.ref_x.anim_val.value == 5)
+    it.set_attribute("refY", "5")
+    check("SVGMarkerElement.ref_y", it.ref_y.base_val.value == 5 && it.ref_y.anim_val.value == 5)
+  },
+  _ => print("SVGMarkerElement"),
+}
+
+match made("pattern") {
+  SVGPatternElement it => {
+    it.set_attribute("height", "5")
+    check("SVGPatternElement.height", it.height.base_val.value == 5 && it.height.anim_val.value == 5)
+    it.set_attribute("patternTransform", "scale(2)")
+    check("SVGPatternElement.pattern_transform", it.pattern_transform.base_val.length == 1 && it.pattern_transform.anim_val.length == 1)
+    it.set_attribute("width", "5")
+    check("SVGPatternElement.width", it.width.base_val.value == 5 && it.width.anim_val.value == 5)
+    it.set_attribute("x", "5")
+    check("SVGPatternElement.x", it.x.base_val.value == 5 && it.x.anim_val.value == 5)
+    it.set_attribute("y", "5")
+    check("SVGPatternElement.y", it.y.base_val.value == 5 && it.y.anim_val.value == 5)
+  },
+  _ => print("SVGPatternElement"),
+}
+
+match made("radialGradient") {
+  SVGRadialGradientElement it => {
+    it.set_attribute("cx", "5")
+    check("SVGRadialGradientElement.cx", it.cx.base_val.value == 5 && it.cx.anim_val.value == 5)
+    it.set_attribute("cy", "5")
+    check("SVGRadialGradientElement.cy", it.cy.base_val.value == 5 && it.cy.anim_val.value == 5)
+    it.set_attribute("fr", "5")
+    check("SVGRadialGradientElement.fr", it.fr.base_val.value == 5 && it.fr.anim_val.value == 5)
+    it.set_attribute("fx", "5")
+    check("SVGRadialGradientElement.fx", it.fx.base_val.value == 5 && it.fx.anim_val.value == 5)
+    it.set_attribute("fy", "5")
+    check("SVGRadialGradientElement.fy", it.fy.base_val.value == 5 && it.fy.anim_val.value == 5)
+    it.set_attribute("r", "5")
+    check("SVGRadialGradientElement.r", it.r.base_val.value == 5 && it.r.anim_val.value == 5)
+  },
+  _ => print("SVGRadialGradientElement"),
+}
+
+match made("rect") {
+  SVGRectElement it => {
+    it.set_attribute("height", "5")
+    check("SVGRectElement.height", it.height.base_val.value == 5 && it.height.anim_val.value == 5)
+    it.set_attribute("rx", "5")
+    check("SVGRectElement.rx", it.rx.base_val.value == 5 && it.rx.anim_val.value == 5)
+    it.set_attribute("ry", "5")
+    check("SVGRectElement.ry", it.ry.base_val.value == 5 && it.ry.anim_val.value == 5)
+    it.set_attribute("width", "5")
+    check("SVGRectElement.width", it.width.base_val.value == 5 && it.width.anim_val.value == 5)
+    it.set_attribute("x", "5")
+    check("SVGRectElement.x", it.x.base_val.value == 5 && it.x.anim_val.value == 5)
+    it.set_attribute("y", "5")
+    check("SVGRectElement.y", it.y.base_val.value == 5 && it.y.anim_val.value == 5)
+  },
+  _ => print("SVGRectElement"),
+}
+
+match made("svg") {
+  SVGSVGElement it => {
+    it.set_attribute("height", "5")
+    check("SVGSVGElement.height", it.height.base_val.value == 5 && it.height.anim_val.value == 5)
+    it.set_attribute("width", "5")
+    check("SVGSVGElement.width", it.width.base_val.value == 5 && it.width.anim_val.value == 5)
+    it.set_attribute("x", "5")
+    check("SVGSVGElement.x", it.x.base_val.value == 5 && it.x.anim_val.value == 5)
+    it.set_attribute("y", "5")
+    check("SVGSVGElement.y", it.y.base_val.value == 5 && it.y.anim_val.value == 5)
+  },
+  _ => print("SVGSVGElement"),
+}
+
+match made("stop") {
+  SVGStopElement it => {
+    it.set_attribute("offset", "5")
+    check("SVGStopElement.offset", it.offset.base_val == 5 && it.offset.anim_val == 5)
+  },
+  _ => print("SVGStopElement"),
+}
+
+match made("textPath") {
+  SVGTextPathElement it => {
+    it.set_attribute("startOffset", "5")
+    check("SVGTextPathElement.start_offset", it.start_offset.base_val.value == 5 && it.start_offset.anim_val.value == 5)
+  },
+  _ => print("SVGTextPathElement"),
+}
+
+match made("use") {
+  SVGUseElement it => {
+    it.set_attribute("height", "5")
+    check("SVGUseElement.height", it.height.base_val.value == 5 && it.height.anim_val.value == 5)
+    it.set_attribute("width", "5")
+    check("SVGUseElement.width", it.width.base_val.value == 5 && it.width.anim_val.value == 5)
+    it.set_attribute("x", "5")
+    check("SVGUseElement.x", it.x.base_val.value == 5 && it.x.anim_val.value == 5)
+    it.set_attribute("y", "5")
+    check("SVGUseElement.y", it.y.base_val.value == 5 && it.y.anim_val.value == 5)
+  },
+  _ => print("SVGUseElement"),
+}
+
+match made("clipPath") {
+  SVGClipPathElement it => {
+    it.set_attribute("transform", "scale(2)")
+    check("SVGClipPathElement.transform", it.transform.base_val.length == 1 && it.transform.anim_val.length == 1)
+  },
+  _ => print("SVGClipPathElement"),
+}
+
+match made("mask") {
+  SVGMaskElement it => {
+    it.set_attribute("height", "5")
+    check("SVGMaskElement.height", it.height.base_val.value == 5 && it.height.anim_val.value == 5)
+    it.set_attribute("width", "5")
+    check("SVGMaskElement.width", it.width.base_val.value == 5 && it.width.anim_val.value == 5)
+    it.set_attribute("x", "5")
+    check("SVGMaskElement.x", it.x.base_val.value == 5 && it.x.anim_val.value == 5)
+    it.set_attribute("y", "5")
+    check("SVGMaskElement.y", it.y.base_val.value == 5 && it.y.anim_val.value == 5)
+  },
+  _ => print("SVGMaskElement"),
+}
+
+match made("feBlend") {
+  SVGFEBlendElement it => {
+    it.set_attribute("in", "a")
+    check("SVGFEBlendElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+    it.set_attribute("in2", "a")
+    check("SVGFEBlendElement.in2", it.in2.base_val == "a" && it.in2.anim_val == "a")
+    it.set_attribute("height", "5")
+    check("SVGFEBlendElement.height", it.height.base_val.value == 5 && it.height.anim_val.value == 5)
+    it.set_attribute("result", "a")
+    check("SVGFEBlendElement.result", it.result.base_val == "a" && it.result.anim_val == "a")
+    it.set_attribute("width", "5")
+    check("SVGFEBlendElement.width", it.width.base_val.value == 5 && it.width.anim_val.value == 5)
+    it.set_attribute("x", "5")
+    check("SVGFEBlendElement.x", it.x.base_val.value == 5 && it.x.anim_val.value == 5)
+    it.set_attribute("y", "5")
+    check("SVGFEBlendElement.y", it.y.base_val.value == 5 && it.y.anim_val.value == 5)
+  },
+  _ => print("SVGFEBlendElement"),
+}
+
+match made("feColorMatrix") {
+  SVGFEColorMatrixElement it => {
+    it.set_attribute("in", "a")
+    check("SVGFEColorMatrixElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+    it.set_attribute("values", "1 2")
+    check("SVGFEColorMatrixElement.values", it.values.base_val.length == 2 && it.values.anim_val.length == 2)
+  },
+  _ => print("SVGFEColorMatrixElement"),
+}
+
+match made("feComponentTransfer") {
+  SVGFEComponentTransferElement it => {
+    it.set_attribute("in", "a")
+    check("SVGFEComponentTransferElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+  },
+  _ => print("SVGFEComponentTransferElement"),
+}
+
+match made("feComposite") {
+  SVGFECompositeElement it => {
+    it.set_attribute("in", "a")
+    check("SVGFECompositeElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+    it.set_attribute("in2", "a")
+    check("SVGFECompositeElement.in2", it.in2.base_val == "a" && it.in2.anim_val == "a")
+    it.set_attribute("k1", "5")
+    check("SVGFECompositeElement.k1", it.k1.base_val == 5 && it.k1.anim_val == 5)
+    it.set_attribute("k2", "5")
+    check("SVGFECompositeElement.k2", it.k2.base_val == 5 && it.k2.anim_val == 5)
+    it.set_attribute("k3", "5")
+    check("SVGFECompositeElement.k3", it.k3.base_val == 5 && it.k3.anim_val == 5)
+    it.set_attribute("k4", "5")
+    check("SVGFECompositeElement.k4", it.k4.base_val == 5 && it.k4.anim_val == 5)
+  },
+  _ => print("SVGFECompositeElement"),
+}
+
+match made("feConvolveMatrix") {
+  SVGFEConvolveMatrixElement it => {
+    it.set_attribute("bias", "5")
+    check("SVGFEConvolveMatrixElement.bias", it.bias.base_val == 5 && it.bias.anim_val == 5)
+    it.set_attribute("divisor", "5")
+    check("SVGFEConvolveMatrixElement.divisor", it.divisor.base_val == 5 && it.divisor.anim_val == 5)
+    it.set_attribute("in", "a")
+    check("SVGFEConvolveMatrixElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+    it.set_attribute("kernelMatrix", "1 2")
+    check("SVGFEConvolveMatrixElement.kernel_matrix", it.kernel_matrix.base_val.length == 2 && it.kernel_matrix.anim_val.length == 2)
+    it.set_attribute("kernelUnitLength", "5 5")
+    check("SVGFEConvolveMatrixElement.kernel_unit_length_x", it.kernel_unit_length_x.base_val == 5 && it.kernel_unit_length_x.anim_val == 5)
+    it.set_attribute("kernelUnitLength", "5 5")
+    check("SVGFEConvolveMatrixElement.kernel_unit_length_y", it.kernel_unit_length_y.base_val == 5 && it.kernel_unit_length_y.anim_val == 5)
+    it.set_attribute("order", "5 5")
+    check("SVGFEConvolveMatrixElement.order_x", it.order_x.base_val == 5 && it.order_x.anim_val == 5)
+    it.set_attribute("order", "5 5")
+    check("SVGFEConvolveMatrixElement.order_y", it.order_y.base_val == 5 && it.order_y.anim_val == 5)
+    it.set_attribute("targetX", "5")
+    check("SVGFEConvolveMatrixElement.target_x", it.target_x.base_val == 5 && it.target_x.anim_val == 5)
+    it.set_attribute("targetY", "5")
+    check("SVGFEConvolveMatrixElement.target_y", it.target_y.base_val == 5 && it.target_y.anim_val == 5)
+  },
+  _ => print("SVGFEConvolveMatrixElement"),
+}
+
+match made("feDiffuseLighting") {
+  SVGFEDiffuseLightingElement it => {
+    it.set_attribute("diffuseConstant", "5")
+    check("SVGFEDiffuseLightingElement.diffuse_constant", it.diffuse_constant.base_val == 5 && it.diffuse_constant.anim_val == 5)
+    it.set_attribute("in", "a")
+    check("SVGFEDiffuseLightingElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+    it.set_attribute("kernelUnitLength", "5 5")
+    check("SVGFEDiffuseLightingElement.kernel_unit_length_x", it.kernel_unit_length_x.base_val == 5 && it.kernel_unit_length_x.anim_val == 5)
+    it.set_attribute("kernelUnitLength", "5 5")
+    check("SVGFEDiffuseLightingElement.kernel_unit_length_y", it.kernel_unit_length_y.base_val == 5 && it.kernel_unit_length_y.anim_val == 5)
+    it.set_attribute("surfaceScale", "5")
+    check("SVGFEDiffuseLightingElement.surface_scale", it.surface_scale.base_val == 5 && it.surface_scale.anim_val == 5)
+  },
+  _ => print("SVGFEDiffuseLightingElement"),
+}
+
+match made("feDisplacementMap") {
+  SVGFEDisplacementMapElement it => {
+    it.set_attribute("in", "a")
+    check("SVGFEDisplacementMapElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+    it.set_attribute("in2", "a")
+    check("SVGFEDisplacementMapElement.in2", it.in2.base_val == "a" && it.in2.anim_val == "a")
+    it.set_attribute("scale", "5")
+    check("SVGFEDisplacementMapElement.scale", it.scale.base_val == 5 && it.scale.anim_val == 5)
+  },
+  _ => print("SVGFEDisplacementMapElement"),
+}
+
+match made("feDistantLight") {
+  SVGFEDistantLightElement it => {
+    it.set_attribute("azimuth", "5")
+    check("SVGFEDistantLightElement.azimuth", it.azimuth.base_val == 5 && it.azimuth.anim_val == 5)
+    it.set_attribute("elevation", "5")
+    check("SVGFEDistantLightElement.elevation", it.elevation.base_val == 5 && it.elevation.anim_val == 5)
+  },
+  _ => print("SVGFEDistantLightElement"),
+}
+
+match made("feDropShadow") {
+  SVGFEDropShadowElement it => {
+    it.set_attribute("dx", "5")
+    check("SVGFEDropShadowElement.dx", it.dx.base_val == 5 && it.dx.anim_val == 5)
+    it.set_attribute("dy", "5")
+    check("SVGFEDropShadowElement.dy", it.dy.base_val == 5 && it.dy.anim_val == 5)
+    it.set_attribute("in", "a")
+    check("SVGFEDropShadowElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+    it.set_attribute("stdDeviation", "5 5")
+    check("SVGFEDropShadowElement.std_deviation_x", it.std_deviation_x.base_val == 5 && it.std_deviation_x.anim_val == 5)
+    it.set_attribute("stdDeviation", "5 5")
+    check("SVGFEDropShadowElement.std_deviation_y", it.std_deviation_y.base_val == 5 && it.std_deviation_y.anim_val == 5)
+  },
+  _ => print("SVGFEDropShadowElement"),
+}
+
+match made("feGaussianBlur") {
+  SVGFEGaussianBlurElement it => {
+    it.set_attribute("in", "a")
+    check("SVGFEGaussianBlurElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+    it.set_attribute("stdDeviation", "5 5")
+    check("SVGFEGaussianBlurElement.std_deviation_x", it.std_deviation_x.base_val == 5 && it.std_deviation_x.anim_val == 5)
+    it.set_attribute("stdDeviation", "5 5")
+    check("SVGFEGaussianBlurElement.std_deviation_y", it.std_deviation_y.base_val == 5 && it.std_deviation_y.anim_val == 5)
+  },
+  _ => print("SVGFEGaussianBlurElement"),
+}
+
+match made("feMergeNode") {
+  SVGFEMergeNodeElement it => {
+    it.set_attribute("in", "a")
+    check("SVGFEMergeNodeElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+  },
+  _ => print("SVGFEMergeNodeElement"),
+}
+
+match made("feMorphology") {
+  SVGFEMorphologyElement it => {
+    it.set_attribute("in", "a")
+    check("SVGFEMorphologyElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+    it.set_attribute("radius", "5 5")
+    check("SVGFEMorphologyElement.radius_x", it.radius_x.base_val == 5 && it.radius_x.anim_val == 5)
+    it.set_attribute("radius", "5 5")
+    check("SVGFEMorphologyElement.radius_y", it.radius_y.base_val == 5 && it.radius_y.anim_val == 5)
+  },
+  _ => print("SVGFEMorphologyElement"),
+}
+
+match made("feOffset") {
+  SVGFEOffsetElement it => {
+    it.set_attribute("dx", "5")
+    check("SVGFEOffsetElement.dx", it.dx.base_val == 5 && it.dx.anim_val == 5)
+    it.set_attribute("dy", "5")
+    check("SVGFEOffsetElement.dy", it.dy.base_val == 5 && it.dy.anim_val == 5)
+    it.set_attribute("in", "a")
+    check("SVGFEOffsetElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+  },
+  _ => print("SVGFEOffsetElement"),
+}
+
+match made("fePointLight") {
+  SVGFEPointLightElement it => {
+    it.set_attribute("x", "5")
+    check("SVGFEPointLightElement.x", it.x.base_val == 5 && it.x.anim_val == 5)
+    it.set_attribute("y", "5")
+    check("SVGFEPointLightElement.y", it.y.base_val == 5 && it.y.anim_val == 5)
+    it.set_attribute("z", "5")
+    check("SVGFEPointLightElement.z", it.z.base_val == 5 && it.z.anim_val == 5)
+  },
+  _ => print("SVGFEPointLightElement"),
+}
+
+match made("feSpecularLighting") {
+  SVGFESpecularLightingElement it => {
+    it.set_attribute("in", "a")
+    check("SVGFESpecularLightingElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+    it.set_attribute("kernelUnitLength", "5 5")
+    check("SVGFESpecularLightingElement.kernel_unit_length_x", it.kernel_unit_length_x.base_val == 5 && it.kernel_unit_length_x.anim_val == 5)
+    it.set_attribute("kernelUnitLength", "5 5")
+    check("SVGFESpecularLightingElement.kernel_unit_length_y", it.kernel_unit_length_y.base_val == 5 && it.kernel_unit_length_y.anim_val == 5)
+    it.set_attribute("specularConstant", "5")
+    check("SVGFESpecularLightingElement.specular_constant", it.specular_constant.base_val == 5 && it.specular_constant.anim_val == 5)
+    it.set_attribute("specularExponent", "5")
+    check("SVGFESpecularLightingElement.specular_exponent", it.specular_exponent.base_val == 5 && it.specular_exponent.anim_val == 5)
+    it.set_attribute("surfaceScale", "5")
+    check("SVGFESpecularLightingElement.surface_scale", it.surface_scale.base_val == 5 && it.surface_scale.anim_val == 5)
+  },
+  _ => print("SVGFESpecularLightingElement"),
+}
+
+match made("feSpotLight") {
+  SVGFESpotLightElement it => {
+    it.set_attribute("limitingConeAngle", "5")
+    check("SVGFESpotLightElement.limiting_cone_angle", it.limiting_cone_angle.base_val == 5 && it.limiting_cone_angle.anim_val == 5)
+    it.set_attribute("pointsAtX", "5")
+    check("SVGFESpotLightElement.points_at_x", it.points_at_x.base_val == 5 && it.points_at_x.anim_val == 5)
+    it.set_attribute("pointsAtY", "5")
+    check("SVGFESpotLightElement.points_at_y", it.points_at_y.base_val == 5 && it.points_at_y.anim_val == 5)
+    it.set_attribute("pointsAtZ", "5")
+    check("SVGFESpotLightElement.points_at_z", it.points_at_z.base_val == 5 && it.points_at_z.anim_val == 5)
+    it.set_attribute("specularExponent", "5")
+    check("SVGFESpotLightElement.specular_exponent", it.specular_exponent.base_val == 5 && it.specular_exponent.anim_val == 5)
+    it.set_attribute("x", "5")
+    check("SVGFESpotLightElement.x", it.x.base_val == 5 && it.x.anim_val == 5)
+    it.set_attribute("y", "5")
+    check("SVGFESpotLightElement.y", it.y.base_val == 5 && it.y.anim_val == 5)
+    it.set_attribute("z", "5")
+    check("SVGFESpotLightElement.z", it.z.base_val == 5 && it.z.anim_val == 5)
+  },
+  _ => print("SVGFESpotLightElement"),
+}
+
+match made("feTile") {
+  SVGFETileElement it => {
+    it.set_attribute("in", "a")
+    check("SVGFETileElement.in1", it.in1.base_val == "a" && it.in1.anim_val == "a")
+  },
+  _ => print("SVGFETileElement"),
+}
+
+match made("feTurbulence") {
+  SVGFETurbulenceElement it => {
+    it.set_attribute("baseFrequency", "5 5")
+    check("SVGFETurbulenceElement.base_frequency_x", it.base_frequency_x.base_val == 5 && it.base_frequency_x.anim_val == 5)
+    it.set_attribute("baseFrequency", "5 5")
+    check("SVGFETurbulenceElement.base_frequency_y", it.base_frequency_y.base_val == 5 && it.base_frequency_y.anim_val == 5)
+    it.set_attribute("numOctaves", "5")
+    check("SVGFETurbulenceElement.num_octaves", it.num_octaves.base_val == 5 && it.num_octaves.anim_val == 5)
+    it.set_attribute("seed", "5")
+    check("SVGFETurbulenceElement.seed", it.seed.base_val == 5 && it.seed.anim_val == 5)
+  },
+  _ => print("SVGFETurbulenceElement"),
+}
+
+match made("filter") {
+  SVGFilterElement it => {
+    it.set_attribute("height", "5")
+    check("SVGFilterElement.height", it.height.base_val.value == 5 && it.height.anim_val.value == 5)
+    it.set_attribute("width", "5")
+    check("SVGFilterElement.width", it.width.base_val.value == 5 && it.width.anim_val.value == 5)
+    it.set_attribute("x", "5")
+    check("SVGFilterElement.x", it.x.base_val.value == 5 && it.x.anim_val.value == 5)
+    it.set_attribute("y", "5")
+    check("SVGFilterElement.y", it.y.base_val.value == 5 && it.y.anim_val.value == 5)
+  },
+  _ => print("SVGFilterElement"),
+}
+
+match made("path") {
+  SVGPathElement it => {
+    it.set_attribute("pathLength", "5")
+    check("SVGPathElement.path_length", it.path_length.base_val == 5 && it.path_length.anim_val == 5)
+  },
+  _ => print("SVGPathElement"),
+}
+
+print("138 properties")

@@ -23,8 +23,15 @@ export const TYPES = {
   // Only a document has no text.
   "Element.textContent": "string",
   "Document.createElement": "ElementOf<local_name>",
+  "HTMLCanvasElement.getContext": "Option<ContextOf<context_id>>",
+  "OffscreenCanvas.getContext": "Option<OffscreenContextOf<context_id>>",
+  "WebGLRenderingContext.getExtension": "Option<ExtensionOf<name>>",
+  "WebGL2RenderingContext.getExtension": "Option<ExtensionOf<name>>",
   // (Numbers only for a program that asks for those, and there they're the numbers' bytes.)
   "ImageData.data": "Uint8ClampedArray",
+  // There's none until it's opened, or begun.
+  "DocumentPictureInPicture.window": "Option<Window>",
+  "RTCIceTransport.role": "Option<RTCIceRole>",
   // The promises are new, and few browsers give them.
   ...Object.fromEntries(
     ["Element", "Window"].flatMap((type) =>
@@ -32,6 +39,79 @@ export const TYPES = {
     ),
   ),
 };
+
+// What a canvas is drawn on with, by what it's asked for.
+const contexts = {
+  bitmaprenderer: "ImageBitmapRenderingContext",
+  webgl: "WebGLRenderingContext",
+  webgl2: "WebGL2RenderingContext",
+  webgpu: "GPUCanvasContext",
+};
+export const CONTEXTS = {
+  ContextOf: { "2d": "CanvasRenderingContext2D", ...contexts },
+  OffscreenContextOf: { "2d": "OffscreenCanvasRenderingContext2D", ...contexts },
+};
+
+// Methods that give one of several things, by what they're given: a line for each.
+export const LINES = {
+  "ReadableStream.getReader": [
+    'f get_reader(self): ReadableStreamDefaultReader = "getReader"',
+    'f get_reader(self, options: ReadableStreamGetReaderOptions): ReadableStreamBYOBReader = "getReader"',
+  ],
+};
+
+// The browser's own objects that are given for options, as they have the same in them: JavaScript
+// takes any that does.
+export const STAND_FOR = {
+  DOMMatrix2DInit: ["DOMMatrixReadOnly"],
+  DOMMatrixInit: ["DOMMatrixReadOnly"],
+  DOMPointInit: ["DOMPointReadOnly"],
+  DOMQuadInit: ["DOMQuad"],
+  DOMRectInit: ["DOMRectReadOnly"],
+  // (Which can be gone through, as a list of pairs can.)
+  HeadersInit: ["Headers"],
+  QueuingStrategy: ["CountQueuingStrategy", "ByteLengthQueuingStrategy"],
+  ReadableWritablePair: [
+    "TransformStream",
+    "CompressionStream",
+    "DecompressionStream",
+    "TextDecoderStream",
+    "TextEncoderStream",
+  ],
+  RTCIceCandidateInit: ["RTCIceCandidate"],
+  RTCLocalSessionDescriptionInit: ["RTCSessionDescriptionInit", "RTCSessionDescription"],
+  RTCSessionDescriptionInit: ["RTCSessionDescription"],
+};
+
+// What browsers leave out of options they give, though the definitions say it's always there.
+export const MAYBE = new Set([
+  "MediaCapabilitiesDecodingInfo.configuration",
+  "MediaCapabilitiesDecodingInfo.keySystemAccess",
+  "MediaCapabilitiesEncodingInfo.configuration",
+  "RTCRtpHeaderExtensionCapability.direction",
+]);
+
+// Options that browsers only give, all of them each time, though the definitions let each be left
+// out: that's only how they're written.
+export const ALWAYS = new Set([
+  "AudioDecoderSupport",
+  "AudioEncoderSupport",
+  "AudioTimestamp",
+  "CryptoKeyPair",
+  "IDBDatabaseInfo",
+  "LanguageDetectionResult",
+  "LockInfo",
+  "LockManagerSnapshot",
+  "NavigationPreloadState",
+  "NavigationResult",
+  "ReadableStreamReadResult",
+  "StorageEstimate",
+  "TextEncoderEncodeIntoResult",
+  "URLPatternComponentResult",
+  "URLPatternResult",
+  "VideoDecoderSupport",
+  "VideoEncoderSupport",
+]);
 
 // Members of a type that the definitions give to one it inherits from, to be told apart there:
 // a copy of `[type, member]`, with its type from `TYPES`.
@@ -42,8 +122,14 @@ export const AGAIN = {
   Window: [["EventTarget", "addEventListener"], ["EventTarget", "removeEventListener"]],
 };
 
-// Parameters that are functions, whose types depend on another parameter.
-export const HANDLERS = {
+// Parameters whose types are more exact than the definitions'. A function's may depend on another
+// parameter, and what a canvas takes on which context it's asked for.
+const contextOptions = {
+  options: "CanvasRenderingContext2DSettings | WebGLContextAttributes | ImageBitmapRenderingContextSettings",
+};
+export const PARAMETERS = {
+  "HTMLCanvasElement.getContext": contextOptions,
+  "OffscreenCanvas.getContext": contextOptions,
   "EventTarget.addEventListener": { callback: "f(EventOf<type>)" },
   "EventTarget.removeEventListener": { callback: "f(EventOf<type>)" },
   "Node.addEventListener": { callback: "f(PageEventOf<type>)" },

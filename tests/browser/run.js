@@ -1,13 +1,13 @@
 // Runs JavaScript programs in a headless Chrome or Chromium, each in a page of its own, for
 // `mod.rs`. `node run.js <browser> <jobs.json> <results.json>`, where the first file has what to
-// run (`{ jobs, programs: [{ js, classic, out, fails }] }`: how many pages at a time, and each
+// run (`{ jobs, programs: [{ js, classic, out, errors }] }`: how many pages at a time, and each
 // one's file, and whether its script is one of those from before modules) and the second gets
 // what each printed (`[{ stdout, stderr, uncaught }]`): `stderr` is what it gave
 // `console.error`, and `uncaught` the message of each error that nothing caught, with those in
 // promises.
 //
-// Nothing says when a page is done. So one is given until it has printed `out` (and had an
-// error, if it `fails`), and then a little longer for anything there shouldn't be, or until
+// Nothing says when a page is done. So one is given until it has printed `out` (and its
+// errors are `errors` lines), and then a little longer for anything there shouldn't be, or until
 // `LIMIT` if it doesn't.
 //
 // The browser is spoken to over its debugging protocol, through a pipe, so that nothing has to
@@ -28,10 +28,22 @@ const { jobs, programs } = JSON.parse(fs.readFileSync(jobsFile, "utf8"));
 
 // The page of the `n`th program is `/n/`: its own origin's, as a site's is, so it can `fetch`.
 const PAGE = '<!doctype html><meta charset="utf-8"><title>duckstruct</title>';
+// A service worker for a program to register: it has the page at once, gives an answer of its own
+// for `made`, and says back what it's told.
+const WORKER = `
+  onactivate = (e) => e.waitUntil(clients.claim());
+  onmessage = (e) => e.source.postMessage(["heard", e.data]);
+  onfetch = (e) => {
+    if (new URL(e.request.url).pathname.endsWith("/made")) e.respondWith(new Response("made by the worker"));
+  };
+`;
+
 const server = http.createServer((req, res) => {
   const [, n, file] = req.url.split("/");
   const program = programs[n];
-  if (!program || (file !== "" && file !== "main.js")) {
+  if (program && file === "worker.js") {
+    res.writeHead(200, { "content-type": "text/javascript" }).end(WORKER);
+  } else if (!program || (file !== "" && file !== "main.js")) {
     res.writeHead(404).end();
   } else if (file === "") {
     res.writeHead(200, { "content-type": "text/html" });
@@ -58,6 +70,8 @@ function open() {
     // Nothing over the network but from here.
     "--no-proxy-server",
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
+    // (Two ends of a call find each other by address, as a name for one can't be looked up.)
+    "--disable-features=WebRtcHideLocalIpsWithMdns",
     "--disable-background-networking",
     "--disable-component-update",
     "--disable-sync",
@@ -137,6 +151,11 @@ function message(details) {
   return exception.description.replace(/\n {4}at [^]*$/, "").replace(/^Error: /, "");
 }
 
+// How many lines there are of its errors so far.
+function lines({ stderr, uncaught }) {
+  return (stderr + uncaught.map((one) => one + "\n").join("")).split("\n").length - 1;
+}
+
 async function run(chrome, n, origin) {
   const { targetId } = await chrome.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await chrome.send("Target.attachToTarget", { targetId, flatten: true });
@@ -153,13 +172,15 @@ async function run(chrome, n, origin) {
     }
   });
   await chrome.send("Runtime.enable", {}, sessionId);
-  const { out, fails } = programs[n];
+  // Each page is as the one in front is: seen, with what's typed going to it.
+  await chrome.send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId);
+  const { out, errors } = programs[n];
   const finished = new Promise((resolve) => {
     let longer = null;
     const limit = setTimeout(resolve, LIMIT);
     more = () => {
       clearTimeout(longer);
-      if (got.stdout !== out || (fails && !got.uncaught.length)) return;
+      if (got.stdout !== out || lines(got) < errors) return;
       longer = setTimeout(() => {
         clearTimeout(limit);
         resolve();

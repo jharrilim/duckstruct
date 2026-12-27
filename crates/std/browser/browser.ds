@@ -94,6 +94,81 @@ pub extern "js" {
     "xmp" => HTMLPreElement,
     _ => HTMLElement,
   }
+  type ContextOf = match {
+    "2d" => CanvasRenderingContext2D,
+    "bitmaprenderer" => ImageBitmapRenderingContext,
+    "webgl" => WebGLRenderingContext,
+    "webgl2" => WebGL2RenderingContext,
+    "webgpu" => GPUCanvasContext,
+    _ => JsValue,
+  }
+  type OffscreenContextOf = match {
+    "2d" => OffscreenCanvasRenderingContext2D,
+    "bitmaprenderer" => ImageBitmapRenderingContext,
+    "webgl" => WebGLRenderingContext,
+    "webgl2" => WebGL2RenderingContext,
+    "webgpu" => GPUCanvasContext,
+    _ => JsValue,
+  }
+  type ExtensionOf = match {
+    "ANGLE_instanced_arrays" => ANGLE_instanced_arrays,
+    "EXT_blend_minmax" => EXT_blend_minmax,
+    "EXT_clip_control" => EXT_clip_control,
+    "EXT_color_buffer_float" => EXT_color_buffer_float,
+    "EXT_color_buffer_half_float" => EXT_color_buffer_half_float,
+    "EXT_conservative_depth" => EXT_conservative_depth,
+    "EXT_depth_clamp" => EXT_depth_clamp,
+    "EXT_disjoint_timer_query" => EXT_disjoint_timer_query,
+    "EXT_disjoint_timer_query_webgl2" => EXT_disjoint_timer_query_webgl2,
+    "EXT_float_blend" => EXT_float_blend,
+    "EXT_frag_depth" => EXT_frag_depth,
+    "EXT_polygon_offset_clamp" => EXT_polygon_offset_clamp,
+    "EXT_render_snorm" => EXT_render_snorm,
+    "EXT_sRGB" => EXT_sRGB,
+    "EXT_shader_texture_lod" => EXT_shader_texture_lod,
+    "EXT_texture_compression_bptc" => EXT_texture_compression_bptc,
+    "EXT_texture_compression_rgtc" => EXT_texture_compression_rgtc,
+    "EXT_texture_filter_anisotropic" => EXT_texture_filter_anisotropic,
+    "EXT_texture_mirror_clamp_to_edge" => EXT_texture_mirror_clamp_to_edge,
+    "EXT_texture_norm16" => EXT_texture_norm16,
+    "KHR_parallel_shader_compile" => KHR_parallel_shader_compile,
+    "OES_draw_buffers_indexed" => OES_draw_buffers_indexed,
+    "OES_element_index_uint" => OES_element_index_uint,
+    "OES_fbo_render_mipmap" => OES_fbo_render_mipmap,
+    "OES_sample_variables" => OES_sample_variables,
+    "OES_shader_multisample_interpolation" => OES_shader_multisample_interpolation,
+    "OES_standard_derivatives" => OES_standard_derivatives,
+    "OES_texture_float" => OES_texture_float,
+    "OES_texture_float_linear" => OES_texture_float_linear,
+    "OES_texture_half_float" => OES_texture_half_float,
+    "OES_texture_half_float_linear" => OES_texture_half_float_linear,
+    "OES_vertex_array_object" => OES_vertex_array_object,
+    "OVR_multiview2" => OVR_multiview2,
+    "WEBGL_blend_equation_advanced_coherent" => WEBGL_blend_equation_advanced_coherent,
+    "WEBGL_blend_func_extended" => WEBGL_blend_func_extended,
+    "WEBGL_clip_cull_distance" => WEBGL_clip_cull_distance,
+    "WEBGL_color_buffer_float" => WEBGL_color_buffer_float,
+    "WEBGL_compressed_texture_astc" => WEBGL_compressed_texture_astc,
+    "WEBGL_compressed_texture_etc" => WEBGL_compressed_texture_etc,
+    "WEBGL_compressed_texture_etc1" => WEBGL_compressed_texture_etc1,
+    "WEBGL_compressed_texture_pvrtc" => WEBGL_compressed_texture_pvrtc,
+    "WEBGL_compressed_texture_s3tc" => WEBGL_compressed_texture_s3tc,
+    "WEBGL_compressed_texture_s3tc_srgb" => WEBGL_compressed_texture_s3tc_srgb,
+    "WEBGL_debug_renderer_info" => WEBGL_debug_renderer_info,
+    "WEBGL_debug_shaders" => WEBGL_debug_shaders,
+    "WEBGL_depth_texture" => WEBGL_depth_texture,
+    "WEBGL_draw_buffers" => WEBGL_draw_buffers,
+    "WEBGL_draw_instanced_base_vertex_base_instance" => WEBGL_draw_instanced_base_vertex_base_instance,
+    "WEBGL_lose_context" => WEBGL_lose_context,
+    "WEBGL_multi_draw" => WEBGL_multi_draw,
+    "WEBGL_multi_draw_instanced_base_vertex_base_instance" => WEBGL_multi_draw_instanced_base_vertex_base_instance,
+    "WEBGL_polygon_mode" => WEBGL_polygon_mode,
+    "WEBGL_provoking_vertex" => WEBGL_provoking_vertex,
+    "WEBGL_render_shared_exponent" => WEBGL_render_shared_exponent,
+    "WEBGL_shader_pixel_local_storage" => WEBGL_shader_pixel_local_storage,
+    "WEBGL_stencil_texturing" => WEBGL_stencil_texturing,
+    _ => JsValue,
+  }
   type EventOf = match {
     "DOMActivate" => UIEvent,
     "DOMFocusIn" => FocusEvent,
@@ -734,6 +809,7 @@ pub extern "js" {
     onchange: Option<f(Event)>
     onaddtrack: Option<f(TrackEvent)>
     onremovetrack: Option<f(TrackEvent)>
+    f get(self, index: u32): Option<AudioTrack> = "[]"
     f for(self): [AudioTrack]
   }
   type AudioWorklet: Worklet {
@@ -763,7 +839,7 @@ pub extern "js" {
   type AutofillEvent: Event {
     f new(type: string, event_init_dict?: AutofillEventInit): AutofillEvent
     let autofill_values: [AutofillValueEntry] = "autofillValues"
-    let refill: Option<f(): Task<_>>
+    let refill: Option<f()>
   }
   type BackgroundFetchManager {
     f fetch(self, id: string, requests: Request | string | [Request | string], options?: BackgroundFetchOptions): Task<Result<BackgroundFetchRegistration, BrowserError>>
@@ -1282,6 +1358,7 @@ pub extern "js" {
     f append_rule(self, rule: string) = "appendRule"
     f delete_rule(self, select: string) = "deleteRule"
     f find_rule(self, select: string): Option<CSSKeyframeRule> = "findRule"
+    f get(self, index: u32): Option<CSSKeyframeRule> = "[]"
     f for(self): [CSSKeyframeRule]
   }
   type CSSKeywordValue: CSSStyleValue {
@@ -1367,6 +1444,7 @@ pub extern "js" {
   }
   type CSSNumericArray {
     let length: u32
+    f get(self, index: u32): Option<CSSNumericValue> = "[]"
     f for(self): [CSSNumericValue]
   }
   type CSSNumericValue: CSSStyleValue {
@@ -1506,9 +1584,9 @@ pub extern "js" {
     let selector_text: string = "selectorText"
     f pseudo(self, type: string): Option<CSSPseudoElement>
     f get_box_quads(self, options?: BoxQuadOptions): [DOMQuad] = "getBoxQuads"
-    f convert_quad_from_node(self, quad: DOMQuadInit, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertQuadFromNode"
+    f convert_quad_from_node(self, quad: DOMQuadInit | DOMQuad, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertQuadFromNode"
     f convert_rect_from_node(self, rect: DOMRectReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertRectFromNode"
-    f convert_point_from_node(self, point: DOMPointInit, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMPoint = "convertPointFromNode"
+    f convert_point_from_node(self, point: DOMPointInit | DOMPointReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMPoint = "convertPointFromNode"
   }
   type CSSRGB: CSSColorValue {
     f new(r: f64 | CSSNumericValue | string | CSSKeywordValue, g: f64 | CSSNumericValue | string | CSSKeywordValue, b: f64 | CSSNumericValue | string | CSSKeywordValue, alpha?: f64 | CSSNumericValue | string | CSSKeywordValue): CSSRGB
@@ -2402,6 +2480,8 @@ pub extern "js" {
     let length: u32
     let is_2d: boolean = "is2D"
     f to_matrix(self): DOMMatrix = "toMatrix"
+    f get(self, index: u32): Option<CSSTransformComponent> = "[]"
+    f set(self, index: u32, value: CSSTransformComponent) = "[]="
     f for(self): [CSSTransformComponent]
   }
   type CSSTransition: Animation {
@@ -2421,6 +2501,8 @@ pub extern "js" {
   type CSSUnparsedValue: CSSStyleValue {
     f new(members: [string | CSSVariableReferenceValue]): CSSUnparsedValue
     let length: u32
+    f get(self, index: u32): Option<string | CSSVariableReferenceValue> = "[]"
+    f set(self, index: u32, value: string | CSSVariableReferenceValue) = "[]="
     f for(self): [string | CSSVariableReferenceValue]
   }
   type CSSVariableReferenceValue {
@@ -2456,7 +2538,7 @@ pub extern "js" {
     f add_color_stop(self, offset: f64, color: string) = "addColorStop"
   }
   type CanvasPattern {
-    f set_transform(self, transform?: DOMMatrix2DInit) = "setTransform"
+    f set_transform(self, transform?: DOMMatrix2DInit | DOMMatrixReadOnly) = "setTransform"
   }
   type CanvasRenderingContext2D {
     let canvas: HTMLCanvasElement
@@ -2471,7 +2553,7 @@ pub extern "js" {
     f transform(self, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64)
     f get_transform(self): DOMMatrix = "getTransform"
     f set_transform(self, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) = "setTransform"
-    f set_transform(self, transform?: DOMMatrix2DInit) = "setTransform"
+    f set_transform(self, transform?: DOMMatrix2DInit | DOMMatrixReadOnly) = "setTransform"
     f reset_transform(self) = "resetTransform"
     global_alpha: f64 = "globalAlpha"
     global_composite_operation: string = "globalCompositeOperation"
@@ -2539,7 +2621,7 @@ pub extern "js" {
     f bezier_curve_to(self, cp1x: f64, cp1y: f64, cp2x: f64, cp2y: f64, x: f64, y: f64) = "bezierCurveTo"
     f arc_to(self, x1: f64, y1: f64, x2: f64, y2: f64, radius: f64) = "arcTo"
     f rect(self, x: f64, y: f64, w: f64, h: f64)
-    f round_rect(self, x: f64, y: f64, w: f64, h: f64, radii?: f64 | DOMPointInit | [f64 | DOMPointInit]) = "roundRect"
+    f round_rect(self, x: f64, y: f64, w: f64, h: f64, radii?: f64 | DOMPointInit | DOMPointReadOnly | [f64 | DOMPointInit | DOMPointReadOnly]) = "roundRect"
     f arc(self, x: f64, y: f64, radius: f64, start_angle: f64, end_angle: f64, counterclockwise?: boolean)
     f ellipse(self, x: f64, y: f64, radius_x: f64, radius_y: f64, rotation: f64, start_angle: f64, end_angle: f64, counterclockwise?: boolean)
   }
@@ -2628,7 +2710,7 @@ pub extern "js" {
     let clipboard_data: Option<DataTransfer> = "clipboardData"
   }
   type ClipboardItem {
-    f new(items: Map<string, Task<string | Blob>>, options?: ClipboardItemOptions): ClipboardItem
+    f new(items: Map<string, string | Blob | Task<string | Blob>>, options?: ClipboardItemOptions): ClipboardItem
     let presentation_style: PresentationStyle = "presentationStyle"
     let types: [string]
     f get_type(self, type: string): Task<Result<Blob, BrowserError>> = "getType"
@@ -2841,7 +2923,7 @@ pub extern "js" {
   }
   type DOMMatrix: DOMMatrixReadOnly {
     f new(init?: string | [f64]): DOMMatrix
-    f from_matrix(other?: DOMMatrixInit): DOMMatrix = "fromMatrix"
+    f from_matrix(other?: DOMMatrixInit | DOMMatrixReadOnly): DOMMatrix = "fromMatrix"
     f from_float32_array(array32: Float32Array): DOMMatrix = "fromFloat32Array"
     f from_float64_array(array64: Float64Array): DOMMatrix = "fromFloat64Array"
     a: f64
@@ -2866,8 +2948,8 @@ pub extern "js" {
     m42: f64
     m43: f64
     m44: f64
-    f multiply_self(self, other?: DOMMatrixInit): DOMMatrix = "multiplySelf"
-    f pre_multiply_self(self, other?: DOMMatrixInit): DOMMatrix = "preMultiplySelf"
+    f multiply_self(self, other?: DOMMatrixInit | DOMMatrixReadOnly): DOMMatrix = "multiplySelf"
+    f pre_multiply_self(self, other?: DOMMatrixInit | DOMMatrixReadOnly): DOMMatrix = "preMultiplySelf"
     f translate_self(self, tx?: f64, ty?: f64, tz?: f64): DOMMatrix = "translateSelf"
     f scale_self(self, scale_x?: f64, scale_y?: f64, scale_z?: f64, origin_x?: f64, origin_y?: f64, origin_z?: f64): DOMMatrix = "scaleSelf"
     f scale3d_self(self, scale?: f64, origin_x?: f64, origin_y?: f64, origin_z?: f64): DOMMatrix = "scale3dSelf"
@@ -2881,7 +2963,7 @@ pub extern "js" {
   }
   type DOMMatrixReadOnly {
     f new(init?: string | [f64]): DOMMatrixReadOnly
-    f from_matrix(other?: DOMMatrixInit): DOMMatrixReadOnly = "fromMatrix"
+    f from_matrix(other?: DOMMatrixInit | DOMMatrixReadOnly): DOMMatrixReadOnly = "fromMatrix"
     f from_float32_array(array32: Float32Array): DOMMatrixReadOnly = "fromFloat32Array"
     f from_float64_array(array64: Float64Array): DOMMatrixReadOnly = "fromFloat64Array"
     let a: f64
@@ -2917,11 +2999,11 @@ pub extern "js" {
     f rotate_axis_angle(self, x?: f64, y?: f64, z?: f64, angle?: f64): DOMMatrix = "rotateAxisAngle"
     f skew_x(self, sx?: f64): DOMMatrix = "skewX"
     f skew_y(self, sy?: f64): DOMMatrix = "skewY"
-    f multiply(self, other?: DOMMatrixInit): DOMMatrix
+    f multiply(self, other?: DOMMatrixInit | DOMMatrixReadOnly): DOMMatrix
     f flip_x(self): DOMMatrix = "flipX"
     f flip_y(self): DOMMatrix = "flipY"
     f inverse(self): DOMMatrix
-    f transform_point(self, point?: DOMPointInit): DOMPoint = "transformPoint"
+    f transform_point(self, point?: DOMPointInit | DOMPointReadOnly): DOMPoint = "transformPoint"
     f to_float32_array(self): Float32Array = "toFloat32Array"
     f to_float64_array(self): Float64Array = "toFloat64Array"
     f to_json(self): JsValue = "toJSON"
@@ -2933,7 +3015,7 @@ pub extern "js" {
   }
   type DOMPoint: DOMPointReadOnly {
     f new(x?: f64, y?: f64, z?: f64, w?: f64): DOMPoint
-    f from_point(other?: DOMPointInit): DOMPoint = "fromPoint"
+    f from_point(other?: DOMPointInit | DOMPointReadOnly): DOMPoint = "fromPoint"
     x: f64
     y: f64
     z: f64
@@ -2941,18 +3023,18 @@ pub extern "js" {
   }
   type DOMPointReadOnly {
     f new(x?: f64, y?: f64, z?: f64, w?: f64): DOMPointReadOnly
-    f from_point(other?: DOMPointInit): DOMPointReadOnly = "fromPoint"
+    f from_point(other?: DOMPointInit | DOMPointReadOnly): DOMPointReadOnly = "fromPoint"
     let x: f64
     let y: f64
     let z: f64
     let w: f64
-    f matrix_transform(self, matrix?: DOMMatrixInit): DOMPoint = "matrixTransform"
+    f matrix_transform(self, matrix?: DOMMatrixInit | DOMMatrixReadOnly): DOMPoint = "matrixTransform"
     f to_json(self): JsValue = "toJSON"
   }
   type DOMQuad {
-    f new(p1?: DOMPointInit, p2?: DOMPointInit, p3?: DOMPointInit, p4?: DOMPointInit): DOMQuad
-    f from_rect(other?: DOMRectInit): DOMQuad = "fromRect"
-    f from_quad(other?: DOMQuadInit): DOMQuad = "fromQuad"
+    f new(p1?: DOMPointInit | DOMPointReadOnly, p2?: DOMPointInit | DOMPointReadOnly, p3?: DOMPointInit | DOMPointReadOnly, p4?: DOMPointInit | DOMPointReadOnly): DOMQuad
+    f from_rect(other?: DOMRectInit | DOMRectReadOnly): DOMQuad = "fromRect"
+    f from_quad(other?: DOMQuadInit | DOMQuad): DOMQuad = "fromQuad"
     let p1: DOMPoint
     let p2: DOMPoint
     let p3: DOMPoint
@@ -2962,7 +3044,7 @@ pub extern "js" {
   }
   type DOMRect: DOMRectReadOnly {
     f new(x?: f64, y?: f64, width?: f64, height?: f64): DOMRect
-    f from_rect(other?: DOMRectInit): DOMRect = "fromRect"
+    f from_rect(other?: DOMRectInit | DOMRectReadOnly): DOMRect = "fromRect"
     x: f64
     y: f64
     width: f64
@@ -2975,7 +3057,7 @@ pub extern "js" {
   }
   type DOMRectReadOnly {
     f new(x?: f64, y?: f64, width?: f64, height?: f64): DOMRectReadOnly
-    f from_rect(other?: DOMRectInit): DOMRectReadOnly = "fromRect"
+    f from_rect(other?: DOMRectInit | DOMRectReadOnly): DOMRectReadOnly = "fromRect"
     let x: f64
     let y: f64
     let width: f64
@@ -2992,7 +3074,11 @@ pub extern "js" {
     f contains(self, string: string): boolean
     f for(self): [string]
   }
-  type DOMStringMap {}
+  type DOMStringMap {
+    f get(self, name: string): Option<string> = "[]"
+    f set(self, name: string, value: string) = "[]="
+    f delete(self, name: string) = "delete []"
+  }
   type DOMTokenList {
     let length: u32
     f item(self, index: u32): Option<string>
@@ -3037,6 +3123,7 @@ pub extern "js" {
     f add(self, data: File): Option<DataTransferItem>
     f remove(self, index: u32)
     f clear(self)
+    f get(self, index: u32): Option<DataTransferItem> = "[]"
     f for(self): [DataTransferItem]
   }
   type DecompressionStream {
@@ -3102,7 +3189,7 @@ pub extern "js" {
   type Document: Node {
     let root_element: Option<SVGSVGElement> = "rootElement"
     let named_flows: NamedFlowMap = "namedFlows"
-    f start_view_transition(self, callback_options?: f(): Task<JsValue> | StartViewTransitionOptions): ViewTransition = "startViewTransition"
+    f start_view_transition(self, callback_options?: f() | StartViewTransitionOptions): ViewTransition = "startViewTransition"
     let active_view_transition: Option<ViewTransition> = "activeViewTransition"
     f element_from_point(self, x: f64, y: f64): Option<Element> = "elementFromPoint"
     f elements_from_point(self, x: f64, y: f64): [Element] = "elementsFromPoint"
@@ -3215,9 +3302,9 @@ pub extern "js" {
     let model_context: ModelContext = "modelContext"
     let fonts: FontFaceSet
     f get_box_quads(self, options?: BoxQuadOptions): [DOMQuad] = "getBoxQuads"
-    f convert_quad_from_node(self, quad: DOMQuadInit, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertQuadFromNode"
+    f convert_quad_from_node(self, quad: DOMQuadInit | DOMQuad, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertQuadFromNode"
     f convert_rect_from_node(self, rect: DOMRectReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertRectFromNode"
-    f convert_point_from_node(self, point: DOMPointInit, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMPoint = "convertPointFromNode"
+    f convert_point_from_node(self, point: DOMPointInit | DOMPointReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMPoint = "convertPointFromNode"
     f get_element_by_id(self, element_id: string): Option<Element> = "getElementById"
     let style_sheets: StyleSheetList = "styleSheets"
     adopted_style_sheets: [CSSStyleSheet] = "adoptedStyleSheets"
@@ -3368,7 +3455,7 @@ pub extern "js" {
   }
   type DocumentPictureInPicture: EventTarget {
     f request_window(self, options?: DocumentPictureInPictureOptions): Task<Result<Window, BrowserError>> = "requestWindow"
-    let window: Window
+    let window: Option<Window>
     onenter: Option<f(DocumentPictureInPictureEvent)>
   }
   type DocumentPictureInPictureEvent: Event {
@@ -3519,7 +3606,7 @@ pub extern "js" {
     f pseudo(self, type: string): Option<CSSPseudoElement>
     let part: DOMTokenList
     f computed_style_map(self): StylePropertyMapReadOnly = "computedStyleMap"
-    f start_view_transition(self, callback_options?: f(): Task<JsValue> | StartViewTransitionOptions): ViewTransition = "startViewTransition"
+    f start_view_transition(self, callback_options?: f() | StartViewTransitionOptions): ViewTransition = "startViewTransition"
     let active_view_transition: Option<ViewTransition> = "activeViewTransition"
     f get_client_rects(self): DOMRectList = "getClientRects"
     f get_bounding_client_rect(self): DOMRect = "getBoundingClientRect"
@@ -3603,9 +3690,9 @@ pub extern "js" {
     let region_overset: string = "regionOverset"
     f get_region_flow_ranges(self): Option<[Range]> = "getRegionFlowRanges"
     f get_box_quads(self, options?: BoxQuadOptions): [DOMQuad] = "getBoxQuads"
-    f convert_quad_from_node(self, quad: DOMQuadInit, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertQuadFromNode"
+    f convert_quad_from_node(self, quad: DOMQuadInit | DOMQuad, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertQuadFromNode"
     f convert_rect_from_node(self, rect: DOMRectReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertRectFromNode"
-    f convert_point_from_node(self, point: DOMPointInit, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMPoint = "convertPointFromNode"
+    f convert_point_from_node(self, point: DOMPointInit | DOMPointReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMPoint = "convertPointFromNode"
     let children: HTMLCollection
     let first_element_child: Option<Element> = "firstElementChild"
     let last_element_child: Option<Element> = "lastElementChild"
@@ -3914,6 +4001,7 @@ pub extern "js" {
     f get_directory_handle(self, name: string, options?: FileSystemGetDirectoryOptions): Task<Result<FileSystemDirectoryHandle, BrowserError>> = "getDirectoryHandle"
     f remove_entry(self, name: string, options?: FileSystemRemoveOptions): Task<Result<_, BrowserError>> = "removeEntry"
     f resolve(self, possible_descendant: FileSystemHandle): Task<Result<Option<[string]>, BrowserError>>
+    f entries(self): Task<Result<[(string, FileSystemHandle)], BrowserError>> = "for await entries"
   }
   type FileSystemDirectoryReader {
     f read_entries(self, success_callback: f([FileSystemEntry]), error_callback?: f(DOMException)) = "readEntries"
@@ -3987,10 +4075,12 @@ pub extern "js" {
     let length: u32
     let usable_with_light_background: boolean = "usableWithLightBackground"
     let usable_with_dark_background: boolean = "usableWithDarkBackground"
+    f get(self, index: u32): Option<string> = "[]"
     f for(self): [string]
   }
   type FontFacePalettes {
     let length: u32
+    f get(self, index: u32): Option<FontFacePalette> = "[]"
     f for(self): [FontFacePalette]
   }
   type FontFaceSet: EventTarget {
@@ -4621,7 +4711,7 @@ pub extern "js" {
     f new(): HTMLCanvasElement
     width: u32
     height: u32
-    f get_context(self, context_id: string, options?: JsValue): Option<CanvasRenderingContext2D | ImageBitmapRenderingContext | WebGLRenderingContext | WebGL2RenderingContext | GPUCanvasContext> = "getContext"
+    f get_context(self, context_id: string, options?: CanvasRenderingContext2DSettings | WebGLContextAttributes | ImageBitmapRenderingContextSettings): Option<ContextOf<context_id>> = "getContext"
     f to_data_url(self, type?: string, quality?: JsValue): string = "toDataURL"
     f to_blob(self, callback: f(Option<Blob>), type?: string, quality?: JsValue) = "toBlob"
     f transfer_control_to_offscreen(self): OffscreenCanvas = "transferControlToOffscreen"
@@ -4892,6 +4982,7 @@ pub extern "js" {
     f reset(self)
     f check_validity(self): boolean = "checkValidity"
     f report_validity(self): boolean = "reportValidity"
+    f get(self, index: u32): Option<Element> = "[]"
     f for(self): [Element]
   }
   type HTMLFrameElement: HTMLElement {
@@ -5327,6 +5418,7 @@ pub extern "js" {
     f add(self, element: HTMLOptionElement | HTMLOptGroupElement, before?: Option<HTMLElement | i32>)
     f remove(self, index: i32)
     selected_index: i32 = "selectedIndex"
+    f set(self, index: u32, value: Option<HTMLOptionElement>) = "[]="
   }
   type HTMLOutputElement: HTMLElement {
     f new(): HTMLOutputElement
@@ -5429,6 +5521,7 @@ pub extern "js" {
     f set_custom_validity(self, error: string) = "setCustomValidity"
     f show_picker(self) = "showPicker"
     let labels: NodeList
+    f set(self, index: u32, value: Option<HTMLOptionElement>) = "[]="
     f for(self): [HTMLOptionElement]
   }
   type HTMLSelectedContentElement: HTMLElement {
@@ -5663,7 +5756,7 @@ pub extern "js" {
     let new_url: string = "newURL"
   }
   type Headers {
-    f new(init?: [(string, string)] | Map<string, string>): Headers
+    f new(init?: [(string, string)] | Map<string, string> | Headers): Headers
     f append(self, name: string, value: string)
     f delete(self, name: string)
     f get(self, name: string): Option<string>
@@ -5900,6 +5993,7 @@ pub extern "js" {
     let length: u32
     let selected_index: i32 = "selectedIndex"
     let selected_track: Option<ImageTrack> = "selectedTrack"
+    f get(self, index: u32): Option<ImageTrack> = "[]"
     f for(self): [ImageTrack]
   }
   type Ink {
@@ -6114,8 +6208,8 @@ pub extern "js" {
     let mode: LockMode
   }
   type LockManager {
-    f request(self, name: string, callback: f(Option<Lock>): Task<JsValue>): Task<Result<JsValue, BrowserError>>
-    f request(self, name: string, options: LockOptions, callback: f(Option<Lock>): Task<JsValue>): Task<Result<JsValue, BrowserError>>
+    f request(self, name: string, callback: f(Option<Lock>)): Task<Result<JsValue, BrowserError>>
+    f request(self, name: string, options: LockOptions, callback: f(Option<Lock>)): Task<Result<JsValue, BrowserError>>
     f query(self): Task<Result<LockManagerSnapshot, BrowserError>>
   }
   type MIDIAccess: EventTarget {
@@ -6899,7 +6993,7 @@ pub extern "js" {
   }
   type NavigationPrecommitController {
     f redirect(self, url: string, options?: NavigationNavigateOptions)
-    f add_handler(self, handler: f(): Task<_>) = "addHandler"
+    f add_handler(self, handler: f()) = "addHandler"
   }
   type NavigationPreloadManager {
     f enable(self): Task<Result<_, BrowserError>>
@@ -7238,7 +7332,7 @@ pub extern "js" {
     f new(width: f64, height: f64): OffscreenCanvas
     width: f64
     height: f64
-    f get_context(self, context_id: OffscreenRenderingContextId, options?: JsValue): Option<OffscreenCanvasRenderingContext2D | ImageBitmapRenderingContext | WebGLRenderingContext | WebGL2RenderingContext | GPUCanvasContext> = "getContext"
+    f get_context(self, context_id: OffscreenRenderingContextId, options?: CanvasRenderingContext2DSettings | WebGLContextAttributes | ImageBitmapRenderingContextSettings): Option<OffscreenContextOf<context_id>> = "getContext"
     f transfer_to_image_bitmap(self): ImageBitmap = "transferToImageBitmap"
     f convert_to_blob(self, options?: ImageEncodeOptions): Task<Result<Blob, BrowserError>> = "convertToBlob"
     oncontextlost: Option<f(Event)>
@@ -7257,7 +7351,7 @@ pub extern "js" {
     f transform(self, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64)
     f get_transform(self): DOMMatrix = "getTransform"
     f set_transform(self, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) = "setTransform"
-    f set_transform(self, transform?: DOMMatrix2DInit) = "setTransform"
+    f set_transform(self, transform?: DOMMatrix2DInit | DOMMatrixReadOnly) = "setTransform"
     f reset_transform(self) = "resetTransform"
     global_alpha: f64 = "globalAlpha"
     global_composite_operation: string = "globalCompositeOperation"
@@ -7323,7 +7417,7 @@ pub extern "js" {
     f bezier_curve_to(self, cp1x: f64, cp1y: f64, cp2x: f64, cp2y: f64, x: f64, y: f64) = "bezierCurveTo"
     f arc_to(self, x1: f64, y1: f64, x2: f64, y2: f64, radius: f64) = "arcTo"
     f rect(self, x: f64, y: f64, w: f64, h: f64)
-    f round_rect(self, x: f64, y: f64, w: f64, h: f64, radii?: f64 | DOMPointInit | [f64 | DOMPointInit]) = "roundRect"
+    f round_rect(self, x: f64, y: f64, w: f64, h: f64, radii?: f64 | DOMPointInit | DOMPointReadOnly | [f64 | DOMPointInit | DOMPointReadOnly]) = "roundRect"
     f arc(self, x: f64, y: f64, radius: f64, start_angle: f64, end_angle: f64, counterclockwise?: boolean)
     f ellipse(self, x: f64, y: f64, radius_x: f64, radius_y: f64, rotation: f64, start_angle: f64, end_angle: f64, counterclockwise?: boolean)
   }
@@ -7400,7 +7494,7 @@ pub extern "js" {
   }
   type Path2D {
     f new(path?: Path2D | string): Path2D
-    f add_path(self, path: Path2D, transform?: DOMMatrix2DInit) = "addPath"
+    f add_path(self, path: Path2D, transform?: DOMMatrix2DInit | DOMMatrixReadOnly) = "addPath"
     f close_path(self) = "closePath"
     f move_to(self, x: f64, y: f64) = "moveTo"
     f line_to(self, x: f64, y: f64) = "lineTo"
@@ -7408,7 +7502,7 @@ pub extern "js" {
     f bezier_curve_to(self, cp1x: f64, cp1y: f64, cp2x: f64, cp2y: f64, x: f64, y: f64) = "bezierCurveTo"
     f arc_to(self, x1: f64, y1: f64, x2: f64, y2: f64, radius: f64) = "arcTo"
     f rect(self, x: f64, y: f64, w: f64, h: f64)
-    f round_rect(self, x: f64, y: f64, w: f64, h: f64, radii?: f64 | DOMPointInit | [f64 | DOMPointInit]) = "roundRect"
+    f round_rect(self, x: f64, y: f64, w: f64, h: f64, radii?: f64 | DOMPointInit | DOMPointReadOnly | [f64 | DOMPointInit | DOMPointReadOnly]) = "roundRect"
     f arc(self, x: f64, y: f64, radius: f64, start_angle: f64, end_angle: f64, counterclockwise?: boolean)
     f ellipse(self, x: f64, y: f64, radius_x: f64, radius_y: f64, rotation: f64, start_angle: f64, end_angle: f64, counterclockwise?: boolean)
   }
@@ -7423,7 +7517,7 @@ pub extern "js" {
   }
   type PaymentRequest: EventTarget {
     f new(method_data: [PaymentMethodData], details: PaymentDetailsInit, options?: PaymentOptions): PaymentRequest
-    f show(self, details_promise?: Task<PaymentDetailsUpdate>): Task<Result<PaymentResponse, BrowserError>>
+    f show(self, details_promise?: PaymentDetailsUpdate | Task<PaymentDetailsUpdate>): Task<Result<PaymentResponse, BrowserError>>
     f abort(self): Task<Result<_, BrowserError>>
     f can_make_payment(self): Task<Result<boolean, BrowserError>> = "canMakePayment"
     let id: string
@@ -7438,7 +7532,7 @@ pub extern "js" {
   }
   type PaymentRequestUpdateEvent: Event {
     f new(type: string, event_init_dict?: PaymentRequestUpdateEventInit): PaymentRequestUpdateEvent
-    f update_with(self, details_promise: Task<PaymentDetailsUpdate>) = "updateWith"
+    f update_with(self, details_promise: PaymentDetailsUpdate | Task<PaymentDetailsUpdate>) = "updateWith"
   }
   type PaymentResponse: EventTarget {
     f to_json(self): JsValue = "toJSON"
@@ -8049,10 +8143,10 @@ pub extern "js" {
     f gather(self, options?: RTCIceGatherOptions)
     f start(self, remote_parameters?: RTCIceParameters, role?: RTCIceRole)
     f stop(self)
-    f add_remote_candidate(self, remote_candidate?: RTCIceCandidateInit) = "addRemoteCandidate"
+    f add_remote_candidate(self, remote_candidate?: RTCIceCandidateInit | RTCIceCandidate) = "addRemoteCandidate"
     onerror: Option<f(Event)>
     onicecandidate: Option<f(RTCPeerConnectionIceEvent)>
-    let role: RTCIceRole
+    let role: Option<RTCIceRole>
     let component: RTCIceComponent
     let state: RTCIceTransportState
     let gathering_state: RTCIceGathererState = "gatheringState"
@@ -8084,18 +8178,18 @@ pub extern "js" {
     f create_offer(self, success_callback: f(RTCSessionDescriptionInit), failure_callback: f(DOMException), options?: RTCOfferOptions): Task<Result<_, BrowserError>> = "createOffer"
     f create_answer(self, options?: RTCAnswerOptions): Task<Result<RTCSessionDescriptionInit, BrowserError>> = "createAnswer"
     f create_answer(self, success_callback: f(RTCSessionDescriptionInit), failure_callback: f(DOMException)): Task<Result<_, BrowserError>> = "createAnswer"
-    f set_local_description(self, description?: RTCLocalSessionDescriptionInit): Task<Result<_, BrowserError>> = "setLocalDescription"
-    f set_local_description(self, description: RTCLocalSessionDescriptionInit, success_callback: f(), failure_callback: f(DOMException)): Task<Result<_, BrowserError>> = "setLocalDescription"
+    f set_local_description(self, description?: RTCLocalSessionDescriptionInit | RTCSessionDescriptionInit | RTCSessionDescription): Task<Result<_, BrowserError>> = "setLocalDescription"
+    f set_local_description(self, description: RTCLocalSessionDescriptionInit | RTCSessionDescriptionInit | RTCSessionDescription, success_callback: f(), failure_callback: f(DOMException)): Task<Result<_, BrowserError>> = "setLocalDescription"
     let local_description: Option<RTCSessionDescription> = "localDescription"
     let current_local_description: Option<RTCSessionDescription> = "currentLocalDescription"
     let pending_local_description: Option<RTCSessionDescription> = "pendingLocalDescription"
-    f set_remote_description(self, description: RTCSessionDescriptionInit): Task<Result<_, BrowserError>> = "setRemoteDescription"
-    f set_remote_description(self, description: RTCSessionDescriptionInit, success_callback: f(), failure_callback: f(DOMException)): Task<Result<_, BrowserError>> = "setRemoteDescription"
+    f set_remote_description(self, description: RTCSessionDescriptionInit | RTCSessionDescription): Task<Result<_, BrowserError>> = "setRemoteDescription"
+    f set_remote_description(self, description: RTCSessionDescriptionInit | RTCSessionDescription, success_callback: f(), failure_callback: f(DOMException)): Task<Result<_, BrowserError>> = "setRemoteDescription"
     let remote_description: Option<RTCSessionDescription> = "remoteDescription"
     let current_remote_description: Option<RTCSessionDescription> = "currentRemoteDescription"
     let pending_remote_description: Option<RTCSessionDescription> = "pendingRemoteDescription"
-    f add_ice_candidate(self, candidate?: RTCIceCandidateInit): Task<Result<_, BrowserError>> = "addIceCandidate"
-    f add_ice_candidate(self, candidate: RTCIceCandidateInit, success_callback: f(), failure_callback: f(DOMException)): Task<Result<_, BrowserError>> = "addIceCandidate"
+    f add_ice_candidate(self, candidate?: RTCIceCandidateInit | RTCIceCandidate): Task<Result<_, BrowserError>> = "addIceCandidate"
+    f add_ice_candidate(self, candidate: RTCIceCandidateInit | RTCIceCandidate, success_callback: f(), failure_callback: f(DOMException)): Task<Result<_, BrowserError>> = "addIceCandidate"
     let signaling_state: RTCSignalingState = "signalingState"
     let ice_gathering_state: RTCIceGatheringState = "iceGatheringState"
     let ice_connection_state: RTCIceConnectionState = "iceConnectionState"
@@ -8198,7 +8292,7 @@ pub extern "js" {
     onstatechange: Option<f(Event)>
   }
   type RTCSessionDescription {
-    f new(description_init_dict: RTCSessionDescriptionInit): RTCSessionDescription
+    f new(description_init_dict: RTCSessionDescriptionInit | RTCSessionDescription): RTCSessionDescription
     let type: RTCSdpType
     let sdp: string
     f to_json(self): RTCSessionDescriptionInit = "toJSON"
@@ -8259,14 +8353,16 @@ pub extern "js" {
     f error(self, e?: JsValue)
   }
   type ReadableStream {
-    f new(underlying_source?: JsValue, strategy?: QueuingStrategy): ReadableStream
+    f new(underlying_source?: JsValue, strategy?: QueuingStrategy | CountQueuingStrategy | ByteLengthQueuingStrategy): ReadableStream
     f from(async_iterable: [JsValue]): ReadableStream
     let locked: boolean
     f cancel(self, reason?: JsValue): Task<Result<_, BrowserError>>
-    f get_reader(self, options?: ReadableStreamGetReaderOptions): ReadableStreamDefaultReader | ReadableStreamBYOBReader = "getReader"
-    f pipe_through(self, transform: ReadableWritablePair, options?: StreamPipeOptions): ReadableStream = "pipeThrough"
+    f get_reader(self): ReadableStreamDefaultReader = "getReader"
+    f get_reader(self, options: ReadableStreamGetReaderOptions): ReadableStreamBYOBReader = "getReader"
+    f pipe_through(self, transform: ReadableWritablePair | TransformStream | CompressionStream | DecompressionStream | TextDecoderStream | TextEncoderStream, options?: StreamPipeOptions): ReadableStream = "pipeThrough"
     f pipe_to(self, destination: WritableStream, options?: StreamPipeOptions): Task<Result<_, BrowserError>> = "pipeTo"
     f tee(self): [ReadableStream]
+    f values(self): Task<Result<[JsValue], BrowserError>> = "for await values"
   }
   type ReadableStreamBYOBReader {
     f new(stream: ReadableStream): ReadableStreamBYOBReader
@@ -8958,8 +9054,8 @@ pub extern "js" {
   type SVGGElement: SVGGraphicsElement {}
   type SVGGeometryElement: SVGGraphicsElement {
     let path_length: SVGAnimatedNumber = "pathLength"
-    f is_point_in_fill(self, point?: DOMPointInit): boolean = "isPointInFill"
-    f is_point_in_stroke(self, point?: DOMPointInit): boolean = "isPointInStroke"
+    f is_point_in_fill(self, point?: DOMPointInit | DOMPointReadOnly): boolean = "isPointInFill"
+    f is_point_in_stroke(self, point?: DOMPointInit | DOMPointReadOnly): boolean = "isPointInStroke"
     f get_total_length(self): f64 = "getTotalLength"
     f get_point_at_length(self, distance: f64): DOMPoint = "getPointAtLength"
   }
@@ -9020,6 +9116,7 @@ pub extern "js" {
     f replace_item(self, new_item: SVGLength, index: u32): SVGLength = "replaceItem"
     f remove_item(self, index: u32): SVGLength = "removeItem"
     f append_item(self, new_item: SVGLength): SVGLength = "appendItem"
+    f set(self, index: u32, value: SVGLength) = "[]="
     f for(self): [SVGLength]
   }
   type SVGLineElement: SVGGeometryElement {
@@ -9080,6 +9177,7 @@ pub extern "js" {
     f replace_item(self, new_item: SVGNumber, index: u32): SVGNumber = "replaceItem"
     f remove_item(self, index: u32): SVGNumber = "removeItem"
     f append_item(self, new_item: SVGNumber): SVGNumber = "appendItem"
+    f set(self, index: u32, value: SVGNumber) = "[]="
     f for(self): [SVGNumber]
   }
   type SVGPathElement: SVGGeometryElement {
@@ -9116,6 +9214,7 @@ pub extern "js" {
     f replace_item(self, new_item: DOMPoint, index: u32): DOMPoint = "replaceItem"
     f remove_item(self, index: u32): DOMPoint = "removeItem"
     f append_item(self, new_item: DOMPoint): DOMPoint = "appendItem"
+    f set(self, index: u32, value: DOMPoint) = "[]="
     f for(self): [DOMPoint]
   }
   type SVGPolygonElement: SVGGeometryElement {
@@ -9179,7 +9278,7 @@ pub extern "js" {
     f create_svg_matrix(self): DOMMatrix = "createSVGMatrix"
     f create_svg_rect(self): DOMRect = "createSVGRect"
     f create_svg_transform(self): SVGTransform = "createSVGTransform"
-    f create_svg_transform_from_matrix(self, matrix?: DOMMatrix2DInit): SVGTransform = "createSVGTransformFromMatrix"
+    f create_svg_transform_from_matrix(self, matrix?: DOMMatrix2DInit | DOMMatrixReadOnly): SVGTransform = "createSVGTransformFromMatrix"
     f get_element_by_id(self, element_id: string): Option<Element> = "getElementById"
     f suspend_redraw(self, max_wait_milliseconds: u32): u32 = "suspendRedraw"
     f unsuspend_redraw(self, suspend_handle_id: u32) = "unsuspendRedraw"
@@ -9234,6 +9333,7 @@ pub extern "js" {
     f replace_item(self, new_item: string, index: u32): string = "replaceItem"
     f remove_item(self, index: u32): string = "removeItem"
     f append_item(self, new_item: string): string = "appendItem"
+    f set(self, index: u32, value: string) = "[]="
     f for(self): [string]
   }
   type SVGStyleElement: SVGElement {
@@ -9262,7 +9362,7 @@ pub extern "js" {
     f get_end_position_of_char(self, charnum: u32): DOMPoint = "getEndPositionOfChar"
     f get_extent_of_char(self, charnum: u32): DOMRect = "getExtentOfChar"
     f get_rotation_of_char(self, charnum: u32): f64 = "getRotationOfChar"
-    f get_char_num_at_position(self, point?: DOMPointInit): i32 = "getCharNumAtPosition"
+    f get_char_num_at_position(self, point?: DOMPointInit | DOMPointReadOnly): i32 = "getCharNumAtPosition"
     f select_sub_string(self, charnum: u32, nchars: u32) = "selectSubString"
   }
   type SVGTextElement: SVGTextPositioningElement {}
@@ -9301,7 +9401,7 @@ pub extern "js" {
     let type: i32
     let matrix: DOMMatrix
     let angle: f64
-    f set_matrix(self, matrix?: DOMMatrix2DInit) = "setMatrix"
+    f set_matrix(self, matrix?: DOMMatrix2DInit | DOMMatrixReadOnly) = "setMatrix"
     f set_translate(self, tx: f64, ty: f64) = "setTranslate"
     f set_scale(self, sx: f64, sy: f64) = "setScale"
     f set_rotate(self, angle: f64, cx: f64, cy: f64) = "setRotate"
@@ -9318,8 +9418,9 @@ pub extern "js" {
     f replace_item(self, new_item: SVGTransform, index: u32): SVGTransform = "replaceItem"
     f remove_item(self, index: u32): SVGTransform = "removeItem"
     f append_item(self, new_item: SVGTransform): SVGTransform = "appendItem"
-    f create_svg_transform_from_matrix(self, matrix?: DOMMatrix2DInit): SVGTransform = "createSVGTransformFromMatrix"
+    f create_svg_transform_from_matrix(self, matrix?: DOMMatrix2DInit | DOMMatrixReadOnly): SVGTransform = "createSVGTransformFromMatrix"
     f consolidate(self): Option<SVGTransform>
+    f set(self, index: u32, value: SVGTransform) = "[]="
     f for(self): [SVGTransform]
   }
   type SVGUnitTypes {
@@ -9590,6 +9691,7 @@ pub extern "js" {
     let length: u32
     onaddsourcebuffer: Option<f(Event)>
     onremovesourcebuffer: Option<f(Event)>
+    f get(self, index: u32): Option<SourceBuffer> = "[]"
     f for(self): [SourceBuffer]
   }
   type SpeechGrammar {
@@ -9891,9 +9993,9 @@ pub extern "js" {
     f split_text(self, offset: u32): Text = "splitText"
     let whole_text: string = "wholeText"
     f get_box_quads(self, options?: BoxQuadOptions): [DOMQuad] = "getBoxQuads"
-    f convert_quad_from_node(self, quad: DOMQuadInit, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertQuadFromNode"
+    f convert_quad_from_node(self, quad: DOMQuadInit | DOMQuad, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertQuadFromNode"
     f convert_rect_from_node(self, rect: DOMRectReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMQuad = "convertRectFromNode"
-    f convert_point_from_node(self, point: DOMPointInit, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMPoint = "convertPointFromNode"
+    f convert_point_from_node(self, point: DOMPointInit | DOMPointReadOnly, from: Text | Element | CSSPseudoElement | Document, options?: ConvertCoordinateOptions): DOMPoint = "convertPointFromNode"
     let assigned_slot: Option<HTMLSlotElement> = "assignedSlot"
   }
   type TextDecoder {
@@ -9983,6 +10085,7 @@ pub extern "js" {
   type TextTrackCueList {
     let length: u32
     f get_cue_by_id(self, id: string): Option<TextTrackCue> = "getCueById"
+    f get(self, index: u32): Option<TextTrackCue> = "[]"
     f for(self): [TextTrackCue]
   }
   type TextTrackList: EventTarget {
@@ -9991,6 +10094,7 @@ pub extern "js" {
     onchange: Option<f(Event)>
     onaddtrack: Option<f(TrackEvent)>
     onremovetrack: Option<f(TrackEvent)>
+    f get(self, index: u32): Option<TextTrack> = "[]"
     f for(self): [TextTrack]
   }
   type TextUpdateEvent: Event {
@@ -10088,7 +10192,7 @@ pub extern "js" {
     let track: Option<VideoTrack | AudioTrack | TextTrack>
   }
   type TransformStream {
-    f new(transformer?: JsValue, writable_strategy?: QueuingStrategy, readable_strategy?: QueuingStrategy): TransformStream
+    f new(transformer?: JsValue, writable_strategy?: QueuingStrategy | CountQueuingStrategy | ByteLengthQueuingStrategy, readable_strategy?: QueuingStrategy | CountQueuingStrategy | ByteLengthQueuingStrategy): TransformStream
     let readable: ReadableStream
     let writable: WritableStream
   }
@@ -10450,6 +10554,7 @@ pub extern "js" {
     onchange: Option<f(Event)>
     onaddtrack: Option<f(TrackEvent)>
     onremovetrack: Option<f(TrackEvent)>
+    f get(self, index: u32): Option<VideoTrack> = "[]"
     f for(self): [VideoTrack]
   }
   type ViewTimeline: ScrollTimeline {
@@ -10744,8 +10849,8 @@ pub extern "js" {
     f instantiate(bytes: BufferSource, import_object?: JsValue, options?: WebAssemblyCompileOptions): Task<Result<WebAssemblyInstantiatedSource, BrowserError>>
     f instantiate(module_object: WebAssemblyModule, import_object?: JsValue): Task<Result<WebAssemblyInstance, BrowserError>>
     let ::js_tag: WebAssemblyTag = "JSTag"
-    f compile_streaming(source: Task<Response>, options?: WebAssemblyCompileOptions): Task<Result<WebAssemblyModule, BrowserError>> = "compileStreaming"
-    f instantiate_streaming(source: Task<Response>, import_object?: JsValue, options?: WebAssemblyCompileOptions): Task<Result<WebAssemblyInstantiatedSource, BrowserError>> = "instantiateStreaming"
+    f compile_streaming(source: Response | Task<Response>, options?: WebAssemblyCompileOptions): Task<Result<WebAssemblyModule, BrowserError>> = "compileStreaming"
+    f instantiate_streaming(source: Response | Task<Response>, import_object?: JsValue, options?: WebAssemblyCompileOptions): Task<Result<WebAssemblyInstantiatedSource, BrowserError>> = "instantiateStreaming"
   }
   type WebGL2RenderingContext {
     let DEPTH_BUFFER_BIT: u32
@@ -11054,7 +11159,7 @@ pub extern "js" {
     f get_context_attributes(self): Option<WebGLContextAttributes> = "getContextAttributes"
     f is_context_lost(self): boolean = "isContextLost"
     f get_supported_extensions(self): Option<[string]> = "getSupportedExtensions"
-    f get_extension(self, name: string): Option<JsValue> = "getExtension"
+    f get_extension(self, name: string): Option<ExtensionOf<name>> = "getExtension"
     f drawing_buffer_storage(self, sized_format: u32, width: u32, height: u32) = "drawingBufferStorage"
     f active_texture(self, texture: u32) = "activeTexture"
     f attach_shader(self, program: WebGLProgram, shader: WebGLShader) = "attachShader"
@@ -11886,7 +11991,7 @@ pub extern "js" {
     f get_context_attributes(self): Option<WebGLContextAttributes> = "getContextAttributes"
     f is_context_lost(self): boolean = "isContextLost"
     f get_supported_extensions(self): Option<[string]> = "getSupportedExtensions"
-    f get_extension(self, name: string): Option<JsValue> = "getExtension"
+    f get_extension(self, name: string): Option<ExtensionOf<name>> = "getExtension"
     f drawing_buffer_storage(self, sized_format: u32, width: u32, height: u32) = "drawingBufferStorage"
     f active_texture(self, texture: u32) = "activeTexture"
     f attach_shader(self, program: WebGLProgram, shader: WebGLShader) = "attachShader"
@@ -12419,7 +12524,7 @@ pub extern "js" {
     let animator_name: string = "animatorName"
   }
   type WritableStream {
-    f new(underlying_sink?: JsValue, strategy?: QueuingStrategy): WritableStream
+    f new(underlying_sink?: JsValue, strategy?: QueuingStrategy | CountQueuingStrategy | ByteLengthQueuingStrategy): WritableStream
     let locked: boolean
     f abort(self, reason?: JsValue): Task<Result<_, BrowserError>>
     f close(self): Task<Result<_, BrowserError>>
@@ -12670,6 +12775,7 @@ pub extern "js" {
   }
   type XRInputSourceArray {
     let length: u32
+    f get(self, index: u32): Option<XRInputSource> = "[]"
     f for(self): [XRInputSource]
   }
   type XRInputSourceEvent: Event {
@@ -12759,7 +12865,7 @@ pub extern "js" {
     onredraw: Option<f(XRLayerEvent)>
   }
   type XRRay {
-    f new(origin?: DOMPointInit, direction?: XRRayDirectionInit): XRRay
+    f new(origin?: DOMPointInit | DOMPointReadOnly, direction?: XRRayDirectionInit): XRRay
     f new(transform: XRRigidTransform): XRRay
     let origin: DOMPointReadOnly
     let direction: DOMPointReadOnly
@@ -12783,7 +12889,7 @@ pub extern "js" {
     let layers: [XRLayer]
   }
   type XRRigidTransform {
-    f new(position?: DOMPointInit, orientation?: DOMPointInit): XRRigidTransform
+    f new(position?: DOMPointInit | DOMPointReadOnly, orientation?: DOMPointInit | DOMPointReadOnly): XRRigidTransform
     let position: DOMPointReadOnly
     let orientation: DOMPointReadOnly
     let matrix: Float32Array
@@ -13121,8 +13227,8 @@ pub extern "js" {
     error: f(DOMException)
   }
   type AudioDecoderSupport = {
-    supported?: boolean
-    config?: AudioDecoderConfig
+    supported: boolean
+    config: AudioDecoderConfig
   }
   type AudioEncoderConfig = {
     aac?: AacEncoderConfig
@@ -13139,8 +13245,8 @@ pub extern "js" {
     error: f(DOMException)
   }
   type AudioEncoderSupport = {
-    supported?: boolean
-    config?: AudioEncoderConfig
+    supported: boolean
+    config: AudioEncoderConfig
   }
   type AudioNodeOptions = {
     channel_count?: u32 = "channelCount"
@@ -13164,8 +13270,8 @@ pub extern "js" {
   }
   type AudioSinkType = "none"
   type AudioTimestamp = {
-    context_time?: f64 = "contextTime"
-    performance_time?: f64 = "performanceTime"
+    context_time: f64 = "contextTime"
+    performance_time: f64 = "performanceTime"
   }
   type AudioWorkletNodeOptions: AudioNodeOptions = {
     number_of_inputs?: u32 = "numberOfInputs"
@@ -13638,8 +13744,8 @@ pub extern "js" {
     origins?: string | [string]
   }
   type CryptoKeyPair = {
-    public_key?: CryptoKey = "publicKey"
-    private_key?: CryptoKey = "privateKey"
+    public_key: CryptoKey = "publicKey"
+    private_key: CryptoKey = "privateKey"
   }
   type CurrentUserDetailsOptions = {
     rp_id: string = "rpId"
@@ -14537,8 +14643,8 @@ pub extern "js" {
   }
   type IDBCursorDirection = "next" | "nextunique" | "prev" | "prevunique"
   type IDBDatabaseInfo = {
-    name?: string
-    version?: f64
+    name: string
+    version: f64
   }
   type IDBGetAllOptions = {
     query?: JsValue
@@ -14615,6 +14721,9 @@ pub extern "js" {
     resize_width?: u32 = "resizeWidth"
     resize_height?: u32 = "resizeHeight"
     resize_quality?: ResizeQuality = "resizeQuality"
+  }
+  type ImageBitmapRenderingContextSettings = {
+    alpha?: boolean
   }
   type ImageDataPixelFormat = "rgba-unorm8" | "rgba-float16"
   type ImageDataSettings = {
@@ -14777,8 +14886,8 @@ pub extern "js" {
   }
   type LandmarkType = "mouth" | "eye" | "nose"
   type LanguageDetectionResult = {
-    detected_language?: string = "detectedLanguage"
-    confidence?: f64
+    detected_language: string = "detectedLanguage"
+    confidence: f64
   }
   type LanguageDetectorCreateCoreOptions = {
     expected_input_languages?: [string] = "expectedInputLanguages"
@@ -14858,13 +14967,13 @@ pub extern "js" {
   type LatencyMode = "quality" | "realtime"
   type LineAlignSetting = "start" | "center" | "end"
   type LockInfo = {
-    name?: string
-    mode?: LockMode
-    client_id?: string = "clientId"
+    name: string
+    mode: LockMode
+    client_id: string = "clientId"
   }
   type LockManagerSnapshot = {
-    held?: [LockInfo]
-    pending?: [LockInfo]
+    held: [LockInfo]
+    pending: [LockInfo]
   }
   type LockMode = "shared" | "exclusive"
   type LockOptions = {
@@ -15303,11 +15412,11 @@ pub extern "js" {
   }
   type MakeupGainOptions = "automatic"
   type MediaCapabilitiesDecodingInfo: MediaCapabilitiesInfo = {
-    key_system_access: Option<MediaKeySystemAccess> = "keySystemAccess"
-    configuration: MediaDecodingConfiguration
+    key_system_access?: Option<MediaKeySystemAccess> = "keySystemAccess"
+    configuration?: MediaDecodingConfiguration
   }
   type MediaCapabilitiesEncodingInfo: MediaCapabilitiesInfo = {
-    configuration: MediaEncodingConfiguration
+    configuration?: MediaEncodingConfiguration
   }
   type MediaCapabilitiesInfo = {
     supported: boolean
@@ -15752,8 +15861,8 @@ pub extern "js" {
   type NavigationFocusReset = "after-transition" | "manual"
   type NavigationHistoryBehavior = "auto" | "push" | "replace"
   type NavigationInterceptOptions = {
-    precommit_handler?: f(NavigationPrecommitController): Task<_> = "precommitHandler"
-    handler?: f(): Task<_>
+    precommit_handler?: f(NavigationPrecommitController) = "precommitHandler"
+    handler?: f()
     focus_reset?: NavigationFocusReset = "focusReset"
     scroll?: NavigationScrollBehavior
   }
@@ -15765,15 +15874,15 @@ pub extern "js" {
     info?: JsValue
   }
   type NavigationPreloadState = {
-    enabled?: boolean
-    header_value?: string = "headerValue"
+    enabled: boolean
+    header_value: string = "headerValue"
   }
   type NavigationReloadOptions: NavigationOptions = {
     state?: JsValue
   }
   type NavigationResult = {
-    committed?: Task<Result<NavigationHistoryEntry, BrowserError>>
-    finished?: Task<Result<NavigationHistoryEntry, BrowserError>>
+    committed: Task<Result<NavigationHistoryEntry, BrowserError>>
+    finished: Task<Result<NavigationHistoryEntry, BrowserError>>
   }
   type NavigationScrollBehavior = "after-transition" | "manual"
   type NavigationTimingType = "navigate" | "reload" | "back_forward"
@@ -16486,7 +16595,7 @@ pub extern "js" {
   }
   type RTCRtpHeaderEncryptionPolicy = "disable" | "negotiate" | "require"
   type RTCRtpHeaderExtensionCapability = {
-    direction: RTCRtpTransceiverDirection
+    direction?: RTCRtpTransceiverDirection
     uri: string
   }
   type RTCRtpHeaderExtensionParameters = {
@@ -16539,8 +16648,8 @@ pub extern "js" {
     mode?: ReadableStreamReaderMode
   }
   type ReadableStreamReadResult = {
-    value?: JsValue
-    done?: boolean
+    value: JsValue
+    done: boolean
   }
   type ReadableStreamReaderMode = "byob"
   type ReadableStreamType = "bytes"
@@ -16589,7 +16698,7 @@ pub extern "js" {
   type RequestDuplex = "half"
   type RequestInit = {
     method?: string
-    headers?: [(string, string)] | Map<string, string>
+    headers?: [(string, string)] | Map<string, string> | Headers
     body?: Option<ReadableStream | Blob | BufferSource | FormData | URLSearchParams | string>
     referrer?: string
     referrer_policy?: ReferrerPolicy = "referrerPolicy"
@@ -16617,7 +16726,7 @@ pub extern "js" {
   type ResponseInit = {
     status?: i32
     status_text?: string = "statusText"
-    headers?: [(string, string)] | Map<string, string>
+    headers?: [(string, string)] | Map<string, string> | Headers
   }
   type ResponseType = "basic" | "cors" | "default" | "error" | "opaque" | "opaqueredirect"
   type RewriterCreateCoreOptions = {
@@ -16862,7 +16971,7 @@ pub extern "js" {
     name?: string
   }
   type StartViewTransitionOptions = {
-    update?: Option<f(): Task<JsValue>>
+    update?: Option<f()>
     types?: Option<[string]>
     shadow_roots?: [ShadowRoot] = "shadowRoots"
   }
@@ -16881,8 +16990,8 @@ pub extern "js" {
     expires?: f64
   }
   type StorageEstimate = {
-    usage?: f64
-    quota?: f64
+    usage: f64
+    quota: f64
   }
   type StorageEventInit: EventInit = {
     key?: Option<string>
@@ -17031,7 +17140,7 @@ pub extern "js" {
   type ToolManagerTool = {
     name: string
     natural_language_properties?: NaturalLanguageProperties = "naturalLanguageProperties"
-    execute: f(JsValue, ToolExecuteCallbackOptions): Task<JsValue>
+    execute: f(JsValue, ToolExecuteCallbackOptions)
   }
   type TouchEventInit: EventModifierInit = {
     touches?: [Touch]
@@ -17107,8 +17216,8 @@ pub extern "js" {
     min?: u32
   }
   type URLPatternComponentResult = {
-    input?: string
-    groups?: Map<string, Option<string>>
+    input: string
+    groups: Map<string, Option<string>>
   }
   type URLPatternInit = {
     protocol?: string
@@ -17125,15 +17234,15 @@ pub extern "js" {
     ignore_case?: boolean = "ignoreCase"
   }
   type URLPatternResult = {
-    inputs?: [string | URLPatternInit]
-    protocol?: URLPatternComponentResult
-    username?: URLPatternComponentResult
-    password?: URLPatternComponentResult
-    hostname?: URLPatternComponentResult
-    port?: URLPatternComponentResult
-    pathname?: URLPatternComponentResult
-    search?: URLPatternComponentResult
-    hash?: URLPatternComponentResult
+    inputs: [string | URLPatternInit]
+    protocol: URLPatternComponentResult
+    username: URLPatternComponentResult
+    password: URLPatternComponentResult
+    hostname: URLPatternComponentResult
+    port: URLPatternComponentResult
+    pathname: URLPatternComponentResult
+    search: URLPatternComponentResult
+    hash: URLPatternComponentResult
   }
   type USBConnectionEventInit: EventInit = {
     device: USBDevice
@@ -17227,8 +17336,8 @@ pub extern "js" {
     error: f(DOMException)
   }
   type VideoDecoderSupport = {
-    supported?: boolean
-    config?: VideoDecoderConfig
+    supported: boolean
+    config: VideoDecoderConfig
   }
   type VideoEncoderBitrateMode = "constant" | "variable" | "quantizer"
   type VideoEncoderConfig = {
@@ -17272,8 +17381,8 @@ pub extern "js" {
     error: f(DOMException)
   }
   type VideoEncoderSupport = {
-    supported?: boolean
-    config?: VideoEncoderConfig
+    supported: boolean
+    config: VideoEncoderConfig
   }
   type VideoFrameBufferInit = {
     format: VideoPixelFormat
@@ -17405,7 +17514,7 @@ pub extern "js" {
   type WebTransportOptions = {
     allow_pooling?: boolean = "allowPooling"
     require_unreliable?: boolean = "requireUnreliable"
-    headers?: [(string, string)] | Map<string, string>
+    headers?: [(string, string)] | Map<string, string> | Headers
     server_certificate_hashes?: [WebTransportHash] = "serverCertificateHashes"
     congestion_control?: WebTransportCongestionControl = "congestionControl"
     anticipated_concurrent_incoming_unidirectional_streams?: Option<i32> = "anticipatedConcurrentIncomingUnidirectionalStreams"

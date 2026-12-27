@@ -33,7 +33,10 @@ Write what the `browser` module declares, and the page that says how much of eac
 ```bash
 set -euo pipefail
 (cd tools/browser && npm ci --ignore-scripts && node generate.mjs)
-if [[ $# -gt 0 ]]; then node tools/browser/look.mjs "$@"; fi
+if [[ $# -gt 0 ]]; then
+  node tools/browser/look.mjs "$@"
+  node tools/browser/types.mjs "$@"
+fi
 DS_UPDATE=1 cargo test -q --test browser_apis
 ```
 

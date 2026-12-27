@@ -101,7 +101,7 @@ impl TyCheck {
   }
 
   /// The member `field` of a browser object with these types: its own, or one it inherits.
-  fn host_member(&self, lineage: &[Name], field: &str) -> Option<HostMember> {
+  pub(super) fn host_member(&self, lineage: &[Name], field: &str) -> Option<HostMember> {
     lineage
       .iter()
       .find_map(|name| match self.hosts.get(&**name) {
@@ -892,6 +892,9 @@ impl TyCheck {
         handled.push((i, call));
       }
     }
+    for (i, ty) in types.takes.iter().enumerate() {
+      self.check_option_handlers(scope, (args[i], i), ty, ast, module_map);
+    }
     if !self.check_positional_args(&name, &checked, &args, ast, module_map) {
       return self.ty_db.alloc(TypedExpr::Error);
     }
@@ -997,6 +1000,7 @@ impl TyCheck {
       let given = self.ty_db.expr(&args[i]).ty();
       wrong[i].is_empty()
         && (self.conforms(&given, &formals[i], module_map)
+          || self.may_be_given(&args[i], &formals[i])
           || self.handles(&formals[i], args[i]).is_some())
     };
     (0..args.len()).take_while(|i| fits(*i)).count()
@@ -1087,6 +1091,59 @@ impl TyCheck {
       }
     }
     Some(call)
+  }
+
+  /// Checks the functions in `given`, an object written where the browser takes a `ty` (the `at`th of
+  /// what's given in `ast`), as [`check_handler`](Self::check_handler) does: what its options say each
+  /// is called with.
+  fn check_option_handlers(
+    &mut self,
+    scope: &mut Scope,
+    (given, at): (TypedDatabaseIdx, usize),
+    ty: &TypeExpr,
+    ast: &ast::expr::FunctionCall,
+    module_map: Option<&ModuleMap<'_>>,
+  ) {
+    let TypedExpr::Object { fields, .. } = self.ty_db.expr(&given).clone() else {
+      return;
+    };
+    // The options it's one of: those with all that it has.
+    let Ty::Host(lineage) = (match self.resolve_type(ty, module_map) {
+      Ty::Union(members) => {
+        let has_all = |ty: &&Ty| match ty {
+          Ty::Host(of) if self.is_options(of) => fields
+            .keys()
+            .all(|name| self.host_member(of, name).is_some()),
+          _ => false,
+        };
+        let own = members.iter().find(has_all).cloned();
+        own.unwrap_or(Ty::Generic)
+      }
+      ty => ty,
+    }) else {
+      return;
+    };
+    if !self.is_options(&lineage) {
+      return;
+    }
+    for (name, value) in fields {
+      let Some(HostMemberIs::Property { ty, .. }) = self.host_member(&lineage, &name).map(|m| m.is)
+      else {
+        continue;
+      };
+      if !matches!(self.ty_db.expr(&value), TypedExpr::FunctionDef(_)) {
+        self.check_option_handlers(scope, (value, at), &ty, ast, module_map);
+        continue;
+      }
+      let takes = self.resolve_type(&ty, module_map);
+      if let Some((params, ret)) = self.handles(&takes, value) {
+        let what = format!("the function `{}`", name);
+        let call = self.check_handler(scope, &what, (value, at), &params, ret, ast, module_map);
+        if let Some(call) = call {
+          self.option_handlers.insert(value, call);
+        }
+      }
+    }
   }
 
   /// The call that the browser makes of `function`, given to it: with values of types `params`.
@@ -1264,7 +1321,8 @@ impl TyCheck {
       None => None,
     };
     let own = self.ty_db.expr(&given).ty();
-    if handler.is_none() && !matches!(own, Ty::Error) && !self.conforms(&own, &takes, module_map) {
+    let fits = self.conforms(&own, &takes, module_map) || self.may_be_given(&given, &takes);
+    if handler.is_none() && !matches!(own, Ty::Error) && !fits {
       self.diagnostics.push_labeled(
         "type::argument",
         format!(

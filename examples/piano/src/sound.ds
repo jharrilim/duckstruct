@@ -1,0 +1,39 @@
+// Playing a note, with Web Audio: what makes the sound goes through what makes it fade, and then
+// through what looks at it, to the speakers.
+
+use browser::{ AudioContext, AnalyserNode, GainNode, OscillatorNode }
+use notes::{ Note, frequency }
+
+pub struct Piano { context: AudioContext, looking: AnalyserNode }
+
+// A note that's being played.
+pub struct Playing { tone: OscillatorNode, loud: GainNode }
+
+pub f piano(): Piano {
+  let context = AudioContext::new()
+  let looking = context.create_analyser()
+  looking.connect(context.destination)
+  Piano { context, looking }
+}
+
+pub f play(piano: Piano, note: Note): Playing {
+  let now = piano.context.current_time
+  let tone = piano.context.create_oscillator()
+  tone.type = "triangle"
+  tone.frequency.value = frequency(note)
+  let loud = piano.context.create_gain()
+  // Struck, and then fading for as long as it's held.
+  loud.gain.set_value_at_time(0, now)
+  loud.gain.linear_ramp_to_value_at_time(0.25, now + 0.01)
+  loud.gain.set_target_at_time(0.05, now + 0.01, 0.6)
+  tone.connect(loud).connect(piano.looking)
+  tone.start()
+  Playing { tone, loud }
+}
+
+pub f let_go(piano: Piano, playing: Playing) {
+  let now = piano.context.current_time
+  playing.loud.gain.cancel_scheduled_values(now)
+  playing.loud.gain.set_target_at_time(0, now, 0.05)
+  playing.tone.stop(now + 0.5)
+}

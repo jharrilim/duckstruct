@@ -154,7 +154,8 @@ It's what [`attempt`](#attempt) gives, and [a promise](#promises) that fails. It
 Is any value of JavaScript's, for what the specifications say nothing more of: what a page's JSON has, an event's
 `detail`, what comes in a message.
 
-Where one is wanted, give anything. Where you're given one, find what it is with `is` or `match`, and then use it
+A buffer comes as `bytes`, and a typed array as an array of its numbers, as
+[anywhere else](#bytes-and-numbers). Where one is wanted, give anything. Where you're given one, find what it is with `is` or `match`, and then use it
 as that. An object's fields are JavaScript's own, with the names they were made with:
 
 ```duckstruct
@@ -254,6 +255,11 @@ body.add_event_listener("click", f() = print("the first click"), { once: true })
 window.fetch("/birds", { method: "POST", body: "Mallard", headers: ["x-from": "the pond"] })
 ```
 
+A function among them is called with what the browser says it is: in
+`VideoDecoder::new({ output: f(frame) = frame.close(), error: f(e) = print(e.message) })`, `frame` is a `VideoFrame`.
+Where a browser's own object has what the options do, it can be given for them, as JavaScript takes it: a `DOMRect` for
+a `DOMRectInit`, or another request's `headers`.
+
 A name that isn't one of them is an error, and so is a string where the browser takes one of a few:
 `{ behavior: "smoth" }` says that it can be `"smooth"`.
 
@@ -276,7 +282,24 @@ for (name, value) in URL::new("https://example.com/?a=1&b=2").search_params {
 }
 ```
 
-One that's a list has `length` and `item(i)` too, but can't be indexed with `[i]`.
+One that's a list has `length` and `item(i)` too, but can't be indexed with `[i]`. One that JavaScript goes over with
+`for await`, as it does the files of a directory, has a method that gives them all at once, to await:
+`(await folder.entries())?`.
+
+### Things by name
+
+What JavaScript has under names of the page's own, as `el.dataset.legs`, is read with `get`, set with `set` and taken
+away with `delete`:
+
+```duckstruct
+use browser::{ document }
+
+let el = document.create_element("p")
+el.dataset.set("legs", "2")
+print(el.dataset.get("legs"))          // Option::Some { value: "2" }
+print(el.get_attribute("data-legs"))   // Option::Some { value: "2" }
+let _ = el.dataset.delete("legs")
+```
 
 ### Bytes and numbers
 
@@ -371,6 +394,9 @@ more than the number of characters before it.
 ## See also
 
 - [Browser APIs](../browser-apis/): how much of each there is.
+- Three programs that use it: [a to-do list](https://github.com/jharrilim/duckstruct/tree/main/examples/todo-page),
+  [a bird book](https://github.com/jharrilim/duckstruct/tree/main/examples/bird-book) with `fetch` and IndexedDB, and
+  [a piano](https://github.com/jharrilim/duckstruct/tree/main/examples/piano) with Web Audio and a canvas.
 - [In a page](../../cli/#in-a-page): loading the program, and what stops it.
 - [`task`](../task/): channels, for what handlers send.
 - [`time`](../time/), [`websocket`](../websocket/), [`url`](../url/), [`json`](../json/): what works in a page and

@@ -113,7 +113,19 @@ impl JsGenerator<'_> {
           given(1),
           at
         ),
-        None => format!("{}.{}({})", self.generate_operand(&args[0]), js, given(1)),
+        None => {
+          let object = self.generate_operand(&args[0]);
+          let arg = |i: usize| self.host_argument(idx, i, &args[i], types.takes.get(i - 1));
+          match js.as_str() {
+            "[]" => format!("{}[{}]", object, arg(1)),
+            "[]=" => format!("({}[{}] = {})", object, arg(1), arg(2)),
+            "delete []" => format!("(delete {}[{}])", object, arg(1)),
+            js => match js.strip_prefix("for await ") {
+              Some(js) => format!("Array.fromAsync({}.{}())", object, js),
+              None => format!("{}.{}({})", object, js, given(1)),
+            },
+          }
+        }
       },
       HostOp::Each => {
         let object = self.generate_expr(&args[0]);
@@ -140,10 +152,23 @@ impl JsGenerator<'_> {
     arg: &TypedDatabaseIdx,
     ty: Option<&TypeExpr>,
   ) -> String {
+    match (self.tycheck.handler_calls.get(&(*call, at)), ty) {
+      (Some(handler), ty) => self.handler(handler, arg, ty),
+      (None, Some(ty)) => self.given_as(arg, ty),
+      (None, None) => self.generate_expr(arg),
+    }
+  }
+
+  /// `arg`, a function that the browser is to call as `handler` does, given as a `ty`.
+  pub(super) fn handler(
+    &self,
+    handler: &TypedDatabaseIdx,
+    arg: &TypedDatabaseIdx,
+    ty: Option<&TypeExpr>,
+  ) -> String {
     let functions = &self.tycheck.function_values;
-    let handler = self.tycheck.handler_calls.get(&(*call, at));
     // A function written there is the browser's alone: only what it calls it with matters.
-    if let (Some(handler), TypedExpr::FunctionDef(f)) = (handler, self.tycheck.ty_db.expr(arg)) {
+    if let TypedExpr::FunctionDef(f) = self.tycheck.ty_db.expr(arg) {
       let versions = functions.versions.get(arg);
       let asks = functions.calls.get(handler);
       let version = versions.zip(asks).and_then(|(versions, asks)| {
@@ -153,14 +178,8 @@ impl JsGenerator<'_> {
       let function = version.unwrap_or_else(|| self.arrow(&f.params, &f.body));
       return self.changed(function, ty.and_then(|ty| self.handler_as(ty)));
     }
-    if let Some(handler) = handler {
-      let function = self.value_called(handler, &self.generate_expr(arg));
-      return self.changed(function, ty.and_then(|ty| self.handler_as(ty)));
-    }
-    match ty {
-      Some(ty) => self.given_as(arg, ty),
-      None => self.generate_expr(arg),
-    }
+    let function = self.value_called(handler, &self.generate_expr(arg));
+    self.changed(function, ty.and_then(|ty| self.handler_as(ty)))
   }
 
   /// What makes a function what the browser calls for a `ty`.

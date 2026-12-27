@@ -1,0 +1,222 @@
+// The document and window: what they say of themselves, where they are, and what they keep.
+use browser::{ document, window, Highlight, CSS, ToggleEvent, HashChangeEvent, PopStateEvent }
+
+let body = document.body.expect("a page has one")
+f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+
+// What it is.
+document.title = "  Ducks   and drakes "
+print((
+  document.title,
+  document.ready_state.length() > 0,
+  document.character_set,
+  document.compat_mode,
+  document.content_type,
+))
+print((
+  document.url == window.location.href,
+  document.document_uri == document.url,
+  document.visibility_state,
+  document.hidden,
+))
+print((
+  same(document.default_view, window),
+  document.design_mode,
+  document.dir,
+  document.has_focus(),
+  document.last_modified.length(),
+))
+print((
+  document.doctype.expect("html").name,
+  document.document_element.expect("html").tag_name,
+  document.scripts.length > 0,
+))
+print((
+  document.images.length,
+  document.links.length,
+  document.embeds.length,
+  document.current_script,
+))
+print((
+  document.create_element_ns("http://www.w3.org/2000/svg", "g").namespace_uri,
+  document.create_attribute("x").name,
+))
+document.cookie = "duck=mallard; path=/"
+print(document.cookie.contains("duck=mallard"))
+document.cookie = "duck=; path=/; max-age=0"
+print(document.cookie.contains("duck"))
+
+// Where it is, and going elsewhere in it.
+let location = window.location
+print((
+  location.protocol,
+  location.hostname,
+  location.origin == "http://${location.host}",
+  location.port.length() > 0,
+))
+print((location.pathname.length() > 0, location.search, location.hash))
+let history = window.history
+let before = history.length
+history.push_state({ page: 1 }, "", "?page=1")
+print((history.length - before, location.search, history.state))
+history.replace_state({ page: 2 }, "", "#two")
+print((location.search, location.hash, history.state, history.scroll_restoration))
+window.add_event_listener(
+  "popstate",
+  f(e) = match e {
+    PopStateEvent p => print(("back", p.state, location.search)),
+    _ => print("another"),
+  },
+  { once: true },
+)
+window.add_event_listener(
+  "hashchange",
+  f(e) {
+    match e {
+      HashChangeEvent h => print((h.old_url.ends_with("#two"), h.new_url.contains("#"))),
+      _ => print("another"),
+    }
+  },
+  { once: true },
+)
+history.back()
+
+// What's kept.
+for store in [window.local_storage, window.session_storage] {
+  store.clear()
+  store.set_item("a", "1")
+  store.set_item("b", "2")
+  print((store.length, store.get_item("a"), store.get_item("none"), store.key(5)))
+  store.remove_item("a")
+  print((store.length, store.key(0)))
+  store.clear()
+}
+
+// What the window says.
+print((
+  window == window.self,
+  same(window.parent, window),
+  same(window.top, window),
+  window.length,
+  window.name,
+  window.closed,
+))
+print((
+  window.is_secure_context,
+  window.cross_origin_isolated,
+  window.origin == location.origin,
+  window.frame_element,
+))
+print((window.menubar.visible, window.status, same(window.opener, window)))
+print((window.btoa("duck"), window.atob("ZHVjaw==")))
+let navigator = window.navigator
+print((
+  navigator.on_line,
+  navigator.language.length() > 0,
+  navigator.languages.length() > 0,
+  navigator.cookie_enabled,
+  navigator.user_agent.length() > 0,
+))
+print((
+  navigator.hardware_concurrency > 0,
+  navigator.max_touch_points,
+  navigator.pdf_viewer_enabled is boolean,
+  navigator.user_activation.is_active,
+))
+
+// Later.
+let never = window.set_timeout(f() = print("never"), 0)
+window.clear_timeout(never)
+let frame = window.request_animation_frame(f(_) = print("never"))
+window.cancel_animation_frame(frame)
+window.queue_microtask(f() = print("soon"))
+let idle = window.request_idle_callback(
+  f(deadline) = print((deadline.did_timeout, deadline.time_remaining() >= 0)),
+  { timeout: 5000 },
+)
+window.cancel_idle_callback(idle)
+
+// Small things of an element's.
+let box = document.create_element("div")
+body.append(box)
+box.dataset.set("birdName", "duck")
+print((box.get_attribute("data-bird-name"), box.dataset.get("birdName"), box.dataset.get("none")))
+box.dataset.delete("birdName")
+print(box.has_attribute("data-bird-name"))
+f named(of, name: string) {
+  of.set(name, "by name")
+  of.get(name)
+}
+print(named(box.dataset, "x"))
+box.hidden = true
+print((box.offset_width, box.hidden))
+box.remove_attribute("hidden")
+box.inner_text = "one\ntwo"
+print((box.inner_html, box.inner_text, box.outer_text))
+box.content_editable = "true"
+print((
+  box.is_content_editable,
+  box.content_editable,
+  box.tab_index,
+  box.draggable,
+  box.spellcheck,
+  box.translate,
+))
+box.dir = "rtl"
+box.access_key = "k"
+box.enter_key_hint = "go"
+box.input_mode = "numeric"
+box.autocapitalize = "none"
+print((box.dir, box.access_key, box.enter_key_hint, box.input_mode, box.autocapitalize))
+box.popover = Option::Some { value: "auto" }
+box.add_event_listener("beforetoggle", f(e) = match e {
+  ToggleEvent t => print((t.old_state, t.new_state)),
+  _ => print("another"),
+})
+box.show_popover()
+print(box.matches(":popover-open"))
+print(box.toggle_popover())
+box.popover = Option::None
+box.style.width = "300px"
+
+// What's selected.
+box.inner_html = "<p>one two</p><p>three</p>"
+let selection = window.get_selection().expect("there is one")
+selection.select_all_children(box)
+print((
+  selection.is_collapsed,
+  selection.range_count,
+  selection.type,
+  selection.anchor_offset,
+  selection.focus_offset,
+))
+let words = box.first_element_child.expect("one").first_child.expect("text")
+selection.collapse(words, 4)
+selection.extend(words, 7)
+print((
+  selection.to_string(),
+  same(selection.anchor_node, words),
+  selection.contains_node(words, true),
+))
+selection.set_base_and_extent(words, 0, words, 3)
+print((selection.to_string(), selection.get_range_at(0).to_string(), selection.direction))
+selection.collapse_to_end()
+print((selection.is_collapsed, selection.anchor_offset))
+let range = document.create_range()
+range.select_node(words)
+selection.remove_all_ranges()
+selection.add_range(range)
+print(selection.to_string())
+selection.delete_from_document()
+print(box.inner_html)
+selection.empty()
+let lit = Highlight::new(range)
+CSS::highlights.set("lit", lit)
+print((CSS::highlights.size, CSS::highlights.has("lit"), lit.size, lit.priority, lit.type))
+CSS::highlights.clear()
+
+// A picture that isn't there.
+let image = document.create_element("img")
+image.onerror = f(_) = print(("no picture", image.complete, image.natural_width))
+image.src = "none.png"
+print((image.current_src, image.alt, image.loading, image.decoding, image.is_map))

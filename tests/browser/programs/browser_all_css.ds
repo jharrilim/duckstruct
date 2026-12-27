@@ -1,0 +1,920 @@
+// Each of CSS's properties, set by its name here and read back by CSS's, one at a time. Written by
+// tools/browser/programs.mjs.
+use browser::{ document }
+
+let style = document.create_element("p").style
+
+f check(name: string, got: string) {
+  if got != "inherit" || style.get_property_value(name) != "inherit" { print("${name} is ${got}") }
+  style.css_text = ""
+}
+
+style.accent_color = "inherit"
+check("accent-color", style.accent_color)
+style.align_content = "inherit"
+check("align-content", style.align_content)
+style.align_items = "inherit"
+check("align-items", style.align_items)
+style.align_self = "inherit"
+check("align-self", style.align_self)
+style.alignment_baseline = "inherit"
+check("alignment-baseline", style.alignment_baseline)
+style.all = "inherit"
+check("all", style.all)
+style.anchor_name = "inherit"
+check("anchor-name", style.anchor_name)
+style.anchor_scope = "inherit"
+check("anchor-scope", style.anchor_scope)
+style.animation = "inherit"
+check("animation", style.animation)
+style.animation_composition = "inherit"
+check("animation-composition", style.animation_composition)
+style.animation_delay = "inherit"
+check("animation-delay", style.animation_delay)
+style.animation_direction = "inherit"
+check("animation-direction", style.animation_direction)
+style.animation_duration = "inherit"
+check("animation-duration", style.animation_duration)
+style.animation_fill_mode = "inherit"
+check("animation-fill-mode", style.animation_fill_mode)
+style.animation_iteration_count = "inherit"
+check("animation-iteration-count", style.animation_iteration_count)
+style.animation_name = "inherit"
+check("animation-name", style.animation_name)
+style.animation_play_state = "inherit"
+check("animation-play-state", style.animation_play_state)
+style.animation_range = "inherit"
+check("animation-range", style.animation_range)
+style.animation_range_end = "inherit"
+check("animation-range-end", style.animation_range_end)
+style.animation_range_start = "inherit"
+check("animation-range-start", style.animation_range_start)
+style.animation_timeline = "inherit"
+check("animation-timeline", style.animation_timeline)
+style.animation_timing_function = "inherit"
+check("animation-timing-function", style.animation_timing_function)
+style.appearance = "inherit"
+check("appearance", style.appearance)
+style.aspect_ratio = "inherit"
+check("aspect-ratio", style.aspect_ratio)
+style.backdrop_filter = "inherit"
+check("backdrop-filter", style.backdrop_filter)
+style.backface_visibility = "inherit"
+check("backface-visibility", style.backface_visibility)
+style.background = "inherit"
+check("background", style.background)
+style.background_attachment = "inherit"
+check("background-attachment", style.background_attachment)
+style.background_blend_mode = "inherit"
+check("background-blend-mode", style.background_blend_mode)
+style.background_clip = "inherit"
+check("background-clip", style.background_clip)
+style.background_color = "inherit"
+check("background-color", style.background_color)
+style.background_image = "inherit"
+check("background-image", style.background_image)
+style.background_origin = "inherit"
+check("background-origin", style.background_origin)
+style.background_position = "inherit"
+check("background-position", style.background_position)
+style.background_position_x = "inherit"
+check("background-position-x", style.background_position_x)
+style.background_position_y = "inherit"
+check("background-position-y", style.background_position_y)
+style.background_repeat = "inherit"
+check("background-repeat", style.background_repeat)
+style.background_size = "inherit"
+check("background-size", style.background_size)
+style.baseline_shift = "inherit"
+check("baseline-shift", style.baseline_shift)
+style.block_size = "inherit"
+check("block-size", style.block_size)
+style.border = "inherit"
+check("border", style.border)
+style.border_block = "inherit"
+check("border-block", style.border_block)
+style.border_block_color = "inherit"
+check("border-block-color", style.border_block_color)
+style.border_block_end = "inherit"
+check("border-block-end", style.border_block_end)
+style.border_block_end_color = "inherit"
+check("border-block-end-color", style.border_block_end_color)
+style.border_block_end_style = "inherit"
+check("border-block-end-style", style.border_block_end_style)
+style.border_block_end_width = "inherit"
+check("border-block-end-width", style.border_block_end_width)
+style.border_block_start = "inherit"
+check("border-block-start", style.border_block_start)
+style.border_block_start_color = "inherit"
+check("border-block-start-color", style.border_block_start_color)
+style.border_block_start_style = "inherit"
+check("border-block-start-style", style.border_block_start_style)
+style.border_block_start_width = "inherit"
+check("border-block-start-width", style.border_block_start_width)
+style.border_block_style = "inherit"
+check("border-block-style", style.border_block_style)
+style.border_block_width = "inherit"
+check("border-block-width", style.border_block_width)
+style.border_bottom = "inherit"
+check("border-bottom", style.border_bottom)
+style.border_bottom_color = "inherit"
+check("border-bottom-color", style.border_bottom_color)
+style.border_bottom_left_radius = "inherit"
+check("border-bottom-left-radius", style.border_bottom_left_radius)
+style.border_bottom_right_radius = "inherit"
+check("border-bottom-right-radius", style.border_bottom_right_radius)
+style.border_bottom_style = "inherit"
+check("border-bottom-style", style.border_bottom_style)
+style.border_bottom_width = "inherit"
+check("border-bottom-width", style.border_bottom_width)
+style.border_collapse = "inherit"
+check("border-collapse", style.border_collapse)
+style.border_color = "inherit"
+check("border-color", style.border_color)
+style.border_end_end_radius = "inherit"
+check("border-end-end-radius", style.border_end_end_radius)
+style.border_end_start_radius = "inherit"
+check("border-end-start-radius", style.border_end_start_radius)
+style.border_image = "inherit"
+check("border-image", style.border_image)
+style.border_image_outset = "inherit"
+check("border-image-outset", style.border_image_outset)
+style.border_image_repeat = "inherit"
+check("border-image-repeat", style.border_image_repeat)
+style.border_image_slice = "inherit"
+check("border-image-slice", style.border_image_slice)
+style.border_image_source = "inherit"
+check("border-image-source", style.border_image_source)
+style.border_image_width = "inherit"
+check("border-image-width", style.border_image_width)
+style.border_inline = "inherit"
+check("border-inline", style.border_inline)
+style.border_inline_color = "inherit"
+check("border-inline-color", style.border_inline_color)
+style.border_inline_end = "inherit"
+check("border-inline-end", style.border_inline_end)
+style.border_inline_end_color = "inherit"
+check("border-inline-end-color", style.border_inline_end_color)
+style.border_inline_end_style = "inherit"
+check("border-inline-end-style", style.border_inline_end_style)
+style.border_inline_end_width = "inherit"
+check("border-inline-end-width", style.border_inline_end_width)
+style.border_inline_start = "inherit"
+check("border-inline-start", style.border_inline_start)
+style.border_inline_start_color = "inherit"
+check("border-inline-start-color", style.border_inline_start_color)
+style.border_inline_start_style = "inherit"
+check("border-inline-start-style", style.border_inline_start_style)
+style.border_inline_start_width = "inherit"
+check("border-inline-start-width", style.border_inline_start_width)
+style.border_inline_style = "inherit"
+check("border-inline-style", style.border_inline_style)
+style.border_inline_width = "inherit"
+check("border-inline-width", style.border_inline_width)
+style.border_left = "inherit"
+check("border-left", style.border_left)
+style.border_left_color = "inherit"
+check("border-left-color", style.border_left_color)
+style.border_left_style = "inherit"
+check("border-left-style", style.border_left_style)
+style.border_left_width = "inherit"
+check("border-left-width", style.border_left_width)
+style.border_radius = "inherit"
+check("border-radius", style.border_radius)
+style.border_right = "inherit"
+check("border-right", style.border_right)
+style.border_right_color = "inherit"
+check("border-right-color", style.border_right_color)
+style.border_right_style = "inherit"
+check("border-right-style", style.border_right_style)
+style.border_right_width = "inherit"
+check("border-right-width", style.border_right_width)
+style.border_spacing = "inherit"
+check("border-spacing", style.border_spacing)
+style.border_start_end_radius = "inherit"
+check("border-start-end-radius", style.border_start_end_radius)
+style.border_start_start_radius = "inherit"
+check("border-start-start-radius", style.border_start_start_radius)
+style.border_style = "inherit"
+check("border-style", style.border_style)
+style.border_top = "inherit"
+check("border-top", style.border_top)
+style.border_top_color = "inherit"
+check("border-top-color", style.border_top_color)
+style.border_top_left_radius = "inherit"
+check("border-top-left-radius", style.border_top_left_radius)
+style.border_top_right_radius = "inherit"
+check("border-top-right-radius", style.border_top_right_radius)
+style.border_top_style = "inherit"
+check("border-top-style", style.border_top_style)
+style.border_top_width = "inherit"
+check("border-top-width", style.border_top_width)
+style.border_width = "inherit"
+check("border-width", style.border_width)
+style.bottom = "inherit"
+check("bottom", style.bottom)
+style.box_shadow = "inherit"
+check("box-shadow", style.box_shadow)
+style.box_sizing = "inherit"
+check("box-sizing", style.box_sizing)
+style.break_after = "inherit"
+check("break-after", style.break_after)
+style.break_before = "inherit"
+check("break-before", style.break_before)
+style.break_inside = "inherit"
+check("break-inside", style.break_inside)
+style.caption_side = "inherit"
+check("caption-side", style.caption_side)
+style.caret_color = "inherit"
+check("caret-color", style.caret_color)
+style.clear = "inherit"
+check("clear", style.clear)
+style.clip = "inherit"
+check("clip", style.clip)
+style.clip_path = "inherit"
+check("clip-path", style.clip_path)
+style.clip_rule = "inherit"
+check("clip-rule", style.clip_rule)
+style.color = "inherit"
+check("color", style.color)
+style.color_interpolation = "inherit"
+check("color-interpolation", style.color_interpolation)
+style.color_interpolation_filters = "inherit"
+check("color-interpolation-filters", style.color_interpolation_filters)
+style.color_scheme = "inherit"
+check("color-scheme", style.color_scheme)
+style.column_count = "inherit"
+check("column-count", style.column_count)
+style.column_fill = "inherit"
+check("column-fill", style.column_fill)
+style.column_gap = "inherit"
+check("column-gap", style.column_gap)
+style.column_rule = "inherit"
+check("column-rule", style.column_rule)
+style.column_rule_color = "inherit"
+check("column-rule-color", style.column_rule_color)
+style.column_rule_style = "inherit"
+check("column-rule-style", style.column_rule_style)
+style.column_rule_width = "inherit"
+check("column-rule-width", style.column_rule_width)
+style.column_span = "inherit"
+check("column-span", style.column_span)
+style.column_width = "inherit"
+check("column-width", style.column_width)
+style.columns = "inherit"
+check("columns", style.columns)
+style.contain = "inherit"
+check("contain", style.contain)
+style.contain_intrinsic_block_size = "inherit"
+check("contain-intrinsic-block-size", style.contain_intrinsic_block_size)
+style.contain_intrinsic_height = "inherit"
+check("contain-intrinsic-height", style.contain_intrinsic_height)
+style.contain_intrinsic_inline_size = "inherit"
+check("contain-intrinsic-inline-size", style.contain_intrinsic_inline_size)
+style.contain_intrinsic_size = "inherit"
+check("contain-intrinsic-size", style.contain_intrinsic_size)
+style.contain_intrinsic_width = "inherit"
+check("contain-intrinsic-width", style.contain_intrinsic_width)
+style.container = "inherit"
+check("container", style.container)
+style.container_name = "inherit"
+check("container-name", style.container_name)
+style.container_type = "inherit"
+check("container-type", style.container_type)
+style.content = "inherit"
+check("content", style.content)
+style.content_visibility = "inherit"
+check("content-visibility", style.content_visibility)
+style.counter_increment = "inherit"
+check("counter-increment", style.counter_increment)
+style.counter_reset = "inherit"
+check("counter-reset", style.counter_reset)
+style.counter_set = "inherit"
+check("counter-set", style.counter_set)
+style.cursor = "inherit"
+check("cursor", style.cursor)
+style.cx = "inherit"
+check("cx", style.cx)
+style.cy = "inherit"
+check("cy", style.cy)
+style.direction = "inherit"
+check("direction", style.direction)
+style.display = "inherit"
+check("display", style.display)
+style.dominant_baseline = "inherit"
+check("dominant-baseline", style.dominant_baseline)
+style.empty_cells = "inherit"
+check("empty-cells", style.empty_cells)
+style.field_sizing = "inherit"
+check("field-sizing", style.field_sizing)
+style.fill = "inherit"
+check("fill", style.fill)
+style.fill_opacity = "inherit"
+check("fill-opacity", style.fill_opacity)
+style.fill_rule = "inherit"
+check("fill-rule", style.fill_rule)
+style.filter = "inherit"
+check("filter", style.filter)
+style.flex = "inherit"
+check("flex", style.flex)
+style.flex_basis = "inherit"
+check("flex-basis", style.flex_basis)
+style.flex_direction = "inherit"
+check("flex-direction", style.flex_direction)
+style.flex_flow = "inherit"
+check("flex-flow", style.flex_flow)
+style.flex_grow = "inherit"
+check("flex-grow", style.flex_grow)
+style.flex_shrink = "inherit"
+check("flex-shrink", style.flex_shrink)
+style.flex_wrap = "inherit"
+check("flex-wrap", style.flex_wrap)
+style.flood_color = "inherit"
+check("flood-color", style.flood_color)
+style.flood_opacity = "inherit"
+check("flood-opacity", style.flood_opacity)
+style.font = "inherit"
+check("font", style.font)
+style.font_family = "inherit"
+check("font-family", style.font_family)
+style.font_feature_settings = "inherit"
+check("font-feature-settings", style.font_feature_settings)
+style.font_kerning = "inherit"
+check("font-kerning", style.font_kerning)
+style.font_optical_sizing = "inherit"
+check("font-optical-sizing", style.font_optical_sizing)
+style.font_palette = "inherit"
+check("font-palette", style.font_palette)
+style.font_size = "inherit"
+check("font-size", style.font_size)
+style.font_size_adjust = "inherit"
+check("font-size-adjust", style.font_size_adjust)
+style.font_style = "inherit"
+check("font-style", style.font_style)
+style.font_synthesis = "inherit"
+check("font-synthesis", style.font_synthesis)
+style.font_synthesis_small_caps = "inherit"
+check("font-synthesis-small-caps", style.font_synthesis_small_caps)
+style.font_synthesis_style = "inherit"
+check("font-synthesis-style", style.font_synthesis_style)
+style.font_synthesis_weight = "inherit"
+check("font-synthesis-weight", style.font_synthesis_weight)
+style.font_variant = "inherit"
+check("font-variant", style.font_variant)
+style.font_variant_alternates = "inherit"
+check("font-variant-alternates", style.font_variant_alternates)
+style.font_variant_caps = "inherit"
+check("font-variant-caps", style.font_variant_caps)
+style.font_variant_east_asian = "inherit"
+check("font-variant-east-asian", style.font_variant_east_asian)
+style.font_variant_emoji = "inherit"
+check("font-variant-emoji", style.font_variant_emoji)
+style.font_variant_ligatures = "inherit"
+check("font-variant-ligatures", style.font_variant_ligatures)
+style.font_variant_numeric = "inherit"
+check("font-variant-numeric", style.font_variant_numeric)
+style.font_variant_position = "inherit"
+check("font-variant-position", style.font_variant_position)
+style.font_variation_settings = "inherit"
+check("font-variation-settings", style.font_variation_settings)
+style.font_weight = "inherit"
+check("font-weight", style.font_weight)
+style.gap = "inherit"
+check("gap", style.gap)
+style.grid = "inherit"
+check("grid", style.grid)
+style.grid_area = "inherit"
+check("grid-area", style.grid_area)
+style.grid_auto_columns = "inherit"
+check("grid-auto-columns", style.grid_auto_columns)
+style.grid_auto_flow = "inherit"
+check("grid-auto-flow", style.grid_auto_flow)
+style.grid_auto_rows = "inherit"
+check("grid-auto-rows", style.grid_auto_rows)
+style.grid_column = "inherit"
+check("grid-column", style.grid_column)
+style.grid_column_end = "inherit"
+check("grid-column-end", style.grid_column_end)
+style.grid_column_start = "inherit"
+check("grid-column-start", style.grid_column_start)
+style.grid_row = "inherit"
+check("grid-row", style.grid_row)
+style.grid_row_end = "inherit"
+check("grid-row-end", style.grid_row_end)
+style.grid_row_start = "inherit"
+check("grid-row-start", style.grid_row_start)
+style.grid_template = "inherit"
+check("grid-template", style.grid_template)
+style.grid_template_areas = "inherit"
+check("grid-template-areas", style.grid_template_areas)
+style.grid_template_columns = "inherit"
+check("grid-template-columns", style.grid_template_columns)
+style.grid_template_rows = "inherit"
+check("grid-template-rows", style.grid_template_rows)
+style.height = "inherit"
+check("height", style.height)
+style.hyphenate_character = "inherit"
+check("hyphenate-character", style.hyphenate_character)
+style.hyphens = "inherit"
+check("hyphens", style.hyphens)
+style.image_orientation = "inherit"
+check("image-orientation", style.image_orientation)
+style.image_rendering = "inherit"
+check("image-rendering", style.image_rendering)
+style.inline_size = "inherit"
+check("inline-size", style.inline_size)
+style.inset = "inherit"
+check("inset", style.inset)
+style.inset_block = "inherit"
+check("inset-block", style.inset_block)
+style.inset_block_end = "inherit"
+check("inset-block-end", style.inset_block_end)
+style.inset_block_start = "inherit"
+check("inset-block-start", style.inset_block_start)
+style.inset_inline = "inherit"
+check("inset-inline", style.inset_inline)
+style.inset_inline_end = "inherit"
+check("inset-inline-end", style.inset_inline_end)
+style.inset_inline_start = "inherit"
+check("inset-inline-start", style.inset_inline_start)
+style.isolation = "inherit"
+check("isolation", style.isolation)
+style.justify_content = "inherit"
+check("justify-content", style.justify_content)
+style.justify_items = "inherit"
+check("justify-items", style.justify_items)
+style.justify_self = "inherit"
+check("justify-self", style.justify_self)
+style.left = "inherit"
+check("left", style.left)
+style.letter_spacing = "inherit"
+check("letter-spacing", style.letter_spacing)
+style.lighting_color = "inherit"
+check("lighting-color", style.lighting_color)
+style.line_break = "inherit"
+check("line-break", style.line_break)
+style.line_height = "inherit"
+check("line-height", style.line_height)
+style.list_style = "inherit"
+check("list-style", style.list_style)
+style.list_style_image = "inherit"
+check("list-style-image", style.list_style_image)
+style.list_style_position = "inherit"
+check("list-style-position", style.list_style_position)
+style.list_style_type = "inherit"
+check("list-style-type", style.list_style_type)
+style.margin = "inherit"
+check("margin", style.margin)
+style.margin_block = "inherit"
+check("margin-block", style.margin_block)
+style.margin_block_end = "inherit"
+check("margin-block-end", style.margin_block_end)
+style.margin_block_start = "inherit"
+check("margin-block-start", style.margin_block_start)
+style.margin_bottom = "inherit"
+check("margin-bottom", style.margin_bottom)
+style.margin_inline = "inherit"
+check("margin-inline", style.margin_inline)
+style.margin_inline_end = "inherit"
+check("margin-inline-end", style.margin_inline_end)
+style.margin_inline_start = "inherit"
+check("margin-inline-start", style.margin_inline_start)
+style.margin_left = "inherit"
+check("margin-left", style.margin_left)
+style.margin_right = "inherit"
+check("margin-right", style.margin_right)
+style.margin_top = "inherit"
+check("margin-top", style.margin_top)
+style.marker = "inherit"
+check("marker", style.marker)
+style.marker_end = "inherit"
+check("marker-end", style.marker_end)
+style.marker_mid = "inherit"
+check("marker-mid", style.marker_mid)
+style.marker_start = "inherit"
+check("marker-start", style.marker_start)
+style.mask = "inherit"
+check("mask", style.mask)
+style.mask_clip = "inherit"
+check("mask-clip", style.mask_clip)
+style.mask_composite = "inherit"
+check("mask-composite", style.mask_composite)
+style.mask_image = "inherit"
+check("mask-image", style.mask_image)
+style.mask_mode = "inherit"
+check("mask-mode", style.mask_mode)
+style.mask_origin = "inherit"
+check("mask-origin", style.mask_origin)
+style.mask_position = "inherit"
+check("mask-position", style.mask_position)
+style.mask_repeat = "inherit"
+check("mask-repeat", style.mask_repeat)
+style.mask_size = "inherit"
+check("mask-size", style.mask_size)
+style.mask_type = "inherit"
+check("mask-type", style.mask_type)
+style.math_depth = "inherit"
+check("math-depth", style.math_depth)
+style.math_shift = "inherit"
+check("math-shift", style.math_shift)
+style.math_style = "inherit"
+check("math-style", style.math_style)
+style.max_block_size = "inherit"
+check("max-block-size", style.max_block_size)
+style.max_height = "inherit"
+check("max-height", style.max_height)
+style.max_inline_size = "inherit"
+check("max-inline-size", style.max_inline_size)
+style.max_width = "inherit"
+check("max-width", style.max_width)
+style.min_block_size = "inherit"
+check("min-block-size", style.min_block_size)
+style.min_height = "inherit"
+check("min-height", style.min_height)
+style.min_inline_size = "inherit"
+check("min-inline-size", style.min_inline_size)
+style.min_width = "inherit"
+check("min-width", style.min_width)
+style.mix_blend_mode = "inherit"
+check("mix-blend-mode", style.mix_blend_mode)
+style.object_fit = "inherit"
+check("object-fit", style.object_fit)
+style.object_position = "inherit"
+check("object-position", style.object_position)
+style.offset = "inherit"
+check("offset", style.offset)
+style.offset_anchor = "inherit"
+check("offset-anchor", style.offset_anchor)
+style.offset_distance = "inherit"
+check("offset-distance", style.offset_distance)
+style.offset_path = "inherit"
+check("offset-path", style.offset_path)
+style.offset_position = "inherit"
+check("offset-position", style.offset_position)
+style.offset_rotate = "inherit"
+check("offset-rotate", style.offset_rotate)
+style.opacity = "inherit"
+check("opacity", style.opacity)
+style.order = "inherit"
+check("order", style.order)
+style.outline = "inherit"
+check("outline", style.outline)
+style.outline_color = "inherit"
+check("outline-color", style.outline_color)
+style.outline_offset = "inherit"
+check("outline-offset", style.outline_offset)
+style.outline_style = "inherit"
+check("outline-style", style.outline_style)
+style.outline_width = "inherit"
+check("outline-width", style.outline_width)
+style.overflow = "inherit"
+check("overflow", style.overflow)
+style.overflow_block = "inherit"
+check("overflow-block", style.overflow_block)
+style.overflow_inline = "inherit"
+check("overflow-inline", style.overflow_inline)
+style.overflow_wrap = "inherit"
+check("overflow-wrap", style.overflow_wrap)
+style.overflow_x = "inherit"
+check("overflow-x", style.overflow_x)
+style.overflow_y = "inherit"
+check("overflow-y", style.overflow_y)
+style.overscroll_behavior = "inherit"
+check("overscroll-behavior", style.overscroll_behavior)
+style.overscroll_behavior_block = "inherit"
+check("overscroll-behavior-block", style.overscroll_behavior_block)
+style.overscroll_behavior_inline = "inherit"
+check("overscroll-behavior-inline", style.overscroll_behavior_inline)
+style.overscroll_behavior_x = "inherit"
+check("overscroll-behavior-x", style.overscroll_behavior_x)
+style.overscroll_behavior_y = "inherit"
+check("overscroll-behavior-y", style.overscroll_behavior_y)
+style.padding = "inherit"
+check("padding", style.padding)
+style.padding_block = "inherit"
+check("padding-block", style.padding_block)
+style.padding_block_end = "inherit"
+check("padding-block-end", style.padding_block_end)
+style.padding_block_start = "inherit"
+check("padding-block-start", style.padding_block_start)
+style.padding_bottom = "inherit"
+check("padding-bottom", style.padding_bottom)
+style.padding_inline = "inherit"
+check("padding-inline", style.padding_inline)
+style.padding_inline_end = "inherit"
+check("padding-inline-end", style.padding_inline_end)
+style.padding_inline_start = "inherit"
+check("padding-inline-start", style.padding_inline_start)
+style.padding_left = "inherit"
+check("padding-left", style.padding_left)
+style.padding_right = "inherit"
+check("padding-right", style.padding_right)
+style.padding_top = "inherit"
+check("padding-top", style.padding_top)
+style.page = "inherit"
+check("page", style.page)
+style.page_break_after = "inherit"
+check("page-break-after", style.page_break_after)
+style.page_break_before = "inherit"
+check("page-break-before", style.page_break_before)
+style.page_break_inside = "inherit"
+check("page-break-inside", style.page_break_inside)
+style.paint_order = "inherit"
+check("paint-order", style.paint_order)
+style.perspective = "inherit"
+check("perspective", style.perspective)
+style.perspective_origin = "inherit"
+check("perspective-origin", style.perspective_origin)
+style.place_content = "inherit"
+check("place-content", style.place_content)
+style.place_items = "inherit"
+check("place-items", style.place_items)
+style.place_self = "inherit"
+check("place-self", style.place_self)
+style.pointer_events = "inherit"
+check("pointer-events", style.pointer_events)
+style.position = "inherit"
+check("position", style.position)
+style.position_anchor = "inherit"
+check("position-anchor", style.position_anchor)
+style.position_area = "inherit"
+check("position-area", style.position_area)
+style.position_try = "inherit"
+check("position-try", style.position_try)
+style.position_try_fallbacks = "inherit"
+check("position-try-fallbacks", style.position_try_fallbacks)
+style.position_try_order = "inherit"
+check("position-try-order", style.position_try_order)
+style.position_visibility = "inherit"
+check("position-visibility", style.position_visibility)
+style.print_color_adjust = "inherit"
+check("print-color-adjust", style.print_color_adjust)
+style.quotes = "inherit"
+check("quotes", style.quotes)
+style.r = "inherit"
+check("r", style.r)
+style.resize = "inherit"
+check("resize", style.resize)
+style.right = "inherit"
+check("right", style.right)
+style.rotate = "inherit"
+check("rotate", style.rotate)
+style.row_gap = "inherit"
+check("row-gap", style.row_gap)
+style.ruby_align = "inherit"
+check("ruby-align", style.ruby_align)
+style.ruby_position = "inherit"
+check("ruby-position", style.ruby_position)
+style.rx = "inherit"
+check("rx", style.rx)
+style.ry = "inherit"
+check("ry", style.ry)
+style.scale = "inherit"
+check("scale", style.scale)
+style.scroll_behavior = "inherit"
+check("scroll-behavior", style.scroll_behavior)
+style.scroll_margin = "inherit"
+check("scroll-margin", style.scroll_margin)
+style.scroll_margin_block = "inherit"
+check("scroll-margin-block", style.scroll_margin_block)
+style.scroll_margin_block_end = "inherit"
+check("scroll-margin-block-end", style.scroll_margin_block_end)
+style.scroll_margin_block_start = "inherit"
+check("scroll-margin-block-start", style.scroll_margin_block_start)
+style.scroll_margin_bottom = "inherit"
+check("scroll-margin-bottom", style.scroll_margin_bottom)
+style.scroll_margin_inline = "inherit"
+check("scroll-margin-inline", style.scroll_margin_inline)
+style.scroll_margin_inline_end = "inherit"
+check("scroll-margin-inline-end", style.scroll_margin_inline_end)
+style.scroll_margin_inline_start = "inherit"
+check("scroll-margin-inline-start", style.scroll_margin_inline_start)
+style.scroll_margin_left = "inherit"
+check("scroll-margin-left", style.scroll_margin_left)
+style.scroll_margin_right = "inherit"
+check("scroll-margin-right", style.scroll_margin_right)
+style.scroll_margin_top = "inherit"
+check("scroll-margin-top", style.scroll_margin_top)
+style.scroll_padding = "inherit"
+check("scroll-padding", style.scroll_padding)
+style.scroll_padding_block = "inherit"
+check("scroll-padding-block", style.scroll_padding_block)
+style.scroll_padding_block_end = "inherit"
+check("scroll-padding-block-end", style.scroll_padding_block_end)
+style.scroll_padding_block_start = "inherit"
+check("scroll-padding-block-start", style.scroll_padding_block_start)
+style.scroll_padding_bottom = "inherit"
+check("scroll-padding-bottom", style.scroll_padding_bottom)
+style.scroll_padding_inline = "inherit"
+check("scroll-padding-inline", style.scroll_padding_inline)
+style.scroll_padding_inline_end = "inherit"
+check("scroll-padding-inline-end", style.scroll_padding_inline_end)
+style.scroll_padding_inline_start = "inherit"
+check("scroll-padding-inline-start", style.scroll_padding_inline_start)
+style.scroll_padding_left = "inherit"
+check("scroll-padding-left", style.scroll_padding_left)
+style.scroll_padding_right = "inherit"
+check("scroll-padding-right", style.scroll_padding_right)
+style.scroll_padding_top = "inherit"
+check("scroll-padding-top", style.scroll_padding_top)
+style.scroll_snap_align = "inherit"
+check("scroll-snap-align", style.scroll_snap_align)
+style.scroll_snap_stop = "inherit"
+check("scroll-snap-stop", style.scroll_snap_stop)
+style.scroll_snap_type = "inherit"
+check("scroll-snap-type", style.scroll_snap_type)
+style.scroll_timeline = "inherit"
+check("scroll-timeline", style.scroll_timeline)
+style.scroll_timeline_axis = "inherit"
+check("scroll-timeline-axis", style.scroll_timeline_axis)
+style.scroll_timeline_name = "inherit"
+check("scroll-timeline-name", style.scroll_timeline_name)
+style.scrollbar_color = "inherit"
+check("scrollbar-color", style.scrollbar_color)
+style.scrollbar_gutter = "inherit"
+check("scrollbar-gutter", style.scrollbar_gutter)
+style.scrollbar_width = "inherit"
+check("scrollbar-width", style.scrollbar_width)
+style.shape_image_threshold = "inherit"
+check("shape-image-threshold", style.shape_image_threshold)
+style.shape_margin = "inherit"
+check("shape-margin", style.shape_margin)
+style.shape_outside = "inherit"
+check("shape-outside", style.shape_outside)
+style.shape_rendering = "inherit"
+check("shape-rendering", style.shape_rendering)
+style.stop_color = "inherit"
+check("stop-color", style.stop_color)
+style.stop_opacity = "inherit"
+check("stop-opacity", style.stop_opacity)
+style.stroke = "inherit"
+check("stroke", style.stroke)
+style.stroke_dasharray = "inherit"
+check("stroke-dasharray", style.stroke_dasharray)
+style.stroke_dashoffset = "inherit"
+check("stroke-dashoffset", style.stroke_dashoffset)
+style.stroke_linecap = "inherit"
+check("stroke-linecap", style.stroke_linecap)
+style.stroke_linejoin = "inherit"
+check("stroke-linejoin", style.stroke_linejoin)
+style.stroke_miterlimit = "inherit"
+check("stroke-miterlimit", style.stroke_miterlimit)
+style.stroke_opacity = "inherit"
+check("stroke-opacity", style.stroke_opacity)
+style.stroke_width = "inherit"
+check("stroke-width", style.stroke_width)
+style.tab_size = "inherit"
+check("tab-size", style.tab_size)
+style.table_layout = "inherit"
+check("table-layout", style.table_layout)
+style.text_align = "inherit"
+check("text-align", style.text_align)
+style.text_align_last = "inherit"
+check("text-align-last", style.text_align_last)
+style.text_anchor = "inherit"
+check("text-anchor", style.text_anchor)
+style.text_autospace = "inherit"
+check("text-autospace", style.text_autospace)
+style.text_box = "inherit"
+check("text-box", style.text_box)
+style.text_box_edge = "inherit"
+check("text-box-edge", style.text_box_edge)
+style.text_box_trim = "inherit"
+check("text-box-trim", style.text_box_trim)
+style.text_combine_upright = "inherit"
+check("text-combine-upright", style.text_combine_upright)
+style.text_decoration = "inherit"
+check("text-decoration", style.text_decoration)
+style.text_decoration_color = "inherit"
+check("text-decoration-color", style.text_decoration_color)
+style.text_decoration_line = "inherit"
+check("text-decoration-line", style.text_decoration_line)
+style.text_decoration_skip_ink = "inherit"
+check("text-decoration-skip-ink", style.text_decoration_skip_ink)
+style.text_decoration_style = "inherit"
+check("text-decoration-style", style.text_decoration_style)
+style.text_decoration_thickness = "inherit"
+check("text-decoration-thickness", style.text_decoration_thickness)
+style.text_emphasis = "inherit"
+check("text-emphasis", style.text_emphasis)
+style.text_emphasis_color = "inherit"
+check("text-emphasis-color", style.text_emphasis_color)
+style.text_emphasis_position = "inherit"
+check("text-emphasis-position", style.text_emphasis_position)
+style.text_emphasis_style = "inherit"
+check("text-emphasis-style", style.text_emphasis_style)
+style.text_indent = "inherit"
+check("text-indent", style.text_indent)
+style.text_orientation = "inherit"
+check("text-orientation", style.text_orientation)
+style.text_overflow = "inherit"
+check("text-overflow", style.text_overflow)
+style.text_rendering = "inherit"
+check("text-rendering", style.text_rendering)
+style.text_shadow = "inherit"
+check("text-shadow", style.text_shadow)
+style.text_transform = "inherit"
+check("text-transform", style.text_transform)
+style.text_underline_offset = "inherit"
+check("text-underline-offset", style.text_underline_offset)
+style.text_underline_position = "inherit"
+check("text-underline-position", style.text_underline_position)
+style.text_wrap = "inherit"
+check("text-wrap", style.text_wrap)
+style.text_wrap_mode = "inherit"
+check("text-wrap-mode", style.text_wrap_mode)
+style.text_wrap_style = "inherit"
+check("text-wrap-style", style.text_wrap_style)
+style.timeline_scope = "inherit"
+check("timeline-scope", style.timeline_scope)
+style.top = "inherit"
+check("top", style.top)
+style.touch_action = "inherit"
+check("touch-action", style.touch_action)
+style.transform = "inherit"
+check("transform", style.transform)
+style.transform_box = "inherit"
+check("transform-box", style.transform_box)
+style.transform_origin = "inherit"
+check("transform-origin", style.transform_origin)
+style.transform_style = "inherit"
+check("transform-style", style.transform_style)
+style.transition = "inherit"
+check("transition", style.transition)
+style.transition_behavior = "inherit"
+check("transition-behavior", style.transition_behavior)
+style.transition_delay = "inherit"
+check("transition-delay", style.transition_delay)
+style.transition_duration = "inherit"
+check("transition-duration", style.transition_duration)
+style.transition_property = "inherit"
+check("transition-property", style.transition_property)
+style.transition_timing_function = "inherit"
+check("transition-timing-function", style.transition_timing_function)
+style.translate = "inherit"
+check("translate", style.translate)
+style.unicode_bidi = "inherit"
+check("unicode-bidi", style.unicode_bidi)
+style.vector_effect = "inherit"
+check("vector-effect", style.vector_effect)
+style.vertical_align = "inherit"
+check("vertical-align", style.vertical_align)
+style.view_timeline = "inherit"
+check("view-timeline", style.view_timeline)
+style.view_timeline_axis = "inherit"
+check("view-timeline-axis", style.view_timeline_axis)
+style.view_timeline_inset = "inherit"
+check("view-timeline-inset", style.view_timeline_inset)
+style.view_timeline_name = "inherit"
+check("view-timeline-name", style.view_timeline_name)
+style.view_transition_class = "inherit"
+check("view-transition-class", style.view_transition_class)
+style.view_transition_name = "inherit"
+check("view-transition-name", style.view_transition_name)
+style.visibility = "inherit"
+check("visibility", style.visibility)
+style.webkit_box_align = "inherit"
+check("-webkit-box-align", style.webkit_box_align)
+style.webkit_box_flex = "inherit"
+check("-webkit-box-flex", style.webkit_box_flex)
+style.webkit_box_ordinal_group = "inherit"
+check("-webkit-box-ordinal-group", style.webkit_box_ordinal_group)
+style.webkit_box_orient = "inherit"
+check("-webkit-box-orient", style.webkit_box_orient)
+style.webkit_box_pack = "inherit"
+check("-webkit-box-pack", style.webkit_box_pack)
+style.webkit_line_clamp = "inherit"
+check("-webkit-line-clamp", style.webkit_line_clamp)
+style.webkit_text_fill_color = "inherit"
+check("-webkit-text-fill-color", style.webkit_text_fill_color)
+style.webkit_text_stroke = "inherit"
+check("-webkit-text-stroke", style.webkit_text_stroke)
+style.webkit_text_stroke_color = "inherit"
+check("-webkit-text-stroke-color", style.webkit_text_stroke_color)
+style.webkit_text_stroke_width = "inherit"
+check("-webkit-text-stroke-width", style.webkit_text_stroke_width)
+style.webkit_user_select = "inherit"
+check("-webkit-user-select", style.webkit_user_select)
+style.white_space = "inherit"
+check("white-space", style.white_space)
+style.white_space_collapse = "inherit"
+check("white-space-collapse", style.white_space_collapse)
+style.width = "inherit"
+check("width", style.width)
+style.will_change = "inherit"
+check("will-change", style.will_change)
+style.word_break = "inherit"
+check("word-break", style.word_break)
+style.word_spacing = "inherit"
+check("word-spacing", style.word_spacing)
+style.writing_mode = "inherit"
+check("writing-mode", style.writing_mode)
+style.x = "inherit"
+check("x", style.x)
+style.y = "inherit"
+check("y", style.y)
+style.z_index = "inherit"
+check("z-index", style.z_index)
+style.zoom = "inherit"
+check("zoom", style.zoom)
+print("454 properties")

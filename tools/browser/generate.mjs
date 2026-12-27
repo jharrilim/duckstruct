@@ -12,7 +12,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { AGAIN, EVENTS, FILLS, HANDLERS, LEFT_OUT, NAMES, TYPES } from "./by-hand.mjs";
+import { writePrograms } from "./programs.mjs";
+import { AGAIN, ALWAYS, EVENTS, FILLS, PARAMETERS, LEFT_OUT, LINES, STAND_FOR, CONTEXTS, MAYBE, NAMES, TYPES } from "./by-hand.mjs";
 
 const require = createRequire(import.meta.url);
 const webidl = require("webidl2");
@@ -201,7 +202,8 @@ function options(name) {
     const type = typed(m.idlType, "both");
     const [here, by] = [snake(m.name), snake(m.name) === m.name ? "" : ` = ${string(m.name)}`];
     if (type.why || !/^\w+$/.test(m.name)) return [];
-    return [`    ${here}${m.required ? "" : "?"}: ${whole(type)}${by}`];
+    const there = ALWAYS.has(name) || (m.required && !MAYBE.has(`${name}.${m.name}`));
+    return [`    ${here}${there ? "" : "?"}: ${whole(type)}${by}`];
   });
   const from = parent ? `: ${needs(parent, () => options(parent))}` : "";
   return own.length ? [`  type ${name}${from} = {`, ...own, "  }"] : [`  type ${name}${from} = {}`];
@@ -261,9 +263,12 @@ function written(t, way) {
     if (t.generic === "Promise") {
       const one = of.idlType === "undefined" ? { ds: "_" } : typed(of, way);
       if (one.why) return one;
-      // (What a program gives has no error the browser knows of.)
-      const ds = way === "in" ? `Task<${whole(one)}>` : `Task<Result<${whole(one)}, BrowserError>>`;
-      return { ds, less: one.less };
+      if (way !== "in") return { ds: `Task<Result<${whole(one)}, BrowserError>>`, less: one.less };
+      // What a program gives has no error the browser knows of, and may be there already.
+      const task = `Task<${whole(one)}>`;
+      return one.ds === "_" || one.ds === "JsValue"
+        ? { ds: task, less: one.less }
+        : { ds: `${one.ds} | ${task}`, each: [...(one.each || [one.ds]), task], none: one.none, less: one.less };
     }
     if (t.generic === "record") {
       const one = typed(t.idlType[1], way);
@@ -288,8 +293,18 @@ function written(t, way) {
     for (const view of VIEWS) written({ idlType: view }, way);
     return { ds: needs("BufferSource", () => [`  type BufferSource = ${VIEWS.join(" | ")}`]) };
   }
-  if (typedefs.has(name)) return typed(typedefs.get(name), way);
-  if (dictionaries.has(name)) return { ds: needs(name, () => options(name)) };
+  // (In options too, for a type that's only ever given.)
+  const given = way === "in" || (way === "both" && typedefs.has(name));
+  const others = given ? (STAND_FOR[name] || []).map((one) => written({ idlType: one }, "out")) : [];
+  const withOthers = (own) => {
+    const each = [...own, ...others.filter((one) => !one.why).map((one) => one.ds)];
+    return { ds: each.join(" | "), each };
+  };
+  if (typedefs.has(name)) {
+    const it = typed(typedefs.get(name), way);
+    return it.why || !others.length ? it : withOthers(it.each || [it.ds]);
+  }
+  if (dictionaries.has(name)) return withOthers([needs(name, () => options(name))]);
   if (callbacks.has(name)) return called(callbacks.get(name));
   if (callbackInterfaces.has(name)) return called(callbackInterfaces.get(name));
   if (declared(name)) return { ds: dsName(name) };
@@ -309,7 +324,9 @@ function called(callback) {
   }
   const ret = callback.idlType;
   // (What a handler gives isn't looked at, where it may be anything.)
-  if (ret.idlType === "undefined" || ret.idlType === "any") return { ds: `f(${params.join(", ")})` };
+  // Nor where that's a promise of anything: one that has nothing to wait for gives it at once.
+  const looked = ret.generic === "Promise" ? ret.idlType[0] : ret;
+  if (looked.idlType === "undefined" || looked.idlType === "any") return { ds: `f(${params.join(", ")})` };
   const gives = typed(ret, "in");
   if (gives.why) return gives;
   return { ds: `f(${params.join(", ")}): ${gives.each?.length > 1 && !gives.none ? `(${gives.ds})` : whole(gives)}` };
@@ -365,7 +382,8 @@ function params(args, owner, name) {
   const out = [];
   let less = [];
   for (const arg of args) {
-    const by = HANDLERS[`${owner}.${name}`]?.[arg.name];
+    const by = PARAMETERS[`${owner}.${name}`]?.[arg.name];
+    if (by) for (const name of by.match(/\w+/g)) if (dictionaries.has(name)) typed({ idlType: name }, "in");
     const type = by ? { ds: by } : typed(arg.idlType, "in");
     if (type.why) {
       // (Of any number of them, all it's for: `console.log()` says nothing.)
@@ -558,6 +576,8 @@ for (const typeName of names) {
     let got;
     if (!type.page || !onPage.length) got = { why: "worker" };
     else got = member(typeName, js, onPage, type.kind);
+    const lines = LINES[`${typeName}.${js}`];
+    if (lines) got = { line: lines.join("\n") };
     // What's the type's own has names of its own.
     const isOwn = key !== js || js === "new";
     const name = got.line && `${isOwn ? "::" : ""}${all[0].idl.type === "const" ? js : snake(js)}`;
@@ -581,6 +601,7 @@ for (const typeName of names) {
       why: [...new Set(got.line ? got.less : [got.why])].filter(Boolean).join(", "),
       types: [jsName(typeName)],
       css: first.css,
+      idl: first.idl,
       declares: got.line ? name.replace("::", "") : "",
     };
     // A mixin's is one member, however many types have it: as it is in the one it's best in.
@@ -595,6 +616,29 @@ for (const typeName of names) {
   // How it's written as a string, which the definitions have without a name.
   if (type.members.some((m) => m.page && m.idl.special === "stringifier") && !seen.has("to_string")) {
     out.push('f to_string(self): string = "toString"');
+  }
+  // What it's gone through with `for await`: a list of all of it, once it's all there.
+  const later = type.members.find((m) => m.page && m.idl.type === "async_iterable");
+  if (later) {
+    const each = later.idl.idlType.map((t) => whole(typed(t, "out")));
+    const [name, of] = each.length > 1 ? ["entries", `(${each.join(", ")})`] : ["values", each[0]];
+    out.push(`f ${name}(self): Task<Result<[${of}], BrowserError>> = "for await ${name}"`);
+  }
+  // What it has by whatever name, or in each place, as `it[name]` reads and sets it, where no member
+  // with a name does.
+  const at = (kind) => type.members.find((m) => m.page && m.idl.special === kind && !m.idl.name);
+  const [getter, setter, deleter] = ["getter", "setter", "deleter"].map(at);
+  const inPlace = (getter || setter)?.idl.arguments[0].idlType.idlType !== "DOMString";
+  if (setter || (getter && inPlace && !seen.has("item"))) {
+    const by = inPlace ? "index: u32" : "name: string";
+    const of = (idlType, way) => whole(typed(as(idlType, { nullable: false }), way));
+    if (getter && !seen.has("item")) out.push(`f get(self, ${by}): Option<${of(getter.idl.idlType, "out")}> = "[]"`);
+    if (setter) {
+      const value = setter.idl.arguments[1].idlType;
+      const none = value.nullable ? `Option<${of(value, "in")}>` : of(value, "in");
+      out.push(`f set(self, ${by}, value: ${none}) = "[]="`);
+    }
+    if (deleter) out.push(`f delete(self, ${by}) = "delete []"`);
   }
   out.push(...loop(type));
   const has = type.kind === "interface" ? declared(typeName) : out.length > 0;
@@ -634,6 +678,11 @@ const elementOf = tags
   .map((e) => [e.name, e.interface])
   .filter(([, is]) => is !== "HTMLElement")
   .sort(byName);
+// (Whose types aren't anywhere on a page, so nothing else can say what one is.)
+const extensions = [...named.keys()]
+  .filter((name) => /^(ANGLE|EXT|KHR|OES|OVR|WEBGL)_/.test(name))
+  .map((name) => [name, name])
+  .sort(byName);
 const eventCases = (of) =>
   [...eventTypes.keys()]
     .map((type) => [type, of(type)])
@@ -654,7 +703,7 @@ pub extern "js" {
   let document: Document
   let window: Window
   f attempt(work: f(): _): Result<_, BrowserError> = "!attempt"
-${[...table("ElementOf", elementOf, "HTMLElement"), ...table("EventOf", eventCases(eventOf), "Event"), ...table("PageEventOf", eventCases(eventInPage), "Event"), ...lines].join("\n")}
+${[...table("ElementOf", elementOf, "HTMLElement"), ...Object.entries(CONTEXTS).flatMap(([name, of]) => table(name, Object.entries(of), "JsValue")), ...table("ExtensionOf", extensions, "JsValue"), ...table("EventOf", eventCases(eventOf), "Event"), ...table("PageEventOf", eventCases(eventInPage), "Event"), ...lines].join("\n")}
 }
 `,
 );
@@ -715,6 +764,9 @@ fs.writeFileSync(
   path.join(here, "specs.json"),
   JSON.stringify(Object.fromEntries(Object.entries(specs).filter(([s]) => used.has(s))), null, 1) + "\n",
 );
+
+const shapes = ["SVG11", "SVG2", "css-masking-1", "filter-effects-1"].flatMap((spec) => elements[spec].elements);
+writePrograms(tsv, elements.html.elements, shapes.filter((e) => e.interface));
 
 const count = (status) => tsv.filter((r) => r.status === status).length;
 console.log(`${tsv.length} members: ${count("declared")} declared, ${count("partly")} partly, ${count("left out")} left out`);

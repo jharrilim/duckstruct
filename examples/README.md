@@ -52,6 +52,23 @@ it with no window. [Its own README](brick-breaker/README.md) says how to play it
 A to-do list in a window, with the `ui` module: a text input, buttons, and a list that scrolls.
 [Its own README](todo/README.md) says how to run it and how it's made.
 
+## todo-page
+
+The same list in a web page, with the `browser` module: a form, a list that's drawn again when it changes, and
+dragging. The browser keeps it for next time. [Its own README](todo-page/README.md) says how to run it and how it's
+made.
+
+## bird-book
+
+Birds to search in a web page: a file that's fetched and read as it arrives, kept in IndexedDB for when there's no
+network, with the search in the page's address. [Its own README](bird-book/README.md) says how to run it and how it's
+made.
+
+## piano
+
+A piano in a web page, with Web Audio, and the sound drawn on a canvas. [Its own README](piano/README.md) says how to
+run it and how it's made.
+
 ## api-server
 
 A small JSON API with the `http` module that keeps ducks in a SQLite database with the

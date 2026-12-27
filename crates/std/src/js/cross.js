@@ -74,6 +74,14 @@ Duckstruct.Lib.Cross =
           ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice()
           : new Uint8Array(v).slice();
       },
+      // What may be anything: a buffer or a view of one is bytes, or an array of its numbers, as it
+      // is where that's known.
+      any: function (v) {
+        if (v === null || typeof v !== "object" || v instanceof Uint8Array) return v;
+        var isView = ArrayBuffer.isView(v);
+        if (isView && !(v instanceof DataView || v instanceof Uint8ClampedArray)) return Array.from(v);
+        return isView || v instanceof ArrayBuffer ? this.bytes(v) : v;
+      },
       // Bytes, or an array of numbers, as the browser's class `name` for them. They're copied: what
       // it writes there isn't the program's.
       view: function (v, name) {

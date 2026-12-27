@@ -2,6 +2,7 @@
 .idea
 .DS_Store
 tests/**/output/
+examples/**/output/
 
 /site/src/wasm/
 /tools/browser/node_modules/

@@ -1,0 +1,24 @@
+true
+Option::Some { value: 2 }
+(1, { id: 1, name: "duck" }, "birds", true)
+(2, { id: 2, name: "goose" }, "birds", true)
+(3, { id: 3, name: "goose" }, "birds", true)
+(1, "next")
+(4, "next")
+(5, "next")
+("goose", 3)
+("goose", 4)
+("goose", 5)
+("swan", 1)
+("birds", "readwrite")
+[{ id: 3, name: "goose" }, { id: 4, name: "goose" }, { id: 5, name: "goose" }]
+[3, 4, 5]
+(3, "birds", true)
+("undone", true)
+refused
+ConstraintError
+undone
+(1, Option::Some { value: 2 })
+held up
+0
+done

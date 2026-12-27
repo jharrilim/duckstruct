@@ -220,8 +220,8 @@ impl Database {
           js: format!("{}.{}", js, its_js),
           ty: TypeExpr::lower(property.ty()),
         };
-        // (A constant is the type's, and each of its values'.)
-        let is_constant = property.is_let() && !member.contains(|c: char| c.is_lowercase());
+        // (A constant, which starts with a capital, is the type's, and each of its values'.)
+        let is_constant = property.is_let() && member.starts_with(char::is_uppercase);
         if property.is_of_type() || is_constant {
           add(format!("{}::{}", name, member), of_type(&its_js));
           if property.is_of_type() {

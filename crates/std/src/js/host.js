@@ -68,6 +68,25 @@ Duckstruct.Lib.Host =
       return is(v) || (plain(v) && !(field in v) && own(v, names)[0] in v);
     }
 
+    // What's done with a property whatever its name, where others call a method.
+    var named = {
+      "[]": function (v, of) {
+        return v[of[0]];
+      },
+      "[]=": function (v, of) {
+        v[of[0]] = of[1];
+      },
+      "delete []": function (v, of) {
+        delete v[of[0]];
+      },
+      "for await entries": function (v) {
+        return Array.fromAsync(v.entries());
+      },
+      "for await values": function (v) {
+        return Array.fromAsync(v.values());
+      },
+    };
+
     function from(v, name) {
       return name[1] ? name[1](v) : v;
     }
@@ -100,7 +119,7 @@ Duckstruct.Lib.Host =
         var given = args.map(function (arg, i) {
           return to(arg, name, i);
         });
-        return from(v[name[0]].apply(v, given), name);
+        return from(named[name[0]] ? named[name[0]](v, given) : v[name[0]].apply(v, given), name);
       },
     };
   })();

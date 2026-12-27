@@ -1,0 +1,297 @@
+// Events: where they go, in which order, what they say, and how they're stopped.
+use browser::{
+  document,
+  window,
+  Event,
+  CustomEvent,
+  MouseEvent,
+  PointerEvent,
+  KeyboardEvent,
+  WheelEvent,
+  InputEvent,
+  FocusEvent,
+  CompositionEvent,
+  UIEvent,
+  AbortController,
+  AbortSignal,
+  EventTarget,
+  DataTransfer,
+  ClipboardEvent,
+  DragEvent,
+  File,
+  MessageEvent,
+  StorageEvent,
+  HashChangeEvent,
+  PopStateEvent,
+  ErrorEvent,
+  ProgressEvent,
+  AnimationEvent,
+  TransitionEvent,
+  ToggleEvent,
+  SubmitEvent,
+  CloseEvent,
+  PageTransitionEvent,
+}
+
+let body = document.body.expect("a page has one")
+f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+
+let outer = document.create_element("div")
+let inner = document.create_element("button")
+outer.append(inner)
+body.append(outer)
+
+// Down, there, and up again.
+f say(way: string) = f(e: Event) = print("${way} ${e.event_phase}")
+outer.add_event_listener("a", say("down"), true)
+outer.add_event_listener("a", say("up"))
+inner.add_event_listener(
+  "a",
+  f(e) = print((same(e.target, inner), same(e.current_target, inner), e.composed_path().length())),
+)
+print(inner.dispatch_event(Event::new("a", { bubbles: true })))
+print(inner.dispatch_event(Event::new("a")))
+
+// Stopping it, and what it does by itself.
+inner.add_event_listener("b", f(e) { e.stop_propagation(); e.prevent_default() })
+inner.add_event_listener("b", f() = print("the other hears it too"))
+outer.add_event_listener("b", f() = print("never"))
+let stopped = Event::new("b", { bubbles: true, cancelable: true })
+print((
+  inner.dispatch_event(stopped),
+  stopped.default_prevented,
+  stopped.cancelable,
+  stopped.is_trusted,
+))
+inner.add_event_listener("c", f(e) = e.stop_immediate_propagation())
+inner.add_event_listener("c", f() = print("never"))
+inner.dispatch_event(Event::new("c"))
+inner.add_event_listener("d", f(e) { e.prevent_default(); print(e.default_prevented) }, {
+  passive: true,
+})
+print(inner.dispatch_event(Event::new("d", { cancelable: true })))
+
+// No longer, once, and until a signal.
+let told = f(e) = print("told of ${e.type}")
+inner.add_event_listener("e", told)
+inner.add_event_listener("e", told)
+inner.dispatch_event(Event::new("e"))
+inner.remove_event_listener("e", told)
+inner.dispatch_event(Event::new("e"))
+let stop = AbortController::new()
+inner.add_event_listener("e", f() = print("until it's stopped"), { signal: stop.signal })
+inner.dispatch_event(Event::new("e"))
+stop.signal.add_event_listener("abort", f() = print("stopping"))
+stop.signal.onabort = f(e) = print("and ${e.type}")
+stop.abort("enough")
+print((stop.signal.aborted, stop.signal.reason))
+inner.dispatch_event(Event::new("e"))
+print((
+  AbortSignal::abort().aborted,
+  AbortSignal::any([stop.signal]).aborted,
+  AbortSignal::any([]).aborted,
+))
+
+// One that isn't in the page.
+let target = EventTarget::new()
+target.add_event_listener("x", f(e) = match e {
+  CustomEvent c => print(c.detail),
+  _ => print("another"),
+})
+target.dispatch_event(CustomEvent::new("x", { detail: ["anything", 5] }))
+
+// A property for each, which the last one set has.
+inner.onclick = f() = print("replaced")
+inner.onclick = f(e) = print((e.type, e.detail, e.button))
+inner.click()
+inner.onclick = Option::None
+inner.click()
+inner.disabled = true
+inner.add_event_listener("click", f() = print("never"))
+inner.click()
+inner.disabled = false
+
+// Focus moves.
+let field = document.create_element("input")
+outer.append(field)
+field.onfocus = f(e) = print((e.type, same(e.related_target, inner)))
+inner.onblur = f(e) = print(e.type)
+inner.focus()
+print(same(document.active_element, inner))
+field.focus({ prevent_scroll: true })
+field.blur()
+print(same(document.active_element, body))
+
+// What each kind says.
+let mouse = MouseEvent::new("mousedown", {
+  client_x: 5,
+  client_y: 6,
+  screen_x: 7,
+  screen_y: 8,
+  button: 2,
+  buttons: 3,
+  ctrl_key: true,
+  shift_key: true,
+  movement_x: 1,
+  related_target: outer,
+  detail: 4,
+  view: window,
+})
+print((
+  mouse.client_x,
+  mouse.client_y,
+  mouse.screen_x,
+  mouse.screen_y,
+  mouse.x,
+  mouse.y,
+  mouse.page_x,
+  mouse.page_y,
+))
+print((
+  mouse.button,
+  mouse.buttons,
+  mouse.ctrl_key,
+  mouse.shift_key,
+  mouse.alt_key,
+  mouse.meta_key,
+  mouse.movement_x,
+  mouse.movement_y,
+))
+print((
+  mouse.detail,
+  same(mouse.related_target, outer),
+  same(mouse.view, window),
+  mouse.get_modifier_state("Control"),
+))
+print((mouse.offset_x, mouse.offset_y))
+let pointer = PointerEvent::new("pointerdown", {
+  pointer_id: 9,
+  pointer_type: "pen",
+  width: 2,
+  height: 3,
+  pressure: 0.5,
+  tangential_pressure: 0.25,
+  tilt_x: 10,
+  tilt_y: 20,
+  twist: 30,
+  is_primary: true,
+})
+print((
+  pointer.pointer_id,
+  pointer.pointer_type,
+  pointer.width,
+  pointer.height,
+  pointer.pressure,
+  pointer.tangential_pressure,
+))
+print((
+  pointer.tilt_x,
+  pointer.tilt_y,
+  pointer.twist,
+  pointer.is_primary,
+  pointer.get_coalesced_events(),
+  pointer.get_predicted_events(),
+))
+print(pointer.altitude_angle > 0 && pointer.azimuth_angle > 0)
+let key = KeyboardEvent::new("keydown", {
+  key: "A",
+  code: "KeyA",
+  location: KeyboardEvent::DOM_KEY_LOCATION_LEFT,
+  repeat: true,
+  is_composing: true,
+  meta_key: true,
+  alt_key: true,
+})
+print((
+  key.key,
+  key.code,
+  key.location,
+  key.repeat,
+  key.is_composing,
+  key.meta_key,
+  key.alt_key,
+  key.ctrl_key,
+  key.shift_key,
+))
+let wheel = WheelEvent::new("wheel", {
+  delta_x: 1,
+  delta_y: 2,
+  delta_z: 3,
+  delta_mode: WheelEvent::DOM_DELTA_LINE,
+})
+print((wheel.delta_x, wheel.delta_y, wheel.delta_z, wheel.delta_mode))
+let typed =
+  InputEvent::new("beforeinput", { data: "q", input_type: "insertText", is_composing: false })
+print((
+  typed.data,
+  typed.input_type,
+  typed.is_composing,
+  typed.data_transfer,
+  typed.get_target_ranges(),
+))
+print(CompositionEvent::new("compositionend", { data: "é" }).data)
+print(FocusEvent::new("focusin", { related_target: field }).related_target is Option::Some)
+
+// What's copied and dragged.
+let carried = DataTransfer::new()
+carried.set_data("text/plain", "duck")
+let _ = carried.items.add("<b>duck</b>", "text/html")
+let _ = carried.items.add(File::new(["abc"], "a.txt"))
+print((carried.types, carried.get_data("text/plain"), carried.items.length, carried.files.length))
+for item in carried.items { print((item.kind, item.type)) }
+carried.clear_data("text/plain")
+print(carried.get_data("text/plain") == "")
+let pasted = ClipboardEvent::new("paste", { clipboard_data: carried })
+print(match pasted.clipboard_data {
+  Option::Some { value } => value.get_data("text/html"),
+  _ => "nothing",
+})
+let dropped = DragEvent::new("drop", { data_transfer: carried, client_x: 3 })
+print((dropped.client_x, dropped.data_transfer is Option::Some))
+
+// And the rest.
+let message = MessageEvent::new("message", {
+  data: { a: 1 },
+  origin: "https://example.com",
+  last_event_id: "7",
+})
+print((message.data, message.origin, message.last_event_id, message.source, message.ports))
+let stored = StorageEvent::new("storage", { key: "k", old_value: "a", new_value: "b", url: "/x" })
+print((stored.key, stored.old_value, stored.new_value, stored.url, stored.storage_area))
+let moved = HashChangeEvent::new("hashchange", { old_url: "/#a", new_url: "/#b" })
+print((moved.old_url, moved.new_url))
+print(PopStateEvent::new("popstate", { state: 5 }).state)
+let failed =
+  ErrorEvent::new("error", { message: "m", filename: "f", lineno: 1, colno: 2, error: "why" })
+print((failed.message, failed.filename, failed.lineno, failed.colno, failed.error))
+let far = ProgressEvent::new("progress", { length_computable: true, loaded: 5, total: 10 })
+print((far.length_computable, far.loaded, far.total))
+let moving = AnimationEvent::new("animationend", {
+  animation_name: "spin",
+  elapsed_time: 1.5,
+  pseudo_element: "::before",
+})
+print((moving.animation_name, moving.elapsed_time, moving.pseudo_element))
+let changed = TransitionEvent::new("transitionend", { property_name: "left", elapsed_time: 0.5 })
+print((changed.property_name, changed.elapsed_time, changed.pseudo_element))
+let toggled = ToggleEvent::new("toggle", { old_state: "closed", new_state: "open" })
+print((toggled.old_state, toggled.new_state))
+print(SubmitEvent::new("submit", { submitter: inner }).submitter is Option::Some)
+let ended = CloseEvent::new("close", { code: 1000, reason: "done", was_clean: true })
+print((ended.code, ended.reason, ended.was_clean))
+print(PageTransitionEvent::new("pageshow", { persisted: true }).persisted)
+print(UIEvent::new("x", { detail: 3 }).detail)
+let old = document.create_event("Event")
+old.init_event("old", true, false)
+print((old.type, old.bubbles, old.cancelable, old.composed, old.return_value))
+
+// An error that nothing catches is told of, and can be kept from the console.
+window.onerror = Option::None
+window.add_event_listener("error", f(e) {
+  match e { ErrorEvent error => print("uncaught: ${error.message}"), _ => print("another") }
+  e.prevent_default()
+})
+f broken(xs: [number], i: number) = xs[i]
+inner.add_event_listener("z", f() = print(broken([1], 9)))
+inner.dispatch_event(Event::new("z"))
+print("and it goes on")

@@ -1,0 +1,142 @@
+// What's kept in the browser: a database, answers, and files of the site's own.
+use browser::{ window, IDBKeyRange, IDBDatabase, IDBRequest, IDBCursorWithValue, Response, Request }
+
+let database = window.indexed_db
+let bird = f(id: number, name: string) = { id: id, name: name, legs: 2 }
+
+// What to do with what a request gives.
+f then(request: IDBRequest, work: f(_)) {
+  request.onsuccess = f(_) = work(request.result)
+  request.onerror = f(e) {
+    print(("refused", request.error.expect("why").name))
+    e.prevent_default()
+  }
+}
+
+f reading(db: IDBDatabase) {
+  let work = db.transaction("birds", "readonly")
+  let birds = work.object_store("birds")
+  print((
+    work.mode,
+    work.db.name,
+    work.object_store_names.contains("birds"),
+    birds.name,
+    birds.auto_increment,
+    work.durability,
+  ))
+  then(birds.get(1), f(found) = print(found))
+  then(birds.get(99), f(found) = print(match found { object bird => bird.name, _ => "nobody" }))
+  then(birds.count(), f(n) = print(n))
+  then(birds.get_all(), f(all) = print(all))
+  then(birds.get_all_keys(IDBKeyRange::lower_bound(2)), f(keys) = print(keys))
+  let by_name = birds.index("by_name")
+  print((by_name.name, by_name.unique, by_name.multi_entry, by_name.key_path))
+  then(by_name.get("Teal"), f(found) = print(found))
+  then(by_name.get_key("Teal"), f(key) = print(key))
+  then(by_name.count(IDBKeyRange::bound("A", "N", false, true)), f(n) = print(("up to N", n)))
+  then(by_name.open_cursor(Option::None, "prev"), f(at) = match at {
+    IDBCursorWithValue cursor => {
+      print((cursor.key, cursor.primary_key, cursor.direction, cursor.value))
+      cursor.continue()
+    },
+    _ => print("no more"),
+  })
+  work.oncomplete = f(_) {
+    print("read")
+    db.close()
+    let gone = database.delete_database("birds")
+    gone.onsuccess = f(_) = print("deleted")
+  }
+}
+
+f writing(db: IDBDatabase) {
+  let work = db.transaction(["birds"], "readwrite", { durability: "relaxed" })
+  let birds = work.object_store("birds")
+  then(birds.add(bird(1, "Mallard")), f(key) = print(key))
+  let _ = birds.add(bird(2, "Teal"))
+  let _ = birds.put(bird(3, "Pintail"))
+  let _ = birds.put({ id: 3, name: "Northern pintail", legs: 2 })
+  let _ = birds.add(bird(4, "Coot"))
+  then(birds.delete(4), f(_) = print("not a duck"))
+  then(birds.add(bird(1, "Another")), f(_) = print("added twice"))
+  work.oncomplete = f(_) {
+    print("written")
+    reading(db)
+  }
+}
+
+let range = IDBKeyRange::bound(1, 5, true)
+print((
+  range.lower,
+  range.upper,
+  range.lower_open,
+  range.upper_open,
+  range.includes(1),
+  range.includes(5),
+  IDBKeyRange::only("a").includes("a"),
+))
+print((database.cmp(1, 2), database.cmp("b", "a"), database.cmp([1], [1])))
+
+// An answer that's kept, for a request.
+let caches = window.caches
+let kept = (await caches.open("answers"))?
+let _ = (await kept.put("/a", Response::new("one")))?
+let _ = (await kept.put(Request::new("/b"), Response::new("two", { headers: [("x-kind", "b")] })))?
+let _ = (await kept.add("main.js"))?
+print((await kept.keys())?.length())
+print(match (await kept.match("/b"))? {
+  Option::Some { value } => value.headers.get("x-kind"),
+  Option::None => Option::None,
+})
+print(((await kept.match("/none"))?, (await caches.has("answers"))?, (await caches.keys())?))
+print((await (await caches.match("/a"))?.expect("it's kept").text())?)
+print((
+  (await kept.delete("/a"))?,
+  (await kept.match_all())?.length(),
+  (await caches.delete("answers"))?,
+  (await caches.has("answers"))?,
+))
+
+// Files.
+let files = (await window.navigator.storage.get_directory())?
+let pond = (await files.get_directory_handle("pond", { create: true }))?
+let file = (await pond.get_file_handle("duck.txt", { create: true }))?
+print((files.kind, pond.name, file.kind, file.name, (await file.is_same_entry(pond))?))
+let writing_to = (await file.create_writable())?
+let _ = (await writing_to.write("quack quack"))?
+let _ = (await writing_to.seek(6))?
+let _ = (await writing_to.write("QUA"))?
+let _ = (await writing_to.write({ type: "write", position: 0, data: "Q" }))?
+let _ = (await writing_to.truncate(9))?
+let _ = (await writing_to.close())?
+let read = (await file.get_file())?
+print((read.name, read.size, (await read.text())?))
+let _ = (await pond.get_directory_handle("reeds", { create: true }))?
+let inside = (await pond.entries())?
+print((for (name, one) in inside { "${name}: ${one.kind}" }).sort())
+print((
+  (await files.resolve(file))?,
+  match await pond.get_file_handle("none") { Result::Err { error } => error.name, _ => "found" },
+))
+let _ = (await files.remove_entry("pond", { recursive: true }))?
+print((await files.entries())?.length())
+let room = (await window.navigator.storage.estimate())?
+print((room.quota > 0, (await window.navigator.storage.persisted())?))
+
+// The database is asked for each thing, and tells of it.
+let opening = database.open("birds", 2)
+opening.onupgradeneeded = f(e) {
+  print((e.old_version, e.new_version, opening.ready_state))
+  match opening.result {
+    IDBDatabase db => {
+      let birds = db.create_object_store("birds", { key_path: "id" })
+      let _ = birds.create_index("by_name", "name", { unique: true })
+      print((birds.key_path, birds.index_names.length, db.object_store_names.item(0), db.version))
+    },
+    _ => print("no database"),
+  }
+}
+opening.onsuccess = f(_) = match opening.result {
+  IDBDatabase db => writing(db),
+  _ => print("no database"),
+}

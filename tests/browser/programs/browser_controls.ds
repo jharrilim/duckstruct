@@ -1,0 +1,309 @@
+// Each kind of control in a form, and whether it'll do; and more of what elements have of their own.
+use browser::{
+  document,
+  FormDataEvent,
+  FormData,
+  CommandEvent,
+  TrackEvent,
+  VTTCue,
+  HTMLTrackElement,
+  HTMLScriptElement,
+}
+
+let body = document.body.expect("a page has one")
+let form = document.create_element("form")
+body.append(form)
+
+// What each kind of control says of whether it'll do.
+f judged(control) {
+  form.append(control)
+  control.set_custom_validity("no")
+  let wrong = (
+    control.will_validate,
+    control.check_validity(),
+    control.report_validity(),
+    control.validity.custom_error,
+    control.validation_message,
+  )
+  control.set_custom_validity("")
+  (
+    wrong,
+    control.check_validity(),
+    match control.form { Option::Some { value } => value == form, _ => false },
+  )
+}
+let button = document.create_element("button")
+let select = document.create_element("select")
+let area = document.create_element("textarea")
+let output = document.create_element("output")
+let fields = document.create_element("fieldset")
+let object = document.create_element("object")
+print(judged(button))
+print(judged(select))
+print(judged(area))
+print(judged(output))
+print(judged(fields))
+print(judged(object))
+print((button.type, output.type, fields.type, fields.elements.length, select.form is Option::Some))
+
+// Which input does what.
+let input = document.create_element("input")
+form.append(input)
+input.type = "email"
+input.value = "nonsense"
+print((
+  input.validity.type_mismatch,
+  input.validity.bad_input,
+  input.validity.too_long,
+  input.validity.too_short,
+))
+input.type = "text"
+input.pattern = "[a-z]+"
+input.value = "A1"
+print(input.validity.pattern_mismatch)
+input.min_length = 2
+input.autocomplete = "off"
+input.type = "checkbox"
+input.indeterminate = true
+print((input.min_length, input.autocomplete, input.indeterminate, input.matches(":indeterminate")))
+input.type = "date"
+input.value = "2024-02-29"
+print((input.value_as_date is Option::Some, input.list))
+input.type = "submit"
+input.form_action = "/there"
+input.form_method = "post"
+input.form_enctype = "text/plain"
+print((input.form_action.ends_with("/there"), input.form_method, input.form_enctype))
+button.form_action = "/b"
+button.form_method = "dialog"
+button.form_enctype = "multipart/form-data"
+button.type = "button"
+print((
+  button.form_action.ends_with("/b"),
+  button.form_method,
+  button.form_enctype,
+  button.type,
+  button.labels.length,
+))
+form.action = "/a"
+form.enctype = "text/plain"
+form.autocomplete = "off"
+print((
+  form.action.ends_with("/a"),
+  form.enctype,
+  form.encoding,
+  form.autocomplete,
+  form.report_validity(),
+))
+area.value = "some text"
+area.cols = 30
+area.min_length = 1
+area.max_length = 40
+area.set_selection_range(1, 3)
+print((
+  area.selection_start,
+  area.selection_end,
+  area.selection_direction,
+  area.cols,
+  area.min_length,
+  area.max_length,
+))
+area.set_range_text("--")
+area.select()
+area.autocomplete = "on"
+print((area.value, area.selection_end, area.autocomplete, area.labels.length))
+
+// Lists, and what's called what.
+let list = document.create_element("datalist")
+list.id = "list"
+list.append(document.create_element("option"))
+body.append(list)
+input.type = "text"
+input.set_attribute("list", "list")
+print((input.list is Option::Some, list.options.length))
+let label = document.create_element("label")
+label.append(document.create_element("input"))
+form.append(label)
+print((label.control is Option::Some, label.form is Option::Some))
+let options = select.options
+for name in ["a", "b", "c"] {
+  let option = document.create_element("option")
+  option.value = name
+  option.id = name
+  options.add(option)
+}
+options.selected_index = 1
+print((select.value, select.named_item("c").expect("c").value))
+options.remove(0)
+select.remove(1)
+options.set(1, Option::Some { value: document.create_element("option") })
+print((select.length, select.value, select.labels.length))
+form.add_event_listener(
+  "formdata",
+  f(e) = match e {
+    FormDataEvent told => print((told.type, told.form_data.has("none"))),
+    _ => print("another"),
+  },
+  { once: true },
+)
+let _ = FormData::new(form)
+print(FormDataEvent::new("formdata", { form_data: FormData::new() }).form_data.has("x"))
+
+// Tables, by their parts.
+let table = document.create_element("table")
+let head = table.create_thead()
+let foot = table.create_tfoot()
+let rows = table.create_tbody()
+print((
+  table.thead is Option::Some,
+  foot.rows.length,
+  rows.insert_row().insert_cell().cell_index,
+  rows.rows.length,
+))
+rows.rows.item(0).expect("a row")
+rows.delete_row(0)
+table.delete_thead()
+table.delete_tfoot()
+print((rows.rows.length, table.thead, table.tfoot, head.rows.length))
+
+// What opens by a button.
+let shown = document.create_element("div")
+shown.popover = Option::Some { value: "manual" }
+body.append(shown)
+button.popover_target_element = Option::Some { value: shown }
+button.popover_target_action = "show"
+button.click()
+print((
+  shown.matches(":popover-open"),
+  button.popover_target_action,
+  button.popover_target_element is Option::Some,
+))
+shown.hide_popover()
+let dialog = document.create_element("dialog")
+body.append(dialog)
+dialog.show()
+dialog.add_event_listener("cancel", f(e) { e.prevent_default(); print("not yet") }, { once: true })
+dialog.request_close("a")
+print((dialog.open, dialog.matches(":modal")))
+dialog.request_close("b")
+print((dialog.open, dialog.return_value))
+let command = CommandEvent::new("command", { command: "--quack", source: button })
+print((command.command, command.source is Option::Some))
+
+// Films and their words.
+let film = document.create_element("video")
+let track = document.create_element("track")
+track.kind = "captions"
+film.append(track)
+print((
+  track.kind,
+  track.ready_state == HTMLTrackElement::NONE,
+  track.track.kind,
+  film.text_tracks.length,
+))
+track.track.mode = "hidden"
+let cue = VTTCue::new(1, 2, "quack")
+cue.id = "one"
+track.track.add_cue(cue)
+print((
+  track.track.cues.expect("one").get_cue_by_id("one") is Option::Some,
+  cue.track is Option::Some,
+  cue.pause_on_exit,
+  track.track.active_cues is Option::Some,
+))
+film.autoplay = false
+film.controls = true
+film.loop = true
+film.preload = "none"
+film.default_muted = true
+film.cross_origin = Option::Some { value: "anonymous" }
+film.preserves_pitch = false
+print((
+  film.autoplay,
+  film.controls,
+  film.loop,
+  film.preload,
+  film.default_muted,
+  film.cross_origin,
+  film.preserves_pitch,
+))
+print((
+  film.current_src,
+  film.src,
+  film.played.length,
+  film.seekable.length,
+  film.seeking,
+  film.video_width,
+  film.video_height,
+))
+film.pause()
+film.load()
+print(match await film.play() { Result::Err { error } => error.name, _ => "playing" })
+print(TrackEvent::new("addtrack", { track: track.track }).track is Option::Some)
+
+// Scripts, frames and the rest.
+let script = document.create_element("script")
+script.text = "window.made = 5"
+print((
+  script.async,
+  script.text_content,
+  HTMLScriptElement::supports("module"),
+  script.cross_origin,
+  script.fetch_priority,
+))
+script.async = false
+body.append(script)
+let base = document.create_element("base")
+base.href = "/there/"
+print(base.href.ends_with("/there/"))
+let frame = document.create_element("iframe")
+frame.loading = "lazy"
+frame.referrer_policy = "origin"
+print((frame.loading, frame.referrer_policy, frame.get_svg_document()))
+let image = document.create_element("img")
+image.width = 5
+image.height = 6
+image.referrer_policy = "no-referrer"
+image.fetch_priority = "high"
+print((
+  image.width,
+  image.height,
+  image.natural_height,
+  image.referrer_policy,
+  image.fetch_priority,
+  image.x,
+))
+print(match await image.decode() { Result::Err { error } => error.name, _ => "decoded" })
+let link = document.create_element("a")
+link.href = "https://me:pw@a.example:81/b?c#d"
+link.text = "there"
+print((
+  link.protocol,
+  link.host,
+  link.hostname,
+  link.port,
+  link.pathname,
+  link.search,
+  link.hash,
+  link.username,
+  link.password,
+  link.origin,
+))
+link.hash = "e"
+link.pathname = "/f"
+print((link.href, link.text_content, link.referrer_policy))
+let map = document.create_element("map")
+map.append(document.create_element("area"))
+print(map.areas.length)
+let template = document.create_element("template")
+let bar = document.create_element("meter")
+bar.optimum = 0.5
+print((
+  template.shadow_root_mode,
+  bar.optimum,
+  bar.labels.length,
+  document.create_element("progress").labels.length,
+))
+let canvas = document.create_element("canvas")
+canvas.to_blob(f(made) = print((made is Option::Some, "a picture")), "image/png")
+print(canvas.transfer_control_to_offscreen().width)

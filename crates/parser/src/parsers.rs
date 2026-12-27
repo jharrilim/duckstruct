@@ -106,8 +106,13 @@ pub(super) fn path_or_variable_ref(p: &mut Parser) -> CompletedMarker {
   let mut segment_count = 1;
   while p.at(TokenKind::DoubleColon) {
     p.bump();
-    p.expect(TokenKind::Identifier);
-    p.bump();
+    // (As after a `.`: `CSS::in(2)`, whose name is the browser's.)
+    if p.at_any_name() || p.peek().is_some_and(TokenKind::is_word) {
+      p.bump_name();
+    } else {
+      p.expect(TokenKind::Identifier);
+      p.bump();
+    }
     segment_count += 1;
   }
   let kind = if segment_count > 1 {

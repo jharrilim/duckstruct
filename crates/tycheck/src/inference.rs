@@ -337,6 +337,8 @@ pub struct TyCheck {
   /// The call the browser makes of a function it's given: by the call it's given in, and which
   /// of that's arguments it is.
   pub handler_calls: FxHashMap<(TypedDatabaseIdx, usize), TypedDatabaseIdx>,
+  /// The same of one in options it's given, by the function.
+  pub option_handlers: FxHashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
 }
 
 /// How deep calls to one function may be inlined when every argument is a known
@@ -518,6 +520,7 @@ impl TyCheck {
       hir_db: Rc::new(hir_db),
       hosts,
       handler_calls: FxHashMap::default(),
+      option_handlers: FxHashMap::default(),
       ty_db: TypedDatabase::default(),
       diagnostics,
       names: names::Names::default(),

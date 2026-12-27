@@ -1,8 +1,9 @@
 # The `browser` module: every browser API
 
-Status: steps 1 to 4 are done: `browser` is generated, with 8,745 of the 9,027 members there are, and
-[a page](../../site/src/content/docs/docs/reference/browser-apis.md) counts them. Nothing is left out for want
-of a type. Tests, an area at a time, are next (step 5). Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54), as a smaller module
+Status: steps 1 to 5 are done: `browser` is generated, with 8,745 of the 9,027 members there are, and
+[a page](../../site/src/content/docs/docs/reference/browser-apis.md) counts them. Of the 5,160 that Chromium,
+Firefox and WebKit all have, 4,299 are used by a test in a page. What declarations can't do is next (step 6).
+Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54), as a smaller module
 (see [What #54 asks for](#what-54-asks-for)).
 
 ## Goal
@@ -150,7 +151,7 @@ This is the syntax, for good:
   `new Element()`.
 - `name?: Type` can be left out, and `name: ...Type` is any number of them, as the last parameter.
 - `= "itsName"` is what JavaScript calls it, where that's another name.
-- `let ::name: Type` is a value on the type (`Type::name`). A `let` that's all capitals is both that and
+- `let ::name: Type` is a value on the type (`Type::name`). A `let` whose name starts with a capital is both that and
   a property, as constants are in JavaScript.
 - **Several signatures for one name** are several ways to call it: the first that what's given fits is
   used, or the one it comes furthest with, for the message.
@@ -380,12 +381,14 @@ An API with something declared is **Declared**. It is **Working** once a test us
 with a reason, and what MDN says all three browsers have was found in them. `cargo test` fails if
 the page isn't what the generator would write.
 
-It's made in four parts, all in `tools/browser`, and `runt browser-apis` runs them:
+It's made in these parts, all but the tests in `tools/browser`, and `runt browser-apis` runs them:
 
 | | Reads | Writes |
 |---|---|---|
 | `generate.mjs` | the W3C's definitions, and MDN's data | `browser.ds`, and `members.tsv`: every member, with what became of it |
 | `look.mjs` | `members.tsv` | `found.tsv`: which browsers have each |
+| `types.mjs` | `browser.ds` | nothing: it says which members gave another type than they're declared with |
+| `programs.mjs`, which `generate.mjs` runs | the definitions | the `browser_all_...` programs in `tests/browser` |
 | `cargo test --test browser_apis` | the programs in `tests/browser` | `tested.txt`: the members the checker sees them use |
 | `page.mjs` | those three | the page |
 
@@ -433,8 +436,8 @@ Each is useful, and can be merged, without the next.
    declared.
    A page that uses `fetch` compiles in 5 ms more than a program without `browser`, and the example at the top in
    5.5 ms more. Its output is 8 KB compressed.
-5. **Tests, an area at a time.** All of it is declared by now: this is showing that it works. A
-   first division, by specification:
+5. **Tests, an area at a time. Done, for what every browser has.** All of it was declared by then: this shows
+   that it works. It was divided so, by specification:
 
    | | Members | In all three browsers |
    |---|--:|--:|
@@ -447,12 +450,41 @@ Each is useful, and can be merged, without the next.
    HTML's specification has the 2D canvas, `<audio>` and `<video>`, `localStorage` and dedicated
    workers in it, so they're counted in the first.
 
-   An example goes with each of the first three rows. The last is declared, and marked where it's
-   not in every browser. It isn't tested until someone needs it.
+   4,299 of the 5,160 members that all three browsers have and are declared are used by a test, where 157 were
+   before. Those that aren't are mostly ones that need a device, someone's permission or a finger (`geolocation`,
+   `Gamepad`, touch), and the rest of WebGL, whose methods are much alike. The last row is declared, and marked
+   where it's not in every browser. It isn't tested until someone needs it.
+
+   An example goes with each of the first three rows: [`todo-page`](../../examples/todo-page/README.md),
+   [`bird-book`](../../examples/bird-book/README.md) and [`piano`](../../examples/piano/README.md).
+
+   Some of the tests are written by `programs.mjs`, from the same definitions: each property that follows an
+   attribute, in HTML and SVG, each constant, each of CSS's properties and units, and each `on...` handler. The rest
+   are by hand, with what they print checked by hand.
+
+   What didn't work, and does now:
+
+   - **Things by name**: what JavaScript has as `el.dataset.legs` is `get`, `set` and `delete` on `el.dataset`. A
+     list that has to be awaited for each thing in it, as a directory's `entries()` has, gives a task of them all.
+   - **An object of the browser's where options go.** JavaScript takes anything with the same in it, so a `DOMRect`
+     does for a `DOMRectInit`, and `Headers` for the headers of a request. Which do is in `STAND_FOR`, by hand.
+   - **What a name gives**: `get_context` and `get_extension` have the type of the name they're given.
+   - **Functions in options**, as `VideoDecoder::new({ output: f(frame) = ... })` has: what they're called with is
+     known.
+   - **Buffers in a `JsValue`** come in as bytes, or as an array of numbers.
+   - **What's always there.** The definitions let each part of what a browser gives be left out, as they do for what
+     it's given. `reader.read()` always says whether it's `done`, so it isn't an `Option`. Which are is in `ALWAYS`,
+     by hand, and `types.mjs` looks in the browsers.
+   - **A word of the language after `::`**, as after `.`: `CSS::in(2)`.
+   - Three faults of the checker that had nothing to do with browsers: a `match` that dropped a case for a type
+     after one of its fields had been read, a number beside a string in a list (`[1, "b"]` where either will do), and
+     a parameter whose type is learned from its use, given on to something that wants a whole one.
 6. **What declarations can't do.**
    - **Classes the browser makes**: custom elements and audio worklets want a JavaScript class that
      extends theirs. `define_element("x-duck", { connected: f(el) = ... })` can make one.
    - **Workers**: a program would have to be split into two files.
+   - **An array for as many arguments as it has**: `list.replace_children(...items)`. A loop with `append` does the
+     same now.
    - **`extern "js"` for programs**, with where a package comes from in `duckstruct.toml`.
 
 ## Tests
@@ -465,7 +497,9 @@ Each is useful, and can be merged, without the next.
   Node. It's part of `cargo test`, and a command of its own (`runt browser`), and is skipped with a
   message where either is missing.
 - **That unused types cost nothing**: the size of a small page's JavaScript is a snapshot.
-- **Each member is there**, in three browsers, when the declarations are updated.
+- **Each member is there**, in three browsers, when the declarations are updated. And `types.mjs` makes what it can of
+  each type there, reads its properties, calls the methods that need nothing, and compares what they give with what's
+  declared: some 5,000 of them in each browser.
 
 ## Risks
 

@@ -195,7 +195,7 @@ pub fn shown(of: Option<(&str, bool)>, name: &str) -> Option<(String, String)> {
       .map(str::trim_start)
       .filter(|line| match line.strip_prefix("f ") {
         Some(function) => own != function.contains("(self"),
-        None => own == line.starts_with("let ::") || !name.contains(char::is_lowercase),
+        None => own == line.starts_with("let ::") || name.starts_with(char::is_uppercase),
       })
       .collect();
     if let Some(first) = lines.first() {

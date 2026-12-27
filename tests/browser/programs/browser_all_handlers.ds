@@ -1,0 +1,455 @@
+// Each property of an element or the window that hears of an event, told of one. Written by
+// tools/browser/programs.mjs.
+use browser::{ document, window, Event }
+
+let element = document.create_element("p")
+f check(name: string) {
+  if element.title != name { print((name, element.title)) }
+  element.title = ""
+}
+
+element.onanimationcancel = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("animationcancel"))
+element.onanimationcancel = Option::None
+check("animationcancel")
+element.onanimationend = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("animationend"))
+element.onanimationend = Option::None
+check("animationend")
+element.onanimationiteration = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("animationiteration"))
+element.onanimationiteration = Option::None
+check("animationiteration")
+element.onanimationstart = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("animationstart"))
+element.onanimationstart = Option::None
+check("animationstart")
+element.ontransitioncancel = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("transitioncancel"))
+element.ontransitioncancel = Option::None
+check("transitioncancel")
+element.ontransitionend = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("transitionend"))
+element.ontransitionend = Option::None
+check("transitionend")
+element.ontransitionrun = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("transitionrun"))
+element.ontransitionrun = Option::None
+check("transitionrun")
+element.ontransitionstart = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("transitionstart"))
+element.ontransitionstart = Option::None
+check("transitionstart")
+window.ongamepadconnected = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("gamepadconnected"))
+window.ongamepadconnected = Option::None
+check("gamepadconnected")
+window.ongamepaddisconnected = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("gamepaddisconnected"))
+window.ongamepaddisconnected = Option::None
+check("gamepaddisconnected")
+element.onabort = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("abort"))
+element.onabort = Option::None
+check("abort")
+element.onauxclick = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("auxclick"))
+element.onauxclick = Option::None
+check("auxclick")
+element.onbeforeinput = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("beforeinput"))
+element.onbeforeinput = Option::None
+check("beforeinput")
+element.onbeforematch = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("beforematch"))
+element.onbeforematch = Option::None
+check("beforematch")
+element.onbeforetoggle = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("beforetoggle"))
+element.onbeforetoggle = Option::None
+check("beforetoggle")
+element.onblur = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("blur"))
+element.onblur = Option::None
+check("blur")
+element.oncancel = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("cancel"))
+element.oncancel = Option::None
+check("cancel")
+element.oncanplay = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("canplay"))
+element.oncanplay = Option::None
+check("canplay")
+element.oncanplaythrough = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("canplaythrough"))
+element.oncanplaythrough = Option::None
+check("canplaythrough")
+element.onchange = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("change"))
+element.onchange = Option::None
+check("change")
+element.onclick = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("click"))
+element.onclick = Option::None
+check("click")
+element.onclose = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("close"))
+element.onclose = Option::None
+check("close")
+element.oncommand = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("command"))
+element.oncommand = Option::None
+check("command")
+element.oncontextmenu = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("contextmenu"))
+element.oncontextmenu = Option::None
+check("contextmenu")
+element.oncopy = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("copy"))
+element.oncopy = Option::None
+check("copy")
+element.oncuechange = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("cuechange"))
+element.oncuechange = Option::None
+check("cuechange")
+element.oncut = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("cut"))
+element.oncut = Option::None
+check("cut")
+element.ondblclick = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("dblclick"))
+element.ondblclick = Option::None
+check("dblclick")
+element.ondrag = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("drag"))
+element.ondrag = Option::None
+check("drag")
+element.ondragend = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("dragend"))
+element.ondragend = Option::None
+check("dragend")
+element.ondragenter = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("dragenter"))
+element.ondragenter = Option::None
+check("dragenter")
+element.ondragleave = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("dragleave"))
+element.ondragleave = Option::None
+check("dragleave")
+element.ondragover = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("dragover"))
+element.ondragover = Option::None
+check("dragover")
+element.ondragstart = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("dragstart"))
+element.ondragstart = Option::None
+check("dragstart")
+element.ondrop = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("drop"))
+element.ondrop = Option::None
+check("drop")
+element.ondurationchange = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("durationchange"))
+element.ondurationchange = Option::None
+check("durationchange")
+element.onemptied = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("emptied"))
+element.onemptied = Option::None
+check("emptied")
+element.onended = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("ended"))
+element.onended = Option::None
+check("ended")
+element.onfocus = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("focus"))
+element.onfocus = Option::None
+check("focus")
+element.onformdata = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("formdata"))
+element.onformdata = Option::None
+check("formdata")
+element.oninput = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("input"))
+element.oninput = Option::None
+check("input")
+element.oninvalid = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("invalid"))
+element.oninvalid = Option::None
+check("invalid")
+element.onkeydown = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("keydown"))
+element.onkeydown = Option::None
+check("keydown")
+element.onkeypress = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("keypress"))
+element.onkeypress = Option::None
+check("keypress")
+element.onkeyup = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("keyup"))
+element.onkeyup = Option::None
+check("keyup")
+element.onload = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("load"))
+element.onload = Option::None
+check("load")
+element.onloadeddata = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("loadeddata"))
+element.onloadeddata = Option::None
+check("loadeddata")
+element.onloadedmetadata = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("loadedmetadata"))
+element.onloadedmetadata = Option::None
+check("loadedmetadata")
+element.onloadstart = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("loadstart"))
+element.onloadstart = Option::None
+check("loadstart")
+element.onmousedown = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("mousedown"))
+element.onmousedown = Option::None
+check("mousedown")
+element.onmouseenter = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("mouseenter"))
+element.onmouseenter = Option::None
+check("mouseenter")
+element.onmouseleave = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("mouseleave"))
+element.onmouseleave = Option::None
+check("mouseleave")
+element.onmousemove = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("mousemove"))
+element.onmousemove = Option::None
+check("mousemove")
+element.onmouseout = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("mouseout"))
+element.onmouseout = Option::None
+check("mouseout")
+element.onmouseover = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("mouseover"))
+element.onmouseover = Option::None
+check("mouseover")
+element.onmouseup = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("mouseup"))
+element.onmouseup = Option::None
+check("mouseup")
+element.onpaste = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("paste"))
+element.onpaste = Option::None
+check("paste")
+element.onpause = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("pause"))
+element.onpause = Option::None
+check("pause")
+element.onplay = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("play"))
+element.onplay = Option::None
+check("play")
+element.onplaying = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("playing"))
+element.onplaying = Option::None
+check("playing")
+element.onprogress = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("progress"))
+element.onprogress = Option::None
+check("progress")
+element.onratechange = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("ratechange"))
+element.onratechange = Option::None
+check("ratechange")
+element.onreset = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("reset"))
+element.onreset = Option::None
+check("reset")
+element.onresize = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("resize"))
+element.onresize = Option::None
+check("resize")
+element.onscroll = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("scroll"))
+element.onscroll = Option::None
+check("scroll")
+element.onscrollend = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("scrollend"))
+element.onscrollend = Option::None
+check("scrollend")
+element.onsecuritypolicyviolation = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("securitypolicyviolation"))
+element.onsecuritypolicyviolation = Option::None
+check("securitypolicyviolation")
+element.onseeked = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("seeked"))
+element.onseeked = Option::None
+check("seeked")
+element.onseeking = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("seeking"))
+element.onseeking = Option::None
+check("seeking")
+element.onselect = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("select"))
+element.onselect = Option::None
+check("select")
+element.onslotchange = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("slotchange"))
+element.onslotchange = Option::None
+check("slotchange")
+element.onstalled = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("stalled"))
+element.onstalled = Option::None
+check("stalled")
+element.onsubmit = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("submit"))
+element.onsubmit = Option::None
+check("submit")
+element.onsuspend = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("suspend"))
+element.onsuspend = Option::None
+check("suspend")
+element.ontimeupdate = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("timeupdate"))
+element.ontimeupdate = Option::None
+check("timeupdate")
+element.ontoggle = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("toggle"))
+element.ontoggle = Option::None
+check("toggle")
+element.onvolumechange = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("volumechange"))
+element.onvolumechange = Option::None
+check("volumechange")
+element.onwaiting = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("waiting"))
+element.onwaiting = Option::None
+check("waiting")
+element.onwebkitanimationend = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("webkitAnimationEnd"))
+element.onwebkitanimationend = Option::None
+check("webkitAnimationEnd")
+element.onwebkitanimationiteration = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("webkitAnimationIteration"))
+element.onwebkitanimationiteration = Option::None
+check("webkitAnimationIteration")
+element.onwebkitanimationstart = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("webkitAnimationStart"))
+element.onwebkitanimationstart = Option::None
+check("webkitAnimationStart")
+element.onwebkittransitionend = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("webkitTransitionEnd"))
+element.onwebkittransitionend = Option::None
+check("webkitTransitionEnd")
+element.onwheel = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("wheel"))
+element.onwheel = Option::None
+check("wheel")
+window.onafterprint = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("afterprint"))
+window.onafterprint = Option::None
+check("afterprint")
+window.onbeforeprint = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("beforeprint"))
+window.onbeforeprint = Option::None
+check("beforeprint")
+window.onhashchange = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("hashchange"))
+window.onhashchange = Option::None
+check("hashchange")
+window.onlanguagechange = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("languagechange"))
+window.onlanguagechange = Option::None
+check("languagechange")
+window.onmessage = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("message"))
+window.onmessage = Option::None
+check("message")
+window.onmessageerror = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("messageerror"))
+window.onmessageerror = Option::None
+check("messageerror")
+window.onoffline = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("offline"))
+window.onoffline = Option::None
+check("offline")
+window.ononline = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("online"))
+window.ononline = Option::None
+check("online")
+window.onpagehide = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("pagehide"))
+window.onpagehide = Option::None
+check("pagehide")
+window.onpagereveal = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("pagereveal"))
+window.onpagereveal = Option::None
+check("pagereveal")
+window.onpageshow = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("pageshow"))
+window.onpageshow = Option::None
+check("pageshow")
+window.onpageswap = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("pageswap"))
+window.onpageswap = Option::None
+check("pageswap")
+window.onpopstate = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("popstate"))
+window.onpopstate = Option::None
+check("popstate")
+window.onrejectionhandled = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("rejectionhandled"))
+window.onrejectionhandled = Option::None
+check("rejectionhandled")
+window.onstorage = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("storage"))
+window.onstorage = Option::None
+check("storage")
+window.onunhandledrejection = f(event: Event) { element.title = event.type }
+let _ = window.dispatch_event(Event::new("unhandledrejection"))
+window.onunhandledrejection = Option::None
+check("unhandledrejection")
+element.ongotpointercapture = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("gotpointercapture"))
+element.ongotpointercapture = Option::None
+check("gotpointercapture")
+element.onlostpointercapture = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("lostpointercapture"))
+element.onlostpointercapture = Option::None
+check("lostpointercapture")
+element.onpointercancel = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("pointercancel"))
+element.onpointercancel = Option::None
+check("pointercancel")
+element.onpointerdown = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("pointerdown"))
+element.onpointerdown = Option::None
+check("pointerdown")
+element.onpointerenter = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("pointerenter"))
+element.onpointerenter = Option::None
+check("pointerenter")
+element.onpointerleave = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("pointerleave"))
+element.onpointerleave = Option::None
+check("pointerleave")
+element.onpointermove = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("pointermove"))
+element.onpointermove = Option::None
+check("pointermove")
+element.onpointerout = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("pointerout"))
+element.onpointerout = Option::None
+check("pointerout")
+element.onpointerover = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("pointerover"))
+element.onpointerover = Option::None
+check("pointerover")
+element.onpointerup = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("pointerup"))
+element.onpointerup = Option::None
+check("pointerup")
+element.onselectionchange = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("selectionchange"))
+element.onselectionchange = Option::None
+check("selectionchange")
+element.onselectstart = f(event: Event) { element.title = event.type }
+let _ = element.dispatch_event(Event::new("selectstart"))
+element.onselectstart = Option::None
+check("selectstart")
+print("111 handlers")

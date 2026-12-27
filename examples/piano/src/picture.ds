@@ -1,0 +1,27 @@
+// The sound as a line, drawn on a canvas each time the browser draws the page.
+
+use browser::{ window, CanvasRenderingContext2D, HTMLCanvasElement, AnalyserNode }
+
+pub f draw(canvas: HTMLCanvasElement, looking: AnalyserNode) {
+  let pen = canvas.get_context("2d").expect("the browser can't draw")
+  let still = for _ in 0..looking.fft_size { 0.0 as f32 }
+  let frame = f(_: number) {
+    // What the browser writes into, in JavaScript, comes back as a new one here.
+    let heights = looking.get_float_time_domain_data(still)
+    line(pen, canvas.width as f64, canvas.height as f64, heights)
+    let _ = window.request_animation_frame(frame)
+  }
+  frame(0)
+}
+
+f line(pen: CanvasRenderingContext2D, width: f64, height: f64, heights: [f32]) {
+  pen.clear_rect(0, 0, width, height)
+  pen.stroke_style = "teal"
+  pen.line_width = 2
+  pen.begin_path()
+  let step = width / heights.length() as f64
+  for (at, up) in heights.enumerate() {
+    pen.line_to(at as f64 * step, height / 2 - up as f64 * height)
+  }
+  pen.stroke()
+}

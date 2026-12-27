@@ -583,7 +583,7 @@ impl TyCheck {
       // `ps: [P]`), which its fields alone don't say, and a number one of `number` even
       // when `number` has trait methods.
       let own = self.ty_db.expr(arg_idx).ty();
-      if self.conforms(&own, formal, module_map) {
+      if self.conforms(&own, formal, module_map) || self.may_be_given(arg_idx, formal) {
         continue;
       }
       // Otherwise a shape-typed parameter sees its fields and trait methods.
