@@ -437,14 +437,16 @@ impl TyCheck {
     for (for_type, method, def, takes_receiver, trait_name) in self.trait_impls() {
       let asked = self.function_values.asked_of_methods.get(&method);
       // (`message` is what a `?` at the top level calls.)
-      if asked.is_none() && method != "message" {
+      // (An operator's isn't noted: see `may_be_own_operator`.)
+      if asked.is_none() && method != "message" && !self.is_operator_trait(&trait_name) {
         continue;
       }
       let asked: Vec<usize> = asked.into_iter().flat_map(|a| a.keys().copied()).collect();
       let own = self.own_type(&for_type);
       let key: ImplMethod = (for_type, method, trait_name);
       // (Its own has the number after all signatures'.)
-      if self.has_exact_number(&own) && done.insert((key.clone(), usize::MAX)) {
+      let exact = self.has_exact_number(&own) || self.has_own_operator(&own);
+      if exact && done.insert((key.clone(), usize::MAX)) {
         self.inlined_bodies = 0;
         let body = self.method_version(
           scope,

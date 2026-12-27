@@ -1,0 +1,36 @@
+// skip-js: `simd` needs a native build
+// Loops without vectors, which are made for wider processors too, beside values that hold some: the functions for
+// those would look for an `f32x8` elsewhere than one for any processor gives it (docs/design/simd.md).
+use simd::{ f32x8, f64x4 }
+struct Config { scale: f32, offset: i32, v: f32x8, w: f64x4 }
+struct Input { n: i32, scale: f32 }
+let input = Input::decode("{\"n\": 1000, \"scale\": 2}")?
+let xs = for i in 0..input.n { (i % 10) as f32 }
+let ns = for i in 0..input.n { i }
+f config(n: i32) = Config { scale: input.scale, offset: n, v: f32x8::load(xs, n), w: f64x4::splat(n as f64) }
+f scaled(xs: [f32], c: Config) = for x in xs { x * c.scale }
+f moved(ns: [i32], c: Config) = for i in ns { i + c.offset }
+f total(ns: [i32], c: Config) = for i in ns |0| |sum| sum + i * c.offset
+// A choice of two that are in memory. And one of an `f32x8` by itself, so it's only made for any processor.
+f either(xs: [f32], c: Config, d: Config) = for x in xs { let e = if x > 5 { c } else { d }; x * e.scale + e.offset as f32 }
+struct Small { scale: f32, v: f32x8 }
+f lent(xs: [f32], v: f32x8, more: f32) = for x in xs { let e = Small { scale: more, v }; x * e.scale + more }
+let c = config(3)
+print(scaled(xs, c).slice(0, 12))
+print(moved(ns, c).slice(990, 1000))
+print(total(ns, c))
+print(either(xs, c, config(5)).slice(0, 12))
+print(lent(xs, c.v, 0.5).slice(0, 12))
+// One kept in the loop, and one that's what the loop makes with a number.
+print(for x in xs |(0f32, c.v)| |acc| (acc.0 + x * c.scale, acc.1))
+print(for i in 0..input.n / 8 |c.v| |sum| sum + f32x8::load(xs, i * 8))
+// Ones that go in and out of it.
+struct Picked { sum: i32, v: f32x8, w: f64x4 }
+f picked(ns: [i32], c: Config, v: f32x8) = for i in ns |Picked { sum: 0, v, w: c.w }| |p| {
+  Picked { sum: p.sum + i, v: if i == 700 { c.v } else { p.v }, w: p.w }
+}
+print(picked(ns, c, f32x8::splat(-1)))
+print(picked(ns.slice(0, 600), c, f32x8::splat(-1)))
+let both = for i in ns |{ sum: 0, v: c.w }| |acc| { sum: acc.sum + i, v: acc.v }
+print((both.sum, both.v))
+print(c)

@@ -2,6 +2,17 @@
 enum Result<T, E> { Ok { value: T }, Err { error: E } }
 enum Option<T> { Some { value: T }, None }
 trait Error { f message(self): string; }
+// The operators, for types of a program's own: `a + b` is `a.add(b)` where `a`'s type implements
+// `Add` (docs/design/operators.md). Built-in types have their own, which these don't change.
+// `compare` is below 0 where `self` comes before `other`, 0 where they're as large, and above 0
+// where it comes after.
+trait Add { f add(self, other); }
+trait Sub { f sub(self, other); }
+trait Mul { f mul(self, other); }
+trait Div { f div(self, other); }
+trait Rem { f rem(self, other); }
+trait Neg { f neg(self); }
+trait Compare { f compare(self, other): i32; }
 
 trait Search {
   f find(self, keep: f(_): boolean);

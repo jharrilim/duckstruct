@@ -18,8 +18,12 @@ pub(crate) fn and_list(items: &[String]) -> String {
 
 /// "a" or "an" for `word`, as it's read out.
 fn article(word: &str) -> &'static str {
+  // (Another module's type is written without the module: `simd/f32x4` is "an `f32x4`".)
+  let ends = |c: char| !c.is_alphanumeric() && !"_/".contains(c);
+  let name = &word[..word.find(ends).unwrap_or(word.len())];
+  let own = name.rfind('/').map_or(word, |at| &word[at + 1..]);
   // Letters read by their names: "an `HTMLElement`", "a `UIEvent`".
-  let mut letters = word.chars();
+  let mut letters = own.chars();
   if let (Some(first), Some(second)) = (letters.next(), letters.next()) {
     if first.is_ascii_uppercase() && second.is_ascii_uppercase() {
       return match "AEFHILMNORSX".contains(first) {
@@ -28,7 +32,7 @@ fn article(word: &str) -> &'static str {
       };
     }
   }
-  let lower = word.to_lowercase();
+  let lower = own.to_lowercase();
   let mut chars = lower.chars();
   let Some(first) = chars.next() else {
     return "a";
@@ -94,6 +98,9 @@ mod tests {
       ("12", "a `12`"),
       ("u8", "a `u8`"),
       ("f64", "an `f64`"),
+      ("simd/f32x4", "an `simd/f32x4`"),
+      ("shapes/Circle", "a `shapes/Circle`"),
+      ("[simd/f32x4]", "a `[simd/f32x4]`"),
       ("i32", "an `i32`"),
       ("Error", "an `Error`"),
       ("E::A", "an `E::A`"),

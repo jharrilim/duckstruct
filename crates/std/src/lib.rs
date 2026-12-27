@@ -385,6 +385,7 @@ register_stdlib! {
     mime => mime::DESCRIPTOR;
     random => random::DESCRIPTOR;
     regex => regex::DESCRIPTOR;
+    simd => simd::DESCRIPTOR;
     task => task::DESCRIPTOR;
     tensor => tensor::DESCRIPTOR;
     term => term::DESCRIPTOR;

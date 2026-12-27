@@ -6,6 +6,7 @@ mod purity;
 pub mod scope;
 pub mod typed_db;
 pub mod typed_hir;
+pub mod vectors;
 
 pub use data_structures::FxIndexMap;
 pub use hir::{asserts, own_name};

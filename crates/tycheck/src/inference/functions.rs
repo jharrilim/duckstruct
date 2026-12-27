@@ -530,6 +530,9 @@ impl TyCheck {
         if !declared_at.is_empty() {
           d = d.with_label(declared_at, declared_here);
         }
+        if let Some(help) = self.comparison_help(name.as_deref()) {
+          d = d.with_help(help);
+        }
         self.diagnostics.push(d);
       } else {
         if params.values().any(|p| !self.annotated_params.contains(p)) {

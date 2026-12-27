@@ -74,6 +74,7 @@ fn kind_name(generator: &LlvmGenerator<'_>, kind: Kind) -> String {
     Kind::Str => "string".to_string(),
     Kind::Bytes => "bytes".to_string(),
     Kind::Int => "i64".to_string(),
+    Kind::Vector(num, count) => tycheck::vectors::vector_name((num, count)),
     Kind::Object(id) => generator
       .shape(id)
       .name
@@ -197,6 +198,18 @@ impl<'ctx> Emitting<'ctx> {
       }
       Kind::Bool => self.basic("boolean", 8, DW_ATE_BOOLEAN),
       Kind::Int => self.basic("i64", 64, DW_ATE_SIGNED),
+      // As C has an array of its numbers.
+      Kind::Vector(num, count) => {
+        let number = self.type_of(generator, context, Kind::number(num));
+        let bits = u64::from(num.bits());
+        let numbers = self.builder.create_array_type(
+          number,
+          bits * u64::from(count),
+          num.bits(),
+          std::slice::from_ref(&(0..i64::from(count))),
+        );
+        self.typedef(numbers.as_type(), &name)
+      }
       Kind::Str => {
         let char_t = self.basic("char", 8, DW_ATE_SIGNED_CHAR);
         let pointer = self.pointer("", char_t);

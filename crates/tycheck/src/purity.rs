@@ -11,6 +11,7 @@ use crate::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{
     ArrayTy, BinaryOp, Num, Ty, TypedCaseStep, TypedExpr, TypedMatchCase, TypedStmt, UnaryOp,
+    NEGATE,
   },
   TyCheck,
 };
@@ -43,11 +44,16 @@ impl TyCheck {
         entries.iter().all(|(k, v)| self.is_pure(k) && self.is_pure(v))
       }
       TypedExpr::Binary { op, lhs, rhs, ty } => {
-        self.is_pure(lhs) && self.is_pure(rhs) && !self.may_stop(op, rhs, ty)
+        self.is_pure(lhs)
+          && self.is_pure(rhs)
+          && !self.may_stop(op, rhs, ty)
+          && !self.may_be_own_operator(op.operator(), lhs)
       }
       // Negating an integer is taking it from 0, which may not fit.
       TypedExpr::Unary { op, expr, ty } => {
-        self.is_pure(expr) && !(matches!(op, UnaryOp::Neg) && may_be_unknown_integer(ty))
+        let negates = matches!(op, UnaryOp::Neg);
+        self.is_pure(expr)
+          && !(negates && (may_be_unknown_integer(ty) || self.may_be_own_operator(Some(NEGATE), expr)))
       }
       TypedExpr::Is { subject, .. } => self.is_pure(subject),
       TypedExpr::Unsafe { body, .. } => self.is_pure(body),

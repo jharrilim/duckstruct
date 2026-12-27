@@ -306,6 +306,8 @@ pub struct Compiler {
   /// LLVM only: make programs report their allocations at exit. See
   /// `LlvmGenerator::with_memory_report`.
   memory_report: bool,
+  /// LLVM only: see `LlvmGenerator::with_address_sanitizer`.
+  address_sanitizer: bool,
   /// LLVM only: see `LlvmGenerator::with_thread_sanitizer`.
   thread_sanitizer: bool,
   /// LLVM only: see `with_part_size`.
@@ -396,6 +398,7 @@ impl Compiler {
     Self {
       build_cache: None,
       memory_report: false,
+      address_sanitizer: false,
       thread_sanitizer: false,
       part_size: None,
       incremental: false,
@@ -497,6 +500,13 @@ impl Compiler {
   pub fn with_incremental_from(mut self, instructions: usize) -> Self {
     self.incremental = true;
     self.incremental_from = Some(instructions);
+    self
+  }
+
+  /// LLVM only: make programs that stop, with a report, where they use memory that isn't theirs
+  /// (AddressSanitizer). For tests; it takes `clang`.
+  pub fn with_address_sanitizer(mut self, address_sanitizer: bool) -> Self {
+    self.address_sanitizer = address_sanitizer;
     self
   }
 
@@ -784,7 +794,7 @@ impl Compiler {
         output.tests,
         (
           self.memory_report,
-          self.thread_sanitizer,
+          (self.address_sanitizer, self.thread_sanitizer),
           wide_loops,
           self.part_size,
           self.incremental,
@@ -1079,6 +1089,7 @@ impl Compiler {
         let generator = generator
           .with_external_functions(llvm_externals(global_external_fns, &deps))
           .with_memory_report(self.memory_report)
+          .with_address_sanitizer(self.address_sanitizer)
           .with_thread_sanitizer(self.thread_sanitizer)
           .with_wide_loops(self.wide_loops)
           .with_opt_level(opt_level)

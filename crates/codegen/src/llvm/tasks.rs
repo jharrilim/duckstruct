@@ -728,6 +728,11 @@ pub(crate) struct Coroutine<'ctx> {
 /// Starts coroutine `f` in its (empty) entry block: marks it a coroutine, creates its task
 /// (one reference for the caller, one the coroutine keeps until it finishes) and its frame,
 /// and adds the blocks that end it. Leaves the builder at the end of the entry block.
+///
+/// `has_vectors` if anything in it is one, which LLVM may keep in the frame. It reads one there as one that's at a
+/// multiple of its size, so the frame is put at one of the most that anything in it needs, somewhere in a block with
+/// room for that. Where the block starts is in the word before it.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn begin_coroutine<'ctx>(
   generator: &LlvmGenerator<'_>,
   context: &'ctx Context,
@@ -735,6 +740,7 @@ pub(crate) fn begin_coroutine<'ctx>(
   b: &Builder<'ctx>,
   f: FunctionValue<'ctx>,
   result: Kind,
+  has_vectors: bool,
 ) -> Result<Coroutine<'ctx>, String> {
   let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("presplitcoroutine");
   f.add_attribute(
@@ -779,11 +785,38 @@ pub(crate) fn begin_coroutine<'ctx>(
     intrinsic(module, "llvm.coro.size", &[i64_t.into()])?,
     &[],
   );
-  let mem = returned_ptr(e(b.build_call(
+  let size = unsafe { IntValue::new(size) };
+  let multiple = has_vectors
+    .then(|| {
+      let align = intrinsic(module, "llvm.coro.align", &[i64_t.into()])?;
+      Ok::<_, String>(unsafe { IntValue::new(raw_call(b, align, &[])) })
+    })
+    .transpose()?;
+  let size = match multiple {
+    Some(multiple) => e(b.build_int_add(size, multiple, "with_room"))?,
+    None => size,
+  };
+  let mut mem = returned_ptr(e(b.build_call(
     tasks.runtime(ALLOC)?,
-    &[unsafe { IntValue::new(size) }.into()],
+    &[size.into()],
     "frame",
   ))?)?;
+  let word_before = [i64_t.const_int(8, false).const_neg()];
+  if let Some(multiple) = multiple {
+    // The next multiple after the block's start, which is a word further at least, as all it's a multiple of is.
+    let start = e(b.build_ptr_to_int(mem, i64_t, "start"))?;
+    let past = e(b.build_int_add(start, multiple, "past"))?;
+    let down = e(b.build_int_neg(multiple, "down"))?;
+    let frame = e(b.build_and(past, down, "aligned"))?;
+    let by = e(b.build_int_sub(frame, start, "by"))?;
+    let i8_t = context.i8_type();
+    // SAFETY: the block has this many bytes more than the frame.
+    let frame = e(unsafe { b.build_in_bounds_gep(i8_t, mem, &[by], "frame") })?;
+    // SAFETY: the word before that is in the block too.
+    let before = e(unsafe { b.build_in_bounds_gep(i8_t, frame, &word_before, "block") })?;
+    e(b.build_store(before, mem))?;
+    mem = frame;
+  }
   let handle = raw_call(
     b,
     intrinsic(module, "llvm.coro.begin", &[])?,
@@ -799,11 +832,14 @@ pub(crate) fn begin_coroutine<'ctx>(
     intrinsic(module, "llvm.coro.free", &[])?,
     &[id, handle.as_value_ref()],
   );
-  e(b.build_call(
-    tasks.runtime(FREE)?,
-    &[unsafe { PointerValue::new(mem) }.into()],
-    "",
-  ))?;
+  let mut mem = unsafe { PointerValue::new(mem) };
+  if has_vectors {
+    // SAFETY: as where it was written.
+    let before =
+      e(unsafe { b.build_in_bounds_gep(context.i8_type(), mem, &word_before, "block") })?;
+    mem = e(b.build_load(ptr_t, before, "block"))?.into_pointer_value();
+  }
+  e(b.build_call(tasks.runtime(FREE)?, &[mem.into()], ""))?;
   e(b.build_unconditional_branch(suspend))?;
   b.position_at_end(suspend);
   let none =

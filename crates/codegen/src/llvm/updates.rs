@@ -88,18 +88,35 @@ impl<'ctx> Rc<'_, 'ctx> {
   /// `ds_set_{code}(array, index, value) -> array`: the array with another element at an index
   /// that's in it. Consumes the array and the value, and lets go of the element that was there.
   /// When it's `sure` that nothing else holds the array (`ds_put_{code}`), that isn't asked.
-  pub(crate) fn set(&self, kind: Kind, sure: bool) -> Result<FunctionValue<'ctx>, String> {
+  ///
+  /// `given` is the kind of the value: the elements', or for an array of numbers a vector of such, which goes in
+  /// place of as many (`ds_set_{code}_{code}`).
+  pub(crate) fn set(
+    &self,
+    kind: Kind,
+    given: Kind,
+    sure: bool,
+  ) -> Result<FunctionValue<'ctx>, String> {
     let elem = self.element_of(kind)?;
+    let several = matches!(given, Kind::Vector(..)) && given != elem;
     let name = format!(
-      "ds_{}_{}",
+      "ds_{}_{}{}",
       if sure { "put" } else { "set" },
-      self.generator.code(kind)
+      self.generator.code(kind),
+      match several {
+        true => format!("_{}", self.generator.code(given)),
+        false => String::new(),
+      }
     );
     if let Some(f) = self.module.get_function(&name) {
       return Ok(f);
     }
     let arr_ty = super::array::array_type(self.context);
     let elem_ty = self.generator.kind_type(elem, self.context);
+    let given_ty = match several {
+      true => self.generator.kind_type(given, self.context),
+      false => elem_ty,
+    };
     let own = if sure {
       None
     } else {
@@ -108,7 +125,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     let index_ty = self.context.i64_type();
     let f = self.module.add_function(
       &name,
-      arr_ty.fn_type(&[arr_ty.into(), index_ty.into(), elem_ty.into()], false),
+      arr_ty.fn_type(&[arr_ty.into(), index_ty.into(), given_ty.into()], false),
       None,
     );
     f.set_linkage(Linkage::Private);

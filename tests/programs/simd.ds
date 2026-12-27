@@ -1,0 +1,104 @@
+// skip-js: `simd` needs a native build
+// Every operation of every type, against the same worked out one number at a time (docs/design/simd.md).
+use simd::{ f32x4, f32x8, f32x16, f64x2, f64x4, f64x8 }
+
+struct Input { xs: [f32], ys: [f32], xs64: [f64], ys64: [f64], n: i32 }
+let input = Input::decode("{
+  \"xs\": [1, -2, 0.1, 1e30, 3, 16777216, -0.5, 7, 0, -1e-30, 5, 6, 1000.25, -8, 9, 10, 11, 12],
+  \"ys\": [2, 3, 0.2, 1e30, -3, 1, 0.25, 0, 0, 1e30, 0.3, 7, 4, 5, -9, 1, 1, 1],
+  \"xs64\": [0.1, 9007199254740992, -1e300, 4, 5, -6, 0, 8, 9, 10],
+  \"ys64\": [0.2, 1, 1e300, 0, 7, 2, 0, -3, 1, 1],
+  \"n\": 1
+}")?
+
+// NaN isn't equal to itself, so what's the same is what's written the same.
+f same(a, b): boolean = a.length() == b.length() && a.zip(b).all(f(p) = "${p.0}" == "${p.1}")
+
+// The sum that `sum` makes: each half's numbers added to the other's, until there's one.
+f halved(xs): f64 | f32 = if xs.length() == 1 { xs[0] } else {
+  let half = xs.length() / 2
+  halved(for i in 0..half { xs[i] + xs[i + half] })
+}
+
+// `v` and `w` are the numbers of `xs` and `ys` from `at`. How many of what was asked of them is right.
+f right(v, w, xs, ys, at: i32, count: i32): i32 {
+  let numbers = f(v) = for i in 0..count { v.at(i) }
+  let each = f(work) = for i in at..at + count { work(xs[i], ys[i]) }
+  let answers = [
+    same(numbers(v), each(f(x, y) = x)),
+    same(numbers(w), each(f(x, y) = y)),
+    same(numbers(v + w), each(f(x, y) = x + y)),
+    same(numbers(v - w), each(f(x, y) = x - y)),
+    same(numbers(v * w), each(f(x, y) = x * y)),
+    same(numbers(v / w), each(f(x, y) = x / y)),
+    same(numbers(-v), each(f(x, y) = -x)),
+    same([v.sum()], [halved(numbers(v))]),
+    same([(v * w).sum()], [halved(each(f(x, y) = x * y))]),
+    v == v,
+    v != w,
+    !(v == w),
+    same(v.store(xs, at), xs),
+    same(w.store(xs, at), for i in 0..xs.length() { if i >= at && i < at + count { ys[i] } else { xs[i] } }),
+  ]
+  answers.count(f(a) = a)
+}
+
+let (xs, ys) = (input.xs, input.ys)
+print(right(f32x4::load(xs, 0), f32x4::load(ys, 0), xs, ys, 0, 4))
+print(right(f32x4::load(xs, 5), f32x4::load(ys, 5), xs, ys, 5, 4))
+print(right(f32x4::load(xs, 14), f32x4::load(ys, 14), xs, ys, 14, 4))
+print(right(f32x8::load(xs, 0), f32x8::load(ys, 0), xs, ys, 0, 8))
+print(right(f32x8::load(xs, 10), f32x8::load(ys, 10), xs, ys, 10, 8))
+print(right(f32x16::load(xs, 0), f32x16::load(ys, 0), xs, ys, 0, 16))
+print(right(f32x16::load(xs, 2), f32x16::load(ys, 2), xs, ys, 2, 16))
+let (xs64, ys64) = (input.xs64, input.ys64)
+print(right(f64x2::load(xs64, 1), f64x2::load(ys64, 1), xs64, ys64, 1, 2))
+print(right(f64x2::load(xs64, 8), f64x2::load(ys64, 8), xs64, ys64, 8, 2))
+print(right(f64x4::load(xs64, 3), f64x4::load(ys64, 3), xs64, ys64, 3, 4))
+print(right(f64x8::load(xs64, 0), f64x8::load(ys64, 0), xs64, ys64, 0, 8))
+print(right(f64x8::load(xs64, 2), f64x8::load(ys64, 2), xs64, ys64, 2, 8))
+
+// One number, in every place.
+print(f32x4::splat(xs[2]))
+print(f64x2::splat(xs64[0]))
+print(f32x16::splat(input.n as f32).sum())
+print(f64x8::splat(input.n as f64).sum())
+
+// Equal is all of them: one that isn't, first, last and between.
+let ones = [1f32, 1, 1, 1, 1, 1, 1, 1]
+print(for i in 0..8 { f32x8::load(ones.set(i, 2), 0) == f32x8::load(ones, 0) })
+let nan = f64x4::splat(0.0) / f64x4::splat((input.n - 1) as f64)
+print((nan, nan == nan, nan != nan))
+print((f64x2::splat(0.0) == -f64x2::splat(0.0), -f64x2::splat(0.0)))
+
+// A dot product, whose numbers are whole, so that it's the same in any order.
+f dot(a: [f32], b: [f32]): f32 {
+  let whole = a.length() / 16
+  let sums = for i in 0..whole |f32x16::splat(0)| |sums| {
+    sums + f32x16::load(a, i * 16) * f32x16::load(b, i * 16)
+  }
+  for i in whole * 16..a.length() |sums.sum()| |sum| sum + a[i] * b[i]
+}
+let a = for i in 0..1003 { (i % 13 + input.n) as f32 }
+let b = for i in 0..1003 { (i % 7 - input.n) as f32 }
+print((dot(a, b), a.dot(b), dot(a, b) == a.dot(b)))
+
+// `store` in place, of an array that nothing else has, and of one that something does.
+f doubled(xs: [f32]): [f32] = for i in 0..xs.length() / 8 |xs| |out| {
+  let v = f32x8::load(out, i * 8)
+  (v + v).store(out, i * 8)
+}
+let twice = doubled(a)
+print((twice.slice(0, 5), twice.slice(998, 1003)))
+print(a.slice(0, 5))
+let fresh = for i in 0..20 |for i in 0..16 { (i + input.n) as f32 }| |out| (f32x16::load(out, 0) + f32x16::splat(1)).store(out, 0)
+print(fresh)
+// The last number of an array isn't what was stored last.
+let grown = for i in 0..3 |[0f32, 0, 0, 0]| |out| f32x4::splat((i + input.n) as f32).store(out.push(9), i + 1)
+print((grown, grown[grown.length() - 1]))
+// (One stored at the last place has no room, so the number there is never read.)
+f past_the_end(xs: [f32]): f32 {
+  let out = f32x4::splat(1).store(xs, xs.length() - 1)
+  out[out.length() - 1]
+}
+print(if input.n > 1 { past_the_end(xs) } else { 0 })

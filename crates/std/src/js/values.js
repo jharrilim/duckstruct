@@ -228,6 +228,12 @@ Duckstruct.Lib.Values =
       return typeof v === "number" ? v + 0 : v;
     }
 
+    // `v`, a value whose type wasn't known when compiling, for arithmetic with an `i64` or a `u64`:
+    // a number is one that was written without a type (`2`).
+    function big(v) {
+      return typeof v === "number" ? BigInt(v) : v;
+    }
+
     // `v` wrapped to the bits of integer type `t`, as a shift left gives it.
     function wrap(v, t) {
       switch (t) {
@@ -629,6 +635,7 @@ Duckstruct.Lib.Values =
       json: json,
       printed: printed,
       fit: fit,
+      big: big,
       idiv: idiv,
       irem: irem,
       shl: shl,

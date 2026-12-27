@@ -3,7 +3,7 @@
 //! shows. The JavaScript backend's is `text` in `values.js`; `tests/programs/print_values.ds`
 //! has them agree.
 
-use super::super::{CmpOp, FunctionBuilder, Kind, Op, Var};
+use super::super::{CmpOp, FunctionBuilder, Kind, Op, Var, VectorOp};
 use super::Lowerer;
 use crate::llvm::bytes_methods::BytesMethod;
 use crate::llvm::string_methods::StrMethod;
@@ -67,6 +67,14 @@ impl Lowerer<'_, '_> {
         self.switch_on_union(b, v, |lowerer, b, member, _| lowerer.written(b, member))
       }
       Kind::Object(id) => self.write_object(b, v, id),
+      // `f32x4 { 1, 2, 3, 4 }`, as a `Set` is written.
+      Kind::Vector(num, count) => {
+        let name = tycheck::vectors::vector_name((num, count));
+        let open = Self::word(b, &format!("{} {{ ", name));
+        let text = self.each_of_vector(b, v, open, ", ", Self::written)?;
+        let close = Self::word(b, " }");
+        Ok(b.emit(Kind::Str, Op::Concat(text, close)))
+      }
       Kind::Array(arr) => match self.generator.array_elem(arr) {
         None => Ok(Self::word(b, "[]")),
         Some(elem) => self.write_list(b, v, |lowerer, b, i| {
@@ -246,6 +254,30 @@ impl Lowerer<'_, '_> {
     Ok(b.emit(Kind::Str, Op::Concat(text, close)))
   }
 
+  /// `text`, then each number of the vector `v` as `write` has it, with `between` between each two.
+  pub(super) fn each_of_vector(
+    &mut self,
+    b: &mut FunctionBuilder,
+    v: Var,
+    text: Var,
+    between: &str,
+    write: impl Fn(&mut Self, &mut FunctionBuilder, Var) -> Result<Var, String>,
+  ) -> Result<Var, String> {
+    let Kind::Vector(num, count) = b.kind(v) else {
+      return Err(format!("LLVM backend: {} isn't a vector", b.kind(v)));
+    };
+    let count = b.emit(Kind::Int, Op::Int(count.into()));
+    Self::each_below(b, count, text, |b, i, text| {
+      let zero = b.emit(Kind::Int, Op::Int(0));
+      let first = b.emit(Kind::Bool, Op::IntEq(i, zero));
+      let comma = Self::either(b, first, |b| Self::word(b, ""), |b| Self::word(b, between));
+      let text = b.emit(Kind::Str, Op::Concat(text, comma));
+      let x = b.emit(Kind::number(num), Op::Vector(VectorOp::At, vec![v, i]));
+      let written = write(self, b, x)?;
+      Ok(b.emit(Kind::Str, Op::Concat(text, written)))
+    })
+  }
+
   /// A loop over the positions of `xs`, an array or bytes, each adding to `text`.
   pub(super) fn each(
     b: &mut FunctionBuilder,
@@ -254,6 +286,16 @@ impl Lowerer<'_, '_> {
     add: impl FnOnce(&mut FunctionBuilder, Var, Var) -> Result<Var, String>,
   ) -> Result<Var, String> {
     let len = Self::length_of(b, xs);
+    Self::each_below(b, len, text, add)
+  }
+
+  /// A loop over the integers from 0 to below `len`, each adding to `text`.
+  fn each_below(
+    b: &mut FunctionBuilder,
+    len: Var,
+    text: Var,
+    add: impl FnOnce(&mut FunctionBuilder, Var, Var) -> Result<Var, String>,
+  ) -> Result<Var, String> {
     let zero = b.emit(Kind::Int, Op::Int(0));
     let (header, body, exit) = (b.block(), b.block(), b.block());
     let i = b.block_param(header, Kind::Int, Some("i"));

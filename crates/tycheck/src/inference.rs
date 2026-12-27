@@ -21,6 +21,7 @@ mod names;
 mod narrowing;
 mod numbers;
 mod opaque;
+mod operators;
 mod ops;
 mod patterns;
 mod primitives;
@@ -42,7 +43,9 @@ use crate::primitive_methods::PrimitiveMethodDescriptor;
 use crate::primitive_methods::PrimitiveReceiverKind;
 use crate::scope::{is_name_for, written_name, Later, PendingDef, Scope, Unfinished};
 use crate::typed_db::{TypedDatabase, TypedDatabaseIdx};
-use crate::typed_hir::{ArrayTy, CMemoryOp, FunctionDef, Name, NumTy, Ty, TypedExpr, TypedStmt};
+use crate::typed_hir::{
+  ArrayTy, CMemoryOp, FunctionDef, Name, NumTy, Ty, TypedExpr, TypedStmt, OPERATORS,
+};
 use ast::Expr as AstExpr;
 use data_structures::{index_map, FxIndexMap};
 use hir::{expr::Expr, pat::Pat, stmt::Stmt, DatabaseIdx};
@@ -79,6 +82,14 @@ enum Refers {
 
 /// See [`TyCheck::host_names`].
 pub type HostNames = fn(&str) -> Vec<(&'static str, &'static str)>;
+/// An impl being checked: its trait, the types it's for, and its methods, with how many parameters each
+/// has and what it's declared to give. They may be called in it, on any value of the type, before what
+/// they give is known.
+type ImplMaking = (
+  String,
+  Vec<String>,
+  FxIndexMap<String, (usize, Option<hir::ty::TypeExpr>)>,
+);
 
 #[derive(Debug)]
 pub struct TyCheck {
@@ -95,7 +106,7 @@ pub struct TyCheck {
   pub stdlib_modules: Option<fn(&str) -> bool>,
   /// Whether it's for JavaScript, where nothing can wait for a task that's already running
   /// without pausing: giving one to a `sync` call is an error. Set by the compiler.
-  pub sync_needs_calls: bool,
+  pub for_js: bool,
   /// Whether functions that are values get versions for what they're called with, as
   /// JavaScript's do (see `function_values.rs`). Set by the compiler: a native build makes
   /// its own.
@@ -141,9 +152,11 @@ pub struct TyCheck {
   /// The methods of each impl checked, by its trait and type, and where the first is written (if
   /// it has any).
   impls_made: FxHashMap<ImplAt, Vec<TypedDatabaseIdx>>,
-  /// The types an impl is being checked for, and its methods with how many parameters each has: they
-  /// may be called in it, on any value of the type, before what they give is known.
-  pub(crate) impls_making: Vec<(Vec<String>, FxIndexMap<String, usize>)>,
+  /// The operators' traits that types of the program's implement, wherever they do, and those types
+  /// (see `operators.rs`).
+  operator_impls: FxHashSet<(String, String)>,
+  /// The impls being checked (see `ImplMaking`).
+  impls_making: Vec<ImplMaking>,
   pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
   /// Each impl method's checked function, and the HIR function it was checked from.
   impl_method_sources: FxHashMap<TypedDatabaseIdx, DatabaseIdx>,
@@ -366,6 +379,24 @@ impl TyCheck {
       .filter(|stmt| matches!(stmt, Stmt::StructDef { .. } | Stmt::TraitDef { .. }))
       .cloned()
       .collect();
+    let operators: Vec<&str> = OPERATORS
+      .iter()
+      .map(|(name, _)| hir_db.prelude_name(name))
+      .collect();
+    let top_level = hir_db.defs_iter().into_iter().map(|(_, stmt)| stmt);
+    let operator_impls: FxHashSet<(String, String)> = top_level
+      .chain(hir_db.block_stmts())
+      .filter_map(|stmt| match stmt {
+        Stmt::ImplDef {
+          trait_name,
+          for_type,
+          ..
+        } if operators.contains(&trait_name.as_str()) => {
+          Some((trait_name.clone(), for_type.clone()))
+        }
+        _ => None,
+      })
+      .collect();
     let mut struct_names: FxHashSet<String> = FxHashSet::default();
     let mut struct_params: FxIndexMap<String, Vec<String>> = FxIndexMap::default();
     let mut enum_variants: FxIndexMap<String, Vec<String>> = FxIndexMap::default();
@@ -465,6 +496,7 @@ impl TyCheck {
       trait_requirements,
       impl_registry: FxHashSet::default(),
       impls_made: FxHashMap::default(),
+      operator_impls,
       impls_making: Vec::new(),
       trait_impl_methods: FxHashMap::default(),
       impl_method_sources: FxHashMap::default(),
@@ -499,7 +531,7 @@ impl TyCheck {
       stdlib_exports: None,
       host_names: None,
       stdlib_modules: None,
-      sync_needs_calls: false,
+      for_js: false,
       versions_values: true,
       files: Default::default(),
       built_ins: FxHashSet::default(),
@@ -2730,6 +2762,17 @@ impl TyCheck {
     idx
   }
 
+  /// `simd`'s type of so many numbers: by the name it has in what's being checked, a program that the module is
+  /// linked into, or the module by itself.
+  fn vector_ty(&self, of: (NumTy, u32)) -> Ty {
+    let linked = crate::vectors::vector_item(of);
+    let name = match self.struct_names.contains(&linked) {
+      true => linked,
+      false => crate::vectors::vector_name(of),
+    };
+    Ty::Instance(name.into(), vec![], None)
+  }
+
   /// A call of `callee`, a reference to a function whose body isn't followed here: typed
   /// from its function type.
   fn call_by_signature(
@@ -2762,6 +2805,9 @@ impl TyCheck {
     let mut ret_ty = ret.map(|t| *t).unwrap_or(Ty::Void);
     if matches!(var, "__own" | "__own_exp") {
       ret_ty = own_float(&self.ty_db.expr(&args[0]).ty());
+    }
+    if let Some((of, "splat" | "load")) = crate::vectors::vector_leaf(var) {
+      ret_ty = self.vector_ty(of);
     }
     // A flexible number given for a parameter of a number type is that type.
     let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();

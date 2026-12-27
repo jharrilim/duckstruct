@@ -357,6 +357,15 @@ impl BinaryExpr {
     Some((sides.next()?, sides.next()?))
   }
 
+  /// The call of the method that gives the left side's type this operator, with the right side as
+  /// its argument: `a + b` as `a.add(b)`.
+  pub fn as_call(&self) -> FunctionCall {
+    FunctionCall {
+      node: self.0.clone(),
+      in_order: Some(self.rhs().into_iter().collect()),
+    }
+  }
+
   pub fn lhs(&self) -> Option<Expr> {
     self.0.children().find_map(Expr::cast)
   }
@@ -819,6 +828,14 @@ impl ParenExpr {
 #[derive(Debug, Clone)]
 pub struct UnaryExpr(SyntaxNode);
 impl UnaryExpr {
+  /// The call of the method that gives the value's type this operator: `-a` as `a.neg()`.
+  pub fn as_call(&self) -> FunctionCall {
+    FunctionCall {
+      node: self.0.clone(),
+      in_order: Some(Vec::new()),
+    }
+  }
+
   pub fn expr(&self) -> Option<Expr> {
     self.0.children().find_map(Expr::cast)
   }

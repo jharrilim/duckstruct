@@ -1,0 +1,22 @@
+// skip-js: `simd` needs a native build
+// A program's own operators beside `simd`'s vectors, which have theirs built in.
+use simd::{ f32x4 }
+use os::{ args }
+struct V { x: f64 }
+impl Add for V { f add(self, o: V) = V { x: self.x + o.x } }
+impl Mul for V { f mul(self, by: f64) = V { x: self.x * by } }
+impl Neg for V { f neg(self) = V { x: -self.x } }
+let n = args().length() as f32 + 1
+f twice(a) = a + a
+f sum<T: Add>(a: T, b: T) = a + b
+let v = f32x4::splat(n)
+print((v + v).sum())
+print(twice(v).sum())
+print(twice(V { x: 2 }))
+print(sum(v, v).sum())
+print((-v).sum())
+print([v].flat_map(f(q) = [q * q])[0].sum())
+let either: f32x4 | V = if n > 5 { v } else { V { x: n as f64 } }
+print(match -either { V { x } => x, _ => 0 })
+print(sum(v, v).sum())
+print((v is Add, v is Rem, V { x: 1 } is Add))

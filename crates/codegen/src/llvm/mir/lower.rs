@@ -11,9 +11,10 @@ use std::collections::{HashMap, HashSet};
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{
-    ArrayTy, BinaryOp, ForeignArg, FunctionDef, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt,
-    UnaryOp,
+    ArrayTy, BinaryOp, ForeignArg, FunctionDef, Operator, Ty, TypeTest, TypedCaseStep, TypedExpr,
+    TypedStmt, UnaryOp, NEGATE,
   },
+  vectors::{vector_item, vector_leaf},
   TyCheck,
 };
 
@@ -29,6 +30,7 @@ mod json;
 mod maps;
 mod text;
 mod threads;
+mod vectors;
 
 use maps::MAP_IMPLS;
 
@@ -87,6 +89,9 @@ struct Lowerer<'g, 't> {
   /// What recursive calls assumed versions in progress return: what the function's type
   /// says, or a number, unless a conditional showed otherwise (see `provisional`).
   assumed: HashMap<String, Kind>,
+  /// What versions that were forgotten (`forget_callers`) returned: the first to assume when
+  /// they're lowered again.
+  returned: HashMap<String, Kind>,
   /// A version lowered as if its recursive calls never came back, to learn what it returns
   /// without them (`returns_without_recursion`).
   without_recursion: Option<String>,
@@ -291,6 +296,7 @@ fn lower_with<'g>(
     nested: HashMap::new(),
     endless: None,
     assumed: HashMap::new(),
+    returned: HashMap::new(),
     without_recursion: None,
     endings: HashSet::new(),
     provisional: Vec::new(),
@@ -620,6 +626,8 @@ impl Lowerer<'_, '_> {
     let early_returns = self.early_returns.clone();
     let closings = self.closings.clone();
     let file_coroutines = self.file_coroutines.clone();
+    let text_functions = self.text_functions.clone();
+    let trampolines = self.trampolines.clone();
     let block_methods = self.block_methods.clone();
     let blocking = self.blocking;
     let result = self.probe_kind(stmt.value());
@@ -636,6 +644,8 @@ impl Lowerer<'_, '_> {
       self.early_returns = early_returns;
       self.closings = closings;
       self.file_coroutines = file_coroutines;
+      self.text_functions = text_functions;
+      self.trampolines = trampolines;
       self.block_methods = block_methods;
       self.blocking = blocking;
     }
@@ -832,7 +842,8 @@ impl Lowerer<'_, '_> {
     if self.in_progress.contains(&llvm_name) {
       // A recursive call before the return kind is known: the kind of what the function
       // gives, if its type says, though the call's own doesn't.
-      let given = self.whole_result(def);
+      let returned = self.returned.get(&llvm_name).copied();
+      let given = returned.or_else(|| self.whole_result(def));
       let kind = *self
         .assumed
         .entry(llvm_name.clone())
@@ -896,6 +907,7 @@ impl Lowerer<'_, '_> {
     coroutine: bool,
   ) -> Result<(String, Kind, bool), String> {
     let llvm_name = llvm_name.to_string();
+    let since = self.functions.len();
     let declared = self.generator.kind_from_ty(ret_ty);
     if let Some(kind) = declared {
       self.ret_kinds.insert(llvm_name.clone(), kind);
@@ -908,6 +920,7 @@ impl Lowerer<'_, '_> {
     if let (Some(d), Ok(f)) = (declared, &func) {
       if f.ret != d {
         let ret = f.ret;
+        self.forget_callers(&llvm_name, since);
         self.ret_kinds.insert(llvm_name.clone(), ret);
         func = self.lower_body(&llvm_name, def, closure, arg_kinds, Some(ret), coroutine);
       }
@@ -915,11 +928,15 @@ impl Lowerer<'_, '_> {
     if declared.is_none() {
       if let Some(assumed) = self.assumed.remove(&llvm_name) {
         func = self.settle_recursion(
-          &llvm_name, def, closure, arg_kinds, coroutine, assumed, func,
+          &llvm_name, def, closure, arg_kinds, coroutine, assumed, func, since,
         );
       }
     }
     self.in_progress.remove(&llvm_name);
+    if func.is_err() {
+      // (Another attempt at what calls it mustn't take it to be there.)
+      self.ret_kinds.remove(&llvm_name);
+    }
     let func = func?;
     // A function declared to return `[]` may return an array with elements.
     self.ret_kinds.insert(llvm_name.clone(), func.ret);
@@ -937,7 +954,8 @@ impl Lowerer<'_, '_> {
   /// doesn't call itself; then a string, a boolean and an empty
   /// array; and after any attempt giving another kind, that kind (`[]`, say, giving an
   /// array of numbers). Failing that, lowered with the kind `first` returned, or `first`'s
-  /// error.
+  /// error. The versions lowered meanwhile (from `since` on) that call it are lowered again with it,
+  /// as they assumed the same.
   #[allow(clippy::too_many_arguments)]
   fn settle_recursion(
     &mut self,
@@ -948,9 +966,20 @@ impl Lowerer<'_, '_> {
     coroutine: bool,
     assumed: Kind,
     first: Result<Function, String>,
+    since: usize,
   ) -> Result<Function, String> {
-    if self.endless.is_some() || first.as_ref().is_ok_and(|f| f.ret == assumed) {
+    if self.endless.is_some() {
       return first;
+    }
+    let mut tried = vec![assumed];
+    if let Ok(f) = &first {
+      if f.ret == assumed {
+        if self.agrees(f, since) {
+          return first;
+        }
+        // (A join showed what to assume after some of the calls.)
+        tried.clear();
+      }
     }
     let mut candidates: Vec<Kind> = Vec::new();
     if let Ok(f) = &first {
@@ -959,7 +988,7 @@ impl Lowerer<'_, '_> {
           .generator
           .members(f.ret)
           .into_iter()
-          .filter(|k| *k != assumed),
+          .filter(|k| !tried.contains(k)),
       );
     }
     if first.is_err() {
@@ -970,17 +999,17 @@ impl Lowerer<'_, '_> {
     let empty = Kind::Array(self.generator.intern_array(None));
     candidates.extend([Kind::Str, Kind::Bool, empty, self.generator.map_kind(None)]);
     let mut candidates: std::collections::VecDeque<Kind> = candidates.into();
-    let mut tried = vec![assumed];
     while let Some(guess) = candidates.pop_front() {
       if tried.contains(&guess) || tried.len() > 12 {
         continue;
       }
       tried.push(guess);
+      self.forget_callers(llvm_name, since);
       self.assumed.insert(llvm_name.to_string(), guess);
       let attempt = self.lower_body(llvm_name, def, closure, arg_kinds, None, coroutine);
       let settled = self.assumed.remove(llvm_name).unwrap_or(guess);
       if let Ok(f) = attempt {
-        if f.ret == settled {
+        if f.ret == settled && self.agrees(&f, since) {
           return Ok(f);
         }
         candidates.push_front(f.ret);
@@ -988,8 +1017,60 @@ impl Lowerer<'_, '_> {
     }
     // Recursive calls assumed another kind; lower again with the one it returned.
     let f = first?;
+    self.forget_callers(llvm_name, since);
     self.ret_kinds.insert(llvm_name.to_string(), f.ret);
     self.lower_body(llvm_name, def, closure, arg_kinds, Some(f.ret), coroutine)
+  }
+
+  /// Whether the calls of the version `func`, in itself and in the versions lowered from `since` on,
+  /// take it to return what it does.
+  fn agrees(&self, func: &Function, since: usize) -> bool {
+    let gives = match func.coroutine {
+      true => Kind::Task(self.generator.intern_task(func.ret)),
+      false => func.ret,
+    };
+    let functions = self.functions[since..].iter().chain([func]);
+    functions.into_iter().all(|f| {
+      let mut insts = f.blocks.iter().flat_map(|b| &b.insts);
+      insts.all(|i| match (&i.op, i.dest) {
+        (Op::Call { func: called, .. }, Some(dest)) if *called == func.name => {
+          f.kind(dest) == gives
+        }
+        _ => true,
+      })
+    })
+  }
+
+  /// Forgets the versions lowered from `since` on that call `llvm_name`, themselves or through
+  /// others that do, as they were lowered assuming it returns another kind than is tried next:
+  /// `Expr::Times`'s version of a method calls `Expr::Plus`'s, which calls it back.
+  fn forget_callers(&mut self, llvm_name: &str, since: usize) {
+    let mut forgotten = HashSet::from([llvm_name.to_string()]);
+    loop {
+      let before = self.functions.len();
+      let lowered = self.functions.split_off(since);
+      for f in lowered {
+        let mut insts = f.blocks.iter().flat_map(|b| &b.insts);
+        let calls = insts.any(|i| match &i.op {
+          Op::Call { func: name, .. }
+          | Op::CallbackAddress(name)
+          | Op::Thread(super::ThreadOp::Start(name, _), _) => forgotten.contains(name),
+          _ => false,
+        });
+        if !calls {
+          self.functions.push(f);
+          continue;
+        }
+        self.returned.insert(f.name.clone(), f.ret);
+        self.ret_kinds.remove(&f.name);
+        self.endings.remove(&f.name);
+        self.trampolines.retain(|_, made| *made != f.name);
+        forgotten.insert(f.name);
+      }
+      if self.functions.len() == before {
+        return;
+      }
+    }
   }
 
   /// What a version returns where it doesn't call itself: a `Result` of what its base case gives and of the
@@ -1006,12 +1087,14 @@ impl Lowerer<'_, '_> {
     let lowered = self.functions.len();
     let (ret_kinds, assumed) = (self.ret_kinds.clone(), self.assumed.clone());
     let file_coroutines = self.file_coroutines.clone();
+    let (text_functions, trampolines) = (self.text_functions.clone(), self.trampolines.clone());
     let outer = self.without_recursion.replace(llvm_name.to_string());
     let found = self.lower_body(llvm_name, def, closure, arg_kinds, None, coroutine);
     self.without_recursion = outer;
     self.functions.truncate(lowered);
     (self.ret_kinds, self.assumed) = (ret_kinds, assumed);
     self.file_coroutines = file_coroutines;
+    (self.text_functions, self.trampolines) = (text_functions, trampolines);
     found.ok().map(|f| f.ret)
   }
 
@@ -3351,8 +3434,27 @@ impl Lowerer<'_, '_> {
     }
   }
 
+  /// The method that gives values of kind `kind` an operator, and what it's called, if they're of one
+  /// of the program's types that has it (docs/design/operators.md).
+  fn own_operator(
+    &self,
+    operator: Option<Operator>,
+    kind: Kind,
+  ) -> Option<(&'static str, TypedDatabaseIdx)> {
+    let Kind::Object(shape) = self.generator.seen_through(kind) else {
+      return None;
+    };
+    let (trait_name, method) = self.generator.tycheck().own_operator(operator)?;
+    let name = self.generator.shape(shape).name?;
+    let found = self
+      .generator
+      .tycheck()
+      .trait_impl_for(&name, method, Some(trait_name))?;
+    Some((method, found.0))
+  }
+
   /// `l <op> r` on lowered operands. An operand that's a union is switched on, applying
-  /// `op` to each member it may hold.
+  /// `op` to each member it may hold, but the right side of an operator that's the left's own.
   fn binary_vars(
     &mut self,
     b: &mut FunctionBuilder,
@@ -3366,7 +3468,8 @@ impl Lowerer<'_, '_> {
     // two plain kinds is dropped this way: its error comes before anything is emitted.
     let pairing = |lowerer: &mut Self, b: &mut FunctionBuilder, x: Var, y: Var| {
       let plain = |v: Var| !matches!(b.kind(v), Kind::Union(_));
-      let both_plain = plain(x) && plain(y);
+      let own = lowerer.own_operator(op.operator(), b.kind(x)).is_some();
+      let both_plain = plain(x) && plain(y) && !own;
       match lowerer.binary_vars(b, op, x, y) {
         Ok(v) => Ok(Some(v)),
         Err(_) if both_plain => Ok(None),
@@ -3379,6 +3482,18 @@ impl Lowerer<'_, '_> {
       return self.switch_on_union_partial(b, l, |lowerer, b, member, _| {
         pairing(lowerer, b, member, if same { member } else { r })
       });
+    }
+    if let Some((method, def)) = self.own_operator(op.operator(), b.kind(l)) {
+      let gives = self.call_trait_method(b, method, &def, vec![l, r], &Ty::Generic)?;
+      if !op.compares_order() || self.nevers.contains(&gives) {
+        return Ok(gives);
+      }
+      // `a < b` is `a.compare(b) < 0`.
+      let zero = b.emit(
+        b.kind(gives),
+        Self::number_op(b.kind(gives), tycheck::typed_hir::Num::Int(0)),
+      );
+      return self.binary_vars(b, op, gives, zero);
     }
     if let Kind::Union(_) = b.kind(r) {
       return self
@@ -3611,7 +3726,12 @@ impl Lowerer<'_, '_> {
       // `==` on arrays and objects compares what they hold.
       // A channel is equal only to itself.
       (
-        lk @ (Kind::Array(_) | Kind::Map(_) | Kind::Object(_) | Kind::Boxed(_) | Kind::Channel(_)),
+        lk @ (Kind::Array(_)
+        | Kind::Map(_)
+        | Kind::Object(_)
+        | Kind::Boxed(_)
+        | Kind::Channel(_)
+        | Kind::Vector(..)),
         rk,
       ) if lk == rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) => {
         let eq = b.emit(Kind::Bool, Op::Equal(l, r));
@@ -3621,6 +3741,8 @@ impl Lowerer<'_, '_> {
           eq
         })
       }
+      (lk @ Kind::Vector(..), rk) if lk == rk => Self::vector_binary(b, op, l, r)
+        .ok_or_else(|| format!("LLVM backend: `{}` does not work on {}", op, lk)),
       // `"count: " + 3`: the number written as text, as JavaScript writes it.
       (Kind::Str, rk) if rk.is_number() && matches!(op, BinaryOp::Add) => {
         let text = Self::number_text(b, r);
@@ -3992,6 +4114,7 @@ impl Lowerer<'_, '_> {
       Kind::Bool => (Some("boolean".to_string()), Vec::new()),
       Kind::Map(_) => (Some(MAP_IMPLS.to_string()), Vec::new()),
       Kind::Channel(_) => (Some(hir::CHANNEL.to_string()), Vec::new()),
+      Kind::Vector(num, count) => (Some(vector_item((num, count))), Vec::new()),
       Kind::Object(shape) => {
         let shape = self.generator.shape(shape);
         (
@@ -4001,6 +4124,8 @@ impl Lowerer<'_, '_> {
       }
       _ => (None, Vec::new()),
     };
+    // (A vector is a struct to a program.)
+    let is_struct = matches!(kind, Kind::Object(_) | Kind::Vector(..));
     match test {
       TypeTest::Number(tycheck::typed_hir::NumTy::Any) => kind.is_number(),
       TypeTest::Number(t) => kind == Kind::number(*t),
@@ -4011,8 +4136,8 @@ impl Lowerer<'_, '_> {
       TypeTest::Map => matches!(kind, Kind::Map(_)),
       // (No native value is the browser's.)
       TypeTest::Host(_) => false,
-      TypeTest::Object => matches!(kind, Kind::Object(_)),
-      TypeTest::Struct(name) => matches!(kind, Kind::Object(_)) && key.as_deref() == Some(name),
+      TypeTest::Object => is_struct,
+      TypeTest::Struct(name) => is_struct && key.as_deref() == Some(name),
       TypeTest::Trait(name) => match (&key, kind) {
         // A struct (or primitive) implements it through an impl; a plain object by having
         // the trait's methods as fields.
@@ -4292,12 +4417,19 @@ impl Lowerer<'_, '_> {
       (_, Kind::Union(_)) => self.switch_on_union(b, inner, |lowerer, b, member, _| {
         lowerer.unary_var(b, op, member)
       }),
+      (UnaryOp::Neg, kind) if self.own_operator(Some(NEGATE), kind).is_some() => {
+        let (method, def) = self.own_operator(Some(NEGATE), kind).expect("it has one");
+        self.call_trait_method(b, method, &def, vec![inner], &Ty::Generic)
+      }
       // `-n` on an integer is `0 - n`, checked as that is (`-(-128i8)` doesn't fit).
       (UnaryOp::Neg, kind) if kind.is_integer() => {
         let zero = b.emit(kind, Op::NumConst(tycheck::typed_hir::Num::Int(0)));
         self.checked_arith(b, ArithOp::Sub, zero, inner)
       }
       (UnaryOp::Neg, kind) if kind.is_number() => Ok(b.emit(kind, Op::Neg(inner))),
+      (UnaryOp::Neg, kind @ Kind::Vector(..)) => {
+        Ok(b.emit(kind, Op::Vector(super::VectorOp::Neg, vec![inner])))
+      }
       // `~n` is `n ^ -1`: every bit flipped.
       (UnaryOp::BitNot, kind) if kind.is_integer() => {
         let ones = b.emit(kind, Op::NumConst(tycheck::typed_hir::Num::Int(-1)));
@@ -4367,6 +4499,10 @@ impl Lowerer<'_, '_> {
     };
     if let Some(var) = builtin {
       let is_external = from_file || externals.contains_key(var);
+      let vector = vector_leaf(var).filter(|_| is_external);
+      if let Some((of, op)) = vector {
+        return self.vector_leaf(b, of, op, args, scope);
+      }
       match (var, args) {
         ("print", [arg]) if is_external => {
           let v = self.expr(b, arg, scope)?;
@@ -5875,6 +6011,7 @@ impl Lowerer<'_, '_> {
           None => return Ok(None),
         }
       }
+      Kind::Vector(num, count) => vector_item((num, count)),
       Kind::Number | Kind::Num(_) => "number".to_string(),
       Kind::Str => "string".to_string(),
       Kind::Bytes => "bytes".to_string(),
@@ -8396,6 +8533,7 @@ impl Lowerer<'_, '_> {
   fn holds_num(&self, kind: Kind) -> bool {
     match kind {
       Kind::Num(_) => true,
+      Kind::Vector(num, _) => self.holds_num(Kind::number(num)),
       Kind::Array(arr) => self
         .generator
         .array_elem(arr)

@@ -610,6 +610,51 @@ const MISTAKES: &[(&str, &str)] = &[
   ("assert without a condition", "assert()"),
   ("map in a string", "print(\"${[\"a\": 1]}\")"),
   ("adding maps", "let m = [\"a\": 1] + [\"b\": 2]"),
+  // Operators on a program's own types.
+  (
+    "a type without the operator",
+    "struct V { x: f64 }\nlet v = V { x: 1 }\nprint(v + v)\nprint(-v)\nprint(v < v)",
+  ),
+  (
+    "an enum without the operator",
+    "enum E { A, B { x: f64 } }\nprint(E::A * 2)",
+  ),
+  (
+    "an operator before its impl",
+    "struct V { x: f64 }\nprint(V { x: 1 } * 2)\nimpl Mul for V { f mul(self, by: f64) = V { x: self.x * by } }",
+  ),
+  (
+    "an operator's sides swapped",
+    "struct V { x: f64 }\nimpl Mul for V { f mul(self, by: f64) = V { x: self.x * by } }\nprint(2 * V { x: 1 })",
+  ),
+  (
+    "an operator's right side of another type",
+    "struct V { x: f64 }\nimpl Mul for V { f mul(self, by: f64) = V { x: self.x * by } }\nprint(V { x: 1 } * \"a\")",
+  ),
+  (
+    "an operator of some of the types it may be",
+    "struct V { x: f64 }\nstruct W { x: f64 }\nimpl Add for V { f add(self, by: f64) = V { x: self.x + by } }\nf g(v: V | W) = v + 1",
+  ),
+  (
+    "a method of some of the types it may be",
+    "trait Halve { f half(self); }\nstruct A { n: i32 }\nstruct B { n: i32 }\nimpl Halve for A { f half(self) = self.n / 2 }\nf g(x: A | B) = [x].flat_map(f(y) = [y.half()])",
+  ),
+  (
+    "an operator for a built-in type",
+    "struct V { x: f64 }\nimpl Add for number { f add(self, other: V) = other }",
+  ),
+  (
+    "an operator's trait of the file's own",
+    "trait Add { f add(self); }\nstruct V { x: f64 }\nimpl Add for V { f add(self) = self }\nprint(V { x: 1 } + 2)",
+  ),
+  (
+    "a comparison that doesn't give a number",
+    "struct V { x: f64 }\nimpl Compare for V { f compare(self, other: V) = self.x < other.x }\nprint(V { x: 1 } < V { x: 2 })",
+  ),
+  (
+    "a type without the operator a parameter asks for",
+    "struct V { x: f64 }\nf twice<T: Add>(x: T) = x + x\nprint(twice(1))\nprint(twice(V { x: 1 }))",
+  ),
   (
     "string where bytes are wanted",
     "f digest(data: bytes) = data.length()\nlet n = digest(\"abc\")",

@@ -162,6 +162,13 @@ impl TyCheck {
         .map(|ty| (format!("field `{}`", method), ty.clone())),
       _ => None,
     };
+    // What an earlier call taught a parameter (`v.get(1)`, then `v.get(0)`) is what that one gave
+    // it, and not what the method takes: this call teaches it more. Such a call says nothing of
+    // what the method gives.
+    let is_taught = matches!(&typed_field, Some((_, Ty::Function { ret, .. }))
+      if matches!(ret.as_deref(), None | Some(Ty::Generic)))
+      && self.is_learned_parameter(&object);
+    let typed_field = typed_field.filter(|_| !is_taught);
     if let Some((field, Ty::Function { params, ret })) = typed_field {
       return MethodTarget::FieldSignature {
         field,
