@@ -269,6 +269,59 @@ Traits can be shared between files with `pub trait` and imported like other
 items. A trait's methods can be called in a file that imports the trait (or defines
 it); see [Traits and their methods](../modules-and-imports/#traits-and-their-methods).
 
+## Operators on your own types
+
+`+`, `<` and the others work on a struct or an enum that implements their trait. Each is a
+trait [every program has](../reference/prelude/#operators), with one method:
+
+```duckstruct
+struct Money { cents: i64 }
+
+impl Add for Money {
+  f add(self, other: Money) = Money { cents: self.cents + other.cents }
+}
+
+impl Mul for Money {
+  f mul(self, by: i64) = Money { cents: self.cents * by }
+}
+
+impl Compare for Money {
+  f compare(self, other: Money) =
+    if self.cents < other.cents { -1 } else if self.cents > other.cents { 1 } else { 0 }
+}
+
+let price = Money { cents: 1050 }
+print(price * 2 + price)   // Money { cents: 3150 }
+print(price < price * 2)   // true
+```
+
+| Trait | Method | Operators |
+|---|---|---|
+| `Add` | `add(self, other)` | `a + b` |
+| `Sub` | `sub(self, other)` | `a - b` |
+| `Mul` | `mul(self, other)` | `a * b` |
+| `Div` | `div(self, other)` | `a / b` |
+| `Rem` | `rem(self, other)` | `a % b` |
+| `Neg` | `neg(self)` | `-a` |
+| `Compare` | `compare(self, other): i32` | `a < b`, `a <= b`, `a > b`, `a >= b` |
+
+- **The left side's type decides.** `price * 2` is `Mul` for `Money`. `2 * price` doesn't compile, since a
+  number's `*` takes two numbers.
+- **The right side and the result can be of any type.** `mul` above takes an `i64`, and gives a `Money`.
+- **`compare` returns** a number below 0 when `self` comes before `other`, 0 when neither does, and a
+  number above 0 when it comes after.
+- **`==` and `!=` need no trait.** They compare what two values hold, for every type, and that can't be changed.
+- **Built-in types keep their own operators.** `impl Add for number` doesn't compile.
+
+A function can ask for any type with an operator, and takes the built-in ones that have it too:
+
+```duckstruct
+f least<T: Compare>(x: T, y: T): T = if y < x { y } else { x }
+
+print(least(3, 2))       // 2
+print(least("b", "a"))   // a
+```
+
 ## A type's own methods and functions
 
 `impl Type { ... }`, without a trait, gives a type methods and functions of its own. A

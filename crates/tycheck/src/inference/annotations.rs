@@ -497,10 +497,11 @@ impl TyCheck {
   }
 
   /// Whether `ty`'s type implements trait `name`: a struct or primitive (`number`,
-  /// `string`, `boolean`) needs an `impl` of it; a union, every member; a value of that
-  /// trait type does. Objects are duck-typed, as everywhere: an object type fits (its own
-  /// methods are called), since the checker can't tell an object literal from the type it
-  /// has learned for a duck-typed parameter, whose real type is checked at each call.
+  /// `string`, `boolean`) needs an `impl` of it, or, where it's an operator's, that operator; a
+  /// union, every member; a value of that trait type does. Objects are duck-typed, as
+  /// everywhere: an object type fits (its own methods are called), since the checker can't tell
+  /// an object literal from the type it has learned for a duck-typed parameter, whose real type
+  /// is checked at each call.
   pub(super) fn implements(&self, ty: &Ty, name: &str) -> bool {
     match ty {
       Ty::Generic | Ty::Error | Ty::Object(_) => true,
@@ -508,7 +509,7 @@ impl TyCheck {
       Ty::Union(ms) => ms.iter().all(|m| self.implements(m, name)),
       other => Self::receiver_type_key(other).is_some_and(|key| {
         self.note_type(&key);
-        self.impl_registry.contains(&(name.to_string(), key))
+        self.has_impl(name, &key)
       }),
     }
   }
@@ -586,13 +587,24 @@ impl TyCheck {
   /// `required`, a learned duck type, reads a field of (`p.pos.x` makes `p` a
   /// `{ pos: { x: _ } }`, which a struct whose `pos` is a `Point` meets). A field that
   /// isn't an object or a struct is left to the function's body, checked with it, to
-  /// judge: it's shown as what's required.
+  /// judge: it's shown as what's required. A value that may be of several types (an enum's
+  /// variants) is shown as one of them where each has what's required, and else as it is.
   pub(super) fn structural_view_as(
     &self,
     actual: &Ty,
     required: &Ty,
     module_map: Option<&ModuleMap<'_>>,
   ) -> Ty {
+    if let Ty::Union(members) = actual {
+      let mut views = members
+        .iter()
+        .map(|member| self.structural_view_as(member, required, module_map));
+      let first = views.next().filter(|v| Ty::assignable_from(v, required));
+      return match first {
+        Some(view) if views.all(|v| Ty::assignable_from(&v, required)) => view,
+        _ => actual.clone(),
+      };
+    }
     let view = self.structural_view(actual, module_map);
     let (Ty::Object(Some(required)), Ty::Object(Some(mut fields))) = (required, view.clone())
     else {

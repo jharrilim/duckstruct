@@ -367,7 +367,7 @@ impl TyCheck {
 
   /// What `object` may hold where nothing is noted of it: the array or map a method's called
   /// on, in its body, or one that's declared to.
-  fn own_held(&self, scope: &Scope, object: TypedDatabaseIdx) -> Option<Ty> {
+  pub(super) fn own_held(&self, scope: &Scope, object: TypedDatabaseIdx) -> Option<Ty> {
     let mut own = self.held.own.iter();
     match own.find(|(own, _)| self.is_made_from(object, *own)) {
       Some((_, holds)) => self.more_than(holds, &self.ty_db.expr(&object).ty()),

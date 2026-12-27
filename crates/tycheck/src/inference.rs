@@ -19,6 +19,7 @@ mod names;
 mod narrowing;
 mod numbers;
 mod opaque;
+mod operators;
 mod ops;
 mod patterns;
 mod primitives;
@@ -40,7 +41,9 @@ use crate::primitive_methods::PrimitiveMethodDescriptor;
 use crate::primitive_methods::PrimitiveReceiverKind;
 use crate::scope::{is_name_for, written_name, Later, PendingDef, Scope, Unfinished};
 use crate::typed_db::{TypedDatabase, TypedDatabaseIdx};
-use crate::typed_hir::{ArrayTy, CMemoryOp, FunctionDef, Name, NumTy, Ty, TypedExpr, TypedStmt};
+use crate::typed_hir::{
+  ArrayTy, CMemoryOp, FunctionDef, Name, NumTy, Ty, TypedExpr, TypedStmt, OPERATORS,
+};
 use ast::Expr as AstExpr;
 use data_structures::{index_map, FxIndexMap};
 use hir::{expr::Expr, pat::Pat, stmt::Stmt, DatabaseIdx};
@@ -75,6 +78,15 @@ enum Refers {
   Later(Rc<Later>),
 }
 
+/// An impl being checked: its trait, the types it's for, and its methods, with how many parameters each
+/// has and what it's declared to give. They may be called in it, on any value of the type, before what
+/// they give is known.
+type ImplMaking = (
+  String,
+  Vec<String>,
+  FxIndexMap<String, (usize, Option<hir::ty::TypeExpr>)>,
+);
+
 #[derive(Debug)]
 pub struct TyCheck {
   pub hir_db: Rc<hir::Database>,
@@ -85,9 +97,11 @@ pub struct TyCheck {
   /// Whether a linked module is the standard library's (`http`): its traits come with the
   /// types it declares (see `opaque.rs`). Set by the compiler, which has the library.
   pub stdlib_modules: Option<fn(&str) -> bool>,
-  /// Whether it's for JavaScript, where nothing can wait for a task that's already running
-  /// without pausing: giving one to a `sync` call is an error. Set by the compiler.
-  pub sync_needs_calls: bool,
+  /// Whether it's for JavaScript. Nothing there can wait for a task that's already running
+  /// without pausing, so giving one to a `sync` call is an error; and a method called on a value
+  /// whose type isn't known until then needs a body for its type (see `version_impls`). Set by the
+  /// compiler.
+  pub for_js: bool,
   /// The files it's made of, for `assert` and `here()` to say where they are. Set by the
   /// compiler, which has them.
   pub files: crate::places::Files,
@@ -127,9 +141,11 @@ pub struct TyCheck {
   /// The methods of each impl checked, by its trait and type, and where the first is written (if
   /// it has any).
   impls_made: FxHashMap<ImplAt, Vec<TypedDatabaseIdx>>,
-  /// The types an impl is being checked for, and its methods with how many parameters each has: they
-  /// may be called in it, on any value of the type, before what they give is known.
-  pub(crate) impls_making: Vec<(Vec<String>, FxIndexMap<String, usize>)>,
+  /// The operators' traits that types of the program's implement, wherever they do, and those types
+  /// (see `operators.rs`).
+  operator_impls: FxHashSet<(String, String)>,
+  /// The impls being checked (see `ImplMaking`).
+  impls_making: Vec<ImplMaking>,
   pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
   /// Each impl method's checked function, and the HIR function it was checked from.
   impl_method_sources: FxHashMap<TypedDatabaseIdx, DatabaseIdx>,
@@ -336,6 +352,24 @@ impl TyCheck {
       .filter(|stmt| matches!(stmt, Stmt::StructDef { .. } | Stmt::TraitDef { .. }))
       .cloned()
       .collect();
+    let operators: Vec<&str> = OPERATORS
+      .iter()
+      .map(|(name, _)| hir_db.prelude_name(name))
+      .collect();
+    let top_level = hir_db.defs_iter().into_iter().map(|(_, stmt)| stmt);
+    let operator_impls: FxHashSet<(String, String)> = top_level
+      .chain(hir_db.block_stmts())
+      .filter_map(|stmt| match stmt {
+        Stmt::ImplDef {
+          trait_name,
+          for_type,
+          ..
+        } if operators.contains(&trait_name.as_str()) => {
+          Some((trait_name.clone(), for_type.clone()))
+        }
+        _ => None,
+      })
+      .collect();
     let mut struct_names: FxHashSet<String> = FxHashSet::default();
     let mut struct_params: FxIndexMap<String, Vec<String>> = FxIndexMap::default();
     let mut enum_variants: FxIndexMap<String, Vec<String>> = FxIndexMap::default();
@@ -432,6 +466,7 @@ impl TyCheck {
       trait_requirements,
       impl_registry: FxHashSet::default(),
       impls_made: FxHashMap::default(),
+      operator_impls,
       impls_making: Vec::new(),
       trait_impl_methods: FxHashMap::default(),
       impl_method_sources: FxHashMap::default(),
@@ -465,7 +500,7 @@ impl TyCheck {
       learned_elements: FxHashSet::default(),
       stdlib_exports: None,
       stdlib_modules: None,
-      sync_needs_calls: false,
+      for_js: false,
       files: Default::default(),
       assert_builtin: None,
       origin: None,
@@ -904,6 +939,9 @@ impl TyCheck {
         }
       }
       self.ty_db.define(stmt_ident.clone(), typed_stmt);
+    }
+    if self.for_js {
+      self.version_impls(&scope, module_map);
     }
   }
 
@@ -2668,8 +2706,12 @@ impl TyCheck {
     args: &[TypedDatabaseIdx],
     ast: &ast::expr::FunctionCall,
   ) -> TypedDatabaseIdx {
-    let Ty::Function { ret, params, .. } = self.ty_db.expr(callee).ty() else {
-      return self.ty_db.alloc(TypedExpr::Error);
+    let (ret, params) = match self.ty_db.expr(callee).ty() {
+      Ty::Function { ret, params } => (ret, params),
+      // Nothing's known of what a parameter is given, where a method's checked for any argument
+      // (see `version_impls`).
+      Ty::Generic => return self.opaque_call(callee, args),
+      _ => return self.ty_db.alloc(TypedExpr::Error),
     };
     if args.len() != params.len() {
       self.push_arity("this function", params.len(), args.len(), ast.span());

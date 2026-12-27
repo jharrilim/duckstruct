@@ -32,10 +32,17 @@ print([1, 2].get(5))            // Option::None
 
 | Name | Description |
 | --- | --- |
+| [`Add`](#add) | Gives a type `+`. |
+| [`Compare`](#compare) | Gives a type `<`, `<=`, `>` and `>=`. |
+| [`Div`](#div) | Gives a type `/`. |
 | [`Error`](#error) | Lets an error describe itself. |
+| [`Mul`](#mul) | Gives a type `*`. |
+| [`Neg`](#neg) | Gives a type `-` before a value. |
 | [`Option`](#option) | Holds a value that may not be there. |
+| [`Rem`](#rem) | Gives a type `%`. |
 | [`Result`](#result) | Holds the value of something that can fail, or what went wrong. |
 | [`Set`](#set) | Holds values each once. |
+| [`Sub`](#sub) | Gives a type `-` between two values. |
 | [`TextError`](#texterror) | Says where bytes stop being UTF-8 text. |
 
 ## Functions
@@ -71,6 +78,91 @@ print(0.1 + 0.2) // 0.30000000000000004
 
 ## Types
 
+### `Add`
+
+```duckstruct nocheck
+trait Add { f add(self, other) }
+```
+
+Gives a type `+`.
+
+Where `a`'s type implements it, `a + b` is `a.add(b)`. See [Operators](#operators).
+
+#### `Add.add`
+
+```duckstruct nocheck
+f add(self, other)
+```
+
+Returns what `self + other` is, which can be of any type.
+
+```duckstruct
+struct Point { x: number, y: number }
+
+impl Add for Point {
+  f add(self, other: Point) = Point { x: self.x + other.x, y: self.y + other.y }
+}
+
+print(Point { x: 1, y: 2 } + Point { x: 3, y: 4 })   // Point { x: 4, y: 6 }
+```
+
+### `Compare`
+
+```duckstruct nocheck
+trait Compare { f compare(self, other): i32 }
+```
+
+Gives a type `<`, `<=`, `>` and `>=`.
+
+Where `a`'s type implements it, `a < b` is `a.compare(b) < 0`, and so on for the others. `==` and
+`!=` don't go by it: they compare what two values hold. See [Operators](#operators).
+
+#### `Compare.compare`
+
+```duckstruct nocheck
+f compare(self, other): i32
+```
+
+Returns a number below 0 when `self` comes before `other`, 0 when neither does, and a number
+above 0 when it comes after.
+
+```duckstruct
+struct Version { major: i32, minor: i32 }
+
+impl Compare for Version {
+  f compare(self, other: Version) =
+    if self.major != other.major { self.major - other.major } else { self.minor - other.minor }
+}
+
+print(Version { major: 1, minor: 9 } < Version { major: 2, minor: 0 })   // true
+```
+
+### `Div`
+
+```duckstruct nocheck
+trait Div { f div(self, other) }
+```
+
+Gives a type `/`.
+
+Where `a`'s type implements it, `a / b` is `a.div(b)`. See [Operators](#operators).
+
+#### `Div.div`
+
+```duckstruct nocheck
+f div(self, other)
+```
+
+Returns what `self / other` is, which can be of any type.
+
+```duckstruct
+struct Path { text: string }
+
+impl Div for Path { f div(self, part: string) = Path { text: self.text + "/" + part } }
+
+print(Path { text: "usr" } / "local" / "bin")   // Path { text: "usr/local/bin" }
+```
+
 ### `Error`
 
 ```duckstruct nocheck
@@ -93,6 +185,58 @@ f message(self): string
 
 Returns what went wrong, as a sentence.
 
+### `Mul`
+
+```duckstruct nocheck
+trait Mul { f mul(self, other) }
+```
+
+Gives a type `*`.
+
+Where `a`'s type implements it, `a * b` is `a.mul(b)`. See [Operators](#operators).
+
+#### `Mul.mul`
+
+```duckstruct nocheck
+f mul(self, other)
+```
+
+Returns what `self * other` is, which can be of any type.
+
+```duckstruct
+struct Point { x: number, y: number }
+
+impl Mul for Point { f mul(self, by: number) = Point { x: self.x * by, y: self.y * by } }
+
+print(Point { x: 1, y: 2 } * 3)   // Point { x: 3, y: 6 }
+```
+
+### `Neg`
+
+```duckstruct nocheck
+trait Neg { f neg(self) }
+```
+
+Gives a type `-` before a value.
+
+Where `a`'s type implements it, `-a` is `a.neg()`. See [Operators](#operators).
+
+#### `Neg.neg`
+
+```duckstruct nocheck
+f neg(self)
+```
+
+Returns what `-self` is, which can be of any type.
+
+```duckstruct
+struct Point { x: number, y: number }
+
+impl Neg for Point { f neg(self) = Point { x: -self.x, y: -self.y } }
+
+print(-Point { x: 1, y: 2 })   // Point { x: -1, y: -2 }
+```
+
 ### `Option`
 
 ```duckstruct nocheck
@@ -114,6 +258,32 @@ f describe(o: Option<number>) = match o {
 
 print(describe([10, 20].get(1)))   // got 20
 print(describe([10, 20].get(5)))   // nothing
+```
+
+### `Rem`
+
+```duckstruct nocheck
+trait Rem { f rem(self, other) }
+```
+
+Gives a type `%`.
+
+Where `a`'s type implements it, `a % b` is `a.rem(b)`. See [Operators](#operators).
+
+#### `Rem.rem`
+
+```duckstruct nocheck
+f rem(self, other)
+```
+
+Returns what `self % other` is, which can be of any type.
+
+```duckstruct
+struct Money { cents: i64 }
+
+impl Rem for Money { f rem(self, by: i64) = self.cents % by }
+
+print(Money { cents: 1250 } % 100)   // 50
 ```
 
 ### `Result`
@@ -149,6 +319,34 @@ See [Sets](../sets/). [`xs.to_set()`](../arrays/#to_set) or
 [`Set::of(xs)`](../sets/#setof) makes one from an array, and [`Set::empty()`](../sets/#setempty)
 an empty one.
 
+### `Sub`
+
+```duckstruct nocheck
+trait Sub { f sub(self, other) }
+```
+
+Gives a type `-` between two values.
+
+Where `a`'s type implements it, `a - b` is `a.sub(b)`. See [Operators](#operators).
+
+#### `Sub.sub`
+
+```duckstruct nocheck
+f sub(self, other)
+```
+
+Returns what `self - other` is, which can be of any type.
+
+```duckstruct
+struct Point { x: number, y: number }
+
+impl Sub for Point {
+  f sub(self, other: Point) = Point { x: self.x - other.x, y: self.y - other.y }
+}
+
+print(Point { x: 3, y: 4 } - Point { x: 1, y: 2 })   // Point { x: 2, y: 2 }
+```
+
 ### `TextError`
 
 ```duckstruct nocheck
@@ -178,6 +376,18 @@ Numbers have methods too:
 - `to_bits`, with `f64::from_bits` and `f32::from_bits` to turn bits back into a float: see
   [Number types](../../core-types/#number-types).
 
+### Operators
+
+`Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg` and `Compare` are for structs and enums. The left side's type
+decides what an operator does, so `v * 2` needs `Mul` for `v`'s type, and nothing gives a number a
+`2 * v`.
+
+The built-in types that have an operator count as having its trait, so a
+[type parameter](../../type-annotations/) can ask for one: `<T: Add>` takes numbers, strings, bytes and arrays,
+`<T: Compare>` numbers and strings, and the others numbers.
+
+See [Operators on your own types](../../functions-and-traits/#operators-on-your-own-types).
+
 ### Using your own
 
 You can use any of the prelude's names for something of your own: a `struct Result` with
@@ -198,13 +408,14 @@ What the file can't do is name the prelude's:
   `?` works on it.
 - **With your own `Error`,** `?` at the top level of a program can't report your own error
   types, as they can't implement the prelude's `Error`.
+- **With your own `Add`** or another operator's trait, no type in the file can be given that operator.
 
 `?`, and a `for` loop that starts from its first element, also work with your own `Result`
 or `Option` in that file if it has the prelude's variants and fields, such as
 `enum Option { Some { value: number }, None }`.
 
-An `Option`, `Result`, `TextError` or `Error` declared just as the prelude's is the same
-as the prelude's, and changes nothing.
+An `Option`, `Result`, `TextError`, `Error` or operator's trait declared just as the prelude's is
+the same as the prelude's, and changes nothing.
 
 ## See also
 

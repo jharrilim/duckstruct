@@ -262,6 +262,11 @@ impl TyCheck {
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
     let expr = self.infer_expr(scope, expr, module_map);
+    if matches!(op, hir::UnaryOp::Neg) {
+      if let Some(own) = self.infer_own_negation(scope, expr, ast, module_map) {
+        return own;
+      }
+    }
     let expr_ty = self.operand_ty(scope, &expr);
     let ty = self.unary_ty(op, expr_ty, ast);
     self.ty_db.alloc(TypedExpr::Unary {
@@ -288,7 +293,12 @@ impl TyCheck {
   }
 
   /// The type of `<op> expr` given its type, splitting a union as `binary_ty` does.
-  fn unary_ty(&mut self, op: &hir::UnaryOp, expr_ty: Ty, ast: &ast::expr::UnaryExpr) -> Ty {
+  pub(super) fn unary_ty(
+    &mut self,
+    op: &hir::UnaryOp,
+    expr_ty: Ty,
+    ast: &ast::expr::UnaryExpr,
+  ) -> Ty {
     if let Ty::Union(members) = expr_ty {
       let results: Vec<Ty> = members
         .iter()
@@ -333,12 +343,16 @@ impl TyCheck {
           Ty::Error
         }
         _ => {
-          self.diagnostics.push_labeled(
+          let mut d = diagnostics::Diagnostic::error(
             "type::operand",
             format!("cannot negate {}", crate::english::a(expr_ty.written())),
             ast.span(),
-            "`-` needs a `number`".to_string(),
-          );
+          )
+          .with_primary_label("`-` needs a `number`".to_string());
+          if let Some(help) = self.operator_help(Some(crate::typed_hir::NEGATE), &expr_ty, None) {
+            d = d.with_help(help);
+          }
+          self.diagnostics.push(d);
           Ty::Error
         }
       },
@@ -446,6 +460,9 @@ impl TyCheck {
       self.push_no_value(side.map(|e| e.span()).unwrap_or_else(|| ast.span()));
       return self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty: Ty::Error });
     }
+    if let Some(own) = self.infer_own_binary(scope, op, lhs_idx, rhs_idx, ast, module_map) {
+      return own;
+    }
     if !matches!(op, hir::BinaryOp::And | hir::BinaryOp::Or) {
       if !Self::operands_fit(op, &lhs_ty, &rhs_ty) {
         self.push_operand_error(op, &lhs_ty, &rhs_ty, ast);
@@ -512,7 +529,7 @@ impl TyCheck {
   /// operation's type for each member (each pair, with two unions), joined into a union
   /// (unknown if any is).
   #[rustfmt::skip]
-  fn binary_ty(
+  pub(super) fn binary_ty(
     &mut self,
     op: &hir::BinaryOp,
     lhs_ty: Ty,
@@ -788,7 +805,7 @@ impl TyCheck {
   }
 
   /// `lhs <op> rhs` with operands the operator doesn't take.
-  fn push_operand_error(
+  pub(super) fn push_operand_error(
     &mut self,
     op: &hir::BinaryOp,
     lhs: &Ty,
@@ -955,6 +972,10 @@ impl TyCheck {
           break;
         }
       }
+    }
+    let typed_op = crate::typed_hir::BinaryOp::from(op);
+    if let Some(help) = self.operator_help(typed_op.operator(), lhs, Some(rhs)) {
+      d = d.with_help(help);
     }
     self.diagnostics.push(d);
   }

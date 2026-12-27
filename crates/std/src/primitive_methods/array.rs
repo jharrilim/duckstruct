@@ -216,8 +216,7 @@ pub(super) fn array_dot_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
     .map(|(x, y)| x.arith(Arith::Mul, *y, ty).ok())
     .collect();
   let products = products?;
-  let rounds = products.chunks_exact(DOT_SUMS);
-  let left = rounds.remainder();
+  let (rounds, left) = products.as_chunks::<DOT_SUMS>();
   let mut sums = vec![Num::Float(0.0); DOT_SUMS];
   for round in rounds {
     for (sum, x) in sums.iter_mut().zip(round) {

@@ -138,6 +138,9 @@ Each operator takes particular types, and using one on others is a compile error
 two instances of the same struct with equal fields. `+` on two arrays makes a new array
 of both: `[1] + [2, 3]` is `[1, 2, 3]`.
 
+Arithmetic and the comparisons can be given to a struct or an enum of your own: see
+[Operators on your own types](../functions-and-traits/#operators-on-your-own-types).
+
 So `1 - "a"` and `1 + true` don't compile. `==` between values that can never be equal,
 like `1 == "a"`, compiles with a warning, since it's always `false`. A number joined to
 a string is written as `print` writes it: `"n is " + 0.5` is `"n is 0.5"`.

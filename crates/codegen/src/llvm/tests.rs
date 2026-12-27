@@ -1008,6 +1008,53 @@ fn llvm_strings_and_arrays_are_freed() {
   }
 }
 
+/// Operators on a program's own types, which hold text and lists: where the type is known, where it's
+/// one of several, and where a type's operator uses itself.
+#[test]
+fn llvm_operators_on_own_types_free_what_they_hold() {
+  let source = "struct Path { parts: [string] }\n\
+    impl Div for Path { f div(self, part: string) = Path { parts: self.parts.push(part) } }\n\
+    impl Compare for Path { f compare(self, other: Path) = self.parts.length() - other.parts.length() }\n\
+    struct Text { text: string }\n\
+    impl Div for Text { f div(self, part: string) = Text { text: self.text + part } }\n\
+    enum List { Nil, Cons { head: string, tail: List } }\n\
+    impl Add for List { f add(self, other: List): List = match self {\n\
+      List::Nil => other, List::Cons { head, tail } => List::Cons { head: head, tail: tail + other } } }\n\
+    f path(n: i32) = Path { parts: [\"a${n}\"] }\n\
+    f either(n: i32) = if n % 2 == 0 { path(n) } else { Text { text: \"t${n}\" } }\n\
+    f made(n: i32): List = for i in 0..n |List::Nil| |l| List::Cons { head: \"n${i}\", tail: l }\n\
+    f most(xs) = for x in xs |xs[0]| |most| if most < x { x } else { most }\n\
+    f h(n: i32) {\n\
+      let p = path(n)\n\
+      print(p / \"b\" / \"c${n}\")\n\
+      print(p)\n\
+      print(most([p, p / \"b\", path(n + 1)]))\n\
+      for i in 0..2 { print(either(n + i) / \"!\") }\n\
+      let l = made(n)\n\
+      print(l + l)\n\
+    }\nh(2)";
+  let (stdout, counts) = run_program_with_memory_report(source);
+  let cons = |heads: &[&str]| {
+    heads
+      .iter()
+      .rev()
+      .fold("List::Nil".to_string(), |tail, head| {
+        format!("List::Cons {{ head: \"{head}\", tail: {tail} }}")
+      })
+  };
+  let expected = format!(
+    "Path {{ parts: [\"a2\", \"b\", \"c2\"] }}\n\
+     Path {{ parts: [\"a2\"] }}\n\
+     Path {{ parts: [\"a2\", \"b\"] }}\n\
+     Path {{ parts: [\"a2\", \"!\"] }}\n\
+     Text {{ text: \"t3!\" }}\n\
+     {}\n",
+    cons(&["n1", "n0", "n1", "n0"])
+  );
+  assert_eq!(stdout, expected);
+  assert!(counts.starts_with("live=0 "), "{}", counts);
+}
+
 /// What's read out of a borrowed parameter isn't counted (`ownership.rs`). These read such values
 /// while something else is freed, take one out to change it, and go round a loop with one.
 #[test]
