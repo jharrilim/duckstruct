@@ -1,6 +1,8 @@
-use font::{ Font }
+use font::{ Font, Line as Glyphs, __line_ends }
 use gfx::{ Color, Image, Path, Surface, Transform }
 use math::{ Math }
+use unicode
+use unicode::{ Direction }
 use window::{ Button, Event, Key, Modifiers, Window }
 
 // Labels, buttons, checkboxes, sliders, text to type into and lists to scroll, in a window (docs/design/ui.md).
@@ -65,7 +67,7 @@ struct Box { x: f64, y: f64, w: f64, h: f64 }
 enum Shape {
   // `inside` its edges by so much all round, or outside them below 0.
   Fill { at: Box, radius: f64, color: Color, inside: f64 },
-  Text { text: string, x: f64, y: f64, size: f64, color: Color },
+  Text { text: string, way: Direction, x: f64, y: f64, size: f64, color: Color },
   Tick { at: Box, color: Color },
   Clip { at: Box },
   Unclip,
@@ -93,10 +95,12 @@ struct Kept { text: string, caret: i32, anchor: i32, undo: [Step], redo: [Step],
 // A text cut into lines that fit in `width`. A paragraph has its own, so only one that's changed is cut
 // again. A `soft` line goes on in the next.
 struct Line { from: i32, text: string, soft: boolean }
-struct Paragraph { text: string, length: i32, lines: [Line] }
+struct Paragraph { text: string, length: i32, way: Direction, lines: [Line] }
 // A line of the whole text, from `from` up to `to`.
-struct Row { from: i32, to: i32, text: string, soft: boolean }
+struct Row { from: i32, to: i32, text: string, soft: boolean, way: Direction }
 struct Laid { text: string, width: f64, paragraphs: [Paragraph], rows: [Row] }
+// A label's lines, at a size and in so much room, and which way each goes.
+struct Folded { size: f64, room: f64, lines: [(string, Direction)] }
 
 struct Pointer { x: f64, y: f64, inside: boolean }
 
@@ -104,13 +108,15 @@ pub opaque struct Ui {
   font: Font,
   theme: Theme,
   // Kept from one frame to the next: the widget with the keyboard, the one the pointer's button
-  // went down on, how far down each list is, and what was drawn.
+  // went down on, how far down each list is, how wide each text was at which size, each label's lines, and what was drawn.
   focus: string,
   held: string,
   grab: f64,
   edit: Edit,
   offsets: Map<string, f64>,
   kept: Map<string, Kept>,
+  widths: Map<string, (f64, f64)>,
+  folds: Map<string, Folded>,
   pointer: Pointer,
   revealed: string,
   typing: boolean,
@@ -133,6 +139,8 @@ pub opaque struct Ui {
   next_held: string,
   next_typing: boolean,
   next_kept: Map<string, Kept>,
+  next_widths: Map<string, (f64, f64)>,
+  next_folds: Map<string, Folded>,
   scrolled: boolean,
   reveal: Option<Box>,
   // What's on the clipboard, in a frame that pastes; or what this frame puts there, with `copied`.
@@ -186,6 +194,14 @@ f __draw(ui: Ui, at: Box, shape: Shape): Ui = {
 
 f __fill(ui: Ui, at: Box, radius: f64, color: Color, inside: f64 = 0.0): Ui = __draw(ui, at, Shape::Fill { at, radius, color, inside })
 
+// How wide a text is, in whole pixels. Shaping one takes a while, and a list has many, most of them out of sight and
+// the same as in the last frame.
+f __wide(ui: Ui, text: string, size: f64): (Ui, f64) = {
+  let was = match ui.widths.get(text) { Option::Some { value: (at, width) } => if at == size { width } else { -1.0 }, Option::None => -1.0 }
+  let width = if was < 0.0 { ui.font.width(text, size).ceil() } else { was }
+  (Ui { ...ui, next_widths: ui.next_widths.set(text, (size, width)) }, width)
+}
+
 f __control_height(ui: Ui): f64 = (ui.font.line_height(ui.theme.size) + 2.0 * __above()).ceil()
 
 // The baseline of one line of text in the middle of what's `h` high from `y`.
@@ -194,20 +210,68 @@ f __baseline(ui: Ui, y: f64, h: f64, size: f64): f64 = {
   y + (h - above - ui.font.descent(size)) / 2.0 + above
 }
 
-f __write(ui: Ui, at: Box, text: string, x: f64, size: f64, color: Color): Ui =
-  __draw(ui, at, Shape::Text { text, x, y: __baseline(ui, at.y, at.h, size), size, color })
+f __write(ui: Ui, at: Box, text: string, x: f64, size: f64, color: Color, way: Direction = Direction::Auto): Ui =
+  __draw(ui, at, Shape::Text { text, way, x, y: __baseline(ui, at.y, at.h, size), size, color })
+
+// A line of text, where it goes in the room there is for it: at the left, or at the right in a paragraph that's
+// written from there.
+struct Set { text: string, glyphs: Glyphs, left: f64 }
+
+f __goes_left(way: Direction): boolean = way == Direction::RightToLeft
+
+// How a text is drawn: a tab as four spaces.
+f __shown(text: string): string = text.replace("\t", "    ")
+
+f __set(ui: Ui, text: string, way: Direction, size: f64, room: f64): Set = {
+  let glyphs = ui.font.line(__shown(text), size, way)
+  Set { text, glyphs, left: if __goes_left(way) { room - glyphs.width() } else { 0.0 } }
+}
+
+// Where the text starts. (Only what's at the right has to be measured for it.)
+f __start(ui: Ui, text: string, way: Direction, size: f64, room: f64): f64 = if __goes_left(way) { __set(ui, text, way, size, room).left } else { 0.0 }
+
+// Which character of what's drawn is character `at` of the text, and the other way round.
+f __in_shown(text: string, at: i32): i32 = if !text.contains("\t") { at } else { __shown(text.slice(0, at)).length() }
+f __in_text(text: string, at: i32): i32 = if !text.contains("\t") { at } else {
+  let (i, _) = for (k, c) in text.chars().enumerate() |(0, 0)| |(i, end)| {
+    let wide = if c == "\t" { 4 } else { 1 }
+    (if at >= end + (wide + 1) / 2 { k + 1 } else { i }, end + wide)
+  }
+  i
+}
+
+// Where a caret before character `at` is, the place between characters nearest to `x`, and the left and right of each
+// stretch that some of them are in.
+f __caret(line: Set, at: i32): f64 = line.left + line.glyphs.caret(__in_shown(line.text, at))
+f __nearest(line: Set, x: f64): i32 = __in_text(line.text, line.glyphs.at(x - line.left))
+f __stretches(line: Set, from: i32, to: i32): [(f64, f64)] =
+  for (a, b) in line.glyphs.spans(__in_shown(line.text, from), __in_shown(line.text, to)) { (line.left + a, line.left + b) }
 
 f __words(ui: Ui, text: string, size: f64): Ui = {
   let place = __place(ui)
   let line = ui.font.line_height(size).ceil()
   if __is_row(place) {
-    let (ui, at) = __put(ui, ui.font.width(text, size).ceil(), line.max(__control_height(ui)))
+    let (ui, width) = __wide(ui, text, size)
+    let (ui, at) = __put(ui, width, line.max(__control_height(ui)))
     __write(ui, at, text, at.x, size, ui.theme.text)
   } else {
-    let lines = ui.font.wrap(text, size, (place.right - place.x).max(1.0))
-    let (ui, at) = __put(ui, place.right - place.x, line * (lines.length() as f64))
-    for (i, words) in lines.enumerate() |ui| |ui|
-      __write(ui, Box { ...at, y: at.y + line * (i as f64), h: line }, words, at.x, size, ui.theme.text)
+    let room = place.right - place.x
+    let was = match ui.folds.get(text) {
+      Option::Some { value } => if value.size == size && value.room == room { value.lines } else { [] },
+      Option::None => [],
+    }
+    let lines = if was.length() > 0 { was } else {
+      for part in text.split("\n") |[]| |lines| {
+        let way = unicode::direction(part)
+        for l in __cut(ui, part, size, room.max(1.0)).lines |lines| |lines| lines.push((l.text, way))
+      }
+    }
+    let ui = Ui { ...ui, next_folds: ui.next_folds.set(text, Folded { size, room, lines }) }
+    let (ui, at) = __put(ui, room, line * (lines.length() as f64))
+    for (i, (words, way)) in lines.enumerate() |ui| |ui| {
+      let x = at.x + __start(ui, words, way, size, room)
+      __write(ui, Box { ...at, y: at.y + line * (i as f64), h: line }, __shown(words), x, size, ui.theme.text, way)
+    }
   }
 }
 
@@ -331,34 +395,56 @@ f __redone(now: Typing): Typing = {
 
 f __is_blank(char: string): boolean = char == " " || char == "\n" || char == "\t"
 
-// Where a word is looked for, on either side of a place in the text: a run without a space that's longer than
-// this is gone through in parts.
+// How far on either side of a place in the text a character or a word is looked for.
 f __far(): i32 = 1000
 
-// How many characters there are up to `at`, and from it, that are blank, or that aren't.
-f __run_before(text: string, at: i32, blank: boolean): i32 = {
-  let chars = text.slice((at - __far()).max(0), at).chars()
-  let end = chars.length()
-  end - (while i > 0 && __is_blank(chars[i - 1]) == blank |end| |i| i - 1)
+// Where the character before `at` starts, and the one after ends: characters as a person counts them, so a letter and
+// its accents are one.
+f __before(text: string, at: i32): i32 = {
+  let from = (at - __far()).max(0)
+  let breaks = unicode::grapheme_breaks(text.slice(from, at))
+  from + (if breaks.length() < 2 { 0 } else { breaks[breaks.length() - 2] })
 }
-f __run_after(text: string, at: i32, blank: boolean): i32 = {
-  let chars = text.slice(at, at + __far()).chars()
-  while i < chars.length() && __is_blank(chars[i]) == blank |0| |i| i + 1
+f __after(text: string, at: i32): i32 = {
+  let breaks = unicode::grapheme_breaks(text.slice(at, at + __far()))
+  at + (if breaks.length() < 2 { 0 } else { breaks[1] })
 }
 
-// The start of the word before `at`, and the end of the one after: past any spaces, and then to the next.
+// The words from `from` up to `to`, and what's between them, by where each starts and ends.
+struct Stretch { from: i32, to: i32, is_word: boolean }
+f __stretches_of(text: string, from: i32, to: i32): [Stretch] = {
+  let from = from.max(0)
+  let part = text.slice(from, to)
+  let chars = part.chars()
+  // (Pictures are in every script, as punctuation is.)
+  let is_word = f(c: string): boolean = {
+    let code = c.code() as i32
+    c == "_" || code >= 48 && code <= 57 || code >= 126976 || { let script = unicode::script(c); script != "Zyyy" && script != "Zinh" && script != "Zzzz" }
+  }
+  let breaks = unicode::word_breaks(part)
+  for i in 1..breaks.length() { Stretch { from: from + breaks[i - 1], to: from + breaks[i], is_word: is_word(chars[breaks[i - 1]]) } }
+}
+
+// The start of the word before `at`, and the end of the one after: past spaces and punctuation.
 f __word_before(text: string, at: i32): i32 = {
-  let word = at - __run_before(text, at, true)
-  word - __run_before(text, word, false)
+  let from = (at - __far()).max(0)
+  let all = __stretches_of(text, from, at)
+  let i = while i > 0 && !all[i].is_word |all.length() - 1| |i| i - 1
+  if i < 0 { from } else { all[i].from }
 }
 f __word_after(text: string, at: i32): i32 = {
-  let word = at + __run_after(text, at, true)
-  word + __run_after(text, word, false)
+  let all = __stretches_of(text, at, at + __far())
+  let i = while i < all.length() - 1 && !all[i].is_word |0| |i| i + 1
+  if all.length() == 0 { at } else { all[i].to }
 }
 
-// The word that `at` is in or beside, selected.
-f __on_word(now: Typing, at: i32): Typing =
-  Typing { ...__at(now, at + __run_after(now.text, at, false), false), anchor: at - __run_before(now.text, at, false) }
+// The word that `at` is in or beside, selected; or with none there, what is.
+f __on_word(now: Typing, at: i32): Typing = {
+  let all = __stretches_of(now.text, at - __far(), at + __far())
+  let near = for s in all where s.from <= at && s.to >= at { s }
+  let one = for s in near |Stretch { from: at, to: at, is_word: false }| |found| if found.to > found.from && (found.is_word || !s.is_word) { found } else { s }
+  Typing { ...__at(now, one.to, false), anchor: one.from }
+}
 
 // Whether the key undoes, or does again what was undone.
 f __undoes(key: Key, held: Modifiers): boolean = key == Key::Char { c: "z" } && (held.ctrl || held.meta) && !held.alt && !held.shift
@@ -370,19 +456,22 @@ f __copied(now: Typing): Typing =
   if now.caret == now.anchor { now }
   else { Typing { ...now, clipboard: now.text.slice(now.caret.min(now.anchor), now.caret.max(now.anchor)), copied: true } }
 
-f __key_typed(now: Typing, key: Key, held: Modifiers): Typing = match __clip(key, held) {
+// (`way` is that of the paragraph the caret is in.)
+f __key_typed(now: Typing, key: Key, held: Modifiers, way: Direction): Typing = match __clip(key, held) {
   Clip::Copy => __copied(now),
   Clip::Cut => __replaced(__copied(now), now.caret, now.caret, "", Did::Other),
   Clip::Paste => __replaced(now, now.caret, now.caret, __pasted(now.clipboard), Did::Other),
-  Clip::Other => if __undoes(key, held) { __undone(now) } else if __redoes(key, held) { __redone(now) } else { __key_moved(now, key, held) },
+  Clip::Other => if __undoes(key, held) { __undone(now) } else if __redoes(key, held) { __redone(now) } else { __key_moved(now, key, held, way) },
 }
 
-f __key_moved(now: Typing, key: Key, held: Modifiers): Typing = {
+f __key_moved(now: Typing, key: Key, held: Modifiers, way: Direction): Typing = {
+  // Left goes on in a paragraph that's written towards it, and back in others.
+  let key = if !__goes_left(way) { key } else { match key { Key::Left => Key::Right, Key::Right => Key::Left, _ => key } }
   let end = now.text.length()
   // Ctrl goes by words, and Alt does on a Mac, where Cmd goes to the ends.
   let words = held.ctrl || held.alt
-  let left = if held.meta { 0 } else if words { __word_before(now.text, now.caret) } else { (now.caret - 1).max(0) }
-  let right = if held.meta { end } else if words { __word_after(now.text, now.caret) } else { (now.caret + 1).min(end) }
+  let left = if held.meta { 0 } else if words { __word_before(now.text, now.caret) } else { __before(now.text, now.caret) }
+  let right = if held.meta { end } else if words { __word_after(now.text, now.caret) } else { __after(now.text, now.caret) }
   let selected = now.caret != now.anchor && !held.shift && !words && !held.meta
   match key {
     Key::Left => __at(now, if selected { now.caret.min(now.anchor) } else { left }, held.shift),
@@ -399,16 +488,6 @@ f __key_moved(now: Typing, key: Key, held: Modifiers): Typing = {
   }
 }
 
-// The place between two characters of `text` that's nearest to `x` from its start.
-f __nearest(ui: Ui, text: string, x: f64): i32 = {
-  let to = f(i: i32): f64 = ui.font.width(text.slice(0, i), ui.theme.size)
-  let (after, _) = while range.0 < range.1 |(0, text.length())| |range| {
-    let middle = (range.0 + range.1) / 2
-    if to(middle) >= x { (range.0, middle) } else { (middle + 1, range.1) }
-  }
-  if after > 0 && x - to(after - 1) < to(after) - x { after - 1 } else { after }
-}
-
 // One line: what's typed or given can't have others in it.
 f __one_line(text: string): string = text.replace("\r", "").replace("\n", " ")
 
@@ -421,33 +500,18 @@ f __pasted(text: string): string = {
 
 // ---- Several lines ----
 
-// How a text is drawn: a tab as four spaces.
-f __shown(text: string): string = text.replace("\t", "    ")
-
-// Where each character of `text` starts, and the last ends.
-f __places(ui: Ui, text: string): [f64] = {
-  let places = ui.font.positions(__shown(text), ui.theme.size)
-  if !text.contains("\t") { places } else {
-    let (all, end) = for char in text.chars() |([], 0)| |(all, at)| (all.push(places[at]), at + (if char == "\t" { 4 } else { 1 }))
-    all.push(places[end])
-  }
-}
-
 // `text`, without a line break in it, cut into lines. One is broken after a space, which stays at its end, past the
-// edge if it has to; or in a word that's too long for a line.
-f __cut(ui: Ui, text: string, width: f64): Paragraph = {
+// edge if it has to, or where Unicode says one may be; or in a word that's too long for a line.
+f __cut(ui: Ui, text: string, size: f64, width: f64): Paragraph = {
   let chars = text.chars()
-  let places = __places(ui, text)
   let n = chars.length()
-  let line = f(from: i32, to: i32): Line = Line { from, text: chars.slice(from, to).join(""), soft: to < n }
-  let (from, _, lines) = for i in 0..n |(0, 0, [])| |(from, word, lines)| {
-    if __is_blank(chars[i]) { (from, i + 1, lines) }
-    else if places[i + 1] - places[from] <= width || i == from { (from, word, lines) }
-    // The word goes to the next line; or if it's all there is, or still too long there, what's left of it.
-    else if word > from && places[i + 1] - places[word] <= width { (word, word, lines.push(line(from, word))) }
-    else { (i, i, lines.push(line(from, i))) }
+  let line = f(from: i32, to: i32): Line = Line { from, text: if from == 0 && to == n { text } else { chars.slice(from, to).join("") }, soft: to < n }
+  let ends = __line_ends(ui.font, __shown(text), size, width)
+  let (lines, from) = for k in 0..ends.length() - 1 |([], 0)| |(lines, from)| {
+    let end = __in_text(text, ends[k])
+    if end <= from || end >= n { (lines, from) } else { (lines.push(line(from, end)), end) }
   }
-  Paragraph { text, length: n, lines: lines.push(line(from, n)) }
+  Paragraph { text, length: n, way: unicode::direction(text), lines: lines.push(line(from, n)) }
 }
 
 f __lay(ui: Ui, text: string, width: f64, was: Option<Laid>): Laid = match was {
@@ -462,10 +526,10 @@ f __lay_again(ui: Ui, text: string, width: f64, was: [Paragraph]): Laid = {
   let before = while i < n && i < m && was[i].text == texts[i] |0| |i| i + 1
   let after = while i < n - before && i < m - before && was[m - 1 - i].text == texts[n - 1 - i] |0| |i| i + 1
   let paragraphs = for i in 0..n {
-    if i < before { was[i] } else if i >= n - after { was[m - (n - i)] } else { __cut(ui, texts[i], width) }
+    if i < before { was[i] } else if i >= n - after { was[m - (n - i)] } else { __cut(ui, texts[i], ui.theme.size, width) }
   }
   let (rows, _) = for p in paragraphs |([], 0)| |(rows, at)| {
-    let rows = for l in p.lines |rows| |rows| rows.push(Row { from: at + l.from, to: at + l.from + l.text.length(), text: l.text, soft: l.soft })
+    let rows = for l in p.lines |rows| |rows| rows.push(Row { from: at + l.from, to: at + l.from + l.text.length(), text: l.text, soft: l.soft, way: p.way })
     (rows, at + p.length + 1)
   }
   Laid { text, width, paragraphs, rows }
@@ -481,20 +545,19 @@ f __row_of(laid: Laid, at: i32): i32 = {
 }
 
 // The last place on a line. After the space where it's broken is the next line's.
-f __row_end(row: Row): i32 = if row.soft && row.to > row.from { row.to - 1 } else { row.to }
+f __row_end(row: Row): i32 = if row.soft && row.to > row.from { row.from + __before(row.text, row.to - row.from) } else { row.to }
+
+f __set_row(ui: Ui, laid: Laid, row: Row): Set = __set(ui, row.text, row.way, ui.theme.size, laid.width)
 
 // The place on line `i` that's nearest to `x` from its start.
 f __place_on(ui: Ui, laid: Laid, i: i32, x: f64): i32 = {
   let row = laid.rows[i.max(0).min(laid.rows.length() - 1)]
-  let places = __places(ui, row.text)
-  let after = while k < places.length() - 1 && places[k] < x |0| |k| k + 1
-  let at = if after > 0 && x - places[after - 1] < places[after] - x { after - 1 } else { after }
-  (row.from + at).min(__row_end(row))
+  (row.from + __nearest(__set_row(ui, laid, row), x)).min(__row_end(row))
 }
 
 f __across(ui: Ui, laid: Laid, at: i32): f64 = {
   let row = laid.rows[__row_of(laid, at)]
-  __places(ui, row.text)[at - row.from]
+  __caret(__set_row(ui, laid, row), at - row.from)
 }
 
 struct Writing { now: Typing, laid: Laid, goal: f64 }
@@ -519,7 +582,7 @@ f __written(ui: Ui, was: Writing, key: Key, held: Modifiers, page: i32): Writing
   let row = laid.rows[__row_of(laid, now.caret)]
   let end = now.text.length()
   let to = f(at: i32): Writing = __laid_out(ui, was, __at(now, at, held.shift))
-  let as_usual = f(): Writing = __laid_out(ui, was, __key_typed(now, key, held))
+  let as_usual = f(): Writing = __laid_out(ui, was, __key_typed(now, key, held, row.way))
   if __clip(key, held) == Clip::Paste { __laid_out(ui, was, __replaced(now, now.caret, now.caret, __lines(now.clipboard), Did::Other)) }
   else if __clip(key, held) == Clip::Cut { as_usual() }
   else {
@@ -530,14 +593,14 @@ f __written(ui: Ui, was: Writing, key: Key, held: Modifiers, page: i32): Writing
       Key::PageDown => __down(ui, was, page, held.shift),
       Key::Home => to(if held.ctrl || held.meta { 0 } else { row.from }),
       Key::End => to(if held.ctrl || held.meta { end } else { __row_end(row) }),
-      Key::Left => if held.meta { to(row.from) } else { as_usual() },
-      Key::Right => if held.meta { to(__row_end(row)) } else { as_usual() },
+      Key::Left => if held.meta { to(if __goes_left(row.way) { __row_end(row) } else { row.from }) } else { as_usual() },
+      Key::Right => if held.meta { to(if __goes_left(row.way) { row.from } else { __row_end(row) }) } else { as_usual() },
       Key::Backspace => if held.meta { __laid_out(ui, was, __replaced(now, row.from, now.caret, "", Did::Erased)) } else { as_usual() },
       Key::Delete => if held.meta { __laid_out(ui, was, __replaced(now, now.caret, __row_end(row), "", Did::Erased)) } else { as_usual() },
       Key::Enter => if held.ctrl || held.meta || held.alt { was } else { __laid_out(ui, was, __replaced(now, now.caret, now.caret, "\n", Did::Typed)) },
       // (Shift, say, which comes before an arrow, doesn't change how far across it's going.)
       _ => {
-        let next = __key_typed(now, key, held)
+        let next = __key_typed(now, key, held, row.way)
         if next.text == now.text && next.caret == now.caret && next.anchor == now.anchor { Writing { ...was, now: next } } else { __laid_out(ui, was, next) }
       },
     }
@@ -578,7 +641,11 @@ f __painted(ui: Ui, from: i32, to: i32): Image = {
       let (x, y, w, h) = (edge.x + by, edge.y + by, edge.w - 2.0 * by, edge.h - 2.0 * by)
       if radius == 0.0 { on.fill_rect(x, y, w, h, color) } else { on.fill_rounded_rect(x, y, w, h, radius * ui.scale, color) }
     },
-    Shape::Text { text, x, y, size, color } => on.fill_path(ui.font.path(text, size * ui.scale, by(x), by(y)), color),
+    Shape::Text { text, way, x, y, size, color } => {
+      let size = size * ui.scale
+      let path = if text.contains("\n") { ui.font.path(text, size, by(x), by(y)) } else { ui.font.line(text, size, way).path(by(x), by(y)) }
+      on.fill_path(path, color)
+    },
     Shape::Tick { at, color } => {
       let { x, y, w, h } = snapped(at)
       let tick = Path::start(x + w * 0.22, y + h * 0.53).line_to(x + w * 0.42, y + h * 0.72).line_to(x + w * 0.78, y + h * 0.3)
@@ -755,6 +822,8 @@ impl Ui {
     edit: Edit { id: "", caret: 0, anchor: 0, shift: 0.0, goal: -1.0 },
     offsets: [:],
     kept: [:],
+    widths: [:],
+    folds: [:],
     pointer: Pointer { x: 0.0, y: 0.0, inside: false },
     revealed: "",
     typing: false,
@@ -776,6 +845,8 @@ impl Ui {
     next_held: "",
     next_typing: false,
     next_kept: [:],
+    next_widths: [:],
+    next_folds: [:],
     scrolled: false,
     reveal: Option::None,
     clipboard: "",
@@ -808,7 +879,7 @@ impl Ui {
     }
     Ui {
       ...self, started: true, events, size, pixels: (fine.width.max(1), fine.height.max(1)), scale: win.scale(), pointer, clip: all, places: [page], shapes: [], used: [:], order: [],
-      next_focus: "", next_held: "", next_typing: false, next_kept: [:], scrolled: false, reveal: Option::None,
+      next_focus: "", next_held: "", next_typing: false, next_kept: [:], next_widths: [:], next_folds: [:], scrolled: false, reveal: Option::None,
       clipboard: if pastes { win.clipboard() } else { "" }, copied: false,
     }
   }
@@ -832,7 +903,8 @@ impl Ui {
     Ui {
       ...self, started: false, focus, held: self.next_held, typing: self.next_typing, revealed: if focus == self.revealed { focus } else { "" },
       drawn: self.shapes, drawn_pixels: self.pixels, drawn_scale: self.scale, picture, shapes: [], events: self.events,
-      clipboard: "", copied: false, kept: self.next_kept, next_kept: [:],
+      clipboard: "", copied: false, kept: self.next_kept, next_kept: [:], widths: self.next_widths, next_widths: [:],
+      folds: self.next_folds, next_folds: [:],
     }
   }
 
@@ -861,7 +933,7 @@ impl Ui {
   f button(self, text: string, id: string = ""): (Ui, boolean) = {
     let (ui, id) = __named(self, if id == "" { text } else { id })
     let theme = ui.theme
-    let width = ui.font.width(text, theme.size).ceil()
+    let (ui, width) = __wide(ui, text, theme.size)
     let (ui, at) = __put(ui, width + 2.0 * __beside(), __control_height(ui))
     let ui = __takes_keys(ui, id, at)
     let seen = __meet(at, ui.clip)
@@ -880,7 +952,7 @@ impl Ui {
     let (ui, id) = __named(self, if id == "" { text } else { id })
     let theme = ui.theme
     let side = (theme.size * 1.125).round()
-    let width = ui.font.width(text, theme.size).ceil()
+    let (ui, width) = __wide(ui, text, theme.size)
     let (ui, at) = __put(ui, side + (if text == "" { 0.0 } else { __gap() + width }), __control_height(ui))
     let ui = __takes_keys(ui, id, at)
     let seen = __meet(at, ui.clip)
@@ -966,7 +1038,15 @@ impl Ui {
       text: given, caret: edit.caret.min(given.length()), anchor: edit.anchor.min(given.length()), focused: ui.focus == id, held: ui.held == id, entered: false,
       clipboard: ui.clipboard, copied: ui.copied, undo: kept.undo, redo: kept.redo, did: kept.did,
     }
-    let to = f(now: Typing, x: f64): i32 = __nearest(ui, now.text, x - start + edit.shift)
+    // How the text is set, and how much of it is out of sight to the left: as before, as far as that's still right.
+    // One that's written towards the left ends at the right, unless there's more of it than fits.
+    let set = f(text: string): Set = __set(ui, text, Direction::Auto, size, 0.0)
+    let shifted = f(now: Typing, line: Set, shift: f64): f64 = {
+      let over = line.glyphs.width() + 1.0 - inner
+      if __goes_left(unicode::direction(now.text)) { (if now.focused { shift } else { over }).max(over.min(0.0)).min(over) }
+      else { (if now.focused { shift } else { 0.0 }).min(over).max(0.0) }
+    }
+    let to = f(now: Typing, x: f64): i32 = { let line = set(now.text); __nearest(line, x - start + shifted(now, line, edit.shift)) }
     let now = for event in ui.events |was| |now| match event {
       Event::PointerDown { x, y, button, clicks, held } => if !__is_left(button) { now }
         else if !__in(seen, x, y) { Typing { ...now, focused: false, held: false } }
@@ -980,13 +1060,13 @@ impl Ui {
       Event::PointerMoved { x } => if now.held { __at(now, to(now, x), true) } else { now },
       Event::PointerUp { button } => if __is_left(button) { Typing { ...now, held: false } } else { now },
       Event::Text { text } => if now.focused { __replaced(now, now.caret, now.caret, __one_line(text), Did::Typed) } else { now },
-      Event::KeyDown { key, held } => if now.focused { __key_typed(now, key, held) } else { now },
+      Event::KeyDown { key, held } => if now.focused { __key_typed(now, key, held, unicode::direction(now.text)) } else { now },
       _ => now,
     }
     // The caret stays in sight, and so does as much of the text as fits.
-    let caret = ui.font.width(now.text.slice(0, now.caret), size)
-    let most = (ui.font.width(now.text, size) + 1.0 - inner).max(0.0)
-    let shift = if !now.focused { 0.0 } else { edit.shift.min(caret).max(caret + 1.0 - inner).max(0.0).min(most) }
+    let line = set(now.text)
+    let caret = __caret(line, now.caret)
+    let shift = shifted(now, line, edit.shift.min(caret).max(caret + 1.0 - inner))
     let ui = if !now.focused { ui } else {
       Ui { ...ui, next_focus: id, next_typing: true, edit: Edit { id, caret: now.caret, anchor: now.anchor, shift, goal: -1.0 } }
     }
@@ -1000,13 +1080,14 @@ impl Ui {
     let ui = if seen.w <= 0.0 || seen.h <= 0.0 { ui } else {
       let inside = Box { x: start - 1.0, y: at.y, w: inner + 2.0, h: at.h }
       let ui = Ui { ...ui, shapes: ui.shapes.push(Shape::Clip { at: inside }) }
-      let line = Box { x: start, y: at.y + __above(), w: 1.0, h: at.h - 2.0 * __above() }
+      let tall = Box { x: start, y: at.y + __above(), w: 1.0, h: at.h - 2.0 * __above() }
       let ui = if !now.focused || now.caret == now.anchor { ui } else {
-        let other = ui.font.width(now.text.slice(0, now.anchor), size)
-        __fill(ui, Box { ...line, x: start - shift + caret.min(other), w: (caret - other).abs() }, 0.0, theme.selection)
+        for (from, to) in __stretches(line, now.caret.min(now.anchor), now.caret.max(now.anchor)) |ui| |ui|
+          __fill(ui, Box { ...tall, x: start - shift + from, w: to - from }, 0.0, theme.selection)
       }
-      let ui = if now.text == "" { __write(ui, at, hint, start, size, theme.faint) } else { __write(ui, at, now.text, start - shift, size, theme.text) }
-      let ui = if now.focused { __fill(ui, Box { ...line, x: start - shift + caret }, 0.0, theme.text) } else { ui }
+      let ui = if now.text == "" { __write(ui, at, hint, start + __start(ui, hint, unicode::direction(hint), size, inner), size, theme.faint) }
+        else { __write(ui, at, __shown(now.text), start - shift, size, theme.text) }
+      let ui = if now.focused { __fill(ui, Box { ...tall, x: start - shift + caret }, 0.0, theme.text) } else { ui }
       Ui { ...ui, shapes: ui.shapes.push(Shape::Unclip) }
     }
     (ui, Typed { text: now.text, entered: now.entered })
@@ -1095,15 +1176,18 @@ impl Ui {
       let row = laid.rows[i]
       let on = row_at(i)
       let ui = if !now.focused || start == end || end < row.from || start > row.to || start == row.to && row.soft || end == row.from { ui } else {
-        let places = __places(ui, row.text)
-        let from = places[start.max(row.from) - row.from]
+        let set = __set_row(ui, laid, row)
+        let spans = __stretches(set, (start - row.from).max(0), end.min(row.to) - row.from)
+        let ui = for (from, to) in spans |ui| |ui| __fill(ui, Box { ...on, x: left + from, w: to - from }, 0.0, theme.selection)
         // A line break that's selected is a little past the end.
-        let to = places[end.min(row.to) - row.from] + (if end > row.to { ui.theme.size * 0.3 } else { 0.0 })
-        __fill(ui, Box { ...on, x: left + from, w: to - from }, 0.0, theme.selection)
+        if end <= row.to { ui } else {
+          let (edge, little) = (left + (if __goes_left(row.way) { set.left } else { set.glyphs.width() }), theme.size * 0.3)
+          __fill(ui, Box { ...on, x: if __goes_left(row.way) { edge - little } else { edge }, w: little }, 0.0, theme.selection)
+        }
       }
-      if row.text == "" { ui } else { __write(ui, on, __shown(row.text), left, theme.size, theme.text) }
+      if row.text == "" { ui } else { __write(ui, on, __shown(row.text), left + __start(ui, row.text, row.way, theme.size, laid.width), theme.size, theme.text, row.way) }
     }
-    let ui = if now.text == "" { __write(ui, row_at(0), hint, left, theme.size, theme.faint) } else { ui }
+    let ui = if now.text == "" { __write(ui, row_at(0), hint, left + __start(ui, hint, unicode::direction(hint), theme.size, laid.width), theme.size, theme.faint) } else { ui }
     let caret = Box { ...row_at(__row_of(laid, now.caret)), x: left + __across(ui, laid, now.caret), w: 1.0 }
     let ui = if now.focused { __fill(ui, caret, 0.0, theme.text) } else { ui }
 

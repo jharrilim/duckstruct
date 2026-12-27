@@ -439,6 +439,7 @@ register_stdlib! {
     path => path::DESCRIPTOR;
     stats => stats::DESCRIPTOR;
     plot => plot::DESCRIPTOR;
+    unicode => unicode::DESCRIPTOR;
     font => font::DESCRIPTOR;
     ui => ui::DESCRIPTOR;
     gfx => gfx::DESCRIPTOR;
