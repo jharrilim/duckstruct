@@ -20,7 +20,7 @@ use tycheck::{
 use super::ranges::Range;
 use super::{
   ArithOp, BlockId, CmpOp, CompressOp, CryptoOp, Function, FunctionBuilder, Global, GlobalInit,
-  Kind, MessagePart, NetOp, Op, Program, SqliteOp, Var,
+  Kind, MessagePart, NetOp, Op, Program, SqliteOp, Var, WindowOp,
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
@@ -4676,6 +4676,18 @@ impl Lowerer<'_, '_> {
             xs.push(self.expect_kind(b, a, scope, *k)?);
           }
           return Ok(b.emit(op.gives(), Op::Sqlite(op, xs)));
+        }
+        // The `window` module's leaves: calls of its C runtime (`llvm::window`).
+        (leaf, args)
+          if is_external
+            && WindowOp::leaf(leaf).is_some_and(|op| op.params().len() == args.len()) =>
+        {
+          let op = WindowOp::leaf(leaf).unwrap_or(WindowOp::Why);
+          let mut xs = Vec::with_capacity(args.len());
+          for (a, k) in args.iter().zip(op.params()) {
+            xs.push(self.expect_kind(b, a, scope, *k)?);
+          }
+          return Ok(b.emit(op.gives(), Op::Window(op, xs)));
         }
         // The `compress` module's leaves: calls of its C runtime (`llvm::compress`).
         (leaf, args)

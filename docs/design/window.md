@@ -1,0 +1,124 @@
+# Windows: a window on the screen, and its input
+
+Status: built, natively, for Linux and macOS. Asked for in
+[#47](https://github.com/jharrilim/duckstruct/issues/47). Run on Linux only so far (X11, on a
+virtual display): macOS uses the same code, but for where SDL is found, and hasn't been tried.
+The user docs are `site/src/content/docs/docs/reference/window.md`.
+
+## Goal
+
+`gfx` draws pixels, but nothing showed them: a program could write a PNG. Games, and a GUI
+toolkit ([#46](https://github.com/jharrilim/duckstruct/issues/46)), need a window on the screen,
+what's done with the keyboard and mouse in it, and a picture shown in it many times a second.
+They also need tests that run with no screen.
+
+## Decisions
+
+### 1. SDL 3, loaded when the first window is opened
+
+SDL has windows, keyboards, mice and text input on every system, so there's one runtime,
+`window.c`, rather than one for each. It's a new third-party dependency, approved (December 2026).
+
+| Choice | For | Against |
+| --- | --- | --- |
+| **SDL 3, with `dlopen`** | One C file. Building needs nothing. A program that opens no window doesn't need it, and one that can't be opened is an `Err` | It has to be installed where the program runs, and Ubuntu 24.04 and Debian 12 have no package |
+| SDL 3, bundled as SQLite is | Nothing to install | A great many files to carry, built differently for each system |
+| SDL 3, linked | The usual way | Building needs it too, in the test image as well |
+| Our own code for X11 and Cocoa | Nothing to install, small for a game | Input methods, the clipboard, scaled screens and Wayland, each once per system |
+
+Bundling it can come later with no change to programs.
+
+`window.c` declares what it uses of SDL itself, rather than including its headers, so those
+aren't needed to build either. The declarations were compared with the headers of 3.4.22 by the C
+compiler: each field's place, each constant, and each function's type. SDL keeps its ABI within
+version 3, and nothing newer than 3.2 is used.
+
+### 2. The program goes round the loop
+
+`events()` never waits, `next_frame()` does, and the loop is a `while` with the program's state.
+There are no callbacks. That's how Duckstruct programs keep state, and it's the shape an
+immediate-mode toolkit wants.
+
+`next_frame()` is a task that sleeps, so other tasks run meanwhile. It doesn't wait for the
+display with vsync, which would hold up the thread's other tasks for most of each frame. Frames are
+due a period apart, not a period after the last one ended, so a late one doesn't make the rest
+late. On a virtual display, 600 frames came 16.667 ms apart on average, and at most 17.8.
+
+It returns how long the last frame was, as nearly every caller needs that.
+
+### 3. Events agree with what else is asked
+
+`is_down()` and `size()` are as of the last `events()`, not as of now. `events()` takes each event
+out of the window's queue, and that's what changes them. So a program never sees a key held whose
+`KeyDown` it hasn't had, and a hidden window works the same way.
+
+A key is tracked by where it is on the keyboard. What it was when it was pressed is what it is
+when it's let go of, so changing the layout meanwhile leaves no key held for ever.
+
+SDL has one queue for all windows. Reading any window's events puts each in its own window's queue.
+
+### 4. Closing is up to the program
+
+The close button is an event, so a program can ask whether to save first. The window stays open
+until `close()`. A program that ignores it can't be closed that way, which the first example in the
+docs shows how to avoid.
+
+SDL would also turn Ctrl-C into such an event, and close-the-last-window into a second one: it's
+told not to (`SDL_NO_SIGNAL_HANDLERS`, `SDL_QUIT_ON_LAST_WINDOW_CLOSE`), so Ctrl-C ends the program
+or goes to `os::on_signal`, as in any other.
+
+### 5. An image is fitted to the window
+
+`show` draws an image as large as fits with its shape kept. So a game can draw a small picture in
+a large window, and a toolkit one of the window's size. It's enlarged as squares unless asked
+otherwise, as small pictures are mostly pixel art. What was shown last is drawn again when the
+system says it needs to be.
+
+### 6. Keys are what they type without Shift
+
+`Key::Char { c: "a" }` is the A key of the layout in use, which is what a shortcut wants. The
+text typed is separate (`Event::Text`), and only comes when asked for: with SDL that turns on
+input methods, which take keys a game wants. SDL's own options make the number pad's keys the
+ones they stand for, and letters Latin on a keyboard whose aren't.
+
+### 7. A hidden window is the same without SDL
+
+`Window::hidden` has the same queue and state, in the same C, with no SDL window. `send` puts
+events in, and `shown` returns the last picture. Its frames don't wait and are always a 60th of a
+second, so a test of a game takes the same steps every time.
+
+### 8. A window belongs to the program's first thread
+
+macOS only lets a process's first thread have windows, so that's the rule everywhere: opening one
+on another thread is an `Err`. A `Window` can't be given to a thread, which is a compile error, as
+for a database.
+
+## How it works
+
+- **`window.c`:** a table of windows with generations, as `sqlite.c` has of databases. Linked,
+  with `-ldl` on Linux, into programs that use the module.
+- **Lowering:** each leaf (`__window_open`, ...) is an `Op::Window(WindowOp, args)`, a call of
+  `ds_window_<op>` (`llvm/window.rs`).
+- **`window.ds`:** the types, and turning the runtime's numbers into them and back. An event
+  is a kind, five numbers and a text.
+
+## Tests
+
+- `tests/programs/window_hidden.ds`: every event and key sent and read back, `is_down`, focus,
+  size, what's shown, frames, and closed windows. `window_image_size.ds` and `window_no_size.ds`
+  stop the program.
+- `window_calls_sdl` (`tests/programs.rs`): a stand-in for SDL (`tests/sdl/sdl3.c`) that writes
+  down what it's called with and plays events. It checks each of SDL's events, two windows, the
+  layout changed while a key is held, where an image is drawn, and the errors: no screen, an SDL
+  that's too old, and another thread. The test image has no SDL, and no screen.
+- By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: keys, modifiers, the number
+  pad, text, clicks, the wheel, resizing, a request to close, two windows, and Ctrl-C.
+
+## Later
+
+- The clipboard, the cursor's shape, full screen, and hiding or holding the mouse.
+- Sharp pictures on scaled screens: SDL's high-density windows, and a `scale()` to draw for.
+  Nothing changes for a program that doesn't ask, as `show` already fits the image.
+- Drawing while a window is being resized, which on macOS holds up the loop.
+- A page's canvas as a window, for JavaScript.
+- Bundling SDL, or saying more helpfully how to install it.

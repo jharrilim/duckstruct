@@ -1,0 +1,78 @@
+---
+source: tests/programs.rs
+expression: "run(&stand_in, &[], &[])"
+---
+Size { width: 640, height: 480 }
+Event::KeyDown { key: Key::Left, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false }, repeat: false }
+Event::KeyDown { key: Key::Shift, held: Modifiers { shift: true, ctrl: false, alt: false, meta: false }, repeat: false }
+Event::KeyDown { key: Key::Char { c: "q" }, held: Modifiers { shift: true, ctrl: false, alt: false, meta: false }, repeat: false }
+Event::KeyDown { key: Key::Char { c: "q" }, held: Modifiers { shift: true, ctrl: false, alt: false, meta: false }, repeat: true }
+Event::KeyDown { key: Key::Enter, held: Modifiers { shift: false, ctrl: false, alt: true, meta: true }, repeat: false }
+[Key::Left, Key::Shift, Key::Char { c: "q" }, Key::Enter]
+true
+true
+true
+Option::None
+Event::KeyUp { key: Key::Char { c: "q" }, held: Modifiers { shift: false, ctrl: true, alt: false, meta: false } }
+Event::KeyUp { key: Key::Left, held: Modifiers { shift: false, ctrl: true, alt: false, meta: false } }
+Event::Text { text: "é" }
+Event::PointerMoved { x: 1.5, y: 2.25 }
+Event::PointerDown { x: 3, y: 4, button: Button::Left, clicks: 2, held: Modifiers { shift: true, ctrl: false, alt: false, meta: false } }
+Event::PointerUp { x: 5, y: 6, button: Button::Right, held: Modifiers { shift: true, ctrl: false, alt: false, meta: false } }
+Event::Scroll { x: 7, y: 8, dx: 0.5, dy: -1, held: Modifiers { shift: true, ctrl: false, alt: false, meta: false } }
+Event::Resized { width: 800, height: 400 }
+Event::PointerLeft
+Event::Focus { focused: false }
+Event::Focus { focused: true }
+[]
+Size { width: 800, height: 400 }
+Event::CloseRequested
+[]
+[Event::CloseRequested, Event::CloseRequested]
+[true, true, true]
+[true, false, true]
+--- SDL ---
+hint SDL_NO_SIGNAL_HANDLERS=1
+hint SDL_QUIT_ON_LAST_WINDOW_CLOSE=0
+hint SDL_KEYCODE_OPTIONS=hide_numpad,french_numbers,latin_letters
+init 20
+window 7 one 🦆 320x240 20
+renderer 7 any
+window 8 two 64x64 0
+renderer 8 any
+typing 7
+no typing 7
+title 7 renamed
+texture 7 16762004 1 2x1
+blend 1
+scale 0
+pixels all 8 1,2,3,255
+colour 0,0,0,255
+clear
+draw all at 0,0 800x400
+present 7
+scale 1
+pixels all 8 1,2,3,255
+colour 0,0,0,255
+clear
+draw all at 0,0 800x400
+present 7
+texture 7 16762004 1 1x2
+destroy texture 7
+blend 1
+scale 0
+pixels all 4 1,2,3,255
+colour 0,0,0,255
+clear
+draw all at 299,0 201x401
+present 7
+colour 0,0,0,255
+clear
+draw all at 299,0 201x401
+present 7
+destroy texture 7
+destroy renderer 7
+destroy window 7
+destroy renderer 8
+destroy window 8
+quit

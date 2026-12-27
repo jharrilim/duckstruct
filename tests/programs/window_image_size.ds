@@ -1,0 +1,9 @@
+// skip-js: `window` needs a native build
+// An image whose bytes don't match its size is a bug in the program: it stops.
+use window::{ Window }
+use gfx::{ Image }
+struct In { w: i32 }
+let i = match In::decode("{\"w\": 2}") { Result::Ok { value } => value, Result::Err { error } => In { w: 1 } }
+let win = Window::hidden(8, 8)
+print(win.show(Image { width: i.w, height: 1, rgba: b"\x00\x00\x00\xff\x00\x00\x00\xff" }))
+print(win.show(Image { width: i.w, height: 2, rgba: b"\x00\x00\x00\xff\x00\x00\x00\xff" }))

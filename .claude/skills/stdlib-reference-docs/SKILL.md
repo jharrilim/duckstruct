@@ -185,7 +185,7 @@ repository's root.
    ```bash
    python3 .claude/skills/stdlib-reference-docs/scripts/run_examples.py site/src/content/docs/docs/reference/url.md
    ```
-   It compiles to JavaScript. Native-only modules (`file`, `os`, `net`, `http`, `sqlite`)
+   It compiles to JavaScript. Native-only modules (`file`, `os`, `net`, `http`, `sqlite`, `window`)
    need `ds` built with `--features llvm` (LLVM 22): it then runs them natively instead.
 2. **Check the links.** Build the site, then check every link and `#anchor` on every page:
    ```bash

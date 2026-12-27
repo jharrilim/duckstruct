@@ -59,6 +59,7 @@ mod unions;
 mod units;
 mod updates;
 mod values;
+pub mod window;
 
 pub(crate) use kinds::{FuncShape, Kind, Shape};
 

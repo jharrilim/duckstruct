@@ -152,6 +152,10 @@ impl Display for Op {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "sqlite.{} {}", op.name(), args.join(" "))
       }
+      Op::Window(op, args) => {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        write!(f, "window.{} {}", op.name(), args.join(" "))
+      }
       Op::Foreign { symbol, args, .. } => {
         let args: Vec<String> = args.iter().map(|(a, _, _)| a.to_string()).collect();
         write!(f, "foreign.{} {}", symbol, args.join(" "))

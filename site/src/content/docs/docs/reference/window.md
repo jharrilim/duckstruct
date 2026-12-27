@@ -1,0 +1,414 @@
+---
+title: window
+description: A window on the screen - showing images in it, and what's done with the keyboard and mouse there.
+tableOfContents:
+  maxHeadingLevel: 4
+---
+
+A window on the screen, for games and other programs that draw what they show: opening one,
+showing [`gfx`](../gfx/) images in it, and what's done with the keyboard and the mouse there.
+
+```duckstruct nocheck
+use window::{ Window, Event, Key }
+```
+
+**Backends:** native only. See [Targets](../../cli/#targets). A program needs
+[SDL 3](#installing-sdl) where it runs, though not where it's built.
+
+A program goes round a loop, once for each frame: it waits until it's time for one with
+[`next_frame`](#windownext_frame), reads what has happened with [`events`](#windowevents), and
+shows a picture with [`show`](#windowshow). What it keeps between frames is the loop's state.
+
+```duckstruct nocheck
+use window::{ Window, Event, Key }
+use gfx::{ Surface, Color }
+
+f play(win: Window): Task<f64> =
+  while win.is_open() |160.0| |x| {
+    let ms = win.next_frame().await
+    for e in win.events() match e {
+      Event::CloseRequested => win.close(),
+      Event::KeyDown { key: Key::Esc } => win.close(),
+      _ => false,
+    }
+    let left = if win.is_down(Key::Left) { ms * 0.2 } else { 0.0 }
+    let right = if win.is_down(Key::Right) { ms * 0.2 } else { 0.0 }
+    let x = x + right - left
+    let picture = Surface::of(320, 240, background=Color::hex("#10131a")).fill_circle(x, 120, 12, Color::white())
+    win.show(picture.to_image())
+    x
+  }
+
+let win = Window::open("A ball", 640, 480)?
+play(win).await
+```
+
+## Index
+
+### Types
+
+| Name | Description |
+| --- | --- |
+| [`Button`](#button) | A button of the mouse. |
+| [`Event`](#event) | Something that happened in a window. |
+| [`Key`](#key) | A key of the keyboard. |
+| [`Modifiers`](#modifiers) | Which of Shift, Ctrl, Alt and the system's key were held. |
+| [`Size`](#size) | How big a window is, without the title bar and the border around it. |
+| [`Window`](#window) | An open window. |
+| [`WindowError`](#windowerror) | Why a window couldn't be opened. |
+
+## Types
+
+### `Button`
+
+```duckstruct nocheck
+pub enum Button { Left, Middle, Right, Other { n: i32 } }
+```
+
+A button of the mouse. `Other` is one on its side, say, numbered from 4.
+
+### `Event`
+
+```duckstruct nocheck
+pub enum Event {
+  KeyDown { key: Key, held: Modifiers, repeat: boolean },
+  KeyUp { key: Key, held: Modifiers },
+  Text { text: string },
+  PointerMoved { x: f64, y: f64 },
+  PointerDown { x: f64, y: f64, button: Button, clicks: i32, held: Modifiers },
+  PointerUp { x: f64, y: f64, button: Button, held: Modifiers },
+  PointerLeft,
+  Scroll { x: f64, y: f64, dx: f64, dy: f64, held: Modifiers },
+  Resized { width: i32, height: i32 },
+  Focus { focused: boolean },
+  CloseRequested,
+}
+```
+
+Something that happened in a window. [`Window.events`](#windowevents) returns them. Positions
+are from the top left corner, in the units of the window's [`Size`](#size).
+
+| Event | When it comes |
+| --- | --- |
+| `KeyDown` | A key is pressed. With `repeat`, it's been held long enough for the system to press it again. |
+| `KeyUp` | A key is let go of, or the window stops getting the keyboard's keys while it's held. |
+| `Text` | Text is typed, after [`text_input(true)`](#windowtext_input). It's as typed: with Shift, accents and input methods. |
+| `PointerMoved` | The mouse moves in the window, or out of it with a button held. |
+| `PointerDown` | A button of the mouse is pressed. `clicks` is 1, or 2 for the second click of a double click, and so on. |
+| `PointerUp` | A button of the mouse is let go of. |
+| `PointerLeft` | The mouse leaves the window. |
+| `Scroll` | The wheel is turned: `dy` notches away from you (below 0, toward you), and `dx` to the right. A touchpad turns it by parts of a notch. |
+| `Resized` | The window has another size. |
+| `Focus` | The window starts getting the keyboard's keys, or stops. |
+| `CloseRequested` | Someone asks to close the window, with its close button say. It stays open until the program [closes](#windowclose) it. |
+
+A pattern can leave out the fields it doesn't need:
+
+```duckstruct
+use window::{ Window, Event, Key, Modifiers }
+
+let win = Window::hidden(320, 240)
+win.send(Event::KeyDown { key: Key::Char { c: "s" }, held: Modifiers { ...Modifiers::none(), ctrl: true }, repeat: false })
+
+for e in win.events() {
+  print(match e {
+    Event::KeyDown { key: Key::Char { c: "s" }, held: { ctrl: true } } => "save",
+    Event::KeyDown { key } => "another key",
+    _ => "something else",
+  })
+}   // save
+```
+
+### `Key`
+
+```duckstruct nocheck
+pub enum Key {
+  Char { c: string },
+  Enter, Tab, Backspace, Esc,
+  Up, Down, Left, Right, Home, End, PageUp, PageDown, Insert, Delete,
+  F { n: i32 },          // F1 to F24
+  Shift, Ctrl, Alt,      // either of the two
+  Meta,                  // Cmd on a Mac, and the Windows key elsewhere
+  Other { code: f64 },   // any other, by SDL's number for it
+}
+```
+
+A key of the keyboard. `Char` is one that types a character: what it types without Shift, so
+the A key is `Key::Char { c: "a" }` whether or not Shift is held, and the space bar is
+`Key::Char { c: " " }`. For the text that's typed, use [`Event::Text`](#event).
+
+- **Letters are those on the keys** of the layout in use, so `Key::Char { c: "w" }` is somewhere
+  else on a French keyboard. On one whose letters aren't Latin, they're those of a US keyboard.
+- **The number pad's keys** are those they stand for: `Key::Char { c: "4" }` with Num Lock on,
+  `Key::Left` with it off, and `Key::Enter`.
+- **A letter's case doesn't matter** in a key given to [`is_down`](#windowis_down) or
+  [`send`](#windowsend). What [`events`](#windowevents) returns has it in lowercase.
+
+### `Modifiers`
+
+```duckstruct nocheck
+pub struct Modifiers { shift: boolean, ctrl: boolean, alt: boolean, meta: boolean }
+```
+
+Which of Shift, Ctrl, Alt and the system's key were held. `meta` is Cmd on a Mac, and the
+Windows key elsewhere.
+
+#### `Modifiers::none`
+
+```duckstruct nocheck
+f none(): Modifiers
+```
+
+Returns what it is with none of them held.
+
+### `Size`
+
+```duckstruct nocheck
+pub struct Size { width: i32, height: i32 }
+```
+
+How big a window is, without the title bar and the border around it. On a screen that shows
+everything enlarged, a unit is larger than a pixel: see [Sizes](#sizes).
+
+### `Window`
+
+```duckstruct nocheck
+pub opaque struct Window
+```
+
+An open window. Copies of it are the same window. [`Window::open`](#windowopen) opens one on the
+screen, and [`Window::hidden`](#windowhidden) one for tests.
+
+A window belongs to the thread that opened it, so it can't be given to
+[another](../thread/), and only the program's first thread can open one on the screen.
+
+#### `Window.close`
+
+```duckstruct nocheck
+f close(self): boolean
+```
+
+Closes the window. It returns `true`, or `false` if it was closed already.
+
+A closed window does nothing: `events` returns `[]`, `show` returns `false`, and `size` is 0 by
+0. The windows still open when the program ends are closed.
+
+#### `Window.events`
+
+```duckstruct nocheck
+f events(self): [Event]
+```
+
+Returns what has happened in the window since the last call, in order. It doesn't wait: `[]`
+is that nothing has.
+
+Call it for every frame, even to do nothing with what it returns. That's when a program answers
+the system, which says that one that doesn't has stopped responding.
+
+#### `Window::hidden`
+
+```duckstruct nocheck
+f hidden(width: i32, height: i32): Window
+```
+
+Returns a window that's only in memory. It needs no screen and no SDL, so a test can say what
+happens in it with [`send`](#windowsend), and look at the picture it's [`shown`](#windowshown).
+
+Its frames don't wait, and are always a 60th of a second, so a test takes the same steps each
+time it's run.
+
+**Stops the program** when `width` or `height` is below 1.
+
+```duckstruct
+use window::{ Window, Event, Key, Modifiers }
+use gfx::{ Surface, Color }
+
+// One frame of a program: white while the space bar is held.
+f frame(win: Window) = {
+  let _ = win.events()
+  let color = if win.is_down(Key::Char { c: " " }) { Color::white() } else { Color::black() }
+  win.show(Surface::of(2, 2, background=color).to_image())
+}
+
+test "it's white while the space bar is held" {
+  let win = Window::hidden(320, 240)
+  win.send(Event::KeyDown { key: Key::Char { c: " " }, held: Modifiers::none(), repeat: false })
+  frame(win)
+  match win.shown() {
+    Option::Some { value } => assert(value.rgba[0] == 255),
+    Option::None => assert(false),
+  }
+}
+```
+
+#### `Window.is_down`
+
+```duckstruct nocheck
+f is_down(self, key: Key): boolean
+```
+
+Returns whether `key` is held down, as of the last [`events`](#windowevents). It's what moves
+something for as long as a key is held.
+
+A key pressed and let go of between two frames isn't down in either: look for its `KeyDown` to
+do something once for each press.
+
+#### `Window.is_open`
+
+```duckstruct nocheck
+f is_open(self): boolean
+```
+
+Returns whether the window is open: `true` until the program [closes](#windowclose) it.
+
+#### `Window.next_frame`
+
+```duckstruct nocheck
+f next_frame(self): Task<f64>
+```
+
+Waits until it's time for the next frame, and returns how many milliseconds it's been since the
+last one. Other tasks run while it waits.
+
+Frames come as often as the window's display shows one: about 60 times a second on most, and 120
+or more on some. So move things by how long it's been, rather than by the same amount each
+frame.
+
+#### `Window::open`
+
+```duckstruct nocheck
+f open(title: string, width: i32, height: i32, resizable: boolean = false): Result<Window, WindowError>
+```
+
+Opens a window on the screen, `width` by `height` inside. With `resizable=true`, its size can be
+changed with the mouse.
+
+**Errors:** [`WindowError::NoSdl`](#windowerror) when SDL 3 [isn't installed](#installing-sdl), and
+`WindowError::Failed` when there's no screen, or when it isn't the program's first thread that
+opens it.
+
+**Stops the program** when `width` or `height` is below 1.
+
+#### `Window.send`
+
+```duckstruct nocheck
+f send(self, event: Event): boolean
+```
+
+Puts `event` with what has happened in the window, as if it had. The next
+[`events`](#windowevents) returns it, and [`is_down`](#windowis_down) and [`size`](#windowsize)
+then agree with it. It returns `false` if the window is closed.
+
+#### `Window.set_title`
+
+```duckstruct nocheck
+f set_title(self, title: string): boolean
+```
+
+Changes the window's title. It returns `false` if the window is closed.
+
+#### `Window.show`
+
+```duckstruct nocheck
+f show(self, image: Image, smooth: boolean = false): boolean
+```
+
+Shows an [`Image`](../gfx/#image) in the window, until the next one. It returns `false` if the
+window is closed.
+
+The image is drawn as large as fits in the window with its shape kept, in the middle, with black
+around it and behind what's transparent. One of the window's own size fills it. A smaller one is
+enlarged with each pixel a square, or with `smooth=true` blended into those beside it.
+
+**Stops the program** when the image's `rgba` isn't `width * height * 4` bytes long, or the image
+is smaller than 1 by 1.
+
+#### `Window.shown`
+
+```duckstruct nocheck
+f shown(self): Option<Image>
+```
+
+Returns the last image a [hidden](#windowhidden) window was given to show. It's `Option::None`
+before the first, and for a window on the screen.
+
+#### `Window.size`
+
+```duckstruct nocheck
+f size(self): Size
+```
+
+Returns how big the window is, as of the last [`events`](#windowevents).
+
+It may not be what [`open`](#windowopen) asked for: some systems choose for themselves.
+
+#### `Window.text_input`
+
+```duckstruct nocheck
+f text_input(self, on: boolean): boolean
+```
+
+With `true`, has what's typed come as [`Event::Text`](#event) as well as keys, until it's called
+with `false`. It returns `false` if the window is closed.
+
+Turn it on while there's somewhere to type, and off for a game. While it's on, an input method
+(for Japanese, say) may take keys for itself, to put characters together from.
+
+### `WindowError`
+
+```duckstruct nocheck
+pub enum WindowError {
+  NoSdl { message: string },
+  Failed { message: string },
+}
+```
+
+Why a window couldn't be opened. `NoSdl` is that SDL 3 isn't installed, or is too old. `Failed`
+is anything else, with SDL's own reason: there's no screen, say. `message()` returns the message
+of either.
+
+```duckstruct nocheck
+use window::{ Window }
+
+match Window::open("Ducks", 640, 480) {
+  Result::Ok { value: win } => print(win.size()),
+  Result::Err { error } => print(error.message()),   // e.g. No available video device
+}
+```
+
+## Notes
+
+### Installing SDL
+
+[SDL 3](https://libsdl.org) is what opens windows on each system. It's looked for when a program
+opens its first window, so a program that opens none doesn't need it. Any 3.2 or later will do.
+
+| System | How to install it |
+| --- | --- |
+| macOS | `brew install sdl3` |
+| Debian 13, Ubuntu 25.04, and later | `apt install libsdl3-0` |
+| Fedora | `dnf install SDL3` |
+| Arch | `pacman -S sdl3` |
+
+On an older system, [build it](https://wiki.libsdl.org/SDL3/Installation).
+
+### Sizes
+
+A window's size, and the positions of the mouse in it, are in the same units. On most screens a
+unit is a pixel. On one that shows everything enlarged, such as a Mac's Retina display, a unit is
+several pixels, and the system enlarges what's shown.
+
+An image needn't be the window's size, so positions in it are the window's scaled. In a window of
+640 by 480 that shows an image of 320 by 240, the mouse at (100, 50) is at (50, 25) in the image.
+
+### What it doesn't do yet
+
+- The clipboard, other shapes of cursor, full screen, gamepads and sound.
+- Pictures as sharp as an enlarged screen can show.
+- Windows in a page: it's native only.
+
+## See also
+
+- [`gfx`](../gfx/), to draw the images.
+- [`term`](../term/), for programs that draw in the terminal.
+- [Design notes](https://github.com/jharrilim/duckstruct/blob/main/docs/design/window.md).
