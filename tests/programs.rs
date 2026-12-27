@@ -663,10 +663,10 @@ fn javascript_builds_arrays_in_linear_time() {
     // Elements read from what's been made so far, and changed: it isn't known what they are from `[]`.
     ("what's before, read", |n| {
       format!(
-        "{ZERO}let row = for i in z..z + {n} |[]| |out| {{\n\
+        "{ZERO}f row(n: i32) = for i in 0..n |[]| |out| {{\n\
          let a = if i < 4 {{ 0 }} else {{ out[i - 4] as i32 }}\n\
          out.push(((a + i) & 255) as u8)\n}}\n\
-         print(row.length())"
+         print(row(z + {n}).length())"
       )
     }),
   ];
