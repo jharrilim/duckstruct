@@ -1512,8 +1512,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// Registers with the trait runtime the program's traits and impls that aren't yet; a
   /// prelude trait and its impls only when the generated code dispatches one of its
   /// methods at run time (or tests for it with `is`): calls on a known type call the
-  /// method directly. A linked module's methods for a built-in type (`math`'s for numbers) are
-  /// registered one by one, each for the same reasons. Whether there were any.
+  /// method directly. A linked module's methods from its own traits, or from none (`math`'s for
+  /// numbers, `Json`'s), are registered one by one, each for the same reasons. Whether there were any.
   fn register_traits(&self, done: &mut Registrations) -> bool {
     let needed = |trait_name: &str, methods: &[String]| {
       let uses = self.dynamic_trait_uses.borrow();
@@ -1555,10 +1555,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
     }
     for (for_type, method, fn_idx, takes_receiver, trait_name) in self.tycheck.trait_impls() {
-      let built_in = matches!(
-        for_type.as_str(),
-        "number" | "string" | "boolean" | "array" | "bytes"
-      );
       let key = (for_type.clone(), method.clone(), trait_name.clone());
       if done.impls.contains(&key)
         && !done.blocking.contains(&key)
@@ -1599,7 +1595,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       };
       if done.impls.contains(&key)
         || !needed(&trait_name, &methods_of(&trait_name))
-        || (built_in && trait_name.contains('/') && !dispatched)
+        || (trait_name.contains('/') && !dispatched)
       {
         continue;
       }

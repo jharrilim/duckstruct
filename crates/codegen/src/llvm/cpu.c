@@ -10,7 +10,8 @@
  *
  * The first processors with that (Skylake's servers, up to Cooper Lake) slow down for a while after
  * using all 512 bits, so they're 2. Those since (Ice Lake, Zen 4) have VBMI2 too, which tells them
- * apart: nothing uses that itself. */
+ * apart: nothing uses that itself. They all have VBMI and VNNI as well, which are used, so those are
+ * asked for too. */
 int ds_ask_wide(void) {
   unsigned a, b, c, d;
   /* That there are 256-bit registers (AVX), that the system uses `xsave`, and that there are fused
@@ -27,5 +28,6 @@ int ds_ask_wide(void) {
     return 1;
   /* F, DQ, BW and VL, and that the system keeps the 512-bit registers and the masks too. */
   unsigned wider = 1u << 16 | 1u << 17 | 1u << 30 | 1u << 31;
-  return (b & wider) == wider && (c & 1u << 6) && (low & 0xe6) == 0xe6 ? 3 : 2;
+  unsigned newer = 1u << 1 | 1u << 6 | 1u << 11;
+  return (b & wider) == wider && (c & newer) == newer && (low & 0xe6) == 0xe6 ? 3 : 2;
 }

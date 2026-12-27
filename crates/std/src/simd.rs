@@ -57,6 +57,34 @@ macro_rules! only {
   };
 }
 
+/// What only some lengths of some types have: the products of `u8`s with `i8`s, or of `i16`s, added up as `i32`s, and looking
+/// numbers up in a table of 16.
+macro_rules! products {
+  (_) => {
+    ""
+  };
+  (dot4 $other:literal $sums:literal) => {
+    concat!(
+      "  // The products of each four numbers with the four in their place in `other`, added up. They always fit.\n",
+      "  f dot4(self, other: ", $other, "): ", $sums, " = __simd_dot4(self, other)\n\n",
+    )
+  };
+  (dot2 $other:literal $sums:literal) => {
+    concat!(
+      "  // The products of each two numbers with the two in their place in `other`, added up. Stops the program where that\n",
+      "  // doesn't fit, which is only where all four are -32768.\n",
+      "  f dot2(self, other: ", $other, "): ", $sums, " = __simd_dot2(self, other)\n\n",
+    )
+  };
+  (lookup) => {
+    concat!(
+      "  // The number at each of `places`, a vector of 16, 32 or 64 `u8`s, and as many of them. Stops the program where a\n",
+      "  // place is over 15.\n",
+      "  f lookup(self, places) = __simd_lookup(self, places)\n\n",
+    )
+  };
+}
+
 /// `load` and `store`, which for `u8`s take `bytes` too. A parameter of either type would be given as a value that's one
 /// or the other, so it has none, and the checker says what goes there (`TyCheck::vector_param`).
 macro_rules! memory {
@@ -132,16 +160,22 @@ macro_rules! doubled {
       "): ",
       $double,
       " = __simd_join(self, high)\n\n",
+      "  // The first of these, the first of `other`, the second of these, and so on.\n",
+      "  f interleave(self, other: ",
+      $v,
+      "): ",
+      $double,
+      " = __simd_interleave(self, other)\n\n",
     )
   };
 }
 
 /// `simd`'s source and leaves, for these types: each with what its numbers are, how many, which kind of number
 /// (`only!`), the type of what comparing two gives, and those with half and twice as many numbers, or `_`. And for these
-/// masks. (What's in quotes is what `concat!` joins.)
+/// masks. After those may be what only that one has (`products!`). (What's in quotes is what `concat!` joins.)
 macro_rules! vectors {
   (
-    $($v:literal of $num:tt ($ty:ident) $count:literal, $kind:ident, $mask:literal, $half:tt, $double:tt;)*
+    $($v:literal of $num:tt ($ty:ident) $count:literal, $kind:ident, $mask:literal, $half:tt, $double:tt $(, $products:tt)*;)*
     masks: $($m:literal of $answers:literal;)*
   ) => {
     const SOURCE: &str = concat!($(
@@ -170,6 +204,9 @@ macro_rules! vectors {
       "  f same(self, other: ", $v, "): ", $mask, " = __simd_same(self, other)\n\n",
       halved!($half),
       doubled!($double $v),
+      $(products! $products,)*
+      "  // The numbers at these places, `", $count, "` of them, which have to be known when the program's compiled.\n",
+      "  f swizzle(self, places: [i32]): ", $v, " = __simd_swizzle(self, places)\n\n",
       "  // The smallest of them, or `nan` if one is.\n",
       "  f min_lane(self): ", $num, " = __simd_min_lane(self)\n\n",
       "  // The largest of them, or `nan` if one is.\n",
@@ -224,6 +261,11 @@ macro_rules! vectors {
       leaf("__simd_low", || function([Ty::Generic])),
       leaf("__simd_high", || function([Ty::Generic])),
       leaf("__simd_join", || function([Ty::Generic, Ty::Generic])),
+      leaf("__simd_interleave", || function([Ty::Generic, Ty::Generic])),
+      leaf("__simd_swizzle", || function([Ty::Generic, Ty::Generic])),
+      leaf("__simd_dot4", || function([Ty::Generic, Ty::Generic])),
+      leaf("__simd_dot2", || function([Ty::Generic, Ty::Generic])),
+      leaf("__simd_lookup", || function([Ty::Generic, Ty::Generic])),
       leaf("__simd_any", || function([Ty::Generic])),
       leaf("__simd_all", || function([Ty::Generic])),
       leaf("__simd_count", || function([Ty::Generic])),
@@ -233,21 +275,21 @@ macro_rules! vectors {
 }
 
 vectors! {
-  "i8x16" of "i8" (I8) 16, small_signed, "mask16", _, "i8x32";
+  "i8x16" of "i8" (I8) 16, small_signed, "mask16", _, "i8x32", (lookup);
   "i8x32" of "i8" (I8) 32, small_signed, "mask32", "i8x16", "i8x64";
   "i8x64" of "i8" (I8) 64, small_signed, "mask64", "i8x32", _;
-  "i16x8" of "i16" (I16) 8, small_signed, "mask8", _, "i16x16";
-  "i16x16" of "i16" (I16) 16, small_signed, "mask16", "i16x8", "i16x32";
-  "i16x32" of "i16" (I16) 32, small_signed, "mask32", "i16x16", _;
+  "i16x8" of "i16" (I16) 8, small_signed, "mask8", _, "i16x16", (dot2 "i16x8" "i32x4");
+  "i16x16" of "i16" (I16) 16, small_signed, "mask16", "i16x8", "i16x32", (dot2 "i16x16" "i32x8");
+  "i16x32" of "i16" (I16) 32, small_signed, "mask32", "i16x16", _, (dot2 "i16x32" "i32x16");
   "i32x4" of "i32" (I32) 4, signed, "mask4", _, "i32x8";
   "i32x8" of "i32" (I32) 8, signed, "mask8", "i32x4", "i32x16";
   "i32x16" of "i32" (I32) 16, signed, "mask16", "i32x8", _;
   "i64x2" of "i64" (I64) 2, signed, "mask2", _, "i64x4";
   "i64x4" of "i64" (I64) 4, signed, "mask4", "i64x2", "i64x8";
   "i64x8" of "i64" (I64) 8, signed, "mask8", "i64x4", _;
-  "u8x16" of "u8" (U8) 16, small_unsigned, "mask16", _, "u8x32";
-  "u8x32" of "u8" (U8) 32, small_unsigned, "mask32", "u8x16", "u8x64";
-  "u8x64" of "u8" (U8) 64, small_unsigned, "mask64", "u8x32", _;
+  "u8x16" of "u8" (U8) 16, small_unsigned, "mask16", _, "u8x32", (dot4 "i8x16" "i32x4"), (lookup);
+  "u8x32" of "u8" (U8) 32, small_unsigned, "mask32", "u8x16", "u8x64", (dot4 "i8x32" "i32x8");
+  "u8x64" of "u8" (U8) 64, small_unsigned, "mask64", "u8x32", _, (dot4 "i8x64" "i32x16");
   "u16x8" of "u16" (U16) 8, small_unsigned, "mask8", _, "u16x16";
   "u16x16" of "u16" (U16) 16, small_unsigned, "mask16", "u16x8", "u16x32";
   "u16x32" of "u16" (U16) 32, small_unsigned, "mask32", "u16x16", _;
@@ -338,6 +380,16 @@ mod tests {
       assert!(rest.contains(&format!(" less(self, other: {name}): mask{count} = ")));
       assert_eq!(has("low"), bits > 128, "{name}");
       assert_eq!(has("join"), bits < 512, "{name}");
+      assert_eq!(has("interleave"), bits < 512, "{name}");
+      assert_eq!(has("dot4"), num == NumTy::U8, "{name}");
+      assert_eq!(has("dot2"), num == NumTy::I16, "{name}");
+      let bytes = num.is_int() && num.bits() == 8;
+      assert_eq!(has("lookup"), bytes && count == 16, "{name}");
+      if let Some(line) = rest.lines().find(|l| l.contains(" f dot")) {
+        let other = if bytes { "i8" } else { "i16" };
+        let sums = vector_name((NumTy::I32, bits / 32));
+        assert!(line.contains(&format!("(self, other: {other}x{count}): {sums} = ")), "{line}");
+      }
       if bits < 512 {
         let double = vector_name((num, count * 2));
         assert!(rest.contains(&format!(" join(self, high: {name}): {double} = ")));

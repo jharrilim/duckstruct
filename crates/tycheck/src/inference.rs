@@ -2865,7 +2865,7 @@ impl TyCheck {
     use ast::num::NUM_TYS;
     // (A method is known by its own name alone, and what isn't one by its type's as well.)
     let (of, method) = name?.rsplit_once("::").unwrap_or(("", name?));
-    if !matches!(method, "choose" | "load" | "store") {
+    if !matches!(method, "choose" | "load" | "store" | "lookup") {
       return None;
     }
     let given = |i: usize| args.get(i).map(|a| self.ty_db.expr(a).ty());
@@ -2886,6 +2886,17 @@ impl TyCheck {
         _ => None,
       };
     }
+    if method == "lookup" {
+      let is_table = matches!(given(0).as_ref().and_then(vector_of), Some((_, 16)));
+      let places = given(1)?;
+      let fits = matches!(vector_of(&places), Some((NumTy::U8, _)));
+      if i != 1 || !is_table || fits || matches!(places, Ty::Generic | Ty::Error) {
+        return None;
+      }
+      let named = [16, 32, 64].map(|n| vector_item((NumTy::U8, n)));
+      let types = named.map(|n| Ty::Instance(n.into(), vec![], None));
+      return Some(Ty::union(types.to_vec()));
+    }
     let (place, of) = match method {
       "load" => (0, vector_type(of)),
       _ => (1, given(0).as_ref().and_then(vector_of)),
@@ -2899,6 +2910,62 @@ impl TyCheck {
       Ty::Generic | Ty::Error | Ty::Bytes(_) => None,
       _ => Some(Ty::union(vec![array, Ty::Bytes(None)])),
     }
+  }
+
+  /// What's wrong with the places that `swizzle` is given, if `name` called with `args` is that: they have to be known, as
+  /// many as the vector has numbers, and there. What isn't an array is reported as any argument that doesn't fit is.
+  fn swizzle_misfit(
+    &self,
+    name: Option<&str>,
+    args: &[TypedDatabaseIdx],
+    span: TextRange,
+  ) -> Option<Diagnostic> {
+    let method = name?.rsplit("::").next()?;
+    let (true, [v, places]) = (method == "swizzle", args) else {
+      return None;
+    };
+    let (num, count) = crate::vectors::vector_of(&self.ty_db.expr(v).ty())?;
+    let places = self.ty_db.expr(places).ty();
+    let Ty::Array(places_ty) = &places else {
+      return None;
+    };
+    let error = |message: String, label: String| {
+      let d = Diagnostic::error("type::argument", message, span);
+      Some(d.with_primary_label(label))
+    };
+    if let ArrayTy::Elements(given) = places_ty {
+      if given.len() != count as usize {
+        return error(
+          format!("`swizzle` takes {count} places, not {}", given.len()),
+          format!("this array's length is {}", given.len()),
+        );
+      }
+      // (One that isn't an integer is any argument that doesn't fit.)
+      if given
+        .iter()
+        .any(|p| !matches!(p, Ty::Number(n, v) if n.is_int() || matches!(v, Some(crate::typed_hir::Num::Int(_)))))
+      {
+        return None;
+      }
+    }
+    let Some(known) = crate::vectors::known_places(&places) else {
+      return error(
+        "`swizzle` needs places that are known when the program is compiled".to_string(),
+        "these are only known when it runs".to_string(),
+      )
+      .map(|d| match (num.bits(), count) {
+        (8, 16) => d.with_help("`lookup` takes a vector of places"),
+        _ => d.with_help("write them out: `[1, 0, ...]`"),
+      });
+    };
+    let past = known.iter().find(|p| !(0..count.into()).contains(*p))?;
+    error(
+      format!(
+        "`swizzle` has no place {past}: they go from 0 to {}",
+        count - 1
+      ),
+      format!("one of these is {past}"),
+    )
   }
 
   /// What `simd`'s leaf `op` gives, of the type `of` or of what it's given.
@@ -2933,7 +3000,16 @@ impl TyCheck {
       },
       "less" | "at_most" | "same" => self.simd_type(mask_name(count)),
       "low" | "high" => self.simd_type(vector_name((num, count / 2))),
-      "join" => self.simd_type(vector_name((num, count * 2))),
+      "join" | "interleave" => self.simd_type(vector_name((num, count * 2))),
+      "dot4" | "dot2" => {
+        let sums = num.bits() * count / NumTy::I32.bits();
+        self.simd_type(vector_name((NumTy::I32, sums)))
+      }
+      // As many as there are places.
+      "lookup" => match own_type(&name(1)) {
+        Some((_, count)) => self.simd_type(vector_name((num, count))),
+        None => Ty::Generic,
+      },
       _ => given[0].clone(),
     }
   }
@@ -3333,6 +3409,11 @@ impl TyCheck {
               );
               continue;
             }
+          }
+          if let Some(d) = self.swizzle_misfit(name.as_deref(), args, arg_ast.span()) {
+            misfit = true;
+            self.diagnostics.push(d);
+            continue;
           }
           let required = self
             .vector_param(name.as_deref(), args, receivers + place)

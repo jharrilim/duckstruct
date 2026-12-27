@@ -99,6 +99,12 @@ impl FunctionBuilder {
     Var(self.func.vars.len() as u32 - 1)
   }
 
+  /// What makes `v`, if that's an instruction there is already.
+  pub(crate) fn made(&self, v: Var) -> Option<&Op> {
+    let mut insts = self.func.blocks.iter().rev().flat_map(|b| &b.insts);
+    insts.find(|i| i.dest == Some(v)).map(|i| &i.op)
+  }
+
   /// Add a function parameter.
   /// The kinds of the parameters so far.
   pub(crate) fn param_kinds(&self) -> Vec<Kind> {

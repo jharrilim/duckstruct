@@ -3,8 +3,8 @@
 //! What a leaf reads or writes of an array is checked here, so the operations themselves check nothing.
 
 use tycheck::typed_db::TypedDatabaseIdx;
-use tycheck::typed_hir::{BinaryOp, Num, NumTy, TypedExpr};
-use tycheck::vectors::{vector_name, vector_type};
+use tycheck::typed_hir::{BinaryOp, Num, NumTy, Ty, TypedExpr};
+use tycheck::vectors::{known_places, vector_leaf, vector_name, vector_of, vector_type};
 
 use super::super::{ArithOp, FunctionBuilder, Kind, Op, Var, VectorOp};
 use super::{Lowerer, Piece, Scope};
@@ -154,6 +154,7 @@ impl Lowerer<'_, '_> {
       ("low", 1) => Some((Kind::Vector(num, count / 2), VectorOp::Low)),
       ("high", 1) => Some((Kind::Vector(num, count / 2), VectorOp::High)),
       ("join", 2) => Some((Kind::Vector(num, count * 2), VectorOp::Join)),
+      ("interleave", 2) => Some((Kind::Vector(num, count * 2), VectorOp::Interleave)),
       _ => None,
     };
     if let (true, Some((gives, what))) = (alike, simple) {
@@ -181,6 +182,29 @@ impl Lowerer<'_, '_> {
         Self::stop_unless_fits(b, fits, number);
         b.emit(number, Op::Vector(VectorOp::Sum, vec![v]))
       }
+      ("dot4", [_, other]) if b.kind(*other) == Kind::Vector(NumTy::I8, count) => {
+        let sums = Kind::Vector(NumTy::I32, count / 4);
+        b.emit(sums, Op::Vector(VectorOp::Dot4, vec![v, *other]))
+      }
+      ("dot2", [_, other]) if alike => {
+        let sums = Kind::Vector(NumTy::I32, count / 2);
+        let made = b.emit(sums, Op::Vector(VectorOp::Dot2, vec![v, *other]));
+        let least = Self::vector_of_one(b, sums, i32::MIN.into());
+        let over = Kind::Mask(count / 2);
+        let over = b.emit(over, Op::Vector(VectorOp::Same, vec![made, least]));
+        let over = b.emit(Kind::Bool, Op::Vector(VectorOp::Any, vec![over]));
+        let fits = b.emit(Kind::Bool, Op::Not(over));
+        Self::stop_unless_fits(b, fits, Kind::Num(NumTy::I32));
+        made
+      }
+      ("lookup", [_, places]) => {
+        let Kind::Vector(NumTy::U8, many) = b.kind(*places) else {
+          return Ok(None);
+        };
+        self.places_checked(b, *places, many, count);
+        let found = Op::Vector(VectorOp::Lookup, vec![v, *places]);
+        b.emit(Kind::Vector(num, many), found)
+      }
       // The smallest has no other.
       ("abs", [_]) => {
         let zero = Self::vector_of_one(b, vector, 0);
@@ -193,6 +217,98 @@ impl Lowerer<'_, '_> {
       }
       _ => return Ok(None),
     }))
+  }
+
+  /// Goes on only if each of `places`, `many` `u8`s, is one that a table of `count` numbers has.
+  fn places_checked(&mut self, b: &mut FunctionBuilder, places: Var, many: u32, count: u32) {
+    let end = Self::vector_of_one(b, b.kind(places), count.into());
+    let within = Op::Vector(VectorOp::Less, vec![places, end]);
+    let within = b.emit(Kind::Mask(many), within);
+    let within = b.emit(Kind::Bool, Op::Vector(VectorOp::All, vec![within]));
+    let (ok, out_of_range) = (b.block(), b.block());
+    b.branch(within, (ok, vec![]), (out_of_range, vec![]));
+    b.switch_to(out_of_range);
+    let largest = Op::Vector(VectorOp::MaxLane, vec![places]);
+    let largest = b.emit(Kind::Num(NumTy::U8), largest);
+    let largest = b.emit(Kind::Number, Op::Convert(largest));
+    self.fail(
+      b,
+      &[
+        Piece::Text("index "),
+        Piece::Number(largest),
+        Piece::Text(&format!(" is out of range: the table's length is {count}")),
+      ],
+    );
+    b.switch_to(ok);
+  }
+
+  /// What `def` called with `args` gives, where that's a function of `simd` that does one thing and can't stop the program:
+  /// without a call, so that the passes that look at loops see what's done. `None` if it isn't one. (One that can is
+  /// called, as it's named in the backtrace.)
+  pub(super) fn vector_call(
+    &mut self,
+    b: &mut FunctionBuilder,
+    def: &TypedDatabaseIdx,
+    args: &[TypedDatabaseIdx],
+    ty: &Ty,
+    scope: &Scope,
+  ) -> Result<Option<Var>, String> {
+    let exprs = &self.generator.tycheck().ty_db;
+    let TypedExpr::FunctionDef(f) = exprs.expr(def) else {
+      return Ok(None);
+    };
+    let TypedExpr::FunctionCall { def: leaf, .. } = exprs.expr(&f.body) else {
+      return Ok(None);
+    };
+    let TypedExpr::VariableRef { var, .. } = exprs.expr(leaf) else {
+      return Ok(None);
+    };
+    let Some((of, op)) = vector_leaf(var) else {
+      return Ok(None);
+    };
+    let of_floats = args.first().and_then(|v| vector_of(&exprs.expr(v).ty()));
+    let of_floats = of_floats.is_some_and(|(num, _)| num.is_float());
+    let known = match (op, args) {
+      ("swizzle", [_, places]) => known_places(&exprs.expr(places).ty()),
+      _ => None,
+    };
+    let stops = match op {
+      "load" | "of" | "store" | "at" | "dot2" => true,
+      "sum" | "abs" => !of_floats,
+      "swizzle" => known.is_none(),
+      _ => false,
+    };
+    if stops {
+      return Ok(None);
+    }
+    if !matches!(op, "swizzle" | "lookup") {
+      return self.vector_leaf(b, of, op, args, scope).map(Some);
+    }
+    let mut given = Vec::new();
+    for a in args {
+      let v = self.expr(b, a, scope)?;
+      if self.nevers.contains(&v) {
+        return Ok(Some(v));
+      }
+      given.push(v);
+    }
+    let v = given[0];
+    if let Some(known) = known {
+      let known: Result<Box<[u8]>, _> = known.into_iter().map(u8::try_from).collect();
+      let known = known.map_err(|_| "LLVM backend: `swizzle` of a place that isn't there")?;
+      let moved = Op::Vector(VectorOp::Swizzle(known), vec![v]);
+      return Ok(Some(b.emit(b.kind(v), moved)));
+    }
+    let (Kind::Vector(num, count), Kind::Vector(NumTy::U8, many)) = (b.kind(v), b.kind(given[1]))
+    else {
+      return Err("LLVM backend: `lookup` takes two vectors".to_string());
+    };
+    let found = Kind::Vector(num, many);
+    if most_of(b, given[1], 0) < count.into() {
+      return Ok(Some(b.emit(found, Op::Vector(VectorOp::Lookup, given))));
+    }
+    let called = self.call_trait_method(b, op, def, given, ty)?;
+    Ok(Some(called))
   }
 
   /// What `op` does with a mask of `count` answers, the first of `given`: `None` if there's no such operation.
@@ -398,5 +514,38 @@ impl Lowerer<'_, '_> {
 
   fn as_number(b: &mut FunctionBuilder, i: Var) -> Var {
     b.emit(Kind::Number, Op::IntToNumber(i))
+  }
+}
+
+/// The most that any of `v`'s `u8`s can be, from how it's made: those of `v & u8x16::splat(15)` are at most 15.
+fn most_of(b: &FunctionBuilder, v: Var, depth: usize) -> i128 {
+  let any = u8::MAX.into();
+  let constant = |mut v: Var| loop {
+    match b.made(v) {
+      Some(Op::NumConst(Num::Int(n))) => return Some(*n),
+      Some(Op::Convert(from)) => v = *from,
+      _ => return None,
+    }
+  };
+  let Some(Op::Vector(op, args)) = b.made(v).filter(|_| depth < 16) else {
+    return any;
+  };
+  let of = |i: usize| most_of(b, args[i], depth + 1);
+  match op {
+    // (Converting one that isn't a `u8` gives another.)
+    VectorOp::Splat => constant(args[0])
+      .filter(|n| (0..=any).contains(n))
+      .unwrap_or(any),
+    VectorOp::Arith(ArithOp::And) | VectorOp::Min => of(0).min(of(1)),
+    VectorOp::Arith(ArithOp::Shr) => {
+      let by = match b.made(args[1]) {
+        Some(Op::Vector(VectorOp::Splat, by)) => constant(by[0]),
+        _ => None,
+      };
+      of(0) >> by.unwrap_or(0).clamp(0, 7)
+    }
+    VectorOp::Interleave | VectorOp::Join => of(0).max(of(1)),
+    VectorOp::Swizzle(_) | VectorOp::Low | VectorOp::High => of(0),
+    _ => any,
   }
 }

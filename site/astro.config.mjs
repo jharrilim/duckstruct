@@ -121,6 +121,7 @@ export default defineConfig({
 						'docs/reference/base64',
 						'docs/reference/browser',
 						'docs/reference/browser-apis',
+						'docs/reference/complex',
 						'docs/reference/compress',
 						'docs/reference/crypto',
 						'docs/reference/csv',

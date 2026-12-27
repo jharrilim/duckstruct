@@ -28,7 +28,7 @@ use tycheck::typed_hir::NumTy;
 
 use super::{
   kinds::int_type,
-  mir::{ArithOp, VectorOp},
+  mir::{ArithOp, VectorOp, Wide},
   Kind, LlvmGenerator,
 };
 
@@ -195,15 +195,15 @@ pub(crate) struct Vectors<'a, 'ctx> {
   pub gives: Kind,
   /// The type of a value of that kind.
   pub ty: BasicTypeEnum<'ctx>,
-  /// Whether the function they're in is for processors that round `a * b + c` once.
-  pub fuses: bool,
+  /// What the processors have that the function they're in is for, if it's not for any.
+  pub wide: Option<Wide>,
 }
 
 impl<'ctx> Vectors<'_, 'ctx> {
   /// `op` of `args`.
   pub(crate) fn emit(
     &self,
-    op: VectorOp,
+    op: &VectorOp,
     args: &[BasicValueEnum<'ctx>],
   ) -> Result<BasicValueEnum<'ctx>, String> {
     let b = self.b;
@@ -259,7 +259,7 @@ impl<'ctx> Vectors<'_, 'ctx> {
         _ => e(b.build_extract_element(vector(0), args[1].into_int_value(), "at"))?,
       },
       VectorOp::Arith(op) => match self.of {
-        Kind::Mask(_) => self.bitwise(op, mask(0), mask(1))?.into(),
+        Kind::Mask(_) => self.bitwise(*op, mask(0), mask(1))?.into(),
         _ if is_float => {
           let (x, y) = (vector(0), vector(1));
           match op {
@@ -278,7 +278,7 @@ impl<'ctx> Vectors<'_, 'ctx> {
             ArithOp::Mul => e(b.build_int_mul(x, y, ""))?.into(),
             ArithOp::Shl => e(b.build_left_shift(x, y, ""))?.into(),
             ArithOp::Shr => e(b.build_right_shift(x, y, self.is_signed(), ""))?.into(),
-            op => self.bitwise(op, x, y)?.into(),
+            op => self.bitwise(*op, x, y)?.into(),
           }
         }
       },
@@ -327,7 +327,7 @@ impl<'ctx> Vectors<'_, 'ctx> {
         self.call(&format!("llvm.{sign}{name}.sat"), &[self.ty], args)?
       }
       VectorOp::Neg => e(b.build_float_neg(vector(0), ""))?.into(),
-      VectorOp::MulAdd if self.fuses || cfg!(target_arch = "aarch64") => {
+      VectorOp::MulAdd if self.wide.is_some() || cfg!(target_arch = "aarch64") => {
         self.call("llvm.fma", &[self.ty], args)?
       }
       // (Told to round once, it'd call C's `fma` for each number.)
@@ -351,15 +351,15 @@ impl<'ctx> Vectors<'_, 'ctx> {
         e(b.build_int_compare(IntPredicate::EQ, sum, same, "fits"))?.into()
       }
       VectorOp::Min | VectorOp::Max => {
-        let least = op == VectorOp::Min;
+        let least = *op == VectorOp::Min;
         self.extreme(least, is_float, vector(0), vector(1))?.into()
       }
       VectorOp::MinLane | VectorOp::MaxLane if is_float => {
-        let least = op == VectorOp::MinLane;
+        let least = *op == VectorOp::MinLane;
         halved(b, vector(0), |x, y| self.extreme(least, true, x, y))?
       }
       VectorOp::MinLane | VectorOp::MaxLane => {
-        let which = if op == VectorOp::MinLane {
+        let which = if *op == VectorOp::MinLane {
           "min"
         } else {
           "max"
@@ -427,6 +427,21 @@ impl<'ctx> Vectors<'_, 'ctx> {
       VectorOp::Low => part(b, vector(0), None, 0)?.into(),
       VectorOp::High => part(b, vector(0), None, vector(0).get_type().get_size() / 2)?.into(),
       VectorOp::Join => part(b, vector(0), Some(vector(1)), 0)?.into(),
+      VectorOp::Interleave => {
+        let count = vector(0).get_type().get_size();
+        let places = (0..count).flat_map(|i| [i, count + i]);
+        moved(b, vector(0), Some(vector(1)), places)?.into()
+      }
+      VectorOp::Swizzle(places) => {
+        let places = places.iter().map(|p| u32::from(*p));
+        moved(b, vector(0), None, places)?.into()
+      }
+      VectorOp::Dot4 => self.in_registers(vector(0), vector(1), |x, y| self.dot4(x, y))?,
+      VectorOp::Dot2 => self.in_registers(vector(0), vector(1), |x, y| self.dot2(x, y))?,
+      VectorOp::Lookup => {
+        let table = vector(0);
+        self.in_registers(vector(1), vector(1), |places, _| self.lookup(table, places))?
+      }
     })
   }
 
@@ -515,6 +530,148 @@ impl<'ctx> Vectors<'_, 'ctx> {
     Ok(sum.into_int_value())
   }
 
+  /// What `work` makes of `x` and `y`, which are as long as each other: of as much of them at a time as goes in a register of
+  /// the processors that this is for, as LLVM's names for their instructions are of no more.
+  fn in_registers(
+    &self,
+    x: VectorValue<'ctx>,
+    y: VectorValue<'ctx>,
+    work: impl Fn(VectorValue<'ctx>, VectorValue<'ctx>) -> Result<VectorValue<'ctx>, String> + Copy,
+  ) -> Result<BasicValueEnum<'ctx>, String> {
+    let most = self.wide.map_or(IN_ANY_REGISTER, Wide::bits);
+    if bits(x) <= most {
+      return Ok(work(x, y)?.into());
+    }
+    let half = |from: u32| {
+      let [x, y] = [x, y].map(|v| part(self.b, v, None, from));
+      Ok::<_, String>(self.in_registers(x?, y?, work)?.into_vector_value())
+    };
+    let (low, high) = (half(0)?, half(x.get_type().get_size() / 2)?);
+    Ok(part(self.b, low, Some(high), 0)?.into())
+  }
+
+  /// The products of each four `u8`s of `x` and `i8`s of `y`, added up. What AVX2 has for it (`vpmaddubsw`) holds a sum of two
+  /// to 16 bits, so it's two sums of two there, of the even ones and the odd ones, each as `i16`s.
+  fn dot4(&self, x: VectorValue<'ctx>, y: VectorValue<'ctx>) -> Result<VectorValue<'ctx>, String> {
+    let b = self.b;
+    let context = x.get_type().get_context();
+    if !cfg!(target_arch = "x86_64") {
+      let wide = context.i32_type().vec_type(x.get_type().get_size());
+      let x = e(b.build_int_z_extend(x, wide, "x"))?;
+      let y = e(b.build_int_s_extend(y, wide, "y"))?;
+      return self.adjacent(self.adjacent(e(b.build_int_mul(x, y, "products"))?)?);
+    }
+    if self.wide == Some(Wide::W512) {
+      let none = context.i32_type().vec_type(bits(x) / 32).const_zero();
+      let name = format!("llvm.x86.avx512.vpdpbusd.{}", bits(x));
+      let sums = self.call(&name, &[], &[none.into(), x.into(), y.into()])?;
+      return Ok(sums.into_vector_value());
+    }
+    let pairs = context.i16_type().vec_type(bits(x) / 16);
+    let x = e(b.build_bit_cast(x, pairs, "x"))?.into_vector_value();
+    let y = e(b.build_bit_cast(y, pairs, "y"))?.into_vector_value();
+    let all = |n: u64| {
+      VectorType::const_vector(&vec![
+        context.i16_type().const_int(n, false);
+        pairs.get_size() as usize
+      ])
+    };
+    let even = self.dot2(
+      e(b.build_and(x, all(255), "even"))?,
+      e(b.build_right_shift(e(b.build_left_shift(y, all(8), ""))?, all(8), true, "even"))?,
+    )?;
+    let odd = self.dot2(
+      e(b.build_right_shift(x, all(8), false, "odd"))?,
+      e(b.build_right_shift(y, all(8), true, "odd"))?,
+    )?;
+    e(b.build_int_add(even, odd, "sums"))
+  }
+
+  /// The products of each two `i16`s of `x` and `y`, added up.
+  fn dot2(&self, x: VectorValue<'ctx>, y: VectorValue<'ctx>) -> Result<VectorValue<'ctx>, String> {
+    let b = self.b;
+    if !cfg!(target_arch = "x86_64") {
+      let ty = x.get_type();
+      let wide = ty.get_context().i32_type().vec_type(ty.get_size());
+      let x = e(b.build_int_s_extend(x, wide, "x"))?;
+      let y = e(b.build_int_s_extend(y, wide, "y"))?;
+      return self.adjacent(e(b.build_int_mul(x, y, "products"))?);
+    }
+    let name = match bits(x) {
+      128 => "llvm.x86.sse2.pmadd.wd",
+      256 => "llvm.x86.avx2.pmadd.wd",
+      _ => "llvm.x86.avx512.pmaddw.d.512",
+    };
+    Ok(
+      self
+        .call(name, &[], &[x.into(), y.into()])?
+        .into_vector_value(),
+    )
+  }
+
+  /// Each two numbers beside each other added up.
+  fn adjacent(&self, v: VectorValue<'ctx>) -> Result<VectorValue<'ctx>, String> {
+    let count = v.get_type().get_size();
+    let even = moved(self.b, v, None, (0..count).step_by(2))?;
+    let odd = moved(self.b, v, None, (1..count).step_by(2))?;
+    e(self.b.build_int_add(even, odd, "sums"))
+  }
+
+  /// The numbers of `table` at `places`, all under 16.
+  fn lookup(
+    &self,
+    table: VectorValue<'ctx>,
+    places: VectorValue<'ctx>,
+  ) -> Result<VectorValue<'ctx>, String> {
+    let b = self.b;
+    let count = places.get_type().get_size();
+    if cfg!(target_arch = "aarch64") {
+      let bytes = places.get_type().into();
+      let found = self.call(
+        "llvm.aarch64.neon.tbl1",
+        &[bytes],
+        &[table.into(), places.into()],
+      )?;
+      return Ok(found.into_vector_value());
+    }
+    if self.wide.is_some() {
+      let name = match count {
+        16 => "llvm.x86.ssse3.pshuf.b.128",
+        32 => "llvm.x86.avx2.pshuf.b",
+        _ => "llvm.x86.avx512.pshuf.b.512",
+      };
+      // (It looks in the 16 of its own part of the register.)
+      let table = moved(b, table, None, (0..count).map(|i| i % 16))?;
+      let found = self.call(name, &[], &[table.into(), places.into()])?;
+      return Ok(found.into_vector_value());
+    }
+    // What every x86-64 has can't, so it's one at a time, from memory.
+    let here = b
+      .get_insert_block()
+      .ok_or("LLVM backend: nowhere to write to")?;
+    let entry = here.get_parent().and_then(|f| f.get_first_basic_block());
+    let entry = entry.ok_or("LLVM backend: nowhere to write to")?;
+    let context = places.get_type().get_context();
+    let first = context.create_builder();
+    match entry.get_first_instruction() {
+      Some(i) => first.position_before(&i),
+      None => first.position_at_end(entry),
+    }
+    let kept = e(first.build_alloca(table.get_type(), "table"))?;
+    e(b.build_store(kept, table))?;
+    let (i8_t, i32_t) = (context.i8_type(), context.i32_type());
+    let mut found = places.get_type().get_poison();
+    for i in 0..count {
+      let i = i32_t.const_int(i.into(), false);
+      let place = e(b.build_extract_element(places, i, "place"))?.into_int_value();
+      let place = e(b.build_int_z_extend(place, context.i64_type(), "place"))?;
+      let from = super::array::element_ptr(b, i8_t.into(), kept, place)?;
+      let x = e(b.build_load(i8_t, from, "x"))?;
+      found = e(b.build_insert_element(found, x, i, "found"))?;
+    }
+    Ok(found)
+  }
+
   /// Each number of `v` as the type of what's given, as `as` makes it (`Emitter::convert` does one).
   fn convert(&self, v: VectorValue<'ctx>) -> Result<BasicValueEnum<'ctx>, String> {
     let (b, to) = (self.b, self.ty.into_vector_type());
@@ -553,6 +710,26 @@ fn bits_of<'ctx>(b: &Builder<'ctx>, each: VectorValue<'ctx>) -> Result<IntValue<
   Ok(e(b.build_bit_cast(each, bits, "bits"))?.into_int_value())
 }
 
+/// How many bits a vector of integers has.
+fn bits(v: VectorValue) -> u32 {
+  let ty = v.get_type();
+  ty.get_size() * ty.get_element_type().into_int_type().get_bit_width()
+}
+
+/// The numbers of `v`, and then of `next`, at these places.
+fn moved<'ctx>(
+  b: &Builder<'ctx>,
+  v: VectorValue<'ctx>,
+  next: Option<VectorValue<'ctx>>,
+  places: impl Iterator<Item = u32>,
+) -> Result<VectorValue<'ctx>, String> {
+  let i32_t = v.get_type().get_context().i32_type();
+  let places: Vec<_> = places.map(|i| i32_t.const_int(i.into(), false)).collect();
+  let places = VectorType::const_vector(&places);
+  let next = next.unwrap_or(v.get_type().get_poison());
+  e(b.build_shuffle_vector(v, next, places, "moved"))
+}
+
 /// Half as many numbers of `v` from `from` on, or all of `v` and then of `next`.
 fn part<'ctx>(
   b: &Builder<'ctx>,
@@ -560,15 +737,9 @@ fn part<'ctx>(
   next: Option<VectorValue<'ctx>>,
   from: u32,
 ) -> Result<VectorValue<'ctx>, String> {
-  let i32_t = v.get_type().get_context().i32_type();
   let count = v.get_type().get_size();
   let count = if next.is_some() { count * 2 } else { count / 2 };
-  let places: Vec<_> = (from..from + count)
-    .map(|i| i32_t.const_int(i.into(), false))
-    .collect();
-  let places = VectorType::const_vector(&places);
-  let next = next.unwrap_or(v.get_type().get_poison());
-  e(b.build_shuffle_vector(v, next, places, "part"))
+  moved(b, v, next, from..from + count)
 }
 
 /// What `v`'s numbers come to by `join`: of its first half and its second, then of the halves of that, until there's

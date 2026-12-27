@@ -50,6 +50,7 @@ SIZES = {
     "expressions": 10_000,
     "rules": 120,
     "layers": 500,
+    "weights": 15_000,
 }
 
 MANIFEST = """entrypoint = "{entry}"

@@ -386,6 +386,7 @@ register_stdlib! {
   modules {
     base32 => base32::DESCRIPTOR;
     base64 => base64::DESCRIPTOR;
+    complex => complex::DESCRIPTOR;
     compress => compress::DESCRIPTOR;
     crypto => crypto::DESCRIPTOR;
     csv => csv::DESCRIPTOR;

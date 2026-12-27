@@ -1,0 +1,40 @@
+// A step of a language model whose weights are 4 bits each: rows of them, two in a byte, times a vector of bytes.
+use os::{ args }
+use simd::{ i8x16, i32x16, u8x32, u8x64 }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+f random(count: i32, seed: i64): [u8] = {
+  struct Made { seed: i64, bytes: [u8] }
+  let made = for _ in 0..count |Made { seed: seed, bytes: [] }| |m| {
+    let next = (m.seed * 1103515245 + 12345) % 2147483648
+    Made { seed: next, bytes: m.bytes.push((next / 65536 % 256) as u8) }
+  }
+  made.bytes
+}
+
+// The weights of a row, each one of the 16 numbers of `meaning`, times those of `xs`, added up. A row is a multiple of 64.
+f weigh(codes: [u8], from: i32, meaning: i8x16, xs: [u8]): i32 {
+  let sums = for i in 0..xs.length() / 64 |i32x16::splat(0)| |sums| {
+    let pairs = u8x32::load(codes, from + i * 32)
+    let weights = meaning.lookup((pairs & u8x32::splat(15)).interleave(pairs >> 4))
+    sums + u8x64::load(xs, i * 64).dot4(weights)
+  }
+  sums.sum()
+}
+
+let columns = 1024
+let rows = 512
+let codes = random(rows * columns / 2, 42)
+let xs = random(columns, 7)
+let meaning = i8x16::of([-127, -80, -50, -30, -18, -9, -3, 0, 2, 5, 11, 20, 33, 52, 82, 127])
+
+let all = for round in 0..size() |0i64| |all| {
+  let xs = xs.set(round % columns, (round % 251) as u8)
+  for row in 0..rows |all| |all| all + weigh(codes, row * columns / 2, meaning, xs) as i64
+}
+print(all)

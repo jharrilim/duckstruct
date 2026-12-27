@@ -1,0 +1,16 @@
+// skip-js: `simd` needs a native build
+// Only -32768 four times is too much for a sum of two products.
+use simd::{ i16x16, i32x8 }
+
+struct Input { least: i16 }
+let least = Input::decode("{\"least\": -32768}")?.least
+
+f last(xs: [i16], ys: [i16]): [i32] {
+  let sums = for i in 0..xs.length() / 16 |i32x8::splat(0)| |_| i16x16::load(xs, i * 16).dot2(i16x16::load(ys, i * 16))
+  sums.to_array()
+}
+let all = for _ in 0..64 { least }
+let some = for i in 0..64 { if i % 2 == 0 { least } else { 5 } }
+print(last(all, for x in all { x + 1 }))
+print(last(some, all))
+print(last(some.set(47, least), all))

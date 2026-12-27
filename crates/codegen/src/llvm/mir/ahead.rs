@@ -518,7 +518,39 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
     size <= most
   };
 
-  if oks.is_empty() {
+  let growth = || Growth {
+    func,
+    inside,
+    head,
+    entry,
+    into: &into,
+    made: &made,
+    params: &params,
+    added: HashMap::new(),
+    starts: Vec::new(),
+    next: Vec::new(),
+  };
+  // Running sums of vectors, where what's added is known to be small. (Others are checked in each round, as they were.)
+  let mut sums: Vec<(Var, i128, i128)> = Vec::new();
+  for inst in insts() {
+    let (Op::Vector(VectorOp::Fits(ArithOp::Add), of), Some(ok)) = (&inst.op, inst.dest) else {
+      continue;
+    };
+    let Kind::Vector(num, _) = func.kind(of[0]) else {
+      continue;
+    };
+    let mut growth = growth();
+    let (Some(all), Some(most)) = (Range::of_kind(Kind::Num(num)), growth.most(of[0], of[1]))
+    else {
+      continue;
+    };
+    let is_low = |s: &Start| matches!(s, Start::Known(n) if *n <= all.hi / 2);
+    if branched(ok) && growth.starts.iter().all(is_low) && all.hi / 2 / most >= FEWEST.into() {
+      sums.push((ok, all.hi, most));
+    }
+  }
+
+  if oks.is_empty() && sums.is_empty() {
     if !func.blocks[head].params.iter().any(|p| has_float(func, *p)) {
       return None;
     }
@@ -574,21 +606,11 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
     if *op != ArithOp::Add {
       return None;
     }
-    let mut growth = Growth {
-      func,
-      inside,
-      head,
-      entry,
-      into: &into,
-      made: &made,
-      params: &params,
-      added: HashMap::new(),
-      starts: Vec::new(),
-      next: Vec::new(),
-    };
+    let mut growth = growth();
     let most = growth.most(*a, *b)?;
     counters.push((Range::of_kind(func.kind(*a))?.hi, most, growth.starts));
   }
+  counters.extend(sums.iter().map(|(_, all, most)| (*all, *most, Vec::new())));
   // Each may use half of what its kind holds in the loop, and start as high as the other half.
   let rounds = counters.iter().map(|(all, most, _)| all / 2 / most);
   let rounds = rounds.min().unwrap_or(i128::MAX).min(MOST_ROUNDS.into());
@@ -621,7 +643,8 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
     }
   }
 
-  let mut checks = oks.iter().map(|ok| ok.0).collect();
+  let mut checks = oks.iter().map(|ok| ok.0).collect::<HashSet<Var>>();
+  checks.extend(sums.iter().map(|sum| sum.0));
   let is_short = match rounds >= FEWEST.into() {
     true => ask_within(&mut trends, &mut checks),
     false => size <= MOST_COPIED,
@@ -781,15 +804,19 @@ impl Growth<'_> {
     });
   }
 
+  /// What `v` is in every round, if that's known. For a vector it's how far each of its numbers is from 0, as a sum of
+  /// those can go past either end.
   fn constant(&self, v: Var) -> Option<i128> {
     let mut insts = self.func.blocks.iter().flat_map(|b| &b.insts);
     match insts.find(|i| i.dest == Some(v)).map(|i| &i.op) {
       Some(Op::NumConst(Num::Int(n))) => Some(*n),
+      Some(Op::Vector(VectorOp::Splat, x)) => self.constant(x[0]).map(i128::abs),
       _ => None,
     }
   }
 
   /// The most that `v` ever is, where it's known never to be below 0: a constant, or how many of a mask's answers are so.
+  /// For a vector it's the furthest that any of its numbers can be from 0.
   fn at_most(&self, v: Var) -> Option<i128> {
     // (What a call gave is what's jumped on with, where its body is in place of it.)
     if let Some((block, i)) = self.params.get(&v).filter(|(b, _)| *b != self.head) {
@@ -802,6 +829,22 @@ impl Growth<'_> {
         Kind::Mask(count) => Some(count.into()),
         _ => None,
       },
+      // Four products of a `u8` and an `i8`.
+      Some(Op::Vector(VectorOp::Dot4, _)) => Some(4 * 255 * 128),
+      // (One below 0 is a large number of a type that has none.)
+      Some(Op::Vector(VectorOp::Convert, from)) => {
+        match (self.func.kind(from[0]), self.func.kind(v)) {
+          (Kind::Vector(from, _), Kind::Vector(to, _))
+            if from.is_int()
+              && to.bits() > from.bits()
+              && (to.is_signed() || !from.is_signed()) =>
+          {
+            let all = Range::of_kind(Kind::Num(from))?;
+            Some(all.hi.max(-all.lo))
+          }
+          _ => None,
+        }
+      }
       // (Every type of integer holds as many as there can be.)
       Some(Op::Convert(from)) if self.func.kind(v).is_integer() => {
         let is_count = matches!(
@@ -839,6 +882,12 @@ impl Growth<'_> {
           0
         }
         Op::Arith(ArithOp::Add, a, b) => self.sum(*a, *b, path)?,
+        Op::Vector(VectorOp::Arith(ArithOp::Add), of) => self.sum(of[0], of[1], path)?,
+        Op::Vector(VectorOp::Splat, _) => {
+          let n = self.constant(v)?;
+          self.starts.push(Start::Known(n));
+          0
+        }
         Op::Field(of, i) => {
           let path: Vec<usize> = std::iter::once(*i).chain(path.iter().copied()).collect();
           self.of(*of, &path)?

@@ -918,7 +918,34 @@ fn check_kinds(
           (1, is_vector && is_one && count_of(of(0)) == count_of(gives))
         }
         VectorOp::Low | VectorOp::High => (1, is_vector && half_of(of(0), gives)),
-        VectorOp::Join => (2, is_vector && alike && half_of(gives, of(0))),
+        VectorOp::Join | VectorOp::Interleave => (2, is_vector && alike && half_of(gives, of(0))),
+        VectorOp::Swizzle(places) => {
+          let count = count_of(of(0));
+          let there = places.iter().all(|p| u32::from(*p) < count);
+          let is_whole = places.len() == count as usize;
+          (1, is_vector && keeps && there && is_whole)
+        }
+        VectorOp::Dot4 | VectorOp::Dot2 => {
+          use tycheck::typed_hir::NumTy::{I16, I32, I8, U8};
+          let (a, b, each) = match what {
+            VectorOp::Dot4 => (U8, I8, 4),
+            _ => (I16, I16, 2),
+          };
+          let count = count_of(of(0));
+          let takes =
+            of(0) == Some(Kind::Vector(a, count)) && of(1) == Some(Kind::Vector(b, count));
+          (2, takes && gives == Some(Kind::Vector(I32, count / each)))
+        }
+        VectorOp::Lookup => {
+          use tycheck::typed_hir::NumTy::{I8, U8};
+          let is_table = matches!(of(0), Some(Kind::Vector(I8 | U8, 16)));
+          let places = matches!(of(1), Some(Kind::Vector(U8, _)));
+          let as_many = count_of(gives) == count_of(of(1));
+          (
+            2,
+            is_table && places && as_many && number_of(gives) == number_of(of(0)),
+          )
+        }
       };
       if args.len() != count || !fits {
         errors.push(format!("`{}` doesn't take or give these", op));

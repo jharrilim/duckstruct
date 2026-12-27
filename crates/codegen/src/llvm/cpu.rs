@@ -28,7 +28,9 @@ pub(crate) const MAY_HAVE_WIDE: bool = cfg!(target_arch = "x86_64");
 pub(crate) fn widen(context: &Context, f: FunctionValue, wide: Wide) {
   let features = match wide {
     Wide::W256 => "+avx2,+fma,+popcnt",
-    Wide::W512 => "+avx2,+fma,+popcnt,+avx512f,+avx512dq,+avx512bw,+avx512vl",
+    Wide::W512 => {
+      "+avx2,+fma,+popcnt,+avx512f,+avx512dq,+avx512bw,+avx512vl,+avx512vbmi,+avx512vnni"
+    }
   };
   let attributes = [
     context.create_string_attribute("target-features", features),
