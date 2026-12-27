@@ -1,0 +1,15 @@
+Option::Some { value: "1" }
+Option::None
+Result::Ok { value: [1, 2] }
+Result::Ok { value: b"abc" }
+["a=1", "b=2"]
+7
+click
+[1, 2]
+[{ a: { b: [1, null] } }, 5, "x"]
+false
+{ b: [1, null] }
+(true, true)
+["ab"]
+true
+later

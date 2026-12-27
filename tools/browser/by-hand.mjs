@@ -23,6 +23,14 @@ export const TYPES = {
   // Only a document has no text.
   "Element.textContent": "string",
   "Document.createElement": "ElementOf<local_name>",
+  // (Numbers only for a program that asks for those, and there they're the numbers' bytes.)
+  "ImageData.data": "Uint8ClampedArray",
+  // The promises are new, and few browsers give them.
+  ...Object.fromEntries(
+    ["Element", "Window"].flatMap((type) =>
+      ["scroll", "scrollBy", "scrollTo", "scrollIntoView"].map((js) => [`${type}.${js}`, "nothing"]),
+    ),
+  ),
 };
 
 // Members of a type that the definitions give to one it inherits from, to be told apart there:
@@ -48,5 +56,27 @@ export const HANDLERS = {
 // browsers send: a checkbox's `input` isn't an `InputEvent`.
 export const EVENTS = { blur: "FocusEvent", focus: "FocusEvent", input: "Event" };
 
+// What a method writes to, of what it's given: arrays can't change here, so it gives that one.
+export const FILLS = {
+  "AnalyserNode.getByteFrequencyData": ["array"],
+  "AnalyserNode.getByteTimeDomainData": ["array"],
+  "AnalyserNode.getFloatFrequencyData": ["array"],
+  "AnalyserNode.getFloatTimeDomainData": ["array"],
+  "AudioBuffer.copyFromChannel": ["destination"],
+  "Crypto.getRandomValues": ["array"],
+  "WebGLRenderingContext.readPixels": ["pixels"],
+  "WebGL2RenderingContext.readPixels": ["pixels", "dstData"],
+  "WebGL2RenderingContext.getBufferSubData": ["dstBuffer"],
+};
+
 // Members that aren't declared though they could be, and why. The page lists them.
-export const LEFT_OUT = {};
+export const LEFT_OUT = {
+  // They write to what they're given, but to several, or once a promise has come.
+  "AudioData.copyTo": "fills",
+  "BiquadFilterNode.getFrequencyResponse": "fills",
+  "EncodedAudioChunk.copyTo": "fills",
+  "EncodedVideoChunk.copyTo": "fills",
+  "IIRFilterNode.getFrequencyResponse": "fills",
+  "TextEncoder.encodeInto": "fills",
+  "VideoFrame.copyTo": "fills",
+};

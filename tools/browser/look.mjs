@@ -47,8 +47,7 @@ function look(members) {
   };
   const at = (name) => {
     try {
-      // (One in another name, `WebAssembly.Module`, is looked for there.)
-      return globalThis[name] ?? globalThis.WebAssembly?.[name];
+      return name.split(".").reduce((at, part) => at?.[part], globalThis);
     } catch {
       return undefined;
     }

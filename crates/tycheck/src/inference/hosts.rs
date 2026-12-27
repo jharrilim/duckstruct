@@ -6,17 +6,23 @@
 //! up here, by the names they're declared with, and their types worked out where they're used: a
 //! page uses few of the thousands there are.
 
-use hir::host::{HostItem, HostMember, HostMemberIs, HostSignature, HostTable};
+use hir::host::{HostItem, HostMember, HostMemberIs, HostSignature, HostTable, FILLED, LOOP};
 use hir::ty::TypeExpr;
 
 use super::*;
-use crate::typed_hir::HostOp;
+use crate::typed_hir::{HostOp, HostTypes};
 
 /// The strings known to be given for a call's parameters, by name: what `EventOf<type>` is.
-type Known = Vec<(String, Option<Rc<str>>)>;
+pub type Known = Vec<(String, Option<Rc<str>>)>;
+
+/// What `attempt` is declared as: it's no function of the browser's.
+pub const ATTEMPT: &str = "!attempt";
 
 /// How far a name may be from another for that to be what was meant.
 const MISSPELT: usize = 3;
+
+/// How many strings are all told, where another was given.
+const MOST_WORDS: usize = 8;
 
 impl TyCheck {
   /// What the program declares of the browser's.
@@ -42,20 +48,32 @@ impl TyCheck {
           let object = self.ty_db.expr(&args[0]).ty();
           for one in object.each().iter() {
             let Ty::Host(lineage) = one else { continue };
-            let of = lineage.iter().find(|name| match self.hosts.get(&***name) {
-              Some(HostItem::Type(ty)) => ty.members.iter().any(|m| m.js == *js),
-              _ => false,
-            });
-            used.extend(of.map(|of| format!("{}.{}", hir::own_name(of), js)));
+            let of = lineage
+              .iter()
+              .find_map(|name| match self.hosts.get(&**name) {
+                Some(HostItem::Type(ty)) => {
+                  ty.members.iter().any(|m| m.js == *js).then_some(&ty.js)
+                }
+                _ => None,
+              });
+            used.extend(of.map(|of| format!("{}.{}", of, js)));
           }
         }
         HostOp::New(js) => {
           used.insert(format!("{}.new", js));
         }
+        HostOp::Call(js) if js == ATTEMPT => {}
         HostOp::Call(js) => {
           used.insert(js.clone());
         }
-        HostOp::Global(_) | HostOp::Function(_) | HostOp::Method { .. } | HostOp::SetAny(_) => {}
+        // (`document` is the window's.)
+        HostOp::Global(js) => {
+          used.insert(match js.contains('.') {
+            true => js.clone(),
+            false => format!("Window.{}", js),
+          });
+        }
+        HostOp::Function(_) | HostOp::Method { .. } | HostOp::Each | HostOp::SetAny(_) => {}
       }
     }
     used
@@ -63,6 +81,9 @@ impl TyCheck {
 
   /// The type of a browser object, `name`, with those it inherits from.
   pub(super) fn host_named(&self, name: &str) -> Option<Ty> {
+    if matches!(self.hosts.get(name), Some(HostItem::Any)) {
+      return Some(Ty::Host([Name::new(name)].into()));
+    }
     let mut lineage: Vec<Name> = Vec::new();
     let mut at = name;
     while let Some(HostItem::Type(ty)) = self.hosts.get(at) {
@@ -91,10 +112,12 @@ impl TyCheck {
 
   /// `ty`, as a call says it is: `EventOf<type>` is what the string given for `type` picks, or
   /// what any other does.
-  fn picked(&self, ty: &TypeExpr, known: &Known) -> TypeExpr {
+  pub fn picked(&self, ty: &TypeExpr, known: &Known) -> TypeExpr {
     let pick = |t: &TypeExpr| self.picked(t, known);
     let boxed = |t: &Option<Box<TypeExpr>>| t.as_ref().map(|t| Box::new(pick(t)));
     match ty {
+      // (A call says which it is: see `host_formals`.)
+      TypeExpr::Named { path, .. } if path == &[FILLED] => TypeExpr::Missing,
       TypeExpr::Named { path, args, span } => {
         let cases = match path.as_slice() {
           [name] => match self.hosts.get(name) {
@@ -140,27 +163,323 @@ impl TyCheck {
     self.resolve_type(&ty, module_map)
   }
 
-  /// What `ty` takes: an `Option`'s value may be given as it is.
-  fn host_takes(ty: Ty) -> Ty {
-    let some = ty.each().iter().find_map(|m| match m {
-      Ty::Instance(name, args, _) if name.ends_with("Option::Some") => args.first().cloned(),
-      _ => None,
-    });
-    match some {
-      Some(some) => Ty::union([some, ty]),
-      None => ty,
+  /// Whether `ty` is any value of JavaScript's.
+  pub(super) fn is_any_js(&self, ty: &Ty) -> bool {
+    match ty {
+      Ty::Host(lineage) => matches!(self.hosts.get(&*lineage[0]), Some(HostItem::Any)),
+      _ => false,
     }
   }
 
-  /// The same for `given`, which when it's an `Option` is to be one itself.
-  fn host_takes_of(&self, ty: Ty, given: TypedDatabaseIdx) -> Ty {
+  /// Whether `ty` is a type of the browser's whose values may equal the program's own: any value, or
+  /// options, which are objects.
+  pub(super) fn host_of_any_kind(&self, ty: &Ty) -> bool {
+    matches!(ty, Ty::Host(lineage) if self.is_any_js(ty) || self.is_options(lineage))
+  }
+
+  /// What `name` stands for, if it's one of some strings, or what crosses as another type.
+  pub(super) fn host_alias(&self, name: &str) -> Option<TypeExpr> {
+    match self.hosts.get(name)? {
+      HostItem::Crosses { ty, .. } => Some(ty.clone()),
+      HostItem::Words(_) => Some(TypeExpr::Named {
+        path: vec!["string".to_string()],
+        args: Vec::new(),
+        span: TextRange::default(),
+      }),
+      _ => None,
+    }
+  }
+
+  /// What a function gives that writes to a `given`, which it takes as a `ty`: the one of the
+  /// buffers that `ty` may be which `given` crosses as.
+  fn written_to(&self, ty: &TypeExpr, given: &Ty) -> TypeExpr {
+    let element = match given {
+      Ty::Bytes(_) => None,
+      Ty::Array(array) => match array.element().num_ty() {
+        Some(number) => Some(crate::typed_hir::settled(number)),
+        None => return ty.clone(),
+      },
+      _ => return ty.clone(),
+    };
+    let is = |ty: &TypeExpr, name: &str| matches!(ty, TypeExpr::Named { path, .. } if path.last().is_some_and(|n| n == name));
+    let fits = |name: &str| match (self.hosts.get(name), element) {
+      (Some(HostItem::Crosses { ty, .. }), None) => is(ty, "bytes"),
+      (Some(HostItem::Crosses { ty, .. }), Some(number)) => {
+        matches!(ty, TypeExpr::Array(of) if is(of, number.name()))
+      }
+      _ => false,
+    };
+    let bare = match ty {
+      TypeExpr::Named { args, .. } if is(ty, "Option") && args.len() == 1 => &args[0],
+      ty => ty,
+    };
+    // (Any of them: `BufferSource`.)
+    let named = match bare {
+      TypeExpr::Named { path, .. } => path.last().and_then(|name| self.hosts.get(name)),
+      _ => None,
+    };
+    let any = match named {
+      Some(HostItem::Crosses { ty, .. }) => ty,
+      _ => bare,
+    };
+    let one = match any {
+      TypeExpr::Union(of) => of.iter().find(|ty| match ty {
+        TypeExpr::Named { path, .. } => path.last().is_some_and(|name| fits(name)),
+        _ => false,
+      }),
+      _ => None,
+    };
+    one.unwrap_or(bare).clone()
+  }
+
+  /// What `ty`, declared for what's given to the browser, takes when that's a `given`: an `Option`'s
+  /// value may be given as it is, and options as an object with some of them. What's wrong with
+  /// what's in it goes in `wrong`.
+  fn host_taken(
+    &mut self,
+    ty: &TypeExpr,
+    given: &Ty,
+    whole: bool,
+    module_map: Option<&ModuleMap<'_>>,
+    wrong: &mut Vec<Wrong>,
+  ) -> Ty {
     let of_option = |t: &Ty| match t {
       Ty::Instance(name, ..) => hir::own_name(name).starts_with("Option::"),
       _ => false,
     };
-    match self.ty_db.expr(&given).ty().each().iter().all(of_option) {
-      true => ty,
-      false => Self::host_takes(ty),
+    match ty {
+      TypeExpr::Named { path, args, .. } if path.len() == 1 => {
+        let name = path[0].as_str();
+        if let (true, [of]) = (hir::own_name(name) == "Option", args.as_slice()) {
+          let some = given.each().iter().find_map(|t| match t {
+            Ty::Instance(name, args, _) if name.ends_with("Option::Some") => args.first().cloned(),
+            _ => None,
+          });
+          if given.each().iter().all(of_option) {
+            let some = some.unwrap_or(Ty::Generic);
+            let of = self.host_taken(of, &some, false, module_map, wrong);
+            return self.enum_ty(name, &[of]);
+          }
+          // (As it is where it can be: a union doesn't keep which string one is.)
+          let bare = match given.each().iter().any(of_option) {
+            true => {
+              let bare = given.each().iter().filter(|t| !of_option(t)).cloned();
+              Ty::union(bare.collect::<Vec<_>>())
+            }
+            false => given.clone(),
+          };
+          let of = self.host_taken(of, &bare, whole, module_map, wrong);
+          return match given
+            .each()
+            .iter()
+            .any(|t| of_option(t) || *t == Ty::Generic)
+          {
+            true => Ty::union([of.clone(), self.enum_ty(name, &[of])]),
+            false => of,
+          };
+        }
+        if let ("Task", [of], Ty::Task(gives)) = (name, args.as_slice(), given) {
+          let of = self.host_taken(of, gives, false, module_map, wrong);
+          return Ty::Task(Box::new(of));
+        }
+        match self.hosts.get(name) {
+          Some(HostItem::Words(words)) => {
+            for one in given.each() {
+              if let Ty::String(Some(text)) = one {
+                if !words.iter().any(|w| w == &**text) {
+                  wrong.push(Wrong::Word {
+                    of: hir::own_name(name).to_string(),
+                    text: text.to_string(),
+                    words: words.clone(),
+                  });
+                }
+              }
+            }
+            Ty::String(None)
+          }
+          Some(HostItem::Crosses { ty, .. }) => {
+            let ty = ty.clone();
+            self.host_taken(&ty, given, whole, module_map, wrong)
+          }
+          Some(HostItem::Any) => Ty::Generic,
+          Some(HostItem::Type(item)) if item.options => {
+            let own = self.host_named(name).unwrap_or(Ty::Error);
+            let mut takes = Vec::new();
+            for one in given.each() {
+              takes.push(match self.fields_given(one, module_map) {
+                Some(fields) => self.options_taken(&own, &fields, module_map, wrong),
+                None => own.clone(),
+              });
+            }
+            Ty::union(takes)
+          }
+          _ => self.resolve_type(ty, module_map),
+        }
+      }
+      TypeExpr::Array(of) => {
+        let mut takes = Vec::new();
+        for one in given.each() {
+          match one {
+            Ty::Array(ArrayTy::Elements(each)) => {
+              for each in each.iter() {
+                takes.push(self.host_taken(of, each, false, module_map, wrong));
+              }
+            }
+            Ty::Array(a) => {
+              takes.push(self.host_taken(of, &a.element(), false, module_map, wrong));
+            }
+            _ => {}
+          }
+        }
+        match takes.is_empty() {
+          true => self.resolve_type(ty, module_map),
+          false => Ty::array_of(Ty::union(takes)),
+        }
+      }
+      TypeExpr::Union(of) => {
+        let mut takes = Vec::new();
+        let mut fits = false;
+        let mut least: Option<Vec<Wrong>> = None;
+        for ty in of {
+          let mut own = Vec::new();
+          let ty = self.host_taken(ty, given, whole, module_map, &mut own);
+          fits |= own.is_empty() && self.conforms(given, &ty, module_map);
+          if !own.is_empty() && least.as_ref().is_none_or(|l| own.len() < l.len()) {
+            least = Some(own);
+          }
+          takes.push(ty);
+        }
+        if !fits {
+          wrong.extend(least.into_iter().flatten());
+        }
+        Ty::union(takes)
+      }
+      // One in an object or a list is the browser's to call, with what isn't known here.
+      TypeExpr::Function { .. } if !whole && matches!(given, Ty::Function { .. }) => Ty::Generic,
+      _ => match self.resolve_type(ty, module_map) {
+        // One that doesn't say what it gives may give anything, which nothing is done with.
+        Ty::Function { params, ret } => Ty::Function {
+          params,
+          ret: ret.filter(|ret| !matches!(**ret, Ty::Generic)),
+        },
+        ty => ty,
+      },
+    }
+  }
+
+  /// The fields of `given`, an object of the program's.
+  fn fields_given(
+    &self,
+    given: &Ty,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Vec<(String, Ty)>> {
+    match given {
+      Ty::Object(Some(fields)) => {
+        Some(fields.iter().map(|(n, t)| (n.clone(), t.clone())).collect())
+      }
+      Ty::Instance(name, args, _) if !name.contains("::") => {
+        self.instance_fields(name, args, module_map)
+      }
+      _ => None,
+    }
+  }
+
+  /// What `own`, options, take when an object with these `fields` is given: those fields.
+  fn options_taken(
+    &mut self,
+    own: &Ty,
+    fields: &[(String, Ty)],
+    module_map: Option<&ModuleMap<'_>>,
+    wrong: &mut Vec<Wrong>,
+  ) -> Ty {
+    let Ty::Host(lineage) = own else {
+      return Ty::Error;
+    };
+    let mut takes = FxIndexMap::default();
+    for (name, given) in fields {
+      let Some(HostMember {
+        is: HostMemberIs::Property { ty, .. },
+        ..
+      }) = self.host_member(lineage, name)
+      else {
+        wrong.push(Wrong::Unknown {
+          of: lineage.clone(),
+          field: name.clone(),
+        });
+        continue;
+      };
+      let ty = self.host_taken(&ty, given, false, module_map, wrong);
+      takes.insert(name.clone(), ty);
+    }
+    for at in lineage.iter() {
+      let Some(HostItem::Type(item)) = self.hosts.get(&**at) else {
+        continue;
+      };
+      for member in &item.members {
+        let HostMemberIs::Property { optional, .. } = member.is else {
+          continue;
+        };
+        if !optional && !fields.iter().any(|(name, _)| *name == member.name) {
+          wrong.push(Wrong::Missing {
+            of: own.written().to_string(),
+            field: member.name.clone(),
+          });
+        }
+      }
+    }
+    Ty::Object(Some(takes))
+  }
+
+  /// Reports what's wrong with what's in something given to the browser, at `span`.
+  fn push_wrong(&mut self, wrong: Vec<Wrong>, span: TextRange) {
+    for wrong in wrong {
+      let (code, message, label, help) = match wrong {
+        Wrong::Unknown { of, field } => {
+          let help = self.host_member_meant(&of, &field);
+          let of = Ty::Host(of).written().to_string();
+          (
+            "type::unknown_field",
+            format!("`{}` has no `{}`", of, field),
+            "this has one it doesn't take".to_string(),
+            help,
+          )
+        }
+        Wrong::Missing { of, field } => (
+          "type::missing_field",
+          format!("`{}` needs `{}`", of, field),
+          format!("this has no `{}`", field),
+          None,
+        ),
+        Wrong::Word { of, text, words } => {
+          let near = words
+            .iter()
+            .map(|w| (distance::levenshtein(w, &text), w))
+            .filter(|(far, w)| *far < MISSPELT && *far * 2 < w.len())
+            .min_by_key(|(far, _)| *far)
+            .map(|(_, w)| w);
+          let quoted: Vec<String> = words.iter().map(|w| format!("\"{}\"", w)).collect();
+          let help = match near {
+            Some(near) => Some(format!("did you mean \"{}\"?", near)),
+            None if words.len() <= MOST_WORDS => {
+              let (last, rest) = quoted.split_last().expect("one of some strings");
+              Some(match rest {
+                [] => format!("it can only be {}", last),
+                _ => format!("it can be {} or {}", rest.join(", "), last),
+              })
+            }
+            None => None,
+          };
+          (
+            "type::argument",
+            format!("\"{}\" isn't one of `{}`'s", text, of),
+            "the browser doesn't know this".to_string(),
+            help,
+          )
+        }
+      };
+      let mut diagnostic = Diagnostic::error(code, message, span).with_primary_label(label);
+      diagnostic.help.extend(help);
+      self.diagnostics.push(diagnostic);
     }
   }
 
@@ -168,20 +487,41 @@ impl TyCheck {
   pub(super) fn declare_hosts(&mut self, scope: &mut Scope, module_map: Option<&ModuleMap<'_>>) {
     let hosts = Rc::clone(&self.hosts);
     for (name, item) in hosts.iter() {
+      let mut types = HostTypes::default();
       let (op, ty) = match item {
         HostItem::Global { js, ty } => {
+          types.gives = Some(ty.clone());
           let reported = self.diagnostics.bundle.items.len();
           let ty = self.host_ty(ty, &Known::new(), module_map);
           self.diagnostics.bundle.items.truncate(reported);
           (HostOp::Global(js.clone()), ty)
         }
         HostItem::Function(_) => (HostOp::Function(name.clone()), Ty::Generic),
-        HostItem::Type(_) | HostItem::Names(_) => continue,
+        HostItem::Type(_)
+        | HostItem::Names(_)
+        | HostItem::Words(_)
+        | HostItem::Crosses { .. }
+        | HostItem::Any => continue,
       };
-      let args = Vec::new();
-      let value = self.ty_db.alloc(TypedExpr::Host { op, args, ty });
+      let value = self.host_expr(op, Vec::new(), types, ty);
       scope.define(name.clone(), value);
     }
+  }
+
+  fn host_expr(
+    &mut self,
+    op: HostOp,
+    args: Vec<TypedDatabaseIdx>,
+    types: HostTypes,
+    ty: Ty,
+  ) -> TypedDatabaseIdx {
+    let types = Rc::new(types);
+    self.ty_db.alloc(TypedExpr::Host {
+      op,
+      args,
+      types,
+      ty,
+    })
   }
 
   /// Reports what's wrong with a declaration written in the program. (A module's own is for
@@ -197,18 +537,6 @@ impl TyCheck {
     }
     for ty in item.types() {
       self.host_ty(ty, &Known::new(), module_map);
-    }
-    for ty in item.types() {
-      if let Some(span) = option_inside(ty, true) {
-        self.diagnostics.push(
-          Diagnostic::error(
-            "ffi::declaration",
-            "an `Option` in another type isn't made from `null`".to_string(),
-            span,
-          )
-          .with_primary_label("only one that's the whole type is".to_string()),
-        );
-      }
     }
     let HostItem::Type(ty) = item else {
       return;
@@ -242,6 +570,7 @@ impl TyCheck {
     let ty = self.ty_db.expr(&object).ty();
     let mut found: Option<HostMember> = None;
     let mut tys = Vec::new();
+    let mut written = Vec::new();
     for one in ty.each() {
       let Ty::Host(lineage) = one else {
         continue;
@@ -252,6 +581,7 @@ impl TyCheck {
       };
       if let HostMemberIs::Property { ty, .. } = &member.is {
         tys.push(self.host_ty(ty, &Known::new(), module_map));
+        written.push(ty.clone());
       }
       let alike = match &found {
         None => true,
@@ -293,11 +623,41 @@ impl TyCheck {
         return self.ty_db.alloc(TypedExpr::Error);
       }
     };
-    self.ty_db.alloc(TypedExpr::Host {
-      op,
-      args: vec![object],
-      ty,
-    })
+    let types = HostTypes {
+      gives: union_of(written),
+      ..HostTypes::default()
+    };
+    self.host_expr(op, vec![object], types, ty)
+  }
+
+  /// `iterable`, or where it's a list of the browser's, an array of what's in it now.
+  pub(super) fn each_of_host(
+    &mut self,
+    iterable: TypedDatabaseIdx,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let ty = self.ty_db.expr(&iterable).ty();
+    if !ty.is_host() {
+      return iterable;
+    }
+    let mut gives = Vec::new();
+    for one in ty.each() {
+      let Ty::Host(lineage) = one else { continue };
+      match self.host_member(lineage, LOOP).map(|m| m.is) {
+        Some(HostMemberIs::Method(all)) => gives.extend(all[0].ret.clone()),
+        _ => return iterable,
+      }
+    }
+    let gives = union_of(gives);
+    let ty = match &gives {
+      Some(gives) => self.host_ty(gives, &Known::new(), module_map),
+      None => return iterable,
+    };
+    let types = HostTypes {
+      gives,
+      ..HostTypes::default()
+    };
+    self.host_expr(HostOp::Each, vec![iterable], types, ty)
   }
 
   /// A browser function that's used as a value: called apart from its object it doesn't work, and
@@ -345,7 +705,14 @@ impl TyCheck {
     false
   }
 
-  fn push_no_host_member(&mut self, ty: &Ty, lineage: &[Name], field: &str, span: TextRange) {
+  /// Whether a browser type is options: an object a program makes, with no class.
+  pub(super) fn is_options(&self, lineage: &[Name]) -> bool {
+    let item = lineage.first().and_then(|name| self.hosts.get(&**name));
+    matches!(item, Some(HostItem::Type(ty)) if ty.options)
+  }
+
+  /// For help: the member that `field` was to be, written as JavaScript has it or nearly right.
+  fn host_member_meant(&self, lineage: &[Name], field: &str) -> Option<String> {
     let members = lineage.iter().filter_map(|n| match self.hosts.get(&**n) {
       Some(HostItem::Type(ty)) => Some(&ty.members),
       _ => None,
@@ -367,13 +734,21 @@ impl TyCheck {
         .min_by_key(|(far, _)| *far)
         .map(|(_, m)| m)
     });
-    let help = meant.map(|(name, js)| match *js == field {
+    meant.map(|(name, js)| match *js == field {
       true => format!(
         "it's `{}` here: the browser's names are in snake_case",
         name
       ),
       false => format!("did you mean `{}`?", name),
-    });
+    })
+  }
+
+  fn push_no_host_member(&mut self, ty: &Ty, lineage: &[Name], field: &str, span: TextRange) {
+    let help = self.host_member_meant(lineage, field);
+    let help = match self.is_any_js(&Ty::Host(lineage.into())) {
+      true => Some("find what it is first, with `is`".to_string()),
+      false => help,
+    };
     let one = Ty::Host(lineage.into());
     let label = match ty {
       Ty::Union(_) => format!("this may be {}", crate::english::a(one.written())),
@@ -406,7 +781,7 @@ impl TyCheck {
     ast: &ast::expr::FunctionCall,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    let (name, op, object, signature) = match self.ty_db.expr(callee).clone() {
+    let (name, op, object, signatures) = match self.ty_db.expr(callee).clone() {
       TypedExpr::Host {
         op: HostOp::Function(name),
         ..
@@ -418,8 +793,8 @@ impl TyCheck {
           true => HostOp::New(function.js.clone()),
           false => HostOp::Call(function.js.clone()),
         };
-        let signature = function.signature.clone();
-        (hir::own_name(&name).to_string(), op, None, signature)
+        let signatures = function.signatures.clone();
+        (hir::own_name(&name).to_string(), op, None, signatures)
       }
       TypedExpr::Host {
         op: HostOp::Method { name, js },
@@ -432,10 +807,10 @@ impl TyCheck {
           Some(Ty::Host(lineage)) => self.host_member(lineage, &name),
           _ => None,
         };
-        let Some(HostMemberIs::Method(signature)) = member.map(|m| m.is) else {
+        let Some(HostMemberIs::Method(signatures)) = member.map(|m| m.is) else {
           return self.ty_db.alloc(TypedExpr::Error);
         };
-        (name, HostOp::CallMethod(js), Some(object), signature)
+        (name, HostOp::CallMethod(js), Some(object), signatures)
       }
       _ => return self.ty_db.alloc(TypedExpr::Error),
     };
@@ -452,37 +827,51 @@ impl TyCheck {
       );
       return self.ty_db.alloc(TypedExpr::Error);
     }
-    let HostSignature { params, ret } = signature;
-    let least = params.iter().filter(|p| !p.optional && !p.variadic).count();
-    let variadic = params.last().is_some_and(|p| p.variadic);
-    if args.len() < least || (args.len() > params.len() && !variadic) {
-      self.push_host_arity(&name, least, params.len(), variadic, args.len(), ast.span());
+    let takes = |s: &HostSignature| {
+      let least = s.params.iter().filter(|p| !p.optional && !p.variadic);
+      let variadic = s.params.last().is_some_and(|p| p.variadic);
+      (least.count(), s.params.len(), variadic)
+    };
+    let mut can: Vec<&HostSignature> = signatures.iter().collect();
+    can.retain(|s| {
+      let (least, most, variadic) = takes(s);
+      args.len() >= least && (args.len() <= most || variadic)
+    });
+    if can.is_empty() {
+      let all: Vec<_> = signatures.iter().map(takes).collect();
+      let least = all.iter().map(|t| t.0).min().unwrap_or(0);
+      let most = all.iter().map(|t| t.1).max().unwrap_or(0);
+      let variadic = all.iter().any(|t| t.2);
+      self.push_host_arity(&name, least, most, variadic, args.len(), ast.span());
       return self.ty_db.alloc(TypedExpr::Error);
     }
-    let known: Known = params
-      .iter()
-      .enumerate()
-      .map(|(i, param)| {
-        let given = args.get(i).map(|a| self.ty_db.expr(a).ty());
-        let text = match given {
-          Some(Ty::String(text)) => text,
-          _ => None,
-        };
-        (param.name.clone(), text)
-      })
-      .collect();
-    let mut formals = Vec::with_capacity(args.len());
-    for i in 0..args.len() {
-      let param = &params[i.min(params.len() - 1)];
-      let ty = match self.host_ty(&param.ty, &known, module_map) {
-        // One that doesn't say what it gives may give anything, which nothing is done with.
-        Ty::Function { params, ret } => Ty::Function {
-          params,
-          ret: ret.filter(|ret| !matches!(**ret, Ty::Generic)),
-        },
-        ty => self.host_takes_of(ty, args[i]),
-      };
-      formals.push(ty);
+    // The first that what's given fits, or else the one it comes furthest with.
+    let mut chosen: Option<(usize, HostFormals)> = None;
+    for signature in &can {
+      let formals = self.host_formals(signature, args, module_map);
+      let fit = self.host_fit(&formals, args, module_map);
+      if chosen.as_ref().is_none_or(|(best, _)| fit > *best) {
+        chosen = Some((fit, formals));
+      }
+      if fit == args.len() {
+        break;
+      }
+    }
+    let Some((_, formals)) = chosen else {
+      return self.ty_db.alloc(TypedExpr::Error);
+    };
+    let HostFormals {
+      types,
+      formals,
+      wrong,
+      known,
+    } = formals;
+    if wrong.iter().any(|w| !w.is_empty()) {
+      let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
+      for (i, wrong) in wrong.into_iter().enumerate() {
+        self.push_wrong(wrong, spans.get(i).copied().unwrap_or(ast.span()));
+      }
+      return self.ty_db.alloc(TypedExpr::Error);
     }
     let args: Vec<TypedDatabaseIdx> = args
       .iter()
@@ -506,20 +895,111 @@ impl TyCheck {
     if !self.check_positional_args(&name, &checked, &args, ast, module_map) {
       return self.ty_db.alloc(TypedExpr::Error);
     }
-    let ty = match &ret {
+    let ty = match &types.gives {
       Some(ret) => self.host_ty(ret, &known, module_map),
       None => match &op {
         HostOp::New(js) => self.host_ty_of_class(callee, js),
         _ => Ty::Void,
       },
     };
+    let ty = match (&op, handled.first(), ty) {
+      // The result of what the function gives.
+      (HostOp::Call(js), Some((_, work)), Ty::Union(members)) if js == ATTEMPT => {
+        let gives = self.ty_db.expr(work).ty().deconst();
+        let members = members.iter().map(|m| match m {
+          Ty::Instance(name, args, _) => {
+            let args = [std::slice::from_ref(&gives), &args[1..]].concat();
+            Ty::Instance(*name, args, None)
+          }
+          m => m.clone(),
+        });
+        Ty::union(members.collect::<Vec<_>>())
+      }
+      (_, _, ty) => ty,
+    };
     let first = object.is_some() as usize;
     let args = object.into_iter().chain(args).collect();
-    let call = self.ty_db.alloc(TypedExpr::Host { op, args, ty });
+    let call = self.host_expr(op, args, types, ty);
     for (i, handler) in handled {
       self.handler_calls.insert((call, i + first), handler);
     }
     call
+  }
+
+  /// What `signature` takes when it's given `args`.
+  fn host_formals(
+    &mut self,
+    signature: &HostSignature,
+    args: &[TypedDatabaseIdx],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> HostFormals {
+    let HostSignature { params, ret } = signature;
+    let known: Known = params
+      .iter()
+      .enumerate()
+      .map(|(i, param)| {
+        let given = args.get(i).map(|a| self.ty_db.expr(a).ty());
+        let text = match given {
+          Some(Ty::String(text)) => text,
+          _ => None,
+        };
+        (param.name.clone(), text)
+      })
+      .collect();
+    // One of the things it's given, which it writes to.
+    let fills = ret.as_ref().and_then(|ret| match ret {
+      TypeExpr::Named { path, args, .. } if path == &[FILLED] => match args.as_slice() {
+        [TypeExpr::Named { path, .. }] => params.iter().position(|p| p.name == path[0]),
+        _ => None,
+      },
+      _ => None,
+    });
+    let gives = match fills {
+      Some(at) => {
+        let given = args
+          .get(at)
+          .map_or(Ty::Generic, |a| self.ty_db.expr(a).ty());
+        Some(self.written_to(&params[at].ty, &given))
+      }
+      None => ret.as_ref().map(|ret| self.picked(ret, &known)),
+    };
+    let mut out = HostFormals {
+      types: HostTypes {
+        takes: Vec::new(),
+        gives,
+        fills,
+      },
+      formals: Vec::with_capacity(args.len()),
+      wrong: Vec::with_capacity(args.len()),
+      known,
+    };
+    for (i, arg) in args.iter().enumerate() {
+      let param = &params[i.min(params.len() - 1)];
+      let ty = self.picked(&param.ty, &out.known);
+      let given = self.ty_db.expr(arg).ty();
+      let mut wrong = Vec::new();
+      let formal = self.host_taken(&ty, &given, true, module_map, &mut wrong);
+      out.types.takes.push(ty);
+      out.formals.push(formal);
+      out.wrong.push(wrong);
+    }
+    out
+  }
+
+  /// How many of `args` fit, before one that doesn't.
+  fn host_fit(
+    &self,
+    HostFormals { formals, wrong, .. }: &HostFormals,
+    args: &[TypedDatabaseIdx],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> usize {
+    let fits = |i: usize| {
+      let given = self.ty_db.expr(&args[i]).ty();
+      wrong[i].is_empty()
+        && (self.conforms(&given, &formals[i], module_map)
+          || self.handles(&formals[i], args[i]).is_some())
+    };
+    (0..args.len()).take_while(|i| fits(*i)).count()
   }
 
   /// What `T::new` gives when it doesn't say: a `T`.
@@ -725,11 +1205,8 @@ impl TyCheck {
       || self.is_learned_parameter(&typed);
     if !ty.is_host() && unknown && self.may_be_set(field) {
       // What it is, running tells.
-      return self.ty_db.alloc(TypedExpr::Host {
-        op: HostOp::SetAny(field.clone()),
-        args: vec![typed, given],
-        ty: Ty::Void,
-      });
+      let op = HostOp::SetAny(field.clone());
+      return self.host_expr(op, vec![typed, given], HostTypes::default(), Ty::Void);
     }
     if !ty.is_host() {
       let shown = match hir_db.get_expr(object) {
@@ -746,6 +1223,7 @@ impl TyCheck {
     let TypedExpr::Host {
       op: HostOp::Get(js),
       ty: holds,
+      types,
       ..
     } = self.ty_db.expr(&read).clone()
     else {
@@ -767,8 +1245,15 @@ impl TyCheck {
       );
       return self.ty_db.alloc(TypedExpr::Error);
     }
-    let takes = self.host_takes_of(holds.clone(), given);
     let value_span = hir_db.get_expr(value).span();
+    let written = types.gives.clone().unwrap_or(TypeExpr::Missing);
+    let mut wrong = Vec::new();
+    let own = self.ty_db.expr(&given).ty();
+    let takes = self.host_taken(&written, &own, true, module_map, &mut wrong);
+    if !wrong.is_empty() {
+      self.push_wrong(wrong, value_span);
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
     let given = self.convert_to(given, &takes, value_span);
     let handler = match self.handles(&takes, given) {
       Some((params, ret)) => {
@@ -792,11 +1277,11 @@ impl TyCheck {
       );
       return self.ty_db.alloc(TypedExpr::Error);
     }
-    let set = self.ty_db.alloc(TypedExpr::Host {
-      op: HostOp::Set(js),
-      args: vec![typed, given],
-      ty: Ty::Void,
-    });
+    let types = HostTypes {
+      takes: vec![written],
+      ..HostTypes::default()
+    };
+    let set = self.host_expr(HostOp::Set(js), vec![typed, given], types, Ty::Void);
     if let Some(call) = handler.flatten() {
       self.handler_calls.insert((set, 1), call);
     }
@@ -831,25 +1316,39 @@ impl TyCheck {
   }
 }
 
-/// Where `ty` has an `Option` in another type: a list of what may be missing, say, or what a
-/// function is given. `whole`: whether it's not in another itself.
-fn option_inside(ty: &TypeExpr, whole: bool) -> Option<TextRange> {
-  let inside = |ty: &TypeExpr| option_inside(ty, false);
-  match ty {
-    TypeExpr::Named { path, args, span } => {
-      let is_option = path.last().is_some_and(|n| hir::own_name(n) == "Option");
-      match is_option && !whole {
-        true => Some(*span),
-        false => args.iter().find_map(inside),
-      }
+/// What a call of the browser's takes, by one of its signatures, for what it's given.
+struct HostFormals {
+  types: HostTypes,
+  formals: Vec<Ty>,
+  /// What's wrong in each of what's given.
+  wrong: Vec<Vec<Wrong>>,
+  known: Known,
+}
+
+/// What's wrong with something in what's given to the browser.
+enum Wrong {
+  /// Options that aren't ones of this type.
+  Unknown { of: Rc<[Name]>, field: String },
+  /// One that has to be there.
+  Missing { of: String, field: String },
+  /// A string that isn't one of these.
+  Word {
+    of: String,
+    text: String,
+    words: Vec<String>,
+  },
+}
+
+/// The union of `all`, each once.
+fn union_of(mut all: Vec<TypeExpr>) -> Option<TypeExpr> {
+  let mut each: Vec<TypeExpr> = Vec::new();
+  for ty in all.drain(..) {
+    if !each.contains(&ty) {
+      each.push(ty);
     }
-    TypeExpr::Array(of) => inside(of),
-    TypeExpr::Shape(fields) => fields.iter().find_map(|(_, ty)| inside(ty)),
-    TypeExpr::Function { params, ret } => {
-      let ret = ret.iter().map(|ret| &**ret);
-      params.iter().chain(ret).find_map(inside)
-    }
-    TypeExpr::Union(of) | TypeExpr::Tuple(of) => of.iter().find_map(inside),
-    TypeExpr::CFunction { .. } | TypeExpr::Missing => None,
+  }
+  match each.len() {
+    0 | 1 => each.pop(),
+    _ => Some(TypeExpr::Union(each)),
   }
 }

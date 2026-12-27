@@ -259,6 +259,11 @@ impl TyCheck {
           let args = self.checked_args("Channel", 1, args, span);
           Ty::Channel(Box::new(args.into_iter().next().unwrap_or(Ty::Generic)))
         }
+        _ if self.host_alias(name).is_some() => {
+          self.checked_args(name, 0, args, span);
+          let ty = self.host_alias(name).unwrap_or(TypeExpr::Missing);
+          self.resolve_type(&ty, module_map)
+        }
         _ if self.host_named(name).is_some() => {
           self.checked_args(name, 0, args, span);
           self.host_named(name).unwrap_or(Ty::Error)
@@ -409,6 +414,9 @@ impl TyCheck {
   ) -> bool {
     if Self::mentions_trait(declared) {
       return self.fits(actual, declared);
+    }
+    if self.is_any_js(declared) {
+      return true;
     }
     Ty::assignable_from(actual, declared)
       || (matches!(declared, Ty::Object(_))

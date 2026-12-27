@@ -110,6 +110,14 @@ impl<'l, 'input> Source<'l, 'input> {
     self.word_before_at(0, "type", TokenKind::Identifier)
   }
 
+  /// Whether `= "name" {` is here: what JavaScript calls a type, before what's in it.
+  pub(crate) fn at_equals_string_brace(&self) -> bool {
+    let kinds = [TokenKind::Equals, TokenKind::String, TokenKind::LeftBrace];
+    (0..)
+      .zip(kinds)
+      .all(|(n, kind)| self.peek_nth_kind(n) == Some(kind))
+  }
+
   /// Whether `out`, `take` or `keep` is here before a C function's parameter's type, on one
   /// line.
   pub(crate) fn at_extern_mode(&self) -> bool {

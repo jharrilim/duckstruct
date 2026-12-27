@@ -11,10 +11,20 @@ Duckstruct.Lib.Host =
     // Which struct a value is, where `traits.js` keeps it.
     var STRUCT = Symbol.for("duckstruct.struct");
 
+    // The class called `name`, which may be in another (`WebAssembly.Module`).
+    function classOf(name) {
+      return name.split(".").reduce(function (at, part) {
+        return at === undefined || at === null ? undefined : at[part];
+      }, globalThis);
+    }
+
     // Whether `v` is the browser's: of the type `name`, when it's given. (A type this browser
     // doesn't have has no values.)
     function is(v, name) {
-      if (name !== undefined) return typeof globalThis[name] === "function" && v instanceof globalThis[name];
+      if (name !== undefined) {
+        var type = classOf(name);
+        return typeof type === "function" && v instanceof type;
+      }
       if (v === null || typeof v !== "object" || Array.isArray(v) || v instanceof Uint8Array) return false;
       var of = Object.getPrototypeOf(v);
       // An object made here inherits from `Object.prototype` alone, and a map or a channel has
@@ -27,55 +37,70 @@ Duckstruct.Lib.Host =
       );
     }
 
-    // `v`, or `null` where it's undefined, as the `Option` whose enum is `name`.
-    function option(v, name) {
-      var none = v === null || v === undefined;
-      var made = none ? {} : { value: v };
-      made[STRUCT] = name + (none ? "::None" : "::Some");
-      return made;
+    function tagged(name, value) {
+      value[STRUCT] = name;
+      return value;
     }
 
-    // `v` as the browser takes it: an `Option`'s value, or `null`.
-    function give(v) {
-      var of = v !== null && typeof v === "object" ? v[STRUCT] : undefined;
-      if (typeof of !== "string") return v;
-      if (/(^|\/)Option::Some$/.test(of)) return v.value;
-      return /(^|\/)Option::None$/.test(of) ? null : v;
+    // `v`, or `null` where it's undefined, as the `Option` whose enum is `name`. `of` makes what's in
+    // it the program's, as it does in what follows.
+    function option(v, name, of) {
+      if (v === null || v === undefined) return tagged(name + "::None", {});
+      return tagged(name + "::Some", { value: of ? of(v) : v });
     }
 
-    // Which of `names` is `v`'s: `[js, option, type]`s, without the types where they're alike.
+    // Whether `v` is an object of the program's, or options.
+    function plain(v) {
+      return v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Uint8Array) && !is(v);
+    }
+
+    // Which of `names` is `v`'s: `[js, from, to, type]`s, without the types where they're alike.
     function own(v, names) {
       for (var i = 0; i < names.length; i++) {
-        if (names[i].length < 3 || is(v, names[i][2])) return names[i];
+        if (names[i].length < 4 || is(v, names[i][3])) return names[i];
       }
       return names[0];
     }
 
-    function given(v, name) {
-      return name[1] ? option(v, name[1]) : v;
+    // Whether `v`, whose `field` is wanted, is the browser's: options it gave are an object like any,
+    // but for the names in it.
+    function has(v, field, names) {
+      return is(v) || (plain(v) && !(field in v) && own(v, names)[0] in v);
+    }
+
+    function from(v, name) {
+      return name[1] ? name[1](v) : v;
+    }
+
+    function to(v, name, at) {
+      return name[2][at] ? name[2][at](v) : v;
     }
 
     return {
       is: is,
       option: option,
-      give: give,
+      plain: plain,
       // `v.field`, which the browser has by `names`.
       get: function (v, field, names) {
-        if (!is(v)) return v[field];
+        if (!has(v, field, names)) return v[field];
         var name = own(v, names);
-        return given(v[name[0]], name);
+        return from(v[name[0]], name);
       },
-      set: function (v, field, names, to) {
+      set: function (v, field, names, value) {
         if (!is(v)) {
           Duckstruct.Lib.stop(
             "field `" + field + "` can't be set: only a browser object's properties can",
           );
         }
-        v[own(v, names)[0]] = give(to);
+        var name = own(v, names);
+        v[name[0]] = to(value, name, 0);
       },
       call: function (v, names, args) {
         var name = own(v, names);
-        return given(v[name[0]].apply(v, args.map(give)), name);
+        var given = args.map(function (arg, i) {
+          return to(arg, name, i);
+        });
+        return from(v[name[0]].apply(v, given), name);
       },
     };
   })();

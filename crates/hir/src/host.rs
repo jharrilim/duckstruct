@@ -1,7 +1,7 @@
 //! What JavaScript has, as a module declares it in an `extern "js"` block (docs/design/browser.md):
 //! types whose values the browser makes, with their members, and functions and values of its own.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use data_structures::FxIndexMap;
 use syntax::TextRange;
@@ -28,6 +28,15 @@ pub enum HostItem {
   /// The type each of some strings stands for, and any other: `EventOf<name>` in a function's
   /// type is that of its parameter `name`.
   Names(Vec<(Option<String>, TypeExpr)>),
+  /// One of these strings.
+  Words(Vec<String>),
+  /// What JavaScript calls `js`, which crosses as a `ty`: a `Float32Array`, as an array of numbers.
+  Crosses {
+    js: String,
+    ty: TypeExpr,
+  },
+  /// Any value of JavaScript's.
+  Any,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +46,9 @@ pub struct HostType {
   /// What it inherits from.
   pub parent: Option<TypeExpr>,
   pub members: Vec<HostMember>,
+  /// Whether it's options: made by a program as an object with some of these. One that the browser
+  /// gives is an object without a class.
+  pub options: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -53,8 +65,11 @@ pub enum HostMemberIs {
     ty: TypeExpr,
     /// Whether it can be set.
     set: bool,
+    /// Whether it may not be there. (Its type is then an `Option`.)
+    optional: bool,
   },
-  Method(HostSignature),
+  /// By each of the ways it can be called.
+  Method(Vec<HostSignature>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -63,7 +78,8 @@ pub struct HostFunction {
   pub js: String,
   /// Whether it's called with `new`.
   pub makes: bool,
-  pub signature: HostSignature,
+  /// Each of the ways it can be called.
+  pub signatures: Vec<HostSignature>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -93,13 +109,17 @@ impl HostItem {
         for member in &mut ty.members {
           match &mut member.is {
             HostMemberIs::Property { ty, .. } => out.push(ty),
-            HostMemberIs::Method(signature) => signature.types_mut(&mut out),
+            HostMemberIs::Method(all) => all.iter_mut().for_each(|s| s.types_mut(&mut out)),
           }
         }
       }
-      Self::Function(function) => function.signature.types_mut(&mut out),
-      Self::Global { ty, .. } => out.push(ty),
+      Self::Function(function) => {
+        let all = function.signatures.iter_mut();
+        all.for_each(|s| s.types_mut(&mut out))
+      }
+      Self::Global { ty, .. } | Self::Crosses { ty, .. } => out.push(ty),
       Self::Names(cases) => out.extend(cases.iter_mut().map(|(_, ty)| ty)),
+      Self::Words(_) | Self::Any => {}
     }
     out
   }
@@ -113,13 +133,17 @@ impl HostItem {
         for member in &ty.members {
           match &member.is {
             HostMemberIs::Property { ty, .. } => out.push(ty),
-            HostMemberIs::Method(signature) => signature.types(&mut out),
+            HostMemberIs::Method(all) => all.iter().for_each(|s| s.types(&mut out)),
           }
         }
       }
-      Self::Function(function) => function.signature.types(&mut out),
-      Self::Global { ty, .. } => out.push(ty),
+      Self::Function(function) => {
+        let all = function.signatures.iter();
+        all.for_each(|s| s.types(&mut out))
+      }
+      Self::Global { ty, .. } | Self::Crosses { ty, .. } => out.push(ty),
       Self::Names(cases) => out.extend(cases.iter().map(|(_, ty)| ty)),
+      Self::Words(_) | Self::Any => {}
     }
     out
   }
@@ -152,13 +176,15 @@ impl Database {
   pub(crate) fn lower_extern_js(&mut self, block: ast::stmt::ExternBlock) -> Vec<Stmt> {
     let pub_vis = block.is_pub();
     self.host_names_once(&block);
-    let mut out = Vec::new();
-    let mut add = |name: String, item: HostItem| {
-      out.push(Stmt::Host {
-        name,
-        pub_vis,
-        item,
-      })
+    let mut items: FxIndexMap<String, HostItem> = FxIndexMap::default();
+    let mut add = |name: String, item: HostItem| match (items.get_mut(&name), item) {
+      // Another way to call it.
+      (Some(HostItem::Function(had)), HostItem::Function(more)) => {
+        had.signatures.extend(more.signatures)
+      }
+      (_, item) => {
+        items.insert(name, item);
+      }
     };
     for ty in block.types() {
       let Some(name) = ty.name().map(|n| n.text().to_string()) else {
@@ -171,41 +197,76 @@ impl Database {
         add(name, HostItem::Names(cases.collect()));
         continue;
       }
-      let mut members = Vec::new();
+      let js = ty.symbol().map_or(name.clone(), |(js, _)| js);
+      if let (false, None, Some(words)) = (ty.is_options(), ty.symbol(), ty.words()) {
+        add(name, HostItem::Words(words));
+        continue;
+      }
+      if let Some(crosses) = ty.crosses_as() {
+        let item = match TypeExpr::lower(Some(crosses)) {
+          TypeExpr::Named { path, .. } if path == ["_"] => HostItem::Any,
+          ty => HostItem::Crosses { js, ty },
+        };
+        add(name, item);
+        continue;
+      }
+      let mut members: Vec<HostMember> = Vec::new();
       for property in ty.properties() {
         let Some(member) = property.name().map(|n| n.text().to_string()) else {
           continue;
         };
+        let its_js = property.symbol().map_or(member.clone(), |(js, _)| js);
+        let of_type = |its_js: &str| HostItem::Global {
+          js: format!("{}.{}", js, its_js),
+          ty: TypeExpr::lower(property.ty()),
+        };
+        // (A constant is the type's, and each of its values'.)
+        let is_constant = property.is_let() && !member.contains(|c: char| c.is_lowercase());
+        if property.is_of_type() || is_constant {
+          add(format!("{}::{}", name, member), of_type(&its_js));
+          if property.is_of_type() {
+            continue;
+          }
+        }
         members.push(HostMember {
-          js: property.symbol().map_or(member.clone(), |(js, _)| js),
+          js: its_js,
           name: member,
           is: HostMemberIs::Property {
-            ty: TypeExpr::lower(property.ty()),
-            set: !property.is_let(),
+            ty: match property.is_optional() {
+              true => maybe(TypeExpr::lower(property.ty())),
+              false => TypeExpr::lower(property.ty()),
+            },
+            set: !property.is_let() && !ty.is_options(),
+            optional: property.is_optional(),
           },
         });
       }
       for function in ty.functions() {
-        let Some((member, js, signature, has_self)) = self.host_function(&function) else {
+        let Some((member, its_js, signature, has_self)) = self.host_function(&function) else {
           continue;
         };
         if has_self {
+          let had = members.iter_mut().find(|m| m.name == member);
+          if let Some(HostMemberIs::Method(all)) = had.map(|m| &mut m.is) {
+            all.push(signature);
+            continue;
+          }
           members.push(HostMember {
             name: member,
-            js: js.unwrap_or_else(|| function_name(&function)),
-            is: HostMemberIs::Method(signature),
+            js: its_js.unwrap_or_else(|| function_name(&function)),
+            is: HostMemberIs::Method(vec![signature]),
           });
           continue;
         }
-        let makes = member == "new" && js.is_none();
-        let js = match (makes, js) {
-          (true, _) => name.clone(),
-          (false, js) => format!("{}.{}", name, js.unwrap_or(member.clone())),
+        let makes = member == "new" && its_js.is_none();
+        let js = match (makes, its_js) {
+          (true, _) => js.clone(),
+          (false, its_js) => format!("{}.{}", js, its_js.unwrap_or(member.clone())),
         };
         let function = HostFunction {
           js,
           makes,
-          signature,
+          signatures: vec![signature],
         };
         add(
           format!("{}::{}", name, member),
@@ -213,9 +274,10 @@ impl Database {
         );
       }
       let item = HostType {
-        js: name.clone(),
+        js,
         parent: ty.parent().map(|t| TypeExpr::lower(Some(t))),
         members,
+        options: ty.is_options(),
       };
       add(name, HostItem::Type(item));
     }
@@ -242,43 +304,63 @@ impl Database {
       let function = HostFunction {
         js: js.unwrap_or(name.clone()),
         makes: false,
-        signature,
+        signatures: vec![signature],
       };
       add(name, HostItem::Function(function));
     }
-    out
+    let made = items.into_iter().map(|(name, item)| Stmt::Host {
+      name,
+      pub_vis,
+      item,
+    });
+    made.collect()
   }
 
-  /// Reports what `block` declares twice, and types that inherit from themselves.
+  /// Reports what `block` declares twice, other than a function, which can be called in several
+  /// ways, and types that inherit from themselves.
   fn host_names_once(&mut self, block: &ast::stmt::ExternBlock) {
-    let mut twice = |name: Option<syntax::SyntaxToken>, of: &str, seen: &mut HashSet<String>| {
-      let Some(name) = name else { return };
-      if !seen.insert(name.text().to_string()) {
-        self.foreign_problems.push(ForeignProblem {
-          span: name.text_range(),
-          message: format!("`{}{}` is declared twice", of, name.text()),
-          label: "declared before this".to_string(),
-        });
-      }
-    };
-    let mut seen = HashSet::new();
+    // (`function`: whether it's one, which another function doesn't clash with.)
+    type Seen = HashMap<String, bool>;
+    let mut once =
+      |name: Option<syntax::SyntaxToken>, of: &str, key: &str, function: bool, seen: &mut Seen| {
+        let Some(name) = name else { return };
+        let had = seen.insert(format!("{}{}", key, name.text()), function);
+        if had.is_some_and(|had| !(had && function)) {
+          self.foreign_problems.push(ForeignProblem {
+            span: name.text_range(),
+            message: format!("`{}{}` is declared twice", of, name.text()),
+            label: "declared before this".to_string(),
+          });
+        }
+      };
+    // What's the type's own has names of its own: `Response::json` and a response's `json`.
+    const OWN: &str = "::";
+    let mut seen = Seen::new();
     for ty in block.types() {
       let of = ty.name().map(|n| format!("{}::", n.text()));
-      twice(ty.name(), "", &mut seen);
-      let (of, mut members) = (of.unwrap_or_default(), HashSet::new());
+      once(ty.name(), "", "", false, &mut seen);
+      let (of, mut members) = (of.unwrap_or_default(), Seen::new());
       for property in ty.properties() {
-        twice(property.name(), &of, &mut members);
+        let key = if property.is_of_type() { OWN } else { "" };
+        once(property.name(), &of, key, false, &mut members);
       }
       for function in ty.functions() {
-        twice(function.function().name(), &of, &mut members);
+        let function = function.function();
+        let first = function.params().next();
+        let key = match first.is_some_and(|p| p.text() == "self") {
+          true => "",
+          false => OWN,
+        };
+        once(function.name(), &of, key, true, &mut members);
       }
     }
     for global in block.lets() {
-      twice(global.name(), "", &mut seen);
+      once(global.name(), "", "", false, &mut seen);
     }
     for function in block.functions() {
-      twice(function.function().name(), "", &mut seen);
+      once(function.function().name(), "", "", true, &mut seen);
     }
+    self.host_shapes(block);
     let parents: HashMap<String, String> = block
       .types()
       .filter_map(|ty| match TypeExpr::lower(ty.parent()) {
@@ -300,6 +382,52 @@ impl Database {
           break;
         }
         above = above.and_then(|a| parents.get(a));
+      }
+    }
+  }
+
+  /// Reports what's in a type that only options have, and options that inherit from what isn't any.
+  fn host_shapes(&mut self, block: &ast::stmt::ExternBlock) {
+    let name = |ty: &ast::stmt::ExternType| ty.name().map(|n| n.text().to_string());
+    let options: HashMap<String, bool> = block
+      .types()
+      .filter_map(|ty| Some((name(&ty)?, ty.is_options())))
+      .collect();
+    for ty in block.types() {
+      let Some(own) = ty.name() else { continue };
+      let mut problem = |span: TextRange, message: String, label: &str| {
+        self.foreign_problems.push(ForeignProblem {
+          span,
+          message,
+          label: label.to_string(),
+        })
+      };
+      if !ty.is_options() {
+        for property in ty.properties().filter(|p| p.is_optional()) {
+          let Some(name) = property.name() else {
+            continue;
+          };
+          problem(
+            name.text_range(),
+            format!("`{}::{}` can't be left out", own.text(), name.text()),
+            "only one of some options may be: `type A = { a?: string }`",
+          );
+        }
+      }
+      let parent = ty.parent().map(|parent| TypeExpr::lower(Some(parent)));
+      if let Some(TypeExpr::Named { path, .. }) = parent {
+        let parent = path.join("::");
+        if options.get(&parent).is_some_and(|o| *o != ty.is_options()) {
+          let (one, other) = match ty.is_options() {
+            true => ("is options", "isn't"),
+            false => ("isn't options", "is"),
+          };
+          problem(
+            own.text_range(),
+            format!("`{}` {}, and `{}` {}", own.text(), one, parent, other),
+            "it can't inherit from that",
+          );
+        }
       }
     }
   }
@@ -347,12 +475,55 @@ impl Database {
         variadic,
       });
     }
+    if name == LOOP && (!has_self || !params.is_empty()) {
+      self.foreign_problems.push(ForeignProblem {
+        span: function.span(),
+        message: format!("`{}` takes `self`, and nothing else", LOOP),
+        label: "what a loop goes over is a list: `f for(self): [string]`".to_string(),
+      });
+    }
+    if let Some(TypeExpr::Named { path, args, span }) =
+      ast.return_type().map(|t| TypeExpr::lower(Some(t)))
+    {
+      let fills = |arg: &TypeExpr| match arg {
+        TypeExpr::Named { path, .. } => params.iter().any(|p| [p.name.as_str()] == path[..]),
+        _ => false,
+      };
+      if path == [FILLED] && !(args.len() == 1 && fills(&args[0])) {
+        self.foreign_problems.push(ForeignProblem {
+          span,
+          message: format!(
+            "`{}` doesn't say which of its parameters `{}` fills",
+            FILLED, name
+          ),
+          label: "name one: `f go(a: Float32Array): Filled<a>`".to_string(),
+        });
+      }
+    }
     let signature = HostSignature {
       params,
       ret: ast.return_type().map(|t| TypeExpr::lower(Some(t))),
     };
     let js = function.symbol().map(|(js, _)| js);
     Some((name, js, signature, has_self))
+  }
+}
+
+/// `Filled<array>`: what a function gives that writes to its parameter `array`.
+pub const FILLED: &str = "Filled";
+
+/// The method that says what a loop over one goes over: `f for(self): [Node]`.
+pub const LOOP: &str = "for";
+
+/// `Option<ty>`, unless it's one already.
+fn maybe(ty: TypeExpr) -> TypeExpr {
+  match &ty {
+    TypeExpr::Named { path, .. } if path == &["Option"] => ty,
+    _ => TypeExpr::Named {
+      path: vec!["Option".to_string()],
+      span: ty.span().unwrap_or_default(),
+      args: vec![ty],
+    },
   }
 }
 

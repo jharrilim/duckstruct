@@ -12,7 +12,7 @@ mod coverage;
 pub(crate) mod function_values;
 mod functions;
 mod held;
-mod hosts;
+pub mod hosts;
 mod index;
 mod interpolation;
 pub(crate) mod maps;

@@ -14,9 +14,9 @@ use browser::{ document, window, Element }
 
 **Backends:** JavaScript only. See [Targets](../../cli/#targets) and [In a page](../../cli/#in-a-page).
 
-It has what browsers' own specifications define: some 1,000 types, with over 7,000 properties, methods and
+It has what browsers' own specifications define: over 1,000 types, with nearly 9,000 properties, methods and
 constants. [Browser APIs](../browser-apis/) lists each API, with how much of it is here and how much
-of that is tested. What's missing is mostly what gives a promise or takes options, `fetch` among it.
+of that is tested.
 
 ```duckstruct
 use browser::{ document }
@@ -55,367 +55,22 @@ JavaScript.
 | [`document`](#document) | Is the page the program is in. |
 | [`window`](#window) | Is the window, or the tab, that the page is in. |
 
-The types are the browser's, and aren't listed here: `use browser::{ HTMLInputElement }` has the one that
-MDN calls `HTMLInputElement`.
-
-## Constants
+### Functions
 
 | Name | Description |
 | --- | --- |
-| [`document`](#document) | Is the page the program is in. |
-| [`window`](#window) | Is the window, or the tab, that the page is in. |
+| [`attempt`](#attempt) | Returns what a function gives, or what the browser threw. |
 
-## Types
+### Types
 
-After a member is its name in JavaScript, where that's another. One with a `let` can only be read, and
-the others can be [set](#setting-a-property).
+| Name | Description |
+| --- | --- |
+| [`BrowserError`](#browsererror) | Says why the browser couldn't do something. |
+| [`JsValue`](#jsvalue) | Is any value of JavaScript's. |
 
-### `Document` (type)
-
-```duckstruct nocheck
-type Document: Node {
-  title: string
-  let url: string = "URL"
-  let ready_state: string = "readyState"
-  let hidden: boolean
-  let document_element: Option<Element> = "documentElement"
-  let head: Option<HTMLElement>
-  body: Option<HTMLElement>
-  let active_element: Option<Element> = "activeElement"
-  f create_element(self, local_name: string): ElementOf<local_name> = "createElement"
-  f get_element_by_id(self, id: string): Option<Element> = "getElementById"
-  f query_selector(self, selectors: string): Option<Element> = "querySelector"
-  f has_focus(self): boolean = "hasFocus"
-}
-```
-
-Holds the page.
-
-It inherits from [`Node`](#node), and it's what [`document`](#document) is.
-
-### `Element`
-
-```duckstruct nocheck
-type Element: Node {
-  let tag_name: string = "tagName"
-  let local_name: string = "localName"
-  id: string
-  class_name: string = "className"
-  inner_html: string = "innerHTML"
-  let outer_html: string = "outerHTML"
-  // An element always has text, which a document doesn't.
-  text_content: string = "textContent"
-  let child_element_count: i32 = "childElementCount"
-  let first_element_child: Option<Element> = "firstElementChild"
-  let last_element_child: Option<Element> = "lastElementChild"
-  let previous_element_sibling: Option<Element> = "previousElementSibling"
-  let next_element_sibling: Option<Element> = "nextElementSibling"
-  let client_width: i32 = "clientWidth"
-  let client_height: i32 = "clientHeight"
-  scroll_top: f64 = "scrollTop"
-  scroll_left: f64 = "scrollLeft"
-  f get_attribute(self, name: string): Option<string> = "getAttribute"
-  f set_attribute(self, name: string, value: string) = "setAttribute"
-  f has_attribute(self, name: string): boolean = "hasAttribute"
-  f remove_attribute(self, name: string) = "removeAttribute"
-  f toggle_attribute(self, name: string, force?: boolean): boolean = "toggleAttribute"
-  f matches(self, selectors: string): boolean
-  f closest(self, selectors: string): Option<Element>
-  f query_selector(self, selectors: string): Option<Element> = "querySelector"
-  f append(self, nodes: ...(Node | string))
-  f prepend(self, nodes: ...(Node | string))
-  f before(self, nodes: ...(Node | string))
-  f after(self, nodes: ...(Node | string))
-  f replace_with(self, nodes: ...(Node | string)) = "replaceWith"
-  f replace_children(self, nodes: ...(Node | string)) = "replaceChildren"
-  f remove(self)
-}
-```
-
-Is one tag of the page, with what's in it.
-
-It inherits from [`Node`](#node). Its `text_content` is always a string.
-
-### `ElementOf`
-
-```duckstruct nocheck
-type ElementOf = match {
-  "button" => HTMLButtonElement,
-  "input" => HTMLInputElement,
-  _ => HTMLElement,
-}
-```
-
-Says which type of element a tag makes.
-
-[`Document`](#document-type)'s `create_element` returns one: `document.create_element("input")` is an [`HTMLInputElement`](#htmlinputelement). With a name the checker doesn't know, it's an `HTMLElement`.
-
-### `Event`
-
-```duckstruct nocheck
-type Event {
-  f new(type: string): Event
-  let type: string
-  let target: Option<EventTarget>
-  let current_target: Option<EventTarget> = "currentTarget"
-  let bubbles: boolean
-  let cancelable: boolean
-  let default_prevented: boolean = "defaultPrevented"
-  let is_trusted: boolean = "isTrusted"
-  let time_stamp: f64 = "timeStamp"
-  f prevent_default(self) = "preventDefault"
-  f stop_propagation(self) = "stopPropagation"
-  f stop_immediate_propagation(self) = "stopImmediatePropagation"
-}
-```
-
-Says that something happened.
-
-`Event::new("saved")` makes one of your own, for `dispatch_event`.
-
-### `EventOf`
-
-```duckstruct nocheck
-type EventOf = match {
-  "auxclick" => PointerEvent,
-  "blur" => UIEvent,
-  "click" => PointerEvent,
-  "contextmenu" => PointerEvent,
-  "dblclick" => MouseEvent,
-  "focus" => UIEvent,
-  "keydown" => KeyboardEvent,
-  "keyup" => KeyboardEvent,
-  "mousedown" => MouseEvent,
-  "mouseenter" => MouseEvent,
-  "mouseleave" => MouseEvent,
-  "mousemove" => MouseEvent,
-  "mouseout" => MouseEvent,
-  "mouseover" => MouseEvent,
-  "mouseup" => MouseEvent,
-  "pointercancel" => PointerEvent,
-  "pointerdown" => PointerEvent,
-  "pointerenter" => PointerEvent,
-  "pointerleave" => PointerEvent,
-  "pointermove" => PointerEvent,
-  "pointerout" => PointerEvent,
-  "pointerover" => PointerEvent,
-  "pointerup" => PointerEvent,
-  _ => Event,
-}
-```
-
-Says which type of event each name is of.
-
-A handler given to `add_event_listener` is called with one: that for `"click"` gets a [`PointerEvent`](#pointerevent).
-
-### `EventTarget`
-
-```duckstruct nocheck
-type EventTarget {
-  f new(): EventTarget
-  f add_event_listener(self, type: string, listener: f(EventOf<type>)) = "addEventListener"
-  f remove_event_listener(self, type: string, listener: f(EventOf<type>)) = "removeEventListener"
-  f dispatch_event(self, event: Event): boolean = "dispatchEvent"
-}
-```
-
-Is anything events are sent to.
-
-See [Handlers](#handlers).
-
-### `HTMLButtonElement`
-
-```duckstruct nocheck
-type HTMLButtonElement: HTMLElement {
-  type: string
-  name: string
-  value: string
-  disabled: boolean
-}
-```
-
-Is a `<button>`.
-
-It inherits from [`HTMLElement`](#htmlelement).
-
-### `HTMLElement`
-
-```duckstruct nocheck
-type HTMLElement: Element {
-  title: string
-  lang: string
-  dir: string
-  hidden: boolean
-  inert: boolean
-  draggable: boolean
-  tab_index: i32 = "tabIndex"
-  inner_text: string = "innerText"
-  let offset_parent: Option<Element> = "offsetParent"
-  let offset_top: i32 = "offsetTop"
-  let offset_left: i32 = "offsetLeft"
-  let offset_width: i32 = "offsetWidth"
-  let offset_height: i32 = "offsetHeight"
-  f click(self)
-  f focus(self)
-  f blur(self)
-}
-```
-
-Is an element of HTML, rather than of a picture in it, say.
-
-It inherits from [`Element`](#element).
-
-### `HTMLInputElement`
-
-```duckstruct nocheck
-type HTMLInputElement: HTMLElement {
-  type: string
-  name: string
-  value: string
-  value_as_number: f64 = "valueAsNumber"
-  placeholder: string
-  checked: boolean
-  disabled: boolean
-  required: boolean
-  read_only: boolean = "readOnly"
-  selection_start: Option<i32> = "selectionStart"
-  selection_end: Option<i32> = "selectionEnd"
-  f select(self)
-}
-```
-
-Is an `<input>`.
-
-It inherits from [`HTMLElement`](#htmlelement). `value` is a string whatever its `type` is, and `value_as_number` is `NaN` where it isn't a number's.
-
-### `KeyboardEvent`
-
-```duckstruct nocheck
-type KeyboardEvent: UIEvent {
-  f new(type: string): KeyboardEvent
-  let key: string
-  let code: string
-  let repeat: boolean
-  let is_composing: boolean = "isComposing"
-  let alt_key: boolean = "altKey"
-  let ctrl_key: boolean = "ctrlKey"
-  let meta_key: boolean = "metaKey"
-  let shift_key: boolean = "shiftKey"
-}
-```
-
-Says which key was pressed or let go.
-
-It inherits from [`UIEvent`](#uievent). `key` is what the key writes (`"a"`, `"Enter"`), and `code` which key it is, whatever the layout (`"KeyA"`).
-
-### `MouseEvent`
-
-```duckstruct nocheck
-type MouseEvent: UIEvent {
-  f new(type: string): MouseEvent
-  let client_x: f64 = "clientX"
-  let client_y: f64 = "clientY"
-  let page_x: f64 = "pageX"
-  let page_y: f64 = "pageY"
-  let offset_x: f64 = "offsetX"
-  let offset_y: f64 = "offsetY"
-  let button: i32
-  let buttons: i32
-  let alt_key: boolean = "altKey"
-  let ctrl_key: boolean = "ctrlKey"
-  let meta_key: boolean = "metaKey"
-  let shift_key: boolean = "shiftKey"
-  let related_target: Option<EventTarget> = "relatedTarget"
-}
-```
-
-Says where the mouse was, and which buttons and keys were held.
-
-It inherits from [`UIEvent`](#uievent).
-
-### `Node`
-
-```duckstruct nocheck
-type Node: EventTarget {
-  let node_name: string = "nodeName"
-  let is_connected: boolean = "isConnected"
-  let owner_document: Option<Document> = "ownerDocument"
-  let parent_node: Option<Node> = "parentNode"
-  let parent_element: Option<Element> = "parentElement"
-  let first_child: Option<Node> = "firstChild"
-  let last_child: Option<Node> = "lastChild"
-  let previous_sibling: Option<Node> = "previousSibling"
-  let next_sibling: Option<Node> = "nextSibling"
-  text_content: Option<string> = "textContent"
-  f has_child_nodes(self): boolean = "hasChildNodes"
-  f contains(self, other: Option<Node>): boolean
-  f clone_node(self, subtree?: boolean): Node = "cloneNode"
-  f append_child(self, node: Node): Node = "appendChild"
-  f insert_before(self, node: Node, child: Option<Node>): Node = "insertBefore"
-  f replace_child(self, node: Node, child: Node): Node = "replaceChild"
-  f remove_child(self, child: Node): Node = "removeChild"
-}
-```
-
-Is anything in the page's tree: the document, an element, or some text.
-
-It inherits from [`EventTarget`](#eventtarget).
-
-### `PointerEvent`
-
-```duckstruct nocheck
-type PointerEvent: MouseEvent {
-  f new(type: string): PointerEvent
-  let pointer_id: i32 = "pointerId"
-  let pointer_type: string = "pointerType"
-  let is_primary: boolean = "isPrimary"
-  let width: f64
-  let height: f64
-  let pressure: f64
-}
-```
-
-Says what a mouse, a finger or a pen did.
-
-It inherits from [`MouseEvent`](#mouseevent), and a click is one.
-
-### `UIEvent`
-
-```duckstruct nocheck
-type UIEvent: Event {
-  f new(type: string): UIEvent
-  let view: Option<Window>
-  let detail: i32
-}
-```
-
-Is an event of the person using the page.
-
-It inherits from [`Event`](#event). A click's `detail` is how many there were in a row.
-
-### `Window` (type)
-
-```duckstruct nocheck
-type Window: EventTarget {
-  let document: Document
-  name: string
-  let inner_width: i32 = "innerWidth"
-  let inner_height: i32 = "innerHeight"
-  let scroll_x: f64 = "scrollX"
-  let scroll_y: f64 = "scrollY"
-  let device_pixel_ratio: f64 = "devicePixelRatio"
-  f alert(self, message?: string)
-  f confirm(self, message?: string): boolean
-  f prompt(self, message?: string, initial?: string): Option<string>
-  f request_animation_frame(self, callback: f(f64)): i32 = "requestAnimationFrame"
-  f cancel_animation_frame(self, handle: i32) = "cancelAnimationFrame"
-  f scroll_to(self, x: f64, y: f64) = "scrollTo"
-}
-```
-
-Is what the page is in: its size, how far it's scrolled, and its dialogs.
-
-It inherits from [`EventTarget`](#eventtarget), and it's what [`window`](#window) is.
+The other types are the browser's, and aren't listed here: `use browser::{ HTMLInputElement }` has the one that
+MDN calls `HTMLInputElement`. An editor shows how each member is declared, with a link to its page on MDN and
+which browsers have it.
 
 ## Constants
 
@@ -455,6 +110,67 @@ window.add_event_listener("resize", f() = print(window.inner_width))
 What JavaScript has without saying where from is here too: `window.navigator`, `window.local_storage`,
 `window.set_timeout(...)`.
 
+## Functions
+
+### `attempt`
+
+```duckstruct nocheck
+f attempt(work: f(): T): Result<T, BrowserError>
+```
+
+Returns what `work` gives, or an [`Err`](../prelude/#result) with what the browser threw while it ran.
+
+A method that throws in JavaScript stops the program's code here, as an index out of range does. `attempt` is
+for where that's to be expected, such as with a selector that someone typed. It doesn't catch the program's own
+mistakes.
+
+```duckstruct
+use browser::{ document, attempt }
+
+f find(selector: string) = attempt(f() = document.query_selector(selector))
+
+match find("a[") {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print(error.name),   // SyntaxError
+}
+```
+
+## Types
+
+### `BrowserError`
+
+```duckstruct nocheck
+struct BrowserError { name: string, message: string }
+```
+
+Says why the browser couldn't do something: `name` is what the browser calls the kind of error (`"AbortError"`,
+`"NotAllowedError"`), and `message` what it says of this one.
+
+It's what [`attempt`](#attempt) gives, and [a promise](#promises) that fails. It implements
+[`Error`](../prelude/#error).
+
+### `JsValue`
+
+Is any value of JavaScript's, for what the specifications say nothing more of: what a page's JSON has, an event's
+`detail`, what comes in a message.
+
+Where one is wanted, give anything. Where you're given one, find what it is with `is` or `match`, and then use it
+as that. An object's fields are JavaScript's own, with the names they were made with:
+
+```duckstruct
+use browser::{ Response }
+
+let answer = Response::new("{\"name\": \"Mallard\", \"seen\": [2, 5]}")
+match answer.json().await? {
+  object bird => print(bird.name),   // Mallard
+  string text => print(text),
+  _ => print("something else"),
+}
+```
+
+To read JSON into a struct, with everything in it checked, `decode` its text instead:
+[`json`](../json/).
+
 ## Notes
 
 ### Setting a property
@@ -486,6 +202,8 @@ print(URL::new("https://example.com/a?b=1").pathname)   // /a
 print(Event::new("saved").type)                         // saved
 ```
 
+One that JavaScript has a value on is written the same: `Node.ELEMENT_NODE` is `Node::ELEMENT_NODE`.
+
 What a page is given by name is a type of its own: `document.create_element("canvas")` is an
 `HTMLCanvasElement`. With a name the checker doesn't know, it's an `HTMLElement`.
 
@@ -505,6 +223,77 @@ let body = document.body.expect("the page has no body")
 body.append("some text")
 body.insert_before(document.create_element("hr"), Option::None)   // at the end
 ```
+
+### Promises
+
+What gives a promise in JavaScript gives a [`Task`](../task/) here, to [`await`](../task/). It comes to a
+[`Result`](../prelude/#result): most promises fail in the ordinary course of things, as `fetch` does without a
+network.
+
+```duckstruct
+use browser::{ window }
+
+match window.fetch("/birds.json").await {
+  Result::Ok { value } => print(value.status),
+  Result::Err { error } => print("no answer: ${error.message()}"),
+}
+```
+
+Where that's to stop the program, `?` is shorter: `window.fetch("/birds.json").await?.text().await?`.
+
+### Options
+
+An object of options is an object, with its names in snake_case. Each may be left out, unless the browser needs
+it:
+
+```duckstruct
+use browser::{ document, window }
+
+let body = document.body.expect("the page has no body")
+body.add_event_listener("click", f() = print("the first click"), { once: true })
+window.fetch("/birds", { method: "POST", body: "Mallard", headers: ["x-from": "the pond"] })
+```
+
+A name that isn't one of them is an error, and so is a string where the browser takes one of a few:
+`{ behavior: "smoth" }` says that it can be `"smooth"`.
+
+### Several ways to call one
+
+Some methods can be called in more than one way, and the one that fits is found from what's given:
+`el.scroll_to(0, 100)`, or `el.scroll_to({ top: 100 })`.
+
+### Lists
+
+A `for` loop goes over what JavaScript's would: a `NodeList`, a `class_list`, the headers of a response. It goes
+over what's there when it starts, so what's in it may be removed on the way:
+
+```duckstruct
+use browser::{ document, URL }
+
+for link in document.query_selector_all("a") { print(link.text_content) }
+for (name, value) in URL::new("https://example.com/?a=1&b=2").search_params {
+  print("${name} is ${value}")
+}
+```
+
+One that's a list has `length` and `item(i)` too, but can't be indexed with `[i]`.
+
+### Bytes and numbers
+
+An `ArrayBuffer`, a `DataView` and a `Uint8Array` are `bytes`, and JavaScript's other typed arrays are arrays:
+a `Float32Array` is a `[f32]`. They're copied as they cross, so a program's own never change. Where the browser
+takes any of them, the numbers' type says which one it's given: `[1f32, 0f32]` is a `Float32Array`.
+
+A method that writes to the array it's given returns that one instead:
+
+```duckstruct
+use browser::{ window }
+
+let random = window.crypto.get_random_values([0u32, 0u32])
+print(random)
+```
+
+An object with names of its own in JavaScript, whatever they are, is a `Map<string, T>`.
 
 ### Which type it is
 
@@ -572,7 +361,7 @@ reads `document` or `window`, and in a test reading them fails. The Playground h
 its tests, so keep what you test in a module that doesn't touch the page when it's loaded.
 
 A method that throws in JavaScript, as `query_selector` does for a selector that isn't one, stops the code
-that's running, as an index out of range does.
+that's running, as an index out of range does. [`attempt`](#attempt) gives the error instead.
 
 ### Positions in text
 

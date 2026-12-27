@@ -468,7 +468,13 @@ impl TyCheck {
         self.push_operand_error(op, &lhs_ty, &rhs_ty, ast);
         return self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty: Ty::Error });
       }
-      if matches!(op, hir::BinaryOp::Eq | hir::BinaryOp::Neq) && Self::never_equal(&lhs_ty, &rhs_ty) {
+      // (Any value of JavaScript's may be either.)
+      let any = |ty: &Ty| ty.each().iter().any(|t| self.host_of_any_kind(t));
+      if matches!(op, hir::BinaryOp::Eq | hir::BinaryOp::Neq)
+        && Self::never_equal(&lhs_ty, &rhs_ty)
+        && !any(&lhs_ty)
+        && !any(&rhs_ty)
+      {
         let is_eq = matches!(op, hir::BinaryOp::Eq);
         self.diagnostics.push(
           diagnostics::Diagnostic::warning(
@@ -644,6 +650,7 @@ impl TyCheck {
         (Ty::Trait(_), _) | (_, Ty::Trait(_)) => Ty::Boolean(None),
         // An unknown side might hold anything, so equality can't be decided yet.
         (Ty::Generic, _) | (_, Ty::Generic) => Ty::Boolean(None),
+        (lhs, rhs) if self.host_of_any_kind(&lhs) || self.host_of_any_kind(&rhs) => Ty::Boolean(None),
         _ => Ty::Boolean(Some(false)),
       },
       hir::BinaryOp::Neq => match (lhs_ty, rhs_ty) {
@@ -670,6 +677,7 @@ impl TyCheck {
         (Ty::Object(_) | Ty::Instance(..) | Ty::Trait(_), Ty::Object(_) | Ty::Instance(..) | Ty::Trait(_)) => Ty::Boolean(None),
         (Ty::Trait(_), _) | (_, Ty::Trait(_)) => Ty::Boolean(None),
         (Ty::Generic, _) | (_, Ty::Generic) => Ty::Boolean(None),
+        (lhs, rhs) if self.host_of_any_kind(&lhs) || self.host_of_any_kind(&rhs) => Ty::Boolean(None),
         _ => Ty::Boolean(Some(true)),
       },
       hir::BinaryOp::Lt => match (lhs_ty, rhs_ty) {

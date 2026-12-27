@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { AGAIN, EVENTS, HANDLERS, LEFT_OUT, NAMES, TYPES } from "./by-hand.mjs";
+import { AGAIN, EVENTS, FILLS, HANDLERS, LEFT_OUT, NAMES, TYPES } from "./by-hand.mjs";
 
 const require = createRequire(import.meta.url);
 const webidl = require("webidl2");
@@ -26,11 +26,11 @@ const specs = {}; // Each specification's title and address, by its short name.
 const types = new Map(); // Interfaces and namespaces.
 const mixins = new Map();
 const includes = [];
-const typedefs = new Map();
+const typedefs = new Map([["WindowProxy", { idlType: "Window" }]]);
 const callbacks = new Map();
-const callbackInterfaces = new Set();
-const enums = new Set();
-const dictionaries = new Set();
+const callbackInterfaces = new Map();
+const enums = new Map();
+const dictionaries = new Map();
 
 const attr = (x, name) => (x.extAttrs || []).find((a) => a.name === name);
 
@@ -63,6 +63,9 @@ for (const file of fs.readdirSync(idlDir).filter((f) => f.endsWith(".idl")).sort
           type.spec = spec;
           type.parent = def.inheritance || type.parent;
           type.page = page ?? true;
+          // What it was called before: `SVGPoint`.
+          const before = attr(def, "LegacyWindowAlias")?.rhs.value || [];
+          for (const name of [before].flat()) typedefs.set(name.value ?? name, { idlType: def.name });
           type.unnamed = !!attr(def, "LegacyNoInterfaceObject");
           type.within = attr(def, "LegacyNamespace")?.rhs.value;
         }
@@ -86,14 +89,27 @@ for (const file of fs.readdirSync(idlDir).filter((f) => f.endsWith(".idl")).sort
         callbacks.set(def.name, def);
         break;
       case "callback interface":
-        callbackInterfaces.add(def.name);
+        callbackInterfaces.set(def.name, def.members.find((m) => m.type === "operation"));
+        // What it has besides the function is constants: `NodeFilter::SHOW_ELEMENT`.
+        types.set(def.name, {
+          name: def.name,
+          kind: def.type,
+          spec,
+          parent: null,
+          page: exposed(def) ?? true,
+          members: def.members.filter((m) => m.type === "const").map((idl) => ({ idl, spec, page: true })),
+        });
         break;
       case "enum":
-        enums.add(def.name);
+        enums.set(def.name, def.values.map((v) => v.value));
         break;
-      case "dictionary":
-        dictionaries.add(def.name);
+      case "dictionary": {
+        if (!dictionaries.has(def.name)) dictionaries.set(def.name, { parent: null, members: [] });
+        const options = dictionaries.get(def.name);
+        options.parent = def.inheritance || options.parent;
+        options.members.push(...def.members);
         break;
+      }
     }
   }
 }
@@ -129,46 +145,83 @@ const NUMBERS = {
   "unrestricted double": "f64",
 };
 const STRINGS = new Set(["DOMString", "USVString", "ByteString", "CSSOMString"]);
-const BUFFERS =
-  /^(ArrayBuffer|SharedArrayBuffer|DataView|(Big)?(Ui|I)nt\d+(Clamped)?Array|Float\d+Array|ArrayBufferView|BufferSource|AllowSharedBufferSource)$/;
+// What crosses as bytes, or as an array of numbers: a copy.
+const BUFFERS = {
+  ArrayBuffer: "bytes",
+  SharedArrayBuffer: "bytes",
+  DataView: "bytes",
+  Uint8Array: "bytes",
+  Uint8ClampedArray: "bytes",
+  Int8Array: "[i8]",
+  Int16Array: "[i16]",
+  Uint16Array: "[u16]",
+  Int32Array: "[i32]",
+  Uint32Array: "[u32]",
+  BigInt64Array: "[i64]",
+  BigUint64Array: "[u64]",
+  Float16Array: "[f16]",
+  Float32Array: "[f32]",
+  Float64Array: "[f64]",
+};
+const VIEWS = Object.keys(BUFFERS).filter((n) => !/Buffer|DataView|Clamped/.test(n));
+// Any of them.
+const ANY_BUFFER = /^(ArrayBufferView|BufferSource|AllowSharedBufferSource)$/;
 
 const WHY = {
-  any: "any value",
-  buffers: "bytes and arrays of numbers",
-  dictionary: "options objects",
-  promise: "promises",
-  function: "functions with what they can't be given yet",
-  bigint: "64-bit integers",
-  name: "names that aren't words",
   worker: "only in a worker",
-  static: "values on a type",
-  within: "types inside another name",
+  name: "names that aren't words",
+  fills: "writes to more than one thing it's given, or later",
+  trusted: "trusted types",
+  function: "functions that take any number of things",
+  iterable: "lists that come bit by bit",
   type: "types that aren't declared",
-  iterable: "lists that can be looped over",
 };
 
 const declared = (name) => {
   const type = types.get(name);
-  return type && type.kind === "interface" && type.page && !type.within;
+  return type && type.kind === "interface" && type.page;
 };
+// A type's name here: one that's in another's is called after both (`WebAssemblyModule`).
+const dsName = (name) => `${types.get(name)?.within || ""}${name}`;
+const jsName = (name) => (types.get(name)?.within ? `${types.get(name).within}.${name}` : name);
+
+// What's declared besides the types, each once something has it: options, sets of strings and buffers.
+const others = new Map();
+function needs(name, make) {
+  if (!others.has(name)) {
+    others.set(name, []);
+    others.set(name, make());
+  }
+  return name;
+}
+
+function options(name) {
+  const { parent, members } = dictionaries.get(name);
+  const own = members.flatMap((m) => {
+    const type = typed(m.idlType, "both");
+    const [here, by] = [snake(m.name), snake(m.name) === m.name ? "" : ` = ${string(m.name)}`];
+    if (type.why || !/^\w+$/.test(m.name)) return [];
+    return [`    ${here}${m.required ? "" : "?"}: ${whole(type)}${by}`];
+  });
+  const from = parent ? `: ${needs(parent, () => options(parent))}` : "";
+  return own.length ? [`  type ${name}${from} = {`, ...own, "  }"] : [`  type ${name}${from} = {}`];
+}
+
+const JS_VALUE = () => needs("JsValue", () => ["  type JsValue = _"]);
 
 // `t`, `way`: whether it's given to the browser (`in`), from it (`out`), or both, as a
 // property that's set is.
-function typed(t, way, inside = false) {
-  let out = written(t, way, inside);
-  if (out.why) return out;
-  if (t.nullable) out = { ...out, none: true };
-  // Only the whole of a type can be an `Option`.
-  if (inside && out.none) return { why: "function" };
-  return out;
+function typed(t, way) {
+  const out = written(t, way);
+  return !out.why && t.nullable ? { ...out, none: true } : out;
 }
 
-function written(t, way, inside) {
+function written(t, way) {
   if (t.union) {
-    const each = t.idlType.map((one) => typed(one, way, false));
+    const each = t.idlType.map((one) => typed(one, way));
     const known = each.filter((one) => !one.why);
     // Fewer than it takes can be given it; all that it may be has to be known.
-    const trusted = t.idlType.filter((one) => /^Trusted/.test(one.idlType));
+    const trusted = t.idlType.filter((one) => way !== "in" && /^Trusted/.test(one.idlType));
     const left = t.idlType.filter((one, i) => each[i].why && !trusted.includes(one));
     if (!known.length || (way !== "in" && left.length)) return each.find((one) => one.why);
     const names = [];
@@ -176,65 +229,90 @@ function written(t, way, inside) {
       if (each[i].why || trusted.includes(one)) return;
       for (const name of each[i].each || [each[i].ds]) if (!names.includes(name)) names.push(name);
     });
+    // (What nearly any program gives comes first.)
+    if (names.some((n) => /^Trusted/.test(n))) names.sort((a, b) => /^Trusted/.test(a) - /^Trusted/.test(b));
     // A number is one type, the widest of them.
-    const numbers = names.filter((n) => /^[iuf]\d+$/.test(n));
+    const numbers = names.filter((n) => /^[iuf]\d+$/.test(n) && n !== "i64");
     if (numbers.length > 1) {
       const others = names.filter((n) => !numbers.includes(n));
       names.splice(0, names.length, "f64", ...others);
     }
     if (!names.length) return { why: "type" };
+    // (Any value is one of any others.)
+    if (names.includes("JsValue")) return { ds: "JsValue", each: ["JsValue"] };
     return {
       ds: names.join(" | "),
       each: names,
       none: each.some((one) => one.none),
-      less: left.length + trusted.length > 0 || each.some((one) => one.less),
+      less: trusted.length ? "trusted" : left.length ? each.find((one) => one.why).why : each.find((one) => one.less)?.less,
     };
   }
   const name = t.idlType;
   if (t.generic) {
     const [of] = t.idlType;
     if (t.generic === "sequence" || t.generic === "FrozenArray") {
-      const one = typed(of, way, true);
+      const one = typed(of, way);
       if (one.why) return one;
-      return { ds: `[${one.ds}]`, less: one.less };
+      // (Lists of strings in a list are pairs, wherever there are any: a name and a value.)
+      if (one.ds === "[string]") return { ds: "[(string, string)]" };
+      return { ds: `[${whole(one)}]`, less: one.less };
     }
-    if (t.generic === "Promise") return { why: "promise" };
-    if (t.generic === "record") return { why: "dictionary" };
+    if (t.generic === "ObservableArray") return written({ generic: "FrozenArray", idlType: [of] }, way);
+    if (t.generic === "Promise") {
+      const one = of.idlType === "undefined" ? { ds: "_" } : typed(of, way);
+      if (one.why) return one;
+      // (What a program gives has no error the browser knows of.)
+      const ds = way === "in" ? `Task<${whole(one)}>` : `Task<Result<${whole(one)}, BrowserError>>`;
+      return { ds, less: one.less };
+    }
+    if (t.generic === "record") {
+      const one = typed(t.idlType[1], way);
+      return one.why ? one : { ds: `Map<string, ${whole(one)}>`, less: one.less };
+    }
+    // (A list is one, all there at once.)
+    if (way === "in") return written({ generic: "sequence", idlType: [of] }, way);
     return { why: "iterable" };
   }
   if (NUMBERS[name]) return { ds: NUMBERS[name] };
   if (name === "boolean") return { ds: "boolean" };
   if (name === "undefined") return { ds: "", each: [], none: true };
-  if (name === "bigint") return { why: "bigint" };
-  if (name === "any" || name === "object" || name === "symbol") return { why: "any" };
-  if (STRINGS.has(name) || enums.has(name)) return { ds: "string" };
-  if (BUFFERS.test(name)) return { why: "buffers" };
-  if (typedefs.has(name)) return typed(typedefs.get(name), way, inside);
-  if (dictionaries.has(name)) return { why: "dictionary" };
-  if (callbacks.has(name)) return called(callbacks.get(name), way);
-  if (callbackInterfaces.has(name)) return { why: "function" };
-  if (declared(name)) return { ds: name };
+  if (name === "bigint") return { ds: "i64" };
+  if (name === "any" || name === "object" || name === "symbol") return { ds: JS_VALUE() };
+  if (STRINGS.has(name)) return { ds: "string" };
+  if (enums.has(name)) {
+    const words = enums.get(name).map(string).join(" | ");
+    return { ds: needs(name, () => [`  type ${name} = ${words}`]) };
+  }
+  if (BUFFERS[name]) return { ds: needs(name, () => [`  type ${name} = ${BUFFERS[name]}`]) };
+  if (ANY_BUFFER.test(name)) {
+    for (const view of VIEWS) written({ idlType: view }, way);
+    return { ds: needs("BufferSource", () => [`  type BufferSource = ${VIEWS.join(" | ")}`]) };
+  }
+  if (typedefs.has(name)) return typed(typedefs.get(name), way);
+  if (dictionaries.has(name)) return { ds: needs(name, () => options(name)) };
+  if (callbacks.has(name)) return called(callbacks.get(name));
+  if (callbackInterfaces.has(name)) return called(callbackInterfaces.get(name));
+  if (declared(name)) return { ds: dsName(name) };
   return { why: types.has(name) && !types.get(name).page ? "worker" : "type" };
 }
 
 // The type of a function the browser calls. (Any function will do where one that takes and
 // gives anything is wanted, so it's given nothing.)
-function called(callback, way) {
+function called(callback) {
   if (callback.name === "Function" || callback.name === "VoidFunction") return { ds: "f()" };
-  if (way === "out") return { why: "function" };
   const params = [];
   for (const param of callback.arguments) {
     if (param.variadic) return { why: "function" };
-    const type = typed(param.idlType, "out", true);
-    if (type.why) return { why: "function" };
-    params.push(type.ds);
+    const type = typed(param.idlType, "out");
+    if (type.why) return type;
+    params.push(whole(type));
   }
   const ret = callback.idlType;
   // (What a handler gives isn't looked at, where it may be anything.)
   if (ret.idlType === "undefined" || ret.idlType === "any") return { ds: `f(${params.join(", ")})` };
-  const gives = typed(ret, "in", true);
-  if (gives.why || gives.each?.length > 1) return { why: "function" };
-  return { ds: `f(${params.join(", ")}): ${gives.ds}` };
+  const gives = typed(ret, "in");
+  if (gives.why) return gives;
+  return { ds: `f(${params.join(", ")}): ${gives.each?.length > 1 && !gives.none ? `(${gives.ds})` : whole(gives)}` };
 }
 
 const whole = (type) => (type.none ? `Option<${type.ds}>` : type.ds);
@@ -296,7 +374,7 @@ function params(args, owner, name) {
       less.push(type.why);
       break;
     }
-    if (type.less) less.push("type");
+    if (type.less) less.push(type.less);
     const ds = whole(type);
     const label = snake(arg.name);
     if (arg.variadic) out.push(`${label}: ...${type.each?.length > 1 ? `(${ds})` : ds}`);
@@ -309,10 +387,12 @@ function method(owner, name, m, self) {
   const js = m.name;
   const given = params(m.arguments, owner, js);
   if (given.why) return given;
-  const known = TYPES[`${owner}.${js}`];
+  const fills = FILLS[`${owner}.${js}`];
+  const filled = fills && m.arguments.find((a) => fills.includes(a.name));
+  const known = filled ? `Filled<${snake(filled.name)}>` : TYPES[`${owner}.${js}`];
   let ret = "";
-  if (known) ret = `: ${known}`;
-  else if (m.type === "constructor") ret = `: ${owner}`;
+  if (known) ret = known === "nothing" ? "" : `: ${known}`;
+  else if (m.type === "constructor") ret = `: ${dsName(owner)}`;
   else {
     const type = typed(m.idlType, "out");
     if (type.why) return type;
@@ -337,8 +417,8 @@ function member(owner, js, all, kind) {
     return type.why ? type : { line: `let ${name}: ${type.ds}${by}` };
   }
   if (m.type === "attribute") {
-    if (m.special === "static" || kind === "namespace") return { why: "static" };
-    const set = !m.readonly;
+    const own = m.special === "static" || kind === "namespace";
+    const set = !m.readonly && !own;
     const known = TYPES[`${owner}.${js}`];
     let type = known ? { ds: known } : null;
     if (!type && m.idlType.idlType === "EventHandler") {
@@ -346,29 +426,35 @@ function member(owner, js, all, kind) {
     }
     type ??= typed(m.idlType, set ? "both" : "out");
     if (type.why) return type;
-    return { line: `${set ? "" : "let "}${name}: ${whole(type)}${by}`, less: type.less ? ["type"] : [] };
+    return { line: `${own ? "let ::" : set ? "" : "let "}${name}: ${whole(type)}${by}`, less: type.less ? [type.less] : [] };
   }
   const self = m.special !== "static" && kind !== "namespace" && m.type !== "constructor";
   const each = all.map(({ idl }) => method(owner, name, idl, self));
   const can = each.filter((one) => one.line);
   if (!can.length) return each[0];
-  // The first with all it takes, or the one that takes most.
-  const most = [...can].sort((a, b) => b.params.length - a.params.length)[0];
-  const one = can.find((c) => !c.less.length) || most;
-  // Another that takes one thing more is the same, with that left out.
-  let merged = 1;
+  // One that takes one thing more than another is the same, with that left out.
+  const kept = [];
   for (const more of can) {
-    const n = one.params.length;
-    if (more === one || more.less.length || more.params.length !== n + 1 || more.ret !== one.ret) continue;
     const [last] = more.params.slice(-1);
-    if (one.params.some((p, i) => p !== more.params[i]) || !/^\w+: (?!\.\.\.)/.test(last)) continue;
-    one.params.push(last.replace(":", "?:"));
-    one.all.push(last.replace(":", "?:"));
-    one.line = one.write(one.all);
-    merged += 1;
+    const less = kept.find(
+      (one) =>
+        !more.less.length &&
+        !one.less.length &&
+        more.params.length === one.params.length + 1 &&
+        more.ret === one.ret &&
+        one.params.every((p, i) => p === more.params[i]) &&
+        /^\w+: (?!\.\.\.)/.test(last),
+    );
+    if (!less) {
+      if (!kept.some((one) => one.line === more.line)) kept.push(more);
+      continue;
+    }
+    less.params.push(last.replace(":", "?:"));
+    less.all.push(last.replace(":", "?:"));
+    less.line = less.write(less.all);
   }
-  const others = each.length > merged ? ["overloads"] : [];
-  return { line: one.line, less: [...one.less, ...others] };
+  const without = each.filter((one) => !one.line).map((one) => one.why);
+  return { line: kept.map((one) => one.line).join("\n"), less: [...kept.flatMap((one) => one.less), ...without] };
 }
 
 for (const [into, from] of includes) {
@@ -383,6 +469,48 @@ for (const [into, all] of Object.entries(AGAIN)) {
     if (!again) throw new Error(`by-hand.mjs: ${from} has no ${js}`);
     types.get(into).members.push({ ...again, again: true });
   }
+}
+
+// What a type like a map or a set has, which the definitions say in one word. What a loop goes over
+// isn't counted: JavaScript has it under names like `entries` and `forEach`.
+const as = ({ idlType, generic, union, nullable }, but) => ({ idlType, generic, union, nullable, ...but });
+const operation = (name, ret, args = {}) => ({
+  type: "operation",
+  name,
+  idlType: typeof ret === "string" ? { idlType: ret } : ret,
+  arguments: Object.entries(args).map(([name, idlType]) => ({ name, idlType, optional: false, variadic: false })),
+  extAttrs: [],
+});
+for (const type of types.values()) {
+  const [list] = type.members.filter((m) => /^(maplike|setlike)$/.test(m.idl.type));
+  if (!list) continue;
+  const [key, value] = list.idl.idlType;
+  const has = [
+    { type: "attribute", name: "size", idlType: { idlType: "unsigned long" }, readonly: true, extAttrs: [] },
+    operation("has", "boolean", { key }),
+  ];
+  if (value) has.push(operation("get", as(value, { nullable: true }), { key }));
+  if (!list.idl.readonly) {
+    has.push(value ? operation("set", "undefined", { key, value }) : operation("add", "undefined", { key }));
+    has.push(operation("delete", "boolean", { key }), operation("clear", "undefined"));
+  }
+  const own = new Set(type.members.map((m) => m.idl.name));
+  type.members.push(...has.filter((m) => !own.has(m.name)).map((idl) => ({ ...list, idl })));
+}
+// What a loop over one of these goes over.
+function loop(type) {
+  const list = type.members.find((m) => m.page && /^(iterable|maplike|setlike)$/.test(m.idl.type) && !m.idl.async);
+  if (list) {
+    const each = list.idl.idlType.map((t) => typed(t, "out"));
+    if (each.some((t) => t.why)) return [];
+    const of = each.map(whole);
+    return [`f for(self): [${of.length > 1 ? `(${of.join(", ")})` : of[0]}]`];
+  }
+  const at = type.members.find((m) => m.idl.special === "getter" && /^unsigned long/.test(m.idl.arguments[0].idlType.idlType));
+  if (!at || !type.members.some((m) => m.idl.name === "length")) return [];
+  // (There's one at each place.)
+  const of = typed(as(at.idl.idlType, { nullable: false }), "out");
+  return of.why ? [] : [`f for(self): [${of.ds}]`];
 }
 
 // The properties of `element.style`, which the definitions have as "one for each CSS property".
@@ -429,9 +557,10 @@ for (const typeName of names) {
     const onPage = all.filter((m) => m.page);
     let got;
     if (!type.page || !onPage.length) got = { why: "worker" };
-    else if (type.within) got = { why: "within" };
     else got = member(typeName, js, onPage, type.kind);
-    const name = got.line && (all[0].idl.type === "const" ? js : snake(js));
+    // What's the type's own has names of its own.
+    const isOwn = key !== js || js === "new";
+    const name = got.line && `${isOwn ? "::" : ""}${all[0].idl.type === "const" ? js : snake(js)}`;
     if (name && seen.has(name)) {
       // One the page has twice, as a value on the type and as a method of its objects.
       clashes.push(`${typeName}.${js} and ${seen.get(name)}`);
@@ -439,7 +568,7 @@ for (const typeName of names) {
     }
     if (got.line) {
       seen.set(name, js);
-      out.push(got.line);
+      out.push(...got.line.split("\n"));
     }
     const [first] = all;
     if (first.again) continue;
@@ -450,9 +579,9 @@ for (const typeName of names) {
       kind: first.idl.type,
       status: got.line ? (got.less?.length ? "partly" : "declared") : "left out",
       why: [...new Set(got.line ? got.less : [got.why])].filter(Boolean).join(", "),
-      types: [typeName],
+      types: [jsName(typeName)],
       css: first.css,
-      declares: got.line ? name : "",
+      declares: got.line ? name.replace("::", "") : "",
     };
     // A mixin's is one member, however many types have it: as it is in the one it's best in.
     const before = rows.get(id);
@@ -460,19 +589,21 @@ for (const typeName of names) {
     else {
       const rank = ["left out", "partly", "declared"];
       const best = rank.indexOf(row.status) > rank.indexOf(before.status) ? row : before;
-      rows.set(id, { ...best, types: [...before.types, typeName] });
+      rows.set(id, { ...best, types: [...before.types, jsName(typeName)] });
     }
   }
   // How it's written as a string, which the definitions have without a name.
   if (type.members.some((m) => m.page && m.idl.special === "stringifier") && !seen.has("to_string")) {
     out.push('f to_string(self): string = "toString"');
   }
-  const has = type.kind === "namespace" ? out.length > 0 : declared(typeName);
+  out.push(...loop(type));
+  const has = type.kind === "interface" ? declared(typeName) : out.length > 0;
   if (!has) continue;
   named.set(typeName, seen);
-  const parent = type.parent && declared(type.parent) ? `: ${type.parent}` : "";
-  if (!out.length) lines.push(`  type ${typeName}${parent} {}`);
-  else lines.push(`  type ${typeName}${parent} {`, ...out.map((l) => `    ${l}`), "  }");
+  const parent = type.parent && declared(type.parent) ? `: ${dsName(type.parent)}` : "";
+  const by = type.within ? ` = ${string(jsName(typeName))}` : "";
+  if (!out.length) lines.push(`  type ${dsName(typeName)}${parent}${by} {}`);
+  else lines.push(`  type ${dsName(typeName)}${parent}${by} {`, ...out.map((l) => `    ${l}`), "  }");
 }
 
 // Nor may one have the name of another that the type inherits.
@@ -484,6 +615,10 @@ for (const [typeName, names] of named) {
     }
   }
 }
+
+const taken = [...others.keys()].filter((name) => named.has(name));
+if (taken.length) throw new Error(`both a type and options: ${taken}`);
+for (const name of [...others.keys()].sort()) lines.push(...others.get(name));
 
 const elements = await require("@webref/elements").listAll();
 const tags = elements.html.elements.filter((e) => declared(e.interface));
@@ -518,13 +653,14 @@ fs.writeFileSync(
 pub extern "js" {
   let document: Document
   let window: Window
+  f attempt(work: f(): _): Result<_, BrowserError> = "!attempt"
 ${[...table("ElementOf", elementOf, "HTMLElement"), ...table("EventOf", eventCases(eventOf), "Event"), ...table("PageEventOf", eventCases(eventInPage), "Event"), ...lines].join("\n")}
 }
 `,
 );
 
 // What MDN has of each member in Chrome, Firefox and Safari: `yes`, `no`, or `?` where it
-// doesn't have the member.
+// doesn't have the member. And its page there, for each of its types.
 const mdn = JSON.parse(fs.readFileSync(require.resolve("@mdn/browser-compat-data"), "utf8"));
 function inAll({ support }) {
   const has = (browser) => {
@@ -534,19 +670,32 @@ function inAll({ support }) {
   };
   return ["chrome", "firefox", "safari"].every(has) ? "yes" : "no";
 }
+const MDN = "https://developer.mozilla.org/docs/";
+const known = (entry) => [inAll(entry), (entry.mdn_url || "").replace(MDN, "")];
+const UNKNOWN = ["?", ""];
 function supported(row) {
   const property = row.css && mdn.css.properties[row.css]?.__compat;
-  if (row.css) return property ? inAll(property) : "?";
+  if (row.css) return property ? known(property) : UNKNOWN;
   const js = row.id.slice(row.id.indexOf(".") + 1).replace(/^static /, "");
-  for (const type of row.types) {
-    const api = mdn.api[type] || (type === "Window" && mdn.api);
+  // (An event that any element has is listed as an `Element`'s, or an `HTMLElement`'s.)
+  const types = js.startsWith("on") ? ["Element", "HTMLElement"] : [];
+  const each = row.types.map((type) => listed(row, js, [type]));
+  const [has] = each.find((e) => e !== UNKNOWN) || listed(row, js, types);
+  const pages = each.map((e) => (e === UNKNOWN ? listed(row, js, types) : e)[1] || "-");
+  return [has, pages.every((p) => p === "-") ? "" : pages.join(" ")];
+}
+function listed(row, js, types) {
+  for (const type of types) {
+    const api =
+      mdn.api[type] || mdn.webassembly.api[type.split(".").pop()] || (type === "Window" && mdn.api);
     if (!api) continue;
-    const key = row.kind === "constructor" ? type : js;
+    const key = row.kind === "constructor" ? type.split(".").pop() : js;
     const event = js.startsWith("on") && api[`${js.slice(2)}_event`];
-    const entry = api[key] || api[`${key}_static`] || event || (type === "Window" && mdn.api[key]);
-    if (entry?.__compat) return inAll(entry.__compat);
+    const own = api[`${key}_static`];
+    const entry = (row.id.includes(".static ") && own) || api[key] || own || event || (type === "Window" && mdn.api[key]);
+    if (entry?.__compat) return known(entry.__compat);
   }
-  return "?";
+  return UNKNOWN;
 }
 
 const tsv = [...rows.values()].sort((a, b) => (a.spec === b.spec ? (a.id < b.id ? -1 : 1) : a.spec < b.spec ? -1 : 1));
@@ -554,9 +703,10 @@ fs.writeFileSync(
   path.join(here, "members.tsv"),
   [
     "# Written by generate.mjs: each member there is, with where it's defined, whether it's declared, what",
-    "# that waits for, its name here, the types that have it, and whether MDN says all three browsers do.",
-    "spec\tmember\tkind\tstatus\twaits for\tname\ttypes\tmdn",
-    ...tsv.map((r) => [r.spec, r.id, r.kind, r.status, r.why, r.declares, r.types.join(" "), supported(r)].join("\t")),
+    "# that waits for, its name here, the types that have it, whether MDN says all three browsers do, and",
+    "# its page there (or each type's).",
+    "spec\tmember\tkind\tstatus\twaits for\tname\ttypes\tmdn\tpage",
+    ...tsv.map((r) => [r.spec, r.id, r.kind, r.status, r.why, r.declares, r.types.join(" "), ...supported(r)].join("\t")),
     "",
   ].join("\n"),
 );
@@ -565,21 +715,6 @@ fs.writeFileSync(
   path.join(here, "specs.json"),
   JSON.stringify(Object.fromEntries(Object.entries(specs).filter(([s]) => used.has(s))), null, 1) + "\n",
 );
-
-// One type's name for two of the browser's, one of them inherited.
-for (const name of names.filter(declared)) {
-  const known = new Map();
-  for (const at of lineage(name)) {
-    for (const m of types.get(at).members) {
-      if (!COUNTED.has(m.idl.type) || m.idl.type === "constructor" || !m.idl.name) continue;
-      const here = m.idl.type === "const" ? m.idl.name : snake(m.idl.name);
-      if (known.has(here) && known.get(here) !== m.idl.name) {
-        clashes.push(`${name}: ${m.idl.name} and ${known.get(here)}`);
-      }
-      known.set(here, m.idl.name);
-    }
-  }
-}
 
 const count = (status) => tsv.filter((r) => r.status === status).length;
 console.log(`${tsv.length} members: ${count("declared")} declared, ${count("partly")} partly, ${count("left out")} left out`);

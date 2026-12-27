@@ -1,6 +1,7 @@
 #![allow(dead_code, unused)]
 
 pub mod builtins;
+mod crossing;
 mod function_values;
 mod hosts;
 mod owned;
@@ -329,6 +330,8 @@ pub struct JsGenerator<'tycheck> {
   /// Expressions worked out already, for a call that's written in two ways, by the names they
   /// have in it (see `hosts.rs`).
   stand_ins: RefCell<HashMap<TypedDatabaseIdx, String>>,
+  /// The browser's options whose names are being written, as those in them are.
+  within_options: RefCell<Vec<String>>,
   /// How many `with let` bodies are around what's being generated.
   closing_depth: Cell<usize>,
   /// How many functions have their own tokens, for naming them.
@@ -433,6 +436,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       cancels: Cell::new(false),
       let_go: RefCell::new(std::collections::HashSet::new()),
       stand_ins: RefCell::default(),
+      within_options: RefCell::default(),
       dynamic_trait_uses: RefCell::new(HashSet::new()),
       blocking_trait_uses: RefCell::new(HashSet::new()),
       sync_mode: Cell::new(false),

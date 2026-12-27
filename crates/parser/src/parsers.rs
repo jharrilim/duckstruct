@@ -1320,32 +1320,67 @@ fn extern_items(p: &mut Parser, item: fn(&mut Parser)) {
   }
 }
 
-/// `type Name: Parent { members }`, each part but the name perhaps left out, or `type Name =
-/// match { "name" => Type, _ => Type }`: the type each of some strings stands for.
+/// `type Name: Parent { members }`, each part but the name perhaps left out, and perhaps with `=
+/// "itsName"` before the members. Or what else can be called something:
+///
+/// - `type Name = match { "name" => Type, _ => Type }`: the type each of some strings stands for.
+/// - `type Name = { name: Type; other?: Type }`: options.
+/// - `type Name = "one" | "other"`: one of some strings.
+/// - `type Name = Type`: what's a `Name` there, and crosses as a `Type`.
 fn extern_js_type(p: &mut Parser) {
   let m = p.start();
   let word = p.start();
   p.bump();
   word.complete(p, SyntaxKind::ExternMode);
   p.bump();
-  if p.at(TokenKind::Equals) {
-    p.bump();
-    p.expect(TokenKind::Match);
-    p.bump();
-    extern_cases(p);
-    m.complete(p, SyntaxKind::ExternType);
-    return;
-  }
   if p.at(TokenKind::Colon) {
     type_annotation(p);
+  }
+  if p.at(TokenKind::Equals) {
+    if p.source.at_equals_string_brace() {
+      extern_symbol(p);
+    } else {
+      p.bump();
+      match p.peek() {
+        Some(TokenKind::Match) => {
+          p.bump();
+          extern_cases(p);
+        }
+        Some(TokenKind::LeftBrace) => extern_items(p, extern_property),
+        Some(TokenKind::String) => {
+          p.bump();
+          while p.at(TokenKind::Pipe) {
+            p.bump();
+            p.expect(TokenKind::String);
+            p.bump();
+          }
+        }
+        _ => {
+          type_expr(p);
+        }
+      }
+      m.complete(p, SyntaxKind::ExternType);
+      return;
+    }
   }
   if p.at(TokenKind::LeftBrace) {
     extern_items(p, |p| match p.peek() {
       // (`f: number` is a property.)
-      Some(TokenKind::Function) if p.source.peek_next_kind() != Some(TokenKind::Colon) => {
+      Some(TokenKind::Function)
+        if !matches!(
+          p.source.peek_next_kind(),
+          Some(TokenKind::Colon | TokenKind::Question)
+        ) =>
+      {
         extern_js_function(p)
       }
-      Some(_) if p.at(TokenKind::Let) || p.source.peek_next_kind() == Some(TokenKind::Colon) => {
+      Some(_)
+        if p.at(TokenKind::Let)
+          || matches!(
+            p.source.peek_next_kind(),
+            Some(TokenKind::Colon | TokenKind::Question)
+          ) =>
+      {
         extern_property(p)
       }
       _ => p.expected_kinds_extend(&[TokenKind::Function, TokenKind::Let, TokenKind::Identifier]),
@@ -1391,16 +1426,30 @@ fn extern_cases(p: &mut Parser) {
   }
 }
 
-/// `name: Type`, or `let name: Type` for one that's only read, perhaps `= "itsName"`.
+/// `name: Type`, or `let name: Type` for one that's only read, perhaps `= "itsName"`. `name?: Type`
+/// may not be there, and `let ::name: Type` is the type's own.
 fn extern_property(p: &mut Parser) {
   let m = p.start();
-  if p.at(TokenKind::Let) && p.source.peek_next_kind() != Some(TokenKind::Colon) {
+  if p.at(TokenKind::Let)
+    && !matches!(
+      p.source.peek_next_kind(),
+      Some(TokenKind::Colon | TokenKind::Question)
+    )
+  {
     p.bump();
+    if p.at(TokenKind::DoubleColon) {
+      p.bump();
+    }
   }
   if p.at_any_name() || p.peek().is_some_and(TokenKind::is_word) {
     p.bump_name();
   } else {
     p.expect(TokenKind::Identifier);
+  }
+  if p.at(TokenKind::Question) {
+    let optional = p.start();
+    p.bump();
+    optional.complete(p, SyntaxKind::ExternOptional);
   }
   if p.at(TokenKind::Colon) {
     type_annotation(p);

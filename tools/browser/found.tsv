@@ -448,6 +448,8 @@ GravitySensor.new	chromium
 LinearAccelerationSensor.new	chromium
 XRAnchor.anchorSpace	chromium
 XRAnchor.delete	chromium
+XRAnchorSet.has	chromium
+XRAnchorSet.size	chromium
 XRFrame.createAnchor	chromium
 XRFrame.trackedAnchors	chromium
 XRHitTestResult.createAnchor	chromium
@@ -716,11 +718,13 @@ FontFaceSet.add	chromium firefox webkit
 FontFaceSet.check	chromium firefox webkit
 FontFaceSet.clear	chromium firefox webkit
 FontFaceSet.delete	chromium firefox webkit
+FontFaceSet.has	chromium firefox webkit
 FontFaceSet.load	chromium firefox webkit
 FontFaceSet.onloading	chromium firefox webkit
 FontFaceSet.onloadingdone	chromium firefox webkit
 FontFaceSet.onloadingerror	chromium firefox webkit
 FontFaceSet.ready	chromium firefox webkit
+FontFaceSet.size	chromium firefox webkit
 FontFaceSet.status	chromium firefox webkit
 FontFaceSetLoadEvent.fontfaces	chromium firefox
 FontFaceSetLoadEvent.new	chromium firefox
@@ -768,10 +772,21 @@ CSSFontFaceDescriptors.unicode-range	firefox webkit
 CSSFontFaceDescriptors.unicodeRange	firefox webkit
 CSSFontFaceRule.style	chromium firefox webkit
 CSS.highlights	chromium firefox webkit
+Highlight.add	chromium firefox webkit
+Highlight.clear	chromium firefox webkit
+Highlight.delete	chromium firefox webkit
+Highlight.has	chromium firefox webkit
 Highlight.new	chromium firefox webkit
 Highlight.priority	chromium firefox webkit
+Highlight.size	chromium firefox webkit
 Highlight.type	chromium firefox webkit
+HighlightRegistry.clear	chromium firefox webkit
+HighlightRegistry.delete	chromium firefox webkit
+HighlightRegistry.get	chromium firefox webkit
+HighlightRegistry.has	chromium firefox webkit
 HighlightRegistry.highlightsFromPoint	chromium firefox
+HighlightRegistry.set	chromium firefox webkit
+HighlightRegistry.size	chromium firefox webkit
 SVGClipPathElement.clipPathUnits	chromium firefox webkit
 SVGClipPathElement.transform	chromium firefox webkit
 SVGMaskElement.height	chromium firefox webkit
@@ -1548,6 +1563,11 @@ ViewTransition.transitionRoot	chromium
 ViewTransition.types	chromium firefox webkit
 ViewTransition.updateCallbackDone	chromium firefox webkit
 ViewTransition.waitUntil	chromium
+ViewTransitionTypeSet.add	chromium firefox webkit
+ViewTransitionTypeSet.clear	chromium firefox webkit
+ViewTransitionTypeSet.delete	chromium firefox webkit
+ViewTransitionTypeSet.has	chromium firefox webkit
+ViewTransitionTypeSet.size	chromium firefox webkit
 Viewport.segments	chromium
 Window.viewport	chromium
 CSS.escape	chromium firefox webkit
@@ -1948,6 +1968,22 @@ Node.previousSibling	chromium firefox webkit
 Node.removeChild	chromium firefox webkit
 Node.replaceChild	chromium firefox webkit
 Node.textContent	chromium firefox webkit
+NodeFilter.FILTER_ACCEPT	chromium firefox webkit
+NodeFilter.FILTER_REJECT	chromium firefox webkit
+NodeFilter.FILTER_SKIP	chromium firefox webkit
+NodeFilter.SHOW_ALL	chromium firefox webkit
+NodeFilter.SHOW_ATTRIBUTE	chromium firefox webkit
+NodeFilter.SHOW_CDATA_SECTION	chromium firefox webkit
+NodeFilter.SHOW_COMMENT	chromium firefox webkit
+NodeFilter.SHOW_DOCUMENT	chromium firefox webkit
+NodeFilter.SHOW_DOCUMENT_FRAGMENT	chromium firefox webkit
+NodeFilter.SHOW_DOCUMENT_TYPE	chromium firefox webkit
+NodeFilter.SHOW_ELEMENT	chromium firefox webkit
+NodeFilter.SHOW_ENTITY	chromium firefox webkit
+NodeFilter.SHOW_ENTITY_REFERENCE	chromium firefox webkit
+NodeFilter.SHOW_NOTATION	chromium firefox webkit
+NodeFilter.SHOW_PROCESSING_INSTRUCTION	chromium firefox webkit
+NodeFilter.SHOW_TEXT	chromium firefox webkit
 NodeIterator.detach	chromium firefox webkit
 NodeIterator.filter	chromium firefox webkit
 NodeIterator.nextNode	chromium firefox webkit
@@ -2169,6 +2205,9 @@ FileSystemEntry.name	firefox webkit
 FileSystemFileEntry.file	firefox webkit
 HTMLInputElement.webkitEntries	chromium firefox webkit
 HTMLInputElement.webkitdirectory	chromium firefox webkit
+EventCounts.get	chromium firefox webkit
+EventCounts.has	chromium firefox webkit
+EventCounts.size	chromium firefox webkit
 Performance.eventCounts	chromium firefox webkit
 Performance.interactionCount	chromium firefox webkit
 PerformanceEventTiming.cancelable	chromium firefox webkit
@@ -2754,6 +2793,11 @@ CustomElementRegistry.initialize	chromium firefox webkit
 CustomElementRegistry.new	chromium firefox
 CustomElementRegistry.upgrade	chromium firefox webkit
 CustomElementRegistry.whenDefined	chromium firefox webkit
+CustomStateSet.add	chromium firefox webkit
+CustomStateSet.clear	chromium firefox webkit
+CustomStateSet.delete	chromium firefox webkit
+CustomStateSet.has	chromium firefox webkit
+CustomStateSet.size	chromium firefox webkit
 DOMParser.new	chromium firefox webkit
 DOMParser.parseFromString	chromium firefox webkit
 DOMStringList.contains	chromium firefox webkit
@@ -4024,6 +4068,9 @@ Keyboard.lock	chromium
 Keyboard.unlock	chromium
 Navigator.keyboard	chromium
 Keyboard.getLayoutMap	chromium
+KeyboardLayoutMap.get	chromium
+KeyboardLayoutMap.has	chromium
+KeyboardLayoutMap.size	chromium
 LargestContentfulPaint.element	chromium firefox webkit
 LargestContentfulPaint.id	chromium firefox webkit
 LargestContentfulPaint.loadTime	chromium firefox webkit
@@ -5434,6 +5481,9 @@ AudioParam.setTargetAtTime	chromium firefox webkit
 AudioParam.setValueAtTime	chromium firefox webkit
 AudioParam.setValueCurveAtTime	chromium firefox webkit
 AudioParam.value	chromium firefox webkit
+AudioParamMap.get	chromium firefox webkit
+AudioParamMap.has	chromium firefox webkit
+AudioParamMap.size	chromium firefox webkit
 AudioPlaybackStats.averageLatency	chromium
 AudioPlaybackStats.maximumLatency	chromium
 AudioPlaybackStats.minimumLatency	chromium
@@ -6653,6 +6703,8 @@ GPUShaderModule.getCompilationInfo	chromium
 GPUShaderStage.COMPUTE	chromium webkit
 GPUShaderStage.FRAGMENT	chromium webkit
 GPUShaderStage.VERTEX	chromium webkit
+GPUSupportedFeatures.has	chromium
+GPUSupportedFeatures.size	chromium
 GPUSupportedLimits.maxBindGroups	chromium
 GPUSupportedLimits.maxBindGroupsPlusVertexBuffers	chromium
 GPUSupportedLimits.maxBindingsPerBindGroup	chromium
@@ -6710,6 +6762,8 @@ GPUUncapturedErrorEvent.error	chromium
 GPUUncapturedErrorEvent.new	chromium
 GPUValidationError.new	chromium
 NavigatorGPU.gpu	chromium
+WGSLLanguageFeatures.has	chromium
+WGSLLanguageFeatures.size	chromium
 DOMException.ABORT_ERR	chromium firefox webkit
 DOMException.DATA_CLONE_ERR	chromium firefox webkit
 DOMException.DOMSTRING_SIZE_ERR	chromium firefox webkit
@@ -6749,10 +6803,16 @@ MIDIAccess.sysexEnabled	chromium firefox
 MIDIConnectionEvent.new	chromium firefox
 MIDIConnectionEvent.port	chromium firefox
 MIDIInput.onmidimessage	chromium firefox
+MIDIInputMap.get	chromium firefox
+MIDIInputMap.has	chromium firefox
+MIDIInputMap.size	chromium firefox
 MIDIMessageEvent.data	chromium firefox
 MIDIMessageEvent.new	chromium firefox
 MIDIOutput.clear	firefox
 MIDIOutput.send	chromium firefox
+MIDIOutputMap.get	chromium firefox
+MIDIOutputMap.has	chromium firefox
+MIDIOutputMap.size	chromium firefox
 MIDIPort.close	chromium firefox
 MIDIPort.connection	chromium firefox
 MIDIPort.id	chromium firefox
@@ -6918,6 +6978,9 @@ RTCSessionDescription.new	chromium firefox
 RTCSessionDescription.sdp	chromium firefox
 RTCSessionDescription.toJSON	chromium firefox
 RTCSessionDescription.type	chromium firefox
+RTCStatsReport.get	chromium firefox
+RTCStatsReport.has	chromium firefox
+RTCStatsReport.size	chromium firefox
 RTCTrackEvent.new	chromium firefox
 RTCTrackEvent.receiver	chromium firefox
 RTCTrackEvent.streams	chromium firefox
@@ -7166,6 +7229,8 @@ XRPlane.orientation	chromium
 XRPlane.planeSpace	chromium
 XRPlane.polygon	chromium
 XRPlane.semanticLabel	chromium
+XRPlaneSet.has	chromium
+XRPlaneSet.size	chromium
 XRSession.initiateRoomCapture	chromium
 XRCompositionLayer.blendTextureSourceAlpha	chromium
 XRCompositionLayer.destroy	chromium

@@ -841,7 +841,8 @@ impl TyCheck {
       Ty::Object(None) => TypeTest::Object,
       Ty::Instance(name, _, _) => TypeTest::Struct(*name),
       Ty::Trait(name) => TypeTest::Trait(*name),
-      Ty::Host(lineage) => TypeTest::Host(lineage.clone()),
+      // (Options are objects without a class of their own.)
+      Ty::Host(lineage) if !self.is_options(lineage) => TypeTest::Host(lineage.clone()),
       _ => return None,
     })
   }
@@ -854,6 +855,7 @@ impl TyCheck {
       (Ty::Generic | Ty::Error, _) => None,
       (Ty::Trait(t), TypeTest::Trait(u)) if t == u => Some(true),
       (Ty::Trait(_), _) => None,
+      (any, _) if self.is_any_js(any) => None,
       (Ty::Host(a), TypeTest::Host(b)) if a.contains(&b[0]) => Some(true),
       (Ty::Host(a), TypeTest::Host(b)) if b.contains(&a[0]) => None,
       (Ty::Object(_), TypeTest::Trait(_)) => None,

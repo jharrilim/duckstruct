@@ -6,15 +6,15 @@ description: How much of each browser API the browser module has, counted.
 <!-- Written by tools/browser/page.mjs. Don't edit it: see docs/design/browser.md. -->
 
 How much of each API the [`browser`](../browser/) module has. The browsers' own specifications define
-8,932 members: properties, methods, constants and constructors, with each CSS property. Every number here is counted.
+9,027 members: properties, methods, constants and constructors, with each CSS property. Every number here is counted.
 
 | | |
 | --- | --: |
-| Declared, so a program can use them | 7,638 |
-| ... though without some of what they can take | 578 |
-| In Chromium 159, Firefox 162 and WebKit 60.5 | 5,153 |
-| ... and declared | 4,732 |
-| Used by a test, in a page | 61 |
+| Declared, so a program can use them | 8,745 |
+| ... though without some of what they can take | 9 |
+| In Chromium 159, Firefox 162 and WebKit 60.5 | 5,198 |
+| ... and declared | 5,160 |
+| Used by a test, in a page | 152 |
 
 - **Declared**: a program can use it, and what it's given and gives is checked.
 - **In browsers**: a script found it in all three.
@@ -23,251 +23,242 @@ How much of each API the [`browser`](../browser/) module has. The browsers' own 
 An API is **Working** once a test uses it, and **Complete** once all of it is declared too, apart from what only a
 worker has. **Declared** alone means that nobody has shown it to work yet.
 
-What the rest waits for, each to be a type that a declaration can say:
+What the rest waits for. One whose name is no word (`block-size`) has another that is:
 
 | | Members | In all three browsers |
 | --- | --: | --: |
-| options | 580 | 187 |
-| promises | 427 | 109 |
 | a worker | 219 | 0 |
-| any value | 203 | 139 |
-| other types | 163 | 115 |
-| buffers | 108 | 48 |
 | a name that's no word | 56 | 31 |
-| overloads | 50 | 39 |
-| callbacks | 37 | 19 |
-| types in others | 24 | 23 |
-| values on types | 13 | 4 |
-| lists | 4 | 1 |
-| 64-bit integers | 2 | 0 |
+| trusted types, to be set | 9 | 9 |
+| more than one buffer to write to | 7 | 7 |
 
 ## In a browser
 
-219 APIs have something in at least one of the three: 0 complete, 9 working and 201
+219 APIs have something in at least one of the three: 7 complete, 9 working and 203
 declared. (WebKit here is WebKitGTK's, the nearest to Safari that runs on Linux. It's built without some of what
 Safari has.)
 
 | API | Members | Declared | In browsers | Tested | | Waits for |
 | --- | --: | --: | --: | --: | --- | --- |
-| [Accelerometer](https://w3c.github.io/accelerometer/) | 6 | 6 | 0 | 0 | Declared | options (3) |
-| [Accessible Rich Internet Applications (WAI-ARIA) 1.3](https://w3c.github.io/aria/) | 53 | 53 | 51 | 0 | Declared | options (1) |
-| [Animation Triggers](https://drafts.csswg.org/animation-triggers-1/) | 13 | 5 | 0 | 0 | Declared | any value (8), options (2) |
-| [Audio Output Devices API](https://w3c.github.io/mediacapture-output/) | 3 | 1 | 0 | 0 | Declared | promises (2) |
-| [Autoplay Policy Detection](https://w3c.github.io/autoplay/) | 1 | 1 | 0 | 0 | Declared | overloads (1) |
-| [Background Fetch](https://wicg.github.io/background-fetch/) | 26 | 11 | 0 | 0 | Declared | a worker (8), promises (7) |
-| [Badging API](https://w3c.github.io/badging/) | 2 | 0 | 0 | 0 | Not started | promises (2) |
-| [Battery Status API](https://w3c.github.io/battery/) | 9 | 8 | 0 | 0 | Declared | promises (1) |
-| [Beacon](https://w3c.github.io/beacon/) | 1 | 1 | 1 | 0 | Declared | other types (1) |
-| [Capture Handle - Bootstrapping Collaboration when Screensharing](https://w3c.github.io/mediacapture-handle/identity/) | 3 | 2 | 0 | 0 | Declared | options (2) |
-| [Captured Surface Control](https://w3c.github.io/mediacapture-surface-control/) | 8 | 4 | 0 | 0 | Declared | promises (4), overloads (1) |
-| [Clipboard API and events](https://w3c.github.io/clipboard-apis/) | 15 | 8 | 11 | 0 | Declared | promises (5), options (3), 64-bit integers (1) |
+| [Accelerometer](https://w3c.github.io/accelerometer/) | 6 | 6 | 0 | 0 | Declared |  |
+| [Accessible Rich Internet Applications (WAI-ARIA) 1.3](https://w3c.github.io/aria/) | 53 | 53 | 51 | 0 | Declared |  |
+| [Animation Triggers](https://drafts.csswg.org/animation-triggers-1/) | 13 | 13 | 0 | 0 | Declared |  |
+| [Audio Output Devices API](https://w3c.github.io/mediacapture-output/) | 3 | 3 | 0 | 0 | Declared |  |
+| [Autoplay Policy Detection](https://w3c.github.io/autoplay/) | 1 | 1 | 0 | 0 | Declared |  |
+| [Background Fetch](https://wicg.github.io/background-fetch/) | 26 | 18 | 0 | 0 | Declared | a worker (8) |
+| [Badging API](https://w3c.github.io/badging/) | 2 | 2 | 0 | 0 | Declared |  |
+| [Battery Status API](https://w3c.github.io/battery/) | 9 | 9 | 0 | 0 | Declared |  |
+| [Beacon](https://w3c.github.io/beacon/) | 1 | 1 | 1 | 0 | Declared |  |
+| [Capture Handle - Bootstrapping Collaboration when Screensharing](https://w3c.github.io/mediacapture-handle/identity/) | 3 | 3 | 0 | 0 | Declared |  |
+| [Captured Surface Control](https://w3c.github.io/mediacapture-surface-control/) | 8 | 8 | 0 | 0 | Declared |  |
+| [Clipboard API and events](https://w3c.github.io/clipboard-apis/) | 15 | 15 | 11 | 0 | Declared |  |
 | [Compression Standard](https://compression.spec.whatwg.org/) | 2 | 2 | 2 | 0 | Declared |  |
-| [Compute Pressure Level 1](https://w3c.github.io/compute-pressure/) | 10 | 7 | 0 | 0 | Declared | any value (1), promises (1), values on types (1) |
-| [Console Standard](https://console.spec.whatwg.org/) | 19 | 10 | 19 | 0 | Declared | any value (13) |
-| [Content Security Policy Level 3](https://w3c.github.io/webappsec-csp/) | 13 | 13 | 13 | 0 | Declared | options (1) |
+| [Compute Pressure Level 1](https://w3c.github.io/compute-pressure/) | 10 | 10 | 0 | 0 | Declared |  |
+| [Console Standard](https://console.spec.whatwg.org/) | 19 | 19 | 19 | 0 | Declared |  |
+| [Content Security Policy Level 3](https://w3c.github.io/webappsec-csp/) | 13 | 13 | 13 | 0 | Declared |  |
 | [Content Security Policy: Embedded Enforcement](https://w3c.github.io/webappsec-cspee/) | 1 | 1 | 0 | 0 | Declared |  |
-| [Cookie Store API Standard](https://cookiestore.spec.whatwg.org/) | 18 | 4 | 9 | 0 | Declared | options (5), promises (5), a worker (5) |
+| [Cookie Store API Standard](https://cookiestore.spec.whatwg.org/) | 18 | 13 | 9 | 0 | Declared | a worker (5) |
 | [CPU Performance API](https://wicg.github.io/cpu-performance/) | 1 | 1 | 0 | 0 | Declared |  |
-| [Crash Reporting](https://wicg.github.io/crash-reporting/) | 4 | 3 | 0 | 0 | Declared | promises (1) |
-| [Credential Management Level 1](https://w3c.github.io/webappsec-credential-management/) | 15 | 9 | 0 | 0 | Declared | promises (5), options (1), overloads (1) |
+| [Crash Reporting](https://wicg.github.io/crash-reporting/) | 4 | 4 | 0 | 0 | Declared |  |
+| [Credential Management Level 1](https://w3c.github.io/webappsec-credential-management/) | 15 | 15 | 0 | 0 | Declared |  |
 | [CSS Anchor Positioning Module Level 1](https://drafts.csswg.org/css-anchor-position-1/) | 72 | 41 | 72 | 0 | Declared | a name that's no word (31) |
-| [CSS Animations Module Level 1](https://drafts.csswg.org/css-animations-1/) | 18 | 18 | 18 | 0 | Declared | options (1) |
+| [CSS Animations Module Level 1](https://drafts.csswg.org/css-animations-1/) | 18 | 18 | 18 | 0 | Declared |  |
 | [CSS Animations Module Level 2](https://drafts.csswg.org/css-animations-2/) | 2 | 2 | 1 | 0 | Declared |  |
 | [CSS Box Sizing Module Level 4](https://drafts.csswg.org/css-sizing-4/) | 1 | 1 | 0 | 0 | Declared |  |
 | [CSS Cascading and Inheritance Module Level 5](https://drafts.csswg.org/css-cascade-5/) | 2 | 2 | 2 | 0 | Declared |  |
 | [CSS Cascading and Inheritance Module Level 6](https://drafts.csswg.org/css-cascade-6/) | 2 | 2 | 2 | 0 | Declared |  |
-| [CSS Conditional Rules Module Level 3](https://drafts.csswg.org/css-conditional-3/) | 6 | 6 | 4 | 0 | Declared | overloads (1) |
-| [CSS Conditional Rules Module Level 5](https://drafts.csswg.org/css-conditional-5/) | 7 | 6 | 2 | 0 | Declared | options (1) |
-| [CSS Containment Module Level 2](https://drafts.csswg.org/css-contain-2/) | 2 | 2 | 2 | 0 | Declared | options (1) |
+| [CSS Conditional Rules Module Level 3](https://drafts.csswg.org/css-conditional-3/) | 6 | 6 | 4 | 1 | Complete |  |
+| [CSS Conditional Rules Module Level 5](https://drafts.csswg.org/css-conditional-5/) | 7 | 7 | 2 | 0 | Declared |  |
+| [CSS Containment Module Level 2](https://drafts.csswg.org/css-contain-2/) | 2 | 2 | 2 | 0 | Declared |  |
 | [CSS Counter Styles Module Level 3](https://drafts.csswg.org/css-counter-styles-3/) | 12 | 12 | 12 | 0 | Declared |  |
-| [CSS Custom Functions and Mixins Module Level 1](https://drafts.csswg.org/css-mixins-1/) | 12 | 10 | 0 | 0 | Declared | options (2) |
-| [CSS Custom Highlight API Module Level 1](https://drafts.csswg.org/css-highlight-api-1/) | 5 | 3 | 4 | 0 | Declared | options (1), values on types (1) |
-| [CSS Font Loading Module Level 3](https://drafts.csswg.org/css-font-loading-3/) | 42 | 38 | 23 | 0 | Declared | promises (4), options (2), other types (1) |
-| [CSS Fonts Module Level 4](https://drafts.csswg.org/css-fonts-4/) | 13 | 13 | 6 | 0 | Declared |  |
+| [CSS Custom Functions and Mixins Module Level 1](https://drafts.csswg.org/css-mixins-1/) | 12 | 12 | 0 | 0 | Declared |  |
+| [CSS Custom Highlight API Module Level 1](https://drafts.csswg.org/css-highlight-api-1/) | 16 | 16 | 15 | 0 | Declared |  |
+| [CSS Font Loading Module Level 3](https://drafts.csswg.org/css-font-loading-3/) | 46 | 46 | 25 | 0 | Declared |  |
+| [CSS Fonts Module Level 4](https://drafts.csswg.org/css-fonts-4/) | 18 | 18 | 6 | 0 | Declared |  |
 | [CSS Fonts Module Level 5](https://drafts.csswg.org/css-fonts-5/) | 42 | 22 | 1 | 0 | Declared | a name that's no word (20) |
 | [CSS Masking Module Level 1](https://drafts.csswg.org/css-masking-1/) | 8 | 8 | 8 | 0 | Declared |  |
 | [CSS Nesting Module Level 1](https://drafts.csswg.org/css-nesting-1/) | 1 | 1 | 1 | 0 | Declared |  |
-| [CSS Object Model (CSSOM) Module Level 1](https://drafts.csswg.org/cssom-1/) | 83 | 76 | 66 | 3 | Working | a name that's no word (5), options (1), lists (1), promises (1) |
-| [CSS Painting API Level 1](https://drafts.css-houdini.org/css-paint-api-1/) | 5 | 0 | 0 | 0 | Not started | a worker (4), values on types (1) |
-| [CSS Properties and Values API Level 1](https://drafts.css-houdini.org/css-properties-values-api-1/) | 5 | 4 | 5 | 0 | Declared | options (1) |
+| [CSS Object Model (CSSOM) Module Level 1](https://drafts.csswg.org/cssom-1/) | 83 | 78 | 66 | 4 | Complete | a name that's no word (5) |
+| [CSS Painting API Level 1](https://drafts.css-houdini.org/css-paint-api-1/) | 5 | 1 | 0 | 0 | Declared | a worker (4) |
+| [CSS Properties and Values API Level 1](https://drafts.css-houdini.org/css-properties-values-api-1/) | 5 | 5 | 5 | 0 | Declared |  |
 | [CSS properties, in `element.style`](https://drafts.csswg.org/cssom/#csspropertiesandvalues) | 777 | 777 | 454 | 2 | Working |  |
 | [CSS Pseudo-Elements Module Level 4](https://drafts.csswg.org/css-pseudo-4/) | 6 | 6 | 0 | 0 | Declared |  |
-| [CSS Scroll Snap Module Level 2](https://drafts.csswg.org/css-scroll-snap-2/) | 5 | 5 | 0 | 0 | Declared | options (1) |
+| [CSS Scroll Snap Module Level 2](https://drafts.csswg.org/css-scroll-snap-2/) | 5 | 5 | 0 | 0 | Declared |  |
 | [CSS Shadow Module Level 1](https://drafts.csswg.org/css-shadow-1/) | 1 | 1 | 1 | 0 | Declared |  |
-| [CSS Transitions Module Level 1](https://drafts.csswg.org/css-transitions-1/) | 8 | 8 | 8 | 0 | Declared | options (1) |
+| [CSS Transitions Module Level 1](https://drafts.csswg.org/css-transitions-1/) | 8 | 8 | 8 | 0 | Declared |  |
 | [CSS Transitions Module Level 2](https://drafts.csswg.org/css-transitions-2/) | 2 | 2 | 1 | 0 | Declared |  |
-| [CSS Typed OM Level 1](https://drafts.css-houdini.org/css-typed-om-1/) | 185 | 183 | 145 | 0 | Declared | options (2), lists (1), overloads (1) |
-| [CSS View Transitions Module Level 2](https://drafts.csswg.org/css-view-transitions-2/) | 13 | 9 | 9 | 0 | Declared | promises (4), callbacks (2) |
+| [CSS Typed OM Level 1](https://drafts.css-houdini.org/css-typed-om-1/) | 185 | 185 | 145 | 0 | Declared |  |
+| [CSS View Transitions Module Level 2](https://drafts.csswg.org/css-view-transitions-2/) | 18 | 18 | 14 | 0 | Declared |  |
 | [CSS Viewport Module Level 1](https://drafts.csswg.org/css-viewport/) | 2 | 2 | 0 | 0 | Declared |  |
-| [CSSOM View Module Level 1](https://drafts.csswg.org/cssom-view-1/) | 90 | 79 | 83 | 1 | Working | options (7), promises (7), callbacks (2) |
-| [DataCue API](https://wicg.github.io/datacue/) | 3 | 1 | 0 | 0 | Declared | any value (2) |
+| [CSSOM View Module Level 1](https://drafts.csswg.org/cssom-view-1/) | 90 | 90 | 83 | 3 | Working |  |
+| [DataCue API](https://wicg.github.io/datacue/) | 3 | 3 | 0 | 0 | Declared |  |
 | [Device Memory API](https://wicg.github.io/device-memory/) | 1 | 1 | 0 | 0 | Declared |  |
-| [Device Orientation and Motion](https://w3c.github.io/deviceorientation/) | 21 | 19 | 0 | 0 | Declared | options (2), promises (2) |
+| [Device Orientation and Motion](https://w3c.github.io/deviceorientation/) | 21 | 21 | 0 | 0 | Declared |  |
 | [Device Posture API](https://w3c.github.io/device-posture/) | 3 | 3 | 0 | 0 | Declared |  |
-| [Digital Credentials](https://w3c-fedid.github.io/digital-credentials/) | 4 | 2 | 0 | 0 | Declared | any value (2) |
-| [Document Picture-in-Picture Specification](https://wicg.github.io/document-picture-in-picture/) | 6 | 4 | 0 | 0 | Declared | options (1), promises (1) |
-| [DOM Standard](https://dom.spec.whatwg.org/) | 333 | 325 | 310 | 28 | Working | any value (7), other types (7), options (6), callbacks (6) |
-| [Early detection of input events](https://wicg.github.io/is-input-pending/) | 2 | 2 | 0 | 0 | Declared | options (1) |
-| [EditContext API](https://w3c.github.io/edit-context/) | 34 | 34 | 0 | 0 | Declared | options (5) |
-| [Element Capture](https://screen-share.github.io/element-capture/) | 2 | 0 | 0 | 0 | Not started | promises (2) |
-| [Element Timing API](https://w3c.github.io/element-timing/) | 10 | 9 | 0 | 0 | Declared | any value (1) |
-| [Encoding Standard](https://encoding.spec.whatwg.org/) | 11 | 9 | 11 | 0 | Declared | buffers (3), options (2) |
-| [Encrypted Media Extensions](https://w3c.github.io/encrypted-media/) | 31 | 14 | 0 | 0 | Declared | buffers (7), promises (7), options (4) |
-| [Event Timing API](https://w3c.github.io/event-timing/) | 9 | 8 | 8 | 0 | Declared | any value (1) |
-| [Extending Storage Access API (SAA) to non-cookie storage](https://privacycg.github.io/saa-non-cookie-storage/) | 12 | 9 | 0 | 0 | Declared | promises (3), other types (1) |
-| [EyeDropper API](https://wicg.github.io/eyedropper-api/) | 2 | 1 | 0 | 0 | Declared | promises (1) |
-| [Federated Credential Management API](https://w3c-fedid.github.io/FedCM/) | 10 | 6 | 0 | 0 | Declared | options (3), any value (2) |
-| [Fetch Standard](https://fetch.spec.whatwg.org/) | 49 | 41 | 43 | 0 | Declared | promises (7), options (3), other types (2), any value (1) |
-| [File and Directory Entries API](https://wicg.github.io/entries-api/) | 17 | 17 | 4 | 0 | Declared | options (2) |
-| [File API](https://w3c.github.io/FileAPI/) | 39 | 30 | 33 | 0 | Declared | a worker (5), promises (3), options (2), other types (2), buffers (1) |
-| [File System Access](https://wicg.github.io/file-system-access/) | 6 | 0 | 0 | 0 | Not started | promises (6) |
-| [File System Standard](https://fs.spec.whatwg.org/) | 20 | 2 | 0 | 0 | Declared | promises (11), a worker (7) |
+| [Digital Credentials](https://w3c-fedid.github.io/digital-credentials/) | 4 | 4 | 0 | 0 | Declared |  |
+| [Document Picture-in-Picture Specification](https://wicg.github.io/document-picture-in-picture/) | 6 | 6 | 0 | 0 | Declared |  |
+| [DOM Standard](https://dom.spec.whatwg.org/) | 349 | 349 | 326 | 54 | Working |  |
+| [Early detection of input events](https://wicg.github.io/is-input-pending/) | 2 | 2 | 0 | 0 | Declared |  |
+| [EditContext API](https://w3c.github.io/edit-context/) | 34 | 34 | 0 | 0 | Declared |  |
+| [Element Capture](https://screen-share.github.io/element-capture/) | 2 | 2 | 0 | 0 | Declared |  |
+| [Element Timing API](https://w3c.github.io/element-timing/) | 10 | 10 | 0 | 0 | Declared |  |
+| [Encoding Standard](https://encoding.spec.whatwg.org/) | 11 | 10 | 11 | 4 | Working | more than one buffer to write to (1) |
+| [Encrypted Media Extensions](https://w3c.github.io/encrypted-media/) | 31 | 31 | 0 | 0 | Declared |  |
+| [Event Timing API](https://w3c.github.io/event-timing/) | 12 | 12 | 11 | 0 | Declared |  |
+| [Extending Storage Access API (SAA) to non-cookie storage](https://privacycg.github.io/saa-non-cookie-storage/) | 12 | 12 | 0 | 0 | Declared |  |
+| [EyeDropper API](https://wicg.github.io/eyedropper-api/) | 2 | 2 | 0 | 0 | Declared |  |
+| [Federated Credential Management API](https://w3c-fedid.github.io/FedCM/) | 10 | 10 | 0 | 0 | Declared |  |
+| [Fetch Standard](https://fetch.spec.whatwg.org/) | 49 | 49 | 43 | 17 | Working |  |
+| [File and Directory Entries API](https://wicg.github.io/entries-api/) | 17 | 17 | 4 | 0 | Declared |  |
+| [File API](https://w3c.github.io/FileAPI/) | 39 | 34 | 33 | 9 | Working | a worker (5) |
+| [File System Access](https://wicg.github.io/file-system-access/) | 6 | 6 | 0 | 0 | Declared |  |
+| [File System Standard](https://fs.spec.whatwg.org/) | 20 | 13 | 0 | 0 | Declared | a worker (7) |
 | [Filter Effects Module Level 1](https://drafts.csswg.org/filter-effects-1/) | 158 | 158 | 152 | 0 | Declared |  |
-| [Fullscreen API Standard](https://fullscreen.spec.whatwg.org/) | 9 | 7 | 9 | 0 | Declared | promises (2) |
-| [Gamepad](https://w3c.github.io/gamepad/) | 20 | 16 | 14 | 0 | Declared | options (2), promises (2), callbacks (1) |
-| [Generic Sensor API](https://w3c.github.io/sensors/) | 10 | 9 | 0 | 0 | Declared | options (1) |
-| [Geolocation](https://w3c.github.io/geolocation/) | 20 | 18 | 20 | 0 | Declared | any value (2), options (2) |
-| [Geometry Interfaces Module Level 1](https://drafts.csswg.org/geometry-1/) | 125 | 115 | 125 | 1 | Working | options (14), buffers (6), any value (4) |
-| [Get Installed Related Apps API](https://wicg.github.io/get-installed-related-apps/spec/) | 1 | 0 | 0 | 0 | Not started | promises (1) |
+| [Fullscreen API Standard](https://fullscreen.spec.whatwg.org/) | 9 | 9 | 9 | 0 | Declared |  |
+| [Gamepad](https://w3c.github.io/gamepad/) | 20 | 20 | 14 | 0 | Declared |  |
+| [Generic Sensor API](https://w3c.github.io/sensors/) | 10 | 10 | 0 | 0 | Declared |  |
+| [Geolocation](https://w3c.github.io/geolocation/) | 20 | 20 | 20 | 0 | Declared |  |
+| [Geometry Interfaces Module Level 1](https://drafts.csswg.org/geometry-1/) | 125 | 125 | 125 | 3 | Complete |  |
+| [Get Installed Related Apps API](https://wicg.github.io/get-installed-related-apps/spec/) | 1 | 1 | 0 | 0 | Declared |  |
 | [Global Privacy Control (GPC)](https://w3c.github.io/gpc/) | 1 | 1 | 0 | 0 | Declared |  |
-| [Gyroscope](https://w3c.github.io/gyroscope/) | 4 | 4 | 0 | 0 | Declared | options (1) |
-| [High Resolution Time](https://w3c.github.io/hr-time/) | 6 | 3 | 4 | 0 | Declared | a worker (2), any value (1) |
-| [HTML Standard](https://html.spec.whatwg.org/multipage/) | 1,437 | 1,352 | 1,178 | 20 | Working | options (61), other types (57), any value (29), a worker (25), overloads (14), promises (8), callbacks (5), buffers (1) |
-| [HTMLVideoElement.requestVideoFrameCallback()](https://wicg.github.io/video-rvfc/) | 2 | 1 | 2 | 0 | Declared | callbacks (1) |
-| [Identity for WebRTC 1.0](https://w3c.github.io/webrtc-identity/) | 13 | 9 | 0 | 0 | Declared | promises (2), a worker (2), options (1) |
-| [Idle Detection API](https://wicg.github.io/idle-detection/) | 6 | 4 | 0 | 0 | Declared | promises (2) |
+| [Gyroscope](https://w3c.github.io/gyroscope/) | 4 | 4 | 0 | 0 | Declared |  |
+| [High Resolution Time](https://w3c.github.io/hr-time/) | 6 | 4 | 4 | 0 | Declared | a worker (2) |
+| [HTML Standard](https://html.spec.whatwg.org/multipage/) | 1,442 | 1,417 | 1,183 | 32 | Working | a worker (25), trusted types, to be set (8) |
+| [HTMLVideoElement.requestVideoFrameCallback()](https://wicg.github.io/video-rvfc/) | 2 | 2 | 2 | 0 | Declared |  |
+| [Identity for WebRTC 1.0](https://w3c.github.io/webrtc-identity/) | 13 | 11 | 0 | 0 | Declared | a worker (2) |
+| [Idle Detection API](https://wicg.github.io/idle-detection/) | 6 | 6 | 0 | 0 | Declared |  |
 | [Iframe credentialless](https://wicg.github.io/anonymous-iframe/) | 2 | 2 | 0 | 0 | Declared |  |
-| [Indexed Database API 3.0](https://w3c.github.io/IndexedDB/) | 95 | 68 | 90 | 0 | Declared | any value (37), options (6), promises (1) |
-| [Ink API](https://wicg.github.io/ink-enhancement/) | 4 | 2 | 0 | 0 | Declared | options (1), promises (1) |
-| [Input Device Capabilities](https://wicg.github.io/input-device-capabilities/) | 4 | 4 | 0 | 0 | Declared | options (1) |
+| [Indexed Database API 3.0](https://w3c.github.io/IndexedDB/) | 95 | 95 | 90 | 0 | Declared |  |
+| [Ink API](https://wicg.github.io/ink-enhancement/) | 4 | 4 | 0 | 0 | Declared |  |
+| [Input Device Capabilities](https://wicg.github.io/input-device-capabilities/) | 4 | 4 | 0 | 0 | Declared |  |
 | [Input Events Level 2](https://w3c.github.io/input-events/) | 2 | 2 | 2 | 0 | Declared |  |
-| [Intersection Observer](https://w3c.github.io/IntersectionObserver/) | 20 | 19 | 16 | 0 | Declared | options (2) |
-| [JS Self-Profiling API](https://wicg.github.io/js-self-profiling/) | 4 | 2 | 0 | 0 | Declared | options (1), promises (1) |
-| [Keyboard Lock](https://wicg.github.io/keyboard-lock/) | 3 | 2 | 0 | 0 | Declared | promises (1) |
-| [Keyboard Map](https://wicg.github.io/keyboard-map/) | 2 | 1 | 0 | 0 | Declared | promises (1) |
-| [Largest Contentful Paint](https://w3c.github.io/largest-contentful-paint/) | 6 | 5 | 6 | 0 | Declared | any value (1) |
-| [Layout Instability API](https://wicg.github.io/layout-instability/) | 8 | 7 | 0 | 0 | Declared | any value (1) |
-| [Local Font Access API](https://wicg.github.io/local-font-access/) | 6 | 4 | 0 | 0 | Declared | promises (2) |
+| [Intersection Observer](https://w3c.github.io/IntersectionObserver/) | 20 | 20 | 16 | 0 | Declared |  |
+| [JS Self-Profiling API](https://wicg.github.io/js-self-profiling/) | 4 | 4 | 0 | 0 | Declared |  |
+| [Keyboard Lock](https://wicg.github.io/keyboard-lock/) | 3 | 3 | 0 | 0 | Declared |  |
+| [Keyboard Map](https://wicg.github.io/keyboard-map/) | 5 | 5 | 0 | 0 | Declared |  |
+| [Largest Contentful Paint](https://w3c.github.io/largest-contentful-paint/) | 6 | 6 | 6 | 0 | Declared |  |
+| [Layout Instability API](https://wicg.github.io/layout-instability/) | 8 | 8 | 0 | 0 | Declared |  |
+| [Local Font Access API](https://wicg.github.io/local-font-access/) | 6 | 6 | 0 | 0 | Declared |  |
 | [Local Network Access](https://wicg.github.io/local-network-access/) | 1 | 1 | 0 | 0 | Declared |  |
-| [Login Status API](https://w3c-fedid.github.io/login-status/) | 2 | 1 | 0 | 0 | Declared | promises (1) |
-| [Long Animation Frames API](https://w3c.github.io/long-animation-frames/) | 31 | 29 | 0 | 0 | Declared | any value (2) |
-| [Long Tasks API](https://wicg.github.io/longtasks/) | 15 | 13 | 0 | 0 | Declared | any value (2) |
-| [Managed Configuration API](https://wicg.github.io/WebApiDevice/managed_config/) | 3 | 2 | 0 | 0 | Declared | promises (1) |
-| [Manifest Incubations](https://wicg.github.io/manifest-incubations/) | 4 | 3 | 0 | 0 | Declared | options (1), promises (1) |
-| [Media Capabilities](https://w3c.github.io/media-capabilities/) | 4 | 1 | 3 | 0 | Declared | options (2), a worker (1) |
-| [Media Capture and Streams](https://w3c.github.io/mediacapture-main/) | 45 | 35 | 39 | 0 | Declared | options (7), promises (3), any value (1), overloads (1) |
-| [Media Capture and Streams Extensions](https://w3c.github.io/mediacapture-extensions/) | 39 | 37 | 0 | 0 | Declared | options (3), any value (2) |
+| [Login Status API](https://w3c-fedid.github.io/login-status/) | 2 | 2 | 0 | 0 | Declared |  |
+| [Long Animation Frames API](https://w3c.github.io/long-animation-frames/) | 31 | 31 | 0 | 0 | Declared |  |
+| [Long Tasks API](https://wicg.github.io/longtasks/) | 15 | 15 | 0 | 0 | Declared |  |
+| [Managed Configuration API](https://wicg.github.io/WebApiDevice/managed_config/) | 3 | 3 | 0 | 0 | Declared |  |
+| [Manifest Incubations](https://wicg.github.io/manifest-incubations/) | 4 | 4 | 0 | 0 | Declared |  |
+| [Media Capabilities](https://w3c.github.io/media-capabilities/) | 4 | 3 | 3 | 0 | Declared | a worker (1) |
+| [Media Capture and Streams](https://w3c.github.io/mediacapture-main/) | 45 | 45 | 39 | 0 | Declared |  |
+| [Media Capture and Streams Extensions](https://w3c.github.io/mediacapture-extensions/) | 39 | 39 | 0 | 0 | Declared |  |
 | [Media Capture from DOM Elements](https://w3c.github.io/mediacapture-fromelement/) | 4 | 4 | 1 | 0 | Declared |  |
 | [Media Playback Quality](https://w3c.github.io/media-playback-quality/) | 5 | 5 | 4 | 0 | Declared |  |
-| [Media Session](https://w3c.github.io/mediasession/) | 17 | 11 | 10 | 0 | Declared | options (3), promises (3), any value (1), callbacks (1) |
-| [Media Source Extensions™](https://w3c.github.io/media-source/) | 48 | 45 | 31 | 0 | Declared | buffers (1), options (1), values on types (1), a worker (1) |
-| [MediaStream Image Capture](https://w3c.github.io/mediacapture-image/) | 6 | 2 | 0 | 0 | Declared | promises (4) |
-| [MediaStream Recording](https://w3c.github.io/mediacapture-record/) | 22 | 21 | 20 | 0 | Declared | options (2) |
+| [Media Session](https://w3c.github.io/mediasession/) | 17 | 17 | 10 | 0 | Declared |  |
+| [Media Source Extensions™](https://w3c.github.io/media-source/) | 48 | 47 | 31 | 0 | Declared | a worker (1) |
+| [MediaStream Image Capture](https://w3c.github.io/mediacapture-image/) | 6 | 6 | 0 | 0 | Declared |  |
+| [MediaStream Recording](https://w3c.github.io/mediacapture-record/) | 22 | 22 | 20 | 0 | Declared |  |
 | [MediaStreamTrack Content Hints](https://w3c.github.io/mst-content-hint/) | 1 | 1 | 0 | 0 | Declared |  |
-| [Modern Algorithms in the Web Cryptography API](https://wicg.github.io/webcrypto-modern-algos/) | 6 | 1 | 0 | 0 | Declared | promises (3), buffers (2), overloads (1), other types (1) |
-| [Navigation Timing Level 2](https://w3c.github.io/navigation-timing/) | 48 | 44 | 42 | 0 | Declared | any value (4) |
+| [Modern Algorithms in the Web Cryptography API](https://wicg.github.io/webcrypto-modern-algos/) | 6 | 6 | 0 | 0 | Declared |  |
+| [Navigation Timing Level 2](https://w3c.github.io/navigation-timing/) | 48 | 48 | 42 | 0 | Declared |  |
 | [Network Information API](https://wicg.github.io/netinfo/) | 7 | 7 | 0 | 0 | Declared |  |
-| [Notifications API Standard](https://notifications.spec.whatwg.org/) | 31 | 19 | 18 | 0 | Declared | a worker (5), promises (3), options (2), values on types (2), any value (1) |
-| [Observable](https://wicg.github.io/observable/) | 28 | 11 | 0 | 0 | Declared | callbacks (12), any value (4), promises (3), options (1) |
-| [Orientation Sensor](https://w3c.github.io/orientation-sensor/) | 4 | 4 | 0 | 0 | Declared | options (2), other types (1) |
+| [Notifications API Standard](https://notifications.spec.whatwg.org/) | 31 | 26 | 18 | 0 | Declared | a worker (5) |
+| [Observable](https://wicg.github.io/observable/) | 28 | 28 | 0 | 0 | Declared |  |
+| [Orientation Sensor](https://w3c.github.io/orientation-sensor/) | 4 | 4 | 0 | 0 | Declared |  |
 | [Page Lifecycle](https://wicg.github.io/page-lifecycle/) | 4 | 3 | 0 | 0 | Declared | a worker (1) |
-| [Paint Timing](https://w3c.github.io/paint-timing/) | 4 | 3 | 4 | 0 | Declared | any value (1) |
-| [Payment Request API](https://w3c.github.io/payment-request/) | 28 | 18 | 0 | 0 | Declared | promises (6), any value (3), options (3) |
-| [Performance Timeline](https://w3c.github.io/performance-timeline/) | 17 | 14 | 16 | 0 | Declared | any value (1), options (1), callbacks (1), values on types (1) |
-| [Permissions](https://w3c.github.io/permissions/) | 6 | 4 | 5 | 0 | Declared | any value (1), a worker (1) |
+| [Paint Timing](https://w3c.github.io/paint-timing/) | 4 | 4 | 4 | 0 | Declared |  |
+| [Payment Request API](https://w3c.github.io/payment-request/) | 28 | 28 | 0 | 0 | Declared |  |
+| [Performance Timeline](https://w3c.github.io/performance-timeline/) | 17 | 17 | 16 | 0 | Declared |  |
+| [Permissions](https://w3c.github.io/permissions/) | 6 | 5 | 5 | 0 | Declared | a worker (1) |
 | [Permissions Policy](https://w3c.github.io/webappsec-permissions-policy/) | 6 | 6 | 0 | 0 | Declared |  |
-| [Picture-in-Picture](https://w3c.github.io/picture-in-picture/) | 12 | 9 | 0 | 0 | Declared | promises (2), options (1) |
-| [Pointer Events](https://w3c.github.io/pointerevents/) | 56 | 56 | 51 | 2 | Working | options (3) |
-| [Pointer Lock 2.0](https://w3c.github.io/pointerlock/) | 7 | 6 | 7 | 0 | Declared | promises (1) |
+| [Picture-in-Picture](https://w3c.github.io/picture-in-picture/) | 12 | 12 | 0 | 0 | Declared |  |
+| [Pointer Events](https://w3c.github.io/pointerevents/) | 56 | 56 | 51 | 2 | Working |  |
+| [Pointer Lock 2.0](https://w3c.github.io/pointerlock/) | 7 | 7 | 7 | 0 | Declared |  |
 | [Prerendering Revamped](https://wicg.github.io/nav-speculation/prerendering.html) | 3 | 3 | 0 | 0 | Declared |  |
-| [Presentation API](https://w3c.github.io/presentation-api/) | 29 | 23 | 0 | 0 | Declared | promises (4), options (2), overloads (2) |
-| [Prioritized Task Scheduling](https://wicg.github.io/scheduling-apis/) | 10 | 7 | 0 | 0 | Declared | options (3), promises (2) |
+| [Presentation API](https://w3c.github.io/presentation-api/) | 29 | 29 | 0 | 0 | Declared |  |
+| [Prioritized Task Scheduling](https://wicg.github.io/scheduling-apis/) | 10 | 10 | 0 | 0 | Declared |  |
 | [Private Click Measurement](https://privacycg.github.io/private-click-measurement/) | 1 | 1 | 0 | 0 | Declared |  |
-| [Private State Token API](https://wicg.github.io/trust-token-api/) | 4 | 1 | 0 | 0 | Declared | promises (2), options (1) |
-| [Prompt API](https://webmachinelearning.github.io/prompt-api/) | 34 | 21 | 0 | 0 | Declared | promises (8), options (5), any value (1), other types (1) |
-| [Push API](https://w3c.github.io/push-api/) | 26 | 5 | 0 | 0 | Declared | a worker (13), promises (4), buffers (2), options (1), values on types (1) |
-| [Region Capture](https://w3c.github.io/mediacapture-region/) | 3 | 1 | 0 | 0 | Declared | promises (2) |
-| [Remote Playback API](https://w3c.github.io/remote-playback/) | 9 | 6 | 0 | 0 | Declared | promises (3) |
-| [Reporting API](https://w3c.github.io/reporting/) | 4 | 2 | 4 | 0 | Declared | options (1), callbacks (1) |
-| [requestIdleCallback()](https://w3c.github.io/requestidlecallback/) | 4 | 4 | 0 | 0 | Declared | options (1) |
-| [Resize Observer Module Level 1](https://drafts.csswg.org/resize-observer-1/) | 11 | 11 | 10 | 0 | Declared | options (1) |
-| [Resource Timing](https://w3c.github.io/resource-timing/) | 32 | 31 | 24 | 0 | Declared | any value (1) |
+| [Private State Token API](https://wicg.github.io/trust-token-api/) | 4 | 4 | 0 | 0 | Declared |  |
+| [Prompt API](https://webmachinelearning.github.io/prompt-api/) | 34 | 34 | 0 | 0 | Declared |  |
+| [Push API](https://w3c.github.io/push-api/) | 26 | 13 | 0 | 0 | Declared | a worker (13) |
+| [Region Capture](https://w3c.github.io/mediacapture-region/) | 3 | 3 | 0 | 0 | Declared |  |
+| [Remote Playback API](https://w3c.github.io/remote-playback/) | 9 | 9 | 0 | 0 | Declared |  |
+| [Reporting API](https://w3c.github.io/reporting/) | 4 | 4 | 4 | 0 | Declared |  |
+| [requestIdleCallback()](https://w3c.github.io/requestidlecallback/) | 4 | 4 | 0 | 0 | Declared |  |
+| [Resize Observer Module Level 1](https://drafts.csswg.org/resize-observer-1/) | 11 | 11 | 10 | 0 | Declared |  |
+| [Resource Timing](https://w3c.github.io/resource-timing/) | 32 | 32 | 24 | 0 | Declared |  |
 | [Save Data API](https://wicg.github.io/savedata/) | 1 | 1 | 0 | 0 | Declared |  |
-| [Scalable Vector Graphics (SVG) 2](https://w3c.github.io/svgwg/svg2-draft/) | 300 | 276 | 282 | 0 | Declared | other types (25), options (6) |
-| [Screen Capture](https://w3c.github.io/mediacapture-screen-share/) | 2 | 1 | 1 | 0 | Declared | promises (1) |
-| [Screen Orientation](https://w3c.github.io/screen-orientation/) | 6 | 5 | 0 | 0 | Declared | promises (1) |
-| [Screen Wake Lock API](https://w3c.github.io/screen-wake-lock/) | 6 | 4 | 6 | 0 | Declared | promises (2) |
-| [Scroll-driven Animations Module Level 1](https://drafts.csswg.org/scroll-animations-1/) | 7 | 6 | 7 | 0 | Declared | options (2) |
-| [Secure Payment Confirmation](https://w3c.github.io/secure-payment-confirmation/) | 2 | 0 | 0 | 0 | Not started | promises (2) |
-| [Selection API](https://w3c.github.io/selection-api/) | 28 | 28 | 28 | 3 | Working | options (1) |
-| [Server Timing](https://w3c.github.io/server-timing/) | 5 | 4 | 5 | 0 | Declared | any value (1) |
-| [Service Workers Nightly](https://w3c.github.io/ServiceWorker/) | 82 | 17 | 40 | 0 | Declared | a worker (42), promises (22), any value (1) |
-| [Soft Navigations and Interaction Contentful Paint](https://wicg.github.io/soft-navigations/) | 7 | 5 | 0 | 0 | Declared | any value (2) |
-| [Storage Buckets API](https://wicg.github.io/storage-buckets/) | 13 | 4 | 0 | 0 | Declared | promises (9) |
-| [Storage Standard](https://storage.spec.whatwg.org/) | 4 | 1 | 0 | 0 | Declared | promises (3) |
-| [Streams Standard](https://streams.spec.whatwg.org/) | 58 | 38 | 57 | 0 | Declared | promises (12), any value (9), buffers (4), options (4), lists (1) |
-| [SVG Animations](https://svgwg.org/specs/animations/) | 19 | 18 | 15 | 0 | Declared | other types (1) |
-| [SVG Paths](https://svgwg.org/specs/paths/) | 8 | 8 | 3 | 0 | Declared | options (1) |
+| [Scalable Vector Graphics (SVG) 2](https://w3c.github.io/svgwg/svg2-draft/) | 300 | 300 | 282 | 0 | Declared | trusted types, to be set (1) |
+| [Screen Capture](https://w3c.github.io/mediacapture-screen-share/) | 2 | 2 | 1 | 0 | Declared |  |
+| [Screen Orientation](https://w3c.github.io/screen-orientation/) | 6 | 6 | 0 | 0 | Declared |  |
+| [Screen Wake Lock API](https://w3c.github.io/screen-wake-lock/) | 6 | 6 | 6 | 0 | Declared |  |
+| [Scroll-driven Animations Module Level 1](https://drafts.csswg.org/scroll-animations-1/) | 7 | 7 | 7 | 0 | Declared |  |
+| [Secure Payment Confirmation](https://w3c.github.io/secure-payment-confirmation/) | 2 | 2 | 0 | 0 | Declared |  |
+| [Selection API](https://w3c.github.io/selection-api/) | 28 | 28 | 28 | 3 | Complete |  |
+| [Server Timing](https://w3c.github.io/server-timing/) | 5 | 5 | 5 | 0 | Declared |  |
+| [Service Workers Nightly](https://w3c.github.io/ServiceWorker/) | 82 | 40 | 40 | 0 | Declared | a worker (42) |
+| [Soft Navigations and Interaction Contentful Paint](https://wicg.github.io/soft-navigations/) | 7 | 7 | 0 | 0 | Declared |  |
+| [Storage Buckets API](https://wicg.github.io/storage-buckets/) | 13 | 13 | 0 | 0 | Declared |  |
+| [Storage Standard](https://storage.spec.whatwg.org/) | 4 | 4 | 0 | 0 | Declared |  |
+| [Streams Standard](https://streams.spec.whatwg.org/) | 58 | 58 | 57 | 0 | Declared |  |
+| [SVG Animations](https://svgwg.org/specs/animations/) | 19 | 19 | 15 | 0 | Declared |  |
+| [SVG Paths](https://svgwg.org/specs/paths/) | 8 | 8 | 3 | 0 | Declared |  |
 | [The HTML Geolocation Element](https://wicg.github.io/PEPC/geolocation-element.html) | 13 | 13 | 0 | 0 | Declared |  |
-| [The Storage Access API](https://privacycg.github.io/storage-access/) | 2 | 0 | 2 | 0 | Not started | promises (2) |
-| [Touch Events - Level 2](https://w3c.github.io/touch-events/) | 31 | 30 | 0 | 0 | Declared | options (2) |
-| [Translator and Language Detector APIs](https://webmachinelearning.github.io/translation-api/) | 14 | 6 | 0 | 0 | Declared | promises (6), options (3) |
-| [Trusted Types](https://w3c.github.io/trusted-types/dist/spec/) | 18 | 15 | 17 | 0 | Declared | any value (6), options (2) |
-| [UI Events](https://w3c.github.io/uievents/) | 34 | 34 | 34 | 1 | Working | options (5), other types (1) |
+| [The Storage Access API](https://privacycg.github.io/storage-access/) | 2 | 2 | 2 | 0 | Declared |  |
+| [Touch Events - Level 2](https://w3c.github.io/touch-events/) | 31 | 31 | 0 | 0 | Declared |  |
+| [Translator and Language Detector APIs](https://webmachinelearning.github.io/translation-api/) | 14 | 14 | 0 | 0 | Declared |  |
+| [Trusted Types](https://w3c.github.io/trusted-types/dist/spec/) | 18 | 18 | 17 | 0 | Declared |  |
+| [UI Events](https://w3c.github.io/uievents/) | 34 | 34 | 34 | 6 | Complete |  |
 | [URL Fragment Text Directives](https://wicg.github.io/scroll-to-text-fragment/) | 1 | 1 | 1 | 0 | Declared |  |
-| [URL Pattern Standard](https://urlpattern.spec.whatwg.org/) | 12 | 11 | 12 | 0 | Declared | options (2), other types (2), overloads (1) |
-| [URL Standard](https://url.spec.whatwg.org/) | 25 | 25 | 25 | 0 | Declared | other types (1) |
-| [User Timing](https://w3c.github.io/user-timing/) | 7 | 5 | 7 | 0 | Declared | any value (2), options (2), other types (1) |
-| [User-Agent Client Hints](https://wicg.github.io/ua-client-hints/) | 6 | 3 | 0 | 0 | Declared | options (2), promises (1) |
+| [URL Pattern Standard](https://urlpattern.spec.whatwg.org/) | 12 | 12 | 12 | 0 | Declared |  |
+| [URL Standard](https://url.spec.whatwg.org/) | 25 | 25 | 25 | 4 | Complete |  |
+| [User Timing](https://w3c.github.io/user-timing/) | 7 | 7 | 7 | 0 | Declared |  |
+| [User-Agent Client Hints](https://wicg.github.io/ua-client-hints/) | 6 | 6 | 0 | 0 | Declared |  |
 | [Vibration API](https://w3c.github.io/vibration/) | 1 | 1 | 0 | 0 | Declared |  |
 | [VirtualKeyboard API](https://w3c.github.io/virtual-keyboard/) | 7 | 7 | 0 | 0 | Declared |  |
-| [Web Animations Module Level 1](https://drafts.csswg.org/web-animations-1/) | 35 | 28 | 35 | 0 | Declared | options (5), any value (3), promises (2), overloads (1) |
-| [Web Animations Module Level 2](https://drafts.csswg.org/web-animations-2/) | 29 | 29 | 8 | 0 | Declared | other types (2), options (1) |
+| [Web Animations Module Level 1](https://drafts.csswg.org/web-animations-1/) | 35 | 35 | 35 | 0 | Declared |  |
+| [Web Animations Module Level 2](https://drafts.csswg.org/web-animations-2/) | 29 | 29 | 8 | 0 | Declared |  |
 | [Web App Launch Handler API](https://wicg.github.io/web-app-launch/) | 4 | 4 | 0 | 0 | Declared |  |
-| [Web Audio API 1.1](https://webaudio.github.io/web-audio-api/) | 204 | 168 | 163 | 0 | Declared | options (27), buffers (11), promises (8), a worker (8), overloads (3), any value (1) |
-| [Web Authentication: An API for accessing Public Key Credentials - Level 3](https://w3c.github.io/webauthn/) | 22 | 4 | 0 | 0 | Declared | buffers (8), options (6), promises (3), any value (1) |
-| [Web Background Synchronization](https://wicg.github.io/background-sync/spec/) | 7 | 1 | 0 | 0 | Declared | a worker (4), promises (2) |
-| [Web Cryptography API Level 2](https://w3c.github.io/webcrypto/) | 20 | 5 | 20 | 0 | Declared | buffers (8), promises (5), any value (2) |
-| [Web IDL Standard](https://webidl.spec.whatwg.org/) | 32 | 32 | 29 | 0 | Declared | options (1) |
-| [Web Install](https://wicg.github.io/install-element/) | 10 | 9 | 0 | 0 | Declared | options (1), promises (1) |
-| [Web Locks API](https://w3c.github.io/web-locks/) | 5 | 3 | 5 | 0 | Declared | callbacks (1), promises (1) |
-| [Web MIDI API](https://webaudio.github.io/web-midi-api/) | 22 | 18 | 0 | 0 | Declared | promises (3), options (2), buffers (1) |
-| [Web Periodic Background Synchronization](https://wicg.github.io/periodic-background-sync/) | 7 | 1 | 0 | 0 | Declared | promises (3), a worker (3) |
-| [Web Speech API](https://webaudio.github.io/web-speech-api/) | 87 | 80 | 0 | 0 | Declared | options (6), lists (1) |
-| [Web-based Payment Handler API](https://w3c.github.io/web-based-payment-handler/) | 21 | 2 | 0 | 0 | Declared | a worker (18), promises (1) |
-| [WebAssembly JavaScript Interface](https://webassembly.github.io/spec/js-api/) | 28 | 0 | 27 | 0 | Not started | types in others (24), buffers (3), values on types (1) |
-| [WebAssembly Web API](https://webassembly.github.io/spec/web-api/) | 2 | 0 | 2 | 0 | Not started | promises (2) |
-| [WebCodecs](https://w3c.github.io/webcodecs/) | 104 | 73 | 84 | 0 | Declared | options (23), promises (8), buffers (4), overloads (1) |
+| [Web Audio API 1.1](https://webaudio.github.io/web-audio-api/) | 207 | 197 | 166 | 4 | Working | a worker (8), more than one buffer to write to (2) |
+| [Web Authentication: An API for accessing Public Key Credentials - Level 3](https://w3c.github.io/webauthn/) | 22 | 22 | 0 | 0 | Declared |  |
+| [Web Background Synchronization](https://wicg.github.io/background-sync/spec/) | 7 | 3 | 0 | 0 | Declared | a worker (4) |
+| [Web Cryptography API Level 2](https://w3c.github.io/webcrypto/) | 20 | 20 | 20 | 4 | Complete |  |
+| [Web IDL Standard](https://webidl.spec.whatwg.org/) | 32 | 32 | 29 | 0 | Declared |  |
+| [Web Install](https://wicg.github.io/install-element/) | 10 | 10 | 0 | 0 | Declared |  |
+| [Web Locks API](https://w3c.github.io/web-locks/) | 5 | 5 | 5 | 0 | Declared |  |
+| [Web MIDI API](https://webaudio.github.io/web-midi-api/) | 28 | 28 | 0 | 0 | Declared |  |
+| [Web Periodic Background Synchronization](https://wicg.github.io/periodic-background-sync/) | 7 | 4 | 0 | 0 | Declared | a worker (3) |
+| [Web Speech API](https://webaudio.github.io/web-speech-api/) | 87 | 87 | 0 | 0 | Declared |  |
+| [Web-based Payment Handler API](https://w3c.github.io/web-based-payment-handler/) | 21 | 3 | 0 | 0 | Declared | a worker (18) |
+| [WebAssembly JavaScript Interface](https://webassembly.github.io/spec/js-api/) | 28 | 28 | 27 | 0 | Declared |  |
+| [WebAssembly Web API](https://webassembly.github.io/spec/web-api/) | 2 | 2 | 2 | 0 | Declared |  |
+| [WebCodecs](https://w3c.github.io/webcodecs/) | 104 | 100 | 84 | 0 | Declared | more than one buffer to write to (4) |
 | [WebDriver](https://w3c.github.io/webdriver/) | 1 | 1 | 1 | 0 | Declared |  |
-| [WebGL 2.0 Specification](https://registry.khronos.org/webgl/specs/latest/2.0/) | 368 | 359 | 368 | 0 | Declared | other types (26), overloads (10), any value (7), buffers (2) |
-| [WebGL Specification](https://registry.khronos.org/webgl/specs/latest/1.0/) | 449 | 434 | 444 | 0 | Declared | other types (15), any value (10), buffers (4), overloads (3), options (2) |
-| [WebGPU](https://gpuweb.github.io/gpuweb/) | 186 | 153 | 0 | 0 | Declared | options (29), promises (7), buffers (3), overloads (2), other types (1) |
-| [WebHID Standard](https://hid.spec.whatwg.org/) | 24 | 11 | 0 | 0 | Declared | promises (5), options (4), buffers (3), a worker (1) |
+| [WebGL 2.0 Specification](https://registry.khronos.org/webgl/specs/latest/2.0/) | 368 | 368 | 368 | 0 | Declared |  |
+| [WebGL Specification](https://registry.khronos.org/webgl/specs/latest/1.0/) | 449 | 449 | 444 | 0 | Declared |  |
+| [WebGPU](https://gpuweb.github.io/gpuweb/) | 190 | 190 | 0 | 0 | Declared |  |
+| [WebHID Standard](https://hid.spec.whatwg.org/) | 24 | 23 | 0 | 0 | Declared | a worker (1) |
 | [WebOTP API](https://wicg.github.io/web-otp/) | 1 | 1 | 0 | 0 | Declared |  |
-| [WebRTC Encoded Transform](https://w3c.github.io/webrtc-encoded-transform/) | 32 | 9 | 0 | 0 | Declared | a worker (10), options (9), promises (3), buffers (2), any value (1), 64-bit integers (1), other types (1) |
-| [WebRTC Extensions](https://w3c.github.io/webrtc-extensions/) | 17 | 11 | 0 | 0 | Declared | options (5), promises (2) |
-| [WebRTC: Real-Time Communication in Browsers](https://w3c.github.io/webrtc-pc/) | 161 | 130 | 0 | 0 | Declared | options (28), promises (9), buffers (1), overloads (1) |
-| [WebSerial Standard](https://serial.spec.whatwg.org/) | 17 | 8 | 0 | 0 | Declared | promises (6), options (2), a worker (1) |
-| [WebSockets Standard](https://websockets.spec.whatwg.org/) | 21 | 21 | 21 | 0 | Declared | options (1), other types (1) |
-| [WebTransport](https://w3c.github.io/webtransport/) | 42 | 30 | 0 | 0 | Declared | promises (10), options (4), buffers (1), values on types (1) |
-| [WebUSB API](https://usb.spec.whatwg.org/) | 79 | 57 | 0 | 0 | Declared | promises (12), buffers (8), options (4), a worker (1) |
+| [WebRTC Encoded Transform](https://w3c.github.io/webrtc-encoded-transform/) | 32 | 22 | 0 | 0 | Declared | a worker (10) |
+| [WebRTC Extensions](https://w3c.github.io/webrtc-extensions/) | 17 | 17 | 0 | 0 | Declared |  |
+| [WebRTC: Real-Time Communication in Browsers](https://w3c.github.io/webrtc-pc/) | 164 | 164 | 0 | 0 | Declared |  |
+| [WebSerial Standard](https://serial.spec.whatwg.org/) | 17 | 16 | 0 | 0 | Declared | a worker (1) |
+| [WebSockets Standard](https://websockets.spec.whatwg.org/) | 21 | 21 | 21 | 0 | Declared |  |
+| [WebTransport](https://w3c.github.io/webtransport/) | 42 | 42 | 0 | 0 | Declared |  |
+| [WebUSB API](https://usb.spec.whatwg.org/) | 79 | 78 | 0 | 0 | Declared | a worker (1) |
 | [WebVTT: The Web Video Text Tracks Format](https://w3c.github.io/webvtt/) | 21 | 21 | 9 | 0 | Declared |  |
-| [WebXR Anchors Module](https://immersive-web.github.io/anchors/) | 9 | 4 | 0 | 0 | Declared | promises (5) |
+| [WebXR Anchors Module](https://immersive-web.github.io/anchors/) | 11 | 11 | 0 | 0 | Declared |  |
 | [WebXR Augmented Reality Module - Level 1](https://immersive-web.github.io/webxr-ar-module/) | 3 | 3 | 0 | 0 | Declared |  |
-| [WebXR Depth Sensing Module](https://immersive-web.github.io/depth-sensing/) | 20 | 18 | 0 | 0 | Declared | buffers (1), options (1) |
-| [WebXR Device API](https://immersive-web.github.io/webxr/) | 96 | 80 | 0 | 0 | Declared | options (8), promises (6), buffers (5) |
-| [WebXR DOM Overlays Module](https://immersive-web.github.io/dom-overlays/) | 2 | 1 | 0 | 0 | Declared | options (1) |
+| [WebXR Depth Sensing Module](https://immersive-web.github.io/depth-sensing/) | 20 | 20 | 0 | 0 | Declared |  |
+| [WebXR Device API](https://immersive-web.github.io/webxr/) | 96 | 96 | 0 | 0 | Declared |  |
+| [WebXR DOM Overlays Module](https://immersive-web.github.io/dom-overlays/) | 2 | 2 | 0 | 0 | Declared |  |
 | [WebXR Gamepads Module - Level 1](https://immersive-web.github.io/webxr-gamepads-module/) | 1 | 1 | 0 | 0 | Declared |  |
-| [WebXR Hand Input Module - Level 1](https://immersive-web.github.io/webxr-hand-input/) | 8 | 6 | 0 | 0 | Declared | buffers (2) |
-| [WebXR Hit Test Module](https://immersive-web.github.io/hit-test/) | 13 | 10 | 0 | 0 | Declared | options (2), buffers (1), overloads (1) |
-| [WebXR Layers API Level 1](https://immersive-web.github.io/layers/) | 68 | 66 | 0 | 0 | Declared | options (10) |
-| [WebXR Lighting Estimation API Level 1](https://immersive-web.github.io/lighting-estimation/) | 9 | 7 | 0 | 0 | Declared | buffers (1), promises (1) |
-| [WebXR Plane Detection Module](https://immersive-web.github.io/plane-detection/) | 7 | 6 | 0 | 0 | Declared | promises (1) |
+| [WebXR Hand Input Module - Level 1](https://immersive-web.github.io/webxr-hand-input/) | 8 | 8 | 0 | 0 | Declared |  |
+| [WebXR Hit Test Module](https://immersive-web.github.io/hit-test/) | 13 | 13 | 0 | 0 | Declared |  |
+| [WebXR Layers API Level 1](https://immersive-web.github.io/layers/) | 68 | 68 | 0 | 0 | Declared |  |
+| [WebXR Lighting Estimation API Level 1](https://immersive-web.github.io/lighting-estimation/) | 9 | 9 | 0 | 0 | Declared |  |
+| [WebXR Plane Detection Module](https://immersive-web.github.io/plane-detection/) | 9 | 9 | 0 | 0 | Declared |  |
 | [WebXR Raw Camera Access Module](https://immersive-web.github.io/raw-camera-access/) | 4 | 4 | 0 | 0 | Declared |  |
-| [Window Controls Overlay](https://wicg.github.io/window-controls-overlay/) | 7 | 6 | 0 | 0 | Declared | options (1) |
-| [Window Management](https://w3c.github.io/window-management/) | 20 | 15 | 0 | 0 | Declared | promises (5) |
-| [Writing Assistance APIs](https://webmachinelearning.github.io/writing-assistance-apis/) | 42 | 30 | 0 | 0 | Declared | promises (12), options (3) |
-| [XMLHttpRequest Standard](https://xhr.spec.whatwg.org/) | 43 | 42 | 43 | 0 | Declared | overloads (3), any value (1), options (1), other types (1) |
+| [Window Controls Overlay](https://wicg.github.io/window-controls-overlay/) | 7 | 7 | 0 | 0 | Declared |  |
+| [Window Management](https://w3c.github.io/window-management/) | 20 | 20 | 0 | 0 | Declared |  |
+| [Writing Assistance APIs](https://webmachinelearning.github.io/writing-assistance-apis/) | 42 | 42 | 0 | 0 | Declared |  |
+| [XMLHttpRequest Standard](https://xhr.spec.whatwg.org/) | 43 | 43 | 43 | 0 | Declared |  |
 
 ## In none
 
@@ -275,61 +266,61 @@ These are drafts, or behind a setting, or only for a browser's extensions.
 
 | API | Members | Declared | In browsers | Tested | | Waits for |
 | --- | --: | --: | --: | --: | --- | --- |
-| [Accelerated Shape Detection in Images](https://wicg.github.io/shape-detection-api/) | 5 | 2 | 0 | 0 | Declared | promises (3), options (2) |
-| [Accelerated Text Detection in Images](https://wicg.github.io/shape-detection-api/text.html) | 4 | 1 | 0 | 0 | Declared | promises (2), options (1) |
-| [Ambient Light Sensor](https://w3c.github.io/ambient-light/) | 2 | 2 | 0 | 0 | Declared | options (1) |
-| [Attribution Level 1](https://w3c.github.io/attribution/) | 4 | 2 | 0 | 0 | Declared | options (2) |
+| [Accelerated Shape Detection in Images](https://wicg.github.io/shape-detection-api/) | 5 | 5 | 0 | 0 | Declared |  |
+| [Accelerated Text Detection in Images](https://wicg.github.io/shape-detection-api/text.html) | 4 | 4 | 0 | 0 | Declared |  |
+| [Ambient Light Sensor](https://w3c.github.io/ambient-light/) | 2 | 2 | 0 | 0 | Declared |  |
+| [Attribution Level 1](https://w3c.github.io/attribution/) | 7 | 7 | 0 | 0 | Declared |  |
 | [Audio Session](https://w3c.github.io/audio-session/) | 4 | 4 | 0 | 0 | Declared |  |
-| [Autofill Event](https://wicg.github.io/autofill-event/) | 3 | 1 | 0 | 0 | Declared | options (2), callbacks (1) |
-| [Captured Mouse Events](https://screen-share.github.io/captured-mouse-events/) | 4 | 4 | 0 | 0 | Declared | options (1) |
+| [Autofill Event](https://wicg.github.io/autofill-event/) | 3 | 3 | 0 | 0 | Declared |  |
+| [Captured Mouse Events](https://screen-share.github.io/captured-mouse-events/) | 4 | 4 | 0 | 0 | Declared |  |
 | [Compatibility Standard](https://compat.spec.whatwg.org/) | 3 | 3 | 0 | 0 | Declared |  |
 | [Connection Allowlists](https://w3c.github.io/connection-allowlists/) | 1 | 1 | 0 | 0 | Declared |  |
-| [Contact Picker API](https://w3c.github.io/contact-picker/) | 14 | 11 | 0 | 0 | Declared | promises (2), any value (1) |
-| [Container Timing API](https://w3c.github.io/container-timing/) | 18 | 16 | 0 | 0 | Declared | any value (2) |
-| [Content Index](https://wicg.github.io/content-index/spec/) | 7 | 1 | 0 | 0 | Declared | a worker (3), promises (2), options (1) |
-| [Cross-Origin Storage](https://wicg.github.io/cross-origin-storage/) | 2 | 1 | 0 | 0 | Declared | options (1) |
-| [CSS Animation Worklet API](https://drafts.css-houdini.org/css-animationworklet-1/) | 8 | 2 | 0 | 0 | Declared | a worker (5), any value (1), values on types (1) |
+| [Contact Picker API](https://w3c.github.io/contact-picker/) | 14 | 14 | 0 | 0 | Declared |  |
+| [Container Timing API](https://w3c.github.io/container-timing/) | 18 | 18 | 0 | 0 | Declared |  |
+| [Content Index](https://wicg.github.io/content-index/spec/) | 7 | 4 | 0 | 0 | Declared | a worker (3) |
+| [Cross-Origin Storage](https://wicg.github.io/cross-origin-storage/) | 2 | 2 | 0 | 0 | Declared |  |
+| [CSS Animation Worklet API](https://drafts.css-houdini.org/css-animationworklet-1/) | 8 | 3 | 0 | 0 | Declared | a worker (5) |
 | [CSS Color Module Level 5](https://drafts.csswg.org/css-color-5/) | 4 | 4 | 0 | 0 | Declared |  |
-| [CSS Images Module Level 4](https://drafts.csswg.org/css-images-4/) | 1 | 0 | 0 | 0 | Not started | values on types (1) |
-| [CSS Layout API Level 1](https://drafts.css-houdini.org/css-layout-api-1/) | 35 | 0 | 0 | 0 | Not started | a worker (34), values on types (1) |
-| [CSS Overscroll Behavior Module Level 2](https://drafts.csswg.org/css-overscroll-2/) | 9 | 9 | 0 | 0 | Declared | options (1) |
-| [CSS Parser API](https://wicg.github.io/css-parser-api/) | 24 | 20 | 0 | 0 | Declared | promises (4), options (1) |
-| [CSS Regions Module Level 1](https://drafts.csswg.org/css-regions-1/) | 9 | 9 | 0 | 0 | Declared |  |
-| [CSS Spatial Navigation Module Level 1](https://drafts.csswg.org/css-spatial-nav-1/) | 7 | 7 | 0 | 0 | Declared | options (3) |
-| [Device Attributes API](https://wicg.github.io/WebApiDevice/device_attributes/) | 5 | 0 | 0 | 0 | Not started | promises (5) |
-| [Digital Goods API](https://wicg.github.io/digital-goods/) | 5 | 0 | 0 | 0 | Not started | promises (5) |
-| [Fenced Frame](https://wicg.github.io/fenced-frame/) | 18 | 15 | 0 | 0 | Declared | options (2), promises (2), other types (1) |
+| [CSS Images Module Level 4](https://drafts.csswg.org/css-images-4/) | 1 | 1 | 0 | 0 | Declared |  |
+| [CSS Layout API Level 1](https://drafts.css-houdini.org/css-layout-api-1/) | 35 | 1 | 0 | 0 | Declared | a worker (34) |
+| [CSS Overscroll Behavior Module Level 2](https://drafts.csswg.org/css-overscroll-2/) | 9 | 9 | 0 | 0 | Declared |  |
+| [CSS Parser API](https://wicg.github.io/css-parser-api/) | 24 | 24 | 0 | 0 | Declared |  |
+| [CSS Regions Module Level 1](https://drafts.csswg.org/css-regions-1/) | 15 | 15 | 0 | 0 | Declared |  |
+| [CSS Spatial Navigation Module Level 1](https://drafts.csswg.org/css-spatial-nav-1/) | 7 | 7 | 0 | 0 | Declared |  |
+| [Device Attributes API](https://wicg.github.io/WebApiDevice/device_attributes/) | 5 | 5 | 0 | 0 | Declared |  |
+| [Digital Goods API](https://wicg.github.io/digital-goods/) | 5 | 5 | 0 | 0 | Declared |  |
+| [Fenced Frame](https://wicg.github.io/fenced-frame/) | 18 | 18 | 0 | 0 | Declared |  |
 | [Font Metrics API Level 1](https://drafts.css-houdini.org/font-metrics-api-1/) | 20 | 20 | 0 | 0 | Declared |  |
-| [Handwriting Recognition API](https://wicg.github.io/handwriting-recognition/) | 13 | 8 | 0 | 0 | Declared | options (5), promises (1) |
+| [Handwriting Recognition API](https://wicg.github.io/handwriting-recognition/) | 13 | 13 | 0 | 0 | Declared |  |
 | [HTML Media Capture](https://w3c.github.io/html-media-capture/) | 1 | 1 | 0 | 0 | Declared |  |
-| [IceTransport Extensions for WebRTC](https://w3c.github.io/webrtc-ice/) | 7 | 7 | 0 | 0 | Declared | options (3) |
-| [Magnetometer](https://w3c.github.io/magnetometer/) | 11 | 11 | 0 | 0 | Declared | options (2) |
+| [IceTransport Extensions for WebRTC](https://w3c.github.io/webrtc-ice/) | 7 | 7 | 0 | 0 | Declared |  |
+| [Magnetometer](https://w3c.github.io/magnetometer/) | 11 | 11 | 0 | 0 | Declared |  |
 | [MathML Core](https://w3c.github.io/mathml-core/) | 2 | 2 | 0 | 0 | Declared |  |
-| [Measure Memory API](https://wicg.github.io/performance-measure-memory/) | 1 | 0 | 0 | 0 | Not started | promises (1) |
-| [Media Queries Level 5](https://drafts.csswg.org/mediaqueries-5/) | 14 | 13 | 0 | 0 | Declared | promises (1) |
+| [Measure Memory API](https://wicg.github.io/performance-measure-memory/) | 1 | 1 | 0 | 0 | Declared |  |
+| [Media Queries Level 5](https://drafts.csswg.org/mediaqueries-5/) | 14 | 14 | 0 | 0 | Declared |  |
 | [MediaStreamTrack Insertable Media Processing using Streams](https://w3c.github.io/mediacapture-transform/) | 9 | 1 | 0 | 0 | Declared | a worker (8) |
-| [Pointer-driven Animations Module Level 1](https://drafts.csswg.org/pointer-animations-1/) | 3 | 3 | 0 | 0 | Declared | options (1) |
-| [Portals](https://wicg.github.io/portals/) | 15 | 11 | 0 | 0 | Declared | any value (3), options (1), promises (1) |
-| [Proofreader API](https://webmachinelearning.github.io/proofreader-api/) | 7 | 4 | 0 | 0 | Declared | promises (3) |
-| [Proximity Sensor](https://w3c.github.io/proximity/) | 4 | 4 | 0 | 0 | Declared | options (1) |
-| [Relinquishing Permissions](https://wicg.github.io/permissions-revoke/) | 1 | 0 | 0 | 0 | Not started | any value (1) |
-| [Requesting Permissions](https://wicg.github.io/permissions-request/) | 1 | 0 | 0 | 0 | Not started | any value (1) |
-| [Test Utils Standard](https://testutils.spec.whatwg.org/) | 1 | 0 | 0 | 0 | Not started | promises (1) |
-| [The <model> element](https://immersive-web.github.io/model-element/) | 15 | 13 | 0 | 0 | Declared | promises (2) |
-| [The Capture-Handle Actions Mechanism](https://w3c.github.io/mediacapture-handle/actions/) | 6 | 5 | 0 | 0 | Declared | options (1), promises (1) |
-| [Viewport Capture](https://w3c.github.io/mediacapture-viewport/) | 1 | 0 | 0 | 0 | Not started | promises (1) |
-| [Web Bluetooth](https://bluetooth.spec.whatwg.org/) | 73 | 47 | 0 | 0 | Declared | promises (18), buffers (6), options (2), any value (1) |
-| [Web Bluetooth Scanning](https://bluetooth.spec.whatwg.org/scanning.html) | 18 | 15 | 0 | 0 | Declared | any value (2), buffers (2), options (2), promises (1) |
-| [Web Extensions](https://w3c.github.io/webextensions/specification/) | 10 | 2 | 0 | 0 | Declared | promises (5), callbacks (3) |
-| [Web Neural Network API](https://webmachinelearning.github.io/webnn/) | 121 | 110 | 0 | 0 | Declared | options (102), promises (3), buffers (1), overloads (1) |
-| [Web NFC](https://w3c-cg.github.io/web-nfc/) | 19 | 12 | 0 | 0 | Declared | options (3), promises (3), buffers (1) |
-| [Web Share API](https://w3c.github.io/web-share/) | 2 | 1 | 0 | 0 | Declared | options (1), promises (1) |
+| [Pointer-driven Animations Module Level 1](https://drafts.csswg.org/pointer-animations-1/) | 3 | 3 | 0 | 0 | Declared |  |
+| [Portals](https://wicg.github.io/portals/) | 15 | 15 | 0 | 0 | Declared |  |
+| [Proofreader API](https://webmachinelearning.github.io/proofreader-api/) | 7 | 7 | 0 | 0 | Declared |  |
+| [Proximity Sensor](https://w3c.github.io/proximity/) | 4 | 4 | 0 | 0 | Declared |  |
+| [Relinquishing Permissions](https://wicg.github.io/permissions-revoke/) | 1 | 1 | 0 | 0 | Declared |  |
+| [Requesting Permissions](https://wicg.github.io/permissions-request/) | 1 | 1 | 0 | 0 | Declared |  |
+| [Test Utils Standard](https://testutils.spec.whatwg.org/) | 1 | 1 | 0 | 0 | Declared |  |
+| [The <model> element](https://immersive-web.github.io/model-element/) | 15 | 15 | 0 | 0 | Declared |  |
+| [The Capture-Handle Actions Mechanism](https://w3c.github.io/mediacapture-handle/actions/) | 6 | 6 | 0 | 0 | Declared |  |
+| [Viewport Capture](https://w3c.github.io/mediacapture-viewport/) | 1 | 1 | 0 | 0 | Declared |  |
+| [Web Bluetooth](https://bluetooth.spec.whatwg.org/) | 79 | 79 | 0 | 0 | Declared |  |
+| [Web Bluetooth Scanning](https://bluetooth.spec.whatwg.org/scanning.html) | 24 | 24 | 0 | 0 | Declared |  |
+| [Web Extensions](https://w3c.github.io/webextensions/specification/) | 10 | 10 | 0 | 0 | Declared |  |
+| [Web Neural Network API](https://webmachinelearning.github.io/webnn/) | 121 | 121 | 0 | 0 | Declared |  |
+| [Web NFC](https://w3c-cg.github.io/web-nfc/) | 19 | 19 | 0 | 0 | Declared |  |
+| [Web Share API](https://w3c.github.io/web-share/) | 2 | 2 | 0 | 0 | Declared |  |
 | [WebGL ANGLE_instanced_arrays Khronos Ratified Extension Specification](https://registry.khronos.org/webgl/extensions/ANGLE_instanced_arrays/) | 4 | 4 | 0 | 0 | Declared |  |
 | [WebGL EXT_blend_minmax Khronos Ratified Extension Specification](https://registry.khronos.org/webgl/extensions/EXT_blend_minmax/) | 2 | 2 | 0 | 0 | Declared |  |
 | [WebGL EXT_clip_control Extension Specification](https://registry.khronos.org/webgl/extensions/EXT_clip_control/) | 7 | 7 | 0 | 0 | Declared |  |
 | [WebGL EXT_color_buffer_half_float Extension Specification](https://registry.khronos.org/webgl/extensions/EXT_color_buffer_half_float/) | 4 | 4 | 0 | 0 | Declared |  |
 | [WebGL EXT_depth_clamp Extension Specification](https://registry.khronos.org/webgl/extensions/EXT_depth_clamp/) | 1 | 1 | 0 | 0 | Declared |  |
-| [WebGL EXT_disjoint_timer_query Extension Specification](https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query/) | 15 | 13 | 0 | 0 | Declared | any value (2) |
+| [WebGL EXT_disjoint_timer_query Extension Specification](https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query/) | 15 | 15 | 0 | 0 | Declared |  |
 | [WebGL EXT_disjoint_timer_query_webgl2 Extension Specification](https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/) | 5 | 5 | 0 | 0 | Declared |  |
 | [WebGL EXT_polygon_offset_clamp Extension Specification](https://registry.khronos.org/webgl/extensions/EXT_polygon_offset_clamp/) | 2 | 2 | 0 | 0 | Declared |  |
 | [WebGL EXT_sRGB Extension Specification](https://registry.khronos.org/webgl/extensions/EXT_sRGB/) | 4 | 4 | 0 | 0 | Declared |  |
@@ -361,17 +352,17 @@ These are drafts, or behind a setting, or only for a browser's extensions.
 | [WebGL WEBGL_draw_buffers Khronos Ratified Extension Specification](https://registry.khronos.org/webgl/extensions/WEBGL_draw_buffers/) | 35 | 35 | 0 | 0 | Declared |  |
 | [WebGL WEBGL_draw_instanced_base_vertex_base_instance Extension Draft Specification](https://registry.khronos.org/webgl/extensions/WEBGL_draw_instanced_base_vertex_base_instance/) | 2 | 2 | 0 | 0 | Declared |  |
 | [WebGL WEBGL_lose_context Khronos Ratified Extension Specification](https://registry.khronos.org/webgl/extensions/WEBGL_lose_context/) | 2 | 2 | 0 | 0 | Declared |  |
-| [WebGL WEBGL_multi_draw Extension Specification](https://registry.khronos.org/webgl/extensions/WEBGL_multi_draw/) | 4 | 4 | 0 | 0 | Declared | other types (4) |
-| [WebGL WEBGL_multi_draw_instanced_base_vertex_base_instance Extension Draft Specification](https://registry.khronos.org/webgl/extensions/WEBGL_multi_draw_instanced_base_vertex_base_instance/) | 2 | 2 | 0 | 0 | Declared | other types (2) |
+| [WebGL WEBGL_multi_draw Extension Specification](https://registry.khronos.org/webgl/extensions/WEBGL_multi_draw/) | 4 | 4 | 0 | 0 | Declared |  |
+| [WebGL WEBGL_multi_draw_instanced_base_vertex_base_instance Extension Draft Specification](https://registry.khronos.org/webgl/extensions/WEBGL_multi_draw_instanced_base_vertex_base_instance/) | 2 | 2 | 0 | 0 | Declared |  |
 | [WebGL WEBGL_polygon_mode Extension Specification](https://registry.khronos.org/webgl/extensions/WEBGL_polygon_mode/) | 5 | 5 | 0 | 0 | Declared |  |
 | [WebGL WEBGL_provoking_vertex Extension Specification](https://registry.khronos.org/webgl/extensions/WEBGL_provoking_vertex/) | 4 | 4 | 0 | 0 | Declared |  |
-| [WebGL WEBGL_shader_pixel_local_storage Extension Specification](https://registry.khronos.org/webgl/extensions/WEBGL_shader_pixel_local_storage/) | 25 | 24 | 0 | 0 | Declared | other types (3), any value (1) |
+| [WebGL WEBGL_shader_pixel_local_storage Extension Specification](https://registry.khronos.org/webgl/extensions/WEBGL_shader_pixel_local_storage/) | 25 | 25 | 0 | 0 | Declared |  |
 | [WebGL WEBGL_stencil_texturing Extension Specification](https://registry.khronos.org/webgl/extensions/WEBGL_stencil_texturing/) | 2 | 2 | 0 | 0 | Declared |  |
-| [WebMCP](https://webmachinelearning.github.io/webmcp/) | 21 | 13 | 0 | 0 | Declared | any value (3), options (3), promises (3), other types (1) |
+| [WebMCP](https://webmachinelearning.github.io/webmcp/) | 21 | 21 | 0 | 0 | Declared |  |
 | [WebRTC Priority Control API](https://w3c.github.io/webrtc-priority/) | 1 | 1 | 0 | 0 | Declared |  |
 | [WebXR Body Tracking Module - Level 1](https://immersive-web.github.io/body-tracking/) | 4 | 4 | 0 | 0 | Declared |  |
-| [WebXR Mesh Detection Module](https://immersive-web.github.io/real-world-meshing/) | 6 | 4 | 0 | 0 | Declared | buffers (2) |
-| [WebXR/WebGPU Binding Module - Level 1](https://immersive-web.github.io/webxr-webgpu-binding/) | 15 | 14 | 0 | 0 | Declared | options (6) |
+| [WebXR Mesh Detection Module](https://immersive-web.github.io/real-world-meshing/) | 8 | 8 | 0 | 0 | Declared |  |
+| [WebXR/WebGPU Binding Module - Level 1](https://immersive-web.github.io/webxr-webgpu-binding/) | 15 | 15 | 0 | 0 | Declared |  |
 | [window.browser](https://w3c.github.io/webextensions/specification/window.browser.html) | 2 | 1 | 0 | 0 | Declared | a worker (1) |
 
 ## See also

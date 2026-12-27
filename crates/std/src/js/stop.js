@@ -15,5 +15,8 @@ Duckstruct.Lib.stop =
       console.error(message);
       process.exit(1);
     }
-    throw new Error(message);
+    var stopped = new Error(message);
+    // (`browser`'s `attempt` lets it go on.)
+    stopped.__ds_stopped = true;
+    throw stopped;
   };

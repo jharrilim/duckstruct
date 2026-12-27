@@ -11,11 +11,14 @@ use tycheck::{
 };
 
 use super::*;
-use hir::host::HostMemberIs;
+use hir::host::{HostItem, HostMemberIs};
 use hir::ty::TypeExpr;
+use tycheck::ATTEMPT;
 
 pub(super) const HOST_RUNTIME_ID: &str = "host";
-const HOST: &str = "Duckstruct.Lib.Host";
+pub(super) const HOST: &str = "Duckstruct.Lib.Host";
+pub(super) const CROSS_RUNTIME_ID: &str = "cross";
+pub(super) const CROSS: &str = "Duckstruct.Lib.Cross";
 
 /// What only a page has, and Node doesn't.
 const IN_A_PAGE: &[&str] = &["document", "window"];
@@ -30,31 +33,31 @@ fn global(js: &str) -> String {
   }
 }
 
-/// The enum that `ty` is, if it's an `Option`.
-fn option_of(ty: &Ty) -> Option<&str> {
-  ty.each().iter().find_map(|m| match m {
-    Ty::Instance(name, ..) => {
-      let of = name.as_str().strip_suffix("::Some")?;
-      (hir::own_name(of) == "Option").then_some(of)
-    }
-    _ => None,
-  })
-}
-
 impl JsGenerator<'_> {
-  fn host_runtime(&self) -> &'static str {
+  pub(super) fn host_runtime(&self) -> &'static str {
     self.used_runtime_ids.borrow_mut().insert(HOST_RUNTIME_ID);
     HOST
   }
 
+  /// Where what changes a value on its way is.
+  pub(super) fn cross_runtime(&self) -> &'static str {
+    self.host_runtime();
+    self.used_runtime_ids.borrow_mut().insert(CROSS_RUNTIME_ID);
+    CROSS
+  }
+
   pub(super) fn host(&self, idx: &TypedDatabaseIdx) -> String {
-    let TypedExpr::Host { op, args, ty } = self.tycheck.ty_db.expr(idx) else {
+    let TypedExpr::Host {
+      op, args, types, ..
+    } = self.tycheck.ty_db.expr(idx)
+    else {
       return String::new();
     };
     let given = |from: usize| {
-      let args = args.iter().enumerate().skip(from);
-      let args: Vec<String> = args.map(|(i, a)| self.host_argument(idx, i, a)).collect();
-      args.join(", ")
+      let takes = types.takes.iter().map(Some).chain(std::iter::repeat(None));
+      let args = args.iter().enumerate().skip(from).zip(takes);
+      let args = args.map(|((i, a), ty)| self.host_argument(idx, i, a, ty));
+      args.collect::<Vec<_>>().join(", ")
     };
     let js = match op {
       HostOp::Global(js) => {
@@ -80,26 +83,63 @@ impl JsGenerator<'_> {
           given(1)
         )
       }
+      // (The program's own function, and what it gives, cross nothing.)
+      HostOp::Call(js) if js == ATTEMPT => {
+        let names = types.gives.as_ref().and_then(|ty| match ty {
+          TypeExpr::Named { path, args, .. } => match (path.first()?, args.get(1)?) {
+            (result, TypeExpr::Named { path, .. }) => Some((result, path.first()?)),
+            _ => None,
+          },
+          _ => None,
+        });
+        let (result, error) = names.map_or(("", ""), |(r, e)| (r, e));
+        return format!(
+          "{}.attempt({}, {}, {})",
+          self.cross_runtime(),
+          given(0),
+          js_string(result, '"'),
+          js_string(error, '"')
+        );
+      }
       HostOp::Call(js) => format!("{}({})", global(js), given(0)),
       HostOp::New(js) => format!("new {}({})", global(js), given(0)),
-      HostOp::CallMethod(js) => {
-        format!("{}.{}({})", self.generate_operand(&args[0]), js, given(1))
+      HostOp::CallMethod(js) => match types.fills {
+        // What it gives is one of the things it was given, which it wrote to.
+        Some(at) => format!(
+          "{}.fill({}, {}, [{}], {})",
+          self.cross_runtime(),
+          self.generate_expr(&args[0]),
+          js_string(js, '"'),
+          given(1),
+          at
+        ),
+        None => format!("{}.{}({})", self.generate_operand(&args[0]), js, given(1)),
+      },
+      HostOp::Each => {
+        let object = self.generate_expr(&args[0]);
+        let of = match &types.gives {
+          Some(TypeExpr::Array(of)) => self.came_as(of),
+          _ => None,
+        };
+        return match of {
+          Some(of) => format!("Array.from({}, {})", object, of),
+          None => format!("Array.from({})", object),
+        };
       }
     };
-    match option_of(ty) {
-      Some(option) => format!(
-        "{}.option({}, {})",
-        self.host_runtime(),
-        js,
-        js_string(option, '"')
-      ),
-      None => js,
-    }
+    let change = types.gives.as_ref().and_then(|ty| self.came_as(ty));
+    self.changed(js, change)
   }
 
-  /// The `at`th argument of `call`, as the browser takes it: an `Option`'s value or `null`, and
-  /// the version of a function for what it's called with.
-  fn host_argument(&self, call: &TypedDatabaseIdx, at: usize, arg: &TypedDatabaseIdx) -> String {
+  /// The `at`th argument of `call`, as the browser takes it, a `ty`: an `Option`'s value or `null`,
+  /// say, and the version of a function for what it's called with.
+  fn host_argument(
+    &self,
+    call: &TypedDatabaseIdx,
+    at: usize,
+    arg: &TypedDatabaseIdx,
+    ty: Option<&TypeExpr>,
+  ) -> String {
     let functions = &self.tycheck.function_values;
     let handler = self.tycheck.handler_calls.get(&(*call, at));
     // A function written there is the browser's alone: only what it calls it with matters.
@@ -110,21 +150,26 @@ impl JsGenerator<'_> {
         let of = versions.iter().find(|(n, _)| n == asks);
         of.map(|(_, body)| self.arrow(&f.params, body))
       });
-      return version.unwrap_or_else(|| self.arrow(&f.params, &f.body));
+      let function = version.unwrap_or_else(|| self.arrow(&f.params, &f.body));
+      return self.changed(function, ty.and_then(|ty| self.handler_as(ty)));
     }
-    let js = self.generate_expr(arg);
     if let Some(handler) = handler {
-      return self.value_called(handler, &js);
+      let function = self.value_called(handler, &self.generate_expr(arg));
+      return self.changed(function, ty.and_then(|ty| self.handler_as(ty)));
     }
-    let ty = self.tycheck.ty_db.expr(arg).ty();
-    let may_be_option = ty.each().iter().any(|m| match m {
-      Ty::Instance(name, ..) => hir::own_name(name).starts_with("Option::"),
-      Ty::Generic | Ty::Object(None) => true,
-      _ => false,
-    });
-    match may_be_option {
-      true => format!("{}.give({})", self.host_runtime(), js),
-      false => js,
+    match ty {
+      Some(ty) => self.given_as(arg, ty),
+      None => self.generate_expr(arg),
+    }
+  }
+
+  /// What makes a function what the browser calls for a `ty`.
+  fn handler_as(&self, ty: &TypeExpr) -> Option<String> {
+    match ty {
+      TypeExpr::Function { .. } => self.to_host(ty, None),
+      TypeExpr::Named { args, .. } => args.iter().find_map(|ty| self.handler_as(ty)),
+      TypeExpr::Union(of) => of.iter().find_map(|ty| self.handler_as(ty)),
+      _ => None,
     }
   }
 
@@ -136,23 +181,32 @@ impl JsGenerator<'_> {
     ty.each().iter().any(unknown) && !self.tycheck.host_members(field).is_empty()
   }
 
-  /// What the browser calls `field`, for each of its types that has one: `[js, option]`, with the
-  /// `Option` it gives if it does, and its type's name where they aren't all alike.
+  /// What the browser calls `field`, for each of its types that has one: `[js, from, to]`, with how
+  /// what it gives and what it takes cross (or 0, and a list), and its type's name where they
+  /// aren't all alike.
   fn host_names(&self, field: &str) -> String {
     let mut members = Vec::new();
     for (class, member) in self.tycheck.host_members(field) {
-      let gives = match &member.is {
-        HostMemberIs::Property { ty, .. } => Some(ty),
-        HostMemberIs::Method(signature) => signature.ret.as_ref(),
+      let known = &Vec::new();
+      let (takes, gives): (Vec<TypeExpr>, _) = match &member.is {
+        HostMemberIs::Property { ty, .. } => (vec![ty.clone()], Some(ty.clone())),
+        HostMemberIs::Method(all) => {
+          let params = all[0].params.iter();
+          let takes = params.map(|p| self.tycheck.picked(&p.ty, known)).collect();
+          let gives = all[0].ret.as_ref().map(|t| self.tycheck.picked(t, known));
+          (takes, gives)
+        }
       };
-      let option = match gives {
-        Some(TypeExpr::Named { path, .. }) => match path.as_slice() {
-          [name] if hir::own_name(name) == "Option" => js_string(name, '"'),
-          _ => "0".to_string(),
-        },
-        _ => "0".to_string(),
-      };
-      let names = format!("{}, {}", js_string(&member.js, '"'), option);
+      let or_none = |change: Option<String>| change.unwrap_or("0".to_string());
+      let gives = or_none(gives.and_then(|ty| self.came_as(&ty)));
+      let takes = takes.iter().map(|ty| or_none(self.to_host(ty, None)));
+      let takes: Vec<String> = takes.collect();
+      let names = format!(
+        "{}, {}, [{}]",
+        js_string(&member.js, '"'),
+        gives,
+        takes.join(", ")
+      );
       members.push((class, names));
     }
     let alike = members.iter().all(|(_, names)| *names == members[0].1);
@@ -227,7 +281,11 @@ impl JsGenerator<'_> {
   }
 
   pub(super) fn host_test(&self, subject: &str, lineage: &[Name]) -> String {
-    let class = js_string(hir::own_name(&lineage[0]), '"');
+    let class = match self.tycheck.hosts().get(&*lineage[0]) {
+      Some(HostItem::Type(ty)) => js_string(&ty.js, '"'),
+      // (Any value is a `JsValue`.)
+      _ => return "true".to_string(),
+    };
     format!("{}.is({}, {})", self.host_runtime(), subject, class)
   }
 }

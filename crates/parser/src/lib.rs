@@ -642,6 +642,14 @@ let { kind: b"a" } = v"#;
     parse_snapshot!(code);
   }
 
+  /// What crosses as something else, options, one of some strings, and what's a type's own.
+  #[test]
+  fn parse_extern_js_types() {
+    let code = "extern \"js\" {\n  type Size: Base = { width?: f64 = \"w\"; unit: Unit }\n  type Unit = \"px\" | \"em\"\n  type Any = _\n  type Numbers = [f32]\n  type Several = Numbers | bytes\n  type Module = \"WebAssembly.Module\" {\n    let ::most: i32\n    f for(self): [(string, string)]\n    f go(self): Filled<a>\n    f go(self, a: i32)\n  }\n}";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
   #[test]
   fn parse_setting_a_property() {
     let code = "el.id = \"a\" + b\nf g(x) = { x.id = 1; x.id == 2 }";

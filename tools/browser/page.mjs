@@ -4,11 +4,15 @@
 //
 // from members.tsv (generate.mjs), found.tsv (look.mjs) and tested.txt (`cargo test`, which says
 // which members the programs in tests/browser use). It needs nothing but Node.
+//
+// It writes hover.tsv as well, beside browser.ds: what an editor shows of each member that's
+// declared, which is the browsers that have it, and its page on MDN.
 
 import fs from "node:fs";
 import path from "node:path";
 
 const here = import.meta.dirname;
+const HOVER = path.join(here, "../../crates/std/browser/hover.tsv");
 const PAGE = path.join(here, "../../site/src/content/docs/docs/reference/browser-apis.md");
 const read = (name) =>
   fs
@@ -20,9 +24,9 @@ const read = (name) =>
 const members = read("members.tsv")
   .slice(1)
   .map((line) => {
-    const [spec, id, kind, status, waits, , types, mdn] = line.split("\t");
+    const [spec, id, kind, status, waits, name, types, mdn, page = ""] = line.split("\t");
     const js = kind === "constructor" ? "new" : id.slice(id.indexOf(".") + 1).replace(/^static /, "");
-    return { spec, id, js, status, waits: waits ? waits.split(", ") : [], types: types.split(" "), mdn };
+    return { spec, id, js, status, waits: waits ? waits.split(", ") : [], types: types.split(" "), mdn, page, name };
   });
 const [head, ...lines] = read("found.tsv");
 const browsers = head.split("\t").slice(1);
@@ -32,18 +36,9 @@ const specs = JSON.parse(fs.readFileSync(path.join(here, "specs.json"), "utf8"))
 
 // What a member waits for, as the page says it, and those that wait for nothing: they won't be here.
 const WAITS = {
-  any: "any value",
-  bigint: "64-bit integers",
-  buffers: "buffers",
-  dictionary: "options",
-  function: "callbacks",
-  iterable: "lists",
+  fills: "more than one buffer to write to",
   name: "a name that's no word",
-  overloads: "overloads",
-  promise: "promises",
-  static: "values on types",
-  type: "other types",
-  within: "types in others",
+  trusted: "trusted types, to be set",
   worker: "a worker",
 };
 const FOR_GOOD = new Set(["worker", "name"]);
@@ -114,7 +109,7 @@ ${n(members.length)} members: properties, methods, constants and constructors, w
 An API is **Working** once a test uses it, and **Complete** once all of it is declared too, apart from what only a
 worker has. **Declared** alone means that nobody has shown it to work yet.
 
-What the rest waits for, each to be a type that a declaration can say:
+What the rest waits for. One whose name is no word (\`block-size\`) has another that is:
 
 | | Members | In all three browsers |
 | --- | --: | --: |
@@ -146,9 +141,33 @@ ${nowhere.map(([spec, all]) => row(spec, all).line).join("\n")}
 - [\`browser\`](../browser/): how to use them.
 `;
 
-if (process.argv.includes("--check")) {
-  if (!fs.existsSync(PAGE) || fs.readFileSync(PAGE, "utf8") !== page) {
-    console.error("browser-apis.md isn't what tools/browser/page.mjs writes: run `runt browser-apis`");
+// `=` is the page that nearly every member has, and a type's is the one its members' are under.
+const usual = (type, js) => `Web/API/${type}/${js === "new" ? type : js}`;
+const about = new Map();
+for (const m of members.filter((m) => m.status !== "left out")) {
+  const has = (found.get(m.id) || "").split(" ").map((b) => b[0]).join("");
+  const pages = m.page.split(" ");
+  m.types.forEach((type, i) => {
+    const at = pages[i] ?? pages[0];
+    const page = at === "-" ? "" : at;
+    const name = m.id.includes(".static ") ? `static ${m.js}` : m.js;
+    about.set(`${type}.${name}`, `${has}\t${page === usual(type, m.js) ? "=" : page}`);
+    const [, own] = page.match(/^(Web\/API\/(\w+))\/\w+$/) || [];
+    if (own === `Web/API/${type}`) about.set(type, "\t=");
+  });
+}
+const hover = [
+  "# Written by tools/browser/page.mjs: the browsers that have each member (by their first letters), and",
+  "# its page on MDN, or `=` for the usual one.",
+  looked.join("\t"),
+  ...[...about].map(([name, what]) => `${name}\t${what}`).sort(),
+  "",
+].join("\n");
+
+for (const [file, text] of [[PAGE, page], [HOVER, hover]]) {
+  if (!process.argv.includes("--check")) fs.writeFileSync(file, text);
+  else if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== text) {
+    console.error(`${path.basename(file)} isn't what tools/browser/page.mjs writes: run \`runt browser-apis\``);
     process.exit(1);
   }
-} else fs.writeFileSync(PAGE, page);
+}

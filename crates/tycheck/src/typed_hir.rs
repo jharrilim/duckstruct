@@ -121,6 +121,19 @@ pub enum HostOp {
   New(String),
   /// A call of a method of the first argument, given the others.
   CallMethod(String),
+  /// What a loop over the first argument goes over, as an array.
+  Each,
+}
+
+/// What's given to the browser in a `TypedExpr::Host`, and what it gives, as declared: how each
+/// crosses.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HostTypes {
+  /// Of its arguments, but for the object it's done to.
+  pub takes: Vec<hir::ty::TypeExpr>,
+  pub gives: Option<hir::ty::TypeExpr>,
+  /// Which of its arguments it writes to and gives, where it does: `Filled<array>`.
+  pub fills: Option<usize>,
 }
 
 /// A step in taking a `match` case's value apart (`hir::expr::CaseStep`).
@@ -345,6 +358,7 @@ pub enum TypedExpr {
   Host {
     op: HostOp,
     args: Vec<TypedDatabaseIdx>,
+    types: std::rc::Rc<HostTypes>,
     ty: Ty,
   },
   /// `unsafe { body }`: its body's value.

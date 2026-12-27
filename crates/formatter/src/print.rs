@@ -515,6 +515,7 @@ impl Printer<'_> {
   fn let_statement(&self, node: &SyntaxNode) -> Doc {
     let mut docs: Vec<Doc> = Vec::new();
     let mut after_equals = false;
+    let mut after_colons = false;
     for part in parts(node) {
       match part {
         SyntaxElement::Node(value) if after_equals => {
@@ -522,9 +523,15 @@ impl Printer<'_> {
           after_equals = false;
         }
         part => {
-          if !docs.is_empty() && part.kind() != SyntaxKind::TypeAnnotation {
+          // (`let ::max: i32` and `name?: string` in an `extern` block.)
+          let adjoins = matches!(
+            part.kind(),
+            SyntaxKind::TypeAnnotation | SyntaxKind::ExternOptional
+          );
+          if !docs.is_empty() && !adjoins && !after_colons {
             docs.push(text(" "));
           }
+          after_colons = part.kind() == SyntaxKind::DoubleColon;
           after_equals = part.kind() == SyntaxKind::Equals;
           docs.push(self.part(&part));
         }

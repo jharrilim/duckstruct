@@ -11,7 +11,7 @@ use diagnostics::{
 use parser::parse;
 use syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextSize};
 use tycheck::typed_db::TypedDatabaseIdx;
-use tycheck::typed_hir::{Ty, TypedExpr};
+use tycheck::typed_hir::{HostOp, Ty, TypedExpr};
 use tycheck::TyCheck;
 
 use resolve::{Origin, Site, Source};
@@ -329,9 +329,30 @@ pub fn ide_query_at_position(
     return found;
   }
 
+  if let Some((text, about)) = browser_member(&tycheck, &name) {
+    return IdeQueryResult {
+      hover: Some(format_hover_markdown("browser", &text, Some(&about))),
+      definition: None,
+      error: None,
+    };
+  }
+
   let backend = std_backend(std_backend_from_manifest_dir(project_root));
   let site = resolve::declaration_of(&name, &root, source, file_path, project_root, backend)
     .or_else(|| field_read(&tycheck, &files, &name, source, file_path));
+  // What `browser` has, by its name.
+  let of_browser = site.as_ref().is_some_and(|site| match &site.source.origin {
+    Origin::Std(module) => module == "browser",
+    _ => false,
+  });
+  let shown = of_browser.then(|| duckstruct_std::browser_shown(None, name.text()));
+  if let Some((text, about)) = shown.flatten() {
+    return IdeQueryResult {
+      hover: Some(format_hover_markdown("browser", &text, Some(&about))),
+      definition: None,
+      error: None,
+    };
+  }
   let value = value_at(&tycheck, &files, &name, site.as_ref());
   let hover = site
     .as_ref()
@@ -371,6 +392,39 @@ pub fn ide_query_at_position(
     definition,
     error: None,
   }
+}
+
+/// The declaration of the browser's member that `name` is, and what there is to say of it: one of a
+/// value's (`el.scroll_to`), or a type's own (`Response::json`).
+fn browser_member(tycheck: &TyCheck, name: &SyntaxToken) -> Option<(String, String)> {
+  let of_browser = |ty: &str| ty.strip_prefix("browser/").map(str::to_string);
+  if let Some(read) = tycheck.named_at(name.text_range()) {
+    let expr = tycheck.ty_db.expr(&read);
+    if let TypedExpr::Host { op, args, .. } = expr {
+      let owned = matches!(
+        op,
+        HostOp::Get(_) | HostOp::Set(_) | HostOp::Method { .. } | HostOp::CallMethod(_)
+      );
+      let object = tycheck.ty_db.expr(args.first().filter(|_| owned)?).ty();
+      return object.each().iter().find_map(|ty| match ty {
+        Ty::Host(lineage) => {
+          let of = of_browser(&lineage[0])?;
+          duckstruct_std::browser_shown(Some((&of, false)), name.text())
+        }
+        _ => None,
+      });
+    }
+  }
+  let path: Vec<SyntaxToken> = name
+    .parent()?
+    .children_with_tokens()
+    .filter_map(SyntaxElement::into_token)
+    .filter(|t| t.kind() == SyntaxKind::Identifier)
+    .collect();
+  let at = path.iter().position(|t| t == name)?;
+  let of = path.get(at.checked_sub(1)?)?.text();
+  tycheck.hosts().get(&format!("browser/{}", of))?;
+  duckstruct_std::browser_shown(Some((of, true)), name.text())
 }
 
 /// Where the field `name` reads is declared, when it's a struct's.
@@ -1241,6 +1295,41 @@ mod tests {
   }
 
   /// `with let` closes what it opens with a call nobody wrote, which isn't what's hovered.
+  /// What `browser` has is shown as it's declared, with the browser's name for it and its page.
+  #[test]
+  fn ide_shows_what_the_browser_has() {
+    let source = "use browser::{ document, Response, Element }
+let el = document.create_element(\"p\")
+el.scroll_to(0, 5)
+el.text_content = \"x\"
+f go(e: Element) { e.class_list }
+let made = Response::json(5)
+let given = made.json()
+";
+    let dir = tempdir().unwrap();
+    let main_ds = dir.path().join("main.ds");
+    fs::write(&main_ds, source).unwrap();
+    let hover = |text: &str, name: &str| {
+      let at = source.find(text).expect("is there") + text.find(name).expect("is in it");
+      let (line, col) = byte_offset_to_line_character_utf16(source, at);
+      let found = ide_query_at_position(source, &main_ds, None, line, col);
+      found
+        .hover
+        .unwrap_or_else(|| panic!("nothing for {name}: {:?}", found.error))
+    };
+    let both = hover("el.scroll_to", "scroll_to");
+    assert!(both.starts_with("**browser**"), "{both}");
+    assert!(both.contains("f scroll_to(self, options?: ScrollToOptions)\nf scroll_to(self, x: "));
+    assert!(both.contains("`Element.scrollTo` in JavaScript: [MDN](https://"));
+    assert!(hover("el.text_content", "text_content").contains("`Node.textContent` in"));
+    assert!(hover("e.class_list", "class_list").contains("let class_list: DOMTokenList"));
+    assert!(hover("e: Element", "Element").contains("type Element: Node"));
+    assert!(hover("document.create", "document").contains("let document: Document"));
+    // A type's own, and its values'.
+    assert!(hover("Response::json", "json").contains("f json(data: JsValue"));
+    assert!(hover("made.json", "json").contains("f json(self): Task<"));
+  }
+
   #[test]
   fn ide_with_lets_hidden_call_isnt_shown() {
     let source = "struct Door { name: string }\ntrait Closes { f close(self); }\n\

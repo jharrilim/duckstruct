@@ -1,8 +1,8 @@
 # The `browser` module: every browser API
 
-Status: steps 1 to 3 are done: `browser` is generated, with 7,638 of the 8,932 members there are, and
-[a page](../../site/src/content/docs/docs/reference/browser-apis.md) counts them. What those left out
-need is next (step 4). Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54), as a smaller module
+Status: steps 1 to 4 are done: `browser` is generated, with 8,745 of the 9,027 members there are, and
+[a page](../../site/src/content/docs/docs/reference/browser-apis.md) counts them. Nothing is left out for want
+of a type. Tests, an area at a time, are next (step 5). Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54), as a smaller module
 (see [What #54 asks for](#what-54-asks-for)).
 
 ## Goal
@@ -124,6 +124,18 @@ extern "js" {
     f toggle_attribute(self, name: string, force?: boolean): boolean = "toggleAttribute"
     f append(self, nodes: ...(Node | string))
   }
+  type NodeList {
+    let length: i32
+    f for(self): [Node]                                     // what a loop goes over
+  }
+  type ScrollToOptions: ScrollOptions = {                   // options
+    left?: f64
+    top?: f64
+  }
+  type ScrollBehavior = "auto" | "instant" | "smooth"
+  type Float32Array = [f32]                                 // crosses as an array of numbers
+  type JsValue = _
+  type WebAssemblyModule = "WebAssembly.Module" { ... }
   type ElementOf = match { "input" => HTMLInputElement, _ => HTMLElement }
   f create_element(local_name: string): ElementOf<local_name> = "createElement"
   let document: Document
@@ -138,18 +150,33 @@ This is the syntax, for good:
   `new Element()`.
 - `name?: Type` can be left out, and `name: ...Type` is any number of them, as the last parameter.
 - `= "itsName"` is what JavaScript calls it, where that's another name.
+- `let ::name: Type` is a value on the type (`Type::name`). A `let` that's all capitals is both that and
+  a property, as constants are in JavaScript.
+- **Several signatures for one name** are several ways to call it: the first that what's given fits is
+  used, or the one it comes furthest with, for the message.
+- `f for(self): [T]` says what a loop over one goes over.
+- `type Name = { key: Type; other?: Type }` is options: a program makes one as an object, whose keys are
+  checked and renamed. It can have a parent, that's options too.
+- `type Name = "a" | "b"` is one of those strings.
+- `type Name = Type` is what crosses as another type, and `Name` is JavaScript's class for it:
+  `type ArrayBuffer = bytes`. `type JsValue = _` is any value.
+- `type Name = "Its.Name" { ... }` is a type that JavaScript has by another name, or in another one.
+- `Task<Result<T, BrowserError>>` is a promise the browser gives.
+- `Filled<param>`, given back, says that the function writes to what it's given as `param`, and it gives
+  that one: `f get_random_values(self, array: BufferSource): Filled<array>`.
 - `type Name = match { "a" => A, _ => B }` is a type for each of some strings, and `Name<param>` is the one
   for what's given as `param`. That's how a handler's event and an element's type are known.
 - Outside a type, `let` is a value and `f` a function.
 - `pub` goes before `extern`, for the whole block.
-- **An `Option` has to be the whole type.** One in another type (`[Option<string>]`) is an error, as it
-  would have to be made from `null` deep in a value of the browser's.
-- A name declared twice is an error. Several signatures for one name are step 4's.
+- An `Option` can be anywhere in a type (`[Option<string>]`), and so can what else is made into another
+  value as it crosses. Until step 4 it had to be the whole type.
+- A name declared twice is an error, but for functions.
 
-`browser`'s source is the generated file of these, `crates/std/browser/browser.ds`: 460 KB. It isn't
+`browser`'s source is the generated file of these, `crates/std/browser/browser.ds`: 760 KB. It isn't
 parsed whole. Each member is on a line of its own, so finding a type takes no parser, and **a program is
 given the part of it that its words can reach** (`excerpt`, in `crates/std/src/browser.rs`): the types
-it names, and those that the members it names lead to, each with only those members. `document.title`
+it names, and those that the members it names lead to, each with only those members (and the options that
+have to be given). `document.title`
 is two lines of `Document`, and what `Document` inherits from. A member whose name is nowhere in the
 program can't be one it uses. That was simpler than an index beside the file and types parsed as the
 checker asks for them, and nothing after the parser had to change.
@@ -157,7 +184,7 @@ checker asks for them, and nothing after the parser had to change.
 - A name that's wrong isn't in the part, so the error that says what was meant asks the whole file for
   the type's members.
 - The hint for a name that isn't defined asks it too.
-- The Playground's download has the file in it: 88 KB compressed.
+- The Playground's download has the file in it: 150 KB compressed.
 
 A program can write such a block too, for what's a global in the page. What it can't yet do is say
 which package something comes from (step 6). Its docs wait for that.
@@ -180,7 +207,8 @@ were the other choice.) Types keep theirs, which start with a capital as Duckstr
 - **A declaration says the browser's name**, `= "querySelector"`, as a C function's can say its
   symbol. So the rule is the generator's, and the compiler doesn't have one.
 - **Coming from MDN has to be easy.** `el.querySelector` is an error that says it's
-  `query_selector` here. Hover shows the browser's name, and links to its page.
+  `query_selector` here. Hover shows the browser's name, links to its page, and says which
+  browsers have it (`crates/std/browser/hover.tsv`, which only an editor reads).
 - **Any word can follow a `.`, or be a key in `{ }`.** Now a keyword can't, and 11 of the names are
   keywords: `cache.match(...)`, `matrix.f`, `link.as`, `observer.root`, `CSS.in`.
 - **`new URL(x)` is `URL::new(x)`**, and `URL.createObjectURL(b)` is `URL::create_object_url(b)`, as
@@ -215,16 +243,25 @@ Both keep `=` out of the language.
 | `any`, `object` | `JsValue`: taken as any value, and looked at with `is` | 259 |
 | One of several types | a union: `Node \| string` | 132 or more |
 | One of a few strings (404 enums) | a `string`. One the checker knows is checked: `"opne"` is an error | |
-| Options (947 dictionaries) | an object literal: `{ once: true }`. A key it doesn't have is an error | |
+| Options (947 dictionaries) | an object: `{ once: true }`. A key it doesn't have is an error | |
 | A function given to it | a function | 73 or more |
 | Several signatures for one name | the one the arguments fit | 83 names |
 | Any number of arguments | the same | 51 |
 | Lists that can be looped over | `for x in list`, over a copy | 41 |
-| `ArrayBuffer`, typed arrays | `bytes`, or an array of that number type | |
+| `ArrayBuffer`, typed arrays | `bytes`, or an array of that number type: a copy, both ways | |
+| An object with any names (`record`) | `Map<string, T>` | 20 |
 
 The checker knows values, and that helps here. `create_element("canvas")` is an
 `HTMLCanvasElement`, the handler for `add_event_listener("click", ...)` is given a `PointerEvent`, and
 an enum's strings are checked where they're written.
+
+**Each conversion is written where a value crosses**, and only what needs one has it: a string is given as it
+is, and `{ once: true }` is that in the output too. Where the type of what's given isn't known, a function of
+the runtime finds which it is (`crates/std/src/js/cross.js`, which only a program with some of these has).
+
+Two things are still not taken, and the page counts them: a property that can be set to one of the trusted types
+(`inner_html`) takes only a string, and seven methods that write to several buffers, or to one once a promise has
+come, aren't declared, as nothing here can say so.
 
 A program that's sure something is there needs a short way to say so. `Option` has no methods now, so
 the prelude gets one: `expect(why)`, the value, or the program stops with `why`. It's on both
@@ -233,7 +270,8 @@ backends, and useful without `browser`.
 ### 6. A method that throws stops the program, unless it's asked not to
 
 The IDL doesn't say which methods throw, so making each a `Result` would put a `?` on every line for
-the few that do. `attempt(f() = el.query_selector(typed))` gives a `Result<T, BrowserError>`.
+the few that do. `attempt(f() = el.query_selector(typed))` gives a `Result<T, BrowserError>`. It lets the
+program's own mistakes go on: an index out of range in it still stops.
 
 In a page "stops" can only mean the code that's running: the event's handler, or the task. The
 message goes to the console, as an uncaught error's does. That has to be said in the docs, for all
@@ -303,7 +341,7 @@ And names in objects:
 ## What #54 asks for
 
 A `web` or `dom` module, JavaScript only, with the DOM, events, `fetch`, timers, `console`, and a
-canvas. All of it is here: declared after step 4, and tested in the first two rows of step 5. (WebGL,
+canvas. All of it is here: declared, and tested in the first two rows of step 5. (WebGL,
 which it has as an option, is in the third.) Its names are in `snake_case` too. It's different in
 three ways:
 
@@ -385,11 +423,16 @@ Each is useful, and can be merged, without the next.
    name, and of an element by its tag. The names in the page are what elements are sent (`click` is a
    `PointerEvent`); anywhere else a name with different events for different things is what they
    have in common.
-4. **The rest of the table in decision 5**, by how many members each brings, which the page counts:
-   options objects, and enums checked where they're written; promises and `BrowserError`; `JsValue`;
-   the other signatures of an overloaded method; lists that can be looped over; buffers; values on a type.
-   And hover with the browser's own name, a link to MDN, and which browsers have it.
-   *Done when* nothing is left out for want of a type.
+4. **The rest of the table in decision 5. Done.** Options objects, and enums checked where they're written;
+   promises and `BrowserError`; `JsValue`; the other signatures of an overloaded method; lists that can be
+   looped over; buffers; values on a type; and `attempt`. And hover with the browser's own name, a link to MDN,
+   and which browsers have it.
+   8,745 of the 9,027 members are declared (there are 95 more than before, as what a map or a set has is counted).
+   Of the 282 left out, 219 are only for a worker, 56 have a name that's no word (`block-size`, which has
+   another that is), and 7 write to several buffers. All but 38 of the 5,153 found in all three browsers are
+   declared.
+   A page that uses `fetch` compiles in 5 ms more than a program without `browser`, and the example at the top in
+   5.5 ms more. Its output is 8 KB compressed.
 5. **Tests, an area at a time.** All of it is declared by now: this is showing that it works. A
    first division, by specification:
 

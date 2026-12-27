@@ -381,6 +381,14 @@ fn extern_js_blocks() {
 }
 
 #[test]
+fn extern_js_types() {
+  check(
+    "extern \"js\" {\n  type A:B={a ? :string=\"aName\";b:i32}\n  type C = {\n   a?:string\n // Needed\n   b:i32;c:i32}\n  type D={}\n  type E=\"a\"|\"b\"\n  type F=_\n  type G=[f32]\n  type H=G|bytes\n  type I=\"X.I\"{let  :: a : i32;f for( self ):[(string,string)]}\n}",
+    "extern \"js\" {\n  type A: B = { a?: string = \"aName\"; b: i32 }\n  type C = {\n    a?: string\n    // Needed\n    b: i32\n    c: i32\n  }\n  type D = {}\n  type E = \"a\" | \"b\"\n  type F = _\n  type G = [f32]\n  type H = G | bytes\n  type I = \"X.I\" { let ::a: i32; f for(self): [(string, string)] }\n}\n",
+  );
+}
+
+#[test]
 fn setting_a_property() {
   check(
     "a . x=1\nf g(a){a.x=\"1\";a.y=a.x}",

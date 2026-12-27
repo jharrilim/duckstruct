@@ -187,6 +187,18 @@ impl ExternProperty {
     tokens.find(|t| t.kind() == SyntaxKind::Identifier)
   }
 
+  /// Whether it may not be there: `name?: Type`.
+  pub fn is_optional(&self) -> bool {
+    let mut children = self.0.children();
+    children.any(|c| c.kind() == SyntaxKind::ExternOptional)
+  }
+
+  /// Whether it's the type's own, `let ::name: Type`, rather than of each of its values.
+  pub fn is_of_type(&self) -> bool {
+    let mut tokens = self.0.children_with_tokens();
+    tokens.any(|t| t.kind() == SyntaxKind::DoubleColon)
+  }
+
   /// Whether it's a `let`, which is only read.
   pub fn is_let(&self) -> bool {
     let first = self.0.first_token();
@@ -306,6 +318,44 @@ impl ExternType {
   /// What it inherits from, in an `extern "js"` block: `Node` in `type Element: Node { ... }`.
   pub fn parent(&self) -> Option<crate::ty::TypeExpr> {
     annotated(&self.0)
+  }
+
+  /// What JavaScript calls it, when that's another name: `type Module = "WebAssembly.Module" { ... }`.
+  pub fn symbol(&self) -> Option<(String, TextRange)> {
+    symbol_of(&self.0)
+  }
+
+  fn after_equals(&self) -> impl Iterator<Item = SyntaxElement> {
+    let all = self.0.children_with_tokens();
+    all
+      .skip_while(|t| t.kind() != SyntaxKind::Equals)
+      .skip(1)
+      .filter(|t| {
+        !matches!(
+          t.kind(),
+          SyntaxKind::Whitespace | SyntaxKind::Comment | SyntaxKind::CommentEnd
+        )
+      })
+  }
+
+  /// Whether it's options, `type Name = { ... }`: its properties are what they may be.
+  pub fn is_options(&self) -> bool {
+    let first = self.after_equals().next();
+    first.is_some_and(|t| t.kind() == SyntaxKind::LeftBrace)
+  }
+
+  /// For `type Name = "one" | "other"`, the strings.
+  pub fn words(&self) -> Option<Vec<String>> {
+    let strings = self.after_equals().filter_map(SyntaxElement::into_token);
+    let strings = strings.filter(|t| t.kind() == SyntaxKind::String);
+    let words: Vec<String> = strings.map(|t| unquoted(&t)).collect();
+    (!words.is_empty()).then_some(words)
+  }
+
+  /// For `type Name = Type`, that type.
+  pub fn crosses_as(&self) -> Option<crate::ty::TypeExpr> {
+    let first = self.after_equals().next()?;
+    crate::ty::TypeExpr::cast(first.into_node()?)
   }
 
   /// Its properties, in an `extern "js"` block.

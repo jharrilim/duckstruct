@@ -1143,12 +1143,71 @@ const BROWSER_MISTAKES: &[(&str, &str)] = &[
   ("arithmetic", "el + 1"),
   ("an order", "el < el"),
   (
+    "options with a name that isn't one",
+    "el.scroll_to({ top: 5, behaviour: \"smooth\" })",
+  ),
+  (
+    "options with a browser's name",
+    "KeyboardEvent::new(\"keydown\", { ctrlKey: true })",
+  ),
+  (
+    "options without one they need",
+    "el.attach_shadow({ delegates_focus: true })",
+  ),
+  (
+    "options with one of another type",
+    "el.scroll_to({ top: \"5\" })",
+  ),
+  (
+    "options that aren't an object",
+    "KeyboardEvent::new(\"keydown\", 5)",
+  ),
+  (
+    "a string that isn't one of those it takes",
+    "el.scroll_to({ behavior: \"smoth\" })",
+  ),
+  (
+    "a string that isn't one of those, as an argument",
+    "document.create_element(\"canvas\").to_blob(f(b) = b)\nel.attach_shadow({ mode: \"opened\" })",
+  ),
+  (
+    "what none of a function's signatures take",
+    "el.scroll_to(\"5\", 5)",
+  ),
+  (
+    "a number of arguments none of its signatures take",
+    "el.scroll_to(1, 2, 3)",
+  ),
+  (
+    "a promise used as what it comes to",
+    "print(window.fetch(\"/a\").status)",
+  ),
+  (
+    "a promise's Result used as what's in it",
+    "print(window.fetch(\"/a\").await.status)",
+  ),
+  (
+    "any value used as one of a type",
+    "let v = Response::new(\"5\").json().await?\nprint(v + 1)\nprint(v.a)",
+  ),
+  (
+    "a test for a type of options",
+    "use browser::{ ScrollToOptions }\nprint(el is ScrollToOptions)",
+  ),
+  ("a constant that isn't there", "print(Element::NODE)"),
+  ("a loop over what has no list", "for a in el { print(a) }"),
+  (
+    "`attempt` with what isn't a function",
+    "attempt(URL::new(\"/\"))",
+  ),
+  ("numbers that don't fit a buffer", "DOMMatrix::new([\"a\"])"),
+  (
     "a trait for a browser type",
     "trait Shown { f shown(self); }\nimpl Shown for Element { f shown(self) = 1 }",
   ),
 ];
 
-const BROWSER: &str = "use browser::{ document, Element, Event, HTMLButtonElement, MouseEvent }\nlet el = document.create_element(\"p\")\n";
+const BROWSER: &str = "use browser::{ document, Element, Event, HTMLButtonElement, MouseEvent, KeyboardEvent, Response, URL, DOMMatrix, window, attempt }\nlet el = document.create_element(\"p\")\n";
 
 /// And in what an `extern "js"` block says.
 const DECLARATION_MISTAKES: &[(&str, &str)] = &[
@@ -1170,10 +1229,6 @@ const DECLARATION_MISTAKES: &[(&str, &str)] = &[
   ),
   ("`self` outside a type", "extern \"js\" {\n  f go(self)\n}"),
   (
-    "an Option in another type",
-    "extern \"js\" {\n  f go(): [Option<string>]\n}",
-  ),
-  (
     "two with one name",
     "extern \"js\" {\n  let a: string\n  let a: number\n}",
   ),
@@ -1183,7 +1238,35 @@ const DECLARATION_MISTAKES: &[(&str, &str)] = &[
   ),
   (
     "a member twice",
-    "extern \"js\" {\n  type A { let a: string; f a(self); f new(): A; f new(b: string): A }\n}",
+    "extern \"js\" {\n  type A { let a: string; f a(self); f new(): A }\n}",
+  ),
+  (
+    "none: a function with several signatures",
+    "extern \"js\" {\n  type A { f go(self); f go(self, b: [Option<string>]); f new(): A; f new(b: string): A }\n}",
+  ),
+  (
+    "options with a method",
+    "extern \"js\" {\n  type A = { a?: string; f go(self) }\n}",
+  ),
+  (
+    "`?` in a type that isn't options",
+    "extern \"js\" {\n  type A { a?: string }\n}",
+  ),
+  (
+    "strings and a type",
+    "extern \"js\" {\n  type A = \"a\" | string\n}",
+  ),
+  (
+    "options in place of a type's parent",
+    "extern \"js\" {\n  type A { let a: string }\n  type B: A = { b?: string }\n}",
+  ),
+  (
+    "what a function fills that isn't its parameter",
+    "extern \"js\" {\n  type A { f go(self, a: string): Filled<b> }\n}",
+  ),
+  (
+    "a type for a loop with a parameter",
+    "extern \"js\" {\n  type A { f for(self, a: string): [string] }\n}",
   ),
 ];
 

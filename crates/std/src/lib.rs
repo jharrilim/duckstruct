@@ -17,7 +17,7 @@ mod globals;
 mod primitive_methods;
 mod registry;
 
-pub use browser::{members as browser_members, words};
+pub use browser::{members as browser_members, shown as browser_shown, words};
 pub use globals::{
   external_functions_for_backend, external_signatures_for_backend, globals_for_backend,
 };
@@ -49,6 +49,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
   JsRuntimeAsset {
     id: "host",
     source: include_str!("js/host.js"),
+  },
+  // What crosses to the browser as something else, and back (`Duckstruct.Lib.Cross`).
+  JsRuntimeAsset {
+    id: "cross",
+    source: include_str!("js/cross.js"),
   },
   // `==` and `+` on values that may be arrays or objects, `xs[i]` and ranges
   // (`Duckstruct.Lib.Values`).
