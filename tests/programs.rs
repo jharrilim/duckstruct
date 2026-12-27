@@ -593,7 +593,7 @@ fn javascript_builds_arrays_in_linear_time() {
   }
   // Each program, given `n`; `z` is 0, known only at run time, so the loops run then.
   type Program = (&'static str, fn(usize) -> String);
-  let programs: [Program; 8] = [
+  let programs: [Program; 9] = [
     ("hex::decode", |n| {
       format!(
         "use hex\n{ZERO}match hex::decode(\"ab\".repeat(z + {n})) {{\n\
@@ -658,6 +658,15 @@ fn javascript_builds_arrays_in_linear_time() {
         "struct S {{ items: [number], at: number }}\n{ZERO}\
          let s = while c.at < z + {n} |S {{ items: [], at: 0 }}| |c| {{ let {{ items, at }} = c; S {{ items: items.push(at), at: at + 1 }} }}\n\
          print(s.items.length())"
+      )
+    }),
+    // Elements read from what's been made so far, and changed: it isn't known what they are from `[]`.
+    ("what's before, read", |n| {
+      format!(
+        "{ZERO}let row = for i in z..z + {n} |[]| |out| {{\n\
+         let a = if i < 4 {{ 0 }} else {{ out[i - 4] as i32 }}\n\
+         out.push(((a + i) & 255) as u8)\n}}\n\
+         print(row.length())"
       )
     }),
   ];

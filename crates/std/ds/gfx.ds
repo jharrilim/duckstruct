@@ -531,30 +531,52 @@ f __placed(image: Image, o: (f64, f64), u: (f64, f64), v: (f64, f64), clip: Box,
     }
     Option::Some { value: (Image { width: w, height: h, rgba }, box.x0, box.y0) }
   } else {
-    // Turned. First as small as it'll be, so that each pixel is made of all it covers, and then each is taken
-    // from between the four pixels around where it falls.
-    let fits = f(size: i32, along: (f64, f64)): i32 = if smooth { __imin(size, __imax(__length(along.0, along.1).ceil().min(1000000000.0) as i32, 1)) } else { size }
-    let image = image.resize(fits(image.width, u), fits(image.height, v))
-    let (wide, high) = (image.width as f64, image.height as f64)
-    let { top, rows, runs } = __runs(__cells([corners], box.y1), false)
-    let none: [u32] = []
-    let made = for y in box.y0..box.y1 {
-      let { from, to } = if y >= top && y < top + rows.length() { rows[y - top] } else { Row { from: 0, to: 0, same: false } }
-      let row = for i in from..to |none| |row| {
-        let { x0, x1, cover } = runs[i]
-        let (x0, x1) = (__imax(x0, box.x0), __imin(x1, box.x1))
-        let row = while box.x0 + row.length() < x0 |row| |row| row.push(0 as u32)
-        for x in x0..x1 |row| |row| {
-          let p = (x as f64 + 0.5 - o.0, y as f64 + 0.5 - o.1)
-          let sx = (p.0 * v.1 - p.1 * v.0) / area * wide
-          let sy = (u.0 * p.1 - u.1 * p.0) / area * high
-          let c = __sampled(image, sx, sy, smooth)
-          row.push(__packed(Rgba { r: c.r * cover, g: c.g * cover, b: c.b * cover, a: c.a * cover }))
+    let cells = __cells([__inside(corners, box)], box.y1)
+    if cells.length() == 0 { Option::None } else {
+      // Turned. First as small as it'll be, so that each pixel is made of all it covers, and then each is taken
+      // from between the four pixels around where it falls.
+      let fits = f(size: i32, along: (f64, f64)): i32 = if smooth { __imin(size, __imax(__length(along.0, along.1).ceil().min(1000000000.0) as i32, 1)) } else { size }
+      let image = image.resize(fits(image.width, u), fits(image.height, v))
+      let (wide, high) = (image.width as f64, image.height as f64)
+      let { top, rows, runs } = __runs(cells, false)
+      let none: [u32] = []
+      let made = for y in box.y0..box.y1 {
+        let { from, to } = if y >= top && y < top + rows.length() { rows[y - top] } else { Row { from: 0, to: 0, same: false } }
+        let row = for i in from..to |none| |row| {
+          let { x0, x1, cover } = runs[i]
+          let (x0, x1) = (__imax(x0, box.x0), __imin(x1, box.x1))
+          let row = while box.x0 + row.length() < x0 |row| |row| row.push(0 as u32)
+          for x in x0..x1 |row| |row| {
+            let p = (x as f64 + 0.5 - o.0, y as f64 + 0.5 - o.1)
+            let sx = (p.0 * v.1 - p.1 * v.0) / area * wide
+            let sy = (u.0 * p.1 - u.1 * p.0) / area * high
+            let c = __sampled(image, sx, sy, smooth)
+            row.push(__packed(Rgba { r: c.r * cover, g: c.g * cover, b: c.b * cover, a: c.a * cover }))
+          }
         }
+        (while row.length() < w |row| |row| row.push(0 as u32)).to_le_bytes()
       }
-      (while row.length() < w |row| |row| row.push(0 as u32)).to_le_bytes()
+      Option::Some { value: (Image { width: w, height: h, rgba: __joined(made) }, box.x0, box.y0) }
     }
-    Option::Some { value: (Image { width: w, height: h, rgba: __joined(made) }, box.x0, box.y0) }
+  }
+}
+
+// The part of a shape without dents that's in `box`: what's far outside of it would be a lot of work, or too far to count.
+f __inside(points: [(f64, f64)], box: Box): [(f64, f64)] = {
+  // How far in a point is, from each side.
+  let sides = [
+    f(p: (f64, f64)): f64 = p.0 - (box.x0 as f64), f(p: (f64, f64)): f64 = (box.x1 as f64) - p.0,
+    f(p: (f64, f64)): f64 = p.1 - (box.y0 as f64), f(p: (f64, f64)): f64 = (box.y1 as f64) - p.1,
+  ]
+  for side in sides |points| |points| {
+    let parts = for i in 0..points.length() {
+      let (p, q) = (points[i], points[(i + 1) % points.length()])
+      let (a, b) = (side(p), side(q))
+      let k = a / (a - b)
+      let crossing = (p.0 + (q.0 - p.0) * k, p.1 + (q.1 - p.1) * k)
+      if a >= 0.0 && b >= 0.0 { [p] } else if a >= 0.0 { [p, crossing] } else if b >= 0.0 { [crossing] } else { [] }
+    }
+    parts.flatten()
   }
 }
 
