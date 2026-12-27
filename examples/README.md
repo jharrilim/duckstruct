@@ -47,6 +47,11 @@ there to read. [Its own README](language-model/README.md) says how to run it and
 A game in a window, with the `window` and `gfx` modules: a paddle, a ball, and three levels of bricks. Its tests play
 it with no window. [Its own README](brick-breaker/README.md) says how to play it and how it's made.
 
+## todo
+
+A to-do list in a window, with the `ui` module: a text input, buttons, and a list that scrolls.
+[Its own README](todo/README.md) says how to run it and how it's made.
+
 ## api-server
 
 A small JSON API with the `http` module that keeps ducks in a SQLite database with the

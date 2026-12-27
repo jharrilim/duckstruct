@@ -140,6 +140,7 @@ export default defineConfig({
 						'docs/reference/gfx',
 						'docs/reference/font',
 						'docs/reference/window',
+						'docs/reference/ui',
 						'docs/reference/regex',
 						'docs/reference/task',
 						'docs/reference/term',

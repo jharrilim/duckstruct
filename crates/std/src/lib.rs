@@ -383,6 +383,7 @@ register_stdlib! {
     stats => stats::DESCRIPTOR;
     plot => plot::DESCRIPTOR;
     font => font::DESCRIPTOR;
+    ui => ui::DESCRIPTOR;
     gfx => gfx::DESCRIPTOR;
   }
 }

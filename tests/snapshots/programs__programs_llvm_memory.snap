@@ -378,6 +378,7 @@ type_functions: live=0 allocations=125 bytes=5514
 type_parameters_in_unions: live=0 allocations=51 bytes=2372
 type_params_in_bodies: live=0 allocations=231 bytes=8304
 typed_traits: live=0 allocations=0 bytes=0
+ui: live=0 allocations=516487 bytes=247055074
 union_types: live=0 allocations=1 bytes=72
 url: live=0 allocations=970 bytes=37153
 while_loops: live=0 allocations=11 bytes=340

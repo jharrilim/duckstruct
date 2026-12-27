@@ -199,5 +199,6 @@ and Cyrillic. Control characters other than `"\n"`, tabs too, are neither drawn 
 
 - [`gfx`](../gfx/), to draw the paths.
 - [`window`](../window/), to show them.
+- [`ui`](../ui/), for buttons and text to type into.
 - [`file`](../file/), to read a font.
 - [Design notes](https://github.com/jharrilim/duckstruct/blob/main/docs/design/font.md).

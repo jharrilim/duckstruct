@@ -428,6 +428,7 @@ An image needn't be the window's size, so positions in it are the window's scale
 ## See also
 
 - [`gfx`](../gfx/), to draw the images.
+- [`ui`](../ui/), for buttons, lists and text to type into.
 - [A brick breaker](https://github.com/jharrilim/duckstruct/tree/main/examples/brick-breaker), a
   whole game with its tests.
 - [`term`](../term/), for programs that draw in the terminal.
