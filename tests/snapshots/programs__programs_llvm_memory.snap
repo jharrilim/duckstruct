@@ -319,6 +319,8 @@ side_effects: live=0 allocations=0 bytes=0
 simd: live=0 allocations=2527 bytes=110508
 simd_beside_loops: live=0 allocations=148 bytes=32144
 simd_held: live=0 allocations=864 bytes=56055
+simd_versions: live=0 allocations=414 bytes=21830
+simd_versions_top: live=0 allocations=146 bytes=5996
 sleep: live=0 allocations=120 bytes=4942
 small_maps: live=0 allocations=3756 bytes=192574
 small_numbers: live=0 allocations=2 bytes=64

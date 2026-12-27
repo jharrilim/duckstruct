@@ -9,12 +9,19 @@
 //! - what a coroutine keeps while it waits is LLVM's to read and write, so its frame is put where LLVM
 //!   wants it (`aligned_frame`).
 
+use std::collections::{HashMap, HashSet};
+
 use inkwell::{
+  attributes::AttributeLoc,
   builder::Builder,
   context::Context,
+  intrinsics::Intrinsic,
   module::Module,
   types::{BasicTypeEnum, VectorType},
-  values::{BasicValue, BasicValueEnum, InstructionOpcode, IntValue, VectorValue},
+  values::{
+    AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum, CallSiteValue,
+    FunctionValue, InstructionOpcode, IntValue, PointerValue, VectorValue,
+  },
   FloatPredicate, IntPredicate,
 };
 use tycheck::typed_hir::NumTy;
@@ -65,20 +72,120 @@ impl LlvmGenerator<'_> {
     within.max().unwrap_or(0)
   }
 
+  /// Whether one of those is longer than the registers that every processor has.
+  pub(crate) fn holds_wide_vector(&self, kind: Kind) -> bool {
+    self.widest_vector(kind) > IN_ANY_REGISTER
+  }
+
+  /// Whether there's such a vector anywhere in a value of this kind, in what it points to as well.
+  pub(crate) fn reaches_wide_vector(&self, kind: Kind) -> bool {
+    let mut seen = HashSet::new();
+    let mut left = vec![kind];
+    while let Some(kind) = left.pop() {
+      // (A struct can hold others of itself.)
+      if !seen.insert(kind) {
+        continue;
+      }
+      match kind {
+        Kind::Vector(..) if self.holds_wide_vector(kind) => return true,
+        Kind::Object(id) => left.extend(self.shape(id).fields.iter().map(|(_, k)| *k)),
+        Kind::Func(id) => left.extend(self.func_shape(id).captures.iter().map(|(_, k)| *k)),
+        Kind::Union(_) => left.extend(self.members(kind)),
+        Kind::Array(id) => left.extend(self.array_elem(id)),
+        Kind::Map(_) => left.extend(self.map_parts(kind).into_iter().flat_map(|(k, v)| [k, v])),
+        Kind::Task(id) => left.push(self.task_result(id)),
+        Kind::Boxed(id) => left.push(self.box_inner(id)),
+        Kind::Channel(_) => left.extend(self.channel_carries(kind)),
+        Kind::Number
+        | Kind::Num(_)
+        | Kind::Bool
+        | Kind::Str
+        | Kind::Bytes
+        | Kind::Int
+        | Kind::Vector(..) => {}
+      }
+    }
+    false
+  }
+
   /// Whether a function for wider processors would look for a value of this kind elsewhere than one for any
   /// processor gives it. LLVM has each take a vector in the longest registers that its processors have, and says nothing
   /// where one kind calls the other. A large value is in memory for both.
   pub(crate) fn is_given_otherwise_to_wide(&self, kind: Kind) -> bool {
-    self.widest_vector(kind) > IN_ANY_REGISTER && !self.is_large(kind)
+    self.holds_wide_vector(kind) && !self.is_large(kind)
+  }
+}
+
+/// A call from a function for some processors to one for others that a vector goes in or comes out of, in registers that
+/// the two don't agree on: there's to be none (see `mir/versions.rs`).
+pub(crate) fn mixes_kinds(module: &Module) -> Option<String> {
+  let is_for = |f: FunctionValue| {
+    let features = f.get_string_attribute(AttributeLoc::Function, "target-features");
+    features.map(|a| a.get_string_value().to_bytes().to_vec())
+  };
+  let mut functions = module
+    .get_functions()
+    .filter(|f| f.count_basic_blocks() > 0);
+  // (Most programs have no such function.)
+  let has_wide = module.get_functions().any(|f| is_for(f).is_some());
+  let differing: HashMap<String, Option<Vec<u8>>> = module
+    .get_functions()
+    .filter(|f| has_wide && f.count_basic_blocks() > 0)
+    .filter(|f| {
+      let ty = f.get_type();
+      let given = ty.get_param_types().into_iter();
+      let mut given = given.filter_map(|t| BasicTypeEnum::try_from(t).ok());
+      given.any(is_wide) || ty.get_return_type().is_some_and(is_wide)
+    })
+    .map(|f| (f.get_name().to_string_lossy().into_owned(), is_for(f)))
+    .collect();
+  if differing.is_empty() {
+    return None;
+  }
+  functions.find_map(|f| {
+    let own = is_for(f);
+    let insts = f.get_basic_block_iter().flat_map(|b| b.get_instructions());
+    let mut calls = insts.filter_map(|i| CallSiteValue::try_from(i).ok());
+    calls.find_map(|c| {
+      let callee = c
+        .get_called_fn_value()?
+        .get_name()
+        .to_string_lossy()
+        .into_owned();
+      let other = differing.get(&callee)?;
+      let from = f.get_name().to_string_lossy();
+      (*other != own).then(|| format!("{from} and {callee} are for different processors"))
+    })
+  })
+}
+
+/// Whether a value of this type has a vector that's longer than the registers that every processor has.
+fn is_wide(ty: BasicTypeEnum) -> bool {
+  match ty {
+    BasicTypeEnum::VectorType(v) => {
+      let bits = match v.get_element_type() {
+        BasicTypeEnum::FloatType(t) => t.get_bit_width(),
+        BasicTypeEnum::IntType(t) => t.get_bit_width(),
+        _ => 64,
+      };
+      bits * v.get_size() > IN_ANY_REGISTER
+    }
+    BasicTypeEnum::StructType(s) => s.get_field_types().into_iter().any(is_wide),
+    BasicTypeEnum::ArrayType(a) => is_wide(a.get_element_type()),
+    _ => false,
   }
 }
 
 /// `op` of `args`, giving a value of type `gives`.
+///
+/// `fuses` is whether the function they're in is for processors that round `a * b + c` once.
 pub(crate) fn emit<'ctx>(
+  module: &Module<'ctx>,
   b: &Builder<'ctx>,
   op: VectorOp,
   args: &[BasicValueEnum<'ctx>],
   gives: BasicTypeEnum<'ctx>,
+  fuses: bool,
 ) -> Result<BasicValueEnum<'ctx>, String> {
   let vector = |i: usize| args[i].into_vector_value();
   Ok(match op {
@@ -111,6 +218,18 @@ pub(crate) fn emit<'ctx>(
     VectorOp::Mul => e(b.build_float_mul(vector(0), vector(1), ""))?.into(),
     VectorOp::Div => e(b.build_float_div(vector(0), vector(1), ""))?.into(),
     VectorOp::Neg => e(b.build_float_neg(vector(0), ""))?.into(),
+    VectorOp::MulAdd if fuses || cfg!(target_arch = "aarch64") => {
+      let fused = Intrinsic::find("llvm.fma")
+        .and_then(|f| f.get_declaration(module, &[gives]))
+        .ok_or("LLVM backend: no `llvm.fma`")?;
+      let args: Vec<BasicMetadataValueEnum> = args.iter().map(|a| (*a).into()).collect();
+      super::string_methods::returned(e(b.build_call(fused, &args, "fused"))?)?
+    }
+    // (Told to round once, it'd call C's `fma` for each number.)
+    VectorOp::MulAdd => {
+      let product = e(b.build_float_mul(vector(0), vector(1), ""))?;
+      e(b.build_float_add(product, vector(2), ""))?.into()
+    }
     VectorOp::Sum => sum(b, vector(0))?,
   })
 }
@@ -172,7 +291,11 @@ fn has_vector(ty: BasicTypeEnum<'_>) -> bool {
 
 /// Tells every load and store in `module` of a vector, or of something with one in it, that it's where a word can be,
 /// and not where LLVM would have one. (Those of the stack too: LLVM works out for itself where that is.)
+///
+/// A struct with one is loaded a field at a time: of one that's loaded whole and then has the vector taken out, LLVM
+/// makes a load of the vector alone, and takes that to be where it would have it, whatever the first was told.
 pub(crate) fn unalign(module: &Module<'_>) -> Result<(), String> {
+  let mut structs = Vec::new();
   for f in module.get_functions() {
     for i in f.get_basic_block_iter().flat_map(|b| b.get_instructions()) {
       let ty = match i.get_opcode() {
@@ -183,10 +306,97 @@ pub(crate) fn unalign(module: &Module<'_>) -> Result<(), String> {
           .map(|v| v.get_type()),
         _ => None,
       };
-      if ty.is_some_and(has_vector) && e(i.get_alignment())? > IN_MEMORY {
+      let Some(ty) = ty.filter(|t| has_vector(*t)) else {
+        continue;
+      };
+      if i.get_opcode() == InstructionOpcode::Load && !ty.is_vector_type() {
+        structs.push((i, ty));
+      } else if e(i.get_alignment())? > IN_MEMORY {
         e(i.set_alignment(IN_MEMORY))?;
       }
     }
   }
+  let builder = module.get_context().create_builder();
+  for (load, ty) in structs {
+    builder.position_before(&load);
+    let from = load.get_operand(0).and_then(|o| o.value());
+    let from = from
+      .ok_or("LLVM backend: a load from nowhere")?
+      .into_pointer_value();
+    let whole = load_in_parts(&builder, ty, from)?;
+    let whole = whole.as_instruction_value();
+    load.replace_all_uses_with(&whole.ok_or("LLVM backend: a struct of nothing")?);
+    load.erase_from_basic_block();
+  }
   Ok(())
+}
+
+/// What's at `from`, of type `ty`: each of what it's made of loaded by itself, but for what has no vector.
+fn load_in_parts<'ctx>(
+  b: &Builder<'ctx>,
+  ty: BasicTypeEnum<'ctx>,
+  from: PointerValue<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, String> {
+  let (mut whole, parts): (AggregateValueEnum, Vec<BasicTypeEnum>) = match ty {
+    BasicTypeEnum::StructType(t) if has_vector(ty) => (t.get_undef().into(), t.get_field_types()),
+    BasicTypeEnum::ArrayType(t) if has_vector(ty) => {
+      let each = vec![t.get_element_type(); t.len() as usize];
+      (t.get_undef().into(), each)
+    }
+    _ => {
+      let part = e(b.build_load(ty, from, "part"))?;
+      let load = part.as_instruction_value();
+      let load = load.ok_or("LLVM backend: a load is an instruction")?;
+      if has_vector(ty) && e(load.get_alignment())? > IN_MEMORY {
+        e(load.set_alignment(IN_MEMORY))?;
+      }
+      return Ok(part);
+    }
+  };
+  let i32_t = from.get_type().get_context().i32_type();
+  for (i, part) in parts.into_iter().enumerate() {
+    let i = i as u32;
+    let place = [i32_t.const_zero(), i32_t.const_int(i.into(), false)];
+    // SAFETY: it's one of the parts that `ty` has.
+    let at = unsafe { e(b.build_in_bounds_gep(ty, from, &place, "part_at"))? };
+    let part = load_in_parts(b, part, at)?;
+    whole = e(b.build_insert_value(whole, part, i, "whole"))?;
+  }
+  Ok(whole.as_basic_value_enum())
+}
+
+#[cfg(test)]
+mod tests {
+  use inkwell::{context::Context, memory_buffer::MemoryBuffer};
+
+  use super::mixes_kinds;
+
+  /// What `mixes_kinds` says of a program where `call` is in a function for processors with AVX2.
+  fn mixed(call: &str) -> Option<String> {
+    let text = format!(
+      "define <8 x float> @wide(<8 x float> %v) #0 {{\n  {call}\n  ret <8 x float> %v\n}}\n\
+       define <8 x float> @same(<8 x float> %v) #0 {{\n  ret <8 x float> %v\n}}\n\
+       define <8 x float> @gives() {{\n  ret <8 x float> zeroinitializer\n}}\n\
+       define void @given({{ i32, <8 x float> }} %v) {{\n  ret void\n}}\n\
+       define <4 x float> @short(<4 x float> %v, ptr %p) {{\n  ret <4 x float> %v\n}}\n\
+       attributes #0 = {{ \"target-features\"=\"+avx2,+fma\" }}\n"
+    );
+    let context = Context::create();
+    let text = MemoryBuffer::create_from_memory_range_copy(format!("{text}\0").as_bytes(), "ir");
+    let module = context.create_module_from_ir(text).expect("reads as IR");
+    mixes_kinds(&module)
+  }
+
+  #[test]
+  fn a_long_vector_goes_between_functions_of_one_kind() {
+    assert_eq!(mixed("call <8 x float> @same(<8 x float> %v)"), None);
+    // One that every processor has in the same register, and one that's in memory.
+    assert_eq!(
+      mixed("call <4 x float> @short(<4 x float> zeroinitializer, ptr null)"),
+      None
+    );
+    let gives = mixed("call <8 x float> @gives()").expect("two kinds");
+    assert_eq!(gives, "wide and gives are for different processors");
+    assert!(mixed("call void @given({ i32, <8 x float> } zeroinitializer)").is_some());
+  }
 }

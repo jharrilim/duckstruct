@@ -1526,7 +1526,7 @@ fn loops_that_nothing_stops_are_functions_for_wider_processors() {
         super::check_ahead(program);
         super::check_after(program);
         super::choose_arms(program);
-        super::widen_loops(program, generator, which);
+        super::widen_loops(program, generator, which, &Default::default());
         super::insert_rc_program(program, generator);
         super::verify_program(program, generator).expect("verifying");
         program.to_string()
@@ -2000,7 +2000,7 @@ fn large_values_are_pointed_to_while_they_are_held() {
     );
     let found = with_mir(&source, |program, generator| {
       super::insert_rc_program(program, generator);
-      let by_pointer = ByPointer::of(program, |k| generator.is_large(k));
+      let by_pointer = ByPointer::of(program, |k| generator.is_large(k), |_| false);
       let go = program.functions.iter().find(|f| f.name.starts_with("f_go__"));
       let go = go.expect("a `go`");
       let mut found = (0, 0);

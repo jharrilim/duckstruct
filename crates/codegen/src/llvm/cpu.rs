@@ -24,22 +24,54 @@ const HAS_WIDE: &str = "ds_has_wide";
 /// only built for the one `ds` runs on.)
 pub(crate) const MAY_HAVE_WIDE: bool = cfg!(target_arch = "x86_64");
 
-/// Has LLVM use all that a processor with `wide` has in `f`, which isn't to be made part of what
-/// calls it.
+/// Has LLVM use all that a processor with `wide` has in `f`.
 pub(crate) fn widen(context: &Context, f: FunctionValue, wide: Wide) {
   let features = match wide {
     Wide::W256 => "+avx2,+fma",
     Wide::W512 => "+avx2,+fma,+avx512f,+avx512dq,+avx512bw,+avx512vl",
   };
-  let noinline = inkwell::attributes::Attribute::get_named_enum_kind_id("noinline");
   let attributes = [
     context.create_string_attribute("target-features", features),
     // (With AVX-512, it would do 256 at a time if it weren't told.)
     context.create_string_attribute("prefer-vector-width", &wide.bits().to_string()),
-    context.create_enum_attribute(noinline, 0),
   ];
   for a in attributes {
     f.add_attribute(AttributeLoc::Function, a);
+  }
+}
+
+/// `widen`, for one that isn't to be made part of what calls it.
+pub(crate) fn widen_apart(context: &Context, f: FunctionValue, wide: Wide) {
+  widen(context, f, wide);
+  let noinline = inkwell::attributes::Attribute::get_named_enum_kind_id("noinline");
+  let noinline = context.create_enum_attribute(noinline, 0);
+  f.add_attribute(AttributeLoc::Function, noinline);
+}
+
+/// What the names of the functions that the backend writes for itself (`ds_set_...`) have in them where they're for
+/// processors with `wide` (see `LlvmGenerator::code`).
+pub(crate) fn mark(wide: Wide) -> &'static str {
+  match wide {
+    Wide::W256 => "_avx2",
+    Wide::W512 => "_avx512",
+  }
+}
+
+/// `widen` for each of those.
+pub(crate) fn widen_helpers<'ctx>(context: &'ctx Context, module: &Module<'ctx>) {
+  for f in module
+    .get_functions()
+    .filter(|f| f.count_basic_blocks() > 0)
+  {
+    let name = f.get_name().to_string_lossy();
+    if !name.starts_with("ds_") {
+      continue;
+    }
+    for wide in [Wide::W256, Wide::W512] {
+      if name.contains(mark(wide)) {
+        widen(context, f, wide);
+      }
+    }
   }
 }
 

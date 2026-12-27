@@ -145,7 +145,7 @@ pub(crate) fn call<'ctx>(
 ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
   let ctx = c.context;
   // (The runtime's C file is linked whole, and it uses the block helper.)
-  if made(ret, symbol) || symbol.starts_with("ds_ffi_") {
+  if made(ret, symbol) || FUNCTIONS.contains(&symbol) {
     c.block(BLOCK)?;
   }
   let params = args

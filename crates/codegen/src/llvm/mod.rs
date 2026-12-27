@@ -182,6 +182,10 @@ pub struct LlvmGenerator<'tycheck> {
   pointing: RefCell<Vec<String>>,
   /// Each kind's code, for names (see `names`).
   codes: RefCell<names::Codes<Kind>>,
+  /// The processors that what's being emitted is for, if not any.
+  written_for: Cell<Option<mir::Wide>>,
+  /// Whether functions with vectors are only made for any processor (see `build_module`).
+  one_version: Cell<bool>,
   /// What tells each function body apart from others of its name (see `site_label`).
   site_labels: RefCell<names::Codes<tycheck::typed_db::TypedDatabaseIdx>>,
   /// Each function's body in the HIR, with the function it's the body of.
@@ -253,6 +257,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       pointers: RefCell::new(HashMap::new()),
       pointing: RefCell::new(Vec::new()),
       codes: RefCell::new(names::Codes::default()),
+      written_for: Cell::new(None),
+      one_version: Cell::new(false),
       site_labels: RefCell::new(names::Codes::default()),
       functions_by_body: std::cell::OnceCell::new(),
       cancels: Cell::new(false),
@@ -488,7 +494,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       mir::choose_arms(&mut program);
       // (Not with variables described: a loop that's gone elsewhere has none to show.)
       if cpu::MAY_HAVE_WIDE && !self.debug_variables() {
-        mir::widen_loops(&mut program, self, self.wide_loops);
+        let narrow = match self.wide_loops {
+          WideLoops::None => Default::default(),
+          _ if self.one_version.get() => Default::default(),
+          _ => mir::make_versions(&mut program, self),
+        };
+        mir::widen_loops(&mut program, self, self.wide_loops, &narrow);
       }
     }
     mir::share_lookups(&mut program);
@@ -518,6 +529,14 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     }
     mir::verify_program(&program, self)?;
     let module = mir::build_module(self, context, &program)?;
+    if let Some(call) = vectors::mixes_kinds(&module) {
+      // (Better one that's slower than one that's wrong.)
+      debug_assert!(false, "{call}");
+      if self.one_version.replace(true) {
+        return Err(format!("LLVM backend: {call}"));
+      }
+      return self.build_module(context);
+    }
     Ok((module, program.source_names))
   }
 

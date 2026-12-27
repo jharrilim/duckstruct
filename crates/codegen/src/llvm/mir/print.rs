@@ -60,6 +60,7 @@ impl Display for VectorOp {
       VectorOp::Mul => "mul",
       VectorOp::Div => "div",
       VectorOp::Neg => "neg",
+      VectorOp::MulAdd => "mul_add",
       VectorOp::Sum => "sum",
     })
   }
