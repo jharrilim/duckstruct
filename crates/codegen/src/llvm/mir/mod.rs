@@ -145,6 +145,9 @@ pub(crate) struct Global {
 pub(crate) enum Wide {
   /// AVX2: 256 bits at a time.
   W256,
+  /// AVX-VNNI as well: products of bytes added up in one instruction. Only what comes to a `dot4` is made for it, and
+  /// for the rest it's as AVX2: a vector is given in the same registers.
+  W256Vnni,
   /// AVX-512, on those that aren't slower for using it: 512.
   W512,
 }
@@ -152,7 +155,7 @@ pub(crate) enum Wide {
 impl Wide {
   pub(crate) fn bits(self) -> u32 {
     match self {
-      Wide::W256 => 256,
+      Wide::W256 | Wide::W256Vnni => 256,
       Wide::W512 => 512,
     }
   }

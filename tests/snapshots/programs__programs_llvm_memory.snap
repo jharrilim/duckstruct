@@ -59,6 +59,7 @@ crypto_kdfs: live=0 allocations=86 bytes=4913
 crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3153 bytes=133821
 csv_hex_base32: live=0 allocations=1859 bytes=88379
+decimal_numbers: live=0 allocations=2290 bytes=84259
 declarations_before_called_functions: live=0 allocations=54 bytes=2117
 declared_sets: live=0 allocations=99 bytes=7152
 destructure_tuple_unions: live=0 allocations=190 bytes=6677
@@ -341,6 +342,7 @@ simd_products: live=0 allocations=4585 bytes=261365
 simd_small_integers: live=0 allocations=4751 bytes=286378
 simd_store_loops: live=0 allocations=270 bytes=117757
 simd_versions: live=0 allocations=414 bytes=21830
+simd_versions_products: live=0 allocations=1700 bytes=95809
 simd_versions_top: live=0 allocations=146 bytes=5996
 sleep: live=0 allocations=120 bytes=4942
 small_maps: live=0 allocations=3756 bytes=192574

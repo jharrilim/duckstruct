@@ -1,0 +1,35 @@
+// Exact decimals, from what's only known when it runs.
+use decimal::{ Decimal, Rounding }
+use big::{ BigInt }
+struct Input { a: string, b: string, long: string, n: i32, u: u64, x: f64 }
+let t = Input::decode("{\"a\": \"19.99\", \"b\": \"-0.0825\", \"long\": \"123456789012345678901234567890123456789.125\", \"n\": 3, \"u\": 7, \"x\": 0.1}")?
+let a = Decimal::parse(t.a)?
+let b = Decimal::parse(t.b)?
+let long = Decimal::parse(t.long)?
+print(Decimal::parse("0.1")? + Decimal::parse("0.2")?)
+print([a + b, a - b, a * b, a / b, a % b, -b, a + t.n, a - t.n, a * t.u, a / t.n, a % t.n])
+print([long + b, long * long, long / 1, long / 3, a / long, a - a, a + Decimal::of(1, 2)])
+print([Decimal::of(1) / 4, Decimal::of(1) / 1024, Decimal::of(1) / 3, Decimal::of(2) / 3, Decimal::of(1) / 3000, Decimal::of(1000) / 3, Decimal::of(0) / 7])
+print((a > b, a < 20, a >= Decimal::of(19990, 3), a == Decimal::of(19990, 3), a == b, a.compare(long)))
+print([[a: 1], [Decimal::of(100, 2): 2, Decimal::of(1): 3]])
+
+// Every way to round, on both sides of 0.
+let modes = [Rounding::HalfEven, Rounding::HalfUp, Rounding::HalfDown, Rounding::Up, Rounding::Down, Rounding::Ceiling, Rounding::Floor]
+for m in modes { print([15, 25, 21, 29, -15, -25, -21, -29].flat_map(f(n) = [Decimal::of(n * (t.n - 2), 1).round(0, m)])) }
+print([long.round(2), long.round(-30), a.round(5), a.round(-3), a.round(-3, Rounding::Up), Decimal::of(995, 2).round(1)])
+print((a.to_fixed(0), a.to_fixed(1), a.to_fixed(4), b.to_fixed(2, Rounding::Up), b.to_fixed(1), Decimal::of(-4, 1).to_fixed(0), long.to_fixed(1)))
+print([a.divide(t.n, 2), a.divide(t.n, 2, Rounding::Ceiling), long.divide(b, -3), Decimal::of(1).divide(b, 0)])
+
+print([Decimal::of(5), Decimal::of(t.u, 3), Decimal::of(1500, 2), Decimal::of(5, -3), Decimal::of(BigInt::of(2).pow(100), 10)])
+print([Decimal::from_f64(t.x), Decimal::from_f64(1e21), Decimal::from_f64(-2.5e-7), Decimal::from_f64(t.x / 0.0)])
+print((a.to_f64(), long.to_f64(), a.to_i64(), (a * 100).to_i64(), long.to_i64(), (a * 100).to_big(), a.to_big()))
+print((a.abs() == a, b.abs(), b.sign(), a.places(), (a - a).places(), a.pow(0), b.pow(3)))
+f read(text: string): string = match Decimal::parse(text) { Result::Ok { value } => "${value}", Result::Err { error } => error.message() }
+for text in ["1.50", "-.5", "5.", "+1e3", "1.25E-3", "-0.0", "1e9999".slice(0, 4), "", ".", "-", "1.2.3", "1.-5", "--1", "12é", "1e", "1e+", "1ex", "1e10000", "1e-99999999999999999999", "NaN", "0x10", " 1", "1,000"] { print("${text}: ${read(text)}") }
+
+// A bill: what's paid each month on a loan, to the cent.
+struct Loan { owed: Decimal, rate: Decimal }
+let loan = Loan { owed: Decimal::of(1200), rate: Decimal::of(5, 3) }
+let growth = (loan.rate + 1).pow(12)
+let monthly = (loan.owed * loan.rate * growth / (growth - 1)).round(2, Rounding::HalfUp)
+print((loan, monthly, for month in 1..=12 |loan.owed| |owed| { (owed * (loan.rate + 1)).round(2) - monthly }))

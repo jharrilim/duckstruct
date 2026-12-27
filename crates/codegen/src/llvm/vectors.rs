@@ -128,14 +128,16 @@ impl LlvmGenerator<'_> {
 pub(crate) fn mixes_kinds(module: &Module) -> Option<String> {
   let is_for = |f: FunctionValue| {
     let features = f.get_string_attribute(AttributeLoc::Function, "target-features");
-    features.map(|a| a.get_string_value().to_bytes().to_vec())
+    // (Those with AVX-VNNI have the registers that others with AVX2 do.)
+    let features = features?.get_string_value().to_string_lossy().into_owned();
+    Some(features.replace(",+avxvnni", ""))
   };
   let mut functions = module
     .get_functions()
     .filter(|f| f.count_basic_blocks() > 0);
   // (Most programs have no such function.)
   let has_wide = module.get_functions().any(|f| is_for(f).is_some());
-  let differing: HashMap<String, Option<Vec<u8>>> = module
+  let differing: HashMap<String, Option<String>> = module
     .get_functions()
     .filter(|f| has_wide && f.count_basic_blocks() > 0)
     .filter(|f| {
@@ -611,7 +613,7 @@ impl<'ctx> Vectors<'_, 'ctx> {
       let y = e(b.build_int_s_extend(y, wide, "y"))?;
       return self.adjacent(self.adjacent(e(b.build_int_mul(x, y, "products"))?)?);
     }
-    if self.wide == Some(Wide::W512) {
+    if matches!(self.wide, Some(Wide::W512 | Wide::W256Vnni)) {
       let none = context.i32_type().vec_type(bits(x) / 32).const_zero();
       let name = format!("llvm.x86.avx512.vpdpbusd.{}", bits(x));
       let sums = self.call(&name, &[], &[none.into(), x.into(), y.into()])?;

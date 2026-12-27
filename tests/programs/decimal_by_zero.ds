@@ -1,0 +1,6 @@
+// Dividing a decimal by zero stops the program, as it does for whole numbers.
+use decimal::{ Decimal }
+struct Input { n: i32 }
+let t = Input::decode("{\"n\": 0}")?
+print(Decimal::of(5, 1))
+print(Decimal::of(5, 1) / t.n)

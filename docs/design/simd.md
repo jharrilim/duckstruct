@@ -1,6 +1,6 @@
 # Vectors of numbers (SIMD)
 
-Status: steps 1 to [5](#step-5-as-built) are built. The first measurements here are of prototypes in C and LLVM IR, but where they say Duckstruct.
+Status: steps 1 to [5](#step-5-as-built) are built, and [the first half of 6](#step-6-as-built). The first measurements here are of prototypes in C and LLVM IR, but where they say Duckstruct.
 Asked for in [issue 59](https://github.com/jharrilim/duckstruct/issues/59). [What was to be decided](#decided) is at the end.
 
 A vector here is a few numbers that a processor works with at once: 16 `f32`s, or 64 `u8`s. LLVM makes most simple loops do that by themselves.
@@ -139,7 +139,8 @@ Each is a pull request, and measured before the next.
    - [As built](#step-4-as-built), neither was quite so: the loop took 274 ns, and the benchmark 1.5 times as long as Rust. [Step 5](#step-5-as-built) got the first to 184, and the second to 1.3.
 5. **Built. Checks ahead of the loop:** `store`'s. (`load`'s are, since step 2, and the overflow of a running sum of `dot4`s, since step 4.) And what [step 4](#step-4-as-built) found was left: indexes in the loop without checks, and several running sums.
    - [As built](#step-5-as-built).
-6. **ARM's `dotprod`, and VNNI without AVX-512** (Intel's laptops since 2021), each a further copy of only the functions with `dot4`. The second is 380 to 150 ns.
+6. **VNNI without AVX-512** (Intel's laptops since 2021), **and ARM's `dotprod`,** each a further copy of only the functions with `dot4`. The first was 380 to 150 ns in the prototype.
+   - The first is built, [as here](#step-6-as-built). ARM's isn't yet.
 7. **`matmul` in Duckstruct,** to see whether it can do without `tensor.c`. If it's 5% slower, `tensor.c` stays, and this says why.
 
 1 and 2 are most of the work. After 4, the issue's example can be written.
@@ -325,6 +326,26 @@ That's 1.3 times as long. About 3 ns around each row of 16 rounds is most of wha
 
 **Tests.** `simd_store_loops` holds each kind of loop against the same one number at a time, and `index_kinds` does for indexes of each type of integer. Three programs stop as they did. Each safeguard was taken out to see one fail. Besides, 3,160 random
 loops, one in eight of which stops, do the same as those made by step 4's compiler, down to the backtrace. Half were also run on two emulated processors.
+
+## Step 6, as built
+
+**AVX-VNNI,** which adds up products of bytes 256 bits at a time, on processors with no AVX-512. In ns, on one processor told that it's each kind, but for the benchmark `weights`:
+
+| | AVX2 | And AVX-VNNI | AVX-512 |
+|---|--:|--:|--:|
+| `u8`s times `i8`s, 16,384 of each | 424 | 214 | 184 |
+| Weights of 4 bits, 8,192 | 326 | 174 | 138 |
+| `weights`, in ms | 340 | 191 | 166 |
+
+- **Only what comes to a `dot4` has the fourth version,** by itself or in what it calls. For the rest it calls those for AVX2, which have a vector in the same registers. So a function with no `dot4` is as it was, and so are programs without vectors, but for the
+  number that AVX-512 is asked for by.
+- **It's asked about last.** There are processors with AVX-512 and not this, and the wider is as quick or quicker.
+- **Servers from before Ice Lake** have VNNI in AVX-512's way only, and are slower for using that, so they stay with AVX2.
+
+**Tests.** No emulator has AVX-VNNI, and a test's own processor is only of one kind. So a program can be built to take it that it's of a given one (`Compiler::with_processor`), and all programs with vectors are run as AVX2 and as this. `cpu.c` is held against
+what Rust's library says of the processor. Besides, 1,240 random loops did the same as all three.
+
+**ARM,** as found so far: `dotprod` has products of two `i8`s or two `u8`s, and not of one of each, as `dot4` is. That takes two of them, or `i8mm`'s one, which Apple's have since the M2, and Arm's servers since Neoverse V1. What it's to be is best measured on one.
 
 ## Tests
 
