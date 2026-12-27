@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_texture_compression_bptc Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_texture_compression_bptc/
+
+pub extern "js" {
+  type EXT_texture_compression_bptc {
+    let COMPRESSED_RGBA_BPTC_UNORM_EXT: u32
+    let COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT: u32
+    let COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT: u32
+    let COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT: u32
+  }
+}

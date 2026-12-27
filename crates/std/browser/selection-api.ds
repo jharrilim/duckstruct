@@ -1,0 +1,36 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Selection API: https://w3c.github.io/selection-api/
+
+pub extern "js" {
+  type Selection {
+    let anchor_node: Option<Node> = "anchorNode"
+    let anchor_offset: u32 = "anchorOffset"
+    let focus_node: Option<Node> = "focusNode"
+    let focus_offset: u32 = "focusOffset"
+    let is_collapsed: boolean = "isCollapsed"
+    let range_count: u32 = "rangeCount"
+    let type: string
+    let direction: string
+    f get_range_at(self, index: u32): Range = "getRangeAt"
+    f add_range(self, range: Range) = "addRange"
+    f remove_range(self, range: Range) = "removeRange"
+    f remove_all_ranges(self) = "removeAllRanges"
+    f empty(self)
+    f get_composed_ranges(self, options?: GetComposedRangesOptions): [StaticRange] = "getComposedRanges"
+    f collapse(self, node: Option<Node>, offset?: u32)
+    f set_position(self, node: Option<Node>, offset?: u32) = "setPosition"
+    f collapse_to_start(self) = "collapseToStart"
+    f collapse_to_end(self) = "collapseToEnd"
+    f extend(self, node: Node, offset?: u32)
+    f set_base_and_extent(self, anchor_node: Node, anchor_offset: u32, focus_node: Node, focus_offset: u32) = "setBaseAndExtent"
+    f select_all_children(self, node: Node) = "selectAllChildren"
+    f modify(self, alter?: string, direction?: string, granularity?: string)
+    f delete_from_document(self) = "deleteFromDocument"
+    f contains_node(self, node: Node, allow_partial_containment?: boolean): boolean = "containsNode"
+    f to_string(self): string = "toString"
+  }
+  type GetComposedRangesOptions = {
+    shadow_roots?: [ShadowRoot] = "shadowRoots"
+  }
+}

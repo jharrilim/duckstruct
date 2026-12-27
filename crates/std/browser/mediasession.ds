@@ -1,0 +1,61 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Media Session: https://w3c.github.io/mediasession/
+
+pub extern "js" {
+  type ChapterInformation {
+    let title: string
+    let start_time: f64 = "startTime"
+    let artwork: [MediaImage]
+  }
+  type MediaMetadata {
+    f new(init?: MediaMetadataInit): MediaMetadata
+    title: string
+    artist: string
+    album: string
+    artwork: [JsValue]
+    let chapter_info: [ChapterInformation] = "chapterInfo"
+  }
+  type MediaSession {
+    metadata: Option<MediaMetadata>
+    playback_state: MediaSessionPlaybackState = "playbackState"
+    f set_action_handler(self, action: MediaSessionAction, handler: Option<f(MediaSessionActionDetails)>) = "setActionHandler"
+    f set_position_state(self, state?: MediaPositionState) = "setPositionState"
+    f set_microphone_active(self, active: boolean): Task<Result<_, BrowserError>> = "setMicrophoneActive"
+    f set_camera_active(self, active: boolean): Task<Result<_, BrowserError>> = "setCameraActive"
+    f set_screenshare_active(self, active: boolean): Task<Result<_, BrowserError>> = "setScreenshareActive"
+  }
+  type ChapterInformationInit = {
+    title?: string
+    start_time?: f64 = "startTime"
+    artwork?: [MediaImage]
+  }
+  type MediaImage = {
+    src: string
+    sizes?: string
+    type?: string
+  }
+  type MediaMetadataInit = {
+    title?: string
+    artist?: string
+    album?: string
+    artwork?: [MediaImage]
+    chapter_info?: [ChapterInformationInit] = "chapterInfo"
+  }
+  type MediaPositionState = {
+    duration?: f64
+    playback_rate?: f64 = "playbackRate"
+    position?: f64
+  }
+  type MediaSessionAction = "play" | "pause" | "seekbackward" | "seekforward" | "previoustrack" | "nexttrack" | "skipad" | "stop" | "seekto" | "togglemicrophone" | "togglecamera" | "togglescreenshare" | "hangup" | "previousslide" | "nextslide" | "enterpictureinpicture" | "voiceactivity"
+  type MediaSessionActionDetails = {
+    action: MediaSessionAction
+    seek_offset?: f64 = "seekOffset"
+    seek_time?: f64 = "seekTime"
+    fast_seek?: boolean = "fastSeek"
+    is_activating?: boolean = "isActivating"
+    enter_picture_in_picture_reason?: MediaSessionEnterPictureInPictureReason = "enterPictureInPictureReason"
+  }
+  type MediaSessionEnterPictureInPictureReason = "other" | "useraction" | "contentoccluded"
+  type MediaSessionPlaybackState = "none" | "paused" | "playing"
+}

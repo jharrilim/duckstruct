@@ -1,0 +1,32 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// File System Access: https://wicg.github.io/file-system-access/
+
+pub extern "js" {
+  type DirectoryPickerOptions = {
+    id?: string
+    start_in?: WellKnownDirectory | FileSystemHandle = "startIn"
+    mode?: FileSystemPermissionMode
+  }
+  type FilePickerAcceptType = {
+    description?: string
+    accept?: Map<string, string | [string]>
+  }
+  type FilePickerOptions = {
+    types?: [FilePickerAcceptType]
+    exclude_accept_all_option?: boolean = "excludeAcceptAllOption"
+    id?: string
+    start_in?: WellKnownDirectory | FileSystemHandle = "startIn"
+  }
+  type FileSystemHandlePermissionDescriptor = {
+    mode?: FileSystemPermissionMode
+  }
+  type FileSystemPermissionMode = "read" | "readwrite"
+  type OpenFilePickerOptions: FilePickerOptions = {
+    multiple?: boolean
+  }
+  type SaveFilePickerOptions: FilePickerOptions = {
+    suggested_name?: Option<string> = "suggestedName"
+  }
+  type WellKnownDirectory = "desktop" | "documents" | "downloads" | "music" | "pictures" | "videos"
+}

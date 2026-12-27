@@ -1,0 +1,11 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Crash Reporting: https://wicg.github.io/crash-reporting/
+
+pub extern "js" {
+  type CrashReportContext {
+    f initialize(self, length: f64): Task<Result<_, BrowserError>>
+    f set(self, key: string, value: string)
+    f delete(self, key: string)
+  }
+}

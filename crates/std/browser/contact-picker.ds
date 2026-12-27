@@ -1,0 +1,34 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Contact Picker API: https://w3c.github.io/contact-picker/
+
+pub extern "js" {
+  type ContactAddress {
+    f to_json(self): JsValue = "toJSON"
+    let city: string
+    let country: string
+    let dependent_locality: string = "dependentLocality"
+    let organization: string
+    let phone: string
+    let postal_code: string = "postalCode"
+    let recipient: string
+    let region: string
+    let sorting_code: string = "sortingCode"
+    let address_line: [string] = "addressLine"
+  }
+  type ContactsManager {
+    f get_properties(self): Task<Result<[ContactProperty], BrowserError>> = "getProperties"
+    f select(self, properties: [ContactProperty], options?: ContactsSelectOptions): Task<Result<[ContactInfo], BrowserError>>
+  }
+  type ContactInfo = {
+    address?: [ContactAddress]
+    email?: [string]
+    icon?: [Blob]
+    name?: [string]
+    tel?: [string]
+  }
+  type ContactProperty = "address" | "email" | "icon" | "name" | "tel"
+  type ContactsSelectOptions = {
+    multiple?: boolean
+  }
+}

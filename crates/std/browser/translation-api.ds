@@ -1,0 +1,51 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Translator and Language Detector APIs: https://webmachinelearning.github.io/translation-api/
+
+pub extern "js" {
+  type LanguageDetector {
+    f create(options?: LanguageDetectorCreateOptions): Task<Result<LanguageDetector, BrowserError>>
+    f availability(options?: LanguageDetectorCreateCoreOptions): Task<Result<Availability, BrowserError>>
+    f detect(self, input: string, options?: LanguageDetectorDetectOptions): Task<Result<[LanguageDetectionResult], BrowserError>>
+    let expected_input_languages: Option<[string]> = "expectedInputLanguages"
+    f measure_input_usage(self, input: string, options?: LanguageDetectorDetectOptions): Task<Result<f64, BrowserError>> = "measureInputUsage"
+    let input_quota: f64 = "inputQuota"
+    f destroy(self)
+  }
+  type Translator {
+    f create(options: TranslatorCreateOptions): Task<Result<Translator, BrowserError>>
+    f availability(options: TranslatorCreateCoreOptions): Task<Result<Availability, BrowserError>>
+    f translate(self, input: string, options?: TranslatorTranslateOptions): Task<Result<string, BrowserError>>
+    f translate_streaming(self, input: string, options?: TranslatorTranslateOptions): ReadableStream = "translateStreaming"
+    let source_language: string = "sourceLanguage"
+    let target_language: string = "targetLanguage"
+    f measure_input_usage(self, input: string, options?: TranslatorTranslateOptions): Task<Result<f64, BrowserError>> = "measureInputUsage"
+    let input_quota: f64 = "inputQuota"
+    f destroy(self)
+  }
+  type LanguageDetectionResult = {
+    detected_language: string = "detectedLanguage"
+    confidence: f64
+  }
+  type LanguageDetectorCreateCoreOptions = {
+    expected_input_languages?: [string] = "expectedInputLanguages"
+  }
+  type LanguageDetectorCreateOptions: LanguageDetectorCreateCoreOptions = {
+    signal?: AbortSignal
+    monitor?: f(CreateMonitor)
+  }
+  type LanguageDetectorDetectOptions = {
+    signal?: AbortSignal
+  }
+  type TranslatorCreateCoreOptions = {
+    source_language: string = "sourceLanguage"
+    target_language: string = "targetLanguage"
+  }
+  type TranslatorCreateOptions: TranslatorCreateCoreOptions = {
+    signal?: AbortSignal
+    monitor?: f(CreateMonitor)
+  }
+  type TranslatorTranslateOptions = {
+    signal?: AbortSignal
+  }
+}

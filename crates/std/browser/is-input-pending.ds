@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Early detection of input events: https://wicg.github.io/is-input-pending/
+
+pub extern "js" {
+  type Scheduling {
+    f is_input_pending(self, is_input_pending_options?: IsInputPendingOptions): boolean = "isInputPending"
+  }
+  type IsInputPendingOptions = {
+    include_continuous?: boolean = "includeContinuous"
+  }
+}

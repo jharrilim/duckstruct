@@ -1,0 +1,458 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Audio API 1.1: https://webaudio.github.io/web-audio-api/
+
+pub extern "js" {
+  type AnalyserNode: AudioNode {
+    f new(context: BaseAudioContext, options?: AnalyserOptions): AnalyserNode
+    f get_float_frequency_data(self, array: Float32Array): Filled<array> = "getFloatFrequencyData"
+    f get_byte_frequency_data(self, array: Uint8Array): Filled<array> = "getByteFrequencyData"
+    f get_float_time_domain_data(self, array: Float32Array): Filled<array> = "getFloatTimeDomainData"
+    f get_byte_time_domain_data(self, array: Uint8Array): Filled<array> = "getByteTimeDomainData"
+    fft_size: u32 = "fftSize"
+    let frequency_bin_count: u32 = "frequencyBinCount"
+    min_decibels: f64 = "minDecibels"
+    max_decibels: f64 = "maxDecibels"
+    smoothing_time_constant: f64 = "smoothingTimeConstant"
+  }
+  type AudioBuffer {
+    f new(options: AudioBufferOptions): AudioBuffer
+    let sample_rate: f64 = "sampleRate"
+    let length: u32
+    let duration: f64
+    let number_of_channels: u32 = "numberOfChannels"
+    f get_channel_data(self, channel: u32): Float32Array = "getChannelData"
+    f copy_from_channel(self, destination: Float32Array, channel_number: u32, buffer_offset?: u32): Filled<destination> = "copyFromChannel"
+    f copy_to_channel(self, source: Float32Array, channel_number: u32, buffer_offset?: u32) = "copyToChannel"
+  }
+  type AudioBufferSourceNode: AudioScheduledSourceNode {
+    f new(context: BaseAudioContext, options?: AudioBufferSourceOptions): AudioBufferSourceNode
+    buffer: Option<AudioBuffer>
+    let playback_rate: AudioParam = "playbackRate"
+    let detune: AudioParam
+    loop: boolean
+    loop_start: f64 = "loopStart"
+    loop_end: f64 = "loopEnd"
+    f start(self, when?: f64, offset?: f64, duration?: f64)
+  }
+  type AudioContext: BaseAudioContext {
+    f new(context_options?: AudioContextOptions): AudioContext
+    let base_latency: f64 = "baseLatency"
+    let output_latency: f64 = "outputLatency"
+    let sink_id: string | AudioSinkInfo = "sinkId"
+    onsinkchange: Option<f(Event)>
+    onerror: Option<f(Event)>
+    let playback_stats: AudioPlaybackStats = "playbackStats"
+    f get_output_timestamp(self): AudioTimestamp = "getOutputTimestamp"
+    f resume(self): Task<Result<_, BrowserError>>
+    f suspend(self): Task<Result<_, BrowserError>>
+    f close(self): Task<Result<_, BrowserError>>
+    f set_sink_id(self, sink_id: string | AudioSinkOptions): Task<Result<_, BrowserError>> = "setSinkId"
+    f create_media_element_source(self, media_element: HTMLMediaElement): MediaElementAudioSourceNode = "createMediaElementSource"
+    f create_media_stream_source(self, media_stream: MediaStream): MediaStreamAudioSourceNode = "createMediaStreamSource"
+    f create_media_stream_track_source(self, media_stream_track: MediaStreamTrack): MediaStreamTrackAudioSourceNode = "createMediaStreamTrackSource"
+    f create_media_stream_destination(self): MediaStreamAudioDestinationNode = "createMediaStreamDestination"
+  }
+  type AudioDestinationNode: AudioNode {
+    let max_channel_count: u32 = "maxChannelCount"
+  }
+  type AudioListener {
+    let position_x: AudioParam = "positionX"
+    let position_y: AudioParam = "positionY"
+    let position_z: AudioParam = "positionZ"
+    let forward_x: AudioParam = "forwardX"
+    let forward_y: AudioParam = "forwardY"
+    let forward_z: AudioParam = "forwardZ"
+    let up_x: AudioParam = "upX"
+    let up_y: AudioParam = "upY"
+    let up_z: AudioParam = "upZ"
+    f set_position(self, x: f64, y: f64, z: f64) = "setPosition"
+    f set_orientation(self, x: f64, y: f64, z: f64, x_up: f64, y_up: f64, z_up: f64) = "setOrientation"
+  }
+  type AudioNode: EventTarget {
+    f connect(self, destination_node: AudioNode, output?: u32, input?: u32): AudioNode
+    f connect(self, destination_param: AudioParam, output?: u32)
+    f disconnect(self, output?: u32)
+    f disconnect(self, destination_node: AudioNode, output?: u32)
+    f disconnect(self, destination_node: AudioNode, output: u32, input: u32)
+    f disconnect(self, destination_param: AudioParam, output?: u32)
+    let context: BaseAudioContext
+    let number_of_inputs: u32 = "numberOfInputs"
+    let number_of_outputs: u32 = "numberOfOutputs"
+    channel_count: u32 = "channelCount"
+    channel_count_mode: ChannelCountMode = "channelCountMode"
+    channel_interpretation: ChannelInterpretation = "channelInterpretation"
+  }
+  type AudioParam {
+    value: f64
+    automation_rate: AutomationRate = "automationRate"
+    let default_value: f64 = "defaultValue"
+    let min_value: f64 = "minValue"
+    let max_value: f64 = "maxValue"
+    f set_value_at_time(self, value: f64, start_time: f64): AudioParam = "setValueAtTime"
+    f linear_ramp_to_value_at_time(self, value: f64, end_time: f64): AudioParam = "linearRampToValueAtTime"
+    f exponential_ramp_to_value_at_time(self, value: f64, end_time: f64): AudioParam = "exponentialRampToValueAtTime"
+    f set_target_at_time(self, target: f64, start_time: f64, time_constant: f64): AudioParam = "setTargetAtTime"
+    f set_value_curve_at_time(self, values: [f64], start_time: f64, duration: f64): AudioParam = "setValueCurveAtTime"
+    f cancel_scheduled_values(self, cancel_time: f64): AudioParam = "cancelScheduledValues"
+    f cancel_and_hold_at_time(self, cancel_time: f64): AudioParam = "cancelAndHoldAtTime"
+  }
+  type AudioParamMap {
+    let size: u32
+    f has(self, key: string): boolean
+    f get(self, key: string): Option<AudioParam>
+    f for(self): [(string, AudioParam)]
+  }
+  type AudioPlaybackStats {
+    let underrun_duration: f64 = "underrunDuration"
+    let underrun_events: u32 = "underrunEvents"
+    let total_duration: f64 = "totalDuration"
+    let average_latency: f64 = "averageLatency"
+    let minimum_latency: f64 = "minimumLatency"
+    let maximum_latency: f64 = "maximumLatency"
+    f reset_latency(self) = "resetLatency"
+    f to_json(self): JsValue = "toJSON"
+  }
+  type AudioProcessingEvent: Event {
+    f new(type: string, event_init_dict: AudioProcessingEventInit): AudioProcessingEvent
+    let playback_time: f64 = "playbackTime"
+    let input_buffer: AudioBuffer = "inputBuffer"
+    let output_buffer: AudioBuffer = "outputBuffer"
+  }
+  type AudioScheduledSourceNode: AudioNode {
+    onended: Option<f(Event)>
+    f start(self, when?: f64)
+    f stop(self, when?: f64)
+  }
+  type AudioSinkInfo {
+    let type: AudioSinkType
+  }
+  type AudioWorklet: Worklet {
+    let port: MessagePort
+  }
+  type AudioWorkletGlobalScope {
+    let performance: WorkletPerformance
+    f register_processor(self, name: string, processor: AudioProcessor) = "!registerProcessor"
+    let current_frame: f64 = "currentFrame"
+    let current_time: f64 = "currentTime"
+    let sample_rate: f64 = "sampleRate"
+    let render_quantum_size: u32 = "renderQuantumSize"
+    let port: MessagePort
+  }
+  type AudioWorkletNode: AudioNode {
+    f new(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode
+    let parameters: AudioParamMap
+    let port: MessagePort
+    onprocessorerror: Option<f(ErrorEvent)>
+  }
+  type AudioWorkletProcessor {
+    f new(): AudioWorkletProcessor
+    let port: MessagePort
+  }
+  type BaseAudioContext: EventTarget {
+    let destination: AudioDestinationNode
+    let sample_rate: f64 = "sampleRate"
+    let current_time: f64 = "currentTime"
+    let listener: AudioListener
+    let state: AudioContextState
+    let render_quantum_size: u32 = "renderQuantumSize"
+    let audio_worklet: AudioWorklet = "audioWorklet"
+    onstatechange: Option<f(Event)>
+    f create_analyser(self): AnalyserNode = "createAnalyser"
+    f create_biquad_filter(self): BiquadFilterNode = "createBiquadFilter"
+    f create_buffer(self, number_of_channels: u32, length: u32, sample_rate: f64): AudioBuffer = "createBuffer"
+    f create_buffer_source(self): AudioBufferSourceNode = "createBufferSource"
+    f create_channel_merger(self, number_of_inputs?: u32): ChannelMergerNode = "createChannelMerger"
+    f create_channel_splitter(self, number_of_outputs?: u32): ChannelSplitterNode = "createChannelSplitter"
+    f create_constant_source(self): ConstantSourceNode = "createConstantSource"
+    f create_convolver(self): ConvolverNode = "createConvolver"
+    f create_delay(self, max_delay_time?: f64): DelayNode = "createDelay"
+    f create_dynamics_compressor(self): DynamicsCompressorNode = "createDynamicsCompressor"
+    f create_gain(self): GainNode = "createGain"
+    f create_iir_filter(self, feedforward: [f64], feedback: [f64]): IIRFilterNode = "createIIRFilter"
+    f create_oscillator(self): OscillatorNode = "createOscillator"
+    f create_panner(self): PannerNode = "createPanner"
+    f create_periodic_wave(self, real: [f64], imag: [f64], constraints?: PeriodicWaveConstraints): PeriodicWave = "createPeriodicWave"
+    f create_script_processor(self, buffer_size?: u32, number_of_input_channels?: u32, number_of_output_channels?: u32): ScriptProcessorNode = "createScriptProcessor"
+    f create_stereo_panner(self): StereoPannerNode = "createStereoPanner"
+    f create_wave_shaper(self): WaveShaperNode = "createWaveShaper"
+    f decode_audio_data(self, audio_data: ArrayBuffer, success_callback?: Option<f(AudioBuffer)>, error_callback?: Option<f(DOMException)>): Task<Result<AudioBuffer, BrowserError>> = "decodeAudioData"
+  }
+  type BiquadFilterNode: AudioNode {
+    f new(context: BaseAudioContext, options?: BiquadFilterOptions): BiquadFilterNode
+    type: BiquadFilterType
+    let frequency: AudioParam
+    let detune: AudioParam
+    let q: AudioParam = "Q"
+    let gain: AudioParam
+  }
+  type ChannelMergerNode: AudioNode {
+    f new(context: BaseAudioContext, options?: ChannelMergerOptions): ChannelMergerNode
+  }
+  type ChannelSplitterNode: AudioNode {
+    f new(context: BaseAudioContext, options?: ChannelSplitterOptions): ChannelSplitterNode
+  }
+  type ConstantSourceNode: AudioScheduledSourceNode {
+    f new(context: BaseAudioContext, options?: ConstantSourceOptions): ConstantSourceNode
+    let offset: AudioParam
+  }
+  type ConvolverNode: AudioNode {
+    f new(context: BaseAudioContext, options?: ConvolverOptions): ConvolverNode
+    buffer: Option<AudioBuffer>
+    normalize: boolean
+  }
+  type DelayNode: AudioNode {
+    f new(context: BaseAudioContext, options?: DelayOptions): DelayNode
+    let delay_time: AudioParam = "delayTime"
+  }
+  type DynamicsCompressorNode: AudioNode {
+    f new(context: BaseAudioContext, options?: DynamicsCompressorOptions): DynamicsCompressorNode
+    let threshold: AudioParam
+    let knee: AudioParam
+    let ratio: AudioParam
+    let reduction: f64
+    let attack: AudioParam
+    let release: AudioParam
+    let makeup_gain: AudioParam = "makeupGain"
+  }
+  type GainNode: AudioNode {
+    f new(context: BaseAudioContext, options?: GainOptions): GainNode
+    let gain: AudioParam
+  }
+  type IIRFilterNode: AudioNode {
+    f new(context: BaseAudioContext, options: IIRFilterOptions): IIRFilterNode
+  }
+  type MediaElementAudioSourceNode: AudioNode {
+    f new(context: AudioContext, options: MediaElementAudioSourceOptions): MediaElementAudioSourceNode
+    let media_element: HTMLMediaElement = "mediaElement"
+  }
+  type MediaStreamAudioDestinationNode: AudioNode {
+    f new(context: AudioContext, options?: AudioNodeOptions): MediaStreamAudioDestinationNode
+    let stream: MediaStream
+  }
+  type MediaStreamAudioSourceNode: AudioNode {
+    f new(context: AudioContext, options: MediaStreamAudioSourceOptions): MediaStreamAudioSourceNode
+    let media_stream: MediaStream = "mediaStream"
+  }
+  type MediaStreamTrackAudioSourceNode: AudioNode {
+    f new(context: AudioContext, options: MediaStreamTrackAudioSourceOptions): MediaStreamTrackAudioSourceNode
+  }
+  type OfflineAudioCompletionEvent: Event {
+    f new(type: string, event_init_dict: OfflineAudioCompletionEventInit): OfflineAudioCompletionEvent
+    let rendered_buffer: AudioBuffer = "renderedBuffer"
+  }
+  type OfflineAudioContext: BaseAudioContext {
+    f new(context_options: OfflineAudioContextOptions): OfflineAudioContext
+    f new(number_of_channels: u32, length: u32, sample_rate: f64): OfflineAudioContext
+    f start_rendering(self, chunk_size?: Option<u32>): Task<Result<AudioBuffer, BrowserError>> = "startRendering"
+    f resume(self): Task<Result<_, BrowserError>>
+    f suspend(self, suspend_time: f64): Task<Result<_, BrowserError>>
+    f close(self): Task<Result<_, BrowserError>>
+    let length: Option<u32>
+    oncomplete: Option<f(OfflineAudioCompletionEvent)>
+  }
+  type OscillatorNode: AudioScheduledSourceNode {
+    f new(context: BaseAudioContext, options?: OscillatorOptions): OscillatorNode
+    type: OscillatorType
+    let frequency: AudioParam
+    let detune: AudioParam
+    f set_periodic_wave(self, periodic_wave: PeriodicWave) = "setPeriodicWave"
+  }
+  type PannerNode: AudioNode {
+    f new(context: BaseAudioContext, options?: PannerOptions): PannerNode
+    panning_model: PanningModelType = "panningModel"
+    let position_x: AudioParam = "positionX"
+    let position_y: AudioParam = "positionY"
+    let position_z: AudioParam = "positionZ"
+    let orientation_x: AudioParam = "orientationX"
+    let orientation_y: AudioParam = "orientationY"
+    let orientation_z: AudioParam = "orientationZ"
+    distance_model: DistanceModelType = "distanceModel"
+    ref_distance: f64 = "refDistance"
+    max_distance: f64 = "maxDistance"
+    rolloff_factor: f64 = "rolloffFactor"
+    cone_inner_angle: f64 = "coneInnerAngle"
+    cone_outer_angle: f64 = "coneOuterAngle"
+    cone_outer_gain: f64 = "coneOuterGain"
+    f set_position(self, x: f64, y: f64, z: f64) = "setPosition"
+    f set_orientation(self, x: f64, y: f64, z: f64) = "setOrientation"
+  }
+  type PeriodicWave {
+    f new(context: BaseAudioContext, options?: PeriodicWaveOptions): PeriodicWave
+  }
+  type ScriptProcessorNode: AudioNode {
+    onaudioprocess: Option<f(AudioProcessingEvent)>
+    let buffer_size: i32 = "bufferSize"
+  }
+  type StereoPannerNode: AudioNode {
+    f new(context: BaseAudioContext, options?: StereoPannerOptions): StereoPannerNode
+    let pan: AudioParam
+  }
+  type WaveShaperNode: AudioNode {
+    f new(context: BaseAudioContext, options?: WaveShaperOptions): WaveShaperNode
+    curve: Option<Float32Array>
+    oversample: OverSampleType
+  }
+  type AnalyserOptions: AudioNodeOptions = {
+    fft_size?: u32 = "fftSize"
+    max_decibels?: f64 = "maxDecibels"
+    min_decibels?: f64 = "minDecibels"
+    smoothing_time_constant?: f64 = "smoothingTimeConstant"
+  }
+  type AudioBufferOptions = {
+    number_of_channels?: u32 = "numberOfChannels"
+    length: u32
+    sample_rate: f64 = "sampleRate"
+  }
+  type AudioBufferSourceOptions = {
+    buffer?: Option<AudioBuffer>
+    detune?: f64
+    loop?: boolean
+    loop_end?: f64 = "loopEnd"
+    loop_start?: f64 = "loopStart"
+    playback_rate?: f64 = "playbackRate"
+  }
+  type AudioContextLatencyCategory = "balanced" | "interactive" | "playback"
+  type AudioContextOptions = {
+    latency_hint?: AudioContextLatencyCategory | f64 = "latencyHint"
+    sample_rate?: f64 = "sampleRate"
+    sink_id?: string | AudioSinkOptions = "sinkId"
+    render_size_hint?: AudioContextRenderSizeCategory | u32 = "renderSizeHint"
+  }
+  type AudioContextRenderSizeCategory = "default" | "hardware"
+  type AudioContextState = "suspended" | "running" | "closed" | "interrupted"
+  type AudioNodeOptions = {
+    channel_count?: u32 = "channelCount"
+    channel_count_mode?: ChannelCountMode = "channelCountMode"
+    channel_interpretation?: ChannelInterpretation = "channelInterpretation"
+  }
+  type AudioParamDescriptor = {
+    name: string
+    default_value?: f64 = "defaultValue"
+    min_value?: f64 = "minValue"
+    max_value?: f64 = "maxValue"
+    automation_rate?: AutomationRate = "automationRate"
+  }
+  type AudioProcessingEventInit: EventInit = {
+    playback_time: f64 = "playbackTime"
+    input_buffer: AudioBuffer = "inputBuffer"
+    output_buffer: AudioBuffer = "outputBuffer"
+  }
+  type AudioSinkOptions = {
+    type: AudioSinkType
+  }
+  type AudioSinkType = "none"
+  type AudioTimestamp = {
+    context_time: f64 = "contextTime"
+    performance_time: f64 = "performanceTime"
+  }
+  type AudioWorkletNodeOptions: AudioNodeOptions = {
+    number_of_inputs?: u32 = "numberOfInputs"
+    number_of_outputs?: u32 = "numberOfOutputs"
+    output_channel_count?: [u32] = "outputChannelCount"
+    parameter_data?: Map<string, f64> = "parameterData"
+    processor_options?: JsValue = "processorOptions"
+  }
+  type AutomationRate = "a-rate" | "k-rate"
+  type BiquadFilterOptions: AudioNodeOptions = {
+    type?: BiquadFilterType
+    q?: f64 = "Q"
+    detune?: f64
+    frequency?: f64
+    gain?: f64
+  }
+  type BiquadFilterType = "lowpass" | "highpass" | "bandpass" | "lowshelf" | "highshelf" | "peaking" | "notch" | "allpass"
+  type ChannelCountMode = "max" | "clamped-max" | "explicit"
+  type ChannelInterpretation = "speakers" | "discrete"
+  type ChannelMergerOptions: AudioNodeOptions = {
+    number_of_inputs?: u32 = "numberOfInputs"
+  }
+  type ChannelSplitterOptions: AudioNodeOptions = {
+    number_of_outputs?: u32 = "numberOfOutputs"
+  }
+  type ConstantSourceOptions = {
+    offset?: f64
+  }
+  type ConvolverOptions: AudioNodeOptions = {
+    buffer?: Option<AudioBuffer>
+    disable_normalization?: boolean = "disableNormalization"
+  }
+  type DelayOptions: AudioNodeOptions = {
+    max_delay_time?: f64 = "maxDelayTime"
+    delay_time?: f64 = "delayTime"
+  }
+  type DistanceModelType = "linear" | "inverse" | "exponential"
+  type DynamicsCompressorOptions: AudioNodeOptions = {
+    attack?: f64
+    knee?: f64
+    makeup_gain?: f64 | MakeupGainOptions = "makeupGain"
+    ratio?: f64
+    release?: f64
+    threshold?: f64
+  }
+  type GainOptions: AudioNodeOptions = {
+    gain?: f64
+  }
+  type IIRFilterOptions: AudioNodeOptions = {
+    feedforward: [f64]
+    feedback: [f64]
+  }
+  type MakeupGainOptions = "automatic"
+  type MediaElementAudioSourceOptions = {
+    media_element: HTMLMediaElement = "mediaElement"
+  }
+  type MediaStreamAudioSourceOptions = {
+    media_stream: MediaStream = "mediaStream"
+  }
+  type MediaStreamTrackAudioSourceOptions = {
+    media_stream_track: MediaStreamTrack = "mediaStreamTrack"
+  }
+  type OfflineAudioCompletionEventInit: EventInit = {
+    rendered_buffer: AudioBuffer = "renderedBuffer"
+  }
+  type OfflineAudioContextOptions = {
+    number_of_channels?: u32 = "numberOfChannels"
+    length?: Option<u32>
+    sample_rate: f64 = "sampleRate"
+    render_size_hint?: AudioContextRenderSizeCategory | u32 = "renderSizeHint"
+  }
+  type OscillatorOptions: AudioNodeOptions = {
+    type?: OscillatorType
+    frequency?: f64
+    detune?: f64
+    periodic_wave?: PeriodicWave = "periodicWave"
+  }
+  type OscillatorType = "sine" | "square" | "sawtooth" | "triangle" | "custom"
+  type OverSampleType = "none" | "2x" | "4x"
+  type PannerOptions: AudioNodeOptions = {
+    panning_model?: PanningModelType = "panningModel"
+    distance_model?: DistanceModelType = "distanceModel"
+    position_x?: f64 = "positionX"
+    position_y?: f64 = "positionY"
+    position_z?: f64 = "positionZ"
+    orientation_x?: f64 = "orientationX"
+    orientation_y?: f64 = "orientationY"
+    orientation_z?: f64 = "orientationZ"
+    ref_distance?: f64 = "refDistance"
+    max_distance?: f64 = "maxDistance"
+    rolloff_factor?: f64 = "rolloffFactor"
+    cone_inner_angle?: f64 = "coneInnerAngle"
+    cone_outer_angle?: f64 = "coneOuterAngle"
+    cone_outer_gain?: f64 = "coneOuterGain"
+  }
+  type PanningModelType = "equalpower" | "HRTF"
+  type PeriodicWaveConstraints = {
+    disable_normalization?: boolean = "disableNormalization"
+  }
+  type PeriodicWaveOptions: PeriodicWaveConstraints = {
+    real?: [f64]
+    imag?: [f64]
+  }
+  type StereoPannerOptions: AudioNodeOptions = {
+    pan?: f64
+  }
+  type WaveShaperOptions: AudioNodeOptions = {
+    curve?: [f64]
+    oversample?: OverSampleType
+  }
+}

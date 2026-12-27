@@ -1,0 +1,15 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Scroll Snap Module Level 2: https://drafts.csswg.org/css-scroll-snap-2/
+
+pub extern "js" {
+  type SnapEvent: Event {
+    f new(type: string, event_init_dict?: SnapEventInit): SnapEvent
+    let snap_target_block: Option<Node> = "snapTargetBlock"
+    let snap_target_inline: Option<Node> = "snapTargetInline"
+  }
+  type SnapEventInit: EventInit = {
+    snap_target_block?: Option<Node> = "snapTargetBlock"
+    snap_target_inline?: Option<Node> = "snapTargetInline"
+  }
+}

@@ -1,0 +1,660 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGPU: https://gpuweb.github.io/gpuweb/
+
+pub extern "js" {
+  type GPU {
+    f request_adapter(self, options?: GPURequestAdapterOptions): Task<Result<Option<GPUAdapter>, BrowserError>> = "requestAdapter"
+    f get_preferred_canvas_format(self): GPUTextureFormat = "getPreferredCanvasFormat"
+    let wgsl_language_features: WGSLLanguageFeatures = "wgslLanguageFeatures"
+  }
+  type GPUAdapter {
+    let features: GPUSupportedFeatures
+    let limits: GPUSupportedLimits
+    let info: GPUAdapterInfo
+    f request_device(self, descriptor?: GPUDeviceDescriptor): Task<Result<GPUDevice, BrowserError>> = "requestDevice"
+  }
+  type GPUAdapterInfo {
+    let vendor: string
+    let architecture: string
+    let device: string
+    let description: string
+    let subgroup_min_size: u32 = "subgroupMinSize"
+    let subgroup_max_size: u32 = "subgroupMaxSize"
+    let is_fallback_adapter: boolean = "isFallbackAdapter"
+  }
+  type GPUBindGroup {
+    label: string
+  }
+  type GPUBindGroupLayout {
+    label: string
+  }
+  type GPUBuffer {
+    let size: f64
+    let usage: u32
+    let map_state: GPUBufferMapState = "mapState"
+    f map_async(self, mode: u32, offset?: f64, size?: f64): Task<Result<_, BrowserError>> = "mapAsync"
+    f get_mapped_range(self, offset?: f64, size?: f64): ArrayBuffer = "getMappedRange"
+    f unmap(self)
+    f destroy(self)
+    label: string
+  }
+  type GPUBufferUsage {
+    let MAP_READ: u32
+    let MAP_WRITE: u32
+    let COPY_SRC: u32
+    let COPY_DST: u32
+    let INDEX: u32
+    let VERTEX: u32
+    let UNIFORM: u32
+    let STORAGE: u32
+    let INDIRECT: u32
+    let QUERY_RESOLVE: u32
+  }
+  type GPUCanvasContext {
+    let canvas: HTMLCanvasElement | OffscreenCanvas
+    f configure(self, configuration: GPUCanvasConfiguration)
+    f unconfigure(self)
+    f get_configuration(self): Option<GPUCanvasConfiguration> = "getConfiguration"
+    f get_current_texture(self): GPUTexture = "getCurrentTexture"
+  }
+  type GPUColorWrite {
+    let RED: u32
+    let GREEN: u32
+    let BLUE: u32
+    let ALPHA: u32
+    let ALL: u32
+  }
+  type GPUCommandBuffer {
+    label: string
+  }
+  type GPUCommandEncoder {
+    f begin_render_pass(self, descriptor: GPURenderPassDescriptor): GPURenderPassEncoder = "beginRenderPass"
+    f begin_compute_pass(self, descriptor?: GPUComputePassDescriptor): GPUComputePassEncoder = "beginComputePass"
+    f copy_buffer_to_buffer(self, source: GPUBuffer, destination: GPUBuffer, size?: f64) = "copyBufferToBuffer"
+    f copy_buffer_to_buffer(self, source: GPUBuffer, source_offset: f64, destination: GPUBuffer, destination_offset: f64, size?: f64) = "copyBufferToBuffer"
+    f copy_buffer_to_texture(self, source: GPUTexelCopyBufferInfo, destination: GPUTexelCopyTextureInfo, copy_size: [u32] | GPUExtent3DDict) = "copyBufferToTexture"
+    f copy_texture_to_buffer(self, source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyBufferInfo, copy_size: [u32] | GPUExtent3DDict) = "copyTextureToBuffer"
+    f copy_texture_to_texture(self, source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyTextureInfo, copy_size: [u32] | GPUExtent3DDict) = "copyTextureToTexture"
+    f clear_buffer(self, buffer: GPUBuffer, offset?: f64, size?: f64) = "clearBuffer"
+    f resolve_query_set(self, query_set: GPUQuerySet, first_query: u32, query_count: u32, destination: GPUBuffer, destination_offset: f64) = "resolveQuerySet"
+    f finish(self, descriptor?: GPUCommandBufferDescriptor): GPUCommandBuffer
+    label: string
+    f push_debug_group(self, group_label: string) = "pushDebugGroup"
+    f pop_debug_group(self) = "popDebugGroup"
+    f insert_debug_marker(self, marker_label: string) = "insertDebugMarker"
+  }
+  type GPUCompilationInfo {
+    let messages: [GPUCompilationMessage]
+  }
+  type GPUCompilationMessage {
+    let message: string
+    let type: GPUCompilationMessageType
+    let line_num: f64 = "lineNum"
+    let line_pos: f64 = "linePos"
+    let offset: f64
+    let length: f64
+  }
+  type GPUComputePassEncoder {
+    f set_pipeline(self, pipeline: GPUComputePipeline) = "setPipeline"
+    f dispatch_workgroups(self, workgroup_count_x: u32, workgroup_count_y?: u32, workgroup_count_z?: u32) = "dispatchWorkgroups"
+    f dispatch_workgroups_indirect(self, indirect_buffer: GPUBuffer, indirect_offset: f64) = "dispatchWorkgroupsIndirect"
+    f end(self)
+    label: string
+    f push_debug_group(self, group_label: string) = "pushDebugGroup"
+    f pop_debug_group(self) = "popDebugGroup"
+    f insert_debug_marker(self, marker_label: string) = "insertDebugMarker"
+    f set_bind_group(self, index: u32, bind_group: Option<GPUBindGroup>, dynamic_offsets?: [u32]) = "setBindGroup"
+    f set_bind_group(self, index: u32, bind_group: Option<GPUBindGroup>, dynamic_offsets_data: Uint32Array, dynamic_offsets_data_start: f64, dynamic_offsets_data_length: u32) = "setBindGroup"
+    f set_immediates(self, range_offset: u32, data: BufferSource, data_offset?: f64, data_size?: f64) = "setImmediates"
+  }
+  type GPUComputePipeline {
+    label: string
+    f get_bind_group_layout(self, index: u32): GPUBindGroupLayout = "getBindGroupLayout"
+  }
+  type GPUDevice: EventTarget {
+    let features: GPUSupportedFeatures
+    let limits: GPUSupportedLimits
+    let adapter_info: GPUAdapterInfo = "adapterInfo"
+    let queue: GPUQueue
+    f destroy(self)
+    f create_buffer(self, descriptor: GPUBufferDescriptor): GPUBuffer = "createBuffer"
+    f create_texture(self, descriptor: GPUTextureDescriptor): GPUTexture = "createTexture"
+    f create_sampler(self, descriptor?: GPUSamplerDescriptor): GPUSampler = "createSampler"
+    f import_external_texture(self, descriptor: GPUExternalTextureDescriptor): GPUExternalTexture = "importExternalTexture"
+    f create_bind_group_layout(self, descriptor: GPUBindGroupLayoutDescriptor): GPUBindGroupLayout = "createBindGroupLayout"
+    f create_pipeline_layout(self, descriptor: GPUPipelineLayoutDescriptor): GPUPipelineLayout = "createPipelineLayout"
+    f create_bind_group(self, descriptor: GPUBindGroupDescriptor): GPUBindGroup = "createBindGroup"
+    f create_shader_module(self, descriptor: GPUShaderModuleDescriptor): GPUShaderModule = "createShaderModule"
+    f create_compute_pipeline(self, descriptor: GPUComputePipelineDescriptor): GPUComputePipeline = "createComputePipeline"
+    f create_render_pipeline(self, descriptor: GPURenderPipelineDescriptor): GPURenderPipeline = "createRenderPipeline"
+    f create_compute_pipeline_async(self, descriptor: GPUComputePipelineDescriptor): Task<Result<GPUComputePipeline, BrowserError>> = "createComputePipelineAsync"
+    f create_render_pipeline_async(self, descriptor: GPURenderPipelineDescriptor): Task<Result<GPURenderPipeline, BrowserError>> = "createRenderPipelineAsync"
+    f create_command_encoder(self, descriptor?: GPUCommandEncoderDescriptor): GPUCommandEncoder = "createCommandEncoder"
+    f create_render_bundle_encoder(self, descriptor: GPURenderBundleEncoderDescriptor): GPURenderBundleEncoder = "createRenderBundleEncoder"
+    f create_query_set(self, descriptor: GPUQuerySetDescriptor): GPUQuerySet = "createQuerySet"
+    let lost: Task<Result<GPUDeviceLostInfo, BrowserError>>
+    f push_error_scope(self, filter: GPUErrorFilter) = "pushErrorScope"
+    f pop_error_scope(self): Task<Result<Option<GPUError>, BrowserError>> = "popErrorScope"
+    onuncapturederror: Option<f(GPUUncapturedErrorEvent)>
+    label: string
+  }
+  type GPUDeviceLostInfo {
+    let reason: GPUDeviceLostReason
+    let message: string
+  }
+  type GPUError {
+    let message: string
+  }
+  type GPUExternalTexture {
+    label: string
+  }
+  type GPUInternalError: GPUError {
+    f new(message: string): GPUInternalError
+  }
+  type GPUMapMode {
+    let READ: u32
+    let WRITE: u32
+  }
+  type GPUOutOfMemoryError: GPUError {
+    f new(message: string): GPUOutOfMemoryError
+  }
+  type GPUPipelineError: DOMException {
+    f new(message?: string, options: GPUPipelineErrorInit): GPUPipelineError
+    let reason: GPUPipelineErrorReason
+  }
+  type GPUPipelineLayout {
+    label: string
+  }
+  type GPUQuerySet {
+    f destroy(self)
+    let type: GPUQueryType
+    let count: u32
+    label: string
+  }
+  type GPUQueue {
+    f submit(self, command_buffers: [GPUCommandBuffer])
+    f on_submitted_work_done(self): Task<Result<_, BrowserError>> = "onSubmittedWorkDone"
+    f write_buffer(self, buffer: GPUBuffer, buffer_offset: f64, data: BufferSource, data_offset?: f64, size?: f64) = "writeBuffer"
+    f write_texture(self, destination: GPUTexelCopyTextureInfo, data: BufferSource, data_layout: GPUTexelCopyBufferLayout, size: [u32] | GPUExtent3DDict) = "writeTexture"
+    f copy_external_image_to_texture(self, source: GPUCopyExternalImageSourceInfo, destination: GPUCopyExternalImageDestInfo, copy_size: [u32] | GPUExtent3DDict) = "copyExternalImageToTexture"
+    label: string
+  }
+  type GPURenderBundle {
+    label: string
+  }
+  type GPURenderBundleEncoder {
+    f finish(self, descriptor?: GPURenderBundleDescriptor): GPURenderBundle
+    label: string
+    f push_debug_group(self, group_label: string) = "pushDebugGroup"
+    f pop_debug_group(self) = "popDebugGroup"
+    f insert_debug_marker(self, marker_label: string) = "insertDebugMarker"
+    f set_bind_group(self, index: u32, bind_group: Option<GPUBindGroup>, dynamic_offsets?: [u32]) = "setBindGroup"
+    f set_bind_group(self, index: u32, bind_group: Option<GPUBindGroup>, dynamic_offsets_data: Uint32Array, dynamic_offsets_data_start: f64, dynamic_offsets_data_length: u32) = "setBindGroup"
+    f set_immediates(self, range_offset: u32, data: BufferSource, data_offset?: f64, data_size?: f64) = "setImmediates"
+    f set_pipeline(self, pipeline: GPURenderPipeline) = "setPipeline"
+    f set_index_buffer(self, buffer: GPUBuffer, index_format: GPUIndexFormat, offset?: f64, size?: f64) = "setIndexBuffer"
+    f set_vertex_buffer(self, slot: u32, buffer: Option<GPUBuffer>, offset?: f64, size?: f64) = "setVertexBuffer"
+    f draw(self, vertex_count: u32, instance_count?: u32, first_vertex?: u32, first_instance?: u32)
+    f draw_indexed(self, index_count: u32, instance_count?: u32, first_index?: u32, base_vertex?: i32, first_instance?: u32) = "drawIndexed"
+    f draw_indirect(self, indirect_buffer: GPUBuffer, indirect_offset: f64) = "drawIndirect"
+    f draw_indexed_indirect(self, indirect_buffer: GPUBuffer, indirect_offset: f64) = "drawIndexedIndirect"
+  }
+  type GPURenderPassEncoder {
+    f set_viewport(self, x: f64, y: f64, width: f64, height: f64, min_depth: f64, max_depth: f64) = "setViewport"
+    f set_scissor_rect(self, x: u32, y: u32, width: u32, height: u32) = "setScissorRect"
+    f set_blend_constant(self, color: [f64] | GPUColorDict) = "setBlendConstant"
+    f set_stencil_reference(self, reference: u32) = "setStencilReference"
+    f begin_occlusion_query(self, query_index: u32) = "beginOcclusionQuery"
+    f end_occlusion_query(self) = "endOcclusionQuery"
+    f execute_bundles(self, bundles: [GPURenderBundle]) = "executeBundles"
+    f end(self)
+    label: string
+    f push_debug_group(self, group_label: string) = "pushDebugGroup"
+    f pop_debug_group(self) = "popDebugGroup"
+    f insert_debug_marker(self, marker_label: string) = "insertDebugMarker"
+    f set_bind_group(self, index: u32, bind_group: Option<GPUBindGroup>, dynamic_offsets?: [u32]) = "setBindGroup"
+    f set_bind_group(self, index: u32, bind_group: Option<GPUBindGroup>, dynamic_offsets_data: Uint32Array, dynamic_offsets_data_start: f64, dynamic_offsets_data_length: u32) = "setBindGroup"
+    f set_immediates(self, range_offset: u32, data: BufferSource, data_offset?: f64, data_size?: f64) = "setImmediates"
+    f set_pipeline(self, pipeline: GPURenderPipeline) = "setPipeline"
+    f set_index_buffer(self, buffer: GPUBuffer, index_format: GPUIndexFormat, offset?: f64, size?: f64) = "setIndexBuffer"
+    f set_vertex_buffer(self, slot: u32, buffer: Option<GPUBuffer>, offset?: f64, size?: f64) = "setVertexBuffer"
+    f draw(self, vertex_count: u32, instance_count?: u32, first_vertex?: u32, first_instance?: u32)
+    f draw_indexed(self, index_count: u32, instance_count?: u32, first_index?: u32, base_vertex?: i32, first_instance?: u32) = "drawIndexed"
+    f draw_indirect(self, indirect_buffer: GPUBuffer, indirect_offset: f64) = "drawIndirect"
+    f draw_indexed_indirect(self, indirect_buffer: GPUBuffer, indirect_offset: f64) = "drawIndexedIndirect"
+  }
+  type GPURenderPipeline {
+    label: string
+    f get_bind_group_layout(self, index: u32): GPUBindGroupLayout = "getBindGroupLayout"
+  }
+  type GPUSampler {
+    label: string
+  }
+  type GPUShaderModule {
+    f get_compilation_info(self): Task<Result<GPUCompilationInfo, BrowserError>> = "getCompilationInfo"
+    label: string
+  }
+  type GPUShaderStage {
+    let VERTEX: u32
+    let FRAGMENT: u32
+    let COMPUTE: u32
+  }
+  type GPUSupportedFeatures {
+    let size: u32
+    f has(self, key: string): boolean
+    f for(self): [string]
+  }
+  type GPUSupportedLimits {
+    let max_texture_dimension_1d: u32 = "maxTextureDimension1D"
+    let max_texture_dimension_2d: u32 = "maxTextureDimension2D"
+    let max_texture_dimension_3d: u32 = "maxTextureDimension3D"
+    let max_texture_array_layers: u32 = "maxTextureArrayLayers"
+    let max_bind_groups: u32 = "maxBindGroups"
+    let max_bind_groups_plus_vertex_buffers: u32 = "maxBindGroupsPlusVertexBuffers"
+    let max_immediate_size: u32 = "maxImmediateSize"
+    let max_bindings_per_bind_group: u32 = "maxBindingsPerBindGroup"
+    let max_dynamic_uniform_buffers_per_pipeline_layout: u32 = "maxDynamicUniformBuffersPerPipelineLayout"
+    let max_dynamic_storage_buffers_per_pipeline_layout: u32 = "maxDynamicStorageBuffersPerPipelineLayout"
+    let max_sampled_textures_per_shader_stage: u32 = "maxSampledTexturesPerShaderStage"
+    let max_samplers_per_shader_stage: u32 = "maxSamplersPerShaderStage"
+    let max_storage_buffers_per_shader_stage: u32 = "maxStorageBuffersPerShaderStage"
+    let max_storage_buffers_in_vertex_stage: u32 = "maxStorageBuffersInVertexStage"
+    let max_storage_buffers_in_fragment_stage: u32 = "maxStorageBuffersInFragmentStage"
+    let max_storage_textures_per_shader_stage: u32 = "maxStorageTexturesPerShaderStage"
+    let max_storage_textures_in_vertex_stage: u32 = "maxStorageTexturesInVertexStage"
+    let max_storage_textures_in_fragment_stage: u32 = "maxStorageTexturesInFragmentStage"
+    let max_uniform_buffers_per_shader_stage: u32 = "maxUniformBuffersPerShaderStage"
+    let max_uniform_buffer_binding_size: f64 = "maxUniformBufferBindingSize"
+    let max_storage_buffer_binding_size: f64 = "maxStorageBufferBindingSize"
+    let min_uniform_buffer_offset_alignment: u32 = "minUniformBufferOffsetAlignment"
+    let min_storage_buffer_offset_alignment: u32 = "minStorageBufferOffsetAlignment"
+    let max_vertex_buffers: u32 = "maxVertexBuffers"
+    let max_buffer_size: f64 = "maxBufferSize"
+    let max_vertex_attributes: u32 = "maxVertexAttributes"
+    let max_vertex_buffer_array_stride: u32 = "maxVertexBufferArrayStride"
+    let max_inter_stage_shader_variables: u32 = "maxInterStageShaderVariables"
+    let max_color_attachments: u32 = "maxColorAttachments"
+    let max_color_attachment_bytes_per_sample: u32 = "maxColorAttachmentBytesPerSample"
+    let max_compute_workgroup_storage_size: u32 = "maxComputeWorkgroupStorageSize"
+    let max_compute_invocations_per_workgroup: u32 = "maxComputeInvocationsPerWorkgroup"
+    let max_compute_workgroup_size_x: u32 = "maxComputeWorkgroupSizeX"
+    let max_compute_workgroup_size_y: u32 = "maxComputeWorkgroupSizeY"
+    let max_compute_workgroup_size_z: u32 = "maxComputeWorkgroupSizeZ"
+    let max_compute_workgroups_per_dimension: u32 = "maxComputeWorkgroupsPerDimension"
+  }
+  type GPUTexture {
+    f create_view(self, descriptor?: GPUTextureViewDescriptor): GPUTextureView = "createView"
+    f destroy(self)
+    let width: u32
+    let height: u32
+    let depth_or_array_layers: u32 = "depthOrArrayLayers"
+    let mip_level_count: u32 = "mipLevelCount"
+    let sample_count: u32 = "sampleCount"
+    let dimension: GPUTextureDimension
+    let format: GPUTextureFormat
+    let usage: u32
+    let texture_binding_view_dimension: Option<GPUTextureViewDimension> = "textureBindingViewDimension"
+    label: string
+  }
+  type GPUTextureUsage {
+    let COPY_SRC: u32
+    let COPY_DST: u32
+    let TEXTURE_BINDING: u32
+    let STORAGE_BINDING: u32
+    let RENDER_ATTACHMENT: u32
+    let TRANSIENT_ATTACHMENT: u32
+  }
+  type GPUTextureView {
+    label: string
+  }
+  type GPUUncapturedErrorEvent: Event {
+    f new(type: string, gpu_uncaptured_error_event_init_dict: GPUUncapturedErrorEventInit): GPUUncapturedErrorEvent
+    let error: GPUError
+  }
+  type GPUValidationError: GPUError {
+    f new(message: string): GPUValidationError
+  }
+  type WGSLLanguageFeatures {
+    let size: u32
+    f has(self, key: string): boolean
+    f for(self): [string]
+  }
+  type GPUAddressMode = "clamp-to-edge" | "repeat" | "mirror-repeat"
+  type GPUAutoLayoutMode = "auto"
+  type GPUBindGroupDescriptor: GPUObjectDescriptorBase = {
+    layout: GPUBindGroupLayout
+    entries: [GPUBindGroupEntry]
+  }
+  type GPUBindGroupEntry = {
+    binding: u32
+    resource: GPUSampler | GPUTexture | GPUTextureView | GPUBuffer | GPUBufferBinding | GPUExternalTexture
+  }
+  type GPUBindGroupLayoutDescriptor: GPUObjectDescriptorBase = {
+    entries: [GPUBindGroupLayoutEntry]
+  }
+  type GPUBindGroupLayoutEntry = {
+    binding: u32
+    visibility: u32
+    buffer?: GPUBufferBindingLayout
+    sampler?: GPUSamplerBindingLayout
+    texture?: GPUTextureBindingLayout
+    storage_texture?: GPUStorageTextureBindingLayout = "storageTexture"
+    external_texture?: GPUExternalTextureBindingLayout = "externalTexture"
+  }
+  type GPUBlendComponent = {
+    operation?: GPUBlendOperation
+    src_factor?: GPUBlendFactor = "srcFactor"
+    dst_factor?: GPUBlendFactor = "dstFactor"
+  }
+  type GPUBlendFactor = "zero" | "one" | "src" | "one-minus-src" | "src-alpha" | "one-minus-src-alpha" | "dst" | "one-minus-dst" | "dst-alpha" | "one-minus-dst-alpha" | "src-alpha-saturated" | "constant" | "one-minus-constant" | "src1" | "one-minus-src1" | "src1-alpha" | "one-minus-src1-alpha"
+  type GPUBlendOperation = "add" | "subtract" | "reverse-subtract" | "min" | "max"
+  type GPUBlendState = {
+    color: GPUBlendComponent
+    alpha: GPUBlendComponent
+  }
+  type GPUBufferBinding = {
+    buffer: GPUBuffer
+    offset?: f64
+    size?: f64
+  }
+  type GPUBufferBindingLayout = {
+    type?: GPUBufferBindingType
+    has_dynamic_offset?: boolean = "hasDynamicOffset"
+    min_binding_size?: f64 = "minBindingSize"
+  }
+  type GPUBufferBindingType = "uniform" | "storage" | "read-only-storage"
+  type GPUBufferDescriptor: GPUObjectDescriptorBase = {
+    size: f64
+    usage: u32
+    mapped_at_creation?: boolean = "mappedAtCreation"
+  }
+  type GPUBufferMapState = "unmapped" | "pending" | "mapped"
+  type GPUCanvasAlphaMode = "opaque" | "premultiplied"
+  type GPUCanvasConfiguration = {
+    device: GPUDevice
+    format: GPUTextureFormat
+    usage?: u32
+    view_formats?: [GPUTextureFormat] = "viewFormats"
+    color_space?: PredefinedColorSpace = "colorSpace"
+    tone_mapping?: CanvasToneMapping = "toneMapping"
+    alpha_mode?: GPUCanvasAlphaMode = "alphaMode"
+  }
+  type GPUColorDict = {
+    r: f64
+    g: f64
+    b: f64
+    a: f64
+  }
+  type GPUColorTargetState = {
+    format: GPUTextureFormat
+    blend?: GPUBlendState
+    write_mask?: u32 = "writeMask"
+  }
+  type GPUCommandBufferDescriptor: GPUObjectDescriptorBase = {}
+  type GPUCommandEncoderDescriptor: GPUObjectDescriptorBase = {}
+  type GPUCompareFunction = "never" | "less" | "equal" | "less-equal" | "greater" | "not-equal" | "greater-equal" | "always"
+  type GPUCompilationMessageType = "error" | "warning" | "info"
+  type GPUComputePassDescriptor: GPUObjectDescriptorBase = {
+    timestamp_writes?: GPUComputePassTimestampWrites = "timestampWrites"
+  }
+  type GPUComputePassTimestampWrites = {
+    query_set: GPUQuerySet = "querySet"
+    beginning_of_pass_write_index?: u32 = "beginningOfPassWriteIndex"
+    end_of_pass_write_index?: u32 = "endOfPassWriteIndex"
+  }
+  type GPUComputePipelineDescriptor: GPUPipelineDescriptorBase = {
+    compute: GPUProgrammableStage
+  }
+  type GPUCopyExternalImageDestInfo: GPUTexelCopyTextureInfo = {
+    color_space?: PredefinedColorSpace = "colorSpace"
+    premultiplied_alpha?: boolean = "premultipliedAlpha"
+  }
+  type GPUCopyExternalImageSourceInfo = {
+    source: ImageBitmap | ImageData | HTMLImageElement | HTMLVideoElement | VideoFrame | HTMLCanvasElement | OffscreenCanvas
+    origin?: [u32] | GPUOrigin2DDict
+    flip_y?: boolean = "flipY"
+  }
+  type GPUCullMode = "none" | "front" | "back"
+  type GPUDepthStencilState = {
+    format: GPUTextureFormat
+    depth_write_enabled?: boolean = "depthWriteEnabled"
+    depth_compare?: GPUCompareFunction = "depthCompare"
+    stencil_front?: GPUStencilFaceState = "stencilFront"
+    stencil_back?: GPUStencilFaceState = "stencilBack"
+    stencil_read_mask?: u32 = "stencilReadMask"
+    stencil_write_mask?: u32 = "stencilWriteMask"
+    depth_bias?: i32 = "depthBias"
+    depth_bias_slope_scale?: f64 = "depthBiasSlopeScale"
+    depth_bias_clamp?: f64 = "depthBiasClamp"
+  }
+  type GPUDeviceDescriptor: GPUObjectDescriptorBase = {
+    required_features?: [GPUFeatureName] = "requiredFeatures"
+    required_limits?: Map<string, Option<f64>> = "requiredLimits"
+    default_queue?: GPUQueueDescriptor = "defaultQueue"
+  }
+  type GPUDeviceLostReason = "unknown" | "destroyed"
+  type GPUErrorFilter = "validation" | "out-of-memory" | "internal"
+  type GPUExtent3DDict = {
+    width: u32
+    height?: u32
+    depth_or_array_layers?: u32 = "depthOrArrayLayers"
+  }
+  type GPUExternalTextureBindingLayout = {}
+  type GPUExternalTextureDescriptor: GPUObjectDescriptorBase = {
+    source: HTMLVideoElement | VideoFrame
+    color_space?: PredefinedColorSpace = "colorSpace"
+  }
+  type GPUFeatureName = "core-features-and-limits" | "depth-clip-control" | "depth32float-stencil8" | "texture-compression-bc" | "texture-compression-bc-sliced-3d" | "texture-compression-etc2" | "texture-compression-astc" | "texture-compression-astc-sliced-3d" | "timestamp-query" | "indirect-first-instance" | "shader-f16" | "rg11b10ufloat-renderable" | "bgra8unorm-storage" | "float32-filterable" | "float32-blendable" | "clip-distances" | "dual-source-blending" | "subgroups" | "texture-formats-tier1" | "texture-formats-tier2" | "primitive-index" | "texture-component-swizzle" | "subgroup-size-control" | "texture-compression-unaligned" | "atomic-vec2u-min-max"
+  type GPUFilterMode = "nearest" | "linear"
+  type GPUFragmentState: GPUProgrammableStage = {
+    targets: [Option<GPUColorTargetState>]
+  }
+  type GPUFrontFace = "ccw" | "cw"
+  type GPUIndexFormat = "uint16" | "uint32"
+  type GPULoadOp = "load" | "clear"
+  type GPUMipmapFilterMode = "nearest" | "linear"
+  type GPUMultisampleState = {
+    count?: u32
+    mask?: u32
+    alpha_to_coverage_enabled?: boolean = "alphaToCoverageEnabled"
+  }
+  type GPUObjectDescriptorBase = {
+    label?: string
+  }
+  type GPUOrigin2DDict = {
+    x?: u32
+    y?: u32
+  }
+  type GPUOrigin3DDict = {
+    x?: u32
+    y?: u32
+    z?: u32
+  }
+  type GPUPipelineDescriptorBase: GPUObjectDescriptorBase = {
+    layout: GPUPipelineLayout | GPUAutoLayoutMode
+  }
+  type GPUPipelineErrorInit = {
+    reason: GPUPipelineErrorReason
+  }
+  type GPUPipelineErrorReason = "validation" | "internal"
+  type GPUPipelineLayoutDescriptor: GPUObjectDescriptorBase = {
+    bind_group_layouts: [Option<GPUBindGroupLayout>] = "bindGroupLayouts"
+    immediate_size?: u32 = "immediateSize"
+  }
+  type GPUPowerPreference = "low-power" | "high-performance"
+  type GPUPrimitiveState = {
+    topology?: GPUPrimitiveTopology
+    strip_index_format?: GPUIndexFormat = "stripIndexFormat"
+    front_face?: GPUFrontFace = "frontFace"
+    cull_mode?: GPUCullMode = "cullMode"
+    unclipped_depth?: boolean = "unclippedDepth"
+  }
+  type GPUPrimitiveTopology = "point-list" | "line-list" | "line-strip" | "triangle-list" | "triangle-strip"
+  type GPUProgrammableStage = {
+    module: GPUShaderModule
+    entry_point?: string = "entryPoint"
+    constants?: Map<string, f64>
+  }
+  type GPUQuerySetDescriptor: GPUObjectDescriptorBase = {
+    type: GPUQueryType
+    count: u32
+  }
+  type GPUQueryType = "occlusion" | "timestamp"
+  type GPUQueueDescriptor: GPUObjectDescriptorBase = {}
+  type GPURenderBundleDescriptor: GPUObjectDescriptorBase = {}
+  type GPURenderBundleEncoderDescriptor: GPURenderPassLayout = {
+    depth_read_only?: boolean = "depthReadOnly"
+    stencil_read_only?: boolean = "stencilReadOnly"
+  }
+  type GPURenderPassColorAttachment = {
+    view: GPUTexture | GPUTextureView
+    depth_slice?: u32 = "depthSlice"
+    resolve_target?: GPUTexture | GPUTextureView = "resolveTarget"
+    clear_value?: [f64] | GPUColorDict = "clearValue"
+    load_op: GPULoadOp = "loadOp"
+    store_op: GPUStoreOp = "storeOp"
+  }
+  type GPURenderPassDepthStencilAttachment = {
+    view: GPUTexture | GPUTextureView
+    depth_clear_value?: f64 = "depthClearValue"
+    depth_load_op?: GPULoadOp = "depthLoadOp"
+    depth_store_op?: GPUStoreOp = "depthStoreOp"
+    depth_read_only?: boolean = "depthReadOnly"
+    stencil_clear_value?: u32 = "stencilClearValue"
+    stencil_load_op?: GPULoadOp = "stencilLoadOp"
+    stencil_store_op?: GPUStoreOp = "stencilStoreOp"
+    stencil_read_only?: boolean = "stencilReadOnly"
+  }
+  type GPURenderPassDescriptor: GPUObjectDescriptorBase = {
+    color_attachments: [Option<GPURenderPassColorAttachment>] = "colorAttachments"
+    depth_stencil_attachment?: GPURenderPassDepthStencilAttachment = "depthStencilAttachment"
+    occlusion_query_set?: GPUQuerySet = "occlusionQuerySet"
+    timestamp_writes?: GPURenderPassTimestampWrites = "timestampWrites"
+    max_draw_count?: f64 = "maxDrawCount"
+  }
+  type GPURenderPassLayout: GPUObjectDescriptorBase = {
+    color_formats: [Option<GPUTextureFormat>] = "colorFormats"
+    depth_stencil_format?: GPUTextureFormat = "depthStencilFormat"
+    sample_count?: u32 = "sampleCount"
+  }
+  type GPURenderPassTimestampWrites = {
+    query_set: GPUQuerySet = "querySet"
+    beginning_of_pass_write_index?: u32 = "beginningOfPassWriteIndex"
+    end_of_pass_write_index?: u32 = "endOfPassWriteIndex"
+  }
+  type GPURenderPipelineDescriptor: GPUPipelineDescriptorBase = {
+    vertex: GPUVertexState
+    primitive?: GPUPrimitiveState
+    depth_stencil?: GPUDepthStencilState = "depthStencil"
+    multisample?: GPUMultisampleState
+    fragment?: GPUFragmentState
+  }
+  type GPURequestAdapterOptions = {
+    feature_level?: string = "featureLevel"
+    power_preference?: GPUPowerPreference = "powerPreference"
+    force_fallback_adapter?: boolean = "forceFallbackAdapter"
+    xr_compatible?: boolean = "xrCompatible"
+  }
+  type GPUSamplerBindingLayout = {
+    type?: GPUSamplerBindingType
+  }
+  type GPUSamplerBindingType = "filtering" | "non-filtering" | "comparison"
+  type GPUSamplerDescriptor: GPUObjectDescriptorBase = {
+    address_mode_u?: GPUAddressMode = "addressModeU"
+    address_mode_v?: GPUAddressMode = "addressModeV"
+    address_mode_w?: GPUAddressMode = "addressModeW"
+    mag_filter?: GPUFilterMode = "magFilter"
+    min_filter?: GPUFilterMode = "minFilter"
+    mipmap_filter?: GPUMipmapFilterMode = "mipmapFilter"
+    lod_min_clamp?: f64 = "lodMinClamp"
+    lod_max_clamp?: f64 = "lodMaxClamp"
+    compare?: GPUCompareFunction
+    max_anisotropy?: i32 = "maxAnisotropy"
+  }
+  type GPUShaderModuleCompilationHint = {
+    entry_point: string = "entryPoint"
+    layout?: GPUPipelineLayout | GPUAutoLayoutMode
+  }
+  type GPUShaderModuleDescriptor: GPUObjectDescriptorBase = {
+    code: string
+    compilation_hints?: [GPUShaderModuleCompilationHint] = "compilationHints"
+  }
+  type GPUStencilFaceState = {
+    compare?: GPUCompareFunction
+    fail_op?: GPUStencilOperation = "failOp"
+    depth_fail_op?: GPUStencilOperation = "depthFailOp"
+    pass_op?: GPUStencilOperation = "passOp"
+  }
+  type GPUStencilOperation = "keep" | "zero" | "replace" | "invert" | "increment-clamp" | "decrement-clamp" | "increment-wrap" | "decrement-wrap"
+  type GPUStorageTextureAccess = "write-only" | "read-only" | "read-write"
+  type GPUStorageTextureBindingLayout = {
+    access?: GPUStorageTextureAccess
+    format: GPUTextureFormat
+    view_dimension?: GPUTextureViewDimension = "viewDimension"
+  }
+  type GPUStoreOp = "store" | "discard"
+  type GPUTexelCopyBufferInfo: GPUTexelCopyBufferLayout = {
+    buffer: GPUBuffer
+  }
+  type GPUTexelCopyBufferLayout = {
+    offset?: f64
+    bytes_per_row?: u32 = "bytesPerRow"
+    rows_per_image?: u32 = "rowsPerImage"
+  }
+  type GPUTexelCopyTextureInfo = {
+    texture: GPUTexture
+    mip_level?: u32 = "mipLevel"
+    origin?: [u32] | GPUOrigin3DDict
+    aspect?: GPUTextureAspect
+  }
+  type GPUTextureAspect = "all" | "stencil-only" | "depth-only"
+  type GPUTextureBindingLayout = {
+    sample_type?: GPUTextureSampleType = "sampleType"
+    view_dimension?: GPUTextureViewDimension = "viewDimension"
+    multisampled?: boolean
+  }
+  type GPUTextureDescriptor: GPUObjectDescriptorBase = {
+    size: [u32] | GPUExtent3DDict
+    mip_level_count?: u32 = "mipLevelCount"
+    sample_count?: u32 = "sampleCount"
+    dimension?: GPUTextureDimension
+    format: GPUTextureFormat
+    usage: u32
+    view_formats?: [GPUTextureFormat] = "viewFormats"
+    texture_binding_view_dimension?: GPUTextureViewDimension = "textureBindingViewDimension"
+  }
+  type GPUTextureDimension = "1d" | "2d" | "3d"
+  type GPUTextureFormat = "r8unorm" | "r8snorm" | "r8uint" | "r8sint" | "r16unorm" | "r16snorm" | "r16uint" | "r16sint" | "r16float" | "rg8unorm" | "rg8snorm" | "rg8uint" | "rg8sint" | "r32uint" | "r32sint" | "r32float" | "rg16unorm" | "rg16snorm" | "rg16uint" | "rg16sint" | "rg16float" | "rgba8unorm" | "rgba8unorm-srgb" | "rgba8snorm" | "rgba8uint" | "rgba8sint" | "bgra8unorm" | "bgra8unorm-srgb" | "rgb9e5ufloat" | "rgb10a2uint" | "rgb10a2unorm" | "rg11b10ufloat" | "rg32uint" | "rg32sint" | "rg32float" | "rgba16unorm" | "rgba16snorm" | "rgba16uint" | "rgba16sint" | "rgba16float" | "rgba32uint" | "rgba32sint" | "rgba32float" | "stencil8" | "depth16unorm" | "depth24plus" | "depth24plus-stencil8" | "depth32float" | "depth32float-stencil8" | "bc1-rgba-unorm" | "bc1-rgba-unorm-srgb" | "bc2-rgba-unorm" | "bc2-rgba-unorm-srgb" | "bc3-rgba-unorm" | "bc3-rgba-unorm-srgb" | "bc4-r-unorm" | "bc4-r-snorm" | "bc5-rg-unorm" | "bc5-rg-snorm" | "bc6h-rgb-ufloat" | "bc6h-rgb-float" | "bc7-rgba-unorm" | "bc7-rgba-unorm-srgb" | "etc2-rgb8unorm" | "etc2-rgb8unorm-srgb" | "etc2-rgb8a1unorm" | "etc2-rgb8a1unorm-srgb" | "etc2-rgba8unorm" | "etc2-rgba8unorm-srgb" | "eac-r11unorm" | "eac-r11snorm" | "eac-rg11unorm" | "eac-rg11snorm" | "astc-4x4-unorm" | "astc-4x4-unorm-srgb" | "astc-5x4-unorm" | "astc-5x4-unorm-srgb" | "astc-5x5-unorm" | "astc-5x5-unorm-srgb" | "astc-6x5-unorm" | "astc-6x5-unorm-srgb" | "astc-6x6-unorm" | "astc-6x6-unorm-srgb" | "astc-8x5-unorm" | "astc-8x5-unorm-srgb" | "astc-8x6-unorm" | "astc-8x6-unorm-srgb" | "astc-8x8-unorm" | "astc-8x8-unorm-srgb" | "astc-10x5-unorm" | "astc-10x5-unorm-srgb" | "astc-10x6-unorm" | "astc-10x6-unorm-srgb" | "astc-10x8-unorm" | "astc-10x8-unorm-srgb" | "astc-10x10-unorm" | "astc-10x10-unorm-srgb" | "astc-12x10-unorm" | "astc-12x10-unorm-srgb" | "astc-12x12-unorm" | "astc-12x12-unorm-srgb"
+  type GPUTextureSampleType = "float" | "unfilterable-float" | "depth" | "sint" | "uint"
+  type GPUTextureViewDescriptor: GPUObjectDescriptorBase = {
+    format?: GPUTextureFormat
+    dimension?: GPUTextureViewDimension
+    usage?: u32
+    aspect?: GPUTextureAspect
+    base_mip_level?: u32 = "baseMipLevel"
+    mip_level_count?: u32 = "mipLevelCount"
+    base_array_layer?: u32 = "baseArrayLayer"
+    array_layer_count?: u32 = "arrayLayerCount"
+    swizzle?: string
+  }
+  type GPUTextureViewDimension = "1d" | "2d" | "2d-array" | "cube" | "cube-array" | "3d"
+  type GPUUncapturedErrorEventInit: EventInit = {
+    error: GPUError
+  }
+  type GPUVertexAttribute = {
+    format: GPUVertexFormat
+    offset: f64
+    shader_location: u32 = "shaderLocation"
+  }
+  type GPUVertexBufferLayout = {
+    array_stride: f64 = "arrayStride"
+    step_mode?: GPUVertexStepMode = "stepMode"
+    attributes: [GPUVertexAttribute]
+  }
+  type GPUVertexFormat = "uint8" | "uint8x2" | "uint8x4" | "sint8" | "sint8x2" | "sint8x4" | "unorm8" | "unorm8x2" | "unorm8x4" | "snorm8" | "snorm8x2" | "snorm8x4" | "uint16" | "uint16x2" | "uint16x4" | "sint16" | "sint16x2" | "sint16x4" | "unorm16" | "unorm16x2" | "unorm16x4" | "snorm16" | "snorm16x2" | "snorm16x4" | "float16" | "float16x2" | "float16x4" | "float32" | "float32x2" | "float32x3" | "float32x4" | "uint32" | "uint32x2" | "uint32x3" | "uint32x4" | "sint32" | "sint32x2" | "sint32x3" | "sint32x4" | "unorm10-10-10-2" | "unorm8x4-bgra" | "snorm10-10-10-2"
+  type GPUVertexState: GPUProgrammableStage = {
+    buffers?: [Option<GPUVertexBufferLayout>]
+  }
+  type GPUVertexStepMode = "vertex" | "instance"
+}

@@ -1,0 +1,32 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Fonts Module Level 5: https://drafts.csswg.org/css-fonts-5/
+
+pub extern "js" {
+  type CSSFontFaceDescriptors: CSSStyleDeclaration {
+    src: string
+    font_family: string = "fontFamily"
+    font_style: string = "fontStyle"
+    font_weight: string = "fontWeight"
+    font_stretch: string = "fontStretch"
+    font_width: string = "fontWidth"
+    font_size: string = "fontSize"
+    size_adjust: string = "sizeAdjust"
+    unicode_range: string = "unicodeRange"
+    font_feature_settings: string = "fontFeatureSettings"
+    font_variation_settings: string = "fontVariationSettings"
+    font_named_instance: string = "fontNamedInstance"
+    font_display: string = "fontDisplay"
+    font_language_override: string = "fontLanguageOverride"
+    ascent_override: string = "ascentOverride"
+    descent_override: string = "descentOverride"
+    line_gap_override: string = "lineGapOverride"
+    superscript_position_override: string = "superscriptPositionOverride"
+    subscript_position_override: string = "subscriptPositionOverride"
+    superscript_size_override: string = "superscriptSizeOverride"
+    subscript_size_override: string = "subscriptSizeOverride"
+  }
+  type CSSFontFaceRule: CSSRule {
+    let style: CSSFontFaceDescriptors
+  }
+}

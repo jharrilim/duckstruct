@@ -1,0 +1,20 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Extending Storage Access API (SAA) to non-cookie storage: https://privacycg.github.io/saa-non-cookie-storage/
+
+pub extern "js" {
+  type StorageAccessHandle {
+    let session_storage: Storage = "sessionStorage"
+    let local_storage: Storage = "localStorage"
+    let indexed_db: IDBFactory = "indexedDB"
+    let locks: LockManager
+    let caches: CacheStorage
+    f get_directory(self): Task<Result<FileSystemDirectoryHandle, BrowserError>> = "getDirectory"
+    f estimate(self): Task<Result<StorageEstimate, BrowserError>>
+    f create_object_url(self, obj: Blob | MediaSource): string = "createObjectURL"
+    f revoke_object_url(self, url: string) = "revokeObjectURL"
+    f broadcast_channel(self, name: string): BroadcastChannel = "BroadcastChannel"
+    f shared_worker(self, script_url: string, options?: string | SharedWorkerOptions): SharedWorker = "SharedWorker"
+  }
+  type SameSiteCookiesType = "all" | "none"
+}

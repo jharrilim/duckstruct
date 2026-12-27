@@ -1,0 +1,30 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Font Metrics API Level 1: https://drafts.css-houdini.org/font-metrics-api-1/
+
+pub extern "js" {
+  type Baseline {
+    let name: string
+    let value: f64
+  }
+  type Font {
+    let name: string
+    let glyphs_rendered: u32 = "glyphsRendered"
+  }
+  type FontMetrics {
+    let width: f64
+    let advances: [f64]
+    let bounding_box_left: f64 = "boundingBoxLeft"
+    let bounding_box_right: f64 = "boundingBoxRight"
+    let height: f64
+    let em_height_ascent: f64 = "emHeightAscent"
+    let em_height_descent: f64 = "emHeightDescent"
+    let bounding_box_ascent: f64 = "boundingBoxAscent"
+    let bounding_box_descent: f64 = "boundingBoxDescent"
+    let font_bounding_box_ascent: f64 = "fontBoundingBoxAscent"
+    let font_bounding_box_descent: f64 = "fontBoundingBoxDescent"
+    let dominant_baseline: Baseline = "dominantBaseline"
+    let baselines: [Baseline]
+    let fonts: [Font]
+  }
+}

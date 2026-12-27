@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// AVC (H.264) WebCodecs Registration: https://w3c.github.io/webcodecs/avc_codec_registration.html
+
+pub extern "js" {
+  type AvcBitstreamFormat = "annexb" | "avc"
+  type AvcEncoderConfig = {
+    format?: AvcBitstreamFormat
+  }
+  type VideoEncoderEncodeOptionsForAvc = {
+    quantizer?: Option<i32>
+  }
+}

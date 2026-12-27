@@ -1,0 +1,22 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Reporting API: https://w3c.github.io/reporting/
+
+pub extern "js" {
+  type ReportingObserver {
+    f new(callback: f([Report], ReportingObserver), options?: ReportingObserverOptions): ReportingObserver
+    f observe(self)
+    f disconnect(self)
+    f take_records(self): [Report] = "takeRecords"
+  }
+  type Report = {
+    type?: string
+    url?: string
+    body?: Option<ReportBody>
+  }
+  type ReportBody = {}
+  type ReportingObserverOptions = {
+    types?: [string]
+    buffered?: boolean
+  }
+}

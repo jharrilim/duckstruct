@@ -1,0 +1,25 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebRTC Extensions: https://w3c.github.io/webrtc-extensions/
+
+pub extern "js" {
+  type RTCIceCandidatePairEvent: Event {
+    f new(type: string, event_init_dict: RTCIceCandidatePairEventInit): RTCIceCandidatePairEvent
+    let candidate_pair: RTCIceCandidatePair = "candidatePair"
+  }
+  type RTCConfigurationTargetLatency = "lowest" | "none"
+  type RTCDiagnosticLoggingOptions = {
+    metadata?: Map<string, string>
+  }
+  type RTCEncodingOptions = {
+    key_frame?: boolean = "keyFrame"
+  }
+  type RTCIceCandidatePairEventInit: EventInit = {
+    candidate_pair: RTCIceCandidatePair = "candidatePair"
+  }
+  type RTCResolutionRestriction = {
+    max_width?: u32 = "maxWidth"
+    max_height?: u32 = "maxHeight"
+  }
+  type RTCRtpHeaderEncryptionPolicy = "disable" | "negotiate" | "require"
+}

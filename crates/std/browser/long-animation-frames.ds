@@ -1,0 +1,46 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Long Animation Frames API: https://w3c.github.io/long-animation-frames/
+
+pub extern "js" {
+  type PerformanceLongAnimationFrameTiming: PerformanceEntry {
+    let start_time: f64 = "startTime"
+    let duration: f64
+    let name: string
+    let entry_type: string = "entryType"
+    let render_start: f64 = "renderStart"
+    let style_and_layout_start: f64 = "styleAndLayoutStart"
+    let style_duration: f64 = "styleDuration"
+    let layout_duration: f64 = "layoutDuration"
+    let blocking_duration: f64 = "blockingDuration"
+    let first_ui_event_timestamp: f64 = "firstUIEventTimestamp"
+    let scripts: [PerformanceScriptTiming]
+    f to_json(self): JsValue = "toJSON"
+    let paint_time: f64 = "paintTime"
+    let presentation_time: Option<f64> = "presentationTime"
+    let render_time: f64 = "renderTime"
+  }
+  type PerformanceScriptTiming: PerformanceEntry {
+    let start_time: f64 = "startTime"
+    let duration: f64
+    let name: string
+    let entry_type: string = "entryType"
+    let invoker_type: ScriptInvokerType = "invokerType"
+    let invoker: string
+    let execution_start: f64 = "executionStart"
+    let source_url: string = "sourceURL"
+    let source_function_name: string = "sourceFunctionName"
+    let source_char_position: f64 = "sourceCharPosition"
+    let source_line: f64 = "sourceLine"
+    let source_column: f64 = "sourceColumn"
+    let pause_duration: f64 = "pauseDuration"
+    let forced_style_and_layout_duration: f64 = "forcedStyleAndLayoutDuration"
+    let forced_style_duration: f64 = "forcedStyleDuration"
+    let forced_layout_duration: f64 = "forcedLayoutDuration"
+    let window: Option<Window>
+    let window_attribution: ScriptWindowAttribution = "windowAttribution"
+    f to_json(self): JsValue = "toJSON"
+  }
+  type ScriptInvokerType = "classic-script" | "module-script" | "event-listener" | "user-callback" | "resolve-promise" | "reject-promise"
+  type ScriptWindowAttribution = "self" | "descendant" | "ancestor" | "same-page" | "other"
+}

@@ -1,0 +1,604 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Scalable Vector Graphics (SVG) 2: https://w3c.github.io/svgwg/svg2-draft/
+
+pub extern "js" {
+  type SVGAElement: SVGGraphicsElement {
+    let target: SVGAnimatedString
+    download: string
+    ping: string
+    rel: string
+    let rel_list: DOMTokenList = "relList"
+    referrer_policy: string = "referrerPolicy"
+    let href: SVGAnimatedString
+    let origin: string
+    protocol: string
+    username: string
+    password: string
+    host: string
+    hostname: string
+    port: string
+    pathname: string
+    search: string
+    hash: string
+    hreflang: string
+    type: string
+  }
+  type SVGAngle {
+    let SVG_ANGLETYPE_UNKNOWN: i32
+    let SVG_ANGLETYPE_UNSPECIFIED: i32
+    let SVG_ANGLETYPE_DEG: i32
+    let SVG_ANGLETYPE_RAD: i32
+    let SVG_ANGLETYPE_GRAD: i32
+    let unit_type: i32 = "unitType"
+    value: f64
+    value_in_specified_units: f64 = "valueInSpecifiedUnits"
+    value_as_string: string = "valueAsString"
+    f new_value_specified_units(self, unit_type: i32, value_in_specified_units: f64) = "newValueSpecifiedUnits"
+    f convert_to_specified_units(self, unit_type: i32) = "convertToSpecifiedUnits"
+  }
+  type SVGAnimatedAngle {
+    let base_val: SVGAngle = "baseVal"
+    let anim_val: SVGAngle = "animVal"
+  }
+  type SVGAnimatedBoolean {
+    base_val: boolean = "baseVal"
+    let anim_val: boolean = "animVal"
+  }
+  type SVGAnimatedEnumeration {
+    base_val: i32 = "baseVal"
+    let anim_val: i32 = "animVal"
+  }
+  type SVGAnimatedInteger {
+    base_val: i32 = "baseVal"
+    let anim_val: i32 = "animVal"
+  }
+  type SVGAnimatedLength {
+    let base_val: SVGLength = "baseVal"
+    let anim_val: SVGLength = "animVal"
+  }
+  type SVGAnimatedLengthList {
+    let base_val: SVGLengthList = "baseVal"
+    let anim_val: SVGLengthList = "animVal"
+  }
+  type SVGAnimatedNumber {
+    base_val: f64 = "baseVal"
+    let anim_val: f64 = "animVal"
+  }
+  type SVGAnimatedNumberList {
+    let base_val: SVGNumberList = "baseVal"
+    let anim_val: SVGNumberList = "animVal"
+  }
+  type SVGAnimatedPreserveAspectRatio {
+    let base_val: SVGPreserveAspectRatio = "baseVal"
+    let anim_val: SVGPreserveAspectRatio = "animVal"
+  }
+  type SVGAnimatedRect {
+    let base_val: DOMRect = "baseVal"
+    let anim_val: DOMRect = "animVal"
+  }
+  type SVGAnimatedString {
+    base_val: string = "baseVal"
+    let anim_val: string = "animVal"
+  }
+  type SVGAnimatedTransformList {
+    let base_val: SVGTransformList = "baseVal"
+    let anim_val: SVGTransformList = "animVal"
+  }
+  type SVGCircleElement: SVGGeometryElement {
+    let cx: SVGAnimatedLength
+    let cy: SVGAnimatedLength
+    let r: SVGAnimatedLength
+  }
+  type SVGDefsElement: SVGGraphicsElement {}
+  type SVGDescElement: SVGElement {}
+  type SVGElement: Element {
+    let class_name: SVGAnimatedString = "className"
+    let owner_svg_element: Option<SVGSVGElement> = "ownerSVGElement"
+    let viewport_element: Option<SVGElement> = "viewportElement"
+    onanimationstart: Option<f(AnimationEvent)>
+    onanimationiteration: Option<f(AnimationEvent)>
+    onanimationend: Option<f(AnimationEvent)>
+    onanimationcancel: Option<f(AnimationEvent)>
+    onoverscrollstart: Option<f(OverscrollEvent)>
+    onoverscrollchanging: Option<f(OverscrollEvent)>
+    onoverscrollend: Option<f(OverscrollEvent)>
+    onoverscrollcancel: Option<f(OverscrollEvent)>
+    onsnapchanged: Option<f(Event)>
+    onsnapchanging: Option<f(Event)>
+    ontransitionrun: Option<f(TransitionEvent)>
+    ontransitionstart: Option<f(TransitionEvent)>
+    ontransitionend: Option<f(TransitionEvent)>
+    ontransitioncancel: Option<f(TransitionEvent)>
+    onfencedtreeclick: Option<f(Event)>
+    onabort: Option<f(Event)>
+    onauxclick: Option<f(PointerEvent)>
+    onbeforeinput: Option<f(InputEvent)>
+    onbeforematch: Option<f(Event)>
+    onbeforetoggle: Option<f(ToggleEvent)>
+    onblur: Option<f(FocusEvent)>
+    oncancel: Option<f(Event)>
+    oncanplay: Option<f(Event)>
+    oncanplaythrough: Option<f(Event)>
+    onchange: Option<f(Event)>
+    onclick: Option<f(PointerEvent)>
+    onclose: Option<f(Event)>
+    oncommand: Option<f(CommandEvent)>
+    oncontextlost: Option<f(Event)>
+    oncontextmenu: Option<f(PointerEvent)>
+    oncontextrestored: Option<f(Event)>
+    oncopy: Option<f(ClipboardEvent)>
+    oncuechange: Option<f(Event)>
+    oncut: Option<f(ClipboardEvent)>
+    ondblclick: Option<f(MouseEvent)>
+    ondrag: Option<f(DragEvent)>
+    ondragend: Option<f(DragEvent)>
+    ondragenter: Option<f(DragEvent)>
+    ondragleave: Option<f(DragEvent)>
+    ondragover: Option<f(DragEvent)>
+    ondragstart: Option<f(DragEvent)>
+    ondrop: Option<f(DragEvent)>
+    ondurationchange: Option<f(Event)>
+    onemptied: Option<f(Event)>
+    onended: Option<f(Event)>
+    onerror: Option<f(Event | string, string, u32, u32, JsValue)>
+    onfocus: Option<f(FocusEvent)>
+    onformdata: Option<f(FormDataEvent)>
+    oninput: Option<f(Event)>
+    oninvalid: Option<f(Event)>
+    onkeydown: Option<f(KeyboardEvent)>
+    onkeypress: Option<f(KeyboardEvent)>
+    onkeyup: Option<f(KeyboardEvent)>
+    onload: Option<f(Event)>
+    onloadeddata: Option<f(Event)>
+    onloadedmetadata: Option<f(Event)>
+    onloadstart: Option<f(Event)>
+    onmousedown: Option<f(MouseEvent)>
+    onmouseenter: Option<f(MouseEvent)>
+    onmouseleave: Option<f(MouseEvent)>
+    onmousemove: Option<f(MouseEvent)>
+    onmouseout: Option<f(MouseEvent)>
+    onmouseover: Option<f(MouseEvent)>
+    onmouseup: Option<f(MouseEvent)>
+    onpaste: Option<f(ClipboardEvent)>
+    onpause: Option<f(Event)>
+    onplay: Option<f(Event)>
+    onplaying: Option<f(Event)>
+    onprogress: Option<f(Event)>
+    onratechange: Option<f(Event)>
+    onreset: Option<f(Event)>
+    onresize: Option<f(Event)>
+    onscroll: Option<f(Event)>
+    onscrollend: Option<f(Event)>
+    onsecuritypolicyviolation: Option<f(SecurityPolicyViolationEvent)>
+    onseeked: Option<f(Event)>
+    onseeking: Option<f(Event)>
+    onselect: Option<f(Event)>
+    onslotchange: Option<f(Event)>
+    onstalled: Option<f(Event)>
+    onsubmit: Option<f(SubmitEvent)>
+    onsuspend: Option<f(Event)>
+    ontimeupdate: Option<f(Event)>
+    ontoggle: Option<f(ToggleEvent)>
+    onvolumechange: Option<f(Event)>
+    onwaiting: Option<f(Event)>
+    onwebkitanimationend: Option<f(Event)>
+    onwebkitanimationiteration: Option<f(Event)>
+    onwebkitanimationstart: Option<f(Event)>
+    onwebkittransitionend: Option<f(Event)>
+    onwheel: Option<f(WheelEvent)>
+    oninstallresult: Option<f(InstallResultEvent)>
+    onpointerover: Option<f(PointerEvent)>
+    onpointerenter: Option<f(PointerEvent)>
+    onpointerdown: Option<f(PointerEvent)>
+    onpointermove: Option<f(PointerEvent)>
+    onpointerrawupdate: Option<f(PointerEvent)>
+    onpointerup: Option<f(PointerEvent)>
+    onpointercancel: Option<f(PointerEvent)>
+    onpointerout: Option<f(PointerEvent)>
+    onpointerleave: Option<f(PointerEvent)>
+    ongotpointercapture: Option<f(PointerEvent)>
+    onlostpointercapture: Option<f(PointerEvent)>
+    onselectstart: Option<f(Event)>
+    onselectionchange: Option<f(Event)>
+    ontouchstart: Option<f(TouchEvent)>
+    ontouchend: Option<f(TouchEvent)>
+    ontouchmove: Option<f(TouchEvent)>
+    ontouchcancel: Option<f(TouchEvent)>
+    onbeforexrselect: Option<f(XRSessionEvent)>
+    let dataset: DOMStringMap
+    nonce: string
+    autofocus: boolean
+    tab_index: i32 = "tabIndex"
+    f focus(self, options?: FocusOptions)
+    f blur(self)
+    let attribute_style_map: StylePropertyMap = "attributeStyleMap"
+    let style: CSSStyleProperties
+  }
+  type SVGEllipseElement: SVGGeometryElement {
+    let cx: SVGAnimatedLength
+    let cy: SVGAnimatedLength
+    let rx: SVGAnimatedLength
+    let ry: SVGAnimatedLength
+  }
+  type SVGForeignObjectElement: SVGGraphicsElement {
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+  }
+  type SVGGElement: SVGGraphicsElement {}
+  type SVGGeometryElement: SVGGraphicsElement {
+    let path_length: SVGAnimatedNumber = "pathLength"
+    f is_point_in_fill(self, point?: DOMPointInit | DOMPointReadOnly): boolean = "isPointInFill"
+    f is_point_in_stroke(self, point?: DOMPointInit | DOMPointReadOnly): boolean = "isPointInStroke"
+    f get_total_length(self): f64 = "getTotalLength"
+    f get_point_at_length(self, distance: f64): DOMPoint = "getPointAtLength"
+  }
+  type SVGGradientElement: SVGElement {
+    let SVG_SPREADMETHOD_UNKNOWN: i32
+    let SVG_SPREADMETHOD_PAD: i32
+    let SVG_SPREADMETHOD_REFLECT: i32
+    let SVG_SPREADMETHOD_REPEAT: i32
+    let gradient_units: SVGAnimatedEnumeration = "gradientUnits"
+    let gradient_transform: SVGAnimatedTransformList = "gradientTransform"
+    let spread_method: SVGAnimatedEnumeration = "spreadMethod"
+    let href: SVGAnimatedString
+  }
+  type SVGGraphicsElement: SVGElement {
+    let transform: SVGAnimatedTransformList
+    f get_bbox(self, options?: SVGBoundingBoxOptions): DOMRect = "getBBox"
+    f get_ctm(self): Option<DOMMatrix> = "getCTM"
+    f get_screen_ctm(self): Option<DOMMatrix> = "getScreenCTM"
+    let required_extensions: SVGStringList = "requiredExtensions"
+    let system_language: SVGStringList = "systemLanguage"
+  }
+  type SVGImageElement: SVGGraphicsElement {
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let preserve_aspect_ratio: SVGAnimatedPreserveAspectRatio = "preserveAspectRatio"
+    cross_origin: Option<string> = "crossOrigin"
+    referrer_policy: string = "referrerPolicy"
+    let href: SVGAnimatedString
+  }
+  type SVGLength {
+    let SVG_LENGTHTYPE_UNKNOWN: i32
+    let SVG_LENGTHTYPE_NUMBER: i32
+    let SVG_LENGTHTYPE_PERCENTAGE: i32
+    let SVG_LENGTHTYPE_EMS: i32
+    let SVG_LENGTHTYPE_EXS: i32
+    let SVG_LENGTHTYPE_PX: i32
+    let SVG_LENGTHTYPE_CM: i32
+    let SVG_LENGTHTYPE_MM: i32
+    let SVG_LENGTHTYPE_IN: i32
+    let SVG_LENGTHTYPE_PT: i32
+    let SVG_LENGTHTYPE_PC: i32
+    let unit_type: i32 = "unitType"
+    value: f64
+    value_in_specified_units: f64 = "valueInSpecifiedUnits"
+    value_as_string: string = "valueAsString"
+    f new_value_specified_units(self, unit_type: i32, value_in_specified_units: f64) = "newValueSpecifiedUnits"
+    f convert_to_specified_units(self, unit_type: i32) = "convertToSpecifiedUnits"
+  }
+  type SVGLengthList {
+    let length: u32
+    let number_of_items: u32 = "numberOfItems"
+    f clear(self)
+    f initialize(self, new_item: SVGLength): SVGLength
+    f get_item(self, index: u32): SVGLength = "getItem"
+    f insert_item_before(self, new_item: SVGLength, index: u32): SVGLength = "insertItemBefore"
+    f replace_item(self, new_item: SVGLength, index: u32): SVGLength = "replaceItem"
+    f remove_item(self, index: u32): SVGLength = "removeItem"
+    f append_item(self, new_item: SVGLength): SVGLength = "appendItem"
+    f set(self, index: u32, value: SVGLength) = "[]="
+    f for(self): [SVGLength]
+  }
+  type SVGLineElement: SVGGeometryElement {
+    let x1: SVGAnimatedLength
+    let y1: SVGAnimatedLength
+    let x2: SVGAnimatedLength
+    let y2: SVGAnimatedLength
+  }
+  type SVGLinearGradientElement: SVGGradientElement {
+    let x1: SVGAnimatedLength
+    let y1: SVGAnimatedLength
+    let x2: SVGAnimatedLength
+    let y2: SVGAnimatedLength
+  }
+  type SVGMarkerElement: SVGElement {
+    let SVG_MARKERUNITS_UNKNOWN: i32
+    let SVG_MARKERUNITS_USERSPACEONUSE: i32
+    let SVG_MARKERUNITS_STROKEWIDTH: i32
+    let SVG_MARKER_ORIENT_UNKNOWN: i32
+    let SVG_MARKER_ORIENT_AUTO: i32
+    let SVG_MARKER_ORIENT_ANGLE: i32
+    let SVG_MARKER_ORIENT_AUTO_START_REVERSE: i32
+    let ref_x: SVGAnimatedLength = "refX"
+    let ref_y: SVGAnimatedLength = "refY"
+    let marker_units: SVGAnimatedEnumeration = "markerUnits"
+    let marker_width: SVGAnimatedLength = "markerWidth"
+    let marker_height: SVGAnimatedLength = "markerHeight"
+    let orient_type: SVGAnimatedEnumeration = "orientType"
+    let orient_angle: SVGAnimatedAngle = "orientAngle"
+    orient: string
+    f set_orient_to_auto(self) = "setOrientToAuto"
+    f set_orient_to_angle(self, angle: SVGAngle) = "setOrientToAngle"
+    let view_box: SVGAnimatedRect = "viewBox"
+    let preserve_aspect_ratio: SVGAnimatedPreserveAspectRatio = "preserveAspectRatio"
+  }
+  type SVGMetadataElement: SVGElement {}
+  type SVGNumber {
+    value: f64
+  }
+  type SVGNumberList {
+    let length: u32
+    let number_of_items: u32 = "numberOfItems"
+    f clear(self)
+    f initialize(self, new_item: SVGNumber): SVGNumber
+    f get_item(self, index: u32): SVGNumber = "getItem"
+    f insert_item_before(self, new_item: SVGNumber, index: u32): SVGNumber = "insertItemBefore"
+    f replace_item(self, new_item: SVGNumber, index: u32): SVGNumber = "replaceItem"
+    f remove_item(self, index: u32): SVGNumber = "removeItem"
+    f append_item(self, new_item: SVGNumber): SVGNumber = "appendItem"
+    f set(self, index: u32, value: SVGNumber) = "[]="
+    f for(self): [SVGNumber]
+  }
+  type SVGPatternElement: SVGElement {
+    let pattern_units: SVGAnimatedEnumeration = "patternUnits"
+    let pattern_content_units: SVGAnimatedEnumeration = "patternContentUnits"
+    let pattern_transform: SVGAnimatedTransformList = "patternTransform"
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let view_box: SVGAnimatedRect = "viewBox"
+    let preserve_aspect_ratio: SVGAnimatedPreserveAspectRatio = "preserveAspectRatio"
+    let href: SVGAnimatedString
+  }
+  type SVGPointList {
+    let length: u32
+    let number_of_items: u32 = "numberOfItems"
+    f clear(self)
+    f initialize(self, new_item: DOMPoint): DOMPoint
+    f get_item(self, index: u32): DOMPoint = "getItem"
+    f insert_item_before(self, new_item: DOMPoint, index: u32): DOMPoint = "insertItemBefore"
+    f replace_item(self, new_item: DOMPoint, index: u32): DOMPoint = "replaceItem"
+    f remove_item(self, index: u32): DOMPoint = "removeItem"
+    f append_item(self, new_item: DOMPoint): DOMPoint = "appendItem"
+    f set(self, index: u32, value: DOMPoint) = "[]="
+    f for(self): [DOMPoint]
+  }
+  type SVGPolygonElement: SVGGeometryElement {
+    let points: SVGPointList
+    let animated_points: SVGPointList = "animatedPoints"
+  }
+  type SVGPolylineElement: SVGGeometryElement {
+    let points: SVGPointList
+    let animated_points: SVGPointList = "animatedPoints"
+  }
+  type SVGPreserveAspectRatio {
+    let SVG_PRESERVEASPECTRATIO_UNKNOWN: i32
+    let SVG_PRESERVEASPECTRATIO_NONE: i32
+    let SVG_PRESERVEASPECTRATIO_XMINYMIN: i32
+    let SVG_PRESERVEASPECTRATIO_XMIDYMIN: i32
+    let SVG_PRESERVEASPECTRATIO_XMAXYMIN: i32
+    let SVG_PRESERVEASPECTRATIO_XMINYMID: i32
+    let SVG_PRESERVEASPECTRATIO_XMIDYMID: i32
+    let SVG_PRESERVEASPECTRATIO_XMAXYMID: i32
+    let SVG_PRESERVEASPECTRATIO_XMINYMAX: i32
+    let SVG_PRESERVEASPECTRATIO_XMIDYMAX: i32
+    let SVG_PRESERVEASPECTRATIO_XMAXYMAX: i32
+    let SVG_MEETORSLICE_UNKNOWN: i32
+    let SVG_MEETORSLICE_MEET: i32
+    let SVG_MEETORSLICE_SLICE: i32
+    align: i32
+    meet_or_slice: i32 = "meetOrSlice"
+  }
+  type SVGRadialGradientElement: SVGGradientElement {
+    let cx: SVGAnimatedLength
+    let cy: SVGAnimatedLength
+    let r: SVGAnimatedLength
+    let fx: SVGAnimatedLength
+    let fy: SVGAnimatedLength
+    let fr: SVGAnimatedLength
+  }
+  type SVGRectElement: SVGGeometryElement {
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let rx: SVGAnimatedLength
+    let ry: SVGAnimatedLength
+  }
+  type SVGSVGElement: SVGGraphicsElement {
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    current_scale: f64 = "currentScale"
+    let current_translate: DOMPoint = "currentTranslate"
+    f get_intersection_list(self, rect: DOMRect, reference_element: Option<SVGElement>): NodeList = "getIntersectionList"
+    f get_enclosure_list(self, rect: DOMRect, reference_element: Option<SVGElement>): NodeList = "getEnclosureList"
+    f check_intersection(self, element: SVGElement, rect: DOMRect): boolean = "checkIntersection"
+    f check_enclosure(self, element: SVGElement, rect: DOMRect): boolean = "checkEnclosure"
+    f deselect_all(self) = "deselectAll"
+    f create_svg_number(self): SVGNumber = "createSVGNumber"
+    f create_svg_length(self): SVGLength = "createSVGLength"
+    f create_svg_angle(self): SVGAngle = "createSVGAngle"
+    f create_svg_point(self): DOMPoint = "createSVGPoint"
+    f create_svg_matrix(self): DOMMatrix = "createSVGMatrix"
+    f create_svg_rect(self): DOMRect = "createSVGRect"
+    f create_svg_transform(self): SVGTransform = "createSVGTransform"
+    f create_svg_transform_from_matrix(self, matrix?: DOMMatrix2DInit | DOMMatrixReadOnly): SVGTransform = "createSVGTransformFromMatrix"
+    f get_element_by_id(self, element_id: string): Option<Element> = "getElementById"
+    f suspend_redraw(self, max_wait_milliseconds: u32): u32 = "suspendRedraw"
+    f unsuspend_redraw(self, suspend_handle_id: u32) = "unsuspendRedraw"
+    f unsuspend_redraw_all(self) = "unsuspendRedrawAll"
+    f force_redraw(self) = "forceRedraw"
+    f pause_animations(self) = "pauseAnimations"
+    f unpause_animations(self) = "unpauseAnimations"
+    f animations_paused(self): boolean = "animationsPaused"
+    f get_current_time(self): f64 = "getCurrentTime"
+    f set_current_time(self, seconds: f64) = "setCurrentTime"
+    let view_box: SVGAnimatedRect = "viewBox"
+    let preserve_aspect_ratio: SVGAnimatedPreserveAspectRatio = "preserveAspectRatio"
+    ongamepadconnected: Option<f(GamepadEvent)>
+    ongamepaddisconnected: Option<f(GamepadEvent)>
+    onafterprint: Option<f(Event)>
+    onbeforeprint: Option<f(Event)>
+    onbeforeunload: Option<f(Event): Option<string>>
+    onhashchange: Option<f(HashChangeEvent)>
+    onlanguagechange: Option<f(Event)>
+    onmessage: Option<f(MessageEvent)>
+    onmessageerror: Option<f(MessageEvent)>
+    onoffline: Option<f(Event)>
+    ononline: Option<f(Event)>
+    onpagehide: Option<f(PageTransitionEvent)>
+    onpagereveal: Option<f(PageRevealEvent)>
+    onpageshow: Option<f(PageTransitionEvent)>
+    onpageswap: Option<f(PageSwapEvent)>
+    onpopstate: Option<f(PopStateEvent)>
+    onrejectionhandled: Option<f(PromiseRejectionEvent)>
+    onstorage: Option<f(StorageEvent)>
+    onunhandledrejection: Option<f(PromiseRejectionEvent)>
+    onunload: Option<f(Event)>
+    onportalactivate: Option<f(PortalActivateEvent)>
+  }
+  type SVGScriptElement: SVGElement {
+    type: string
+    cross_origin: Option<string> = "crossOrigin"
+    referrer_policy: string = "referrerPolicy"
+    let href: SVGAnimatedString
+  }
+  type SVGStopElement: SVGElement {
+    let offset: SVGAnimatedNumber
+  }
+  type SVGStringList {
+    let length: u32
+    let number_of_items: u32 = "numberOfItems"
+    f clear(self)
+    f initialize(self, new_item: string): string
+    f get_item(self, index: u32): string = "getItem"
+    f insert_item_before(self, new_item: string, index: u32): string = "insertItemBefore"
+    f replace_item(self, new_item: string, index: u32): string = "replaceItem"
+    f remove_item(self, index: u32): string = "removeItem"
+    f append_item(self, new_item: string): string = "appendItem"
+    f set(self, index: u32, value: string) = "[]="
+    f for(self): [string]
+  }
+  type SVGStyleElement: SVGElement {
+    type: string
+    media: string
+    title: string
+    disabled: boolean
+    let sheet: Option<CSSStyleSheet>
+  }
+  type SVGSwitchElement: SVGGraphicsElement {}
+  type SVGSymbolElement: SVGGraphicsElement {
+    let view_box: SVGAnimatedRect = "viewBox"
+    let preserve_aspect_ratio: SVGAnimatedPreserveAspectRatio = "preserveAspectRatio"
+  }
+  type SVGTSpanElement: SVGTextPositioningElement {}
+  type SVGTextContentElement: SVGGraphicsElement {
+    let LENGTHADJUST_UNKNOWN: i32
+    let LENGTHADJUST_SPACING: i32
+    let LENGTHADJUST_SPACINGANDGLYPHS: i32
+    let text_length: SVGAnimatedLength = "textLength"
+    let length_adjust: SVGAnimatedEnumeration = "lengthAdjust"
+    f get_number_of_chars(self): i32 = "getNumberOfChars"
+    f get_computed_text_length(self): f64 = "getComputedTextLength"
+    f get_sub_string_length(self, charnum: u32, nchars: u32): f64 = "getSubStringLength"
+    f get_start_position_of_char(self, charnum: u32): DOMPoint = "getStartPositionOfChar"
+    f get_end_position_of_char(self, charnum: u32): DOMPoint = "getEndPositionOfChar"
+    f get_extent_of_char(self, charnum: u32): DOMRect = "getExtentOfChar"
+    f get_rotation_of_char(self, charnum: u32): f64 = "getRotationOfChar"
+    f get_char_num_at_position(self, point?: DOMPointInit | DOMPointReadOnly): i32 = "getCharNumAtPosition"
+    f select_sub_string(self, charnum: u32, nchars: u32) = "selectSubString"
+  }
+  type SVGTextElement: SVGTextPositioningElement {}
+  type SVGTextPathElement: SVGTextContentElement {
+    let TEXTPATH_METHODTYPE_UNKNOWN: i32
+    let TEXTPATH_METHODTYPE_ALIGN: i32
+    let TEXTPATH_METHODTYPE_STRETCH: i32
+    let TEXTPATH_SPACINGTYPE_UNKNOWN: i32
+    let TEXTPATH_SPACINGTYPE_AUTO: i32
+    let TEXTPATH_SPACINGTYPE_EXACT: i32
+    let TEXTPATH_SIDETYPE_UNKNOWN: i32
+    let TEXTPATH_SIDETYPE_LEFT: i32
+    let TEXTPATH_SIDETYPE_RIGHT: i32
+    let start_offset: SVGAnimatedLength = "startOffset"
+    let method: SVGAnimatedEnumeration
+    let spacing: SVGAnimatedEnumeration
+    let side: SVGAnimatedEnumeration
+    let href: SVGAnimatedString
+  }
+  type SVGTextPositioningElement: SVGTextContentElement {
+    let x: SVGAnimatedLengthList
+    let y: SVGAnimatedLengthList
+    let dx: SVGAnimatedLengthList
+    let dy: SVGAnimatedLengthList
+    let rotate: SVGAnimatedNumberList
+  }
+  type SVGTitleElement: SVGElement {}
+  type SVGTransform {
+    let SVG_TRANSFORM_UNKNOWN: i32
+    let SVG_TRANSFORM_MATRIX: i32
+    let SVG_TRANSFORM_TRANSLATE: i32
+    let SVG_TRANSFORM_SCALE: i32
+    let SVG_TRANSFORM_ROTATE: i32
+    let SVG_TRANSFORM_SKEWX: i32
+    let SVG_TRANSFORM_SKEWY: i32
+    let type: i32
+    let matrix: DOMMatrix
+    let angle: f64
+    f set_matrix(self, matrix?: DOMMatrix2DInit | DOMMatrixReadOnly) = "setMatrix"
+    f set_translate(self, tx: f64, ty: f64) = "setTranslate"
+    f set_scale(self, sx: f64, sy: f64) = "setScale"
+    f set_rotate(self, angle: f64, cx: f64, cy: f64) = "setRotate"
+    f set_skew_x(self, angle: f64) = "setSkewX"
+    f set_skew_y(self, angle: f64) = "setSkewY"
+  }
+  type SVGTransformList {
+    let length: u32
+    let number_of_items: u32 = "numberOfItems"
+    f clear(self)
+    f initialize(self, new_item: SVGTransform): SVGTransform
+    f get_item(self, index: u32): SVGTransform = "getItem"
+    f insert_item_before(self, new_item: SVGTransform, index: u32): SVGTransform = "insertItemBefore"
+    f replace_item(self, new_item: SVGTransform, index: u32): SVGTransform = "replaceItem"
+    f remove_item(self, index: u32): SVGTransform = "removeItem"
+    f append_item(self, new_item: SVGTransform): SVGTransform = "appendItem"
+    f create_svg_transform_from_matrix(self, matrix?: DOMMatrix2DInit | DOMMatrixReadOnly): SVGTransform = "createSVGTransformFromMatrix"
+    f consolidate(self): Option<SVGTransform>
+    f set(self, index: u32, value: SVGTransform) = "[]="
+    f for(self): [SVGTransform]
+  }
+  type SVGUnitTypes {
+    let SVG_UNIT_TYPE_UNKNOWN: i32
+    let SVG_UNIT_TYPE_USERSPACEONUSE: i32
+    let SVG_UNIT_TYPE_OBJECTBOUNDINGBOX: i32
+  }
+  type SVGUseElement: SVGGraphicsElement {
+    let x: SVGAnimatedLength
+    let y: SVGAnimatedLength
+    let width: SVGAnimatedLength
+    let height: SVGAnimatedLength
+    let href: SVGAnimatedString
+  }
+  type SVGViewElement: SVGElement {
+    let view_box: SVGAnimatedRect = "viewBox"
+    let preserve_aspect_ratio: SVGAnimatedPreserveAspectRatio = "preserveAspectRatio"
+  }
+  type ShadowAnimation: Animation {
+    f new(source: Animation, new_target: Element | CSSPseudoElement): ShadowAnimation
+    let source_animation: Animation = "sourceAnimation"
+  }
+  type SVGBoundingBoxOptions = {
+    fill?: boolean
+    stroke?: boolean
+    markers?: boolean
+    clipped?: boolean
+  }
+}

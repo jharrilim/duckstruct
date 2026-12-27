@@ -1,0 +1,7 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_color_buffer_float Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_color_buffer_float/
+
+pub extern "js" {
+  type EXT_color_buffer_float {}
+}

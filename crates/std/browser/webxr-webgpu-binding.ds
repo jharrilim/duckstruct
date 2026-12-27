@@ -1,0 +1,64 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebXR/WebGPU Binding Module - Level 1: https://immersive-web.github.io/webxr-webgpu-binding/
+
+pub extern "js" {
+  type XRGPUBinding {
+    f get_depth_information(self, view: XRView): Option<XRGPUDepthInformation> = "getDepthInformation"
+    f new(session: XRSession, device: GPUDevice): XRGPUBinding
+    let native_projection_scale_factor: f64 = "nativeProjectionScaleFactor"
+    let uses_depth_values: boolean = "usesDepthValues"
+    f create_projection_layer(self, init?: XRGPUProjectionLayerInit): XRProjectionLayer = "createProjectionLayer"
+    f create_quad_layer(self, init?: XRGPUQuadLayerInit): XRQuadLayer = "createQuadLayer"
+    f create_cylinder_layer(self, init?: XRGPUCylinderLayerInit): XRCylinderLayer = "createCylinderLayer"
+    f create_equirect_layer(self, init?: XRGPUEquirectLayerInit): XREquirectLayer = "createEquirectLayer"
+    f create_cube_layer(self, init?: XRGPUCubeLayerInit): XRCubeLayer = "createCubeLayer"
+    f get_sub_image(self, layer: XRCompositionLayer, frame: XRFrame, eye?: XREye): XRGPUSubImage = "getSubImage"
+    f get_view_sub_image(self, layer: XRProjectionLayer, view: XRView): XRGPUSubImage = "getViewSubImage"
+    f get_preferred_color_format(self): GPUTextureFormat = "getPreferredColorFormat"
+  }
+  type XRGPUSubImage: XRSubImage {
+    let color_texture: GPUTexture = "colorTexture"
+    let depth_stencil_texture: Option<GPUTexture> = "depthStencilTexture"
+    let motion_vector_texture: Option<GPUTexture> = "motionVectorTexture"
+    f get_view_descriptor(self): GPUTextureViewDescriptor = "getViewDescriptor"
+  }
+  type XRGPUCubeLayerInit: XRGPULayerInit = {
+    orientation?: Option<DOMPointReadOnly>
+  }
+  type XRGPUCylinderLayerInit: XRGPULayerInit = {
+    transform?: Option<XRRigidTransform>
+    radius?: f64
+    central_angle?: f64 = "centralAngle"
+    aspect_ratio?: f64 = "aspectRatio"
+  }
+  type XRGPUEquirectLayerInit: XRGPULayerInit = {
+    transform?: Option<XRRigidTransform>
+    radius?: f64
+    central_horizontal_angle?: f64 = "centralHorizontalAngle"
+    upper_vertical_angle?: f64 = "upperVerticalAngle"
+    lower_vertical_angle?: f64 = "lowerVerticalAngle"
+  }
+  type XRGPULayerInit = {
+    color_format: GPUTextureFormat = "colorFormat"
+    depth_stencil_format?: Option<GPUTextureFormat> = "depthStencilFormat"
+    texture_usage?: u32 = "textureUsage"
+    space: XRSpace
+    mip_levels?: u32 = "mipLevels"
+    view_pixel_width: u32 = "viewPixelWidth"
+    view_pixel_height: u32 = "viewPixelHeight"
+    layout?: XRLayerLayout
+    is_static?: boolean = "isStatic"
+  }
+  type XRGPUProjectionLayerInit = {
+    color_format: GPUTextureFormat = "colorFormat"
+    depth_stencil_format?: Option<GPUTextureFormat> = "depthStencilFormat"
+    texture_usage?: u32 = "textureUsage"
+    scale_factor?: f64 = "scaleFactor"
+  }
+  type XRGPUQuadLayerInit: XRGPULayerInit = {
+    transform?: Option<XRRigidTransform>
+    width?: f64
+    height?: f64
+  }
+}

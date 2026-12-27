@@ -8,14 +8,15 @@
 //! That's 1,000 types, with over 7,000 members, and a page uses a few of them. So a program's
 //! `browser` is the part of it that its words can reach ([`excerpt`]): the types it names, and those
 //! its members lead to, where a member whose name isn't a word of the program's can't be one it
-//! uses. The file has each on a line of its own, so that finding them takes no parser.
+//! uses. The files have each on a line of its own, so that finding them takes no parser.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::OnceLock;
 
 use crate::registry::{BackendSet, ModuleDescriptor};
 
-const SOURCE: &str = include_str!("../browser/browser.ds");
+/// A file for each specification, one after another: each is a block of its own.
+const SOURCE: &str = include!("../browser/files.rs");
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "browser",
@@ -43,11 +44,12 @@ fn declarations() -> &'static (Vec<Declared>, HashMap<&'static str, usize>) {
   static ALL: OnceLock<(Vec<Declared>, HashMap<&str, usize>)> = OnceLock::new();
   ALL.get_or_init(|| {
     let mut all = Vec::new();
-    let start = SOURCE.find(OPENS).map_or(0, |at| at + OPENS.len());
-    let mut rest = &SOURCE[start..];
+    let mut rest = SOURCE;
     while let Some((head, after)) = rest.split_once('\n') {
+      // (Between the declarations are the blocks' first and last lines, and comments.)
       let Some(declared) = head.strip_prefix("  ") else {
-        break;
+        rest = after;
+        continue;
       };
       let name = declared.trim_start_matches("let ");
       let name = first_word(name.trim_start_matches("type ").trim_start_matches("f "));
@@ -365,9 +367,11 @@ mod tests {
       false => 1,
     };
     let read: usize = all.iter().map(lines).sum();
-    let start = SOURCE.find(OPENS).unwrap();
-    // (The block's first and last lines are neither's.)
-    assert_eq!(read + 2, SOURCE[start..].lines().count());
+    let between = |line: &&str| {
+      line.is_empty() || line.starts_with("//") || *line == OPENS.trim_end() || *line == "}"
+    };
+    let others = SOURCE.lines().filter(between).count();
+    assert_eq!(read + others, SOURCE.lines().count());
     assert!(all.iter().all(|d| !d.name.is_empty()));
   }
 

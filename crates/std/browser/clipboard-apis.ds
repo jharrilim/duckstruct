@@ -1,0 +1,42 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Clipboard API and events: https://w3c.github.io/clipboard-apis/
+
+pub extern "js" {
+  type Clipboard: EventTarget {
+    f read(self, formats?: ClipboardUnsanitizedFormats): Task<Result<[ClipboardItem], BrowserError>>
+    f read_text(self): Task<Result<string, BrowserError>> = "readText"
+    f write(self, data: [ClipboardItem]): Task<Result<_, BrowserError>>
+    f write_text(self, data: string): Task<Result<_, BrowserError>> = "writeText"
+  }
+  type ClipboardChangeEvent: Event {
+    f new(type: string, event_init_dict?: ClipboardChangeEventInit): ClipboardChangeEvent
+    let types: [string]
+    let change_id: i64 = "changeId"
+  }
+  type ClipboardEvent: Event {
+    f new(type: string, event_init_dict?: ClipboardEventInit): ClipboardEvent
+    let clipboard_data: Option<DataTransfer> = "clipboardData"
+  }
+  type ClipboardItem {
+    f new(items: Map<string, string | Blob | Task<string | Blob>>, options?: ClipboardItemOptions): ClipboardItem
+    let presentation_style: PresentationStyle = "presentationStyle"
+    let types: [string]
+    f get_type(self, type: string): Task<Result<Blob, BrowserError>> = "getType"
+    f supports(type: string): boolean
+  }
+  type ClipboardChangeEventInit: EventInit = {
+    types?: [string]
+    change_id?: i64 = "changeId"
+  }
+  type ClipboardEventInit: EventInit = {
+    clipboard_data?: Option<DataTransfer> = "clipboardData"
+  }
+  type ClipboardItemOptions = {
+    presentation_style?: PresentationStyle = "presentationStyle"
+  }
+  type ClipboardUnsanitizedFormats = {
+    unsanitized?: [string]
+  }
+  type PresentationStyle = "unspecified" | "inline" | "attachment"
+}

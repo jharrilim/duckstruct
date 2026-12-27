@@ -1,0 +1,17 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Largest Contentful Paint: https://w3c.github.io/largest-contentful-paint/
+
+pub extern "js" {
+  type LargestContentfulPaint: PerformanceEntry {
+    let load_time: f64 = "loadTime"
+    let size: u32
+    let id: string
+    let url: string
+    let element: Option<Element>
+    f to_json(self): JsValue = "toJSON"
+    let paint_time: f64 = "paintTime"
+    let presentation_time: Option<f64> = "presentationTime"
+    let render_time: f64 = "renderTime"
+  }
+}

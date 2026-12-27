@@ -1,0 +1,7 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebRTC Priority Control API: https://w3c.github.io/webrtc-priority/
+
+pub extern "js" {
+  type RTCPriorityType = "very-low" | "low" | "medium" | "high"
+}

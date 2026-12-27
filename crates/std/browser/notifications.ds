@@ -1,0 +1,68 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Notifications API Standard: https://notifications.spec.whatwg.org/
+
+pub extern "js" {
+  type Notification: EventTarget {
+    f new(title: string, options?: NotificationOptions): Notification
+    let ::permission: NotificationPermission
+    f request_permission(deprecated_callback?: f(NotificationPermission)): Task<Result<NotificationPermission, BrowserError>> = "requestPermission"
+    let ::max_actions: u32 = "maxActions"
+    onclick: Option<f(Event)>
+    onshow: Option<f(Event)>
+    onerror: Option<f(Event)>
+    onclose: Option<f(Event)>
+    let title: string
+    let dir: NotificationDirection
+    let lang: string
+    let body: string
+    let navigate: string
+    let tag: string
+    let image: string
+    let icon: string
+    let badge: string
+    let timestamp: f64
+    let renotify: boolean
+    let silent: Option<boolean>
+    let require_interaction: boolean = "requireInteraction"
+    let data: JsValue
+    let actions: [NotificationAction]
+    f close(self)
+  }
+  type NotificationEvent: ExtendableEvent {
+    f new(type: string, event_init_dict: NotificationEventInit): NotificationEvent
+    let notification: Notification
+    let action: string
+  }
+  type GetNotificationOptions = {
+    tag?: string
+  }
+  type NotificationAction = {
+    action: string
+    title: string
+    navigate?: string
+    icon?: string
+  }
+  type NotificationDirection = "auto" | "ltr" | "rtl"
+  type NotificationEventInit: ExtendableEventInit = {
+    notification: Notification
+    action?: string
+  }
+  type NotificationOptions = {
+    dir?: NotificationDirection
+    lang?: string
+    body?: string
+    navigate?: string
+    tag?: string
+    image?: string
+    icon?: string
+    badge?: string
+    timestamp?: f64
+    renotify?: boolean
+    silent?: Option<boolean>
+    require_interaction?: boolean = "requireInteraction"
+    data?: JsValue
+    actions?: [NotificationAction]
+  }
+  type NotificationPermission = "default" | "denied" | "granted"
+}

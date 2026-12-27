@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Proximity Sensor: https://w3c.github.io/proximity/
+
+pub extern "js" {
+  type ProximitySensor: Sensor {
+    f new(sensor_options?: SensorOptions): ProximitySensor
+    let distance: Option<f64>
+    let max: Option<f64>
+    let near: Option<boolean>
+  }
+}

@@ -1,0 +1,15 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Managed Configuration API: https://wicg.github.io/WebApiDevice/managed_config/
+
+pub extern "js" {
+  type NavigatorManagedData: EventTarget {
+    f get_annotated_asset_id(self): Task<Result<string, BrowserError>> = "getAnnotatedAssetId"
+    f get_annotated_location(self): Task<Result<string, BrowserError>> = "getAnnotatedLocation"
+    f get_directory_id(self): Task<Result<string, BrowserError>> = "getDirectoryId"
+    f get_hostname(self): Task<Result<string, BrowserError>> = "getHostname"
+    f get_serial_number(self): Task<Result<string, BrowserError>> = "getSerialNumber"
+    f get_managed_configuration(self, keys: [string]): Task<Result<Map<string, JsValue>, BrowserError>> = "getManagedConfiguration"
+    onmanagedconfigurationchange: Option<f(Event)>
+  }
+}

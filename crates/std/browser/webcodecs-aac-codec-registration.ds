@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// AAC WebCodecs Registration: https://w3c.github.io/webcodecs/aac_codec_registration.html
+
+pub extern "js" {
+  type AacBitstreamFormat = "aac" | "adts"
+  type AacEncoderConfig = {
+    format?: AacBitstreamFormat
+  }
+}

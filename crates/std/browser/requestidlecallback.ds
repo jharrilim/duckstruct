@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// requestIdleCallback(): https://w3c.github.io/requestidlecallback/
+
+pub extern "js" {
+  type IdleDeadline {
+    f time_remaining(self): f64 = "timeRemaining"
+    let did_timeout: boolean = "didTimeout"
+  }
+  type IdleRequestOptions = {
+    timeout?: u32
+  }
+}

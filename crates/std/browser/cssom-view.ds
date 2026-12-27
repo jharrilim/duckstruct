@@ -1,0 +1,84 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSSOM View Module Level 1: https://drafts.csswg.org/cssom-view-1/
+
+pub extern "js" {
+  type CaretPosition {
+    let offset_node: Node = "offsetNode"
+    let offset: u32
+    f get_client_rect(self): Option<DOMRect> = "getClientRect"
+  }
+  type MediaQueryList: EventTarget {
+    let media: string
+    let matches: boolean
+    f add_listener(self, callback: Option<f(Event)>) = "addListener"
+    f remove_listener(self, callback: Option<f(Event)>) = "removeListener"
+    onchange: Option<f(MediaQueryListEvent)>
+  }
+  type MediaQueryListEvent: Event {
+    f new(type: string, event_init_dict?: MediaQueryListEventInit): MediaQueryListEvent
+    let media: string
+    let matches: boolean
+  }
+  type Screen {
+    let avail_width: i32 = "availWidth"
+    let avail_height: i32 = "availHeight"
+    let width: i32
+    let height: i32
+    let color_depth: u32 = "colorDepth"
+    let pixel_depth: u32 = "pixelDepth"
+    let orientation: ScreenOrientation
+    let is_extended: boolean = "isExtended"
+    onchange: Option<f(Event)>
+  }
+  type VisualViewport: EventTarget {
+    let offset_left: f64 = "offsetLeft"
+    let offset_top: f64 = "offsetTop"
+    let page_left: f64 = "pageLeft"
+    let page_top: f64 = "pageTop"
+    let width: f64
+    let height: f64
+    let scale: f64
+    onresize: Option<f(Event)>
+    onscroll: Option<f(Event)>
+    onscrollend: Option<f(Event)>
+  }
+  type BoxQuadOptions = {
+    box?: CSSBoxType
+    relative_to?: Text | Element | CSSPseudoElement | Document = "relativeTo"
+  }
+  type CSSBoxType = "margin" | "border" | "padding" | "content"
+  type CaretPositionFromPointOptions = {
+    shadow_roots?: [ShadowRoot] = "shadowRoots"
+  }
+  type CheckVisibilityOptions = {
+    check_opacity?: boolean = "checkOpacity"
+    check_visibility_css?: boolean = "checkVisibilityCSS"
+    content_visibility_auto?: boolean = "contentVisibilityAuto"
+    opacity_property?: boolean = "opacityProperty"
+    visibility_property?: boolean = "visibilityProperty"
+  }
+  type ConvertCoordinateOptions = {
+    from_box?: CSSBoxType = "fromBox"
+    to_box?: CSSBoxType = "toBox"
+  }
+  type MediaQueryListEventInit: EventInit = {
+    media?: string
+    matches?: boolean
+  }
+  type ScrollBehavior = "auto" | "instant" | "smooth"
+  type ScrollIntoViewContainer = "all" | "nearest"
+  type ScrollIntoViewOptions: ScrollOptions = {
+    block?: ScrollLogicalPosition
+    inline?: ScrollLogicalPosition
+    container?: ScrollIntoViewContainer
+  }
+  type ScrollLogicalPosition = "start" | "center" | "end" | "nearest"
+  type ScrollOptions = {
+    behavior?: ScrollBehavior
+  }
+  type ScrollToOptions: ScrollOptions = {
+    left?: f64
+    top?: f64
+  }
+}

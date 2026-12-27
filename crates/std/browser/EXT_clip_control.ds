@@ -1,0 +1,15 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_clip_control Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_clip_control/
+
+pub extern "js" {
+  type EXT_clip_control {
+    let LOWER_LEFT_EXT: u32
+    let UPPER_LEFT_EXT: u32
+    let NEGATIVE_ONE_TO_ONE_EXT: u32
+    let ZERO_TO_ONE_EXT: u32
+    let CLIP_ORIGIN_EXT: u32
+    let CLIP_DEPTH_MODE_EXT: u32
+    f clip_control_ext(self, origin: u32, depth: u32) = "clipControlEXT"
+  }
+}

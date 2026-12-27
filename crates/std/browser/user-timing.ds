@@ -1,0 +1,23 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// User Timing: https://w3c.github.io/user-timing/
+
+pub extern "js" {
+  type PerformanceMark: PerformanceEntry {
+    f new(mark_name: string, mark_options?: PerformanceMarkOptions): PerformanceMark
+    let detail: JsValue
+  }
+  type PerformanceMeasure: PerformanceEntry {
+    let detail: JsValue
+  }
+  type PerformanceMarkOptions = {
+    detail?: JsValue
+    start_time?: f64 = "startTime"
+  }
+  type PerformanceMeasureOptions = {
+    detail?: JsValue
+    start?: string | f64
+    duration?: f64
+    end?: string | f64
+  }
+}

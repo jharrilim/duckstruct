@@ -1,0 +1,42 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Parser API: https://wicg.github.io/css-parser-api/
+
+pub extern "js" {
+  type CSSParserAtRule: CSSParserRule {
+    f new(name: string, prelude: [string | CSSStyleValue | CSSParserValue], body?: Option<[CSSParserRule]>): CSSParserAtRule
+    let name: string
+    let prelude: [CSSParserValue]
+    let body: Option<[CSSParserRule]>
+    f to_string(self): string = "toString"
+  }
+  type CSSParserBlock: CSSParserValue {
+    f new(name: string, body: [CSSParserValue]): CSSParserBlock
+    let name: string
+    let body: [CSSParserValue]
+    f to_string(self): string = "toString"
+  }
+  type CSSParserDeclaration: CSSParserRule {
+    f new(name: string, body?: [CSSParserRule]): CSSParserDeclaration
+    let name: string
+    let body: [CSSParserValue]
+    f to_string(self): string = "toString"
+  }
+  type CSSParserFunction: CSSParserValue {
+    f new(name: string, args: [[CSSParserValue]]): CSSParserFunction
+    let name: string
+    let args: [[CSSParserValue]]
+    f to_string(self): string = "toString"
+  }
+  type CSSParserQualifiedRule: CSSParserRule {
+    f new(prelude: [string | CSSStyleValue | CSSParserValue], body?: Option<[CSSParserRule]>): CSSParserQualifiedRule
+    let prelude: [CSSParserValue]
+    let body: [CSSParserRule]
+    f to_string(self): string = "toString"
+  }
+  type CSSParserRule {}
+  type CSSParserValue {}
+  type CSSParserOptions = {
+    at_rules?: JsValue = "atRules"
+  }
+}

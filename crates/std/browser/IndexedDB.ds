@@ -1,0 +1,152 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Indexed Database API 3.0: https://w3c.github.io/IndexedDB/
+
+pub extern "js" {
+  type IDBCursor {
+    let source: IDBObjectStore | IDBIndex
+    let direction: IDBCursorDirection
+    let key: JsValue
+    let primary_key: JsValue = "primaryKey"
+    let request: IDBRequest
+    f advance(self, count: u32)
+    f continue(self, key?: JsValue)
+    f continue_primary_key(self, key: JsValue, primary_key: JsValue) = "continuePrimaryKey"
+    f update(self, value: JsValue): IDBRequest
+    f delete(self): IDBRequest
+  }
+  type IDBCursorWithValue: IDBCursor {
+    let value: JsValue
+  }
+  type IDBDatabase: EventTarget {
+    let name: string
+    let version: f64
+    let object_store_names: DOMStringList = "objectStoreNames"
+    f transaction(self, store_names: string | [string], mode?: IDBTransactionMode, options?: IDBTransactionOptions): IDBTransaction
+    f close(self)
+    f create_object_store(self, name: string, options?: IDBObjectStoreParameters): IDBObjectStore = "createObjectStore"
+    f delete_object_store(self, name: string) = "deleteObjectStore"
+    onabort: Option<f(Event)>
+    onclose: Option<f(Event)>
+    onerror: Option<f(Event)>
+    onversionchange: Option<f(IDBVersionChangeEvent)>
+  }
+  type IDBFactory {
+    f open(self, name: string, version?: f64): IDBOpenDBRequest
+    f delete_database(self, name: string): IDBOpenDBRequest = "deleteDatabase"
+    f databases(self): Task<Result<[IDBDatabaseInfo], BrowserError>>
+    f cmp(self, first: JsValue, second: JsValue): i32
+  }
+  type IDBIndex {
+    name: string
+    let object_store: IDBObjectStore = "objectStore"
+    let key_path: JsValue = "keyPath"
+    let multi_entry: boolean = "multiEntry"
+    let unique: boolean
+    f get(self, query: JsValue): IDBRequest
+    f get_key(self, query: JsValue): IDBRequest = "getKey"
+    f get_all(self, query_or_options?: JsValue, count?: u32): IDBRequest = "getAll"
+    f get_all_keys(self, query_or_options?: JsValue, count?: u32): IDBRequest = "getAllKeys"
+    f get_all_records(self, options?: IDBGetAllOptions): IDBRequest = "getAllRecords"
+    f count(self, query?: JsValue): IDBRequest
+    f open_cursor(self, query?: JsValue, direction?: IDBCursorDirection): IDBRequest = "openCursor"
+    f open_key_cursor(self, query?: JsValue, direction?: IDBCursorDirection): IDBRequest = "openKeyCursor"
+  }
+  type IDBKeyRange {
+    let lower: JsValue
+    let upper: JsValue
+    let lower_open: boolean = "lowerOpen"
+    let upper_open: boolean = "upperOpen"
+    f only(value: JsValue): IDBKeyRange
+    f lower_bound(lower: JsValue, open?: boolean): IDBKeyRange = "lowerBound"
+    f upper_bound(upper: JsValue, open?: boolean): IDBKeyRange = "upperBound"
+    f bound(lower: JsValue, upper: JsValue, lower_open?: boolean, upper_open?: boolean): IDBKeyRange
+    f includes(self, key: JsValue): boolean
+  }
+  type IDBObjectStore {
+    name: string
+    let key_path: JsValue = "keyPath"
+    let index_names: DOMStringList = "indexNames"
+    let transaction: IDBTransaction
+    let auto_increment: boolean = "autoIncrement"
+    f put(self, value: JsValue, key?: JsValue): IDBRequest
+    f add(self, value: JsValue, key?: JsValue): IDBRequest
+    f delete(self, query: JsValue): IDBRequest
+    f clear(self): IDBRequest
+    f get(self, query: JsValue): IDBRequest
+    f get_key(self, query: JsValue): IDBRequest = "getKey"
+    f get_all(self, query_or_options?: JsValue, count?: u32): IDBRequest = "getAll"
+    f get_all_keys(self, query_or_options?: JsValue, count?: u32): IDBRequest = "getAllKeys"
+    f get_all_records(self, options?: IDBGetAllOptions): IDBRequest = "getAllRecords"
+    f count(self, query?: JsValue): IDBRequest
+    f open_cursor(self, query?: JsValue, direction?: IDBCursorDirection): IDBRequest = "openCursor"
+    f open_key_cursor(self, query?: JsValue, direction?: IDBCursorDirection): IDBRequest = "openKeyCursor"
+    f index(self, name: string): IDBIndex
+    f create_index(self, name: string, key_path: string | [string], options?: IDBIndexParameters): IDBIndex = "createIndex"
+    f delete_index(self, name: string) = "deleteIndex"
+  }
+  type IDBOpenDBRequest: IDBRequest {
+    onblocked: Option<f(IDBVersionChangeEvent)>
+    onupgradeneeded: Option<f(IDBVersionChangeEvent)>
+  }
+  type IDBRecord {
+    let key: JsValue
+    let primary_key: JsValue = "primaryKey"
+    let value: JsValue
+  }
+  type IDBRequest: EventTarget {
+    let result: JsValue
+    let error: Option<DOMException>
+    let source: Option<IDBObjectStore | IDBIndex | IDBCursor>
+    let transaction: Option<IDBTransaction>
+    let ready_state: IDBRequestReadyState = "readyState"
+    onsuccess: Option<f(Event)>
+    onerror: Option<f(Event)>
+  }
+  type IDBTransaction: EventTarget {
+    let object_store_names: DOMStringList = "objectStoreNames"
+    let mode: IDBTransactionMode
+    let durability: IDBTransactionDurability
+    let db: IDBDatabase
+    let error: Option<DOMException>
+    f object_store(self, name: string): IDBObjectStore = "objectStore"
+    f commit(self)
+    f abort(self)
+    onabort: Option<f(Event)>
+    oncomplete: Option<f(Event)>
+    onerror: Option<f(Event)>
+  }
+  type IDBVersionChangeEvent: Event {
+    f new(type: string, event_init_dict?: IDBVersionChangeEventInit): IDBVersionChangeEvent
+    let old_version: f64 = "oldVersion"
+    let new_version: Option<f64> = "newVersion"
+  }
+  type IDBCursorDirection = "next" | "nextunique" | "prev" | "prevunique"
+  type IDBDatabaseInfo = {
+    name: string
+    version: f64
+  }
+  type IDBGetAllOptions = {
+    query?: JsValue
+    count?: u32
+    direction?: IDBCursorDirection
+  }
+  type IDBIndexParameters = {
+    unique?: boolean
+    multi_entry?: boolean = "multiEntry"
+  }
+  type IDBObjectStoreParameters = {
+    key_path?: Option<string | [string]> = "keyPath"
+    auto_increment?: boolean = "autoIncrement"
+  }
+  type IDBRequestReadyState = "pending" | "done"
+  type IDBTransactionDurability = "default" | "strict" | "relaxed"
+  type IDBTransactionMode = "readonly" | "readwrite" | "versionchange"
+  type IDBTransactionOptions = {
+    durability?: IDBTransactionDurability
+  }
+  type IDBVersionChangeEventInit: EventInit = {
+    old_version?: f64 = "oldVersion"
+    new_version?: Option<f64> = "newVersion"
+  }
+}

@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// IceTransport Extensions for WebRTC: https://w3c.github.io/webrtc-ice/
+
+pub extern "js" {
+  type RTCIceGatherOptions = {
+    gather_policy?: RTCIceTransportPolicy = "gatherPolicy"
+    ice_servers?: [RTCIceServer] = "iceServers"
+  }
+}

@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// AV1 WebCodecs Registration: https://w3c.github.io/webcodecs/av1_codec_registration.html
+
+pub extern "js" {
+  type VideoEncoderEncodeOptionsForAv1 = {
+    quantizer?: Option<i32>
+  }
+}

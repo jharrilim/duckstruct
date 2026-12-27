@@ -1,0 +1,17 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Cross-Origin Storage: https://wicg.github.io/cross-origin-storage/
+
+pub extern "js" {
+  type CrossOriginStorageManager {
+    f get_file_handle(self, hash: CrossOriginStorageGetFileHandleHash, options?: CrossOriginStorageGetFileHandleOptions): Task<Result<FileSystemFileHandle, BrowserError>> = "getFileHandle"
+  }
+  type CrossOriginStorageGetFileHandleHash = {
+    value: string
+    algorithm: string
+  }
+  type CrossOriginStorageGetFileHandleOptions = {
+    create?: boolean
+    origins?: string | [string]
+  }
+}

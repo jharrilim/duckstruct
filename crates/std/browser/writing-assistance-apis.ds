@@ -1,0 +1,121 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Writing Assistance APIs: https://webmachinelearning.github.io/writing-assistance-apis/
+
+pub extern "js" {
+  type CreateMonitor: EventTarget {
+    ondownloadprogress: Option<f(ProgressEvent)>
+  }
+  type Rewriter {
+    f create(options?: RewriterCreateOptions): Task<Result<Rewriter, BrowserError>>
+    f availability(options?: RewriterCreateCoreOptions): Task<Result<Availability, BrowserError>>
+    f rewrite(self, input: string, options?: RewriterRewriteOptions): Task<Result<string, BrowserError>>
+    f rewrite_streaming(self, input: string, options?: RewriterRewriteOptions): ReadableStream = "rewriteStreaming"
+    let shared_context: string = "sharedContext"
+    let tone: RewriterTone
+    let format: RewriterFormat
+    let length: RewriterLength
+    let expected_input_languages: Option<[string]> = "expectedInputLanguages"
+    let expected_context_languages: Option<[string]> = "expectedContextLanguages"
+    let output_language: Option<string> = "outputLanguage"
+    f measure_input_usage(self, input: string, options?: RewriterRewriteOptions): Task<Result<f64, BrowserError>> = "measureInputUsage"
+    let input_quota: f64 = "inputQuota"
+    f destroy(self)
+  }
+  type Summarizer {
+    f create(options?: SummarizerCreateOptions): Task<Result<Summarizer, BrowserError>>
+    f availability(options?: SummarizerCreateCoreOptions): Task<Result<Availability, BrowserError>>
+    f summarize(self, input: string, options?: SummarizerSummarizeOptions): Task<Result<string, BrowserError>>
+    f summarize_streaming(self, input: string, options?: SummarizerSummarizeOptions): ReadableStream = "summarizeStreaming"
+    let shared_context: string = "sharedContext"
+    let type: SummarizerType
+    let format: SummarizerFormat
+    let length: SummarizerLength
+    let preference: PerformancePreference
+    let expected_input_languages: Option<[string]> = "expectedInputLanguages"
+    let expected_context_languages: Option<[string]> = "expectedContextLanguages"
+    let output_language: Option<string> = "outputLanguage"
+    f measure_input_usage(self, input: string, options?: SummarizerSummarizeOptions): Task<Result<f64, BrowserError>> = "measureInputUsage"
+    let input_quota: f64 = "inputQuota"
+    f destroy(self)
+  }
+  type Writer {
+    f create(options?: WriterCreateOptions): Task<Result<Writer, BrowserError>>
+    f availability(options?: WriterCreateCoreOptions): Task<Result<Availability, BrowserError>>
+    f write(self, input: string, options?: WriterWriteOptions): Task<Result<string, BrowserError>>
+    f write_streaming(self, input: string, options?: WriterWriteOptions): ReadableStream = "writeStreaming"
+    let shared_context: string = "sharedContext"
+    let tone: WriterTone
+    let format: WriterFormat
+    let length: WriterLength
+    let expected_input_languages: Option<[string]> = "expectedInputLanguages"
+    let expected_context_languages: Option<[string]> = "expectedContextLanguages"
+    let output_language: Option<string> = "outputLanguage"
+    f measure_input_usage(self, input: string, options?: WriterWriteOptions): Task<Result<f64, BrowserError>> = "measureInputUsage"
+    let input_quota: f64 = "inputQuota"
+    f destroy(self)
+  }
+  type Availability = "unavailable" | "downloadable" | "downloading" | "available"
+  type PerformancePreference = "auto" | "speed" | "capability"
+  type RewriterCreateCoreOptions = {
+    tone?: RewriterTone
+    format?: RewriterFormat
+    length?: RewriterLength
+    expected_input_languages?: [string] = "expectedInputLanguages"
+    expected_context_languages?: [string] = "expectedContextLanguages"
+    output_language?: string = "outputLanguage"
+  }
+  type RewriterCreateOptions: RewriterCreateCoreOptions = {
+    signal?: AbortSignal
+    monitor?: f(CreateMonitor)
+    shared_context?: string = "sharedContext"
+  }
+  type RewriterFormat = "as-is" | "plain-text" | "markdown"
+  type RewriterLength = "as-is" | "shorter" | "longer"
+  type RewriterRewriteOptions = {
+    context?: string
+    signal?: AbortSignal
+  }
+  type RewriterTone = "as-is" | "more-formal" | "more-casual"
+  type SummarizerCreateCoreOptions = {
+    type?: SummarizerType
+    format?: SummarizerFormat
+    length?: SummarizerLength
+    preference?: PerformancePreference
+    expected_input_languages?: [string] = "expectedInputLanguages"
+    expected_context_languages?: [string] = "expectedContextLanguages"
+    output_language?: string = "outputLanguage"
+  }
+  type SummarizerCreateOptions: SummarizerCreateCoreOptions = {
+    signal?: AbortSignal
+    monitor?: f(CreateMonitor)
+    shared_context?: string = "sharedContext"
+  }
+  type SummarizerFormat = "plain-text" | "markdown"
+  type SummarizerLength = "short" | "medium" | "long"
+  type SummarizerSummarizeOptions = {
+    signal?: AbortSignal
+    context?: string
+  }
+  type SummarizerType = "tldr" | "teaser" | "key-points" | "headline"
+  type WriterCreateCoreOptions = {
+    tone?: WriterTone
+    format?: WriterFormat
+    length?: WriterLength
+    expected_input_languages?: [string] = "expectedInputLanguages"
+    expected_context_languages?: [string] = "expectedContextLanguages"
+    output_language?: string = "outputLanguage"
+  }
+  type WriterCreateOptions: WriterCreateCoreOptions = {
+    signal?: AbortSignal
+    monitor?: f(CreateMonitor)
+    shared_context?: string = "sharedContext"
+  }
+  type WriterFormat = "plain-text" | "markdown"
+  type WriterLength = "short" | "medium" | "long"
+  type WriterTone = "formal" | "neutral" | "casual"
+  type WriterWriteOptions = {
+    context?: string
+    signal?: AbortSignal
+  }
+}

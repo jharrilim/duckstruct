@@ -1,0 +1,70 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Media Capture and Streams Extensions: https://w3c.github.io/mediacapture-extensions/
+
+pub extern "js" {
+  type HTMLCameraElement: HTMLElement {
+    f new(): HTMLCameraElement
+    let track: Option<MediaStreamTrack>
+    let error: Option<DOMException>
+    f set_constraints(self, constraints?: MediaTrackConstraintSet) = "setConstraints"
+    ontrack: Option<f(Event)>
+    onerror: Option<f(Event)>
+    oncancel: Option<f(Event)>
+  }
+  type HTMLMicrophoneElement: HTMLElement {
+    f new(): HTMLMicrophoneElement
+    let track: Option<MediaStreamTrack>
+    let error: Option<DOMException>
+    f set_constraints(self, constraints?: MediaTrackConstraintSet) = "setConstraints"
+    ontrack: Option<f(Event)>
+    onerror: Option<f(Event)>
+    oncancel: Option<f(Event)>
+  }
+  type HTMLUserMediaElement: HTMLElement {
+    f new(): HTMLUserMediaElement
+    let stream: Option<MediaStream>
+    let error: Option<DOMException>
+    f set_constraints(self, constraints?: HTMLMediaStreamConstraints) = "setConstraints"
+    onstream: Option<f(Event)>
+    onerror: Option<f(Event)>
+    oncancel: Option<f(Event)>
+  }
+  type MediaStreamTrackAudioStats {
+    let latency: f64
+    let average_latency: f64 = "averageLatency"
+    let minimum_latency: f64 = "minimumLatency"
+    let maximum_latency: f64 = "maximumLatency"
+    f reset_latency(self) = "resetLatency"
+    let voice_isolation_effort: Option<f64> = "voiceIsolationEffort"
+    let average_voice_isolation_effort: Option<f64> = "averageVoiceIsolationEffort"
+    let minimum_voice_isolation_effort: Option<f64> = "minimumVoiceIsolationEffort"
+    let maximum_voice_isolation_effort: Option<f64> = "maximumVoiceIsolationEffort"
+    f reset_voice_isolation_effort(self) = "resetVoiceIsolationEffort"
+    f to_json(self): JsValue = "toJSON"
+  }
+  type MediaStreamTrackVideoStats {
+    let delivered_frames: f64 = "deliveredFrames"
+    let discarded_frames: f64 = "discardedFrames"
+    let total_frames: f64 = "totalFrames"
+    f to_json(self): JsValue = "toJSON"
+  }
+  type BackgroundBlur: MediaEffectInfo = {}
+  type GetUserMediaSemantics = "browser-chooses" | "user-chooses"
+  type HTMLMediaStreamConstraints = {
+    video?: MediaTrackConstraintSet
+    audio?: MediaTrackConstraintSet
+  }
+  type MediaEffectInfo = {
+    enabled: boolean
+  }
+  type Segment = {
+    type: SegmentType
+    id: i32
+    part_of?: i32 = "partOf"
+    probability: f64
+    center_point?: Point2D = "centerPoint"
+    bounding_box?: DOMRectInit = "boundingBox"
+  }
+  type SegmentType = "human-face" | "left-eye" | "right-eye" | "eye" | "mouth"
+}

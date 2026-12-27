@@ -1,0 +1,47 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web IDL Standard: https://webidl.spec.whatwg.org/
+
+pub extern "js" {
+  type DOMException {
+    f new(message?: string, name?: string): DOMException
+    let name: string
+    let message: string
+    let code: i32
+    let INDEX_SIZE_ERR: i32
+    let DOMSTRING_SIZE_ERR: i32
+    let HIERARCHY_REQUEST_ERR: i32
+    let WRONG_DOCUMENT_ERR: i32
+    let INVALID_CHARACTER_ERR: i32
+    let NO_DATA_ALLOWED_ERR: i32
+    let NO_MODIFICATION_ALLOWED_ERR: i32
+    let NOT_FOUND_ERR: i32
+    let NOT_SUPPORTED_ERR: i32
+    let INUSE_ATTRIBUTE_ERR: i32
+    let INVALID_STATE_ERR: i32
+    let SYNTAX_ERR: i32
+    let INVALID_MODIFICATION_ERR: i32
+    let NAMESPACE_ERR: i32
+    let INVALID_ACCESS_ERR: i32
+    let VALIDATION_ERR: i32
+    let TYPE_MISMATCH_ERR: i32
+    let SECURITY_ERR: i32
+    let NETWORK_ERR: i32
+    let ABORT_ERR: i32
+    let URL_MISMATCH_ERR: i32
+    let QUOTA_EXCEEDED_ERR: i32
+    let TIMEOUT_ERR: i32
+    let INVALID_NODE_TYPE_ERR: i32
+    let DATA_CLONE_ERR: i32
+  }
+  type QuotaExceededError: DOMException {
+    f new(message?: string, options?: QuotaExceededErrorOptions): QuotaExceededError
+    let quota: Option<f64>
+    let requested: Option<f64>
+  }
+  type BufferSource = Uint8Array | Int8Array | Int16Array | Uint16Array | Int32Array | Uint32Array | BigInt64Array | BigUint64Array | Float16Array | Float32Array | Float64Array
+  type QuotaExceededErrorOptions = {
+    quota?: f64
+    requested?: f64
+  }
+}

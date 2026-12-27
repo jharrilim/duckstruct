@@ -1,0 +1,15 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Captured Mouse Events: https://screen-share.github.io/captured-mouse-events/
+
+pub extern "js" {
+  type CapturedMouseEvent: Event {
+    f new(type: string, event_init_dict?: CapturedMouseEventInit): CapturedMouseEvent
+    let surface_x: i32 = "surfaceX"
+    let surface_y: i32 = "surfaceY"
+  }
+  type CapturedMouseEventInit: EventInit = {
+    surface_x?: i32 = "surfaceX"
+    surface_y?: i32 = "surfaceY"
+  }
+}

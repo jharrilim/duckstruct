@@ -3,7 +3,9 @@
 //
 //   npm ci && node generate.mjs
 //
-// - crates/std/browser/browser.ds: the module, one member to a line, as the compiler reads it.
+// - crates/std/browser/*.ds: the module, one member to a line, as the compiler reads it. There's a
+//   file for each specification that defines a type, and `browser.ds` for what none of them does.
+//   `files.rs` puts them together.
 // - members.tsv: every member there is, with where it's defined, and whether it's declared, or
 //   why it isn't. page.mjs counts these.
 //
@@ -18,7 +20,7 @@ import { AGAIN, ALWAYS, CLASSES, EVENTS, FILLS, PARAMETERS, LEFT_OUT, LINES, STA
 const require = createRequire(import.meta.url);
 const webidl = require("webidl2");
 const here = import.meta.dirname;
-const OUT = path.join(here, "../../crates/std/browser/browser.ds");
+const OUT = path.join(here, "../../crates/std/browser");
 
 // Reading the definitions.
 
@@ -32,6 +34,7 @@ const callbacks = new Map();
 const callbackInterfaces = new Map();
 const enums = new Map();
 const dictionaries = new Map();
+const definedIn = new Map(); // The specification that each name is from.
 
 const attr = (x, name) => (x.extAttrs || []).find((a) => a.name === name);
 
@@ -53,6 +56,7 @@ for (const file of fs.readdirSync(idlDir).filter((f) => f.endsWith(".idl")).sort
   const [, title, url] = text.match(/^\/\/ Source: (.*) \((\S+)\)$/m);
   specs[spec] = { title, url };
   for (const def of webidl.parse(text)) {
+    if (def.name && !def.partial) definedIn.set(def.name, spec);
     switch (def.type) {
       case "interface":
       case "namespace":
@@ -559,7 +563,13 @@ for (const { name, styleDeclaration } of css) {
 
 const COUNTED = new Set(["attribute", "operation", "const", "constructor"]);
 const rows = new Map(); // Each member there is, by where it's defined.
-const lines = [];
+// What each file declares, by its name: a specification's, or `browser`.
+const files = new Map([["browser", []]]);
+function write(name, lines) {
+  const file = definedIn.get(name) || "browser";
+  if (!files.has(file)) files.set(file, []);
+  files.get(file).push(...lines);
+}
 // The names each type has, and the browser's for them.
 const named = new Map();
 const clashes = [];
@@ -655,8 +665,8 @@ for (const typeName of names) {
   named.set(typeName, seen);
   const parent = type.parent && declared(type.parent) ? `: ${dsName(type.parent)}` : "";
   const by = type.within ? ` = ${string(jsName(typeName))}` : "";
-  if (!out.length) lines.push(`  type ${dsName(typeName)}${parent}${by} {}`);
-  else lines.push(`  type ${dsName(typeName)}${parent}${by} {`, ...out.map((l) => `    ${l}`), "  }");
+  const head = `  type ${dsName(typeName)}${parent}${by} {`;
+  write(typeName, out.length ? [head, ...out.map((l) => `    ${l}`), "  }"] : [`${head}}`]);
 }
 
 // Nor may one have the name of another that the type inherits.
@@ -673,7 +683,7 @@ for (const [typeName, names] of named) {
 for (const name of ["AudioParamDescriptor", "AudioWorkletNodeOptions", "Float32Array"]) typed({ idlType: name }, "out");
 const taken = [...others.keys()].filter((name) => named.has(name));
 if (taken.length) throw new Error(`both a type and options: ${taken}`);
-for (const name of [...others.keys()].sort()) lines.push(...others.get(name));
+for (const name of [...others.keys()].sort()) write(name, others.get(name));
 
 const elements = await require("@webref/elements").listAll();
 const tags = elements.html.elements.filter((e) => declared(e.interface));
@@ -700,27 +710,55 @@ const eventCases = (of) =>
     .filter(([, is]) => is !== "Event")
     .sort(byName);
 
-fs.mkdirSync(path.dirname(OUT), { recursive: true });
-fs.writeFileSync(
-  OUT,
-  `// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
-//
-// What a page has, by the names JavaScript has for it in snake_case. What may be \`null\` is an
+files.get("browser").unshift(
+  "  let document: Document",
+  "  let window: Window",
+  '  let worker: DedicatedWorkerGlobalScope = "globalThis"',
+  '  let shared_worker: SharedWorkerGlobalScope = "globalThis"',
+  '  let service_worker: ServiceWorkerGlobalScope = "globalThis"',
+  '  let audio_worklet: AudioWorkletGlobalScope = "globalThis"',
+  '  f beside(file: string): string = "!beside"',
+  '  f attempt(work: f(): _): Result<_, BrowserError> = "!attempt"',
+  ...table("ElementOf", elementOf, "HTMLElement"),
+  ...Object.entries(CONTEXTS).flatMap(([name, of]) => table(name, Object.entries(of), "JsValue")),
+  ...table("ExtensionOf", extensions, "JsValue"),
+  ...table("EventOf", eventCases(eventOf), "Event"),
+  ...table("PageEventOf", eventCases(eventInPage), "Event"),
+  ...table("ServiceWorkerEventOf", eventCases((type) => eventOn(type, "ServiceWorkerGlobalScope")), "Event"),
+  CLASSES,
+);
+
+const ABOUT = {
+  browser: `// What a page has, by the names JavaScript has for it in snake_case. What may be \`null\` is an
 // \`Option\`, and what can't be set is a \`let\`. After a name is the browser's own for it, where
 // that isn't the same. Each member is on a line of its own, which the compiler counts on: it
 // reads those a program names (crates/std/src/browser.rs).
+//
+// The types are in the files beside this one, each named after the specification that defines
+// them. Here is what none of those does.`,
+};
+for (const file of fs.readdirSync(OUT)) if (file.endsWith(".ds")) fs.unlinkSync(path.join(OUT, file));
+const inOrder = [...files.keys()].sort((a, b) => (b === "browser") - (a === "browser") || (a < b ? -1 : 1));
+for (const file of inOrder) {
+  const about = ABOUT[file] || `// ${specs[file].title}: ${specs[file].url}`;
+  fs.writeFileSync(
+    path.join(OUT, `${file}.ds`),
+    `// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+${about}
 
 pub extern "js" {
-  let document: Document
-  let window: Window
-  let worker: DedicatedWorkerGlobalScope = "globalThis"
-  let shared_worker: SharedWorkerGlobalScope = "globalThis"
-  let service_worker: ServiceWorkerGlobalScope = "globalThis"
-  let audio_worklet: AudioWorkletGlobalScope = "globalThis"
-  f beside(file: string): string = "!beside"
-  f attempt(work: f(): _): Result<_, BrowserError> = "!attempt"
-${[...table("ElementOf", elementOf, "HTMLElement"), ...Object.entries(CONTEXTS).flatMap(([name, of]) => table(name, Object.entries(of), "JsValue")), ...table("ExtensionOf", extensions, "JsValue"), ...table("EventOf", eventCases(eventOf), "Event"), ...table("PageEventOf", eventCases(eventInPage), "Event"), ...table("ServiceWorkerEventOf", eventCases((type) => eventOn(type, "ServiceWorkerGlobalScope")), "Event"), ...lines, CLASSES].join("\n")}
+${files.get(file).join("\n")}
 }
+`,
+  );
+}
+fs.writeFileSync(
+  path.join(OUT, "files.rs"),
+  `// Written by tools/browser/generate.mjs: all of \`browser\`, in one text.
+concat!(
+${inOrder.map((file) => `  include_str!("${file}.ds"),`).join("\n")}
+)
 `,
 );
 

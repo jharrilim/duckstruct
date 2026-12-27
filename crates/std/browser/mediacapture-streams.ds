@@ -1,0 +1,317 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Media Capture and Streams: https://w3c.github.io/mediacapture-main/
+
+pub extern "js" {
+  type DeviceChangeEvent: Event {
+    f new(type: string, event_init_dict?: DeviceChangeEventInit): DeviceChangeEvent
+    let devices: [MediaDeviceInfo]
+    let user_inserted_devices: [MediaDeviceInfo] = "userInsertedDevices"
+  }
+  type InputDeviceInfo: MediaDeviceInfo {
+    f get_capabilities(self): MediaTrackCapabilities = "getCapabilities"
+  }
+  type MediaDeviceInfo {
+    let device_id: string = "deviceId"
+    let kind: MediaDeviceKind
+    let label: string
+    let group_id: string = "groupId"
+    f to_json(self): JsValue = "toJSON"
+  }
+  type MediaDevices: EventTarget {
+    f select_audio_output(self, options?: AudioOutputOptions): Task<Result<MediaDeviceInfo, BrowserError>> = "selectAudioOutput"
+    f set_capture_handle_config(self, config?: CaptureHandleConfig) = "setCaptureHandleConfig"
+    let default_semantics: GetUserMediaSemantics = "defaultSemantics"
+    f set_supported_capture_actions(self, actions: [string]) = "setSupportedCaptureActions"
+    oncaptureaction: Option<f(CaptureActionEvent)>
+    ondevicechange: Option<f(DeviceChangeEvent)>
+    f enumerate_devices(self): Task<Result<[MediaDeviceInfo], BrowserError>> = "enumerateDevices"
+    f get_supported_constraints(self): MediaTrackSupportedConstraints = "getSupportedConstraints"
+    f get_user_media(self, constraints?: MediaStreamConstraints): Task<Result<MediaStream, BrowserError>> = "getUserMedia"
+    f get_viewport_media(self, options?: DisplayMediaStreamOptions): Task<Result<MediaStream, BrowserError>> = "getViewportMedia"
+    f get_display_media(self, options?: DisplayMediaStreamOptions): Task<Result<MediaStream, BrowserError>> = "getDisplayMedia"
+  }
+  type MediaStream: EventTarget {
+    f new(stream?: MediaStream): MediaStream
+    f new(tracks: [MediaStreamTrack]): MediaStream
+    let id: string
+    f get_audio_tracks(self): [MediaStreamTrack] = "getAudioTracks"
+    f get_video_tracks(self): [MediaStreamTrack] = "getVideoTracks"
+    f get_tracks(self): [MediaStreamTrack] = "getTracks"
+    f get_track_by_id(self, track_id: string): Option<MediaStreamTrack> = "getTrackById"
+    f add_track(self, track: MediaStreamTrack) = "addTrack"
+    f remove_track(self, track: MediaStreamTrack) = "removeTrack"
+    f clone(self): MediaStream
+    let active: boolean
+    onaddtrack: Option<f(MediaStreamTrackEvent)>
+    onremovetrack: Option<f(MediaStreamTrackEvent)>
+  }
+  type MediaStreamTrack: EventTarget {
+    f get_capture_handle(self): Option<CaptureHandle> = "getCaptureHandle"
+    oncapturehandlechange: Option<f(Event)>
+    let stats: Option<MediaStreamTrackAudioStats | MediaStreamTrackVideoStats>
+    onconfigurationchange: Option<f(Event)>
+    f get_supported_capture_actions(self): [string] = "getSupportedCaptureActions"
+    f send_capture_action(self, action: CaptureAction): Task<Result<_, BrowserError>> = "sendCaptureAction"
+    let kind: string
+    let id: string
+    let label: string
+    enabled: boolean
+    let muted: boolean
+    onmute: Option<f(Event)>
+    onunmute: Option<f(Event)>
+    let ready_state: MediaStreamTrackState = "readyState"
+    onended: Option<f(Event)>
+    f clone(self): MediaStreamTrack
+    f stop(self)
+    f get_capabilities(self): MediaTrackCapabilities = "getCapabilities"
+    f get_constraints(self): MediaTrackConstraints = "getConstraints"
+    f get_settings(self): MediaTrackSettings = "getSettings"
+    f apply_constraints(self, constraints?: MediaTrackConstraints): Task<Result<_, BrowserError>> = "applyConstraints"
+    content_hint: string = "contentHint"
+    let isolated: boolean
+    onisolationchange: Option<f(Event)>
+  }
+  type MediaStreamTrackEvent: Event {
+    f new(type: string, event_init_dict: MediaStreamTrackEventInit): MediaStreamTrackEvent
+    let track: MediaStreamTrack
+  }
+  type OverconstrainedError: DOMException {
+    f new(constraint: string, message?: string): OverconstrainedError
+    let constraint: string
+  }
+  type ConstrainBooleanOrDOMStringParameters = {
+    exact?: boolean | string
+    ideal?: boolean | string
+  }
+  type ConstrainBooleanParameters = {
+    exact?: boolean
+    ideal?: boolean
+  }
+  type ConstrainDOMStringParameters = {
+    exact?: string | [string]
+    ideal?: string | [string]
+  }
+  type ConstrainDoubleRange: DoubleRange = {
+    exact?: f64
+    ideal?: f64
+  }
+  type ConstrainULongRange: ULongRange = {
+    exact?: u32
+    ideal?: u32
+  }
+  type DeviceChangeEventInit: EventInit = {
+    devices?: [MediaDeviceInfo]
+  }
+  type DoubleRange = {
+    max?: f64
+    min?: f64
+  }
+  type MediaDeviceKind = "audioinput" | "audiooutput" | "videoinput"
+  type MediaStreamConstraints = {
+    semantics?: GetUserMediaSemantics
+    video?: boolean | MediaTrackConstraints
+    audio?: boolean | MediaTrackConstraints
+    prefer_current_tab?: boolean = "preferCurrentTab"
+    peer_identity?: string = "peerIdentity"
+  }
+  type MediaStreamTrackEventInit: EventInit = {
+    track: MediaStreamTrack
+  }
+  type MediaStreamTrackState = "live" | "ended"
+  type MediaTrackCapabilities = {
+    white_balance_mode?: [string] = "whiteBalanceMode"
+    exposure_mode?: [string] = "exposureMode"
+    focus_mode?: [string] = "focusMode"
+    exposure_compensation?: MediaSettingsRange = "exposureCompensation"
+    exposure_time?: MediaSettingsRange = "exposureTime"
+    color_temperature?: MediaSettingsRange = "colorTemperature"
+    iso?: MediaSettingsRange
+    brightness?: MediaSettingsRange
+    contrast?: MediaSettingsRange
+    saturation?: MediaSettingsRange
+    sharpness?: MediaSettingsRange
+    focus_distance?: MediaSettingsRange = "focusDistance"
+    pan?: MediaSettingsRange
+    tilt?: MediaSettingsRange
+    zoom?: MediaSettingsRange
+    torch?: [boolean]
+    power_efficient?: [boolean] = "powerEfficient"
+    power_efficient_pixel_format?: [boolean] = "powerEfficientPixelFormat"
+    gesture_reactions?: [boolean] = "gestureReactions"
+    face_framing?: [boolean] = "faceFraming"
+    eye_gaze_correction?: [boolean] = "eyeGazeCorrection"
+    voice_isolation?: [boolean] = "voiceIsolation"
+    human_face_detection_mode?: [string] = "humanFaceDetectionMode"
+    background_segmentation_mask?: [boolean] = "backgroundSegmentationMask"
+    width?: ULongRange
+    height?: ULongRange
+    aspect_ratio?: DoubleRange = "aspectRatio"
+    frame_rate?: DoubleRange = "frameRate"
+    facing_mode?: [string] = "facingMode"
+    resize_mode?: [string] = "resizeMode"
+    sample_rate?: ULongRange = "sampleRate"
+    sample_size?: ULongRange = "sampleSize"
+    echo_cancellation?: [boolean | string] = "echoCancellation"
+    auto_gain_control?: [boolean] = "autoGainControl"
+    noise_suppression?: [boolean] = "noiseSuppression"
+    latency?: DoubleRange
+    channel_count?: ULongRange = "channelCount"
+    device_id?: string = "deviceId"
+    group_id?: string = "groupId"
+    background_blur?: [boolean] = "backgroundBlur"
+    display_surface?: string = "displaySurface"
+    logical_surface?: boolean = "logicalSurface"
+    cursor?: [string]
+  }
+  type MediaTrackConstraintSet = {
+    white_balance_mode?: string | [string] | ConstrainDOMStringParameters = "whiteBalanceMode"
+    exposure_mode?: string | [string] | ConstrainDOMStringParameters = "exposureMode"
+    focus_mode?: string | [string] | ConstrainDOMStringParameters = "focusMode"
+    points_of_interest?: [Point2D] | ConstrainPoint2DParameters = "pointsOfInterest"
+    exposure_compensation?: f64 | ConstrainDoubleRange = "exposureCompensation"
+    exposure_time?: f64 | ConstrainDoubleRange = "exposureTime"
+    color_temperature?: f64 | ConstrainDoubleRange = "colorTemperature"
+    iso?: f64 | ConstrainDoubleRange
+    brightness?: f64 | ConstrainDoubleRange
+    contrast?: f64 | ConstrainDoubleRange
+    saturation?: f64 | ConstrainDoubleRange
+    sharpness?: f64 | ConstrainDoubleRange
+    focus_distance?: f64 | ConstrainDoubleRange = "focusDistance"
+    pan?: boolean | f64 | ConstrainDoubleRange
+    tilt?: boolean | f64 | ConstrainDoubleRange
+    zoom?: boolean | f64 | ConstrainDoubleRange
+    torch?: boolean | ConstrainBooleanParameters
+    gesture_reactions?: boolean | ConstrainBooleanParameters = "gestureReactions"
+    face_framing?: boolean | ConstrainBooleanParameters = "faceFraming"
+    eye_gaze_correction?: boolean | ConstrainBooleanParameters = "eyeGazeCorrection"
+    voice_isolation?: boolean | ConstrainBooleanParameters = "voiceIsolation"
+    human_face_detection_mode?: string | [string] | ConstrainDOMStringParameters = "humanFaceDetectionMode"
+    background_segmentation_mask?: boolean | ConstrainBooleanParameters = "backgroundSegmentationMask"
+    width?: u32 | ConstrainULongRange
+    height?: u32 | ConstrainULongRange
+    aspect_ratio?: f64 | ConstrainDoubleRange = "aspectRatio"
+    frame_rate?: f64 | ConstrainDoubleRange = "frameRate"
+    facing_mode?: string | [string] | ConstrainDOMStringParameters = "facingMode"
+    resize_mode?: string | [string] | ConstrainDOMStringParameters = "resizeMode"
+    sample_rate?: u32 | ConstrainULongRange = "sampleRate"
+    sample_size?: u32 | ConstrainULongRange = "sampleSize"
+    echo_cancellation?: boolean | string | ConstrainBooleanOrDOMStringParameters = "echoCancellation"
+    auto_gain_control?: boolean | ConstrainBooleanParameters = "autoGainControl"
+    noise_suppression?: boolean | ConstrainBooleanParameters = "noiseSuppression"
+    latency?: f64 | ConstrainDoubleRange
+    channel_count?: u32 | ConstrainULongRange = "channelCount"
+    device_id?: string | [string] | ConstrainDOMStringParameters = "deviceId"
+    group_id?: string | [string] | ConstrainDOMStringParameters = "groupId"
+    background_blur?: boolean | ConstrainBooleanParameters = "backgroundBlur"
+    display_surface?: string | [string] | ConstrainDOMStringParameters = "displaySurface"
+    logical_surface?: boolean | ConstrainBooleanParameters = "logicalSurface"
+    cursor?: string | [string] | ConstrainDOMStringParameters
+    restrict_own_audio?: boolean | ConstrainBooleanParameters = "restrictOwnAudio"
+    suppress_local_audio_playback?: boolean | ConstrainBooleanParameters = "suppressLocalAudioPlayback"
+  }
+  type MediaTrackConstraints: MediaTrackConstraintSet = {
+    advanced?: [MediaTrackConstraintSet]
+  }
+  type MediaTrackSettings = {
+    white_balance_mode?: string = "whiteBalanceMode"
+    exposure_mode?: string = "exposureMode"
+    focus_mode?: string = "focusMode"
+    points_of_interest?: [Point2D] = "pointsOfInterest"
+    exposure_compensation?: f64 = "exposureCompensation"
+    exposure_time?: f64 = "exposureTime"
+    color_temperature?: f64 = "colorTemperature"
+    iso?: f64
+    brightness?: f64
+    contrast?: f64
+    saturation?: f64
+    sharpness?: f64
+    focus_distance?: f64 = "focusDistance"
+    pan?: f64
+    tilt?: f64
+    zoom?: f64
+    torch?: boolean
+    power_efficient?: boolean = "powerEfficient"
+    power_efficient_pixel_format?: boolean = "powerEfficientPixelFormat"
+    gesture_reactions?: boolean = "gestureReactions"
+    face_framing?: boolean = "faceFraming"
+    eye_gaze_correction?: boolean = "eyeGazeCorrection"
+    voice_isolation?: boolean = "voiceIsolation"
+    human_face_detection_mode?: string = "humanFaceDetectionMode"
+    background_segmentation_mask?: boolean = "backgroundSegmentationMask"
+    width?: u32
+    height?: u32
+    aspect_ratio?: f64 = "aspectRatio"
+    frame_rate?: f64 = "frameRate"
+    facing_mode?: string = "facingMode"
+    resize_mode?: string = "resizeMode"
+    sample_rate?: u32 = "sampleRate"
+    sample_size?: u32 = "sampleSize"
+    echo_cancellation?: boolean | string = "echoCancellation"
+    auto_gain_control?: boolean = "autoGainControl"
+    noise_suppression?: boolean = "noiseSuppression"
+    latency?: f64
+    channel_count?: u32 = "channelCount"
+    device_id?: string = "deviceId"
+    group_id?: string = "groupId"
+    background_blur?: boolean = "backgroundBlur"
+    display_surface?: string = "displaySurface"
+    logical_surface?: boolean = "logicalSurface"
+    cursor?: string
+    restrict_own_audio?: boolean = "restrictOwnAudio"
+    suppress_local_audio_playback?: boolean = "suppressLocalAudioPlayback"
+    screen_pixel_ratio?: f64 = "screenPixelRatio"
+  }
+  type MediaTrackSupportedConstraints = {
+    white_balance_mode?: boolean = "whiteBalanceMode"
+    exposure_mode?: boolean = "exposureMode"
+    focus_mode?: boolean = "focusMode"
+    points_of_interest?: boolean = "pointsOfInterest"
+    exposure_compensation?: boolean = "exposureCompensation"
+    exposure_time?: boolean = "exposureTime"
+    color_temperature?: boolean = "colorTemperature"
+    iso?: boolean
+    brightness?: boolean
+    contrast?: boolean
+    pan?: boolean
+    saturation?: boolean
+    sharpness?: boolean
+    focus_distance?: boolean = "focusDistance"
+    tilt?: boolean
+    zoom?: boolean
+    torch?: boolean
+    power_efficient?: boolean = "powerEfficient"
+    power_efficient_pixel_format?: boolean = "powerEfficientPixelFormat"
+    gesture_reactions?: boolean = "gestureReactions"
+    face_framing?: boolean = "faceFraming"
+    eye_gaze_correction?: boolean = "eyeGazeCorrection"
+    voice_isolation?: boolean = "voiceIsolation"
+    human_face_detection_mode?: boolean = "humanFaceDetectionMode"
+    background_segmentation_mask?: boolean = "backgroundSegmentationMask"
+    width?: boolean
+    height?: boolean
+    aspect_ratio?: boolean = "aspectRatio"
+    frame_rate?: boolean = "frameRate"
+    facing_mode?: boolean = "facingMode"
+    resize_mode?: boolean = "resizeMode"
+    sample_rate?: boolean = "sampleRate"
+    sample_size?: boolean = "sampleSize"
+    echo_cancellation?: boolean = "echoCancellation"
+    auto_gain_control?: boolean = "autoGainControl"
+    noise_suppression?: boolean = "noiseSuppression"
+    latency?: boolean
+    channel_count?: boolean = "channelCount"
+    device_id?: boolean = "deviceId"
+    group_id?: boolean = "groupId"
+    background_blur?: boolean = "backgroundBlur"
+    display_surface?: boolean = "displaySurface"
+    logical_surface?: boolean = "logicalSurface"
+    cursor?: boolean
+    restrict_own_audio?: boolean = "restrictOwnAudio"
+    suppress_local_audio_playback?: boolean = "suppressLocalAudioPlayback"
+  }
+  type ULongRange = {
+    max?: u32
+    min?: u32
+  }
+}

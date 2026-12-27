@@ -1,0 +1,39 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Animation Triggers: https://drafts.csswg.org/animation-triggers-1/
+
+pub extern "js" {
+  type AnimationTrigger {
+    f new(options?: AnimationTriggerOptions): AnimationTrigger
+    timeline: AnimationTimeline
+    behavior: AnimationTriggerBehavior
+    activation_range_start: JsValue = "activationRangeStart"
+    activation_range_end: JsValue = "activationRangeEnd"
+    active_range_start: JsValue = "activeRangeStart"
+    active_range_end: JsValue = "activeRangeEnd"
+  }
+  type TimelineTriggerRange {
+    f new(options?: TimelineTriggerRangeOptions): TimelineTriggerRange
+    timeline: Option<AnimationTimeline>
+    activation_range_start: JsValue = "activationRangeStart"
+    activation_range_end: JsValue = "activationRangeEnd"
+    active_range_start: JsValue = "activeRangeStart"
+    active_range_end: JsValue = "activeRangeEnd"
+  }
+  type AnimationTriggerBehavior = "once" | "repeat" | "alternate" | "state"
+  type AnimationTriggerOptions = {
+    timeline?: Option<AnimationTimeline>
+    behavior?: Option<AnimationTriggerBehavior>
+    activation_range_start?: TimelineRangeOffset | CSSNumericValue | CSSKeywordValue | string = "activationRangeStart"
+    activation_range_end?: TimelineRangeOffset | CSSNumericValue | CSSKeywordValue | string = "activationRangeEnd"
+    active_range_start?: TimelineRangeOffset | CSSNumericValue | CSSKeywordValue | string = "activeRangeStart"
+    active_range_end?: TimelineRangeOffset | CSSNumericValue | CSSKeywordValue | string = "activeRangeEnd"
+  }
+  type TimelineTriggerRangeOptions = {
+    timeline?: Option<AnimationTimeline>
+    activation_range_start?: string | TimelineRangeOffset = "activationRangeStart"
+    activation_range_end?: string | TimelineRangeOffset = "activationRangeEnd"
+    active_range_start?: string | TimelineRangeOffset = "activeRangeStart"
+    active_range_end?: string | TimelineRangeOffset = "activeRangeEnd"
+  }
+}

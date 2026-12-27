@@ -1,0 +1,34 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Fenced Frame: https://wicg.github.io/fenced-frame/
+
+pub extern "js" {
+  type Fence {
+    f report_event(self, event?: FenceEvent | string) = "reportEvent"
+    f set_report_event_data_for_automatic_beacons(self, event?: FenceEvent) = "setReportEventDataForAutomaticBeacons"
+    f get_nested_configs(self): [FencedFrameConfig] = "getNestedConfigs"
+    f disable_untrusted_network(self): Task<Result<_, BrowserError>> = "disableUntrustedNetwork"
+    f notify_event(self, event: Event) = "notifyEvent"
+  }
+  type FencedFrameConfig {
+    f new(url: string): FencedFrameConfig
+    f set_shared_storage_context(self, context_string: string) = "setSharedStorageContext"
+  }
+  type HTMLFencedFrameElement: HTMLElement {
+    f new(): HTMLFencedFrameElement
+    config: Option<FencedFrameConfig>
+    width: string
+    height: string
+    let sandbox: DOMTokenList
+    allow: string
+  }
+  type FenceEvent = {
+    event_type?: string = "eventType"
+    event_data?: string = "eventData"
+    destination?: [FenceReportingDestination]
+    cross_origin_exposed?: boolean = "crossOriginExposed"
+    once?: boolean
+    destination_url?: string = "destinationURL"
+  }
+  type FenceReportingDestination = "buyer" | "seller" | "component-seller" | "direct-seller" | "shared-storage-select-url"
+}

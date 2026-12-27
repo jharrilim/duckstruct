@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Color Module Level 5: https://drafts.csswg.org/css-color-5/
+
+pub extern "js" {
+  type CSSColorProfileRule: CSSRule {
+    let name: string
+    let src: string
+    let rendering_intent: string = "renderingIntent"
+    let components: string
+  }
+}

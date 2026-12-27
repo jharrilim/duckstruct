@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_polygon_mode Extension Specification: https://registry.khronos.org/webgl/extensions/WEBGL_polygon_mode/
+
+pub extern "js" {
+  type WEBGL_polygon_mode {
+    let POLYGON_MODE_WEBGL: u32
+    let POLYGON_OFFSET_LINE_WEBGL: u32
+    let LINE_WEBGL: u32
+    let FILL_WEBGL: u32
+    f polygon_mode_webgl(self, face: u32, mode: u32) = "polygonModeWEBGL"
+  }
+}

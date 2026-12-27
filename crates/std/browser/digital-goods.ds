@@ -1,0 +1,30 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Digital Goods API: https://wicg.github.io/digital-goods/
+
+pub extern "js" {
+  type DigitalGoodsService {
+    f get_details(self, item_ids: [string]): Task<Result<[ItemDetails], BrowserError>> = "getDetails"
+    f list_purchases(self): Task<Result<[PurchaseDetails], BrowserError>> = "listPurchases"
+    f list_purchase_history(self): Task<Result<[PurchaseDetails], BrowserError>> = "listPurchaseHistory"
+    f consume(self, purchase_token: string): Task<Result<_, BrowserError>>
+  }
+  type ItemDetails = {
+    item_id: string = "itemId"
+    title: string
+    price: PaymentCurrencyAmount
+    type?: ItemType
+    description?: string
+    icon_ur_ls?: [string] = "iconURLs"
+    subscription_period?: string = "subscriptionPeriod"
+    free_trial_period?: string = "freeTrialPeriod"
+    introductory_price?: PaymentCurrencyAmount = "introductoryPrice"
+    introductory_price_period?: string = "introductoryPricePeriod"
+    introductory_price_cycles?: f64 = "introductoryPriceCycles"
+  }
+  type ItemType = "product" | "subscription"
+  type PurchaseDetails = {
+    item_id: string = "itemId"
+    purchase_token: string = "purchaseToken"
+  }
+}

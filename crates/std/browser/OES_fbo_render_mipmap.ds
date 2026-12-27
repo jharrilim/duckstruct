@@ -1,0 +1,7 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL OES_fbo_render_mipmap Extension Specification: https://registry.khronos.org/webgl/extensions/OES_fbo_render_mipmap/
+
+pub extern "js" {
+  type OES_fbo_render_mipmap {}
+}

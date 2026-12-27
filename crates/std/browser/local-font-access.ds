@@ -1,0 +1,16 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Local Font Access API: https://wicg.github.io/local-font-access/
+
+pub extern "js" {
+  type FontData {
+    f blob(self): Task<Result<Blob, BrowserError>>
+    let postscript_name: string = "postscriptName"
+    let full_name: string = "fullName"
+    let family: string
+    let style: string
+  }
+  type QueryOptions = {
+    postscript_names?: [string] = "postscriptNames"
+  }
+}

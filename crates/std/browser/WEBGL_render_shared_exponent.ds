@@ -1,0 +1,7 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_render_shared_exponent Extension Specification: https://registry.khronos.org/webgl/extensions/WEBGL_render_shared_exponent/
+
+pub extern "js" {
+  type WEBGL_render_shared_exponent {}
+}

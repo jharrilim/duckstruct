@@ -1,0 +1,22 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Accelerometer: https://w3c.github.io/accelerometer/
+
+pub extern "js" {
+  type Accelerometer: Sensor {
+    f new(options?: AccelerometerSensorOptions): Accelerometer
+    let x: Option<f64>
+    let y: Option<f64>
+    let z: Option<f64>
+  }
+  type GravitySensor: Accelerometer {
+    f new(options?: AccelerometerSensorOptions): GravitySensor
+  }
+  type LinearAccelerationSensor: Accelerometer {
+    f new(options?: AccelerometerSensorOptions): LinearAccelerationSensor
+  }
+  type AccelerometerLocalCoordinateSystem = "device" | "screen"
+  type AccelerometerSensorOptions: SensorOptions = {
+    reference_frame?: AccelerometerLocalCoordinateSystem = "referenceFrame"
+  }
+}

@@ -1,0 +1,20 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Idle Detection API: https://wicg.github.io/idle-detection/
+
+pub extern "js" {
+  type IdleDetector: EventTarget {
+    f new(): IdleDetector
+    let user_state: Option<UserIdleState> = "userState"
+    let screen_state: Option<ScreenIdleState> = "screenState"
+    onchange: Option<f(Event)>
+    f request_permission(): Task<Result<PermissionState, BrowserError>> = "requestPermission"
+    f start(self, options?: IdleOptions): Task<Result<_, BrowserError>>
+  }
+  type IdleOptions = {
+    threshold?: f64
+    signal?: AbortSignal
+  }
+  type ScreenIdleState = "locked" | "unlocked"
+  type UserIdleState = "active" | "idle"
+}

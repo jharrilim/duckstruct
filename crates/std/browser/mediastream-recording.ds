@@ -1,0 +1,47 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// MediaStream Recording: https://w3c.github.io/mediacapture-record/
+
+pub extern "js" {
+  type BlobEvent: Event {
+    f new(type: string, event_init_dict: BlobEventInit): BlobEvent
+    let data: Blob
+    let timecode: f64
+  }
+  type MediaRecorder: EventTarget {
+    f new(stream: MediaStream, options?: MediaRecorderOptions): MediaRecorder
+    let stream: MediaStream
+    let mime_type: string = "mimeType"
+    let state: RecordingState
+    onstart: Option<f(Event)>
+    onstop: Option<f(Event)>
+    ondataavailable: Option<f(BlobEvent)>
+    onpause: Option<f(Event)>
+    onresume: Option<f(Event)>
+    onerror: Option<f(ErrorEvent)>
+    let video_bits_per_second: u32 = "videoBitsPerSecond"
+    let audio_bits_per_second: u32 = "audioBitsPerSecond"
+    let audio_bitrate_mode: BitrateMode = "audioBitrateMode"
+    f start(self, timeslice?: u32)
+    f stop(self)
+    f pause(self)
+    f resume(self)
+    f request_data(self) = "requestData"
+    f is_type_supported(type: string): boolean = "isTypeSupported"
+  }
+  type BitrateMode = "constant" | "variable"
+  type BlobEventInit: EventInit = {
+    data: Blob
+    timecode?: f64
+  }
+  type MediaRecorderOptions = {
+    mime_type?: string = "mimeType"
+    audio_bits_per_second?: u32 = "audioBitsPerSecond"
+    video_bits_per_second?: u32 = "videoBitsPerSecond"
+    bits_per_second?: u32 = "bitsPerSecond"
+    audio_bitrate_mode?: BitrateMode = "audioBitrateMode"
+    video_key_frame_interval_duration?: f64 = "videoKeyFrameIntervalDuration"
+    video_key_frame_interval_count?: u32 = "videoKeyFrameIntervalCount"
+  }
+  type RecordingState = "inactive" | "recording" | "paused"
+}

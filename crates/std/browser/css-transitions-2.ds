@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Transitions Module Level 2: https://drafts.csswg.org/css-transitions-2/
+
+pub extern "js" {
+  type CSSStartingStyleRule: CSSGroupingRule {}
+  type CSSTransition: Animation {
+    let transition_property: string = "transitionProperty"
+  }
+}

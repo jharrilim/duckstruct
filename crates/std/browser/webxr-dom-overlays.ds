@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebXR DOM Overlays Module: https://immersive-web.github.io/dom-overlays/
+
+pub extern "js" {
+  type XRDOMOverlayInit = {
+    root: Element
+  }
+  type XRDOMOverlayState = {
+    type?: XRDOMOverlayType
+  }
+  type XRDOMOverlayType = "screen" | "floating" | "head-locked"
+}

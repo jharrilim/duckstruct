@@ -1,0 +1,8 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Autoplay Policy Detection: https://w3c.github.io/autoplay/
+
+pub extern "js" {
+  type AutoplayPolicy = "allowed" | "allowed-muted" | "disallowed"
+  type AutoplayPolicyMediaType = "mediaelement" | "audiocontext"
+}

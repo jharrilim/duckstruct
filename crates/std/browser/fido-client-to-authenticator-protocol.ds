@@ -1,0 +1,14 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Client to Authenticator Protocol (CTAP): https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html
+
+pub extern "js" {
+  type HMACGetSecretInput = {
+    salt1: ArrayBuffer
+    salt2?: ArrayBuffer
+  }
+  type HMACGetSecretOutput = {
+    output1: ArrayBuffer
+    output2?: ArrayBuffer
+  }
+}

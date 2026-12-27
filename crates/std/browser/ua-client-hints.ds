@@ -1,0 +1,35 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// User-Agent Client Hints: https://wicg.github.io/ua-client-hints/
+
+pub extern "js" {
+  type NavigatorUAData {
+    let brands: [NavigatorUABrandVersion]
+    let mobile: boolean
+    let platform: string
+    f get_high_entropy_values(self, hints: [string]): Task<Result<UADataValues, BrowserError>> = "getHighEntropyValues"
+    f to_json(self): UALowEntropyJSON = "toJSON"
+  }
+  type NavigatorUABrandVersion = {
+    brand?: string
+    version?: string
+  }
+  type UADataValues = {
+    architecture?: string
+    bitness?: string
+    brands?: [NavigatorUABrandVersion]
+    form_factors?: [string] = "formFactors"
+    full_version_list?: [NavigatorUABrandVersion] = "fullVersionList"
+    model?: string
+    mobile?: boolean
+    platform?: string
+    platform_version?: string = "platformVersion"
+    ua_full_version?: string = "uaFullVersion"
+    wow64?: boolean
+  }
+  type UALowEntropyJSON = {
+    brands?: [NavigatorUABrandVersion]
+    mobile?: boolean
+    platform?: string
+  }
+}

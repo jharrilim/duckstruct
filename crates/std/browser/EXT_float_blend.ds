@@ -1,0 +1,7 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_float_blend Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_float_blend/
+
+pub extern "js" {
+  type EXT_float_blend {}
+}

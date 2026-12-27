@@ -173,7 +173,10 @@ This is the syntax, for good:
   value as it crosses. Until step 4 it had to be the whole type.
 - A name declared twice is an error, but for functions.
 
-`browser`'s source is the generated file of these, `crates/std/browser/browser.ds`: 760 KB. It isn't
+`browser`'s source is 840 KB of these, generated in `crates/std/browser`: a file for each specification that
+defines a type, named as the W3C has it for short (`html.ds`, `dom.ds`, `webgpu.ds`), and `browser.ds` for `document`,
+`window` and what else none of them defines. All of a type's members are in its one file, wherever they're from:
+CSS's properties are in `cssom.ds`. `files.rs` puts them together, as one text. It isn't
 parsed whole. Each member is on a line of its own, so finding a type takes no parser, and **a program is
 given the part of it that its words can reach** (`excerpt`, in `crates/std/src/browser.rs`): the types
 it names, and those that the members it names lead to, each with only those members (and the options that
@@ -182,10 +185,10 @@ is two lines of `Document`, and what `Document` inherits from. A member whose na
 program can't be one it uses. That was simpler than an index beside the file and types parsed as the
 checker asks for them, and nothing after the parser had to change.
 
-- A name that's wrong isn't in the part, so the error that says what was meant asks the whole file for
+- A name that's wrong isn't in the part, so the error that says what was meant asks the whole text for
   the type's members.
 - The hint for a name that isn't defined asks it too.
-- The Playground's download has the file in it: 150 KB compressed.
+- The Playground's download has all of it: 150 KB compressed.
 
 A program can write such a block too, for what's a global in the page. `extern "js" from "pond"` is one for what the
 package `pond` exports (step 6): `[packages]` in `duckstruct.toml` says where that is, as `[libraries]` does for C.
@@ -387,9 +390,9 @@ It's made in these parts, all but the tests in `tools/browser`, and `runt browse
 
 | | Reads | Writes |
 |---|---|---|
-| `generate.mjs` | the W3C's definitions, and MDN's data | `browser.ds`, and `members.tsv`: every member, with what became of it |
+| `generate.mjs` | the W3C's definitions, and MDN's data | `crates/std/browser/*.ds`, and `members.tsv`: every member, with what became of it |
 | `look.mjs` | `members.tsv` | `found.tsv`: which browsers have each |
-| `types.mjs` | `browser.ds` | nothing: it says which members gave another type than they're declared with |
+| `types.mjs` | `crates/std/browser/*.ds` | nothing: it says which members gave another type than they're declared with |
 | `programs.mjs`, which `generate.mjs` runs | the definitions | the `browser_all_...` programs in `tests/browser` |
 | `cargo test --test browser_apis` | the programs in `tests/browser` | `tested.txt`: the members the checker sees them use |
 | `page.mjs` | those three | the page |

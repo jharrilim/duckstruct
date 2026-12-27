@@ -1,0 +1,71 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Media Capabilities: https://w3c.github.io/media-capabilities/
+
+pub extern "js" {
+  type MediaCapabilities {
+    f decoding_info(self, configuration: MediaDecodingConfiguration): Task<Result<MediaCapabilitiesDecodingInfo, BrowserError>> = "decodingInfo"
+    f encoding_info(self, configuration: MediaEncodingConfiguration): Task<Result<MediaCapabilitiesEncodingInfo, BrowserError>> = "encodingInfo"
+  }
+  type AudioConfiguration = {
+    content_type: string = "contentType"
+    channels?: string
+    bitrate?: f64
+    samplerate?: u32
+    spatial_rendering?: boolean = "spatialRendering"
+  }
+  type ColorGamut = "srgb" | "p3" | "rec2020"
+  type HdrMetadataType = "smpteSt2086" | "smpteSt2094-10" | "smpteSt2094-40"
+  type KeySystemTrackConfiguration = {
+    robustness?: string
+    encryption_scheme?: Option<string> = "encryptionScheme"
+  }
+  type MediaCapabilitiesDecodingInfo: MediaCapabilitiesInfo = {
+    key_system_access?: Option<MediaKeySystemAccess> = "keySystemAccess"
+    configuration?: MediaDecodingConfiguration
+  }
+  type MediaCapabilitiesEncodingInfo: MediaCapabilitiesInfo = {
+    configuration?: MediaEncodingConfiguration
+  }
+  type MediaCapabilitiesInfo = {
+    supported: boolean
+    smooth: boolean
+    power_efficient: boolean = "powerEfficient"
+  }
+  type MediaCapabilitiesKeySystemConfiguration = {
+    key_system: string = "keySystem"
+    init_data_type?: string = "initDataType"
+    distinctive_identifier?: MediaKeysRequirement = "distinctiveIdentifier"
+    persistent_state?: MediaKeysRequirement = "persistentState"
+    session_types?: [string] = "sessionTypes"
+    audio?: KeySystemTrackConfiguration
+    video?: KeySystemTrackConfiguration
+  }
+  type MediaConfiguration = {
+    video?: VideoConfiguration
+    audio?: AudioConfiguration
+  }
+  type MediaDecodingConfiguration: MediaConfiguration = {
+    type: MediaDecodingType
+    key_system_configuration?: MediaCapabilitiesKeySystemConfiguration = "keySystemConfiguration"
+  }
+  type MediaDecodingType = "file" | "media-source" | "webrtc"
+  type MediaEncodingConfiguration: MediaConfiguration = {
+    type: MediaEncodingType
+  }
+  type MediaEncodingType = "record" | "webrtc"
+  type TransferFunction = "srgb" | "pq" | "hlg"
+  type VideoConfiguration = {
+    content_type: string = "contentType"
+    width: u32
+    height: u32
+    bitrate: f64
+    framerate: f64
+    has_alpha_channel?: boolean = "hasAlphaChannel"
+    hdr_metadata_type?: HdrMetadataType = "hdrMetadataType"
+    color_gamut?: ColorGamut = "colorGamut"
+    transfer_function?: TransferFunction = "transferFunction"
+    scalability_mode?: string = "scalabilityMode"
+    spatial_scalability?: boolean = "spatialScalability"
+  }
+}

@@ -1,0 +1,113 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebRTC Encoded Transform: https://w3c.github.io/webrtc-encoded-transform/
+
+pub extern "js" {
+  type KeyFrameRequestEvent: Event {
+    f new(type: string, rid?: string): KeyFrameRequestEvent
+    let rid: Option<string>
+  }
+  type RTCEncodedAudioFrame {
+    f new(original_frame: RTCEncodedAudioFrame, options?: RTCEncodedAudioFrameOptions): RTCEncodedAudioFrame
+    data: ArrayBuffer
+    f get_metadata(self): RTCEncodedAudioFrameMetadata = "getMetadata"
+  }
+  type RTCEncodedVideoFrame {
+    f new(original_frame: RTCEncodedVideoFrame, options?: RTCEncodedVideoFrameOptions): RTCEncodedVideoFrame
+    let type: EncodedVideoChunkType
+    data: ArrayBuffer
+    f get_metadata(self): RTCEncodedVideoFrameMetadata = "getMetadata"
+  }
+  type RTCRtpSFrameDecryptor: EventTarget {
+    f new(options: SFrameTransformOptions): RTCRtpSFrameDecryptor
+    f add_decryption_key(self, key: CryptoKey, key_id: f64 | i64): Task<Result<_, BrowserError>> = "addDecryptionKey"
+    f remove_decryption_key(self, key_id: f64 | i64): Task<Result<_, BrowserError>> = "removeDecryptionKey"
+    onerror: Option<f(SFrameTransformErrorEvent)>
+  }
+  type RTCRtpSFrameEncryptor {
+    f new(options: RTCRtpSFrameEncryptorOptions): RTCRtpSFrameEncryptor
+    f set_encryption_key(self, key: CryptoKey, key_id: f64 | i64): Task<Result<_, BrowserError>> = "setEncryptionKey"
+  }
+  type RTCRtpScriptTransform {
+    f new(worker_or_worker_and_parameters: Worker | WorkerAndParameters, options?: JsValue, transfer?: [JsValue]): RTCRtpScriptTransform
+  }
+  type RTCRtpScriptTransformer: EventTarget {
+    let readable: ReadableStream
+    f generate_key_frame(self, rid?: string): Task<Result<_, BrowserError>> = "generateKeyFrame"
+    f send_key_frame_request(self): Task<Result<_, BrowserError>> = "sendKeyFrameRequest"
+    let writable: WritableStream
+    onkeyframerequest: Option<f(KeyFrameRequestEvent)>
+    let options: JsValue
+  }
+  type RTCTransformEvent: Event {
+    let transformer: RTCRtpScriptTransformer
+  }
+  type SFrameDecryptorStream: EventTarget {
+    f new(options: SFrameTransformOptions): SFrameDecryptorStream
+    let readable: ReadableStream
+    let writable: WritableStream
+    f add_decryption_key(self, key: CryptoKey, key_id: f64 | i64): Task<Result<_, BrowserError>> = "addDecryptionKey"
+    f remove_decryption_key(self, key_id: f64 | i64): Task<Result<_, BrowserError>> = "removeDecryptionKey"
+    onerror: Option<f(SFrameTransformErrorEvent)>
+  }
+  type SFrameEncryptorStream {
+    f new(options: SFrameTransformOptions): SFrameEncryptorStream
+    let readable: ReadableStream
+    let writable: WritableStream
+    f set_encryption_key(self, key: CryptoKey, key_id: f64 | i64): Task<Result<_, BrowserError>> = "setEncryptionKey"
+  }
+  type SFrameTransformErrorEvent: Event {
+    f new(type: string, event_init_dict: SFrameTransformErrorEventInit): SFrameTransformErrorEvent
+    let error_type: SFrameTransformErrorEventType = "errorType"
+    let key_id: Option<f64 | i64> = "keyID"
+    let frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame
+  }
+  type RTCEncodedAudioFrameMetadata: RTCEncodedFrameMetadata = {
+    sequence_number?: i32 = "sequenceNumber"
+    audio_level?: f64 = "audioLevel"
+  }
+  type RTCEncodedAudioFrameOptions = {
+    metadata?: RTCEncodedAudioFrameMetadata
+  }
+  type RTCEncodedFrameMetadata = {
+    synchronization_source?: u32 = "synchronizationSource"
+    payload_type?: i32 = "payloadType"
+    contributing_sources?: [u32] = "contributingSources"
+    rtp_timestamp?: u32 = "rtpTimestamp"
+    receive_time?: f64 = "receiveTime"
+    capture_time?: f64 = "captureTime"
+    sender_capture_time_offset?: f64 = "senderCaptureTimeOffset"
+    mime_type?: string = "mimeType"
+  }
+  type RTCEncodedVideoFrameMetadata: RTCEncodedFrameMetadata = {
+    frame_id?: f64 = "frameId"
+    dependencies?: [f64]
+    width?: i32
+    height?: i32
+    spatial_index?: u32 = "spatialIndex"
+    temporal_index?: u32 = "temporalIndex"
+    timestamp?: f64
+  }
+  type RTCEncodedVideoFrameOptions = {
+    metadata?: RTCEncodedVideoFrameMetadata
+  }
+  type RTCRtpSFrameEncryptorOptions: SFrameTransformOptions = {
+    type?: SFrameType
+  }
+  type RTCRtpScriptTransformType = "sframe"
+  type SFrameCipherSuite = "AES_128_CTR_HMAC_SHA256_80" | "AES_128_CTR_HMAC_SHA256_64" | "AES_128_CTR_HMAC_SHA256_32" | "AES_128_GCM_SHA256_128" | "AES_256_GCM_SHA512_128" | "AES_256_CTR_HMAC_SHA512_80" | "AES_256_CTR_HMAC_SHA512_64" | "AES_256_CTR_HMAC_SHA512_32"
+  type SFrameTransformErrorEventInit: EventInit = {
+    error_type: SFrameTransformErrorEventType = "errorType"
+    frame: RTCEncodedVideoFrame | RTCEncodedAudioFrame
+    key_id?: Option<f64 | i64> = "keyID"
+  }
+  type SFrameTransformErrorEventType = "authentication" | "keyID" | "syntax"
+  type SFrameTransformOptions = {
+    cipher_suite: SFrameCipherSuite = "cipherSuite"
+  }
+  type SFrameType = "per-frame" | "per-packet"
+  type WorkerAndParameters = {
+    worker: Worker
+    type?: RTCRtpScriptTransformType
+  }
+}

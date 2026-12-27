@@ -1,0 +1,39 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Resource Timing: https://w3c.github.io/resource-timing/
+
+pub extern "js" {
+  type PerformanceResourceTiming: PerformanceEntry {
+    let initiator_type: string = "initiatorType"
+    let delivery_type: string = "deliveryType"
+    let next_hop_protocol: string = "nextHopProtocol"
+    let worker_start: f64 = "workerStart"
+    let redirect_start: f64 = "redirectStart"
+    let redirect_end: f64 = "redirectEnd"
+    let fetch_start: f64 = "fetchStart"
+    let domain_lookup_start: f64 = "domainLookupStart"
+    let domain_lookup_end: f64 = "domainLookupEnd"
+    let connect_start: f64 = "connectStart"
+    let connect_end: f64 = "connectEnd"
+    let secure_connection_start: f64 = "secureConnectionStart"
+    let request_start: f64 = "requestStart"
+    let final_response_headers_start: f64 = "finalResponseHeadersStart"
+    let first_interim_response_start: f64 = "firstInterimResponseStart"
+    let response_start: f64 = "responseStart"
+    let response_end: f64 = "responseEnd"
+    let worker_router_evaluation_start: f64 = "workerRouterEvaluationStart"
+    let worker_cache_lookup_start: f64 = "workerCacheLookupStart"
+    let worker_matched_source_type: string = "workerMatchedSourceType"
+    let worker_final_source_type: string = "workerFinalSourceType"
+    let transfer_size: f64 = "transferSize"
+    let encoded_body_size: f64 = "encodedBodySize"
+    let decoded_body_size: f64 = "decodedBodySize"
+    let response_status: i32 = "responseStatus"
+    let render_blocking_status: RenderBlockingStatusType = "renderBlockingStatus"
+    let content_type: string = "contentType"
+    let content_encoding: string = "contentEncoding"
+    f to_json(self): JsValue = "toJSON"
+    let server_timing: [PerformanceServerTiming] = "serverTiming"
+  }
+  type RenderBlockingStatusType = "blocking" | "non-blocking"
+}

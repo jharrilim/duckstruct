@@ -1,0 +1,16 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Modern Algorithms in the Web Cryptography API: https://wicg.github.io/webcrypto-modern-algos/
+
+pub extern "js" {
+  type EncapsulatedBits = {
+    shared_key?: ArrayBuffer = "sharedKey"
+    ciphertext?: ArrayBuffer
+  }
+  type EncapsulatedKey = {
+    shared_key?: CryptoKey = "sharedKey"
+    ciphertext?: ArrayBuffer
+  }
+  type KeyFormat = "raw-public" | "raw-private" | "raw-seed" | "raw-secret" | "raw" | "spki" | "pkcs8" | "jwk"
+  type KeyUsage = "encrypt" | "decrypt" | "sign" | "verify" | "deriveKey" | "deriveBits" | "wrapKey" | "unwrapKey" | "encapsulateKey" | "encapsulateBits" | "decapsulateKey" | "decapsulateBits"
+}

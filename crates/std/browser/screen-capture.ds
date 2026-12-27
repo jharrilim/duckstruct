@@ -1,0 +1,36 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Screen Capture: https://w3c.github.io/mediacapture-screen-share/
+
+pub extern "js" {
+  type CaptureController: EventTarget {
+    oncapturedmousechange: Option<f(CapturedMouseEvent)>
+    f get_supported_zoom_levels(self): [i32] = "getSupportedZoomLevels"
+    let zoom_level: Option<i32> = "zoomLevel"
+    f increase_zoom_level(self): Task<Result<_, BrowserError>> = "increaseZoomLevel"
+    f decrease_zoom_level(self): Task<Result<_, BrowserError>> = "decreaseZoomLevel"
+    f reset_zoom_level(self): Task<Result<_, BrowserError>> = "resetZoomLevel"
+    onzoomlevelchange: Option<f(Event)>
+    f new(): CaptureController
+    f forward_wheel(self, element: Option<HTMLElement>): Task<Result<_, BrowserError>> = "forwardWheel"
+    f set_focus_behavior(self, focus_behavior: CaptureStartFocusBehavior) = "setFocusBehavior"
+  }
+  type AudioSelectionPreferenceEnum = "preferred"
+  type CaptureStartFocusBehavior = "focus-capturing-application" | "focus-captured-surface" | "no-focus-change"
+  type DisplayMediaStreamOptions = {
+    video?: boolean | MediaTrackConstraints
+    audio?: boolean | MediaTrackConstraints
+    controller?: CaptureController
+    self_browser_surface?: SelfCapturePreferenceEnum = "selfBrowserSurface"
+    system_audio?: SystemAudioPreferenceEnum = "systemAudio"
+    window_audio?: WindowAudioPreferenceEnum = "windowAudio"
+    surface_switching?: SurfaceSwitchingPreferenceEnum = "surfaceSwitching"
+    monitor_type_surfaces?: MonitorTypeSurfacesEnum = "monitorTypeSurfaces"
+    audio_selection?: AudioSelectionPreferenceEnum = "audioSelection"
+  }
+  type MonitorTypeSurfacesEnum = "include" | "exclude"
+  type SelfCapturePreferenceEnum = "include" | "exclude"
+  type SurfaceSwitchingPreferenceEnum = "include" | "exclude"
+  type SystemAudioPreferenceEnum = "include" | "exclude"
+  type WindowAudioPreferenceEnum = "system" | "window" | "exclude"
+}

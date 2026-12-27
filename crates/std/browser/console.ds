@@ -1,0 +1,27 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Console Standard: https://console.spec.whatwg.org/
+
+pub extern "js" {
+  type console {
+    f assert(condition?: boolean, data: ...JsValue)
+    f clear()
+    f debug(data: ...JsValue)
+    f error(data: ...JsValue)
+    f info(data: ...JsValue)
+    f log(data: ...JsValue)
+    f table(tabular_data?: JsValue, properties?: [string])
+    f trace(data: ...JsValue)
+    f warn(data: ...JsValue)
+    f dir(item?: JsValue, options?: Option<JsValue>)
+    f dirxml(data: ...JsValue)
+    f count(label?: string)
+    f count_reset(label?: string) = "countReset"
+    f group(data: ...JsValue)
+    f group_collapsed(data: ...JsValue) = "groupCollapsed"
+    f group_end() = "groupEnd"
+    f time(label?: string)
+    f time_log(label?: string, data: ...JsValue) = "timeLog"
+    f time_end(label?: string) = "timeEnd"
+  }
+}

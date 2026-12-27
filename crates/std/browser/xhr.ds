@@ -1,0 +1,69 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// XMLHttpRequest Standard: https://xhr.spec.whatwg.org/
+
+pub extern "js" {
+  type FormData {
+    f new(form?: HTMLFormElement, submitter?: Option<HTMLElement>): FormData
+    f append(self, name: string, value: string)
+    f append(self, name: string, blob_value: Blob, filename?: string)
+    f delete(self, name: string)
+    f get(self, name: string): Option<File | string>
+    f get_all(self, name: string): [File | string] = "getAll"
+    f has(self, name: string): boolean
+    f set(self, name: string, value: string)
+    f set(self, name: string, blob_value: Blob, filename?: string)
+    f for(self): [(string, File | string)]
+  }
+  type ProgressEvent: Event {
+    f new(type: string, event_init_dict?: ProgressEventInit): ProgressEvent
+    let length_computable: boolean = "lengthComputable"
+    let loaded: f64
+    let total: f64
+  }
+  type XMLHttpRequest: XMLHttpRequestEventTarget {
+    f set_private_token(self, private_token: PrivateToken) = "setPrivateToken"
+    f new(): XMLHttpRequest
+    onreadystatechange: Option<f(Event)>
+    let UNSENT: i32
+    let OPENED: i32
+    let HEADERS_RECEIVED: i32
+    let LOADING: i32
+    let DONE: i32
+    let ready_state: i32 = "readyState"
+    f open(self, method: string, url: string)
+    f open(self, method: string, url: string, async: boolean, username?: Option<string>, password?: Option<string>)
+    f set_request_header(self, name: string, value: string) = "setRequestHeader"
+    timeout: u32
+    with_credentials: boolean = "withCredentials"
+    let upload: XMLHttpRequestUpload
+    f send(self, body?: Option<Document | Blob | BufferSource | FormData | URLSearchParams | string>)
+    f abort(self)
+    let response_url: string = "responseURL"
+    let status: i32
+    let status_text: string = "statusText"
+    f get_response_header(self, name: string): Option<string> = "getResponseHeader"
+    f get_all_response_headers(self): string = "getAllResponseHeaders"
+    f override_mime_type(self, mime: string) = "overrideMimeType"
+    response_type: XMLHttpRequestResponseType = "responseType"
+    let response: JsValue
+    let response_text: string = "responseText"
+    let response_xml: Option<Document> = "responseXML"
+  }
+  type XMLHttpRequestEventTarget: EventTarget {
+    onloadstart: Option<f(Event)>
+    onprogress: Option<f(Event)>
+    onabort: Option<f(Event)>
+    onerror: Option<f(Event)>
+    onload: Option<f(Event)>
+    ontimeout: Option<f(ProgressEvent)>
+    onloadend: Option<f(ProgressEvent)>
+  }
+  type XMLHttpRequestUpload: XMLHttpRequestEventTarget {}
+  type ProgressEventInit: EventInit = {
+    length_computable?: boolean = "lengthComputable"
+    loaded?: f64
+    total?: f64
+  }
+  type XMLHttpRequestResponseType = "" | "arraybuffer" | "blob" | "document" | "json" | "text"
+}

@@ -1,0 +1,60 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebSerial Standard: https://serial.spec.whatwg.org/
+
+pub extern "js" {
+  type Serial: EventTarget {
+    onconnect: Option<f(Event)>
+    ondisconnect: Option<f(Event)>
+    f get_ports(self): Task<Result<[SerialPort], BrowserError>> = "getPorts"
+    f request_port(self, options?: SerialPortRequestOptions): Task<Result<SerialPort, BrowserError>> = "requestPort"
+  }
+  type SerialPort: EventTarget {
+    onconnect: Option<f(Event)>
+    ondisconnect: Option<f(Event)>
+    let connected: boolean
+    let readable: Option<ReadableStream>
+    let writable: Option<WritableStream>
+    f get_info(self): SerialPortInfo = "getInfo"
+    f open(self, options: SerialOptions): Task<Result<_, BrowserError>>
+    f set_signals(self, signals?: SerialOutputSignals): Task<Result<_, BrowserError>> = "setSignals"
+    f get_signals(self): Task<Result<SerialInputSignals, BrowserError>> = "getSignals"
+    f close(self): Task<Result<_, BrowserError>>
+    f forget(self): Task<Result<_, BrowserError>>
+  }
+  type FlowControlType = "none" | "hardware"
+  type ParityType = "none" | "even" | "odd"
+  type SerialInputSignals = {
+    data_carrier_detect: boolean = "dataCarrierDetect"
+    clear_to_send: boolean = "clearToSend"
+    ring_indicator: boolean = "ringIndicator"
+    data_set_ready: boolean = "dataSetReady"
+  }
+  type SerialOptions = {
+    baud_rate: u32 = "baudRate"
+    data_bits?: i32 = "dataBits"
+    stop_bits?: i32 = "stopBits"
+    parity?: ParityType
+    buffer_size?: u32 = "bufferSize"
+    flow_control?: FlowControlType = "flowControl"
+  }
+  type SerialOutputSignals = {
+    data_terminal_ready?: boolean = "dataTerminalReady"
+    request_to_send?: boolean = "requestToSend"
+    break?: boolean
+  }
+  type SerialPortFilter = {
+    usb_vendor_id?: i32 = "usbVendorId"
+    usb_product_id?: i32 = "usbProductId"
+    bluetooth_service_class_id?: string | u32 = "bluetoothServiceClassId"
+  }
+  type SerialPortInfo = {
+    usb_vendor_id?: i32 = "usbVendorId"
+    usb_product_id?: i32 = "usbProductId"
+    bluetooth_service_class_id?: string | u32 = "bluetoothServiceClassId"
+  }
+  type SerialPortRequestOptions = {
+    filters?: [SerialPortFilter]
+    allowed_bluetooth_service_class_ids?: [string | u32] = "allowedBluetoothServiceClassIds"
+  }
+}

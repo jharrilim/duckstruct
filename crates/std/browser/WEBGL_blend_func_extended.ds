@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_blend_func_extended Extension Specification: https://registry.khronos.org/webgl/extensions/WEBGL_blend_func_extended/
+
+pub extern "js" {
+  type WEBGL_blend_func_extended {
+    let SRC1_COLOR_WEBGL: u32
+    let SRC1_ALPHA_WEBGL: u32
+    let ONE_MINUS_SRC1_COLOR_WEBGL: u32
+    let ONE_MINUS_SRC1_ALPHA_WEBGL: u32
+    let MAX_DUAL_SOURCE_DRAW_BUFFERS_WEBGL: u32
+  }
+}

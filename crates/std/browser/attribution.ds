@@ -1,0 +1,45 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Attribution Level 1: https://w3c.github.io/attribution/
+
+pub extern "js" {
+  type Attribution {
+    let aggregation_services: AttributionAggregationServices = "aggregationServices"
+    f save_impression(self, options: AttributionImpressionOptions): Task<Result<AttributionImpressionResult, BrowserError>> = "saveImpression"
+    f measure_conversion(self, options: AttributionConversionOptions): Task<Result<AttributionConversionResult, BrowserError>> = "measureConversion"
+  }
+  type AttributionAggregationServices {
+    let size: u32
+    f has(self, key: string): boolean
+    f get(self, key: string): Option<AttributionAggregationService>
+    f for(self): [(string, AttributionAggregationService)]
+  }
+  type AttributionAggregationProtocol = "dap-18-histogram"
+  type AttributionAggregationService = {
+    protocol: AttributionAggregationProtocol
+  }
+  type AttributionConversionOptions = {
+    aggregation_service: string = "aggregationService"
+    epsilon?: f64
+    histogram_size: u32 = "histogramSize"
+    lookback_days?: u32 = "lookbackDays"
+    match_values?: [u32] = "matchValues"
+    impression_sites?: [string] = "impressionSites"
+    impression_callers?: [string] = "impressionCallers"
+    credit?: [f64]
+    value?: u32
+    max_value?: u32 = "maxValue"
+  }
+  type AttributionConversionResult = {
+    report: Uint8Array
+  }
+  type AttributionImpressionOptions = {
+    histogram_index: u32 = "histogramIndex"
+    match_value?: u32 = "matchValue"
+    conversion_sites?: [string] = "conversionSites"
+    conversion_callers?: [string] = "conversionCallers"
+    lifetime_days?: u32 = "lifetimeDays"
+    priority?: i32
+  }
+  type AttributionImpressionResult = {}
+}

@@ -1,0 +1,63 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Push API: https://w3c.github.io/push-api/
+
+pub extern "js" {
+  type PushEvent: ExtendableEvent {
+    f new(type: string, event_init_dict?: PushEventInit): PushEvent
+    let data: Option<PushMessageData>
+    let notification: Option<Notification>
+  }
+  type PushManager {
+    let ::supported_content_encodings: [string] = "supportedContentEncodings"
+    f subscribe(self, options?: PushSubscriptionOptionsInit): Task<Result<PushSubscription, BrowserError>>
+    f get_subscription(self): Task<Result<Option<PushSubscription>, BrowserError>> = "getSubscription"
+    f permission_state(self, options?: PushSubscriptionOptionsInit): Task<Result<PermissionState, BrowserError>> = "permissionState"
+  }
+  type PushMessageData {
+    f array_buffer(self): ArrayBuffer = "arrayBuffer"
+    f blob(self): Blob
+    f bytes(self): Uint8Array
+    f json(self): JsValue
+    f text(self): string
+  }
+  type PushSubscription {
+    let endpoint: string
+    let expiration_time: Option<f64> = "expirationTime"
+    let options: PushSubscriptionOptions
+    f get_key(self, name: PushEncryptionKeyName): Option<ArrayBuffer> = "getKey"
+    f unsubscribe(self): Task<Result<boolean, BrowserError>>
+    f to_json(self): PushSubscriptionJSON = "toJSON"
+  }
+  type PushSubscriptionChangeEvent: ExtendableEvent {
+    f new(type: string, event_init_dict?: PushSubscriptionChangeEventInit): PushSubscriptionChangeEvent
+    let new_subscription: Option<PushSubscription> = "newSubscription"
+    let old_subscription: Option<PushSubscription> = "oldSubscription"
+  }
+  type PushSubscriptionOptions {
+    let user_visible_only: boolean = "userVisibleOnly"
+    let application_server_key: Option<ArrayBuffer> = "applicationServerKey"
+  }
+  type PushEncryptionKeyName = "p256dh" | "auth"
+  type PushEventInit: ExtendableEventInit = {
+    data?: Option<BufferSource | string>
+    notification?: Option<Notification>
+  }
+  type PushSubscriptionChangeEventInit: ExtendableEventInit = {
+    new_subscription?: Option<PushSubscription> = "newSubscription"
+    old_subscription?: Option<PushSubscription> = "oldSubscription"
+  }
+  type PushSubscriptionJSON = {
+    endpoint?: string
+    expiration_time?: Option<f64> = "expirationTime"
+    keys?: PushSubscriptionKeys
+  }
+  type PushSubscriptionKeys = {
+    p256dh?: string
+    auth?: string
+  }
+  type PushSubscriptionOptionsInit = {
+    user_visible_only?: boolean = "userVisibleOnly"
+    application_server_key?: Option<BufferSource | string> = "applicationServerKey"
+  }
+}

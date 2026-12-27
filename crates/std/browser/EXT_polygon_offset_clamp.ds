@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_polygon_offset_clamp Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_polygon_offset_clamp/
+
+pub extern "js" {
+  type EXT_polygon_offset_clamp {
+    let POLYGON_OFFSET_CLAMP_EXT: u32
+    f polygon_offset_clamp_ext(self, factor: f64, units: f64, clamp: f64) = "polygonOffsetClampEXT"
+  }
+}

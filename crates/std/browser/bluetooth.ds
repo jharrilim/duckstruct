@@ -1,0 +1,164 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Bluetooth: https://bluetooth.spec.whatwg.org/
+
+pub extern "js" {
+  type Bluetooth: EventTarget {
+    f request_le_scan(self, options?: BluetoothLEScanOptions): Task<Result<BluetoothLEScan, BrowserError>> = "requestLEScan"
+    f get_availability(self): Task<Result<boolean, BrowserError>> = "getAvailability"
+    onavailabilitychanged: Option<f(ValueEvent)>
+    let referring_device: Option<BluetoothDevice> = "referringDevice"
+    f get_devices(self): Task<Result<[BluetoothDevice], BrowserError>> = "getDevices"
+    f request_device(self, options?: RequestDeviceOptions): Task<Result<BluetoothDevice, BrowserError>> = "requestDevice"
+    onadvertisementreceived: Option<f(BluetoothAdvertisingEvent)>
+    ongattserverdisconnected: Option<f(Event)>
+    oncharacteristicvaluechanged: Option<f(Event)>
+    onserviceadded: Option<f(Event)>
+    onservicechanged: Option<f(Event)>
+    onserviceremoved: Option<f(Event)>
+  }
+  type BluetoothAdvertisingEvent: Event {
+    f new(type: string, init: BluetoothAdvertisingEventInit): BluetoothAdvertisingEvent
+    let device: BluetoothDevice
+    let uuids: [string]
+    let name: Option<string>
+    let appearance: Option<i32>
+    let tx_power: Option<i32> = "txPower"
+    let rssi: Option<i32>
+    let manufacturer_data: BluetoothManufacturerDataMap = "manufacturerData"
+    let service_data: BluetoothServiceDataMap = "serviceData"
+  }
+  type BluetoothCharacteristicProperties {
+    let broadcast: boolean
+    let read: boolean
+    let write_without_response: boolean = "writeWithoutResponse"
+    let write: boolean
+    let notify: boolean
+    let indicate: boolean
+    let authenticated_signed_writes: boolean = "authenticatedSignedWrites"
+    let reliable_write: boolean = "reliableWrite"
+    let writable_auxiliaries: boolean = "writableAuxiliaries"
+  }
+  type BluetoothDevice: EventTarget {
+    let id: string
+    let name: Option<string>
+    let gatt: Option<BluetoothRemoteGATTServer>
+    f forget(self): Task<Result<_, BrowserError>>
+    f watch_advertisements(self, options?: WatchAdvertisementsOptions): Task<Result<_, BrowserError>> = "watchAdvertisements"
+    let watching_advertisements: boolean = "watchingAdvertisements"
+    onadvertisementreceived: Option<f(BluetoothAdvertisingEvent)>
+    ongattserverdisconnected: Option<f(Event)>
+    oncharacteristicvaluechanged: Option<f(Event)>
+    onserviceadded: Option<f(Event)>
+    onservicechanged: Option<f(Event)>
+    onserviceremoved: Option<f(Event)>
+  }
+  type BluetoothManufacturerDataMap {
+    let size: u32
+    f has(self, key: i32): boolean
+    f get(self, key: i32): Option<DataView>
+    f for(self): [(i32, DataView)]
+  }
+  type BluetoothPermissionResult: PermissionStatus {
+    devices: [BluetoothDevice]
+  }
+  type BluetoothRemoteGATTCharacteristic: EventTarget {
+    let service: BluetoothRemoteGATTService
+    let uuid: string
+    let properties: BluetoothCharacteristicProperties
+    let value: Option<DataView>
+    f get_descriptor(self, descriptor: string | u32): Task<Result<BluetoothRemoteGATTDescriptor, BrowserError>> = "getDescriptor"
+    f get_descriptors(self, descriptor?: string | u32): Task<Result<[BluetoothRemoteGATTDescriptor], BrowserError>> = "getDescriptors"
+    f read_value(self): Task<Result<DataView, BrowserError>> = "readValue"
+    f write_value(self, value: BufferSource): Task<Result<_, BrowserError>> = "writeValue"
+    f write_value_with_response(self, value: BufferSource): Task<Result<_, BrowserError>> = "writeValueWithResponse"
+    f write_value_without_response(self, value: BufferSource): Task<Result<_, BrowserError>> = "writeValueWithoutResponse"
+    f start_notifications(self): Task<Result<BluetoothRemoteGATTCharacteristic, BrowserError>> = "startNotifications"
+    f stop_notifications(self): Task<Result<BluetoothRemoteGATTCharacteristic, BrowserError>> = "stopNotifications"
+    oncharacteristicvaluechanged: Option<f(Event)>
+  }
+  type BluetoothRemoteGATTDescriptor {
+    let characteristic: BluetoothRemoteGATTCharacteristic
+    let uuid: string
+    let value: Option<DataView>
+    f read_value(self): Task<Result<DataView, BrowserError>> = "readValue"
+    f write_value(self, value: BufferSource): Task<Result<_, BrowserError>> = "writeValue"
+  }
+  type BluetoothRemoteGATTServer {
+    let device: BluetoothDevice
+    let connected: boolean
+    f connect(self): Task<Result<BluetoothRemoteGATTServer, BrowserError>>
+    f disconnect(self)
+    f get_primary_service(self, service: string | u32): Task<Result<BluetoothRemoteGATTService, BrowserError>> = "getPrimaryService"
+    f get_primary_services(self, service?: string | u32): Task<Result<[BluetoothRemoteGATTService], BrowserError>> = "getPrimaryServices"
+  }
+  type BluetoothRemoteGATTService: EventTarget {
+    let device: BluetoothDevice
+    let uuid: string
+    let is_primary: boolean = "isPrimary"
+    f get_characteristic(self, characteristic: string | u32): Task<Result<BluetoothRemoteGATTCharacteristic, BrowserError>> = "getCharacteristic"
+    f get_characteristics(self, characteristic?: string | u32): Task<Result<[BluetoothRemoteGATTCharacteristic], BrowserError>> = "getCharacteristics"
+    f get_included_service(self, service: string | u32): Task<Result<BluetoothRemoteGATTService, BrowserError>> = "getIncludedService"
+    f get_included_services(self, service?: string | u32): Task<Result<[BluetoothRemoteGATTService], BrowserError>> = "getIncludedServices"
+    oncharacteristicvaluechanged: Option<f(Event)>
+    onserviceadded: Option<f(Event)>
+    onservicechanged: Option<f(Event)>
+    onserviceremoved: Option<f(Event)>
+  }
+  type BluetoothServiceDataMap {
+    let size: u32
+    f has(self, key: string): boolean
+    f get(self, key: string): Option<DataView>
+    f for(self): [(string, DataView)]
+  }
+  type BluetoothUUID {
+    f get_service(name: string | u32): string = "getService"
+    f get_characteristic(name: string | u32): string = "getCharacteristic"
+    f get_descriptor(name: string | u32): string = "getDescriptor"
+    f canonical_uuid(alias: u32): string = "canonicalUUID"
+  }
+  type ValueEvent: Event {
+    f new(type: string, init_dict?: ValueEventInit): ValueEvent
+    let value: JsValue
+  }
+  type BluetoothAdvertisingEventInit: EventInit = {
+    device: BluetoothDevice
+    uuids?: [string | u32]
+    name?: string
+    appearance?: i32
+    tx_power?: i32 = "txPower"
+    rssi?: i32
+    manufacturer_data?: BluetoothManufacturerDataMap = "manufacturerData"
+    service_data?: BluetoothServiceDataMap = "serviceData"
+  }
+  type BluetoothDataFilterInit = {
+    data_prefix?: BufferSource = "dataPrefix"
+    mask?: BufferSource
+  }
+  type BluetoothLEScanFilterInit = {
+    services?: [string | u32]
+    name?: string
+    name_prefix?: string = "namePrefix"
+    manufacturer_data?: [BluetoothManufacturerDataFilterInit] = "manufacturerData"
+    service_data?: [BluetoothServiceDataFilterInit] = "serviceData"
+  }
+  type BluetoothManufacturerDataFilterInit: BluetoothDataFilterInit = {
+    company_identifier: i32 = "companyIdentifier"
+  }
+  type BluetoothServiceDataFilterInit: BluetoothDataFilterInit = {
+    service: string | u32
+  }
+  type RequestDeviceOptions = {
+    filters?: [BluetoothLEScanFilterInit]
+    exclusion_filters?: [BluetoothLEScanFilterInit] = "exclusionFilters"
+    optional_services?: [string | u32] = "optionalServices"
+    optional_manufacturer_data?: [i32] = "optionalManufacturerData"
+    accept_all_devices?: boolean = "acceptAllDevices"
+  }
+  type ValueEventInit: EventInit = {
+    value?: JsValue
+  }
+  type WatchAdvertisementsOptions = {
+    signal?: AbortSignal
+  }
+}

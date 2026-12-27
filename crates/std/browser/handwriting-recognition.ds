@@ -1,0 +1,65 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Handwriting Recognition API: https://wicg.github.io/handwriting-recognition/
+
+pub extern "js" {
+  type HandwritingDrawing {
+    f add_stroke(self, stroke: HandwritingStroke) = "addStroke"
+    f remove_stroke(self, stroke: HandwritingStroke) = "removeStroke"
+    f clear(self)
+    f get_strokes(self): [HandwritingStroke] = "getStrokes"
+    f get_prediction(self): Task<Result<[HandwritingPrediction], BrowserError>> = "getPrediction"
+  }
+  type HandwritingRecognizer {
+    f start_drawing(self, hints?: HandwritingHints): HandwritingDrawing = "startDrawing"
+    f finish(self)
+  }
+  type HandwritingStroke {
+    f new(): HandwritingStroke
+    f add_point(self, point: HandwritingPoint) = "addPoint"
+    f get_points(self): [HandwritingPoint] = "getPoints"
+    f clear(self)
+  }
+  type HandwritingDrawingSegment = {
+    stroke_index: u32 = "strokeIndex"
+    begin_point_index: u32 = "beginPointIndex"
+    end_point_index: u32 = "endPointIndex"
+  }
+  type HandwritingHints = {
+    recognition_type?: string = "recognitionType"
+    input_type?: string = "inputType"
+    text_context?: string = "textContext"
+    alternatives?: u32
+  }
+  type HandwritingHintsQueryResult = {
+    recognition_type?: [HandwritingRecognitionType] = "recognitionType"
+    input_type?: [HandwritingInputType] = "inputType"
+    text_context?: boolean = "textContext"
+    alternatives?: boolean
+  }
+  type HandwritingInputType = "mouse" | "stylus" | "touch"
+  type HandwritingModelConstraint = {
+    languages: [string]
+  }
+  type HandwritingPoint = {
+    x: f64
+    y: f64
+    t?: f64
+  }
+  type HandwritingPrediction = {
+    text: string
+    segmentation_result?: [HandwritingSegment] = "segmentationResult"
+  }
+  type HandwritingRecognitionType = "text" | "per-character"
+  type HandwritingRecognizerQueryResult = {
+    text_alternatives?: boolean = "textAlternatives"
+    text_segmentation?: boolean = "textSegmentation"
+    hints?: HandwritingHintsQueryResult
+  }
+  type HandwritingSegment = {
+    grapheme: string
+    begin_index: u32 = "beginIndex"
+    end_index: u32 = "endIndex"
+    drawing_segments: [HandwritingDrawingSegment] = "drawingSegments"
+  }
+}

@@ -1,0 +1,22 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// The HTML Geolocation Element: https://wicg.github.io/PEPC/geolocation-element.html
+
+pub extern "js" {
+  type HTMLGeolocationElement: HTMLElement {
+    f new(): HTMLGeolocationElement
+    let position: Option<GeolocationPosition>
+    let error: Option<GeolocationPositionError>
+    autolocate: boolean
+    watch: boolean
+    onlocation: Option<f(Event)>
+    let is_valid: boolean = "isValid"
+    let invalid_reason: ActivationBlockersMixinBlockerReason = "invalidReason"
+    onvalidationstatuschange: Option<f(Event)>
+    let initial_permission_status: PermissionState = "initialPermissionStatus"
+    let permission_status: PermissionState = "permissionStatus"
+    onpromptaction: Option<f(Event)>
+    onpromptdismiss: Option<f(Event)>
+  }
+  type ActivationBlockersMixinBlockerReason = "" | "illegal_subframe" | "unsuccessful_registration" | "recently_attached" | "intersection_changed" | "intersection_out_of_viewport_or_clipped" | "intersection_occluded_or_distorted" | "style_invalid" | "type_invalid"
+}

@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_depth_clamp Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_depth_clamp/
+
+pub extern "js" {
+  type EXT_depth_clamp {
+    let DEPTH_CLAMP_EXT: u32
+  }
+}

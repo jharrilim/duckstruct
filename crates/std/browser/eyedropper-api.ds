@@ -1,0 +1,16 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// EyeDropper API: https://wicg.github.io/eyedropper-api/
+
+pub extern "js" {
+  type EyeDropper {
+    f new(): EyeDropper
+    f open(self, options?: ColorSelectionOptions): Task<Result<ColorSelectionResult, BrowserError>>
+  }
+  type ColorSelectionOptions = {
+    signal?: AbortSignal
+  }
+  type ColorSelectionResult = {
+    s_rgb_hex?: string = "sRGBHex"
+  }
+}

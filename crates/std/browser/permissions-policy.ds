@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Permissions Policy: https://w3c.github.io/webappsec-permissions-policy/
+
+pub extern "js" {
+  type PermissionsPolicy {
+    f allows_feature(self, feature: string, origin?: string): boolean = "allowsFeature"
+    f features(self): [string]
+    f allowed_features(self): [string] = "allowedFeatures"
+    f get_allowlist_for_feature(self, feature: string): [string] = "getAllowlistForFeature"
+  }
+}

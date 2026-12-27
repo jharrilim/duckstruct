@@ -1,0 +1,552 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Neural Network API: https://webmachinelearning.github.io/webnn/
+
+pub extern "js" {
+  type ML {
+    f create_context(self, options?: MLContextOptions): Task<Result<MLContext, BrowserError>> = "createContext"
+    f create_context(self, gpu_device: GPUDevice): Task<Result<MLContext, BrowserError>> = "createContext"
+  }
+  type MLContext {
+    f dispatch(self, graph: MLGraph, inputs: Map<string, MLTensor>, outputs: Map<string, MLTensor>)
+    f create_tensor(self, descriptor: MLTensorDescriptor): Task<Result<MLTensor, BrowserError>> = "createTensor"
+    f create_exportable_tensor(self, descriptor: MLTensorDescriptor, gpu_device: GPUDevice): Task<Result<MLTensor, BrowserError>> = "createExportableTensor"
+    f create_constant_tensor(self, descriptor: MLOperandDescriptor, input_data: BufferSource): Task<Result<MLTensor, BrowserError>> = "createConstantTensor"
+    f read_tensor(self, tensor: MLTensor): Task<Result<ArrayBuffer, BrowserError>> = "readTensor"
+    f read_tensor(self, tensor: MLTensor, output_data: BufferSource): Task<Result<_, BrowserError>> = "readTensor"
+    f write_tensor(self, tensor: MLTensor, input_data: BufferSource) = "writeTensor"
+    f export_to_gpu(self, tensor: MLTensor): GPUBuffer = "exportToGPU"
+    f op_support_limits(self): MLOpSupportLimits = "opSupportLimits"
+    f destroy(self)
+    let accelerated: boolean
+    let lost: Task<Result<MLContextLostInfo, BrowserError>>
+  }
+  type MLGraph {
+    f destroy(self)
+  }
+  type MLGraphBuilder {
+    f new(context: MLContext): MLGraphBuilder
+    f input(self, name: string, descriptor: MLOperandDescriptor): MLOperand
+    f constant(self, descriptor: MLOperandDescriptor, buffer: BufferSource): MLOperand
+    f constant(self, data_type: MLOperandDataType, value: i64 | f64): MLOperand
+    f constant(self, tensor: MLTensor): MLOperand
+    f build(self, outputs: Map<string, MLOperand>): Task<Result<MLGraph, BrowserError>>
+    f arg_min(self, input: MLOperand, axis: u32, options?: MLArgMinMaxOptions): MLOperand = "argMin"
+    f arg_max(self, input: MLOperand, axis: u32, options?: MLArgMinMaxOptions): MLOperand = "argMax"
+    f batch_normalization(self, input: MLOperand, mean: MLOperand, variance: MLOperand, options?: MLBatchNormalizationOptions): MLOperand = "batchNormalization"
+    f cast(self, input: MLOperand, data_type: MLOperandDataType, options?: MLOperatorOptions): MLOperand
+    f clamp(self, input: MLOperand, options?: MLClampOptions): MLOperand
+    f concat(self, inputs: [MLOperand], axis: u32, options?: MLOperatorOptions): MLOperand
+    f conv2d(self, input: MLOperand, filter: MLOperand, options?: MLConv2dOptions): MLOperand
+    f conv_transpose2d(self, input: MLOperand, filter: MLOperand, options?: MLConvTranspose2dOptions): MLOperand = "convTranspose2d"
+    f cumulative_sum(self, input: MLOperand, axis: u32, options?: MLCumulativeSumOptions): MLOperand = "cumulativeSum"
+    f add(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand
+    f sub(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand
+    f mul(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand
+    f div(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand
+    f max(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand
+    f min(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand
+    f pow(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand
+    f equal(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand
+    f not_equal(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand = "notEqual"
+    f greater(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand
+    f greater_or_equal(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand = "greaterOrEqual"
+    f lesser(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand
+    f lesser_or_equal(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand = "lesserOrEqual"
+    f logical_not(self, a: MLOperand, options?: MLOperatorOptions): MLOperand = "logicalNot"
+    f logical_and(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand = "logicalAnd"
+    f logical_or(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand = "logicalOr"
+    f logical_xor(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand = "logicalXor"
+    f is_nan(self, a: MLOperand, options?: MLOperatorOptions): MLOperand = "isNaN"
+    f is_infinite(self, a: MLOperand, options?: MLOperatorOptions): MLOperand = "isInfinite"
+    f abs(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f ceil(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f cos(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f erf(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f exp(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f floor(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f identity(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f log(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f neg(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f reciprocal(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f round_even(self, input: MLOperand, options?: MLOperatorOptions): MLOperand = "roundEven"
+    f sin(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f sign(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f sqrt(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f tan(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f dequantize_linear(self, input: MLOperand, scale: MLOperand, zero_point: MLOperand, options?: MLOperatorOptions): MLOperand = "dequantizeLinear"
+    f quantize_linear(self, input: MLOperand, scale: MLOperand, zero_point: MLOperand, options?: MLOperatorOptions): MLOperand = "quantizeLinear"
+    f elu(self, input: MLOperand, options?: MLEluOptions): MLOperand
+    f expand(self, input: MLOperand, new_shape: [u32], options?: MLOperatorOptions): MLOperand
+    f gather(self, input: MLOperand, indices: MLOperand, options?: MLGatherOptions): MLOperand
+    f gather_elements(self, input: MLOperand, indices: MLOperand, options?: MLGatherOptions): MLOperand = "gatherElements"
+    f gather_nd(self, input: MLOperand, indices: MLOperand, options?: MLOperatorOptions): MLOperand = "gatherND"
+    f gelu(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f gemm(self, a: MLOperand, b: MLOperand, options?: MLGemmOptions): MLOperand
+    f gru(self, input: MLOperand, weight: MLOperand, recurrent_weight: MLOperand, steps: u32, hidden_size: u32, options?: MLGruOptions): [MLOperand]
+    f gru_cell(self, input: MLOperand, weight: MLOperand, recurrent_weight: MLOperand, hidden_state: MLOperand, hidden_size: u32, options?: MLGruCellOptions): MLOperand = "gruCell"
+    f hard_sigmoid(self, input: MLOperand, options?: MLHardSigmoidOptions): MLOperand = "hardSigmoid"
+    f hard_swish(self, input: MLOperand, options?: MLOperatorOptions): MLOperand = "hardSwish"
+    f instance_normalization(self, input: MLOperand, options?: MLInstanceNormalizationOptions): MLOperand = "instanceNormalization"
+    f layer_normalization(self, input: MLOperand, options?: MLLayerNormalizationOptions): MLOperand = "layerNormalization"
+    f leaky_relu(self, input: MLOperand, options?: MLLeakyReluOptions): MLOperand = "leakyRelu"
+    f linear(self, input: MLOperand, options?: MLLinearOptions): MLOperand
+    f lstm(self, input: MLOperand, weight: MLOperand, recurrent_weight: MLOperand, steps: u32, hidden_size: u32, options?: MLLstmOptions): [MLOperand]
+    f lstm_cell(self, input: MLOperand, weight: MLOperand, recurrent_weight: MLOperand, hidden_state: MLOperand, cell_state: MLOperand, hidden_size: u32, options?: MLLstmCellOptions): [MLOperand] = "lstmCell"
+    f matmul(self, a: MLOperand, b: MLOperand, options?: MLOperatorOptions): MLOperand
+    f pad(self, input: MLOperand, beginning_padding: [u32], ending_padding: [u32], options?: MLPadOptions): MLOperand
+    f average_pool2d(self, input: MLOperand, options?: MLPool2dOptions): MLOperand = "averagePool2d"
+    f l2_pool2d(self, input: MLOperand, options?: MLPool2dOptions): MLOperand = "l2Pool2d"
+    f max_pool2d(self, input: MLOperand, options?: MLPool2dOptions): MLOperand = "maxPool2d"
+    f prelu(self, input: MLOperand, slope: MLOperand, options?: MLOperatorOptions): MLOperand
+    f reduce_l1(self, input: MLOperand, options?: MLReduceOptions): MLOperand = "reduceL1"
+    f reduce_l2(self, input: MLOperand, options?: MLReduceOptions): MLOperand = "reduceL2"
+    f reduce_log_sum(self, input: MLOperand, options?: MLReduceOptions): MLOperand = "reduceLogSum"
+    f reduce_log_sum_exp(self, input: MLOperand, options?: MLReduceOptions): MLOperand = "reduceLogSumExp"
+    f reduce_max(self, input: MLOperand, options?: MLReduceOptions): MLOperand = "reduceMax"
+    f reduce_mean(self, input: MLOperand, options?: MLReduceOptions): MLOperand = "reduceMean"
+    f reduce_min(self, input: MLOperand, options?: MLReduceOptions): MLOperand = "reduceMin"
+    f reduce_product(self, input: MLOperand, options?: MLReduceOptions): MLOperand = "reduceProduct"
+    f reduce_sum(self, input: MLOperand, options?: MLReduceOptions): MLOperand = "reduceSum"
+    f reduce_sum_square(self, input: MLOperand, options?: MLReduceOptions): MLOperand = "reduceSumSquare"
+    f relu(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f resample2d(self, input: MLOperand, options?: MLResample2dOptions): MLOperand
+    f reshape(self, input: MLOperand, new_shape: [u32], options?: MLOperatorOptions): MLOperand
+    f reverse(self, input: MLOperand, options?: MLReverseOptions): MLOperand
+    f scatter_elements(self, input: MLOperand, indices: MLOperand, updates: MLOperand, options?: MLScatterOptions): MLOperand = "scatterElements"
+    f scatter_nd(self, input: MLOperand, indices: MLOperand, updates: MLOperand, options?: MLOperatorOptions): MLOperand = "scatterND"
+    f sigmoid(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f slice(self, input: MLOperand, starts: [u32], sizes: [u32], options?: MLSliceOptions): MLOperand
+    f softmax(self, input: MLOperand, axis: u32, options?: MLOperatorOptions): MLOperand
+    f softplus(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f softsign(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f split(self, input: MLOperand, splits: u32 | [u32], options?: MLSplitOptions): [MLOperand]
+    f tanh(self, input: MLOperand, options?: MLOperatorOptions): MLOperand
+    f tile(self, input: MLOperand, repetitions: [u32], options?: MLOperatorOptions): MLOperand
+    f transpose(self, input: MLOperand, options?: MLTransposeOptions): MLOperand
+    f triangular(self, input: MLOperand, options?: MLTriangularOptions): MLOperand
+    f where(self, condition: MLOperand, true_value: MLOperand, false_value: MLOperand, options?: MLOperatorOptions): MLOperand
+  }
+  type MLOperand {
+    let data_type: MLOperandDataType = "dataType"
+    let shape: [u32]
+  }
+  type MLTensor {
+    let data_type: MLOperandDataType = "dataType"
+    let shape: [u32]
+    let readable: boolean
+    let writable: boolean
+    let constant: boolean
+    f destroy(self)
+  }
+  type MLArgMinMaxOptions: MLOperatorOptions = {
+    keep_dimensions?: boolean = "keepDimensions"
+    output_data_type?: MLOperandDataType = "outputDataType"
+  }
+  type MLBatchNormalizationOptions: MLOperatorOptions = {
+    scale?: MLOperand
+    bias?: MLOperand
+    axis?: u32
+    epsilon?: f64
+  }
+  type MLBatchNormalizationSupportLimits = {
+    input?: MLTensorLimits
+    mean?: MLTensorLimits
+    variance?: MLTensorLimits
+    scale?: MLTensorLimits
+    bias?: MLTensorLimits
+    output?: MLTensorLimits
+  }
+  type MLBinarySupportLimits = {
+    a?: MLTensorLimits
+    b?: MLTensorLimits
+    output?: MLTensorLimits
+  }
+  type MLClampOptions: MLOperatorOptions = {
+    min_value?: i64 | f64 = "minValue"
+    max_value?: i64 | f64 = "maxValue"
+  }
+  type MLConcatSupportLimits = {
+    inputs?: MLTensorLimits
+    output?: MLTensorLimits
+  }
+  type MLContextLostInfo = {
+    message?: string
+  }
+  type MLContextOptions = {
+    power_preference?: MLPowerPreference = "powerPreference"
+    accelerated?: boolean
+  }
+  type MLConv2dFilterOperandLayout = "oihw" | "hwio" | "ohwi" | "ihwo"
+  type MLConv2dOptions: MLOperatorOptions = {
+    padding?: [u32]
+    strides?: [u32]
+    dilations?: [u32]
+    groups?: u32
+    input_layout?: MLInputOperandLayout = "inputLayout"
+    filter_layout?: MLConv2dFilterOperandLayout = "filterLayout"
+    bias?: MLOperand
+  }
+  type MLConv2dSupportLimits = {
+    input?: MLTensorLimits
+    filter?: MLTensorLimits
+    bias?: MLTensorLimits
+    output?: MLTensorLimits
+  }
+  type MLConvTranspose2dFilterOperandLayout = "iohw" | "hwoi" | "ohwi"
+  type MLConvTranspose2dOptions: MLOperatorOptions = {
+    padding?: [u32]
+    strides?: [u32]
+    dilations?: [u32]
+    output_padding?: [u32] = "outputPadding"
+    output_sizes?: [u32] = "outputSizes"
+    groups?: u32
+    input_layout?: MLInputOperandLayout = "inputLayout"
+    filter_layout?: MLConvTranspose2dFilterOperandLayout = "filterLayout"
+    bias?: MLOperand
+  }
+  type MLCumulativeSumOptions: MLOperatorOptions = {
+    exclusive?: boolean
+    reversed?: boolean
+  }
+  type MLEluOptions: MLOperatorOptions = {
+    alpha?: f64
+  }
+  type MLGatherOptions: MLOperatorOptions = {
+    axis?: u32
+  }
+  type MLGatherSupportLimits = {
+    input?: MLTensorLimits
+    indices?: MLTensorLimits
+    output?: MLTensorLimits
+  }
+  type MLGemmOptions: MLOperatorOptions = {
+    c?: MLOperand
+    alpha?: f64
+    beta?: f64
+    a_transpose?: boolean = "aTranspose"
+    b_transpose?: boolean = "bTranspose"
+  }
+  type MLGemmSupportLimits = {
+    a?: MLTensorLimits
+    b?: MLTensorLimits
+    c?: MLTensorLimits
+    output?: MLTensorLimits
+  }
+  type MLGruCellOptions: MLOperatorOptions = {
+    bias?: MLOperand
+    recurrent_bias?: MLOperand = "recurrentBias"
+    reset_after?: boolean = "resetAfter"
+    layout?: MLGruWeightLayout
+    activations?: [MLRecurrentNetworkActivation]
+  }
+  type MLGruCellSupportLimits = {
+    input?: MLTensorLimits
+    weight?: MLTensorLimits
+    recurrent_weight?: MLTensorLimits = "recurrentWeight"
+    hidden_state?: MLTensorLimits = "hiddenState"
+    bias?: MLTensorLimits
+    recurrent_bias?: MLTensorLimits = "recurrentBias"
+    output?: MLTensorLimits
+  }
+  type MLGruOptions: MLOperatorOptions = {
+    bias?: MLOperand
+    recurrent_bias?: MLOperand = "recurrentBias"
+    initial_hidden_state?: MLOperand = "initialHiddenState"
+    reset_after?: boolean = "resetAfter"
+    return_sequence?: boolean = "returnSequence"
+    direction?: MLRecurrentNetworkDirection
+    layout?: MLGruWeightLayout
+    activations?: [MLRecurrentNetworkActivation]
+  }
+  type MLGruSupportLimits = {
+    input?: MLTensorLimits
+    weight?: MLTensorLimits
+    recurrent_weight?: MLTensorLimits = "recurrentWeight"
+    bias?: MLTensorLimits
+    recurrent_bias?: MLTensorLimits = "recurrentBias"
+    initial_hidden_state?: MLTensorLimits = "initialHiddenState"
+    output0?: MLTensorLimits
+    output1?: MLTensorLimits
+  }
+  type MLGruWeightLayout = "zrn" | "rzn"
+  type MLHardSigmoidOptions: MLOperatorOptions = {
+    alpha?: f64
+    beta?: f64
+  }
+  type MLInputOperandLayout = "nchw" | "nhwc"
+  type MLInstanceNormalizationOptions: MLOperatorOptions = {
+    scale?: MLOperand
+    bias?: MLOperand
+    epsilon?: f64
+    layout?: MLInputOperandLayout
+  }
+  type MLInterpolationMode = "nearest-neighbor" | "linear"
+  type MLLayerNormalizationOptions: MLOperatorOptions = {
+    scale?: MLOperand
+    bias?: MLOperand
+    axes?: [u32]
+    epsilon?: f64
+  }
+  type MLLeakyReluOptions: MLOperatorOptions = {
+    alpha?: f64
+  }
+  type MLLinearOptions: MLOperatorOptions = {
+    alpha?: f64
+    beta?: f64
+  }
+  type MLLogicalNotSupportLimits = {
+    a?: MLTensorLimits
+    output?: MLTensorLimits
+  }
+  type MLLstmCellOptions: MLOperatorOptions = {
+    bias?: MLOperand
+    recurrent_bias?: MLOperand = "recurrentBias"
+    peephole_weight?: MLOperand = "peepholeWeight"
+    layout?: MLLstmWeightLayout
+    activations?: [MLRecurrentNetworkActivation]
+  }
+  type MLLstmCellSupportLimits = {
+    input?: MLTensorLimits
+    weight?: MLTensorLimits
+    recurrent_weight?: MLTensorLimits = "recurrentWeight"
+    hidden_state?: MLTensorLimits = "hiddenState"
+    cell_state?: MLTensorLimits = "cellState"
+    bias?: MLTensorLimits
+    recurrent_bias?: MLTensorLimits = "recurrentBias"
+    peephole_weight?: MLTensorLimits = "peepholeWeight"
+    output0?: MLTensorLimits
+    output1?: MLTensorLimits
+  }
+  type MLLstmOptions: MLOperatorOptions = {
+    bias?: MLOperand
+    recurrent_bias?: MLOperand = "recurrentBias"
+    peephole_weight?: MLOperand = "peepholeWeight"
+    initial_hidden_state?: MLOperand = "initialHiddenState"
+    initial_cell_state?: MLOperand = "initialCellState"
+    return_sequence?: boolean = "returnSequence"
+    direction?: MLRecurrentNetworkDirection
+    layout?: MLLstmWeightLayout
+    activations?: [MLRecurrentNetworkActivation]
+  }
+  type MLLstmSupportLimits = {
+    input?: MLTensorLimits
+    weight?: MLTensorLimits
+    recurrent_weight?: MLTensorLimits = "recurrentWeight"
+    bias?: MLTensorLimits
+    recurrent_bias?: MLTensorLimits = "recurrentBias"
+    peephole_weight?: MLTensorLimits = "peepholeWeight"
+    initial_hidden_state?: MLTensorLimits = "initialHiddenState"
+    initial_cell_state?: MLTensorLimits = "initialCellState"
+    output0?: MLTensorLimits
+    output1?: MLTensorLimits
+    output2?: MLTensorLimits
+  }
+  type MLLstmWeightLayout = "iofg" | "ifgo"
+  type MLNormalizationSupportLimits = {
+    input?: MLTensorLimits
+    scale?: MLTensorLimits
+    bias?: MLTensorLimits
+    output?: MLTensorLimits
+  }
+  type MLOpSupportLimits = {
+    preferred_input_layout?: MLInputOperandLayout = "preferredInputLayout"
+    max_tensor_byte_length?: f64 = "maxTensorByteLength"
+    input?: MLTensorLimits
+    constant?: MLTensorLimits
+    output?: MLTensorLimits
+    arg_min?: MLSingleInputSupportLimits = "argMin"
+    arg_max?: MLSingleInputSupportLimits = "argMax"
+    batch_normalization?: MLBatchNormalizationSupportLimits = "batchNormalization"
+    cast?: MLSingleInputSupportLimits
+    clamp?: MLSingleInputSupportLimits
+    concat?: MLConcatSupportLimits
+    conv2d?: MLConv2dSupportLimits
+    conv_transpose2d?: MLConv2dSupportLimits = "convTranspose2d"
+    cumulative_sum?: MLSingleInputSupportLimits = "cumulativeSum"
+    add?: MLBinarySupportLimits
+    sub?: MLBinarySupportLimits
+    mul?: MLBinarySupportLimits
+    div?: MLBinarySupportLimits
+    max?: MLBinarySupportLimits
+    min?: MLBinarySupportLimits
+    pow?: MLBinarySupportLimits
+    equal?: MLBinarySupportLimits
+    not_equal?: MLBinarySupportLimits = "notEqual"
+    greater?: MLBinarySupportLimits
+    greater_or_equal?: MLBinarySupportLimits = "greaterOrEqual"
+    lesser?: MLBinarySupportLimits
+    lesser_or_equal?: MLBinarySupportLimits = "lesserOrEqual"
+    logical_not?: MLLogicalNotSupportLimits = "logicalNot"
+    logical_and?: MLBinarySupportLimits = "logicalAnd"
+    logical_or?: MLBinarySupportLimits = "logicalOr"
+    logical_xor?: MLBinarySupportLimits = "logicalXor"
+    is_nan?: MLLogicalNotSupportLimits = "isNaN"
+    is_infinite?: MLLogicalNotSupportLimits = "isInfinite"
+    abs?: MLSingleInputSupportLimits
+    ceil?: MLSingleInputSupportLimits
+    cos?: MLSingleInputSupportLimits
+    erf?: MLSingleInputSupportLimits
+    exp?: MLSingleInputSupportLimits
+    floor?: MLSingleInputSupportLimits
+    identity?: MLSingleInputSupportLimits
+    log?: MLSingleInputSupportLimits
+    neg?: MLSingleInputSupportLimits
+    reciprocal?: MLSingleInputSupportLimits
+    round_even?: MLSingleInputSupportLimits = "roundEven"
+    sin?: MLSingleInputSupportLimits
+    sign?: MLSingleInputSupportLimits
+    sqrt?: MLSingleInputSupportLimits
+    tan?: MLSingleInputSupportLimits
+    dequantize_linear?: MLQuantizeDequantizeLinearSupportLimits = "dequantizeLinear"
+    quantize_linear?: MLQuantizeDequantizeLinearSupportLimits = "quantizeLinear"
+    elu?: MLSingleInputSupportLimits
+    expand?: MLSingleInputSupportLimits
+    gather?: MLGatherSupportLimits
+    gather_elements?: MLGatherSupportLimits = "gatherElements"
+    gather_nd?: MLGatherSupportLimits = "gatherND"
+    gelu?: MLSingleInputSupportLimits
+    gemm?: MLGemmSupportLimits
+    gru?: MLGruSupportLimits
+    gru_cell?: MLGruCellSupportLimits = "gruCell"
+    hard_sigmoid?: MLSingleInputSupportLimits = "hardSigmoid"
+    hard_swish?: MLSingleInputSupportLimits = "hardSwish"
+    instance_normalization?: MLNormalizationSupportLimits = "instanceNormalization"
+    layer_normalization?: MLNormalizationSupportLimits = "layerNormalization"
+    leaky_relu?: MLSingleInputSupportLimits = "leakyRelu"
+    linear?: MLSingleInputSupportLimits
+    lstm?: MLLstmSupportLimits
+    lstm_cell?: MLLstmCellSupportLimits = "lstmCell"
+    matmul?: MLBinarySupportLimits
+    pad?: MLSingleInputSupportLimits
+    average_pool2d?: MLSingleInputSupportLimits = "averagePool2d"
+    l2_pool2d?: MLSingleInputSupportLimits = "l2Pool2d"
+    max_pool2d?: MLSingleInputSupportLimits = "maxPool2d"
+    prelu?: MLPreluSupportLimits
+    reduce_l1?: MLSingleInputSupportLimits = "reduceL1"
+    reduce_l2?: MLSingleInputSupportLimits = "reduceL2"
+    reduce_log_sum?: MLSingleInputSupportLimits = "reduceLogSum"
+    reduce_log_sum_exp?: MLSingleInputSupportLimits = "reduceLogSumExp"
+    reduce_max?: MLSingleInputSupportLimits = "reduceMax"
+    reduce_mean?: MLSingleInputSupportLimits = "reduceMean"
+    reduce_min?: MLSingleInputSupportLimits = "reduceMin"
+    reduce_product?: MLSingleInputSupportLimits = "reduceProduct"
+    reduce_sum?: MLSingleInputSupportLimits = "reduceSum"
+    reduce_sum_square?: MLSingleInputSupportLimits = "reduceSumSquare"
+    relu?: MLSingleInputSupportLimits
+    resample2d?: MLSingleInputSupportLimits
+    reshape?: MLSingleInputSupportLimits
+    reverse?: MLSingleInputSupportLimits
+    scatter_elements?: MLScatterSupportLimits = "scatterElements"
+    scatter_nd?: MLScatterSupportLimits = "scatterND"
+    sigmoid?: MLSingleInputSupportLimits
+    slice?: MLSingleInputSupportLimits
+    softmax?: MLSingleInputSupportLimits
+    softplus?: MLSingleInputSupportLimits
+    softsign?: MLSingleInputSupportLimits
+    split?: MLSplitSupportLimits
+    tanh?: MLSingleInputSupportLimits
+    tile?: MLSingleInputSupportLimits
+    transpose?: MLSingleInputSupportLimits
+    triangular?: MLSingleInputSupportLimits
+    where?: MLWhereSupportLimits
+  }
+  type MLOperandDataType = "float32" | "float16" | "int32" | "uint32" | "int64" | "uint64" | "int8" | "uint8" | "bfloat16" | "float8e4m3"
+  type MLOperandDescriptor = {
+    data_type: MLOperandDataType = "dataType"
+    shape: [u32]
+  }
+  type MLOperatorOptions = {
+    label?: string
+  }
+  type MLPadOptions: MLOperatorOptions = {
+    mode?: MLPaddingMode
+    value?: i64 | f64
+  }
+  type MLPaddingMode = "constant" | "edge" | "reflection"
+  type MLPool2dOptions: MLOperatorOptions = {
+    window_dimensions?: [u32] = "windowDimensions"
+    padding?: [u32]
+    strides?: [u32]
+    dilations?: [u32]
+    layout?: MLInputOperandLayout
+    output_shape_rounding?: MLRoundingType = "outputShapeRounding"
+    output_sizes?: [u32] = "outputSizes"
+  }
+  type MLPowerPreference = "default" | "high-performance" | "low-power"
+  type MLPreluSupportLimits = {
+    input?: MLTensorLimits
+    slope?: MLTensorLimits
+    output?: MLTensorLimits
+  }
+  type MLQuantizeDequantizeLinearSupportLimits = {
+    input?: MLTensorLimits
+    scale?: MLTensorLimits
+    zero_point?: MLTensorLimits = "zeroPoint"
+    output?: MLTensorLimits
+  }
+  type MLRankRange = {
+    min?: u32
+    max?: u32
+  }
+  type MLRecurrentNetworkActivation = "relu" | "sigmoid" | "tanh"
+  type MLRecurrentNetworkDirection = "forward" | "backward" | "both"
+  type MLReduceOptions: MLOperatorOptions = {
+    axes?: [u32]
+    keep_dimensions?: boolean = "keepDimensions"
+  }
+  type MLResample2dOptions: MLOperatorOptions = {
+    mode?: MLInterpolationMode
+    scales?: [f64]
+    sizes?: [u32]
+    axes?: [u32]
+  }
+  type MLReverseOptions: MLOperatorOptions = {
+    axes?: [u32]
+  }
+  type MLRoundingType = "floor" | "ceil"
+  type MLScatterOptions: MLOperatorOptions = {
+    axis?: u32
+  }
+  type MLScatterSupportLimits = {
+    input?: MLTensorLimits
+    indices?: MLTensorLimits
+    updates?: MLTensorLimits
+    output?: MLTensorLimits
+  }
+  type MLSingleInputSupportLimits = {
+    input?: MLTensorLimits
+    output?: MLTensorLimits
+  }
+  type MLSliceOptions: MLOperatorOptions = {
+    strides?: [u32]
+  }
+  type MLSplitOptions: MLOperatorOptions = {
+    axis?: u32
+  }
+  type MLSplitSupportLimits = {
+    input?: MLTensorLimits
+    outputs?: MLTensorLimits
+  }
+  type MLTensorDescriptor: MLOperandDescriptor = {
+    readable?: boolean
+    writable?: boolean
+  }
+  type MLTensorLimits = {
+    data_types?: [MLOperandDataType] = "dataTypes"
+    rank_range?: MLRankRange = "rankRange"
+  }
+  type MLTransposeOptions: MLOperatorOptions = {
+    permutation?: [u32]
+  }
+  type MLTriangularOptions: MLOperatorOptions = {
+    upper?: boolean
+    diagonal?: i32
+  }
+  type MLWhereSupportLimits = {
+    condition?: MLTensorLimits
+    true_value?: MLTensorLimits = "trueValue"
+    false_value?: MLTensorLimits = "falseValue"
+    output?: MLTensorLimits
+  }
+}

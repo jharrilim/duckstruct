@@ -1,0 +1,7 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL NV_shader_noperspective_interpolation Extension Specification: https://registry.khronos.org/webgl/extensions/NV_shader_noperspective_interpolation/
+
+pub extern "js" {
+  type NV_shader_noperspective_interpolation {}
+}

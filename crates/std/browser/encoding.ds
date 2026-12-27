@@ -1,0 +1,39 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Encoding Standard: https://encoding.spec.whatwg.org/
+
+pub extern "js" {
+  type TextDecoder {
+    f new(label?: string, options?: TextDecoderOptions): TextDecoder
+    f decode(self, input?: BufferSource, options?: TextDecodeOptions): string
+    let encoding: string
+    let fatal: boolean
+    let ignore_bom: boolean = "ignoreBOM"
+  }
+  type TextDecoderStream {
+    f new(label?: string, options?: TextDecoderOptions): TextDecoderStream
+    let encoding: string
+    let fatal: boolean
+    let ignore_bom: boolean = "ignoreBOM"
+    let readable: ReadableStream
+    let writable: WritableStream
+  }
+  type TextEncoder {
+    f new(): TextEncoder
+    f encode(self, input?: string): Uint8Array
+    let encoding: string
+  }
+  type TextEncoderStream {
+    f new(): TextEncoderStream
+    let encoding: string
+    let readable: ReadableStream
+    let writable: WritableStream
+  }
+  type TextDecodeOptions = {
+    stream?: boolean
+  }
+  type TextDecoderOptions = {
+    fatal?: boolean
+    ignore_bom?: boolean = "ignoreBOM"
+  }
+}

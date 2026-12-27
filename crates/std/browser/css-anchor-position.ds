@@ -1,0 +1,51 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Anchor Positioning Module Level 1: https://drafts.csswg.org/css-anchor-position-1/
+
+pub extern "js" {
+  type CSSPositionTryDescriptors: CSSStyleDeclaration {
+    margin: string
+    margin_top: string = "marginTop"
+    margin_right: string = "marginRight"
+    margin_bottom: string = "marginBottom"
+    margin_left: string = "marginLeft"
+    margin_block: string = "marginBlock"
+    margin_block_start: string = "marginBlockStart"
+    margin_block_end: string = "marginBlockEnd"
+    margin_inline: string = "marginInline"
+    margin_inline_start: string = "marginInlineStart"
+    margin_inline_end: string = "marginInlineEnd"
+    inset: string
+    inset_block: string = "insetBlock"
+    inset_block_start: string = "insetBlockStart"
+    inset_block_end: string = "insetBlockEnd"
+    inset_inline: string = "insetInline"
+    inset_inline_start: string = "insetInlineStart"
+    inset_inline_end: string = "insetInlineEnd"
+    top: string
+    left: string
+    right: string
+    bottom: string
+    width: string
+    min_width: string = "minWidth"
+    max_width: string = "maxWidth"
+    height: string
+    min_height: string = "minHeight"
+    max_height: string = "maxHeight"
+    block_size: string = "blockSize"
+    min_block_size: string = "minBlockSize"
+    max_block_size: string = "maxBlockSize"
+    inline_size: string = "inlineSize"
+    min_inline_size: string = "minInlineSize"
+    max_inline_size: string = "maxInlineSize"
+    place_self: string = "placeSelf"
+    align_self: string = "alignSelf"
+    justify_self: string = "justifySelf"
+    position_anchor: string = "positionAnchor"
+    position_area: string = "positionArea"
+  }
+  type CSSPositionTryRule: CSSRule {
+    let name: string
+    let style: CSSPositionTryDescriptors
+  }
+}

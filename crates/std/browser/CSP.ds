@@ -1,0 +1,36 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Content Security Policy Level 3: https://w3c.github.io/webappsec-csp/
+
+pub extern "js" {
+  type SecurityPolicyViolationEvent: Event {
+    f new(type: string, event_init_dict?: SecurityPolicyViolationEventInit): SecurityPolicyViolationEvent
+    let document_uri: string = "documentURI"
+    let referrer: string
+    let blocked_uri: string = "blockedURI"
+    let effective_directive: string = "effectiveDirective"
+    let violated_directive: string = "violatedDirective"
+    let original_policy: string = "originalPolicy"
+    let source_file: string = "sourceFile"
+    let sample: string
+    let disposition: SecurityPolicyViolationEventDisposition
+    let status_code: i32 = "statusCode"
+    let line_number: u32 = "lineNumber"
+    let column_number: u32 = "columnNumber"
+  }
+  type SecurityPolicyViolationEventDisposition = "enforce" | "report"
+  type SecurityPolicyViolationEventInit: EventInit = {
+    document_uri?: string = "documentURI"
+    referrer?: string
+    blocked_uri?: string = "blockedURI"
+    violated_directive?: string = "violatedDirective"
+    effective_directive?: string = "effectiveDirective"
+    original_policy?: string = "originalPolicy"
+    source_file?: string = "sourceFile"
+    sample?: string
+    disposition?: SecurityPolicyViolationEventDisposition
+    status_code?: i32 = "statusCode"
+    line_number?: u32 = "lineNumber"
+    column_number?: u32 = "columnNumber"
+  }
+}

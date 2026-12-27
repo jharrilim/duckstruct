@@ -1,0 +1,27 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Content Index: https://wicg.github.io/content-index/spec/
+
+pub extern "js" {
+  type ContentIndex {
+    f add(self, description: ContentDescription): Task<Result<_, BrowserError>>
+    f delete(self, id: string): Task<Result<_, BrowserError>>
+    f get_all(self): Task<Result<[ContentDescription], BrowserError>> = "getAll"
+  }
+  type ContentIndexEvent: ExtendableEvent {
+    f new(type: string, init: ContentIndexEventInit): ContentIndexEvent
+    let id: string
+  }
+  type ContentCategory = "" | "homepage" | "article" | "video" | "audio"
+  type ContentDescription = {
+    id: string
+    title: string
+    description: string
+    category?: ContentCategory
+    icons?: [ImageResource]
+    url: string
+  }
+  type ContentIndexEventInit: ExtendableEventInit = {
+    id: string
+  }
+}

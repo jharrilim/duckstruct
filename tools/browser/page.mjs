@@ -5,7 +5,7 @@
 // from members.tsv (generate.mjs), found.tsv (look.mjs) and tested.txt (`cargo test`, which says
 // which members the programs in tests/browser use). It needs nothing but Node.
 //
-// It writes hover.tsv as well, beside browser.ds: what an editor shows of each member that's
+// It writes hover.tsv as well, beside the declarations: what an editor shows of each member that's
 // declared, which is the browsers that have it, and its page on MDN.
 
 import fs from "node:fs";

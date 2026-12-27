@@ -1,0 +1,15 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Screen Orientation: https://w3c.github.io/screen-orientation/
+
+pub extern "js" {
+  type ScreenOrientation: EventTarget {
+    f lock(self, orientation: OrientationLockType): Task<Result<_, BrowserError>>
+    f unlock(self)
+    let type: OrientationType
+    let angle: i32
+    onchange: Option<f(Event)>
+  }
+  type OrientationLockType = "any" | "natural" | "landscape" | "portrait" | "portrait-primary" | "portrait-secondary" | "landscape-primary" | "landscape-secondary"
+  type OrientationType = "portrait-primary" | "portrait-secondary" | "landscape-primary" | "landscape-secondary"
+}

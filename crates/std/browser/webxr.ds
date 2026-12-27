@@ -1,0 +1,231 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebXR Device API: https://immersive-web.github.io/webxr/
+
+pub extern "js" {
+  type XRBoundedReferenceSpace: XRReferenceSpace {
+    let bounds_geometry: [DOMPointReadOnly] = "boundsGeometry"
+  }
+  type XRFrame {
+    f create_anchor(self, pose: XRRigidTransform, space: XRSpace): Task<Result<XRAnchor, BrowserError>> = "createAnchor"
+    let tracked_anchors: XRAnchorSet = "trackedAnchors"
+    let body: Option<XRBody>
+    let detected_meshes: XRMeshSet = "detectedMeshes"
+    f get_depth_information(self, view: XRView): Option<XRCPUDepthInformation> = "getDepthInformation"
+    f get_joint_pose(self, joint: XRJointSpace, base_space: XRSpace): Option<XRJointPose> = "getJointPose"
+    f fill_joint_radii(self, joint_spaces: [XRJointSpace], radii: Float32Array): boolean = "fillJointRadii"
+    f fill_poses(self, spaces: [XRSpace], base_space: XRSpace, transforms: Float32Array): boolean = "fillPoses"
+    f get_hit_test_results(self, hit_test_source: XRHitTestSource): [XRHitTestResult] = "getHitTestResults"
+    f get_hit_test_results_for_transient_input(self, hit_test_source: XRTransientInputHitTestSource): [XRTransientInputHitTestResult] = "getHitTestResultsForTransientInput"
+    f get_light_estimate(self, light_probe: XRLightProbe): Option<XRLightEstimate> = "getLightEstimate"
+    let detected_planes: XRPlaneSet = "detectedPlanes"
+    let session: XRSession
+    let predicted_display_time: f64 = "predictedDisplayTime"
+    f get_viewer_pose(self, reference_space: XRReferenceSpace): Option<XRViewerPose> = "getViewerPose"
+    f get_pose(self, space: XRSpace, base_space: XRSpace): Option<XRPose> = "getPose"
+  }
+  type XRInputSource {
+    let gamepad: Option<Gamepad>
+    let hand: Option<XRHand>
+    let handedness: XRHandedness
+    let target_ray_mode: XRTargetRayMode = "targetRayMode"
+    let target_ray_space: XRSpace = "targetRaySpace"
+    let grip_space: Option<XRSpace> = "gripSpace"
+    let profiles: [string]
+    let skip_rendering: boolean = "skipRendering"
+  }
+  type XRInputSourceArray {
+    let length: u32
+    f get(self, index: u32): Option<XRInputSource> = "[]"
+    f for(self): [XRInputSource]
+  }
+  type XRInputSourceEvent: Event {
+    f new(type: string, event_init_dict: XRInputSourceEventInit): XRInputSourceEvent
+    let frame: XRFrame
+    let input_source: XRInputSource = "inputSource"
+  }
+  type XRInputSourcesChangeEvent: Event {
+    f new(type: string, event_init_dict: XRInputSourcesChangeEventInit): XRInputSourcesChangeEvent
+    let session: XRSession
+    let added: [XRInputSource]
+    let removed: [XRInputSource]
+  }
+  type XRLayer: EventTarget {}
+  type XRPermissionStatus: PermissionStatus {
+    granted: [string]
+  }
+  type XRPose {
+    let transform: XRRigidTransform
+    let linear_velocity: Option<DOMPointReadOnly> = "linearVelocity"
+    let angular_velocity: Option<DOMPointReadOnly> = "angularVelocity"
+    let emulated_position: boolean = "emulatedPosition"
+  }
+  type XRReferenceSpace: XRSpace {
+    f get_offset_reference_space(self, origin_offset: XRRigidTransform): XRReferenceSpace = "getOffsetReferenceSpace"
+    onreset: Option<f(XRReferenceSpaceEvent)>
+  }
+  type XRReferenceSpaceEvent: Event {
+    f new(type: string, event_init_dict: XRReferenceSpaceEventInit): XRReferenceSpaceEvent
+    let reference_space: XRReferenceSpace = "referenceSpace"
+    let transform: Option<XRRigidTransform>
+  }
+  type XRRenderState {
+    let depth_near: f64 = "depthNear"
+    let depth_far: f64 = "depthFar"
+    let passthrough_fully_obscured: Option<boolean> = "passthroughFullyObscured"
+    let inline_vertical_field_of_view: Option<f64> = "inlineVerticalFieldOfView"
+    let base_layer: Option<XRWebGLLayer> = "baseLayer"
+    let layers: [XRLayer]
+  }
+  type XRRigidTransform {
+    f new(position?: DOMPointInit | DOMPointReadOnly, orientation?: DOMPointInit | DOMPointReadOnly): XRRigidTransform
+    let position: DOMPointReadOnly
+    let orientation: DOMPointReadOnly
+    let matrix: Float32Array
+    let inverse: XRRigidTransform
+  }
+  type XRSession: EventTarget {
+    let persistent_anchors: [string] = "persistentAnchors"
+    f restore_persistent_anchor(self, uuid: string): Task<Result<XRAnchor, BrowserError>> = "restorePersistentAnchor"
+    f delete_persistent_anchor(self, uuid: string): Task<Result<_, BrowserError>> = "deletePersistentAnchor"
+    let environment_blend_mode: XREnvironmentBlendMode = "environmentBlendMode"
+    let interaction_mode: XRInteractionMode = "interactionMode"
+    let depth_usage: XRDepthUsage = "depthUsage"
+    let depth_data_format: XRDepthDataFormat = "depthDataFormat"
+    let depth_type: Option<XRDepthType> = "depthType"
+    let depth_active: Option<boolean> = "depthActive"
+    f pause_depth_sensing(self) = "pauseDepthSensing"
+    f resume_depth_sensing(self) = "resumeDepthSensing"
+    let dom_overlay_state: Option<XRDOMOverlayState> = "domOverlayState"
+    f request_hit_test_source(self, options: XRHitTestOptionsInit): Task<Result<XRHitTestSource, BrowserError>> = "requestHitTestSource"
+    f request_hit_test_source_for_transient_input(self, options: XRTransientInputHitTestOptionsInit): Task<Result<XRTransientInputHitTestSource, BrowserError>> = "requestHitTestSourceForTransientInput"
+    f request_light_probe(self, options?: XRLightProbeInit): Task<Result<XRLightProbe, BrowserError>> = "requestLightProbe"
+    let preferred_reflection_format: XRReflectionFormat = "preferredReflectionFormat"
+    f initiate_room_capture(self): Task<Result<_, BrowserError>> = "initiateRoomCapture"
+    let visibility_state: XRVisibilityState = "visibilityState"
+    let frame_rate: Option<f64> = "frameRate"
+    let supported_frame_rates: Option<Float32Array> = "supportedFrameRates"
+    let render_state: XRRenderState = "renderState"
+    let input_sources: XRInputSourceArray = "inputSources"
+    let tracked_sources: XRInputSourceArray = "trackedSources"
+    let enabled_features: [string] = "enabledFeatures"
+    let is_system_keyboard_supported: boolean = "isSystemKeyboardSupported"
+    f update_render_state(self, state?: XRRenderStateInit) = "updateRenderState"
+    f update_target_frame_rate(self, rate: f64): Task<Result<_, BrowserError>> = "updateTargetFrameRate"
+    f request_reference_space(self, type: XRReferenceSpaceType): Task<Result<XRReferenceSpace, BrowserError>> = "requestReferenceSpace"
+    f request_animation_frame(self, callback: f(f64, XRFrame)): u32 = "requestAnimationFrame"
+    f cancel_animation_frame(self, handle: u32) = "cancelAnimationFrame"
+    f end(self): Task<Result<_, BrowserError>>
+    onend: Option<f(XRSessionEvent)>
+    oninputsourceschange: Option<f(XRInputSourcesChangeEvent)>
+    onselect: Option<f(XRInputSourceEvent)>
+    onselectstart: Option<f(XRInputSourceEvent)>
+    onselectend: Option<f(XRInputSourceEvent)>
+    onsqueeze: Option<f(XRInputSourceEvent)>
+    onsqueezestart: Option<f(XRInputSourceEvent)>
+    onsqueezeend: Option<f(XRInputSourceEvent)>
+    onvisibilitychange: Option<f(XRSessionEvent)>
+    onframeratechange: Option<f(XRSessionEvent)>
+    let max_render_layers: u32 = "maxRenderLayers"
+  }
+  type XRSessionEvent: Event {
+    f new(type: string, event_init_dict: XRSessionEventInit): XRSessionEvent
+    let session: XRSession
+  }
+  type XRSpace: EventTarget {}
+  type XRSystem: EventTarget {
+    f is_session_supported(self, mode: XRSessionMode): Task<Result<boolean, BrowserError>> = "isSessionSupported"
+    f request_session(self, mode: XRSessionMode, options?: XRSessionInit): Task<Result<XRSession, BrowserError>> = "requestSession"
+    ondevicechange: Option<f(Event)>
+  }
+  type XRView {
+    let camera: Option<XRCamera>
+    let is_first_person_observer: boolean = "isFirstPersonObserver"
+    let eye: XREye
+    let index: u32
+    let recommended_viewport_scale: Option<f64> = "recommendedViewportScale"
+    f request_viewport_scale(self, scale: Option<f64>) = "requestViewportScale"
+    let projection_matrix: Float32Array = "projectionMatrix"
+    let transform: XRRigidTransform
+  }
+  type XRViewerPose: XRPose {
+    let views: [XRView]
+  }
+  type XRViewport {
+    let x: i32
+    let y: i32
+    let width: i32
+    let height: i32
+  }
+  type XRVisibilityMaskChangeEvent: Event {
+    f new(type: string, event_init_dict: XRVisibilityMaskChangeEventInit): XRVisibilityMaskChangeEvent
+    let session: XRSession
+    let eye: XREye
+    let index: u32
+    let vertices: Float32Array
+    let indices: Uint32Array
+  }
+  type XRWebGLLayer: XRLayer {
+    f new(session: XRSession, context: WebGLRenderingContext | WebGL2RenderingContext, layer_init?: XRWebGLLayerInit): XRWebGLLayer
+    let antialias: boolean
+    let ignore_depth_values: boolean = "ignoreDepthValues"
+    fixed_foveation: Option<f64> = "fixedFoveation"
+    let framebuffer: Option<WebGLFramebuffer>
+    let framebuffer_width: u32 = "framebufferWidth"
+    let framebuffer_height: u32 = "framebufferHeight"
+    f get_viewport(self, view: XRView): Option<XRViewport> = "getViewport"
+    f get_native_framebuffer_scale_factor(session: XRSession): f64 = "getNativeFramebufferScaleFactor"
+  }
+  type XREye = "none" | "left" | "right"
+  type XRHandedness = "none" | "left" | "right"
+  type XRInputSourceEventInit: EventInit = {
+    frame: XRFrame
+    input_source: XRInputSource = "inputSource"
+  }
+  type XRInputSourcesChangeEventInit: EventInit = {
+    session: XRSession
+    added: [XRInputSource]
+    removed: [XRInputSource]
+  }
+  type XRReferenceSpaceEventInit: EventInit = {
+    reference_space: XRReferenceSpace = "referenceSpace"
+    transform?: Option<XRRigidTransform>
+  }
+  type XRReferenceSpaceType = "viewer" | "local" | "local-floor" | "bounded-floor" | "unbounded"
+  type XRRenderStateInit = {
+    depth_near?: f64 = "depthNear"
+    depth_far?: f64 = "depthFar"
+    passthrough_fully_obscured?: boolean = "passthroughFullyObscured"
+    inline_vertical_field_of_view?: f64 = "inlineVerticalFieldOfView"
+    base_layer?: Option<XRWebGLLayer> = "baseLayer"
+    layers?: Option<[XRLayer]>
+  }
+  type XRSessionEventInit: EventInit = {
+    session: XRSession
+  }
+  type XRSessionInit = {
+    depth_sensing?: XRDepthStateInit = "depthSensing"
+    dom_overlay?: Option<XRDOMOverlayInit> = "domOverlay"
+    hand_tracking?: XRHandTrackingStateInit = "handTracking"
+    required_features?: [string] = "requiredFeatures"
+    optional_features?: [string] = "optionalFeatures"
+  }
+  type XRSessionMode = "inline" | "immersive-vr" | "immersive-ar"
+  type XRTargetRayMode = "gaze" | "tracked-pointer" | "screen" | "transient-pointer"
+  type XRVisibilityMaskChangeEventInit: EventInit = {
+    session: XRSession
+    eye: XREye
+    index: u32
+    vertices: Float32Array
+    indices: Uint32Array
+  }
+  type XRVisibilityState = "visible" | "visible-blurred" | "hidden"
+  type XRWebGLLayerInit = {
+    antialias?: boolean
+    depth?: boolean
+    stencil?: boolean
+    alpha?: boolean
+    ignore_depth_values?: boolean = "ignoreDepthValues"
+    framebuffer_scale_factor?: f64 = "framebufferScaleFactor"
+  }
+}

@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_provoking_vertex Extension Specification: https://registry.khronos.org/webgl/extensions/WEBGL_provoking_vertex/
+
+pub extern "js" {
+  type WEBGL_provoking_vertex {
+    let FIRST_VERTEX_CONVENTION_WEBGL: u32
+    let LAST_VERTEX_CONVENTION_WEBGL: u32
+    let PROVOKING_VERTEX_WEBGL: u32
+    f provoking_vertex_webgl(self, provoke_mode: u32) = "provokingVertexWEBGL"
+  }
+}

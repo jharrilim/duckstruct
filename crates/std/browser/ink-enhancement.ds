@@ -1,0 +1,20 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Ink API: https://wicg.github.io/ink-enhancement/
+
+pub extern "js" {
+  type DelegatedInkTrailPresenter {
+    let presentation_area: Option<Element> = "presentationArea"
+    f update_ink_trail_start_point(self, event: PointerEvent, style: InkTrailStyle) = "updateInkTrailStartPoint"
+  }
+  type Ink {
+    f request_presenter(self, param?: InkPresenterParam): Task<Result<DelegatedInkTrailPresenter, BrowserError>> = "requestPresenter"
+  }
+  type InkPresenterParam = {
+    presentation_area?: Option<Element> = "presentationArea"
+  }
+  type InkTrailStyle = {
+    color: string
+    diameter: f64
+  }
+}

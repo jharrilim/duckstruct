@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL KHR_parallel_shader_compile Extension Specification: https://registry.khronos.org/webgl/extensions/KHR_parallel_shader_compile/
+
+pub extern "js" {
+  type KHR_parallel_shader_compile {
+    let COMPLETION_STATUS_KHR: u32
+  }
+}

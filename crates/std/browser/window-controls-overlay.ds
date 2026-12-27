@@ -1,0 +1,20 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Window Controls Overlay: https://wicg.github.io/window-controls-overlay/
+
+pub extern "js" {
+  type WindowControlsOverlay: EventTarget {
+    let visible: boolean
+    f get_titlebar_area_rect(self): DOMRect = "getTitlebarAreaRect"
+    ongeometrychange: Option<f(WindowControlsOverlayGeometryChangeEvent)>
+  }
+  type WindowControlsOverlayGeometryChangeEvent: Event {
+    f new(type: string, event_init_dict: WindowControlsOverlayGeometryChangeEventInit): WindowControlsOverlayGeometryChangeEvent
+    let titlebar_area_rect: DOMRect = "titlebarAreaRect"
+    let visible: boolean
+  }
+  type WindowControlsOverlayGeometryChangeEventInit: EventInit = {
+    titlebar_area_rect: DOMRect = "titlebarAreaRect"
+    visible?: boolean
+  }
+}

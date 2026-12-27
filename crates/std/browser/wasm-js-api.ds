@@ -1,0 +1,95 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebAssembly JavaScript Interface: https://webassembly.github.io/spec/js-api/
+
+pub extern "js" {
+  type WebAssemblyException = "WebAssembly.Exception" {
+    f new(exception_tag: WebAssemblyTag, payload: [JsValue], options?: ExceptionOptions): WebAssemblyException
+    f get_arg(self, exception_tag: WebAssemblyTag, index: u32): JsValue = "getArg"
+    f is(self, exception_tag: WebAssemblyTag): boolean
+    let stack: Option<string>
+  }
+  type WebAssemblyGlobal = "WebAssembly.Global" {
+    f new(descriptor: GlobalDescriptor, v?: JsValue): WebAssemblyGlobal
+    f value_of(self): JsValue = "valueOf"
+    value: JsValue
+  }
+  type WebAssemblyInstance = "WebAssembly.Instance" {
+    f new(module: WebAssemblyModule, import_object?: JsValue): WebAssemblyInstance
+    let exports: JsValue
+  }
+  type WebAssemblyMemory = "WebAssembly.Memory" {
+    f new(descriptor: MemoryDescriptor): WebAssemblyMemory
+    f grow(self, delta: JsValue): JsValue
+    f to_fixed_length_buffer(self): ArrayBuffer = "toFixedLengthBuffer"
+    f to_resizable_buffer(self): ArrayBuffer = "toResizableBuffer"
+    let buffer: ArrayBuffer
+  }
+  type WebAssemblyModule = "WebAssembly.Module" {
+    f new(bytes: BufferSource, options?: WebAssemblyCompileOptions): WebAssemblyModule
+    f exports(module_object: WebAssemblyModule): [ModuleExportDescriptor]
+    f imports(module_object: WebAssemblyModule): [ModuleImportDescriptor]
+    f custom_sections(module_object: WebAssemblyModule, section_name: string): [ArrayBuffer] = "customSections"
+  }
+  type WebAssemblyTable = "WebAssembly.Table" {
+    f new(descriptor: TableDescriptor, value?: JsValue): WebAssemblyTable
+    f grow(self, delta: JsValue, value?: JsValue): JsValue
+    f get(self, index: JsValue): JsValue
+    f set(self, index: JsValue, value?: JsValue)
+    let length: JsValue
+  }
+  type WebAssemblyTag = "WebAssembly.Tag" {
+    f new(type: TagType): WebAssemblyTag
+  }
+  type WebAssembly {
+    f validate(bytes: BufferSource, options?: WebAssemblyCompileOptions): boolean
+    f compile(bytes: BufferSource, options?: WebAssemblyCompileOptions): Task<Result<WebAssemblyModule, BrowserError>>
+    f instantiate(bytes: BufferSource, import_object?: JsValue, options?: WebAssemblyCompileOptions): Task<Result<WebAssemblyInstantiatedSource, BrowserError>>
+    f instantiate(module_object: WebAssemblyModule, import_object?: JsValue): Task<Result<WebAssemblyInstance, BrowserError>>
+    let ::js_tag: WebAssemblyTag = "JSTag"
+    f compile_streaming(source: Response | Task<Response>, options?: WebAssemblyCompileOptions): Task<Result<WebAssemblyModule, BrowserError>> = "compileStreaming"
+    f instantiate_streaming(source: Response | Task<Response>, import_object?: JsValue, options?: WebAssemblyCompileOptions): Task<Result<WebAssemblyInstantiatedSource, BrowserError>> = "instantiateStreaming"
+  }
+  type AddressType = "i32" | "i64"
+  type ExceptionOptions = {
+    trace_stack?: boolean = "traceStack"
+  }
+  type GlobalDescriptor = {
+    value: ValueType
+    mutable?: boolean
+  }
+  type ImportExportKind = "function" | "table" | "memory" | "global" | "tag"
+  type MemoryDescriptor = {
+    initial: JsValue
+    maximum?: JsValue
+    address?: AddressType
+  }
+  type ModuleExportDescriptor = {
+    name: string
+    kind: ImportExportKind
+  }
+  type ModuleImportDescriptor = {
+    module: string
+    name: string
+    kind: ImportExportKind
+  }
+  type TableDescriptor = {
+    element: TableKind
+    initial: JsValue
+    maximum?: JsValue
+    address?: AddressType
+  }
+  type TableKind = "externref" | "anyfunc"
+  type TagType = {
+    parameters: [ValueType]
+  }
+  type ValueType = "i32" | "i64" | "f32" | "f64" | "v128" | "externref" | "anyfunc"
+  type WebAssemblyCompileOptions = {
+    imported_string_constants?: Option<string> = "importedStringConstants"
+    builtins?: [string]
+  }
+  type WebAssemblyInstantiatedSource = {
+    module: WebAssemblyModule
+    instance: WebAssemblyInstance
+  }
+}

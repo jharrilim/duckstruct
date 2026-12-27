@@ -1,0 +1,21 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Event Timing API: https://w3c.github.io/event-timing/
+
+pub extern "js" {
+  type EventCounts {
+    let size: u32
+    f has(self, key: string): boolean
+    f get(self, key: string): Option<f64>
+    f for(self): [(string, f64)]
+  }
+  type PerformanceEventTiming: PerformanceEntry {
+    let processing_start: f64 = "processingStart"
+    let processing_end: f64 = "processingEnd"
+    let cancelable: boolean
+    let target: Option<Node>
+    let target_selector: string = "targetSelector"
+    let interaction_id: f64 = "interactionId"
+    f to_json(self): JsValue = "toJSON"
+  }
+}

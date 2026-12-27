@@ -1,0 +1,15 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Private State Token API: https://wicg.github.io/trust-token-api/
+
+pub extern "js" {
+  type OperationType = "token-request" | "send-redemption-record" | "token-redemption"
+  type PrivateToken = {
+    version: TokenVersion
+    operation: OperationType
+    refresh_policy?: RefreshPolicy = "refreshPolicy"
+    issuers?: [string]
+  }
+  type RefreshPolicy = "none" | "refresh"
+  type TokenVersion = "1"
+}

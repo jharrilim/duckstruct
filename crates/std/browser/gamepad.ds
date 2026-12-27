@@ -1,0 +1,51 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Gamepad: https://w3c.github.io/gamepad/
+
+pub extern "js" {
+  type Gamepad {
+    let id: string
+    let index: i32
+    let connected: boolean
+    let timestamp: f64
+    let mapping: GamepadMappingType
+    let axes: [f64]
+    let buttons: [GamepadButton]
+    let touches: [GamepadTouch]
+    let vibration_actuator: GamepadHapticActuator = "vibrationActuator"
+  }
+  type GamepadButton {
+    let pressed: boolean
+    let touched: boolean
+    let value: f64
+  }
+  type GamepadEvent: Event {
+    f new(type: string, event_init_dict?: GamepadEventInit): GamepadEvent
+    let gamepad: Gamepad
+  }
+  type GamepadHapticActuator {
+    let effects: [GamepadHapticEffectType]
+    f play_effect(self, type: GamepadHapticEffectType, params?: GamepadEffectParameters): Task<Result<GamepadHapticsResult, BrowserError>> = "playEffect"
+    f reset(self): Task<Result<GamepadHapticsResult, BrowserError>>
+  }
+  type GamepadEffectParameters = {
+    duration?: f64
+    start_delay?: f64 = "startDelay"
+    strong_magnitude?: f64 = "strongMagnitude"
+    weak_magnitude?: f64 = "weakMagnitude"
+    left_trigger?: f64 = "leftTrigger"
+    right_trigger?: f64 = "rightTrigger"
+  }
+  type GamepadEventInit: EventInit = {
+    gamepad?: Option<Gamepad>
+  }
+  type GamepadHapticEffectType = "dual-rumble" | "trigger-rumble"
+  type GamepadHapticsResult = "complete" | "preempted"
+  type GamepadMappingType = "" | "standard" | "xr-standard"
+  type GamepadTouch = {
+    touch_id?: u32 = "touchId"
+    surface_id?: i32 = "surfaceId"
+    position?: DOMPointReadOnly
+    surface_dimensions?: Option<DOMRectReadOnly> = "surfaceDimensions"
+  }
+}

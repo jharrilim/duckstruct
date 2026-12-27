@@ -1,0 +1,19 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebXR Lighting Estimation API Level 1: https://immersive-web.github.io/lighting-estimation/
+
+pub extern "js" {
+  type XRLightEstimate {
+    let spherical_harmonics_coefficients: Float32Array = "sphericalHarmonicsCoefficients"
+    let primary_light_direction: DOMPointReadOnly = "primaryLightDirection"
+    let primary_light_intensity: DOMPointReadOnly = "primaryLightIntensity"
+  }
+  type XRLightProbe: EventTarget {
+    let probe_space: XRSpace = "probeSpace"
+    onreflectionchange: Option<f(Event)>
+  }
+  type XRLightProbeInit = {
+    reflection_format?: XRReflectionFormat = "reflectionFormat"
+  }
+  type XRReflectionFormat = "srgba8" | "rgba16f"
+}

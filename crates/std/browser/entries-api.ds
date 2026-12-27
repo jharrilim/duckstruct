@@ -1,0 +1,33 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// File and Directory Entries API: https://wicg.github.io/entries-api/
+
+pub extern "js" {
+  type FileSystem {
+    let name: string
+    let root: FileSystemDirectoryEntry
+  }
+  type FileSystemDirectoryEntry: FileSystemEntry {
+    f create_reader(self): FileSystemDirectoryReader = "createReader"
+    f get_file(self, path?: Option<string>, options?: FileSystemFlags, success_callback?: f(FileSystemEntry), error_callback?: f(DOMException)) = "getFile"
+    f get_directory(self, path?: Option<string>, options?: FileSystemFlags, success_callback?: f(FileSystemEntry), error_callback?: f(DOMException)) = "getDirectory"
+  }
+  type FileSystemDirectoryReader {
+    f read_entries(self, success_callback: f([FileSystemEntry]), error_callback?: f(DOMException)) = "readEntries"
+  }
+  type FileSystemEntry {
+    let is_file: boolean = "isFile"
+    let is_directory: boolean = "isDirectory"
+    let name: string
+    let full_path: string = "fullPath"
+    let filesystem: FileSystem
+    f get_parent(self, success_callback?: f(FileSystemEntry), error_callback?: f(DOMException)) = "getParent"
+  }
+  type FileSystemFileEntry: FileSystemEntry {
+    f file(self, success_callback: f(File), error_callback?: f(DOMException))
+  }
+  type FileSystemFlags = {
+    create?: boolean
+    exclusive?: boolean
+  }
+}

@@ -1,0 +1,56 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Observable: https://wicg.github.io/observable/
+
+pub extern "js" {
+  type Observable {
+    f new(callback: f(Subscriber)): Observable
+    f subscribe(self, observer?: f(JsValue) | SubscriptionObserver, options?: SubscribeOptions)
+    f from(value: JsValue): Observable
+    f take_until(self, value: JsValue): Observable = "takeUntil"
+    f map(self, mapper: f(JsValue, f64)): Observable
+    f filter(self, predicate: f(JsValue, f64): boolean): Observable
+    f take(self, amount: f64): Observable
+    f drop(self, amount: f64): Observable
+    f flat_map(self, mapper: f(JsValue, f64)): Observable = "flatMap"
+    f switch_map(self, mapper: f(JsValue, f64)): Observable = "switchMap"
+    f inspect(self, inspector_union?: f(JsValue) | ObservableInspector): Observable
+    f catch(self, callback: f(JsValue)): Observable
+    f finally(self, callback: f()): Observable
+    f to_array(self, options?: SubscribeOptions): Task<Result<[JsValue], BrowserError>> = "toArray"
+    f for_each(self, callback: f(JsValue, f64), options?: SubscribeOptions): Task<Result<_, BrowserError>> = "forEach"
+    f every(self, predicate: f(JsValue, f64): boolean, options?: SubscribeOptions): Task<Result<boolean, BrowserError>>
+    f first(self, options?: SubscribeOptions): Task<Result<JsValue, BrowserError>>
+    f last(self, options?: SubscribeOptions): Task<Result<JsValue, BrowserError>>
+    f find(self, predicate: f(JsValue, f64): boolean, options?: SubscribeOptions): Task<Result<JsValue, BrowserError>>
+    f some(self, predicate: f(JsValue, f64): boolean, options?: SubscribeOptions): Task<Result<boolean, BrowserError>>
+    f reduce(self, reducer: f(JsValue, JsValue, f64), initial_value?: JsValue, options?: SubscribeOptions): Task<Result<JsValue, BrowserError>>
+  }
+  type Subscriber {
+    f next(self, value: JsValue)
+    f error(self, error: JsValue)
+    f complete(self)
+    f add_teardown(self, teardown: f()) = "addTeardown"
+    let active: boolean
+    let signal: AbortSignal
+  }
+  type ObservableEventListenerOptions = {
+    capture?: boolean
+    passive?: boolean
+  }
+  type ObservableInspector = {
+    next?: f(JsValue)
+    error?: f(JsValue)
+    complete?: f()
+    subscribe?: f()
+    abort?: f(JsValue)
+  }
+  type SubscribeOptions = {
+    signal?: AbortSignal
+  }
+  type SubscriptionObserver = {
+    next?: f(JsValue)
+    error?: f(JsValue)
+    complete?: f()
+  }
+}

@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_sRGB Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_sRGB/
+
+pub extern "js" {
+  type EXT_sRGB {
+    let SRGB_EXT: u32
+    let SRGB_ALPHA_EXT: u32
+    let SRGB8_ALPHA8_EXT: u32
+    let FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING_EXT: u32
+  }
+}

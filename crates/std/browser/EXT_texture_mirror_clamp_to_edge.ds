@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL EXT_texture_mirror_clamp_to_edge Extension Specification: https://registry.khronos.org/webgl/extensions/EXT_texture_mirror_clamp_to_edge/
+
+pub extern "js" {
+  type EXT_texture_mirror_clamp_to_edge {
+    let MIRROR_CLAMP_TO_EDGE_EXT: u32
+  }
+}

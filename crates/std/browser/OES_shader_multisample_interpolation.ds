@@ -1,0 +1,11 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL OES_shader_multisample_interpolation Extension Specification: https://registry.khronos.org/webgl/extensions/OES_shader_multisample_interpolation/
+
+pub extern "js" {
+  type OES_shader_multisample_interpolation {
+    let MIN_FRAGMENT_INTERPOLATION_OFFSET_OES: u32
+    let MAX_FRAGMENT_INTERPOLATION_OFFSET_OES: u32
+    let FRAGMENT_INTERPOLATION_OFFSET_BITS_OES: u32
+  }
+}

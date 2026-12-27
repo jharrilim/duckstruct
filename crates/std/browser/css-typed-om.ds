@@ -1,0 +1,225 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Typed OM Level 1: https://drafts.css-houdini.org/css-typed-om-1/
+
+pub extern "js" {
+  type CSSColor: CSSColorValue {
+    f new(color_space: string | CSSKeywordValue, channels: [f64 | CSSNumericValue | string | CSSKeywordValue], alpha?: f64 | CSSNumericValue): CSSColor
+    color_space: string | CSSKeywordValue = "colorSpace"
+    channels: [f64 | CSSNumericValue | string | CSSKeywordValue]
+    alpha: f64 | CSSNumericValue
+  }
+  type CSSColorValue: CSSStyleValue {
+    f parse(css_text: string): CSSColorValue | CSSStyleValue
+  }
+  type CSSHSL: CSSColorValue {
+    f new(h: f64 | CSSNumericValue | string | CSSKeywordValue, s: f64 | CSSNumericValue | string | CSSKeywordValue, l: f64 | CSSNumericValue | string | CSSKeywordValue, alpha?: f64 | CSSNumericValue | string | CSSKeywordValue): CSSHSL
+    h: f64 | CSSNumericValue | string | CSSKeywordValue
+    s: f64 | CSSNumericValue | string | CSSKeywordValue
+    l: f64 | CSSNumericValue | string | CSSKeywordValue
+    alpha: f64 | CSSNumericValue | string | CSSKeywordValue
+  }
+  type CSSHWB: CSSColorValue {
+    f new(h: CSSNumericValue, w: f64 | CSSNumericValue, b: f64 | CSSNumericValue, alpha?: f64 | CSSNumericValue): CSSHWB
+    h: CSSNumericValue
+    w: f64 | CSSNumericValue
+    b: f64 | CSSNumericValue
+    alpha: f64 | CSSNumericValue
+  }
+  type CSSImageValue: CSSStyleValue {}
+  type CSSKeywordValue: CSSStyleValue {
+    f new(value: string): CSSKeywordValue
+    value: string
+  }
+  type CSSLCH: CSSColorValue {
+    f new(l: f64 | CSSNumericValue | string | CSSKeywordValue, c: f64 | CSSNumericValue | string | CSSKeywordValue, h: f64 | CSSNumericValue | string | CSSKeywordValue, alpha?: f64 | CSSNumericValue | string | CSSKeywordValue): CSSLCH
+    l: f64 | CSSNumericValue | string | CSSKeywordValue
+    c: f64 | CSSNumericValue | string | CSSKeywordValue
+    h: f64 | CSSNumericValue | string | CSSKeywordValue
+    alpha: f64 | CSSNumericValue | string | CSSKeywordValue
+  }
+  type CSSLab: CSSColorValue {
+    f new(l: f64 | CSSNumericValue | string | CSSKeywordValue, a: f64 | CSSNumericValue | string | CSSKeywordValue, b: f64 | CSSNumericValue | string | CSSKeywordValue, alpha?: f64 | CSSNumericValue | string | CSSKeywordValue): CSSLab
+    l: f64 | CSSNumericValue | string | CSSKeywordValue
+    a: f64 | CSSNumericValue | string | CSSKeywordValue
+    b: f64 | CSSNumericValue | string | CSSKeywordValue
+    alpha: f64 | CSSNumericValue | string | CSSKeywordValue
+  }
+  type CSSMathClamp: CSSMathValue {
+    f new(lower: f64 | CSSNumericValue, value: f64 | CSSNumericValue, upper: f64 | CSSNumericValue): CSSMathClamp
+    let lower: CSSNumericValue
+    let value: CSSNumericValue
+    let upper: CSSNumericValue
+  }
+  type CSSMathInvert: CSSMathValue {
+    f new(arg: f64 | CSSNumericValue): CSSMathInvert
+    let value: CSSNumericValue
+  }
+  type CSSMathMax: CSSMathValue {
+    f new(args: ...(f64 | CSSNumericValue)): CSSMathMax
+    let values: CSSNumericArray
+  }
+  type CSSMathMin: CSSMathValue {
+    f new(args: ...(f64 | CSSNumericValue)): CSSMathMin
+    let values: CSSNumericArray
+  }
+  type CSSMathNegate: CSSMathValue {
+    f new(arg: f64 | CSSNumericValue): CSSMathNegate
+    let value: CSSNumericValue
+  }
+  type CSSMathProduct: CSSMathValue {
+    f new(args: ...(f64 | CSSNumericValue)): CSSMathProduct
+    let values: CSSNumericArray
+  }
+  type CSSMathSum: CSSMathValue {
+    f new(args: ...(f64 | CSSNumericValue)): CSSMathSum
+    let values: CSSNumericArray
+  }
+  type CSSMathValue: CSSNumericValue {
+    let operator: CSSMathOperator
+  }
+  type CSSMatrixComponent: CSSTransformComponent {
+    f new(matrix: DOMMatrixReadOnly, options?: CSSMatrixComponentOptions): CSSMatrixComponent
+    matrix: DOMMatrix
+  }
+  type CSSNumericArray {
+    let length: u32
+    f get(self, index: u32): Option<CSSNumericValue> = "[]"
+    f for(self): [CSSNumericValue]
+  }
+  type CSSNumericValue: CSSStyleValue {
+    f add(self, values: ...(f64 | CSSNumericValue)): CSSNumericValue
+    f sub(self, values: ...(f64 | CSSNumericValue)): CSSNumericValue
+    f mul(self, values: ...(f64 | CSSNumericValue)): CSSNumericValue
+    f div(self, values: ...(f64 | CSSNumericValue)): CSSNumericValue
+    f min(self, values: ...(f64 | CSSNumericValue)): CSSNumericValue
+    f max(self, values: ...(f64 | CSSNumericValue)): CSSNumericValue
+    f equals(self, value: ...(f64 | CSSNumericValue)): boolean
+    f to(self, unit: string): CSSUnitValue
+    f to_sum(self, units: ...string): CSSMathSum = "toSum"
+    f type(self): CSSNumericType
+    f parse(css_text: string): CSSNumericValue
+  }
+  type CSSOKLCH: CSSColorValue {
+    f new(l: f64 | CSSNumericValue | string | CSSKeywordValue, c: f64 | CSSNumericValue | string | CSSKeywordValue, h: f64 | CSSNumericValue | string | CSSKeywordValue, alpha?: f64 | CSSNumericValue | string | CSSKeywordValue): CSSOKLCH
+    l: f64 | CSSNumericValue | string | CSSKeywordValue
+    c: f64 | CSSNumericValue | string | CSSKeywordValue
+    h: f64 | CSSNumericValue | string | CSSKeywordValue
+    alpha: f64 | CSSNumericValue | string | CSSKeywordValue
+  }
+  type CSSOKLab: CSSColorValue {
+    f new(l: f64 | CSSNumericValue | string | CSSKeywordValue, a: f64 | CSSNumericValue | string | CSSKeywordValue, b: f64 | CSSNumericValue | string | CSSKeywordValue, alpha?: f64 | CSSNumericValue | string | CSSKeywordValue): CSSOKLab
+    l: f64 | CSSNumericValue | string | CSSKeywordValue
+    a: f64 | CSSNumericValue | string | CSSKeywordValue
+    b: f64 | CSSNumericValue | string | CSSKeywordValue
+    alpha: f64 | CSSNumericValue | string | CSSKeywordValue
+  }
+  type CSSPerspective: CSSTransformComponent {
+    f new(length: CSSNumericValue | string | CSSKeywordValue): CSSPerspective
+    length: CSSNumericValue | string | CSSKeywordValue
+  }
+  type CSSRGB: CSSColorValue {
+    f new(r: f64 | CSSNumericValue | string | CSSKeywordValue, g: f64 | CSSNumericValue | string | CSSKeywordValue, b: f64 | CSSNumericValue | string | CSSKeywordValue, alpha?: f64 | CSSNumericValue | string | CSSKeywordValue): CSSRGB
+    r: f64 | CSSNumericValue | string | CSSKeywordValue
+    g: f64 | CSSNumericValue | string | CSSKeywordValue
+    b: f64 | CSSNumericValue | string | CSSKeywordValue
+    alpha: f64 | CSSNumericValue | string | CSSKeywordValue
+  }
+  type CSSRotate: CSSTransformComponent {
+    f new(angle: CSSNumericValue): CSSRotate
+    f new(x: f64 | CSSNumericValue, y: f64 | CSSNumericValue, z: f64 | CSSNumericValue, angle: CSSNumericValue): CSSRotate
+    x: f64 | CSSNumericValue
+    y: f64 | CSSNumericValue
+    z: f64 | CSSNumericValue
+    angle: CSSNumericValue
+  }
+  type CSSScale: CSSTransformComponent {
+    f new(x: f64 | CSSNumericValue, y: f64 | CSSNumericValue, z?: f64 | CSSNumericValue): CSSScale
+    x: f64 | CSSNumericValue
+    y: f64 | CSSNumericValue
+    z: f64 | CSSNumericValue
+  }
+  type CSSSkew: CSSTransformComponent {
+    f new(ax: CSSNumericValue, ay: CSSNumericValue): CSSSkew
+    ax: CSSNumericValue
+    ay: CSSNumericValue
+  }
+  type CSSSkewX: CSSTransformComponent {
+    f new(ax: CSSNumericValue): CSSSkewX
+    ax: CSSNumericValue
+  }
+  type CSSSkewY: CSSTransformComponent {
+    f new(ay: CSSNumericValue): CSSSkewY
+    ay: CSSNumericValue
+  }
+  type CSSStyleValue {
+    f parse(property: string, css_text: string): CSSStyleValue
+    f parse_all(property: string, css_text: string): [CSSStyleValue] = "parseAll"
+    f to_string(self): string = "toString"
+  }
+  type CSSTransformComponent {
+    is_2d: boolean = "is2D"
+    f to_matrix(self): DOMMatrix = "toMatrix"
+    f to_string(self): string = "toString"
+  }
+  type CSSTransformValue: CSSStyleValue {
+    f new(transforms: [CSSTransformComponent]): CSSTransformValue
+    let length: u32
+    let is_2d: boolean = "is2D"
+    f to_matrix(self): DOMMatrix = "toMatrix"
+    f get(self, index: u32): Option<CSSTransformComponent> = "[]"
+    f set(self, index: u32, value: CSSTransformComponent) = "[]="
+    f for(self): [CSSTransformComponent]
+  }
+  type CSSTranslate: CSSTransformComponent {
+    f new(x: CSSNumericValue, y: CSSNumericValue, z?: CSSNumericValue): CSSTranslate
+    x: CSSNumericValue
+    y: CSSNumericValue
+    z: CSSNumericValue
+  }
+  type CSSUnitValue: CSSNumericValue {
+    f new(value: f64, unit: string): CSSUnitValue
+    value: f64
+    let unit: string
+  }
+  type CSSUnparsedValue: CSSStyleValue {
+    f new(members: [string | CSSVariableReferenceValue]): CSSUnparsedValue
+    let length: u32
+    f get(self, index: u32): Option<string | CSSVariableReferenceValue> = "[]"
+    f set(self, index: u32, value: string | CSSVariableReferenceValue) = "[]="
+    f for(self): [string | CSSVariableReferenceValue]
+  }
+  type CSSVariableReferenceValue {
+    f new(variable: string, fallback?: Option<CSSUnparsedValue>): CSSVariableReferenceValue
+    variable: string
+    let fallback: Option<CSSUnparsedValue>
+  }
+  type StylePropertyMap: StylePropertyMapReadOnly {
+    f set(self, property: string, values: ...(CSSStyleValue | string))
+    f append(self, property: string, values: ...(CSSStyleValue | string))
+    f delete(self, property: string)
+    f clear(self)
+  }
+  type StylePropertyMapReadOnly {
+    f get(self, property: string): Option<CSSStyleValue>
+    f get_all(self, property: string): [CSSStyleValue] = "getAll"
+    f has(self, property: string): boolean
+    let size: u32
+    f for(self): [(string, [CSSStyleValue])]
+  }
+  type CSSMathOperator = "sum" | "product" | "negate" | "invert" | "min" | "max" | "clamp"
+  type CSSMatrixComponentOptions = {
+    is_2d?: boolean = "is2D"
+  }
+  type CSSNumericBaseType = "length" | "angle" | "time" | "frequency" | "resolution" | "flex" | "percent"
+  type CSSNumericType = {
+    length?: i32
+    angle?: i32
+    time?: i32
+    frequency?: i32
+    resolution?: i32
+    flex?: i32
+    percent?: i32
+    percent_hint?: CSSNumericBaseType = "percentHint"
+  }
+}

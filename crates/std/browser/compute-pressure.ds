@@ -1,0 +1,25 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Compute Pressure Level 1: https://w3c.github.io/compute-pressure/
+
+pub extern "js" {
+  type PressureObserver {
+    f new(callback: f([PressureRecord], PressureObserver)): PressureObserver
+    f observe(self, source: PressureSource, options?: PressureObserverOptions): Task<Result<_, BrowserError>>
+    f unobserve(self, source: PressureSource)
+    f disconnect(self)
+    f take_records(self): [PressureRecord] = "takeRecords"
+    let ::known_sources: [PressureSource] = "knownSources"
+  }
+  type PressureRecord {
+    let source: PressureSource
+    let state: PressureState
+    let time: f64
+    f to_json(self): JsValue = "toJSON"
+  }
+  type PressureObserverOptions = {
+    sample_interval?: u32 = "sampleInterval"
+  }
+  type PressureSource = "cpu"
+  type PressureState = "nominal" | "fair" | "serious" | "critical"
+}

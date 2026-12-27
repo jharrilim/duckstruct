@@ -1,0 +1,31 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Locks API: https://w3c.github.io/web-locks/
+
+pub extern "js" {
+  type Lock {
+    let name: string
+    let mode: LockMode
+  }
+  type LockManager {
+    f request(self, name: string, callback: f(Option<Lock>)): Task<Result<JsValue, BrowserError>>
+    f request(self, name: string, options: LockOptions, callback: f(Option<Lock>)): Task<Result<JsValue, BrowserError>>
+    f query(self): Task<Result<LockManagerSnapshot, BrowserError>>
+  }
+  type LockInfo = {
+    name: string
+    mode: LockMode
+    client_id: string = "clientId"
+  }
+  type LockManagerSnapshot = {
+    held: [LockInfo]
+    pending: [LockInfo]
+  }
+  type LockMode = "shared" | "exclusive"
+  type LockOptions = {
+    mode?: LockMode
+    if_available?: boolean = "ifAvailable"
+    steal?: boolean
+    signal?: AbortSignal
+  }
+}

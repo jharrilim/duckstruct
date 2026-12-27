@@ -1,0 +1,130 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebTransport: https://w3c.github.io/webtransport/
+
+pub extern "js" {
+  type WebTransport {
+    f new(url: string, options?: WebTransportOptions): WebTransport
+    f get_stats(self): Task<Result<WebTransportConnectionStats, BrowserError>> = "getStats"
+    f export_keying_material(self, label: BufferSource, context: BufferSource, output_length: u32): Task<Result<Uint8Array, BrowserError>> = "exportKeyingMaterial"
+    let ready: Task<Result<_, BrowserError>>
+    let reliability: WebTransportReliabilityMode
+    let congestion_control: WebTransportCongestionControl = "congestionControl"
+    anticipated_concurrent_incoming_unidirectional_streams: Option<i32> = "anticipatedConcurrentIncomingUnidirectionalStreams"
+    anticipated_concurrent_incoming_bidirectional_streams: Option<i32> = "anticipatedConcurrentIncomingBidirectionalStreams"
+    let response_headers: Option<Headers> = "responseHeaders"
+    let protocol: string
+    let closed: Task<Result<WebTransportCloseInfo, BrowserError>>
+    let draining: Task<Result<_, BrowserError>>
+    f close(self, close_info?: WebTransportCloseInfo)
+    let datagrams: WebTransportDatagramDuplexStream
+    f create_bidirectional_stream(self, options?: WebTransportSendStreamOptions): Task<Result<WebTransportBidirectionalStream, BrowserError>> = "createBidirectionalStream"
+    let incoming_bidirectional_streams: ReadableStream = "incomingBidirectionalStreams"
+    f create_unidirectional_stream(self, options?: WebTransportSendStreamOptions): Task<Result<WebTransportSendStream, BrowserError>> = "createUnidirectionalStream"
+    let incoming_unidirectional_streams: ReadableStream = "incomingUnidirectionalStreams"
+    f create_send_group(self): WebTransportSendGroup = "createSendGroup"
+    let ::supports_reliable_only: boolean = "supportsReliableOnly"
+  }
+  type WebTransportBidirectionalStream {
+    let readable: WebTransportReceiveStream
+    let writable: WebTransportSendStream
+  }
+  type WebTransportDatagramDuplexStream {
+    f create_writable(self, options?: WebTransportSendOptions): WebTransportDatagramsWritable = "createWritable"
+    let readable: ReadableStream
+    let max_datagram_size: u32 = "maxDatagramSize"
+    incoming_max_age: Option<f64> = "incomingMaxAge"
+    outgoing_max_age: f64 = "outgoingMaxAge"
+    incoming_max_buffered_datagrams: u32 = "incomingMaxBufferedDatagrams"
+    outgoing_max_buffered_datagrams: u32 = "outgoingMaxBufferedDatagrams"
+  }
+  type WebTransportDatagramsWritable: WritableStream {
+    send_group: Option<WebTransportSendGroup> = "sendGroup"
+    send_order: f64 = "sendOrder"
+  }
+  type WebTransportError: DOMException {
+    f new(message?: string, options?: WebTransportErrorOptions): WebTransportError
+    let source: WebTransportErrorSource
+    let stream_error_code: Option<u32> = "streamErrorCode"
+  }
+  type WebTransportReceiveStream: ReadableStream {
+    f get_stats(self): Task<Result<WebTransportReceiveStreamStats, BrowserError>> = "getStats"
+  }
+  type WebTransportSendGroup {
+    f get_stats(self): Task<Result<WebTransportSendStreamStats, BrowserError>> = "getStats"
+  }
+  type WebTransportSendStream: WritableStream {
+    send_group: Option<WebTransportSendGroup> = "sendGroup"
+    send_order: f64 = "sendOrder"
+    f get_stats(self): Task<Result<WebTransportSendStreamStats, BrowserError>> = "getStats"
+    f get_writer(self): WebTransportWriter = "getWriter"
+  }
+  type WebTransportWriter: WritableStreamDefaultWriter {
+    f atomic_write(self, chunk?: JsValue): Task<Result<_, BrowserError>> = "atomicWrite"
+    f commit(self)
+  }
+  type WebTransportCloseInfo = {
+    close_code?: u32 = "closeCode"
+    reason?: string
+  }
+  type WebTransportCongestionControl = "default" | "throughput" | "low-latency"
+  type WebTransportConnectionStats = {
+    bytes_sent?: f64 = "bytesSent"
+    bytes_sent_overhead?: f64 = "bytesSentOverhead"
+    bytes_acknowledged?: f64 = "bytesAcknowledged"
+    packets_sent?: f64 = "packetsSent"
+    bytes_lost?: f64 = "bytesLost"
+    packets_lost?: f64 = "packetsLost"
+    bytes_received?: f64 = "bytesReceived"
+    packets_received?: f64 = "packetsReceived"
+    smoothed_rtt?: f64 = "smoothedRtt"
+    rtt_variation?: f64 = "rttVariation"
+    min_rtt?: f64 = "minRtt"
+    datagrams: WebTransportDatagramStats
+    estimated_send_rate?: Option<f64> = "estimatedSendRate"
+    at_send_capacity?: boolean = "atSendCapacity"
+  }
+  type WebTransportDatagramStats = {
+    dropped_incoming?: f64 = "droppedIncoming"
+    expired_incoming?: f64 = "expiredIncoming"
+    expired_outgoing?: f64 = "expiredOutgoing"
+    lost_outgoing?: f64 = "lostOutgoing"
+  }
+  type WebTransportErrorOptions = {
+    source?: WebTransportErrorSource
+    stream_error_code?: Option<u32> = "streamErrorCode"
+  }
+  type WebTransportErrorSource = "stream" | "session"
+  type WebTransportHash = {
+    algorithm: string
+    value: BufferSource
+  }
+  type WebTransportOptions = {
+    allow_pooling?: boolean = "allowPooling"
+    require_unreliable?: boolean = "requireUnreliable"
+    headers?: [(string, string)] | Map<string, string> | Headers
+    server_certificate_hashes?: [WebTransportHash] = "serverCertificateHashes"
+    congestion_control?: WebTransportCongestionControl = "congestionControl"
+    anticipated_concurrent_incoming_unidirectional_streams?: Option<i32> = "anticipatedConcurrentIncomingUnidirectionalStreams"
+    anticipated_concurrent_incoming_bidirectional_streams?: Option<i32> = "anticipatedConcurrentIncomingBidirectionalStreams"
+    protocols?: [string]
+    datagrams_readable_type?: ReadableStreamType = "datagramsReadableType"
+  }
+  type WebTransportReceiveStreamStats = {
+    bytes_received?: f64 = "bytesReceived"
+    bytes_read?: f64 = "bytesRead"
+  }
+  type WebTransportReliabilityMode = "pending" | "reliable-only" | "supports-unreliable"
+  type WebTransportSendOptions = {
+    send_group?: Option<WebTransportSendGroup> = "sendGroup"
+    send_order?: f64 = "sendOrder"
+  }
+  type WebTransportSendStreamOptions: WebTransportSendOptions = {
+    wait_until_available?: boolean = "waitUntilAvailable"
+  }
+  type WebTransportSendStreamStats = {
+    bytes_written?: f64 = "bytesWritten"
+    bytes_sent?: f64 = "bytesSent"
+    bytes_acknowledged?: f64 = "bytesAcknowledged"
+  }
+}

@@ -1,0 +1,189 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebXR Layers API Level 1: https://immersive-web.github.io/layers/
+
+pub extern "js" {
+  type XRCompositionLayer: XRLayer {
+    let layout: XRLayerLayout
+    blend_texture_source_alpha: boolean = "blendTextureSourceAlpha"
+    force_mono_presentation: boolean = "forceMonoPresentation"
+    opacity: f64
+    let mip_levels: u32 = "mipLevels"
+    quality: XRLayerQuality
+    let needs_redraw: boolean = "needsRedraw"
+    f destroy(self)
+  }
+  type XRCubeLayer: XRCompositionLayer {
+    space: XRSpace
+    orientation: DOMPointReadOnly
+    onredraw: Option<f(XRLayerEvent)>
+  }
+  type XRCylinderLayer: XRCompositionLayer {
+    space: XRSpace
+    transform: XRRigidTransform
+    radius: f64
+    central_angle: f64 = "centralAngle"
+    aspect_ratio: f64 = "aspectRatio"
+    onredraw: Option<f(XRLayerEvent)>
+  }
+  type XREquirectLayer: XRCompositionLayer {
+    space: XRSpace
+    transform: XRRigidTransform
+    radius: f64
+    central_horizontal_angle: f64 = "centralHorizontalAngle"
+    upper_vertical_angle: f64 = "upperVerticalAngle"
+    lower_vertical_angle: f64 = "lowerVerticalAngle"
+    onredraw: Option<f(XRLayerEvent)>
+  }
+  type XRFisheyeLayer: XRCompositionLayer {
+    space: XRSpace
+    transform: XRRigidTransform
+    visible_field_of_view: f64 = "visibleFieldOfView"
+    onredraw: Option<f(XRLayerEvent)>
+  }
+  type XRLayerEvent: Event {
+    f new(type: string, event_init_dict: XRLayerEventInit): XRLayerEvent
+    let layer: XRLayer
+  }
+  type XRMediaBinding {
+    f new(session: XRSession): XRMediaBinding
+    f create_quad_layer(self, video: HTMLVideoElement, init?: XRMediaQuadLayerInit): XRQuadLayer = "createQuadLayer"
+    f create_cylinder_layer(self, video: HTMLVideoElement, init?: XRMediaCylinderLayerInit): XRCylinderLayer = "createCylinderLayer"
+    f create_equirect_layer(self, video: HTMLVideoElement, init?: XRMediaEquirectLayerInit): XREquirectLayer = "createEquirectLayer"
+    f create_fisheye_layer(self, video: HTMLVideoElement, init: XRMediaFisheyeLayerInit): XRFisheyeLayer = "createFisheyeLayer"
+  }
+  type XRProjectionLayer: XRCompositionLayer {
+    let texture_width: u32 = "textureWidth"
+    let texture_height: u32 = "textureHeight"
+    let texture_array_length: u32 = "textureArrayLength"
+    let ignore_depth_values: boolean = "ignoreDepthValues"
+    fixed_foveation: Option<f64> = "fixedFoveation"
+    delta_pose: Option<XRRigidTransform> = "deltaPose"
+  }
+  type XRQuadLayer: XRCompositionLayer {
+    space: XRSpace
+    transform: XRRigidTransform
+    width: f64
+    height: f64
+    onredraw: Option<f(XRLayerEvent)>
+  }
+  type XRSubImage {
+    let viewport: XRViewport
+  }
+  type XRWebGLBinding {
+    f get_camera_image(self, camera: XRCamera): Option<WebGLTexture> = "getCameraImage"
+    f get_depth_information(self, view: XRView): Option<XRWebGLDepthInformation> = "getDepthInformation"
+    f get_reflection_cube_map(self, light_probe: XRLightProbe): Option<WebGLTexture> = "getReflectionCubeMap"
+    f new(session: XRSession, context: WebGLRenderingContext | WebGL2RenderingContext): XRWebGLBinding
+    let native_projection_scale_factor: f64 = "nativeProjectionScaleFactor"
+    let uses_depth_values: boolean = "usesDepthValues"
+    f create_projection_layer(self, init?: XRProjectionLayerInit): XRProjectionLayer = "createProjectionLayer"
+    f create_quad_layer(self, init?: XRQuadLayerInit): XRQuadLayer = "createQuadLayer"
+    f create_cylinder_layer(self, init?: XRCylinderLayerInit): XRCylinderLayer = "createCylinderLayer"
+    f create_equirect_layer(self, init?: XREquirectLayerInit): XREquirectLayer = "createEquirectLayer"
+    f create_cube_layer(self, init?: XRCubeLayerInit): XRCubeLayer = "createCubeLayer"
+    f get_sub_image(self, layer: XRCompositionLayer, frame: XRFrame, eye?: XREye): XRWebGLSubImage = "getSubImage"
+    f get_view_sub_image(self, layer: XRProjectionLayer, view: XRView): XRWebGLSubImage = "getViewSubImage"
+    f foveate_bound_texture(self, target: u32, fixed_foveation: f64) = "foveateBoundTexture"
+  }
+  type XRWebGLSubImage: XRSubImage {
+    let color_texture: WebGLTexture = "colorTexture"
+    let depth_stencil_texture: Option<WebGLTexture> = "depthStencilTexture"
+    let motion_vector_texture: Option<WebGLTexture> = "motionVectorTexture"
+    let image_index: Option<u32> = "imageIndex"
+    let color_texture_width: u32 = "colorTextureWidth"
+    let color_texture_height: u32 = "colorTextureHeight"
+    let depth_stencil_texture_width: Option<u32> = "depthStencilTextureWidth"
+    let depth_stencil_texture_height: Option<u32> = "depthStencilTextureHeight"
+  }
+  type XRCubeLayerInit: XRLayerInit = {
+    orientation?: Option<DOMPointReadOnly>
+  }
+  type XRCylinderLayerInit: XRLayerInit = {
+    transform?: Option<XRRigidTransform>
+    radius?: f64
+    central_angle?: f64 = "centralAngle"
+    aspect_ratio?: f64 = "aspectRatio"
+  }
+  type XREquirectLayerInit: XRLayerInit = {
+    transform?: Option<XRRigidTransform>
+    radius?: f64
+    central_horizontal_angle?: f64 = "centralHorizontalAngle"
+    upper_vertical_angle?: f64 = "upperVerticalAngle"
+    lower_vertical_angle?: f64 = "lowerVerticalAngle"
+  }
+  type XRFisheyeLens = {
+    model?: XRFisheyeModel
+    field_of_view: f64 = "fieldOfView"
+    focal_x?: f64 = "focalX"
+    focal_y?: f64 = "focalY"
+    center_x?: f64 = "centerX"
+    center_y?: f64 = "centerY"
+    skew?: f64
+    coefficients?: [f64]
+    xi?: f64
+    radial_distortion?: [f64] = "radialDistortion"
+    tangential_distortion?: [f64] = "tangentialDistortion"
+  }
+  type XRFisheyeModel = "equidistant" | "equisolid" | "polynomial" | "omnidirectional"
+  type XRLayerEventInit: EventInit = {
+    layer: XRLayer
+  }
+  type XRLayerInit = {
+    space: XRSpace
+    texture_type?: XRTextureType = "textureType"
+    color_format?: u32 = "colorFormat"
+    depth_format?: Option<u32> = "depthFormat"
+    mip_levels?: u32 = "mipLevels"
+    view_pixel_width: u32 = "viewPixelWidth"
+    view_pixel_height: u32 = "viewPixelHeight"
+    layout?: XRLayerLayout
+    is_static?: boolean = "isStatic"
+    clear_on_access?: boolean = "clearOnAccess"
+  }
+  type XRLayerLayout = "default" | "mono" | "stereo" | "stereo-left-right" | "stereo-top-bottom"
+  type XRLayerQuality = "default" | "text-optimized" | "graphics-optimized"
+  type XRMediaCylinderLayerInit: XRMediaLayerInit = {
+    transform?: Option<XRRigidTransform>
+    radius?: f64
+    central_angle?: f64 = "centralAngle"
+    aspect_ratio?: Option<f64> = "aspectRatio"
+  }
+  type XRMediaEquirectLayerInit: XRMediaLayerInit = {
+    transform?: Option<XRRigidTransform>
+    radius?: f64
+    central_horizontal_angle?: f64 = "centralHorizontalAngle"
+    upper_vertical_angle?: f64 = "upperVerticalAngle"
+    lower_vertical_angle?: f64 = "lowerVerticalAngle"
+  }
+  type XRMediaFisheyeLayerInit: XRMediaLayerInit = {
+    transform?: Option<XRRigidTransform>
+    lens: XRFisheyeLens
+    right_lens?: XRFisheyeLens = "rightLens"
+    visible_field_of_view?: f64 = "visibleFieldOfView"
+  }
+  type XRMediaLayerInit = {
+    space: XRSpace
+    layout?: XRLayerLayout
+    invert_stereo?: boolean = "invertStereo"
+    allow_synthetic_stereo?: boolean = "allowSyntheticStereo"
+  }
+  type XRMediaQuadLayerInit: XRMediaLayerInit = {
+    transform?: Option<XRRigidTransform>
+    width?: Option<f64>
+    height?: Option<f64>
+  }
+  type XRProjectionLayerInit = {
+    texture_type?: XRTextureType = "textureType"
+    color_format?: u32 = "colorFormat"
+    depth_format?: u32 = "depthFormat"
+    scale_factor?: f64 = "scaleFactor"
+    clear_on_access?: boolean = "clearOnAccess"
+  }
+  type XRQuadLayerInit: XRLayerInit = {
+    transform?: Option<XRRigidTransform>
+    width?: f64
+    height?: f64
+  }
+  type XRTextureType = "texture" | "texture-array"
+}

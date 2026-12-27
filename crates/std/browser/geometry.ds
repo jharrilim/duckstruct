@@ -1,0 +1,194 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Geometry Interfaces Module Level 1: https://drafts.csswg.org/geometry-1/
+
+pub extern "js" {
+  type DOMMatrix: DOMMatrixReadOnly {
+    f new(init?: string | [f64]): DOMMatrix
+    f from_matrix(other?: DOMMatrixInit | DOMMatrixReadOnly): DOMMatrix = "fromMatrix"
+    f from_float32_array(array32: Float32Array): DOMMatrix = "fromFloat32Array"
+    f from_float64_array(array64: Float64Array): DOMMatrix = "fromFloat64Array"
+    a: f64
+    b: f64
+    c: f64
+    d: f64
+    e: f64
+    f: f64
+    m11: f64
+    m12: f64
+    m13: f64
+    m14: f64
+    m21: f64
+    m22: f64
+    m23: f64
+    m24: f64
+    m31: f64
+    m32: f64
+    m33: f64
+    m34: f64
+    m41: f64
+    m42: f64
+    m43: f64
+    m44: f64
+    f multiply_self(self, other?: DOMMatrixInit | DOMMatrixReadOnly): DOMMatrix = "multiplySelf"
+    f pre_multiply_self(self, other?: DOMMatrixInit | DOMMatrixReadOnly): DOMMatrix = "preMultiplySelf"
+    f translate_self(self, tx?: f64, ty?: f64, tz?: f64): DOMMatrix = "translateSelf"
+    f scale_self(self, scale_x?: f64, scale_y?: f64, scale_z?: f64, origin_x?: f64, origin_y?: f64, origin_z?: f64): DOMMatrix = "scaleSelf"
+    f scale3d_self(self, scale?: f64, origin_x?: f64, origin_y?: f64, origin_z?: f64): DOMMatrix = "scale3dSelf"
+    f rotate_self(self, rot_x?: f64, rot_y?: f64, rot_z?: f64): DOMMatrix = "rotateSelf"
+    f rotate_from_vector_self(self, x?: f64, y?: f64): DOMMatrix = "rotateFromVectorSelf"
+    f rotate_axis_angle_self(self, x?: f64, y?: f64, z?: f64, angle?: f64): DOMMatrix = "rotateAxisAngleSelf"
+    f skew_x_self(self, sx?: f64): DOMMatrix = "skewXSelf"
+    f skew_y_self(self, sy?: f64): DOMMatrix = "skewYSelf"
+    f invert_self(self): DOMMatrix = "invertSelf"
+    f set_matrix_value(self, transform_list: string): DOMMatrix = "setMatrixValue"
+  }
+  type DOMMatrixReadOnly {
+    f new(init?: string | [f64]): DOMMatrixReadOnly
+    f from_matrix(other?: DOMMatrixInit | DOMMatrixReadOnly): DOMMatrixReadOnly = "fromMatrix"
+    f from_float32_array(array32: Float32Array): DOMMatrixReadOnly = "fromFloat32Array"
+    f from_float64_array(array64: Float64Array): DOMMatrixReadOnly = "fromFloat64Array"
+    let a: f64
+    let b: f64
+    let c: f64
+    let d: f64
+    let e: f64
+    let f: f64
+    let m11: f64
+    let m12: f64
+    let m13: f64
+    let m14: f64
+    let m21: f64
+    let m22: f64
+    let m23: f64
+    let m24: f64
+    let m31: f64
+    let m32: f64
+    let m33: f64
+    let m34: f64
+    let m41: f64
+    let m42: f64
+    let m43: f64
+    let m44: f64
+    let is_2d: boolean = "is2D"
+    let is_identity: boolean = "isIdentity"
+    f translate(self, tx?: f64, ty?: f64, tz?: f64): DOMMatrix
+    f scale(self, scale_x?: f64, scale_y?: f64, scale_z?: f64, origin_x?: f64, origin_y?: f64, origin_z?: f64): DOMMatrix
+    f scale_non_uniform(self, scale_x?: f64, scale_y?: f64): DOMMatrix = "scaleNonUniform"
+    f scale3d(self, scale?: f64, origin_x?: f64, origin_y?: f64, origin_z?: f64): DOMMatrix
+    f rotate(self, rot_x?: f64, rot_y?: f64, rot_z?: f64): DOMMatrix
+    f rotate_from_vector(self, x?: f64, y?: f64): DOMMatrix = "rotateFromVector"
+    f rotate_axis_angle(self, x?: f64, y?: f64, z?: f64, angle?: f64): DOMMatrix = "rotateAxisAngle"
+    f skew_x(self, sx?: f64): DOMMatrix = "skewX"
+    f skew_y(self, sy?: f64): DOMMatrix = "skewY"
+    f multiply(self, other?: DOMMatrixInit | DOMMatrixReadOnly): DOMMatrix
+    f flip_x(self): DOMMatrix = "flipX"
+    f flip_y(self): DOMMatrix = "flipY"
+    f inverse(self): DOMMatrix
+    f transform_point(self, point?: DOMPointInit | DOMPointReadOnly): DOMPoint = "transformPoint"
+    f to_float32_array(self): Float32Array = "toFloat32Array"
+    f to_float64_array(self): Float64Array = "toFloat64Array"
+    f to_json(self): JsValue = "toJSON"
+    f to_string(self): string = "toString"
+  }
+  type DOMPoint: DOMPointReadOnly {
+    f new(x?: f64, y?: f64, z?: f64, w?: f64): DOMPoint
+    f from_point(other?: DOMPointInit | DOMPointReadOnly): DOMPoint = "fromPoint"
+    x: f64
+    y: f64
+    z: f64
+    w: f64
+  }
+  type DOMPointReadOnly {
+    f new(x?: f64, y?: f64, z?: f64, w?: f64): DOMPointReadOnly
+    f from_point(other?: DOMPointInit | DOMPointReadOnly): DOMPointReadOnly = "fromPoint"
+    let x: f64
+    let y: f64
+    let z: f64
+    let w: f64
+    f matrix_transform(self, matrix?: DOMMatrixInit | DOMMatrixReadOnly): DOMPoint = "matrixTransform"
+    f to_json(self): JsValue = "toJSON"
+  }
+  type DOMQuad {
+    f new(p1?: DOMPointInit | DOMPointReadOnly, p2?: DOMPointInit | DOMPointReadOnly, p3?: DOMPointInit | DOMPointReadOnly, p4?: DOMPointInit | DOMPointReadOnly): DOMQuad
+    f from_rect(other?: DOMRectInit | DOMRectReadOnly): DOMQuad = "fromRect"
+    f from_quad(other?: DOMQuadInit | DOMQuad): DOMQuad = "fromQuad"
+    let p1: DOMPoint
+    let p2: DOMPoint
+    let p3: DOMPoint
+    let p4: DOMPoint
+    f get_bounds(self): DOMRect = "getBounds"
+    f to_json(self): JsValue = "toJSON"
+  }
+  type DOMRect: DOMRectReadOnly {
+    f new(x?: f64, y?: f64, width?: f64, height?: f64): DOMRect
+    f from_rect(other?: DOMRectInit | DOMRectReadOnly): DOMRect = "fromRect"
+    x: f64
+    y: f64
+    width: f64
+    height: f64
+  }
+  type DOMRectList {
+    let length: u32
+    f item(self, index: u32): Option<DOMRect>
+    f for(self): [DOMRect]
+  }
+  type DOMRectReadOnly {
+    f new(x?: f64, y?: f64, width?: f64, height?: f64): DOMRectReadOnly
+    f from_rect(other?: DOMRectInit | DOMRectReadOnly): DOMRectReadOnly = "fromRect"
+    let x: f64
+    let y: f64
+    let width: f64
+    let height: f64
+    let top: f64
+    let right: f64
+    let bottom: f64
+    let left: f64
+    f to_json(self): JsValue = "toJSON"
+  }
+  type DOMMatrix2DInit = {
+    a?: f64
+    b?: f64
+    c?: f64
+    d?: f64
+    e?: f64
+    f?: f64
+    m11?: f64
+    m12?: f64
+    m21?: f64
+    m22?: f64
+    m41?: f64
+    m42?: f64
+  }
+  type DOMMatrixInit: DOMMatrix2DInit = {
+    m13?: f64
+    m14?: f64
+    m23?: f64
+    m24?: f64
+    m31?: f64
+    m32?: f64
+    m33?: f64
+    m34?: f64
+    m43?: f64
+    m44?: f64
+    is_2d?: boolean = "is2D"
+  }
+  type DOMPointInit = {
+    x?: f64
+    y?: f64
+    z?: f64
+    w?: f64
+  }
+  type DOMQuadInit = {
+    p1?: DOMPointInit
+    p2?: DOMPointInit
+    p3?: DOMPointInit
+    p4?: DOMPointInit
+  }
+  type DOMRectInit = {
+    x?: f64
+    y?: f64
+    width?: f64
+    height?: f64
+  }
+}

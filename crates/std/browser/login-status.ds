@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Login Status API: https://w3c-fedid.github.io/login-status/
+
+pub extern "js" {
+  type NavigatorLogin {
+    f set_status(self, status: LoginStatus): Task<Result<_, BrowserError>> = "setStatus"
+  }
+  type LoginStatus = "logged-in" | "logged-out"
+}

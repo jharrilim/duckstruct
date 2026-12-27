@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// HEVC (H.265) WebCodecs Registration: https://w3c.github.io/webcodecs/hevc_codec_registration.html
+
+pub extern "js" {
+  type HevcBitstreamFormat = "annexb" | "hevc"
+  type HevcEncoderConfig = {
+    format?: HevcBitstreamFormat
+  }
+  type VideoEncoderEncodeOptionsForHevc = {
+    quantizer?: Option<i32>
+  }
+}

@@ -1,0 +1,63 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Presentation API: https://w3c.github.io/presentation-api/
+
+pub extern "js" {
+  type Presentation {
+    default_request: Option<PresentationRequest> = "defaultRequest"
+    let receiver: Option<PresentationReceiver>
+  }
+  type PresentationAvailability: EventTarget {
+    let value: boolean
+    onchange: Option<f(Event)>
+  }
+  type PresentationConnection: EventTarget {
+    let id: string
+    let url: string
+    let state: PresentationConnectionState
+    f close(self)
+    f terminate(self)
+    onconnect: Option<f(Event)>
+    onclose: Option<f(PresentationConnectionCloseEvent)>
+    onterminate: Option<f(Event)>
+    binary_type: BinaryType = "binaryType"
+    onmessage: Option<f(MessageEvent)>
+    f send(self, message: string)
+    f send(self, data: Blob)
+    f send(self, data: ArrayBuffer)
+    f send(self, data: BufferSource)
+  }
+  type PresentationConnectionAvailableEvent: Event {
+    f new(type: string, event_init_dict: PresentationConnectionAvailableEventInit): PresentationConnectionAvailableEvent
+    let connection: PresentationConnection
+  }
+  type PresentationConnectionCloseEvent: Event {
+    f new(type: string, event_init_dict: PresentationConnectionCloseEventInit): PresentationConnectionCloseEvent
+    let reason: PresentationConnectionCloseReason
+    let message: string
+  }
+  type PresentationConnectionList: EventTarget {
+    let connections: [PresentationConnection]
+    onconnectionavailable: Option<f(PresentationConnectionAvailableEvent)>
+  }
+  type PresentationReceiver {
+    let connection_list: Task<Result<PresentationConnectionList, BrowserError>> = "connectionList"
+  }
+  type PresentationRequest: EventTarget {
+    f new(url: string): PresentationRequest
+    f new(urls: [string]): PresentationRequest
+    f start(self): Task<Result<PresentationConnection, BrowserError>>
+    f reconnect(self, presentation_id: string): Task<Result<PresentationConnection, BrowserError>>
+    f get_availability(self): Task<Result<PresentationAvailability, BrowserError>> = "getAvailability"
+    onconnectionavailable: Option<f(PresentationConnectionAvailableEvent)>
+  }
+  type PresentationConnectionAvailableEventInit: EventInit = {
+    connection: PresentationConnection
+  }
+  type PresentationConnectionCloseEventInit: EventInit = {
+    reason: PresentationConnectionCloseReason
+    message?: string
+  }
+  type PresentationConnectionCloseReason = "error" | "closed" | "wentaway"
+  type PresentationConnectionState = "connecting" | "connected" | "closed" | "terminated"
+}

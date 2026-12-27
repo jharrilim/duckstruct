@@ -1,0 +1,16 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Pointer-driven Animations Module Level 1: https://drafts.csswg.org/pointer-animations-1/
+
+pub extern "js" {
+  type PointerTimeline: AnimationTimeline {
+    f new(options?: PointerTimelineOptions): PointerTimeline
+    let source: Option<Element>
+    let axis: PointerAxis
+  }
+  type PointerAxis = "block" | "inline" | "x" | "y"
+  type PointerTimelineOptions = {
+    source?: Option<Element>
+    axis?: PointerAxis
+  }
+}

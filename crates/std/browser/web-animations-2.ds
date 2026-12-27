@@ -1,0 +1,38 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Animations Module Level 2: https://drafts.csswg.org/web-animations-2/
+
+pub extern "js" {
+  type AnimationNodeList {
+    let length: u32
+    f item(self, index: u32): Option<AnimationEffect>
+    f for(self): [AnimationEffect]
+  }
+  type AnimationPlaybackEvent: Event {
+    f new(type: string, event_init_dict?: AnimationPlaybackEventInit): AnimationPlaybackEvent
+    let current_time: Option<f64 | CSSNumericValue> = "currentTime"
+    let timeline_time: Option<f64 | CSSNumericValue> = "timelineTime"
+  }
+  type GroupEffect {
+    f new(children: Option<[AnimationEffect]>, timing?: f64 | EffectTiming): GroupEffect
+    let children: AnimationNodeList
+    let first_child: Option<AnimationEffect> = "firstChild"
+    let last_child: Option<AnimationEffect> = "lastChild"
+    f clone(self): GroupEffect
+    f prepend(self, effects: ...AnimationEffect)
+    f append(self, effects: ...AnimationEffect)
+  }
+  type SequenceEffect: GroupEffect {
+    f new(children: Option<[AnimationEffect]>, timing?: f64 | EffectTiming): SequenceEffect
+    f clone(self): SequenceEffect
+  }
+  type AnimationPlaybackEventInit: EventInit = {
+    current_time?: Option<f64 | CSSNumericValue> = "currentTime"
+    timeline_time?: Option<f64 | CSSNumericValue> = "timelineTime"
+  }
+  type IterationCompositeOperation = "replace" | "accumulate"
+  type TimelineRangeOffset = {
+    range_name?: Option<string> = "rangeName"
+    offset?: CSSNumericValue
+  }
+}

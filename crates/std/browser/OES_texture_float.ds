@@ -1,0 +1,7 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL OES_texture_float Khronos Ratified Extension Specification: https://registry.khronos.org/webgl/extensions/OES_texture_float/
+
+pub extern "js" {
+  type OES_texture_float {}
+}

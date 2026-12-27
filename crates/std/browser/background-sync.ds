@@ -1,0 +1,19 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Background Synchronization: https://wicg.github.io/background-sync/spec/
+
+pub extern "js" {
+  type SyncEvent: ExtendableEvent {
+    f new(type: string, init: SyncEventInit): SyncEvent
+    let tag: string
+    let last_chance: boolean = "lastChance"
+  }
+  type SyncManager {
+    f register(self, tag: string): Task<Result<_, BrowserError>>
+    f get_tags(self): Task<Result<[string], BrowserError>> = "getTags"
+  }
+  type SyncEventInit: ExtendableEventInit = {
+    tag: string
+    last_chance?: boolean = "lastChance"
+  }
+}

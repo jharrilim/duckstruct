@@ -1,0 +1,38 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Geolocation: https://w3c.github.io/geolocation/
+
+pub extern "js" {
+  type Geolocation {
+    f get_current_position(self, success_callback: f(GeolocationPosition), error_callback?: Option<f(GeolocationPositionError)>, options?: PositionOptions) = "getCurrentPosition"
+    f watch_position(self, success_callback: f(GeolocationPosition), error_callback?: Option<f(GeolocationPositionError)>, options?: PositionOptions): i32 = "watchPosition"
+    f clear_watch(self, watch_id: i32) = "clearWatch"
+  }
+  type GeolocationCoordinates {
+    let accuracy: f64
+    let latitude: f64
+    let longitude: f64
+    let altitude: Option<f64>
+    let altitude_accuracy: Option<f64> = "altitudeAccuracy"
+    let heading: Option<f64>
+    let speed: Option<f64>
+    f to_json(self): JsValue = "toJSON"
+  }
+  type GeolocationPosition {
+    let coords: GeolocationCoordinates
+    let timestamp: f64
+    f to_json(self): JsValue = "toJSON"
+  }
+  type GeolocationPositionError {
+    let PERMISSION_DENIED: i32
+    let POSITION_UNAVAILABLE: i32
+    let TIMEOUT: i32
+    let code: i32
+    let message: string
+  }
+  type PositionOptions = {
+    enable_high_accuracy?: boolean = "enableHighAccuracy"
+    timeout?: u32
+    maximum_age?: u32 = "maximumAge"
+  }
+}

@@ -1,0 +1,19 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Transitions Module Level 1: https://drafts.csswg.org/css-transitions-1/
+
+pub extern "js" {
+  type TransitionEvent: Event {
+    let animation: Option<CSSTransition>
+    f new(type: string, transition_event_init_dict?: TransitionEventInit): TransitionEvent
+    let property_name: string = "propertyName"
+    let elapsed_time: f64 = "elapsedTime"
+    let pseudo_element: string = "pseudoElement"
+  }
+  type TransitionEventInit: EventInit = {
+    animation?: Option<CSSTransition>
+    property_name?: string = "propertyName"
+    elapsed_time?: f64 = "elapsedTime"
+    pseudo_element?: string = "pseudoElement"
+  }
+}

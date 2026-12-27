@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_compressed_texture_s3tc_srgb Extension Specification: https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_s3tc_srgb/
+
+pub extern "js" {
+  type WEBGL_compressed_texture_s3tc_srgb {
+    let COMPRESSED_SRGB_S3TC_DXT1_EXT: u32
+    let COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT: u32
+    let COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT: u32
+    let COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT: u32
+  }
+}

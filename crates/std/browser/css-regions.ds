@@ -1,0 +1,23 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Regions Module Level 1: https://drafts.csswg.org/css-regions-1/
+
+pub extern "js" {
+  type NamedFlow: EventTarget {
+    let name: string
+    let overset: boolean
+    f get_regions(self): [Element] = "getRegions"
+    let first_empty_region_index: i32 = "firstEmptyRegionIndex"
+    f get_content(self): [Node] = "getContent"
+    f get_regions_by_content(self, node: Node): [Element] = "getRegionsByContent"
+  }
+  type NamedFlowMap {
+    let size: u32
+    f has(self, key: string): boolean
+    f get(self, key: string): Option<NamedFlow>
+    f set(self, key: string, value: NamedFlow)
+    f delete(self, key: string): boolean
+    f clear(self)
+    f for(self): [(string, NamedFlow)]
+  }
+}

@@ -1,0 +1,25 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Magnetometer: https://w3c.github.io/magnetometer/
+
+pub extern "js" {
+  type Magnetometer: Sensor {
+    f new(sensor_options?: MagnetometerSensorOptions): Magnetometer
+    let x: Option<f64>
+    let y: Option<f64>
+    let z: Option<f64>
+  }
+  type UncalibratedMagnetometer: Sensor {
+    f new(sensor_options?: MagnetometerSensorOptions): UncalibratedMagnetometer
+    let x: Option<f64>
+    let y: Option<f64>
+    let z: Option<f64>
+    let x_bias: Option<f64> = "xBias"
+    let y_bias: Option<f64> = "yBias"
+    let z_bias: Option<f64> = "zBias"
+  }
+  type MagnetometerLocalCoordinateSystem = "device" | "screen"
+  type MagnetometerSensorOptions: SensorOptions = {
+    reference_frame?: MagnetometerLocalCoordinateSystem = "referenceFrame"
+  }
+}

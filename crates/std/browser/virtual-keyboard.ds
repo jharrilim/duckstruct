@@ -1,0 +1,13 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// VirtualKeyboard API: https://w3c.github.io/virtual-keyboard/
+
+pub extern "js" {
+  type VirtualKeyboard: EventTarget {
+    f show(self)
+    f hide(self)
+    let bounding_rect: DOMRect = "boundingRect"
+    overlays_content: boolean = "overlaysContent"
+    ongeometrychange: Option<f(Event)>
+  }
+}

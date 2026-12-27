@@ -1,0 +1,150 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Speech API: https://webaudio.github.io/web-speech-api/
+
+pub extern "js" {
+  type SpeechGrammar {
+    src: string
+    weight: f64
+  }
+  type SpeechGrammarList {
+    f new(): SpeechGrammarList
+    let length: u32
+    f item(self, index: u32): Option<SpeechGrammar>
+    f add_from_uri(self, src: string, weight?: f64) = "addFromUri"
+    f add_from_string(self, string: string, weight?: f64) = "addFromString"
+    f for(self): [SpeechGrammar]
+  }
+  type SpeechRecognition: EventTarget {
+    f new(): SpeechRecognition
+    grammars: SpeechGrammarList
+    lang: string
+    continuous: boolean
+    interim_results: boolean = "interimResults"
+    unspoken_punctuation: boolean = "unspokenPunctuation"
+    max_alternatives: u32 = "maxAlternatives"
+    process_locally: boolean = "processLocally"
+    phrases: [SpeechRecognitionPhrase]
+    f start(self, audio_track?: MediaStreamTrack)
+    f stop(self)
+    f abort(self)
+    f available(options: SpeechRecognitionOptions): Task<Result<SpeechRecognitionAvailabilityStatus, BrowserError>>
+    f install(options: SpeechRecognitionOptions): Task<Result<boolean, BrowserError>>
+    onaudiostart: Option<f(Event)>
+    onsoundstart: Option<f(Event)>
+    onspeechstart: Option<f(Event)>
+    onspeechend: Option<f(Event)>
+    onsoundend: Option<f(Event)>
+    onaudioend: Option<f(Event)>
+    onresult: Option<f(SpeechRecognitionEvent)>
+    onnomatch: Option<f(SpeechRecognitionEvent)>
+    onerror: Option<f(SpeechRecognitionErrorEvent)>
+    onstart: Option<f(Event)>
+    onend: Option<f(Event)>
+  }
+  type SpeechRecognitionAlternative {
+    let transcript: string
+    let confidence: f64
+  }
+  type SpeechRecognitionErrorEvent: Event {
+    f new(type: string, event_init_dict: SpeechRecognitionErrorEventInit): SpeechRecognitionErrorEvent
+    let error: SpeechRecognitionErrorCode
+    let message: string
+  }
+  type SpeechRecognitionEvent: Event {
+    f new(type: string, event_init_dict: SpeechRecognitionEventInit): SpeechRecognitionEvent
+    let result_index: u32 = "resultIndex"
+    let results: SpeechRecognitionResultList
+  }
+  type SpeechRecognitionPhrase {
+    f new(phrase: string, boost?: f64): SpeechRecognitionPhrase
+    let phrase: string
+    let boost: f64
+  }
+  type SpeechRecognitionResult {
+    let length: u32
+    f item(self, index: u32): Option<SpeechRecognitionAlternative>
+    let is_final: boolean = "isFinal"
+    let speech_start_time: f64 = "speechStartTime"
+    let speech_end_time: f64 = "speechEndTime"
+    f for(self): [SpeechRecognitionAlternative]
+  }
+  type SpeechRecognitionResultList {
+    let length: u32
+    f item(self, index: u32): Option<SpeechRecognitionResult>
+    f for(self): [SpeechRecognitionResult]
+  }
+  type SpeechSynthesis: EventTarget {
+    let pending: boolean
+    let speaking: boolean
+    let paused: boolean
+    onvoiceschanged: Option<f(Event)>
+    f speak(self, utterance: SpeechSynthesisUtterance)
+    f cancel(self)
+    f pause(self)
+    f resume(self)
+    f get_voices(self): [SpeechSynthesisVoice] = "getVoices"
+  }
+  type SpeechSynthesisErrorEvent: SpeechSynthesisEvent {
+    f new(type: string, event_init_dict: SpeechSynthesisErrorEventInit): SpeechSynthesisErrorEvent
+    let error: SpeechSynthesisErrorCode
+  }
+  type SpeechSynthesisEvent: Event {
+    f new(type: string, event_init_dict: SpeechSynthesisEventInit): SpeechSynthesisEvent
+    let utterance: SpeechSynthesisUtterance
+    let char_index: u32 = "charIndex"
+    let char_length: u32 = "charLength"
+    let elapsed_time: f64 = "elapsedTime"
+    let name: string
+  }
+  type SpeechSynthesisUtterance: EventTarget {
+    f new(text?: string): SpeechSynthesisUtterance
+    text: string
+    lang: string
+    voice: Option<SpeechSynthesisVoice>
+    volume: f64
+    rate: f64
+    pitch: f64
+    onstart: Option<f(SpeechSynthesisEvent)>
+    onend: Option<f(SpeechSynthesisEvent)>
+    onerror: Option<f(SpeechSynthesisErrorEvent)>
+    onpause: Option<f(SpeechSynthesisEvent)>
+    onresume: Option<f(SpeechSynthesisEvent)>
+    onmark: Option<f(SpeechSynthesisEvent)>
+    onboundary: Option<f(SpeechSynthesisEvent)>
+  }
+  type SpeechSynthesisVoice {
+    let voice_uri: string = "voiceURI"
+    let name: string
+    let lang: string
+    let local_service: boolean = "localService"
+    let default: boolean
+  }
+  type SpeechRecognitionAvailabilityStatus = "unavailable" | "downloadable" | "downloading" | "available"
+  type SpeechRecognitionErrorCode = "no-speech" | "aborted" | "audio-capture" | "network" | "not-allowed" | "service-not-allowed" | "language-not-supported" | "phrases-not-supported"
+  type SpeechRecognitionErrorEventInit: EventInit = {
+    error: SpeechRecognitionErrorCode
+    message?: string
+  }
+  type SpeechRecognitionEventInit: EventInit = {
+    result_index?: u32 = "resultIndex"
+    results: SpeechRecognitionResultList
+  }
+  type SpeechRecognitionOptions = {
+    langs: [string]
+    process_locally?: boolean = "processLocally"
+    quality?: SpeechRecognitionQuality
+  }
+  type SpeechRecognitionQuality = "command" | "dictation" | "conversation"
+  type SpeechSynthesisErrorCode = "canceled" | "interrupted" | "audio-busy" | "audio-hardware" | "network" | "synthesis-unavailable" | "synthesis-failed" | "language-unavailable" | "voice-unavailable" | "text-too-long" | "invalid-argument" | "not-allowed"
+  type SpeechSynthesisErrorEventInit: SpeechSynthesisEventInit = {
+    error: SpeechSynthesisErrorCode
+  }
+  type SpeechSynthesisEventInit: EventInit = {
+    utterance: SpeechSynthesisUtterance
+    char_index?: u32 = "charIndex"
+    char_length?: u32 = "charLength"
+    elapsed_time?: f64 = "elapsedTime"
+    name?: string
+  }
+}

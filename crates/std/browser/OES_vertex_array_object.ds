@@ -1,0 +1,14 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL OES_vertex_array_object Khronos Ratified Extension Specification: https://registry.khronos.org/webgl/extensions/OES_vertex_array_object/
+
+pub extern "js" {
+  type OES_vertex_array_object {
+    let VERTEX_ARRAY_BINDING_OES: u32
+    f create_vertex_array_oes(self): WebGLVertexArrayObjectOES = "createVertexArrayOES"
+    f delete_vertex_array_oes(self, array_object: Option<WebGLVertexArrayObjectOES>) = "deleteVertexArrayOES"
+    f is_vertex_array_oes(self, array_object: Option<WebGLVertexArrayObjectOES>): boolean = "isVertexArrayOES"
+    f bind_vertex_array_oes(self, array_object: Option<WebGLVertexArrayObjectOES>) = "bindVertexArrayOES"
+  }
+  type WebGLVertexArrayObjectOES: WebGLObject {}
+}

@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_multi_draw_instanced_base_vertex_base_instance Extension Draft Specification: https://registry.khronos.org/webgl/extensions/WEBGL_multi_draw_instanced_base_vertex_base_instance/
+
+pub extern "js" {
+  type WEBGL_multi_draw_instanced_base_vertex_base_instance {
+    f multi_draw_arrays_instanced_base_instance_webgl(self, mode: u32, firsts_list: Int32Array | [i32], firsts_offset: f64, counts_list: Int32Array | [i32], counts_offset: f64, instance_counts_list: Int32Array | [i32], instance_counts_offset: f64, base_instances_list: Uint32Array | [u32], base_instances_offset: f64, drawcount: i32) = "multiDrawArraysInstancedBaseInstanceWEBGL"
+    f multi_draw_elements_instanced_base_vertex_base_instance_webgl(self, mode: u32, counts_list: Int32Array | [i32], counts_offset: f64, type: u32, offsets_list: Int32Array | [i32], offsets_offset: f64, instance_counts_list: Int32Array | [i32], instance_counts_offset: f64, base_vertices_list: Int32Array | [i32], base_vertices_offset: f64, base_instances_list: Uint32Array | [u32], base_instances_offset: f64, drawcount: i32) = "multiDrawElementsInstancedBaseVertexBaseInstanceWEBGL"
+  }
+}

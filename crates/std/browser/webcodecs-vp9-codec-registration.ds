@@ -1,0 +1,9 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// VP9 WebCodecs Registration: https://w3c.github.io/webcodecs/vp9_codec_registration.html
+
+pub extern "js" {
+  type VideoEncoderEncodeOptionsForVp9 = {
+    quantizer?: Option<i32>
+  }
+}

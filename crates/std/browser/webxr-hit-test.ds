@@ -1,0 +1,44 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebXR Hit Test Module: https://immersive-web.github.io/hit-test/
+
+pub extern "js" {
+  type XRHitTestResult {
+    f create_anchor(self): Task<Result<XRAnchor, BrowserError>> = "createAnchor"
+    f get_pose(self, base_space: XRSpace): Option<XRPose> = "getPose"
+  }
+  type XRHitTestSource {
+    f cancel(self)
+  }
+  type XRRay {
+    f new(origin?: DOMPointInit | DOMPointReadOnly, direction?: XRRayDirectionInit): XRRay
+    f new(transform: XRRigidTransform): XRRay
+    let origin: DOMPointReadOnly
+    let direction: DOMPointReadOnly
+    let matrix: Float32Array
+  }
+  type XRTransientInputHitTestResult {
+    let input_source: XRInputSource = "inputSource"
+    let results: [XRHitTestResult]
+  }
+  type XRTransientInputHitTestSource {
+    f cancel(self)
+  }
+  type XRHitTestOptionsInit = {
+    space: XRSpace
+    entity_types?: [XRHitTestTrackableType] = "entityTypes"
+    offset_ray?: XRRay = "offsetRay"
+  }
+  type XRHitTestTrackableType = "point" | "plane" | "mesh"
+  type XRRayDirectionInit = {
+    x?: f64
+    y?: f64
+    z?: f64
+    w?: f64
+  }
+  type XRTransientInputHitTestOptionsInit = {
+    profile: string
+    entity_types?: [XRHitTestTrackableType] = "entityTypes"
+    offset_ray?: XRRay = "offsetRay"
+  }
+}

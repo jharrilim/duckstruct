@@ -1,0 +1,121 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Streams Standard: https://streams.spec.whatwg.org/
+
+pub extern "js" {
+  type ByteLengthQueuingStrategy {
+    f new(init: QueuingStrategyInit): ByteLengthQueuingStrategy
+    let high_water_mark: f64 = "highWaterMark"
+    let size: f()
+  }
+  type CountQueuingStrategy {
+    f new(init: QueuingStrategyInit): CountQueuingStrategy
+    let high_water_mark: f64 = "highWaterMark"
+    let size: f()
+  }
+  type ReadableByteStreamController {
+    let byob_request: Option<ReadableStreamBYOBRequest> = "byobRequest"
+    let desired_size: Option<f64> = "desiredSize"
+    f close(self)
+    f enqueue(self, chunk: BufferSource)
+    f error(self, e?: JsValue)
+  }
+  type ReadableStream {
+    f new(underlying_source?: JsValue, strategy?: QueuingStrategy | CountQueuingStrategy | ByteLengthQueuingStrategy): ReadableStream
+    f from(async_iterable: [JsValue]): ReadableStream
+    let locked: boolean
+    f cancel(self, reason?: JsValue): Task<Result<_, BrowserError>>
+    f get_reader(self): ReadableStreamDefaultReader = "getReader"
+    f get_reader(self, options: ReadableStreamGetReaderOptions): ReadableStreamBYOBReader = "getReader"
+    f pipe_through(self, transform: ReadableWritablePair | TransformStream | CompressionStream | DecompressionStream | TextDecoderStream | TextEncoderStream, options?: StreamPipeOptions): ReadableStream = "pipeThrough"
+    f pipe_to(self, destination: WritableStream, options?: StreamPipeOptions): Task<Result<_, BrowserError>> = "pipeTo"
+    f tee(self): [ReadableStream]
+    f values(self): Task<Result<[JsValue], BrowserError>> = "for await values"
+  }
+  type ReadableStreamBYOBReader {
+    f new(stream: ReadableStream): ReadableStreamBYOBReader
+    f read(self, view: BufferSource, options?: ReadableStreamBYOBReaderReadOptions): Task<Result<ReadableStreamReadResult, BrowserError>>
+    f release_lock(self) = "releaseLock"
+    let closed: Task<Result<_, BrowserError>>
+    f cancel(self, reason?: JsValue): Task<Result<_, BrowserError>>
+  }
+  type ReadableStreamBYOBRequest {
+    let view: Option<Uint8Array>
+    f respond(self, bytes_written: f64)
+    f respond_with_new_view(self, view: BufferSource) = "respondWithNewView"
+  }
+  type ReadableStreamDefaultController {
+    let desired_size: Option<f64> = "desiredSize"
+    f close(self)
+    f enqueue(self, chunk?: JsValue)
+    f error(self, e?: JsValue)
+  }
+  type ReadableStreamDefaultReader {
+    f new(stream: ReadableStream): ReadableStreamDefaultReader
+    f read(self): Task<Result<ReadableStreamReadResult, BrowserError>>
+    f release_lock(self) = "releaseLock"
+    let closed: Task<Result<_, BrowserError>>
+    f cancel(self, reason?: JsValue): Task<Result<_, BrowserError>>
+  }
+  type TransformStream {
+    f new(transformer?: JsValue, writable_strategy?: QueuingStrategy | CountQueuingStrategy | ByteLengthQueuingStrategy, readable_strategy?: QueuingStrategy | CountQueuingStrategy | ByteLengthQueuingStrategy): TransformStream
+    let readable: ReadableStream
+    let writable: WritableStream
+  }
+  type TransformStreamDefaultController {
+    let desired_size: Option<f64> = "desiredSize"
+    f enqueue(self, chunk?: JsValue)
+    f error(self, reason?: JsValue)
+    f terminate(self)
+  }
+  type WritableStream {
+    f new(underlying_sink?: JsValue, strategy?: QueuingStrategy | CountQueuingStrategy | ByteLengthQueuingStrategy): WritableStream
+    let locked: boolean
+    f abort(self, reason?: JsValue): Task<Result<_, BrowserError>>
+    f close(self): Task<Result<_, BrowserError>>
+    f get_writer(self): WritableStreamDefaultWriter = "getWriter"
+  }
+  type WritableStreamDefaultController {
+    let signal: AbortSignal
+    f error(self, e?: JsValue)
+  }
+  type WritableStreamDefaultWriter {
+    f new(stream: WritableStream): WritableStreamDefaultWriter
+    let closed: Task<Result<_, BrowserError>>
+    let desired_size: Option<f64> = "desiredSize"
+    let ready: Task<Result<_, BrowserError>>
+    f abort(self, reason?: JsValue): Task<Result<_, BrowserError>>
+    f close(self): Task<Result<_, BrowserError>>
+    f release_lock(self) = "releaseLock"
+    f write(self, chunk?: JsValue): Task<Result<_, BrowserError>>
+  }
+  type QueuingStrategy = {
+    high_water_mark?: f64 = "highWaterMark"
+    size?: f(JsValue): f64
+  }
+  type QueuingStrategyInit = {
+    high_water_mark: f64 = "highWaterMark"
+  }
+  type ReadableStreamBYOBReaderReadOptions = {
+    min?: f64
+  }
+  type ReadableStreamGetReaderOptions = {
+    mode?: ReadableStreamReaderMode
+  }
+  type ReadableStreamReadResult = {
+    value: JsValue
+    done: boolean
+  }
+  type ReadableStreamReaderMode = "byob"
+  type ReadableStreamType = "bytes"
+  type ReadableWritablePair = {
+    readable: ReadableStream
+    writable: WritableStream
+  }
+  type StreamPipeOptions = {
+    prevent_close?: boolean = "preventClose"
+    prevent_abort?: boolean = "preventAbort"
+    prevent_cancel?: boolean = "preventCancel"
+    signal?: AbortSignal
+  }
+}

@@ -1,0 +1,10 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// CSS Cascading and Inheritance Module Level 6: https://drafts.csswg.org/css-cascade-6/
+
+pub extern "js" {
+  type CSSScopeRule: CSSGroupingRule {
+    let start: Option<string>
+    let end: Option<string>
+  }
+}

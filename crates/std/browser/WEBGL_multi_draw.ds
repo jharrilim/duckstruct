@@ -1,0 +1,12 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_multi_draw Extension Specification: https://registry.khronos.org/webgl/extensions/WEBGL_multi_draw/
+
+pub extern "js" {
+  type WEBGL_multi_draw {
+    f multi_draw_arrays_webgl(self, mode: u32, firsts_list: Int32Array | [i32], firsts_offset: f64, counts_list: Int32Array | [i32], counts_offset: f64, drawcount: i32) = "multiDrawArraysWEBGL"
+    f multi_draw_elements_webgl(self, mode: u32, counts_list: Int32Array | [i32], counts_offset: f64, type: u32, offsets_list: Int32Array | [i32], offsets_offset: f64, drawcount: i32) = "multiDrawElementsWEBGL"
+    f multi_draw_arrays_instanced_webgl(self, mode: u32, firsts_list: Int32Array | [i32], firsts_offset: f64, counts_list: Int32Array | [i32], counts_offset: f64, instance_counts_list: Int32Array | [i32], instance_counts_offset: f64, drawcount: i32) = "multiDrawArraysInstancedWEBGL"
+    f multi_draw_elements_instanced_webgl(self, mode: u32, counts_list: Int32Array | [i32], counts_offset: f64, type: u32, offsets_list: Int32Array | [i32], offsets_offset: f64, instance_counts_list: Int32Array | [i32], instance_counts_offset: f64, drawcount: i32) = "multiDrawElementsInstancedWEBGL"
+  }
+}

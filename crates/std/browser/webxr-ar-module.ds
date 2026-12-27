@@ -1,0 +1,8 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebXR Augmented Reality Module - Level 1: https://immersive-web.github.io/webxr-ar-module/
+
+pub extern "js" {
+  type XREnvironmentBlendMode = "opaque" | "alpha-blend" | "additive"
+  type XRInteractionMode = "screen-space" | "world-space"
+}

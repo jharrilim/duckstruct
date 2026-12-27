@@ -1,0 +1,19 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebGL WEBGL_clip_cull_distance Extension Specification: https://registry.khronos.org/webgl/extensions/WEBGL_clip_cull_distance/
+
+pub extern "js" {
+  type WEBGL_clip_cull_distance {
+    let MAX_CLIP_DISTANCES_WEBGL: u32
+    let MAX_CULL_DISTANCES_WEBGL: u32
+    let MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL: u32
+    let CLIP_DISTANCE0_WEBGL: u32
+    let CLIP_DISTANCE1_WEBGL: u32
+    let CLIP_DISTANCE2_WEBGL: u32
+    let CLIP_DISTANCE3_WEBGL: u32
+    let CLIP_DISTANCE4_WEBGL: u32
+    let CLIP_DISTANCE5_WEBGL: u32
+    let CLIP_DISTANCE6_WEBGL: u32
+    let CLIP_DISTANCE7_WEBGL: u32
+  }
+}

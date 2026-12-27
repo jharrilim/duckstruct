@@ -1,0 +1,126 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Payment Request API: https://w3c.github.io/payment-request/
+
+pub extern "js" {
+  type PaymentMethodChangeEvent: PaymentRequestUpdateEvent {
+    f new(type: string, event_init_dict?: PaymentMethodChangeEventInit): PaymentMethodChangeEvent
+    let method_name: string = "methodName"
+    let method_details: Option<JsValue> = "methodDetails"
+  }
+  type PaymentRequest: EventTarget {
+    f new(method_data: [PaymentMethodData], details: PaymentDetailsInit, options?: PaymentOptions): PaymentRequest
+    f show(self, details_promise?: PaymentDetailsUpdate | Task<PaymentDetailsUpdate>): Task<Result<PaymentResponse, BrowserError>>
+    f abort(self): Task<Result<_, BrowserError>>
+    f can_make_payment(self): Task<Result<boolean, BrowserError>> = "canMakePayment"
+    let id: string
+    let shipping_address: Option<ContactAddress> = "shippingAddress"
+    let shipping_option: Option<string> = "shippingOption"
+    let shipping_type: Option<PaymentShippingType> = "shippingType"
+    onshippingaddresschange: Option<f(PaymentRequestUpdateEvent)>
+    onshippingoptionchange: Option<f(PaymentRequestUpdateEvent)>
+    onpaymentmethodchange: Option<f(PaymentMethodChangeEvent)>
+    f secure_payment_confirmation_availability(): Task<Result<SecurePaymentConfirmationAvailability, BrowserError>> = "securePaymentConfirmationAvailability"
+    f get_secure_payment_confirmation_capabilities(): Task<Result<Map<string, boolean>, BrowserError>> = "getSecurePaymentConfirmationCapabilities"
+  }
+  type PaymentRequestUpdateEvent: Event {
+    f new(type: string, event_init_dict?: PaymentRequestUpdateEventInit): PaymentRequestUpdateEvent
+    f update_with(self, details_promise: PaymentDetailsUpdate | Task<PaymentDetailsUpdate>) = "updateWith"
+  }
+  type PaymentResponse: EventTarget {
+    f to_json(self): JsValue = "toJSON"
+    let request_id: string = "requestId"
+    let method_name: string = "methodName"
+    let details: JsValue
+    let shipping_address: Option<ContactAddress> = "shippingAddress"
+    let shipping_option: Option<string> = "shippingOption"
+    let payer_name: Option<string> = "payerName"
+    let payer_email: Option<string> = "payerEmail"
+    let payer_phone: Option<string> = "payerPhone"
+    f complete(self, result?: PaymentComplete, details?: PaymentCompleteDetails): Task<Result<_, BrowserError>>
+    f retry(self, error_fields?: PaymentValidationErrors): Task<Result<_, BrowserError>>
+    onpayerdetailchange: Option<f(PaymentRequestUpdateEvent)>
+  }
+  type AddressErrors = {
+    address_line?: string = "addressLine"
+    city?: string
+    country?: string
+    dependent_locality?: string = "dependentLocality"
+    organization?: string
+    phone?: string
+    postal_code?: string = "postalCode"
+    recipient?: string
+    region?: string
+    sorting_code?: string = "sortingCode"
+  }
+  type PayerErrors = {
+    email?: string
+    name?: string
+    phone?: string
+  }
+  type PaymentComplete = "fail" | "success" | "unknown"
+  type PaymentCompleteDetails = {
+    data?: Option<JsValue>
+  }
+  type PaymentCurrencyAmount = {
+    currency: string
+    value: string
+  }
+  type PaymentDetailsBase = {
+    display_items?: [PaymentItem] = "displayItems"
+    shipping_options?: [PaymentShippingOption] = "shippingOptions"
+    modifiers?: [PaymentDetailsModifier]
+  }
+  type PaymentDetailsInit: PaymentDetailsBase = {
+    id?: string
+    total: PaymentItem
+  }
+  type PaymentDetailsModifier = {
+    supported_methods: string = "supportedMethods"
+    total?: PaymentItem
+    additional_display_items?: [PaymentItem] = "additionalDisplayItems"
+    data?: JsValue
+  }
+  type PaymentDetailsUpdate: PaymentDetailsBase = {
+    error?: string
+    total?: PaymentItem
+    shipping_address_errors?: AddressErrors = "shippingAddressErrors"
+    payer_errors?: PayerErrors = "payerErrors"
+    payment_method_errors?: JsValue = "paymentMethodErrors"
+  }
+  type PaymentItem = {
+    label: string
+    amount: PaymentCurrencyAmount
+    pending?: boolean
+  }
+  type PaymentMethodChangeEventInit: PaymentRequestUpdateEventInit = {
+    method_name?: string = "methodName"
+    method_details?: Option<JsValue> = "methodDetails"
+  }
+  type PaymentMethodData = {
+    supported_methods: string = "supportedMethods"
+    data?: JsValue
+  }
+  type PaymentOptions = {
+    request_payer_name?: boolean = "requestPayerName"
+    request_billing_address?: boolean = "requestBillingAddress"
+    request_payer_email?: boolean = "requestPayerEmail"
+    request_payer_phone?: boolean = "requestPayerPhone"
+    request_shipping?: boolean = "requestShipping"
+    shipping_type?: PaymentShippingType = "shippingType"
+  }
+  type PaymentRequestUpdateEventInit: EventInit = {}
+  type PaymentShippingOption = {
+    id: string
+    label: string
+    amount: PaymentCurrencyAmount
+    selected?: boolean
+  }
+  type PaymentShippingType = "shipping" | "delivery" | "pickup"
+  type PaymentValidationErrors = {
+    payer?: PayerErrors
+    shipping_address?: AddressErrors = "shippingAddress"
+    error?: string
+    payment_method?: JsValue = "paymentMethod"
+  }
+}

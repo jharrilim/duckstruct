@@ -1,0 +1,40 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// URL Standard: https://url.spec.whatwg.org/
+
+pub extern "js" {
+  type URL {
+    f create_object_url(obj: Blob | MediaSource): string = "createObjectURL"
+    f revoke_object_url(url: string) = "revokeObjectURL"
+    f new(url: string, base?: string): URL
+    f parse(url: string, base?: string): Option<URL>
+    f can_parse(url: string, base?: string): boolean = "canParse"
+    href: string
+    let origin: string
+    protocol: string
+    username: string
+    password: string
+    host: string
+    hostname: string
+    port: string
+    pathname: string
+    search: string
+    let search_params: URLSearchParams = "searchParams"
+    hash: string
+    f to_json(self): string = "toJSON"
+    f to_string(self): string = "toString"
+  }
+  type URLSearchParams {
+    f new(init?: [(string, string)] | Map<string, string> | string): URLSearchParams
+    let size: u32
+    f append(self, name: string, value: string)
+    f delete(self, name: string, value?: string)
+    f get(self, name: string): Option<string>
+    f get_all(self, name: string): [string] = "getAll"
+    f has(self, name: string, value?: string): boolean
+    f set(self, name: string, value: string)
+    f sort(self)
+    f to_string(self): string = "toString"
+    f for(self): [(string, string)]
+  }
+}

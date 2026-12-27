@@ -1,0 +1,26 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Generic Sensor API: https://w3c.github.io/sensors/
+
+pub extern "js" {
+  type Sensor: EventTarget {
+    let activated: boolean
+    let has_reading: boolean = "hasReading"
+    let timestamp: Option<f64>
+    f start(self)
+    f stop(self)
+    onreading: Option<f(Event)>
+    onactivate: Option<f(Event)>
+    onerror: Option<f(SensorErrorEvent)>
+  }
+  type SensorErrorEvent: Event {
+    f new(type: string, error_event_init_dict: SensorErrorEventInit): SensorErrorEvent
+    let error: DOMException
+  }
+  type SensorErrorEventInit: EventInit = {
+    error: DOMException
+  }
+  type SensorOptions = {
+    frequency?: f64
+  }
+}

@@ -1,0 +1,37 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// WebVTT: The Web Video Text Tracks Format: https://w3c.github.io/webvtt/
+
+pub extern "js" {
+  type VTTCue: TextTrackCue {
+    f new(start_time: f64, end_time: f64, text: string): VTTCue
+    region: Option<VTTRegion>
+    vertical: DirectionSetting
+    snap_to_lines: boolean = "snapToLines"
+    line: f64 | AutoKeyword
+    line_align: LineAlignSetting = "lineAlign"
+    position: f64 | AutoKeyword
+    position_align: PositionAlignSetting = "positionAlign"
+    size: f64
+    align: AlignSetting
+    text: string
+    f get_cue_as_html(self): DocumentFragment = "getCueAsHTML"
+  }
+  type VTTRegion {
+    f new(): VTTRegion
+    id: string
+    width: f64
+    lines: u32
+    region_anchor_x: f64 = "regionAnchorX"
+    region_anchor_y: f64 = "regionAnchorY"
+    viewport_anchor_x: f64 = "viewportAnchorX"
+    viewport_anchor_y: f64 = "viewportAnchorY"
+    scroll: ScrollSetting
+  }
+  type AlignSetting = "start" | "center" | "end" | "left" | "right"
+  type AutoKeyword = "auto"
+  type DirectionSetting = "" | "rl" | "lr"
+  type LineAlignSetting = "start" | "center" | "end"
+  type PositionAlignSetting = "line-left" | "center" | "line-right" | "auto"
+  type ScrollSetting = "" | "up"
+}

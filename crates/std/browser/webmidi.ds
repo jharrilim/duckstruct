@@ -1,0 +1,64 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web MIDI API: https://webaudio.github.io/web-midi-api/
+
+pub extern "js" {
+  type MIDIAccess: EventTarget {
+    let inputs: MIDIInputMap
+    let outputs: MIDIOutputMap
+    onstatechange: Option<f(MIDIConnectionEvent)>
+    let sysex_enabled: boolean = "sysexEnabled"
+  }
+  type MIDIConnectionEvent: Event {
+    f new(type: string, event_init_dict?: MIDIConnectionEventInit): MIDIConnectionEvent
+    let port: Option<MIDIPort>
+  }
+  type MIDIInput: MIDIPort {
+    onmidimessage: Option<f(MIDIMessageEvent)>
+  }
+  type MIDIInputMap {
+    let size: u32
+    f has(self, key: string): boolean
+    f get(self, key: string): Option<MIDIInput>
+    f for(self): [(string, MIDIInput)]
+  }
+  type MIDIMessageEvent: Event {
+    f new(type: string, event_init_dict?: MIDIMessageEventInit): MIDIMessageEvent
+    let data: Option<Uint8Array>
+  }
+  type MIDIOutput: MIDIPort {
+    f send(self, data: [i32], timestamp?: f64)
+    f clear(self)
+  }
+  type MIDIOutputMap {
+    let size: u32
+    f has(self, key: string): boolean
+    f get(self, key: string): Option<MIDIOutput>
+    f for(self): [(string, MIDIOutput)]
+  }
+  type MIDIPort: EventTarget {
+    let id: string
+    let manufacturer: Option<string>
+    let name: Option<string>
+    let type: MIDIPortType
+    let version: Option<string>
+    let state: MIDIPortDeviceState
+    let connection: MIDIPortConnectionState
+    onstatechange: Option<f(MIDIConnectionEvent)>
+    f open(self): Task<Result<MIDIPort, BrowserError>>
+    f close(self): Task<Result<MIDIPort, BrowserError>>
+  }
+  type MIDIConnectionEventInit: EventInit = {
+    port?: MIDIPort
+  }
+  type MIDIMessageEventInit: EventInit = {
+    data?: Uint8Array
+  }
+  type MIDIOptions = {
+    sysex?: boolean
+    software?: boolean
+  }
+  type MIDIPortConnectionState = "open" | "closed" | "pending"
+  type MIDIPortDeviceState = "disconnected" | "connected"
+  type MIDIPortType = "input" | "output"
+}

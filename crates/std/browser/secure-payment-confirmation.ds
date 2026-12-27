@@ -1,0 +1,34 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Secure Payment Confirmation: https://w3c.github.io/secure-payment-confirmation/
+
+pub extern "js" {
+  type AuthenticationExtensionsPaymentInputs = {
+    is_payment?: boolean = "isPayment"
+    browser_bound_pub_key_cred_params?: [PublicKeyCredentialParameters] = "browserBoundPubKeyCredParams"
+    rp_id?: string = "rpId"
+    top_origin?: string = "topOrigin"
+    payee_name?: string = "payeeName"
+    payee_origin?: string = "payeeOrigin"
+    payment_entities_logos?: [PaymentEntityLogo] = "paymentEntitiesLogos"
+    total?: PaymentCurrencyAmount
+    instrument?: PaymentCredentialInstrument
+  }
+  type AuthenticationExtensionsPaymentOutputs = {
+    browser_bound_signature?: BrowserBoundSignature = "browserBoundSignature"
+  }
+  type BrowserBoundSignature = {
+    signature: ArrayBuffer
+  }
+  type PaymentCredentialInstrument = {
+    display_name: string = "displayName"
+    icon: string
+    icon_must_be_shown?: boolean = "iconMustBeShown"
+    details?: string
+  }
+  type PaymentEntityLogo = {
+    url: string
+    label: string
+  }
+  type SecurePaymentConfirmationAvailability = "available" | "unavailable-unknown-reason" | "unavailable-feature-not-enabled" | "unavailable-no-permission-policy" | "unavailable-no-user-verifying-platform-authenticator"
+}

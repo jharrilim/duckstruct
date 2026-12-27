@@ -1,0 +1,21 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Web Periodic Background Synchronization: https://wicg.github.io/periodic-background-sync/
+
+pub extern "js" {
+  type PeriodicSyncEvent: ExtendableEvent {
+    f new(type: string, init: PeriodicSyncEventInit): PeriodicSyncEvent
+    let tag: string
+  }
+  type PeriodicSyncManager {
+    f register(self, tag: string, options?: BackgroundSyncOptions): Task<Result<_, BrowserError>>
+    f get_tags(self): Task<Result<[string], BrowserError>> = "getTags"
+    f unregister(self, tag: string): Task<Result<_, BrowserError>>
+  }
+  type BackgroundSyncOptions = {
+    min_interval?: f64 = "minInterval"
+  }
+  type PeriodicSyncEventInit: ExtendableEventInit = {
+    tag: string
+  }
+}

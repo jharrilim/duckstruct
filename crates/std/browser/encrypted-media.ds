@@ -1,0 +1,75 @@
+// Written by tools/browser/generate.mjs. Don't edit it: see docs/design/browser.md.
+//
+// Encrypted Media Extensions: https://w3c.github.io/encrypted-media/
+
+pub extern "js" {
+  type MediaEncryptedEvent: Event {
+    f new(type: string, event_init_dict?: MediaEncryptedEventInit): MediaEncryptedEvent
+    let init_data_type: string = "initDataType"
+    let init_data: Option<ArrayBuffer> = "initData"
+  }
+  type MediaKeyMessageEvent: Event {
+    f new(type: string, event_init_dict: MediaKeyMessageEventInit): MediaKeyMessageEvent
+    let message_type: MediaKeyMessageType = "messageType"
+    let message: ArrayBuffer
+  }
+  type MediaKeySession: EventTarget {
+    let session_id: string = "sessionId"
+    let expiration: f64
+    let closed: Task<Result<MediaKeySessionClosedReason, BrowserError>>
+    let key_statuses: MediaKeyStatusMap = "keyStatuses"
+    onkeystatuseschange: Option<f(Event)>
+    onmessage: Option<f(MediaKeyMessageEvent)>
+    f generate_request(self, init_data_type: string, init_data: BufferSource): Task<Result<_, BrowserError>> = "generateRequest"
+    f load(self, session_id: string): Task<Result<boolean, BrowserError>>
+    f update(self, response: BufferSource): Task<Result<_, BrowserError>>
+    f close(self): Task<Result<_, BrowserError>>
+    f remove(self): Task<Result<_, BrowserError>>
+  }
+  type MediaKeyStatusMap {
+    let size: u32
+    f has(self, key_id: BufferSource): boolean
+    f get(self, key_id: BufferSource): Option<MediaKeyStatus>
+    f for(self): [(BufferSource, MediaKeyStatus)]
+  }
+  type MediaKeySystemAccess {
+    let key_system: string = "keySystem"
+    f get_configuration(self): MediaKeySystemConfiguration = "getConfiguration"
+    f create_media_keys(self): Task<Result<MediaKeys, BrowserError>> = "createMediaKeys"
+  }
+  type MediaKeys {
+    f create_session(self, session_type?: MediaKeySessionType): MediaKeySession = "createSession"
+    f get_status_for_policy(self, policy?: MediaKeysPolicy): Task<Result<MediaKeyStatus, BrowserError>> = "getStatusForPolicy"
+    f set_server_certificate(self, server_certificate: BufferSource): Task<Result<boolean, BrowserError>> = "setServerCertificate"
+  }
+  type MediaEncryptedEventInit: EventInit = {
+    init_data_type?: string = "initDataType"
+    init_data?: Option<ArrayBuffer> = "initData"
+  }
+  type MediaKeyMessageEventInit: EventInit = {
+    message_type: MediaKeyMessageType = "messageType"
+    message: ArrayBuffer
+  }
+  type MediaKeyMessageType = "license-request" | "license-renewal" | "license-release" | "individualization-request"
+  type MediaKeySessionClosedReason = "internal-error" | "closed-by-application" | "release-acknowledged" | "hardware-context-reset" | "resource-evicted"
+  type MediaKeySessionType = "temporary" | "persistent-license"
+  type MediaKeyStatus = "usable" | "expired" | "released" | "output-restricted" | "output-downscaled" | "usable-in-future" | "status-pending" | "internal-error"
+  type MediaKeySystemConfiguration = {
+    label?: string
+    init_data_types?: [string] = "initDataTypes"
+    audio_capabilities?: [MediaKeySystemMediaCapability] = "audioCapabilities"
+    video_capabilities?: [MediaKeySystemMediaCapability] = "videoCapabilities"
+    distinctive_identifier?: MediaKeysRequirement = "distinctiveIdentifier"
+    persistent_state?: MediaKeysRequirement = "persistentState"
+    session_types?: [string] = "sessionTypes"
+  }
+  type MediaKeySystemMediaCapability = {
+    content_type?: string = "contentType"
+    encryption_scheme?: Option<string> = "encryptionScheme"
+    robustness?: string
+  }
+  type MediaKeysPolicy = {
+    min_hdcp_version?: string = "minHdcpVersion"
+  }
+  type MediaKeysRequirement = "required" | "optional" | "not-allowed"
+}
