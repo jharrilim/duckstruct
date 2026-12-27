@@ -7,7 +7,8 @@ otherwise. Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54)
 ## Goal
 
 A program compiled to JavaScript can use every API the browser gives JavaScript in the same page.
-`use dom` is the one import, names are the browser's own, and the checker knows every type:
+`use dom` is the one import, names are written as Duckstruct's are, and the checker knows every
+type:
 
 ```duckstruct nocheck
 use dom::{ document }
@@ -15,12 +16,12 @@ use task::{ channel }
 
 let clicks: Channel<number> = channel()
 
-let button = document.createElement("button")               // an HTMLButtonElement
-button.addEventListener("click", f(e) = clicks.send(e.detail))  // e is a PointerEvent
+let button = document.create_element("button")                    // an HTMLButtonElement
+button.add_event_listener("click", f(e) = clicks.send(e.detail))  // e is a PointerEvent
 document.body.expect("the page has no body").append(button)
 
 while true |0| |count| {
-  button.textContent = "clicked ${count} times"
+  button.text_content = "clicked ${count} times"
   match await clicks.recv() {
     Option::Some { value } => count + 1,
     Option::None => break count,
@@ -94,15 +95,15 @@ The third is every runtime error, in programs without `dom` too.
 
 `Ty::Host(name)`: a value the browser made. The checker looks its members up in a table, going up
 through what it inherits from. Nothing is generated for the type. Using it is the same code in
-JavaScript, `el.id` for `el.id`, with a conversion around it where decision 5 has one. So a page
-pays for no more than it uses, and an unused API costs nothing.
+JavaScript, by its name there: `el.textContent` for `el.text_content`, with a conversion around it
+where decision 5 has one. So a page pays for no more than it uses, and an unused API costs nothing.
 
 - **It fits where a type it inherits from is wanted**: an `HTMLElement` is a `Node`.
 - **`is` and `match` go down again**, as `instanceof`:
   `match el { HTMLInputElement input => input.value, _ => "" }`.
 - **`==` is whether it's the same one**, as for a channel.
 - **Reading a property is never folded, repeated or left out.** It can change between two reads,
-  and some reads do something (`offsetHeight` lays out the page).
+  and some reads do something (`offset_height` lays out the page).
 
 `Channel` is the nearest thing there is: built into the checker, and handled in 36 places in
 16 files outside LLVM. This is about that, plus the lookup.
@@ -115,37 +116,52 @@ the compiler checks each call. This is the same with another language on the oth
 ```duckstruct nocheck
 extern "js" {
   type Element: Node {
-    id: string                                  // read, and set
-    let tagName: string                         // only read
-    f querySelector(selectors: string): Option<Element>
+    id: string                                              // read, and set
+    let tag_name: string = "tagName"                        // only read
+    f query_selector(selectors: string): Option<Element> = "querySelector"
     f append(nodes: ...(Node | string))
   }
   let document: Document
 }
 ```
 
-`dom`'s source is the generated file of these. It would be some 600 KB, so it isn't parsed whole: an
+`dom`'s source is the generated file of these. It would be some 700 KB, so it isn't parsed whole: an
 index made with it says where each name is, and a type is parsed the first time the checker needs
 it. The hint for a name that isn't defined (`stdlib_module_exporting`) reads every module whole
 now, so it has to use the index too. And the Playground carries the standard library's source: its
-download would grow by those 600 KB before compression, unless `dom` is fetched apart.
+download would grow by those 700 KB before compression, unless `dom` is fetched apart.
 
 Only `dom` can have such a block at first. Opening it to programs (step 6) gives them npm
 packages and their own JavaScript.
 
-### 3. The browser's names, as they are
+### 3. Names in `snake_case`
 
-`document.querySelector`, not `query_selector`. What's on MDN, in an answer online or in someone's
-memory then works as it's written. The rest of the standard library stays as it is.
+`document.query_selector`, as the rest of Duckstruct is written. (Decided. The browser's own names
+were the other choice.) Types keep theirs, which start with a capital as Duckstruct's do:
+`HTMLElement`, `URL`.
 
-- **Any word can follow a `.`, or be a key in `{ }`.** Now a keyword can't, and 11 names in the
-  browser are keywords: `cache.match(...)`, `matrix.f`, `link.as`, `observer.root`, `CSS.in`.
-- **`new URL(x)` is `URL::new(x)`**, and `URL.createObjectURL(b)` is `URL::createObjectURL(b)`, as
+- **One rule makes them all.** A capital starts a word, a run of capitals is one word, and so is `2D`:
+  `inner_html`, `get_element_by_id`, `create_object_url`, `tex_image_2d`. Tried on all 5,062 names of
+  members and options, it changes 3,442, and no type gets two members of one name, inherited ones
+  included. Six are spelled by hand: `getBBox` is `get_bbox`, not `get_b_box`. One that's all small
+  letters stays so: `onclick`.
+- **CSS properties too**: `el.style.background_color`. None of the 840 clash.
+- **What's in quotes is the browser's**: events, tags, attributes and enums.
+  `document.add_event_listener("DOMContentLoaded", ...)`.
+- **A declaration says the browser's name**, `= "querySelector"`, as a C function's can say its
+  symbol. So the rule is the generator's, and the compiler doesn't have one.
+- **Coming from MDN has to be easy.** `el.querySelector` is an error that says it's
+  `query_selector` here. Hover shows the browser's name, and links to its page.
+- **Any word can follow a `.`, or be a key in `{ }`.** Now a keyword can't, and 11 of the names are
+  keywords: `cache.match(...)`, `matrix.f`, `link.as`, `observer.root`, `CSS.in`.
+- **`new URL(x)` is `URL::new(x)`**, and `URL.createObjectURL(b)` is `URL::create_object_url(b)`, as
   functions on a type are now.
 - No type has the name of one of the prelude's. Of `window`'s 118 names only `print` is taken
   here: it's `window.print()`.
 
-### 4. `el.textContent = "hi"` sets a property
+What this costs is in decision 9.
+
+### 4. `el.text_content = "hi"` sets a property
 
 About 1,500 properties can be set, and Duckstruct has no assignment. This adds one, for a property
 of a browser object and nothing else. It's a statement, without a value.
@@ -154,9 +170,9 @@ Duckstruct's values still never change: `point.x = 1` is an error, which says to
 with `{ ...point, x: 1 }`. A browser object isn't one of them. It's the browser's, as a file is the
 system's.
 
-The other choices were `el.set("textContent", "hi")`, whose name can't be completed or looked up,
-and 1,500 methods like `el.set_textContent("hi")`, which aren't in any documentation. Both keep
-`=` out of the language, and make each line of a page's code unlike the JavaScript it is.
+The other choices are `el.set("text_content", "hi")`, whose name an editor can't complete, and
+1,500 more methods like `el.set_text_content("hi")`, each a second name for what's already there.
+Both keep `=` out of the language.
 
 ### 5. What crosses, and as what
 
@@ -177,9 +193,9 @@ and 1,500 methods like `el.set_textContent("hi")`, which aren't in any documenta
 | Lists that can be looped over | `for x in list`, over a copy | 41 |
 | `ArrayBuffer`, typed arrays | `bytes`, or an array of that number type | |
 
-The checker knows values, and that helps here. `createElement("canvas")` is an `HTMLCanvasElement`,
-the handler for `addEventListener("click", ...)` is given a `PointerEvent`, and an enum's strings are
-checked where they're written.
+The checker knows values, and that helps here. `create_element("canvas")` is an
+`HTMLCanvasElement`, the handler for `add_event_listener("click", ...)` is given a `PointerEvent`, and
+an enum's strings are checked where they're written.
 
 A program that's sure something is there needs a short way to say so. `Option` has no methods now, so
 the prelude gets one: `expect(why)`, the value, or the program stops with `why`. It's on both
@@ -188,7 +204,7 @@ backends, and useful without `dom`.
 ### 6. A method that throws stops the program, unless it's asked not to
 
 The IDL doesn't say which methods throw, so making each a `Result` would put a `?` on every line for
-the few that do. `attempt(f() = el.querySelector(typed))` gives a `Result<T, DomError>`.
+the few that do. `attempt(f() = el.query_selector(typed))` gives a `Result<T, DomError>`.
 
 In a page "stops" can only mean the code that's running: the event's handler, or the task. The
 message goes to the console, as an uncaught error's does. That has to be said in the docs, for all
@@ -205,7 +221,7 @@ with the new state, never lets go of its rounds in JavaScript. A model of the tw
 ([sharing.md](sharing.md)). The docs should say so until JavaScript has the same.
 
 Two things have to be done in the handler itself rather than in the loop, as the browser looks right
-after it: `preventDefault()` and `stopPropagation()`.
+after it: `prevent_default()` and `stop_propagation()`.
 
 ### 8. `dom` is JavaScript's alone
 
@@ -213,17 +229,47 @@ after it: `preventDefault()` and `stopPropagation()`.
 the message there is now says a module "can't be compiled to JavaScript". `ds run` on such a program
 says that it needs a page, rather than Node's "document is not defined".
 
+### 9. The output has to know what's a browser object
+
+`el.text_content` can't go into the JavaScript as it is: on a browser object it's `el.textContent`, and
+on a struct it's itself. (Decision 5 needs this too, whatever the names are.) Mostly the checker
+knows. But `f label(el) = el.text_content` is one function in the output, for whatever it's given.
+
+- **A function given a browser object gets a version of its own**, as one given an `i32` does now
+  (`half__n1`, in `crates/codegen/src/js/versions.rs`). Those that await have no versions yet, and a
+  page has many.
+- **A function given as a value gets none, which is wrong today without `dom`:**
+  ```duckstruct nocheck
+  f half(n) = n / 2
+  f call(by, n) = by(n)
+  half(n)         // 3, with `n` an i32 of 7 that's only known when it runs
+  call(half, n)   // 3.5
+  ```
+  A native build makes a version of `call` for each function it's given ([effects.md](effects.md)), and
+  JavaScript should too.
+- **Anywhere else** (a function kept in a struct, say) it's looked up when the program runs. The
+  compiler writes the browser's name for the one that's there. Of all the names, only `url` stands
+  for two: `URL` on a `Document`, `url` elsewhere.
+
+And names in objects:
+
+- **Options are renamed as they're given.** Of 3,415 keys, 1,681 change. `{ ignore_bom: true }` is
+  written as `{ ignoreBOM: true }`, and one from a variable is copied with its keys renamed. Options
+  the browser gives back are a browser object to the checker, so only what's read is renamed.
+- **Data isn't.** What's given as any value (`post_message`, `history.push_state`) is the program's,
+  with the keys it wrote.
+
 ## What #54 asks for
 
 A `web` or `dom` module, JavaScript only, with the DOM, events, `fetch`, timers, `console`, and a
 canvas. All of it is here: declared after step 4, and tested in the first two rows of step 5. (WebGL,
-which it has as an option, is in the third.) It's different in four ways:
+which it has as an option, is in the third.) Its names are in `snake_case` too. It's different in
+three ways:
 
 | #54 | Here |
 |---|---|
 | A chosen part, by hand | All of it, generated |
-| `query_selector`, `prevent_default`, `btn.on("click", ...)` | The browser's names (decision 3) |
-| `btn.set_text("hello")` | `btn.textContent = "hello"` (decision 4) |
+| Names of its own for some: `btn.on("click", ...)`, `btn.set_text("hello")` | The browser's in `snake_case`: `btn.add_event_listener("click", ...)`, `btn.text_content = "hello"` (decision 4) |
 | A canvas shaped like `gfx` | The browser's own. `gfx` runs in JavaScript already, and a `Surface`'s `pixels()` are what `ImageData` holds, so it can be drawn on one |
 
 Its `document.query_selector("#go")?` isn't allowed at the top level now, as a `None` has nothing to
@@ -271,13 +317,14 @@ Each is useful, and can be merged, without the next.
 
 1. **JavaScript output that's right in a page.** The four problems above: one `stop` for all runtime
    errors that needs no `process`; `==`, `print` and JSON for objects that aren't Duckstruct's; `is`
-   evaluating once. And `tests/browser`: programs run in headless Chromium, and compared with
-   `.out` files as `tests/programs` are.
+   evaluating once. Functions given as values get versions, and those that await (decision 9). And
+   `tests/browser`: programs run in headless Chromium, and compared with `.out` files as
+   `tests/programs` are.
    *Done when* the programs of `tests/programs` that run on JavaScript give the same in Chromium.
-2. **The language's part, with a small `dom` by hand.** `Ty::Host`, `extern "js"`, setting a
-   property, keywords after `.`, `Option` and its `expect`, functions given as handlers, and
-   `module::browser_only`. About 15 types: `Node`, `Element`, `Document`, `Event`, `Window` and
-   what they need.
+2. **The language's part, with a small `dom` by hand.** `Ty::Host`, `extern "js"`, the browser's
+   names in the output (decision 9), setting a property, keywords after `.`, `Option` and its
+   `expect`, functions given as handlers, and `module::browser_only`. About 15 types: `Node`,
+   `Element`, `Document`, `Event`, `Window` and what they need.
    *Done when* the example at the top runs in Chromium, and compiles to under 10 KB. **Decide on the
    syntax for good here:** after this it's in thousands of generated lines.
 3. **The generator, and the page that tracks it.** `tools/dom` (Node, only to update it) writes the
@@ -315,6 +362,8 @@ Each is useful, and can be merged, without the next.
 
 - **The checker**: a member that isn't there, a read-only one set, a sibling type given, an enum's
   string that isn't one, an options key that isn't one, a native build.
+- **Names**: `text_content` read through a parameter without a type, in a function given as a value, in
+  one that awaits, and in one kept in a struct, each given a browser object and a struct.
 - **`tests/browser`**: as above. It needs Playwright, so it's a command of its own (`runt test
   browser`), and is skipped with a message without it, as `tests/programs` are without `node`.
 - **That unused types cost nothing**: the size of a small page's JavaScript is a snapshot.
@@ -323,8 +372,11 @@ Each is useful, and can be merged, without the next.
 ## Risks
 
 - **Positions in text.** The browser counts UTF-16 units and Duckstruct characters, so
-  `setSelectionRange` after an emoji is off by one. The numbers are the browser's, and the docs say
+  `set_selection_range` after an emoji is off by one. The numbers are the browser's, and the docs say
   so.
+- **A name that isn't renamed is `undefined`, not an error.** That's how JavaScript reads a property
+  that isn't there. So any way a browser object can reach code that doesn't know it's one is a
+  mistake that shows late. The tests for names are to find those.
 - **Assignment spreads.** Once `=` is there for browser objects, it'll be asked for everywhere. The
   error message is where to hold the line.
 - **The IDL is ahead of browsers.** By MDN's data, some 3,000 of its members aren't in all
@@ -335,7 +387,6 @@ Each is useful, and can be merged, without the next.
 ## To decide before step 2
 
 1. **Setting a property with `=`** (decision 4). It's the first assignment in the language.
-2. **The browser's names rather than `snake_case`** (decision 3).
-3. **`Option` and `Result` at the boundary** (decision 5). Safer, and more to write:
-   `document.getElementById("x")` has to be matched, or `expect`ed. The other choice is TypeScript's
+2. **`Option` and `Result` at the boundary** (decision 5). Safer, and more to write:
+   `document.get_element_by_id("x")` has to be matched, or `expect`ed. The other choice is TypeScript's
    `!`: a type that may be null and is used as if it weren't, which stops with JavaScript's own error.
