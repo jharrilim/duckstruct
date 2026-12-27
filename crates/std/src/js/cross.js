@@ -111,7 +111,8 @@ Duckstruct.Lib.Cross =
         var made = {};
         Object.keys(v).forEach(function (key) {
           var name = Object.hasOwn(names, key) ? names[key] : [key];
-          var value = give(v[key], name[1]);
+          // (What the program keeps is as it is.)
+          var value = name[1] === null ? v[key] : give(v[key], name[1]);
           if (value !== null) made[name[0]] = value;
         });
         return made;

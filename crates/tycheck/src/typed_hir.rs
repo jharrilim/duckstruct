@@ -134,6 +134,8 @@ pub struct HostTypes {
   pub gives: Option<hir::ty::TypeExpr>,
   /// Which of its arguments it writes to and gives, where it does: `Filled<array>`.
   pub fills: Option<usize>,
+  /// Which of its arguments, counted as in `takes`, is an array whose elements are each given.
+  pub spread: Vec<usize>,
 }
 
 /// A step in taking a `match` case's value apart (`hir::expr::CaseStep`).

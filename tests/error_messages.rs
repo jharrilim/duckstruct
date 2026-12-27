@@ -1199,6 +1199,26 @@ const BROWSER_MISTAKES: &[(&str, &str)] = &[
     "el.scroll_to(\"5\", 5)",
   ),
   (
+    "a list as each of what a function takes by itself",
+    "let xs = [1, 2]\nel.scroll_to(...xs)\nprint(...xs)",
+  ),
+  (
+    "a function for an element that wants what none makes",
+    "window.custom_elements.define(\"x-a\", { connected: f(el, kept) = print(kept) })",
+  ),
+  (
+    "a function for an element that's called with something else",
+    "window.custom_elements.define(\"x-a\", { attribute_changed: f(el, name: i32) = print(name) })",
+  ),
+  (
+    "what a processor keeps, as another type",
+    "use browser::{ audio_worklet }\naudio_worklet.register_processor(\"a\", { start: f() = 0, process: f(a, b, c, n) = { state: \"${n}\" } })",
+  ),
+  (
+    "a processor that gives what isn't sound",
+    "use browser::{ audio_worklet }\naudio_worklet.register_processor(\"a\", { process: f(a) = { outputs: a[0] } })",
+  ),
+  (
     "a number of arguments none of its signatures take",
     "el.scroll_to(1, 2, 3)",
   ),
@@ -1250,6 +1270,10 @@ const DECLARATION_MISTAKES: &[(&str, &str)] = &[
   (
     "any number, before the last",
     "extern \"js\" {\n  f go(a: ...string, b: string)\n}",
+  ),
+  (
+    "a package, in a file without a project",
+    "extern \"js\" from \"pond\" {\n  let depth: i32\n}\nprint(depth)",
   ),
   ("`self` outside a type", "extern \"js\" {\n  f go(self)\n}"),
   (

@@ -384,6 +384,8 @@ pub enum UnaryOp {
   Not,
   /// `~x`: every bit of an integer flipped.
   BitNot,
+  /// `...xs`, in a call: each of an array's elements as an argument.
+  Spread,
 }
 
 /// A step from a destructured value to one of its parts.

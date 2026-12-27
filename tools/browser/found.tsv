@@ -45,6 +45,11 @@ FileReader.readAsDataURL	chromium firefox webkit
 FileReader.readAsText	chromium firefox webkit
 FileReader.readyState	chromium firefox webkit
 FileReader.result	chromium firefox webkit
+FileReaderSync.new	chromium firefox webkit
+FileReaderSync.readAsArrayBuffer	chromium firefox webkit
+FileReaderSync.readAsBinaryString	chromium firefox webkit
+FileReaderSync.readAsDataURL	chromium firefox webkit
+FileReaderSync.readAsText	chromium firefox webkit
 URL.static createObjectURL	chromium firefox webkit
 URL.static revokeObjectURL	chromium firefox webkit
 IDBCursor.advance	chromium firefox webkit
@@ -464,6 +469,8 @@ HTMLMediaElement.setSinkId	chromium firefox
 HTMLMediaElement.sinkId	chromium firefox
 MediaDevices.selectAudioOutput	firefox
 Navigator.getAutoplayPolicy	firefox
+BackgroundFetchEvent.new	chromium
+BackgroundFetchEvent.registration	chromium
 BackgroundFetchManager.fetch	chromium
 BackgroundFetchManager.get	chromium
 BackgroundFetchManager.getIds	chromium
@@ -481,8 +488,18 @@ BackgroundFetchRegistration.recordsAvailable	chromium
 BackgroundFetchRegistration.result	chromium
 BackgroundFetchRegistration.uploadTotal	chromium
 BackgroundFetchRegistration.uploaded	chromium
+BackgroundFetchUpdateUIEvent.new	chromium
+BackgroundFetchUpdateUIEvent.updateUI	chromium
+ServiceWorkerGlobalScope.onbackgroundfetchabort	chromium
+ServiceWorkerGlobalScope.onbackgroundfetchclick	chromium
+ServiceWorkerGlobalScope.onbackgroundfetchfail	chromium
+ServiceWorkerGlobalScope.onbackgroundfetchsuccess	chromium
 ServiceWorkerRegistration.backgroundFetch	chromium
+ServiceWorkerGlobalScope.onsync	chromium
 ServiceWorkerRegistration.sync	chromium
+SyncEvent.lastChance	chromium
+SyncEvent.new	chromium
+SyncEvent.tag	chromium
 SyncManager.getTags	chromium
 SyncManager.register	chromium
 NavigatorBadge.clearAppBadge	chromium
@@ -557,6 +574,11 @@ CookieStore.set	chromium firefox webkit
 CookieStoreManager.getSubscriptions	chromium firefox
 CookieStoreManager.subscribe	chromium firefox
 CookieStoreManager.unsubscribe	chromium firefox
+ExtendableCookieChangeEvent.changed	chromium firefox
+ExtendableCookieChangeEvent.deleted	chromium firefox
+ExtendableCookieChangeEvent.new	chromium firefox
+ServiceWorkerGlobalScope.cookieStore	chromium firefox webkit
+ServiceWorkerGlobalScope.oncookiechange	chromium firefox
 ServiceWorkerRegistration.cookies	chromium firefox
 Window.cookieStore	chromium firefox webkit
 Navigator.cpuPerformance	chromium
@@ -2445,11 +2467,18 @@ FileSystemDirectoryHandle.getDirectoryHandle	chromium firefox
 FileSystemDirectoryHandle.getFileHandle	chromium firefox
 FileSystemDirectoryHandle.removeEntry	chromium firefox
 FileSystemDirectoryHandle.resolve	chromium firefox
+FileSystemFileHandle.createSyncAccessHandle	chromium firefox
 FileSystemFileHandle.createWritable	chromium firefox
 FileSystemFileHandle.getFile	chromium firefox
 FileSystemHandle.isSameEntry	chromium firefox
 FileSystemHandle.kind	chromium firefox
 FileSystemHandle.name	chromium firefox
+FileSystemSyncAccessHandle.close	chromium firefox
+FileSystemSyncAccessHandle.flush	chromium firefox
+FileSystemSyncAccessHandle.getSize	chromium firefox
+FileSystemSyncAccessHandle.read	chromium firefox
+FileSystemSyncAccessHandle.truncate	chromium firefox
+FileSystemSyncAccessHandle.write	chromium firefox
 FileSystemWritableFileStream.seek	chromium firefox
 FileSystemWritableFileStream.truncate	chromium firefox
 FileSystemWritableFileStream.write	chromium firefox
@@ -2677,6 +2706,7 @@ HIDInputReportEvent.data	chromium
 HIDInputReportEvent.device	chromium
 HIDInputReportEvent.reportId	chromium
 Navigator.hid	chromium
+WorkerNavigator.hid	chromium
 Performance.now	chromium firefox webkit
 Performance.timeOrigin	chromium firefox webkit
 Performance.toJSON	chromium firefox webkit
@@ -2821,6 +2851,9 @@ DataTransferItemList.add	chromium firefox webkit
 DataTransferItemList.clear	chromium firefox webkit
 DataTransferItemList.length	chromium firefox webkit
 DataTransferItemList.remove	chromium firefox webkit
+DedicatedWorkerGlobalScope.close	chromium firefox webkit
+DedicatedWorkerGlobalScope.name	chromium firefox webkit
+DedicatedWorkerGlobalScope.postMessage	chromium firefox webkit
 Document.alinkColor	chromium firefox webkit
 Document.all	chromium firefox webkit
 Document.anchors	chromium firefox webkit
@@ -3842,6 +3875,9 @@ ShadowRoot.streamPrependHTML	chromium
 ShadowRoot.streamPrependHTMLUnsafe	chromium
 SharedWorker.new	chromium firefox webkit
 SharedWorker.port	chromium firefox webkit
+SharedWorkerGlobalScope.close	chromium firefox webkit
+SharedWorkerGlobalScope.name	chromium firefox webkit
+SharedWorkerGlobalScope.onconnect	chromium firefox webkit
 Storage.clear	chromium firefox webkit
 Storage.getItem	chromium firefox webkit
 Storage.key	chromium firefox webkit
@@ -4005,6 +4041,25 @@ WindowSessionStorage.sessionStorage	chromium firefox webkit
 Worker.new	chromium firefox webkit
 Worker.postMessage	chromium firefox webkit
 Worker.terminate	chromium firefox webkit
+WorkerGlobalScope.importScripts	chromium firefox webkit
+WorkerGlobalScope.location	chromium firefox webkit
+WorkerGlobalScope.navigator	chromium firefox webkit
+WorkerGlobalScope.onerror	chromium firefox webkit
+WorkerGlobalScope.onlanguagechange	chromium firefox
+WorkerGlobalScope.onoffline	firefox webkit
+WorkerGlobalScope.ononline	firefox webkit
+WorkerGlobalScope.onrejectionhandled	chromium firefox webkit
+WorkerGlobalScope.onunhandledrejection	chromium firefox webkit
+WorkerGlobalScope.self	chromium firefox webkit
+WorkerLocation.hash	chromium firefox webkit
+WorkerLocation.host	chromium firefox webkit
+WorkerLocation.hostname	chromium firefox webkit
+WorkerLocation.href	chromium firefox webkit
+WorkerLocation.origin	chromium firefox webkit
+WorkerLocation.pathname	chromium firefox webkit
+WorkerLocation.port	chromium firefox webkit
+WorkerLocation.protocol	chromium firefox webkit
+WorkerLocation.search	chromium firefox webkit
 Worklet.addModule	chromium firefox webkit
 XMLSerializer.new	chromium firefox webkit
 XMLSerializer.serializeToString	chromium firefox webkit
@@ -4148,6 +4203,7 @@ Window.onbeforeinstallprompt	chromium
 MediaCapabilities.decodingInfo	chromium firefox webkit
 MediaCapabilities.encodingInfo	chromium firefox webkit
 Navigator.mediaCapabilities	chromium firefox webkit
+WorkerNavigator.mediaCapabilities	chromium firefox webkit
 HTMLVideoElement.getVideoPlaybackQuality	chromium firefox webkit
 VideoPlaybackQuality.corruptedVideoFrames	chromium webkit
 VideoPlaybackQuality.creationTime	chromium firefox webkit
@@ -4167,6 +4223,7 @@ MediaSource.addSourceBuffer	chromium firefox webkit
 MediaSource.clearLiveSeekableRange	chromium firefox webkit
 MediaSource.duration	chromium firefox webkit
 MediaSource.endOfStream	chromium firefox webkit
+MediaSource.handle	chromium
 MediaSource.new	chromium firefox webkit
 MediaSource.onsourceclose	chromium firefox webkit
 MediaSource.onsourceended	chromium firefox webkit
@@ -4287,6 +4344,10 @@ CaptureController.new	chromium
 CaptureController.onzoomlevelchange	chromium
 CaptureController.resetZoomLevel	chromium
 CaptureController.zoomLevel	chromium
+MediaStreamTrackProcessor.discardedFrames	chromium
+MediaStreamTrackProcessor.new	chromium
+MediaStreamTrackProcessor.readable	chromium
+MediaStreamTrackProcessor.totalFrames	chromium
 ChapterInformation.artwork	chromium
 ChapterInformation.startTime	chromium
 ChapterInformation.title	chromium
@@ -4403,6 +4464,11 @@ Notification.static requestPermission	chromium firefox webkit
 Notification.tag	chromium firefox webkit
 Notification.timestamp	chromium
 Notification.title	chromium firefox webkit
+NotificationEvent.action	chromium firefox webkit
+NotificationEvent.new	chromium firefox webkit
+NotificationEvent.notification	chromium firefox webkit
+ServiceWorkerGlobalScope.onnotificationclick	chromium firefox webkit
+ServiceWorkerGlobalScope.onnotificationclose	chromium firefox webkit
 ServiceWorkerRegistration.getNotifications	chromium firefox webkit
 ServiceWorkerRegistration.showNotification	chromium firefox webkit
 EventTarget.when	chromium
@@ -4510,15 +4576,19 @@ PerformanceObserver.takeRecords	chromium firefox webkit
 PerformanceObserverEntryList.getEntries	chromium firefox webkit
 PerformanceObserverEntryList.getEntriesByName	chromium firefox webkit
 PerformanceObserverEntryList.getEntriesByType	chromium firefox webkit
+PeriodicSyncEvent.new	chromium
+PeriodicSyncEvent.tag	chromium
 PeriodicSyncManager.getTags	chromium
 PeriodicSyncManager.register	chromium
 PeriodicSyncManager.unregister	chromium
+ServiceWorkerGlobalScope.onperiodicsync	chromium
 ServiceWorkerRegistration.periodicSync	chromium
 Navigator.permissions	chromium firefox webkit
 PermissionStatus.name	chromium firefox webkit
 PermissionStatus.onchange	chromium firefox webkit
 PermissionStatus.state	chromium firefox webkit
 Permissions.query	chromium firefox webkit
+WorkerNavigator.permissions	chromium firefox webkit
 PermissionsPolicy.allowedFeatures	chromium
 PermissionsPolicy.allowsFeature	chromium
 PermissionsPolicy.features	chromium
@@ -4641,19 +4711,31 @@ LanguageModel.prompt	chromium
 LanguageModel.promptStreaming	chromium
 LanguageModel.static availability	chromium
 LanguageModel.static create	chromium
+PushEvent.data	chromium firefox
+PushEvent.new	chromium firefox
 PushManager.getSubscription	chromium firefox
 PushManager.permissionState	chromium firefox
 PushManager.static supportedContentEncodings	chromium firefox
 PushManager.subscribe	chromium firefox
 PushManagerAttribute.pushManager	chromium firefox
+PushMessageData.arrayBuffer	chromium firefox
+PushMessageData.blob	chromium firefox
+PushMessageData.bytes	chromium firefox
+PushMessageData.json	chromium firefox
+PushMessageData.text	chromium firefox
 PushSubscription.endpoint	chromium firefox
 PushSubscription.expirationTime	chromium firefox
 PushSubscription.getKey	chromium firefox
 PushSubscription.options	chromium firefox
 PushSubscription.toJSON	chromium firefox
 PushSubscription.unsubscribe	chromium firefox
+PushSubscriptionChangeEvent.new	chromium firefox
+PushSubscriptionChangeEvent.newSubscription	chromium firefox
+PushSubscriptionChangeEvent.oldSubscription	chromium firefox
 PushSubscriptionOptions.applicationServerKey	chromium firefox
 PushSubscriptionOptions.userVisibleOnly	chromium
+ServiceWorkerGlobalScope.onpush	chromium firefox
+ServiceWorkerGlobalScope.onpushsubscriptionchange	chromium firefox
 XRCamera.height	chromium
 XRCamera.width	chromium
 XRView.camera	chromium
@@ -4798,6 +4880,7 @@ SerialPort.open	chromium firefox
 SerialPort.readable	chromium firefox
 SerialPort.setSignals	chromium firefox
 SerialPort.writable	chromium firefox
+WorkerNavigator.serial	chromium firefox
 PerformanceResourceTiming.serverTiming	chromium firefox webkit
 PerformanceServerTiming.description	chromium firefox webkit
 PerformanceServerTiming.duration	chromium firefox webkit
@@ -4815,6 +4898,32 @@ CacheStorage.has	chromium firefox webkit
 CacheStorage.keys	chromium firefox webkit
 CacheStorage.match	chromium firefox webkit
 CacheStorage.open	chromium firefox webkit
+Client.frameType	chromium firefox webkit
+Client.id	chromium firefox webkit
+Client.postMessage	chromium firefox webkit
+Client.type	chromium firefox webkit
+Client.url	chromium firefox webkit
+Clients.claim	chromium firefox webkit
+Clients.get	chromium firefox webkit
+Clients.matchAll	chromium firefox webkit
+Clients.openWindow	chromium firefox webkit
+ExtendableEvent.new	chromium firefox webkit
+ExtendableEvent.waitUntil	chromium firefox webkit
+ExtendableMessageEvent.data	chromium firefox webkit
+ExtendableMessageEvent.lastEventId	chromium firefox webkit
+ExtendableMessageEvent.new	chromium firefox webkit
+ExtendableMessageEvent.origin	chromium firefox webkit
+ExtendableMessageEvent.ports	chromium firefox webkit
+ExtendableMessageEvent.source	chromium firefox webkit
+FetchEvent.clientId	chromium firefox webkit
+FetchEvent.handled	chromium firefox webkit
+FetchEvent.new	chromium firefox webkit
+FetchEvent.preloadResponse	chromium firefox webkit
+FetchEvent.request	chromium firefox webkit
+FetchEvent.respondWith	chromium firefox webkit
+FetchEvent.resultingClientId	chromium firefox webkit
+InstallEvent.addRoutes	chromium
+InstallEvent.new	chromium
 NavigationPreloadManager.disable	chromium firefox webkit
 NavigationPreloadManager.enable	chromium firefox webkit
 NavigationPreloadManager.getState	chromium firefox webkit
@@ -4833,6 +4942,15 @@ ServiceWorkerContainer.onmessageerror	chromium firefox webkit
 ServiceWorkerContainer.ready	chromium firefox webkit
 ServiceWorkerContainer.register	chromium firefox webkit
 ServiceWorkerContainer.startMessages	chromium firefox webkit
+ServiceWorkerGlobalScope.clients	chromium firefox webkit
+ServiceWorkerGlobalScope.onactivate	chromium firefox webkit
+ServiceWorkerGlobalScope.onfetch	chromium firefox webkit
+ServiceWorkerGlobalScope.oninstall	chromium firefox webkit
+ServiceWorkerGlobalScope.onmessage	chromium firefox webkit
+ServiceWorkerGlobalScope.onmessageerror	chromium firefox webkit
+ServiceWorkerGlobalScope.registration	chromium firefox webkit
+ServiceWorkerGlobalScope.serviceWorker	chromium webkit
+ServiceWorkerGlobalScope.skipWaiting	chromium firefox webkit
 ServiceWorkerRegistration.active	chromium firefox webkit
 ServiceWorkerRegistration.installing	chromium firefox webkit
 ServiceWorkerRegistration.navigationPreload	chromium firefox webkit
@@ -4842,7 +4960,13 @@ ServiceWorkerRegistration.unregister	chromium firefox webkit
 ServiceWorkerRegistration.update	chromium firefox webkit
 ServiceWorkerRegistration.updateViaCache	chromium firefox webkit
 ServiceWorkerRegistration.waiting	chromium firefox webkit
+WindowClient.ancestorOrigins	webkit
+WindowClient.focus	chromium firefox webkit
+WindowClient.focused	chromium firefox webkit
+WindowClient.navigate	chromium firefox webkit
+WindowClient.visibilityState	chromium firefox webkit
 WindowOrWorkerGlobalScope.caches	chromium firefox webkit
+WorkerNavigator.serviceWorker	firefox webkit
 InteractionContentfulPaint.interactionId	chromium
 InteractionContentfulPaint.largestContentfulPaint	chromium
 InteractionContentfulPaint.toJSON	chromium
@@ -5250,6 +5374,7 @@ USBIsochronousOutTransferResult.packets	chromium
 USBOutTransferResult.bytesWritten	chromium
 USBOutTransferResult.new	chromium
 USBOutTransferResult.status	chromium
+WorkerNavigator.usb	chromium
 Performance.clearMarks	chromium firefox webkit
 Performance.clearMeasures	chromium firefox webkit
 Performance.mark	chromium firefox webkit
@@ -5398,8 +5523,26 @@ LaunchParams.files	chromium
 LaunchParams.targetURL	chromium
 LaunchQueue.setConsumer	chromium
 Window.launchQueue	chromium
+CanMakePaymentEvent.new	chromium
+CanMakePaymentEvent.respondWith	chromium
 PaymentManager.enableDelegations	chromium
 PaymentManager.userHint	chromium
+PaymentRequestEvent.changePaymentMethod	chromium
+PaymentRequestEvent.changeShippingAddress	chromium
+PaymentRequestEvent.changeShippingOption	chromium
+PaymentRequestEvent.methodData	chromium
+PaymentRequestEvent.modifiers	chromium
+PaymentRequestEvent.new	chromium
+PaymentRequestEvent.openWindow	chromium
+PaymentRequestEvent.paymentOptions	chromium
+PaymentRequestEvent.paymentRequestId	chromium
+PaymentRequestEvent.paymentRequestOrigin	chromium
+PaymentRequestEvent.respondWith	chromium
+PaymentRequestEvent.shippingOptions	chromium
+PaymentRequestEvent.topOrigin	chromium
+PaymentRequestEvent.total	chromium
+ServiceWorkerGlobalScope.oncanmakepayment	chromium
+ServiceWorkerGlobalScope.onpaymentrequest	chromium
 ServiceWorkerRegistration.paymentManager	chromium
 Lock.mode	chromium firefox webkit
 Lock.name	chromium firefox webkit
@@ -5501,10 +5644,18 @@ AudioScheduledSourceNode.start	chromium firefox webkit
 AudioScheduledSourceNode.stop	chromium firefox webkit
 AudioSinkInfo.type	chromium
 AudioWorklet.port	firefox
+AudioWorkletGlobalScope.currentFrame	chromium firefox webkit
+AudioWorkletGlobalScope.currentTime	chromium firefox webkit
+AudioWorkletGlobalScope.port	firefox
+AudioWorkletGlobalScope.registerProcessor	chromium firefox webkit
+AudioWorkletGlobalScope.renderQuantumSize	chromium
+AudioWorkletGlobalScope.sampleRate	chromium firefox webkit
 AudioWorkletNode.new	chromium firefox webkit
 AudioWorkletNode.onprocessorerror	chromium firefox webkit
 AudioWorkletNode.parameters	chromium firefox webkit
 AudioWorkletNode.port	chromium firefox webkit
+AudioWorkletProcessor.new	chromium webkit
+AudioWorkletProcessor.port	chromium firefox webkit
 BaseAudioContext.audioWorklet	chromium firefox webkit
 BaseAudioContext.createAnalyser	chromium firefox webkit
 BaseAudioContext.createBiquadFilter	chromium firefox webkit
@@ -6986,6 +7137,7 @@ RTCTrackEvent.receiver	chromium firefox
 RTCTrackEvent.streams	chromium firefox
 RTCTrackEvent.track	chromium firefox
 RTCTrackEvent.transceiver	chromium firefox
+DedicatedWorkerGlobalScope.onrtctransform	chromium firefox
 RTCEncodedAudioFrame.data	chromium firefox
 RTCEncodedAudioFrame.getMetadata	chromium firefox
 RTCEncodedAudioFrame.new	chromium firefox
@@ -6995,7 +7147,13 @@ RTCEncodedVideoFrame.new	chromium firefox
 RTCEncodedVideoFrame.type	chromium firefox
 RTCRtpReceiver.transform	chromium firefox
 RTCRtpScriptTransform.new	chromium firefox
+RTCRtpScriptTransformer.generateKeyFrame	firefox
+RTCRtpScriptTransformer.options	chromium firefox
+RTCRtpScriptTransformer.readable	chromium firefox
+RTCRtpScriptTransformer.sendKeyFrameRequest	chromium firefox
+RTCRtpScriptTransformer.writable	chromium firefox
 RTCRtpSender.transform	chromium firefox
+RTCTransformEvent.transformer	chromium firefox
 RTCPeerConnection.static cancelDiagnosticLogging	chromium
 RTCPeerConnection.static startDiagnosticLogging	chromium
 RTCPeerConnection.static stopDiagnosticLogging	chromium

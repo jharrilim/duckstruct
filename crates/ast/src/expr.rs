@@ -848,7 +848,7 @@ impl UnaryExpr {
       .find(|token| {
         matches!(
           token.kind(),
-          SyntaxKind::Minus | SyntaxKind::Bang | SyntaxKind::Tilde
+          SyntaxKind::Minus | SyntaxKind::Bang | SyntaxKind::Tilde | SyntaxKind::Ellipsis
         )
       })
   }

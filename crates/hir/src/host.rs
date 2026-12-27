@@ -11,6 +11,9 @@ use crate::stmt::Stmt;
 use crate::ty::TypeExpr;
 use crate::Database;
 
+/// The one word of the type that the `browser` module has for what a program keeps: see [`HostItem::Kept`].
+const KEPT: &str = "!kept";
+
 /// What a program's `extern "js"` blocks declare, by name.
 pub type HostTable = FxIndexMap<String, HostItem>;
 
@@ -37,6 +40,9 @@ pub enum HostItem {
   },
   /// Any value of JavaScript's.
   Any,
+  /// What a program keeps where it's given: of whichever type the function that makes it gives. It
+  /// doesn't cross at all.
+  Kept,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -119,7 +125,7 @@ impl HostItem {
       }
       Self::Global { ty, .. } | Self::Crosses { ty, .. } => out.push(ty),
       Self::Names(cases) => out.extend(cases.iter_mut().map(|(_, ty)| ty)),
-      Self::Words(_) | Self::Any => {}
+      Self::Words(_) | Self::Any | Self::Kept => {}
     }
     out
   }
@@ -143,13 +149,25 @@ impl HostItem {
       }
       Self::Global { ty, .. } | Self::Crosses { ty, .. } => out.push(ty),
       Self::Names(cases) => out.extend(cases.iter().map(|(_, ty)| ty)),
-      Self::Words(_) | Self::Any => {}
+      Self::Words(_) | Self::Any | Self::Kept => {}
     }
     out
   }
 }
 
 impl HostSignature {
+  /// Whether this and `other` take and give the same, whatever they call what they take.
+  pub fn alike(&self, other: &HostSignature) -> bool {
+    let takes = |s: &HostSignature| -> Vec<_> {
+      let params = s.params.iter();
+      params
+        .map(|p| (p.ty.unplaced(), p.optional, p.variadic))
+        .collect()
+    };
+    let gives = |s: &HostSignature| s.ret.as_ref().map(TypeExpr::unplaced);
+    takes(self) == takes(other) && gives(self) == gives(other)
+  }
+
   fn types_mut<'a>(&'a mut self, out: &mut Vec<&'a mut TypeExpr>) {
     out.extend(self.params.iter_mut().map(|p| &mut p.ty));
     out.extend(&mut self.ret);
@@ -175,6 +193,12 @@ impl Database {
   /// `self`) by a name of its own.
   pub(crate) fn lower_extern_js(&mut self, block: ast::stmt::ExternBlock) -> Vec<Stmt> {
     let pub_vis = block.is_pub();
+    // What a package has is `package/name`, which no name of the page's is.
+    let from = block.library().map(|(from, _)| from);
+    let named = |js: String| match &from {
+      Some(from) => format!("{}/{}", from, js),
+      None => js,
+    };
     self.host_names_once(&block);
     let mut items: FxIndexMap<String, HostItem> = FxIndexMap::default();
     let mut add = |name: String, item: HostItem| match (items.get_mut(&name), item) {
@@ -197,9 +221,16 @@ impl Database {
         add(name, HostItem::Names(cases.collect()));
         continue;
       }
-      let js = ty.symbol().map_or(name.clone(), |(js, _)| js);
+      let js = named(ty.symbol().map_or(name.clone(), |(js, _)| js));
       if let (false, None, Some(words)) = (ty.is_options(), ty.symbol(), ty.words()) {
-        add(name, HostItem::Words(words));
+        let is_kept = matches!(words.as_slice(), [word] if word == KEPT);
+        add(
+          name,
+          match is_kept {
+            true => HostItem::Kept,
+            false => HostItem::Words(words),
+          },
+        );
         continue;
       }
       if let Some(crosses) = ty.crosses_as() {
@@ -285,7 +316,7 @@ impl Database {
       let Some(name) = global.name().map(|n| n.text().to_string()) else {
         continue;
       };
-      let js = global.symbol().map_or(name.clone(), |(js, _)| js);
+      let js = named(global.symbol().map_or(name.clone(), |(js, _)| js));
       let ty = TypeExpr::lower(global.ty());
       add(name, HostItem::Global { js, ty });
     }
@@ -302,7 +333,7 @@ impl Database {
         continue;
       }
       let function = HostFunction {
-        js: js.unwrap_or(name.clone()),
+        js: named(js.unwrap_or(name.clone())),
         makes: false,
         signatures: vec![signature],
       };

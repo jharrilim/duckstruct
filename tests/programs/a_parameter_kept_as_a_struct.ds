@@ -1,0 +1,23 @@
+// A parameter that doesn't say its type, used before it's wanted as a struct: in a struct's field, a
+// `let` that says its type, and what a function gives.
+struct Duck { name: string, year: i64 }
+struct Kept { duck: Duck, times: i64 }
+
+f keep(d) {
+  let year = d.year
+  Kept { duck: d, times: year }
+}
+f older(d) {
+  let before = d.year
+  let duck: Duck = d
+  duck.year + before
+}
+f same(d): Duck {
+  print(d.name)
+  d
+}
+
+let mallard = Duck { name: "Mallard", year: 3 }
+print(keep(mallard))
+print(older(mallard))
+print(same(mallard).year)

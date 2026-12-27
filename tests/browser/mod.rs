@@ -34,6 +34,8 @@ struct Script<'a> {
   out: &'a str,
   /// How many lines its errors are to be.
   errors: usize,
+  /// Whether it's a project's, with what else that has beside it.
+  project: bool,
 }
 
 /// How many pages are open at a time in one browser. (They mostly wait.)
@@ -77,7 +79,7 @@ fn run_in_pages(browser: &str, scripts: &[Script]) -> Result<Vec<Printed>, Strin
   let programs: Vec<serde_json::Value> = scripts
     .iter()
     .map(
-      |s| serde_json::json!({ "js": s.js, "classic": s.classic, "out": s.out, "errors": s.errors }),
+      |s| serde_json::json!({ "js": s.js, "classic": s.classic, "out": s.out, "errors": s.errors, "project": s.project }),
     )
     .collect();
   let wanted = serde_json::json!({ "jobs": PAGES, "programs": programs });
@@ -137,6 +139,7 @@ fn check_in_pages(browser: &str, programs: &[Program]) {
       .iter()
       .map(|(program, js, _)| Script {
         js,
+        project: false,
         classic: false,
         out: &program.expected,
         errors: program
@@ -185,6 +188,59 @@ fn programs_for_a_page() {
   }
 }
 
+/// `tests/browser/projects`: what a project has beside its page's program, its workers and packages.
+/// Each prints its `main.out`.
+#[test]
+fn projects_for_a_page() {
+  let Some(browser) = browser() else { return };
+  let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser/projects");
+  let entries = fs::read_dir(projects).expect("read the projects' directory");
+  let mut projects: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
+  projects.sort();
+  let made = in_parallel(projects.len(), |i| {
+    let dir = tempfile::tempdir().expect("temp dir");
+    copy(&projects[i], dir.path()).expect("copy the project");
+    let root = dir.path().to_path_buf();
+    let built = Compiler::new().compile_file(
+      root.join("src/main.ds"),
+      Some(root.clone()),
+      TargetLang::Javascript,
+    );
+    built.unwrap_or_else(|e| panic!("{}: {}", projects[i].display(), e));
+    let expected = fs::read_to_string(projects[i].join("main.out")).expect("read main.out");
+    (root.join("output/js/index.js"), expected, dir)
+  });
+  let scripts: Vec<Script> = made
+    .iter()
+    .map(|(js, expected, _)| Script {
+      js,
+      classic: false,
+      out: expected,
+      errors: 0,
+      project: true,
+    })
+    .collect();
+  let printed = run_in_pages(&browser, &scripts).expect("runs");
+  for ((project, (_, expected, _)), printed) in projects.iter().zip(&made).zip(&printed) {
+    assert_eq!(printed.uncaught, Vec::<String>::new(), "{project:?}");
+    assert_eq!(printed.stdout, *expected, "{project:?}: {}", printed.stderr);
+  }
+}
+
+/// Copies the folder `from`, and what's in it, to `to`.
+fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+  fs::create_dir_all(to)?;
+  for entry in fs::read_dir(from)? {
+    let entry = entry?;
+    let to = to.join(entry.file_name());
+    match entry.file_type()?.is_dir() {
+      true => copy(&entry.path(), &to)?,
+      false => fs::copy(entry.path(), to).map(|_| ())?,
+    }
+  }
+  Ok(())
+}
+
 /// A program's names are its own, whatever a page has: as a script from before modules, whose
 /// names are the page's too, and can't be some of the ones it has.
 #[test]
@@ -200,6 +256,7 @@ fn a_program_as_a_classic_script() {
   let script = Script {
     js: &dir.path().join("main.js"),
     classic: true,
+    project: false,
     out: &program.expected,
     errors: 0,
   };
@@ -257,6 +314,7 @@ true
   let script = Script {
     js: &js,
     classic: false,
+    project: false,
     out: expected,
     errors: 0,
   };

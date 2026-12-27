@@ -1193,7 +1193,9 @@ pub fn check_file(
     duckstruct_std::Backend::Llvm => {
       crate::libraries::unknown(&root, project_root).unwrap_or_default()
     }
-    duckstruct_std::Backend::Js => Vec::new(),
+    duckstruct_std::Backend::Js => {
+      crate::packages::unknown(&root, project_root).unwrap_or_default()
+    }
   };
   for d in unknown {
     tycheck.diagnostics.push(d);
@@ -1329,16 +1331,16 @@ impl Loader<'_> {
 
     let imports = self.load_uses(&dep_path, &dep_ast)?;
 
-    // The C libraries it names are its package's, which a native build links.
-    let unknown_libraries = if self.backend == duckstruct_std::Backend::Llvm {
-      let package = match &self.graph {
-        Some(Ok(graph)) => graph.package_of(&dep_path),
-        _ => None,
-      }
-      .or(self.project_root);
-      crate::libraries::unknown(&dep_ast, package)
-    } else {
-      Ok(Vec::new())
+    // The C libraries it names are its package's, which a native build links, and so are the
+    // JavaScript packages.
+    let package = match &self.graph {
+      Some(Ok(graph)) => graph.package_of(&dep_path),
+      _ => None,
+    }
+    .or(self.project_root);
+    let unknown_libraries = match self.backend {
+      duckstruct_std::Backend::Llvm => crate::libraries::unknown(&dep_ast, package),
+      duckstruct_std::Backend::Js => crate::packages::unknown(&dep_ast, package),
     };
     self.own_checks.push(OwnCheck {
       module: self.modules.len(),

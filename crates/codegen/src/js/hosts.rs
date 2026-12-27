@@ -19,12 +19,23 @@ pub(super) const HOST_RUNTIME_ID: &str = "host";
 pub(super) const HOST: &str = "Duckstruct.Lib.Host";
 pub(super) const CROSS_RUNTIME_ID: &str = "cross";
 pub(super) const CROSS: &str = "Duckstruct.Lib.Cross";
+/// What the browser wants a class of the program's for, by what's named with a `!` in the
+/// `browser` module.
+const CLASSES_RUNTIME_ID: &str = "classes";
+const CLASSES: &str = "Duckstruct.Lib.Classes";
 
 /// What only a page has, and Node doesn't.
 const IN_A_PAGE: &[&str] = &["document", "window"];
 
+/// The address of a file beside the program's own.
+const BESIDE: &str = "!beside";
+
 /// A name of the browser's, in code that may have given the same name to something else.
 fn global(js: &str) -> String {
+  // One of a package's: see crates/compile/src/packages.rs.
+  if let Some((package, name)) = js.rsplit_once('/') {
+    return format!("Duckstruct.From[{}].{}", js_string(package, '"'), name);
+  }
   let first = js.split('.').next().unwrap_or(js);
   match RESERVED_NAMES.contains(&first) {
     // (Which nothing else can have.)
@@ -34,9 +45,24 @@ fn global(js: &str) -> String {
 }
 
 impl JsGenerator<'_> {
+  /// Notes that the program reads `js`, if only a page has that: what's in a package is imported
+  /// as one does it.
+  fn uses_the_page(&self, js: &str) {
+    if IN_A_PAGE.contains(&js) || js.contains('/') {
+      self.needs_a_page.set(true);
+    }
+  }
+
   pub(super) fn host_runtime(&self) -> &'static str {
     self.used_runtime_ids.borrow_mut().insert(HOST_RUNTIME_ID);
     HOST
+  }
+
+  /// Where what makes a class is, up to its name.
+  fn classes_runtime(&self) -> String {
+    let runtimes = &mut self.used_runtime_ids.borrow_mut();
+    runtimes.insert(CLASSES_RUNTIME_ID);
+    format!("{}.", CLASSES)
   }
 
   /// Where what changes a value on its way is.
@@ -61,9 +87,7 @@ impl JsGenerator<'_> {
     };
     let js = match op {
       HostOp::Global(js) => {
-        if IN_A_PAGE.contains(&js.as_str()) {
-          self.needs_a_page.set(true);
-        }
+        self.uses_the_page(js);
         global(js)
       }
       // (Reported, unless it's called: then the call is what's made.)
@@ -101,8 +125,19 @@ impl JsGenerator<'_> {
           js_string(error, '"')
         );
       }
-      HostOp::Call(js) => format!("{}({})", global(js), given(0)),
-      HostOp::New(js) => format!("new {}({})", global(js), given(0)),
+      // (Of the module that the program is.)
+      HostOp::Call(js) if js == BESIDE => {
+        self.needs_a_page.set(true);
+        format!("new URL({}, import.meta.url).href", given(0))
+      }
+      HostOp::Call(js) => {
+        self.uses_the_page(js);
+        format!("{}({})", global(js), given(0))
+      }
+      HostOp::New(js) => {
+        self.uses_the_page(js);
+        format!("new {}({})", global(js), given(0))
+      }
       HostOp::CallMethod(js) => match types.fills {
         // What it gives is one of the things it was given, which it wrote to.
         Some(at) => format!(
@@ -122,6 +157,16 @@ impl JsGenerator<'_> {
             "delete []" => format!("(delete {}[{}])", object, arg(1)),
             js => match js.strip_prefix("for await ") {
               Some(js) => format!("Array.fromAsync({}.{}())", object, js),
+              None if js.starts_with('!') => {
+                let object = self.generate_expr(&args[0]);
+                format!(
+                  "{}{}({}, {})",
+                  self.classes_runtime(),
+                  &js[1..],
+                  object,
+                  given(1)
+                )
+              }
               None => format!("{}.{}({})", object, js, given(1)),
             },
           }
@@ -152,10 +197,16 @@ impl JsGenerator<'_> {
     arg: &TypedDatabaseIdx,
     ty: Option<&TypeExpr>,
   ) -> String {
-    match (self.tycheck.handler_calls.get(&(*call, at)), ty) {
+    let given = match (self.tycheck.handler_calls.get(&(*call, at)), ty) {
       (Some(handler), ty) => self.handler(handler, arg, ty),
       (None, Some(ty)) => self.given_as(arg, ty),
       (None, None) => self.generate_expr(arg),
+    };
+    let is_spread = matches!(self.tycheck.ty_db.expr(call), TypedExpr::Host { op, types, .. }
+      if types.spread.contains(&(at - matches!(op, HostOp::CallMethod(_)) as usize)));
+    match is_spread {
+      true => format!("...{}", given),
+      false => given,
     }
   }
 
@@ -220,6 +271,9 @@ impl JsGenerator<'_> {
       let gives = or_none(gives.and_then(|ty| self.came_as(&ty)));
       let takes = takes.iter().map(|ty| or_none(self.to_host(ty, None)));
       let takes: Vec<String> = takes.collect();
+      if member.js.starts_with('!') {
+        self.classes_runtime();
+      }
       let names = format!(
         "{}, {}, [{}]",
         js_string(&member.js, '"'),
@@ -239,7 +293,11 @@ impl JsGenerator<'_> {
     };
     members.sort_by_key(|(class, _)| std::cmp::Reverse(depth(class)));
     let of = |(class, names): &(&str, String)| {
-      format!("[{}, {}]", names, js_string(hir::own_name(class), '"'))
+      let js = match self.tycheck.hosts().get(*class) {
+        Some(HostItem::Type(ty)) => ty.js.as_str(),
+        _ => hir::own_name(class),
+      };
+      format!("[{}, {}]", names, js_string(js, '"'))
     };
     let members: Vec<String> = members.iter().map(of).collect();
     format!("[{}]", members.join(", "))

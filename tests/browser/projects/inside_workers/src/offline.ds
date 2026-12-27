@@ -1,0 +1,74 @@
+// What a service worker has: the pages it's for, its caches, and events it can make itself.
+use browser::{
+  service_worker,
+  ExtendableEvent,
+  FetchEvent,
+  InstallEvent,
+  NotificationEvent,
+  PushEvent,
+  Request,
+  Response,
+}
+
+service_worker.oninstall = f(e) = e.wait_until(service_worker.skip_waiting())
+service_worker.onactivate = f(e) = e.wait_until(service_worker.clients.claim())
+
+f fill(): Task<Result<_, BrowserError>> {
+  let cache = service_worker.caches.open("ducks").await?
+  cache.put("kept", Response::new("from the cache")).await
+}
+
+f answer(request: Request): Task<Response> {
+  let _ = fill().await
+  match service_worker.caches.match(request).await {
+    Result::Ok { value } => match value {
+      Option::Some { value } => value,
+      Option::None => Response::new("nothing"),
+    },
+    Result::Err { error } => Response::new(error.message),
+  }
+}
+
+service_worker.onfetch = f(e) {
+  if e.request.url.ends_with("/kept") {
+    e.respond_with(answer(e.request))
+  }
+}
+
+service_worker.onpush = f(e) = match e.data {
+  Option::Some { value } => print(value.text()),
+  Option::None => {},
+}
+
+service_worker.onmessage = f(e) {
+  let say = f(what) = match e.source {
+    Option::Some { value } => value.post_message(what),
+    Option::None => {},
+  }
+  say([
+    "told",
+    e.data,
+    e.origin == service_worker.location.origin,
+    e.last_event_id,
+    e.ports.length(),
+  ])
+  let found = service_worker.clients.match_all({ type: "window" }).await
+  match found {
+    Result::Ok { value } => {
+      let page = value[0]
+      say(["the page", value.length(), page.frame_type, page.type, page.url.ends_with("/")])
+      let same = service_worker.clients.get(page.id).await
+      say(["found by its id", same is Result::Ok])
+    },
+    Result::Err { error } => say(error.message),
+  }
+  let registration = service_worker.registration
+  say(["registered", registration.active is Option::Some, registration.scope.starts_with(e.origin)])
+  say(["itself", service_worker.service_worker.state])
+  let pushed = PushEvent::new("push", { data: "{\"duck\": 1}" })
+  match pushed.data {
+    Option::Some { value } => say(["pushed", value.text(), value.json(), value.bytes().length()]),
+    Option::None => say("nothing pushed"),
+  }
+  say(["made", ExtendableEvent::new("a").type, InstallEvent::new("install").type])
+}

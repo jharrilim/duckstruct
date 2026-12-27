@@ -21,10 +21,10 @@ const rows = fs
   .slice(1)
   .map((line) => line.split("\t"));
 const members = rows
-  .filter(([, , , , why]) => why !== "worker")
+  .filter(([, , , , why]) => why !== "worklet")
   .map(([, id, kind, , , , types]) => [id, kind, types.split(" ")]);
 
-// In the page: the members it has, by their places in `members`.
+// The members there are where this is run, by their places in `members`.
 function look(members) {
   const own = (object, name) => {
     try {
@@ -53,10 +53,12 @@ function look(members) {
     const js = id.slice(id.indexOf(".") + 1);
     const name = js.replace(/^static /, "");
     const has = types.some((typeName) => {
-      const type = at(typeName) ?? (typeName === "CSSStyleProperties" ? CSSStyleDeclaration : undefined);
+      const type = at(typeName) ?? (typeName === "CSSStyleProperties" ? globalThis.CSSStyleDeclaration : undefined);
       if (type === undefined || type === null) return false;
       if (kind === "constructor") return typeof type === "function" && constructs(type);
       if (typeName === "Window") return own(globalThis, name);
+      // (What a worker's own scope has is on it, not on its type.)
+      if (/GlobalScope$/.test(typeName) && globalThis instanceof type && own(globalThis, name)) return true;
       // (Some browsers have CSS's properties on each style, rather than on their type.)
       if (typeName === "CSSStyleProperties") return own(document.documentElement.style, name);
       if (typeof type !== "function" || name !== js) return own(type, name);
@@ -64,8 +66,55 @@ function look(members) {
     });
     if (has) found.push(i);
   });
-  return { found, agent: navigator.userAgent };
+  return found;
 }
+
+// In a page: the members it has, and those that each kind of worker has.
+async function everywhere(members) {
+  const found = new Set(look(members));
+  const answer = (port, start) =>
+    Promise.race([
+      new Promise((yes) => {
+        port.onmessage = (e) => yes(e.data);
+        start?.();
+      }),
+      new Promise((yes) => setTimeout(yes, 8000, [])),
+    ]);
+  const worker = async () => {
+    const one = new Worker("/worker.js");
+    return answer(one, () => one.postMessage(members));
+  };
+  const shared = async () => {
+    const { port } = new SharedWorker("/worker.js");
+    return answer(port, () => port.postMessage(members));
+  };
+  const service = async () => {
+    const at = await navigator.serviceWorker.register("/worker.js");
+    const { port1, port2 } = new MessageChannel();
+    const one = at.installing || at.waiting || at.active;
+    return answer(port1, () => one.postMessage(members, [port2]));
+  };
+  const sound = async () => {
+    const context = new OfflineAudioContext(1, 128, 44100);
+    await context.audioWorklet.addModule("/worklet.js");
+    const { port } = new AudioWorkletNode(context, "look");
+    return answer(port, () => port.postMessage(members));
+  };
+  const kinds = Object.entries({ worker, shared, service, sound });
+  const more = await Promise.all(kinds.map(([, kind]) => kind().catch(() => [])));
+  more.forEach((some) => some.forEach((i) => found.add(i)));
+  return { found: [...found], agent: navigator.userAgent, also: kinds.map(([name], i) => `${more[i].length} in ${name}`) };
+}
+const WORKERS = {
+  "/worker.js": `${look}
+    onmessage = (e) => (e.ports[0] || globalThis).postMessage(look(e.data));
+    onconnect = (e) => { const [port] = e.ports; port.onmessage = (e) => port.postMessage(look(e.data)); };`,
+  "/worklet.js": `${look}
+    registerProcessor("look", class extends AudioWorkletProcessor {
+      constructor() { super(); this.port.onmessage = (e) => this.port.postMessage(look(e.data)); }
+      process() { return true; }
+    });`,
+};
 
 const versions = {};
 const has = new Map(rows.map(([, id]) => [id, new Set()]));
@@ -79,11 +128,11 @@ if (fs.existsSync(FOUND)) {
 }
 for (const argument of process.argv.slice(2)) {
   const [browser, command] = given(argument);
-  const { found, agent } = await ask(browser, command, look, members);
+  const { found, agent, also } = await ask(browser, command, `((members) => { ${look}\n${everywhere}\nreturn everywhere(members); })`, members, WORKERS);
   versions[browser] = version(browser, agent);
   for (const set of has.values()) set.delete(browser);
   for (const i of found) has.get(members[i][0]).add(browser);
-  console.log(`${browser} ${versions[browser]}: ${found.length} of ${members.length}`);
+  console.log(`${browser} ${versions[browser]}: ${found.length} of ${members.length} (${also.join(", ")})`);
 }
 fs.writeFileSync(
   FOUND,

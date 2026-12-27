@@ -642,6 +642,14 @@ let { kind: b"a" } = v"#;
     parse_snapshot!(code);
   }
 
+  #[test]
+  fn parse_extern_js_from_a_package() {
+    let code =
+      "pub extern \"js\" from \"@far/away\" {\n  let depth: i32\n}\nadd(1, ...xs)\nlet from = 1";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
   /// What crosses as something else, options, one of some strings, and what's a type's own.
   #[test]
   fn parse_extern_js_types() {

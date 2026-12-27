@@ -1298,13 +1298,15 @@ mod tests {
   /// What `browser` has is shown as it's declared, with the browser's name for it and its page.
   #[test]
   fn ide_shows_what_the_browser_has() {
-    let source = "use browser::{ document, Response, Element }
+    let source = "use browser::{ document, window, Response, Element }
 let el = document.create_element(\"p\")
 el.scroll_to(0, 5)
 el.text_content = \"x\"
 f go(e: Element) { e.class_list }
 let made = Response::json(5)
 let given = made.json()
+let elements = window.custom_elements
+elements.define(\"x-a\", {})
 ";
     let dir = tempdir().unwrap();
     let main_ds = dir.path().join("main.ds");
@@ -1325,6 +1327,7 @@ let given = made.json()
     assert!(hover("e.class_list", "class_list").contains("let class_list: DOMTokenList"));
     assert!(hover("e: Element", "Element").contains("type Element: Node"));
     assert!(hover("document.create", "document").contains("let document: Document"));
+    assert!(hover("elements.define", "define").contains("`CustomElementRegistry.define` in"));
     // A type's own, and its values'.
     assert!(hover("Response::json", "json").contains("f json(data: JsValue"));
     assert!(hover("made.json", "json").contains("f json(self): Task<"));

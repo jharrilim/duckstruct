@@ -1210,12 +1210,7 @@ pub(super) fn extern_block(p: &mut Parser) -> CompletedMarker {
   p.bump();
   p.expect(TokenKind::String);
   p.bump();
-  if p.source.at_extern_from() {
-    let from = p.start();
-    p.bump();
-    p.bump();
-    from.complete(p, SyntaxKind::ExternFrom);
-  }
+  extern_from(p);
   p.expect(TokenKind::LeftBrace);
   p.bump();
   loop {
@@ -1277,6 +1272,16 @@ pub(super) fn extern_block(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::ExternBlock)
 }
 
+/// `from "name"`, if it's there: the library, or package, that has what's declared.
+fn extern_from(p: &mut Parser) {
+  if p.source.at_extern_from() {
+    let from = p.start();
+    p.bump();
+    p.bump();
+    from.complete(p, SyntaxKind::ExternFrom);
+  }
+}
+
 /// `extern "js" { ... }`, or `pub extern "js" { ... }`, for others to use what it declares: what
 /// JavaScript has (docs/design/browser.md). Each is a `type`, a function, or a `let`.
 fn extern_js_block(p: &mut Parser) -> CompletedMarker {
@@ -1286,6 +1291,8 @@ fn extern_js_block(p: &mut Parser) -> CompletedMarker {
   }
   p.bump();
   p.bump();
+  // (`from "three"`: a package's.)
+  extern_from(p);
   extern_items(p, |p| match p.peek() {
     Some(TokenKind::Function) => extern_js_function(p),
     Some(TokenKind::Let) => extern_property(p),
@@ -1734,6 +1741,12 @@ pub(crate) fn argument_list(p: &mut Parser) -> CompletedMarker {
             p.bump();
             value_after_equals(p);
             named.complete(p, SyntaxKind::NamedArgument);
+          } else if p.at(TokenKind::Ellipsis) {
+            // `...xs`: each of an array's elements.
+            let spread = p.start();
+            p.bump();
+            p.struct_literals(true, expr);
+            spread.complete(p, SyntaxKind::UnaryExpression);
           } else {
             p.struct_literals(true, expr);
           }

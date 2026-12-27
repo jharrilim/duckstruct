@@ -33,17 +33,41 @@ fn programs() -> Vec<PathBuf> {
   paths
 }
 
-fn used_by(path: &Path) -> BTreeSet<String> {
+/// The files of `tests/browser/projects`, each with its project's folder: a worker's isn't a module of
+/// any other.
+fn of_projects() -> Vec<(PathBuf, PathBuf)> {
+  let inside = |dir: &Path| {
+    let entries = fs::read_dir(dir).expect("read a folder of tests/browser/projects");
+    entries.flatten().map(|e| e.path()).collect::<Vec<_>>()
+  };
+  let mut out = Vec::new();
+  for project in inside(&root().join("tests/browser/projects")) {
+    for file in inside(&project.join("src")) {
+      out.push((file, project.clone()));
+    }
+  }
+  out
+}
+
+fn used_by(path: &Path, project: Option<&Path>) -> BTreeSet<String> {
   let source = fs::read_to_string(path).expect("read program");
   let file = ast::Root::cast(parser::parse(&source).syntax()).expect("parses");
-  let checked = compile::check_file(file, path, None, duckstruct_std::Backend::Js);
+  let checked = compile::check_file(file, path, project, duckstruct_std::Backend::Js);
   let (tycheck, _) = checked.unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
   tycheck.hosts_used()
 }
 
 #[test]
 fn the_page_is_up_to_date() {
-  let tested: BTreeSet<String> = programs().iter().flat_map(|p| used_by(p)).collect();
+  let tested: BTreeSet<String> = programs()
+    .iter()
+    .flat_map(|p| used_by(p, None))
+    .chain(
+      of_projects()
+        .iter()
+        .flat_map(|(file, project)| used_by(file, Some(project))),
+    )
+    .collect();
   let mut text = String::from(
     "# Written by `cargo test`: the members of `browser` that the programs in tests/browser use.\n",
   );

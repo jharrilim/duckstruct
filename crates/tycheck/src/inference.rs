@@ -1123,7 +1123,9 @@ impl TyCheck {
             }
             self.settle_map(&value, &declared);
             let actual = self.ty_db.expr(&value).ty();
-            if !self.conforms(&actual, &declared, module_map) && !matches!(actual, Ty::Error) {
+            let fits =
+              self.conforms(&actual, &declared, module_map) || self.may_be_given(&value, &declared);
+            if !fits && !matches!(actual, Ty::Error) {
               // A destructuring `let` is lowered through a hidden variable.
               let (what, title) = if name.starts_with("__ds_destructure") {
                 (

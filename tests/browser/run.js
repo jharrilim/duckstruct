@@ -39,10 +39,17 @@ const WORKER = `
 `;
 
 const server = http.createServer((req, res) => {
-  const [, n, file] = req.url.split("/");
+  const [, n, ...rest] = req.url.split("?")[0].split("/");
+  const file = rest.join("/");
   const program = programs[n];
   if (program && file === "worker.js") {
     res.writeHead(200, { "content-type": "text/javascript" }).end(WORKER);
+  } else if (program && program.project && file !== "" && file !== "main.js") {
+    // Another of the project's: a worker's, or a package.
+    const beside = path.join(path.dirname(program.js), path.normalize(`/${file}`));
+    if (!fs.existsSync(beside)) return res.writeHead(404).end();
+    res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
+    fs.createReadStream(beside).pipe(res);
   } else if (!program || (file !== "" && file !== "main.js")) {
     res.writeHead(404).end();
   } else if (file === "") {

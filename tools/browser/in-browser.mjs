@@ -24,8 +24,9 @@ function within(ms, promise, what) {
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
-// What `script`, a function, gives in a page of `browser`'s when it's given `data`.
-export async function ask(browser, command, script, data) {
+// What `script`, a function, gives in a page of `browser`'s when it's given `data`. `files` are what else
+// there is to load, JavaScript, by address.
+export async function ask(browser, command, script, data, files = {}) {
   const page = `<!doctype html><meta charset="utf-8"><title>looking</title><body><script type="module">
 const data = await (await fetch("/data")).json();
 let got;
@@ -41,6 +42,7 @@ await fetch("/got", { method: "POST", body: JSON.stringify(got) });
       req.on("data", (d) => (body += d));
       return req.on("end", () => (res.end(), answer(JSON.parse(body))));
     }
+    if (Object.hasOwn(files, req.url)) return res.writeHead(200, { "content-type": "text/javascript" }).end(files[req.url]);
     res.writeHead(200, { "content-type": "text/html" }).end(req.url === "/" ? page : "");
   });
   await new Promise((yes) => server.listen(0, "127.0.0.1", yes));

@@ -9,6 +9,8 @@ mod link;
 pub mod manifest;
 pub use cache::run_dir;
 mod modules;
+mod packages;
+mod workers;
 /// Loading a program's modules and checking it linked with them (docs/design/modules.md).
 pub use modules::{
   check_file, check_linked, load_module_tree, load_modules, source_files, LoadError, LoadedModule,
@@ -30,6 +32,7 @@ use tycheck::TyCheck;
 #[cfg(feature = "llvm")]
 use codegen::llvm::LlvmGenerator;
 
+#[derive(Clone, Copy)]
 pub enum TargetLang {
   Javascript,
   Llvm,
@@ -220,6 +223,25 @@ fn js_program(tycheck: &TyCheck, externals: &[(String, usize)]) -> (String, bool
   (prepend_runtime(&runtime, &body), generator.needs_a_page())
 }
 
+/// What `named` finds in each of a program's files, each with the folder of the package it's part
+/// of: `own` in its first one, in the project `root`.
+fn named_by_package(
+  own: Vec<String>,
+  modules: &[modules::LoadedModule],
+  root: Option<&Path>,
+  named: fn(&Root) -> Vec<(String, syntax::TextRange)>,
+) -> Vec<(Option<std::path::PathBuf>, Vec<String>)> {
+  let mut out = vec![(root.map(Path::to_path_buf), own)];
+  let graph = root.and_then(|root| deps::graph(root).ok());
+  for m in modules.iter().filter(|m| m.file.uri.is_some()) {
+    let graph = graph.as_ref();
+    let package = graph.and_then(|g| g.package_of(Path::new(&m.file.path)));
+    let names = named(&m.syntax).into_iter().map(|(n, _)| n).collect();
+    out.push((package.or(root).map(Path::to_path_buf), names));
+  }
+  out
+}
+
 /// The built-ins an LLVM program calls: the global ones (`print`), and the `file` module's
 /// `read` and `write`, which LLVM implements itself rather than compiling the module's code.
 #[cfg(feature = "llvm")]
@@ -280,6 +302,8 @@ struct Output {
   /// with a header beside it, named as the project is.
   #[cfg_attr(not(feature = "llvm"), allow(dead_code))]
   library: Option<String>,
+  /// JavaScript only: what the project says the program is, where it says so.
+  is_worker: Option<bool>,
 }
 
 /// What a build did, for its fingerprint.
@@ -577,7 +601,8 @@ impl Compiler {
     let backend = duckstruct_std::Backend::Js;
     let (imports, deps) =
       modules::load_modules(Path::new(&config.file_label), None, &ast, backend)?;
-    let tycheck = modules::check_linked(
+    let unknown_packages = packages::unknown(&ast, None)?;
+    let mut tycheck = modules::check_linked(
       ast,
       "main.ds",
       &imports,
@@ -585,6 +610,9 @@ impl Compiler {
       backend,
       hir::Tests::LeftOut,
     );
+    for d in unknown_packages {
+      tycheck.diagnostics.push(d);
+    }
     // Errors and warnings can point into the modules used (the standard library's).
     let config = &config.clone().with_files(modules::source_files(&deps));
     if tycheck.diagnostics.has_errors() {
@@ -693,10 +721,30 @@ impl Compiler {
       quiet: false,
       tests: false,
       library,
+      is_worker: None,
     };
-    self
-      .compile_to(entry_path, project_root, target, output)
-      .map(|_| ())
+    let workers = match (&project_root, target) {
+      (Some(root), TargetLang::Javascript) => workers::workers(root)?,
+      _ => Default::default(),
+    };
+    let folder = output.path.parent().unwrap_or(Path::new("")).to_path_buf();
+    let output = Output {
+      is_worker: (!workers.is_empty()).then_some(false),
+      ..output
+    };
+    self.compile_to(entry_path, project_root.clone(), target, output)?;
+    for (name, file) in workers {
+      let output = Output {
+        path: folder.join(format!("{name}.js")),
+        executable: None,
+        quiet: false,
+        tests: false,
+        library: None,
+        is_worker: Some(true),
+      };
+      self.compile_to(file, project_root.clone(), target, output)?;
+    }
+    Ok(())
   }
 
   /// Compiles a program to be run from `dir`, without saying what it wrote: gives the
@@ -748,6 +796,7 @@ impl Compiler {
       quiet: true,
       tests,
       library: None,
+      is_worker: None,
     };
     self.compile_to(entry_path, project_root, target, output)
   }
@@ -987,9 +1036,15 @@ impl Compiler {
     }
     let unknown_libraries = match std_backend {
       duckstruct_std::Backend::Llvm => libraries::unknown(&ast, project_root.as_deref())?,
-      duckstruct_std::Backend::Js => Vec::new(),
+      duckstruct_std::Backend::Js => packages::unknown(&ast, project_root.as_deref())?,
     };
-    for d in unknown_libraries {
+    let elsewhere = output
+      .is_worker
+      .map(|is_worker| workers::elsewhere(&ast, is_worker));
+    for d in unknown_libraries
+      .into_iter()
+      .chain(elsewhere.unwrap_or_default())
+    {
       checked.diagnostics.push(d);
     }
     let tycheck = Built::new(checked, self);
@@ -1038,17 +1093,28 @@ impl Compiler {
 
     match target {
       TargetLang::Javascript => {
-        let (js, needs_a_page) = js_program(&tycheck, &global_external_fns);
+        let (mut js, needs_a_page) = js_program(&tycheck, &global_external_fns);
         if needs_a_page && output.quiet && !output.tests {
           return Err(format!(
             "{} uses the page it's in, so only a page can run it. Build it with `ds build` (or `ds compile`, for a file on its own), and load the JavaScript in a page: <script type=\"module\" src=\"index.js\"></script>",
             entry_path.display()
           ));
         }
+        // (What tests a program has are run without a page, and so without what's only for one.)
+        let (mut read, mut written) = (Vec::new(), vec![output_path.clone()]);
+        if !output.tests {
+          let own = packages::named(&ast).into_iter().map(|(n, _)| n).collect();
+          let named = named_by_package(own, &deps, project_root.as_deref(), packages::named);
+          let folder = output_path.parent().unwrap_or(Path::new("."));
+          let (imports, files, copies) = packages::imports(&packages::used(&named)?, folder)?;
+          js.insert_str(0, &imports);
+          read.extend(files);
+          written.extend(copies);
+        }
         std::fs::write(&output_path, js)
           .map_err(|err| format!("Failed to write to file: {}", err))?;
         wrote(&output_path);
-        Ok(build(output_path.clone(), vec![output_path], Vec::new()))
+        Ok(build(output_path, written, read))
       }
       #[cfg(not(feature = "llvm"))]
       TargetLang::Llvm => Err(
@@ -1127,23 +1193,12 @@ impl Compiler {
         let modules: Vec<&str> = deps.iter().map(|m| m.name.as_str()).collect();
         // Its own, and those of its modules' files, each with the folder of the package
         // it's part of.
-        let mut named_libraries = vec![(project_root.clone(), program_libraries)];
-        let graph = project_root
-          .as_deref()
-          .and_then(|root| deps::graph(root).ok());
-        for m in deps.iter().filter(|m| m.file.uri.is_some()) {
-          let path = std::path::Path::new(&m.file.path);
-          let package = graph
-            .as_ref()
-            .and_then(|g| g.package_of(path))
-            .map(Path::to_path_buf)
-            .or_else(|| project_root.clone());
-          let names = libraries::named(&m.syntax)
-            .into_iter()
-            .map(|(n, _)| n)
-            .collect();
-          named_libraries.push((package, names));
-        }
+        let named_libraries = named_by_package(
+          program_libraries,
+          &deps,
+          project_root.as_deref(),
+          libraries::named,
+        );
         let foreign = libraries::used(&named_libraries)?;
         let library_files = link::link_executable(
           &obj_path,
@@ -1649,6 +1704,55 @@ while true |0| |count| {
     std::thread::sleep(std::time::Duration::from_millis(20));
     let (_, tests) = project.build(true);
     assert_ne!(program, tests, "the program reused as its tests");
+  }
+
+  /// A project's workers are built beside its page, and its packages copied there.
+  #[test]
+  fn workers_and_packages_are_beside_the_page() {
+    let project = Project::new("pub extern \"js\" from \"a\" {\n  f one(): i32\n}\n");
+    let manifest = "entrypoint = \"main.ds\"\n[packages]\na = { file = \"a.js\" }\n[workers]\ncounter = \"counter.ds\"\n";
+    project.write(manifest::MANIFEST_FILENAME, manifest);
+    project.write("a.js", "export const one = () => 1;\n");
+    project.write("counter.ds", "use browser::{ worker }\nworker.close()\n");
+    let root = project.root();
+    let build = || {
+      Compiler::new().compile_file(
+        root.join("main.ds"),
+        Some(root.clone()),
+        TargetLang::Javascript,
+      )
+    };
+    build().expect("compile ok");
+    let wrote = |file: &str| std::fs::read_to_string(root.join("output/js").join(file)).unwrap();
+    assert!(
+      wrote("index.js").starts_with("import * as __ds_from_0 from \"./packages/a.js\";\n"),
+      "{}",
+      wrote("index.js")
+    );
+    assert_eq!(wrote("packages/a.js"), "export const one = () => 1;\n");
+    assert!(wrote("counter.js").contains("globalThis.close()"));
+
+    // What each hasn't got is said where it's asked for.
+    project.write(
+      "counter.ds",
+      "use browser::{ document }\nprint(document.title)\n",
+    );
+    let problem = build().expect_err("a worker has no document");
+    assert!(
+      problem.contains("a worker has no `document`"),
+      "{}",
+      problem
+    );
+    project.write("counter.ds", "print(1)\n");
+    project.write("main.ds", "use browser::{ worker }\nworker.close()\n");
+    let problem = build().expect_err("a page has no worker");
+    assert!(problem.contains("a page has no `worker`"), "{}", problem);
+    project.write(
+      "main.ds",
+      "extern \"js\" from \"b\" {\n  let b: i32\n}\nprint(b)\n",
+    );
+    let problem = build().expect_err("no such package");
+    assert!(problem.contains("there's no package `b`"), "{}", problem);
   }
 
   #[test]

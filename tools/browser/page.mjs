@@ -39,9 +39,9 @@ const WAITS = {
   fills: "more than one buffer to write to",
   name: "a name that's no word",
   trusted: "trusted types, to be set",
-  worker: "a worker",
+  worklet: "a worklet that draws or lays out",
 };
-const FOR_GOOD = new Set(["worker", "name"]);
+const FOR_GOOD = new Set(["worklet", "name"]);
 
 const rows = new Map();
 for (const m of members) {
@@ -103,11 +103,11 @@ ${n(members.length)} members: properties, methods, constants and constructors, w
 | Used by a test, in a page | ${total(isTested)} |
 
 - **Declared**: a program can use it, and what it's given and gives is checked.
-- **In browsers**: a script found it in all three.
-- **Tested**: a program in the compiler's tests uses it in a page, and does what's expected.
+- **In browsers**: a script found it in all three, in a page or a worker.
+- **Tested**: a program in the compiler's tests uses it, in a page or a worker, and does what's expected.
 
 An API is **Working** once a test uses it, and **Complete** once all of it is declared too, apart from what only a
-worker has. **Declared** alone means that nobody has shown it to work yet.
+worklet that draws or lays out has. **Declared** alone means that nobody has shown it to work yet.
 
 What the rest waits for. One whose name is no word (\`block-size\`) has another that is:
 

@@ -110,11 +110,11 @@ FileAPI	FileReader.readAsDataURL	operation	declared		read_as_data_url	FileReader
 FileAPI	FileReader.readAsText	operation	declared		read_as_text	FileReader	yes	Web/API/FileReader/readAsText
 FileAPI	FileReader.readyState	attribute	declared		ready_state	FileReader	yes	Web/API/FileReader/readyState
 FileAPI	FileReader.result	attribute	declared		result	FileReader	yes	Web/API/FileReader/result
-FileAPI	FileReaderSync.new	constructor	left out	worker		FileReaderSync	yes	Web/API/FileReaderSync/FileReaderSync
-FileAPI	FileReaderSync.readAsArrayBuffer	operation	left out	worker		FileReaderSync	yes	Web/API/FileReaderSync/readAsArrayBuffer
-FileAPI	FileReaderSync.readAsBinaryString	operation	left out	worker		FileReaderSync	yes	Web/API/FileReaderSync/readAsBinaryString
-FileAPI	FileReaderSync.readAsDataURL	operation	left out	worker		FileReaderSync	yes	Web/API/FileReaderSync/readAsDataURL
-FileAPI	FileReaderSync.readAsText	operation	left out	worker		FileReaderSync	yes	Web/API/FileReaderSync/readAsText
+FileAPI	FileReaderSync.new	constructor	declared		new	FileReaderSync	yes	Web/API/FileReaderSync/FileReaderSync
+FileAPI	FileReaderSync.readAsArrayBuffer	operation	declared		read_as_array_buffer	FileReaderSync	yes	Web/API/FileReaderSync/readAsArrayBuffer
+FileAPI	FileReaderSync.readAsBinaryString	operation	declared		read_as_binary_string	FileReaderSync	yes	Web/API/FileReaderSync/readAsBinaryString
+FileAPI	FileReaderSync.readAsDataURL	operation	declared		read_as_data_url	FileReaderSync	yes	Web/API/FileReaderSync/readAsDataURL
+FileAPI	FileReaderSync.readAsText	operation	declared		read_as_text	FileReaderSync	yes	Web/API/FileReaderSync/readAsText
 FileAPI	URL.static createObjectURL	operation	declared		create_object_url	URL	yes	Web/API/URL/createObjectURL_static
 FileAPI	URL.static revokeObjectURL	operation	declared		revoke_object_url	URL	yes	Web/API/URL/revokeObjectURL_static
 IndexedDB	IDBCursor.advance	operation	declared		advance	IDBCursor	yes	Web/API/IDBCursor/advance
@@ -758,8 +758,8 @@ autofill-event	AutofillEvent.autofillValues	attribute	declared		autofill_values	
 autofill-event	AutofillEvent.new	constructor	declared		new	AutofillEvent	?	
 autofill-event	AutofillEvent.refill	attribute	declared		refill	AutofillEvent	no	
 autoplay-detection	Navigator.getAutoplayPolicy	operation	declared		get_autoplay_policy	Navigator	no	Web/API/Navigator/getAutoplayPolicy
-background-fetch	BackgroundFetchEvent.new	constructor	left out	worker		BackgroundFetchEvent	no	Web/API/BackgroundFetchEvent/BackgroundFetchEvent
-background-fetch	BackgroundFetchEvent.registration	attribute	left out	worker		BackgroundFetchEvent	no	Web/API/BackgroundFetchEvent/registration
+background-fetch	BackgroundFetchEvent.new	constructor	declared		new	BackgroundFetchEvent	no	Web/API/BackgroundFetchEvent/BackgroundFetchEvent
+background-fetch	BackgroundFetchEvent.registration	attribute	declared		registration	BackgroundFetchEvent	no	Web/API/BackgroundFetchEvent/registration
 background-fetch	BackgroundFetchManager.fetch	operation	declared		fetch	BackgroundFetchManager	no	Web/API/BackgroundFetchManager/fetch
 background-fetch	BackgroundFetchManager.get	operation	declared		get	BackgroundFetchManager	no	Web/API/BackgroundFetchManager/get
 background-fetch	BackgroundFetchManager.getIds	operation	declared		get_ids	BackgroundFetchManager	no	Web/API/BackgroundFetchManager/getIds
@@ -777,18 +777,18 @@ background-fetch	BackgroundFetchRegistration.recordsAvailable	attribute	declared
 background-fetch	BackgroundFetchRegistration.result	attribute	declared		result	BackgroundFetchRegistration	no	Web/API/BackgroundFetchRegistration/result
 background-fetch	BackgroundFetchRegistration.uploadTotal	attribute	declared		upload_total	BackgroundFetchRegistration	no	Web/API/BackgroundFetchRegistration/uploadTotal
 background-fetch	BackgroundFetchRegistration.uploaded	attribute	declared		uploaded	BackgroundFetchRegistration	no	Web/API/BackgroundFetchRegistration/uploaded
-background-fetch	BackgroundFetchUpdateUIEvent.new	constructor	left out	worker		BackgroundFetchUpdateUIEvent	no	Web/API/BackgroundFetchUpdateUIEvent/BackgroundFetchUpdateUIEvent
-background-fetch	BackgroundFetchUpdateUIEvent.updateUI	operation	left out	worker		BackgroundFetchUpdateUIEvent	no	Web/API/BackgroundFetchUpdateUIEvent/updateUI
-background-fetch	ServiceWorkerGlobalScope.onbackgroundfetchabort	attribute	left out	worker		ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/backgroundfetchabort_event
-background-fetch	ServiceWorkerGlobalScope.onbackgroundfetchclick	attribute	left out	worker		ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/backgroundfetchclick_event
-background-fetch	ServiceWorkerGlobalScope.onbackgroundfetchfail	attribute	left out	worker		ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/backgroundfetchfail_event
-background-fetch	ServiceWorkerGlobalScope.onbackgroundfetchsuccess	attribute	left out	worker		ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/backgroundfetchsuccess_event
+background-fetch	BackgroundFetchUpdateUIEvent.new	constructor	declared		new	BackgroundFetchUpdateUIEvent	no	Web/API/BackgroundFetchUpdateUIEvent/BackgroundFetchUpdateUIEvent
+background-fetch	BackgroundFetchUpdateUIEvent.updateUI	operation	declared		update_ui	BackgroundFetchUpdateUIEvent	no	Web/API/BackgroundFetchUpdateUIEvent/updateUI
+background-fetch	ServiceWorkerGlobalScope.onbackgroundfetchabort	attribute	declared		onbackgroundfetchabort	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/backgroundfetchabort_event
+background-fetch	ServiceWorkerGlobalScope.onbackgroundfetchclick	attribute	declared		onbackgroundfetchclick	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/backgroundfetchclick_event
+background-fetch	ServiceWorkerGlobalScope.onbackgroundfetchfail	attribute	declared		onbackgroundfetchfail	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/backgroundfetchfail_event
+background-fetch	ServiceWorkerGlobalScope.onbackgroundfetchsuccess	attribute	declared		onbackgroundfetchsuccess	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/backgroundfetchsuccess_event
 background-fetch	ServiceWorkerRegistration.backgroundFetch	attribute	declared		background_fetch	ServiceWorkerRegistration	no	Web/API/ServiceWorkerRegistration/backgroundFetch
-background-sync	ServiceWorkerGlobalScope.onsync	attribute	left out	worker		ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/sync_event
+background-sync	ServiceWorkerGlobalScope.onsync	attribute	declared		onsync	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/sync_event
 background-sync	ServiceWorkerRegistration.sync	attribute	declared		sync	ServiceWorkerRegistration	no	Web/API/ServiceWorkerRegistration/sync
-background-sync	SyncEvent.lastChance	attribute	left out	worker		SyncEvent	no	Web/API/SyncEvent/lastChance
-background-sync	SyncEvent.new	constructor	left out	worker		SyncEvent	no	Web/API/SyncEvent/SyncEvent
-background-sync	SyncEvent.tag	attribute	left out	worker		SyncEvent	no	Web/API/SyncEvent/tag
+background-sync	SyncEvent.lastChance	attribute	declared		last_chance	SyncEvent	no	Web/API/SyncEvent/lastChance
+background-sync	SyncEvent.new	constructor	declared		new	SyncEvent	no	Web/API/SyncEvent/SyncEvent
+background-sync	SyncEvent.tag	attribute	declared		tag	SyncEvent	no	Web/API/SyncEvent/tag
 background-sync	SyncManager.getTags	operation	declared		get_tags	SyncManager	no	Web/API/SyncManager/getTags
 background-sync	SyncManager.register	operation	declared		register	SyncManager	no	Web/API/SyncManager/register
 badging	NavigatorBadge.clearAppBadge	operation	declared		clear_app_badge	Navigator WorkerNavigator	no	Web/API/Navigator/clearAppBadge -
@@ -1002,9 +1002,9 @@ container-timing	PerformanceContainerTiming.toJSON	operation	declared		to_json	P
 content-index	ContentIndex.add	operation	declared		add	ContentIndex	no	Web/API/ContentIndex/add
 content-index	ContentIndex.delete	operation	declared		delete	ContentIndex	no	Web/API/ContentIndex/delete
 content-index	ContentIndex.getAll	operation	declared		get_all	ContentIndex	no	Web/API/ContentIndex/getAll
-content-index	ContentIndexEvent.id	attribute	left out	worker		ContentIndexEvent	no	Web/API/ContentIndexEvent/id
-content-index	ContentIndexEvent.new	constructor	left out	worker		ContentIndexEvent	no	Web/API/ContentIndexEvent/ContentIndexEvent
-content-index	ServiceWorkerGlobalScope.oncontentdelete	attribute	left out	worker		ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/contentdelete_event
+content-index	ContentIndexEvent.id	attribute	declared		id	ContentIndexEvent	no	Web/API/ContentIndexEvent/id
+content-index	ContentIndexEvent.new	constructor	declared		new	ContentIndexEvent	no	Web/API/ContentIndexEvent/ContentIndexEvent
+content-index	ServiceWorkerGlobalScope.oncontentdelete	attribute	declared		oncontentdelete	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/contentdelete_event
 content-index	ServiceWorkerRegistration.index	attribute	declared		index	ServiceWorkerRegistration	no	Web/API/ServiceWorkerRegistration/index
 cookiestore	CookieChangeEvent.changed	attribute	declared		changed	CookieChangeEvent	yes	Web/API/CookieChangeEvent/changed
 cookiestore	CookieChangeEvent.deleted	attribute	declared		deleted	CookieChangeEvent	yes	Web/API/CookieChangeEvent/deleted
@@ -1017,11 +1017,11 @@ cookiestore	CookieStore.set	operation	declared		set	CookieStore	yes	Web/API/Cook
 cookiestore	CookieStoreManager.getSubscriptions	operation	declared		get_subscriptions	CookieStoreManager	no	Web/API/CookieStoreManager/getSubscriptions
 cookiestore	CookieStoreManager.subscribe	operation	declared		subscribe	CookieStoreManager	no	Web/API/CookieStoreManager/subscribe
 cookiestore	CookieStoreManager.unsubscribe	operation	declared		unsubscribe	CookieStoreManager	no	Web/API/CookieStoreManager/unsubscribe
-cookiestore	ExtendableCookieChangeEvent.changed	attribute	left out	worker		ExtendableCookieChangeEvent	no	Web/API/ExtendableCookieChangeEvent/changed
-cookiestore	ExtendableCookieChangeEvent.deleted	attribute	left out	worker		ExtendableCookieChangeEvent	no	Web/API/ExtendableCookieChangeEvent/deleted
-cookiestore	ExtendableCookieChangeEvent.new	constructor	left out	worker		ExtendableCookieChangeEvent	no	Web/API/ExtendableCookieChangeEvent/ExtendableCookieChangeEvent
-cookiestore	ServiceWorkerGlobalScope.cookieStore	attribute	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/cookieStore
-cookiestore	ServiceWorkerGlobalScope.oncookiechange	attribute	left out	worker		ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/cookiechange_event
+cookiestore	ExtendableCookieChangeEvent.changed	attribute	declared		changed	ExtendableCookieChangeEvent	no	Web/API/ExtendableCookieChangeEvent/changed
+cookiestore	ExtendableCookieChangeEvent.deleted	attribute	declared		deleted	ExtendableCookieChangeEvent	no	Web/API/ExtendableCookieChangeEvent/deleted
+cookiestore	ExtendableCookieChangeEvent.new	constructor	declared		new	ExtendableCookieChangeEvent	no	Web/API/ExtendableCookieChangeEvent/ExtendableCookieChangeEvent
+cookiestore	ServiceWorkerGlobalScope.cookieStore	attribute	declared		cookie_store	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/cookieStore
+cookiestore	ServiceWorkerGlobalScope.oncookiechange	attribute	declared		oncookiechange	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/cookiechange_event
 cookiestore	ServiceWorkerRegistration.cookies	attribute	declared		cookies	ServiceWorkerRegistration	no	Web/API/ServiceWorkerRegistration/cookies
 cookiestore	Window.cookieStore	attribute	declared		cookie_store	Window	yes	Web/API/Window/cookieStore
 cpu-performance	Navigator.cpuPerformance	attribute	declared		cpu_performance	Navigator	no	
@@ -1119,14 +1119,14 @@ css-anchor-position	CSSPositionTryDescriptors.top	attribute	declared		top	CSSPos
 css-anchor-position	CSSPositionTryDescriptors.width	attribute	declared		width	CSSPositionTryDescriptors	yes	Web/API/CSSPositionTryDescriptors#instance_properties
 css-anchor-position	CSSPositionTryRule.name	attribute	declared		name	CSSPositionTryRule	yes	Web/API/CSSPositionTryRule/name
 css-anchor-position	CSSPositionTryRule.style	attribute	declared		style	CSSPositionTryRule	yes	Web/API/CSSPositionTryRule/style
-css-animation-worklet	AnimationWorkletGlobalScope.registerAnimator	operation	left out	worker		AnimationWorkletGlobalScope	?	
+css-animation-worklet	AnimationWorkletGlobalScope.registerAnimator	operation	left out	worklet		AnimationWorkletGlobalScope	?	
 css-animation-worklet	CSS.animationWorklet	attribute	declared		animation_worklet	CSS	?	
 css-animation-worklet	WorkletAnimation.animatorName	attribute	declared		animator_name	WorkletAnimation	?	
 css-animation-worklet	WorkletAnimation.new	constructor	declared		new	WorkletAnimation	?	
-css-animation-worklet	WorkletAnimationEffect.getComputedTiming	operation	left out	worker		WorkletAnimationEffect	?	
-css-animation-worklet	WorkletAnimationEffect.getTiming	operation	left out	worker		WorkletAnimationEffect	?	
-css-animation-worklet	WorkletAnimationEffect.localTime	attribute	left out	worker		WorkletAnimationEffect	?	
-css-animation-worklet	WorkletGroupEffect.getChildren	operation	left out	worker		WorkletGroupEffect	?	
+css-animation-worklet	WorkletAnimationEffect.getComputedTiming	operation	left out	worklet		WorkletAnimationEffect	?	
+css-animation-worklet	WorkletAnimationEffect.getTiming	operation	left out	worklet		WorkletAnimationEffect	?	
+css-animation-worklet	WorkletAnimationEffect.localTime	attribute	left out	worklet		WorkletAnimationEffect	?	
+css-animation-worklet	WorkletGroupEffect.getChildren	operation	left out	worklet		WorkletGroupEffect	?	
 css-animations	AnimationEvent.animationName	attribute	declared		animation_name	AnimationEvent	yes	Web/API/AnimationEvent/animationName
 css-animations	AnimationEvent.elapsedTime	attribute	declared		elapsed_time	AnimationEvent	yes	Web/API/AnimationEvent/elapsedTime
 css-animations	AnimationEvent.new	constructor	declared		new	AnimationEvent	yes	Web/API/AnimationEvent/AnimationEvent
@@ -1305,41 +1305,41 @@ css-highlight-api	HighlightRegistry.highlightsFromPoint	operation	declared		high
 css-highlight-api	HighlightRegistry.set	operation	declared		set	HighlightRegistry	yes	Web/API/HighlightRegistry/set
 css-highlight-api	HighlightRegistry.size	attribute	declared		size	HighlightRegistry	yes	Web/API/HighlightRegistry/size
 css-images-4	CSS.elementSources	attribute	declared		element_sources	CSS	?	
-css-layout-api	BreakToken.childBreakTokens	attribute	left out	worker		BreakToken	?	
-css-layout-api	BreakToken.data	attribute	left out	worker		BreakToken	?	
+css-layout-api	BreakToken.childBreakTokens	attribute	left out	worklet		BreakToken	?	
+css-layout-api	BreakToken.data	attribute	left out	worklet		BreakToken	?	
 css-layout-api	CSS.layoutWorklet	attribute	declared		layout_worklet	CSS	no	
-css-layout-api	ChildBreakToken.breakType	attribute	left out	worker		ChildBreakToken	?	
-css-layout-api	ChildBreakToken.child	attribute	left out	worker		ChildBreakToken	?	
-css-layout-api	FragmentResult.blockSize	attribute	left out	worker		FragmentResult	?	
-css-layout-api	FragmentResult.inlineSize	attribute	left out	worker		FragmentResult	?	
-css-layout-api	FragmentResult.new	constructor	left out	worker		FragmentResult	?	
-css-layout-api	IntrinsicSizes.maxContentSize	attribute	left out	worker		IntrinsicSizes	?	
-css-layout-api	IntrinsicSizes.minContentSize	attribute	left out	worker		IntrinsicSizes	?	
-css-layout-api	LayoutChild.intrinsicSizes	operation	left out	worker		LayoutChild	?	
-css-layout-api	LayoutChild.layoutNextFragment	operation	left out	worker		LayoutChild	?	
-css-layout-api	LayoutChild.styleMap	attribute	left out	worker		LayoutChild	?	
-css-layout-api	LayoutConstraints.availableBlockSize	attribute	left out	worker		LayoutConstraints	?	
-css-layout-api	LayoutConstraints.availableInlineSize	attribute	left out	worker		LayoutConstraints	?	
-css-layout-api	LayoutConstraints.blockFragmentationOffset	attribute	left out	worker		LayoutConstraints	?	
-css-layout-api	LayoutConstraints.blockFragmentationType	attribute	left out	worker		LayoutConstraints	?	
-css-layout-api	LayoutConstraints.data	attribute	left out	worker		LayoutConstraints	?	
-css-layout-api	LayoutConstraints.fixedBlockSize	attribute	left out	worker		LayoutConstraints	?	
-css-layout-api	LayoutConstraints.fixedInlineSize	attribute	left out	worker		LayoutConstraints	?	
-css-layout-api	LayoutConstraints.percentageBlockSize	attribute	left out	worker		LayoutConstraints	?	
-css-layout-api	LayoutConstraints.percentageInlineSize	attribute	left out	worker		LayoutConstraints	?	
-css-layout-api	LayoutEdges.block	attribute	left out	worker		LayoutEdges	?	
-css-layout-api	LayoutEdges.blockEnd	attribute	left out	worker		LayoutEdges	?	
-css-layout-api	LayoutEdges.blockStart	attribute	left out	worker		LayoutEdges	?	
-css-layout-api	LayoutEdges.inline	attribute	left out	worker		LayoutEdges	?	
-css-layout-api	LayoutEdges.inlineEnd	attribute	left out	worker		LayoutEdges	?	
-css-layout-api	LayoutEdges.inlineStart	attribute	left out	worker		LayoutEdges	?	
-css-layout-api	LayoutFragment.blockOffset	attribute	left out	worker		LayoutFragment	?	
-css-layout-api	LayoutFragment.blockSize	attribute	left out	worker		LayoutFragment	?	
-css-layout-api	LayoutFragment.breakToken	attribute	left out	worker		LayoutFragment	?	
-css-layout-api	LayoutFragment.data	attribute	left out	worker		LayoutFragment	?	
-css-layout-api	LayoutFragment.inlineOffset	attribute	left out	worker		LayoutFragment	?	
-css-layout-api	LayoutFragment.inlineSize	attribute	left out	worker		LayoutFragment	?	
-css-layout-api	LayoutWorkletGlobalScope.registerLayout	operation	left out	worker		LayoutWorkletGlobalScope	?	
+css-layout-api	ChildBreakToken.breakType	attribute	left out	worklet		ChildBreakToken	?	
+css-layout-api	ChildBreakToken.child	attribute	left out	worklet		ChildBreakToken	?	
+css-layout-api	FragmentResult.blockSize	attribute	left out	worklet		FragmentResult	?	
+css-layout-api	FragmentResult.inlineSize	attribute	left out	worklet		FragmentResult	?	
+css-layout-api	FragmentResult.new	constructor	left out	worklet		FragmentResult	?	
+css-layout-api	IntrinsicSizes.maxContentSize	attribute	left out	worklet		IntrinsicSizes	?	
+css-layout-api	IntrinsicSizes.minContentSize	attribute	left out	worklet		IntrinsicSizes	?	
+css-layout-api	LayoutChild.intrinsicSizes	operation	left out	worklet		LayoutChild	?	
+css-layout-api	LayoutChild.layoutNextFragment	operation	left out	worklet		LayoutChild	?	
+css-layout-api	LayoutChild.styleMap	attribute	left out	worklet		LayoutChild	?	
+css-layout-api	LayoutConstraints.availableBlockSize	attribute	left out	worklet		LayoutConstraints	?	
+css-layout-api	LayoutConstraints.availableInlineSize	attribute	left out	worklet		LayoutConstraints	?	
+css-layout-api	LayoutConstraints.blockFragmentationOffset	attribute	left out	worklet		LayoutConstraints	?	
+css-layout-api	LayoutConstraints.blockFragmentationType	attribute	left out	worklet		LayoutConstraints	?	
+css-layout-api	LayoutConstraints.data	attribute	left out	worklet		LayoutConstraints	?	
+css-layout-api	LayoutConstraints.fixedBlockSize	attribute	left out	worklet		LayoutConstraints	?	
+css-layout-api	LayoutConstraints.fixedInlineSize	attribute	left out	worklet		LayoutConstraints	?	
+css-layout-api	LayoutConstraints.percentageBlockSize	attribute	left out	worklet		LayoutConstraints	?	
+css-layout-api	LayoutConstraints.percentageInlineSize	attribute	left out	worklet		LayoutConstraints	?	
+css-layout-api	LayoutEdges.block	attribute	left out	worklet		LayoutEdges	?	
+css-layout-api	LayoutEdges.blockEnd	attribute	left out	worklet		LayoutEdges	?	
+css-layout-api	LayoutEdges.blockStart	attribute	left out	worklet		LayoutEdges	?	
+css-layout-api	LayoutEdges.inline	attribute	left out	worklet		LayoutEdges	?	
+css-layout-api	LayoutEdges.inlineEnd	attribute	left out	worklet		LayoutEdges	?	
+css-layout-api	LayoutEdges.inlineStart	attribute	left out	worklet		LayoutEdges	?	
+css-layout-api	LayoutFragment.blockOffset	attribute	left out	worklet		LayoutFragment	?	
+css-layout-api	LayoutFragment.blockSize	attribute	left out	worklet		LayoutFragment	?	
+css-layout-api	LayoutFragment.breakToken	attribute	left out	worklet		LayoutFragment	?	
+css-layout-api	LayoutFragment.data	attribute	left out	worklet		LayoutFragment	?	
+css-layout-api	LayoutFragment.inlineOffset	attribute	left out	worklet		LayoutFragment	?	
+css-layout-api	LayoutFragment.inlineSize	attribute	left out	worklet		LayoutFragment	?	
+css-layout-api	LayoutWorkletGlobalScope.registerLayout	operation	left out	worklet		LayoutWorkletGlobalScope	?	
 css-masking	SVGClipPathElement.clipPathUnits	attribute	declared		clip_path_units	SVGClipPathElement	yes	Web/API/SVGClipPathElement/clipPathUnits
 css-masking	SVGClipPathElement.transform	attribute	declared		transform	SVGClipPathElement	yes	Web/API/SVGClipPathElement/transform
 css-masking	SVGMaskElement.height	attribute	declared		height	SVGMaskElement	yes	Web/API/SVGMaskElement/height
@@ -1378,10 +1378,10 @@ css-overscroll	OverscrollEvent.new	constructor	declared		new	OverscrollEvent	no
 css-overscroll	OverscrollEvent.overscrollTarget	attribute	declared		overscroll_target	OverscrollEvent	no	
 css-overscroll	OverscrollEvent.overscrolling	attribute	declared		overscrolling	OverscrollEvent	no	
 css-paint-api	CSS.paintWorklet	attribute	declared		paint_worklet	CSS	no	Web/API/CSS/paintWorklet_static
-css-paint-api	PaintSize.height	attribute	left out	worker		PaintSize	no	Web/API/PaintSize/height
-css-paint-api	PaintSize.width	attribute	left out	worker		PaintSize	no	Web/API/PaintSize/width
-css-paint-api	PaintWorkletGlobalScope.devicePixelRatio	attribute	left out	worker		PaintWorkletGlobalScope	no	Web/API/PaintWorkletGlobalScope/devicePixelRatio
-css-paint-api	PaintWorkletGlobalScope.registerPaint	operation	left out	worker		PaintWorkletGlobalScope	no	Web/API/PaintWorkletGlobalScope/registerPaint
+css-paint-api	PaintSize.height	attribute	left out	worklet		PaintSize	no	Web/API/PaintSize/height
+css-paint-api	PaintSize.width	attribute	left out	worklet		PaintSize	no	Web/API/PaintSize/width
+css-paint-api	PaintWorkletGlobalScope.devicePixelRatio	attribute	left out	worklet		PaintWorkletGlobalScope	no	Web/API/PaintWorkletGlobalScope/devicePixelRatio
+css-paint-api	PaintWorkletGlobalScope.registerPaint	operation	left out	worklet		PaintWorkletGlobalScope	no	Web/API/PaintWorkletGlobalScope/registerPaint
 css-parser-api	CSS.parseCommaValueList	operation	declared		parse_comma_value_list	CSS	?	
 css-parser-api	CSS.parseDeclaration	operation	declared		parse_declaration	CSS	?	
 css-parser-api	CSS.parseDeclarationList	operation	declared		parse_declaration_list	CSS	?	
@@ -3364,18 +3364,18 @@ fs	FileSystemDirectoryHandle.getDirectoryHandle	operation	declared		get_director
 fs	FileSystemDirectoryHandle.getFileHandle	operation	declared		get_file_handle	FileSystemDirectoryHandle	yes	Web/API/FileSystemDirectoryHandle/getFileHandle
 fs	FileSystemDirectoryHandle.removeEntry	operation	declared		remove_entry	FileSystemDirectoryHandle	yes	Web/API/FileSystemDirectoryHandle/removeEntry
 fs	FileSystemDirectoryHandle.resolve	operation	declared		resolve	FileSystemDirectoryHandle	yes	Web/API/FileSystemDirectoryHandle/resolve
-fs	FileSystemFileHandle.createSyncAccessHandle	operation	left out	worker		FileSystemFileHandle	yes	Web/API/FileSystemFileHandle/createSyncAccessHandle
+fs	FileSystemFileHandle.createSyncAccessHandle	operation	declared		create_sync_access_handle	FileSystemFileHandle	yes	Web/API/FileSystemFileHandle/createSyncAccessHandle
 fs	FileSystemFileHandle.createWritable	operation	declared		create_writable	FileSystemFileHandle	yes	Web/API/FileSystemFileHandle/createWritable
 fs	FileSystemFileHandle.getFile	operation	declared		get_file	FileSystemFileHandle	yes	Web/API/FileSystemFileHandle/getFile
 fs	FileSystemHandle.isSameEntry	operation	declared		is_same_entry	FileSystemHandle	yes	Web/API/FileSystemHandle/isSameEntry
 fs	FileSystemHandle.kind	attribute	declared		kind	FileSystemHandle	yes	Web/API/FileSystemHandle/kind
 fs	FileSystemHandle.name	attribute	declared		name	FileSystemHandle	yes	Web/API/FileSystemHandle/name
-fs	FileSystemSyncAccessHandle.close	operation	left out	worker		FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/close
-fs	FileSystemSyncAccessHandle.flush	operation	left out	worker		FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/flush
-fs	FileSystemSyncAccessHandle.getSize	operation	left out	worker		FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/getSize
-fs	FileSystemSyncAccessHandle.read	operation	left out	worker		FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/read
-fs	FileSystemSyncAccessHandle.truncate	operation	left out	worker		FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/truncate
-fs	FileSystemSyncAccessHandle.write	operation	left out	worker		FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/write
+fs	FileSystemSyncAccessHandle.close	operation	declared		close	FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/close
+fs	FileSystemSyncAccessHandle.flush	operation	declared		flush	FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/flush
+fs	FileSystemSyncAccessHandle.getSize	operation	declared		get_size	FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/getSize
+fs	FileSystemSyncAccessHandle.read	operation	declared		read	FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/read
+fs	FileSystemSyncAccessHandle.truncate	operation	declared		truncate	FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/truncate
+fs	FileSystemSyncAccessHandle.write	operation	declared		write	FileSystemSyncAccessHandle	yes	Web/API/FileSystemSyncAccessHandle/write
 fs	FileSystemWritableFileStream.seek	operation	declared		seek	FileSystemWritableFileStream	yes	Web/API/FileSystemWritableFileStream/seek
 fs	FileSystemWritableFileStream.truncate	operation	declared		truncate	FileSystemWritableFileStream	yes	Web/API/FileSystemWritableFileStream/truncate
 fs	FileSystemWritableFileStream.write	operation	declared		write	FileSystemWritableFileStream	yes	Web/API/FileSystemWritableFileStream/write
@@ -3619,13 +3619,13 @@ hid	HIDInputReportEvent.device	attribute	declared		device	HIDInputReportEvent	no
 hid	HIDInputReportEvent.new	constructor	declared		new	HIDInputReportEvent	?	
 hid	HIDInputReportEvent.reportId	attribute	declared		report_id	HIDInputReportEvent	no	Web/API/HIDInputReportEvent/reportId
 hid	Navigator.hid	attribute	declared		hid	Navigator	no	Web/API/Navigator/hid
-hid	WorkerNavigator.hid	attribute	left out	worker		WorkerNavigator	no	Web/API/WorkerNavigator/hid
-hr-time	AudioWorkletGlobalScope.performance	attribute	left out	worker		AudioWorkletGlobalScope	no	
+hid	WorkerNavigator.hid	attribute	declared		hid	WorkerNavigator	no	Web/API/WorkerNavigator/hid
+hr-time	AudioWorkletGlobalScope.performance	attribute	declared		performance	AudioWorkletGlobalScope	no	
 hr-time	Performance.now	operation	declared		now	Performance	yes	Web/API/Performance/now
 hr-time	Performance.timeOrigin	attribute	declared		time_origin	Performance	yes	Web/API/Performance/timeOrigin
 hr-time	Performance.toJSON	operation	declared		to_json	Performance	yes	Web/API/Performance/toJSON
 hr-time	WindowOrWorkerGlobalScope.performance	attribute	declared		performance	Window WorkerGlobalScope	yes	Web/API/Window/performance -
-hr-time	WorkletPerformance.now	operation	left out	worker		WorkletPerformance	no	
+hr-time	WorkletPerformance.now	operation	declared		now	WorkletPerformance	no	
 html	AbstractWorker.onerror	attribute	declared		onerror	ServiceWorker SharedWorker Worker	yes	Web/API/ServiceWorker/error_event Web/API/SharedWorker/error_event Web/API/Worker/error_event
 html	AnimationFrameProvider.cancelAnimationFrame	operation	declared		cancel_animation_frame	DedicatedWorkerGlobalScope Window	yes	Web/API/DedicatedWorkerGlobalScope/cancelAnimationFrame Web/API/Window/cancelAnimationFrame
 html	AnimationFrameProvider.requestAnimationFrame	operation	declared		request_animation_frame	DedicatedWorkerGlobalScope Window	yes	Web/API/DedicatedWorkerGlobalScope/requestAnimationFrame Web/API/Window/requestAnimationFrame
@@ -3766,9 +3766,9 @@ html	DataTransferItemList.add	operation	declared		add	DataTransferItemList	yes	W
 html	DataTransferItemList.clear	operation	declared		clear	DataTransferItemList	yes	Web/API/DataTransferItemList/clear
 html	DataTransferItemList.length	attribute	declared		length	DataTransferItemList	yes	Web/API/DataTransferItemList/length
 html	DataTransferItemList.remove	operation	declared		remove	DataTransferItemList	yes	Web/API/DataTransferItemList/remove
-html	DedicatedWorkerGlobalScope.close	operation	left out	worker		DedicatedWorkerGlobalScope	yes	Web/API/DedicatedWorkerGlobalScope/close
-html	DedicatedWorkerGlobalScope.name	attribute	left out	worker		DedicatedWorkerGlobalScope	yes	Web/API/DedicatedWorkerGlobalScope/name
-html	DedicatedWorkerGlobalScope.postMessage	operation	left out	worker		DedicatedWorkerGlobalScope	yes	Web/API/DedicatedWorkerGlobalScope/postMessage
+html	DedicatedWorkerGlobalScope.close	operation	declared		close	DedicatedWorkerGlobalScope	yes	Web/API/DedicatedWorkerGlobalScope/close
+html	DedicatedWorkerGlobalScope.name	attribute	declared		name	DedicatedWorkerGlobalScope	yes	Web/API/DedicatedWorkerGlobalScope/name
+html	DedicatedWorkerGlobalScope.postMessage	operation	declared		post_message	DedicatedWorkerGlobalScope	yes	Web/API/DedicatedWorkerGlobalScope/postMessage
 html	Document.alinkColor	attribute	declared		alink_color	Document	yes	Web/API/Document/alinkColor
 html	Document.all	attribute	declared		all	Document	yes	Web/API/Document/all
 html	Document.anchors	attribute	declared		anchors	Document	yes	Web/API/Document/anchors
@@ -4880,9 +4880,9 @@ html	ShadowRoot.streamPrependHTML	operation	declared		stream_prepend_html	Shadow
 html	ShadowRoot.streamPrependHTMLUnsafe	operation	declared		stream_prepend_html_unsafe	ShadowRoot	no	
 html	SharedWorker.new	constructor	declared		new	SharedWorker	yes	Web/API/SharedWorker/SharedWorker
 html	SharedWorker.port	attribute	declared		port	SharedWorker	yes	Web/API/SharedWorker/port
-html	SharedWorkerGlobalScope.close	operation	left out	worker		SharedWorkerGlobalScope	yes	Web/API/SharedWorkerGlobalScope/close
-html	SharedWorkerGlobalScope.name	attribute	left out	worker		SharedWorkerGlobalScope	yes	Web/API/SharedWorkerGlobalScope/name
-html	SharedWorkerGlobalScope.onconnect	attribute	left out	worker		SharedWorkerGlobalScope	yes	Web/API/SharedWorkerGlobalScope/connect_event
+html	SharedWorkerGlobalScope.close	operation	declared		close	SharedWorkerGlobalScope	yes	Web/API/SharedWorkerGlobalScope/close
+html	SharedWorkerGlobalScope.name	attribute	declared		name	SharedWorkerGlobalScope	yes	Web/API/SharedWorkerGlobalScope/name
+html	SharedWorkerGlobalScope.onconnect	attribute	declared		onconnect	SharedWorkerGlobalScope	yes	Web/API/SharedWorkerGlobalScope/connect_event
 html	Storage.clear	operation	declared		clear	Storage	yes	Web/API/Storage/clear
 html	Storage.getItem	operation	declared		get_item	Storage	yes	Web/API/Storage/getItem
 html	Storage.key	operation	declared		key	Storage	yes	Web/API/Storage/key
@@ -5046,25 +5046,25 @@ html	WindowSessionStorage.sessionStorage	attribute	declared		session_storage	Win
 html	Worker.new	constructor	declared		new	Worker	yes	Web/API/Worker/Worker
 html	Worker.postMessage	operation	declared		post_message	Worker	yes	Web/API/Worker/postMessage
 html	Worker.terminate	operation	declared		terminate	Worker	yes	Web/API/Worker/terminate
-html	WorkerGlobalScope.importScripts	operation	left out	worker		WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/importScripts
-html	WorkerGlobalScope.location	attribute	left out	worker		WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/location
-html	WorkerGlobalScope.navigator	attribute	left out	worker		WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/navigator
-html	WorkerGlobalScope.onerror	attribute	left out	worker		WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/error_event
-html	WorkerGlobalScope.onlanguagechange	attribute	left out	worker		WorkerGlobalScope	no	Web/API/WorkerGlobalScope/languagechange_event
-html	WorkerGlobalScope.onoffline	attribute	left out	worker		WorkerGlobalScope	no	Web/API/WorkerGlobalScope/offline_event
-html	WorkerGlobalScope.ononline	attribute	left out	worker		WorkerGlobalScope	no	Web/API/WorkerGlobalScope/online_event
-html	WorkerGlobalScope.onrejectionhandled	attribute	left out	worker		WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/rejectionhandled_event
-html	WorkerGlobalScope.onunhandledrejection	attribute	left out	worker		WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/unhandledrejection_event
-html	WorkerGlobalScope.self	attribute	left out	worker		WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/self
-html	WorkerLocation.hash	attribute	left out	worker		WorkerLocation	yes	Web/API/WorkerLocation/hash
-html	WorkerLocation.host	attribute	left out	worker		WorkerLocation	yes	Web/API/WorkerLocation/host
-html	WorkerLocation.hostname	attribute	left out	worker		WorkerLocation	yes	Web/API/WorkerLocation/hostname
-html	WorkerLocation.href	attribute	left out	worker		WorkerLocation	yes	Web/API/WorkerLocation/href
-html	WorkerLocation.origin	attribute	left out	worker		WorkerLocation	yes	Web/API/WorkerLocation/origin
-html	WorkerLocation.pathname	attribute	left out	worker		WorkerLocation	yes	Web/API/WorkerLocation/pathname
-html	WorkerLocation.port	attribute	left out	worker		WorkerLocation	yes	Web/API/WorkerLocation/port
-html	WorkerLocation.protocol	attribute	left out	worker		WorkerLocation	yes	Web/API/WorkerLocation/protocol
-html	WorkerLocation.search	attribute	left out	worker		WorkerLocation	yes	Web/API/WorkerLocation/search
+html	WorkerGlobalScope.importScripts	operation	declared		import_scripts	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/importScripts
+html	WorkerGlobalScope.location	attribute	declared		location	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/location
+html	WorkerGlobalScope.navigator	attribute	declared		navigator	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/navigator
+html	WorkerGlobalScope.onerror	attribute	declared		onerror	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/error_event
+html	WorkerGlobalScope.onlanguagechange	attribute	declared		onlanguagechange	WorkerGlobalScope	no	Web/API/WorkerGlobalScope/languagechange_event
+html	WorkerGlobalScope.onoffline	attribute	declared		onoffline	WorkerGlobalScope	no	Web/API/WorkerGlobalScope/offline_event
+html	WorkerGlobalScope.ononline	attribute	declared		ononline	WorkerGlobalScope	no	Web/API/WorkerGlobalScope/online_event
+html	WorkerGlobalScope.onrejectionhandled	attribute	declared		onrejectionhandled	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/rejectionhandled_event
+html	WorkerGlobalScope.onunhandledrejection	attribute	declared		onunhandledrejection	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/unhandledrejection_event
+html	WorkerGlobalScope.self	attribute	declared		self	WorkerGlobalScope	yes	Web/API/WorkerGlobalScope/self
+html	WorkerLocation.hash	attribute	declared		hash	WorkerLocation	yes	Web/API/WorkerLocation/hash
+html	WorkerLocation.host	attribute	declared		host	WorkerLocation	yes	Web/API/WorkerLocation/host
+html	WorkerLocation.hostname	attribute	declared		hostname	WorkerLocation	yes	Web/API/WorkerLocation/hostname
+html	WorkerLocation.href	attribute	declared		href	WorkerLocation	yes	Web/API/WorkerLocation/href
+html	WorkerLocation.origin	attribute	declared		origin	WorkerLocation	yes	Web/API/WorkerLocation/origin
+html	WorkerLocation.pathname	attribute	declared		pathname	WorkerLocation	yes	Web/API/WorkerLocation/pathname
+html	WorkerLocation.port	attribute	declared		port	WorkerLocation	yes	Web/API/WorkerLocation/port
+html	WorkerLocation.protocol	attribute	declared		protocol	WorkerLocation	yes	Web/API/WorkerLocation/protocol
+html	WorkerLocation.search	attribute	declared		search	WorkerLocation	yes	Web/API/WorkerLocation/search
 html	Worklet.addModule	operation	declared		add_module	Worklet	yes	Web/API/Worklet/addModule
 html	XMLSerializer.new	constructor	declared		new	XMLSerializer	yes	Web/API/XMLSerializer/XMLSerializer
 html	XMLSerializer.serializeToString	operation	declared		serialize_to_string	XMLSerializer	yes	Web/API/XMLSerializer/serializeToString
@@ -5227,7 +5227,7 @@ mathml-core	MathMLAnchorElement.target	attribute	declared		target	MathMLAnchorEl
 media-capabilities	MediaCapabilities.decodingInfo	operation	declared		decoding_info	MediaCapabilities	yes	Web/API/MediaCapabilities/decodingInfo
 media-capabilities	MediaCapabilities.encodingInfo	operation	declared		encoding_info	MediaCapabilities	yes	Web/API/MediaCapabilities/encodingInfo
 media-capabilities	Navigator.mediaCapabilities	attribute	declared		media_capabilities	Navigator	yes	Web/API/Navigator/mediaCapabilities
-media-capabilities	WorkerNavigator.mediaCapabilities	attribute	left out	worker		WorkerNavigator	yes	Web/API/WorkerNavigator/mediaCapabilities
+media-capabilities	WorkerNavigator.mediaCapabilities	attribute	declared		media_capabilities	WorkerNavigator	yes	Web/API/WorkerNavigator/mediaCapabilities
 media-playback-quality	HTMLVideoElement.getVideoPlaybackQuality	operation	declared		get_video_playback_quality	HTMLVideoElement	yes	Web/API/HTMLVideoElement/getVideoPlaybackQuality
 media-playback-quality	VideoPlaybackQuality.corruptedVideoFrames	attribute	declared		corrupted_video_frames	VideoPlaybackQuality	no	Web/API/VideoPlaybackQuality/corruptedVideoFrames
 media-playback-quality	VideoPlaybackQuality.creationTime	attribute	declared		creation_time	VideoPlaybackQuality	yes	Web/API/VideoPlaybackQuality/creationTime
@@ -5247,7 +5247,7 @@ media-source	MediaSource.addSourceBuffer	operation	declared		add_source_buffer	M
 media-source	MediaSource.clearLiveSeekableRange	operation	declared		clear_live_seekable_range	MediaSource	yes	Web/API/MediaSource/clearLiveSeekableRange
 media-source	MediaSource.duration	attribute	declared		duration	MediaSource	yes	Web/API/MediaSource/duration
 media-source	MediaSource.endOfStream	operation	declared		end_of_stream	MediaSource	yes	Web/API/MediaSource/endOfStream
-media-source	MediaSource.handle	attribute	left out	worker		MediaSource	no	Web/API/MediaSource/handle
+media-source	MediaSource.handle	attribute	declared		handle	MediaSource	no	Web/API/MediaSource/handle
 media-source	MediaSource.new	constructor	declared		new	MediaSource	yes	Web/API/MediaSource/MediaSource
 media-source	MediaSource.onsourceclose	attribute	declared		onsourceclose	MediaSource	yes	Web/API/MediaSource/sourceclose_event
 media-source	MediaSource.onsourceended	attribute	declared		onsourceended	MediaSource	yes	Web/API/MediaSource/sourceended_event
@@ -5387,14 +5387,14 @@ mediacapture-surface-control	CaptureController.onzoomlevelchange	attribute	decla
 mediacapture-surface-control	CaptureController.resetZoomLevel	operation	declared		reset_zoom_level	CaptureController	no	Web/API/CaptureController/resetZoomLevel
 mediacapture-surface-control	CaptureController.zoomLevel	attribute	declared		zoom_level	CaptureController	no	Web/API/CaptureController/zoomLevel
 mediacapture-transform	MediaStreamTrackHandle.new	constructor	declared		new	MediaStreamTrackHandle	no	
-mediacapture-transform	MediaStreamTrackProcessor.discardedFrames	attribute	left out	worker		MediaStreamTrackProcessor	no	Web/API/MediaStreamTrackProcessor/discardedFrames
-mediacapture-transform	MediaStreamTrackProcessor.new	constructor	left out	worker		MediaStreamTrackProcessor	no	Web/API/MediaStreamTrackProcessor/MediaStreamTrackProcessor
-mediacapture-transform	MediaStreamTrackProcessor.readable	attribute	left out	worker		MediaStreamTrackProcessor	no	Web/API/MediaStreamTrackProcessor/readable
-mediacapture-transform	MediaStreamTrackProcessor.totalFrames	attribute	left out	worker		MediaStreamTrackProcessor	no	Web/API/MediaStreamTrackProcessor/totalFrames
-mediacapture-transform	VideoTrackGenerator.muted	attribute	left out	worker		VideoTrackGenerator	no	Web/API/VideoTrackGenerator/muted
-mediacapture-transform	VideoTrackGenerator.new	constructor	left out	worker		VideoTrackGenerator	no	Web/API/VideoTrackGenerator/VideoTrackGenerator
-mediacapture-transform	VideoTrackGenerator.track	attribute	left out	worker		VideoTrackGenerator	no	Web/API/VideoTrackGenerator/track
-mediacapture-transform	VideoTrackGenerator.writable	attribute	left out	worker		VideoTrackGenerator	no	Web/API/VideoTrackGenerator/writable
+mediacapture-transform	MediaStreamTrackProcessor.discardedFrames	attribute	declared		discarded_frames	MediaStreamTrackProcessor	no	Web/API/MediaStreamTrackProcessor/discardedFrames
+mediacapture-transform	MediaStreamTrackProcessor.new	constructor	declared		new	MediaStreamTrackProcessor	no	Web/API/MediaStreamTrackProcessor/MediaStreamTrackProcessor
+mediacapture-transform	MediaStreamTrackProcessor.readable	attribute	declared		readable	MediaStreamTrackProcessor	no	Web/API/MediaStreamTrackProcessor/readable
+mediacapture-transform	MediaStreamTrackProcessor.totalFrames	attribute	declared		total_frames	MediaStreamTrackProcessor	no	Web/API/MediaStreamTrackProcessor/totalFrames
+mediacapture-transform	VideoTrackGenerator.muted	attribute	declared		muted	VideoTrackGenerator	no	Web/API/VideoTrackGenerator/muted
+mediacapture-transform	VideoTrackGenerator.new	constructor	declared		new	VideoTrackGenerator	no	Web/API/VideoTrackGenerator/VideoTrackGenerator
+mediacapture-transform	VideoTrackGenerator.track	attribute	declared		track	VideoTrackGenerator	no	Web/API/VideoTrackGenerator/track
+mediacapture-transform	VideoTrackGenerator.writable	attribute	declared		writable	VideoTrackGenerator	no	Web/API/VideoTrackGenerator/writable
 mediacapture-viewport	MediaDevices.getViewportMedia	operation	declared		get_viewport_media	MediaDevices	?	
 mediaqueries-5	CSSCustomMediaRule.name	attribute	declared		name	CSSCustomMediaRule	?	
 mediaqueries-5	CSSCustomMediaRule.query	attribute	declared		query	CSSCustomMediaRule	?	
@@ -5544,11 +5544,11 @@ notifications	Notification.static requestPermission	operation	declared		request_
 notifications	Notification.tag	attribute	declared		tag	Notification	no	Web/API/Notification/tag
 notifications	Notification.timestamp	attribute	declared		timestamp	Notification	no	Web/API/Notification/timestamp
 notifications	Notification.title	attribute	declared		title	Notification	yes	Web/API/Notification/title
-notifications	NotificationEvent.action	attribute	left out	worker		NotificationEvent	no	Web/API/NotificationEvent/action
-notifications	NotificationEvent.new	constructor	left out	worker		NotificationEvent	yes	Web/API/NotificationEvent/NotificationEvent
-notifications	NotificationEvent.notification	attribute	left out	worker		NotificationEvent	no	Web/API/NotificationEvent/notification
-notifications	ServiceWorkerGlobalScope.onnotificationclick	attribute	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/notificationclick_event
-notifications	ServiceWorkerGlobalScope.onnotificationclose	attribute	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/notificationclose_event
+notifications	NotificationEvent.action	attribute	declared		action	NotificationEvent	no	Web/API/NotificationEvent/action
+notifications	NotificationEvent.new	constructor	declared		new	NotificationEvent	yes	Web/API/NotificationEvent/NotificationEvent
+notifications	NotificationEvent.notification	attribute	declared		notification	NotificationEvent	no	Web/API/NotificationEvent/notification
+notifications	ServiceWorkerGlobalScope.onnotificationclick	attribute	declared		onnotificationclick	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/notificationclick_event
+notifications	ServiceWorkerGlobalScope.onnotificationclose	attribute	declared		onnotificationclose	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/notificationclose_event
 notifications	ServiceWorkerRegistration.getNotifications	operation	declared		get_notifications	ServiceWorkerRegistration	yes	Web/API/ServiceWorkerRegistration/getNotifications
 notifications	ServiceWorkerRegistration.showNotification	operation	declared		show_notification	ServiceWorkerRegistration	yes	Web/API/ServiceWorkerRegistration/showNotification
 observable	EventTarget.when	operation	declared		when	EventTarget	no	Web/API/EventTarget/when
@@ -5604,7 +5604,7 @@ orientation-sensor	AbsoluteOrientationSensor.new	constructor	declared		new	Absol
 orientation-sensor	OrientationSensor.populateMatrix	operation	declared		populate_matrix	OrientationSensor	no	Web/API/OrientationSensor/populateMatrix
 orientation-sensor	OrientationSensor.quaternion	attribute	declared		quaternion	OrientationSensor	no	Web/API/OrientationSensor/quaternion
 orientation-sensor	RelativeOrientationSensor.new	constructor	declared		new	RelativeOrientationSensor	no	Web/API/RelativeOrientationSensor/RelativeOrientationSensor
-page-lifecycle	Client.lifecycleState	attribute	left out	worker		Client	?	
+page-lifecycle	Client.lifecycleState	attribute	declared		lifecycle_state	Client	?	
 page-lifecycle	Document.onfreeze	attribute	declared		onfreeze	Document	no	
 page-lifecycle	Document.onresume	attribute	declared		onresume	Document	no	
 page-lifecycle	Document.wasDiscarded	attribute	declared		was_discarded	Document	no	
@@ -5658,19 +5658,19 @@ performance-timeline	PerformanceObserver.takeRecords	operation	declared		take_re
 performance-timeline	PerformanceObserverEntryList.getEntries	operation	declared		get_entries	PerformanceObserverEntryList	yes	Web/API/PerformanceObserverEntryList/getEntries
 performance-timeline	PerformanceObserverEntryList.getEntriesByName	operation	declared		get_entries_by_name	PerformanceObserverEntryList	yes	Web/API/PerformanceObserverEntryList/getEntriesByName
 performance-timeline	PerformanceObserverEntryList.getEntriesByType	operation	declared		get_entries_by_type	PerformanceObserverEntryList	yes	Web/API/PerformanceObserverEntryList/getEntriesByType
-periodic-background-sync	PeriodicSyncEvent.new	constructor	left out	worker		PeriodicSyncEvent	no	Web/API/PeriodicSyncEvent/PeriodicSyncEvent
-periodic-background-sync	PeriodicSyncEvent.tag	attribute	left out	worker		PeriodicSyncEvent	no	Web/API/PeriodicSyncEvent/tag
+periodic-background-sync	PeriodicSyncEvent.new	constructor	declared		new	PeriodicSyncEvent	no	Web/API/PeriodicSyncEvent/PeriodicSyncEvent
+periodic-background-sync	PeriodicSyncEvent.tag	attribute	declared		tag	PeriodicSyncEvent	no	Web/API/PeriodicSyncEvent/tag
 periodic-background-sync	PeriodicSyncManager.getTags	operation	declared		get_tags	PeriodicSyncManager	no	Web/API/PeriodicSyncManager/getTags
 periodic-background-sync	PeriodicSyncManager.register	operation	declared		register	PeriodicSyncManager	no	Web/API/PeriodicSyncManager/register
 periodic-background-sync	PeriodicSyncManager.unregister	operation	declared		unregister	PeriodicSyncManager	no	Web/API/PeriodicSyncManager/unregister
-periodic-background-sync	ServiceWorkerGlobalScope.onperiodicsync	attribute	left out	worker		ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/periodicsync_event
+periodic-background-sync	ServiceWorkerGlobalScope.onperiodicsync	attribute	declared		onperiodicsync	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/periodicsync_event
 periodic-background-sync	ServiceWorkerRegistration.periodicSync	attribute	declared		periodic_sync	ServiceWorkerRegistration	no	Web/API/ServiceWorkerRegistration/periodicSync
 permissions	Navigator.permissions	attribute	declared		permissions	Navigator	yes	Web/API/Navigator/permissions
 permissions	PermissionStatus.name	attribute	declared		name	PermissionStatus	yes	Web/API/PermissionStatus/name
 permissions	PermissionStatus.onchange	attribute	declared		onchange	PermissionStatus	yes	Web/API/PermissionStatus/change_event
 permissions	PermissionStatus.state	attribute	declared		state	PermissionStatus	yes	Web/API/PermissionStatus/state
 permissions	Permissions.query	operation	declared		query	Permissions	yes	Web/API/Permissions/query
-permissions	WorkerNavigator.permissions	attribute	left out	worker		WorkerNavigator	yes	Web/API/WorkerNavigator/permissions
+permissions	WorkerNavigator.permissions	attribute	declared		permissions	WorkerNavigator	yes	Web/API/WorkerNavigator/permissions
 permissions-policy	Document.permissionsPolicy	attribute	declared		permissions_policy	Document	?	
 permissions-policy	HTMLIFrameElement.permissionsPolicy	attribute	declared		permissions_policy	HTMLIFrameElement	?	
 permissions-policy	PermissionsPolicy.allowedFeatures	operation	declared		allowed_features	PermissionsPolicy	no	
@@ -5850,32 +5850,32 @@ proximity	ProximitySensor.distance	attribute	declared		distance	ProximitySensor	
 proximity	ProximitySensor.max	attribute	declared		max	ProximitySensor	?	
 proximity	ProximitySensor.near	attribute	declared		near	ProximitySensor	?	
 proximity	ProximitySensor.new	constructor	declared		new	ProximitySensor	?	
-push-api	PushEvent.data	attribute	left out	worker		PushEvent	yes	Web/API/PushEvent/data
-push-api	PushEvent.new	constructor	left out	worker		PushEvent	yes	Web/API/PushEvent/PushEvent
-push-api	PushEvent.notification	attribute	left out	worker		PushEvent	no	
+push-api	PushEvent.data	attribute	declared		data	PushEvent	yes	Web/API/PushEvent/data
+push-api	PushEvent.new	constructor	declared		new	PushEvent	yes	Web/API/PushEvent/PushEvent
+push-api	PushEvent.notification	attribute	declared		notification	PushEvent	no	
 push-api	PushManager.getSubscription	operation	declared		get_subscription	PushManager	yes	Web/API/PushManager/getSubscription
 push-api	PushManager.permissionState	operation	declared		permission_state	PushManager	yes	Web/API/PushManager/permissionState
 push-api	PushManager.static supportedContentEncodings	attribute	declared		supported_content_encodings	PushManager	yes	Web/API/PushManager/supportedContentEncodings_static
 push-api	PushManager.subscribe	operation	declared		subscribe	PushManager	yes	Web/API/PushManager/subscribe
 push-api	PushManagerAttribute.pushManager	attribute	declared		push_manager	ServiceWorkerRegistration Window	yes	Web/API/ServiceWorkerRegistration/pushManager -
-push-api	PushMessageData.arrayBuffer	operation	left out	worker		PushMessageData	yes	Web/API/PushMessageData/arrayBuffer
-push-api	PushMessageData.blob	operation	left out	worker		PushMessageData	yes	Web/API/PushMessageData/blob
-push-api	PushMessageData.bytes	operation	left out	worker		PushMessageData	yes	Web/API/PushMessageData/bytes
-push-api	PushMessageData.json	operation	left out	worker		PushMessageData	yes	Web/API/PushMessageData/json
-push-api	PushMessageData.text	operation	left out	worker		PushMessageData	yes	Web/API/PushMessageData/text
+push-api	PushMessageData.arrayBuffer	operation	declared		array_buffer	PushMessageData	yes	Web/API/PushMessageData/arrayBuffer
+push-api	PushMessageData.blob	operation	declared		blob	PushMessageData	yes	Web/API/PushMessageData/blob
+push-api	PushMessageData.bytes	operation	declared		bytes	PushMessageData	yes	Web/API/PushMessageData/bytes
+push-api	PushMessageData.json	operation	declared		json	PushMessageData	yes	Web/API/PushMessageData/json
+push-api	PushMessageData.text	operation	declared		text	PushMessageData	yes	Web/API/PushMessageData/text
 push-api	PushSubscription.endpoint	attribute	declared		endpoint	PushSubscription	yes	Web/API/PushSubscription/endpoint
 push-api	PushSubscription.expirationTime	attribute	declared		expiration_time	PushSubscription	yes	Web/API/PushSubscription/expirationTime
 push-api	PushSubscription.getKey	operation	declared		get_key	PushSubscription	yes	Web/API/PushSubscription/getKey
 push-api	PushSubscription.options	attribute	declared		options	PushSubscription	yes	Web/API/PushSubscription/options
 push-api	PushSubscription.toJSON	operation	declared		to_json	PushSubscription	yes	Web/API/PushSubscription/toJSON
 push-api	PushSubscription.unsubscribe	operation	declared		unsubscribe	PushSubscription	yes	Web/API/PushSubscription/unsubscribe
-push-api	PushSubscriptionChangeEvent.new	constructor	left out	worker		PushSubscriptionChangeEvent	yes	
-push-api	PushSubscriptionChangeEvent.newSubscription	attribute	left out	worker		PushSubscriptionChangeEvent	yes	
-push-api	PushSubscriptionChangeEvent.oldSubscription	attribute	left out	worker		PushSubscriptionChangeEvent	yes	
+push-api	PushSubscriptionChangeEvent.new	constructor	declared		new	PushSubscriptionChangeEvent	yes	
+push-api	PushSubscriptionChangeEvent.newSubscription	attribute	declared		new_subscription	PushSubscriptionChangeEvent	yes	
+push-api	PushSubscriptionChangeEvent.oldSubscription	attribute	declared		old_subscription	PushSubscriptionChangeEvent	yes	
 push-api	PushSubscriptionOptions.applicationServerKey	attribute	declared		application_server_key	PushSubscriptionOptions	yes	Web/API/PushSubscriptionOptions/applicationServerKey
 push-api	PushSubscriptionOptions.userVisibleOnly	attribute	declared		user_visible_only	PushSubscriptionOptions	no	Web/API/PushSubscriptionOptions/userVisibleOnly
-push-api	ServiceWorkerGlobalScope.onpush	attribute	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/push_event
-push-api	ServiceWorkerGlobalScope.onpushsubscriptionchange	attribute	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/pushsubscriptionchange_event
+push-api	ServiceWorkerGlobalScope.onpush	attribute	declared		onpush	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/push_event
+push-api	ServiceWorkerGlobalScope.onpushsubscriptionchange	attribute	declared		onpushsubscriptionchange	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/pushsubscriptionchange_event
 raw-camera-access	XRCamera.height	attribute	declared		height	XRCamera	no	
 raw-camera-access	XRCamera.width	attribute	declared		width	XRCamera	no	
 raw-camera-access	XRView.camera	attribute	declared		camera	XRView	no	
@@ -6039,7 +6039,7 @@ serial	SerialPort.open	operation	declared		open	SerialPort	no	Web/API/SerialPort
 serial	SerialPort.readable	attribute	declared		readable	SerialPort	no	Web/API/SerialPort/readable
 serial	SerialPort.setSignals	operation	declared		set_signals	SerialPort	no	Web/API/SerialPort/setSignals
 serial	SerialPort.writable	attribute	declared		writable	SerialPort	no	Web/API/SerialPort/writable
-serial	WorkerNavigator.serial	attribute	left out	worker		WorkerNavigator	no	Web/API/WorkerNavigator/serial
+serial	WorkerNavigator.serial	attribute	declared		serial	WorkerNavigator	no	Web/API/WorkerNavigator/serial
 server-timing	PerformanceResourceTiming.serverTiming	attribute	declared		server_timing	PerformanceResourceTiming	yes	Web/API/PerformanceResourceTiming/serverTiming
 server-timing	PerformanceServerTiming.description	attribute	declared		description	PerformanceServerTiming	yes	Web/API/PerformanceServerTiming/description
 server-timing	PerformanceServerTiming.duration	attribute	declared		duration	PerformanceServerTiming	yes	Web/API/PerformanceServerTiming/duration
@@ -6057,33 +6057,33 @@ service-workers	CacheStorage.has	operation	declared		has	CacheStorage	yes	Web/AP
 service-workers	CacheStorage.keys	operation	declared		keys	CacheStorage	yes	Web/API/CacheStorage/keys
 service-workers	CacheStorage.match	operation	declared		match	CacheStorage	yes	Web/API/CacheStorage/match
 service-workers	CacheStorage.open	operation	declared		open	CacheStorage	yes	Web/API/CacheStorage/open
-service-workers	Client.frameType	attribute	left out	worker		Client	yes	Web/API/Client/frameType
-service-workers	Client.id	attribute	left out	worker		Client	yes	Web/API/Client/id
-service-workers	Client.postMessage	operation	left out	worker		Client	yes	Web/API/Client/postMessage
-service-workers	Client.type	attribute	left out	worker		Client	yes	Web/API/Client/type
-service-workers	Client.url	attribute	left out	worker		Client	yes	Web/API/Client/url
-service-workers	Clients.claim	operation	left out	worker		Clients	yes	Web/API/Clients/claim
-service-workers	Clients.get	operation	left out	worker		Clients	yes	Web/API/Clients/get
-service-workers	Clients.matchAll	operation	left out	worker		Clients	yes	Web/API/Clients/matchAll
-service-workers	Clients.openWindow	operation	left out	worker		Clients	yes	Web/API/Clients/openWindow
-service-workers	ExtendableEvent.new	constructor	left out	worker		ExtendableEvent	yes	Web/API/ExtendableEvent/ExtendableEvent
-service-workers	ExtendableEvent.waitUntil	operation	left out	worker		ExtendableEvent	yes	Web/API/ExtendableEvent/waitUntil
-service-workers	ExtendableMessageEvent.data	attribute	left out	worker		ExtendableMessageEvent	yes	Web/API/ExtendableMessageEvent/data
-service-workers	ExtendableMessageEvent.lastEventId	attribute	left out	worker		ExtendableMessageEvent	yes	Web/API/ExtendableMessageEvent/lastEventId
-service-workers	ExtendableMessageEvent.new	constructor	left out	worker		ExtendableMessageEvent	yes	Web/API/ExtendableMessageEvent/ExtendableMessageEvent
-service-workers	ExtendableMessageEvent.origin	attribute	left out	worker		ExtendableMessageEvent	yes	Web/API/ExtendableMessageEvent/origin
-service-workers	ExtendableMessageEvent.ports	attribute	left out	worker		ExtendableMessageEvent	yes	Web/API/ExtendableMessageEvent/ports
-service-workers	ExtendableMessageEvent.source	attribute	left out	worker		ExtendableMessageEvent	yes	Web/API/ExtendableMessageEvent/source
-service-workers	FetchEvent.clientId	attribute	left out	worker		FetchEvent	yes	Web/API/FetchEvent/clientId
-service-workers	FetchEvent.handled	attribute	left out	worker		FetchEvent	yes	Web/API/FetchEvent/handled
-service-workers	FetchEvent.new	constructor	left out	worker		FetchEvent	yes	Web/API/FetchEvent/FetchEvent
-service-workers	FetchEvent.preloadResponse	attribute	left out	worker		FetchEvent	yes	Web/API/FetchEvent/preloadResponse
-service-workers	FetchEvent.replacesClientId	attribute	left out	worker		FetchEvent	?	
-service-workers	FetchEvent.request	attribute	left out	worker		FetchEvent	yes	Web/API/FetchEvent/request
-service-workers	FetchEvent.respondWith	operation	left out	worker		FetchEvent	yes	Web/API/FetchEvent/respondWith
-service-workers	FetchEvent.resultingClientId	attribute	left out	worker		FetchEvent	yes	Web/API/FetchEvent/resultingClientId
-service-workers	InstallEvent.addRoutes	operation	left out	worker		InstallEvent	no	Web/API/InstallEvent/addRoutes
-service-workers	InstallEvent.new	constructor	left out	worker		InstallEvent	no	Web/API/InstallEvent/InstallEvent
+service-workers	Client.frameType	attribute	declared		frame_type	Client	yes	Web/API/Client/frameType
+service-workers	Client.id	attribute	declared		id	Client	yes	Web/API/Client/id
+service-workers	Client.postMessage	operation	declared		post_message	Client	yes	Web/API/Client/postMessage
+service-workers	Client.type	attribute	declared		type	Client	yes	Web/API/Client/type
+service-workers	Client.url	attribute	declared		url	Client	yes	Web/API/Client/url
+service-workers	Clients.claim	operation	declared		claim	Clients	yes	Web/API/Clients/claim
+service-workers	Clients.get	operation	declared		get	Clients	yes	Web/API/Clients/get
+service-workers	Clients.matchAll	operation	declared		match_all	Clients	yes	Web/API/Clients/matchAll
+service-workers	Clients.openWindow	operation	declared		open_window	Clients	yes	Web/API/Clients/openWindow
+service-workers	ExtendableEvent.new	constructor	declared		new	ExtendableEvent	yes	Web/API/ExtendableEvent/ExtendableEvent
+service-workers	ExtendableEvent.waitUntil	operation	declared		wait_until	ExtendableEvent	yes	Web/API/ExtendableEvent/waitUntil
+service-workers	ExtendableMessageEvent.data	attribute	declared		data	ExtendableMessageEvent	yes	Web/API/ExtendableMessageEvent/data
+service-workers	ExtendableMessageEvent.lastEventId	attribute	declared		last_event_id	ExtendableMessageEvent	yes	Web/API/ExtendableMessageEvent/lastEventId
+service-workers	ExtendableMessageEvent.new	constructor	declared		new	ExtendableMessageEvent	yes	Web/API/ExtendableMessageEvent/ExtendableMessageEvent
+service-workers	ExtendableMessageEvent.origin	attribute	declared		origin	ExtendableMessageEvent	yes	Web/API/ExtendableMessageEvent/origin
+service-workers	ExtendableMessageEvent.ports	attribute	declared		ports	ExtendableMessageEvent	yes	Web/API/ExtendableMessageEvent/ports
+service-workers	ExtendableMessageEvent.source	attribute	declared		source	ExtendableMessageEvent	yes	Web/API/ExtendableMessageEvent/source
+service-workers	FetchEvent.clientId	attribute	declared		client_id	FetchEvent	yes	Web/API/FetchEvent/clientId
+service-workers	FetchEvent.handled	attribute	declared		handled	FetchEvent	yes	Web/API/FetchEvent/handled
+service-workers	FetchEvent.new	constructor	declared		new	FetchEvent	yes	Web/API/FetchEvent/FetchEvent
+service-workers	FetchEvent.preloadResponse	attribute	declared		preload_response	FetchEvent	yes	Web/API/FetchEvent/preloadResponse
+service-workers	FetchEvent.replacesClientId	attribute	declared		replaces_client_id	FetchEvent	?	
+service-workers	FetchEvent.request	attribute	declared		request	FetchEvent	yes	Web/API/FetchEvent/request
+service-workers	FetchEvent.respondWith	operation	declared		respond_with	FetchEvent	yes	Web/API/FetchEvent/respondWith
+service-workers	FetchEvent.resultingClientId	attribute	declared		resulting_client_id	FetchEvent	yes	Web/API/FetchEvent/resultingClientId
+service-workers	InstallEvent.addRoutes	operation	declared		add_routes	InstallEvent	no	Web/API/InstallEvent/addRoutes
+service-workers	InstallEvent.new	constructor	declared		new	InstallEvent	no	Web/API/InstallEvent/InstallEvent
 service-workers	NavigationPreloadManager.disable	operation	declared		disable	NavigationPreloadManager	yes	Web/API/NavigationPreloadManager/disable
 service-workers	NavigationPreloadManager.enable	operation	declared		enable	NavigationPreloadManager	yes	Web/API/NavigationPreloadManager/enable
 service-workers	NavigationPreloadManager.getState	operation	declared		get_state	NavigationPreloadManager	yes	Web/API/NavigationPreloadManager/getState
@@ -6102,15 +6102,15 @@ service-workers	ServiceWorkerContainer.onmessageerror	attribute	declared		onmess
 service-workers	ServiceWorkerContainer.ready	attribute	declared		ready	ServiceWorkerContainer	yes	Web/API/ServiceWorkerContainer/ready
 service-workers	ServiceWorkerContainer.register	operation	declared		register	ServiceWorkerContainer	yes	Web/API/ServiceWorkerContainer/register
 service-workers	ServiceWorkerContainer.startMessages	operation	declared		start_messages	ServiceWorkerContainer	yes	Web/API/ServiceWorkerContainer/startMessages
-service-workers	ServiceWorkerGlobalScope.clients	attribute	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/clients
-service-workers	ServiceWorkerGlobalScope.onactivate	attribute	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/activate_event
-service-workers	ServiceWorkerGlobalScope.onfetch	attribute	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/fetch_event
-service-workers	ServiceWorkerGlobalScope.oninstall	attribute	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/install_event
-service-workers	ServiceWorkerGlobalScope.onmessage	attribute	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/message_event
-service-workers	ServiceWorkerGlobalScope.onmessageerror	attribute	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/messageerror_event
-service-workers	ServiceWorkerGlobalScope.registration	attribute	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/registration
-service-workers	ServiceWorkerGlobalScope.serviceWorker	attribute	left out	worker		ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/serviceWorker
-service-workers	ServiceWorkerGlobalScope.skipWaiting	operation	left out	worker		ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/skipWaiting
+service-workers	ServiceWorkerGlobalScope.clients	attribute	declared		clients	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/clients
+service-workers	ServiceWorkerGlobalScope.onactivate	attribute	declared		onactivate	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/activate_event
+service-workers	ServiceWorkerGlobalScope.onfetch	attribute	declared		onfetch	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/fetch_event
+service-workers	ServiceWorkerGlobalScope.oninstall	attribute	declared		oninstall	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/install_event
+service-workers	ServiceWorkerGlobalScope.onmessage	attribute	declared		onmessage	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/message_event
+service-workers	ServiceWorkerGlobalScope.onmessageerror	attribute	declared		onmessageerror	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/messageerror_event
+service-workers	ServiceWorkerGlobalScope.registration	attribute	declared		registration	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/registration
+service-workers	ServiceWorkerGlobalScope.serviceWorker	attribute	declared		service_worker	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/serviceWorker
+service-workers	ServiceWorkerGlobalScope.skipWaiting	operation	declared		skip_waiting	ServiceWorkerGlobalScope	yes	Web/API/ServiceWorkerGlobalScope/skipWaiting
 service-workers	ServiceWorkerRegistration.active	attribute	declared		active	ServiceWorkerRegistration	yes	Web/API/ServiceWorkerRegistration/active
 service-workers	ServiceWorkerRegistration.installing	attribute	declared		installing	ServiceWorkerRegistration	yes	Web/API/ServiceWorkerRegistration/installing
 service-workers	ServiceWorkerRegistration.navigationPreload	attribute	declared		navigation_preload	ServiceWorkerRegistration	yes	Web/API/ServiceWorkerRegistration/navigationPreload
@@ -6120,13 +6120,13 @@ service-workers	ServiceWorkerRegistration.unregister	operation	declared		unregis
 service-workers	ServiceWorkerRegistration.update	operation	declared		update	ServiceWorkerRegistration	yes	Web/API/ServiceWorkerRegistration/update
 service-workers	ServiceWorkerRegistration.updateViaCache	attribute	declared		update_via_cache	ServiceWorkerRegistration	yes	Web/API/ServiceWorkerRegistration/updateViaCache
 service-workers	ServiceWorkerRegistration.waiting	attribute	declared		waiting	ServiceWorkerRegistration	yes	Web/API/ServiceWorkerRegistration/waiting
-service-workers	WindowClient.ancestorOrigins	attribute	left out	worker		WindowClient	no	Web/API/WindowClient/ancestorOrigins
-service-workers	WindowClient.focus	operation	left out	worker		WindowClient	yes	Web/API/WindowClient/focus
-service-workers	WindowClient.focused	attribute	left out	worker		WindowClient	yes	Web/API/WindowClient/focused
-service-workers	WindowClient.navigate	operation	left out	worker		WindowClient	yes	Web/API/WindowClient/navigate
-service-workers	WindowClient.visibilityState	attribute	left out	worker		WindowClient	yes	Web/API/WindowClient/visibilityState
+service-workers	WindowClient.ancestorOrigins	attribute	declared		ancestor_origins	WindowClient	no	Web/API/WindowClient/ancestorOrigins
+service-workers	WindowClient.focus	operation	declared		focus	WindowClient	yes	Web/API/WindowClient/focus
+service-workers	WindowClient.focused	attribute	declared		focused	WindowClient	yes	Web/API/WindowClient/focused
+service-workers	WindowClient.navigate	operation	declared		navigate	WindowClient	yes	Web/API/WindowClient/navigate
+service-workers	WindowClient.visibilityState	attribute	declared		visibility_state	WindowClient	yes	Web/API/WindowClient/visibilityState
 service-workers	WindowOrWorkerGlobalScope.caches	attribute	declared		caches	Window WorkerGlobalScope	yes	Web/API/Window/caches -
-service-workers	WorkerNavigator.serviceWorker	attribute	left out	worker		WorkerNavigator	no	Web/API/WorkerNavigator/serviceWorker
+service-workers	WorkerNavigator.serviceWorker	attribute	declared		service_worker	WorkerNavigator	no	Web/API/WorkerNavigator/serviceWorker
 shape-detection-api	BarcodeDetector.detect	operation	declared		detect	BarcodeDetector	no	Web/API/BarcodeDetector/detect
 shape-detection-api	BarcodeDetector.new	constructor	declared		new	BarcodeDetector	no	Web/API/BarcodeDetector/BarcodeDetector
 shape-detection-api	BarcodeDetector.static getSupportedFormats	operation	declared		get_supported_formats	BarcodeDetector	no	Web/API/BarcodeDetector/getSupportedFormats_static
@@ -6557,7 +6557,7 @@ usb	USBOutTransferResult.bytesWritten	attribute	declared		bytes_written	USBOutTr
 usb	USBOutTransferResult.new	constructor	declared		new	USBOutTransferResult	no	
 usb	USBOutTransferResult.status	attribute	declared		status	USBOutTransferResult	no	
 usb	USBPermissionResult.devices	attribute	declared		devices	USBPermissionResult	?	
-usb	WorkerNavigator.usb	attribute	left out	worker		WorkerNavigator	no	Web/API/WorkerNavigator/usb
+usb	WorkerNavigator.usb	attribute	declared		usb	WorkerNavigator	no	Web/API/WorkerNavigator/usb
 user-timing	Performance.clearMarks	operation	declared		clear_marks	Performance	yes	Web/API/Performance/clearMarks
 user-timing	Performance.clearMeasures	operation	declared		clear_measures	Performance	yes	Web/API/Performance/clearMeasures
 user-timing	Performance.mark	operation	declared		mark	Performance	yes	Web/API/Performance/mark
@@ -6726,26 +6726,26 @@ web-app-launch	LaunchParams.files	attribute	declared		files	LaunchParams	no	Web/
 web-app-launch	LaunchParams.targetURL	attribute	declared		target_url	LaunchParams	no	Web/API/LaunchParams/targetURL
 web-app-launch	LaunchQueue.setConsumer	operation	declared		set_consumer	LaunchQueue	no	Web/API/LaunchQueue/setConsumer
 web-app-launch	Window.launchQueue	attribute	declared		launch_queue	Window	no	Web/API/Window/launchQueue
-web-based-payment-handler	CanMakePaymentEvent.new	constructor	left out	worker		CanMakePaymentEvent	no	Web/API/CanMakePaymentEvent/CanMakePaymentEvent
-web-based-payment-handler	CanMakePaymentEvent.respondWith	operation	left out	worker		CanMakePaymentEvent	no	Web/API/CanMakePaymentEvent/respondWith
+web-based-payment-handler	CanMakePaymentEvent.new	constructor	declared		new	CanMakePaymentEvent	no	Web/API/CanMakePaymentEvent/CanMakePaymentEvent
+web-based-payment-handler	CanMakePaymentEvent.respondWith	operation	declared		respond_with	CanMakePaymentEvent	no	Web/API/CanMakePaymentEvent/respondWith
 web-based-payment-handler	PaymentManager.enableDelegations	operation	declared		enable_delegations	PaymentManager	no	Web/API/PaymentManager/enableDelegations
 web-based-payment-handler	PaymentManager.userHint	attribute	declared		user_hint	PaymentManager	no	Web/API/PaymentManager/userHint
-web-based-payment-handler	PaymentRequestEvent.changePaymentMethod	operation	left out	worker		PaymentRequestEvent	no	Web/API/PaymentRequestEvent/changePaymentMethod
-web-based-payment-handler	PaymentRequestEvent.changeShippingAddress	operation	left out	worker		PaymentRequestEvent	no	
-web-based-payment-handler	PaymentRequestEvent.changeShippingOption	operation	left out	worker		PaymentRequestEvent	no	
-web-based-payment-handler	PaymentRequestEvent.methodData	attribute	left out	worker		PaymentRequestEvent	no	Web/API/PaymentRequestEvent/methodData
-web-based-payment-handler	PaymentRequestEvent.modifiers	attribute	left out	worker		PaymentRequestEvent	no	Web/API/PaymentRequestEvent/modifiers
-web-based-payment-handler	PaymentRequestEvent.new	constructor	left out	worker		PaymentRequestEvent	no	Web/API/PaymentRequestEvent/PaymentRequestEvent
-web-based-payment-handler	PaymentRequestEvent.openWindow	operation	left out	worker		PaymentRequestEvent	no	Web/API/PaymentRequestEvent/openWindow
-web-based-payment-handler	PaymentRequestEvent.paymentOptions	attribute	left out	worker		PaymentRequestEvent	no	
-web-based-payment-handler	PaymentRequestEvent.paymentRequestId	attribute	left out	worker		PaymentRequestEvent	no	Web/API/PaymentRequestEvent/paymentRequestId
-web-based-payment-handler	PaymentRequestEvent.paymentRequestOrigin	attribute	left out	worker		PaymentRequestEvent	no	Web/API/PaymentRequestEvent/paymentRequestOrigin
-web-based-payment-handler	PaymentRequestEvent.respondWith	operation	left out	worker		PaymentRequestEvent	no	Web/API/PaymentRequestEvent/respondWith
-web-based-payment-handler	PaymentRequestEvent.shippingOptions	attribute	left out	worker		PaymentRequestEvent	no	
-web-based-payment-handler	PaymentRequestEvent.topOrigin	attribute	left out	worker		PaymentRequestEvent	no	Web/API/PaymentRequestEvent/topOrigin
-web-based-payment-handler	PaymentRequestEvent.total	attribute	left out	worker		PaymentRequestEvent	no	Web/API/PaymentRequestEvent/total
-web-based-payment-handler	ServiceWorkerGlobalScope.oncanmakepayment	attribute	left out	worker		ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/canmakepayment_event
-web-based-payment-handler	ServiceWorkerGlobalScope.onpaymentrequest	attribute	left out	worker		ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/paymentrequest_event
+web-based-payment-handler	PaymentRequestEvent.changePaymentMethod	operation	declared		change_payment_method	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/changePaymentMethod
+web-based-payment-handler	PaymentRequestEvent.changeShippingAddress	operation	declared		change_shipping_address	PaymentRequestEvent	no	
+web-based-payment-handler	PaymentRequestEvent.changeShippingOption	operation	declared		change_shipping_option	PaymentRequestEvent	no	
+web-based-payment-handler	PaymentRequestEvent.methodData	attribute	declared		method_data	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/methodData
+web-based-payment-handler	PaymentRequestEvent.modifiers	attribute	declared		modifiers	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/modifiers
+web-based-payment-handler	PaymentRequestEvent.new	constructor	declared		new	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/PaymentRequestEvent
+web-based-payment-handler	PaymentRequestEvent.openWindow	operation	declared		open_window	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/openWindow
+web-based-payment-handler	PaymentRequestEvent.paymentOptions	attribute	declared		payment_options	PaymentRequestEvent	no	
+web-based-payment-handler	PaymentRequestEvent.paymentRequestId	attribute	declared		payment_request_id	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/paymentRequestId
+web-based-payment-handler	PaymentRequestEvent.paymentRequestOrigin	attribute	declared		payment_request_origin	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/paymentRequestOrigin
+web-based-payment-handler	PaymentRequestEvent.respondWith	operation	declared		respond_with	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/respondWith
+web-based-payment-handler	PaymentRequestEvent.shippingOptions	attribute	declared		shipping_options	PaymentRequestEvent	no	
+web-based-payment-handler	PaymentRequestEvent.topOrigin	attribute	declared		top_origin	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/topOrigin
+web-based-payment-handler	PaymentRequestEvent.total	attribute	declared		total	PaymentRequestEvent	no	Web/API/PaymentRequestEvent/total
+web-based-payment-handler	ServiceWorkerGlobalScope.oncanmakepayment	attribute	declared		oncanmakepayment	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/canmakepayment_event
+web-based-payment-handler	ServiceWorkerGlobalScope.onpaymentrequest	attribute	declared		onpaymentrequest	ServiceWorkerGlobalScope	no	Web/API/ServiceWorkerGlobalScope/paymentrequest_event
 web-based-payment-handler	ServiceWorkerRegistration.paymentManager	attribute	declared		payment_manager	ServiceWorkerRegistration	no	Web/API/ServiceWorkerRegistration/paymentManager
 web-locks	Lock.mode	attribute	declared		mode	Lock	yes	Web/API/Lock/mode
 web-locks	Lock.name	attribute	declared		name	Lock	yes	Web/API/Lock/name
@@ -6868,18 +6868,18 @@ webaudio	AudioScheduledSourceNode.start	operation	declared		start	AudioScheduled
 webaudio	AudioScheduledSourceNode.stop	operation	declared		stop	AudioScheduledSourceNode	yes	Web/API/AudioScheduledSourceNode/stop
 webaudio	AudioSinkInfo.type	attribute	declared		type	AudioSinkInfo	no	Web/API/AudioSinkInfo/type
 webaudio	AudioWorklet.port	attribute	declared		port	AudioWorklet	no	Web/API/AudioWorklet/port
-webaudio	AudioWorkletGlobalScope.currentFrame	attribute	left out	worker		AudioWorkletGlobalScope	yes	Web/API/AudioWorkletGlobalScope/currentFrame
-webaudio	AudioWorkletGlobalScope.currentTime	attribute	left out	worker		AudioWorkletGlobalScope	yes	Web/API/AudioWorkletGlobalScope/currentTime
-webaudio	AudioWorkletGlobalScope.port	attribute	left out	worker		AudioWorkletGlobalScope	no	Web/API/AudioWorkletGlobalScope/port
-webaudio	AudioWorkletGlobalScope.registerProcessor	operation	left out	worker		AudioWorkletGlobalScope	yes	Web/API/AudioWorkletGlobalScope/registerProcessor
-webaudio	AudioWorkletGlobalScope.renderQuantumSize	attribute	left out	worker		AudioWorkletGlobalScope	?	
-webaudio	AudioWorkletGlobalScope.sampleRate	attribute	left out	worker		AudioWorkletGlobalScope	yes	Web/API/AudioWorkletGlobalScope/sampleRate
+webaudio	AudioWorkletGlobalScope.currentFrame	attribute	declared		current_frame	AudioWorkletGlobalScope	yes	Web/API/AudioWorkletGlobalScope/currentFrame
+webaudio	AudioWorkletGlobalScope.currentTime	attribute	declared		current_time	AudioWorkletGlobalScope	yes	Web/API/AudioWorkletGlobalScope/currentTime
+webaudio	AudioWorkletGlobalScope.port	attribute	declared		port	AudioWorkletGlobalScope	no	Web/API/AudioWorkletGlobalScope/port
+webaudio	AudioWorkletGlobalScope.registerProcessor	operation	declared		register_processor	AudioWorkletGlobalScope	yes	Web/API/AudioWorkletGlobalScope/registerProcessor
+webaudio	AudioWorkletGlobalScope.renderQuantumSize	attribute	declared		render_quantum_size	AudioWorkletGlobalScope	?	
+webaudio	AudioWorkletGlobalScope.sampleRate	attribute	declared		sample_rate	AudioWorkletGlobalScope	yes	Web/API/AudioWorkletGlobalScope/sampleRate
 webaudio	AudioWorkletNode.new	constructor	declared		new	AudioWorkletNode	yes	Web/API/AudioWorkletNode/AudioWorkletNode
 webaudio	AudioWorkletNode.onprocessorerror	attribute	declared		onprocessorerror	AudioWorkletNode	yes	Web/API/AudioWorkletNode/processorerror_event
 webaudio	AudioWorkletNode.parameters	attribute	declared		parameters	AudioWorkletNode	yes	Web/API/AudioWorkletNode/parameters
 webaudio	AudioWorkletNode.port	attribute	declared		port	AudioWorkletNode	yes	Web/API/AudioWorkletNode/port
-webaudio	AudioWorkletProcessor.new	constructor	left out	worker		AudioWorkletProcessor	yes	Web/API/AudioWorkletProcessor/AudioWorkletProcessor
-webaudio	AudioWorkletProcessor.port	attribute	left out	worker		AudioWorkletProcessor	yes	Web/API/AudioWorkletProcessor/port
+webaudio	AudioWorkletProcessor.new	constructor	declared		new	AudioWorkletProcessor	yes	Web/API/AudioWorkletProcessor/AudioWorkletProcessor
+webaudio	AudioWorkletProcessor.port	attribute	declared		port	AudioWorkletProcessor	yes	Web/API/AudioWorkletProcessor/port
 webaudio	BaseAudioContext.audioWorklet	attribute	declared		audio_worklet	BaseAudioContext	yes	Web/API/BaseAudioContext/audioWorklet
 webaudio	BaseAudioContext.createAnalyser	operation	declared		create_analyser	BaseAudioContext	yes	Web/API/BaseAudioContext/createAnalyser
 webaudio	BaseAudioContext.createBiquadFilter	operation	declared		create_biquad_filter	BaseAudioContext	yes	Web/API/BaseAudioContext/createBiquadFilter
@@ -7144,7 +7144,7 @@ webextensions	Browser.alarms	attribute	declared		alarms	Browser	?
 webextensions	OnAlarmEvent.addListener	operation	declared		add_listener	OnAlarmEvent	?	
 webextensions	OnAlarmEvent.hasListener	operation	declared		has_listener	OnAlarmEvent	?	
 webextensions	OnAlarmEvent.removeListener	operation	declared		remove_listener	OnAlarmEvent	?	
-webextensions-browser-global	ServiceWorkerGlobalScope.browser	attribute	left out	worker		ServiceWorkerGlobalScope	?	
+webextensions-browser-global	ServiceWorkerGlobalScope.browser	attribute	declared		browser	ServiceWorkerGlobalScope	?	
 webextensions-browser-global	Window.browser	attribute	declared		browser	Window	yes	
 webgl1	WebGLActiveInfo.name	attribute	declared		name	WebGLActiveInfo	yes	Web/API/WebGLActiveInfo/name
 webgl1	WebGLActiveInfo.size	attribute	declared		size	WebGLActiveInfo	yes	Web/API/WebGLActiveInfo/size
@@ -8519,9 +8519,9 @@ webrtc	RTCTrackEvent.receiver	attribute	declared		receiver	RTCTrackEvent	yes	Web
 webrtc	RTCTrackEvent.streams	attribute	declared		streams	RTCTrackEvent	yes	Web/API/RTCTrackEvent/streams
 webrtc	RTCTrackEvent.track	attribute	declared		track	RTCTrackEvent	yes	Web/API/RTCTrackEvent/track
 webrtc	RTCTrackEvent.transceiver	attribute	declared		transceiver	RTCTrackEvent	yes	Web/API/RTCTrackEvent/transceiver
-webrtc-encoded-transform	DedicatedWorkerGlobalScope.onrtctransform	attribute	left out	worker		DedicatedWorkerGlobalScope	yes	Web/API/DedicatedWorkerGlobalScope/rtctransform_event
-webrtc-encoded-transform	KeyFrameRequestEvent.new	constructor	left out	worker		KeyFrameRequestEvent	?	
-webrtc-encoded-transform	KeyFrameRequestEvent.rid	attribute	left out	worker		KeyFrameRequestEvent	?	
+webrtc-encoded-transform	DedicatedWorkerGlobalScope.onrtctransform	attribute	declared		onrtctransform	DedicatedWorkerGlobalScope	yes	Web/API/DedicatedWorkerGlobalScope/rtctransform_event
+webrtc-encoded-transform	KeyFrameRequestEvent.new	constructor	declared		new	KeyFrameRequestEvent	?	
+webrtc-encoded-transform	KeyFrameRequestEvent.rid	attribute	declared		rid	KeyFrameRequestEvent	?	
 webrtc-encoded-transform	RTCEncodedAudioFrame.data	attribute	declared		data	RTCEncodedAudioFrame	yes	Web/API/RTCEncodedAudioFrame/data
 webrtc-encoded-transform	RTCEncodedAudioFrame.getMetadata	operation	declared		get_metadata	RTCEncodedAudioFrame	yes	Web/API/RTCEncodedAudioFrame/getMetadata
 webrtc-encoded-transform	RTCEncodedAudioFrame.new	constructor	declared		new	RTCEncodedAudioFrame	yes	Web/API/RTCEncodedAudioFrame/RTCEncodedAudioFrame
@@ -8533,14 +8533,14 @@ webrtc-encoded-transform	RTCRtpReceiver.transform	attribute	declared		transform	
 webrtc-encoded-transform	RTCRtpSFrameDecryptor.new	constructor	declared		new	RTCRtpSFrameDecryptor	?	
 webrtc-encoded-transform	RTCRtpSFrameEncryptor.new	constructor	declared		new	RTCRtpSFrameEncryptor	?	
 webrtc-encoded-transform	RTCRtpScriptTransform.new	constructor	declared		new	RTCRtpScriptTransform	yes	Web/API/RTCRtpScriptTransform/RTCRtpScriptTransform
-webrtc-encoded-transform	RTCRtpScriptTransformer.generateKeyFrame	operation	left out	worker		RTCRtpScriptTransformer	no	Web/API/RTCRtpScriptTransformer/generateKeyFrame
-webrtc-encoded-transform	RTCRtpScriptTransformer.onkeyframerequest	attribute	left out	worker		RTCRtpScriptTransformer	?	
-webrtc-encoded-transform	RTCRtpScriptTransformer.options	attribute	left out	worker		RTCRtpScriptTransformer	yes	Web/API/RTCRtpScriptTransformer/options
-webrtc-encoded-transform	RTCRtpScriptTransformer.readable	attribute	left out	worker		RTCRtpScriptTransformer	yes	Web/API/RTCRtpScriptTransformer/readable
-webrtc-encoded-transform	RTCRtpScriptTransformer.sendKeyFrameRequest	operation	left out	worker		RTCRtpScriptTransformer	yes	Web/API/RTCRtpScriptTransformer/sendKeyFrameRequest
-webrtc-encoded-transform	RTCRtpScriptTransformer.writable	attribute	left out	worker		RTCRtpScriptTransformer	yes	Web/API/RTCRtpScriptTransformer/writable
+webrtc-encoded-transform	RTCRtpScriptTransformer.generateKeyFrame	operation	declared		generate_key_frame	RTCRtpScriptTransformer	no	Web/API/RTCRtpScriptTransformer/generateKeyFrame
+webrtc-encoded-transform	RTCRtpScriptTransformer.onkeyframerequest	attribute	declared		onkeyframerequest	RTCRtpScriptTransformer	?	
+webrtc-encoded-transform	RTCRtpScriptTransformer.options	attribute	declared		options	RTCRtpScriptTransformer	yes	Web/API/RTCRtpScriptTransformer/options
+webrtc-encoded-transform	RTCRtpScriptTransformer.readable	attribute	declared		readable	RTCRtpScriptTransformer	yes	Web/API/RTCRtpScriptTransformer/readable
+webrtc-encoded-transform	RTCRtpScriptTransformer.sendKeyFrameRequest	operation	declared		send_key_frame_request	RTCRtpScriptTransformer	yes	Web/API/RTCRtpScriptTransformer/sendKeyFrameRequest
+webrtc-encoded-transform	RTCRtpScriptTransformer.writable	attribute	declared		writable	RTCRtpScriptTransformer	yes	Web/API/RTCRtpScriptTransformer/writable
 webrtc-encoded-transform	RTCRtpSender.transform	attribute	declared		transform	RTCRtpSender	yes	Web/API/RTCRtpSender/transform
-webrtc-encoded-transform	RTCTransformEvent.transformer	attribute	left out	worker		RTCTransformEvent	yes	Web/API/RTCTransformEvent/transformer
+webrtc-encoded-transform	RTCTransformEvent.transformer	attribute	declared		transformer	RTCTransformEvent	yes	Web/API/RTCTransformEvent/transformer
 webrtc-encoded-transform	SFrameDecryptorManager.addDecryptionKey	operation	declared		add_decryption_key	RTCRtpSFrameDecryptor SFrameDecryptorStream	?	
 webrtc-encoded-transform	SFrameDecryptorManager.onerror	attribute	declared		onerror	RTCRtpSFrameDecryptor SFrameDecryptorStream	yes	Web/API/HTMLElement/error_event Web/API/HTMLElement/error_event
 webrtc-encoded-transform	SFrameDecryptorManager.removeDecryptionKey	operation	declared		remove_decryption_key	RTCRtpSFrameDecryptor SFrameDecryptorStream	?	
@@ -8581,8 +8581,8 @@ webrtc-identity	RTCError.httpRequestStatusCode	attribute	declared		http_request_
 webrtc-identity	RTCIdentityAssertion.idp	attribute	declared		idp	RTCIdentityAssertion	no	Web/API/RTCIdentityAssertion/idp
 webrtc-identity	RTCIdentityAssertion.name	attribute	declared		name	RTCIdentityAssertion	no	Web/API/RTCIdentityAssertion/name
 webrtc-identity	RTCIdentityAssertion.new	constructor	declared		new	RTCIdentityAssertion	?	
-webrtc-identity	RTCIdentityProviderGlobalScope.rtcIdentityProvider	attribute	left out	worker		RTCIdentityProviderGlobalScope	?	
-webrtc-identity	RTCIdentityProviderRegistrar.register	operation	left out	worker		RTCIdentityProviderRegistrar	?	
+webrtc-identity	RTCIdentityProviderGlobalScope.rtcIdentityProvider	attribute	left out	worklet		RTCIdentityProviderGlobalScope	?	
+webrtc-identity	RTCIdentityProviderRegistrar.register	operation	left out	worklet		RTCIdentityProviderRegistrar	?	
 webrtc-identity	RTCPeerConnection.getIdentityAssertion	operation	declared		get_identity_assertion	RTCPeerConnection	no	Web/API/RTCPeerConnection/getIdentityAssertion
 webrtc-identity	RTCPeerConnection.idpErrorInfo	attribute	declared		idp_error_info	RTCPeerConnection	?	
 webrtc-identity	RTCPeerConnection.idpLoginUrl	attribute	declared		idp_login_url	RTCPeerConnection	no	Web/API/RTCPeerConnection/idpLoginUrl

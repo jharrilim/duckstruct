@@ -48,6 +48,9 @@ pub fn lower(ast: ast::Root) -> Database {
   if db.has_extern {
     used.push("extern".to_string());
   }
+  if db.has_extern_js {
+    used.push("browser".to_string());
+  }
   db.lower_prelude(&used);
   db
 }

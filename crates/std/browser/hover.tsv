@@ -269,11 +269,22 @@ AudioTrackList.onchange	w	Web/API/AudioTrackList/change_event
 AudioTrackList.onremovetrack	w	Web/API/AudioTrackList/removetrack_event
 AudioWorklet		=
 AudioWorklet.port	f	=
+AudioWorkletGlobalScope		=
+AudioWorkletGlobalScope.currentFrame	cfw	=
+AudioWorkletGlobalScope.currentTime	cfw	=
+AudioWorkletGlobalScope.performance		
+AudioWorkletGlobalScope.port	f	=
+AudioWorkletGlobalScope.registerProcessor	cfw	=
+AudioWorkletGlobalScope.renderQuantumSize	c	
+AudioWorkletGlobalScope.sampleRate	cfw	=
 AudioWorkletNode		=
 AudioWorkletNode.new	cfw	=
 AudioWorkletNode.onprocessorerror	cfw	Web/API/AudioWorkletNode/processorerror_event
 AudioWorkletNode.parameters	cfw	=
 AudioWorkletNode.port	cfw	=
+AudioWorkletProcessor		=
+AudioWorkletProcessor.new	cw	=
+AudioWorkletProcessor.port	cfw	=
 AuthenticatorAssertionResponse		=
 AuthenticatorAssertionResponse.authenticatorData	cf	=
 AuthenticatorAssertionResponse.signature	cf	=
@@ -289,6 +300,9 @@ AuthenticatorResponse.clientDataJSON	cf	=
 AutofillEvent.autofillValues		
 AutofillEvent.new		
 AutofillEvent.refill		
+BackgroundFetchEvent		=
+BackgroundFetchEvent.new	c	=
+BackgroundFetchEvent.registration	c	=
 BackgroundFetchManager		=
 BackgroundFetchManager.fetch	c	=
 BackgroundFetchManager.get	c	=
@@ -309,6 +323,9 @@ BackgroundFetchRegistration.recordsAvailable	c	=
 BackgroundFetchRegistration.result	c	=
 BackgroundFetchRegistration.uploadTotal	c	=
 BackgroundFetchRegistration.uploaded	c	=
+BackgroundFetchUpdateUIEvent		=
+BackgroundFetchUpdateUIEvent.new	c	=
+BackgroundFetchUpdateUIEvent.updateUI	c	=
 BarProp		=
 BarProp.visible	cfw	=
 BarcodeDetector		=
@@ -1786,6 +1803,9 @@ CacheStorage.has	cfw	=
 CacheStorage.keys	cfw	=
 CacheStorage.match	cfw	=
 CacheStorage.open	cfw	=
+CanMakePaymentEvent		=
+CanMakePaymentEvent.new	c	=
+CanMakePaymentEvent.respondWith	c	=
 CanvasCaptureMediaStreamTrack		=
 CanvasCaptureMediaStreamTrack.canvas	cw	=
 CanvasCaptureMediaStreamTrack.requestFrame	cw	=
@@ -1925,6 +1945,18 @@ CharacterData.streamBeforeHTMLUnsafe	c
 CharacterData.streamReplaceWithHTML	c	
 CharacterData.streamReplaceWithHTMLUnsafe	c	
 CharacterData.substringData	cfw	=
+Client		=
+Client.frameType	cfw	=
+Client.id	cfw	=
+Client.lifecycleState		
+Client.postMessage	cfw	=
+Client.type	cfw	=
+Client.url	cfw	=
+Clients		=
+Clients.claim	cfw	=
+Clients.get	cfw	=
+Clients.matchAll	cfw	=
+Clients.openWindow	cfw	=
 Clipboard		=
 Clipboard.read	cfw	=
 Clipboard.readText	cfw	=
@@ -1993,6 +2025,9 @@ ContentIndex		=
 ContentIndex.add		=
 ContentIndex.delete		=
 ContentIndex.getAll		=
+ContentIndexEvent		=
+ContentIndexEvent.id		=
+ContentIndexEvent.new		=
 ContentVisibilityAutoStateChangeEvent		=
 ContentVisibilityAutoStateChangeEvent.new	cfw	=
 ContentVisibilityAutoStateChangeEvent.skipped	cfw	=
@@ -2292,8 +2327,12 @@ DecompressionStream.readable	cfw	=
 DecompressionStream.writable	cfw	=
 DedicatedWorkerGlobalScope		=
 DedicatedWorkerGlobalScope.cancelAnimationFrame	cfw	=
+DedicatedWorkerGlobalScope.close	cfw	=
+DedicatedWorkerGlobalScope.name	cfw	=
 DedicatedWorkerGlobalScope.onmessage	cfw	Web/API/DedicatedWorkerGlobalScope/message_event
 DedicatedWorkerGlobalScope.onmessageerror	cfw	Web/API/DedicatedWorkerGlobalScope/messageerror_event
+DedicatedWorkerGlobalScope.onrtctransform	cf	Web/API/DedicatedWorkerGlobalScope/rtctransform_event
+DedicatedWorkerGlobalScope.postMessage	cfw	=
 DedicatedWorkerGlobalScope.requestAnimationFrame	cfw	=
 DelayNode		=
 DelayNode.delayTime	cfw	=
@@ -3013,6 +3052,20 @@ EventTarget.dispatchEvent	cfw	=
 EventTarget.new	cfw	=
 EventTarget.removeEventListener	cfw	=
 EventTarget.when	c	=
+ExtendableCookieChangeEvent		=
+ExtendableCookieChangeEvent.changed	cf	=
+ExtendableCookieChangeEvent.deleted	cf	=
+ExtendableCookieChangeEvent.new	cf	=
+ExtendableEvent		=
+ExtendableEvent.new	cfw	=
+ExtendableEvent.waitUntil	cfw	=
+ExtendableMessageEvent		=
+ExtendableMessageEvent.data	cfw	=
+ExtendableMessageEvent.lastEventId	cfw	=
+ExtendableMessageEvent.new	cfw	=
+ExtendableMessageEvent.origin	cfw	=
+ExtendableMessageEvent.ports	cfw	=
+ExtendableMessageEvent.source	cfw	=
 External.AddSearchProvider	c	
 External.IsSearchProviderInstalled	c	
 EyeDropper		=
@@ -3035,6 +3088,15 @@ Fence.setReportEventDataForAutomaticBeacons		=
 FencedFrameConfig		=
 FencedFrameConfig.new		
 FencedFrameConfig.setSharedStorageContext		=
+FetchEvent		=
+FetchEvent.clientId	cfw	=
+FetchEvent.handled	cfw	=
+FetchEvent.new	cfw	=
+FetchEvent.preloadResponse	cfw	=
+FetchEvent.replacesClientId		
+FetchEvent.request	cfw	=
+FetchEvent.respondWith	cfw	=
+FetchEvent.resultingClientId	cfw	=
 FetchLaterResult		=
 FetchLaterResult.activated	c	=
 File		=
@@ -3064,6 +3126,12 @@ FileReader.readAsDataURL	cfw	=
 FileReader.readAsText	cfw	=
 FileReader.readyState	cfw	=
 FileReader.result	cfw	=
+FileReaderSync		=
+FileReaderSync.new	cfw	=
+FileReaderSync.readAsArrayBuffer	cfw	=
+FileReaderSync.readAsBinaryString	cfw	=
+FileReaderSync.readAsDataURL	cfw	=
+FileReaderSync.readAsText	cfw	=
 FileSystem		=
 FileSystem.name	fw	=
 FileSystem.root	fw	=
@@ -3088,6 +3156,7 @@ FileSystemEntry.name	fw	=
 FileSystemFileEntry		=
 FileSystemFileEntry.file	fw	=
 FileSystemFileHandle		=
+FileSystemFileHandle.createSyncAccessHandle	cf	=
 FileSystemFileHandle.createWritable	cf	=
 FileSystemFileHandle.getFile	cf	=
 FileSystemHandle		=
@@ -3096,6 +3165,13 @@ FileSystemHandle.kind	cf	=
 FileSystemHandle.name	cf	=
 FileSystemHandle.queryPermission	c	=
 FileSystemHandle.requestPermission	c	=
+FileSystemSyncAccessHandle		=
+FileSystemSyncAccessHandle.close	cf	=
+FileSystemSyncAccessHandle.flush	cf	=
+FileSystemSyncAccessHandle.getSize	cf	=
+FileSystemSyncAccessHandle.read	cf	=
+FileSystemSyncAccessHandle.truncate	cf	=
+FileSystemSyncAccessHandle.write	cf	=
 FileSystemWritableFileStream		=
 FileSystemWritableFileStream.seek	cf	=
 FileSystemWritableFileStream.truncate	cf	=
@@ -4814,6 +4890,9 @@ InputEvent.getTargetRanges	cfw	=
 InputEvent.inputType	cfw	=
 InputEvent.isComposing	cfw	=
 InputEvent.new	cfw	=
+InstallEvent		=
+InstallEvent.addRoutes	c	=
+InstallEvent.new	c	=
 InstallResultEvent		=
 InstallResultEvent.new	c	=
 InstallResultEvent.result	c	=
@@ -4847,6 +4926,8 @@ IntersectionObserverEntry.rootBounds	cfw	=
 IntersectionObserverEntry.target	cfw	=
 IntersectionObserverEntry.time	cfw	=
 KHR_parallel_shader_compile.COMPLETION_STATUS_KHR		
+KeyFrameRequestEvent.new		
+KeyFrameRequestEvent.rid		
 Keyboard		=
 Keyboard.getLayoutMap	c	=
 Keyboard.lock	c	=
@@ -5393,6 +5474,7 @@ MediaSource.addSourceBuffer	cfw	=
 MediaSource.clearLiveSeekableRange	cfw	=
 MediaSource.duration	cfw	=
 MediaSource.endOfStream	cfw	=
+MediaSource.handle	c	=
 MediaSource.new	cfw	=
 MediaSource.onsourceclose	cfw	Web/API/MediaSource/sourceclose_event
 MediaSource.onsourceended	cfw	Web/API/MediaSource/sourceended_event
@@ -5464,6 +5546,11 @@ MediaStreamTrackEvent		=
 MediaStreamTrackEvent.new	cfw	=
 MediaStreamTrackEvent.track	cfw	=
 MediaStreamTrackHandle.new		
+MediaStreamTrackProcessor		=
+MediaStreamTrackProcessor.discardedFrames	c	=
+MediaStreamTrackProcessor.new	c	=
+MediaStreamTrackProcessor.readable	c	=
+MediaStreamTrackProcessor.totalFrames	c	=
 MediaStreamTrackVideoStats.deliveredFrames	c	
 MediaStreamTrackVideoStats.discardedFrames	c	
 MediaStreamTrackVideoStats.toJSON	c	
@@ -5871,6 +5958,10 @@ Notification.static requestPermission	cfw	Web/API/Notification/requestPermission
 Notification.tag	cfw	=
 Notification.timestamp	c	=
 Notification.title	cfw	=
+NotificationEvent		=
+NotificationEvent.action	cfw	=
+NotificationEvent.new	cfw	=
+NotificationEvent.notification	cfw	=
 OES_draw_buffers_indexed		=
 OES_draw_buffers_indexed.blendEquationSeparateiOES		=
 OES_draw_buffers_indexed.blendEquationiOES		=
@@ -6154,6 +6245,21 @@ PaymentRequest.shippingType	c	=
 PaymentRequest.show	c	=
 PaymentRequest.static getSecurePaymentConfirmationCapabilities	c	Web/API/PaymentRequest/getSecurePaymentConfirmationCapabilities_static
 PaymentRequest.static securePaymentConfirmationAvailability	c	Web/API/PaymentRequest/securePaymentConfirmationAvailability_static
+PaymentRequestEvent		=
+PaymentRequestEvent.changePaymentMethod	c	=
+PaymentRequestEvent.changeShippingAddress	c	
+PaymentRequestEvent.changeShippingOption	c	
+PaymentRequestEvent.methodData	c	=
+PaymentRequestEvent.modifiers	c	=
+PaymentRequestEvent.new	c	=
+PaymentRequestEvent.openWindow	c	=
+PaymentRequestEvent.paymentOptions	c	
+PaymentRequestEvent.paymentRequestId	c	=
+PaymentRequestEvent.paymentRequestOrigin	c	=
+PaymentRequestEvent.respondWith	c	=
+PaymentRequestEvent.shippingOptions	c	
+PaymentRequestEvent.topOrigin	c	=
+PaymentRequestEvent.total	c	=
 PaymentRequestUpdateEvent		=
 PaymentRequestUpdateEvent.new	c	=
 PaymentRequestUpdateEvent.updateWith	c	=
@@ -6387,6 +6493,9 @@ PerformanceTimingConfidence		=
 PerformanceTimingConfidence.randomizedTriggerRate	c	=
 PerformanceTimingConfidence.toJSON	c	=
 PerformanceTimingConfidence.value	c	=
+PeriodicSyncEvent		=
+PeriodicSyncEvent.new	c	=
+PeriodicSyncEvent.tag	c	=
 PeriodicSyncManager		=
 PeriodicSyncManager.getTags	c	=
 PeriodicSyncManager.register	c	=
@@ -6560,11 +6669,21 @@ PublicKeyCredential.static signalAllAcceptedCredentials	c	Web/API/PublicKeyCrede
 PublicKeyCredential.static signalCurrentUserDetails	c	Web/API/PublicKeyCredential/signalCurrentUserDetails_static
 PublicKeyCredential.static signalUnknownCredential	c	Web/API/PublicKeyCredential/signalUnknownCredential_static
 PublicKeyCredential.toJSON	cf	=
+PushEvent		=
+PushEvent.data	cf	=
+PushEvent.new	cf	=
+PushEvent.notification		
 PushManager		=
 PushManager.getSubscription	cf	=
 PushManager.permissionState	cf	=
 PushManager.static supportedContentEncodings	cf	Web/API/PushManager/supportedContentEncodings_static
 PushManager.subscribe	cf	=
+PushMessageData		=
+PushMessageData.arrayBuffer	cf	=
+PushMessageData.blob	cf	=
+PushMessageData.bytes	cf	=
+PushMessageData.json	cf	=
+PushMessageData.text	cf	=
 PushSubscription		=
 PushSubscription.endpoint	cf	=
 PushSubscription.expirationTime	cf	=
@@ -6572,6 +6691,9 @@ PushSubscription.getKey	cf	=
 PushSubscription.options	cf	=
 PushSubscription.toJSON	cf	=
 PushSubscription.unsubscribe	cf	=
+PushSubscriptionChangeEvent.new	cf	
+PushSubscriptionChangeEvent.newSubscription	cf	
+PushSubscriptionChangeEvent.oldSubscription	cf	
 PushSubscriptionOptions		=
 PushSubscriptionOptions.applicationServerKey	cf	=
 PushSubscriptionOptions.userVisibleOnly	c	=
@@ -6774,6 +6896,13 @@ RTCRtpSFrameEncryptor.new
 RTCRtpSFrameEncryptor.setEncryptionKey		
 RTCRtpScriptTransform		=
 RTCRtpScriptTransform.new	cf	=
+RTCRtpScriptTransformer		=
+RTCRtpScriptTransformer.generateKeyFrame	f	=
+RTCRtpScriptTransformer.onkeyframerequest		
+RTCRtpScriptTransformer.options	cf	=
+RTCRtpScriptTransformer.readable	cf	=
+RTCRtpScriptTransformer.sendKeyFrameRequest	cf	=
+RTCRtpScriptTransformer.writable	cf	=
 RTCRtpSender		=
 RTCRtpSender.dtmf	cf	=
 RTCRtpSender.getParameters	cf	=
@@ -6818,6 +6947,8 @@ RTCTrackEvent.receiver	cf	=
 RTCTrackEvent.streams	cf	=
 RTCTrackEvent.track	cf	=
 RTCTrackEvent.transceiver	cf	=
+RTCTransformEvent		=
+RTCTransformEvent.transformer	cf	=
 RadioNodeList		=
 RadioNodeList.value	cfw	=
 Range		=
@@ -7954,6 +8085,32 @@ ServiceWorkerContainer.onmessageerror	cfw	Web/API/ServiceWorkerContainer/message
 ServiceWorkerContainer.ready	cfw	=
 ServiceWorkerContainer.register	cfw	=
 ServiceWorkerContainer.startMessages	cfw	=
+ServiceWorkerGlobalScope		=
+ServiceWorkerGlobalScope.browser		
+ServiceWorkerGlobalScope.clients	cfw	=
+ServiceWorkerGlobalScope.cookieStore	cfw	=
+ServiceWorkerGlobalScope.onactivate	cfw	Web/API/ServiceWorkerGlobalScope/activate_event
+ServiceWorkerGlobalScope.onbackgroundfetchabort	c	Web/API/ServiceWorkerGlobalScope/backgroundfetchabort_event
+ServiceWorkerGlobalScope.onbackgroundfetchclick	c	Web/API/ServiceWorkerGlobalScope/backgroundfetchclick_event
+ServiceWorkerGlobalScope.onbackgroundfetchfail	c	Web/API/ServiceWorkerGlobalScope/backgroundfetchfail_event
+ServiceWorkerGlobalScope.onbackgroundfetchsuccess	c	Web/API/ServiceWorkerGlobalScope/backgroundfetchsuccess_event
+ServiceWorkerGlobalScope.oncanmakepayment	c	Web/API/ServiceWorkerGlobalScope/canmakepayment_event
+ServiceWorkerGlobalScope.oncontentdelete		Web/API/ServiceWorkerGlobalScope/contentdelete_event
+ServiceWorkerGlobalScope.oncookiechange	cf	Web/API/ServiceWorkerGlobalScope/cookiechange_event
+ServiceWorkerGlobalScope.onfetch	cfw	Web/API/ServiceWorkerGlobalScope/fetch_event
+ServiceWorkerGlobalScope.oninstall	cfw	Web/API/ServiceWorkerGlobalScope/install_event
+ServiceWorkerGlobalScope.onmessage	cfw	Web/API/ServiceWorkerGlobalScope/message_event
+ServiceWorkerGlobalScope.onmessageerror	cfw	Web/API/ServiceWorkerGlobalScope/messageerror_event
+ServiceWorkerGlobalScope.onnotificationclick	cfw	Web/API/ServiceWorkerGlobalScope/notificationclick_event
+ServiceWorkerGlobalScope.onnotificationclose	cfw	Web/API/ServiceWorkerGlobalScope/notificationclose_event
+ServiceWorkerGlobalScope.onpaymentrequest	c	Web/API/ServiceWorkerGlobalScope/paymentrequest_event
+ServiceWorkerGlobalScope.onperiodicsync	c	Web/API/ServiceWorkerGlobalScope/periodicsync_event
+ServiceWorkerGlobalScope.onpush	cf	Web/API/ServiceWorkerGlobalScope/push_event
+ServiceWorkerGlobalScope.onpushsubscriptionchange	cf	Web/API/ServiceWorkerGlobalScope/pushsubscriptionchange_event
+ServiceWorkerGlobalScope.onsync	c	Web/API/ServiceWorkerGlobalScope/sync_event
+ServiceWorkerGlobalScope.registration	cfw	=
+ServiceWorkerGlobalScope.serviceWorker	cw	=
+ServiceWorkerGlobalScope.skipWaiting	cfw	=
 ServiceWorkerRegistration		=
 ServiceWorkerRegistration.active	cfw	=
 ServiceWorkerRegistration.backgroundFetch	c	=
@@ -8009,6 +8166,10 @@ SharedWorker		=
 SharedWorker.new	cfw	=
 SharedWorker.onerror	cfw	Web/API/SharedWorker/error_event
 SharedWorker.port	cfw	=
+SharedWorkerGlobalScope		=
+SharedWorkerGlobalScope.close	cfw	=
+SharedWorkerGlobalScope.name	cfw	=
+SharedWorkerGlobalScope.onconnect	cfw	Web/API/SharedWorkerGlobalScope/connect_event
 SnapEvent		=
 SnapEvent.new		=
 SnapEvent.snapTargetBlock	c	=
@@ -8251,6 +8412,10 @@ Summarizer.static create	c	Web/API/Summarizer/create_static
 Summarizer.summarize	c	=
 Summarizer.summarizeStreaming	c	=
 Summarizer.type	c	=
+SyncEvent		=
+SyncEvent.lastChance	c	=
+SyncEvent.new	c	=
+SyncEvent.tag	c	=
 SyncManager		=
 SyncManager.getTags	c	=
 SyncManager.register	c	=
@@ -8735,6 +8900,11 @@ VideoTrack.label	w	=
 VideoTrack.language	w	=
 VideoTrack.selected	w	=
 VideoTrack.sourceBuffer	w	=
+VideoTrackGenerator		=
+VideoTrackGenerator.muted		=
+VideoTrackGenerator.new		=
+VideoTrackGenerator.track		=
+VideoTrackGenerator.writable		=
 VideoTrackList		=
 VideoTrackList.getTrackById	w	=
 VideoTrackList.length	w	=
@@ -10581,6 +10751,12 @@ Window.trustedTypes	cfw	=
 Window.viewport	c	=
 Window.visualViewport	cfw	=
 Window.window	cfw	=
+WindowClient		=
+WindowClient.ancestorOrigins	w	=
+WindowClient.focus	cfw	=
+WindowClient.focused	cfw	=
+WindowClient.navigate	cfw	=
+WindowClient.visibilityState	cfw	=
 WindowControlsOverlay		=
 WindowControlsOverlay.getTitlebarAreaRect	c	=
 WindowControlsOverlay.ongeometrychange	c	Web/API/WindowControlsOverlay/geometrychange_event
@@ -10607,17 +10783,37 @@ WorkerGlobalScope.crossOriginIsolated	cfw
 WorkerGlobalScope.crypto	cfw	
 WorkerGlobalScope.fetch	cfw	
 WorkerGlobalScope.fonts	cfw	=
+WorkerGlobalScope.importScripts	cfw	=
 WorkerGlobalScope.indexedDB	cfw	
 WorkerGlobalScope.isSecureContext	cfw	
+WorkerGlobalScope.location	cfw	=
+WorkerGlobalScope.navigator	cfw	=
+WorkerGlobalScope.onerror	cfw	Web/API/WorkerGlobalScope/error_event
+WorkerGlobalScope.onlanguagechange	cf	Web/API/WorkerGlobalScope/languagechange_event
+WorkerGlobalScope.onoffline	fw	Web/API/WorkerGlobalScope/offline_event
+WorkerGlobalScope.ononline	fw	Web/API/WorkerGlobalScope/online_event
+WorkerGlobalScope.onrejectionhandled	cfw	Web/API/WorkerGlobalScope/rejectionhandled_event
+WorkerGlobalScope.onunhandledrejection	cfw	Web/API/WorkerGlobalScope/unhandledrejection_event
 WorkerGlobalScope.origin	cfw	
 WorkerGlobalScope.performance	cfw	
 WorkerGlobalScope.queueMicrotask	cfw	
 WorkerGlobalScope.reportError	cfw	
 WorkerGlobalScope.scheduler	cf	
+WorkerGlobalScope.self	cfw	=
 WorkerGlobalScope.setInterval	cfw	
 WorkerGlobalScope.setTimeout	cfw	
 WorkerGlobalScope.structuredClone	cfw	
 WorkerGlobalScope.trustedTypes	cfw	
+WorkerLocation		=
+WorkerLocation.hash	cfw	=
+WorkerLocation.host	cfw	=
+WorkerLocation.hostname	cfw	=
+WorkerLocation.href	cfw	=
+WorkerLocation.origin	cfw	=
+WorkerLocation.pathname	cfw	=
+WorkerLocation.port	cfw	=
+WorkerLocation.protocol	cfw	=
+WorkerLocation.search	cfw	=
 WorkerNavigator		=
 WorkerNavigator.appCodeName	cfw	=
 WorkerNavigator.appName	cfw	=
@@ -10629,19 +10825,25 @@ WorkerNavigator.deviceMemory	c	=
 WorkerNavigator.globalPrivacyControl	cf	=
 WorkerNavigator.gpu	c	=
 WorkerNavigator.hardwareConcurrency	cfw	=
+WorkerNavigator.hid	c	=
 WorkerNavigator.language	cfw	=
 WorkerNavigator.languages	cfw	=
 WorkerNavigator.locks	cfw	=
+WorkerNavigator.mediaCapabilities	cfw	=
 WorkerNavigator.ml		
 WorkerNavigator.onLine	cfw	=
 WorkerNavigator.oscpu	f	
+WorkerNavigator.permissions	cfw	=
 WorkerNavigator.platform	cfw	=
 WorkerNavigator.product	cfw	=
 WorkerNavigator.productSub	cfw	
+WorkerNavigator.serial	cf	=
+WorkerNavigator.serviceWorker	fw	=
 WorkerNavigator.setAppBadge	c	
 WorkerNavigator.storage	cf	=
 WorkerNavigator.storageBuckets	c	
 WorkerNavigator.taintEnabled	f	
+WorkerNavigator.usb	c	=
 WorkerNavigator.userAgent	cfw	=
 WorkerNavigator.userAgentData	c	=
 WorkerNavigator.vendor	cfw	
@@ -10650,6 +10852,7 @@ Worklet		=
 Worklet.addModule	cfw	=
 WorkletAnimation.animatorName		
 WorkletAnimation.new		
+WorkletPerformance.now		
 WritableStream		=
 WritableStream.abort	cfw	=
 WritableStream.close	cfw	=

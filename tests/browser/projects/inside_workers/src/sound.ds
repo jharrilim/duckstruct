@@ -1,0 +1,35 @@
+// What an audio worklet has, and what a processor is given: kept from one time to the next.
+use browser::{ audio_worklet, MessagePort }
+
+struct Kept { port: MessagePort, count: i32 }
+
+audio_worklet.register_processor("counts", {
+  parameters: [{ name: "level", default_value: 0.5, automation_rate: "k-rate" }],
+  start: f(port, options) {
+    port.post_message([
+      "made",
+      options.number_of_outputs,
+      audio_worklet.current_frame,
+      options.processor_options,
+    ])
+    Kept { port, count: 1 }
+  },
+  process: f(inputs, outputs, parameters, kept) {
+    let level = match parameters.get("level") {
+      Option::Some { value } => value,
+      Option::None => [],
+    }
+    if kept.count == 2 {
+      kept.port.post_message([
+        "second",
+        level,
+        inputs[0].length(),
+        outputs[0].length(),
+        outputs[0][0].length(),
+        audio_worklet.current_frame,
+        audio_worklet.current_time,
+      ])
+    }
+    { state: Kept { port: kept.port, count: kept.count + 1 } }
+  },
+})

@@ -324,7 +324,9 @@ impl TyCheck {
         ),
         Some((_, declared_ty)) => {
           let actual = self.ty_db.expr(&typed).ty();
-          if !self.conforms(&actual, declared_ty, module_map) && !matches!(actual, Ty::Error) {
+          let fits = self.conforms(&actual, declared_ty, module_map)
+            || self.may_be_given(&typed, declared_ty);
+          if !fits && !matches!(actual, Ty::Error) {
             self.diagnostics.push_labeled(
               "type::mismatch",
               format!("field `{}` of `{}` has the wrong type", field, struct_name),

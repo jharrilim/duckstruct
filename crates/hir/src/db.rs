@@ -104,6 +104,8 @@ pub struct Database {
   callbacks: Vec<crate::expr::CallbackSig>,
   /// It has an `extern` block: the prelude's part for them (`Ptr`) is added.
   pub(crate) has_extern: bool,
+  /// Whether it has an `extern "js"` block, whose promises can fail as the browser's do.
+  pub(crate) has_extern_js: bool,
   /// The prelude is being lowered: its `extern` block may use the runtime's functions.
   lowering_prelude: bool,
   /// The calls written inside an `unsafe` block, which may read raw memory.
@@ -907,6 +909,7 @@ impl Database {
     }
     if let ast::Stmt::Extern(block) = ast {
       if block.is_js() {
+        self.has_extern_js = true;
         return self.lower_extern_js(block);
       }
       return self.lower_extern(block);
@@ -4195,6 +4198,7 @@ impl Database {
       SyntaxKind::Minus => UnaryOp::Neg,
       SyntaxKind::Bang => UnaryOp::Not,
       SyntaxKind::Tilde => UnaryOp::BitNot,
+      SyntaxKind::Ellipsis => UnaryOp::Spread,
       _ => unreachable!(),
     };
 

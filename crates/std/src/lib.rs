@@ -55,6 +55,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "cross",
     source: include_str!("js/cross.js"),
   },
+  // The classes that the browser wants of a program's functions (`Duckstruct.Lib.Classes`).
+  JsRuntimeAsset {
+    id: "classes",
+    source: include_str!("js/classes.js"),
+  },
   // `==` and `+` on values that may be arrays or objects, `xs[i]` and ranges
   // (`Duckstruct.Lib.Values`).
   JsRuntimeAsset {

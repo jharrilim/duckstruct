@@ -242,7 +242,7 @@ fn resolved(raw: Raw, package: &Path) -> Table {
 }
 
 /// `path`, from the current directory when it's inside that.
-fn shown(path: &Path) -> String {
+pub(crate) fn shown(path: &Path) -> String {
   let here = std::env::current_dir().unwrap_or_default();
   let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
   absolute
@@ -257,7 +257,7 @@ pub(crate) fn named(root: &ast::Root) -> Vec<(String, syntax::TextRange)> {
   root
     .stmts()
     .filter_map(|stmt| match stmt {
-      ast::Stmt::Extern(block) => block.library(),
+      ast::Stmt::Extern(block) if !block.is_js() => block.library(),
       _ => None,
     })
     .collect()

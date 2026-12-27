@@ -262,6 +262,11 @@ impl TyCheck {
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
     let expr = self.infer_expr(scope, expr, module_map);
+    if matches!(op, hir::UnaryOp::Spread) {
+      let ty = self.ty_db.expr(&expr).ty();
+      let op = op.into();
+      return self.ty_db.alloc(TypedExpr::Unary { op, expr, ty });
+    }
     if matches!(op, hir::UnaryOp::Neg) {
       if let Some(own) = self.infer_own_negation(scope, expr, ast, module_map) {
         return own;
@@ -310,6 +315,7 @@ impl TyCheck {
       return Ty::union(results);
     }
     match op {
+      hir::UnaryOp::Spread => expr_ty,
       hir::UnaryOp::Neg => match expr_ty {
         Ty::Number(t, _) if !t.is_signed() => {
           self.diagnostics.push(

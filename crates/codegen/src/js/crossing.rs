@@ -381,7 +381,7 @@ impl JsGenerator<'_> {
           _ => "v instanceof Uint8Array".to_string(),
         },
         Some(HostItem::Type(_)) => format!("{}.plain(v)", self.host_runtime()),
-        Some(HostItem::Any) => "true".to_string(),
+        Some(HostItem::Any | HostItem::Kept) => "true".to_string(),
         _ if hir::own_name(named(ty)?.0) == "Task" => "v instanceof Promise".to_string(),
         _ => return None,
       },
@@ -424,7 +424,12 @@ impl JsGenerator<'_> {
       .options_of(name)
       .into_iter()
       .map(|(name, js, ty, _)| {
-        let change = then(self.to_host(ty, None));
+        let is_kept = matches!(ty, TypeExpr::Named { path, .. }
+          if matches!(self.host_item(&path[0]), Some(HostItem::Kept)));
+        let change = match is_kept {
+          true => ", null".to_string(),
+          false => then(self.to_host(ty, None)),
+        };
         format!("{}: [{}{}]", js_field(name), js_string(js, '"'), change)
       })
       .collect();

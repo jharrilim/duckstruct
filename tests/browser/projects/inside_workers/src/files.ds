@@ -1,0 +1,44 @@
+// What a dedicated worker has: where it is, files read while it waits, and errors nothing caught.
+use browser::{ worker, Blob, FileReaderSync }
+
+f say(what) = worker.post_message(what)
+
+let at = worker.location
+say(["at", at.pathname.ends_with("/files.js"), at.hash, at.search, at.protocol, at.hostname])
+say([
+  "the same",
+  at.origin == "${at.protocol}//${at.host}",
+  at.href == "${at.origin}${at.pathname}",
+])
+say(["port", "${at.hostname}:${at.port}" == at.host])
+say(["navigator", worker.navigator.on_line, worker.navigator.hardware_concurrency > 0])
+
+let reader = FileReaderSync::new()
+let blob = Blob::new(["quack"], { type: "text/plain" })
+say(["read", reader.read_as_text(blob), reader.read_as_data_url(blob)])
+say(["bytes", reader.read_as_array_buffer(blob).to_hex(), reader.read_as_binary_string(blob)])
+
+f kept(): Task<Result<_, BrowserError>> {
+  let folder = worker.navigator.storage.get_directory().await?
+  let file = folder.get_file_handle("duck.txt", { create: true }).await?
+  let open = file.create_sync_access_handle().await?
+  open.truncate(0)
+  let wrote = open.write("mallard".to_bytes(), { at: 0 })
+  open.flush()
+  open.truncate(4)
+  let size = open.get_size()
+  let read = open.read("....".to_bytes(), { at: 0 })
+  open.close()
+  say(["kept", wrote, size, read.to_text()])
+  Result::Ok { value: true }
+}
+let _ = kept().await
+
+worker.onerror = f(event) {
+  say(["an error", event is string])
+  true
+}
+worker.onmessage = f(e) {
+  say(["told", e.data])
+  worker.structured_clone(f() = 1)
+}

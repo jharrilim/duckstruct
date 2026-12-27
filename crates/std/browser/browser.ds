@@ -8,6 +8,11 @@
 pub extern "js" {
   let document: Document
   let window: Window
+  let worker: DedicatedWorkerGlobalScope = "globalThis"
+  let shared_worker: SharedWorkerGlobalScope = "globalThis"
+  let service_worker: ServiceWorkerGlobalScope = "globalThis"
+  let audio_worklet: AudioWorkletGlobalScope = "globalThis"
+  f beside(file: string): string = "!beside"
   f attempt(work: f(): _): Result<_, BrowserError> = "!attempt"
   type ElementOf = match {
     "a" => HTMLAnchorElement,
@@ -182,6 +187,10 @@ pub extern "js" {
     "autofill" => AutofillEvent,
     "auxclick" => PointerEvent,
     "availabilitychanged" => ValueEvent,
+    "backgroundfetchabort" => BackgroundFetchEvent,
+    "backgroundfetchclick" => BackgroundFetchEvent,
+    "backgroundfetchfail" => BackgroundFetchUpdateUIEvent,
+    "backgroundfetchsuccess" => BackgroundFetchUpdateUIEvent,
     "beforeinput" => InputEvent,
     "beforeinstallprompt" => BeforeInstallPromptEvent,
     "beforetoggle" => ToggleEvent,
@@ -191,6 +200,7 @@ pub extern "js" {
     "blocked" => IDBVersionChangeEvent,
     "boundary" => SpeechSynthesisEvent,
     "bufferedchange" => BufferedChangeEvent,
+    "canmakepayment" => CanMakePaymentEvent,
     "captureaction" => CaptureActionEvent,
     "capturedmousechange" => CapturedMouseEvent,
     "characterboundsupdate" => CharacterBoundsUpdateEvent,
@@ -200,8 +210,10 @@ pub extern "js" {
     "compositionstart" => CompositionEvent,
     "compositionupdate" => CompositionEvent,
     "connectionavailable" => PresentationConnectionAvailableEvent,
+    "contentdelete" => ContentIndexEvent,
     "contentvisibilityautostatechange" => ContentVisibilityAutoStateChangeEvent,
     "contextmenu" => PointerEvent,
+    "cookiechange" => ExtendableCookieChangeEvent,
     "copy" => ClipboardEvent,
     "currententrychange" => NavigationCurrentEntryChangeEvent,
     "cut" => ClipboardEvent,
@@ -221,6 +233,7 @@ pub extern "js" {
     "drop" => DragEvent,
     "encrypted" => MediaEncryptedEvent,
     "enterpictureinpicture" => PictureInPictureEvent,
+    "fetch" => FetchEvent,
     "finish" => AnimationPlaybackEvent,
     "focusin" => FocusEvent,
     "focusout" => FocusEvent,
@@ -238,8 +251,10 @@ pub extern "js" {
     "input" => InputEvent,
     "inputreport" => HIDInputReportEvent,
     "inputsourceschange" => XRInputSourcesChangeEvent,
+    "install" => InstallEvent,
     "installresult" => InstallResultEvent,
     "keydown" => KeyboardEvent,
+    "keyframerequest" => KeyFrameRequestEvent,
     "keypress" => KeyboardEvent,
     "keyup" => KeyboardEvent,
     "leavepictureinpicture" => PictureInPictureEvent,
@@ -263,6 +278,8 @@ pub extern "js" {
     "navigateerror" => ErrorEvent,
     "navnotarget" => NavigationEvent,
     "nomatch" => SpeechRecognitionEvent,
+    "notificationclick" => NotificationEvent,
+    "notificationclose" => NotificationEvent,
     "overscrollcancel" => OverscrollEvent,
     "overscrollchanging" => OverscrollEvent,
     "overscrollend" => OverscrollEvent,
@@ -274,6 +291,8 @@ pub extern "js" {
     "paste" => ClipboardEvent,
     "payerdetailchange" => PaymentRequestUpdateEvent,
     "paymentmethodchange" => PaymentMethodChangeEvent,
+    "paymentrequest" => PaymentRequestEvent,
+    "periodicsync" => PeriodicSyncEvent,
     "pointercancel" => PointerEvent,
     "pointerdown" => PointerEvent,
     "pointerenter" => PointerEvent,
@@ -287,11 +306,14 @@ pub extern "js" {
     "portalactivate" => PortalActivateEvent,
     "prioritychange" => TaskPriorityChangeEvent,
     "processorerror" => ErrorEvent,
+    "push" => PushEvent,
+    "pushsubscriptionchange" => PushSubscriptionChangeEvent,
     "redraw" => XRLayerEvent,
     "rejectionhandled" => PromiseRejectionEvent,
     "remove" => AnimationPlaybackEvent,
     "repeat" => TimeEvent,
     "result" => SpeechRecognitionEvent,
+    "rtctransform" => RTCTransformEvent,
     "securitypolicyviolation" => SecurityPolicyViolationEvent,
     "selectend" => XRInputSourceEvent,
     "shippingaddresschange" => PaymentRequestUpdateEvent,
@@ -301,6 +323,7 @@ pub extern "js" {
     "squeezestart" => XRInputSourceEvent,
     "storage" => StorageEvent,
     "submit" => SubmitEvent,
+    "sync" => SyncEvent,
     "textInput" => TextEvent,
     "textformatupdate" => TextFormatUpdateEvent,
     "textupdate" => TextUpdateEvent,
@@ -342,6 +365,10 @@ pub extern "js" {
     "autofill" => AutofillEvent,
     "auxclick" => PointerEvent,
     "availabilitychanged" => ValueEvent,
+    "backgroundfetchabort" => BackgroundFetchEvent,
+    "backgroundfetchclick" => BackgroundFetchEvent,
+    "backgroundfetchfail" => BackgroundFetchUpdateUIEvent,
+    "backgroundfetchsuccess" => BackgroundFetchUpdateUIEvent,
     "beforeinput" => InputEvent,
     "beforeinstallprompt" => BeforeInstallPromptEvent,
     "beforetoggle" => ToggleEvent,
@@ -352,6 +379,7 @@ pub extern "js" {
     "blur" => FocusEvent,
     "boundary" => SpeechSynthesisEvent,
     "bufferedchange" => BufferedChangeEvent,
+    "canmakepayment" => CanMakePaymentEvent,
     "captureaction" => CaptureActionEvent,
     "capturedmousechange" => CapturedMouseEvent,
     "characterboundsupdate" => CharacterBoundsUpdateEvent,
@@ -362,8 +390,10 @@ pub extern "js" {
     "compositionstart" => CompositionEvent,
     "compositionupdate" => CompositionEvent,
     "connectionavailable" => PresentationConnectionAvailableEvent,
+    "contentdelete" => ContentIndexEvent,
     "contentvisibilityautostatechange" => ContentVisibilityAutoStateChangeEvent,
     "contextmenu" => PointerEvent,
+    "cookiechange" => ExtendableCookieChangeEvent,
     "copy" => ClipboardEvent,
     "currententrychange" => NavigationCurrentEntryChangeEvent,
     "cut" => ClipboardEvent,
@@ -384,6 +414,7 @@ pub extern "js" {
     "encrypted" => MediaEncryptedEvent,
     "end" => TimeEvent,
     "enterpictureinpicture" => PictureInPictureEvent,
+    "fetch" => FetchEvent,
     "finish" => AnimationPlaybackEvent,
     "focus" => FocusEvent,
     "focusin" => FocusEvent,
@@ -401,8 +432,10 @@ pub extern "js" {
     "icecandidatepairremove" => RTCIceCandidatePairEvent,
     "inputreport" => HIDInputReportEvent,
     "inputsourceschange" => XRInputSourcesChangeEvent,
+    "install" => InstallEvent,
     "installresult" => InstallResultEvent,
     "keydown" => KeyboardEvent,
+    "keyframerequest" => KeyFrameRequestEvent,
     "keypress" => KeyboardEvent,
     "keyup" => KeyboardEvent,
     "leavepictureinpicture" => PictureInPictureEvent,
@@ -427,6 +460,8 @@ pub extern "js" {
     "navigateerror" => ErrorEvent,
     "navnotarget" => NavigationEvent,
     "nomatch" => SpeechRecognitionEvent,
+    "notificationclick" => NotificationEvent,
+    "notificationclose" => NotificationEvent,
     "overscrollcancel" => OverscrollEvent,
     "overscrollchanging" => OverscrollEvent,
     "overscrollend" => OverscrollEvent,
@@ -438,6 +473,8 @@ pub extern "js" {
     "paste" => ClipboardEvent,
     "payerdetailchange" => PaymentRequestUpdateEvent,
     "paymentmethodchange" => PaymentMethodChangeEvent,
+    "paymentrequest" => PaymentRequestEvent,
+    "periodicsync" => PeriodicSyncEvent,
     "pointercancel" => PointerEvent,
     "pointerdown" => PointerEvent,
     "pointerenter" => PointerEvent,
@@ -451,11 +488,14 @@ pub extern "js" {
     "portalactivate" => PortalActivateEvent,
     "prioritychange" => TaskPriorityChangeEvent,
     "processorerror" => ErrorEvent,
+    "push" => PushEvent,
+    "pushsubscriptionchange" => PushSubscriptionChangeEvent,
     "redraw" => XRLayerEvent,
     "rejectionhandled" => PromiseRejectionEvent,
     "remove" => AnimationPlaybackEvent,
     "repeat" => TimeEvent,
     "result" => SpeechRecognitionEvent,
+    "rtctransform" => RTCTransformEvent,
     "securitypolicyviolation" => SecurityPolicyViolationEvent,
     "selectend" => XRInputSourceEvent,
     "shippingaddresschange" => PaymentRequestUpdateEvent,
@@ -465,6 +505,187 @@ pub extern "js" {
     "squeezestart" => XRInputSourceEvent,
     "storage" => StorageEvent,
     "submit" => SubmitEvent,
+    "sync" => SyncEvent,
+    "textInput" => TextEvent,
+    "textformatupdate" => TextFormatUpdateEvent,
+    "textupdate" => TextUpdateEvent,
+    "timeout" => ProgressEvent,
+    "toggle" => ToggleEvent,
+    "tonechange" => RTCDTMFToneChangeEvent,
+    "toolactivated" => ToolActivatedEvent,
+    "toolcancel" => ToolCancelEvent,
+    "touchcancel" => TouchEvent,
+    "touchend" => TouchEvent,
+    "touchmove" => TouchEvent,
+    "touchstart" => TouchEvent,
+    "trackedsourceschange" => XRInputSourcesChangeEvent,
+    "transitioncancel" => TransitionEvent,
+    "transitionend" => TransitionEvent,
+    "transitionrun" => TransitionEvent,
+    "transitionstart" => TransitionEvent,
+    "uncapturederror" => GPUUncapturedErrorEvent,
+    "unhandledrejection" => PromiseRejectionEvent,
+    "upgradeneeded" => IDBVersionChangeEvent,
+    "versionchange" => IDBVersionChangeEvent,
+    "visibilitymaskchange" => XRVisibilityMaskChangeEvent,
+    "webglcontextcreationerror" => WebGLContextEvent,
+    "webglcontextlost" => WebGLContextEvent,
+    "webglcontextrestored" => WebGLContextEvent,
+    "wheel" => WheelEvent,
+    _ => Event,
+  }
+  type ServiceWorkerEventOf = match {
+    "DOMActivate" => UIEvent,
+    "DOMFocusIn" => FocusEvent,
+    "DOMFocusOut" => FocusEvent,
+    "activate" => ExtendableEvent,
+    "advertisementreceived" => BluetoothAdvertisingEvent,
+    "animationcancel" => AnimationEvent,
+    "animationend" => AnimationEvent,
+    "animationiteration" => AnimationEvent,
+    "animationstart" => AnimationEvent,
+    "audioprocess" => AudioProcessingEvent,
+    "autofill" => AutofillEvent,
+    "auxclick" => PointerEvent,
+    "availabilitychanged" => ValueEvent,
+    "backgroundfetchabort" => BackgroundFetchEvent,
+    "backgroundfetchclick" => BackgroundFetchEvent,
+    "backgroundfetchfail" => BackgroundFetchUpdateUIEvent,
+    "backgroundfetchsuccess" => BackgroundFetchUpdateUIEvent,
+    "beforeinput" => InputEvent,
+    "beforeinstallprompt" => BeforeInstallPromptEvent,
+    "beforetoggle" => ToggleEvent,
+    "beforeunload" => BeforeUnloadEvent,
+    "beforexrselect" => XRSessionEvent,
+    "begin" => TimeEvent,
+    "blocked" => IDBVersionChangeEvent,
+    "boundary" => SpeechSynthesisEvent,
+    "bufferedchange" => BufferedChangeEvent,
+    "canmakepayment" => CanMakePaymentEvent,
+    "captureaction" => CaptureActionEvent,
+    "capturedmousechange" => CapturedMouseEvent,
+    "characterboundsupdate" => CharacterBoundsUpdateEvent,
+    "clipboardchange" => ClipboardChangeEvent,
+    "command" => CommandEvent,
+    "compositionend" => CompositionEvent,
+    "compositionstart" => CompositionEvent,
+    "compositionupdate" => CompositionEvent,
+    "connectionavailable" => PresentationConnectionAvailableEvent,
+    "contentdelete" => ContentIndexEvent,
+    "contentvisibilityautostatechange" => ContentVisibilityAutoStateChangeEvent,
+    "contextmenu" => PointerEvent,
+    "cookiechange" => ExtendableCookieChangeEvent,
+    "copy" => ClipboardEvent,
+    "currententrychange" => NavigationCurrentEntryChangeEvent,
+    "cut" => ClipboardEvent,
+    "dataavailable" => BlobEvent,
+    "datachannel" => RTCDataChannelEvent,
+    "dblclick" => MouseEvent,
+    "devicemotion" => DeviceMotionEvent,
+    "deviceorientation" => DeviceOrientationEvent,
+    "deviceorientationabsolute" => DeviceOrientationEvent,
+    "downloadprogress" => ProgressEvent,
+    "drag" => DragEvent,
+    "dragend" => DragEvent,
+    "dragenter" => DragEvent,
+    "dragleave" => DragEvent,
+    "dragover" => DragEvent,
+    "dragstart" => DragEvent,
+    "drop" => DragEvent,
+    "encrypted" => MediaEncryptedEvent,
+    "enterpictureinpicture" => PictureInPictureEvent,
+    "fetch" => FetchEvent,
+    "finish" => AnimationPlaybackEvent,
+    "focusin" => FocusEvent,
+    "focusout" => FocusEvent,
+    "formdata" => FormDataEvent,
+    "frameratechange" => XRSessionEvent,
+    "gamepadconnected" => GamepadEvent,
+    "gamepaddisconnected" => GamepadEvent,
+    "gotpointercapture" => PointerEvent,
+    "hashchange" => HashChangeEvent,
+    "icecandidate" => RTCPeerConnectionIceEvent,
+    "icecandidateerror" => RTCPeerConnectionIceErrorEvent,
+    "icecandidatepairadd" => RTCIceCandidatePairEvent,
+    "icecandidatepairnominate" => RTCIceCandidatePairEvent,
+    "icecandidatepairremove" => RTCIceCandidatePairEvent,
+    "input" => InputEvent,
+    "inputreport" => HIDInputReportEvent,
+    "inputsourceschange" => XRInputSourcesChangeEvent,
+    "install" => InstallEvent,
+    "installresult" => InstallResultEvent,
+    "keydown" => KeyboardEvent,
+    "keyframerequest" => KeyFrameRequestEvent,
+    "keypress" => KeyboardEvent,
+    "keyup" => KeyboardEvent,
+    "leavepictureinpicture" => PictureInPictureEvent,
+    "loadend" => ProgressEvent,
+    "loading" => FontFaceSetLoadEvent,
+    "loadingdone" => FontFaceSetLoadEvent,
+    "loadingerror" => FontFaceSetLoadEvent,
+    "lostpointercapture" => PointerEvent,
+    "mark" => SpeechSynthesisEvent,
+    "message" => ExtendableMessageEvent,
+    "messageerror" => ExtendableMessageEvent,
+    "midimessage" => MIDIMessageEvent,
+    "mousedown" => MouseEvent,
+    "mouseenter" => MouseEvent,
+    "mouseleave" => MouseEvent,
+    "mousemove" => MouseEvent,
+    "mouseout" => MouseEvent,
+    "mouseover" => MouseEvent,
+    "mouseup" => MouseEvent,
+    "navbeforefocus" => NavigationEvent,
+    "navigate" => NavigateEvent,
+    "navigateerror" => ErrorEvent,
+    "navnotarget" => NavigationEvent,
+    "nomatch" => SpeechRecognitionEvent,
+    "notificationclick" => NotificationEvent,
+    "notificationclose" => NotificationEvent,
+    "overscrollcancel" => OverscrollEvent,
+    "overscrollchanging" => OverscrollEvent,
+    "overscrollend" => OverscrollEvent,
+    "overscrollstart" => OverscrollEvent,
+    "pagehide" => PageTransitionEvent,
+    "pagereveal" => PageRevealEvent,
+    "pageshow" => PageTransitionEvent,
+    "pageswap" => PageSwapEvent,
+    "paste" => ClipboardEvent,
+    "payerdetailchange" => PaymentRequestUpdateEvent,
+    "paymentmethodchange" => PaymentMethodChangeEvent,
+    "paymentrequest" => PaymentRequestEvent,
+    "periodicsync" => PeriodicSyncEvent,
+    "pointercancel" => PointerEvent,
+    "pointerdown" => PointerEvent,
+    "pointerenter" => PointerEvent,
+    "pointerleave" => PointerEvent,
+    "pointermove" => PointerEvent,
+    "pointerout" => PointerEvent,
+    "pointerover" => PointerEvent,
+    "pointerrawupdate" => PointerEvent,
+    "pointerup" => PointerEvent,
+    "popstate" => PopStateEvent,
+    "portalactivate" => PortalActivateEvent,
+    "prioritychange" => TaskPriorityChangeEvent,
+    "processorerror" => ErrorEvent,
+    "push" => PushEvent,
+    "pushsubscriptionchange" => PushSubscriptionChangeEvent,
+    "redraw" => XRLayerEvent,
+    "rejectionhandled" => PromiseRejectionEvent,
+    "remove" => AnimationPlaybackEvent,
+    "repeat" => TimeEvent,
+    "result" => SpeechRecognitionEvent,
+    "rtctransform" => RTCTransformEvent,
+    "securitypolicyviolation" => SecurityPolicyViolationEvent,
+    "selectend" => XRInputSourceEvent,
+    "shippingaddresschange" => PaymentRequestUpdateEvent,
+    "shippingoptionchange" => PaymentRequestUpdateEvent,
+    "squeeze" => XRInputSourceEvent,
+    "squeezeend" => XRInputSourceEvent,
+    "squeezestart" => XRInputSourceEvent,
+    "storage" => StorageEvent,
+    "submit" => SubmitEvent,
+    "sync" => SyncEvent,
     "textInput" => TextEvent,
     "textformatupdate" => TextFormatUpdateEvent,
     "textupdate" => TextUpdateEvent,
@@ -815,11 +1036,24 @@ pub extern "js" {
   type AudioWorklet: Worklet {
     let port: MessagePort
   }
+  type AudioWorkletGlobalScope {
+    let performance: WorkletPerformance
+    f register_processor(self, name: string, processor: AudioProcessor) = "!registerProcessor"
+    let current_frame: f64 = "currentFrame"
+    let current_time: f64 = "currentTime"
+    let sample_rate: f64 = "sampleRate"
+    let render_quantum_size: u32 = "renderQuantumSize"
+    let port: MessagePort
+  }
   type AudioWorkletNode: AudioNode {
     f new(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode
     let parameters: AudioParamMap
     let port: MessagePort
     onprocessorerror: Option<f(ErrorEvent)>
+  }
+  type AudioWorkletProcessor {
+    f new(): AudioWorkletProcessor
+    let port: MessagePort
   }
   type AuthenticatorAssertionResponse: AuthenticatorResponse {
     let authenticator_data: ArrayBuffer = "authenticatorData"
@@ -840,6 +1074,10 @@ pub extern "js" {
     f new(type: string, event_init_dict?: AutofillEventInit): AutofillEvent
     let autofill_values: [AutofillValueEntry] = "autofillValues"
     let refill: Option<f()>
+  }
+  type BackgroundFetchEvent: ExtendableEvent {
+    f new(type: string, init: BackgroundFetchEventInit): BackgroundFetchEvent
+    let registration: BackgroundFetchRegistration
   }
   type BackgroundFetchManager {
     f fetch(self, id: string, requests: Request | string | [Request | string], options?: BackgroundFetchOptions): Task<Result<BackgroundFetchRegistration, BrowserError>>
@@ -863,6 +1101,10 @@ pub extern "js" {
     f abort(self): Task<Result<boolean, BrowserError>>
     f match(self, request: Request | string, options?: CacheQueryOptions): Task<Result<BackgroundFetchRecord, BrowserError>>
     f match_all(self, request?: Request | string, options?: CacheQueryOptions): Task<Result<[BackgroundFetchRecord], BrowserError>> = "matchAll"
+  }
+  type BackgroundFetchUpdateUIEvent: BackgroundFetchEvent {
+    f new(type: string, init: BackgroundFetchEventInit): BackgroundFetchUpdateUIEvent
+    f update_ui(self, options?: BackgroundFetchUIOptions): Task<Result<_, BrowserError>> = "updateUI"
   }
   type BarProp {
     let visible: boolean
@@ -2530,6 +2772,10 @@ pub extern "js" {
     f delete(self, cache_name: string): Task<Result<boolean, BrowserError>>
     f keys(self): Task<Result<[string], BrowserError>>
   }
+  type CanMakePaymentEvent: ExtendableEvent {
+    f new(type: string): CanMakePaymentEvent
+    f respond_with(self, can_make_payment_response: boolean | Task<boolean>) = "respondWith"
+  }
   type CanvasCaptureMediaStreamTrack: MediaStreamTrack {
     let canvas: HTMLCanvasElement
     f request_frame(self) = "requestFrame"
@@ -2694,6 +2940,21 @@ pub extern "js" {
     f replace_with(self, nodes: ...(Node | string)) = "replaceWith"
     f remove(self)
   }
+  type Client {
+    let lifecycle_state: ClientLifecycleState = "lifecycleState"
+    let url: string
+    let frame_type: FrameType = "frameType"
+    let id: string
+    let type: ClientType
+    f post_message(self, message: JsValue, transfer: [JsValue]) = "postMessage"
+    f post_message(self, message: JsValue, options?: StructuredSerializeOptions) = "postMessage"
+  }
+  type Clients {
+    f get(self, id: string): Task<Result<Option<Client>, BrowserError>>
+    f match_all(self, options?: ClientQueryOptions): Task<Result<[Client], BrowserError>> = "matchAll"
+    f open_window(self, url: string): Task<Result<Option<WindowClient>, BrowserError>> = "openWindow"
+    f claim(self): Task<Result<_, BrowserError>>
+  }
   type Clipboard: EventTarget {
     f read(self, formats?: ClipboardUnsanitizedFormats): Task<Result<[ClipboardItem], BrowserError>>
     f read_text(self): Task<Result<string, BrowserError>> = "readText"
@@ -2777,6 +3038,10 @@ pub extern "js" {
     f add(self, description: ContentDescription): Task<Result<_, BrowserError>>
     f delete(self, id: string): Task<Result<_, BrowserError>>
     f get_all(self): Task<Result<[ContentDescription], BrowserError>> = "getAll"
+  }
+  type ContentIndexEvent: ExtendableEvent {
+    f new(type: string, init: ContentIndexEventInit): ContentIndexEvent
+    let id: string
   }
   type ContentVisibilityAutoStateChangeEvent: Event {
     f new(type: string, event_init_dict?: ContentVisibilityAutoStateChangeEventInit): ContentVisibilityAutoStateChangeEvent
@@ -2864,7 +3129,7 @@ pub extern "js" {
   }
   type CustomElementRegistry {
     f new(): CustomElementRegistry
-    f define(self, name: string, constructor: f(): HTMLElement, options?: ElementDefinitionOptions)
+    f define(self, name: string, element: ElementClass, options?: ElementDefinitionOptions) = "!define"
     f get(self, name: string): Option<f(): HTMLElement>
     f get_name(self, constructor: f(): HTMLElement): Option<string> = "getName"
     f when_defined(self, name: string): Task<Result<f(): HTMLElement, BrowserError>> = "whenDefined"
@@ -3130,6 +3395,17 @@ pub extern "js" {
     f new(format: CompressionFormat): DecompressionStream
     let readable: ReadableStream
     let writable: WritableStream
+  }
+  type DedicatedWorkerGlobalScope: WorkerGlobalScope {
+    let name: string
+    f post_message(self, message: JsValue, transfer: [JsValue]) = "postMessage"
+    f post_message(self, message: JsValue, options?: StructuredSerializeOptions) = "postMessage"
+    f close(self)
+    onrtctransform: Option<f(RTCTransformEvent)>
+    f request_animation_frame(self, callback: f(f64)): u32 = "requestAnimationFrame"
+    f cancel_animation_frame(self, handle: u32) = "cancelAnimationFrame"
+    onmessage: Option<f(MessageEvent)>
+    onmessageerror: Option<f(MessageEvent)>
   }
   type DelayNode: AudioNode {
     f new(context: BaseAudioContext, options?: DelayOptions): DelayNode
@@ -3923,6 +4199,23 @@ pub extern "js" {
     f is(self, exception_tag: WebAssemblyTag): boolean
     let stack: Option<string>
   }
+  type ExtendableCookieChangeEvent: ExtendableEvent {
+    f new(type: string, event_init_dict?: ExtendableCookieChangeEventInit): ExtendableCookieChangeEvent
+    let changed: [CookieListItem]
+    let deleted: [CookieListItem]
+  }
+  type ExtendableEvent: Event {
+    f new(type: string, event_init_dict?: ExtendableEventInit): ExtendableEvent
+    f wait_until(self, f: Task<JsValue>) = "waitUntil"
+  }
+  type ExtendableMessageEvent: ExtendableEvent {
+    f new(type: string, event_init_dict?: ExtendableMessageEventInit): ExtendableMessageEvent
+    let data: JsValue
+    let origin: string
+    let last_event_id: string = "lastEventId"
+    let source: Option<Client | ServiceWorker | MessagePort>
+    let ports: [MessagePort]
+  }
   type External {
     f add_search_provider(self) = "AddSearchProvider"
     f is_search_provider_installed(self) = "IsSearchProviderInstalled"
@@ -3952,6 +4245,16 @@ pub extern "js" {
   type FencedFrameConfig {
     f new(url: string): FencedFrameConfig
     f set_shared_storage_context(self, context_string: string) = "setSharedStorageContext"
+  }
+  type FetchEvent: ExtendableEvent {
+    f new(type: string, event_init_dict: FetchEventInit): FetchEvent
+    let request: Request
+    let preload_response: Task<Result<JsValue, BrowserError>> = "preloadResponse"
+    let client_id: string = "clientId"
+    let resulting_client_id: string = "resultingClientId"
+    let replaces_client_id: string = "replacesClientId"
+    let handled: Task<Result<_, BrowserError>>
+    f respond_with(self, r: Response | Task<Response>) = "respondWith"
   }
   type FetchLaterResult {
     let activated: boolean
@@ -3987,6 +4290,13 @@ pub extern "js" {
     onerror: Option<f(ProgressEvent)>
     onloadend: Option<f(ProgressEvent)>
   }
+  type FileReaderSync {
+    f new(): FileReaderSync
+    f read_as_array_buffer(self, blob: Blob): ArrayBuffer = "readAsArrayBuffer"
+    f read_as_binary_string(self, blob: Blob): string = "readAsBinaryString"
+    f read_as_text(self, blob: Blob, encoding?: string): string = "readAsText"
+    f read_as_data_url(self, blob: Blob): string = "readAsDataURL"
+  }
   type FileSystem {
     let name: string
     let root: FileSystemDirectoryEntry
@@ -4020,6 +4330,7 @@ pub extern "js" {
   type FileSystemFileHandle: FileSystemHandle {
     f get_file(self): Task<Result<File, BrowserError>> = "getFile"
     f create_writable(self, options?: FileSystemCreateWritableOptions): Task<Result<FileSystemWritableFileStream, BrowserError>> = "createWritable"
+    f create_sync_access_handle(self): Task<Result<FileSystemSyncAccessHandle, BrowserError>> = "createSyncAccessHandle"
   }
   type FileSystemHandle {
     f query_permission(self, descriptor?: FileSystemHandlePermissionDescriptor): Task<Result<PermissionState, BrowserError>> = "queryPermission"
@@ -4027,6 +4338,14 @@ pub extern "js" {
     let kind: FileSystemHandleKind
     let name: string
     f is_same_entry(self, other: FileSystemHandle): Task<Result<boolean, BrowserError>> = "isSameEntry"
+  }
+  type FileSystemSyncAccessHandle {
+    f read(self, buffer: BufferSource, options?: FileSystemReadWriteOptions): Filled<buffer>
+    f write(self, buffer: BufferSource, options?: FileSystemReadWriteOptions): f64
+    f truncate(self, new_size: f64)
+    f get_size(self): f64 = "getSize"
+    f flush(self)
+    f close(self)
   }
   type FileSystemWritableFileStream: WritableStream {
     f write(self, data: BufferSource | Blob | string | WriteParams): Task<Result<_, BrowserError>>
@@ -6015,6 +6334,10 @@ pub extern "js" {
     let is_composing: boolean = "isComposing"
     let input_type: string = "inputType"
   }
+  type InstallEvent: ExtendableEvent {
+    f new(type: string, event_init_dict?: ExtendableEventInit): InstallEvent
+    f add_routes(self, rules: RouterRule | [RouterRule]): Task<Result<_, BrowserError>> = "addRoutes"
+  }
   type InstallResultEvent: Event {
     f new(type: string, event_init_dict?: InstallResultEventInit): InstallResultEvent
     let result: InstallResult
@@ -6057,6 +6380,10 @@ pub extern "js" {
   }
   type KHR_parallel_shader_compile {
     let COMPLETION_STATUS_KHR: u32
+  }
+  type KeyFrameRequestEvent: Event {
+    f new(type: string, rid?: string): KeyFrameRequestEvent
+    let rid: Option<string>
   }
   type Keyboard: EventTarget {
     f lock(self, key_codes?: [string]): Task<Result<_, BrowserError>>
@@ -6680,6 +7007,7 @@ pub extern "js" {
   }
   type MediaSource: EventTarget {
     f new(): MediaSource
+    let handle: MediaSourceHandle
     let source_buffers: SourceBufferList = "sourceBuffers"
     let active_source_buffers: SourceBufferList = "activeSourceBuffers"
     let ready_state: ReadyState = "readyState"
@@ -6767,6 +7095,12 @@ pub extern "js" {
   }
   type MediaStreamTrackHandle {
     f new(track: MediaStreamTrack): MediaStreamTrackHandle
+  }
+  type MediaStreamTrackProcessor {
+    f new(init: MediaStreamTrackProcessorInit): MediaStreamTrackProcessor
+    let readable: ReadableStream
+    let discarded_frames: f64 = "discardedFrames"
+    let total_frames: f64 = "totalFrames"
   }
   type MediaStreamTrackVideoStats {
     let delivered_frames: f64 = "deliveredFrames"
@@ -7248,6 +7582,11 @@ pub extern "js" {
     let actions: [NotificationAction]
     f close(self)
   }
+  type NotificationEvent: ExtendableEvent {
+    f new(type: string, event_init_dict: NotificationEventInit): NotificationEvent
+    let notification: Notification
+    let action: string
+  }
   type OES_draw_buffers_indexed {
     f enablei_oes(self, target: u32, index: u32) = "enableiOES"
     f disablei_oes(self, target: u32, index: u32) = "disableiOES"
@@ -7530,6 +7869,22 @@ pub extern "js" {
     f secure_payment_confirmation_availability(): Task<Result<SecurePaymentConfirmationAvailability, BrowserError>> = "securePaymentConfirmationAvailability"
     f get_secure_payment_confirmation_capabilities(): Task<Result<Map<string, boolean>, BrowserError>> = "getSecurePaymentConfirmationCapabilities"
   }
+  type PaymentRequestEvent: ExtendableEvent {
+    f new(type: string, event_init_dict?: PaymentRequestEventInit): PaymentRequestEvent
+    let top_origin: string = "topOrigin"
+    let payment_request_origin: string = "paymentRequestOrigin"
+    let payment_request_id: string = "paymentRequestId"
+    let method_data: [PaymentMethodData] = "methodData"
+    let total: JsValue
+    let modifiers: [PaymentDetailsModifier]
+    let payment_options: Option<JsValue> = "paymentOptions"
+    let shipping_options: Option<[PaymentShippingOption]> = "shippingOptions"
+    f open_window(self, url: string): Task<Result<Option<WindowClient>, BrowserError>> = "openWindow"
+    f change_payment_method(self, method_name: string, method_details?: Option<JsValue>): Task<Result<Option<PaymentRequestDetailsUpdate>, BrowserError>> = "changePaymentMethod"
+    f change_shipping_address(self, shipping_address?: AddressInit): Task<Result<Option<PaymentRequestDetailsUpdate>, BrowserError>> = "changeShippingAddress"
+    f change_shipping_option(self, shipping_option: string): Task<Result<Option<PaymentRequestDetailsUpdate>, BrowserError>> = "changeShippingOption"
+    f respond_with(self, handler_response_promise: PaymentHandlerResponse | Task<PaymentHandlerResponse>) = "respondWith"
+  }
   type PaymentRequestUpdateEvent: Event {
     f new(type: string, event_init_dict?: PaymentRequestUpdateEventInit): PaymentRequestUpdateEvent
     f update_with(self, details_promise: PaymentDetailsUpdate | Task<PaymentDetailsUpdate>) = "updateWith"
@@ -7785,6 +8140,10 @@ pub extern "js" {
     let value: PerformanceTimingConfidenceValue
     f to_json(self): JsValue = "toJSON"
   }
+  type PeriodicSyncEvent: ExtendableEvent {
+    f new(type: string, init: PeriodicSyncEventInit): PeriodicSyncEvent
+    let tag: string
+  }
   type PeriodicSyncManager {
     f register(self, tag: string, options?: BackgroundSyncOptions): Task<Result<_, BrowserError>>
     f get_tags(self): Task<Result<[string], BrowserError>> = "getTags"
@@ -8008,11 +8367,23 @@ pub extern "js" {
     f signal_all_accepted_credentials(options: AllAcceptedCredentialsOptions): Task<Result<_, BrowserError>> = "signalAllAcceptedCredentials"
     f signal_current_user_details(options: CurrentUserDetailsOptions): Task<Result<_, BrowserError>> = "signalCurrentUserDetails"
   }
+  type PushEvent: ExtendableEvent {
+    f new(type: string, event_init_dict?: PushEventInit): PushEvent
+    let data: Option<PushMessageData>
+    let notification: Option<Notification>
+  }
   type PushManager {
     let ::supported_content_encodings: [string] = "supportedContentEncodings"
     f subscribe(self, options?: PushSubscriptionOptionsInit): Task<Result<PushSubscription, BrowserError>>
     f get_subscription(self): Task<Result<Option<PushSubscription>, BrowserError>> = "getSubscription"
     f permission_state(self, options?: PushSubscriptionOptionsInit): Task<Result<PermissionState, BrowserError>> = "permissionState"
+  }
+  type PushMessageData {
+    f array_buffer(self): ArrayBuffer = "arrayBuffer"
+    f blob(self): Blob
+    f bytes(self): Uint8Array
+    f json(self): JsValue
+    f text(self): string
   }
   type PushSubscription {
     let endpoint: string
@@ -8021,6 +8392,11 @@ pub extern "js" {
     f get_key(self, name: PushEncryptionKeyName): Option<ArrayBuffer> = "getKey"
     f unsubscribe(self): Task<Result<boolean, BrowserError>>
     f to_json(self): PushSubscriptionJSON = "toJSON"
+  }
+  type PushSubscriptionChangeEvent: ExtendableEvent {
+    f new(type: string, event_init_dict?: PushSubscriptionChangeEventInit): PushSubscriptionChangeEvent
+    let new_subscription: Option<PushSubscription> = "newSubscription"
+    let old_subscription: Option<PushSubscription> = "oldSubscription"
   }
   type PushSubscriptionOptions {
     let user_visible_only: boolean = "userVisibleOnly"
@@ -8259,6 +8635,14 @@ pub extern "js" {
   type RTCRtpScriptTransform {
     f new(worker_or_worker_and_parameters: Worker | WorkerAndParameters, options?: JsValue, transfer?: [JsValue]): RTCRtpScriptTransform
   }
+  type RTCRtpScriptTransformer: EventTarget {
+    let readable: ReadableStream
+    f generate_key_frame(self, rid?: string): Task<Result<_, BrowserError>> = "generateKeyFrame"
+    f send_key_frame_request(self): Task<Result<_, BrowserError>> = "sendKeyFrameRequest"
+    let writable: WritableStream
+    onkeyframerequest: Option<f(KeyFrameRequestEvent)>
+    let options: JsValue
+  }
   type RTCRtpSender {
     transform: Option<RTCRtpSFrameEncryptor | RTCRtpScriptTransform>
     f disable_hardware_encoding() = "disableHardwareEncoding"
@@ -8309,6 +8693,9 @@ pub extern "js" {
     let track: MediaStreamTrack
     let streams: [MediaStream]
     let transceiver: RTCRtpTransceiver
+  }
+  type RTCTransformEvent: Event {
+    let transformer: RTCRtpScriptTransformer
   }
   type RadioNodeList: NodeList {
     value: string
@@ -9602,6 +9989,35 @@ pub extern "js" {
     onmessage: Option<f(MessageEvent)>
     onmessageerror: Option<f(MessageEvent)>
   }
+  type ServiceWorkerGlobalScope: WorkerGlobalScope {
+    onbackgroundfetchsuccess: Option<f(BackgroundFetchUpdateUIEvent)>
+    onbackgroundfetchfail: Option<f(BackgroundFetchUpdateUIEvent)>
+    onbackgroundfetchabort: Option<f(BackgroundFetchEvent)>
+    onbackgroundfetchclick: Option<f(BackgroundFetchEvent)>
+    onsync: Option<f(SyncEvent)>
+    oncontentdelete: Option<f(ContentIndexEvent)>
+    let cookie_store: CookieStore = "cookieStore"
+    oncookiechange: Option<f(ExtendableCookieChangeEvent)>
+    onnotificationclick: Option<f(NotificationEvent)>
+    onnotificationclose: Option<f(NotificationEvent)>
+    onperiodicsync: Option<f(PeriodicSyncEvent)>
+    onpush: Option<f(PushEvent)>
+    onpushsubscriptionchange: Option<f(PushSubscriptionChangeEvent)>
+    let clients: Clients
+    let registration: ServiceWorkerRegistration
+    let service_worker: ServiceWorker = "serviceWorker"
+    f skip_waiting(self): Task<Result<_, BrowserError>> = "skipWaiting"
+    oninstall: Option<f(InstallEvent)>
+    onactivate: Option<f(ExtendableEvent)>
+    onfetch: Option<f(FetchEvent)>
+    onmessage: Option<f(ExtendableMessageEvent)>
+    onmessageerror: Option<f(ExtendableMessageEvent)>
+    oncanmakepayment: Option<f(CanMakePaymentEvent)>
+    onpaymentrequest: Option<f(PaymentRequestEvent)>
+    browser: Browser
+    f add_event_listener(self, type: string, callback: f(ServiceWorkerEventOf<type>), options?: AddEventListenerOptions | boolean) = "addEventListener"
+    f remove_event_listener(self, type: string, callback: f(ServiceWorkerEventOf<type>), options?: EventListenerOptions | boolean) = "removeEventListener"
+  }
   type ServiceWorkerRegistration: EventTarget {
     let background_fetch: BackgroundFetchManager = "backgroundFetch"
     let sync: SyncManager
@@ -9661,6 +10077,11 @@ pub extern "js" {
     f new(script_url: string | TrustedScriptURL, options?: string | SharedWorkerOptions): SharedWorker
     let port: MessagePort
     onerror: Option<f(Event)>
+  }
+  type SharedWorkerGlobalScope: WorkerGlobalScope {
+    let name: string
+    f close(self)
+    onconnect: Option<f(MessageEvent)>
   }
   type SnapEvent: Event {
     f new(type: string, event_init_dict?: SnapEventInit): SnapEvent
@@ -9946,6 +10367,11 @@ pub extern "js" {
     f measure_input_usage(self, input: string, options?: SummarizerSummarizeOptions): Task<Result<f64, BrowserError>> = "measureInputUsage"
     let input_quota: f64 = "inputQuota"
     f destroy(self)
+  }
+  type SyncEvent: ExtendableEvent {
+    f new(type: string, init: SyncEventInit): SyncEvent
+    let tag: string
+    let last_chance: boolean = "lastChance"
   }
   type SyncManager {
     f register(self, tag: string): Task<Result<_, BrowserError>>
@@ -10546,6 +10972,12 @@ pub extern "js" {
     let language: string
     selected: boolean
     let source_buffer: Option<SourceBuffer> = "sourceBuffer"
+  }
+  type VideoTrackGenerator {
+    f new(): VideoTrackGenerator
+    let writable: WritableStream
+    muted: boolean
+    let track: MediaStreamTrack
   }
   type VideoTrackList: EventTarget {
     let length: u32
@@ -12497,6 +12929,13 @@ pub extern "js" {
     f add_event_listener(self, type: string, callback: f(PageEventOf<type>), options?: AddEventListenerOptions | boolean) = "addEventListener"
     f remove_event_listener(self, type: string, callback: f(PageEventOf<type>), options?: EventListenerOptions | boolean) = "removeEventListener"
   }
+  type WindowClient: Client {
+    let visibility_state: DocumentVisibilityState = "visibilityState"
+    let focused: boolean
+    let ancestor_origins: [string] = "ancestorOrigins"
+    f focus(self): Task<Result<WindowClient, BrowserError>>
+    f navigate(self, url: string): Task<Result<Option<WindowClient>, BrowserError>>
+  }
   type WindowControlsOverlay: EventTarget {
     let visible: boolean
     f get_titlebar_area_rect(self): DOMRect = "getTitlebarAreaRect"
@@ -12516,12 +12955,96 @@ pub extern "js" {
     onmessage: Option<f(MessageEvent)>
     onmessageerror: Option<f(MessageEvent)>
   }
+  type WorkerGlobalScope: EventTarget {
+    let self: WorkerGlobalScope
+    let location: WorkerLocation
+    let navigator: WorkerNavigator
+    f import_scripts(self, urls: ...(string | TrustedScriptURL)) = "importScripts"
+    onerror: Option<f(Event | string, string, u32, u32, JsValue)>
+    onlanguagechange: Option<f(Event)>
+    onoffline: Option<f(Event)>
+    ononline: Option<f(Event)>
+    onrejectionhandled: Option<f(PromiseRejectionEvent)>
+    onunhandledrejection: Option<f(PromiseRejectionEvent)>
+    let fonts: FontFaceSet
+    let indexed_db: IDBFactory = "indexedDB"
+    f fetch(self, input: Request | string, init?: RequestInit): Task<Result<Response, BrowserError>>
+    let performance: Performance
+    let origin: string
+    let is_secure_context: boolean = "isSecureContext"
+    let cross_origin_isolated: boolean = "crossOriginIsolated"
+    f report_error(self, e: JsValue) = "reportError"
+    f btoa(self, data: string): string
+    f atob(self, data: string): string
+    f set_timeout(self, handler: string | f() | TrustedScript, timeout?: i32, arguments: ...JsValue): i32 = "setTimeout"
+    f clear_timeout(self, id?: i32) = "clearTimeout"
+    f set_interval(self, handler: string | f() | TrustedScript, timeout?: i32, arguments: ...JsValue): i32 = "setInterval"
+    f clear_interval(self, id?: i32) = "clearInterval"
+    f queue_microtask(self, callback: f()) = "queueMicrotask"
+    f create_image_bitmap(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame | Blob | ImageData, options?: ImageBitmapOptions): Task<Result<ImageBitmap, BrowserError>> = "createImageBitmap"
+    f create_image_bitmap(self, image: HTMLImageElement | SVGImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | OffscreenCanvas | VideoFrame | Blob | ImageData, sx: i32, sy: i32, sw: i32, sh: i32, options?: ImageBitmapOptions): Task<Result<ImageBitmap, BrowserError>> = "createImageBitmap"
+    f structured_clone(self, value: JsValue, options?: StructuredSerializeOptions): JsValue = "structuredClone"
+    let scheduler: Scheduler
+    let caches: CacheStorage
+    let trusted_types: TrustedTypePolicyFactory = "trustedTypes"
+    let crypto: Crypto
+  }
+  type WorkerLocation {
+    let href: string
+    let origin: string
+    let protocol: string
+    let host: string
+    let hostname: string
+    let port: string
+    let pathname: string
+    let search: string
+    let hash: string
+    f to_string(self): string = "toString"
+  }
+  type WorkerNavigator {
+    let hid: HID
+    let media_capabilities: MediaCapabilities = "mediaCapabilities"
+    let permissions: Permissions
+    let serial: Serial
+    let service_worker: ServiceWorkerContainer = "serviceWorker"
+    let usb: USB
+    f set_app_badge(self, contents?: f64): Task<Result<_, BrowserError>> = "setAppBadge"
+    f clear_app_badge(self): Task<Result<_, BrowserError>> = "clearAppBadge"
+    let cross_origin_storage: CrossOriginStorageManager = "crossOriginStorage"
+    let device_memory: f64 = "deviceMemory"
+    let global_privacy_control: boolean = "globalPrivacyControl"
+    let app_code_name: string = "appCodeName"
+    let app_name: string = "appName"
+    let app_version: string = "appVersion"
+    let platform: string
+    let product: string
+    let product_sub: string = "productSub"
+    let user_agent: string = "userAgent"
+    let vendor: string
+    let vendor_sub: string = "vendorSub"
+    f taint_enabled(self): boolean = "taintEnabled"
+    let oscpu: string
+    let language: string
+    let languages: [string]
+    let on_line: boolean = "onLine"
+    let hardware_concurrency: f64 = "hardwareConcurrency"
+    let connection: NetworkInformation
+    let storage_buckets: StorageBucketManager = "storageBuckets"
+    let storage: StorageManager
+    let user_agent_data: NavigatorUAData = "userAgentData"
+    let locks: LockManager
+    let gpu: GPU
+    let ml: ML
+  }
   type Worklet {
     f add_module(self, module_url: string, options?: WorkletOptions): Task<Result<_, BrowserError>> = "addModule"
   }
   type WorkletAnimation: Animation {
     f new(animator_name: string, effects?: Option<AnimationEffect | [AnimationEffect]>, timeline?: Option<AnimationTimeline>, options?: JsValue): WorkletAnimation
     let animator_name: string = "animatorName"
+  }
+  type WorkletPerformance {
+    f now(self): f64
   }
   type WritableStream {
     f new(underlying_sink?: JsValue, strategy?: QueuingStrategy | CountQueuingStrategy | ByteLengthQueuingStrategy): WritableStream
@@ -13086,6 +13609,18 @@ pub extern "js" {
     region?: string
     sorting_code?: string = "sortingCode"
   }
+  type AddressInit = {
+    country?: string
+    address_line?: [string] = "addressLine"
+    region?: string
+    city?: string
+    dependent_locality?: string = "dependentLocality"
+    postal_code?: string = "postalCode"
+    sorting_code?: string = "sortingCode"
+    organization?: string
+    recipient?: string
+    phone?: string
+  }
   type AddressType = "i32" | "i64"
   type Alarm = {
     name: string
@@ -13256,6 +13791,13 @@ pub extern "js" {
   type AudioOutputOptions = {
     device_id?: string = "deviceId"
   }
+  type AudioParamDescriptor = {
+    name: string
+    default_value?: f64 = "defaultValue"
+    min_value?: f64 = "minValue"
+    max_value?: f64 = "maxValue"
+    automation_rate?: AutomationRate = "automationRate"
+  }
   type AudioProcessingEventInit: EventInit = {
     playback_time: f64 = "playbackTime"
     input_buffer: AudioBuffer = "inputBuffer"
@@ -13391,6 +13933,9 @@ pub extern "js" {
     format?: AvcBitstreamFormat
   }
   type BackgroundBlur: MediaEffectInfo = {}
+  type BackgroundFetchEventInit: ExtendableEventInit = {
+    registration: BackgroundFetchRegistration
+  }
   type BackgroundFetchFailureReason = "" | "aborted" | "bad-status" | "fetch-error" | "quota-exceeded" | "download-total-exceeded"
   type BackgroundFetchOptions: BackgroundFetchUIOptions = {
     download_total?: f64 = "downloadTotal"
@@ -13573,6 +14118,12 @@ pub extern "js" {
     opacity_property?: boolean = "opacityProperty"
     visibility_property?: boolean = "visibilityProperty"
   }
+  type ClientLifecycleState = "active" | "frozen"
+  type ClientQueryOptions = {
+    include_uncontrolled?: boolean = "includeUncontrolled"
+    type?: ClientType
+  }
+  type ClientType = "window" | "worker" | "sharedworker" | "all"
   type ClipboardChangeEventInit: EventInit = {
     types?: [string]
     change_id?: i64 = "changeId"
@@ -13667,6 +14218,9 @@ pub extern "js" {
     category?: ContentCategory
     icons?: [ImageResource]
     url: string
+  }
+  type ContentIndexEventInit: ExtendableEventInit = {
+    id: string
   }
   type ContentVisibilityAutoStateChangeEventInit: EventInit = {
     skipped?: boolean
@@ -14009,6 +14563,18 @@ pub extern "js" {
   type ExceptionOptions = {
     trace_stack?: boolean = "traceStack"
   }
+  type ExtendableCookieChangeEventInit: ExtendableEventInit = {
+    changed?: [CookieListItem]
+    deleted?: [CookieListItem]
+  }
+  type ExtendableEventInit: EventInit = {}
+  type ExtendableMessageEventInit: ExtendableEventInit = {
+    data?: JsValue
+    origin?: string
+    last_event_id?: string = "lastEventId"
+    source?: Option<Client | ServiceWorker | MessagePort>
+    ports?: [MessagePort]
+  }
   type FaceDetectorOptions = {
     max_detected_faces?: i32 = "maxDetectedFaces"
     fast_mode?: boolean = "fastMode"
@@ -14033,6 +14599,14 @@ pub extern "js" {
     destination_url?: string = "destinationURL"
   }
   type FenceReportingDestination = "buyer" | "seller" | "component-seller" | "direct-seller" | "shared-storage-select-url"
+  type FetchEventInit: ExtendableEventInit = {
+    request: Request
+    preload_response?: Task<Result<JsValue, BrowserError>> = "preloadResponse"
+    client_id?: string = "clientId"
+    resulting_client_id?: string = "resultingClientId"
+    replaces_client_id?: string = "replacesClientId"
+    handled?: Task<Result<_, BrowserError>>
+  }
   type FilePickerAcceptType = {
     description?: string
     accept?: Map<string, string | [string]>
@@ -14064,6 +14638,9 @@ pub extern "js" {
     mode?: FileSystemPermissionMode
   }
   type FileSystemPermissionMode = "read" | "readwrite"
+  type FileSystemReadWriteOptions = {
+    at?: f64
+  }
   type FileSystemRemoveOptions = {
     recursive?: boolean
   }
@@ -14109,6 +14686,7 @@ pub extern "js" {
   type FormDataEventInit: EventInit = {
     form_data: FormData = "formData"
   }
+  type FrameType = "auxiliary" | "top-level" | "nested" | "none"
   type FullscreenKeyboardLock = "browser" | "none"
   type FullscreenNavigationUI = "auto" | "show" | "hide"
   type FullscreenOptions = {
@@ -15544,6 +16122,10 @@ pub extern "js" {
   type MediaStreamTrackEventInit: EventInit = {
     track: MediaStreamTrack
   }
+  type MediaStreamTrackProcessorInit = {
+    track: MediaStreamTrack | MediaStreamTrackHandle
+    max_buffer_size?: i32 = "maxBufferSize"
+  }
   type MediaStreamTrackState = "live" | "ended"
   type MediaTrackCapabilities = {
     white_balance_mode?: [string] = "whiteBalanceMode"
@@ -15901,6 +16483,10 @@ pub extern "js" {
     icon?: string
   }
   type NotificationDirection = "auto" | "ltr" | "rtl"
+  type NotificationEventInit: ExtendableEventInit = {
+    notification: Notification
+    action?: string
+  }
   type NotificationOptions = {
     dir?: NotificationDirection
     lang?: string
@@ -16072,6 +16658,15 @@ pub extern "js" {
     url: string
     label: string
   }
+  type PaymentHandlerResponse = {
+    method_name?: string = "methodName"
+    details?: JsValue
+    payer_name?: Option<string> = "payerName"
+    payer_email?: Option<string> = "payerEmail"
+    payer_phone?: Option<string> = "payerPhone"
+    shipping_address?: AddressInit = "shippingAddress"
+    shipping_option?: Option<string> = "shippingOption"
+  }
   type PaymentItem = {
     label: string
     amount: PaymentCurrencyAmount
@@ -16092,6 +16687,24 @@ pub extern "js" {
     request_payer_phone?: boolean = "requestPayerPhone"
     request_shipping?: boolean = "requestShipping"
     shipping_type?: PaymentShippingType = "shippingType"
+  }
+  type PaymentRequestDetailsUpdate = {
+    error?: string
+    total?: PaymentCurrencyAmount
+    modifiers?: [PaymentDetailsModifier]
+    shipping_options?: [PaymentShippingOption] = "shippingOptions"
+    payment_method_errors?: JsValue = "paymentMethodErrors"
+    shipping_address_errors?: AddressErrors = "shippingAddressErrors"
+  }
+  type PaymentRequestEventInit: ExtendableEventInit = {
+    top_origin?: string = "topOrigin"
+    payment_request_origin?: string = "paymentRequestOrigin"
+    payment_request_id?: string = "paymentRequestId"
+    method_data?: [PaymentMethodData] = "methodData"
+    total?: PaymentCurrencyAmount
+    modifiers?: [PaymentDetailsModifier]
+    payment_options?: PaymentOptions = "paymentOptions"
+    shipping_options?: [PaymentShippingOption] = "shippingOptions"
   }
   type PaymentRequestUpdateEventInit: EventInit = {}
   type PaymentShippingOption = {
@@ -16128,6 +16741,9 @@ pub extern "js" {
   }
   type PerformancePreference = "auto" | "speed" | "capability"
   type PerformanceTimingConfidenceValue = "high" | "low"
+  type PeriodicSyncEventInit: ExtendableEventInit = {
+    tag: string
+  }
   type PeriodicWaveConstraints = {
     disable_normalization?: boolean = "disableNormalization"
   }
@@ -16370,6 +16986,14 @@ pub extern "js" {
     purchase_token: string = "purchaseToken"
   }
   type PushEncryptionKeyName = "p256dh" | "auth"
+  type PushEventInit: ExtendableEventInit = {
+    data?: Option<BufferSource | string>
+    notification?: Option<Notification>
+  }
+  type PushSubscriptionChangeEventInit: ExtendableEventInit = {
+    new_subscription?: Option<PushSubscription> = "newSubscription"
+    old_subscription?: Option<PushSubscription> = "oldSubscription"
+  }
   type PushSubscriptionJSON = {
     endpoint?: string
     expiration_time?: Option<f64> = "expirationTime"
@@ -16749,11 +17373,29 @@ pub extern "js" {
     signal?: AbortSignal
   }
   type RewriterTone = "as-is" | "more-formal" | "more-casual"
+  type RouterCondition = {
+    url_pattern?: string | URLPatternInit | URLPattern = "urlPattern"
+    request_method?: string = "requestMethod"
+    request_mode?: RequestMode = "requestMode"
+    request_destination?: RequestDestination = "requestDestination"
+    running_status?: RunningStatus = "runningStatus"
+    or?: [RouterCondition]
+    not?: RouterCondition
+  }
+  type RouterRule = {
+    condition: RouterCondition
+    source: RouterSourceDict | RouterSourceEnum
+  }
+  type RouterSourceDict = {
+    cache_name?: string = "cacheName"
+  }
+  type RouterSourceEnum = "cache" | "fetch-event" | "network" | "race-network-and-fetch-handler"
   type RsaOtherPrimesInfo = {
     r?: string
     d?: string
     t?: string
   }
+  type RunningStatus = "running" | "not-running"
   type SFrameCipherSuite = "AES_128_CTR_HMAC_SHA256_80" | "AES_128_CTR_HMAC_SHA256_64" | "AES_128_CTR_HMAC_SHA256_32" | "AES_128_GCM_SHA256_128" | "AES_256_GCM_SHA512_128" | "AES_256_CTR_HMAC_SHA512_80" | "AES_256_CTR_HMAC_SHA512_64" | "AES_256_CTR_HMAC_SHA512_32"
   type SFrameTransformErrorEventInit: EventInit = {
     error_type: SFrameTransformErrorEventType = "errorType"
@@ -17044,6 +17686,10 @@ pub extern "js" {
   type SurfaceSwitchingPreferenceEnum = "include" | "exclude"
   type SvcOutputMetadata = {
     temporal_layer_id?: u32 = "temporalLayerId"
+  }
+  type SyncEventInit: ExtendableEventInit = {
+    tag: string
+    last_chance?: boolean = "lastChance"
   }
   type SystemAudioPreferenceEnum = "include" | "exclude"
   type TableDescriptor = {
@@ -17821,5 +18467,31 @@ pub extern "js" {
     alpha?: boolean
     ignore_depth_values?: boolean = "ignoreDepthValues"
     framebuffer_scale_factor?: f64 = "framebufferScaleFactor"
+  }
+  type Kept = "!kept"
+  type ElementClass = {
+    start?: f(HTMLElement): Kept
+    connected?: f(HTMLElement, Kept)
+    disconnected?: f(HTMLElement, Kept)
+    moved?: f(HTMLElement, Kept)
+    adopted?: f(HTMLElement, Document, Document, Kept)
+    attribute_changed?: f(HTMLElement, string, Option<string>, Option<string>, Kept) = "attributeChanged"
+    form_associated?: f(HTMLElement, Option<HTMLFormElement>, Kept) = "formAssociated"
+    form_disabled?: f(HTMLElement, boolean, Kept) = "formDisabled"
+    form_reset?: f(HTMLElement, Kept) = "formReset"
+    form_restored?: f(HTMLElement, JsValue, string, Kept) = "formRestored"
+    observed?: [string]
+    is_form_associated?: boolean = "isFormAssociated"
+    disabled_features?: [string] = "disabledFeatures"
+  }
+  type AudioProcessor = {
+    parameters?: [AudioParamDescriptor]
+    start?: f(MessagePort, AudioWorkletNodeOptions): Kept
+    process: f([[Float32Array]], [[Float32Array]], Map<string, Float32Array>, Kept): AudioProcessed
+  }
+  type AudioProcessed = {
+    outputs?: [[Float32Array]]
+    state?: Kept
+    done?: boolean
   }
 }

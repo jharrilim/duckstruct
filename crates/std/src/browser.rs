@@ -156,7 +156,7 @@ pub fn members(name: &str) -> Vec<(&'static str, &'static str)> {
   };
   let member = |line: &'static str| {
     let name = member_name(line);
-    let js = line.rsplit_once(" = \"").map(|(_, js)| js);
+    let js = line.rsplit_once(" = \"").map(|(_, js)| own_js(js));
     (name, js.map_or(name, |js| js.trim_end_matches('"')))
   };
   all[at].body.lines().map(member).collect()
@@ -181,6 +181,9 @@ pub fn shown(of: Option<(&str, bool)>, name: &str) -> Option<(String, String)> {
       true => about(&[js_type(declared)], None, false),
       false if name == "attempt" => {
         "Calls `work`: what it gives, or what the browser threw instead.".to_string()
+      }
+      false if name == "beside" => {
+        "The address of `file`, which is beside the program's own JavaScript.".to_string()
       }
       false => about(&["Window"], Some(name), false),
     };
@@ -230,10 +233,16 @@ fn lineage(declared: &Declared) -> Vec<&'static str> {
   types.map(js_type).collect()
 }
 
+/// What JavaScript calls what's declared as `js`: one that the runtime does something else for has a
+/// `!` before it.
+fn own_js(js: &'static str) -> &'static str {
+  js.trim_start_matches('!')
+}
+
 /// A line without what JavaScript calls it, and that.
-fn without_js(line: &str) -> (&str, Option<&str>) {
+fn without_js(line: &'static str) -> (&'static str, Option<&'static str>) {
   match line.rsplit_once(" = \"") {
-    Some((line, js)) => (line, js.strip_suffix('"')),
+    Some((line, js)) => (line, js.strip_suffix('"').map(own_js)),
     None => (line, None),
   }
 }

@@ -883,6 +883,17 @@ impl TyCheck {
     }
   }
 
+  /// What a block comes to, its last expression, or `idx` itself if it isn't one.
+  pub(super) fn value_of(&self, idx: TypedDatabaseIdx) -> TypedDatabaseIdx {
+    match self.ty_db.expr(&idx) {
+      TypedExpr::Block { stmts, .. } => match stmts.last() {
+        Some(TypedStmt::Expr(last)) => self.value_of(*last),
+        _ => idx,
+      },
+      _ => idx,
+    }
+  }
+
   /// Whether `given` is a parameter that doesn't say its type, which a value of type `wanted` could
   /// be given for: it has all that the parameter has been seen to need.
   pub(super) fn may_be_given(&self, given: &TypedDatabaseIdx, wanted: &Ty) -> bool {

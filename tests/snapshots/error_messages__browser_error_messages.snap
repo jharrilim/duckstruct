@@ -416,6 +416,66 @@ error[type::argument]: this argument doesn't fit `scroll_to`'s first parameter
 error: could not compile `main.ds` due to 1 error
 
 
+==== a list as each of what a function takes by itself
+error[type::spread]: this call doesn't take any number of arguments
+ --> main.ds:4:14
+  |
+4 | el.scroll_to(...xs)
+  |              ^^^^^ each element would be an argument of its own
+  |
+  = help: give the array itself, or go over it with a `for` loop
+
+error[type::spread]: this call doesn't take any number of arguments
+ --> main.ds:5:7
+  |
+5 | print(...xs)
+  |       ^^^^^ each element would be an argument of its own
+  |
+  = help: give the array itself, or go over it with a `for` loop
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== a function for an element that wants what none makes
+error[type::arity]: the function `connected` is called with 1 argument
+ --> main.ds:3:38
+  |
+3 | window.custom_elements.define("x-a", { connected: f(el, kept) = print(kept) })
+  |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this takes 2 arguments
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a function for an element that's called with something else
+error[type::argument]: the function `attribute_changed` is called with a `string`
+ --> main.ds:3:38
+  |
+3 | window.custom_elements.define("x-a", { attribute_changed: f(el, name: i32) = print(name) })
+  |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this takes an `i32`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== what a processor keeps, as another type
+error[type::argument]: the function `process` gives a `state` of another type
+ --> main.ds:4:39
+  |
+4 | audio_worklet.register_processor("a", { start: f() = 0, process: f(a, b, c, n) = { state: "${n}" } })
+  |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the first is `i32`, and this is `string`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a processor that gives what isn't sound
+error[type::argument]: the function `process` gives the wrong type
+ --> main.ds:4:39
+  |
+4 | audio_worklet.register_processor("a", { process: f(a) = { outputs: a[0] } })
+  |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ it's to give `{ outputs: [[[f32]]] }`, but gives `{ outputs: [[f32]] }`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== a number of arguments none of its signatures take
 error[type::arity]: `scroll_to` takes 0 or 2 arguments but 3 were given
  --> main.ds:3:1
@@ -569,6 +629,18 @@ error[ffi::declaration]: parameter `a` of `go` isn't its last
   |
 2 |   f go(a: ...string, b: string)
   |        ^ it takes every argument from here on
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a package, in a file without a project
+error[js::unknown_package]: there's no package `pond`
+ --> main.ds:1:18
+  |
+1 | extern "js" from "pond" {
+  |                  ^^^^^^ a file without a duckstruct.toml has no packages
+  |
+  = help: `extern "js" { }`, without `from`, declares what the page has: put the file in a project to name a package
 
 error: could not compile `main.ds` due to 1 error
 

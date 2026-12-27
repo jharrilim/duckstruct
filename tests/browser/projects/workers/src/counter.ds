@@ -1,0 +1,20 @@
+// A shared worker: it says back what each page that connects to it says, and which it is.
+use browser::{ shared_worker, MessagePort }
+use task::{ channel }
+
+let ports: Channel<MessagePort> = channel()
+shared_worker.onconnect = f(e) {
+  for port in e.ports {
+    ports.send(port)
+  }
+}
+
+while true |1| |n| {
+  match ports.recv().await {
+    Option::Some { value } => {
+      value.onmessage = f(e) = value.post_message(["port ${n} heard", e.data])
+      n + 1
+    },
+    Option::None => n,
+  }
+}

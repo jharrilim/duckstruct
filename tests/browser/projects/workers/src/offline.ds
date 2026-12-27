@@ -1,0 +1,16 @@
+// A service worker: it answers what the page fetches, and what it's told.
+use browser::{ service_worker, Response }
+
+service_worker.oninstall = f(e) = e.wait_until(service_worker.skip_waiting())
+service_worker.onactivate = f(e) = e.wait_until(service_worker.clients.claim())
+service_worker.onfetch = f(e) {
+  if e.request.url.ends_with("/duck") {
+    e.respond_with(Response::new("quack", { status: 203 }))
+  }
+}
+service_worker.add_event_listener("message", f(e) {
+  match e.source {
+    Option::Some { value } => value.post_message(["heard", e.data]),
+    Option::None => {},
+  }
+})

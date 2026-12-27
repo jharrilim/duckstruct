@@ -38,6 +38,33 @@ pub enum TypeExpr {
 }
 
 impl TypeExpr {
+  /// This without where it's written, to compare with another.
+  pub fn unplaced(&self) -> TypeExpr {
+    let all = |of: &[TypeExpr]| of.iter().map(TypeExpr::unplaced).collect::<Vec<_>>();
+    let boxed = |of: &Option<Box<TypeExpr>>| of.as_ref().map(|t| Box::new(t.unplaced()));
+    match self {
+      Self::Named { path, args, .. } => Self::Named {
+        path: path.clone(),
+        args: all(args),
+        span: TextRange::default(),
+      },
+      Self::Array(of) => Self::Array(Box::new(of.unplaced())),
+      Self::Shape(of) => Self::Shape(of.iter().map(|(n, t)| (n.clone(), t.unplaced())).collect()),
+      Self::Function { params, ret } => Self::Function {
+        params: all(params),
+        ret: boxed(ret),
+      },
+      Self::CFunction { params, ret, .. } => Self::CFunction {
+        params: all(params),
+        ret: boxed(ret),
+        span: TextRange::default(),
+      },
+      Self::Union(of) => Self::Union(all(of)),
+      Self::Tuple(of) => Self::Tuple(all(of)),
+      Self::Missing => Self::Missing,
+    }
+  }
+
   /// Whether it's `context`: in a C function pointer's parameters, or a C function's, the
   /// pointer C hands the callback back.
   pub fn is_context(&self) -> bool {

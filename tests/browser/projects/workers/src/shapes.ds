@@ -1,0 +1,2 @@
+// What a page and its workers share.
+pub f square(n: f64) = n * n

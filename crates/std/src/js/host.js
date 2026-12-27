@@ -11,11 +11,17 @@ Duckstruct.Lib.Host =
     // Which struct a value is, where `traits.js` keeps it.
     var STRUCT = Symbol.for("duckstruct.struct");
 
-    // The class called `name`, which may be in another (`WebAssembly.Module`).
+    // The class called `name`, which may be in another (`WebAssembly.Module`), or a package's
+    // (`three/Scene`).
     function classOf(name) {
-      return name.split(".").reduce(function (at, part) {
-        return at === undefined || at === null ? undefined : at[part];
-      }, globalThis);
+      var slash = name.lastIndexOf("/");
+      var from = slash < 0 ? globalThis : (Duckstruct.From || {})[name.slice(0, slash)];
+      return name
+        .slice(slash + 1)
+        .split(".")
+        .reduce(function (at, part) {
+          return at === undefined || at === null ? undefined : at[part];
+        }, from);
     }
 
     // Whether `v` is the browser's: of the type `name`, when it's given. (A type this browser
@@ -119,7 +125,9 @@ Duckstruct.Lib.Host =
         var given = args.map(function (arg, i) {
           return to(arg, name, i);
         });
-        return from(named[name[0]] ? named[name[0]](v, given) : v[name[0]].apply(v, given), name);
+        return from(name[0][0] === "!"
+          ? Duckstruct.Lib.Classes[name[0].slice(1)].apply(undefined, [v].concat(given))
+          : named[name[0]] ? named[name[0]](v, given) : v[name[0]].apply(v, given), name);
       },
     };
   })();

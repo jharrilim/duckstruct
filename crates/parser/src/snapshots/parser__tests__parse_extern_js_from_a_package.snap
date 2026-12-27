@@ -1,0 +1,57 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "pub extern \"js\" from \"@far/away\" {\n  let depth: i32\n}\nadd(1, ...xs)\nlet from = 1"
+---
+Root@0..80
+  ExternBlock@0..54
+    Pub@0..3 "pub"
+    Whitespace@3..4 " "
+    Identifier@4..10 "extern"
+    Whitespace@10..11 " "
+    String@11..15 "\"js\""
+    Whitespace@15..16 " "
+    ExternFrom@16..33
+      Identifier@16..20 "from"
+      Whitespace@20..21 " "
+      String@21..32 "\"@far/away\""
+      Whitespace@32..33 " "
+    LeftBrace@33..34 "{"
+    Whitespace@34..37 "\n  "
+    ExternProperty@37..52
+      Let@37..40 "let"
+      Whitespace@40..41 " "
+      Identifier@41..46 "depth"
+      TypeAnnotation@46..52
+        Colon@46..47 ":"
+        Whitespace@47..48 " "
+        NamedType@48..52
+          Identifier@48..51 "i32"
+          Whitespace@51..52 "\n"
+    RightBrace@52..53 "}"
+    Whitespace@53..54 "\n"
+  FunctionCallExpression@54..68
+    VariableReference@54..57
+      Identifier@54..57 "add"
+    ArgumentList@57..68
+      LeftParenthesis@57..58 "("
+      Number@58..59
+        Number@58..59 "1"
+      Comma@59..60 ","
+      Whitespace@60..61 " "
+      UnaryExpression@61..66
+        Ellipsis@61..64 "..."
+        VariableReference@64..66
+          Identifier@64..66 "xs"
+      RightParenthesis@66..67 ")"
+      Whitespace@67..68 "\n"
+  LetStatement@68..80
+    Let@68..71 "let"
+    Whitespace@71..72 " "
+    Identifier@72..76 "from"
+    Whitespace@76..77 " "
+    Equals@77..78 "="
+    Whitespace@78..79 " "
+    Number@79..80
+      Number@79..80 "1"

@@ -1,0 +1,7 @@
+entrypoint = "src/main.ds"
+name = "inside-workers"
+
+[workers]
+files = "src/files.ds"
+offline = "src/offline.ds"
+sound = "src/sound.ds"

@@ -1,0 +1,10 @@
+Option::Some { value: { of: "sums", squares: [1, 4, 2.25] } }
+Option::Some { value: ["port 1 heard", "a duck"] }
+Option::Some { value: ["port 2 heard", "a goose"] }
+true
+Option::Some { value: "in control" }
+(203, Result::Ok { value: "quack" })
+Option::Some { value: ["heard", "the page"] }
+true
+(0, 0.49609375, 0.5, 0.99609375, 0, 0)
+Option::Some { value: "at 8000" }

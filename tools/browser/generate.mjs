@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { writePrograms } from "./programs.mjs";
-import { AGAIN, ALWAYS, EVENTS, FILLS, PARAMETERS, LEFT_OUT, LINES, STAND_FOR, CONTEXTS, MAYBE, NAMES, TYPES } from "./by-hand.mjs";
+import { AGAIN, ALWAYS, CLASSES, EVENTS, FILLS, PARAMETERS, LEFT_OUT, LINES, STAND_FOR, CONTEXTS, MAYBE, NAMES, TYPES } from "./by-hand.mjs";
 
 const require = createRequire(import.meta.url);
 const webidl = require("webidl2");
@@ -35,13 +35,16 @@ const dictionaries = new Map();
 
 const attr = (x, name) => (x.extAttrs || []).find((a) => a.name === name);
 
-// Where something's to be found: `null` for wherever what it's in is.
+// The workers there are for a program to be: what's for others, which draw or lay out, isn't declared.
+const WORKERS = ["Worker", "DedicatedWorker", "SharedWorker", "ServiceWorker", "AudioWorklet"];
+
+// Whether something's to be found in a page or one of those: `null` for wherever what it's in is.
 function exposed(x) {
   const a = attr(x, "Exposed");
   if (!a) return null;
   if (a.rhs.type === "*") return true;
   const names = Array.isArray(a.rhs.value) ? a.rhs.value.map((v) => v.value) : [a.rhs.value];
-  return names.includes("Window");
+  return names.some((name) => name === "Window" || WORKERS.includes(name));
 }
 
 for (const file of fs.readdirSync(idlDir).filter((f) => f.endsWith(".idl")).sort()) {
@@ -169,7 +172,7 @@ const VIEWS = Object.keys(BUFFERS).filter((n) => !/Buffer|DataView|Clamped/.test
 const ANY_BUFFER = /^(ArrayBufferView|BufferSource|AllowSharedBufferSource)$/;
 
 const WHY = {
-  worker: "only in a worker",
+  worklet: "only in a worklet that draws or lays out",
   name: "names that aren't words",
   fills: "writes to more than one thing it's given, or later",
   trusted: "trusted types",
@@ -308,7 +311,7 @@ function written(t, way) {
   if (callbacks.has(name)) return called(callbacks.get(name));
   if (callbackInterfaces.has(name)) return called(callbackInterfaces.get(name));
   if (declared(name)) return { ds: dsName(name) };
-  return { why: types.has(name) && !types.get(name).page ? "worker" : "type" };
+  return { why: types.has(name) && !types.get(name).page ? "worklet" : "type" };
 }
 
 // The type of a function the browser calls. (Any function will do where one that takes and
@@ -347,13 +350,19 @@ for (const { type, interface: is, targets } of events) {
   if (!is || !lineage(is).includes("Event")) continue;
   if (!targets.some((t) => !types.has(t.target) || types.get(t.target).page)) continue;
   if (!eventTypes.has(type)) eventTypes.set(type, []);
-  eventTypes.get(type).push({ is, targets: targets.map((t) => t.target) });
+  // (Those that only a worker itself is sent.)
+  const ofWorker = targets.every((t) => /Worker(let)?GlobalScope$/.test(t.target));
+  eventTypes.get(type).push({ is, targets: targets.map((t) => t.target), ofWorker });
 }
 function shared(names) {
   const [first, ...rest] = names.map((n) => lineage(n).filter(declared));
   return first.find((n) => rest.every((r) => r.includes(n))) || "Event";
 }
-const eventOf = (type) => shared((eventTypes.get(type) || [{ is: "Event" }]).map((e) => e.is));
+const eventOf = (type) => {
+  const all = eventTypes.get(type) || [{ is: "Event" }];
+  const others = all.filter((e) => !e.ofWorker);
+  return shared((others.length ? others : all).map((e) => e.is));
+};
 
 // In the page itself a name is of what elements are sent, or else the document or the window. A
 // notification can be clicked too, say, which isn't a `PointerEvent`.
@@ -574,7 +583,7 @@ for (const typeName of names) {
     const js = key.replace(/^static /, "");
     const onPage = all.filter((m) => m.page);
     let got;
-    if (!type.page || !onPage.length) got = { why: "worker" };
+    if (!type.page || !onPage.length) got = { why: "worklet" };
     else got = member(typeName, js, onPage, type.kind);
     const lines = LINES[`${typeName}.${js}`];
     if (lines) got = { line: lines.join("\n") };
@@ -660,6 +669,8 @@ for (const [typeName, names] of named) {
   }
 }
 
+// (What CLASSES names.)
+for (const name of ["AudioParamDescriptor", "AudioWorkletNodeOptions", "Float32Array"]) typed({ idlType: name }, "out");
 const taken = [...others.keys()].filter((name) => named.has(name));
 if (taken.length) throw new Error(`both a type and options: ${taken}`);
 for (const name of [...others.keys()].sort()) lines.push(...others.get(name));
@@ -702,8 +713,13 @@ fs.writeFileSync(
 pub extern "js" {
   let document: Document
   let window: Window
+  let worker: DedicatedWorkerGlobalScope = "globalThis"
+  let shared_worker: SharedWorkerGlobalScope = "globalThis"
+  let service_worker: ServiceWorkerGlobalScope = "globalThis"
+  let audio_worklet: AudioWorkletGlobalScope = "globalThis"
+  f beside(file: string): string = "!beside"
   f attempt(work: f(): _): Result<_, BrowserError> = "!attempt"
-${[...table("ElementOf", elementOf, "HTMLElement"), ...Object.entries(CONTEXTS).flatMap(([name, of]) => table(name, Object.entries(of), "JsValue")), ...table("ExtensionOf", extensions, "JsValue"), ...table("EventOf", eventCases(eventOf), "Event"), ...table("PageEventOf", eventCases(eventInPage), "Event"), ...lines].join("\n")}
+${[...table("ElementOf", elementOf, "HTMLElement"), ...Object.entries(CONTEXTS).flatMap(([name, of]) => table(name, Object.entries(of), "JsValue")), ...table("ExtensionOf", extensions, "JsValue"), ...table("EventOf", eventCases(eventOf), "Event"), ...table("PageEventOf", eventCases(eventInPage), "Event"), ...table("ServiceWorkerEventOf", eventCases((type) => eventOn(type, "ServiceWorkerGlobalScope")), "Event"), ...lines, CLASSES].join("\n")}
 }
 `,
 );

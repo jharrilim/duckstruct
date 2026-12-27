@@ -54,11 +54,47 @@ export const CONTEXTS = {
 
 // Methods that give one of several things, by what they're given: a line for each.
 export const LINES = {
+  "CustomElementRegistry.define": [
+    'f define(self, name: string, element: ElementClass, options?: ElementDefinitionOptions) = "!define"',
+  ],
+  "AudioWorkletGlobalScope.registerProcessor": [
+    'f register_processor(self, name: string, processor: AudioProcessor) = "!registerProcessor"',
+  ],
   "ReadableStream.getReader": [
     'f get_reader(self): ReadableStreamDefaultReader = "getReader"',
     'f get_reader(self, options: ReadableStreamGetReaderOptions): ReadableStreamBYOBReader = "getReader"',
   ],
 };
+
+// What a program gives functions for, where the browser takes a class that has them: see
+// crates/std/src/js/classes.js. `Kept` is what a `start` gives, which is what the program keeps for each
+// one: it's the last thing that the rest are given.
+export const CLASSES = `  type Kept = "!kept"
+  type ElementClass = {
+    start?: f(HTMLElement): Kept
+    connected?: f(HTMLElement, Kept)
+    disconnected?: f(HTMLElement, Kept)
+    moved?: f(HTMLElement, Kept)
+    adopted?: f(HTMLElement, Document, Document, Kept)
+    attribute_changed?: f(HTMLElement, string, Option<string>, Option<string>, Kept) = "attributeChanged"
+    form_associated?: f(HTMLElement, Option<HTMLFormElement>, Kept) = "formAssociated"
+    form_disabled?: f(HTMLElement, boolean, Kept) = "formDisabled"
+    form_reset?: f(HTMLElement, Kept) = "formReset"
+    form_restored?: f(HTMLElement, JsValue, string, Kept) = "formRestored"
+    observed?: [string]
+    is_form_associated?: boolean = "isFormAssociated"
+    disabled_features?: [string] = "disabledFeatures"
+  }
+  type AudioProcessor = {
+    parameters?: [AudioParamDescriptor]
+    start?: f(MessagePort, AudioWorkletNodeOptions): Kept
+    process: f([[Float32Array]], [[Float32Array]], Map<string, Float32Array>, Kept): AudioProcessed
+  }
+  type AudioProcessed = {
+    outputs?: [[Float32Array]]
+    state?: Kept
+    done?: boolean
+  }`;
 
 // The browser's own objects that are given for options, as they have the same in them: JavaScript
 // takes any that does.
@@ -120,6 +156,8 @@ export const AGAIN = {
   // Events in the page itself: see `eventInPage`.
   Node: [["EventTarget", "addEventListener"], ["EventTarget", "removeEventListener"]],
   Window: [["EventTarget", "addEventListener"], ["EventTarget", "removeEventListener"]],
+  // A message to one isn't a `MessageEvent`.
+  ServiceWorkerGlobalScope: [["EventTarget", "addEventListener"], ["EventTarget", "removeEventListener"]],
 };
 
 // Parameters whose types are more exact than the definitions'. A function's may depend on another
@@ -136,6 +174,8 @@ export const PARAMETERS = {
   "Node.removeEventListener": { callback: "f(PageEventOf<type>)" },
   "Window.addEventListener": { callback: "f(PageEventOf<type>)" },
   "Window.removeEventListener": { callback: "f(PageEventOf<type>)" },
+  "ServiceWorkerGlobalScope.addEventListener": { callback: "f(ServiceWorkerEventOf<type>)" },
+  "ServiceWorkerGlobalScope.removeEventListener": { callback: "f(ServiceWorkerEventOf<type>)" },
 };
 
 // The event each of these names is of in the page itself, where the definitions differ from what
@@ -150,6 +190,8 @@ export const FILLS = {
   "AnalyserNode.getFloatTimeDomainData": ["array"],
   "AudioBuffer.copyFromChannel": ["destination"],
   "Crypto.getRandomValues": ["array"],
+  // (How much of it that was isn't said: `get_size` is how much there is.)
+  "FileSystemSyncAccessHandle.read": ["buffer"],
   "WebGLRenderingContext.readPixels": ["pixels"],
   "WebGL2RenderingContext.readPixels": ["pixels", "dstData"],
   "WebGL2RenderingContext.getBufferSubData": ["dstBuffer"],
