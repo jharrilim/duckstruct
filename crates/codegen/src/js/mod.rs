@@ -254,6 +254,24 @@ fn is_big(t: NumTy) -> bool {
   matches!(t, NumTy::I64 | NumTy::U64)
 }
 
+/// Whether a value of type `l` and one of type `r` may be numbers of which only one is a
+/// `BigInt` (`u == 1`, `u` an `i64 | string`).
+fn may_differ_in_size(l: &Ty, r: &Ty) -> bool {
+  let sizes = |ty: &Ty| {
+    let mut sizes = (false, false);
+    for t in ty.members().iter().filter_map(Ty::num_ty) {
+      sizes.0 |= is_big(t) || t == NumTy::Any;
+      sizes.1 |= !is_big(t);
+    }
+    sizes
+  };
+  let (l_ty, r_ty) = (l, r);
+  let (l, r) = (sizes(l), sizes(r));
+  // (Two of any type are the same one, as the checker has it.)
+  let of_some = |ty: &Ty| matches!(ty, Ty::Union(_));
+  (of_some(l_ty) || of_some(r_ty)) && (l.0 && r.1 || l.1 && r.0)
+}
+
 /// A known number as a JavaScript literal: `5`, `2.5`, `NaN`, or `5n` for a `BigInt`.
 fn js_number(t: NumTy, v: Num) -> String {
   let t = runtime_num(t, Some(v));
@@ -2606,7 +2624,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
         // `==` on arrays and objects compares their contents, and `+` joins two arrays:
         // JavaScript's own operators would compare identity and join strings.
         let helper = match op {
-          // When either side is a number, string or boolean, `===` gives the same answer.
+          // An `i64` is a `BigInt`, which `===` says no number is.
+          BinaryOp::Eq | BinaryOp::Neq if may_differ_in_size(&lhs_ty, &rhs_ty) => Some("equals"),
+          // Otherwise, when either side is a number, string or boolean, `===` gives the same answer.
           BinaryOp::Eq | BinaryOp::Neq
             if may_be(&lhs_ty, is_compound) && may_be(&rhs_ty, is_compound) =>
           {

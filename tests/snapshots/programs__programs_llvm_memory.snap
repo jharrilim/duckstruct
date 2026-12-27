@@ -79,6 +79,7 @@ enum_layout: live=0 allocations=728 bytes=33660
 enum_layout_threads: live=0 allocations=223 bytes=11203
 enums: live=0 allocations=8 bytes=337
 enums_recursive: live=0 allocations=2 bytes=96
+equal_numbers_of_types: live=0 allocations=115 bytes=7159
 equality: live=0 allocations=22 bytes=823
 error_or_any: live=0 allocations=9 bytes=261
 exponents: live=0 allocations=10 bytes=782

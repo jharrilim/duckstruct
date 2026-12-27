@@ -39,11 +39,16 @@ Duckstruct.Lib.Values =
       return of !== null && Object.getPrototypeOf(of) !== null;
     }
 
+    function isNumber(v) {
+      return typeof v === "number" || typeof v === "bigint";
+    }
+
     // Deep equality: arrays element by element, objects (and struct instances, including
-    // which struct they are) field by field; anything else as `===`.
+    // which struct they are) field by field; numbers by what they are, whichever type each is
+    // (an `i64` is a `BigInt`: `1n` and `1`); anything else as `===`.
     function equals(a, b) {
       if (a === b) return true;
-      if (!isObject(a) || !isObject(b)) return false;
+      if (!isObject(a) || !isObject(b)) return isNumber(a) && isNumber(b) && a == b;
       // Bytes, byte by byte.
       if (a instanceof Uint8Array || b instanceof Uint8Array) {
         if (!(a instanceof Uint8Array && b instanceof Uint8Array)) return false;
