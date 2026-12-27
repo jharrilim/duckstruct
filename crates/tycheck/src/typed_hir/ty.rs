@@ -168,6 +168,11 @@ impl Ty {
     }
   }
 
+  /// Whether it's a number written in the program without a type, which hasn't been given one.
+  pub fn is_untyped_number(&self) -> bool {
+    self.num_ty().is_some_and(NumTy::is_flexible)
+  }
+
   /// An array whose every element is `elem` (`[number]`).
   pub fn array_of(elem: Ty) -> Ty {
     Ty::Array(ArrayTy::Of(Box::new(elem)))

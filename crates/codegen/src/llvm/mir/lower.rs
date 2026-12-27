@@ -3408,7 +3408,57 @@ impl Lowerer<'_, '_> {
 
     let l = self.expr(b, lhs, scope)?;
     let r = self.expr(b, rhs, scope)?;
+    if matches!(op, BinaryOp::Add) {
+      if let Some(l) = self.literals_joined_to(b, lhs, l, r) {
+        return self.binary_vars(b, op, l, r);
+      }
+      if let Some(r) = self.literals_joined_to(b, rhs, r, l) {
+        return self.binary_vars(b, op, l, r);
+      }
+    }
     self.binary_vars(b, op, l, r)
+  }
+
+  /// In a body lowered for arguments the checker didn't see (`[0] + xs`, `xs` of `i64`s): `array`, which `expr` gives, with its
+  /// numbers the type of those it's put together with in `other`, as the checker makes them where it sees it. That's if
+  /// they're all written with no type, and that type holds them exactly.
+  fn literals_joined_to(
+    &self,
+    b: &mut FunctionBuilder,
+    expr: &TypedDatabaseIdx,
+    array: Var,
+    other: Var,
+  ) -> Option<Var> {
+    let (Kind::Array(own), Kind::Array(arr)) = (b.kind(array), b.kind(other)) else {
+      return None;
+    };
+    let to = self.generator.array_elem(arr).filter(|k| k.is_number())?;
+    let ty = self.generator.tycheck().ty_db.expr(expr).ty();
+    let Ty::Array(tycheck::typed_hir::ArrayTy::Elements(tys)) = &ty else {
+      return None;
+    };
+    if own == arr || tys.is_empty() || !tys.iter().all(Ty::is_untyped_number) {
+      return None;
+    }
+    let mut numbers = Vec::new();
+    Self::constants_of(b, array, &mut numbers)?;
+    let ops = numbers.into_iter().map(|v| Self::constant_as(b, v, to));
+    let ops = ops.collect::<Option<Vec<_>>>()?;
+    let elems = ops.into_iter().map(|op| b.emit(to, op)).collect();
+    Some(b.emit(Kind::Array(arr), Op::MakeArray { arr, elems }))
+  }
+
+  /// The elements of an array that's written here, or of some put together.
+  fn constants_of(b: &FunctionBuilder, array: Var, into: &mut Vec<Var>) -> Option<()> {
+    match b.defined_by(array)? {
+      Op::MakeArray { elems, .. } => into.extend(elems),
+      Op::ArrayJoin(x, y) => {
+        Self::constants_of(b, *x, into)?;
+        Self::constants_of(b, *y, into)?;
+      }
+      _ => return None,
+    }
+    Some(())
   }
 
   /// `lhs && rhs` (or `||`): only evaluate the right side when the left doesn't decide it.

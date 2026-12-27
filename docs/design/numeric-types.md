@@ -80,6 +80,8 @@ that, and the native backend couldn't use integer instructions.
   A set made from them where a `Set` of a number type is declared is one of that type too
   (`let s: Set<u8> = [2, 1].to_set()`), whether by a `let`, a parameter, a field or a
   result; one made from a variable (`xs.to_set()`) holds what the variable does.
+  The elements of two arrays that `+` puts together are one array's: the `0` of `[0] + ys` is
+  what `ys` has, and `[300] + bytes` is an error, as `[300, bytes[0]]` is.
   An array of whole and decimal literals only (`[0, 2.5]`) is all decimals, as `0 + 2.5`
   is.
 - **`number` holds a value as an `f64` does.** A literal given where `number` is written

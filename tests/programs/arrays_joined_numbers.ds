@@ -1,0 +1,45 @@
+// The numbers written in an array that `+` puts together with another are of the other's type, as in one array: none loses a digit.
+struct Input { n: i32, fs: [f32] }
+let input = Input::decode("{\"n\": 1, \"fs\": [0.1]}")?
+let n = input.n
+let big = 9007199254740992i64 + n as i64
+let ys = for i in 0..2 { if i == 0 { big } else { -big - 2 } }
+let us = for i in 0..1 { 18446744073709551614u64 + n as u64 }
+let bs = for i in 0..2 { (i + 250) as u8 }
+
+print([0] + ys)
+print(ys + [0])
+print([0] + us)
+print([0, 1] + bs)
+print([1] + input.fs)
+print([0] + [big])
+// Several in a row, and by a name.
+print([0] + ys + [7])
+print([0] + [1] + ys)
+print([0] + ([1] + ys))
+let zero = [0]
+print(zero + ys)
+let of = { a: [0] }
+print(of.a + ys)
+// Of literals only.
+print([0] + [9007199254740993])
+print([9007199254740993] + [0] + [1])
+print([0] + [0.5])
+// Inside the elements.
+print([[0]] + [ys])
+print([(1, "a")] + (for y in ys { (y, "b") }))
+// They can be worked with as what they are.
+print(([5] + ys)[0] + ys[0])
+print(([5] + ys)[0] / 2)
+// Where a type is written, and where none is.
+f typed(xs: [i64]): [i64] = [0] + xs
+print(typed(ys))
+f first(xs) = [0] + xs
+print((first(ys), first(bs), first(input.fs), first(["a"])))
+f last(xs) {
+  let more = [1] + [2]
+  xs + more
+}
+print(last(ys))
+f halved(xs) = ([3] + xs)[0] / 2
+print((halved(ys), halved([0.5])))

@@ -13,6 +13,7 @@ array_search: live=0 allocations=18 bytes=627
 array_set: live=0 allocations=510 bytes=1017796
 array_sort: live=0 allocations=1133 bytes=111793
 arrays: live=0 allocations=5 bytes=178
+arrays_joined_numbers: live=0 allocations=238 bytes=9488
 arrays_made: live=0 allocations=146 bytes=408169
 arrays_made_counted: live=0 allocations=3038 bytes=189992
 ascii_case: live=0 allocations=165333 bytes=5808017

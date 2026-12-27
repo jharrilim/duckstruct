@@ -2,7 +2,7 @@
 //! a suffix) becoming the type of what it meets. See `docs/design/numeric-types.md`.
 
 use super::*;
-use crate::typed_hir::{Arith, Num, NumError, NumTy};
+use crate::typed_hir::{Arith, BinaryOp, Num, NumError, NumTy};
 
 /// Whether a value of type `t` may hold a number that isn't an `f64` (or any number):
 /// what a function's body, checked without its arguments' types, wouldn't work on right.
@@ -741,21 +741,7 @@ impl TyCheck {
       if !has_literal_to_convert(&own, required) || !self.is_readable_twice(&expr) {
         return expr;
       }
-      let parts: Vec<TypedDatabaseIdx> = tys
-        .iter()
-        .enumerate()
-        .map(|(index, ty)| {
-          self.ty_db.alloc(TypedExpr::ArrayElement {
-            array: expr,
-            index,
-            ty: ty.clone(),
-          })
-        })
-        .collect();
-      let written = self.ty_db.alloc(TypedExpr::Array {
-        vals: Some(parts),
-        ty: own.clone(),
-      });
+      let written = self.elements_of(expr, tys);
       return self.convert_to(written, required, span);
     }
     // An array's literal, settled with those beside it, can still be what's asked for.
@@ -925,6 +911,91 @@ impl TyCheck {
       .collect()
   }
 
+  /// The two sides of a `+` that puts arrays together, with the literals among their elements what they'd be in one array:
+  /// `[0] + ys` has an `i64` first where `ys` has those, as `[0, ys[0]]` does.
+  pub(super) fn settle_joined(
+    &mut self,
+    sides: [TypedDatabaseIdx; 2],
+    spans: [TextRange; 2],
+  ) -> [TypedDatabaseIdx; 2] {
+    let written = sides.map(|side| self.with_elements_written(side));
+    let settled = self.settle_elements(written.to_vec(), &spans);
+    // (One that stays as it was is still read as a whole.)
+    std::array::from_fn(|i| match settled[i] == written[i] {
+      true => sides[i],
+      false => settled[i],
+    })
+  }
+
+  /// An array that's here by a name, with literals in it, as one of its elements. In what `+` makes of those, each.
+  fn with_elements_written(&mut self, expr: TypedDatabaseIdx) -> TypedDatabaseIdx {
+    if let Some((lhs, rhs)) = self.joined(&expr) {
+      let sides = [lhs, rhs].map(|side| self.with_elements_written(side));
+      return match sides == [lhs, rhs] {
+        true => expr,
+        false => self.join(sides),
+      };
+    }
+    let own = self.ty_db.expr(&expr).ty();
+    if !holds_flexible(&own) || !self.is_readable_twice(&expr) {
+      return expr;
+    }
+    match &own {
+      Ty::Array(ArrayTy::Elements(tys)) => self.elements_of(expr, tys),
+      _ => expr,
+    }
+  }
+
+  /// `array`, of elements of types `tys`, as one written with each of them read from it.
+  fn elements_of(&mut self, array: TypedDatabaseIdx, tys: &[Ty]) -> TypedDatabaseIdx {
+    let element = |(index, ty): (usize, &Ty)| {
+      self.ty_db.alloc(TypedExpr::ArrayElement {
+        array,
+        index,
+        ty: ty.clone(),
+      })
+    };
+    let parts = tys.iter().enumerate().map(element).collect();
+    self.array_of_values(parts)
+  }
+
+  /// The sides of a `+` of two arrays.
+  fn joined(&self, expr: &TypedDatabaseIdx) -> Option<(TypedDatabaseIdx, TypedDatabaseIdx)> {
+    match self.ty_db.expr(expr) {
+      TypedExpr::Binary {
+        op: BinaryOp::Add,
+        lhs,
+        rhs,
+        ty: Ty::Array(_),
+      } => Some((*lhs, *rhs)),
+      _ => None,
+    }
+  }
+
+  /// Two arrays put together.
+  fn join(&mut self, [lhs, rhs]: [TypedDatabaseIdx; 2]) -> TypedDatabaseIdx {
+    let ty = Self::joined_ty(self.ty_db.expr(&lhs).ty(), self.ty_db.expr(&rhs).ty());
+    self.ty_db.alloc(TypedExpr::Binary {
+      op: BinaryOp::Add,
+      lhs,
+      rhs,
+      ty,
+    })
+  }
+
+  /// The type of what `+` makes of two arrays.
+  pub(super) fn joined_ty(lhs: Ty, rhs: Ty) -> Ty {
+    match (lhs, rhs) {
+      (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {
+        Ty::array_elements([lhs, rhs].concat())
+      }
+      (Ty::Array(lhs), Ty::Array(rhs)) => {
+        Ty::array_of(lhs.element().join(&rhs.element()).unwrap_or(Ty::Generic))
+      }
+      _ => Ty::Generic,
+    }
+  }
+
   /// The literal `expr` is, if it's a whole one without a suffix, or was before it settled.
   fn whole_literal(&self, expr: &TypedDatabaseIdx) -> Option<(TypedDatabaseIdx, Num)> {
     let literal = self.settled_literals.get(expr).unwrap_or(expr);
@@ -936,6 +1007,10 @@ impl TyCheck {
 
   /// Notes the numbers in `expr`, an element of an array, by their place in it.
   fn numbers_in(&self, expr: &TypedDatabaseIdx, path: &mut String, places: &mut Places) {
+    if let Some((lhs, rhs)) = self.joined(expr) {
+      self.numbers_in(&lhs, path, places);
+      return self.numbers_in(&rhs, path, places);
+    }
     match self.ty_db.expr(expr) {
       TypedExpr::Array {
         vals: Some(vals), ..
@@ -972,6 +1047,13 @@ impl TyCheck {
     targets: &Targets,
     span: TextRange,
   ) -> TypedDatabaseIdx {
+    if let Some((lhs, rhs)) = self.joined(&expr) {
+      let settled = [lhs, rhs].map(|side| self.settle_literals(side, path, targets, span));
+      return match settled == [lhs, rhs] {
+        true => expr,
+        false => self.join(settled),
+      };
+    }
     if let TypedExpr::Array {
       vals: Some(vals), ..
     } = self.ty_db.expr(&expr)

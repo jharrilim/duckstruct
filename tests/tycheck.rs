@@ -6884,6 +6884,25 @@ mod bitwise {
   }
 
   #[test]
+  fn literals_in_joined_arrays_are_one_arrays() {
+    let of = "f g(xs: [u8], ys: [i64]) = ";
+    for sum in ["[1] + xs", "xs + [255]", "[1] + ys + [2]", "[1] + [2] + ys"] {
+      assert_eq!(errors(&format!("{of}{sum}")), Vec::<String>::new(), "{sum}");
+    }
+    for sum in ["[300] + xs", "xs + [300]", "[1] + [300] + xs"] {
+      let doesnt = vec!["`300` doesn't fit in a `u8`"];
+      assert_eq!(errors(&format!("{of}{sum}")), doesnt, "{sum}");
+    }
+    // They're the type they're put together with, and not an `i32`.
+    let kept = "f g(xs: [u8]): [u8] = [1] + xs";
+    assert_eq!(errors(kept), Vec::<String>::new());
+    assert_eq!(
+      errors("f g(ys: [i64]): i64 = ([1] + ys)[0]"),
+      Vec::<String>::new()
+    );
+  }
+
+  #[test]
   fn radix_literals_are_checked() {
     assert_eq!(errors("let a = 0b102"), vec!["this isn't a `0b` number"]);
     assert_eq!(errors("let a = 0x1f32"), Vec::<String>::new());

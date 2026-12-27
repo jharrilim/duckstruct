@@ -536,6 +536,13 @@ impl TyCheck {
         rhs_ty = self.ty_db.expr(&rhs_idx).ty();
       }
     }
+    // So are the elements of two arrays, which are one array's.
+    if let (hir::BinaryOp::Add, Ty::Array(_), Ty::Array(_)) = (op, &lhs_ty, &rhs_ty) {
+      let span = |side: Option<ast::expr::Expr>| side.map(|e| e.span()).unwrap_or_else(|| ast.span());
+      [lhs_idx, rhs_idx] = self.settle_joined([lhs_idx, rhs_idx], [span(ast.lhs()), span(ast.rhs())]);
+      lhs_ty = self.ty_db.expr(&lhs_idx).ty();
+      rhs_ty = self.ty_db.expr(&rhs_idx).ty();
+    }
     let ty = self.binary_ty(op, lhs_ty, rhs_ty, ast);
     self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty })
   }
@@ -615,12 +622,7 @@ impl TyCheck {
         }
         (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Bytes(Some([lhs, rhs].concat())),
         (Ty::Bytes(_), Ty::Bytes(_) | Ty::Generic) | (Ty::Generic, Ty::Bytes(_)) => Ty::Bytes(None),
-        (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {
-          Ty::array_elements([lhs, rhs].concat())
-        }
-        (Ty::Array(lhs), Ty::Array(rhs)) => Ty::array_of(
-          lhs.element().join(&rhs.element()).unwrap_or(Ty::Generic),
-        ),
+        (lhs @ Ty::Array(_), rhs @ Ty::Array(_)) => Self::joined_ty(lhs, rhs),
         _ => Ty::Generic,
       },
       hir::BinaryOp::Sub => match (lhs_ty, rhs_ty) {
