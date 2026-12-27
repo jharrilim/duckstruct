@@ -587,13 +587,24 @@ impl TyCheck {
   /// `required`, a learned duck type, reads a field of (`p.pos.x` makes `p` a
   /// `{ pos: { x: _ } }`, which a struct whose `pos` is a `Point` meets). A field that
   /// isn't an object or a struct is left to the function's body, checked with it, to
-  /// judge: it's shown as what's required.
+  /// judge: it's shown as what's required. A value that may be of several types (an enum's
+  /// variants) is shown as one of them where each has what's required, and else as it is.
   pub(super) fn structural_view_as(
     &self,
     actual: &Ty,
     required: &Ty,
     module_map: Option<&ModuleMap<'_>>,
   ) -> Ty {
+    if let Ty::Union(members) = actual {
+      let mut views = members
+        .iter()
+        .map(|member| self.structural_view_as(member, required, module_map));
+      let first = views.next().filter(|v| Ty::assignable_from(v, required));
+      return match first {
+        Some(view) if views.all(|v| Ty::assignable_from(&v, required)) => view,
+        _ => actual.clone(),
+      };
+    }
     let view = self.structural_view(actual, module_map);
     let (Ty::Object(Some(required)), Ty::Object(Some(mut fields))) = (required, view.clone())
     else {

@@ -87,6 +87,9 @@ struct Lowerer<'g, 't> {
   /// What recursive calls assumed versions in progress return: what the function's type
   /// says, or a number, unless a conditional showed otherwise (see `provisional`).
   assumed: HashMap<String, Kind>,
+  /// What versions that were forgotten (`forget_callers`) returned: the first to assume when
+  /// they're lowered again.
+  returned: HashMap<String, Kind>,
   /// A version lowered as if its recursive calls never came back, to learn what it returns
   /// without them (`returns_without_recursion`).
   without_recursion: Option<String>,
@@ -291,6 +294,7 @@ fn lower_with<'g>(
     nested: HashMap::new(),
     endless: None,
     assumed: HashMap::new(),
+    returned: HashMap::new(),
     without_recursion: None,
     endings: HashSet::new(),
     provisional: Vec::new(),
@@ -620,6 +624,8 @@ impl Lowerer<'_, '_> {
     let early_returns = self.early_returns.clone();
     let closings = self.closings.clone();
     let file_coroutines = self.file_coroutines.clone();
+    let text_functions = self.text_functions.clone();
+    let trampolines = self.trampolines.clone();
     let block_methods = self.block_methods.clone();
     let blocking = self.blocking;
     let result = self.probe_kind(stmt.value());
@@ -636,6 +642,8 @@ impl Lowerer<'_, '_> {
       self.early_returns = early_returns;
       self.closings = closings;
       self.file_coroutines = file_coroutines;
+      self.text_functions = text_functions;
+      self.trampolines = trampolines;
       self.block_methods = block_methods;
       self.blocking = blocking;
     }
@@ -832,7 +840,8 @@ impl Lowerer<'_, '_> {
     if self.in_progress.contains(&llvm_name) {
       // A recursive call before the return kind is known: the kind of what the function
       // gives, if its type says, though the call's own doesn't.
-      let given = self.whole_result(def);
+      let returned = self.returned.get(&llvm_name).copied();
+      let given = returned.or_else(|| self.whole_result(def));
       let kind = *self
         .assumed
         .entry(llvm_name.clone())
@@ -896,6 +905,7 @@ impl Lowerer<'_, '_> {
     coroutine: bool,
   ) -> Result<(String, Kind, bool), String> {
     let llvm_name = llvm_name.to_string();
+    let since = self.functions.len();
     let declared = self.generator.kind_from_ty(ret_ty);
     if let Some(kind) = declared {
       self.ret_kinds.insert(llvm_name.clone(), kind);
@@ -908,6 +918,7 @@ impl Lowerer<'_, '_> {
     if let (Some(d), Ok(f)) = (declared, &func) {
       if f.ret != d {
         let ret = f.ret;
+        self.forget_callers(&llvm_name, since);
         self.ret_kinds.insert(llvm_name.clone(), ret);
         func = self.lower_body(&llvm_name, def, closure, arg_kinds, Some(ret), coroutine);
       }
@@ -915,11 +926,15 @@ impl Lowerer<'_, '_> {
     if declared.is_none() {
       if let Some(assumed) = self.assumed.remove(&llvm_name) {
         func = self.settle_recursion(
-          &llvm_name, def, closure, arg_kinds, coroutine, assumed, func,
+          &llvm_name, def, closure, arg_kinds, coroutine, assumed, func, since,
         );
       }
     }
     self.in_progress.remove(&llvm_name);
+    if func.is_err() {
+      // (Another attempt at what calls it mustn't take it to be there.)
+      self.ret_kinds.remove(&llvm_name);
+    }
     let func = func?;
     // A function declared to return `[]` may return an array with elements.
     self.ret_kinds.insert(llvm_name.clone(), func.ret);
@@ -937,7 +952,8 @@ impl Lowerer<'_, '_> {
   /// doesn't call itself; then a string, a boolean and an empty
   /// array; and after any attempt giving another kind, that kind (`[]`, say, giving an
   /// array of numbers). Failing that, lowered with the kind `first` returned, or `first`'s
-  /// error.
+  /// error. The versions lowered meanwhile (from `since` on) that call it are lowered again with it,
+  /// as they assumed the same.
   #[allow(clippy::too_many_arguments)]
   fn settle_recursion(
     &mut self,
@@ -948,9 +964,20 @@ impl Lowerer<'_, '_> {
     coroutine: bool,
     assumed: Kind,
     first: Result<Function, String>,
+    since: usize,
   ) -> Result<Function, String> {
-    if self.endless.is_some() || first.as_ref().is_ok_and(|f| f.ret == assumed) {
+    if self.endless.is_some() {
       return first;
+    }
+    let mut tried = vec![assumed];
+    if let Ok(f) = &first {
+      if f.ret == assumed {
+        if self.agrees(f, since) {
+          return first;
+        }
+        // (A join showed what to assume after some of the calls.)
+        tried.clear();
+      }
     }
     let mut candidates: Vec<Kind> = Vec::new();
     if let Ok(f) = &first {
@@ -959,7 +986,7 @@ impl Lowerer<'_, '_> {
           .generator
           .members(f.ret)
           .into_iter()
-          .filter(|k| *k != assumed),
+          .filter(|k| !tried.contains(k)),
       );
     }
     if first.is_err() {
@@ -970,17 +997,17 @@ impl Lowerer<'_, '_> {
     let empty = Kind::Array(self.generator.intern_array(None));
     candidates.extend([Kind::Str, Kind::Bool, empty, self.generator.map_kind(None)]);
     let mut candidates: std::collections::VecDeque<Kind> = candidates.into();
-    let mut tried = vec![assumed];
     while let Some(guess) = candidates.pop_front() {
       if tried.contains(&guess) || tried.len() > 12 {
         continue;
       }
       tried.push(guess);
+      self.forget_callers(llvm_name, since);
       self.assumed.insert(llvm_name.to_string(), guess);
       let attempt = self.lower_body(llvm_name, def, closure, arg_kinds, None, coroutine);
       let settled = self.assumed.remove(llvm_name).unwrap_or(guess);
       if let Ok(f) = attempt {
-        if f.ret == settled {
+        if f.ret == settled && self.agrees(&f, since) {
           return Ok(f);
         }
         candidates.push_front(f.ret);
@@ -988,8 +1015,60 @@ impl Lowerer<'_, '_> {
     }
     // Recursive calls assumed another kind; lower again with the one it returned.
     let f = first?;
+    self.forget_callers(llvm_name, since);
     self.ret_kinds.insert(llvm_name.to_string(), f.ret);
     self.lower_body(llvm_name, def, closure, arg_kinds, Some(f.ret), coroutine)
+  }
+
+  /// Whether the calls of the version `func`, in itself and in the versions lowered from `since` on,
+  /// take it to return what it does.
+  fn agrees(&self, func: &Function, since: usize) -> bool {
+    let gives = match func.coroutine {
+      true => Kind::Task(self.generator.intern_task(func.ret)),
+      false => func.ret,
+    };
+    let functions = self.functions[since..].iter().chain([func]);
+    functions.into_iter().all(|f| {
+      let mut insts = f.blocks.iter().flat_map(|b| &b.insts);
+      insts.all(|i| match (&i.op, i.dest) {
+        (Op::Call { func: called, .. }, Some(dest)) if *called == func.name => {
+          f.kind(dest) == gives
+        }
+        _ => true,
+      })
+    })
+  }
+
+  /// Forgets the versions lowered from `since` on that call `llvm_name`, themselves or through
+  /// others that do, as they were lowered assuming it returns another kind than is tried next:
+  /// `Expr::Times`'s version of a method calls `Expr::Plus`'s, which calls it back.
+  fn forget_callers(&mut self, llvm_name: &str, since: usize) {
+    let mut forgotten = HashSet::from([llvm_name.to_string()]);
+    loop {
+      let before = self.functions.len();
+      let lowered = self.functions.split_off(since);
+      for f in lowered {
+        let mut insts = f.blocks.iter().flat_map(|b| &b.insts);
+        let calls = insts.any(|i| match &i.op {
+          Op::Call { func: name, .. }
+          | Op::CallbackAddress(name)
+          | Op::Thread(super::ThreadOp::Start(name, _), _) => forgotten.contains(name),
+          _ => false,
+        });
+        if !calls {
+          self.functions.push(f);
+          continue;
+        }
+        self.returned.insert(f.name.clone(), f.ret);
+        self.ret_kinds.remove(&f.name);
+        self.endings.remove(&f.name);
+        self.trampolines.retain(|_, made| *made != f.name);
+        forgotten.insert(f.name);
+      }
+      if self.functions.len() == before {
+        return;
+      }
+    }
   }
 
   /// What a version returns where it doesn't call itself: a `Result` of what its base case gives and of the
@@ -1006,12 +1085,14 @@ impl Lowerer<'_, '_> {
     let lowered = self.functions.len();
     let (ret_kinds, assumed) = (self.ret_kinds.clone(), self.assumed.clone());
     let file_coroutines = self.file_coroutines.clone();
+    let (text_functions, trampolines) = (self.text_functions.clone(), self.trampolines.clone());
     let outer = self.without_recursion.replace(llvm_name.to_string());
     let found = self.lower_body(llvm_name, def, closure, arg_kinds, None, coroutine);
     self.without_recursion = outer;
     self.functions.truncate(lowered);
     (self.ret_kinds, self.assumed) = (ret_kinds, assumed);
     self.file_coroutines = file_coroutines;
+    (self.text_functions, self.trampolines) = (text_functions, trampolines);
     found.ok().map(|f| f.ret)
   }
 

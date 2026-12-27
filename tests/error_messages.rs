@@ -636,6 +636,10 @@ const MISTAKES: &[(&str, &str)] = &[
     "struct V { x: f64 }\nstruct W { x: f64 }\nimpl Add for V { f add(self, by: f64) = V { x: self.x + by } }\nf g(v: V | W) = v + 1",
   ),
   (
+    "a method of some of the types it may be",
+    "trait Halve { f half(self); }\nstruct A { n: i32 }\nstruct B { n: i32 }\nimpl Halve for A { f half(self) = self.n / 2 }\nf g(x: A | B) = [x].flat_map(f(y) = [y.half()])",
+  ),
+  (
     "an operator for a built-in type",
     "struct V { x: f64 }\nimpl Add for number { f add(self, other: V) = other }",
   ),

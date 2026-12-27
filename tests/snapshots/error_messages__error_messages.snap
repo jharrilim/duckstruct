@@ -2512,6 +2512,16 @@ error[type::operand]: cannot add a `number` to a `V | W`
 error: could not compile `main.ds` due to 1 error
 
 
+==== a method of some of the types it may be
+error[type::argument]: `each`'s `y` parameter needs `.half()`
+ --> main.ds:5:17
+  |
+5 | f g(x: A | B) = [x].flat_map(f(y) = [y.half()])
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `x` is an `A | B`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== an operator for a built-in type
 error[type::impl_target]: cannot implement `Add` for `number`
  --> main.ds:2:23
