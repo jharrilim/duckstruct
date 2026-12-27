@@ -21,6 +21,7 @@ use crate::CodeGenerator;
 
 mod array;
 pub mod backtrace;
+pub mod big;
 pub mod builtins;
 mod bytes_methods;
 pub mod channels;
@@ -84,6 +85,8 @@ pub struct Needs {
   /// It compresses or decompresses, or takes a checksum (`compress.c`, over zlib): not
   /// every program using `compress` does, as tar needs none of it.
   pub compress: bool,
+  /// It uses big integers (`big.c`).
+  pub big: bool,
   /// It hashes passwords, on `crypto.c`'s helper thread (with `net.c`).
   pub crypto_jobs: bool,
   /// It runs functions on threads (`thread.c`, with `net.c`).
@@ -673,6 +676,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),
       crypto: crypto::functions().any(|f| module::uses(module, &f)),
       compress: compress::functions().any(|f| module::uses(module, &f)),
+      big: big::functions().any(|f| module::uses(module, &f)),
       crypto_jobs: module::uses(module, crypto::JOBS),
       threads: module::uses(module, threads::START),
       processors: module::uses(module, threads::PROCESSORS),

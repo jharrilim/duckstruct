@@ -89,13 +89,20 @@ fn json_encode_of_what_json_cant_hold_is_an_error_at_the_call() {
   for (value, what, at) in [
     ("{ on: f(x) = x }", "a function", "`.on`"),
     ("[{ data: b\"x\" }]", "bytes", "`[].data`"),
+    // (Not what the opaque type is made of.)
+    ("{ n: BigInt::of(5) }", "a `BigInt`", "`.n`"),
     ("[1: \"a\"]", "a map whose keys aren't strings", ""),
   ] {
-    let main = format!("use json::{{ encode }}\nprint(encode({}))\n", value);
+    let uses = match value.contains("BigInt") {
+      true => "use big::{ BigInt }\nuse json::{ encode }",
+      false => "use json::{ encode }",
+    };
+    let main = format!("{}\nprint(encode({}))\n", uses, value);
     let d = check(&[], &main);
     assert_eq!(d.len(), 1, "{}: {:?}", value, d);
     assert_eq!(d[0]["code"], "type::not_json", "{}", value);
-    assert_eq!(d[0]["range"]["start"]["line"], 1, "{}", value);
+    let line = uses.lines().count();
+    assert_eq!(d[0]["range"]["start"]["line"], line, "{}", value);
     // The note says where in the value, from the `json` module's call it's written by.
     let message = d[0]["message"].as_str().unwrap_or_default();
     assert!(message.contains(what), "{}: {}", value, message);

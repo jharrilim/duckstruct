@@ -2122,6 +2122,12 @@ impl TyCheck {
           None => None,
         };
         seen.pop();
+        // (What's in an opaque type isn't for others to know of.)
+        let own = name.rsplit('/').next().unwrap_or(&name);
+        let found = match self.is_opaque(&name) {
+          true => found.map(|_| (crate::english::a(own), at.clone())),
+          false => found,
+        };
         found.or_else(|| args.iter().find_map(|t| self.not_json(t, at.clone(), seen)))
       }
       _ => None,

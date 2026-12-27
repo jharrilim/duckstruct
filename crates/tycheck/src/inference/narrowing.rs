@@ -180,7 +180,13 @@ impl TyCheck {
               self.split_by_length(&remaining, &tests, n, case.exact_len)
             }
             _ if tests.is_empty() => (Some(remaining.clone()), None),
-            _ => self.narrow_any(&remaining, &tests),
+            _ => {
+              let (passes, fails) = self.narrow_any(&remaining, &tests);
+              if passes.is_some() && fails.is_some() {
+                self.number_tests_decidable(&remaining, &tests, span);
+              }
+              (passes, fails)
+            }
           };
           let Some(passes) = passes else {
             self.push_never_matches(span, &remaining);
@@ -799,9 +805,11 @@ impl TyCheck {
       if *want == NumTy::Any {
         continue;
       }
+      // (One that passes another of the tests needn't be told from this one's.)
+      let passes = |m: &NumTy| tests.contains(&TypeTest::Number(*m));
       if let Some(other) = members
         .iter()
-        .find(|m| **m != *want && big(**m) == big(*want))
+        .find(|m| !passes(m) && big(**m) == big(*want))
       {
         self.diagnostics.push(
           diagnostics::Diagnostic::error(

@@ -1,0 +1,6 @@
+// Dividing by zero stops the program.
+use big::{ BigInt }
+struct Input { n: i32 }
+let t = Input::decode("{\"n\": 3}")?
+print(BigInt::of(t.n))
+print(BigInt::of(t.n) / (t.n - 3))

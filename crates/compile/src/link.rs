@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use codegen::llvm::{
-  backtrace, channels, compress, cpu, crypto, ffi, maps, mbedtls, net, sort, sqlite, tasks, tensor,
-  threads, window, Needs,
+  backtrace, big, channels, compress, cpu, crypto, ffi, maps, mbedtls, net, sort, sqlite, tasks,
+  tensor, threads, window, Needs,
 };
 
 use crate::libraries::Used;
@@ -242,6 +242,9 @@ pub(crate) fn link_executable(
   }
   if needs.crypto {
     runtime("crypto", crypto::RUNTIME_C);
+  }
+  if needs.big {
+    runtime("big", big::RUNTIME_C);
   }
   if needs.maps {
     runtime("map", maps::RUNTIME_C);

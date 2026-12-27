@@ -127,6 +127,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "random",
     source: include_str!("js/random.js"),
   },
+  // The `big` module's arithmetic, over JavaScript's `BigInt` (`Duckstruct.Lib.Big`).
+  JsRuntimeAsset {
+    id: "big",
+    source: include_str!("js/big.js"),
+  },
   // The `crypto` module's hashes, in pure JavaScript (`Duckstruct.Lib.Crypto`).
   JsRuntimeAsset {
     id: "crypto",
@@ -386,6 +391,7 @@ register_stdlib! {
   modules {
     base32 => base32::DESCRIPTOR;
     base64 => base64::DESCRIPTOR;
+    big => big::DESCRIPTOR;
     complex => complex::DESCRIPTOR;
     compress => compress::DESCRIPTOR;
     crypto => crypto::DESCRIPTOR;
