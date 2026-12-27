@@ -1,0 +1,54 @@
+// Whole numbers of any size, from what's only known when it runs.
+use big::{ BigInt }
+struct Input { a: i32, b: u64, d: i64, t: string }
+let t = Input::decode("{\"a\": -5, \"b\": 9007199254740991, \"d\": 9007199254740991, \"t\": \"123456789012345678901234567890\"}")?
+let x = BigInt::parse(t.t)?
+print(x)
+print([x + 1, x - t.a, x * x, x / 7, x % 1000, -x, x * t.b, x + 18446744073709551615u64])
+print((x == x + 0, x < x + 1, x > 5, x.compare(t.b), BigInt::of(3) == BigInt::of(3u8)))
+print([BigInt::of(t.a) / 2, BigInt::of(t.a) % 2, BigInt::of(t.a).modulo(2)])
+print((BigInt::parse(""), BigInt::parse("-"), BigInt::parse("12é"), BigInt::parse("ff"), BigInt::parse("-FF", 16)))
+print([x.to_base(16), x.to_base(2), x.to_base(36), (-x).to_base(16)])
+print(x.to_be_bytes().to_hex())
+print(x.to_le_bytes(16).to_hex())
+print(BigInt::from_be_bytes(x.to_be_bytes()) == x)
+print(BigInt::from_le_bytes(x.to_le_bytes(20)) == x)
+print((x.to_i64(), BigInt::of(t.a).to_i64(), BigInt::of(-9223372036854775808).to_i64(), BigInt::parse("9223372036854775808")?.to_i64()))
+print((x.to_f64(), x.sign(), x.bit_length(), (-x).abs() == x))
+print([x.shift_left(70), x.shift_right(70), (-x).shift_right(70), (-x).shift_right(1000)])
+print([BigInt::of(2).pow(200), x.pow(3), x.sqrt(), x.gcd(3000)])
+let n = BigInt::parse("894B645E89E1535BBDAD5B8B290650530801B18EBFBF5E8FAB3C82872A3E9BB7", 16)?
+print(BigInt::of(7).pow_mod(x.pow(2), n).to_base(16))
+print(BigInt::of(7).inverse_mod(n))
+print(BigInt::of(7).pow_mod(-3 + 4, 14))
+print((for k in 1..=30 |BigInt::of(1)| |p| { p * k }))
+print([[x: 1], [BigInt::of(1): 2]])
+f gen(a, b) = a * b + 1
+print((gen(x, 2), gen(3, 4)))
+
+// As one of several types, and through a function given to another.
+f half(n: BigInt | string): string = match n { BigInt => "${n / 2}", string => n + "/2" }
+print([half(x), half("x")])
+f twice(g) = [g(x), g(x + 1)]
+print(twice(f(n) = n * 2))
+print(if x is BigInt { "a BigInt" } else { "not" })
+struct Account { owner: string, held: BigInt }
+print(Account { owner: "Dot", held: x })
+
+// SRP-6a's numbers (RFC 5054, appendix B): `B = k v + g^b mod N`, and the shared secret, both ways.
+f hex(text: string): BigInt = match BigInt::parse(text, 16) { Result::Ok { value } => value, _ => BigInt::of(0) }
+let N = hex("EEAF0AB9ADB38DD69C33F80AFA8FC5E86072618775FF3C0B9EA2314C9C256576D674DF7496EA81D3383B4813D692C6E0E0D5D8E250B98BE48E495C1D6089DAD15DC7D7B46154D6B6CE8EF4AD69B15D4982559B297BCF1885C529F566660E57EC68EDBC3C05726CC02FD4CBF4976EAA9AFD5138FE8376435B9FC61D2FC0EB06E3")
+let g = BigInt::of(2)
+let k = hex("7556AA045AEF2CDD07ABAF0F665C3E818913186F")
+let secret_x = hex("94B7555AABE9127CC58CCF4993DB6CF84D16C124")
+let a = hex("60975527035CF2AD1989806F0407210BC81EDC04E2762A56AFD529DDDA2D4393")
+let b = hex("E487CB59D31AC550471E81F00F6928E01DDA08E974A004F49E61F5D105284D20")
+let u = hex("CE38B9593487DA98554ED47D70A7AE5F462EF019")
+let v = g.pow_mod(secret_x, N)
+let public_a = g.pow_mod(a, N)
+let public_b = (k * v + g.pow_mod(b, N)) % N
+print(public_a.to_base(16).slice(0, 32))
+print(public_b.to_base(16).slice(0, 32))
+let theirs = (public_b - k * v).pow_mod(a + u * secret_x, N)
+let ours = (public_a * v.pow_mod(u, N)).pow_mod(b, N)
+print((theirs == ours, ours.to_be_bytes(128).to_hex().slice(0, 32)))

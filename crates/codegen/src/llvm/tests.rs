@@ -1563,6 +1563,21 @@ fn llvm_numbers_are_as_short_as_can_be() {
   );
 }
 
+/// `big.c` against what has to hold of numbers (`big_test.c`): with the usual size to multiply
+/// Karatsuba's way from, and with a small one.
+#[test]
+fn llvm_big_integers_add_up() {
+  let sources = [
+    ("big.c", super::big::RUNTIME_C),
+    ("big_test.c", include_str!("big_test.c")),
+  ];
+  let ways: [&[&str]; 2] = [
+    &["-fno-sanitize-recover=all"],
+    &["-fno-sanitize-recover=all", "-DKARATSUBA=4"],
+  ];
+  run_c_test(&sources, "address,undefined", &ways);
+}
+
 /// What `net.c`, `files.c` and `channel.c` keep for a loop is its thread's alone, and what comes to
 /// one is what it asked for (`loop_test.c`): six loops at once, with ThreadSanitizer.
 #[test]

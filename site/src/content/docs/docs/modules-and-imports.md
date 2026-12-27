@@ -363,7 +363,8 @@ See the Reference section for what each builtin module has:
 [`gfx`](../reference/gfx/) for drawing shapes and images into pixels and PNGs,
 [`font`](../reference/font/) for measuring text and drawing it from TrueType fonts,
 [`ui`](../reference/ui/) for buttons, checkboxes, sliders, text inputs and lists in a window,
-[`complex`](../reference/complex/) for complex numbers, and
+[`complex`](../reference/complex/) for complex numbers,
+[`big`](../reference/big/) for whole numbers of any size, and
 [`math`](../reference/math/) for mathematical constants, and the `Math` trait's
 number methods (`floor`, `round`, `clamp` and others).
 

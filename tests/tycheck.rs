@@ -3115,6 +3115,7 @@ mod narrowing {
 
 mod matching {
   use super::*;
+  use tycheck::typed_hir::NumTy;
 
   fn check(code: &str) -> TyCheck {
     let root = Root::cast(parse(code).syntax()).unwrap();
@@ -3148,6 +3149,35 @@ mod matching {
     assert_eq!(
       ret_of(&tycheck, "m"),
       Ty::union([Ty::number(), Ty::String(None)])
+    );
+  }
+
+  #[test]
+  fn number_types_kept_alike_cant_be_told_apart() {
+    let cant = |code: &str| messages(&check(code), true);
+    let told = "`is i64` can't tell an `i64` from a `u64`".to_string();
+    assert_eq!(
+      cant("f m(v: i64 | u64) = match v { i64 => 1, u64 => 2 }"),
+      vec![told]
+    );
+    // Not which of them it is, but that it's one.
+    for fine in [
+      "f m(v: i64 | u64 | string) = match v { i64 | u64 => 1, string => 2 }",
+      "f m(v: i64 | u64 | string) = if v is i64 | u64 { 1 } else { 2 }",
+      "f m(v: i64 | i32) = match v { i64 => 1, i32 => 2 }",
+    ] {
+      assert_eq!(cant(fine), Vec::<String>::new(), "{fine}");
+    }
+  }
+
+  #[test]
+  fn one_of_several_number_types_can_be_converted() {
+    let tycheck = check("f m(v: i64 | u64 | u8) = v as f64");
+    assert_eq!(messages(&tycheck, true), Vec::<String>::new());
+    assert_eq!(ret_of(&tycheck, "m"), Ty::num(NumTy::F64));
+    assert_eq!(
+      messages(&check("f m(v: i64 | string) = v as f64"), true),
+      vec!["cannot convert an `i64 | string` to `f64`".to_string()]
     );
   }
 

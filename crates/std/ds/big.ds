@@ -1,0 +1,133 @@
+// Whole numbers of any size. The arithmetic is the leaves' (`big.c` natively, and JavaScript's `BigInt`): what's
+// given to one is checked here.
+
+// (`digits` is only for the leaves, and is something else on each backend.)
+pub opaque struct BigInt { digits: bytes }
+
+// What's wrong with the text, and at which character (counted from 0).
+pub struct BigIntError { reason: string, at: i32 }
+
+impl Error for BigIntError { f message(self) = "${self.reason} at character ${self.at}" }
+
+// The digits of a number of any type. (A `u64` may be too large for an `i64`.)
+f __digits_of(n: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): bytes = match n {
+  BigInt => n.digits,
+  number => if (n as f64) < 0.0 { __big_of(n as i64) } else { __big_of_u64(n as u64) },
+}
+
+f __base(name: string, base: i32) =
+  if base < 2 || base > 36 { __stop("BigInt." + name + " needs a base from 2 to 36, not " + base) }
+
+f __divisor(by: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): bytes = {
+  let d = __digits_of(by)
+  if __big_sign(d) == 0.0 { __stop("division by zero") }
+  d
+}
+
+impl Add for BigInt { f add(self, other: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigInt = BigInt { digits: __big_add(self.digits, __digits_of(other)) } }
+impl Sub for BigInt { f sub(self, other: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigInt = BigInt { digits: __big_sub(self.digits, __digits_of(other)) } }
+impl Mul for BigInt { f mul(self, by: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigInt = BigInt { digits: __big_mul(self.digits, __digits_of(by)) } }
+// As for whole numbers: rounded towards 0, and what's left has the sign of the left side.
+impl Div for BigInt { f div(self, by: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigInt = BigInt { digits: __big_div(self.digits, __divisor(by)) } }
+impl Rem for BigInt { f rem(self, by: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigInt = BigInt { digits: __big_rem(self.digits, __divisor(by)) } }
+impl Neg for BigInt { f neg(self): BigInt = BigInt { digits: __big_neg(self.digits) } }
+impl Compare for BigInt {
+  f compare(self, other: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): i32 = __big_compare(self.digits, __digits_of(other)) as i32
+}
+impl ToString for BigInt { f to_string(self): string = __big_text(self.digits, 10.0) }
+
+impl BigInt {
+  f of(n: i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigInt = BigInt { digits: __digits_of(n) }
+
+  f parse(text: string, base: i32 = 10): Result<BigInt, BigIntError> = {
+    __base("parse", base)
+    let wrong = __big_misread(text, base as f64)
+    if wrong < 0.0 { Result::Ok { value: BigInt { digits: __big_parse(text, base as f64) } } }
+    else {
+      let at = wrong as i32
+      let reason = match text.chars().get(at) {
+        Option::Some { value } => "`" + value + "` isn't a digit in base " + base,
+        Option::None => "a digit is missing",
+      }
+      Result::Err { error: BigIntError { reason, at } }
+    }
+  }
+
+  // The number whose bytes these are: 0 or above.
+  f from_be_bytes(data: bytes): BigInt = BigInt { digits: __big_from_bytes(data, 0.0) }
+  f from_le_bytes(data: bytes): BigInt = BigInt { digits: __big_from_bytes(data, 1.0) }
+
+  f to_be_bytes(self, length: i32 = -1): bytes = __big_to_bytes(self.digits, __length(self, length, "to_be_bytes"), 0.0)
+  f to_le_bytes(self, length: i32 = -1): bytes = __big_to_bytes(self.digits, __length(self, length, "to_le_bytes"), 1.0)
+
+  f to_base(self, base: i32): string = {
+    __base("to_base", base)
+    __big_text(self.digits, base as f64)
+  }
+
+  f to_i64(self): Option<i64> =
+    if __big_bits(self.digits) < 64.0 || __big_compare(self.digits, __big_of(-9223372036854775808)) == 0.0 { Option::Some { value: __big_to_i64(self.digits) } }
+    else { Option::None }
+  f to_f64(self): f64 = __big_to_f64(self.digits)
+
+  f abs(self): BigInt = if __big_sign(self.digits) < 0.0 { -self } else { self }
+  f sign(self): i32 = __big_sign(self.digits) as i32
+  f bit_length(self): i32 = __big_bits(self.digits) as i32
+
+  f shift_left(self, by: i32): BigInt = {
+    if by < 0 { __stop("BigInt.shift_left needs a count of 0 or more, not " + by) }
+    BigInt { digits: __big_shift(self.digits, by as f64) }
+  }
+  f shift_right(self, by: i32): BigInt = {
+    if by < 0 { __stop("BigInt.shift_right needs a count of 0 or more, not " + by) }
+    BigInt { digits: __big_shift(self.digits, -(by as f64)) }
+  }
+
+  f pow(self, exponent: i32): BigInt = {
+    if exponent < 0 { __stop("BigInt.pow needs an exponent of 0 or more, not " + exponent) }
+    BigInt { digits: __big_pow(self.digits, exponent as f64) }
+  }
+
+  f modulo(self, by: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigInt = {
+    let m = __modulus("modulo", by)
+    let left = __big_rem(self.digits, m)
+    BigInt { digits: if __big_sign(left) < 0.0 { __big_add(left, m) } else { left } }
+  }
+  f pow_mod(self, exponent: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8, by: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigInt = {
+    let m = __modulus("pow_mod", by)
+    let e = __digits_of(exponent)
+    if __big_sign(e) < 0.0 { __stop("BigInt.pow_mod needs an exponent of 0 or more, not " + __big_text(e, 10.0)) }
+    BigInt { digits: __big_pow_mod(self.digits, e, m) }
+  }
+  f inverse_mod(self, by: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Option<BigInt> = {
+    let m = __modulus("inverse_mod", by)
+    // (Modulo 1 every number is 0, which is its own inverse.)
+    if __big_bits(m) == 1.0 { Option::Some { value: BigInt { digits: __big_of(0) } } }
+    else {
+      let inverse = __big_inverse(self.digits, m)
+      if __big_sign(inverse) == 0.0 { Option::None } else { Option::Some { value: BigInt { digits: inverse } } }
+    }
+  }
+  f gcd(self, other: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigInt = BigInt { digits: __big_gcd(self.digits, __digits_of(other)) }
+
+  f sqrt(self): BigInt = {
+    if __big_sign(self.digits) < 0.0 { __stop("BigInt.sqrt needs a number of 0 or more, not ${self}") }
+    BigInt { digits: __big_sqrt(self.digits) }
+  }
+}
+
+f __length(n: BigInt, length: i32, name: string): f64 = {
+  if __big_sign(n.digits) < 0.0 { __stop("BigInt." + name + " needs a number of 0 or more, not ${n}") }
+  let needed = (__big_bits(n.digits) as i32 + 7) / 8
+  if length < 0 { needed as f64 }
+  else {
+    if length < needed { __stop("BigInt." + name + " needs " + needed + " bytes for this number, not " + length) }
+    length as f64
+  }
+}
+
+f __modulus(name: string, by: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): bytes = {
+  let m = __digits_of(by)
+  if __big_sign(m) <= 0.0 { __stop("BigInt." + name + " needs a modulus above 0, not " + __big_text(m, 10.0)) }
+  m
+}

@@ -2346,6 +2346,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
         };
         Some(crate::llvm::crypto::emit(&c, builder, *op, &args)?)
       }
+      Op::Big(op, args) => {
+        let args: Vec<BasicValueEnum<'ctx>> = args.iter().map(&value).collect();
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        Some(crate::llvm::big::emit(&c, builder, *op, &args)?)
+      }
       Op::Compress(op, args) => {
         let args: Vec<BasicValueEnum<'ctx>> = args.iter().map(&value).collect();
         let c = crate::llvm::net::Net {

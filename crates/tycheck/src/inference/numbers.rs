@@ -1112,6 +1112,8 @@ impl TyCheck {
     let value_ty = match self.ty_db.expr(&expr).ty() {
       Ty::Number(_, v) => Ty::Number(to, v.map(|v| v.cast(to))),
       Ty::Generic => Ty::num(to),
+      // One of several number types: each is converted.
+      Ty::Union(of) if of.iter().all(|m| matches!(m, Ty::Number(..))) => Ty::num(to),
       Ty::Error => return expr,
       other => {
         let mut d = Diagnostic::error(

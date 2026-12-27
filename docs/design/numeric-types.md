@@ -100,7 +100,8 @@ that, and the native backend couldn't use integer instructions.
 - **`is` can't always tell number types apart.** In JavaScript `i8` to `u32` and `f64`
   are all JS numbers, so where a value may be either (`x is i32` on an `x: number`) the
   test can't be made when the program runs: the checker reports it
-  (`type::type_test`) and suggests `as`.
+  (`type::type_test`) and suggests `as`. A `match` case is the same: until `BigInt`, one was let through, and the
+  native backend then failed on it. `as` takes a union of number types, each of which it converts.
 
 ## Tests
 

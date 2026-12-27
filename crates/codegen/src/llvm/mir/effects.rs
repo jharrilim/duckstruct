@@ -296,6 +296,7 @@ impl Effects {
       | Op::CArrayIn(..)
       | Op::Crypto(..)
       | Op::Compress(..)
+      | Op::Big(..)
       | Op::Channel(..)
       | Op::Thread(..) => Facts::ALL,
     }

@@ -1045,6 +1045,134 @@ impl CompressOp {
   }
 }
 
+/// The `big` module's leaves (`__big_add`, ...), which a C runtime implements (`llvm::big`). A
+/// `BigInt`'s digits are bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BigOp {
+  Of,
+  OfU64,
+  Add,
+  Sub,
+  Mul,
+  Div,
+  Rem,
+  Neg,
+  Compare,
+  Sign,
+  Bits,
+  Shift,
+  Pow,
+  PowMod,
+  Gcd,
+  Inverse,
+  Sqrt,
+  Misread,
+  Parse,
+  Text,
+  FromBytes,
+  ToBytes,
+  ToI64,
+  ToF64,
+}
+
+impl BigOp {
+  pub(crate) const ALL: [BigOp; 24] = [
+    BigOp::Of,
+    BigOp::OfU64,
+    BigOp::Add,
+    BigOp::Sub,
+    BigOp::Mul,
+    BigOp::Div,
+    BigOp::Rem,
+    BigOp::Neg,
+    BigOp::Compare,
+    BigOp::Sign,
+    BigOp::Bits,
+    BigOp::Shift,
+    BigOp::Pow,
+    BigOp::PowMod,
+    BigOp::Gcd,
+    BigOp::Inverse,
+    BigOp::Sqrt,
+    BigOp::Misread,
+    BigOp::Parse,
+    BigOp::Text,
+    BigOp::FromBytes,
+    BigOp::ToBytes,
+    BigOp::ToI64,
+    BigOp::ToF64,
+  ];
+
+  /// The leaf `name` is (`__big_add` is `Add`).
+  pub(crate) fn leaf(name: &str) -> Option<BigOp> {
+    let name = name.strip_prefix("__big_")?;
+    BigOp::ALL.into_iter().find(|op| op.name() == name)
+  }
+
+  /// Its name: the leaf's without `__big_`, and the C function's without `ds_big_`.
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      BigOp::Of => "of",
+      BigOp::OfU64 => "of_u64",
+      BigOp::Add => "add",
+      BigOp::Sub => "sub",
+      BigOp::Mul => "mul",
+      BigOp::Div => "div",
+      BigOp::Rem => "rem",
+      BigOp::Neg => "neg",
+      BigOp::Compare => "compare",
+      BigOp::Sign => "sign",
+      BigOp::Bits => "bits",
+      BigOp::Shift => "shift",
+      BigOp::Pow => "pow",
+      BigOp::PowMod => "pow_mod",
+      BigOp::Gcd => "gcd",
+      BigOp::Inverse => "inverse",
+      BigOp::Sqrt => "sqrt",
+      BigOp::Misread => "misread",
+      BigOp::Parse => "parse",
+      BigOp::Text => "text",
+      BigOp::FromBytes => "from_bytes",
+      BigOp::ToBytes => "to_bytes",
+      BigOp::ToI64 => "to_i64",
+      BigOp::ToF64 => "to_f64",
+    }
+  }
+
+  /// What it takes.
+  pub(crate) fn params(self) -> &'static [Kind] {
+    match self {
+      BigOp::Of => &[Kind::Num(tycheck::typed_hir::NumTy::I64)],
+      BigOp::OfU64 => &[Kind::Num(tycheck::typed_hir::NumTy::U64)],
+      BigOp::Add
+      | BigOp::Sub
+      | BigOp::Mul
+      | BigOp::Div
+      | BigOp::Rem
+      | BigOp::Compare
+      | BigOp::Gcd
+      | BigOp::Inverse => &[Kind::Bytes, Kind::Bytes],
+      BigOp::Neg | BigOp::Sign | BigOp::Bits | BigOp::Sqrt | BigOp::ToI64 | BigOp::ToF64 => {
+        &[Kind::Bytes]
+      }
+      BigOp::PowMod => &[Kind::Bytes, Kind::Bytes, Kind::Bytes],
+      BigOp::Shift | BigOp::Pow | BigOp::Text | BigOp::FromBytes => &[Kind::Bytes, Kind::Number],
+      BigOp::Misread | BigOp::Parse => &[Kind::Str, Kind::Number],
+      BigOp::ToBytes => &[Kind::Bytes, Kind::Number, Kind::Number],
+    }
+  }
+
+  /// What it gives.
+  pub(crate) fn gives(self) -> Kind {
+    match self {
+      BigOp::Compare | BigOp::Sign | BigOp::Bits | BigOp::Misread | BigOp::ToF64 => Kind::Number,
+      BigOp::Text => Kind::Str,
+      BigOp::ToI64 => Kind::Num(tycheck::typed_hir::NumTy::I64),
+      _ => Kind::Bytes,
+    }
+  }
+}
+
 /// The `crypto` module's leaves (`__crypto_sha256`, ...), which a C runtime over Mbed TLS
 /// implements (`llvm::crypto`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1617,6 +1745,8 @@ pub(crate) enum Op {
   /// A `crypto` module leaf (`llvm::crypto`).
   Crypto(CryptoOp, Vec<Var>),
   Compress(CompressOp, Vec<Var>),
+  /// One of the `big` module's leaves.
+  Big(BigOp, Vec<Var>),
 
   // Objects and function values (by-value structs; `shape` indexes the generator's
   // object or function-shape registry).
@@ -1916,6 +2046,7 @@ macro_rules! operands_of {
       | Op::Window(_, args)
       | Op::Crypto(_, args)
       | Op::Vector(_, args)
+      | Op::Big(_, args)
       | Op::Compress(_, args) => args.$iter().map(|v| $var!(v)).collect(),
       Op::Foreign { args, .. } => args.$iter().map(|(v, _, _)| $var!(v)).collect(),
       Op::ForeignThrough { address, args, .. } => std::iter::once($var!(address))
