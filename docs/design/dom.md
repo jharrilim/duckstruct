@@ -1,0 +1,311 @@
+# The `dom` module: every browser API
+
+Status: proposed. Nothing here is built. Code blocks show the syntax proposed, unless they say
+otherwise.
+
+## Goal
+
+A program compiled to JavaScript can use whatever JavaScript could in the same page. `use dom`
+is the one import, names are the browser's own, and the checker knows every type:
+
+```duckstruct nocheck
+use dom::{ document }
+use task::{ channel }
+
+let clicks: Channel<number> = channel()
+
+let button = document.createElement("button")               // an HTMLButtonElement
+button.addEventListener("click", f(e) = clicks.send(e.detail))  // e is a PointerEvent
+document.body.expect("the page has no body").append(button)
+
+while true |0| |count| {
+  button.textContent = "clicked ${count} times"
+  match await clicks.recv() {
+    Option::Some { value } => count + 1,
+    Option::None => break count,
+  }
+}
+```
+
+And a page in the docs says, for each browser API, how much of it works.
+
+[targets.md](targets.md) already says a JavaScript-only module for "what only the browser has
+(`fetch`, the DOM, timers)" is the direction this backend grows in.
+
+Not goals: a UI framework, a virtual DOM, or anything for Node.
+
+## How much there is
+
+Counted from the W3C's own machine-readable definitions (WebIDL, collected in the npm package
+`@webref/idl` 3.88.3), and MDN's browser support data (`@mdn/browser-compat-data` 8.1.14):
+
+| | |
+|---|--:|
+| Specifications | 349 |
+| Interfaces | 1,167 |
+| Their members (attributes, methods, constants, constructors) | about 8,200 |
+| ... that Chrome, Firefox and Safari all have | about 5,100 |
+| Dictionaries (options objects), enums, callbacks | 947, 404, 79 |
+
+**So it's generated, not written by hand.** All 349 files parse with the W3C's parser
+(`webidl2`). What the IDL leaves out is in three packages beside it, all MIT: which event each
+name gives (`@webref/events`, 325 names), which element each tag makes (`@webref/elements`,
+312), and the properties of `element.style` (`@webref/css`, about 840).
+
+## What was tried first
+
+**The direct way**: each interface an `opaque struct`, each member a method in its `impl`, as the
+standard library's modules are written now. A throwaway version of all 1,167, and a page that
+calls `querySelector`, then `getAttribute`:
+
+| | Compile | JavaScript |
+|---|--:|--:|
+| A program without `dom` | 15 ms | |
+| With only the interfaces `Document` leads to (130) | 66 ms | 360 KB |
+| With all of them | 107 ms | 360 KB |
+
+The time would do. The output wouldn't. Pruning ([reachable-modules.md](reachable-modules.md))
+keeps an `impl` whole, and `Document` leads to 225 types and 1,629 members through its
+signatures, as nearly every type of the page does. It also has no answer for inheritance: an
+`HTMLInputElement` has 455 members, and 64 are its own. The others come from 4 types above it and
+14 mixins.
+
+**What goes wrong today**, the first three seen in Chromium and the last in Node:
+
+| | Now |
+|---|---|
+| `a == b` for a `<div>` and a `<p>` | `true`: it compares fields, and neither has any |
+| `print(element)` | `{}` |
+| An index out of range | its message, then `process is not defined`: there's no `process` in a page |
+| `call() is string \| number` | runs `call()` twice when the first test fails |
+
+The third is every runtime error, in programs without `dom` too.
+
+## Decisions
+
+### 1. A type of its own in the checker
+
+`Ty::Host(name)`: a value the browser made. The checker looks its members up in a table, going up
+through what it inherits from. Nothing is generated for the type. Using it is the same code in
+JavaScript, `el.id` for `el.id`, with a conversion around it where decision 5 has one. So a page
+pays for no more than it uses, and an unused API costs nothing.
+
+- **It fits where a type it inherits from is wanted**: an `HTMLElement` is a `Node`.
+- **`is` and `match` go down again**, as `instanceof`:
+  `match el { HTMLInputElement input => input.value, _ => "" }`.
+- **`==` is whether it's the same one**, as for a channel.
+- **Reading a property is never folded, repeated or left out.** It can change between two reads,
+  and some reads do something (`offsetHeight` lays out the page).
+
+`Channel` is the nearest thing there is: built into the checker, and handled in 36 places in
+16 files outside LLVM. This is about that, plus the lookup.
+
+### 2. Declared in `extern "js"` blocks, read only when named
+
+[ffi.md](ffi.md) has the syntax and its rule: a module says what's on the other side, with types, and
+the compiler checks each call. This is the same with another language on the other side.
+
+```duckstruct nocheck
+extern "js" {
+  type Element: Node {
+    id: string                                  // read, and set
+    let tagName: string                         // only read
+    f querySelector(selectors: string): Option<Element>
+    f append(nodes: ...(Node | string))
+  }
+  let document: Document
+}
+```
+
+`dom`'s source is the generated file of these. It would be some 600 KB, so it isn't parsed whole: an
+index made with it says where each name is, and a type is parsed the first time the checker needs
+it. The hint for a name that isn't defined (`stdlib_module_exporting`) reads every module whole
+now, so it has to use the index too. And the Playground carries the standard library's source: its
+download would grow by those 600 KB before compression, unless `dom` is fetched apart.
+
+Only `dom` can have such a block at first. Opening it to programs (step 6) gives them npm
+packages and their own JavaScript.
+
+### 3. The browser's names, as they are
+
+`document.querySelector`, not `query_selector`. What's on MDN, in an answer online or in someone's
+memory then works as it's written. The rest of the standard library stays as it is.
+
+- **Any word can follow a `.`, or be a key in `{ }`.** Now a keyword can't, and 11 names in the
+  browser are keywords: `cache.match(...)`, `matrix.f`, `link.as`, `observer.root`, `CSS.in`.
+- **`new URL(x)` is `URL::new(x)`**, and `URL.createObjectURL(b)` is `URL::createObjectURL(b)`, as
+  functions on a type are now.
+- No type has the name of one of the prelude's. Of `window`'s 118 names only `print` is taken
+  here: it's `window.print()`.
+
+### 4. `el.textContent = "hi"` sets a property
+
+About 1,500 properties can be set, and Duckstruct has no assignment. This adds one, for a property
+of a browser object and nothing else. It's a statement, without a value.
+
+Duckstruct's values still never change: `point.x = 1` is an error, which says to make another
+with `{ ...point, x: 1 }`. A browser object isn't one of them. It's the browser's, as a file is the
+system's.
+
+The other choices were `el.set("textContent", "hi")`, whose name can't be completed or looked up,
+and 1,500 methods like `el.set_textContent("hi")`, which aren't in any documentation. Both keep
+`=` out of the language, and make each line of a page's code unlike the JavaScript it is.
+
+### 5. What crosses, and as what
+
+| JavaScript | Duckstruct | Members that need it |
+|---|---|--:|
+| `string`, `boolean`, numbers | the same. Whole numbers are `i32` or `u32`, but 64-bit ones are `f64`: they aren't `BigInt`s, as an `i64` here is | most |
+| May be `null` or `undefined` | `Option<T>`, both ways | 865 |
+| Arguments that can be left out | left out | 902 |
+| A `Promise` | `Task<Result<T, DomError>>`: failing is ordinary (`fetch` offline) | 551 |
+| `onclick` and the like | a function, with the event's type | 467 |
+| `any`, `object` | `JsValue`: taken as any value, and looked at with `is` | 259 |
+| One of several types | a union: `Node \| string` | 132 or more |
+| One of a few strings (404 enums) | a `string`. One the checker knows is checked: `"opne"` is an error | |
+| Options (947 dictionaries) | an object literal: `{ once: true }`. A key it doesn't have is an error | |
+| A function given to it | a function | 73 or more |
+| Several signatures for one name | the one the arguments fit | 83 names |
+| Any number of arguments | the same | 51 |
+| Lists that can be looped over | `for x in list`, over a copy | 41 |
+| `ArrayBuffer`, typed arrays | `bytes`, or an array of that number type | |
+
+The checker knows values, and that helps here. `createElement("canvas")` is an `HTMLCanvasElement`,
+the handler for `addEventListener("click", ...)` is given a `PointerEvent`, and an enum's strings are
+checked where they're written.
+
+A program that's sure something is there needs a short way to say so. `Option` has no methods now, so
+the prelude gets one: `expect(why)`, the value, or the program stops with `why`. It's on both
+backends, and useful without `dom`.
+
+### 6. A method that throws stops the program, unless it's asked not to
+
+The IDL doesn't say which methods throw, so making each a `Result` would put a `?` on every line for
+the few that do. `attempt(f() = el.querySelector(typed))` gives a `Result<T, DomError>`.
+
+In a page "stops" can only mean the code that's running: the event's handler, or the task. The
+message goes to the console, as an uncaught error's does. That has to be said in the docs, for all
+runtime errors.
+
+### 7. State is kept as it is now
+
+A handler can't change a variable, so it sends on a channel, and one loop has the state, as in the
+example at the top. That loop, over a channel, runs on JavaScript today.
+
+**The loop has to be a `while`.** The other way to write it, a function that ends by awaiting itself
+with the new state, never lets go of its rounds in JavaScript. A model of the two in Node, with
+200,000 messages: 0.1 MB for the loop, 73 MB for the function. Natively this was fixed
+([sharing.md](sharing.md)). The docs should say so until JavaScript has the same.
+
+Two things have to be done in the handler itself rather than in the loop, as the browser looks right
+after it: `preventDefault()` and `stopPropagation()`.
+
+### 8. `dom` is JavaScript's alone
+
+`BackendSet::JS`, the first module that is. Using it in a native build is `module::browser_only`:
+the message there is now says a module "can't be compiled to JavaScript". `ds run` on such a program
+says that it needs a page, rather than Node's "document is not defined".
+
+## Tracking what's done
+
+One page, `site/src/content/docs/docs/reference/browser-apis.md`, **generated, never edited**. A
+status kept by hand wouldn't stay right, with 8,200 members and more in each release of the IDL.
+It has a row for each API:
+
+| API | Members | Declared | In browsers | Tested | |
+|---|--:|--:|--:|--:|---|
+| DOM | 509 | 0 | 0 | 0 | Not started |
+| HTML | 1,590 | 0 | 0 | 0 | Not started |
+| Fetch | 49 | 0 | 0 | 0 | Not started |
+| Web Audio | 214 | 0 | 0 | 0 | Not started |
+
+(That's today's, for four of them.) Each column is counted, not claimed:
+
+- **Declared**: a program can use it, and its types are checked. From the generated declarations.
+- **In browsers**: it's there in Chromium, Firefox and WebKit. A script opens each and looks.
+- **Tested**: a program in `tests/browser` uses it, and does what's expected. The checker knows which
+  members a program uses, so the tests say which these are.
+- **Left out**: each with its reason, from `crates/std/dom/left-out.toml`, the one file written by
+  hand. Under the table.
+
+An API is **Working** once a test uses it, and **Complete** once every member is declared, or left out
+with a reason, and what MDN says all three browsers have was found in them. `cargo test` fails if
+the page isn't what the generator would write.
+
+Updating to a new version of the IDL is then one command, and a diff to read: what's new in the
+platform shows up as members not declared.
+
+## Steps
+
+Each is useful, and can be merged, without the next.
+
+1. **JavaScript output that's right in a page.** The four problems above: one `stop` for all runtime
+   errors that needs no `process`; `==`, `print` and JSON for objects that aren't Duckstruct's; `is`
+   evaluating once. And `tests/browser`: programs run in headless Chromium, and compared with
+   `.out` files as `tests/programs` are.
+   *Done when* the programs of `tests/programs` that run on JavaScript give the same in Chromium.
+2. **The language's part, with a small `dom` by hand.** `Ty::Host`, `extern "js"`, setting a
+   property, keywords after `.`, `Option` and its `expect`, functions given as handlers, and
+   `module::browser_only`. About 15 types: `Node`, `Element`, `Document`, `Event`, `Window` and
+   what they need.
+   *Done when* the example at the top runs in Chromium, and compiles to under 10 KB. **Decide on the
+   syntax for good here:** after this it's in thousands of generated lines.
+3. **The generator, and the page that tracks it.** `tools/dom` (Node, only to update it) writes the
+   declarations, the index and the page. Members needing what isn't built yet are left out, with
+   that as the reason, so the page says what to build next.
+   *Done when* everything step 2 can express is declared and looked for in three browsers, and a
+   page using one type compiles within 5 ms of one without `dom`.
+4. **The rest of the table in decision 5**, by how many members each brings: options objects and
+   enums, promises and `DomError`, events' and elements' types by name, `JsValue`, unions and
+   overloads, lists, buffers.
+   *Done when* nothing is left out for want of a type.
+5. **Tests, an area at a time.** All of it is declared by now: this is showing that it works. A
+   first division, by specification:
+
+   | | Members | In all three browsers |
+   |---|--:|--:|
+   | The page: DOM, HTML, CSS, pointer and keyboard events, animations | 2,660 | 2,037 |
+   | Data and network: fetch, URL, streams, files, IndexedDB, observers | 674 | 555 |
+   | Graphics and media: SVG, WebGL, WebGPU, Web Audio, WebCodecs, WebRTC | 2,353 | 2,019 |
+   | Service workers and push | 120 | 87 |
+   | Everything else: Bluetooth, USB, WebXR, on-device AI, and so on | 2,349 | 418 |
+
+   HTML's specification has the 2D canvas, `<audio>` and `<video>`, `localStorage` and dedicated
+   workers in it, so they're counted in the first.
+
+   An example goes with each of the first three rows. The last is declared, and marked where it's
+   not in every browser. It isn't tested until someone needs it.
+6. **What declarations can't do.**
+   - **Classes the browser makes**: custom elements and audio worklets want a JavaScript class that
+     extends theirs. `define_element("x-duck", { connected: f(el) = ... })` can make one.
+   - **Workers**: a program would have to be split into two files.
+   - **`extern "js"` for programs**, with where a package comes from in `duckstruct.toml`.
+
+## Tests
+
+- **The checker**: a member that isn't there, a read-only one set, a sibling type given, an enum's
+  string that isn't one, an options key that isn't one, a native build.
+- **`tests/browser`**: as above. It needs Playwright, so it's a command of its own (`runt test
+  browser`), and is skipped with a message without it, as `tests/programs` are without `node`.
+- **That unused types cost nothing**: the size of a small page's JavaScript is a snapshot.
+- **Each member is there**, in three browsers, when the declarations are updated.
+
+## Risks
+
+- **Positions in text.** The browser counts UTF-16 units and Duckstruct characters, so
+  `setSelectionRange` after an emoji is off by one. The numbers are the browser's, and the docs say
+  so.
+- **Assignment spreads.** Once `=` is there for browser objects, it'll be asked for everywhere. The
+  error message is where to hold the line.
+- **The IDL is ahead of browsers.** By MDN's data, some 3,000 of its members aren't in all
+  three. Hover should say so, and link to MDN. A warning for them could come later.
+- **`docs/design/` and the reference pages** describe each function by hand. `dom` can't: its page is
+  about the rules above, and each member's hover links to MDN.
+
+## To decide before step 2
+
+1. **Setting a property with `=`** (decision 4). It's the first assignment in the language.
+2. **The browser's names rather than `snake_case`** (decision 3).
+3. **`Option` and `Result` at the boundary** (decision 5). Safer, and more to write:
+   `document.getElementById("x")` has to be matched, or `expect`ed. The other choice is TypeScript's
+   `!`: a type that may be null and is used as if it weren't, which stops with JavaScript's own error.
