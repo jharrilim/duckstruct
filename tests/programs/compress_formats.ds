@@ -1,4 +1,3 @@
-// skip-js: `compress` needs a native build
 // DEFLATE, zlib and gzip: what's compressed comes back, what other tools made reads, and
 // what's broken says why.
 use compress::{ Gzip, Zlib, Deflate, CompressError, crc32, adler32 }

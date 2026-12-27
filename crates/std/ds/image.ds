@@ -1,0 +1,881 @@
+use gfx
+use gfx::{ Image }
+use math::{ Math }
+
+// Why some bytes aren't an image that can be read.
+pub struct ImageError { reason: string }
+
+// What an image says it is before any of its pixels: `format` is "png", "jpeg", "gif" or "webp".
+pub struct Info { format: string, width: i32, height: i32 }
+
+f __imax(a: i32, b: i32): i32 = if a > b { a } else { b }
+f __imin(a: i32, b: i32): i32 = if a < b { a } else { b }
+
+f __starts(data: bytes, at: i32, with: bytes): boolean =
+  at >= 0 && at + with.length() <= data.length() && data.slice(at, at + with.length()) == with
+
+let __PNG = b"\x89PNG\r\n\x1a\n"
+
+// The format, and how big it is, from the start of an image: nothing's decompressed.
+pub f info(data: bytes): Result<Info, ImageError> = {
+  let failed = f(reason: string): Result<Info, ImageError> = Result::Err { error: ImageError { reason } }
+  let found = f(format: string, width: i64, height: i64): Result<Info, ImageError> =
+    if width < (1 as i64) || height < (1 as i64) || width > (2147483647 as i64) || height > (2147483647 as i64) { failed("it's damaged: it can't be ${width} by ${height}") }
+    else { Result::Ok { value: Info { format, width: width as i32, height: height as i32 } } }
+  let short = "it ends too soon"
+  let n = data.length()
+  if n == 0 { failed("there's no data") }
+  else if __starts(data, 0, __PNG) {
+    if n < 24 { failed(short) } else if !__starts(data, 12, b"IHDR") { failed("it's damaged: it doesn't start with its size") }
+    else { found("png", data.read_u32_be(16) as i64, data.read_u32_be(20) as i64) }
+  }
+  else if __starts(data, 0, b"\xff\xd8\xff") {
+    // Past what comes before the frame, which says.
+    let (at, reason) = while reason == "" && !__is_frame(data, at) |(__marker(data, 2), "")| |(at, reason)|
+      if at < 0 || at + 4 > n { (at, short) }
+      else if data[at + 1] == (218 as u8) || data[at + 1] == (217 as u8) { (at, "it's damaged: it doesn't say its size") }
+      else { (__marker(data, at + 2 + (data.read_u16_be(at + 2) as i32)), "") }
+    if reason != "" { failed(reason) } else if at + 9 > n { failed(short) }
+    else { found("jpeg", data.read_u16_be(at + 7) as i64, data.read_u16_be(at + 5) as i64) }
+  }
+  else if __starts(data, 0, b"GIF87a") || __starts(data, 0, b"GIF89a") {
+    if n < 10 { failed(short) } else { found("gif", data.read_u16_le(6) as i64, data.read_u16_le(8) as i64) }
+  }
+  else if __starts(data, 0, b"RIFF") && __starts(data, 8, b"WEBP") {
+    if n < 30 { failed(short) }
+    else if __starts(data, 12, b"VP8 ") { found("webp", ((data.read_u16_le(26) as i32) & 16383) as i64, ((data.read_u16_le(28) as i32) & 16383) as i64) }
+    else if __starts(data, 12, b"VP8L") {
+      let bits = data.read_u32_le(21) as i64
+      found("webp", (bits & (16383 as i64)) + (1 as i64), ((bits >> (14 as i64)) & (16383 as i64)) + (1 as i64))
+    }
+    else if __starts(data, 12, b"VP8X") {
+      let three = f(at: i32): i64 = ((data.read_u16_le(at) as i32) + (data[at + 2] as i32) * 65536 + 1) as i64
+      found("webp", three(24), three(27))
+    }
+    else { failed("it's damaged: it doesn't say its size") }
+  }
+  else { failed("it isn't a PNG, JPEG, GIF or WebP image") }
+}
+
+// The pixels of a PNG or JPEG image of at most `limit` pixels.
+pub f decode(data: bytes, limit: i32 = 100000000): Result<Image, ImageError> = {
+  let failed = f(reason: string): Result<Image, ImageError> = Result::Err { error: ImageError { reason } }
+  match info(data) {
+    Result::Err { error } => Result::Err { error },
+    Result::Ok { value: { format, width, height } } =>
+      if format != "png" && format != "jpeg" { failed("it's a " + (if format == "gif" { "GIF" } else { "WebP" }) + ", which can't be read yet") }
+      else if (width as i64) * (height as i64) > (__imin(limit, 500000000) as i64) { failed("it's ${width} by ${height}, more than ${__imin(limit, 500000000)} pixels") }
+      else {
+        let { rgba, failure } = if format == "png" { __png_pixels(data) } else { __jpeg_pixels(data) }
+        if failure != "" { failed(failure) } else { Result::Ok { value: Image { width, height, rgba } } }
+      },
+  }
+}
+
+// `image` as a PNG file, which has all of it. `level` is how hard it's compressed, from 0 to 9.
+pub f to_png(image: Image, level: i32 = 6): bytes = {
+  __check(image, "to_png")
+  if level < 0 || level > 9 { __stop("image::to_png takes a level from 0 to 9, not ${level}") }
+  gfx::__png(image, level)
+}
+
+f __check(image: Image, what: string) = {
+  let { width, height, rgba } = image
+  if width < 1 || height < 1 || (rgba.length() as i64) != (width as i64) * (height as i64) * (4 as i64) {
+    __stop("image::${what}: an image ${width} by ${height} has 4 bytes for each pixel, not ${rgba.length()} in all")
+  }
+}
+
+// The pixels, or why there are none.
+struct Pixels { rgba: bytes, failure: string }
+
+f __failed(failure: string): Pixels = Pixels { rgba: b"", failure }
+
+f __many(value: i32, n: i32): [i32] = for _ in 0..n { value }
+
+f __packed(r: i32, g: i32, b: i32, a: i32): u32 = ((r as u32) | ((g as u32) << 8) | ((b as u32) << 16) | ((a as u32) << 24))
+
+// ---- PNG ----
+
+// Which pixels an interlaced image has first, and so on.
+struct Pass { x: i32, y: i32, dx: i32, dy: i32 }
+let __PASSES = [
+  Pass { x: 0, y: 0, dx: 8, dy: 8 }, Pass { x: 4, y: 0, dx: 8, dy: 8 }, Pass { x: 0, y: 4, dx: 4, dy: 8 }, Pass { x: 2, y: 0, dx: 4, dy: 4 },
+  Pass { x: 0, y: 2, dx: 2, dy: 4 }, Pass { x: 1, y: 0, dx: 2, dy: 2 }, Pass { x: 0, y: 1, dx: 1, dy: 2 },
+]
+let __PASS_OF = [
+  0, 5, 3, 5, 1, 5, 3, 5, 6, 6, 6, 6, 6, 6, 6, 6, 4, 5, 4, 5, 4, 5, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6,
+  2, 5, 3, 5, 2, 5, 3, 5, 6, 6, 6, 6, 6, 6, 6, 6, 4, 5, 4, 5, 4, 5, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6,
+]
+
+// What a PNG's chunks say: the colours there are to choose from, which colour is see-through (below 0 for none), and the pixels, compressed.
+struct Png { at: i32, colors: bytes, alphas: bytes, data: [bytes], done: boolean, failure: string }
+
+f __png_pixels(data: bytes): Pixels = {
+  let n = data.length()
+  let start = Png { at: 8, colors: b"", alphas: b"", data: [], done: false, failure: "" }
+  let { colors, alphas, data: parts, failure } = while !s.done |start| |s| {
+    let failed = f(failure: string): Png = Png { ...s, done: true, failure }
+    let at = s.at
+    // (One that's cut off after its pixels has all that's needed.)
+    if at + 12 > n { if at == n && s.data.length() > 0 { Png { ...s, done: true } } else { failed("it ends too soon") } } else {
+      let length = data.read_u32_be(at) as i64
+      if length > ((n - at - 12) as i64) { failed("it ends too soon") } else {
+        let length = length as i32
+        let kind = data.slice(at + 4, at + 8)
+        let body = data.slice(at + 8, at + 8 + length)
+        let next = Png { ...s, at: at + 12 + length }
+        if (__compress_crc32(data.slice(at + 4, at + 8 + length)) as i64) != (data.read_u32_be(at + 8 + length) as i64) { failed("it's damaged: a checksum doesn't match") }
+        else if kind == b"IHDR" { if at != 8 || length != 13 { failed("it's damaged: its size isn't as it should be") } else { next } }
+        else if kind == b"PLTE" { if length == 0 || length % 3 != 0 || length > 768 { failed("it's damaged: its colours aren't as they should be") } else { Png { ...next, colors: body } } }
+        else if kind == b"tRNS" { Png { ...next, alphas: body } }
+        else if kind == b"IDAT" { Png { ...next, data: s.data.push(body) } }
+        else if kind == b"IEND" { Png { ...next, done: true } }
+        // A small first letter is for what can be left out.
+        else if ((kind[0] as i32) & 32) == 0 { failed("it has a part that isn't known: ${kind.to_text_lossy()}") }
+        else { next }
+      }
+    }
+  }
+  if failure != "" { __failed(failure) } else if n < 33 { __failed("it ends too soon") } else {
+    let (width, height) = (data.read_u32_be(16) as i32, data.read_u32_be(20) as i32)
+    let (depth, color, interlaced) = (data[24] as i32, data[25] as i32, data[28] as i32)
+    let is_known = data[26] == (0 as u8) && data[27] == (0 as u8) && interlaced < 2 && (
+      if color == 0 { [1, 2, 4, 8, 16].contains(depth) } else if color == 3 { [1, 2, 4, 8].contains(depth) } else { [2, 4, 6].contains(color) && (depth == 8 || depth == 16) })
+    let channels = if color == 2 { 3 } else if color == 4 { 2 } else if color == 6 { 4 } else { 1 }
+    let bits = channels * depth
+    // The passes: all of it, or every so many pixels of it, more each time.
+    let passes = if interlaced == 0 { [Pass { x: 0, y: 0, dx: 1, dy: 1 }] } else { __PASSES }
+    let sizes = for p in passes { ((width - p.x + p.dx - 1) / p.dx, (height - p.y + p.dy - 1) / p.dy) }
+    let line = f(wide: i32): i64 = ((wide as i64) * (bits as i64) + (7 as i64)) / (8 as i64)
+    let size = for (wide, high) in sizes |0 as i64| |sum| if wide < 1 || high < 1 { sum } else { sum + (line(wide) + (1 as i64)) * (high as i64) }
+    if !is_known { __failed("it's damaged, or of a kind that isn't known") }
+    else if color == 3 && colors.length() == 0 { __failed("it's damaged: it has no colours") }
+    else if parts.length() == 0 { __failed("it's damaged: it has no pixels") }
+    else if size > (2000000000 as i64) { __failed("it's too large") }
+    else {
+      let raw = __compress_inflate(gfx::__joined(parts), 1, size)
+      let failure = __compress_failure()
+      if failure != "" { __failed("it's damaged: " + failure) }
+      else if (raw.length() as i64) != size { __failed("it's damaged: it has fewer pixels than it should") }
+      else if interlaced == 0 {
+        match __unfiltered(raw, 0, line(width) as i32, height, __imax(bits / 8, 1)) {
+          Option::None => __failed("it's damaged: a row is of a kind that isn't known"),
+          Option::Some { value: rows } => {
+            Pixels { rgba: gfx::__joined(for row in rows { __row(row, width, depth, color, colors, alphas) }), failure: "" }
+          },
+        }
+      } else {
+        // Each pass is a small image of its own.
+        let (images, _, is_fine) = for (wide, high) in sizes |([], 0, true)| |(images, at, is_fine)| {
+          if wide < 1 || high < 1 || !is_fine { (images.push([]), at, is_fine) } else {
+            let line = line(wide) as i32
+            match __unfiltered(raw, at, line, high, __imax(bits / 8, 1)) {
+              Option::None => (images, at, false),
+              Option::Some { value: rows } => (images.push(for row in rows { __row(row, wide, depth, color, colors, alphas) }), at + (line + 1) * high, true),
+            }
+          }
+        }
+        if !is_fine { __failed("it's damaged: a row is of a kind that isn't known") } else {
+          Pixels { failure: "", rgba: gfx::__joined(for y in 0..height {
+            let of = __PASS_OF.slice((y & 7) * 8, (y & 7) * 8 + 8)
+            let rows = for x in 0..__imin(width, 8) { let p = passes[of[x]]; images[of[x]][(y - p.y) / p.dy] }
+            (for x in 0..width {
+              let p = passes[of[x & 7]]
+              rows[x & 7].read_u32_le((x - p.x) / p.dx * 4)
+            }).to_le_bytes()
+          }) }
+        }
+      }
+    }
+  }
+}
+
+// The `height` rows of `line` bytes that start at `start` in `raw`, each after the kind of its filter, as they were before it.
+f __unfiltered(raw: bytes, start: i32, line: i32, height: i32, step: i32): Option<[bytes]> = {
+  let first = (for _ in 0..line { 0 as u8 }).to_bytes()
+  let (rows, _, is_fine) = for y in 0..height |([], first, true)| |(rows, above, is_fine)| {
+    let at = start + y * (line + 1) + 1
+    let kind = raw[at - 1] as i32
+    let row = raw.slice(at, at + line)
+    let row = if kind == 0 { row }
+      else if kind == 1 { (for i in 0..line |[]| |out| out.push(if i < step { row[i] } else { (((row[i] as i32) + (out[i - step] as i32)) & 255) as u8 })).to_bytes() }
+      else if kind == 2 { (for i in 0..line |[]| |out| out.push((((row[i] as i32) + (above[i] as i32)) & 255) as u8)).to_bytes() }
+      else if kind == 3 {
+        (for i in 0..line |[]| |out| {
+          let a = if i < step { 0 } else { out[i - step] as i32 }
+          out.push((((row[i] as i32) + (a + (above[i] as i32)) / 2) & 255) as u8)
+        }).to_bytes()
+      } else {
+        (for i in 0..line |[]| |out| {
+          let a = if i < step { 0 } else { out[i - step] as i32 }
+          let c = if i < step { 0 } else { above[i - step] as i32 }
+          out.push((((row[i] as i32) + gfx::__paeth(a, above[i] as i32, c)) & 255) as u8)
+        }).to_bytes()
+      }
+    (rows.push(row), row, is_fine && kind < 5)
+  }
+  if is_fine { Option::Some { value: rows } } else { Option::None }
+}
+
+// A row of `width` pixels as RGBA.
+f __row(row: bytes, width: i32, depth: i32, color: i32, colors: bytes, alphas: bytes): bytes = {
+  // Where 16 bits is made 8, the first 8 of them are kept.
+  let size = if depth == 16 { 2 } else { 1 }
+  let none: [u32] = []
+  if color == 6 {
+    if depth == 8 { row } else { (for x in 0..width |none| |out| out.push(__packed(row[x * 8] as i32, row[x * 8 + 2] as i32, row[x * 8 + 4] as i32, row[x * 8 + 6] as i32))).to_le_bytes() }
+  } else if color == 2 {
+    let key = if alphas.length() == 6 { if size == 2 { alphas } else { [alphas[1], alphas[3], alphas[5]].to_bytes() } } else { b"" }
+    let step = 3 * size
+    (for x in 0..width |none| |out| {
+      let at = x * step
+      let is_clear = key.length() > 0 && row.slice(at, at + step) == key
+      out.push(__packed(row[at] as i32, row[at + size] as i32, row[at + 2 * size] as i32, if is_clear { 0 } else { 255 }))
+    }).to_le_bytes()
+  } else if color == 4 {
+    (for x in 0..width |none| |out| {
+      let v = row[x * 2 * size] as i32
+      out.push(__packed(v, v, v, row[x * 2 * size + size] as i32))
+    }).to_le_bytes()
+  } else if depth == 16 {
+    let key = if alphas.length() == 2 { alphas.read_u16_be(0) as i32 } else { -1 }
+    (for x in 0..width |none| |out| {
+      let v = row[x * 2] as i32
+      out.push(__packed(v, v, v, if (row.read_u16_be(x * 2) as i32) == key { 0 } else { 255 }))
+    }).to_le_bytes()
+  } else {
+    // What each value there can be is.
+    let most = (1 << depth) - 1
+    let key = if color == 0 && alphas.length() == 2 { alphas.read_u16_be(0) as i32 } else { -1 }
+    let all = for v in 0..most + 1 {
+      if color == 0 { let shade = v * 255 / most; __packed(shade, shade, shade, if v == key { 0 } else { 255 }) }
+      else if v * 3 + 2 >= colors.length() { __packed(0, 0, 0, 255) }
+      else { __packed(colors[v * 3] as i32, colors[v * 3 + 1] as i32, colors[v * 3 + 2] as i32, if v < alphas.length() { alphas[v] as i32 } else { 255 }) }
+    }
+    if depth == 8 { (for x in 0..width |none| |out| out.push(all[row[x]])).to_le_bytes() } else {
+      (for x in 0..width |none| |out| {
+        let bit = x * depth
+        out.push(all[((row[bit >> 3] as i32) >> (8 - depth - (bit & 7))) & most])
+      }).to_le_bytes()
+    }
+  }
+}
+
+// ---- JPEG ----
+
+// Why a scan can't be read where its end is what's wrong.
+let __CUT = "cut"
+
+// Where the next marker is, from `at` on, or below 0. (There may be more than one 0xff before what it's for.)
+f __marker(data: bytes, at: i32): i32 = {
+  let n = data.length()
+  let at = while at + 1 < n && (data[at] != (255 as u8) || data[at + 1] == (255 as u8) || data[at + 1] == (0 as u8)) |at| |at| at + 1
+  if at + 1 < n { at } else { -1 }
+}
+
+// Whether there's a marker at `at` that starts a frame, which says how big the image is.
+f __is_frame(data: bytes, at: i32): boolean = at >= 0 && at + 4 <= data.length() && {
+  let kind = data[at + 1] as i32
+  kind >= 192 && kind <= 207 && kind != 196 && kind != 200 && kind != 204
+}
+
+// Where the coefficients go, across and then down, in the order they're written.
+let __ZIGZAG = [
+  0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
+  35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+]
+
+// One of an image's channels: `h` by `v` blocks of it are in each part of the image (an MCU), `wide` by `high` of its pixels are the image's,
+// and its blocks, `across` in a row and `down` rows, start at block `start`.
+struct Channel { id: i32, h: i32, v: i32, table: i32, wide: i32, high: i32, across: i32, down: i32, start: i32 }
+
+// What's been read of a JPEG.
+// - `tables` are for the sizes of coefficients, 4 of 64, and `has` which there are.
+// - `codes` are those of `__codes_of`: 4 for the first of each block, and then 4 for the rest.
+// - `values` are the coefficients, 64 for each block.
+struct Jpeg {
+  at: i32, width: i32, height: i32, progressive: boolean, channels: [Channel], h: i32, v: i32, tables: [i32], has: [boolean], codes: [[i32]], every: i32, transform: i32,
+  values: [i32], scans: i32, done: boolean, failure: string,
+}
+
+f __jpeg_pixels(data: bytes): Pixels = {
+  let n = data.length()
+  let start = Jpeg {
+    at: 2, width: 0, height: 0, progressive: false, channels: [], h: 1, v: 1, tables: __many(0, 256), has: [false, false, false, false],
+    codes: [[], [], [], [], [], [], [], []], every: 0, transform: -1, values: [], scans: 0, done: false, failure: "",
+  }
+  let end = while !s.done |start| |s| {
+    let failed = f(failure: string): Jpeg = Jpeg { ...s, values: [], done: true, failure }
+    let at = __marker(data, s.at)
+    let kind = if at < 0 { 0 } else { data[at + 1] as i32 }
+    if at < 0 { failed("it ends too soon") }
+    else if kind == 217 { Jpeg { ...s, done: true } }
+    else if (kind >= 208 && kind < 217) || kind == 1 { Jpeg { ...s, at: at + 2 } }
+    else if at + 4 > n { failed("it ends too soon") } else {
+      let length = data.read_u16_be(at + 2) as i32
+      if length < 2 { failed("it's damaged: a part has no length") } else if at + 2 + length > n { failed("it ends too soon") } else {
+        let body = data.slice(at + 4, at + 2 + length)
+        let next = Jpeg { ...s, at: at + 2 + length }
+        if kind == 219 { __quantizers(next, body) }
+        else if kind == 196 { __huffman(next, body) }
+        else if kind == 221 { if body.length() < 2 { failed("it's damaged: a part is too short") } else { Jpeg { ...next, every: body.read_u16_be(0) as i32 } } }
+        else if kind == 238 && __starts(body, 0, b"Adobe") && body.length() >= 12 { Jpeg { ...next, transform: body[11] as i32 } }
+        else if __is_frame(data, at) {
+          if s.channels.length() > 0 { failed("it has several images in one, which can't be read") }
+          else if kind > 194 { failed(if kind == 195 || kind == 199 || kind == 203 || kind == 207 { "it's a lossless JPEG, which can't be read" } else if kind > 200 { "it's a JPEG with arithmetic coding, which can't be read" } else { "it's a JPEG in several sizes, which can't be read" }) }
+          else { __frame(next, body, kind == 194) }
+        }
+        else if kind == 218 { __scan(next, data, body) }
+        else { next }
+      }
+    }
+  }
+  if end.failure != "" { __failed(end.failure) } else if end.scans == 0 { __failed("it's damaged: it has no pixels") } else { __painted(end) }
+}
+
+f __broken(s: Jpeg, failure: string): Jpeg = Jpeg { ...s, values: [], done: true, failure }
+
+// The tables of what coefficients were divided by.
+f __quantizers(s: Jpeg, body: bytes): Jpeg = {
+  let (tables, has, at) = while at >= 0 && at < body.length() |(s.tables, s.has, 0)| |(tables, has, at)| {
+    let (wide, to) = ((body[at] as i32) >> 4, (body[at] as i32) & 15)
+    let size = if wide == 0 { 1 } else { 2 }
+    if wide > 1 || to > 3 || at + 1 + 64 * size > body.length() { (tables, has, -1) } else {
+      let tables = for i in 0..64 |tables| |tables| tables.set(to * 64 + __ZIGZAG[i], if size == 1 { body[at + 1 + i] as i32 } else { body.read_u16_be(at + 1 + i * 2) as i32 })
+      (tables, has.set(to, true), at + 1 + 64 * size)
+    }
+  }
+  if at < 0 { __broken(s, "it's damaged: a table isn't as it should be") } else { Jpeg { ...s, tables, has } }
+}
+
+// Tables of Huffman codes.
+f __huffman(s: Jpeg, body: bytes): Jpeg = {
+  let (codes, at) = while at >= 0 && at < body.length() |(s.codes, 0)| |(codes, at)| {
+    let (kind, to) = ((body[at] as i32) >> 4, (body[at] as i32) & 15)
+    if kind > 1 || to > 3 || at + 17 > body.length() { (codes, -1) } else {
+      let count = for i in 0..16 |0| |sum| sum + (body[at + 1 + i] as i32)
+      let made = if count > 256 || at + 17 + count > body.length() { [] } else { __codes_of(body.slice(at + 1, at + 17), body.slice(at + 17, at + 17 + count)) }
+      if made.length() == 0 { (codes, -1) } else { (codes.set(kind * 4 + to, made), at + 17 + count) }
+    }
+  }
+  if at < 0 { __broken(s, "it's damaged: its codes aren't as they should be") } else { Jpeg { ...s, codes } }
+}
+
+// Codes, for reading: `counts` says how many there are of each length from 1 to 16, for `symbols` in order. Empty when there can't be that many.
+// - For each 9 bits, the symbol times 32 and the length of the code they start with, or 0 for a longer one.
+// - From 512, for each length, the first number of 16 bits that's too high for a code that long.
+// - From 529, what to add to a code that long for its place in what's from 546: symbols times 32 and lengths.
+f __codes_of(counts: bytes, symbols: bytes): [i32] = {
+  let (tops, adds, entries, code, k) = for i in 0..16 |([0], [0], [], 0, 0)| |(tops, adds, entries, code, k)| {
+    let count = counts[i] as i32
+    let high = code + count
+    (tops.push(if count == 0 { 0 } else { high << (15 - i) }), adds.push(546 + k - code), entries.push(for j in k..k + count { (symbols[j] as i32) * 32 + i + 1 }), high << 1, k + count)
+  }
+  // (`code` may not be past the end at any length.)
+  let (is_fine, _) = for i in 0..16 |(true, 0)| |(is_fine, code)| {
+    let high = code + (counts[i] as i32)
+    (is_fine && high <= (1 << (i + 1)), high << 1)
+  }
+  if !is_fine { [] } else {
+    let entries = entries.flatten()
+    let short = for e in entries where (e & 31) <= 9 { __many(e, 1 << (9 - (e & 31))) }
+    let short = short.flatten()
+    short + __many(0, 512 - short.length()) + tops + adds + entries
+  }
+}
+
+// What the 16 bits `bits` start with, by `codes`: the symbol times 32 and how many bits it took. 0 for nothing.
+f __symbol(codes: [i32], bits: i32): i32 = {
+  let entry = codes[bits >> 7]
+  if entry != 0 { entry } else {
+    let n = while n < 17 && bits >= codes[512 + n] |10| |n| n + 1
+    if n == 17 { 0 } else { codes[codes[529 + n] + (bits >> (16 - n))] }
+  }
+}
+
+// The start of the image: how big it is, and its channels.
+f __frame(s: Jpeg, body: bytes, progressive: boolean): Jpeg = {
+  let count = if body.length() < 6 { 0 } else { body[5] as i32 }
+  if count == 0 || body.length() < 6 + 3 * count { __broken(s, "it's damaged: its size isn't as it should be") }
+  else if body[0] != (8 as u8) { __broken(s, "it has ${body[0]} bits for each colour, and only 8 can be read") }
+  else if count != 1 && count != 3 && count != 4 { __broken(s, "it has ${count} channels, which can't be read") } else {
+    let (width, height) = (body.read_u16_be(3) as i32, body.read_u16_be(1) as i32)
+    let sizes = for i in 0..count {
+      let at = 6 + 3 * i
+      Channel { id: body[at] as i32, h: (body[at + 1] as i32) >> 4, v: (body[at + 1] as i32) & 15, table: body[at + 2] as i32, wide: 0, high: 0, across: 0, down: 0, start: 0 }
+    }
+    // (With one there's nothing for it to be more or less than.)
+    let sizes = if count == 1 && sizes[0].h > 0 && sizes[0].v > 0 { [Channel { ...sizes[0], h: 1, v: 1 }] } else { sizes }
+    let h = for c in sizes |0| |most| __imax(most, c.h)
+    let v = for c in sizes |0| |most| __imax(most, c.v)
+    if !sizes.all(f(c) = c.h > 0 && c.h < 5 && c.v > 0 && c.v < 5 && c.table < 4) { __broken(s, "it's damaged: its channels aren't as they should be") } else {
+      let (mcus, rows) = ((width + 8 * h - 1) / (8 * h), (height + 8 * v - 1) / (8 * v))
+      let (channels, blocks) = for c in sizes |([], 0)| |(channels, start)| {
+        let (across, down) = (mcus * c.h, rows * c.v)
+        (channels.push(Channel { ...c, across, down, start, wide: (width * c.h + h - 1) / h, high: (height * c.v + v - 1) / v }), start + across * down)
+      }
+      if blocks > 33000000 { __broken(s, "it's too large") }
+      else { Jpeg { ...s, width, height, progressive, h, v, channels, values: __many(0, blocks * 64) } }
+    }
+  }
+}
+
+// What's between the markers of a scan: its bytes, without what's put in for telling them from markers, and where each part starts
+// that a marker for starting anew comes before. After each there are zeros, for reading past its end.
+struct Coded { data: bytes, starts: [i32], ends: [i32], at: i32 }
+
+f __coded(data: bytes, at: i32): Coded = {
+  let n = data.length()
+  let zeros = b"\x00\x00\x00\x00\x00\x00\x00\x00"
+  let (parts, starts, ends, size, p) = while p >= 0 |([], [0], [], 0, at)| |(parts, starts, ends, size, p)| {
+    let to = while to < n && data[to] != (255 as u8) |p| |to| to + 1
+    let kind = if to + 1 < n { data[to + 1] as i32 } else { 217 }
+    let part = data.slice(p, to)
+    let size = size + part.length()
+    if kind == 0 { (parts.push(part).push(b"\xff"), starts, ends, size + 1, to + 2) }
+    else if kind == 255 { (parts.push(part), starts, ends, size, to + 1) }
+    else if kind >= 208 && kind < 216 { (parts.push(part).push(zeros), starts.push(size + 8), ends.push(size), size + 8, to + 2) }
+    else { (parts.push(part).push(zeros), starts, ends.push(size), size + 8, -1 - to) }
+  }
+  Coded { data: gfx::__joined(parts), starts, ends, at: -1 - p }
+}
+
+// 16 bits from bit `p` on, and 8 after them that may not all be there.
+f __bits_at(data: bytes, p: i32): i32 = ((data.read_u32_be(p >> 3) << (p & 7)) >> 16) as i32
+
+// The next `n` bits as a number: those that start with 0 are for below 0.
+f __extended(bits: i32, n: i32): i32 = {
+  let v = bits >> (16 - n)
+  if n == 0 { 0 } else if (v >> (n - 1)) == 0 { v - (1 << n) + 1 } else { v }
+}
+
+// A number as it is in 16 bits, whatever's before them.
+f __short(v: i32): i32 = ((v + 32768) & 65535) - 32768
+
+// A scan: some of the coefficients, `first` to `last` of each block, of one or more channels.
+f __scan(s: Jpeg, data: bytes, body: bytes): Jpeg = {
+  let count = if body.length() < 1 { 0 } else { body[0] as i32 }
+  let damaged = "it's damaged: a part of the pixels isn't as it should be"
+  if s.channels.length() == 0 { __broken(s, "it's damaged: it doesn't say its size") }
+  else if count < 1 || count > 4 || body.length() < 4 + 2 * count { __broken(s, damaged) } else {
+    let of = for i in 0..count { match s.channels.position(f(c) = c.id == (body[1 + 2 * i] as i32)) { Option::Some { value } => value, Option::None => -1 } }
+    let (first, last) = (body[1 + 2 * count] as i32, body[2 + 2 * count] as i32)
+    let (high, low) = ((body[3 + 2 * count] as i32) >> 4, (body[3 + 2 * count] as i32) & 15)
+    let (first, last, high, low) = if s.progressive { (first, last, high, low) } else { (0, 63, 0, 0) }
+    let is_fine = of.all(f(i) = i >= 0) && of.distinct().length() == count && first <= last && last < 64 && low < 14 &&
+      (!s.progressive || (first == 0) == (last == 0)) && (first == 0 || count == 1) && (high == 0 || high == low + 1)
+    if !is_fine { __broken(s, damaged) } else {
+      let channels = for i in of { s.channels[i] }
+      // The blocks of each part of the image, by which channel they're of and where in the part. One channel alone has only its own blocks.
+      let alone = count == 1
+      let of_part = if alone { [(0, 0, 0)] } else {
+        (for i in 0..count { let c = channels[i]; (for y in 0..c.v { for x in 0..c.h { (i, x, y) } }).flatten() }).flatten()
+      }
+      let (mcus, rows) = if alone { ((channels[0].wide + 7) / 8, (channels[0].high + 7) / 8) } else { (channels[0].across / channels[0].h, channels[0].down / channels[0].v) }
+      // For each of those: which channel, how far apart its blocks are across and down, where the first is, and its codes.
+      let places = for (i, x, y) in of_part {
+        let c = channels[i]
+        let (h, v) = if alone { (1, 1) } else { (c.h, c.v) }
+        Place { of: i, h, v: v * c.across, start: c.start + y * c.across + x, dc: s.codes[(body[2 + 2 * i] as i32) >> 4 & 3], ac: s.codes[4 + ((body[2 + 2 * i] as i32) & 3)] }
+      }
+      let has_codes = places.all(f(p) = (first > 0 || high > 0 || p.dc.length() > 0) && (last == 0 || p.ac.length() > 0))
+      if !has_codes { __broken(s, "it's damaged: it has no codes for a part of the pixels") } else {
+        let coded = __coded(data, s.at)
+        let parts = if s.every == 0 { 1 } else { (mcus * rows + s.every - 1) / s.every }
+        if coded.starts.length() < parts { __broken(s, if coded.at >= data.length() { "it ends too soon" } else { damaged }) } else {
+          let starts = for p in coded.starts { p * 8 }
+          let ends = for p in coded.ends { p * 8 }
+          let work = Work { data: coded.data, starts, ends, every: if s.every == 0 { mcus * rows } else { s.every }, places, mcus, rows, first, last, low }
+          let { values, failure } = if high > 0 && first > 0 { __refined(s.values, work) } else if high > 0 { __refined_first(s.values, work) } else { __filled(s.values, work, s.progressive) }
+          let failure = if failure == __CUT { if coded.at >= data.length() { "it ends too soon" } else { damaged } } else if failure == "" { "" } else { damaged }
+          if failure != "" { __broken(s, failure) } else { Jpeg { ...s, values, at: coded.at, scans: s.scans + 1 } }
+        }
+      }
+    }
+  }
+}
+
+struct Place { of: i32, h: i32, v: i32, start: i32, dc: [i32], ac: [i32] }
+struct Work { data: bytes, starts: [i32], ends: [i32], every: i32, places: [Place], mcus: i32, rows: i32, first: i32, last: i32, low: i32 }
+struct Values { values: [i32], failure: string }
+// The coefficients of a whole image, or of a progressive one the first bits of some.
+f __filled(values: [i32], work: Work, progressive: boolean): Values = {
+  let { data, starts, ends, every, places, mcus, rows, first, last, low } = work
+  let slots = places.length()
+  let total = mcus * rows
+  // (A step for each number that's read, in one loop: with loops in it, JavaScript would copy `values` for each.
+  // `k` is which of a block is next, below 0 for a new one, and past 64 when there's something wrong.)
+  let (values, _, p, end, _, k, _, _, _) = while mcu < total && k < 100 && p <= end |(values, [0, 0, 0, 0], 0, 0, 0, -1, 0, 0, 0)| |(values, before, p, end, base, k, slot, mcu, run)| {
+    let place = places[slot]
+    if k < 0 {
+      let anew = slot == 0 && mcu % every == 0
+      let p = if anew { starts[mcu / every] } else { p }
+      let end = if anew { ends[mcu / every] } else { end }
+      let run = if anew { 0 } else { run }
+      let base = (place.start + mcu / mcus * place.v + mcu % mcus * place.h) * 64
+      if first > 0 {
+        // Several blocks may have nothing.
+        if run > 0 { let skipped = __imin(run, every - mcu % every); (values, before, p, end, base, -1, 0, mcu + skipped, run - skipped) }
+        else { (values, before, p, end, base, first, slot, mcu, 0) }
+      } else {
+        let entry = __symbol(place.dc, __bits_at(data, p))
+        let (n, p) = (entry >> 5, p + (entry & 31))
+        if entry == 0 || n > 15 { (values, before, p, end, base, 100, slot, mcu, run) } else {
+          let value = __short((if anew { 0 } else { before[place.of] }) + __extended(__bits_at(data, p), n))
+          let before = if anew { [0, 0, 0, 0] } else { before }
+          let is_done = last == 0
+          let next = is_done && slot + 1 == slots
+          (values.set(base, __short(value << low)), before.set(place.of, value), p + n, end, base, if is_done { -1 } else { 1 }, if next { 0 } else if is_done { slot + 1 } else { slot }, if next { mcu + 1 } else { mcu }, run)
+        }
+      }
+    } else {
+      let entry = __symbol(place.ac, __bits_at(data, p))
+      let (r, n, p) = (entry >> 9, (entry >> 5) & 15, p + (entry & 31))
+      let next = slot + 1 == slots
+      if entry == 0 || k + r > last && n > 0 { (values, before, p, end, base, 100, slot, mcu, run) }
+      else if n == 0 {
+        if r == 15 && k + 16 <= last { (values, before, p, end, base, k + 16, slot, mcu, run) } else {
+          let more = if progressive && r > 0 && r < 15 { r } else { 0 }
+          (values, before, p + more, end, base, -1, if next { 0 } else { slot + 1 }, if next { mcu + 1 } else { mcu }, if more == 0 { 0 } else { (1 << r) - 1 + (__bits_at(data, p) >> (16 - r)) })
+        }
+      } else {
+        let is_done = k + r == last
+        (values.set(base + __ZIGZAG[k + r], __short(__extended(__bits_at(data, p), n) << low)), before, p + n, end, base,
+          if is_done { -1 } else { k + r + 1 }, if is_done { if next { 0 } else { slot + 1 } } else { slot }, if is_done && next { mcu + 1 } else { mcu }, run)
+      }
+    }
+  }
+  Values { values, failure: if k >= 100 { "damaged" } else if p > end { __CUT } else { "" } }
+}
+
+// One more bit of each block's first coefficient.
+f __refined_first(values: [i32], work: Work): Values = {
+  let { data, starts, ends, every, places, mcus, rows, low } = work
+  let slots = places.length()
+  let total = mcus * rows
+  let (values, p, end, _, _) = while mcu < total && p <= end |(values, 0, 0, 0, 0)| |(values, p, end, slot, mcu)| {
+    let anew = slot == 0 && mcu % every == 0
+    let p = if anew { starts[mcu / every] } else { p }
+    let end = if anew { ends[mcu / every] } else { end }
+    let place = places[slot]
+    let at = (place.start + mcu / mcus * place.v + mcu % mcus * place.h) * 64
+    let value = values[at] | ((__bits_at(data, p) >> 15) << low)
+    let next = slot + 1 == slots
+    (values.set(at, value), p + 1, end, if next { 0 } else { slot + 1 }, if next { mcu + 1 } else { mcu })
+  }
+  Values { values, failure: if p > end { __CUT } else { "" } }
+}
+
+// One more bit of the other coefficients: of those there are, and those that start with it.
+f __refined(values: [i32], work: Work): Values = {
+  let { data, starts, ends, every, places, mcus, rows, first, last, low } = work
+  let place = places[0]
+  let total = mcus * rows
+  let one = 1 << low
+  // (`left` is how many that are 0 are passed before `value` goes in one: below 0 when that's to be read, and 64 for the rest of the block.)
+  let (values, p, end, _, k, _, _, _, _) = while mcu < total && k < 100 && p <= end |(values, 0, 0, 0, -1, 0, 0, -1, 0)| |(values, p, end, base, k, mcu, run, left, value)| {
+    if k < 0 {
+      let anew = mcu % every == 0
+      let run = if anew { 0 } else { run }
+      (values, if anew { starts[mcu / every] } else { p }, if anew { ends[mcu / every] } else { end }, (place.start + mcu / mcus * place.v + mcu % mcus * place.h) * 64,
+        first, mcu, if run > 0 { run - 1 } else { 0 }, if run > 0 { 64 } else { -1 }, 0)
+    } else if left < 0 {
+      let entry = __symbol(place.ac, __bits_at(data, p))
+      let (r, n, p) = (entry >> 9, (entry >> 5) & 15, p + (entry & 31))
+      if entry == 0 || n > 1 { (values, p, end, base, 100, mcu, run, left, value) }
+      else if n == 1 { (values, p + 1, end, base, k, mcu, run, r, if (__bits_at(data, p) >> 15) == 1 { one } else { 0 - one }) }
+      else if r == 15 { (values, p, end, base, k, mcu, run, 15, 0) }
+      else { (values, p + r, end, base, k, mcu, (1 << r) - 1 + (if r == 0 { 0 } else { __bits_at(data, p) >> (16 - r) }), 64, 0) }
+    } else {
+      let (k, left) = while k <= last && left > 0 && values[base + __ZIGZAG[k]] == 0 |(k, left)| |(k, left)| (k + 1, left - 1)
+      let at = if k > last { 0 } else { base + __ZIGZAG[k] }
+      let was = if k > last { 0 } else { values[at] }
+      let is_done = k >= last
+      let (to, mcu) = if is_done { (-1, mcu + 1) } else { (k + 1, mcu) }
+      if k > last { (values, p, end, base, to, mcu, run, -1, 0) }
+      else if was == 0 { (values.set(at, value), p, end, base, to, mcu, run, -1, 0) }
+      else {
+        let more = (__bits_at(data, p) >> 15) == 1 && (was.abs() & one) == 0
+        (values.set(at, if !more { was } else if was > 0 { __short(was + one) } else { __short(was - one) }), p + 1, end, base, to, mcu, run, left, value)
+      }
+    }
+  }
+  Values { values, failure: if k >= 100 { "damaged" } else if p > end { __CUT } else { "" } }
+}
+
+// ---- From coefficients to pixels ----
+
+// Eight numbers from eight coefficients, times 2 to the power of 13 - `shift` (and the square root of 8). It's how the reference
+// implementation does it ("islow", of Loeffler, Ligtenberg and Moschytz), so what's made is the same.
+f __from_waves(a: i32, b: i32, c: i32, d: i32, e: i32, g: i32, h: i32, i: i32, shift: i32): [i32] = {
+  let half = 1 << (shift - 1)
+  let z = (c + h) * 4433
+  let (t2, t3) = (z - h * 15137, z + c * 6270)
+  let (t0, t1) = ((a + e) * 8192 + half, (a - e) * 8192 + half)
+  let (s0, s3, s1, s2) = (t0 + t3, t0 - t3, t1 + t2, t1 - t2)
+  let z5 = (i + d + g + b) * 9633
+  let z1 = (i + b) * -7373
+  let z2 = (g + d) * -20995
+  let z3 = (i + d) * -16069 + z5
+  let z4 = (g + b) * -3196 + z5
+  let (o0, o1, o2, o3) = (i * 2446 + z1 + z3, g * 16819 + z2 + z4, d * 25172 + z2 + z3, b * 12299 + z1 + z4)
+  [(s0 + o3) >> shift, (s1 + o2) >> shift, (s2 + o1) >> shift, (s3 + o0) >> shift, (s3 - o0) >> shift, (s2 - o1) >> shift, (s1 - o2) >> shift, (s0 - o3) >> shift]
+}
+
+// (More than any image has, and little enough to add up.)
+f __in_reach(v: i32): i32 = if v > 12000 { 12000 } else if v < -12000 { -12000 } else { v }
+f __byte(v: i32): i32 = if v < 0 { 0 } else if v > 255 { 255 } else { v }
+
+// The 64 pixels of the block whose coefficients start at `base`.
+f __block(values: [i32], base: i32, tables: [i32], table: i32): bytes = {
+  let at = f(i: i32): i32 = __in_reach(__in_reach(values[base + i]) * tables[table + i])
+  if (while i < 64 && values[base + i] == 0 |1| |i| i + 1) == 64 {
+    let v = __byte((((at(0) * 4 + 16) >> 5) + 128)) as u8
+    (for _ in 0..64 { v }).to_bytes()
+  } else {
+    let columns = for x in 0..8 { __from_waves(at(x), at(x + 8), at(x + 16), at(x + 24), at(x + 32), at(x + 40), at(x + 48), at(x + 56), 11) }
+    let [a, b, c, d, e, g, h, i] = columns
+    let of = f(v: i32): i32 = __in_reach(v)
+    let rows = for y in 0..8 { __from_waves(of(a[y]), of(b[y]), of(c[y]), of(d[y]), of(e[y]), of(g[y]), of(h[y]), of(i[y]), 18) }
+    (for i in 0..64 { __byte(rows[i >> 3][i & 7] + 128) as u8 }).to_bytes()
+  }
+}
+
+f __painted(s: Jpeg): Pixels = {
+  let { width, height, channels, h, v, transform } = s
+  if !channels.all(f(c) = s.has[c.table]) { __failed("it's damaged: a table is missing") } else {
+    // The rows of each channel, as many as it has.
+    let planes = for c in channels {
+      let blocks = gfx::__joined(for b in 0..c.across * ((c.high + 7) / 8) { __block(s.values, (c.start + b) * 64, s.tables, c.table * 64) })
+      for y in 0..c.high {
+        let base = (y >> 3) * c.across * 64 + (y & 7) * 8
+        (for x in 0..c.wide |[]| |row| row.push(blocks[base + (x >> 3) * 64 + (x & 7)])).to_bytes()
+      }
+    }
+    let line = f(i: i32, y: i32): bytes = __spread(planes[i], channels[i].h, channels[i].v, h, v, y, width)
+    let none: [u32] = []
+    let ids = for c in channels { c.id }
+    let is_rgb = transform == 0 || transform < 0 && ids == [82, 71, 66]
+    let rows = for y in 0..height {
+      let a = line(0, y)
+      if channels.length() == 1 { (for x in 0..width |none| |row| { let v = a[x] as i32; row.push(__packed(v, v, v, 255)) }).to_le_bytes() } else {
+        let (b, c) = (line(1, y), line(2, y))
+        if channels.length() == 3 {
+          if is_rgb { (for x in 0..width |none| |row| row.push(__packed(a[x] as i32, b[x] as i32, c[x] as i32, 255))).to_le_bytes() }
+          else { (for x in 0..width |none| |row| row.push(__of_light(a[x] as i32, b[x] as i32, c[x] as i32))).to_le_bytes() }
+        } else {
+          // Inks: how little there is of each, as Adobe's programs write them (and those that say nothing of them write how much).
+          let d = line(3, y)
+          let inks = if transform == 2 { (for x in 0..width |none| |row| row.push(__of_light(a[x] as i32, b[x] as i32, c[x] as i32))).to_le_bytes() } else { b"" }
+          (for x in 0..width |none| |row| {
+            let (r, g, b) = if transform == 2 { (255 - (inks[x * 4] as i32), 255 - (inks[x * 4 + 1] as i32), 255 - (inks[x * 4 + 2] as i32)) } else { (a[x] as i32, b[x] as i32, c[x] as i32) }
+            let k = d[x] as i32
+            let (r, g, b, k) = if transform < 0 { (255 - r, 255 - g, 255 - b, 255 - k) } else { (r, g, b, k) }
+            row.push(__packed((r * k + 127) / 255, (g * k + 127) / 255, (b * k + 127) / 255, 255))
+          }).to_le_bytes()
+        }
+      }
+    }
+    Pixels { rgba: gfx::__joined(rows), failure: "" }
+  }
+}
+
+// A colour from how light it is, how blue and how red.
+f __of_light(y: i32, blue: i32, red: i32): u32 = {
+  let (b, r) = (blue - 128, red - 128)
+  __packed(__byte(y + ((91881 * r + 32768) >> 16)), __byte(y + ((32768 - 22554 * b - 46802 * r) >> 16)), __byte(y + ((116130 * b + 32768) >> 16)), 255)
+}
+
+// Row `y` of the image in a channel with the rows `rows`, `h` by `v` for each `most_h` by `most_v` pixels: evenly between its own where it
+// has half as many.
+f __spread(rows: [bytes], h: i32, v: i32, most_h: i32, most_v: i32, y: i32, width: i32): bytes = {
+  let last = rows.length() - 1
+  let near = rows[y * v / most_v]
+  let n = near.length()
+  let is_tall = most_v == 2 * v
+  let is_wide = most_h == 2 * h
+  let far = rows[__imax(__imin(if (y & 1) == 0 { y / 2 - 1 } else { y / 2 + 1 }, last), 0)]
+  if h == most_h && v == most_v { near }
+  else if h == most_h && is_tall {
+    let round = 1 + (y & 1)
+    (for x in 0..width |[]| |out| out.push(((3 * (near[x] as i32) + (far[x] as i32) + round) >> 2) as u8)).to_bytes()
+  } else if is_wide && v == most_v && n > 2 {
+    (for x in 0..width |[]| |out| {
+      let i = x >> 1
+      let v = near[i] as i32
+      out.push((if (x & 1) == 0 { if i == 0 { v } else { (3 * v + (near[i - 1] as i32) + 1) >> 2 } } else if i == n - 1 { v } else { (3 * v + (near[i + 1] as i32) + 2) >> 2 }) as u8)
+    }).to_bytes()
+  } else if is_wide && is_tall && n > 2 {
+    let sums = for i in 0..n { 3 * (near[i] as i32) + (far[i] as i32) }
+    (for x in 0..width |[]| |out| {
+      let i = x >> 1
+      let v = sums[i]
+      out.push((if (x & 1) == 0 { (3 * v + (if i == 0 { v } else { sums[i - 1] }) + 8) >> 4 } else { (3 * v + (if i == n - 1 { v } else { sums[i + 1] }) + 7) >> 4 }) as u8)
+    }).to_bytes()
+  } else { (for x in 0..width |[]| |out| out.push(near[x * h / most_h])).to_bytes() }
+}
+
+// ---- Writing JPEG ----
+
+// What coefficients are divided by at quality 50, of how light it is and of its colour, and how many codes there are of each length and for
+// what: those the standard suggests, which are what most write.
+let __LIGHT = [
+  16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62,
+  18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
+]
+let __COLOR = [
+  17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99, 24, 26, 56, 99, 99, 99, 99, 99, 47, 66, 99, 99, 99, 99, 99, 99,
+  99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+]
+let __LIGHT_DC = b"\x00\x01\x05\x01\x01\x01\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b"
+let __LIGHT_AC = b"\x00\x02\x01\x03\x03\x02\x04\x03\x05\x05\x04\x04\x00\x00\x01\x7d\x01\x02\x03\x00\x04\x11\x05\x12\x21\x31\x41\x06\x13\x51\x61\x07\x22\x71\x14\x32\x81\x91\xa1\x08\x23\x42\xb1\xc1\x15\x52\xd1\xf0\x24\x33\x62\x72\x82\x09\x0a\x16\x17\x18\x19\x1a\x25\x26\x27\x28\x29\x2a\x34\x35\x36\x37\x38\x39\x3a\x43\x44\x45\x46\x47\x48\x49\x4a\x53\x54\x55\x56\x57\x58\x59\x5a\x63\x64\x65\x66\x67\x68\x69\x6a\x73\x74\x75\x76\x77\x78\x79\x7a\x83\x84\x85\x86\x87\x88\x89\x8a\x92\x93\x94\x95\x96\x97\x98\x99\x9a\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xb2\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xba\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9\xfa"
+let __COLOR_DC = b"\x00\x03\x01\x01\x01\x01\x01\x01\x01\x01\x01\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b"
+let __COLOR_AC = b"\x00\x02\x01\x02\x04\x04\x03\x04\x07\x05\x04\x04\x00\x01\x02\x77\x00\x01\x02\x03\x11\x04\x05\x21\x31\x06\x12\x41\x51\x07\x61\x71\x13\x22\x32\x81\x08\x14\x42\x91\xa1\xb1\xc1\x09\x23\x33\x52\xf0\x15\x62\x72\xd1\x0a\x16\x24\x34\xe1\x25\xf1\x17\x18\x19\x1a\x26\x27\x28\x29\x2a\x35\x36\x37\x38\x39\x3a\x43\x44\x45\x46\x47\x48\x49\x4a\x53\x54\x55\x56\x57\x58\x59\x5a\x63\x64\x65\x66\x67\x68\x69\x6a\x73\x74\x75\x76\x77\x78\x79\x7a\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x92\x93\x94\x95\x96\x97\x98\x99\x9a\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xb2\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xba\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9\xfa"
+
+// The code for each symbol, times 32, and its length.
+f __codes_for(table: bytes): [i32] = {
+  let (codes, _, _) = for i in 0..16 |(__many(0, 256), 0, 16)| |(codes, code, at)| {
+    let n = table[i] as i32
+    (for k in 0..n |codes| |codes| codes.set(table[at + k] as i32, (code + k) * 32 + i + 1), (code + n) << 1, at + n)
+  }
+  codes
+}
+
+// `image` as a JPEG file: smaller than a PNG of a photo, but not quite the same. `quality` is from 1 to 100. What can be seen through is over white.
+pub f to_jpeg(image: Image, quality: i32 = 85): bytes = {
+  __check(image, "to_jpeg")
+  let { width, height, rgba } = image
+  if quality < 1 || quality > 100 { __stop("image::to_jpeg takes a quality from 1 to 100, not ${quality}") }
+  if width > 65535 || height > 65535 { __stop("image::to_jpeg: a JPEG is at most 65535 by 65535, not ${width} by ${height}") }
+  let scale = if quality < 50 { 5000 / quality } else { 200 - 2 * quality }
+  let scaled = f(table: [i32]): [i32] = for v in table { __imax(__imin((v * scale + 50) / 100, 255), 1) }
+  let n = width * height
+  let is_gray = (while at < n && rgba[at * 4] == rgba[at * 4 + 1] && rgba[at * 4] == rgba[at * 4 + 2] |0| |at| at + 1) == n
+  // Its colours are in half as many pixels each way, unless it's to be as good as it can.
+  let h = if is_gray || quality >= 90 { 1 } else { 2 }
+  let (light, color) = (scaled(__LIGHT), scaled(__COLOR))
+  let tables = if is_gray { [(0, light, __LIGHT_DC, __LIGHT_AC)] } else { [(0, light, __LIGHT_DC, __LIGHT_AC), (1, color, __COLOR_DC, __COLOR_AC)] }
+  let part = f(kind: i32, body: bytes): bytes = [255 as u8, kind as u8].to_bytes() + ((body.length() + 2) as u16).to_be_bytes() + body
+  let byte = f(v: i32): bytes = [v as u8].to_bytes()
+  let sizes = (height as u16).to_be_bytes() + (width as u16).to_be_bytes()
+  let start = [
+    b"\xff\xd8", part(224, b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"),
+    gfx::__joined(for (i, table, _, _) in tables { part(219, byte(i) + (for at in __ZIGZAG { table[at] as u8 }).to_bytes()) }),
+    part(192, b"\x08" + sizes + (if is_gray { b"\x01\x01\x11\x00" } else { b"\x03\x01" + byte(h * 17) + b"\x00\x02\x11\x01\x03\x11\x01" })),
+    gfx::__joined(for (i, _, dc, ac) in tables { part(196, byte(i) + dc) + part(196, byte(16 + i) + ac) }),
+    part(218, if is_gray { b"\x01\x01\x00\x00\x3f\x00" } else { b"\x03\x01\x00\x02\x11\x03\x11\x00\x3f\x00" }),
+  ]
+  let (light_dc, light_ac, color_dc, color_ac) = (__codes_for(__LIGHT_DC), __codes_for(__LIGHT_AC), __codes_for(__COLOR_DC), __codes_for(__COLOR_AC))
+  let size = 8 * h
+  let across = (width + size - 1) / size
+  let (rows, _, bits, held) = for top in 0..(height + size - 1) / size |([], [0, 0, 0], 0, 0)| |(rows, before, bits, held)| {
+    // The pixels of a row of blocks, each how light it is and its colours as one number. Past the sides they're as at them.
+    let lines = for y in top * size..(top + 1) * size {
+      if y >= height && y > top * size { [] } else {
+        for x in 0..across * size {
+          let at = (y * width + __imin(x, width - 1)) * 4
+          let a = rgba[at + 3] as i32
+          let over = f(v: i32): i32 = if a == 255 { v } else { (v * a + 255 * (255 - a) + 127) / 255 }
+          let (r, g, b) = (over(rgba[at] as i32), over(rgba[at + 1] as i32), over(rgba[at + 2] as i32))
+          let y = (19595 * r + 38470 * g + 7471 * b + 32768) >> 16
+          if is_gray { y } else { y | (((8421375 - 11059 * r - 21709 * g + 32768 * b) >> 16) << 8) | (((8421375 + 32768 * r - 27439 * g - 5329 * b) >> 16) << 16) }
+        }
+      }
+    }
+    let line = f(y: i32): [i32] = lines[__imin(y, height - 1 - top * size)]
+    let (words, before) = for i in 0..across |([], before)| |(words, before)| {
+      let of_light = for k in 0..h * h {
+        let (x, y) = (i * size + (k & 1) * 8, (k >> 1) * 8)
+        __quantized((for j in 0..8 { let row = line(y + j); for l in 0..8 { (row[x + l] & 255) - 128 } }).flatten(), light)
+      }
+      let of_color = if is_gray { [] } else {
+        for shift in [8, 16] {
+          __quantized((for j in 0..8 {
+            let (row, below) = (line(j * h), line(j * h + h - 1))
+            for l in 0..8 {
+              let x = i * size + l * h
+              if h == 1 { ((row[x] >> shift) & 255) - 128 } else {
+                ((((row[x] >> shift) & 255) + ((row[x + 1] >> shift) & 255) + ((below[x] >> shift) & 255) + ((below[x + 1] >> shift) & 255) + 1 + (l & 1)) >> 2) - 128
+              }
+            }
+          }).flatten(), color)
+        }
+      }
+      let made = for k in 0..of_light.length() { __words(of_light[k], if k == 0 { before[0] } else { of_light[k - 1][0] }, light_dc, light_ac) }
+      let colored = for k in 0..of_color.length() { __words(of_color[k], before[k + 1], color_dc, color_ac) }
+      (words.push(made.flatten()).push(colored.flatten()), [of_light[of_light.length() - 1][0], if is_gray { 0 } else { of_color[0][0] }, if is_gray { 0 } else { of_color[1][0] }])
+    }
+    let words = words.flatten()
+    let (out, bits, held, _) = while held >= 8 || i < words.length() |([], bits, held, 0)| |(out, bits, held, i)| {
+      if held >= 8 {
+        let v = (bits >> (held - 8)) & 255
+        let left = bits & ((1 << (held - 8)) - 1)
+        // (A 0 after 0xff says it isn't a marker.)
+        if v == 255 { (out.push(255 as u8).push(0 as u8), left, held - 8, i) } else { (out.push(v as u8), left, held - 8, i) }
+      } else {
+        let word = words[i]
+        (out, (bits << (word & 31)) | (word >> 5), held + (word & 31), i + 1)
+      }
+    }
+    (rows.push(out.to_bytes()), before, bits, held)
+  }
+  // The last byte is filled up with ones.
+  let rest = if held == 0 { b"" } else { let v = (bits << (8 - held)) | ((1 << (8 - held)) - 1); if v == 255 { b"\xff\x00" } else { byte(v) } }
+  gfx::__joined(start + rows.push(rest).push(b"\xff\xd9"))
+}
+
+// Eight coefficients of eight numbers, as `__from_waves` the other way, times the square root of 8.
+f __to_waves(d: [i32], shift: i32, whole: i32): [i32] = {
+  let half = 1 << (shift - 1)
+  let (t0, t7, t1, t6) = (d[0] + d[7], d[0] - d[7], d[1] + d[6], d[1] - d[6])
+  let (t2, t5, t3, t4) = (d[2] + d[5], d[2] - d[5], d[3] + d[4], d[3] - d[4])
+  let (s0, s3, s1, s2) = (t0 + t3, t0 - t3, t1 + t2, t1 - t2)
+  let z = (s2 + s3) * 4433
+  let z5 = (t4 + t6 + t5 + t7) * 9633
+  let z1 = (t4 + t7) * -7373
+  let z2 = (t5 + t6) * -20995
+  let z3 = (t4 + t6) * -16069 + z5
+  let z4 = (t5 + t7) * -3196 + z5
+  // (The first and the middle one are whole numbers of what the others are parts of.)
+  let of = f(v: i32): i32 = if whole > 0 { v << whole } else { (v + 2) >> 2 }
+  [
+    of(s0 + s1), (t7 * 12299 + z1 + z4 + half) >> shift, (z + s3 * 6270 + half) >> shift, (t6 * 25172 + z2 + z3 + half) >> shift,
+    of(s0 - s1), (t5 * 16819 + z2 + z4 + half) >> shift, (z - s2 * 15137 + half) >> shift, (t4 * 2446 + z1 + z3 + half) >> shift,
+  ]
+}
+
+// A block's coefficients, divided by those of `table`, in the order they're written.
+f __quantized(block: [i32], table: [i32]): [i32] = {
+  let rows = for y in 0..8 { __to_waves(block.slice(y * 8, y * 8 + 8), 11, 2) }
+  let columns = for x in 0..8 { __to_waves(for y in 0..8 { rows[y][x] }, 15, 0) }
+  for at in __ZIGZAG {
+    let v = columns[at & 7][at >> 3]
+    let by = table[at] * 8
+    let k = (v.abs() + by / 2) / by
+    if v < 0 { 0 - k } else { k }
+  }
+}
+
+// How many bits a number has.
+f __size(v: i32): i32 = while (v >> n) > 0 |0| |n| n + 1
+
+// What a block is written as: bits, times 32, and how many.
+f __words(block: [i32], before: i32, dc: [i32], ac: [i32]): [i32] = {
+  let with = f(code: i32, v: i32, n: i32): i32 = ((code >> 5 << n | (if v < 0 { v + (1 << n) - 1 } else { v })) << 5) | ((code & 31) + n)
+  let change = block[0] - before
+  let n = __size(change.abs())
+  let end = while end > 1 && block[end - 1] == 0 |64| |end| end - 1
+  let (words, _) = for k in 1..end |([with(dc[n], change, n)], 0)| |(words, zeros)| {
+    let v = __imax(__imin(block[k], 1023), -1023)
+    if v == 0 { (words, zeros + 1) } else {
+      let n = __size(v.abs())
+      let code = ac[(zeros & 15) * 16 + n]
+      let long = (code & 31) + n > 24
+      let last = if long { with(0, v, n) } else { with(code, v, n) }
+      let words = if zeros < 16 { words } else if zeros < 32 { words.push(ac[240]) } else if zeros < 48 { words.push(ac[240]).push(ac[240]) } else { words.push(ac[240]).push(ac[240]).push(ac[240]) }
+      (if long { words.push(code).push(last) } else { words.push(last) }, 0)
+    }
+  }
+  if end < 64 { words.push(ac[0]) } else { words }
+}

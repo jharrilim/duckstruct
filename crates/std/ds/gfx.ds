@@ -12,6 +12,9 @@ use math::{ Math }
 // A colour, each channel from 0 to 1, not premultiplied.
 pub struct Color { r: f64, g: f64, b: f64, a: f64 }
 
+// Coverage below this is what's left of numbers that cancel out, and not a part of the shape.
+let __DUST = 0.000000001
+
 f __gfx_stop(what: string) = __stop("gfx: " + what)
 
 f __imax(a: i32, b: i32): i32 = if a > b { a } else { b }
@@ -414,6 +417,177 @@ f __meet(a: Box, b: Box): Box = Box { x0: __imax(a.x0, b.x0), y0: __imax(a.y0, b
 // premultiplied, row by row from the top.
 pub struct Image { width: i32, height: i32, rgba: bytes }
 
+f __check_image(image: Image) =
+  if image.width < 1 || image.height < 1 || (image.rgba.length() as i64) != (image.width as i64) * (image.height as i64) * (4 as i64) {
+    __gfx_stop("an image " + image.width + " by " + image.height + " has 4 bytes for each pixel, not " + image.rgba.length() + " in all")
+  }
+
+impl Image {
+  // The image `width` by `height`. Smooth, each pixel is made of those around it; otherwise it's the nearest one.
+  f resize(self, width: i32, height: i32, smooth: boolean = true): Image = {
+    __check_image(self)
+    if width < 1 || height < 1 { __gfx_stop("an image is at least 1 by 1 pixel, not " + width + " by " + height) }
+    if width == self.width && height == self.height { self } else {
+      let xs = __weights(self.width, 0, width, 0.0, (self.width as f64) / (width as f64), smooth)
+      let ys = __weights(self.height, 0, height, 0.0, (self.height as f64) / (height as f64), smooth)
+      Image { width, height, rgba: __resampled(self, xs, ys) }
+    }
+  }
+
+  // The part of it `width` by `height` whose top left corner is at (x, y).
+  f crop(self, x: i32, y: i32, width: i32, height: i32): Image = {
+    __check_image(self)
+    if x < 0 || y < 0 || width < 1 || height < 1 || width > self.width - x || height > self.height - y {
+      __gfx_stop("a part " + width + " by " + height + " at " + x + ", " + y + " isn't inside an image " + self.width + " by " + self.height)
+    }
+    let rows = for row in y..y + height { self.rgba.slice((row * self.width + x) * 4, (row * self.width + x + width) * 4) }
+    Image { width, height, rgba: __joined(rows) }
+  }
+}
+
+// How much of each of the image's rows, or columns, from `from` on, makes one of what's drawn. It adds up to 1.
+struct Weights { from: i32, all: [f64] }
+
+// Those of what's drawn from `from` up to `to`, where the middle of `i` is at `start + (i + 0.5) * step` of the image's `size`.
+// They go down evenly to nothing, over as much of the image as one of what's drawn takes, or over one of its
+// pixels each way where that's more. So nothing is left out where it's made smaller, and it's even between pixels where it's bigger.
+f __weights(size: i32, from: i32, to: i32, start: f64, step: f64, smooth: boolean): [Weights] = {
+  let reach = step.abs().max(1.0)
+  for i in from..to {
+    let middle = start + ((i as f64) + 0.5) * step
+    if !smooth { Weights { from: __imin(__imax(middle.floor() as i32, 0), size - 1), all: [1.0] } } else {
+      let middle = middle.max(0.5).min((size as f64) - 0.5)
+      let first = __imax((middle - reach).floor() as i32, 0)
+      let last = __imin((middle + reach).ceil() as i32, size)
+      let all = for k in first..last { (1.0 - ((k as f64) + 0.5 - middle).abs() / reach).max(0.0) }
+      // (Without those of nothing at the ends, of which there's one or two mostly.)
+      let skipped = while skipped < all.length() - 1 && all[skipped] < __DUST |0| |skipped| skipped + 1
+      let end = while end > skipped + 1 && all[end - 1] < __DUST |all.length()| |end| end - 1
+      let sum = for k in skipped..end |0.0| |sum| sum + all[k]
+      Weights { from: first + skipped, all: for k in skipped..end { all[k] / sum } }
+    }
+  }
+}
+
+// The image's pixels made into those that `xs` and `ys` say, as RGBA.
+f __resampled(image: Image, xs: [Weights], ys: [Weights]): bytes = {
+  let { width, rgba } = image
+  // The columns that are used.
+  let x0 = for w in xs |width| |least| __imin(least, w.from)
+  let x1 = for w in xs |0| |most| __imax(most, w.from + w.all.length())
+  let none: [u32] = []
+  __joined(for w in ys {
+    // The rows, as one, premultiplied.
+    let row = if w.all.length() == 1 {
+      for x in x0..x1 { __pixel(rgba, (w.from * width + x) * 4) }
+    } else {
+      for x in x0..x1 {
+        for k in 0..w.all.length() |Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }| |sum| __plus(sum, __pixel(rgba, ((w.from + k) * width + x) * 4), w.all[k])
+      }
+    }
+    let pixels = for w in xs |none| |pixels| pixels.push(__packed(
+      if w.all.length() == 1 { row[w.from - x0] } else {
+        for k in 0..w.all.length() |Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }| |sum| __plus(sum, row[w.from - x0 + k], w.all[k])
+      }))
+    pixels.to_le_bytes()
+  })
+}
+
+// The pixel whose bytes are at `at`, premultiplied.
+f __pixel(rgba: bytes, at: i32): Rgba = {
+  let a = (rgba[at + 3] as f64) / 255.0
+  let k = a / 255.0
+  Rgba { r: (rgba[at] as f64) * k, g: (rgba[at + 1] as f64) * k, b: (rgba[at + 2] as f64) * k, a }
+}
+
+f __plus(sum: Rgba, p: Rgba, k: f64): Rgba = Rgba { r: sum.r + p.r * k, g: sum.g + p.g * k, b: sum.b + p.b * k, a: sum.a + p.a * k }
+
+// What an image looks like drawn from corner `o`, its top side along `u` and its left side along `v`, in the pixels of `clip`:
+// an image of its own, and where that goes. `None` when that's nowhere.
+f __placed(image: Image, o: (f64, f64), u: (f64, f64), v: (f64, f64), clip: Box, smooth: boolean): Option<(Image, i32, i32)> = {
+  let corners = [o, __add(o, u), __add(__add(o, u), v), __add(o, v)]
+  let box = __meet(__around(corners), clip)
+  let (w, h) = (box.x1 - box.x0, box.y1 - box.y0)
+  let area = u.0 * v.1 - u.1 * v.0
+  if w < 1 || h < 1 || area.abs() < __DUST { Option::None }
+  else if u.1 == 0.0 && v.0 == 0.0 {
+    // Upright: each row and column of it is made of the image's.
+    let (step_x, step_y) = ((image.width as f64) / u.0, (image.height as f64) / v.1)
+    let xs = __weights(image.width, box.x0, box.x1, 0.0 - o.0 * step_x, step_x, smooth)
+    let ys = __weights(image.height, box.y0, box.y1, 0.0 - o.1 * step_y, step_y, smooth)
+    let drawn = __resampled(image, xs, ys)
+    // How much of a pixel it covers, at its sides.
+    let part = f(i: i32, a: f64, b: f64): f64 = a.max(b).min((i as f64) + 1.0) - a.min(b).max(i as f64)
+    let across = for x in box.x0..box.x1 { part(x, o.0, o.0 + u.0) }
+    let down = for y in box.y0..box.y1 { part(y, o.1, o.1 + v.1) }
+    let is_whole = across.all(f(k) = k > 1.0 - __DUST) && down.all(f(k) = k > 1.0 - __DUST)
+    let rgba = if is_whole { drawn } else {
+      __joined(for y in 0..h {
+        (for x in 0..w |[]| |row| {
+          let at = (y * w + x) * 4
+          row.push(drawn[at]).push(drawn[at + 1]).push(drawn[at + 2]).push(__byte((drawn[at + 3] as f64) / 255.0 * across[x] * down[y]) as u8)
+        }).to_bytes()
+      })
+    }
+    Option::Some { value: (Image { width: w, height: h, rgba }, box.x0, box.y0) }
+  } else {
+    // Turned. First as small as it'll be, so that each pixel is made of all it covers, and then each is taken
+    // from between the four pixels around where it falls.
+    let fits = f(size: i32, along: (f64, f64)): i32 = if smooth { __imin(size, __imax(__length(along.0, along.1).ceil().min(1000000000.0) as i32, 1)) } else { size }
+    let image = image.resize(fits(image.width, u), fits(image.height, v))
+    let (wide, high) = (image.width as f64, image.height as f64)
+    let { top, rows, runs } = __runs(__cells([corners], box.y1), false)
+    let none: [u32] = []
+    let made = for y in box.y0..box.y1 {
+      let { from, to } = if y >= top && y < top + rows.length() { rows[y - top] } else { Row { from: 0, to: 0, same: false } }
+      let row = for i in from..to |none| |row| {
+        let { x0, x1, cover } = runs[i]
+        let (x0, x1) = (__imax(x0, box.x0), __imin(x1, box.x1))
+        let row = while box.x0 + row.length() < x0 |row| |row| row.push(0 as u32)
+        for x in x0..x1 |row| |row| {
+          let p = (x as f64 + 0.5 - o.0, y as f64 + 0.5 - o.1)
+          let sx = (p.0 * v.1 - p.1 * v.0) / area * wide
+          let sy = (u.0 * p.1 - u.1 * p.0) / area * high
+          let c = __sampled(image, sx, sy, smooth)
+          row.push(__packed(Rgba { r: c.r * cover, g: c.g * cover, b: c.b * cover, a: c.a * cover }))
+        }
+      }
+      (while row.length() < w |row| |row| row.push(0 as u32)).to_le_bytes()
+    }
+    Option::Some { value: (Image { width: w, height: h, rgba: __joined(made) }, box.x0, box.y0) }
+  }
+}
+
+// The image at a place in it, premultiplied: of the four pixels around, or the one there. Past its sides it's as it is there.
+f __sampled(image: Image, x: f64, y: f64, smooth: boolean): Rgba = {
+  let { width, height, rgba } = image
+  let across = f(x: i32): i32 = __imin(__imax(x, 0), width - 1) * 4
+  let down = f(y: i32): i32 = __imin(__imax(y, 0), height - 1) * width * 4
+  if !smooth { __pixel(rgba, down(y.floor() as i32) + across(x.floor() as i32)) } else {
+    let (x, y) = (x - 0.5, y - 0.5)
+    let (left, top) = (x.floor(), y.floor())
+    let (kx, ky) = (x - left, y - top)
+    let (a, b) = (across(left as i32), across(left as i32 + 1))
+    let (c, d) = (down(top as i32), down(top as i32 + 1))
+    let sum = __plus(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }, __pixel(rgba, c + a), (1.0 - kx) * (1.0 - ky))
+    let sum = __plus(sum, __pixel(rgba, c + b), kx * (1.0 - ky))
+    let sum = __plus(sum, __pixel(rgba, d + a), (1.0 - kx) * ky)
+    __plus(sum, __pixel(rgba, d + b), kx * ky)
+  }
+}
+
+// The box around `points`, out to whole pixels. (Farther out than any picture is as good as at a side of it.)
+f __around(points: [(f64, f64)]): Box = {
+  let xs = for p in points { p.0.max(-1000000000.0).min(1000000000.0) }
+  let ys = for p in points { p.1.max(-1000000000.0).min(1000000000.0) }
+  Box {
+    x0: (for v in xs |xs[0]| |m| m.min(v)).floor() as i32,
+    y0: (for v in ys |ys[0]| |m| m.min(v)).floor() as i32,
+    x1: (for v in xs |xs[0]| |m| m.max(v)).ceil() as i32,
+    y1: (for v in ys |ys[0]| |m| m.max(v)).ceil() as i32,
+  }
+}
+
 enum Op {
   // The runs of each row from `top` on, the colour premultiplied, and where it may draw.
   Fill { top: i32, rows: [Row], runs: [Run], color: Rgba, clip: Box },
@@ -499,14 +673,7 @@ impl Surface {
   f push_clip(self, x: number, y: number, w: number, h: number): Surface = {
     let corners = [(x as f64, y as f64), ((x as f64) + (w as f64), y as f64), (x as f64, (y as f64) + (h as f64)), ((x as f64) + (w as f64), (y as f64) + (h as f64))]
     let placed = for p in corners { __apply(self.transform, p.0, p.1) }
-    let xs = for p in placed { p.0 }
-    let ys = for p in placed { p.1 }
-    let b = Box {
-      x0: (for v in xs |xs[0]| |m| m.min(v)).floor() as i32,
-      y0: (for v in ys |ys[0]| |m| m.min(v)).floor() as i32,
-      x1: (for v in xs |xs[0]| |m| m.max(v)).ceil() as i32,
-      y1: (for v in ys |ys[0]| |m| m.max(v)).ceil() as i32,
-    }
+    let b = __around(placed)
     __surface(self, self.ops, self.transform, self.clips.push(b))
   }
 
@@ -517,14 +684,27 @@ impl Surface {
   }
 
   // An image drawn with its top left corner at pixel (x, y), moved by the transform's
-  // translation (images aren't scaled or turned), its alpha times `alpha`.
+  // translation alone, its alpha times `alpha`.
   f blit(self, image: Image, x: i32, y: i32, alpha: number = 1.0): Surface = {
-    if image.rgba.length() != image.width * image.height * 4 {
-      __gfx_stop("an image " + image.width + " by " + image.height + " has " + image.width * image.height * 4 + " bytes, not " + image.rgba.length())
-    }
+    __check_image(image)
     let at = __apply(self.transform, x as f64, y as f64)
     let op = Op::Blit { image, x: at.0.round() as i32, y: at.1.round() as i32, alpha: (alpha as f64).max(0.0).min(1.0), clip: __clip(self) }
     __surface(self, self.ops.push(op), self.transform, self.clips)
+  }
+
+  // An image drawn `w` by `h` with its top left corner at (x, y), through the transform, so it's made bigger or
+  // smaller, moved and turned as a rectangle there is. Smooth, or with each of its pixels as a square.
+  f draw_image(self, image: Image, x: number, y: number, w: number, h: number, alpha: number = 1.0, smooth: boolean = true): Surface = {
+    __check_image(image)
+    let (x, y, w, h) = (x as f64, y as f64, w as f64, h as f64)
+    let t = self.transform
+    let clip = __clip(self)
+    let placed = __placed(image, __apply(t, x, y), (t.a * w, t.b * w), (t.c * h, t.d * h), clip, smooth)
+    match placed {
+      Option::Some { value: (image, x, y) } =>
+        __surface(self, self.ops.push(Op::Blit { image, x, y, alpha: (alpha as f64).max(0.0).min(1.0), clip }), t, self.clips),
+      Option::None => self,
+    }
   }
 
   // The pixels: 4 bytes each, red, green, blue and alpha, not premultiplied, row by row.
@@ -533,13 +713,10 @@ impl Surface {
   f to_image(self): Image = Image { width: self.width, height: self.height, rgba: __render(self) }
 
   // The pixels as a PNG file.
-  f to_png(self): bytes = __png(self.width, self.height, __render(self))
+  f to_png(self): bytes = __png(self.to_image(), 6)
 }
 
 // Rendering.
-
-// Coverage below this is what's left of numbers that cancel out, and not a part of the shape.
-let __DUST = 0.000000001
 
 struct Runs { top: i32, rows: [Row], runs: [Run] }
 
@@ -654,50 +831,74 @@ f __render(s: Surface): bytes = {
 }
 
 // All of `parts` as one. Some at a time, as adding to one that's long can copy it all.
-f __joined(parts: [bytes]): bytes = {
+pub f __joined(parts: [bytes]): bytes = {
   let some = for group in parts.chunks(32) { for part in group |b""| |all| all + part }
   for part in some |b""| |all| all + part
 }
 
-// PNG: the pixels as 8-bit RGBA, each row unfiltered, in zlib's stored (uncompressed) blocks.
+// PNG, which the `image` module reads and writes too.
 
-let __crc_table = for n in 0..256 {
-  for k in 0..8 |n as u32| |c| if (c & (1 as u32)) != (0 as u32) { (3988292384 as u32) ^ (c >> (1 as u32)) } else { c >> (1 as u32) }
-}
-
-f __crc(data: bytes): u32 = {
-  let c = for b in data |4294967295 as u32| |c| __crc_table[((c ^ (b as u32)) & (255 as u32)) as i32] ^ (c >> (8 as u32))
-  c ^ (4294967295 as u32)
-}
-
-// Adler-32's two running sums.
-struct Adler { a: i32, b: i32 }
-
-f __adler(data: bytes): u32 = {
-  let sums = for byte in data |Adler { a: 1, b: 0 }| |s| {
-    let a = (s.a + (byte as i32)) % 65521
-    Adler { a, b: (s.b + a) % 65521 }
-  }
-  ((sums.b as u32) << (16 as u32)) | (sums.a as u32)
-}
-
-f __chunk(kind: string, data: bytes): bytes = {
+pub f __png_chunk(kind: string, data: bytes): bytes = {
   let body = kind.to_bytes() + data
-  (data.length() as u32).to_be_bytes() + body + __crc(body).to_be_bytes()
+  (data.length() as u32).to_be_bytes() + body + ((__compress_crc32(body) as u32).to_be_bytes())
 }
 
-f __png(width: i32, height: i32, pixels: bytes): bytes = {
-  let rows = for y in 0..height { b"\x00" + pixels.slice(y * width * 4, (y + 1) * width * 4) }
-  let raw = __joined(rows)
-  let blocks = (raw.length() + 65534) / 65535
-  let stored = for k in 0..blocks {
-    let piece = raw.slice(k * 65535, (k + 1) * 65535)
-    let n = piece.length()
-    let last = if k == blocks - 1 { 1 } else { 0 }
-    [last as u8, (n % 256) as u8, (n / 256) as u8, ((65535 - n) % 256) as u8, ((65535 - n) / 256) as u8].to_bytes() + piece
+// What PNG's fifth filter takes a byte to be like: whichever is nearest to `a + b - c` of those to the left, above, and above that.
+pub f __paeth(a: i32, b: i32, c: i32): i32 = {
+  let (pa, pb, pc) = ((b - c).abs(), (a - c).abs(), (a + b - c - c).abs())
+  if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
+}
+
+// How much there'd be left of a row by each filter: the sum of its bytes, as numbers from -128 to 127 without their signs.
+struct Left { none: i32, sub: i32, up: i32, average: i32, paeth: i32 }
+
+f __size_of(byte: i32): i32 = { let v = byte & 255; if v < 128 { v } else { 256 - v } }
+
+// Each row by the filter that leaves the least of it, `step` bytes to a pixel. (That's what mostly compresses best.)
+f __filtered(data: bytes, line: i32, height: i32, step: i32): bytes = {
+  let zeros = for _ in 0..line { 0 as u8 }
+  let none = zeros.to_bytes()
+  __joined(for y in 0..height {
+    let row = data.slice(y * line, (y + 1) * line)
+    let above = if y == 0 { none } else { data.slice((y - 1) * line, y * line) }
+    let left = for i in 0..line |Left { none: 0, sub: 0, up: 0, average: 0, paeth: 0 }| |left| {
+      let x = row[i] as i32
+      let a = if i < step { 0 } else { row[i - step] as i32 }
+      let b = above[i] as i32
+      let c = if i < step { 0 } else { above[i - step] as i32 }
+      Left {
+        none: left.none + __size_of(x),
+        sub: left.sub + __size_of(x - a),
+        up: left.up + __size_of(x - b),
+        average: left.average + __size_of(x - (a + b) / 2),
+        paeth: left.paeth + __size_of(x - __paeth(a, b, c)),
+      }
+    }
+    let least = __imin(__imin(__imin(left.none, left.sub), __imin(left.up, left.average)), left.paeth)
+    if least == left.none { b"\x00" + row } else {
+      let kind = if least == left.sub { 1 } else if least == left.up { 2 } else if least == left.average { 3 } else { 4 }
+      (for i in 0..line |[kind as u8]| |out| {
+        let a = if i < step { 0 } else { row[i - step] as i32 }
+        let b = above[i] as i32
+        let like = if kind == 1 { a } else if kind == 2 { b } else if kind == 3 { (a + b) / 2 }
+          else { __paeth(a, b, if i < step { 0 } else { above[i - step] as i32 }) }
+        out.push((((row[i] as i32) - like) & 255) as u8)
+      }).to_bytes()
+    }
+  })
+}
+
+// The image as a PNG file, compressed at `level`: without alpha where it isn't used.
+pub f __png(image: Image, level: i32): bytes = {
+  let { width, height, rgba } = image
+  let n = width * height
+  let is_opaque = (while at < n && rgba[at * 4 + 3] == (255 as u8) |0| |at| at + 1) == n
+  let step = if is_opaque { 3 } else { 4 }
+  let data = if !is_opaque { rgba } else {
+    __joined(for y in 0..height {
+      (for at in y * width..(y + 1) * width |[]| |row| row.push(rgba[at * 4]).push(rgba[at * 4 + 1]).push(rgba[at * 4 + 2])).to_bytes()
+    })
   }
-  let zlib = b"\x78\x01" + __joined(stored) + __adler(raw).to_be_bytes()
-  let header = (width as u32).to_be_bytes() + (height as u32).to_be_bytes() + [8 as u8, 6 as u8, 0 as u8, 0 as u8, 0 as u8].to_bytes()
-  [137 as u8, 80 as u8, 78 as u8, 71 as u8, 13 as u8, 10 as u8, 26 as u8, 10 as u8].to_bytes()
-    + __chunk("IHDR", header) + __chunk("IDAT", zlib) + __chunk("IEND", b"")
+  let header = (width as u32).to_be_bytes() + (height as u32).to_be_bytes() + (if is_opaque { b"\x08\x02\x00\x00\x00" } else { b"\x08\x06\x00\x00\x00" })
+  b"\x89PNG\r\n\x1a\n" + __png_chunk("IHDR", header) + __png_chunk("IDAT", __compress_deflate(__filtered(data, width * step, height, step), level, 1)) + __png_chunk("IEND", b"")
 }

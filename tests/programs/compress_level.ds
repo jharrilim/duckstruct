@@ -1,4 +1,3 @@
-// skip-js: `compress` needs a native build
 // A level past 9 is a bug in the program: it stops.
 use compress::{ Gzip }
 struct In { level: i32 }

@@ -117,6 +117,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "base64",
     source: include_str!("js/base64.js"),
   },
+  // The `compress` module's leaves, which natively are zlib's (`Duckstruct.Lib.Compress`).
+  JsRuntimeAsset {
+    id: "compress",
+    source: include_str!("js/compress.js"),
+  },
   // What the `math` module has and JavaScript's `Math` doesn't (`Duckstruct.Lib.Math`).
   JsRuntimeAsset {
     id: "math",
@@ -447,12 +452,13 @@ register_stdlib! {
     woff => woff::DESCRIPTOR;
     ui => ui::DESCRIPTOR;
     gfx => gfx::DESCRIPTOR;
+    image => image::DESCRIPTOR;
   }
 }
 
 /// Whether standard library module `name` can be compiled for `backend`: `None` if
 /// there's no such module. `file`, `net`, `http`, `os`,
-/// `sqlite`, `window` and `compress` need a native build, and `browser` a JavaScript one.
+/// `sqlite` and `window` need a native build, and `browser` a JavaScript one.
 pub fn module_supports(name: &str, backend: Backend) -> Option<bool> {
   MODULES
     .iter()

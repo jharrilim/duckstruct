@@ -1,4 +1,3 @@
-// skip-js: `compress` needs a native build
 // Tar archives: what `Tar::create` writes reads back the same, archives GNU tar and Python
 // made read (long names, pax, links, base-256 numbers, a .tar.gz), and what's broken says why.
 use compress::{ Tar, TarFile, TarEntry, TarKind, TarError, Gzip }
