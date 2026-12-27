@@ -1,0 +1,194 @@
+use math::{ Math, pi, ln2, infinity, nan }
+
+// Complex numbers, of two `f64`s. An operator's right side can be a number, which has no imaginary part.
+//
+// What a function gives where its value jumps (the square root of a negative number, say) goes by the sign of the
+// imaginary part, `-0.0` included, as C99 has it.
+
+pub struct Complex { re: f64, im: f64 = 0.0 }
+
+pub let i = Complex { re: 0.0, im: 1.0 }
+
+// The number `r` from zero, at the angle `angle` from the positive real axis.
+pub f polar(r: f64, angle: f64): Complex = Complex { re: r * angle.cos(), im: r * angle.sin() }
+
+impl Add for Complex {
+  f add(self, other: Complex | number): Complex = match other {
+    Complex { re, im } => Complex { re: self.re + re, im: self.im + im },
+    number => Complex { re: self.re + other as f64, im: self.im },
+  }
+}
+
+impl Sub for Complex {
+  f sub(self, other: Complex | number): Complex = match other {
+    Complex { re, im } => Complex { re: self.re - re, im: self.im - im },
+    number => Complex { re: self.re - other as f64, im: self.im },
+  }
+}
+
+impl Mul for Complex {
+  f mul(self, by: Complex | number): Complex = match by {
+    Complex { re, im } => Complex { re: self.re * re - self.im * im, im: self.re * im + self.im * re },
+    number => { let x = by as f64; Complex { re: self.re * x, im: self.im * x } },
+  }
+}
+
+impl Div for Complex {
+  f div(self, by: Complex | number): Complex = match by {
+    Complex { re, im } => __divided(self.re, self.im, re, im),
+    number => { let x = by as f64; Complex { re: self.re / x, im: self.im / x } },
+  }
+}
+
+impl Neg for Complex { f neg(self): Complex = Complex { re: -self.re, im: -self.im } }
+
+// `1+2i`, each part as a number is written.
+impl ToString for Complex {
+  f to_string(self): string = if self.im < 0.0 { "${self.re}${self.im}i" } else { "${self.re}+${self.im}i" }
+}
+
+impl Complex {
+  // How far it is from zero.
+  f abs(self): f64 = self.re.hypot(self.im)
+  // Its angle from the positive real axis, from -pi to pi.
+  f arg(self): f64 = self.im.atan2(self.re)
+  f to_polar(self): (f64, f64) = (self.re.hypot(self.im), self.im.atan2(self.re))
+  f conj(self): Complex = Complex { re: self.re, im: -self.im }
+  f is_nan(self): boolean = self.re.is_nan() || self.im.is_nan()
+  f is_finite(self): boolean = self.re.is_finite() && self.im.is_finite()
+  f exp(self): Complex = __exp_of(self)
+  f ln(self): Complex = __ln_of(self)
+  f sqrt(self): Complex = __sqrt_of(self)
+  f pow(self, exponent: Complex | number): Complex = match exponent {
+    Complex { re, im } => if im == 0.0 { __to_number(self, re) } else { __to_complex(self, re, im) },
+    number => __to_number(self, exponent as f64),
+  }
+  // Of `i z`, the hyperbolic functions are the others: `sin(z) = -i sinh(i z)`.
+  f sin(self): Complex = { let turned = __sinh_of(self.im, self.re); Complex { re: turned.im, im: turned.re } }
+  f cos(self): Complex = { let turned = __cosh_of(self.im, self.re); Complex { re: turned.re, im: -turned.im } }
+  f tan(self): Complex = { let turned = __tanh_of(self.im, self.re); Complex { re: turned.im, im: turned.re } }
+  f sinh(self): Complex = __sinh_of(self.re, self.im)
+  f cosh(self): Complex = __cosh_of(self.re, self.im)
+  f tanh(self): Complex = __tanh_of(self.re, self.im)
+}
+
+// Whether `x` has a minus: `-0.0` has.
+f __minus(x: f64): boolean = x < 0.0 || 1.0 / x < 0.0
+
+// `(a + b i) / (c + d i)`, Smith's way: `c * c + d * d` may be too large or too small to fit, where the result isn't.
+f __divided(a: f64, b: f64, c: f64, d: f64): Complex =
+  // (By a number that has one part, zero included, each is divided by it.)
+  if d == 0.0 { Complex { re: a / c, im: b / c } }
+  else if c == 0.0 { Complex { re: b / d, im: -a / d } }
+  else if !(c.is_finite() && d.is_finite()) && a.is_finite() && b.is_finite() && !(c.is_nan() || d.is_nan()) { Complex { re: 0.0, im: 0.0 } }
+  else if c.abs() >= d.abs() {
+    let ratio = d / c
+    let under = c + d * ratio
+    Complex { re: (a + b * ratio) / under, im: (b - a * ratio) / under }
+  } else {
+    let ratio = c / d
+    let under = c * ratio + d
+    Complex { re: (a * ratio + b) / under, im: (b * ratio - a) / under }
+  }
+
+f __exp_of(z: Complex): Complex =
+  if z.im == 0.0 { Complex { re: z.re.exp(), im: z.im } }
+  else if z.re == -infinity && !z.im.is_finite() { Complex { re: 0.0, im: 0.0 } }
+  else if z.re == infinity && !z.im.is_finite() { Complex { re: infinity, im: nan } }
+  else if z.re > 709.0 {
+    // In two steps, as what `exp` gives may not fit where that times a cosine does.
+    let half = (z.re / 2.0).exp()
+    Complex { re: half * z.im.cos() * half, im: half * z.im.sin() * half }
+  } else {
+    let size = z.re.exp()
+    Complex { re: size * z.im.cos(), im: size * z.im.sin() }
+  }
+
+f __ln_of(z: Complex): Complex = {
+  let (a, b) = (z.re.abs(), z.im.abs())
+  let (large, small) = if a > b { (a, b) } else { (b, a) }
+  let size = large.hypot(small)
+  let re =
+    // Near 1, where the logarithm is near 0, from how far from 1 the square is.
+    if size > 0.7 && size < 1.5 { 0.5 * ((large - 1.0) * (large + 1.0) + small * small).log1p() }
+    else if size == infinity && large < infinity { (large / 2.0).hypot(small / 2.0).ln() + ln2 }
+    else { size.ln() }
+  Complex { re, im: z.arg() }
+}
+
+f __sqrt_of(z: Complex): Complex = {
+  let large = z.re.abs().max(z.im.abs())
+  if large == 0.0 { Complex { re: 0.0, im: z.im } }
+  else if z.im.abs() == infinity { Complex { re: infinity, im: z.im } }
+  // Out of the way of numbers whose sum doesn't fit, and of those with few digits left.
+  else if large > 4e307 { __root(z.re / 4.0, z.im / 4.0, 2.0) }
+  else if large < 1e-290 { __root(z.re * 18014398509481984.0, z.im * 18014398509481984.0, 1.0 / 134217728.0) }
+  else { __root(z.re, z.im, 1.0) }
+}
+f __root(re: f64, im: f64, times: f64): Complex = {
+  let t = ((re.abs() + re.hypot(im)) / 2.0).sqrt()
+  let other = im.abs() / (2.0 * t)
+  let (a, b) = if re >= 0.0 { (t, other) } else { (other, t) }
+  Complex { re: a * times, im: if __minus(im) { -b * times } else { b * times } }
+}
+
+f __to_number(z: Complex, n: f64): Complex =
+  if n == 0.0 { Complex { re: 1.0, im: 0.0 } }
+  else if z.re == 0.0 && z.im == 0.0 { Complex { re: if n > 0.0 { 0.0 } else if n < 0.0 { infinity } else { nan }, im: 0.0 } }
+  // A small whole one by multiplying, which is exact for whole numbers.
+  else if n.abs() <= 64.0 && n.trunc() == n {
+    let one = Complex { re: 1.0, im: 0.0 }
+    let power = __times(z, n.abs(), one)
+    if n > 0.0 { power }
+    else if power.is_finite() && !(power.re == 0.0 && power.im == 0.0) { one / power }
+    // Too large or too small to divide by.
+    else { __times(one / z, -n, one) }
+  } else { __to_complex(z, n, 0.0) }
+// `so_far` times `z` to the power `n`, a whole number.
+f __times(z: Complex, n: f64, so_far: Complex): Complex =
+  if n == 0.0 { so_far }
+  else if n == 1.0 { so_far * z }
+  else { __times(z * z, (n / 2.0).floor(), if n % 2.0 == 1.0 { so_far * z } else { so_far }) }
+// `z ^ (c + d i)` is `exp((c + d i) * ln(z))`.
+f __to_complex(z: Complex, c: f64, d: f64): Complex =
+  if z.re == 0.0 && z.im == 0.0 {
+    if c > 0.0 { Complex { re: 0.0, im: 0.0 } } else { Complex { re: nan, im: nan } }
+  } else {
+    let (size, angle) = z.to_polar()
+    let logarithm = if d == 0.0 { 0.0 } else { __ln_of(z).re }
+    let grown = if d == 0.0 { size.pow(c) } else { size.pow(c) * (-d * angle).exp() }
+    polar(grown, c * angle + d * logarithm)
+  }
+
+f __sinh_of(x: f64, y: f64): Complex =
+  if y == 0.0 { Complex { re: x.sinh(), im: y } }
+  else if x == 0.0 { Complex { re: x, im: y.sin() } }
+  else if x.abs() == infinity && !y.is_finite() { Complex { re: x, im: nan } }
+  else if x.abs() > 709.0 { let z = __half_exp(x.abs(), y); Complex { re: if x < 0.0 { -z.re } else { z.re }, im: z.im } }
+  else { Complex { re: x.sinh() * y.cos(), im: x.cosh() * y.sin() } }
+f __cosh_of(x: f64, y: f64): Complex =
+  if y == 0.0 { Complex { re: x.cosh(), im: if __minus(x) { -y } else { y } } }
+  else if x == 0.0 { Complex { re: y.cos(), im: if y.is_finite() { x * y.sin() } else { x } } }
+  else if x.abs() == infinity && !y.is_finite() { Complex { re: infinity, im: nan } }
+  else if x.abs() > 709.0 { let z = __half_exp(x.abs(), y); Complex { re: z.re, im: if x < 0.0 { -z.im } else { z.im } } }
+  else { Complex { re: x.cosh() * y.cos(), im: x.sinh() * y.sin() } }
+// Half of `exp(x + y i)`, which is what both are so far from zero.
+f __half_exp(x: f64, y: f64): Complex = {
+  let half = (x / 2.0).exp()
+  Complex { re: half * y.cos() / 2.0 * half, im: half * y.sin() / 2.0 * half }
+}
+// Kahan's, which doesn't lose digits near the poles.
+f __tanh_of(x: f64, y: f64): Complex =
+  if y == 0.0 { Complex { re: x.tanh(), im: y } }
+  else if x == 0.0 { Complex { re: x, im: y.tan() } }
+  else if x.abs() == infinity && !y.is_finite() { Complex { re: if x < 0.0 { -1.0 } else { 1.0 }, im: 0.0 } }
+  else if x.abs() > 22.0 {
+    let rest = (-x.abs()).exp()
+    Complex { re: if x < 0.0 { -1.0 } else { 1.0 }, im: 4.0 * y.sin() * y.cos() * rest * rest }
+  } else {
+    let t = y.tan()
+    let s = x.sinh()
+    let b = 1.0 + t * t
+    let under = 1.0 + b * s * s
+    Complex { re: b * (1.0 + s * s).sqrt() * s / under, im: t / under }
+  }

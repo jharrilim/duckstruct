@@ -1461,6 +1461,18 @@ let b = twice(D { year: 2 })
       compiled("f is_math(x) = x is Math\nprint(is_math(1))\nprint(is_math(\"a\"))")
         .contains("math$__stirling")
     );
+    // A struct's own methods too.
+    let product = "use complex::{ Complex }\nlet z = Complex { re: 1, im: 2 }\n";
+    let js = compiled(&format!("{product}print(z * z)"));
+    assert!(js.contains("complex$Complex$mul"), "{js}");
+    for other in ["complex$__ln_of", "complex$__times", "conj"] {
+      assert!(
+        !js.contains(&format!("function {other}")),
+        "{other} in {js}"
+      );
+    }
+    let by_value = compiled(&format!("{product}print([\"a\", z].flat_map(f(x) = [if x is Complex {{ x.ln() }} else {{ x }}]))\nf log(x) = x.ln()\nprint([z, 1.5].flat_map(f(x) = [log(x)]))"));
+    assert!(by_value.contains("function complex$__ln_of"), "{by_value}");
   }
 
   /// The exact methods of known numbers are worked out when compiling; `exp`, `ln`,

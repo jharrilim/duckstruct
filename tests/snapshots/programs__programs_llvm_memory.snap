@@ -45,6 +45,7 @@ chunks_windows: live=0 allocations=173 bytes=7710
 clock: live=0 allocations=12 bytes=492
 closure_shadowing: live=0 allocations=35 bytes=1708
 closures: live=0 allocations=0 bytes=0
+complex: live=0 allocations=388 bytes=17833
 compress_formats: live=0 allocations=1443 bytes=1449831
 compress_tar: live=0 allocations=93728 bytes=5214343
 compress_zip: live=0 allocations=4307 bytes=254555

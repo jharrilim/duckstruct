@@ -206,13 +206,14 @@ each method added to `math` would have made every program that uses it larger.
 
 Two things changed in the generator (`crates/codegen/src/js/mod.rs`):
 
-- A linked module's method for a built-in type is registered only if a method of its name is
+- A linked module's method, from a trait of the module's or a type's own, is registered only if a method of its name is
   called on a value of a type that isn't known, or its trait is asked about (`x is Math`).
 - A linked module's function is written only once something else that's written has its name in
   it. It reads the names in the JavaScript itself, so it can't miss one, though a string with such a
   name in it keeps the function too.
 
-`(2).sqrt()` is 8 KB now.
+`(2).sqrt()` is 8 KB now. That was first done for built-in types only. With the methods of a module's structs and enums,
+a program that decodes JSON is 26 KB smaller (`Json`'s methods), and the test programs' JavaScript 15% smaller in all.
 
 ## Steps
 
