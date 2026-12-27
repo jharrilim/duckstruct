@@ -138,6 +138,7 @@ export default defineConfig({
 						'docs/reference/math',
 						'docs/reference/mime',
 						'docs/reference/random',
+						'docs/reference/rational',
 						'docs/reference/stats',
 						'docs/reference/rows',
 						'docs/reference/simd',

@@ -61,6 +61,8 @@ int main(void) {
       CHECK(same(ds_big_div(p, size_of(b)), size_of(a)), "a * b / b");
       const char *g = ds_big_gcd(a, b);
       CHECK(ds_big_sign(ds_big_rem(a, g)) == 0 && ds_big_sign(ds_big_rem(b, g)) == 0, "gcd");
+      const char *by = size_of(ds_big_add(q, one));
+      if (ds_big_sign(by)) CHECK(same(ds_big_gcd(ds_big_mul(b, by), ds_big_mul(a, by)), ds_big_mul(g, by)), "gcd of multiples");
     }
     const char *root = ds_big_sqrt(size_of(a)), *next = ds_big_add(root, one);
     CHECK(ds_big_compare(ds_big_mul(root, root), size_of(a)) <= 0, "sqrt");

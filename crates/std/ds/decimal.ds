@@ -27,6 +27,9 @@ let __small_tens = [
   100000000000000000i64, 1000000000000000000i64,
 ]
 
+// For `rational`, as `__quotient` is.
+pub f __units(n: Decimal): BigInt = n.units
+
 // 10 to the power `n`, which isn't below 0.
 f __ten_to(n: i32): BigInt = if n <= 18 { BigInt::of(__small_tens[n]) } else { BigInt::of(10).pow(n) }
 
@@ -69,7 +72,7 @@ f __moves(rounding: Rounding, left: BigInt, by: BigInt, whole: BigInt, negative:
 }
 
 // `n / by` as a whole number, rounded. `by` isn't 0.
-f __quotient(n: BigInt, by: BigInt, rounding: Rounding): BigInt = {
+pub f __quotient(n: BigInt, by: BigInt, rounding: Rounding): BigInt = {
   let whole = n / by
   let left = n - whole * by
   if left.sign() == 0 { whole }

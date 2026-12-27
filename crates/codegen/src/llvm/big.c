@@ -585,25 +585,70 @@ void *ds_big_pow_mod(const char *x, const char *power, const char *y) {
   return made;
 }
 
+/* `r = x * a - y * b`, all of `n` limbs, which isn't below 0. */
+static void combine(limb *r, limb x, const limb *a, limb y, const limb *b, int64_t n) {
+  limb more = 0, less = 0;
+  int borrow = 0;
+  for (int64_t i = 0; i < n; i++) {
+    two p = (two)x * a[i] + more, m = (two)y * b[i] + less;
+    more = (limb)(p >> 64), less = (limb)(m >> 64);
+    two left = (two)(limb)p - (limb)m - (limb)borrow;
+    r[i] = (limb)left;
+    borrow = (left >> 64) != 0;
+  }
+}
+
+/* Euclid's algorithm, by Lehmer's way: many of its steps are worked out from the first 64 bits of each number, and
+ * then done at once. */
 void *ds_big_gcd(const char *x, const char *y) {
   big a = read_big(x), b = read_big(y);
-  int64_t n = (a.n > b.n ? a.n : b.n) + 1;
-  limb *all = must(malloc((size_t)(3 * n) * sizeof(limb)));
-  limb *u = all, *v = all + n, *r = all + 2 * n;
+  /* `u` stays the larger. */
+  if (compare(a.at, a.n, b.at, b.n) < 0) {
+    big was = a;
+    a = b, b = was;
+  }
+  int64_t n = a.n + 1;
+  limb *all = must(calloc((size_t)(4 * n), sizeof(limb)));
+  limb *u = all, *v = all + n, *r = all + 2 * n, *w = all + 3 * n;
   memcpy(u, a.at, (size_t)a.n * sizeof(limb));
   memcpy(v, b.at, (size_t)b.n * sizeof(limb));
   int64_t un = a.n, vn = b.n;
-  while (vn) {
-    if (un >= vn) {
+  while (un > 1 && vn) {
+    limb u0 = 0, u1 = 1, u2 = 0, v0 = 0, v1 = 0, v2 = 1;
+    int even = 0;
+    if (un - vn < 2 && vn > 1) {
+      int up = __builtin_clzll(u[un - 1]);
+      limb first = up ? u[un - 1] << up | u[un - 2] >> (64 - up) : u[un - 1];
+      limb second = vn < un ? (up ? v[vn - 1] >> (64 - up) : 0) : up ? v[un - 1] << up | v[un - 2] >> (64 - up) : v[un - 1];
+      /* For as long as the limbs left out can't change a quotient (Collins's condition). */
+      while (second >= v2 && first - second >= v1 + v2) {
+        limb times = first / second, left = first % second;
+        first = second, second = left;
+        left = u1 + times * u2, u0 = u1, u1 = u2, u2 = left;
+        left = v1 + times * v2, v0 = v1, v1 = v2, v2 = left;
+        even = !even;
+      }
+    }
+    limb *was = u, *other = v;
+    if (v0) {
+      memset(v + vn, 0, (size_t)(un - vn) * sizeof(limb));
+      if (even) combine(r, u0, u, v0, v, un), combine(w, v1, v, u1, u, un);
+      else combine(r, v0, v, u0, u, un), combine(w, u1, u, v1, v, un);
+      u = r, v = w, r = was, w = other;
+      vn = trimmed(v, un), un = trimmed(u, un);
+    } else {
       divide(NULL, r, u, un, v, vn);
-      limb *was = u;
       u = v, v = r, r = was;
       un = vn, vn = trimmed(v, vn);
-    } else {
-      limb *was = u;
-      int64_t wn = un;
-      u = v, v = was, un = vn, vn = wn;
     }
+  }
+  if (un == 1 && vn) {
+    limb p = u[0], q = v[0];
+    while (q) {
+      limb left = p % q;
+      p = q, q = left;
+    }
+    u[0] = p;
   }
   void *made = give(u, un, 0);
   free(all);

@@ -407,6 +407,7 @@ register_stdlib! {
     math => math::DESCRIPTOR;
     mime => mime::DESCRIPTOR;
     random => random::DESCRIPTOR;
+    rational => rational::DESCRIPTOR;
     regex => regex::DESCRIPTOR;
     simd => simd::DESCRIPTOR;
     task => task::DESCRIPTOR;

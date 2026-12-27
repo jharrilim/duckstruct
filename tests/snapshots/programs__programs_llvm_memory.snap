@@ -300,6 +300,7 @@ question_mark_recursion: live=0 allocations=210 bytes=11602
 race: live=0 allocations=477 bytes=19342
 random: live=0 allocations=30337 bytes=9998175
 ranges: live=0 allocations=8 bytes=4471
+rational_numbers: live=0 allocations=2002 bytes=71806
 recursion: live=0 allocations=11 bytes=833
 recursion_sums: live=0 allocations=280 bytes=17591
 recursion_unsaid: live=0 allocations=177 bytes=8240

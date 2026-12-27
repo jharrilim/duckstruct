@@ -449,6 +449,7 @@ It's JavaScript's own `BigInt` there. The results are the same.
 
 ## See also
 
+- [`rational`](../rational/): exact fractions.
 - [Number types](../../core-types/): the integers of a fixed size, which are much quicker.
 - [`decimal`](../decimal/): exact numbers with digits after the point.
 - [`math`](../math/): functions of floats.

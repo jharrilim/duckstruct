@@ -1,0 +1,6 @@
+// Dividing a fraction by zero stops the program, as it does for whole numbers.
+use rational::{ Rational }
+struct Input { n: i32 }
+let t = Input::decode("{\"n\": 0}")?
+print(Rational::of(1, 2))
+print(Rational::of(1, 2) / t.n)
