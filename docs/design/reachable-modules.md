@@ -137,7 +137,9 @@ it can't tell about:
   compiled to 30 KB of JavaScript, all of the `Math` methods, and `random`, once it used
   `math` for `normal`, cost every program that used `random` or `crypto` the same. Now
   they're 190 bytes and what `random` uses. A program that calls one `Math` method still
-  keeps the whole impl: methods aren't kept one by one.
+  keeps the whole impl, and the checker checks all of it, which is little: it's what lets
+  an error list the methods there are. The generated code hasn't the rest (see "Methods
+  one by one in JavaScript").
 - `json` and `sqlite` are kept whole once a kept statement names a method the linker
   writes functions for (`Shape::from_json`, `Row::from_row`): those functions use the
   modules' items by name.
@@ -194,6 +196,23 @@ When built, with that comparison:
   same apart from the order of functions and the numbers of layouts. What changes is the
   coroutine frame LLVM lays out for `http/__request`. So this comes from the optimizer
   seeing the functions in another order, not from anything the program does.
+
+### Methods one by one in JavaScript
+
+LLVM's code only ever had what's called. JavaScript's had each method of a kept impl, as each
+was registered with the trait runtime, which finds the method of a value whose type isn't known
+until the program runs, and with them every function they call. `(2).sqrt()` was 43 KB, and
+each method added to `math` would have made every program that uses it larger.
+
+Two things changed in the generator (`crates/codegen/src/js/mod.rs`):
+
+- A linked module's method for a built-in type is registered only if a method of its name is
+  called on a value of a type that isn't known, or its trait is asked about (`x is Math`).
+- A linked module's function is written only once something else that's written has its name in
+  it. It reads the names in the JavaScript itself, so it can't miss one, though a string with such a
+  name in it keeps the function too.
+
+`(2).sqrt()` is 8 KB now.
 
 ## Steps
 
