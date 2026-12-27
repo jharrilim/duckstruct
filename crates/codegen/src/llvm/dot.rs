@@ -61,6 +61,9 @@ impl<'ctx> Rc<'_, 'ctx> {
             None => "any",
             Some(Wide::W256 | Wide::W256Vnni) => "wide",
             Some(Wide::W512) => "widest",
+            Some(Wide::Dot | Wide::I8mm) => {
+              return Err("a dot product of floats isn't for bytes".into())
+            }
           };
           let dot = rc.dot_with(&format!("{name}.{suffix}"), float_t, with)?;
           let sum = returned(e(b.build_call(dot, &args, "sum"))?)?;

@@ -70,7 +70,8 @@ impl ByPointer {
     };
     // Where a function has versions for those, each would look for such a vector where its own kind does, and only in
     // memory is it in one place for all. So it's always that, though a function in the way of a last call then is one.
-    let has_versions = program.functions.iter().any(|f| f.wide.is_some());
+    let mut wide = program.functions.iter().filter_map(|f| f.wide);
+    let has_versions = wide.any(|w| w.bits() > crate::llvm::vectors::IN_ANY_REGISTER);
     let kept = program.functions.iter().filter(|_| has_versions);
     let kept = kept.filter(|f| f.params.iter().any(|p| is_wide(f.kind(*p))));
     let kept: HashSet<&str> = kept.map(|f| f.name.as_str()).collect();

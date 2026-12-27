@@ -9,7 +9,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Function, Inst, Kind, Op, Program, SplitOp, Target, Terminator, Var, VarInfo};
+use super::{
+  Dominators, Function, Inst, Kind, Op, Program, SplitOp, Target, Terminator, Var, VarInfo,
+};
 use crate::llvm::string_methods::StrMethod;
 
 /// `shown` is whether a debugger is to show the program's top-level names, which have to be
@@ -103,7 +105,7 @@ fn loop_over(
   func: &Function,
   own: &HashSet<String>,
   defined: &HashMap<Var, At>,
-  dominators: &[HashSet<usize>],
+  dominators: &Dominators,
   split: At,
 ) -> Option<Found> {
   let op = |at: At| &func.blocks[at.0].insts[at.1].op;
@@ -143,7 +145,7 @@ fn loop_over(
       // (Read before it's set, it'd be nothing yet.)
       let after = match at.0 == stored.0 {
         true => at.1 > stored.1,
-        false => dominators[at.0].contains(&stored.0),
+        false => dominators.has(at.0, stored.0),
       };
       if !after {
         return None;
@@ -208,7 +210,7 @@ fn loop_over(
         continue;
       }
       let given = made(*to.args.get(counter)?);
-      if dominators[b].contains(&read.0) {
+      if dominators.has(b, read.0) {
         let one = |v: &Var| matches!(made(*v), Some(Op::Int(1)));
         match given {
           Some(Op::IntAdd(i, by)) if *i == index && one(by) => again.push(b),

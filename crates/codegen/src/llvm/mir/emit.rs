@@ -463,7 +463,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         .iter()
         .any(|b| super::by_pointer::last_call(func, b).is_some())
     };
-    let ends_wide = func.from_narrow && !calls_last();
+    let ends_wide = crate::llvm::cpu::MAY_HAVE_WIDE && func.from_narrow && !calls_last();
     if is_main {
       builder.position_at_end(blocks[&BlockId(0)]);
       self.keep_arguments(llvm)?;

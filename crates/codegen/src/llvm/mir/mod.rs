@@ -140,7 +140,7 @@ pub(crate) struct Global {
   pub(crate) init: GlobalInit,
 }
 
-/// What some x86-64 processors have that others don't, each with what's before it.
+/// What some processors have that others of their architecture don't, each with what's before it: x86-64's, then ARM's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Wide {
   /// AVX2: 256 bits at a time.
@@ -150,6 +150,11 @@ pub(crate) enum Wide {
   W256Vnni,
   /// AVX-512, on those that aren't slower for using it: 512.
   W512,
+  /// `dotprod`: products of signed bytes added up in one instruction, or of unsigned ones. The registers are those that
+  /// all have, so only what comes to a `dot4` is made for it.
+  Dot,
+  /// `i8mm`: products of an unsigned byte and a signed one too, as `dot4` has them.
+  I8mm,
 }
 
 impl Wide {
@@ -157,6 +162,7 @@ impl Wide {
     match self {
       Wide::W256 | Wide::W256Vnni => 256,
       Wide::W512 => 512,
+      Wide::Dot | Wide::I8mm => 128,
     }
   }
 }
@@ -331,48 +337,123 @@ impl Function {
     }
   }
 
-  /// For each block, those that dominate it, itself among them: every way to it from the entry
-  /// goes through them. One that can't be reached has only itself.
-  pub(crate) fn dominators(&self) -> Vec<HashSet<usize>> {
-    let n = self.blocks.len();
-    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for (b, block) in self.blocks.iter().enumerate() {
-      for t in block.term.targets() {
-        if (t.block.0 as usize) < n {
-          preds[t.block.0 as usize].push(b);
+  /// Which blocks dominate which: every way to it from the entry goes through them. One that nothing goes to is as an entry
+  /// of its own.
+  pub(crate) fn dominators(&self) -> Dominators {
+    let next: Vec<Vec<usize>> = self
+      .blocks
+      .iter()
+      .map(|b| {
+        b.term
+          .targets()
+          .into_iter()
+          .map(|t| t.block.0 as usize)
+          .collect()
+      })
+      .collect();
+    Dominators::of(&next)
+  }
+}
+
+pub(crate) struct Dominators {
+  /// For each block that's come to from an entry, when a walk down the tree of those that each directly dominates came to it
+  /// first, and when it had been to all under it.
+  spans: Vec<Option<(usize, usize)>>,
+}
+
+impl Dominators {
+  /// Whether every way to `block` goes through `by`, which is so of the block itself. (And so it is of what's in a loop that
+  /// nothing goes to, as there's no way to it.)
+  pub(crate) fn has(&self, block: usize, by: usize) -> bool {
+    match (self.spans[block], self.spans[by]) {
+      (None, _) => true,
+      (Some(_), None) => false,
+      (Some((at, _)), Some((from, to))) => from <= at && at < to,
+    }
+  }
+
+  /// Of a graph, by where each goes on to, the first of them being the entry: as in "A Simple, Fast Dominance Algorithm"
+  /// (Cooper, Harvey and Kennedy).
+  fn of(next: &[Vec<usize>]) -> Dominators {
+    let n = next.len();
+    // (One more goes to each entry.)
+    let root = n;
+    let mut from: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (b, next) in next.iter().enumerate() {
+      for t in next.iter().filter(|t| **t < n) {
+        from[*t].push(b);
+      }
+    }
+    let entries: Vec<usize> = (0..n).filter(|b| *b == 0 || from[*b].is_empty()).collect();
+    // When each was left, by a walk that leaves one after all that it goes to.
+    let mut left_at: Vec<Option<usize>> = vec![None; n + 1];
+    let mut order: Vec<usize> = Vec::new();
+    let mut seen = vec![false; n];
+    for entry in &entries {
+      seen[*entry] = true;
+      let mut path = vec![(*entry, 0)];
+      while let Some((b, i)) = path.last_mut() {
+        if let Some(t) = next[*b].get(*i) {
+          *i += 1;
+          if *t < n && !std::mem::replace(&mut seen[*t], true) {
+            path.push((*t, 0));
+          }
+        } else {
+          left_at[*b] = Some(order.len());
+          order.push(*b);
+          path.pop();
         }
       }
     }
-    // Iteratively: dom(entry) = {entry}; dom(b) = {b} ∪ ⋂ dom(preds).
-    let all: HashSet<usize> = (0..n).collect();
-    let mut dom: Vec<HashSet<usize>> = (0..n)
-      .map(|b| {
-        if b == 0 {
-          HashSet::from([0])
-        } else {
-          all.clone()
-        }
-      })
-      .collect();
+    left_at[root] = Some(order.len());
+    let mut above: Vec<Option<usize>> = vec![None; n + 1];
+    above[root] = Some(root);
+    for entry in &entries {
+      above[*entry] = Some(root);
+    }
     let mut changed = true;
     while changed {
       changed = false;
-      for b in 1..n {
-        let mut new: HashSet<usize> = match preds[b].first() {
-          Some(p) => dom[*p].clone(),
-          None => HashSet::new(),
-        };
-        for p in preds[b].iter().skip(1) {
-          new = new.intersection(&dom[*p]).copied().collect();
+      for b in order.iter().rev() {
+        if above[*b] == Some(root) {
+          continue;
         }
-        new.insert(b);
-        if new != dom[b] {
-          dom[b] = new;
+        let known = from[*b].iter().copied().filter(|p| above[*p].is_some());
+        let closest = known.reduce(|mut x, mut y| {
+          while x != y {
+            let first = if left_at[x] < left_at[y] {
+              &mut x
+            } else {
+              &mut y
+            };
+            *first = above[*first].expect("what's above one that's known is too");
+          }
+          x
+        });
+        if closest.is_some() && above[*b] != closest {
+          above[*b] = closest;
           changed = true;
         }
       }
     }
-    dom
+    let mut under: Vec<Vec<usize>> = vec![Vec::new(); n + 1];
+    for b in &order {
+      under[above[*b].expect("it's come to")].push(*b);
+    }
+    let mut spans = vec![None; n + 1];
+    let mut count = 0;
+    let mut left = vec![(root, false)];
+    while let Some((b, done)) = left.pop() {
+      if done {
+        spans[b] = spans[b].map(|(from, _)| (from, count));
+        continue;
+      }
+      spans[b] = Some((count, count));
+      count += 1;
+      left.push((b, true));
+      left.extend(under[b].iter().map(|u| (*u, false)));
+    }
+    Dominators { spans }
   }
 }
 

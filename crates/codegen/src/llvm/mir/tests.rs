@@ -2372,3 +2372,48 @@ f g(n: i32, given: [[i32]]) {{ {body} }}"
     assert_eq!(takes(body), times, "{body}");
   }
 }
+
+/// Which blocks dominate which is as by the definition: of graphs of all shapes, with parts that nothing goes to.
+#[test]
+fn dominators_are_those_on_every_way() {
+  use std::collections::HashSet;
+  let mut state = 1u64;
+  let mut random = |below: usize| {
+    state = state
+      .wrapping_mul(6364136223846793005)
+      .wrapping_add(1442695040888963407);
+    (state >> 33) as usize % below
+  };
+  for _ in 0..2000 {
+    let n = 1 + random(12);
+    let next: Vec<Vec<usize>> = (0..n)
+      .map(|_| (0..random(4)).map(|_| random(n)).collect())
+      .collect();
+    let from = |b: usize| (0..n).filter(|p| next[*p].contains(&b)).collect::<Vec<_>>();
+    // All of them, until one's found that isn't among those of all that go to it.
+    let mut each: Vec<HashSet<usize>> = vec![(0..n).collect(); n];
+    each[0] = HashSet::from([0]);
+    let mut changed = true;
+    while changed {
+      changed = false;
+      for b in 1..n {
+        let mut of = from(b).into_iter().map(|p| each[p].clone());
+        let first = of.next().unwrap_or_default();
+        let mut new = of.fold(first, |all, one| &all & &one);
+        new.insert(b);
+        changed |= new != each[b];
+        each[b] = new;
+      }
+    }
+    let found = super::Dominators::of(&next);
+    for (b, each) in each.iter().enumerate() {
+      for by in 0..n {
+        assert_eq!(
+          found.has(b, by),
+          each.contains(&by),
+          "{by} of {b} in {next:?}"
+        );
+      }
+    }
+  }
+}

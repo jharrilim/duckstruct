@@ -34,6 +34,9 @@
 //! products of bytes at once. It's picked where there's no AVX-512. It calls others of its kind where there are any, and
 //! those for AVX2 where there aren't, which have vectors in the same registers.
 //!
+//! On ARM, that's all that has versions, as every processor has the same registers there: one for `dotprod`, and one for
+//! `i8mm` (`.dot` and `.i8mm`, for `.wide` and `.widest`). What has no `dot4` is there once, and any kind calls it.
+//!
 //! The top level picks too, if it has a vector in a loop. Tasks don't: LLVM takes those apart, and what each part
 //! would have to say for itself isn't worth it before something needs it.
 //!
@@ -44,6 +47,7 @@ use std::collections::{HashMap, HashSet};
 use super::effects::Loops;
 use super::{Block, BlockId, Function, Inst, Kind, Op, Program};
 use super::{Target, Terminator, ThreadOp, Var, VarInfo, VectorOp, Wide};
+use crate::llvm::cpu::{MAY_HAVE_PRODUCTS, MAY_HAVE_WIDE};
 use crate::llvm::LlvmGenerator;
 
 /// What the name of the version for any processor ends with.
@@ -55,14 +59,22 @@ fn suffix(wide: Wide) -> &'static str {
     Wide::W256 => ".wide",
     Wide::W256Vnni => ".vnni",
     Wide::W512 => ".widest",
+    Wide::Dot => ".dot",
+    Wide::I8mm => ".i8mm",
   }
 }
+
+/// What the versions are for, besides any processor: each has what the one before it does.
+const KINDS: [Wide; 2] = match MAY_HAVE_PRODUCTS {
+  true => [Wide::Dot, Wide::I8mm],
+  false => [Wide::W256, Wide::W512],
+};
 
 /// Whether `name` is of a version of the top level.
 pub(super) fn is_top_level(name: &str) -> bool {
   let version = name.strip_prefix("main");
-  let suffixes = [Wide::W256, Wide::W256Vnni, Wide::W512].map(suffix);
-  version.is_some_and(|v| v == ANY || suffixes.contains(&v))
+  let mut kinds = KINDS.into_iter().chain([Wide::W256Vnni]);
+  version.is_some_and(|v| v == ANY || kinds.any(|k| v == suffix(k)))
 }
 
 /// Gives the names of the functions that only run where there's nothing wider, which needn't ask again.
@@ -94,8 +106,8 @@ pub(crate) fn make_versions(program: &mut Program, generator: &LlvmGenerator) ->
         .functions
         .push(picks(&f, all.products.contains(&f.name)));
     }
-    let vnni = all.products.contains(&f.name).then_some(Wide::W256Vnni);
-    let kinds = [Some(Wide::W256), vnni, Some(Wide::W512)];
+    let vnni = (MAY_HAVE_WIDE && all.products.contains(&f.name)).then_some(Wide::W256Vnni);
+    let kinds = [Some(KINDS[0]), vnni, Some(KINDS[1])];
     for wide in std::iter::once(None).chain(kinds.into_iter().flatten().map(Some)) {
       let mut one = f.clone();
       // (One that doesn't pick is still what's called from outside.)
@@ -141,6 +153,7 @@ impl Versions {
       .collect();
     // Whether a function for wider processors that called it would have a vector elsewhere than it does.
     let differs = |f: &Function| match f.coroutine {
+      _ if !MAY_HAVE_WIDE => false,
       true => f
         .params
         .iter()
@@ -169,18 +182,19 @@ impl Versions {
     let mut without: HashSet<String> = HashSet::new();
     loop {
       let may = |f: &Function| {
-        !f.coroutine && !without.contains(&f.name) && !starts_with_vector(f, generator)
+        let starts = MAY_HAVE_WIDE && starts_with_vector(f, generator);
+        !f.coroutine && !without.contains(&f.name) && !starts
       };
       // (Writing one as text is a number at a time, however wide the processor.)
       let works_on_vectors =
         |f: &Function| f.vars.iter().any(is_vector) && !f.name.starts_with("ds_text_");
-      let picked: HashSet<String> = program
+      let mut picked: HashSet<String> = program
         .functions
         .iter()
         .filter(|f| may(f) && !differs.contains(f.name.as_str()) && loops_with_vector(f))
         .map(|f| f.name.clone())
         .collect();
-      let top_level = may(&program.main) && loops_with_vector(&program.main);
+      let mut top_level = may(&program.main) && loops_with_vector(&program.main);
       let mut given: HashSet<String> = HashSet::new();
       let mut called: HashSet<String> = HashSet::new();
       let mut cannot: HashSet<String> = HashSet::new();
@@ -211,6 +225,11 @@ impl Versions {
         let mut with: Vec<&Function> = versions.map(|f| by_name[f.as_str()]).collect();
         with.extend(top_level.then_some(&program.main));
         let products = come_to_products(&with, calls);
+        if !MAY_HAVE_WIDE {
+          picked.retain(|f| products.contains(f));
+          given.retain(|f| products.contains(f));
+          top_level &= products.contains(&program.main.name);
+        }
         return Versions {
           picked,
           given,
@@ -336,10 +355,12 @@ fn picks(f: &Function, products: bool) -> Function {
     block(has, Op::HasWide(wide), term)
   };
   // (AVX-VNNI is asked about last, as processors with AVX-512 mayn't have it.)
+  let products = products && MAY_HAVE_WIDE;
+  let [wide, widest] = KINDS;
   let narrower = if products { 6 } else { 4 };
-  let mut blocks = vec![asks(Wide::W256, 1, 2), asks(Wide::W512, 3, narrower)];
+  let mut blocks = vec![asks(wide, 1, 2), asks(widest, 3, narrower)];
   let last = products.then(|| asks(Wide::W256Vnni, 5, 4));
-  let mut kinds = vec![ANY, suffix(Wide::W512), suffix(Wide::W256)];
+  let mut kinds = vec![ANY, suffix(widest), suffix(wide)];
   kinds.extend(products.then_some(suffix(Wide::W256Vnni)));
   for own in kinds {
     let gives = var(f.ret);

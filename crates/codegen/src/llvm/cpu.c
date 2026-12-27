@@ -1,9 +1,44 @@
 /* What this processor has that not all of its architecture do, for the loops that are made for several
  * (`mir/wide.rs`): asked once, by the first of them that's long enough.
  *
- * Each question is of the processor itself, which in a virtual machine the host answers, in some
+ * On x86-64, each question is of the processor itself, which in a virtual machine the host answers, in some
  * microseconds. So nothing's asked by a program that has no use for it. */
 
+#if defined(__aarch64__) || defined(__arm64__)
+
+/* `ds_wide`'s values there: 1 for no more than all have, 2 for products of bytes that are both signed or both not
+ * (`dotprod`), and 3 for those of one of each as well (`i8mm`). The system says, as a program can't ask an ARM
+ * processor by itself. */
+#if defined(__APPLE__)
+#include <stddef.h>
+#include <sys/sysctl.h>
+
+static int has(const char *name) {
+  int is = 0;
+  size_t size = sizeof is;
+  /* (One that the system hasn't heard of is one that it doesn't have.) */
+  return sysctlbyname(name, &is, &size, NULL, 0) == 0 && is;
+}
+
+int ds_ask_wide(void) {
+  if (!has("hw.optional.arm.FEAT_DotProd"))
+    return 1;
+  return has("hw.optional.arm.FEAT_I8MM") ? 3 : 2;
+}
+#elif defined(__linux__)
+#include <sys/auxv.h>
+
+int ds_ask_wide(void) {
+  /* `HWCAP_ASIMDDP` and `HWCAP2_I8MM`, which older headers don't have. */
+  if (!(getauxval(AT_HWCAP) & 1ul << 20))
+    return 1;
+  return getauxval(AT_HWCAP2) & 1ul << 13 ? 3 : 2;
+}
+#else
+int ds_ask_wide(void) { return 1; }
+#endif
+
+#else
 #include <cpuid.h>
 
 /* `ds_wide`'s values: 1 for no more than all have, 2 for AVX2, FMA and POPCNT, 3 for AVX-VNNI as well as those, and 4
@@ -36,3 +71,4 @@ int ds_ask_wide(void) {
   /* AVX-VNNI is in the next page, for those that have one. */
   return more >= 1 && __get_cpuid_count(7, 1, &a, &b, &c, &d) && (a & 1u << 4) ? 3 : 2;
 }
+#endif

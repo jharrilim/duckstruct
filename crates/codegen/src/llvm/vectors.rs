@@ -35,7 +35,7 @@ use super::{
 };
 
 /// The bits of the registers that every processor has.
-const IN_ANY_REGISTER: u32 = 128;
+pub(crate) const IN_ANY_REGISTER: u32 = 128;
 
 /// What a vector in memory is sure to be at a multiple of, in bytes: what everything the program makes is.
 const IN_MEMORY: u32 = 8;
@@ -607,6 +607,9 @@ impl<'ctx> Vectors<'_, 'ctx> {
   fn dot4(&self, x: VectorValue<'ctx>, y: VectorValue<'ctx>) -> Result<VectorValue<'ctx>, String> {
     let b = self.b;
     let context = x.get_type().get_context();
+    if cfg!(target_arch = "aarch64") {
+      return self.dot4_on_arm(x, y);
+    }
     if !cfg!(target_arch = "x86_64") {
       let wide = context.i32_type().vec_type(x.get_type().get_size());
       let x = e(b.build_int_z_extend(x, wide, "x"))?;
@@ -637,6 +640,52 @@ impl<'ctx> Vectors<'_, 'ctx> {
       e(b.build_right_shift(y, all(8), true, "odd"))?,
     )?;
     e(b.build_int_add(even, odd, "sums"))
+  }
+
+  /// `dot4` on ARM, of 128 bits.
+  fn dot4_on_arm(
+    &self,
+    x: VectorValue<'ctx>,
+    y: VectorValue<'ctx>,
+  ) -> Result<VectorValue<'ctx>, String> {
+    let b = self.b;
+    let bytes = x.get_type();
+    let context = bytes.get_context();
+    let sums = context.i32_type().vec_type(4);
+    let dot = |name: &str, to: VectorValue<'ctx>, x: VectorValue<'ctx>, y: VectorValue<'ctx>| {
+      let name = format!("llvm.aarch64.neon.{name}");
+      let types = [sums.into(), bytes.into()];
+      let args = [to.into(), x.into(), y.into()];
+      Ok::<_, String>(self.call(&name, &types, &args)?.into_vector_value())
+    };
+    let none = sums.const_zero();
+    let all = |n| VectorType::const_vector(&[context.i8_type().const_int(n, false); 16]);
+    match self.wide {
+      Some(Wide::I8mm) => dot("usdot", none, x, y),
+      // Both are to be signed. So it's of 128 less than each of `x`, and then 128 times each of `y` is added: 64 times,
+      // twice, as a byte can't be 128.
+      Some(Wide::Dot) => {
+        let less = e(b.build_xor(x, all(128), "less"))?;
+        let sums = dot("sdot", none, less, y)?;
+        let sums = dot("sdot", sums, y, all(64))?;
+        dot("sdot", sums, y, all(64))
+      }
+      // A product fits in 16 bits, and a sum of two of them mayn't.
+      _ => {
+        let half = |from| {
+          let wide = context.i16_type().vec_type(8);
+          let x = e(b.build_int_z_extend(part(b, x, None, from)?, wide, "x"))?;
+          let y = e(b.build_int_s_extend(part(b, y, None, from)?, wide, "y"))?;
+          let products = e(b.build_int_mul(x, y, "products"))?;
+          let types = [sums.into(), wide.into()];
+          let pairs = self.call("llvm.aarch64.neon.saddlp", &types, &[products.into()])?;
+          Ok::<_, String>(pairs)
+        };
+        let pairs = [half(0)?, half(8)?].map(Into::into);
+        let sums = self.call("llvm.aarch64.neon.addp", &[sums.into()], &pairs)?;
+        Ok(sums.into_vector_value())
+      }
+    }
   }
 
   /// The products of each two `i16`s of `x` and `y`, added up.
