@@ -23,10 +23,10 @@ audio_worklet.register_processor("counts", {
       kept.port.post_message([
         "second",
         level,
-        inputs[0].length(),
-        outputs[0].length(),
-        outputs[0][0].length(),
-        audio_worklet.current_frame,
+        inputs[0].length() as f64,
+        outputs[0].length() as f64,
+        outputs[0][0].length() as f64,
+        audio_worklet.current_frame as f64,
         audio_worklet.current_time,
       ])
     }

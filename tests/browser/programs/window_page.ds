@@ -1,0 +1,129 @@
+// `window` in a page (docs/design/window.md): a canvas, with the browser's events as the window's, and
+// what's shown drawn in it. (What's the same in a window only in memory is in window_hidden.ds.)
+use browser::{
+  document,
+  ClipboardEvent,
+  DataTransfer,
+  Element,
+  HTMLCanvasElement,
+  HTMLTextAreaElement,
+  InputEvent,
+  KeyboardEvent,
+  PointerEvent,
+  WheelEvent,
+}
+use gfx::{ Surface, Color }
+use window::{ Window, Event, Key }
+
+let win = Window::open("Ducks", 40, 30)?
+let canvas = document.query_selector("canvas").expect("it's in the page")
+print((document.title, canvas.get_attribute("aria-label"), document.active_element == Option::Some { value: canvas }))
+print((win.size(), win.scale(), win.pixels(), win.is_open()))
+print(win.shown())
+let _ = win.events()
+
+// An image is as large as fits, in the middle, with black around it: here 20 by 10 is 40 by 20.
+f showing(win: Window) = {
+  let picture = Surface::of(20, 10, background=Color::hex("#336699")).fill_rect(0, 0, 1, 1, Color::white())
+  win.show(picture.to_image())
+}
+print(showing(win))
+f at(canvas: Element, x: i32, y: i32) = match canvas {
+  HTMLCanvasElement => canvas.get_context("2d").expect("it has one").get_image_data(x, y, 1, 1).data.to_array(),
+  _ => [],
+}
+print([at(canvas, 20, 2), at(canvas, 0, 5), at(canvas, 1, 6), at(canvas, 2, 5), at(canvas, 39, 24), at(canvas, 20, 25)])
+
+f said(win: Window) = for e in win.events() { print(e) }
+
+// The mouse. With one button held, another is a move.
+let box = canvas.get_bounding_client_rect()
+f mouse(kind: string, x: number, y: number, button: number, buttons: number, held: boolean = false) =
+  PointerEvent::new(kind, {
+    client_x: x as i32, client_y: y as i32, button, buttons, is_primary: true, pointer_id: 1, bubbles: true, cancelable: true, shift_key: held,
+  })
+canvas.dispatch_event(mouse("pointermove", box.x + 3, box.y + 4, -1, 0))
+canvas.dispatch_event(mouse("pointerdown", box.x + 3, box.y + 4, 0, 1))
+canvas.dispatch_event(mouse("pointermove", box.x + 3, box.y + 4, 2, 3, held=true))
+canvas.dispatch_event(mouse("pointermove", box.x + 5, box.y + 4, 0, 2))
+canvas.dispatch_event(mouse("pointerup", box.x + 5, box.y + 4, 2, 0))
+canvas.dispatch_event(mouse("pointerdown", box.x + 30, box.y + 4, 1, 4))
+canvas.dispatch_event(mouse("pointercancel", box.x + 30, box.y + 4, -1, 0))
+canvas.dispatch_event(mouse("pointerleave", box.x + 50, box.y + 4, -1, 0))
+said(win)
+let wheel = WheelEvent::new("wheel", { client_x: box.x as i32 + 1, client_y: box.y as i32 + 2, delta_y: 120, cancelable: true })
+print(canvas.dispatch_event(wheel))
+print(win.events().length())
+
+// The keyboard: a key is what it types without Shift. The browser keeps some for itself.
+f press(on: Element, key: string, code: string, shift: boolean = false, ctrl: boolean = false) = {
+  let kept = on.dispatch_event(KeyboardEvent::new("keydown", { key, code, shift_key: shift, ctrl_key: ctrl, bubbles: true, cancelable: true }))
+  on.dispatch_event(KeyboardEvent::new("keyup", { key, code, shift_key: shift, ctrl_key: ctrl, bubbles: true }))
+  kept
+}
+let keys = [
+  ("a", "KeyA", false), ("A", "KeyA", true), ("!", "Digit1", true), (":", "Semicolon", true), ("ф", "KeyA", false),
+  ("é", "Digit2", false), ("É", "Digit2", true), (" ", "Space", false), ("ArrowLeft", "ArrowLeft", false), ("Enter", "NumpadEnter", false),
+  ("Escape", "Escape", false), ("F1", "F1", false), ("F13", "F13", false), ("Shift", "ShiftRight", true), ("AudioVolumeUp", "", false),
+]
+for (key, code, shift) in keys { press(canvas, key, code, shift=shift) }
+print(for e in win.events() where match e { Event::KeyDown {} => true, _ => false } { match e { Event::KeyDown { key } => key, _ => Key::Esc } })
+print([press(canvas, "Tab", "Tab"), press(canvas, "F5", "F5"), press(canvas, "r", "KeyR", ctrl=true), press(canvas, "z", "KeyZ", ctrl=true)])
+let _ = win.events()
+
+// One held is let go of when the window loses the keyboard.
+canvas.dispatch_event(KeyboardEvent::new("keydown", { key: "d", code: "KeyD" }))
+let d = Key::Char { c: "d" }
+let before = win.is_down(d)
+let _ = win.events()
+print([before, win.is_down(d)])
+let other = document.create_element("button")
+document.body.expect("a body").append(other)
+other.focus()
+said(win)
+print(win.is_down(d))
+other.remove()
+
+// Text, once it's asked for: as it's typed, and from an input method when it's settled.
+let area = document.query_selector("textarea").expect("where it's typed")
+f typed(area: Element, text: string, composing: boolean) = match area {
+  HTMLTextAreaElement => {
+    area.value = text
+    area.dispatch_event(InputEvent::new("input", { data: text, is_composing: composing }))
+  },
+  _ => false,
+}
+typed(area, "no", false)
+win.text_input(true)
+typed(area, "Hé", false)
+typed(area, "に", true)
+typed(area, "日本", false)
+said(win)
+
+// What's pasted is there to read by the time its key is.
+area.dispatch_event(KeyboardEvent::new("keydown", { key: "v", code: "KeyV", ctrl_key: true }))
+let data = DataTransfer::new()
+data.set_data("text/plain", "from outside\nit")
+match area { HTMLTextAreaElement => area.focus(), _ => {} }
+document.dispatch_event(ClipboardEvent::new("paste", { clipboard_data: data }))
+print((win.events().length(), win.clipboard()))
+print(win.set_title("Geese"))
+print(document.title)
+
+print([win.next_frame().await > 0.0, win.close(), win.close(), win.is_open(), win.show(Surface::of(1, 1).to_image())])
+print((win.size(), win.events(), document.query_selector("canvas"), document.query_selector("textarea")))
+
+// In a canvas the page has for it, which keeps the size the page gives it, and its title.
+let own = document.create_element("canvas")
+own.set_attribute("data-window", "")
+own.set_attribute("style", "width: 60px; height: 50px")
+document.body.expect("a body").append(own)
+let inside = Window::open("Swans", 40, 30, resizable=true)?
+let fixed = Window::open("A second", 40, 30)?
+print((inside.size(), fixed.size(), document.query_selector_all("canvas").length, document.title))
+own.set_attribute("style", "width: 80px; height: 50px")
+let _ = inside.events()
+for _ in 0..3 { inside.next_frame().await }
+print((inside.size(), for e in inside.events() where match e { Event::Resized {} => true, _ => false } { e }, inside.size()))
+inside.close()
+print((own.is_connected, own.get_attribute("style")))

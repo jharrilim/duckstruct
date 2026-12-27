@@ -1,7 +1,7 @@
 # The `ui` module
 
 Status: the first part of [#46](https://github.com/jharrilim/duckstruct/issues/46) is built: labels, buttons,
-checkboxes, sliders, text inputs, text of several lines and lists that scroll, natively. The user docs are
+checkboxes, sliders, text inputs, text of several lines and lists that scroll. The user docs are
 `site/src/content/docs/docs/reference/ui.md`, and `examples/todo` is a whole program.
 
 ## Decisions
@@ -31,7 +31,7 @@ checkboxes, sliders, text inputs, text of several lines and lists that scroll, n
    last frame's. A window nobody's touching costs the widgets, and no pixels. A widget out of sight adds no shapes.
    In one that doesn't, only the rows of pixels that a changed shape is in are painted, over the last picture: a
    letter typed at 200% took 24 ms, and takes 5.
-7. **It's over `window`,** and so native only. `begin` takes the window's events and `end` shows the picture. A
+7. **It's over `window`,** and so is native and in a page. `begin` takes the window's events and `end` shows the picture. A
    test uses `Window::hidden`, `send` and `shown`, so there's no second way in for tests.
 8. **What a list shows is a frame behind the wheel:** how far it can go is known only at its end. That's a 60th of a
    second.
@@ -90,6 +90,9 @@ A text area that fills the window, in a paragraph for each 100 characters, at 10
 100,000 in one paragraph take 140 to 180 ms for each letter, since all of it is shaped again. Most of the rest is filling the letters' outlines, which keeping
 their pictures would save.
 
+In JavaScript, a letter typed in `examples/todo` at 200% takes 21 ms, for 3 natively, in Node and a window that's only in
+memory.
+
 ## Tests
 
 - `tests/programs/ui.ds`: each widget, with the mouse and the keyboard, in hidden windows; `ui_text_area.ds`: several lines, undoing,
@@ -98,6 +101,7 @@ their pictures would save.
 - `examples/todo` has its own.
 - By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: `examples/todo`, typed into, scrolled, selected
   in, resized, and left alone; and text copied, cut and pasted between it and `xclip`. Not on a real screen, nor on macOS.
+- By hand, in a page of Chromium at 200%: the same list with a font it fetched, typed into, cut from, pasted into and clicked.
 
 ## Later
 
@@ -107,4 +111,4 @@ their pictures would save.
 - Radio buttons, columns, menus, and images.
 - Lists that only go through the rows in sight.
 - Accessibility.
-- A page, once `window` has one.
+- Doing without the picture in a page: its own elements, which a screen reader can read.

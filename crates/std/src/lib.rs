@@ -107,6 +107,16 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "time",
     source: include_str!("js/time.js"),
   },
+  // The `gfx` module's pixels (`Duckstruct.Lib.Gfx`).
+  JsRuntimeAsset {
+    id: "gfx",
+    source: include_str!("js/gfx.js"),
+  },
+  // The `window` module's leaves, over a canvas (`Duckstruct.Lib.Window`). After `tasks` too.
+  JsRuntimeAsset {
+    id: "window",
+    source: include_str!("js/window.js"),
+  },
   // The `websocket` module's leaves (`Duckstruct.Lib.WebSocket`). After `tasks` too.
   JsRuntimeAsset {
     id: "websocket",
@@ -458,7 +468,7 @@ register_stdlib! {
 
 /// Whether standard library module `name` can be compiled for `backend`: `None` if
 /// there's no such module. `file`, `net`, `http`, `os`,
-/// `sqlite` and `window` need a native build, and `browser` a JavaScript one.
+/// `sqlite` needs a native build, and `browser` a JavaScript one.
 pub fn module_supports(name: &str, backend: Backend) -> Option<bool> {
   MODULES
     .iter()

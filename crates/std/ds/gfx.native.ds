@@ -1,0 +1,105 @@
+
+// ---- The pixels: natively, a shape or a row at a time (`js/gfx.js` has the same arithmetic) ----
+
+// A shape's cells as runs. In a row, the cells added up from the left give each pixel's coverage,
+// which stays as it is up to the next pixel with a cell. All of a row's cells add up to nothing,
+// its edges going down as much as up, so nothing past the last is covered.
+f __runs(cells: [(i32, i32, f64)], even_odd: boolean): Runs = {
+  // By row and then column, as one number. (Those of one pixel stay in order.)
+  let sorted = cells.sort_by(f(c) = (c.0 as f64) * 4294967296.0 + (c.1 as f64))
+  let n = sorted.length()
+  let top = sorted[0].0
+  let no_rows: [Row] = []
+  let no_runs: [Run] = []
+  let done = while done.at < n |{ at: 0, rows: no_rows, runs: no_runs }| |done| {
+    // A row the shape has nothing in is empty.
+    let y = top + done.rows.length()
+    let from = done.runs.length()
+    let row = while row.at < n && sorted[row.at].0 == y |{ at: done.at, total: 0.0, runs: done.runs }| |row| {
+      let x = sorted[row.at].1
+      let here = while here.at < n && sorted[here.at].0 == y && sorted[here.at].1 == x |{ at: row.at, sum: 0.0 }| |here| {
+        at: here.at + 1,
+        sum: here.sum + sorted[here.at].2,
+      }
+      let total = row.total + here.sum
+      let next = if here.at < n && sorted[here.at].0 == y { sorted[here.at].1 } else { x + 1 }
+      let cover = if even_odd { (total - 2.0 * (total / 2.0).round()).abs() } else { total.abs().min(1.0) }
+      { at: here.at, total, runs: if cover < __DUST { row.runs } else { row.runs.push(Run { x0: x, x1: next, cover }) } }
+    }
+    let to = row.runs.length()
+    let above = if done.rows.length() == 0 { Row { from: 0, to: 0, same: false } } else { done.rows[done.rows.length() - 1] }
+    let same = to - from == above.to - above.from && (for i in 0..to - from |true| |same| same && row.runs[from + i] == row.runs[above.from + i])
+    { at: row.at, rows: done.rows.push(Row { from, to, same }), runs: row.runs }
+  }
+  Runs { top, rows: done.rows, runs: done.runs }
+}
+
+// Whether an op draws anything on row `y`.
+f __draws_on(op: Op, y: i32): boolean = match op {
+  Op::Fill { top, rows, clip } => y >= clip.y0 && y < clip.y1 && y >= top && y < top + rows.length(),
+  Op::Blit { image, y: at_y, clip } => y >= clip.y0 && y < clip.y1 && y >= at_y && y < at_y + image.height,
+}
+
+// Whether row `y`, below the first, looks as the one above does. (An image's rows may, but
+// it isn't looked into.)
+f __as_above(ops: [Op], y: i32): boolean = ops.all(f(op) =
+  if !__draws_on(op, y) { !__draws_on(op, y - 1) } else {
+    match op {
+      Op::Fill { top, rows } => rows[y - top].same && __draws_on(op, y - 1),
+      Op::Blit => false,
+    }
+  })
+
+// A premultiplied colour `top` drawn over `under`.
+f __over(top: Rgba, under: Rgba): Rgba = {
+  let k = 1.0 - top.a
+  Rgba { r: top.r + under.r * k, g: top.g + under.g * k, b: top.b + under.b * k, a: top.a + under.a * k }
+}
+
+// A row's pixels, premultiplied, with what an op draws on row `y` over them.
+f __drawn(under: [Rgba], op: Op, y: i32): [Rgba] = match op {
+  Op::Fill { top, rows, runs, color, clip } => {
+    let { from, to } = rows[y - top]
+    for i in from..to |under| |row| {
+      let { x0, x1, cover: k } = runs[i]
+      let paint = Rgba { r: color.r * k, g: color.g * k, b: color.b * k, a: color.a * k }
+      for x in __imax(x0, clip.x0)..__imin(x1, clip.x1) |row| |row| row.set(x, __over(paint, row[x]))
+    }
+  },
+  Op::Blit { image, x: at_x, y: at_y, alpha, clip } => {
+    let rgba = image.rgba
+    // Where pixel x's colour starts in the image's bytes, less x * 4.
+    let base = ((y - at_y) * image.width - at_x) * 4
+    for x in __imax(at_x, clip.x0)..__imin(at_x + image.width, clip.x1) |under| |row| {
+      let at = base + x * 4
+      let a = (rgba[at + 3] as f64) / 255.0 * alpha
+      let paint = Rgba { r: (rgba[at] as f64) / 255.0 * a, g: (rgba[at + 1] as f64) / 255.0 * a, b: (rgba[at + 2] as f64) / 255.0 * a, a }
+      row.set(x, __over(paint, row[x]))
+    }
+  },
+}
+
+// A row of pixels as bytes. Those side by side are mostly alike.
+f __row_bytes(row: [Rgba]): bytes = {
+  let none: [u32] = []
+  let done = for p in row |{ pixels: none, last: row[0], packed: __packed(row[0]) }| |done| {
+    let packed = if p == done.last { done.packed } else { __packed(p) }
+    { pixels: done.pixels.push(packed), last: p, packed }
+  }
+  done.pixels.to_le_bytes()
+}
+
+// The pixels, row by row.
+f __render(s: Surface): bytes = {
+  let { width, height, ops } = s
+  let bg = __premultiplied(s.background)
+  let blank = for _ in 0..width { bg }
+  let none: [bytes] = []
+  let done = for y in 0..height |{ rows: none, last: b"" }| |done| {
+    let row = if y > 0 && __as_above(ops, y) { done.last } else {
+      __row_bytes(for op in ops where __draws_on(op, y) |blank| |row| __drawn(row, op, y))
+    }
+    { rows: done.rows.push(row), last: row }
+  }
+  __joined(done.rows)
+}

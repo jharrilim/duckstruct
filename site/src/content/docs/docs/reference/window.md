@@ -1,20 +1,20 @@
 ---
 title: window
-description: A window on the screen - showing images in it, and what's done with the keyboard and mouse there.
+description: A window on the screen or in a page - showing images in it, and what's done with the keyboard and mouse there.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
-A window on the screen, for games and other programs that draw what they show: opening one,
+A window on the screen, or in a web page, for games and other programs that draw what they show: opening one,
 showing [`gfx`](../gfx/) images in it, and what's done with the keyboard and the mouse there.
 
 ```duckstruct nocheck
 use window::{ Window, Event, Key }
 ```
 
-**Backends:** native only. See [Targets](../../cli/#targets). A program needs
+**Backends:** both. See [Targets](../../cli/#targets). A native program needs
 [SDL 3](#sdl) where it runs, [beside it](#sdl-beside-the-program) or installed, though not where
-it's built.
+it's built. In JavaScript, a window is [a canvas in the page](#in-a-page).
 
 A program goes round a loop, once for each frame: it waits until it's time for one with
 [`next_frame`](#windownext_frame), reads what has happened with [`events`](#windowevents), and
@@ -193,6 +193,7 @@ f clipboard(self): string
 
 Returns the text on the clipboard, or `""` when there's none, or it isn't text. Any program may have put it
 there, so take it as you would a stranger's input. A [hidden window](#windowhidden) has a clipboard of its own.
+In a page, it's [what was pasted last](#in-a-page).
 
 A program that reads the clipboard only when it's asked to paste is what people expect, and some systems tell them
 when one does.
@@ -300,8 +301,10 @@ f open(title: string, width: i32, height: i32, resizable: boolean = false): Resu
 Opens a window on the screen, `width` by `height` inside. With `resizable=true`, its size can be
 changed with the mouse.
 
+In a page it's [a canvas](#in-a-page): with `resizable=true`, one as large as all that's seen of the page.
+
 **Errors:** [`WindowError::NoSdl`](#windowerror) when there's no [SDL 3](#sdl), and
-`WindowError::Failed` when there's no screen, or when it isn't the program's first thread that
+`WindowError::Failed` when there's no screen, or no page, or when it isn't the program's first thread that
 opens it.
 
 **Stops the program** when `width` or `height` is below 1.
@@ -491,10 +494,38 @@ print(win.pixels())   // Size { width: 640, height: 480 }
 An image needn't be the window's size, so positions in it are the window's scaled. In a window of
 640 by 480 that shows an image of 320 by 240, the mouse at (100, 50) is at (50, 25) in the image.
 
+### In a page
+
+Compiled to JavaScript, a window is a `<canvas>`. The same program does for both: `ds compile --target js` builds one
+that's for native programs [for a page](../../cli/#in-a-page) too.
+
+- **Where it is.** It's put at the end of the page, `width` by `height`, or with `resizable=true` it covers all that's
+  seen of the page, however large that is. A page can have a canvas for it instead, with `data-window`:
+
+  ```html
+  <canvas data-window style="width: 100%; height: 30rem"></canvas>
+  ```
+
+  A resizable window has the size the page gives that one. Each window that's opened takes the next such canvas.
+- **Frames** are the browser's, so they stop while the page is in a tab that isn't seen, and the first after that is a
+  long one.
+- **The keyboard** is the window's while its canvas has the focus, as it does from the start unless it's the page's own
+  canvas. The window's keys then do nothing else in the page, Tab among them. The browser keeps F5, F11, F12 and its
+  shortcuts with Ctrl or Cmd, though a program is told of those keys too, if the browser doesn't act on them first.
+- **A page can't see the clipboard**, only what's pasted. So [`clipboard`](#windowclipboard) returns what was pasted in
+  the window last, or put there by the program: what's on the clipboard by the time the key for pasting arrives. A
+  browser may not let a page copy unless someone has just pressed a key or clicked, and
+  [`set_clipboard`](#windowset_clipboard) can return `true` before the browser has said no.
+- **A finger** is the mouse, with its left button.
+- **There's no close button,** so `CloseRequested` never comes. Closing the window takes its canvas out of the page, or
+  leaves the page's own as it was.
+
+In a [worker](../browser/#workers), or run with Node, there's no page, so [`open`](#windowopen) returns an error, and
+[hidden windows](#windowhidden) work as they do anywhere.
+
 ### What it doesn't do yet
 
 - Pictures and files on the clipboard, other shapes of cursor, full screen, gamepads and sound.
-- Windows in a page: it's native only.
 
 ## See also
 

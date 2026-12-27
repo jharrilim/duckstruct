@@ -1,0 +1,20 @@
+// Bytes that are added to twice, or as they're made: none sees what another has after it. (JavaScript leaves room
+// after what `+` makes, for what's added next.)
+struct In { n: i32, more: string }
+let input = In::decode("{\"n\": 400, \"more\": \"-\"}")?
+let base = input.more.repeat(input.n).to_bytes()
+let first = base + b"a"
+let second = first + b"b"
+let third = first + b"c" + b"d"
+let fourth = second + b"e"
+let fifth = second + b"f" + second
+for all in [base, first, second, third, fourth, fifth] {
+  print((all.length(), all.slice(398, 406).to_text_lossy(), all.slice(all.length() - 3, all.length()).to_text_lossy()))
+}
+print([first + b"" == first, second == third, fourth.slice(0, 402) == second])
+
+// Every one along the way is still what it was.
+let steps = for i in 0..600 |[b""]| |steps| steps.push(steps[i] + [(i % 256) as u8].to_bytes())
+print(steps.enumerate().all(f(step) = step.1.length() == step.0 && (step.0 == 0 || step.1[step.0 - 1] == ((step.0 - 1) % 256) as u8)))
+let forked = for step in steps { step + b"!" }
+print(forked.enumerate().all(f(step) = step.1.length() == step.0 + 1 && step.1.slice(0, step.0) == steps[step.0]))

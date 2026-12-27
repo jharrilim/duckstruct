@@ -1,0 +1,14 @@
+
+// The pixels, row by row.
+f __render(s: Surface): bytes = {
+  let { r, g, b, a } = __premultiplied(s.background)
+  __gfx_render(s.width, s.height, r, g, b, a, s.ops)
+}
+
+// A shape's cells as runs. In a row, the cells added up from the left give each pixel's coverage,
+// which stays as it is up to the next pixel with a cell. All of a row's cells add up to nothing,
+// its edges going down as much as up, so nothing past the last is covered.
+f __runs(cells: [(i32, i32, f64)], even_odd: boolean): Runs = {
+  let { top, rows, runs } = __gfx_runs(cells, even_odd, __DUST)
+  Runs { top, rows, runs }
+}

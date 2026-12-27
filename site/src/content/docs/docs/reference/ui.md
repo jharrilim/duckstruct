@@ -1,6 +1,6 @@
 ---
 title: ui
-description: Labels, buttons, checkboxes, sliders, text inputs and lists that scroll, in a window.
+description: Labels, buttons, checkboxes, sliders, text inputs and lists that scroll, in a window or a page.
 tableOfContents:
   maxHeadingLevel: 4
 ---
@@ -11,9 +11,9 @@ Labels, buttons, checkboxes, sliders, text to type into and lists to scroll, in 
 use ui::{ Ui, Theme, Typed }
 ```
 
-**Backends:** native only. See [Targets](../../cli/#targets). `ui` is a builtin module: `use ui::...`
-means this one, not a `ui.ds` of your own. It needs what [`window`](../window/#sdl) needs, and a
-[font](../font/) to write with.
+**Backends:** both. See [Targets](../../cli/#targets). `ui` is a builtin module: `use ui::...`
+means this one, not a `ui.ds` of your own. It needs what [`window`](../window/) needs, natively or
+[in a page](../window/#in-a-page), and a [font](../font/) to write with.
 
 It's *immediate*: a program goes through its whole interface each frame, and each widget says then what was
 done with it. So there are no callbacks: what a button does is an `if` beside it. A `Ui` is a value, as
@@ -42,6 +42,18 @@ let _ = while win.is_open() |(Ui::new(sans), 0)| |(ui, count)| {
   (ui.end(win), if add { count + 1 } else { count })
 }
 ```
+
+In a page, a font comes from where the page does, with the [`browser`](../browser/) module:
+
+```duckstruct nocheck
+use browser::{ window }
+use font
+
+let sans = font::parse(window.fetch("DejaVuSans.ttf").await?.array_buffer().await?)?
+```
+
+The widgets are a picture in a canvas, not elements of the page, so a screen reader finds nothing in them. For a page
+that's mostly text and forms, use the page's own elements, with `browser`.
 
 <img src="/duckstruct/ui/todo.png" width="420" alt="A to-do list in a window: a text input with &quot;Half typed words&quot; in it, the last of them selected, a button that says &quot;Add&quot;, and a list of things to do, each with a button that says &quot;Remove&quot; and a checkbox, one of them ticked">
 

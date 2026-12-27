@@ -39,6 +39,8 @@ const TIME_RUNTIME_ID: &str = "time";
 const TESTING_RUNTIME_ID: &str = "testing";
 const TASKS_RUNTIME_ID: &str = "tasks";
 const WEBSOCKET_RUNTIME_ID: &str = "websocket";
+const GFX_RUNTIME_ID: &str = "gfx";
+const WINDOW_RUNTIME_ID: &str = "window";
 const BASE64_RUNTIME_ID: &str = "base64";
 const COMPRESS_RUNTIME_ID: &str = "compress";
 const RANDOM_RUNTIME_ID: &str = "random";
@@ -2467,6 +2469,17 @@ impl<'tycheck> JsGenerator<'tycheck> {
             leaf
           };
           format!("Duckstruct.Lib.WebSocket.{}({})", leaf, args_str)
+        } else if let Some(leaf) = callee.strip_prefix("__gfx_") {
+          self.used_runtime_ids.borrow_mut().insert(GFX_RUNTIME_ID);
+          format!("Duckstruct.Lib.Gfx.{}({})", leaf, args_str)
+        } else if let Some(leaf) = callee.strip_prefix("__window_") {
+          self.used_runtime_ids.borrow_mut().insert(WINDOW_RUNTIME_ID);
+          let leaf = if leaf == "turn" && self.sync_mode.get() {
+            "turnSync"
+          } else {
+            leaf
+          };
+          format!("Duckstruct.Lib.Window.{}({})", leaf, args_str)
         } else if callee == "__time_sleep" {
           self.used_runtime_ids.borrow_mut().insert(TIME_RUNTIME_ID);
           let sync = if self.sync_mode.get() { "Sync" } else { "" };

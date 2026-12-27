@@ -1,4 +1,3 @@
-// skip-js: `window` needs a native build
 // `Ui.text_area`, and undoing in text inputs, in a window that's only in memory. The font is as in ui.ds: a character
 // is 9.6 wide, a space 4, and a line 16 high.
 use font

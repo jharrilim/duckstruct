@@ -5,9 +5,10 @@ The user docs are `site/src/content/docs/docs/reference/gfx.md`.
 
 ## Decisions
 
-1. **Duckstruct, on both backends,** with no leaves but `compress`'s for PNGs. Drawing is arithmetic over pixels, so
-   it's written in the module's own source and gives the same bytes on JavaScript and
-   LLVM. `tests/programs/gfx` prints pixels and a whole PNG and compares them on both.
+1. **Duckstruct, on both backends,** with no leaves natively but `compress`'s for PNGs. Drawing is arithmetic over
+   pixels, so it's written in the module's own source and gives the same bytes on JavaScript and
+   LLVM. `tests/programs/gfx` prints pixels and a whole PNG and compares them on both. JavaScript has
+   [two steps of its own](#javascripts-own-steps).
 2. **A surface is a list of what's drawn, worked out row by row when the pixels are asked
    for.** Duckstruct's arrays are values: changing a pixel makes a new array. Measured at
    640 by 400 (ms):
@@ -47,9 +48,7 @@ The user docs are `site/src/content/docs/docs/reference/gfx.md`.
    (The bricks' are averages.) 400 pictures of random shapes, clips, transforms and images came
    out the same as before, but for the colour under pixels that are fully transparent.
 
-   JavaScript pushes in place only onto a loop's own state (`js/owned.rs`), and copies all of
-   what `bytes` are added to. So each row is an array of its own, and rows are joined 32 at a
-   time first.
+   Rows are joined 32 at a time first, as adding to `bytes` can copy all that's there.
 3. **Coverage is exact area.** A shape's coverage of a pixel is the area of the pixel inside
    it, built up from the signed area each edge sweeps in each pixel (as font-rs does):
    - the cells of a row, added up from the left, give each pixel's coverage;
@@ -96,6 +95,26 @@ The user docs are `site/src/content/docs/docs/reference/gfx.md`.
 9. **Wrong use stops the program,** as `stats` does: `pop_clip` with no clip pushed, a
    colour channel out of range, a bad hex colour, a surface smaller than 1 by 1, or an
    `Image` whose bytes don't match its size.
+
+## JavaScript's own steps
+
+A window in a page ([window.md](window.md)) needs a picture in a few milliseconds, and the brick breaker's took 80, as
+each pixel was an object. So two steps are leaves there, in `js/gfx.js`: a shape's cells to runs, and the ops to pixels, a row
+being one `Float64Array`. The rest, all that decides what's drawn, is shared. They do the same arithmetic in the same
+order as `gfx.native.ds`, and `tests/programs/gfx_random.ds` holds them to the same bytes: 3,000 of its pictures were.
+
+Best of 15 in Node, in milliseconds, of pictures like those above (December 2026):
+
+| | LLVM | JavaScript |
+| --- | --- | --- |
+| 60 bricks, 640 by 480 | 0.4 | 2.3 |
+| the same, 1280 by 960 | 1.0 | 4.4 |
+| nothing, 640 by 480 | 0.1 | 0.6 |
+| 200 circles, 640 by 400 | 7.1 | 57 |
+| an image over all of 640 by 480 | 2.7 | 4.7 |
+
+The same work made some of what every program uses faster in JavaScript: comparing structs, sorting by a number, numbers to bytes, and
+adding to `bytes`, which leaves room after what it makes, so that building some in a loop no longer copies them all each time.
 
 ## Later
 

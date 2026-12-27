@@ -58,6 +58,13 @@ fn examples_compile_and_pass_their_tests() {
       name,
       text
     );
+    // One with a page of its own is for either.
+    if manifest.contains("\"llvm\"") && manifest.contains("public =") {
+      let (text, ok) = ds(&["compile", "--target", "js"], &project);
+      assert!(ok, "{} doesn't compile for a page:\n{}", name, text);
+      let (text, ok) = ds(&["test", "--target", "js"], &project);
+      assert!(ok, "{}'s tests fail in JavaScript:\n{}", name, text);
+    }
     // With those of the projects in its folder, where it lists some.
     let test: &[&str] = match manifest.contains("[workspace]") {
       true => &["test", "--workspace"],

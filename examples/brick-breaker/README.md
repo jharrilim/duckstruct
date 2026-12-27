@@ -12,6 +12,18 @@ directory:
 ds run
 ```
 
+Or in a web page, which needs neither. Build it for one, and start a server, as a browser loads modules only from there:
+
+```bash
+ds compile --target js
+```
+
+```bash
+python3 -m http.server 8000 --directory output/js
+```
+
+It's at `http://localhost:8000`.
+
 | | |
 | --- | --- |
 | Move the paddle | The mouse, the arrow keys, or A and D |
@@ -25,7 +37,8 @@ blue ones the least. A silver one has to be hit twice.
 ## Give it to someone
 
 `ds compile` makes the program, `output/llvm/brick-breaker`. In a folder with SDL's library beside it (`libSDL3.so.0`,
-or `libSDL3.0.dylib` on a Mac), it runs on a machine that has neither Duckstruct nor SDL.
+or `libSDL3.0.dylib` on a Mac), it runs on a machine that has neither Duckstruct nor SDL. What `ds compile --target js` puts in
+`output/js` is a whole site.
 
 ## How it's made
 
@@ -37,6 +50,7 @@ or `libSDL3.0.dylib` on a Mac), it runs on a machine that has neither Duckstruct
 - **`playing.ds`** is one frame: it reads the keys and the mouse, takes as many steps as time has passed for, and shows
   the picture. So the game goes at the same speed on any screen.
 - **`main.ds`** opens the window and goes round.
+- **`public/index.html`** is the page it's in, on the web. The program is the same one.
 
 ## Test it
 

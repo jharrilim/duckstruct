@@ -1,4 +1,3 @@
-// skip-js: `window` needs a native build
 // Text inputs and areas with accents, and with Arabic, which is written from the right. The font is made by
 // tests/fonts/tiny.py: at 16, an `f` is 4.8 wide and an `x` 6.4.
 use font

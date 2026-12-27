@@ -1,6 +1,6 @@
 # Windows: a window on the screen, and its input
 
-Status: built, natively, for Linux and macOS. Asked for in
+Status: built, natively for Linux and macOS, and in a page. Asked for in
 [#47](https://github.com/jharrilim/duckstruct/issues/47). Run on Linux only so far (X11, on a
 virtual display): macOS uses the same code, but for where SDL is found, and hasn't been tried.
 The user docs are `site/src/content/docs/docs/reference/window.md`.
@@ -118,6 +118,33 @@ meant. So the module's unit is one that's as large on each: `scale()` pixels, SD
 SDL's units into it, opens a window that many times larger on X11, and always asks for the pixels, as `show` fits an
 image to them anyway. A program that doesn't ask for `pixels()` draws what it always did.
 
+### 11. In a page, a window is a canvas
+
+The same module, with the same queue and numbers, over the browser instead of SDL (`js/window.js`). So `ui`, and any
+program written for a native window, runs in a page with nothing changed.
+
+- **The frame is the browser's.** Natively the program sleeps until one is due. In a page `requestAnimationFrame` says
+  when, which can't be put as a time to sleep for, so `next_frame` waits for another leaf there (`__window_turn`):
+  `window.js.ds` and `window.native.ds` have a line each, and the rest of the module is shared.
+- **A resizable window covers the page.** There's no border to drag, and a program that can be any size wants what
+  there is. A page with more in it says where with `<canvas data-window>`, rather than the program, which is the same one
+  natively. That's an attribute, and not an id for a program to give, for that reason.
+- **Text comes by a hidden `<textarea>`,** which is what input methods, dead keys and a phone's keyboard work with. It has
+  the focus only while `text_input` is on. The keys are heard on it and on the canvas alike.
+- **Which key it is** is the browser's name for it, or what it types without Shift. The browser doesn't say that while
+  Shift is held, so it's what the same key was seen to type before, or what `getLayoutMap` says (Chromium's), or else
+  that of a US keyboard.
+- **The browser keeps its shortcuts.** The window takes a key from the browser unless Ctrl or Cmd is held, and then only
+  for selecting, undoing and moving in a text.
+- **The clipboard is what was pasted.** Reading it needs a permission and a wait, which `clipboard()` has no way to say.
+  Pasting needs neither. Its event comes in the same task as its key, so before any frame that reads that key.
+- **Letting go of Cmd lets go of the other keys.** On a Mac, a browser says nothing of a key that's let go of while Cmd is held.
+- **Pixels are the browser's count** (`devicePixelContentBoxSize`), as at 150% an edge of the canvas can be inside one, where
+  rounding a size gives one more or less than there are, and the picture would be stretched by it.
+
+`gfx` was too slow for it: the brick breaker took 80 ms for a frame of 960 by 720. It takes 9 (2 to 4 natively), in Node:
+see [gfx.md](gfx.md).
+
 ## How it works
 
 - **`window.c`:** a table of windows with generations, as `sqlite.c` has of databases. Linked,
@@ -137,6 +164,11 @@ image to them anyway. A program that doesn't ask for `pixels()` draws what it al
   layout changed while a key is held, where an image is drawn, and the errors: no screen, an SDL
   that's too old, and another thread; and screens as a Mac's and X11's are at 200%. Then an SDL beside the program, one there that can't be
   loaded, and a program started through a link. The test image has no SDL, and no screen.
+- `tests/browser/programs/window_page.ds`: a page's events as the window's, what's drawn, text, pasting, the page's own
+  canvas, and closing. Those in memory run on JavaScript too, as `ui`'s do.
+- By hand, in Chromium with real input (Playwright): the brick breaker, at 150% a page that writes down each event, and at
+  200% `examples/todo`. An input method's text, and copying to the system's clipboard and pasting from it, were among them. Not in
+  Firefox or Safari, nor on a phone.
 - By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: keys, modifiers, the number
   pad, text, clicks, the wheel, resizing, a request to close, two windows, and Ctrl-C; at 100%, 150% and 200% (`Xft.dpi`); and on a virtual Wayland one at 200% (Weston). Not on macOS.
 
@@ -144,5 +176,5 @@ image to them anyway. A program that doesn't ask for `pixels()` draws what it al
 
 - Pictures on the clipboard, the cursor's shape, full screen, and hiding or holding the mouse.
 - Drawing while a window is being resized, which on macOS holds up the loop.
-- A page's canvas as a window, for JavaScript.
+- Copying in Safari, which may only allow it while the key is being handled, and not at the next frame.
 - Bundling SDL, or having `ds` put it beside the program.

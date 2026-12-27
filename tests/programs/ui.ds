@@ -1,4 +1,3 @@
-// skip-js: `window` needs a native build
 // The `ui` module, in windows that are only in memory. Its font is `tiny` of tests/fonts/tiny.py,
 // where a character is 9.6 wide at size 16 and a space 4, a line is 16 high, and so a button is 28.
 use font

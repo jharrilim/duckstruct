@@ -1,0 +1,53 @@
+// Pictures of random shapes, clips, transforms and images: `gfx` works out its pixels in its own way on each
+// backend (`gfx.native.ds`, `js/gfx.js`), and they're to be the same bytes.
+use gfx::{ Color, Image, Path, Surface, Transform }
+use crypto
+use math::{ Math }
+
+struct In { seed: i32, pictures: i32 }
+let input = In::decode("{\"seed\": 7, \"pictures\": 24}")?
+
+// The next of a run of numbers from 0 up to 1, and what it's to go on from.
+f next(seed: i32): i32 = ((seed as i64) * 48271 % 2147483647) as i32
+f many(seed: i32, n: i32): ([f64], i32) = for _ in 0..n |([], seed)| |(all, seed)| {
+  let seed = next(seed)
+  (all.push((seed as f64) / 2147483647.0), seed)
+}
+
+f shape(r: [f64]): Path = if r[0] < 0.2 { Path::rect((r[1] * 60.0).floor(), (r[2] * 40.0).floor(), (r[3] * 40.0).floor(), 9) }
+  else if r[0] < 0.4 { Path::rounded_rect(r[1] * 60.0 - 10.0, r[2] * 40.0, r[3] * 50.0, r[4] * 30.0, r[5] * 8.0) }
+  else if r[0] < 0.6 { Path::ellipse(r[1] * 64.0, r[2] * 48.0, r[3] * 30.0, r[4] * 20.0) }
+  else {
+    Path::start(r[1] * 80.0 - 8.0, r[2] * 60.0 - 6.0)
+      .line_to(r[3] * 80.0 - 8.0, r[4] * 60.0 - 6.0)
+      .quad_to(r[5] * 64.0, r[6] * 48.0, r[7] * 64.0, r[8] * 48.0)
+      .line_to(r[9] * 64.0, r[1] * 48.0)
+      .line_to(r[2] * 64.0, r[5] * 48.0)
+      .close()
+  }
+
+let small = Surface::of(9, 7, background=Color::rgba(200, 40, 90, 0.4)).fill_circle(4, 3, 3, Color::rgba(0, 255, 120, 0.8)).to_image()
+
+f drawn(seed: i32): (Surface, i32) = {
+  let (r, seed) = many(seed, 4)
+  let background = if r[0] < 0.3 { Color::transparent() } else { Color { r: r[1], g: r[2], b: r[3], a: if r[0] < 0.6 { 1.0 } else { r[0] } } }
+  for _ in 0..12 |(Surface::of(64, 48, background=background), seed)| |(on, seed)| {
+    let (r, seed) = many(seed, 16)
+    let color = Color { r: r[10], g: r[11], b: r[12], a: if r[13] < 0.5 { 1.0 } else { r[13] } }
+    let path = shape(r)
+    let on = if r[14] < 0.45 { on.fill_path(path, color, even_odd=r[15] < 0.5) }
+      else if r[14] < 0.55 { on.stroke_path(path, r[15] * 5.0, color) }
+      else if r[14] < 0.65 { on.set_transform(Transform { a: r[1] + 0.5, b: r[2] - 0.5, c: r[3] - 0.5, d: r[4] + 0.5, tx: r[5] * 20.0, ty: r[6] * 10.0 }) }
+      else if r[14] < 0.7 { on.set_transform(Transform::identity()) }
+      else if r[14] < 0.8 { on.push_clip(r[1] * 20.0, r[2] * 15.0, 20.0 + r[3] * 40.0, 15.0 + r[4] * 30.0) }
+      else if r[14] < 0.9 { on.blit(small, (r[1] * 70.0) as i32 - 6, (r[2] * 50.0) as i32 - 5, alpha=r[3] * 1.2) }
+      else { on.draw_image(small, r[1] * 50.0 - 5.0, r[2] * 40.0 - 5.0, r[3] * 40.0 + 1.0, r[4] * 30.0 + 1.0, alpha=r[5], smooth=r[6] < 0.5) }
+    (on, seed)
+  }
+}
+
+let _ = for i in 0..input.pictures |input.seed| |seed| {
+  let (picture, seed) = drawn(seed)
+  print("${i} ${crypto::sha256(picture.pixels()).to_hex().slice(0, 16)}")
+  seed
+}
