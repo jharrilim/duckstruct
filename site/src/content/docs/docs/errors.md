@@ -105,7 +105,8 @@ print(digit("1")?)
 
 At the top level of a program, `?` on an `Err` prints its error's `message()` and ends
 the program with status 1, after anything already printed. So a short script can use `?`
-freely and still fail cleanly. The error must implement `Error` for this.
+freely and still fail cleanly. The error must implement `Error` for this. (A page has no
+status: see what stopping is [there](../cli/#in-a-page).)
 
 ## Ignoring a result
 

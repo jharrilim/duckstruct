@@ -64,6 +64,34 @@ fn a_file_runs_with_only_its_own_output() {
   assert!(!dir.path().join("hello.js").exists());
 }
 
+/// Two modules of the same name are told apart by where they are, whatever the folder the
+/// program is in is called.
+#[test]
+fn a_file_with_modules_of_the_same_name_runs() {
+  let dir = tempfile::tempdir().unwrap();
+  let app = dir.path().join("2-my app.v1");
+  std::fs::create_dir_all(app.join("geometry")).unwrap();
+  let files = [
+    ("shapes.ds", "pub let sides = 3\n"),
+    ("geometry/shapes.ds", "pub let sides = 4\n"),
+    (
+      "geometry/units.ds",
+      "use shapes::{ sides }\npub f all(n) = n * sides\n",
+    ),
+    (
+      "main.ds",
+      "use shapes::{ sides }\nuse geometry::units::{ all }\nprint(all(10) + sides)\n",
+    ),
+  ];
+  for (name, source) in files {
+    std::fs::write(app.join(name), source).unwrap();
+  }
+  for target in targets() {
+    let out = run(&app, &["run", "main.ds", "--target", target]);
+    assert_eq!(text(&out.stdout), "43\n", "{}", text(&out.stderr));
+  }
+}
+
 #[test]
 fn a_project_runs_from_anywhere_inside_it() {
   for target in targets() {

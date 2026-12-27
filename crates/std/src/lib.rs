@@ -33,6 +33,12 @@ pub struct JsRuntimeAsset {
 /// Every JavaScript runtime file, in the order they're bundled. The JavaScript generator
 /// records the ids a program uses.
 pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
+  // What ends a program that can't go on (`Duckstruct.Lib.stop`). Before the others, which
+  // bring it with them.
+  JsRuntimeAsset {
+    id: "stop",
+    source: include_str!("js/stop.js"),
+  },
   // Trait method calls dispatched on a value's type (`Duckstruct.Lib.Traits`).
   JsRuntimeAsset {
     id: "traits",
@@ -112,10 +118,19 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
   },
 ];
 
-/// The runtime files with these ids, concatenated in bundling order, each once.
+/// The runtime files with these ids, concatenated in bundling order, each once: with `stop`
+/// if any of them calls it.
 pub fn js_runtime_for_ids(ids: &std::collections::HashSet<&'static str>) -> String {
+  let wanted = |rt: &&JsRuntimeAsset| ids.contains(rt.id);
+  let stops = JS_RUNTIMES
+    .iter()
+    .filter(wanted)
+    .any(|rt| rt.source.contains("Duckstruct.Lib.stop"));
   let mut out = String::new();
-  for rt in JS_RUNTIMES.iter().filter(|rt| ids.contains(rt.id)) {
+  for rt in JS_RUNTIMES
+    .iter()
+    .filter(|rt| wanted(rt) || (stops && rt.id == "stop"))
+  {
     out.push_str(rt.source);
     if !rt.source.ends_with('\n') {
       out.push('\n');

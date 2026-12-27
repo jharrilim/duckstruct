@@ -158,8 +158,7 @@ Duckstruct.Lib.Primitive.Map =
         var store = own(map);
         var at = placeOf(store, key);
         if (at === undefined) {
-          console.error("the map has no key " + shown(key, false));
-          process.exit(1);
+          Duckstruct.Lib.stop("the map has no key " + shown(key, false));
         }
         return store.entries[at].value;
       },

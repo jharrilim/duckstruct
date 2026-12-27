@@ -1,0 +1,37 @@
+// What fails in a page ends the code it's in, and those waiting for it, closing what they have
+// open. The rest goes on.
+use time::{ now, sleep, within }
+
+let n = (now() * 0.0) as i32 + 7
+let xs = [1, 2, 3]
+
+trait Closes { f close(self) }
+struct Door { name: string }
+impl Closes for Door { f close(self) = print("closed " + self.name) }
+
+f reads(what: string, after: number): Task<number> = {
+  sleep(after).await
+  with let door = (Door { name: what }) {
+    print("reading " + what)
+    let x = xs[n]
+    print("never said")
+    x
+  }
+}
+f waits(): Task<number> = {
+  let x = reads("for another", 5).await
+  print("nor this")
+  x + 1
+}
+
+// (The one that waits is told of once, as it's one error. `within`, whose tasks can be
+// cancelled, tells of its own.)
+let one = waits()
+let other = reads("alone", 10)
+print(within(20, sleep(1)).await is Result::Ok)
+sleep(20).await
+print("still here")
+
+// At the top level, that's all there is.
+let share: i32 = 10 / (n - 7)
+print("never")

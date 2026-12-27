@@ -17,6 +17,7 @@ Duckstruct.Lib.Values =
     var STRUCT = Symbol.for("duckstruct.struct");
     // What marks an array as a tuple, `(a, b)`: it's written so, and is otherwise an array.
     var TUPLE = Symbol.for("duckstruct.tuple");
+    var stop = Duckstruct.Lib.stop;
 
     // The array `xs`, as a tuple.
     function tuple(xs) {
@@ -27,6 +28,15 @@ Duckstruct.Lib.Values =
 
     function isObject(v) {
       return v !== null && typeof v === "object";
+    }
+
+    // Whether `v`, an object that's none of Duckstruct's others (an array, bytes, a map, a
+    // channel, a task), is JavaScript's own: a page's element, an event, an `Error`. It's more
+    // than its fields, which it may have none of. An object made here, or by `JSON.parse`,
+    // inherits from nothing but `Object`.
+    function isForeign(v) {
+      var of = Object.getPrototypeOf(v);
+      return of !== null && Object.getPrototypeOf(of) !== null;
     }
 
     // Deep equality: arrays element by element, objects (and struct instances, including
@@ -55,6 +65,8 @@ Duckstruct.Lib.Values =
         return true;
       }
       if (a[STRUCT] !== b[STRUCT]) return false;
+      // As a channel is.
+      if (isForeign(a) || isForeign(b)) return false;
       var ka = Object.keys(a);
       var kb = Object.keys(b);
       if (ka.length !== kb.length) return false;
@@ -84,17 +96,17 @@ Duckstruct.Lib.Values =
         if (x instanceof Promise) return true;
         if (Array.isArray(x)) return x.some(running);
         if (isObject(x) && x[MAP]) return x[MAP].values(x).some(running);
-        return isObject(x) && !(x instanceof Uint8Array) && Object.values(x).some(running);
+        if (!isObject(x) || x instanceof Uint8Array || isForeign(x)) return false;
+        return Object.values(x).some(running);
       }
       if (running(v)) {
-        console.error("`sync` can't wait for a task that's already running");
-        process.exit(1);
+        stop("`sync` can't wait for a task that's already running");
       }
       return v;
     }
 
     // `xs[i]`: the element, or else the program stops with why, as a failed `?` at the
-    // top level does (the Playground stands in for `process`).
+    // top level does.
     // The range is checked first, as the LLVM backend does: `5.5` is out of range.
     // And `m[key]`.
     function index(xs, i) {
@@ -102,12 +114,10 @@ Duckstruct.Lib.Values =
       if (typeof i === "bigint") i = Number(i);
       if (!(i >= 0 && i < xs.length)) {
         var whose = xs instanceof Uint8Array ? "the bytes' length" : "the array's length";
-        console.error("index " + i + " is out of range: " + whose + " is " + xs.length);
-        process.exit(1);
+        stop("index " + i + " is out of range: " + whose + " is " + xs.length);
       }
       if (Math.floor(i) !== i) {
-        console.error("index " + i + " isn't a whole number");
-        process.exit(1);
+        stop("index " + i + " isn't a whole number");
       }
       return xs[i];
     }
@@ -118,8 +128,7 @@ Duckstruct.Lib.Values =
     function dot(a, b, t) {
       var n = a.length;
       if (b.length !== n) {
-        console.error("`dot` takes arrays of the same length, not of " + n + " and " + b.length);
-        process.exit(1);
+        stop("`dot` takes arrays of the same length, not of " + n + " and " + b.length);
       }
       return dotAt(a, 0, b, 0, n, t);
     }
@@ -209,16 +218,11 @@ Duckstruct.Lib.Values =
     };
     var BITS = { i8: 8, i16: 16, i32: 32, u8: 8, u16: 16, u32: 32, i64: 64, u64: 64 };
 
-    function stopWith(message) {
-      console.error(message);
-      process.exit(1);
-    }
-
     // `v`, the result of arithmetic on integers of type `t`, if it fits in one.
     function fit(v, t) {
       var l = LIMITS[t];
       if (!(v >= l[0] && v <= l[1])) {
-        stopWith("integer overflow: the result doesn't fit in " + (t[0] === "i" ? "an " : "a ") + t);
+        stop("integer overflow: the result doesn't fit in " + (t[0] === "i" ? "an " : "a ") + t);
       }
       // `-0` is `0` for integers.
       return typeof v === "number" ? v + 0 : v;
@@ -244,7 +248,7 @@ Duckstruct.Lib.Values =
     function amount(n, t) {
       var bits = BITS[t];
       if (!(n >= 0 && n < bits)) {
-        stopWith("shift amount is out of range: " + (t[0] === "i" ? "an " : "a ") + t + " shifts by 0 to " + (bits - 1));
+        stop("shift amount is out of range: " + (t[0] === "i" ? "an " : "a ") + t + " shifts by 0 to " + (bits - 1));
       }
       return Number(n);
     }
@@ -266,20 +270,20 @@ Duckstruct.Lib.Values =
     // `a / b` on integers: toward zero.
     function idiv(a, b, t) {
       if (typeof a === "bigint") {
-        if (b === 0n) stopWith("division by zero");
+        if (b === 0n) stop("division by zero");
         return fit(a / b, t);
       }
-      if (b === 0) stopWith("division by zero");
+      if (b === 0) stop("division by zero");
       return fit(Math.trunc(a / b), t);
     }
 
     // `a % b` on integers: with the sign of `a`.
     function irem(a, b, t) {
       if (typeof a === "bigint") {
-        if (b === 0n) stopWith("division by zero");
+        if (b === 0n) stop("division by zero");
         return a % b;
       }
-      if (b === 0) stopWith("division by zero");
+      if (b === 0) stop("division by zero");
       return (a % b) + 0;
     }
 
@@ -498,6 +502,7 @@ Duckstruct.Lib.Values =
         });
         return entries.length ? "[" + entries.join(", ") + "]" : "[:]";
       }
+      if (isForeign(v)) return kind(v);
       var name = v[STRUCT];
       var keys = (name !== undefined && declared[name]) || Object.keys(v).sort();
       var own = name === undefined ? "" : name.slice(name.lastIndexOf("/") + 1);
@@ -512,6 +517,12 @@ Duckstruct.Lib.Values =
         return k + ": " + text(v[k]);
       });
       return (own ? own + " " : "") + "{ " + fields.join(", ") + " }";
+    }
+
+    // What JavaScript's own object `v` is: `HTMLDivElement`.
+    function kind(v) {
+      var name = Object.prototype.toString.call(v).slice(8, -1);
+      return name === "Object" ? String((v.constructor && v.constructor.name) || name) : name;
     }
 
     // Whether `v`, a struct whose own name is `own`, is the prelude's `Set`, which keeps
@@ -537,6 +548,8 @@ Duckstruct.Lib.Values =
         });
         return "{" + entries.join(",") + "}";
       }
+      // As JavaScript has it (a `DOMRect` says what its JSON is).
+      if (isForeign(v)) return JSON.stringify(v) || "null";
       var name = v[STRUCT];
       var own = name === undefined ? "" : name.slice(name.lastIndexOf("/") + 1);
       if (own === "Option::None") return "null";

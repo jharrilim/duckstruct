@@ -60,10 +60,9 @@ Duckstruct.Lib.Traits =
       // What a method that uses names of the block its impl is in is until that block runs.
       unmade: function (method) {
         return function () {
-          console.error(
+          Duckstruct.Lib.stop(
             "`" + method + "` was called before the block its impl is in, whose names it uses, ran",
           );
-          process.exit(1);
         };
       },
       // Records trait `name`'s methods, for `implements`.

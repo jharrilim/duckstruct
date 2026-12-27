@@ -29,6 +29,8 @@ const TRAITS: &str = "Duckstruct.Lib.Traits";
 const VALUES_RUNTIME_ID: &str = "values";
 const MAPS: &str = "Duckstruct.Lib.Primitive.Map";
 const JSON_RUNTIME_ID: &str = "json";
+/// What ends the program: `Duckstruct.Lib.stop`.
+const STOP_RUNTIME_ID: &str = "stop";
 const TIME_RUNTIME_ID: &str = "time";
 /// `Duckstruct.Lib.Testing`: whose turn it is among a file's tests.
 const TESTING_RUNTIME_ID: &str = "testing";
@@ -141,10 +143,14 @@ const RESERVED_NAMES: &[&str] = &[
   "void",
   "with",
   "yield",
-  // Globals a script can't declare again.
+  // Globals a script can't declare again: everywhere, and in a page.
   "Infinity",
   "NaN",
   "undefined",
+  "document",
+  "location",
+  "top",
+  "window",
   // Parameters of the function Node runs a file in.
   "__dirname",
   "__filename",
@@ -153,21 +159,40 @@ const RESERVED_NAMES: &[&str] = &[
   "require",
   // What the generated code and its runtime use.
   "Array",
+  "ArrayBuffer",
+  "BigInt",
+  "Boolean",
+  "DataView",
+  "Date",
   "Duckstruct",
   "Error",
+  "Int32Array",
   "JSON",
   "Map",
   "Math",
   "Number",
   "Object",
   "Promise",
+  "Set",
   "String",
   "Symbol",
   "TextDecoder",
   "TextEncoder",
+  "URL",
+  "Uint32Array",
   "Uint8Array",
+  "WeakSet",
+  "WebSocket",
+  "atob",
+  "btoa",
+  "clearTimeout",
   "console",
+  "crypto",
+  "isFinite",
+  "isNaN",
+  "performance",
   "process",
+  "setTimeout",
 ];
 
 /// The JavaScript identifier for a binding (a function, parameter, variable or name in a
@@ -176,15 +201,27 @@ const RESERVED_NAMES: &[&str] = &[
 ///
 /// - a linked module's item (`lib/shapes/square`) has `$` for `/` (`lib$shapes$square`);
 /// - a type's function (`Point::origin`) has `$$` for `::` (`Point$$origin`);
+/// - a module named for the folder it's in, which can have any name, has `$$$2d$` for `-`;
 /// - a name JavaScript reserves (`with`) starts with `$` (`$with`). Nothing else does: the
 ///   compiler's own names with a `$` in them (`__ds_default_arg$connect$port`) start with
 ///   `__ds_`, or with their module's name.
 fn js_name(name: &str) -> String {
   if RESERVED_NAMES.contains(&name) {
-    format!("${}", name)
-  } else {
-    name.replace("::", "$$").replace('/', "$")
+    return format!("${}", name);
   }
+  let name = name.replace("::", "$$").replace('/', "$");
+  let fits = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+  if name.chars().all(fits) {
+    return name;
+  }
+  let mut js = String::with_capacity(name.len() + 8);
+  for c in name.chars() {
+    match fits(c) {
+      true => js.push(c),
+      false => js.push_str(&format!("$$${:x}$", c as u32)),
+    }
+  }
+  js
 }
 
 /// A field's name in an object literal. `{ __proto__: v }` would set what the object
@@ -1364,7 +1401,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       if self.closing_depth.get() > 0 {
         format!("throw {{ __ds_end: {} }};", message)
       } else {
-        format!("console.error({}); process.exit(1);", message)
+        format!("{};", self.stop(&message))
       }
     } else {
       "throw { __ds_bail: __ds_v };".to_string()
@@ -1373,6 +1410,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
       "((__ds_v) => {{ if ({}) {{ {} }} return __ds_v.value; }})({})",
       test, on_failure, inner
     )
+  }
+
+  /// A call that ends the program with `message` (JavaScript).
+  fn stop(&self, message: &str) -> String {
+    self.used_runtime_ids.borrow_mut().insert(STOP_RUNTIME_ID);
+    format!("Duckstruct.Lib.stop({})", message)
   }
 
   /// `function name__sync(params) { ... }`: `def`'s blocking version, for the JavaScript
@@ -1518,12 +1561,24 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::FunctionParameter { name, .. } => js_name(name),
       // `x is T` decided at runtime (a known answer is written as `true`/`false` above).
       TypedExpr::Is { subject, tests, .. } => {
-        let subject = self.generate_expr(subject);
-        let any: Vec<String> = tests.iter().map(|t| self.type_test(&subject, t)).collect();
-        if any.len() == 1 {
-          any.into_iter().next().unwrap_or_default()
+        let value = self.generate_expr(subject);
+        if let [test] = tests.as_slice() {
+          return self.type_test(&value, test);
+        }
+        let any = |of: &str| {
+          let any: Vec<String> = tests.iter().map(|t| self.type_test(of, t)).collect();
+          any.join(" || ")
+        };
+        // What can't be written once for each test is given to a function, to be evaluated
+        // once. (Never one that awaits: what's awaited is an argument of it.)
+        let is_name = matches!(
+          self.tycheck.ty_db.expr(subject),
+          TypedExpr::VariableRef { .. } | TypedExpr::FunctionParameter { .. }
+        );
+        if is_name {
+          format!("({})", any(&value))
         } else {
-          format!("({})", any.join(" || "))
+          format!("((__ds_is) => {})({})", any("__ds_is"), value)
         }
       }
       // A function of the value, so it's evaluated once: the first case whose tests it
@@ -1771,7 +1826,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else if callee == "__json_text" {
           format!("{}.json({})", self.writes_values(), args_str)
         } else if callee == tycheck::asserts::STOP {
-          format!("(console.error({}), process.exit(1))", args_str)
+          self.stop(&args_str)
         } else if let ("__own" | "__own_exp", [_, y]) = (callee, &args[..]) {
           // `y`, or `exp` of it, as the type of float that the first is. (Where that isn't known
           // here, it's left an `f64`.)
@@ -2503,10 +2558,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         let code = if ends.is_empty() {
           code
         } else {
-          format!(
-            "let __ds_end; {} console.error(__ds_end); process.exit(1);",
-            code
-          )
+          format!("let __ds_end; {} {};", code, self.stop("__ds_end"))
         };
         self.iife(self.awaits(expr_idx), "", &code, "")
       }

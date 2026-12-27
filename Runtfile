@@ -18,6 +18,14 @@ Run the workspace tests on the host. Extra arguments go to cargo test. LLVM code
 cargo test --workspace "$@"
 ```
 
+## Browser
+
+Run the JavaScript program tests in a page of a headless Chrome or Chromium, which `runt test` does too. Needs Node, and the browser where it's usually installed, or at the path in `DS_BROWSER`. `DS_PROGRAMS` picks some of the programs, by the start of their names. Extra arguments go to the test runner.
+
+```bash
+cargo test --test programs browser:: "$@"
+```
+
 ## Lint
 
 Check formatting and run clippy on the workspace.

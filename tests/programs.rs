@@ -3,7 +3,8 @@
 //! against the same file, so they also check each other.
 //!
 //! - JavaScript: compiled with `ds`'s file path and run with `node` (skipped, with a
-//!   message, when `node` isn't installed).
+//!   message, when `node` isn't installed). And again each in a page of a headless Chrome or
+//!   Chromium (`tests/browser`; skipped the same way without one).
 //! - LLVM: compiled as a linked executable through a temporary project, like `ds compile`
 //!   on a project with `link = true`. Only with `--features llvm` (run it with
 //!   `runt docker test --llvm`).
@@ -44,6 +45,7 @@ use std::process::Command;
 use codegen::llvm::WideLoops;
 use compile::{Compiler, TargetLang};
 
+mod browser;
 mod random;
 #[path = "tls/servers.rs"]
 mod servers;
@@ -68,9 +70,27 @@ struct Program {
 }
 
 fn programs() -> Vec<Program> {
-  let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs");
+  let mut programs = programs_in("tests/programs");
+  if let Some(picked) = picked() {
+    programs.retain(|p| {
+      picked
+        .iter()
+        .any(|start| p.name.starts_with(start.as_str()))
+    });
+    assert!(
+      !programs.is_empty(),
+      "no programs start with any of {:?}",
+      picked
+    );
+  }
+  programs
+}
+
+/// The programs in the directory `dir` of the repository, by name.
+fn programs_in(dir: &str) -> Vec<Program> {
+  let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
   let mut programs: Vec<Program> = fs::read_dir(&dir)
-    .expect("read tests/programs")
+    .expect("read the programs' directory")
     .filter_map(|e| e.ok().map(|e| e.path()))
     .filter(|p| p.is_dir() || p.extension().is_some_and(|x| x == "ds"))
     .map(|path| {
@@ -96,18 +116,6 @@ fn programs() -> Vec<Program> {
     .collect();
   programs.sort_by(|a, b| a.name.cmp(&b.name));
   assert!(!programs.is_empty(), "no programs in {}", dir.display());
-  if let Some(picked) = picked() {
-    programs.retain(|p| {
-      picked
-        .iter()
-        .any(|start| p.name.starts_with(start.as_str()))
-    });
-    assert!(
-      !programs.is_empty(),
-      "no programs start with any of {:?}",
-      picked
-    );
-  }
   programs
 }
 
@@ -259,9 +267,14 @@ fn run_to_a_failure(
     .output()
     .map_err(|e| format!("couldn't run {:?}: {}", cmd, e))?;
   let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-  // A failure says where it is: in whichever directory the program was put, which is
-  // left out (`  at main.ds:3:5`, `  at shelf.ds:2:15` for a module).
-  let stderr: String = String::from_utf8_lossy(&out.stderr)
+  let stderr = without_directories(&String::from_utf8_lossy(&out.stderr));
+  Ok((stdout, stderr, out.status))
+}
+
+/// A failure says where it is: in whichever directory the program was put, which is left out
+/// (`  at main.ds:3:5`, `  at shelf.ds:2:15` for a module).
+fn without_directories(stderr: &str) -> String {
+  stderr
     .lines()
     .map(|l| match l.strip_prefix("  at ") {
       Some(at) => {
@@ -270,8 +283,7 @@ fn run_to_a_failure(
       }
       None => format!("{}\n", l),
     })
-    .collect();
-  Ok((stdout, stderr, out.status))
+    .collect()
 }
 
 /// Run `cmd` and return its stdout and stderr, or a description of what went wrong.
@@ -352,10 +364,9 @@ fn in_parallel<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T
     .collect()
 }
 
-/// Run each program with `run_one` (which returns its output), comparing against the
-/// expected output, and fail with every mismatch at once. Several run at a time.
-fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, String> + Sync) {
-  let programs: Vec<Program> = programs()
+/// The programs that don't skip `backend`.
+fn programs_for(backend: &str) -> Vec<Program> {
+  programs()
     .into_iter()
     .filter(|program| match skip_reason(program, backend) {
       Some(reason) => {
@@ -364,7 +375,13 @@ fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, 
       }
       None => true,
     })
-    .collect();
+    .collect()
+}
+
+/// Run each program with `run_one` (which returns its output), comparing against the
+/// expected output, and fail with every mismatch at once. Several run at a time.
+fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, String> + Sync) {
+  let programs = programs_for(backend);
   let failures = in_parallel(programs.len(), |i| {
     let program = &programs[i];
     let dir = tempfile::tempdir().expect("temp dir");
@@ -397,13 +414,19 @@ fn has_node() -> bool {
   found
 }
 
-fn run_js(program: &Program, dir: &Path) -> Result<String, String> {
+/// Compiles `program` in `dir`, to `main.js` there.
+fn compile_js(program: &Program, dir: &Path) -> Result<(), String> {
   let entry = dir.join("main.ds");
   fs::write(&entry, &program.source).map_err(|e| e.to_string())?;
   write_modules(program, dir)?;
   Compiler::new()
     .compile_file(entry, None, TargetLang::Javascript)
-    .map_err(|e| format!("compile error:\n{}", e))?;
+    .map(|_| ())
+    .map_err(|e| format!("compile error:\n{}", e))
+}
+
+fn run_js(program: &Program, dir: &Path) -> Result<String, String> {
+  compile_js(program, dir)?;
   run(
     program,
     Command::new("node")

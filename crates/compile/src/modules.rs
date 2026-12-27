@@ -1283,10 +1283,12 @@ impl Loader<'_> {
     if !taken(written) {
       return written.to_string();
     }
-    let base = self
-      .base
-      .canonicalize()
-      .unwrap_or_else(|_| self.base.clone());
+    // (`main.ds` alone is in "".)
+    let base = match self.base.as_os_str().is_empty() {
+      true => Path::new("."),
+      false => &self.base,
+    };
+    let base = base.canonicalize().unwrap_or_else(|_| self.base.clone());
     let relative = path.strip_prefix(&base).unwrap_or(path).with_extension("");
     let mut name = relative
       .components()
