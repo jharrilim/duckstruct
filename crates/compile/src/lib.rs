@@ -1433,6 +1433,36 @@ let b = twice(D { year: 2 })
     assert!(!out.js.contains("console.log(math$"), "{}", out.js);
   }
 
+  /// A program that uses one of `math`'s methods, on a number or on what may be one, has that one and what it
+  /// calls, and no other.
+  #[test]
+  fn js_has_only_the_methods_a_program_uses() {
+    let compiled = |source: &str| {
+      let source = format!("use math::{{ Math }}\n{source}\n");
+      let out = Compiler::new().compile_js_source(&source, &plain());
+      out.expect("compile ok").js
+    };
+    let unknown =
+      "f size(x) = x.cbrt()\nprint([size(27.0)])\nprint([1.5, \"a\"].flat_map(f(x) = [size(8.0)]))";
+    for source in ["f size(x: f64) = x.cbrt()\nprint([size(27.0)])", unknown] {
+      let js = compiled(source);
+      assert!(js.contains("Math.cbrt("), "{js}");
+      for other in [
+        "Math.sinh(",
+        "math$__stirling",
+        "math$erf_of",
+        "Duckstruct.Lib.Math",
+      ] {
+        assert!(!js.contains(other), "{other} in {js}");
+      }
+    }
+    // Its trait asked about, it's all of them that a value has.
+    assert!(
+      compiled("f is_math(x) = x is Math\nprint(is_math(1))\nprint(is_math(\"a\"))")
+        .contains("math$__stirling")
+    );
+  }
+
   /// The exact methods of known numbers are worked out when compiling; `exp`, `ln`,
   /// `log2`, `log10`, `pow` and trigonometry are left to the platform's own functions, when the program
   /// runs, as they can differ from platform to platform in the last digit.
@@ -1441,12 +1471,19 @@ let b = twice(D { year: 2 })
     let out = Compiler::new()
       .compile_js_source(
         "use math::{ Math }\nprint((-2.5).round())\nprint((7.5).floor())\nprint((-3).abs())\n\
+         print((2.5).round_even())\nprint((0.1).fma(10, -1))\n\
          print((1).exp())\nprint((10).ln())\nprint((2).pow(0.5))\nprint((10).log2())\n\
          print((1).sin())\nprint((1).atan2(2))\n",
         &plain(),
       )
       .expect("compile ok");
-    for folded in ["console.log(-3)", "console.log(7)", "console.log(3)"] {
+    for folded in [
+      "console.log(-3)",
+      "console.log(7)",
+      "console.log(3)",
+      "console.log(2)",
+      "console.log(0.00000000000000005551115123125783)",
+    ] {
       assert!(out.js.contains(folded), "{}", out.js);
     }
     for leaf in [

@@ -2,6 +2,12 @@
 pub let pi = 3.141592653589793
 pub let tau = 6.283185307179586
 pub let e = 2.718281828459045
+pub let ln2 = 0.6931471805599453
+pub let ln10 = 2.302585092994046
+pub let sqrt2 = 1.4142135623730951
+// The largest number an `f64` has, and the gap between 1 and the next one.
+pub let max_finite = 179769313486231570000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.0
+pub let epsilon = 0.0000000000000002220446049250313
 pub let infinity = 1.0 / 0.0
 pub let nan = 0.0 / 0.0
 
@@ -32,6 +38,25 @@ pub trait Math {
   f atan2(self, x: f64): number;
   f erf(self): number;
   f erfc(self): number;
+  f sinh(self): number;
+  f cosh(self): number;
+  f tanh(self): number;
+  f asinh(self): number;
+  f acosh(self): number;
+  f atanh(self): number;
+  f log1p(self): number;
+  f expm1(self): number;
+  f cbrt(self): number;
+  f hypot(self, other: f64): number;
+  f fma(self, by: f64, plus: f64): number;
+  f round_even(self): number;
+  f remainder(self, by: f64): number;
+  f ldexp(self, exponent: i32): number;
+  f frexp(self): (number, i32);
+  f gamma(self): number;
+  f ln_gamma(self): number;
+  f to_degrees(self): number;
+  f to_radians(self): number;
 }
 
 // `__own(x, y)` is `y` as the type of float that `x` is. Of an integer it's an `f64`. `__own_exp(x, y)` is that of
@@ -63,6 +88,25 @@ impl Math for number {
   f atan2(self, x) = __own(self, atan2_of(self as f64, x))
   f erf(self) = __own(self, erf_of(self as f64))
   f erfc(self) = __own(self, erfc_of(self as f64))
+  f sinh(self) = __own(self, sinh_of(self as f64))
+  f cosh(self) = __own(self, cosh_of(self as f64))
+  f tanh(self) = __own(self, tanh_of(self as f64))
+  f asinh(self) = __own(self, asinh_of(self as f64))
+  f acosh(self) = __own(self, acosh_of(self as f64))
+  f atanh(self) = __own(self, atanh_of(self as f64))
+  f log1p(self) = __own(self, log1p_of(self as f64))
+  f expm1(self) = __own(self, expm1_of(self as f64))
+  f cbrt(self) = __own(self, cbrt_of(self as f64))
+  f round_even(self) = __own(self, round_even_of(self as f64))
+  f gamma(self) = __own(self, gamma_of(self as f64))
+  f ln_gamma(self) = __own(self, ln_gamma_of(self as f64))
+  f hypot(self, other) = __own(self, hypot_of(self as f64, other))
+  f fma(self, by, plus) = __own(self, fma_of(self as f64, by, plus))
+  f remainder(self, by) = __own(self, remainder_of(self as f64, by))
+  f ldexp(self, exponent) = __own(self, ldexp_of(self as f64, exponent))
+  f frexp(self) = { let (fraction, exponent) = frexp_of(self as f64); (__own(self, fraction), exponent) }
+  f to_degrees(self) = __own(self, self as f64 * 57.29577951308232)
+  f to_radians(self) = __own(self, self as f64 * 0.017453292519943295)
 }
 
 f nan_of(x: number) = x != x
@@ -97,6 +141,23 @@ f tan_of(x: f64) = __tan(x)
 f asin_of(x: f64) = __asin(x)
 f acos_of(x: f64) = __acos(x)
 f atan_of(x: f64) = __atan(x)
+f sinh_of(x: f64) = __sinh(x)
+f cosh_of(x: f64) = __cosh(x)
+f tanh_of(x: f64) = __tanh(x)
+f asinh_of(x: f64) = __asinh(x)
+f acosh_of(x: f64) = __acosh(x)
+f atanh_of(x: f64) = __atanh(x)
+f log1p_of(x: f64) = __log1p(x)
+f expm1_of(x: f64) = __expm1(x)
+// Some C libraries' is a digit off for 27. A step of Newton's method after it makes a whole number's exact.
+f cbrt_of(x: f64) = {
+  let y = __cbrt(x)
+  if x == 0 || !finite_of(x) { y } else { y - (y - x / (y * y)) / 3 }
+}
+f round_even_of(x: f64) = __round_even(x)
+f hypot_of(x: f64, y: f64) = __hypot(x, y)
+// `x * by + plus`, rounded once.
+f fma_of(x: f64, by: f64, plus: f64) = __fma(x, by, plus)
 // The angle of the point (x, y), with `self` as y: Rust's `y.atan2(x)`, JavaScript's
 // `Math.atan2(y, x)`.
 f atan2_of(y: f64, x: f64) = __atan2(y, x)
@@ -154,3 +215,148 @@ f erfc_of(v: f64): f64 = {
   }
   else if negative { 2.0 } else { 0.0 }
 }
+
+// `x * 2^n`, rounded once: a result below the smallest normal number would be rounded twice by going there in steps
+// that lose digits, so the steps keep 53 more.
+f __two_to(n: i32): f64 = f64::from_bits(((1023 + n) as u64) << 52)
+f ldexp_of(x: f64, n: i32): f64 =
+  if n > 1023 {
+    let y = x * __two_to(1023)
+    if n > 2046 { y * __two_to(1023) * __two_to(if n > 3069 { 1023 } else { n - 2046 }) } else { y * __two_to(n - 1023) }
+  } else if n < -1022 {
+    let y = x * __two_to(-969)
+    if n < -1991 { y * __two_to(-969) * __two_to(if n < -2960 { -1022 } else { n + 1938 }) } else { y * __two_to(n + 969) }
+  } else { x * __two_to(n) }
+
+// `x` as a fraction from 0.5 up to 1, and the power of two it's times.
+f frexp_of(x: f64): (f64, i32) =
+  if x == 0.0 || !finite_of(x) { (x, 0) }
+  else if abs_of(x) < __two_to(-1022) {
+    let (fraction, exponent) = frexp_of(x * __two_to(54))
+    (fraction, exponent - 54)
+  } else {
+    let bits = x.to_bits()
+    let fraction = f64::from_bits(((bits >> 63) << 63) | (1022u64 << 52) | (bits & 4503599627370495u64))
+    (fraction, ((bits << 1) >> 53) as i32 - 1022)
+  }
+
+// IEEE 754's: what's left of `x` after the whole number of `y`s nearest to it, the even one of two as near. Exact.
+f remainder_of(x: f64, y: f64): f64 = {
+  let by = abs_of(y)
+  if nan_of(x) || nan_of(y) || !finite_of(x) || by == 0.0 { nan }
+  else if by == infinity || x == 0.0 { x }
+  else {
+    // (Twice the largest numbers is an infinity, which leaves all of `x`.)
+    let left = abs_of(x) % (by + by)
+    let near = if by < __two_to(-1021) {
+      if left + left > by { let less = left - by; if less + less >= by { less - by } else { less } } else { left }
+    } else {
+      let half = 0.5 * by
+      if left > half { let less = left - by; if less >= half { less - by } else { less } } else { left }
+    }
+    if x < 0.0 { -near } else { near }
+  }
+}
+
+// The gamma function, by Cephes' approximations, as Go's `math.Gamma` has them: between 2 and 3 a ratio of
+// polynomials, up to 33 that times the numbers on the way there, and above that Stirling's formula.
+f gamma_of(x: f64): f64 = {
+  let size = abs_of(x)
+  if nan_of(x) || (x < 0.0 && floor_of(x) == x) { nan }
+  else if x == 0.0 { 1.0 / x }
+  else if size <= 33.0 { __gamma_near(x, 1.0) }
+  else if x > 0.0 { let (a, b) = __stirling(x); a * b }
+  else {
+    // By reflection: `gamma(x) * gamma(-x)` is `-pi / (x * sin(pi * x))`.
+    let below = floor_of(size)
+    let off = size - below
+    let sine = size * sin_of(pi * (if off > 0.5 { below + 1.0 - size } else { off }))
+    let (a, b) = __stirling(size)
+    let under = sine * a * b
+    let y = if under == infinity { pi / sine / a / b } else { pi / under }
+    if below % 2.0 == 0.0 { 0.0 - y } else { y }
+  }
+}
+// `z * gamma(x)`.
+f __gamma_near(x: f64, z: f64): f64 =
+  if x >= 3.0 { __gamma_near(x - 1.0, z * (x - 1.0)) }
+  else if x == 2.0 { z }
+  else if x > 2.0 {
+    let y = x - 2.0
+    z * (1.0 + y * (0.4942148268014971 + y * (0.20744822764843598 + y * (0.04763678004571372 + y * (0.010421379756176158 + y * (0.0011913514700658638 + y * (0.00016011952247675185))))))) / (1.0 + y * (0.0714304917030273 + y * (-0.23459179571824335 + y * (0.035823639860549865 + y * (0.011813978522206043 + y * (-0.004456419138517973 + y * (0.0005396055804933034 + y * ((-0.000023158187332412014)))))))))
+  }
+  else if abs_of(x) < 0.000000001 { z / ((1.0 + 0.5772156649015329 * x) * x) }
+  else { __gamma_near(x + 1.0, z / x) }
+// `gamma(x)` for a large `x`, as two numbers to multiply: the first alone may be all that fits.
+f __stirling(x: f64): (f64, f64) =
+  if x > 200.0 { (infinity, 1.0) } else {
+    let w = 1.0 / x
+    let rest = 2.5066282746310007 * (1.0 + w * (0.08333333333334822 + w * (0.0034722222160545866 + w * (-0.0026813261780578124 + w * (-0.00022954996161337813 + w * (0.0007873113957930937))))))
+    if x > 143.01608 {
+      let v = pow_of(x, 0.5 * x - 0.25)
+      (v, rest * (v / exp_of(x)))
+    } else { (pow_of(x, x - 0.5) / exp_of(x), rest) }
+  }
+
+// The natural logarithm of the size of `gamma(x)`: fdlibm's. (Go's `math.Lgamma` is that too, but uses
+// `__ln_gamma_least` from 1.19 on, below where it's right, and is off by hundreds of units in the last place there.)
+f ln_gamma_of(v: f64): f64 = {
+  let x = abs_of(v)
+  if nan_of(v) { v }
+  else if x == 0.0 || x == infinity { infinity }
+  else if x < 0.0000000000000000000008470329472543003 { 0.0 - ln_of(x) }
+  else if v > 0.0 { __ln_gamma_above(x) }
+  else {
+    let off = x - floor_of(x)
+    if off == 0.0 { infinity } else {
+      let near = if off > 0.5 { 1.0 - off } else { off }
+      let sine = if near < 0.25 { sin_of(pi * near) } else { cos_of(pi * (0.5 - near)) }
+      ln_of(pi / (sine * x)) - __ln_gamma_above(x)
+    }
+  }
+}
+f __ln_gamma_above(x: f64): f64 =
+  if x == 1.0 || x == 2.0 { 0.0 }
+  // Below 2, by how far it is from 2, from where `gamma` is smallest, or from 1. `gamma(x)` is `gamma(x + 1) / x`.
+  else if x <= 0.9 {
+    let y = if x >= 0.7316 { __ln_gamma_2(1.0 - x) } else if x >= 0.23164 { __ln_gamma_least(x - 0.46163214496836225) } else { __ln_gamma_1(x) }
+    y - ln_of(x)
+  }
+  else if x < 2.0 {
+    if x >= 1.7316 { __ln_gamma_2(2.0 - x) } else if x >= 1.23164 { __ln_gamma_least(x - 1.4616321449683622) } else { __ln_gamma_1(x - 1.0) }
+  }
+  else if x < 8.0 {
+    let whole = floor_of(x)
+    let y = x - whole
+    let p = y * (-0.07721566490153287 + y * (0.21498241596060885 + y * (0.325778796408931 + y * (0.14635047265246445 + y * (0.02664227030336386 + y * (0.0018402845140733772 + y * (0.00003194753265841009)))))))
+    let q = 1.0 + y * (1.3920053346762105 + y * (0.7219355475671381 + y * (0.17193386563280308 + y * (0.01864591917156529 + y * (0.0007779424963818936 + y * (0.000007326684307446256))))))
+    let near = 0.5 * y + p / q
+    if whole == 2.0 { near } else {
+      // (`gamma(y + 3)` is `gamma(y + 2) * (y + 2)`, and so on.)
+      let z = y + 2.0
+      let z = if whole > 3.0 { z * (y + 3.0) } else { z }
+      let z = if whole > 4.0 { z * (y + 4.0) } else { z }
+      let z = if whole > 5.0 { z * (y + 5.0) } else { z }
+      near + ln_of(if whole > 6.0 { z * (y + 6.0) } else { z })
+    }
+  }
+  else if x < 288230376151711744.0 {
+    let z = 1.0 / x
+    let y = z * z
+    (x - 0.5) * (ln_of(x) - 1.0) + (0.4189385332046727 + z * (0.08333333333333297 + y * (-0.0027777777772877554 + y * (0.0007936505586430196 + y * (-0.00059518755745034 + y * (0.0008363399189962821 + y * ((-0.0016309293409657527))))))))
+  }
+  else { x * (ln_of(x) - 1.0) }
+f __ln_gamma_2(y: f64): f64 = {
+  let z = y * y
+  y * (0.07721566490153287 + z * (0.06735230105312927 + z * (0.007385550860814029 + z * (0.0011927076318336207 + z * (0.00022086279071390839 + z * (0.000025214456545125733)))))) + z * (0.3224670334241136 + z * (0.020580808432516733 + z * (0.0028905138367341563 + z * (0.0005100697921535113 + z * (0.00010801156724758394 + z * (0.000044864094961891516)))))) - 0.5 * y
+}
+f __ln_gamma_least(y: f64): f64 = {
+  let z = y * y
+  let w = z * y
+  let a = 0.48383612272381005 + w * (-0.032788541075985965 + w * (0.006100538702462913 + w * (-0.0014034646998923284 + w * (0.00031563207090362595))))
+  let b = -0.1475877229945939 + w * (0.01797067508118204 + w * (-0.0036845201678113826 + w * (0.000881081882437654 + w * ((-0.00031275416837512086)))))
+  let c = 0.06462494023913339 + w * (-0.010314224129834144 + w * (0.0022596478090061247 + w * (-0.0005385953053567405 + w * (0.0003355291926355191))))
+  (z * a - (-0.000000000000000003638676997039505 - w * (b + y * c))) + (-0.12148629053584961)
+}
+f __ln_gamma_1(y: f64): f64 =
+  y * (-0.07721566490153287 + y * (0.6328270640250934 + y * (1.4549225013723477 + y * (0.9777175279633727 + y * (0.22896372806469245 + y * (0.013381091853678766)))))) / (1.0 + y * (2.4559779371304113 + y * (2.128489763798934 + y * (0.7692851504566728 + y * (0.10422264559336913 + y * (0.003217092422824239)))))) - 0.5 * y

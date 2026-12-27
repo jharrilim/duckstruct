@@ -95,6 +95,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "base64",
     source: include_str!("js/base64.js"),
   },
+  // What the `math` module has and JavaScript's `Math` doesn't (`Duckstruct.Lib.Math`).
+  JsRuntimeAsset {
+    id: "math",
+    source: include_str!("js/math.js"),
+  },
   // The `random` module's leaf, over `crypto.getRandomValues` (`Duckstruct.Lib.Random`).
   JsRuntimeAsset {
     id: "random",
