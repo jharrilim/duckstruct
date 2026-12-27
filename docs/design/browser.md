@@ -1,4 +1,4 @@
-# The `dom` module: every browser API
+# The `browser` module: every browser API
 
 Status: proposed. Nothing here is built. Code blocks show the syntax proposed, unless they say
 otherwise. Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54), as a smaller module
@@ -7,11 +7,11 @@ otherwise. Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54)
 ## Goal
 
 A program compiled to JavaScript can use every API the browser gives JavaScript in the same page.
-`use dom` is the one import, names are written as Duckstruct's are, and the checker knows every
+`use browser` is the one import, names are written as Duckstruct's are, and the checker knows every
 type:
 
 ```duckstruct nocheck
-use dom::{ document }
+use browser::{ document }
 use task::{ channel }
 
 let clicks: Channel<number> = channel()
@@ -68,7 +68,7 @@ calls `querySelector`, then `getAttribute`:
 
 | | Compile | JavaScript |
 |---|--:|--:|
-| A program without `dom` | 15 ms | |
+| A program without `browser` | 15 ms | |
 | With only the interfaces `Document` leads to (130) | 66 ms | 360 KB |
 | With all of them | 107 ms | 360 KB |
 
@@ -87,7 +87,7 @@ signatures, as nearly every type of the page does. It also has no answer for inh
 | An index out of range | its message, then `process is not defined`: there's no `process` in a page |
 | `call() is string \| number` | runs `call()` twice when the first test fails |
 
-The third is every runtime error, in programs without `dom` too.
+The third is every runtime error, in programs without `browser` too.
 
 ## Decisions
 
@@ -125,13 +125,13 @@ extern "js" {
 }
 ```
 
-`dom`'s source is the generated file of these. It would be some 700 KB, so it isn't parsed whole: an
+`browser`'s source is the generated file of these. It would be some 700 KB, so it isn't parsed whole: an
 index made with it says where each name is, and a type is parsed the first time the checker needs
 it. The hint for a name that isn't defined (`stdlib_module_exporting`) reads every module whole
 now, so it has to use the index too. And the Playground carries the standard library's source: its
-download would grow by those 700 KB before compression, unless `dom` is fetched apart.
+download would grow by those 700 KB before compression, unless `browser` is fetched apart.
 
-Only `dom` can have such a block at first. Opening it to programs (step 6) gives them npm
+Only `browser` can have such a block at first. Opening it to programs (step 6) gives them npm
 packages and their own JavaScript.
 
 ### 3. Names in `snake_case`
@@ -181,7 +181,7 @@ Both keep `=` out of the language.
 | `string`, `boolean`, numbers | the same. Whole numbers are `i32` or `u32`, but 64-bit ones are `f64`: they aren't `BigInt`s, as an `i64` here is | most |
 | May be `null` or `undefined` | `Option<T>`, both ways | 865 |
 | Arguments that can be left out | left out | 902 |
-| A `Promise` | `Task<Result<T, DomError>>`: failing is ordinary (`fetch` offline) | 551 |
+| A `Promise` | `Task<Result<T, BrowserError>>`: failing is ordinary (`fetch` offline) | 551 |
 | `onclick` and the like | a function, with the event's type | 467 |
 | `any`, `object` | `JsValue`: taken as any value, and looked at with `is` | 259 |
 | One of several types | a union: `Node \| string` | 132 or more |
@@ -199,12 +199,12 @@ an enum's strings are checked where they're written.
 
 A program that's sure something is there needs a short way to say so. `Option` has no methods now, so
 the prelude gets one: `expect(why)`, the value, or the program stops with `why`. It's on both
-backends, and useful without `dom`.
+backends, and useful without `browser`.
 
 ### 6. A method that throws stops the program, unless it's asked not to
 
 The IDL doesn't say which methods throw, so making each a `Result` would put a `?` on every line for
-the few that do. `attempt(f() = el.query_selector(typed))` gives a `Result<T, DomError>`.
+the few that do. `attempt(f() = el.query_selector(typed))` gives a `Result<T, BrowserError>`.
 
 In a page "stops" can only mean the code that's running: the event's handler, or the task. The
 message goes to the console, as an uncaught error's does. That has to be said in the docs, for all
@@ -223,11 +223,24 @@ with the new state, never lets go of its rounds in JavaScript. A model of the tw
 Two things have to be done in the handler itself rather than in the loop, as the browser looks right
 after it: `prevent_default()` and `stop_propagation()`.
 
-### 8. `dom` is JavaScript's alone
+### 8. One module, called `browser`, for JavaScript alone
 
-`BackendSet::JS`, the first module that is. Using it in a native build is `module::browser_only`:
-the message there is now says a module "can't be compiled to JavaScript". `ds run` on such a program
-says that it needs a page, rather than Node's "document is not defined".
+**The name.** The DOM's own specification is 509 of the 8,200 members, and `fetch`, IndexedDB, Web Audio
+and WebGPU aren't in it, so `dom` would name a small part. `web` sounds like a module for servers,
+and is a likely name for a program's own file, which a standard module's name hides. `browser` is
+where it works.
+
+**One, not one for each area.** Its types lead to each other (`Document` to 225), and have one set of
+names in the browser, without two the same. What isn't used costs nothing, so dividing it would only
+add where each one is to what has to be remembered.
+
+**Beside the modules there are.** `websocket`, `crypto`, `url`, `time`, `random` and `json` work on both
+backends and stay as they are. The docs say to use those for code that's for both, and `browser` for
+what only a page has. It still has the browser's own `WebSocket`, `URL` and `crypto`.
+
+**JavaScript alone.** `BackendSet::JS`, the first module that is. Using it in a native build is
+`module::browser_only`: the message there is now says a module "can't be compiled to JavaScript".
+`ds run` on such a program says that it needs a page, rather than Node's "document is not defined".
 
 ### 9. The output has to know what's a browser object
 
@@ -238,7 +251,7 @@ knows. But `f label(el) = el.text_content` is one function in the output, for wh
 - **A function given a browser object gets a version of its own**, as one given an `i32` does now
   (`half__n1`, in `crates/codegen/src/js/versions.rs`). Those that await have no versions yet, and a
   page has many.
-- **A function given as a value gets none, which is wrong today without `dom`:**
+- **A function given as a value gets none, which is wrong today without `browser`:**
   ```duckstruct nocheck
   f half(n) = n / 2
   f call(by, n) = by(n)
@@ -279,8 +292,8 @@ Near it, and not part of this: [#47](https://github.com/jharrilim/duckstruct/iss
 [#50](https://github.com/jharrilim/duckstruct/issues/50) (audio),
 [#51](https://github.com/jharrilim/duckstruct/issues/51) (USB and gamepads) and
 [#68](https://github.com/jharrilim/duckstruct/issues/68) (GPU compute) are about native programs. A
-page would have the browser's own of each through `dom`. If one of them becomes a module for both
-backends, `dom` is what its JavaScript side would be written over.
+page would have the browser's own of each through `browser`. If one of them becomes a module for both
+backends, `browser` is what its JavaScript side would be written over.
 
 ## Tracking what's done
 
@@ -301,7 +314,7 @@ It has a row for each API:
 - **In browsers**: it's there in Chromium, Firefox and WebKit. A script opens each and looks.
 - **Tested**: a program in `tests/browser` uses it, and does what's expected. The checker knows which
   members a program uses, so the tests say which these are.
-- **Left out**: each with its reason, from `crates/std/dom/left-out.toml`, the one file written by
+- **Left out**: each with its reason, from `crates/std/browser/left-out.toml`, the one file written by
   hand. Under the table.
 
 An API is **Working** once a test uses it, and **Complete** once every member is declared, or left out
@@ -321,19 +334,19 @@ Each is useful, and can be merged, without the next.
    `tests/browser`: programs run in headless Chromium, and compared with `.out` files as
    `tests/programs` are.
    *Done when* the programs of `tests/programs` that run on JavaScript give the same in Chromium.
-2. **The language's part, with a small `dom` by hand.** `Ty::Host`, `extern "js"`, the browser's
+2. **The language's part, with a small `browser` by hand.** `Ty::Host`, `extern "js"`, the browser's
    names in the output (decision 9), setting a property, keywords after `.`, `Option` and its
    `expect`, functions given as handlers, and `module::browser_only`. About 15 types: `Node`,
    `Element`, `Document`, `Event`, `Window` and what they need.
    *Done when* the example at the top runs in Chromium, and compiles to under 10 KB. **Decide on the
    syntax for good here:** after this it's in thousands of generated lines.
-3. **The generator, and the page that tracks it.** `tools/dom` (Node, only to update it) writes the
+3. **The generator, and the page that tracks it.** `tools/browser` (Node, only to update it) writes the
    declarations, the index and the page. Members needing what isn't built yet are left out, with
    that as the reason, so the page says what to build next.
    *Done when* everything step 2 can express is declared and looked for in three browsers, and a
-   page using one type compiles within 5 ms of one without `dom`.
+   page using one type compiles within 5 ms of one without `browser`.
 4. **The rest of the table in decision 5**, by how many members each brings: options objects and
-   enums, promises and `DomError`, events' and elements' types by name, `JsValue`, unions and
+   enums, promises and `BrowserError`, events' and elements' types by name, `JsValue`, unions and
    overloads, lists, buffers.
    *Done when* nothing is left out for want of a type.
 5. **Tests, an area at a time.** All of it is declared by now: this is showing that it works. A
@@ -381,8 +394,8 @@ Each is useful, and can be merged, without the next.
   error message is where to hold the line.
 - **The IDL is ahead of browsers.** By MDN's data, some 3,000 of its members aren't in all
   three. Hover should say so, and link to MDN. A warning for them could come later.
-- **`docs/design/` and the reference pages** describe each function by hand. `dom` can't: its page is
-  about the rules above, and each member's hover links to MDN.
+- **`docs/design/` and the reference pages** describe each function by hand. `browser` can't: its
+  page is about the rules above, and each member's hover links to MDN.
 
 ## To decide before step 2
 
