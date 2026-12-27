@@ -40,6 +40,7 @@ const TESTING_RUNTIME_ID: &str = "testing";
 const TASKS_RUNTIME_ID: &str = "tasks";
 const WEBSOCKET_RUNTIME_ID: &str = "websocket";
 const BASE64_RUNTIME_ID: &str = "base64";
+const COMPRESS_RUNTIME_ID: &str = "compress";
 const RANDOM_RUNTIME_ID: &str = "random";
 const CRYPTO_RUNTIME_ID: &str = "crypto";
 const BIG_RUNTIME_ID: &str = "big";
@@ -2449,6 +2450,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
           // The `base64` module's fast path.
           self.used_runtime_ids.borrow_mut().insert(BASE64_RUNTIME_ID);
           format!("Duckstruct.Lib.Base64.{}({})", leaf, args_str)
+        } else if let Some(leaf) = callee.strip_prefix("__compress_") {
+          // DEFLATE, for the `compress` module and those that read and write images.
+          self
+            .used_runtime_ids
+            .borrow_mut()
+            .insert(COMPRESS_RUNTIME_ID);
+          format!("Duckstruct.Lib.Compress.{}({})", leaf, args_str)
         } else if let Some(leaf) = callee.strip_prefix("__ws_") {
           let mut used = self.used_runtime_ids.borrow_mut();
           used.insert(WEBSOCKET_RUNTIME_ID);
@@ -3260,9 +3268,15 @@ impl<'tycheck> JsGenerator<'tycheck> {
       // `xs[i]` as written: checked when it runs.
       TypedExpr::Index { array, index, .. } => {
         self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+        // (Bytes have their own, which JavaScript's engines make faster for only being given those.)
+        let index_of = match self.tycheck.ty_db.expr(array).ty() {
+          Ty::Bytes(_) => "byte",
+          _ => "index",
+        };
         format!(
-          "{}.index({}, {})",
+          "{}.{}({}, {})",
           VALUES,
+          index_of,
           self.generate_operand(array),
           self.generate_expr(index)
         )

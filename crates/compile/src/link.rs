@@ -230,12 +230,13 @@ pub(crate) fn link_executable(
           parts.link_flags.push("-ldl");
         }
       }
-      "compress" if needs.compress => {
-        runtime("compress", compress::RUNTIME_C);
-        zlib = true;
-      }
       _ => {}
     }
+  }
+  // (By what's called, not by module: `gfx` and `image` compress too.)
+  if needs.compress {
+    runtime("compress", compress::RUNTIME_C);
+    zlib = true;
   }
   if needs.tls {
     runtime("tls", mbedtls::RUNTIME_C);

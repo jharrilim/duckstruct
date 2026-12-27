@@ -3,8 +3,8 @@
 //! TarError }`): DEFLATE, the zlib and gzip formats around it, and zip and tar archives,
 //! written in Duckstruct over those (see docs/design/compress.md).
 //!
-//! Native only (docs/design/targets.md): the LLVM backend implements the leaves by name in
-//! `compress.c`, over zlib, bundled. `deflate` and `inflate` take a format: 0 for raw
+//! The LLVM backend implements the leaves by name in `compress.c`, over zlib, bundled, and on
+//! JavaScript they're `js/compress.js`, which gives the same bytes. `deflate` and `inflate` take a format: 0 for raw
 //! DEFLATE, 1 for zlib, 2 for gzip. `inflate` gives empty bytes when what it's given can't
 //! be decompressed, and then `failure` says why; after one that worked, it gives "".
 
@@ -15,7 +15,7 @@ use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 const SOURCE: &str = include_str!("../ds/compress.ds");
 
 /// A leaf's signature, written with a letter for each type: `n`umber, `s`tring, `b`ytes.
-fn signature(params: &str, ret: char) -> Ty {
+pub(crate) fn signature(params: &str, ret: char) -> Ty {
   let ty = |c| match c {
     's' => Ty::String(None),
     'b' => Ty::Bytes(None),
@@ -27,17 +27,17 @@ fn signature(params: &str, ret: char) -> Ty {
   }
 }
 
-const fn leaf(name: &'static str, signature: fn() -> Ty) -> ExternalDescriptor {
+pub(crate) const fn leaf(name: &'static str, signature: fn() -> Ty) -> ExternalDescriptor {
   ExternalDescriptor {
     name,
-    backends: BackendSet::LLVM,
+    backends: BackendSet::ALL,
     signature,
   }
 }
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "compress",
-  backends: BackendSet::LLVM,
+  backends: BackendSet::ALL,
   source: SOURCE,
   js_source: None,
   globals: &[],

@@ -31,7 +31,7 @@ let card = Surface::of(320, 200, background=Color::hex("#f6f5f2"))
   .transform(Transform::rotate(pi / 10).then(Transform::translate(236, 72)))
   .fill_path(star, Color::rgba(235, 104, 56, 0.85))
 let png = card.to_png()
-print(png.length())   // 256283
+print(png.length())   // 7285
 ```
 
 ![A white card with rounded corners, a blue half circle cut off by its bottom edge, a green wave across it, and an orange star turned a little, partly over the wave](/duckstruct/gfx/card.png)
@@ -133,8 +133,9 @@ pub struct Image { width: i32, height: i32, rgba: bytes }
 
 An image: `width` by `height` pixels, and their bytes. `rgba` is in the same layout as
 [`Surface.pixels`](#surfacepixels): 4 bytes a pixel, row by row from the top. It must be
-`width * height * 4` bytes long, or [`Surface.blit`](#surfaceblit) stops the program.
-[`Surface.to_image`](#surfaceto_image) makes one from a surface.
+`width * height * 4` bytes long, or what uses it stops the program.
+[`Surface.to_image`](#surfaceto_image) makes one from a surface, and
+[`image::decode`](../image/#decode) from a PNG or JPEG file.
 
 ```duckstruct
 use gfx::{ Surface, Image, Color }
@@ -142,6 +143,41 @@ use gfx::{ Surface, Image, Color }
 let dot = Image { width: 2, height: 1, rgba: [255, 0, 0, 255, 0, 0, 255, 128].to_bytes() }
 let s = Surface::of(4, 1, background=Color::white()).blit(dot, 1, 0, alpha=0.5)
 print(s.pixels().slice(4, 8).to_array())   // [255, 128, 128, 255]
+```
+
+#### `Image.crop`
+
+```duckstruct nocheck
+f crop(self, x: i32, y: i32, width: i32, height: i32): Image
+```
+
+Returns the part of it that's `width` by `height`, with its top left corner at (x, y).
+
+**Stops the program** when that isn't all in the image, or has no pixels.
+
+#### `Image.resize`
+
+```duckstruct nocheck
+f resize(self, width: i32, height: i32, smooth: boolean = true): Image
+```
+
+Returns the image made `width` by `height` pixels.
+
+Smaller, each pixel is made of all of the image that it covers. Bigger, it's evenly between
+the image's pixels. With `smooth=false` it's the nearest one: bigger, that's a square for
+each pixel, as pixel art wants. It's as large as asked for, whatever that does to its
+proportions.
+
+**Stops the program** when `width` or `height` is below 1.
+
+```duckstruct
+use gfx::{ Image }
+
+let two = Image { width: 2, height: 1, rgba: [0, 0, 0, 255, 200, 200, 200, 255].to_bytes() }
+let reds = f(image: Image) = for x in 0..image.width { image.rgba[x * 4] }
+print(reds(two.resize(4, 1)))                 // [0, 50, 150, 200]
+print(reds(two.resize(4, 1, smooth=false)))   // [0, 0, 200, 200]
+print(reds(two.resize(1, 1)))                 // [100]
 ```
 
 ### `Path`
@@ -298,9 +334,40 @@ f blit(self, image: Image, x: i32, y: i32, alpha: number = 1.0): Surface
 Returns the surface with `image` drawn with its top left corner at pixel (x, y), its alpha
 times `alpha`.
 
-The image is moved by the transform, not scaled or turned. `alpha` is kept from 0 to 1.
+The image is moved by the transform, not scaled or turned; [`draw_image`](#surfacedraw_image)
+is for that. `alpha` is kept from 0 to 1.
 
 **Stops the program** when the image's `rgba` isn't `width * height * 4` bytes long.
+
+#### `Surface.draw_image`
+
+```duckstruct nocheck
+f draw_image(self, image: Image, x: number, y: number, w: number, h: number, alpha: number = 1.0, smooth: boolean = true): Surface
+```
+
+Returns the surface with `image` drawn `w` by `h`, with its top left corner at (x, y).
+
+It goes through the transform as a rectangle there does: moved, scaled, turned and mirrored,
+with smooth sides. What's in it is made bigger or smaller as by
+[`Image.resize`](#imageresize), with `smooth` as there. An image its own size at a whole
+pixel is drawn as it is.
+
+It's worked out each time it's drawn, from all of the image that's in the clip. For one that's
+drawn over and over at the same size, such as in a window, make it that size once with
+[`Image.resize`](#imageresize) and [`blit`](#surfaceblit) it.
+
+**Stops the program** when the image's `rgba` isn't `width * height * 4` bytes long.
+
+```duckstruct
+use gfx::{ Surface, Image, Color, Transform }
+
+let dots = Image { width: 2, height: 2, rgba: [0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 0, 255].to_bytes() }
+let s = Surface::of(100, 100, background=Color::white())
+  .draw_image(dots, 10, 10, 30, 30)
+  .transform(Transform::rotate(0.3).then(Transform::translate(60, 40)))
+  .draw_image(dots, 0, 0, 30, 30, smooth=false)
+print(s.pixels().slice((25 * 100 + 35) * 4, (25 * 100 + 35) * 4 + 4).to_array())   // [119, 0, 0, 255]
+```
 
 #### `Surface.fill_circle`
 
@@ -417,8 +484,9 @@ f to_png(self): bytes
 
 Returns the pixels as a PNG file.
 
-It's an 8-bit RGBA PNG, uncompressed: about 4 bytes a pixel. Image tools and browsers open
-it as it is; any PNG optimiser makes it smaller.
+It's compressed, and has no alpha when every pixel is opaque.
+[`image::to_png`](../image/#to_png) does the same for an [`Image`](#image), and
+[`image::to_jpeg`](../image/#to_jpeg) makes a JPEG.
 
 #### `Surface.transform`
 
@@ -522,7 +590,6 @@ with more lines for a curve that bends more sharply or is drawn bigger.
 ### What it doesn't do yet
 
 - Gradients, dashed lines, and joins and ends other than round.
-- Images scaled or turned by the transform.
 - Where two parts of one path overlap, the edges where they cross are drawn a little
   darker. Fill overlapping shapes separately instead.
 
@@ -530,6 +597,7 @@ with more lines for a curve that bends more sharply or is drawn bigger.
 
 - [`file`](../file/): `write_bytes`, to save a PNG.
 - [`font`](../font/): text, as paths to fill.
+- [`image`](../image/): reading PNG and JPEG files, and writing them.
 - [`plot`](../plot/): charts as SVG.
 - [`window`](../window/): showing what's drawn in a window on the screen.
 - [`math`](../math/): `pi`, for `Transform::rotate`.

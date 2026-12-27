@@ -628,10 +628,13 @@ impl TyCheck {
     // Starting from `[]`, a body that puts back what it read of it (`xs.push(xs[0])`) says
     // nothing of the elements by that, though another branch may: checked with the array
     // holding nothing yet, only the others say. Then it's checked again, with what they said.
-    let starts_empty = fold_params.is_some()
-      && init_ty.as_ref().is_some_and(Ty::is_empty_array)
-      && Self::unknown_elements(&self.ty_db.expr(&body_shaped).ty());
-    if starts_empty {
+    let from_empty = fold_params.is_some() && init_ty.as_ref().is_some_and(Ty::is_empty_array);
+    let gives_unknown = Self::unknown_elements(&self.ty_db.expr(&body_shaped).ty());
+    // One that says what they are but reads some, not knowing it (`xs.push((xs[0] as i32) as u8)`),
+    // is checked again too, so that what it reads has its type.
+    let reads_unknown =
+      |(acc, _): &(String, Option<String>)| self.reads_unknown_element(&body_shaped, acc);
+    if from_empty && (gives_unknown || fold_params.is_some_and(reads_unknown)) {
       let shadows = self.local_shadows;
       let mut check = |this: &mut Self, state: Ty| {
         this.loop_scopes.push(LoopScope {
@@ -654,12 +657,17 @@ impl TyCheck {
         let breaks = this.loop_scopes.pop().unwrap_or_default().breaks;
         (where_shaped, body_shaped, breaks)
       };
-      let before = self.diagnostics.bundle.items.len();
       let errors = self.diagnostics.errors_found;
-      let (_, others, _) = check(self, Ty::array_of(Ty::Never));
-      self.diagnostics.bundle.items.truncate(before);
-      self.diagnostics.errors_found = errors;
-      self.local_shadows = shadows;
+      let others = if gives_unknown {
+        let before = self.diagnostics.bundle.items.len();
+        let (_, others, _) = check(self, Ty::array_of(Ty::Never));
+        self.diagnostics.bundle.items.truncate(before);
+        self.diagnostics.errors_found = errors;
+        self.local_shadows = shadows;
+        others
+      } else {
+        body_shaped
+      };
       let others = self.ty_db.expr(&others).ty().deconst();
       let says = matches!(&others, Ty::Array(a) if !matches!(a.element(), Ty::Never));
       if says && !Self::unknown_elements(&others) && !others.has_unknown() {
@@ -1749,6 +1757,17 @@ impl TyCheck {
       Some(open) if both != *known && *known == settled => Some(open),
       _ => unmixed(both),
     }
+  }
+
+  /// Whether `e` reads an element of the loop's state `acc` whose type isn't known.
+  fn reads_unknown_element(&self, e: &TypedDatabaseIdx, acc: &str) -> bool {
+    let expr = self.ty_db.expr(e);
+    let is_acc = |e: &TypedDatabaseIdx| matches!(self.ty_db.expr(e), TypedExpr::VariableRef { var, .. } | TypedExpr::FunctionParameter { name: var, .. } if var == acc);
+    matches!(&expr, TypedExpr::Index { array, ty: Ty::Generic, .. } if is_acc(array))
+      || expr
+        .children()
+        .iter()
+        .any(|c| self.reads_unknown_element(c, acc))
   }
 
   /// Whether `ty` is an array of nobody knows what.

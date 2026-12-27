@@ -1,4 +1,3 @@
-// skip-js: `compress` needs a native build
 // A folder can't hold data: putting some in one is a bug in the program, so it stops.
 use compress::{ Zip, ZipFile }
 struct In { text: string }

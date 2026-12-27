@@ -115,6 +115,18 @@ Duckstruct.Lib.Values =
     // The range is checked first, as the LLVM backend does: `5.5` is out of range.
     // And `m[key]`.
     function index(xs, i) {
+      // (A map has no `length`.)
+      if (typeof i === "number" && i >= 0 && i < xs.length && (i | 0) === i) return xs[i];
+      return indexAny(xs, i);
+    }
+
+    // The same, of bytes.
+    function byte(xs, i) {
+      if (typeof i === "number" && i >= 0 && i < xs.length && (i | 0) === i) return xs[i];
+      return indexAny(xs, i);
+    }
+
+    function indexAny(xs, i) {
       if (xs[MAP]) return xs[MAP].at(xs, i);
       if (typeof i === "bigint") i = Number(i);
       if (!(i >= 0 && i < xs.length)) {
@@ -225,6 +237,12 @@ Duckstruct.Lib.Values =
 
     // `v`, the result of arithmetic on integers of type `t`, if it fits in one.
     function fit(v, t) {
+      // (Most are this, and nearly all arithmetic comes here, so it's small enough to go where it's called.)
+      if (t === "i32" && typeof v === "number" && (v | 0) === v) return v | 0;
+      return fitted(v, t);
+    }
+
+    function fitted(v, t) {
       var l = LIMITS[t];
       if (!(v >= l[0] && v <= l[1])) {
         stop("integer overflow: the result doesn't fit in " + (t[0] === "i" ? "an " : "a ") + t);
@@ -266,6 +284,7 @@ Duckstruct.Lib.Values =
 
     // `a << n` for `a` of integer type `t`: the bits shifted past its width dropped.
     function shl(a, n, t) {
+      if (t === "i32" && n >= 0 && n < 32 && typeof n === "number") return a << n;
       n = amount(n, t);
       return wrap(typeof a === "bigint" ? a << BigInt(n) : a << n, t);
     }
@@ -273,6 +292,7 @@ Duckstruct.Lib.Values =
     // `a >> n` for `a` of integer type `t`: arithmetic for a signed type, logical for an
     // unsigned one.
     function shr(a, n, t) {
+      if (t === "i32" && n >= 0 && n < 32 && typeof n === "number") return a >> n;
       n = amount(n, t);
       if (typeof a === "bigint") return a >> BigInt(n);
       return t === "u32" ? a >>> n : a >> n;
@@ -285,6 +305,7 @@ Duckstruct.Lib.Values =
         return fit(a / b, t);
       }
       if (b === 0) stop("division by zero");
+      if (t === "i32" && b !== -1) return (a / b) | 0;
       return fit(Math.trunc(a / b), t);
     }
 
@@ -303,6 +324,12 @@ Duckstruct.Lib.Values =
     // A `from` of `null` is a number whose type isn't known when compiling: a `BigInt` is
     // an `i64` or a `u64`, and another is taken as a float.
     function cast(v, from, to) {
+      // (A whole number that fits is itself.)
+      if (typeof v === "number" && (v | 0) === v && (to === "i32" || (v >= 0 && (to === "u8" || to === "u32") && (to === "u32" || v <= 255)))) return v | 0;
+      return castAny(v, from, to);
+    }
+
+    function castAny(v, from, to) {
       var float =
         from === null
           ? typeof v !== "bigint"
@@ -320,6 +347,7 @@ Duckstruct.Lib.Values =
         if (v >= Number(l[1])) return l[1];
         return big ? BigInt(v) : v;
       }
+      if (!big && typeof v === "number") return wrap(v, to);
       var b = BigInt(v);
       var bits = BigInt(BITS[to]);
       var w = to[0] === "i" ? BigInt.asIntN(Number(bits), b) : BigInt.asUintN(Number(bits), b);
@@ -635,6 +663,7 @@ Duckstruct.Lib.Values =
       add: add,
       tuple: tuple,
       index: index,
+      byte: byte,
       set: set,
       setOwned: setOwned,
       range: range,

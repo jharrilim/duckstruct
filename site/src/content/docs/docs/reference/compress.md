@@ -14,12 +14,13 @@ use compress::{ Gzip, Zlib, Deflate, CompressError, crc32, adler32,
   Zip, ZipEntry, ZipFile, ZipError, Tar, TarEntry, TarFile, TarKind, TarError }
 ```
 
-**Backends:** native only. See [Targets](../../cli/#targets). `compress` is a builtin module:
+**Backends:** both, and both compress to the same bytes. `compress` is a builtin module:
 `use compress::...` means this one, not a `compress.ds` of your own.
 
-It calls [zlib](https://zlib.net), which is built into your program, so there's nothing to
+A native program calls [zlib](https://zlib.net), which is built into it, so there's nothing to
 install where it runs. The first build of a program that uses `compress` compiles zlib, which
-takes a second or two; later builds reuse it.
+takes a second or two; later builds reuse it. In a page it's JavaScript that does what zlib does,
+which takes about 10 milliseconds for 128 KB of program text, and 2 to get it back.
 
 `Gzip`, `Zlib` and `Deflate` each have a `compress` and a `decompress`, called on the type:
 `Gzip::compress(data)`. They take and return `bytes`, so compress text as its UTF-8 bytes,

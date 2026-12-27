@@ -148,6 +148,7 @@ export default defineConfig({
 						'docs/reference/tensor',
 						'docs/reference/plot',
 						'docs/reference/gfx',
+						'docs/reference/image',
 						'docs/reference/font',
 						'docs/reference/woff',
 						'docs/reference/window',

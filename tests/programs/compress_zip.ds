@@ -1,4 +1,3 @@
-// skip-js: `compress` needs a native build
 // Zip archives: what `Zip::create` writes reads back the same, archives other tools made
 // read (comments, data descriptors, zip64), and what's broken or unsupported says why.
 use compress::{ Zip, ZipFile, ZipEntry, ZipError }
