@@ -1,0 +1,15 @@
+me:3
+#4
+https://example.com/a?b=1#c
+https://example.com/a?b=1#c
+https://example.com/a?b=1#c
+[Pair { name: "b", value: "1" }]
+Set {1, 2}
+Set {id-1}
+[id-1: "x"]
+("b1/1", "b2/2")
+1(2(),3())
+(<1>, <a>, <id-7>)
+{ a: id-3 }
+["0id-4", "1id-4", "2id-4"]
+[05m, 10m]

@@ -636,6 +636,30 @@ const MISTAKES: &[(&str, &str)] = &[
     "struct V { x: f64 }\nstruct W { x: f64 }\nimpl Add for V { f add(self, by: f64) = V { x: self.x + by } }\nf g(v: V | W) = v + 1",
   ),
   (
+    "a type in a string",
+    "struct V { x: f64 }\nenum E { A, B }\nprint(\"${V { x: 1 }}\")\nprint(\"${E::A}\")\nprint(\"${[1]}\")",
+  ),
+  (
+    "one of the types in a string",
+    "struct V { x: f64 }\nstruct W { x: f64 }\nimpl ToString for W { f to_string(self) = \"w\" }\nf g(v: V | W) = \"${v}\"",
+  ),
+  (
+    "a to_string that doesn't give a string",
+    "struct V { x: f64 }\nimpl ToString for V { f to_string(self) = self.x }",
+  ),
+  (
+    "a mistake in a to_string",
+    "struct V { x: f64 }\nimpl ToString for V { f to_string(self) = \"${self.y}\" }\nprint(V { x: 1 })",
+  ),
+  (
+    "a to_string for a built-in type",
+    "impl ToString for array { f to_string(self) = \"\" }",
+  ),
+  (
+    "a ToString of the file's own",
+    "struct V { x: f64 }\ntrait ToString { f to_string(self): string; }\nimpl ToString for V { f to_string(self) = \"v\" }\nprint(\"${V { x: 1 }}\")",
+  ),
+  (
     "a method of some of the types it may be",
     "trait Halve { f half(self); }\nstruct A { n: i32 }\nstruct B { n: i32 }\nimpl Halve for A { f half(self) = self.n / 2 }\nf g(x: A | B) = [x].flat_map(f(y) = [y.half()])",
   ),

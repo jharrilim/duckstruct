@@ -165,6 +165,7 @@ large_inputs_in_linear_time: live=0 allocations=819026 bytes=36656818
 large_values: live=0 allocations=757 bytes=27238
 large_whole_numbers: live=0 allocations=20 bytes=971
 last_pushed: live=0 allocations=468 bytes=19439
+late_timers: live=0 allocations=65 bytes=2746
 later_block_functions: live=0 allocations=0 bytes=0
 later_function_names: live=0 allocations=1 bytes=39
 later_functions: live=0 allocations=13 bytes=874
@@ -363,6 +364,8 @@ thread_basics: live=0 allocations=135 bytes=5914
 thread_copies_and_sets: live=0 allocations=66 bytes=3312
 thread_types: live=0 allocations=71 bytes=2790
 time_dates: live=0 allocations=4450 bytes=152353
+to_string: live=0 allocations=423 bytes=14665
+to_string_held: live=0 allocations=253 bytes=8391
 toml: live=0 allocations=17391 bytes=749271
 top_level_redefinition: live=0 allocations=0 bytes=0
 totals: live=0 allocations=43 bytes=155874

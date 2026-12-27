@@ -103,6 +103,19 @@ print([Color::Red, Color::Rgb { r: 9 }])   // [Color::Red, Color::Rgb { r: 9 }]
 print(["ana": 3])                  // ["ana": 3]
 ```
 
+A struct or an enum can say how it's written, by implementing
+[`ToString`](../reference/prelude/#tostring). It then goes in a string's `${...}` too:
+
+```duckstruct
+struct Money { cents: number }
+
+impl ToString for Money { f to_string(self) = "${self.cents / 100} dollars" }
+
+print(Money { cents: 1250 })            // 12.5 dollars
+print([Money { cents: 300 }])           // [3 dollars]
+print("it's ${Money { cents: 300 }}")   // it's 3 dollars
+```
+
 A struct's fields are in the order it declares them, and an object's in the order of their
 names. `print` doesn't take [bytes](../reference/bytes/) themselves: say how to write them,
 with `.to_hex()` or `.to_text_lossy()`.

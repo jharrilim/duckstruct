@@ -1427,7 +1427,13 @@ fn signals_end_a_program() {
 use os::{ args, on_signal, reset_signal, exit_by, run, Signal }
 use time::{ sleep }
 
-f send(name: string) = { let _ = await run("sh", ["-c", "kill -" + name + " $PPID"]); await sleep(50) }
+f send(name: string) = {
+  match await run("sh", ["-c", "kill -" + name + " $PPID"]) {
+    Result::Ok { value } => if !value.ok() { print(value.exit) },
+    Result::Err { error } => print("sh: " + error.message()),
+  }
+  await sleep(50)
+}
 
 let what = args()[0]
 if what == "exit_by" { print("tidied"); exit_by(Signal::Term) }
@@ -2297,8 +2303,8 @@ f send_slowly(server: Listener) = with let conn = server.accept().await? {
   count
 }
 
-// One `within` in another, so that what's read has further to go.
-f read_soon(conn: Connection) = match within(1, conn.read()).await {
+// One `within` in another, so that what's read has further to go. The one that's due first gives up.
+f read_soon(conn: Connection, ms: number) = match within(ms, conn.read()).await {
   Result::Ok { value } => value?,
   Result::Err { error } => Option::Some { value: b"" },
 }
@@ -2306,17 +2312,23 @@ f read_soon(conn: Connection) = match within(1, conn.read()).await {
 let server = listen("127.0.0.1:0").await?
 let sent = send_slowly(server)
 let conn = connect(server.address()).await?
-let got = while true |{ bytes: b"", late: 0 }| |s| match within(1, read_soon(conn)).await {
+let got = while true |{ bytes: b"", inner: 0, outer: 0, n: 0 }| |s| match within(1, read_soon(conn, if s.n % 2 == 0 { 1 } else { 3 })).await {
   Result::Ok { value } => match value? {
-    Option::Some { value } => { bytes: s.bytes + value, late: s.late },
+    Option::Some { value } => {
+      bytes: s.bytes + value,
+      inner: if value.length() == 0 { s.inner + 1 } else { s.inner },
+      outer: s.outer,
+      n: s.n + 1,
+    },
     Option::None => break s,
   },
-  Result::Err { error } => { bytes: s.bytes, late: s.late + 1 },
+  Result::Err { error } => { bytes: s.bytes, inner: s.inner, outer: s.outer + 1, n: s.n + 1 },
 }
 print(sent.await?)
 print(got.bytes.length())
 print(got.bytes == (for i in 0..count { i % 251 }).to_bytes())
-print(got.late > 0)
+print(got.inner > 0)
+print(got.outer > 0)
 "#
     .to_string(),
     expected: String::new(),
@@ -2327,7 +2339,7 @@ print(got.late > 0)
   let compiler = Compiler::new().with_memory_report(true);
   let exe = build_llvm(compiler, &program, dir.path()).expect("builds");
   let (stdout, stderr) = run_with_stderr(&mut Command::new(exe)).expect("runs");
-  assert_eq!(stdout, "200\n200\ntrue\ntrue\n");
+  assert_eq!(stdout, "200\n200\ntrue\ntrue\ntrue\n");
   assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
 }
 

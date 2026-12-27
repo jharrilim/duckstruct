@@ -1065,6 +1065,7 @@ impl Lowerer<'_, '_> {
         self.ret_kinds.remove(&f.name);
         self.endings.remove(&f.name);
         self.trampolines.retain(|_, made| *made != f.name);
+        self.text_functions.remove(&f.name);
         forgotten.insert(f.name);
       }
       if self.functions.len() == before {
@@ -1708,6 +1709,7 @@ impl Lowerer<'_, '_> {
       Kind::Union(_) => self.switch_on_union_partial(b, v, |lowerer, b, member, _| {
         lowerer.as_text(b, member).map(Some)
       }),
+      kind if self.own_text(kind).is_some() => self.written(b, v),
       other => Err(format!("LLVM backend: cannot put {} in a string", other)),
     }
   }
