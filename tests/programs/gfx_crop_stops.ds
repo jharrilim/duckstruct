@@ -1,0 +1,6 @@
+// A part that isn't all in the image is a bug in the program, so it stops.
+use gfx::{ Image }
+
+let image = Image { width: 2, height: 1, rgba: b"\x00\x00\x00\xff\xff\xff\xff\xff" }
+print(image.crop(1, 0, 1, 1).rgba.to_hex())
+print(image.crop(1, 0, 2, 1).rgba.to_hex())

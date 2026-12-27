@@ -849,41 +849,38 @@ pub f __paeth(a: i32, b: i32, c: i32): i32 = {
   if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
 }
 
-// How much there'd be left of a row by each filter: the sum of its bytes, as numbers from -128 to 127 without their signs.
-struct Left { none: i32, sub: i32, up: i32, average: i32, paeth: i32 }
-
+// How big a byte is as a number from -128 to 127, without its sign.
 f __size_of(byte: i32): i32 = { let v = byte & 255; if v < 128 { v } else { 256 - v } }
 
 // Each row by the filter that leaves the least of it, `step` bytes to a pixel. (That's what mostly compresses best.)
 f __filtered(data: bytes, line: i32, height: i32, step: i32): bytes = {
-  let zeros = for _ in 0..line { 0 as u8 }
-  let none = zeros.to_bytes()
+  // (With as many zeros before each row as a pixel has, for what's left of the first.)
+  let zeros = (for _ in 0..step { 0 as u8 }).to_bytes()
+  let nothing = (for _ in 0..line { 0 as u8 }).to_bytes()
+  let none = zeros + nothing
   __joined(for y in 0..height {
-    let row = data.slice(y * line, (y + 1) * line)
-    let above = if y == 0 { none } else { data.slice((y - 1) * line, y * line) }
-    let left = for i in 0..line |Left { none: 0, sub: 0, up: 0, average: 0, paeth: 0 }| |left| {
-      let x = row[i] as i32
-      let a = if i < step { 0 } else { row[i - step] as i32 }
-      let b = above[i] as i32
-      let c = if i < step { 0 } else { above[i - step] as i32 }
-      Left {
-        none: left.none + __size_of(x),
-        sub: left.sub + __size_of(x - a),
-        up: left.up + __size_of(x - b),
-        average: left.average + __size_of(x - (a + b) / 2),
-        paeth: left.paeth + __size_of(x - __paeth(a, b, c)),
-      }
-    }
-    let least = __imin(__imin(__imin(left.none, left.sub), __imin(left.up, left.average)), left.paeth)
-    if least == left.none { b"\x00" + row } else {
-      let kind = if least == left.sub { 1 } else if least == left.up { 2 } else if least == left.average { 3 } else { 4 }
-      (for i in 0..line |[kind as u8]| |out| {
-        let a = if i < step { 0 } else { row[i - step] as i32 }
-        let b = above[i] as i32
-        let like = if kind == 1 { a } else if kind == 2 { b } else if kind == 3 { (a + b) / 2 }
-          else { __paeth(a, b, if i < step { 0 } else { above[i - step] as i32 }) }
-        out.push((((row[i] as i32) - like) & 255) as u8)
-      }).to_bytes()
+    let row = zeros + data.slice(y * line, (y + 1) * line)
+    let above = if y == 0 { none } else { zeros + data.slice((y - 1) * line, y * line) }
+    // (One that's the same as the row above has nothing left, as most of a drawing's do.)
+    if row == above { b"\x02" + nothing } else {
+      let end = line + step
+      let average = f(i: i32): i32 = ((row[i - step] as i32) + (above[i] as i32)) / 2
+      let paeth = f(i: i32): i32 = __paeth(row[i - step] as i32, above[i] as i32, above[i - step] as i32)
+      let left = [
+        for i in step..end |0| |sum| sum + __size_of(row[i] as i32),
+        for i in step..end |0| |sum| sum + __size_of((row[i] as i32) - (row[i - step] as i32)),
+        for i in step..end |0| |sum| sum + __size_of((row[i] as i32) - (above[i] as i32)),
+        for i in step..end |0| |sum| sum + __size_of((row[i] as i32) - average(i)),
+        for i in step..end |0| |sum| sum + __size_of((row[i] as i32) - paeth(i)),
+      ]
+      let least = for v in left |left[0]| |least| __imin(least, v)
+      let kind = while left[k] != least |0| |k| k + 1
+      let made = if kind == 0 { row.slice(step, end) }
+        else if kind == 1 { (for i in step..end { (((row[i] as i32) - (row[i - step] as i32)) & 255) as u8 }).to_bytes() }
+        else if kind == 2 { (for i in step..end { (((row[i] as i32) - (above[i] as i32)) & 255) as u8 }).to_bytes() }
+        else if kind == 3 { (for i in step..end { (((row[i] as i32) - average(i)) & 255) as u8 }).to_bytes() }
+        else { (for i in step..end { (((row[i] as i32) - paeth(i)) & 255) as u8 }).to_bytes() }
+      [kind as u8].to_bytes() + made
     }
   })
 }

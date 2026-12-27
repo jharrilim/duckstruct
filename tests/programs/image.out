@@ -1,0 +1,52 @@
+-- a JPEG with its colours in half as many pixels each way
+jpeg, 11 by 9
+11 by 9: 3007142194
+-- one across only, starting anew every two blocks
+jpeg, 11 by 9
+11 by 9: 491761873
+-- a progressive one
+jpeg, 11 by 9
+11 by 9: 3007142194
+-- a gray one
+jpeg, 11 by 9
+11 by 9: 3011691582
+-- one in inks
+jpeg, 11 by 9
+11 by 9: 3834434509
+-- a PNG
+png, 11 by 9
+11 by 9: 72546486
+-- one of 13 colours
+png, 11 by 9
+11 by 9: 3902592011
+-- one of 2 shades
+png, 11 by 9
+11 by 9: 4146283696
+-- one with alpha
+png, 4 by 3
+4 by 3: 2974870229
+-- an interlaced one
+png, 11 by 9
+11 by 9: 898181868
+-- one of 16 bits, gray, where one shade is clear
+png, 32 by 32
+32 by 32: 2991393332
+-- written and read again
+89504e470d0a1a0a0000000d49484452000000030000000208060000009d74661a0000001f49444154789c63f8cfc0f01f081b4014032727e7ff5f1f18fffbfaf9ff07007c040a6aa0cf51940000000049454e44ae426082
+true
+2539608046 493830522 2341589947
+374
+3 by 2: 3623936405
+-- others say how big they are
+gif, 320 by 240
+webp, 400 by 300
+no: it's a GIF, which can't be read yet
+-- what can't be read
+no: there's no data
+no: it isn't a PNG, JPEG, GIF or WebP image
+no: it ends too soon
+no: it ends too soon
+no: it ends too soon
+no: it's damaged: a checksum doesn't match
+no: it ends too soon
+no: it's 11 by 9, more than 98 pixels

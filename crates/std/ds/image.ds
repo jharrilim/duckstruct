@@ -4,6 +4,9 @@ use math::{ Math }
 
 // Why some bytes aren't an image that can be read.
 pub struct ImageError { reason: string }
+impl Error for ImageError {
+  f message(self) = "can't read the image: " + self.reason
+}
 
 // What an image says it is before any of its pixels: `format` is "png", "jpeg", "gif" or "webp".
 pub struct Info { format: string, width: i32, height: i32 }
@@ -193,21 +196,22 @@ f __png_pixels(data: bytes): Pixels = {
 
 // The `height` rows of `line` bytes that start at `start` in `raw`, each after the kind of its filter, as they were before it.
 f __unfiltered(raw: bytes, start: i32, line: i32, height: i32, step: i32): Option<[bytes]> = {
+  let none: [u8] = []
   let first = (for _ in 0..line { 0 as u8 }).to_bytes()
   let (rows, _, is_fine) = for y in 0..height |([], first, true)| |(rows, above, is_fine)| {
     let at = start + y * (line + 1) + 1
     let kind = raw[at - 1] as i32
     let row = raw.slice(at, at + line)
     let row = if kind == 0 { row }
-      else if kind == 1 { (for i in 0..line |[]| |out| out.push(if i < step { row[i] } else { (((row[i] as i32) + (out[i - step] as i32)) & 255) as u8 })).to_bytes() }
-      else if kind == 2 { (for i in 0..line |[]| |out| out.push((((row[i] as i32) + (above[i] as i32)) & 255) as u8)).to_bytes() }
+      else if kind == 1 { (for i in 0..line |none| |out| out.push(if i < step { row[i] } else { (((row[i] as i32) + (out[i - step] as i32)) & 255) as u8 })).to_bytes() }
+      else if kind == 2 { (for i in 0..line |none| |out| out.push((((row[i] as i32) + (above[i] as i32)) & 255) as u8)).to_bytes() }
       else if kind == 3 {
-        (for i in 0..line |[]| |out| {
+        (for i in 0..line |none| |out| {
           let a = if i < step { 0 } else { out[i - step] as i32 }
           out.push((((row[i] as i32) + (a + (above[i] as i32)) / 2) & 255) as u8)
         }).to_bytes()
       } else {
-        (for i in 0..line |[]| |out| {
+        (for i in 0..line |none| |out| {
           let a = if i < step { 0 } else { out[i - step] as i32 }
           let c = if i < step { 0 } else { above[i - step] as i32 }
           out.push((((row[i] as i32) + gfx::__paeth(a, above[i] as i32, c)) & 255) as u8)
@@ -785,14 +789,17 @@ pub f to_jpeg(image: Image, quality: i32 = 85): bytes = {
     }
     let line = f(y: i32): [i32] = lines[__imin(y, height - 1 - top * size)]
     let (words, before) = for i in 0..across |([], before)| |(words, before)| {
-      let of_light = for k in 0..h * h {
+      // (A block that has none of the image is as the one before it, and even: that's the least to write.)
+      let of_light = for k in 0..h * h |[]| |blocks| {
         let (x, y) = (i * size + (k & 1) * 8, (k >> 1) * 8)
-        __quantized((for j in 0..8 { let row = line(y + j); for l in 0..8 { (row[x + l] & 255) - 128 } }).flatten(), light)
+        blocks.push(if x >= width || top * size + y >= height { [blocks[k - 1][0]] + __many(0, 63) }
+          else { __quantized((for j in 0..8 { let row = line(y + j); for l in 0..8 { (row[x + l] & 255) - 128 } }).flatten(), light) })
       }
       let of_color = if is_gray { [] } else {
         for shift in [8, 16] {
           __quantized((for j in 0..8 {
-            let (row, below) = (line(j * h), line(j * h + h - 1))
+            let y = __imin(j, (height - top * size + h - 1) / h - 1) * h
+            let (row, below) = (line(y), line(y + h - 1))
             for l in 0..8 {
               let x = i * size + l * h
               if h == 1 { ((row[x] >> shift) & 255) - 128 } else {

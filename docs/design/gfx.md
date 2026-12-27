@@ -5,7 +5,7 @@ The user docs are `site/src/content/docs/docs/reference/gfx.md`.
 
 ## Decisions
 
-1. **Duckstruct, with no leaves, on both backends.** Drawing is arithmetic over pixels, so
+1. **Duckstruct, on both backends,** with no leaves but `compress`'s for PNGs. Drawing is arithmetic over pixels, so
    it's written in the module's own source and gives the same bytes on JavaScript and
    LLVM. `tests/programs/gfx` prints pixels and a whole PNG and compares them on both.
 2. **A surface is a list of what's drawn, worked out row by row when the pixels are asked
@@ -42,6 +42,8 @@ The user docs are `site/src/content/docs/docs/reference/gfx.md`.
    | an image over all of 640 by 480 | 19 | 2.3 | 195 | 152 |
    | a PNG of nothing, 640 by 480 | 29 | 9 | 448 | 152 |
 
+   (That PNG is now compressed, in 5 and 32.)
+
    (The bricks' are averages.) 400 pictures of random shapes, clips, transforms and images came
    out the same as before, but for the colour under pixels that are fully transparent.
 
@@ -74,19 +76,29 @@ The user docs are `site/src/content/docs/docs/reference/gfx.md`.
 6. **Transforms are affine** (`a b c d tx ty`). `transform(t)` puts `t` before the transform
    so far, as canvas's `transform` does, so a shape is turned and then moved. Curves are cut
    finely enough for the transform's scale. A clip is the box around its corners through
-   the transform, in whole pixels; images are moved by the transform but not scaled or
-   turned.
-7. **PNG is written uncompressed:** deflate's stored blocks, with zlib's Adler-32 and each
-   chunk's CRC-32. A PNG of a W by H image is about `4·W·H + H` bytes plus 60. Compressing
-   would want a `deflate` of its own, for which a module of its own is better.
-8. **Wrong use stops the program,** as `stats` does: `pop_clip` with no clip pushed, a
+   the transform, in whole pixels. `blit` moves an image by the transform and doesn't scale or
+   turn it; `draw_image` does all of it.
+7. **A scaled image is an image made for where it goes.** `draw_image` makes one of the box it
+   covers, with its alpha times how much of each pixel is covered, and adds it as `blit` does, so
+   drawing the rows has nothing new to know. (`__placed`.)
+   - **Upright, each pixel is made of the image's rows and columns apart** (`__weights`): a
+     triangle as wide as what a pixel covers of the image, or as one of its pixels each way where
+     it's bigger. That's what Pillow's `BILINEAR` does, and `Image.resize` is within 1 of 255 of it. The
+     weights are for where the image is, which may be between pixels.
+   - **Turned, it's first made as small as it's drawn,** and then each pixel is taken from between the
+     four around where it falls. How much of it is covered is as for a filled path.
+   - **Colours are premultiplied** while they're added up, so what's clear doesn't darken what's next to it.
+   - It's worked out as it's drawn, so an image that's drawn often is better resized once. Keeping the
+     last ones wouldn't work with a surface that's a value.
+8. **PNGs are compressed** by the `compress` module's leaves, each row by the filter that leaves the
+   least (the sum of its bytes as numbers with a sign), and as RGB where it's all opaque. The `image` module
+   writes them with the same function.
+9. **Wrong use stops the program,** as `stats` does: `pop_clip` with no clip pushed, a
    colour channel out of range, a bad hex colour, a surface smaller than 1 by 1, or an
    `Image` whose bytes don't match its size.
 
 ## Later
 
-- Images scaled and turned by the transform, with filtering.
 - Gradients, dashed lines, and miter or square joins and caps.
-- Compressed PNG, once there's a `deflate`.
 - Faster shapes with many edges: most of what's left is making and sorting their cells.
 - Rows of an image that are alike, used again as a fill's are.

@@ -1,0 +1,17 @@
+// Images made another size, and drawn through a transform: smoothly, each pixel is made of all of the
+// image that it covers, and a side that covers part of a pixel is that much see-through. Both backends
+// must give the same bytes.
+use gfx::{ Surface, Color, Image, Transform }
+let img = Image { width: 4, height: 2, rgba: [255,0,0,255, 0,255,0,255, 0,0,255,255, 255,255,255,0,  0,0,0,255, 9,9,9,255, 100,100,100,128, 255,255,255,255].to_bytes() }
+let show = f(i: Image) = { print(i.width + "x" + i.height); for y in 0..i.height { print((for x in 0..i.width { i.rgba.slice((y * i.width + x) * 4, (y * i.width + x) * 4 + 4).to_hex() }).join(" ")) } }
+print("-- resized: the same size, smaller, bigger, bigger with its pixels as squares, and a part of it")
+show(img.resize(4, 2)); show(img.resize(2, 1)); show(img.resize(8, 4)); show(img.resize(8, 2, false)); show(img.crop(1, 0, 2, 2))
+let s = Surface::of(8, 4)
+print("-- drawn: where whole pixels are, between them, a quarter turn, a small turn, partly outside at half alpha, outside, and mirrored")
+show(s.draw_image(img, 1, 1, 4, 2).to_image())
+show(s.draw_image(img, 0.5, 0.5, 4, 2).to_image())
+show(s.transform(Transform::translate(4, 0)).transform(Transform::rotate(1.5707963267948966)).draw_image(img, 0, 0, 4, 2, 1, false).to_image())
+show(s.transform(Transform::translate(4, 1)).transform(Transform::rotate(0.5)).draw_image(img, 0, 0, 4, 2).to_image())
+show(s.draw_image(img, 6, 3, 4, 2, 0.5).to_image())
+show(s.draw_image(img, 60, 3, 4, 2, 0.5).to_image())
+show(s.transform(Transform::translate(6, 0)).transform(Transform::scale(-1, 1)).draw_image(img, 0, 0, 4, 2).to_image())

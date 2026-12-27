@@ -8,12 +8,12 @@ zip archives, `Zip`, `ZipEntry`, `ZipFile` and `ZipError`; and tar archives, `Ta
 
 ## Goal
 
-Native programs can compress bytes and get them back in the three formats everything else
+Programs can compress bytes and get them back in the three formats everything else
 uses: raw DEFLATE (RFC 1951, inside zip), zlib (RFC 1950, inside PNG and HTTP's `deflate`)
 and gzip (RFC 1952, `.gz` files and HTTP's `gzip`). Then they can read and write zip and tar
 archives over them.
 
-Not goals, for now: the browser (see Decisions), streaming (see Later), and formats other
+Not goals, for now: streaming (see Later), and formats other
 than DEFLATE's (zstd, xz; unpacking Brotli is a module of its own, `brotli`, for web fonts).
 
 ```duckstruct nocheck
@@ -28,12 +28,19 @@ f main(): Result<number, CompressError> {
 
 ## Decisions
 
-1. **Native only, over zlib.** A DEFLATE written in Duckstruct would run on both backends,
-   but measured it's too slow in JavaScript: a bit reader over 1 MB took ~0.9 s there and
-   ~35 ms natively. JavaScript output is for the browser (`targets.md`), and browsers have
-   their own `CompressionStream`, which the module can wrap later as a browser shim. Natively,
-   zlib is the reference implementation, small, and fast, so the module calls it rather than
-   reimplementing it.
+1. **Over zlib natively, and a port of it on JavaScript.** Natively, zlib is the reference
+   implementation, small, and fast, so the module calls it rather than reimplementing it. A
+   DEFLATE written in Duckstruct would run on both backends, but measured it's too slow in
+   JavaScript: a bit reader over 1 MB took ~0.9 s there and ~35 ms natively. The browser's own
+   `CompressionStream` only gives what it makes later, and the module's functions return it, as
+   PNGs need too ([image.md](image.md)). So on JavaScript the five leaves are
+   `crates/std/src/js/compress.js`, by hand:
+   - **Compressing does what zlib's `deflate.c` and `trees.c` do,** so it gives the same bytes at
+     every level: checked on 63 inputs of up to 500 KB at all ten. (Without what those have for
+     being called again: all of the data is there at once.)
+   - **Decompressing is its own,** and says what zlib says of damaged data. Of 120,000 small
+     streams, most of them damaged, both gave the same but for two, which had two faults each and
+     were refused for one or the other.
 2. **zlib is bundled**, like SQLite and Mbed TLS: `crates/codegen/vendor/zlib` holds the
    library's own files from the 1.4 release, unchanged (no `gz*.c` file API, which the
    module doesn't use). `link.rs` compiles them the first time a program uses `compress`,
@@ -110,7 +117,6 @@ f main(): Result<number, CompressError> {
 - **HTTP**: `Accept-Encoding: gzip` in the client, and gzipping responses in the server.
   **Fixed after:** `Client.decompress` (on by default) and the `http::gzip` finisher for
   `Server.after`: see "Compression" in [http.md](http.md).
-- **The browser**, through `CompressionStream` and `DecompressionStream`, which are async.
 - Preset dictionaries for zlib.
 - Writing zip64, for archives over 4 GiB or 65535 files; reading zip files a part at a time
   from a file, rather than whole.

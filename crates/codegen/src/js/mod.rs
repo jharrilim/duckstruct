@@ -3268,9 +3268,15 @@ impl<'tycheck> JsGenerator<'tycheck> {
       // `xs[i]` as written: checked when it runs.
       TypedExpr::Index { array, index, .. } => {
         self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+        // (Bytes have their own, which JavaScript's engines make faster for only being given those.)
+        let index_of = match self.tycheck.ty_db.expr(array).ty() {
+          Ty::Bytes(_) => "byte",
+          _ => "index",
+        };
         format!(
-          "{}.index({}, {})",
+          "{}.{}({}, {})",
           VALUES,
+          index_of,
           self.generate_operand(array),
           self.generate_expr(index)
         )
