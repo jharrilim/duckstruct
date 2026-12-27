@@ -43,9 +43,6 @@ let hasConfigurationCapability = false;
 let hasWorkspaceFolderCapability = false;
 let hasDiagnosticRelatedInformationCapability = false;
 
-/** Resolved workspace roots (filesystem paths) for manifest discovery. */
-let workspaceFolderPaths: string[] = [];
-
 connection.onInitialize((params: InitializeParams) => {
 	const capabilities = params.capabilities;
 
@@ -62,14 +59,6 @@ connection.onInitialize((params: InitializeParams) => {
 		capabilities.textDocument.publishDiagnostics &&
 		capabilities.textDocument.publishDiagnostics.relatedInformation
 	);
-
-	if (params.workspaceFolders && params.workspaceFolders.length > 0) {
-		workspaceFolderPaths = params.workspaceFolders.map((f) => fileURLToPath(f.uri));
-	} else if (params.rootUri) {
-		workspaceFolderPaths = [fileURLToPath(params.rootUri)];
-	} else {
-		workspaceFolderPaths = [];
-	}
 
 	const result: InitializeResult = {
 		capabilities: {
@@ -96,17 +85,6 @@ connection.onInitialized(() => {
 	if (hasConfigurationCapability) {
 		// Register for all configuration changes.
 		connection.client.register(DidChangeConfigurationNotification.type, undefined);
-	}
-	if (hasWorkspaceFolderCapability) {
-		connection.workspace.onDidChangeWorkspaceFolders((event) => {
-			for (const f of event.removed) {
-				const p = fileURLToPath(f.uri);
-				workspaceFolderPaths = workspaceFolderPaths.filter((x) => x !== p);
-			}
-			for (const f of event.added) {
-				workspaceFolderPaths.push(fileURLToPath(f.uri));
-			}
-		});
 	}
 });
 
@@ -199,17 +177,8 @@ interface IdeLocationJson {
 	};
 }
 
+/** The nearest folder above the file with a `duckstruct.toml`, as `ds` finds a file's project. */
 function duckstructProjectRootForFile(filePath: string): string | undefined {
-	for (const root of workspaceFolderPaths) {
-		const normRoot = path.resolve(root);
-		const normFile = path.resolve(filePath);
-		if (normFile === normRoot || normFile.startsWith(normRoot + path.sep)) {
-			const manifest = path.join(normRoot, 'duckstruct.toml');
-			if (fs.existsSync(manifest)) {
-				return normRoot;
-			}
-		}
-	}
 	let dir = path.dirname(path.resolve(filePath));
 	for (let i = 0; i < 100; i++) {
 		const manifest = path.join(dir, 'duckstruct.toml');
