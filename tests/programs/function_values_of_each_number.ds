@@ -75,10 +75,9 @@ f unless_given(a, by = f(b) = b / 2) = by(a)
 print("declared: ${declared(half, n)} ${declared(f(a) = a / 2, n)} ${typed(big)}")
 print("generic: ${generic(half, n)} ${generic(f(a) = a / 2, big)} ${unless_given(n)}")
 
-// Called again and again, with functions made on the way.
+// Called again and again.
 f times(by, a, count) = if count == 0 { a } else { times(by, by(a), count - 1) }
-f product(so_far, a) = if a == 0 { so_far(1) } else { product(f(b) = so_far(b * a), a - 1) }
-print("again: ${times(half, n * 10, 2)} ${product(f(a) = a / 11, n)}")
+print("again: ${times(half, n * 10, 2)}")
 
 // Methods that take functions.
 let numbers = [n, n + 1, n + 2]

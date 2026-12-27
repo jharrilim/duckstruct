@@ -2,6 +2,7 @@
 source: tests/programs.rs
 expression: "lines.join(\"\\n\")"
 ---
+a_parameter_kept_as_a_struct: live=0 allocations=23 bytes=863
 annotations: live=0 allocations=0 bytes=0
 array_dot: live=0 allocations=234 bytes=82671
 array_equal_kinds: live=0 allocations=91 bytes=4027
@@ -19,6 +20,7 @@ assert: live=0 allocations=23 bytes=1357
 async_files: live=0 allocations=217 bytes=10350
 async_files_many: live=0 allocations=1607 bytes=84718
 async_fire_and_forget: live=0 allocations=29 bytes=1405
+async_of_each_number: live=0 allocations=334 bytes=13760
 async_recursion_numbers: live=0 allocations=229 bytes=9300
 await_array_of_mixed_tasks: live=0 allocations=36 bytes=1533
 await_written_out: live=0 allocations=262 bytes=10139
@@ -32,6 +34,7 @@ block_types_in_use: live=0 allocations=99 bytes=4434
 boolean_arrays: live=0 allocations=351 bytes=37570
 booleans: live=0 allocations=0 bytes=0
 borrowed_values: live=0 allocations=117 bytes=7206
+built_ins_as_values: live=0 allocations=11 bytes=354
 bytes: live=0 allocations=3 bytes=107
 bytes_as_numbers: live=0 allocations=150 bytes=6074
 bytes_files: live=0 allocations=68 bytes=3230
@@ -109,6 +112,7 @@ function_globals: live=0 allocations=0 bytes=0
 function_typed_parameters: live=0 allocations=24 bytes=1122
 function_values_by_argument: live=0 allocations=3 bytes=94
 function_values_from_expressions: live=0 allocations=6 bytes=187
+function_values_of_each_number: live=0 allocations=114 bytes=4887
 generic_enum_arguments: live=0 allocations=50 bytes=1839
 generic_functions: live=0 allocations=1 bytes=27
 generics: live=0 allocations=6 bytes=169
@@ -147,6 +151,7 @@ indexing: live=0 allocations=6 bytes=190
 infinity: live=0 allocations=13 bytes=900
 integer_sort: live=0 allocations=336 bytes=37185
 interpolation: live=0 allocations=14 bytes=962
+is_evaluates_once: live=0 allocations=16 bytes=641
 json: live=0 allocations=297 bytes=15048
 json_any: live=0 allocations=195 bytes=9375
 json_decode: live=0 allocations=362 bytes=21728
@@ -172,6 +177,7 @@ later_functions: live=0 allocations=13 bytes=874
 learned_methods: live=0 allocations=5 bytes=154
 let_alias_of_shadowed_binding: live=0 allocations=14 bytes=914
 let_function_recursion: live=0 allocations=10 bytes=293
+literals_in_generics: live=0 allocations=11 bytes=643
 literals_of_a_type_param: live=0 allocations=65 bytes=3744
 local_function_calls: live=0 allocations=10 bytes=298
 local_functions: live=0 allocations=2 bytes=65
@@ -223,6 +229,7 @@ mixed_variant_fields: live=0 allocations=4 bytes=264
 module_paths: live=0 allocations=141 bytes=4723
 modules: live=0 allocations=13 bytes=692
 multi_key_sort: live=0 allocations=2448 bytes=172754
+names_the_output_uses: live=0 allocations=32 bytes=1318
 nan_comparisons: live=0 allocations=0 bytes=0
 narrowed_inside_results: live=0 allocations=195 bytes=7761
 narrowing: live=0 allocations=5 bytes=180
@@ -238,6 +245,7 @@ number_text: live=0 allocations=344 bytes=11319
 number_text_edges: live=0 allocations=4412 bytes=212021
 number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=19 bytes=1216
+numbers_beside_others: live=0 allocations=38 bytes=1387
 numbers_of_type_params: live=0 allocations=88 bytes=4704
 object_fields_updated: live=0 allocations=58 bytes=114362
 object_function_fields: live=0 allocations=8 bytes=287
@@ -317,7 +325,7 @@ runtime_function_choice: live=0 allocations=0 bytes=0
 self_type: live=0 allocations=41 bytes=2383
 sequence_operators: live=0 allocations=1235 bytes=45498
 sets: live=0 allocations=474 bytes=23872
-sets_keep_their_type: live=0 allocations=486 bytes=20839
+sets_keep_their_type: live=0 allocations=486 bytes=20843
 shadowed_functions: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
 simd: live=0 allocations=4095 bytes=170327
@@ -351,7 +359,7 @@ string_methods: live=0 allocations=35 bytes=1155
 string_numbers: live=0 allocations=15 bytes=518
 string_toolkit: live=0 allocations=243 bytes=8896
 strings: live=0 allocations=2 bytes=78
-struct_defaults: live=0 allocations=41 bytes=1929
+struct_defaults: live=0 allocations=38 bytes=1777
 struct_equality_any: live=0 allocations=9 bytes=740
 struct_function_fields: live=0 allocations=23 bytes=1074
 struct_update: live=0 allocations=299 bytes=535791
@@ -383,6 +391,7 @@ trait_dispatch_result: live=0 allocations=2 bytes=128
 trait_method_names: live=0 allocations=5 bytes=174
 trait_methods_in_blocks: live=0 allocations=205 bytes=6836
 trait_methods_in_blocks_sync: live=0 allocations=14 bytes=481
+trait_methods_of_each_number: live=0 allocations=100 bytes=4478
 trait_methods_sync: live=0 allocations=17 bytes=632
 trait_types: live=0 allocations=1 bytes=96
 traits: live=0 allocations=11 bytes=812
@@ -396,6 +405,7 @@ two_arrays: live=0 allocations=36 bytes=2871
 type_functions: live=0 allocations=125 bytes=5514
 type_parameters_in_unions: live=0 allocations=51 bytes=2372
 type_params_in_bodies: live=0 allocations=231 bytes=8304
+type_test_after_use: live=0 allocations=8 bytes=274
 typed_traits: live=0 allocations=0 bytes=0
 ui: live=0 allocations=481348 bytes=254321344
 ui_text_area: live=0 allocations=652411 bytes=374304233
