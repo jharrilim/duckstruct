@@ -168,6 +168,11 @@ impl Ty {
     }
   }
 
+  /// Whether it's a number written in the program without a type, which hasn't been given one.
+  pub fn is_untyped_number(&self) -> bool {
+    self.num_ty().is_some_and(NumTy::is_flexible)
+  }
+
   /// An array whose every element is `elem` (`[number]`).
   pub fn array_of(elem: Ty) -> Ty {
     Ty::Array(ArrayTy::Of(Box::new(elem)))
@@ -636,7 +641,12 @@ impl Ty {
           .iter()
           .map(|(k, t)| t.join(&b[k]).map(|j| (k.clone(), j)))
           .collect::<Option<FxIndexMap<_, _>>>();
-        Some(fields.map_or(Ty::Object(None), |f| Ty::Object(Some(f))))
+        match fields {
+          Some(fields) => Some(Ty::Object(Some(fields))),
+          // (Numbers that don't mix are said to be, so the types they're of are kept.)
+          None if crate::inference::mixes_numbers(self, other) => None,
+          None => Some(Ty::Object(None)),
+        }
       }
       // A union joins a type that one of its members joins with (`number | string` and
       // `number`), and another union with the same members.

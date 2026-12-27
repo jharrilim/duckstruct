@@ -1,0 +1,57 @@
+// Numbers are equal if they're the same number, whichever type each is.
+
+struct Point { x: i64 }
+
+struct Input { n: i32 }
+let input = Input::decode("{\"n\": 1}")?
+let one = input.n
+let long = one as i64
+let unsigned = one as u64
+
+print([1] == [long])
+print([long] == [1])
+print([one] == [long])
+print([one] == [unsigned])
+print([one as f64] == [long])
+print([2] == [long])
+print([1] != [long])
+print([long] == ["1"])
+print((1, 1) == (long, 1))
+print({ a: 1 } == { a: long })
+print([[1]] == [[long]])
+print(["a": 1] == ["a": long])
+print([1: "a"] == [long: "a"])
+print([one: "a"] == [long: "a"])
+print([2: "a"] == [long: "a"])
+print([one].to_set() == [long].to_set())
+print([Point { x: 1 }] == [Point { x: long }])
+f same(a, b) = a == b
+print(same([1], [long]))
+print(same([one], [long]))
+print(same([one], [long + 1]))
+
+// Of one of some types.
+let either: i64 | string = if one > 0 { long } else { "a" }
+print(either == 1)
+print(either == 2)
+print(either != 1)
+print(either == "1")
+let number: number = if one > 0 { long } else { 0.5 }
+print(number == 1)
+print(number == 1.0)
+print(number == 0.5)
+print([number] == [1])
+let mixed: [number] = [long, 0.5]
+print(mixed.contains(1))
+print(mixed.contains(2))
+print(mixed[0] == 1)
+
+// Keys that are equal are one.
+let first: Map<number, string> = [one: "a", long: "b"]
+print(first)
+let second: Map<number, string> = [long: "a", one: "b"]
+print(second.length())
+let third: Map<number, string> = [long + 1: "a", 0.5: "b"]
+print(third.has(2))
+print(third.has(0.5))
+print([long: "a"].has(3))

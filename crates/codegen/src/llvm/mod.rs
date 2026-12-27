@@ -514,6 +514,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         };
         mir::widen_loops(&mut program, self, self.wide_loops, &narrow);
       }
+      if cpu::MAY_HAVE_PRODUCTS && !self.debug_variables() && self.wide_loops != WideLoops::None {
+        mir::make_versions(&mut program, self);
+      }
     }
     mir::share_lookups(&mut program);
     Ok(program)
@@ -545,7 +548,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     if let Some(processor) = self.processor {
       cpu::take_as(context, &module, processor);
     }
-    if let Some(call) = vectors::mixes_kinds(&module) {
+    // (Where all processors have the same registers, there are none to disagree on.)
+    let mixed = cpu::MAY_HAVE_WIDE.then(|| vectors::mixes_kinds(&module));
+    if let Some(call) = mixed.flatten() {
       // (Better one that's slower than one that's wrong.)
       debug_assert!(false, "{call}");
       if self.one_version.replace(true) {

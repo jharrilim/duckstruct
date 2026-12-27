@@ -2211,19 +2211,30 @@ match type {{\n{calls}  _ => print(\"none\")\n}}\n"
 }
 
 /// The programs with vectors do the same on a processor with AVX2 and no more, and on one with AVX-VNNI too, as told that
-/// it's one of those: a test's own processor is only one kind, and no emulator has AVX-VNNI.
-#[cfg(all(feature = "llvm", target_arch = "x86_64"))]
+/// it's one of those: a test's own processor is only one kind, and no emulator has AVX-VNNI. On ARM, those with a `dot4`
+/// do on one without `dotprod`, on one with it, and on one with `i8mm` too.
+#[cfg(all(feature = "llvm", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[test]
 fn vectors_do_the_same_on_each_kind_of_processor() {
-  let avx2 = is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma");
-  // (As `cpu.c` numbers them.)
-  for (kind, has) in [(2, avx2), (3, avx2 && is_x86_feature_detected!("avxvnni"))] {
+  // By their numbers in `cpu.c`, with what a program has if they're not all the same to it.
+  #[cfg(target_arch = "x86_64")]
+  let kinds = {
+    let avx2 = is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma");
+    let vnni = avx2 && is_x86_feature_detected!("avxvnni");
+    [(2, avx2, "use simd"), (3, vnni, ".dot4(")]
+  };
+  #[cfg(target_arch = "aarch64")]
+  let kinds = {
+    use std::arch::is_aarch64_feature_detected;
+    let dot = is_aarch64_feature_detected!("dotprod");
+    let i8mm = dot && is_aarch64_feature_detected!("i8mm");
+    [(1, true, ".dot4("), (2, dot, ".dot4("), (3, i8mm, ".dot4(")]
+  };
+  for (kind, has, needs) in kinds {
     if !has {
       eprintln!("this processor isn't one of kind {kind}: not run as one");
       continue;
     }
-    // (Without a `dot4`, the two go on with the same functions.)
-    let needs = if kind == 3 { ".dot4(" } else { "use simd" };
     check_all("llvm", |program, dir| {
       if !program.source.contains(needs) {
         return Ok(program.expected.clone());
@@ -2260,6 +2271,28 @@ fn products_of_bytes_are_made_for_vnni() {
   // It has the one for AVX2 of what has no products.
   assert!(vnni.contains("@f_turned__i32x8i32.wide("));
   assert!(!ir_of("simd_versions").contains(".vnni"));
+}
+
+/// On ARM, only what comes to a `dot4` has versions, with an instruction for it each. The rest is there once.
+#[cfg(all(feature = "llvm", target_arch = "aarch64"))]
+#[test]
+fn products_of_bytes_are_made_for_dotprod_and_i8mm() {
+  let ir = ir_of("simd_versions_products");
+  let made = |name: &str| {
+    let mut functions = ir.split("\ndefine ").skip(1);
+    functions.find(|f| f.contains(&format!("@{name}(")))
+  };
+  for (kind, does, not) in [
+    ("dot", "neon.sdot", "usdot"),
+    ("i8mm", "neon.usdot", ".sdot"),
+  ] {
+    let folded = made(&format!("f_folded__u8x32i8x32i32.{kind}")).expect("it's there");
+    assert!(folded.contains(does) && !folded.contains(not), "{}", folded);
+    assert!(folded.contains("@f_turned__i32x8i32("), "{}", folded);
+    assert!(made(&format!("f_turned__i32x8i32.{kind}")).is_none());
+    assert!(made(&format!("main.{kind}")).is_some());
+    assert!(!ir_of("simd_versions").contains(&format!(".{kind}(")));
+  }
 }
 
 /// The programs with vectors, made to stop where they use memory that isn't theirs (AddressSanitizer).

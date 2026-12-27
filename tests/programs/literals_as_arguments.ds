@@ -1,0 +1,56 @@
+// A number written without a type and given to a function is of the type it meets there: beside an
+// `i64`, it's one, and nothing is lost of the other.
+struct Input { one: i32, half: f64, tenth: f32 }
+let input = Input::decode("{\"one\": 1, \"half\": 0.5, \"tenth\": 0.1}")?
+let one = input.one
+let big = 9007199254740992i64 + one as i64
+let huge = 18446744073709551614u64 + one as u64
+
+f add(a, b) = a + b
+print(add(1, big))
+print(add(big, 1))
+print(add(1, one))
+print(add(1, input.half))
+print(add(0, huge))
+f over(a, b) = a / b
+print(over(7, one + 1))
+print(over(1, input.tenth))
+f pair(a, b) = [a, b]
+print(pair(1, big))
+print(pair(1, input.half))
+print(pair(1, "a"))
+print(pair((1, 2), (big, one)))
+print(pair({ a: 1 }, { a: big }))
+print(pair(Option::Some { value: 1 }, Option::Some { value: big }))
+
+// Where which branch runs is known from it.
+f five(a, b) = if a == 5 { a } else { b }
+print(five(1, big))
+print(five(1, 0.5))
+
+// Of something the function doesn't take.
+f more(a) = a + big
+print(more(1))
+
+// Through another function, and through one that's given.
+f swapped(a, b) = add(b, a)
+print(swapped(1, big))
+f with_one(by, x) = by(1, x)
+print(with_one(add, big))
+print(with_one(pair, big))
+print(with_one(f(a, b) = a * b, big))
+f last(a, n) = if n > 5 { a } else { last(a + 1, n + 1) }
+print(last(1, 3u8))
+
+// One that's given back, and one that's of a type each time it's used.
+f same(a, b) {
+  let sum = a + b
+  a
+}
+print(same(1, big))
+f both(a, x, y) = (a + x, a + y)
+print(both(1, big, one))
+print(both(1, big, 0.5))
+print(both(1, huge - 1, one))
+f rows(a, x, y) = [[a, x], [a, y]]
+print(rows(1, big, "a"))

@@ -6928,6 +6928,224 @@ mod bitwise {
   }
 
   #[test]
+  fn literals_in_joined_arrays_are_one_arrays() {
+    let of = "f g(xs: [u8], ys: [i64]) = ";
+    for sum in ["[1] + xs", "xs + [255]", "[1] + ys + [2]", "[1] + [2] + ys"] {
+      assert_eq!(errors(&format!("{of}{sum}")), Vec::<String>::new(), "{sum}");
+    }
+    for sum in ["[300] + xs", "xs + [300]", "[1] + [300] + xs"] {
+      let doesnt = vec!["`300` doesn't fit in a `u8`"];
+      assert_eq!(errors(&format!("{of}{sum}")), doesnt, "{sum}");
+    }
+    // They're the type they're put together with, and not an `i32`.
+    let kept = "f g(xs: [u8]): [u8] = [1] + xs";
+    assert_eq!(errors(kept), Vec::<String>::new());
+    assert_eq!(
+      errors("f g(ys: [i64]): i64 = ([1] + ys)[0]"),
+      Vec::<String>::new()
+    );
+  }
+
+  #[test]
+  fn literals_in_branches_are_the_type_of_the_others() {
+    let none = Vec::<String>::new();
+    for body in [
+      "if n > 5 { 1 } else if n > 4 { 2 } else { x }",
+      "if n > 5 { x } else if n > 4 { 1 } else { 2 }",
+      "match n { 5 => 1, 6 => 2, _ => x }",
+      "match n { 5 => x, _ => if n > 7 { 1 } else { 2 } }",
+      "(if n > 5 { [1] } else if n > 4 { [2] } else { [x] })[0]",
+      "(match n { 5 => [1], _ => [x, x] })[0]",
+    ] {
+      let whole = format!("f g(n: i32, x: i64): i64 = {body}");
+      assert_eq!(errors(&whole), none, "{body}");
+    }
+    // One with a type written keeps it, and so do all of them beside numbers of two types.
+    let apart = vec!["`i32` and `i64` don't mix"];
+    let written = "f g(n: i32, x: i64): i64 = if n > 5 { 1 as i32 } else if n > 4 { 2 } else { x }";
+    assert_eq!(errors(written), apart);
+    let two = "f g(n: i32, x: i64): i64 = if n > 5 { 1 } else if n > 4 { n } else { x }";
+    assert_eq!(errors(two), apart);
+  }
+
+  #[test]
+  fn folds_from_literals_are_the_type_of_what_is_added() {
+    let none = Vec::<String>::new();
+    let of = "f g(ys: [i64]): [i64] = ";
+    for body in [
+      "for y in ys |[0]| |all| all + [y]",
+      "for y in ys |[0]| |all| ys + all",
+      "while all.length() < 9 |[0]| |all| all + ys",
+    ] {
+      assert_eq!(errors(&format!("{of}{body}")), none, "{body}");
+    }
+    // One error for one mistake.
+    assert_eq!(
+      errors(&format!("{of}for y in ys |[0i32]| |all| all + [y]")),
+      vec!["`i32` and `i64` don't mix"]
+    );
+    assert_eq!(
+      errors(&format!(
+        "{of}while all.length() < 9 |[0i32]| |all| all + ys"
+      )),
+      vec!["`i32` and `i64` don't mix"]
+    );
+  }
+
+  #[test]
+  fn numbers_in_a_union_dont_mix_either() {
+    let of = "f g(r: i32 | i64, n: i32, x: i64) { ";
+    for (sum, found) in [
+      ("r + x", "`i32` and `i64` don't mix"),
+      ("n * r", "`i32` and `i64` don't mix"),
+      ("r + 1", "`i32` and `i64` don't mix"),
+      ("1 & r", "`i32` and `i64` don't mix"),
+      ("r + 0.5", "`i64` and `f64` don't mix"),
+    ] {
+      assert_eq!(errors(&format!("{of}{sum} }}")), vec![found], "{sum}");
+    }
+    for same in ["r == x", "r < x", "r as i64 + x", "r + r"] {
+      assert_eq!(
+        errors(&format!("{of}{same} }}")),
+        Vec::<String>::new(),
+        "{same}"
+      );
+    }
+  }
+
+  #[test]
+  fn numbers_of_two_types_dont_mix_in_a_value() {
+    let of = "struct P<T> { a: T, b: T }
+f g(c: boolean, n: i32, x: i64, d: f64, ns: [i32], xs: [i64]) = ";
+    for (value, a, b) in [
+      ("[n, x]", "i32", "i64"),
+      ("[x, n]", "i64", "i32"),
+      ("[n, d]", "i32", "f64"),
+      ("[n, 0.5]", "i32", "f64"),
+      ("[n, \"a\", x]", "i32", "i64"),
+      ("ns + xs", "i32", "i64"),
+      ("[ns, xs]", "i32", "i64"),
+      ("[(n, 1), (x, 2)]", "i32", "i64"),
+      ("[{ a: n }, { a: x }]", "i32", "i64"),
+      ("if c { [{ a: n }] } else { [{ a: x }] }", "i32", "i64"),
+      ("[\"a\": n, \"b\": x]", "i32", "i64"),
+      ("[n: 1, x: 2]", "i32", "i64"),
+      (
+        "[Option::Some { value: n }, Option::Some { value: x }]",
+        "i32",
+        "i64",
+      ),
+      ("P { a: n, b: x }", "i32", "i64"),
+      ("if c { n } else { x }", "i32", "i64"),
+      ("if c { ns } else { xs }", "i32", "i64"),
+      ("match n { 1 => d, _ => x }", "f64", "i64"),
+      ("for i in 0..9 |ns| |all| all + [d]", "i32", "f64"),
+      (
+        "for i in 0..9 |n| |a| if a > 5 { break x } else { a }",
+        "i32",
+        "i64",
+      ),
+      // Declaring what it's of doesn't make it hold both.
+      (
+        "{ let v: i32 | i64 = if c { n } else { x }; v }",
+        "i32",
+        "i64",
+      ),
+    ] {
+      let found = vec![format!("`{a}` and `{b}` don't mix")];
+      assert_eq!(errors(&format!("{of}{value}")), found, "{value}");
+    }
+    // `number` is any, held as an `f64`, and a value with a trait is of any type.
+    for value in [
+      "{ let v: [number] = [n, x, d]; v }",
+      "{ let v: number = if c { n } else { x }; v }",
+      "{ let v: Map<string, number> = [\"a\": n, \"b\": d]; v }",
+      "{ f all(v: [number]) = v.length(); all([n, 0.5]) }",
+      "[n as i64, x]",
+      "(n, x)",
+      "{ a: n, b: x }",
+      "[n: x]",
+      "[1, x, 2]",
+      "[Option::Some { value: 1 }, Option::Some { value: x }]",
+      "P { a: 1, b: x }",
+      "if n > 5 { 0.5 } else if n > 4 { 1 } else { 2 }",
+      "match n { 5 => 0.5, 6 => 1, _ => 2 }",
+      "[0, 0.5, \"a\"]",
+      "for i in 0..9 |[Option::Some { value: 0 }]| |all| all + [Option::Some { value: x }]",
+      "for i in 0..9 |[[0]]| |all| all + [xs]",
+    ] {
+      let none = Vec::<String>::new();
+      let found = errors(&format!("{of}{value}"));
+      assert_eq!(found, none, "{value}");
+    }
+    // Each call says what a parameter is, and a test of its type which branch it takes.
+    let pair = "f pair(a, b) = [a, b]\n";
+    assert_eq!(errors(&format!("{pair}pair(1i32, 2i32)")).len(), 0);
+    assert_eq!(errors(&format!("{pair}pair(1i32, 2i64)")).len(), 1);
+    let by_type = "f bits(x) = if x is f64 { 64i64 } else { 32i32 }\n";
+    assert_eq!(errors(&format!("{by_type}bits(0.5)")).len(), 0);
+  }
+
+  #[test]
+  fn literals_given_to_functions_are_what_they_meet() {
+    let of = "f add(a, b) = a + b
+f same(a, b) { let sum = a + b
+  a }
+f with(by, x) = by(1, x)
+f g(n: i32, x: i64, y: u8) = ";
+    let none = Vec::<String>::new();
+    for value in [
+      "add(1, x) + x",
+      "add(x, 1) + x",
+      "add(1, y) + y",
+      "same(1, x) + x",
+      "with(add, x) + x",
+      "[add(1, x), x]",
+    ] {
+      assert_eq!(errors(&format!("{of}{value}")), none, "{value}");
+    }
+    assert_eq!(
+      errors(&format!("{of}same(1, x) + n")),
+      vec!["`i64` and `i32` don't mix"]
+    );
+    assert_eq!(errors(&format!("{of}add(300, y)")).len(), 1);
+  }
+
+  #[test]
+  fn a_field_of_each_object_or_tuple_of_a_union_can_be_read() {
+    let none = Vec::<String>::new();
+    for reads in [
+      "f g(o: { a: i32 } | { a: f64 }) = o.a",
+      "f g(o: { a: i32 } | { a: string, b: i32 }) = o.a",
+      "f g(o: (i32, i32) | (string, i32, i32)) = o.0",
+    ] {
+      assert_eq!(errors(reads), none, "{reads}");
+    }
+    for reads in [
+      "f g(o: { a: i32 } | { a: string, b: i32 }) = o.b",
+      "f g(o: (i32, i32) | (string, i32, i32)) = o.2",
+      "f g(o: { a: i32 } | string) = o.a",
+    ] {
+      assert_eq!(errors(reads).len(), 1, "{reads}");
+    }
+  }
+
+  #[test]
+  fn arrays_of_two_types_joined_are_of_either() {
+    let none = Vec::<String>::new();
+    for result in ["[string]", "[i32]"] {
+      let sum = format!("f g(ns: [i32], ss: [string]): {result} = ns + ss");
+      assert_eq!(errors(&sum).len(), 1, "{result}");
+    }
+    let either = "f g(ns: [i32], ss: [string]): [i32 | string] = ns + ss";
+    assert_eq!(errors(either), none);
+    assert_eq!(
+      errors("f g(n: i32, ys: [i64]): [i64] = [n] + ys"),
+      vec!["`i32` and `i64` don't mix"]
+    );
+  }
+
+  #[test]
   fn radix_literals_are_checked() {
     assert_eq!(errors("let a = 0b102"), vec!["this isn't a `0b` number"]);
     assert_eq!(errors("let a = 0x1f32"), Vec::<String>::new());

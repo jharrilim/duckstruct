@@ -18,7 +18,7 @@ use std::fmt::{self, Display, Formatter, Write};
 
 use super::{
   ArithOp, CmpOp, Function, GlobalInit, Kind, MessagePart, Op, Program, SplitOp, Target,
-  Terminator, ThreadOp, Var, VectorOp,
+  Terminator, ThreadOp, Var, VectorOp, Wide,
 };
 
 impl Display for Var {
@@ -355,7 +355,10 @@ impl Display for Op {
       Op::StoreGlobal(name, v) => write!(f, "store_global {} {}", name, v),
       Op::ReplaceGlobal(name, v) => write!(f, "replace_global {} {}", name, v),
       Op::Zero => write!(f, "zero"),
-      Op::HasWide(wide) => write!(f, "has_wide {}", wide.bits()),
+      Op::HasWide(wide) => match wide {
+        Wide::W256 | Wide::W512 => write!(f, "has_wide {}", wide.bits()),
+        Wide::W256Vnni | Wide::Dot | Wide::I8mm => write!(f, "has_wide {wide:?}"),
+      },
       Op::Dup(v) => write!(f, "dup {}", v),
       Op::Drop(v) => write!(f, "drop {}", v),
     }

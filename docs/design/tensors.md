@@ -66,7 +66,7 @@ Adding is mostly waiting for new memory. That's what taking the place of a tenso
    answer may differ between two processors, and from JavaScript's, as they do with NumPy, `ndarray` and every BLAS. On one machine a
    program gives the same each time. JavaScript is for a page's small examples and has no say in this: it gets the plain loop.
 5. **`matmul` is C, linked where it's used** (`tensor.c`), as sorting and maps are, with a copy each for any processor, AVX2 and AVX-512, chosen by what
-   [`wide.rs`](wide-loops.md) already asks. Everything else is written in Duckstruct, in the module, and read as assembly before it's called done.
+   [`wide.rs`](wide-loops.md) already asks. [In Duckstruct it's slower](simd.md#step-7-matmul-stays-in-c). Everything else is written in Duckstruct, in the module, and read as assembly before it's called done.
 6. **`f32` and `f64` to multiply.** Others are held, reshaped, added and converted (`t.map(f(x) = x as f32)`). `bf16` and `f16` are how weights are stored, more than how they're worked with, and
    integers would have to stop at an overflow.
 7. **Shapes that don't fit stop the program, and say both:** "Tensor.matmul can't multiply [128, 256] by [64, 256]: 256 isn't 64". Where the shapes are
@@ -145,7 +145,7 @@ it's a few hundred lines, and it uses every part above. The same in Rust with `n
 
 - **Compressed weights** (4 and 8 bits, in blocks with a scale). Each format is its own type, and they can be a module of their own later.
 - **GPUs** ([issue 68](https://github.com/jharrilim/duckstruct/issues/68)). Being in one piece is what they'd need of this.
-- **[SIMD types](https://github.com/jharrilim/duckstruct/issues/59).** With them `matmul` could be written in Duckstruct. It isn't a reason to wait.
+- **[SIMD types](https://github.com/jharrilim/duckstruct/issues/59).** They're built, and `matmul` written with them is [16 to 26% slower](simd.md#step-7-matmul-stays-in-c) with AVX-512, so it stays in C.
 
 [`Rows`](rows.md#next-to-tensors) stays: it's for a collection that grows and is searched.
 

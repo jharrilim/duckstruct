@@ -297,8 +297,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub(crate) fn join_kinds(&self, a: Kind, b: Kind) -> Option<Kind> {
     match (a, b) {
       _ if a == b => Some(a),
-      // Numbers of different types: as `number` is, an f64.
-      _ if a.is_number() && b.is_number() => Some(Kind::Number),
+      _ if a.is_number() && b.is_number() => Some(Self::number_of(&[a, b])),
       (Kind::Array(x), Kind::Array(y)) => match (self.array_elem(x), self.array_elem(y)) {
         (None, _) => Some(b),
         (_, None) => Some(a),
@@ -341,10 +340,22 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       .unwrap_or_else(|| Kind::Union(self.intern_union(vec![a, b])))
   }
 
-  /// The id of the union of `members` (flattening unions among them), registering it the
-  /// first time it's seen. Members are kept in a canonical order, so the same set is the
-  /// same union.
-  /// `kinds`, its numbers of different types made one f64 (what `number` is).
+  /// The kind that holds numbers of all these `kinds`: the one of them that has every value of the others
+  /// (an `i64`, for an `i32` and an `i64`), or else an f64, as `number` is.
+  pub(crate) fn number_of(kinds: &[Kind]) -> Kind {
+    let range = |k: &Kind| match k {
+      Kind::Num(t) if t.is_int() => Some(t.int_range()),
+      _ => None,
+    };
+    let holds = |all: &Kind, k: &Kind| match (range(all), range(k)) {
+      (Some((a, b)), Some((c, d))) => a <= c && d <= b,
+      _ => all == k,
+    };
+    let widest = kinds.iter().find(|all| kinds.iter().all(|k| holds(all, k)));
+    widest.copied().unwrap_or(Kind::Number)
+  }
+
+  /// `kinds`, its numbers of different types made one that holds them.
   fn one_number(mut kinds: Vec<Kind>) -> Vec<Kind> {
     let numbers = kinds
       .iter()
@@ -353,7 +364,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       .collect::<Vec<_>>();
     if numbers.iter().any(|k| *k != numbers[0]) {
       kinds.retain(|k| !k.is_number());
-      kinds.push(Kind::Number);
+      kinds.push(Self::number_of(&numbers));
     }
     let mut seen = Vec::new();
     kinds.retain(|k| {
@@ -364,6 +375,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     kinds
   }
 
+  /// The id of the union of `members` (flattening unions among them), registering it the
+  /// first time it's seen. Members are kept in a canonical order, so the same set is the
+  /// same union.
   pub(crate) fn intern_union(&self, members: Vec<Kind>) -> usize {
     let mut flat: Vec<Kind> = members.into_iter().flat_map(|k| self.members(k)).collect();
     flat.sort_by_key(|k| self.code(*k));

@@ -1678,6 +1678,26 @@ show(700, 300)
 }
 
 /// What `cpu.c` says of this processor is what Rust's library does.
+#[cfg(target_arch = "aarch64")]
+#[test]
+fn llvm_programs_know_their_processor() {
+  use std::arch::is_aarch64_feature_detected;
+  let kind = match (
+    is_aarch64_feature_detected!("dotprod"),
+    is_aarch64_feature_detected!("i8mm"),
+  ) {
+    (false, _) => 1,
+    (true, false) => 2,
+    (true, true) => 3,
+  };
+  let main =
+    "#include <assert.h>\n#include \"cpu.c\"\nint main(void) { assert(ds_ask_wide() == KIND); }";
+  let main = main.replace("KIND", &kind.to_string());
+  let sources = [("cpu.c", super::cpu::RUNTIME_C), ("main.c", &main)];
+  run_c_test(&sources, "undefined", &[&["-O2"]]);
+}
+
+/// What `cpu.c` says of this processor is what Rust's library does.
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn llvm_programs_know_their_processor() {

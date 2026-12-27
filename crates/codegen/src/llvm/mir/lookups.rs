@@ -59,7 +59,7 @@ fn share(func: &mut Function) {
       }
       let key = (same.of(args[0]), same.of(args[1]));
       let before = by_key.get(&key).and_then(|there| {
-        let always_run = |f: &&usize| dominators[b].contains(&found[**f].block);
+        let always_run = |f: &&usize| dominators.has(b, found[**f].block);
         there.iter().find(always_run).copied()
       });
       let Some(before) = before else {

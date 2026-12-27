@@ -1,0 +1,92 @@
+// Literals in functions whose parameters have no type written: they're the type of the numbers
+// that each call gives, as if it was known there. (`big` is over 2^53, where an `f64` has a gap.)
+
+struct Input { n: i32 }
+let input = Input::decode("{\"n\": 1}")?
+let one = input.n
+let big = 9007199254740992i64 + one as i64
+let bigs = for i in 0..2 { if i == 0 { big } else { -big - 2 } }
+let small = 0.1f32 * one as f32
+
+// In an array, and in one in it.
+f pair(x) = [1, x]
+print(pair(big))
+print(pair(one))
+print(pair(0.5))
+print(pair("a"))
+print(pair(big)[0] / 2)
+print(pair(one)[1] / 2)
+print(pair(0.5)[0] / 2)
+f with_text(x) = [0, x, "a"]
+print(with_text(big))
+print(with_text(0.5))
+print(with_text("b"))
+f rows(xs) = [[], [0] + [1], xs, [2]]
+print(rows(bigs))
+print(rows([0.5]))
+print(rows(["a"]))
+f in_parts(x) = { a: [0, x], b: (1, x) }
+print(in_parts(big))
+f tenth(x) = [0.1, x]
+print(tenth(small))
+print(tenth(0.5))
+f more(x) = x + 0.1
+print(more(small) == 0.2f32)
+print(more(0.5))
+
+// In a map and a set.
+f named(x) {
+  let m = ["a": 1, "b": x]
+  m["b"]
+}
+print(named(big))
+print(named(one) / 2)
+print(named("s"))
+f keys(x) = [1: "a", x: "b"]
+print(keys(big))
+print(keys(one + 2))
+f set(x) = [1, x].to_set()
+print(set(big))
+print(set(one))
+
+// Put together with another array.
+f before(xs) = [0, "a"] + xs
+print(before(bigs))
+print(before([0.5]))
+print(before(["b"]))
+print(before([]))
+f after(xs) = xs + [0, "a"]
+print(after(bigs))
+f both(x) = [0, "a"] + [x, 1]
+print(both(big))
+print(both(true))
+
+// What branches give, however many there are.
+f branch(x, c) = if c { 1 } else { x }
+print(branch(big, one > 5))
+print(branch(big, one > 0) / 2)
+print(branch(one, one > 0) / 2)
+f chain(x, n) = if n > 5 { x } else if n > 4 { 1 } else { 2 }
+print(chain(big, one) / 2)
+print(chain(big, 6))
+print(chain(0.5, one) / 4)
+f arrays(xs, c) = if c { [0] } else { xs }
+print(arrays(bigs, one > 5))
+print(arrays(bigs, one > 0))
+print(arrays(["a"], one > 0))
+f cases(x, n) = match n { 5 => 1, 6 => 2, _ => x }
+print(cases(big, one))
+print(cases(big, 6) / 4)
+print(cases("s", one))
+
+// The same where the types are known.
+let first = if one > 5 { 1 } else if one > 4 { 2 } else { big }
+let last = if one > 5 { big } else if one > 4 { 1 } else { 2 }
+print(first + big)
+print(last + big)
+let row = if one > 5 { [0] } else if one > 4 { [1] } else { bigs }
+print(row[0] + big)
+let case = match one { 5 => 1, 6 => 2, _ => big }
+let case_row = match one { 5 => [1], _ => bigs }
+print(case + big)
+print(case_row[0] + big)

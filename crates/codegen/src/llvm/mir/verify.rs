@@ -304,7 +304,7 @@ pub(crate) fn verify(func: &Function) -> Result<(), Vec<String>> {
       let ok = if db == at.0 {
         di < at.1
       } else {
-        dom[at.0].contains(&db)
+        dom.has(at.0, db)
       };
       if !ok {
         errors.push(format!(

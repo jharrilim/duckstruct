@@ -232,6 +232,32 @@ impl FunctionBuilder {
       .map(|i| &i.op)
   }
 
+  /// What each block that goes to the one with the parameter `var` gives for it, and the block
+  /// it's from. `None` if `var` isn't a block's parameter.
+  pub(crate) fn given_for(&self, var: Var) -> Option<Vec<(BlockId, Var)>> {
+    let mut blocks = self.func.blocks.iter().enumerate();
+    let (block, at) = blocks.find_map(|(i, b)| {
+      let at = b.params.iter().position(|p| *p == var)?;
+      Some((BlockId(i as u32), at))
+    })?;
+    let mut given = Vec::new();
+    for (i, b) in self.func.blocks.iter().enumerate() {
+      for target in b.term.targets() {
+        if target.block == block {
+          given.push((BlockId(i as u32), target.args[at]));
+        }
+      }
+    }
+    Some(given)
+  }
+
+  /// Opens a block that has ended again, for more instructions, and gives how it ended.
+  pub(crate) fn reopen(&mut self, block: BlockId) -> Terminator {
+    self.current = block;
+    let term = &mut self.func.blocks[block.0 as usize].term;
+    std::mem::replace(term, Terminator::Unset)
+  }
+
   /// End the current block.
   pub(crate) fn terminate(&mut self, term: Terminator) {
     debug_assert!(!self.is_terminated(), "block terminated twice");

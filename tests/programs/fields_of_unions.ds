@@ -1,0 +1,18 @@
+// What each of some objects, or tuples, has can be read of one that's any of them.
+struct Input { one: i32 }
+let input = Input::decode("{\"one\": 1}")?
+let one = input.one
+let big = 9007199254740992i64 + one as i64
+
+f price(o: { price: i32 } | { price: f64 }) = o.price
+print(price({ price: one }))
+print(price({ price: 0.5 }))
+f id(o: { id: i64 } | { id: string, at: i32 }) = o.id
+print(id({ id: big }))
+print(id({ id: "a", at: 2 }))
+f moved(o: { a: string, id: i32 } | { id: f64, z: string }) = o.id
+print(moved({ a: "a", id: one }))
+print(moved({ id: 0.5, z: "z" }))
+f first(t: (i64, string) | (string, string, i32)) = t.0
+print(first((big, "a")))
+print(first(("b", "c", 1)))

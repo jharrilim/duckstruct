@@ -1,3 +1,4 @@
+use super::numbers::holds_flexible;
 use super::*;
 use diagnostics::Diagnostic;
 
@@ -145,6 +146,8 @@ impl TyCheck {
         let then_calls = self.unguessed_calls;
         let else_branch = self.infer_narrowed(scope, else_branch, &narrowed.otherwise, module_map);
         let else_calls = self.unguessed_calls;
+        let settled = self.settle_arms(vec![then_branch, else_branch], span);
+        let (then_branch, else_branch) = (settled[0], settled[1]);
         let then_ty = self.ty_db.expr(&then_branch).ty();
         let else_ty = self.ty_db.expr(&else_branch).ty();
         // A branch that isn't known for calling the function it's in, with no guess yet for
@@ -176,6 +179,8 @@ impl TyCheck {
         } else if left_out(&else_ty, else_calls > then_calls, &then_ty) {
           self.left_out_branches += 1;
           then_ty.clone()
+        } else if self.is_reported_mix(&then_branch) || self.is_reported_mix(&else_branch) {
+          Ty::Error
         } else if matches!(then_ty, Ty::Generic) || matches!(else_ty, Ty::Generic) {
           Ty::Generic
         } else {
@@ -446,6 +451,13 @@ impl TyCheck {
     let may_grow = fold_params
       .and(init_ty.as_ref())
       .is_some_and(|t| self.fold_start(t) == *t && self.holds_variant(t));
+    // An array, which the body may put others with: `[0]`, given `i64`s, or strings.
+    // (Declared to hold any `number`s.)
+    let any_number = self.holds_any_number.contains(body);
+    let grows = fold_params
+      .and(init_ty.as_ref())
+      .filter(|t| !t.is_empty_array() && !Self::holds_empty_array(t))
+      .is_some_and(|t| Self::holds_array(t) && !t.has_unknown());
     // Starting from `[:]`, it's the map the body makes of it, learned the same way.
     if let Some(start) = fold_params
       .and(init_ty.as_ref())
@@ -456,6 +468,7 @@ impl TyCheck {
           || Self::holds_empty_array(s)
           || start_held.is_some()
           || self.holds_variant(s)
+          || grows
       })
     {
       // Checked with what's known so far until that settles: a step may give a type
@@ -466,8 +479,10 @@ impl TyCheck {
       acc_ty = Self::keeping_empty(&start.deconst(), &start);
       // What it was before its `[]`s that nothing was learned of were taken to hold nothing.
       let mut unlearned: Option<Ty> = None;
+      let literals = grows && acc_init_typed.is_some_and(|init| self.has_literals(&init));
       for _ in 0..6 {
         let reported = self.diagnostics.bundle.items.len();
+        let errors = self.diagnostics.errors_found;
         let shadows = self.local_shadows;
         let start_of_check = self.start_check();
         self.loop_scopes.push(LoopScope {
@@ -475,6 +490,7 @@ impl TyCheck {
           so_far: Some(acc_ty.clone()),
           maps: false,
         });
+        self.learning_loops += 1;
         let (where_first, first) = self.infer_for_shaped_subexprs(
           scope,
           &bind_name,
@@ -487,6 +503,7 @@ impl TyCheck {
           for_ast,
           module_map,
         );
+        self.learning_loops -= 1;
         let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
         let given = Ty::union(breaks.iter().cloned().chain([self.ty_db.expr(&first).ty()]));
         let next = if !may_grow && Self::variants_of(&start, &given) {
@@ -502,16 +519,30 @@ impl TyCheck {
         };
         // (A `[]` this said nothing of stays one, too.)
         let next = Self::keeping_empty(&next.deconst(), &next);
+        let next = match grows {
+          true => {
+            let given = self.ty_db.expr(&first).ty().deconst();
+            Some(given)
+              .filter(|given| Self::has_all_of(given, &acc_ty))
+              .and_then(|given| Self::with_added(&start, literals, any_number, &acc_ty, &given))
+              .unwrap_or(next)
+          }
+          false => next,
+        };
+        // (Without the literals it starts from as they were by themselves, as above.)
+        let given = self.ty_db.expr(&first).ty();
+        let given = match mixes::mixed(&[&given]) {
+          Some(_) if literals => mixes::but_for(&given, &start.deconst()).unwrap_or(given),
+          _ => given,
+        };
         // What the start may be, or hold, when that's what the body gives.
         let next = start_held
           .as_ref()
-          .filter(|_| !Self::state_takes(&next, &self.ty_db.expr(&first).ty()))
+          .filter(|_| !Self::state_takes(&next, &given))
           .and_then(|held| self.more_than(held, &next))
           .unwrap_or(next);
         let next = if may_grow {
-          self
-            .grown(&next, &self.ty_db.expr(&first).ty())
-            .unwrap_or(next)
+          self.grown(&next, &given).unwrap_or(next)
         } else {
           next
         };
@@ -521,6 +552,7 @@ impl TyCheck {
           || start_held.is_some()
           || start.has_open_map()
           || Self::holds_empty_array(&start)
+          || grows
         {
           next == acc_ty
         } else {
@@ -531,6 +563,7 @@ impl TyCheck {
         let nothing = Self::holding_nothing(&next, &start).filter(|_| is_settled);
         if let (None, Some(nothing)) = (&unlearned, nothing) {
           self.diagnostics.bundle.items.truncate(reported);
+          self.diagnostics.errors_found = errors;
           self.local_shadows = shadows;
           unlearned = Some(std::mem::replace(&mut acc_ty, nothing));
           continue;
@@ -540,6 +573,7 @@ impl TyCheck {
           .filter(|_| Self::still_nothing(&next, &start))
         {
           self.diagnostics.bundle.items.truncate(reported);
+          self.diagnostics.errors_found = errors;
           self.local_shadows = shadows;
           acc_ty = before.clone();
           break;
@@ -549,6 +583,7 @@ impl TyCheck {
           break;
         }
         self.diagnostics.bundle.items.truncate(reported);
+        self.diagnostics.errors_found = errors;
         self.local_shadows = shadows;
         if is_settled {
           break;
@@ -557,6 +592,14 @@ impl TyCheck {
       }
     }
     let mut known_acc_ty = acc_ty.clone();
+    // What it starts from is of the type it grew to (`[0]`, of `i64`s).
+    let acc_init_typed = match (acc_init_typed, acc_init) {
+      (Some(typed), Some(init)) if grows => {
+        let span = self.hir_db.get_expr(init).span();
+        Some(self.convert_to(typed, &known_acc_ty, span))
+      }
+      (typed, _) => typed,
+    };
     let (reported_before_body, mut where_shaped, mut body_shaped, mut shaped_breaks) = settled
       .unwrap_or_else(|| {
         // A plain loop's bare `break` gives the array so far, which is already the loop's
@@ -612,8 +655,10 @@ impl TyCheck {
         (where_shaped, body_shaped, breaks)
       };
       let before = self.diagnostics.bundle.items.len();
+      let errors = self.diagnostics.errors_found;
       let (_, others, _) = check(self, Ty::array_of(Ty::Never));
       self.diagnostics.bundle.items.truncate(before);
+      self.diagnostics.errors_found = errors;
       self.local_shadows = shadows;
       let others = self.ty_db.expr(&others).ty().deconst();
       let says = matches!(&others, Ty::Array(a) if !matches!(a.element(), Ty::Never));
@@ -632,6 +677,7 @@ impl TyCheck {
           // It doesn't hold for all of the body: as it was.
           self.diagnostics.bundle.items.truncate(reported_before_body);
           self.diagnostics.bundle.items.extend(reported);
+          self.diagnostics.errors_found = errors;
         }
       }
     }
@@ -789,11 +835,23 @@ impl TyCheck {
       self.names.for_one -= 1;
       self.diagnostics.quiet_warnings -= 1;
     }
+    // (A literal it starts from isn't of the type it was by itself.)
+    if grows
+      && determinate_ty
+        .as_ref()
+        .is_some_and(|ty| mixes::mixed(&[&ty.deconst()]).is_some())
+    {
+      determinate_ty = None;
+    }
     // The body as checked for any element (what the program runs), whose type must be the
     // accumulator's even when the elements are known: a step the elements alone would
     // allow may have left out a `match` case the body needs.
     let checked = {
-      let body_ty = self.ty_db.expr(&body_shaped).ty().clone();
+      let body_ty = match self.ty_db.expr(&body_shaped).ty().clone() {
+        // Reported, where the body puts numbers of two types together.
+        ty if !any_number && mixes::newly_mixed(&ty, &known_acc_ty) => Ty::Error,
+        ty => ty,
+      };
       let normal = match &acc_init_typed {
         // A plain loop: an array of its body's values. (One that always breaks ends with
         // none; one whose body gives nothing gives nothing.)
@@ -808,6 +866,7 @@ impl TyCheck {
         Some(init_idx) => {
           let init_ty = match &start_held {
             Some(_) => known_acc_ty.clone(),
+            None if grows => known_acc_ty.clone(),
             None => self.ty_db.expr(init_idx).ty().clone(),
           };
           let start = self.fold_start(&init_ty);
@@ -843,9 +902,10 @@ impl TyCheck {
               && Self::state_takes(&known_acc_ty, &body_ty))
           {
             self.state_given(&known_acc_ty, &body_ty)
-          } else if matches!(init_ty, Ty::Generic) {
+          } else if matches!(init_ty, Ty::Generic) || matches!(body_ty, Ty::Generic) {
             // A parameter with no type written: a call says what it is, and is checked. (What
-            // the body gives can go by that, too: `a + 1` is a string if `a` is.)
+            // the body gives can go by that, too: `a + 1` is a string if `a` is. And so can the
+            // body alone: `[0] + xs`.)
             Ty::Generic
           } else if !init_ty.type_eq(&body_ty) || !Self::state_takes(&known_acc_ty, &body_ty) {
             let (message, label) = if from_first {
@@ -1056,15 +1116,19 @@ impl TyCheck {
     // numbers): the body is checked with what's known so far until that settles, keeping
     // only what the last check reports.
     // (That check, when it can stand for the one after, as in a fold.)
+    let any_number = self.holds_any_number.contains(body);
     let mut settled = None;
     if state.is_some() {
       // Whether the body has been checked with an array that holds nothing yet, for what its
       // branches say of the elements that don't read them from it (as in a fold).
       let mut held_nothing = false;
+      let literals = init.is_some_and(|init| self.has_literals(&init));
       for check in 0..6 {
         let reported = self.diagnostics.bundle.items.len();
+        let errors = self.diagnostics.errors_found;
         let shadows = self.local_shadows;
         let start_of_check = self.start_check();
+        self.learning_loops += 1;
         let parts = self.infer_while_parts(
           scope,
           condition,
@@ -1075,6 +1139,7 @@ impl TyCheck {
           while_ast,
           module_map,
         );
+        self.learning_loops -= 1;
         let body_typed = parts.1;
         // A `break`'s value ends the loop rather than becoming the state.
         let gives = self.ty_db.expr(&body_typed).ty().deconst();
@@ -1109,6 +1174,9 @@ impl TyCheck {
           {
             Some(self.enum_like(start, &gives).deconst())
           }
+          Some(start) if Self::holds_array(start) && Self::has_all_of(&gives, &known) => {
+            Self::with_added(start, literals, any_number, &known, &gives)
+          }
           // What's not known takes what the body gives (`|[]|`, then `[number]`).
           _ if matches!(known, Ty::Generic)
             || (Self::unknown_elements(&known) && matches!(gives, Ty::Array(_))) =>
@@ -1134,6 +1202,7 @@ impl TyCheck {
           break;
         }
         self.diagnostics.bundle.items.truncate(reported);
+        self.diagnostics.errors_found = errors;
         self.local_shadows = shadows;
         match next {
           Some(next) => state_ty = Some(next),
@@ -1168,9 +1237,19 @@ impl TyCheck {
         )),
       );
     }
-    let body_ty = self.ty_db.expr(&body_typed).ty();
+    let body_ty = match self.ty_db.expr(&body_typed).ty() {
+      ty if !any_number
+        && state_ty
+          .as_ref()
+          .is_some_and(|state| mixes::newly_mixed(&ty, state)) =>
+      {
+        Ty::Error
+      }
+      ty => ty,
+    };
     let kept_state_ty = state_ty.clone().unwrap_or(Ty::Void);
     let ty = match state_ty {
+      Some(_) if matches!(body_ty, Ty::Error) => Ty::Error,
       Some(state_ty) => {
         let fits = matches!(body_ty, Ty::Never | Ty::Error | Ty::Generic)
           || matches!(state_ty, Ty::Error | Ty::Generic)
@@ -1239,6 +1318,14 @@ impl TyCheck {
         }
         Ty::Void
       }
+    };
+    // What it starts from is of the type it grew to (`[0]`, of `i64`s).
+    let init = match (init, state) {
+      (Some(typed), Some((_, written))) if Self::holds_array(&kept_state_ty) => {
+        let span = self.hir_db.get_expr(written).span();
+        Some(self.convert_to(typed, &kept_state_ty, span))
+      }
+      (init, _) => init,
     };
     self.ty_db.alloc(TypedExpr::While {
       condition: condition_typed,
@@ -1552,6 +1639,115 @@ impl TyCheck {
       (Ty::Union(_) | Ty::Object(None), _) => state.clone(),
       _ if self.holds_variant(state) => state.clone(),
       _ => given.deconst(),
+    }
+  }
+
+  /// Whether what's in the arrays of `known` may all be in those of `given`, each of as many types
+  /// or more, and the rest of them is of one type.
+  fn has_all_of(given: &Ty, known: &Ty) -> bool {
+    match (given, known) {
+      (Ty::Array(given), Ty::Array(known)) => {
+        let (given, known) = (given.element(), known.element());
+        let given = given.members();
+        let in_given = |k: &Ty| given.iter().any(|g| Self::has_all_of(g, k));
+        known.members().iter().all(in_given)
+      }
+      (Ty::Tuple(given), Ty::Tuple(known)) => {
+        let mut parts = given.iter().zip(known);
+        given.len() == known.len() && parts.all(|(g, k)| Self::has_all_of(g, k))
+      }
+      (Ty::Object(Some(given)), Ty::Object(Some(known))) => {
+        let has =
+          |(name, k): (&String, &Ty)| given.get(name).is_some_and(|g| Self::has_all_of(g, k));
+        given.len() == known.len() && known.iter().all(has)
+      }
+      _ => known.type_eq(given),
+    }
+  }
+
+  /// Whether `ty` is an array, or a tuple or an object with one in it.
+  fn holds_array(ty: &Ty) -> bool {
+    match ty {
+      Ty::Array(_) => true,
+      Ty::Tuple(of) => of.iter().any(Self::holds_array),
+      Ty::Object(Some(fields)) => fields.values().any(Self::holds_array),
+      _ => false,
+    }
+  }
+
+  /// What each of `tys`, an array's elements, is [`Self::without_values`].
+  fn one_without_values(tys: &[Ty]) -> Ty {
+    let mut each: Vec<Ty> = Vec::new();
+    for ty in tys.iter().map(Self::without_values) {
+      if !each.contains(&ty) {
+        each.push(ty);
+      }
+    }
+    // (Whole literals and decimals are all decimals.)
+    if each.iter().all(Ty::is_untyped_number) {
+      each.sort_by_key(|t| t.num_ty() != Some(crate::typed_hir::NumTy::Float));
+      each.truncate(1);
+    }
+    match each.len() {
+      1 => each.remove(0),
+      _ => Ty::union(each),
+    }
+  }
+
+  /// `ty` with no value known, and each number written with no type still without one.
+  fn without_values(ty: &Ty) -> Ty {
+    match ty {
+      Ty::Number(t, _) => Ty::Number(*t, None),
+      Ty::Tuple(of) => Ty::Tuple(of.iter().map(Self::without_values).collect()),
+      Ty::Object(Some(fields)) => Ty::Object(Some(
+        fields
+          .iter()
+          .map(|(name, ty)| (name.clone(), Self::without_values(ty)))
+          .collect(),
+      )),
+      Ty::Array(ArrayTy::Elements(of)) if !of.is_empty() => {
+        Ty::array_of(Self::one_without_values(of))
+      }
+      ty => ty.deconst(),
+    }
+  }
+
+  /// What a loop's array, which starts as `start` and is `known` to be of this type so far, is
+  /// when the body gives it as `gives`: of what's in both. If it starts from
+  /// literals (`[0]`), they're what the others are, which a check with them as they are says.
+  fn with_added(
+    start: &Ty,
+    literals: bool,
+    any_number: bool,
+    known: &Ty,
+    gives: &Ty,
+  ) -> Option<Ty> {
+    let settled = start.deconst();
+    let flexible = literals || holds_flexible(start);
+    // (Numbers that don't mix: said of what the body puts together. But the literals it starts
+    // from are what's put with them.)
+    let unmixed = |ty: Ty| match mixes::mixed(&[&ty]) {
+      None => Some(ty),
+      _ if any_number => Some(ty),
+      Some(_) if flexible => mixes::but_for(&ty, &settled),
+      Some(_) => None,
+    };
+    let open = holds_flexible(start).then(|| Self::without_values(start));
+    if open.as_ref() == Some(known) {
+      let met = gives.deconst();
+      return match Ty::assignable_from(start, &met) {
+        true => unmixed(met),
+        false => unmixed(settled.join(gives)?),
+      };
+    }
+    // (What it gives has all that's known.)
+    let both = match mixes::mixed(&[gives]) {
+      Some(_) => gives.clone(),
+      None => known.join(gives).unwrap_or_else(|| gives.clone()),
+    };
+    match open.filter(|open| *open != settled) {
+      Some(open) if both != *known && *known == settled => Some(open),
+      _ => unmixed(both),
     }
   }
 

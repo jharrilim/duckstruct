@@ -14,15 +14,19 @@ use super::string_methods::e;
 /// The C source, compiled and linked into each program that asks.
 pub const RUNTIME_C: &str = include_str!("cpu.c");
 
-/// Its function: 4 if there's AVX-512, 3 if there's AVX2 and AVX-VNNI, 2 if there's only AVX2, and 1 if none.
+/// Its function: 4 if there's AVX-512, 3 if there's AVX2 and AVX-VNNI, 2 if there's only AVX2, and 1 if none. On ARM, 3 if
+/// there's `i8mm`, 2 if there's only `dotprod`, and 1 if neither.
 pub(crate) const ASK: &str = "ds_ask_wide";
 /// What it said, or 0 before it's asked.
 const WIDE: &str = "ds_wide";
 const HAS_WIDE: &str = "ds_has_wide";
 
-/// Whether the architecture has processors with more, that this knows to ask for. (Programs are
+/// Whether the architecture has processors with wider registers, that this knows to ask for. (Programs are
 /// only built for the one `ds` runs on.)
 pub(crate) const MAY_HAVE_WIDE: bool = cfg!(target_arch = "x86_64");
+
+/// Whether it has some that only do products of bytes faster, in the registers that all have.
+pub(crate) const MAY_HAVE_PRODUCTS: bool = cfg!(target_arch = "aarch64");
 
 /// Has LLVM use all that a processor with `wide` has in `f`.
 pub(crate) fn widen(context: &Context, f: FunctionValue, wide: Wide) {
@@ -32,6 +36,8 @@ pub(crate) fn widen(context: &Context, f: FunctionValue, wide: Wide) {
     Wide::W512 => {
       "+avx2,+fma,+popcnt,+avx512f,+avx512dq,+avx512bw,+avx512vl,+avx512vbmi,+avx512vnni"
     }
+    Wide::Dot => "+dotprod",
+    Wide::I8mm => "+dotprod,+i8mm",
   };
   let attributes = [
     context.create_string_attribute("target-features", features),
@@ -52,11 +58,12 @@ pub(crate) fn widen_apart(context: &Context, f: FunctionValue, wide: Wide) {
 }
 
 /// What the names of the functions that the backend writes for itself (`ds_set_...`) have in them where they're for
-/// processors with `wide` (see `LlvmGenerator::code`).
+/// processors with `wide` (see `LlvmGenerator::code`): nothing, where the registers are those that all have.
 pub(crate) fn mark(wide: Wide) -> &'static str {
   match wide {
     Wide::W256 | Wide::W256Vnni => "_avx2",
     Wide::W512 => "_avx512",
+    Wide::Dot | Wide::I8mm => "",
   }
 }
 
@@ -116,8 +123,8 @@ pub(crate) fn has_wide<'ctx>(
     None => define(context, module)?,
   };
   let least = match wide {
-    Wide::W256 => 2,
-    Wide::W256Vnni => 3,
+    Wide::W256 | Wide::Dot => 2,
+    Wide::W256Vnni | Wide::I8mm => 3,
     Wide::W512 => 4,
   };
   let least = context.i32_type().const_int(least, false);

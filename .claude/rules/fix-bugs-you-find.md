@@ -1,0 +1,1 @@
+../../.cursor/rules/fix-bugs-you-find.mdc

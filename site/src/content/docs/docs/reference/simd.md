@@ -186,7 +186,7 @@ Only vectors of `u8`s have it. `O` is a vector of as many `i8`s, and `S` one of 
 gives an `i32x16`. The sums are exact, and always fit.
 
 Dot products of bytes are what most of a language model's work is, once its weights are made small. Processors with AVX-512 do 64 products at once, with one
-instruction, and those with AVX-VNNI 32.
+instruction, and those with AVX-VNNI 32. ARM's with `i8mm` do 16, such as Apple's since the M2.
 
 ```duckstruct
 use simd::{ i32x16, i8x64, u8x64 }
@@ -1050,7 +1050,10 @@ AVX-512. Calling it goes to the one for the processor that the program is on. Th
   or an array, as `distance` does.
 - **At the top level,** everything is made as many times if there's a loop with vectors in it.
 - **An `async` function,** or a top level that awaits, is only made for any processor. Have it call a function that has the loop.
-- **A [dev build](../../cli/#profiles),** as `ds run` makes, is only for any processor, so `mul_add` rounds twice there.
+- **A [dev build](../../cli/#profiles),** as `ds run` makes, is only for any processor, so `mul_add` rounds twice there on x86-64.
+
+On ARM, every processor has the same registers, of 128 bits. There, only a function that uses `dot4` is made three times: for any processor, for those
+with `dotprod`, and for those with `i8mm`.
 
 ### As text and JSON
 

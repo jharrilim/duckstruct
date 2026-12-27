@@ -53,10 +53,11 @@ Duckstruct.Lib.Primitive.Map =
     // A key as text that only an equal one has: each part says what it is, and how long.
     function textOf(key) {
       switch (typeof key) {
+        // (An equal `i64` is a `BigInt`, and the same key.)
         case "number":
           return "n" + (key === 0 ? 0 : key) + ";";
         case "bigint":
-          return "i" + key + ";";
+          return "n" + key + ";";
         case "string":
           return "s" + key.length + ":" + key;
         case "boolean":
@@ -79,7 +80,19 @@ Duckstruct.Lib.Primitive.Map =
       if (typeof key === "object") {
         return store.texts === null ? undefined : store.texts.get(textOf(key));
       }
-      return store.places.get(key);
+      var at = store.places.get(key);
+      if (at !== undefined || !(typeof key === "bigint" ? store.numbers : store.bigints)) return at;
+      return store.places.get(otherSize(key));
+    }
+
+    // The number `key` as the type of number it isn't: an `i64` or a `u64` is a `BigInt`, and
+    // the others a number, though equal ones are the same key. Only where there's one.
+    function otherSize(key) {
+      if (typeof key === "bigint") {
+        var n = Number(key);
+        return n == key ? n : undefined;
+      }
+      return Number.isInteger(key) ? BigInt(key) : undefined;
     }
 
     function setPlace(store, key, at) {
@@ -88,11 +101,20 @@ Duckstruct.Lib.Primitive.Map =
         store.texts.set(textOf(key), at);
       } else {
         store.places.set(key, at);
+        if (typeof key === "number") store.numbers = true;
+        else if (typeof key === "bigint") store.bigints = true;
       }
     }
 
     function storeOf(entries) {
-      var store = { entries: entries, places: new Map(), texts: null };
+      // (`numbers`, `bigints`: whether there may be keys that are.)
+      var store = {
+        entries: entries,
+        places: new Map(),
+        texts: null,
+        numbers: false,
+        bigints: false,
+      };
       for (var i = 0; i < entries.length; i++) {
         if (entries[i] !== null) setPlace(store, entries[i].key, i);
       }

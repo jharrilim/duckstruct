@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use tycheck::typed_hir::NumTy;
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{
@@ -27,6 +28,7 @@ use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
 mod channels;
 mod json;
+mod literals;
 mod maps;
 mod text;
 mod threads;
@@ -136,6 +138,9 @@ struct Lowerer<'g, 't> {
   /// arrives where branches join. Of the function being lowered: a `Var` is a number in
   /// its own function (`in_own_function`).
   nevers: HashSet<Var>,
+  /// The kinds of numbers in arrays that were put together with others, in the order met: what
+  /// a loop's array should have started as (`Lowerer::holds_both`).
+  joined_numbers: Vec<(Kind, Kind)>,
   /// Expressions whose value nothing uses (statements): a plain loop there builds no
   /// array of its body's values.
   discarded: HashSet<TypedDatabaseIdx>,
@@ -315,6 +320,7 @@ fn lower_with<'g>(
     coercing: std::cell::RefCell::new(Vec::new()),
     loops: Vec::new(),
     nevers: HashSet::new(),
+    joined_numbers: Vec::new(),
     discarded: HashSet::new(),
     let_go: HashSet::new(),
     block_methods: HashMap::new(),
@@ -1888,6 +1894,13 @@ impl Lowerer<'_, '_> {
       .map(|v| b.kind(*v))
       .reduce(|a, k| self.generator.join_or_union(a, k));
     if let Some(kind) = elem {
+      // (As where two arrays of them are joined.)
+      let numbers: Vec<Kind> = elems.iter().map(|v| b.kind(*v)).collect();
+      for pair in numbers.windows(2) {
+        if pair[0] != pair[1] && pair.iter().all(|k| k.is_number()) {
+          self.joined_numbers.push((pair[0], pair[1]));
+        }
+      }
       for v in elems.iter_mut() {
         *v = self.coerce(b, *v, kind)?;
       }
@@ -2297,6 +2310,20 @@ impl Lowerer<'_, '_> {
       return None;
     }
     Some(Self::number_op(to, fitted))
+  }
+
+  /// The kind that numbers of kinds `a` and `b` are worked out in, where one is an `i64` or a `u64`. The
+  /// checker has nothing but a literal be put with those: one that's an `i32` here (or an `i64`, if
+  /// it's larger), and the other's type in the function's body. Numbers of any two types can be
+  /// `compared`, though, so then it's one that has the values of both.
+  fn literal_meets(a: Kind, b: Kind, compared: bool) -> Option<Kind> {
+    let [i32, i64, u64] = [NumTy::I32, NumTy::I64, NumTy::U64].map(Kind::Num);
+    let is = |x: Kind, y: Kind| (a, b) == (x, y) || (a, b) == (y, x);
+    match () {
+      _ if is(i32, i64) => Some(i64),
+      _ if !compared && (is(i32, u64) || is(i64, u64)) => Some(u64),
+      _ => None,
+    }
   }
 
   /// `v`, a number, as one of kind `to` (unchanged when it is one already).
@@ -3001,6 +3028,7 @@ impl Lowerer<'_, '_> {
         for v in vals {
           elems.push(self.expr(b, v, scope)?);
         }
+        let elems = self.settle_together(b, vals, elems);
         self.make_array(b, elems)
       }
       TypedExpr::Map { entries, ty } => self.make_map(b, entries, ty, scope),
@@ -3220,6 +3248,7 @@ impl Lowerer<'_, '_> {
       return Ok(None);
     }
     let mut results: Vec<(BlockId, Var)> = Vec::new();
+    let mut bodies: Vec<(TypedDatabaseIdx, Var)> = Vec::new();
     let mut exhaustive = false;
     for case in fitting {
       // Where the value goes when this case doesn't take it: the next case. Made when the
@@ -3347,6 +3376,7 @@ impl Lowerer<'_, '_> {
       }
       let result = self.expr(b, &case.body, &case_scope)?;
       results.push((b.current(), result));
+      bodies.push((case.body, result));
       match next {
         Some(next) => b.switch_to(next),
         None => {
@@ -3358,6 +3388,10 @@ impl Lowerer<'_, '_> {
     // Every fitting case needed more elements than the array has.
     if !exhaustive {
       b.terminate(super::Terminator::Abort);
+    }
+    let meets = self.arms_meet(b, &bodies);
+    for ((end, v), to) in results.iter_mut().zip(meets) {
+      *v = self.literal_at(b, *end, *v, to);
     }
     let results = self.arriving(b, results);
     if results.is_empty() {
@@ -3406,8 +3440,26 @@ impl Lowerer<'_, '_> {
       });
     }
 
+    if matches!(op, BinaryOp::Add) && [lhs, rhs].iter().any(|side| self.is_part_untyped(side)) {
+      let [l, r] = self.part_untyped_sides(b, [lhs, rhs], scope)?;
+      return self.binary_vars(b, op, l, r);
+    }
     let l = self.expr(b, lhs, scope)?;
     let r = self.expr(b, rhs, scope)?;
+    if matches!(
+      (op, b.kind(l), b.kind(r)),
+      (BinaryOp::Add, Kind::Array(_), Kind::Array(_))
+    ) {
+      let sides = self.settle_together(b, &[*lhs, *rhs], vec![l, r]);
+      return self.binary_vars(b, op, sides[0], sides[1]);
+    }
+    // (`x + 0.1`, `x` an `f32`. One that's the same in any type is as good later.)
+    let small =
+      |v: Var| b.kind(v).num_ty().is_some_and(|t| t.is_float()) && b.kind(v) != Kind::Number;
+    if small(l) != small(r) && b.kind(l).is_number() && b.kind(r).is_number() {
+      let sides = self.settle_together(b, &[*lhs, *rhs], vec![l, r]);
+      return self.binary_vars(b, op, sides[0], sides[1]);
+    }
     self.binary_vars(b, op, l, r)
   }
 
@@ -3582,6 +3634,11 @@ impl Lowerer<'_, '_> {
           (l, b.emit(lk, c))
         } else if let Some(c) = Self::constant_as(b, l, rk) {
           (b.emit(rk, c), r)
+        } else if let Some(of) = Self::literal_meets(lk, rk, cmp.is_some()) {
+          (
+            self.convert_number(b, l, of)?,
+            self.convert_number(b, r, of)?,
+          )
         } else {
           (
             self.convert_number(b, l, Kind::Number)?,
@@ -3621,24 +3678,31 @@ impl Lowerer<'_, '_> {
         let kind = match (self.generator.array_elem(x), self.generator.array_elem(y)) {
           // Different kinds of elements: an array of their union (`[1] + ["a"]`).
           (Some(a), Some(c)) if a != c => {
+            if a.is_number() && c.is_number() {
+              self.joined_numbers.push((a, c));
+            }
             let elem = self.generator.join_or_union(a, c);
             Kind::Array(self.generator.intern_array(Some(elem)))
           }
           (None, Some(_)) => b.kind(r),
           _ => b.kind(l),
         };
-        let (l, r) = match kind {
-          Kind::Array(arr)
-            if matches!(self.generator.array_elem(arr), Some(Kind::Map(_)))
-              || self
-                .generator
-                .array_elem(arr)
-                .is_some_and(|k| k.is_number()) =>
-          {
-            (self.coerce(b, l, kind)?, self.coerce(b, r, kind)?)
+        // (Elements that go into the new array's as they are needn't be converted first.)
+        let elem = self.array_elem(kind)?;
+        let goes_in = |v: Var| match (self.array_elem(b.kind(v)), elem) {
+          (Ok(Some(own)), Some(elem)) => {
+            own == elem || matches!(elem, Kind::Union(_)) && self.fits_in(own, elem)
           }
-          _ => (l, r),
+          _ => true,
         };
+        let as_they_are = [l, r].map(goes_in);
+        let mut sides = [l, r];
+        for (side, as_it_is) in sides.iter_mut().zip(as_they_are) {
+          if !as_it_is {
+            *side = self.coerce(b, *side, kind)?;
+          }
+        }
+        let [l, r] = sides;
         Ok(b.emit(kind, Op::ArrayJoin(l, r)))
       }
       // `xs == []`: an array whose elements' kind isn't known has none, so it's equal to
@@ -4213,6 +4277,9 @@ impl Lowerer<'_, '_> {
         _ => self.never_value(b),
       });
     }
+    let meets = self.arms_meet(b, &[(*then_branch, then_v), (*else_branch, else_v)]);
+    let then_v = self.literal_at(b, then_end, then_v, meets[0]);
+    let else_v = self.literal_at(b, else_end, else_v, meets[1]);
     let kind = self.join_or_union_branches(b, then_v, else_v);
     let result = b.block_param(join, kind, None);
     // Each side becomes the joined kind (a union, if they differ).
@@ -8869,7 +8936,9 @@ impl Lowerer<'_, '_> {
     // `|[]|`, an array of nothing yet, where the loop's type doesn't say what it holds: what
     // the body builds does, and the loop starts again from an array of that.
     let empty_start = self.starts_from_empty_array(&lp);
-    self.starting_again(b, empty_start || adds_others, |this, b, start| {
+    let may_widen = lp.acc_init.is_some_and(|init| self.may_be_numbers(init));
+    let may = empty_start || adds_others || may_widen;
+    self.starting_again(b, may, |this, b, start| {
       this.for_loop_from(b, &lp, scope, start)
     })
   }
@@ -9056,8 +9125,9 @@ impl Lowerer<'_, '_> {
     let Some(elem) = elem else {
       return Ok(Ok(init));
     };
+    let first_try = start.is_none();
     let init = match start {
-      Some(kind) => self.coerce(b, init, kind)?,
+      Some(kind) => self.numbers_as(b, init, kind)?,
       None => init,
     };
     // The accumulator's kind is fixed here, before the body is lowered: a union of the
@@ -9092,6 +9162,14 @@ impl Lowerer<'_, '_> {
         self.convert_number(b, init, whole)?
       }
       Some(whole) if starts_empty => self.coerce(b, init, whole)?,
+      // An array of them, too (`|[0]|`, for one of `i64`s).
+      Some(whole)
+        if lp.acc_init.is_some()
+          && first_try
+          && self.are_arrays_of_other_numbers(b.kind(init), whole) =>
+      {
+        self.numbers_as(b, init, whole)?
+      }
       // The loop's kind itself, when the start converts into it (`Result::Ok` of a `Cat`
       // into one of a `Cat | Dog`).
       Some(whole)
@@ -9153,6 +9231,7 @@ impl Lowerer<'_, '_> {
       b.branch(keep, (kept, vec![]), (step, vec![acc]));
       b.switch_to(kept);
     }
+    let met = self.joined_numbers.len();
     self.loops.push(LoopExits {
       so_far: acc,
       closings: self.closings.len(),
@@ -9193,6 +9272,13 @@ impl Lowerer<'_, '_> {
       }
       _ => acc,
     };
+    if lp.fold_acc.is_some()
+      && !self.is_said(lp.ty, acc_kind, lp.body)
+      && self.is_too_narrow(acc_kind, b.kind(value))
+    {
+      let init = lp.acc_init.map(|e| (*e, init)).filter(|_| first_try);
+      return Ok(Err(self.holds_both(b, acc_kind, b.kind(value), init, met)));
+    }
     // A body that always `break`s never goes on to the next element.
     let (value, body_kind) = if self.nevers.contains(&value) {
       b.terminate(super::Terminator::Abort);
@@ -9384,7 +9470,8 @@ impl Lowerer<'_, '_> {
     ty: &Ty,
     scope: &Scope,
   ) -> Result<Var, String> {
-    self.starting_again(b, false, |this, b, start| {
+    let may = state.is_some_and(|(_, init)| self.may_be_numbers(init));
+    self.starting_again(b, may, |this, b, start| {
       this.while_loop_from(b, condition, state, state_ty, body, ty, scope, start)
     })
   }
@@ -9408,7 +9495,7 @@ impl Lowerer<'_, '_> {
       None => b.emit(Kind::Number, Op::Number(0.0)),
     };
     let init = match start {
-      Some(kind) => self.coerce(b, init, kind)?,
+      Some(kind) => self.numbers_as(b, init, kind)?,
       None => init,
     };
     // The state's kind is fixed before the body is lowered: the one its type gives, when
@@ -9416,6 +9503,15 @@ impl Lowerer<'_, '_> {
     let init = match self.generator.kind_from_ty(state_ty) {
       Some(whole)
         if state.is_some()
+          && start.is_none()
+          && self.are_arrays_of_other_numbers(b.kind(init), whole) =>
+      {
+        self.numbers_as(b, init, whole)?
+      }
+      Some(whole)
+        if state.is_some()
+          && !self.are_arrays_of_other_numbers(b.kind(init), whole)
+          && !start.is_some_and(|kind| self.is_too_narrow(whole, kind))
           && whole != b.kind(init)
           && (self.fits_in(b.kind(init), whole) || self.goes_in(b.kind(init), whole)) =>
       {
@@ -9445,6 +9541,7 @@ impl Lowerer<'_, '_> {
     b.branch(go, (body_bb, vec![]), (finished, vec![s]));
 
     b.switch_to(body_bb);
+    let met = self.joined_numbers.len();
     self.loops.push(LoopExits {
       so_far: s,
       closings: self.closings.len(),
@@ -9461,6 +9558,17 @@ impl Lowerer<'_, '_> {
         s
       } else if let Some(wider) = self.filled_map(state_kind, b.kind(value)) {
         return Ok(Err(wider));
+      } else if !self.is_said(state_ty, state_kind, body)
+        && self.is_too_narrow(state_kind, b.kind(value))
+      {
+        let init = state.map(|(_, e)| (*e, init)).filter(|_| start.is_none());
+        return Ok(Err(self.holds_both(
+          b,
+          state_kind,
+          b.kind(value),
+          init,
+          met,
+        )));
       } else if b.kind(value) == state_kind {
         value
       } else if self.fits_in(b.kind(value), state_kind) || self.goes_in(b.kind(value), state_kind) {

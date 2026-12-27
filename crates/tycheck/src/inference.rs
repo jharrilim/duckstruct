@@ -5,6 +5,7 @@
 mod access;
 mod annotations;
 mod arguments;
+mod arms;
 mod carried;
 mod compared;
 mod control;
@@ -17,6 +18,8 @@ mod index;
 mod interpolation;
 pub(crate) mod maps;
 mod methods;
+mod mixes;
+pub(crate) use mixes::mixes_numbers;
 mod names;
 mod narrowing;
 mod numbers;
@@ -307,9 +310,19 @@ pub struct TyCheck {
   /// `[1, 9007199254740993]`, an `i64`), and the flexible literal it was: where the array is
   /// given for one of another number type (`let xs: [u64] = ...`), its elements are that.
   settled_literals: FxHashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
+  /// The conversions of numbers that stay the type they were made: those the program writes
+  /// (`1 as i64`), and those with a name. Others are of a literal, to the type of what it met.
+  kept_casts: FxHashSet<TypedDatabaseIdx>,
   /// The array literals that sets of a declared number type are made from (`[2, 1]` in
   /// `let s: Set<u8> = [2, 1].to_set()`), and that type (see `wanted.rs`).
   wanted_elements: FxHashMap<DatabaseIdx, Ty>,
+  /// Expressions written where numbers of any type may be held together (`let xs: [number] =
+  /// [n, 0.5]`): see `check_mix`.
+  holds_any_number: FxHashSet<DatabaseIdx>,
+  /// The errors that stand for what `check_mix` reported.
+  reported_mixes: FxHashSet<TypedDatabaseIdx>,
+  /// How many loops around here are being checked to learn what their state is.
+  learning_loops: usize,
   /// The types that calls are wanted to give, for what the channels they make carry.
   wanted_results: carried::WantedResults,
   /// The types given to arguments that a channel is to carry, by where they're written, as the
@@ -621,7 +634,11 @@ impl TyCheck {
       ahead_calls: FxHashMap::default(),
       calls_through_variables: FxHashMap::default(),
       settled_literals: FxHashMap::default(),
+      kept_casts: FxHashSet::default(),
       wanted_elements: FxHashMap::default(),
+      holds_any_number: FxHashSet::default(),
+      reported_mixes: FxHashSet::default(),
+      learning_loops: 0,
       wanted_results: FxHashMap::default(),
       carried: FxHashMap::default(),
       number_versions: FxHashMap::default(),
@@ -1369,6 +1386,7 @@ impl TyCheck {
       self.infer_expr_on_stack(scope, expr_idx, module_map)
     });
     self.ty_db.note_source(typed, *expr_idx);
+    let typed = self.check_mix(expr_idx, typed);
     self.prelude_code = prelude_code;
     if let Some(outer) = outer {
       self.code_module = outer;
@@ -1413,6 +1431,10 @@ impl TyCheck {
         }
         if !self.check_host_value(t, ast.span()) {
           return self.ty_db.alloc(TypedExpr::Error);
+        }
+        // (By a name, a literal is of the type that was made: `n` in a case for `6`.)
+        if matches!(self.ty_db.expr(&t), TypedExpr::Cast { .. }) {
+          self.kept_casts.insert(t);
         }
         self.note_use(*expr_idx, t);
         self.note_named_value(scope, t);

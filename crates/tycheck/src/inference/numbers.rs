@@ -2,7 +2,7 @@
 //! a suffix) becoming the type of what it meets. See `docs/design/numeric-types.md`.
 
 use super::*;
-use crate::typed_hir::{Arith, Num, NumError, NumTy};
+use crate::typed_hir::{Arith, BinaryOp, Num, NumError, NumTy};
 
 /// Whether a value of type `t` may hold a number that isn't an `f64` (or any number):
 /// what a function's body, checked without its arguments' types, wouldn't work on right.
@@ -145,8 +145,24 @@ fn numbers_of(ty: &Ty, readable: bool, path: &mut String, places: &mut Places) {
     Ty::Array(ArrayTy::Of(t)) => at(path, ARRAY, |path| numbers_of(t, false, path, places)),
     Ty::Union(tys) => tys.iter().for_each(|t| numbers_of(t, false, path, places)),
     Ty::Generic | Ty::Error => place(places, path).unknown = true,
+    // (What an `Option::None` is one of isn't said by it.)
+    Ty::Instance(name, args, _) => {
+      for (i, t) in args.iter().enumerate() {
+        if !matches!(t, Ty::Generic | Ty::Never) {
+          at(path, &argument(name, i), |path| {
+            numbers_of(t, false, path, places)
+          });
+        }
+      }
+    }
     _ => {}
   }
+}
+
+/// In a path, the type argument `i` of the struct or the enum that `name`, one or a variant, is of.
+fn argument(name: &str, i: usize) -> String {
+  let of = name.rsplit_once("::").map_or(name, |(of, _)| of);
+  format!("{of}<{i}>")
 }
 
 /// Calls `found` with each flexible number in a tuple or object of type `ty`, and its place.
@@ -175,6 +191,7 @@ pub(super) fn holds_flexible(ty: &Ty) -> bool {
     Ty::Array(ArrayTy::Elements(of)) => of.iter().any(holds_flexible),
     Ty::Tuple(of) => of.iter().any(holds_flexible),
     Ty::Object(Some(fields)) => fields.values().any(holds_flexible),
+    Ty::Instance(_, args, Some(known)) if !args.is_empty() => known.values().any(holds_flexible),
     _ => false,
   }
 }
@@ -203,6 +220,82 @@ fn has_literal_to_convert(own: &Ty, required: &Ty) -> bool {
     }
     _ => false,
   })
+}
+
+/// `ty` with the first number in it that was written without a type made a `to`, or what it settles
+/// on by itself. An array's elements are all made it. `None` if it can't be.
+fn first_literal_as(ty: &Ty, to: Option<NumTy>) -> Option<Ty> {
+  let first = |of: &[Ty]| {
+    let at = of.iter().position(holds_flexible)?;
+    let mut of = of.to_vec();
+    of[at] = first_literal_as(&of[at], to)?;
+    Some(of)
+  };
+  let first_field = |fields: &FxIndexMap<String, Ty>| {
+    let at = fields.values().position(holds_flexible)?;
+    let mut fields = fields.clone();
+    fields[at] = first_literal_as(&fields[at], to)?;
+    Some(fields)
+  };
+  match ty {
+    Ty::Number(from, value) => match to {
+      None => Some(ty.deconst()),
+      Some(to) => {
+        let fits = to.takes(*from) && value.is_none_or(|v| v.fit(to).is_some());
+        fits.then(|| Ty::num(to))
+      }
+    },
+    Ty::Array(ArrayTy::Elements(of)) => {
+      let settled = ty.deconst();
+      match (to, &settled) {
+        (None, _) => Some(settled),
+        (Some(to), Ty::Array(_)) => {
+          let made = of.iter().map(|t| match holds_flexible(t) {
+            true => first_literal_as(t, Some(to)),
+            false => Some(t.clone()),
+          });
+          Some(Ty::array_elements(made.collect::<Option<Vec<_>>>()?))
+        }
+        _ => None,
+      }
+    }
+    Ty::Tuple(of) => first(of).map(Ty::Tuple),
+    Ty::Object(Some(fields)) => first_field(fields).map(|fields| Ty::Object(Some(fields))),
+    // Its type argument says what the field is, where there's one it can be.
+    Ty::Instance(name, args, Some(_)) => {
+      let mut numbers = (0..args.len()).filter(|i| args[*i].num_ty().is_some());
+      let (Some(at), None) = (numbers.next(), numbers.next()) else {
+        return to.is_none().then(|| ty.deconst());
+      };
+      let mut args = args.clone();
+      if let Some(to) = to {
+        args[at] = Ty::num(to);
+      }
+      Some(Ty::Instance(*name, args, None))
+    }
+    _ => None,
+  }
+}
+
+/// Adds to `into` the types of the numbers in a value of type `ty` that are said to be of one.
+fn exact_numbers(ty: &Ty, into: &mut Vec<NumTy>) {
+  match ty {
+    Ty::Number(t, _) if !t.is_flexible() && *t != NumTy::Any && !into.contains(t) => into.push(*t),
+    Ty::Array(of) => exact_numbers(&of.element(), into),
+    Ty::Map(k, v) => [k, v].into_iter().for_each(|t| exact_numbers(t, into)),
+    Ty::Tuple(of) | Ty::Instance(_, of, _) => of.iter().for_each(|t| exact_numbers(t, into)),
+    Ty::Union(of) => of.iter().for_each(|t| exact_numbers(t, into)),
+    Ty::Object(Some(fields)) => fields.values().for_each(|t| exact_numbers(t, into)),
+    _ => {}
+  }
+}
+
+/// What a function is called with, for a version of it.
+struct Given<'a> {
+  call: TypedDatabaseIdx,
+  def: TypedDatabaseIdx,
+  held: &'a [Option<Ty>],
+  functions: &'a [Option<TypedDatabaseIdx>],
 }
 
 /// A version of a function, for some types of arguments.
@@ -247,12 +340,123 @@ impl TyCheck {
     // A literal settled on its own doesn't fit what the body does with it (`s.has(1)`, `s` a
     // `Set<i64>`): a version for this literal, which is the type it meets there.
     if own.iter().any(holds_flexible) {
+      let given = Given {
+        call,
+        def,
+        held: &held,
+        functions: &functions,
+      };
+      if self.settle_arguments(scope, &given, args, module_map) {
+        return;
+      }
       let tys = own
         .into_iter()
         .zip(tys)
         .map(|(own, ty)| if holds_flexible(&own) { own } else { ty })
         .collect();
       self.number_version_of(scope, call, def, tys, &held, &functions, module_map);
+    }
+  }
+
+  /// Makes the literals in `args`, which don't fit as what each settles on by itself, the types that
+  /// they meet in the function's body (`add(1, big)`, of `f add(a, b) = a + b` and `big` an `i64`):
+  /// for each, the first it can be checked with. `false` if one isn't of one type there, and the
+  /// call is as it was.
+  fn settle_arguments(
+    &mut self,
+    scope: &Scope,
+    given: &Given<'_>,
+    args: &[TypedDatabaseIdx],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> bool {
+    let own: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
+    let as_literals = |ty: &Ty| match holds_flexible(ty) {
+      true => ty.clone(),
+      false => ty.deconst(),
+    };
+    let mut tys: Vec<Ty> = own.iter().map(as_literals).collect();
+    let version = |checker: &mut Self, tys: &[Ty]| {
+      let (held, functions) = (given.held, given.functions);
+      checker.version_body(scope, given.def, tys.to_vec(), held, functions, module_map)
+    };
+    let Some(body) = version(self, &tys) else {
+      return false;
+    };
+    let mut met = Vec::new();
+    self.literals_made(&body, &mut met, &mut FxHashSet::default());
+    // (A branch that isn't taken for this literal says nothing: what it's given with may.)
+    own.iter().for_each(|ty| exact_numbers(ty, &mut met));
+    for i in 0..tys.len() {
+      while holds_flexible(&tys[i]) {
+        let to = std::iter::once(None).chain(met.iter().copied().map(Some));
+        let made = to
+          .filter_map(|to| first_literal_as(&tys[i], to))
+          .find(|made| {
+            let mut tried = tys.clone();
+            tried[i] = made.clone();
+            version(self, &tried).is_some()
+          });
+        match made {
+          Some(made) => tys[i] = made,
+          None => return false,
+        }
+      }
+    }
+    let converted: Vec<TypedDatabaseIdx> = args
+      .iter()
+      .zip(&own)
+      .zip(&tys)
+      .map(|((arg, own), ty)| match holds_flexible(own) {
+        true => self.convert_to(*arg, ty, TextRange::default()),
+        false => *arg,
+      })
+      .collect();
+    let tys: Vec<Ty> = tys.iter().map(Ty::deconst).collect();
+    let is_made = |(arg, ty): (&TypedDatabaseIdx, &Ty)| self.ty_db.expr(arg).ty().deconst() == *ty;
+    if !converted.iter().zip(&tys).all(is_made) {
+      return false;
+    }
+    match self.ty_db.expr_mut(&given.call) {
+      TypedExpr::FunctionCall { args: of, .. } if of.as_slice() == args => *of = converted,
+      _ => return false,
+    }
+    let (held, functions) = (given.held, given.functions);
+    let made = self.number_version_of(
+      scope, given.call, given.def, tys, held, functions, module_map,
+    );
+    // (It may give one of them back.)
+    if made && holds_flexible(&self.ty_db.expr(&given.call).ty()) {
+      self.gives_as_its_version(given.call);
+    }
+    made
+  }
+
+  /// Adds to `into` the types that numbers written without one are made in `expr`.
+  fn literals_made(
+    &self,
+    expr: &TypedDatabaseIdx,
+    into: &mut Vec<NumTy>,
+    seen: &mut FxHashSet<TypedDatabaseIdx>,
+  ) {
+    if !seen.insert(*expr) {
+      return;
+    }
+    let node = self.ty_db.expr(expr);
+    if let TypedExpr::Cast {
+      expr,
+      ty: Ty::Number(to, _),
+    } = node
+    {
+      let from = self.ty_db.expr(expr).ty().num_ty();
+      if from.is_some_and(NumTy::is_flexible) && !to.is_flexible() && !into.contains(to) {
+        into.push(*to);
+      }
+    }
+    if let TypedExpr::FunctionDef(f) = node {
+      self.literals_made(&f.body, into, seen);
+    }
+    for part in node.children() {
+      self.literals_made(&part, into, seen);
     }
   }
 
@@ -502,6 +706,8 @@ impl TyCheck {
     // (Those in a module's code that aren't recorded, too, and those reported before.)
     let failed = self.diagnostics.errors_found > errors || self.ty_db.contains_error(&body);
     self.diagnostics.bundle.items.truncate(reported);
+    // (Nor is it a mistake in what this is called in, which has its own version for this call.)
+    self.diagnostics.errors_found = errors;
     self.local_shadows = shadows;
     let callers = self.version_callers.remove(&key).unwrap_or_default();
     if failed {
@@ -741,21 +947,7 @@ impl TyCheck {
       if !has_literal_to_convert(&own, required) || !self.is_readable_twice(&expr) {
         return expr;
       }
-      let parts: Vec<TypedDatabaseIdx> = tys
-        .iter()
-        .enumerate()
-        .map(|(index, ty)| {
-          self.ty_db.alloc(TypedExpr::ArrayElement {
-            array: expr,
-            index,
-            ty: ty.clone(),
-          })
-        })
-        .collect();
-      let written = self.ty_db.alloc(TypedExpr::Array {
-        vals: Some(parts),
-        ty: own.clone(),
-      });
+      let written = self.elements_of(expr, tys);
       return self.convert_to(written, required, span);
     }
     // An array's literal, settled with those beside it, can still be what's asked for.
@@ -861,6 +1053,12 @@ impl TyCheck {
     tys: Vec<Ty>,
     spans: &[TextRange],
   ) -> (Vec<TypedDatabaseIdx>, Vec<Ty>) {
+    let (given, tys) = (vals, tys);
+    let vals = self.all_decimals(&given, &tys);
+    let tys = match vals == given {
+      true => tys,
+      false => vals.iter().map(|v| self.ty_db.expr(v).ty()).collect(),
+    };
     let mut made = self.settle_elements(vals.clone(), spans);
     let flexible = |t: &Ty| t.num_ty().is_some_and(|n| n.is_flexible());
     let has_type = |t: &Ty| t.num_ty().is_some_and(|n| !n.is_flexible());
@@ -891,6 +1089,23 @@ impl TyCheck {
     }
     let tys = made.iter().map(|v| self.ty_db.expr(v).ty()).collect();
     (made, tys)
+  }
+
+  /// `vals`, of types `tys`, with the whole literals decimals if there's a decimal one: `[0, 2.5]`
+  /// is, as `0 + 2.5` is.
+  fn all_decimals(&mut self, vals: &[TypedDatabaseIdx], tys: &[Ty]) -> Vec<TypedDatabaseIdx> {
+    let has = |t: NumTy| tys.iter().any(|ty| ty.num_ty() == Some(t));
+    if !has(NumTy::Int) || !has(NumTy::Float) {
+      return vals.to_vec();
+    }
+    let decimal = |(v, ty): (&TypedDatabaseIdx, &Ty)| match ty {
+      Ty::Number(NumTy::Int, value) => self.ty_db.alloc(TypedExpr::Cast {
+        expr: *v,
+        ty: Ty::Number(NumTy::Float, value.map(|n| Num::Float(n.as_f64()))),
+      }),
+      _ => *v,
+    };
+    vals.iter().zip(tys).map(decimal).collect()
   }
 
   /// The elements `vals` of an array literal, with the literals at each place in them one
@@ -925,6 +1140,97 @@ impl TyCheck {
       .collect()
   }
 
+  /// The two sides of a `+` that puts arrays together, with the literals among their elements what they'd be in one array:
+  /// `[0] + ys` has an `i64` first where `ys` has those, as `[0, ys[0]]` does.
+  pub(super) fn settle_joined(
+    &mut self,
+    sides: [TypedDatabaseIdx; 2],
+    spans: [TextRange; 2],
+  ) -> [TypedDatabaseIdx; 2] {
+    let written = sides.map(|side| self.with_elements_written(side));
+    let settled = self.settle_elements(written.to_vec(), &spans);
+    // (One that stays as it was is still read as a whole.)
+    std::array::from_fn(|i| match settled[i] == written[i] {
+      true => sides[i],
+      false => settled[i],
+    })
+  }
+
+  /// An array that's here by a name, with literals in it, as one of its elements. In what `+` makes of those, each.
+  fn with_elements_written(&mut self, expr: TypedDatabaseIdx) -> TypedDatabaseIdx {
+    if let Some((lhs, rhs)) = self.joined(&expr) {
+      let sides = [lhs, rhs].map(|side| self.with_elements_written(side));
+      return match sides == [lhs, rhs] {
+        true => expr,
+        false => self.join(sides),
+      };
+    }
+    let own = self.ty_db.expr(&expr).ty();
+    if !holds_flexible(&own) || !self.is_readable_twice(&expr) {
+      return expr;
+    }
+    match &own {
+      Ty::Array(ArrayTy::Elements(tys)) => self.elements_of(expr, tys),
+      _ => expr,
+    }
+  }
+
+  /// `array`, of elements of types `tys`, as one written with each of them read from it.
+  fn elements_of(&mut self, array: TypedDatabaseIdx, tys: &[Ty]) -> TypedDatabaseIdx {
+    let element = |(index, ty): (usize, &Ty)| {
+      self.ty_db.alloc(TypedExpr::ArrayElement {
+        array,
+        index,
+        ty: ty.clone(),
+      })
+    };
+    let parts = tys.iter().enumerate().map(element).collect();
+    self.array_of_values(parts)
+  }
+
+  /// The sides of a `+` of two arrays.
+  fn joined(&self, expr: &TypedDatabaseIdx) -> Option<(TypedDatabaseIdx, TypedDatabaseIdx)> {
+    match self.ty_db.expr(expr) {
+      TypedExpr::Binary {
+        op: BinaryOp::Add,
+        lhs,
+        rhs,
+        ty: Ty::Array(_),
+      } => Some((*lhs, *rhs)),
+      _ => None,
+    }
+  }
+
+  /// Two arrays put together.
+  fn join(&mut self, [lhs, rhs]: [TypedDatabaseIdx; 2]) -> TypedDatabaseIdx {
+    let ty = Self::joined_ty(self.ty_db.expr(&lhs).ty(), self.ty_db.expr(&rhs).ty());
+    self.ty_db.alloc(TypedExpr::Binary {
+      op: BinaryOp::Add,
+      lhs,
+      rhs,
+      ty,
+    })
+  }
+
+  /// The type of what `+` makes of two arrays.
+  pub(super) fn joined_ty(lhs: Ty, rhs: Ty) -> Ty {
+    match (lhs, rhs) {
+      (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {
+        Ty::array_elements([lhs, rhs].concat())
+      }
+      (Ty::Array(lhs), Ty::Array(rhs)) => {
+        let (lhs, rhs) = (lhs.element(), rhs.element());
+        // Of anything, if what's in one of them isn't known.
+        match lhs.join(&rhs) {
+          Some(both) => Ty::array_of(both),
+          None if lhs.has_unknown() || rhs.has_unknown() => Ty::array_of(Ty::Generic),
+          None => Ty::array_of(Ty::union([lhs, rhs])),
+        }
+      }
+      _ => Ty::Generic,
+    }
+  }
+
   /// The literal `expr` is, if it's a whole one without a suffix, or was before it settled.
   fn whole_literal(&self, expr: &TypedDatabaseIdx) -> Option<(TypedDatabaseIdx, Num)> {
     let literal = self.settled_literals.get(expr).unwrap_or(expr);
@@ -936,6 +1242,10 @@ impl TyCheck {
 
   /// Notes the numbers in `expr`, an element of an array, by their place in it.
   fn numbers_in(&self, expr: &TypedDatabaseIdx, path: &mut String, places: &mut Places) {
+    if let Some((lhs, rhs)) = self.joined(expr) {
+      self.numbers_in(&lhs, path, places);
+      return self.numbers_in(&rhs, path, places);
+    }
     match self.ty_db.expr(expr) {
       TypedExpr::Array {
         vals: Some(vals), ..
@@ -954,6 +1264,15 @@ impl TyCheck {
           at(path, name, |path| self.numbers_in(v, path, places));
         }
       }
+      TypedExpr::StructInstance { name, fields, .. } if !self.param_fields(name).is_empty() => {
+        for (field, i) in self.param_fields(name) {
+          if let Some(value) = fields.get(&field) {
+            at(path, &argument(name, i), |path| {
+              self.numbers_in(value, path, places)
+            });
+          }
+        }
+      }
       _ => match self.whole_literal(expr) {
         Some((_, value)) => place(places, path).whole.push(value),
         None => {
@@ -964,6 +1283,51 @@ impl TyCheck {
     }
   }
 
+  /// The fields of `name`, a generic struct or a variant of a generic enum, that are of one of its
+  /// type parameters (`Option::Some`'s `value`), each with which of them.
+  fn param_fields(&self, name: &str) -> Vec<(String, usize)> {
+    let of = name.rsplit_once("::").map_or(name, |(of, _)| of);
+    let params = self.struct_params.get(name);
+    let params = params.or_else(|| self.struct_params.get(of));
+    let (Some(params), Some(declared)) = (params, self.struct_fields.get(name)) else {
+      return Vec::new();
+    };
+    let of_param = |(field, ty): &(String, Ty)| {
+      let Ty::Param(param) = ty else { return None };
+      let i = params.iter().position(|p| p.as_str() == &**param)?;
+      Some((field.clone(), i))
+    };
+    declared.iter().filter_map(of_param).collect()
+  }
+
+  /// Whether `expr`, an array, a tuple or the like, is written with a number in it that has no type
+  /// of its own.
+  pub(super) fn has_literals(&self, expr: &TypedDatabaseIdx) -> bool {
+    match self.ty_db.expr(expr) {
+      TypedExpr::Array {
+        vals: Some(vals), ..
+      }
+      | TypedExpr::Tuple { vals, .. } => vals.iter().any(|v| self.has_literals(v)),
+      TypedExpr::Object { fields, .. } => fields.values().any(|v| self.has_literals(v)),
+      TypedExpr::StructInstance { name, fields, .. } => self
+        .param_fields(name)
+        .iter()
+        .any(|(field, _)| fields.get(field).is_some_and(|v| self.has_literals(v))),
+      _ => self.is_untyped_literal(expr),
+    }
+  }
+
+  /// The values that come together some other way than in an array (what branches give), with the
+  /// literals inside them settled as in one: those they are themselves aren't.
+  pub(super) fn settle_parts(
+    &mut self,
+    vals: Vec<TypedDatabaseIdx>,
+    span: TextRange,
+  ) -> Vec<TypedDatabaseIdx> {
+    let spans = vec![span; vals.len()];
+    self.settle_elements(vals, &spans)
+  }
+
   /// `expr`, an element of an array, with its literals the types `targets` has for their places.
   fn settle_literals(
     &mut self,
@@ -972,6 +1336,13 @@ impl TyCheck {
     targets: &Targets,
     span: TextRange,
   ) -> TypedDatabaseIdx {
+    if let Some((lhs, rhs)) = self.joined(&expr) {
+      let settled = [lhs, rhs].map(|side| self.settle_literals(side, path, targets, span));
+      return match settled == [lhs, rhs] {
+        true => expr,
+        false => self.join(settled),
+      };
+    }
     if let TypedExpr::Array {
       vals: Some(vals), ..
     } = self.ty_db.expr(&expr)
@@ -987,6 +1358,29 @@ impl TyCheck {
         return expr;
       }
       return self.array_of_values(settled);
+    }
+    if let TypedExpr::StructInstance {
+      name, fields, args, ..
+    } = self.ty_db.expr(&expr)
+    {
+      let (name, fields, mut args) = (*name, fields.clone(), args.clone());
+      let mut settles = false;
+      for (field, i) in self.param_fields(&name) {
+        let (Some(value), true) = (fields.get(&field), i < args.len()) else {
+          continue;
+        };
+        let settled = at(path, &argument(&name, i), |path| {
+          self.settle_literals(*value, path, targets, span)
+        });
+        if settled != *value {
+          settles = true;
+          args[i] = self.ty_db.expr(&settled).ty().deconst();
+        }
+      }
+      return match settles {
+        true => self.with_type_args(expr, args, span),
+        false => expr,
+      };
     }
     let own = self.ty_db.expr(&expr).ty();
     if matches!(own, Ty::Tuple(_) | Ty::Object(Some(_))) {
@@ -1045,7 +1439,7 @@ impl TyCheck {
     }
   }
 
-  fn array_of_values(&mut self, vals: Vec<TypedDatabaseIdx>) -> TypedDatabaseIdx {
+  pub(super) fn array_of_values(&mut self, vals: Vec<TypedDatabaseIdx>) -> TypedDatabaseIdx {
     let tys = vals.iter().map(|v| self.ty_db.expr(v).ty()).collect();
     self.ty_db.alloc(TypedExpr::Array {
       vals: Some(vals),
@@ -1285,7 +1679,20 @@ impl TyCheck {
         return self.ty_db.alloc(TypedExpr::Error);
       }
     };
-    self.ty_db.alloc(TypedExpr::Cast { expr, ty: value_ty })
+    let cast = self.ty_db.alloc(TypedExpr::Cast { expr, ty: value_ty });
+    self.kept_casts.insert(cast);
+    cast
+  }
+
+  /// Whether `expr` is a number written with no type (`1`), whichever the checker made it for
+  /// what it met.
+  pub fn is_untyped_literal(&self, expr: &TypedDatabaseIdx) -> bool {
+    match self.ty_db.expr(expr) {
+      TypedExpr::Cast { expr: of, .. } => {
+        !self.kept_casts.contains(expr) && self.is_untyped_literal(of)
+      }
+      expr => expr.ty().is_untyped_number(),
+    }
   }
 
   /// `value as f32x8`: a vector of as many numbers, each made another type.
