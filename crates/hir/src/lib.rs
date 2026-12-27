@@ -11,6 +11,7 @@ pub mod asserts;
 mod db;
 mod decode;
 pub mod expr;
+pub mod host;
 mod link;
 pub mod pat;
 mod prelude;

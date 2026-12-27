@@ -21,6 +21,8 @@ pub(super) fn holds_exact_number(t: &Ty) -> bool {
     }
     Ty::Union(members) => members.iter().any(holds_exact_number),
     Ty::Map(k, v) => holds_exact_number(k) || holds_exact_number(v),
+    // (Nor would a body checked for any type know a browser object's names for what it has.)
+    Ty::Host(_) => true,
     _ => false,
   }
 }

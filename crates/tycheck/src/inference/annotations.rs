@@ -259,6 +259,10 @@ impl TyCheck {
           let args = self.checked_args("Channel", 1, args, span);
           Ty::Channel(Box::new(args.into_iter().next().unwrap_or(Ty::Generic)))
         }
+        _ if self.host_named(name).is_some() => {
+          self.checked_args(name, 0, args, span);
+          self.host_named(name).unwrap_or(Ty::Error)
+        }
         _ => {
           self.diagnostics.push_labeled(
             "type::unknown_type",

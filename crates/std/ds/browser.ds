@@ -1,0 +1,239 @@
+// What a page has, by the names JavaScript has for it in snake_case (docs/design/browser.md).
+//
+// What may be `null` is an `Option`, and what can't be set is a `let`. After a name is the
+// browser's own for it, where that isn't the same.
+
+pub extern "js" {
+  // What events are sent to.
+  type EventTarget {
+    f new(): EventTarget
+    f add_event_listener(self, type: string, listener: f(EventOf<type>)) = "addEventListener"
+    f remove_event_listener(self, type: string, listener: f(EventOf<type>)) = "removeEventListener"
+    f dispatch_event(self, event: Event): boolean = "dispatchEvent"
+  }
+
+  type Event {
+    f new(type: string): Event
+    let type: string
+    let target: Option<EventTarget>
+    let current_target: Option<EventTarget> = "currentTarget"
+    let bubbles: boolean
+    let cancelable: boolean
+    let default_prevented: boolean = "defaultPrevented"
+    let is_trusted: boolean = "isTrusted"
+    let time_stamp: f64 = "timeStamp"
+    f prevent_default(self) = "preventDefault"
+    f stop_propagation(self) = "stopPropagation"
+    f stop_immediate_propagation(self) = "stopImmediatePropagation"
+  }
+
+  type UIEvent: Event {
+    f new(type: string): UIEvent
+    let view: Option<Window>
+    let detail: i32
+  }
+
+  type MouseEvent: UIEvent {
+    f new(type: string): MouseEvent
+    let client_x: f64 = "clientX"
+    let client_y: f64 = "clientY"
+    let page_x: f64 = "pageX"
+    let page_y: f64 = "pageY"
+    let offset_x: f64 = "offsetX"
+    let offset_y: f64 = "offsetY"
+    let button: i32
+    let buttons: i32
+    let alt_key: boolean = "altKey"
+    let ctrl_key: boolean = "ctrlKey"
+    let meta_key: boolean = "metaKey"
+    let shift_key: boolean = "shiftKey"
+    let related_target: Option<EventTarget> = "relatedTarget"
+  }
+
+  type PointerEvent: MouseEvent {
+    f new(type: string): PointerEvent
+    let pointer_id: i32 = "pointerId"
+    let pointer_type: string = "pointerType"
+    let is_primary: boolean = "isPrimary"
+    let width: f64
+    let height: f64
+    let pressure: f64
+  }
+
+  type KeyboardEvent: UIEvent {
+    f new(type: string): KeyboardEvent
+    let key: string
+    let code: string
+    let repeat: boolean
+    let is_composing: boolean = "isComposing"
+    let alt_key: boolean = "altKey"
+    let ctrl_key: boolean = "ctrlKey"
+    let meta_key: boolean = "metaKey"
+    let shift_key: boolean = "shiftKey"
+  }
+
+  // The event each name is of.
+  type EventOf = match {
+    "auxclick" => PointerEvent,
+    "blur" => UIEvent,
+    "click" => PointerEvent,
+    "contextmenu" => PointerEvent,
+    "dblclick" => MouseEvent,
+    "focus" => UIEvent,
+    "keydown" => KeyboardEvent,
+    "keyup" => KeyboardEvent,
+    "mousedown" => MouseEvent,
+    "mouseenter" => MouseEvent,
+    "mouseleave" => MouseEvent,
+    "mousemove" => MouseEvent,
+    "mouseout" => MouseEvent,
+    "mouseover" => MouseEvent,
+    "mouseup" => MouseEvent,
+    "pointercancel" => PointerEvent,
+    "pointerdown" => PointerEvent,
+    "pointerenter" => PointerEvent,
+    "pointerleave" => PointerEvent,
+    "pointermove" => PointerEvent,
+    "pointerout" => PointerEvent,
+    "pointerover" => PointerEvent,
+    "pointerup" => PointerEvent,
+    _ => Event,
+  }
+
+  type Node: EventTarget {
+    let node_name: string = "nodeName"
+    let is_connected: boolean = "isConnected"
+    let owner_document: Option<Document> = "ownerDocument"
+    let parent_node: Option<Node> = "parentNode"
+    let parent_element: Option<Element> = "parentElement"
+    let first_child: Option<Node> = "firstChild"
+    let last_child: Option<Node> = "lastChild"
+    let previous_sibling: Option<Node> = "previousSibling"
+    let next_sibling: Option<Node> = "nextSibling"
+    text_content: Option<string> = "textContent"
+    f has_child_nodes(self): boolean = "hasChildNodes"
+    f contains(self, other: Option<Node>): boolean
+    f clone_node(self, subtree?: boolean): Node = "cloneNode"
+    f append_child(self, node: Node): Node = "appendChild"
+    f insert_before(self, node: Node, child: Option<Node>): Node = "insertBefore"
+    f replace_child(self, node: Node, child: Node): Node = "replaceChild"
+    f remove_child(self, child: Node): Node = "removeChild"
+  }
+
+  type Element: Node {
+    let tag_name: string = "tagName"
+    let local_name: string = "localName"
+    id: string
+    class_name: string = "className"
+    inner_html: string = "innerHTML"
+    let outer_html: string = "outerHTML"
+    // An element always has text, which a document doesn't.
+    text_content: string = "textContent"
+    let child_element_count: i32 = "childElementCount"
+    let first_element_child: Option<Element> = "firstElementChild"
+    let last_element_child: Option<Element> = "lastElementChild"
+    let previous_element_sibling: Option<Element> = "previousElementSibling"
+    let next_element_sibling: Option<Element> = "nextElementSibling"
+    let client_width: i32 = "clientWidth"
+    let client_height: i32 = "clientHeight"
+    scroll_top: f64 = "scrollTop"
+    scroll_left: f64 = "scrollLeft"
+    f get_attribute(self, name: string): Option<string> = "getAttribute"
+    f set_attribute(self, name: string, value: string) = "setAttribute"
+    f has_attribute(self, name: string): boolean = "hasAttribute"
+    f remove_attribute(self, name: string) = "removeAttribute"
+    f toggle_attribute(self, name: string, force?: boolean): boolean = "toggleAttribute"
+    f matches(self, selectors: string): boolean
+    f closest(self, selectors: string): Option<Element>
+    f query_selector(self, selectors: string): Option<Element> = "querySelector"
+    f append(self, nodes: ...(Node | string))
+    f prepend(self, nodes: ...(Node | string))
+    f before(self, nodes: ...(Node | string))
+    f after(self, nodes: ...(Node | string))
+    f replace_with(self, nodes: ...(Node | string)) = "replaceWith"
+    f replace_children(self, nodes: ...(Node | string)) = "replaceChildren"
+    f remove(self)
+  }
+
+  type HTMLElement: Element {
+    title: string
+    lang: string
+    dir: string
+    hidden: boolean
+    inert: boolean
+    draggable: boolean
+    tab_index: i32 = "tabIndex"
+    inner_text: string = "innerText"
+    let offset_parent: Option<Element> = "offsetParent"
+    let offset_top: i32 = "offsetTop"
+    let offset_left: i32 = "offsetLeft"
+    let offset_width: i32 = "offsetWidth"
+    let offset_height: i32 = "offsetHeight"
+    f click(self)
+    f focus(self)
+    f blur(self)
+  }
+
+  type HTMLButtonElement: HTMLElement {
+    type: string
+    name: string
+    value: string
+    disabled: boolean
+  }
+
+  type HTMLInputElement: HTMLElement {
+    type: string
+    name: string
+    value: string
+    value_as_number: f64 = "valueAsNumber"
+    placeholder: string
+    checked: boolean
+    disabled: boolean
+    required: boolean
+    read_only: boolean = "readOnly"
+    selection_start: Option<i32> = "selectionStart"
+    selection_end: Option<i32> = "selectionEnd"
+    f select(self)
+  }
+
+  // The element each tag's name makes.
+  type ElementOf = match {
+    "button" => HTMLButtonElement,
+    "input" => HTMLInputElement,
+    _ => HTMLElement,
+  }
+
+  type Document: Node {
+    title: string
+    let url: string = "URL"
+    let ready_state: string = "readyState"
+    let hidden: boolean
+    let document_element: Option<Element> = "documentElement"
+    let head: Option<HTMLElement>
+    body: Option<HTMLElement>
+    let active_element: Option<Element> = "activeElement"
+    f create_element(self, local_name: string): ElementOf<local_name> = "createElement"
+    f get_element_by_id(self, id: string): Option<Element> = "getElementById"
+    f query_selector(self, selectors: string): Option<Element> = "querySelector"
+    f has_focus(self): boolean = "hasFocus"
+  }
+
+  type Window: EventTarget {
+    let document: Document
+    name: string
+    let inner_width: i32 = "innerWidth"
+    let inner_height: i32 = "innerHeight"
+    let scroll_x: f64 = "scrollX"
+    let scroll_y: f64 = "scrollY"
+    let device_pixel_ratio: f64 = "devicePixelRatio"
+    f alert(self, message?: string)
+    f confirm(self, message?: string): boolean
+    f prompt(self, message?: string, initial?: string): Option<string>
+    f request_animation_frame(self, callback: f(f64)): i32 = "requestAnimationFrame"
+    f cancel_animation_frame(self, handle: i32) = "cancelAnimationFrame"
+    f scroll_to(self, x: f64, y: f64) = "scrollTo"
+  }
+
+  let document: Document
+  let window: Window
+}

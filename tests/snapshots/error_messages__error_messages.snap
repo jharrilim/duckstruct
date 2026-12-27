@@ -2561,11 +2561,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== unknown calling convention
-error[ffi::declaration]: `rust` isn't a calling convention Duckstruct knows: only `"c"` is
+error[ffi::declaration]: `rust` isn't a language Duckstruct knows: only `"c"` and `"js"` are
  --> main.ds:1:8
   |
 1 | extern "rust" {
-  |        ^^^^^^ not `"c"`
+  |        ^^^^^^ not `"c"` or `"js"`
 
 error: could not compile `main.ds` due to 1 error
 

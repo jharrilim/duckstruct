@@ -373,6 +373,28 @@ fn extern_blocks() {
 }
 
 #[test]
+fn extern_js_blocks() {
+  check(
+    "pub   extern \"js\"{\n  // What events go to\n  type A:B{\n  x :string\n\n  let y:i32=\"yY\"\n  f new( a:string,b ? :string ):A\n f go(self,n: ... (A|string))=\"gO\"  }\n  type Of=match{\"a\"=>A,_=>B}\n  let a:A\n  f b(k:string):Of<k>\n}",
+    "pub extern \"js\" {\n  // What events go to\n  type A: B {\n    x: string\n\n    let y: i32 = \"yY\"\n    f new(a: string, b?: string): A\n    f go(self, n: ...(A | string)) = \"gO\"\n  }\n  type Of = match { \"a\" => A, _ => B }\n  let a: A\n  f b(k: string): Of<k>\n}\n",
+  );
+  unchanged(include_str!("../../std/ds/browser.ds"));
+}
+
+#[test]
+fn setting_a_property() {
+  check(
+    "a . x=1\nf g(a){a.x=\"1\";a.y=a.x}",
+    "a.x = 1\nf g(a) { a.x = \"1\"; a.y = a.x }\n",
+  );
+  check_narrow(
+    "element.text_content = \"a long string\" + another",
+    "element.text_content =\n  \"a long string\" + another\n",
+  );
+  check("cache . match( 1 )", "cache.match(1)\n");
+}
+
+#[test]
 fn values_below_their_equals_stay_if_they_fit() {
   check("let a =\n  1", "let a = 1\n");
   let source = "f make(name: string): Duck =\n  Duck { name, quacks: 3 }\n";

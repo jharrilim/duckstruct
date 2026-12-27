@@ -593,6 +593,7 @@ impl TyCheck {
         (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
         // Two channels are equal when they're the same one, which only running tells.
         (Ty::Channel(_), Ty::Channel(_)) => Ty::Boolean(None),
+        (Ty::Host(_), Ty::Host(_)) => Ty::Boolean(None),
         // Tuples, element by element, likewise; ones of other lengths never are equal.
         (lhs @ Ty::Tuple(_), rhs @ Ty::Tuple(_)) => Ty::Boolean(lhs.equal_values(&rhs)),
         // Functions, and instances of one struct, are compared when the program runs.
@@ -619,6 +620,7 @@ impl TyCheck {
         (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
         // Two channels are equal when they're the same one, which only running tells.
         (Ty::Channel(_), Ty::Channel(_)) => Ty::Boolean(None),
+        (Ty::Host(_), Ty::Host(_)) => Ty::Boolean(None),
         // Tuples, element by element, likewise; ones of other lengths never are equal.
         (lhs @ Ty::Tuple(_), rhs @ Ty::Tuple(_)) => Ty::Boolean(lhs.equal_values(&rhs).map(|equal| !equal)),
         // Functions, and instances of one struct, are compared when the program runs.
@@ -680,6 +682,7 @@ impl TyCheck {
       Ty::Function { .. } => "function",
       Ty::Task(_) => "task",
       Ty::Channel(_) => "channel",
+      Ty::Host(_) => "browser object",
       Ty::Map(..) => "map",
       Ty::Void => "nothing",
       Ty::Never => return None,

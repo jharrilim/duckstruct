@@ -524,6 +524,12 @@ impl Edges for array {
   f last(self) = if self.length() == 0 { Option::None } else { Option::Some { value: self[self.length() - 1] } }
 }
 
+// The value of an `Option` that has one, or the program stops, saying `why`.
+trait Expect { f expect(self, why: string); }
+impl Expect for Option {
+  f expect(self, why: string) = match self { Option::Some { value } => value, Option::None => __stop(why) }
+}
+
 // How many elements pass a test, and the run of them at the start, or what's after it.
 trait Runs {
   f count(self, test: f(_): boolean);

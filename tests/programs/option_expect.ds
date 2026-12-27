@@ -1,0 +1,15 @@
+// `expect` is what's in an `Option`, or ends the program saying why there's nothing.
+struct Input { words: [string] }
+let input = match Input::decode("{\"words\": [\"12\", \"b\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { words: [] },
+}
+let first = input.words.first().expect("no words")
+print(first)
+print(first.to_number().expect("not a number") + 1)
+f wanted(words: [string], word: string): number =
+  words.find(f(w) = w == word).expect("no `${word}`").length()
+print(wanted(input.words, "b"))
+print(["a": 1].get("a").expect("no a"))
+print(wanted(input.words, "c"))
+print("never")

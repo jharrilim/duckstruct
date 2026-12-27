@@ -75,6 +75,8 @@ pub enum TypeTest {
   Struct(Name),
   /// A value whose type implements this trait.
   Trait(Name),
+  /// A browser object of this type (`Ty::Host`).
+  Host(Rc<[Name]>),
 }
 
 impl TypeTest {
@@ -90,8 +92,35 @@ impl TypeTest {
       TypeTest::Object => Ty::Object(None),
       TypeTest::Struct(name) => Ty::Instance(*name, Vec::new(), None),
       TypeTest::Trait(name) => Ty::Trait(*name),
+      TypeTest::Host(lineage) => Ty::Host(lineage.clone()),
     }
   }
+}
+
+/// Something done with the browser (`TypedExpr::Host`), by the names JavaScript has for it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HostOp {
+  /// A value of the browser's: `document`.
+  Global(String),
+  /// A function an `extern "js"` block declares, by its name there, and a method of the object
+  /// that's the one argument: only as what a call calls.
+  Function(String),
+  Method {
+    name: String,
+    js: String,
+  },
+  /// A property of the first argument.
+  Get(String),
+  /// It being set to the second.
+  Set(String),
+  /// The same of a value that may be a browser object: the property by its declared name.
+  SetAny(String),
+  /// A call of a function, given the arguments.
+  Call(String),
+  /// The same with `new`.
+  New(String),
+  /// A call of a method of the first argument, given the others.
+  CallMethod(String),
 }
 
 /// A step in taking a `match` case's value apart (`hir::expr::CaseStep`).
@@ -311,6 +340,13 @@ pub enum TypedExpr {
     /// For a call through a C function pointer, the pointer: `symbol` then names its type.
     through: Option<TypedDatabaseIdx>,
   },
+  /// What the browser has or does, as an `extern "js"` block declares it
+  /// (docs/design/browser.md).
+  Host {
+    op: HostOp,
+    args: Vec<TypedDatabaseIdx>,
+    ty: Ty,
+  },
   /// `unsafe { body }`: its body's value.
   Unsafe {
     body: TypedDatabaseIdx,
@@ -507,7 +543,7 @@ impl TypedExpr {
         .copied()
         .chain(args.iter().filter_map(|a| a.value))
         .collect(),
-      Self::CMemory { args, .. } => args.clone(),
+      Self::CMemory { args, .. } | Self::Host { args, .. } => args.clone(),
       Self::ArrayElement { array, .. }
       | Self::ArrayElementFromEnd { array, .. }
       | Self::ArrayRest { array, .. } => vec![*array],
@@ -553,6 +589,7 @@ impl TypedExpr {
       | Self::Foreign { ty, .. }
       | Self::Unsafe { ty, .. }
       | Self::CMemory { ty, .. }
+      | Self::Host { ty, .. }
       | Self::Is { ty, .. }
       | Self::Cast { ty, .. }
       | Self::Match { ty, .. }
@@ -631,7 +668,7 @@ impl TypedExpr {
       Self::DynamicMethodCall { ty, .. } => ty,
       Self::For { ty, .. } | Self::While { ty, .. } | Self::Closing { ty, .. } => ty,
       Self::Foreign { ty, .. } | Self::Unsafe { ty, .. } | Self::CMemory { ty, .. } => ty,
-      Self::ArrayElement { ty, .. } => ty,
+      Self::ArrayElement { ty, .. } | Self::Host { ty, .. } => ty,
       Self::Index { ty, .. } | Self::Range { ty, .. } | Self::Interpolated { ty, .. } => ty,
       Self::ArrayRest { ty, .. } => ty,
       Self::Await { ty, .. } | Self::Sync { ty, .. } => ty,

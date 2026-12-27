@@ -145,15 +145,21 @@ fn declared_by(stmt: &Stmt) -> Vec<(String, TextRange)> {
       let variants: Vec<_> = variants.collect();
       std::iter::once((name, span)).chain(variants).collect()
     }
-    Stmt::Extern(block) => block
-      .functions()
-      .filter_map(|f| named(f.function().name()))
-      .collect(),
+    Stmt::Extern(block) => {
+      let functions = block.functions().filter_map(|f| named(f.function().name()));
+      let mut names: Vec<_> = functions.collect();
+      if block.is_js() {
+        names.extend(block.types().filter_map(|t| named(t.name())));
+        names.extend(block.lets().filter_map(|l| named(l.name())));
+      }
+      names
+    }
     Stmt::ImplDef(_)
     | Stmt::Use(_)
     | Stmt::Guard(_)
     | Stmt::Test(_)
     | Stmt::ExportType(_)
+    | Stmt::Set(_)
     | Stmt::Expr(_) => Vec::new(),
   }
 }

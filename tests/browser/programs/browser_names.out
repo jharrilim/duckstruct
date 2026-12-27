@@ -1,0 +1,22 @@
+("real", "fake", "<real>", "<fake>")
+("real", "fake")
+P
+B
+("real", "fake")
+("real", "real", "fake", "real")
+("real", "fake")
+wide
+true
+false
+real
+note
+click, false
+click, true
+at 0
+no parameters
+at 0
+no parameters
+own x-own
+true
+slowly x-slow
+true

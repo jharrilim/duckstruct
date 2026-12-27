@@ -209,13 +209,14 @@ fn prepend_runtime(runtime: &str, body: &str) -> String {
 }
 
 /// A linked program's JavaScript, with the runtime it needs in front. `externals` are the
-/// built-ins JavaScript supplies (`print`), which aren't emitted.
-fn js_program(tycheck: &TyCheck, externals: &[(String, usize)]) -> String {
+/// built-ins JavaScript supplies (`print`), which aren't emitted. And whether only a page can
+/// run it.
+fn js_program(tycheck: &TyCheck, externals: &[(String, usize)]) -> (String, bool) {
   let names: std::collections::HashSet<String> = externals.iter().map(|(n, _)| n.clone()).collect();
   let generator = JsGenerator::new(tycheck).with_external_functions(names);
   let body = generator.generate_js();
   let runtime = duckstruct_std::js_runtime_for_ids(&generator.used_runtime_ids());
-  prepend_runtime(&runtime, &body)
+  (prepend_runtime(&runtime, &body), generator.needs_a_page())
 }
 
 /// The built-ins an LLVM program calls: the global ones (`print`), and the `file` module's
@@ -270,7 +271,7 @@ struct Output {
   /// LLVM only: the name of the executable to link, beside it.
   #[cfg_attr(not(feature = "llvm"), allow(dead_code))]
   executable: Option<String>,
-  /// Whether to leave out what it wrote.
+  /// Whether to leave out what it wrote: it's to be run here.
   quiet: bool,
   /// Whether the program is the file's tests.
   tests: bool,
@@ -591,7 +592,7 @@ impl Compiler {
       .iter()
       .any(|d| d.severity == diagnostics::Severity::Warning)
       .then(|| emit_human_string(source, &tycheck.diagnostics.bundle, config));
-    let js = js_program(
+    let (js, _) = js_program(
       &tycheck,
       &duckstruct_std::external_functions_for_backend(backend),
     );
@@ -1024,7 +1025,14 @@ impl Compiler {
 
     match target {
       TargetLang::Javascript => {
-        std::fs::write(&output_path, js_program(&tycheck, &global_external_fns))
+        let (js, needs_a_page) = js_program(&tycheck, &global_external_fns);
+        if needs_a_page && output.quiet && !output.tests {
+          return Err(format!(
+            "{} uses the page it's in, so only a page can run it. Build it with `ds build` (or `ds compile`, for a file on its own), and load the JavaScript in a page: <script type=\"module\" src=\"index.js\"></script>",
+            entry_path.display()
+          ));
+        }
+        std::fs::write(&output_path, js)
           .map_err(|err| format!("Failed to write to file: {}", err))?;
         wrote(&output_path);
         Ok(build(output_path.clone(), vec![output_path], Vec::new()))
@@ -1392,6 +1400,47 @@ let b = twice(D { year: 2 })
       .map(|_| ())
       .expect_err("`file` doesn't compile to JavaScript");
     assert!(err.contains("module::native_only"), "{}", err);
+  }
+
+  /// The example in docs/design/browser.md: what it doesn't use of `browser` isn't in it, and
+  /// neither is any of what the checker alone needs.
+  #[test]
+  fn js_has_only_what_it_uses_of_the_browser() {
+    let source = "use browser::{ document }
+use task::{ channel }
+
+let clicks: Channel<number> = channel()
+
+let button = document.create_element(\"button\")
+button.add_event_listener(\"click\", f(e) = clicks.send(e.detail))
+document.body.expect(\"the page has no body\").append(button)
+
+while true |0| |count| {
+  button.text_content = \"clicked ${count} times\"
+  match await clicks.recv() {
+    Option::Some { value } => count + 1,
+    Option::None => break count,
+  }
+}
+";
+    let js = Compiler::new()
+      .compile_js_source(source, &plain())
+      .expect("compiles")
+      .js;
+    for name in ["textContent", "createElement(", "addEventListener("] {
+      assert!(js.contains(name), "{}: {}", name, js);
+    }
+    for name in [
+      "text_content",
+      "querySelector",
+      "HTMLInputElement",
+      "EventOf",
+      "browser$",
+    ] {
+      assert!(!js.contains(name), "{}: {}", name, js);
+    }
+    // (Under 10 KB as a server sends it, compressed: it's about a quarter.)
+    assert!(js.len() < 32_000, "{} bytes", js.len());
   }
 
   /// A standard library module's code is linked into the program, by its qualified names.

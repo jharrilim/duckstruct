@@ -23,6 +23,7 @@ const USES: &[(&str, &[&str])] = &[
   ("Strip", &["Option"]),
   ("Extremes", &["Option"]),
   ("Edges", &["Option"]),
+  ("Expect", &["Option"]),
   ("ChannelMethods", &["Option"]),
 ];
 
@@ -65,6 +66,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "Grouping",
   "Extremes",
   "Edges",
+  "Expect",
   "Runs",
   "Chunks",
   "Set",

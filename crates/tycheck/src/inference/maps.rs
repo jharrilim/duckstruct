@@ -121,6 +121,8 @@ impl TyCheck {
       Ty::Number(..) | Ty::String(_) | Ty::Boolean(_) | Ty::Bytes(_) => None,
       // Not known yet, or already reported.
       Ty::Never | Ty::Generic | Ty::Param(_) | Ty::Error => None,
+      // Told apart by which one it is.
+      Ty::Host(_) => None,
       Ty::Instance(name, args, _) => {
         // (A struct may hold others of itself.)
         if inside.contains(name) {

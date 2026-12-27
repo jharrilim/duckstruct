@@ -75,7 +75,7 @@ pub struct Database {
   /// it's left out, and the checker reports it.
   misplaced_uses: Vec<TextRange>,
   /// What's wrong with `extern` blocks (docs/design/ffi.md), for the checker to report.
-  foreign_problems: Vec<ForeignProblem>,
+  pub(crate) foreign_problems: Vec<ForeignProblem>,
   /// The types defined twice in one place (see [`Database::twice_defined`]).
   twice_defined: Vec<TwiceDefined>,
   /// The functions C calls by their names (`export f`), in the order they're written.
@@ -518,7 +518,8 @@ impl Database {
       let at_top = db
         .defs
         .get(name)
-        .is_some_and(|&at| matches!(db.stmts.get(at), Some((_, Stmt::FunctionDef { .. }))));
+        .and_then(|&at| db.stmts.get(at))
+        .is_some_and(|(_, stmt)| matches!(stmt, Stmt::FunctionDef { .. } | Stmt::Host { .. }));
       at_top || in_blocks.contains(name)
     };
     let found: Vec<(DatabaseIdx, String)> = self
@@ -870,7 +871,7 @@ impl Database {
         Stmt::StructDef { name, .. } => {
           self.define(name.clone(), stmt);
         }
-        Stmt::TraitDef { name, .. } => {
+        Stmt::TraitDef { name, .. } | Stmt::Host { name, .. } => {
           self.define(name.clone(), stmt);
         }
         // Keep every impl, in order, even a second one of the same trait for the same
@@ -905,6 +906,9 @@ impl Database {
       return self.lower_test(test);
     }
     if let ast::Stmt::Extern(block) = ast {
+      if block.is_js() {
+        return self.lower_extern_js(block);
+      }
       return self.lower_extern(block);
     }
     if let ast::Stmt::VariableDef(def) = &ast {
@@ -1453,6 +1457,16 @@ impl Database {
       stmt @ (ast::Stmt::LetElse(_) | ast::Stmt::Guard(_)) => {
         let end = TextRange::default().end();
         Stmt::Expr(self.lower_guard(stmt, Some(GuardProblem::TopLevel), Vec::new(), false, end))
+      }
+      ast::Stmt::Set(ast) => {
+        let target = self.lower_expr(ast.target());
+        let value = self.lower_expr(ast.value());
+        let span = ast.span();
+        Stmt::Expr(self.exprs.alloc(Expr::Set {
+          target,
+          value,
+          span,
+        }))
       }
       // Only at the top level (`lower_stmts`).
       // (Tests are lowered before this, as several.)
@@ -2613,7 +2627,7 @@ impl Database {
     let mut defined: Vec<(String, TextRange)> = Vec::new();
     for stmt in root.stmts() {
       match stmt {
-        ast::Stmt::Extern(block) => {
+        ast::Stmt::Extern(block) if !block.is_js() => {
           for ty in block.types() {
             if let Some(name) = ty.name() {
               match ty.signature() {
@@ -2734,10 +2748,10 @@ impl Database {
         self.foreign_problems.push(ForeignProblem {
           span,
           message: format!(
-            "`{}` isn't a calling convention Duckstruct knows: only `\"c\"` is",
+            "`{}` isn't a language Duckstruct knows: only `\"c\"` and `\"js\"` are",
             abi
           ),
-          label: "not `\"c\"`".to_string(),
+          label: "not `\"c\"` or `\"js\"`".to_string(),
         });
         return Vec::new();
       }

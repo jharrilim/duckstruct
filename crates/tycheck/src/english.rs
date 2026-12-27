@@ -18,6 +18,16 @@ pub(crate) fn and_list(items: &[String]) -> String {
 
 /// "a" or "an" for `word`, as it's read out.
 fn article(word: &str) -> &'static str {
+  // Letters read by their names: "an `HTMLElement`", "a `UIEvent`".
+  let mut letters = word.chars();
+  if let (Some(first), Some(second)) = (letters.next(), letters.next()) {
+    if first.is_ascii_uppercase() && second.is_ascii_uppercase() {
+      return match "AEFHILMNORSX".contains(first) {
+        true => "an",
+        false => "a",
+      };
+    }
+  }
   let lower = word.to_lowercase();
   let mut chars = lower.chars();
   let Some(first) = chars.next() else {

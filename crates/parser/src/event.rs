@@ -9,6 +9,8 @@ pub(super) enum Event {
     forward_parent: Option<usize>,
   },
   AddToken,
+  /// The same, as a name: a keyword where only a name can be (`cache.match`).
+  AddName,
   FinishNode,
   Placeholder,
   Error(ParseError),

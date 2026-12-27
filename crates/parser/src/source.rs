@@ -50,6 +50,18 @@ impl<'l, 'input> Source<'l, 'input> {
     self.word_before_at(0, "extern", TokenKind::String)
   }
 
+  /// Whether `pub extern "js"` starts here.
+  pub(crate) fn at_pub_extern(&self) -> bool {
+    self.word_before_at(1, "extern", TokenKind::String)
+  }
+
+  /// Whether the `extern` block here is of the browser's things (`extern "js"`) rather than C's.
+  pub(crate) fn at_extern_js(&self) -> bool {
+    let mut tokens = self.tokens.iter().skip(self.cursor);
+    let string = tokens.find(|t| t.kind == TokenKind::String);
+    string.is_some_and(|t| t.text == "\"js\"")
+  }
+
   /// Whether `export f` is here, on one line: a function C calls by its name.
   pub(crate) fn at_export(&self) -> bool {
     self.word_before_at(0, "export", TokenKind::Function)

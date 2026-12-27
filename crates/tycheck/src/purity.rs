@@ -6,6 +6,7 @@
 //! has a known result, but `noisy()` must still print. [`TyCheck::is_pure`] says when
 //! replacing is safe.
 
+use crate::typed_hir::HostOp;
 use crate::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{
@@ -102,6 +103,8 @@ impl TyCheck {
       TypedExpr::Closing { .. } => false,
       // What C does isn't known.
       TypedExpr::Foreign { .. } | TypedExpr::CMemory { .. } => false,
+      // Nor what the browser does, or has when it's asked again.
+      TypedExpr::Host { op, .. } => matches!(op, HostOp::Global(_)),
       TypedExpr::DynamicMethodCall {
         receiver,
         method,

@@ -616,7 +616,8 @@ impl TyCheck {
     // be shadowed where this one is used (`let a = value` then a pattern binding `value`).
     let by_name = match self.ty_db.expr(&def) {
       TypedExpr::Error => false,
-      TypedExpr::VariableRef { .. } => is_let,
+      // (What the browser has is by its own name for it.)
+      TypedExpr::VariableRef { .. } | TypedExpr::Host { .. } => is_let,
       _ => true,
     };
     if !by_name {
@@ -696,6 +697,9 @@ impl TyCheck {
     object_name: Option<String>,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    if self.ty_db.expr(&typed_object).ty_ref().is_host() {
+      return self.host_access(typed_object, field, span, module_map);
+    }
     if let Ty::Instance(name, _, _) = &*self.ty_db.expr(&typed_object).ty_ref() {
       if let Some(module) = self.opaque_elsewhere(name) {
         // A trait method on it (`c.read()`) is the module's to give, so it's fine.

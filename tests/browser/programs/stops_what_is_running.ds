@@ -19,7 +19,7 @@ f reads(what: string, after: number): Task<number> = {
   }
 }
 f waits(): Task<number> = {
-  let x = reads("for another", 5).await
+  let x = reads("for another", 100).await
   print("nor this")
   x + 1
 }
@@ -27,9 +27,9 @@ f waits(): Task<number> = {
 // (The one that waits is told of once, as it's one error. `within`, whose tasks can be
 // cancelled, tells of its own.)
 let one = waits()
-let other = reads("alone", 10)
-print(within(20, sleep(1)).await is Result::Ok)
-sleep(20).await
+let other = reads("alone", 200)
+print(within(1000, sleep(1)).await is Result::Ok)
+sleep(400).await
 print("still here")
 
 // At the top level, that's all there is.

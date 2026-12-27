@@ -625,16 +625,15 @@ mod expressions {
   }
 
   #[test]
-  fn tycheck_reassignment_holds_ref_to_original() {
-    let code = "
-      let a = 1;
-      let b = a;
-      a = 2;
-      b
-    ";
-    let tycheck = tycheck(code);
-
-    expect_type_for_definition(&tycheck, "b", Ty::int(1));
+  fn a_name_keeps_its_value() {
+    let code = "let a = 1\nlet b = a\na = 2\nb";
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut t = TyCheck::new(hir::lower(root));
+    t.infer_with_modules(None, None, None, None);
+    let codes: Vec<_> = t.diagnostics.items().iter().map(|d| &d.code).collect();
+    assert_eq!(codes, ["type::assign"]);
+    let b = t.ty_db.definition_expr("b").unwrap();
+    assert_eq!(b.ty(), Ty::int(1));
   }
 }
 
@@ -4099,12 +4098,12 @@ mod statement_order {
     // The prelude's impls (`Search`, `Get`, `Sequence` and `Sort` for arrays, `Error` for `TextError`, `ToText`
     // for bytes, `Replace`, `ToNumber`, `Parts`, `Strip`, `Find`, `IgnoringCase`, `Shape` and `CodePoint`
     // for strings, `Digits`, `Bits` and `ToBytes` for numbers, `ReadNumbers` and `ReadManyNumbers` for bytes, `Lookup` and
-    // `Update` for maps, then `Change`, `Pairs`, `Flatten`, `Grouping`, `Extremes`, `Edges`, `Runs`, `Chunks`
+    // `Update` for maps, then `Change`, `Pairs`, `Flatten`, `Grouping`, `Extremes`, `Edges`, `Expect` for `Option`, `Runs`, `Chunks`
     // and `ToSet` for arrays, `Members` for `Set`, and `ChannelMethods` for channels) come first,
     // before the program's own.
     assert_eq!(
       kinds,
-      [vec!["impl"; 32], vec!["expr", "impl", "expr"]].concat()
+      [vec!["impl"; 33], vec!["expr", "impl", "expr"]].concat()
     );
   }
 }

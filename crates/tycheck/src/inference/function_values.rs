@@ -24,6 +24,7 @@
 //! bodies that calls are followed into (see [`TyCheck::in_output`]).
 
 use super::numbers::holds_exact_number;
+use super::traits::TraitLookup;
 use super::*;
 
 /// The most versions a function value has, of all that's made where it's written: past it, a
@@ -310,6 +311,47 @@ impl TyCheck {
       gives = Some(ty);
     }
     gives
+  }
+
+  /// What `object.method(args)` gives, where `object` is one of several types that each implement
+  /// it: what each one's does (`first().expect("...")`, an element), if that's known.
+  pub(super) fn members_give(
+    &mut self,
+    scope: &Scope,
+    object: TypedDatabaseIdx,
+    method: &str,
+    args: &[TypedDatabaseIdx],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Ty> {
+    if !self.versions_values {
+      return None;
+    }
+    let tys: Vec<Ty> = args
+      .iter()
+      .map(|a| self.ty_db.expr(a).ty().deconst())
+      .collect();
+    let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
+    let mut gives = Vec::new();
+    for own in self.ty_db.expr(&object).ty().members() {
+      let TraitLookup::Found(def, takes_receiver, _) =
+        self.lookup_trait_method(&own, method, args.len())
+      else {
+        return None;
+      };
+      if own.has_unknown() {
+        return None;
+      }
+      let body = self.method_version(scope, def, own, takes_receiver, &tys, &held, module_map)?;
+      let ty = self.ty_db.expr(&body).ty().deconst();
+      if ty.has_unknown() || matches!(ty, Ty::Error) {
+        return None;
+      }
+      gives.push(match self.is_async(&def) {
+        true => Ty::Task(Box::new(ty)),
+        false => ty,
+      });
+    }
+    Some(Ty::union(gives))
   }
 
   /// Whether each implementation of `method`, of the trait `trait_name`, that the program has

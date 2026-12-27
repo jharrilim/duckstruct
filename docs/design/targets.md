@@ -30,8 +30,9 @@ exist is the one place LLVM can't go: the browser.
 - Compiling a program that uses a native-only module to JavaScript is an error,
   `module::native_only`, at its `use` (or at its `use` of the module of its own that uses
   one). The error says to build with LLVM.
-- A JavaScript-only module is allowed for what only the browser has (`fetch`, the DOM,
-  timers), and is the direction the backend grows in. [browser.md](browser.md) is the plan for it.
+- A JavaScript-only module is for what only the browser has (`fetch`, the DOM, timers), and is
+  the direction the backend grows in. `browser` is the one there is: [browser.md](browser.md) is
+  the plan for it. Using it in a native build is an error, `module::browser_only`.
 - Pure computation (the prelude, string and array methods, `json`, `math`) stays on both
   backends and must agree on them, checked by `tests/programs`.
 

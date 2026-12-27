@@ -520,7 +520,9 @@ impl TyCheck {
             })
         });
         let ret = match &trait_name {
-          Some(of) if ret.is_none() => self.dispatch_gives(scope, of, method, args, module_map),
+          Some(of) if ret.is_none() => self
+            .dispatch_gives(scope, of, method, args, module_map)
+            .or_else(|| self.members_give(scope, object, method, args, module_map)),
           _ => ret,
         };
         let call = self.make_dynamic_method_call(object, method, args, trait_name);

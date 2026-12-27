@@ -44,7 +44,8 @@ out even when it has comments of its own.
 
 ## Variables
 
-`let` binds a name to a value. Bindings can't be reassigned.
+`let` binds a name to a value. Bindings can't be reassigned, and values don't change. (`=` without a
+`let` is only for [a browser object's properties](../reference/browser/#setting-a-property).)
 
 ```duckstruct
 let count = 3

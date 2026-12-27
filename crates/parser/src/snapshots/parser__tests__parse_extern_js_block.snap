@@ -1,0 +1,192 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "pub extern \"js\" {\n  type Node: EventTarget {\n    f new(type: string): Node\n    let kind: string = \"nodeKind\"\n    text: Option<string>\n    f add(self, all: ...(Node | string), deep?: boolean) = \"addAll\"\n  }\n  type NodeOf = match { \"a\" => Node, _ => EventTarget }\n  let top: Node\n  f fetch(url: string): NodeOf<url>\n}"
+---
+Root@0..315
+  ExternBlock@0..315
+    Pub@0..3 "pub"
+    Whitespace@3..4 " "
+    Identifier@4..10 "extern"
+    Whitespace@10..11 " "
+    String@11..15 "\"js\""
+    Whitespace@15..16 " "
+    LeftBrace@16..17 "{"
+    Whitespace@17..20 "\n  "
+    ExternType@20..208
+      ExternMode@20..25
+        Identifier@20..24 "type"
+        Whitespace@24..25 " "
+      Identifier@25..29 "Node"
+      TypeAnnotation@29..43
+        Colon@29..30 ":"
+        Whitespace@30..31 " "
+        NamedType@31..43
+          Identifier@31..42 "EventTarget"
+          Whitespace@42..43 " "
+      LeftBrace@43..44 "{"
+      Whitespace@44..49 "\n    "
+      ExternFunction@49..79
+        Function@49..50 "f"
+        Whitespace@50..51 " "
+        Identifier@51..54 "new"
+        ArgumentList@54..68
+          LeftParenthesis@54..55 "("
+          VariableReference@55..59
+            Identifier@55..59 "type"
+          TypeAnnotation@59..67
+            Colon@59..60 ":"
+            Whitespace@60..61 " "
+            NamedType@61..67
+              Identifier@61..67 "string"
+          RightParenthesis@67..68 ")"
+        TypeAnnotation@68..79
+          Colon@68..69 ":"
+          Whitespace@69..70 " "
+          NamedType@70..79
+            Identifier@70..74 "Node"
+            Whitespace@74..79 "\n    "
+      ExternProperty@79..113
+        Let@79..82 "let"
+        Whitespace@82..83 " "
+        Identifier@83..87 "kind"
+        TypeAnnotation@87..96
+          Colon@87..88 ":"
+          Whitespace@88..89 " "
+          NamedType@89..96
+            Identifier@89..95 "string"
+            Whitespace@95..96 " "
+        ExternSymbol@96..113
+          Equals@96..97 "="
+          Whitespace@97..98 " "
+          String@98..108 "\"nodeKind\""
+          Whitespace@108..113 "\n    "
+      ExternProperty@113..138
+        Identifier@113..117 "text"
+        TypeAnnotation@117..138
+          Colon@117..118 ":"
+          Whitespace@118..119 " "
+          NamedType@119..138
+            Identifier@119..125 "Option"
+            TypeArgs@125..138
+              LessThan@125..126 "<"
+              NamedType@126..132
+                Identifier@126..132 "string"
+              GreaterThan@132..133 ">"
+              Whitespace@133..138 "\n    "
+      ExternFunction@138..204
+        Function@138..139 "f"
+        Whitespace@139..140 " "
+        Identifier@140..143 "add"
+        ArgumentList@143..191
+          LeftParenthesis@143..144 "("
+          VariableReference@144..148
+            Identifier@144..148 "self"
+          Comma@148..149 ","
+          Whitespace@149..150 " "
+          VariableReference@150..153
+            Identifier@150..153 "all"
+          TypeAnnotation@153..173
+            Colon@153..154 ":"
+            Whitespace@154..155 " "
+            ExternVariadic@155..158
+              Ellipsis@155..158 "..."
+            ParenType@158..173
+              LeftParenthesis@158..159 "("
+              UnionType@159..172
+                NamedType@159..164
+                  Identifier@159..163 "Node"
+                  Whitespace@163..164 " "
+                Pipe@164..165 "|"
+                Whitespace@165..166 " "
+                NamedType@166..172
+                  Identifier@166..172 "string"
+              RightParenthesis@172..173 ")"
+          Comma@173..174 ","
+          Whitespace@174..175 " "
+          VariableReference@175..179
+            Identifier@175..179 "deep"
+          ExternOptional@179..180
+            Question@179..180 "?"
+          TypeAnnotation@180..189
+            Colon@180..181 ":"
+            Whitespace@181..182 " "
+            NamedType@182..189
+              Identifier@182..189 "boolean"
+          RightParenthesis@189..190 ")"
+          Whitespace@190..191 " "
+        ExternSymbol@191..204
+          Equals@191..192 "="
+          Whitespace@192..193 " "
+          String@193..201 "\"addAll\""
+          Whitespace@201..204 "\n  "
+      RightBrace@204..205 "}"
+      Whitespace@205..208 "\n  "
+    ExternType@208..264
+      ExternMode@208..213
+        Identifier@208..212 "type"
+        Whitespace@212..213 " "
+      Identifier@213..219 "NodeOf"
+      Whitespace@219..220 " "
+      Equals@220..221 "="
+      Whitespace@221..222 " "
+      Match@222..227 "match"
+      Whitespace@227..228 " "
+      LeftBrace@228..229 "{"
+      Whitespace@229..230 " "
+      ExternCase@230..241
+        String@230..233 "\"a\""
+        Whitespace@233..234 " "
+        FatArrow@234..236 "=>"
+        Whitespace@236..237 " "
+        NamedType@237..241
+          Identifier@237..241 "Node"
+      Comma@241..242 ","
+      Whitespace@242..243 " "
+      ExternCase@243..260
+        Identifier@243..244 "_"
+        Whitespace@244..245 " "
+        FatArrow@245..247 "=>"
+        Whitespace@247..248 " "
+        NamedType@248..260
+          Identifier@248..259 "EventTarget"
+          Whitespace@259..260 " "
+      RightBrace@260..261 "}"
+      Whitespace@261..264 "\n  "
+    ExternProperty@264..280
+      Let@264..267 "let"
+      Whitespace@267..268 " "
+      Identifier@268..271 "top"
+      TypeAnnotation@271..280
+        Colon@271..272 ":"
+        Whitespace@272..273 " "
+        NamedType@273..280
+          Identifier@273..277 "Node"
+          Whitespace@277..280 "\n  "
+    ExternFunction@280..314
+      Function@280..281 "f"
+      Whitespace@281..282 " "
+      Identifier@282..287 "fetch"
+      ArgumentList@287..300
+        LeftParenthesis@287..288 "("
+        VariableReference@288..291
+          Identifier@288..291 "url"
+        TypeAnnotation@291..299
+          Colon@291..292 ":"
+          Whitespace@292..293 " "
+          NamedType@293..299
+            Identifier@293..299 "string"
+        RightParenthesis@299..300 ")"
+      TypeAnnotation@300..314
+        Colon@300..301 ":"
+        Whitespace@301..302 " "
+        NamedType@302..314
+          Identifier@302..308 "NodeOf"
+          TypeArgs@308..314
+            LessThan@308..309 "<"
+            NamedType@309..312
+              Identifier@309..312 "url"
+            GreaterThan@312..313 ">"
+            Whitespace@313..314 "\n"
+    RightBrace@314..315 "}"

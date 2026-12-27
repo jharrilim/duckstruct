@@ -708,6 +708,7 @@ fn add(db: &mut Database, stmt: Stmt) {
     Stmt::VariableDef { name, .. }
     | Stmt::FunctionDef { name, .. }
     | Stmt::StructDef { name, .. }
+    | Stmt::Host { name, .. }
     | Stmt::TraitDef { name, .. } => db.define(name.clone(), stmt),
     Stmt::ImplDef { .. } => db.stmts.push((String::new(), stmt)),
     Stmt::Expr(_) => {
@@ -774,6 +775,7 @@ fn item_name(stmt: &Stmt) -> Option<(String, bool)> {
     Stmt::VariableDef { name, pub_vis, .. }
     | Stmt::FunctionDef { name, pub_vis, .. }
     | Stmt::StructDef { name, pub_vis, .. }
+    | Stmt::Host { name, pub_vis, .. }
     | Stmt::TraitDef { name, pub_vis, .. } => Some((name.clone(), *pub_vis)),
     _ => None,
   }
@@ -1028,6 +1030,12 @@ impl Renamer<'_> {
         }
       }
       Stmt::Expr(e) => self.expr(db, *e),
+      Stmt::Host { name, item, .. } => {
+        self.rename(name);
+        for ty in item.types_mut() {
+          self.ty(ty);
+        }
+      }
       Stmt::Use { .. } => {}
     }
     stmt
@@ -1092,6 +1100,12 @@ impl Renamer<'_> {
         }
       }
       Stmt::Expr(e) => self.expr(db, *e),
+      Stmt::Host { name, item, .. } => {
+        self.rename(name);
+        for ty in item.types_mut() {
+          self.ty(ty);
+        }
+      }
       Stmt::Use { .. } => {}
     }
   }
@@ -1289,6 +1303,10 @@ impl Renamer<'_> {
         }
         self.expr(db, *body);
         self.scopes.pop();
+      }
+      Expr::Set { target, value, .. } => {
+        self.expr(db, *target);
+        self.expr(db, *value);
       }
       Expr::FunctionCall { func, args, .. } => {
         self.expr(db, *func);
@@ -1676,6 +1694,7 @@ pub f unit(): Shape = Shape::Square { side: 1 }
     let temps: Vec<&String> = db
       .exprs
       .iter()
+      .filter(|(at, _)| !db.is_from_prelude(*at))
       .filter_map(|(_, e)| match e {
         Expr::PatternRead { temp, .. } => Some(temp),
         _ => None,

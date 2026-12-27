@@ -12,6 +12,7 @@ mod coverage;
 pub(crate) mod function_values;
 mod functions;
 mod held;
+mod hosts;
 mod index;
 mod interpolation;
 pub(crate) mod maps;
@@ -308,6 +309,11 @@ pub struct TyCheck {
   /// Structs some `x is Name` tests for: the JavaScript backend tags their instances, so
   /// the test can be made at runtime.
   pub tested_structs: FxHashSet<String>,
+  /// What the program's `extern "js"` blocks declare (see `hosts.rs`).
+  hosts: Rc<hir::host::HostTable>,
+  /// The call the browser makes of a function it's given: by the call it's given in, and which
+  /// of that's arguments it is.
+  pub handler_calls: FxHashMap<(TypedDatabaseIdx, usize), TypedDatabaseIdx>,
 }
 
 /// How deep calls to one function may be inlined when every argument is a known
@@ -426,6 +432,7 @@ impl TyCheck {
     // Messages name a linked module's items, and a block's, by their own names (`square`, not
     // `lib/shapes/square`). Longest first: `shapes/` is also the end of
     // `geometry/shapes/`.
+    let hosts = Rc::new(hir_db.hosts());
     let mut qualifiers: Vec<String> = hir_db
       .name_owners()
       .map(|m| hir::qualified(m, ""))
@@ -437,6 +444,8 @@ impl TyCheck {
     };
     Self {
       hir_db: Rc::new(hir_db),
+      hosts,
+      handler_calls: FxHashMap::default(),
       ty_db: TypedDatabase::default(),
       diagnostics,
       names: names::Names::default(),
@@ -885,6 +894,7 @@ impl TyCheck {
     // A `let` that defines a name first keeps it.
     scope.declare_pending(functions.map(|(name, def)| (name, def, None)));
     self.declare_structs(&mut scope, &top_level, module_map);
+    self.declare_hosts(&mut scope, module_map);
     // How many times each top-level name has been defined so far.
     let mut defined: FxHashMap<String, usize> = FxHashMap::default();
     for (stmt_ident, statement) in self.hir_db.clone().defs_iter() {
@@ -1131,6 +1141,20 @@ impl TyCheck {
             pub_vis: *pub_vis,
           }
         }
+        // (Defined up front: see `declare_hosts`. Like a trait, it's nothing that runs.)
+        Stmt::Host {
+          name,
+          pub_vis,
+          item,
+        } => {
+          self.check_host(name, item, module_map);
+          let value = self.ty_db.alloc(TypedExpr::Unresolved);
+          TypedStmt::TraitDef {
+            name: name.clone(),
+            value,
+            pub_vis: *pub_vis,
+          }
+        }
         Stmt::TraitDef {
           name,
           methods,
@@ -1276,6 +1300,9 @@ impl TyCheck {
             }
             self.diagnostics.push(d);
           }
+        }
+        if !self.check_host_value(t, ast.span()) {
+          return self.ty_db.alloc(TypedExpr::Error);
         }
         self.note_use(*expr_idx, t);
         self.note_named_value(scope, t);
@@ -1451,6 +1478,11 @@ impl TyCheck {
       Expr::Object { base, fields, .. } => {
         return self.infer_object(scope, base.as_ref(), fields, module_map)
       }
+      Expr::Set {
+        target,
+        value,
+        span,
+      } => return self.infer_set(scope, target, value, *span, module_map),
       Expr::ObjectFieldAccess { object, field, ast } => {
         return self.infer_object_field_access(scope, object, field, ast, module_map)
       }
@@ -1490,6 +1522,9 @@ impl TyCheck {
                 ast.span(),
                 "not found in this scope".to_string(),
               );
+            }
+            if !self.called_access && !self.check_host_value(t, ast.span()) {
+              return self.ty_db.alloc(TypedExpr::Error);
             }
             t
           }
@@ -1945,6 +1980,7 @@ impl TyCheck {
       Ty::Task(_) => Some(("a task".to_string(), at)),
       Ty::Bytes(_) => Some(("bytes".to_string(), at)),
       Ty::Trait(name) => Some((format!("a `{}` (a trait's value)", name.as_str()), at)),
+      Ty::Host(_) => Some((format!("a `{}` (the browser's)", ty.written()), at)),
       Ty::Map(k, v) => {
         if k
           .each()

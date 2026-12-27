@@ -116,6 +116,22 @@ print(describe([10, 20].get(1)))   // got 20
 print(describe([10, 20].get(5)))   // nothing
 ```
 
+#### `Option.expect`
+
+```duckstruct nocheck
+f expect(self, why: string): T
+```
+
+Returns the value there is.
+
+**Stops the program** when it's `None`, with `why` as the message. It's for what's always there
+unless the program is wrong. Use a `match` for what may well be missing.
+
+```duckstruct
+let ports = ["http": 80, "https": 443]
+print(ports.get("https").expect("no port for https"))   // 443
+```
+
 ### `Result`
 
 ```duckstruct nocheck
@@ -192,7 +208,7 @@ What the file can't do is name the prelude's:
   and the other methods of their traits (`any`, `all`), `xs.first()`, `xs.last()`,
   `xs.min_by(key)`, `xs.max_by(key)`, `s.to_number()`,
   `s.strip_prefix(t)`, `s.strip_suffix(t)`, a map's `m.get(k)`, and a channel's `send`,
-  `recv` and `close`. With your own
+  `recv` and `close`. Yours doesn't have [`expect`](#optionexpect) either. With your own
   `Result`, `b.to_text()` isn't.
 - **With your own `Result`,** `match` can't take apart what `parse(text)` returns, say, but
   `?` works on it.

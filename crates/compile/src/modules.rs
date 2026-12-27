@@ -168,6 +168,7 @@ pub fn check_linked(
 ) -> TyCheck {
   let mut native_only = native_only_uses(&program, modules, backend);
   native_only.extend(foreign_in_javascript(&program, modules, backend));
+  native_only.extend(js_in_native(&program, modules, backend));
   native_only.extend(export_clashes(&program, modules));
   let (not_used, unloaded) = std_paths_without_use(&program);
   let for_js = backend == duckstruct_std::Backend::Js;
@@ -524,7 +525,7 @@ fn foreign_in_javascript(
     root
       .stmts()
       .filter_map(|stmt| match stmt {
-        ast::Stmt::Extern(block) => {
+        ast::Stmt::Extern(block) if !block.is_js() => {
           let start = block.span().start();
           let end = block
             .abi()
@@ -611,6 +612,14 @@ fn native_only_uses(
     }
   }
   let refuse = |name: &str, span, through: Option<&str>| {
+    if backend == duckstruct_std::Backend::Llvm {
+      let which = match through {
+        None => format!("`{}`", name),
+        Some(m) => format!("`{}`, which `{}` uses,", name, m),
+      };
+      return browser_only(format!("{} is only in a page", which), span)
+        .with_primary_label(format!("`{}` needs JavaScript output", name));
+    }
     let message = match through {
       None => format!("`{}` can't be compiled to JavaScript", name),
       Some(m) => format!(
@@ -669,6 +678,54 @@ fn native_only_uses(
   out
 }
 
+/// The error `message`, at `span`, for what only a page has, in a program built natively.
+fn browser_only(message: String, span: syntax::TextRange) -> diagnostics::Diagnostic {
+  diagnostics::Diagnostic::error("module::browser_only", message, span).with_help(
+    "a native program has no page: compile to JavaScript (`backend = \"js\"` under `[target]` in duckstruct.toml)",
+  )
+}
+
+/// An error for each `extern "js"` block of the program, or of a module of its own, when it's
+/// built natively.
+fn js_in_native(
+  program: &Root,
+  modules: &[LoadedModule],
+  backend: duckstruct_std::Backend,
+) -> Vec<diagnostics::Diagnostic> {
+  if backend != duckstruct_std::Backend::Llvm {
+    return Vec::new();
+  }
+  let block = |root: &Root| {
+    root.stmts().find_map(|stmt| match stmt {
+      ast::Stmt::Extern(block) if block.is_js() => block.abi().map(|(_, span)| span),
+      _ => None,
+    })
+  };
+  let own = block(program).map(|span| {
+    browser_only("JavaScript can't be used natively".to_string(), span)
+      .with_primary_label("this needs JavaScript output".to_string())
+  });
+  let of_modules = modules.iter().filter_map(|m| {
+    if duckstruct_std::is_stdlib_module(&m.name) || block(&m.syntax).is_none() {
+      return None;
+    }
+    let used = program.stmts().find_map(|stmt| match stmt {
+      ast::Stmt::Use(u) => {
+        let path = u.path()?.segments().join("::");
+        let is_it = path == m.name || path.starts_with(&format!("{}::", m.name));
+        is_it.then(|| u.span())
+      }
+      _ => None,
+    })?;
+    let message = format!("`{}` uses JavaScript, which can't be used natively", m.name);
+    Some(
+      browser_only(message, used)
+        .with_primary_label(format!("`{}` needs JavaScript output", m.name)),
+    )
+  });
+  own.into_iter().chain(of_modules).collect()
+}
+
 /// Whether the module `module` declares `item` in an `extern` block: a C function or type,
 /// which only its module can use (docs/design/ffi.md).
 fn declares_foreign(modules: &[LoadedModule], module: &str, item: &str) -> bool {
@@ -677,7 +734,7 @@ fn declares_foreign(modules: &[LoadedModule], module: &str, item: &str) -> bool 
     .filter(|m| m.name == module)
     .flat_map(|m| m.syntax.stmts())
     .any(|stmt| match stmt {
-      ast::Stmt::Extern(block) => {
+      ast::Stmt::Extern(block) if !block.is_js() => {
         block
           .functions()
           .any(|f| f.function().name().is_some_and(|n| n.text() == item))
@@ -2647,6 +2704,29 @@ let r = until_signal([2], 3)
     );
     let (_, out) = check_for(main, &[text], duckstruct_std::Backend::Llvm);
     assert_eq!(out, "");
+  }
+
+  /// And the other way: what a page has, natively (docs/design/browser.md).
+  #[test]
+  fn the_browser_is_refused_natively() {
+    let native = duckstruct_std::Backend::Llvm;
+    let main = "use browser::{ document }\nprint(document.title)\n";
+    assert_eq!(check(main, &[]).1, "");
+    let (_, out) = check_for(main, &[], native);
+    assert!(out.contains("error[module::browser_only]"), "{}", out);
+    assert_eq!(out.matches("error[").count(), 1, "{}", out);
+    let page = (
+      "src/page.ds",
+      "use browser::{ document }\npub f title() = document.title\n",
+    );
+    let main = "use page::{ title }\nprint(title())\n";
+    assert_eq!(check(main, &[page]).1, "");
+    let (_, out) = check_for(main, &[page], native);
+    assert!(out.contains("error[module::browser_only]"), "{}", out);
+    let main = "extern \"js\" {\n  f isNaN(x: f64): boolean\n}\nprint(isNaN(1.5))\n";
+    assert_eq!(check(main, &[]).1, "");
+    let (_, out) = check_for(main, &[], native);
+    assert!(out.contains("error[module::browser_only]"), "{}", out);
   }
 
   /// `export f` (docs/design/ffi.md, phase 4): refused on JavaScript, which C can't call.

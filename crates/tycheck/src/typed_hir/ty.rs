@@ -95,9 +95,21 @@ pub enum Ty {
   Never,
   Generic,
   Error,
+  /// An object of the browser's: its type, and then each type that inherits from, the nearest
+  /// first (docs/design/browser.md).
+  Host(Rc<[Name]>),
 }
 
 impl Ty {
+  /// Whether it's a browser object, or one of several.
+  pub fn is_host(&self) -> bool {
+    matches!(self, Ty::Host(_)) || self.is_only_hosts()
+  }
+
+  fn is_only_hosts(&self) -> bool {
+    matches!(self, Ty::Union(members) if members.iter().all(|m| matches!(m, Ty::Host(_))))
+  }
+
   /// Any number: `number`, as a parameter's type, without a value.
   pub fn number() -> Ty {
     Ty::Number(NumTy::Any, None)
@@ -458,6 +470,7 @@ impl Ty {
       }
       (Ty::Param(a), Ty::Param(b)) => a == b,
       (Ty::Trait(a), Ty::Trait(b)) => a == b,
+      (Ty::Host(a), Ty::Host(b)) => a.first() == b.first(),
       (Ty::Task(a), Ty::Task(b)) => a.type_eq(b),
       (Ty::Channel(a), Ty::Channel(b)) => {
         matches!(**a, Ty::Generic) || matches!(**b, Ty::Generic) || a.type_eq(b)
@@ -628,6 +641,9 @@ impl Ty {
         let joined = Ty::union(ms.iter().chain(t.each()).cloned());
         (joined.each().len() == ms.len()).then_some(joined)
       }
+      // A browser object and one of a type it inherits from.
+      (Ty::Host(a), Ty::Host(b)) if a.contains(&b[0]) => Some(other.clone()),
+      (Ty::Host(a), Ty::Host(b)) if b.contains(&a[0]) => Some(self.clone()),
       _ if self.type_eq(other) => Some(self.deconst()),
       _ => None,
     }
@@ -660,6 +676,7 @@ impl Ty {
       }
       Ty::Param(name) => Ty::Param(*name),
       Ty::Trait(name) => Ty::Trait(*name),
+      Ty::Host(lineage) => Ty::Host(lineage.clone()),
       Ty::Task(t) => Ty::Task(Box::new(t.deconst())),
       Ty::Channel(t) => Ty::Channel(Box::new(t.deconst())),
       Ty::Map(k, v) => Ty::map_of(k, v),
@@ -841,6 +858,11 @@ impl Ty {
         Self::assignable_with(ak, rk, traits) && Self::assignable_with(av, rv, traits)
       }
       (Ty::Trait(r), Ty::Trait(a)) => r == a,
+      // One of the type, or of one that inherits from it.
+      (Ty::Host(r), Ty::Host(a)) => a.contains(&r[0]),
+      // What a function reads of a browser object is checked where it reads it, in its body as
+      // checked for the call: its members aren't fields.
+      (Ty::Object(Some(_)), Ty::Host(_)) => true,
       (Ty::Trait(name), a) => traits(a, name),
       (Ty::Void, Ty::Void) => true,
       _ => false,
@@ -1180,6 +1202,7 @@ impl Display for Written<'_> {
       }
       Ty::Instance(name, args, _) => write_instance(f, name, args, |t| t.written().to_string()),
       Ty::Trait(name) | Ty::Param(name) => write!(f, "{}", name),
+      Ty::Host(lineage) => write!(f, "{}", hir::own_name(&lineage[0])),
       Ty::Task(t) => write!(f, "Task<{}>", t.written()),
       Ty::Channel(t) => write!(f, "Channel<{}>", t.written()),
       Ty::Map(k, v) => match (&**k, &**v) {
@@ -1296,6 +1319,7 @@ impl Display for Ty {
       Ty::Instance(name, args, _) => write_instance(f, name, args, |t| t.to_string()),
       Ty::Param(name) => write!(f, "{}", name),
       Ty::Trait(name) => write!(f, "{}", name),
+      Ty::Host(_) => write!(f, "{}", self.written()),
       Ty::Task(t) => write!(f, "Task<{}>", t),
       Ty::Channel(t) => write!(f, "Channel<{}>", t),
       Ty::Map(..) => write!(f, "{}", self.written()),

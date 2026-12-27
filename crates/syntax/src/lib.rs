@@ -243,6 +243,17 @@ pub enum SyntaxKind {
   ExternType,
   /// `out` or `take` before a C function's parameter's type, or `type` before a type's name.
   ExternMode,
+  /// `name: Type` or `let name: Type`, perhaps `= "itsName"`, in a type of an `extern "js"`
+  /// block (docs/design/browser.md).
+  ExternProperty,
+  /// `"name" => Type` or `_ => Type` in a `type Name = match { ... }` of one.
+  ExternCase,
+  /// `?` after the name of a parameter that can be left out, in one.
+  ExternOptional,
+  /// `...` before the type of a parameter that takes any number of arguments, in one.
+  ExternVariadic,
+  /// `object.property = value`: setting a property of a browser object.
+  SetStatement,
   /// `unsafe { ... }`: a block in which raw memory can be read.
   UnsafeExpression,
   /// `export` before `f name(...)`: a function C calls by its name.

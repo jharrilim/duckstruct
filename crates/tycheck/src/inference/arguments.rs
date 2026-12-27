@@ -188,6 +188,9 @@ impl TyCheck {
     if arguments.iter().any(|a| a.value.is_none()) {
       return self.ty_db.alloc(TypedExpr::Error);
     }
+    if self.is_host_function(callee) {
+      return self.host_call(scope, callee, args, ast, module_map);
+    }
     let named = arguments.iter().find(|a| a.name.is_some());
     let signature = match self.ty_db.expr(callee) {
       // Reported, here or by the call.

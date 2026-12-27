@@ -1028,3 +1028,130 @@ fn syntax_error_messages() {
   }
   insta::assert_snapshot!(out);
 }
+
+/// Mistakes with browser objects (docs/design/browser.md): after [`BROWSER`].
+const BROWSER_MISTAKES: &[(&str, &str)] = &[
+  ("a browser's name", "el.querySelector(\"p\")"),
+  ("a browser's name, set", "el.textContent = \"x\""),
+  ("a misspelled property", "el.text_contnet = \"x\""),
+  ("a member that isn't there", "el.wobble"),
+  ("a property that's only read", "el.tag_name = \"x\""),
+  ("a property of another type", "el.text_content = 5"),
+  (
+    "a property that isn't an Option",
+    "el.hidden = Option::Some { value: true }",
+  ),
+  ("too few arguments", "el.set_attribute(\"a\")"),
+  (
+    "too many arguments",
+    "el.set_attribute(\"a\", \"b\", \"c\")",
+  ),
+  ("an argument of another type", "el.set_attribute(\"a\", 1)"),
+  ("one of any number of arguments", "el.append(el, 5)"),
+  (
+    "an argument by name",
+    "document.create_element(local_name = \"p\")",
+  ),
+  ("a sibling type", "let b: HTMLButtonElement = el"),
+  ("what isn't a browser object", "let e: Element = 5"),
+  ("a method as a value", "let g = el.query_selector"),
+  ("a function of a type as a value", "let e = Event::new"),
+  (
+    "a member an event doesn't have",
+    "el.add_event_listener(\"click\", f(e) = print(e.key))",
+  ),
+  (
+    "a handler for another event",
+    "el.add_event_listener(\"keydown\", f(e: MouseEvent) = print(e.client_x))",
+  ),
+  (
+    "a handler that takes more",
+    "el.add_event_listener(\"click\", f(a, b) = a)",
+  ),
+  (
+    "a handler that isn't a function",
+    "el.add_event_listener(\"click\", 5)",
+  ),
+  (
+    "an Option used as what's in it",
+    "el.query_selector(\"p\").text_content",
+  ),
+  ("a name given another value", "let x = 1\nx = 2"),
+  (
+    "a field of a struct set",
+    "struct P { x: number }\nlet p = P { x: 1 }\np.x = 2",
+  ),
+  (
+    "a field set through a parameter",
+    "f go(v) { v.id = \"1\" }\ngo(el)\ngo({ id: \"2\" })",
+  ),
+  ("an element of an array set", "let xs = [1, 2]\nxs[0] = 5"),
+  ("arithmetic", "el + 1"),
+  ("an order", "el < el"),
+  (
+    "a trait for a browser type",
+    "trait Shown { f shown(self); }\nimpl Shown for Element { f shown(self) = 1 }",
+  ),
+];
+
+const BROWSER: &str = "use browser::{ document, Element, Event, HTMLButtonElement, MouseEvent }\nlet el = document.create_element(\"p\")\n";
+
+/// And in what an `extern "js"` block says.
+const DECLARATION_MISTAKES: &[(&str, &str)] = &[
+  (
+    "no such type",
+    "extern \"js\" {\n  type A: B { let a: C }\n}",
+  ),
+  (
+    "a parameter without a type",
+    "extern \"js\" {\n  type A { f go(self, b) }\n}",
+  ),
+  (
+    "any number, before the last",
+    "extern \"js\" {\n  f go(a: ...string, b: string)\n}",
+  ),
+  ("`self` outside a type", "extern \"js\" {\n  f go(self)\n}"),
+  (
+    "an Option in another type",
+    "extern \"js\" {\n  f go(): [Option<string>]\n}",
+  ),
+  (
+    "two with one name",
+    "extern \"js\" {\n  let a: string\n  let a: number\n}",
+  ),
+  (
+    "a type that inherits from itself",
+    "extern \"js\" {\n  type A: B { let a: string }\n  type B: A { let b: string }\n}",
+  ),
+  (
+    "a member twice",
+    "extern \"js\" {\n  type A { let a: string; f a(self); f new(): A; f new(b: string): A }\n}",
+  ),
+];
+
+#[test]
+fn browser_error_messages() {
+  let config = HumanEmitConfig {
+    colors: false,
+    file_label: "main.ds".into(),
+    summary: true,
+    files: Default::default(),
+  };
+  let mut out = String::new();
+  let programs = BROWSER_MISTAKES
+    .iter()
+    .map(|(name, code)| (name, format!("{BROWSER}{code}\n")))
+    .chain(
+      DECLARATION_MISTAKES
+        .iter()
+        .map(|(name, code)| (name, code.to_string())),
+    );
+  for (name, code) in programs {
+    let rendered = match compile::Compiler::new().compile_js_source(&code, &config) {
+      Ok(_) => "(compiles)".to_string(),
+      Err(errors) => errors,
+    };
+    out.push_str(&format!("==== {}\n{}\n\n", name, rendered));
+  }
+  insta::assert_snapshot!(out);
+}

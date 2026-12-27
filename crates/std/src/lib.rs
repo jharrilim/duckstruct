@@ -44,6 +44,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "traits",
     source: include_str!("js/traits.js"),
   },
+  // The browser's objects, for `extern "js"` blocks (`Duckstruct.Lib.Host`).
+  JsRuntimeAsset {
+    id: "host",
+    source: include_str!("js/host.js"),
+  },
   // `==` and `+` on values that may be arrays or objects, `xs[i]` and ranges
   // (`Duckstruct.Lib.Values`).
   JsRuntimeAsset {
@@ -131,8 +136,10 @@ pub fn js_runtime_for_ids(ids: &std::collections::HashSet<&'static str>) -> Stri
     .iter()
     .filter(|rt| wanted(rt) || (stops && rt.id == "stop"))
   {
-    out.push_str(rt.source);
-    if !rt.source.ends_with('\n') {
+    // What's a line of its own in a page's download is for whoever reads the source here.
+    let is_comment = |line: &&str| line.trim_start().starts_with("//");
+    for line in rt.source.lines().filter(|line| !is_comment(line)) {
+      out.push_str(line);
       out.push('\n');
     }
   }
@@ -243,7 +250,7 @@ fn written_ty() -> Ty {
 fn stop_ty() -> Ty {
   Ty::Function {
     params: vec![Ty::String(None)],
-    ret: None,
+    ret: Some(Box::new(Ty::Never)),
   }
 }
 
@@ -385,6 +392,7 @@ register_stdlib! {
     toml => toml::DESCRIPTOR;
     websocket => websocket::DESCRIPTOR;
     window => window::DESCRIPTOR;
+    browser => browser::DESCRIPTOR;
     xml => xml::DESCRIPTOR;
     yaml => yaml::DESCRIPTOR;
     net => net::DESCRIPTOR;
@@ -402,7 +410,7 @@ register_stdlib! {
 
 /// Whether standard library module `name` can be compiled for `backend`: `None` if
 /// there's no such module. `file`, `net`, `http`, `os`,
-/// `sqlite`, `window` and `compress` need a native build.
+/// `sqlite`, `window` and `compress` need a native build, and `browser` a JavaScript one.
 pub fn module_supports(name: &str, backend: Backend) -> Option<bool> {
   MODULES
     .iter()

@@ -735,7 +735,7 @@ pub(super) fn is_plain(ty: &Ty, outermost: bool) -> bool {
     Ty::Array(ArrayTy::Of(element)) => matches!(**element, Ty::Generic) || is_plain(element, false),
     Ty::Instance(_, args, _) => args.iter().all(is_argument),
     Ty::Union(members) => members.iter().all(|m| is_plain(m, false)),
-    Ty::Trait(_) => true,
+    Ty::Trait(_) | Ty::Host(_) => true,
     Ty::Task(value) => is_plain(value, false),
     Ty::Map(key, value) => is_plain(key, false) && is_plain(value, false),
     _ => false,
@@ -815,6 +815,7 @@ fn kind(expr: &TypedExpr) -> u8 {
     TypedExpr::Unsafe { .. } => 39,
     TypedExpr::CMemory { .. } => 40,
     TypedExpr::OpenObject { .. } => 41,
+    TypedExpr::Host { .. } => 42,
   }
 }
 
@@ -931,6 +932,10 @@ fn write_ty(out: &mut Vec<u8>, ty: &Ty) {
     Ty::Channel(value) => {
       out.push(24);
       write_ty(out, value);
+    }
+    Ty::Host(lineage) => {
+      out.push(25);
+      write_text(out, &lineage[0]);
     }
   }
 }

@@ -272,6 +272,24 @@ fn what_cant_be_run_says_why() {
   );
 }
 
+/// One that uses the page it's in has none here.
+#[test]
+fn a_page_is_said_to_be_needed() {
+  let dir = tempfile::tempdir().unwrap();
+  let write = |text: &str| std::fs::write(dir.path().join("page.ds"), text).unwrap();
+  write("use browser::{ document }\nprint(document.title)\n");
+  let out = run(dir.path(), &["run", "page.ds", "--target", "js"]);
+  let error = text(&out.stderr);
+  assert!(error.contains("page.ds uses the page it's in"), "{}", error);
+  assert_eq!(out.status.code(), Some(1));
+  // What Node has too runs.
+  write("use browser::{ Event }\nprint(Event::new(\"go\").type)\n");
+  if targets().contains(&"js") {
+    let out = run(dir.path(), &["run", "page.ds", "--target", "js"]);
+    assert_eq!(text(&out.stdout), "go\n", "{}", text(&out.stderr));
+  }
+}
+
 #[cfg(feature = "llvm")]
 #[test]
 fn a_native_program_runs() {

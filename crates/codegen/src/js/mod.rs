@@ -2,6 +2,7 @@
 
 pub mod builtins;
 mod function_values;
+mod hosts;
 mod owned;
 mod versions;
 
@@ -309,6 +310,8 @@ pub struct JsGenerator<'tycheck> {
   /// Ids of the runtime files the generated code calls into (`builtins`, traits, values).
   /// The compile driver reads this after `generate_js` to assemble the prepended runtime.
   used_runtime_ids: RefCell<HashSet<&'static str>>,
+  /// Whether the program reads what only a page has: see [`JsGenerator::needs_a_page`].
+  needs_a_page: std::cell::Cell<bool>,
   /// Pushes in loops' bodies that may append in place (see `owned`), with the name of the
   /// token of the loop's run they mark arrays with. Filled as each loop is generated.
   owned_pushes: RefCell<HashMap<TypedDatabaseIdx, String>>,
@@ -323,6 +326,9 @@ pub struct JsGenerator<'tycheck> {
   cancels: Cell<bool>,
   /// In such a program, the expressions whose value, if it's a task, nobody will wait for.
   let_go: RefCell<std::collections::HashSet<TypedDatabaseIdx>>,
+  /// Expressions worked out already, for a call that's written in two ways, by the names they
+  /// have in it (see `hosts.rs`).
+  stand_ins: RefCell<HashMap<TypedDatabaseIdx, String>>,
   /// How many `with let` bodies are around what's being generated.
   closing_depth: Cell<usize>,
   /// How many functions have their own tokens, for naming them.
@@ -418,6 +424,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       tycheck,
       external_functions: None,
       used_runtime_ids: RefCell::new(HashSet::new()),
+      needs_a_page: std::cell::Cell::new(false),
       owned_pushes: RefCell::new(HashMap::new()),
       discarded: RefCell::new(std::collections::HashSet::new()),
       owned_self_calls: RefCell::new(HashMap::new()),
@@ -425,6 +432,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       closing_depth: Cell::new(0),
       cancels: Cell::new(false),
       let_go: RefCell::new(std::collections::HashSet::new()),
+      stand_ins: RefCell::default(),
       dynamic_trait_uses: RefCell::new(HashSet::new()),
       blocking_trait_uses: RefCell::new(HashSet::new()),
       sync_mode: Cell::new(false),
@@ -920,6 +928,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
   ) -> String {
     // The checker didn't know the receiver's type (a parameter, say), so it may be an
     // array: an array satisfies a duck type through its built-in methods.
+    let otherwise =
+      || self.generate_dynamic_call(call, receiver, method, args, trait_name, blocking);
+    if let Some(js) = self.host_call_at_runtime(receiver, method, args, otherwise) {
+      return js;
+    }
     let recv = self.generate_operand(receiver);
     if let Some(js) = self.array_method_at_runtime(call, &recv, method, args, trait_name, blocking)
     {
@@ -1075,6 +1088,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
     ))
   }
 
+  /// Whether what `generate_js` gave reads what only a page has (`document`), so that nothing
+  /// else can run it.
+  pub fn needs_a_page(&self) -> bool {
+    self.needs_a_page.get()
+  }
+
   /// Snapshot of the runtime ids recorded during this generator's `generate_js`. Stable
   /// identifiers (e.g. `"primitive_list"`) keyed off `JsRuntimeAsset::id`.
   pub fn used_runtime_ids(&self) -> HashSet<&'static str> {
@@ -1206,6 +1225,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         self.dynamic_trait_uses.borrow_mut().insert(name.to_string());
         format!("{}.implements({}, {})", TRAITS, subject, js_string(name, '"'))
       }
+      TypeTest::Host(lineage) => self.host_test(subject, lineage),
     }
   }
 
@@ -1886,6 +1906,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
   fn generate_value(&self, expr: &TypedDatabaseIdx) -> String {
     let expr_idx = expr;
+    if let Some(name) = self.stand_ins.borrow().get(expr) {
+      return name.clone();
+    }
     let expr_node = self.tycheck.ty_db.expr(expr);
     let ty = expr_node.ty();
     // Replace with the compile-time value only when evaluating it does nothing else.
@@ -2034,6 +2057,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
         }
 
         if let TypedExpr::ObjectFieldAccess { object, field, .. } = self.tycheck.ty_db.expr(def) {
+          let otherwise = || self.generate_value(expr);
+          if let Some(js) = self.host_call_at_runtime(object, field, args, otherwise) {
+            return js;
+          }
           let recv = self.generate_operand(object);
           let recv_ty = self.tycheck.ty_db.expr(object).ty();
           let mut args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
@@ -2595,6 +2622,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
         format!("{{ {} }}", all.join(", "))
       }
       TypedExpr::ObjectFieldAccess { object, field, .. } => {
+        if self.may_be_host(object, field) {
+          return self.host_read(&self.generate_expr(object), field);
+        }
         let object = self.generate_operand(object);
         // A tuple's element, `t.0`.
         if field.parse::<usize>().is_ok() {
@@ -2603,6 +2633,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("{}.{}", object, field)
         }
       }
+      TypedExpr::Host { .. } => self.host(expr_idx),
       TypedExpr::StructConstructor { name } => name.to_string(),
       // A plain object with the fields given; trait methods are resolved statically, so
       // the struct's name isn't needed at runtime.

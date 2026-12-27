@@ -341,6 +341,9 @@ use file::{ read }
 print(read("notes.txt").await?)   // error: `file` can't be compiled to JavaScript
 ```
 
+[`browser`](../reference/browser/), for what a page has, is the other way round: it needs a JavaScript
+build, and using it in a native one is an error.
+
 ### In a page
 
 Load the output as a module, which keeps the program's names apart from the page's and those
@@ -350,7 +353,8 @@ of its other scripts:
 <script type="module" src="index.js"></script>
 ```
 
-`print` writes to the browser's console.
+`print` writes to the browser's console. The [`browser`](../reference/browser/) module has the page itself:
+its elements and events. A program that uses the page can't be run with `ds run`, which has none.
 
 A page can't be ended as a native program is. Where one would stop with a message, for an
 index out of range or a `?` that fails at the top level, a page stops only the code that's

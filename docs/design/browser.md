@@ -1,7 +1,7 @@
 # The `browser` module: every browser API
 
-Status: proposed. Nothing here is built. Code blocks show the syntax proposed, unless they say
-otherwise. Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54), as a smaller module
+Status: steps 1 and 2 are done: the language has all it needs, and `browser` has 15 types, written by
+hand. The generator is next (step 3). Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54), as a smaller module
 (see [What #54 asks for](#what-54-asks-for)).
 
 ## Goal
@@ -118,12 +118,32 @@ extern "js" {
   type Element: Node {
     id: string                                              // read, and set
     let tag_name: string = "tagName"                        // only read
-    f query_selector(selectors: string): Option<Element> = "querySelector"
-    f append(nodes: ...(Node | string))
+    f new(): Element                                        // `Element::new()`
+    f query_selector(self, selectors: string): Option<Element> = "querySelector"
+    f toggle_attribute(self, name: string, force?: boolean): boolean = "toggleAttribute"
+    f append(self, nodes: ...(Node | string))
   }
+  type ElementOf = match { "input" => HTMLInputElement, _ => HTMLElement }
+  f create_element(local_name: string): ElementOf<local_name> = "createElement"
   let document: Document
 }
 ```
+
+This is the syntax, for good:
+
+- `type Name: Parent { ... }` is a type the browser makes, and has what its parent has.
+- `name: Type` in one is a property, and `let name: Type` one that can only be read.
+- `f` with a `self` is a method. Without, it's a function on the type (`Element::name`), and `new` is
+  `new Element()`.
+- `name?: Type` can be left out, and `name: ...Type` is any number of them, as the last parameter.
+- `= "itsName"` is what JavaScript calls it, where that's another name.
+- `type Name = match { "a" => A, _ => B }` is a type for each of some strings, and `Name<param>` is the one
+  for what's given as `param`. That's how a handler's event and an element's type are known.
+- Outside a type, `let` is a value and `f` a function.
+- `pub` goes before `extern`, for the whole block.
+- **An `Option` has to be the whole type.** One in another type (`[Option<string>]`) is an error, as it
+  would have to be made from `null` deep in a value of the browser's.
+- A name declared twice is an error. Several signatures for one name are step 4's.
 
 `browser`'s source is the generated file of these. It would be some 700 KB, so it isn't parsed whole: an
 index made with it says where each name is, and a type is parsed the first time the checker needs
@@ -131,8 +151,8 @@ it. The hint for a name that isn't defined (`stdlib_module_exporting`) reads eve
 now, so it has to use the index too. And the Playground carries the standard library's source: its
 download would grow by those 700 KB before compression, unless `browser` is fetched apart.
 
-Only `browser` can have such a block at first. Opening it to programs (step 6) gives them npm
-packages and their own JavaScript.
+A program can write such a block too, for what's a global in the page. What it can't yet do is say
+which package something comes from (step 6). Its docs wait for that.
 
 ### 3. Names in `snake_case`
 
@@ -333,13 +353,16 @@ Each is useful, and can be merged, without the next.
    (decision 9). And `tests/browser`: programs run in headless Chromium, and compared with `.out`
    files as `tests/programs` are.
    The programs of `tests/programs` that run on JavaScript give the same in Chromium.
-2. **The language's part, with a small `browser` by hand.** `Ty::Host`, `extern "js"`, the browser's
+2. **The language's part, with a small `browser` by hand. Done.** `Ty::Host`, `extern "js"`, the browser's
    names in the output (decision 9), setting a property, keywords after `.`, `Option` and its
    `expect`, functions given as handlers, and `module::browser_only`. About 15 types: `Node`,
    `Element`, `Document`, `Event`, `Window` and what they need. A map tells its keys apart by their
    fields, so a browser object has to be told by which one it is (`textOf`, in `primitive/map.js`).
-   *Done when* the example at the top runs in Chromium, and compiles to under 10 KB. **Decide on the
-   syntax for good here:** after this it's in thousands of generated lines.
+   The example at the top runs in Chromium. It compiles to 30 KB, which is 7.6 KB compressed as a
+   server sends it. Nearly all of that is the runtime for channels, printing and errors, which any
+   program like it has. The syntax is decided (decision 2): after this it's in thousands of
+   generated lines.
+   A trait can't be implemented for a browser type yet, and a browser method can't be a value.
 3. **The generator, and the page that tracks it.** `tools/browser` (Node, only to update it) writes the
    declarations, the index and the page. Members needing what isn't built yet are left out, with
    that as the reason, so the page says what to build next.
@@ -398,9 +421,9 @@ Each is useful, and can be merged, without the next.
 - **`docs/design/` and the reference pages** describe each function by hand. `browser` can't: its
   page is about the rules above, and each member's hover links to MDN.
 
-## To decide before step 2
+## Decided before step 2
 
-1. **Setting a property with `=`** (decision 4). It's the first assignment in the language.
+1. **`=` sets a property** (decision 4). It's the first assignment in the language.
 2. **`Option` and `Result` at the boundary** (decision 5). Safer, and more to write:
-   `document.get_element_by_id("x")` has to be matched, or `expect`ed. The other choice is TypeScript's
+   `document.get_element_by_id("x")` has to be matched, or `expect`ed. The other choice was TypeScript's
    `!`: a type that may be null and is used as if it weren't, which stops with JavaScript's own error.

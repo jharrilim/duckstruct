@@ -302,6 +302,38 @@ impl TokenKind {
   }
 }
 
+impl TokenKind {
+  /// Whether it's a keyword: written as a name is.
+  pub fn is_word(self) -> bool {
+    matches!(
+      self,
+      Self::Function
+        | Self::Boolean
+        | Self::Let
+        | Self::Struct
+        | Self::Enum
+        | Self::Trait
+        | Self::Impl
+        | Self::If
+        | Self::Else
+        | Self::For
+        | Self::In
+        | Self::Where
+        | Self::Is
+        | Self::Match
+        | Self::Await
+        | Self::Sync
+        | Self::While
+        | Self::Break
+        | Self::Guard
+        | Self::Use
+        | Self::As
+        | Self::Pub
+        | Self::Mod
+    )
+  }
+}
+
 impl fmt::Display for TokenKind {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str(match self {

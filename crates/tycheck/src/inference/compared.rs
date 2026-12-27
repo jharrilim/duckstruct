@@ -130,6 +130,7 @@ impl TyCheck {
       | Ty::Boolean(_)
       | Ty::Function { .. }
       | Ty::Task(_)
+      | Ty::Host(_)
       | Ty::Void
       | Ty::Never => true,
       Ty::Channel(t) => self.structs_in(t, names),
