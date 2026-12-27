@@ -27,6 +27,7 @@ await_written_out: live=0 allocations=262 bytes=10139
 await_written_out_cancelled: live=0 allocations=165 bytes=6591
 base64: live=0 allocations=136317 bytes=7574474
 big_integers: live=0 allocations=524 bytes=29346
+bigfloat_numbers: live=0 allocations=30848 bytes=3741460
 block_comments: live=0 allocations=0 bytes=0
 block_functions_mutual: live=0 allocations=0 bytes=0
 block_redefinition: live=0 allocations=19 bytes=1183
@@ -59,7 +60,7 @@ crypto_kdfs: live=0 allocations=86 bytes=4913
 crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3153 bytes=133821
 csv_hex_base32: live=0 allocations=1859 bytes=88379
-decimal_numbers: live=0 allocations=2290 bytes=84259
+decimal_numbers: live=0 allocations=2294 bytes=84287
 declarations_before_called_functions: live=0 allocations=54 bytes=2117
 declared_sets: live=0 allocations=99 bytes=7152
 destructure_tuple_unions: live=0 allocations=190 bytes=6677
@@ -258,6 +259,7 @@ odd_or_even: live=0 allocations=52 bytes=2612
 operators: live=0 allocations=204 bytes=7481
 operators_beside_vectors: live=0 allocations=6 bytes=278
 operators_by_value: live=0 allocations=109 bytes=5284
+operators_from_above: live=0 allocations=29 bytes=1499
 operators_on_unknown_values: live=0 allocations=89 bytes=4299
 optional_params: live=0 allocations=55 bytes=2211
 optional_params_async: live=0 allocations=43 bytes=2247

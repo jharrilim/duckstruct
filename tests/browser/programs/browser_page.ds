@@ -1,4 +1,5 @@
 // What a page has for itself: where it's been, what it may do, and what it's told of.
+use task::{ channel as waiting }
 use browser::{
   window,
   document,
@@ -264,9 +265,12 @@ window.performance.set_resource_timing_buffer_size(50)
 window.performance.clear_resource_timings()
 print(window.performance.get_entries_by_type("resource").length())
 let _ = window.performance.mark("one")
+let marked: Channel<boolean> = waiting()
 let watch = PerformanceObserver::new(
-  f(list, _) =
-    print((list.get_entries_by_name("two").length(), list.get_entries_by_type("mark").length())),
+  f(list, _) = {
+    print((list.get_entries_by_name("two").length(), list.get_entries_by_type("mark").length()))
+    marked.send(true)
+  },
 )
 watch.observe({ entry_types: ["mark"] })
 print(watch.take_records().length())
@@ -277,6 +281,8 @@ let along = ScrollTimeline::new({ source: document.document_element.expect("one"
 print((along.axis, along.source is Option::Some))
 let seen = ViewTimeline::new({ subject: body, axis: "block" })
 print((seen.subject == body, seen.start_offset is Option::Some, seen.end_offset is Option::Some))
+// (What's been seen is told of in its own time, which could be after the animation's end.)
+let _ = await marked.recv()
 let moving = body.animate([{ opacity: 0 }, { opacity: 1 }], 1000)
 moving.update_playback_rate(2)
 moving.oncancel = f(_) = print("cancelled")
