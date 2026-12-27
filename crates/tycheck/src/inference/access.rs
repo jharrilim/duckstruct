@@ -301,7 +301,15 @@ impl TyCheck {
         .map(|(n, t)| (n.clone(), Self::substitute(t, &bindings)));
       // `S { n: 1 }` with `n: f64`: the flexible number is the field's type.
       let typed = match declared_here.as_ref() {
-        Some((_, declared_ty)) => self.convert_to(typed, declared_ty, value_span),
+        Some((_, declared_ty)) => {
+          let converted = self.convert_to(typed, declared_ty, value_span);
+          // The type a parameter was given by the literal itself: where another is asked for
+          // (`let a: Option<u32> = Option::Some { value: 1 }`), it can be that.
+          if converted != typed && !params.is_empty() {
+            self.settled_literals.entry(converted).or_insert(typed);
+          }
+          converted
+        }
         None => typed,
       };
       match declared_here.as_ref() {
@@ -316,7 +324,9 @@ impl TyCheck {
         ),
         Some((_, declared_ty)) => {
           let actual = self.ty_db.expr(&typed).ty();
-          if !self.conforms(&actual, declared_ty, module_map) && !matches!(actual, Ty::Error) {
+          let fits = self.conforms(&actual, declared_ty, module_map)
+            || self.may_be_given(&typed, declared_ty);
+          if !fits && !matches!(actual, Ty::Error) {
             self.diagnostics.push_labeled(
               "type::mismatch",
               format!("field `{}` of `{}` has the wrong type", field, struct_name),
@@ -616,7 +626,8 @@ impl TyCheck {
     // be shadowed where this one is used (`let a = value` then a pattern binding `value`).
     let by_name = match self.ty_db.expr(&def) {
       TypedExpr::Error => false,
-      TypedExpr::VariableRef { .. } => is_let,
+      // (What the browser has is by its own name for it.)
+      TypedExpr::VariableRef { .. } | TypedExpr::Host { .. } => is_let,
       _ => true,
     };
     if !by_name {
@@ -696,6 +707,9 @@ impl TyCheck {
     object_name: Option<String>,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    if self.ty_db.expr(&typed_object).ty_ref().is_host() {
+      return self.host_access(typed_object, field, span, module_map);
+    }
     if let Ty::Instance(name, _, _) = &*self.ty_db.expr(&typed_object).ty_ref() {
       if let Some(module) = self.opaque_elsewhere(name) {
         // A trait method on it (`c.read()`) is the module's to give, so it's fine.

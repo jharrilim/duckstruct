@@ -81,9 +81,10 @@ impl Database {
         continue;
       }
       let prunable = match stmt {
-        Stmt::FunctionDef { .. } | Stmt::StructDef { .. } | Stmt::TraitDef { .. } => {
-          is_module_item(name)
-        }
+        Stmt::FunctionDef { .. }
+        | Stmt::StructDef { .. }
+        | Stmt::Host { .. }
+        | Stmt::TraitDef { .. } => is_module_item(name),
         // A module's `let` of a value other than a function runs when the program starts.
         Stmt::VariableDef { value, .. } => {
           is_module_item(name) && matches!(self.exprs[*value], Expr::Function { .. })
@@ -101,7 +102,8 @@ impl Database {
         continue;
       }
       items.entry(name.as_str()).or_default().push(i);
-      if let Some(e) = enum_of(name) {
+      // (A function on one of the browser's types is kept by itself.)
+      if let Some(e) = enum_of(name).filter(|_| !matches!(stmt, Stmt::Host { .. })) {
         variants.entry(e).or_default().push(i);
       }
     }
@@ -202,6 +204,7 @@ impl Database {
         exprs.extend(methods.iter().map(|m| m.value));
       }
       Stmt::Expr(e) => exprs.push(*e),
+      Stmt::Host { item, .. } => item.types().into_iter().for_each(|t| type_refs(t, out)),
       Stmt::Use { .. } => {}
     }
   }
@@ -279,6 +282,7 @@ impl Database {
         }
         exprs.push(*body);
       }
+      Expr::Set { target, value, .. } => exprs.extend([*target, *value]),
       Expr::FunctionCall { func, args, .. } => {
         exprs.push(*func);
         exprs.extend(args);

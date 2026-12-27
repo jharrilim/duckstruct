@@ -1,0 +1,21 @@
+// The example in docs/design/browser.md, clicked by itself: a handler sends on a channel, and
+// one loop has the state.
+use browser::{ document }
+use task::{ channel }
+
+let clicks: Channel<number> = channel()
+
+let button = document.create_element("button")
+button.add_event_listener("click", f(e) = clicks.send(e.detail + 1))
+document.body.expect("the page has no body").append(button)
+
+print("clicks: ${while true |0| |count| {
+  button.text_content = "clicked ${count} times"
+  print(button.text_content)
+  if count == 3 { break count }
+  button.click()
+  match await clicks.recv() {
+    Option::Some { value } => count + value,
+    Option::None => break count,
+  }
+}}")

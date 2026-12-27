@@ -1,6 +1,9 @@
 #![allow(dead_code, unused)]
 
 pub mod builtins;
+mod crossing;
+mod function_values;
+mod hosts;
 mod owned;
 mod versions;
 
@@ -15,7 +18,7 @@ use tycheck::{
     ArrayTy, BinaryOp, FunctionDef, Num, NumTy, Operator, Ty, TypeTest, TypedCaseStep, TypedExpr,
     TypedStmt, UnaryOp, NEGATE,
   },
-  ComparedStructs, TyCheck,
+  ComparedStructs, FxIndexMap, ImplMethod, TyCheck,
 };
 
 use crate::CodeGenerator;
@@ -29,6 +32,8 @@ const TRAITS: &str = "Duckstruct.Lib.Traits";
 const VALUES_RUNTIME_ID: &str = "values";
 const MAPS: &str = "Duckstruct.Lib.Primitive.Map";
 const JSON_RUNTIME_ID: &str = "json";
+/// What ends the program: `Duckstruct.Lib.stop`.
+const STOP_RUNTIME_ID: &str = "stop";
 const TIME_RUNTIME_ID: &str = "time";
 /// `Duckstruct.Lib.Testing`: whose turn it is among a file's tests.
 const TESTING_RUNTIME_ID: &str = "testing";
@@ -142,10 +147,14 @@ const RESERVED_NAMES: &[&str] = &[
   "void",
   "with",
   "yield",
-  // Globals a script can't declare again.
+  // Globals a script can't declare again: everywhere, and in a page.
   "Infinity",
   "NaN",
   "undefined",
+  "document",
+  "location",
+  "top",
+  "window",
   // Parameters of the function Node runs a file in.
   "__dirname",
   "__filename",
@@ -154,21 +163,40 @@ const RESERVED_NAMES: &[&str] = &[
   "require",
   // What the generated code and its runtime use.
   "Array",
+  "ArrayBuffer",
+  "BigInt",
+  "Boolean",
+  "DataView",
+  "Date",
   "Duckstruct",
   "Error",
+  "Int32Array",
   "JSON",
   "Map",
   "Math",
   "Number",
   "Object",
   "Promise",
+  "Set",
   "String",
   "Symbol",
   "TextDecoder",
   "TextEncoder",
+  "URL",
+  "Uint32Array",
   "Uint8Array",
+  "WeakSet",
+  "WebSocket",
+  "atob",
+  "btoa",
+  "clearTimeout",
   "console",
+  "crypto",
+  "isFinite",
+  "isNaN",
+  "performance",
   "process",
+  "setTimeout",
 ];
 
 /// The JavaScript identifier for a binding (a function, parameter, variable or name in a
@@ -177,15 +205,27 @@ const RESERVED_NAMES: &[&str] = &[
 ///
 /// - a linked module's item (`lib/shapes/square`) has `$` for `/` (`lib$shapes$square`);
 /// - a type's function (`Point::origin`) has `$$` for `::` (`Point$$origin`);
+/// - a module named for the folder it's in, which can have any name, has `$$$2d$` for `-`;
 /// - a name JavaScript reserves (`with`) starts with `$` (`$with`). Nothing else does: the
 ///   compiler's own names with a `$` in them (`__ds_default_arg$connect$port`) start with
 ///   `__ds_`, or with their module's name.
 fn js_name(name: &str) -> String {
   if RESERVED_NAMES.contains(&name) {
-    format!("${}", name)
-  } else {
-    name.replace("::", "$$").replace('/', "$")
+    return format!("${}", name);
   }
+  let name = name.replace("::", "$$").replace('/', "$");
+  let fits = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+  if name.chars().all(fits) {
+    return name;
+  }
+  let mut js = String::with_capacity(name.len() + 8);
+  for c in name.chars() {
+    match fits(c) {
+      true => js.push(c),
+      false => js.push_str(&format!("$$${:x}$", c as u32)),
+    }
+  }
+  js
 }
 
 /// A field's name in an object literal. `{ __proto__: v }` would set what the object
@@ -272,6 +312,8 @@ pub struct JsGenerator<'tycheck> {
   /// Ids of the runtime files the generated code calls into (`builtins`, traits, values).
   /// The compile driver reads this after `generate_js` to assemble the prepended runtime.
   used_runtime_ids: RefCell<HashSet<&'static str>>,
+  /// Whether the program reads what only a page has: see [`JsGenerator::needs_a_page`].
+  needs_a_page: std::cell::Cell<bool>,
   /// Pushes in loops' bodies that may append in place (see `owned`), with the name of the
   /// token of the loop's run they mark arrays with. Filled as each loop is generated.
   owned_pushes: RefCell<HashMap<TypedDatabaseIdx, String>>,
@@ -286,6 +328,11 @@ pub struct JsGenerator<'tycheck> {
   cancels: Cell<bool>,
   /// In such a program, the expressions whose value, if it's a task, nobody will wait for.
   let_go: RefCell<std::collections::HashSet<TypedDatabaseIdx>>,
+  /// Expressions worked out already, for a call that's written in two ways, by the names they
+  /// have in it (see `hosts.rs`).
+  stand_ins: RefCell<HashMap<TypedDatabaseIdx, String>>,
+  /// The browser's options whose names are being written, as those in them are.
+  within_options: RefCell<Vec<String>>,
   /// How many `with let` bodies are around what's being generated.
   closing_depth: Cell<usize>,
   /// How many functions have their own tokens, for naming them.
@@ -312,6 +359,10 @@ pub struct JsGenerator<'tycheck> {
   method_names: RefCell<HashMap<TypedDatabaseIdx, String>>,
   /// The versions of functions that calls run (see `version_of`).
   versions: RefCell<versions::Versions>,
+  /// Of the versions of function values, those there are and those asked for.
+  value_numbers: RefCell<function_values::Numbers>,
+  /// The top level's functions that are used as values.
+  named_values: RefCell<Vec<TypedDatabaseIdx>>,
   /// Whether the program has any maps: a value whose type isn't known may be one.
   has_maps: bool,
   /// Whether the program makes a channel: a method called by name may then be one of its.
@@ -343,8 +394,21 @@ struct Registrations {
   impls: HashSet<(String, String, String)>,
   /// Those of `impls` whose blocking versions are.
   blocking: HashSet<(String, String, String)>,
-  /// Those of `impls` that are as their bodies for the type they're for.
-  typed: HashSet<(String, String, String)>,
+  /// Of those, what each registers, and which of `js` does: it still wants the versions it's
+  /// asked for, and its end.
+  methods: Vec<Registered>,
+}
+
+/// A trait's method that's registered.
+struct Registered {
+  at: usize,
+  key: ImplMethod,
+  def: TypedDatabaseIdx,
+  blocking: bool,
+  /// What's registered, for a function that does what the method does.
+  as_registered: Box<dyn Fn(&str) -> String>,
+  own: String,
+  versions: Vec<(usize, String)>,
 }
 
 impl<'tycheck> CodeGenerator for JsGenerator<'tycheck> {
@@ -367,6 +431,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       tycheck,
       external_functions: None,
       used_runtime_ids: RefCell::new(HashSet::new()),
+      needs_a_page: std::cell::Cell::new(false),
       owned_pushes: RefCell::new(HashMap::new()),
       discarded: RefCell::new(std::collections::HashSet::new()),
       owned_self_calls: RefCell::new(HashMap::new()),
@@ -374,6 +439,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
       closing_depth: Cell::new(0),
       cancels: Cell::new(false),
       let_go: RefCell::new(std::collections::HashSet::new()),
+      stand_ins: RefCell::default(),
+      within_options: RefCell::default(),
       dynamic_trait_uses: RefCell::new(HashSet::new()),
       blocking_trait_uses: RefCell::new(HashSet::new()),
       sync_mode: Cell::new(false),
@@ -382,6 +449,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
       mentioned: RefCell::default(),
       method_names: RefCell::new(HashMap::new()),
       versions: RefCell::default(),
+      value_numbers: RefCell::default(),
+      named_values: RefCell::default(),
       has_maps: tycheck
         .ty_db
         .exprs()
@@ -470,7 +539,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         self.tail_statements(else_branch, step, breaking)
       ),
       TypedExpr::Block { stmts, .. } => {
-        let mut parts = Vec::with_capacity(stmts.len());
+        let mut parts = self.versions_of_locals(stmts);
         for (i, stmt) in stmts.iter().enumerate() {
           match stmt {
             TypedStmt::Expr(last) if i + 1 == stmts.len() => {
@@ -649,11 +718,17 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// checked it for them (an integer's `/` truncates; a float's doesn't), queued to be
   /// written. Given as a mark that `generate_js` replaces with its name, which is the
   /// function's own where that does the same. `None` where the call can't have one.
-  fn version_of(&self, call: &TypedDatabaseIdx, def: &TypedDatabaseIdx) -> Option<String> {
+  ///
+  /// `by`: what the call has the function by, where that isn't its name. `blocking`: whether
+  /// it's its blocking version that's called.
+  fn version_of(
+    &self,
+    call: &TypedDatabaseIdx,
+    def: &TypedDatabaseIdx,
+    by: Option<&str>,
+    blocking: bool,
+  ) -> Option<String> {
     let db = &self.tycheck.ty_db;
-    if self.sync_mode.get() {
-      return None;
-    }
     let ret = self.tycheck.number_versions.get(call)?;
     let def = match db.expr(def) {
       TypedExpr::VariableRef { var, .. } => match db.definition(var) {
@@ -662,40 +737,59 @@ impl<'tycheck> JsGenerator<'tycheck> {
       },
       _ => *def,
     };
-    let TypedExpr::FunctionDef(FunctionDef { params, body, .. }) = db.expr(&def) else {
-      return None;
-    };
-    if db.contains_await(body) || db.contains_await(ret) {
-      return None;
-    }
-    if let Some(known) = self.versions.borrow().mark_of(ret) {
+    self.version(&def, ret, by, blocking)
+  }
+
+  /// The version of `def` whose body is `body`, as [`Self::version_of`] gives it.
+  fn version(
+    &self,
+    def: &TypedDatabaseIdx,
+    body: &TypedDatabaseIdx,
+    by: Option<&str>,
+    blocking: bool,
+  ) -> Option<String> {
+    if let Some(known) = self.versions.borrow().mark_of(body, blocking, by) {
       return Some(known);
     }
-    let base = if self.method_types.contains_key(&def) {
-      if self.tycheck.uses_block_names(&def) {
+    let mut base = if self.method_types.contains_key(def) {
+      if self.tycheck.uses_block_names(def) {
         return None;
       }
-      self.method_name(&def)?
+      if blocking {
+        self.want(Wanted::BlockingMethod(*def));
+      }
+      self.method_name(def)?
     } else {
-      let base = js_name(self.top_level_function(&def)?);
-      // (The version may turn out to be the function itself.)
-      self.mention(&base);
+      let name = self.top_level_function(def)?;
+      let base = js_name(name);
+      match blocking {
+        true => self.want(Wanted::Blocking(name.to_string())),
+        // (The version may turn out to be the function itself.)
+        false => self.mention(&base),
+      }
       base
     };
-    Some(self.versions.borrow_mut().add(def, base, *ret))
+    if blocking {
+      base.push_str("__sync");
+    }
+    let of = versions::Of {
+      def: *def,
+      blocking,
+    };
+    Some(self.versions.borrow_mut().add(of, base, *body, by))
   }
 
   /// Writes the versions wanted from the `from`th on, and the functions' own bodies to
   /// compare them with: writing one may need more. How many have been written.
   fn write_versions(&self, from: usize) -> usize {
-    let write = |body: &TypedDatabaseIdx| {
-      self.in_mode(false, false, || {
+    let write = |body: &TypedDatabaseIdx, blocking: bool| {
+      self.in_mode(blocking, false, || {
         let js = self.generate_expr(body);
         self.returning(body, &js)
       })
     };
-    let write = |body: &TypedDatabaseIdx| {
-      let js = write(body);
+    let write = |body: &TypedDatabaseIdx, blocking: bool| {
+      let js = write(body, blocking);
       self.mention(&js);
       js
     };
@@ -704,19 +798,20 @@ impl<'tycheck> JsGenerator<'tycheck> {
       let Some(next) = self.versions.borrow().unwritten(from) else {
         return from;
       };
-      let (versions::Unwritten::Shared { def } | versions::Unwritten::Version { def, .. }) = next;
-      let TypedExpr::FunctionDef(FunctionDef { params, body, .. }) = self.tycheck.ty_db.expr(&def)
+      let (versions::Unwritten::Shared { of } | versions::Unwritten::Version { of, .. }) = next;
+      let TypedExpr::FunctionDef(FunctionDef { params, body, .. }) =
+        self.tycheck.ty_db.expr(&of.def)
       else {
         unreachable!("a version is of a function");
       };
       match next {
         // (Emitting the function itself brings the runtimes it needs.)
         versions::Unwritten::Shared { .. } => {
-          let (text, _) = self.with_runtimes(|| write(body));
-          self.versions.borrow_mut().write_shared(def, text);
+          let (text, _) = self.with_runtimes(|| write(body, of.blocking));
+          self.versions.borrow_mut().write_shared(of, text);
         }
         versions::Unwritten::Version { n, body, .. } => {
-          let (text, runtimes) = self.with_runtimes(|| write(&body));
+          let (text, runtimes) = self.with_runtimes(|| write(&body, of.blocking));
           let params = js_params(params.keys());
           self.versions.borrow_mut().write(n, text, params, runtimes);
           from = n + 1;
@@ -851,6 +946,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// method's blocking version when `blocking`.
   fn generate_dynamic_call(
     &self,
+    call: &TypedDatabaseIdx,
     receiver: &TypedDatabaseIdx,
     method: &str,
     args: &[TypedDatabaseIdx],
@@ -859,17 +955,34 @@ impl<'tycheck> JsGenerator<'tycheck> {
   ) -> String {
     // The checker didn't know the receiver's type (a parameter, say), so it may be an
     // array: an array satisfies a duck type through its built-in methods.
+    let otherwise =
+      || self.generate_dynamic_call(call, receiver, method, args, trait_name, blocking);
+    if let Some(js) = self.host_call_at_runtime(receiver, method, args, otherwise) {
+      return js;
+    }
     let recv = self.generate_operand(receiver);
-    if let Some(js) = self.array_method_at_runtime(&recv, method, args, trait_name, blocking) {
+    if let Some(js) = self.array_method_at_runtime(call, &recv, method, args, trait_name, blocking)
+    {
       return js;
     }
     let args: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
-    self.own_method(&recv, method, &args, trait_name, blocking)
+    if self.tycheck.function_values.calls.contains_key(call)
+      && !self.tycheck.is_trait_method(method)
+    {
+      let function = format!("{}.{}", recv, method);
+      return format!(
+        "{}({})",
+        self.value_called(call, &function),
+        args.join(", ")
+      );
+    }
+    self.own_method(call, &recv, method, &args, trait_name, blocking)
   }
 
   /// `recv.method(args)` where the method isn't a built-in one.
   fn own_method(
     &self,
+    call: &TypedDatabaseIdx,
     recv: &str,
     method: &str,
     args: &[String],
@@ -890,6 +1003,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
           .borrow_mut()
           .insert(method.to_string());
       }
+      let asks = self.tycheck.function_values.calls.get(call).copied();
+      self.value_numbers.borrow_mut().asked.extend(asks);
       // Within its trait, when that's known: another may give the type a method of
       // the same name.
       let within = match (trait_name, blocking) {
@@ -898,8 +1013,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
         (None, false) => String::new(),
       };
       return format!(
-        "{}.call({}, {}, [{}]{}{})",
+        "{}.{}{}, {}, [{}]{}{})",
         TRAITS,
+        function_values::dispatch(asks),
         recv,
         js_string(method, '"'),
         args.join(", "),
@@ -1031,6 +1147,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
     ))
   }
 
+  /// Whether what `generate_js` gave reads what only a page has (`document`), so that nothing
+  /// else can run it.
+  pub fn needs_a_page(&self) -> bool {
+    self.needs_a_page.get()
+  }
+
   /// Snapshot of the runtime ids recorded during this generator's `generate_js`. Stable
   /// identifiers (e.g. `"primitive_list"`) keyed off `JsRuntimeAsset::id`.
   pub fn used_runtime_ids(&self) -> HashSet<&'static str> {
@@ -1042,6 +1164,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// if none of them has a built-in `method`.
   fn array_method_at_runtime(
     &self,
+    call: &TypedDatabaseIdx,
     recv: &str,
     method: &str,
     args: &[TypedDatabaseIdx],
@@ -1069,7 +1192,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     {
       return None;
     }
-    let own = self.own_method(r, method, &args_v, trait_name, blocking);
+    let own = self.own_method(call, r, method, &args_v, trait_name, blocking);
     let own = match on_channel {
       Some(js) => format!(
         "{} != null && {}[Symbol.for(\"duckstruct.channel\")] ? {} : {}",
@@ -1173,6 +1296,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           built_in
         )
       }
+      TypeTest::Host(lineage) => self.host_test(subject, lineage),
     }
   }
 
@@ -1243,12 +1367,15 @@ impl<'tycheck> JsGenerator<'tycheck> {
     // function a top level that awaits runs in.
     let mut registered = Registrations::default();
     let (mut emitted, mut written) = (0, 0);
+    let mut given: FxIndexMap<TypedDatabaseIdx, Vec<(usize, String)>> = FxIndexMap::default();
     // How much of `body` and of the registrations has had its names noted.
     let (mut read, mut read_registered) = (0, 0);
     loop {
       emitted = self.generate_wanted(emitted, &mut body);
       let before = written;
       written = self.write_versions(before);
+      let gives = self.give_versions(&mut given);
+      let gives = self.give_method_versions(&mut registered.methods) || gives;
       let any_registered = self.register_traits(&mut registered);
       for js in body[read..].iter().chain(&registered.js[read_registered..]) {
         self.mention(js);
@@ -1261,17 +1388,31 @@ impl<'tycheck> JsGenerator<'tycheck> {
         }
         !mentioned
       });
-      if !any_registered && written == before && body.len() == read {
+      if !any_registered && !gives && written == before && body.len() == read {
         break;
       }
     }
     let mut registrations = registered.js;
+    for method in &registered.methods {
+      registrations[method.at].push_str(&format!(
+        "{});",
+        function_values::argument(&method.own, &method.versions)
+      ));
+    }
     registrations.splice(0..0, self.local_method_variables());
     registrations.splice(0..0, self.declared_fields());
+    let given = given.iter().map(|(def, versions)| {
+      let name = js_name(self.top_level_function(def).unwrap_or_default());
+      function_values::give_versions(&name, &name, versions)
+    });
+    body.splice(0..0, given);
     // The versions of functions, now that all are known: those that what's emitted calls.
     let taken = self.tycheck.ty_db.defs_iter();
     let taken = taken.into_iter().map(|(name, _)| js_name(name)).collect();
-    let mut versions = self.versions.take().name(&taken);
+    let mut texts: Vec<&mut String> = registrations.iter_mut().chain(&mut body).collect();
+    texts.extend(prelude_defaults.iter_mut().map(|(_, js, _)| js));
+    let mut versions = self.name_versions(texts, &taken);
+    body.retain(|js| !js.is_empty());
     let mut called = Vec::new();
     for js in registrations.iter_mut().chain(&mut body) {
       *js = versions.resolve(js, &mut called);
@@ -1299,10 +1440,71 @@ impl<'tycheck> JsGenerator<'tycheck> {
     stmts.join("\n")
   }
 
+  /// Names the versions of functions, and writes in `texts` and in them which function values
+  /// have versions and which calls ask for them.
+  ///
+  /// Whether a function value needs a version may be up to what the versions it calls are,
+  /// and those to the function values in them. So it's done again until there are no fewer.
+  fn name_versions(
+    &self,
+    mut texts: Vec<&mut String>,
+    taken: &HashSet<String>,
+  ) -> versions::NamedVersions {
+    let versions = self.versions.take();
+    let mut numbers = self.value_numbers.take();
+    if !numbers.versions.is_empty() {
+      numbers.keep_reached(texts.iter().map(|js| js.as_str()), versions.texts());
+    }
+    let mut values = function_values::Resolver::new(numbers);
+    let mut named = None;
+    loop {
+      let mut versions = versions.clone();
+      versions.rewrite(|js| values.resolve(js, named.as_ref()));
+      let written: Vec<String> = texts
+        .iter()
+        .map(|js| values.resolve(js, named.as_ref()))
+        .collect();
+      let first = named.is_none();
+      let now = versions.name(taken);
+      if values.is_empty() || !(values.keep_written() || first) {
+        for (text, written) in texts.iter_mut().zip(written) {
+          **text = written;
+        }
+        return now;
+      }
+      named = Some(now);
+    }
+  }
+
+  /// Adds to `given` the versions that each function of the top level, used as a value, is
+  /// asked for: whether there are more.
+  fn give_versions(&self, given: &mut FxIndexMap<TypedDatabaseIdx, Vec<(usize, String)>>) -> bool {
+    let mut more = false;
+    let values = self.named_values.borrow().clone();
+    for def in values {
+      let versions = self.tycheck.function_values.versions.get(&def);
+      for (n, body) in versions.into_iter().flatten() {
+        let has = given
+          .get(&def)
+          .is_some_and(|had| had.iter().any(|(m, _)| m == n));
+        if has || !self.value_numbers.borrow().asked.contains(n) {
+          continue;
+        }
+        if let Some(version) = self.version(&def, body, None, false) {
+          self.value_numbers.borrow_mut().versions.insert(*n);
+          given.entry(def).or_default().push((*n, version));
+          more = true;
+        }
+      }
+    }
+    more
+  }
+
   /// Moves `versions` to `body`, as functions.
   fn emit_versions(&self, versions: &mut Vec<versions::NamedVersion>, body: &mut Vec<String>) {
     for v in versions.drain(..) {
-      body.push(self.function(false, &v.name, &v.params, &v.body));
+      let is_async = !v.of.blocking && self.is_async_def(&v.of.def);
+      body.push(self.function(is_async, &v.name, &v.params, &v.body));
       self.used_runtime_ids.borrow_mut().extend(v.runtimes);
     }
   }
@@ -1361,70 +1563,85 @@ impl<'tycheck> JsGenerator<'tycheck> {
       {
         let name = self.method_name(&fn_idx).unwrap_or_default();
         self.want(Wanted::BlockingMethod(fn_idx));
+        let as_registered = |f: &str| format!("(...args) => {}(...args)", f);
+        let own = self
+          .own_method_version(&key, &fn_idx, true)
+          .unwrap_or_else(|| format!("{}__sync", name));
+        let own = as_registered(&own);
+        done.methods.push(Registered {
+          at: done.js.len(),
+          key: key.clone(),
+          def: fn_idx,
+          blocking: true,
+          as_registered: Box::new(as_registered),
+          own: own.clone(),
+          versions: Vec::new(),
+        });
         done.js.push(format!(
-          "{}.blocking({}, {}, (...args) => {}__sync(...args), {});",
+          "{}.blocking({}, {}, {}, {}",
           TRAITS,
           js_string(&for_type, '"'),
           js_string(&method, '"'),
-          name,
+          own,
           js_string(&trait_name, '"')
         ));
         done.blocking.insert(key);
         continue;
       }
-      // Its body for the type it's for, where that's another than for any (`self.n / 2`) and
-      // it's called on a value whose type isn't known.
+      // A built-in type's, only where it's called on a value whose type isn't known.
       let dispatched = {
         let uses = self.dynamic_trait_uses.borrow();
         uses.contains(&method) || uses.contains(&trait_name)
       };
-      let typed = match dispatched && !done.typed.contains(&key) {
-        true => self.version_of(&fn_idx, &fn_idx),
-        false => None,
-      };
-      if (done.impls.contains(&key) && typed.is_none())
+      if done.impls.contains(&key)
         || !needed(&trait_name, &methods_of(&trait_name))
         || (trait_name.contains('/') && !dispatched)
       {
         continue;
       }
-      if typed.is_some() {
-        done.typed.insert(key.clone());
-      }
-      done.impls.insert(key);
-      let name = typed.or_else(|| self.method_name(&fn_idx));
-      let name = name.unwrap_or_default();
+      done.impls.insert(key.clone());
+      let name = self
+        .own_method_version(&key, &fn_idx, false)
+        .unwrap_or_else(|| self.method_name(&fn_idx).unwrap_or_default());
       let defaults = self.tycheck.method_defaults(&trait_name, &method);
       let bigs = self.big_params(&fn_idx);
       // One made in a block isn't there yet.
-      let function = if defaults.iter().any(Option::is_some) || bigs.contains(&true) {
-        // Called with what the call leaves out filled in, and with a number that's written
-        // without a type as the one it's for.
-        let count = defaults.len().max(bigs.len());
-        let params: Vec<String> = (0..count).map(|i| format!("a{}", i)).collect();
-        let defaulted = params.iter().enumerate();
-        let defaulted = defaulted.map(|(i, param)| match defaults.get(i) {
-          Some(Some(function)) => format!("{} = {}()", param, js_name(function)),
-          _ => param.clone(),
-        });
-        let given = params.iter().enumerate();
-        let given = given.map(|(i, param)| match bigs.get(i) {
-          Some(true) => self.as_big(param),
-          _ => param.clone(),
-        });
-        format!(
-          "({}) => {}({})",
-          defaulted.collect::<Vec<_>>().join(", "),
-          name,
-          given.collect::<Vec<_>>().join(", ")
-        )
-      } else if self.tycheck.uses_block_names(&fn_idx) {
-        format!("(...args) => {}(...args)", name)
-      } else {
-        name
-      };
+      let as_registered: Box<dyn Fn(&str) -> String> =
+        if defaults.iter().any(Option::is_some) || bigs.contains(&true) {
+          // Called with what the call leaves out filled in, and with a number that's written
+          // without a type as the one it's for.
+          let count = defaults.len().max(bigs.len());
+          let params: Vec<String> = (0..count).map(|i| format!("a{}", i)).collect();
+          let defaulted = params.iter().enumerate();
+          let defaulted = defaulted.map(|(i, param)| match defaults.get(i) {
+            Some(Some(function)) => format!("{} = {}()", param, js_name(function)),
+            _ => param.clone(),
+          });
+          let given = params.iter().enumerate();
+          let given = given.map(|(i, param)| match bigs.get(i) {
+            Some(true) => self.as_big(param),
+            _ => param.clone(),
+          });
+          let defaulted = defaulted.collect::<Vec<_>>().join(", ");
+          let given = given.collect::<Vec<_>>().join(", ");
+          Box::new(move |f| format!("({}) => {}({})", defaulted, f, given))
+        } else if self.tycheck.uses_block_names(&fn_idx) {
+          Box::new(|f| format!("(...args) => {}(...args)", f))
+        } else {
+          Box::new(str::to_string)
+        };
+      let function = as_registered(&name);
+      done.methods.push(Registered {
+        at: done.js.len(),
+        key,
+        def: fn_idx,
+        blocking: false,
+        as_registered,
+        own: function.clone(),
+        versions: Vec::new(),
+      });
       done.js.push(format!(
-        "{}.impl({}, {}, {}, {}, {});",
+        "{}.impl({}, {}, {}, {}, {}",
         TRAITS,
         js_string(&for_type, '"'),
         js_string(&method, '"'),
@@ -1438,6 +1655,40 @@ impl<'tycheck> JsGenerator<'tycheck> {
       self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
     }
     added
+  }
+
+  /// What the method `def`, the implementation `key`, is for a `self` of its type, where that's
+  /// a version of it.
+  fn own_method_version(
+    &self,
+    key: &ImplMethod,
+    def: &TypedDatabaseIdx,
+    blocking: bool,
+  ) -> Option<String> {
+    let body = self.tycheck.function_values.methods.get(key)?.own?;
+    self.version(def, &body, None, blocking)
+  }
+
+  /// Adds to `methods`, those registered, the versions each is asked for: whether there are
+  /// more.
+  fn give_method_versions(&self, methods: &mut [Registered]) -> bool {
+    let mut more = false;
+    for method in methods {
+      let versions = self.tycheck.function_values.methods.get(&method.key);
+      for (n, body) in versions.into_iter().flat_map(|v| &v.asked) {
+        let has = method.versions.iter().any(|(m, _)| m == n);
+        if has || !self.value_numbers.borrow().asked.contains(n) {
+          continue;
+        }
+        if let Some(version) = self.version(&method.def, body, None, method.blocking) {
+          self.value_numbers.borrow_mut().versions.insert(*n);
+          let function = (method.as_registered)(&version);
+          method.versions.push((*n, function));
+          more = true;
+        }
+      }
+    }
+    more
   }
 
   /// Which of the parameters of `def` are declared an `i64` or a `u64`.
@@ -1505,7 +1756,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       if self.closing_depth.get() > 0 {
         format!("throw {{ __ds_end: {} }};", message)
       } else {
-        format!("console.error({}); process.exit(1);", message)
+        format!("{};", self.stop(&message))
       }
     } else {
       "throw { __ds_bail: __ds_v };".to_string()
@@ -1514,6 +1765,151 @@ impl<'tycheck> JsGenerator<'tycheck> {
       "((__ds_v) => {{ if ({}) {{ {} }} return __ds_v.value; }})({})",
       test, on_failure, inner
     )
+  }
+
+  /// A call that ends the program with `message` (JavaScript).
+  fn stop(&self, message: &str) -> String {
+    self.used_runtime_ids.borrow_mut().insert(STOP_RUNTIME_ID);
+    format!("Duckstruct.Lib.stop({})", message)
+  }
+
+  /// The function with these `params` and `body`, as an expression.
+  fn arrow(
+    &self,
+    params: &FxIndexMap<String, TypedDatabaseIdx>,
+    body: &TypedDatabaseIdx,
+  ) -> String {
+    let params_str = if params.len() == 1 {
+      js_params(params.keys())
+    } else {
+      format!("({})", js_params(params.keys()))
+    };
+    // `x => ...` for one parameter, `(a, b) => ...` / `() => ...` otherwise; `async`
+    // when the body pauses.
+    let awaits = self.awaits(body);
+    let body_str = self.generate_expr(body);
+    if awaits && self.cancels.get() {
+      return format!(
+        "{} => {}.run(async ({}) => {{ {} }})",
+        params_str,
+        TASKS,
+        TASK,
+        self.returning(body, &body_str)
+      );
+    }
+    let params_str = if awaits {
+      format!("async {}", params_str)
+    } else {
+      params_str
+    };
+
+    if self.tycheck.ty_db.contains_try(body) {
+      format!(
+        "{} => {{ {} }}",
+        params_str,
+        self.returning(body, &body_str)
+      )
+    } else if let Ty::Object(_) = self.tycheck.ty_db.expr(body).ty() {
+      format!("{} => ({})", params_str, body_str)
+    } else {
+      format!("{} => {}", params_str, body_str)
+    }
+  }
+
+  /// The versions of the function value `def`, for what it's called with (see
+  /// `function_values`), by the number of that: those that don't do the same as `own`, the
+  /// function itself.
+  fn value_versions(
+    &self,
+    def: &TypedDatabaseIdx,
+    params: &FxIndexMap<String, TypedDatabaseIdx>,
+    own: &str,
+  ) -> Vec<(usize, String)> {
+    let bodies = self.tycheck.function_values.versions.get(def);
+    let mut versions = Vec::new();
+    for (n, body) in bodies.into_iter().flatten() {
+      let (js, runtimes) = self.with_runtimes(|| self.arrow(params, body));
+      if js != own {
+        self.used_runtime_ids.borrow_mut().extend(runtimes);
+        self.value_numbers.borrow_mut().versions.insert(*n);
+        versions.push((*n, js));
+      }
+    }
+    versions
+  }
+
+  /// Statements that give the functions defined in a block, `stmts`, their versions (see
+  /// [`Self::value_versions`]). They go first, as a function may be used above where it is.
+  fn versions_of_locals(&self, stmts: &[TypedStmt]) -> Vec<String> {
+    let mut given = Vec::new();
+    for stmt in stmts {
+      let TypedStmt::FunctionDef { name, value, .. } = stmt else {
+        continue;
+      };
+      let TypedExpr::FunctionDef(FunctionDef { params, body, .. }) = self.tycheck.ty_db.expr(value)
+      else {
+        continue;
+      };
+      if !self.tycheck.function_values.versions.contains_key(value) {
+        continue;
+      }
+      let (own, _) = self.with_runtimes(|| self.arrow(params, body));
+      let versions = self.value_versions(value, params, &own);
+      given.push(function_values::give_versions(
+        &js_name(name),
+        &own,
+        &versions,
+      ));
+    }
+    given
+  }
+
+  /// `function`, what `call` calls: its version for the call's arguments, if it's a function
+  /// value that may have one.
+  fn value_called(&self, call: &TypedDatabaseIdx, function: &str) -> String {
+    match self.tycheck.function_values.calls.get(call) {
+      Some(n) => {
+        self.value_numbers.borrow_mut().asked.insert(*n);
+        function_values::call(*n, function)
+      }
+      None => function.to_string(),
+    }
+  }
+
+  /// [`Self::version_of`], where `call` is, of `def`.
+  fn named_version(&self, call: &TypedDatabaseIdx, def: &TypedDatabaseIdx) -> Option<String> {
+    // (What gives the function has to run.)
+    if self.tycheck.function_values.calls.contains_key(call) {
+      return None;
+    }
+    let gives = self.tycheck.ty_db.expr(call).ty();
+    if self.sync_mode.get() && self.runs_blocking(def, &gives) {
+      return self.version_of(call, def, None, true);
+    }
+    let by = self.called_by(call, def);
+    self.version_of(call, def, by.as_deref(), false)
+  }
+
+  /// The name `call` has the function `def` by, where that isn't its own: a parameter it was
+  /// given for, or a `let`.
+  fn called_by(&self, call: &TypedDatabaseIdx, def: &TypedDatabaseIdx) -> Option<String> {
+    let db = &self.tycheck.ty_db;
+    let name = self.top_level_function(def)?;
+    match db.expr(&db.callee(call)?) {
+      TypedExpr::VariableRef { var, .. } if !self.is_function_of_name(var, name) => {
+        Some(js_name(var))
+      }
+      _ => None,
+    }
+  }
+
+  /// Whether `var` is the top level's function `name`, by that name or another.
+  fn is_function_of_name(&self, var: &str, name: &str) -> bool {
+    let value = |name: &str| match self.tycheck.ty_db.definition(name) {
+      Some(TypedStmt::FunctionDef { value, .. }) => Some(*value),
+      _ => None,
+    };
+    value(var).is_some() && value(var) == value(name)
   }
 
   /// `function name__sync(params) { ... }`: `def`'s blocking version, for the JavaScript
@@ -1646,6 +2042,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
   fn generate_value(&self, expr: &TypedDatabaseIdx) -> String {
     let expr_idx = expr;
+    if let Some(name) = self.stand_ins.borrow().get(expr) {
+      return name.clone();
+    }
     let expr_node = self.tycheck.ty_db.expr(expr);
     let ty = expr_node.ty();
     // Replace with the compile-time value only when evaluating it does nothing else.
@@ -1655,16 +2054,33 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
     }
     let expr = match expr_node {
-      TypedExpr::VariableRef { var, .. } => js_name(var),
+      TypedExpr::VariableRef { var, .. } => {
+        if let Some(TypedStmt::FunctionDef { value, .. }) = self.tycheck.ty_db.definition(var) {
+          self.named_values.borrow_mut().push(*value);
+        }
+        js_name(var)
+      }
       TypedExpr::FunctionParameter { name, .. } => js_name(name),
       // `x is T` decided at runtime (a known answer is written as `true`/`false` above).
       TypedExpr::Is { subject, tests, .. } => {
-        let subject = self.generate_expr(subject);
-        let any: Vec<String> = tests.iter().map(|t| self.type_test(&subject, t)).collect();
-        if any.len() == 1 {
-          any.into_iter().next().unwrap_or_default()
+        let value = self.generate_expr(subject);
+        if let [test] = tests.as_slice() {
+          return self.type_test(&value, test);
+        }
+        let any = |of: &str| {
+          let any: Vec<String> = tests.iter().map(|t| self.type_test(of, t)).collect();
+          any.join(" || ")
+        };
+        // What can't be written once for each test is given to a function, to be evaluated
+        // once. (Never one that awaits: what's awaited is an argument of it.)
+        let is_name = matches!(
+          self.tycheck.ty_db.expr(subject),
+          TypedExpr::VariableRef { .. } | TypedExpr::FunctionParameter { .. }
+        );
+        if is_name {
+          format!("({})", any(&value))
         } else {
-          format!("({})", any.join(" || "))
+          format!("((__ds_is) => {})({})", any("__ds_is"), value)
         }
       }
       // A function of the value, so it's evaluated once: the first case whose tests it
@@ -1765,10 +2181,22 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
         // A call through a variable holding a computed function value calls that value.
         if let Some(var) = self.tycheck.calls_through_variables.get(expr) {
-          return format!("{}({})", self.generate_expr(var), args_str);
+          // (Which may be one there's a version of by name.)
+          if let Some(version) = self.named_version(expr_idx, def) {
+            return format!("{}({})", version, args_str);
+          }
+          return format!(
+            "{}({})",
+            self.value_called(expr, &self.generate_expr(var)),
+            args_str
+          );
         }
 
         if let TypedExpr::ObjectFieldAccess { object, field, .. } = self.tycheck.ty_db.expr(def) {
+          let otherwise = || self.generate_value(expr);
+          if let Some(js) = self.host_call_at_runtime(object, field, args, otherwise) {
+            return js;
+          }
           let recv = self.generate_operand(object);
           let recv_ty = self.tycheck.ty_db.expr(object).ty();
           let mut args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
@@ -1822,25 +2250,20 @@ impl<'tycheck> JsGenerator<'tycheck> {
           };
           if may_be_array {
             if let Some(js) =
-              self.array_method_at_runtime(&recv, field, args, None, self.sync_mode.get())
+              self.array_method_at_runtime(expr_idx, &recv, field, args, None, self.sync_mode.get())
             {
               return js;
             }
           }
-          return format!("{}.{}({})", recv, field, args_str);
+          let function = format!("{}.{}", recv, field);
+          return format!("{}({})", self.value_called(expr, &function), args_str);
         }
 
         let blocking =
           self.sync_mode.get() && self.runs_blocking(def, &self.tycheck.ty_db.expr(expr_idx).ty());
         // A version for its arguments' number types (`i32`s), where it has one.
-        if !blocking {
-          let written = match self.tycheck.ty_db.expr(def) {
-            TypedExpr::FunctionDef(_) => self.tycheck.ty_db.callee(expr_idx),
-            _ => None,
-          };
-          if let Some(version) = self.version_of(expr_idx, &written.unwrap_or(*def)) {
-            return format!("{}({})", version, args_str);
-          }
+        if let Some(version) = self.named_version(expr_idx, def) {
+          return format!("{}({})", version, args_str);
         }
         // A trait's method, for a receiver of a known type (before the names below, which
         // it may have too).
@@ -1912,7 +2335,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else if callee == "__json_text" {
           format!("{}.json({})", self.writes_values(), args_str)
         } else if callee == tycheck::asserts::STOP {
-          format!("(console.error({}), process.exit(1))", args_str)
+          self.stop(&args_str)
         } else if let ("__own" | "__own_exp", [_, y]) = (callee, &args[..]) {
           // `y`, or `exp` of it, as the type of float that the first is. (Where that isn't known
           // here, it's left an `f64`.)
@@ -2078,7 +2501,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
             TypedExpr::StructConstructor { name } => name.to_string(),
             _ => format!("({})", self.generate_expr(def)),
           };
-          format!("{}({})", lhs, args_str)
+          format!("{}({})", self.value_called(expr, &lhs), args_str)
         }
       }
       TypedExpr::DynamicMethodCall {
@@ -2088,6 +2511,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         trait_name,
         ..
       } => self.generate_dynamic_call(
+        expr_idx,
         receiver,
         method,
         args,
@@ -2303,7 +2727,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::Block { stmts, .. } => {
         // An IIFE that runs the statements in order and returns the last one when it is an
         // expression (a block's value is its last expression).
-        let mut parts = Vec::with_capacity(stmts.len());
+        let mut parts = self.versions_of_locals(stmts);
         for (i, stmt) in stmts.iter().enumerate() {
           match stmt {
             TypedStmt::Expr(e) if i + 1 == stmts.len() => {
@@ -2325,41 +2749,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
         ty,
         closure_scope,
       }) => {
-        let params_str = if params.len() == 1 {
-          js_params(params.keys())
-        } else {
-          format!("({})", js_params(params.keys()))
-        };
-        // `x => ...` for one parameter, `(a, b) => ...` / `() => ...` otherwise; `async`
-        // when the body pauses.
-        let awaits = self.awaits(body);
-        let body_str = self.generate_expr(body);
-        if awaits && self.cancels.get() {
-          return format!(
-            "{} => {}.run(async ({}) => {{ {} }})",
-            params_str,
-            TASKS,
-            TASK,
-            self.returning(body, &body_str)
-          );
-        }
-        let params_str = if awaits {
-          format!("async {}", params_str)
-        } else {
-          params_str
-        };
-
-        if self.tycheck.ty_db.contains_try(body) {
-          format!(
-            "{} => {{ {} }}",
-            params_str,
-            self.returning(body, &body_str)
-          )
-        } else if let Ty::Object(_) = self.tycheck.ty_db.expr(body).ty() {
-          format!("{} => ({})", params_str, body_str)
-        } else {
-          format!("{} => {}", params_str, body_str)
-        }
+        let own = self.arrow(params, body);
+        let versions = self.value_versions(expr_idx, params, &own);
+        function_values::with_versions(&own, &versions)
       }
       TypedExpr::Conditional {
         condition,
@@ -2401,6 +2793,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
         format!("{{ {} }}", all.join(", "))
       }
       TypedExpr::ObjectFieldAccess { object, field, .. } => {
+        if self.may_be_host(object, field) {
+          return self.host_read(&self.generate_expr(object), field);
+        }
         let object = self.generate_operand(object);
         // A tuple's element, `t.0`.
         if field.parse::<usize>().is_ok() {
@@ -2409,6 +2804,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("{}.{}", object, field)
         }
       }
+      TypedExpr::Host { .. } => self.host(expr_idx),
       TypedExpr::StructConstructor { name } => name.to_string(),
       // A plain object with the fields given; trait methods are resolved statically, so
       // the struct's name isn't needed at runtime.
@@ -2679,10 +3075,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         let code = if ends.is_empty() {
           code
         } else {
-          format!(
-            "let __ds_end; {} console.error(__ds_end); process.exit(1);",
-            code
-          )
+          format!("let __ds_end; {} {};", code, self.stop("__ds_end"))
         };
         self.iife(self.awaits(expr_idx), "", &code, "")
       }
@@ -2783,7 +3176,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
           ..
         } => {
           let args_str = self.sync_arguments(args).join(", ");
-          self.blocking_call(def, &args_str)
+          match self.version_of(expr, def, None, true) {
+            Some(version) => format!("{}({})", version, args_str),
+            None => self.blocking_call(def, &args_str),
+          }
         }
         TypedExpr::DynamicMethodCall {
           receiver,
@@ -2791,7 +3187,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           args,
           trait_name,
           ..
-        } => self.generate_dynamic_call(receiver, method, args, trait_name.as_deref(), true),
+        } => self.generate_dynamic_call(expr, receiver, method, args, trait_name.as_deref(), true),
         _ => self.generate_expr(expr),
       },
       // `"a ${x} b"`: joined with `+`, which writes numbers and booleans as `print` does.

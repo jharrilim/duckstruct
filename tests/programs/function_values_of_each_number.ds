@@ -1,0 +1,90 @@
+// A function that's a value works on the numbers it's given as one called by its name does:
+// an `i32`'s `/` gives a whole number, an `i64` has more digits than an `f64`, and a value of
+// a type stays in it, however the function got to where it's called.
+struct Input { n: i32, big: i64, x: number, small: u8, half: f32 }
+let input = Input::decode("{\"n\": 7, \"big\": 9007199254740991, \"x\": 7, \"small\": 200, \"half\": 0.1}")?
+let n = input.n
+let big = input.big + 2i64
+let x = input.x
+
+f half(a) = a / 2
+f call(by, a) = by(a)
+print("given by name: ${call(half, n)} ${call(half, big)} ${call(half, x)}")
+print("given as it's written: ${call(f(a) = a / 2, n)} ${call(f(a) = a + 2i64, big)}")
+print("a byte: ${call(f(a) = a / 3, input.small)}, an f32: ${call(f(a) = a * 3, input.half)}")
+
+// Through another function, and by a name that means something else there.
+f through(by, a) = call(by, a)
+f shadowed(half, a) = half(a)
+print("through another: ${through(half, n)} ${through(f(a) = a / 2, big)}")
+print("shadowed: ${shadowed(f(a) = a / 3, n)} ${shadowed(half, n)}")
+
+// Kept in a `let`, or defined in a block.
+let kept = f(a) = a / 2
+let same = half
+print("kept: ${kept(n)} ${kept(x)} ${kept(big)} ${same(n)} ${same(x)} ${call(kept, n)}")
+f in_a_block(a) = {
+  f thirds(b) = b / 3
+  f all(b) = if b == 0 { 0 / 1 } else { thirds(b) + all(b - 1) }
+  "${thirds(a)} ${call(thirds, a)} ${all(a)}"
+}
+// (One further down, too.)
+f halved(a) = {
+  f first(b) = second(b) + 1
+  f second(b) = b / 2
+  first(a)
+}
+print("in a block: ${in_a_block(n)} ${halved(n)} ${halved(x)}")
+
+// Made by a function, with what it was given.
+f dividing(by) = f(a) = a / by
+f twice(by) = f(a) = by(by(a))
+f after(first, second) = f(a) = second(first(a))
+let thirds = dividing(3)
+print("made: ${dividing(2)(n)} ${thirds(n * 5)} ${call(dividing(2), n)}")
+print("of others: ${twice(half)(n)} ${twice(twice(half))(n * 9)} ${after(half, thirds)(n * 4)}")
+
+// What gives one runs once.
+f giving(name) = {
+  print("giving ${name}")
+  half
+}
+print("given back: ${giving("it")(n)}")
+
+// Chosen when the program runs.
+let chosen = if n > 3 { half } else { f(a) = a }
+let some = [half, f(a) = a / 3]
+print("chosen: ${chosen(n)} ${call(chosen, n)} ${some[n - 6](n)}")
+for by in some { print("each: ${by(n)}") }
+
+// In a field, an element or a variant.
+struct Step { run: f(i32): i32, name: string }
+let steps = [Step { run: half, name: "half" }, Step { run: f(a) = a / 3, name: "third" }]
+for step in steps { print("${step.name}: ${step.run(n)}") }
+let maybe = if n > 3 { Option::Some { value: f(a) = a / 2 } } else { Option::None }
+match maybe {
+  Option::Some { value } => print("in a variant: ${value(n)}"),
+  Option::None => print("none"),
+}
+
+// Declared, so it's what the call takes: also where the function doesn't say.
+f declared(by: f(i32): i32, a: i32) = by(a)
+let typed: f(i64): i64 = f(a) = a / 2
+f generic<T>(by: f(T): T, a: T): T = by(a)
+f unless_given(a, by = f(b) = b / 2) = by(a)
+print("declared: ${declared(half, n)} ${declared(f(a) = a / 2, n)} ${typed(big)}")
+print("generic: ${generic(half, n)} ${generic(f(a) = a / 2, big)} ${unless_given(n)}")
+
+// Called again and again.
+f times(by, a, count) = if count == 0 { a } else { times(by, by(a), count - 1) }
+print("again: ${times(half, n * 10, 2)}")
+
+// Methods that take functions.
+let numbers = [n, n + 1, n + 2]
+print(numbers.sort_by(f(a) = 0 - a / 2))
+print(numbers.group_by(half))
+
+// Integers in what's given, as in a struct.
+struct Point { at: i32 }
+f middle(p) = p.at / 2
+print("in a struct: ${call(middle, Point { at: n })} ${call(f(p) = p.at / 2, Point { at: n })}")

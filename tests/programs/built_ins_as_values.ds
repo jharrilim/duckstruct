@@ -1,0 +1,25 @@
+// `print` and `assert` given as values, as any function is.
+f call(by, a) = by(a)
+call(print, 9007199254740993i64)
+call(print, [1, 2])
+call(assert, 2 > 1)
+
+let show = print
+show("held")
+let printers = [print, f(a) = print("so: ${a}")]
+for by in printers { by(1) }
+printers[0](2)
+
+f each(fs, a) = for by in fs { by(a) }
+each([print, f(a) = print(a / 2)], 7)
+
+f times(by) {
+  by(1)
+  by("a")
+  by(2.5)
+}
+times(print)
+
+f go(by) = by(3)
+f given(print) = go(print)
+given(f(a) = print("its own: ${a}"))

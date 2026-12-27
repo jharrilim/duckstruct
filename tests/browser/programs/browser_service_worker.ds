@@ -1,0 +1,45 @@
+// A service worker between the page and what it asks for, and what can be done through one.
+use browser::{ window, Notification, PushManager }
+
+let workers = window.navigator.service_worker
+print((workers.controller, (await workers.get_registrations())?.length()))
+let ours = (await workers.register("worker.js", { scope: "./", update_via_cache: "none" }))?
+print((ours.scope == window.location.href, ours.update_via_cache))
+let ready = (await workers.ready)?
+print((ready == ours, ready.waiting))
+let worker = ready.active.expect("it's ready")
+print(worker.script_url.ends_with("worker.js"))
+
+let preload = ours.navigation_preload
+let _ = (await preload.enable())?
+let _ = (await preload.set_header_value("yes"))?
+let state = (await preload.get_state())?
+print((state.enabled, state.header_value))
+let _ = (await preload.disable())?
+
+let push = ours.push_manager
+print((
+  (await push.get_subscription())?,
+  PushManager::supported_content_encodings.contains("aes128gcm"),
+))
+print(match await push.permission_state({ user_visible_only: true }) {
+  Result::Ok { value } => value != "granted",
+  Result::Err => true,
+})
+print((Notification::permission != "granted", (await ours.get_notifications())?.length()))
+print(match await ours.show_notification("no") {
+  Result::Err { error } => error.name,
+  _ => "shown",
+})
+
+f away(): Task<_> {
+  print((worker.state, workers.controller is Option::Some))
+  print((await (await window.fetch("made"))?.text())?)
+  print((await workers.get_registration())? is Option::Some)
+  print((await ours.unregister())?)
+}
+workers.onmessage = f(e) {
+  print((e.data, e.source is Option::Some))
+  let _ = away()
+}
+worker.post_message({ quack: 1 })

@@ -1,0 +1,24 @@
+// `x is A | B` works `x` out once, whichever of them it is.
+use time::{ now, sleep }
+
+let n = now() * 0.0
+f told(what: string): string | number | boolean = {
+  print("told " + what)
+  if what == "text" { "text" } else { if what == "number" { n } else { true } }
+}
+print(told("text") is string | number)
+print(told("number") is string | number)
+print(told("neither") is string | number)
+
+f later(what: string): Task<string | number | boolean> = {
+  sleep(1).await
+  told(what)
+}
+print(later("number").await is string | number)
+
+enum Shape { Dot, Circle { r: number }, Square { side: number } }
+f shape(r: number): Shape = {
+  print("shape")
+  if r > 1 { Shape::Square { side: r } } else { Shape::Circle { r } }
+}
+print(shape(n + 2) is Shape::Circle | Shape::Square)

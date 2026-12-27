@@ -94,6 +94,26 @@ that, and the native backend couldn't use integer instructions.
   shared body's. Versions that call themselves or each other, and are otherwise alike, are
   one: they're named once all are written (`crates/codegen/src/js/versions.rs`). LLVM
   already made a version per argument kind.
+- **A function that's a value carries its versions.** `by(n)` can't name one, as `by` may be
+  any function. So each call through a value whose arguments hold a number that isn't an
+  `f64` is given a number for their types, and asks for it: `(by.__n1 || by)(n)`. Once a
+  program is checked, each function that's a value, wherever it's made, is checked again for
+  the types it's asked for: those of the calls it can come to, where the checker sees them,
+  and of every call of an unknown function that gives as many arguments. It's then written
+  as `Object.assign(a => a / 2, { __n1: ... })`, with only the versions that something that
+  runs asks for and that do something else. (`function_values.rs`, in the checker and in
+  `crates/codegen/src/js`.) A function made in a function that's made in another has a
+  version for each combination, so there's a limit of 256 for one written function. Past it
+  a call gets the function as it's written.
+- **A trait's methods have versions in JavaScript too.** A method called on a value that's
+  only known by its trait (`for shape in shapes { shape.scale(n) }`, with `shapes: [Scale]`)
+  is picked when the program runs. The call says which types it gives, and each `impl` is
+  registered with a version for them. Each also has one for what its own `self` holds
+  (`self.x / 2`, with an `i32` in `x`).
+- **What such a call gives** is what the trait declares. Where it declares nothing, it's what
+  every `impl` in the program gives for those arguments, if that's one type. Otherwise it
+  isn't known: in JavaScript, dividing it by an integer is then a float's division, so declare
+  the method's result where it matters.
 - **In LLVM, `number` is an `f64`**, and numbers of different types meeting where one
   kind must hold both (a union, a `Task<number>` given a `Task<i32>`, a `Tree<number>`
   holding a `Tree<i32>`) are converted to it. A constant is converted while compiling.

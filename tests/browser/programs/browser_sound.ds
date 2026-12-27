@@ -1,0 +1,148 @@
+// Sound, worked out without anyone hearing it.
+use browser::{ OfflineAudioContext, AudioBuffer, OscillatorNode, GainNode, BiquadFilterNode }
+
+// How loud each part of a sound is.
+f loud(all: [f32]) = for x in all { (x as f64).to_fixed(2) }
+
+let ctx = OfflineAudioContext::new(1, 8, 8000)
+print((
+  ctx.sample_rate,
+  ctx.length,
+  ctx.state,
+  ctx.current_time,
+  ctx.destination.number_of_inputs,
+  ctx.destination.max_channel_count,
+))
+let source = ctx.create_buffer_source()
+let sound = ctx.create_buffer(1, 4, 8000)
+print((sound.length, sound.duration, sound.number_of_channels, sound.sample_rate))
+sound.copy_to_channel([0.5f32, 0 - 0.5, 1, 0], 0)
+print((loud(sound.get_channel_data(0)), loud(sound.copy_from_channel([0.0f32, 0], 0, 2))))
+source.buffer = sound
+source.loop = true
+source.loop_start = 0
+source.loop_end = 0
+let quiet = ctx.create_gain()
+quiet.gain.value = 0.5
+print((
+  quiet.gain.default_value,
+  quiet.gain.value,
+  quiet.gain.min_value < 0,
+  quiet.gain.automation_rate,
+))
+print(source.connect(quiet) == quiet)
+quiet.connect(ctx.destination)
+source.start(0)
+source.stop(6 / 8000.0)
+ctx.oncomplete = f(e) = print(("complete", e.rendered_buffer.length))
+let made = (await ctx.start_rendering())?
+print((loud(made.get_channel_data(0)), ctx.state))
+
+// Louder over time, and other ways to change.
+let slowly = OfflineAudioContext::new({ number_of_channels: 2, length: 8, sample_rate: 8000 })
+let steady = slowly.create_constant_source()
+steady.offset.value = 1
+let level = slowly.create_gain()
+let _ = level.gain.set_value_at_time(0, 0).linear_ramp_to_value_at_time(1, 4 / 8000.0)
+steady.connect(level)
+let pan = slowly.create_stereo_panner()
+pan.pan.value = 1
+level.connect(pan).connect(slowly.destination)
+steady.start()
+let both = (await slowly.start_rendering())?
+print((loud(both.get_channel_data(0)), loud(both.get_channel_data(1)), both.number_of_channels))
+
+let changes = level.gain
+let _ = changes
+  .cancel_scheduled_values(0)
+  .set_value_at_time(1, 1)
+  .exponential_ramp_to_value_at_time(2, 2)
+  .set_target_at_time(3, 3, 1)
+let _ = changes.set_value_curve_at_time([0, 1, 0.5], 10, 1)
+print(changes.value)
+
+// Each kind there is, and what it's set to.
+let ctx = OfflineAudioContext::new(2, 128, 8000)
+let tone = ctx.create_oscillator()
+tone.type = "square"
+tone.frequency.value = 220
+tone.detune.value = 5
+tone.set_periodic_wave(ctx.create_periodic_wave([0, 1], [0, 0], { disable_normalization: true }))
+print((
+  tone.type,
+  tone.frequency.value,
+  tone.channel_count,
+  tone.channel_count_mode,
+  tone.channel_interpretation,
+  tone.context == ctx,
+))
+let filter = ctx.create_biquad_filter()
+filter.type = "highpass"
+filter.q.value = 2
+print((filter.type, filter.frequency.value, filter.q.value, filter.gain.value))
+let press = ctx.create_dynamics_compressor()
+print((press.threshold.value, press.ratio.value, press.knee.value, press.reduction))
+let late = ctx.create_delay(2)
+late.delay_time.value = 1
+let shape = ctx.create_wave_shaper()
+shape.curve = Option::Some { value: [-1.0, 0, 1] }
+shape.oversample = "2x"
+print((late.delay_time.max_value, shape.curve, shape.oversample))
+let around = ctx.create_panner()
+around.panning_model = "equalpower"
+around.distance_model = "linear"
+around.position_x.value = 3
+around.cone_inner_angle = 90
+print((
+  around.panning_model,
+  around.distance_model,
+  around.position_x.value,
+  around.cone_inner_angle,
+  around.ref_distance,
+  around.max_distance,
+))
+ctx.listener.position_x.value = 1
+let echo = ctx.create_convolver()
+echo.normalize = false
+echo.buffer = ctx.create_buffer(1, 1, 8000)
+print((echo.normalize, echo.buffer is Option::Some))
+let split = ctx.create_channel_splitter(4)
+let merge = ctx.create_channel_merger(3)
+split.connect(merge, 1, 2)
+split.disconnect()
+print((split.number_of_outputs, merge.number_of_inputs))
+let watch = ctx.create_analyser()
+watch.fft_size = 32
+watch.min_decibels = -90
+watch.smoothing_time_constant = 0
+print((watch.fft_size, watch.frequency_bin_count, watch.min_decibels, watch.max_decibels))
+print((
+  watch.get_byte_time_domain_data([0, 0].to_bytes()),
+  watch.get_float_frequency_data([0.0f32]).length(),
+))
+let ours = ctx.create_iir_filter([1], [1, 0.5])
+print(ours.number_of_inputs)
+
+// Made with `new`.
+let gain = GainNode::new(ctx, { gain: 0.25, channel_count: 1 })
+print((gain.gain.value, gain.channel_count))
+print((
+  OscillatorNode::new(ctx, { type: "triangle", frequency: 100 }).frequency.value,
+  BiquadFilterNode::new(ctx).type,
+))
+print(AudioBuffer::new({ length: 5, sample_rate: 8000 }).length)
+
+// A sound that's in a file: here, four samples at full volume.
+let header = "52494646 2c000000 57415645 666d7420 10000000 0100 0100 401f0000 803e0000 0200 1000 64617461 08000000 ff7f ff7f ff7f ff7f"
+let digits = "0123456789abcdef"
+f number_of(digit: string) = digits.index_of(digit)
+let hex = header.split(" ").join("")
+let file = (for i in 0..(hex.length() / 2) {
+  number_of(hex.slice(i * 2, i * 2 + 1)) * 16 + number_of(hex.slice(i * 2 + 1, i * 2 + 2))
+}).to_bytes()
+let decoded = (await ctx.decode_audio_data(file))?
+print((decoded.length, loud(decoded.get_channel_data(0))))
+print(match await ctx.decode_audio_data("not a sound".to_bytes()) {
+  Result::Err { error } => error.name,
+  _ => "a sound",
+})

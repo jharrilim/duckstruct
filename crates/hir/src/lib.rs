@@ -11,6 +11,7 @@ pub mod asserts;
 mod db;
 mod decode;
 pub mod expr;
+pub mod host;
 mod link;
 pub mod pat;
 mod prelude;
@@ -46,6 +47,9 @@ pub fn lower(ast: ast::Root) -> Database {
     .collect();
   if db.has_extern {
     used.push("extern".to_string());
+  }
+  if db.has_extern_js {
+    used.push("browser".to_string());
   }
   db.lower_prelude(&used);
   db

@@ -1,0 +1,208 @@
+// Drawing on a canvas, reading back what's there, and the shapes of geometry.
+use browser::{
+  document,
+  window,
+  OffscreenCanvas,
+  Path2D,
+  ImageData,
+  DOMMatrix,
+  DOMPoint,
+  DOMRect,
+  DOMQuad,
+  DOMMatrixReadOnly,
+}
+
+let canvas = document.create_element("canvas")
+canvas.width = 100
+canvas.height = 50
+print((canvas.width, canvas.height, canvas.get_context("nonsense")))
+let ctx = canvas.get_context("2d", { will_read_frequently: true }).expect("every browser has it")
+print((
+  ctx.canvas == canvas,
+  ctx.get_context_attributes().will_read_frequently,
+  ctx.is_context_lost(),
+))
+
+// A pixel, as its red, green, blue and how solid it is.
+f at(x: i32, y: i32) = ctx.get_image_data(x, y, 1, 1).data.to_array()
+
+ctx.fill_style = "rgb(255, 0, 0)"
+ctx.fill_rect(0, 0, 10, 10)
+print((ctx.fill_style, at(5, 5), at(15, 5)))
+ctx.clear_rect(0, 0, 5, 5)
+print((at(2, 2), at(7, 7)))
+ctx.save()
+ctx.translate(20, 0)
+ctx.scale(2, 2)
+ctx.fill_style = "blue"
+ctx.fill_rect(0, 0, 5, 5)
+let now = ctx.get_transform()
+print((now.a, now.d, now.e, now.is_identity))
+ctx.restore()
+print((ctx.fill_style, at(29, 9), ctx.get_transform().is_identity))
+ctx.set_transform(1, 0, 0, 1, 5, 6)
+ctx.transform(2, 0, 0, 2, 0, 0)
+ctx.rotate(0)
+print(ctx.get_transform().to_string())
+ctx.set_transform(DOMMatrix::new([1, 0, 0, 1, 50, 0]))
+ctx.fill_rect(0, 0, 1, 1)
+ctx.reset_transform()
+print(at(50, 0))
+
+// Paths.
+ctx.begin_path()
+ctx.move_to(40, 20)
+ctx.line_to(60, 20)
+ctx.line_to(60, 40)
+ctx.close_path()
+print((ctx.is_point_in_path(55, 25), ctx.is_point_in_path(41, 39), ctx.is_point_in_stroke(50, 20)))
+ctx.fill("evenodd")
+ctx.begin_path()
+ctx.arc(80, 25, 10, 0, 7)
+ctx.ellipse(80, 25, 5, 5, 0, 0, 7, true)
+ctx.rect(0, 40, 5, 5)
+ctx.round_rect(10, 40, 9, 9, [2, { x: 3, y: 4 }])
+ctx.quadratic_curve_to(1, 2, 3, 4)
+ctx.bezier_curve_to(1, 2, 3, 4, 5, 6)
+ctx.arc_to(1, 2, 3, 4, 5)
+ctx.fill()
+ctx.stroke()
+print((at(80, 25), at(2, 42)))
+let path = Path2D::new("M 0 0 H 10 V 10 Z")
+path.add_path(Path2D::new("M 50 50 h 1 v 1 z"))
+print((
+  ctx.is_point_in_path(path, 9, 5),
+  ctx.is_point_in_path(path, 1, 9),
+  ctx.is_point_in_path(path, 50.9, 50.5),
+))
+
+// How it's drawn.
+ctx.line_width = 4
+ctx.line_cap = "round"
+ctx.line_join = "bevel"
+ctx.miter_limit = 5
+ctx.set_line_dash([4, 2])
+ctx.line_dash_offset = 1
+print((
+  ctx.line_width,
+  ctx.line_cap,
+  ctx.line_join,
+  ctx.miter_limit,
+  ctx.get_line_dash(),
+  ctx.line_dash_offset,
+))
+ctx.global_alpha = 0.5
+ctx.global_composite_operation = "copy"
+ctx.shadow_color = "red"
+ctx.shadow_blur = 1
+ctx.shadow_offset_x = 2
+ctx.shadow_offset_y = 3
+ctx.filter = "blur(1px)"
+ctx.image_smoothing_enabled = false
+print((
+  ctx.global_alpha,
+  ctx.global_composite_operation,
+  ctx.shadow_color,
+  ctx.shadow_blur,
+  ctx.shadow_offset_x,
+  ctx.shadow_offset_y,
+  ctx.image_smoothing_enabled,
+))
+ctx.reset()
+print((ctx.global_alpha, ctx.line_width, ctx.filter, ctx.image_smoothing_quality, at(5, 5)))
+
+// Words.
+ctx.font = "20px monospace"
+ctx.text_align = "center"
+ctx.text_baseline = "top"
+ctx.direction = "rtl"
+ctx.letter_spacing = "1px"
+ctx.word_spacing = "2px"
+ctx.font_kerning = "none"
+print((
+  ctx.font,
+  ctx.text_align,
+  ctx.text_baseline,
+  ctx.direction,
+  ctx.letter_spacing,
+  ctx.word_spacing,
+  ctx.font_kerning,
+))
+let size = ctx.measure_text("abc")
+print((size.width > 10, size.actual_bounding_box_right > 0, size.font_bounding_box_ascent > -100))
+ctx.fill_text("abc", 50, 0, 40)
+ctx.stroke_text("abc", 50, 0)
+ctx.reset()
+
+// Fills that change.
+let across = ctx.create_linear_gradient(0, 0, 100, 0)
+across.add_color_stop(0, "black")
+across.add_color_stop(1, "white")
+ctx.fill_style = across
+ctx.fill_rect(0, 0, 100, 50)
+print((at(0, 0).get(0).expect("red") < 5, at(99, 0).get(0).expect("red") > 250))
+let out = ctx.create_radial_gradient(50, 25, 0, 50, 25, 20)
+out.add_color_stop(0, "lime")
+ctx.fill_style = out
+ctx.fill_rect(0, 0, 100, 50)
+print(at(50, 25))
+let round = ctx.create_conic_gradient(0, 50, 25)
+round.add_color_stop(0, "blue")
+let tile = OffscreenCanvas::new(2, 1)
+let tiny = tile.get_context("2d").expect("it has one")
+tiny.fill_style = "red"
+tiny.fill_rect(0, 0, 1, 1)
+ctx.reset()
+let tiled = ctx.create_pattern(tile, "repeat").expect("it's a picture")
+tiled.set_transform({ a: 1, e: 1 })
+ctx.fill_style = tiled
+ctx.fill_rect(0, 0, 100, 50)
+print((at(0, 0), at(1, 0), at(2, 0)))
+
+// Pixels.
+let pixels = ImageData::new([9, 8, 7, 255, 6, 5, 4, 255].to_bytes(), 2, 1)
+print((pixels.width, pixels.height, pixels.color_space, pixels.data.to_array().length()))
+ctx.put_image_data(pixels, 10, 10)
+print((at(10, 10), at(11, 10)))
+print((ctx.create_image_data(3, 2).data.length(), ctx.create_image_data(pixels).width))
+ctx.draw_image(canvas, 10, 10, 1, 1, 0, 20, 10, 10)
+ctx.draw_image(tile, 60, 0)
+ctx.draw_image(tile, 60, 10, 4, 2)
+print((at(5, 25), at(60, 0), at(61, 11)))
+let still = (await window.create_image_bitmap(canvas, 10, 10, 2, 1))?
+print((still.width, still.height))
+ctx.draw_image(still, 30, 30)
+print(at(31, 30))
+let other = document.create_element("canvas")
+let shown = other.get_context("bitmaprenderer").expect("it has one")
+shown.transfer_from_image_bitmap(still)
+print((other.width, still.width))
+still.close()
+print(canvas.to_data_url().starts_with("data:image/png;base64,"))
+let kept = (await tile.convert_to_blob({ type: "image/png" }))?
+print((
+  kept.type,
+  kept.size > 50,
+  (await window.create_image_bitmap(kept))?.width,
+  tile.transfer_to_image_bitmap().width,
+))
+
+// Shapes.
+let point = DOMPoint::new(1, 2, 3)
+print((point.x, point.y, point.z, point.w))
+let turned = DOMMatrix::new().translate(10, 0).rotate(90)
+let moved = point.matrix_transform(turned)
+print((moved.x, moved.y, moved.z))
+print((turned.inverse().multiply(turned).is_identity, DOMMatrix::new("scale(2)").m11, turned.is_2d))
+let own = DOMMatrix::from_matrix({ a: 2, d: 2 })
+let same = own.translate_self(5, 5).scale_self(2).multiply_self(DOMMatrix::new()).invert_self()
+print((same == own, own.a, own.e))
+own.a = 7
+print((own.m11, own.flip_x().a, own.skew_x(45).c > 6.9, own.to_float64_array().length()))
+print(DOMMatrixReadOnly::new([1, 2, 3, 4, 5, 6]).transform_point({ x: 1, y: 1 }).to_json())
+let rect = DOMRect::new(10, 20, -5, 6)
+print((rect.left, rect.right, rect.top, rect.bottom, rect.width))
+rect.width = 9
+let quad = DOMQuad::from_rect(rect)
+print((quad.p1.x, quad.p3.x, quad.p3.y, quad.get_bounds().width))
+print(DOMQuad::from_quad(quad).p2.x)

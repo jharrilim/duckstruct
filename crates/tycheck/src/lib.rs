@@ -11,6 +11,8 @@ pub mod vectors;
 pub use data_structures::FxIndexMap;
 pub use hir::{asserts, own_name};
 pub mod places;
+pub use inference::function_values::ImplMethod;
+pub use inference::hosts::ATTEMPT;
 pub use inference::maps::IMPL_KEY as MAP_IMPL_KEY;
 pub use inference::{ComparedStructs, TyCheck};
 pub use primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind};

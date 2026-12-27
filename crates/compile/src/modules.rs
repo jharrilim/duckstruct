@@ -168,6 +168,7 @@ pub fn check_linked(
 ) -> TyCheck {
   let mut native_only = native_only_uses(&program, modules, backend);
   native_only.extend(foreign_in_javascript(&program, modules, backend));
+  native_only.extend(js_in_native(&program, modules, backend));
   native_only.extend(export_clashes(&program, modules));
   let (not_used, unloaded) = std_paths_without_use(&program);
   let for_js = backend == duckstruct_std::Backend::Js;
@@ -303,8 +304,10 @@ fn check_linked_module(
   }
   let mut tycheck = TyCheck::new(hir);
   tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
+  tycheck.host_names = Some(duckstruct_std::browser_members);
   tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
   tycheck.for_js = for_js;
+  tycheck.versions_values = for_js;
   tycheck.files = files;
   tycheck.infer_with_modules(
     None,
@@ -523,7 +526,7 @@ fn foreign_in_javascript(
     root
       .stmts()
       .filter_map(|stmt| match stmt {
-        ast::Stmt::Extern(block) => {
+        ast::Stmt::Extern(block) if !block.is_js() => {
           let start = block.span().start();
           let end = block
             .abi()
@@ -610,6 +613,14 @@ fn native_only_uses(
     }
   }
   let refuse = |name: &str, span, through: Option<&str>| {
+    if backend == duckstruct_std::Backend::Llvm {
+      let which = match through {
+        None => format!("`{}`", name),
+        Some(m) => format!("`{}`, which `{}` uses,", name, m),
+      };
+      return browser_only(format!("{} is only in a page", which), span)
+        .with_primary_label(format!("`{}` needs JavaScript output", name));
+    }
     let message = match through {
       None => format!("`{}` can't be compiled to JavaScript", name),
       Some(m) => format!(
@@ -668,6 +679,54 @@ fn native_only_uses(
   out
 }
 
+/// The error `message`, at `span`, for what only a page has, in a program built natively.
+fn browser_only(message: String, span: syntax::TextRange) -> diagnostics::Diagnostic {
+  diagnostics::Diagnostic::error("module::browser_only", message, span).with_help(
+    "a native program has no page: compile to JavaScript (`backend = \"js\"` under `[target]` in duckstruct.toml)",
+  )
+}
+
+/// An error for each `extern "js"` block of the program, or of a module of its own, when it's
+/// built natively.
+fn js_in_native(
+  program: &Root,
+  modules: &[LoadedModule],
+  backend: duckstruct_std::Backend,
+) -> Vec<diagnostics::Diagnostic> {
+  if backend != duckstruct_std::Backend::Llvm {
+    return Vec::new();
+  }
+  let block = |root: &Root| {
+    root.stmts().find_map(|stmt| match stmt {
+      ast::Stmt::Extern(block) if block.is_js() => block.abi().map(|(_, span)| span),
+      _ => None,
+    })
+  };
+  let own = block(program).map(|span| {
+    browser_only("JavaScript can't be used natively".to_string(), span)
+      .with_primary_label("this needs JavaScript output".to_string())
+  });
+  let of_modules = modules.iter().filter_map(|m| {
+    if duckstruct_std::is_stdlib_module(&m.name) || block(&m.syntax).is_none() {
+      return None;
+    }
+    let used = program.stmts().find_map(|stmt| match stmt {
+      ast::Stmt::Use(u) => {
+        let path = u.path()?.segments().join("::");
+        let is_it = path == m.name || path.starts_with(&format!("{}::", m.name));
+        is_it.then(|| u.span())
+      }
+      _ => None,
+    })?;
+    let message = format!("`{}` uses JavaScript, which can't be used natively", m.name);
+    Some(
+      browser_only(message, used)
+        .with_primary_label(format!("`{}` needs JavaScript output", m.name)),
+    )
+  });
+  own.into_iter().chain(of_modules).collect()
+}
+
 /// Whether the module `module` declares `item` in an `extern` block: a C function or type,
 /// which only its module can use (docs/design/ffi.md).
 fn declares_foreign(modules: &[LoadedModule], module: &str, item: &str) -> bool {
@@ -676,7 +735,7 @@ fn declares_foreign(modules: &[LoadedModule], module: &str, item: &str) -> bool 
     .filter(|m| m.name == module)
     .flat_map(|m| m.syntax.stmts())
     .any(|stmt| match stmt {
-      ast::Stmt::Extern(block) => {
+      ast::Stmt::Extern(block) if !block.is_js() => {
         block
           .functions()
           .any(|f| f.function().name().is_some_and(|n| n.text() == item))
@@ -953,6 +1012,12 @@ fn parse_modules(
       }
     }
   }
+  if let Err(message) = loader.read_browser(entry) {
+    failed.get_or_insert(LoadError {
+      module: BROWSER.to_string(),
+      message,
+    });
+  }
   Loaded {
     imports,
     modules: loader.modules,
@@ -1128,7 +1193,9 @@ pub fn check_file(
     duckstruct_std::Backend::Llvm => {
       crate::libraries::unknown(&root, project_root).unwrap_or_default()
     }
-    duckstruct_std::Backend::Js => Vec::new(),
+    duckstruct_std::Backend::Js => {
+      crate::packages::unknown(&root, project_root).unwrap_or_default()
+    }
   };
   for d in unknown {
     tycheck.diagnostics.push(d);
@@ -1156,7 +1223,27 @@ struct Loader<'a> {
   own_checks: Vec<OwnCheck>,
 }
 
+/// The module that's read last, and only as far as the program needs.
+const BROWSER: &str = "browser";
+
 impl Loader<'_> {
+  /// Reads what the program (whose first file is `entry`) can use of `browser`, if it does.
+  fn read_browser(&mut self, entry: &Root) -> Result<(), String> {
+    let Some(at) = self.modules.iter().position(|m| m.name == BROWSER) else {
+      return Ok(());
+    };
+    let entry = entry.syntax().text().to_string();
+    let files = self.modules.iter().map(|m| m.file.source.as_str());
+    let words = files
+      .chain([entry.as_str()])
+      .flat_map(duckstruct_std::words);
+    let browser = duckstruct_std::load_browser_for(&words.collect())?;
+    let module = &mut self.modules[at];
+    module.syntax = browser.syntax;
+    module.file.source = browser.source.into_owned();
+    Ok(())
+  }
+
   /// Loads the modules the file at `current_path` (whose syntax is `ast`) uses, returning
   /// what its paths name.
   fn load_uses(&mut self, current_path: &Path, ast: &Root) -> Result<hir::Imports, String> {
@@ -1176,7 +1263,11 @@ impl Loader<'_> {
       if let Some(name) = self.names.get(&synthetic_path) {
         return Ok(name.clone());
       }
-      let stdlib_module = duckstruct_std::load_stdlib_module(mod_name, self.backend)?;
+      // (What a program needs of `browser` is known once all of the program is read.)
+      let stdlib_module = match mod_name == BROWSER {
+        true => duckstruct_std::load_browser_for(&HashSet::new())?,
+        false => duckstruct_std::load_stdlib_module(mod_name, self.backend)?,
+      };
       // The stdlib modules it uses come first, as a file's do. (Their paths are their
       // names, so it needs no imports of its own.)
       for dep in &stdlib_module.uses {
@@ -1187,7 +1278,7 @@ impl Loader<'_> {
         imports: hir::Imports::default(),
         file: diagnostics::SourceFile {
           path: format!("std::{}", stdlib_module.name),
-          source: stdlib_module.source.to_string(),
+          source: stdlib_module.source.into_owned(),
           uri: None,
         },
         name: stdlib_module.name.clone(),
@@ -1240,16 +1331,16 @@ impl Loader<'_> {
 
     let imports = self.load_uses(&dep_path, &dep_ast)?;
 
-    // The C libraries it names are its package's, which a native build links.
-    let unknown_libraries = if self.backend == duckstruct_std::Backend::Llvm {
-      let package = match &self.graph {
-        Some(Ok(graph)) => graph.package_of(&dep_path),
-        _ => None,
-      }
-      .or(self.project_root);
-      crate::libraries::unknown(&dep_ast, package)
-    } else {
-      Ok(Vec::new())
+    // The C libraries it names are its package's, which a native build links, and so are the
+    // JavaScript packages.
+    let package = match &self.graph {
+      Some(Ok(graph)) => graph.package_of(&dep_path),
+      _ => None,
+    }
+    .or(self.project_root);
+    let unknown_libraries = match self.backend {
+      duckstruct_std::Backend::Llvm => crate::libraries::unknown(&dep_ast, package),
+      duckstruct_std::Backend::Js => crate::packages::unknown(&dep_ast, package),
     };
     self.own_checks.push(OwnCheck {
       module: self.modules.len(),
@@ -1283,10 +1374,12 @@ impl Loader<'_> {
     if !taken(written) {
       return written.to_string();
     }
-    let base = self
-      .base
-      .canonicalize()
-      .unwrap_or_else(|_| self.base.clone());
+    // (`main.ds` alone is in "".)
+    let base = match self.base.as_os_str().is_empty() {
+      true => Path::new("."),
+      false => &self.base,
+    };
+    let base = base.canonicalize().unwrap_or_else(|_| self.base.clone());
     let relative = path.strip_prefix(&base).unwrap_or(path).with_extension("");
     let mut name = relative
       .components()
@@ -2869,6 +2962,29 @@ let r = until_signal([2], 3)
     );
     let (_, out) = check_for(main, &[text], duckstruct_std::Backend::Llvm);
     assert_eq!(out, "");
+  }
+
+  /// And the other way: what a page has, natively (docs/design/browser.md).
+  #[test]
+  fn the_browser_is_refused_natively() {
+    let native = duckstruct_std::Backend::Llvm;
+    let main = "use browser::{ document }\nprint(document.title)\n";
+    assert_eq!(check(main, &[]).1, "");
+    let (_, out) = check_for(main, &[], native);
+    assert!(out.contains("error[module::browser_only]"), "{}", out);
+    assert_eq!(out.matches("error[").count(), 1, "{}", out);
+    let page = (
+      "src/page.ds",
+      "use browser::{ document }\npub f title() = document.title\n",
+    );
+    let main = "use page::{ title }\nprint(title())\n";
+    assert_eq!(check(main, &[page]).1, "");
+    let (_, out) = check_for(main, &[page], native);
+    assert!(out.contains("error[module::browser_only]"), "{}", out);
+    let main = "extern \"js\" {\n  f isNaN(x: f64): boolean\n}\nprint(isNaN(1.5))\n";
+    assert_eq!(check(main, &[]).1, "");
+    let (_, out) = check_for(main, &[], native);
+    assert!(out.contains("error[module::browser_only]"), "{}", out);
   }
 
   /// `export f` (docs/design/ffi.md, phase 4): refused on JavaScript, which C can't call.

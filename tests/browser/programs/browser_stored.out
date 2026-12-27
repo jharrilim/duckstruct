@@ -1,0 +1,35 @@
+(1, 5, true, false, false, true, true)
+(-1, 1, 0)
+3
+Option::Some { value: "b" }
+(Option::None, true, ["answers"])
+one
+(true, 2, true, false)
+("directory", "pond", "file", "duck.txt", false)
+("duck.txt", 9, "Quack QUA")
+["duck.txt: file", "reeds: directory"]
+(Option::Some { value: ["pond", "duck.txt"] }, "NotFoundError")
+0
+(true, false)
+(0, Option::Some { value: 2 }, "done")
+("id", 1, Option::Some { value: "birds" }, 2)
+1
+not a duck
+("refused", "ConstraintError")
+written
+("readonly", "birds", true, "birds", false, "default")
+("by_name", true, false, "name")
+{ id: 1, legs: 2, name: "Mallard" }
+nobody
+3
+[{ id: 1, legs: 2, name: "Mallard" }, { id: 2, legs: 2, name: "Teal" }, { id: 3, legs: 2, name: "Northern pintail" }]
+[2, 3]
+{ id: 2, legs: 2, name: "Teal" }
+2
+("up to N", 1)
+("Teal", 2, "prev", { id: 2, legs: 2, name: "Teal" })
+("Northern pintail", 3, "prev", { id: 3, legs: 2, name: "Northern pintail" })
+("Mallard", 1, "prev", { id: 1, legs: 2, name: "Mallard" })
+no more
+read
+deleted

@@ -1,0 +1,54 @@
+// A page that prints what its workers say they have.
+use browser::{
+  window,
+  AudioWorkletNode,
+  JsValue,
+  MessageEvent,
+  OfflineAudioContext,
+  Worker,
+  beside,
+}
+use task::{ channel }
+
+let heard: Channel<JsValue> = channel()
+f hears(e: MessageEvent) = heard.send(e.data)
+f show(count: i32): Task<_> = for _ in 0..count {
+  match heard.recv().await {
+    Option::Some { value } => print(value),
+    Option::None => {},
+  }
+}
+
+let files = Worker::new(beside("files.js"), { type: "module" })
+files.onmessage = hears
+show(7).await
+files.post_message("a duck")
+show(2).await
+files.terminate()
+
+let service = window.navigator.service_worker
+service.onmessage = hears
+service.oncontrollerchange = f(_) = heard.send("in control")
+let _ = service.register(beside("offline.js"), { type: "module" }).await
+show(1).await
+match window.fetch(beside("kept")).await {
+  Result::Ok { value } => print(value.text().await),
+  Result::Err { error } => print(error.message),
+}
+match service.controller {
+  Option::Some { value } => value.post_message("a goose"),
+  Option::None => print("no worker"),
+}
+show(7).await
+
+let context = OfflineAudioContext::new(2, 512, 8000.0)
+let _ = context.audio_worklet.add_module(beside("sound.js")).await
+let counts = AudioWorkletNode::new(context, "counts", { processor_options: { how: "quietly" } })
+counts.port.onmessage = hears
+match counts.parameters.get("level") {
+  Option::Some { value } => print((value.default_value, value.automation_rate)),
+  Option::None => print("no level"),
+}
+let _ = counts.connect(context.destination)
+let _ = context.start_rendering().await
+show(2).await

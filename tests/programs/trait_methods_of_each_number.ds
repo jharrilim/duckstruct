@@ -1,0 +1,100 @@
+// A trait's method called on a value that's only known by its trait works numbers out in their
+// own type: those it's given, and those `self` holds.
+use time::{ sleep }
+
+struct Input { n: i32, big: i64 }
+let input = Input::decode("{\"n\": 7, \"big\": 9007199254740991}")?
+let n = input.n
+let big = input.big
+
+trait Scale {
+  f half(self, by)
+  f later(self, by)
+  f own(self): i32
+  f plus(self, a, b: i32 = 5): i32
+}
+struct Plain { x: i32 }
+struct Held<T> { x: T, k: i64 }
+enum Shape { Dot { r: i32 }, Box { w: i32, h: i32 } }
+
+impl Scale for Plain {
+  f half(self, by) = by / 2
+  f later(self, by) {
+    sleep(1).await
+    by / self.x
+  }
+  f own(self) = self.x / 2
+  f plus(self, a, b) = (a + b) / self.x
+}
+impl Scale for Held {
+  f half(self, by) = by / 3
+  f later(self, by) {
+    sleep(1).await
+    by / 2
+  }
+  f own(self) = (self.k / 2) as i32
+  f plus(self, a, b) = a / b
+}
+
+impl Scale for Shape {
+  f half(self, by) = by / 4
+  f later(self, by) {
+    sleep(1).await
+    by / 4
+  }
+  f own(self) = match self {
+    Shape::Dot { r } => r / 2,
+    Shape::Box { w, h } => (w + h) / 2,
+  }
+  f plus(self, a, b) = b / 2
+}
+
+let all: [Scale] = [
+  Plain { x: 3 },
+  Held { x: "s", k: 9 },
+  Shape::Dot { r: 5 },
+  Shape::Box { w: 2, h: 5 },
+]
+for s in all {
+  print("${s.half(n)} ${s.half(big + 2i64)} ${s.half(7.0)}")
+  print("${s.own()} ${s.plus(n)} ${s.plus(n, 2)}")
+  print("${s.later(n).await} ${sync s.later(n)}")
+  // What it gives is an `i32` too, as every implementation gives one.
+  let half = s.half(n)
+  print(half / 2)
+}
+
+f total(xs: [Scale], a: i32) = for s in xs |0i32| |t| t + s.plus(a)
+print(total(all, n))
+
+// Implementations that give different types, one of them further down than what calls it.
+trait Part { f of(self, by) }
+struct Whole { x: i32 }
+struct Exact { x: i32 }
+impl Part for Whole { f of(self, by) = by / 2 }
+f twice(p: Part, k: i32) {
+  let part = p.of(k)
+  part + part
+}
+impl Part for Exact { f of(self, by) = by as f64 / 2.0 }
+let parts: [Part] = [Whole { x: 1 }, Exact { x: 1 }]
+for p in parts { print(twice(p, n)) }
+
+// Methods that call each other through the trait.
+trait Node {
+  f eval(self, by)
+  f size(self, by)
+}
+struct Leaf { x: i32 }
+struct Add { left: Node, right: Node }
+impl Node for Leaf {
+  f eval(self, by) = self.x / by
+  f size(self, by) = if by > 5 { 1i32 } else { self.eval(by) }
+}
+impl Node for Add {
+  f eval(self, by) = self.left.eval(by) + self.right.size(by)
+  f size(self, by) = self.left.size(by) + self.right.eval(by)
+}
+let inner = Add { left: Leaf { x: 9 }, right: Leaf { x: 11 } }
+let nodes: [Node] = [Add { left: Leaf { x: 15 }, right: inner }, Leaf { x: 9 }]
+for node in nodes { print(node.eval(n - 5)) }

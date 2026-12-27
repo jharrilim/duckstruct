@@ -4,7 +4,7 @@
 //!
 //! An example that uses a module needing a native build (`file`, `net`, `http`, `os`,
 //! `sqlite`) can't compile to JavaScript: it's checked for LLVM instead, and not run (LLVM
-//! runs only in Docker).
+//! runs only in Docker). One that uses `browser` isn't run either, as it needs a page.
 //!
 //! Fence markers after the language:
 //! - ```duckstruct fails: the example shows an error, so it must not compile.
@@ -118,6 +118,8 @@ fn docs_examples_compile_and_run() {
         "{}: doesn't compile:\n{}\n{}",
         example.location, example.code, e
       )),
+      // Only a page can run it.
+      (_, Ok(())) if example.code.contains("use browser::") => {}
       (_, Ok(())) if has_node => {
         // In the example's own directory, so ones that write files leave nothing behind.
         let out = Command::new("node")

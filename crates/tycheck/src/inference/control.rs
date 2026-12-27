@@ -388,6 +388,7 @@ impl TyCheck {
     }
     let iterable_typed = self.infer_expr(scope, iterable, module_map);
     let iterable_typed = self.entries_of_map(iterable_typed);
+    let iterable_typed = self.each_of_host(iterable_typed, module_map);
     let iterable_ty = match self.ty_db.expr(&iterable_typed).ty() {
       // Each byte, as a number. Known bytes aren't looped over while checking: the loop
       // runs when the program does.

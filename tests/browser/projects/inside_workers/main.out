@@ -1,0 +1,21 @@
+["at", true, "", "", "http:", "127.0.0.1"]
+["the same", true, true]
+["port", true]
+["navigator", true, true]
+["read", "quack", "data:text/plain;base64,cXVhY2s="]
+["bytes", "717561636b", "quack"]
+["kept", 7, 4, { value: "mall" }]
+["told", "a duck"]
+["an error", true]
+in control
+Result::Ok { value: "from the cache" }
+["told", "a goose", true, "", 0]
+["the page", 1, "top-level", "window", true]
+["found by its id", true]
+["registered", true, true]
+["itself", "activated"]
+["pushed", "{\"duck\": 1}", { duck: 1 }, 11]
+["made", "a", "install"]
+(0.5, "k-rate")
+["made", { value: 1 }, 0, { value: { how: "quietly" } }]
+["second", [0.5], 0, 1, 128, 128, 0.016]

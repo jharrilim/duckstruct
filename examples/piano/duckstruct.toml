@@ -1,0 +1,2 @@
+entrypoint = "src/main.ds"
+name = "piano"

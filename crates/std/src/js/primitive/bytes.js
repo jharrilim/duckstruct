@@ -98,15 +98,14 @@ Duckstruct.Lib.Primitive.Bytes =
         return new TextEncoder().encode(s);
       },
       // `xs.to_bytes()`: each element must be a whole number from 0 to 255, or the program
-      // stops saying which isn't (the Playground stands in for `process`).
+      // stops saying which isn't.
       from_array: function (xs) {
         for (var i = 0; i < xs.length; i++) {
           var x = xs[i];
           if (!(x >= 0 && x <= 255 && Math.floor(x) === x)) {
-            console.error(
+            Duckstruct.Lib.stop(
               "index " + i + " holds " + x + ", which isn't a byte: a whole number from 0 to 255"
             );
-            process.exit(1);
           }
         }
         return Uint8Array.from(xs);

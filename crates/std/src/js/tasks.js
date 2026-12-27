@@ -15,6 +15,8 @@ Duckstruct.Lib.Tasks =
     // ends what it's waiting for; `held` is while it's cancelled, but those it started have
     // yet to end.
     var current = null;
+    // The errors that ended a task, and were told of (as a promise nobody caught).
+    var told = new WeakSet();
 
     function start(stop) {
       var task = { starter: current, started: new Set(), cancelled: false, stop: stop };
@@ -87,8 +89,11 @@ Duckstruct.Lib.Tasks =
           },
           function (e) {
             end(task);
-            // Nobody has to look at a task that was cancelled.
-            if (e !== CANCELLED) throw e;
+            // Nobody has to look at a task that was cancelled. An error is told once, not
+            // again by each task that was waiting for the one it's from.
+            if (e === CANCELLED || told.has(e)) return;
+            if (e !== null && typeof e === "object") told.add(e);
+            throw e;
           },
         );
         return promise;
@@ -196,8 +201,7 @@ Duckstruct.Lib.Tasks =
       top: function (body) {
         this.run(body).catch(function (e) {
           if (e !== CANCELLED) return;
-          console.error("waited for a task that was cancelled");
-          process.exit(1);
+          Duckstruct.Lib.stop("waited for a task that was cancelled");
         });
       },
     };

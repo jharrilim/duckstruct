@@ -1,0 +1,184 @@
+// Between pages and parts of one, at a time, one at a time; and time itself, and secrets.
+use browser::{
+  window,
+  document,
+  MessageChannel,
+  BroadcastChannel,
+  Worker,
+  Blob,
+  URL,
+  PerformanceObserver,
+  EventSource,
+  WebSocket,
+  ErrorEvent,
+  attempt,
+}
+
+// Told of what's measured.
+f watch() {
+  let watching = PerformanceObserver::new(f(seen, observer) {
+    print(for entry in seen.get_entries() { (entry.name, entry.entry_type) })
+    observer.disconnect()
+  })
+  watching.observe({ entry_types: ["mark"] })
+  let _ = window.performance.mark("watched")
+}
+
+f widely() {
+  let here = BroadcastChannel::new("ducks")
+  let there = BroadcastChannel::new("ducks")
+  there.onmessage = f(e) {
+    print((there.name, e.data))
+    here.close()
+    there.close()
+    worker()
+  }
+  here.post_message("quack")
+}
+
+// Work done elsewhere, by a script of JavaScript's.
+f worker() {
+  let script = URL::create_object_url(
+    Blob::new(
+      [
+        "onmessage = (e) => { if (e.data === 'stop') throw new Error('stopped'); postMessage(e.data * 2) }",
+      ],
+      { type: "text/javascript" },
+    ),
+  )
+  let worker = Worker::new(script, { name: "twice" })
+  worker.onmessage = f(e) {
+    print(("from the worker", e.data))
+    worker.post_message("stop")
+  }
+  worker.onerror = f(e) {
+    e.prevent_default()
+    print(match e {
+      ErrorEvent error => ("the worker failed", error.message.contains("stopped")),
+      _ => ("something else", false),
+    })
+    worker.terminate()
+    frame()
+  }
+  worker.post_message(21)
+}
+
+// A page in this one.
+f frame() {
+  let inner = document.create_element("iframe")
+  inner.srcdoc = "<p>inside</p>"
+  inner.onload = f(_) {
+    let page = inner.content_document.expect("it's from here")
+    print((
+      page.query_selector("p").expect("one").text_content,
+      inner.content_window is Option::Some,
+      window.length,
+    ))
+    window.add_event_listener(
+      "message",
+      f(e) {
+        print((e.data, e.origin == window.location.origin, e.source is Option::Some))
+        inner.remove()
+        watch()
+      },
+      { once: true },
+    )
+    window.post_message("to itself", "*")
+  }
+  document.body.expect("one").append(inner)
+}
+
+// A copy that shares nothing.
+print((window.structured_clone({ a: [1, 2] }), window.structured_clone("text")))
+
+// Time.
+let performance = window.performance
+let start = performance.now()
+print((start > 0, performance.time_origin > 0))
+let mark = performance.mark("begin", { start_time: 5, detail: "why" })
+let _ = performance.mark("end", { start_time: 15 })
+let measured = performance.measure("all of it", "begin", "end")
+print((mark.name, mark.entry_type, mark.start_time, mark.detail, measured.duration))
+print((
+  performance.get_entries_by_type("mark").length(),
+  performance.get_entries_by_name("all of it").length(),
+))
+performance.clear_marks("begin")
+performance.clear_marks()
+performance.clear_measures()
+print(performance.get_entries_by_type("mark").length())
+print((
+  PerformanceObserver::supported_entry_types.contains("mark"),
+  performance.get_entries_by_type("navigation").length(),
+))
+print(performance.timing.navigation_start > 0)
+
+// One at a time.
+f subtle_wait() {
+  let _ = await window.crypto.subtle.digest("SHA-1", "a".to_bytes())
+  "after waiting"
+}
+let locks = window.navigator.locks
+let held = await locks.request("pond", f(lock) = match lock {
+  Option::Some { value } => print((value.name, value.mode)),
+  Option::None => print("someone has it"),
+})
+print(held is Result::Ok)
+let slowly = await locks.request("pond", { mode: "shared" }, f(_) = subtle_wait())
+print(slowly)
+print((await locks.query())?.held.length() >= 0)
+
+// Secrets: what comes of the same is the same, and what's hidden is found again.
+f hex(all: bytes) = all.to_hex()
+let crypto = window.crypto
+let subtle = crypto.subtle
+print(hex((await subtle.digest("SHA-256", "abc".to_bytes()))?))
+print((crypto.random_uuid().length(), crypto.get_random_values([0, 0, 0, 0].to_bytes()).length()))
+let key = (
+  await subtle.import_key("raw", "key".to_bytes(), { name: "HMAC", hash: "SHA-256" }, true, [
+    "sign",
+    "verify",
+  ])
+)?
+print((key.type, key.extractable, key.usages))
+let signed = (await subtle.sign("HMAC", key, "text".to_bytes()))?
+print((
+  signed.length(),
+  (await subtle.verify("HMAC", key, signed, "text".to_bytes()))?,
+  (await subtle.verify("HMAC", key, signed, "test".to_bytes()))?,
+))
+print(match (await subtle.export_key("raw", key))? { bytes raw => hex(raw), _ => "another" })
+
+// What isn't there says so.
+let source = EventSource::new("none")
+source.onerror = f(_) = source.close()
+print((
+  source.url.ends_with("none"),
+  source.with_credentials,
+  source.ready_state == EventSource::CONNECTING,
+))
+print(match attempt(f() = WebSocket::new("nonsense:")) {
+  Result::Err { error } => error.name,
+  _ => "a socket",
+})
+let socket = WebSocket::new("ws://localhost:1/", ["a"])
+print((
+  socket.url,
+  socket.ready_state == WebSocket::CONNECTING,
+  socket.buffered_amount,
+  socket.protocol,
+  socket.binary_type,
+))
+socket.close()
+
+// Two ends.
+let two = MessageChannel::new()
+let answered = MessageChannel::new()
+two.port2.onmessage = f(e) = answered.port1.post_message({ heard: e.data, at: e.ports.length() })
+answered.port2.onmessage = f(e) {
+  print(e.data)
+  two.port1.close()
+  answered.port1.close()
+  widely()
+}
+two.port1.post_message(["a", 1])

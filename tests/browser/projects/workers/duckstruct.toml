@@ -1,0 +1,8 @@
+entrypoint = "src/main.ds"
+name = "workers"
+
+[workers]
+squares = "src/squares.ds"
+counter = "src/counter.ds"
+offline = "src/offline.ds"
+tone = "src/tone.ds"

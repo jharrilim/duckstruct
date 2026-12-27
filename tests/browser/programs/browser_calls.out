@@ -1,0 +1,12 @@
+("stable", "new", "new", Option::None, Option::Some { value: "max-bundle" })
+("ducks", true, "quack", "connecting", false, Option::None)
+("recvonly", Option::None, 1, 1, "audio", Option::None)
+("offer", true)
+("have-local-offer", "have-remote-offer")
+("stable", Option::Some { value: "0" }, Option::Some { value: "inactive" })
+(Option::Some { value: "192.0.2.1" }, Option::Some { value: 9 }, Option::Some { value: "host" }, Option::Some { value: "udp" }, Option::Some { value: "0" })
+("open", "open", 0)
+("there", "hello")
+("here", "and to you")
+closed
+("closed", "closed")

@@ -106,8 +106,13 @@ pub(super) fn path_or_variable_ref(p: &mut Parser) -> CompletedMarker {
   let mut segment_count = 1;
   while p.at(TokenKind::DoubleColon) {
     p.bump();
-    p.expect(TokenKind::Identifier);
-    p.bump();
+    // (As after a `.`: `CSS::in(2)`, whose name is the browser's.)
+    if p.at_any_name() || p.peek().is_some_and(TokenKind::is_word) {
+      p.bump_name();
+    } else {
+      p.expect(TokenKind::Identifier);
+      p.bump();
+    }
     segment_count += 1;
   }
   let kind = if segment_count > 1 {
@@ -1195,16 +1200,17 @@ fn list_pattern(
 /// line (or `;` between them), each `f name(params): Type`, perhaps `= "symbol"`; `type
 /// Name`s; and `struct`s C lays out.
 pub(super) fn extern_block(p: &mut Parser) -> CompletedMarker {
+  if p.source.at_extern_js() {
+    return extern_js_block(p);
+  }
   let m = p.start();
+  if p.at(TokenKind::Pub) {
+    p.bump();
+  }
   p.bump();
   p.expect(TokenKind::String);
   p.bump();
-  if p.source.at_extern_from() {
-    let from = p.start();
-    p.bump();
-    p.bump();
-    from.complete(p, SyntaxKind::ExternFrom);
-  }
+  extern_from(p);
   p.expect(TokenKind::LeftBrace);
   p.bump();
   loop {
@@ -1264,6 +1270,285 @@ pub(super) fn extern_block(p: &mut Parser) -> CompletedMarker {
     }
   }
   m.complete(p, SyntaxKind::ExternBlock)
+}
+
+/// `from "name"`, if it's there: the library, or package, that has what's declared.
+fn extern_from(p: &mut Parser) {
+  if p.source.at_extern_from() {
+    let from = p.start();
+    p.bump();
+    p.bump();
+    from.complete(p, SyntaxKind::ExternFrom);
+  }
+}
+
+/// `extern "js" { ... }`, or `pub extern "js" { ... }`, for others to use what it declares: what
+/// JavaScript has (docs/design/browser.md). Each is a `type`, a function, or a `let`.
+fn extern_js_block(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  if p.at(TokenKind::Pub) {
+    p.bump();
+  }
+  p.bump();
+  p.bump();
+  // (`from "three"`: a package's.)
+  extern_from(p);
+  extern_items(p, |p| match p.peek() {
+    Some(TokenKind::Function) => extern_js_function(p),
+    Some(TokenKind::Let) => extern_property(p),
+    Some(TokenKind::Identifier) if p.source.at_extern_type() => extern_js_type(p),
+    _ => p.expected_kinds_extend(&[TokenKind::Function, TokenKind::Let]),
+  });
+  m.complete(p, SyntaxKind::ExternBlock)
+}
+
+/// `{ ... }`: what `item` reads, any number of times, with nothing or a `;` between them.
+fn extern_items(p: &mut Parser, item: fn(&mut Parser)) {
+  p.expect(TokenKind::LeftBrace);
+  p.bump();
+  loop {
+    match p.peek() {
+      Some(TokenKind::RightBrace) => {
+        p.bump();
+        break;
+      }
+      None => {
+        p.expected(TokenKind::RightBrace);
+        break;
+      }
+      _ => {
+        let from = p.source.position();
+        item(p);
+        if p.source.position() == from
+          && !list_item_progressed(p, TokenKind::RightBrace, |p| p.error())
+        {
+          break;
+        }
+        if p.at(TokenKind::Semicolon) {
+          p.bump();
+        }
+      }
+    }
+  }
+}
+
+/// `type Name: Parent { members }`, each part but the name perhaps left out, and perhaps with `=
+/// "itsName"` before the members. Or what else can be called something:
+///
+/// - `type Name = match { "name" => Type, _ => Type }`: the type each of some strings stands for.
+/// - `type Name = { name: Type; other?: Type }`: options.
+/// - `type Name = "one" | "other"`: one of some strings.
+/// - `type Name = Type`: what's a `Name` there, and crosses as a `Type`.
+fn extern_js_type(p: &mut Parser) {
+  let m = p.start();
+  let word = p.start();
+  p.bump();
+  word.complete(p, SyntaxKind::ExternMode);
+  p.bump();
+  if p.at(TokenKind::Colon) {
+    type_annotation(p);
+  }
+  if p.at(TokenKind::Equals) {
+    if p.source.at_equals_string_brace() {
+      extern_symbol(p);
+    } else {
+      p.bump();
+      match p.peek() {
+        Some(TokenKind::Match) => {
+          p.bump();
+          extern_cases(p);
+        }
+        Some(TokenKind::LeftBrace) => extern_items(p, extern_property),
+        Some(TokenKind::String) => {
+          p.bump();
+          while p.at(TokenKind::Pipe) {
+            p.bump();
+            p.expect(TokenKind::String);
+            p.bump();
+          }
+        }
+        _ => {
+          type_expr(p);
+        }
+      }
+      m.complete(p, SyntaxKind::ExternType);
+      return;
+    }
+  }
+  if p.at(TokenKind::LeftBrace) {
+    extern_items(p, |p| match p.peek() {
+      // (`f: number` is a property.)
+      Some(TokenKind::Function)
+        if !matches!(
+          p.source.peek_next_kind(),
+          Some(TokenKind::Colon | TokenKind::Question)
+        ) =>
+      {
+        extern_js_function(p)
+      }
+      Some(_)
+        if p.at(TokenKind::Let)
+          || matches!(
+            p.source.peek_next_kind(),
+            Some(TokenKind::Colon | TokenKind::Question)
+          ) =>
+      {
+        extern_property(p)
+      }
+      _ => p.expected_kinds_extend(&[TokenKind::Function, TokenKind::Let, TokenKind::Identifier]),
+    });
+  }
+  m.complete(p, SyntaxKind::ExternType);
+}
+
+/// `{ "name" => Type, _ => Type }`.
+fn extern_cases(p: &mut Parser) {
+  p.expect(TokenKind::LeftBrace);
+  p.bump();
+  loop {
+    match p.peek() {
+      Some(TokenKind::RightBrace) => {
+        p.bump();
+        break;
+      }
+      None => {
+        p.expected(TokenKind::RightBrace);
+        break;
+      }
+      _ => {
+        let progressed = list_item_progressed(p, TokenKind::RightBrace, |p| {
+          let case = p.start();
+          if !p.at(TokenKind::String) {
+            p.expect(TokenKind::Identifier);
+          }
+          p.bump();
+          p.expect(TokenKind::FatArrow);
+          p.bump();
+          type_expr(p);
+          case.complete(p, SyntaxKind::ExternCase);
+        });
+        if !progressed {
+          break;
+        }
+        if p.at(TokenKind::Comma) {
+          p.bump();
+        }
+      }
+    }
+  }
+}
+
+/// `name: Type`, or `let name: Type` for one that's only read, perhaps `= "itsName"`. `name?: Type`
+/// may not be there, and `let ::name: Type` is the type's own.
+fn extern_property(p: &mut Parser) {
+  let m = p.start();
+  if p.at(TokenKind::Let)
+    && !matches!(
+      p.source.peek_next_kind(),
+      Some(TokenKind::Colon | TokenKind::Question)
+    )
+  {
+    p.bump();
+    if p.at(TokenKind::DoubleColon) {
+      p.bump();
+    }
+  }
+  if p.at_any_name() || p.peek().is_some_and(TokenKind::is_word) {
+    p.bump_name();
+  } else {
+    p.expect(TokenKind::Identifier);
+  }
+  if p.at(TokenKind::Question) {
+    let optional = p.start();
+    p.bump();
+    optional.complete(p, SyntaxKind::ExternOptional);
+  }
+  if p.at(TokenKind::Colon) {
+    type_annotation(p);
+  } else {
+    p.expected(TokenKind::Colon);
+  }
+  extern_symbol(p);
+  m.complete(p, SyntaxKind::ExternProperty);
+}
+
+/// `= "itsName"`, if it's here.
+fn extern_symbol(p: &mut Parser) {
+  if p.at(TokenKind::Equals) {
+    let symbol = p.start();
+    p.bump();
+    p.expect(TokenKind::String);
+    p.bump();
+    symbol.complete(p, SyntaxKind::ExternSymbol);
+  }
+}
+
+/// `f name(params): Type`, perhaps `= "itsName"`. A parameter that can be left out is `name?:
+/// Type`, and one that takes any number of arguments `name: ...Type`.
+fn extern_js_function(p: &mut Parser) {
+  let m = p.start();
+  p.bump();
+  if p.at_any_name() {
+    p.bump_name();
+  } else {
+    p.expect(TokenKind::Identifier);
+  }
+  p.expect(TokenKind::LeftParenthesis);
+  let list = p.start();
+  p.bump();
+  loop {
+    match p.peek() {
+      Some(TokenKind::RightParenthesis) => {
+        p.bump();
+        break;
+      }
+      None => {
+        p.expected(TokenKind::RightParenthesis);
+        break;
+      }
+      _ => {
+        let progressed = list_item_progressed(p, TokenKind::RightParenthesis, |p| {
+          if !p.at_any_name() {
+            p.expect(TokenKind::Identifier);
+            return;
+          }
+          let param = p.start();
+          p.bump_name();
+          param.complete(p, SyntaxKind::VariableReference);
+          if p.at(TokenKind::Question) {
+            let optional = p.start();
+            p.bump();
+            optional.complete(p, SyntaxKind::ExternOptional);
+          }
+          if p.at(TokenKind::Colon) {
+            let annotation = p.start();
+            p.bump();
+            if p.at(TokenKind::Ellipsis) {
+              let variadic = p.start();
+              p.bump();
+              variadic.complete(p, SyntaxKind::ExternVariadic);
+            }
+            type_expr(p);
+            annotation.complete(p, SyntaxKind::TypeAnnotation);
+          }
+          if p.at(TokenKind::Comma) {
+            p.bump();
+          } else if !p.at(TokenKind::RightParenthesis) {
+            p.error_expected_one_of(&[TokenKind::Comma, TokenKind::RightParenthesis]);
+          }
+        });
+        if !progressed {
+          break;
+        }
+      }
+    }
+  }
+  list.complete(p, SyntaxKind::ArgumentList);
+  if p.at(TokenKind::Colon) {
+    type_annotation(p);
+  }
+  extern_symbol(p);
+  m.complete(p, SyntaxKind::ExternFunction);
 }
 
 /// `f name(params): Type`, perhaps `= "symbol"`, in an `extern` block: no body.
@@ -1456,6 +1741,12 @@ pub(crate) fn argument_list(p: &mut Parser) -> CompletedMarker {
             p.bump();
             value_after_equals(p);
             named.complete(p, SyntaxKind::NamedArgument);
+          } else if p.at(TokenKind::Ellipsis) {
+            // `...xs`: each of an array's elements.
+            let spread = p.start();
+            p.bump();
+            p.struct_literals(true, expr);
+            spread.complete(p, SyntaxKind::UnaryExpression);
           } else {
             p.struct_literals(true, expr);
           }
@@ -1868,6 +2159,19 @@ pub(crate) fn new_expr(p: &mut Parser) -> CompletedMarker {
 }
 
 pub(crate) fn object_field(p: &mut Parser) -> CompletedMarker {
+  // Any word can be a field's name, where a `:` says that's what it is.
+  let named = p.source.peek_next_kind() == Some(TokenKind::Colon);
+  if named && p.peek().is_some_and(TokenKind::is_word) {
+    let m = p.start();
+    let key = p.start();
+    p.bump_name();
+    key.complete(p, SyntaxKind::ObjectFieldKey);
+    p.bump();
+    let value = p.start();
+    expr(p);
+    value.complete(p, SyntaxKind::ObjectFieldValue);
+    return m.complete(p, SyntaxKind::ObjectField);
+  }
   p.expect(TokenKind::Identifier);
   let m = p.start();
   // Shorthand `x`: the variable `x` as field `x`.

@@ -1,0 +1,35 @@
+(100, 2, true)
+(6, 3, true)
+(0.25, -1, "2x")
+(0.25, 0.5)
+(1, 5, true)
+(2, 3, 1, 0, 0, 90, 0.5, 2)
+(1, 0)
+256
+running
+ended
+(2048, [0.25, 0.25])
+true
+(true, true, true)
+(1, true)
+(true, true)
+(true, 1)
+true
+InvalidStateError
+("audio", false, false, true, true, true, false)
+true
+(2, true)
+ended
+closed
+(true, true)
+true
+true
+closed
+("open", 0, 0)
+("segments", false, 0, 1, 0.5, 9)
+(5, 1)
+taking
+not a film
+taken
+whole
+closed

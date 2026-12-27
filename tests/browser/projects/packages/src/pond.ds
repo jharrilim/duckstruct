@@ -1,0 +1,14 @@
+// What the package has.
+pub extern "js" from "pond" {
+  type Pond {
+    f new(size: i32): Pond
+    f of_ducks(count: i32): Pond = "ofDucks"
+    size: i32
+    let how_many: i32 = "howMany"
+    f add(self, names: ...string): Pond
+    f later(self, works: boolean): Task<Result<i32, BrowserError>>
+  }
+  let depth: i32
+  f quack_all(pond: Pond, each: f(string, i32)) = "quackAll"
+  f greet(name: string): string = "default"
+}

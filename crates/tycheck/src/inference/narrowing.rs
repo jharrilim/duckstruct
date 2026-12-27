@@ -841,6 +841,8 @@ impl TyCheck {
       Ty::Object(None) => TypeTest::Object,
       Ty::Instance(name, _, _) => TypeTest::Struct(*name),
       Ty::Trait(name) => TypeTest::Trait(*name),
+      // (Options are objects without a class of their own.)
+      Ty::Host(lineage) if !self.is_options(lineage) => TypeTest::Host(lineage.clone()),
       _ => return None,
     })
   }
@@ -853,7 +855,18 @@ impl TyCheck {
       (Ty::Generic | Ty::Error, _) => None,
       (Ty::Trait(t), TypeTest::Trait(u)) if t == u => Some(true),
       (Ty::Trait(_), _) => None,
+      (any, _) if self.is_any_js(any) => None,
+      (Ty::Host(a), TypeTest::Host(b)) if a.contains(&b[0]) => Some(true),
+      (Ty::Host(a), TypeTest::Host(b)) if b.contains(&a[0]) => None,
       (Ty::Object(_), TypeTest::Trait(_)) => None,
+      // What a parameter has been seen to need, or was declared to: a value of any type that has
+      // all of it is one.
+      (Ty::Object(Some(needed)), _) if !matches!(test, TypeTest::Object) => {
+        match self.may_have_all(needed.keys(), &test.ty()) {
+          true => None,
+          false => Some(false),
+        }
+      }
       (m, TypeTest::Trait(name)) => Some(self.implements(m, name)),
       (Ty::Number(..), TypeTest::Number(crate::typed_hir::NumTy::Any)) => Some(true),
       // A value of any number type may be any one of them.
@@ -867,6 +880,45 @@ impl TyCheck {
       | (Ty::Object(_) | Ty::Instance(..), TypeTest::Object) => Some(true),
       (Ty::Instance(a, _, _), TypeTest::Struct(b)) => Some(a == b),
       _ => Some(false),
+    }
+  }
+
+  /// What a block comes to, its last expression, or `idx` itself if it isn't one.
+  pub(super) fn value_of(&self, idx: TypedDatabaseIdx) -> TypedDatabaseIdx {
+    match self.ty_db.expr(&idx) {
+      TypedExpr::Block { stmts, .. } => match stmts.last() {
+        Some(TypedStmt::Expr(last)) => self.value_of(*last),
+        _ => idx,
+      },
+      _ => idx,
+    }
+  }
+
+  /// Whether `given` is a parameter that doesn't say its type, which a value of type `wanted` could
+  /// be given for: it has all that the parameter has been seen to need.
+  pub(super) fn may_be_given(&self, given: &TypedDatabaseIdx, wanted: &Ty) -> bool {
+    self.is_learned_parameter(given)
+      && match self.ty_db.expr(given).ty() {
+        Ty::Object(Some(needed)) => {
+          let mut each = wanted.each().iter();
+          each.any(|ty| self.may_have_all(needed.keys(), ty))
+        }
+        _ => false,
+      }
+  }
+
+  /// Whether a value of type `ty` may have a field or method of each of these names.
+  fn may_have_all<'a>(&self, mut names: impl Iterator<Item = &'a String>, ty: &Ty) -> bool {
+    match ty {
+      Ty::Host(lineage) => names.all(|name| self.host_member(lineage, name).is_some()),
+      ty => match self.structural_view(ty, None) {
+        Ty::Object(Some(has)) => {
+          names.all(|name| has.contains_key(name) || self.is_builtin_method_name(name))
+        }
+        // One that isn't known here, or that has built-in methods only.
+        Ty::Instance(..) => true,
+        _ => names.all(|name| self.is_builtin_method_name(name)),
+      },
     }
   }
 

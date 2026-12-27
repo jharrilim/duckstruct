@@ -1,0 +1,766 @@
+---
+source: tests/error_messages.rs
+expression: out
+---
+==== a browser's name
+error[type::unknown_field]: `HTMLParagraphElement` has no field or method `querySelector`
+ --> main.ds:3:1
+  |
+3 | el.querySelector("p")
+  | ^^^^^^^^^^^^^^^^ this is an `HTMLParagraphElement`
+  |
+  = help: it's `query_selector` here: the browser's names are in snake_case
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a browser's name, set
+error[type::unknown_field]: `HTMLParagraphElement` has no field or method `textContent`
+ --> main.ds:3:4
+  |
+3 | el.textContent = "x"
+  |    ^^^^^^^^^^^ this is an `HTMLParagraphElement`
+  |
+  = help: it's `text_content` here: the browser's names are in snake_case
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a misspelled property
+error[type::unknown_field]: `HTMLParagraphElement` has no field or method `text_contnet`
+ --> main.ds:3:4
+  |
+3 | el.text_contnet = "x"
+  |    ^^^^^^^^^^^^ this is an `HTMLParagraphElement`
+  |
+  = help: did you mean `text_content`?
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a member that isn't there
+error[type::unknown_field]: `HTMLParagraphElement` has no field or method `wobble`
+ --> main.ds:3:1
+  |
+3 | el.wobble
+  | ^^^^^^^^^ this is an `HTMLParagraphElement`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a property that's only read
+error[type::assign]: `tag_name` of `HTMLParagraphElement` can't be set
+ --> main.ds:3:4
+  |
+3 | el.tag_name = "x"
+  |    ^^^^^^^^ it can only be read
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a property of another type
+error[type::argument]: `text_content` can't be set to a `number`
+ --> main.ds:3:19
+  |
+3 | el.text_content = 5
+  |                   ^ expected `string`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a property that isn't an Option
+error[type::argument]: `title` can't be set to an `Option::Some<string>`
+ --> main.ds:3:12
+  |
+3 | el.title = Option::Some { value: "x" }
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `string`, found `Option::Some<string>`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== too few arguments
+error[type::arity]: `set_attribute` takes 2 arguments but 1 was given
+ --> main.ds:3:1
+  |
+3 | el.set_attribute("a")
+  | ^^^^^^^^^^^^^^^^^^^^^ expected 2 arguments, found 1
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== too many arguments
+error[type::arity]: `set_attribute` takes 2 arguments but 3 were given
+ --> main.ds:3:1
+  |
+3 | el.set_attribute("a", "b", "c")
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected 2 arguments, found 3
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an argument of another type
+error[type::argument]: this argument doesn't fit `set_attribute`'s second parameter
+ --> main.ds:3:23
+  |
+3 | el.set_attribute("a", 1)
+  |                       ^ expected `string | TrustedHTML | TrustedScript | TrustedScriptURL`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== one of any number of arguments
+error[type::argument]: this argument doesn't fit `append`'s second parameter
+ --> main.ds:3:15
+  |
+3 | el.append(el, 5)
+  |               ^ expected `Node | string`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an argument by name
+error[type::named_argument]: this call can't take arguments by name
+ --> main.ds:3:25
+  |
+3 | document.create_element(local_name = "p")
+  |                         ^^^^^^^^^^^^^^^^ `create_element` is the browser's
+  |
+  = help: give its arguments in order
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a sibling type
+error[type::mismatch]: the value of `b` doesn't match its declared type
+ --> main.ds:3:28
+  |
+3 | let b: HTMLButtonElement = el
+  |        -----------------   ^^ expected `HTMLButtonElement`, found `HTMLParagraphElement`
+  |        |
+  |        `b` is declared `HTMLButtonElement` here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== what isn't a browser object
+error[type::mismatch]: the value of `e` doesn't match its declared type
+ --> main.ds:3:18
+  |
+3 | let e: Element = 5
+  |        -------   ^ expected `Element`, found `number`
+  |        |
+  |        `e` is declared `Element` here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a method as a value
+error[type::browser_function]: `query_selector` is a method of `HTMLParagraphElement`, which can only be called
+ --> main.ds:3:9
+  |
+3 | let g = el.query_selector
+  |         ^^^^^^^^^^^^^^^^^ isn't called here
+  |
+  = help: write a function that calls it: `f(x) = object.query_selector(x)`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a function of a type as a value
+error[type::browser_function]: `Event::new` is a function of the browser's, which can only be called
+ --> main.ds:3:9
+  |
+3 | let e = Event::new
+  |         ^^^^^^^^^^ isn't called here
+  |
+  = help: write a function that calls it: `f(x) = Event::new(x)`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a member an event doesn't have
+error[type::unknown_field]: `PointerEvent` has no field or method `key`
+ --> main.ds:3:45
+  |
+3 | el.add_event_listener("click", f(e) = print(e.key))
+  |                                             ^^^^^ this is a `PointerEvent`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a handler for another event
+error[type::argument]: the function given to `add_event_listener` is called with a `KeyboardEvent`
+ --> main.ds:3:34
+  |
+3 | el.add_event_listener("keydown", f(e: MouseEvent) = print(e.client_x))
+  |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this takes a `MouseEvent`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a handler that takes more
+error[type::arity]: the function given to `add_event_listener` is called with 1 argument
+ --> main.ds:3:32
+  |
+3 | el.add_event_listener("click", f(a, b) = a)
+  |                                ^^^^^^^^^^^ this takes 2 arguments
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a handler that isn't a function
+error[type::argument]: this argument doesn't fit `add_event_listener`'s second parameter
+ --> main.ds:3:32
+  |
+3 | el.add_event_listener("click", 5)
+  |                                ^ expected `f(PointerEvent)`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a member an event doesn't have, in a handler set
+error[type::unknown_field]: `PointerEvent` has no field or method `key`
+ --> main.ds:3:27
+  |
+3 | el.onclick = f(e) = print(e.key)
+  |                           ^^^^^ this is a `PointerEvent`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a handler set that takes more
+error[type::arity]: the function `onkeydown` is set to is called with 1 argument
+ --> main.ds:3:16
+  |
+3 | el.onkeydown = f(a, b) = print(a.key)
+  |                ^^^^^^^^^^^^^^^^^^^^^^ this takes 2 arguments
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a handler set that isn't a function
+error[type::argument]: `onclick` can't be set to a `number`
+ --> main.ds:3:14
+  |
+3 | el.onclick = 5
+  |              ^ expected `Option<f(PointerEvent): _>`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an Option used as what's in it
+error[type::unknown_field]: `Option<Element>` has no field or method `text_content`
+ --> main.ds:3:1
+  |
+3 | el.query_selector("p").text_content
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this may be an `Option::Some<Element>`, which has no `text_content`
+  |
+  = help: a union has what every one of its types has: find which it is first, with `is` or a `match`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a name given another value
+error[type::assign]: `x` can't be given another value
+ --> main.ds:4:1
+  |
+4 | x = 2
+  | ^ only a browser object's properties can be set
+  |
+  = help: a name keeps its value: `let x = ...` defines a new one, and a loop's `|x|` has one for each step
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a field of a struct set
+error[type::assign]: field `x` of `p` can't be set
+ --> main.ds:5:1
+  |
+5 | p.x = 2
+  | ^^^ only a browser object's properties can be set
+  |
+  = help: make another with it changed: `{ ...p, x: ... }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a field set through a parameter
+error[type::assign]: field `id` of `v` can't be set
+ --> main.ds:3:11
+  |
+3 | f go(v) { v.id = "1" }
+  |           ^^^^ only a browser object's properties can be set
+  |
+  = help: make another with it changed: `{ ...v, id: ... }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an element of an array set
+error[type::assign]: this can't be given another value
+ --> main.ds:4:1
+  |
+4 | xs[0] = 5
+  | ^^^^^ only a browser object's properties can be set
+  |
+  = help: `=` sets a property of a browser object: `element.text_content = "hi"`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== arithmetic
+error[type::operand]: cannot add a `number` to an `HTMLParagraphElement`
+ --> main.ds:3:1
+  |
+3 | el + 1
+  | ^^^^^^ `+` adds numbers, joins strings, joins a string and a number, or joins bytes
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an order
+error[type::operand]: cannot compare an `HTMLParagraphElement` with an `HTMLParagraphElement`
+ --> main.ds:3:1
+  |
+3 | el < el
+  | ^^^^^^^ `<` compares two numbers or two strings
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== options with a name that isn't one
+error[type::unknown_field]: `ScrollToOptions` has no `behaviour`
+ --> main.ds:3:14
+  |
+3 | el.scroll_to({ top: 5, behaviour: "smooth" })
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this has one it doesn't take
+  |
+  = help: did you mean `behavior`?
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== options with a browser's name
+error[type::unknown_field]: `KeyboardEventInit` has no `ctrlKey`
+ --> main.ds:3:31
+  |
+3 | KeyboardEvent::new("keydown", { ctrlKey: true })
+  |                               ^^^^^^^^^^^^^^^^^ this has one it doesn't take
+  |
+  = help: it's `ctrl_key` here: the browser's names are in snake_case
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== options without one they need
+error[type::missing_field]: `ShadowRootInit` needs `mode`
+ --> main.ds:3:18
+  |
+3 | el.attach_shadow({ delegates_focus: true })
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^ this has no `mode`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== options with one of another type
+error[type::argument]: field `top` of this argument has the wrong type
+ --> main.ds:3:14
+  |
+3 | el.scroll_to({ top: "5" })
+  |              ^^^^^^^^^^^^ expected `f64`, found `string`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== options that aren't an object
+error[type::argument]: this argument doesn't fit `KeyboardEvent::new`'s second parameter
+ --> main.ds:3:31
+  |
+3 | KeyboardEvent::new("keydown", 5)
+  |                               ^ expected `KeyboardEventInit`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a string that isn't one of those it takes
+error[type::argument]: "smoth" isn't one of `ScrollBehavior`'s
+ --> main.ds:3:14
+  |
+3 | el.scroll_to({ behavior: "smoth" })
+  |              ^^^^^^^^^^^^^^^^^^^^^ the browser doesn't know this
+  |
+  = help: did you mean "smooth"?
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a string that isn't one of those, as an argument
+error[type::argument]: "opened" isn't one of `ShadowRootMode`'s
+ --> main.ds:4:18
+  |
+4 | el.attach_shadow({ mode: "opened" })
+  |                  ^^^^^^^^^^^^^^^^^^ the browser doesn't know this
+  |
+  = help: it can be "open" or "closed"
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== what none of a function's signatures take
+error[type::argument]: this argument doesn't fit `scroll_to`'s first parameter
+ --> main.ds:3:14
+  |
+3 | el.scroll_to("5", 5)
+  |              ^^^ expected `f64`, found `string`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a list as each of what a function takes by itself
+error[type::spread]: this call doesn't take any number of arguments
+ --> main.ds:4:14
+  |
+4 | el.scroll_to(...xs)
+  |              ^^^^^ each element would be an argument of its own
+  |
+  = help: give the array itself, or go over it with a `for` loop
+
+error[type::spread]: this call doesn't take any number of arguments
+ --> main.ds:5:7
+  |
+5 | print(...xs)
+  |       ^^^^^ each element would be an argument of its own
+  |
+  = help: give the array itself, or go over it with a `for` loop
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== a function for an element that wants what none makes
+error[type::arity]: the function `connected` is called with 1 argument
+ --> main.ds:3:38
+  |
+3 | window.custom_elements.define("x-a", { connected: f(el, kept) = print(kept) })
+  |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this takes 2 arguments
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a function for an element that's called with something else
+error[type::argument]: the function `attribute_changed` is called with a `string`
+ --> main.ds:3:38
+  |
+3 | window.custom_elements.define("x-a", { attribute_changed: f(el, name: i32) = print(name) })
+  |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this takes an `i32`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== what a processor keeps, as another type
+error[type::argument]: the function `process` gives a `state` of another type
+ --> main.ds:4:39
+  |
+4 | audio_worklet.register_processor("a", { start: f() = 0, process: f(a, b, c, n) = { state: "${n}" } })
+  |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the first is `i32`, and this is `string`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a processor that gives what isn't sound
+error[type::argument]: the function `process` gives the wrong type
+ --> main.ds:4:39
+  |
+4 | audio_worklet.register_processor("a", { process: f(a) = { outputs: a[0] } })
+  |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ it's to give `{ outputs: [[[f32]]] }`, but gives `{ outputs: [[f32]] }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a number of arguments none of its signatures take
+error[type::arity]: `scroll_to` takes 0 or 2 arguments but 3 were given
+ --> main.ds:3:1
+  |
+3 | el.scroll_to(1, 2, 3)
+  | ^^^^^^^^^^^^^^^^^^^^^ expected 0 or 2 arguments, found 3
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a promise used as what it comes to
+error[type::unknown_field]: `Task<Result<Response, BrowserError>>` has no field `status`
+ --> main.ds:3:7
+  |
+3 | print(window.fetch("/a").status)
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^ this is a `Task<Result<Response, BrowserError>>`
+  |
+  = help: this is a `Task`: add `await` to wait for its value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a promise's Result used as what's in it
+error[type::unknown_field]: `Result<Response, BrowserError>` has no field or method `status`
+ --> main.ds:3:7
+  |
+3 | print(window.fetch("/a").await.status)
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this may be a `Result::Ok<Response, BrowserError>`, which has no `status`
+  |
+  = help: a union has what every one of its types has: find which it is first, with `is` or a `match`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== any value used as one of a type
+error[type::operand]: cannot add a `number` to a `JsValue`
+ --> main.ds:4:7
+  |
+4 | print(v + 1)
+  |       ^^^^^ `+` adds numbers, joins strings, joins a string and a number, or joins bytes
+
+error[type::unknown_field]: `JsValue` has no field or method `a`
+ --> main.ds:5:7
+  |
+5 | print(v.a)
+  |       ^^^ this is a `JsValue`
+  |
+  = help: find what it is first, with `is`
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== a test for a type of options
+error[type::type_test]: `ScrollToOptions` can't be tested with `is`
+ --> main.ds:4:7
+  |
+4 | print(el is ScrollToOptions)
+  |       ^^^^^^^^^^^^^^^^^^^^^ not something a value can be checked for at runtime
+  |
+  = help: test for `number`, `string`, `boolean`, `array`, `object`, a struct or a trait
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a constant that isn't there
+error[type::undefined]: cannot find `Element::NODE` in this scope
+ --> main.ds:3:7
+  |
+3 | print(Element::NODE)
+  |       ^^^^^^^^^^^^^ not found in this scope
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a loop over what has no list
+error[type::not_iterable]: cannot loop over an `HTMLParagraphElement`
+ --> main.ds:3:10
+  |
+3 | for a in el { print(a) }
+  |          ^^ this is an `HTMLParagraphElement`
+  |
+  = help: a `for` loop goes over the elements of an array, or the entries of a map
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== `attempt` with what isn't a function
+error[type::argument]: this argument doesn't fit `attempt`'s parameter
+ --> main.ds:3:9
+  |
+3 | attempt(URL::new("/"))
+  |         ^^^^^^^^^^^^^ expected `f()`, found `URL`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== numbers that don't fit a buffer
+error[type::argument]: this argument doesn't fit `DOMMatrix::new`'s parameter
+ --> main.ds:3:16
+  |
+3 | DOMMatrix::new(["a"])
+  |                ^^^^^ expected `string | [f64]`, found `[string]`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a trait for a browser type
+error[type::impl_target]: cannot implement `Shown` for `Element`
+ --> main.ds:4:26
+  |
+4 | impl Shown for Element { f shown(self) = 1 }
+  |                          ^^^^^^^^^^^^^^^^^ `Element` is not a struct or a primitive type
+  |
+  = help: implement traits for structs, `number`, `string` or `boolean`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== none: a parameter with a keyword's name
+(compiles)
+
+==== no such type
+error[type::unknown_type]: cannot find type `B` in this scope
+ --> main.ds:2:11
+  |
+2 |   type A: B { let a: C }
+  |           ^ not a type, struct or trait name
+
+error[type::unknown_type]: cannot find type `C` in this scope
+ --> main.ds:2:22
+  |
+2 |   type A: B { let a: C }
+  |                      ^ not a type, struct or trait name
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== a parameter without a type
+error[ffi::declaration]: parameter `b` of `go` has no type
+ --> main.ds:2:23
+  |
+2 |   type A { f go(self, b) }
+  |                       ^ what it takes is for the declaration to say
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== any number, before the last
+error[ffi::declaration]: parameter `a` of `go` isn't its last
+ --> main.ds:2:8
+  |
+2 |   f go(a: ...string, b: string)
+  |        ^ it takes every argument from here on
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a package, in a file without a project
+error[js::unknown_package]: there's no package `pond`
+ --> main.ds:1:18
+  |
+1 | extern "js" from "pond" {
+  |                  ^^^^^^ a file without a duckstruct.toml has no packages
+  |
+  = help: `extern "js" { }`, without `from`, declares what the page has: put the file in a project to name a package
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== `self` outside a type
+error[ffi::declaration]: `go` takes `self`, but isn't in a type
+ --> main.ds:2:3
+  |
+2 |   f go(self)
+  |   ^^^^^^^^^^ a function of no type
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== two with one name
+error[ffi::declaration]: `a` is declared twice
+ --> main.ds:3:7
+  |
+3 |   let a: number
+  |       ^ declared before this
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a type that inherits from itself
+error[ffi::declaration]: `A` inherits from itself
+ --> main.ds:2:8
+  |
+2 |   type A: B { let a: string }
+  |        ^ what it inherits from leads back here
+
+error[ffi::declaration]: `B` inherits from itself
+ --> main.ds:3:8
+  |
+3 |   type B: A { let b: string }
+  |        ^ what it inherits from leads back here
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== a member twice
+error[ffi::declaration]: `A::a` is declared twice
+ --> main.ds:2:29
+  |
+2 |   type A { let a: string; f a(self); f new(): A }
+  |                             ^ declared before this
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== none: a function with several signatures
+(compiles)
+
+==== options with a method
+error[parse::expected]: expected one of `?` or `:`, found `go`
+ --> main.ds:2:28
+  |
+2 |   type A = { a?: string; f go(self) }
+  |                            ^^ unexpected `go`
+
+error[parse::expected]: expected one of `;` or `}`, found end of file
+ --> main.ds:3:2
+  |
+3 | }
+  |  ^ the file ends here
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== `?` in a type that isn't options
+error[ffi::declaration]: `A::a` can't be left out
+ --> main.ds:2:12
+  |
+2 |   type A { a?: string }
+  |            ^ only one of some options may be: `type A = { a?: string }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== strings and a type
+error[parse::expected]: expected a string, found `string`
+ --> main.ds:2:18
+  |
+2 |   type A = "a" | string
+  |                  ^^^^^^ unexpected `string`
+
+error[parse::expected]: expected one of `;` or `}`, found end of file
+ --> main.ds:3:2
+  |
+3 | }
+  |  ^ the file ends here
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== options in place of a type's parent
+error[ffi::declaration]: `B` is options, and `A` isn't
+ --> main.ds:3:8
+  |
+3 |   type B: A = { b?: string }
+  |        ^ it can't inherit from that
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== what a function fills that isn't its parameter
+error[ffi::declaration]: `Filled` doesn't say which of its parameters `go` fills
+ --> main.ds:2:35
+  |
+2 |   type A { f go(self, a: string): Filled<b> }
+  |                                   ^^^^^^^^^ name one: `f go(a: Float32Array): Filled<a>`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a type for a loop with a parameter
+error[ffi::declaration]: `for` takes `self`, and nothing else
+ --> main.ds:2:12
+  |
+2 |   type A { f for(self, a: string): [string] }
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ what a loop goes over is a list: `f for(self): [string]`
+
+error: could not compile `main.ds` due to 1 error

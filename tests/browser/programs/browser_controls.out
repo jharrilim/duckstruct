@@ -1,0 +1,46 @@
+((true, false, false, true, "no"), true, true)
+((true, false, false, true, "no"), true, true)
+((true, false, false, true, "no"), true, true)
+((false, true, true, true, ""), true, true)
+((false, true, true, true, ""), true, true)
+((false, true, true, true, ""), true, true)
+("submit", "output", "fieldset", 0, true)
+(true, false, false, false)
+true
+(2, "off", true, true)
+(true, Option::None)
+(true, "post", "text/plain")
+(true, "dialog", "multipart/form-data", "button", 0)
+(true, "text/plain", "text/plain", "off", true)
+(1, 3, "forward", 30, 1, 40)
+("s--e text", 9, "on", 0)
+(true, 1)
+(true, true)
+("b", "c")
+(2, "b", 0)
+("formdata", false)
+false
+(true, 0, 0, 1)
+(0, Option::None, Option::None, 0)
+(true, "show", true)
+not yet
+(true, false)
+(false, "b")
+("--quack", true)
+("captions", true, "captions", 1)
+(true, true, false, true)
+(false, true, true, "none", true, Option::Some { value: "anonymous" }, false)
+("", "", 0, 0, false, 0, 0)
+NotAllowedError
+true
+(true, Option::Some { value: "window.made = 5" }, true, Option::None, "auto")
+true
+("lazy", "origin", Option::None)
+(5, 6, 0, "no-referrer", "high", 0)
+EncodingError
+("https:", "a.example:81", "a.example", "81", "/b", "?c", "#d", "me", "pw", "https://a.example:81")
+("https://me:pw@a.example:81/f?c#e", "there", "")
+1
+("", 0.5, 0, 0)
+300
+(true, "a picture")

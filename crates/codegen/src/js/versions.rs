@@ -13,18 +13,25 @@ use tycheck::typed_db::TypedDatabaseIdx;
 
 /// What's around a version's number in its mark. Never in the output otherwise: strings are
 /// written with their control characters escaped.
-const MARK: char = '\u{1}';
+pub(super) const MARK: char = '\u{1}';
+
+/// In a mark, what's between the version's number and what the call has the function by, where
+/// that isn't its name: a parameter it was given for, say. That's called if the version is no
+/// other than the function, whose name may mean something else there.
+const OR: char = '\u{10}';
 
 /// A version of a function.
+#[derive(Clone)]
 struct Version {
   /// The function it's of.
-  def: TypedDatabaseIdx,
+  of: Of,
   /// Its body, as checked for the arguments' types.
   body: TypedDatabaseIdx,
   written: Option<Written>,
 }
 
 /// A version as written, with marks for the versions it calls.
+#[derive(Clone)]
 struct Written {
   /// What the body returns: what's compared with the others'.
   text: String,
@@ -34,7 +41,15 @@ struct Written {
   runtimes: HashSet<&'static str>,
 }
 
+/// A function as definition, and whether it's the one that blocks (`name__sync`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct Of {
+  pub(super) def: TypedDatabaseIdx,
+  pub(super) blocking: bool,
+}
+
 /// A function that has versions.
+#[derive(Clone)]
 struct Shared {
   /// What it goes by in the output.
   name: String,
@@ -42,67 +57,88 @@ struct Shared {
   text: Option<String>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Versions {
   all: Vec<Version>,
-  by_body: HashMap<TypedDatabaseIdx, usize>,
-  shared: HashMap<TypedDatabaseIdx, Shared>,
+  by_body: HashMap<(TypedDatabaseIdx, bool), usize>,
+  shared: HashMap<Of, Shared>,
 }
 
 /// A body to be written.
 pub(super) enum Unwritten {
   /// The function's own.
-  Shared { def: TypedDatabaseIdx },
+  Shared { of: Of },
   Version {
     n: usize,
-    def: TypedDatabaseIdx,
+    of: Of,
     body: TypedDatabaseIdx,
   },
 }
 
 impl Versions {
-  /// The mark of the version checked as `body`, if a call of it has been met.
-  pub(super) fn mark_of(&self, body: &TypedDatabaseIdx) -> Option<String> {
-    self.by_body.get(body).map(|n| mark(*n))
+  /// The mark of the version checked as `body`, if a call of it has been met. `by` is what the
+  /// call has the function by, where that isn't its name.
+  pub(super) fn mark_of(
+    &self,
+    body: &TypedDatabaseIdx,
+    blocking: bool,
+    by: Option<&str>,
+  ) -> Option<String> {
+    let n = self.by_body.get(&(*body, blocking))?;
+    Some(mark(*n, by))
   }
 
-  /// Adds the version of `def` (`name` in the output) checked as `body`: its mark.
+  /// Adds the version of a function (`name` in the output) checked as `body`: its mark.
   pub(super) fn add(
     &mut self,
-    def: TypedDatabaseIdx,
+    of: Of,
     name: String,
     body: TypedDatabaseIdx,
+    by: Option<&str>,
   ) -> String {
     let n = self.all.len();
     self.all.push(Version {
-      def,
+      of,
       body,
       written: None,
     });
-    self.by_body.insert(body, n);
-    self
-      .shared
-      .entry(def)
-      .or_insert(Shared { name, text: None });
-    mark(n)
+    self.by_body.insert((body, of.blocking), n);
+    self.shared.entry(of).or_insert(Shared { name, text: None });
+    mark(n, by)
+  }
+
+  /// Each version written, by its number.
+  pub(super) fn texts(&self) -> impl Iterator<Item = (usize, &str)> {
+    let texts = self.all.iter().enumerate();
+    texts.filter_map(|(n, v)| Some((n, v.written.as_ref()?.text.as_str())))
+  }
+
+  /// Has each body written be what `rewrite` gives for it.
+  pub(super) fn rewrite(&mut self, mut rewrite: impl FnMut(&str) -> String) {
+    for text in self.shared.values_mut().filter_map(|s| s.text.as_mut()) {
+      *text = rewrite(text);
+    }
+    for written in self.all.iter_mut().filter_map(|v| v.written.as_mut()) {
+      written.text = rewrite(&written.text);
+    }
   }
 
   /// The next body to write, from the `from`th version on.
   pub(super) fn unwritten(&self, from: usize) -> Option<Unwritten> {
     let (n, v) = (from..).zip(self.all.get(from..)?).next()?;
-    Some(if self.shared[&v.def].text.is_none() {
-      Unwritten::Shared { def: v.def }
+    Some(if self.shared[&v.of].text.is_none() {
+      Unwritten::Shared { of: v.of }
     } else {
       Unwritten::Version {
         n,
-        def: v.def,
+        of: v.of,
         body: v.body,
       }
     })
   }
 
-  pub(super) fn write_shared(&mut self, def: TypedDatabaseIdx, text: String) {
-    if let Some(shared) = self.shared.get_mut(&def) {
+  pub(super) fn write_shared(&mut self, of: Of, text: String) {
+    if let Some(shared) = self.shared.get_mut(&of) {
       shared.text = Some(text);
     }
   }
@@ -131,27 +167,27 @@ impl Versions {
     let shared_names: Vec<&str> = self
       .all
       .iter()
-      .map(|v| self.shared[&v.def].name.as_str())
+      .map(|v| self.shared[&v.of].name.as_str())
       .collect();
     let parts = |text: &str| {
       let mut calls = Vec::new();
-      let plain = replace_marks(text, |n, at| {
+      let plain = replace_marks(text, |n, by, at| {
         calls.push((at, n));
-        shared_names[n]
+        by.unwrap_or(shared_names[n]).to_string()
       });
       (plain, calls)
     };
     let shared: Vec<_> = self
       .shared
       .iter()
-      .map(|(def, s)| (*def, parts(s.text.as_deref().unwrap_or_default())))
+      .map(|(of, s)| (*of, parts(s.text.as_deref().unwrap_or_default())))
       .collect();
     let versions: Vec<_> = self
       .all
       .iter()
       .map(|v| {
         let text = v.written.as_ref().map_or("", |w| w.text.as_str());
-        (v.def, parts(text))
+        (v.of, parts(text))
       })
       .collect();
 
@@ -165,15 +201,15 @@ impl Versions {
           .collect()
       };
       let mut same = HashMap::new();
-      for (def, (plain, calls)) in &shared {
-        same.insert((*def, None, plain.as_str(), called(calls)), None);
+      for (of, (plain, calls)) in &shared {
+        same.insert((*of, None, plain.as_str(), called(calls)), None);
       }
       let next: Vec<Option<usize>> = versions
         .iter()
         .enumerate()
-        .map(|(n, (def, (plain, calls)))| {
+        .map(|(n, (of, (plain, calls)))| {
           *same
-            .entry((*def, found[n], plain.as_str(), called(calls)))
+            .entry((*of, found[n], plain.as_str(), called(calls)))
             .or_insert(Some(n))
         })
         .collect();
@@ -188,15 +224,15 @@ impl Versions {
   /// program's definitions.
   pub(super) fn name(self, taken: &HashSet<String>) -> NamedVersions {
     let emitted_as = self.emitted_as();
-    let mut counts: HashMap<TypedDatabaseIdx, usize> = HashMap::new();
+    let mut counts: HashMap<Of, usize> = HashMap::new();
     let mut names: Vec<String> = Vec::with_capacity(self.all.len());
     for (n, version) in self.all.iter().enumerate() {
-      let base = &self.shared[&version.def].name;
+      let base = &self.shared[&version.of].name;
       let name = match emitted_as[n] {
         None => base.clone(),
         Some(first) if first < n => names[first].clone(),
         Some(_) => {
-          let count = counts.entry(version.def).or_default();
+          let count = counts.entry(version.of).or_default();
           loop {
             *count += 1;
             let name = format!("{}__n{}", base, count);
@@ -211,7 +247,11 @@ impl Versions {
     NamedVersions {
       names,
       emitted_as,
-      written: self.all.into_iter().map(|v| v.written).collect(),
+      written: self
+        .all
+        .into_iter()
+        .map(|v| Some((v.of, v.written?)))
+        .collect(),
     }
   }
 }
@@ -221,11 +261,12 @@ pub(super) struct NamedVersions {
   names: Vec<String>,
   emitted_as: Vec<Option<usize>>,
   /// Each one's body, until it's emitted.
-  written: Vec<Option<Written>>,
+  written: Vec<Option<(Of, Written)>>,
 }
 
 /// A version to emit.
 pub(super) struct NamedVersion {
+  pub(super) of: Of,
   pub(super) name: String,
   pub(super) params: String,
   pub(super) body: String,
@@ -237,15 +278,17 @@ impl NamedVersions {
   /// call in turn, are added to `emit`.
   pub(super) fn resolve(&mut self, js: &str, emit: &mut Vec<NamedVersion>) -> String {
     let mut called = Vec::new();
-    let resolved = self.with_names(js, &mut called);
+    let resolved = self.names_in(js, &mut called);
     let mut i = 0;
     while let Some(n) = called.get(i).copied() {
       i += 1;
-      let Some(written) = self.emitted_as[n].and_then(|first| self.written[first].take()) else {
+      let Some((of, written)) = self.emitted_as[n].and_then(|first| self.written[first].take())
+      else {
         continue;
       };
-      let body = self.with_names(&written.text, &mut called);
+      let body = self.names_in(&written.text, &mut called);
       emit.push(NamedVersion {
+        of,
         name: self.names[n].clone(),
         params: written.params,
         body,
@@ -255,27 +298,43 @@ impl NamedVersions {
     resolved
   }
 
-  fn with_names(&self, js: &str, called: &mut Vec<usize>) -> String {
-    replace_marks(js, |n, _| {
+  /// `js` with the names of the versions it calls.
+  pub(super) fn with_names(&self, js: &str) -> String {
+    self.names_in(js, &mut Vec::new())
+  }
+
+  fn names_in(&self, js: &str, called: &mut Vec<usize>) -> String {
+    replace_marks(js, |n, by, _| {
       called.push(n);
-      &self.names[n]
+      match by {
+        Some(by) if self.emitted_as[n].is_none() => by.to_string(),
+        _ => self.names[n].clone(),
+      }
     })
   }
 }
 
-fn mark(n: usize) -> String {
-  format!("{MARK}{n}{MARK}")
+fn mark(n: usize, by: Option<&str>) -> String {
+  match by {
+    Some(by) => format!("{MARK}{n}{OR}{by}{MARK}"),
+    None => format!("{MARK}{n}{MARK}"),
+  }
 }
 
-/// `js` with each mark replaced by what `name` gives for its version, and where that goes.
-fn replace_marks<'a>(js: &str, mut name: impl FnMut(usize, usize) -> &'a str) -> String {
+/// `js` with each mark replaced by what `name` gives for its version, what the call has the
+/// function by, and where that goes.
+fn replace_marks(js: &str, mut name: impl FnMut(usize, Option<&str>, usize) -> String) -> String {
   let mut out = String::with_capacity(js.len());
   for (i, part) in js.split(MARK).enumerate() {
     if i % 2 == 0 {
       out.push_str(part);
     } else {
-      let n = part.parse().expect("a mark holds a version's number");
-      out.push_str(name(n, out.len()));
+      let (n, by) = match part.split_once(OR) {
+        Some((n, by)) => (n, Some(by)),
+        None => (part, None),
+      };
+      let n = n.parse().expect("a mark holds a version's number");
+      out.push_str(&name(n, by, out.len()));
     }
   }
   out

@@ -1,3 +1,4 @@
+use crate::host::HostItem;
 use crate::ty::{StructField, TypeExpr};
 use crate::DatabaseIdx;
 
@@ -53,6 +54,12 @@ pub enum Stmt {
     trait_name: String,
     for_type: String,
     methods: Vec<ImplMethod>,
+  },
+  /// What an `extern "js"` block declares.
+  Host {
+    name: String,
+    pub_vis: bool,
+    item: HostItem,
   },
   /// path = module path (e.g. ["helper"] or ["subdir", "helper"]); items = names to import.
   Use {

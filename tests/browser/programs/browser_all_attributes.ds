@@ -1,0 +1,893 @@
+// Each property of an element that is one of its attributes: set, and read back both ways. Written by
+// tools/browser/programs.mjs.
+use browser::{ document, Element }
+
+// Whether the attribute is `want`, and so is the property.
+f check(name: string, attribute: Option<string>, want: string, right: boolean) {
+  if attribute != (Option::Some { value: want }) || !right { print((name, attribute)) }
+}
+let here = document.location.expect("it's a page").origin
+
+{
+  let it = document.create_element("a")
+  it.charset = "a"
+  check("HTMLAnchorElement.charset", it.get_attribute("charset"), "a", it.charset == "a")
+  it.coords = "a"
+  check("HTMLAnchorElement.coords", it.get_attribute("coords"), "a", it.coords == "a")
+  it.download = "a"
+  check("HTMLAnchorElement.download", it.get_attribute("download"), "a", it.download == "a")
+  it.name = "a"
+  check("HTMLAnchorElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.ping = "a"
+  check("HTMLAnchorElement.ping", it.get_attribute("ping"), "a", it.ping == "a")
+  it.rel = "a"
+  check("HTMLAnchorElement.rel", it.get_attribute("rel"), "a", it.rel == "a")
+  it.rel_list.value = "a b"
+  check("HTMLAnchorElement.rel_list", it.get_attribute("rel"), "a b", it.rel_list.length == 2)
+  it.rev = "a"
+  check("HTMLAnchorElement.rev", it.get_attribute("rev"), "a", it.rev == "a")
+  it.shape = "a"
+  check("HTMLAnchorElement.shape", it.get_attribute("shape"), "a", it.shape == "a")
+  it.target = "a"
+  check("HTMLAnchorElement.target", it.get_attribute("target"), "a", it.target == "a")
+  it.hreflang = "a"
+  check("HTMLAnchorElement.hreflang", it.get_attribute("hreflang"), "a", it.hreflang == "a")
+  it.type = "a"
+  check("HTMLAnchorElement.type", it.get_attribute("type"), "a", it.type == "a")
+}
+
+{
+  let it = document.create_element("area")
+  it.alt = "a"
+  check("HTMLAreaElement.alt", it.get_attribute("alt"), "a", it.alt == "a")
+  it.coords = "a"
+  check("HTMLAreaElement.coords", it.get_attribute("coords"), "a", it.coords == "a")
+  it.download = "a"
+  check("HTMLAreaElement.download", it.get_attribute("download"), "a", it.download == "a")
+  it.no_href = true
+  check("HTMLAreaElement.no_href", it.get_attribute("nohref"), "", it.no_href)
+  it.ping = "a"
+  check("HTMLAreaElement.ping", it.get_attribute("ping"), "a", it.ping == "a")
+  it.rel = "a"
+  check("HTMLAreaElement.rel", it.get_attribute("rel"), "a", it.rel == "a")
+  it.rel_list.value = "a b"
+  check("HTMLAreaElement.rel_list", it.get_attribute("rel"), "a b", it.rel_list.length == 2)
+  it.shape = "a"
+  check("HTMLAreaElement.shape", it.get_attribute("shape"), "a", it.shape == "a")
+}
+
+{
+  let it = document.create_element("br")
+  it.clear = "a"
+  check("HTMLBRElement.clear", it.get_attribute("clear"), "a", it.clear == "a")
+}
+
+{
+  let it = document.create_element("base")
+  it.target = "a"
+  check("HTMLBaseElement.target", it.get_attribute("target"), "a", it.target == "a")
+}
+
+{
+  let it = document.create_element("body")
+  it.a_link = "a"
+  check("HTMLBodyElement.a_link", it.get_attribute("alink"), "a", it.a_link == "a")
+  it.background = "a"
+  check("HTMLBodyElement.background", it.get_attribute("background"), "a", it.background == "a")
+  it.bg_color = "a"
+  check("HTMLBodyElement.bg_color", it.get_attribute("bgcolor"), "a", it.bg_color == "a")
+  it.link = "a"
+  check("HTMLBodyElement.link", it.get_attribute("link"), "a", it.link == "a")
+  it.text = "a"
+  check("HTMLBodyElement.text", it.get_attribute("text"), "a", it.text == "a")
+  it.v_link = "a"
+  check("HTMLBodyElement.v_link", it.get_attribute("vlink"), "a", it.v_link == "a")
+}
+
+{
+  let it = document.create_element("button")
+  it.disabled = true
+  check("HTMLButtonElement.disabled", it.get_attribute("disabled"), "", it.disabled)
+  it.form_no_validate = true
+  check("HTMLButtonElement.form_no_validate", it.get_attribute("formnovalidate"), "", it.form_no_validate)
+  it.form_target = "a"
+  check("HTMLButtonElement.form_target", it.get_attribute("formtarget"), "a", it.form_target == "a")
+  it.name = "a"
+  check("HTMLButtonElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.value = "a"
+  check("HTMLButtonElement.value", it.get_attribute("value"), "a", it.value == "a")
+}
+
+{
+  let it = document.create_element("dl")
+  it.compact = true
+  check("HTMLDListElement.compact", it.get_attribute("compact"), "", it.compact)
+}
+
+{
+  let it = document.create_element("data")
+  it.value = "a"
+  check("HTMLDataElement.value", it.get_attribute("value"), "a", it.value == "a")
+}
+
+{
+  let it = document.create_element("details")
+  it.name = "a"
+  check("HTMLDetailsElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.open = true
+  check("HTMLDetailsElement.open", it.get_attribute("open"), "", it.open)
+}
+
+{
+  let it = document.create_element("dialog")
+  it.open = true
+  check("HTMLDialogElement.open", it.get_attribute("open"), "", it.open)
+}
+
+{
+  let it = document.create_element("dir")
+  it.compact = true
+  check("HTMLDirectoryElement.compact", it.get_attribute("compact"), "", it.compact)
+}
+
+{
+  let it = document.create_element("div")
+  it.align = "a"
+  check("HTMLDivElement.align", it.get_attribute("align"), "a", it.align == "a")
+}
+
+{
+  let it = document.create_element("p")
+  it.access_key = "a"
+  check("Element.access_key", it.get_attribute("accesskey"), "a", it.access_key == "a")
+  it.inert = true
+  check("Element.inert", it.get_attribute("inert"), "", it.inert)
+  it.lang = "a"
+  check("Element.lang", it.get_attribute("lang"), "a", it.lang == "a")
+  it.title = "a"
+  check("Element.title", it.get_attribute("title"), "a", it.title == "a")
+  it.autofocus = true
+  check("Element.autofocus", it.get_attribute("autofocus"), "", it.autofocus)
+  it.align = "a"
+  check("HTMLParagraphElement.align", it.get_attribute("align"), "a", it.align == "a")
+  it.aria_atomic = "a"
+  check("Element.aria_atomic", it.get_attribute("aria-atomic"), "a", it.aria_atomic == Option::Some { value: "a" })
+  it.aria_auto_complete = "a"
+  check("Element.aria_auto_complete", it.get_attribute("aria-autocomplete"), "a", it.aria_auto_complete == Option::Some { value: "a" })
+  it.aria_braille_label = "a"
+  check("Element.aria_braille_label", it.get_attribute("aria-braillelabel"), "a", it.aria_braille_label == Option::Some { value: "a" })
+  it.aria_braille_role_description = "a"
+  check("Element.aria_braille_role_description", it.get_attribute("aria-brailleroledescription"), "a", it.aria_braille_role_description == Option::Some { value: "a" })
+  it.aria_busy = "a"
+  check("Element.aria_busy", it.get_attribute("aria-busy"), "a", it.aria_busy == Option::Some { value: "a" })
+  it.aria_checked = "a"
+  check("Element.aria_checked", it.get_attribute("aria-checked"), "a", it.aria_checked == Option::Some { value: "a" })
+  it.aria_col_count = "a"
+  check("Element.aria_col_count", it.get_attribute("aria-colcount"), "a", it.aria_col_count == Option::Some { value: "a" })
+  it.aria_col_index = "a"
+  check("Element.aria_col_index", it.get_attribute("aria-colindex"), "a", it.aria_col_index == Option::Some { value: "a" })
+  it.aria_col_index_text = "a"
+  check("Element.aria_col_index_text", it.get_attribute("aria-colindextext"), "a", it.aria_col_index_text == Option::Some { value: "a" })
+  it.aria_col_span = "a"
+  check("Element.aria_col_span", it.get_attribute("aria-colspan"), "a", it.aria_col_span == Option::Some { value: "a" })
+  it.aria_current = "a"
+  check("Element.aria_current", it.get_attribute("aria-current"), "a", it.aria_current == Option::Some { value: "a" })
+  it.aria_description = "a"
+  check("Element.aria_description", it.get_attribute("aria-description"), "a", it.aria_description == Option::Some { value: "a" })
+  it.aria_disabled = "a"
+  check("Element.aria_disabled", it.get_attribute("aria-disabled"), "a", it.aria_disabled == Option::Some { value: "a" })
+  it.aria_expanded = "a"
+  check("Element.aria_expanded", it.get_attribute("aria-expanded"), "a", it.aria_expanded == Option::Some { value: "a" })
+  it.aria_has_popup = "a"
+  check("Element.aria_has_popup", it.get_attribute("aria-haspopup"), "a", it.aria_has_popup == Option::Some { value: "a" })
+  it.aria_hidden = "a"
+  check("Element.aria_hidden", it.get_attribute("aria-hidden"), "a", it.aria_hidden == Option::Some { value: "a" })
+  it.aria_invalid = "a"
+  check("Element.aria_invalid", it.get_attribute("aria-invalid"), "a", it.aria_invalid == Option::Some { value: "a" })
+  it.aria_key_shortcuts = "a"
+  check("Element.aria_key_shortcuts", it.get_attribute("aria-keyshortcuts"), "a", it.aria_key_shortcuts == Option::Some { value: "a" })
+  it.aria_label = "a"
+  check("Element.aria_label", it.get_attribute("aria-label"), "a", it.aria_label == Option::Some { value: "a" })
+  it.aria_level = "a"
+  check("Element.aria_level", it.get_attribute("aria-level"), "a", it.aria_level == Option::Some { value: "a" })
+  it.aria_live = "a"
+  check("Element.aria_live", it.get_attribute("aria-live"), "a", it.aria_live == Option::Some { value: "a" })
+  it.aria_modal = "a"
+  check("Element.aria_modal", it.get_attribute("aria-modal"), "a", it.aria_modal == Option::Some { value: "a" })
+  it.aria_multi_line = "a"
+  check("Element.aria_multi_line", it.get_attribute("aria-multiline"), "a", it.aria_multi_line == Option::Some { value: "a" })
+  it.aria_multi_selectable = "a"
+  check("Element.aria_multi_selectable", it.get_attribute("aria-multiselectable"), "a", it.aria_multi_selectable == Option::Some { value: "a" })
+  it.aria_orientation = "a"
+  check("Element.aria_orientation", it.get_attribute("aria-orientation"), "a", it.aria_orientation == Option::Some { value: "a" })
+  it.aria_placeholder = "a"
+  check("Element.aria_placeholder", it.get_attribute("aria-placeholder"), "a", it.aria_placeholder == Option::Some { value: "a" })
+  it.aria_pos_in_set = "a"
+  check("Element.aria_pos_in_set", it.get_attribute("aria-posinset"), "a", it.aria_pos_in_set == Option::Some { value: "a" })
+  it.aria_pressed = "a"
+  check("Element.aria_pressed", it.get_attribute("aria-pressed"), "a", it.aria_pressed == Option::Some { value: "a" })
+  it.aria_read_only = "a"
+  check("Element.aria_read_only", it.get_attribute("aria-readonly"), "a", it.aria_read_only == Option::Some { value: "a" })
+  it.aria_relevant = "a"
+  check("Element.aria_relevant", it.get_attribute("aria-relevant"), "a", it.aria_relevant == Option::Some { value: "a" })
+  it.aria_required = "a"
+  check("Element.aria_required", it.get_attribute("aria-required"), "a", it.aria_required == Option::Some { value: "a" })
+  it.aria_role_description = "a"
+  check("Element.aria_role_description", it.get_attribute("aria-roledescription"), "a", it.aria_role_description == Option::Some { value: "a" })
+  it.aria_row_count = "a"
+  check("Element.aria_row_count", it.get_attribute("aria-rowcount"), "a", it.aria_row_count == Option::Some { value: "a" })
+  it.aria_row_index = "a"
+  check("Element.aria_row_index", it.get_attribute("aria-rowindex"), "a", it.aria_row_index == Option::Some { value: "a" })
+  it.aria_row_index_text = "a"
+  check("Element.aria_row_index_text", it.get_attribute("aria-rowindextext"), "a", it.aria_row_index_text == Option::Some { value: "a" })
+  it.aria_row_span = "a"
+  check("Element.aria_row_span", it.get_attribute("aria-rowspan"), "a", it.aria_row_span == Option::Some { value: "a" })
+  it.aria_selected = "a"
+  check("Element.aria_selected", it.get_attribute("aria-selected"), "a", it.aria_selected == Option::Some { value: "a" })
+  it.aria_set_size = "a"
+  check("Element.aria_set_size", it.get_attribute("aria-setsize"), "a", it.aria_set_size == Option::Some { value: "a" })
+  it.aria_sort = "a"
+  check("Element.aria_sort", it.get_attribute("aria-sort"), "a", it.aria_sort == Option::Some { value: "a" })
+  it.aria_value_max = "a"
+  check("Element.aria_value_max", it.get_attribute("aria-valuemax"), "a", it.aria_value_max == Option::Some { value: "a" })
+  it.aria_value_min = "a"
+  check("Element.aria_value_min", it.get_attribute("aria-valuemin"), "a", it.aria_value_min == Option::Some { value: "a" })
+  it.aria_value_now = "a"
+  check("Element.aria_value_now", it.get_attribute("aria-valuenow"), "a", it.aria_value_now == Option::Some { value: "a" })
+  it.aria_value_text = "a"
+  check("Element.aria_value_text", it.get_attribute("aria-valuetext"), "a", it.aria_value_text == Option::Some { value: "a" })
+  it.role = "a"
+  check("Element.role", it.get_attribute("role"), "a", it.role == Option::Some { value: "a" })
+}
+
+{
+  let it = document.create_element("embed")
+  it.align = "a"
+  check("HTMLEmbedElement.align", it.get_attribute("align"), "a", it.align == "a")
+  it.height = "a"
+  check("HTMLEmbedElement.height", it.get_attribute("height"), "a", it.height == "a")
+  it.name = "a"
+  check("HTMLEmbedElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.src = "/a"
+  check("HTMLEmbedElement.src", it.get_attribute("src"), "/a", it.src == "${here}/a")
+  it.type = "a"
+  check("HTMLEmbedElement.type", it.get_attribute("type"), "a", it.type == "a")
+  it.width = "a"
+  check("HTMLEmbedElement.width", it.get_attribute("width"), "a", it.width == "a")
+}
+
+{
+  let it = document.create_element("fieldset")
+  it.disabled = true
+  check("HTMLFieldSetElement.disabled", it.get_attribute("disabled"), "", it.disabled)
+  it.name = "a"
+  check("HTMLFieldSetElement.name", it.get_attribute("name"), "a", it.name == "a")
+}
+
+{
+  let it = document.create_element("font")
+  it.color = "a"
+  check("HTMLFontElement.color", it.get_attribute("color"), "a", it.color == "a")
+  it.face = "a"
+  check("HTMLFontElement.face", it.get_attribute("face"), "a", it.face == "a")
+  it.size = "a"
+  check("HTMLFontElement.size", it.get_attribute("size"), "a", it.size == "a")
+}
+
+{
+  let it = document.create_element("form")
+  it.accept_charset = "a"
+  check("HTMLFormElement.accept_charset", it.get_attribute("accept-charset"), "a", it.accept_charset == "a")
+  it.name = "a"
+  check("HTMLFormElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.no_validate = true
+  check("HTMLFormElement.no_validate", it.get_attribute("novalidate"), "", it.no_validate)
+  it.rel = "a"
+  check("HTMLFormElement.rel", it.get_attribute("rel"), "a", it.rel == "a")
+  it.rel_list.value = "a b"
+  check("HTMLFormElement.rel_list", it.get_attribute("rel"), "a b", it.rel_list.length == 2)
+  it.target = "a"
+  check("HTMLFormElement.target", it.get_attribute("target"), "a", it.target == "a")
+}
+
+{
+  let it = document.create_element("frame")
+  it.frame_border = "a"
+  check("HTMLFrameElement.frame_border", it.get_attribute("frameborder"), "a", it.frame_border == "a")
+  it.long_desc = "/a"
+  check("HTMLFrameElement.long_desc", it.get_attribute("longdesc"), "/a", it.long_desc == "${here}/a")
+  it.margin_height = "a"
+  check("HTMLFrameElement.margin_height", it.get_attribute("marginheight"), "a", it.margin_height == "a")
+  it.margin_width = "a"
+  check("HTMLFrameElement.margin_width", it.get_attribute("marginwidth"), "a", it.margin_width == "a")
+  it.name = "a"
+  check("HTMLFrameElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.no_resize = true
+  check("HTMLFrameElement.no_resize", it.get_attribute("noresize"), "", it.no_resize)
+  it.scrolling = "a"
+  check("HTMLFrameElement.scrolling", it.get_attribute("scrolling"), "a", it.scrolling == "a")
+  it.src = "/a"
+  check("HTMLFrameElement.src", it.get_attribute("src"), "/a", it.src == "${here}/a")
+}
+
+{
+  let it = document.create_element("frameset")
+  it.cols = "a"
+  check("HTMLFrameSetElement.cols", it.get_attribute("cols"), "a", it.cols == "a")
+  it.rows = "a"
+  check("HTMLFrameSetElement.rows", it.get_attribute("rows"), "a", it.rows == "a")
+}
+
+{
+  let it = document.create_element("hr")
+  it.align = "a"
+  check("HTMLHRElement.align", it.get_attribute("align"), "a", it.align == "a")
+  it.color = "a"
+  check("HTMLHRElement.color", it.get_attribute("color"), "a", it.color == "a")
+  it.no_shade = true
+  check("HTMLHRElement.no_shade", it.get_attribute("noshade"), "", it.no_shade)
+  it.size = "a"
+  check("HTMLHRElement.size", it.get_attribute("size"), "a", it.size == "a")
+  it.width = "a"
+  check("HTMLHRElement.width", it.get_attribute("width"), "a", it.width == "a")
+}
+
+{
+  let it = document.create_element("h1")
+  it.align = "a"
+  check("HTMLHeadingElement.align", it.get_attribute("align"), "a", it.align == "a")
+}
+
+{
+  let it = document.create_element("html")
+  it.version = "a"
+  check("HTMLHtmlElement.version", it.get_attribute("version"), "a", it.version == "a")
+}
+
+{
+  let it = document.create_element("iframe")
+  it.align = "a"
+  check("HTMLIFrameElement.align", it.get_attribute("align"), "a", it.align == "a")
+  it.allow = "a"
+  check("HTMLIFrameElement.allow", it.get_attribute("allow"), "a", it.allow == "a")
+  it.allow_fullscreen = true
+  check("HTMLIFrameElement.allow_fullscreen", it.get_attribute("allowfullscreen"), "", it.allow_fullscreen)
+  it.frame_border = "a"
+  check("HTMLIFrameElement.frame_border", it.get_attribute("frameborder"), "a", it.frame_border == "a")
+  it.height = "a"
+  check("HTMLIFrameElement.height", it.get_attribute("height"), "a", it.height == "a")
+  it.long_desc = "/a"
+  check("HTMLIFrameElement.long_desc", it.get_attribute("longdesc"), "/a", it.long_desc == "${here}/a")
+  it.margin_height = "a"
+  check("HTMLIFrameElement.margin_height", it.get_attribute("marginheight"), "a", it.margin_height == "a")
+  it.margin_width = "a"
+  check("HTMLIFrameElement.margin_width", it.get_attribute("marginwidth"), "a", it.margin_width == "a")
+  it.name = "a"
+  check("HTMLIFrameElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.sandbox.value = "a b"
+  check("HTMLIFrameElement.sandbox", it.get_attribute("sandbox"), "a b", it.sandbox.length == 2)
+  it.scrolling = "a"
+  check("HTMLIFrameElement.scrolling", it.get_attribute("scrolling"), "a", it.scrolling == "a")
+  it.src = "/a"
+  check("HTMLIFrameElement.src", it.get_attribute("src"), "/a", it.src == "${here}/a")
+  it.width = "a"
+  check("HTMLIFrameElement.width", it.get_attribute("width"), "a", it.width == "a")
+}
+
+{
+  let it = document.create_element("img")
+  it.align = "a"
+  check("HTMLImageElement.align", it.get_attribute("align"), "a", it.align == "a")
+  it.alt = "a"
+  check("HTMLImageElement.alt", it.get_attribute("alt"), "a", it.alt == "a")
+  it.border = "a"
+  check("HTMLImageElement.border", it.get_attribute("border"), "a", it.border == "a")
+  it.hspace = 5
+  check("HTMLImageElement.hspace", it.get_attribute("hspace"), "5", it.hspace == 5)
+  it.is_map = true
+  check("HTMLImageElement.is_map", it.get_attribute("ismap"), "", it.is_map)
+  it.long_desc = "/a"
+  check("HTMLImageElement.long_desc", it.get_attribute("longdesc"), "/a", it.long_desc == "${here}/a")
+  it.lowsrc = "/a"
+  check("HTMLImageElement.lowsrc", it.get_attribute("lowsrc"), "/a", it.lowsrc == "${here}/a")
+  it.name = "a"
+  check("HTMLImageElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.sizes = "a"
+  check("HTMLImageElement.sizes", it.get_attribute("sizes"), "a", it.sizes == "a")
+  it.src = "/a"
+  check("HTMLImageElement.src", it.get_attribute("src"), "/a", it.src == "${here}/a")
+  it.srcset = "a"
+  check("HTMLImageElement.srcset", it.get_attribute("srcset"), "a", it.srcset == "a")
+  it.use_map = "a"
+  check("HTMLImageElement.use_map", it.get_attribute("usemap"), "a", it.use_map == "a")
+  it.vspace = 5
+  check("HTMLImageElement.vspace", it.get_attribute("vspace"), "5", it.vspace == 5)
+}
+
+{
+  let it = document.create_element("input")
+  it.accept = "a"
+  check("HTMLInputElement.accept", it.get_attribute("accept"), "a", it.accept == "a")
+  it.align = "a"
+  check("HTMLInputElement.align", it.get_attribute("align"), "a", it.align == "a")
+  it.alt = "a"
+  check("HTMLInputElement.alt", it.get_attribute("alt"), "a", it.alt == "a")
+  it.default_checked = true
+  check("HTMLInputElement.default_checked", it.get_attribute("checked"), "", it.default_checked)
+  it.default_value = "a"
+  check("HTMLInputElement.default_value", it.get_attribute("value"), "a", it.default_value == "a")
+  it.dir_name = "a"
+  check("HTMLInputElement.dir_name", it.get_attribute("dirname"), "a", it.dir_name == "a")
+  it.disabled = true
+  check("HTMLInputElement.disabled", it.get_attribute("disabled"), "", it.disabled)
+  it.form_no_validate = true
+  check("HTMLInputElement.form_no_validate", it.get_attribute("formnovalidate"), "", it.form_no_validate)
+  it.form_target = "a"
+  check("HTMLInputElement.form_target", it.get_attribute("formtarget"), "a", it.form_target == "a")
+  it.max = "a"
+  check("HTMLInputElement.max", it.get_attribute("max"), "a", it.max == "a")
+  it.min = "a"
+  check("HTMLInputElement.min", it.get_attribute("min"), "a", it.min == "a")
+  it.multiple = true
+  check("HTMLInputElement.multiple", it.get_attribute("multiple"), "", it.multiple)
+  it.name = "a"
+  check("HTMLInputElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.pattern = "a"
+  check("HTMLInputElement.pattern", it.get_attribute("pattern"), "a", it.pattern == "a")
+  it.placeholder = "a"
+  check("HTMLInputElement.placeholder", it.get_attribute("placeholder"), "a", it.placeholder == "a")
+  it.read_only = true
+  check("HTMLInputElement.read_only", it.get_attribute("readonly"), "", it.read_only)
+  it.required = true
+  check("HTMLInputElement.required", it.get_attribute("required"), "", it.required)
+  it.size = 5
+  check("HTMLInputElement.size", it.get_attribute("size"), "5", it.size == 5)
+  it.src = "/a"
+  check("HTMLInputElement.src", it.get_attribute("src"), "/a", it.src == "${here}/a")
+  it.step = "a"
+  check("HTMLInputElement.step", it.get_attribute("step"), "a", it.step == "a")
+  it.use_map = "a"
+  check("HTMLInputElement.use_map", it.get_attribute("usemap"), "a", it.use_map == "a")
+}
+
+{
+  let it = document.create_element("li")
+  it.type = "a"
+  check("HTMLLIElement.type", it.get_attribute("type"), "a", it.type == "a")
+  it.value = 5
+  check("HTMLLIElement.value", it.get_attribute("value"), "5", it.value == 5)
+}
+
+{
+  let it = document.create_element("label")
+  it.html_for = "a"
+  check("HTMLLabelElement.html_for", it.get_attribute("for"), "a", it.html_for == "a")
+}
+
+{
+  let it = document.create_element("legend")
+  it.align = "a"
+  check("HTMLLegendElement.align", it.get_attribute("align"), "a", it.align == "a")
+}
+
+{
+  let it = document.create_element("link")
+  it.blocking.value = "a b"
+  check("HTMLLinkElement.blocking", it.get_attribute("blocking"), "a b", it.blocking.length == 2)
+  it.charset = "a"
+  check("HTMLLinkElement.charset", it.get_attribute("charset"), "a", it.charset == "a")
+  it.disabled = true
+  check("HTMLLinkElement.disabled", it.get_attribute("disabled"), "", it.disabled)
+  it.href = "/a"
+  check("HTMLLinkElement.href", it.get_attribute("href"), "/a", it.href == "${here}/a")
+  it.hreflang = "a"
+  check("HTMLLinkElement.hreflang", it.get_attribute("hreflang"), "a", it.hreflang == "a")
+  it.image_sizes = "a"
+  check("HTMLLinkElement.image_sizes", it.get_attribute("imagesizes"), "a", it.image_sizes == "a")
+  it.image_srcset = "a"
+  check("HTMLLinkElement.image_srcset", it.get_attribute("imagesrcset"), "a", it.image_srcset == "a")
+  it.integrity = "a"
+  check("HTMLLinkElement.integrity", it.get_attribute("integrity"), "a", it.integrity == "a")
+  it.media = "a"
+  check("HTMLLinkElement.media", it.get_attribute("media"), "a", it.media == "a")
+  it.rel = "a"
+  check("HTMLLinkElement.rel", it.get_attribute("rel"), "a", it.rel == "a")
+  it.rel_list.value = "a b"
+  check("HTMLLinkElement.rel_list", it.get_attribute("rel"), "a b", it.rel_list.length == 2)
+  it.rev = "a"
+  check("HTMLLinkElement.rev", it.get_attribute("rev"), "a", it.rev == "a")
+  it.sizes.value = "a b"
+  check("HTMLLinkElement.sizes", it.get_attribute("sizes"), "a b", it.sizes.length == 2)
+  it.target = "a"
+  check("HTMLLinkElement.target", it.get_attribute("target"), "a", it.target == "a")
+  it.type = "a"
+  check("HTMLLinkElement.type", it.get_attribute("type"), "a", it.type == "a")
+}
+
+{
+  let it = document.create_element("map")
+  it.name = "a"
+  check("HTMLMapElement.name", it.get_attribute("name"), "a", it.name == "a")
+}
+
+{
+  let it = document.create_element("marquee")
+  it.behavior = "a"
+  check("HTMLMarqueeElement.behavior", it.get_attribute("behavior"), "a", it.behavior == "a")
+  it.bg_color = "a"
+  check("HTMLMarqueeElement.bg_color", it.get_attribute("bgcolor"), "a", it.bg_color == "a")
+  it.direction = "a"
+  check("HTMLMarqueeElement.direction", it.get_attribute("direction"), "a", it.direction == "a")
+  it.height = "a"
+  check("HTMLMarqueeElement.height", it.get_attribute("height"), "a", it.height == "a")
+  it.hspace = 5
+  check("HTMLMarqueeElement.hspace", it.get_attribute("hspace"), "5", it.hspace == 5)
+  it.scroll_amount = 5
+  check("HTMLMarqueeElement.scroll_amount", it.get_attribute("scrollamount"), "5", it.scroll_amount == 5)
+  it.scroll_delay = 5
+  check("HTMLMarqueeElement.scroll_delay", it.get_attribute("scrolldelay"), "5", it.scroll_delay == 5)
+  it.true_speed = true
+  check("HTMLMarqueeElement.true_speed", it.get_attribute("truespeed"), "", it.true_speed)
+  it.vspace = 5
+  check("HTMLMarqueeElement.vspace", it.get_attribute("vspace"), "5", it.vspace == 5)
+  it.width = "a"
+  check("HTMLMarqueeElement.width", it.get_attribute("width"), "a", it.width == "a")
+}
+
+{
+  let it = document.create_element("menu")
+  it.compact = true
+  check("HTMLMenuElement.compact", it.get_attribute("compact"), "", it.compact)
+}
+
+{
+  let it = document.create_element("meta")
+  it.content = "a"
+  check("HTMLMetaElement.content", it.get_attribute("content"), "a", it.content == "a")
+  it.http_equiv = "a"
+  check("HTMLMetaElement.http_equiv", it.get_attribute("http-equiv"), "a", it.http_equiv == "a")
+  it.media = "a"
+  check("HTMLMetaElement.media", it.get_attribute("media"), "a", it.media == "a")
+  it.name = "a"
+  check("HTMLMetaElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.scheme = "a"
+  check("HTMLMetaElement.scheme", it.get_attribute("scheme"), "a", it.scheme == "a")
+}
+
+{
+  let it = document.create_element("ins")
+  it.cite = "/a"
+  check("HTMLModElement.cite", it.get_attribute("cite"), "/a", it.cite == "${here}/a")
+  it.date_time = "a"
+  check("HTMLModElement.date_time", it.get_attribute("datetime"), "a", it.date_time == "a")
+}
+
+{
+  let it = document.create_element("ol")
+  it.compact = true
+  check("HTMLOListElement.compact", it.get_attribute("compact"), "", it.compact)
+  it.reversed = true
+  check("HTMLOListElement.reversed", it.get_attribute("reversed"), "", it.reversed)
+  it.start = 5
+  check("HTMLOListElement.start", it.get_attribute("start"), "5", it.start == 5)
+  it.type = "a"
+  check("HTMLOListElement.type", it.get_attribute("type"), "a", it.type == "a")
+}
+
+{
+  let it = document.create_element("object")
+  it.align = "a"
+  check("HTMLObjectElement.align", it.get_attribute("align"), "a", it.align == "a")
+  it.archive = "a"
+  check("HTMLObjectElement.archive", it.get_attribute("archive"), "a", it.archive == "a")
+  it.border = "a"
+  check("HTMLObjectElement.border", it.get_attribute("border"), "a", it.border == "a")
+  it.code = "a"
+  check("HTMLObjectElement.code", it.get_attribute("code"), "a", it.code == "a")
+  it.code_base = "/a"
+  check("HTMLObjectElement.code_base", it.get_attribute("codebase"), "/a", it.code_base == "${here}/a")
+  it.code_type = "a"
+  check("HTMLObjectElement.code_type", it.get_attribute("codetype"), "a", it.code_type == "a")
+  it.data = "/a"
+  check("HTMLObjectElement.data", it.get_attribute("data"), "/a", it.data == "${here}/a")
+  it.declare = true
+  check("HTMLObjectElement.declare", it.get_attribute("declare"), "", it.declare)
+  it.height = "a"
+  check("HTMLObjectElement.height", it.get_attribute("height"), "a", it.height == "a")
+  it.hspace = 5
+  check("HTMLObjectElement.hspace", it.get_attribute("hspace"), "5", it.hspace == 5)
+  it.name = "a"
+  check("HTMLObjectElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.standby = "a"
+  check("HTMLObjectElement.standby", it.get_attribute("standby"), "a", it.standby == "a")
+  it.type = "a"
+  check("HTMLObjectElement.type", it.get_attribute("type"), "a", it.type == "a")
+  it.use_map = "a"
+  check("HTMLObjectElement.use_map", it.get_attribute("usemap"), "a", it.use_map == "a")
+  it.vspace = 5
+  check("HTMLObjectElement.vspace", it.get_attribute("vspace"), "5", it.vspace == 5)
+  it.width = "a"
+  check("HTMLObjectElement.width", it.get_attribute("width"), "a", it.width == "a")
+}
+
+{
+  let it = document.create_element("optgroup")
+  it.disabled = true
+  check("HTMLOptGroupElement.disabled", it.get_attribute("disabled"), "", it.disabled)
+  it.label = "a"
+  check("HTMLOptGroupElement.label", it.get_attribute("label"), "a", it.label == "a")
+}
+
+{
+  let it = document.create_element("option")
+  it.default_selected = true
+  check("HTMLOptionElement.default_selected", it.get_attribute("selected"), "", it.default_selected)
+  it.disabled = true
+  check("HTMLOptionElement.disabled", it.get_attribute("disabled"), "", it.disabled)
+}
+
+{
+  let it = document.create_element("output")
+  it.html_for.value = "a b"
+  check("HTMLOutputElement.html_for", it.get_attribute("for"), "a b", it.html_for.length == 2)
+  it.name = "a"
+  check("HTMLOutputElement.name", it.get_attribute("name"), "a", it.name == "a")
+}
+
+{
+  let it = document.create_element("param")
+  it.name = "a"
+  check("HTMLParamElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.type = "a"
+  check("HTMLParamElement.type", it.get_attribute("type"), "a", it.type == "a")
+  it.value = "a"
+  check("HTMLParamElement.value", it.get_attribute("value"), "a", it.value == "a")
+  it.value_type = "a"
+  check("HTMLParamElement.value_type", it.get_attribute("valuetype"), "a", it.value_type == "a")
+}
+
+{
+  let it = document.create_element("pre")
+  it.width = 5
+  check("HTMLPreElement.width", it.get_attribute("width"), "5", it.width == 5)
+}
+
+{
+  let it = document.create_element("blockquote")
+  it.cite = "/a"
+  check("HTMLQuoteElement.cite", it.get_attribute("cite"), "/a", it.cite == "${here}/a")
+}
+
+{
+  let it = document.create_element("script")
+  it.blocking.value = "a b"
+  check("HTMLScriptElement.blocking", it.get_attribute("blocking"), "a b", it.blocking.length == 2)
+  it.charset = "a"
+  check("HTMLScriptElement.charset", it.get_attribute("charset"), "a", it.charset == "a")
+  it.defer = true
+  check("HTMLScriptElement.defer", it.get_attribute("defer"), "", it.defer)
+  it.event = "a"
+  check("HTMLScriptElement.event", it.get_attribute("event"), "a", it.event == "a")
+  it.html_for = "a"
+  check("HTMLScriptElement.html_for", it.get_attribute("for"), "a", it.html_for == "a")
+  it.integrity = "a"
+  check("HTMLScriptElement.integrity", it.get_attribute("integrity"), "a", it.integrity == "a")
+  it.no_module = true
+  check("HTMLScriptElement.no_module", it.get_attribute("nomodule"), "", it.no_module)
+  it.type = "a"
+  check("HTMLScriptElement.type", it.get_attribute("type"), "a", it.type == "a")
+}
+
+{
+  let it = document.create_element("select")
+  it.disabled = true
+  check("HTMLSelectElement.disabled", it.get_attribute("disabled"), "", it.disabled)
+  it.multiple = true
+  check("HTMLSelectElement.multiple", it.get_attribute("multiple"), "", it.multiple)
+  it.name = "a"
+  check("HTMLSelectElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.required = true
+  check("HTMLSelectElement.required", it.get_attribute("required"), "", it.required)
+  it.size = 5
+  check("HTMLSelectElement.size", it.get_attribute("size"), "5", it.size == 5)
+}
+
+{
+  let it = document.create_element("slot")
+  it.name = "a"
+  check("HTMLSlotElement.name", it.get_attribute("name"), "a", it.name == "a")
+}
+
+{
+  let it = document.create_element("source")
+  it.height = 5
+  check("HTMLSourceElement.height", it.get_attribute("height"), "5", it.height == 5)
+  it.media = "a"
+  check("HTMLSourceElement.media", it.get_attribute("media"), "a", it.media == "a")
+  it.sizes = "a"
+  check("HTMLSourceElement.sizes", it.get_attribute("sizes"), "a", it.sizes == "a")
+  it.src = "/a"
+  check("HTMLSourceElement.src", it.get_attribute("src"), "/a", it.src == "${here}/a")
+  it.srcset = "a"
+  check("HTMLSourceElement.srcset", it.get_attribute("srcset"), "a", it.srcset == "a")
+  it.type = "a"
+  check("HTMLSourceElement.type", it.get_attribute("type"), "a", it.type == "a")
+  it.width = 5
+  check("HTMLSourceElement.width", it.get_attribute("width"), "5", it.width == 5)
+}
+
+{
+  let it = document.create_element("style")
+  it.blocking.value = "a b"
+  check("HTMLStyleElement.blocking", it.get_attribute("blocking"), "a b", it.blocking.length == 2)
+  it.media = "a"
+  check("HTMLStyleElement.media", it.get_attribute("media"), "a", it.media == "a")
+  it.type = "a"
+  check("HTMLStyleElement.type", it.get_attribute("type"), "a", it.type == "a")
+}
+
+{
+  let it = document.create_element("caption")
+  it.align = "a"
+  check("HTMLTableCaptionElement.align", it.get_attribute("align"), "a", it.align == "a")
+}
+
+{
+  let it = document.create_element("td")
+  it.abbr = "a"
+  check("HTMLTableCellElement.abbr", it.get_attribute("abbr"), "a", it.abbr == "a")
+  it.align = "a"
+  check("HTMLTableCellElement.align", it.get_attribute("align"), "a", it.align == "a")
+  it.axis = "a"
+  check("HTMLTableCellElement.axis", it.get_attribute("axis"), "a", it.axis == "a")
+  it.bg_color = "a"
+  check("HTMLTableCellElement.bg_color", it.get_attribute("bgcolor"), "a", it.bg_color == "a")
+  it.ch = "a"
+  check("HTMLTableCellElement.ch", it.get_attribute("char"), "a", it.ch == "a")
+  it.ch_off = "a"
+  check("HTMLTableCellElement.ch_off", it.get_attribute("charoff"), "a", it.ch_off == "a")
+  it.col_span = 5
+  check("HTMLTableCellElement.col_span", it.get_attribute("colspan"), "5", it.col_span == 5)
+  it.headers = "a"
+  check("HTMLTableCellElement.headers", it.get_attribute("headers"), "a", it.headers == "a")
+  it.height = "a"
+  check("HTMLTableCellElement.height", it.get_attribute("height"), "a", it.height == "a")
+  it.no_wrap = true
+  check("HTMLTableCellElement.no_wrap", it.get_attribute("nowrap"), "", it.no_wrap)
+  it.row_span = 5
+  check("HTMLTableCellElement.row_span", it.get_attribute("rowspan"), "5", it.row_span == 5)
+  it.v_align = "a"
+  check("HTMLTableCellElement.v_align", it.get_attribute("valign"), "a", it.v_align == "a")
+  it.width = "a"
+  check("HTMLTableCellElement.width", it.get_attribute("width"), "a", it.width == "a")
+}
+
+{
+  let it = document.create_element("colgroup")
+  it.align = "a"
+  check("HTMLTableColElement.align", it.get_attribute("align"), "a", it.align == "a")
+  it.ch = "a"
+  check("HTMLTableColElement.ch", it.get_attribute("char"), "a", it.ch == "a")
+  it.ch_off = "a"
+  check("HTMLTableColElement.ch_off", it.get_attribute("charoff"), "a", it.ch_off == "a")
+  it.span = 5
+  check("HTMLTableColElement.span", it.get_attribute("span"), "5", it.span == 5)
+  it.v_align = "a"
+  check("HTMLTableColElement.v_align", it.get_attribute("valign"), "a", it.v_align == "a")
+  it.width = "a"
+  check("HTMLTableColElement.width", it.get_attribute("width"), "a", it.width == "a")
+}
+
+{
+  let it = document.create_element("table")
+  it.align = "a"
+  check("HTMLTableElement.align", it.get_attribute("align"), "a", it.align == "a")
+  it.bg_color = "a"
+  check("HTMLTableElement.bg_color", it.get_attribute("bgcolor"), "a", it.bg_color == "a")
+  it.border = "a"
+  check("HTMLTableElement.border", it.get_attribute("border"), "a", it.border == "a")
+  it.cell_padding = "a"
+  check("HTMLTableElement.cell_padding", it.get_attribute("cellpadding"), "a", it.cell_padding == "a")
+  it.cell_spacing = "a"
+  check("HTMLTableElement.cell_spacing", it.get_attribute("cellspacing"), "a", it.cell_spacing == "a")
+  it.frame = "a"
+  check("HTMLTableElement.frame", it.get_attribute("frame"), "a", it.frame == "a")
+  it.rules = "a"
+  check("HTMLTableElement.rules", it.get_attribute("rules"), "a", it.rules == "a")
+  it.summary = "a"
+  check("HTMLTableElement.summary", it.get_attribute("summary"), "a", it.summary == "a")
+  it.width = "a"
+  check("HTMLTableElement.width", it.get_attribute("width"), "a", it.width == "a")
+}
+
+{
+  let it = document.create_element("tr")
+  it.align = "a"
+  check("HTMLTableRowElement.align", it.get_attribute("align"), "a", it.align == "a")
+  it.bg_color = "a"
+  check("HTMLTableRowElement.bg_color", it.get_attribute("bgcolor"), "a", it.bg_color == "a")
+  it.ch = "a"
+  check("HTMLTableRowElement.ch", it.get_attribute("char"), "a", it.ch == "a")
+  it.ch_off = "a"
+  check("HTMLTableRowElement.ch_off", it.get_attribute("charoff"), "a", it.ch_off == "a")
+  it.v_align = "a"
+  check("HTMLTableRowElement.v_align", it.get_attribute("valign"), "a", it.v_align == "a")
+}
+
+{
+  let it = document.create_element("tbody")
+  it.align = "a"
+  check("HTMLTableSectionElement.align", it.get_attribute("align"), "a", it.align == "a")
+  it.ch = "a"
+  check("HTMLTableSectionElement.ch", it.get_attribute("char"), "a", it.ch == "a")
+  it.ch_off = "a"
+  check("HTMLTableSectionElement.ch_off", it.get_attribute("charoff"), "a", it.ch_off == "a")
+  it.v_align = "a"
+  check("HTMLTableSectionElement.v_align", it.get_attribute("valign"), "a", it.v_align == "a")
+}
+
+{
+  let it = document.create_element("template")
+  it.shadow_root_clonable = true
+  check("HTMLTemplateElement.shadow_root_clonable", it.get_attribute("shadowrootclonable"), "", it.shadow_root_clonable)
+  it.shadow_root_delegates_focus = true
+  check("HTMLTemplateElement.shadow_root_delegates_focus", it.get_attribute("shadowrootdelegatesfocus"), "", it.shadow_root_delegates_focus)
+  it.shadow_root_serializable = true
+  check("HTMLTemplateElement.shadow_root_serializable", it.get_attribute("shadowrootserializable"), "", it.shadow_root_serializable)
+}
+
+{
+  let it = document.create_element("textarea")
+  it.dir_name = "a"
+  check("HTMLTextAreaElement.dir_name", it.get_attribute("dirname"), "a", it.dir_name == "a")
+  it.disabled = true
+  check("HTMLTextAreaElement.disabled", it.get_attribute("disabled"), "", it.disabled)
+  it.name = "a"
+  check("HTMLTextAreaElement.name", it.get_attribute("name"), "a", it.name == "a")
+  it.placeholder = "a"
+  check("HTMLTextAreaElement.placeholder", it.get_attribute("placeholder"), "a", it.placeholder == "a")
+  it.read_only = true
+  check("HTMLTextAreaElement.read_only", it.get_attribute("readonly"), "", it.read_only)
+  it.required = true
+  check("HTMLTextAreaElement.required", it.get_attribute("required"), "", it.required)
+  it.wrap = "a"
+  check("HTMLTextAreaElement.wrap", it.get_attribute("wrap"), "a", it.wrap == "a")
+}
+
+{
+  let it = document.create_element("time")
+  it.date_time = "a"
+  check("HTMLTimeElement.date_time", it.get_attribute("datetime"), "a", it.date_time == "a")
+}
+
+{
+  let it = document.create_element("track")
+  it.default = true
+  check("HTMLTrackElement.default", it.get_attribute("default"), "", it.default)
+  it.label = "a"
+  check("HTMLTrackElement.label", it.get_attribute("label"), "a", it.label == "a")
+  it.src = "/a"
+  check("HTMLTrackElement.src", it.get_attribute("src"), "/a", it.src == "${here}/a")
+  it.srclang = "a"
+  check("HTMLTrackElement.srclang", it.get_attribute("srclang"), "a", it.srclang == "a")
+}
+
+{
+  let it = document.create_element("ul")
+  it.compact = true
+  check("HTMLUListElement.compact", it.get_attribute("compact"), "", it.compact)
+  it.type = "a"
+  check("HTMLUListElement.type", it.get_attribute("type"), "a", it.type == "a")
+}
+
+{
+  let it = document.create_element("video")
+  it.height = 5
+  check("HTMLVideoElement.height", it.get_attribute("height"), "5", it.height == 5)
+  it.poster = "/a"
+  check("HTMLVideoElement.poster", it.get_attribute("poster"), "/a", it.poster == "${here}/a")
+  it.width = 5
+  check("HTMLVideoElement.width", it.get_attribute("width"), "5", it.width == 5)
+}
+
+print("323 attributes")

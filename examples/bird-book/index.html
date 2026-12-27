@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Bird book</title>
+    <style>
+      body { font: 1rem/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+      #search { font: inherit; width: 100%; box-sizing: border-box; padding: 0.5rem; }
+      li { padding: 0.25rem 0; }
+      #status { color: #666; }
+    </style>
+  </head>
+  <body>
+    <h1>Bird book</h1>
+    <input id="search" type="search" aria-label="Find a bird" placeholder="A name, or a place: ponds" />
+    <p id="count" role="status"></p>
+    <ul id="birds"></ul>
+    <p id="status"></p>
+    <script type="module" src="output/js/index.js"></script>
+  </body>
+</html>

@@ -1,0 +1,5 @@
+// An `assert` given as a value says where it was given: what it's called with isn't known.
+f all(check, xs) = for x in xs { check(x) }
+all(assert, [true, 2 > 1])
+print("so far")
+all(assert, [true, 1 > 2])

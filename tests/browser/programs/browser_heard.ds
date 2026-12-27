@@ -1,0 +1,185 @@
+// Making sound with `new`, films by their parts, and what a page may listen to.
+use browser::{
+  window,
+  document,
+  OfflineAudioContext,
+  AudioContext,
+  AnalyserNode,
+  AudioBufferSourceNode,
+  ChannelMergerNode,
+  ChannelSplitterNode,
+  ConstantSourceNode,
+  ConvolverNode,
+  DelayNode,
+  DynamicsCompressorNode,
+  IIRFilterNode,
+  BiquadFilterNode,
+  PannerNode,
+  PeriodicWave,
+  StereoPannerNode,
+  WaveShaperNode,
+  OfflineAudioCompletionEvent,
+  MediaStream,
+  MediaStreamAudioDestinationNode,
+  MediaStreamAudioSourceNode,
+  MediaElementAudioSourceNode,
+  MediaStreamTrackEvent,
+  MediaSource,
+  URL,
+  AudioWorkletNode,
+  attempt,
+}
+
+let sound = OfflineAudioContext::new(2, 2048, 44100)
+let tone = ConstantSourceNode::new(sound, { offset: 0.5 })
+tone.onended = f(_) = print("ended")
+let analyser = AnalyserNode::new(sound, { fft_size: 32 })
+tone.connect(analyser)
+analyser.connect(sound.destination)
+tone.start()
+let under = ConstantSourceNode::new(sound, { offset: 0.25 })
+under.connect(analyser)
+under.start()
+tone.stop(0.01)
+let made = AudioBufferSourceNode::new(sound, { loop: true, detune: 100, playback_rate: 2 })
+print((made.detune.value, made.playback_rate.value, made.loop))
+print((
+  ChannelMergerNode::new(sound).number_of_inputs,
+  ChannelSplitterNode::new(sound, { number_of_outputs: 3 }).number_of_outputs,
+  ConvolverNode::new(sound).normalize,
+))
+print((
+  DelayNode::new(sound, { delay_time: 0.25 }).delay_time.value,
+  StereoPannerNode::new(sound, { pan: -1 }).pan.value,
+  WaveShaperNode::new(sound, { oversample: "2x" }).oversample,
+))
+let quieter = DynamicsCompressorNode::new(sound, { release: 0.5 })
+quieter.attack.value = 0.25
+print((quieter.attack.value, quieter.release.value))
+print((
+  IIRFilterNode::new(sound, { feedforward: [1], feedback: [1, 0.5] }).number_of_inputs,
+  BiquadFilterNode::new(sound, { detune: 5 }).detune.value,
+  PeriodicWave::new(sound, { real: [0, 1] }) is PeriodicWave,
+))
+let at = PannerNode::new(sound, {
+  position_x: 1,
+  position_y: 2,
+  position_z: 3,
+  orientation_x: 1,
+  cone_outer_angle: 90,
+  cone_outer_gain: 0.5,
+  rolloff_factor: 2,
+})
+print((
+  at.position_y.value,
+  at.position_z.value,
+  at.orientation_x.value,
+  at.orientation_y.value,
+  at.orientation_z.value,
+  at.cone_outer_angle,
+  at.cone_outer_gain,
+  at.rolloff_factor,
+))
+at.set_position(4, 5, 6)
+at.set_orientation(0, 1, 0)
+sound.listener.set_position(1, 1, 1)
+sound.listener.set_orientation(0, 0, -1, 0, 1, 0)
+print((at.position_x.value, at.orientation_y.value))
+let by_hand = sound.create_script_processor(256, 1, 1)
+print(by_hand.buffer_size)
+sound.onstatechange = f(_) = print(sound.state)
+let buffer = (await sound.start_rendering())?
+let loud = analyser.get_float_time_domain_data([0.0 as f32, 0])
+print((buffer.length, loud))
+print(
+  OfflineAudioCompletionEvent::new("complete", { rendered_buffer: buffer }).rendered_buffer
+    == buffer,
+)
+
+// Sound as it's heard, which waits for the reader.
+let live = AudioContext::new({ sample_rate: 44100 })
+print((live.base_latency >= 0, live.output_latency >= 0, live.get_output_timestamp() is object))
+let out = live.create_media_stream_destination()
+print((
+  out.stream.get_audio_tracks().length(),
+  MediaStreamAudioDestinationNode::new(live).stream.active,
+))
+let back = live.create_media_stream_source(out.stream)
+print((
+  back.media_stream == out.stream,
+  MediaStreamAudioSourceNode::new(live, { media_stream: out.stream }).media_stream == out.stream,
+))
+let player = document.create_element("audio")
+print((
+  live.create_media_element_source(player).media_element == player,
+  MediaElementAudioSourceNode::new(live, {
+    media_element: document.create_element("audio"),
+  }).number_of_outputs,
+))
+print((await live.suspend()) is Result::Ok)
+print(match attempt(f() = AudioWorkletNode::new(live, "none")) {
+  Result::Err { error } => error.name,
+  _ => "made",
+})
+
+// Tracks.
+let track = out.stream.get_audio_tracks().get(0).expect("one")
+let copy = track.clone()
+print((
+  track.kind,
+  copy.id == track.id,
+  track.label == "",
+  track.get_settings() is object,
+  track.get_constraints() is object,
+  track.get_capabilities() is object,
+  track.muted,
+))
+print((await copy.apply_constraints()) is Result::Ok)
+let stream = MediaStream::new([copy])
+stream.onaddtrack = f(_) = print("not for what a page adds")
+stream.add_track(track)
+print((
+  stream.get_tracks().length(),
+  MediaStreamTrackEvent::new("addtrack", { track: track }).track == track,
+))
+copy.stop()
+print(copy.ready_state)
+let devices = window.navigator.media_devices
+print((
+  devices.get_supported_constraints() is object,
+  (await devices.enumerate_devices()) is Result::Ok,
+))
+print((await devices.get_user_media({ audio: false })) is Result::Err)
+print((await live.close()) is Result::Ok)
+print(live.state)
+
+// A film given in parts.
+let film = document.create_element("video")
+let source = MediaSource::new()
+source.onsourceended = f(_) = print("whole")
+source.onsourceclose = f(_) = print("closed")
+source.onsourceopen = f(_) {
+  print((source.ready_state, source.source_buffers.length, source.active_source_buffers.length))
+  let parts = source.add_source_buffer("video/webm; codecs=\"vp8\"")
+  parts.mode = "segments"
+  parts.timestamp_offset = 1
+  parts.append_window_end = 9
+  parts.append_window_start = 0.5
+  print((
+    parts.mode,
+    parts.updating,
+    parts.buffered.length,
+    parts.timestamp_offset,
+    parts.append_window_start,
+    parts.append_window_end,
+  ))
+  source.duration = 5
+  source.set_live_seekable_range(1, 2)
+  source.clear_live_seekable_range()
+  print((source.duration, source.source_buffers.length))
+  parts.onupdatestart = f(_) = print("taking")
+  parts.onerror = f(_) = print("not a film")
+  parts.onupdateend = f(_) = print("taken")
+  parts.append_buffer(b"not a film at all")
+}
+film.src = URL::create_object_url(source)

@@ -1,0 +1,17 @@
+clicked click true
+told click
+true
+false
+told click
+(true, false)
+(1, 0)
+(20, true)
+("b", true, 1)
+(true, false)
+["class", "data-kind"]
+("gold", "background-color: gold; margin-top: 4px;")
+rgb(255, 215, 0)
+true
+Option::Some { value: "3" }
+Option::None
+("some words", 1)

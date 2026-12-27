@@ -75,7 +75,7 @@ pub struct Database {
   /// it's left out, and the checker reports it.
   misplaced_uses: Vec<TextRange>,
   /// What's wrong with `extern` blocks (docs/design/ffi.md), for the checker to report.
-  foreign_problems: Vec<ForeignProblem>,
+  pub(crate) foreign_problems: Vec<ForeignProblem>,
   /// The types defined twice in one place (see [`Database::twice_defined`]).
   twice_defined: Vec<TwiceDefined>,
   /// The functions C calls by their names (`export f`), in the order they're written.
@@ -104,6 +104,8 @@ pub struct Database {
   callbacks: Vec<crate::expr::CallbackSig>,
   /// It has an `extern` block: the prelude's part for them (`Ptr`) is added.
   pub(crate) has_extern: bool,
+  /// Whether it has an `extern "js"` block, whose promises can fail as the browser's do.
+  pub(crate) has_extern_js: bool,
   /// The prelude is being lowered: its `extern` block may use the runtime's functions.
   lowering_prelude: bool,
   /// The calls written inside an `unsafe` block, which may read raw memory.
@@ -152,6 +154,8 @@ pub struct Database {
   /// The name the function about to be lowered has, in place of its own: `T::g` for a
   /// type's function `g`.
   function_name: Option<String>,
+  /// For each name that may mean a built-in where it isn't called, the function it then gives.
+  pub(crate) built_ins_as_values: data_structures::FxHashMap<DatabaseIdx, DatabaseIdx>,
   /// For each call that may be of the built-in `assert`, what it then does (`crate::asserts`).
   pub(crate) asserts: data_structures::FxHashMap<DatabaseIdx, DatabaseIdx>,
   /// What becomes of the program's tests.
@@ -341,6 +345,24 @@ impl Database {
       })
   }
 
+  /// The types that the program implements the trait `name` for, as it writes them: at its top
+  /// level, and in blocks.
+  pub fn implemented_for<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
+    let in_blocks = self.exprs.iter().flat_map(|(_, expr)| match expr {
+      Expr::Block { stmts, .. } => stmts.as_slice(),
+      _ => &[],
+    });
+    let stmts = self.stmts.iter().map(|(_, stmt)| stmt).chain(in_blocks);
+    stmts.filter_map(move |stmt| match stmt {
+      Stmt::ImplDef {
+        trait_name,
+        for_type,
+        ..
+      } if trait_name == name => Some(for_type.as_str()),
+      _ => None,
+    })
+  }
+
   /// Whether the function `value` is a call through a C function pointer.
   fn calls_through(&self, value: DatabaseIdx) -> bool {
     match self.get_expr(&value) {
@@ -498,7 +520,8 @@ impl Database {
       let at_top = db
         .defs
         .get(name)
-        .is_some_and(|&at| matches!(db.stmts.get(at), Some((_, Stmt::FunctionDef { .. }))));
+        .and_then(|&at| db.stmts.get(at))
+        .is_some_and(|(_, stmt)| matches!(stmt, Stmt::FunctionDef { .. } | Stmt::Host { .. }));
       at_top || in_blocks.contains(name)
     };
     let found: Vec<(DatabaseIdx, String)> = self
@@ -850,7 +873,7 @@ impl Database {
         Stmt::StructDef { name, .. } => {
           self.define(name.clone(), stmt);
         }
-        Stmt::TraitDef { name, .. } => {
+        Stmt::TraitDef { name, .. } | Stmt::Host { name, .. } => {
           self.define(name.clone(), stmt);
         }
         // Keep every impl, in order, even a second one of the same trait for the same
@@ -885,6 +908,10 @@ impl Database {
       return self.lower_test(test);
     }
     if let ast::Stmt::Extern(block) = ast {
+      if block.is_js() {
+        self.has_extern_js = true;
+        return self.lower_extern_js(block);
+      }
       return self.lower_extern(block);
     }
     if let ast::Stmt::VariableDef(def) = &ast {
@@ -1434,6 +1461,16 @@ impl Database {
         let end = TextRange::default().end();
         Stmt::Expr(self.lower_guard(stmt, Some(GuardProblem::TopLevel), Vec::new(), false, end))
       }
+      ast::Stmt::Set(ast) => {
+        let target = self.lower_expr(ast.target());
+        let value = self.lower_expr(ast.value());
+        let span = ast.span();
+        Stmt::Expr(self.exprs.alloc(Expr::Set {
+          target,
+          value,
+          span,
+        }))
+      }
       // Only at the top level (`lower_stmts`).
       // (Tests are lowered before this, as several.)
       // An `export type` is read before (`check_foreign_names`): it defines nothing.
@@ -1622,12 +1659,8 @@ impl Database {
           ast,
         }),
         ast::Expr::VariableRef(ast) => {
-          let span = ast.span();
-          let idx = self.exprs.alloc(Expr::VariableRef {
-            var: ast.name(),
-            ast,
-          });
-          self.ref_expr_hir_idx_by_span.insert(span, idx);
+          let idx = self.lower_reference(ast);
+          self.lower_built_in_as_value(idx);
           idx
         }
         ast::Expr::PathExpr(ast) => {
@@ -2389,6 +2422,17 @@ impl Database {
     }
   }
 
+  /// A use of a name.
+  fn lower_reference(&mut self, ast: ast::expr::VariableRef) -> DatabaseIdx {
+    let span = ast.span();
+    let idx = self.exprs.alloc(Expr::VariableRef {
+      var: ast.name(),
+      ast,
+    });
+    self.ref_expr_hir_idx_by_span.insert(span, idx);
+    idx
+  }
+
   fn lower_function_call(&mut self, ast: ast::expr::FunctionCall) -> DatabaseIdx {
     let args = ast
       .args()
@@ -2398,7 +2442,10 @@ impl Database {
     let func = ast.func();
     match func {
       Some(func) => {
-        let func = self.lower_expr(Some(func));
+        let func = match func {
+          ast::Expr::VariableRef(ast) => self.lower_reference(ast),
+          func => self.lower_expr(Some(func)),
+        };
         let raw = match &self.exprs[func] {
           Expr::ObjectFieldAccess { field, .. } => {
             matches!(
@@ -2609,7 +2656,7 @@ impl Database {
     let mut defined: Vec<(String, TextRange)> = Vec::new();
     for stmt in root.stmts() {
       match stmt {
-        ast::Stmt::Extern(block) => {
+        ast::Stmt::Extern(block) if !block.is_js() => {
           for ty in block.types() {
             if let Some(name) = ty.name() {
               match ty.signature() {
@@ -2730,10 +2777,10 @@ impl Database {
         self.foreign_problems.push(ForeignProblem {
           span,
           message: format!(
-            "`{}` isn't a calling convention Duckstruct knows: only `\"c\"` is",
+            "`{}` isn't a language Duckstruct knows: only `\"c\"` and `\"js\"` are",
             abi
           ),
-          label: "not `\"c\"`".to_string(),
+          label: "not `\"c\"` or `\"js\"`".to_string(),
         });
         return Vec::new();
       }
@@ -4151,6 +4198,7 @@ impl Database {
       SyntaxKind::Minus => UnaryOp::Neg,
       SyntaxKind::Bang => UnaryOp::Not,
       SyntaxKind::Tilde => UnaryOp::BitNot,
+      SyntaxKind::Ellipsis => UnaryOp::Spread,
       _ => unreachable!(),
     };
 

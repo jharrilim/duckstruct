@@ -1,0 +1,75 @@
+// Bytes and arrays of numbers, which cross as the browser's buffers.
+use browser::{
+  document,
+  window,
+  ImageData,
+  AudioBuffer,
+  TextDecoder,
+  TextEncoder,
+  OffscreenCanvas,
+  FileReader,
+  Blob,
+  Response,
+  URLSearchParams,
+  CanvasRenderingContext2D,
+  WebGL2RenderingContext,
+}
+
+let text = TextEncoder::new().encode("hé")
+print(text.to_hex())
+print(TextDecoder::new().decode(text))
+print(TextDecoder::new("utf-16le").decode([104u16, 105u16]))
+
+let pixels = ImageData::new([255u8, 0u8, 0u8, 255u8, 0u8, 0u8, 255u8, 255u8].to_bytes(), 2)
+print((pixels.width, pixels.height, pixels.data.to_hex()))
+
+let canvas = document.create_element("canvas")
+canvas.width = 2
+canvas.height = 1
+match canvas.get_context("2d") {
+  Option::Some { value: CanvasRenderingContext2D c } => {
+    c.put_image_data(pixels, 0, 0)
+    print(c.get_image_data(1, 0, 1, 1).data.to_hex())
+    c.fill_style = "lime"
+    c.fill_rect(0, 0, 1, 1)
+    print(c.get_image_data(0, 0, 1, 1).data.to_hex())
+  },
+  _ => print("no canvas"),
+}
+
+let sound = AudioBuffer::new({ length: 4, sample_rate: 44100 })
+sound.copy_to_channel([0.5, 0.25], 0, 1)
+print(sound.get_channel_data(0))
+print(sound.copy_from_channel([9, 9], 0, 2))
+
+let random = window.crypto.get_random_values([0u32, 0u32])
+print((random.length(), random[0] != random[1]))
+print(window.crypto.subtle.digest("SHA-256", "abc".to_bytes()).await?.to_hex().slice(0, 16))
+
+// Numbers in a list of parts, each by its type.
+f size(part) = Blob::new([part]).size
+print(Blob::new([[1f32, 0f32]]).array_buffer().await?.to_hex())
+print((
+  size([1f32]),
+  size([1u16]),
+  size([1.5]),
+  size("abc"),
+  size([1u8, 2u8].to_bytes()),
+  size(Blob::new(["ab"])),
+))
+print(Blob::new(["a", [1u16], "b".to_bytes()]).size)
+let any = [1.5, 2.5]
+f go(x) = Response::new(x)
+print(go(any).array_buffer().await?.length())
+print(go("abc").text().await?)
+print(go(URLSearchParams::new(["a": "1"])).text().await?)
+print(URLSearchParams::new([("a", "1"), ("b", "2")]).to_string())
+
+// A reader's result may be text or bytes.
+let reader = FileReader::new()
+reader.onload = f(e) = match reader.result {
+  Option::Some { value: bytes b } => print(b.to_hex()),
+  Option::Some { value: string s } => print(s),
+  _ => print("nothing"),
+}
+reader.read_as_array_buffer(Blob::new(["abc"]))

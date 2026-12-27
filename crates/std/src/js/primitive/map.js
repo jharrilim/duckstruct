@@ -36,6 +36,20 @@ Duckstruct.Lib.Primitive.Map =
     // What struct a value is, where `traits.js` keeps it.
     var STRUCT = Symbol.for("duckstruct.struct");
 
+    // Whether `v` is JavaScript's own object, a page's element (see `values.js`), and which
+    // of them it is: each has a number, once it's asked for.
+    var numbers = new WeakMap();
+    var last = 0;
+    function isForeign(v) {
+      if (Array.isArray(v)) return false;
+      var of = Object.getPrototypeOf(v);
+      return of !== null && Object.getPrototypeOf(of) !== null;
+    }
+    function numberOf(v) {
+      if (!numbers.has(v)) numbers.set(v, ++last);
+      return numbers.get(v);
+    }
+
     // A key as text that only an equal one has: each part says what it is, and how long.
     function textOf(key) {
       switch (typeof key) {
@@ -54,6 +68,7 @@ Duckstruct.Lib.Primitive.Map =
         for (var i = 0; i < key.length; i++) text += String.fromCharCode(key[i]);
         return text;
       }
+      if (isForeign(key)) return "o" + numberOf(key) + ";";
       text = "{" + key[STRUCT] + "{";
       var fields = Object.keys(key).sort();
       for (var f = 0; f < fields.length; f++) text += fields[f] + ":" + textOf(key[fields[f]]);
@@ -129,6 +144,7 @@ Duckstruct.Lib.Primitive.Map =
         for (var i = 0; i < key.length; i++) hex += (key[i] < 16 ? "0" : "") + key[i].toString(16);
         return hex;
       }
+      if (isForeign(key)) return Object.prototype.toString.call(key).slice(8, -1);
       var name = String(key[STRUCT]).split("/").pop();
       // One in another may go on without end.
       if (within && Object.keys(key).length > 0) return name + " { ... }";
@@ -158,8 +174,7 @@ Duckstruct.Lib.Primitive.Map =
         var store = own(map);
         var at = placeOf(store, key);
         if (at === undefined) {
-          console.error("the map has no key " + shown(key, false));
-          process.exit(1);
+          Duckstruct.Lib.stop("the map has no key " + shown(key, false));
         }
         return store.entries[at].value;
       },

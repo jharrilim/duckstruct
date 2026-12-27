@@ -2,7 +2,7 @@ use crate::{parse_error::ParseError, parser::Parse};
 
 use super::event::Event;
 use lexer::Token;
-use syntax::Duckstruct;
+use syntax::{Duckstruct, SyntaxKind};
 
 use rowan::{GreenNodeBuilder, Language};
 use std::mem;
@@ -62,6 +62,12 @@ impl<'l, 'input> Sink<'l, 'input> {
           }
         }
         Event::AddToken => self.token(),
+        Event::AddName => {
+          let Token { text, .. } = self.tokens[self.cursor];
+          let name = Duckstruct::kind_to_raw(SyntaxKind::Identifier);
+          self.builder.token(name, text);
+          self.cursor += 1;
+        }
         Event::FinishNode => self.builder.finish_node(),
         Event::Error(error) => self.errors.push(error),
         Event::Placeholder => {}

@@ -1,0 +1,249 @@
+// More of the tree: what has a namespace, ranges by their ends, walking each way, and asking by XPath.
+use browser::{
+  document,
+  Document,
+  DocumentFragment,
+  Comment,
+  Text,
+  Range,
+  StaticRange,
+  NodeFilter,
+  XPathResult,
+  XPathEvaluator,
+  Event,
+  CustomEvent,
+  AbortController,
+  attempt,
+  MutationObserver,
+}
+
+f same(found, one) = match found { Option::Some { value } => value == one, _ => false }
+let body = document.body.expect("a page has one")
+let box = document.create_element("div")
+box.inner_html = "<p id=one class='x y'>a</p><p id=two name=n>b<b>c</b></p><i>d</i>"
+body.append(box)
+
+// Names in a namespace.
+let ns = "http://example.com/birds"
+let made = document.implementation.create_document(
+  ns,
+  "b:birds",
+  document.implementation.create_document_type("birds", "public", "system"),
+)
+let top = made.document_element.expect("birds")
+print((
+  top.prefix,
+  top.local_name,
+  top.namespace_uri,
+  made.doctype.expect("one").public_id,
+  made.doctype.expect("one").system_id,
+))
+top.set_attribute_ns(ns, "b:legs", "2")
+print((
+  top.get_attribute_ns(ns, "legs"),
+  top.has_attribute_ns(ns, "legs"),
+  top.has_attribute_ns(Option::None, "legs"),
+))
+let legs = top.get_attribute_node_ns(ns, "legs").expect("some")
+print((legs.prefix, legs.local_name, legs.namespace_uri))
+print((top.lookup_prefix(ns), top.lookup_namespace_uri("b"), top.is_default_namespace(ns)))
+top.remove_attribute_ns(ns, "legs")
+let wings = made.create_attribute_ns(ns, "b:wings")
+wings.value = "2"
+print((top.set_attribute_node_ns(wings), top.attributes.length))
+top.append(made.create_element_ns(ns, "b:egg"), made.create_cdata_section("<raw>"))
+print((
+  made.get_elements_by_tag_name_ns(ns, "egg").length,
+  top.get_elements_by_tag_name_ns("*", "egg").length,
+  top.text_content,
+))
+
+// Attributes as nodes.
+let one = document.get_element_by_id("one").expect("made")
+let attributes = one.attributes
+print((
+  attributes.length,
+  attributes.item(0).expect("id").name,
+  attributes.get_named_item("class").expect("x y").value,
+))
+let title = document.create_attribute("title")
+title.value = "t"
+let _ = attributes.set_named_item(title)
+print((
+  one.get_attribute("title"),
+  attributes.remove_named_item("title").value,
+  one.has_attribute("title"),
+))
+let lang = document.create_attribute("lang")
+let _ = one.set_attribute_node(lang)
+print((
+  one.has_attribute("lang"),
+  one.remove_attribute_node(lang) == lang,
+  one.webkit_matches_selector("#one"),
+))
+
+// Making them with `new`.
+let text = Text::new("text")
+let part = DocumentFragment::new()
+part.append(text, Comment::new("note"))
+print((
+  part.child_nodes.length,
+  text.node_value,
+  Document::new().child_nodes.length,
+  document.create_document_fragment().child_nodes.length,
+))
+text.node_value = "other"
+print((
+  part.first_child.expect("text").text_content,
+  part.remove_child(text) == text,
+  part.child_nodes.length,
+))
+print((
+  document.get_elements_by_class_name("y").length,
+  document.get_elements_by_tag_name("i").length,
+  document.get_elements_by_name("n").length,
+))
+print((
+  box.children.named_item("two") is Option::Some,
+  box.base_uri == document.base_uri,
+  document.charset == document.input_encoding,
+))
+let words = one.class_list
+print((
+  words.item(1),
+  document.create_element("iframe").sandbox.supports("allow-scripts"),
+  document.create_element("a").rel_list.supports("nonsense"),
+))
+
+// Ranges by their ends.
+let two = document.get_element_by_id("two").expect("made")
+let first = one.first_child.expect("a")
+let range = Range::new()
+range.set_start_before(one)
+range.set_end_after(one)
+print((
+  range.start_offset,
+  range.end_offset,
+  range.intersects_node(one),
+  range.intersects_node(two),
+  range.is_point_in_range(first, 0),
+))
+range.set_start_after(one)
+range.set_end(two, 1)
+print((range.to_string(), range.clone_contents().text_content, range.compare_point(first, 0)))
+let copy = range.clone_range()
+copy.collapse(true)
+print((
+  copy.collapsed,
+  copy.compare_boundary_points(Range::START_TO_START, range),
+  copy.compare_boundary_points(Range::END_TO_END, range),
+))
+copy.set_end_before(two)
+print(copy.create_contextual_fragment("<u>u</u>").child_nodes.length)
+range.delete_contents()
+print(box.inner_html)
+let fixed =
+  StaticRange::new({ start_container: box, start_offset: 0, end_container: box, end_offset: 1 })
+print((fixed.collapsed, fixed.end_offset, same(Option::Some { value: fixed.start_container }, box)))
+
+// Walking each way.
+let walker = document.create_tree_walker(box, NodeFilter::SHOW_ELEMENT)
+print((
+  walker.first_child().expect("p").node_name,
+  walker.next_sibling().expect("p").node_name,
+  walker.last_child().expect("b").node_name,
+))
+print((
+  walker.parent_node().expect("p").node_name,
+  walker.previous_sibling().expect("p").node_name,
+  walker.previous_node().expect("box").node_name,
+  walker.filter,
+))
+let nodes = document.create_node_iterator(box, NodeFilter::SHOW_TEXT)
+let _ = nodes.next_node()
+print((
+  nodes.root == box,
+  nodes.reference_node == first,
+  nodes.pointer_before_reference_node,
+  nodes.what_to_show,
+  nodes.filter,
+))
+nodes.detach()
+
+// XPath.
+let asks = XPathEvaluator::new()
+let found = asks.create_expression("p").evaluate(box, XPathResult::ORDERED_NODE_ITERATOR_TYPE)
+print((
+  found.iterate_next().expect("one").node_name,
+  found.invalid_iterator_state,
+  found.iterate_next() is Option::Some,
+  found.iterate_next(),
+))
+print((
+  asks.evaluate("count(p) = 2", box, Option::None, XPathResult::BOOLEAN_TYPE).boolean_value,
+  asks.evaluate("string(p)", box, Option::None, XPathResult::STRING_TYPE).string_value,
+))
+print(
+  asks
+    .evaluate("i", box, Option::None, XPathResult::FIRST_ORDERED_NODE_TYPE).single_node_value
+    .expect("i").text_content,
+)
+
+// Events, a little more.
+let told = f(e: Event) =
+  print((e.type, e.time_stamp > 0, same(e.src_element, one), e.cancel_bubble))
+let hear = f(e: Event) = told(e)
+one.add_event_listener("x", hear)
+let _ = one.dispatch_event(Event::new("x"))
+one.remove_event_listener("x", hear)
+let _ = one.dispatch_event(Event::new("x"))
+let older = document.create_event("CustomEvent")
+match older {
+  CustomEvent c => { c.init_custom_event("y", true, true, [1]); print((c.type, c.detail)) },
+  _ => print("another"),
+}
+let stop = AbortController::new()
+print(attempt(f() = stop.signal.throw_if_aborted()) is Result::Ok)
+stop.abort()
+print(match attempt(f() = stop.signal.throw_if_aborted()) {
+  Result::Err { error } => error.name,
+  _ => "went on",
+})
+
+// A place in a shadow that's given what it holds.
+let host = document.create_element("div")
+host.append(document.create_element("i"))
+let shadow = host.attach_shadow({
+  mode: "closed",
+  slot_assignment: "manual",
+  serializable: true,
+  clonable: true,
+})
+let slot = document.create_element("slot")
+shadow.append(slot)
+slot.assign(host.first_element_child.expect("i"))
+print((
+  slot.assigned_elements().length(),
+  shadow.slot_assignment,
+  shadow.serializable,
+  shadow.clonable,
+  host.shadow_root,
+))
+print(host.get_html({ serializable_shadow_roots: true }))
+shadow.onslotchange = f(_) = print("slotted")
+slot.assign()
+
+// What changed around it.
+let seen = MutationObserver::new(f(_) {})
+seen.observe(box, { child_list: true, attributes: true, subtree: true })
+one.after("new")
+one.set_attribute_ns(ns, "b:seen", "yes")
+for record in seen.take_records() {
+  print((
+    record.type,
+    record.target == box,
+    same(record.previous_sibling, one),
+    same(record.next_sibling, two),
+    record.attribute_namespace,
+  ))
+}

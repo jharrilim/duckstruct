@@ -1,0 +1,14 @@
+// A number written in an array beside what isn't one is what the array is declared to hold.
+f count(xs: [f64 | string]) = xs.length()
+f first(xs: [f64 | string]) = match xs[0] { f64 n => n / 2, _ => 0.0 }
+let ys: [f64 | string] = [1, "b"]
+let shapes: [f64 | { x: f64 }] = [2.5, { x: 1 }, 3]
+print((count([2, "a"]), first([3, "a"]), first(["a", 3]), ys, shapes))
+for y in ys { print(match y { f64 n => n / 2, _ => 0.25 }) }
+for s in shapes { print(match s { f64 n => n / 2, _ => s.x / 2 }) }
+
+// And without being told, an `i32`.
+let either = [7, "b", 8]
+for e in either { print(match e { i32 n => n / 2, _ => 0 }) }
+let longer: [i64 | boolean] = [9007199254740993, true, 1]
+print(longer)

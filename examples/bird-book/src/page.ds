@@ -1,0 +1,55 @@
+// The birds in the page, and what's asked for, which is in the page's address: a search can be
+// sent to someone, and the back button goes to the one before.
+
+use browser::{ document, window, URL, Element, HTMLInputElement, HTMLElement }
+use birds::{ Bird, found }
+
+f by_id(id: string): Element = document.get_element_by_id(id).expect("the page has no #${id}")
+
+pub f say(text: string) { by_id("status").text_content = text }
+
+f asked(): string = match URL::new(window.location.href).search_params.get("q") {
+  Option::Some { value } => value,
+  Option::None => "",
+}
+
+pub f show(birds: [Bird]) = match by_id("search") {
+  HTMLInputElement search => searching(birds, search),
+  _ => print("#search isn't an input"),
+}
+
+f searching(birds: [Bird], search: HTMLInputElement) {
+  search.value = asked()
+  draw(found(birds, asked()))
+
+  search.add_event_listener("input", f() = draw(found(birds, search.value)))
+  // Enter, or leaving the box, puts it in the address: not each letter, or going back would go
+  // through them all.
+  search.add_event_listener("change", f() {
+    let url = URL::new(window.location.href)
+    url.search_params.set("q", search.value)
+    window.history.push_state({}, "", url.href)
+  })
+  window.add_event_listener("popstate", f() {
+    search.value = asked()
+    draw(found(birds, asked()))
+  })
+}
+
+f draw(birds: [Bird]) {
+  let list = by_id("birds")
+  list.replace_children()
+  for bird in birds { list.append(card(bird)) }
+  by_id("count").text_content =
+    if birds.length() == 1 { "1 bird" } else { "${birds.length()} birds" }
+}
+
+f card(bird: Bird): HTMLElement {
+  let name = document.create_element("strong")
+  name.text_content = bird.name
+  let latin = document.create_element("em")
+  latin.text_content = bird.latin
+  let card = document.create_element("li")
+  card.append(name, " ", latin, " ${bird.length} cm, in ${bird.places.join(", ")}")
+  card
+}

@@ -21,6 +21,8 @@ pub enum Stmt {
   Test(TestStatement),
   /// `extern "c" { ... }`: foreign functions (docs/design/ffi.md).
   Extern(ExternBlock),
+  /// `object.property = value` (docs/design/browser.md).
+  Set(SetStatement),
   /// `export type cname = Type`: a type C holds as a handle (docs/design/ffi.md, phase 4).
   ExportType(ExportType),
   Expr(Expr),
@@ -41,6 +43,7 @@ impl Stmt {
       SyntaxKind::GuardStatement => Self::Guard(Guard(node)),
       SyntaxKind::TestStatement => Self::Test(TestStatement(node)),
       SyntaxKind::ExternBlock => Self::Extern(ExternBlock(node)),
+      SyntaxKind::SetStatement => Self::Set(SetStatement(node)),
       SyntaxKind::ExportType => Self::ExportType(ExportType(node)),
       _ => Self::Expr(Expr::cast(node)?),
     };
@@ -60,6 +63,7 @@ impl Stmt {
       Stmt::Guard(guard) => guard.condition(),
       Stmt::Test(test) => test.body().map(Expr::Function).or_else(|| test.call()),
       Stmt::Extern(_) | Stmt::ExportType(_) => None,
+      Stmt::Set(set) => set.value(),
       Stmt::Expr(expr) => Some(expr.clone()),
     }
   }
@@ -103,6 +107,22 @@ impl ExternBlock {
       .map(|t| (unquoted(&t), t.text_range()))
   }
 
+  /// Whether it's `pub`: others can use what it declares.
+  pub fn is_pub(&self) -> bool {
+    let first = self.0.first_token();
+    first.is_some_and(|t| t.kind() == SyntaxKind::Pub)
+  }
+
+  /// Whether it's `extern "js"`.
+  pub fn is_js(&self) -> bool {
+    self.abi().is_some_and(|(abi, _)| abi == "js")
+  }
+
+  /// Each `let name: Type` of an `extern "js"` block.
+  pub fn lets(&self) -> impl Iterator<Item = ExternProperty> {
+    properties(&self.0)
+  }
+
   pub fn functions(&self) -> impl Iterator<Item = ExternFunction> {
     self
       .0
@@ -130,6 +150,93 @@ impl ExternBlock {
       .children()
       .filter(|c| c.kind() == SyntaxKind::ExternType)
       .map(ExternType)
+  }
+
+  pub fn span(&self) -> TextRange {
+    crate::span_of(&self.0)
+  }
+}
+
+fn properties(node: &SyntaxNode) -> impl Iterator<Item = ExternProperty> {
+  let children = node.children();
+  let found = children.filter(|c| c.kind() == SyntaxKind::ExternProperty);
+  found.map(ExternProperty)
+}
+
+/// The text after `= `, in an `extern` block's item, and where.
+fn symbol_of(node: &SyntaxNode) -> Option<(String, TextRange)> {
+  let mut children = node.children();
+  let symbol = children.find(|c| c.kind() == SyntaxKind::ExternSymbol)?;
+  symbol
+    .children_with_tokens()
+    .filter_map(SyntaxElement::into_token)
+    .find(|t| t.kind() == SyntaxKind::String)
+    .map(|t| (unquoted(&t), t.text_range()))
+}
+
+/// `name: Type` or `let name: Type` in a type of an `extern "js"` block, or the block itself.
+#[derive(Debug, Clone)]
+pub struct ExternProperty(SyntaxNode);
+
+impl ExternProperty {
+  pub fn name(&self) -> Option<SyntaxToken> {
+    let mut tokens = self
+      .0
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token);
+    tokens.find(|t| t.kind() == SyntaxKind::Identifier)
+  }
+
+  /// Whether it may not be there: `name?: Type`.
+  pub fn is_optional(&self) -> bool {
+    let mut children = self.0.children();
+    children.any(|c| c.kind() == SyntaxKind::ExternOptional)
+  }
+
+  /// Whether it's the type's own, `let ::name: Type`, rather than of each of its values.
+  pub fn is_of_type(&self) -> bool {
+    let mut tokens = self.0.children_with_tokens();
+    tokens.any(|t| t.kind() == SyntaxKind::DoubleColon)
+  }
+
+  /// Whether it's a `let`, which is only read.
+  pub fn is_let(&self) -> bool {
+    let first = self.0.first_token();
+    first.is_some_and(|t| t.kind() == SyntaxKind::Let)
+  }
+
+  pub fn ty(&self) -> Option<crate::ty::TypeExpr> {
+    annotated(&self.0)
+  }
+
+  /// What JavaScript calls it, when that's another name.
+  pub fn symbol(&self) -> Option<(String, TextRange)> {
+    symbol_of(&self.0)
+  }
+
+  pub fn span(&self) -> TextRange {
+    crate::span_of(&self.0)
+  }
+}
+
+/// The type after the first `:` right inside `node`.
+fn annotated(node: &SyntaxNode) -> Option<crate::ty::TypeExpr> {
+  let mut children = node.children();
+  let annotation = children.find(|c| c.kind() == SyntaxKind::TypeAnnotation)?;
+  annotation.children().find_map(crate::ty::TypeExpr::cast)
+}
+
+/// `target = value`.
+#[derive(Debug, Clone)]
+pub struct SetStatement(SyntaxNode);
+
+impl SetStatement {
+  pub fn target(&self) -> Option<Expr> {
+    self.0.children().find_map(Expr::cast)
+  }
+
+  pub fn value(&self) -> Option<Expr> {
+    self.0.children().filter_map(Expr::cast).nth(1)
   }
 
   pub fn span(&self) -> TextRange {
@@ -208,6 +315,78 @@ impl ExternType {
       .find(|t| t.kind() == SyntaxKind::Identifier)
   }
 
+  /// What it inherits from, in an `extern "js"` block: `Node` in `type Element: Node { ... }`.
+  pub fn parent(&self) -> Option<crate::ty::TypeExpr> {
+    annotated(&self.0)
+  }
+
+  /// What JavaScript calls it, when that's another name: `type Module = "WebAssembly.Module" { ... }`.
+  pub fn symbol(&self) -> Option<(String, TextRange)> {
+    symbol_of(&self.0)
+  }
+
+  fn after_equals(&self) -> impl Iterator<Item = SyntaxElement> {
+    let all = self.0.children_with_tokens();
+    all
+      .skip_while(|t| t.kind() != SyntaxKind::Equals)
+      .skip(1)
+      .filter(|t| {
+        !matches!(
+          t.kind(),
+          SyntaxKind::Whitespace | SyntaxKind::Comment | SyntaxKind::CommentEnd
+        )
+      })
+  }
+
+  /// Whether it's options, `type Name = { ... }`: its properties are what they may be.
+  pub fn is_options(&self) -> bool {
+    let first = self.after_equals().next();
+    first.is_some_and(|t| t.kind() == SyntaxKind::LeftBrace)
+  }
+
+  /// For `type Name = "one" | "other"`, the strings.
+  pub fn words(&self) -> Option<Vec<String>> {
+    let strings = self.after_equals().filter_map(SyntaxElement::into_token);
+    let strings = strings.filter(|t| t.kind() == SyntaxKind::String);
+    let words: Vec<String> = strings.map(|t| unquoted(&t)).collect();
+    (!words.is_empty()).then_some(words)
+  }
+
+  /// For `type Name = Type`, that type.
+  pub fn crosses_as(&self) -> Option<crate::ty::TypeExpr> {
+    let first = self.after_equals().next()?;
+    crate::ty::TypeExpr::cast(first.into_node()?)
+  }
+
+  /// Its properties, in an `extern "js"` block.
+  pub fn properties(&self) -> impl Iterator<Item = ExternProperty> {
+    properties(&self.0)
+  }
+
+  /// Its functions, in one.
+  pub fn functions(&self) -> impl Iterator<Item = ExternFunction> {
+    let children = self.0.children();
+    let found = children.filter(|c| c.kind() == SyntaxKind::ExternFunction);
+    found.map(ExternFunction)
+  }
+
+  /// For `type Name = match { "name" => Type, _ => Type }`, each string and its type; `None`
+  /// stands for any other.
+  pub fn cases(&self) -> Option<Vec<(Option<String>, crate::ty::TypeExpr)>> {
+    let mut tokens = self.0.children_with_tokens();
+    tokens.find(|t| t.kind() == SyntaxKind::Match)?;
+    let children = self.0.children();
+    let cases = children.filter(|c| c.kind() == SyntaxKind::ExternCase);
+    let cases = cases.filter_map(|case| {
+      let ty = case.children().find_map(crate::ty::TypeExpr::cast)?;
+      let name = case
+        .first_token()
+        .filter(|t| t.kind() == SyntaxKind::String);
+      Some((name.map(|t| unquoted(&t)), ty))
+    });
+    Some(cases.collect())
+  }
+
   /// For `type Name = f(params): Type`, a C function pointer's type: its signature, a C
   /// function without a name.
   pub fn signature(&self) -> Option<ExternFunction> {
@@ -243,17 +422,37 @@ impl ExternFunction {
     param_modes(&self.0)
   }
 
+  /// For each parameter, whether it can be left out (`name?: Type`) and whether it takes any
+  /// number of arguments (`name: ...Type`), in an `extern "js"` block.
+  pub fn takes(&self) -> Vec<(bool, bool)> {
+    let mut children = self.0.children();
+    let list = children.find(|c| c.kind() == SyntaxKind::ArgumentList);
+    let mut out: Vec<(bool, bool)> = Vec::new();
+    for child in list.into_iter().flat_map(|list| list.children()) {
+      match child.kind() {
+        _ if crate::ty::is_parameter(&child) => out.push((false, false)),
+        SyntaxKind::ExternOptional => {
+          if let Some(last) = out.last_mut() {
+            last.0 = true;
+          }
+        }
+        SyntaxKind::TypeAnnotation => {
+          let any = child
+            .children()
+            .any(|c| c.kind() == SyntaxKind::ExternVariadic);
+          if let Some(last) = out.last_mut() {
+            last.1 = any;
+          }
+        }
+        _ => {}
+      }
+    }
+    out
+  }
+
   /// The C symbol it's written to call, when that isn't its name, and where.
   pub fn symbol(&self) -> Option<(String, TextRange)> {
-    let symbol = self
-      .0
-      .children()
-      .find(|c| c.kind() == SyntaxKind::ExternSymbol)?;
-    symbol
-      .children_with_tokens()
-      .filter_map(SyntaxElement::into_token)
-      .find(|t| t.kind() == SyntaxKind::String)
-      .map(|t| (unquoted(&t), t.text_range()))
+    symbol_of(&self.0)
   }
 
   pub fn span(&self) -> TextRange {

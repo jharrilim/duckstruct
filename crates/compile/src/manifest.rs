@@ -149,6 +149,12 @@ pub struct Manifest {
   /// Optional `[libraries]`, read by `libraries::tables`.
   #[serde(default)]
   pub libraries: Option<toml::Value>,
+  /// Optional `[packages]`, read by `packages::places`.
+  #[serde(default)]
+  pub packages: Option<toml::Value>,
+  /// Optional `[workers]`, read by `workers::workers`.
+  #[serde(default)]
+  pub workers: Option<toml::Value>,
 }
 
 impl Manifest {

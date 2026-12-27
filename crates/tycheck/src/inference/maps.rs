@@ -121,6 +121,8 @@ impl TyCheck {
       Ty::Number(..) | Ty::String(_) | Ty::Boolean(_) | Ty::Bytes(_) => None,
       // Not known yet, or already reported.
       Ty::Never | Ty::Generic | Ty::Param(_) | Ty::Error => None,
+      // Told apart by which one it is.
+      Ty::Host(_) => None,
       ty if crate::vectors::vector_of(ty).is_some() || crate::vectors::mask_of(ty).is_some() => {
         Some(None)
       }

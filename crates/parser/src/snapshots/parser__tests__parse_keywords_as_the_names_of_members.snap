@@ -1,0 +1,63 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "cache.match(a.in, { in: 1, f: 2 }.f)\na.as.type"
+---
+Root@0..46
+  FunctionCallExpression@0..37
+    ObjectFieldAccessExpression@0..11
+      VariableReference@0..5
+        Identifier@0..5 "cache"
+      Period@5..6 "."
+      ObjectFieldKey@6..11
+        Identifier@6..11 "match"
+    ArgumentList@11..37
+      LeftParenthesis@11..12 "("
+      ObjectFieldAccessExpression@12..16
+        VariableReference@12..13
+          Identifier@12..13 "a"
+        Period@13..14 "."
+        ObjectFieldKey@14..16
+          Identifier@14..16 "in"
+      Comma@16..17 ","
+      Whitespace@17..18 " "
+      ObjectFieldAccessExpression@18..35
+        ObjectExpression@18..33
+          LeftBrace@18..19 "{"
+          Whitespace@19..20 " "
+          ObjectField@20..25
+            ObjectFieldKey@20..22
+              Identifier@20..22 "in"
+            Colon@22..23 ":"
+            Whitespace@23..24 " "
+            ObjectFieldValue@24..25
+              Number@24..25
+                Number@24..25 "1"
+          Comma@25..26 ","
+          Whitespace@26..27 " "
+          ObjectField@27..32
+            ObjectFieldKey@27..28
+              Identifier@27..28 "f"
+            Colon@28..29 ":"
+            Whitespace@29..30 " "
+            ObjectFieldValue@30..32
+              Number@30..32
+                Number@30..31 "2"
+                Whitespace@31..32 " "
+          RightBrace@32..33 "}"
+        Period@33..34 "."
+        ObjectFieldKey@34..35
+          Identifier@34..35 "f"
+      RightParenthesis@35..36 ")"
+      Whitespace@36..37 "\n"
+  ObjectFieldAccessExpression@37..46
+    ObjectFieldAccessExpression@37..41
+      VariableReference@37..38
+        Identifier@37..38 "a"
+      Period@38..39 "."
+      ObjectFieldKey@39..41
+        Identifier@39..41 "as"
+    Period@41..42 "."
+    ObjectFieldKey@42..46
+      Identifier@42..46 "type"

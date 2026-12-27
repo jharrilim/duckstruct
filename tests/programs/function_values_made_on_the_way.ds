@@ -1,0 +1,7 @@
+// skip-llvm: a function that calls itself with a new closure each time has no end to its versions there
+// Called again and again, with functions made on the way: the last divides as an `i32` does.
+struct Input { n: i32 }
+let input = Input::decode("{\"n\": 7}")?
+
+f product(so_far, a) = if a == 0 { so_far(1) } else { product(f(b) = so_far(b * a), a - 1) }
+print(product(f(a) = a / 11, input.n))

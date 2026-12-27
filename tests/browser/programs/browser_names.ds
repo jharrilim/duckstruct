@@ -1,0 +1,76 @@
+// A browser object's names are the browser's in the output, and a struct's its own, wherever
+// the two go through the same code.
+use browser::{ document, window, Element, Event, MouseEvent }
+use time
+
+struct Fake { text_content: string, id: string }
+
+let el = document.create_element("p")
+el.text_content = "real"
+el.id = "p1"
+let fake = Fake { text_content: "fake", id: "f1" }
+
+// A parameter without a type.
+f label(x) = x.text_content
+f within(x) = "<${label(x)}>"
+print((label(el), label(fake), within(el), within(fake)))
+
+// A function given as a value.
+f call(by, x) = by(x)
+print((call(label, el), call(label, fake)))
+for x in [el, document.create_element("b")] { print(x.tag_name) }
+
+// One that awaits.
+f later(x) { time::sleep(1).await; x.text_content }
+print((later(el).await, later(fake).await))
+
+// Kept in a struct, an object and an array.
+struct Labels { of: f(Element): string }
+let labels = Labels { of: label }
+let kept = { by: label, on: el }
+let either = [label]
+print((labels.of(el), kept.by(el), kept.by(fake), kept.on.text_content))
+print((either[0](el), either[0](fake)))
+
+// Set, too, and called.
+f rename(x, to: string) { x.class_name = to; x.class_name }
+print(rename(el, "wide"))
+f attribute(x, name: string) = x.get_attribute(name)
+print(attribute(el, "class") is Option::Some)
+print(attribute(el, "title") is Option::Some)
+
+// What a trait's type has is its own, though it holds a browser object.
+trait Shown { f shown(self): string }
+struct Card { el: Element }
+struct Note { text_content: string }
+impl Shown for Card { f shown(self) = self.el.text_content }
+impl Shown for Note { f shown(self) = self.text_content }
+let all: [Shown] = [Card { el: el }, Note { text_content: "note" }]
+for one in all { print(one.shown()) }
+
+// An event, through handlers written every way.
+f told(e) = print("${e.type}, ${e.default_prevented}")
+f stop(e) { e.prevent_default(); told(e) }
+struct Holder { run: f(MouseEvent) }
+let holder = Holder { run: f(e) = print("at ${e.client_x}") }
+el.add_event_listener("click", told)
+el.add_event_listener("click", stop)
+el.add_event_listener("click", holder.run)
+el.add_event_listener("click", f() = print("no parameters"))
+el.click()
+
+// The one taken away is the one that was given.
+el.remove_event_listener("click", told)
+el.remove_event_listener("click", stop)
+el.click()
+
+f listen(to, type, go) = to.add_event_listener(type, go)
+listen(el, "x-own", f(e) = print("own ${e.type}"))
+print(el.dispatch_event(Event::new("x-own")))
+
+f slowly(e) { time::sleep(1).await; print("slowly ${e.type}") }
+el.add_event_listener("x-slow", slowly)
+el.dispatch_event(Event::new("x-slow"))
+time::sleep(50).await
+
+print(window.document == document)

@@ -1,0 +1,35 @@
+// Birds, and finding them by what's typed. It knows nothing of where they come from.
+
+pub struct Bird { name: string, latin: string, length: f64, places: [string] }
+
+// All that's in the file.
+pub struct Book { birds: [Bird] }
+
+// The birds with every word of `asked` somewhere in them, those with it in their names first.
+pub f found(birds: [Bird], asked: string): [Bird] {
+  let words = asked.to_lowercase().words()
+  let all = for bird in birds where words.all(f(w) = about(bird).contains(w)) { bird }
+  let named = f(bird: Bird) = words.all(f(w) = bird.name.to_lowercase().contains(w))
+  all.sort_by(f(bird) = if named(bird) { 0 } else { 1 })
+}
+
+f about(bird: Bird): string = "${bird.name} ${bird.latin} ${bird.places.join(" ")}".to_lowercase()
+
+let some = [
+  Bird { name: "Mallard", latin: "Anas platyrhynchos", length: 58, places: ["ponds", "rivers"] },
+  Bird { name: "Moorhen", latin: "Gallinula chloropus", length: 33, places: ["ponds"] },
+  Bird { name: "River warbler", latin: "Locustella fluviatilis", length: 15, places: ["woods"] },
+]
+
+f names(birds: [Bird]): string = (for bird in birds { bird.name }).join(", ")
+
+test "birds are found by any part of them" {
+  assert(names(found(some, "")) == "Mallard, Moorhen, River warbler")
+  assert(names(found(some, "PONDS")) == "Mallard, Moorhen")
+  assert(names(found(some, "ponds gall")) == "Moorhen")
+  assert(found(some, "ponds eagle").length() == 0)
+}
+
+test "those with it in their names come first" {
+  assert(names(found(some, "river")) == "River warbler, Mallard")
+}

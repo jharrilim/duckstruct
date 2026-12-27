@@ -262,6 +262,11 @@ impl TyCheck {
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
     let expr = self.infer_expr(scope, expr, module_map);
+    if matches!(op, hir::UnaryOp::Spread) {
+      let ty = self.ty_db.expr(&expr).ty();
+      let op = op.into();
+      return self.ty_db.alloc(TypedExpr::Unary { op, expr, ty });
+    }
     if matches!(op, hir::UnaryOp::Neg) {
       if let Some(own) = self.infer_own_negation(scope, expr, ast, module_map) {
         return own;
@@ -310,6 +315,7 @@ impl TyCheck {
       return Ty::union(results);
     }
     match op {
+      hir::UnaryOp::Spread => expr_ty,
       hir::UnaryOp::Neg => match expr_ty {
         Ty::Number(t, _) if !t.is_signed() => {
           self.diagnostics.push(
@@ -488,7 +494,13 @@ impl TyCheck {
         self.push_operand_error(op, &lhs_ty, &rhs_ty, ast);
         return self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty: Ty::Error });
       }
-      if matches!(op, hir::BinaryOp::Eq | hir::BinaryOp::Neq) && Self::never_equal(&lhs_ty, &rhs_ty) {
+      // (Any value of JavaScript's may be either.)
+      let any = |ty: &Ty| ty.each().iter().any(|t| self.host_of_any_kind(t));
+      if matches!(op, hir::BinaryOp::Eq | hir::BinaryOp::Neq)
+        && Self::never_equal(&lhs_ty, &rhs_ty)
+        && !any(&lhs_ty)
+        && !any(&rhs_ty)
+      {
         let is_eq = matches!(op, hir::BinaryOp::Eq);
         self.diagnostics.push(
           diagnostics::Diagnostic::warning(
@@ -658,6 +670,7 @@ impl TyCheck {
         (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
         // Two channels are equal when they're the same one, which only running tells.
         (Ty::Channel(_), Ty::Channel(_)) => Ty::Boolean(None),
+        (Ty::Host(_), Ty::Host(_)) => Ty::Boolean(None),
         // Tuples, element by element, likewise; ones of other lengths never are equal.
         (lhs @ Ty::Tuple(_), rhs @ Ty::Tuple(_)) => Ty::Boolean(lhs.equal_values(&rhs)),
         // Functions, and instances of one struct, are compared when the program runs.
@@ -669,6 +682,7 @@ impl TyCheck {
         (Ty::Trait(_), _) | (_, Ty::Trait(_)) => Ty::Boolean(None),
         // An unknown side might hold anything, so equality can't be decided yet.
         (Ty::Generic, _) | (_, Ty::Generic) => Ty::Boolean(None),
+        (lhs, rhs) if self.host_of_any_kind(&lhs) || self.host_of_any_kind(&rhs) => Ty::Boolean(None),
         _ => Ty::Boolean(Some(false)),
       },
       hir::BinaryOp::Neq => match (lhs_ty, rhs_ty) {
@@ -684,6 +698,7 @@ impl TyCheck {
         (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
         // Two channels are equal when they're the same one, which only running tells.
         (Ty::Channel(_), Ty::Channel(_)) => Ty::Boolean(None),
+        (Ty::Host(_), Ty::Host(_)) => Ty::Boolean(None),
         // Tuples, element by element, likewise; ones of other lengths never are equal.
         (lhs @ Ty::Tuple(_), rhs @ Ty::Tuple(_)) => Ty::Boolean(lhs.equal_values(&rhs).map(|equal| !equal)),
         // Functions, and instances of one struct, are compared when the program runs.
@@ -694,6 +709,7 @@ impl TyCheck {
         (Ty::Object(_) | Ty::Instance(..) | Ty::Trait(_), Ty::Object(_) | Ty::Instance(..) | Ty::Trait(_)) => Ty::Boolean(None),
         (Ty::Trait(_), _) | (_, Ty::Trait(_)) => Ty::Boolean(None),
         (Ty::Generic, _) | (_, Ty::Generic) => Ty::Boolean(None),
+        (lhs, rhs) if self.host_of_any_kind(&lhs) || self.host_of_any_kind(&rhs) => Ty::Boolean(None),
         _ => Ty::Boolean(Some(true)),
       },
       hir::BinaryOp::Lt => match (lhs_ty, rhs_ty) {
@@ -786,6 +802,7 @@ impl TyCheck {
       Ty::Function { .. } => "function",
       Ty::Task(_) => "task",
       Ty::Channel(_) => "channel",
+      Ty::Host(_) => "browser object",
       Ty::Map(..) => "map",
       Ty::Void => "nothing",
       Ty::Never => return None,

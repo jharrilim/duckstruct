@@ -1,0 +1,10 @@
+// A trait's method that's picked when the program runs stops it when an integer overflows.
+struct Input { n: i32 }
+trait Grow { f grow(self, by) }
+struct Twice { x: i32 }
+struct Thrice { x: i32 }
+impl Grow for Twice { f grow(self, by) = by * 2 }
+impl Grow for Thrice { f grow(self, by) = by * 3 }
+let n = Input::decode("{\"n\": 1000000000}")?.n
+let all: [Grow] = [Twice { x: 1 }, Thrice { x: 1 }]
+for one in all { print(one.grow(n)) }

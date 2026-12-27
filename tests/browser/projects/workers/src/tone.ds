@@ -1,0 +1,27 @@
+// An audio worklet: a processor that makes a sound of its own, and one that changes what it's given.
+use browser::{ audio_worklet }
+
+audio_worklet.register_processor("steps", {
+  start: f(port) {
+    port.post_message("at ${audio_worklet.sample_rate}")
+    0.0
+  },
+  process: f(_inputs, outputs, _parameters, at) {
+    let samples = for i in 0..outputs[0][0].length() { ((at + i as f64) / 1024.0) as f32 }
+    { outputs: [[samples]], state: at + samples.length() as f64, done: at >= 128.0 }
+  },
+})
+audio_worklet.register_processor("louder", {
+  parameters: [{ name: "times", default_value: 2.0 }],
+  process: f(inputs, _, parameters) {
+    let times = match parameters.get("times") {
+      Option::Some { value } => value[0],
+      Option::None => 1.0,
+    }
+    {
+      outputs: for channels in inputs {
+        for samples in channels { for s in samples { s * times } }
+      },
+    }
+  },
+})

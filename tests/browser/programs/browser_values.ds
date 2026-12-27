@@ -1,0 +1,58 @@
+// Browser objects among a program's own values: equal to themselves alone, told apart by what
+// they are, and nothing for `null`.
+use browser::{ document, Element, HTMLButtonElement, HTMLElement, HTMLInputElement, Node }
+
+let body = document.body.expect("no body")
+let el = document.create_element("p")
+let other = document.create_element("p")
+el.id = "one"
+print((el == el, el == other, el != body))
+print((el, [other]))
+
+// `is` and `match`, down from what they inherit from.
+f what(n: Node) = match n {
+  HTMLButtonElement b => "a button, ${b.disabled}",
+  HTMLInputElement i => "an input, ${i.value}",
+  Element e => "an element, ${e.tag_name}",
+  _ => "a node",
+}
+let input = document.create_element("input")
+input.value = "12"
+for n in [document.create_element("button"), input, el, document] { print(what(n)) }
+print((input.value_as_number, input is HTMLElement))
+
+// `Option`, both ways.
+body.append(el, " and text ", input)
+print((
+  document.query_selector("#one") is Option::Some,
+  document.query_selector("#two") is Option::Some,
+))
+match document.get_element_by_id("one") {
+  Option::Some { value } => print(value.tag_name),
+  Option::None => print("no `one`"),
+}
+print((body.contains(Option::None), body.contains(Option::Some { value: el })))
+body.insert_before(document.create_element("i"), Option::None)
+body.insert_before(document.create_element("u"), el)
+print(body.inner_html)
+input.type = "text"
+input.selection_start = Option::Some { value: 1 }
+print(input.selection_start.expect("text has a selection"))
+
+// Keys of maps and sets.
+let m = [el: 1, other: 2]
+print((m[el], m[other], m.has(document.create_element("p"))))
+print([el, other, el].distinct().length())
+print([(el, 1), (other, 1), (el, 1)].to_set().length())
+
+// Read again each time, and set in order.
+let turns = for i in 0..3 |0| |acc| {
+  el.title = "after ${acc}"
+  acc + i
+}
+print((turns, el.title))
+for i in 0..3 { el.id = "n${i}"; print(el.id) }
+if el.id == "n2" { el.id = "yes" } else { el.id = "no" }
+print(el.id)
+
+print(document.get_element_by_id("nope").expect("nothing called `nope`").id)

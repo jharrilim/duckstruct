@@ -1,0 +1,31 @@
+(200, 100, 50, 1, 0)
+true
+(20, 0)
+(true, 90, 1)
+(45, "45deg")
+(2.5, 0, 1)
+true
+(true, Option::None, Option::None)
+(192, 2, true)
+192px
+(10, 5, 20, 10)
+(Option::Some { value: "30" }, 10, 2)
+(2, 5, 2)
+(3, Option::Some { value: "translate(5 5) scale(2 2) matrix(1 0 0 1 7 0)" })
+19
+(4, true, false)
+true
+("round one", 5, true, 2)
+(Option::Some { value: "square" }, "red", Option::Some { value: "5" })
+(70, 7)
+(true, 5)
+(3, 10, 3)
+Option::Some { value: "10 3 10 10" }
+0
+(4, true, 2, 2)
+(2, true, 0, true)
+-1
+("#x", "", "#r", 3)
+("1", true, 0, 0.5)
+(2, 3, "SourceGraphic", "out")
+4

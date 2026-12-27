@@ -1,0 +1,20 @@
+(true, false, true)
+(HTMLParagraphElement, [HTMLParagraphElement])
+a button, false
+an input, 12
+an element, P
+a node
+(NaN, true)
+(true, false)
+P
+(false, true)
+<u></u><p id="one"></p> and text <input><i></i>
+1
+(1, 2, false)
+2
+2
+(3, "after 1")
+n0
+n1
+n2
+yes

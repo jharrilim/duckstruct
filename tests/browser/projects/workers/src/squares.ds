@@ -1,0 +1,9 @@
+// A dedicated worker: it's sent numbers, and sends back what they come to.
+use browser::{ worker }
+use root::src::shapes::{ square }
+
+worker.onmessage = f(e) = match e.data {
+  array numbers =>
+    worker.post_message({ squares: for n in numbers { square(n) }, of: worker.name }),
+  _ => worker.close(),
+}

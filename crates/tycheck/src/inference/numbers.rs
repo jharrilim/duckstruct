@@ -6,7 +6,7 @@ use crate::typed_hir::{Arith, Num, NumError, NumTy};
 
 /// Whether a value of type `t` may hold a number that isn't an `f64` (or any number):
 /// what a function's body, checked without its arguments' types, wouldn't work on right.
-fn holds_exact_number(t: &Ty) -> bool {
+pub(super) fn holds_exact_number(t: &Ty) -> bool {
   match t {
     Ty::Number(n, v) => !matches!(crate::typed_hir::settle(*n, *v), NumTy::F64 | NumTy::Any),
     Ty::Array(ArrayTy::Elements(elts)) => elts.iter().any(holds_exact_number),
@@ -21,6 +21,8 @@ fn holds_exact_number(t: &Ty) -> bool {
     }
     Ty::Union(members) => members.iter().any(holds_exact_number),
     Ty::Map(k, v) => holds_exact_number(k) || holds_exact_number(v),
+    // (Nor would a body checked for any type know a browser object's names for what it has.)
+    Ty::Host(_) => true,
     _ => false,
   }
 }
@@ -203,6 +205,18 @@ fn has_literal_to_convert(own: &Ty, required: &Ty) -> bool {
   })
 }
 
+/// A version of a function, for some types of arguments.
+enum Version {
+  /// Its body.
+  Body(TypedDatabaseIdx),
+  /// Its body is being checked: the call is in it.
+  Begun,
+  /// There's none, and the function's own body does.
+  None,
+  /// Its body can't be checked with them.
+  Fails,
+}
+
 impl TyCheck {
   /// Records, for `call` of the function `def` with `args`, its body checked for the
   /// arguments' types (without their values) where one of them holds a number that isn't
@@ -218,12 +232,16 @@ impl TyCheck {
   ) {
     let own: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
     let tys: Vec<Ty> = own.iter().map(Ty::deconst).collect();
+    let functions = self.functions_given(scope, def, args);
     let own_types = |s: &Self| s.has_exact_fields(def, &tys) || s.has_operators(def, &tys);
-    if !tys.iter().any(holds_exact_number) && !own_types(self) {
+    if !tys.iter().any(holds_exact_number)
+      && !own_types(self)
+      && functions.iter().all(Option::is_none)
+    {
       return;
     }
     let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
-    if self.number_version_of(scope, call, def, tys.clone(), &held, module_map) {
+    if self.number_version_of(scope, call, def, tys.clone(), &held, &functions, module_map) {
       return;
     }
     // A literal settled on its own doesn't fit what the body does with it (`s.has(1)`, `s` a
@@ -234,8 +252,27 @@ impl TyCheck {
         .zip(tys)
         .map(|(own, ty)| if holds_flexible(&own) { own } else { ty })
         .collect();
-      self.number_version_of(scope, call, def, tys, &held, module_map);
+      self.number_version_of(scope, call, def, tys, &held, &functions, module_map);
     }
+  }
+
+  /// For each of `args`, what `def` is called with, the function it is, if that's known: the
+  /// version for them is then for that one, as a call of it gives what it does. Not where the
+  /// call is some way into `def` already, which may make another to give itself each time.
+  fn functions_given(
+    &self,
+    scope: &Scope,
+    def: TypedDatabaseIdx,
+    args: &[TypedDatabaseIdx],
+  ) -> Vec<Option<TypedDatabaseIdx>> {
+    let within = self.inlining.iter().filter(|f| **f == def).count();
+    if within > MAX_FUNCTIONS_GIVEN || !self.versions_values {
+      return vec![None; args.len()];
+    }
+    args
+      .iter()
+      .map(|a| self.function_given(scope, *a))
+      .collect()
   }
 
   /// Whether `def` is given a struct (or an enum's variant), of the types `tys` of its arguments, that
@@ -262,7 +299,7 @@ impl TyCheck {
     given.any(|(param, ty)| !self.annotated_params.contains(param) && is(ty))
   }
 
-  fn declares_exact_number(&self, ty: &Ty, seen: &mut FxHashSet<String>) -> bool {
+  pub(super) fn declares_exact_number(&self, ty: &Ty, seen: &mut FxHashSet<String>) -> bool {
     match ty {
       Ty::Array(ArrayTy::Elements(of)) => of.iter().any(|t| self.declares_exact_number(t, seen)),
       Ty::Tuple(of) => of.iter().any(|t| self.declares_exact_number(t, seen)),
@@ -278,33 +315,6 @@ impl TyCheck {
           })
       }
       _ => false,
-    }
-  }
-
-  /// Records, for each method of an impl for a type whose fields hold numbers that aren't `f64`s,
-  /// its body checked for any value of the type, as the version (see `number_versions`) of the
-  /// method itself: what JavaScript runs for a call on a value whose type isn't known there, as in
-  /// a function given to another (`f(c) = c.half()`).
-  pub(super) fn version_impls(&mut self, scope: &Scope, module_map: Option<&ModuleMap<'_>>) {
-    let mut checked = FxHashSet::default();
-    for (name, _, def, takes_receiver, _) in self.trait_impls() {
-      if !takes_receiver || !checked.insert(def) {
-        continue;
-      }
-      let params = self.struct_params.get(&name).map_or(0, Vec::len);
-      let own = Ty::Instance(name.as_str().into(), vec![Ty::Generic; params], None);
-      // The one body is for each of an enum's variants.
-      let own = self.fold_start(&own);
-      let TypedExpr::FunctionDef(FunctionDef { params, .. }) = self.ty_db.expr(&def) else {
-        continue;
-      };
-      let mut tys = vec![Ty::Generic; params.len()];
-      tys[0] = own;
-      if self.has_exact_fields(def, &tys) {
-        let held = vec![None; tys.len()];
-        self.inlined_bodies = 0;
-        self.number_version_of(scope, def, def, tys, &held, module_map);
-      }
     }
   }
 
@@ -332,7 +342,8 @@ impl TyCheck {
       self.number_version(scope, call, def, args, module_map);
     } else {
       let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
-      self.number_version_of(scope, call, def, tys, &held, module_map);
+      let functions = self.functions_given(scope, def, args);
+      self.number_version_of(scope, call, def, tys, &held, &functions, module_map);
     }
     self.gives_as_its_version(call);
   }
@@ -341,13 +352,27 @@ impl TyCheck {
   pub(super) fn gives_as_its_version(&mut self, call: TypedDatabaseIdx) {
     let version = self.number_versions.get(&call);
     let gives = version.map(|body| self.ty_db.expr(body).ty());
+    let is_async = match self.ty_db.expr(&call) {
+      TypedExpr::FunctionCall { def, .. } => self.is_async(def),
+      _ => return,
+    };
     if let (Some(gives), TypedExpr::FunctionCall { ty, .. }) = (gives, self.ty_db.expr_mut(&call)) {
-      *ty = gives.deconst();
+      let gives = gives.deconst();
+      *ty = match is_async {
+        true => Ty::Task(Box::new(gives)),
+        false => gives,
+      };
     }
   }
 
+  /// Whether `def` is a function whose body awaits, so a call of it gives a task.
+  pub(super) fn is_async(&self, def: &TypedDatabaseIdx) -> bool {
+    matches!(self.ty_db.expr(def), TypedExpr::FunctionDef(f) if self.ty_db.contains_await(&f.body))
+  }
+
   /// [`TyCheck::number_version`] for arguments of types `tys`, which may hold what `held` says
-  /// (see `held.rs`). `false` if the body can't be checked with them.
+  /// (see `held.rs`), and are the `functions`. `false` if the body can't be checked with them.
+  #[allow(clippy::too_many_arguments)]
   fn number_version_of(
     &mut self,
     scope: &Scope,
@@ -355,21 +380,65 @@ impl TyCheck {
     def: TypedDatabaseIdx,
     tys: Vec<Ty>,
     held: &[Option<Ty>],
+    functions: &[Option<TypedDatabaseIdx>],
     module_map: Option<&ModuleMap<'_>>,
   ) -> bool {
-    let given = std::mem::take(&mut self.held.given);
-    let key = (def, format!("{:?} {:?} {:?}", tys, held, given));
-    if self.failed_versions.contains(&key) {
-      return false;
-    }
-    if let Some(found) = self.version_bodies.get(&key) {
-      match found {
-        Some(body) => {
-          self.number_versions.insert(call, *body);
-        }
-        None => self.version_callers.entry(key).or_default().push(call),
+    let (key, version) = self.version_for(scope, def, tys, held, functions, module_map);
+    match version {
+      Version::Body(body) => {
+        self.number_versions.insert(call, body);
       }
-      return true;
+      Version::Begun => self.version_callers.entry(key).or_default().push(call),
+      Version::None => {}
+      Version::Fails => return false,
+    }
+    true
+  }
+
+  /// The body of that version, if there's one.
+  pub(super) fn version_body(
+    &mut self,
+    scope: &Scope,
+    def: TypedDatabaseIdx,
+    tys: Vec<Ty>,
+    held: &[Option<Ty>],
+    functions: &[Option<TypedDatabaseIdx>],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<TypedDatabaseIdx> {
+    match self
+      .version_for(scope, def, tys, held, functions, module_map)
+      .1
+    {
+      Version::Body(body) => Some(body),
+      _ => None,
+    }
+  }
+
+  fn version_for(
+    &mut self,
+    scope: &Scope,
+    def: TypedDatabaseIdx,
+    tys: Vec<Ty>,
+    held: &[Option<Ty>],
+    functions: &[Option<TypedDatabaseIdx>],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> ((TypedDatabaseIdx, String), Version) {
+    let given = std::mem::take(&mut self.held.given);
+    let mut key = format!("{:?} {:?} {:?}", tys, held, given);
+    for function in functions {
+      match function {
+        Some(f) => key.push_str(&format!(" {}", u32::from(f.into_raw()))),
+        None => key.push_str(" -"),
+      }
+    }
+    let key = (def, key);
+    if self.failed_versions.contains(&key) {
+      return (key, Version::Fails);
+    }
+    match self.version_bodies.get(&key) {
+      Some(Some(body)) => return (key, Version::Body(*body)),
+      Some(None) => return (key, Version::Begun),
+      None => {}
     }
     let TypedExpr::FunctionDef(FunctionDef {
       params,
@@ -378,24 +447,31 @@ impl TyCheck {
       ..
     }) = self.ty_db.expr(&def).clone()
     else {
-      return true;
+      return (key, Version::None);
     };
     if params.len() != tys.len() {
-      return true;
+      return (key, Version::None);
     }
     if self.endless.contains_key(&def) {
-      return true;
+      return (key, Version::None);
     }
     if self.inlining.iter().filter(|f| **f == def).count() > MAX_VERSION_DEPTH {
       self.endless.insert(def, false);
-      return true;
+      return (key, Version::None);
     }
     self.version_bodies.insert(key.clone(), None);
     let bindings: FxIndexMap<String, TypedDatabaseIdx> = params
       .iter()
-      .zip(tys.into_iter().zip(held))
-      .map(|((name, param), (ty, held))| {
-        let arg = if matches!(ty, Ty::Generic) && self.annotated_params.contains(param) {
+      .zip(tys.into_iter().zip(held).zip(functions))
+      .map(|((name, param), ((ty, held), function))| {
+        let arg = if let Some(function) = function {
+          let arg = self.ty_db.alloc(TypedExpr::VariableRef {
+            var: name.clone(),
+            ty,
+          });
+          self.refers.insert(arg, Refers::To(*function));
+          arg
+        } else if matches!(ty, Ty::Generic) && self.annotated_params.contains(param) {
           *param
         } else {
           // (It stands for itself: another of its name may be what it's given to.)
@@ -423,20 +499,20 @@ impl TyCheck {
     if let Some(declared) = self.declared_ret_types.get(&def).cloned() {
       body = self.convert_to(body, &declared, TextRange::default());
     }
-    // (Those in a module's code that aren't recorded, too.)
-    let failed = self.diagnostics.errors_found > errors;
+    // (Those in a module's code that aren't recorded, too, and those reported before.)
+    let failed = self.diagnostics.errors_found > errors || self.ty_db.contains_error(&body);
     self.diagnostics.bundle.items.truncate(reported);
     self.local_shadows = shadows;
     let callers = self.version_callers.remove(&key).unwrap_or_default();
     if failed {
-      self.failed_versions.insert(key);
-      return false;
+      self.failed_versions.insert(key.clone());
+      return (key, Version::Fails);
     }
-    self.version_bodies.insert(key, Some(body));
-    for caller in callers.into_iter().chain([call]) {
+    self.version_bodies.insert(key.clone(), Some(body));
+    for caller in callers {
       self.number_versions.insert(caller, body);
     }
-    true
+    (key, Version::Body(body))
   }
 
   /// Reports the functions found, while checking `call`, to call themselves with a new type
@@ -646,6 +722,20 @@ impl TyCheck {
         }
       });
     }
+    // A generic struct or a variant written here (`Option::Some { value: 1 }`): its fields.
+    if let TypedExpr::StructInstance { name, args, .. } = self.ty_db.expr(&expr) {
+      let (name, own) = (*name, args.clone());
+      let wanted = required.each().iter().find_map(|m| match m {
+        Ty::Instance(n, args, _) if *n == name && args.len() == own.len() && *args != own => {
+          Some(args.clone())
+        }
+        _ => None,
+      });
+      return match wanted {
+        Some(args) => self.with_type_args(expr, args, span),
+        None => expr,
+      };
+    }
     // An array literal that's here by a name (a parameter it was given for): its elements.
     if let Ty::Array(ArrayTy::Elements(tys)) = &own {
       if !has_literal_to_convert(&own, required) || !self.is_readable_twice(&expr) {
@@ -773,17 +863,28 @@ impl TyCheck {
   ) -> (Vec<TypedDatabaseIdx>, Vec<Ty>) {
     let mut made = self.settle_elements(vals.clone(), spans);
     let flexible = |t: &Ty| t.num_ty().is_some_and(|n| n.is_flexible());
+    let has_type = |t: &Ty| t.num_ty().is_some_and(|n| !n.is_flexible());
     if made == vals
       && tys.iter().any(flexible)
       && !tys.iter().all(flexible)
       && tys.windows(2).any(|w| w[0].num_ty() != w[1].num_ty())
     {
       let elem = Ty::union(tys.iter().cloned());
-      made = vals
-        .iter()
-        .zip(spans)
-        .map(|(v, span)| self.convert_to(*v, &elem, *span))
-        .collect();
+      let any_typed = tys.iter().any(has_type);
+      made = Vec::with_capacity(vals.len());
+      for ((v, ty), span) in vals.iter().zip(&tys).zip(spans) {
+        // (What's in another element settles with a number that has a type, if there's one.)
+        if !any_typed && !flexible(ty) {
+          made.push(*v);
+          continue;
+        }
+        let settled = self.convert_to(*v, &elem, *span);
+        // Beside a string, say, it can still be made what the array is given for.
+        if !any_typed && settled != *v && !matches!(self.ty_db.expr(&settled), TypedExpr::Error) {
+          self.settled_literals.insert(settled, *v);
+        }
+        made.push(settled);
+      }
     }
     if made == vals {
       return (vals, tys);
@@ -1075,6 +1176,52 @@ impl TyCheck {
     self.ty_db.alloc(TypedExpr::Object {
       fields,
       ty: Ty::Object(Some(tys)),
+    })
+  }
+
+  /// `expr`, a generic struct's or variant's literal, as one with the type arguments `args`, where
+  /// its fields' values can be of those types: `expr` itself where they can't.
+  fn with_type_args(
+    &mut self,
+    expr: TypedDatabaseIdx,
+    args: Vec<Ty>,
+    span: TextRange,
+  ) -> TypedDatabaseIdx {
+    let TypedExpr::StructInstance { name, fields, .. } = self.ty_db.expr(&expr).clone() else {
+      return expr;
+    };
+    let of = name.rsplit_once("::").map_or(&*name, |(of, _)| of);
+    let params = self.struct_params.get(&*name);
+    let params = params.or_else(|| self.struct_params.get(of));
+    let (Some(params), Some(declared)) = (params, self.struct_fields.get(&*name)) else {
+      return expr;
+    };
+    let bindings: FxIndexMap<String, Ty> = params.iter().cloned().zip(args.clone()).collect();
+    let wanted: Vec<(String, Ty)> = declared
+      .iter()
+      .map(|(field, ty)| (field.clone(), Self::substitute(ty, &bindings)))
+      .collect();
+    let mut made = fields.clone();
+    for (field, ty) in &wanted {
+      if let Some(value) = made.get_mut(field) {
+        let written = *self.settled_literals.get(value).unwrap_or(value);
+        let converted = self.convert_to(written, ty, span);
+        if converted != written {
+          *value = converted;
+        }
+        if !Ty::assignable_from(&self.ty_db.expr(value).ty(), ty) {
+          return expr;
+        }
+      }
+    }
+    if made == fields {
+      return expr;
+    }
+    self.ty_db.alloc(TypedExpr::StructInstance {
+      name,
+      fields: made,
+      args,
+      known: None,
     })
   }
 

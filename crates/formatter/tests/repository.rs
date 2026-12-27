@@ -12,6 +12,10 @@ fn sources_in(dir: &Path, found: &mut Vec<PathBuf>) {
     let name = entry.file_name();
     let name = name.to_string_lossy();
     if path.is_dir() {
+      // (`std/browser` is written by tools/browser, a member to a line whatever its length.)
+      if path.ends_with("std/browser") {
+        continue;
+      }
       if !name.starts_with('.') && !["target", "node_modules", "output"].contains(&&*name) {
         sources_in(&path, found);
       }
