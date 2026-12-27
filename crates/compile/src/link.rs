@@ -11,7 +11,7 @@ use std::sync::{Mutex, OnceLock};
 
 use codegen::llvm::{
   backtrace, channels, compress, cpu, crypto, ffi, maps, mbedtls, net, sort, sqlite, tasks, tensor,
-  threads, Needs,
+  threads, window, Needs,
 };
 
 use crate::libraries::Used;
@@ -192,8 +192,8 @@ pub(crate) fn link_executable(
     version: Vec::new(),
   };
   let compiler = needs
-    .thread_sanitizer
-    .then_some(&SANITIZING)
+    .sanitizer
+    .map(|_| &SANITIZING)
     .or_else(c_compiler)
     .ok_or("No linker found (tried clang, cc). Install clang or gcc to link executables.")?;
   let cache = libraries_dir(obj_path);
@@ -222,6 +222,13 @@ pub(crate) fn link_executable(
       "sqlite" => {
         runtime("sqlite", sqlite::RUNTIME_C);
         sqlite = true;
+      }
+      "window" => {
+        runtime("window", window::RUNTIME_C);
+        // For `dlopen`, in glibc's own library before 2.34.
+        if cfg!(target_os = "linux") {
+          parts.link_flags.push("-ldl");
+        }
       }
       "compress" if needs.compress => {
         runtime("compress", compress::RUNTIME_C);
@@ -351,9 +358,8 @@ pub(crate) fn link_executable(
   if needs.debug_info {
     flags.push("-g".to_string());
   }
-  if needs.thread_sanitizer {
-    flags.push(THREAD_SANITIZER.to_string());
-  }
+  let sanitize = needs.sanitizer.map(|name| format!("-fsanitize={name}"));
+  flags.extend(sanitize.clone());
   flags.extend(parts.defines.iter().map(|d| d.to_string()));
   if parts.threads {
     flags.push("-pthread".to_string());
@@ -388,9 +394,7 @@ pub(crate) fn link_executable(
     if parts.threads {
       command.arg("-pthread");
     }
-    if needs.thread_sanitizer {
-      command.arg(THREAD_SANITIZER);
-    }
+    command.args(&sanitize);
     if let Some(list) = &exported {
       command.arg("-shared").arg(list);
     }
@@ -439,8 +443,6 @@ pub(crate) fn link_executable(
   ))
 }
 
-/// See `LlvmGenerator::with_thread_sanitizer`.
-const THREAD_SANITIZER: &str = "-fsanitize=thread";
 /// The one whose LLVM is ours, as the program is instrumented to call its runtime.
 const SANITIZING_COMPILER: &str = "clang-22";
 

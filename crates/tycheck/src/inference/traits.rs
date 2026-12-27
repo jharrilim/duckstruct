@@ -1,4 +1,5 @@
 use super::*;
+use crate::vectors::vector_type;
 use diagnostics::Diagnostic;
 
 /// What a trait method call on a type calls (see `TyCheck::lookup_trait_method`).
@@ -146,7 +147,8 @@ impl TyCheck {
     }
 
     // `impl Add for number`: a number's `+` is its own.
-    if self.is_operator_trait(trait_name) && !self.is_own_type(scope, for_type) {
+    let is_own = self.is_own_type(scope, for_type) && vector_type(for_type).is_none();
+    if self.is_operator_trait(trait_name) && !is_own {
       let own = hir::own_name(trait_name);
       self.diagnostics.push(
         Diagnostic::error(
@@ -659,7 +661,9 @@ impl TyCheck {
   /// has the operator it's for built in.
   pub fn has_impl(&self, trait_name: &str, for_type: &str) -> bool {
     let key = (trait_name.to_string(), for_type.to_string());
-    self.impl_registry.contains(&key) || self.built_in_with(trait_name).contains(&for_type)
+    self.impl_registry.contains(&key)
+      || self.built_in_with(trait_name).contains(&for_type)
+      || (vector_type(for_type).is_some() && self.is_vector_operator(trait_name))
   }
 
   /// Whether some trait declares a method called `method`.

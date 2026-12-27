@@ -14,13 +14,14 @@ use tycheck::{
     ArrayTy, BinaryOp, ForeignArg, FunctionDef, Operator, Ty, TypeTest, TypedCaseStep, TypedExpr,
     TypedStmt, UnaryOp, NEGATE,
   },
+  vectors::{vector_item, vector_leaf},
   TyCheck,
 };
 
 use super::ranges::Range;
 use super::{
   ArithOp, BlockId, CmpOp, CompressOp, CryptoOp, Function, FunctionBuilder, Global, GlobalInit,
-  Kind, MessagePart, NetOp, Op, Program, SqliteOp, Var,
+  Kind, MessagePart, NetOp, Op, Program, SqliteOp, Var, WindowOp,
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
@@ -29,6 +30,7 @@ mod json;
 mod maps;
 mod text;
 mod threads;
+mod vectors;
 
 use maps::MAP_IMPLS;
 
@@ -3669,14 +3671,13 @@ impl Lowerer<'_, '_> {
           eq
         })
       }
-      // Two structs of one name and fields whose kinds don't meet (a `Set` made from `[]`,
-      // whose map's kinds aren't known, and another): field by field, each as `==` takes
-      // it, stopping at the first that differs.
+      // Two structs of one name, or two objects or tuples, and fields whose kinds don't meet
+      // (a `Set` made from `[]`, whose map's kinds aren't known, and another): field by field,
+      // each as `==` takes it, stopping at the first that differs.
       (Kind::Object(x), Kind::Object(y))
         if x != y && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) && {
           let (sx, sy) = (self.generator.shape(x), self.generator.shape(y));
-          sx.name.is_some()
-            && sx.name == sy.name
+          sx.name == sy.name
             && sx.fields.len() == sy.fields.len()
             && sx
               .fields
@@ -3712,16 +3713,23 @@ impl Lowerer<'_, '_> {
           equal
         })
       }
-      // Two maps, as maps of both's keys and values (`[:]` and any other).
-      (lk @ Kind::Map(_), rk @ Kind::Map(_))
+      // Two maps, as maps of both's keys and values (`[:]` and any other). And two arrays, as
+      // arrays of both's elements: an enum's against one of its variants' (`[Shape::Dot]`), or
+      // two with no kind in common, which are equal when both are empty.
+      (lk @ Kind::Map(_), rk @ Kind::Map(_)) | (lk @ Kind::Array(_), rk @ Kind::Array(_))
         if lk != rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) =>
       {
-        self.maps_compared(b, cmp.unwrap_or(CmpOp::Eq), l, r)
+        self.widened_compared(b, cmp.unwrap_or(CmpOp::Eq), l, r)
       }
       // `==` on arrays and objects compares what they hold.
       // A channel is equal only to itself.
       (
-        lk @ (Kind::Array(_) | Kind::Map(_) | Kind::Object(_) | Kind::Boxed(_) | Kind::Channel(_)),
+        lk @ (Kind::Array(_)
+        | Kind::Map(_)
+        | Kind::Object(_)
+        | Kind::Boxed(_)
+        | Kind::Channel(_)
+        | Kind::Vector(..)),
         rk,
       ) if lk == rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) => {
         let eq = b.emit(Kind::Bool, Op::Equal(l, r));
@@ -3731,6 +3739,8 @@ impl Lowerer<'_, '_> {
           eq
         })
       }
+      (lk @ Kind::Vector(..), rk) if lk == rk => Self::vector_binary(b, op, l, r)
+        .ok_or_else(|| format!("LLVM backend: `{}` does not work on {}", op, lk)),
       // `"count: " + 3`: the number written as text, as JavaScript writes it.
       (Kind::Str, rk) if rk.is_number() && matches!(op, BinaryOp::Add) => {
         let text = Self::number_text(b, r);
@@ -4102,6 +4112,7 @@ impl Lowerer<'_, '_> {
       Kind::Bool => (Some("boolean".to_string()), Vec::new()),
       Kind::Map(_) => (Some(MAP_IMPLS.to_string()), Vec::new()),
       Kind::Channel(_) => (Some(hir::CHANNEL.to_string()), Vec::new()),
+      Kind::Vector(num, count) => (Some(vector_item((num, count))), Vec::new()),
       Kind::Object(shape) => {
         let shape = self.generator.shape(shape);
         (
@@ -4111,6 +4122,8 @@ impl Lowerer<'_, '_> {
       }
       _ => (None, Vec::new()),
     };
+    // (A vector is a struct to a program.)
+    let is_struct = matches!(kind, Kind::Object(_) | Kind::Vector(..));
     match test {
       TypeTest::Number(tycheck::typed_hir::NumTy::Any) => kind.is_number(),
       TypeTest::Number(t) => kind == Kind::number(*t),
@@ -4119,8 +4132,8 @@ impl Lowerer<'_, '_> {
       TypeTest::Boolean => kind == Kind::Bool,
       TypeTest::Array => matches!(kind, Kind::Array(_)),
       TypeTest::Map => matches!(kind, Kind::Map(_)),
-      TypeTest::Object => matches!(kind, Kind::Object(_)),
-      TypeTest::Struct(name) => matches!(kind, Kind::Object(_)) && key.as_deref() == Some(name),
+      TypeTest::Object => is_struct,
+      TypeTest::Struct(name) => is_struct && key.as_deref() == Some(name),
       TypeTest::Trait(name) => match (&key, kind) {
         // A struct (or primitive) implements it through an impl; a plain object by having
         // the trait's methods as fields.
@@ -4410,6 +4423,9 @@ impl Lowerer<'_, '_> {
         self.checked_arith(b, ArithOp::Sub, zero, inner)
       }
       (UnaryOp::Neg, kind) if kind.is_number() => Ok(b.emit(kind, Op::Neg(inner))),
+      (UnaryOp::Neg, kind @ Kind::Vector(..)) => {
+        Ok(b.emit(kind, Op::Vector(super::VectorOp::Neg, vec![inner])))
+      }
       // `~n` is `n ^ -1`: every bit flipped.
       (UnaryOp::BitNot, kind) if kind.is_integer() => {
         let ones = b.emit(kind, Op::NumConst(tycheck::typed_hir::Num::Int(-1)));
@@ -4479,6 +4495,10 @@ impl Lowerer<'_, '_> {
     };
     if let Some(var) = builtin {
       let is_external = from_file || externals.contains_key(var);
+      let vector = vector_leaf(var).filter(|_| is_external);
+      if let Some((of, op)) = vector {
+        return self.vector_leaf(b, of, op, args, scope);
+      }
       match (var, args) {
         ("print", [arg]) if is_external => {
           let v = self.expr(b, arg, scope)?;
@@ -4792,6 +4812,18 @@ impl Lowerer<'_, '_> {
             xs.push(self.expect_kind(b, a, scope, *k)?);
           }
           return Ok(b.emit(op.gives(), Op::Sqlite(op, xs)));
+        }
+        // The `window` module's leaves: calls of its C runtime (`llvm::window`).
+        (leaf, args)
+          if is_external
+            && WindowOp::leaf(leaf).is_some_and(|op| op.params().len() == args.len()) =>
+        {
+          let op = WindowOp::leaf(leaf).unwrap_or(WindowOp::Why);
+          let mut xs = Vec::with_capacity(args.len());
+          for (a, k) in args.iter().zip(op.params()) {
+            xs.push(self.expect_kind(b, a, scope, *k)?);
+          }
+          return Ok(b.emit(op.gives(), Op::Window(op, xs)));
         }
         // The `compress` module's leaves: calls of its C runtime (`llvm::compress`).
         (leaf, args)
@@ -5975,6 +6007,7 @@ impl Lowerer<'_, '_> {
           None => return Ok(None),
         }
       }
+      Kind::Vector(num, count) => vector_item((num, count)),
       Kind::Number | Kind::Num(_) => "number".to_string(),
       Kind::Str => "string".to_string(),
       Kind::Bytes => "bytes".to_string(),
@@ -8496,6 +8529,7 @@ impl Lowerer<'_, '_> {
   fn holds_num(&self, kind: Kind) -> bool {
     match kind {
       Kind::Num(_) => true,
+      Kind::Vector(num, _) => self.holds_num(Kind::number(num)),
       Kind::Array(arr) => self
         .generator
         .array_elem(arr)

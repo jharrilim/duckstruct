@@ -42,6 +42,11 @@ A small transformer that learns from a list of names, a letter at a time, and ma
 comes from a library but tensors: the way back through the model, the optimizer and the file it's saved in are all
 there to read. [Its own README](language-model/README.md) says how to run it and how it's made.
 
+## brick-breaker
+
+A game in a window, with the `window` and `gfx` modules: a paddle, a ball, and three levels of bricks. Its tests play
+it with no window. [Its own README](brick-breaker/README.md) says how to play it and how it's made.
+
 ## api-server
 
 A small JSON API with the `http` module that keeps ducks in a SQLite database with the

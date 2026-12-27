@@ -72,6 +72,13 @@ impl TyCheck {
     }
   }
 
+  /// Whether `trait_name` gives an operator that `simd`'s vectors have built in.
+  pub(super) fn is_vector_operator(&self, trait_name: &str) -> bool {
+    ["Add", "Sub", "Mul", "Div", "Neg"]
+      .iter()
+      .any(|name| self.hir_db.prelude_name(name) == trait_name)
+  }
+
   /// Whether a value of type `ty` is, or holds, one of a type that has an operator of its own.
   pub(super) fn has_own_operator(&self, ty: &Ty) -> bool {
     match ty {
@@ -406,7 +413,7 @@ impl TyCheck {
         rhs.written()
       ));
     };
-    if implements(lhs) {
+    if implements(lhs) || crate::vectors::vector_of(lhs).is_some() {
       return None;
     }
     // The impl for an enum is for each of its variants.

@@ -1,0 +1,48 @@
+# Brick breaker
+
+Break every brick with the ball, and keep it off the floor with the paddle. There are three levels, and three lives.
+
+## Play it
+
+It needs a `ds` built with `cargo build --release --features llvm`, and
+[SDL 3](../../site/src/content/docs/docs/reference/window.md#sdl), which on a Mac is `brew install sdl3`. From this
+directory:
+
+```bash
+ds run
+```
+
+| | |
+| --- | --- |
+| Move the paddle | The mouse, the arrow keys, or A and D |
+| Launch the ball, and go on | Space, Enter, or a click |
+| Pause | P, or going to another window |
+| Quit | Esc |
+
+The paddle sends the ball the way of the end it hits, and a little faster each time. Red bricks are worth the most and
+blue ones the least. A silver one has to be hit twice.
+
+## Give it to someone
+
+`ds compile` makes the program, `output/llvm/brick-breaker`. In a folder with SDL's library beside it (`libSDL3.so.0`,
+or `libSDL3.0.dylib` on a Mac), it runs on a machine that has neither Duckstruct nor SDL.
+
+## How it's made
+
+- **`game.ds`** has the rules: what's where, and what it's like a 240th of a second later. A step takes a game and
+  returns the next, and knows nothing of windows or drawing.
+- **`levels.ds`** has the levels, drawn with letters. A new one is a few more lines there.
+- **`drawing.ds`** makes a picture of a game, 320 by 240 pixels, which the window shows enlarged.
+- **`letters.ds`** has the letters it's written with, made of squares.
+- **`playing.ds`** is one frame: it reads the keys and the mouse, takes as many steps as time has passed for, and shows
+  the picture. So the game goes at the same speed on any screen.
+- **`main.ds`** opens the window and goes round.
+
+## Test it
+
+```bash
+ds test
+```
+
+The tests need no screen, and no SDL. One plays all three levels to the end. Those of `playing.ds` press keys and move
+the mouse in a window that's only in memory.

@@ -1,0 +1,31 @@
+// A parameter without a type, whose method is called several times: with other values, and with
+// values of other types where it takes those.
+struct P { a: i32 }
+impl P {
+  f get(self, i: i32): i32 = self.a + i
+  f say(self, s: string): string = s + "!"
+  f pick(self, b: boolean): i32 = if b { 1 } else { 2 }
+  f first(self, xs: [i32]): i32 = xs[0]
+  f any(self, x: i32 | string): string = if x is string { "text" } else { "number" }
+}
+trait Fetch { f fetch(self, i: i32); }
+impl Fetch for P { f fetch(self, i: i32) = self.a * i }
+
+f numbers(v) = v.get(1) - v.get(0)
+f strings(v) = v.say("a") + v.say("b")
+f booleans(v) = v.pick(true) + v.pick(false)
+f arrays(v) = v.first([1]) + v.first([2, 3])
+f unions(v) = v.any(1) + v.any("x")
+f fetched(v) = v.fetch(5) - v.fetch(3)
+f looped(v) = for i in 0..3 { v.get(1) + v.get(0) + v.get(i) }
+
+let p = P { a: 3 }
+print(numbers(p))
+print(strings(p))
+print(booleans(p))
+print(arrays(p))
+print(unions(p))
+print(fetched(p))
+print(looped(p))
+// An object with a function has the method too.
+print(numbers({ get: f(i) = i * 10 }))

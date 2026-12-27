@@ -7185,3 +7185,61 @@ mod unsound_cases {
     );
   }
 }
+
+/// A method of a parameter without a type, called several times (`v.get(1) - v.get(0)`).
+mod learned_methods {
+  use super::*;
+
+  fn errors(code: &str) -> Vec<String> {
+    let code = format!(
+      "struct P {{ a: i32 }}\n\
+       impl P {{\n\
+         f get(self, i: i32): i32 = self.a + i\n\
+         f say(self, s: string): string = s\n\
+         f pick(self, b: boolean): boolean = b\n\
+         f first(self, xs: [i32]): i32 = xs[0]\n\
+         f any(self, x: i32 | string): i32 = 1\n\
+       }}\n{}",
+      code
+    );
+    let root = Root::cast(parse(&code).syntax()).unwrap();
+    let mut t = TyCheck::new(hir::lower(root));
+    t.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    t.diagnostics
+      .errors()
+      .map(|e| {
+        let label = e.label.clone().unwrap_or_default();
+        format!("{}: {} ({})", e.code, e.message(), label)
+      })
+      .collect()
+  }
+
+  #[test]
+  fn each_call_gives_what_it_likes() {
+    for calls in [
+      "v.get(1) - v.get(0)",
+      "v.say(\"a\") + v.say(\"b\")",
+      "v.pick(true) && v.pick(false)",
+      "v.first([1]) + v.first([2, 3])",
+      "v.any(1) + v.any(\"x\")",
+      "v.get(1) + v.get(0) + v.get(1)",
+    ] {
+      let code = format!("f g(v) = {calls}\ng(P {{ a: 3 }})");
+      assert_eq!(errors(&code), Vec::<String>::new(), "{}", calls);
+    }
+  }
+
+  #[test]
+  fn what_the_method_takes_is_still_checked() {
+    let wrong = errors("f g(v) = v.get(1) - v.get(\"x\")\ng(P { a: 3 })");
+    assert_eq!(wrong.len(), 1, "{:?}", wrong);
+    assert!(
+      wrong[0].ends_with("(expected `i32`, found `string`)"),
+      "{:?}",
+      wrong
+    );
+    let count = errors("f g(v) = v.fetch(1) - v.fetch(0, 1)");
+    assert_eq!(count.len(), 1, "{:?}", count);
+    assert!(count[0].contains("with 2 arguments here, but with 1 before"));
+  }
+}

@@ -1,0 +1,23 @@
+// `==` on arrays whose elements are of different kinds: element by element, as on two values.
+enum E { A { x: f64 }, B { t: string }, C }
+struct Holder { es: [E], n: i32 }
+struct Input { text: string, n: i32, some: [i32] }
+let input = Input::decode("{\"text\": \"a\", \"n\": 1, \"some\": [1, 2]}")?
+f make(n: i32): E = if n == 0 { E::A { x: 1.5 } } else if n == 1 { E::B { t: "q" + input.text } } else { E::C }
+let last = [make(input.n + 1)]
+let two = [make(input.n), make(input.n + 1)]
+
+// An enum's, against one of its variants alone.
+print([last == [E::C], [E::C] == last, last != [E::C], last == [E::A { x: 1.5 }], last == [E::C, E::C]])
+print([two == [E::B { t: "qa" }, E::C], two == [E::B { t: "qb" }, E::C]])
+print([[make(input.n)] == [E::B { t: "qa" }], [E::A { x: 1.5 }] == [E::C]])
+// Inside others.
+print([[last] == [[E::C]], [last, two] == [[E::C], [E::B { t: "qa" }, E::C]]])
+print([(last, 1) == ([E::C], 1), { es: last } == { es: [E::C] }, { es: last } == { es: [E::A { x: 1.5 }] }])
+print(Holder { es: last, n: 1 } == Holder { es: [E::C], n: 1 })
+print([(Option::Some { value: last }) == (Option::Some { value: [E::C] })])
+// Kinds with nothing in common are equal only when there's nothing in either.
+let numbers = for n in input.some where n > input.n + 5 n
+let texts = for n in input.some where n > input.n + 5 { "${n}" }
+print([numbers == texts, numbers != texts, [input.n] == [input.text], numbers == [input.text]])
+print([input.text, input.n] == [input.text, 1])

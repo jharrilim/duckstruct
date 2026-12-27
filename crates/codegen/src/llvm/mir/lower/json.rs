@@ -71,6 +71,13 @@ impl Lowerer<'_, '_> {
         lowerer.json_written(b, member)
       }),
       Kind::Object(id) => self.json_object(b, v, id),
+      // As an array of its numbers.
+      Kind::Vector(..) => {
+        let open = Self::word(b, "[");
+        let text = self.each_of_vector(b, v, open, ",", Self::json_written)?;
+        let close = Self::word(b, "]");
+        Ok(b.emit(Kind::Str, Op::Concat(text, close)))
+      }
       Kind::Array(arr) => match self.generator.array_elem(arr) {
         None => Ok(Self::word(b, "[]")),
         Some(elem) => self.json_list(b, v, |lowerer, b, i| {

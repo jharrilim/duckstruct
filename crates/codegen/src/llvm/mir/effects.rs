@@ -217,6 +217,7 @@ impl Effects {
       | Op::ArrayRest(..)
       | Op::ArrayOrder(..)
       | Op::ArraySorted(..)
+      | Op::Vector(..)
       | Op::ArrayDot(..)
       | Op::ArrayDotAt { .. }
       | Op::ArrayFetch(..)
@@ -283,6 +284,7 @@ impl Effects {
       | Op::WriteFileAsync(..)
       | Op::Net(..)
       | Op::Sqlite(..)
+      | Op::Window(..)
       | Op::Foreign { .. }
       | Op::ForeignThrough { .. }
       | Op::ForeignSlot(_)

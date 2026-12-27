@@ -841,6 +841,139 @@ impl SqliteOp {
   }
 }
 
+/// The `window` module's leaves (`__window_open`, ...), which a C runtime over SDL
+/// implements (`llvm::window`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WindowOp {
+  Open,
+  Hidden,
+  Why,
+  Message,
+  Close,
+  IsOpen,
+  Gather,
+  Next,
+  Field,
+  Text,
+  Send,
+  Down,
+  Show,
+  Shown,
+  ShownSize,
+  Size,
+  Title,
+  Typing,
+  Wait,
+  Frame,
+}
+
+impl WindowOp {
+  const ALL: [WindowOp; 20] = [
+    WindowOp::Open,
+    WindowOp::Hidden,
+    WindowOp::Why,
+    WindowOp::Message,
+    WindowOp::Close,
+    WindowOp::IsOpen,
+    WindowOp::Gather,
+    WindowOp::Next,
+    WindowOp::Field,
+    WindowOp::Text,
+    WindowOp::Send,
+    WindowOp::Down,
+    WindowOp::Show,
+    WindowOp::Shown,
+    WindowOp::ShownSize,
+    WindowOp::Size,
+    WindowOp::Title,
+    WindowOp::Typing,
+    WindowOp::Wait,
+    WindowOp::Frame,
+  ];
+
+  /// The leaf `name` is (`__window_show` is `Show`).
+  pub(crate) fn leaf(name: &str) -> Option<WindowOp> {
+    let name = name.strip_prefix("__window_")?;
+    WindowOp::ALL.into_iter().find(|op| op.name() == name)
+  }
+
+  /// Its name: the leaf's without `__window_`, and the C function's without `ds_window_`.
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      WindowOp::Open => "open",
+      WindowOp::Hidden => "hidden",
+      WindowOp::Why => "why",
+      WindowOp::Message => "message",
+      WindowOp::Close => "close",
+      WindowOp::IsOpen => "is_open",
+      WindowOp::Gather => "gather",
+      WindowOp::Next => "next",
+      WindowOp::Field => "field",
+      WindowOp::Text => "text",
+      WindowOp::Send => "send",
+      WindowOp::Down => "down",
+      WindowOp::Show => "show",
+      WindowOp::Shown => "shown",
+      WindowOp::ShownSize => "shown_size",
+      WindowOp::Size => "size",
+      WindowOp::Title => "title",
+      WindowOp::Typing => "typing",
+      WindowOp::Wait => "wait",
+      WindowOp::Frame => "frame",
+    }
+  }
+
+  /// What it takes: the window's handle first, for all but the two that open one and the two
+  /// that say why it couldn't be.
+  pub(crate) fn params(self) -> &'static [Kind] {
+    match self {
+      WindowOp::Open => &[Kind::Str, Kind::Number, Kind::Number, Kind::Number],
+      WindowOp::Hidden
+      | WindowOp::Field
+      | WindowOp::Down
+      | WindowOp::ShownSize
+      | WindowOp::Size
+      | WindowOp::Typing => &[Kind::Number, Kind::Number],
+      WindowOp::Why | WindowOp::Message => &[],
+      WindowOp::Close
+      | WindowOp::IsOpen
+      | WindowOp::Gather
+      | WindowOp::Next
+      | WindowOp::Text
+      | WindowOp::Shown
+      | WindowOp::Wait
+      | WindowOp::Frame => &[Kind::Number],
+      WindowOp::Send => &[
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Str,
+      ],
+      WindowOp::Show => &[
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Bytes,
+        Kind::Number,
+      ],
+      WindowOp::Title => &[Kind::Number, Kind::Str],
+    }
+  }
+
+  /// What it gives.
+  pub(crate) fn gives(self) -> Kind {
+    match self {
+      WindowOp::Message | WindowOp::Text => Kind::Str,
+      WindowOp::Shown => Kind::Bytes,
+      _ => Kind::Number,
+    }
+  }
+}
+
 /// The `compress` module's leaves (`__compress_deflate`, ...), which a C runtime over zlib
 /// implements (`llvm::compress`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1126,6 +1259,25 @@ pub(crate) enum ArithOp {
   Shr,
 }
 
+/// What's done with `simd`'s vectors (docs/design/simd.md). What's read or written is known to be there: lowering
+/// checks it first. `+`, `-`, `*`, `/` and `-v` are of each two numbers, or each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VectorOp {
+  /// `(x)`: that number, as many times as the destination has.
+  Splat,
+  /// `(xs, i)`: the numbers of an array from an integer index.
+  Load,
+  /// `(v, i)`: the number at an integer index.
+  At,
+  Add,
+  Sub,
+  Mul,
+  Div,
+  Neg,
+  /// `(v)`: all of its numbers added up, in an order that's the same everywhere (`llvm::vectors`).
+  Sum,
+}
+
 /// A comparison. On numbers, booleans (`Eq`/`Ne` only) or strings, by the operands' kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CmpOp {
@@ -1337,6 +1489,8 @@ pub(crate) enum Op {
   Net(NetOp, Vec<Var>),
   /// A `sqlite` module leaf (`llvm::sqlite`).
   Sqlite(SqliteOp, Vec<Var>),
+  /// A `window` module leaf (`llvm::window`).
+  Window(WindowOp, Vec<Var>),
   /// A call of the C function `symbol` (docs/design/ffi.md), each argument crossing as its
   /// `CType` says (an address, `Int`, for a handle or a `Ptr`; with `true`, an `out`'s slot
   /// from `ForeignSlot`); it only reads them. Gives a number or a boolean as its kind, a
@@ -1417,6 +1571,9 @@ pub(crate) enum Op {
   /// Whether the processor has what a function that's this `wide` uses.
   HasWide(Wide),
 
+  /// An operation of `simd`'s, on one or two vectors, or that makes one.
+  Vector(VectorOp, Vec<Var>),
+
   // Machine integers (`Kind::Int`): lengths, loop counters, indices.
   Int(i64),
   IntAdd(Var, Var),
@@ -1444,7 +1601,8 @@ pub(crate) enum Op {
   /// A new array: the old one's elements, then the value.
   ArrayPush(Var, Var),
   /// A new array: the old one's elements, with another at an integer index. (Lowering checks that
-  /// it's within the array first.)
+  /// it's within the array first.) Or, in an array of numbers, a vector of such numbers in place of as many from
+  /// that index (`simd`'s `store`).
   ArraySet(Var, Var, Var),
   /// The same, of an array that's known to be held by nothing else, so it's done in place (see
   /// `unique`).
@@ -1691,7 +1849,9 @@ macro_rules! operands_of {
       | Op::Channel(_, args)
       | Op::Thread(_, args)
       | Op::Sqlite(_, args)
+      | Op::Window(_, args)
       | Op::Crypto(_, args)
+      | Op::Vector(_, args)
       | Op::Compress(_, args) => args.$iter().map(|v| $var!(v)).collect(),
       Op::Foreign { args, .. } => args.$iter().map(|(v, _, _)| $var!(v)).collect(),
       Op::ForeignThrough { address, args, .. } => std::iter::once($var!(address))

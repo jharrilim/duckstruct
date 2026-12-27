@@ -1,5 +1,6 @@
 use super::*;
 use crate::typed_hir::{Num, NumTy};
+use crate::vectors::{is_vector_method, vector_of, vector_type};
 
 /// What the `...base` of an object gives it.
 enum BaseFields {
@@ -266,13 +267,29 @@ impl TyCheck {
         return own;
       }
     }
-    let expr_ty = self.ty_db.expr(&expr).ty();
+    let expr_ty = self.operand_ty(scope, &expr);
     let ty = self.unary_ty(op, expr_ty, ast);
     self.ty_db.alloc(TypedExpr::Unary {
       op: op.into(),
       expr,
       ty,
     })
+  }
+
+  /// The type that `idx` is to an operator. A parameter that says no type is an object once a method of it is
+  /// called (`v.sum()`), which no operator takes. If all it's been is what one of `simd`'s vectors can be, it may
+  /// be one: it's not known then, and each call checks what it's given.
+  fn operand_ty(&self, scope: &Scope, idx: &TypedDatabaseIdx) -> Ty {
+    let ty = self.ty_db.expr(idx).ty();
+    let may_be_vector = matches!(&ty, Ty::Object(Some(fields))
+      if !fields.is_empty() && fields.keys().all(|f| is_vector_method(f)))
+      && self.struct_names.iter().any(|n| vector_type(n).is_some())
+      && self.is_learned_object(scope, idx);
+    if may_be_vector {
+      Ty::Generic
+    } else {
+      ty
+    }
   }
 
   /// The type of `<op> expr` given its type, splitting a union as `binary_ty` does.
@@ -317,6 +334,7 @@ impl TyCheck {
           }
         },
         Ty::Number(t, None) => Ty::num(t),
+        ty if vector_of(&ty).is_some() => ty,
         // Not known yet (a parameter called with an unknown argument): decided at runtime.
         Ty::Generic => Ty::Generic,
         Ty::Error => Ty::Error,
@@ -376,7 +394,7 @@ impl TyCheck {
         Ty::String(None) => Ty::Boolean(None),
         Ty::Array(_) => Ty::Boolean(Some(false)),
         Ty::Object(_) => Ty::Boolean(Some(false)),
-        Ty::Instance(..) => Ty::Boolean(None),
+        ref ty @ Ty::Instance(..) if vector_of(ty).is_none() => Ty::Boolean(None),
         Ty::Generic => Ty::Boolean(None),
         Ty::Error => Ty::Error,
         Ty::Void => {
@@ -436,9 +454,7 @@ impl TyCheck {
       }
       _ => self.infer_expr(scope, rhs_idx, module_map),
     };
-    let (lhs, rhs) = self.ty_db.exprs2(&lhs_idx, &rhs_idx);
-    let lhs_ty = lhs.ty();
-    let rhs_ty = rhs.ty();
+    let (lhs_ty, rhs_ty) = (self.operand_ty(scope, &lhs_idx), self.operand_ty(scope, &rhs_idx));
     if matches!(lhs_ty, Ty::Void) || matches!(rhs_ty, Ty::Void) {
       let side = if matches!(lhs_ty, Ty::Void) { ast.lhs() } else { ast.rhs() };
       self.push_no_value(side.map(|e| e.span()).unwrap_or_else(|| ast.span()));
@@ -539,6 +555,12 @@ impl TyCheck {
     if let (Ty::Number(a, va), Ty::Number(b, vb)) = (&lhs_ty, &rhs_ty) {
       if !matches!(op, hir::BinaryOp::And | hir::BinaryOp::Or) {
         return self.number_binary_ty(op, (*a, *va), (*b, *vb), ast);
+      }
+    }
+    // Of each two of their numbers (`operands_fit` has seen that they're of one type, or that one isn't known).
+    if Self::vector_operator(op) {
+      if let Some(vector) = [&lhs_ty, &rhs_ty].into_iter().find(|t| vector_of(t).is_some()) {
+        return vector.clone();
       }
     }
     match op {
@@ -683,6 +705,12 @@ impl TyCheck {
     }
   }
 
+  /// Whether `op` takes two of `simd`'s vectors, and works on each two of their numbers.
+  fn vector_operator(op: &hir::BinaryOp) -> bool {
+    use hir::BinaryOp::*;
+    matches!(op, Add | Sub | Mul | Div)
+  }
+
   /// What kind of value a type is, for checking operators: `None` when it isn't known
   /// (a value of unknown type, a trait-typed one, an error).
   fn operand_kind(ty: &Ty) -> Option<&'static str> {
@@ -693,6 +721,7 @@ impl TyCheck {
       Ty::Boolean(_) => "boolean",
       Ty::Array(_) => "array",
       Ty::Tuple(_) => "tuple",
+      ty if vector_of(ty).is_some() => "vector",
       Ty::Object(_) | Ty::Instance(..) => "object",
       Ty::Function { .. } => "function",
       Ty::Task(_) => "task",
@@ -705,10 +734,10 @@ impl TyCheck {
   }
 
   /// Whether operator `op` takes operands of these types: `+` two numbers, two strings,
-  /// a string and a number, two `bytes`, or two arrays; `-`, `*`, `/` two numbers; `<`, `>`, `<=`, `>=`
-  /// two numbers or two strings; `==`, `!=` anything. A union fits when every pairing of
-  /// its members does, as the value may be any of them when the program runs; a side
-  /// whose type isn't known fits anything the other side could go with.
+  /// a string and a number, two `bytes`, or two arrays; `-`, `*`, `/` two numbers; those four two
+  /// of `simd`'s vectors, of one type; `<`, `>`, `<=`, `>=` two numbers or two strings; `==`, `!=`
+  /// anything. A union fits when every pairing of its members does, as the value may be any of them
+  /// when the program runs; a side whose type isn't known fits anything the other side could go with.
   /// Whether some pairing of the operands' types fits `op` (see `operands_fit`, which
   /// asks it of every pairing).
   fn operands_fit_any(op: &hir::BinaryOp, lhs: &Ty, rhs: &Ty) -> bool {
@@ -733,11 +762,12 @@ impl TyCheck {
         ("number", "string"),
         ("bytes", "bytes"),
         ("array", "array"),
+        ("vector", "vector"),
       ],
-      hir::BinaryOp::Sub
-      | hir::BinaryOp::Mul
-      | hir::BinaryOp::Div
-      | hir::BinaryOp::Rem
+      hir::BinaryOp::Sub | hir::BinaryOp::Mul | hir::BinaryOp::Div => {
+        &[("number", "number"), ("vector", "vector")]
+      }
+      hir::BinaryOp::Rem
       | hir::BinaryOp::BitAnd
       | hir::BinaryOp::BitOr
       | hir::BinaryOp::BitXor
@@ -751,6 +781,7 @@ impl TyCheck {
       }
     };
     match (Self::operand_kind(lhs), Self::operand_kind(rhs)) {
+      (Some("vector"), Some("vector")) if vector_of(lhs) != vector_of(rhs) => false,
       (Some(l), Some(r)) => takes.contains(&(l, r)),
       (Some(l), None) => takes.iter().any(|(a, _)| *a == l),
       (None, Some(r)) => takes.iter().any(|(_, b)| *b == r),
@@ -900,8 +931,23 @@ impl TyCheck {
         )
       }
     };
+    // What a vector goes with.
+    let vector = [lhs, rhs].into_iter().find_map(vector_of);
+    let vector = vector.filter(|_| Self::vector_operator(op));
+    let label = match vector {
+      Some(_) => format!("`{}` takes two vectors of one type", hir_op_text(op)),
+      None => label,
+    };
     let mut d =
       diagnostics::Diagnostic::error("type::operand", title, ast.span()).with_primary_label(label);
+    if let Some(vector) = vector {
+      if [lhs, rhs].iter().any(|t| matches!(t, Ty::Number(..))) {
+        d = d.with_help(format!(
+          "make a vector of the number: `{}::splat(...)`",
+          crate::vectors::vector_name(vector)
+        ));
+      }
+    }
     // `read(p) + "!"`: a task used for its value.
     if matches!(lhs, Ty::Task(_)) || matches!(rhs, Ty::Task(_)) {
       d = d.with_help("this is a `Task`: add `await` to wait for its value".to_string());

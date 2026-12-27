@@ -197,7 +197,7 @@ the better choice today.
 - **Parallel work on shared data.** Tasks share one thread, threads share nothing but
   channels, and a JavaScript build has no threads.
 - **Server-side JavaScript.** The JavaScript backend is for the browser. `file`, `net`,
-  `http`, `os`, `sqlite`, `compress` and `thread` need a native build, and so does
+  `http`, `os`, `sqlite`, `window`, `compress` and `thread` need a native build, and so does
   anything that calls C.
 - **All of C.** Only the C calling convention, and no functions with a variable number of
   arguments, such as `printf`.

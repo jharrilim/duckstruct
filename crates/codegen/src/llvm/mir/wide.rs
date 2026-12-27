@@ -210,6 +210,10 @@ fn find(func: &Function, generator: &LlvmGenerator, head: usize) -> Option<Found
     .cloned()
     .collect();
   reads.retain(|v| constants.iter().all(|i| i.dest != Some(*v)));
+  let mut passed = reads.iter().chain(given);
+  if passed.any(|v| generator.is_given_otherwise_to_wide(func.kind(*v))) {
+    return None;
+  }
   Some(Found {
     head,
     blocks,

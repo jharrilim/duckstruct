@@ -2679,6 +2679,17 @@ impl TyCheck {
     idx
   }
 
+  /// `simd`'s type of so many numbers: by the name it has in what's being checked, a program that the module is
+  /// linked into, or the module by itself.
+  fn vector_ty(&self, of: (NumTy, u32)) -> Ty {
+    let linked = crate::vectors::vector_item(of);
+    let name = match self.struct_names.contains(&linked) {
+      true => linked,
+      false => crate::vectors::vector_name(of),
+    };
+    Ty::Instance(name.into(), vec![], None)
+  }
+
   /// A call of `callee`, a reference to a function whose body isn't followed here: typed
   /// from its function type.
   fn call_by_signature(
@@ -2702,6 +2713,9 @@ impl TyCheck {
     let mut ret_ty = ret.map(|t| *t).unwrap_or(Ty::Void);
     if matches!(var, "__own" | "__own_exp") {
       ret_ty = own_float(&self.ty_db.expr(&args[0]).ty());
+    }
+    if let Some((of, "splat" | "load")) = crate::vectors::vector_leaf(var) {
+      ret_ty = self.vector_ty(of);
     }
     // A flexible number given for a parameter of a number type is that type.
     let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();

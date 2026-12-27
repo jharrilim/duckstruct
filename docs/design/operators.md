@@ -52,7 +52,7 @@ The prelude has a trait for each operator, with one method:
 7. **Nothing happens without one.** `a += b` isn't in the language, and `!`, `&&`, `||`, indexing and the bitwise operators stay the built-in types'.
 8. **An operator is known from its impl on,** as a method is: a typed value's `+` above the impl is an error, whose help says to move it.
 9. **A program's own `trait Add` hides the prelude's,** as any of its names does, unless it's declared the same. Then `+` isn't given by it, and the error for `a + b` says why.
-10. **A built-in type with an operator has the trait.** So `f least<T: Compare>(x: T, y: T)` takes two numbers, and `5 is Add` is `true`.
+10. **A built-in type with an operator has the trait.** So `f least<T: Compare>(x: T, y: T)` takes two numbers, and `5 is Add` is `true`. [`simd`'s vectors](simd.md) count as built in: they have `Add`, `Sub`, `Mul`, `Div` and `Neg`, and can't be given others.
 
 ## How it's checked
 
