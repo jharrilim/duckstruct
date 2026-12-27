@@ -1,0 +1,76 @@
+// Operators on a program's own types: each is its method from the prelude's traits.
+struct Input { x: f64, cents: i64, n: i32 }
+let input = match Input::decode("{\"x\": 1.5, \"cents\": 1050, \"n\": 3}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { x: 0, cents: 0, n: 0 },
+}
+
+struct Point { x: f64, y: f64 }
+impl Add for Point { f add(self, other: Point) = Point { x: self.x + other.x, y: self.y + other.y } }
+impl Mul for Point { f mul(self, by: f64) = Point { x: self.x * by, y: self.y * by } }
+impl Neg for Point { f neg(self) = Point { x: -self.x, y: -self.y } }
+impl Sub for Point { f sub(self, other: Point) = self + -other }
+
+let a = Point { x: input.x, y: 2 }
+let b = Point { x: 3, y: 4 }
+print(a + b)
+print(b - a)
+print(a * 2)
+print(-a)
+// They bind as they do on numbers.
+print(a + b * 2 - a)
+print(a + b == b + a)
+print(Point { x: 1, y: 2 } + Point { x: 3, y: 4 })
+
+// Money, in an `i64`: what's written without a type is one.
+struct Money { cents: i64 }
+impl Add for Money { f add(self, other: Money) = Money { cents: self.cents + other.cents } }
+impl Mul for Money { f mul(self, by: i64) = Money { cents: self.cents * by } }
+impl Div for Money { f div(self, by: i64) = Money { cents: self.cents / by } }
+impl Rem for Money { f rem(self, by: i64) = self.cents % by }
+impl Compare for Money {
+  f compare(self, other: Money) = if self.cents < other.cents { -1 } else if self.cents > other.cents { 1 } else { 0 }
+}
+let m = Money { cents: input.cents }
+print(m * 2 + m)
+print(m / 4)
+print(m % 100)
+print((m < m * 2, m <= m, m > m * 2, m >= m, m < m))
+
+// In functions that say nothing of what they're given.
+f sum(xs, zero) = for x in xs |zero| |all| all + x
+f largest(xs) = for x in xs |xs[0]| |most| if most < x { x } else { most }
+f double(v) = v * 2
+print(sum([a, b, a], Point { x: 0, y: 0 }))
+print(sum([m, m / 2], Money { cents: 0 }))
+print(sum([input.n, 4, 5], 0))
+print(sum(["du", "ck"], ""))
+print((largest([m, m * 3, m * 2]), largest([input.n, 9, 4]), largest(["b", "c", "a"])))
+print((double(a), double(m), double(input.n), double(21i64)))
+
+// An operator's result can be of any type, and so can its right side.
+struct Path { parts: [string] }
+impl Div for Path { f div(self, part: string) = Path { parts: self.parts.push(part) } }
+struct Grid { cells: [i32], wide: i32 }
+impl Rem for Grid {
+  f rem(self, at: (i32, i32)) {
+    let (x, y) = at
+    self.cells[y * self.wide + x]
+  }
+}
+print(Path { parts: ["usr"] } / "local" / "bin")
+print(Grid { cells: [1, 2, 3, input.n, 5, 6], wide: 3 } % (0, 1))
+
+// A generic type, whose operator uses that of what it holds.
+struct Pair<T> { a: T, b: T }
+impl Add for Pair { f add(self, other) = Pair { a: self.a + other.a, b: self.b + other.b } }
+print(Pair { a: input.n, b: 2 } + Pair { a: 10, b: 20 })
+print(Pair { a: m, b: m * 2 } + Pair { a: m, b: m })
+let nested = Pair { a: Pair { a: input.x, b: 1 }, b: Pair { a: 2, b: input.x } }
+print(nested + nested)
+
+// Any type with an operator, a built-in one included, for a parameter that asks for it.
+f twice<T: Add>(x: T) = x + x
+f least<T: Compare>(x: T, y: T): T = if y < x { y } else { x }
+print((twice(input.n), twice("ab"), twice([1]), twice(a)))
+print((least(input.n, 2), least("a", "b"), least(m * 2, m)))

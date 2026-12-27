@@ -304,7 +304,7 @@ fn check_linked_module(
   let mut tycheck = TyCheck::new(hir);
   tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
   tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
-  tycheck.sync_needs_calls = for_js;
+  tycheck.for_js = for_js;
   tycheck.files = files;
   tycheck.infer_with_modules(
     None,
@@ -2646,6 +2646,10 @@ let r = until_signal([2], 3)
         &format!("cannot divide a `number` by an `f32x4`|{two}"),
       ),
       ("let a = v % v", "cannot take the remainder of an `f32x4`"),
+      (
+        "impl Rem for f32x4 { f rem(self, other) = other }",
+        "cannot implement `Rem` for `f32x4`|`f32x4` is a built-in type",
+      ),
       ("let a = v < v", "an `f32x4`"),
       ("let a = !v", "cannot apply `!` to an `f32x4`"),
       ("let a = v && true", "expected `boolean`, found `f32x4`"),

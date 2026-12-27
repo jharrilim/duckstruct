@@ -55,6 +55,13 @@ impl TypeExpr {
     })
   }
 
+  /// Makes it one that's written nowhere: an empty span.
+  pub fn forget_place(&mut self) {
+    if let TypeExpr::Named { span, .. } | TypeExpr::CFunction { span, .. } = self {
+      *span = TextRange::default();
+    }
+  }
+
   /// Where it's written, for a named type (others don't keep theirs).
   pub fn span(&self) -> Option<TextRange> {
     match self {

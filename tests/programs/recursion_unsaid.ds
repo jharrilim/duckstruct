@@ -1,0 +1,80 @@
+// Functions that call themselves, or each other, on what an enum holds, without saying what they
+// return: each variant's version calls the others', and all of them give any variant.
+use time::{ sleep }
+struct Input { n: i32 }
+let input = match Input::decode("{\"n\": 3}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0 },
+}
+enum E {
+  N { n: i32 }, V { name: string },
+  A { l: E, r: E }, B { l: E, r: E }, C { l: E, r: E }, D { l: E, r: E },
+  F { l: E, r: E }, G { l: E, r: E }, H { of: E }, I { of: E }, J { of: E }, K { of: E },
+}
+trait Walk { f flip(self); f depth(self); f name(self); }
+impl Walk for E {
+  f flip(self) = match self {
+    E::N { n } => E::N { n: -n },
+    E::V { name } => E::V { name: name },
+    E::A { l, r } => E::B { l: r.flip(), r: l.flip() },
+    E::B { l, r } => E::A { l: r.flip(), r: l.flip() },
+    E::C { l, r } => E::D { l: r.flip(), r: l.flip() },
+    E::D { l, r } => E::C { l: r.flip(), r: l.flip() },
+    E::F { l, r } => E::G { l: r.flip(), r: l.flip() },
+    E::G { l, r } => l.flip(),
+    E::H { of } => of.flip(),
+    E::I { of } => E::J { of: of.flip() },
+    E::J { of } => E::I { of: of.flip() },
+    E::K { of } => E::H { of: of.flip() },
+  }
+  f depth(self) = match self {
+    E::N { n } => 1,
+    E::V { name } => 1,
+    E::A { l, r } => l.depth() + r.depth(),
+    E::B { l, r } => l.depth() + r.depth(),
+    E::H { of } => 1 + of.depth(),
+    E::I { of } => 1 + of.depth(),
+    _ => 0,
+  }
+  f name(self) = match self {
+    E::N { n } => "${n}",
+    E::V { name } => name,
+    E::A { l, r } => "(${l.name()} + ${r.name()})",
+    E::B { l, r } => "(${l.name()} - ${r.name()})",
+    E::H { of } => of.name(),
+    _ => "?",
+  }
+}
+f num(n: i32): E = E::N { n: n }
+let e: E = E::A { l: E::B { l: num(input.n), r: E::V { name: "x" } }, r: E::K { of: num(2) } }
+print(e.flip())
+print(e.flip().flip())
+print((e.depth(), e.name(), e.flip().name()))
+
+enum X { Num { n: i32 }, Sum { l: X, r: X }, Product { l: X, r: X } }
+impl Mul for X { f mul(self, by: X): X = X::Product { l: self, r: by } }
+impl Add for X { f add(self, other: X): X = X::Sum { l: self, r: other } }
+impl Neg for X {
+  f neg(self) = match self {
+    X::Num { n } => X::Num { n: -n },
+    X::Sum { l, r } => -l + -r,
+    X::Product { l, r } => -l * r,
+  }
+}
+f x(n: i32): X = X::Num { n: n }
+print(-(x(input.n) * x(2) + x(5)))
+
+enum Tree { Leaf { n: i32 }, One { of: Tree }, Two { l: Tree, r: Tree } }
+f bump(t: Tree) = match t {
+  Tree::Leaf { n } => { sleep(1).await; Tree::Leaf { n: n + 1 } },
+  Tree::One { of } => { let of = bump(of).await; Tree::Two { l: of, r: of } },
+  Tree::Two { l, r } => Tree::One { of: bump(r).await },
+}
+let tree: Tree = Tree::Two { l: Tree::Leaf { n: input.n }, r: Tree::One { of: Tree::Leaf { n: 9 } } }
+print(bump(tree).await)
+print(sync bump(tree))
+
+// Two that call each other.
+f odd(t: Tree) = match t { Tree::Leaf { n } => "leaf", Tree::One { of } => even(of), Tree::Two { l, r } => even(l) }
+f even(t: Tree) = match t { Tree::Leaf { n } => n, Tree::One { of } => odd(of), Tree::Two { l, r } => odd(r) }
+print((odd(tree), even(tree)))

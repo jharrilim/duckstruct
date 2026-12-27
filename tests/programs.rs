@@ -1189,7 +1189,8 @@ listener.close()
 }
 
 /// A program that the system gives no more memory says so. A loop over a range that's longer than
-/// any memory may stop long before that: room for what it pushes isn't asked for ahead.
+/// any memory may stop long before that: room for what it pushes isn't asked for ahead. (It's given
+/// less than the tests' container has, where it would be killed.)
 #[cfg(all(feature = "llvm", target_os = "linux"))]
 #[test]
 fn a_program_without_enough_memory_says_so() {
@@ -1204,7 +1205,7 @@ fn a_program_without_enough_memory_says_so() {
     };
     let dir = tempfile::tempdir().expect("temp dir");
     let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
-    let limited = "ulimit -v 4000000 && exec \"$0\"";
+    let limited = "ulimit -v 2000000 && exec \"$0\"";
     let mut sh = Command::new("sh");
     let (stdout, stderr, status) =
       run_to_a_failure(sh.arg("-c").arg(limited).arg(&exe)).expect("runs");
@@ -2328,12 +2329,12 @@ if args().length() > 0 { print(on_a_thread().await) } else {
   let sdl = |name: &str, source: &Path| {
     let at = dir.path().join(name);
     fs::create_dir_all(&at).expect("a folder");
-    let built = Command::new("clang")
+    let built = Command::new("cc")
       .args(["-shared", "-fPIC", "-o"])
       .arg(at.join("libSDL3.so.0"))
       .arg(source)
       .status()
-      .expect("run clang");
+      .expect("run cc");
     assert!(built.success(), "{} doesn't compile", source.display());
     at
   };

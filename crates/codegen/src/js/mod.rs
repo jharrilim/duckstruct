@@ -12,8 +12,8 @@ use tycheck::{
   primitive_methods::PrimitiveReceiverKind,
   typed_db::TypedDatabaseIdx,
   typed_hir::{
-    ArrayTy, BinaryOp, FunctionDef, Num, NumTy, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt,
-    UnaryOp,
+    ArrayTy, BinaryOp, FunctionDef, Num, NumTy, Operator, Ty, TypeTest, TypedCaseStep, TypedExpr,
+    TypedStmt, UnaryOp, NEGATE,
   },
   ComparedStructs, TyCheck,
 };
@@ -339,6 +339,8 @@ struct Registrations {
   impls: HashSet<(String, String, String)>,
   /// Those of `impls` whose blocking versions are.
   blocking: HashSet<(String, String, String)>,
+  /// Those of `impls` that are as their bodies for the type they're for.
+  typed: HashSet<(String, String, String)>,
 }
 
 impl<'tycheck> CodeGenerator for JsGenerator<'tycheck> {
@@ -885,6 +887,32 @@ impl<'tycheck> JsGenerator<'tycheck> {
     format!("{}.{}({})", recv, method, args.join(", "))
   }
 
+  /// An operator on a value that may be of one of the program's types that has it, or a built-in
+  /// one: found when the program runs (docs/design/operators.md).
+  fn own_operator(&self, operator: Option<Operator>, operands: &[&TypedDatabaseIdx]) -> String {
+    let (trait_name, method) = self.tycheck.own_operator(operator).unwrap_or_default();
+    let blocking = self.sync_mode.get();
+    let mut used = self.used_runtime_ids.borrow_mut();
+    used.extend([TRAIT_RUNTIME_ID, VALUES_RUNTIME_ID]);
+    drop(used);
+    let mut uses = self.dynamic_trait_uses.borrow_mut();
+    uses.insert(trait_name.to_string());
+    drop(uses);
+    if blocking {
+      let mut uses = self.blocking_trait_uses.borrow_mut();
+      uses.insert(method.to_string());
+    }
+    let operands: Vec<String> = operands.iter().map(|o| self.generate_expr(o)).collect();
+    format!(
+      "{}.{}({}, {}{})",
+      TRAITS,
+      method,
+      operands.join(", "),
+      js_string(trait_name, '"'),
+      if blocking { ", true" } else { "" }
+    )
+  }
+
   /// Whether a call to `def` giving `ty` is to its blocking version, in one: if it gives a
   /// task, or makes some and gives them in something else (`f both() = [work(1), work(2)]`).
   fn runs_blocking(&self, def: &TypedDatabaseIdx, ty: &Ty) -> bool {
@@ -1102,7 +1130,19 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypeTest::Trait(name) => {
         self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
         self.dynamic_trait_uses.borrow_mut().insert(name.to_string());
-        format!("{}.implements({}, {})", TRAITS, subject, js_string(name, '"'))
+        let built_in = self.tycheck.built_in_with(name).iter();
+        let built_in: Vec<String> = built_in.map(|ty| js_string(ty, '"')).collect();
+        let built_in = match built_in[..] {
+          [] => String::new(),
+          _ => format!(", [{}]", built_in.join(", ")),
+        };
+        format!(
+          "{}.implements({}, {}{})",
+          TRAITS,
+          subject,
+          js_string(name, '"'),
+          built_in
+        )
       }
     }
   }
@@ -1270,29 +1310,50 @@ impl<'tycheck> JsGenerator<'tycheck> {
         done.blocking.insert(key);
         continue;
       }
-      if done.impls.contains(&key) || !needed(&trait_name, &methods_of(&trait_name)) {
+      // Its body for the type it's for, where that's another than for any (`self.n / 2`) and
+      // it's called on a value whose type isn't known.
+      let dispatched = {
+        let uses = self.dynamic_trait_uses.borrow();
+        uses.contains(&method) || uses.contains(&trait_name)
+      };
+      let typed = match dispatched && !done.typed.contains(&key) {
+        true => self.version_of(&fn_idx, &fn_idx),
+        false => None,
+      };
+      if (done.impls.contains(&key) && typed.is_none())
+        || !needed(&trait_name, &methods_of(&trait_name))
+      {
         continue;
       }
+      if typed.is_some() {
+        done.typed.insert(key.clone());
+      }
       done.impls.insert(key);
-      let name = self.method_name(&fn_idx).unwrap_or_default();
+      let name = typed.or_else(|| self.method_name(&fn_idx));
+      let name = name.unwrap_or_default();
       let defaults = self.tycheck.method_defaults(&trait_name, &method);
+      let bigs = self.big_params(&fn_idx);
       // One made in a block isn't there yet.
-      let function = if defaults.iter().any(Option::is_some) {
-        // Called with what the call leaves out filled in.
-        let params: Vec<String> = (0..defaults.len()).map(|i| format!("a{}", i)).collect();
-        let defaulted: Vec<String> = params
-          .iter()
-          .zip(defaults)
-          .map(|(param, default)| match default {
-            Some(function) => format!("{} = {}()", param, js_name(function)),
-            None => param.clone(),
-          })
-          .collect();
+      let function = if defaults.iter().any(Option::is_some) || bigs.contains(&true) {
+        // Called with what the call leaves out filled in, and with a number that's written
+        // without a type as the one it's for.
+        let count = defaults.len().max(bigs.len());
+        let params: Vec<String> = (0..count).map(|i| format!("a{}", i)).collect();
+        let defaulted = params.iter().enumerate();
+        let defaulted = defaulted.map(|(i, param)| match defaults.get(i) {
+          Some(Some(function)) => format!("{} = {}()", param, js_name(function)),
+          _ => param.clone(),
+        });
+        let given = params.iter().enumerate();
+        let given = given.map(|(i, param)| match bigs.get(i) {
+          Some(true) => self.as_big(param),
+          _ => param.clone(),
+        });
         format!(
           "({}) => {}({})",
-          defaulted.join(", "),
+          defaulted.collect::<Vec<_>>().join(", "),
           name,
-          params.join(", ")
+          given.collect::<Vec<_>>().join(", ")
         )
       } else if self.tycheck.uses_block_names(&fn_idx) {
         format!("(...args) => {}(...args)", name)
@@ -1314,6 +1375,23 @@ impl<'tycheck> JsGenerator<'tycheck> {
       self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
     }
     added
+  }
+
+  /// Which of the parameters of `def` are declared an `i64` or a `u64`.
+  fn big_params(&self, def: &TypedDatabaseIdx) -> Vec<bool> {
+    let TypedExpr::FunctionDef(FunctionDef { params, .. }) = self.tycheck.ty_db.expr(def) else {
+      return Vec::new();
+    };
+    let is_big = |ty: Ty| matches!(ty, Ty::Number(t, _) if is_big(t));
+    let params = params.values().map(|p| self.tycheck.ty_db.expr(p).ty());
+    params.map(is_big).collect()
+  }
+
+  /// `code`, whose type isn't known, where an `i64` or a `u64` is needed: a `BigInt`, also when it's
+  /// a number that was written without a type.
+  fn as_big(&self, code: &str) -> String {
+    self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+    format!("{}.big({})", VALUES, code)
   }
 
   /// Whether `def` (a function definition) is async: its body contains `await`.
@@ -2015,6 +2093,15 @@ impl<'tycheck> JsGenerator<'tycheck> {
           .join(", ");
         format!("{}.of([{}])", MAPS, entries)
       }
+      TypedExpr::Binary { op, lhs, rhs, .. }
+        if self.tycheck.may_be_own_operator(op.operator(), lhs) =>
+      {
+        let call = self.own_operator(op.operator(), &[lhs, rhs]);
+        match op.compares_order() {
+          true => format!("{} {} 0", call, op),
+          false => call,
+        }
+      }
       TypedExpr::Binary { op, lhs, rhs, ty } => {
         let (lhs_ty, rhs_ty) = (
           self.tycheck.ty_db.expr(lhs).ty(),
@@ -2060,6 +2147,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
         // The type the two make (a flexible side met the other's; `number` is any).
         let num = match (&lhs_ty, &rhs_ty, &ty) {
           (Ty::Number(..), Ty::Number(..), Ty::Number(t, v)) if arith => Some(runtime_num(*t, *v)),
+          // With one whose type isn't known: the checker has it be the same type. (The other
+          // operators do the same on JavaScript's numbers, but for a result that doesn't fit.)
+          (Ty::Number(..), Ty::Generic, Ty::Number(t, _))
+          | (Ty::Generic, Ty::Number(..), Ty::Number(t, _))
+            if t.is_int() && matches!(op, BinaryOp::Div | BinaryOp::Rem) =>
+          {
+            Some(runtime_num(*t, None))
+          }
           _ => None,
         };
         // Bitwise operators on integers of a known type: JavaScript's work on 32 bits, so
@@ -2071,8 +2166,15 @@ impl<'tycheck> JsGenerator<'tycheck> {
           ) => Some(runtime_num(*t, *v)).filter(|t| t.is_int()),
           _ => None,
         };
-        let lhs = self.generate_operand(lhs);
-        let rhs = self.generate_operand(rhs);
+        let mut lhs = self.generate_operand(lhs);
+        let mut rhs = self.generate_operand(rhs);
+        let unsettled_big = matches!(&ty, Ty::Number(t, None) if is_big(*t));
+        if arith && unsettled_big && matches!(lhs_ty, Ty::Generic) {
+          lhs = self.as_big(&lhs);
+        }
+        if arith && unsettled_big && matches!(rhs_ty, Ty::Generic) {
+          rhs = self.as_big(&rhs);
+        }
         if let Some(t) = bitwise {
           return match op {
             BinaryOp::Shl | BinaryOp::Shr => {
@@ -2104,6 +2206,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
           }
           _ => format!("{} {} {}", lhs, op, rhs),
         }
+      }
+      TypedExpr::Unary {
+        op: UnaryOp::Neg,
+        expr,
+        ..
+      } if self.tycheck.may_be_own_operator(Some(NEGATE), expr) => {
+        self.own_operator(Some(NEGATE), &[expr])
       }
       TypedExpr::Unary { op, expr, .. } => {
         let num = match self.tycheck.ty_db.expr(expr).ty() {

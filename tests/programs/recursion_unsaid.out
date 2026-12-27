@@ -1,0 +1,7 @@
+E::B { l: E::H { of: E::N { n: -2 } }, r: E::A { l: E::V { name: "x" }, r: E::N { n: -3 } } }
+E::A { l: E::B { l: E::N { n: 3 }, r: E::V { name: "x" } }, r: E::N { n: 2 } }
+(2, "((3 - x) + ?)", "(-2 - (x + -3))")
+X::Sum { l: X::Product { l: X::Num { n: -3 }, r: X::Num { n: 2 } }, r: X::Num { n: -5 } }
+Tree::One { of: Tree::Two { l: Tree::Leaf { n: 10 }, r: Tree::Leaf { n: 10 } } }
+Tree::One { of: Tree::Two { l: Tree::Leaf { n: 10 }, r: Tree::Leaf { n: 10 } } }
+(3, 9)
