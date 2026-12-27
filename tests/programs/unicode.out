@@ -1,0 +1,38 @@
+-- characters
+0: 0
+3: 0 1 2 3
+10: 0 1 2 4 5 6 7 8 9 10 11
+2: 0 3 4
+4: 0 4 6 8 10
+2: 0 2 3
+3: 0 1 2 3
+3: 0 1 2 6
+["👩‍🚀", "👋🏽", "!"]
+-- words
+["Zoë's", " ", "café", ",", " ", "3.14", " ", "on_the", " ", "can't", "  ", "x"]
+["שלום", " ", "עולם"]
+0
+-- lines
+Well-|known |(or |so): |$3.50 |a |day/!|and |24/7!
+東|京|は、|い|い。|「は|い」!
+no break |wo­|rd!
+!
+-- directions
+to the right, to the left, to the right, to the right
+0 0 0 0 1 1 1 1 2 2 0 0 0 0: 0 1 2 3 8 9 7 6 5 4 10 11 12 13
+1 1 1 1 2 2 2 2 2 2: 4 5 6 7 8 9 3 2 1 0
+2 2 2: 0 1 2
+0 1 0: 0 1 2
+.
+-- normal forms
+e9: e9, 65 301
+65 301: e9, 65 301
+1ec7: 1ec7, 65 323 302
+ac01: ac01, 1100 1161 11a8
+ac00 11a8: ac01, 1100 1161 11a8
+c5: c5, 41 30a
+78 302 323: 78 323 302, 78 323 302
+61 62 63: 61 62 63, 61 62 63
+true
+-- scripts
+"Latn" "Cyrl" "Hebr" "Arab" "Hira" "Hani" "Thai" "Zyyy" "Zyyy" "Zinh" "Zyyy" "Latn"

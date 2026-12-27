@@ -1,0 +1,50 @@
+// The `unicode` module. (unicode_samples.ds has some of Unicode's own tests.)
+use unicode
+use unicode::{ Direction }
+
+struct Input { text: string }
+let input = match Input::decode("{\"text\": \"Zoe\\u0308's café\"}") { Result::Ok { value } => value, Result::Err { error } => Input { text: "" } }
+
+f numbers(all: [i32]): string = (for n in all { "${n}" }).join(" ")
+f codes(text: string): string = (for c in text.chars() { c.code().to_hex() }).join(" ")
+
+print("-- characters")
+for text in ["", "abc", input.text, "e\u{301}\u{323}x", "🏳\u{fe0f}\u{200d}🌈👍🏽🇫🇷🇩🇪", "\r\n\n", "한글각", "नमस्ते"] {
+  print("${unicode::graphemes(text).length()}: ${numbers(unicode::grapheme_breaks(text))}")
+}
+print(unicode::graphemes("👩\u{200d}🚀👋🏽!"))
+
+print("-- words")
+print(unicode::words(input.text + ", 3.14 on_the can't  x"))
+print(unicode::words("שלום עולם"))
+print(numbers(unicode::word_breaks("")))
+
+print("-- lines")
+let shown = f(text: string) = {
+  let chars = text.chars()
+  let (_, parts) = for b in unicode::line_breaks(text) |(0, [])| |(from, parts)|
+    (b.at, parts.push(chars.slice(from, b.at).join("").replace("\n", "/") + (if b.must { "!" } else { "" })))
+  print(parts.join("|"))
+}
+shown("Well-known (or so): $3.50 a day\nand 24/7")
+shown("東京は、いい。「はい」")
+shown("no\u{a0}break wo\u{ad}rd")
+shown("")
+
+print("-- directions")
+f way(text: string): string = match unicode::direction(text) { Direction::RightToLeft => "to the left", _ => "to the right" }
+print("${way("abc שלום")}, ${way("12 שלום abc")}, ${way("12!")}, ${way("")}")
+for (text, given) in [("abc אבג 12 def", Direction::Auto), ("אבג abc 12", Direction::Auto), ("abc", Direction::RightToLeft), ("(א)", Direction::LeftToRight)] {
+  let levels = unicode::levels(text, given)
+  print("${numbers(levels)}: ${numbers(unicode::visual_order(levels))}")
+}
+print("${numbers(unicode::levels(""))}${numbers(unicode::visual_order([]))}.")
+
+print("-- normal forms")
+for text in ["é", "e\u{301}", "ệ", "각", "가\u{11a8}", "Å", "x\u{302}\u{323}", "abc"] {
+  print("${codes(text)}: ${codes(unicode::nfc(text))}, ${codes(unicode::nfd(text))}")
+}
+print(unicode::nfc("e\u{301}") == "é")
+
+print("-- scripts")
+print((for c in ["a", "Ж", "ש", "ع", "あ", "漢", "ก", "1", " ", "\u{301}", "", "ab"] { "\"${unicode::script(c)}\"" }).join(" "))

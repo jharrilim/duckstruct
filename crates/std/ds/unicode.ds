@@ -1,0 +1,533 @@
+// Text as Unicode has it: what's one character to a person, where words are and where lines may be broken, which way
+// text is written, and its normal forms (docs/design/font.md). Both backends. It comes after `unicode_tables.ds` and what it uses, which are put
+// before it in src/unicode.rs.
+
+// ---- The tables ----
+
+// What the last record of a table that starts at or before `code` says.
+f __said(table: bytes, code: i32): i32 = {
+  let (low, _) = while low + 1 < high |(0, table.length() / 4)| |(low, high)| {
+    let middle = (low + high) / 2
+    if ((table.read_u32_be(4 * middle) >> (8 as u32)) as i32) <= code { (middle, high) } else { (low, middle) }
+  }
+  table[4 * low + 3] as i32
+}
+
+// The number in the three bytes at `at`.
+f __three(table: bytes, at: i32): i32 = (table[at] as i32) * 65536 + (table[at + 1] as i32) * 256 + (table[at + 2] as i32)
+
+// Where the record of `code` is, in a table of those of `size` bytes, or -1.
+f __record(table: bytes, size: i32, code: i32): i32 = {
+  let n = table.length() / size
+  let (low, _) = while low < high |(0, n)| |(low, high)| {
+    let middle = (low + high) / 2
+    if __three(table, size * middle) < code { (middle + 1, high) } else { (low, middle) }
+  }
+  if low < n && __three(table, size * low) == code { size * low } else { -1 }
+}
+
+f __codes(text: string): [i32] = for c in text.chars() { c.code() as i32 }
+
+f __cut(text: string, breaks: [i32]): [string] = {
+  let chars = text.chars()
+  for i in 1..breaks.length() { chars.slice(breaks[i - 1], breaks[i]).join("") }
+}
+
+// ---- Characters, as a person counts them (UAX 29) ----
+
+// What's come before: the last one's class, the regional indicators in a row, how much there is of a picture that's
+// joined to the next (1 the picture, 2 the joiner too), and whether a sign that joins consonants has come.
+struct Cluster { last: i32, flags: i32, picture: i32, conjunct: boolean }
+
+f __is_joined(was: Cluster, k: i32, joins: i32): boolean = {
+  let a = was.last
+  if a == __G_CR { k == __G_LF }
+  else if a == __G_LF || a == __G_CONTROL || k == __G_CR || k == __G_LF || k == __G_CONTROL { false }
+  else if a == __G_L { k == __G_L || k == __G_V || k == __G_LV || k == __G_LVT || k == __G_EXTEND || k == __G_ZWJ || k == __G_SPACING }
+  else if k == __G_EXTEND || k == __G_ZWJ || k == __G_SPACING || a == __G_PREPEND { true }
+  else if (a == __G_LV || a == __G_V) && (k == __G_V || k == __G_T) { true }
+  else if (a == __G_LVT || a == __G_T) && k == __G_T { true }
+  else if was.conjunct && joins == 1 { true }
+  else if was.picture == 2 && k == __G_PICTURE { true }
+  else { a == __G_REGIONAL && k == __G_REGIONAL && was.flags % 2 == 1 }
+}
+
+// Where each character as a person counts them starts, and then where the last ends.
+pub f grapheme_breaks(text: string): [i32] = {
+  let codes = __codes(text)
+  let start = Cluster { last: -1, flags: 0, picture: 0, conjunct: false }
+  let (breaks, _) = for (i, code) in codes.enumerate() |([], start)| |(breaks, was)| {
+    let said = if code >= 32 && code < 127 { 0 } else { __said(__GRAPHEME, code) }
+    let (k, joins) = (said % 32, said / 32)
+    let now = Cluster {
+      last: k,
+      flags: if k == __G_REGIONAL { was.flags + 1 } else { 0 },
+      picture: if k == __G_PICTURE { 1 } else if was.picture != 1 { 0 } else if k == __G_EXTEND { 1 } else if k == __G_ZWJ { 2 } else { 0 },
+      conjunct: joins == 2 || joins == 3 && was.conjunct,
+    }
+    (if i > 0 && __is_joined(was, k, joins) { breaks } else { breaks.push(i) }, now)
+  }
+  if codes.length() == 0 { [0] } else { breaks.push(codes.length()) }
+}
+
+// The characters of `text` as a person counts them.
+pub f graphemes(text: string): [string] = __cut(text, grapheme_breaks(text))
+
+// ---- Words (UAX 29) ----
+
+// Where each word starts, and what's between words, and then where the last ends.
+pub f word_breaks(text: string): [i32] = {
+  let codes = __codes(text)
+  let n = codes.length()
+  let said = for code in codes { __said(__WORD, code) }
+  let k = for s in said { s % 32 }
+  let is_line = f(k: i32): boolean = k == __W_CR || k == __W_LF || k == __W_NEWLINE
+  let is_extra = f(k: i32): boolean = k == __W_EXTEND || k == __W_FORMAT || k == __W_ZWJ
+  // The marks after a character are of it, so the rules are of those left.
+  let kept = for i in 0..n where !is_extra(k[i]) || i == 0 || is_line(k[i - 1]) { i }
+  let m = kept.length()
+  let of = f(i: i32): i32 = if i < 0 || i >= m { -1 } else { k[kept[i]] }
+  let is_letter = f(k: i32): boolean = k == __W_LETTER || k == __W_HEBREW
+  let is_middle = f(k: i32): boolean = k == __W_MIDDLE || k == __W_QUOTE
+  let (breaks, _) = for i in 0..m |([], 0)| |(breaks, flags)| {
+    let (a, b, before, after) = (of(i - 1), of(i), of(i - 2), of(i + 1))
+    let beside = i > 0 && kept[i] == kept[i - 1] + 1
+    let joined = if i == 0 { false }
+      else if a == __W_CR && b == __W_LF { true }
+      else if is_line(a) || is_line(b) { false }
+      else if k[kept[i] - 1] == __W_ZWJ && said[kept[i]] >= 32 { true }
+      else if a == __W_SPACE && b == __W_SPACE { beside }
+      else if is_letter(a) && is_letter(b) { true }
+      else if is_letter(a) && (b == __W_MIDDLE_LETTER || is_middle(b)) && is_letter(after) { true }
+      else if is_letter(before) && (a == __W_MIDDLE_LETTER || is_middle(a)) && is_letter(b) { true }
+      else if a == __W_HEBREW && (b == __W_QUOTE || b == __W_QUOTES && after == __W_HEBREW) { true }
+      else if before == __W_HEBREW && a == __W_QUOTES && b == __W_HEBREW { true }
+      else if (a == __W_NUMBER || is_letter(a)) && b == __W_NUMBER || a == __W_NUMBER && is_letter(b) { true }
+      else if before == __W_NUMBER && (a == __W_MIDDLE_NUMBER || is_middle(a)) && b == __W_NUMBER { true }
+      else if a == __W_NUMBER && (b == __W_MIDDLE_NUMBER || is_middle(b)) && after == __W_NUMBER { true }
+      else if a == __W_KATAKANA && b == __W_KATAKANA { true }
+      else if b == __W_JOINER && (is_letter(a) || a == __W_NUMBER || a == __W_KATAKANA || a == __W_JOINER) { true }
+      else if a == __W_JOINER && (is_letter(b) || b == __W_NUMBER || b == __W_KATAKANA) { true }
+      else { a == __W_REGIONAL && b == __W_REGIONAL && flags % 2 == 1 }
+    (if joined { breaks } else { breaks.push(kept[i]) }, if b == __W_REGIONAL { flags + 1 } else { 0 })
+  }
+  if n == 0 { [0] } else { breaks.push(n) }
+}
+
+// `text` cut into its words, and what's between them.
+pub f words(text: string): [string] = __cut(text, word_breaks(text))
+
+// ---- Where lines may be broken (UAX 14) ----
+
+// A place where a line may be broken, or `must`.
+pub struct LineBreak { at: i32, must: boolean }
+
+// What's come before: whether a number is going on (1), or has been closed (2), how many regional indicators are in a
+// row, the last that isn't a space, and whether that's a quote that opens.
+struct Run { number: i32, flags: i32, solid: i32, opens: boolean }
+
+f __is_end(k: i32): boolean = k == __L_BK || k == __L_CR || k == __L_LF || k == __L_NL
+
+// Where a line may be broken: before the character at each, and then at the end, where it must.
+pub f line_breaks(text: string): [LineBreak] = {
+  let codes = __codes(text)
+  let said = for code in codes { __said(__LINE, code) }
+  // Marks are taken with what they're on, or as letters when there's nothing.
+  let all = for (i, s) in said.enumerate() |[]| |all| {
+    let k = s % 64
+    let last = if i == 0 { __L_BK } else { said[i - 1] % 64 }
+    if k != __L_CM && k != __L_ZWJ { all.push((s, i)) } else {
+      let on = if all.length() == 0 { __L_BK } else { all[all.length() - 1].0 % 64 }
+      if __is_end(on) || on == __L_SP || on == __L_ZW { all.push((__L_AL, i)) } else { all }
+    }
+  }
+  let m = all.length()
+  let of = f(i: i32): i32 = if i < 0 || i >= m { -1 } else { all[i].0 % 64 }
+  let is_wide = f(i: i32): boolean = i >= 0 && i < m && (all[i].0 / 64) % 2 == 1
+  let is_letter = f(k: i32): boolean = k == __L_AL || k == __L_HL || k == __L_CIRCLE
+  let is_quote = f(k: i32): boolean = k == __L_QU || k == __L_PI || k == __L_PF
+  let is_hangul = f(k: i32): boolean = k == __L_JL || k == __L_JV || k == __L_JT || k == __L_H2 || k == __L_H3
+  let is_syllable = f(k: i32): boolean = k == __L_AK || k == __L_CIRCLE || k == __L_AS
+  let is_picture = f(k: i32): boolean = k == __L_ID || k == __L_EB || k == __L_EM
+  let start = Run { number: 0, flags: 0, solid: -1, opens: false }
+  let (breaks, _) = for i in 0..m |([], start)| |(breaks, was)| {
+    let (a, b, before, after) = (of(i - 1), of(i), of(i - 2), of(i + 1))
+    let solid = of(was.solid)
+    let joined = if i == 0 { true }
+      else if a == __L_CR && b == __L_LF { true }
+      else if __is_end(a) { false }
+      else if __is_end(b) || b == __L_SP || b == __L_ZW { true }
+      else if solid == __L_ZW { false }
+      else if said[all[i].1 - 1] % 64 == __L_ZWJ { true }
+      else if a == __L_WJ || b == __L_WJ || a == __L_GL { true }
+      else if b == __L_GL && a != __L_SP && a != __L_HY && a != __L_HH { true }
+      else if b == __L_CL || b == __L_CP || b == __L_EX || b == __L_SY { true }
+      else if solid == __L_OP || was.opens { true }
+      else if b == __L_PF && (after == -1 || __is_end(after) || is_quote(after) || [__L_SP, __L_GL, __L_WJ, __L_CL, __L_CP, __L_EX, __L_IS, __L_SY, __L_ZW].contains(after)) { true }
+      else if a == __L_SP && b == __L_IS && after == __L_NU { false }
+      else if b == __L_IS { true }
+      else if (solid == __L_CL || solid == __L_CP) && b == __L_NS { true }
+      else if solid == __L_B2 && b == __L_B2 { true }
+      else if a == __L_SP { false }
+      else if b == __L_QU || b == __L_PF || a == __L_QU || a == __L_PI { true }
+      else if is_quote(b) && (!is_wide(i - 1) || !is_wide(i + 1)) { true }
+      else if is_quote(a) && (!is_wide(i) || !is_wide(i - 2)) { true }
+      else if a == __L_CB || b == __L_CB { false }
+      else if (a == __L_HY || a == __L_HH) && is_letter(b) && (before == -1 || __is_end(before) || [__L_SP, __L_ZW, __L_CB, __L_GL].contains(before)) { true }
+      else if b == __L_BA || b == __L_HH || b == __L_HY || b == __L_NS || a == __L_BB { true }
+      else if before == __L_HL && (a == __L_HY || a == __L_HH) && b != __L_HL { true }
+      else if a == __L_SY && b == __L_HL || b == __L_IN { true }
+      else if is_letter(a) && b == __L_NU || a == __L_NU && is_letter(b) { true }
+      else if a == __L_PR && is_picture(b) || is_picture(a) && b == __L_PO { true }
+      else if (a == __L_PR || a == __L_PO) && is_letter(b) || is_letter(a) && (b == __L_PR || b == __L_PO) { true }
+      else if was.number > 0 && (b == __L_PO || b == __L_PR) || was.number == 1 && b == __L_NU { true }
+      else if (a == __L_PO || a == __L_PR) && (b == __L_NU || b == __L_OP && (after == __L_NU || after == __L_IS && of(i + 2) == __L_NU)) { true }
+      else if (a == __L_HY || a == __L_IS) && b == __L_NU { true }
+      else if a == __L_JL && is_hangul(b) && b != __L_JT || (a == __L_JV || a == __L_H2) && (b == __L_JV || b == __L_JT) || (a == __L_JT || a == __L_H3) && b == __L_JT { true }
+      else if is_hangul(a) && b == __L_PO || a == __L_PR && is_hangul(b) { true }
+      else if is_letter(a) && is_letter(b) { true }
+      else if a == __L_AP && is_syllable(b) || is_syllable(a) && (b == __L_VF || b == __L_VI) { true }
+      else if is_syllable(before) && a == __L_VI && (b == __L_AK || b == __L_CIRCLE) || is_syllable(a) && is_syllable(b) && after == __L_VF { true }
+      else if a == __L_IS && is_letter(b) { true }
+      else if (is_letter(a) || a == __L_NU) && b == __L_OP && !is_wide(i) || a == __L_CP && !is_wide(i - 1) && (is_letter(b) || b == __L_NU) { true }
+      else if a == __L_RI && b == __L_RI && was.flags % 2 == 1 { true }
+      else { b == __L_EM && (a == __L_EB || all[i - 1].0 >= 128) }
+    let now = Run {
+      number: if b == __L_NU { 1 } else if was.number == 1 && (b == __L_SY || b == __L_IS) { 1 } else if was.number == 1 && (b == __L_CL || b == __L_CP) { 2 } else { 0 },
+      flags: if b == __L_RI { was.flags + 1 } else { 0 },
+      solid: if b == __L_SP { was.solid } else { i },
+      opens: if b == __L_SP { was.opens } else {
+        b == __L_PI && (i == 0 || __is_end(a) || is_quote(a) || a == __L_OP || a == __L_GL || a == __L_SP || a == __L_ZW)
+      },
+    }
+    (if joined { breaks } else { breaks.push(LineBreak { at: all[i].1, must: __is_end(a) }) }, now)
+  }
+  breaks.push(LineBreak { at: codes.length(), must: true })
+}
+
+// ---- Which way it's written (UAX 9) ----
+
+// Which way a line of text goes. `Auto` is as its first letter does.
+pub enum Direction { Auto, LeftToRight, RightToLeft }
+
+f __is_strong(k: i32): boolean = k == __B_L || k == __B_R || k == __B_AL
+f __is_isolate(k: i32): boolean = k == __B_LRI || k == __B_RLI || k == __B_FSI
+// What isn't seen, only says how the rest goes.
+f __is_removed(k: i32): boolean = k == __B_LRE || k == __B_RLE || k == __B_LRO || k == __B_RLO || k == __B_PDF || k == __B_BN
+
+// 1 when the first letter from `from`, up to the end or the end of the isolate it's in, is from right to left, 0 when
+// it's not, and -1 when there's none.
+f __first_strong(k: [i32], from: i32): i32 = {
+  let (_, _, found) = while i < k.length() && found < 0 && depth >= 0 && k[i] != __B_B |(from, 0, -1)| |(i, depth, found)|
+    if __is_isolate(k[i]) { (i + 1, depth + 1, found) }
+    else if k[i] == __B_PDI { (i + 1, depth - 1 , found) }
+    else if depth == 0 && __is_strong(k[i]) { (i + 1, depth, if k[i] == __B_L { 0 } else { 1 }) }
+    else { (i + 1, depth, found) }
+  found
+}
+// (A PDI that ends nothing, in a paragraph of its own, ends nothing.)
+f __base(k: [i32]): i32 = {
+  let (_, _, found) = while i < k.length() && found < 0 |(0, 0, -1)| |(i, depth, found)|
+    if __is_isolate(k[i]) { (i + 1, depth + 1, found) }
+    else if k[i] == __B_PDI { (i + 1, (depth - 1).max(0), found) }
+    else if depth == 0 && __is_strong(k[i]) { (i + 1, depth, if k[i] == __B_L { 0 } else { 1 }) }
+    else { (i + 1, depth, found) }
+  found
+}
+
+// Which way `text` goes: as its first letter does, or left to right when it has none.
+pub f direction(text: string): Direction =
+  if __base(for code in __codes(text) { __said(__BIDI, code) }) == 1 { Direction::RightToLeft } else { Direction::LeftToRight }
+
+struct Embedding { level: i32, forced: i32, isolate: boolean }
+struct Explicit { stack: [Embedding], beyond_isolates: i32, beyond: i32, isolates: i32, k: [i32], levels: [i32] }
+
+// The levels that embeddings, overrides and isolates give (X1 to X8), and the classes as overridden.
+f __explicit(k: [i32], base: i32): Explicit = {
+  let start = Explicit { stack: [Embedding { level: base, forced: -1, isolate: false }], beyond_isolates: 0, beyond: 0, isolates: 0, k: [], levels: [] }
+  for (i, own) in k.enumerate() |start| |now| {
+    let top = now.stack[now.stack.length() - 1]
+    let forced = f(k: i32): i32 = if top.forced >= 0 { top.forced } else { k }
+    let up = f(right: boolean): i32 = if right { top.level + 1 + top.level % 2 } else { top.level + 2 - top.level % 2 }
+    if own == __B_RLE || own == __B_LRE || own == __B_RLO || own == __B_LRO {
+      let level = up(own == __B_RLE || own == __B_RLO)
+      let force = if own == __B_RLO { __B_R } else if own == __B_LRO { __B_L } else { -1 }
+      let next = Explicit { ...now, k: now.k.push(__B_BN), levels: now.levels.push(top.level) }
+      if level <= 125 && now.beyond_isolates == 0 && now.beyond == 0 {
+        Explicit { ...next, stack: now.stack.push(Embedding { level, forced: force, isolate: false }) }
+      } else if now.beyond_isolates == 0 { Explicit { ...next, beyond: now.beyond + 1 } } else { next }
+    } else if __is_isolate(own) {
+      let right = own == __B_RLI || own == __B_FSI && __first_strong(k, i + 1) == 1
+      let level = up(right)
+      let next = Explicit { ...now, k: now.k.push(forced(own)), levels: now.levels.push(top.level) }
+      if level <= 125 && now.beyond_isolates == 0 && now.beyond == 0 {
+        Explicit { ...next, isolates: now.isolates + 1, stack: now.stack.push(Embedding { level, forced: -1, isolate: true }) }
+      } else { Explicit { ...next, beyond_isolates: now.beyond_isolates + 1 } }
+    } else if own == __B_PDI {
+      let after = if now.beyond_isolates > 0 { Explicit { ...now, beyond_isolates: now.beyond_isolates - 1 } }
+        else if now.isolates == 0 { now }
+        else {
+          let last = while !now.stack[at].isolate |now.stack.length() - 1| |at| at - 1
+          Explicit { ...now, beyond: 0, isolates: now.isolates - 1, stack: now.stack.slice(0, last) }
+        }
+      let on = after.stack[after.stack.length() - 1]
+      Explicit { ...after, k: after.k.push(if on.forced >= 0 { on.forced } else { own }), levels: after.levels.push(on.level) }
+    } else if own == __B_PDF {
+      let after = if now.beyond_isolates > 0 { now } else if now.beyond > 0 { Explicit { ...now, beyond: now.beyond - 1 } }
+        else if !top.isolate && now.stack.length() > 1 { Explicit { ...now, stack: now.stack.slice(0, now.stack.length() - 1) } } else { now }
+      Explicit { ...after, k: after.k.push(__B_BN), levels: after.levels.push(top.level) }
+    } else if own == __B_B { Explicit { ...start, k: now.k.push(own), levels: now.levels.push(base) } }
+    else if own == __B_BN { Explicit { ...now, k: now.k.push(own), levels: now.levels.push(top.level) } }
+    else { Explicit { ...now, k: now.k.push(forced(own)), levels: now.levels.push(top.level) } }
+  }
+}
+
+// The runs of characters that the rest of the rules see side by side (BD13): each a list of places. `own` is each
+// character's class, and `k` as overridden.
+f __sequences(own: [i32], k: [i32], levels: [i32]): [[i32]] = {
+  let runs = for i in 0..k.length() where !__is_removed(k[i]) |[]| |runs| {
+    let last = if runs.length() == 0 { [] } else { runs[runs.length() - 1] }
+    if last.length() > 0 && levels[last[last.length() - 1]] == levels[i] && own[last[last.length() - 1]] != __B_B { runs.set(runs.length() - 1, last.push(i)) }
+    else { runs.push([i]) }
+  }
+  // A run that ends where an isolate starts goes on in the one that starts where it ends.
+  let (all, _) = for run in runs |([], [])| |(all, open)| {
+    let goes_on = own[run[0]] == __B_PDI && open.length() > 0
+    let (all, at, open) = if goes_on {
+      let at = open[open.length() - 1]
+      (if at >= 0 { all.set(at, all[at] + run) } else { all.push(run) }, if at >= 0 { at } else { all.length() }, open.slice(0, open.length() - 1))
+    } else { (all.push(run), all.length(), open) }
+    (all, if __is_isolate(own[run[run.length() - 1]]) { open.push(at) } else { open })
+  }
+  all
+}
+
+// The pairs of brackets in a sequence (BD16), by where they open.
+f __pairs(codes: [i32], sequence: [i32], k: [i32]): [(i32, i32)] = {
+  let (_, pairs, _) = for (i, at) in sequence.enumerate() |([], [], false)| |(open, pairs, full)| {
+    let record = if k[i] != __B_ON || full { -1 } else { __record(__BRACKETS, 7, codes[at]) }
+    if record < 0 { (open, pairs, full) }
+    else if (__BRACKETS[record + 6] as i32) == 1 { if open.length() == 63 { (open, [], true) } else { (open.push((__three(__BRACKETS, record + 3), i)), pairs, full) } }
+    else {
+      let own = if codes[at] == 9002 { 12297 } else { codes[at] }
+      let found = while j >= 0 && open[j].0 != own |open.length() - 1| |j| j - 1
+      if found < 0 { (open, pairs, full) } else { (open.slice(0, found), pairs.push((open[found].1, i)), full) }
+    }
+  }
+  pairs.sort_by(f(p) = p.0)
+}
+
+// The levels of one sequence's characters: rules W1 to W7, N0 to N2, I1 and I2. `before` and `after` are the classes
+// of what's on either side.
+f __resolved(codes: [i32], own: [i32], sequence: [i32], k: [i32], level: i32, before: i32, after: i32): [i32] = {
+  let n = sequence.length()
+  let given = for at in sequence { k[at] }
+  let (marks, _) = for c in given |([], before)| |(all, last)| {
+    let c = if c != __B_NSM { c } else if __is_isolate(last) || last == __B_PDI { __B_ON } else { last }
+    (all.push(c), c)
+  }
+  let (numbers, _) = for c in marks |([], before)| |(all, strong)|
+    (all.push(if c == __B_EN && strong == __B_AL { __B_AN } else if c == __B_AL { __B_R } else { c }), if __is_strong(c) { c } else { strong })
+  // (Each after what's before it is done.)
+  let parted = for i in 0..n |[]| |all| {
+    let c = numbers[i]
+    let last = if i == 0 { -1 } else { all[i - 1] }
+    let next = if i + 1 == n { -1 } else { numbers[i + 1] }
+    all.push(if last != next { c } else if (c == __B_ES || c == __B_CS) && last == __B_EN { __B_EN } else if c == __B_CS && last == __B_AN { __B_AN } else { c })
+  }
+  // A row of terminators beside a number is of it.
+  let (backwards, _) = for i in 0..n |([], false)| |(all, by)| {
+    let c = parted[n - 1 - i]
+    let by = c == __B_EN || c == __B_ET && by
+    (all.push(by), by)
+  }
+  let (termed, _) = for i in 0..n |([], false)| |(all, by)| {
+    let c = parted[i]
+    let by = c == __B_EN || c == __B_ET && by
+    (all.push(if c == __B_ET && (by || backwards[n - 1 - i]) { __B_EN } else if c == __B_ES || c == __B_ET || c == __B_CS { __B_ON } else { c }), by)
+  }
+  let (weak, _) = for c in termed |([], before)| |(all, strong)|
+    (all.push(if c == __B_EN && strong == __B_L { __B_L } else { c }), if __is_strong(c) { c } else { strong })
+
+  let along = if level % 2 == 1 { __B_R } else { __B_L }
+  let side = f(c: i32): i32 = if c == __B_L { __B_L } else if c == __B_R || c == __B_EN || c == __B_AN { __B_R } else { -1 }
+  let paired = for (from, to) in __pairs(codes, sequence, weak) |weak| |all| {
+    let (with, against) = for i in from + 1..to |(false, false)| |(with, against)| { let s = side(all[i]); (with || s == along, against || s >= 0 && s != along) }
+    let ahead = f(): i32 = {
+      let at = while i >= 0 && side(all[i]) < 0 |from - 1| |i| i - 1
+      if at < 0 { side(before) } else { side(all[at]) }
+    }
+    let to_be = if with { along } else if !against { -1 } else if ahead() != along && ahead() >= 0 { ahead() } else { along }
+    if to_be < 0 { all } else {
+      // The marks on a bracket go with it.
+      let marked = f(all: [i32], at: i32): [i32] = {
+        let (_, all) = while i < n && own[sequence[i]] == __B_NSM |(at + 1, all.set(at, to_be))| |(i, all)| (i + 1, all.set(i, to_be))
+        all
+      }
+      marked(marked(all, from), to)
+    }
+  }
+  let is_neutral = f(c: i32): boolean = c == __B_B || c == __B_S || c == __B_WS || c == __B_ON || __is_isolate(c) || c == __B_PDI
+  // For each, what's next that isn't neutral.
+  let (nexts, _) = for i in 0..n |([], side(after))| |(all, next)| {
+    let c = paired[n - 1 - i]
+    let next = if is_neutral(c) { next } else { side(c) }
+    (all.push(next), next)
+  }
+  let (levels, _) = for i in 0..n |([], side(before))| |(all, last)| {
+    let c = paired[i]
+    let done = if !is_neutral(c) { c } else if last == nexts[n - 1 - i] { last } else { along }
+    let up = if level % 2 == 0 { if done == __B_R { 1 } else if done == __B_L { 0 } else { 2 } } else if done == __B_R { 0 } else { 1 }
+    (all.push(level + up), if is_neutral(c) { last } else { side(c) })
+  }
+  levels
+}
+
+f __levels_of(codes: [i32], own: [i32], base: i32): [i32] = {
+  let n = codes.length()
+  let { k, levels } = __explicit(own, base)
+  let side = f(level: i32): i32 = if level % 2 == 1 { __B_R } else { __B_L }
+  let done = for sequence in __sequences(own, k, levels) |levels| |all| {
+    let (first, last) = (sequence[0], sequence[sequence.length() - 1])
+    let level = levels[first]
+    let before = while i >= 0 && __is_removed(k[i]) |first - 1| |i| i - 1
+    let after = while i < n && __is_removed(k[i]) |last + 1| |i| i + 1
+    let left = if before < 0 { base } else { levels[before] }
+    // An isolate that isn't ended has nothing after it.
+    let right = if after >= n || __is_isolate(own[last]) { base } else { levels[after] }
+    let found = __resolved(codes, own, sequence, k, level, side(level.max(left)), side(level.max(right)))
+    for (i, at) in sequence.enumerate() |all| |all| all.set(at, found[i])
+  }
+  // What isn't seen goes with what's before it. The spaces at the end, and before a tab, go as the line does.
+  let filled = for i in 0..n |done| |all| if __is_removed(k[i]) { all.set(i, if i == 0 { base } else { all[i - 1] }) } else { all }
+  let (ended, _) = for j in 0..n |(filled, true)| |(all, ends)| {
+    let i = n - 1 - j
+    let c = own[i]
+    if c == __B_S || c == __B_B { (all.set(i, base), true) }
+    else if ends && (c == __B_WS || __is_isolate(c) || c == __B_PDI || __is_removed(c)) { (all.set(i, base), true) }
+    else { (all, false) }
+  }
+  ended
+}
+
+// How deep each character of a line is in text of the other direction: an even number goes left to right, and an odd
+// one right to left.
+pub f levels(text: string, direction: Direction = Direction::Auto): [i32] = {
+  let codes = __codes(text)
+  let own = for code in codes { if code >= 97 && code <= 122 { __B_L } else { __said(__BIDI, code) } }
+  // Each paragraph is on its own.
+  let (all, _) = for i in 0..codes.length() |([], 0)| |(all, from)| {
+    if own[i] != __B_B && i + 1 < codes.length() { (all, from) } else {
+      let part = own.slice(from, i + 1)
+      let base = match direction { Direction::LeftToRight => 0, Direction::RightToLeft => 1, Direction::Auto => __base(part).max(0) }
+      let plain = base == 0 && !(for k in part |false| |found| found || k == __B_R || k == __B_AL || k >= __B_LRE || k == __B_AN)
+      (if plain { for _ in part |all| |all| all.push(0) } else { all + __levels_of(codes.slice(from, i + 1), part, base) }, i + 1)
+    }
+  }
+  all
+}
+
+// The places of a line's characters from left to right, from their `levels`.
+pub f visual_order(levels: [i32]): [i32] = {
+  let n = levels.length()
+  let (highest, lowest) = for l in levels |(0, 1000)| |(high, low)| (high.max(l), if l % 2 == 1 { low.min(l) } else { low })
+  let (order, _) = while level >= lowest |(for i in 0..n { i }, highest)| |(order, level)| {
+    // Each run of what's at this level or deeper is turned round.
+    let (turned, _) = while i < n |([], 0)| |(all, i)| {
+      let end = while j < n && levels[order[j]] >= level |i| |j| j + 1
+      if end == i { (all.push(order[i]), i + 1) } else { (for k in 0..end - i |all| |all| all.push(order[end - 1 - k]), end) }
+    }
+    (turned, level - 1)
+  }
+  order
+}
+
+// ---- Normal forms (UAX 15) ----
+
+pub f __combining(code: i32): i32 = if code < 768 { 0 } else { __said(__CLASS, code) }
+
+// What a character is the same as: one or two, with 0 for a second there isn't, or (0, 0) for none.
+pub f __split(code: i32): (i32, i32) =
+  if code < 192 { (0, 0) } else if code >= 44032 && code <= 55203 {
+    let s = code - 44032
+    if s % 28 == 0 { (4352 + s / 588, 4449 + s % 588 / 28) } else { (code - s % 28, 4519 + s % 28) }
+  } else {
+    let at = __record(__SPLITS, 9, code)
+    if at < 0 { (0, 0) } else { (__three(__SPLITS, at + 3), __three(__SPLITS, at + 6)) }
+  }
+
+// What two characters make, or 0.
+pub f __joined(a: i32, b: i32): i32 =
+  if a >= 4352 && a < 4371 && b >= 4449 && b < 4470 { 44032 + ((a - 4352) * 21 + b - 4449) * 28 }
+  else if a >= 44032 && a <= 55203 && (a - 44032) % 28 == 0 && b > 4519 && b < 4547 { a + b - 4519 }
+  else {
+    let n = __JOINS.length() / 9
+    let (low, _) = while low < high |(0, n)| |(low, high)| {
+      let middle = (low + high) / 2
+      let first = __three(__JOINS, 9 * middle)
+      if first < a || first == a && __three(__JOINS, 9 * middle + 3) < b { (middle + 1, high) } else { (low, middle) }
+    }
+    if low < n && __three(__JOINS, 9 * low) == a && __three(__JOINS, 9 * low + 3) == b { __three(__JOINS, 9 * low + 6) } else { 0 }
+  }
+
+f __taken_apart(all: [i32], code: i32): [i32] = {
+  let (a, b) = __split(code)
+  if a == 0 { all.push(code) } else {
+    let first = __taken_apart(all, a)
+    if b == 0 { first } else { __taken_apart(first, b) }
+  }
+}
+
+// Marks in order of their classes, those of the same class as they were.
+pub f __in_order(codes: [i32]): [i32] =
+  for i in 0..codes.length() |codes| |all| {
+    let class = __combining(all[i])
+    if class == 0 { all } else {
+      let (_, all) = while j > 0 && __combining(all[j - 1]) > class |(i, all)| |(j, all)| (j - 1, all.set(j, all[j - 1]).set(j - 1, all[j]))
+      all
+    }
+  }
+
+f __text(codes: [i32]): string = (for code in codes { from_code(code as u32) }).join("")
+
+// `text` with each character that's made of others as those: `é` as `e` and an accent.
+pub f nfd(text: string): string = {
+  let codes = __codes(text)
+  if (for code in codes |true| |plain| plain && code < 192) { text }
+  else { __text(__in_order(for code in codes |[]| |all| __taken_apart(all, code))) }
+}
+
+// `text` with characters that make another as that one: `e` and an accent as `é`.
+pub f nfc(text: string): string = {
+  let codes = __codes(text)
+  if (for code in codes |true| |plain| plain && code < 768) { text } else {
+    let parts = __in_order(for code in codes |[]| |all| __taken_apart(all, code))
+    // `base` is where the last that isn't a mark is, and `last` the class of the last that was kept after it.
+    let (all, _, _) = for code in parts |([], -1, 0)| |(all, base, last)| {
+      let class = __combining(code)
+      let beside = base >= 0 && (all.length() - 1 == base || last != 0 && last < class)
+      let made = if beside { __joined(all[base], code) } else { 0 }
+      if made > 0 { (all.set(base, made), base, last) }
+      else if class == 0 { (all.push(code), all.length(), 0) } else { (all.push(code), base, class) }
+    }
+    __text(all)
+  }
+}
+
+// ---- Scripts, and how letters join ----
+
+pub f __joining(code: i32): i32 = if code < 173 { 0 } else { __said(__JOINING, code) }
+
+// What's drawn for a character from right to left: `)` for `(`.
+pub f __mirrored(code: i32): i32 = {
+  let at = __record(__MIRRORS, 6, code)
+  if at < 0 { code } else { __three(__MIRRORS, at + 3) }
+}
+
+// The script a character is in, by its four letters: `"Latn"`, `"Arab"`, or `"Zyyy"` for one that's in many.
+pub f script(char: string): string = {
+  let i = __said(__SCRIPT, char.code() as i32)
+  __SCRIPTS.slice(4 * i, 4 * i + 4)
+}
+
+pub f __is_mark(code: i32): boolean = code >= 768 && __said(__BIDI, code) == __B_NSM

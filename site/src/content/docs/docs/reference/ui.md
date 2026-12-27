@@ -310,7 +310,7 @@ let (ui, note) = ui.text_area("note", app.note, height=200, hint="Dear diary")
 let app = App { ...app, note }
 ```
 
-A line that's too long goes on in the next, broken after a space, which changes nothing in the text. What doesn't fit
+A line that's too long goes on in the next, broken [where lines of text are](../unicode/#line_breaks), after a space mostly, which changes nothing in the text. What doesn't fit
 is scrolled to, with the wheel, the bar or the caret.
 
 Its keys are those of [`text_input`](#uitext_input), and:
@@ -364,6 +364,16 @@ pasted, which are left out.
 
 ## Notes
 
+### Languages
+
+Text is shown in the scripts that [`font`](../font/#how-text-is-placed) can place, if the interface's font has them. A label or a line of
+text that starts with a letter of Arabic or Hebrew goes from right to left, and is put at the right of the room there is for it. The widgets
+themselves stay where they are.
+
+The caret goes by [characters as a person counts them](../unicode/#graphemes), so a letter and its accents, or an emoji of
+several parts, are gone over and erased as one. In a line from right to left, the left arrow goes on in the text, and the right one
+back. A word is as [`unicode`](../unicode/#words) has it, and going by words passes over the punctuation between them.
+
 ### Ids
 
 A widget is known from one frame to the next by its id, which is any text. When an id is used
@@ -403,5 +413,6 @@ was drawn is in [`shown`](../window/#windowshown).
 
 - [`window`](../window/), for what's done in the window besides.
 - [`font`](../font/), for where the text's font comes from.
+- [`unicode`](../unicode/), for the characters and words that the caret goes by.
 - [`gfx`](../gfx/), for drawing of your own.
 - [Design notes](https://github.com/jharrilim/duckstruct/blob/main/docs/design/ui.md).
