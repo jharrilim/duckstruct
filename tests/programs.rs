@@ -2295,7 +2295,7 @@ if args().length() > 0 { print(on_a_thread().await) } else {
   match Window::open("one 🦆", 320, 240, resizable=true) {
     Result::Ok { value: win } => {
       let other = Window::open("two", 64, 64)?
-      print(win.size())
+      print((win.size(), win.scale(), win.pixels()))
       win.text_input(true)
       win.text_input(false)
       win.set_title("renamed")
@@ -2308,8 +2308,9 @@ if args().length() > 0 { print(on_a_thread().await) } else {
       print(win.show(Image { width: 1, height: 2, rgba: pixels }))
       print(win.shown())
       report(win)
-      print(win.size())
+      print((win.size(), win.scale(), win.pixels()))
       report(win)
+      print((win.size(), win.scale(), win.pixels()))
       print(other.events())
       let first = win.next_frame().await
       let took = for i in 0..20 |0.0| |sum| sum + win.next_frame().await
@@ -2363,6 +2364,26 @@ if args().length() > 0 { print(on_a_thread().await) } else {
   };
   let run = |sdl: &Path, args: &[&str], env: &[(&str, &str)]| run_at(&exe, sdl, args, env);
   insta::assert_snapshot!("window_calls_sdl", run(&stand_in, &[], &[]));
+  // On a Mac's Retina screen, and on X11 with everything twice as large: the same but for the pixels,
+  // or for what SDL is asked for and says.
+  let on = |density, content| {
+    let screen = [("SDL_DENSITY", density), ("SDL_CONTENT", content)];
+    let said = run(&stand_in, &[], &screen);
+    let shown = |line: &&str| {
+      !["KeyDown", "KeyUp", "Text", "Focus", "hint"]
+        .iter()
+        .any(|w| line.contains(w))
+    };
+    let (first, _) = said.split_once("\ndestroy window").unwrap_or((&said, ""));
+    first
+      .lines()
+      .filter(shown)
+      .take(40)
+      .collect::<Vec<_>>()
+      .join("\n")
+  };
+  insta::assert_snapshot!("window_on_a_retina_screen", on("2", "1"));
+  insta::assert_snapshot!("window_on_a_scaled_x11", on("1", "2"));
   let no_screen = run(&stand_in, &[], &[("SDL_NO_SCREEN", "1")]);
   assert!(
     no_screen.starts_with("the stand-in's error\n--- SDL"),

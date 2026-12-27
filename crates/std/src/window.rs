@@ -46,7 +46,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   globals: &[],
   externals: &[
     leaf("__window_open", || signature("snnn", 'n')),
-    leaf("__window_hidden", || signature("nn", 'n')),
+    leaf("__window_hidden", || signature("nnn", 'n')),
     leaf("__window_why", || signature("", 'n')),
     leaf("__window_message", || signature("", 's')),
     leaf("__window_close", || signature("n", 'n')),

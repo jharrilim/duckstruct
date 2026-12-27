@@ -42,6 +42,11 @@ static void say(const char *format, ...) {
 
 static uint16_t mods;
 
+/* How the screen is, by the variables `SDL_DENSITY` and `SDL_CONTENT`, and how big the window is. */
+static int width = 640, height = 480;
+static float moved_to = 1;
+static float setting(const char *name) { return getenv(name) ? strtof(getenv(name), NULL) : 1; }
+
 /* The `n`th event, or false where a call of `events` finds no more. */
 static bool nth(int n, uint8_t *event) {
   switch (n) {
@@ -59,7 +64,7 @@ static bool nth(int n, uint8_t *event) {
     case 10: mods = 0x1; EVENT(0x401, 7); U8(24, 1); U8(25, 1); U8(26, 2); FLOAT(28, 3); FLOAT(32, 4); return true;
     case 11: EVENT(0x402, 7); U8(24, 3); U8(26, 1); FLOAT(28, 5); FLOAT(32, 6); return true;
     case 12: EVENT(0x403, 7); FLOAT(24, 0.5f); FLOAT(28, -1); FLOAT(36, 7); FLOAT(40, 8); return true;
-    case 13: EVENT(0x206, 7); U32(20, 800); U32(24, 400); return true;
+    case 13: width = 800, height = 400; EVENT(0x206, 7); U32(20, 800); U32(24, 400); return true;
     case 14: EVENT(0x20d, 7); return true;
     case 15: EVENT(0x20f, 7); return true;
     case 16: EVENT(0x20e, 7); return true;
@@ -69,7 +74,9 @@ static bool nth(int n, uint8_t *event) {
     case 20: EVENT(0x1000, 0); return true;
     case 21: return false;
     case 22: EVENT(0x204, 7); return true; /* to be drawn again */
-    case 23: EVENT(0x100, 0); return true; /* quit, to both */
+    case 23: EVENT(0x207, 7); U32(20, 800); return true; /* its pixels: as was told already */
+    case 24: moved_to = 1.5f; EVENT(0x214, 7); return true; /* on a screen that's half as fine again */
+    case 25: EVENT(0x100, 0); return true; /* quit, to both */
     default: return false;
   }
 }
@@ -91,7 +98,16 @@ void *SDL_CreateWindow(const char *title, int w, int h, uint64_t flags) {
 }
 void SDL_DestroyWindow(int *w) { say("destroy window %d", *w); }
 uint32_t SDL_GetWindowID(int *w) { return (uint32_t)*w; }
-bool SDL_GetWindowSize(int *window, int *w, int *h) { (void)window; *w = 640; *h = 480; return true; }
+bool SDL_GetWindowSize(int *window, int *w, int *h) { (void)window; *w = width; *h = height; return true; }
+float SDL_GetWindowPixelDensity(int *w) { (void)w; return setting("SDL_DENSITY") * moved_to; }
+float SDL_GetWindowDisplayScale(int *w) { return SDL_GetWindowPixelDensity(w) * setting("SDL_CONTENT"); }
+bool SDL_GetWindowSizeInPixels(int *window, int *w, int *h) {
+  *w = (int)((float)width * SDL_GetWindowPixelDensity(window));
+  *h = (int)((float)height * SDL_GetWindowPixelDensity(window));
+  return true;
+}
+uint32_t SDL_GetPrimaryDisplay(void) { return 5; }
+float SDL_GetDisplayContentScale(uint32_t display) { return display == 5 ? setting("SDL_CONTENT") : 0; }
 bool SDL_SetWindowTitle(int *w, const char *title) { say("title %d %s", *w, title); return true; }
 uint32_t SDL_GetDisplayForWindow(int *w) { (void)w; return 1; }
 const SDL_DisplayMode *SDL_GetCurrentDisplayMode(uint32_t display) {
