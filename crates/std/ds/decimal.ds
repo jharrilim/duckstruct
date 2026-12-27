@@ -1,0 +1,255 @@
+use big::{ BigInt }
+
+// Exact numbers in base 10: a whole number of units, each a 1 this many places after the point. (`12.5` is 125
+// units of 1 place.) There are never more places than the number needs, so there's one way to hold each, and `==`
+// and a map's keys work.
+pub opaque struct Decimal { units: BigInt, places: i32 }
+
+// What to do with the digits that are cut off, by the names Java and Python have for them.
+pub enum Rounding {
+  // To the nearest, and from halfway between two: to the one whose last digit is even, away from 0, or towards it.
+  HalfEven, HalfUp, HalfDown,
+  // Whatever is cut off: away from 0, towards it, up, or down.
+  Up, Down, Ceiling, Floor,
+}
+
+// What's wrong with the text, and at which character (counted from 0).
+pub struct DecimalError { reason: string, at: i32 }
+
+impl Error for DecimalError { f message(self) = "${self.reason} at character ${self.at}" }
+
+// How many digits `/` works out: those of a 128-bit decimal float.
+let __digits_kept = 34
+
+let __small_tens = [
+  1i64, 10i64, 100i64, 1000i64, 10000i64, 100000i64, 1000000i64, 10000000i64, 100000000i64, 1000000000i64, 10000000000i64,
+  100000000000i64, 1000000000000i64, 10000000000000i64, 100000000000000i64, 1000000000000000i64, 10000000000000000i64,
+  100000000000000000i64, 1000000000000000000i64,
+]
+
+// 10 to the power `n`, which isn't below 0.
+f __ten_to(n: i32): BigInt = if n <= 18 { BigInt::of(__small_tens[n]) } else { BigInt::of(10).pow(n) }
+
+// `units` times 10 to the power `by`, which isn't below 0.
+f __grown(units: BigInt, by: i32): BigInt = if by == 0 { units } else if by <= 18 { units * __small_tens[by] } else { units * __ten_to(by) }
+
+// The `Decimal` of any units, with the zeros at the end that are after the point taken off.
+f __made(units: BigInt, places: i32): Decimal =
+  if places <= 0 { Decimal { units: __grown(units, -places), places: 0 } }
+  else if units.sign() == 0 { Decimal { units, places: 0 } }
+  else if (units % 10).sign() != 0 { Decimal { units, places } }
+  else { __fewer(units, places, 1) }
+
+// Takes off `step` zeros, then twice as many and so on, and on the way back what's left of them.
+f __fewer(units: BigInt, places: i32, step: i32): Decimal =
+  if step > places { Decimal { units, places } }
+  else {
+    let tens = __ten_to(step)
+    if (units % tens).sign() != 0 { Decimal { units, places } }
+    else {
+      let rest = __fewer(units / tens, places - step, step * 2)
+      if step <= rest.places && (rest.units % tens).sign() == 0 { Decimal { units: rest.units / tens, places: rest.places - step } } else { rest }
+    }
+  }
+
+f __decimal_of(n: Decimal | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Decimal = match n {
+  Decimal => n,
+  number => Decimal { units: BigInt::of(n), places: 0 },
+}
+
+// Whether what's cut off, `left` of `by` (neither with a sign), moves `whole` away from 0.
+f __moves(rounding: Rounding, left: BigInt, by: BigInt, whole: BigInt, negative: boolean): boolean = match rounding {
+  Rounding::HalfEven => { let half = (left * 2).compare(by); half > 0 || (half == 0 && (whole % 2).sign() != 0) },
+  Rounding::HalfUp => (left * 2).compare(by) >= 0,
+  Rounding::HalfDown => (left * 2).compare(by) > 0,
+  Rounding::Up => true,
+  Rounding::Down => false,
+  Rounding::Ceiling => !negative,
+  Rounding::Floor => negative,
+}
+
+// `n / by` as a whole number, rounded. `by` isn't 0.
+f __quotient(n: BigInt, by: BigInt, rounding: Rounding): BigInt = {
+  let whole = n / by
+  let left = n - whole * by
+  if left.sign() == 0 { whole }
+  else {
+    let sign = left.sign() * by.sign()
+    if __moves(rounding, left.abs(), by.abs(), whole, sign < 0) { whole + sign } else { whole }
+  }
+}
+
+// `a / b` with this many places.
+f __divided(a: Decimal, b: Decimal, places: i32, rounding: Rounding): Decimal = {
+  if b.units.sign() == 0 { __stop("division by zero") }
+  let by = places + b.places - a.places
+  __made(
+    if by >= 0 { __quotient(__grown(a.units, by), b.units, rounding) } else { __quotient(a.units, __grown(b.units, -by), rounding) },
+    places,
+  )
+}
+
+// How many digits a number has, which isn't 0.
+f __digits(n: BigInt): i32 = {
+  // From how many bits it has: that many, or one more.
+  let least = ((n.bit_length() - 1) as f64 * 0.3010299956639812) as i32 + 1
+  if n.abs() >= __ten_to(least) { least + 1 } else { least }
+}
+
+// How many places `a / b` needs to have for `__digits_kept` digits.
+f __places_kept(a: BigInt, b: BigInt): i32 = {
+  let more = __digits(a) - __digits(b)
+  // The first digit of `a / b` is worth 10 to the power `more`, or to one less.
+  let first = if more >= 0 { a.abs() >= __grown(b.abs(), more) } else { __grown(a.abs(), -more) >= b.abs() }
+  __digits_kept - (if first { more + 1 } else { more })
+}
+
+impl Add for Decimal {
+  f add(self, other: Decimal | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Decimal = {
+    let b = __decimal_of(other)
+    if self.places == b.places { __made(self.units + b.units, self.places) }
+    // (The last digit of the one with more places stays, and isn't 0.)
+    else if self.places > b.places { Decimal { units: self.units + __grown(b.units, self.places - b.places), places: self.places } }
+    else { Decimal { units: __grown(self.units, b.places - self.places) + b.units, places: b.places } }
+  }
+}
+impl Sub for Decimal {
+  f sub(self, other: Decimal | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Decimal = {
+    let b = __decimal_of(other)
+    if self.places == b.places { __made(self.units - b.units, self.places) }
+    else if self.places > b.places { Decimal { units: self.units - __grown(b.units, self.places - b.places), places: self.places } }
+    else { Decimal { units: __grown(self.units, b.places - self.places) - b.units, places: b.places } }
+  }
+}
+impl Mul for Decimal {
+  f mul(self, by: Decimal | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Decimal = {
+    let b = __decimal_of(by)
+    __made(self.units * b.units, self.places + b.places)
+  }
+}
+impl Div for Decimal {
+  f div(self, by: Decimal | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Decimal = {
+    let b = __decimal_of(by)
+    if b.units.sign() == 0 { __stop("division by zero") }
+    // Most that come out exactly do within a few digits: tried first, as there are no zeros to take off after.
+    let more = self.units * 10000
+    let few = more / b.units
+    // (Of 110 bits, a number has at most `__digits_kept` digits.)
+    if few.bit_length() <= 110 && few * b.units == more { __made(few, self.places + 4 - b.places) }
+    else {
+      let kept = __places_kept(self.units, b.units) + self.places - b.places
+      // (No fewer than the left side has, so a long number divided by 1 is itself.)
+      __divided(self, b, if kept < self.places { self.places } else { kept }, Rounding::HalfEven)
+    }
+  }
+}
+// As for whole numbers: what's left of dividing to a whole number, with the sign of the left side.
+impl Rem for Decimal {
+  f rem(self, by: Decimal | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Decimal = {
+    let b = __decimal_of(by)
+    if self.places >= b.places { __made(self.units % __grown(b.units, self.places - b.places), self.places) }
+    else { __made(__grown(self.units, b.places - self.places) % b.units, b.places) }
+  }
+}
+impl Neg for Decimal { f neg(self): Decimal = Decimal { units: -self.units, places: self.places } }
+impl Compare for Decimal {
+  f compare(self, other: Decimal | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): i32 = {
+    let b = __decimal_of(other)
+    if self.places == b.places { self.units.compare(b.units) }
+    else if self.places > b.places { self.units.compare(__grown(b.units, self.places - b.places)) }
+    else { __grown(self.units, b.places - self.places).compare(b.units) }
+  }
+}
+impl ToString for Decimal { f to_string(self): string = __pointed(self.units, self.places) }
+
+// `units` with a point before its last `places` digits.
+f __pointed(units: BigInt, places: i32): string =
+  if places == 0 { units.to_string() }
+  else {
+    let digits = units.abs().to_string().pad_start(places + 1, "0")
+    let point = digits.length() - places
+    (if units.sign() < 0 { "-" } else { "" }) + digits.slice(0, point) + "." + digits.slice(point)
+  }
+
+impl Decimal {
+  // `units` of this many places: `Decimal::of(1999, 2)` is 19.99.
+  f of(units: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8, places: i32 = 0): Decimal = __made(match units { BigInt => units, number => BigInt::of(units) }, places)
+
+  // Reads what a string's `to_number` does.
+  f parse(text: string): Result<Decimal, DecimalError> = {
+    let start = if text.starts_with("-") || text.starts_with("+") { 1 } else { 0 }
+    let small = text.index_of("e")
+    let e = if small < 0 { text.index_of("E") } else { small }
+    let end = if e < 0 { text.length() } else { e }
+    let number = text.slice(start, end)
+    let point = number.index_of(".")
+    let whole = if point < 0 { number } else { number.slice(0, point) }
+    let after = if point < 0 { "" } else { number.slice(point + 1) }
+    let units = __read(whole + after, start, if point < 0 { text.length() + 1 } else { start + point })?
+    let power = if e < 0 { 0 } else { __exponent(text, e + 1)? }
+    __made(if text.starts_with("-") { -units } else { units }, after.length() - power)
+  }
+
+  // The number a float is written as, which isn't quite what it holds: 0.1 for `0.1`.
+  f from_f64(x: f64): Option<Decimal> = match Decimal::parse("${x}") {
+    Result::Ok { value } => Option::Some { value },
+    Result::Err => Option::None,
+  }
+
+  // `self / by` with this many places.
+  f divide(self, by: Decimal | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8, places: i32, rounding: Rounding = Rounding::HalfEven): Decimal =
+    __divided(self, __decimal_of(by), places, rounding)
+
+  f round(self, places: i32 = 0, rounding: Rounding = Rounding::HalfEven): Decimal =
+    if places >= self.places { self } else { __made(__quotient(self.units, __ten_to(self.places - places), rounding), places) }
+
+  // Written with exactly this many places.
+  f to_fixed(self, places: i32, rounding: Rounding = Rounding::HalfEven): string = {
+    if places < 0 { __stop("Decimal.to_fixed needs 0 places or more, not " + places) }
+    let rounded = self.round(places, rounding)
+    __pointed(__grown(rounded.units, places - rounded.places), places)
+  }
+
+  f abs(self): Decimal = Decimal { units: self.units.abs(), places: self.places }
+  f sign(self): i32 = self.units.sign()
+  // How many digits are after the point.
+  f places(self): i32 = self.places
+
+  f pow(self, exponent: i32): Decimal = {
+    if exponent < 0 { __stop("Decimal.pow needs an exponent of 0 or more, not " + exponent) }
+    Decimal { units: self.units.pow(exponent), places: self.places * exponent }
+  }
+
+  // The number itself, when it's a whole one.
+  f to_big(self): Option<BigInt> = if self.places == 0 { Option::Some { value: self.units } } else { Option::None }
+  f to_i64(self): Option<i64> = if self.places == 0 { self.units.to_i64() } else { Option::None }
+  // The nearest there is.
+  f to_f64(self): f64 = if self.places == 0 { self.units.to_f64() } else { "${self.units}e-${self.places}".__to_number() }
+}
+
+// The digits of `text`, which start at character `at` of what's being read, and have a point at `point` left out.
+f __read(text: string, at: i32, point: i32): Result<BigInt, DecimalError> =
+  if text.starts_with("-") { Result::Err { error: DecimalError { reason: "`-` isn't a digit", at } } }
+  else {
+    match BigInt::parse(text) {
+      Result::Ok { value } => Result::Ok { value },
+      Result::Err { error } => Result::Err {
+        error: DecimalError {
+          reason: match text.chars().get(error.at) { Option::Some { value } => "`" + value + "` isn't a digit", Option::None => "a digit is missing" },
+          at: if at + error.at >= point { at + error.at + 1 } else { at + error.at },
+        },
+      },
+    }
+  }
+
+// The exponent that's from character `at` on. (A few characters mustn't make a number of a billion digits.)
+f __exponent(text: string, at: i32): Result<i32, DecimalError> = {
+  let signed = text.slice(at, at + 1)
+  let start = if signed == "-" || signed == "+" { at + 1 } else { at }
+  match __read(text.slice(start), start, text.length() + 1) {
+    Result::Ok { value } =>
+      if value > 9999 { Result::Err { error: DecimalError { reason: "the exponent isn't from -9999 to 9999", at } } }
+      else { let n = value.to_f64() as i32; Result::Ok { value: if signed == "-" { -n } else { n } } },
+    Result::Err { error } => Result::Err { error },
+  }
+}

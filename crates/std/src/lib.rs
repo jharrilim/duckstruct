@@ -395,6 +395,7 @@ register_stdlib! {
     complex => complex::DESCRIPTOR;
     compress => compress::DESCRIPTOR;
     crypto => crypto::DESCRIPTOR;
+    decimal => decimal::DESCRIPTOR;
     csv => csv::DESCRIPTOR;
     file => file::DESCRIPTOR;
     flags => flags::DESCRIPTOR;
