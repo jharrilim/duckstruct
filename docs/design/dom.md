@@ -1,12 +1,13 @@
 # The `dom` module: every browser API
 
 Status: proposed. Nothing here is built. Code blocks show the syntax proposed, unless they say
-otherwise.
+otherwise. Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54), as a smaller module
+(see [What #54 asks for](#what-54-asks-for)).
 
 ## Goal
 
-A program compiled to JavaScript can use whatever JavaScript could in the same page. `use dom`
-is the one import, names are the browser's own, and the checker knows every type:
+A program compiled to JavaScript can use every API the browser gives JavaScript in the same page.
+`use dom` is the one import, names are the browser's own, and the checker knows every type:
 
 ```duckstruct nocheck
 use dom::{ document }
@@ -32,7 +33,13 @@ And a page in the docs says, for each browser API, how much of it works.
 [targets.md](targets.md) already says a JavaScript-only module for "what only the browser has
 (`fetch`, the DOM, timers)" is the direction this backend grows in.
 
-Not goals: a UI framework, a virtual DOM, or anything for Node.
+Not goals:
+
+- A UI framework, a virtual DOM, or anything for Node.
+- **What's JavaScript's own rather than the browser's**: `Date`, `RegExp`, `Math`, `Map`, `Promise`,
+  `Intl`. The definitions this is made from don't have them. Duckstruct has its own of nearly all
+  (`time`, `regex`, `math`, `Map`, `Task`). `Intl` is the one it lacks: that's
+  [#56](https://github.com/jharrilim/duckstruct/issues/56), which could use it in JavaScript.
 
 ## How much there is
 
@@ -205,6 +212,29 @@ after it: `preventDefault()` and `stopPropagation()`.
 `BackendSet::JS`, the first module that is. Using it in a native build is `module::browser_only`:
 the message there is now says a module "can't be compiled to JavaScript". `ds run` on such a program
 says that it needs a page, rather than Node's "document is not defined".
+
+## What #54 asks for
+
+A `web` or `dom` module, JavaScript only, with the DOM, events, `fetch`, timers, `console`, and a
+canvas. All of it is here: declared after step 4, and tested in the first two rows of step 5. (WebGL,
+which it has as an option, is in the third.) It's different in four ways:
+
+| #54 | Here |
+|---|---|
+| A chosen part, by hand | All of it, generated |
+| `query_selector`, `prevent_default`, `btn.on("click", ...)` | The browser's names (decision 3) |
+| `btn.set_text("hello")` | `btn.textContent = "hello"` (decision 4) |
+| A canvas shaped like `gfx` | The browser's own. `gfx` runs in JavaScript already, and a `Surface`'s `pixels()` are what `ImageData` holds, so it can be drawn on one |
+
+Its `document.query_selector("#go")?` isn't allowed at the top level now, as a `None` has nothing to
+report. That's what `expect` is for (decision 5).
+
+Near it, and not part of this: [#47](https://github.com/jharrilim/duckstruct/issues/47) (windows),
+[#50](https://github.com/jharrilim/duckstruct/issues/50) (audio),
+[#51](https://github.com/jharrilim/duckstruct/issues/51) (USB and gamepads) and
+[#68](https://github.com/jharrilim/duckstruct/issues/68) (GPU compute) are about native programs. A
+page would have the browser's own of each through `dom`. If one of them becomes a module for both
+backends, `dom` is what its JavaScript side would be written over.
 
 ## Tracking what's done
 
