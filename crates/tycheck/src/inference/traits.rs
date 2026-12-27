@@ -1,4 +1,5 @@
 use super::*;
+use crate::vectors::vector_type;
 use diagnostics::Diagnostic;
 
 /// What a trait method call on a type calls (see `TyCheck::lookup_trait_method`).
@@ -40,9 +41,11 @@ impl TyCheck {
       hir::CHANNEL,
       "object",
     ];
-    if PRIMITIVES.contains(&for_type) {
-      return true;
-    }
+    PRIMITIVES.contains(&for_type) || self.is_own_type(scope, for_type)
+  }
+
+  /// Whether `for_type` is a struct or an enum.
+  fn is_own_type(&self, scope: &Scope, for_type: &str) -> bool {
     // An enum: each of its variants.
     if self.struct_names.contains(for_type) || self.enum_variants.contains_key(for_type) {
       return true;
@@ -143,6 +146,25 @@ impl TyCheck {
       return Vec::new();
     }
 
+    // `impl Add for number`: a number's `+` is its own.
+    let is_own = self.is_own_type(scope, for_type) && vector_type(for_type).is_none();
+    if self.is_operator_trait(trait_name) && !is_own {
+      let own = hir::own_name(trait_name);
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::impl_target",
+          format!("cannot implement `{own}` for `{shown_type}`"),
+          fallback_span,
+        )
+        .with_primary_label(format!("`{shown_type}` is a built-in type"))
+        .with_help(
+          "an operator can be given to a struct or an enum, which is then its left side: `v * 2` is `Mul` for `v`'s type"
+            .to_string(),
+        ),
+      );
+      return Vec::new();
+    }
+
     let Some(required_methods) = self.trait_requirements.get(trait_name).cloned() else {
       self.diagnostics.push_labeled(
         "type::undefined",
@@ -159,11 +181,21 @@ impl TyCheck {
     let declared = methods
       .iter()
       .filter_map(|m| match self.hir_db.get_expr(&m.value) {
-        Expr::Function { params, .. } => Some((m.name.clone(), params.len())),
+        Expr::Function {
+          params,
+          type_params,
+          ret,
+          ..
+        } => {
+          let gives = ret.clone().filter(|_| type_params.is_empty());
+          Some((m.name.clone(), (params.len(), gives)))
+        }
         _ => None,
       });
     let declared = declared.collect();
-    self.impls_making.push((targets.clone(), declared));
+    self
+      .impls_making
+      .push((trait_name.to_string(), targets.clone(), declared));
     for method in methods {
       let (type_params, params, param_types, ret, body, ast) =
         match self.hir_db.get_expr(&method.value).clone() {
@@ -266,12 +298,32 @@ impl TyCheck {
   /// Whether `method` is one of an impl for the type `name` that's being checked, as one that calls it is, and
   /// takes `args`, if that's said.
   pub(super) fn is_being_made(&self, name: &str, method: &str, args: Option<usize>) -> bool {
-    self.impls_making.iter().any(|(types, methods)| {
+    self.impls_making.iter().any(|(_, types, methods)| {
       types.iter().any(|t| t == name)
         && methods
           .get(method)
-          .is_some_and(|takes| *takes > 0 && args.is_none_or(|n| n + 1 == *takes))
+          .is_some_and(|(takes, _)| *takes > 0 && args.is_none_or(|n| n + 1 == *takes))
     })
+  }
+
+  /// Whether an impl of `trait_name` for the type `name` is being checked.
+  pub(super) fn is_making(&self, trait_name: &str, name: &str) -> bool {
+    let mut making = self.impls_making.iter();
+    making.any(|(of, types, _)| of == trait_name && types.iter().any(|t| t == name))
+  }
+
+  /// What `method`, in the innermost impl of `trait_name` that's being checked, is declared to give
+  /// there.
+  pub(super) fn being_made_gives(
+    &mut self,
+    trait_name: &str,
+    method: &str,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Ty> {
+    let mut making = self.impls_making.iter().rev();
+    let (_, _, methods) = making.find(|(of, ..)| of == trait_name)?;
+    let gives = methods.get(method)?.1.clone()?;
+    Some(self.resolve_type(&gives, module_map))
   }
 
   pub(super) fn make_dynamic_method_call(
@@ -516,7 +568,15 @@ impl TyCheck {
         }
         Some(own)
       }
-      (own, declared) => own.or(declared),
+      (Some(own), None) => Some(own),
+      (None, declared) => {
+        let mut declared = declared?;
+        // The prelude's text isn't the program's, for an error to point at.
+        if self.hir_db.is_prelude(trait_name) {
+          declared.forget_place();
+        }
+        Some(declared)
+      }
     }
   }
 }
@@ -597,11 +657,13 @@ impl TyCheck {
     out
   }
 
-  /// Whether type key `for_type` (a struct name, `number`, ...) has an impl of `trait_name`.
+  /// Whether type key `for_type` (a struct name, `number`, ...) has an impl of `trait_name`, or
+  /// has the operator it's for built in.
   pub fn has_impl(&self, trait_name: &str, for_type: &str) -> bool {
-    self
-      .impl_registry
-      .contains(&(trait_name.to_string(), for_type.to_string()))
+    let key = (trait_name.to_string(), for_type.to_string());
+    self.impl_registry.contains(&key)
+      || self.built_in_with(trait_name).contains(&for_type)
+      || (vector_type(for_type).is_some() && self.is_vector_operator(trait_name))
   }
 
   /// Whether some trait declares a method called `method`.

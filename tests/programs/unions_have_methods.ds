@@ -1,0 +1,26 @@
+// A function that uses a method or a field of what it's given takes a value of several types that each
+// have it: any of an enum's variants, or a string or an array.
+struct Input { n: i32 }
+let input = match Input::decode("{\"n\": 3}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0 },
+}
+trait Halve { f half(self); }
+enum Size { Small { n: i32 }, Big { n: i64 } }
+impl Halve for Size {
+  f half(self) = match self {
+    Size::Small { n } => Size::Small { n: n / 2 },
+    Size::Big { n } => Size::Big { n: n / 2 },
+  }
+}
+let xs: [Size] = [Size::Small { n: input.n }, Size::Big { n: 9 }]
+print(xs.flat_map(f(x) = [x.half()]))
+f h(x) = x.half()
+f n(x) = x.n
+f both(x) = (x.half(), x.n)
+for x in xs { print(h(x)) }
+for x in xs { print(n(x)) }
+for x in xs { print(both(x)) }
+f choose(b: boolean) = if b { [1] } else { "abc" }
+f size(x) = x.length()
+print((size(choose(input.n > 1)), size(choose(input.n > 5))))

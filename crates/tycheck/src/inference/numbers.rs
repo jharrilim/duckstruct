@@ -206,7 +206,8 @@ fn has_literal_to_convert(own: &Ty, required: &Ty) -> bool {
 impl TyCheck {
   /// Records, for `call` of the function `def` with `args`, its body checked for the
   /// arguments' types (without their values) where one of them holds a number that isn't
-  /// an `f64`: see `number_versions`. Checked once for each function and argument types.
+  /// an `f64`, or a type with operators of its own: see `number_versions`. Checked once for each
+  /// function and argument types.
   pub(super) fn number_version(
     &mut self,
     scope: &Scope,
@@ -217,7 +218,8 @@ impl TyCheck {
   ) {
     let own: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
     let tys: Vec<Ty> = own.iter().map(Ty::deconst).collect();
-    if !tys.iter().any(holds_exact_number) && !self.has_exact_fields(def, &tys) {
+    let own_types = |s: &Self| s.has_exact_fields(def, &tys) || s.has_operators(def, &tys);
+    if !tys.iter().any(holds_exact_number) && !own_types(self) {
       return;
     }
     let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
@@ -240,15 +242,24 @@ impl TyCheck {
   /// declares a field with a number that isn't an `f64`, for a parameter that doesn't say so: a
   /// method's `self`, whose `self.cents / 2` is an integer's division.
   fn has_exact_fields(&self, def: TypedDatabaseIdx, tys: &[Ty]) -> bool {
+    let mut seen = FxHashSet::default();
+    self.any_unsaid(def, tys, |ty| self.declares_exact_number(ty, &mut seen))
+  }
+
+  /// Whether `def` is given a value of a type that has operators of its own (see `operators.rs`),
+  /// for a parameter that doesn't say so: `a * 2` is a call of its `mul`, where the 2 is what that takes.
+  fn has_operators(&self, def: TypedDatabaseIdx, tys: &[Ty]) -> bool {
+    self.any_unsaid(def, tys, |ty| self.has_own_operator(ty))
+  }
+
+  /// Whether `is` one of the types `tys` of arguments given to `def`, whose parameter doesn't say
+  /// its type.
+  fn any_unsaid(&self, def: TypedDatabaseIdx, tys: &[Ty], mut is: impl FnMut(&Ty) -> bool) -> bool {
     let TypedExpr::FunctionDef(FunctionDef { params, .. }) = self.ty_db.expr(&def) else {
       return false;
     };
-    let unsaid = |param: &TypedDatabaseIdx| !self.annotated_params.contains(param);
-    let mut seen = FxHashSet::default();
-    params
-      .values()
-      .zip(tys)
-      .any(|(param, ty)| unsaid(param) && self.declares_exact_number(ty, &mut seen))
+    let mut given = params.values().zip(tys);
+    given.any(|(param, ty)| !self.annotated_params.contains(param) && is(ty))
   }
 
   fn declares_exact_number(&self, ty: &Ty, seen: &mut FxHashSet<String>) -> bool {
@@ -267,6 +278,33 @@ impl TyCheck {
           })
       }
       _ => false,
+    }
+  }
+
+  /// Records, for each method of an impl for a type whose fields hold numbers that aren't `f64`s,
+  /// its body checked for any value of the type, as the version (see `number_versions`) of the
+  /// method itself: what JavaScript runs for a call on a value whose type isn't known there, as in
+  /// a function given to another (`f(c) = c.half()`).
+  pub(super) fn version_impls(&mut self, scope: &Scope, module_map: Option<&ModuleMap<'_>>) {
+    let mut checked = FxHashSet::default();
+    for (name, _, def, takes_receiver, _) in self.trait_impls() {
+      if !takes_receiver || !checked.insert(def) {
+        continue;
+      }
+      let params = self.struct_params.get(&name).map_or(0, Vec::len);
+      let own = Ty::Instance(name.as_str().into(), vec![Ty::Generic; params], None);
+      // The one body is for each of an enum's variants.
+      let own = self.fold_start(&own);
+      let TypedExpr::FunctionDef(FunctionDef { params, .. }) = self.ty_db.expr(&def) else {
+        continue;
+      };
+      let mut tys = vec![Ty::Generic; params.len()];
+      tys[0] = own;
+      if self.has_exact_fields(def, &tys) {
+        let held = vec![None; tys.len()];
+        self.inlined_bodies = 0;
+        self.number_version_of(scope, def, def, tys, &held, module_map);
+      }
     }
   }
 

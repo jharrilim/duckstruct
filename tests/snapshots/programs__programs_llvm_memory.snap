@@ -139,6 +139,7 @@ http_streaming: live=0 allocations=4428 bytes=210582
 http_timeouts: live=0 allocations=2505 bytes=160136146
 if_without_else: live=0 allocations=15 bytes=956
 impl_in_a_function: live=0 allocations=4 bytes=118
+impls_of_integers: live=0 allocations=30 bytes=1568
 index_rounds: live=0 allocations=67 bytes=13686
 indexing: live=0 allocations=6 bytes=190
 infinity: live=0 allocations=13 bytes=900
@@ -236,6 +237,9 @@ object_function_fields: live=0 allocations=8 bytes=287
 object_spread: live=0 allocations=488 bytes=16498
 objects: live=0 allocations=0 bytes=0
 odd_or_even: live=0 allocations=52 bytes=2612
+operators: live=0 allocations=204 bytes=7481
+operators_beside_vectors: live=0 allocations=6 bytes=278
+operators_by_value: live=0 allocations=109 bytes=5284
 operators_on_unknown_values: live=0 allocations=89 bytes=4299
 optional_params: live=0 allocations=55 bytes=2211
 optional_params_async: live=0 allocations=43 bytes=2247
@@ -280,6 +284,7 @@ random: live=0 allocations=30337 bytes=9998175
 ranges: live=0 allocations=8 bytes=4471
 recursion: live=0 allocations=11 bytes=833
 recursion_sums: live=0 allocations=280 bytes=17591
+recursion_unsaid: live=0 allocations=177 bytes=8240
 recursive_call_checked_ahead: live=0 allocations=150 bytes=6098
 recursive_options: live=0 allocations=281 bytes=15727
 recursive_result_kinds: live=0 allocations=45 bytes=1469
@@ -378,6 +383,7 @@ type_parameters_in_unions: live=0 allocations=51 bytes=2372
 type_params_in_bodies: live=0 allocations=231 bytes=8304
 typed_traits: live=0 allocations=0 bytes=0
 union_types: live=0 allocations=1 bytes=72
+unions_have_methods: live=0 allocations=34 bytes=1824
 url: live=0 allocations=970 bytes=37153
 while_loops: live=0 allocations=11 bytes=340
 while_true_breaks: live=0 allocations=13 bytes=907

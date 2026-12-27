@@ -1,5 +1,23 @@
 use std::fmt::Display;
 
+/// A trait of the prelude's that gives a program's types an operator, and its method
+/// (docs/design/operators.md).
+pub type Operator = (&'static str, &'static str);
+
+/// `-a`'s.
+pub const NEGATE: Operator = ("Neg", "neg");
+
+/// Every operator's.
+pub const OPERATORS: &[Operator] = &[
+  ("Add", "add"),
+  ("Sub", "sub"),
+  ("Mul", "mul"),
+  ("Div", "div"),
+  ("Rem", "rem"),
+  NEGATE,
+  ("Compare", "compare"),
+];
+
 #[derive(Debug, Clone)]
 pub enum BinaryOp {
   Add,
@@ -23,6 +41,30 @@ pub enum BinaryOp {
 
   And,
   Or,
+}
+
+impl BinaryOp {
+  /// The trait that gives a program's types this operator, and its method. `None` for those that
+  /// are only the built-in types', and `==`, which every type has.
+  pub fn operator(&self) -> Option<Operator> {
+    Some(match self {
+      BinaryOp::Add => ("Add", "add"),
+      BinaryOp::Sub => ("Sub", "sub"),
+      BinaryOp::Mul => ("Mul", "mul"),
+      BinaryOp::Div => ("Div", "div"),
+      BinaryOp::Rem => ("Rem", "rem"),
+      op if op.compares_order() => ("Compare", "compare"),
+      _ => return None,
+    })
+  }
+
+  /// Whether it's `<`, `<=`, `>` or `>=`.
+  pub fn compares_order(&self) -> bool {
+    matches!(
+      self,
+      BinaryOp::Lt | BinaryOp::Lte | BinaryOp::Gt | BinaryOp::Gte
+    )
+  }
 }
 
 impl Display for BinaryOp {

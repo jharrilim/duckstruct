@@ -36,7 +36,51 @@ Duckstruct.Lib.Traits =
       }
     }
 
+    // What `a`'s type has for an operator, `method` of `trait` ("Add"), if it's one of the
+    // program's that has it.
+    function own(a, trait, method) {
+      if (typeof a !== "object" || a === null) return undefined;
+      var ofType = (byTrait[trait] || {})[a[structType]];
+      return ofType && ofType[method];
+    }
+
+    function run(found, blocking) {
+      return (blocking && found.blocking) || found.fn;
+    }
+
     return {
+      // An operator on `a`, which may be of one of the program's types that has it from `trait`
+      // (`Add`, by the name it has here), or else is a built-in one. `blocking`: as in `call`.
+      add: function (a, b, trait, blocking) {
+        var found = own(a, trait, "add");
+        return found ? run(found, blocking)(a, b) : Duckstruct.Lib.Values.add(a, b);
+      },
+      sub: function (a, b, trait, blocking) {
+        var found = own(a, trait, "sub");
+        return found ? run(found, blocking)(a, b) : a - b;
+      },
+      mul: function (a, b, trait, blocking) {
+        var found = own(a, trait, "mul");
+        return found ? run(found, blocking)(a, b) : a * b;
+      },
+      div: function (a, b, trait, blocking) {
+        var found = own(a, trait, "div");
+        return found ? run(found, blocking)(a, b) : a / b;
+      },
+      rem: function (a, b, trait, blocking) {
+        var found = own(a, trait, "rem");
+        return found ? run(found, blocking)(a, b) : a % b;
+      },
+      neg: function (a, trait, blocking) {
+        var found = own(a, trait, "neg");
+        return found ? run(found, blocking)(a) : -a;
+      },
+      // Below 0 where `a < b`, 0 where they're equal, above 0 where `a > b` (and `NaN` where
+      // one of them is).
+      compare: function (a, b, trait, blocking) {
+        var found = own(a, trait, "compare");
+        return found ? run(found, blocking)(a, b) : Duckstruct.Lib.Values.compare(a, b);
+      },
       // Marks `value` as an instance of struct `name`.
       tag: function (value, name) {
         // An assignment, not `defineProperty`, which is several times slower: a symbol key
@@ -75,8 +119,9 @@ Duckstruct.Lib.Traits =
         return value != null && typeof value === "object" && value[structType] === name;
       },
       // `value is Trait`: its type implements every method of the trait (an object, by
-      // having them as its own methods).
-      implements: function (value, name) {
+      // having them as its own methods), or is one of `builtIn`, if that's given.
+      implements: function (value, name, builtIn) {
+        if (builtIn && builtIn.indexOf(typeKey(value)) >= 0) return true;
         var methods = traits[name] || [];
         var forType = impls[typeKey(value)];
         if (forType) {

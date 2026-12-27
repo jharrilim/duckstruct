@@ -125,6 +125,9 @@ there's no garbage collector.
   functions.
 - There's no `return` keyword. A function leaves early with `?` or a
   [guard](../../syntax/#guards).
+- [Operators](../../functions-and-traits/#operators-on-your-own-types) are traits, but only for
+  your own types: `2 * v` can't be given to a number. One trait, `Compare`, has all four comparisons, and `==`
+  needs none.
 - An integer result that doesn't fit its type stops the program in every build, and is a
   compile error when the values are known.
 - You don't write `async`, and tasks need no runtime from a library.
