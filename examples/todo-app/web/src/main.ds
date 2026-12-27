@@ -1,0 +1,56 @@
+// The page: asks the server for the list, draws it, and sends what's done to it.
+
+use browser::{ document, window, Element, HTMLElement, HTMLFormElement, HTMLInputElement }
+use shared::{ List, Item, Change, count }
+use task::{ channel }
+
+let changes: Channel<Change> = channel()
+
+// The page's own element `id`.
+f by_id(id: string): Element = document.get_element_by_id(id).expect("the page has no #${id}")
+
+f row(item: Item): HTMLElement {
+  let box = document.create_element("input")
+  box.type = "checkbox"
+  box.checked = item.done
+  box.add_event_listener("change", f() { changes.send(Change::Turned { id: item.id }) })
+
+  let text = document.create_element("label")
+  text.append(box, item.text)
+
+  let remove = document.create_element("button")
+  remove.text_content = "Remove"
+  remove.aria_label = Option::Some { value: "Remove ${item.text}" }
+  remove.add_event_listener("click", f() { changes.send(Change::Removed { id: item.id }) })
+
+  let row = document.create_element("li")
+  row.append(text, remove)
+  row
+}
+
+f draw(list: List) {
+  let items = by_id("items")
+  items.replace_children()
+  for item in list.items { items.append(row(item)) }
+  by_id("count").text_content = count(list)
+}
+
+match (by_id("new"), by_id("text")) {
+  (HTMLFormElement form, HTMLInputElement text) => form.add_event_listener("submit", f(e) {
+    e.prevent_default()
+    changes.send(Change::Added { text: text.value })
+    text.value = ""
+  }),
+  _ => print("the page has no form"),
+}
+
+draw(List::decode(window.fetch("/api/list").await?.text().await?)?)
+while true {
+  match await changes.recv() {
+    Option::Some { value } => {
+      let sent = { method: "POST", body: Change::encode(value) }
+      draw(List::decode(window.fetch("/api/changes", sent).await?.text().await?)?)
+    },
+    Option::None => break,
+  }
+}

@@ -52,6 +52,12 @@ it with no window. [Its own README](brick-breaker/README.md) says how to play it
 A to-do list in a window, with the `ui` module: a text input, buttons, and a list that scrolls.
 [Its own README](todo/README.md) says how to run it and how it's made.
 
+## todo-app
+
+A to-do list with a server that keeps it: a page and a server in one [workspace](../site/src/content/docs/docs/workspaces.md),
+with the list's rules shared between them, and the page inside the server's program.
+[Its own README](todo-app/README.md) says how to run it and how it's made.
+
 ## todo-page
 
 The same list in a web page, with the `browser` module: a form, a list that's drawn again when it changes, and

@@ -37,6 +37,16 @@ impl std::str::FromStr for Backend {
   }
 }
 
+/// What a project is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+  Program,
+  /// A shared library C loads.
+  Library,
+  /// Code for other projects to use, which builds to nothing.
+  Modules,
+}
+
 #[derive(Debug, serde::Deserialize)]
 struct TargetSection {
   #[serde(default)]
@@ -44,8 +54,9 @@ struct TargetSection {
   /// When backend is "llvm", if true also link the object file to an executable (default: false).
   #[serde(default)]
   link: Option<bool>,
-  /// What's built: `"program"` (the default), or `"library"`, a shared library whose
-  /// `export f` functions C calls (docs/design/ffi.md, phase 4).
+  /// What's built: `"program"` (the default); `"library"`, a shared library whose
+  /// `export f` functions C calls (docs/design/ffi.md, phase 4); or `"modules"`, nothing: it's for
+  /// other projects to use (docs/design/workspaces.md).
   #[serde(default)]
   kind: Option<String>,
 }
@@ -132,17 +143,25 @@ pub struct Manifest {
   /// Output directory relative to project root (e.g. "output" → emit JS to output/js/index.js). Default: "output".
   #[serde(default)]
   pub output: Option<String>,
+  /// A folder of the project's whose files are copied beside its JavaScript, for its page: see
+  /// `public::folder`.
+  #[serde(default)]
+  pub public: Option<String>,
   /// Optional [target] section. When present, backend selects codegen (default: "js").
   #[serde(default)]
   target: Option<TargetSection>,
   /// Optional [fmt] section, read by [`Manifest::fmt_settings`]: a mistake in it stops
   /// `ds fmt`, not a compile.
   #[serde(default)]
-  fmt: Option<toml::Value>,
+  pub(crate) fmt: Option<toml::Value>,
   /// Optional `[profile.dev]` and `[profile.release]` sections, read by
   /// [`Manifest::opt_level`]: a mistake in them stops a build, not `ds fmt`.
   #[serde(default)]
-  profile: Option<toml::Value>,
+  pub(crate) profile: Option<toml::Value>,
+  /// Optional `[workspace]`: the projects in its folder it's worked on with, read by
+  /// `workspace::projects`.
+  #[serde(default)]
+  pub workspace: Option<toml::Value>,
   /// Optional `[dependencies]`, read by [`crate::deps::dependencies`].
   #[serde(default)]
   pub dependencies: Option<toml::Value>,
@@ -231,15 +250,30 @@ impl Manifest {
     }
   }
 
-  /// Whether `[target] kind = "library"`: a shared library C loads, not a program.
-  pub fn is_library(&self) -> Result<bool, String> {
+  /// What the project is (`[target] kind`).
+  pub fn kind(&self) -> Result<Kind, String> {
     match self.target.as_ref().and_then(|t| t.kind.as_deref()) {
-      None | Some("program") => Ok(false),
-      Some("library") => Ok(true),
+      None | Some("program") => Ok(Kind::Program),
+      Some("library") => Ok(Kind::Library),
+      Some("modules") => Ok(Kind::Modules),
       Some(other) => Err(format!(
-        "Invalid [target] section: kind is `\"program\"` or `\"library\"`, not `\"{}\"`",
+        "Invalid [target] section: kind is `\"program\"`, `\"library\"` or `\"modules\"`, not `\"{}\"`",
         other
       )),
+    }
+  }
+
+  /// Whether `[target] kind = "library"`: a shared library C loads, not a program.
+  pub fn is_library(&self) -> Result<bool, String> {
+    Ok(self.kind()? == Kind::Library)
+  }
+
+  /// What the project's code is for: its `backend`, or for modules without one, both.
+  pub fn backends(&self) -> Vec<Backend> {
+    let says = self.target.as_ref().is_some_and(|t| t.backend.is_some());
+    match self.kind() {
+      Ok(Kind::Modules) if !says => vec![Backend::Js, Backend::Llvm],
+      _ => vec![self.backend()],
     }
   }
 
@@ -426,6 +460,20 @@ link = true
     assert_eq!(program.is_library(), Ok(false));
     let wrong = Manifest::from("entrypoint = \"src/main.ds\"\n\n[target]\nkind = \"plugin\"\n");
     assert!(wrong.is_library().is_err());
+  }
+
+  /// `kind = "modules"`: for both backends, unless it says.
+  #[test]
+  fn modules_are_for_both_backends() {
+    let backends = |target: &str| {
+      Manifest::from(format!("entrypoint = \"lib.ds\"\n[target]\n{target}").as_str()).backends()
+    };
+    assert_eq!(backends("kind = \"modules\""), [Backend::Js, Backend::Llvm]);
+    assert_eq!(
+      backends("kind = \"modules\"\nbackend = \"llvm\""),
+      [Backend::Llvm]
+    );
+    assert_eq!(backends(""), [Backend::Js]);
   }
 
   #[test]

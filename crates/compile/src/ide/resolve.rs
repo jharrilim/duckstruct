@@ -277,6 +277,12 @@ impl Resolver<'_> {
     let graph = self
       .project_root
       .and_then(|root| crate::deps::graph(root).ok());
+    let package = graph.as_ref().and_then(|g| g.package_of(self.path));
+    if let (Some(graph), Some(package)) = (&graph, package) {
+      if graph.artifact(package, &name).is_some() {
+        return Source::new(Origin::Std(name), crate::artifact::module(None));
+      }
+    }
     let path =
       crate::modules::resolve_use(self.path, &name, self.project_root, graph.as_ref()).ok()?;
     let text = std::fs::read_to_string(&path).ok()?;

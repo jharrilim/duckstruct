@@ -36,18 +36,24 @@ pub fn run_dir(
   project_root: Option<&Path>,
   purpose: &str,
 ) -> Result<PathBuf, String> {
-  let stem = entry.file_stem().unwrap_or(entry.as_os_str());
-  // Two files of one name are told apart by where they are.
-  let full = std::fs::canonicalize(entry).unwrap_or_else(|_| entry.to_path_buf());
-  let mut hasher = DefaultHasher::new();
-  full.hash(&mut hasher);
-  let named = format!("{}-{:016x}", stem.to_string_lossy(), hasher.finish());
   let base = match project_root {
-    Some(root) => {
-      let m = manifest::load_manifest(root)?;
-      root.join(m.output.as_deref().unwrap_or(manifest::DEFAULT_OUTPUT_DIR))
-    }
+    Some(root) => output_dir(root)?,
     None => cache_dir().ok_or("Set HOME, or DUCKSTRUCT_CACHE to a directory to build in")?,
   };
-  Ok(base.join(purpose).join(named))
+  Ok(base.join(purpose).join(named(entry)))
+}
+
+/// Where the project in `root` is built to.
+pub(crate) fn output_dir(root: &Path) -> Result<PathBuf, String> {
+  let m = manifest::load_manifest(root)?;
+  Ok(root.join(m.output.as_deref().unwrap_or(manifest::DEFAULT_OUTPUT_DIR)))
+}
+
+/// A folder's name for what's at `path`: two of one name are told apart by where they are.
+pub(crate) fn named(path: &Path) -> String {
+  let stem = path.file_stem().unwrap_or(path.as_os_str());
+  let full = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+  let mut hasher = DefaultHasher::new();
+  full.hash(&mut hasher);
+  format!("{}-{:016x}", stem.to_string_lossy(), hasher.finish())
 }

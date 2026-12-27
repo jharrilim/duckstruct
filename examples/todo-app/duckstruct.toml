@@ -1,0 +1,14 @@
+entrypoint = "src/main.ds"
+name = "todo-app"
+
+[target]
+backend = "llvm"
+link = true
+
+[workspace]
+members = ["web", "shared"]
+
+[dependencies]
+shared = { path = "shared" }
+# The page, as it's built: `use web` in the server.
+web = { path = "web", artifact = "js" }
