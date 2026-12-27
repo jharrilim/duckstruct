@@ -81,6 +81,7 @@ pub enum Event {
   PointerLeft,
   Scroll { x: f64, y: f64, dx: f64, dy: f64, held: Modifiers },
   Resized { width: i32, height: i32 },
+  Rescaled { scale: f64 },
   Focus { focused: boolean },
   CloseRequested,
 }
@@ -100,6 +101,7 @@ are from the top left corner, in the units of the window's [`Size`](#size).
 | `PointerLeft` | The mouse leaves the window. |
 | `Scroll` | The wheel is turned: `dy` notches away from you (below 0, toward you), and `dx` to the right. A touchpad turns it by parts of a notch. |
 | `Resized` | The window has another size. |
+| `Rescaled` | The window has another [scale](#windowscale): it went to another screen, say. |
 | `Focus` | The window starts getting the keyboard's keys, or stops. |
 | `CloseRequested` | Someone asks to close the window, with its close button say. It stays open until the program [closes](#windowclose) it. |
 
@@ -221,16 +223,18 @@ the system, which says that one that doesn't has stopped responding.
 #### `Window::hidden`
 
 ```duckstruct nocheck
-f hidden(width: i32, height: i32): Window
+f hidden(width: i32, height: i32, scale: number = 1): Window
 ```
 
 Returns a window that's only in memory. It needs no screen and no SDL, so a test can say what
 happens in it with [`send`](#windowsend), and look at the picture it's [`shown`](#windowshown).
 
+With a `scale`, it's as it would be on a screen that [shows things larger](#sizes).
+
 Its frames don't wait, and are always a 60th of a second, so a test takes the same steps each
 time it's run.
 
-**Stops the program** when `width` or `height` is below 1.
+**Stops the program** when `width` or `height` is below 1, or `scale` isn't above 0.
 
 ```duckstruct
 use window::{ Window, Event, Key, Modifiers }
@@ -302,6 +306,26 @@ opens it.
 
 **Stops the program** when `width` or `height` is below 1.
 
+#### `Window.pixels`
+
+```duckstruct nocheck
+f pixels(self): Size
+```
+
+Returns how many pixels the window has across and down, as of the last [`events`](#windowevents). An image of this
+size is [shown](#windowshow) as it is, as sharp as the screen can be. See [Sizes](#sizes).
+
+#### `Window.scale`
+
+```duckstruct nocheck
+f scale(self): f64
+```
+
+Returns how many pixels each unit of the window's size is across, as of the last [`events`](#windowevents): 1 on most
+screens, 2 on a Mac's Retina display, and 1.25 or 1.5 on some. See [Sizes](#sizes).
+
+It changes, with an [`Event::Rescaled`](#event), when the window goes to a screen with another, or the user picks one.
+
 #### `Window.send`
 
 ```duckstruct nocheck
@@ -363,7 +387,8 @@ before the first, and for a window on the screen.
 f size(self): Size
 ```
 
-Returns how big the window is, as of the last [`events`](#windowevents).
+Returns how big the window is, as of the last [`events`](#windowevents), in units that look about as large on any
+screen. [`pixels`](#windowpixels) is its size in pixels.
 
 It may not be what [`open`](#windowopen) asked for: some systems choose for themselves.
 
@@ -436,9 +461,32 @@ one there can't be loaded, one that's installed is used instead.
 
 ### Sizes
 
-A window's size, and the positions of the mouse in it, are in the same units. On most screens a
-unit is a pixel. On one that shows everything enlarged, such as a Mac's Retina display, a unit is
-several pixels, and the system enlarges what's shown.
+A window's size, and the positions of the mouse in it, are in the same units. On most screens a unit is a pixel. On
+one that shows everything larger, such as a Mac's Retina display, or any that's set to 150% or 200%, a unit is
+several pixels, so a window of 640 by 480 looks about as large on each.
+
+There, a picture of the window's size is enlarged with the rest, and looks soft. To be sharp, draw one of the window's
+[`pixels`](#windowpixels), with everything [`scale`](#windowscale) times as large:
+
+```duckstruct
+use window::{ Window }
+use gfx::{ Surface, Color, Transform }
+
+f draw(win: Window) = {
+  let { width, height } = win.pixels()
+  let picture = Surface::of(width, height, background=Color::black())
+    .transform(Transform::scale(win.scale(), win.scale()))
+    .fill_circle(160, 120, 40, Color::white())
+  win.show(picture.to_image())
+}
+
+let win = Window::hidden(320, 240, scale=2)
+draw(win)
+print(win.size())     // Size { width: 320, height: 240 }
+print(win.pixels())   // Size { width: 640, height: 480 }
+```
+
+[`ui`](../ui/) does this by itself.
 
 An image needn't be the window's size, so positions in it are the window's scaled. In a window of
 640 by 480 that shows an image of 320 by 240, the mouse at (100, 50) is at (50, 25) in the image.
@@ -446,7 +494,6 @@ An image needn't be the window's size, so positions in it are the window's scale
 ### What it doesn't do yet
 
 - Pictures and files on the clipboard, other shapes of cursor, full screen, gamepads and sound.
-- Pictures as sharp as an enlarged screen can show.
 - Windows in a page: it's native only.
 
 ## See also

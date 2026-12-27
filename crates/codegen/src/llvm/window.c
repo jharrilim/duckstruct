@@ -15,6 +15,9 @@
  *   as of the events taken out, so they always agree with what the program has been told.
  * - A hidden window is a slot with no SDL window. `send` fills its queue, and `show` keeps
  *   what was shown, for `shown`.
+ * - SDL measures a window in units of its own: `per_unit` of them are one of the module's, and
+ *   `scale` pixels are. A Mac's screen has 2 pixels to a unit of SDL's; on X11 one of SDL's is a
+ *   pixel, and it's for programs to make what they show larger.
  * - Every number is a double. Strings and bytes from the program are counted blocks: a
  *   pointer to the payload, with the length 16 bytes before it. They're only read during the
  *   call. */
@@ -108,10 +111,12 @@ enum {
   SDL_EVENT_QUIT = 0x100,
   SDL_EVENT_WINDOW_EXPOSED = 0x204,
   SDL_EVENT_WINDOW_RESIZED = 0x206,
+  SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED = 0x207,
   SDL_EVENT_WINDOW_MOUSE_LEAVE = 0x20d,
   SDL_EVENT_WINDOW_FOCUS_GAINED = 0x20e,
   SDL_EVENT_WINDOW_FOCUS_LOST = 0x20f,
   SDL_EVENT_WINDOW_CLOSE_REQUESTED = 0x210,
+  SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED = 0x214,
   SDL_EVENT_KEY_DOWN = 0x300,
   SDL_EVENT_KEY_UP = 0x301,
   SDL_EVENT_TEXT_INPUT = 0x303,
@@ -122,6 +127,7 @@ enum {
 };
 #define SDL_INIT_VIDEO 0x20u
 #define SDL_WINDOW_RESIZABLE 0x20ull
+#define SDL_WINDOW_HIGH_PIXEL_DENSITY 0x2000ull
 #define SDL_KMOD_SHIFT 0x3
 #define SDL_KMOD_CTRL 0xc0
 #define SDL_KMOD_ALT 0x300
@@ -142,6 +148,11 @@ enum {
   X(void, DestroyWindow, (SDL_Window *window)) \
   X(uint32_t, GetWindowID, (SDL_Window *window)) \
   X(bool, GetWindowSize, (SDL_Window *window, int *w, int *h)) \
+  X(bool, GetWindowSizeInPixels, (SDL_Window *window, int *w, int *h)) \
+  X(float, GetWindowPixelDensity, (SDL_Window *window)) \
+  X(float, GetWindowDisplayScale, (SDL_Window *window)) \
+  X(uint32_t, GetPrimaryDisplay, (void)) \
+  X(float, GetDisplayContentScale, (uint32_t display)) \
   X(bool, SetWindowTitle, (SDL_Window *window, const char *title)) \
   X(uint32_t, GetDisplayForWindow, (SDL_Window *window)) \
   X(const SDL_DisplayMode *, GetCurrentDisplayMode, (uint32_t display)) \
@@ -211,13 +222,18 @@ enum kind {
   FOCUS,          /* whether it has it */
   CLOSE_REQUESTED,
   POINTER_LEFT,
+  RESCALED,       /* scale */
 };
 enum held { SHIFT = 1, CTRL = 2, ALT = 4, META = 8 };
+
+/* How big a window is, in the module's units and in pixels, and how many pixels are in a unit. */
+typedef struct { double w, h, scale, pixels_w, pixels_h; } measures;
 
 #define FIELDS 5
 typedef struct {
   enum kind kind;
   double fields[FIELDS];
+  measures size; /* of a window of SDL's that has another; or all 0 */
   int64_t place;
   char *text; /* malloc'd, or NULL */
   int64_t text_length;
@@ -235,7 +251,9 @@ typedef struct {
   int texture_w, texture_h;
   int smooth;
   uint32_t id;
-  double w, h;
+  double per_unit;
+  measures size;   /* as of the events taken out */
+  measures latest; /* as of those put in */
   event *queue; /* a ring */
   int64_t first, waiting, room;
   event now; /* what `next` took out last */
@@ -327,8 +345,16 @@ static void at_exit(void) {
 void ds_window_over(void) { close_all(); }
 #endif
 
+static double whole(double n) { return n < 1 ? 1 : (double)(int64_t)(n + 0.5); }
+
+/* A window of `w` by `h` units, each `scale` pixels large. */
+static measures sized(double w, double h, double scale) {
+  if (!(scale > 0)) scale = 1;
+  return (measures){w, h, scale, whole(w * scale), whole(h * scale)};
+}
+
 /* A free slot's handle, with the window `w` by `h`; or 0. */
-static double add(double w, double h) {
+static double add(double w, double h, double scale) {
   int64_t i = 0;
   while (i < slot_count && slots[i].open) i++;
   /* The last index would make a handle's remainder 0. */
@@ -342,8 +368,8 @@ static double add(double w, double h) {
     atexit(at_exit);
   }
   slots[i].open = 1;
-  slots[i].w = w;
-  slots[i].h = h;
+  slots[i].per_unit = 1;
+  slots[i].size = slots[i].latest = sized(w, h, scale);
   return (double)(slots[i].gen * MAX_SLOTS + i + 1);
 }
 
@@ -427,12 +453,34 @@ static int start(void) {
   return 1;
 }
 
+/* How big SDL says the window is now. */
+static measures measure(slot *s) {
+  measures now = s->latest;
+  double scale = sdl.GetWindowDisplayScale(s->window), density = sdl.GetWindowPixelDensity(s->window);
+  if (!(scale > 0)) scale = 1;
+  if (!(density > 0)) density = 1;
+  s->per_unit = scale / density;
+  int w, h;
+  if (sdl.GetWindowSize(s->window, &w, &h))
+    now = sized(whole(w / s->per_unit), whole(h / s->per_unit), scale);
+  if (sdl.GetWindowSizeInPixels(s->window, &w, &h)) {
+    now.pixels_w = w;
+    now.pixels_h = h;
+  }
+  return now;
+}
+
 double ds_window_open(const char *title, double w, double h, double resizable) {
   if (!start()) return 0;
-  double handle = add(w, h);
+  double handle = add(w, h, 1);
   slot *s = find(handle);
   if (!s) return 0;
-  s->window = sdl.CreateWindow(title, (int)w, (int)h, resizable != 0 ? SDL_WINDOW_RESIZABLE : 0);
+  /* It opens on the main screen, unless the user or the system has it otherwise. */
+  double by = sdl.GetDisplayContentScale(sdl.GetPrimaryDisplay());
+  if (!(by > 0)) by = 1;
+  s->window = sdl.CreateWindow(title, (int)whole(w * by), (int)whole(h * by),
+                               SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                   (resizable != 0 ? SDL_WINDOW_RESIZABLE : 0));
   if (s->window) s->renderer = sdl.CreateRenderer(s->window, NULL);
   if (!s->renderer) {
     fail(FAILED, sdl.GetError());
@@ -440,15 +488,11 @@ double ds_window_open(const char *title, double w, double h, double resizable) {
     return 0;
   }
   s->id = sdl.GetWindowID(s->window);
-  int real_w, real_h;
-  if (sdl.GetWindowSize(s->window, &real_w, &real_h)) {
-    s->w = real_w;
-    s->h = real_h;
-  }
+  s->size = s->latest = measure(s);
   return handle;
 }
 
-double ds_window_hidden(double w, double h) { return add(w, h); }
+double ds_window_hidden(double w, double h, double scale) { return add(w, h, scale); }
 
 double ds_window_why(void) { return why; }
 
@@ -529,6 +573,24 @@ static slot *of_id(uint32_t id) {
   return NULL;
 }
 
+/* The window may be another size, or on another screen. SDL has an event for each part of that, and
+ * a few of them may wait at once: the first here tells of it all. */
+static void remeasure(slot *s) {
+  measures was = s->latest, now = s->latest = measure(s);
+  if (now.scale != was.scale) {
+    event *e = put(s, RESCALED);
+    e->fields[0] = now.scale;
+    e->size = now;
+    if (now.w == was.w && now.h == was.h) return;
+  } else if (!memcmp(&now, &was, sizeof now)) {
+    return;
+  }
+  event *e = put(s, RESIZED);
+  e->fields[0] = now.w;
+  e->fields[1] = now.h;
+  e->size = now;
+}
+
 /* Puts one of SDL's events in its window's queue, if it's one the module tells of. */
 static void take(const SDL_Event *from) {
   if (from->of.type == SDL_EVENT_QUIT) {
@@ -544,10 +606,8 @@ static void take(const SDL_Event *from) {
   switch (from->of.type) {
     case SDL_EVENT_WINDOW_EXPOSED: draw(s); break;
     case SDL_EVENT_WINDOW_RESIZED:
-      e = put(s, RESIZED);
-      e->fields[0] = from->window.data1;
-      e->fields[1] = from->window.data2;
-      break;
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: remeasure(s); break;
     case SDL_EVENT_WINDOW_MOUSE_LEAVE: put(s, POINTER_LEFT); break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED: put(s, FOCUS)->fields[0] = 1; break;
     case SDL_EVENT_WINDOW_FOCUS_LOST: put(s, FOCUS); break;
@@ -566,22 +626,22 @@ static void take(const SDL_Event *from) {
       break;
     case SDL_EVENT_MOUSE_MOTION:
       e = put(s, POINTER_MOVED);
-      e->fields[0] = from->motion.x;
-      e->fields[1] = from->motion.y;
+      e->fields[0] = from->motion.x / s->per_unit;
+      e->fields[1] = from->motion.y / s->per_unit;
       break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
       e = put(s, from->button.down ? POINTER_DOWN : POINTER_UP);
-      e->fields[0] = from->button.x;
-      e->fields[1] = from->button.y;
+      e->fields[0] = from->button.x / s->per_unit;
+      e->fields[1] = from->button.y / s->per_unit;
       e->fields[2] = from->button.button;
       e->fields[3] = held_of(sdl.GetModState());
       e->fields[4] = from->button.clicks;
       break;
     case SDL_EVENT_MOUSE_WHEEL:
       e = put(s, SCROLL);
-      e->fields[0] = from->wheel.mouse_x;
-      e->fields[1] = from->wheel.mouse_y;
+      e->fields[0] = from->wheel.mouse_x / s->per_unit;
+      e->fields[1] = from->wheel.mouse_y / s->per_unit;
       e->fields[2] = from->wheel.x;
       e->fields[3] = from->wheel.y;
       e->fields[4] = held_of(sdl.GetModState());
@@ -631,10 +691,9 @@ double ds_window_next(double handle) {
   event *e = &s->now;
   if (e->kind == KEY_DOWN || e->kind == KEY_UP) press(s, e);
   if (e->kind == FOCUS && !e->fields[0]) s->down_count = 0;
-  if (e->kind == RESIZED) {
-    s->w = e->fields[0];
-    s->h = e->fields[1];
-  }
+  if (e->size.scale > 0) s->size = e->size;
+  else if (e->kind == RESIZED) s->size = sized(e->fields[0], e->fields[1], s->size.scale);
+  else if (e->kind == RESCALED) s->size = sized(s->size.w, s->size.h, e->fields[0]);
   return e->kind;
 }
 
@@ -707,7 +766,11 @@ double ds_window_copy(double handle, const char *text) {
 
 double ds_window_size(double handle, double which) {
   slot *s = find(handle);
-  return !s ? 0 : which == 0 ? s->w : s->h;
+  /* (A closed window's scale is still one to divide by.) */
+  if (!s) return which == 2;
+  const double parts[] = {s->size.w, s->size.h, s->size.scale, s->size.pixels_w, s->size.pixels_h};
+  int i = (int)which;
+  return i >= 0 && i < 5 ? parts[i] : 0;
 }
 
 double ds_window_title(double handle, const char *title) {

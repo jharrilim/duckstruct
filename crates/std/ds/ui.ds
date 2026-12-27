@@ -63,7 +63,8 @@ struct Box { x: f64, y: f64, w: f64, h: f64 }
 
 // What's drawn. The picture is only made again when these aren't the last frame's.
 enum Shape {
-  Fill { at: Box, radius: f64, color: Color },
+  // `inside` its edges by so much all round, or outside them below 0.
+  Fill { at: Box, radius: f64, color: Color, inside: f64 },
   Text { text: string, x: f64, y: f64, size: f64, color: Color },
   Clip { at: Box },
   Unclip,
@@ -95,11 +96,14 @@ pub opaque struct Ui {
   revealed: string,
   typing: boolean,
   drawn: [Shape],
-  drawn_size: (i32, i32),
+  drawn_pixels: (i32, i32),
+  drawn_scale: f64,
   // This frame's.
   started: boolean,
   events: [Event],
   size: (i32, i32),
+  pixels: (i32, i32),
+  scale: f64,
   clip: Box,
   places: [Place],
   shapes: [Shape],
@@ -159,18 +163,18 @@ f __draw(ui: Ui, at: Box, shape: Shape): Ui = {
   if seen.w <= 0.0 || seen.h <= 0.0 { ui } else { Ui { ...ui, shapes: ui.shapes.push(shape) } }
 }
 
-f __fill(ui: Ui, at: Box, radius: f64, color: Color): Ui = __draw(ui, at, Shape::Fill { at, radius, color })
+f __fill(ui: Ui, at: Box, radius: f64, color: Color, inside: f64 = 0.0): Ui = __draw(ui, at, Shape::Fill { at, radius, color, inside })
 
 f __control_height(ui: Ui): f64 = (ui.font.line_height(ui.theme.size) + 2.0 * __above()).ceil()
 
-// The baseline of one line of text in the middle of what's `h` high from `y`, in whole pixels.
+// The baseline of one line of text in the middle of what's `h` high from `y`.
 f __baseline(ui: Ui, y: f64, h: f64, size: f64): f64 = {
   let above = ui.font.ascent(size)
-  (y + (h - above - ui.font.descent(size)) / 2.0 + above).round()
+  y + (h - above - ui.font.descent(size)) / 2.0 + above
 }
 
 f __write(ui: Ui, at: Box, text: string, x: f64, size: f64, color: Color): Ui =
-  __draw(ui, at, Shape::Text { text, x: x.round(), y: __baseline(ui, at.y, at.h, size), size, color })
+  __draw(ui, at, Shape::Text { text, x, y: __baseline(ui, at.y, at.h, size), size, color })
 
 f __words(ui: Ui, text: string, size: f64): Ui = {
   let place = __place(ui)
@@ -310,13 +314,28 @@ f __pasted(text: string): string = {
 
 // ---- The picture ----
 
+// Drawn as large as the window's pixels are fine. Edges and lines of text start at whole ones, so that they're sharp
+// at any scale.
 f __picture(ui: Ui): Surface = {
-  let blank = Surface::of(ui.size.0, ui.size.1, background=ui.theme.background)
+  let by = f(n: f64): f64 = (n * ui.scale).round()
+  let snapped = f(at: Box): Box = {
+    let (x, y) = (by(at.x), by(at.y))
+    Box { x, y, w: (by(at.x + at.w) - x).max(1.0), h: (by(at.y + at.h) - y).max(1.0) }
+  }
+  let blank = Surface::of(ui.pixels.0, ui.pixels.1, background=ui.theme.background)
   for shape in ui.shapes |blank| |on| match shape {
-    Shape::Fill { at, radius, color } => if radius == 0.0 { on.fill_rect(at.x, at.y, at.w, at.h, color) }
-      else { on.fill_rounded_rect(at.x, at.y, at.w, at.h, radius, color) },
-    Shape::Text { text, x, y, size, color } => on.fill_path(ui.font.path(text, size, x, y), color),
-    Shape::Clip { at } => on.push_clip(at.x, at.y, at.w, at.h),
+    Shape::Fill { at, radius, color, inside } => {
+      let edge = snapped(at)
+      // As many whole pixels on every side, so a line around it is as thick all round.
+      let by = by(inside)
+      let (x, y, w, h) = (edge.x + by, edge.y + by, edge.w - 2.0 * by, edge.h - 2.0 * by)
+      if radius == 0.0 { on.fill_rect(x, y, w, h, color) } else { on.fill_rounded_rect(x, y, w, h, radius * ui.scale, color) }
+    },
+    Shape::Text { text, x, y, size, color } => on.fill_path(ui.font.path(text, size * ui.scale, by(x), by(y)), color),
+    Shape::Clip { at } => {
+      let { x, y, w, h } = snapped(at)
+      on.push_clip(x, y, w, h)
+    },
     Shape::Unclip => on.pop_clip(),
   }
 }
@@ -351,10 +370,13 @@ impl Ui {
     revealed: "",
     typing: false,
     drawn: [],
-    drawn_size: (0, 0),
+    drawn_pixels: (0, 0),
+    drawn_scale: 0.0,
     started: false,
     events: [],
     size: (0, 0),
+    pixels: (0, 0),
+    scale: 1.0,
     clip: Box { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
     places: [],
     shapes: [],
@@ -378,6 +400,7 @@ impl Ui {
     let events = win.events()
     let { width, height } = win.size()
     let size = (width.max(1), height.max(1))
+    let fine = win.pixels()
     let all = Box { x: 0.0, y: 0.0, w: size.0 as f64, h: size.1 as f64 }
     let pointer = for event in events |self.pointer| |now| match event {
       Event::PointerMoved { x, y } => Pointer { x, y, inside: true },
@@ -393,7 +416,7 @@ impl Ui {
       tall: 0.0, view: all, offset: 0.0,
     }
     Ui {
-      ...self, started: true, events, size, pointer, clip: all, places: [page], shapes: [], used: [:], order: [],
+      ...self, started: true, events, size, pixels: (fine.width.max(1), fine.height.max(1)), scale: win.scale(), pointer, clip: all, places: [page], shapes: [], used: [:], order: [],
       next_focus: "", next_held: "", next_typing: false, scrolled: false, reveal: Option::None,
       clipboard: if pastes { win.clipboard() } else { "" }, copied: false,
     }
@@ -410,12 +433,12 @@ impl Ui {
     if self.copied { win.set_clipboard(self.clipboard) }
     if win.is_open() {
       if self.next_typing != self.typing { win.text_input(self.next_typing) }
-      if self.size != self.drawn_size || self.shapes != self.drawn { win.show(__picture(self).to_image()) }
+      if self.pixels != self.drawn_pixels || self.scale != self.drawn_scale || self.shapes != self.drawn { win.show(__picture(self).to_image()) }
     }
     let focus = __tabbed(self)
     Ui {
       ...self, started: false, focus, held: self.next_held, typing: self.next_typing, revealed: if focus == self.revealed { focus } else { "" },
-      drawn: self.shapes, drawn_size: self.size, shapes: [], events: self.events,
+      drawn: self.shapes, drawn_pixels: self.pixels, drawn_scale: self.scale, shapes: [], events: self.events,
       clipboard: "", copied: false,
     }
   }
@@ -453,7 +476,7 @@ impl Ui {
     let over = ui.pointer.inside && __in(seen, ui.pointer.x, ui.pointer.y)
     let color = if now.held && over { theme.press } else if over && (ui.held == "" || now.held) { theme.hover } else { theme.button }
     let ui = Ui { ...ui, next_held: if now.held { id } else { ui.next_held }, next_focus: if now.focused { id } else { ui.next_focus } }
-    let ui = if now.focused { __fill(ui, Box { x: at.x - 2.0, y: at.y - 2.0, w: at.w + 4.0, h: at.h + 4.0 }, 7.0, theme.accent) } else { ui }
+    let ui = if now.focused { __fill(ui, at, 7.0, theme.accent, -2.0) } else { ui }
     let ui = __fill(ui, at, 5.0, color)
     (__write(ui, at, text, at.x + __beside(), theme.size, theme.text), now.count > 0)
   }
@@ -508,7 +531,7 @@ impl Ui {
 
     let edge = if now.focused { 2.0 } else { 1.0 }
     let ui = __fill(ui, at, 5.0, if now.focused { theme.accent } else { theme.border })
-    let ui = __fill(ui, Box { x: at.x + edge, y: at.y + edge, w: at.w - 2.0 * edge, h: at.h - 2.0 * edge }, 5.0 - edge, theme.field)
+    let ui = __fill(ui, at, 5.0 - edge, theme.field, edge)
     let ui = if seen.w <= 0.0 || seen.h <= 0.0 { ui } else {
       let inside = Box { x: start - 1.0, y: at.y, w: inner + 2.0, h: at.h }
       let ui = Ui { ...ui, shapes: ui.shapes.push(Shape::Clip { at: inside }) }
@@ -518,7 +541,7 @@ impl Ui {
         __fill(ui, Box { ...line, x: start - shift + caret.min(other), w: (caret - other).abs() }, 0.0, theme.selection)
       }
       let ui = if now.text == "" { __write(ui, at, hint, start, size, theme.faint) } else { __write(ui, at, now.text, start - shift, size, theme.text) }
-      let ui = if now.focused { __fill(ui, Box { ...line, x: (start - shift + caret).round() }, 0.0, theme.text) } else { ui }
+      let ui = if now.focused { __fill(ui, Box { ...line, x: start - shift + caret }, 0.0, theme.text) } else { ui }
       Ui { ...ui, shapes: ui.shapes.push(Shape::Unclip) }
     }
     (ui, Typed { text: now.text, entered: now.entered })

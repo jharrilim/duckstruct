@@ -218,6 +218,25 @@ f tests(face: Font): boolean = {
   // Larger text, and the button around it: 32 and 6 above and below.
   print("${colour(Theme::light(32), 20, 50)} ${colour(Theme::light(32), 20, 57)}")
 
+  print("-- on screens that show things larger")
+  // The button is from 12 to 41.2 across, 12 to 40 down, and pressed at the same place whatever the scale.
+  for scale in [1.0, 1.25, 2.0] {
+    let win = Window::hidden(100, 60, scale=scale)
+    for e in [down(20.0, 20.0), up(20.0, 20.0), Event::PointerLeft] { win.send(e) }
+    let (ui, pressed) = Ui::new(face).begin(win).button("A")
+    let ui = ui.end(win)
+    let at = f(x: f64, y: f64): string = match win.shown() {
+      Option::Some { value } => { let i = ((y * scale) as i32 * value.width + (x * scale) as i32) * 4; value.rgba.slice(i, i + 3).to_hex() },
+      Option::None => "",
+    }
+    let size = match win.shown() { Option::Some { value } => "${value.width} by ${value.height}", Option::None => "" }
+    print("${size}, ${pressed}: ${at(5.0, 5.0)} ${at(14.0, 20.0)} ${at(30.0, 38.0)} ${at(30.0, 42.0)}")
+    win.send(Event::Rescaled { scale: scale * 2.0 })
+    let (ui, _) = ui.begin(win).button("A")
+    ui.end(win)
+    print(match win.shown() { Option::Some { value } => "then ${value.width} by ${value.height}", Option::None => "" })
+  }
+
   print("-- a window that's closed")
   win.close()
   let (ui, app) = view(Ui::new(face).begin(win), fresh.1)

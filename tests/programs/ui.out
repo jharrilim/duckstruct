@@ -100,5 +100,12 @@ nothing new
 90 by 40
 f6f5f2 e3e1db 1b1e25 323742
 e3e1db f6f5f2
+-- on screens that show things larger
+100 by 60, true: f6f5f2 e3e1db e3e1db f6f5f2
+then 200 by 120
+125 by 75, true: f6f5f2 e3e1db e3e1db f6f5f2
+then 250 by 150
+200 by 120, true: f6f5f2 e3e1db e3e1db f6f5f2
+then 400 by 240
 -- a window that's closed
 true

@@ -934,8 +934,8 @@ impl WindowOp {
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
       WindowOp::Open => &[Kind::Str, Kind::Number, Kind::Number, Kind::Number],
-      WindowOp::Hidden
-      | WindowOp::Field
+      WindowOp::Hidden => &[Kind::Number, Kind::Number, Kind::Number],
+      WindowOp::Field
       | WindowOp::Down
       | WindowOp::ShownSize
       | WindowOp::Size
