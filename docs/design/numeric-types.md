@@ -42,7 +42,8 @@ that, and the native backend couldn't use integer instructions.
      it (`TypedExpr::Cast`, the node `as` makes), so neither backend has to work out
      what a literal became.
 4. **Different number types don't mix.** `a + b` with an `i32` and an `f64`, or an `i32`
-   and an `i64`, is an error; `as` converts (`a as f64 + b`). `as` between number types
+   and an `i64`, is an error; `as` converts (`a as f64 + b`). Nor do they in one value:
+   `[a, b]`, `xs + ys` and `if c { a } else { b }` are errors too. `as` between number types
    works as Rust's does: floats to integers truncate and saturate (`NaN` is 0), integers
    wrap to narrower ones.
 5. **Integer arithmetic is integer arithmetic.** `/` truncates toward zero, `%` has the
@@ -89,16 +90,33 @@ that, and the native backend couldn't use integer instructions.
   nothing else are an `i32`, as above.)
 - **A loop that starts from a literal in an array** is of what its body puts beside it:
   `for .. |[0]| |all| all + ys` gives what `ys` holds, and so does `(0, [0])` with `ys` added
-  to its second part. Starting from a value whose type is known (`[n]`), the array holds both.
+  to its second part. Starting from a value whose type is known (`[n]`), it's an error to add
+  another type to it.
+- **What puts two types in one place is the error** (`type::number_mismatch`, `mixes.rs` in the
+  checker): an array, a map, a joined array, an `if`, a `match`, a loop, or a struct whose fields
+  are one type parameter's. Places are looked at one by one, inside arrays, tuples, objects, maps and
+  type arguments: `(n, big)` is fine, and `[(n, 1), (big, 2)]` isn't. An `f64` could hold neither
+  an `i64` nor what it's asked for later (`xs[0] / 2`), and natively that's what it was.
+  Three things aren't reported. Where the type that's wanted says `number`, or a trait, it holds
+  any (`let xs: [number] = [n, big]`), and natively that rounds an `i64` past 2^53. A parameter
+  declared `i32 | i64` is given one of them by each call. And a branch picked by the type of a value
+  that isn't known yet (`if x is f64 { .. } else { .. }`) is checked in each call by itself.
 - **A literal beside an unknown** (`f(x) = [1, x]`) is what `x` is in that call. JavaScript has
   a version of the body for it. LLVM makes it that where it lowers the body for a kind of `x`
   (`crates/codegen/src/llvm/mir/lower/literals.rs`).
+- **A literal given to a function** whose parameter has no type written is what it meets in the
+  body: `add(1, big)` of `f add(a, b) = a + b` is given an `i64`. The checker finds which by
+  checking the body: as the literal settles by itself, or else as each type that a literal is made in
+  there, or that the call gives beside it (`settle_arguments` in `numbers.rs`). One that has to be two types at once
+  (`(a + x, a + y)`) stays a literal: JavaScript has a version for it, and LLVM works it out with an
+  `i64` or a `u64` as one (`literal_meets` in `lower.rs`).
 - **Numbers are equal if their values are**, whatever their types, where a value may be of
   more than one: `==` on an `i32 | i64`, inside arrays and objects, and as a map's keys.
   JavaScript's `===` says a `BigInt` never equals a `number`, so it's not used there.
 - **Arithmetic on a union with an `i64` or a `u64`** can't also be on another type: `x + 1` and
   `x + n` with `x` an `i32 | i64` are errors, as adding an `i32` to an `i64` is, though `x + x`
-  isn't. (An `f64` can't hold every `i64`, and a `BigInt` and a `number` can't be added.) Beside
+  isn't. (An `f64` can't hold every `i64`, and a `BigInt` and a `number` can't be added.) Such a
+  value comes from a declared parameter, as nothing else makes one. Beside
   a union with one number type (`string | i64`) a literal is that type.
 - **`number` holds a value as an `f64` does.** A literal given where `number` is written
   (`f(x: number)`, a field, a match case on a `number`) becomes a `number` that keeps its
@@ -134,7 +152,8 @@ that, and the native backend couldn't use integer instructions.
   the method's result where it matters.
 - **In LLVM, `number` is an `f64`**, and numbers of different types meeting where one
   kind must hold both (a union, a `Task<number>` given a `Task<i32>`, a `Tree<number>`
-  holding a `Tree<i32>`) are converted to it. A constant is converted while compiling.
+  holding a `Tree<i32>`) are converted to it, unless one of the types has every value of the others:
+  an `i32 | i64` is held as an `i64`. A constant is converted while compiling.
 - **`is` can't always tell number types apart.** In JavaScript `i8` to `u32` and `f64`
   are all JS numbers, so where a value may be either (`x is i32` on an `x: number`) the
   test can't be made when the program runs: the checker reports it

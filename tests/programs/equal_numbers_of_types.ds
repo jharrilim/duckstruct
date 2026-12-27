@@ -36,19 +36,22 @@ print(either == 1)
 print(either == 2)
 print(either != 1)
 print(either == "1")
-let number: i64 | f64 = if one > 0 { long } else { 0.5 }
+let number: number = if one > 0 { long } else { 0.5 }
 print(number == 1)
 print(number == 1.0)
 print(number == 0.5)
 print([number] == [1])
-let mixed = [long, 0.5]
+let mixed: [number] = [long, 0.5]
 print(mixed.contains(1))
 print(mixed.contains(2))
 print(mixed[0] == 1)
 
 // Keys that are equal are one.
-print([one: "a", long: "b"])
-print([long: "a", one: "b"].length())
-print([long + 1: "a", 0.5: "b"].has(2))
-print([long + 1: "a", 0.5: "b"].has(0.5))
+let first: Map<number, string> = [one: "a", long: "b"]
+print(first)
+let second: Map<number, string> = [long: "a", one: "b"]
+print(second.length())
+let third: Map<number, string> = [long + 1: "a", 0.5: "b"]
+print(third.has(2))
+print(third.has(0.5))
 print([long: "a"].has(3))

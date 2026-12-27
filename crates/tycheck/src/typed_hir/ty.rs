@@ -641,7 +641,12 @@ impl Ty {
           .iter()
           .map(|(k, t)| t.join(&b[k]).map(|j| (k.clone(), j)))
           .collect::<Option<FxIndexMap<_, _>>>();
-        Some(fields.map_or(Ty::Object(None), |f| Ty::Object(Some(f))))
+        match fields {
+          Some(fields) => Some(Ty::Object(Some(fields))),
+          // (Numbers that don't mix are said to be, so the types they're of are kept.)
+          None if crate::inference::mixes_numbers(self, other) => None,
+          None => Some(Ty::Object(None)),
+        }
       }
       // A union joins a type that one of its members joins with (`number | string` and
       // `number`), and another union with the same members.

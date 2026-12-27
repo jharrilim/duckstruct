@@ -18,6 +18,8 @@ impl TyCheck {
     ty: &hir::ty::TypeExpr,
     module_map: Option<&ModuleMap<'_>>,
   ) {
+    let wanted = self.resolve_quietly(ty, module_map);
+    self.want_any_number(value, &wanted);
     // (Only something generic has a channel of what the call says.)
     if matches!(
       self.hir_db.get_expr(value),
@@ -53,6 +55,7 @@ impl TyCheck {
     ty: &Ty,
     module_map: Option<&ModuleMap<'_>>,
   ) {
+    self.want_any_number(value, ty);
     if self.has_channel(ty, module_map) {
       self.want_result(value, ty, &mut Vec::new());
     }
@@ -74,7 +77,20 @@ impl TyCheck {
   ) -> Vec<DatabaseIdx> {
     let literals: Vec<Vec<SetLiteral>> = args.iter().map(|a| self.set_literals(a)).collect();
     let calls = |a: &DatabaseIdx| matches!(self.hir_db.get_expr(a), Expr::FunctionCall { .. });
-    if literals.iter().all(Vec::is_empty) && !args.iter().any(calls) {
+    // What may put numbers of different types together.
+    let makes = |a: &DatabaseIdx| {
+      !matches!(
+        self.hir_db.get_expr(a),
+        Expr::Number { .. }
+          | Expr::String { .. }
+          | Expr::VariableRef { .. }
+          | Expr::ObjectFieldAccess { .. }
+          | Expr::Interpolated { .. }
+          | Expr::Boolean { .. }
+      )
+    };
+    let any = |of: &dyn Fn(&DatabaseIdx) -> bool| args.iter().any(of);
+    if literals.iter().all(Vec::is_empty) && !any(&calls) && !any(&makes) {
       return Vec::new();
     }
     let params = self.wanted_by(scope, callee_hir, callee, args.len(), module_map);
@@ -88,6 +104,7 @@ impl TyCheck {
       };
       if let Some((_, ty)) = param {
         given.extend(self.want(literals, ty));
+        given.extend(self.want_any_number(&args[i], ty));
         if self.has_channel(ty, module_map) {
           self.want_result(&args[i], ty, &mut given);
         }
@@ -100,6 +117,7 @@ impl TyCheck {
     for literal in given {
       self.wanted_elements.remove(&literal);
       self.wanted_results.remove(&literal);
+      self.holds_any_number.remove(&literal);
     }
   }
 

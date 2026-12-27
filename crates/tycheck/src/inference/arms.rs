@@ -26,9 +26,24 @@ impl TyCheck {
   ) -> Vec<TypedDatabaseIdx> {
     let mut leaves = Vec::new();
     arms.iter().for_each(|arm| self.leaves_of(arm, &mut leaves));
+    // Those in tuples, objects and enums' values first, by their place in them.
+    let settled = self.settle_parts(leaves.clone(), span);
+    if settled != leaves {
+      let made: FxHashMap<_, _> = leaves.into_iter().zip(settled).collect();
+      let with = |_: &mut Self, leaf| made.get(&leaf).copied().unwrap_or(leaf);
+      let arms = arms.into_iter().map(|arm| self.arm_with(arm, &with));
+      return arms.collect();
+    }
     let (literals, others): (Vec<_>, Vec<_>) =
       leaves.into_iter().partition(|leaf| self.is_literal(leaf));
-    if literals.is_empty() || others.is_empty() {
+    // Whole and decimal ones are all decimals.
+    let has = |t: NumTy| {
+      literals
+        .iter()
+        .any(|l| self.ty_db.expr(&self.as_written(l)).ty().num_ty() == Some(t))
+    };
+    let decimals = has(NumTy::Int) && has(NumTy::Float);
+    if literals.is_empty() || (others.is_empty() && !decimals) {
       return arms;
     }
     let (mut numbers, mut elements) = (Vec::new(), Vec::new());
@@ -47,7 +62,10 @@ impl TyCheck {
       (tys.len() == 1 && !tys[0].is_flexible()).then(|| tys[0])
     };
     let meets = Meets {
-      number: one(numbers),
+      number: match numbers.is_empty() && decimals {
+        true => Some(NumTy::F64),
+        false => one(numbers),
+      },
       element: one(elements),
     };
     if meets.number.is_none() && meets.element.is_none() {
@@ -89,13 +107,50 @@ impl TyCheck {
 
   /// `arm` with the literals it may give made what they meet.
   fn arm_as(&mut self, arm: TypedDatabaseIdx, meets: &Meets, span: TextRange) -> TypedDatabaseIdx {
+    self.arm_with(arm, &|checker, leaf| checker.leaf_as(leaf, meets, span))
+  }
+
+  fn leaf_as(
+    &mut self,
+    leaf: TypedDatabaseIdx,
+    meets: &Meets,
+    span: TextRange,
+  ) -> TypedDatabaseIdx {
+    match self.ty_db.expr(&leaf) {
+      TypedExpr::Array {
+        vals: Some(vals), ..
+      } if self.is_literal(&leaf) => {
+        let Some(to) = meets.element else {
+          return leaf;
+        };
+        let vals = vals.clone();
+        let settled = vals.iter().map(|v| self.literal_as(*v, to, span));
+        let settled: Vec<_> = settled.collect();
+        match settled == vals {
+          true => leaf,
+          false => self.array_of_values(settled),
+        }
+      }
+      _ => match meets.number {
+        Some(to) if self.is_untyped_literal(&leaf) => self.literal_as(leaf, to, span),
+        _ => leaf,
+      },
+    }
+  }
+
+  /// `arm` with each thing it may give made what `make` does of it.
+  fn arm_with(
+    &mut self,
+    arm: TypedDatabaseIdx,
+    make: &dyn Fn(&mut Self, TypedDatabaseIdx) -> TypedDatabaseIdx,
+  ) -> TypedDatabaseIdx {
     let mut made = self.ty_db.expr(&arm).clone();
     match &mut made {
       TypedExpr::Block { stmts, ty } => {
         let Some(TypedStmt::Expr(last)) = stmts.last_mut() else {
-          return arm;
+          return make(self, arm);
         };
-        let settled = self.arm_as(*last, meets, span);
+        let settled = self.arm_with(*last, make);
         if settled == *last {
           return arm;
         }
@@ -108,7 +163,7 @@ impl TyCheck {
         ty,
         ..
       } => {
-        let settled = [*then_branch, *else_branch].map(|arm| self.arm_as(arm, meets, span));
+        let settled = [*then_branch, *else_branch].map(|arm| self.arm_with(arm, make));
         if settled == [*then_branch, *else_branch] {
           return arm;
         }
@@ -117,7 +172,7 @@ impl TyCheck {
       }
       TypedExpr::Match { cases, ty, .. } => {
         let before: Vec<_> = cases.iter().map(|c| c.body).collect();
-        let bodies = before.iter().map(|arm| self.arm_as(*arm, meets, span));
+        let bodies = before.iter().map(|arm| self.arm_with(*arm, make));
         let settled: Vec<_> = bodies.collect();
         if settled == before {
           return arm;
@@ -127,25 +182,7 @@ impl TyCheck {
         }
         *ty = self.arms_ty(&settled);
       }
-      TypedExpr::Array {
-        vals: Some(vals), ..
-      } if self.is_literal(&arm) => {
-        let Some(to) = meets.element else {
-          return arm;
-        };
-        let settled = vals.iter().map(|v| self.literal_as(*v, to, span));
-        let settled: Vec<_> = settled.collect();
-        return match settled == *vals {
-          true => arm,
-          false => self.array_of_values(settled),
-        };
-      }
-      _ => {
-        return match meets.number {
-          Some(to) if self.is_untyped_literal(&arm) => self.literal_as(arm, to, span),
-          _ => arm,
-        };
-      }
+      _ => return make(self, arm),
     }
     let settled = self.ty_db.alloc(made);
     if let Some(hir) = self.ty_db.source(&arm) {
@@ -160,6 +197,15 @@ impl TyCheck {
     tys.reduce(|a, b| a.union_of(&b)).unwrap_or(Ty::Never)
   }
 
+  /// `literal` before it was made any type.
+  fn as_written(&self, literal: &TypedDatabaseIdx) -> TypedDatabaseIdx {
+    let mut written = *literal;
+    while let TypedExpr::Cast { expr, .. } = self.ty_db.expr(&written) {
+      written = *expr;
+    }
+    written
+  }
+
   /// `literal`, whatever it was made, as a number of type `to`, if it can be one.
   fn literal_as(
     &mut self,
@@ -170,10 +216,7 @@ impl TyCheck {
     if self.ty_db.expr(&literal).ty().num_ty() == Some(to) {
       return literal;
     }
-    let mut written = literal;
-    while let TypedExpr::Cast { expr, .. } = self.ty_db.expr(&written) {
-      written = *expr;
-    }
+    let written = self.as_written(&literal);
     let from = self.ty_db.expr(&written).ty().num_ty();
     match from.is_some_and(|from| to == NumTy::Any || to.takes(from)) {
       true => self.convert_number(written, to, span),

@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use tycheck::typed_hir::NumTy;
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{
@@ -1893,6 +1894,13 @@ impl Lowerer<'_, '_> {
       .map(|v| b.kind(*v))
       .reduce(|a, k| self.generator.join_or_union(a, k));
     if let Some(kind) = elem {
+      // (As where two arrays of them are joined.)
+      let numbers: Vec<Kind> = elems.iter().map(|v| b.kind(*v)).collect();
+      for pair in numbers.windows(2) {
+        if pair[0] != pair[1] && pair.iter().all(|k| k.is_number()) {
+          self.joined_numbers.push((pair[0], pair[1]));
+        }
+      }
       for v in elems.iter_mut() {
         *v = self.coerce(b, *v, kind)?;
       }
@@ -2302,6 +2310,20 @@ impl Lowerer<'_, '_> {
       return None;
     }
     Some(Self::number_op(to, fitted))
+  }
+
+  /// The kind that numbers of kinds `a` and `b` are worked out in, where one is an `i64` or a `u64`. The
+  /// checker has nothing but a literal be put with those: one that's an `i32` here (or an `i64`, if
+  /// it's larger), and the other's type in the function's body. Numbers of any two types can be
+  /// `compared`, though, so then it's one that has the values of both.
+  fn literal_meets(a: Kind, b: Kind, compared: bool) -> Option<Kind> {
+    let [i32, i64, u64] = [NumTy::I32, NumTy::I64, NumTy::U64].map(Kind::Num);
+    let is = |x: Kind, y: Kind| (a, b) == (x, y) || (a, b) == (y, x);
+    match () {
+      _ if is(i32, i64) => Some(i64),
+      _ if !compared && (is(i32, u64) || is(i64, u64)) => Some(u64),
+      _ => None,
+    }
   }
 
   /// `v`, a number, as one of kind `to` (unchanged when it is one already).
@@ -3612,6 +3634,11 @@ impl Lowerer<'_, '_> {
           (l, b.emit(lk, c))
         } else if let Some(c) = Self::constant_as(b, l, rk) {
           (b.emit(rk, c), r)
+        } else if let Some(of) = Self::literal_meets(lk, rk, cmp.is_some()) {
+          (
+            self.convert_number(b, l, of)?,
+            self.convert_number(b, r, of)?,
+          )
         } else {
           (
             self.convert_number(b, l, Kind::Number)?,

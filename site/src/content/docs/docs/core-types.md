@@ -86,6 +86,24 @@ print(300 as u8)            // 44
 print(7 / 2)                // 3
 ```
 
+Nor do they mix in one value, whichever way it's put together: in an array or a map, by adding two
+arrays, or from the branches of an `if`. Convert them to one type, or say that it holds any
+`number`, which natively is an `f64`:
+
+```duckstruct
+f measured(count: i32, size: f64) {
+  // [count, size] is an error: `i32` and `f64` don't mix
+  let sizes = [count as f64, size]
+  let any: [number] = [count, size]
+  print(sizes)   // [2, 0.5]
+  print(any)     // [2, 0.5]
+}
+measured(2, 0.5)
+```
+
+An `f64` holds whole numbers exactly up to 2^53 (about 9 * 10^15), so convert to an `i64` to keep larger
+ones as they are. A literal is never a problem: in `[0, size]` the `0` is an `f64`.
+
 Integer `/` rounds toward zero (`7 / 2` is `3`), and `%` takes the sign of its left side.
 An integer result that doesn't fit its type, or an integer divided by zero, stops the
 program; when the values are known while compiling, it's a compile error instead.
@@ -135,7 +153,7 @@ let name = "Ada"
 let count = 3
 
 print("${name} has ${count} messages")     // Ada has 3 messages
-print("half of that is ${count / 2}")     // half of that is 1.5
+print("half of that is ${count / 2}")     // half of that is 1
 print("more than two: ${count > 2}")      // more than two: true
 print("cost: \$${count * 2}")              // cost: $6
 ```

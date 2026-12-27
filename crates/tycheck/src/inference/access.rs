@@ -270,6 +270,39 @@ impl TyCheck {
       }
       typed_values.push(typed);
     }
+    // Fields that are all a `T` are of one type, as an array's elements are: literals among them are
+    // what the others are (`Pair { a: 0, b: x }`).
+    for param in &params {
+      let of_param: Vec<usize> = (0..typed_values.len())
+        .filter(|i| {
+          let (field, _) = fields.get_index(*i).expect("a value for each field");
+          let is = |(n, ty): &(String, Ty)| {
+            n == field && matches!(ty, Ty::Param(p) if p.as_str() == param.as_str())
+          };
+          declared.iter().any(is)
+        })
+        .collect();
+      if of_param.len() < 2 {
+        continue;
+      }
+      let vals: Vec<_> = of_param.iter().map(|i| typed_values[*i]).collect();
+      let tys = vals.iter().map(|v| self.ty_db.expr(v).ty()).collect();
+      let span = |i: &usize| self.hir_db.get_expr(&fields[*i]).span();
+      let spans: Vec<_> = of_param.iter().map(span).collect();
+      let (settled, tys) = self.one_number_type(vals.clone(), tys, &spans);
+      if settled == vals {
+        continue;
+      }
+      bindings.shift_remove(param.as_str());
+      for ((i, value), ty) in of_param.into_iter().zip(settled).zip(tys) {
+        typed_values[i] = value;
+        Self::bind_params(
+          &Ty::Param(crate::typed_hir::Name::from(param.as_str())),
+          &ty,
+          &mut bindings,
+        );
+      }
+    }
     // The fields left out that have a default: a call of the function that gives it, which
     // was checked against the field's type where it's written.
     let defaults = self
@@ -873,6 +906,11 @@ impl TyCheck {
             Ty::Instance(name, args, _) => self
               .instance_field(name, args, field, module_map)
               .unwrap_or(Ty::Generic),
+            Ty::Tuple(elements) => field
+              .parse::<usize>()
+              .ok()
+              .and_then(|i| elements.get(i).cloned())
+              .unwrap_or(Ty::Generic),
             _ => Ty::Generic,
           })
           .collect();
@@ -1258,6 +1296,9 @@ impl TyCheck {
                 .any(|(_, for_type, method)| for_type == variant && method == field)
             }
         }
+        // One of some objects, or tuples: what each of them has.
+        Ty::Object(Some(fields)) => fields.contains_key(field),
+        Ty::Tuple(elements) => field.parse::<usize>().is_ok_and(|i| i < elements.len()),
         _ => false,
       }),
       _ => false,

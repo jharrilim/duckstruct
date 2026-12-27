@@ -18,6 +18,8 @@ mod index;
 mod interpolation;
 pub(crate) mod maps;
 mod methods;
+mod mixes;
+pub(crate) use mixes::mixes_numbers;
 mod names;
 mod narrowing;
 mod numbers;
@@ -314,6 +316,11 @@ pub struct TyCheck {
   /// The array literals that sets of a declared number type are made from (`[2, 1]` in
   /// `let s: Set<u8> = [2, 1].to_set()`), and that type (see `wanted.rs`).
   wanted_elements: FxHashMap<DatabaseIdx, Ty>,
+  /// Expressions written where numbers of any type may be held together (`let xs: [number] =
+  /// [n, 0.5]`): see `check_mix`.
+  holds_any_number: FxHashSet<DatabaseIdx>,
+  /// How many loops around here are being checked to learn what their state is.
+  learning_loops: usize,
   /// The types that calls are wanted to give, for what the channels they make carry.
   wanted_results: carried::WantedResults,
   /// The types given to arguments that a channel is to carry, by where they're written, as the
@@ -627,6 +634,8 @@ impl TyCheck {
       settled_literals: FxHashMap::default(),
       kept_casts: FxHashSet::default(),
       wanted_elements: FxHashMap::default(),
+      holds_any_number: FxHashSet::default(),
+      learning_loops: 0,
       wanted_results: FxHashMap::default(),
       carried: FxHashMap::default(),
       number_versions: FxHashMap::default(),
@@ -1374,6 +1383,7 @@ impl TyCheck {
       self.infer_expr_on_stack(scope, expr_idx, module_map)
     });
     self.ty_db.note_source(typed, *expr_idx);
+    let typed = self.check_mix(expr_idx, typed);
     self.prelude_code = prelude_code;
     if let Some(outer) = outer {
       self.code_module = outer;

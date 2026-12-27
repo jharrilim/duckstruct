@@ -225,26 +225,6 @@ impl TyCheck {
       .map(|v| self.hir_db.get_expr(v).span())
       .collect();
     let (vals, tys) = self.one_number_type(vals, tys, &spans);
-    let (vals, tys) = if tys.iter().any(|t| t.num_ty() == Some(NumTy::Float))
-      && tys.iter().any(|t| t.num_ty() == Some(NumTy::Int))
-    {
-      // Whole and decimal literals only (`[0, 2.5]`): all decimals, as `0 + 2.5` is.
-      let vals: Vec<TypedDatabaseIdx> = vals
-        .iter()
-        .map(|v| match self.ty_db.expr(v).ty() {
-          Ty::Number(NumTy::Int, value) => self.ty_db.alloc(TypedExpr::Cast {
-            expr: *v,
-            ty: Ty::Number(NumTy::Float, value.map(|n| Num::Float(n.as_f64()))),
-          }),
-          _ => *v,
-        })
-        .collect();
-      let tys = vals.iter().map(|v| self.ty_db.expr(v).ty()).collect();
-      (vals, tys)
-    } else {
-      (vals, tys)
-    };
-
     let ty = Ty::array_elements(tys);
     let expr = TypedExpr::Array {
       vals: Some(vals),

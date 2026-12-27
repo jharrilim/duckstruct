@@ -80,7 +80,7 @@ enum_layout: live=0 allocations=728 bytes=33660
 enum_layout_threads: live=0 allocations=223 bytes=11203
 enums: live=0 allocations=8 bytes=337
 enums_recursive: live=0 allocations=2 bytes=96
-equal_numbers_of_types: live=0 allocations=115 bytes=7159
+equal_numbers_of_types: live=0 allocations=114 bytes=7003
 equality: live=0 allocations=20 bytes=695
 error_or_any: live=0 allocations=9 bytes=261
 exponents: live=0 allocations=10 bytes=782
@@ -91,6 +91,7 @@ ffi_pointers: live=0 allocations=14 bytes=981
 ffi_structs: live=0 allocations=34 bytes=1689
 field_named_as_method: live=0 allocations=10 bytes=323
 field_named_proto: live=0 allocations=15 bytes=977
+fields_of_unions: live=0 allocations=9 bytes=744
 fields_on_one_side: live=0 allocations=249 bytes=9007
 file_errors: live=0 allocations=72 bytes=3435
 file_open: live=0 allocations=551 bytes=22689
@@ -110,7 +111,7 @@ folding_keeps_effects: live=0 allocations=10 bytes=311
 folds_from_the_first_element: live=0 allocations=77 bytes=4412
 folds_pushing_arrays: live=0 allocations=12 bytes=481
 folds_skipping_the_last_element: live=0 allocations=2 bytes=96
-folds_that_add_numbers: live=0 allocations=591 bytes=22127
+folds_that_add_numbers: live=0 allocations=614 bytes=23232
 folds_widening_type_arguments: live=0 allocations=14 bytes=482
 font: live=0 allocations=305012 bytes=12165130
 for_patterns: live=0 allocations=19 bytes=792
@@ -185,9 +186,10 @@ later_functions: live=0 allocations=13 bytes=874
 learned_methods: live=0 allocations=5 bytes=154
 let_alias_of_shadowed_binding: live=0 allocations=14 bytes=914
 let_function_recursion: live=0 allocations=10 bytes=293
+literals_as_arguments: live=0 allocations=106 bytes=4506
 literals_beside_unknown: live=0 allocations=519 bytes=18571
 literals_in_generics: live=0 allocations=11 bytes=643
-literals_of_a_type_param: live=0 allocations=65 bytes=3744
+literals_of_a_type_param: live=0 allocations=63 bytes=3644
 local_function_calls: live=0 allocations=10 bytes=298
 local_functions: live=0 allocations=2 bytes=65
 local_structs_modules: live=0 allocations=54 bytes=2084
@@ -331,7 +333,7 @@ results_in_arrays: live=0 allocations=88 bytes=3146
 results_in_arrays_async: live=0 allocations=404 bytes=17377
 returned_closures: live=0 allocations=1 bytes=27
 room_ahead: live=0 allocations=1580 bytes=54504
-rows: live=0 allocations=769 bytes=112303466
+rows: live=0 allocations=759 bytes=112303026
 runtime_function_choice: live=0 allocations=0 bytes=0
 self_type: live=0 allocations=41 bytes=2383
 sequence_operators: live=0 allocations=1235 bytes=45498

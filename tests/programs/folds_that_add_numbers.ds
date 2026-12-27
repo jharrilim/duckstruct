@@ -15,10 +15,13 @@ print(for b in bigs |[0]| |all| { if b < 0 { break all }; all + [b] })
 print((for i in 0..2 |[1]| |all| all + bigs)[0] + big)
 print(while s.length() < 3 |[0]| |s| s + bigs)
 
-// From an `i32`: any numbers.
-print(for i in 0..2 |[one]| |all| all + [0.5])
-print(for i in 0..2 |[one]| |all| [i as f64 + 0.5] + all)
-print(while s.length() < 3 |[one]| |s| s + [0.5])
+// Declared to be of any numbers.
+let any: [number] = for i in 0..2 |[one]| |all| all + [0.5]
+print(any)
+let before: [number] = for i in 0..2 |[one]| |all| [i as f64 + 0.5] + all
+print(before)
+let while_any: [number] = while s.length() < 3 |[one]| |s| s + [0.5]
+print(while_any)
 
 // In functions of any numbers.
 f add_each(x) = for i in 0..2 |[1]| |all| all + [x]
@@ -33,17 +36,20 @@ print(add_while(bigs))
 print(add_while([one]))
 print(add_while([0.5]))
 f add_to(start, xs) = for i in 0..2 |start| |all| all + xs
-print(add_to([one], [0.5]))
+print(add_to([1], [0.5]))
 print(add_to([one], [one]))
-print(add_to([0.5], [one]))
+print(add_to([0.5], [1]))
+print(add_to([1], bigs))
 f add_to_while(start, xs) = while s.length() < 3 |start| |s| s + xs
-print(add_to_while([one], [0.5]))
+print(add_to_while([1], [0.5]))
+print(add_to_while([1], bigs))
 
 // Inside a tuple, an object or an enum's value.
 print(for i in 0..2 |[(0, "a")]| |all| all + [(big, "b")])
-print(for i in 0..2 |[{ a: one }]| |all| all + [{ a: 0.5 }])
+print(for i in 0..2 |[{ a: 1 }]| |all| all + [{ a: 0.5 }])
 print(for i in 0..2 |[Option::Some { value: 0 }]| |all| all + [Option::Some { value: big }])
 print(for i in 0..2 |(0, [0])| |t| (t.0 + 1, t.1 + bigs))
+print(for i in 0..2 |[[0]]| |all| all + [bigs])
 print(while t.n < 2 |{ n: 0, all: [0] }| |t| { n: t.n + 1, all: t.all + bigs })
 f add_pairs(x) = for i in 0..2 |[(0, "a")]| |all| all + [(x, "b")]
 print(add_pairs(big))
