@@ -3,7 +3,7 @@ use gfx::{ Color, Path, Surface }
 use math::{ Math }
 use window::{ Button, Event, Key, Modifiers, Window }
 
-// Labels, buttons, text to type into and lists to scroll, in a window (docs/design/ui.md).
+// Labels, buttons, checkboxes, sliders, text to type into and lists to scroll, in a window (docs/design/ui.md).
 // Immediate: the program goes through its whole interface each frame, and each widget says then
 // what was done with it. A `Ui` is a value, so each widget gives the next one. Native only, as
 // `window` is.
@@ -66,6 +66,7 @@ enum Shape {
   // `inside` its edges by so much all round, or outside them below 0.
   Fill { at: Box, radius: f64, color: Color, inside: f64 },
   Text { text: string, x: f64, y: f64, size: f64, color: Color },
+  Tick { at: Box, color: Color },
   Clip { at: Box },
   Unclip,
 }
@@ -221,6 +222,42 @@ f __presses(ui: Ui, id: string, at: Box): Press =
     _ => now,
   }
 
+// ---- Sliding ----
+
+// What a slider's knob can be at: from `from` to `to`, by `step`, or anywhere between with a step of 0.
+struct Scale { from: f64, to: f64, step: f64 }
+
+// The place nearest to `value` that the knob can be at.
+f __stepped(scale: Scale, value: f64): f64 = {
+  let { from, to, step } = scale
+  let steps = ((value - from) / step).round()
+  // With 10 steps to each 1, say, the third is 3 / 10: 0.1 three times over isn't quite.
+  let per = (1.0 / step).round()
+  let whole = f(n: f64): boolean = (n - n.round()).abs() < 0.000001
+  let at = if step <= 0.0 { value }
+    else if per >= 1.0 && whole(1.0 / step) && whole(from * per) { ((from * per).round() + steps) / per }
+    else { from + steps * step }
+  at.min(to).max(from)
+}
+
+struct Sliding { value: f64, held: boolean, focused: boolean, grab: f64 }
+
+f __slid(now: Sliding, scale: Scale, key: Key): Sliding = {
+  let step = if scale.step > 0.0 { scale.step } else { (scale.to - scale.from) / 100.0 }
+  let by = f(steps: f64): Sliding = Sliding { ...now, value: __stepped(scale, now.value.min(scale.to).max(scale.from) + steps * step) }
+  match key {
+    Key::Right => by(1.0),
+    Key::Up => by(1.0),
+    Key::Left => by(-1.0),
+    Key::Down => by(-1.0),
+    Key::PageUp => by(10.0),
+    Key::PageDown => by(-10.0),
+    Key::Home => Sliding { ...now, value: scale.from },
+    Key::End => Sliding { ...now, value: scale.to },
+    _ => now,
+  }
+}
+
 // ---- Typing ----
 
 struct Typing { text: string, caret: i32, anchor: i32, focused: boolean, held: boolean, entered: boolean, clipboard: string, copied: boolean }
@@ -332,6 +369,11 @@ f __picture(ui: Ui): Surface = {
       if radius == 0.0 { on.fill_rect(x, y, w, h, color) } else { on.fill_rounded_rect(x, y, w, h, radius * ui.scale, color) }
     },
     Shape::Text { text, x, y, size, color } => on.fill_path(ui.font.path(text, size * ui.scale, by(x), by(y)), color),
+    Shape::Tick { at, color } => {
+      let { x, y, w, h } = snapped(at)
+      let tick = Path::start(x + w * 0.22, y + h * 0.53).line_to(x + w * 0.42, y + h * 0.72).line_to(x + w * 0.78, y + h * 0.3)
+      on.stroke_path(tick, w * 0.13, color)
+    },
     Shape::Clip { at } => {
       let { x, y, w, h } = snapped(at)
       on.push_clip(x, y, w, h)
@@ -479,6 +521,78 @@ impl Ui {
     let ui = if now.focused { __fill(ui, at, 7.0, theme.accent, -2.0) } else { ui }
     let ui = __fill(ui, at, 5.0, color)
     (__write(ui, at, text, at.x + __beside(), theme.size, theme.text), now.count > 0)
+  }
+
+  // A box that's ticked when `checked`, with `text` beside it, and whether it's ticked after. A click on
+  // either turns it.
+  f checkbox(self, text: string, checked: boolean, id: string = ""): (Ui, boolean) = {
+    let (ui, id) = __named(self, if id == "" { text } else { id })
+    let theme = ui.theme
+    let side = (theme.size * 1.125).round()
+    let width = ui.font.width(text, theme.size).ceil()
+    let (ui, at) = __put(ui, side + (if text == "" { 0.0 } else { __gap() + width }), __control_height(ui))
+    let ui = __takes_keys(ui, id, at)
+    let seen = __meet(at, ui.clip)
+    let now = __presses(ui, id, seen)
+    let over = ui.pointer.inside && __in(seen, ui.pointer.x, ui.pointer.y)
+    let checked = checked != (now.count % 2 == 1)
+    let ui = Ui { ...ui, next_held: if now.held { id } else { ui.next_held }, next_focus: if now.focused { id } else { ui.next_focus } }
+    let box = Box { x: at.x, y: at.y + ((at.h - side) / 2.0).floor(), w: side, h: side }
+    let ui = if now.focused { __fill(__fill(ui, box, 5.0, theme.accent, -2.0), box, 4.0, theme.background, -1.0) } else { ui }
+    let ui = if checked { __draw(__fill(ui, box, 3.0, theme.accent), box, Shape::Tick { at: box, color: theme.field }) }
+      else {
+        let inside = if now.held && over { theme.press } else if over && (ui.held == "" || now.held) { theme.hover } else { theme.field }
+        __fill(__fill(ui, box, 3.0, theme.border), box, 2.0, inside, 1.0)
+      }
+    (__write(ui, at, text, at.x + side + __gap(), theme.size, theme.text), checked)
+  }
+
+  // A knob to slide between `from` and `to`, that's at `value`, and where it is after. It goes by `step`, or
+  // anywhere with 0. It's `width` wide, or as wide as there's room for.
+  f slider(self, id: string, value: number, from: number, to: number, step: number = 0, width: number = 0): (Ui, f64) = {
+    if !(from <= to) { __ui_stop("a slider goes from the lower to the higher, not from ${from} to ${to}") }
+    if !(step >= 0) { __ui_stop("a slider's step is at least 0, not ${step}") }
+    let (ui, id) = __named(self, id)
+    let theme = ui.theme
+    let scale = Scale { from: from as f64, to: to as f64, step: step as f64 }
+    let given = value as f64
+    let knob = theme.size.round()
+    let (ui, at) = __put(ui, (if width > 0 { width as f64 } else { ui.available_width() }).max(3.0 * knob), __control_height(ui))
+    let ui = __takes_keys(ui, id, at)
+    let seen = __meet(at, ui.clip)
+    // How far the knob goes, and where it is.
+    let run = at.w - knob
+    let place = f(value: f64): f64 =
+      if value > scale.from && scale.to > scale.from { at.x + ((value - scale.from) / (scale.to - scale.from)).min(1.0) * run } else { at.x }
+    let to_value = f(x: f64): f64 = __stepped(scale, scale.from + ((x - at.x) / run).max(0.0).min(1.0) * (scale.to - scale.from))
+    let now = for event in ui.events |Sliding { value: given, held: ui.held == id, focused: ui.focus == id, grab: ui.grab }| |now| match event {
+      Event::PointerDown { x, y, button } => if !__is_left(button) { now }
+        else if !__in(seen, x, y) { Sliding { ...now, held: false, focused: false } }
+        else {
+          // Beside the knob, its middle goes there. On it, it stays until it's moved.
+          let left = place(now.value)
+          let on = x >= left && x < left + knob
+          Sliding { value: if on { now.value } else { to_value(x - knob / 2.0) }, held: true, focused: true, grab: if on { x - left } else { knob / 2.0 } }
+        },
+      Event::PointerMoved { x } => if now.held && x - now.grab != place(now.value) { Sliding { ...now, value: to_value(x - now.grab) } } else { now },
+      Event::PointerUp { button } => if __is_left(button) { Sliding { ...now, held: false } } else { now },
+      Event::KeyDown { key } => if now.focused { __slid(now, scale, key) } else { now },
+      _ => now,
+    }
+    let ui = Ui {
+      ...ui, next_held: if now.held { id } else { ui.next_held }, next_focus: if now.focused { id } else { ui.next_focus },
+      grab: if now.held { now.grab } else { ui.grab },
+    }
+    let over = ui.pointer.inside && __in(seen, ui.pointer.x, ui.pointer.y)
+    let left = place(now.value)
+    let line = Box { x: at.x + 2.0, y: at.y + at.h / 2.0 - 2.0, w: at.w - 4.0, h: 4.0 }
+    let ui = __fill(ui, line, 2.0, theme.border)
+    let ui = if left <= at.x { ui } else { __fill(ui, Box { ...line, w: left + knob / 2.0 - line.x }, 2.0, theme.accent) }
+    let round = Box { x: left, y: at.y + (at.h - knob) / 2.0, w: knob, h: knob }
+    let ui = __fill(ui, round, knob / 2.0, if now.focused || now.held { theme.accent } else { theme.faint })
+    let edge = if now.focused { 2.0 } else { 1.0 }
+    let color = if now.held { theme.press } else if over && ui.held == "" { theme.hover } else { theme.field }
+    (__fill(ui, round, knob / 2.0 - edge, color, edge), now.value)
   }
 
   // A line of text to type into, that holds `text` now, and what it holds after. It's `width` wide, or

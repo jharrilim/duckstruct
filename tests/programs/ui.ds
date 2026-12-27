@@ -64,6 +64,50 @@ f tests(face: Font): boolean = {
   log("back round", [back, back, back, space, back, back, enter])
   log("two at once, then a click away", [[key(Key::Tab, none), key(Key::Tab, none)], enter, [down(190.0, 190.0)], enter])
 
+  let k = f(n: Key): [Event] = [key(n, none)]
+  print("-- checkboxes")
+  // One at 12 across: 18 wide, 8 beside it, and 19.2 of text, 12 to 40 down. Another below at 48, with no text.
+  let boxes = f(what: string, groups: [[Event]]) = {
+    let done = for events in groups |(Ui::new(face), false, true)| |(ui, a, b)| {
+      for e in events { win.send(e) }
+      let (ui, a) = ui.begin(win).checkbox("AA", a)
+      let (ui, b) = ui.checkbox("", b, id="b")
+      (ui.end(win), a, b)
+    }
+    print("${what}: ${done.1} ${done.2}")
+  }
+  boxes("left alone", [[], []])
+  boxes("clicked, and beside its text", [[down(20.0, 26.0)], [up(20.0, 26.0)], [down(60.0, 26.0), up(60.0, 26.0)]])
+  boxes("on its text", [[down(45.0, 26.0), up(45.0, 26.0)]])
+  boxes("twice in a frame", [[down(20.0, 26.0), up(20.0, 26.0), down(20.0, 26.0), up(20.0, 26.0)]])
+  boxes("the other, and beside it", [[down(20.0, 60.0), up(20.0, 60.0)], [down(35.0, 60.0), up(35.0, 60.0)]])
+  boxes("by the keyboard", [tab, space, tab, enter])
+
+  print("-- sliders")
+  // From 12 to 112 across and 12 to 40 down, with a knob 16 wide: so its middle goes from 20 to 104.
+  let slid = f(what: string, value: f64, from: f64, to: f64, step: f64, groups: [[Event]]) = {
+    let done = for events in groups |(Ui::new(face), value, [])| |(ui, value, all)| {
+      for e in events { win.send(e) }
+      let (ui, value) = ui.begin(win).slider("s", value, from, to, step, 100)
+      (ui.end(win), value, all.push(value))
+    }
+    print("${what}: ${(for v in done.2 { "${v}" }).join(" ")}")
+  }
+  slid("left alone", 3.0, 0.0, 84.0, 0.0, [[], [move(60.0, 26.0)], [up(60.0, 26.0)]])
+  slid("clicked at", 0.0, 0.0, 84.0, 0.0, [[down(62.0, 26.0)], [up(62.0, 26.0)], [move(90.0, 26.0)]])
+  slid("clicked on the knob", 42.0, 0.0, 84.0, 0.0, [[down(66.0, 26.0)], [up(66.0, 26.0)]])
+  slid("dragged by its edge, and past the ends", 42.0, 0.0, 84.0, 0.0, [[down(66.0, 26.0)], [move(76.0, 90.0)], [move(500.0, 26.0)], [move(-500.0, 26.0)], [up(0.0, 0.0)], [move(50.0, 26.0)]])
+  slid("in one frame", 0.0, 0.0, 84.0, 0.0, [[down(20.0, 26.0), move(30.0, 26.0), up(30.0, 26.0), move(90.0, 26.0)]])
+  slid("by steps", 0.0, 0.0, 1.0, 0.1, [[down(45.0, 26.0)], [move(47.0, 26.0)], [move(80.0, 26.0)], [up(80.0, 26.0)]])
+  slid("steps that don't reach the end", -1.0, -1.0, 9.0, 4.0, [[down(60.0, 26.0)], [move(90.0, 26.0)], [move(104.0, 26.0)]])
+  slid("the arrows", 0.0, 0.0, 1.0, 0.1, [tab, k(Key::Right), k(Key::Up), k(Key::Right), k(Key::Left), k(Key::Down), k(Key::Left), k(Key::Left)])
+  slid("a hundredth, with no step", 0.0, 0.0, 50.0, 0.0, [tab, k(Key::Right), k(Key::PageUp), k(Key::PageDown), k(Key::End), k(Key::Right), k(Key::Home)])
+  slid("not its keyboard", 0.0, 0.0, 50.0, 0.0, [k(Key::Right), [down(62.0, 26.0), up(62.0, 26.0)], k(Key::Left), [down(150.0, 150.0)], k(Key::Left)])
+  slid("the right button", 0.0, 0.0, 50.0, 0.0, [[Event::PointerDown { x: 62.0, y: 26.0, button: Button::Right, clicks: 1, held: none }]])
+  // What it's given stays as it is until it's moved.
+  slid("past the end, and then back", 99.0, 0.0, 10.0, 1.0, [[], tab, k(Key::Left)])
+  slid("nowhere to go", 5.0, 5.0, 5.0, 0.0, [[down(62.0, 26.0)], [move(90.0, 26.0)], k(Key::Right)])
+
   print("-- typing")
   let typed = f(what: string, groups: [[Event]]) = {
     let app = frames(win, (fresh.0, App { ...fresh.1, text: "Vo AA" }), groups).1
@@ -71,7 +115,6 @@ f tests(face: Font): boolean = {
   }
   let text = f(text: string): Event = Event::Text { text }
   let at = f(x: f64): [Event] = [down(x, 125.0), up(x, 125.0)]
-  let k = f(n: Key): [Event] = [key(n, none)]
   typed("no keyboard", [[text("x")]])
   typed("at the end", [at(75.0), [text("ó")]])
   typed("in the middle", [at(32.5), [text("-")]])

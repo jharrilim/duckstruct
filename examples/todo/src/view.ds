@@ -26,12 +26,11 @@ f view(ui: Ui, list: List): (Ui, List) {
 }
 
 f row(ui: Ui, list: List, t: Item): (Ui, List) {
-  // The words on these are the same for each item, so each has an id of its own.
-  let (ui, turn) = ui.begin_row().button(if t.done { "Undo" } else { "Done" }, id="turn ${t.id}")
-  let (ui, remove) = ui.button("Remove", id="remove ${t.id}")
-  let ui = ui.label(if t.done { "${t.text} (done)" } else { t.text }).end_row()
-  let list = if turn { turned(list, t.id) } else { list }
-  (ui, if remove { without(list, t.id) } else { list })
+  // Two items can say the same, and every button does, so each has an id of its own.
+  let (ui, remove) = ui.begin_row().button("Remove", id="remove ${t.id}")
+  let (ui, done) = ui.checkbox(t.text, t.done, id="done ${t.id}")
+  let list = if done != t.done { turned(list, t.id) } else { list }
+  (ui.end_row(), if remove { without(list, t.id) } else { list })
 }
 
 f count(list: List): string = match left(list) {
@@ -58,11 +57,16 @@ test "an item is typed, done and removed, with the keyboard alone" {
       let typed = [key(Key::Tab), Event::Text { text: "Wash the car" }, key(Key::Enter)]
       let (ui, list) = after(win, Ui::new(value), empty(), typed)
       assert(list.items[0].text == "Wash the car" && list.typed == "" && left(list) == 1)
-      // On to "Add", and then to the item's own buttons.
-      let (ui, list) =
-        after(win, ui, list, [key(Key::Tab), key(Key::Tab), key(Key::Char { c: " " })])
+      // On to "Add", and then to the item's own: "Remove", and its checkbox.
+      let tab = key(Key::Tab)
+      let (ui, list) = after(win, ui, list, [tab, tab, tab, key(Key::Char { c: " " })])
       assert(left(list) == 0)
-      let (_, list) = after(win, ui, list, [key(Key::Tab), key(Key::Enter)])
+      let back = Event::KeyDown {
+        key: Key::Tab,
+        held: Modifiers { ...Modifiers::none(), shift: true },
+        repeat: false,
+      }
+      let (_, list) = after(win, ui, list, [back, key(Key::Enter)])
       assert(list.items.length() == 0)
     },
   }
