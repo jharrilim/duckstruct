@@ -1,0 +1,12 @@
+use ui::{ Ui }
+use window::{ Window }
+use list::{ empty }
+use fonts::{ a_font }
+use view::{ frame }
+
+let font = a_font().await?
+let win = Window::open("To do", 420, 520, resizable=true)?
+let _ = while win.is_open() |(Ui::new(font), empty())| |(ui, list)| {
+  win.next_frame().await
+  frame(win, ui, list)
+}

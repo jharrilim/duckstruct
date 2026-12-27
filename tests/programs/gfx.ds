@@ -83,3 +83,16 @@ print("-- PNG")
 let png = Surface::of(2, 1).fill_rect(o, 0, 1, 1, Color::rgba(255, 0, 0, 0.5)).to_png()
 print(png.length())
 print(png.to_hex())
+
+print("-- rows alike are drawn once, and those that aren't, each")
+// Two boxes in one path with rows between them, one starting in the middle of the other's rows.
+alphas(Surface::of(5, 8).fill_path(Path::rect(o + 0, 1, 2, 2).append(Path::rect(o + 0, 5, 2, 2)), red).fill_rect(o + 3, 2, 1, 4, red))
+// A clip that starts and ends inside a shape.
+alphas(Surface::of(3, 6).push_clip(o, 2, 3, 2).fill_rect(o + 1, 0, 1, 6, red).pop_clip().fill_rect(o, 0, 1, 6, red))
+// An image over rows that are alike, and below it.
+let two = Image { width: 1, height: 2, rgba: [255, 0, 0, 255, 0, 0, 255, 255].to_bytes() }
+colours(Surface::of(1, 5, background=Color::white()).fill_rect(o, 0, 1, 5, Color::black()).blit(two, 0, 1))
+// Off the surface, on every side.
+alphas(Surface::of(3, 3).fill_rect(o - 5, -5, 2, 20, red).fill_rect(o - 5, 1, 20, 1, red).fill_rect(o + 9, 0, 3, 3, red).fill_rect(o, 9, 3, 3, red))
+// What a shape's far edge leaves isn't drawn: the pixels are blank.
+colours(Surface::of(3, 1).fill_rect(o - 4.3, 0, 4.2, 1, red))

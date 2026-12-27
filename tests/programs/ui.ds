@@ -1,0 +1,232 @@
+// skip-js: `window` needs a native build
+// The `ui` module, in windows that are only in memory. Its font is `tiny` of tests/fonts/tiny.py,
+// where a character is 9.6 wide at size 16 and a space 4, a line is 16 high, and so a button is 28.
+use font
+use font::{ Font }
+use hex
+use ui::{ Ui, Theme }
+use window::{ Window, Event, Key, Button, Modifiers }
+
+let tiny = "00010000000900800003001047504f536b927ab9000003a4000000f84f532f32448a42f60000011800000060636d617001e4ff4d000001a0000000dc676c7966ba8d78dc000002940000011068656164c807ff880000009c000000366868656106d90294000000d400000024686d74781356012000000178000000266c6f6361019e01650000027c000000166d61787000140020000000f80000002000010000000100009c29b6495f0f3cf5000103e800000000b2d05e0000000000b2d05e000000ffec035202bc000000030002000000000000000100000320ff38006403840000ffce035200010000000000000000000000000000000900010000000a00080002001400050002000000000000000000000000000200020004022b0190000500040000000000000000000000000000000000000000000000000000000000000000000000830200000000000000000000003f3f3f3f00800020ffff02eeff060000000000000000000000000000000000000000002000020258006400fa000002580000025800320258003200c80000025800320384000d025800190000000000000003000000030000001c000300010000001c0003000a0000006c0004005000000010001000030000002000410056006f00b000f3039bffff0000002000410056006f00b000f3039bffffffe1ffc1ffadff95ff58ff13fc6e000100000000000000000000000000000000000c00000000007000000000000000080000002000000020000000010000004100000041000000020000005600000056000000030000006f0000006f00000004000000b0000000b000000008000000f3000000f3000000060000039b0000039b000000090001f6000001f6000000000700000013001300250037004b005800640074007e0088000000020064000001f402bc0003000700003311211125331123640190fed4c8c802bcfd446401f4000100000000025802bc0006000031133313230303fa64fa64c8c802bcfd440230fdd000000100000000025802bc000600001133131333032364c8c864fa6402bcfdd00230fd4400000200320000022601f400030007000032102010242010203201f4fe70012cfed401f4fe0c64012c00010000022600c802bc00030000113733076464780226969600ffff00320000022602bc0026000400000007000500e60000ffff000dffec0352028a00670006012cffec4000300000460008000020004000ffff001901900113028a000f0004000001902000ffff00000000025802bc000f0003025802bcc0000001000000120026000a0003004000300038000344464c5400466772656b00426c61746e004600036b65726e00366b65726e004274657374003c0002000000010036000200000001003a000200000002003e005e004000000046000000000001000000000001000200000002000000010001004c00040000000100520001004c00040000000100520001004c00040000000100520000ffff0002000100020000ffff0002000000020002003c0004000000380044000100020000ffce00010001000900010003ff3800010001000400010003fed400010001000200010003ff9c000200000001000200030009000100040003000100000001"
+
+let none = Modifiers::none()
+let shift = Modifiers { ...none, shift: true }
+let ctrl = Modifiers { ...none, ctrl: true }
+
+f key(key: Key, held: Modifiers): Event = Event::KeyDown { key, held, repeat: false }
+f down(x: f64, y: f64): Event = Event::PointerDown { x, y, button: Button::Left, clicks: 1, held: Modifiers::none() }
+f up(x: f64, y: f64): Event = Event::PointerUp { x, y, button: Button::Left, held: Modifiers::none() }
+f move(x: f64, y: f64): Event = Event::PointerMoved { x, y }
+f wheel(x: f64, y: f64, dy: f64): Event = Event::Scroll { x, y, dx: 0.0, dy, held: Modifiers::none() }
+
+// What the interface below holds.
+struct App { text: string, other: string, log: [string] }
+
+// A heading 24 high at 12, a button at 44 (28 high), two in a row at 80, and text inputs at 116 and 152.
+f view(ui: Ui, app: App): (Ui, App) = {
+  let (ui, save) = ui.heading("Vo").button("AA")
+  let (ui, one) = ui.begin_row().button("V")
+  let (ui, two) = ui.button("V")
+  let (ui, text) = ui.end_row().text_input("text", app.text, 68)
+  let (ui, other) = ui.text_input("other", app.other, hint="A")
+  let log = [(save, "save"), (one, "first V"), (two, "second V"), (text.entered, "entered ${text.text}")]
+  (ui, App { text: text.text, other: other.text, log: for (did, what) in log where did |app.log| |all| all.push(what) })
+}
+
+f frames(win: Window, start: (Ui, App), groups: [[Event]]): (Ui, App) =
+  for events in groups |start| |(ui, app)| {
+    for e in events { win.send(e) }
+    let (ui, app) = view(ui.begin(win), app)
+    (ui.end(win), app)
+  }
+
+f tests(face: Font): boolean = {
+  let win = Window::hidden(200, 200)
+  let fresh = (Ui::new(face), App { text: "", other: "", log: [] })
+  let log = f(what: string, groups: [[Event]]) = print("${what}: ${frames(win, fresh, groups).1.log.join(", ")}")
+  print("-- buttons")
+  log("down and up", [[], [down(20.0, 50.0)], [up(20.0, 50.0)], []])
+  log("in one frame", [[down(20.0, 50.0), up(20.0, 50.0)]])
+  log("two in a row", [[down(20.0, 85.0)], [up(20.0, 85.0)], [down(60.0, 85.0)], [up(60.0, 85.0)]])
+  log("let go of elsewhere", [[down(20.0, 50.0)], [move(100.0, 100.0)], [up(100.0, 100.0)]])
+  log("gone from and back", [[down(20.0, 50.0)], [move(100.0, 100.0)], [move(21.0, 51.0)], [up(21.0, 51.0)]])
+  log("let go of on another", [[down(20.0, 85.0)], [up(60.0, 85.0)]])
+  log("pressed elsewhere", [[down(100.0, 50.0)], [up(20.0, 50.0)]])
+  log("just beside", [[down(11.9, 50.0), up(11.9, 50.0), down(20.0, 72.0), up(20.0, 72.0)]])
+  log("the right button", [[Event::PointerDown { x: 20.0, y: 50.0, button: Button::Right, clicks: 1, held: none }], [up(20.0, 50.0)]])
+  let tab = [key(Key::Tab, none)]
+  let back = [key(Key::Tab, shift)]
+  let enter = [key(Key::Enter, none)]
+  let space = [key(Key::Char { c: " " }, none)]
+  log("Tab and Enter", [tab, enter, tab, space, tab, enter])
+  log("held down", [tab, [Event::KeyDown { key: Key::Enter, held: none, repeat: true }]])
+  log("no keyboard", [enter, space])
+  log("back round", [back, back, back, space, back, back, enter])
+  log("two at once, then a click away", [[key(Key::Tab, none), key(Key::Tab, none)], enter, [down(190.0, 190.0)], enter])
+
+  print("-- typing")
+  let typed = f(what: string, groups: [[Event]]) = {
+    let app = frames(win, (fresh.0, App { ...fresh.1, text: "Vo AA" }), groups).1
+    print("${what}: '${app.text}' '${app.other}' ${app.log.join(", ")}")
+  }
+  let text = f(text: string): Event = Event::Text { text }
+  let at = f(x: f64): [Event] = [down(x, 125.0), up(x, 125.0)]
+  let k = f(n: Key): [Event] = [key(n, none)]
+  typed("no keyboard", [[text("x")]])
+  typed("at the end", [at(75.0), [text("ó")]])
+  typed("in the middle", [at(32.5), [text("-")]])
+  typed("clicked and typed in one frame", [[down(22.0, 125.0), up(22.0, 125.0), text("a"), text("b")]])
+  typed("another's", [at(75.0), [down(30.0, 160.0), text("A")], [text("V")]])
+  typed("Tab selects it all", [tab, tab, tab, tab, [text("o")]])
+  typed("Backspace, twice", [at(75.0), k(Key::Backspace), k(Key::Backspace)])
+  typed("Backspace at the start, and Delete", [at(20.0), k(Key::Backspace), k(Key::Delete)])
+  typed("the arrows", [at(75.0), k(Key::Left), k(Key::Left), [text("1")], k(Key::Right), [text("2")], k(Key::Right), k(Key::Right), [text("3")]])
+  typed("Home and End", [at(40.0), k(Key::Home), [text("1")], k(Key::End), [text("2")]])
+  typed("a word back and on", [at(75.0), [key(Key::Left, ctrl)], [text("1")], k(Key::Home), [key(Key::Right, ctrl)], [text("2")]])
+  typed("a word gone", [at(75.0), [key(Key::Backspace, ctrl)]])
+  typed("selected with Shift", [at(75.0), [key(Key::Left, shift)], [key(Key::Left, shift)], [text("ó")]])
+  typed("Left leaves what's selected at its start", [at(75.0), [key(Key::Left, shift)], [key(Key::Left, shift)], k(Key::Left), [text("1")]])
+  typed("all of it", [at(75.0), [key(Key::Char { c: "a" }, ctrl)], k(Key::Delete)])
+  typed("dragged over", [[down(22.0, 125.0)], [move(42.0, 300.0)], [up(42.0, 300.0)], [move(75.0, 125.0)], [text("1")]])
+  typed("clicked twice", [[Event::PointerDown { x: 55.0, y: 125.0, button: Button::Left, clicks: 2, held: none }], [text("1")]])
+  typed("clicked three times", [[Event::PointerDown { x: 55.0, y: 125.0, button: Button::Left, clicks: 3, held: none }], [text("1")]])
+  typed("a shift click", [at(22.0), [Event::PointerDown { x: 42.0, y: 125.0, button: Button::Left, clicks: 1, held: shift }], [text("1")]])
+  typed("lines", [at(75.0), [text("1\n2\r")]])
+  typed("Enter", [at(75.0), enter])
+  print("-- the clipboard")
+  let c = f(c: string, held: Modifiers): Event = key(Key::Char { c }, held)
+  let meta = Modifiers { ...none, meta: true }
+  let clip = f(what: string, before: string, groups: [[Event]]) = {
+    win.set_clipboard(before)
+    typed(what, groups)
+    print("  then '${win.clipboard()}'")
+  }
+  let two = [key(Key::Left, shift), key(Key::Left, shift)]
+  clip("copied", "old", [at(75.0), two, [c("c", ctrl)]])
+  clip("cut", "old", [at(75.0), two, [c("x", ctrl)]])
+  clip("nothing selected", "old", [at(75.0), [c("c", ctrl), c("x", ctrl)]])
+  clip("no keyboard", "old", [[c("v", ctrl), c("x", ctrl)]])
+  clip("pasted", "óV", [at(32.5), [c("v", ctrl)], [text("1")]])
+  clip("over what's selected", "óV", [at(75.0), two, [c("v", ctrl)]])
+  clip("with Cmd", "", [at(75.0), two, [c("x", meta)], k(Key::Home), [c("v", meta), c("v", meta)]])
+  clip("with Insert and Delete", "", [at(75.0), two, [key(Key::Insert, ctrl)], [key(Key::Delete, shift)], k(Key::Home), [key(Key::Insert, shift)]])
+  clip("with Alt too", "óV", [at(75.0), [c("v", Modifiers { ...ctrl, alt: true })]])
+  clip("lines and a tab", "\r\na\r\nb\tc\r\n\n", [at(75.0), [c("v", ctrl)]])
+  clip("nothing on it", "", [at(75.0), two, [c("v", ctrl)]])
+  clip("all in one frame", "old", [at(75.0), two.push(c("x", ctrl)).push(key(Key::Home, none)).push(c("v", ctrl))])
+  clip("from one to the other in one frame", "old", [at(75.0), [c("a", ctrl), c("c", ctrl), down(30.0, 160.0), up(30.0, 160.0), c("v", ctrl)]])
+  // It's another program's by the next frame.
+  let cut = frames(win, (fresh.0, App { ...fresh.1, text: "Vo" }), [at(75.0), [c("a", ctrl), c("x", ctrl)]])
+  win.set_clipboard("AA")
+  print(frames(win, cut, [[c("v", ctrl)]]).1.text)
+
+  print("-- longer")
+  // It's 48 wide inside, and the caret's place stays in sight: the click is on what's seen there.
+  typed("longer than fits", [at(75.0), [text("AAAAAAAAAA")], at(22.0), [text("1")]])
+  // What the program gives it back may be shorter than where the caret was.
+  let shorter = frames(win, (fresh.0, App { ...fresh.1, text: "AAAA" }), [at(75.0)])
+  print(frames(win, (shorter.0, App { ...shorter.1, text: "V" }), [[text("o")]]).1.text)
+
+  print("-- lists")
+  // From 12, 60 high, with 10 buttons 28 high and 8 apart: 356 with the 2 above them, and so at most 296 down.
+  let list = f(ui: Ui, height: f64): (Ui, [i32]) = {
+    let (ui, pressed) = for i in 0..10 |(ui.begin_scroll("list", height), [])| |(ui, all)| {
+      let (ui, press) = ui.button("A", id="${i}")
+      (ui, if press { all.push(i) } else { all })
+    }
+    (ui.end_scroll(), pressed)
+  }
+  let pressed = f(what: string, groups: [[Event]]) = {
+    let done = for events in groups |(Ui::new(face), [])| |(ui, all)| {
+      for e in events { win.send(e) }
+      let (ui, now) = list(ui.begin(win), 60.0)
+      (ui.end(win), for i in now |all| |all| all.push(i))
+    }
+    print("${what}: ${(for i in done.1 { "${i}" }).join(" ")}")
+  }
+  let click = f(y: f64): [Event] = [down(20.0, y), up(20.0, y)]
+  pressed("at the top", [click(20.0)])
+  pressed("below what's seen", [click(100.0)])
+  pressed("a notch down", [[wheel(20.0, 20.0, -1.0)], click(20.0)])
+  pressed("to the end", [[wheel(20.0, 20.0, -99.0)], click(60.0)])
+  pressed("and back", [[wheel(20.0, 20.0, -99.0)], [wheel(20.0, 20.0, 99.0)], click(20.0)])
+  pressed("with the pointer elsewhere", [[wheel(20.0, 100.0, -99.0)], click(20.0)])
+  pressed("the bar dragged", [[down(184.0, 20.0)], [move(184.0, 300.0)], [up(184.0, 300.0)], [move(184.0, 0.0)], click(60.0)])
+  pressed("the bar clicked at its end", [[down(184.0, 71.0), up(184.0, 71.0)], click(60.0)])
+  pressed("Tab goes to what's out of sight", [tab, tab, tab, tab, tab, [], click(40.0), enter])
+  pressed("and Shift-Tab to the last", [back, [], click(60.0)])
+
+  print("-- lists in lists")
+  let nested = f(groups: [[Event]]) = {
+    let after = for events in groups |(Ui::new(face), 0.0)| |(ui, _)| {
+      for e in events { win.send(e) }
+      let ui = ui.begin(win).begin_scroll("outer", 100).begin_scroll("inner", 50)
+      let ui = for _ in 0..3 |ui| |ui| ui.label("A")
+      let ui = ui.end_scroll()
+      let ui = for _ in 0..9 |ui| |ui| ui.label("A")
+      let ui = ui.end_scroll()
+      (ui.end(win), 0.0)
+    }
+    after.0
+  }
+  // The inner one goes first, and then the outer one.
+  let same = f(a: [[Event]], b: [[Event]]): boolean = {
+    let picture = f(groups: [[Event]]) = { nested(groups.push([])); win.shown() }
+    picture(a) == picture(b)
+  }
+  let turn = [wheel(20.0, 20.0, -9.0)]
+  print("${same([[]], [turn])} ${same([turn], [turn, turn])} ${same([turn, turn], [turn, turn, turn])}")
+
+  print("-- where things go")
+  let ui = Ui::new(face).begin(win)
+  print(ui.available_width())
+  let row = ui.begin_row().label("AA").space(10)
+  print(row.available_width())
+  print(row.end_row().available_width())
+  print(ui.begin_scroll("list").available_width())
+  let events = [Event::CloseRequested, Event::Resized { width: 100, height: 50 }]
+  for e in events { win.send(e) }
+  let ui = Ui::new(face).begin(win)
+  print(ui.events() == events)
+  print(ui.available_width())
+  ui.end(win)
+
+  print("-- drawing")
+  // Each is given a window of its own, which shows nothing unless it's drawn again.
+  let drawn = f(ui: Ui, text: string, send: [Event]): Ui = {
+    let win = Window::hidden(100, 40)
+    for e in send { win.send(e) }
+    let (ui, _) = ui.begin(win).button(text)
+    let ui = ui.end(win)
+    print(match win.shown() { Option::Some { value } => "${value.width} by ${value.height}", Option::None => "nothing new" })
+    ui
+  }
+  let ui = drawn(Ui::new(face), "A", [])
+  let ui = drawn(ui, "A", [])
+  let ui = drawn(ui, "V", [])
+  let ui = drawn(ui, "V", [move(20.0, 20.0)])
+  let ui = drawn(ui, "V", [move(21.0, 20.0)])
+  let ui = drawn(ui, "V", [Event::PointerLeft])
+  let ui = drawn(ui, "V", [Event::Resized { width: 90, height: 40 }])
+  let colour = f(theme: Theme, x: i32, y: i32): string = {
+    let win = Window::hidden(100, 60)
+    let (ui, _) = Ui::new(face, theme).begin(win).button("A")
+    ui.end(win)
+    match win.shown() { Option::Some { value } => value.rgba.slice((y * 100 + x) * 4, (y * 100 + x) * 4 + 3).to_hex(), Option::None => "" }
+  }
+  print("${colour(Theme::light(), 1, 1)} ${colour(Theme::light(), 18, 20)} ${colour(Theme::dark(), 1, 1)} ${colour(Theme::dark(), 18, 20)}")
+  // Larger text, and the button around it: 32 and 6 above and below.
+  print("${colour(Theme::light(32), 20, 50)} ${colour(Theme::light(32), 20, 57)}")
+
+  print("-- a window that's closed")
+  win.close()
+  let (ui, app) = view(Ui::new(face).begin(win), fresh.1)
+  ui.end(win)
+  print(app == fresh.1)
+  true
+}
+
+match font::parse(match hex::decode(tiny) { Result::Ok { value } => value, Result::Err { error } => "".to_bytes() }) {
+  Result::Ok { value } => tests(value),
+  Result::Err { error } => { print(error.message()); false },
+}

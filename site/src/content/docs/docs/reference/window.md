@@ -183,6 +183,18 @@ screen, and [`Window::hidden`](#windowhidden) one for tests.
 A window belongs to the thread that opened it, so it can't be given to
 [another](../thread/), and only the program's first thread can open one on the screen.
 
+#### `Window.clipboard`
+
+```duckstruct nocheck
+f clipboard(self): string
+```
+
+Returns the text on the clipboard, or `""` when there's none, or it isn't text. Any program may have put it
+there, so take it as you would a stranger's input. A [hidden window](#windowhidden) has a clipboard of its own.
+
+A program that reads the clipboard only when it's asked to paste is what people expect, and some systems tell them
+when one does.
+
 #### `Window.close`
 
 ```duckstruct nocheck
@@ -299,6 +311,18 @@ f send(self, event: Event): boolean
 Puts `event` with what has happened in the window, as if it had. The next
 [`events`](#windowevents) returns it, and [`is_down`](#windowis_down) and [`size`](#windowsize)
 then agree with it. It returns `false` if the window is closed.
+
+#### `Window.set_clipboard`
+
+```duckstruct nocheck
+f set_clipboard(self, text: string): boolean
+```
+
+Puts `text` on the clipboard, for any program to paste, and returns whether it was. It isn't when the window is
+closed. A [hidden window](#windowhidden) has a clipboard of its own.
+
+On Linux the text may go when the program ends, as the program that copied it is asked for it at each paste. A
+desktop with a clipboard manager keeps it.
 
 #### `Window.set_title`
 
@@ -421,13 +445,14 @@ An image needn't be the window's size, so positions in it are the window's scale
 
 ### What it doesn't do yet
 
-- The clipboard, other shapes of cursor, full screen, gamepads and sound.
+- Pictures and files on the clipboard, other shapes of cursor, full screen, gamepads and sound.
 - Pictures as sharp as an enlarged screen can show.
 - Windows in a page: it's native only.
 
 ## See also
 
 - [`gfx`](../gfx/), to draw the images.
+- [`ui`](../ui/), for buttons, lists and text to type into.
 - [A brick breaker](https://github.com/jharrilim/duckstruct/tree/main/examples/brick-breaker), a
   whole game with its tests.
 - [`term`](../term/), for programs that draw in the terminal.

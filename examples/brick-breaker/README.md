@@ -32,7 +32,7 @@ or `libSDL3.0.dylib` on a Mac), it runs on a machine that has neither Duckstruct
 - **`game.ds`** has the rules: what's where, and what it's like a 240th of a second later. A step takes a game and
   returns the next, and knows nothing of windows or drawing.
 - **`levels.ds`** has the levels, drawn with letters. A new one is a few more lines there.
-- **`drawing.ds`** makes a picture of a game, 320 by 240 pixels, which the window shows enlarged.
+- **`drawing.ds`** makes a picture of a game, as large as fits in the window.
 - **`letters.ds`** has the letters it's written with, made of squares.
 - **`playing.ds`** is one frame: it reads the keys and the mouse, takes as many steps as time has passed for, and shows
   the picture. So the game goes at the same speed on any screen.

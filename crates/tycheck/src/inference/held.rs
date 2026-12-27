@@ -24,6 +24,9 @@
 
 use super::*;
 
+/// What each expression that `may_be` has been through may be.
+type MayBe = FxHashMap<TypedDatabaseIdx, Option<Ty>>;
+
 #[derive(Debug, Default)]
 pub(super) struct Held {
   /// The type of the array or map each method call is on, by the call's callee, as the check
@@ -385,6 +388,22 @@ impl TyCheck {
   /// The type that `at` is declared to be, if it's a variable, a call, or a part of one, that
   /// is. Its own can be narrower.
   pub(super) fn may_be(&self, scope: &Scope, at: TypedDatabaseIdx) -> Option<Ty> {
+    self.may_be_in(scope, at, &mut MayBe::default())
+  }
+
+  /// `may_be`, with what's been worked out on the way there: a step of a loop that's worked
+  /// out one by one reads the last step's state many times, each of which reads the one's
+  /// before it.
+  fn may_be_in(&self, scope: &Scope, at: TypedDatabaseIdx, seen: &mut MayBe) -> Option<Ty> {
+    if let Some(may) = seen.get(&at) {
+      return may.clone();
+    }
+    let may = self.worked_out_may_be(scope, at, seen);
+    seen.insert(at, may.clone());
+    may
+  }
+
+  fn worked_out_may_be(&self, scope: &Scope, at: TypedDatabaseIdx, seen: &mut MayBe) -> Option<Ty> {
     let own = self.held.own.iter().find(|(own, _)| *own == at);
     if let Some(may) = own.map(|(_, may)| may).or(self.held.declared.get(&at)) {
       return Some(may.clone());
@@ -392,7 +411,7 @@ impl TyCheck {
     match self.ty_db.expr(&at) {
       // A field of a generic struct (what a `Set` keeps its elements in).
       TypedExpr::ObjectFieldAccess { object, field, .. } => {
-        let of = self.may_be(scope, *object)?;
+        let of = self.may_be_in(scope, *object, seen)?;
         match &of {
           Ty::Instance(name, args, _) if is_holder(&of) => {
             self.instance_field(name, args, field, None)
@@ -404,21 +423,23 @@ impl TyCheck {
       }
       TypedExpr::VariableRef { .. } => {
         let def = self.referent(scope, at).filter(|def| *def != at)?;
-        self.may_be(scope, def)
+        self.may_be_in(scope, def, seen)
       }
       // What's written with values in it: of what each may be.
       TypedExpr::Array {
         vals: Some(vals), ..
-      } => Some(Ty::array_of(self.either_may_be(scope, vals)?)),
-      TypedExpr::Tuple { vals, .. } => Some(Ty::Tuple(self.each_may_be(scope, vals.iter())?)),
+      } => Some(Ty::array_of(self.either_may_be(scope, vals, seen)?)),
+      TypedExpr::Tuple { vals, .. } => {
+        Some(Ty::Tuple(self.each_may_be(scope, vals.iter(), seen)?))
+      }
       TypedExpr::Object { fields, .. } => {
-        let tys = self.each_may_be(scope, fields.values())?;
+        let tys = self.each_may_be(scope, fields.values(), seen)?;
         Some(Ty::Object(Some(fields.keys().cloned().zip(tys).collect())))
       }
       TypedExpr::FunctionCall { def, args, .. } => match self.ty_db.expr(def) {
         // A built-in method: what it gives of one that holds all that.
         TypedExpr::ObjectFieldAccess { object, field, .. } => {
-          let may = self.may_be(scope, *object)?;
+          let may = self.may_be_in(scope, *object, seen)?;
           let method = self.lookup_primitive_descriptor(&may, field)?;
           match (method.signature)(&may) {
             Some(Ty::Function { ret, .. }) => ret.map(|ret| *ret),
@@ -451,38 +472,42 @@ impl TyCheck {
               | "difference"
           );
           let of = args.first().filter(|_| same)?;
-          self.may_be(scope, *of)
+          self.may_be_in(scope, *of, seen)
         }
         TypedExpr::VariableRef { .. } => self.returns(self.referent(scope, *def)?),
         _ => self.returns(*def),
       },
-      TypedExpr::Await { expr, .. } => match self.may_be(scope, *expr)? {
+      TypedExpr::Await { expr, .. } => match self.may_be_in(scope, *expr, seen)? {
         Ty::Task(ty) => Some(*ty),
         ty => Some(ty),
       },
       TypedExpr::Index { array, .. }
       | TypedExpr::ArrayElement { array, .. }
-      | TypedExpr::ArrayElementFromEnd { array, .. } => match self.may_be(scope, *array)? {
-        Ty::Array(a) => Some(a.element()),
-        Ty::Map(_, value) => Some(*value),
-        _ => None,
-      },
-      TypedExpr::ArrayRest { array, .. } => self.may_be(scope, *array),
+      | TypedExpr::ArrayElementFromEnd { array, .. } => {
+        match self.may_be_in(scope, *array, seen)? {
+          Ty::Array(a) => Some(a.element()),
+          Ty::Map(_, value) => Some(*value),
+          _ => None,
+        }
+      }
+      TypedExpr::ArrayRest { array, .. } => self.may_be_in(scope, *array, seen),
       TypedExpr::Cast { ty, .. } => Some(ty.clone()),
       TypedExpr::Block { stmts, .. } => match stmts.last() {
-        Some(TypedStmt::Expr(last)) => self.may_be(scope, *last),
+        Some(TypedStmt::Expr(last)) => self.may_be_in(scope, *last, seen),
         _ => None,
       },
-      TypedExpr::Unsafe { body, .. } | TypedExpr::Closing { body, .. } => self.may_be(scope, *body),
+      TypedExpr::Unsafe { body, .. } | TypedExpr::Closing { body, .. } => {
+        self.may_be_in(scope, *body, seen)
+      }
       // Either's: what one is declared, and the other known, to hold.
       TypedExpr::Conditional {
         then_branch,
         else_branch,
         ..
-      } => self.either_may_be(scope, &[*then_branch, *else_branch]),
+      } => self.either_may_be(scope, &[*then_branch, *else_branch], seen),
       TypedExpr::Match { cases, .. } => {
         let bodies: Vec<_> = cases.iter().map(|c| c.body).collect();
-        self.either_may_be(scope, &bodies)
+        self.either_may_be(scope, &bodies, seen)
       }
       // The type a loop's state starts as is the one it has.
       TypedExpr::For {
@@ -492,7 +517,7 @@ impl TyCheck {
       }
       | TypedExpr::While {
         init: Some(init), ..
-      } => self.may_be(scope, *init),
+      } => self.may_be_in(scope, *init, seen),
       _ => None,
     }
   }
@@ -503,8 +528,12 @@ impl TyCheck {
     &self,
     scope: &Scope,
     values: impl Iterator<Item = &'v TypedDatabaseIdx> + Clone,
+    seen: &mut MayBe,
   ) -> Option<Vec<Ty>> {
-    let declared: Vec<Option<Ty>> = values.clone().map(|v| self.may_be(scope, *v)).collect();
+    let declared: Vec<Option<Ty>> = values
+      .clone()
+      .map(|v| self.may_be_in(scope, *v, seen))
+      .collect();
     if declared.iter().all(Option::is_none) {
       return None;
     }
@@ -516,8 +545,13 @@ impl TyCheck {
     )
   }
 
-  fn either_may_be(&self, scope: &Scope, values: &[TypedDatabaseIdx]) -> Option<Ty> {
-    Some(Ty::union(self.each_may_be(scope, values.iter())?))
+  fn either_may_be(
+    &self,
+    scope: &Scope,
+    values: &[TypedDatabaseIdx],
+    seen: &mut MayBe,
+  ) -> Option<Ty> {
+    Some(Ty::union(self.each_may_be(scope, values.iter(), seen)?))
   }
 
   /// What the function `def` is declared to return.

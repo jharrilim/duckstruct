@@ -31,12 +31,20 @@ pub(super) fn array_length_evaluate(recv: &Ty, _args: &[Ty]) -> Option<Ty> {
   }
 }
 
+/// What may be put in an array of `elem`: anything, in one that holds nothing yet.
+fn element_taken(elem: Ty) -> Ty {
+  match elem {
+    Ty::Never => Ty::Generic,
+    elem => elem,
+  }
+}
+
 pub(super) fn array_push_signature(recv: &Ty) -> Option<Ty> {
   if !matches!(recv, Ty::Array(_)) {
     return None;
   }
   // The pushed value must fit the element type (anything, when that isn't known).
-  let elem = array_element_ty(recv);
+  let elem = element_taken(array_element_ty(recv));
   Some(Ty::Function {
     params: vec![elem.clone()],
     // Duckstruct's `.push` returns the array (unlike JS-native `Array.prototype.push`).
@@ -50,7 +58,7 @@ pub(super) fn array_set_signature(recv: &Ty) -> Option<Ty> {
   if !matches!(recv, Ty::Array(_)) {
     return None;
   }
-  let elem = array_element_ty(recv);
+  let elem = element_taken(array_element_ty(recv));
   Some(Ty::Function {
     params: vec![Ty::Generic, elem.clone()],
     ret: Some(Box::new(Ty::array_of(elem))),

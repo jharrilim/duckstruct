@@ -415,10 +415,16 @@ f __meet(a: Box, b: Box): Box = Box { x0: __imax(a.x0, b.x0), y0: __imax(a.y0, b
 pub struct Image { width: i32, height: i32, rgba: bytes }
 
 enum Op {
-  // Cells grouped by row, the colour premultiplied, and where it may draw.
-  Fill { rows: Map<i32, [(i32, i32, f64)]>, color: Rgba, even_odd: boolean, clip: Box },
+  // The runs of each row from `top` on, the colour premultiplied, and where it may draw.
+  Fill { top: i32, rows: [Row], runs: [Run], color: Rgba, clip: Box },
   Blit { image: Image, x: i32, y: i32, alpha: f64, clip: Box },
 }
+
+// Pixels side by side, from `x0` up to `x1`, that a shape covers as much of.
+struct Run { x0: i32, x1: i32, cover: f64 }
+
+// A shape's runs in one row: those from `from` up to `to`. And whether they're the row above's.
+struct Row { from: i32, to: i32, same: boolean }
 
 // What's drawn so far, and how what's drawn next is placed: its transform and clips.
 pub struct Surface {
@@ -447,9 +453,12 @@ f __premultiplied(c: Color): Rgba = Rgba { r: c.r * c.a, g: c.g * c.a, b: c.b * 
 
 f __fill(s: Surface, polygons: [[(f64, f64)]], color: Color, even_odd: boolean): Surface = {
   let placed = for points in polygons { for p in points { __apply(s.transform, p.0, p.1) } }
-  let rows = __cells(placed, s.height).group_by(f(c) = c.0)
-  let op = Op::Fill { rows, color: __premultiplied(color), even_odd, clip: __clip(s) }
-  __surface(s, s.ops.push(op), s.transform, s.clips)
+  let cells = __cells(placed, s.height)
+  if cells.length() == 0 { s } else {
+    let { top, rows, runs } = __runs(cells, even_odd)
+    let op = Op::Fill { top, rows, runs, color: __premultiplied(color), clip: __clip(s) }
+    __surface(s, s.ops.push(op), s.transform, s.clips)
+  }
 }
 
 impl Surface {
@@ -524,62 +533,63 @@ impl Surface {
   f to_image(self): Image = Image { width: self.width, height: self.height, rgba: __render(self) }
 
   // The pixels as a PNG file.
-  f to_png(self): bytes = __png(self.width, self.height, __rows(self))
+  f to_png(self): bytes = __png(self.width, self.height, __render(self))
 }
 
 // Rendering.
 
-// A running total and the totals so far.
-struct Sums { total: f64, all: [f64] }
+// Coverage below this is what's left of numbers that cancel out, and not a part of the shape.
+let __DUST = 0.000000001
 
-// One row's coverage from `x0` up to `x1`: the cells added up from the left.
-f __coverage(cells: [(i32, i32, f64)], x0: i32, x1: i32, even_odd: boolean): [f64] = {
-  let before = for c in cells where c.1 < x0 |0.0| |s| s + c.2
-  let at = (for c in cells where c.1 >= x0 && c.1 < x1 { c }).group_by(f(c) = c.1)
-  let none: [f64] = []
-  let sums = for x in x0..x1 |Sums { total: before, all: none }| |acc| {
-    let total = acc.total + (for c in at.get_or(x, []) |0.0| |s| s + c.2)
-    Sums { total, all: acc.all.push(total) }
+struct Runs { top: i32, rows: [Row], runs: [Run] }
+
+// A shape's cells as runs. In a row, the cells added up from the left give each pixel's coverage,
+// which stays as it is up to the next pixel with a cell. All of a row's cells add up to nothing,
+// its edges going down as much as up, so nothing past the last is covered.
+f __runs(cells: [(i32, i32, f64)], even_odd: boolean): Runs = {
+  // By row and then column, as one number. (Those of one pixel stay in order.)
+  let sorted = cells.sort_by(f(c) = (c.0 as f64) * 4294967296.0 + (c.1 as f64))
+  let n = sorted.length()
+  let top = sorted[0].0
+  let no_rows: [Row] = []
+  let no_runs: [Run] = []
+  let done = while done.at < n |{ at: 0, rows: no_rows, runs: no_runs }| |done| {
+    // A row the shape has nothing in is empty.
+    let y = top + done.rows.length()
+    let from = done.runs.length()
+    let row = while row.at < n && sorted[row.at].0 == y |{ at: done.at, total: 0.0, runs: done.runs }| |row| {
+      let x = sorted[row.at].1
+      let here = while here.at < n && sorted[here.at].0 == y && sorted[here.at].1 == x |{ at: row.at, sum: 0.0 }| |here| {
+        at: here.at + 1,
+        sum: here.sum + sorted[here.at].2,
+      }
+      let total = row.total + here.sum
+      let next = if here.at < n && sorted[here.at].0 == y { sorted[here.at].1 } else { x + 1 }
+      let cover = if even_odd { (total - 2.0 * (total / 2.0).round()).abs() } else { total.abs().min(1.0) }
+      { at: here.at, total, runs: if cover < __DUST { row.runs } else { row.runs.push(Run { x0: x, x1: next, cover }) } }
+    }
+    let to = row.runs.length()
+    let above = if done.rows.length() == 0 { Row { from: 0, to: 0, same: false } } else { done.rows[done.rows.length() - 1] }
+    let same = to - from == above.to - above.from && (for i in 0..to - from |true| |same| same && row.runs[from + i] == row.runs[above.from + i])
+    { at: row.at, rows: done.rows.push(Row { from, to, same }), runs: row.runs }
   }
-  for a in sums.all {
-    if even_odd { (a - 2.0 * (a / 2.0).round()).abs() } else { a.abs().min(1.0) }
-  }
+  Runs { top, rows: done.rows, runs: done.runs }
 }
 
-// What one op draws on one row: over the pixels from `x0` up to `x1`, a colour with how
-// much of each pixel it covers, or a row of an image.
-enum Layer {
-  Paint { x0: i32, x1: i32, cover: [f64], color: Rgba },
-  Picture { x0: i32, x1: i32, image: Image, base: i32, alpha: f64 },
+// Whether an op draws anything on row `y`.
+f __draws_on(op: Op, y: i32): boolean = match op {
+  Op::Fill { top, rows, clip } => y >= clip.y0 && y < clip.y1 && y >= top && y < top + rows.length(),
+  Op::Blit { image, y: at_y, clip } => y >= clip.y0 && y < clip.y1 && y >= at_y && y < at_y + image.height,
 }
 
-// A fill's layer on a row. A shape's cells in a row add up to nothing, its edges going
-// down as much as up, so only the pixels from its first cell up to its last are covered.
-f __fill_layer(cells: [(i32, i32, f64)], color: Rgba, even_odd: boolean, clip: Box): [Layer] = {
-  let first = for c in cells |cells[0].1| |m| __imin(m, c.1)
-  let last = for c in cells |cells[0].1| |m| __imax(m, c.1)
-  let x0 = __imax(clip.x0, first)
-  let x1 = __imin(clip.x1, last + 1)
-  if x1 <= x0 { [] } else { [Layer::Paint { x0, x1, cover: __coverage(cells, x0, x1, even_odd), color }] }
-}
-
-// The layers the ops draw on row `y`, bottom first.
-f __layers(ops: [Op], y: i32): [Layer] =
-  ops.flat_map(f(op) = match op {
-    Op::Fill { rows, color, even_odd, clip } =>
-      if y < clip.y0 || y >= clip.y1 { [] } else {
-        match rows.get(y) {
-          Option::Some { value } => __fill_layer(value, color, even_odd, clip),
-          Option::None => [],
-        }
-      },
-    Op::Blit { image, x, y: at_y, alpha, clip } => {
-      let x0 = __imax(x, clip.x0)
-      let x1 = __imin(x + image.width, clip.x1)
-      if y < clip.y0 || y >= clip.y1 || y < at_y || y >= at_y + image.height || x1 <= x0 { [] }
-      // `base`: where pixel x's colour starts in the image's bytes, less x * 4.
-      else { [Layer::Picture { x0, x1, image, base: ((y - at_y) * image.width - x) * 4, alpha }] }
-    },
+// Whether row `y`, below the first, looks as the one above does. (An image's rows may, but
+// it isn't looked into.)
+f __as_above(ops: [Op], y: i32): boolean = ops.all(f(op) =
+  if !__draws_on(op, y) { !__draws_on(op, y - 1) } else {
+    match op {
+      Op::Fill { top, rows } => rows[y - top].same && __draws_on(op, y - 1),
+      Op::Blit => false,
+    }
   })
 
 // A premultiplied colour `top` drawn over `under`.
@@ -588,41 +598,66 @@ f __over(top: Rgba, under: Rgba): Rgba = {
   Rgba { r: top.r + under.r * k, g: top.g + under.g * k, b: top.b + under.b * k, a: top.a + under.a * k }
 }
 
-// Pixel x's colour, premultiplied: the background with each layer over it in turn.
-f __pixel(layers: [Layer], x: i32, background: Rgba): Rgba =
-  for layer in layers |background| |under| match layer {
-    Layer::Paint { x0, x1, cover, color } =>
-      if x < x0 || x >= x1 { under } else {
-        let k = cover[x - x0]
-        if k == 0.0 { under } else { __over(Rgba { r: color.r * k, g: color.g * k, b: color.b * k, a: color.a * k }, under) }
-      },
-    Layer::Picture { x0, x1, image, base, alpha } =>
-      if x < x0 || x >= x1 { under } else {
-        let at = base + x * 4
-        let a = (image.rgba[at + 3] as f64) / 255.0 * alpha
-        let top = Rgba { r: (image.rgba[at] as f64) / 255.0 * a, g: (image.rgba[at + 1] as f64) / 255.0 * a, b: (image.rgba[at + 2] as f64) / 255.0 * a, a }
-        __over(top, under)
-      },
-  }
-
-f __byte(v: f64): u8 = ((v * 255.0).round().max(0.0).min(255.0)) as u8
-
-// Each row in turn: its layers, then each pixel through them, back from premultiplied to
-// straight 8-bit RGBA, 4 values a pixel.
-f __rows(s: Surface): [[u8]] = {
-  let bg = __premultiplied(s.background)
-  let clear = [0 as u8, 0 as u8, 0 as u8, 0 as u8]
-  let rows = for y in 0..s.height {
-    let layers = __layers(s.ops, y)
-    (for x in 0..s.width {
-      let p = __pixel(layers, x, bg)
-      if p.a <= 0.0 { clear } else { [__byte(p.r / p.a), __byte(p.g / p.a), __byte(p.b / p.a), __byte(p.a)] }
-    }).flatten()
-  }
-  rows
+// A row's pixels, premultiplied, with what an op draws on row `y` over them.
+f __drawn(under: [Rgba], op: Op, y: i32): [Rgba] = match op {
+  Op::Fill { top, rows, runs, color, clip } => {
+    let { from, to } = rows[y - top]
+    for i in from..to |under| |row| {
+      let { x0, x1, cover: k } = runs[i]
+      let paint = Rgba { r: color.r * k, g: color.g * k, b: color.b * k, a: color.a * k }
+      for x in __imax(x0, clip.x0)..__imin(x1, clip.x1) |row| |row| row.set(x, __over(paint, row[x]))
+    }
+  },
+  Op::Blit { image, x: at_x, y: at_y, alpha, clip } => {
+    let rgba = image.rgba
+    // Where pixel x's colour starts in the image's bytes, less x * 4.
+    let base = ((y - at_y) * image.width - at_x) * 4
+    for x in __imax(at_x, clip.x0)..__imin(at_x + image.width, clip.x1) |under| |row| {
+      let at = base + x * 4
+      let a = (rgba[at + 3] as f64) / 255.0 * alpha
+      let paint = Rgba { r: (rgba[at] as f64) / 255.0 * a, g: (rgba[at + 1] as f64) / 255.0 * a, b: (rgba[at + 2] as f64) / 255.0 * a, a }
+      row.set(x, __over(paint, row[x]))
+    }
+  },
 }
 
-f __render(s: Surface): bytes = __rows(s).flatten().to_bytes()
+f __byte(v: f64): u32 = ((v * 255.0).round().max(0.0).min(255.0)) as u32
+
+// A premultiplied colour as straight 8-bit RGBA, red in the lowest byte.
+f __packed(p: Rgba): u32 =
+  if p.a <= 0.0 { 0 as u32 }
+  else { __byte(p.r / p.a) | (__byte(p.g / p.a) << (8 as u32)) | (__byte(p.b / p.a) << (16 as u32)) | (__byte(p.a) << (24 as u32)) }
+
+// A row of pixels as bytes. Those side by side are mostly alike.
+f __row_bytes(row: [Rgba]): bytes = {
+  let none: [u32] = []
+  let done = for p in row |{ pixels: none, last: row[0], packed: __packed(row[0]) }| |done| {
+    let packed = if p == done.last { done.packed } else { __packed(p) }
+    { pixels: done.pixels.push(packed), last: p, packed }
+  }
+  done.pixels.to_le_bytes()
+}
+
+// The pixels, row by row.
+f __render(s: Surface): bytes = {
+  let { width, height, ops } = s
+  let bg = __premultiplied(s.background)
+  let blank = for _ in 0..width { bg }
+  let none: [bytes] = []
+  let done = for y in 0..height |{ rows: none, last: b"" }| |done| {
+    let row = if y > 0 && __as_above(ops, y) { done.last } else {
+      __row_bytes(for op in ops where __draws_on(op, y) |blank| |row| __drawn(row, op, y))
+    }
+    { rows: done.rows.push(row), last: row }
+  }
+  __joined(done.rows)
+}
+
+// All of `parts` as one. Some at a time, as adding to one that's long can copy it all.
+f __joined(parts: [bytes]): bytes = {
+  let some = for group in parts.chunks(32) { for part in group |b""| |all| all + part }
+  for part in some |b""| |all| all + part
+}
 
 // PNG: the pixels as 8-bit RGBA, each row unfiltered, in zlib's stored (uncompressed) blocks.
 
@@ -638,7 +673,7 @@ f __crc(data: bytes): u32 = {
 // Adler-32's two running sums.
 struct Adler { a: i32, b: i32 }
 
-f __adler(data: [u8]): u32 = {
+f __adler(data: bytes): u32 = {
   let sums = for byte in data |Adler { a: 1, b: 0 }| |s| {
     let a = (s.a + (byte as i32)) % 65521
     Adler { a, b: (s.b + a) % 65521 }
@@ -651,17 +686,17 @@ f __chunk(kind: string, data: bytes): bytes = {
   (data.length() as u32).to_be_bytes() + body + __crc(body).to_be_bytes()
 }
 
-f __png(width: i32, height: i32, rows: [[u8]]): bytes = {
-  // Built as one array of bytes, made `bytes` once.
-  let raw = (for row in rows { [[0 as u8], row].flatten() }).flatten()
-  let blocks = __imax((raw.length() + 65534) / 65535, 1)
-  let stored = (for k in 0..blocks {
+f __png(width: i32, height: i32, pixels: bytes): bytes = {
+  let rows = for y in 0..height { b"\x00" + pixels.slice(y * width * 4, (y + 1) * width * 4) }
+  let raw = __joined(rows)
+  let blocks = (raw.length() + 65534) / 65535
+  let stored = for k in 0..blocks {
     let piece = raw.slice(k * 65535, (k + 1) * 65535)
     let n = piece.length()
     let last = if k == blocks - 1 { 1 } else { 0 }
-    [[last as u8, (n % 256) as u8, (n / 256) as u8, ((65535 - n) % 256) as u8, ((65535 - n) / 256) as u8], piece].flatten()
-  }).flatten()
-  let zlib = [[120 as u8, 1 as u8], stored].flatten().to_bytes() + __adler(raw).to_be_bytes()
+    [last as u8, (n % 256) as u8, (n / 256) as u8, ((65535 - n) % 256) as u8, ((65535 - n) / 256) as u8].to_bytes() + piece
+  }
+  let zlib = b"\x78\x01" + __joined(stored) + __adler(raw).to_be_bytes()
   let header = (width as u32).to_be_bytes() + (height as u32).to_be_bytes() + [8 as u8, 6 as u8, 0 as u8, 0 as u8, 0 as u8].to_bytes()
   [137 as u8, 80 as u8, 78 as u8, 71 as u8, 13 as u8, 10 as u8, 26 as u8, 10 as u8].to_bytes()
     + __chunk("IHDR", header) + __chunk("IDAT", zlib) + __chunk("IEND", b"")

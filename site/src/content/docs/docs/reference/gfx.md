@@ -523,13 +523,13 @@ with more lines for a curve that bends more sharply or is drawn bigger.
 
 - Gradients, dashed lines, and joins and ends other than round.
 - Images scaled or turned by the transform.
-- Text: see [#41](https://github.com/jharrilim/duckstruct/issues/41).
 - Where two parts of one path overlap, the edges where they cross are drawn a little
   darker. Fill overlapping shapes separately instead.
 
 ## See also
 
 - [`file`](../file/): `write_bytes`, to save a PNG.
+- [`font`](../font/): text, as paths to fill.
 - [`plot`](../plot/): charts as SVG.
 - [`window`](../window/): showing what's drawn in a window on the screen.
 - [`math`](../math/): `pi`, for `Transform::rotate`.
