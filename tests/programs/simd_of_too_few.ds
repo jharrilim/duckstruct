@@ -1,0 +1,6 @@
+// skip-js: `simd` needs a native build
+use simd::{ f32x4 }
+struct Input { xs: [f32] }
+let input = Input::decode("{\"xs\": [1, 2, 3, 4, 5]}")?
+print(f32x4::of(input.xs.slice(1, 5)))
+print(f32x4::of(input.xs))

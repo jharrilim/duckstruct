@@ -75,6 +75,7 @@ fn kind_name(generator: &LlvmGenerator<'_>, kind: Kind) -> String {
     Kind::Bytes => "bytes".to_string(),
     Kind::Int => "i64".to_string(),
     Kind::Vector(num, count) => tycheck::vectors::vector_name((num, count)),
+    Kind::Mask(count) => tycheck::vectors::mask_name(count),
     Kind::Object(id) => generator
       .shape(id)
       .name
@@ -209,6 +210,12 @@ impl<'ctx> Emitting<'ctx> {
           std::slice::from_ref(&(0..i64::from(count))),
         );
         self.typedef(numbers.as_type(), &name)
+      }
+      // The bits of an integer.
+      Kind::Mask(count) => {
+        let bits = u64::from(crate::llvm::vectors::mask_bits(count));
+        let whole = self.basic(&format!("u{bits}"), bits, DW_ATE_UNSIGNED);
+        self.typedef(whole, &name)
       }
       Kind::Str => {
         let char_t = self.basic("char", 8, DW_ATE_SIGNED_CHAR);

@@ -1,0 +1,8 @@
+true
+THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG, AND THE DOG DOESN'T MIND: IT'S ASLEep already.
+THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG, AND THE DOG DOESN'T MIND: IT'S ASLEep already.!
+The quick brown fox jumps over the lazy dog, and the dog doesn't mind: it's asleep already.
+(b"0123456789abcdef", b"----------------", b"................", b"----------------")
+("The quick brown fox ", "Th****************x ")
+[true, true, true, true]
+true

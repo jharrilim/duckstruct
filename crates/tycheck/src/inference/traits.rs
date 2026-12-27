@@ -1,5 +1,5 @@
 use super::*;
-use crate::vectors::vector_type;
+use crate::vectors::{mask_type, vector_type};
 use diagnostics::Diagnostic;
 
 /// What a trait method call on a type calls (see `TyCheck::lookup_trait_method`).
@@ -147,7 +147,9 @@ impl TyCheck {
     }
 
     // `impl Add for number`: a number's `+` is its own.
-    let is_own = self.is_own_type(scope, for_type) && vector_type(for_type).is_none();
+    let is_own = self.is_own_type(scope, for_type)
+      && vector_type(for_type).is_none()
+      && mask_type(for_type).is_none();
     if self.is_operator_trait(trait_name) && !is_own {
       let own = hir::own_name(trait_name);
       self.diagnostics.push(

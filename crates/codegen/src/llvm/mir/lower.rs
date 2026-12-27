@@ -14,7 +14,7 @@ use tycheck::{
     ArrayTy, BinaryOp, ForeignArg, FunctionDef, Operator, Ty, TypeTest, TypedCaseStep, TypedExpr,
     TypedStmt, UnaryOp, NEGATE,
   },
-  vectors::{vector_item, vector_leaf},
+  vectors::{mask_item, vector_item, vector_leaf},
   TyCheck,
 };
 
@@ -2645,6 +2645,9 @@ impl Lowerer<'_, '_> {
       // `value as T`: a number made another type.
       TypedExpr::Cast { expr, ty } => {
         let v = self.expr(b, expr, scope)?;
+        if let Some((num, count)) = tycheck::vectors::vector_of(ty) {
+          return self.vector_as(b, v, Kind::Vector(num, count));
+        }
         let to = match ty {
           Ty::Number(t, v) => Kind::number(tycheck::typed_hir::settle(*t, *v)),
           // A value that's taken for any of its type.
@@ -3729,7 +3732,8 @@ impl Lowerer<'_, '_> {
         | Kind::Object(_)
         | Kind::Boxed(_)
         | Kind::Channel(_)
-        | Kind::Vector(..)),
+        | Kind::Vector(..)
+        | Kind::Mask(_)),
         rk,
       ) if lk == rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) => {
         let eq = b.emit(Kind::Bool, Op::Equal(l, r));
@@ -3739,8 +3743,13 @@ impl Lowerer<'_, '_> {
           eq
         })
       }
-      (lk @ Kind::Vector(..), rk) if lk == rk => Self::vector_binary(b, op, l, r)
+      (lk @ (Kind::Vector(..) | Kind::Mask(_)), rk) if lk == rk => Self::vector_binary(b, op, l, r)
         .ok_or_else(|| format!("LLVM backend: `{}` does not work on {}", op, lk)),
+      (Kind::Vector(num, _), rk)
+        if num.is_int() && rk.is_integer() && matches!(op, BinaryOp::Shl | BinaryOp::Shr) =>
+      {
+        self.vector_shift(b, op, l, r)
+      }
       // `"count: " + 3`: the number written as text, as JavaScript writes it.
       (Kind::Str, rk) if rk.is_number() && matches!(op, BinaryOp::Add) => {
         let text = Self::number_text(b, r);
@@ -3882,8 +3891,16 @@ impl Lowerer<'_, '_> {
   /// `l << r` or `l >> r` on integers: `r`, of any integer kind, is checked to be from 0
   /// to one less than `l`'s width in bits, in its own kind, then made `l`'s kind.
   fn shift(&mut self, b: &mut FunctionBuilder, op: ArithOp, l: Var, r: Var) -> Result<Var, String> {
+    let kind = b.kind(l);
+    let r = self.shift_amount(b, kind, r)?;
+    Ok(b.emit(kind, Op::Arith(op, l, r)))
+  }
+
+  /// `r`, what a number of `kind` is shifted by, as a number of that kind: the program stops where it's below 0, or as
+  /// many bits as there are or more.
+  fn shift_amount(&mut self, b: &mut FunctionBuilder, kind: Kind, r: Var) -> Result<Var, String> {
     use tycheck::typed_hir::Num;
-    let (kind, amount_kind) = (b.kind(l), b.kind(r));
+    let amount_kind = b.kind(r);
     let t = kind
       .num_ty()
       .ok_or("LLVM backend: shifting a number without a type")?;
@@ -3914,8 +3931,7 @@ impl Lowerer<'_, '_> {
     );
     b.fail(message);
     b.switch_to(fine);
-    let r = self.convert_number(b, r, kind)?;
-    Ok(b.emit(kind, Op::Arith(op, l, r)))
+    self.convert_number(b, r, kind)
   }
 
   /// What stops a program whose integer of kind `kind` overflows.
@@ -4113,6 +4129,7 @@ impl Lowerer<'_, '_> {
       Kind::Map(_) => (Some(MAP_IMPLS.to_string()), Vec::new()),
       Kind::Channel(_) => (Some(hir::CHANNEL.to_string()), Vec::new()),
       Kind::Vector(num, count) => (Some(vector_item((num, count))), Vec::new()),
+      Kind::Mask(count) => (Some(mask_item(count)), Vec::new()),
       Kind::Object(shape) => {
         let shape = self.generator.shape(shape);
         (
@@ -4123,7 +4140,7 @@ impl Lowerer<'_, '_> {
       _ => (None, Vec::new()),
     };
     // (A vector is a struct to a program.)
-    let is_struct = matches!(kind, Kind::Object(_) | Kind::Vector(..));
+    let is_struct = matches!(kind, Kind::Object(_) | Kind::Vector(..) | Kind::Mask(_));
     match test {
       TypeTest::Number(tycheck::typed_hir::NumTy::Any) => kind.is_number(),
       TypeTest::Number(t) => kind == Kind::number(*t),
@@ -4423,8 +4440,20 @@ impl Lowerer<'_, '_> {
         self.checked_arith(b, ArithOp::Sub, zero, inner)
       }
       (UnaryOp::Neg, kind) if kind.is_number() => Ok(b.emit(kind, Op::Neg(inner))),
-      (UnaryOp::Neg, kind @ Kind::Vector(..)) => {
-        Ok(b.emit(kind, Op::Vector(super::VectorOp::Neg, vec![inner])))
+      (UnaryOp::Neg, kind @ Kind::Vector(num, _)) => match num.is_float() {
+        true => Ok(b.emit(kind, Op::Vector(super::VectorOp::Neg, vec![inner]))),
+        false => {
+          let zero = Self::vector_of_one(b, kind, 0);
+          Ok(Self::vector_checked(b, ArithOp::Sub, zero, inner))
+        }
+      },
+      (UnaryOp::BitNot, kind @ Kind::Mask(_)) => {
+        Ok(b.emit(kind, Op::Vector(super::VectorOp::Not, vec![inner])))
+      }
+      (UnaryOp::BitNot, kind @ Kind::Vector(num, _)) if num.is_int() => {
+        let ones = Self::vector_of_one(b, kind, -1);
+        let flipped = super::VectorOp::Arith(ArithOp::Xor);
+        Ok(b.emit(kind, Op::Vector(flipped, vec![inner, ones])))
       }
       // `~n` is `n ^ -1`: every bit flipped.
       (UnaryOp::BitNot, kind) if kind.is_integer() => {
@@ -4468,6 +4497,9 @@ impl Lowerer<'_, '_> {
     ty: &Ty,
     scope: &Scope,
   ) -> Result<Var, String> {
+    if let Some(v) = self.vector_of_literal(b, def, args, scope)? {
+      return Ok(v);
+    }
     let tycheck = self.generator.tycheck();
     let externals = self.generator.external_functions();
     let callee = tycheck.ty_db.expr(def);
@@ -6008,6 +6040,7 @@ impl Lowerer<'_, '_> {
         }
       }
       Kind::Vector(num, count) => vector_item((num, count)),
+      Kind::Mask(count) => mask_item(count),
       Kind::Number | Kind::Num(_) => "number".to_string(),
       Kind::Str => "string".to_string(),
       Kind::Bytes => "bytes".to_string(),

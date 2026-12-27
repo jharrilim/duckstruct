@@ -1,0 +1,56 @@
+// skip-js: `simd` needs a native build
+// `load` and `store` of `u8`s in bytes, and in arrays of them (docs/design/simd.md).
+use simd::{ u8x16, u8x32, u8x64, u32x16 }
+
+struct Input { n: i32, text: string }
+let input = Input::decode("{ \"n\": 1, \"text\": \"The quick brown fox jumps over the lazy dog, and the dog doesn't mind: it's asleep already.\" }")?
+let text = input.text.to_bytes()
+let (count, numbers) = (text.length(), text.to_array())
+
+// From every place that has enough.
+f right(at: i32) {
+  let (a, b, c) = (u8x16::load(text, at), u8x32::load(text, at % 50), u8x64::load(text, at % 20))
+  let part = f(at: i32, many: i32) = for i in 0..many { numbers[at + i] }
+  a.to_array() == part(at, 16) && b.to_array() == part(at % 50, 32) && c.to_array() == part(at % 20, 64)
+    && u8x16::load(numbers, at) == a
+    && a.store(numbers, 3).slice(3, 19) == a.to_array()
+    && b.store(text, 2).slice(2, 34).to_array() == b.to_array()
+    && c.store(text, count - 64).slice(count - 64, count).to_array() == c.to_array()
+    && a.store(text, 5).slice(0, 5) == text.slice(0, 5)
+    && a.store(text, 5).slice(21, count) == text.slice(21, count)
+    && a.store(text, 5).length() == count
+}
+print((for i in 0..count - 15 { right(i) }).all(f(a) = a))
+
+// Letters as capitals, 16 at a time: in place, where nothing else has them.
+f capitals(text: bytes): bytes = for i in 0..text.length() / 16 |text| |out| {
+  let v = u8x16::load(out, i * 16)
+  // From `a` to `z`. (Others go round to past 25.)
+  let small = v.wrapping_sub(u8x16::splat(97)).less(u8x16::splat(26))
+  small.choose(v.wrapping_sub(u8x16::splat(32)), v).store(out, i * 16)
+}
+print(capitals(text).to_text()?)
+print(capitals(text + b"!").to_text()?)
+print(text.to_text()?)
+// A literal isn't written over, nor bytes that something else has.
+let fixed = b"0123456789abcdef"
+let dashes = u8x16::splat(45).store(fixed, 0)
+print((fixed, dashes, u8x16::splat(46).store(dashes, 0), dashes))
+struct Kept { body: bytes, n: i32 }
+let kept = Kept { body: text.slice(0, 20), n: 1 }
+let changed = { ...kept, body: u8x16::splat(42).store(kept.body, 2) }
+print((kept.body.to_text()?, changed.body.to_text()?))
+
+// How many times each of some bytes is there, and all of them added up.
+f times(text: bytes, one: u8): i32 {
+  let whole = text.length() / 32
+  let most = for i in 0..whole |0| |sum| sum + u8x32::load(text, i * 32).same(u8x32::splat(one)).count()
+  for i in whole * 32..text.length() |most| |sum| if text[i] == one { sum + 1 } else { sum }
+}
+print(for c in b" oz!".to_array() { times(text, c) == numbers.count(f(x) = x == c) as i32 })
+f total(text: bytes): u32 {
+  let whole = text.length() / 16
+  let sums = for i in 0..whole |u32x16::splat(0)| |sums| sums + (u8x16::load(text, i * 16) as u32x16)
+  for i in whole * 16..text.length() |sums.sum()| |sum| sum + text[i] as u32
+}
+print(total(text) == (for x in numbers |0u32| |sum| sum + x as u32))

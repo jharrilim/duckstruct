@@ -81,7 +81,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         ))?;
         e(b.build_return(Some(&r)))?;
       }
-      Kind::Bool | Kind::Int => {
+      Kind::Bool | Kind::Int | Kind::Mask(_) => {
         let r = e(b.build_int_compare(
           IntPredicate::EQ,
           a.into_int_value(),

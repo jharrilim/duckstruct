@@ -1,0 +1,6 @@
+// skip-js: `simd` needs a native build
+use simd::{ u8x16 }
+struct Input { text: string }
+let text = Input::decode("{\"text\": \"0123456789abcdefg\"}")?.text.to_bytes()
+print(u8x16::load(text, 1).store(text, 0).to_text())
+print(u8x16::load(text, 1).store(text, 2).to_text())

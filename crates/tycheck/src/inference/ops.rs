@@ -1,6 +1,6 @@
 use super::*;
 use crate::typed_hir::{Num, NumTy};
-use crate::vectors::{is_vector_method, vector_of, vector_type};
+use crate::vectors::{is_vector_method, mask_of, vector_name, vector_of, vector_type};
 
 /// What the `...base` of an object gives it.
 enum BaseFields {
@@ -334,6 +334,18 @@ impl TyCheck {
           }
         },
         Ty::Number(t, None) => Ty::num(t),
+        ref ty if matches!(vector_of(ty), Some((t, _)) if t.is_int() && !t.is_signed()) => {
+          self.diagnostics.push(
+            diagnostics::Diagnostic::error(
+              "type::operand",
+              format!("cannot negate {}", crate::english::a(ty.written())),
+              ast.span(),
+            )
+            .with_primary_label("its numbers have no negative values".to_string())
+            .with_help("convert it to one of a signed type first, with `as`".to_string()),
+          );
+          Ty::Error
+        }
         ty if vector_of(&ty).is_some() => ty,
         // Not known yet (a parameter called with an unknown argument): decided at runtime.
         Ty::Generic => Ty::Generic,
@@ -366,6 +378,8 @@ impl TyCheck {
           self.push_not_integer("~", t, ast.span());
           Ty::Error
         }
+        // Every bit of each number, or every answer.
+        ty if mask_of(&ty).is_some() || Self::has_integers(&ty) => ty,
         Ty::Generic => Ty::Generic,
         Ty::Error => Ty::Error,
         Ty::Void => {
@@ -394,7 +408,9 @@ impl TyCheck {
         Ty::String(None) => Ty::Boolean(None),
         Ty::Array(_) => Ty::Boolean(Some(false)),
         Ty::Object(_) => Ty::Boolean(Some(false)),
-        ref ty @ Ty::Instance(..) if vector_of(ty).is_none() => Ty::Boolean(None),
+        ref ty @ Ty::Instance(..) if vector_of(ty).is_none() && mask_of(ty).is_none() => {
+          Ty::Boolean(None)
+        }
         Ty::Generic => Ty::Boolean(None),
         Ty::Error => Ty::Error,
         Ty::Void => {
@@ -402,15 +418,19 @@ impl TyCheck {
           Ty::Error
         }
         _ => {
-          self.diagnostics.push_labeled(
+          let mut d = diagnostics::Diagnostic::error(
             "type::operand",
             format!(
               "cannot apply `!` to {}",
               crate::english::a(expr_ty.written())
             ),
             ast.span(),
-            format!("this is {}", crate::english::a(expr_ty.written())),
-          );
+          )
+          .with_primary_label(format!("this is {}", crate::english::a(expr_ty.written())));
+          if mask_of(&expr_ty).is_some() {
+            d = d.with_help("`~` gives a mask with each answer the other way".to_string());
+          }
+          self.diagnostics.push(d);
           Ty::Error
         }
       },
@@ -558,8 +578,14 @@ impl TyCheck {
       }
     }
     // Of each two of their numbers (`operands_fit` has seen that they're of one type, or that one isn't known).
+    if matches!(op, hir::BinaryOp::Shl | hir::BinaryOp::Shr) {
+      if let Some((num, _)) = vector_of(&lhs_ty) {
+        return self.vector_shift_ty(op, num, lhs_ty, &rhs_ty, ast);
+      }
+    }
     if Self::vector_operator(op) {
-      if let Some(vector) = [&lhs_ty, &rhs_ty].into_iter().find(|t| vector_of(t).is_some()) {
+      let is_one = |t: &&Ty| vector_of(t).is_some() || mask_of(t).is_some();
+      if let Some(vector) = [&lhs_ty, &rhs_ty].into_iter().find(is_one) {
         return vector.clone();
       }
     }
@@ -705,10 +731,42 @@ impl TyCheck {
     }
   }
 
-  /// Whether `op` takes two of `simd`'s vectors, and works on each two of their numbers.
+  /// Whether `op` takes two of `simd`'s vectors, or masks, and works on each two of their numbers.
   fn vector_operator(op: &hir::BinaryOp) -> bool {
     use hir::BinaryOp::*;
-    matches!(op, Add | Sub | Mul | Div)
+    matches!(op, Add | Sub | Mul | Div | BitAnd | BitOr | BitXor)
+  }
+
+  /// Whether it's a vector of integers.
+  fn has_integers(ty: &Ty) -> bool {
+    vector_of(ty).is_some_and(|(num, _)| num.is_int())
+  }
+
+  /// The type of `lhs << rhs` or `lhs >> rhs`, where `lhs` is a vector of `num`s: each is shifted by one amount, of any
+  /// integer type. One that's known to be out of range is reported, as it is for a number.
+  fn vector_shift_ty(
+    &mut self,
+    op: &hir::BinaryOp,
+    num: NumTy,
+    lhs: Ty,
+    rhs: &Ty,
+    ast: &ast::expr::BinaryExpr,
+  ) -> Ty {
+    let Ty::Number(amount, known) = rhs else {
+      return lhs;
+    };
+    if !amount.is_int() {
+      self.push_not_integer(&hir_op_text(op), *amount, ast.span());
+      return Ty::Error;
+    }
+    if let Some(Num::Int(n)) = known {
+      if !(0..crate::typed_hir::shift_limit(num)).contains(n) {
+        let span = ast.rhs().map(|e| e.span()).unwrap_or_else(|| ast.span());
+        self.push_shift_amount(num, *n, span);
+        return Ty::Error;
+      }
+    }
+    lhs
   }
 
   /// What kind of value a type is, for checking operators: `None` when it isn't known
@@ -721,7 +779,9 @@ impl TyCheck {
       Ty::Boolean(_) => "boolean",
       Ty::Array(_) => "array",
       Ty::Tuple(_) => "tuple",
+      ty if Self::has_integers(ty) => "vector of integers",
       ty if vector_of(ty).is_some() => "vector",
+      ty if mask_of(ty).is_some() => "mask",
       Ty::Object(_) | Ty::Instance(..) => "object",
       Ty::Function { .. } => "function",
       Ty::Task(_) => "task",
@@ -735,7 +795,7 @@ impl TyCheck {
 
   /// Whether operator `op` takes operands of these types: `+` two numbers, two strings,
   /// a string and a number, two `bytes`, or two arrays; `-`, `*`, `/` two numbers; those four two
-  /// of `simd`'s vectors, of one type; `<`, `>`, `<=`, `>=` two numbers or two strings; `==`, `!=`
+  /// of `simd`'s vectors, of one type (but `/` not of integers); `&`, `|`, `^` two integers, vectors of them or masks; `<`, `>`, `<=`, `>=` two numbers or two strings; `==`, `!=`
   /// anything. A union fits when every pairing of its members does, as the value may be any of them
   /// when the program runs; a side whose type isn't known fits anything the other side could go with.
   /// Whether some pairing of the operands' types fits `op` (see `operands_fit`, which
@@ -763,16 +823,23 @@ impl TyCheck {
         ("bytes", "bytes"),
         ("array", "array"),
         ("vector", "vector"),
+        ("vector of integers", "vector of integers"),
       ],
-      hir::BinaryOp::Sub | hir::BinaryOp::Mul | hir::BinaryOp::Div => {
-        &[("number", "number"), ("vector", "vector")]
+      hir::BinaryOp::Sub | hir::BinaryOp::Mul => &[
+        ("number", "number"),
+        ("vector", "vector"),
+        ("vector of integers", "vector of integers"),
+      ],
+      hir::BinaryOp::Div => &[("number", "number"), ("vector", "vector")],
+      hir::BinaryOp::Rem => &[("number", "number")],
+      hir::BinaryOp::BitAnd | hir::BinaryOp::BitOr | hir::BinaryOp::BitXor => &[
+        ("number", "number"),
+        ("vector of integers", "vector of integers"),
+        ("mask", "mask"),
+      ],
+      hir::BinaryOp::Shl | hir::BinaryOp::Shr => {
+        &[("number", "number"), ("vector of integers", "number")]
       }
-      hir::BinaryOp::Rem
-      | hir::BinaryOp::BitAnd
-      | hir::BinaryOp::BitOr
-      | hir::BinaryOp::BitXor
-      | hir::BinaryOp::Shl
-      | hir::BinaryOp::Shr => &[("number", "number")],
       hir::BinaryOp::Lt | hir::BinaryOp::Lte | hir::BinaryOp::Gt | hir::BinaryOp::Gte => {
         &[("number", "number"), ("string", "string")]
       }
@@ -781,7 +848,12 @@ impl TyCheck {
       }
     };
     match (Self::operand_kind(lhs), Self::operand_kind(rhs)) {
-      (Some("vector"), Some("vector")) if vector_of(lhs) != vector_of(rhs) => false,
+      (Some("vector" | "vector of integers"), Some(_))
+        if vector_of(rhs).is_some() && vector_of(lhs) != vector_of(rhs) =>
+      {
+        false
+      }
+      (Some("mask"), Some("mask")) if mask_of(lhs) != mask_of(rhs) => false,
       (Some(l), Some(r)) => takes.contains(&(l, r)),
       (Some(l), None) => takes.iter().any(|(a, _)| *a == l),
       (None, Some(r)) => takes.iter().any(|(_, b)| *b == r),
@@ -933,18 +1005,51 @@ impl TyCheck {
     };
     // What a vector goes with.
     let vector = [lhs, rhs].into_iter().find_map(vector_of);
-    let vector = vector.filter(|_| Self::vector_operator(op));
+    let is_mask = [lhs, rhs].into_iter().any(|t| mask_of(t).is_some());
+    let (sym, shifts) = (
+      hir_op_text(op),
+      matches!(op, hir::BinaryOp::Shl | hir::BinaryOp::Shr),
+    );
+    let compares = matches!(
+      op,
+      hir::BinaryOp::Lt | hir::BinaryOp::Lte | hir::BinaryOp::Gt | hir::BinaryOp::Gte
+    );
+    let only_integers = matches!(
+      op,
+      hir::BinaryOp::BitAnd | hir::BinaryOp::BitOr | hir::BinaryOp::BitXor
+    );
     let label = match vector {
-      Some(_) => format!("`{}` takes two vectors of one type", hir_op_text(op)),
-      None => label,
+      Some((num, _)) if num.is_int() && matches!(op, hir::BinaryOp::Div) => {
+        "`/` takes vectors of floats: no processor divides several integers at once".to_string()
+      }
+      Some((num, _)) if num.is_float() && only_integers => {
+        format!("`{sym}` takes vectors of integers")
+      }
+      Some(_) if Self::vector_operator(op) => format!("`{sym}` takes two vectors of one type"),
+      Some(_) if shifts => {
+        format!("`{sym}` takes a vector of integers, and one amount for all of them")
+      }
+      Some(_) if compares => format!("`{sym}` has one answer, and vectors have several numbers"),
+      None if is_mask && only_integers => format!("`{sym}` takes two masks of one type"),
+      _ => label,
     };
     let mut d =
       diagnostics::Diagnostic::error("type::operand", title, ast.span()).with_primary_label(label);
     if let Some(vector) = vector {
-      if [lhs, rhs].iter().any(|t| matches!(t, Ty::Number(..))) {
+      let divides = matches!(op, hir::BinaryOp::Div) && vector.0.is_int();
+      if divides {
+        d = d.with_help(
+          "convert them to floats with `as`, or shift by a power of 2 with `>>`".to_string(),
+        );
+      } else if compares {
+        d = d.with_help(
+          "`a.less(b)` and `a.at_most(b)` give a mask, with an answer for each number".to_string(),
+        );
+      } else if Self::vector_operator(op) && [lhs, rhs].iter().any(|t| matches!(t, Ty::Number(..)))
+      {
         d = d.with_help(format!(
           "make a vector of the number: `{}::splat(...)`",
-          crate::vectors::vector_name(vector)
+          vector_name(vector)
         ));
       }
     }

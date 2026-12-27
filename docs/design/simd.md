@@ -131,8 +131,9 @@ Each is a pull request, and measured before the next.
    - [As built](#step-1-as-built), both are so.
 2. **Built. For each processor,** with `mul_add`, which is the first operation that differs between them. *Done when* that dot product is within 10% of the built-in `dot` from 256 numbers up, it does the same on this processor and both emulated ones, and programs without vectors are the same to the byte.
    - [As built](#step-2-as-built), it is from 1,024 up. At 256 it's 1.6 ns behind.
-3. **Integers and masks,** with overflow, `as`, comparing, wrapping and saturating. And what's left of the table for floats: `of`, `to_array`, `min`, `max`, `abs`, `sqrt`, `min_lane` and `max_lane`,
+3. **Built. Integers and masks,** with overflow, `as`, comparing, wrapping and saturating. And what's left of the table for floats: `of`, `to_array`, `min`, `max`, `abs`, `sqrt`, `min_lane` and `max_lane`,
    and `load` and `store` of `bytes`, which is for vectors of `u8`s.
+   - [As built](#step-3-as-built).
 4. **`dot4`, `dot2`, `lookup`, `interleave`, `swizzle`,** with VNNI. *Done when* the first table's loop is under 250 ns here, and a new benchmark, the 4-bit weights above, is within 10% of Rust with intrinsics and
    `is_x86_feature_detected!`.
 5. **Checks ahead of the loop:** `store`'s (`load`'s are, since step 2), and the overflow of a running sum. `dot4` adds at most 130,560, so 16,000 rounds from 0 can't overflow an `i32`. That's the rule for
@@ -213,6 +214,40 @@ which is nothing but vectors.
 told 8. So structs with vectors are now loaded a field at a time (`vectors::unalign`).
 
 **Tests.** `simd_versions` has functions given and giving vectors in every way there is, and `simd_versions_top` the top level. They do the same on this processor, on one with AVX2 and on an old one. Each safeguard was taken out to see one of them fail.
+
+## Step 3, as built
+
+`std/src/simd.rs` makes 30 types and 6 masks from one table. Only `splat`, `load` and `of` are a leaf for each type. The rest are one for all of them, and the checker works out what each gives (`TyCheck::vector_leaf_ty`).
+
+**How quick it is.** 8,192 numbers, in ns, on a processor with AVX-512. These are the best of a few runs, and vary by 20% or so from one time to another: compare within a row.
+
+| | Vectors | The same, `wrapping_` | A plain loop |
+|---|--:|--:|--:|
+| `a + b`, `i32x16` | 1,454 | 1,283 | 1,020 |
+| `a * b` | 2,227 | 1,694 | |
+| A sum | 492 | 233 | 404 |
+| The largest of `f32`s | 820 | | 17,988 |
+| How often a byte is in `bytes`, `u8x64` | 93 | | 1,067 |
+
+So for adding up integers or arrays of them, the plain loop is as good. `a + b` checks each `store` in the loop, which is for step 5.
+
+**What wasn't in the design:**
+
+- **A mask is an integer,** with a bit for each answer, and not a vector of single bits. Code for each kind of processor would give one of those in its own way. An integer is given alike by all, so a function that's given or gives only masks
+  is no danger. Within a function LLVM makes it the comparison's vector again. The bits past the last answer are always 0, as `==` and `count` read them all.
+- **One mask for each count,** `mask2` to `mask64`, whatever the numbers are.
+- **A sum of integers stops only if the whole doesn't fit.** Checking each step of adding halves would stop at an order that no one wrote.
+- **`+` and `-` of signed integers look at signs,** where LLVM's own check compares twice.
+- **`count()` is at most as many as there are,** which lets the checks of a loop that adds them up go ahead of it.
+- **Counting bits is an instruction** (POPCNT) that a processor is now asked for along with AVX2. All that have the one have the other.
+- **`of` with an array that's written out makes no array.** That took 7 ns, and takes 0.6. With the wrong number of them it's an error of the checker's.
+- **Types after `as` weren't resolved,** as only names of numbers could be there. Now they're looked up as others are.
+- **`xs` in `load` and `store` of `u8`s has no type,** nor do `choose`'s vectors. `[u8] | bytes` would be given as a union, which is slower. The checker says what goes there (`TyCheck::vector_param`).
+
+**What it costs.** 491 programs without vectors are the same as before, but for POPCNT's name where a loop is made for wider processors.
+
+**Tests.** `vectors_stop_where_a_number_does_not_fit` has 612 overflows, or numbers next to one, in the first place, the last and one between, and each on three kinds of processor. `simd_integers`, `simd_small_integers`, `simd_as`, `simd_masks` and
+`simd_bytes` do every operation of every type against the same one number at a time. Besides, 480 random programs gave what a model of them in Python said, on all three. What made those isn't in the repository.
 
 ## Tests
 

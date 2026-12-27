@@ -228,6 +228,7 @@ impl LlvmGenerator<'_> {
       | Kind::Boxed(_)
       | Kind::Map(_)
       | Kind::Channel(_) => Layout::of(Scalar::Pointer),
+      Kind::Mask(count) => Layout::of(Scalar::Int(super::vectors::mask_bits(count))),
       Kind::Vector(num, count) => Layout::of_vector(u64::from(num.bits() / 8 * count)),
       Kind::Array(_) => Layout::of_struct([Scalar::Pointer, Scalar::Int(64)].map(Layout::of)),
       Kind::Object(id) => {
