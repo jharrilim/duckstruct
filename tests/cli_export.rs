@@ -369,6 +369,38 @@ fn run_c_with(
   Command::new(&program).output().unwrap()
 }
 
+/// A library is linked with C of the runtime's, whatever it exports, and has all that uses: with functions that are
+/// only given and give numbers, or that give a string and are given none. The linker says so of a program that uses
+/// the library, where `dlopen` wouldn't till it's called.
+#[test]
+fn a_library_has_all_that_it_uses() {
+  let dir = tempfile::tempdir().unwrap();
+  let libraries = [
+    (
+      "numbers",
+      "export f doubled(n: i32): i32 = n * 2",
+      r#"printf("%d\n", doubled(21));"#,
+      "42\n",
+    ),
+    (
+      "named",
+      r#"export f name(n: i32): string = "n" + n"#,
+      r#"char *s = name(7); printf("%s\n", s); free(s);"#,
+      "n7\n",
+    ),
+  ];
+  for (library, source, uses, prints) in libraries {
+    let built = built_named(dir.path(), library, &[("src/main.ds", source)]);
+    let c = format!(
+      "#include <stdio.h>\n#include <stdlib.h>\n#include \"{library}.h\"\nint main(void) {{ {uses} return 0; }}\n"
+    );
+    let program = format!("use_{library}");
+    let out = run_c_with(dir.path(), &built, &built, library, &program, &c);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), prints);
+  }
+}
+
 /// C holds Duckstruct values as handles, given by results and `out`s, given back, and let
 /// go of with the type's `_free`: nothing's left when the library is unloaded. An `out`
 /// C passes NULL for isn't written, and what it would have been is let go of.

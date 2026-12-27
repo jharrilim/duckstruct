@@ -1,0 +1,127 @@
+// skip-js: `simd` needs a native build
+// Functions with vectors, which are made for each kind of processor and call their own kind: one for another has a
+// vector of more than 128 bits in other registers (docs/design/simd.md).
+use simd::{ f32x4, f32x8, f32x16, f64x4, f64x8 }
+use task::{ channel }
+use thread::{ thread }
+use time::{ sleep }
+
+struct Input { xs: [f32], ys: [f64], n: i32 }
+let input = Input::decode("{
+  \"xs\": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33],
+  \"ys\": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5],
+  \"n\": 1
+}")?
+let (xs, ys, n) = (input.xs, input.ys, input.n)
+
+// Rounded once or twice, these are the same.
+print(f32x8::load(xs, 0).mul_add(f32x8::splat(3), f32x8::load(xs, 1)))
+print(f64x4::load(ys, 0).mul_add(f64x4::load(ys, 1), f64x4::splat(-1)))
+f dot(a: [f32], b: [f32]): f32 {
+  let whole = a.length() / 16
+  let sums = for i in 0..whole |f32x16::splat(0)| |s| f32x16::load(a, i * 16).mul_add(f32x16::load(b, i * 16), s)
+  for i in whole * 16..a.length() |sums.sum()| |s| s + a[i] * b[i]
+}
+print(dot(xs, xs))
+f two(a: [f64]) = {
+  let sums = for i in 0..a.length() / 8 |(f64x8::splat(0), f64x4::splat(1))| |s| {
+    (s.0 + f64x8::load(a, i * 8), f64x4::load(a, i * 8 + 4).mul_add(f64x4::load(a, i * 8), s.1))
+  }
+  (sums.0.sum(), sums.1)
+}
+print(two(ys))
+
+// Given and giving vectors, called from versions and from outside. One calls itself, and others each other.
+f square(v: f32x16): f32x16 = v * v
+f widen(v: f32x4, w: f32x8, x: f32): f32x8 = w * f32x8::splat(v.sum() + x)
+f folded(v: f32x16, n: i32): f32x16 = if n == 0 { v } else { square(folded(v - f32x16::splat(1), n - 1)) + v }
+f outside(xs: [f32], n: i32) = for i in 1..=n |(0f32, 0f32)| |s| {
+  let v = folded(f32x16::load(xs, i), 2)
+  (s.0 + v.sum(), s.1 + widen(f32x4::load(xs, i), f32x8::load(xs, i), 0.5).at(i))
+}
+print(outside(xs, n))
+print(folded(f32x16::load(xs, 0), 1))
+print(widen(f32x4::splat(1), f32x8::load(xs, 5), 1))
+f even(n: i32, v: f64x8): f64 = if n == 0 { v.sum() } else { odd(n - 1, v + f64x8::splat(1)) }
+f odd(n: i32, v: f64x8): f64 = if n == 0 { -v.sum() } else { even(n - 1, v - f64x8::splat(0.5)) }
+f far(n: i32) = for i in 0..2 |0f64| |s| {
+  let v = f64x8::splat(i as f64)
+  s + even(n, v) * 2 + odd(n, v)
+}
+print(far(1000))
+// These go back and forth, by way of one with no vectors.
+f down(n: i32, xs: [f32], sum: f32): f32 {
+  let v = for i in 0..1 |f32x8::splat(0)| |s| s + f32x8::load(xs, n % 8 + i)
+  if n == 0 { sum + v.sum() } else { across(n - 1, xs, sum + v.at(0)) }
+}
+f across(n: i32, xs: [f32], sum: f32): f32 = down(n, xs, sum - 1)
+print(down(2000, xs, 0))
+
+// What's written for them: an array's elements, and their comparing, copying and letting go of.
+struct Point { name: string, at: f32x8 }
+f moved(ps: [Point], by: f32x8) = for p in ps { Point { ...p, at: p.at + by } }
+f replaced(ps: [Point], i: i32, by: f32x8) = ps.set(i, Point { name: ps[i].name + "'", at: by })
+f points(xs: [f32], n: i32) {
+  let ps = for i in 0..3 { Point { name: "p" + i, at: f32x8::load(xs, i) } }
+  let two = moved(ps, f32x8::splat(n as f32))
+  let three = replaced(two, n, two[0].at)
+  (three, two == moved(ps, f32x8::splat(1)), two == three, three.contains(two[2]), ps.push(two[1]).length())
+}
+print(points(xs, n))
+f stored(xs: [f32], n: i32) = {
+  let whole = xs.length() / 8
+  for i in 0..whole |xs| |out| f32x8::load(out, i * 8).mul_add(f32x8::splat(2), f32x8::splat(n as f32)).store(out, i * 8)
+}
+print(stored(xs, n))
+print(xs[0])
+f mapped(xs: [f32], n: i32) {
+  let m: Map<string, f32x8> = for i in 0..10 |[:]| |m| m.set("k" + i, f32x8::load(xs, i))
+  (m.get("k" + n), m.get("none"), for v in m.values() |f32x8::splat(0)| |s| s + v)
+}
+print(mapped(xs, n))
+f any_of(n: i32, v: f32x8): f32x8 | string | f64x8 = if n == 0 { "none" } else if n == 1 { v } else { f64x8::splat(n as f64) }
+f kinds(v: f32x8) = for i in 0..3 { any_of(i, v) }
+print(kinds(f32x8::load(xs, 0)))
+
+// One with more fields than are given in registers, a vector among them.
+struct Model { weights: [f32], scale: f32x16, more: f64x4, name: string, bias: f32, times: i32 }
+f run(m: Model, xs: [f32]): f32 = for i in 0..=m.times |0f32| |s| {
+  let v = f32x16::load(m.weights, i) * m.scale
+  s + v.mul_add(f32x16::load(xs, 0), f32x16::splat(m.bias)).sum()
+}
+f twice(m: Model, xs: [f32]): f32 = run(m, xs) + run(Model { ...m, scale: m.scale + m.scale, times: 0 }, xs)
+let model = Model { weights: xs, scale: f32x16::splat(0.5), more: f64x4::splat(1), name: "m" + n, bias: 1, times: n }
+print((run(model, xs), twice(model, xs)))
+// Two that call each other last, with a new one each time.
+f ping(m: Model, xs: [f32], sum: f32): f32 {
+  let v = for i in 0..2 |m.scale| |s| s + f32x16::load(xs, i)
+  if m.times <= 0 { sum + v.sum() } else { pong(Model { ...m, times: m.times - 1, scale: v }, xs, sum + v.at(0)) }
+}
+f pong(m: Model, xs: [f32], sum: f32): f32 {
+  let v = for i in 0..2 |m.scale| |s| s - f32x16::load(xs, i)
+  if m.times <= 0 { sum - v.sum() } else { ping(Model { ...m, times: m.times - 1, scale: v }, xs, sum - v.at(1)) }
+}
+print(ping(Model { ...model, times: 5 }, xs, 0))
+
+// What a function captures, and functions given to others.
+f over(xs: [f32], go) = for i in 0..xs.length() / 8 |f32x8::splat(0)| |s| s + go(f32x8::load(xs, i * 8))
+f with(xs: [f32], by: f32x8) = over(xs, f(v) = v * by + by)
+print(with(xs, f32x8::load(xs, n)))
+print(over(xs, f(v) = v))
+
+// Tasks and threads there's one kind of, given vectors by functions that are then of one kind too.
+f later(v: f32x8, ms: i32) {
+  sleep(ms).await
+  let sum = for i in 0..3 |v| |s| s + f32x8::splat(square(f32x16::splat(2)).at(i))
+  sum + v
+}
+f started(xs: [f32]) = for i in 0..3 { later(f32x8::load(xs, i), 3 - i) }
+print(for t in started(xs) { t.await })
+f threads(xs: [f32], v: f32x16) = for i in 0..3 { thread(f(_) = square(v) + f32x16::load(xs, i)) }
+print(for t in threads(xs, f32x16::splat(2)) |f32x16::splat(0)| |s| s + t.await)
+f between(xs: [f32], n: i32) {
+  let sent: Channel<f32x8> = channel()
+  sent.send(f32x8::load(xs, n))
+  sent
+}
+print(between(xs, n).recv().await)

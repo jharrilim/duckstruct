@@ -129,12 +129,13 @@ Each is a pull request, and measured before the next.
    With the reference page.
    - *Done when* a dot product written with `f32x16` is at least as quick as the plain loop's best, and AddressSanitizer finds nothing in arrays, structs, boxes, maps' values and tasks of them.
    - [As built](#step-1-as-built), both are so.
-2. **For each processor,** with `mul_add`, which is the first operation that differs between them. *Done when* that dot product is within 10% of the built-in `dot` from 256 numbers up, it does the same on this processor and both emulated ones, and programs without vectors are the same to the byte.
+2. **Built. For each processor,** with `mul_add`, which is the first operation that differs between them. *Done when* that dot product is within 10% of the built-in `dot` from 256 numbers up, it does the same on this processor and both emulated ones, and programs without vectors are the same to the byte.
+   - [As built](#step-2-as-built), it is from 1,024 up. At 256 it's 1.6 ns behind.
 3. **Integers and masks,** with overflow, `as`, comparing, wrapping and saturating. And what's left of the table for floats: `of`, `to_array`, `min`, `max`, `abs`, `sqrt`, `min_lane` and `max_lane`,
    and `load` and `store` of `bytes`, which is for vectors of `u8`s.
 4. **`dot4`, `dot2`, `lookup`, `interleave`, `swizzle`,** with VNNI. *Done when* the first table's loop is under 250 ns here, and a new benchmark, the 4-bit weights above, is within 10% of Rust with intrinsics and
    `is_x86_feature_detected!`.
-5. **Checks ahead of the loop:** `load`'s and `store`'s, and the overflow of a running sum. `dot4` adds at most 130,560, so 16,000 rounds from 0 can't overflow an `i32`. That's the rule for
+5. **Checks ahead of the loop:** `store`'s (`load`'s are, since step 2), and the overflow of a running sum. `dot4` adds at most 130,560, so 16,000 rounds from 0 can't overflow an `i32`. That's the rule for
    [counters](cheaper-checks.md#1-one-check-ahead-of-a-loop), and is worth the 220 to 85 ns.
 6. **ARM's `dotprod`, and VNNI without AVX-512** (Intel's laptops since 2021), each a further copy of only the functions with `dot4`. The second is 380 to 150 ns.
 7. **`matmul` in Duckstruct,** to see whether it can do without `tensor.c`. If it's 5% slower, `tensor.c` stays, and this says why.
@@ -176,6 +177,43 @@ The loop's machine code with `f32x16` is what one would write by hand: four mult
 **Tests.** `simd` does all of every type's operations against the same one number at a time, and `simd_held` has vectors in everything that holds a value. Both, and the rest of the programs with vectors, are run under AddressSanitizer
 (`vectors_use_their_own_memory`), which needed `Compiler::with_address_sanitizer`, as tasks need C that the tests of `codegen` alone don't link. Each safeguard above was taken out to see a test fail.
 
+## Step 2, as built
+
+`mir/versions.rs` makes the versions, before loops are made for wider processors (`mir/wide.rs`), which leaves them alone.
+
+**How quick it is.** The dot product of `f32`s with `mul_add`, in ns, the best of 12 runs on the same kind of processor (AVX-512), with nothing else running:
+
+| Numbers | One sum of `f32x16` | Two | The built-in `dot` |
+|--:|--:|--:|--:|
+| 64 | 6.5 | 6.1 | 3.6 |
+| 256 | 11.3 | 11.8 | 9.7 |
+| 1,024 | 42.9 | 40.7 | 37.5 |
+| 16,384 | 1,206 | 1,207 | 1,197 |
+
+So it's within 10% from 1,024 up, with two sums, and not at 256, which was the aim. The 1.6 ns are for asking which processor it is, and whether the arrays are long enough.
+(This machine is quicker than step 1's: compare within a table.)
+
+**What it costs.** Programs without vectors are the same to the byte: 466 of them. The tests with vectors take 10 to 20% longer to compile (288 ms and not 259 for one with one such loop), and have 1 to 60% more code: the most is `simd`,
+which is nothing but vectors.
+
+**What wasn't in the design:**
+
+- **Only a function with a vector in a loop picks.** Picking is a question and a call, for each call. With `f number(i) = v.at(i)` made three times, LLVM couldn't put it where it's called any more. Others have versions for those of
+  what calls them, and are otherwise as they were.
+- **The top level has versions as a whole,** where the design had its loops taken out into functions. Those can only be simple ones, that read little and stop nowhere.
+- **What the backend writes for itself** (`ds_set_...`, `ds_eq_...`) is given vectors too, so it's written for each kind: `LlvmGenerator::code` says which in its name. Any kind that has a vector somewhere in it counts, as `ds_set_...` is named after its
+  array and is given an element.
+- **`vectors::mixes_kinds` looks over every call** once the program is made. If it found one between two kinds with a vector in registers, the program would be made for any processor, and slower rather than wrong. In a debug build of the compiler, as tests are,
+  it stops there. It found the last point's case.
+- **`load`'s checks go ahead of the loop,** which was for step 5. They were 40% of the time at 256 numbers. `check_ahead` did all of it but take `load` for a function to put where it's called.
+- **What gives a task or a thread a vector of more than 128 bits** has no versions: there's one kind of task.
+- **A dev build has no versions,** as it isn't optimized. So `mul_add` rounds twice there.
+
+**A bug from step 1.** A struct with an `f32x8`, read out of an array, could end the program. LLVM makes a load of a struct whose vector is then taken out a load of the vector alone, and takes that to be at a multiple of 32, though the struct's was
+told 8. So structs with vectors are now loaded a field at a time (`vectors::unalign`).
+
+**Tests.** `simd_versions` has functions given and giving vectors in every way there is, and `simd_versions_top` the top level. They do the same on this processor, on one with AVX2 and on an old one. Each safeguard was taken out to see one of them fail.
+
 ## Tests
 
 - A program for each type and operation, against the same worked out one number at a time, with numbers at both ends of each type, NaN, and infinities. Values come from decoding, so that nothing is worked out while compiling.
@@ -186,8 +224,8 @@ The loop's machine code with `f32x16` is what one would write by hand: four mult
 
 ## What could go wrong
 
-- **Longer to compile, and bigger.** Three of each function with vectors. Only programs that `use simd` pay it, but it should be measured in step 2.
-- **Vectors given between functions that aren't put into each other** have to agree on how, which is why each kind only calls its own. Function values and callbacks need a test of that.
+- **Longer to compile, and bigger.** Three of each function with a vector in a loop, and of what those call. [Measured](#step-2-as-built): some 10 to 20% longer.
+- **Vectors given between functions that aren't put into each other** have to agree on how, which is why each kind only calls its own. `mixes_kinds` looks over every call. Function values are no danger: a call says which function it's of.
 - **What LLVM does with masks** of single bits is good with AVX-512, and with AVX2 only within one function.
 - **Nothing here is measured on ARM.** There, 128 bits are all there is, and so a vector of 512 is four registers of 32.
 

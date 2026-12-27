@@ -82,7 +82,18 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// `kind`'s code, for the names of functions made for it: `n`, `s`, ... for the kinds
   /// that are one thing, and for the rest a letter and a hash of what it's made of
   /// (`o…` for an object, `a…` for an array).
+  ///
+  /// In what's written for wider processors, one with a vector somewhere that those have in other registers says so: a
+  /// function that's given it there isn't the one for any processor (`cpu::widen_helpers`).
   pub(crate) fn code(&self, kind: Kind) -> String {
+    let code = self.code_for_any(kind);
+    match self.written_for.get() {
+      Some(wide) if self.reaches_wide_vector(kind) => code + super::cpu::mark(wide),
+      _ => code,
+    }
+  }
+
+  fn code_for_any(&self, kind: Kind) -> String {
     match kind {
       Kind::Number => "n".to_string(),
       Kind::Num(t) => t.name().to_string(),

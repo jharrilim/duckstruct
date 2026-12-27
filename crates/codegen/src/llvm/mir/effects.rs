@@ -365,16 +365,24 @@ fn of_terminator(term: &Terminator) -> Facts {
 pub(super) fn set_again(program: &Program) -> HashSet<String> {
   let mut once: HashSet<&str> = HashSet::new();
   let mut again: HashSet<String> = HashSet::new();
-  for inst in program.main.blocks.iter().flat_map(|b| &b.insts) {
-    match &inst.op {
-      Op::StoreGlobal(name, _) if once.insert(name) => {}
-      Op::StoreGlobal(name, _) | Op::ReplaceGlobal(name, _) => {
-        again.insert(name.clone());
+  let versions = program.functions.iter();
+  let versions = versions.filter(|f| super::versions::is_top_level(&f.name));
+  for f in versions.chain([&program.main]) {
+    once.clear();
+    for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+      match &inst.op {
+        Op::StoreGlobal(name, _) if once.insert(name) => {}
+        Op::StoreGlobal(name, _) | Op::ReplaceGlobal(name, _) => {
+          again.insert(name.clone());
+        }
+        _ => {}
       }
-      _ => {}
     }
   }
-  let blocks = program.functions.iter().flat_map(|f| &f.blocks);
+  let functions = program.functions.iter();
+  // (Only one of the top level's versions is run, so each sets what the top level would. See `versions`.)
+  let functions = functions.filter(|f| !super::versions::is_top_level(&f.name));
+  let blocks = functions.flat_map(|f| &f.blocks);
   for inst in blocks.flat_map(|b| &b.insts) {
     if let Op::StoreGlobal(name, _) | Op::ReplaceGlobal(name, _) = &inst.op {
       again.insert(name.clone());

@@ -136,6 +136,18 @@ fn add_end(module: &Module) {
   let _ = builder.build_return(None);
 }
 
+/// The source name of the function `llvm_name`, by `names`, which has those of the program's. LLVM names the parts it splits
+/// a function into after it, `f_fetch.resume`, as the backend does its loops, `f_fetch.wide1`.
+pub(crate) fn source_name<T>(llvm_name: &str, names: impl Fn(&str) -> Option<T>) -> Option<T> {
+  let mut name = llvm_name;
+  loop {
+    if let Some(source) = names(name) {
+      return Some(source);
+    }
+    name = name.rsplit_once('.')?.0;
+  }
+}
+
 /// A row for each function `module` has code for.
 fn rows<'ctx>(
   module: &Module<'ctx>,
@@ -158,11 +170,9 @@ fn rows<'ctx>(
     .filter(|f| f.count_basic_blocks() > 0 && kept(f))
   {
     let llvm_name = f.get_name().to_string_lossy().into_owned();
-    // LLVM names the parts it splits a function into after it: `f_fetch.resume`.
-    let base = llvm_name.split('.').next().unwrap_or_default();
-    let (source, top) = match base {
-      "main" => (Some(TOP_LEVEL), true),
-      _ => match source_names.get(base).copied() {
+    let (source, top) = match llvm_name.split('.').next() {
+      Some("main") => (Some(TOP_LEVEL), true),
+      _ => match source_name(&llvm_name, |name| source_names.get(name).copied()) {
         Some(runner) if runner.starts_with(TEST_RUNNER) => (None, true),
         source => (source, false),
       },

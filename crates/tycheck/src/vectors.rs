@@ -20,7 +20,7 @@ pub fn vector_of(ty: &Ty) -> Option<(NumTy, u32)> {
 
 /// Whether a vector has a method of this name.
 pub fn is_vector_method(name: &str) -> bool {
-  matches!(name, "at" | "store" | "sum")
+  matches!(name, "at" | "mul_add" | "store" | "sum")
 }
 
 /// The type and the operation that `simd`'s leaf `name` is of: `__f32x8_load` is `load` of 8 `f32`s.
