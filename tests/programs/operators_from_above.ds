@@ -1,0 +1,27 @@
+// A function above a type's operators can call one below them that uses them.
+struct V { n: i32 }
+f early(x: V, n: i32): V = power(x, n)
+f early_less(x: V, n: i32) = less(x, n)
+f early_free(x, n) = free(x, n)
+impl Mul for V { f mul(self, by: V): V = V { n: self.n * by.n } }
+impl Neg for V { f neg(self): V = V { n: -self.n } }
+impl Compare for V { f compare(self, other: V): i32 = self.n - other.n }
+impl V {
+  f plus(self, n: i32): V = V { n: self.n + n }
+  f pow(self, n: i32): V = power(self, n).plus(1)
+  f least(self, n: i32): V = less(self, n).plus(1)
+}
+f power(x: V, n: i32): V =
+  if n == 0 { V { n: 1 } }
+  else {
+    let half = power(x, n / 2)
+    if n % 2 == 0 { half * half } else { half * half * x }
+  }
+f less(x: V, n: i32): V = if n == 0 { x } else { let next = less(-x, n - 1); if next < x { next } else { x } }
+f free(x, n) = if n == 0 { x * x } else { free(x * x, n - 1) }
+struct Input { n: i32 }
+let t = Input::decode("{\"n\": 3}")?
+print([(V { n: 2 }).pow(t.n), early(V { n: 2 }, t.n), power(V { n: t.n }, 2)])
+print([(V { n: 2 }).least(t.n), early_less(V { n: 2 }, t.n)])
+print([early_free(V { n: 2 }, t.n), early_free(V { n: t.n }, 1)])
+print(early(V { n: 2 }, t.n).n + 1)

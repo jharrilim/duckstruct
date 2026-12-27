@@ -3,7 +3,7 @@
 Status: built, on both backends. Users' docs: the reference page (`site/.../reference/big.md`).
 
 Asked for in [jharrilim/duckstruct#44](https://github.com/jharrilim/duckstruct/issues/44), for a game server's SRP6 login, which needs powers of 256-bit numbers modulo another. It's part of
-[jharrilim/duckstruct#64](https://github.com/jharrilim/duckstruct/issues/64), whose [`Decimal`](decimal.md) is built on it, and whose `Rational` is to be.
+[jharrilim/duckstruct#64](https://github.com/jharrilim/duckstruct/issues/64), whose [`Decimal`](decimal.md) is built on it, as are its [`Rational`](rational.md) and [`BigFloat`](bigfloat.md).
 
 ## Goal
 
@@ -35,7 +35,7 @@ let sent = public.to_le_bytes(32)
 
 - **Multiplying** is limb by limb, and Karatsuba's way from 32 limbs. **Dividing** is Knuth's algorithm D, with the quotient's limbs guessed by multiplying by a reciprocal (Möller and Granlund).
 - **`pow_mod`** takes up to 5 bits of the exponent at a time. Modulo an odd number, its products are Montgomery's. Modulo an even one, each is divided.
-- **`gcd` and `inverse_mod`** are Euclid's algorithm.
+- **`inverse_mod`** is Euclid's algorithm, and **`gcd`** is by Lehmer's way: many of its steps are worked out from the first 64 bits of each number, and done at once.
 - **Text** is made 19 digits at a time in base 10 (as many as a limb holds, in any base).
 
 ## Speed
@@ -50,7 +50,7 @@ Against Go's `math/big`, whose inner loops are written in assembly, on an x86-64
 | Divide, 128,000 bits by 64,000 | 843 µs | 304 µs |
 | `pow_mod`, 256 bits | 13 µs | 17 µs |
 | `pow_mod`, 2,048 bits | 3.2 ms | 2.5 ms |
-| Greatest common divisor, 2,048 bits | 45 µs | 10 µs |
+| Greatest common divisor, 2,048 bits | 9 µs | 10 µs |
 | 100,000 digits to text | 63 ms | 4 ms |
 | 100,000 digits from text | 6 ms | 12 ms |
 
@@ -62,7 +62,7 @@ Against Go's `math/big`, whose inner loops are written in assembly, on an x86-64
 
 ## Later
 
-- **Text by halves,** for numbers of many thousands of digits, and Lehmer's way for `gcd`, which `Rational` will lean on.
+- **Text by halves,** for numbers of many thousands of digits.
 - **`&`, `|`, `^`** and testing a bit, once operators have traits for them.
 - **Whether a number is prime.**
 - **JSON.** It could write a `BigInt` as a number, which JSON allows of any length, but most readers would lose its digits.

@@ -95,6 +95,13 @@ impl TyCheck {
     }
   }
 
+  /// Whether the program has an impl of the operator's trait for the type, wherever it is.
+  fn has_operator_impl(&self, trait_name: &str, ty: &str) -> bool {
+    let ty = ty.split("::").next().unwrap_or(ty);
+    let is = |(of, for_type): &(String, String)| of == trait_name && for_type == ty;
+    self.operator_impls.iter().any(is)
+  }
+
   fn implementation(
     &self,
     scope: &Scope,
@@ -110,6 +117,11 @@ impl TyCheck {
         match self.trait_impl_methods.get(&key) {
           Some(def) => Implementation::Found(*def),
           None if self.is_making(trait_name, name) => Implementation::Making,
+          // A function that's checked ahead can be below the impl, which isn't reached yet.
+          None if !self.checking_ahead.is_empty() && self.has_operator_impl(trait_name, name) => {
+            self.missed_operator.set(true);
+            Implementation::Unknown
+          }
           None => Implementation::None,
         }
       }

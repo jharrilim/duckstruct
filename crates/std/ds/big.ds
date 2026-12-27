@@ -116,6 +116,9 @@ impl BigInt {
   }
 }
 
+// For `bigfloat`: divided by 2 to the power `by`, which is above 0, to the nearest (from halfway, to the even one).
+pub f __near(n: BigInt, by: i32): BigInt = BigInt { digits: __big_near(n.digits, by as f64) }
+
 f __length(n: BigInt, length: i32, name: string): f64 = {
   if __big_sign(n.digits) < 0.0 { __stop("BigInt." + name + " needs a number of 0 or more, not ${n}") }
   let needed = (__big_bits(n.digits) as i32 + 7) / 8

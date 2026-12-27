@@ -402,6 +402,7 @@ register_stdlib! {
     base32 => base32::DESCRIPTOR;
     base64 => base64::DESCRIPTOR;
     big => big::DESCRIPTOR;
+    bigfloat => bigfloat::DESCRIPTOR;
     complex => complex::DESCRIPTOR;
     compress => compress::DESCRIPTOR;
     crypto => crypto::DESCRIPTOR;
@@ -417,6 +418,7 @@ register_stdlib! {
     math => math::DESCRIPTOR;
     mime => mime::DESCRIPTOR;
     random => random::DESCRIPTOR;
+    rational => rational::DESCRIPTOR;
     regex => regex::DESCRIPTOR;
     simd => simd::DESCRIPTOR;
     task => task::DESCRIPTOR;
