@@ -269,7 +269,7 @@ pool_sizes: live=0 allocations=203 bytes=37715
 print_values: live=0 allocations=712 bytes=26937
 products: live=0 allocations=1279 bytes=2466382
 products_and_more: live=0 allocations=189 bytes=15196
-push_in_place: live=0 allocations=364 bytes=13448
+push_in_place: live=0 allocations=460 bytes=17186
 push_in_place_recursive: live=0 allocations=94 bytes=3077
 push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=0 bytes=0
