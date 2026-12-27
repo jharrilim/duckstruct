@@ -84,6 +84,22 @@ that, and the native backend couldn't use integer instructions.
   what `ys` has, and `[300] + bytes` is an error, as `[300, bytes[0]]` is.
   An array of whole and decimal literals only (`[0, 2.5]`) is all decimals, as `0 + 2.5`
   is.
+- **A literal in a branch** is what the other branches give: `if c { 0 } else { big }` is an
+  `i64`, through any more `if`s, `match`es and arrays of literals in them. (Two literals and
+  nothing else are an `i32`, as above.)
+- **A loop that starts from a literal in an array** is of what its body puts beside it:
+  `for .. |[0]| |all| all + ys` gives what `ys` holds, and so does `(0, [0])` with `ys` added
+  to its second part. Starting from a value whose type is known (`[n]`), the array holds both.
+- **A literal beside an unknown** (`f(x) = [1, x]`) is what `x` is in that call. JavaScript has
+  a version of the body for it. LLVM makes it that where it lowers the body for a kind of `x`
+  (`crates/codegen/src/llvm/mir/lower/literals.rs`).
+- **Numbers are equal if their values are**, whatever their types, where a value may be of
+  more than one: `==` on an `i32 | i64`, inside arrays and objects, and as a map's keys.
+  JavaScript's `===` says a `BigInt` never equals a `number`, so it's not used there.
+- **Arithmetic on a union with an `i64` or a `u64`** can't also be on another type: `x + 1` and
+  `x + n` with `x` an `i32 | i64` are errors, as adding an `i32` to an `i64` is, though `x + x`
+  isn't. (An `f64` can't hold every `i64`, and a `BigInt` and a `number` can't be added.) Beside
+  a union with one number type (`string | i64`) a literal is that type.
 - **`number` holds a value as an `f64` does.** A literal given where `number` is written
   (`f(x: number)`, a field, a match case on a `number`) becomes a `number` that keeps its
   value, worked out as a float. Mixing a concrete type with `number` gives `number`, and

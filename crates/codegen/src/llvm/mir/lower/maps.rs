@@ -34,6 +34,11 @@ impl Lowerer<'_, '_> {
     if let Some(v) = vars.iter().flat_map(|(k, v)| [*k, *v]).find(never) {
       return Ok(v);
     }
+    let (key_exprs, value_exprs): (Vec<_>, Vec<_>) = entries.iter().copied().unzip();
+    let (keys, values): (Vec<_>, Vec<_>) = vars.into_iter().unzip();
+    let keys = self.settle_together(b, &key_exprs, keys);
+    let values = self.settle_together(b, &value_exprs, values);
+    let vars: Vec<_> = keys.into_iter().zip(values).collect();
     let parts = vars
       .iter()
       .map(|(k, v)| (b.kind(*k), b.kind(*v)))

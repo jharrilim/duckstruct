@@ -5,6 +5,7 @@
 mod access;
 mod annotations;
 mod arguments;
+mod arms;
 mod carried;
 mod compared;
 mod control;
@@ -304,6 +305,9 @@ pub struct TyCheck {
   /// `[1, 9007199254740993]`, an `i64`), and the flexible literal it was: where the array is
   /// given for one of another number type (`let xs: [u64] = ...`), its elements are that.
   settled_literals: FxHashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
+  /// The conversions of numbers that stay the type they were made: those the program writes
+  /// (`1 as i64`), and those with a name. Others are of a literal, to the type of what it met.
+  kept_casts: FxHashSet<TypedDatabaseIdx>,
   /// The array literals that sets of a declared number type are made from (`[2, 1]` in
   /// `let s: Set<u8> = [2, 1].to_set()`), and that type (see `wanted.rs`).
   wanted_elements: FxHashMap<DatabaseIdx, Ty>,
@@ -617,6 +621,7 @@ impl TyCheck {
       ahead_calls: FxHashMap::default(),
       calls_through_variables: FxHashMap::default(),
       settled_literals: FxHashMap::default(),
+      kept_casts: FxHashSet::default(),
       wanted_elements: FxHashMap::default(),
       wanted_results: FxHashMap::default(),
       carried: FxHashMap::default(),
@@ -1406,6 +1411,10 @@ impl TyCheck {
         }
         if !self.check_host_value(t, ast.span()) {
           return self.ty_db.alloc(TypedExpr::Error);
+        }
+        // (By a name, a literal is of the type that was made: `n` in a case for `6`.)
+        if matches!(self.ty_db.expr(&t), TypedExpr::Cast { .. }) {
+          self.kept_casts.insert(t);
         }
         self.note_use(*expr_idx, t);
         self.note_named_value(scope, t);

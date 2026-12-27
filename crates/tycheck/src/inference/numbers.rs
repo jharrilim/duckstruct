@@ -989,9 +989,7 @@ impl TyCheck {
       (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {
         Ty::array_elements([lhs, rhs].concat())
       }
-      (Ty::Array(lhs), Ty::Array(rhs)) => {
-        Ty::array_of(lhs.element().join(&rhs.element()).unwrap_or(Ty::Generic))
-      }
+      (Ty::Array(lhs), Ty::Array(rhs)) => Ty::array_of(lhs.element().union_of(&rhs.element())),
       _ => Ty::Generic,
     }
   }
@@ -1127,7 +1125,7 @@ impl TyCheck {
     }
   }
 
-  fn array_of_values(&mut self, vals: Vec<TypedDatabaseIdx>) -> TypedDatabaseIdx {
+  pub(super) fn array_of_values(&mut self, vals: Vec<TypedDatabaseIdx>) -> TypedDatabaseIdx {
     let tys = vals.iter().map(|v| self.ty_db.expr(v).ty()).collect();
     self.ty_db.alloc(TypedExpr::Array {
       vals: Some(vals),
@@ -1367,7 +1365,20 @@ impl TyCheck {
         return self.ty_db.alloc(TypedExpr::Error);
       }
     };
-    self.ty_db.alloc(TypedExpr::Cast { expr, ty: value_ty })
+    let cast = self.ty_db.alloc(TypedExpr::Cast { expr, ty: value_ty });
+    self.kept_casts.insert(cast);
+    cast
+  }
+
+  /// Whether `expr` is a number written with no type (`1`), whichever the checker made it for
+  /// what it met.
+  pub fn is_untyped_literal(&self, expr: &TypedDatabaseIdx) -> bool {
+    match self.ty_db.expr(expr) {
+      TypedExpr::Cast { expr: of, .. } => {
+        !self.kept_casts.contains(expr) && self.is_untyped_literal(of)
+      }
+      expr => expr.ty().is_untyped_number(),
+    }
   }
 
   /// `value as f32x8`: a vector of as many numbers, each made another type.

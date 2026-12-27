@@ -470,6 +470,17 @@ impl TyCheck {
       );
       return self.ty_db.alloc(TypedExpr::Error);
     };
+    let bodies: Vec<_> = typed_cases.iter().map(|case| case.body).collect();
+    let settled = self.settle_arms(bodies.clone(), match_span);
+    let ty = match settled == bodies {
+      true => ty,
+      false => {
+        for (case, body) in typed_cases.iter_mut().zip(&settled) {
+          case.body = *body;
+        }
+        self.arms_ty(&settled)
+      }
+    };
     // A flexible number a case gives is the type the cases make, and a literal case is
     // the subject's number type.
     let subject_ty = self.ty_db.expr(&subject).ty();

@@ -457,7 +457,7 @@ impl TyCheck {
     ast: &ast::expr::BinaryExpr,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    let lhs_hir = *lhs_idx;
+    let (lhs_hir, rhs_hir) = (*lhs_idx, *rhs_idx);
     let lhs_idx = self.infer_expr(scope, lhs_idx, module_map);
     // A left side known to decide it (`false && ...`, `true || ...`) is the value, as an
     // `if` whose condition is known is the branch that runs: the right side never runs, so
@@ -536,6 +536,27 @@ impl TyCheck {
         rhs_ty = self.ty_db.expr(&rhs_idx).ty();
       }
     }
+    // Or the one of what the other side may be, if that's one (`r + 1`, `r` an `i64 | string`).
+    if !matches!(op, hir::BinaryOp::And | hir::BinaryOp::Or | hir::BinaryOp::Shl | hir::BinaryOp::Shr) {
+      let lhs_span = ast.lhs().map(|e| e.span()).unwrap_or_else(|| ast.span());
+      let rhs_span = ast.rhs().map(|e| e.span()).unwrap_or_else(|| ast.span());
+      if let Some(t) = Self::only_number(&lhs_ty, &rhs_ty) {
+        rhs_idx = self.convert_number(rhs_idx, t, rhs_span);
+        rhs_ty = self.ty_db.expr(&rhs_idx).ty();
+      } else if let Some(t) = Self::only_number(&rhs_ty, &lhs_ty) {
+        lhs_idx = self.convert_number(lhs_idx, t, lhs_span);
+        lhs_ty = self.ty_db.expr(&lhs_idx).ty();
+      }
+    }
+    // One that may be of some types of number (`r + big`, `r` an `i32 | i64`): each of them.
+    let one_value = matches!(
+      (self.hir_db.get_expr(&lhs_hir), self.hir_db.get_expr(&rhs_hir)),
+      (hir::Expr::VariableRef { var: a, .. }, hir::Expr::VariableRef { var: b, .. }) if a == b
+    );
+    if let Some((a, b)) = Self::numbers_apart(op, &lhs_ty, &rhs_ty).filter(|_| !one_value) {
+      self.push_number_mismatch(a, b, ast);
+      return self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty: Ty::Error });
+    }
     // So are the elements of two arrays, which are one array's.
     if let (hir::BinaryOp::Add, Ty::Array(_), Ty::Array(_)) = (op, &lhs_ty, &rhs_ty) {
       let span = |side: Option<ast::expr::Expr>| side.map(|e| e.span()).unwrap_or_else(|| ast.span());
@@ -545,6 +566,45 @@ impl TyCheck {
     }
     let ty = self.binary_ty(op, lhs_ty, rhs_ty, ast);
     self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty })
+  }
+
+  /// The type of number that `literal`, a number with none written, is beside a value of type
+  /// `ty`, one of some types: the only one it may be a number of, if that can be the literal.
+  fn only_number(ty: &Ty, literal: &Ty) -> Option<NumTy> {
+    let (Ty::Union(members), Ty::Number(from, value)) = (ty, literal) else {
+      return None;
+    };
+    let mut numbers = members.iter().filter_map(Ty::num_ty);
+    let only = numbers.next().filter(|_| from.is_flexible())?;
+    let fits =
+      !only.is_flexible() && only.takes(*from) && value.is_none_or(|v| v.fit(only).is_some());
+    (fits && numbers.all(|t| t == only)).then_some(only)
+  }
+
+  /// The types of number that `lhs <op> rhs` may be given that can't be worked out together, where
+  /// either side is one of some types: an `i64` or a `u64`, which hold more than an `f64` does (and
+  /// are `BigInt`s in JavaScript), and any other. A literal can't be the type of both of those.
+  /// Comparing any two is fine.
+  fn numbers_apart(op: &hir::BinaryOp, lhs: &Ty, rhs: &Ty) -> Option<(NumTy, NumTy)> {
+    use hir::BinaryOp::*;
+    let works_out = matches!(op, Add | Sub | Mul | Div | Rem | BitAnd | BitOr | BitXor);
+    if !works_out || !matches!((lhs, rhs), (Ty::Union(_), _) | (_, Ty::Union(_))) {
+      return None;
+    }
+    let of = |ty: &Ty| -> Vec<NumTy> { ty.members().iter().filter_map(Ty::num_ty).collect() };
+    let (lhs, rhs) = (of(lhs), of(rhs));
+    let is_wide = |t: &NumTy| matches!(t, NumTy::I64 | NumTy::U64);
+    let apart = |a: &NumTy, b: &NumTy| is_wide(a) != is_wide(b) && a.meet(*b).is_none();
+    // What the literal on one side meets.
+    let beside_literal = match (lhs.as_slice(), rhs.as_slice()) {
+      ([literal], others) | (others, [literal]) if literal.is_flexible() => others,
+      _ => &[],
+    };
+    let pairs = lhs.iter().flat_map(|a| rhs.iter().map(move |b| (*a, *b)));
+    let met = beside_literal
+      .iter()
+      .flat_map(|a| beside_literal.iter().map(move |b| (*a, *b)));
+    pairs.chain(met).find(|(a, b)| apart(a, b))
   }
 
   /// A value that doesn't exist used as one: the result of `print` and similar.
