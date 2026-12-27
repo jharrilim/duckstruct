@@ -28,20 +28,22 @@ fn manifest_context_path(cli_path: Option<&PathBuf>) -> Option<PathBuf> {
   cli_path.cloned().or_else(path_from_lsp_document_uri)
 }
 
-fn std_backend_for_check(context: Option<&Path>) -> duckstruct_std::Backend {
+fn std_backends_for_check(context: Option<&Path>) -> Vec<duckstruct_std::Backend> {
+  let js = || vec![duckstruct_std::Backend::Js];
   let Some(from) = context else {
-    return duckstruct_std::Backend::Js;
+    return js();
   };
   let Ok(manifest_dir) = manifest::find_manifest_dir(from) else {
-    return duckstruct_std::Backend::Js;
+    return js();
   };
   let Ok(m) = manifest::load_manifest(&manifest_dir) else {
-    return duckstruct_std::Backend::Js;
+    return js();
   };
-  match m.backend() {
+  let backends = m.backends().into_iter().map(|b| match b {
     ManifestBackend::Js => duckstruct_std::Backend::Js,
     ManifestBackend::Llvm => duckstruct_std::Backend::Llvm,
-  }
+  });
+  backends.collect()
 }
 
 /// Run the check command. Reads from path or stdin, parses, typechecks when parse succeeds,
@@ -79,24 +81,34 @@ pub fn run(path: Option<PathBuf>, json: bool) {
   if parse_result.errors.is_empty() {
     if let Some(root) = Root::cast(parse_result.syntax()) {
       let ctx_path = manifest_context_path(path.as_ref());
-      let std_backend = std_backend_for_check(ctx_path.as_deref());
+      let std_backends = std_backends_for_check(ctx_path.as_deref());
       // Modules are found from the file's own path (and its project's root).
       let file_path = ctx_path.unwrap_or_else(|| PathBuf::from("<stdin>"));
       let project_root = manifest::find_manifest_dir(&file_path).ok();
-      match compile::check_file(
-        root.clone(),
-        &file_path,
-        project_root.as_deref(),
-        std_backend,
-      ) {
-        Ok((tycheck, modules)) => {
-          bundle.extend_bundle(tycheck.diagnostics.bundle.clone());
-          files = modules;
-          // Left as it is, not taken apart piece by piece: the command ends once it has
-          // printed what was found, and an editor waits for that after each change.
-          std::mem::forget(tycheck);
+      for std_backend in std_backends {
+        let checked = compile::check_file(
+          root.clone(),
+          &file_path,
+          project_root.as_deref(),
+          std_backend,
+        );
+        let found = match checked {
+          Ok((tycheck, modules)) => {
+            let found = tycheck.diagnostics.bundle.items.clone();
+            files = modules;
+            // Left as it is, not taken apart piece by piece: the command ends once it has
+            // printed what was found, and an editor waits for that after each change.
+            std::mem::forget(tycheck);
+            found
+          }
+          Err(e) => vec![load_error_diagnostic(&root, &e)],
+        };
+        // What's wrong for both backends is said once.
+        for diagnostic in found {
+          if !bundle.items.contains(&diagnostic) {
+            bundle.push(diagnostic);
+          }
         }
-        Err(e) => bundle.push(load_error_diagnostic(&root, &e)),
       }
     }
   }

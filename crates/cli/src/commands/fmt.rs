@@ -207,13 +207,14 @@ impl Settings {
 }
 
 fn options_of(project: &Path) -> Result<Options, String> {
-  let settings = manifest::load_manifest(project)
-    .and_then(|m| m.fmt_settings())
-    .map_err(|e| {
-      format!(
-        "{}: {e}",
-        project.join(manifest::MANIFEST_FILENAME).display()
-      )
+  let settings =
+    compile::workspace::settings(project, manifest::Manifest::fmt_settings).map_err(|e| {
+      let own = project.join(manifest::MANIFEST_FILENAME);
+      // (A mistake at the top of its workspace says it's there.)
+      match e.contains(manifest::MANIFEST_FILENAME) {
+        true => e,
+        false => format!("{}: {e}", own.display()),
+      }
     })?;
   let defaults = Options::default();
   Ok(Options {

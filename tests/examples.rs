@@ -4,11 +4,11 @@
 use std::path::Path;
 use std::process::Command;
 
-/// `ds` with `args` on `project`, copied so that its output isn't left in the repo.
+/// `ds` with `args` in `project`, copied so that its output isn't left in the repo.
 fn ds(args: &[&str], project: &Path) -> (String, bool) {
   let out = Command::new(env!("CARGO_BIN_EXE_ds"))
     .args(args)
-    .arg(project)
+    .current_dir(project)
     .env("NO_COLOR", "1")
     .env("DUCKSTRUCT_CACHE", project.join("cache"))
     .output()
@@ -58,7 +58,12 @@ fn examples_compile_and_pass_their_tests() {
       name,
       text
     );
-    let (text, ok) = ds(&["test"], &project);
+    // With those of the projects in its folder, where it lists some.
+    let test: &[&str] = match manifest.contains("[workspace]") {
+      true => &["test", "--workspace"],
+      false => &["test"],
+    };
+    let (text, ok) = ds(test, &project);
     assert!(ok, "{}'s tests fail:\n{}", name, text);
     // The largest one's are there to be run.
     assert!(name != "vector-db" || text.contains(" passed"), "{}", text);

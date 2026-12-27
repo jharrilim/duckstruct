@@ -1,6 +1,6 @@
 # Workspaces: several projects in one repository
 
-Status: planned. Nothing here is built yet.
+Status: built, but for what's under "Later". The Workspaces page describes it for users.
 
 ## Goal
 
@@ -60,10 +60,9 @@ ds test --workspace  # every project's tests
 
 What `ds compile` makes is one file to deploy, with the page in it.
 
-## What works already
+## What worked before
 
-Tried on `ec7554b` and `59991c9`. This machine had no LLVM 22, so native programs were only type
-checked; pages were run by Node.
+Tried on `ec7554b` and `59991c9`.
 
 - **Sharing code.** `use shared::{ Todo, label }` works in both programs, through a path dependency.
   A struct in `shared` is written as JSON by the server and read with `Todo::decode` in the page, so
@@ -73,9 +72,9 @@ checked; pages were run by Node.
   `web/src/list.ds`, compiled for it, if that uses nothing of the browser's.
 - **`ds run web`** takes a folder, so choosing a project needs no new flag.
 
-What doesn't:
+What didn't:
 
-| | Now |
+| | Then |
 |---|---|
 | `[workspace]` | Ignored without a word |
 | `use web`, the page's entry file | An error in a native program if it uses `browser`. If it doesn't, its statements run: the page starts in the server |
@@ -158,8 +157,9 @@ The bytes are in the program, so where it's started from doesn't matter. `exampl
 `examples/todo-page`'s output. A program using it gave the same bytes back (by SHA-256), and one with
 a 1 MB literal was checked in 0.05 s. But the checker works values out: it warned that
 `Option::None` can't happen for `web::file("index.js")`, and for an empty file, `body()[0]` was an
-error. Whether a server compiles would depend on what its page last came to. So the module's
-functions get the list from a built-in with a type and no known value, as the standard library's do.
+error. Whether a server compiles would depend on what its page last came to. So in the module each
+literal goes through a built-in, `__artifact(b)`, which gives `b` back and has a type but no known
+value. The number of files does too, as the length of one.
 
 That also means **`ds check` and the editor never build the page**. They need the module's types,
 which are always the same.
@@ -175,18 +175,21 @@ public = "public"
 ```
 
 `ds compile` copies what's in it beside `index.js`, so it's all in one folder to deploy as it is, and
-all in `web::files()`. Two files of one name are an error.
+all in `web::files()`. A file with the name of one that's built is an error, and
+hidden files are left out.
 
 ### How it's built
 
-1. `ds` builds each artifact the program uses, before looking at whether the program's own last build
-   can be used again. The artifact's last build is, if nothing in it has changed.
-2. It's built into the using project's output (`output/artifacts/web/`), not `web/output`: `web` may
-   be a git dependency, whose checkout is shared and not to be written in.
-3. Its files are among what the server's build read, so a change to the page is another build of the
-   server.
+1. The loader builds an artifact when it comes to its `use`, so a program that doesn't use one isn't
+   kept waiting, or stopped by a mistake in it. The artifact's last build is used again if nothing in
+   it has changed.
+2. It's built into the using project's output (`output/artifacts/web-<hash>/`), not `web/output`:
+   `web` may be a git dependency, whose checkout is shared and not to be written in.
+3. What the page's build read is among what the server's build read, in its stamp. So whether the
+   server's last build can be used again is known without building the page, and a change to either is
+   another build. A `public` folder is in the stamp by the names of its files, for one that's added.
 4. `web`'s own dependencies come from the using project's graph and lockfile. (`parse_modules` asks
-   `deps::graph` for the project it's compiling: it's given one instead.)
+   `deps::graph` for the project it's compiling, unless it's given one: `modules::With`.)
 5. Mistakes in the page are shown as the page's, with its paths, and the server isn't built.
 
 A project that comes to need its own artifact is an error that names the projects on the way around.
@@ -275,30 +278,26 @@ kind = "modules"
 
 It's useful outside a workspace too, for a package others use from git.
 
-## Steps
+## Where it is
 
-Each can be merged on its own. Steps 2 and 3 are released together, or projects get lockfiles that
-are then ignored. Artifacts don't need a workspace, so 5 can come before 2.
+| | |
+|---|---|
+| `crates/compile/src/workspace.rs` | which projects are in a workspace, and shared settings |
+| `crates/compile/src/deps.rs` | the lockfile, and `artifact` |
+| `crates/compile/src/artifact.rs` | the module that `use web` gives |
+| `crates/compile/src/public.rs` | a page's other files |
+| `crates/compile/src/lib.rs` | building artifacts (`compile_page`, `artifact`), and `check_module` |
+| `crates/compile/src/fingerprint.rs` | stamps |
+| `crates/cli/src/commands/` | `--workspace`, and `kind = "modules"` |
+| `examples/todo-app` | a page, a server and what they share |
 
-1. **The editor finds the nearest project.** In `dscode/server/src/server.ts`,
-   `duckstructProjectRootForFile` drops its first loop. It's wrong now for any project inside
-   another.
-2. **`[workspace]` is read.** `workspace.rs`, `manifest.rs`, and `--workspace` in
-   `crates/cli/src/commands/`. `[fmt]` and `[profile]` are shared.
-3. **One lockfile.** `deps.rs`, and the stamps in `lib.rs`.
-4. **`kind = "modules"`.** `manifest.rs`, `check.rs`, `test.rs`, `compile.rs`.
-5. **`artifact = "js"`.** `deps.rs` reads it and keeps it in the graph, `modules.rs` gives the made
-   module for the dependency's name, `lib.rs` builds artifacts first, and both backends get the
-   built-in that has the bytes.
-6. **`public`.** `manifest.rs`, `lib.rs`.
-7. **`ds init`** in a workspace. `examples/todo-app`, as at the top of this page. (`tests/examples.rs`
-   looks for `"llvm"` in an example's manifest to know when to skip it, which works, as the top is
-   the server.) The CLI and Modules and Imports pages, and a guide.
+The language server also took the open folder's `duckstruct.toml` before the nearest, which was wrong
+for any project inside another.
 
-### Tests
+## Tests
 
 `tests/cli_workspace.rs`, with repositories made in it as `cli_deps.rs` does, and
-`tests/cli_artifacts.rs`. What's most likely to break:
+`tests/cli_artifacts.rs`. What was most likely to break:
 
 - Building `web` keeps the server's entries in the lockfile, and the other way around.
 - A member whose dependencies are locked and here builds while another member's manifest is broken.
@@ -328,10 +327,3 @@ are then ignored. Artifacts don't need a workspace, so 5 can come before 2.
 - **A top that isn't a project**, as Cargo's virtual workspaces, for a repository with no main one.
 - **Globs** in `members`, and building members at the same time.
 - **Smaller JavaScript**, and compressed copies for a server to send.
-
-## To decide
-
-1. **`artifact = "js"`, or `use web` meaning the build whenever `web` is for the browser and this
-   program isn't?** The second is a word less to write, and the first says what happens.
-2. **`public`, the name and whether it's first.** Without it a server has to hold the page's HTML
-   itself, with `html(200, "...")`.

@@ -4723,6 +4723,10 @@ impl Lowerer<'_, '_> {
             },
           ));
         }
+        // What another project builds to, which only the checker is kept from knowing.
+        ("__artifact", [data]) if is_external => {
+          return self.expect_kind(b, data, scope, Kind::Bytes)
+        }
         // The prelude's `to_fixed`, written with `printf`.
         ("__fixed", [x, places]) if is_external => {
           let x = self.expect_kind(b, x, scope, Kind::Number)?;

@@ -1,0 +1,58 @@
+// What there is to do. The server keeps it and the page shows it, so both have the same rules, and
+// what one sends is what the other reads.
+
+// `id` is an item's own, for as long as the list lasts.
+pub struct Item { id: i32, text: string, done: boolean }
+
+// `next` is the id of the item added next.
+pub struct List { items: [Item], next: i32 }
+
+// What may be done to a list.
+pub enum Change { Added { text: string }, Turned { id: i32 }, Removed { id: i32 } }
+
+pub f empty(): List = List { items: [], next: 0 }
+
+pub f changed(list: List, change: Change): List = match change {
+  Change::Added { text } => {
+    let text = text.trim()
+    if text == "" {
+      list
+    } else {
+      List {
+        items: list.items.push(Item { id: list.next, text, done: false }),
+        next: list.next + 1,
+      }
+    }
+  },
+  Change::Turned { id } => List {
+    ...list,
+    items: for t in list.items { if t.id == id { Item { ...t, done: !t.done } } else { t } },
+  },
+  Change::Removed { id } => List { ...list, items: for t in list.items where t.id != id { t } },
+}
+
+pub f count(list: List): string {
+  let left = list.items.count(f(t) = !t.done)
+  if left == 1 { "1 thing left." } else { "${left} things left." }
+}
+
+test "an item is added, done, and taken away" {
+  let list = changed(empty(), Change::Added { text: " Milk " })
+  let list = changed(list, Change::Added { text: "Bread" })
+  assert(list.items[0].text == "Milk" && count(list) == "2 things left.")
+  let list = changed(list, Change::Turned { id: 0 })
+  assert(list.items[0].done && count(list) == "1 thing left.")
+  let list = changed(list, Change::Removed { id: 1 })
+  assert(list.items.length() == 1 && list.next == 2)
+}
+
+test "nothing isn't an item" {
+  assert(changed(empty(), Change::Added { text: "  " }).items.length() == 0)
+}
+
+test "a change is read as it was written" {
+  match Change::decode(Change::encode(Change::Added { text: "Eggs" })) {
+    Result::Ok { value: Change::Added { text } } => assert(text == "Eggs"),
+    _ => assert(false),
+  }
+}

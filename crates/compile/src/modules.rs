@@ -881,7 +881,7 @@ pub fn load_modules(
     mut modules,
     own_checks,
     failed,
-  } = parse_modules(entry_path, project_root, entry, backend);
+  } = parse_modules(entry_path, project_root, entry, backend, With::default());
   for check in own_checks {
     let (dep, rest) = modules[..=check.module]
       .split_last()
@@ -907,12 +907,13 @@ pub fn load_modules_and_check<T>(
   project_root: Option<&Path>,
   entry: &Root,
   backend: duckstruct_std::Backend,
+  with: With,
   check: impl FnOnce(&hir::Imports, &[LoadedModule]) -> T,
 ) -> Result<(Vec<LoadedModule>, T), LoadError> {
   // As many as there are processors: this thread checks the program. (One, or a place
   // without threads, leaves everything to this one.)
   let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
-  let loaded = parse_modules(entry_path, project_root, entry, backend);
+  let loaded = parse_modules(entry_path, project_root, entry, backend, with);
   check_loaded(loaded, processors - 1, check)
 }
 
@@ -960,6 +961,25 @@ fn check_loaded<T>(
   }
 }
 
+/// The files that a project builds to: each one's path in the folder it's built to, and what's in it.
+pub(crate) type Files = Vec<(String, Vec<u8>)>;
+
+/// Builds the project in a folder, given where packages are.
+pub(crate) type BuildArtifact<'a> =
+  dyn Fn(&Path, &crate::deps::Graph) -> Result<Files, String> + 'a;
+
+/// What a program's modules are loaded with, when it's not only what its project says.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct With<'a> {
+  /// Where its packages are, when it's built for another project to use.
+  pub graph: Option<&'a crate::deps::Graph>,
+  /// Builds the project in a folder, for a program that uses what it builds to. Without it, only
+  /// what that declares is known.
+  pub build: Option<&'a BuildArtifact<'a>>,
+  /// Whether to leave out the modules' own warnings.
+  pub quiet: bool,
+}
+
 /// The modules a program uses, parsed.
 struct Loaded {
   /// What the paths the program's `use`s write name.
@@ -978,13 +998,18 @@ fn parse_modules(
   project_root: Option<&Path>,
   entry: &Root,
   backend: duckstruct_std::Backend,
+  with: With,
 ) -> Loaded {
   // The project's dependencies, as they are on this machine (fetched first, by a build). A
   // problem with them is the problem of a `use` that isn't of a file.
-  let graph = project_root.map(crate::deps::graph);
+  let graph = match with.graph {
+    Some(graph) => Some(Ok(graph.clone())),
+    None => project_root.map(crate::deps::graph),
+  };
   let mut loader = Loader {
     backend,
     project_root,
+    with,
     graph,
     base: project_root
       .map(Path::to_path_buf)
@@ -1036,6 +1061,8 @@ struct OwnCheck {
   /// Errors for the C libraries it names that its package doesn't describe, or what's
   /// wrong with how that does.
   unknown_libraries: Result<Vec<diagnostics::Diagnostic>, String>,
+  /// Whether to leave out its warnings.
+  quiet: bool,
 }
 
 impl OwnCheck {
@@ -1072,7 +1099,10 @@ impl OwnCheck {
         &HumanEmitConfig::from_env(path).with_files(source_files(before)),
       )));
     }
-    let warnings = crate::print_warnings(source, path, &tycheck);
+    let warnings = match self.quiet {
+      true => String::new(),
+      false => crate::print_warnings(source, path, &tycheck),
+    };
     Ok((tycheck, warnings))
   }
 }
@@ -1175,6 +1205,17 @@ pub fn check_file(
   project_root: Option<&Path>,
   backend: duckstruct_std::Backend,
 ) -> Result<(TyCheck, diagnostics::SourceFiles), LoadError> {
+  check_file_with(root, file_path, project_root, backend, With::default())
+}
+
+/// [`check_file`], loading its modules `with` more than its project says.
+pub(crate) fn check_file_with(
+  root: Root,
+  file_path: &Path,
+  project_root: Option<&Path>,
+  backend: duckstruct_std::Backend,
+  with: With,
+) -> Result<(TyCheck, diagnostics::SourceFiles), LoadError> {
   let label = file_path.to_string_lossy();
   let check = |imports: &hir::Imports, modules: &[LoadedModule]| {
     check_linked(
@@ -1187,7 +1228,7 @@ pub fn check_file(
     )
   };
   let (modules, mut tycheck) =
-    load_modules_and_check(file_path, project_root, &root, backend, check)?;
+    load_modules_and_check(file_path, project_root, &root, backend, with, check)?;
   // A mistake in `[libraries]` is a build's to say.
   let unknown = match backend {
     duckstruct_std::Backend::Llvm => {
@@ -1208,6 +1249,7 @@ struct Loader<'a> {
   /// What the program is compiled for, as a standard library module can be different for each.
   backend: duckstruct_std::Backend,
   project_root: Option<&'a Path>,
+  with: With<'a>,
   /// The project's dependencies, or what's wrong with them.
   graph: Option<Result<crate::deps::Graph, String>>,
   /// What a module that needs a name of its own is named from: the project root, or the
@@ -1302,6 +1344,13 @@ impl Loader<'_> {
       }
       None => None,
     };
+    let artifact = graph.and_then(|graph| {
+      let project = graph.artifact(graph.package_of(current_path)?, mod_name)?;
+      Some((project.to_path_buf(), graph.clone()))
+    });
+    if let Some((project, graph)) = artifact {
+      return self.load_artifact(mod_name, &project, &graph);
+    }
     let dep_path = resolve_use(current_path, mod_name, self.project_root, graph)?;
     let canonical = dep_path.canonicalize().unwrap_or_else(|_| dep_path.clone());
     if self.loading.contains(&canonical) {
@@ -1346,6 +1395,7 @@ impl Loader<'_> {
       module: self.modules.len(),
       used_as: String::new(),
       unknown_libraries,
+      quiet: self.with.quiet,
     });
 
     let name = self.name_for(mod_name, &canonical);
@@ -1364,6 +1414,44 @@ impl Loader<'_> {
     });
     self.names.insert(canonical.clone(), name.clone());
     self.loading.remove(&canonical);
+    Ok(name)
+  }
+
+  /// The module `mod_name`, which is what `project` builds to: its name in the linked program.
+  fn load_artifact(
+    &mut self,
+    mod_name: &str,
+    project: &Path,
+    graph: &crate::deps::Graph,
+  ) -> Result<String, String> {
+    // (A project's own modules can be used too, so this isn't by its entry.)
+    let key = project.join("artifact::js");
+    if let Some(name) = self.names.get(&key) {
+      return Ok(name.clone());
+    }
+    let files = self
+      .with
+      .build
+      .map(|build| build(project, graph))
+      .transpose()?;
+    let source = crate::artifact::module(files.as_deref());
+    let syntax = Root::cast(parse(&source).syntax())
+      .ok_or_else(|| format!("Failed to build AST for `{mod_name}`"))?;
+    let imports = self.load_uses(project, &syntax)?;
+    let name = self.name_for(mod_name, &key);
+    self.modules.push(LoadedModule {
+      name: name.clone(),
+      tycheck: None,
+      syntax,
+      imports,
+      warnings: String::new(),
+      file: diagnostics::SourceFile {
+        path: format!("artifact::{mod_name}"),
+        source,
+        uri: None,
+      },
+    });
+    self.names.insert(key, name.clone());
     Ok(name)
   }
 
@@ -3155,7 +3243,7 @@ mod own_check_tests {
       shown(load_modules(&entry, None, &root, backend).map(|(_, modules)| modules));
     for helpers in [0, 1, 2, 5] {
       let checked = Cell::new(false);
-      let loaded = parse_modules(&entry, None, &root, backend);
+      let loaded = parse_modules(&entry, None, &root, backend, With::default());
       let result = check_loaded(loaded, helpers, |imports, modules| {
         checked.set(true);
         let tests = hir::Tests::LeftOut;

@@ -33,8 +33,11 @@ enum Command {
   /// Compile a Duckstruct file or project to the target language (JS by default, or from manifest).
   #[command(visible_aliases = ["c", "build"])]
   Compile {
-    /// Path to a .duck file or project directory to compile
-    path: PathBuf,
+    /// A .ds file or a project directory (default: the current project)
+    path: Option<PathBuf>,
+    /// Every project in the workspace: the one whose `[workspace]` lists the others, and those
+    #[arg(long, conflicts_with = "path")]
+    workspace: bool,
     /// Build with the dev profile, quick to compile, into `llvm-dev` beside the release build
     #[arg(long)]
     dev: bool,
@@ -92,6 +95,9 @@ enum Command {
   Test {
     /// A .ds file, or a directory for every one in it (default: the current project)
     path: Option<PathBuf>,
+    /// The tests of every project in the workspace, not only the current one's
+    #[arg(long, conflicts_with = "path")]
+    workspace: bool,
     /// Build for `js` (run by Node) or `llvm`, rather than what the project says
     #[arg(long, value_name = "BACKEND")]
     target: Option<Backend>,
@@ -340,6 +346,7 @@ pub fn run() -> Result<()> {
 
   if let Some(Command::Test {
     path,
+    workspace,
     target,
     release,
     incremental,
@@ -350,6 +357,7 @@ pub fn run() -> Result<()> {
   {
     let options = commands::test::Options {
       path,
+      workspace,
       target,
       profile: profile(release),
       incremental,
@@ -362,13 +370,14 @@ pub fn run() -> Result<()> {
 
   if let Some(Command::Compile {
     path,
+    workspace,
     dev,
     debug,
     incremental,
   }) = args.command
   {
     let profile = if dev { Profile::Dev } else { Profile::Release };
-    if !commands::compile::run(path, profile, incremental, debug) {
+    if !commands::compile::run(path, workspace, profile, incremental, debug) {
       std::process::exit(1);
     }
     return Ok(());

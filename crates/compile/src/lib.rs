@@ -1,3 +1,4 @@
+mod artifact;
 mod cache;
 pub mod deps;
 mod fingerprint;
@@ -10,7 +11,9 @@ pub mod manifest;
 pub use cache::run_dir;
 mod modules;
 mod packages;
+mod public;
 mod workers;
+pub mod workspace;
 /// Loading a program's modules and checking it linked with them (docs/design/modules.md).
 pub use modules::{
   check_file, check_linked, load_module_tree, load_modules, source_files, LoadError, LoadedModule,
@@ -57,6 +60,18 @@ fn print_warnings_with(
   tycheck: &TyCheck,
   files: diagnostics::SourceFiles,
 ) -> String {
+  let rendered = rendered_warnings(source, file_label, tycheck, files);
+  eprint!("{}", rendered);
+  rendered
+}
+
+/// The warnings of a check that found no errors, rendered: empty without any.
+fn rendered_warnings(
+  source: &str,
+  file_label: &str,
+  tycheck: &TyCheck,
+  files: diagnostics::SourceFiles,
+) -> String {
   let bundle = &tycheck.diagnostics.bundle;
   if !bundle
     .items
@@ -65,13 +80,11 @@ fn print_warnings_with(
   {
     return String::new();
   }
-  let rendered = emit_human_string(
+  emit_human_string(
     source,
     bundle,
     &HumanEmitConfig::from_env(file_label).with_files(files),
-  );
-  eprint!("{}", rendered);
-  rendered
+  )
 }
 
 fn format_tycheck_errors(source: &str, file_label: &str, tycheck: &TyCheck) -> String {
@@ -229,12 +242,16 @@ fn named_by_package(
   own: Vec<String>,
   modules: &[modules::LoadedModule],
   root: Option<&Path>,
+  graph: Option<&deps::Graph>,
   named: fn(&Root) -> Vec<(String, syntax::TextRange)>,
 ) -> Vec<(Option<std::path::PathBuf>, Vec<String>)> {
   let mut out = vec![(root.map(Path::to_path_buf), own)];
-  let graph = root.and_then(|root| deps::graph(root).ok());
+  let own_graph = match graph {
+    Some(_) => None,
+    None => root.and_then(|root| deps::graph(root).ok()),
+  };
+  let graph = graph.or(own_graph.as_ref());
   for m in modules.iter().filter(|m| m.file.uri.is_some()) {
-    let graph = graph.as_ref();
     let package = graph.and_then(|g| g.package_of(Path::new(&m.file.path)));
     let names = named(&m.syntax).into_iter().map(|(n, _)| n).collect();
     out.push((package.or(root).map(Path::to_path_buf), names));
@@ -304,6 +321,35 @@ struct Output {
   library: Option<String>,
   /// JavaScript only: what the project says the program is, where it says so.
   is_worker: Option<bool>,
+  /// When it's built for another project to use: that one's.
+  user: Option<User>,
+}
+
+/// The project that another is built for (`artifact = "js"` in its `[dependencies]`).
+#[derive(Clone)]
+struct User {
+  /// Where packages are, for it and those it depends on.
+  graph: deps::Graph,
+  /// The folder that what it uses is built in.
+  artifacts: std::path::PathBuf,
+  /// The projects being built, each for the one before.
+  within: Vec<std::path::PathBuf>,
+}
+
+/// What [`Compiler::compile_to`] built, or found built.
+struct Compiled {
+  built: std::path::PathBuf,
+  wrote: Vec<std::path::PathBuf>,
+  /// The files that decide whether it can be used again, if they're known.
+  read: Option<Vec<fingerprint::Read>>,
+}
+
+/// What a project for JavaScript builds to.
+struct Page {
+  /// Each file's path in the folder it's built to.
+  files: Vec<std::path::PathBuf>,
+  /// As [`Compiled::read`].
+  read: Option<Vec<fingerprint::Read>>,
 }
 
 /// What a build did, for its fingerprint.
@@ -319,6 +365,8 @@ struct Build {
   /// The files of the C libraries it linked: their sources, the headers those include,
   /// and their objects.
   library_files: Vec<std::path::PathBuf>,
+  /// What the projects whose build it uses read, if that's known.
+  artifacts: Option<Vec<fingerprint::Read>>,
   /// Its warnings, rendered.
   warnings: String,
 }
@@ -411,6 +459,38 @@ pub fn resolve_entry_and_project_root(
   }
 }
 
+/// Checks the file at `path`, of a project of modules (`kind = "modules"`) in `project`, for
+/// `backend`: what `ds compile` does with one, as there's nothing to write. Gives its warnings, or its
+/// mistakes, rendered.
+pub fn check_module(
+  path: &Path,
+  project: &Path,
+  backend: manifest::Backend,
+) -> Result<String, String> {
+  let source = std::fs::read_to_string(path)
+    .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
+  let label = path.to_string_lossy();
+  let parsed = parse(&source);
+  if !parsed.errors.is_empty() {
+    return Err(format_parse_errors(&source, &label, &parsed.errors));
+  }
+  let root = Root::cast(parsed.syntax()).ok_or("Failed to generate AST from source")?;
+  let backend = match backend {
+    manifest::Backend::Js => duckstruct_std::Backend::Js,
+    manifest::Backend::Llvm => duckstruct_std::Backend::Llvm,
+  };
+  // (The modules' own warnings are said of each.)
+  let with = modules::With {
+    quiet: true,
+    ..Default::default()
+  };
+  let (tycheck, files) = modules::check_file_with(root, path, Some(project), backend, with)?;
+  if tycheck.diagnostics.has_errors() {
+    return Err(format_tycheck_errors_with(&source, &label, &tycheck, files));
+  }
+  Ok(rendered_warnings(&source, &label, &tycheck, files))
+}
+
 impl Default for Compiler {
   fn default() -> Self {
     Self::new()
@@ -447,7 +527,7 @@ impl Compiler {
   fn debug_info(&self, project_root: Option<&Path>) -> Result<manifest::DebugInfo, String> {
     match project_root {
       _ if self.debug => Ok(manifest::DebugInfo::Full),
-      Some(root) => manifest::load_manifest(root)?.debug_info(self.profile),
+      Some(root) => workspace::settings(root, |m| m.debug_info(self.profile)),
       None => Ok(manifest::DebugInfo::None),
     }
   }
@@ -465,7 +545,7 @@ impl Compiler {
   #[cfg_attr(not(feature = "llvm"), allow(dead_code))]
   fn opt_level(&self, project_root: Option<&Path>) -> Result<codegen::OptLevel, String> {
     match project_root {
-      Some(root) => manifest::load_manifest(root)?.opt_level(self.profile),
+      Some(root) => workspace::settings(root, |m| m.opt_level(self.profile)),
       None => Ok(self.profile.default_opt_level()),
     }
   }
@@ -715,6 +795,12 @@ impl Compiler {
         TargetLang::Llvm => (entry_path.with_extension("ll"), false, None),
       },
     };
+    if let (Some(root), TargetLang::Javascript) = (&project_root, target) {
+      let folder = path.parent().unwrap_or(Path::new(""));
+      return self
+        .compile_page(entry_path, root, folder, None)
+        .map(|_| ());
+    }
     let output = Output {
       path,
       executable: link.then(|| name.unwrap_or_else(|| "index".to_string())),
@@ -722,29 +808,126 @@ impl Compiler {
       tests: false,
       library,
       is_worker: None,
+      user: None,
     };
-    let workers = match (&project_root, target) {
-      (Some(root), TargetLang::Javascript) => workers::workers(root)?,
-      _ => Default::default(),
-    };
-    let folder = output.path.parent().unwrap_or(Path::new("")).to_path_buf();
-    let output = Output {
-      is_worker: (!workers.is_empty()).then_some(false),
-      ..output
-    };
-    self.compile_to(entry_path, project_root.clone(), target, output)?;
-    for (name, file) in workers {
+    self
+      .compile_to(entry_path, project_root, target, output)
+      .map(|_| ())
+  }
+
+  /// Compiles the project in `root`, which is for JavaScript, to `folder`: its program, its
+  /// `[workers]`, and what's in its `public` folder. When it's for another project (`user`), without
+  /// saying what it wrote.
+  fn compile_page(
+    &self,
+    entry_path: std::path::PathBuf,
+    root: &Path,
+    folder: &Path,
+    user: Option<User>,
+  ) -> Result<Page, String> {
+    let workers = workers::workers(root)?;
+    let public = public::folder(&manifest::load_manifest(root)?, root)?;
+    let is_worker = (!workers.is_empty()).then_some(false);
+    let programs = std::iter::once(("index".to_string(), entry_path, is_worker)).chain(
+      workers
+        .into_iter()
+        .map(|(name, file)| (name, file, Some(true))),
+    );
+    let mut files: Vec<std::path::PathBuf> = Vec::new();
+    let mut read = Some(Vec::new());
+    for (name, file, is_worker) in programs {
       let output = Output {
         path: folder.join(format!("{name}.js")),
         executable: None,
-        quiet: false,
+        quiet: user.is_some(),
         tests: false,
         library: None,
-        is_worker: Some(true),
+        is_worker,
+        user: user.clone(),
       };
-      self.compile_to(file, project_root.clone(), target, output)?;
+      let target = TargetLang::Javascript;
+      let compiled = self.compile_to(file, Some(root.to_path_buf()), target, output)?;
+      let from = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+      for path in &compiled.wrote {
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.clone());
+        let inside = path.strip_prefix(&from).unwrap_or(&path).to_path_buf();
+        // (Two of its programs can use one package.)
+        if !files.contains(&inside) {
+          files.push(inside);
+        }
+      }
+      match (&mut read, compiled.read) {
+        (Some(all), Some(more)) => all.extend(more),
+        _ => read = None,
+      }
     }
-    Ok(())
+    if let Some(public) = public {
+      let failed = |path: &Path, e: std::io::Error| format!("{}: {}", path.display(), e);
+      let named = public::files(&public).map_err(|e| failed(&public, e))?;
+      let mut also = vec![fingerprint::Read::folder(&public, &named)];
+      for name in named {
+        let from = public.join(&name);
+        if files.contains(&name) {
+          return Err(format!(
+            "{} has the name of a file that the project is built to: call it something else",
+            from.display()
+          ));
+        }
+        let to = folder.join(&name);
+        let text = std::fs::read(&from).map_err(|e| failed(&from, e))?;
+        std::fs::create_dir_all(to.parent().unwrap_or(folder)).map_err(|e| failed(&to, e))?;
+        std::fs::write(&to, &text).map_err(|e| failed(&to, e))?;
+        if user.is_none() {
+          println!("{} => {}", from.display(), to.display());
+        }
+        also.push(fingerprint::Read::new(&from, &text));
+        files.push(name);
+      }
+      if let Some(all) = &mut read {
+        all.extend(also);
+      }
+    }
+    Ok(Page { files, read })
+  }
+
+  /// What the project in `project` builds to, for the one `user` says: its files, and what decides
+  /// whether they can be used again.
+  fn artifact(
+    &self,
+    project: &Path,
+    user: User,
+  ) -> Result<(modules::Files, Option<Vec<fingerprint::Read>>), String> {
+    if user.within.iter().any(|p| p == project) {
+      let names: Vec<String> = user
+        .within
+        .iter()
+        .map(|p| p.as_path())
+        .chain([project])
+        .map(|p| p.display().to_string())
+        .collect();
+      return Err(format!(
+        "a project can't be built with what it builds to in it: {}",
+        names.join(", which uses ")
+      ));
+    }
+    // From the current directory, for its mistakes to be shown so.
+    let here = std::env::current_dir().and_then(|here| here.canonicalize());
+    let project = here
+      .ok()
+      .and_then(|here| project.strip_prefix(here).ok())
+      .filter(|inside| !inside.as_os_str().is_empty())
+      .unwrap_or(project);
+    let entry = project.join(manifest::load_manifest(project)?.entrypoint);
+    let folder = user.artifacts.join(cache::named(project));
+    let page = self.compile_page(entry, project, &folder, Some(user))?;
+    let mut files = Vec::new();
+    for name in page.files {
+      let path = folder.join(&name);
+      let body = std::fs::read(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+      let parts: Vec<_> = name.iter().map(|part| part.to_string_lossy()).collect();
+      files.push((parts.join("/"), body));
+    }
+    Ok((files, page.read))
   }
 
   /// Compiles a program to be run from `dir`, without saying what it wrote: gives the
@@ -780,11 +963,20 @@ impl Compiler {
   ) -> Result<std::path::PathBuf, String> {
     // A library's tests are a program, but the library isn't one to run.
     if let (false, Some(root)) = (tests, &project_root) {
-      if manifest::load_manifest(root)?.is_library()? {
-        return Err(
-          "this project is a library (`kind = \"library\"` under `[target]`): C loads it, so it isn't run. Build it with `ds build`, or test it with `ds test`"
-            .to_string(),
-        );
+      match manifest::load_manifest(root)?.kind()? {
+        manifest::Kind::Program => {}
+        manifest::Kind::Library => {
+          return Err(
+            "this project is a library (`kind = \"library\"` under `[target]`): C loads it, so it isn't run. Build it with `ds build`, or test it with `ds test`"
+              .to_string(),
+          )
+        }
+        manifest::Kind::Modules => {
+          return Err(
+            "this project is modules for others to use (`kind = \"modules\"` under `[target]`), so it isn't run. Test it with `ds test`"
+              .to_string(),
+          )
+        }
       }
     }
     let output = Output {
@@ -797,8 +989,11 @@ impl Compiler {
       tests,
       library: None,
       is_worker: None,
+      user: None,
     };
-    self.compile_to(entry_path, project_root, target, output)
+    self
+      .compile_to(entry_path, project_root, target, output)
+      .map(|compiled| compiled.built)
   }
 
   /// Compiles a program to `output`, giving what there is to run: its JavaScript, its
@@ -811,7 +1006,7 @@ impl Compiler {
     project_root: Option<std::path::PathBuf>,
     target: TargetLang,
     output: Output,
-  ) -> Result<std::path::PathBuf, String> {
+  ) -> Result<Compiled, String> {
     let opt_level = match target {
       TargetLang::Llvm => Some(self.opt_level(project_root.as_deref())?),
       TargetLang::Javascript => None,
@@ -819,6 +1014,10 @@ impl Compiler {
     let debug = match target {
       TargetLang::Llvm => self.debug_info(project_root.as_deref())?,
       TargetLang::Javascript => manifest::DebugInfo::None,
+    };
+    let top = match &project_root {
+      Some(root) => workspace::root_of(root)?,
+      None => None,
     };
     let builds = self.build_cache.as_deref().and_then(|cache| {
       // A program linked by another C compiler (one upgraded, say) is another build: the
@@ -840,7 +1039,7 @@ impl Compiler {
         matches!(target, TargetLang::Llvm),
         &output.path,
         &output.executable,
-        output.tests,
+        (output.tests, output.is_worker),
         (
           self.memory_report,
           (self.address_sanitizer, self.thread_sanitizer),
@@ -850,7 +1049,8 @@ impl Compiler {
           self.incremental_from,
         ),
         opt_level,
-        debug,
+        // (What's locked, and settings, are those of the top of its workspace.)
+        (debug, &top),
         // Warnings are given again as they were rendered.
         std::env::var_os("NO_COLOR").is_some(),
         linker,
@@ -861,7 +1061,11 @@ impl Compiler {
     let Some(builds) = builds else {
       return self
         .build_to(entry_path, project_root, target, output, opt_level, debug)
-        .map(|b| b.built);
+        .map(|b| Compiled {
+          built: b.built,
+          wrote: b.wrote,
+          read: None,
+        });
     };
     let quiet = output.quiet;
     if let Some(reused) = builds.reusable() {
@@ -876,7 +1080,11 @@ impl Compiler {
           shown.display()
         );
       }
-      return Ok(reused.built);
+      return Ok(Compiled {
+        built: reused.built,
+        wrote: reused.wrote,
+        read: Some(reused.read),
+      });
     }
     builds.forget();
     // The manifest says where to build, and what: read before building, so that a change
@@ -888,29 +1096,37 @@ impl Compiler {
     });
     let entry = entry_path.clone();
     let root = project_root.clone();
+    let users_graph = output.user.as_ref().map(|user| user.graph.clone());
     let build = self.build_to(entry_path, project_root, target, output, opt_level, debug)?;
+    // Without everything it read there's nothing to say the build is the same.
+    let unknown = |build: Build| {
+      Ok(Compiled {
+        built: build.built,
+        wrote: build.wrote,
+        read: None,
+      })
+    };
     // Which files the dependencies' modules are depends on their manifests and the lockfile.
     let mut package_files: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
     if let Some(root) = &root {
-      let Ok(graph) = deps::graph(root) else {
-        return Ok(build.built);
+      let graph = match users_graph {
+        Some(graph) => Ok(graph),
+        None => deps::graph(root),
       };
-      let lock = root.join(deps::LOCK_FILENAME);
-      let packages = graph
-        .package_roots()
-        .map(|p| p.join(manifest::MANIFEST_FILENAME));
-      for path in packages.chain(lock.exists().then_some(lock)) {
+      let Ok(graph) = graph else {
+        return unknown(build);
+      };
+      for path in graph.files() {
         match std::fs::read(&path) {
           Ok(text) => package_files.push((path, text)),
-          Err(_) => return Ok(build.built),
+          Err(_) => return unknown(build),
         }
       }
     }
     let mut read: Vec<(&Path, &[u8])> = vec![(&entry, build.source.as_bytes())];
     match &manifest {
       Some((path, Ok(text))) => read.push((path, text)),
-      // Without it there's nothing to say the build is the same.
-      Some((_, Err(_))) => return Ok(build.built),
+      Some((_, Err(_))) => return unknown(build),
       None => {}
     }
     read.extend(
@@ -928,13 +1144,25 @@ impl Compiler {
     for path in &build.library_files {
       match std::fs::read(path) {
         Ok(text) => library_files.push((path.as_path(), text)),
-        Err(_) => return Ok(build.built),
+        Err(_) => return unknown(build),
       }
     }
     read.extend(library_files.iter().map(|(p, t)| (*p, t.as_slice())));
+    let mut read: Vec<fingerprint::Read> = read
+      .into_iter()
+      .map(|(path, text)| fingerprint::Read::new(path, text))
+      .collect();
+    match &build.artifacts {
+      Some(theirs) => read.extend(theirs.iter().cloned()),
+      None => return unknown(build),
+    }
     let wrote: Vec<&Path> = build.wrote.iter().map(|p| p.as_path()).collect();
     builds.record(&read, &wrote, &build.built, &build.warnings);
-    Ok(build.built)
+    Ok(Compiled {
+      built: build.built,
+      wrote: build.wrote,
+      read: Some(read),
+    })
   }
 
   /// Builds a program to `output`, as [`Compiler::compile_to`], every time.
@@ -994,13 +1222,42 @@ impl Compiler {
     };
     // The program, linked with the modules it uses (none, often) and checked as one.
     let label = entry_path.to_string_lossy();
+    // Projects whose build it uses are built as they're come to.
+    let artifacts = std::cell::RefCell::new(Some(Vec::new()));
+    let build_artifact = |project: &Path, graph: &deps::Graph| {
+      let root = project_root.as_deref().unwrap_or(Path::new("."));
+      let mut user = match &output.user {
+        Some(user) => user.clone(),
+        None => User {
+          graph: graph.clone(),
+          artifacts: cache::output_dir(root)?.join("artifacts"),
+          within: Vec::new(),
+        },
+      };
+      user.within.push(deps::absolute(root));
+      let (files, read) = self.artifact(project, user)?;
+      let mut all = artifacts.borrow_mut();
+      match (all.as_mut(), read) {
+        (Some(all), Some(read)) => all.extend(read),
+        _ => *all = None,
+      }
+      Ok(files)
+    };
+    let users_graph = output.user.as_ref().map(|user| &user.graph);
+    let with = modules::With {
+      graph: users_graph,
+      build: Some(&build_artifact),
+      quiet: false,
+    };
     let (deps, mut checked) = modules::load_modules_and_check(
       &entry_path,
       project_root.as_deref(),
       &ast,
       std_backend,
+      with,
       |imports, deps| modules::check_linked(ast.clone(), &label, imports, deps, std_backend, tests),
     )?;
+    let artifacts = artifacts.take();
     let deps = Built::new(deps, self);
     // The project's own modules, by name with their files: a library's header declares
     // what each exports under it.
@@ -1087,6 +1344,7 @@ impl Compiler {
       source: read,
       modules,
       library_files,
+      artifacts,
       warnings,
     };
     let global_external_fns = duckstruct_std::external_functions_for_backend(std_backend);
@@ -1094,7 +1352,7 @@ impl Compiler {
     match target {
       TargetLang::Javascript => {
         let (mut js, needs_a_page) = js_program(&tycheck, &global_external_fns);
-        if needs_a_page && output.quiet && !output.tests {
+        if needs_a_page && output.quiet && !output.tests && output.user.is_none() {
           return Err(format!(
             "{} uses the page it's in, so only a page can run it. Build it with `ds build` (or `ds compile`, for a file on its own), and load the JavaScript in a page: <script type=\"module\" src=\"index.js\"></script>",
             entry_path.display()
@@ -1104,7 +1362,13 @@ impl Compiler {
         let (mut read, mut written) = (Vec::new(), vec![output_path.clone()]);
         if !output.tests {
           let own = packages::named(&ast).into_iter().map(|(n, _)| n).collect();
-          let named = named_by_package(own, &deps, project_root.as_deref(), packages::named);
+          let named = named_by_package(
+            own,
+            &deps,
+            project_root.as_deref(),
+            users_graph,
+            packages::named,
+          );
           let folder = output_path.parent().unwrap_or(Path::new("."));
           let (imports, files, copies) = packages::imports(&packages::used(&named)?, folder)?;
           js.insert_str(0, &imports);
@@ -1146,7 +1410,7 @@ impl Compiler {
             cache: cache.join("units"),
             libraries: deps
               .iter()
-              .filter(|m| m.file.uri.is_none())
+              .filter(|m| m.file.path.starts_with("std::"))
               .map(|m| m.name.clone())
               .collect(),
             least: self.incremental_from,
@@ -1197,6 +1461,7 @@ impl Compiler {
           program_libraries,
           &deps,
           project_root.as_deref(),
+          users_graph,
           libraries::named,
         );
         let foreign = libraries::used(&named_libraries)?;
