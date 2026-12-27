@@ -344,6 +344,9 @@ pub struct Compiler {
   /// LLVM only: see `LlvmGenerator::with_wide_loops`.
   #[cfg(feature = "llvm")]
   wide_loops: codegen::llvm::WideLoops,
+  /// LLVM only: see `LlvmGenerator::with_processor`.
+  #[cfg(feature = "llvm")]
+  processor: Option<u32>,
   /// The process ends once the compile does: see [`Compiler::exiting_after`].
   exiting_after: bool,
   /// What the build is for, which picks how much it's optimized: see
@@ -429,6 +432,8 @@ impl Compiler {
       incremental_from: None,
       #[cfg(feature = "llvm")]
       wide_loops: Default::default(),
+      #[cfg(feature = "llvm")]
+      processor: None,
       exiting_after: false,
       profile: manifest::Profile::Release,
       debug: false,
@@ -546,6 +551,13 @@ impl Compiler {
   #[cfg(feature = "llvm")]
   pub fn with_wide_loops(mut self, wide_loops: codegen::llvm::WideLoops) -> Self {
     self.wide_loops = wide_loops;
+    self
+  }
+
+  /// LLVM only: the kind of processor that a program takes it that it's on, by its number in `cpu.c`. For tests.
+  #[cfg(feature = "llvm")]
+  pub fn with_processor(mut self, processor: u32) -> Self {
+    self.processor = Some(processor);
     self
   }
 
@@ -833,7 +845,7 @@ impl Compiler {
       #[cfg(not(feature = "llvm"))]
       let wide_loops = "";
       #[cfg(feature = "llvm")]
-      let wide_loops = format!("{:?}", self.wide_loops);
+      let wide_loops = format!("{:?} {:?}", self.wide_loops, self.processor);
       let how = (
         &entry_path,
         &project_root,
@@ -1158,6 +1170,7 @@ impl Compiler {
           .with_address_sanitizer(self.address_sanitizer)
           .with_thread_sanitizer(self.thread_sanitizer)
           .with_wide_loops(self.wide_loops)
+          .with_processor(self.processor)
           .with_opt_level(opt_level)
           // The standard library's sources, and the prelude, beside the build: in
           // `index-sources` beside `index.ll`.

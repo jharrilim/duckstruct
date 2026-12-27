@@ -1,0 +1,50 @@
+// skip-js: `simd` needs a native build
+// Functions with a `dot4` have a version more than others with vectors do, and call each other whichever they are.
+use simd::{ i8x32, i32x8, u8x32 }
+
+struct Input { n: i32, xs: [i32] }
+let input = Input::decode("{\"n\": 9, \"xs\": [3, 1, 4, 1, 5, 9, 2, 6]}")?
+let n = input.n
+struct Two { sums: i32x8, count: i32 }
+
+// Given a vector and giving one, without a `dot4`. (By recursion, so that each is called.)
+f turned(v: i32x8, times: i32): i32x8 = if times == 0 { v } else { turned(v.swizzle([7, 0, 1, 2, 3, 4, 5, 6]), times - 1) + i32x8::splat(1) }
+// With one, calling the one without, and itself.
+f folded(xs: u8x32, ys: i8x32, times: i32): i32x8 {
+  let sums = turned(xs.dot4(ys), times)
+  if times == 0 { sums } else { sums - folded(xs.wrapping_add(u8x32::splat(3)), ys, times - 1) }
+}
+// In a struct, from a loop.
+f looped(xs: [u8], ys: [i8]): Two = for i in 0..xs.length() / 32 |Two { sums: i32x8::splat(0), count: 0 }| |t| {
+  Two { sums: t.sums + folded(u8x32::load(xs, i * 32), i8x32::load(ys, i * 32), i), count: t.count + 1 }
+}
+// No `dot4` of its own.
+f around(xs: [u8], ys: [i8], times: i32): i32 = for i in 0..times |0| |all| all ^ looped(xs, ys).sums.sum() + i
+
+// The same with plain numbers.
+f turned_each(v: [i32], times: i32): [i32] = if times == 0 { v } else { for x in turned_each(for i in 0..8 { v[(i + 7) % 8] }, times - 1) { x + 1 } }
+f folded_each(xs: [u8], ys: [i8], from: i32, more: i32, times: i32): [i32] {
+  let sums = for i in 0..8 {
+    for j in i * 4..i * 4 + 4 |0| |s| s + (xs[from + j] as i32 + more) % 256 * ys[from + j] as i32
+  }
+  let sums = turned_each(sums, times)
+  if times == 0 { sums } else {
+    let rest = folded_each(xs, ys, from, more + 3, times - 1)
+    for i in 0..8 { sums[i] - rest[i] }
+  }
+}
+f looped_each(xs: [u8], ys: [i8]): [i32] = for i in 0..xs.length() / 32 |for _ in 0..8 { 0 }| |t| {
+  let more = folded_each(xs, ys, i * 32, 0, i)
+  for j in 0..8 { t[j] + more[j] }
+}
+
+let xs = for i in 0..n * 32 { (i * 37 % 256) as u8 }
+let ys = for i in 0..n * 32 { (i * 91 % 256 - 128) as i8 }
+let two = looped(xs, ys)
+print(two)
+print((two.sums.to_array() == looped_each(xs, ys), around(xs, ys, n)))
+// At the top level.
+let here = for i in 0..n |i32x8::splat(0)| |s| s + folded(u8x32::load(xs, i * 32), i8x32::load(ys, i * 32), i)
+print(here == two.sums)
+let base = i32x8::load(input.xs, 0)
+print(for i in 0..n |base| |v| turned(v, 1))

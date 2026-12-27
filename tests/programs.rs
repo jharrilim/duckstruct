@@ -2210,6 +2210,58 @@ match type {{\n{calls}  _ => print(\"none\")\n}}\n"
   assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// The programs with vectors do the same on a processor with AVX2 and no more, and on one with AVX-VNNI too, as told that
+/// it's one of those: a test's own processor is only one kind, and no emulator has AVX-VNNI.
+#[cfg(all(feature = "llvm", target_arch = "x86_64"))]
+#[test]
+fn vectors_do_the_same_on_each_kind_of_processor() {
+  let avx2 = is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma");
+  // (As `cpu.c` numbers them.)
+  for (kind, has) in [(2, avx2), (3, avx2 && is_x86_feature_detected!("avxvnni"))] {
+    if !has {
+      eprintln!("this processor isn't one of kind {kind}: not run as one");
+      continue;
+    }
+    // (Without a `dot4`, the two go on with the same functions.)
+    let needs = if kind == 3 { ".dot4(" } else { "use simd" };
+    check_all("llvm", |program, dir| {
+      if !program.source.contains(needs) {
+        return Ok(program.expected.clone());
+      }
+      let exe = build_llvm(Compiler::new().with_processor(kind), program, dir)?;
+      run_whatever_is_inlined(program, Command::new(exe).current_dir(dir))
+    });
+  }
+}
+
+/// What comes to a `dot4` has a version for AVX-VNNI, which has its instruction, and nothing else has.
+#[cfg(all(feature = "llvm", target_arch = "x86_64"))]
+#[test]
+fn products_of_bytes_are_made_for_vnni() {
+  let ir = ir_of("simd_versions_products");
+  let made = |name: &str| ir.contains(&format!("@{name}("));
+  for (f, products) in [
+    ("f_folded__u8x32i8x32i32", true),
+    ("f_turned__i32x8i32", false),
+    ("main", true),
+  ] {
+    assert!(
+      made(&format!("{f}.wide")) && made(&format!("{f}.widest")),
+      "{}",
+      f
+    );
+    assert_eq!(made(&format!("{f}.vnni")), products, "{f}");
+  }
+  let vnni = ir
+    .split("\ndefine ")
+    .find(|f| f.contains("@f_folded__u8x32i8x32i32.vnni("));
+  let vnni = vnni.expect("it's there");
+  assert!(vnni.contains("vpdpbusd.256(") && !vnni.contains("pmadd"));
+  // It has the one for AVX2 of what has no products.
+  assert!(vnni.contains("@f_turned__i32x8i32.wide("));
+  assert!(!ir_of("simd_versions").contains(".vnni"));
+}
+
 /// The programs with vectors, made to stop where they use memory that isn't theirs (AddressSanitizer).
 /// They're read and written where LLVM wouldn't put them by itself: in arrays' blocks, boxes, maps and
 /// tasks' frames (docs/design/simd.md).
@@ -2350,6 +2402,7 @@ fn loops_do_the_same_on_any_processor() {
     "simd_small_integers",
     "simd_versions",
     "simd_versions_out_of_range",
+    "simd_versions_products",
     "simd_versions_out_of_range_by_data",
     "simd_versions_top",
     "sums",

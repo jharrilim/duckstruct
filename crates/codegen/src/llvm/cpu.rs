@@ -14,7 +14,7 @@ use super::string_methods::e;
 /// The C source, compiled and linked into each program that asks.
 pub const RUNTIME_C: &str = include_str!("cpu.c");
 
-/// Its function: 3 if there's AVX-512, 2 if there's only AVX2, and 1 if neither.
+/// Its function: 4 if there's AVX-512, 3 if there's AVX2 and AVX-VNNI, 2 if there's only AVX2, and 1 if none.
 pub(crate) const ASK: &str = "ds_ask_wide";
 /// What it said, or 0 before it's asked.
 const WIDE: &str = "ds_wide";
@@ -28,6 +28,7 @@ pub(crate) const MAY_HAVE_WIDE: bool = cfg!(target_arch = "x86_64");
 pub(crate) fn widen(context: &Context, f: FunctionValue, wide: Wide) {
   let features = match wide {
     Wide::W256 => "+avx2,+fma,+popcnt",
+    Wide::W256Vnni => "+avx2,+fma,+popcnt,+avxvnni",
     Wide::W512 => {
       "+avx2,+fma,+popcnt,+avx512f,+avx512dq,+avx512bw,+avx512vl,+avx512vbmi,+avx512vnni"
     }
@@ -54,7 +55,7 @@ pub(crate) fn widen_apart(context: &Context, f: FunctionValue, wide: Wide) {
 /// processors with `wide` (see `LlvmGenerator::code`).
 pub(crate) fn mark(wide: Wide) -> &'static str {
   match wide {
-    Wide::W256 => "_avx2",
+    Wide::W256 | Wide::W256Vnni => "_avx2",
     Wide::W512 => "_avx512",
   }
 }
@@ -95,7 +96,15 @@ pub(crate) fn end_wide<'ctx>(
   Ok(())
 }
 
-/// Whether the processor has what `widen` uses for `wide`.
+/// Has a program not ask, but take it that the processor is one that `ds_ask_wide` gives `processor` for.
+pub(crate) fn take_as(context: &Context, module: &Module, processor: u32) {
+  if let Some(known) = module.get_global(WIDE) {
+    known.set_initializer(&context.i32_type().const_int(processor.into(), false));
+  }
+}
+
+/// Whether the processor has what `widen` uses for `wide`. (One with AVX-512 isn't to be asked about AVX-VNNI, which
+/// some of those don't have.)
 pub(crate) fn has_wide<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
@@ -108,7 +117,8 @@ pub(crate) fn has_wide<'ctx>(
   };
   let least = match wide {
     Wide::W256 => 2,
-    Wide::W512 => 3,
+    Wide::W256Vnni => 3,
+    Wide::W512 => 4,
   };
   let least = context.i32_type().const_int(least, false);
   let call = e(builder.build_call(f, &[least.into()], "wide"))?;
