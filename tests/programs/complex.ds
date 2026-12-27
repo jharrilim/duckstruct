@@ -1,0 +1,52 @@
+use complex::{ Complex, i, polar }
+use json::{ encode }
+use math::{ infinity, nan }
+
+// What the platform's functions give may differ in the last digit, so theirs are rounded.
+struct Input { a: f64, b: f64, n: i32, big: f64 }
+let t = Input::decode("{\"a\": 3, \"b\": -4, \"n\": 2, \"big\": 1e160}")?
+f near(z: Complex): string = "${__near(z.re)} ${__near(z.im)}"
+f __near(x: f64): string = x.to_fixed(9)
+
+let z = Complex { re: t.a, im: t.b }
+let w = Complex { re: 1, im: 2 }
+print([z, Complex { re: t.a }, i, -z, z.conj()])
+print("z is ${z}")
+
+// With a complex number and with any number on the right.
+print([z + w, z - w, z * w, z / w])
+print([z + 1, z - 1.5, z * t.n, z / 2, z * 2i64, i * 2 + 3])
+print((z == Complex { re: 3, im: -4 }, z != w, z.abs(), i.to_polar().0))
+print((for x in [z, w, i] |Complex { re: 0 }| |sum| { sum + x * x }))
+
+// On values whose types aren't known, and as one of several.
+f squared(x) = x * x
+f all_squared(xs) = for x in xs { squared(x) }
+print((all_squared([z, w]), squared(t.n)))
+f size(x: Complex | f64): f64 = match x { Complex { re, im } => x.abs(), f64 => x }
+print((size(z), size(t.a)))
+
+// Multiplied out, whole powers are exact.
+print([z.pow(0), z.pow(1), z.pow(5), z.pow(-1), w.pow(10), i.pow(-3)])
+print([z.sqrt(), Complex { re: -t.a * 3 }.sqrt(), Complex { re: -4, im: -0.0 }.sqrt(), Complex { re: 0 }.sqrt()])
+print([near(z.exp()), near(z.ln()), near(z.pow(0.5)), near(z.pow(i)), near(polar(2, 0.5))])
+print([near(z.sin()), near(z.cos()), near(z.tan())])
+print([near(z.sinh()), near(z.cosh()), near(z.tanh())])
+print(near(Complex { re: 0, im: 4 }.cosh()))
+
+// Parts whose squares don't fit.
+let large = Complex { re: t.big, im: t.big }
+print([large / large, Complex { re: 1 } / large * t.big, large.pow(-3)])
+print((large * large).is_finite())
+print((large.abs() / t.big).to_fixed(9))
+print(near(Complex { re: t.big * 1e148, im: 0.0 }.sqrt() / 1e154))
+print(Complex { re: 710.2, im: 1.55 }.sinh().is_finite())
+
+// Zero, infinities and `nan`.
+let zero = Complex { re: t.a - 3 }
+print([z / zero, zero / zero, zero.pow(2), zero.pow(-1), zero.pow(i)])
+print([zero.ln(), Complex { re: infinity }.cosh(), Complex { re: -infinity, im: infinity }.exp(), Complex { re: infinity, im: infinity }.tanh()])
+print([z / infinity, z / Complex { re: infinity, im: infinity }])
+print((z.is_nan(), (z * nan).is_nan(), z.is_finite(), (z / 0).is_finite()))
+print(encode(z))
+print(Complex::decode("{\"re\": 1, \"im\": 2}")? == w)

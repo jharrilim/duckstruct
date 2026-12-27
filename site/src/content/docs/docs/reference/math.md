@@ -817,3 +817,4 @@ three, except near -2.457, -2.748 and the other negative numbers where it crosse
 
 - [`stats`](../stats/): sums, means, spreads and distributions.
 - [`random`](../random/): random numbers.
+- [`complex`](../complex/): the same for complex numbers, such as the square root of a negative one.
