@@ -1,0 +1,95 @@
+// skip-js: `window` needs a native build
+// `window` (docs/design/window.md) with no screen, nor SDL: what's sent to a hidden window comes
+// back as what happened in it, in order, and what it's shown can be had. (`window_calls_sdl`, in
+// `tests/programs.rs`, has a stand-in for SDL.)
+use window::{ Window, Event, Key, Modifiers, Button }
+use gfx::{ Image }
+use math::{ Math }
+
+struct Input { width: i32, height: i32, letter: string }
+let input = Input::decode("{\"width\": 320, \"height\": 240, \"letter\": \"É\"}")?
+
+let win = Window::hidden(input.width, input.height)
+print(win.size())
+print(win.events())
+
+let none = Modifiers::none()
+let ctrl = Modifiers { ...none, ctrl: true }
+
+// Keys. A letter is itself without Shift, whichever way it's written.
+for key in [Key::Left, Key::Char { c: input.letter }, Key::Char { c: " " }, Key::Shift] {
+  win.send(Event::KeyDown { key, held: none, repeat: false })
+}
+win.send(Event::KeyDown { key: Key::Left, held: ctrl, repeat: true })
+win.send(Event::KeyUp { key: Key::Shift, held: none })
+print(win.is_down(Key::Left))   // Not until `events()` has told of it.
+for e in win.events() { print(e) }
+print([win.is_down(Key::Left), win.is_down(Key::Char { c: "é" }), win.is_down(Key::Char { c: "É" }), win.is_down(Key::Shift), win.is_down(Key::Right)])
+
+// Every key comes back as it was sent.
+let keys = [
+  Key::Enter, Key::Tab, Key::Backspace, Key::Esc, Key::Up, Key::Down, Key::Left, Key::Right, Key::Home, Key::End,
+  Key::PageUp, Key::PageDown, Key::Insert, Key::Delete, Key::Shift, Key::Ctrl, Key::Alt, Key::Meta,
+  Key::Char { c: "a" }, Key::Char { c: "1" }, Key::Char { c: "/" }, Key::Char { c: "ж" }, Key::Other { code: 1073741900 },
+]
+let numbered = for n in 1..=24 { Key::F { n } }
+for key in keys + numbered {
+  win.send(Event::KeyDown { key, held: none, repeat: false })
+  win.send(Event::KeyUp { key, held: none })
+}
+let came = for e in win.events() |[]| |came| match e {
+  Event::KeyUp { key } => came.push(key),
+  _ => came,
+}
+print(came == keys + numbered)
+print(win.is_down(Key::F { n: 24 }))
+
+// The rest. A window that loses the keyboard holds no key.
+let rest = [
+  Event::Text { text: "a\u{0}🦆${input.letter}" },
+  Event::Text { text: "" },
+  Event::PointerMoved { x: 1.5, y: -2.0 },
+  Event::PointerDown { x: 3.0, y: 4.0, button: Button::Left, clicks: 2, held: Modifiers { shift: true, ctrl: false, alt: true, meta: false } },
+  Event::PointerDown { x: 3.0, y: 4.0, button: Button::Middle, clicks: 1, held: Modifiers { shift: false, ctrl: false, alt: false, meta: true } },
+  Event::PointerUp { x: 3.0, y: 4.0, button: Button::Right, held: none },
+  Event::PointerUp { x: 3.0, y: 4.0, button: Button::Other { n: 5 }, held: none },
+  Event::PointerLeft,
+  Event::Scroll { x: 1.0, y: 2.0, dx: -0.5, dy: 3.0, held: ctrl },
+  Event::Resized { width: 640, height: 480 },
+  Event::Focus { focused: true },
+  Event::Focus { focused: false },
+  Event::CloseRequested,
+]
+for e in rest { win.send(e) }
+print(win.size())
+let came = win.events()
+print(came == rest)
+for e in came { print(e) }
+print(win.size())
+print(win.is_down(Key::Char { c: "é" }))
+
+// What it's shown.
+print(win.shown())
+let small = Image { width: 1, height: 2, rgba: b"\x01\x02\x03\xff\x04\x05\x06\x80" }
+print(win.show(small))
+print(win.shown())
+print(win.show(Image { width: 1, height: 1, rgba: b"\x07\x08\x09\xff" }, smooth=true))
+print(win.shown())
+
+// Frames are a 60th of a second, and don't wait.
+print((win.next_frame().await * 60.0).round())
+print([win.set_title("other"), win.text_input(true), win.is_open()])
+
+// Two windows are apart, and one that's closed stays closed when another takes its place.
+let other = Window::hidden(10, 20)
+other.send(Event::PointerLeft)
+print([win.events().length(), other.events().length()])
+win.send(Event::CloseRequested)
+print([win.close(), win.close(), win.is_open(), other.is_open()])
+let third = Window::hidden(30, 40)
+print([win.is_open(), win.show(small), win.send(Event::CloseRequested), win.is_down(Key::Left), win.set_title(""), win.text_input(false)])
+print(win.events())
+print(win.size())
+print(win.shown())
+print([other.size(), third.size()])
+print(third.events())

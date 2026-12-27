@@ -60,6 +60,7 @@ mod units;
 mod updates;
 mod values;
 pub(crate) mod vectors;
+pub mod window;
 
 pub(crate) use kinds::{FuncShape, Kind, Shape};
 

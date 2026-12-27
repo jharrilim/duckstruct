@@ -284,6 +284,7 @@ impl Effects {
       | Op::WriteFileAsync(..)
       | Op::Net(..)
       | Op::Sqlite(..)
+      | Op::Window(..)
       | Op::Foreign { .. }
       | Op::ForeignThrough { .. }
       | Op::ForeignSlot(_)

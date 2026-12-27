@@ -1,0 +1,263 @@
+use gfx::{ Image }
+use time::{ sleep }
+
+// A window on the screen: what's done with the keyboard and the mouse in it, and images shown
+// in it (docs/design/window.md). Native only, over SDL 3, which is loaded when a program opens
+// its first window. A hidden window needs neither SDL nor a screen, for tests.
+
+// Why a window couldn't be opened.
+pub enum WindowError {
+  // SDL 3 isn't installed, or is too old.
+  NoSdl { message: string },
+  // It couldn't be opened: there's no screen, say.
+  Failed { message: string },
+}
+impl Error for WindowError {
+  f message(self) = match self {
+    WindowError::NoSdl { message } => message,
+    WindowError::Failed { message } => message,
+  }
+}
+
+// An open window. Copies of it are the same window.
+pub opaque struct Window { handle: number }
+
+// How big a window is: what's in it, without the title bar around it.
+pub struct Size { width: i32, height: i32 }
+
+// A key of the keyboard.
+pub enum Key {
+  // A key that types a character: what it types without Shift, as "a", "1" or " ".
+  Char { c: string },
+  Enter,
+  Tab,
+  Backspace,
+  Esc,
+  Up,
+  Down,
+  Left,
+  Right,
+  Home,
+  End,
+  PageUp,
+  PageDown,
+  Insert,
+  Delete,
+  // A function key, F1 to F24.
+  F { n: i32 },
+  // Either of the two.
+  Shift,
+  Ctrl,
+  Alt,
+  // Cmd on a Mac, and the Windows key elsewhere.
+  Meta,
+  // Any other, by SDL's number for it.
+  Other { code: f64 },
+}
+
+// Which of these keys were held.
+pub struct Modifiers { shift: boolean, ctrl: boolean, alt: boolean, meta: boolean }
+
+pub enum Button { Left, Middle, Right, Other { n: i32 } }
+
+// Something that happened in a window. Positions are from the top left of what's in it, in the
+// units of its size.
+pub enum Event {
+  // A key was pressed; or with `repeat`, it's been held long enough to come again.
+  KeyDown { key: Key, held: Modifiers, repeat: boolean },
+  KeyUp { key: Key, held: Modifiers },
+  // Text was typed, once `text_input(true)` asked for it: a character, or several at once.
+  Text { text: string },
+  PointerMoved { x: f64, y: f64 },
+  // `clicks` is 2 for the second of a double click.
+  PointerDown { x: f64, y: f64, button: Button, clicks: i32, held: Modifiers },
+  PointerUp { x: f64, y: f64, button: Button, held: Modifiers },
+  PointerLeft,
+  // The wheel was turned `dy` notches away from the user (or back, below 0), and `dx` to the
+  // right: a part of one at a time on a touchpad.
+  Scroll { x: f64, y: f64, dx: f64, dy: f64, held: Modifiers },
+  Resized { width: i32, height: i32 },
+  // The keyboard's keys go to this window now, or no longer do.
+  Focus { focused: boolean },
+  // The window's close button was pressed, say. It stays open until `close()`.
+  CloseRequested,
+}
+
+f __check_size(what: string, width: i32, height: i32) {
+  if width < 1 || height < 1 { __stop("window: ${what} is at least 1 by 1, not ${width} by ${height}") }
+}
+
+impl Modifiers {
+  // None held.
+  f none(): Modifiers = Modifiers { shift: false, ctrl: false, alt: false, meta: false }
+}
+
+impl Window {
+  // Opens a window, `width` by `height` inside.
+  f open(title: string, width: i32, height: i32, resizable: boolean = false): Result<Window, WindowError> = {
+    __check_size("a window", width, height)
+    let handle = __window_open(title, width as f64, height as f64, __number(resizable))
+    if handle > 0 { Result::Ok { value: Window { handle } } }
+    else if __window_why() == 1 { Result::Err { error: WindowError::NoSdl { message: __window_message() } } }
+    else { Result::Err { error: WindowError::Failed { message: __window_message() } } }
+  }
+
+  // A window that's only in memory: `send` says what happens in it, and `shown` what it was shown.
+  f hidden(width: i32, height: i32): Window = {
+    __check_size("a window", width, height)
+    Window { handle: __window_hidden(width as f64, height as f64) }
+  }
+}
+
+impl Window {
+  // What has happened since the last call, in order. It doesn't wait.
+  f events(self): [Event] = {
+    let waiting = __window_gather(self.handle) as i32
+    let none: [Event] = []
+    for i in 0..waiting |none| |all| match __event(self.handle, __window_next(self.handle)) {
+      Option::Some { value } => all.push(value),
+      Option::None => all,
+    }
+  }
+
+  // Whether `key` is held down, as of the last `events()`.
+  f is_down(self, key: Key): boolean = __window_down(self.handle, __key_code(key)) == 1
+
+  // Shows `image` as large as fits in the window with its shape kept, in the middle, with black
+  // around it. Its pixels are made larger as squares, or with `smooth` blended into each other.
+  // Whether it was shown: not in a window that's closed.
+  f show(self, image: Image, smooth: boolean = false): boolean = {
+    let { width, height, rgba } = image
+    __check_size("an image", width, height)
+    let bytes = (width as f64) * (height as f64) * 4.0
+    if (rgba.length() as f64) != bytes { __stop("window: an image of ${width} by ${height} has ${bytes} bytes, not ${rgba.length()}") }
+    __window_show(self.handle, width as f64, height as f64, rgba, __number(smooth)) == 1
+  }
+
+  // Waits until it's time for the next frame, as often as the window's display shows one, and
+  // gives how long it's been since the last, in milliseconds. A hidden window doesn't wait, and
+  // its frames are all a 60th of a second.
+  f next_frame(self): Task<f64> = {
+    sleep(__window_wait(self.handle)).await
+    __window_frame(self.handle)
+  }
+
+  // How big it is, as of the last `events()`: 0 by 0 once it's closed.
+  f size(self): Size = Size { width: __window_size(self.handle, 0) as i32, height: __window_size(self.handle, 1) as i32 }
+
+  // Whether it's still open: until `close()`.
+  f is_open(self): boolean = __window_is_open(self.handle) == 1
+
+  // Closes it: whether it was open.
+  f close(self): boolean = __window_close(self.handle) == 1
+
+  f set_title(self, title: string): boolean = __window_title(self.handle, title) == 1
+
+  // With `true`, what's typed comes as `Event::Text` too, from an input method if one is used.
+  f text_input(self, on: boolean): boolean = __window_typing(self.handle, __number(on)) == 1
+
+  // Puts `event` with what has happened in the window, as if it had.
+  f send(self, event: Event): boolean = __send(self.handle, event) == 1
+
+  // What a hidden window was shown last.
+  f shown(self): Option<Image> = {
+    let width = __window_shown_size(self.handle, 0) as i32
+    let height = __window_shown_size(self.handle, 1) as i32
+    if width == 0 { Option::None }
+    else { Option::Some { value: Image { width, height, rgba: __window_shown(self.handle) } } }
+  }
+}
+
+f __number(on: boolean): number = if on { 1 } else { 0 }
+
+// ---- Events, as `window.c` has them: a kind, and up to five numbers and a text ----
+
+f __event(w: number, kind: number): Option<Event> = {
+  let at = f(i: number): f64 = __window_field(w, i) as f64
+  if kind == 1 { Option::Some { value: Event::KeyDown { key: __key(at(0)), held: __held(at(1)), repeat: at(2) == 1.0 } } }
+  else if kind == 2 { Option::Some { value: Event::KeyUp { key: __key(at(0)), held: __held(at(1)) } } }
+  else if kind == 3 { Option::Some { value: Event::Text { text: __window_text(w) } } }
+  else if kind == 4 { Option::Some { value: Event::PointerMoved { x: at(0), y: at(1) } } }
+  else if kind == 5 {
+    Option::Some { value: Event::PointerDown { x: at(0), y: at(1), button: __button(at(2) as i32), clicks: at(4) as i32, held: __held(at(3)) } }
+  }
+  else if kind == 6 { Option::Some { value: Event::PointerUp { x: at(0), y: at(1), button: __button(at(2) as i32), held: __held(at(3)) } } }
+  else if kind == 7 { Option::Some { value: Event::Scroll { x: at(0), y: at(1), dx: at(2), dy: at(3), held: __held(at(4)) } } }
+  else if kind == 8 { Option::Some { value: Event::Resized { width: at(0) as i32, height: at(1) as i32 } } }
+  else if kind == 9 { Option::Some { value: Event::Focus { focused: at(0) == 1.0 } } }
+  else if kind == 10 { Option::Some { value: Event::CloseRequested } }
+  else if kind == 11 { Option::Some { value: Event::PointerLeft } }
+  else { Option::None }
+}
+
+f __send(w: number, event: Event): number = {
+  let put = f(kind: number, a: number, b: number, c: number, d: number, e: number): number = __window_send(w, kind, a, b, c, d, e, "")
+  match event {
+    Event::KeyDown { key, held, repeat } => put(1, __key_code(key), __bits(held), __number(repeat), 0, 0),
+    Event::KeyUp { key, held } => put(2, __key_code(key), __bits(held), 0, 0, 0),
+    Event::Text { text } => __window_send(w, 3, 0, 0, 0, 0, 0, text),
+    Event::PointerMoved { x, y } => put(4, x, y, 0, 0, 0),
+    Event::PointerDown { x, y, button, clicks, held } => put(5, x, y, __button_code(button), __bits(held), clicks as f64),
+    Event::PointerUp { x, y, button, held } => put(6, x, y, __button_code(button), __bits(held), 0),
+    Event::Scroll { x, y, dx, dy, held } => put(7, x, y, dx, dy, __bits(held)),
+    Event::Resized { width, height } => put(8, width as f64, height as f64, 0, 0, 0),
+    Event::Focus { focused } => put(9, __number(focused), 0, 0, 0, 0),
+    Event::CloseRequested => put(10, 0, 0, 0, 0, 0),
+    Event::PointerLeft => put(11, 0, 0, 0, 0, 0),
+  }
+}
+
+f __held(bits: f64): Modifiers = {
+  let n = bits as i32
+  Modifiers { shift: n & 1 != 0, ctrl: n & 2 != 0, alt: n & 4 != 0, meta: n & 8 != 0 }
+}
+f __bits(held: Modifiers): number =
+  __number(held.shift) + 2 * __number(held.ctrl) + 4 * __number(held.alt) + 8 * __number(held.meta)
+
+f __button(n: i32): Button =
+  if n == 1 { Button::Left } else if n == 2 { Button::Middle } else if n == 3 { Button::Right } else { Button::Other { n } }
+f __button_code(button: Button): number = match button {
+  Button::Left => 1,
+  Button::Middle => 2,
+  Button::Right => 3,
+  Button::Other { n } => n as f64,
+}
+
+// ---- Keys, by SDL's numbers for them: a character's own, or 2^30 and where it is on a
+// keyboard for one that has none ----
+
+f __placed(n: number): number = 1073741824 + n
+
+// Where F1 is, and F13: the others follow each.
+f __f1(): number = 58
+f __f13(): number = 104
+
+let __named = [
+  (13, Key::Enter), (9, Key::Tab), (8, Key::Backspace), (27, Key::Esc), (127, Key::Delete),
+  (__placed(82), Key::Up), (__placed(81), Key::Down), (__placed(80), Key::Left), (__placed(79), Key::Right),
+  (__placed(74), Key::Home), (__placed(77), Key::End), (__placed(75), Key::PageUp), (__placed(78), Key::PageDown),
+  (__placed(73), Key::Insert),
+  (__placed(224), Key::Ctrl), (__placed(225), Key::Shift), (__placed(226), Key::Alt), (__placed(227), Key::Meta),
+]
+
+f __key(code: f64): Key = match __named.find(f(k) = k.0 == code) {
+  Option::Some { value } => value.1,
+  Option::None => {
+    let place = code - __placed(0)
+    if place >= __f1() && place < __f1() + 12 { Key::F { n: (place - __f1() + 1) as i32 } }
+    else if place >= __f13() && place < __f13() + 12 { Key::F { n: (place - __f13() + 13) as i32 } }
+    // (Below the keys that have no character, and those that SDL adds.)
+    else if code >= 32 && code < 536870912 { Key::Char { c: from_code(code) } }
+    else { Key::Other { code } }
+  },
+}
+
+f __key_code(key: Key): number = match key {
+  Key::Char { c } => if c.length() == 0 { 0 } else { c.to_lowercase().code() as f64 },
+  Key::F { n } => __placed(if n <= 12 { __f1() + (n as f64) - 1 } else { __f13() + (n as f64) - 13 }),
+  Key::Other { code } => code,
+  _ => match __named.find(f(k) = k.1 == key) {
+    Option::Some { value } => value.0,
+    Option::None => 0,
+  },
+}

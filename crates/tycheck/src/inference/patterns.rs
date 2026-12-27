@@ -25,9 +25,8 @@ impl TyCheck {
           if field
             .parse::<usize>()
             .is_ok_and(|i| match &*self.ty_db.expr(&current).ty_ref() {
-              Ty::Tuple(es) => i >= es.len(),
               Ty::Generic => false,
-              _ => true,
+              ty => tuple_length(ty).is_none_or(|n| i >= n),
             }) =>
         {
           self.ty_db.alloc(TypedExpr::Error)
@@ -69,7 +68,7 @@ impl TyCheck {
   }
 
   /// A tuple pattern of `arity` parts taking apart what `read` reads: it must be a tuple of
-  /// that many elements. Nothing is left to test as the program runs, so it's the read.
+  /// that many elements, or any of several that are. Nothing is left to test as the program runs, so it's the read.
   pub(super) fn infer_tuple_shape(
     &mut self,
     scope: &mut Scope,
@@ -85,7 +84,7 @@ impl TyCheck {
       n => format!("{} elements", n),
     };
     match &ty {
-      Ty::Tuple(es) if es.len() == arity => {}
+      ty if tuple_length(ty) == Some(arity) => {}
       Ty::Generic | Ty::Error => {}
       Ty::Tuple(es) => self.diagnostics.push(
         Diagnostic::error(
@@ -275,5 +274,19 @@ impl TyCheck {
     self
       .ty_db
       .alloc(TypedExpr::ArrayElement { array, index, ty })
+  }
+}
+
+/// How many elements a tuple of type `ty` has. A union's is known when all its members are
+/// tuples of as many: the pairs of `[(Color::Red, 1), (Color::Blue, 2)]`.
+fn tuple_length(ty: &Ty) -> Option<usize> {
+  match ty {
+    Ty::Tuple(es) => Some(es.len()),
+    Ty::Union(members) => {
+      let first = tuple_length(members.first()?)?;
+      let same = members.iter().all(|m| tuple_length(m) == Some(first));
+      same.then_some(first)
+    }
+    _ => None,
   }
 }

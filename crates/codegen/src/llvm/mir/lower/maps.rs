@@ -418,8 +418,9 @@ impl Lowerer<'_, '_> {
     Ok(done)
   }
 
-  /// `==` or `!=` on two maps of different kinds: as maps of a kind both go into.
-  pub(super) fn maps_compared(
+  /// `==` or `!=` on two maps, or two arrays, of different kinds: as those of a kind both go
+  /// into.
+  pub(super) fn widened_compared(
     &mut self,
     b: &mut FunctionBuilder,
     cmp: CmpOp,

@@ -21,7 +21,7 @@ use tycheck::{
 use super::ranges::Range;
 use super::{
   ArithOp, BlockId, CmpOp, CompressOp, CryptoOp, Function, FunctionBuilder, Global, GlobalInit,
-  Kind, MessagePart, NetOp, Op, Program, SqliteOp, Var,
+  Kind, MessagePart, NetOp, Op, Program, SqliteOp, Var, WindowOp,
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
@@ -3558,14 +3558,13 @@ impl Lowerer<'_, '_> {
           eq
         })
       }
-      // Two structs of one name and fields whose kinds don't meet (a `Set` made from `[]`,
-      // whose map's kinds aren't known, and another): field by field, each as `==` takes
-      // it, stopping at the first that differs.
+      // Two structs of one name, or two objects or tuples, and fields whose kinds don't meet
+      // (a `Set` made from `[]`, whose map's kinds aren't known, and another): field by field,
+      // each as `==` takes it, stopping at the first that differs.
       (Kind::Object(x), Kind::Object(y))
         if x != y && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) && {
           let (sx, sy) = (self.generator.shape(x), self.generator.shape(y));
-          sx.name.is_some()
-            && sx.name == sy.name
+          sx.name == sy.name
             && sx.fields.len() == sy.fields.len()
             && sx
               .fields
@@ -3601,11 +3600,13 @@ impl Lowerer<'_, '_> {
           equal
         })
       }
-      // Two maps, as maps of both's keys and values (`[:]` and any other).
-      (lk @ Kind::Map(_), rk @ Kind::Map(_))
+      // Two maps, as maps of both's keys and values (`[:]` and any other). And two arrays, as
+      // arrays of both's elements: an enum's against one of its variants' (`[Shape::Dot]`), or
+      // two with no kind in common, which are equal when both are empty.
+      (lk @ Kind::Map(_), rk @ Kind::Map(_)) | (lk @ Kind::Array(_), rk @ Kind::Array(_))
         if lk != rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) =>
       {
-        self.maps_compared(b, cmp.unwrap_or(CmpOp::Eq), l, r)
+        self.widened_compared(b, cmp.unwrap_or(CmpOp::Eq), l, r)
       }
       // `==` on arrays and objects compares what they hold.
       // A channel is equal only to itself.
@@ -4694,6 +4695,18 @@ impl Lowerer<'_, '_> {
             xs.push(self.expect_kind(b, a, scope, *k)?);
           }
           return Ok(b.emit(op.gives(), Op::Sqlite(op, xs)));
+        }
+        // The `window` module's leaves: calls of its C runtime (`llvm::window`).
+        (leaf, args)
+          if is_external
+            && WindowOp::leaf(leaf).is_some_and(|op| op.params().len() == args.len()) =>
+        {
+          let op = WindowOp::leaf(leaf).unwrap_or(WindowOp::Why);
+          let mut xs = Vec::with_capacity(args.len());
+          for (a, k) in args.iter().zip(op.params()) {
+            xs.push(self.expect_kind(b, a, scope, *k)?);
+          }
+          return Ok(b.emit(op.gives(), Op::Window(op, xs)));
         }
         // The `compress` module's leaves: calls of its C runtime (`llvm::compress`).
         (leaf, args)
