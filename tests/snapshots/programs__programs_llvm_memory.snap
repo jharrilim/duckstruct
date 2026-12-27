@@ -165,6 +165,7 @@ last_pushed: live=0 allocations=468 bytes=19439
 later_block_functions: live=0 allocations=0 bytes=0
 later_function_names: live=0 allocations=1 bytes=39
 later_functions: live=0 allocations=13 bytes=874
+learned_methods: live=0 allocations=5 bytes=154
 let_alias_of_shadowed_binding: live=0 allocations=14 bytes=914
 let_function_recursion: live=0 allocations=10 bytes=293
 literals_of_a_type_param: live=0 allocations=65 bytes=3744
