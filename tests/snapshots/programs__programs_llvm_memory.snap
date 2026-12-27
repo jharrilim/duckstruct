@@ -304,6 +304,9 @@ sets: live=0 allocations=474 bytes=23872
 sets_keep_their_type: live=0 allocations=486 bytes=20839
 shadowed_functions: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
+simd: live=0 allocations=2527 bytes=110508
+simd_beside_loops: live=0 allocations=148 bytes=32144
+simd_held: live=0 allocations=864 bytes=56055
 sleep: live=0 allocations=120 bytes=4942
 small_maps: live=0 allocations=3756 bytes=192574
 small_numbers: live=0 allocations=2 bytes=64

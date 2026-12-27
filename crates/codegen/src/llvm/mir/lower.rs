@@ -14,6 +14,7 @@ use tycheck::{
     ArrayTy, BinaryOp, ForeignArg, FunctionDef, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt,
     UnaryOp,
   },
+  vectors::{vector_item, vector_leaf},
   TyCheck,
 };
 
@@ -29,6 +30,7 @@ mod json;
 mod maps;
 mod text;
 mod threads;
+mod vectors;
 
 use maps::MAP_IMPLS;
 
@@ -3608,7 +3610,12 @@ impl Lowerer<'_, '_> {
       // `==` on arrays and objects compares what they hold.
       // A channel is equal only to itself.
       (
-        lk @ (Kind::Array(_) | Kind::Map(_) | Kind::Object(_) | Kind::Boxed(_) | Kind::Channel(_)),
+        lk @ (Kind::Array(_)
+        | Kind::Map(_)
+        | Kind::Object(_)
+        | Kind::Boxed(_)
+        | Kind::Channel(_)
+        | Kind::Vector(..)),
         rk,
       ) if lk == rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) => {
         let eq = b.emit(Kind::Bool, Op::Equal(l, r));
@@ -3618,6 +3625,8 @@ impl Lowerer<'_, '_> {
           eq
         })
       }
+      (lk @ Kind::Vector(..), rk) if lk == rk => Self::vector_binary(b, op, l, r)
+        .ok_or_else(|| format!("LLVM backend: `{}` does not work on {}", op, lk)),
       // `"count: " + 3`: the number written as text, as JavaScript writes it.
       (Kind::Str, rk) if rk.is_number() && matches!(op, BinaryOp::Add) => {
         let text = Self::number_text(b, r);
@@ -3989,6 +3998,7 @@ impl Lowerer<'_, '_> {
       Kind::Bool => (Some("boolean".to_string()), Vec::new()),
       Kind::Map(_) => (Some(MAP_IMPLS.to_string()), Vec::new()),
       Kind::Channel(_) => (Some(hir::CHANNEL.to_string()), Vec::new()),
+      Kind::Vector(num, count) => (Some(vector_item((num, count))), Vec::new()),
       Kind::Object(shape) => {
         let shape = self.generator.shape(shape);
         (
@@ -3998,6 +4008,8 @@ impl Lowerer<'_, '_> {
       }
       _ => (None, Vec::new()),
     };
+    // (A vector is a struct to a program.)
+    let is_struct = matches!(kind, Kind::Object(_) | Kind::Vector(..));
     match test {
       TypeTest::Number(tycheck::typed_hir::NumTy::Any) => kind.is_number(),
       TypeTest::Number(t) => kind == Kind::number(*t),
@@ -4006,8 +4018,8 @@ impl Lowerer<'_, '_> {
       TypeTest::Boolean => kind == Kind::Bool,
       TypeTest::Array => matches!(kind, Kind::Array(_)),
       TypeTest::Map => matches!(kind, Kind::Map(_)),
-      TypeTest::Object => matches!(kind, Kind::Object(_)),
-      TypeTest::Struct(name) => matches!(kind, Kind::Object(_)) && key.as_deref() == Some(name),
+      TypeTest::Object => is_struct,
+      TypeTest::Struct(name) => is_struct && key.as_deref() == Some(name),
       TypeTest::Trait(name) => match (&key, kind) {
         // A struct (or primitive) implements it through an impl; a plain object by having
         // the trait's methods as fields.
@@ -4293,6 +4305,9 @@ impl Lowerer<'_, '_> {
         self.checked_arith(b, ArithOp::Sub, zero, inner)
       }
       (UnaryOp::Neg, kind) if kind.is_number() => Ok(b.emit(kind, Op::Neg(inner))),
+      (UnaryOp::Neg, kind @ Kind::Vector(..)) => {
+        Ok(b.emit(kind, Op::Vector(super::VectorOp::Neg, vec![inner])))
+      }
       // `~n` is `n ^ -1`: every bit flipped.
       (UnaryOp::BitNot, kind) if kind.is_integer() => {
         let ones = b.emit(kind, Op::NumConst(tycheck::typed_hir::Num::Int(-1)));
@@ -4362,6 +4377,10 @@ impl Lowerer<'_, '_> {
     };
     if let Some(var) = builtin {
       let is_external = from_file || externals.contains_key(var);
+      let vector = vector_leaf(var).filter(|_| is_external);
+      if let Some((of, op)) = vector {
+        return self.vector_leaf(b, of, op, args, scope);
+      }
       match (var, args) {
         ("print", [arg]) if is_external => {
           let v = self.expr(b, arg, scope)?;
@@ -5858,6 +5877,7 @@ impl Lowerer<'_, '_> {
           None => return Ok(None),
         }
       }
+      Kind::Vector(num, count) => vector_item((num, count)),
       Kind::Number | Kind::Num(_) => "number".to_string(),
       Kind::Str => "string".to_string(),
       Kind::Bytes => "bytes".to_string(),
@@ -8379,6 +8399,7 @@ impl Lowerer<'_, '_> {
   fn holds_num(&self, kind: Kind) -> bool {
     match kind {
       Kind::Num(_) => true,
+      Kind::Vector(num, _) => self.holds_num(Kind::number(num)),
       Kind::Array(arr) => self
         .generator
         .array_elem(arr)

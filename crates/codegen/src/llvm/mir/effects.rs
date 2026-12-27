@@ -217,6 +217,7 @@ impl Effects {
       | Op::ArrayRest(..)
       | Op::ArrayOrder(..)
       | Op::ArraySorted(..)
+      | Op::Vector(..)
       | Op::ArrayDot(..)
       | Op::ArrayDotAt { .. }
       | Op::ArrayFetch(..)

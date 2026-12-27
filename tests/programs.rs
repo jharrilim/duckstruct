@@ -1889,6 +1889,75 @@ fn programs_llvm() {
   insta::assert_snapshot!("programs_llvm_memory", lines.join("\n"));
 }
 
+/// The LLVM IR of the program in `tests/programs` called `name`, as `ds compile` makes it.
+#[cfg(feature = "llvm")]
+fn ir_of(name: &str) -> String {
+  let programs = programs();
+  let program = programs.iter().find(|p| p.name == name).expect("is there");
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), program, dir.path()).expect("builds");
+  fs::read_to_string(exe.with_file_name("index.ll")).expect("read IR")
+}
+
+/// A task that keeps a vector while it waits has its frame where LLVM takes that to be: at a multiple of 64, for 16
+/// `f32`s. Blocks start at one of 16, which every processor that a program's made for can do with, so what it does
+/// wouldn't show it.
+#[cfg(feature = "llvm")]
+#[test]
+fn tasks_with_vectors_have_frames_aligned_for_them() {
+  let ir = ir_of("simd_held");
+  let resumes = ir
+    .lines()
+    .find(|l| l.starts_with("define ") && l.contains("@f_later__") && l.contains(".resume("));
+  assert!(resumes.expect("a task").contains(" align 64 "));
+  // How far the next multiple is from the block's start.
+  assert!(ir
+    .lines()
+    .any(|l| l.contains(" = sub ") && l.contains(" i64 64, ")));
+}
+
+/// A loop is made for wider processors where it reads something that holds a vector, but not where it's given a vector
+/// that those have in other registers (docs/design/simd.md). LLVM mostly finds that the vector isn't used, so what
+/// the program does wouldn't show it.
+#[cfg(all(feature = "llvm", target_arch = "x86_64"))]
+#[test]
+fn loops_beside_vectors_are_made_for_wider_processors() {
+  let ir = ir_of("simd_beside_loops");
+  let made = |f: &str| {
+    let mut lines = ir.lines().filter(|l| l.starts_with("define "));
+    lines.any(|l| l.contains(&format!("@f_{f}__")) && l.contains(".wide1("))
+  };
+  for f in ["scaled", "moved", "total", "either"] {
+    assert!(made(f), "{}", f);
+  }
+  assert!(!made("lent"));
+}
+
+/// The programs with vectors, made to stop where they use memory that isn't theirs (AddressSanitizer).
+/// They're read and written where LLVM wouldn't put them by itself: in arrays' blocks, boxes, maps and
+/// tasks' frames (docs/design/simd.md).
+#[cfg(feature = "llvm")]
+#[test]
+fn vectors_use_their_own_memory() {
+  let clang = Command::new("clang-22").arg("--version").output();
+  if !clang.is_ok_and(|o| o.status.success()) {
+    eprintln!("no clang-22, which has the AddressSanitizer for our LLVM: not run");
+    return;
+  }
+  check_all("llvm", |program, dir| {
+    if !program.source.contains("use simd") {
+      return Ok(program.expected.clone());
+    }
+    let exe = build_llvm(Compiler::new().with_address_sanitizer(true), program, dir)?;
+    // (`programs_llvm` counts what's left at the end.)
+    let mut command = Command::new(exe);
+    command
+      .current_dir(dir)
+      .env("ASAN_OPTIONS", "detect_leaks=0");
+    run_whatever_is_inlined(program, &mut command)
+  });
+}
+
 /// The programs with threads, made to stop where two of them use the same memory with nothing to say
 /// which is first (ThreadSanitizer). They share values, whose counts all of them change
 /// (docs/design/sharing.md): a count that's changed as if by one thread is mostly right anyway, so
@@ -1984,6 +2053,7 @@ fn loops_do_the_same_on_any_processor() {
     "counters_overflow",
     "products",
     "products_overflow",
+    "simd_beside_loops",
     "sums",
     "sums_overflow",
     "sums_wrap",

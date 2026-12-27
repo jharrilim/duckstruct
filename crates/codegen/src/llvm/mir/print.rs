@@ -18,7 +18,7 @@ use std::fmt::{self, Display, Formatter, Write};
 
 use super::{
   ArithOp, CmpOp, Function, GlobalInit, Kind, MessagePart, Op, Program, SplitOp, Target,
-  Terminator, ThreadOp, Var,
+  Terminator, ThreadOp, Var, VectorOp,
 };
 
 impl Display for Var {
@@ -40,11 +40,28 @@ impl Display for Kind {
       Kind::Array(id) => write!(f, "array#{}", id),
       Kind::Map(id) => write!(f, "map#{}", id),
       Kind::Int => write!(f, "int"),
+      Kind::Vector(num, count) => write!(f, "{}x{}", num, count),
       Kind::Union(id) => write!(f, "union#{}", id),
       Kind::Task(id) => write!(f, "task#{}", id),
       Kind::Boxed(id) => write!(f, "box#{}", id),
       Kind::Channel(id) => write!(f, "channel#{}", id),
     }
+  }
+}
+
+impl Display for VectorOp {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    f.write_str(match self {
+      VectorOp::Splat => "splat",
+      VectorOp::Load => "load",
+      VectorOp::At => "at",
+      VectorOp::Add => "add",
+      VectorOp::Sub => "sub",
+      VectorOp::Mul => "mul",
+      VectorOp::Div => "div",
+      VectorOp::Neg => "neg",
+      VectorOp::Sum => "sum",
+    })
   }
 }
 
@@ -222,6 +239,7 @@ impl Display for Op {
           count
         )
       }
+      Op::Vector(op, args) => write!(f, "vector.{} {}", op, list(args)),
       Op::ArrayDot(a, b) => write!(f, "dot {} {}", a, b),
       Op::ArrayDotAt {
         a,

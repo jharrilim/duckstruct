@@ -2616,6 +2616,84 @@ let r = until_signal([2], 3)
     assert!(!out.contains("native_only"), "{}", out);
   }
 
+  /// `simd`'s vectors are what operators take two of, of one type, whatever a program calls it. What they don't take is
+  /// said of the type, never of what `simd` has in it.
+  #[test]
+  fn operators_take_two_vectors_of_one_type() {
+    let check = |rest: &str| {
+      let main = format!(
+        "use simd::{{ f32x4, f32x8 as V, f64x2 }}\nlet v = f32x4::splat(1)\nlet w = V::splat(2)\n{rest}\n"
+      );
+      check_for(&main, &[], duckstruct_std::Backend::Llvm).1
+    };
+    let fine = "let a: f32x4 = v + v * f32x4::splat(3) - -v / v\nlet b: V = w + w\n\
+      let c: boolean = v == v && w != w\nlet d: f32 = v.sum() + w.at(1)\nlet e: [f32] = v.store([1, 2, 3, 4], 0)\n\
+      let x: f64 = f64x2::load([1, 2], 0).sum() + 0.1f64";
+    assert_eq!(check(fine), "");
+
+    let two = "help: make a vector of the number: `f32x4::splat(...)`";
+    for (wrong, said) in [
+      (
+        "let a = v + w",
+        "cannot add an `f32x8` to an `f32x4`|`+` takes two vectors of one type",
+      ),
+      (
+        "let a = v * 2",
+        &format!("cannot multiply an `f32x4` by a `number`|{two}"),
+      ),
+      (
+        "let a = 2 / v",
+        &format!("cannot divide a `number` by an `f32x4`|{two}"),
+      ),
+      ("let a = v % v", "cannot take the remainder of an `f32x4`"),
+      ("let a = v < v", "an `f32x4`"),
+      ("let a = !v", "cannot apply `!` to an `f32x4`"),
+      ("let a = v && true", "expected `boolean`, found `f32x4`"),
+      ("let a = \"${v}\"", "cannot put an `f32x4` in a string"),
+      ("let a = if v { 1 } else { 2 }", "`f32x4`"),
+      ("let a: V = v", "`f32x4`"),
+      ("let a = f32x4 { numbers: [1, 2, 3, 4] }", "opaque"),
+      ("let a = v.numbers", "opaque"),
+      (
+        "let a = f32x4::load([1f64, 2, 3, 4], 0)",
+        "error[type::argument]",
+      ),
+      ("let a = f32x4::splat(\"1\")", "error[type::argument]"),
+      ("let a = [v: 1]", "an `f32x4` can't be a map's key"),
+      (
+        "struct S { v: V }\nlet a = S::decode(\"{}\")",
+        "`S` can't be read from JSON",
+      ),
+    ] {
+      let out = check(wrong);
+      assert_eq!(out.matches("error[").count(), 1, "{wrong}:\n{out}");
+      for said in said.split('|') {
+        assert!(out.contains(said), "{wrong}, not {said}:\n{out}");
+      }
+    }
+  }
+
+  /// A parameter that says no type may be a vector, if all that's called on it is what one has.
+  #[test]
+  fn a_parameter_without_a_type_may_be_a_vector() {
+    let check = |main: &str| check_for(main, &[], duckstruct_std::Backend::Llvm).1;
+    let mean = "f mean(v, count) { let sum = v.sum(); ((v + v).sum() + sum) / count }\n";
+    let used = "use simd::{ f32x4, f64x2 }\nprint(mean(f32x4::splat(1), 4f32))\nprint(mean(f64x2::splat(1), 2))\n";
+    assert_eq!(check(&format!("{mean}{used}")), "");
+    // One that isn't, by its other methods or as there are no vectors, is an object as before.
+    let other = "use simd::{ f32x4 }\nf mean(v) { let sum = v.mean(); v + v }\nprint(f32x4::splat(1).sum())\n";
+    assert!(
+      check(other).contains("error[type::operand]"),
+      "{}",
+      check(other)
+    );
+    assert!(
+      check(mean).contains("error[type::operand]"),
+      "{}",
+      check(mean)
+    );
+  }
+
   /// C functions can't be called from JavaScript: an `extern` block is an error there, in
   /// the program, or at its `use` of the module of its own that has one
   /// (docs/design/ffi.md).

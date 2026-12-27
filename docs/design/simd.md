@@ -1,7 +1,7 @@
 # Vectors of numbers (SIMD)
 
-Status: a design. Nothing is built. The measurements are of prototypes in C and LLVM IR, but where they say Duckstruct.
-Asked for in [issue 59](https://github.com/jharrilim/duckstruct/issues/59). [What's to be decided](#to-be-decided) is at the end.
+Status: [step 1](#step-1-as-built) is built: vectors of floats, for any processor. The first measurements here are of prototypes in C and LLVM IR, but where they say Duckstruct.
+Asked for in [issue 59](https://github.com/jharrilim/duckstruct/issues/59). [What was to be decided](#decided) is at the end.
 
 A vector here is a few numbers that a processor works with at once: 16 `f32`s, or 64 `u8`s. LLVM makes most simple loops do that by themselves.
 This is for the loops where it can't, as those over a language model's compressed weights.
@@ -125,11 +125,13 @@ Four things follow:
 
 Each is a pull request, and measured before the next.
 
-1. **Floats, for any processor:** the types, `splat`, `load`, `store`, `at`, arithmetic, `sum`, `==`, `print`, and in structs and arrays. It goes through every part of the compiler, with the least in each.
+1. **Built. Floats, for any processor:** the types, `splat`, `load`, `store`, `at`, arithmetic, `sum`, `==`, `print`, and in structs and arrays. It goes through every part of the compiler, with the least in each.
    With the reference page.
    - *Done when* a dot product written with `f32x16` is at least as quick as the plain loop's best, and AddressSanitizer finds nothing in arrays, structs, boxes, maps' values and tasks of them.
-2. **For each processor.** *Done when* that dot product is within 10% of the built-in `dot` from 256 numbers up, it does the same on this processor and both emulated ones, and programs without vectors are the same to the byte.
-3. **Integers and masks,** with overflow, `as`, comparing, wrapping and saturating.
+   - [As built](#step-1-as-built), both are so.
+2. **For each processor,** with `mul_add`, which is the first operation that differs between them. *Done when* that dot product is within 10% of the built-in `dot` from 256 numbers up, it does the same on this processor and both emulated ones, and programs without vectors are the same to the byte.
+3. **Integers and masks,** with overflow, `as`, comparing, wrapping and saturating. And what's left of the table for floats: `of`, `to_array`, `min`, `max`, `abs`, `sqrt`, `min_lane` and `max_lane`,
+   and `load` and `store` of `bytes`, which is for vectors of `u8`s.
 4. **`dot4`, `dot2`, `lookup`, `interleave`, `swizzle`,** with VNNI. *Done when* the first table's loop is under 250 ns here, and a new benchmark, the 4-bit weights above, is within 10% of Rust with intrinsics and
    `is_x86_feature_detected!`.
 5. **Checks ahead of the loop:** `load`'s and `store`'s, and the overflow of a running sum. `dot4` adds at most 130,560, so 16,000 rounds from 0 can't overflow an `i32`. That's the rule for
@@ -138,6 +140,41 @@ Each is a pull request, and measured before the next.
 7. **`matmul` in Duckstruct,** to see whether it can do without `tensor.c`. If it's 5% slower, `tensor.c` stays, and this says why.
 
 1 and 2 are most of the work. After 4, the issue's example can be written.
+
+## Step 1, as built
+
+`crates/std/src/simd.rs` has a macro that makes the module's source and its leaves from a table of the six types, so there's no `simd.ds`. `tycheck/src/vectors.rs` says which names are vectors, `mir/lower/vectors.rs` checks
+what `load`, `store` and `at` are given, and `llvm/vectors.rs` makes the instructions.
+
+**How quick it is.** The dot product of 16,384 `f32`s, in ns, two runs on the processor above. Everything here but `dot` is made for any processor:
+
+| | |
+|---|--:|
+| A plain loop | 10,070 |
+| `f32x4` | 3,310 |
+| `f32x8` | 2,450 |
+| `f32x16` | 2,380 |
+| Two sums of `f32x16` | 2,140 |
+| The built-in `dot`, which has AVX-512 | 1,600 |
+
+`store` in a loop over an array takes 3,620 to 4,000, and `set` one by one 4,020 to 4,380. Both copy the array first, as something else holds it.
+
+The loop's machine code with `f32x16` is what one would write by hand: four multiplications from memory, and four additions.
+
+**What wasn't in the design:**
+
+- **`store` is `set`,** of several numbers: the same `Op::ArraySet`, given a vector. So what makes `set` change an array in place, and what holds an array and lets go of it, does the same for `store`, and only what writes the numbers is new.
+- **A task's frame.** LLVM keeps what a task has while it waits, and reads a vector there as one that's at a multiple of its size, which can be 64. Told nothing else, it was given a block at a multiple of 16. So the frame of a
+  task with vectors is put at a multiple of what LLVM asks for, in a block with room for that, and where the block starts is kept in the word before it.
+- **Loops for wider processors** ([wide-loops.md](wide-loops.md)) are functions made for AVX2 that one for any processor calls, so decision 2's hazard is there already. A loop isn't made one if it's given an `f32x8`, or
+  anything longer, in registers. Structs of more than a few parts are given in memory, so a loop that reads `config.scale` is still made one where `config` has a vector too. A loop that works *on* vectors never is: that's step 2.
+- **Unions** share their members' memory word by word, so a vector in one is its words.
+- **A parameter with no type** is an object once something is called on it, and no operator takes one. So `f(v) { v.sum(); v * v }` was an error. Where `simd` is used and all that's called on the parameter is what a vector has, it isn't.
+
+**`sum` adds halves,** the second to the first, until there's one number. That's quicker than one by one, and the same on every processor. So `f32x16`'s sums aren't those of a plain loop, to the last digit.
+
+**Tests.** `simd` does all of every type's operations against the same one number at a time, and `simd_held` has vectors in everything that holds a value. Both, and the rest of the programs with vectors, are run under AddressSanitizer
+(`vectors_use_their_own_memory`), which needed `Compiler::with_address_sanitizer`, as tasks need C that the tests of `codegen` alone don't link. Each safeguard above was taken out to see a test fail.
 
 ## Tests
 
@@ -161,8 +198,8 @@ Each is a pull request, and measured before the next.
 - **16-bit floats.** Load them as `u16`s and convert.
 - **Blocks with a scale** (NVFP4, MXFP8, the ggml kinds). They're a module on top of this, as [tensors.md](tensors.md#left-out) has it.
 
-## To be decided
+## Decided
 
-1. **`@target` and `cpu::has`, or the compiler does it?** This has the compiler do it, which isn't what the issue asks for.
-2. **Does `+` stop at an overflow?** This says yes, at some cost until step 5. Rust's and Java's wrap.
-3. **Native only?** This says yes. Being on both would mean a JavaScript version of each operation, and that the playground can run them.
+1. **`@target` and `cpu::has`, or the compiler does it?** The compiler does, which isn't what the issue asks for.
+2. **Does `+` stop at an overflow?** Yes, at some cost until step 5. Rust's and Java's wrap.
+3. **Native only?** Yes. Being on both would mean a JavaScript version of each operation, and that the playground can run them.

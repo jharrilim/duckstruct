@@ -59,6 +59,7 @@ mod unions;
 mod units;
 mod updates;
 mod values;
+pub(crate) mod vectors;
 
 pub(crate) use kinds::{FuncShape, Kind, Shape};
 
@@ -126,8 +127,9 @@ pub struct Needs {
   pub ffi: bool,
   /// It's built with debug info, which the C it's linked with is to have too.
   pub debug_info: bool,
-  /// It's instrumented for ThreadSanitizer, which the C it's linked with is to be too.
-  pub thread_sanitizer: bool,
+  /// What it's instrumented for, which the C it's linked with is to be too: `clang`'s name for the
+  /// sanitizer.
+  pub sanitizer: Option<&'static str>,
   /// The objects its functions are in, when they're kept apart from the program's own
   /// object (see `pieces` and `parts`): to link ahead of it, in this order.
   pub objects: Vec<std::path::PathBuf>,
@@ -369,8 +371,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   }
 
   /// Instrument object files for AddressSanitizer, so reading freed memory or freeing twice
-  /// stops the program with a report. Link with `-fsanitize=address`. For tests of memory
-  /// management.
+  /// stops the program with a report. Link with `-fsanitize=address` (`Needs::sanitizer`). For
+  /// tests of memory management.
   pub fn with_address_sanitizer(mut self, address_sanitizer: bool) -> Self {
     self.address_sanitizer = address_sanitizer;
     self
@@ -378,7 +380,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
 
   /// Instrument object files for ThreadSanitizer: two threads that use the same memory, one of
   /// them writing, with nothing to say which is first, stops the program with a report. Link with
-  /// `-fsanitize=thread`, as the C runtimes are to be compiled (`Needs::thread_sanitizer`). For
+  /// `-fsanitize=thread`, as the C runtimes are to be compiled (`Needs::sanitizer`). For
   /// tests of what threads share.
   pub fn with_thread_sanitizer(mut self, thread_sanitizer: bool) -> Self {
     self.thread_sanitizer = thread_sanitizer;
@@ -437,13 +439,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     self.address_sanitizer
   }
 
-  /// The LLVM pass that instruments the program, if one is to, and the attribute of the functions
-  /// it does that to.
-  fn sanitizer(&self) -> Option<(&'static str, &'static str)> {
+  /// What instruments the program, if anything does.
+  fn sanitizer(&self) -> Option<&'static module::Sanitizer> {
     if self.address_sanitizer {
-      Some(("asan", "sanitize_address"))
+      Some(&module::ADDRESS_SANITIZER)
     } else if self.thread_sanitizer {
-      Some(("tsan-module,function(tsan)", "sanitize_thread"))
+      Some(&module::THREAD_SANITIZER)
     } else {
       None
     }
@@ -646,7 +647,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       objects,
       own_objects,
       debug_info: self.debug_info.is_some(),
-      thread_sanitizer: self.thread_sanitizer,
+      sanitizer: self.sanitizer().map(|s| s.name),
       tls: [mir::NetOp::ConnectTls, mir::NetOp::Secure]
         .iter()
         .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),

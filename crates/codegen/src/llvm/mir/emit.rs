@@ -297,6 +297,7 @@ pub(crate) fn build_module<'ctx>(
   if generator.threads() {
     crate::llvm::tasks::one_list_each_thread(&module);
   }
+  crate::llvm::vectors::unalign(&module)?;
   Ok(module)
 }
 
@@ -404,6 +405,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
           builder,
           llvm,
           func.ret,
+          func
+            .vars
+            .iter()
+            .any(|v| self.generator.holds_vector(v.kind)),
         )?;
         e(builder.build_unconditional_branch(blocks[&BlockId(0)]))?;
         Some(co)
@@ -2539,7 +2544,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
       // In place when nothing else holds the array (see `updates`).
       Op::ArraySet(xs, i, x) | Op::ArrayPut(xs, i, x) => {
         let sure = matches!(op, Op::ArrayPut(..));
-        let set = self.rc().set(dest_kind()?, sure)?;
+        let set = self.rc().set(dest_kind()?, func.kind(*x), sure)?;
         let args = [value(xs).into(), value(i).into(), value(x).into()];
         let site = e(builder.build_call(set, &args, "set"))?;
         let ValueKind::Basic(v) = site.try_as_basic_value() else {
@@ -2649,6 +2654,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
           values[i].into_int_value(),
         )?)
       }
+      Op::Vector(op, args) => {
+        let args: Vec<BasicValueEnum> = args.iter().map(value).collect();
+        Some(crate::llvm::vectors::emit(
+          builder,
+          *op,
+          &args,
+          dest_type()?,
+        )?)
+      }
       // A function value is the struct of what it captured.
       Op::MakeFunc { captures, .. } => {
         let mut agg: AggregateValueEnum = dest_type()?.into_struct_type().get_undef().into();
@@ -2712,7 +2726,7 @@ fn parts_of<'ctx>(
       });
       few && !parts.is_empty()
     }
-    BasicTypeEnum::IntType(_) | BasicTypeEnum::FloatType(_) => {
+    BasicTypeEnum::IntType(_) | BasicTypeEnum::FloatType(_) | BasicTypeEnum::VectorType(_) => {
       parts.push((path.clone(), ty));
       !path.is_empty() && parts.len() <= MOST_PARTS
     }

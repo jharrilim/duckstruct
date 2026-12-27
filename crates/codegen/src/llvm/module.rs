@@ -238,23 +238,48 @@ pub(crate) fn pipeline(level: OptLevel) -> &'static str {
   }
 }
 
+/// What finds a program's mistakes with memory as it runs, for tests.
+pub(crate) struct Sanitizer {
+  /// `clang`'s name for it, in `-fsanitize`.
+  pub name: &'static str,
+  /// The LLVM pass that instruments a program for it.
+  pass: &'static str,
+  /// The attribute of the functions that the pass is for.
+  attribute: &'static str,
+}
+
+pub(crate) const ADDRESS_SANITIZER: Sanitizer = Sanitizer {
+  name: "address",
+  pass: "asan",
+  attribute: "sanitize_address",
+};
+
+pub(crate) const THREAD_SANITIZER: Sanitizer = Sanitizer {
+  name: "thread",
+  pass: "tsan-module,function(tsan)",
+  attribute: "sanitize_thread",
+};
+
 /// Check `module` with LLVM's verifier, then run LLVM's standard optimization pipeline
 /// (`default<O2>`: inlining, constant propagation, dead code removal, ...) over it, once
 /// what the program never uses is dropped (at `OptLevel::Full`: see `pipeline`). The
 /// `OptimizationLevel` of the target machine only affects machine-code generation, so
 /// without this the generated IR would be compiled as is.
 ///
-/// With a `sanitizer` (its pass, and the attribute of the functions it's for), every defined
-/// function is also instrumented for it, so the object must be linked with its `-fsanitize`.
+/// With a `sanitizer`, every defined function is also instrumented for it, so the object must be
+/// linked with its `-fsanitize`.
 pub(crate) fn optimize(
   module: &Module,
   level: OptLevel,
-  sanitizer: Option<(&str, &str)>,
+  sanitizer: Option<&Sanitizer>,
 ) -> Result<(), String> {
   let machine = ready(module, level)?;
   // What's never used goes first, so that no time goes into optimizing it.
   let mut passes = format!("globaldce,{}", pipeline(level));
-  if let Some((pass, attribute)) = sanitizer {
+  if let Some(Sanitizer {
+    pass, attribute, ..
+  }) = sanitizer
+  {
     let kind = Attribute::get_named_enum_kind_id(attribute);
     let attribute = module.get_context().create_enum_attribute(kind, 0);
     for f in module

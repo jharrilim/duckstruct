@@ -1,0 +1,99 @@
+// skip-js: `simd` needs a native build
+// Vectors in everything that holds a value, which puts them at places in memory where LLVM wouldn't by itself
+// (docs/design/simd.md).
+use simd::{ f32x4, f32x8, f32x16, f64x2, f64x4, f64x8 }
+use json::{ encode }
+use task::{ channel }
+use thread::{ thread, shared }
+use time::{ sleep }
+
+struct Input { xs: [f32], ys: [f64], n: i32 }
+let input = Input::decode("{
+  \"xs\": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+  \"ys\": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5],
+  \"n\": 1
+}")?
+let (xs, ys, n) = (input.xs, input.ys, input.n)
+let each = f32x8::load(xs, 3)
+
+// Structs, tuples and arrays, with something counted beside them or not.
+struct Named { name: string, v: f32x16, n: i32 }
+struct Bare { a: i8, v: f64x4, b: f32x4, c: i8 }
+let named = Named { name: "a" + n, v: f32x16::load(xs, 1), n }
+print(named)
+print((named.v.sum(), named == named, named == { ...named, v: named.v + named.v }))
+let bare = for i in 0..3 { Bare { a: i as i8, v: f64x4::load(ys, i), b: f32x4::load(xs, i), c: 7 } }
+print(bare)
+print(bare.set(n, bare[0]).set(2, Bare { ...bare[2], c: 9 }) == bare)
+let pairs = for i in 0..3 { (i, f32x8::splat(i as f32), "p" + i) }
+print(pairs[n + 1])
+let vectors = for i in 0..5 |[]| |vs| vs.push(f64x8::splat(i as f64))
+print((vectors.length(), for v in vectors |f64x8::splat(0)| |sum| sum + v))
+print(vectors.set(n, f64x8::load(ys, 0))[n])
+print(vectors.slice(1, 3).contains(vectors[2]))
+
+// One of several kinds.
+f maybe(n: i32): Option<f32x16> = if n > 0 { Option::Some { value: f32x16::load(xs, 0) } } else { Option::None }
+print((maybe(n), maybe(n - 1)))
+struct Mixed { a: f64, v: f32x8, b: i32 }
+f mixed(n: i32): Mixed | string | [f64] | f64x2 = if n == 3 { f64x2::load(ys, 2) } else if n == 2 { Mixed { a: 1.5, v: each, b: n } } else if n == 1 { "one" } else { [2.5] }
+let all = for i in 0..4 { mixed(i) }
+print(all)
+print((all == all, all[3] is f64x2, all[2] is f64x2, all[1] is string))
+print(for m in all { match m { Mixed { v, b, a } => v.sum() + b as f32 + a as f32, f64x2 => 2, _ => 0 } })
+f either(n: i32) = if n > 0 { f32x8::splat(2) } else { f32x4::splat(3) }
+print((either(n), either(n - 1), either(n) == either(n - 1)))
+
+// A struct that holds others of itself.
+enum List { Nil, Cons { v: f32x8, n: i32, tail: List } }
+f list(n: i32): List = if n == 0 { List::Nil } else { List::Cons { v: f32x8::splat(n as f32), n, tail: list(n - 1) } }
+f total(l: List): f32x8 = match l {
+  List::Nil => f32x8::splat(0),
+  List::Cons { v, tail, n } => v + total(tail),
+}
+print(list(n + 1))
+print(total(list(100)))
+
+// Maps' values.
+let map: Map<string, f64x4> = for i in 0..40 |[:]| |m| m.set("k" + i, f64x4::splat(i as f64))
+print((map.get("k7"), map.get("none"), for v in map.values() |0f64| |sum| sum + v.sum()))
+
+// Tasks, which keep some while they wait.
+f later(x: f32, ms: i32) {
+  let a = f32x16::load(xs, 1) * f32x16::splat(x)
+  let b = f64x8::splat(0.5)
+  let c = f32x4::load(xs, 0)
+  sleep(ms).await
+  let d = a + a
+  sleep(1).await
+  (d, b + b, c.at(1), a.sum())
+}
+let tasks = for i in 1..=5 { later(i as f32, 6 - i) }
+print(for t in tasks { t.await })
+f by_steps(steps: i32) = for i in 0..steps |f32x8::splat(0)| |sum| {
+  sleep(0).await
+  sum + each * f32x8::splat(i as f32)
+}
+print(by_steps(4).await)
+
+// Threads, channels, and what a function captures.
+let work = for i in 0..4 { thread(f(_) = each * f32x8::splat(i as f32)) }
+print(for t in work |f32x8::splat(0)| |sum| sum + t.await)
+let sent: Channel<f32x8> = channel()
+sent.send(each)
+sent.send(each + each)
+print((sent.recv().await, sent.recv().await))
+let kept = shared((0, each))
+print(kept.change(f(s) = ((s.0 + 1, s.1 + s.1), s.0)))
+print(kept.get())
+let adding = for i in 0..3 { f(v) = v + each * f32x8::splat(i as f32) }
+print(adding[2](each))
+
+// Traits, a parameter without a type, and JSON.
+trait Norm { f norm(self); }
+impl Norm for f32x4 { f norm(self) = (self * self).sum() }
+impl Norm for f32x8 { f norm(self) = "of 8: " + (self * self).sum() }
+print((either(n).norm(), either(n - 1).norm()))
+f spread(v, ones) = (v.at(1) - v.sum(), (v + ones) - v)
+print((spread(f32x4::load(xs, 0), f32x4::splat(1)), spread(f64x2::load(ys, 0), f64x2::splat(1))))
+print(encode([Mixed { a: 1.5, v: each, b: 2 }]))
