@@ -1749,13 +1749,24 @@ impl Database {
         ast::Expr::While(ast) => {
           // A `break` belongs in the body, as in a `for`.
           self.break_context.push(BreakContext::LoopHead);
-          let condition = self.lower_expr(ast.condition());
+          let mut condition = self.lower_expr(ast.condition());
+          let pattern = ast.state_pattern();
+          let name = match &pattern {
+            Some(_) => Some(self.state_name()),
+            None => ast.state(),
+          };
           // Without a name for it (reported when parsing), there's no state.
-          let state = ast.state().map(|name| (name, self.lower_expr(ast.init())));
+          let state = name.map(|name| (name, self.lower_expr(ast.init())));
           self.break_context.pop();
           self.break_context.push(BreakContext::LoopBody);
-          let body = self.lower_expr(ast.body());
+          let mut body = self.lower_expr(ast.body());
           self.break_context.pop();
+          // The condition and the body each take the state apart.
+          if let (Some((pat, span)), Some((temp, _))) = (&pattern, &state) {
+            let test = PatternProblem::TestInState;
+            condition = self.start_with_pattern_lets(temp, pat, *span, condition, test);
+            body = self.start_with_pattern_lets(temp, pat, *span, body, test);
+          }
           self.exprs.alloc(Expr::While {
             condition,
             state,
@@ -1841,7 +1852,15 @@ impl Database {
       }
       pat => self.lower_pat(pat),
     };
-    let fold_params = ast.fold_params();
+    // `|(a, b)|` takes the accumulator apart at the start of the body.
+    let fold_params = match ast.fold_pattern() {
+      Some((pat, span)) => {
+        let temp = self.state_name();
+        body = self.start_with_pattern_lets(&temp, &pat, span, body, PatternProblem::TestInState);
+        Some((temp, ast.fold_index()))
+      }
+      None => ast.fold_params(),
+    };
     self.exprs.alloc(Expr::For {
       binding,
       iterable,
@@ -1851,6 +1870,13 @@ impl Database {
       fold_params,
       ast,
     })
+  }
+
+  /// A hidden name for a loop's state that's written as a pattern.
+  fn state_name(&mut self) -> String {
+    let name = format!("__ds_state{}", self.destructure_count);
+    self.destructure_count += 1;
+    name
   }
 
   /// `expr` as a block whose statements first bind the names in `pat` to the parts of

@@ -101,6 +101,16 @@ const SDL_DisplayMode *SDL_GetCurrentDisplayMode(uint32_t display) {
 uint16_t SDL_GetModState(void) { return mods; }
 bool SDL_StartTextInput(int *w) { say("typing %d", *w); return true; }
 bool SDL_StopTextInput(int *w) { say("no typing %d", *w); return true; }
+/* What another program put there: not all of it is UTF-8. */
+static char *clipboard;
+char *SDL_GetClipboardText(void) { say("clipboard"); return strdup(clipboard ? clipboard : "caf\xc3\xa9 \xff"); }
+bool SDL_SetClipboardText(const char *text) {
+  say("to the clipboard %s", text);
+  free(clipboard);
+  clipboard = strdup(text);
+  return true;
+}
+void SDL_free(void *memory) { say("free"); free(memory); }
 void *SDL_CreateRenderer(int *w, const char *name) { say("renderer %d %s", *w, name ? name : "any"); return w; }
 void SDL_DestroyRenderer(int *r) { say("destroy renderer %d", *r); }
 bool SDL_GetCurrentRenderOutputSize(int *r, int *w, int *h) { (void)r; *w = 800; *h = 401; return true; }

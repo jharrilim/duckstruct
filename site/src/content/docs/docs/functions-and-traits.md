@@ -367,6 +367,9 @@ print("hey".shout())                // HEY!
 - **They're functions like any other:** with defaults, named arguments and type
   annotations, calling each other. A type function can be used as a value
   (`let make = Point::origin`).
+- **`self` needs no annotation:** it's a value of the type. What a method does with it is
+  checked where the method is written. On a type with type parameters, such as `Box<T>`, it's
+  checked when the method is called.
 - **They go where the type goes.** A module's `pub struct Point` brings its methods to
   every file that has a `Point`, with no trait to import, and `Point::origin` to a file
   that does `use shapes::{ Point }` (`shapes::Point::origin` after `use shapes`). A type

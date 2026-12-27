@@ -163,3 +163,24 @@ print(in_an_if.n)
 let in_a_let = for x in z..z + 3 |U { items: [], n: 0 }| |u, i| { let { items } = u; U { items: items.push(x), n: { let k = items.length(); k * 10 } } }
 print(show(in_a_let.items))
 print(in_a_let.n)
+
+// A push in a branch of an `if` or a `match` that gives a field.
+struct Branching { n: i32, all: [i32], old: [[i32]] }
+f in_branches(xs: [i32], first: [i32]) = {
+  let a = for x in xs |Branching { n: 0, all: first, old: [] }| |s| Branching { n: s.n + 1, all: if x % 2 == 0 { s.all } else { s.all.push(x) }, old: s.old }
+  // The array is kept elsewhere too: these must copy.
+  let b = for x in xs |Branching { n: 0, all: first, old: [] }| |s| Branching { n: s.n, all: if x % 2 == 0 { s.all } else { s.all.push(x) }, old: s.old.push(s.all) }
+  let c = for x in xs |Branching { n: 0, all: first, old: [] }| |s| {
+    let more = if x > 2 { s.all.push(x) } else { s.all }
+    Branching { n: s.n + 1, all: match x { 1 => more, _ => s.all.push(0 - x) }, old: s.old.push(more) }
+  }
+  let d = for x in xs |(first, 0)| |s| (if x == 2 { let t = s.0; t.push(x).push(x) } else { s.0.push(x) }, s.1 + s.0.length())
+  let e = for x in xs |Branching { n: 0, all: first, old: [] }| |s| Branching { n: s.n, all: if s.all.length() > 1 { s.all.set(0, x) } else { s.all.push(x) }, old: s.old }
+  print(a)
+  print(b)
+  print(c)
+  print(d)
+  print(e)
+  print(first)
+}
+in_branches([1, 2, 3, 4, 5], [9])

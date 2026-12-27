@@ -1,0 +1,71 @@
+# The `ui` module
+
+Status: the first part of [#46](https://github.com/jharrilim/duckstruct/issues/46) is built: labels, buttons,
+text inputs and lists that scroll, natively. The user docs are
+`site/src/content/docs/docs/reference/ui.md`, and `examples/todo` is a whole program.
+
+## Decisions
+
+1. **Immediate, as egui is.** The program goes through its whole interface each frame, and what a widget
+   does is an `if` beside it. There are no callbacks and no tree of widgets to keep in step with the
+   program's own state.
+2. **A `Ui` is a value, and each widget returns the next.** #46 sketched `ui.label("...")` changing `ui`
+   where it is, which no Duckstruct value can do. A handle to something hidden could, as a `Window` is one,
+   but then two uses of an old `ui` would each change the other. So:
+   - what only draws returns a `Ui`, and chains: `ui.heading("To do").label("Nothing yet.")`;
+   - what's used returns a pair: `let (ui, pressed) = ui.button("Add")`.
+
+   A loop over widgets then carries a `ui` and the program's state together, so a loop's state can now be taken
+   apart where it's named: `for t in items |(ui, list)| |(ui, list)| ...`.
+3. **Rows and lists begin and end** (`begin_row`, `end_row`), rather than taking a function that fills them. It
+   would have to return the `ui` and whatever else it changed. `gfx`'s clips are the same. One that's left
+   open stops the program at `end`.
+4. **Each widget goes through the frame's events itself,** in order, from the state it was in. So a click that goes
+   down and up in one frame counts, and what's typed just after a click goes where the click put it. Only two
+   things are shared: the widget that has the keyboard and the one the pointer's button went down on. Each
+   widget says at the end whether it's still that one.
+5. **A widget is known from frame to frame by its id:** a button's is its text, unless it's given one. A second
+   use of an id in a frame has its place among them added, so two buttons called "Remove" work. That place
+   changes when one before it goes, so the docs say to give those in a list ids.
+6. **A frame that looks the same isn't drawn.** Widgets make a list of shapes, and `end` compares it with the
+   last frame's. A window nobody's touching costs the widgets, and no pixels. A widget out of sight adds no shapes.
+7. **It's over `window`,** and so native only. `begin` takes the window's events and `end` shows the picture. A
+   test uses `Window::hidden`, `send` and `shown`, so there's no second way in for tests.
+8. **What a list shows is a frame behind the wheel:** how far it can go is known only at its end. That's a 60th of a
+   second.
+
+9. **The clipboard is read and written at the frame's ends.** `begin` reads it only when a key in the frame pastes,
+   and `end` writes what a widget copied. Between them it's a part of the `Ui`, as everything is, so what's cut from
+   one text input can be pasted in another in the same frame, and a widget still changes nothing outside it.
+
+## Speed
+
+Natively, with a button and a label in each row, in a window of 640 by 480 (December 2026):
+
+| Rows | A frame that's the same | One that's scrolled |
+| --- | --- | --- |
+| 10 | 0.06 ms | |
+| 100 | 0.6 ms | 3.6 ms |
+| 1,000 | 5.5 ms | 8.6 ms |
+| 10,000 | 58 ms | 61 ms |
+
+So a list of a few thousand rows is as much as fits in a frame. `examples/todo` takes 0 to 1% of a processor when
+it's left alone.
+
+## Tests
+
+- `tests/programs/ui.ds`: each widget, with the mouse and the keyboard, in hidden windows; `ui_unended_row.ds` stops
+  the program.
+- `examples/todo` has its own.
+- By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: `examples/todo`, typed into, scrolled, selected
+  in, resized, and left alone; and text copied, cut and pasted between it and `xclip`. Not on a real screen, nor on macOS.
+
+## Later
+
+- The pointer's shape over text, which `window` can't change yet, and menus for copying and pasting.
+- Text of more than one line, undo, and a caret that goes by what a person sees as one character.
+- Checkboxes, sliders, columns, menus, and images.
+- Lists that only go through the rows in sight.
+- Sharp text on scaled screens, once `window` can say how large its pixels are.
+- Accessibility.
+- A page, once `window` has one.

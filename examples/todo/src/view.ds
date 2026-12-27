@@ -1,0 +1,80 @@
+// The list in a window: one frame of it, which draws every widget and says what each did.
+
+use ui::{ Ui }
+use window::{ Window, Event, Key, Modifiers }
+use list::{ List, Item, empty, typing, added, turned, without, left }
+use fonts::{ a_font }
+
+pub f frame(win: Window, ui: Ui, list: List): (Ui, List) {
+  let ui = ui.begin(win)
+  if ui.events().any(f(e) = e == Event::CloseRequested) { win.close() }
+  let (ui, list) = view(ui, list)
+  (ui.end(win), list)
+}
+
+f view(ui: Ui, list: List): (Ui, List) {
+  let ui = ui.heading("To do").begin_row()
+  let (ui, typed) =
+    ui.text_input("new", list.typed, width=ui.available_width() - 70.0, hint="What's next?")
+  let (ui, add) = ui.button("Add")
+  let list = typing(list, typed.text)
+  let list = if add || typed.entered { added(list) } else { list }
+
+  let ui = ui.end_row().label(count(list)).begin_scroll("items")
+  let (ui, list) = for t in list.items |(ui, list)| |(ui, list)| row(ui, list, t)
+  (ui.end_scroll(), list)
+}
+
+f row(ui: Ui, list: List, t: Item): (Ui, List) {
+  // The words on these are the same for each item, so each has an id of its own.
+  let (ui, turn) = ui.begin_row().button(if t.done { "Undo" } else { "Done" }, id="turn ${t.id}")
+  let (ui, remove) = ui.button("Remove", id="remove ${t.id}")
+  let ui = ui.label(if t.done { "${t.text} (done)" } else { t.text }).end_row()
+  let list = if turn { turned(list, t.id) } else { list }
+  (ui, if remove { without(list, t.id) } else { list })
+}
+
+f count(list: List): string = match left(list) {
+  0 => if list.items.length() == 0 { "Nothing yet." } else { "All done." },
+  1 => "1 thing left.",
+  _ => "${left(list)} things left.",
+}
+
+f key(key: Key): Event = Event::KeyDown { key, held: Modifiers::none(), repeat: false }
+
+// The list after each of `events` in turn, a frame for each.
+f after(win: Window, ui: Ui, list: List, events: [Event]): (Ui, List) =
+  for event in events |(ui, list)| |(ui, list)| {
+    win.send(event)
+    frame(win, ui, list)
+  }
+
+// (A machine that has none of the fonts has nothing to test the window with.)
+test "an item is typed, done and removed, with the keyboard alone" {
+  match a_font().await {
+    Result::Err { error } => print(error.message()),
+    Result::Ok { value } => {
+      let win = Window::hidden(420, 520)
+      let typed = [key(Key::Tab), Event::Text { text: "Wash the car" }, key(Key::Enter)]
+      let (ui, list) = after(win, Ui::new(value), empty(), typed)
+      assert(list.items[0].text == "Wash the car" && list.typed == "" && left(list) == 1)
+      // On to "Add", and then to the item's own buttons.
+      let (ui, list) =
+        after(win, ui, list, [key(Key::Tab), key(Key::Tab), key(Key::Char { c: " " })])
+      assert(left(list) == 0)
+      let (_, list) = after(win, ui, list, [key(Key::Tab), key(Key::Enter)])
+      assert(list.items.length() == 0)
+    },
+  }
+}
+
+test "the close button closes it" {
+  match a_font().await {
+    Result::Err { error } => print(error.message()),
+    Result::Ok { value } => {
+      let win = Window::hidden(420, 520)
+      after(win, Ui::new(value), empty(), [Event::CloseRequested])
+      assert(!win.is_open())
+    },
+  }
+}

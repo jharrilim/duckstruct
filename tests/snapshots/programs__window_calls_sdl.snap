@@ -3,6 +3,8 @@ source: tests/programs.rs
 expression: "run(&stand_in, &[], &[])"
 ---
 Size { width: 640, height: 480 }
+café �
+[true, true]
 Event::KeyDown { key: Key::Left, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false }, repeat: false }
 Event::KeyDown { key: Key::Shift, held: Modifiers { shift: true, ctrl: false, alt: false, meta: false }, repeat: false }
 Event::KeyDown { key: Key::Char { c: "q" }, held: Modifiers { shift: true, ctrl: false, alt: false, meta: false }, repeat: false }
@@ -43,6 +45,12 @@ renderer 8 any
 typing 7
 no typing 7
 title 7 renamed
+clipboard
+free
+to the clipboard 🦆
+
+clipboard
+free
 texture 7 16762004 1 2x1
 blend 1
 scale 0

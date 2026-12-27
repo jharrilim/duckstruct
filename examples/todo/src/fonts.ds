@@ -1,0 +1,35 @@
+// A font to write with. Duckstruct has none of its own, so this looks where systems keep theirs.
+
+use file::{ exists, read_bytes }
+use font
+use font::{ Font }
+use os
+
+let PLACES = [
+  "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+  "/usr/share/fonts/TTF/DejaVuSans.ttf",
+  "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+  "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+  "/System/Library/Fonts/Supplemental/Arial.ttf",
+  "/Library/Fonts/Arial.ttf",
+]
+
+pub struct NoFont {}
+
+impl Error for NoFont {
+  f message(self) = "no font was found: put the path of a .ttf file in TODO_FONT"
+}
+
+// The one that `TODO_FONT` says, or else the first of those that's there.
+pub f a_font(): Task<Result<Font, Error>> {
+  let places = match os::env("TODO_FONT") {
+    Option::Some { value } => [value],
+    Option::None => PLACES,
+  }
+  let there = for path in places where exists(path).await { path }
+  if there.length() == 0 {
+    Result::Err { error: NoFont {} }?
+  } else {
+    font::parse(read_bytes(there[0]).await?)?
+  }
+}

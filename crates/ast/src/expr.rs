@@ -1570,6 +1570,11 @@ impl WhileExpression {
       .first_token()
   }
 
+  /// The pattern in place of the state's name, `|(a, b)|`, and where it's written.
+  pub fn state_pattern(&self) -> Option<(Pat, TextRange)> {
+    state_pattern(&self.part(SyntaxKind::WhileState)?)
+  }
+
   pub fn state(&self) -> Option<String> {
     self.state_token().map(|t| t.text().to_string())
   }
@@ -1593,6 +1598,14 @@ impl WhileExpression {
   pub fn span(&self) -> TextRange {
     crate::span_of(&self.0)
   }
+}
+
+/// The pattern that takes a loop's state apart, in the bars of `node`.
+fn state_pattern(node: &SyntaxNode) -> Option<(Pat, TextRange)> {
+  let pattern = node
+    .children()
+    .find(|c| c.kind() != SyntaxKind::Identifier && Pat::cast(c.clone()).is_some())?;
+  Some((Pat::cast(pattern.clone())?, crate::span_of(&pattern)))
 }
 
 #[derive(Debug, Clone)]
@@ -1686,6 +1699,33 @@ impl ForExpression {
       .0
       .children()
       .any(|c| c.kind() == SyntaxKind::ForFromFirst)
+  }
+
+  /// The pattern in place of the accumulator's name, `|(a, b)|` or `|(a, b), i|`, and where
+  /// it's written.
+  pub fn fold_pattern(&self) -> Option<(Pat, TextRange)> {
+    let params = self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::ForFoldParams)?;
+    state_pattern(&params)
+  }
+
+  /// The index's name, `| acc , i |`.
+  pub fn fold_index(&self) -> Option<String> {
+    let params = self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::ForFoldParams)?;
+    let mut after = params
+      .children_with_tokens()
+      .skip_while(|c| c.kind() != SyntaxKind::Comma);
+    after.find_map(|c| {
+      let name = c
+        .into_node()
+        .filter(|n| n.kind() == SyntaxKind::Identifier)?;
+      Some(name.first_token()?.text().to_string())
+    })
   }
 
   /// Fold parameter names: `| acc |` or `| acc , i |` before the body, after `|init|` or

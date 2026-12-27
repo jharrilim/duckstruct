@@ -76,8 +76,14 @@ print(Point::origin().shift(1, dy=2))
   `bytes`, `boolean`, `array`. One number type can't have methods of its own, since a trait's
   methods are every number's; the error says to write `impl number`. (Type functions can still be
   one number type's: `f64::from_bits`.)
-- **Not yet:** a call on `self` inside a method can't take named arguments, as `self`'s type is
-  still being learned there. That's true of trait methods already.
+- **`self` is one of the type,** in any impl, so a method can give back `self` or a new `Point`,
+  and a mistake in what it does with `self` is an error before anything calls it. The type's other
+  methods can be called on it, from this impl or one further down (`TyCheck::impls_ahead` has the
+  names of them all); what such a call gives is worked out when the method is itself called. For a
+  type with type parameters `self` isn't said to be anything (`Box` alone doesn't say of what),
+  so there it's learned from what the method does with it, as before.
+- **Not yet:** a call on `self` inside a method can't take named arguments, as the method it calls
+  isn't checked yet. That's true of trait methods already.
 
 ## As built (step 1)
 

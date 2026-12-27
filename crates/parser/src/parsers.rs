@@ -2231,6 +2231,28 @@ pub(crate) fn with_expr(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::WithExpression)
 }
 
+/// The name of a loop's state, or `(a, b)`, `{ a, b }` or `[a, b]` taking it apart, as a
+/// plain `let` writes them.
+fn state_name(p: &mut Parser) {
+  match p.peek() {
+    Some(TokenKind::LeftBrace) => {
+      struct_pattern(p);
+    }
+    Some(TokenKind::LeftBracket) => {
+      array_pattern(p);
+    }
+    Some(TokenKind::LeftParenthesis) => {
+      tuple_pattern(p);
+    }
+    _ => {
+      p.expect(TokenKind::Identifier);
+      let m = p.start();
+      p.bump();
+      m.complete(p, SyntaxKind::Identifier);
+    }
+  }
+}
+
 /// `while condition body`, or with a state, `while condition |init| |state| body`: the
 /// state starts as `init`, and while `condition` holds, the body's value replaces it.
 pub(crate) fn while_expr(p: &mut Parser) -> CompletedMarker {
@@ -2255,12 +2277,7 @@ pub(crate) fn while_expr(p: &mut Parser) -> CompletedMarker {
     if p.at(TokenKind::Pipe) {
       let m = p.start();
       p.bump();
-      p.expect(TokenKind::Identifier);
-      {
-        let mm = p.start();
-        p.bump();
-        mm.complete(p, SyntaxKind::Identifier);
-      }
+      state_name(p);
       p.expect(TokenKind::Pipe);
       p.bump();
       m.complete(p, SyntaxKind::WhileState);
@@ -2344,12 +2361,7 @@ pub(crate) fn for_expr(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
     p.bump();
 
-    p.expect(TokenKind::Identifier);
-    {
-      let mm = p.start();
-      p.bump();
-      mm.complete(p, SyntaxKind::Identifier);
-    }
+    state_name(p);
     if p.at(TokenKind::Comma) {
       p.bump();
       p.expect(TokenKind::Identifier);

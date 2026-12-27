@@ -7262,3 +7262,55 @@ mod learned_methods {
     assert!(count[0].contains("with 2 arguments here, but with 1 before"));
   }
 }
+
+/// What `self` is in an impl.
+mod self_type {
+  use super::*;
+
+  fn errors(code: &str) -> Vec<String> {
+    let checked = tycheck(code);
+    let errors = checked.diagnostics.errors();
+    errors.map(|e| e.message().to_string()).collect()
+  }
+
+  #[test]
+  fn it_is_one_of_the_type() {
+    for body in [
+      "f same(self): Bag = if self.n == 0 { self } else { Bag { n: 1 } }",
+      "f twice(self): Bag = self.more().more()\n  f more(self): Bag = Bag { n: self.n + 1 }",
+      "f twice(self) = self.later(1)\n}\nimpl Bag {\n  f later(self, by: i32, of: i32 = 2) = self.n + by * of",
+    ] {
+      let code = format!("struct Bag {{ n: i32 }}\nimpl Bag {{\n  {body}\n}}");
+      assert_eq!(errors(&code), Vec::<String>::new(), "{body}");
+    }
+  }
+
+  #[test]
+  fn what_it_does_not_have_is_an_error_before_any_call() {
+    let of = |body: &str| errors(&format!("struct Bag {{ n: i32 }}\nimpl Bag {{ {body} }}"));
+    assert_eq!(
+      of("f a(self): string = self.n"),
+      ["`a` returns the wrong type"]
+    );
+    assert_eq!(of("f a(self) = self.m"), ["struct `Bag` has no field `m`"]);
+    assert_eq!(
+      of("f a(self) = self.b(1)\n f b(self) = self.n"),
+      ["`Bag` has no method `b`"]
+    );
+  }
+
+  /// `Box` alone doesn't say which: it's worked out in each call.
+  #[test]
+  fn a_generic_types_is_worked_out() {
+    let code = "struct Box<T> { v: T }\nimpl Box { f same(self) = if true { self } else { Box { v: self.v } } }\n\
+                let s: string = Box { v: \"a\" }.same().v\nlet n: number = Box { v: 1 }.same().v";
+    assert_eq!(errors(code), Vec::<String>::new());
+  }
+
+  #[test]
+  fn a_programs_own_task_is_the_one_meant() {
+    let code =
+      "struct Task { id: i32 }\nlet xs: [Task] = [Task { id: 1 }]\nf id(t: Task): i32 = t.id";
+    assert_eq!(errors(code), Vec::<String>::new());
+  }
+}

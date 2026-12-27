@@ -360,7 +360,9 @@ See the Reference section for what each builtin module has:
 [`simd`](../reference/simd/) for a few floats that a processor works with at once (native only),
 [`tensor`](../reference/tensor/) for matrices and other numbers with a shape, and what's worked out with them,
 [`plot`](../reference/plot/) for charts as SVG,
-[`gfx`](../reference/gfx/) for drawing shapes and images into pixels and PNGs, and
+[`gfx`](../reference/gfx/) for drawing shapes and images into pixels and PNGs,
+[`font`](../reference/font/) for measuring text and drawing it from TrueType fonts,
+[`ui`](../reference/ui/) for buttons, text inputs and lists in a window, and
 [`math`](../reference/math/) for mathematical constants, and the `Math` trait's
 number methods (`floor`, `round`, `clamp` and others).
 

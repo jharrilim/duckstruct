@@ -156,6 +156,13 @@ impl Window {
   // With `true`, what's typed comes as `Event::Text` too, from an input method if one is used.
   f text_input(self, on: boolean): boolean = __window_typing(self.handle, __number(on)) == 1
 
+  // The text on the clipboard, which any program may have put there: "" when it has none. A hidden
+  // window has a clipboard of its own.
+  f clipboard(self): string = __window_clipboard(self.handle).to_text_lossy()
+
+  // Puts `text` on the clipboard, for any program to paste. Whether it was.
+  f set_clipboard(self, text: string): boolean = __window_copy(self.handle, text) == 1
+
   // Puts `event` with what has happened in the window, as if it had.
   f send(self, event: Event): boolean = __send(self.handle, event) == 1
 

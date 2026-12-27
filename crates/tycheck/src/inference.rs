@@ -157,6 +157,10 @@ pub struct TyCheck {
   operator_impls: FxHashSet<(String, String)>,
   /// The impls being checked (see `ImplMaking`).
   impls_making: Vec<ImplMaking>,
+  /// The methods that impls anywhere in the program give each type (and each variant of an enum): the
+  /// trait, the method, and how many parameters it has. A method may call one of an impl that's
+  /// further down.
+  impls_ahead: FxHashMap<String, Vec<(String, String, usize)>>,
   pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
   /// Each impl method's checked function, and the HIR function it was checked from.
   impl_method_sources: FxHashMap<TypedDatabaseIdx, DatabaseIdx>,
@@ -397,6 +401,29 @@ impl TyCheck {
         _ => None,
       })
       .collect();
+    let top_level = hir_db.defs_iter().into_iter().map(|(_, stmt)| stmt);
+    let mut impls_ahead: FxHashMap<String, Vec<(String, String, usize)>> = FxHashMap::default();
+    for stmt in top_level.chain(hir_db.block_stmts()) {
+      let Stmt::ImplDef {
+        trait_name,
+        for_type,
+        methods,
+      } = stmt
+      else {
+        continue;
+      };
+      let of_type = impls_ahead.entry(for_type.clone()).or_default();
+      of_type.extend(
+        methods
+          .iter()
+          .filter_map(|m| match hir_db.get_expr(&m.value) {
+            Expr::Function { params, .. } => {
+              Some((trait_name.clone(), m.name.clone(), params.len()))
+            }
+            _ => None,
+          }),
+      );
+    }
     let mut struct_names: FxHashSet<String> = FxHashSet::default();
     let mut struct_params: FxIndexMap<String, Vec<String>> = FxIndexMap::default();
     let mut enum_variants: FxIndexMap<String, Vec<String>> = FxIndexMap::default();
@@ -425,6 +452,14 @@ impl TyCheck {
           trait_names.insert(name.clone());
         }
         _ => {}
+      }
+    }
+    for (name, variants) in &enum_variants {
+      if let Some(methods) = impls_ahead.get(name).cloned() {
+        for variant in variants {
+          let of_variant = impls_ahead.entry(variant.clone()).or_default();
+          of_variant.extend(methods.iter().cloned());
+        }
       }
     }
     crate::typed_hir::register_enums(
@@ -498,6 +533,7 @@ impl TyCheck {
       impls_made: FxHashMap::default(),
       operator_impls,
       impls_making: Vec::new(),
+      impls_ahead,
       trait_impl_methods: FxHashMap::default(),
       impl_method_sources: FxHashMap::default(),
       pure_methods_in_progress: Default::default(),
@@ -1586,6 +1622,13 @@ impl TyCheck {
             "add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`"
               .to_string(),
           ),
+          hir::expr::PatternProblem::TestInState => diagnostics::Diagnostic::error(
+            "type::destructure",
+            "a loop's state can't be tested where it's named".to_string(),
+            *span,
+          )
+          .with_primary_label("the state would have to match this every time".to_string())
+          .with_help("bind it to a name and test it in the body, with `match`".to_string()),
           hir::expr::PatternProblem::TestInFor => diagnostics::Diagnostic::error(
             "type::destructure",
             "a `for` pattern can't test values".to_string(),

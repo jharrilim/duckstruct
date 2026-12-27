@@ -417,7 +417,12 @@ impl Resolver<'_> {
           &[SyntaxKind::ForInExpression, SyntaxKind::ForPipePattern],
         ) {
           self.bind_pattern(each.binding_pattern());
-          if let Some((acc, index)) = each.fold_params() {
+          if let Some((pattern, _)) = each.fold_pattern() {
+            self.bind_pattern(Some(pattern));
+            if let Some(index) = each.fold_index() {
+              self.bind_token(each.fold_param_ident_token(&index));
+            }
+          } else if let Some((acc, index)) = each.fold_params() {
             for name in std::iter::once(acc).chain(index) {
               self.bind_token(each.fold_param_ident_token(&name));
             }
@@ -433,6 +438,7 @@ impl Resolver<'_> {
         self.scopes.push(Vec::new());
         if !self.is_in(node, &[SyntaxKind::WhileInit]) {
           self.bind_token(repeat.state_token());
+          self.bind_pattern(repeat.state_pattern().map(|(pattern, _)| pattern));
         }
         self.children(node);
         self.scopes.pop();

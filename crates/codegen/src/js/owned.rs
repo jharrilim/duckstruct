@@ -150,12 +150,12 @@ pub fn owned_pushes(
         match db.expr(tail) {
           TypedExpr::StructInstance { fields, .. } | TypedExpr::Object { fields, .. } => {
             for value in fields.values() {
-              mark(db, value, acc, true, aliases, &mut out);
+              mark_part(db, value, acc, aliases, &mut out);
             }
           }
           TypedExpr::Tuple { vals, .. } => {
             for value in vals {
-              mark(db, value, acc, true, aliases, &mut out);
+              mark_part(db, value, acc, aliases, &mut out);
             }
           }
           _ => {}
@@ -352,6 +352,20 @@ fn mark(
   } else {
     false
   }
+}
+
+/// Marks the pushes that `e`, a part of the result, may be: one itself, or in a branch of an
+/// `if` or a `match` that gives it (`{ all: if x { acc.all } else { acc.all.push(y) } }`).
+fn mark_part(
+  db: &TypedDatabase,
+  e: &TypedDatabaseIdx,
+  acc: &str,
+  aliases: &Aliases,
+  out: &mut HashSet<TypedDatabaseIdx>,
+) {
+  in_tails(db, e, acc, true, aliases, &mut |tail, aliases| {
+    mark(db, tail, acc, true, aliases, out);
+  });
 }
 
 /// Calls `f` with each expression `e` may give its value from, through the branches of

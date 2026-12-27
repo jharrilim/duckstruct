@@ -1,0 +1,64 @@
+// In an impl for a type, `self` is one of it: a method can give it back beside one it makes, or make one
+// from it, and call the type's other methods, whichever impl they're in.
+struct Input { n: i32 }
+let input = match Input::decode("{\"n\": 0}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 100 },
+}
+struct Item { id: i32, done: boolean }
+struct Bag { n: i32, xs: [Item] }
+trait Named { f name(self): string; f me(self): Bag }
+impl Bag {
+  f same(self): Bag = if self.n == 0 { self } else { Bag { n: 1, xs: self.xs } }
+  f open(self): [Item] = for t in self.xs where !t.done { t }
+  f without(self, id: i32): Bag = Bag { ...self, xs: for t in self.xs where t.id != id { t } }
+  f turned(self, id: i32): Bag = Bag {
+    ...self,
+    xs: for t in self.xs { if t.id == id { Item { ...t, done: !t.done } } else { t } },
+  }
+  f both(self): Bag = self.turned(1).without(2).later(3)
+  f through(self): string = self.name() + self.xs[0].label()
+}
+impl Named for Bag {
+  f name(self) = "bag of ${self.count()}"
+  f me(self) = if self.n > 5 { self } else { self.same() }
+}
+impl Bag {
+  f count(self): i32 = self.xs.length()
+  f later(self, n: i32): Bag = if self.n > n { self } else { Bag { ...self, n } }
+}
+impl Item { f label(self): string = " #${self.id}" }
+enum Shape { Dot, Square { side: i32 } }
+impl Shape {
+  f grown(self): Shape = match self {
+    Shape::Dot => self,
+    Shape::Square { side } => if side > 9 { self } else { Shape::Square { side: side + 1 } },
+  }
+  f area(self): i32 = match self.grown() { Shape::Dot => 0, Shape::Square { side } => side * side }
+}
+// The program's own, whatever the built-in `Task` is.
+struct Task { id: i32 }
+let ts: [Task] = [Task { id: input.n + 1 }]
+let b = Bag { n: input.n, xs: [Item { id: 1, done: false }, Item { id: 2, done: true }] }
+print(b.same())
+print(b.open())
+print(b.both())
+print(b.through())
+print(b.me().n)
+for s in [Shape::Dot, Shape::Square { side: 3 }, Shape::Square { side: 10 }] {
+  print("${s.area()}")
+}
+print(ts[0].id)
+// In a block, too, and each kind of recursion.
+f raised(n: i32) {
+  struct Step { n: i32 }
+  impl Step {
+    f up(self): Step = if self.n > 3 { self } else { Step { n: self.n + 1 }.up() }
+    f odd(self): boolean = if self.n == 0 { false } else { Step { n: self.n - 1 }.even() }
+    f even(self): boolean = if self.n == 0 { true } else { Step { n: self.n - 1 }.odd() }
+  }
+  let step = Step { n }.up()
+  (step.n, step.odd())
+}
+print(raised(input.n))
+print(raised(input.n + 7))

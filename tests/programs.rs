@@ -2322,6 +2322,8 @@ if args().length() > 0 { print(on_a_thread().await) } else {
       win.text_input(true)
       win.text_input(false)
       win.set_title("renamed")
+      print(win.clipboard())
+      print([win.set_clipboard("🦆\n"), win.clipboard() == "🦆\n"])
       report(win)
       let pixels = b"\x01\x02\x03\xff\x04\x05\x06\xff"
       print(win.show(Image { width: 2, height: 1, rgba: pixels }))

@@ -535,9 +535,9 @@ impl TyCheck {
         acc_ty = next;
       }
     }
-    let known_acc_ty = acc_ty.clone();
-    let (reported_before_body, where_shaped, body_shaped, shaped_breaks) =
-      settled.unwrap_or_else(|| {
+    let mut known_acc_ty = acc_ty.clone();
+    let (reported_before_body, mut where_shaped, mut body_shaped, mut shaped_breaks) = settled
+      .unwrap_or_else(|| {
         // A plain loop's bare `break` gives the array so far, which is already the loop's
         // type: it adds nothing.
         self.loop_scopes.push(LoopScope {
@@ -561,6 +561,59 @@ impl TyCheck {
         let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
         (reported, where_shaped, body_shaped, breaks)
       });
+    // Starting from `[]`, a body that puts back what it read of it (`xs.push(xs[0])`) says
+    // nothing of the elements by that, though another branch may: checked with the array
+    // holding nothing yet, only the others say. Then it's checked again, with what they said.
+    let starts_empty = fold_params.is_some()
+      && init_ty.as_ref().is_some_and(Ty::is_empty_array)
+      && Self::unknown_elements(&self.ty_db.expr(&body_shaped).ty());
+    if starts_empty {
+      let shadows = self.local_shadows;
+      let mut check = |this: &mut Self, state: Ty| {
+        this.loop_scopes.push(LoopScope {
+          breaks: Vec::new(),
+          so_far: Some(state.clone()),
+          maps: false,
+        });
+        let (where_shaped, body_shaped) = this.infer_for_shaped_subexprs(
+          scope,
+          &bind_name,
+          &iterable_ty,
+          fold_params,
+          acc_init_typed,
+          state,
+          where_clause,
+          body,
+          for_ast,
+          module_map,
+        );
+        let breaks = this.loop_scopes.pop().unwrap_or_default().breaks;
+        (where_shaped, body_shaped, breaks)
+      };
+      let before = self.diagnostics.bundle.items.len();
+      let (_, others, _) = check(self, Ty::array_of(Ty::Never));
+      self.diagnostics.bundle.items.truncate(before);
+      self.local_shadows = shadows;
+      let others = self.ty_db.expr(&others).ty().deconst();
+      let says = matches!(&others, Ty::Array(a) if !matches!(a.element(), Ty::Never));
+      if says && !Self::unknown_elements(&others) && !others.has_unknown() {
+        let reported = self
+          .diagnostics
+          .bundle
+          .items
+          .split_off(reported_before_body);
+        let checked = check(self, others.clone());
+        let given = self.ty_db.expr(&checked.1).ty();
+        if self.diagnostics.bundle.items.len() == reported_before_body && given.type_eq(&others) {
+          (where_shaped, body_shaped, shaped_breaks) = checked;
+          known_acc_ty = others;
+        } else {
+          // It doesn't hold for all of the body: as it was.
+          self.diagnostics.bundle.items.truncate(reported_before_body);
+          self.diagnostics.bundle.items.extend(reported);
+        }
+      }
+    }
     let mut determinate_ty: Option<Ty> = None;
     // What's checked for each element, when that works the loop out.
     let mut steps: Vec<TypedDatabaseIdx> = Vec::new();
@@ -754,6 +807,9 @@ impl TyCheck {
             // `[]` says nothing of what its elements would be (nor so of what the first, which
             // `||` starts from, would), so neither may the body; and it never runs.
             init_ty.deconst()
+          } else if init_ty == Ty::array_of(Ty::Never) && matches!(body_ty, Ty::Array(_)) {
+            // In a check of a loop around this one, whose array holds nothing yet.
+            body_ty.deconst()
           } else if init_ty.has_open_map() && Self::stays(&known_acc_ty, &body_ty) {
             known_acc_ty.clone()
           } else if self.trusts_builtins() && body_ty.has_unknown() {
@@ -981,7 +1037,10 @@ impl TyCheck {
     // (That check, when it can stand for the one after, as in a fold.)
     let mut settled = None;
     if state.is_some() {
-      for _ in 0..3 {
+      // Whether the body has been checked with an array that holds nothing yet, for what its
+      // branches say of the elements that don't read them from it (as in a fold).
+      let mut held_nothing = false;
+      for _ in 0..4 {
         let reported = self.diagnostics.bundle.items.len();
         let shadows = self.local_shadows;
         let start_of_check = self.start_check();
@@ -999,9 +1058,19 @@ impl TyCheck {
         // A `break`'s value ends the loop rather than becoming the state.
         let gives = self.ty_db.expr(&body_typed).ty().deconst();
         let known = state_ty.clone().unwrap_or(Ty::Generic);
-        let unknown_elements =
-          |t: &Ty| matches!(t, Ty::Array(a) if matches!(a.element(), Ty::Generic));
+        let nothing = Ty::array_of(Ty::Never);
         let next = match &start {
+          _ if known == nothing => match &gives {
+            Ty::Array(a) if !matches!(a.element(), Ty::Never) => Some(gives),
+            _ => Some(Ty::array_of(Ty::Generic)),
+          },
+          _ if !held_nothing
+            && Self::unknown_elements(&known)
+            && Self::unknown_elements(&gives) =>
+          {
+            held_nothing = true;
+            Some(nothing)
+          }
           _ if matches!(gives, Ty::Never | Ty::Error | Ty::Generic) => None,
           Some(start)
             if *start != init_ty.clone().unwrap_or(Ty::Generic)
@@ -1011,7 +1080,7 @@ impl TyCheck {
           }
           // What's not known takes what the body gives (`|[]|`, then `[number]`).
           _ if matches!(known, Ty::Generic)
-            || (unknown_elements(&known) && matches!(gives, Ty::Array(_))) =>
+            || (Self::unknown_elements(&known) && matches!(gives, Ty::Array(_))) =>
           {
             Some(gives)
           }
@@ -1453,6 +1522,11 @@ impl TyCheck {
       _ if self.holds_variant(state) => state.clone(),
       _ => given.deconst(),
     }
+  }
+
+  /// Whether `ty` is an array of nobody knows what.
+  fn unknown_elements(ty: &Ty) -> bool {
+    matches!(ty, Ty::Array(a) if matches!(a.element(), Ty::Generic))
   }
 
   /// Whether `ty` holds a `[]` in a part of it (a tuple's position, an object's field): an

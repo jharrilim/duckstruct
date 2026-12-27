@@ -1,7 +1,7 @@
 // What the game looks like.
 
 use math::{ Math }
-use gfx::{ Surface, Path, Color, Image }
+use gfx::{ Surface, Path, Color, Image, Transform }
 use levels::{ Brick, Paint, BRICK_WIDTH, BRICK_HEIGHT }
 use letters::{ lettering, width }
 use game::{ Game, Phase, WIDTH, HEIGHT, TOP, RADIUS, PADDLE_Y, PADDLE_WIDTH, PADDLE_HEIGHT }
@@ -19,14 +19,15 @@ let PAINTS = [
   (Paint::Silver, Color::hex("#b4bcc9")),
 ]
 
-pub f picture(game: Game, paused: boolean): Image {
-  let field = Surface::of(WIDTH as i32, HEIGHT as i32, background=BACKGROUND).fill_rect(
-    0.0,
-    TOP - 1.0,
-    WIDTH,
-    1.0,
-    Color::hex("#2a3040"),
+// `game`, with each of the field's units `scale` pixels large.
+pub f picture(game: Game, paused: boolean, scale: f64): Image {
+  let field = Surface::of(
+    (WIDTH * scale).round() as i32,
+    (HEIGHT * scale).round() as i32,
+    background=BACKGROUND,
   )
+    .transform(Transform::scale(scale, scale))
+    .fill_rect(0.0, TOP - 1.0, WIDTH, 1.0, Color::hex("#2a3040"))
   let playing = with_paddle_and_ball(with_bricks(field, game.bricks), game)
   with_message(with_score(playing, game), game, paused).to_image()
 }

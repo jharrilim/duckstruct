@@ -1,0 +1,104 @@
+-- buttons
+down and up: save
+in one frame: save
+two in a row: first V, second V
+let go of elsewhere: 
+gone from and back: save
+let go of on another: 
+pressed elsewhere: 
+just beside: 
+the right button: 
+Tab and Enter: save, first V, second V
+held down: 
+no keyboard: 
+back round: second V, save
+two at once, then a click away: first V
+-- typing
+no keyboard: 'Vo AA' '' 
+at the end: 'Vo AAó' '' 
+in the middle: 'V-o AA' '' 
+clicked and typed in one frame: 'abVo AA' '' 
+another's: 'Vo AA' 'AV' 
+Tab selects it all: 'o' '' 
+Backspace, twice: 'Vo ' '' 
+Backspace at the start, and Delete: 'o AA' '' 
+the arrows: 'Vo 1A2A3' '' 
+Home and End: '1Vo AA2' '' 
+a word back and on: 'Vo2 1AA' '' 
+a word gone: 'Vo ' '' 
+selected with Shift: 'Vo ó' '' 
+Left leaves what's selected at its start: 'Vo 1AA' '' 
+all of it: '' '' 
+dragged over: '1 AA' '' 
+clicked twice: 'Vo 1' '' 
+clicked three times: '1' '' 
+a shift click: '1 AA' '' 
+lines: 'Vo AA1 2' '' 
+Enter: 'Vo AA' '' entered Vo AA
+-- the clipboard
+copied: 'Vo AA' '' 
+  then 'AA'
+cut: 'Vo ' '' 
+  then 'AA'
+nothing selected: 'Vo AA' '' 
+  then 'old'
+no keyboard: 'Vo AA' '' 
+  then 'old'
+pasted: 'VóV1o AA' '' 
+  then 'óV'
+over what's selected: 'Vo óV' '' 
+  then 'óV'
+with Cmd: 'AAAAVo ' '' 
+  then 'AA'
+with Insert and Delete: 'AAVo ' '' 
+  then 'AA'
+with Alt too: 'Vo AA' '' 
+  then 'óV'
+lines and a tab: 'Vo AA a b c' '' 
+  then '
+a
+b	c
+
+'
+nothing on it: 'Vo ' '' 
+  then ''
+all in one frame: 'AAVo ' '' 
+  then 'AA'
+from one to the other in one frame: 'Vo AA' 'Vo AA' 
+  then 'Vo AA'
+AA
+-- longer
+longer than fits: 'Vo AAAAAAA1AAAAA' '' 
+Vo
+-- lists
+at the top: 0
+below what's seen: 
+a notch down: 2
+to the end: 9
+and back: 0
+with the pointer elsewhere: 0
+the bar dragged: 9
+the bar clicked at its end: 9
+Tab goes to what's out of sight: 4
+and Shift-Tab to the last: 9
+-- lists in lists
+false false true
+-- where things go
+176
+130
+176
+160
+true
+76
+-- drawing
+100 by 40
+nothing new
+100 by 40
+100 by 40
+nothing new
+100 by 40
+90 by 40
+f6f5f2 e3e1db 1b1e25 323742
+e3e1db f6f5f2
+-- a window that's closed
+true

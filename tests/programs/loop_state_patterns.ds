@@ -1,0 +1,31 @@
+// A loop's state taken apart in its bars, as a `let` would.
+struct Input { zs: [i32] }
+struct P { x: i32, y: i32 }
+// (Decoding isn't worked out when compiling, so the loops run.)
+let zs = match Input::decode("{\"zs\": [1, 2, 3, 4]}") { Result::Ok { value } => value.zs, Result::Err { error } => [] }
+
+let (sum, product) = for z in zs |(0, 1)| |(sum, all)| (sum + z, all * z)
+print("${sum} ${product}")
+print(for z in zs |(0, 0)| |(n, at), i| if z % 2 == 0 { (n + 1, at + i) } else { (n, at) })
+print(for z in zs |P { x: 0, y: 0 }| |{ x, y: down }| P { x: x + z, y: down - z })
+print(for z in zs |[0, 0]| |[p, q]| [q, p + z])
+print(for z in zs where z > 1 |((0, 1), "")| |((a, b), text)| ((b, a + b), "${text}${z}"))
+// A `while`'s condition can use the names too.
+print(while a < 100 |(1, 1)| |(a, b)| (b, a + b))
+print(while x < 9 |P { x: zs.length(), y: 0 }| |{ x, y: n }| {
+  // A name of the body's own.
+  let x = x * 2
+  P { x, y: n + 1 }
+})
+// One inside another, with the same names; and a `break`.
+print(for z in zs |(0, [])| |(n, all)| {
+  let (n, more) = for y in 0..z |(n, 0)| |(n, m)| (n + y, m + 1)
+  (n, all.push(more))
+})
+print(for z in zs |(0, 0)| |(n, last)| if z == 3 { break (n, 0 - last) } else { (n + 1, z) })
+// A pushed-onto part, and a function that keeps one.
+let kept = for z in zs |([], [])| |(all, fs)| (all.push(z), fs.push(f() = all.length()))
+print(kept.0)
+print(for g in kept.1 { g() })
+// Known when compiling.
+print(for z in [1, 2, 3] |(0, "")| |(n, text)| (n + z, text + "${z}"))
