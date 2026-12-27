@@ -9,7 +9,7 @@ mod carried;
 mod compared;
 mod control;
 mod coverage;
-mod function_values;
+pub(crate) mod function_values;
 mod functions;
 mod held;
 mod index;
@@ -96,6 +96,8 @@ pub struct TyCheck {
   /// The files it's made of, for `assert` and `here()` to say where they are. Set by the
   /// compiler, which has them.
   pub files: crate::places::Files,
+  /// What the names of the built-in functions mean where nothing else has them.
+  built_ins: FxHashSet<TypedDatabaseIdx>,
   /// What the name `assert` means where nothing else has it.
   assert_builtin: Option<TypedDatabaseIdx>,
   /// The linked module whose code is being checked (`None`: the program's own). See
@@ -484,6 +486,7 @@ impl TyCheck {
       sync_needs_calls: false,
       versions_values: true,
       files: Default::default(),
+      built_ins: FxHashSet::default(),
       assert_builtin: None,
       origin: None,
       entry_call: None,
@@ -818,6 +821,7 @@ impl TyCheck {
           },
         );
         scope.define(name.clone(), idx);
+        self.built_ins.insert(idx);
         if name == "assert" {
           self.assert_builtin = Some(idx);
         }
@@ -1250,6 +1254,11 @@ impl TyCheck {
     let expr = match expr {
       Expr::VariableRef { var, ast } => {
         let t = self.infer_variable_ref(scope, var);
+        if self.built_ins.contains(&t) {
+          if let Some(function) = self.hir_db.built_in_as_value(*expr_idx) {
+            return self.infer_expr(scope, &function, module_map);
+          }
+        }
         // An undefined name. (A call's callee is looked up without this, so calling an
         // undefined function reports the call's own error, with its suggestions.)
         if matches!(self.ty_db.expr(&t), TypedExpr::Error) && scope.def(var).is_none() {
@@ -2687,8 +2696,21 @@ impl TyCheck {
     args: &[TypedDatabaseIdx],
     ast: &ast::expr::FunctionCall,
   ) -> TypedDatabaseIdx {
-    let Ty::Function { ret, params, .. } = self.ty_db.expr(callee).ty() else {
-      return self.ty_db.alloc(TypedExpr::Error);
+    let (ret, params) = match self.ty_db.expr(callee).ty() {
+      Ty::Function { ret, params, .. } => (ret, params),
+      // Whatever a loop goes over, say, which may be functions.
+      Ty::Generic => return self.opaque_call(callee, args),
+      Ty::Error => return self.ty_db.alloc(TypedExpr::Error),
+      ty => {
+        let name = crate::scope::called_name(var);
+        self.diagnostics.push_labeled(
+          "type::not_callable",
+          format!("`{}` is not a function", name),
+          ast.span(),
+          format!("`{}` is {}", name, crate::english::a(ty.written())),
+        );
+        return self.ty_db.alloc(TypedExpr::Error);
+      }
     };
     if args.len() != params.len() {
       self.push_arity("this function", params.len(), args.len(), ast.span());
@@ -3408,7 +3430,9 @@ impl TyCheck {
           self.push_used_before_definition(&name, ast.span());
           return self.ty_db.alloc(TypedExpr::Error);
         }
-        if let Some(name) = Self::function_call_callee_display_name(ast) {
+        if let Some(name) =
+          Self::function_call_callee_display_name(ast).filter(|name| scope.def(name).is_none())
+        {
           let mut d = Diagnostic::error(
             "type::undefined",
             format!("cannot find function `{}` in this scope", name),

@@ -36,6 +36,18 @@ Duckstruct.Lib.Traits =
       }
     }
 
+    function ask(version, recv, method, args, trait, blocking) {
+      var table = trait === undefined ? impls : byTrait[trait] || {};
+      var found = (table[typeKey(recv)] || {})[method];
+      if (found) {
+        var made = (blocking && found.blocking) || found;
+        var fn = (version && made.versions && made.versions[version]) || made.fn;
+        return fn.apply(null, found.takesReceiver ? [recv].concat(args) : args);
+      }
+      var own = recv[method];
+      return ((version && own[version]) || own).apply(recv, args);
+    }
+
     return {
       // Marks `value` as an instance of struct `name`.
       tag: function (value, name) {
@@ -46,16 +58,17 @@ Duckstruct.Lib.Traits =
       },
       // Registers `fn` as `method` for values of `type` (a struct name, "number", ...).
       // `takesReceiver`: whether the value is passed as the first argument.
-      // `trait`: the trait it's from, for calls that name it.
-      impl: function (type, method, fn, takesReceiver, trait) {
-        var found = { fn: fn, takesReceiver: takesReceiver };
+      // `trait`: the trait it's from, for calls that name it. `versions`: those of `fn` for
+      // integers, by the names calls ask for them by.
+      impl: function (type, method, fn, takesReceiver, trait, versions) {
+        var found = { fn: fn, versions: versions, takesReceiver: takesReceiver };
         (impls[type] = impls[type] || {})[method] = found;
         var ofTrait = (byTrait[trait] = byTrait[trait] || {});
         (ofTrait[type] = ofTrait[type] || {})[method] = found;
       },
       // Registers `fn` as the blocking version (for `sync`) of `method`, registered before.
-      blocking: function (type, method, fn, trait) {
-        byTrait[trait][type][method].blocking = fn;
+      blocking: function (type, method, fn, trait, versions) {
+        byTrait[trait][type][method].blocking = { fn: fn, versions: versions };
       },
       // What a method that uses names of the block its impl is in is until that block runs.
       unmade: function (method) {
@@ -94,13 +107,9 @@ Duckstruct.Lib.Traits =
       // Calls `method` on `recv`: the implementation for its type (`trait`'s, when given),
       // or else its own method. `blocking`: its blocking version, if it has one.
       call: function (recv, method, args, trait, blocking) {
-        var table = trait === undefined ? impls : byTrait[trait] || {};
-        var found = (table[typeKey(recv)] || {})[method];
-        if (found) {
-          var fn = (blocking && found.blocking) || found.fn;
-          return fn.apply(null, found.takesReceiver ? [recv].concat(args) : args);
-        }
-        return recv[method].apply(recv, args);
+        return ask(undefined, recv, method, args, trait, blocking);
       },
+      // The same, with the version called `version` for the arguments, if there's one.
+      ask: ask,
     };
   })();

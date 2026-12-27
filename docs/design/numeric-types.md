@@ -105,10 +105,15 @@ that, and the native backend couldn't use integer instructions.
   `crates/codegen/src/js`.) A function made in a function that's made in another has a
   version for each combination, so there's a limit of 256 for one written function. Past it
   a call gets the function as it's written.
-- **Known not to be right in JavaScript:** a trait's method called on a value that's only
-  known by its trait (`for shape in shapes { shape.scale(n) }`, with `shapes: [Scale]`) runs
-  the method's own body, not a version. Its parameters are right where the `impl` gives
-  their types.
+- **A trait's methods have versions in JavaScript too.** A method called on a value that's
+  only known by its trait (`for shape in shapes { shape.scale(n) }`, with `shapes: [Scale]`)
+  is picked when the program runs. The call says which types it gives, and each `impl` is
+  registered with a version for them. Each also has one for what its own `self` holds
+  (`self.x / 2`, with an `i32` in `x`).
+- **What such a call gives** is what the trait declares. Where it declares nothing, it's what
+  every `impl` in the program gives for those arguments, if that's one type. Otherwise it
+  isn't known: in JavaScript, dividing it by an integer is then a float's division, so declare
+  the method's result where it matters.
 - **In LLVM, `number` is an `f64`**, and numbers of different types meeting where one
   kind must hold both (a union, a `Task<number>` given a `Task<i32>`, a `Tree<number>`
   holding a `Tree<i32>`) are converted to it. A constant is converted while compiling.

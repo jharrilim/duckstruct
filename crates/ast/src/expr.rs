@@ -844,6 +844,16 @@ impl UnaryExpr {
 #[derive(Debug, Clone)]
 pub struct VariableRef(SyntaxNode);
 impl VariableRef {
+  /// A function without parameters written where it is, that stands for it.
+  pub fn as_function(&self) -> Function {
+    Function(self.0.clone())
+  }
+
+  /// The same, a call without arguments.
+  pub fn as_call(&self) -> FunctionCall {
+    FunctionCall::new(self.0.clone())
+  }
+
   pub fn name(&self) -> String {
     // First token should be Identifier
     self.0.first_token().unwrap().text().to_string()

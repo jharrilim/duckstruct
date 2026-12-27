@@ -463,6 +463,13 @@ impl TyCheck {
           );
           return self.ty_db.alloc(TypedExpr::Error);
         }
+        let ret = match ret {
+          Ty::Generic => {
+            let gives = self.dispatch_gives(scope, &trait_name, method, args, module_map);
+            gives.unwrap_or(Ty::Generic)
+          }
+          ret => ret,
+        };
         let call = self.make_dynamic_method_call(object, method, args, Some(trait_name));
         if let TypedExpr::DynamicMethodCall { ty, .. } = self.ty_db.expr_mut(&call) {
           *ty = ret;
@@ -512,6 +519,10 @@ impl TyCheck {
               _ => None,
             })
         });
+        let ret = match &trait_name {
+          Some(of) if ret.is_none() => self.dispatch_gives(scope, of, method, args, module_map),
+          _ => ret,
+        };
         let call = self.make_dynamic_method_call(object, method, args, trait_name);
         if let (Some(ret), TypedExpr::DynamicMethodCall { ty, .. }) =
           (ret, self.ty_db.expr_mut(&call))

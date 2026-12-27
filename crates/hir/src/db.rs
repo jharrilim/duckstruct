@@ -152,6 +152,8 @@ pub struct Database {
   /// The name the function about to be lowered has, in place of its own: `T::g` for a
   /// type's function `g`.
   function_name: Option<String>,
+  /// For each name that may mean a built-in where it isn't called, the function it then gives.
+  pub(crate) built_ins_as_values: data_structures::FxHashMap<DatabaseIdx, DatabaseIdx>,
   /// For each call that may be of the built-in `assert`, what it then does (`crate::asserts`).
   pub(crate) asserts: data_structures::FxHashMap<DatabaseIdx, DatabaseIdx>,
   /// What becomes of the program's tests.
@@ -339,6 +341,24 @@ impl Database {
         matches!(s, Stmt::ImplDef { for_type, methods, .. }
           if for_type == name && methods.iter().any(|m| m.name == "call" && self.calls_through(m.value)))
       })
+  }
+
+  /// The types that the program implements the trait `name` for, as it writes them: at its top
+  /// level, and in blocks.
+  pub fn implemented_for<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
+    let in_blocks = self.exprs.iter().flat_map(|(_, expr)| match expr {
+      Expr::Block { stmts, .. } => stmts.as_slice(),
+      _ => &[],
+    });
+    let stmts = self.stmts.iter().map(|(_, stmt)| stmt).chain(in_blocks);
+    stmts.filter_map(move |stmt| match stmt {
+      Stmt::ImplDef {
+        trait_name,
+        for_type,
+        ..
+      } if trait_name == name => Some(for_type.as_str()),
+      _ => None,
+    })
   }
 
   /// Whether the function `value` is a call through a C function pointer.
@@ -1622,12 +1642,8 @@ impl Database {
           ast,
         }),
         ast::Expr::VariableRef(ast) => {
-          let span = ast.span();
-          let idx = self.exprs.alloc(Expr::VariableRef {
-            var: ast.name(),
-            ast,
-          });
-          self.ref_expr_hir_idx_by_span.insert(span, idx);
+          let idx = self.lower_reference(ast);
+          self.lower_built_in_as_value(idx);
           idx
         }
         ast::Expr::PathExpr(ast) => {
@@ -2363,6 +2379,17 @@ impl Database {
     }
   }
 
+  /// A use of a name.
+  fn lower_reference(&mut self, ast: ast::expr::VariableRef) -> DatabaseIdx {
+    let span = ast.span();
+    let idx = self.exprs.alloc(Expr::VariableRef {
+      var: ast.name(),
+      ast,
+    });
+    self.ref_expr_hir_idx_by_span.insert(span, idx);
+    idx
+  }
+
   fn lower_function_call(&mut self, ast: ast::expr::FunctionCall) -> DatabaseIdx {
     let args = ast
       .args()
@@ -2372,7 +2399,10 @@ impl Database {
     let func = ast.func();
     match func {
       Some(func) => {
-        let func = self.lower_expr(Some(func));
+        let func = match func {
+          ast::Expr::VariableRef(ast) => self.lower_reference(ast),
+          func => self.lower_expr(Some(func)),
+        };
         let raw = match &self.exprs[func] {
           Expr::ObjectFieldAccess { field, .. } => {
             matches!(

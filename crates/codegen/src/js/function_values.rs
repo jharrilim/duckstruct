@@ -35,6 +35,9 @@ const VERSION: char = '\u{7}';
 const VERSION_IS: char = '\u{e}';
 const VERSION_END: char = '\u{f}';
 
+/// Around the number of what a call of a trait's method asks for.
+const DISPATCH: char = '\u{12}';
+
 /// `function`, JavaScript that gives one, called with what has the number `asks`.
 pub(super) fn call(asks: usize, function: &str) -> String {
   format!("{CALL}{asks}{CALLS}{function}{CALLED}")
@@ -57,6 +60,20 @@ pub(super) fn give_versions(name: &str, own: &str, versions: &[(usize, String)])
     "{FUNCTION}{own}{NAMED}{name}{}{FUNCTION_END}",
     list(versions)
   )
+}
+
+/// The same as the last argument of a call, after the others: an object with them.
+pub(super) fn argument(own: &str, versions: &[(usize, String)]) -> String {
+  give_versions("", own, versions)
+}
+
+/// The function of the trait runtime that calls a method, up to its first argument, for a call
+/// that asks for what has the number `asks`.
+pub(super) fn dispatch(asks: Option<usize>) -> String {
+  match asks {
+    Some(asks) => format!("{DISPATCH}{asks}{DISPATCH}"),
+    None => "call(".to_string(),
+  }
 }
 
 fn list(versions: &[(usize, String)]) -> String {
@@ -118,7 +135,7 @@ impl Numbers {
 fn asked_in(js: &str, of: Option<Any>, asks: &mut Vec<(Any, Vec<Any>)>) {
   let mut within: Vec<Any> = of.into_iter().collect();
   let mut rest = js;
-  while let Some(at) = rest.find([CALL, VERSION, VERSION_END, super::versions::MARK]) {
+  while let Some(at) = rest.find([CALL, DISPATCH, VERSION, VERSION_END, super::versions::MARK]) {
     let from = &rest[at..];
     let mark = from.chars().next().unwrap_or_default();
     rest = &from[mark.len_utf8()..];
@@ -132,6 +149,10 @@ fn asked_in(js: &str, of: Option<Any>, asks: &mut Vec<(Any, Vec<Any>)>) {
     rest = after;
     match mark {
       CALL => asks.push((Any::Value(n), within.clone())),
+      DISPATCH => {
+        asks.push((Any::Value(n), within.clone()));
+        rest = &rest[DISPATCH.len_utf8()..];
+      }
       VERSION => within.push(Any::Value(n)),
       _ => {
         asks.push((Any::Named(n), within.clone()));
@@ -215,7 +236,7 @@ impl Resolver {
   /// `js` without marks. `names`: the versions of the functions called by name, where they're
   /// known, which say whether two bodies that call them do the same.
   pub(super) fn resolve(&mut self, js: &str, names: Option<&NamedVersions>) -> String {
-    let is_mark = |c: char| matches!(c, '\u{2}'..='\u{7}' | '\u{e}' | '\u{f}' | NAMED);
+    let is_mark = |c: char| matches!(c, '\u{2}'..='\u{7}' | '\u{e}' | '\u{f}' | NAMED | DISPATCH);
     let mut out = String::with_capacity(js.len());
     let mut open: Vec<Open> = Vec::new();
     let mut rest = js;
@@ -224,6 +245,16 @@ impl Resolver {
       open.last_mut().map_or(&mut out, Open::js).push_str(before);
       let mark = from.chars().next().unwrap_or_default();
       rest = &from[mark.len_utf8()..];
+      if let Some((n, after)) = rest.split_once(DISPATCH).filter(|_| mark == DISPATCH) {
+        let n: usize = n.parse().expect("a mark holds a number");
+        let js = match self.numbers.versions.contains(&n) {
+          true => format!("ask(\"{}\", ", self.name(n)),
+          false => dispatch(None),
+        };
+        open.last_mut().map_or(&mut out, Open::js).push_str(&js);
+        rest = after;
+        continue;
+      }
       let end = match mark {
         CALL => Some(CALLS),
         VERSION => Some(VERSION_IS),
@@ -308,6 +339,7 @@ impl Resolver {
       (None, true) => own,
       (None, false) => format!("Object.assign({own}, {{ {needed} }})"),
       (Some(_), true) => String::new(),
+      (Some(name), false) if name.is_empty() => format!(", {{ {needed} }}"),
       (Some(name), false) => format!("Object.assign({name}, {{ {needed} }});"),
     }
   }

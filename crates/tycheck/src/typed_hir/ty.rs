@@ -532,7 +532,8 @@ impl Ty {
         let ret = match (ret, other_ret) {
           (Some(a), Some(b)) => Some(Box::new(a.join(b)?)),
           (None, None) => None,
-          _ => return None,
+          // (Without one, it gives nothing.)
+          (Some(gives), None) | (None, Some(gives)) => Some(Box::new(gives.join(&Ty::Void)?)),
         };
         Some(Ty::Function { params, ret })
       }

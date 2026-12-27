@@ -15,6 +15,11 @@
 //!   checked for the types it's asked for ([`TyCheck::version_function_values`]). That can
 //!   make more functions, and more calls.
 //!
+//! A trait's method called on a value whose type is only known when the program runs is the
+//! same: the implementations are what the call can come to. Each has a version for its own
+//! type too, where that holds such a number, as the method's body is otherwise checked for a
+//! `self` of any type ([`TyCheck::version_methods`]).
+//!
 //! Only what's in the output counts: the definitions, the top level and versions, and not the
 //! bodies that calls are followed into (see [`TyCheck::in_output`]).
 
@@ -44,10 +49,29 @@ pub struct FunctionValues {
   asked: FxHashMap<DatabaseIdx, FxIndexMap<usize, ()>>,
   /// Those that a function the checker can't see is, by how many arguments it takes.
   asked_of_any: FxHashMap<usize, FxIndexMap<usize, ()>>,
+  /// Those that the methods of this name are, called on values whose type isn't known. There's
+  /// an entry for each method called so.
+  asked_of_methods: FxHashMap<String, FxIndexMap<usize, ()>>,
+  /// The versions of a trait's method, for each implementation.
+  pub methods: FxHashMap<ImplMethod, MethodVersions>,
+  /// The types the program implements each trait for, of those looked at.
+  implemented: FxHashMap<String, Vec<String>>,
   /// The functions that are values.
   functions: FxIndexMap<TypedDatabaseIdx, ()>,
   /// The versions of each of those: by signature, its body checked for it.
   pub versions: FxHashMap<TypedDatabaseIdx, Vec<(usize, TypedDatabaseIdx)>>,
+}
+
+/// An implementation of a trait's method: the type's key, the method and the trait, as
+/// [`TyCheck::trait_impls`] gives them.
+pub type ImplMethod = (String, String, String);
+
+#[derive(Debug, Default)]
+pub struct MethodVersions {
+  /// Its body checked for a `self` of the type, where that's another than the method's own.
+  pub own: Option<TypedDatabaseIdx>,
+  /// And for the arguments of each signature.
+  pub asked: Vec<(usize, TypedDatabaseIdx)>,
 }
 
 impl FunctionValues {
@@ -132,6 +156,7 @@ impl TyCheck {
     if !self.in_output() || !self.versions_values {
       return;
     }
+    self.note_dispatch(scope, call);
     let (def, args) = match self.ty_db.expr(&call) {
       TypedExpr::FunctionCall { def, args, .. } => (*def, args.clone()),
       // A function in a field.
@@ -184,16 +209,10 @@ impl TyCheck {
         }
       })
       .collect();
-    if !tys.iter().any(|t| self.has_exact_number(t)) {
-      return;
-    }
-    let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
-    let key = format!("{:?} {:?}", tys, held);
     let arity = tys.len();
-    let entry = self.function_values.signatures.entry(key);
-    let signature = entry.index();
-    entry.or_insert(Signature { tys, held });
-    self.function_values.calls.insert(call, signature);
+    let Some(signature) = self.note_signature(scope, call, tys, &args) else {
+      return;
+    };
     match of {
       Some(bodies) => {
         for body in bodies {
@@ -206,6 +225,226 @@ impl TyCheck {
         asked.insert(signature, ());
       }
     }
+  }
+
+  /// Notes that `call` gives `args`, of types `tys`: the number of its signature. `None` if
+  /// they hold no number that isn't an `f64`.
+  fn note_signature(
+    &mut self,
+    scope: &Scope,
+    call: TypedDatabaseIdx,
+    tys: Vec<Ty>,
+    args: &[TypedDatabaseIdx],
+  ) -> Option<usize> {
+    if !tys.iter().any(|t| self.has_exact_number(t)) {
+      return None;
+    }
+    let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
+    let key = format!("{:?} {:?}", tys, held);
+    let entry = self.function_values.signatures.entry(key);
+    let signature = entry.index();
+    entry.or_insert(Signature { tys, held });
+    self.function_values.calls.insert(call, signature);
+    Some(signature)
+  }
+
+  /// Notes `call`, if it's of a trait's method on a value whose type isn't known.
+  fn note_dispatch(&mut self, scope: &Scope, call: TypedDatabaseIdx) {
+    let (method, args) = match self.ty_db.expr(&call) {
+      TypedExpr::DynamicMethodCall { method, args, .. } => (method.clone(), args.clone()),
+      TypedExpr::FunctionCall { def, args, .. } => match self.ty_db.expr(def) {
+        TypedExpr::ObjectFieldAccess { field, .. } => (field.clone(), args.clone()),
+        _ => return,
+      },
+      _ => return,
+    };
+    if !self.is_trait_method(&method) {
+      return;
+    }
+    let tys = args.iter().map(|a| self.ty_db.expr(a).ty().deconst());
+    let tys = tys.collect();
+    let signature = self.note_signature(scope, call, tys, &args);
+    let asked = self.function_values.asked_of_methods.entry(method);
+    let asked = asked.or_default();
+    if let Some(signature) = signature {
+      asked.insert(signature, ());
+    }
+  }
+
+  /// What `call`, of a method of the trait `trait_name` on a value of any type that has it,
+  /// gives: what every implementation does for its arguments, if that's one type.
+  pub(super) fn dispatch_gives(
+    &mut self,
+    scope: &Scope,
+    trait_name: &str,
+    method: &str,
+    args: &[TypedDatabaseIdx],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Ty> {
+    if !self.versions_values {
+      return None;
+    }
+    let impls = self.trait_impls();
+    let impls = impls
+      .into_iter()
+      .filter(|(_, m, _, _, of)| m == method && of == trait_name);
+    let impls: Vec<_> = impls.collect();
+    if impls.is_empty() || !self.has_every_impl(trait_name, method) {
+      return None;
+    }
+    let tys = args.iter().map(|a| self.ty_db.expr(a).ty().deconst());
+    let tys: Vec<Ty> = tys.collect();
+    let held: Vec<Option<Ty>> = args.iter().map(|a| self.may_hold(scope, *a)).collect();
+    let mut gives: Option<Ty> = None;
+    for (for_type, _, def, takes_receiver, _) in impls {
+      let own = self.own_type(&for_type);
+      let body = self.method_version(scope, def, own, takes_receiver, &tys, &held, module_map)?;
+      let ty = self.ty_db.expr(&body).ty().deconst();
+      let ty = match self.is_async(&def) {
+        true => Ty::Task(Box::new(ty)),
+        false => ty,
+      };
+      if ty.has_unknown() || gives.as_ref().is_some_and(|gives| *gives != ty) {
+        return None;
+      }
+      gives = Some(ty);
+    }
+    gives
+  }
+
+  /// Whether each implementation of `method`, of the trait `trait_name`, that the program has
+  /// is checked: one further down isn't yet.
+  fn has_every_impl(&mut self, trait_name: &str, method: &str) -> bool {
+    if !self.function_values.implemented.contains_key(trait_name) {
+      let types = self.hir_db.implemented_for(trait_name);
+      let types: Vec<String> = types.map(str::to_string).collect();
+      let implemented = &mut self.function_values.implemented;
+      implemented.insert(trait_name.to_string(), types);
+    }
+    let has = |for_type: &String| {
+      let key = (trait_name.into(), for_type.clone(), method.into());
+      self.trait_impl_methods.contains_key(&key)
+    };
+    let types = &self.function_values.implemented[trait_name];
+    // (One for an enum is for each of its variants. A map's or a channel's has another name,
+    // so isn't found.)
+    types.iter().all(|ty| match self.enum_variants.get(ty) {
+      Some(variants) => variants.iter().all(has),
+      None => has(ty),
+    })
+  }
+
+  /// The type of a `self` whose implementations are registered as `key`'s: any, for a number,
+  /// as JavaScript can't tell which it is.
+  fn own_type(&self, key: &str) -> Ty {
+    if !self.struct_fields.contains_key(key) {
+      return Ty::Generic;
+    }
+    let params = self.struct_params.get(key).map_or(0, Vec::len);
+    Ty::Instance(key.into(), vec![Ty::Generic; params], None)
+  }
+
+  /// The body of `def`, an implementation of a trait's method, for a `self` of type `own` and
+  /// arguments of types `tys` (any, for those not given).
+  #[allow(clippy::too_many_arguments)]
+  fn method_version(
+    &mut self,
+    scope: &Scope,
+    def: TypedDatabaseIdx,
+    own: Ty,
+    takes_receiver: bool,
+    tys: &[Ty],
+    held: &[Option<Ty>],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<TypedDatabaseIdx> {
+    let TypedExpr::FunctionDef(f) = self.ty_db.expr(&def) else {
+      return None;
+    };
+    let params: Vec<TypedDatabaseIdx> = f.params.values().copied().collect();
+    let receiver = takes_receiver.then_some((own, None));
+    let given = tys.iter().cloned().zip(held.iter().cloned());
+    let mut all: Vec<(Ty, Option<Ty>)> = receiver.into_iter().chain(given).collect();
+    if all.len() > params.len() {
+      return None;
+    }
+    all.resize(params.len(), (Ty::Generic, None));
+    for (param, (ty, held)) in params.iter().zip(&mut all).skip(takes_receiver as usize) {
+      let declared = self.ty_db.expr(param).ty();
+      // What it says it takes is what it's given.
+      if self.annotated_params.contains(param)
+        && !declared.has_unknown()
+        && !Self::mentions_trait_anywhere(&declared)
+      {
+        (*ty, *held) = (Ty::Generic, None);
+      }
+    }
+    let (tys, held): (Vec<Ty>, Vec<Option<Ty>>) = all.into_iter().unzip();
+    let functions = vec![None; tys.len()];
+    self.version_body(scope, def, tys, &held, &functions, module_map)
+  }
+
+  /// Checks each implementation of a trait's method that a call may come to for its own type
+  /// and for what it's asked for. Whether that's more than before.
+  fn version_methods(
+    &mut self,
+    scope: &Scope,
+    module_map: Option<&ModuleMap<'_>>,
+    done: &mut FxHashSet<(ImplMethod, usize)>,
+  ) -> bool {
+    let before = done.len();
+    for (for_type, method, def, takes_receiver, trait_name) in self.trait_impls() {
+      let asked = self.function_values.asked_of_methods.get(&method);
+      // (`message` is what a `?` at the top level calls.)
+      if asked.is_none() && method != "message" {
+        continue;
+      }
+      let asked: Vec<usize> = asked.into_iter().flat_map(|a| a.keys().copied()).collect();
+      let own = self.own_type(&for_type);
+      let key: ImplMethod = (for_type, method, trait_name);
+      // (Its own has the number after all signatures'.)
+      if self.has_exact_number(&own) && done.insert((key.clone(), usize::MAX)) {
+        self.inlined_bodies = 0;
+        let body = self.method_version(
+          scope,
+          def,
+          own.clone(),
+          takes_receiver,
+          &[],
+          &[],
+          module_map,
+        );
+        let versions = self.function_values.methods.entry(key.clone());
+        versions.or_default().own = body;
+      }
+      for signature in asked {
+        let had = self.function_values.methods.get(&key);
+        if had.is_some_and(|had| had.asked.len() >= MAX_VALUE_VERSIONS)
+          || !done.insert((key.clone(), signature))
+        {
+          continue;
+        }
+        let Some((_, Signature { tys, held })) =
+          self.function_values.signatures.get_index(signature)
+        else {
+          continue;
+        };
+        let (tys, held) = (tys.clone(), held.clone());
+        self.inlined_bodies = 0;
+        if let Some(body) = self.method_version(
+          scope,
+          def,
+          own.clone(),
+          takes_receiver,
+          &tys,
+          &held,
+          module_map,
+        ) {
+          let versions = self.function_values.methods.entry(key.clone());
+          versions.or_default().asked.push((signature, body));
+        }
+      }
+    }
+    done.len() > before
   }
 
   /// Whether `object` is known to have a field `name` that's a function: a parameter may be
@@ -249,7 +488,11 @@ impl TyCheck {
   ) {
     let mut done: FxHashSet<(TypedDatabaseIdx, usize)> = FxHashSet::default();
     let mut made: FxHashMap<DatabaseIdx, usize> = FxHashMap::default();
+    let mut methods: FxHashSet<(ImplMethod, usize)> = FxHashSet::default();
     let inlined = self.inlined_bodies;
+    if !self.versions_values {
+      return;
+    }
     loop {
       let before = done.len();
       let mut at = 0;
@@ -279,7 +522,7 @@ impl TyCheck {
           }
         }
       }
-      if done.len() == before {
+      if !self.version_methods(scope, module_map, &mut methods) && done.len() == before {
         break;
       }
     }
