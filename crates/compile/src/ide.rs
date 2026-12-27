@@ -1342,7 +1342,7 @@ elements.define(\"x-a\", {})
     assert_eq!(shown(source, "d", 1), "d: Door");
   }
 
-  /// Every name in every example and test program can be asked about.
+  /// Names all through the test programs can be asked about.
   #[test]
   fn ide_queries_never_panic() {
     let programs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/programs");
@@ -1357,7 +1357,9 @@ elements.define(\"x-a\", {})
       let names = parsed.syntax().descendants_with_tokens();
       let names = names.filter_map(SyntaxElement::into_token);
       let names = names.filter(|t| t.kind() == SyntaxKind::Identifier);
-      for name in names.step_by(13) {
+      let names: Vec<_> = names.collect();
+      // (Each question checks the program, and what it uses, again.)
+      for name in names.iter().step_by((names.len() / 30).max(13)) {
         let offset = u32::from(name.text_range().start()) as usize;
         let (line, col) = byte_offset_to_line_character_utf16(&source, offset);
         ide_query_at_position(&source, &path, None, line, col);

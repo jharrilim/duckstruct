@@ -1,7 +1,8 @@
-# The `font` module
+# The `font` and `unicode` modules
 
-Status: the first part of [#41](https://github.com/jharrilim/duckstruct/issues/41) is built: TrueType
-outlines, and Latin text. The user docs are `site/src/content/docs/docs/reference/font.md`.
+Status: built, for [#41](https://github.com/jharrilim/duckstruct/issues/41): TrueType and PostScript outlines, shaping,
+text in both directions, and breaking lines. The user docs are `site/src/content/docs/docs/reference/font.md` and
+`unicode.md` beside it.
 
 ## Decisions
 
@@ -18,26 +19,55 @@ outlines, and Latin text. The user docs are `site/src/content/docs/docs/referenc
 5. **What's outside the file reads as 0** (`__u8` and the rest). A font is often someone else's
    file, and its offsets can point anywhere. Checking them all first would read the whole
    file each time. `parse` checks what everything needs: the tables are there, and in the file.
-6. **Kerning is `GPOS`'s `kern` feature,** for the scripts `latn`, `grek` and `cyrl` together (or
-   `DFLT` for one that's missing), rather than for the script of each stretch of text. Lookups go
-   by glyph, and those for one script's pairs have nothing to say of another's. The older `kern`
-   table is used only when there's no such feature, as HarfBuzz does.
-7. **Widths are added up in the font's units,** whole numbers, and scaled at the end. So `wrap` and
+6. **Shaping does what HarfBuzz does,** which is what fonts are made to be shown by. A run of text in one script and
+   direction becomes glyphs in steps: letters and accents are put in the form that the font has (`__normal`), each
+   gets a mask of the features that are for it (which form of an Arabic letter, say), the lookups of `GSUB` are gone
+   through in order, and then those of `GPOS`. The older `kern` table is used only when `GPOS` has no kerning, and marks are put by eye only
+   in a font with no `GPOS`.
+7. **Widths are added up in the font's units,** and scaled at the end. So `wrap` and
    `width` agree on whether a line fits, to the last bit.
 8. **Heights are `hhea`'s, or `OS/2`'s where the font says to use those** (`USE_TYPO_METRICS`), as
    browsers do.
 
-## Checked against HarfBuzz
+9. **`Font.line` is what a caret goes by.** It has the glyphs and where each character is, so a click, a caret and a
+   selection agree with what's drawn. The parts of a ligature have an even share of it: fonts can say where to
+   divide one (`GDEF`), and few do.
+10. **`unicode` is a module of its own.** Programs that compare names or cut a text to 20 characters need it without a font.
+    Its tables are bytes in the source, made from Unicode's data by `unicode_tables.py`: 60 KB of them in a program that uses all.
+    A lookup is a binary search in ranges.
+11. **A context is data, not a function.** The rules of a lookup are "these glyphs", "these classes" or "these lists", and
+    could each be a closure given to one search. But a call is checked with what it's given, so each was compiled for itself, and one
+    text input took the checker past what it does for a statement. `Wanted` says which instead.
+12. **Damage can't cost more than some.** A list in a font can say that it has 65,535 parts, each such a list. So reading the
+    lookups, the lookups that name others, glyphs made of glyphs, the commands of an outline and how much one glyph can become
+    are each counted, with room for far more than any real font has.
 
-On the 61 TrueType fonts of a Linux machine (DejaVu, Liberation, FreeFont, Carlito, JetBrains Mono,
-Noto and others; December 2026), compared with HarfBuzz with only kerning on:
+## Checked
 
-- the widths of every pair of 107 characters (Latin, Greek and Cyrillic) are the same, in all 61;
-- the outlines of about 1,000 characters are the same in 59. In the other two, one letter (`ΐ`)
-  is 1/1000 of the size to the side: its table says to take its spacing from one of its parts;
-- so are the heights.
+`unicode` gets all of Unicode 18's tests right, on both backends: 853 of characters, 1,944 of words, 19,346 of lines,
+91,670 of directions and 20,171 of normal forms. `tests/programs/unicode_samples` has some of each, and
+`tests/unicode/sample.py` makes it, or a program with them all.
 
-Another 1,200 copies of a font with bytes changed at random, or cut in half, were each refused or drawn.
+Shaping was compared with HarfBuzz 15 (December 2026), glyph by glyph and to 1/1000 of the size, on random strings of each script's letters and marks, and
+sentences, in 60 fonts (DejaVu, Liberation, FreeFont, Inter, JetBrains Mono, Source Serif, Amiri, Scheherazade, and Noto's
+Naskh, Nastaliq, Hebrew and Thai among them):
+
+| | Strings | Different |
+| --- | --- | --- |
+| Latin, Greek, Cyrillic, Armenian, Georgian | 48,300 | 0 |
+| Hebrew | 11,600 | 0 |
+| Arabic | 10,800 | 2 |
+| Syriac, Thaana, N'Ko | 5,700 | 6 |
+| Thai, Lao | 1,700 | 0 |
+| Ethiopic, Korean, Japanese, Chinese | 900 | 0 |
+
+The two in Arabic are letters of several languages in one word, in Nastaliq. Those in N'Ko start with punctuation. In a font with no
+`GPOS`, where marks are put by eye, some are a few thousandths of the size to the side.
+
+The PostScript outlines of all 10,200 glyphs of three weights of Inter, and of Loma, are those that fontTools draws. The TrueType ones were compared
+with HarfBuzz's: about 1,000 characters in 61 fonts are the same in 59, and in two one letter (`ΐ`) is 1/1000 of the size to the side.
+
+4,300 copies of seven fonts with bytes changed at random, mostly in the tables for shaping, or cut short, were each refused or drawn, none in more than a second or two.
 `tests/programs/font` does this in little, with fonts that `tests/fonts/tiny.py` makes.
 
 ## Speed
@@ -58,9 +88,10 @@ Most of the time goes to filling. That was 3 seconds on JavaScript, until a push
 
 ## Later
 
-- Shaping: `ccmp` and `mark` for accents written apart, then ligatures, and joined scripts.
-- Where a caret goes, by what's one character to a person ([#46](https://github.com/jharrilim/duckstruct/issues/46)
-  needs it), and breaking lines anywhere but at a space.
-- PostScript outlines (`CFF`), which most `.otf` files have. `gfx` has cubic curves already.
+- The scripts whose letters are put in another order than they're written: Devanagari and the others of India, Khmer, Burmese,
+  Tibetan and the like. HarfBuzz has a shaper for each kind. What `font` does now is right for them only where nothing moves.
+- Forms for one language (`locl`), and features asked for by name.
 - WOFF2, for which there's no Brotli yet.
-- Variable fonts' axes (`fvar`, `gvar`), and Apple's own version of the `kern` table.
+- Variable fonts' axes (`fvar`, `gvar`, CFF2), and Apple's own version of the `kern` table.
+- Another font for what one doesn't have.
+- Keeping the shapes of words: each call shapes its text again.

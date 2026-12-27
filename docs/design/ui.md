@@ -58,6 +58,10 @@ checkboxes, sliders, text inputs, text of several lines and lists that scroll, n
 14. **A place at a soft break is on the next line.** It's one place in the text and could be shown on either line.
     So End, and a click past the end, go to before the space the line was broken at.
 
+15. **The caret goes by what `unicode` calls characters and words,** and is put where `font` says each is on the line. So
+    a line that goes both ways needs nothing here but filling more than one stretch of what's selected. Left and right go by
+    the paragraph: in one from right to left, left goes on.
+
 ## Speed
 
 Natively, with a button and a label in each row, in a window of 640 by 480 (December 2026):
@@ -86,7 +90,7 @@ their pictures would save.
 ## Tests
 
 - `tests/programs/ui.ds`: each widget, with the mouse and the keyboard, in hidden windows; `ui_text_area.ds`: several lines, undoing,
-  and that painting only what's changed comes to the same; `ui_unended_row.ds` and
+  and that painting only what's changed comes to the same; `ui_scripts.ds`: accents, words, and Arabic; `ui_unended_row.ds` and
   `ui_slider_ends.ds` stop the program.
 - `examples/todo` has its own.
 - By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: `examples/todo`, typed into, scrolled, selected
@@ -95,8 +99,8 @@ their pictures would save.
 ## Later
 
 - The pointer's shape over text, which `window` can't change yet, and menus for copying and pasting.
-- A caret that goes by what a person sees as one character, scrolling while a selection is dragged past the edge, and
-  keeping the letters' pictures.
+- Scrolling while a selection is dragged past the edge, and keeping the letters' pictures.
+- Going from right to left as a whole, with the buttons and boxes turned round too, for a program in Arabic or Hebrew.
 - Radio buttons, columns, menus, and images.
 - Lists that only go through the rows in sight.
 - Accessibility.

@@ -117,6 +117,7 @@ export default defineConfig({
 						'docs/reference/strings',
 						'docs/reference/bytes',
 						'docs/reference/arrays',
+						'docs/reference/unicode',
 						'docs/reference/base32',
 						'docs/reference/base64',
 						'docs/reference/big',

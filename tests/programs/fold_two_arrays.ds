@@ -1,0 +1,36 @@
+// Folds that keep two arrays, where what one holds is made from what's read of the other, which is still empty when the
+// types are first worked out.
+f pairs(xs: [i32]): [(i32, i32)] = {
+  let (_, pairs) = for x in xs |([], [])| |(open, pairs)| if x > 0 { (open.push((x, x)), pairs) } else { (open, pairs.push((open[0].1, x))) }
+  pairs
+}
+f sum(xs: [i32]): i32 = {
+  for (from, to) in pairs(xs) |0| |n| n + from + to
+}
+print(sum([1, 2, -2, -1]))
+
+// Where a branch puts a new `[]` in place of one of them.
+f sorted(xs: [i32]): [(i32, i32)] = {
+  let (_, pairs) = for (i, x) in xs.enumerate() |([], [])| |(open, pairs)| {
+    if x > 0 { if open.length() == 63 { (open, []) } else { (open.push((x, i)), pairs) } }
+    else { (open, pairs.push((open[0].1, i))) }
+  }
+  pairs.sort_by(f(p) = p.0)
+}
+print(sorted([1, 2, -2, -1]).length())
+
+// And one is cut short.
+f matched(xs: [i32], k: [i32]): [(i32, i32)] = {
+  let (_, pairs, _) = for (i, at) in xs.enumerate() |([], [], false)| |(open, pairs, full)| {
+    let record = if k[i] != 1 || full { -1 } else { at }
+    if record < 0 { (open, pairs, full) }
+    else if record > 5 { if open.length() == 63 { (open, [], true) } else { (open.push((record + 3, i)), pairs, full) } }
+    else {
+      let own = if at == 9002 { 12297 } else { at }
+      let found = while j >= 0 && open[j].0 != own |open.length() - 1| |j| j - 1
+      if found < 0 { (open, pairs, full) } else { (open.slice(0, found), pairs.push((open[found].1, i)), full) }
+    }
+  }
+  pairs.sort_by(f(p) = p.0)
+}
+print(matched([1, 2, -2, -1], [1,1,1,1]).length())

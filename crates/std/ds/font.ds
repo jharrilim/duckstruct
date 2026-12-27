@@ -1,9 +1,10 @@
 use gfx::{ Path, Segment }
 use math::{ Math }
+use unicode
+use unicode::{ Direction }
 
-// TrueType fonts: a font file taken apart, and text measured, wrapped and made into a path
-// for `gfx` to fill. Each character is its own glyph, side by side with kerning, which suits
-// Latin, Greek and Cyrillic (docs/design/font.md). Both backends.
+// OpenType fonts, of TrueType outlines or PostScript ones: a font file taken apart, and text shaped into glyphs,
+// measured, wrapped and made into a path for `gfx` to fill (docs/design/font.md). Both backends.
 
 // Why a file couldn't be read as a font.
 pub struct FontError { reason: string }
@@ -15,9 +16,13 @@ impl Error for FontError {
 // Where a table is in the file, and its length. A table the font doesn't have has length 0.
 struct Table { at: i32, length: i32 }
 
-// `units` is how many of the font's units are as long as a line's size. `pairs` is where each
-// of the pair adjustments that kern is, grouped by lookup, and `kern` where the older table's
-// pairs are, and how many.
+// Where a font of PostScript outlines has them, by index: the glyphs' programs, the parts they share, and the parts
+// that those of each of its fonts share. `select` says which font a glyph is of, and `names` which letter.
+struct Programs { glyphs: i32, shared: i32, own: [i32], select: i32, names: i32 }
+
+// `units` is how many of the font's units are as long as a line's size. `glyf` and `loca` are where TrueType's
+// outlines are, and `programs` PostScript's. `subs` and `moves` are its lookups, `plans` which of them are for each
+// script, and `places` whether it says where marks go. `kern` is where the older table's pairs are, and how many.
 pub opaque struct Font {
   data: bytes,
   units: f64,
@@ -32,20 +37,28 @@ pub opaque struct Font {
   glyf: Table,
   map: i32,
   map_format: i32,
-  pairs: [[i32]],
+  programs: Programs,
   kern: Table,
+  classes: Classes,
+  subs: [Lookup],
+  moves: [Lookup],
+  places: boolean,
+  plans: [Plan],
 }
 
 // Reading. A damaged font can point anywhere, so what's outside the file reads as 0.
 
 f __u8(data: bytes, at: i32): i32 = if at >= 0 && at < data.length() { data[at] as i32 } else { 0 }
-f __u16(data: bytes, at: i32): i32 = if at >= 0 && at <= data.length() - 2 { data.read_u16_be(at) as i32 } else { 0 }
-f __i16(data: bytes, at: i32): i32 = if at >= 0 && at <= data.length() - 2 { data.read_i16_be(at) as i32 } else { 0 }
+f __u16(data: bytes, at: i32): i32 = if at >= 0 && at < data.length() - 1 { (data[at] as i32) * 256 + (data[at + 1] as i32) } else { 0 }
+f __i16(data: bytes, at: i32): i32 = { let n = __u16(data, at); if n > 32767 { n - 65536 } else { n } }
 // Offsets and counts. One too large for any file reads as the largest `i32` there's room to add to.
 f __u32(data: bytes, at: i32): i32 = if at >= 0 && at <= data.length() - 4 {
   let n = data.read_u32_be(at)
   if n > 1000000000 { 1000000000 } else { n as i32 }
 } else { 0 }
+
+// Where cell `i` of a table at `at` is, whose cells are `wide` bytes each.
+f __cell(at: i32, i: i32, wide: i32): i32 = if wide > 0 && i > 1000000000 / wide { -1 } else { at + i * wide }
 
 f __tag(data: bytes, at: i32): string = data.slice(at, at + 4).to_text_lossy()
 
@@ -83,23 +96,25 @@ f __parsed(data: bytes, start: i32): Result<Font, FontError> = {
   let hmtx = table("hmtx")
   let loca = table("loca")
   let glyf = table("glyf")
+  let cff = table("CFF ")
   let cmap = table("cmap")
   let units = __u16(data, head.at + 18)
-  let missing = for t in [("head", head, 54), ("hhea", hhea, 36), ("maxp", maxp, 6), ("hmtx", hmtx, 4), ("loca", loca, 2), ("glyf", glyf, 0), ("cmap", cmap, 4)]
+  let outlines = if kind == "OTTO" { [("CFF ", cff, 8)] } else { [("loca", loca, 2), ("glyf", glyf, 0)] }
+  let missing = for t in [("head", head, 54), ("hhea", hhea, 36), ("maxp", maxp, 6), ("hmtx", hmtx, 4), ("cmap", cmap, 4)] + outlines
     where t.1.length < t.2 || t.1.at == 0 { t.0 }
-  if kind == "OTTO" { __failed("the font's outlines are PostScript (CFF), and only TrueType's can be read") }
-  else if kind == "wOFF" || kind == "wOF2" { __failed("the font is compressed for the web (WOFF)") }
-  else if kind != "true" && data.slice(start, start + 4).to_hex() != "00010000" { __failed("not a TrueType font") }
-  else if missing.length() > 0 { __failed("the font has no whole `" + missing[0] + "` table") }
+  if kind == "wOFF" || kind == "wOF2" { __failed("the font is compressed for the web (WOFF)") }
+  else if kind != "true" && kind != "OTTO" && data.slice(start, start + 4).to_hex() != "00010000" { __failed("not a TrueType or OpenType font") }
+  else if kind == "OTTO" && cff.length == 0 && table("CFF2").length > 0 { __failed("the font's outlines are variable PostScript ones (CFF2), which can't be read") }
+  else if missing.length() > 0 { __failed("the font has no whole `" + missing[0].trim_end() + "` table") }
   else if units < 16 || units > 16384 { __failed("the font has ${units} units to its size, not 16 to 16384") }
   else {
     let (map, map_format) = __map(data, cmap)
     let widths = __u16(data, hhea.at + 34)
-    let gpos = table("GPOS")
     // The heights are in `hhea`, unless the font says that those in `OS/2` are the ones to use.
     let os2 = table("OS/2")
     let heights = if os2.length >= 74 && (__u16(data, os2.at + 62) >> 7) % 2 == 1 { os2.at + 68 } else { hhea.at + 4 }
-    let pairs = if gpos.length > 0 { __pairs(data, gpos.at) } else { [] }
+    let (gsub, gpos) = (table("GSUB").at, table("GPOS").at)
+    let classes = __classes(data, table("GDEF").at)
     if map == 0 { __failed("the font has no table of Unicode characters") }
     else if widths == 0 { __failed("the font has no widths") }
     else {
@@ -117,8 +132,13 @@ f __parsed(data: bytes, start: i32): Result<Font, FontError> = {
         glyf,
         map,
         map_format,
-        pairs,
-        kern: if pairs.length() > 0 { Table { at: 0, length: 0 } } else { __old_kern(data, table("kern").at) },
+        programs: if kind == "OTTO" { __programs(data, cff.at) } else { Programs { glyphs: 0, shared: 0, own: [], select: 0, names: 0 } },
+        kern: __old_kern(data, table("kern").at),
+        classes,
+        subs: __lookups(data, gsub, 7),
+        moves: __lookups(data, gpos, 9),
+        places: gpos > 0,
+        plans: __plans(data, gsub, gpos),
       } }
     }
   }
@@ -153,10 +173,10 @@ f __glyph(font: Font, code: i32): i32 = {
   let data = font.data
   let at = font.map
   let glyph = if font.map_format == 12 {
-    let count = __u32(data, at + 12)
+    let count = __u32(data, at + 12).min(data.length() / 12)
     let i = __first(count, f(i) = __u32(data, at + 16 + 12 * i + 4) >= code)
     let group = at + 16 + 12 * i
-    if i < count && __u32(data, group) <= code { __u32(data, group + 8) + code - __u32(data, group) } else { 0 }
+    if i < count && __u32(data, group) <= code { (__u32(data, group + 8).min(65535) + code - __u32(data, group)) % 65536 } else { 0 }
   } else if code > 65535 { 0 } else {
     let twice = __u16(data, at + 6)
     let i = __first(twice / 2, f(i) = __u16(data, at + 14 + 2 * i) >= code)
@@ -182,33 +202,6 @@ f __advance(font: Font, glyph: i32): i32 =
 f __bearing(font: Font, glyph: i32): i32 =
   if glyph < font.widths { __i16(font.data, font.hmtx.at + 4 * glyph + 2) }
   else { __i16(font.data, font.hmtx.at + 4 * font.widths + 2 * (glyph - font.widths)) }
-
-// Where the pair adjustments that kern Latin, Greek and Cyrillic are in `GPOS`, a group for each lookup.
-f __pairs(data: bytes, gpos: i32): [[i32]] = {
-  let scripts = gpos + __u16(data, gpos + 4)
-  let features = gpos + __u16(data, gpos + 6)
-  let lookups = gpos + __u16(data, gpos + 8)
-  let named = f(name: string) = for i in 0..__u16(data, scripts) where __tag(data, scripts + 2 + 6 * i) == name {
-    scripts + __u16(data, scripts + 6 + 6 * i)
-  }
-  // A script the font says nothing of goes by its default.
-  let of = f(name: string): [i32] = { let own = named(name); if own.length() > 0 { own } else { named("DFLT") } }
-  let languages = for script in ["latn", "grek", "cyrl"].flat_map(of) where __u16(data, script) > 0 { script + __u16(data, script) }
-  let used = languages.flat_map(f(at) = for i in 0..__u16(data, at + 4) { features + 2 + 6 * __u16(data, at + 6 + 2 * i) })
-  let chosen = for entry in used.distinct() where __tag(data, entry) == "kern" { features + __u16(data, entry + 4) }
-  let numbers = chosen.flat_map(f(at) = for i in 0..__u16(data, at + 2) { __u16(data, at + 4 + 2 * i) })
-  let groups = for n in 0..__u16(data, lookups) where numbers.contains(n) {
-    let lookup = lookups + __u16(data, lookups + 2 + 2 * n)
-    let type = __u16(data, lookup)
-    // Type 9 says where a table is that's too far away for a lookup's own offsets.
-    let tables = for i in 0..__u16(data, lookup + 4) {
-      let at = lookup + __u16(data, lookup + 6 + 2 * i)
-      if type == 9 { (__u16(data, at + 2), at + __u32(data, at + 4)) } else { (type, at) }
-    }
-    for t in tables where t.0 == 2 { t.1 }
-  }
-  for g in groups where g.length() > 0 { g }
-}
 
 // The first table of pairs across the page, in the older `kern` table: where, and how many.
 f __old_kern(data: bytes, at: i32): Table = {
@@ -250,65 +243,6 @@ f __class(data: bytes, at: i32, glyph: i32): i32 =
 
 // How many bytes the adjustments whose bits are in `format` take.
 f __size(format: i32): i32 = for bit in 0..8 |0| |size| size + 2 * ((format >> bit) % 2)
-
-// What a table of pairs adds between two glyphs, if it says anything of them.
-f __adjustment(data: bytes, at: i32, left: i32, right: i32): Option<i32> = {
-  let i = __covered(data, at + __u16(data, at + 2), left)
-  let format = __u16(data, at + 4)
-  let size = __size(format) + __size(__u16(data, at + 6))
-  // The advance comes after the placements, when those are there.
-  let value = f(record: i32): Option<i32> =
-    Option::Some { value: if (format >> 2) % 2 == 1 { __i16(data, record + __size(format % 4)) } else { 0 } }
-  if i < 0 { Option::None } else if __u16(data, at) == 1 {
-    let set = at + __u16(data, at + 10 + 2 * i)
-    let count = __u16(data, set)
-    let n = __first(count, f(n) = __u16(data, set + 2 + (2 + size) * n) >= right)
-    let record = set + 2 + (2 + size) * n
-    if n < count && __u16(data, record) == right { value(record + 2) } else { Option::None }
-  } else {
-    let row = __class(data, at + __u16(data, at + 8), left)
-    let column = __class(data, at + __u16(data, at + 10), right)
-    let columns = __u16(data, at + 14)
-    if row < __u16(data, at + 12) && column < columns { value(at + 16 + size * (row * columns + column)) } else { Option::None }
-  }
-}
-
-// What's added between two glyphs. In each lookup, the first table with the pair says.
-f __kerning(font: Font, left: i32, right: i32): i32 = {
-  let data = font.data
-  let modern = for tables in font.pairs |0| |sum| {
-    let none: Option<i32> = Option::None
-    let found = for at in tables |none| |found| match found {
-      Option::Some { value } => found,
-      Option::None => __adjustment(data, at, left, right),
-    }
-    match found { Option::Some { value } => sum + value, Option::None => sum }
-  }
-  if font.kern.length == 0 { modern } else {
-    let i = __first(font.kern.length, f(i) = {
-      let l = __u16(data, font.kern.at + 6 * i)
-      l > left || l == left && __u16(data, font.kern.at + 6 * i + 2) >= right
-    })
-    let pair = font.kern.at + 6 * i
-    if i < font.kern.length && __u16(data, pair) == left && __u16(data, pair + 2) == right { __i16(data, pair + 4) } else { 0 }
-  }
-}
-
-// A character placed on its line: its glyph (-1 for one that isn't drawn), and where it
-// starts and ends, in the font's units.
-struct Placed { glyph: i32, from: f64, to: f64 }
-
-// `chars` side by side, kerned. Control characters take no room.
-f __placed(font: Font, chars: [string]): [Placed] =
-  for c in chars |[]| |all| {
-    let code = c.code() as i32
-    let last = if all.length() > 0 { all[all.length() - 1] } else { Placed { glyph: -1, from: 0.0, to: 0.0 } }
-    if code < 32 || code >= 127 && code < 160 { all.push(Placed { glyph: -1, from: last.to, to: last.to }) } else {
-      let glyph = __glyph(font, code)
-      let from = last.to + (if last.glyph < 0 { 0.0 } else { __kerning(font, last.glyph, glyph) as f64 })
-      all.push(Placed { glyph, from, to: from + (__advance(font, glyph) as f64) })
-    }
-  }
 
 // Outlines.
 
@@ -381,7 +315,9 @@ struct Parts { at: i32, more: boolean, all: [[[Point]]] }
 f __composite(font: Font, outline: Table, depth: i32): [[Point]] = {
   let data = font.data
   let end = outline.at + outline.length
-  let parts = while state.more && state.at < end |Parts { at: outline.at + 10, more: true, all: [] }| |state| {
+  // (A damaged font could have glyphs of glyphs without an end.)
+  let most = if depth == 0 { 64 } else if depth == 1 { 16 } else { 4 }
+  let parts = while state.more && state.at < end && state.all.length() < most |Parts { at: outline.at + 10, more: true, all: [] }| |state| {
     let flags = __u16(data, state.at)
     let has = f(bit: i32): boolean = (flags >> bit) % 2 == 1
     let glyph = __u16(data, state.at + 2)
@@ -424,6 +360,248 @@ f __segments(points: [Point], x: f64, y: f64, scale: f64): [Segment] = {
   }
 }
 
+// PostScript outlines (CFF): each glyph is a small program that draws it.
+
+// The things in an index: how many there are, where the `i`th is, and where the index ends.
+f __index_count(data: bytes, at: i32): i32 = __u16(data, at)
+f __index_offset(data: bytes, at: i32, i: i32): i32 = {
+  let size = __u8(data, at + 2)
+  let offset = for k in 0..size.min(4) |0| |n| (n % 4194304) * 256 + __u8(data, at + 3 + size * i + k)
+  (at + 2 + (__index_count(data, at) + 1) * size + offset).min(data.length())
+}
+f __index_item(data: bytes, at: i32, i: i32): Table =
+  if at == 0 || i < 0 || i >= __index_count(data, at) { Table { at: 0, length: 0 } } else {
+    let from = __index_offset(data, at, i)
+    let length = __index_offset(data, at, i + 1) - from
+    if length <= 0 || from + length > data.length() { Table { at: 0, length: 0 } } else { Table { at: from, length } }
+  }
+f __index_end(data: bytes, at: i32): i32 = {
+  let count = __index_count(data, at)
+  if count == 0 { at + 2 } else { __index_offset(data, at, count) }
+}
+
+// The numbers before the operator `wanted` in a dictionary, or `[]`. Those of two bytes are 1200 and the second.
+f __entry(data: bytes, dict: Table, wanted: i32): [i32] = {
+  let end = dict.at + dict.length
+  let (_, _, found) = while at < end && found.length() == 0 |(dict.at, [], [])| |(at, numbers, found)| {
+    let b = __u8(data, at)
+    if b >= 32 && b <= 246 { (at + 1, numbers.push(b - 139), found) }
+    else if b >= 247 && b <= 250 { (at + 2, numbers.push((b - 247) * 256 + __u8(data, at + 1) + 108), found) }
+    else if b >= 251 && b <= 254 { (at + 2, numbers.push(0 - (b - 251) * 256 - __u8(data, at + 1) - 108), found) }
+    else if b == 28 { (at + 3, numbers.push(__i16(data, at + 1)), found) }
+    else if b == 29 { (at + 5, numbers.push(__u32(data, at + 1)), found) }
+    // A fraction, in half bytes. None that's needed is one.
+    else if b == 30 { ((while i < end && __u8(data, i) % 16 != 15 |at + 1| |i| i + 1) + 1, numbers.push(0), found) }
+    else {
+      let operator = if b == 12 { 1200 + __u8(data, at + 1) } else { b }
+      (at + (if b == 12 { 2 } else { 1 }), [], if operator == wanted { numbers } else { found })
+    }
+  }
+  found
+}
+
+f __programs(data: bytes, at: i32): Programs = {
+  let names = at + __u8(data, at + 2)
+  let tops = __index_end(data, names)
+  let top = __index_item(data, tops, 0)
+  let shared = __index_end(data, __index_end(data, tops))
+  let within = f(n: i32): i32 = if n < 0 || n > data.length() { 0 } else { n }
+  let one = f(dict: Table, operator: i32): i32 = { let n = __entry(data, dict, operator); if n.length() == 0 { 0 } else { within(n[0]) } }
+  let own = f(dict: Table): i32 = {
+    let private = __entry(data, dict, 18)
+    if private.length() < 2 { 0 } else {
+      let table = Table { at: at + within(private[1]), length: within(private[0]) }
+      let subs = one(table, 19)
+      if subs == 0 { 0 } else { table.at + subs }
+    }
+  }
+  let fonts = one(top, 1236)
+  let glyphs = one(top, 17)
+  Programs {
+    glyphs: if glyphs == 0 { 0 } else { at + glyphs },
+    shared,
+    own: if fonts == 0 { [own(top)] } else { for i in 0..__index_count(data, at + fonts) { own(__index_item(data, at + fonts, i)) } },
+    select: if fonts == 0 { 0 } else { at + one(top, 1237) },
+    names: { let set = one(top, 15); if set < 3 { 0 } else { at + set } },
+  }
+}
+
+// Which of the file's fonts a glyph is of.
+f __font_of(font: Font, glyph: i32): i32 = {
+  let (data, at) = (font.data, font.programs.select)
+  if at == 0 { 0 } else if __u8(data, at) == 0 { __u8(data, at + 1 + glyph) } else {
+    let count = __u16(data, at + 1)
+    let i = __first(count, f(i) = __u16(data, at + 3 + 3 * i) > glyph)
+    if i == 0 { 0 } else { __u8(data, at + 3 * i + 2) }
+  }
+}
+
+// The glyph of a letter by its number in the font's own list, for the few that are drawn as two letters.
+f __named_glyph(font: Font, name: i32): i32 = {
+  let (data, at) = (font.data, font.programs.names)
+  let n = font.glyphs
+  if at == 0 { name } else if __u8(data, at) == 0 {
+    let i = while i < n && __u16(data, at + 2 * i - 1) != name |1| |i| i + 1
+    if i < n { i } else { 0 }
+  } else {
+    let wide = __u8(data, at) == 2
+    let (_, _, found) = while glyph < n && found == 0 |(at + 1, 1, 0)| |(range, glyph, found)| {
+      let first = __u16(data, range)
+      let more = if wide { __u16(data, range + 2) } else { __u8(data, range + 2) }
+      (range + (if wide { 4 } else { 3 }), glyph + more + 1, if name >= first && name <= first + more && glyph + name - first < n { glyph + name - first } else { found })
+    }
+    found
+  }
+}
+
+// How a glyph is being drawn: what the program has put aside, where the pen is, and what's drawn.
+// (`left` is how many more commands to do, as a damaged font could go on for ever.)
+struct Pen { stack: [f64], x: f64, y: f64, open: boolean, hints: i32, done: boolean, left: i32, all: [Segment] }
+
+// Where the outlines go: `scale` times as large, with (0, 0) at `x`, `y`, and y going down.
+struct Onto { x: f64, y: f64, scale: f64 }
+
+f __moved(pen: Pen, onto: Onto, dx: f64, dy: f64): Pen = {
+  let (x, y) = (pen.x + dx, pen.y + dy)
+  let all = if pen.open { pen.all.push(Segment::Close) } else { pen.all }
+  Pen { ...pen, stack: [], x, y, open: true, all: all.push(Segment::Move { x: onto.x + x * onto.scale, y: onto.y - y * onto.scale }) }
+}
+f __lined(pen: Pen, onto: Onto, dx: f64, dy: f64): Pen = {
+  let (x, y) = (pen.x + dx, pen.y + dy)
+  Pen { ...pen, x, y, all: pen.all.push(Segment::Line { x: onto.x + x * onto.scale, y: onto.y - y * onto.scale }) }
+}
+f __curved(pen: Pen, onto: Onto, a: f64, b: f64, c: f64, d: f64, e: f64, g: f64): Pen = {
+  let (x1, y1) = (pen.x + a, pen.y + b)
+  let (x2, y2) = (x1 + c, y1 + d)
+  let (x, y) = (x2 + e, y2 + g)
+  let s = onto.scale
+  let curve = Segment::Cubic { c1x: onto.x + x1 * s, c1y: onto.y - y1 * s, c2x: onto.x + x2 * s, c2y: onto.y - y2 * s, x: onto.x + x * s, y: onto.y - y * s }
+  Pen { ...pen, x, y, all: pen.all.push(curve) }
+}
+
+// Curves that start and end level or upright by turns, from the `from`th number.
+f __turned(pen: Pen, onto: Onto, level: boolean): Pen = {
+  let s = pen.stack
+  let n = s.length()
+  let (pen, _, _) = while i + 4 <= n |(pen, 0, level)| |(pen, i, level)| {
+    let last = if n - i == 5 { s[i + 4] } else { 0.0 }
+    let next = if level { __curved(pen, onto, s[i], 0.0, s[i + 1], s[i + 2], last, s[i + 3]) } else { __curved(pen, onto, 0.0, s[i], s[i + 1], s[i + 2], s[i + 3], last) }
+    (next, i + 4, !level)
+  }
+  pen
+}
+
+// Runs the program at `from`, up to `end`.
+f __drawn_by(font: Font, own: i32, onto: Onto, pen: Pen, from: i32, end: i32, depth: i32): Pen = {
+  let data = font.data
+  let cleared = f(pen: Pen): Pen = Pen { ...pen, stack: [] }
+  let call = f(pen: Pen, index: i32): Pen = {
+    let n = pen.stack.length()
+    let count = __index_count(data, index)
+    let less = if count < 1240 { 107 } else if count < 33900 { 1131 } else { 32768 }
+    if n == 0 || depth > 10 { pen } else {
+      let part = __index_item(data, index, (pen.stack[n - 1] as i32) + less)
+      __drawn_by(font, own, onto, Pen { ...pen, stack: pen.stack.slice(0, n - 1) }, part.at, part.at + part.length, depth + 1)
+    }
+  }
+  let (_, pen) = while at < end && !pen.done && pen.left > 0 |(from, pen)| |(at, was)| {
+    let pen = Pen { ...was, left: was.left - 1 }
+    let b = __u8(data, at)
+    let s = pen.stack
+    let n = s.length()
+    let last = f(k: i32): f64 = if n >= k { s[n - k] } else { 0.0 }
+    let kept = f(value: f64): Pen = Pen { ...pen, stack: s.push(value) }
+    if b >= 32 && b <= 246 { (at + 1, kept((b - 139) as f64)) }
+    else if b >= 247 && b <= 250 { (at + 2, kept(((b - 247) * 256 + __u8(data, at + 1) + 108) as f64)) }
+    else if b >= 251 && b <= 254 { (at + 2, kept((0 - (b - 251) * 256 - __u8(data, at + 1) - 108) as f64)) }
+    else if b == 255 { (at + 5, kept((__i16(data, at + 1) as f64) + (__u16(data, at + 3) as f64) / 65536.0)) }
+    else if b == 28 { (at + 3, kept(__i16(data, at + 1) as f64)) }
+    else if b == 1 || b == 3 || b == 18 || b == 23 { (at + 1, Pen { ...pen, stack: [], hints: pen.hints + n / 2 }) }
+    else if b == 19 || b == 20 {
+      let hints = pen.hints + n / 2
+      (at + 1 + (hints + 7) / 8, Pen { ...pen, stack: [], hints })
+    }
+    else if b == 21 { (at + 1, __moved(pen, onto, last(2), last(1))) }
+    else if b == 22 { (at + 1, __moved(pen, onto, last(1), 0.0)) }
+    else if b == 4 { (at + 1, __moved(pen, onto, 0.0, last(1))) }
+    else if b == 5 || b == 25 {
+      let lines = if b == 25 { (n - 6) / 2 } else { n / 2 }
+      let lined = for i in 0..lines |pen| |pen| __lined(pen, onto, s[2 * i], s[2 * i + 1])
+      let i = 2 * lines
+      (at + 1, cleared(if b == 25 && n >= 6 { __curved(lined, onto, s[i], s[i + 1], s[i + 2], s[i + 3], s[i + 4], s[i + 5]) } else { lined }))
+    }
+    else if b == 6 || b == 7 {
+      (at + 1, cleared(for i in 0..n |pen| |pen| if (i % 2 == 0) == (b == 6) { __lined(pen, onto, s[i], 0.0) } else { __lined(pen, onto, 0.0, s[i]) }))
+    }
+    else if b == 8 || b == 24 {
+      let curved = for i in 0..n / 6 |pen| |pen| __curved(pen, onto, s[6 * i], s[6 * i + 1], s[6 * i + 2], s[6 * i + 3], s[6 * i + 4], s[6 * i + 5])
+      let i = n / 6 * 6
+      (at + 1, cleared(if b == 24 && n - i >= 2 { __lined(curved, onto, s[i], s[i + 1]) } else { curved }))
+    }
+    else if b == 26 || b == 27 {
+      let odd = n % 4 % 2
+      let curved = for i in 0..n / 4 |pen| |pen| {
+        let k = odd + 4 * i
+        let across = if odd == 1 && i == 0 { s[0] } else { 0.0 }
+        if b == 26 { __curved(pen, onto, across, s[k], s[k + 1], s[k + 2], 0.0, s[k + 3]) } else { __curved(pen, onto, s[k], across, s[k + 1], s[k + 2], s[k + 3], 0.0) }
+      }
+      (at + 1, cleared(curved))
+    }
+    else if b == 30 || b == 31 { (at + 1, cleared(__turned(pen, onto, b == 31))) }
+    else if b == 10 { (at + 1, call(pen, own)) }
+    else if b == 29 { (at + 1, call(pen, font.programs.shared)) }
+    else if b == 11 { (end, pen) }
+    else if b == 14 {
+      let closed = if pen.open { Pen { ...pen, open: false, all: pen.all.push(Segment::Close) } } else { pen }
+      // Some old ones end with two letters to draw, one moved: an accented letter.
+      let part = f(pen: Pen, onto: Onto, name: f64): Pen = {
+        let glyph = __index_item(data, font.programs.glyphs, __named_glyph(font, __standard(name as i32)))
+        let start = Pen { stack: [], x: 0.0, y: 0.0, open: false, hints: 0, done: false, left: pen.left, all: pen.all }
+        if depth > 5 { pen } else { __drawn_by(font, own, onto, start, glyph.at, glyph.at + glyph.length, depth + 6) }
+      }
+      let both = if n < 4 { closed } else {
+        let moved = Onto { ...onto, x: onto.x + last(4) * onto.scale, y: onto.y - last(3) * onto.scale }
+        part(part(closed, onto, last(2)), moved, last(1))
+      }
+      (at + 1, Pen { ...both, stack: [], done: true })
+    }
+    else if b == 12 {
+      let k = __u8(data, at + 1)
+      let flexed = if k == 34 && n >= 7 {
+        __curved(__curved(pen, onto, s[0], 0.0, s[1], s[2], s[3], 0.0), onto, s[4], 0.0, s[5], 0.0 - s[2], s[6], 0.0)
+      } else if k == 35 && n >= 12 {
+        __curved(__curved(pen, onto, s[0], s[1], s[2], s[3], s[4], s[5]), onto, s[6], s[7], s[8], s[9], s[10], s[11])
+      } else if k == 36 && n >= 9 {
+        __curved(__curved(pen, onto, s[0], s[1], s[2], s[3], s[4], 0.0), onto, s[5], 0.0, s[6], s[7], s[8], 0.0 - s[1] - s[3] - s[7])
+      } else if k == 37 && n >= 11 {
+        let (dx, dy) = (s[0] + s[2] + s[4] + s[6] + s[8], s[1] + s[3] + s[5] + s[7] + s[9])
+        let across = dx.abs() > dy.abs()
+        let first = __curved(pen, onto, s[0], s[1], s[2], s[3], s[4], s[5])
+        __curved(first, onto, s[6], s[7], s[8], s[9], if across { s[10] } else { 0.0 - dx }, if across { 0.0 - dy } else { s[10] })
+      } else { pen }
+      (at + 2, cleared(flexed))
+    }
+    else { (at + 1, cleared(pen)) }
+  }
+  pen
+}
+
+// The number of a letter in the standard list, from its number in the encoding that such glyphs go by.
+f __standard(code: i32): i32 =
+  if code >= 32 && code <= 126 { code - 31 } else if code >= 161 && code <= 175 { code - 65 } else if code >= 177 && code <= 180 { code - 66 }
+  else if code >= 182 && code <= 189 { code - 67 } else if code == 191 { 123 } else if code >= 193 && code <= 200 { code - 69 }
+  else if code == 202 || code == 203 { code - 70 } else if code >= 205 && code <= 208 { code - 71 } else if code == 225 { 138 } else if code == 227 { 139 }
+  else if code >= 232 && code <= 235 { code - 92 } else if code == 241 { 144 } else if code == 245 { 145 } else if code >= 248 && code <= 251 { code - 102 } else { 0 }
+
+f __program_segments(font: Font, glyph: i32, onto: Onto): [Segment] = {
+  let program = __index_item(font.data, font.programs.glyphs, glyph)
+  let which = __font_of(font, glyph)
+  let own = if which < font.programs.own.length() { font.programs.own[which] } else { 0 }
+  let start = Pen { stack: [], x: 0.0, y: 0.0, open: false, hints: 0, done: false, left: 200000, all: [] }
+  let pen = __drawn_by(font, own, onto, start, program.at, program.at + program.length, 0)
+  if pen.open { pen.all.push(Segment::Close) } else { pen.all }
+}
+
 struct Joining { part: i32, at: i32, all: [Segment] }
 
 // The parts one after another, in one loop, so that JavaScript adds to the array in place.
@@ -436,37 +614,1171 @@ f __all_of(parts: [[Segment]]): [Segment] = {
   joined.all
 }
 
-// Wrapping.
-
-// Where the pieces of a line that can't be broken are: words, and as much of a word as fits
-// when it's too long for a line of its own.
-struct Words { from: i32, all: [(i32, i32)] }
-
-f __words(chars: [string], placed: [Placed], width: f64): [(i32, i32)] = {
-  let n = chars.length()
-  let words = for i in 0..n + 1 |Words { from: 0, all: [] }| |state| {
-    if i == n || chars[i] == " " {
-      Words { from: i + 1, all: if i > state.from { state.all.push((state.from, i)) } else { state.all } }
-    } else if i > state.from && placed[i].to - placed[state.from].from > width {
-      Words { from: i, all: state.all.push((state.from, i)) }
-    } else { state }
+// The outlines of a glyph with its place on the line at `onto`.
+f __glyph_segments(font: Font, glyph: i32, onto: Onto): [Segment] =
+  if font.programs.glyphs != 0 { __program_segments(font, glyph, onto) } else {
+    // The font says how much space is to the glyph's left, which isn't always where it was drawn.
+    let outline = __outline(font, glyph)
+    let shift = if outline.length == 0 { 0 } else { __bearing(font, glyph) - __i16(font.data, outline.at + 2) }
+    let x = onto.x + (shift as f64) * onto.scale
+    __all_of(for c in __contours(font, glyph, 0) { __segments(c, x, onto.y, onto.scale) })
   }
-  words.all
+
+// The box around a glyph: its left, bottom, right and top, all 0 for one with nothing to draw.
+f __bounds(font: Font, glyph: i32): (f64, f64, f64, f64) =
+  if font.programs.glyphs == 0 {
+    let outline = __outline(font, glyph)
+    let side = f(i: i32): f64 = __i16(font.data, outline.at + 2 + 2 * i) as f64
+    if outline.length == 0 { (0.0, 0.0, 0.0, 0.0) } else { (side(0), side(1), side(2), side(3)) }
+  } else {
+    let all = __program_segments(font, glyph, Onto { x: 0.0, y: 0.0, scale: 1.0 })
+    let ends = for s in all {
+      match s {
+        Segment::Move { x, y } => (x, 0.0 - y),
+        Segment::Line { x, y } => (x, 0.0 - y),
+        Segment::Cubic { x, y } => (x, 0.0 - y),
+        _ => (0.0, 0.0),
+      }
+    }
+    let ends = for i in 0..ends.length() where match all[i] { Segment::Close => false, _ => true } { ends[i] }
+    if ends.length() == 0 { (0.0, 0.0, 0.0, 0.0) } else {
+      for (x, y) in ends |(ends[0].0, ends[0].1, ends[0].0, ends[0].1)| |(l, b, r, t)| (l.min(x), b.min(y), r.max(x), t.max(y))
+    }
+  }
+
+// ---- What the font does with glyphs ----
+
+// What each glyph is, from `GDEF`: letters, ligatures and marks, and kinds of marks. 0 is for one it doesn't have.
+struct Classes { glyphs: i32, marks: i32, sets: i32 }
+
+f __classes(data: bytes, at: i32): Classes = {
+  let table = f(offset: i32): i32 = { let to = __u16(data, at + offset); if at == 0 || to == 0 { 0 } else { at + to } }
+  Classes { glyphs: table(4), marks: table(10), sets: if __u16(data, at + 2) >= 2 { table(12) } else { 0 } }
 }
 
-struct Wrapped { from: i32, to: i32, lines: [string] }
+// One thing the font does with glyphs where they're in a table's list. The first of `tables` that says what to do is
+// the one. `a`, `b` and `c` have a bit for each glyph it may start with, by different parts of its number: most
+// that it has nothing to say of are told by that.
+struct Lookup { kind: i32, flag: i32, marks: i32, tables: [Start], a: i32, b: i32, c: i32 }
+struct Start { at: i32, a: i32, b: i32, c: i32 }
 
-// One line of text, cut into lines at most `width` of the font's units wide.
-f __wrapped(font: Font, text: string, width: f64): [string] = {
-  let chars = text.chars()
-  let placed = __placed(font, chars)
-  let line = f(from: i32, to: i32): string = chars.slice(from, to).join("")
-  // The spaces at the start stay, and those where a line is broken go.
-  let state = for word in __words(chars, placed, width) |Wrapped { from: 0, to: 0, lines: [] }| |state| {
-    if state.to == 0 || placed[word.1 - 1].to - placed[state.from].from <= width { Wrapped { from: state.from, to: word.1, lines: state.lines } }
-    else { Wrapped { from: word.0, to: word.1, lines: state.lines.push(line(state.from, state.to)) } }
+f __bit(n: i32): i32 = 1 << (n % 31)
+
+// Whether the lookup may start with one of these glyphs.
+f __may_start(l: Lookup, a: i32, b: i32, c: i32): boolean = (l.a & a) != 0 && (l.b & b) != 0 && (l.c & c) != 0
+
+// Every lookup in `GSUB` or `GPOS`. `far` is the kind that says where a table is that's too far away for a lookup's own
+// offsets.
+f __lookups(data: bytes, at: i32, far: i32): [Lookup] = {
+  let list = at + __u16(data, at + 8)
+  // (`left` is how much more to read. A damaged font could name the same long list any number of times.)
+  let (all, _) = for n in 0..(if at == 0 { 0 } else { __u16(data, list) }) |([], 1000000)| |(all, left)| {
+    let lookup = list + __u16(data, list + 2 + 2 * n)
+    let kind = __u16(data, lookup)
+    let count = __u16(data, lookup + 4)
+    let flag = __u16(data, lookup + 2)
+    let first = lookup + __u16(data, lookup + 6)
+    let is_far = kind == far
+    let kind = if is_far { __u16(data, first + 2) } else { kind }
+    let is_chain = if far == 7 { kind == 6 } else { kind == 8 }
+    let is_context = if far == 7 { kind == 5 } else { kind == 7 }
+    let (tables, left) = for i in 0..count |([], left)| |(tables, left)| if left <= 0 { (tables, left) } else {
+      let table = lookup + __u16(data, lookup + 6 + 2 * i)
+      let table = if is_far { table + __u32(data, table + 4) } else { table }
+      let form = __u16(data, table)
+      // The list of what it may start with is in the same place in all but one form.
+      let covered = if form != 3 { table + __u16(data, table + 2) }
+        else if is_context { table + __u16(data, table + 6) }
+        else if is_chain { let before = __u16(data, table + 2); table + __u16(data, table + 6 + 2 * before) }
+        else { table + __u16(data, table + 2) }
+      let (a, b, c) = __bits_of(data, covered, (0, 0, 0))
+      (tables.push(Start { at: table, a, b, c }), left - 10 - __u16(data, covered + 2))
+    }
+    let (a, b, c) = for s in tables |(0, 0, 0)| |(a, b, c)| (a | s.a, b | s.b, c | s.c)
+    (all.push(Lookup { kind, flag, marks: if (flag >> 4) % 2 == 1 { __u16(data, lookup + 6 + 2 * count) } else { -1 }, tables, a, b, c }), left - 10)
   }
-  state.lines.push(line(state.from, state.to))
+  all
+}
+
+// The bits of the glyphs in a coverage table, and those of `bits`.
+f __bits_of(data: bytes, at: i32, bits: (i32, i32, i32)): (i32, i32, i32) = {
+  let count = __u16(data, at + 2)
+  if __u16(data, at) == 1 {
+    for i in 0..count |bits| |(a, b, c)| { let g = __u16(data, at + 4 + 2 * i); (a | __bit(g), b | __bit(g / 31), c | __bit(g / 961)) }
+  } else {
+    let all = 2147483647
+    for i in 0..count |bits| |(a, b, c)| {
+      let (from, to) = (__u16(data, at + 4 + 6 * i), __u16(data, at + 6 + 6 * i))
+      let some = f(by: i32, so_far: i32): i32 = if to / by - from / by >= 30 { all } else { for n in from / by..to / by + 1 |so_far| |bits| bits | __bit(n) }
+      (some(1, a), some(31, b), some(961, c))
+    }
+  }
+}
+
+// A lookup the font uses, and the glyphs it's for: those that have one of the bits of `mask`. `joiners` is whether the
+// characters that join letters, or keep them apart, are left out of what's matched.
+struct Use { lookup: i32, mask: i32, joiners: boolean }
+
+// What the font does for a script: the lookups that change glyphs, in stages, and those that move them. `joined` is for
+// scripts whose letters have forms for where they are in a word.
+struct Plan { script: string, joined: boolean, subs: [Use], moves: [Use], kerned: boolean }
+
+// The bits of `Glyph.mask`.
+let __ALL = 1
+let __LEFT_TO_RIGHT = 2
+let __RIGHT_TO_LEFT = 4
+let __UNMIRRORED = 8
+let __ISOLATED = 16
+let __FINAL = 32
+let __MIDDLE = 64
+let __INITIAL = 128
+let __LEAD = 256
+let __VOWEL = 512
+let __TAIL = 1024
+let __FRACTION = 2048
+let __ABOVE = 4096
+let __BELOW = 8192
+let __SECOND_FINAL = 16384
+let __THIRD_FINAL = 32768
+let __SECOND_MIDDLE = 65536
+
+// What's done with glyphs, in the order it's done, and which glyphs it's for. For joined scripts, a letter's form is
+// chosen before others are looked at.
+let __JOINED_SUBS = [
+  [("ccmp", 1), ("locl", 1), ("ltra", 2), ("ltrm", 2), ("rtla", 4), ("rtlm", 8), ("frac", 2048), ("numr", 4096), ("dnom", 8192)],
+  [("isol", 16)], [("fina", 32)], [("fin2", 16384)], [("fin3", 32768)], [("medi", 64)], [("med2", 65536)], [("init", 128)],
+  [("rlig", 1)], [("calt", 1)], [("rclt", 1)], [("liga", 1), ("clig", 1), ("mset", 1)],
+]
+let __OTHER_SUBS = [[
+  ("ltra", 2), ("ltrm", 2), ("rtla", 4), ("rtlm", 8), ("frac", 2048), ("numr", 4096), ("dnom", 8192), ("abvm", 1), ("blwm", 1), ("ccmp", 1), ("locl", 1), ("rlig", 1), ("calt", 1), ("clig", 1), ("liga", 1),
+  ("rclt", 1), ("ljmo", 256), ("vjmo", 512), ("tjmo", 1024),
+]]
+let __MOVES = [[("abvm", 1), ("blwm", 1), ("mark", 1), ("mkmk", 1), ("curs", 1), ("dist", 1), ("kern", 1)]]
+
+// The scripts whose letters join.
+let __JOINED = "arab mong syrc nko  phag mand mani phlp adlm rohg sogd chrs ougr"
+
+// Where the features of a script are, in `GSUB` or `GPOS`: those of its default language. 0 when it has none.
+f __features_of(data: bytes, table: i32, tags: [string]): i32 = {
+  let scripts = table + __u16(data, table + 4)
+  let count = if table == 0 { 0 } else { __u16(data, scripts) }
+  let named = f(name: string): i32 = {
+    let i = while i < count && __tag(data, scripts + 2 + 6 * i) != name |0| |i| i + 1
+    if i == count { 0 } else { scripts + __u16(data, scripts + 6 + 6 * i) }
+  }
+  let script = for tag in tags |0| |found| if found == 0 { named(tag) } else { found }
+  if script == 0 || __u16(data, script) == 0 { 0 } else { script + __u16(data, script) }
+}
+
+// The lookups of each stage, in order, with the masks of the features that use them. And the names of the features.
+f __used(data: bytes, table: i32, language: i32, stages: [[(string, i32)]], joined: boolean): ([[Use]], string) = {
+  let features = table + __u16(data, table + 6)
+  let entry = f(i: i32): i32 = features + 2 + 6 * i
+  let own = if language == 0 { [] } else { for i in 0..__u16(data, language + 4).min(1000) { __u16(data, language + 6 + 2 * i) } }
+  let required = if language == 0 { 65535 } else { __u16(data, language + 2) }
+  let tagged = for i in own { (__tag(data, entry(i)), features + __u16(data, entry(i) + 4)) }
+  let all = for (n, stage) in stages.enumerate() {
+    let wanted = for (tag, at) in tagged |[]| |wanted| {
+      let mask = for (name, mask) in stage |0| |found| if name == tag { mask } else { found }
+      if mask == 0 { wanted } else { wanted.push((at, mask)) }
+    }
+    let wanted = if n == 0 && required != 65535 { wanted.push((features + __u16(data, entry(required) + 4), 1)) } else { wanted }
+    let uses = for (at, mask) in wanted |[]| |uses| {
+      for i in 0..(if uses.length() > 10000 { 0 } else { __u16(data, at + 2) }) |uses| |uses| uses.push((__u16(data, at + 4 + 2 * i), mask))
+    }
+    let sorted = uses.sort_by(f(u) = u.0)
+    for (lookup, mask) in sorted |[]| |uses| {
+      let last = uses.length() - 1
+      if last >= 0 && uses[last].lookup == lookup { uses.set(last, Use { lookup, mask: uses[last].mask | mask, joiners: !joined }) }
+      else { uses.push(Use { lookup, mask, joiners: !joined }) }
+    }
+  }
+  (for uses in all where uses.length() > 0 { uses }, (for t in tagged { t.0 }).join(" "))
+}
+
+// How a font names a script in its tables, newest first, and what it's by when it doesn't.
+f __tags(script: string): [string] = {
+  let own = match script {
+    "yiii" => "yi  ", "nkoo" => "nko ", "vaii" => "vai ", "laoo" => "lao ", "hira" => "kana", _ => script,
+  }
+  [own, "DFLT", "dflt", "latn"]
+}
+
+f __planned(data: bytes, gsub: i32, gpos: i32, script: string): Plan = {
+  let tags = __tags(script)
+  let joined = __JOINED.contains(tags[0])
+  let (subs, _) = __used(data, gsub, __features_of(data, gsub, tags), if joined { __JOINED_SUBS } else { __OTHER_SUBS }, joined)
+  let (moves, names) = __used(data, gpos, __features_of(data, gpos, tags), __MOVES, false)
+  Plan { script, joined, subs: subs.flatten(), moves: moves.flatten(), kerned: names.contains("kern") }
+}
+
+// A plan for each script the font's tables have, and, first, one for the rest.
+f __plans(data: bytes, gsub: i32, gpos: i32): [Plan] = {
+  let named = f(table: i32): [string] = {
+    let scripts = table + __u16(data, table + 4)
+    for i in 0..(if table == 0 { 0 } else { __u16(data, scripts) }) { __tag(data, scripts + 2 + 6 * i) }
+  }
+  let scripts = (named(gsub) + named(gpos)).slice(0, 400).distinct()
+  // (Kept by the four letters of a script, which differ from the font's name for a few.)
+  let ours = f(tag: string): string = match tag { "yi  " => "yiii", "nko " => "nkoo", "vai " => "vaii", "lao " => "laoo", _ => tag }
+  [__planned(data, gsub, gpos, "DFLT")] + (for tag in scripts where tag != "DFLT" && tag != "dflt" { __planned(data, gsub, gpos, ours(tag)) })
+}
+
+// ---- Shaping ----
+
+// A glyph as it's worked on. `at` is the first character it's of, and `code` that character. `class` is what `GDEF` says
+// it is, with 256 times the kind of mark. `ligature` is a number that the marks on a ligature share with it, `part` which
+// of its letters a mark is on (or which of the glyphs that one became), and `parts` how many a ligature has.
+struct Glyph { id: i32, at: i32, code: i32, mask: i32, class: i32, ligature: i32, part: i32, parts: i32, multiplied: boolean }
+
+// Where a glyph is put: how far the next is, and how far from there it's moved. `on` is how many places away the glyph
+// is that it's moved with, and `cursive` whether that's as one that joins it.
+struct Spot { wide: f64, dx: f64, dy: f64, on: i32, cursive: boolean }
+
+// The glyphs of a run, in the order they're read, and where they're put.
+struct Run { glyphs: [Glyph], spots: [Spot], backwards: boolean }
+
+// What a lookup does to glyphs: those from `from` up to `to` become `made`, and as many as are in `tail` after them those.
+// `next` is where to go on, and `ids` the last number given to a ligature. `left` is how many more lookups may be done
+// by name for a glyph, as a damaged font could have them name each other without an end. (The arrays are changed only where a lookup is
+// gone through a run with, which has them to itself. So nothing is copied for a glyph.)
+struct Edit { done: boolean, from: i32, to: i32, made: [Glyph], tail: [Glyph], next: i32, ids: i32, left: i32 }
+
+// And to where they're put: `i` is moved by `x`, `y`, and the next by `wide`; or it's put there on `j` (1); or it's
+// joined to `j`, before it, that's left at `x`, `y` where `i` is entered at `x2`, `y2` (2, or 3 when `j` goes with `i`).
+struct Move { kind: i32, i: i32, j: i32, x: f64, y: f64, wide: f64, x2: f64, y2: f64 }
+struct Moves { done: boolean, all: [Move], next: i32, left: i32 }
+
+f __is_mark_code(code: i32): boolean = code >= 768 && unicode::__combining(code) > 0 || unicode::__is_mark(code)
+
+// What a glyph is. A font that doesn't say goes by its character.
+f __class_of(font: Font, id: i32, guess: i32): i32 =
+  if font.classes.glyphs == 0 { guess } else {
+    let class = __class(font.data, font.classes.glyphs, id)
+    if class == 3 && font.classes.marks != 0 { 3 + 256 * __class(font.data, font.classes.marks, id) } else { class }
+  }
+
+// The characters that aren't seen but say how others are to be: joined or kept apart, or which way they go.
+f __is_unseen(code: i32): boolean =
+  code == 173 || code == 847 || code == 1564 || code >= 4447 && code <= 4448 || code >= 6068 && code <= 6069 || code >= 6155 && code <= 6159
+    || code >= 8203 && code <= 8207 || code >= 8234 && code <= 8238 || code >= 8288 && code <= 8303 || code >= 65024 && code <= 65039
+    || code == 65279 || code == 12644 || code == 65440 || code >= 917504 && code <= 921599
+
+// Whether the lookup looks at this glyph, or passes over it.
+f __looks_at(font: Font, l: Lookup, g: Glyph): boolean = {
+  let class = g.class % 256
+  if class == 1 { (l.flag >> 1) % 2 == 0 } else if class == 2 { (l.flag >> 2) % 2 == 0 }
+  else if class != 3 { true }
+  else if (l.flag >> 3) % 2 == 1 { false }
+  else if l.marks >= 0 {
+    let sets = font.classes.sets
+    sets != 0 && l.marks < __u16(font.data, sets + 2) && __covered(font.data, sets + __u32(font.data, sets + 4 + 4 * l.marks), g.id) >= 0
+  }
+  else { l.flag / 256 == 0 || l.flag / 256 == g.class / 256 }
+}
+
+// Which glyphs a lookup is after, one for each two bytes from `list` on. By `how` it's: any (0), those glyphs (1), any of
+// those classes in the table at `base` (2), or any of those that the lists from `base` on cover (3).
+struct Wanted { how: i32, base: i32, list: i32 }
+let __ANY = Wanted { how: 0, base: 0, list: 0 }
+
+f __fits(data: bytes, wanted: Wanted, k: i32, id: i32): boolean = {
+  let { how, base, list } = wanted
+  let value = __u16(data, list + 2 * k)
+  if how == 1 { value == id } else if how == 2 { __class(data, base, id) == value } else { how == 0 || __covered(data, base + value, id) >= 0 }
+}
+
+// The next glyph from `at`, going by `step`, that the lookup looks at and that's `wanted` in place `k`, or -1 when
+// there's none, or it isn't the first that has to be looked at. `beside` is for the glyphs on either side of what's changed.
+f __next(font: Font, glyphs: [Glyph], l: Lookup, by: Use, moving: boolean, at: i32, step: i32, beside: boolean, wanted: Wanted, k: i32): i32 = {
+  let n = glyphs.length()
+  let (_, found) = while i >= 0 && i < n && found == -2 |(at + step, -2)| |(i, found)| {
+    let g = glyphs[i]
+    if !__looks_at(font, l, g) { (i + step, -2) } else {
+      let fits = (beside || (g.mask & by.mask) != 0) && __fits(font.data, wanted, k, g.id)
+      let passes = __is_unseen(g.code) && !g.multiplied && (moving || beside || g.code != 8204) && (moving || beside || by.joiners || g.code != 8205)
+      if fits { (i, i) } else if passes { (i + step, -2) } else { (i, -1) }
+    }
+  }
+  found.max(-1)
+}
+
+// Where the `count` glyphs after (or before) `at` are that are `wanted` in turn: all of them, or fewer.
+f __row(font: Font, glyphs: [Glyph], l: Lookup, by: Use, moving: boolean, at: i32, step: i32, beside: boolean, count: i32, wanted: Wanted): [i32] = {
+  let first = glyphs[at.max(0).min(glyphs.length() - 1)]
+  let (places, _) = while places.length() < count && last >= 0 |([], at)| |(places, last)| {
+    let k = places.length()
+    let next = __next(font, glyphs, l, by, moving, last, step, beside, wanted, k)
+    // Marks go together only when they're on the same part of a ligature.
+    let g = glyphs[next.max(0)]
+    let apart = !beside && next >= 0 && (if first.ligature > 0 && first.part > 0 { g.ligature != first.ligature || g.part != first.part }
+      else { g.ligature > 0 && g.part > 0 && g.ligature != first.ligature })
+    if next < 0 || apart { (places, -1) } else { (places.push(next), next) }
+  }
+  places
+}
+
+let __NO_EDIT = Edit { done: false, from: 0, to: 0, made: [], tail: [], next: 0, ids: 0, left: 0 }
+let __NO_MOVES = Moves { done: false, all: [], next: 0, left: 0 }
+// How many lookups may be done by name for one glyph.
+f __most_named(glyphs: [Glyph]): i32 = 500 + glyphs.length()
+
+f __one_edit(font: Font, g: Glyph, i: i32, ids: i32, id: i32): Edit =
+  Edit { done: true, from: i, to: i + 1, made: [__as(font, g, id)], tail: [], next: i + 1, ids, left: 0 }
+
+// Glyph `g` changed to `id`.
+f __as(font: Font, g: Glyph, id: i32): Glyph = Glyph { ...g, id, class: __class_of(font, id, g.class) }
+
+// The glyphs at `places` made one, `id`.
+f __ligated(font: Font, glyphs: [Glyph], ids: i32, places: [i32], id: i32): Edit = {
+  let is_mark = f(i: i32): boolean = glyphs[i].class % 256 == 3
+  let marks = for p in places |true| |all| all && is_mark(p)
+  // One of marks alone goes on as a mark where they were. One of a letter and its marks is a letter.
+  let of_letters = !marks && (for k in 1..places.length() |false| |some| some || !is_mark(places[k]))
+  let ids = if of_letters { ids + 1 } else { ids }
+  let parts_of = f(g: Glyph): i32 = if g.ligature > 0 && g.part == 0 { g.parts } else { 1 }
+  let total = for p in places |0| |n| n + parts_of(glyphs[p])
+  let first = glyphs[places[0]]
+  let at = for p in places |first.at| |at| at.min(glyphs[p].at)
+  let made = Glyph {
+    ...first, id, at, class: __class_of(font, id, if marks { 3 } else { 2 }),
+    ligature: if of_letters { ids } else { first.ligature }, part: if of_letters { 0 } else { first.part }, parts: if of_letters { total } else { first.parts },
+  }
+  // What was passed over stays after it, on the part it was on.
+  let start = places[0]
+  let last = places[places.length() - 1]
+  let onto = f(g: Glyph, before: i32, own: i32): Glyph = {
+    let part = if g.part == 0 { own } else { g.part }
+    Glyph { ...g, ligature: ids, part: before - own + part.min(own) }
+  }
+  let (all, _, before, own, old) = for i in start..last + 1 |([made], 0, 0, 1, first.ligature)| |(all, k, before, own, old)|
+    if places[k.min(places.length() - 1)] == i { (all, k + 1, before + parts_of(glyphs[i]), parts_of(glyphs[i]), glyphs[i].ligature) }
+    else { (if of_letters { all.push(onto(glyphs[i], before, own)) } else { all.push(glyphs[i]) }, k, before, own, old) }
+  // And marks after it that were on its last letter, when that was a ligature itself.
+  let end = while of_letters && old > 0 && i < glyphs.length() && glyphs[i].ligature == old && glyphs[i].part > 0 |last + 1| |i| i + 1
+  let tail = for i in last + 1..end { onto(glyphs[i], before, own) }
+  Edit { done: true, from: start, to: last + 1, made: all, tail, next: start + all.length(), ids, left: 0 }
+}
+
+// One glyph as several.
+f __multiplied(font: Font, g: Glyph, ids: [i32]): [Glyph] =
+  for (k, id) in ids.enumerate() {
+    Glyph { ...g, id, class: __class_of(font, id, if g.class == 2 { 1 } else { g.class }), part: if g.ligature > 0 { g.part } else { k }, multiplied: true }
+  }
+
+// What a table of one glyph for another has for `id`, or -1.
+f __other(data: bytes, kind: i32, at: i32, id: i32): i32 = {
+  let k = __covered(data, at + __u16(data, at + 2), id)
+  if k < 0 { -1 }
+  else if kind == 1 && __u16(data, at) == 1 { (id + __u16(data, at + 4)) % 65536 }
+  else if k >= __u16(data, at + 4) { -1 }
+  else if kind == 1 { __u16(data, at + 6 + 2 * k) }
+  // One of several to choose from: the first.
+  else { let set = at + __u16(data, at + 6 + 2 * k); if __u16(data, set) == 0 { -1 } else { __u16(data, set + 2) } }
+}
+// The glyphs that a table has for one, or `[]` where it says nothing. (A few fonts take one away so, which says nothing here.)
+f __several(data: bytes, at: i32, id: i32): [i32] = {
+  let k = __covered(data, at + __u16(data, at + 2), id)
+  if k < 0 || k >= __u16(data, at + 4) { [] } else {
+    let set = at + __u16(data, at + 6 + 2 * k)
+    for n in 0..__u16(data, set).min(100) { __u16(data, set + 2 + 2 * n) }
+  }
+}
+
+// What lookup `by` does at glyph `i`, if it does anything: what the first of its tables from `n` on does that does.
+// (These two call themselves rather than loop, as it's much sooner compiled.)
+f __edited(font: Font, glyphs: [Glyph], ids: i32, by: Use, i: i32, left: i32, n: i32 = 0): Edit = {
+  let l = font.subs[by.lookup]
+  let k = __table_for(font, l, glyphs[i], n)
+  if k == l.tables.length() { __NO_EDIT } else {
+    let edit = __edited_by(font, glyphs, ids, l, by, l.tables[k].at, i, left)
+    if edit.done { edit } else { __edited(font, glyphs, ids, by, i, left, k + 1) }
+  }
+}
+
+// The first of a lookup's tables from `n` on that may be for glyph `g`, or how many there are.
+f __table_for(font: Font, l: Lookup, g: Glyph, n: i32): i32 = {
+  let (a, b, c) = (__bit(g.id), __bit(g.id / 31), __bit(g.id / 961))
+  let tables = l.tables
+  if !__looks_at(font, l, g) { tables.length() }
+  else { while k < tables.length() && ((tables[k].a & a) == 0 || (tables[k].b & b) == 0 || (tables[k].c & c) == 0) |n| |k| k + 1 }
+}
+
+f __edited_by(font: Font, glyphs: [Glyph], ids: i32, l: Lookup, by: Use, at: i32, i: i32, left: i32): Edit = {
+  let data = font.data
+  let g = glyphs[i]
+  if l.kind == 1 || l.kind == 3 {
+    let id = __other(data, l.kind, at, g.id)
+    if id < 0 { __NO_EDIT } else { __one_edit(font, g, i, ids, id) }
+  } else if l.kind == 2 {
+    let several = __several(data, at, g.id)
+    if several.length() == 0 { __NO_EDIT } else if several.length() == 1 { __one_edit(font, g, i, ids, several[0]) }
+    else { Edit { done: true, from: i, to: i + 1, made: __multiplied(font, g, several), tail: [], next: i + several.length(), ids, left: 0 } }
+  } else if l.kind == 4 {
+    let k = __covered(data, at + __u16(data, at + 2), g.id)
+    if k < 0 || k >= __u16(data, at + 4) { __NO_EDIT } else {
+      let set = at + __u16(data, at + 6 + 2 * k)
+      let (_, edit) = while n < __u16(data, set) && !edit.done |(0, __NO_EDIT)| |(n, edit)| {
+        let ligature = set + __u16(data, set + 2 + 2 * n)
+        let count = __u16(data, ligature + 2) - 1
+        let places = if count <= 0 { [] } else { __row(font, glyphs, l, by, false, i, 1, false, count, Wanted { how: 1, base: 0, list: ligature + 4 }) }
+        (n + 1, if count == 0 { __one_edit(font, g, i, ids, __u16(data, ligature)) } else if places.length() < count || count < 0 { edit } else { __ligated(font, glyphs, ids, [i] + places, __u16(data, ligature)) })
+      }
+      edit
+    }
+  } else if l.kind == 5 || l.kind == 6 {
+    let found = __in_context(font, glyphs, l, by, false, l.kind == 6, at, i)
+    if found.places.length() == 0 { __NO_EDIT } else { __recursed(font, glyphs, ids, by, found, left) }
+  } else if l.kind == 8 {
+    let k = __covered(data, at + __u16(data, at + 2), g.id)
+    let before = __u16(data, at + 4)
+    let after = at + 6 + 2 * before
+    let count = __u16(data, after)
+    let covered = f(list: i32): Wanted = Wanted { how: 3, base: at, list }
+    let found = k >= 0 && __row(font, glyphs, l, by, false, i, -1, true, before, covered(at + 6)).length() == before
+      && __row(font, glyphs, l, by, false, i, 1, true, count, covered(after + 2)).length() == count
+    if found { __one_edit(font, g, i, ids, __u16(data, after + 4 + 2 * count + 2 * k)) } else { __NO_EDIT }
+  } else { __NO_EDIT }
+}
+
+// The glyphs that a context is of, and the lookups that it names for them: `count` of them, from `records`.
+struct Found { places: [i32], count: i32, records: i32 }
+// Where the lists of glyphs are that a rule wants before, in the place of, and after those it changes, and how long.
+struct Rule { before: Table, within: Table, after: Table, count: i32, records: i32 }
+let __NOT_FOUND = Found { places: [], count: 0, records: 0 }
+
+// Lookups that are for glyphs in a certain place: after some, before others, or in a row.
+f __in_context(font: Font, glyphs: [Glyph], l: Lookup, by: Use, moving: boolean, chained: boolean, at: i32, i: i32): Found = {
+  let data = font.data
+  let id = glyphs[i].id
+  let form = __u16(data, at)
+  let none = Table { at: 0, length: 0 }
+  // One rule of a set, in the forms that have them. (Of those within, the first was looked at already.)
+  let rule = f(at: i32): Rule = {
+    let before = if chained { Table { at: at + 2, length: __u16(data, at) } } else { none }
+    let input = if chained { before.at + 2 * before.length } else { at }
+    let within = Table { at: input + (if chained { 2 } else { 4 }), length: __u16(data, input) - 1 }
+    let next = within.at + 2 * within.length.max(0)
+    let after = if chained { Table { at: next + 2, length: __u16(data, next) } } else { none }
+    let records = if chained { after.at + 2 * after.length } else { input + 2 }
+    Rule { before, within, after, count: __u16(data, records), records: if chained { records + 2 } else { next } }
+  }
+  // The rules, one after another from `set`, and how the glyphs in them are named.
+  let (count, set, how, bases) = if form == 3 { (1, 0, 3, (at, at, at)) } else {
+    let k = __covered(data, at + __u16(data, at + 2), id)
+    // The classes of what's before, within and after.
+    let classes = f(which: i32): i32 = at + __u16(data, at + (if chained { 4 + 2 * which } else { 4 }))
+    let sets = at + (if form == 2 && chained { 10 } else if form == 2 { 6 } else { 4 })
+    let which = if k < 0 || form == 1 { k } else { __class(data, classes(1), id) }
+    let set = if which < 0 || which >= __u16(data, sets) || form > 2 { 0 } else { __u16(data, sets + 2 + 2 * which) }
+    (if set == 0 { 0 } else { __u16(data, at + set) }, at + set, form, if form == 2 { (classes(0), classes(1), classes(2)) } else { (0, 0, 0) })
+  }
+  let (_, found) = while n < count && found.places.length() == 0 |(0, __NOT_FOUND)| |(n, found)| {
+    let { before, within, after, count, records } = if form != 3 { rule(set + __u16(data, set + 2 + 2 * n)) } else {
+      let before = if chained { Table { at: at + 4, length: __u16(data, at + 2) } } else { none }
+      let input = if chained { before.at + 2 * before.length } else { at + 2 }
+      let first = if chained { input + 2 } else { at + 6 }
+      let next = first + 2 * __u16(data, input)
+      let after = if chained { Table { at: next + 2, length: __u16(data, next) } } else { none }
+      let records = if chained { after.at + 2 * after.length + 2 } else { next }
+      let fits = __fits(data, Wanted { how: 3, base: at, list: first }, 0, id)
+      Rule { before, within: Table { at: first + 2, length: if fits { __u16(data, input) - 1 } else { -1 } }, after, count: __u16(data, if chained { records - 2 } else { at + 4 }), records }
+    }
+    let row = f(from: i32, step: i32, part: Table, base: i32): [i32] =
+      __row(font, glyphs, l, by, moving, from, step, part.at != within.at, part.length, Wanted { how, base, list: part.at })
+    let places = if within.length < 0 { [] } else { row(i, 1, within, bases.1) }
+    let last = if places.length() == 0 { i } else { places[places.length() - 1] }
+    let fits = within.length >= 0 && places.length() == within.length
+      && row(i, -1, before, bases.0).length() == before.length && row(last, 1, after, bases.2).length() == after.length
+    (n + 1, if fits { Found { places: [i] + places, count, records } } else { __NOT_FOUND })
+  }
+  found
+}
+
+// Does the lookups that a context names, each to one of the glyphs it's of.
+f __recursed(font: Font, glyphs: [Glyph], ids: i32, by: Use, found: Found, left: i32): Edit = {
+  let data = font.data
+  let end = found.places[found.places.length() - 1] + 1
+  let start = Edit { done: true, from: found.places[0], to: found.places[0], made: [], tail: [], next: end, ids, left }
+  let (edit, _, _) = for n in 0..found.count |(start, found.places, glyphs)| |(edit, places, now)| {
+    let (k, lookup) = (__u16(data, found.records + 4 * n), __u16(data, found.records + 4 * n + 2))
+    if edit.left <= 0 || k >= places.length() || lookup >= font.subs.length() || places[k] >= now.length() { (edit, places, now) } else {
+      let next = __edited(font, now, edit.ids, Use { ...by, lookup }, places[k], edit.left - 1)
+      let is_context = font.subs[lookup].kind == 5 || font.subs[lookup].kind == 6
+      let left = if next.done && is_context { next.left } else { edit.left - 1 }
+      let grown = next.made.length() - (next.to - next.from)
+      if !next.done { (Edit { ...edit, left }, places, now) }
+      // (Most contexts name one, which is the whole change. The run isn't copied for it.)
+      else if found.count == 1 { (Edit { ...next, next: (edit.next + grown).max(places[k]), left }, places, now) } else {
+        // What was matched after it is further on, or some of it is gone.
+        let end = (edit.next + grown).max(places[k])
+        let gone = if grown < 0 { (0 - grown).min(places.length() - k - 1) } else { 0 }
+        let added = for j in 0..grown { places[k] + 1 + j }
+        let rest = for p in places.slice(k + 1 + gone) { p + grown }
+        let places = if grown == 0 { places } else { places.slice(0, k + 1) + added + rest }
+        let is_only = edit.made.length() == 0 && edit.to == edit.from
+        // The changes so far and this one, as one change of all that either is of.
+        let now = if grown == 0 && next.tail.length() == 0 { for (j, m) in next.made.enumerate() |now| |now| now.set(next.from + j, m) }
+          else { now.slice(0, next.from) + next.made + next.tail + now.slice(next.to + next.tail.length()) }
+        let from = if is_only { next.from } else { edit.from.min(next.from) }
+        let was_to = if is_only { next.to + next.tail.length() } else { edit.to }
+        // (How far the changes go, in what it was and in what it is.)
+        let shift = now.length() - glyphs.length()
+        let is_to = (was_to + shift).max(next.from + next.made.length() + next.tail.length())
+        (Edit { done: true, from, to: is_to - shift, made: now.slice(from, is_to), tail: [], next: end, ids: next.ids, left }, places, now)
+      }
+    }
+  }
+  edit
+}
+
+// Adds how the record at `at` moves glyph `i`. `format` has a bit for each number that's there.
+f __adjusted(data: bytes, all: [Move], i: i32, format: i32, at: i32): [Move] = {
+  let value = f(bit: i32): i32 = if (format >> bit) % 2 == 1 { __i16(data, at + __size(format % (1 << bit))) } else { 0 }
+  let (x, y, wide) = (value(0), value(1), value(2))
+  if x == 0 && y == 0 && wide == 0 { all } else { all.push(Move { kind: 0, i, j: 0, x: x as f64, y: y as f64, wide: wide as f64, x2: 0.0, y2: 0.0 }) }
+}
+
+// Where an anchor is, for putting one glyph on another.
+f __anchor(data: bytes, at: i32): (f64, f64) = (__i16(data, at + 2) as f64, __i16(data, at + 4) as f64)
+
+// Where lookup `by` puts glyph `i`, if it says anything of it.
+f __moves_of(font: Font, glyphs: [Glyph], by: Use, i: i32, left: i32, n: i32 = 0): Moves = {
+  let l = font.moves[by.lookup]
+  let k = __table_for(font, l, glyphs[i], n)
+  if k == l.tables.length() { __NO_MOVES } else {
+    let moves = __moves_by(font, glyphs, l, by, l.tables[k].at, i, left)
+    if moves.done { moves } else { __moves_of(font, glyphs, by, i, left, k + 1) }
+  }
+}
+
+f __moves_by(font: Font, glyphs: [Glyph], l: Lookup, by: Use, at: i32, i: i32, left: i32): Moves = {
+  let data = font.data
+  let id = glyphs[i].id
+  let form = __u16(data, at)
+  let list = f(): i32 = __covered(data, at + __u16(data, at + 2), id)
+  let done = f(all: [Move], next: i32): Moves = Moves { done: true, all, next, left }
+  if l.kind == 1 {
+    let k = list()
+    let format = __u16(data, at + 4)
+    if k < 0 { __NO_MOVES } else { done(__adjusted(data, [], i, format, if form == 1 { at + 6 } else { at + 8 + __size(format) * k }), i + 1) }
+  } else if l.kind == 2 {
+    let k = list()
+    let j = if k < 0 { -1 } else { __next(font, glyphs, l, by, true, i, 1, false, __ANY, 0) }
+    if j < 0 { __NO_MOVES } else {
+      let right = glyphs[j].id
+      let (one, two) = (__u16(data, at + 4), __u16(data, at + 6))
+      let size = __size(one) + __size(two)
+      let both = f(record: i32): Moves =
+        done(if two == 0 { __adjusted(data, [], i, one, record) } else { __adjusted(data, __adjusted(data, [], i, one, record), j, two, record + __size(one)) }, if two == 0 { j } else { j + 1 })
+      if form == 1 {
+        let set = at + __u16(data, at + 10 + 2 * k)
+        let count = __u16(data, set)
+        let n = __first(count, f(n) = __u16(data, set + 2 + (2 + size) * n) >= right)
+        let record = set + 2 + (2 + size) * n
+        if n < count && __u16(data, record) == right { both(record + 2) } else { __NO_MOVES }
+      } else {
+        let row = __class(data, at + __u16(data, at + 8), id)
+        let column = __class(data, at + __u16(data, at + 10), right)
+        let columns = __u16(data, at + 14)
+        if row < __u16(data, at + 12) && column < columns { both(__cell(at + 16 + size * column, row, size * columns)) } else { __NO_MOVES }
+      }
+    }
+  } else if l.kind == 3 {
+    // Letters that join: where this one is entered is put where the last is left.
+    let k = list()
+    let entry = if k < 0 { 0 } else { __u16(data, at + 6 + 4 * k) }
+    let j = if entry == 0 { -1 } else { __next(font, glyphs, l, by, true, i, -1, false, __ANY, 0) }
+    let before = if j < 0 { -1 } else { __covered(data, at + __u16(data, at + 2), glyphs[j].id) }
+    let exit = if before < 0 { 0 } else { __u16(data, at + 8 + 4 * before) }
+    if exit == 0 { __NO_MOVES } else {
+      let ((x, y), (x2, y2)) = (__anchor(data, at + exit), __anchor(data, at + entry))
+      done([Move { kind: if l.flag % 2 == 1 { 3 } else { 2 }, i, j, x, y, wide: 0.0, x2, y2 }], i + 1)
+    }
+  } else if l.kind == 4 || l.kind == 5 || l.kind == 6 {
+    let k = list()
+    let letters = Lookup { ...l, flag: 8, marks: -1 }
+    let j = if k < 0 { -1 } else if l.kind == 6 { __next(font, glyphs, Lookup { ...l, flag: l.flag / 16 * 16 }, by, true, i, -1, false, __ANY, 0) }
+      else {
+        while j >= 0 && l.kind == 4 && !__is_first(glyphs, j) && __covered(data, at + __u16(data, at + 4), glyphs[j].id) < 0 |__next(font, glyphs, letters, by, true, i, -1, false, __ANY, 0)| |j|
+          __next(font, glyphs, letters, by, true, j, -1, false, __ANY, 0)
+      }
+    let on = if j < 0 { -1 } else { __covered(data, at + __u16(data, at + 4), glyphs[j].id) }
+    let classes = __u16(data, at + 6)
+    let marks = at + __u16(data, at + 8)
+    let class = __u16(data, marks + 2 + 4 * k)
+    let own = marks + __u16(data, marks + 4 + 4 * k)
+    let bases = at + __u16(data, at + 10)
+    let put = f(table: i32, row: i32): Moves = {
+      let anchor = __u16(data, __cell(table + 2 + 2 * class, row, 2 * classes))
+      if anchor == 0 || class >= classes { __NO_MOVES } else {
+        let ((bx, by), (mx, my)) = (__anchor(data, table + anchor), __anchor(data, own))
+        done([Move { kind: 1, i, j, x: bx - mx, y: by - my, wide: 0.0, x2: 0.0, y2: 0.0 }], i + 1)
+      }
+    }
+    if on < 0 || on >= __u16(data, bases) { __NO_MOVES } else if l.kind == 4 { put(bases, on) } else if l.kind == 5 {
+      let table = bases + __u16(data, bases + 2 + 2 * on)
+      let parts = __u16(data, table)
+      let (g, b) = (glyphs[i], glyphs[j])
+      let part = if g.ligature > 0 && g.ligature == b.ligature && g.part > 0 { g.part.min(parts) - 1 } else { parts - 1 }
+      if parts == 0 { __NO_MOVES } else { put(table, part) }
+    } else {
+      let (g, b) = (glyphs[i], glyphs[j])
+      let together = if g.ligature == b.ligature { g.ligature == 0 || g.part == b.part } else { g.ligature > 0 && g.part == 0 || b.ligature > 0 && b.part == 0 }
+      if b.class % 256 != 3 || !together { __NO_MOVES } else { put(bases, on) }
+    }
+  } else if l.kind == 7 || l.kind == 8 {
+    let found = __in_context(font, glyphs, l, by, true, l.kind == 8, at, i)
+    if found.places.length() == 0 { __NO_MOVES } else {
+      let last = found.places[found.places.length() - 1]
+      let (all, left) = for n in 0..found.count |([], left)| |(all, left)| {
+        let (k, lookup) = (__u16(data, found.records + 4 * n), __u16(data, found.records + 4 * n + 2))
+        if left <= 0 || k >= found.places.length() || lookup >= font.moves.length() { (all, left) } else {
+          let more = __moves_of(font, glyphs, Use { ...by, lookup }, found.places[k], left - 1)
+          (all + more.all, if more.done { more.left } else { left - 1 })
+        }
+      }
+      Moves { done: true, all, next: last + 1, left }
+    }
+  }
+  else { __NO_MOVES }
+}
+
+// Whether a mark goes on this glyph whatever the font says of it: not on the later ones of those that one became, but for those apart from it.
+f __is_first(glyphs: [Glyph], j: i32): boolean = {
+  let g = glyphs[j]
+  let last = glyphs[(j - 1).max(0)]
+  !g.multiplied || g.part == 0 || j == 0 || last.class % 256 == 3 || !last.multiplied || last.ligature != g.ligature || g.part != last.part + 1
+}
+
+f __put_there(spots: [Spot], m: Move, backwards: boolean): [Spot] = {
+  let s = spots[m.i]
+  if m.kind == 0 { spots.set(m.i, Spot { ...s, wide: s.wide + m.wide, dx: s.dx + m.x, dy: s.dy + m.y }) }
+  else if m.kind == 1 { spots.set(m.i, Spot { ...s, dx: m.x, dy: m.y, on: m.j - m.i, cursive: false }) }
+  else { __joined_on(spots, m, backwards) }
+}
+
+// Puts a letter where the one before it is left.
+f __joined_on(spots: [Spot], m: Move, backwards: boolean): [Spot] = {
+  let (i, j) = (m.i, m.j)
+  let (before, here) = (spots[j], spots[i])
+  let (before, here) = if backwards {
+    let d = m.x + before.dx
+    (Spot { ...before, wide: before.wide - d, dx: before.dx - d }, Spot { ...here, wide: m.x2 + here.dx })
+  } else {
+    let d = m.x2 + here.dx
+    (Spot { ...before, wide: m.x + before.dx }, Spot { ...here, wide: here.wide - d, dx: here.dx - d })
+  }
+  let spots = spots.set(j, before).set(i, here)
+  // Which of the two stays on the line, and the other goes up or down with it.
+  let (child, parent, up) = if m.kind == 3 { (j, i, m.y2 - m.y) } else { (i, j, m.y - m.y2) }
+  let spots = __turned_round(spots, child, parent)
+  let spots = spots.set(child, Spot { ...spots[child], on: parent - child, cursive: true, dy: up })
+  if spots[parent].on == child - parent { spots.set(parent, Spot { ...spots[parent], on: 0, dy: 0.0 }) } else { spots }
+}
+
+// What `i` went with goes with it, now that it goes with something else.
+f __turned_round(spots: [Spot], i: i32, parent: i32): [Spot] = {
+  let s = spots[i]
+  if s.on == 0 || !s.cursive { spots } else {
+    let j = i + s.on
+    let spots = spots.set(i, Spot { ...s, on: 0 })
+    if j == parent { spots } else {
+      let spots = __turned_round(spots, j, parent)
+      spots.set(j, Spot { ...spots[j], dy: 0.0 - s.dy, on: 0 - s.on, cursive: true })
+    }
+  }
+}
+
+// Moves each glyph with the one it's on.
+f __together(run: Run): [Spot] = {
+  let settle = f(spots: [Spot], i: i32): [Spot] = {
+    // The ones it goes with, furthest first.
+    let (chain, _) = while spots[at].on != 0 && chain.length() < 64 |([], i)| |(chain, at)| (chain.push(at), at + spots[at].on)
+    for n in 0..chain.length() |spots| |spots| {
+      let i = chain[chain.length() - 1 - n]
+      let s = spots[i]
+      let j = i + s.on
+      let base = spots[j]
+      let moved = if s.cursive { Spot { ...s, on: 0, dy: s.dy + base.dy } } else {
+        let across = if run.backwards { for k in j + 1..i + 1 |0.0| |sum| sum + spots[k].wide } else { for k in j..i |0.0| |sum| sum - spots[k].wide }
+        Spot { ...s, on: 0, dx: s.dx + base.dx + across, dy: s.dy + base.dy }
+      }
+      spots.set(i, moved)
+    }
+  }
+  for i in 0..run.spots.length() |run.spots| |spots| if spots[i].on == 0 { spots } else { settle(spots, i) }
+}
+
+// The bits of all these glyphs, to tell the lookups that have nothing to say of any.
+f __bits(glyphs: [Glyph]): (i32, i32, i32) = for g in glyphs |(0, 0, 0)| |(a, b, c)| (a | __bit(g.id), b | __bit(g.id / 31), c | __bit(g.id / 961))
+
+f __starts(l: Lookup, by: Use, g: Glyph): boolean = (g.mask & by.mask) != 0 && __may_start(l, __bit(g.id), __bit(g.id / 31), __bit(g.id / 961))
+
+// Goes through a run with each lookup.
+f __substituted(font: Font, glyphs: [Glyph], uses: [Use]): [Glyph] = {
+  let most = glyphs.length() * 64 + 1000
+  let (glyphs, _, _) = for by in uses where by.lookup < font.subs.length() |(glyphs, __bits(glyphs), 0)| |(glyphs, seen, ids)| {
+    let l = font.subs[by.lookup]
+    if !__may_start(l, seen.0, seen.1, seen.2) || glyphs.length() > most { (glyphs, seen, ids) } else {
+      let (after, ids) = __gone_through(font, glyphs, l, by, ids)
+      (after, __bits(after), ids)
+    }
+  }
+  glyphs
+}
+
+f __gone_through(font: Font, glyphs: [Glyph], l: Lookup, by: Use, ids: i32): ([Glyph], i32) = {
+  let data = font.data
+  let n = glyphs.length()
+  if l.kind == 1 || l.kind == 3 {
+    let all = for g in glyphs {
+      if !__starts(l, by, g) || !__looks_at(font, l, g) { g } else {
+        let id = for t in l.tables |-1| |id| if id >= 0 { id } else { __other(data, l.kind, t.at, g.id) }
+        if id < 0 { g } else { __as(font, g, id) }
+      }
+    }
+    (all, ids)
+  } else if l.kind == 2 {
+    let all = for g in glyphs |[]| |all| {
+      let several = if !__starts(l, by, g) || !__looks_at(font, l, g) { [] } else { for t in l.tables |[]| |s| if s.length() > 0 { s } else { __several(data, t.at, g.id) } }
+      if several.length() == 0 { all.push(g) } else if several.length() == 1 { all.push(__as(font, g, several[0])) }
+      else { for m in __multiplied(font, g, several) |all| |all| all.push(m) }
+    }
+    (all, ids)
+  } else {
+    // Ligatures only look at what's after, so what's done can go in an array of its own. A kind goes backwards.
+    let (all, glyphs, _, ids) = while i >= 0 && i < glyphs.length() |([], glyphs, if l.kind == 8 { n - 1 } else { 0 }, ids)| |(all, glyphs, i, ids)| {
+      let g = glyphs[i]
+      let edit = if __starts(l, by, g) { __edited(font, glyphs, ids, by, i, __most_named(glyphs)) } else { __NO_EDIT }
+      let { done, from, to, made, tail } = edit
+      if !done { (if l.kind == 4 { all.push(g) } else { all }, glyphs, if l.kind == 8 { i - 1 } else { i + 1 }, ids) }
+      else if l.kind == 8 { (all, glyphs.set(i, made[0]), i - 1, ids) }
+      else {
+        let same = made.length() == to - from
+        let changed = if l.kind == 4 { glyphs } else if same { for (k, m) in made.enumerate() |glyphs| |glyphs| glyphs.set(from + k, m) }
+          else { glyphs.slice(0, from) + made + glyphs.slice(to) }
+        let after = if l.kind == 4 { to } else { from + made.length() }
+        let changed = for (k, t) in tail.enumerate() |changed| |glyphs| glyphs.set(after + k, t)
+        let all = if l.kind == 4 { for m in made |all| |all| all.push(m) } else { all }
+        (all, changed, if l.kind == 4 { to } else { edit.next.max(if same { i + 1 } else { i }) }, edit.ids)
+      }
+    }
+    (if l.kind == 4 { all } else { glyphs }, ids)
+  }
+}
+
+// Where the lookups that place glyphs put each.
+f __placed(font: Font, glyphs: [Glyph], spots: [Spot], uses: [Use], backwards: boolean): [Spot] = {
+  let seen = __bits(glyphs)
+  for by in uses where by.lookup < font.moves.length() && __may_start(font.moves[by.lookup], seen.0, seen.1, seen.2) |spots| |spots| {
+    let l = font.moves[by.lookup]
+    let (spots, _) = while i < glyphs.length() |(spots, 0)| |(spots, i)| {
+      let moves = if __starts(l, by, glyphs[i]) { __moves_of(font, glyphs, by, i, __most_named(glyphs)) } else { __NO_MOVES }
+      if !moves.done { (spots, i + 1) } else { (for m in moves.all |spots| |spots| __put_there(spots, m, backwards), moves.next.max(i + 1)) }
+    }
+    spots
+  }
+}
+
+// The older table's kerning between two glyphs.
+f __kerning(font: Font, left: i32, right: i32): i32 = {
+  let data = font.data
+  let i = __first(font.kern.length, f(i) = {
+    let l = __u16(data, font.kern.at + 6 * i)
+    l > left || l == left && __u16(data, font.kern.at + 6 * i + 2) >= right
+  })
+  let pair = font.kern.at + 6 * i
+  if i < font.kern.length && __u16(data, pair) == left && __u16(data, pair + 2) == right { __i16(data, pair + 4) } else { 0 }
+}
+
+// ---- From characters to glyphs ----
+
+// How marks are put in order for a font to find them, which for Hebrew, Arabic and a few others isn't Unicode's order.
+f __order_of(code: i32): i32 = {
+  let class = unicode::__combining(code)
+  if class < 10 || class > 132 { class }
+  else if class <= 26 { [22, 15, 16, 17, 23, 18, 19, 20, 21, 14, 24, 12, 25, 13, 10, 11, 26][class - 10] }
+  else if class <= 33 { [28, 29, 30, 31, 32, 33, 27][class - 27] }
+  else if class == 84 || class == 91 { 0 } else if class == 103 { 3 } else if class == 130 { 132 } else if class == 132 { 131 } else { class }
+}
+
+struct Letter { code: i32, at: i32 }
+
+// The characters of a run as the font has them: one that it lacks as those it's made of, and a letter and its marks
+// as one where it has that.
+f __normal(font: Font, letters: [Letter]): [Letter] = {
+  let plain = for l in letters |true| |all| all && l.code < 768 && (l.code < 127 || __glyph(font, l.code) != 0)
+  if plain { letters } else {
+    let has = f(code: i32): boolean = __glyph(font, code) != 0
+    let n = letters.length()
+    let is_mark = f(i: i32): boolean = i < n && __is_mark_code(letters[i].code)
+    let apart = for i in 0..n |[]| |all| {
+      let l = letters[i]
+      if has(l.code) && !is_mark(i) && !is_mark(i + 1) { all.push(l) } else { __apart(font, all, l, has(l.code)) }
+    }
+    // Marks in order, each row of them.
+    let sorted = for i in 0..apart.length() |apart| |all| {
+      let order = __order_of(all[i].code)
+      if order == 0 { all } else {
+        let (_, all) = while j > 0 && __order_of(all[j - 1].code) > order |(i, all)| |(j, all)| (j - 1, all.set(j, all[j - 1]).set(j - 1, all[j]))
+        all
+      }
+    }
+    let (all, _, _) = for l in __moved_marks(sorted) |([], -1, 0)| |(all, base, last)| {
+      let order = __order_of(l.code)
+      let is_part = l.code >= 4449 && l.code <= 4607 || __is_mark_code(l.code)
+      let beside = base >= 0 && is_part && (all.length() - 1 == base || last != 0 && last < order)
+      let made = if beside { unicode::__joined(all[base].code, l.code) } else { 0 }
+      if made > 0 && has(made) { (all.set(base, Letter { code: made, at: all[base].at }), base, last) }
+      else if order == 0 { (all.push(l), all.length(), 0) } else { (all.push(l), base, order) }
+    }
+    all
+  }
+}
+
+// Two orders that fonts go by and Unicode doesn't have. In Arabic, small letters over or under a letter, which change
+// it, come before its vowels. In Hebrew, a meteg comes before a sheva or hiriq that follows a patah or qamats.
+f __moved_marks(letters: [Letter]): [Letter] = {
+  let n = letters.length()
+  let changes = f(code: i32): boolean =
+    code == 1620 || code == 1621 || code == 1624 || code == 1756 || code == 1763 || code == 1767 || code == 1768 || code >= 2250 && code <= 2255 && code != 2252
+      || code == 2259 || code == 2291
+  let first = f(letters: [Letter], from: i32, to: i32, class: i32): ([Letter], i32) = {
+    let at = while i < to && __order_of(letters[i].code) != class |from| |i| i + 1
+    let end = while i < to && changes(letters[i].code) && __order_of(letters[i].code) == class |at| |i| i + 1
+    if end == at { (letters, from) } else {
+      (letters.slice(0, from) + letters.slice(at, end) + letters.slice(from, at) + letters.slice(end), from + end - at)
+    }
+  }
+  let (all, _) = while i < n |(letters, 0)| |(letters, i)| {
+    let end = while j < n && __order_of(letters[j].code) != 0 |i| |j| j + 1
+    if end < i + 2 { (letters, end + 1) } else if letters[i].code >= 1536 {
+      let (letters, from) = first(letters, i, end, 220)
+      (first(letters, from, end, 230).0, end + 1)
+    } else {
+      let class = f(k: i32): i32 = unicode::__combining(letters[k].code)
+      let at = while k < end && !((class(k - 2) == 17 || class(k - 2) == 18) && (class(k - 1) == 10 || class(k - 1) == 14) && (class(k) == 22 || class(k) == 220)) |i + 2| |k| k + 1
+      (if at < end { letters.set(at, letters[at - 1]).set(at - 1, letters[at]) } else { letters }, end + 1)
+    }
+  }
+  all
+}
+
+// `l` as the characters it's made of, as far as the font has those.
+f __apart(font: Font, all: [Letter], l: Letter, had: boolean): [Letter] = {
+  let (a, b) = unicode::__split(l.code)
+  if a == 0 || b != 0 && __glyph(font, b) == 0 { all.push(l) } else {
+    let first = Letter { code: a, at: l.at }
+    let deeper = __apart(font, [], first, __glyph(font, a) != 0)
+    if __glyph(font, deeper[0].code) == 0 { all.push(l) } else {
+      let all = for d in deeper |all| |all| all.push(d)
+      if b == 0 { all } else { all.push(Letter { code: b, at: l.at }) }
+    }
+  }
+}
+
+// A letter's form (`isol` and the rest) from those on either side of it that it joins.
+f __forms(letters: [Letter]): [i32] = {
+  let kinds = for l in letters { unicode::__joining(l.code) }
+  let joins = f(i: i32, step: i32): boolean = {
+    let j = while j >= 0 && j < kinds.length() && kinds[j] == unicode::__J_T |i + step| |j| j + step
+    if j < 0 || j >= kinds.length() { false } else {
+      let k = kinds[j]
+      k == unicode::__J_D || k == unicode::__J_C || k == (if step < 0 { unicode::__J_L } else { unicode::__J_R })
+    }
+  }
+  let beside = f(i: i32, step: i32): i32 = while j >= 0 && j < kinds.length() && kinds[j] == unicode::__J_T |i + step| |j| j + step
+  for (i, k) in kinds.enumerate() {
+    let back = (k == unicode::__J_D || k == unicode::__J_R || k == unicode::__J_C) && joins(i, -1)
+    let on = (k == unicode::__J_D || k == unicode::__J_L || k == unicode::__J_C) && joins(i, 1)
+    if k == unicode::__J_T || k == unicode::__J_U { 0 }
+    else if letters[i].code == 1808 {
+      // Syriac's alaph has more forms, by what it's after, and what's after it.
+      let (p, n) = (beside(i, -1), beside(i, 1))
+      let before = if p < 0 { 0 } else { letters[p].code }
+      let goes_on = n < letters.length() && (kinds[n] == unicode::__J_R || kinds[n] == unicode::__J_D)
+      if back { if goes_on { __SECOND_MIDDLE } else { __FINAL } }
+      else if goes_on || p < 0 || kinds[p] != unicode::__J_R { __ISOLATED }
+      else if before == 1813 || before == 1814 || before == 1822 || before == 1834 || before == 1839 { __THIRD_FINAL } else { __SECOND_FINAL }
+    }
+    else if back && on { __MIDDLE } else if back { __FINAL } else if on { __INITIAL } else { __ISOLATED }
+  }
+}
+
+// How wide a space is that the font doesn't have, of its size.
+f __space(code: i32): f64 =
+  if code == 8192 || code == 8194 { 0.5 } else if code == 8193 || code == 8195 || code == 12288 { 1.0 } else if code == 8196 { 1.0 / 3.0 }
+  else if code == 8197 { 0.25 } else if code == 8198 { 1.0 / 6.0 } else if code == 8201 || code == 8239 { 0.2 } else if code == 8202 { 0.1 } else if code == 8287 { 4.0 / 18.0 } else { 0.0 }
+
+// The glyphs of a run of characters, `letters`, all in one script and going one way, in the order they're read.
+f __shaped(font: Font, letters: [Letter], script: string, backwards: boolean): Run = {
+  let plan = for p in font.plans |font.plans[0]| |found| if p.script == script { p } else { found }
+  // Thai and Lao have a vowel that's a mark and a letter, and the mark goes before a tone.
+  let letters = if script != "thai" && script != "laoo" { letters } else {
+    for l in letters |[]| |all| if l.code != 3635 && l.code != 3763 { all.push(l) } else {
+      let more = l.code - 3635
+      let mark = Letter { code: 3661 + more, at: l.at }
+      let j = while j > 0 && { let c = all[j - 1].code - more; c == 3633 || c >= 3636 && c <= 3639 || c == 3643 || c >= 3655 && c <= 3662 } |all.length()| |j| j - 1
+      (all.slice(0, j).push(mark) + all.slice(j)).push(Letter { code: 3634 + more, at: l.at })
+    }
+  }
+  let letters = __normal(font, letters)
+  let way = if backwards { __RIGHT_TO_LEFT } else { __LEFT_TO_RIGHT }
+  let forms = if plan.joined { __forms(letters) } else { [] }
+  let glyphs = for (i, l) in letters.enumerate() {
+    let mirrored = if backwards { unicode::__mirrored(l.code) } else { l.code }
+    let own = __glyph(font, mirrored)
+    let (id, mirror) = if own != 0 || mirrored == l.code { (own, 0) } else { (__glyph(font, l.code), __UNMIRRORED) }
+    let id = if id != 0 { id } else if l.code == 8209 { __glyph(font, 8208) } else if l.code == 160 || __space(l.code) > 0.0 { __glyph(font, 32) } else { 0 }
+    let jamo = if l.code < 4352 || l.code > 4607 { 0 } else if l.code < 4448 { __LEAD } else if l.code < 4520 { __VOWEL } else { __TAIL }
+    let guess = if !__is_unseen(l.code) && __is_mark_code(l.code) { 3 } else { 1 }
+    let mask = __ALL | way | mirror | jamo | (if plan.joined { forms[i] } else { 0 })
+    Glyph { id, at: l.at, code: l.code, mask, class: __class_of(font, id, guess), ligature: 0, part: 0, parts: 1, multiplied: false }
+  }
+  let glyphs = __fractions(glyphs)
+  let glyphs = __substituted(font, glyphs, plan.subs)
+  let spots = for g in glyphs {
+    let space = if g.code >= 8192 && __space(g.code) > 0.0 && __glyph(font, g.code) == 0 { __space(g.code) * font.units } else { __advance(font, g.id) as f64 }
+    Spot { wide: if __is_unseen(g.code) && !g.multiplied && g.ligature == 0 { 0.0 } else { space }, dx: 0.0, dy: 0.0, on: 0, cursive: false }
+  }
+  let run = Run { glyphs, spots: if plan.moves.length() == 0 { spots } else { __placed(font, glyphs, spots, plan.moves, backwards) }, backwards }
+  let run = if plan.kerned || font.kern.length == 0 { run } else { __old_kerned(font, run) }
+  // Marks take no room.
+  let spots = for (i, g) in run.glyphs.enumerate() |run.spots| |spots| {
+    if g.class % 256 != 3 { spots } else {
+      let s = spots[i]
+      spots.set(i, Spot { ...s, wide: 0.0, dx: if !font.places && !backwards { s.dx - s.wide } else { s.dx } })
+    }
+  }
+  let run = Run { ...run, spots: __together(Run { ...run, spots }) }
+  if font.places { run } else { __marked(font, run) }
+}
+
+// Marks the digits around a `⁄` as the parts of a fraction.
+f __fractions(glyphs: [Glyph]): [Glyph] = {
+  let is_digit = f(i: i32): boolean = i >= 0 && i < glyphs.length() && glyphs[i].code >= 48 && glyphs[i].code <= 57
+  for i in 0..glyphs.length() where glyphs[i].code == 8260 |glyphs| |all| {
+    let from = while is_digit(from - 1) |i| |from| from - 1
+    let to = while is_digit(to) |i + 1| |to| to + 1
+    for k in from..to |all| |all| all.set(k, Glyph { ...all[k], mask: all[k].mask | __FRACTION | (if k < i { __ABOVE } else if k > i { __BELOW } else { 0 }) })
+  }
+}
+
+f __old_kerned(font: Font, run: Run): Run = {
+  let (spots, _) = for (i, g) in run.glyphs.enumerate() |(run.spots, -1)| |(spots, last)| {
+    if g.class % 256 == 3 { (spots, last) } else {
+      let own = if last < 0 { 0 } else if run.backwards { __kerning(font, g.id, run.glyphs[last].id) } else { __kerning(font, run.glyphs[last].id, g.id) }
+      (if own == 0 { spots } else { spots.set(last, Spot { ...spots[last], wide: spots[last].wide + (own as f64) }) }, i)
+    }
+  }
+  Run { ...run, spots }
+}
+
+// Marks in a font that doesn't say where they go: in the middle of the letter they're on, over or under it.
+f __marked(font: Font, run: Run): Run = {
+  let gap = font.units / 16.0
+  let place = for (i, g) in run.glyphs.enumerate() |(run.spots, -1, 0.0, 0.0)| |(spots, base, bottom, top)| {
+    let class = unicode::__combining(g.code)
+    if g.class % 256 != 3 && !__is_mark_code(g.code) || base < 0 {
+      let (_, b, _, t) = __bounds(font, g.id)
+      (spots, i, b, t)
+    } else if class == 0 { (spots, base, bottom, top) } else {
+      let (l, b, r, t) = __bounds(font, g.id)
+      let below = class == 202 || class == 220
+      let above = class == 214 || class == 216 || class == 230
+      let up = if below { bottom - t - (if class == 220 { gap } else { 0.0 }) } else if above { top - b + (if class == 230 { gap } else { 0.0 }) } else { 0.0 }
+      // One that was drawn high or low enough stays there.
+      let up = if below { up.min(0.0) } else { up.max(0.0) }
+      let back = if run.backwards { 0.0 } else { for k in base..i |0.0| |sum| sum + spots[k].wide }
+      let dx = (spots[base].wide - (r - l)) / 2.0 - l - back
+      (spots.set(i, Spot { ...spots[i], wide: 0.0, dx, dy: up }), base, if below { bottom.min(b + up) } else { bottom }, if above { top.max(t + up) } else { top })
+    }
+  }
+  Run { ...run, spots: place.0 }
+}
+
+// ---- A line of text ----
+
+// A glyph with its place on the line, in the font's units from its start.
+struct Put { id: i32, x: f64, y: f64 }
+
+// Text on one line, at a size: see `Lettering.line`. `edges` has the left and right of each character, and `stops`
+// is true of the places between what are characters to a person.
+pub opaque struct Line { font: Font, scale: f64, glyphs: [Put], wide: f64, edges: [(f64, f64)], levels: [i32], stops: [boolean], base: i32 }
+
+struct Part { from: i32, to: i32, script: string, level: i32 }
+
+f __is_control(code: i32): boolean = code < 32 || code >= 127 && code < 160
+
+// The stretches of a line that go one way and are in one script. What's in every script goes with what's before it, and
+// a control character is on its own.
+f __parts(codes: [i32], levels: [i32]): [Part] = {
+  let own = f(code: i32): string = if code >= 97 && code <= 122 || code >= 65 && code <= 90 { "latn" } else if code < 128 { "" } else {
+    let name = unicode::script(from_code(code as u32)).to_lowercase()
+    if name == "zyyy" || name == "zinh" || name == "zzzz" { "" } else { name }
+  }
+  let all = for (i, code) in codes.enumerate() |[]| |all| {
+    let script = own(code)
+    let apart = __is_control(code) || i > 0 && __is_control(codes[i - 1])
+    let n = all.length() - 1
+    if n < 0 { all.push(Part { from: i, to: i + 1, script, level: levels[i] }) } else {
+      let last = all[n]
+      let same = !apart && last.level == levels[i] && (script == "" || last.script == "" || script == last.script)
+      if same { all.set(n, Part { ...last, to: i + 1, script: if last.script == "" { script } else { last.script } }) }
+      else { all.push(Part { from: i, to: i + 1, script: if script == "" { last.script } else { script }, level: levels[i] }) }
+    }
+  }
+  all
+}
+
+f __lined_up(font: Font, text: string, size: number, direction: Direction): Line = {
+  let codes = for c in text.chars() { c.code() as i32 }
+  let n = codes.length()
+  let levels = unicode::levels(text, direction)
+  let base = match direction {
+    Direction::RightToLeft => 1, Direction::LeftToRight => 0,
+    Direction::Auto => if (for l in levels |false| |some| some || l > 0) { match unicode::direction(text) { Direction::RightToLeft => 1, _ => 0 } } else { 0 },
+  }
+  let parts = __parts(codes, levels)
+  let start = (for _ in 0..n { (0.0, 0.0) })
+  let stops = for _ in 0..n + 1 { false }
+  let stops = for at in unicode::grapheme_breaks(text) |stops| |stops| stops.set(at, true)
+  let runs = for part in parts {
+    // Control characters are neither drawn nor given any room.
+    let letters = for i in part.from..part.to where !__is_control(codes[i]) { Letter { code: codes[i], at: i } }
+    __shaped(font, letters, part.script, part.level % 2 == 1)
+  }
+  let (glyphs, edges, wide) = for p in unicode::visual_order(for p in parts { p.level }) |([], start, 0.0)| |(all, edges, x)| {
+    let part = parts[p]
+    let backwards = part.level % 2 == 1
+    let run = runs[p]
+    let count = run.glyphs.length()
+    let (all, end) = for k in 0..count |(all, x)| |(all, x)| {
+      let i = if backwards { count - 1 - k } else { k }
+      let (g, s) = (run.glyphs[i], run.spots[i])
+      let hidden = __is_unseen(g.code) && !g.multiplied && g.ligature == 0
+      (if hidden { all } else { all.push(Put { id: g.id, x: x + s.dx, y: s.dy }) }, x + s.wide)
+    }
+    (all, __edges(edges, run, part, stops, x, end), end)
+  }
+  Line { font, scale: (size as f64) / font.units, glyphs, wide, edges, levels, stops, base }
+}
+
+// Where each character of a part is that starts at `x`: an even share of the glyphs for the characters they're of.
+f __edges(edges: [(f64, f64)], run: Run, part: Part, stops: [boolean], x: f64, end: f64): [(f64, f64)] = {
+  // How wide the glyphs that start at each character are, together.
+  let wide = for _ in part.from..part.to { 0.0 }
+  let first = for _ in part.from..part.to { false }
+  let (wide, first) = for (i, g) in run.glyphs.enumerate() |(wide, first)| |(wide, first)| {
+    let k = g.at - part.from
+    // (A mark doesn't keep a letter after it from having its share of a ligature that they're both in.)
+    (wide.set(k, wide[k] + run.spots[i].wide), first.set(k, first[k] || g.class % 256 != 3 || k == 0))
+  }
+  let n = part.to - part.from
+  let (edges, _, _) = while i < n |(edges, 0, 0.0)| |(edges, i, so_far)| {
+    let next = while j < n && !first[j] |i + 1| |j| j + 1
+    let shares = for k in i + 1..next |1| |count| if stops[part.from + k] { count + 1 } else { count }
+    let share = wide[i] / (shares as f64)
+    let (edges, _) = for k in i..next |(edges, 0)| |(edges, before)| {
+      let before = if k > i && stops[part.from + k] { before + 1 } else { before }
+      let (a, b) = (so_far + (before as f64) * share, so_far + ((before + 1) as f64) * share)
+      (edges.set(part.from + k, if part.level % 2 == 1 { (end - b, end - a) } else { (x + a, x + b) }), before)
+    }
+    (edges, next, so_far + wide[i])
+  }
+  edges
+}
+
+trait Placing {
+  // How wide the line is.
+  f width(self): f64;
+  // How far from the left a caret before character `at` is, or after the last.
+  f caret(self, at: i32): f64;
+  // The place between characters that's nearest to `x`.
+  f at(self, x: number): i32;
+  // The left and right of each stretch that the characters from `from` up to `to` are in.
+  f spans(self, from: i32, to: i32): [(f64, f64)];
+  // The outlines of the line, its baseline starting at `x`, `y`.
+  f path(self, x: number, y: number): Path;
+}
+
+impl Placing for Line {
+  f width(self): f64 = self.wide * self.scale
+  f caret(self, at: i32): f64 = {
+    let n = self.edges.length()
+    let edge = if n == 0 { 0.0 } else if at < n {
+      let i = at.max(0)
+      if self.levels[i] % 2 == 1 { self.edges[i].1 } else { self.edges[i].0 }
+    } else if self.levels[n - 1] % 2 == 1 { self.edges[n - 1].0 } else { self.edges[n - 1].1 }
+    edge * self.scale
+  }
+  f at(self, x: number): i32 = {
+    let x = (x as f64) / self.scale
+    let n = self.edges.length()
+    // Past an end is the line's own.
+    if n == 0 { 0 } else if x <= 0.0 { if self.base == 1 { n } else { 0 } } else if x >= self.wide { if self.base == 1 { 0 } else { n } } else {
+      let i = while i < n && !(x >= self.edges[i].0 && x < self.edges[i].1) |0| |i| i + 1
+      let i = i.min(n - 1)
+      let from = while i > 0 && !self.stops[i] |i| |i| i - 1
+      let to = while i < n && !self.stops[i] |i + 1| |i| i + 1
+      let (left, right) = for k in from..to |self.edges[i]| |(l, r)| (l.min(self.edges[k].0), r.max(self.edges[k].1))
+      if (x - left < right - x) == (self.levels[i] % 2 == 0) { from } else { to }
+    }
+  }
+  f spans(self, from: i32, to: i32): [(f64, f64)] = {
+    let found = for i in from.max(0)..to.min(self.edges.length()) where self.edges[i].1 > self.edges[i].0 |[]| |all| {
+      let (l, r) = (self.edges[i].0 * self.scale, self.edges[i].1 * self.scale)
+      let n = all.length() - 1
+      // (Edges that are the same but for the last bit of a sum are.)
+      if n >= 0 && (all[n].1 - l).abs() < 0.001 { all.set(n, (all[n].0, r)) }
+      else if n >= 0 && (all[n].0 - r).abs() < 0.001 { all.set(n, (l, all[n].1)) }
+      else { all.push((l, r)) }
+    }
+    found
+  }
+  f path(self, x: number, y: number): Path = {
+    let (font, scale) = (self.font, self.scale)
+    Path { segments: __all_of(for g in self.glyphs { __glyph_segments(font, g.id, Onto { x: (x as f64) + g.x * scale, y: (y as f64) - g.y * scale, scale }) }) }
+  }
+}
+
+// ---- Wrapping ----
+
+// Where to break one line of text so that each part is at most `width` wide, and where the text ends. Spaces stay at
+// the end of the line that's broken after them, past its edge if they have to.
+pub f __line_ends(font: Font, text: string, size: number, width: number): [i32] = {
+  let line = __lined_up(font, text, size, Direction::Auto)
+  let n = line.edges.length()
+  let most = (width as f64) / line.scale
+  // How wide the text up to each character is.
+  let so_far = for (l, r) in line.edges |[0.0]| |all| all.push(all[all.length() - 1] + (r - l))
+  if so_far[n] <= most { [n] } else {
+    let chars = text.chars()
+    let (ends, _) = for (k, b) in unicode::line_breaks(text).enumerate() |([], (0, 0))| |(ends, (from, last))| {
+      // The width without the spaces at the end.
+      let seen = while i > last && (chars[i - 1] == " " || chars[i - 1] == "\t") |b.at| |i| i - 1
+      if so_far[seen] - so_far[from] <= most { (ends, (from, b.at)) } else {
+        let (ends, from) = if last > from { (ends.push(last), last) } else { (ends, from) }
+        // What's too long for a line of its own is broken where it has to be, between characters.
+        let (ends, from, _) = while i < seen |(ends, from, from + 1)| |(ends, from, i)| {
+          let next = while j < seen && !line.stops[j] |i + 1| |j| j + 1
+          if line.stops[i] && so_far[next] - so_far[from] > most { (ends.push(i), i, next) } else { (ends, from, next) }
+        }
+        (ends, (from, b.at))
+      }
+    }
+    ends.push(n)
+  }
+}
+
+f __wrapped(font: Font, text: string, size: number, width: number): [string] = {
+  let ends = __line_ends(font, text, size, width)
+  let chars = text.chars()
+  for (i, end) in ends.enumerate() {
+    // Without the spaces at its end.
+    chars.slice(if i == 0 { 0 } else { ends[i - 1] }, end).join("").trim_end()
+  }
 }
 
 trait Lettering {
@@ -480,8 +1792,8 @@ trait Lettering {
   f has(self, char: string): boolean;
   // How wide `text` is: its widest line.
   f width(self, text: string, size: number): f64;
-  // Where each character of the line `text` starts, and then where the last ends.
-  f positions(self, text: string, size: number): [f64];
+  // `text` as one line: its glyphs, and where each character is.
+  f line(self, text: string, size: number, direction: Direction = Direction::Auto): Line;
   // The outlines of `text`, its first line's baseline starting at `x`, `y`.
   f path(self, text: string, size: number, x: number, y: number): Path;
   // `text` cut into lines at most `width` wide.
@@ -493,37 +1805,15 @@ impl Lettering for Font {
   f descent(self, size: number): f64 = self.below * (size as f64) / self.units
   f line_height(self, size: number): f64 = (self.above + self.below + self.gap) * (size as f64) / self.units
   f has(self, char: string): boolean = char.length() == 1 && __glyph(self, char.code() as i32) != 0
-  f width(self, text: string, size: number): f64 = {
-    let widest = for line in text.split("\n") |0.0| |most| {
-      let placed = __placed(self, line.chars())
-      if placed.length() == 0 { most } else { most.max(placed[placed.length() - 1].to) }
-    }
-    widest * (size as f64) / self.units
-  }
-  f positions(self, text: string, size: number): [f64] = {
-    let scale = (size as f64) / self.units
-    let placed = __placed(self, text.chars())
-    let all = for p in placed |[]| |all| all.push(p.from * scale)
-    all.push(if placed.length() == 0 { 0.0 } else { placed[placed.length() - 1].to * scale })
-  }
+  f width(self, text: string, size: number): f64 =
+    for line in text.split("\n") |0.0| |most| most.max(__lined_up(self, line, size, Direction::Auto).width())
+  f line(self, text: string, size: number, direction: Direction): Line = __lined_up(self, text, size, direction)
   f path(self, text: string, size: number, x: number, y: number): Path = {
-    let scale = (size as f64) / self.units
     let lines = for (i, line) in text.split("\n").enumerate() {
-      let baseline = (y as f64) + (i as f64) * self.line_height(size)
-      let glyphs = for p in __placed(self, line.chars()) where p.glyph >= 0 {
-        let contours = __contours(self, p.glyph, 0)
-        // The font says how much space is to the glyph's left, which isn't always where it was drawn.
-        let outline = __outline(self, p.glyph)
-        let shift = if outline.length == 0 { 0 } else { __bearing(self, p.glyph) - __i16(self.data, outline.at + 2) }
-        let left = (x as f64) + (p.from + (shift as f64)) * scale
-        __all_of(for c in contours { __segments(c, left, baseline, scale) })
-      }
-      __all_of(glyphs)
+      __lined_up(self, line, size, Direction::Auto).path(x, (y as f64) + (i as f64) * self.line_height(size)).segments
     }
     Path { segments: __all_of(lines) }
   }
-  f wrap(self, text: string, size: number, width: number): [string] = {
-    let units = (width as f64) * self.units / (size as f64)
-    text.split("\n").flat_map(f(line) = __wrapped(self, line, units))
-  }
+  f wrap(self, text: string, size: number, width: number): [string] = text.split("\n").flat_map(f(line) = __wrapped(self, line, size, width))
 }
+

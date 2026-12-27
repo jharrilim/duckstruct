@@ -342,9 +342,6 @@ impl Ty {
   /// The type a value of type `self` or `other` has: their join when they fit together,
   /// otherwise their union (`if c { 1 } else { "a" }` is a `number | string`).
   pub fn union_of(&self, other: &Ty) -> Ty {
-    if self.is_empty_array() && other.is_empty_array() {
-      return self.clone();
-    }
     self
       .join(other)
       .unwrap_or_else(|| Ty::union([self.clone(), other.clone()]))
@@ -549,6 +546,12 @@ impl Ty {
           (Some(gives), None) | (None, Some(gives)) => Some(Box::new(gives.join(&Ty::Void)?)),
         };
         Some(Ty::Function { params, ret })
+      }
+      // Whichever of two it is, a `[]` has no elements.
+      (Ty::Array(ArrayTy::Elements(a)), Ty::Array(ArrayTy::Elements(b)))
+        if a.is_empty() && b.is_empty() =>
+      {
+        Some(self.clone())
       }
       // `[]` has no elements to differ: it joins to the other side's element type
       // (`[string]` and `[]` to `[string]`).
@@ -1147,6 +1150,41 @@ impl Ty {
       Ty::Function { params, ret } => {
         params.iter().any(Ty::has_unknown) || ret.as_ref().is_some_and(|r| r.has_unknown())
       }
+      _ => false,
+    }
+  }
+
+  /// This type with what `given` says where it isn't known: `(_, i32)`, told a `(string, i32)`.
+  pub fn told(&self, given: &Ty) -> Ty {
+    match (self, given) {
+      (Ty::Generic, _) => given.clone(),
+      (Ty::Array(k), Ty::Array(g)) => Ty::array_of(k.element().told(&g.element())),
+      (Ty::Tuple(ks), Ty::Tuple(gs)) if ks.len() == gs.len() => {
+        Ty::Tuple(ks.iter().zip(gs).map(|(k, g)| k.told(g)).collect())
+      }
+      (Ty::Object(Some(ks)), Ty::Object(Some(gs))) => Ty::Object(Some(
+        ks.iter()
+          .map(|(name, k)| {
+            let ty = gs.get(name).map_or_else(|| k.clone(), |g| k.told(g));
+            (name.clone(), ty)
+          })
+          .collect(),
+      )),
+      _ => self.clone(),
+    }
+  }
+
+  /// Whether a part of this is what an error gave.
+  pub fn has_error(&self) -> bool {
+    match self {
+      Ty::Error => true,
+      Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) | Ty::Channel(t) => t.has_error(),
+      Ty::Map(k, v) => k.has_error() || v.has_error(),
+      Ty::Array(ArrayTy::Elements(ts)) => ts.iter().any(Ty::has_error),
+      Ty::Union(ts) => ts.iter().any(Ty::has_error),
+      Ty::Instance(_, ts, _) => ts.iter().any(Ty::has_error),
+      Ty::Object(Some(fields)) => fields.values().any(Ty::has_error),
+      Ty::Tuple(es) => es.iter().any(Ty::has_error),
       _ => false,
     }
   }
