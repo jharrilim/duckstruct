@@ -1,0 +1,6 @@
+Option::Some { value: 4000000000 }
+Holder { size: Option::Some { value: 1 }, at: Result::Ok { value: 200 } }
+2.5
+0.5
+Option::Some { value: Option::Some { value: 3 } }
+3

@@ -330,6 +330,7 @@ impl TokenKind {
         | Self::As
         | Self::Pub
         | Self::Mod
+        | Self::Root
     )
   }
 }

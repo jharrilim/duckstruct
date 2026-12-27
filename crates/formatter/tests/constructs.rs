@@ -378,7 +378,6 @@ fn extern_js_blocks() {
     "pub   extern \"js\"{\n  // What events go to\n  type A:B{\n  x :string\n\n  let y:i32=\"yY\"\n  f new( a:string,b ? :string ):A\n f go(self,n: ... (A|string))=\"gO\"  }\n  type Of=match{\"a\"=>A,_=>B}\n  let a:A\n  f b(k:string):Of<k>\n}",
     "pub extern \"js\" {\n  // What events go to\n  type A: B {\n    x: string\n\n    let y: i32 = \"yY\"\n    f new(a: string, b?: string): A\n    f go(self, n: ...(A | string)) = \"gO\"\n  }\n  type Of = match { \"a\" => A, _ => B }\n  let a: A\n  f b(k: string): Of<k>\n}\n",
   );
-  unchanged(include_str!("../../std/ds/browser.ds"));
 }
 
 #[test]

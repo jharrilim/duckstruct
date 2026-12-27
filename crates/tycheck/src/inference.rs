@@ -77,6 +77,9 @@ enum Refers {
   Later(Rc<Later>),
 }
 
+/// See [`TyCheck::host_names`].
+pub type HostNames = fn(&str) -> Vec<(&'static str, &'static str)>;
+
 #[derive(Debug)]
 pub struct TyCheck {
   pub hir_db: Rc<hir::Database>,
@@ -84,6 +87,9 @@ pub struct TyCheck {
   /// The standard library module that exports a name, if any (`pi` → `math`), to suggest
   /// its `use` when the name isn't defined. Set by the compiler, which has the library.
   pub stdlib_exports: Option<fn(&str) -> Option<&'static str>>,
+  /// Every member of a type of `browser`'s, by name, each with the browser's own for it: a program
+  /// is only given those it names.
+  pub host_names: Option<HostNames>,
   /// Whether a linked module is the standard library's (`http`): its traits come with the
   /// types it declares (see `opaque.rs`). Set by the compiler, which has the library.
   pub stdlib_modules: Option<fn(&str) -> bool>,
@@ -491,6 +497,7 @@ impl TyCheck {
       annotated_params: FxHashSet::default(),
       learned_elements: FxHashSet::default(),
       stdlib_exports: None,
+      host_names: None,
       stdlib_modules: None,
       sync_needs_calls: false,
       versions_values: true,

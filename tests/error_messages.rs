@@ -1039,7 +1039,7 @@ const BROWSER_MISTAKES: &[(&str, &str)] = &[
   ("a property of another type", "el.text_content = 5"),
   (
     "a property that isn't an Option",
-    "el.hidden = Option::Some { value: true }",
+    "el.title = Option::Some { value: \"x\" }",
   ),
   ("too few arguments", "el.set_attribute(\"a\")"),
   (
@@ -1073,6 +1073,15 @@ const BROWSER_MISTAKES: &[(&str, &str)] = &[
     "el.add_event_listener(\"click\", 5)",
   ),
   (
+    "a member an event doesn't have, in a handler set",
+    "el.onclick = f(e) = print(e.key)",
+  ),
+  (
+    "a handler set that takes more",
+    "el.onkeydown = f(a, b) = print(a.key)",
+  ),
+  ("a handler set that isn't a function", "el.onclick = 5"),
+  (
     "an Option used as what's in it",
     "el.query_selector(\"p\").text_content",
   ),
@@ -1098,6 +1107,10 @@ const BROWSER: &str = "use browser::{ document, Element, Event, HTMLButtonElemen
 
 /// And in what an `extern "js"` block says.
 const DECLARATION_MISTAKES: &[(&str, &str)] = &[
+  (
+    "none: a parameter with a keyword's name",
+    "extern \"js\" {\n  f go(root: string, type: string): string\n}\nlet a = go(\"a\", \"b\")",
+  ),
   (
     "no such type",
     "extern \"js\" {\n  type A: B { let a: C }\n}",

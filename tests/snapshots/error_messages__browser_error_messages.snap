@@ -3,11 +3,11 @@ source: tests/error_messages.rs
 expression: out
 ---
 ==== a browser's name
-error[type::unknown_field]: `HTMLElement` has no field or method `querySelector`
+error[type::unknown_field]: `HTMLParagraphElement` has no field or method `querySelector`
  --> main.ds:3:1
   |
 3 | el.querySelector("p")
-  | ^^^^^^^^^^^^^^^^ this is an `HTMLElement`
+  | ^^^^^^^^^^^^^^^^ this is an `HTMLParagraphElement`
   |
   = help: it's `query_selector` here: the browser's names are in snake_case
 
@@ -15,11 +15,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== a browser's name, set
-error[type::unknown_field]: `HTMLElement` has no field or method `textContent`
+error[type::unknown_field]: `HTMLParagraphElement` has no field or method `textContent`
  --> main.ds:3:4
   |
 3 | el.textContent = "x"
-  |    ^^^^^^^^^^^ this is an `HTMLElement`
+  |    ^^^^^^^^^^^ this is an `HTMLParagraphElement`
   |
   = help: it's `text_content` here: the browser's names are in snake_case
 
@@ -27,11 +27,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== a misspelled property
-error[type::unknown_field]: `HTMLElement` has no field or method `text_contnet`
+error[type::unknown_field]: `HTMLParagraphElement` has no field or method `text_contnet`
  --> main.ds:3:4
   |
 3 | el.text_contnet = "x"
-  |    ^^^^^^^^^^^^ this is an `HTMLElement`
+  |    ^^^^^^^^^^^^ this is an `HTMLParagraphElement`
   |
   = help: did you mean `text_content`?
 
@@ -39,17 +39,17 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== a member that isn't there
-error[type::unknown_field]: `HTMLElement` has no field or method `wobble`
+error[type::unknown_field]: `HTMLParagraphElement` has no field or method `wobble`
  --> main.ds:3:1
   |
 3 | el.wobble
-  | ^^^^^^^^^ this is an `HTMLElement`
+  | ^^^^^^^^^ this is an `HTMLParagraphElement`
 
 error: could not compile `main.ds` due to 1 error
 
 
 ==== a property that's only read
-error[type::assign]: `tag_name` of `HTMLElement` can't be set
+error[type::assign]: `tag_name` of `HTMLParagraphElement` can't be set
  --> main.ds:3:4
   |
 3 | el.tag_name = "x"
@@ -69,11 +69,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== a property that isn't an Option
-error[type::argument]: `hidden` can't be set to an `Option::Some<boolean>`
- --> main.ds:3:13
+error[type::argument]: `title` can't be set to an `Option::Some<string>`
+ --> main.ds:3:12
   |
-3 | el.hidden = Option::Some { value: true }
-  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `boolean`, found `Option::Some<boolean>`
+3 | el.title = Option::Some { value: "x" }
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `string`, found `Option::Some<string>`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -135,7 +135,7 @@ error[type::mismatch]: the value of `b` doesn't match its declared type
  --> main.ds:3:28
   |
 3 | let b: HTMLButtonElement = el
-  |        -----------------   ^^ expected `HTMLButtonElement`, found `HTMLElement`
+  |        -----------------   ^^ expected `HTMLButtonElement`, found `HTMLParagraphElement`
   |        |
   |        `b` is declared `HTMLButtonElement` here
 
@@ -155,7 +155,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== a method as a value
-error[type::browser_function]: `query_selector` is a method of `HTMLElement`, which can only be called
+error[type::browser_function]: `query_selector` is a method of `HTMLParagraphElement`, which can only be called
  --> main.ds:3:9
   |
 3 | let g = el.query_selector
@@ -214,6 +214,36 @@ error[type::argument]: this argument doesn't fit `add_event_listener`'s second p
   |
 3 | el.add_event_listener("click", 5)
   |                                ^ expected `f(PointerEvent)`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a member an event doesn't have, in a handler set
+error[type::unknown_field]: `PointerEvent` has no field or method `key`
+ --> main.ds:3:27
+  |
+3 | el.onclick = f(e) = print(e.key)
+  |                           ^^^^^ this is a `PointerEvent`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a handler set that takes more
+error[type::arity]: the function `onkeydown` is set to is called with 1 argument
+ --> main.ds:3:16
+  |
+3 | el.onkeydown = f(a, b) = print(a.key)
+  |                ^^^^^^^^^^^^^^^^^^^^^^ this takes 2 arguments
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a handler set that isn't a function
+error[type::argument]: `onclick` can't be set to a `number`
+ --> main.ds:3:14
+  |
+3 | el.onclick = 5
+  |              ^ expected `Option<f(PointerEvent): _>`, found `number`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -279,7 +309,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== arithmetic
-error[type::operand]: cannot add a `number` to an `HTMLElement`
+error[type::operand]: cannot add a `number` to an `HTMLParagraphElement`
  --> main.ds:3:1
   |
 3 | el + 1
@@ -289,7 +319,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== an order
-error[type::operand]: cannot compare an `HTMLElement` with an `HTMLElement`
+error[type::operand]: cannot compare an `HTMLParagraphElement` with an `HTMLParagraphElement`
  --> main.ds:3:1
   |
 3 | el < el
@@ -309,6 +339,9 @@ error[type::impl_target]: cannot implement `Shown` for `Element`
 
 error: could not compile `main.ds` due to 1 error
 
+
+==== none: a parameter with a keyword's name
+(compiles)
 
 ==== no such type
 error[type::unknown_type]: cannot find type `B` in this scope

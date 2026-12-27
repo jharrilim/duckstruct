@@ -270,7 +270,7 @@ impl Resolver<'_> {
       let module = duckstruct_std::load_stdlib_module(&name, self.backend).ok()?;
       return Some(Rc::new(Source {
         origin: Origin::Std(name),
-        text: module.source.to_string(),
+        text: module.source.into_owned(),
         root: module.syntax,
       }));
     }

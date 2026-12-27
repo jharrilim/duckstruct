@@ -29,6 +29,38 @@ impl TyCheck {
     self.host_named(name)
   }
 
+  /// The members of browser types that the program uses, by the browser's names: `Element.id`, of
+  /// the type each is declared in. For telling which have a test.
+  pub fn hosts_used(&self) -> std::collections::BTreeSet<String> {
+    let mut used = std::collections::BTreeSet::new();
+    for expr in self.ty_db.exprs() {
+      let TypedExpr::Host { op, args, .. } = expr else {
+        continue;
+      };
+      match op {
+        HostOp::Get(js) | HostOp::Set(js) | HostOp::CallMethod(js) => {
+          let object = self.ty_db.expr(&args[0]).ty();
+          for one in object.each().iter() {
+            let Ty::Host(lineage) = one else { continue };
+            let of = lineage.iter().find(|name| match self.hosts.get(&***name) {
+              Some(HostItem::Type(ty)) => ty.members.iter().any(|m| m.js == *js),
+              _ => false,
+            });
+            used.extend(of.map(|of| format!("{}.{}", hir::own_name(of), js)));
+          }
+        }
+        HostOp::New(js) => {
+          used.insert(format!("{}.new", js));
+        }
+        HostOp::Call(js) => {
+          used.insert(js.clone());
+        }
+        HostOp::Global(_) | HostOp::Function(_) | HostOp::Method { .. } | HostOp::SetAny(_) => {}
+      }
+    }
+    used
+  }
+
   /// The type of a browser object, `name`, with those it inherits from.
   pub(super) fn host_named(&self, name: &str) -> Option<Ty> {
     let mut lineage: Vec<Name> = Vec::new();
@@ -117,6 +149,18 @@ impl TyCheck {
     match some {
       Some(some) => Ty::union([some, ty]),
       None => ty,
+    }
+  }
+
+  /// The same for `given`, which when it's an `Option` is to be one itself.
+  fn host_takes_of(&self, ty: Ty, given: TypedDatabaseIdx) -> Ty {
+    let of_option = |t: &Ty| match t {
+      Ty::Instance(name, ..) => hir::own_name(name).starts_with("Option::"),
+      _ => false,
+    };
+    match self.ty_db.expr(&given).ty().each().iter().all(of_option) {
+      true => ty,
+      false => Self::host_takes(ty),
     }
   }
 
@@ -306,22 +350,29 @@ impl TyCheck {
       Some(HostItem::Type(ty)) => Some(&ty.members),
       _ => None,
     });
-    let members: Vec<&HostMember> = members.flatten().collect();
+    let own = members.flatten().map(|m| (m.name.as_str(), m.js.as_str()));
+    // (Those of `browser`'s that the program doesn't name.)
+    let others = self.host_names.into_iter().flat_map(|names| {
+      let of = lineage.iter().filter_map(|n| n.strip_prefix("browser/"));
+      of.flat_map(names).collect::<Vec<_>>()
+    });
+    let members: Vec<(&str, &str)> = own.chain(others).collect();
     // Written as JavaScript has it, or nearly right.
-    let meant = members.iter().find(|m| m.js == field).or_else(|| {
+    let meant = members.iter().find(|(_, js)| *js == field).or_else(|| {
       members
         .iter()
-        .map(|m| (distance::levenshtein(&m.name, field), m))
-        .filter(|(far, m)| *far < MISSPELT && *far < m.name.len())
+        .map(|m| (distance::levenshtein(m.0, field), m))
+        // (Most of it right: `key` isn't `new`, which is the type's anyway.)
+        .filter(|(far, m)| *far < MISSPELT && *far * 2 < m.0.len() && m.0 != "new")
         .min_by_key(|(far, _)| *far)
         .map(|(_, m)| m)
     });
-    let help = meant.map(|m| match m.js == field {
+    let help = meant.map(|(name, js)| match *js == field {
       true => format!(
         "it's `{}` here: the browser's names are in snake_case",
-        m.name
+        name
       ),
-      false => format!("did you mean `{}`?", m.name),
+      false => format!("did you mean `{}`?", name),
     });
     let one = Ty::Host(lineage.into());
     let label = match ty {
@@ -429,7 +480,7 @@ impl TyCheck {
           params,
           ret: ret.filter(|ret| !matches!(**ret, Ty::Generic)),
         },
-        ty => Self::host_takes(ty),
+        ty => self.host_takes_of(ty, args[i]),
       };
       formals.push(ty);
     }
@@ -441,62 +492,16 @@ impl TyCheck {
     let mut handled = Vec::new();
     // What the browser calls a function with is known here, not what any other would.
     let mut checked = formals.clone();
+    let what = format!("the function given to `{}`", name);
     for (i, formal) in formals.iter().enumerate() {
-      let Ty::Function { params, ret } = formal else {
+      let Some((params, ret)) = self.handles(formal, args[i]) else {
         continue;
-      };
-      let given = self.ty_db.expr(&args[i]).ty();
-      let takes = match &given {
-        Ty::Function { params, .. } => params.len(),
-        Ty::Generic => params.len(),
-        _ => continue,
       };
       checked[i] = Ty::Generic;
-      if takes > params.len() {
-        let what = format!("the function given to `{}`", name);
-        self.push_handler_arity(&what, params.len(), takes, ast, i);
-        continue;
+      let handler = (args[i], i);
+      if let Some(call) = self.check_handler(scope, &what, handler, &params, ret, ast, module_map) {
+        handled.push((i, call));
       }
-      let declared = match &given {
-        Ty::Function { params, .. } => params.clone(),
-        _ => Vec::new(),
-      };
-      let wrong = params
-        .iter()
-        .zip(declared)
-        .find(|(given, takes)| !self.conforms(given, takes, module_map));
-      if let Some((given, takes)) = wrong {
-        let at = ast.args().nth(i).map_or(ast.span(), |a| a.span());
-        self.diagnostics.push_labeled(
-          "type::argument",
-          format!(
-            "the function given to `{}` is called with {}",
-            name,
-            crate::english::a(given.written())
-          ),
-          at,
-          format!("this takes {}", crate::english::a(takes.written())),
-        );
-        continue;
-      }
-      let call = self.handler_call(scope, args[i], &params[..takes], ast, module_map);
-      if let Some(ret) = ret.as_deref().filter(|r| !matches!(r, Ty::Void)) {
-        let gives = self.ty_db.expr(&call).ty();
-        if !matches!(gives, Ty::Generic | Ty::Error) && !self.conforms(&gives, ret, module_map) {
-          let at = ast.args().nth(i).map_or(ast.span(), |a| a.span());
-          self.diagnostics.push_labeled(
-            "type::argument",
-            format!("the function given to `{}` gives the wrong type", name),
-            at,
-            format!(
-              "it's to give `{}`, but gives `{}`",
-              ret.written(),
-              gives.written()
-            ),
-          );
-        }
-      }
-      handled.push((i, call));
     }
     if !self.check_positional_args(&name, &checked, &args, ast, module_map) {
       return self.ty_db.alloc(TypedExpr::Error);
@@ -527,6 +532,81 @@ impl TyCheck {
       _ => None,
     };
     self.host_named(class.unwrap_or(js)).unwrap_or(Ty::Generic)
+  }
+
+  /// What a function given where `formal` is taken is called with, and is to give, if `given`
+  /// is one.
+  fn handles(&self, formal: &Ty, given: TypedDatabaseIdx) -> Option<(Vec<Ty>, Option<Ty>)> {
+    let given = self.ty_db.expr(&given).ty();
+    if !matches!(given, Ty::Function { .. } | Ty::Generic) {
+      return None;
+    }
+    // (One that may be left out is taken as it is too: see `host_takes`.)
+    let only = !matches!(formal, Ty::Union(_)) || matches!(given, Ty::Function { .. });
+    formal.each().iter().find_map(|one| match one {
+      Ty::Function { params, ret } if only => {
+        // One that doesn't say what it gives may give anything, which nothing is done with.
+        let ret = ret.as_deref().filter(|r| !matches!(r, Ty::Generic));
+        Some((params.clone(), ret.cloned()))
+      }
+      _ => None,
+    })
+  }
+
+  /// Checks a function given to the browser (`what`, for messages, and the `at`th of what's given in
+  /// `ast`), which calls it with values of types `params` and is given a `ret`: the call it makes.
+  #[allow(clippy::too_many_arguments)]
+  fn check_handler(
+    &mut self,
+    scope: &mut Scope,
+    what: &str,
+    (function, at): (TypedDatabaseIdx, usize),
+    params: &[Ty],
+    ret: Option<Ty>,
+    ast: &ast::expr::FunctionCall,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<TypedDatabaseIdx> {
+    let span = ast.args().nth(at).map_or(ast.span(), |a| a.span());
+    let declared = match self.ty_db.expr(&function).ty() {
+      Ty::Function { params, .. } => params,
+      _ => vec![Ty::Generic; params.len()],
+    };
+    let takes = declared.len();
+    if takes > params.len() {
+      self.push_handler_arity(what, params.len(), takes, ast, at);
+      return None;
+    }
+    let wrong = params
+      .iter()
+      .zip(&declared)
+      .find(|(given, takes)| !self.conforms(given, takes, module_map));
+    if let Some((given, takes)) = wrong {
+      let given = crate::english::a(given.written());
+      self.diagnostics.push_labeled(
+        "type::argument",
+        format!("{} is called with {}", what, given),
+        span,
+        format!("this takes {}", crate::english::a(takes.written())),
+      );
+      return None;
+    }
+    let call = self.handler_call(scope, function, &params[..takes], ast, module_map);
+    if let Some(ret) = ret.filter(|r| !matches!(r, Ty::Void)) {
+      let gives = self.ty_db.expr(&call).ty();
+      if !matches!(gives, Ty::Generic | Ty::Error) && !self.conforms(&gives, &ret, module_map) {
+        self.diagnostics.push_labeled(
+          "type::argument",
+          format!("{} gives the wrong type", what),
+          span,
+          format!(
+            "it's to give `{}`, but gives `{}`",
+            ret.written(),
+            gives.written()
+          ),
+        );
+      }
+    }
+    Some(call)
   }
 
   /// The call that the browser makes of `function`, given to it: with values of types `params`.
@@ -687,11 +767,19 @@ impl TyCheck {
       );
       return self.ty_db.alloc(TypedExpr::Error);
     }
-    let takes = Self::host_takes(holds);
+    let takes = self.host_takes_of(holds.clone(), given);
     let value_span = hir_db.get_expr(value).span();
     let given = self.convert_to(given, &takes, value_span);
+    let handler = match self.handles(&takes, given) {
+      Some((params, ret)) => {
+        let what = format!("the function `{}` is set to", field);
+        let call = ast.set_as_call();
+        Some(self.check_handler(scope, &what, (given, 0), &params, ret, &call, module_map))
+      }
+      None => None,
+    };
     let own = self.ty_db.expr(&given).ty();
-    if !matches!(own, Ty::Error) && !self.conforms(&own, &takes, module_map) {
+    if handler.is_none() && !matches!(own, Ty::Error) && !self.conforms(&own, &takes, module_map) {
       self.diagnostics.push_labeled(
         "type::argument",
         format!(
@@ -700,15 +788,19 @@ impl TyCheck {
           crate::english::a(own.written())
         ),
         value_span,
-        format!("expected `{}`, found `{}`", takes.written(), own.written()),
+        format!("expected `{}`, found `{}`", holds.written(), own.written()),
       );
       return self.ty_db.alloc(TypedExpr::Error);
     }
-    self.ty_db.alloc(TypedExpr::Host {
+    let set = self.ty_db.alloc(TypedExpr::Host {
       op: HostOp::Set(js),
       args: vec![typed, given],
       ty: Ty::Void,
-    })
+    });
+    if let Some(call) = handler.flatten() {
+      self.handler_calls.insert((set, 1), call);
+    }
+    set
   }
 
   /// `shown = ...`, or `shown.field = ...`, of something that isn't the browser's.

@@ -1,0 +1,1270 @@
+{
+ "ANGLE_instanced_arrays": {
+  "title": "WebGL ANGLE_instanced_arrays Khronos Ratified Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/ANGLE_instanced_arrays/"
+ },
+ "CSP": {
+  "title": "Content Security Policy Level 3",
+  "url": "https://w3c.github.io/webappsec-csp/"
+ },
+ "EXT_blend_minmax": {
+  "title": "WebGL EXT_blend_minmax Khronos Ratified Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_blend_minmax/"
+ },
+ "EXT_clip_control": {
+  "title": "WebGL EXT_clip_control Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_clip_control/"
+ },
+ "EXT_color_buffer_half_float": {
+  "title": "WebGL EXT_color_buffer_half_float Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_color_buffer_half_float/"
+ },
+ "EXT_depth_clamp": {
+  "title": "WebGL EXT_depth_clamp Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_depth_clamp/"
+ },
+ "EXT_disjoint_timer_query": {
+  "title": "WebGL EXT_disjoint_timer_query Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query/"
+ },
+ "EXT_disjoint_timer_query_webgl2": {
+  "title": "WebGL EXT_disjoint_timer_query_webgl2 Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/"
+ },
+ "EXT_polygon_offset_clamp": {
+  "title": "WebGL EXT_polygon_offset_clamp Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_polygon_offset_clamp/"
+ },
+ "EXT_sRGB": {
+  "title": "WebGL EXT_sRGB Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_sRGB/"
+ },
+ "EXT_texture_compression_bptc": {
+  "title": "WebGL EXT_texture_compression_bptc Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_texture_compression_bptc/"
+ },
+ "EXT_texture_compression_rgtc": {
+  "title": "WebGL EXT_texture_compression_rgtc Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_texture_compression_rgtc/"
+ },
+ "EXT_texture_filter_anisotropic": {
+  "title": "WebGL EXT_texture_filter_anisotropic Khronos Ratified Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_texture_filter_anisotropic/"
+ },
+ "EXT_texture_mirror_clamp_to_edge": {
+  "title": "WebGL EXT_texture_mirror_clamp_to_edge Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_texture_mirror_clamp_to_edge/"
+ },
+ "EXT_texture_norm16": {
+  "title": "WebGL EXT_texture_norm16 Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/EXT_texture_norm16/"
+ },
+ "FileAPI": {
+  "title": "File API",
+  "url": "https://w3c.github.io/FileAPI/"
+ },
+ "IndexedDB": {
+  "title": "Indexed Database API 3.0",
+  "url": "https://w3c.github.io/IndexedDB/"
+ },
+ "KHR_parallel_shader_compile": {
+  "title": "WebGL KHR_parallel_shader_compile Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/KHR_parallel_shader_compile/"
+ },
+ "OES_draw_buffers_indexed": {
+  "title": "WebGL OES_draw_buffers_indexed Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/OES_draw_buffers_indexed/"
+ },
+ "OES_shader_multisample_interpolation": {
+  "title": "WebGL OES_shader_multisample_interpolation Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/OES_shader_multisample_interpolation/"
+ },
+ "OES_standard_derivatives": {
+  "title": "WebGL OES_standard_derivatives Khronos Ratified Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/OES_standard_derivatives/"
+ },
+ "OES_texture_half_float": {
+  "title": "WebGL OES_texture_half_float Khronos Ratified Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/OES_texture_half_float/"
+ },
+ "OES_vertex_array_object": {
+  "title": "WebGL OES_vertex_array_object Khronos Ratified Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/OES_vertex_array_object/"
+ },
+ "OVR_multiview2": {
+  "title": "WebGL OVR_multiview2 Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/OVR_multiview2/"
+ },
+ "SVG": {
+  "title": "Scalable Vector Graphics (SVG) 2",
+  "url": "https://w3c.github.io/svgwg/svg2-draft/"
+ },
+ "WEBGL_blend_equation_advanced_coherent": {
+  "title": "WebGL WEBGL_blend_equation_advanced_coherent Extension Draft Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_blend_equation_advanced_coherent/"
+ },
+ "WEBGL_blend_func_extended": {
+  "title": "WebGL WEBGL_blend_func_extended Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_blend_func_extended/"
+ },
+ "WEBGL_clip_cull_distance": {
+  "title": "WebGL WEBGL_clip_cull_distance Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_clip_cull_distance/"
+ },
+ "WEBGL_color_buffer_float": {
+  "title": "WebGL WEBGL_color_buffer_float Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_color_buffer_float/"
+ },
+ "WEBGL_compressed_texture_astc": {
+  "title": "WebGL WEBGL_compressed_texture_astc Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_astc/"
+ },
+ "WEBGL_compressed_texture_etc": {
+  "title": "WebGL WEBGL_compressed_texture_etc Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_etc/"
+ },
+ "WEBGL_compressed_texture_etc1": {
+  "title": "WebGL WEBGL_compressed_texture_etc1 Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_etc1/"
+ },
+ "WEBGL_compressed_texture_pvrtc": {
+  "title": "WebGL WEBGL_compressed_texture_pvrtc Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_pvrtc/"
+ },
+ "WEBGL_compressed_texture_s3tc": {
+  "title": "WebGL WEBGL_compressed_texture_s3tc Khronos Ratified Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_s3tc/"
+ },
+ "WEBGL_compressed_texture_s3tc_srgb": {
+  "title": "WebGL WEBGL_compressed_texture_s3tc_srgb Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_s3tc_srgb/"
+ },
+ "WEBGL_debug_renderer_info": {
+  "title": "WebGL WEBGL_debug_renderer_info Khronos Ratified Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_debug_renderer_info/"
+ },
+ "WEBGL_debug_shaders": {
+  "title": "WebGL WEBGL_debug_shaders Khronos Ratified Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_debug_shaders/"
+ },
+ "WEBGL_depth_texture": {
+  "title": "WebGL WEBGL_depth_texture Khronos Ratified Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_depth_texture/"
+ },
+ "WEBGL_draw_buffers": {
+  "title": "WebGL WEBGL_draw_buffers Khronos Ratified Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_draw_buffers/"
+ },
+ "WEBGL_draw_instanced_base_vertex_base_instance": {
+  "title": "WebGL WEBGL_draw_instanced_base_vertex_base_instance Extension Draft Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_draw_instanced_base_vertex_base_instance/"
+ },
+ "WEBGL_lose_context": {
+  "title": "WebGL WEBGL_lose_context Khronos Ratified Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_lose_context/"
+ },
+ "WEBGL_multi_draw": {
+  "title": "WebGL WEBGL_multi_draw Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_multi_draw/"
+ },
+ "WEBGL_multi_draw_instanced_base_vertex_base_instance": {
+  "title": "WebGL WEBGL_multi_draw_instanced_base_vertex_base_instance Extension Draft Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_multi_draw_instanced_base_vertex_base_instance/"
+ },
+ "WEBGL_polygon_mode": {
+  "title": "WebGL WEBGL_polygon_mode Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_polygon_mode/"
+ },
+ "WEBGL_provoking_vertex": {
+  "title": "WebGL WEBGL_provoking_vertex Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_provoking_vertex/"
+ },
+ "WEBGL_shader_pixel_local_storage": {
+  "title": "WebGL WEBGL_shader_pixel_local_storage Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_shader_pixel_local_storage/"
+ },
+ "WEBGL_stencil_texturing": {
+  "title": "WebGL WEBGL_stencil_texturing Extension Specification",
+  "url": "https://registry.khronos.org/webgl/extensions/WEBGL_stencil_texturing/"
+ },
+ "accelerometer": {
+  "title": "Accelerometer",
+  "url": "https://w3c.github.io/accelerometer/"
+ },
+ "ambient-light": {
+  "title": "Ambient Light Sensor",
+  "url": "https://w3c.github.io/ambient-light/"
+ },
+ "anchors": {
+  "title": "WebXR Anchors Module",
+  "url": "https://immersive-web.github.io/anchors/"
+ },
+ "animation-triggers": {
+  "title": "Animation Triggers",
+  "url": "https://drafts.csswg.org/animation-triggers-1/"
+ },
+ "anonymous-iframe": {
+  "title": "Iframe credentialless",
+  "url": "https://wicg.github.io/anonymous-iframe/"
+ },
+ "attribution": {
+  "title": "Attribution Level 1",
+  "url": "https://w3c.github.io/attribution/"
+ },
+ "audio-output": {
+  "title": "Audio Output Devices API",
+  "url": "https://w3c.github.io/mediacapture-output/"
+ },
+ "audio-session": {
+  "title": "Audio Session",
+  "url": "https://w3c.github.io/audio-session/"
+ },
+ "autofill-event": {
+  "title": "Autofill Event",
+  "url": "https://wicg.github.io/autofill-event/"
+ },
+ "autoplay-detection": {
+  "title": "Autoplay Policy Detection",
+  "url": "https://w3c.github.io/autoplay/"
+ },
+ "background-fetch": {
+  "title": "Background Fetch",
+  "url": "https://wicg.github.io/background-fetch/"
+ },
+ "background-sync": {
+  "title": "Web Background Synchronization",
+  "url": "https://wicg.github.io/background-sync/spec/"
+ },
+ "badging": {
+  "title": "Badging API",
+  "url": "https://w3c.github.io/badging/"
+ },
+ "battery-status": {
+  "title": "Battery Status API",
+  "url": "https://w3c.github.io/battery/"
+ },
+ "beacon": {
+  "title": "Beacon",
+  "url": "https://w3c.github.io/beacon/"
+ },
+ "bluetooth-scanning": {
+  "title": "Web Bluetooth Scanning",
+  "url": "https://bluetooth.spec.whatwg.org/scanning.html"
+ },
+ "bluetooth": {
+  "title": "Web Bluetooth",
+  "url": "https://bluetooth.spec.whatwg.org/"
+ },
+ "body-tracking": {
+  "title": "WebXR Body Tracking Module - Level 1",
+  "url": "https://immersive-web.github.io/body-tracking/"
+ },
+ "capture-handle-identity": {
+  "title": "Capture Handle - Bootstrapping Collaboration when Screensharing",
+  "url": "https://w3c.github.io/mediacapture-handle/identity/"
+ },
+ "captured-mouse-events": {
+  "title": "Captured Mouse Events",
+  "url": "https://screen-share.github.io/captured-mouse-events/"
+ },
+ "clipboard-apis": {
+  "title": "Clipboard API and events",
+  "url": "https://w3c.github.io/clipboard-apis/"
+ },
+ "compat": {
+  "title": "Compatibility Standard",
+  "url": "https://compat.spec.whatwg.org/"
+ },
+ "compression": {
+  "title": "Compression Standard",
+  "url": "https://compression.spec.whatwg.org/"
+ },
+ "compute-pressure": {
+  "title": "Compute Pressure Level 1",
+  "url": "https://w3c.github.io/compute-pressure/"
+ },
+ "connection-allowlists": {
+  "title": "Connection Allowlists",
+  "url": "https://w3c.github.io/connection-allowlists/"
+ },
+ "console": {
+  "title": "Console Standard",
+  "url": "https://console.spec.whatwg.org/"
+ },
+ "contact-picker": {
+  "title": "Contact Picker API",
+  "url": "https://w3c.github.io/contact-picker/"
+ },
+ "container-timing": {
+  "title": "Container Timing API",
+  "url": "https://w3c.github.io/container-timing/"
+ },
+ "content-index": {
+  "title": "Content Index",
+  "url": "https://wicg.github.io/content-index/spec/"
+ },
+ "cookiestore": {
+  "title": "Cookie Store API Standard",
+  "url": "https://cookiestore.spec.whatwg.org/"
+ },
+ "cpu-performance": {
+  "title": "CPU Performance API",
+  "url": "https://wicg.github.io/cpu-performance/"
+ },
+ "crash-reporting": {
+  "title": "Crash Reporting",
+  "url": "https://wicg.github.io/crash-reporting/"
+ },
+ "credential-management": {
+  "title": "Credential Management Level 1",
+  "url": "https://w3c.github.io/webappsec-credential-management/"
+ },
+ "cross-origin-storage": {
+  "title": "Cross-Origin Storage",
+  "url": "https://wicg.github.io/cross-origin-storage/"
+ },
+ "csp-embedded-enforcement": {
+  "title": "Content Security Policy: Embedded Enforcement",
+  "url": "https://w3c.github.io/webappsec-cspee/"
+ },
+ "css-anchor-position": {
+  "title": "CSS Anchor Positioning Module Level 1",
+  "url": "https://drafts.csswg.org/css-anchor-position-1/"
+ },
+ "css-animation-worklet": {
+  "title": "CSS Animation Worklet API",
+  "url": "https://drafts.css-houdini.org/css-animationworklet-1/"
+ },
+ "css-animations-2": {
+  "title": "CSS Animations Module Level 2",
+  "url": "https://drafts.csswg.org/css-animations-2/"
+ },
+ "css-animations": {
+  "title": "CSS Animations Module Level 1",
+  "url": "https://drafts.csswg.org/css-animations-1/"
+ },
+ "css-cascade-6": {
+  "title": "CSS Cascading and Inheritance Module Level 6",
+  "url": "https://drafts.csswg.org/css-cascade-6/"
+ },
+ "css-cascade": {
+  "title": "CSS Cascading and Inheritance Module Level 5",
+  "url": "https://drafts.csswg.org/css-cascade-5/"
+ },
+ "css-color-5": {
+  "title": "CSS Color Module Level 5",
+  "url": "https://drafts.csswg.org/css-color-5/"
+ },
+ "css-conditional-5": {
+  "title": "CSS Conditional Rules Module Level 5",
+  "url": "https://drafts.csswg.org/css-conditional-5/"
+ },
+ "css-conditional": {
+  "title": "CSS Conditional Rules Module Level 3",
+  "url": "https://drafts.csswg.org/css-conditional-3/"
+ },
+ "css-contain": {
+  "title": "CSS Containment Module Level 2",
+  "url": "https://drafts.csswg.org/css-contain-2/"
+ },
+ "css-counter-styles": {
+  "title": "CSS Counter Styles Module Level 3",
+  "url": "https://drafts.csswg.org/css-counter-styles-3/"
+ },
+ "css-font-loading": {
+  "title": "CSS Font Loading Module Level 3",
+  "url": "https://drafts.csswg.org/css-font-loading-3/"
+ },
+ "css-fonts-5": {
+  "title": "CSS Fonts Module Level 5",
+  "url": "https://drafts.csswg.org/css-fonts-5/"
+ },
+ "css-fonts": {
+  "title": "CSS Fonts Module Level 4",
+  "url": "https://drafts.csswg.org/css-fonts-4/"
+ },
+ "css-highlight-api": {
+  "title": "CSS Custom Highlight API Module Level 1",
+  "url": "https://drafts.csswg.org/css-highlight-api-1/"
+ },
+ "css-images-4": {
+  "title": "CSS Images Module Level 4",
+  "url": "https://drafts.csswg.org/css-images-4/"
+ },
+ "css-layout-api": {
+  "title": "CSS Layout API Level 1",
+  "url": "https://drafts.css-houdini.org/css-layout-api-1/"
+ },
+ "css-masking": {
+  "title": "CSS Masking Module Level 1",
+  "url": "https://drafts.csswg.org/css-masking-1/"
+ },
+ "css-mixins": {
+  "title": "CSS Custom Functions and Mixins Module Level 1",
+  "url": "https://drafts.csswg.org/css-mixins-1/"
+ },
+ "css-nav": {
+  "title": "CSS Spatial Navigation Module Level 1",
+  "url": "https://drafts.csswg.org/css-spatial-nav-1/"
+ },
+ "css-nesting": {
+  "title": "CSS Nesting Module Level 1",
+  "url": "https://drafts.csswg.org/css-nesting-1/"
+ },
+ "css-overscroll": {
+  "title": "CSS Overscroll Behavior Module Level 2",
+  "url": "https://drafts.csswg.org/css-overscroll-2/"
+ },
+ "css-paint-api": {
+  "title": "CSS Painting API Level 1",
+  "url": "https://drafts.css-houdini.org/css-paint-api-1/"
+ },
+ "css-parser-api": {
+  "title": "CSS Parser API",
+  "url": "https://wicg.github.io/css-parser-api/"
+ },
+ "css-properties-values-api": {
+  "title": "CSS Properties and Values API Level 1",
+  "url": "https://drafts.css-houdini.org/css-properties-values-api-1/"
+ },
+ "css-pseudo": {
+  "title": "CSS Pseudo-Elements Module Level 4",
+  "url": "https://drafts.csswg.org/css-pseudo-4/"
+ },
+ "css-regions": {
+  "title": "CSS Regions Module Level 1",
+  "url": "https://drafts.csswg.org/css-regions-1/"
+ },
+ "css-scroll-snap-2": {
+  "title": "CSS Scroll Snap Module Level 2",
+  "url": "https://drafts.csswg.org/css-scroll-snap-2/"
+ },
+ "css-shadow": {
+  "title": "CSS Shadow Module Level 1",
+  "url": "https://drafts.csswg.org/css-shadow-1/"
+ },
+ "css-sizing-4": {
+  "title": "CSS Box Sizing Module Level 4",
+  "url": "https://drafts.csswg.org/css-sizing-4/"
+ },
+ "css-transitions-2": {
+  "title": "CSS Transitions Module Level 2",
+  "url": "https://drafts.csswg.org/css-transitions-2/"
+ },
+ "css-transitions": {
+  "title": "CSS Transitions Module Level 1",
+  "url": "https://drafts.csswg.org/css-transitions-1/"
+ },
+ "css-typed-om": {
+  "title": "CSS Typed OM Level 1",
+  "url": "https://drafts.css-houdini.org/css-typed-om-1/"
+ },
+ "css-view-transitions": {
+  "title": "CSS View Transitions Module Level 2",
+  "url": "https://drafts.csswg.org/css-view-transitions-2/"
+ },
+ "css-viewport": {
+  "title": "CSS Viewport Module Level 1",
+  "url": "https://drafts.csswg.org/css-viewport/"
+ },
+ "cssom-view": {
+  "title": "CSSOM View Module Level 1",
+  "url": "https://drafts.csswg.org/cssom-view-1/"
+ },
+ "cssom": {
+  "title": "CSS Object Model (CSSOM) Module Level 1",
+  "url": "https://drafts.csswg.org/cssom-1/"
+ },
+ "datacue": {
+  "title": "DataCue API",
+  "url": "https://wicg.github.io/datacue/"
+ },
+ "device-attributes": {
+  "title": "Device Attributes API",
+  "url": "https://wicg.github.io/WebApiDevice/device_attributes/"
+ },
+ "device-memory": {
+  "title": "Device Memory API",
+  "url": "https://wicg.github.io/device-memory/"
+ },
+ "device-posture": {
+  "title": "Device Posture API",
+  "url": "https://w3c.github.io/device-posture/"
+ },
+ "digital-credentials": {
+  "title": "Digital Credentials",
+  "url": "https://w3c-fedid.github.io/digital-credentials/"
+ },
+ "digital-goods": {
+  "title": "Digital Goods API",
+  "url": "https://wicg.github.io/digital-goods/"
+ },
+ "document-picture-in-picture": {
+  "title": "Document Picture-in-Picture Specification",
+  "url": "https://wicg.github.io/document-picture-in-picture/"
+ },
+ "dom": {
+  "title": "DOM Standard",
+  "url": "https://dom.spec.whatwg.org/"
+ },
+ "edit-context": {
+  "title": "EditContext API",
+  "url": "https://w3c.github.io/edit-context/"
+ },
+ "element-capture": {
+  "title": "Element Capture",
+  "url": "https://screen-share.github.io/element-capture/"
+ },
+ "element-timing": {
+  "title": "Element Timing API",
+  "url": "https://w3c.github.io/element-timing/"
+ },
+ "encoding": {
+  "title": "Encoding Standard",
+  "url": "https://encoding.spec.whatwg.org/"
+ },
+ "encrypted-media": {
+  "title": "Encrypted Media Extensions",
+  "url": "https://w3c.github.io/encrypted-media/"
+ },
+ "entries-api": {
+  "title": "File and Directory Entries API",
+  "url": "https://wicg.github.io/entries-api/"
+ },
+ "event-timing": {
+  "title": "Event Timing API",
+  "url": "https://w3c.github.io/event-timing/"
+ },
+ "eyedropper-api": {
+  "title": "EyeDropper API",
+  "url": "https://wicg.github.io/eyedropper-api/"
+ },
+ "fedcm": {
+  "title": "Federated Credential Management API",
+  "url": "https://w3c-fedid.github.io/FedCM/"
+ },
+ "fenced-frame": {
+  "title": "Fenced Frame",
+  "url": "https://wicg.github.io/fenced-frame/"
+ },
+ "fetch": {
+  "title": "Fetch Standard",
+  "url": "https://fetch.spec.whatwg.org/"
+ },
+ "file-system-access": {
+  "title": "File System Access",
+  "url": "https://wicg.github.io/file-system-access/"
+ },
+ "filter-effects": {
+  "title": "Filter Effects Module Level 1",
+  "url": "https://drafts.csswg.org/filter-effects-1/"
+ },
+ "font-metrics-api": {
+  "title": "Font Metrics API Level 1",
+  "url": "https://drafts.css-houdini.org/font-metrics-api-1/"
+ },
+ "fs": {
+  "title": "File System Standard",
+  "url": "https://fs.spec.whatwg.org/"
+ },
+ "fullscreen": {
+  "title": "Fullscreen API Standard",
+  "url": "https://fullscreen.spec.whatwg.org/"
+ },
+ "gamepad": {
+  "title": "Gamepad",
+  "url": "https://w3c.github.io/gamepad/"
+ },
+ "generic-sensor": {
+  "title": "Generic Sensor API",
+  "url": "https://w3c.github.io/sensors/"
+ },
+ "geolocation-element": {
+  "title": "The HTML Geolocation Element",
+  "url": "https://wicg.github.io/PEPC/geolocation-element.html"
+ },
+ "geolocation": {
+  "title": "Geolocation",
+  "url": "https://w3c.github.io/geolocation/"
+ },
+ "geometry": {
+  "title": "Geometry Interfaces Module Level 1",
+  "url": "https://drafts.csswg.org/geometry-1/"
+ },
+ "get-installed-related-apps": {
+  "title": "Get Installed Related Apps API",
+  "url": "https://wicg.github.io/get-installed-related-apps/spec/"
+ },
+ "gpc": {
+  "title": "Global Privacy Control (GPC)",
+  "url": "https://w3c.github.io/gpc/"
+ },
+ "gyroscope": {
+  "title": "Gyroscope",
+  "url": "https://w3c.github.io/gyroscope/"
+ },
+ "handwriting-recognition": {
+  "title": "Handwriting Recognition API",
+  "url": "https://wicg.github.io/handwriting-recognition/"
+ },
+ "hid": {
+  "title": "WebHID Standard",
+  "url": "https://hid.spec.whatwg.org/"
+ },
+ "hr-time": {
+  "title": "High Resolution Time",
+  "url": "https://w3c.github.io/hr-time/"
+ },
+ "html-media-capture": {
+  "title": "HTML Media Capture",
+  "url": "https://w3c.github.io/html-media-capture/"
+ },
+ "html": {
+  "title": "HTML Standard",
+  "url": "https://html.spec.whatwg.org/multipage/"
+ },
+ "idle-detection": {
+  "title": "Idle Detection API",
+  "url": "https://wicg.github.io/idle-detection/"
+ },
+ "image-capture": {
+  "title": "MediaStream Image Capture",
+  "url": "https://w3c.github.io/mediacapture-image/"
+ },
+ "ink-enhancement": {
+  "title": "Ink API",
+  "url": "https://wicg.github.io/ink-enhancement/"
+ },
+ "input-device-capabilities": {
+  "title": "Input Device Capabilities",
+  "url": "https://wicg.github.io/input-device-capabilities/"
+ },
+ "input-events": {
+  "title": "Input Events Level 2",
+  "url": "https://w3c.github.io/input-events/"
+ },
+ "install-element": {
+  "title": "Web Install",
+  "url": "https://wicg.github.io/install-element/"
+ },
+ "intersection-observer": {
+  "title": "Intersection Observer",
+  "url": "https://w3c.github.io/IntersectionObserver/"
+ },
+ "is-input-pending": {
+  "title": "Early detection of input events",
+  "url": "https://wicg.github.io/is-input-pending/"
+ },
+ "js-self-profiling": {
+  "title": "JS Self-Profiling API",
+  "url": "https://wicg.github.io/js-self-profiling/"
+ },
+ "keyboard-lock": {
+  "title": "Keyboard Lock",
+  "url": "https://wicg.github.io/keyboard-lock/"
+ },
+ "keyboard-map": {
+  "title": "Keyboard Map",
+  "url": "https://wicg.github.io/keyboard-map/"
+ },
+ "largest-contentful-paint": {
+  "title": "Largest Contentful Paint",
+  "url": "https://w3c.github.io/largest-contentful-paint/"
+ },
+ "layout-instability": {
+  "title": "Layout Instability API",
+  "url": "https://wicg.github.io/layout-instability/"
+ },
+ "local-font-access": {
+  "title": "Local Font Access API",
+  "url": "https://wicg.github.io/local-font-access/"
+ },
+ "local-network-access": {
+  "title": "Local Network Access",
+  "url": "https://wicg.github.io/local-network-access/"
+ },
+ "login-status": {
+  "title": "Login Status API",
+  "url": "https://w3c-fedid.github.io/login-status/"
+ },
+ "long-animation-frames": {
+  "title": "Long Animation Frames API",
+  "url": "https://w3c.github.io/long-animation-frames/"
+ },
+ "longtasks": {
+  "title": "Long Tasks API",
+  "url": "https://wicg.github.io/longtasks/"
+ },
+ "magnetometer": {
+  "title": "Magnetometer",
+  "url": "https://w3c.github.io/magnetometer/"
+ },
+ "managed-configuration": {
+  "title": "Managed Configuration API",
+  "url": "https://wicg.github.io/WebApiDevice/managed_config/"
+ },
+ "manifest-incubations": {
+  "title": "Manifest Incubations",
+  "url": "https://wicg.github.io/manifest-incubations/"
+ },
+ "mathml-core": {
+  "title": "MathML Core",
+  "url": "https://w3c.github.io/mathml-core/"
+ },
+ "media-capabilities": {
+  "title": "Media Capabilities",
+  "url": "https://w3c.github.io/media-capabilities/"
+ },
+ "media-playback-quality": {
+  "title": "Media Playback Quality",
+  "url": "https://w3c.github.io/media-playback-quality/"
+ },
+ "media-source": {
+  "title": "Media Source Extensions™",
+  "url": "https://w3c.github.io/media-source/"
+ },
+ "mediacapture-extensions": {
+  "title": "Media Capture and Streams Extensions",
+  "url": "https://w3c.github.io/mediacapture-extensions/"
+ },
+ "mediacapture-fromelement": {
+  "title": "Media Capture from DOM Elements",
+  "url": "https://w3c.github.io/mediacapture-fromelement/"
+ },
+ "mediacapture-handle-actions": {
+  "title": "The Capture-Handle Actions Mechanism",
+  "url": "https://w3c.github.io/mediacapture-handle/actions/"
+ },
+ "mediacapture-region": {
+  "title": "Region Capture",
+  "url": "https://w3c.github.io/mediacapture-region/"
+ },
+ "mediacapture-streams": {
+  "title": "Media Capture and Streams",
+  "url": "https://w3c.github.io/mediacapture-main/"
+ },
+ "mediacapture-surface-control": {
+  "title": "Captured Surface Control",
+  "url": "https://w3c.github.io/mediacapture-surface-control/"
+ },
+ "mediacapture-transform": {
+  "title": "MediaStreamTrack Insertable Media Processing using Streams",
+  "url": "https://w3c.github.io/mediacapture-transform/"
+ },
+ "mediacapture-viewport": {
+  "title": "Viewport Capture",
+  "url": "https://w3c.github.io/mediacapture-viewport/"
+ },
+ "mediaqueries-5": {
+  "title": "Media Queries Level 5",
+  "url": "https://drafts.csswg.org/mediaqueries-5/"
+ },
+ "mediasession": {
+  "title": "Media Session",
+  "url": "https://w3c.github.io/mediasession/"
+ },
+ "mediastream-recording": {
+  "title": "MediaStream Recording",
+  "url": "https://w3c.github.io/mediacapture-record/"
+ },
+ "model-element": {
+  "title": "The <model> element",
+  "url": "https://immersive-web.github.io/model-element/"
+ },
+ "mst-content-hint": {
+  "title": "MediaStreamTrack Content Hints",
+  "url": "https://w3c.github.io/mst-content-hint/"
+ },
+ "navigation-timing": {
+  "title": "Navigation Timing Level 2",
+  "url": "https://w3c.github.io/navigation-timing/"
+ },
+ "netinfo": {
+  "title": "Network Information API",
+  "url": "https://wicg.github.io/netinfo/"
+ },
+ "notifications": {
+  "title": "Notifications API Standard",
+  "url": "https://notifications.spec.whatwg.org/"
+ },
+ "observable": {
+  "title": "Observable",
+  "url": "https://wicg.github.io/observable/"
+ },
+ "orientation-event": {
+  "title": "Device Orientation and Motion",
+  "url": "https://w3c.github.io/deviceorientation/"
+ },
+ "orientation-sensor": {
+  "title": "Orientation Sensor",
+  "url": "https://w3c.github.io/orientation-sensor/"
+ },
+ "page-lifecycle": {
+  "title": "Page Lifecycle",
+  "url": "https://wicg.github.io/page-lifecycle/"
+ },
+ "paint-timing": {
+  "title": "Paint Timing",
+  "url": "https://w3c.github.io/paint-timing/"
+ },
+ "payment-request": {
+  "title": "Payment Request API",
+  "url": "https://w3c.github.io/payment-request/"
+ },
+ "performance-measure-memory": {
+  "title": "Measure Memory API",
+  "url": "https://wicg.github.io/performance-measure-memory/"
+ },
+ "performance-timeline": {
+  "title": "Performance Timeline",
+  "url": "https://w3c.github.io/performance-timeline/"
+ },
+ "periodic-background-sync": {
+  "title": "Web Periodic Background Synchronization",
+  "url": "https://wicg.github.io/periodic-background-sync/"
+ },
+ "permissions-policy": {
+  "title": "Permissions Policy",
+  "url": "https://w3c.github.io/webappsec-permissions-policy/"
+ },
+ "permissions-request": {
+  "title": "Requesting Permissions",
+  "url": "https://wicg.github.io/permissions-request/"
+ },
+ "permissions-revoke": {
+  "title": "Relinquishing Permissions",
+  "url": "https://wicg.github.io/permissions-revoke/"
+ },
+ "permissions": {
+  "title": "Permissions",
+  "url": "https://w3c.github.io/permissions/"
+ },
+ "picture-in-picture": {
+  "title": "Picture-in-Picture",
+  "url": "https://w3c.github.io/picture-in-picture/"
+ },
+ "pointer-animations": {
+  "title": "Pointer-driven Animations Module Level 1",
+  "url": "https://drafts.csswg.org/pointer-animations-1/"
+ },
+ "pointerevents": {
+  "title": "Pointer Events",
+  "url": "https://w3c.github.io/pointerevents/"
+ },
+ "pointerlock": {
+  "title": "Pointer Lock 2.0",
+  "url": "https://w3c.github.io/pointerlock/"
+ },
+ "portals": {
+  "title": "Portals",
+  "url": "https://wicg.github.io/portals/"
+ },
+ "prerendering-revamped": {
+  "title": "Prerendering Revamped",
+  "url": "https://wicg.github.io/nav-speculation/prerendering.html"
+ },
+ "presentation-api": {
+  "title": "Presentation API",
+  "url": "https://w3c.github.io/presentation-api/"
+ },
+ "private-click-measurement": {
+  "title": "Private Click Measurement",
+  "url": "https://privacycg.github.io/private-click-measurement/"
+ },
+ "prompt-api": {
+  "title": "Prompt API",
+  "url": "https://webmachinelearning.github.io/prompt-api/"
+ },
+ "proofreader-api": {
+  "title": "Proofreader API",
+  "url": "https://webmachinelearning.github.io/proofreader-api/"
+ },
+ "proximity": {
+  "title": "Proximity Sensor",
+  "url": "https://w3c.github.io/proximity/"
+ },
+ "push-api": {
+  "title": "Push API",
+  "url": "https://w3c.github.io/push-api/"
+ },
+ "raw-camera-access": {
+  "title": "WebXR Raw Camera Access Module",
+  "url": "https://immersive-web.github.io/raw-camera-access/"
+ },
+ "real-world-meshing": {
+  "title": "WebXR Mesh Detection Module",
+  "url": "https://immersive-web.github.io/real-world-meshing/"
+ },
+ "remote-playback": {
+  "title": "Remote Playback API",
+  "url": "https://w3c.github.io/remote-playback/"
+ },
+ "reporting": {
+  "title": "Reporting API",
+  "url": "https://w3c.github.io/reporting/"
+ },
+ "requestidlecallback": {
+  "title": "requestIdleCallback()",
+  "url": "https://w3c.github.io/requestidlecallback/"
+ },
+ "resize-observer": {
+  "title": "Resize Observer Module Level 1",
+  "url": "https://drafts.csswg.org/resize-observer-1/"
+ },
+ "resource-timing": {
+  "title": "Resource Timing",
+  "url": "https://w3c.github.io/resource-timing/"
+ },
+ "saa-non-cookie-storage": {
+  "title": "Extending Storage Access API (SAA) to non-cookie storage",
+  "url": "https://privacycg.github.io/saa-non-cookie-storage/"
+ },
+ "savedata": {
+  "title": "Save Data API",
+  "url": "https://wicg.github.io/savedata/"
+ },
+ "scheduling-apis": {
+  "title": "Prioritized Task Scheduling",
+  "url": "https://wicg.github.io/scheduling-apis/"
+ },
+ "screen-capture": {
+  "title": "Screen Capture",
+  "url": "https://w3c.github.io/mediacapture-screen-share/"
+ },
+ "screen-orientation": {
+  "title": "Screen Orientation",
+  "url": "https://w3c.github.io/screen-orientation/"
+ },
+ "screen-wake-lock": {
+  "title": "Screen Wake Lock API",
+  "url": "https://w3c.github.io/screen-wake-lock/"
+ },
+ "scroll-animations": {
+  "title": "Scroll-driven Animations Module Level 1",
+  "url": "https://drafts.csswg.org/scroll-animations-1/"
+ },
+ "scroll-to-text-fragment": {
+  "title": "URL Fragment Text Directives",
+  "url": "https://wicg.github.io/scroll-to-text-fragment/"
+ },
+ "secure-payment-confirmation": {
+  "title": "Secure Payment Confirmation",
+  "url": "https://w3c.github.io/secure-payment-confirmation/"
+ },
+ "selection-api": {
+  "title": "Selection API",
+  "url": "https://w3c.github.io/selection-api/"
+ },
+ "serial": {
+  "title": "WebSerial Standard",
+  "url": "https://serial.spec.whatwg.org/"
+ },
+ "server-timing": {
+  "title": "Server Timing",
+  "url": "https://w3c.github.io/server-timing/"
+ },
+ "service-workers": {
+  "title": "Service Workers Nightly",
+  "url": "https://w3c.github.io/ServiceWorker/"
+ },
+ "shape-detection-api": {
+  "title": "Accelerated Shape Detection in Images",
+  "url": "https://wicg.github.io/shape-detection-api/"
+ },
+ "soft-navigations": {
+  "title": "Soft Navigations and Interaction Contentful Paint",
+  "url": "https://wicg.github.io/soft-navigations/"
+ },
+ "speech-api": {
+  "title": "Web Speech API",
+  "url": "https://webaudio.github.io/web-speech-api/"
+ },
+ "storage-access": {
+  "title": "The Storage Access API",
+  "url": "https://privacycg.github.io/storage-access/"
+ },
+ "storage-buckets": {
+  "title": "Storage Buckets API",
+  "url": "https://wicg.github.io/storage-buckets/"
+ },
+ "storage": {
+  "title": "Storage Standard",
+  "url": "https://storage.spec.whatwg.org/"
+ },
+ "streams": {
+  "title": "Streams Standard",
+  "url": "https://streams.spec.whatwg.org/"
+ },
+ "svg-animations": {
+  "title": "SVG Animations",
+  "url": "https://svgwg.org/specs/animations/"
+ },
+ "svg-paths": {
+  "title": "SVG Paths",
+  "url": "https://svgwg.org/specs/paths/"
+ },
+ "testutils": {
+  "title": "Test Utils Standard",
+  "url": "https://testutils.spec.whatwg.org/"
+ },
+ "text-detection-api": {
+  "title": "Accelerated Text Detection in Images",
+  "url": "https://wicg.github.io/shape-detection-api/text.html"
+ },
+ "touch-events": {
+  "title": "Touch Events - Level 2",
+  "url": "https://w3c.github.io/touch-events/"
+ },
+ "translation-api": {
+  "title": "Translator and Language Detector APIs",
+  "url": "https://webmachinelearning.github.io/translation-api/"
+ },
+ "trust-token-api": {
+  "title": "Private State Token API",
+  "url": "https://wicg.github.io/trust-token-api/"
+ },
+ "trusted-types": {
+  "title": "Trusted Types",
+  "url": "https://w3c.github.io/trusted-types/dist/spec/"
+ },
+ "ua-client-hints": {
+  "title": "User-Agent Client Hints",
+  "url": "https://wicg.github.io/ua-client-hints/"
+ },
+ "uievents": {
+  "title": "UI Events",
+  "url": "https://w3c.github.io/uievents/"
+ },
+ "url": {
+  "title": "URL Standard",
+  "url": "https://url.spec.whatwg.org/"
+ },
+ "urlpattern": {
+  "title": "URL Pattern Standard",
+  "url": "https://urlpattern.spec.whatwg.org/"
+ },
+ "usb": {
+  "title": "WebUSB API",
+  "url": "https://usb.spec.whatwg.org/"
+ },
+ "user-timing": {
+  "title": "User Timing",
+  "url": "https://w3c.github.io/user-timing/"
+ },
+ "vibration": {
+  "title": "Vibration API",
+  "url": "https://w3c.github.io/vibration/"
+ },
+ "video-rvfc": {
+  "title": "HTMLVideoElement.requestVideoFrameCallback()",
+  "url": "https://wicg.github.io/video-rvfc/"
+ },
+ "virtual-keyboard": {
+  "title": "VirtualKeyboard API",
+  "url": "https://w3c.github.io/virtual-keyboard/"
+ },
+ "wai-aria": {
+  "title": "Accessible Rich Internet Applications (WAI-ARIA) 1.3",
+  "url": "https://w3c.github.io/aria/"
+ },
+ "wasm-js-api": {
+  "title": "WebAssembly JavaScript Interface",
+  "url": "https://webassembly.github.io/spec/js-api/"
+ },
+ "wasm-web-api": {
+  "title": "WebAssembly Web API",
+  "url": "https://webassembly.github.io/spec/web-api/"
+ },
+ "web-animations-2": {
+  "title": "Web Animations Module Level 2",
+  "url": "https://drafts.csswg.org/web-animations-2/"
+ },
+ "web-animations": {
+  "title": "Web Animations Module Level 1",
+  "url": "https://drafts.csswg.org/web-animations-1/"
+ },
+ "web-app-launch": {
+  "title": "Web App Launch Handler API",
+  "url": "https://wicg.github.io/web-app-launch/"
+ },
+ "web-based-payment-handler": {
+  "title": "Web-based Payment Handler API",
+  "url": "https://w3c.github.io/web-based-payment-handler/"
+ },
+ "web-locks": {
+  "title": "Web Locks API",
+  "url": "https://w3c.github.io/web-locks/"
+ },
+ "web-nfc": {
+  "title": "Web NFC",
+  "url": "https://w3c-cg.github.io/web-nfc/"
+ },
+ "web-otp": {
+  "title": "WebOTP API",
+  "url": "https://wicg.github.io/web-otp/"
+ },
+ "web-share": {
+  "title": "Web Share API",
+  "url": "https://w3c.github.io/web-share/"
+ },
+ "webaudio": {
+  "title": "Web Audio API 1.1",
+  "url": "https://webaudio.github.io/web-audio-api/"
+ },
+ "webauthn": {
+  "title": "Web Authentication: An API for accessing Public Key Credentials - Level 3",
+  "url": "https://w3c.github.io/webauthn/"
+ },
+ "webcodecs": {
+  "title": "WebCodecs",
+  "url": "https://w3c.github.io/webcodecs/"
+ },
+ "webcrypto-modern-algos": {
+  "title": "Modern Algorithms in the Web Cryptography API",
+  "url": "https://wicg.github.io/webcrypto-modern-algos/"
+ },
+ "webcrypto": {
+  "title": "Web Cryptography API Level 2",
+  "url": "https://w3c.github.io/webcrypto/"
+ },
+ "webdriver": {
+  "title": "WebDriver",
+  "url": "https://w3c.github.io/webdriver/"
+ },
+ "webextensions-browser-global": {
+  "title": "window.browser",
+  "url": "https://w3c.github.io/webextensions/specification/window.browser.html"
+ },
+ "webextensions": {
+  "title": "Web Extensions",
+  "url": "https://w3c.github.io/webextensions/specification/"
+ },
+ "webgl1": {
+  "title": "WebGL Specification",
+  "url": "https://registry.khronos.org/webgl/specs/latest/1.0/"
+ },
+ "webgl2": {
+  "title": "WebGL 2.0 Specification",
+  "url": "https://registry.khronos.org/webgl/specs/latest/2.0/"
+ },
+ "webgpu": {
+  "title": "WebGPU",
+  "url": "https://gpuweb.github.io/gpuweb/"
+ },
+ "webidl": {
+  "title": "Web IDL Standard",
+  "url": "https://webidl.spec.whatwg.org/"
+ },
+ "webmcp": {
+  "title": "WebMCP",
+  "url": "https://webmachinelearning.github.io/webmcp/"
+ },
+ "webmidi": {
+  "title": "Web MIDI API",
+  "url": "https://webaudio.github.io/web-midi-api/"
+ },
+ "webnn": {
+  "title": "Web Neural Network API",
+  "url": "https://webmachinelearning.github.io/webnn/"
+ },
+ "webrtc-encoded-transform": {
+  "title": "WebRTC Encoded Transform",
+  "url": "https://w3c.github.io/webrtc-encoded-transform/"
+ },
+ "webrtc-extensions": {
+  "title": "WebRTC Extensions",
+  "url": "https://w3c.github.io/webrtc-extensions/"
+ },
+ "webrtc-ice": {
+  "title": "IceTransport Extensions for WebRTC",
+  "url": "https://w3c.github.io/webrtc-ice/"
+ },
+ "webrtc-identity": {
+  "title": "Identity for WebRTC 1.0",
+  "url": "https://w3c.github.io/webrtc-identity/"
+ },
+ "webrtc-priority": {
+  "title": "WebRTC Priority Control API",
+  "url": "https://w3c.github.io/webrtc-priority/"
+ },
+ "webrtc": {
+  "title": "WebRTC: Real-Time Communication in Browsers",
+  "url": "https://w3c.github.io/webrtc-pc/"
+ },
+ "websockets": {
+  "title": "WebSockets Standard",
+  "url": "https://websockets.spec.whatwg.org/"
+ },
+ "webtransport": {
+  "title": "WebTransport",
+  "url": "https://w3c.github.io/webtransport/"
+ },
+ "webvtt": {
+  "title": "WebVTT: The Web Video Text Tracks Format",
+  "url": "https://w3c.github.io/webvtt/"
+ },
+ "webxr-ar-module": {
+  "title": "WebXR Augmented Reality Module - Level 1",
+  "url": "https://immersive-web.github.io/webxr-ar-module/"
+ },
+ "webxr-depth-sensing": {
+  "title": "WebXR Depth Sensing Module",
+  "url": "https://immersive-web.github.io/depth-sensing/"
+ },
+ "webxr-dom-overlays": {
+  "title": "WebXR DOM Overlays Module",
+  "url": "https://immersive-web.github.io/dom-overlays/"
+ },
+ "webxr-gamepads-module": {
+  "title": "WebXR Gamepads Module - Level 1",
+  "url": "https://immersive-web.github.io/webxr-gamepads-module/"
+ },
+ "webxr-hand-input": {
+  "title": "WebXR Hand Input Module - Level 1",
+  "url": "https://immersive-web.github.io/webxr-hand-input/"
+ },
+ "webxr-hit-test": {
+  "title": "WebXR Hit Test Module",
+  "url": "https://immersive-web.github.io/hit-test/"
+ },
+ "webxr-lighting-estimation": {
+  "title": "WebXR Lighting Estimation API Level 1",
+  "url": "https://immersive-web.github.io/lighting-estimation/"
+ },
+ "webxr-plane-detection": {
+  "title": "WebXR Plane Detection Module",
+  "url": "https://immersive-web.github.io/plane-detection/"
+ },
+ "webxr-webgpu-binding": {
+  "title": "WebXR/WebGPU Binding Module - Level 1",
+  "url": "https://immersive-web.github.io/webxr-webgpu-binding/"
+ },
+ "webxr": {
+  "title": "WebXR Device API",
+  "url": "https://immersive-web.github.io/webxr/"
+ },
+ "webxrlayers": {
+  "title": "WebXR Layers API Level 1",
+  "url": "https://immersive-web.github.io/layers/"
+ },
+ "window-controls-overlay": {
+  "title": "Window Controls Overlay",
+  "url": "https://wicg.github.io/window-controls-overlay/"
+ },
+ "window-management": {
+  "title": "Window Management",
+  "url": "https://w3c.github.io/window-management/"
+ },
+ "writing-assistance-apis": {
+  "title": "Writing Assistance APIs",
+  "url": "https://webmachinelearning.github.io/writing-assistance-apis/"
+ },
+ "xhr": {
+  "title": "XMLHttpRequest Standard",
+  "url": "https://xhr.spec.whatwg.org/"
+ },
+ "css-properties": {
+  "title": "CSS properties, in `element.style`",
+  "url": "https://drafts.csswg.org/cssom/#csspropertiesandvalues"
+ }
+}

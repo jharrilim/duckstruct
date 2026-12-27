@@ -1,7 +1,8 @@
 # The `browser` module: every browser API
 
-Status: steps 1 and 2 are done: the language has all it needs, and `browser` has 15 types, written by
-hand. The generator is next (step 3). Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54), as a smaller module
+Status: steps 1 to 3 are done: `browser` is generated, with 7,638 of the 8,932 members there are, and
+[a page](../../site/src/content/docs/docs/reference/browser-apis.md) counts them. What those left out
+need is next (step 4). Asked for in [#54](https://github.com/jharrilim/duckstruct/issues/54), as a smaller module
 (see [What #54 asks for](#what-54-asks-for)).
 
 ## Goal
@@ -145,11 +146,18 @@ This is the syntax, for good:
   would have to be made from `null` deep in a value of the browser's.
 - A name declared twice is an error. Several signatures for one name are step 4's.
 
-`browser`'s source is the generated file of these. It would be some 700 KB, so it isn't parsed whole: an
-index made with it says where each name is, and a type is parsed the first time the checker needs
-it. The hint for a name that isn't defined (`stdlib_module_exporting`) reads every module whole
-now, so it has to use the index too. And the Playground carries the standard library's source: its
-download would grow by those 700 KB before compression, unless `browser` is fetched apart.
+`browser`'s source is the generated file of these, `crates/std/browser/browser.ds`: 460 KB. It isn't
+parsed whole. Each member is on a line of its own, so finding a type takes no parser, and **a program is
+given the part of it that its words can reach** (`excerpt`, in `crates/std/src/browser.rs`): the types
+it names, and those that the members it names lead to, each with only those members. `document.title`
+is two lines of `Document`, and what `Document` inherits from. A member whose name is nowhere in the
+program can't be one it uses. That was simpler than an index beside the file and types parsed as the
+checker asks for them, and nothing after the parser had to change.
+
+- A name that's wrong isn't in the part, so the error that says what was meant asks the whole file for
+  the type's members.
+- The hint for a name that isn't defined asks it too.
+- The Playground's download has the file in it: 88 KB compressed.
 
 A program can write such a block too, for what's a global in the page. What it can't yet do is say
 which package something comes from (step 6). Its docs wait for that.
@@ -160,10 +168,11 @@ which package something comes from (step 6). Its docs wait for that.
 were the other choice.) Types keep theirs, which start with a capital as Duckstruct's do:
 `HTMLElement`, `URL`.
 
-- **One rule makes them all.** A capital starts a word, a run of capitals is one word, and so is `2D`:
-  `inner_html`, `get_element_by_id`, `create_object_url`, `tex_image_2d`. Tried on all 5,062 names of
-  members and options, it changes 3,442, and no type gets two members of one name, inherited ones
-  included. Six are spelled by hand: `getBBox` is `get_bbox`, not `get_b_box`. One that's all small
+- **Constants keep their capitals**: `gl.COLOR_BUFFER_BIT`. In small letters 28 of WebGL's would be the
+  names of its methods (`VIEWPORT` and `viewport`).
+- **One rule makes the rest.** A capital starts a word, a run of capitals is one word, and so is `2D`:
+  `inner_html`, `get_element_by_id`, `create_object_url`, `tex_image_2d`.
+  No type gets two members of one name, inherited ones included, which the generator checks. Twelve are spelled by hand: `getBBox` is `get_bbox`, not `get_b_box`. One that's all small
   letters stays so: `onclick`.
 - **CSS properties too**: `el.style.background_color`. None of the 840 clash.
 - **What's in quotes is the browser's**: events, tags, attributes and enums.
@@ -320,28 +329,30 @@ One page, `site/src/content/docs/docs/reference/browser-apis.md`, **generated, n
 status kept by hand wouldn't stay right, with 8,200 members and more in each release of the IDL.
 It has a row for each API:
 
-| API | Members | Declared | In browsers | Tested | |
-|---|--:|--:|--:|--:|---|
-| DOM | 509 | 0 | 0 | 0 | Not started |
-| HTML | 1,590 | 0 | 0 | 0 | Not started |
-| Fetch | 49 | 0 | 0 | 0 | Not started |
-| Web Audio | 214 | 0 | 0 | 0 | Not started |
-
-(That's today's, for four of them.) Each column is counted, not claimed:
+Each column is counted, not claimed:
 
 - **Declared**: a program can use it, and its types are checked. From the generated declarations.
 - **In browsers**: it's there in Chromium, Firefox and WebKit. A script opens each and looks.
 - **Tested**: a program in `tests/browser` uses it, and does what's expected. The checker knows which
   members a program uses, so the tests say which these are.
-- **Left out**: each with its reason, from `crates/std/browser/left-out.toml`, the one file written by
-  hand. Under the table.
+- **Waits for**: why the others aren't declared, and how many each reason holds back. One left out for good
+  is listed in `tools/browser/by-hand.mjs`, with everything else the definitions don't say.
 
-An API is **Working** once a test uses it, and **Complete** once every member is declared, or left out
+An API with something declared is **Declared**. It is **Working** once a test uses it, and **Complete** once every member is declared, or left out
 with a reason, and what MDN says all three browsers have was found in them. `cargo test` fails if
 the page isn't what the generator would write.
 
-Updating to a new version of the IDL is then one command, and a diff to read: what's new in the
-platform shows up as members not declared.
+It's made in four parts, all in `tools/browser`, and `runt browser-apis` runs them:
+
+| | Reads | Writes |
+|---|---|---|
+| `generate.mjs` | the W3C's definitions, and MDN's data | `browser.ds`, and `members.tsv`: every member, with what became of it |
+| `look.mjs` | `members.tsv` | `found.tsv`: which browsers have each |
+| `cargo test --test browser_apis` | the programs in `tests/browser` | `tested.txt`: the members the checker sees them use |
+| `page.mjs` | those three | the page |
+
+The last two are checked by `cargo test`, and need no packages. Updating to a new version of the IDL is one
+command, and a diff to read: what's new in the platform shows up as members not declared.
 
 ## Steps
 
@@ -363,14 +374,21 @@ Each is useful, and can be merged, without the next.
    program like it has. The syntax is decided (decision 2): after this it's in thousands of
    generated lines.
    A trait can't be implemented for a browser type yet, and a browser method can't be a value.
-3. **The generator, and the page that tracks it.** `tools/browser` (Node, only to update it) writes the
-   declarations, the index and the page. Members needing what isn't built yet are left out, with
-   that as the reason, so the page says what to build next.
-   *Done when* everything step 2 can express is declared and looked for in three browsers, and a
-   page using one type compiles within 5 ms of one without `browser`.
-4. **The rest of the table in decision 5**, by how many members each brings: options objects and
-   enums, promises and `BrowserError`, events' and elements' types by name, `JsValue`, unions and
-   overloads, lists, buffers.
+3. **The generator, and the page that tracks it. Done.** 7,638 of the 8,932 members are declared (777 are
+   CSS's properties), 578 of them without some of what they can take: an argument that can be left out
+   is, where it can't be written yet. 5,153 were found in all three browsers, and 4,732 of those are
+   declared. Of what MDN says all three have, 86% was found: most of the rest is WebGPU, WebRTC and the
+   like, which WebKitGTK (it stands in for Safari) or Firefox on Linux is built without.
+   A page that uses one type compiles in 2 ms more than a program without `browser`, and the example at
+   the top in 5 ms more, channels and all.
+   Two things that step 4 has are here already, as the syntax could say them: the type of an event by its
+   name, and of an element by its tag. The names in the page are what elements are sent (`click` is a
+   `PointerEvent`); anywhere else a name with different events for different things is what they
+   have in common.
+4. **The rest of the table in decision 5**, by how many members each brings, which the page counts:
+   options objects, and enums checked where they're written; promises and `BrowserError`; `JsValue`;
+   the other signatures of an overloaded method; lists that can be looped over; buffers; values on a type.
+   And hover with the browser's own name, a link to MDN, and which browsers have it.
    *Done when* nothing is left out for want of a type.
 5. **Tests, an area at a time.** All of it is declared by now: this is showing that it works. A
    first division, by specification:

@@ -17,6 +17,7 @@ mod globals;
 mod primitive_methods;
 mod registry;
 
+pub use browser::{members as browser_members, words};
 pub use globals::{
   external_functions_for_backend, external_signatures_for_backend, globals_for_backend,
 };
@@ -158,7 +159,7 @@ pub struct StdlibModule {
   /// The stdlib modules its source `use`s, in the order written.
   pub uses: Vec<String>,
   /// The module's duckstruct source, for showing its lines in errors.
-  pub source: &'static str,
+  pub source: std::borrow::Cow<'static, str>,
 }
 
 /// Declarative registry for the duckstruct stdlib. Expands to the per-module
@@ -454,7 +455,19 @@ pub fn load_stdlib_module(name: &str, backend: Backend) -> Result<StdlibModule, 
     name: descriptor.name.to_string(),
     uses: registry::module_uses(&syntax),
     syntax,
-    source: descriptor.source_for(backend),
+    source: descriptor.source_for(backend).into(),
+  })
+}
+
+/// The `browser` module as a program with these words needs it, which is a small part of what
+/// there is (see `browser.rs`). All of it is [`load_stdlib_module`]'s.
+pub fn load_browser_for(program: &std::collections::HashSet<&str>) -> Result<StdlibModule, String> {
+  let source = browser::excerpt(program);
+  Ok(StdlibModule {
+    name: browser::DESCRIPTOR.name.to_string(),
+    uses: Vec::new(),
+    syntax: registry::parsed(browser::DESCRIPTOR.name, &source)?,
+    source: source.into(),
   })
 }
 
@@ -486,7 +499,8 @@ pub fn stdlib_module_exporting(name: &str) -> Option<&'static str> {
   static EXPORTS: std::sync::OnceLock<Vec<(String, &'static str)>> = std::sync::OnceLock::new();
   let exports = EXPORTS.get_or_init(|| {
     let mut out = Vec::new();
-    for m in MODULES.iter() {
+    // (`browser` has an index of its own, and is a lot to read.)
+    for m in MODULES.iter().filter(|m| m.name != "browser") {
       let Ok(module) = registry::build_module_hir(m, Backend::Llvm, MODULES) else {
         continue;
       };
@@ -510,6 +524,7 @@ pub fn stdlib_module_exporting(name: &str) -> Option<&'static str> {
     .iter()
     .find(|(n, _)| n == name)
     .map(|(_, module)| *module)
+    .or_else(|| browser::declares(name).then_some("browser"))
 }
 
 #[cfg(test)]

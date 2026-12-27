@@ -4,3 +4,4 @@
 tests/**/output/
 
 /site/src/wasm/
+/tools/browser/node_modules/

@@ -26,6 +26,17 @@ Run the JavaScript program tests in a page of a headless Chrome or Chromium, whi
 cargo test --test programs browser:: "$@"
 ```
 
+## Browser-apis
+
+Write what the `browser` module declares, and the page that says how much of each browser API works (`docs/design/browser.md`). After a change to `tools/browser`, or to the programs in `tests/browser`. Needs Node. Browsers to look in are given by name, and one that isn't keeps what was found in it before: `runt browser-apis -- chromium=/usr/bin/chromium firefox=/usr/bin/firefox webkit=/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser`.
+
+```bash
+set -euo pipefail
+(cd tools/browser && npm ci --ignore-scripts && node generate.mjs)
+if [[ $# -gt 0 ]]; then node tools/browser/look.mjs "$@"; fi
+DS_UPDATE=1 cargo test -q --test browser_apis
+```
+
 ## Lint
 
 Check formatting and run clippy on the workspace.

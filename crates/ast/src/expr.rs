@@ -1364,6 +1364,16 @@ impl ObjectFieldAccess {
       .to_string()
   }
 
+  /// For a property that's set, `object.field = value`: that as a call given `value`.
+  pub fn set_as_call(&self) -> FunctionCall {
+    let node = self.0.parent().unwrap_or_else(|| self.0.clone());
+    let value = node.children().filter_map(Expr::cast).last();
+    FunctionCall {
+      node,
+      in_order: Some(value.into_iter().collect()),
+    }
+  }
+
   /// Where the field's (or method's) name is written: `area` in `c.area()`.
   pub fn field_span(&self) -> Option<TextRange> {
     let key = self

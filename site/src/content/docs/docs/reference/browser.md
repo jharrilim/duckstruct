@@ -14,8 +14,9 @@ use browser::{ document, window, Element }
 
 **Backends:** JavaScript only. See [Targets](../../cli/#targets) and [In a page](../../cli/#in-a-page).
 
-This is the start of it: the types below. The rest of what browsers have (`fetch`, the canvas, storage
-and so on) isn't here yet.
+It has what browsers' own specifications define: some 1,000 types, with over 7,000 properties, methods and
+constants. [Browser APIs](../browser-apis/) lists each API, with how much of it is here and how much
+of that is tested. What's missing is mostly what gives a promise or takes options, `fetch` among it.
 
 ```duckstruct
 use browser::{ document }
@@ -37,33 +38,27 @@ while true |0| |count| {
 ```
 
 Everything has the name it has in JavaScript, in snake_case: `textContent` is `text_content`, and
-`document.querySelector` is `document.query_selector`. Types keep theirs. So what's written about them
-elsewhere, on [MDN](https://developer.mozilla.org/docs/Web/API) say, is true here, and writing the
-JavaScript name is an error that says the one to use.
+`document.querySelector` is `document.query_selector`. Types and constants keep theirs: `HTMLElement`,
+`gl.COLOR_BUFFER_BIT`. So what's written about them elsewhere, on
+[MDN](https://developer.mozilla.org/docs/Web/API) say, is true here, and writing the JavaScript name is
+an error that says the one to use.
+
+A program has only what it uses: one that sets an element's text has nothing of the rest in its
+JavaScript.
 
 ## Index
 
-### Types
+### Constants
 
 | Name | Description |
 | --- | --- |
-| [`Document`](#document-type) | Holds the page. |
-| [`Element`](#element) | Is one tag of the page, with what's in it. |
-| [`ElementOf`](#elementof) | Says which type of element a tag makes. |
-| [`Event`](#event) | Says that something happened. |
-| [`EventOf`](#eventof) | Says which type of event each name is of. |
-| [`EventTarget`](#eventtarget) | Is anything events are sent to. |
-| [`HTMLButtonElement`](#htmlbuttonelement) | Is a `<button>`. |
-| [`HTMLElement`](#htmlelement) | Is an element of HTML, rather than of a picture in it, say. |
-| [`HTMLInputElement`](#htmlinputelement) | Is an `<input>`. |
-| [`KeyboardEvent`](#keyboardevent) | Says which key was pressed or let go. |
-| [`MouseEvent`](#mouseevent) | Says where the mouse was, and which buttons and keys were held. |
-| [`Node`](#node) | Is anything in the page's tree: the document, an element, or some text. |
-| [`PointerEvent`](#pointerevent) | Says what a mouse, a finger or a pen did. |
-| [`UIEvent`](#uievent) | Is an event of the person using the page. |
-| [`Window`](#window-type) | Is what the page is in: its size, how far it's scrolled, and its dialogs. |
+| [`document`](#document) | Is the page the program is in. |
+| [`window`](#window) | Is the window, or the tab, that the page is in. |
 
-### Constants
+The types are the browser's, and aren't listed here: `use browser::{ HTMLInputElement }` has the one that
+MDN calls `HTMLInputElement`.
+
+## Constants
 
 | Name | Description |
 | --- | --- |
@@ -457,6 +452,9 @@ print("${window.inner_width} by ${window.inner_height}")
 window.add_event_listener("resize", f() = print(window.inner_width))
 ```
 
+What JavaScript has without saying where from is here too: `window.navigator`, `window.local_storage`,
+`window.set_timeout(...)`.
+
 ## Notes
 
 ### Setting a property
@@ -471,8 +469,29 @@ el.id = "greeting"
 el.text_content = "hello"
 ```
 
+CSS's properties are set the same way, on an element's `style`: `el.style.background_color = "gold"`.
+
 Only a browser object has properties that can be set. The language's own values never change: for a
 struct's or an object's, [make another](../../syntax/) with `{ ...point, x: 1 }`.
+
+### Making one
+
+`new URL(text)` is `URL::new(text)`, and `URL.canParse(text)`, a function of the type's own, is
+`URL::can_parse(text)`:
+
+```duckstruct
+use browser::{ URL, Event }
+
+print(URL::new("https://example.com/a?b=1").pathname)   // /a
+print(Event::new("saved").type)                         // saved
+```
+
+What a page is given by name is a type of its own: `document.create_element("canvas")` is an
+`HTMLCanvasElement`. With a name the checker doesn't know, it's an `HTMLElement`.
+
+### Numbers
+
+Whole numbers are `i32` or `u32`. Those of 64 bits are `f64`, as JavaScript has them.
 
 ### What may not be there
 
@@ -509,7 +528,8 @@ implemented for a browser type: make a struct that has the object, and implement
 ### Handlers
 
 A function given to `add_event_listener` is called with the event, whose type is known from the name.
-It can leave the event out, and it can `await`.
+It can leave the event out, and it can `await`. A name the checker doesn't know, or that different things
+send different events for, is an `Event`: find which it is with `is`.
 
 A handler can't change a variable, so it sends what happened on a
 [channel](../task/#channel), and one loop has the state, as in the example at the top. Write that
@@ -517,6 +537,16 @@ as a `while`: a function that ends by awaiting itself keeps every round of it in
 
 Two things have to be done in the handler, as the browser looks right after it: `prevent_default()` and
 `stop_propagation()`.
+
+A property like `onclick` holds a function, or `Option::None` for none:
+
+```duckstruct
+use browser::{ document }
+
+let el = document.create_element("button")
+el.onclick = f(e) = print(e.client_x)
+el.onclick = Option::None
+```
 
 `remove_event_listener` takes the function that was given, by its name:
 
@@ -551,6 +581,7 @@ more than the number of characters before it.
 
 ## See also
 
+- [Browser APIs](../browser-apis/): how much of each there is.
 - [In a page](../../cli/#in-a-page): loading the program, and what stops it.
 - [`task`](../task/): channels, for what handlers send.
 - [`time`](../time/), [`websocket`](../websocket/), [`url`](../url/), [`json`](../json/): what works in a page and

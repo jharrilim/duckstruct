@@ -116,7 +116,8 @@ fn stdlib_mistakes(
   let checked = CheckedModules::new(backend, cache);
   deps.iter().filter(|m| m.file.uri.is_none()).find_map(|m| {
     let name = m.file.path.strip_prefix("std::")?;
-    if checked.without_mistakes(name) {
+    // (`browser` is only declarations, and too many to check for this.)
+    if name == "browser" || checked.without_mistakes(name) {
       return None;
     }
     let Some((source, mistaken)) = duckstruct_std::stdlib_module_mistakes(name, backend) else {
@@ -526,6 +527,7 @@ impl Compiler {
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
     tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
+    tycheck.host_names = Some(duckstruct_std::browser_members);
     tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if tycheck.diagnostics.has_errors() {
@@ -612,6 +614,7 @@ impl Compiler {
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
     tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
+    tycheck.host_names = Some(duckstruct_std::browser_members);
     tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if tycheck.diagnostics.has_errors() {
@@ -1196,6 +1199,7 @@ impl Compiler {
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
     tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
+    tycheck.host_names = Some(duckstruct_std::browser_members);
     tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if tycheck.diagnostics.has_errors() {

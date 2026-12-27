@@ -6737,6 +6737,26 @@ mod bitwise {
   }
 
   #[test]
+  fn a_literal_in_a_generic_struct_is_the_type_asked_for() {
+    let pair = "struct P<T> { x: T }\n";
+    let ok = [
+      "let a: P<f32> = P { x: 1 }",
+      "let a: P<P<u8>> = P { x: P { x: 3 } }",
+      "f g(p: P<u16>) = p.x\nlet a = g(P { x: 1 })",
+    ];
+    for program in ok {
+      assert_eq!(errors(&format!("{pair}{program}")), Vec::<String>::new());
+    }
+    assert_eq!(
+      errors(&format!("{pair}let a: P<u8> = P {{ x: 300 }}")),
+      vec!["`300` doesn't fit in a `u8`"]
+    );
+    // One that's an `i32` already isn't a literal.
+    let named = errors(&format!("{pair}let n = 1i32\nlet a: P<u8> = P {{ x: n }}"));
+    assert_eq!(named.len(), 1, "{named:?}");
+  }
+
+  #[test]
   fn radix_literals_are_checked() {
     assert_eq!(errors("let a = 0b102"), vec!["this isn't a `0b` number"]);
     assert_eq!(errors("let a = 0x1f32"), Vec::<String>::new());

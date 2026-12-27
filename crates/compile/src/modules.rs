@@ -304,6 +304,7 @@ fn check_linked_module(
   }
   let mut tycheck = TyCheck::new(hir);
   tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
+  tycheck.host_names = Some(duckstruct_std::browser_members);
   tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
   tycheck.sync_needs_calls = for_js;
   tycheck.versions_values = for_js;
@@ -1011,6 +1012,12 @@ fn parse_modules(
       }
     }
   }
+  if let Err(message) = loader.read_browser(entry) {
+    failed.get_or_insert(LoadError {
+      module: BROWSER.to_string(),
+      message,
+    });
+  }
   Loaded {
     imports,
     modules: loader.modules,
@@ -1214,7 +1221,27 @@ struct Loader<'a> {
   own_checks: Vec<OwnCheck>,
 }
 
+/// The module that's read last, and only as far as the program needs.
+const BROWSER: &str = "browser";
+
 impl Loader<'_> {
+  /// Reads what the program (whose first file is `entry`) can use of `browser`, if it does.
+  fn read_browser(&mut self, entry: &Root) -> Result<(), String> {
+    let Some(at) = self.modules.iter().position(|m| m.name == BROWSER) else {
+      return Ok(());
+    };
+    let entry = entry.syntax().text().to_string();
+    let files = self.modules.iter().map(|m| m.file.source.as_str());
+    let words = files
+      .chain([entry.as_str()])
+      .flat_map(duckstruct_std::words);
+    let browser = duckstruct_std::load_browser_for(&words.collect())?;
+    let module = &mut self.modules[at];
+    module.syntax = browser.syntax;
+    module.file.source = browser.source.into_owned();
+    Ok(())
+  }
+
   /// Loads the modules the file at `current_path` (whose syntax is `ast`) uses, returning
   /// what its paths name.
   fn load_uses(&mut self, current_path: &Path, ast: &Root) -> Result<hir::Imports, String> {
@@ -1234,7 +1261,11 @@ impl Loader<'_> {
       if let Some(name) = self.names.get(&synthetic_path) {
         return Ok(name.clone());
       }
-      let stdlib_module = duckstruct_std::load_stdlib_module(mod_name, self.backend)?;
+      // (What a program needs of `browser` is known once all of the program is read.)
+      let stdlib_module = match mod_name == BROWSER {
+        true => duckstruct_std::load_browser_for(&HashSet::new())?,
+        false => duckstruct_std::load_stdlib_module(mod_name, self.backend)?,
+      };
       // The stdlib modules it uses come first, as a file's do. (Their paths are their
       // names, so it needs no imports of its own.)
       for dep in &stdlib_module.uses {
@@ -1245,7 +1276,7 @@ impl Loader<'_> {
         imports: hir::Imports::default(),
         file: diagnostics::SourceFile {
           path: format!("std::{}", stdlib_module.name),
-          source: stdlib_module.source.to_string(),
+          source: stdlib_module.source.into_owned(),
           uri: None,
         },
         name: stdlib_module.name.clone(),

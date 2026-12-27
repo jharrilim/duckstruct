@@ -711,6 +711,20 @@ impl TyCheck {
         }
       });
     }
+    // A generic struct or a variant written here (`Option::Some { value: 1 }`): its fields.
+    if let TypedExpr::StructInstance { name, args, .. } = self.ty_db.expr(&expr) {
+      let (name, own) = (*name, args.clone());
+      let wanted = required.each().iter().find_map(|m| match m {
+        Ty::Instance(n, args, _) if *n == name && args.len() == own.len() && *args != own => {
+          Some(args.clone())
+        }
+        _ => None,
+      });
+      return match wanted {
+        Some(args) => self.with_type_args(expr, args, span),
+        None => expr,
+      };
+    }
     // An array literal that's here by a name (a parameter it was given for): its elements.
     if let Ty::Array(ArrayTy::Elements(tys)) = &own {
       if !has_literal_to_convert(&own, required) || !self.is_readable_twice(&expr) {
@@ -1140,6 +1154,52 @@ impl TyCheck {
     self.ty_db.alloc(TypedExpr::Object {
       fields,
       ty: Ty::Object(Some(tys)),
+    })
+  }
+
+  /// `expr`, a generic struct's or variant's literal, as one with the type arguments `args`, where
+  /// its fields' values can be of those types: `expr` itself where they can't.
+  fn with_type_args(
+    &mut self,
+    expr: TypedDatabaseIdx,
+    args: Vec<Ty>,
+    span: TextRange,
+  ) -> TypedDatabaseIdx {
+    let TypedExpr::StructInstance { name, fields, .. } = self.ty_db.expr(&expr).clone() else {
+      return expr;
+    };
+    let of = name.rsplit_once("::").map_or(&*name, |(of, _)| of);
+    let params = self.struct_params.get(&*name);
+    let params = params.or_else(|| self.struct_params.get(of));
+    let (Some(params), Some(declared)) = (params, self.struct_fields.get(&*name)) else {
+      return expr;
+    };
+    let bindings: FxIndexMap<String, Ty> = params.iter().cloned().zip(args.clone()).collect();
+    let wanted: Vec<(String, Ty)> = declared
+      .iter()
+      .map(|(field, ty)| (field.clone(), Self::substitute(ty, &bindings)))
+      .collect();
+    let mut made = fields.clone();
+    for (field, ty) in &wanted {
+      if let Some(value) = made.get_mut(field) {
+        let written = *self.settled_literals.get(value).unwrap_or(value);
+        let converted = self.convert_to(written, ty, span);
+        if converted != written {
+          *value = converted;
+        }
+        if !Ty::assignable_from(&self.ty_db.expr(value).ty(), ty) {
+          return expr;
+        }
+      }
+    }
+    if made == fields {
+      return expr;
+    }
+    self.ty_db.alloc(TypedExpr::StructInstance {
+      name,
+      fields: made,
+      args,
+      known: None,
     })
   }
 

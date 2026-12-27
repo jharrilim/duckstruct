@@ -301,7 +301,15 @@ impl TyCheck {
         .map(|(n, t)| (n.clone(), Self::substitute(t, &bindings)));
       // `S { n: 1 }` with `n: f64`: the flexible number is the field's type.
       let typed = match declared_here.as_ref() {
-        Some((_, declared_ty)) => self.convert_to(typed, declared_ty, value_span),
+        Some((_, declared_ty)) => {
+          let converted = self.convert_to(typed, declared_ty, value_span);
+          // The type a parameter was given by the literal itself: where another is asked for
+          // (`let a: Option<u32> = Option::Some { value: 1 }`), it can be that.
+          if converted != typed && !params.is_empty() {
+            self.settled_literals.entry(converted).or_insert(typed);
+          }
+          converted
+        }
         None => typed,
       };
       match declared_here.as_ref() {
