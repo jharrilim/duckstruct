@@ -85,8 +85,6 @@ The user docs are `site/src/content/docs/docs/reference/gfx.md`.
 
 ## Later
 
-- An alpha mask drawn in a colour (`fill_mask`), for text from a font rasteriser
-  ([#41](https://github.com/jharrilim/duckstruct/issues/41)).
 - Images scaled and turned by the transform, with filtering.
 - Gradients, dashed lines, and miter or square joins and caps.
 - Compressed PNG, once there's a `deflate`.

@@ -1,0 +1,521 @@
+use gfx::{ Path, Segment }
+use math::{ Math }
+
+// TrueType fonts: a font file taken apart, and text measured, wrapped and made into a path
+// for `gfx` to fill. Each character is its own glyph, side by side with kerning, which suits
+// Latin, Greek and Cyrillic (docs/design/font.md). Both backends.
+
+// Why a file couldn't be read as a font.
+pub struct FontError { reason: string }
+
+impl Error for FontError {
+  f message(self) = self.reason
+}
+
+// Where a table is in the file, and its length. A table the font doesn't have has length 0.
+struct Table { at: i32, length: i32 }
+
+// `units` is how many of the font's units are as long as a line's size. `pairs` is where each
+// of the pair adjustments that kern is, grouped by lookup, and `kern` where the older table's
+// pairs are, and how many.
+pub opaque struct Font {
+  data: bytes,
+  units: f64,
+  above: f64,
+  below: f64,
+  gap: f64,
+  glyphs: i32,
+  wide: boolean,
+  widths: i32,
+  hmtx: Table,
+  loca: Table,
+  glyf: Table,
+  map: i32,
+  map_format: i32,
+  pairs: [[i32]],
+  kern: Table,
+}
+
+// Reading. A damaged font can point anywhere, so what's outside the file reads as 0.
+
+f __u8(data: bytes, at: i32): i32 = if at >= 0 && at < data.length() { data[at] as i32 } else { 0 }
+f __u16(data: bytes, at: i32): i32 = if at >= 0 && at <= data.length() - 2 { data.read_u16_be(at) as i32 } else { 0 }
+f __i16(data: bytes, at: i32): i32 = if at >= 0 && at <= data.length() - 2 { data.read_i16_be(at) as i32 } else { 0 }
+// Offsets and counts. One too large for any file reads as the largest `i32` there's room to add to.
+f __u32(data: bytes, at: i32): i32 = if at >= 0 && at <= data.length() - 4 {
+  let n = data.read_u32_be(at)
+  if n > 1000000000 { 1000000000 } else { n as i32 }
+} else { 0 }
+
+f __tag(data: bytes, at: i32): string = data.slice(at, at + 4).to_text_lossy()
+
+f __table(data: bytes, start: i32, name: string): Table = {
+  let count = __u16(data, start + 4)
+  let none = Table { at: 0, length: 0 }
+  for i in 0..count |none| |found| {
+    let entry = start + 12 + 16 * i
+    if found.length > 0 || __tag(data, entry) != name { found } else {
+      let at = __u32(data, entry + 8)
+      let length = __u32(data, entry + 12)
+      if at + length <= data.length() { Table { at, length } } else { none }
+    }
+  }
+}
+
+f __failed(reason: string): Result<Font, FontError> = Result::Err { error: FontError { reason } }
+
+// The font in `data`, the bytes of a `.ttf` file. In a collection (`.ttc`), the one at `index`.
+pub f parse(data: bytes, index: i32 = 0): Result<Font, FontError> = {
+  let kind = __tag(data, 0)
+  if kind == "ttcf" {
+    if index < 0 || index >= __u32(data, 8) { __failed("the collection has no font ${index}") }
+    else { __parsed(data, __u32(data, 12 + 4 * index)) }
+  } else if index != 0 { __failed("the file has no font ${index}") }
+  else { __parsed(data, 0) }
+}
+
+f __parsed(data: bytes, start: i32): Result<Font, FontError> = {
+  let kind = __tag(data, start)
+  let table = f(name: string) = __table(data, start, name)
+  let head = table("head")
+  let hhea = table("hhea")
+  let maxp = table("maxp")
+  let hmtx = table("hmtx")
+  let loca = table("loca")
+  let glyf = table("glyf")
+  let cmap = table("cmap")
+  let units = __u16(data, head.at + 18)
+  let missing = for t in [("head", head, 54), ("hhea", hhea, 36), ("maxp", maxp, 6), ("hmtx", hmtx, 4), ("loca", loca, 2), ("glyf", glyf, 0), ("cmap", cmap, 4)]
+    where t.1.length < t.2 || t.1.at == 0 { t.0 }
+  if kind == "OTTO" { __failed("the font's outlines are PostScript (CFF), and only TrueType's can be read") }
+  else if kind == "wOFF" || kind == "wOF2" { __failed("the font is compressed for the web (WOFF)") }
+  else if kind != "true" && data.slice(start, start + 4).to_hex() != "00010000" { __failed("not a TrueType font") }
+  else if missing.length() > 0 { __failed("the font has no whole `" + missing[0] + "` table") }
+  else if units < 16 || units > 16384 { __failed("the font has ${units} units to its size, not 16 to 16384") }
+  else {
+    let (map, map_format) = __map(data, cmap)
+    let widths = __u16(data, hhea.at + 34)
+    let gpos = table("GPOS")
+    // The heights are in `hhea`, unless the font says that those in `OS/2` are the ones to use.
+    let os2 = table("OS/2")
+    let heights = if os2.length >= 74 && (__u16(data, os2.at + 62) >> 7) % 2 == 1 { os2.at + 68 } else { hhea.at + 4 }
+    let pairs = if gpos.length > 0 { __pairs(data, gpos.at) } else { [] }
+    if map == 0 { __failed("the font has no table of Unicode characters") }
+    else if widths == 0 { __failed("the font has no widths") }
+    else {
+      Result::Ok { value: Font {
+        data,
+        units: units as f64,
+        above: __i16(data, heights) as f64,
+        below: 0.0 - (__i16(data, heights + 2) as f64),
+        gap: __i16(data, heights + 4) as f64,
+        glyphs: __u16(data, maxp.at + 4),
+        wide: __i16(data, head.at + 50) != 0,
+        widths,
+        hmtx,
+        loca,
+        glyf,
+        map,
+        map_format,
+        pairs,
+        kern: if pairs.length() > 0 { Table { at: 0, length: 0 } } else { __old_kern(data, table("kern").at) },
+      } }
+    }
+  }
+}
+
+// Which glyph a character is.
+
+// Where the best table of Unicode characters is, and its format: one of every character (12)
+// before one of the first 65,536 (4).
+f __map(data: bytes, cmap: Table): (i32, i32) =
+  for i in 0..__u16(data, cmap.at + 2) |(0, 0)| |best| {
+    let entry = cmap.at + 4 + 8 * i
+    let platform = __u16(data, entry)
+    let encoding = __u16(data, entry + 2)
+    let at = cmap.at + __u32(data, entry + 4)
+    let format = __u16(data, at)
+    let unicode = platform == 0 || platform == 3 && (encoding == 1 || encoding == 10)
+    if unicode && (format == 4 || format == 12) && format > best.1 { (at, format) } else { best }
+  }
+
+// The first of `count` for which `reached` is true, or `count`. It's true of all after it.
+f __first(count: i32, reached: f(i32): boolean): i32 = {
+  let found = while range.0 < range.1 |(0, count)| |range| {
+    let middle = (range.0 + range.1) / 2
+    if reached(middle) { (range.0, middle) } else { (middle + 1, range.1) }
+  }
+  found.0
+}
+
+// The glyph of the character numbered `code`, or 0, the font's "missing" glyph.
+f __glyph(font: Font, code: i32): i32 = {
+  let data = font.data
+  let at = font.map
+  let glyph = if font.map_format == 12 {
+    let count = __u32(data, at + 12)
+    let i = __first(count, f(i) = __u32(data, at + 16 + 12 * i + 4) >= code)
+    let group = at + 16 + 12 * i
+    if i < count && __u32(data, group) <= code { __u32(data, group + 8) + code - __u32(data, group) } else { 0 }
+  } else if code > 65535 { 0 } else {
+    let twice = __u16(data, at + 6)
+    let i = __first(twice / 2, f(i) = __u16(data, at + 14 + 2 * i) >= code)
+    let start = at + 16 + twice + 2 * i
+    let first = __u16(data, start)
+    if i >= twice / 2 || first > code { 0 } else {
+      let delta = __u16(data, start + twice)
+      let offset = __u16(data, start + 2 * twice)
+      let glyph = if offset == 0 { code } else { __u16(data, start + 2 * twice + offset + 2 * (code - first)) }
+      if offset != 0 && glyph == 0 { 0 } else { (glyph + delta) % 65536 }
+    }
+  }
+  if glyph < font.glyphs { glyph } else { 0 }
+}
+
+// How far apart glyphs are.
+
+// Past the last width, each glyph is as wide as that one.
+f __advance(font: Font, glyph: i32): i32 =
+  __u16(font.data, font.hmtx.at + 4 * (if glyph < font.widths { glyph } else { font.widths - 1 }))
+
+// The space to a glyph's left.
+f __bearing(font: Font, glyph: i32): i32 =
+  if glyph < font.widths { __i16(font.data, font.hmtx.at + 4 * glyph + 2) }
+  else { __i16(font.data, font.hmtx.at + 4 * font.widths + 2 * (glyph - font.widths)) }
+
+// Where the pair adjustments that kern Latin, Greek and Cyrillic are in `GPOS`, a group for each lookup.
+f __pairs(data: bytes, gpos: i32): [[i32]] = {
+  let scripts = gpos + __u16(data, gpos + 4)
+  let features = gpos + __u16(data, gpos + 6)
+  let lookups = gpos + __u16(data, gpos + 8)
+  let named = f(name: string) = for i in 0..__u16(data, scripts) where __tag(data, scripts + 2 + 6 * i) == name {
+    scripts + __u16(data, scripts + 6 + 6 * i)
+  }
+  // A script the font says nothing of goes by its default.
+  let of = f(name: string): [i32] = { let own = named(name); if own.length() > 0 { own } else { named("DFLT") } }
+  let languages = for script in ["latn", "grek", "cyrl"].flat_map(of) where __u16(data, script) > 0 { script + __u16(data, script) }
+  let used = languages.flat_map(f(at) = for i in 0..__u16(data, at + 4) { features + 2 + 6 * __u16(data, at + 6 + 2 * i) })
+  let chosen = for entry in used.distinct() where __tag(data, entry) == "kern" { features + __u16(data, entry + 4) }
+  let numbers = chosen.flat_map(f(at) = for i in 0..__u16(data, at + 2) { __u16(data, at + 4 + 2 * i) })
+  let groups = for n in 0..__u16(data, lookups) where numbers.contains(n) {
+    let lookup = lookups + __u16(data, lookups + 2 + 2 * n)
+    let type = __u16(data, lookup)
+    // Type 9 says where a table is that's too far away for a lookup's own offsets.
+    let tables = for i in 0..__u16(data, lookup + 4) {
+      let at = lookup + __u16(data, lookup + 6 + 2 * i)
+      if type == 9 { (__u16(data, at + 2), at + __u32(data, at + 4)) } else { (type, at) }
+    }
+    for t in tables where t.0 == 2 { t.1 }
+  }
+  for g in groups where g.length() > 0 { g }
+}
+
+// The first table of pairs across the page, in the older `kern` table: where, and how many.
+f __old_kern(data: bytes, at: i32): Table = {
+  let none = Table { at: 0, length: 0 }
+  if at == 0 || __u16(data, at) != 0 { none } else {
+    let found = for i in 0..__u16(data, at + 2) |(at + 4, none)| |state| {
+      let table = state.0
+      let across = __u16(data, table + 4) % 8 == 1 && __u8(data, table + 4) == 0
+      let pairs = if across && state.1.length == 0 { Table { at: table + 14, length: __u16(data, table + 6) } } else { state.1 }
+      (table + __u16(data, table + 2), pairs)
+    }
+    found.1
+  }
+}
+
+// Where `glyph` is in a coverage table, or -1.
+f __covered(data: bytes, at: i32, glyph: i32): i32 = {
+  let count = __u16(data, at + 2)
+  if __u16(data, at) == 1 {
+    let i = __first(count, f(i) = __u16(data, at + 4 + 2 * i) >= glyph)
+    if i < count && __u16(data, at + 4 + 2 * i) == glyph { i } else { -1 }
+  } else {
+    let i = __first(count, f(i) = __u16(data, at + 6 + 6 * i) >= glyph)
+    let range = at + 4 + 6 * i
+    if i < count && __u16(data, range) <= glyph { __u16(data, range + 4) + glyph - __u16(data, range) } else { -1 }
+  }
+}
+
+// The class `glyph` is in, or 0 when it's in none.
+f __class(data: bytes, at: i32, glyph: i32): i32 =
+  if __u16(data, at) == 1 {
+    let first = __u16(data, at + 2)
+    if glyph >= first && glyph < first + __u16(data, at + 4) { __u16(data, at + 6 + 2 * (glyph - first)) } else { 0 }
+  } else {
+    let count = __u16(data, at + 2)
+    let i = __first(count, f(i) = __u16(data, at + 6 + 6 * i) >= glyph)
+    if i < count && __u16(data, at + 4 + 6 * i) <= glyph { __u16(data, at + 8 + 6 * i) } else { 0 }
+  }
+
+// How many bytes the adjustments whose bits are in `format` take.
+f __size(format: i32): i32 = for bit in 0..8 |0| |size| size + 2 * ((format >> bit) % 2)
+
+// What a table of pairs adds between two glyphs, if it says anything of them.
+f __adjustment(data: bytes, at: i32, left: i32, right: i32): Option<i32> = {
+  let i = __covered(data, at + __u16(data, at + 2), left)
+  let format = __u16(data, at + 4)
+  let size = __size(format) + __size(__u16(data, at + 6))
+  // The advance comes after the placements, when those are there.
+  let value = f(record: i32): Option<i32> =
+    Option::Some { value: if (format >> 2) % 2 == 1 { __i16(data, record + __size(format % 4)) } else { 0 } }
+  if i < 0 { Option::None } else if __u16(data, at) == 1 {
+    let set = at + __u16(data, at + 10 + 2 * i)
+    let count = __u16(data, set)
+    let n = __first(count, f(n) = __u16(data, set + 2 + (2 + size) * n) >= right)
+    let record = set + 2 + (2 + size) * n
+    if n < count && __u16(data, record) == right { value(record + 2) } else { Option::None }
+  } else {
+    let row = __class(data, at + __u16(data, at + 8), left)
+    let column = __class(data, at + __u16(data, at + 10), right)
+    let columns = __u16(data, at + 14)
+    if row < __u16(data, at + 12) && column < columns { value(at + 16 + size * (row * columns + column)) } else { Option::None }
+  }
+}
+
+// What's added between two glyphs. In each lookup, the first table with the pair says.
+f __kerning(font: Font, left: i32, right: i32): i32 = {
+  let data = font.data
+  let modern = for tables in font.pairs |0| |sum| {
+    let none: Option<i32> = Option::None
+    let found = for at in tables |none| |found| match found {
+      Option::Some { value } => found,
+      Option::None => __adjustment(data, at, left, right),
+    }
+    match found { Option::Some { value } => sum + value, Option::None => sum }
+  }
+  if font.kern.length == 0 { modern } else {
+    let i = __first(font.kern.length, f(i) = {
+      let l = __u16(data, font.kern.at + 6 * i)
+      l > left || l == left && __u16(data, font.kern.at + 6 * i + 2) >= right
+    })
+    let pair = font.kern.at + 6 * i
+    if i < font.kern.length && __u16(data, pair) == left && __u16(data, pair + 2) == right { __i16(data, pair + 4) } else { 0 }
+  }
+}
+
+// A character placed on its line: its glyph (-1 for one that isn't drawn), and where it
+// starts and ends, in the font's units.
+struct Placed { glyph: i32, from: f64, to: f64 }
+
+// `chars` side by side, kerned. Control characters take no room.
+f __placed(font: Font, chars: [string]): [Placed] =
+  for c in chars |[]| |all| {
+    let code = c.code() as i32
+    let last = if all.length() > 0 { all[all.length() - 1] } else { Placed { glyph: -1, from: 0.0, to: 0.0 } }
+    if code < 32 || code >= 127 && code < 160 { all.push(Placed { glyph: -1, from: last.to, to: last.to }) } else {
+      let glyph = __glyph(font, code)
+      let from = last.to + (if last.glyph < 0 { 0.0 } else { __kerning(font, last.glyph, glyph) as f64 })
+      all.push(Placed { glyph, from, to: from + (__advance(font, glyph) as f64) })
+    }
+  }
+
+// Outlines.
+
+// A point of an outline, and whether the outline goes through it or only bends towards it.
+struct Point { x: f64, y: f64, on: boolean }
+
+// Where a glyph's outline is, and its length: 0 when there's nothing to draw.
+f __outline(font: Font, glyph: i32): Table = {
+  let at = f(i: i32): i32 = if font.wide { __u32(font.data, font.loca.at + 4 * i) } else { 2 * __u16(font.data, font.loca.at + 2 * i) }
+  if glyph < 0 || glyph >= font.glyphs || (glyph + 2) * (if font.wide { 4 } else { 2 }) > font.loca.length { Table { at: 0, length: 0 } } else {
+    let from = at(glyph)
+    let to = at(glyph + 1)
+    if to - from < 12 || to > font.glyf.length { Table { at: 0, length: 0 } } else { Table { at: font.glyf.at + from, length: to - from } }
+  }
+}
+
+// The closed outlines of a glyph, in the font's units, y going up.
+f __contours(font: Font, glyph: i32, depth: i32): [[Point]] = {
+  let outline = __outline(font, glyph)
+  let count = __i16(font.data, outline.at)
+  if outline.length == 0 { [] }
+  else if count >= 0 { __simple(font.data, outline, count) }
+  else if depth > 5 { [] }
+  else { __composite(font, outline, depth) }
+}
+
+struct Flags { at: i32, all: [i32] }
+struct Along { at: i32, value: i32, all: [i32] }
+
+// One coordinate of every point: each is how far it is from the last point's, in a byte
+// (`short`, with `same` as its sign), or two bytes, or left out when it's 0 (`same`).
+f __coordinates(data: bytes, from: i32, flags: [i32], short: i32, same: i32): Along =
+  for flag in flags |Along { at: from, value: 0, all: [] }| |state| {
+    let is_short = (flag >> short) % 2 == 1
+    let is_same = (flag >> same) % 2 == 1
+    let step = if is_short { if is_same { __u8(data, state.at) } else { 0 - __u8(data, state.at) } }
+      else if is_same { 0 } else { __i16(data, state.at) }
+    let value = state.value + step
+    Along { at: state.at + (if is_short { 1 } else if is_same { 0 } else { 2 }), value, all: state.all.push(value) }
+  }
+
+f __simple(data: bytes, outline: Table, count: i32): [[Point]] = {
+  let end = outline.at + outline.length
+  let ends = for i in 0..count { __u16(data, outline.at + 10 + 2 * i) }
+  let points = if count > 0 { ends[count - 1] + 1 } else { 0 }
+  let instructions = outline.at + 10 + 2 * count
+  let start = instructions + 2 + __u16(data, instructions)
+  // Bit 3 of a flag says that the next byte is how many more points have it.
+  let flags = while state.all.length() < points && state.at < end |Flags { at: start, all: [] }| |state| {
+    let flag = __u8(data, state.at)
+    if (flag >> 3) % 2 == 0 { Flags { at: state.at + 1, all: state.all.push(flag) } } else {
+      let more = __u8(data, state.at + 1)
+      Flags { at: state.at + 2, all: for _ in 0..more + 1 |state.all| |all| all.push(flag) }
+    }
+  }
+  if flags.all.length() < points { [] } else {
+    let xs = __coordinates(data, flags.at, flags.all, 1, 4)
+    let ys = __coordinates(data, xs.at, flags.all, 2, 5)
+    for i in 0..count {
+      for n in (if i == 0 { 0 } else { ends[i - 1] + 1 })..(if ends[i] < points { ends[i] + 1 } else { points }) {
+        Point { x: xs.all[n] as f64, y: ys.all[n] as f64, on: flags.all[n] % 2 == 1 }
+      }
+    }
+  }
+}
+
+struct Parts { at: i32, more: boolean, all: [[[Point]]] }
+
+// A glyph made of others (`é` of `e` and an accent), each moved, and maybe scaled or turned.
+f __composite(font: Font, outline: Table, depth: i32): [[Point]] = {
+  let data = font.data
+  let end = outline.at + outline.length
+  let parts = while state.more && state.at < end |Parts { at: outline.at + 10, more: true, all: [] }| |state| {
+    let flags = __u16(data, state.at)
+    let has = f(bit: i32): boolean = (flags >> bit) % 2 == 1
+    let glyph = __u16(data, state.at + 2)
+    let at = state.at + 4
+    let small = f(at: i32): f64 = { let n = __u8(data, at); (if n > 127 { n - 256 } else { n }) as f64 }
+    // Without bit 1, they're points to put together rather than distances: rare, and left as they are.
+    let (dx, dy) = if !has(1) { (0.0, 0.0) } else if has(0) { (__i16(data, at) as f64, __i16(data, at + 2) as f64) } else { (small(at), small(at + 1)) }
+    let sizes = at + (if has(0) { 4 } else { 2 })
+    let part = f(i: i32): f64 = (__i16(data, sizes + 2 * i) as f64) / 16384.0
+    let (a, b, c, d) = if has(3) { (part(0), 0.0, 0.0, part(0)) }
+      else if has(6) { (part(0), 0.0, 0.0, part(1)) }
+      else if has(7) { (part(0), part(1), part(2), part(3)) }
+      else { (1.0, 0.0, 0.0, 1.0) }
+    let moved = for contour in __contours(font, glyph, depth + 1) {
+      for p in contour { Point { x: a * p.x + c * p.y + dx, y: b * p.x + d * p.y + dy, on: p.on } }
+    }
+    Parts { at: sizes + (if has(3) { 2 } else if has(6) { 4 } else if has(7) { 8 } else { 0 }), more: has(5), all: state.all.push(moved) }
+  }
+  parts.all.flatten()
+}
+
+// An outline as a path, `scale` times as large, with (0, 0) at `x`, `y`, and y going down.
+// Between two points it only bends towards, it goes through the middle.
+f __segments(points: [Point], x: f64, y: f64, scale: f64): [Segment] = {
+  let n = points.length()
+  if n < 3 { [] } else {
+    let middle = f(p: Point, q: Point): Point = if q.on { q } else { Point { x: (p.x + q.x) / 2.0, y: (p.y + q.y) / 2.0, on: true } }
+    let start = if points[0].on { points[0] } else { middle(points[0], points[n - 1]) }
+    let first = Segment::Move { x: x + start.x * scale, y: y - start.y * scale }
+    let steps = for i in (if points[0].on { 1 } else { 0 })..(if points[0].on { n + 1 } else { n }) |[first]| |all| {
+      let p = points[i % n]
+      if !p.on {
+        let to = middle(p, points[(i + 1) % n])
+        all.push(Segment::Quad { cx: x + p.x * scale, cy: y - p.y * scale, x: x + to.x * scale, y: y - to.y * scale })
+      } else if points[(i + n - 1) % n].on {
+        all.push(Segment::Line { x: x + p.x * scale, y: y - p.y * scale })
+      } else { all }
+    }
+    steps.push(Segment::Close)
+  }
+}
+
+struct Joining { part: i32, at: i32, all: [Segment] }
+
+// The parts one after another, in one loop, so that JavaScript adds to the array in place.
+f __all_of(parts: [[Segment]]): [Segment] = {
+  let joined = while state.part < parts.length() |Joining { part: 0, at: 0, all: [] }| |state| {
+    let part = parts[state.part]
+    if state.at < part.length() { Joining { part: state.part, at: state.at + 1, all: state.all.push(part[state.at]) } }
+    else { Joining { part: state.part + 1, at: 0, all: state.all } }
+  }
+  joined.all
+}
+
+// Wrapping.
+
+// Where the pieces of a line that can't be broken are: words, and as much of a word as fits
+// when it's too long for a line of its own.
+struct Words { from: i32, all: [(i32, i32)] }
+
+f __words(chars: [string], placed: [Placed], width: f64): [(i32, i32)] = {
+  let n = chars.length()
+  let words = for i in 0..n + 1 |Words { from: 0, all: [] }| |state| {
+    if i == n || chars[i] == " " {
+      Words { from: i + 1, all: if i > state.from { state.all.push((state.from, i)) } else { state.all } }
+    } else if i > state.from && placed[i].to - placed[state.from].from > width {
+      Words { from: i, all: state.all.push((state.from, i)) }
+    } else { state }
+  }
+  words.all
+}
+
+struct Wrapped { from: i32, to: i32, lines: [string] }
+
+// One line of text, cut into lines at most `width` of the font's units wide.
+f __wrapped(font: Font, text: string, width: f64): [string] = {
+  let chars = text.chars()
+  let placed = __placed(font, chars)
+  let line = f(from: i32, to: i32): string = chars.slice(from, to).join("")
+  // The spaces at the start stay, and those where a line is broken go.
+  let state = for word in __words(chars, placed, width) |Wrapped { from: 0, to: 0, lines: [] }| |state| {
+    if state.to == 0 || placed[word.1 - 1].to - placed[state.from].from <= width { Wrapped { from: state.from, to: word.1, lines: state.lines } }
+    else { Wrapped { from: word.0, to: word.1, lines: state.lines.push(line(state.from, state.to)) } }
+  }
+  state.lines.push(line(state.from, state.to))
+}
+
+trait Lettering {
+  // How far above the baseline the font's letters go, at `size`.
+  f ascent(self, size: number): f64;
+  // How far below the baseline they go.
+  f descent(self, size: number): f64;
+  // How far each baseline is below the last.
+  f line_height(self, size: number): f64;
+  // Whether the font has a glyph for `char`.
+  f has(self, char: string): boolean;
+  // How wide `text` is: its widest line.
+  f width(self, text: string, size: number): f64;
+  // The outlines of `text`, its first line's baseline starting at `x`, `y`.
+  f path(self, text: string, size: number, x: number, y: number): Path;
+  // `text` cut into lines at most `width` wide.
+  f wrap(self, text: string, size: number, width: number): [string];
+}
+
+impl Lettering for Font {
+  f ascent(self, size: number): f64 = self.above * (size as f64) / self.units
+  f descent(self, size: number): f64 = self.below * (size as f64) / self.units
+  f line_height(self, size: number): f64 = (self.above + self.below + self.gap) * (size as f64) / self.units
+  f has(self, char: string): boolean = char.length() == 1 && __glyph(self, char.code() as i32) != 0
+  f width(self, text: string, size: number): f64 = {
+    let widest = for line in text.split("\n") |0.0| |most| {
+      let placed = __placed(self, line.chars())
+      if placed.length() == 0 { most } else { most.max(placed[placed.length() - 1].to) }
+    }
+    widest * (size as f64) / self.units
+  }
+  f path(self, text: string, size: number, x: number, y: number): Path = {
+    let scale = (size as f64) / self.units
+    let lines = for (i, line) in text.split("\n").enumerate() {
+      let baseline = (y as f64) + (i as f64) * self.line_height(size)
+      let glyphs = for p in __placed(self, line.chars()) where p.glyph >= 0 {
+        let contours = __contours(self, p.glyph, 0)
+        // The font says how much space is to the glyph's left, which isn't always where it was drawn.
+        let outline = __outline(self, p.glyph)
+        let shift = if outline.length == 0 { 0 } else { __bearing(self, p.glyph) - __i16(self.data, outline.at + 2) }
+        let left = (x as f64) + (p.from + (shift as f64)) * scale
+        __all_of(for c in contours { __segments(c, left, baseline, scale) })
+      }
+      __all_of(glyphs)
+    }
+    Path { segments: __all_of(lines) }
+  }
+  f wrap(self, text: string, size: number, width: number): [string] = {
+    let units = (width as f64) * self.units / (size as f64)
+    text.split("\n").flat_map(f(line) = __wrapped(self, line, units))
+  }
+}

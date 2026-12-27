@@ -1,0 +1,151 @@
+-- heights
+750.0
+250.0
+1000.0
+16
+-- widths, with kerning
+ 0.0,   250.0, A 600.0, V 600.0, o 600.0, AV 1100.0, VA 1200.0, VV 1200.0, Vo 1150.0, Vó 1150.0, ΛV 1000.0, ΛΛ 1200.0, oV 1200.0, AVoV 2250.0, AVo 1650.0
+-- lines, control characters, and what the font doesn't have
+A
+AV
+A 1100.0, 
+ 0.0, A	V 1200.0, Z 600.0, ZZ 1200.0, 😀 900.0, 😀°Λ 2100.0
+true true true true false false false false
+-- outlines
+move 50.0 -700.0
+line 150.0 -700.0
+line 350.0 -140.0
+line 550.0 -700.0
+line 650.0 -700.0
+line 400.0 0.0
+line 300.0 0.0
+line 50.0 -700.0
+close
+move 40.0 200.0
+quad 15.0 200.0 15.0 175.0
+quad 15.0 150.0 40.0 150.0
+quad 65.0 150.0 65.0 175.0
+quad 65.0 200.0 40.0 200.0
+close
+move 25.0 175.0
+quad 25.0 190.0 40.0 190.0
+quad 55.0 190.0 55.0 175.0
+quad 55.0 160.0 40.0 160.0
+quad 25.0 160.0 25.0 175.0
+close
+move 300.0 0.0
+quad 50.0 0.0 50.0 -250.0
+quad 50.0 -500.0 300.0 -500.0
+quad 550.0 -500.0 550.0 -250.0
+quad 550.0 0.0 300.0 0.0
+close
+move 150.0 -250.0
+quad 150.0 -100.0 300.0 -100.0
+quad 450.0 -100.0 450.0 -250.0
+quad 450.0 -400.0 300.0 -400.0
+quad 150.0 -400.0 150.0 -250.0
+close
+move 230.0 -550.0
+line 330.0 -700.0
+line 430.0 -700.0
+line 310.0 -550.0
+line 230.0 -550.0
+close
+move 150.0 -400.0
+quad 25.0 -400.0 25.0 -525.0
+quad 25.0 -650.0 150.0 -650.0
+quad 275.0 -650.0 275.0 -525.0
+quad 275.0 -400.0 150.0 -400.0
+close
+move 75.0 -525.0
+quad 75.0 -450.0 150.0 -450.0
+quad 225.0 -450.0 225.0 -525.0
+quad 225.0 -600.0 150.0 -600.0
+quad 75.0 -600.0 75.0 -525.0
+close
+move 1450.0 0.0
+line 1350.0 0.0
+line 1150.0 -560.0
+line 950.0 0.0
+line 850.0 0.0
+line 1100.0 -700.0
+line 1200.0 -700.0
+line 1450.0 0.0
+close
+30
+0
+-- pictures
+
+
+
+
+     ..   ..      .              .
+    .##   #+     +#.            ##
+    +##.  +#     ##            +#
+    ###+  .#+   .#+            ..
+   .#.##   ##   +#. +####.   .####+
+   ## .#.  +#.  ## ###+###  .###+##+
+   #+  #+  .#+ .#+.#+   +#+ +#.   ##
+  +#.  +#   ## +# +#.    #+ ##    +#
+  ##   .#+  +#.#+ +#.    #+ ##    +#
+ .#+    ##  .###. .#+   +#+ +#.   ##
+ +#.    +#.  ###   ###+###  .###+##+
+ ##     .#+  +#+    +####.   .####+
+
+
+
+
+
+  .++++
+  #####
+  #+ .#
+  #+ .#
+  #+ .#
+  #+ .#
+  #+ .#
+  #+.+#
+  #####
+
+
+
+    +.
+   .#+  .++.
+   ###  +..+
+   #.#. .++.
+  +# ++  ..
+  #+ .#
+ .#.  #.
+ +#   ++
+ #+   .#
+
+
+
+
+-- wrapping
+["AA AA", "AA"]
+["AA AA", "AA"]
+["AA", "AA", "AA"]
+["  A", "A", "A"]
+["AVA", "AV"]
+["A", "AAA", "AA", "A"]
+["A", "A", "A"]
+["A", "", "A", "A", ""]
+[""]
+[""]
+-- the older kerning table
+AV 1120.0, oA 1160.0, VA 1200.0, Vo 1200.0, AVoA 2280.0, 😀 600.0
+800.0 200.0 1100.0
+57
+-- files that aren't fonts, and damaged ones
+not a TrueType font
+not a TrueType font
+the font's outlines are PostScript (CFF), and only TrueType's can be read
+the font is compressed for the web (WOFF)
+the file has no font 1
+the font has no whole `loca` table
+a font
+not a TrueType font
+the collection has no font 2
+the collection has no font -1
+AV 1100.0
+true

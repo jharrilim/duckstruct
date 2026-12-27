@@ -359,7 +359,8 @@ See the Reference section for what each builtin module has:
 [`rows`](../reference/rows/) for many rows of floats, such as embeddings, and their dot products,
 [`tensor`](../reference/tensor/) for matrices and other numbers with a shape, and what's worked out with them,
 [`plot`](../reference/plot/) for charts as SVG,
-[`gfx`](../reference/gfx/) for drawing shapes and images into pixels and PNGs, and
+[`gfx`](../reference/gfx/) for drawing shapes and images into pixels and PNGs,
+[`font`](../reference/font/) for measuring text and drawing it from TrueType fonts, and
 [`math`](../reference/math/) for mathematical constants, and the `Math` trait's
 number methods (`floor`, `round`, `clamp` and others).
 
