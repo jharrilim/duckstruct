@@ -1145,6 +1145,7 @@ pub(crate) enum BigOp {
   Sign,
   Bits,
   Shift,
+  Near,
   Pow,
   PowMod,
   Gcd,
@@ -1160,7 +1161,7 @@ pub(crate) enum BigOp {
 }
 
 impl BigOp {
-  pub(crate) const ALL: [BigOp; 24] = [
+  pub(crate) const ALL: [BigOp; 25] = [
     BigOp::Of,
     BigOp::OfU64,
     BigOp::Add,
@@ -1173,6 +1174,7 @@ impl BigOp {
     BigOp::Sign,
     BigOp::Bits,
     BigOp::Shift,
+    BigOp::Near,
     BigOp::Pow,
     BigOp::PowMod,
     BigOp::Gcd,
@@ -1208,6 +1210,7 @@ impl BigOp {
       BigOp::Sign => "sign",
       BigOp::Bits => "bits",
       BigOp::Shift => "shift",
+      BigOp::Near => "near",
       BigOp::Pow => "pow",
       BigOp::PowMod => "pow_mod",
       BigOp::Gcd => "gcd",
@@ -1240,7 +1243,9 @@ impl BigOp {
         &[Kind::Bytes]
       }
       BigOp::PowMod => &[Kind::Bytes, Kind::Bytes, Kind::Bytes],
-      BigOp::Shift | BigOp::Pow | BigOp::Text | BigOp::FromBytes => &[Kind::Bytes, Kind::Number],
+      BigOp::Shift | BigOp::Near | BigOp::Pow | BigOp::Text | BigOp::FromBytes => {
+        &[Kind::Bytes, Kind::Number]
+      }
       BigOp::Misread | BigOp::Parse => &[Kind::Str, Kind::Number],
       BigOp::ToBytes => &[Kind::Bytes, Kind::Number, Kind::Number],
     }

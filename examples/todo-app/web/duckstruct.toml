@@ -1,0 +1,7 @@
+entrypoint = "src/main.ds"
+name = "todo-web"
+# Copied beside the page's JavaScript.
+public = "public"
+
+[dependencies]
+shared = { path = "../shared" }

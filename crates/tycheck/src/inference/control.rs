@@ -452,7 +452,8 @@ impl TyCheck {
     // An array, which the body may put others with: `[0]`, given `i64`s, or strings.
     let grows = fold_params
       .and(init_ty.as_ref())
-      .is_some_and(|t| Self::holds_array(t) && !Self::holds_empty_array(t) && !t.has_unknown());
+      .filter(|t| !t.is_empty_array() && !Self::holds_empty_array(t))
+      .is_some_and(|t| Self::holds_array(t) && !t.has_unknown());
     // Starting from `[:]`, it's the map the body makes of it, learned the same way.
     if let Some(start) = fold_params
       .and(init_ty.as_ref())
@@ -472,7 +473,9 @@ impl TyCheck {
       // leave out its case for it.
       // A `[]` in it stays one, which a branch joins to what the other gives.
       acc_ty = Self::keeping_empty(&start.deconst(), &start);
-      for _ in 0..4 {
+      // What it was before its `[]`s that nothing was learned of were taken to hold nothing.
+      let mut unlearned: Option<Ty> = None;
+      for _ in 0..6 {
         let reported = self.diagnostics.bundle.items.len();
         let shadows = self.local_shadows;
         let start_of_check = self.start_check();
@@ -505,8 +508,9 @@ impl TyCheck {
           Self::learned(&acc_ty, &self.ty_db.expr(&first).ty())
         } else {
           acc_ty.clone()
-        }
-        .deconst();
+        };
+        // (A `[]` this said nothing of stays one, too.)
+        let next = Self::keeping_empty(&next.deconst(), &next);
         let next = match grows {
           true => {
             let given = self.ty_db.expr(&first).ty().deconst();
@@ -542,6 +546,24 @@ impl TyCheck {
         } else {
           next.type_eq(&acc_ty)
         };
+        // A branch that puts back what it read of a `[]` says nothing of its elements, though
+        // another may: checked with it holding nothing, only the others say.
+        let nothing = Self::holding_nothing(&next, &start).filter(|_| is_settled);
+        if let (None, Some(nothing)) = (&unlearned, nothing) {
+          self.diagnostics.bundle.items.truncate(reported);
+          self.local_shadows = shadows;
+          unlearned = Some(std::mem::replace(&mut acc_ty, nothing));
+          continue;
+        }
+        if let Some(before) = unlearned
+          .as_ref()
+          .filter(|_| Self::still_nothing(&next, &start))
+        {
+          self.diagnostics.bundle.items.truncate(reported);
+          self.local_shadows = shadows;
+          acc_ty = before.clone();
+          break;
+        }
         if is_settled && self.stands_for_next(&start_of_check) {
           settled = Some((reported, where_first, first, breaks));
           break;
@@ -1699,12 +1721,71 @@ impl TyCheck {
     }
   }
 
+  /// `ty`, a loop's state that started as `start`, with each part that was a `[]` and is
+  /// still of nobody knows what as one that holds nothing. `None` when it has no such part.
+  fn holding_nothing(ty: &Ty, start: &Ty) -> Option<Ty> {
+    let changed = std::cell::Cell::new(false);
+    let nothing = Self::with_empty_parts(ty, start, &|t| {
+      if !Self::unknown_elements(t) {
+        return t.clone();
+      }
+      changed.set(true);
+      Ty::array_of(Ty::Never)
+    });
+    changed.get().then_some(nothing)
+  }
+
+  /// Whether a part of `ty` that was a `[]` in `start` is one that holds nothing.
+  fn still_nothing(ty: &Ty, start: &Ty) -> bool {
+    let found = std::cell::Cell::new(false);
+    Self::with_empty_parts(ty, start, &|t| {
+      if matches!(t, Ty::Array(a) if matches!(a.element(), Ty::Never)) {
+        found.set(true);
+      }
+      t.clone()
+    });
+    found.get()
+  }
+
+  /// `ty` with each part (a tuple's position, an object's field) that's a `[]` in `start` as
+  /// `change` makes it.
+  fn with_empty_parts(ty: &Ty, start: &Ty, change: &dyn Fn(&Ty) -> Ty) -> Ty {
+    let part = |t: &Ty, s: &Ty| match s.is_empty_array() {
+      true => change(t),
+      false => Self::with_empty_parts(t, s, change),
+    };
+    match (ty, start) {
+      (Ty::Tuple(es), Ty::Tuple(ss)) if es.len() == ss.len() => {
+        Ty::Tuple(es.iter().zip(ss).map(|(e, s)| part(e, s)).collect())
+      }
+      (Ty::Object(Some(fields)), Ty::Object(Some(ss))) => Ty::Object(Some(
+        fields
+          .iter()
+          .map(|(k, t)| {
+            (
+              k.clone(),
+              ss.get(k).map_or_else(|| t.clone(), |s| part(t, s)),
+            )
+          })
+          .collect(),
+      )),
+      _ => ty.clone(),
+    }
+  }
+
   /// The accumulator's type `acc` with what a step gave (`given`) filled in where `acc`
   /// doesn't know it: the elements of an array that started as `[]`.
   fn learned(acc: &Ty, given: &Ty) -> Ty {
     match (acc, given) {
+      // (Made from another part that's still `[]`, where reading an element is an error: the
+      // next check knows what's in that one.)
+      (Ty::Array(_), Ty::Array(g)) if g.element().has_error() => acc.clone(),
       (Ty::Array(a), Ty::Array(g)) if matches!(a.element(), Ty::Generic | Ty::Never) => {
         Ty::array_of(g.element().deconst())
+      }
+      // (Elements that were known in part, made from another part that wasn't known yet.)
+      (Ty::Array(a), Ty::Array(g)) if a.element().has_unknown() => {
+        Ty::array_of(a.element().told(&g.element().deconst()))
       }
       (Ty::Tuple(es), Ty::Tuple(gs)) if es.len() == gs.len() => Ty::Tuple(
         es.iter()

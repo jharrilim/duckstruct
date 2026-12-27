@@ -1,0 +1,36 @@
+-- a letter and its accents are one
+Right: xf''|x
+Left: x|f''x
+Backspace: x|
+Delete: |x
+clicked on one: xf''|x
+and beside it: xf''|x
+in a ligature: xf|ix
+a whole emoji: x|
+-- words
+Ctrl Right goes past what isn't one: xf, (ff|) x.f x
+and again: xf, (ff) x.f| x
+Ctrl Left: xf, (|ff) x
+Ctrl Backspace: xf, (|
+clicked twice: |,x f
+on what isn't one: x|,x
+-- text from the right
+clicked at the right: |bl lab
+at the left: bl lab|
+Left goes on: bl| lab
+Right goes back: bl l|ab
+Home: |bl lab
+End: bl lab|
+Cmd Left: bl lab|
+Ctrl Left: bl| lab
+selected with Shift: -| lab
+and Left goes to its left: bl| lab
+a letter with marks: b12|l
+typed: bl|
+-- lines
+the first line's end: xx xx xx xx|/bl bl bl bl bl
+the second paragraph's first line, at its right: xx xx xx xx/|bl bl bl bl bl
+down the left of them: xx xx xx xx/bl bl bl bl bl|
+its end: xx xx xx xx/bl bl bl bl| bl
+over a line break: xx xx xx xx-|bl bl bl bl bl
+three clicks: xx xx xx xx/-|

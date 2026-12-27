@@ -27,6 +27,9 @@ let __small_tens = [
   100000000000000000i64, 1000000000000000000i64,
 ]
 
+// For `rational`, as `__quotient` is.
+pub f __units(n: Decimal): BigInt = n.units
+
 // 10 to the power `n`, which isn't below 0.
 f __ten_to(n: i32): BigInt = if n <= 18 { BigInt::of(__small_tens[n]) } else { BigInt::of(10).pow(n) }
 
@@ -69,7 +72,7 @@ f __moves(rounding: Rounding, left: BigInt, by: BigInt, whole: BigInt, negative:
 }
 
 // `n / by` as a whole number, rounded. `by` isn't 0.
-f __quotient(n: BigInt, by: BigInt, rounding: Rounding): BigInt = {
+pub f __quotient(n: BigInt, by: BigInt, rounding: Rounding): BigInt = {
   let whole = n / by
   let left = n - whole * by
   if left.sign() == 0 { whole }
@@ -177,17 +180,8 @@ impl Decimal {
 
   // Reads what a string's `to_number` does.
   f parse(text: string): Result<Decimal, DecimalError> = {
-    let start = if text.starts_with("-") || text.starts_with("+") { 1 } else { 0 }
-    let small = text.index_of("e")
-    let e = if small < 0 { text.index_of("E") } else { small }
-    let end = if e < 0 { text.length() } else { e }
-    let number = text.slice(start, end)
-    let point = number.index_of(".")
-    let whole = if point < 0 { number } else { number.slice(0, point) }
-    let after = if point < 0 { "" } else { number.slice(point + 1) }
-    let units = __read(whole + after, start, if point < 0 { text.length() + 1 } else { start + point })?
-    let power = if e < 0 { 0 } else { __exponent(text, e + 1)? }
-    __made(if text.starts_with("-") { -units } else { units }, after.length() - power)
+    let (units, places) = __scanned(text, 9999)?
+    __made(units, places)
   }
 
   // The number a float is written as, which isn't quite what it holds: 0.1 for `0.1`.
@@ -227,6 +221,22 @@ impl Decimal {
   f to_f64(self): f64 = if self.places == 0 { self.units.to_f64() } else { "${self.units}e-${self.places}".__to_number() }
 }
 
+// Reads what a string's `to_number` does: units, and how many places they have. (A few characters mustn't make a
+// number of a billion digits, so an exponent is at most `most`, either way.)
+pub f __scanned(text: string, most: i32): Result<(BigInt, i32), DecimalError> = {
+  let start = if text.starts_with("-") || text.starts_with("+") { 1 } else { 0 }
+  let small = text.index_of("e")
+  let e = if small < 0 { text.index_of("E") } else { small }
+  let end = if e < 0 { text.length() } else { e }
+  let number = text.slice(start, end)
+  let point = number.index_of(".")
+  let whole = if point < 0 { number } else { number.slice(0, point) }
+  let after = if point < 0 { "" } else { number.slice(point + 1) }
+  let units = __read(whole + after, start, if point < 0 { text.length() + 1 } else { start + point })?
+  let power = if e < 0 { 0 } else { __exponent(text, e + 1, most)? }
+  (if text.starts_with("-") { -units } else { units }, after.length() - power)
+}
+
 // The digits of `text`, which start at character `at` of what's being read, and have a point at `point` left out.
 f __read(text: string, at: i32, point: i32): Result<BigInt, DecimalError> =
   if text.starts_with("-") { Result::Err { error: DecimalError { reason: "`-` isn't a digit", at } } }
@@ -242,13 +252,13 @@ f __read(text: string, at: i32, point: i32): Result<BigInt, DecimalError> =
     }
   }
 
-// The exponent that's from character `at` on. (A few characters mustn't make a number of a billion digits.)
-f __exponent(text: string, at: i32): Result<i32, DecimalError> = {
+// The exponent that's from character `at` on.
+f __exponent(text: string, at: i32, most: i32): Result<i32, DecimalError> = {
   let signed = text.slice(at, at + 1)
   let start = if signed == "-" || signed == "+" { at + 1 } else { at }
   match __read(text.slice(start), start, text.length() + 1) {
     Result::Ok { value } =>
-      if value > 9999 { Result::Err { error: DecimalError { reason: "the exponent isn't from -9999 to 9999", at } } }
+      if value > most { Result::Err { error: DecimalError { reason: "the exponent isn't from -${most} to ${most}", at } } }
       else { let n = value.to_f64() as i32; Result::Ok { value: if signed == "-" { -n } else { n } } },
     Result::Err { error } => Result::Err { error },
   }

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use compile::deps::{self, Unlock};
-use compile::manifest;
+use compile::{manifest, workspace};
 
 /// The project the current directory is in.
 fn project() -> Result<PathBuf, String> {
@@ -20,6 +20,17 @@ fn fetch(root: &Path, unlock: &Unlock) -> Result<(), String> {
     0 => println!("No dependencies"),
     1 => println!("1 dependency ready"),
     n => println!("{n} dependencies ready"),
+  }
+  if let Some(top) = workspace::root_of(root)? {
+    for member in workspace::projects(&top)?.iter().skip(1) {
+      let own = member.join(deps::LOCK_FILENAME);
+      if own.exists() {
+        eprintln!(
+          "{} isn't used, and can be deleted: a workspace has one, at its top",
+          own.display()
+        );
+      }
+    }
   }
   Ok(())
 }

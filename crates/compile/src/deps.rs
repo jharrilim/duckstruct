@@ -88,6 +88,8 @@ pub struct Dependency {
   /// What the package's `use` calls it.
   pub name: String,
   pub source: Source,
+  /// Whether it's what the project builds to that the package uses (`artifact = "js"`).
+  pub artifact: bool,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -99,6 +101,7 @@ struct Spec {
   branch: Option<String>,
   rev: Option<String>,
   version: Option<String>,
+  artifact: Option<String>,
 }
 
 /// Whether `name` can name a dependency: what a `use` path's first part can be, and not the
@@ -139,6 +142,15 @@ pub fn dependencies(manifest: &Manifest) -> Result<Vec<Dependency>, String> {
         e.message()
       ))
     })?;
+    let artifact = match spec.artifact.as_deref() {
+      None => false,
+      Some("js") => true,
+      Some(other) => {
+        return Err(invalid(&format!(
+          "`artifact` is \"js\", for what a project for JavaScript builds to, not {other:?}"
+        )))
+      }
+    };
     let source = match (spec.path, spec.git) {
       (Some(path), None) => {
         if spec.tag.is_some()
@@ -176,6 +188,7 @@ pub fn dependencies(manifest: &Manifest) -> Result<Vec<Dependency>, String> {
     out.push(Dependency {
       name: name.clone(),
       source,
+      artifact,
     });
   }
   Ok(out)
@@ -285,12 +298,18 @@ struct Package {
   entry: PathBuf,
   /// Where the packages it names are, by name.
   dependencies: HashMap<String, PathBuf>,
+  /// The names of those whose own name is what they build to.
+  artifacts: HashSet<String>,
 }
 
 /// Every package a project reaches, by the folder its `duckstruct.toml` is in.
 #[derive(Debug, Clone, Default)]
 pub struct Graph {
   packages: HashMap<PathBuf, Package>,
+  /// The folder with the lockfile: the project's, or that of the top of its workspace.
+  top: PathBuf,
+  /// How many of the packages are the projects it was asked for.
+  projects: usize,
 }
 
 impl Graph {
@@ -305,14 +324,23 @@ impl Graph {
       .map(PathBuf::as_path)
   }
 
-  /// The folders of the project and of every package it depends on.
-  pub fn package_roots(&self) -> impl Iterator<Item = &Path> {
-    self.packages.keys().map(PathBuf::as_path)
+  /// How many packages the project depends on, directly or not (or its workspace's projects do,
+  /// from [`fetch`]).
+  pub fn dependency_count(&self) -> usize {
+    self.packages.len().saturating_sub(self.projects)
   }
 
-  /// How many packages the project depends on, directly or not.
-  pub fn dependency_count(&self) -> usize {
-    self.packages.len().saturating_sub(1)
+  /// The files that say which packages there are: each one's `duckstruct.toml`, that of the top
+  /// of the workspace, and the lockfile if there is one.
+  pub fn files(&self) -> Vec<PathBuf> {
+    let roots = self.packages.keys().chain([&self.top]);
+    let mut files: Vec<PathBuf> = roots
+      .map(|p| p.join(manifest::MANIFEST_FILENAME))
+      .chain(Some(self.top.join(LOCK_FILENAME)).filter(|lock| lock.exists()))
+      .collect();
+    files.sort();
+    files.dedup();
+    files
   }
 
   /// The folder of the package that `package` calls `name`, if it names one.
@@ -323,6 +351,13 @@ impl Graph {
       .dependencies
       .get(name)
       .map(PathBuf::as_path)
+  }
+
+  /// The folder of the project that `package` calls `name`, if that name is what it builds to
+  /// (`artifact = "js"`) rather than its entry.
+  pub fn artifact(&self, package: &Path, name: &str) -> Option<&Path> {
+    let is_one = self.packages.get(package)?.artifacts.contains(name);
+    is_one.then(|| self.dependency(package, name)).flatten()
   }
 
   /// The file of the module `rest` (`a::b`) in the package at `root`, which is its entry when
@@ -345,7 +380,7 @@ impl Graph {
 }
 
 /// `path`, made absolute and with links followed, as packages are keyed.
-fn absolute(path: &Path) -> PathBuf {
+pub(crate) fn absolute(path: &Path) -> PathBuf {
   path
     .canonicalize()
     .or_else(|_| std::path::absolute(path))
@@ -356,10 +391,40 @@ fn absolute(path: &Path) -> PathBuf {
 /// what's missing, and write `duckstruct.lock`.
 pub fn graph(project_root: &Path) -> Result<Graph, String> {
   let fetching = FETCHING.load(Ordering::Relaxed) && !OFFLINE.load(Ordering::Relaxed);
-  resolve(project_root, fetching, &Unlock::None)
+  let root = absolute(project_root);
+  let top = crate::workspace::root_of(&root)?;
+  let Some(top) = top else {
+    return resolve(&root, std::slice::from_ref(&root), fetching, &Unlock::None);
+  };
+  // The lockfile is all of the workspace's, so writing it takes all of its projects. When it has what
+  // this one needs already, and that's here, the others aren't looked at: a build of one doesn't
+  // fail for a mistake in another.
+  let locked = LOCKED.load(Ordering::Relaxed);
+  let alone = || {
+    let lock = read_lock(&top)?;
+    let (graph, used) = settle(
+      &top,
+      std::slice::from_ref(&root),
+      false,
+      &Unlock::None,
+      &lock,
+    )?;
+    Ok::<_, String>((graph, used.iter().all(|u| lock.contains(u))))
+  };
+  if !locked {
+    match alone() {
+      Ok((graph, all_locked)) if all_locked || !fetching => return Ok(graph),
+      Err(e) if !fetching => return Err(e),
+      _ => {}
+    }
+  }
+  let projects = crate::workspace::projects(&top)?;
+  resolve(&top, &projects, fetching, &Unlock::None)?;
+  alone().map(|(graph, _)| graph)
 }
 
-/// `graph`, fetching what's missing: `ds fetch`, and `ds update` with what to `unlock`.
+/// The packages the project's whole workspace reaches (or the project, when it's in none), fetching
+/// what's missing: `ds fetch`, and `ds update` with what to `unlock`.
 pub fn fetch(project_root: &Path, unlock: &Unlock) -> Result<Graph, String> {
   if OFFLINE.load(Ordering::Relaxed) {
     return Err("Fetching can't be --offline".to_string());
@@ -367,7 +432,9 @@ pub fn fetch(project_root: &Path, unlock: &Unlock) -> Result<Graph, String> {
   if LOCKED.load(Ordering::Relaxed) && !matches!(unlock, Unlock::None) {
     return Err("`ds update` changes duckstruct.lock, so it can't be --locked".to_string());
   }
-  resolve(project_root, true, unlock)
+  let root = absolute(project_root);
+  let top = crate::workspace::root_of(&root)?.unwrap_or(root);
+  resolve(&top, &crate::workspace::projects(&top)?, true, unlock)
 }
 
 /// A version tag's numbers: `v1.2.3` or `1.2.3`.
@@ -401,25 +468,40 @@ struct Chosen {
   asked: Reference,
 }
 
-fn resolve(project_root: &Path, fetching: bool, unlock: &Unlock) -> Result<Graph, String> {
-  let root = absolute(project_root);
-  let locked = read_lock(&root)?;
+/// The packages `projects` reach, by the lockfile in `top`, which is written if this may fetch.
+fn resolve(
+  top: &Path,
+  projects: &[PathBuf],
+  fetching: bool,
+  unlock: &Unlock,
+) -> Result<Graph, String> {
+  let locked = read_lock(top)?;
+  let (graph, used) = settle(top, projects, fetching, unlock, &locked)?;
+  if LOCKED.load(Ordering::Relaxed) && !same_packages(&locked, &used) {
+    return Err(format!(
+      "{LOCK_FILENAME} isn't up to date with the dependencies (--locked): run `ds fetch`, and keep the {LOCK_FILENAME} it writes"
+    ));
+  }
+  if fetching {
+    write_lock(top, used)?;
+  }
+  Ok(graph)
+}
+
+/// The packages `projects` reach, given what's `locked`, and what to lock.
+fn settle(
+  top: &Path,
+  projects: &[PathBuf],
+  fetching: bool,
+  unlock: &Unlock,
+  locked: &[Locked],
+) -> Result<(Graph, Vec<Locked>), String> {
   // A version tag asked for by one package can be raised by another's: then it all starts
   // again with the higher one. Each round raises one, so this ends.
   let mut raised: HashMap<String, Reference> = HashMap::new();
   for _ in 0..64 {
-    match walk(&root, fetching, unlock, &locked, &raised)? {
-      Walked::Done(graph, used) => {
-        if LOCKED.load(Ordering::Relaxed) && !same_packages(&locked, &used) {
-          return Err(format!(
-            "{LOCK_FILENAME} isn't up to date with the dependencies (--locked): run `ds fetch`, and keep the {LOCK_FILENAME} it writes"
-          ));
-        }
-        if fetching {
-          write_lock(&root, used)?;
-        }
-        return Ok(graph);
-      }
+    match walk(top, projects, fetching, unlock, locked, &raised)? {
+      Walked::Done(graph, used) => return Ok((graph, used)),
       Walked::Raise(url, reference) => {
         raised.insert(url, reference);
       }
@@ -446,15 +528,29 @@ enum Walked {
 }
 
 fn walk(
-  root: &Path,
+  top: &Path,
+  projects: &[PathBuf],
   fetching: bool,
   unlock: &Unlock,
   locked: &[Locked],
   raised: &HashMap<String, Reference>,
 ) -> Result<Walked, String> {
-  let mut graph = Graph::default();
+  let mut graph = Graph {
+    top: top.to_path_buf(),
+    projects: projects.len(),
+    ..Graph::default()
+  };
   let mut chosen: BTreeMap<String, Chosen> = BTreeMap::new();
-  let mut queue = VecDeque::from([(root.to_path_buf(), "the project".to_string())]);
+  let mut queue: VecDeque<(PathBuf, String)> = projects
+    .iter()
+    .map(|project| {
+      let label = match project.strip_prefix(top) {
+        Ok(inside) if !inside.as_os_str().is_empty() => format!("`{}`", inside.display()),
+        _ => "the project".to_string(),
+      };
+      (project.clone(), label)
+    })
+    .collect();
   let mut seen = HashSet::new();
   while let Some((package_root, label)) = queue.pop_front() {
     if !seen.insert(package_root.clone()) {
@@ -463,6 +559,7 @@ fn walk(
     let manifest = manifest::load_manifest(&package_root).map_err(|e| format!("{label}: {e}"))?;
     let deps = dependencies(&manifest).map_err(|e| format!("{label}: {e}"))?;
     let mut named = HashMap::new();
+    let mut artifacts = HashSet::new();
     for dep in deps {
       let dep_root = match &dep.source {
         Source::Path(path) => {
@@ -573,6 +670,20 @@ fn walk(
           absolute(&dir)
         }
       };
+      if dep.artifact {
+        let built = manifest::load_manifest(&dep_root)
+          .map_err(|e| format!("dependency `{}`: {e}", dep.name))?;
+        let is_page = built.backend() == manifest::Backend::Js
+          && built.kind().is_ok_and(|k| k == manifest::Kind::Program);
+        if !is_page {
+          return Err(format!(
+            "{label}: dependency `{}` has `artifact = \"js\"`, but {} isn't a program for JavaScript",
+            dep.name,
+            dep_root.join(manifest::MANIFEST_FILENAME).display()
+          ));
+        }
+        artifacts.insert(dep.name.clone());
+      }
       queue.push_back((dep_root.clone(), format!("dependency `{}`", dep.name)));
       named.insert(dep.name, dep_root);
     }
@@ -582,6 +693,7 @@ fn walk(
       Package {
         entry,
         dependencies: named,
+        artifacts,
       },
     );
   }

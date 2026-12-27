@@ -1,0 +1,490 @@
+use big::{ BigInt, __near }
+use decimal::{ Decimal, Rounding, __scanned, __quotient }
+use rational::{ Rational }
+use math::{ Math, infinity }
+
+// Binary floats of any precision. A number is `units` times 2 to the power `exponent`, and `units` has exactly
+// `precision` bits, but for 0, which is all zeros: so there's one way to hold each of a precision, and `==` and a
+// map's keys work among those.
+//
+// The functions work on whole numbers that are times 2 to the power `w` ("fixed"), with more bits than are asked
+// for, and round once at the end.
+pub opaque struct BigFloat { units: BigInt, exponent: i32, precision: i32 }
+
+// What's wrong with the text, and at which character (counted from 0).
+pub struct BigFloatError { reason: string, at: i32 }
+
+impl Error for BigFloatError { f message(self) = "${self.reason} at character ${self.at}" }
+
+// How many more bits the functions work with.
+let __guard = 40
+
+f __checked(precision: i32): i32 = {
+  if precision < 1 { __stop("a BigFloat needs a precision of 1 bit or more, not " + precision) }
+  precision
+}
+
+// `units` times 2 to the power `exponent`, rounded to `precision` bits.
+f __fitted(units: BigInt, exponent: i32, precision: i32): BigFloat = {
+  let over = units.bit_length() - precision
+  if over == 0 { BigFloat { units, exponent, precision } }
+  else if units.sign() == 0 { BigFloat { units, exponent: 0, precision } }
+  else if over < 0 { BigFloat { units: units.shift_left(-over), exponent: exponent + over, precision } }
+  else {
+    let near = __near(units, over)
+    // (All ones, rounded up, have a bit more.)
+    if near.bit_length() > precision { BigFloat { units: near.shift_right(1), exponent: exponent + over + 1, precision } }
+    else { BigFloat { units: near, exponent: exponent + over, precision } }
+  }
+}
+
+// Twice `units`, and a last bit for whether there's something after them.
+f __marked(units: BigInt, exact: boolean, sign: i32): BigInt = if exact { units * 2 } else { units * 2 + sign }
+
+// `a / b` times 2 to the power `exponent`. Neither is 0.
+f __divided(a: BigInt, b: BigInt, exponent: i32, precision: i32): BigFloat = {
+  let by = precision + 2 + b.bit_length() - a.bit_length()
+  let top = if by > 0 { a.shift_left(by) } else { a }
+  let bottom = if by < 0 { b.shift_left(-by) } else { b }
+  let whole = top / bottom
+  __fitted(__marked(whole, whole * bottom == top, a.sign() * b.sign()), exponent - by - 1, precision)
+}
+
+// `units` times 2 to the power `exponent` times 10 to the power `tens`.
+f __times_ten_to(units: BigInt, exponent: i32, tens: i32, precision: i32): BigFloat =
+  if units.sign() == 0 || tens == 0 { __fitted(units, exponent, precision) }
+  else if tens > 0 && tens <= 20000 { __fitted(units * BigInt::of(10).pow(tens), exponent, precision) }
+  else if tens < 0 && tens >= -20000 { __divided(units, BigInt::of(10).pow(-tens), exponent, precision) }
+  else {
+    let power = __power(BigFloat::of(10, precision + 64), tens as i64)
+    __fitted(units * power.units, exponent + power.exponent, precision)
+  }
+
+// The right side of an operator: a number is exact, whatever `precision` it's to be used at.
+f __operand(n: BigFloat | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8, precision: i32): BigFloat = match n {
+  BigFloat => n,
+  number => BigFloat { units: BigInt::of(n), exponent: 0, precision },
+}
+
+f __larger(a: i32, b: i32): i32 = if a > b { a } else { b }
+
+// The number is less than 2 to this power, and at least half of that.
+f __top(x: BigFloat): i32 = x.exponent + x.units.bit_length()
+
+f __sum(a: BigInt, a_exponent: i32, b: BigInt, b_exponent: i32, precision: i32): BigFloat =
+  if b.sign() == 0 { __fitted(a, a_exponent, precision) }
+  else if a.sign() == 0 { __fitted(b, b_exponent, precision) }
+  else if a_exponent < b_exponent { __sum(b, b_exponent, a, a_exponent, precision) }
+  else {
+    // How many more bits `a` needs for its last to be past the last that's kept.
+    let more = __larger(precision - a.bit_length(), 0) + 3
+    if b_exponent + b.bit_length() < a_exponent - more { __fitted(a.shift_left(more) + b.sign(), a_exponent - more, precision) }
+    else if a_exponent == b_exponent { __fitted(a + b, b_exponent, precision) }
+    else { __fitted(a.shift_left(a_exponent - b_exponent) + b, b_exponent, precision) }
+  }
+
+impl Add for BigFloat {
+  f add(self, other: BigFloat | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigFloat = {
+    let b = __operand(other, self.precision)
+    __sum(self.units, self.exponent, b.units, b.exponent, __larger(self.precision, b.precision))
+  }
+}
+impl Sub for BigFloat {
+  f sub(self, other: BigFloat | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigFloat = {
+    let b = __operand(other, self.precision)
+    __sum(self.units, self.exponent, -b.units, b.exponent, __larger(self.precision, b.precision))
+  }
+}
+impl Mul for BigFloat {
+  f mul(self, by: BigFloat | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigFloat = {
+    let b = __operand(by, self.precision)
+    __fitted(self.units * b.units, self.exponent + b.exponent, __larger(self.precision, b.precision))
+  }
+}
+impl Div for BigFloat {
+  f div(self, by: BigFloat | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigFloat = {
+    let b = __operand(by, self.precision)
+    let precision = __larger(self.precision, b.precision)
+    if b.units.sign() == 0 { __stop("division by zero") }
+    if self.units.sign() == 0 { BigFloat { units: self.units, exponent: 0, precision } }
+    else { __divided(self.units, b.units, self.exponent - b.exponent, precision) }
+  }
+}
+impl Neg for BigFloat { f neg(self): BigFloat = BigFloat { units: -self.units, exponent: self.exponent, precision: self.precision } }
+impl Compare for BigFloat {
+  f compare(self, other: BigFloat | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): i32 = {
+    let b = __operand(other, self.precision)
+    let sign = self.units.sign()
+    if sign != b.units.sign() { if sign < b.units.sign() { -1 } else { 1 } }
+    else if sign == 0 { 0 }
+    else {
+      let above = __top(self) - __top(b)
+      if above != 0 { if above > 0 { sign } else { -sign } }
+      else if self.exponent >= b.exponent { self.units.shift_left(self.exponent - b.exponent).compare(b.units) }
+      else { self.units.compare(b.units.shift_left(b.exponent - self.exponent)) }
+    }
+  }
+}
+
+// The fewest digits that read back as the same number.
+impl ToString for BigFloat {
+  f to_string(self): string =
+    if self.units.sign() == 0 { "0" }
+    else {
+      let size = self.units.abs()
+      // Any number of this many digits is kept by as many bits, so if it was written with fewer, this finds them.
+      let kept = __larger(((self.precision - 1) as f64 * 0.3010299956639812) as i32, 1)
+      let found = while !s.done |__digits_of(size, self, kept)| |s| { __digits_of(size, self, s.count + 1) }
+      (if self.units.sign() < 0 { "-" } else { "" }) + __laid_out(found.digits.to_string(), found.last)
+    }
+}
+
+// `digits` times 10 to the power `last`, of `count` digits, and whether they read back as the number.
+struct __Digits { digits: BigInt, last: i32, count: i32, done: boolean }
+
+f __digits_of(size: BigInt, x: BigFloat, count: i32): __Digits = {
+  // The power of 10 that the first digit is worth, or one less than it.
+  let first = ((__top(x) - 1) as f64 * 0.3010299956639812).floor() as i32
+  let digits = __whole_at(size, x.exponent, count - 1 - first, x.precision)
+  let ten = BigInt::of(10).pow(count)
+  let (written, last) = if digits < ten { (digits, first + 1 - count) } else { (__whole_at(size, x.exponent, count - 2 - first, x.precision), first + 2 - count) }
+  let back = __times_ten_to(written, 0, last, x.precision)
+  __Digits { digits: written, last, count, done: back.units == size && back.exponent == x.exponent }
+}
+
+// `units` times 2 to the power `exponent` times 10 to the power `tens`, to the nearest whole number.
+f __whole_at(units: BigInt, exponent: i32, tens: i32, precision: i32): BigInt = {
+  let x = __times_ten_to(units, exponent, tens, precision + 64)
+  if x.exponent >= 0 { x.units.shift_left(x.exponent) } else { __near(x.units, -x.exponent) }
+}
+
+// As a float is written: with an exponent from 1e21 on, and below 0.000001.
+f __laid_out(all: string, last: i32): string = {
+  let digits = all.trim_matches("0")
+  let first = all.length() - 1 + last
+  let count = digits.length()
+  if first >= 21 || first < -6 {
+    digits.slice(0, 1) + (if count > 1 { "." + digits.slice(1) } else { "" }) + (if first < 0 { "e" } else { "e+" }) + first
+  }
+  else if first < 0 { "0." + "0".repeat(-1 - first) + digits }
+  else if count <= first + 1 { digits.pad_end(first + 1, "0") }
+  else { digits.slice(0, first + 1) + "." + digits.slice(first + 1) }
+}
+
+impl BigFloat {
+  f of(n: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8, precision: i32 = 256): BigFloat =
+    __fitted(match n { BigInt => n, number => BigInt::of(n) }, 0, __checked(precision))
+
+  // Reads what a string's `to_number` does.
+  f parse(text: string, precision: i32 = 256): Result<BigFloat, BigFloatError> = {
+    let bits = __checked(precision)
+    match __scanned(text, 300000000) {
+      Result::Ok { value: (units, places) } => Result::Ok { value: __times_ten_to(units, 0, -places, bits) },
+      Result::Err { error } => Result::Err { error: BigFloatError { reason: error.reason, at: error.at } },
+    }
+  }
+
+  // What a float holds, exactly if there are 53 bits for it.
+  f from_f64(x: f64, precision: i32 = 256): Option<BigFloat> = {
+    let bits = __checked(precision)
+    if x.is_finite() {
+      let (part, exponent) = x.frexp()
+      Option::Some { value: __fitted(BigInt::of(part.ldexp(53) as i64), exponent - 53, bits) }
+    }
+    else { Option::None }
+  }
+
+  f from_rational(n: Rational, precision: i32 = 256): BigFloat = {
+    let bits = __checked(precision)
+    if n.sign() == 0 { __fitted(BigInt::of(0), 0, bits) } else { __divided(n.numerator(), n.denominator(), 0, bits) }
+  }
+
+  f pi(precision: i32 = 256): BigFloat = {
+    let w = __checked(precision) + __guard
+    __fitted(__pi(w), -w, precision)
+  }
+
+  // How many bits the number has.
+  f precision(self): i32 = self.precision
+  // The number rounded to this many bits, or with more of them.
+  f with_precision(self, precision: i32): BigFloat = __fitted(self.units, self.exponent, __checked(precision))
+
+  f abs(self): BigFloat = BigFloat { units: self.units.abs(), exponent: self.exponent, precision: self.precision }
+  f sign(self): i32 = self.units.sign()
+
+  // To a whole number.
+  f round(self, rounding: Rounding = Rounding::HalfEven): BigInt =
+    if self.exponent >= 0 { self.units.shift_left(self.exponent) }
+    // Less than a quarter: what's rounded is any number that is. (The power of 2 may be a very large number.)
+    else if __top(self) < -1 { __quotient(BigInt::of(self.units.sign()), BigInt::of(8), rounding) }
+    else { __quotient(self.units, BigInt::of(1).shift_left(-self.exponent), rounding) }
+
+  // Exactly.
+  f to_rational(self): Rational =
+    if self.exponent >= 0 { Rational::of(self.units.shift_left(self.exponent)) }
+    else { Rational::of(self.units, BigInt::of(1).shift_left(-self.exponent)) }
+  f to_decimal(self, places: i32, rounding: Rounding = Rounding::HalfEven): Decimal = {
+    // (As for `round`: when even the last place is worth far more than the number.)
+    if self.exponent < 0 && (__top(self) as f64) + places as f64 * 3.3219280948873626 < -2.0 { Decimal::of(__quotient(BigInt::of(self.units.sign()), BigInt::of(8), rounding), places) }
+    else { self.to_rational().to_decimal(places, rounding) }
+  }
+  // The nearest there is.
+  f to_f64(self): f64 =
+    if __top(self) > 1025 { self.units.sign() as f64 * infinity }
+    else if __top(self) > -1022 {
+      // (More bits than a float has could be too large for one by themselves.)
+      let over = self.precision - 53
+      if over > 0 { __near(self.units, over).to_f64().ldexp(self.exponent + over) } else { self.units.to_f64().ldexp(self.exponent) }
+    }
+    // (Too small to have all its bits: a whole number of the smallest float there is.)
+    else if __top(self) < -1080 { 0.0 }
+    else { __near(self.units, -1074 - self.exponent).to_f64().ldexp(-1074) }
+
+  f sqrt(self): BigFloat = {
+    if self.units.sign() < 0 { __stop("BigFloat.sqrt needs a number of 0 or more, not ${self}") }
+    if self.units.sign() == 0 { self }
+    else {
+      let more = self.precision + 4
+      let by = if (self.exponent - more) % 2 == 0 { more } else { more + 1 }
+      let n = self.units.shift_left(by)
+      let found = n.sqrt()
+      __fitted(__marked(found, found * found == n, 1), (self.exponent - by) / 2 - 1, self.precision)
+    }
+  }
+
+  // e to this power.
+  f exp(self): BigFloat = {
+    let top = __top(self)
+    if self.units.sign() == 0 || top < -self.precision - 3 { BigFloat::of(1, self.precision) }
+    else {
+      if top > 30 { __stop("BigFloat.exp's result is too " + (if self.units.sign() > 0 { "large" } else { "small" }) + " for a BigFloat") }
+      let w = self.precision + __guard + __larger(top, 0)
+      let x = __as_fixed(self, w)
+      let ln2 = __ln2(w)
+      let twos = __quotient(x, ln2, Rounding::HalfEven)
+      __fitted(__e_to(x - twos * ln2, w), twos.to_f64() as i32 - w, self.precision)
+    }
+  }
+
+  // The logarithm to base e.
+  f ln(self): BigFloat = {
+    if self.units.sign() <= 0 { __stop("BigFloat.ln needs a number above 0, not ${self}") }
+    // As `part`, between the square roots of 1/2 and 2, times 2 to the power `twos`.
+    let half = __near_f64(self.units, self.precision) < 0.70710678118654752
+    let twos = if half { __top(self) - 1 } else { __top(self) }
+    let places = self.precision - (if half { 1 } else { 0 })
+    let off = self.units - BigInt::of(1).shift_left(places)
+    if twos == 0 && off.sign() == 0 { BigFloat { units: off, exponent: 0, precision: self.precision } }
+    else {
+      // Close to 1, the logarithm is about as far from 0 as the number is from 1.
+      let close = if twos == 0 { places - off.bit_length() } else { 0 }
+      let w = self.precision + __guard + close + (if twos == 0 { 0 } else { 32 })
+      let one = BigInt::of(1).shift_left(w)
+      let part = __moved(self.units, w - places)
+      // A first guess from a float, which leaves a number very close to 1.
+      let guess = if close > 40 { 0i64 } else { (__near_f64(part, w).ln() * 1152921504606846976.0) as i64 }
+      let first = __moved(BigInt::of(guess), w - 60)
+      let left = if guess == 0 { part } else { (part * __e_to(-first, w)).shift_right(w) }
+      let rest = __series((left - one).shift_left(w) / (left + one), w, 1) * 2
+      __fitted(first + rest + (if twos == 0 { BigInt::of(0) } else { __ln2(w) * twos }), -w, self.precision)
+    }
+  }
+
+  // The number to a power, whole or not.
+  f pow(self, exponent: BigFloat | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): BigFloat = {
+    let by = __operand(exponent, self.precision)
+    let precision = __larger(self.precision, by.precision)
+    let whole = __small_whole(by)
+    if by.units.sign() == 0 { BigFloat::of(1, precision) }
+    else if self.units.sign() == 0 {
+      if by.units.sign() < 0 { __stop("division by zero") }
+      __fitted(self.units, 0, precision)
+    }
+    else {
+      match whole {
+        Option::Some { value } => __power(self.with_precision(precision + __guard + 64), value).with_precision(precision),
+        Option::None => {
+          if self.units.sign() < 0 { __stop("BigFloat.pow needs a whole exponent for a number below 0, not ${by}") }
+          (self.with_precision(precision + __guard + 32).ln() * by).exp().with_precision(precision)
+        },
+      }
+    }
+  }
+
+  f sin(self): BigFloat =
+    if __tiny(self) { self }
+    else {
+      let turned = __turned(self)
+      __fitted(match turned.quarter { 0 => turned.sin, 1 => turned.cos, 2 => -turned.sin, _ => -turned.cos }, -turned.w, self.precision)
+    }
+  f cos(self): BigFloat =
+    if __tiny(self) { BigFloat::of(1, self.precision) }
+    else {
+      let turned = __turned(self)
+      __fitted(match turned.quarter { 0 => turned.cos, 1 => -turned.sin, 2 => -turned.cos, _ => turned.sin }, -turned.w, self.precision)
+    }
+  f tan(self): BigFloat =
+    if __tiny(self) { self }
+    else {
+      let turned = __turned(self)
+      if turned.quarter % 2 == 0 { __divided(turned.sin, turned.cos, 0, self.precision) } else { __divided(-turned.cos, turned.sin, 0, self.precision) }
+    }
+
+  f atan(self): BigFloat = {
+    let top = __top(self)
+    if __tiny(self) { self }
+    else if top <= 0 {
+      let w = self.precision + __guard - top
+      __fitted(__angle_of(__as_fixed(self, w), w), -w, self.precision)
+    }
+    else {
+      // From a quarter of a turn, back by the angle of 1 divided by it.
+      let w = self.precision + __guard
+      let quarter = if self.units.sign() < 0 { -__pi(w - 1) } else { __pi(w - 1) }
+      let other = if w - self.exponent < 0 { BigInt::of(0) } else { BigInt::of(1).shift_left(w - self.exponent) / self.units }
+      __fitted(quarter - __angle_of(other, w), -w, self.precision)
+    }
+  }
+  f asin(self): BigFloat = {
+    if self.abs() > 1 { __stop("BigFloat.asin needs a number from -1 to 1, not ${self}") }
+    let x = self.with_precision(self.precision + __guard)
+    let across = (-x + 1) * (x + 1)
+    if across.units.sign() == 0 { __fitted(BigFloat::pi(x.precision).units * self.units.sign(), 1 - x.precision, self.precision) }
+    else { (x / across.sqrt()).atan().with_precision(self.precision) }
+  }
+  f acos(self): BigFloat = {
+    if self.abs() > 1 { __stop("BigFloat.acos needs a number from -1 to 1, not ${self}") }
+    let x = self.with_precision(self.precision + __guard)
+    let above = x + 1
+    if above.units.sign() == 0 { BigFloat::pi(self.precision) }
+    else { (((-x + 1) / above).sqrt().atan() * 2).with_precision(self.precision) }
+  }
+}
+
+f __small_whole(x: BigFloat): Option<i64> =
+  if x.exponent >= 0 { if __top(x) > 64 { Option::None } else { x.units.shift_left(x.exponent).to_i64() } }
+  else if __top(x) < 1 || __top(x) > 64 { Option::None }
+  else {
+    let whole = x.units.shift_right(-x.exponent)
+    if whole.shift_left(-x.exponent) == x.units { whole.to_i64() } else { Option::None }
+  }
+
+// `x`, which has bits to spare, to a whole power.
+f __power(x: BigFloat, n: i64): BigFloat =
+  if n < 0 { BigFloat::of(1, x.precision) / __power(x, -n) }
+  else if n == 0 { BigFloat::of(1, x.precision) }
+  else {
+    let half = __power(x, n / 2)
+    if n % 2 == 0 { half * half } else { half * half * x }
+  }
+
+// So small that its sine, its tangent and its angle are itself, and its cosine is 1.
+f __tiny(x: BigFloat): boolean = x.units.sign() == 0 || __top(x) < -(x.precision / 2) - 3
+
+f __moved(n: BigInt, by: i32): BigInt = if by >= 0 { n.shift_left(by) } else { n.shift_right(-by) }
+f __as_fixed(x: BigFloat, w: i32): BigInt = __moved(x.units, x.exponent + w)
+// About `n`, which is times 2 to the power `w`.
+f __near_f64(n: BigInt, w: i32): f64 = __moved(n, 62 - w).to_f64().ldexp(-62)
+
+// e to the power `r`, which is from -1 to 1.
+f __e_to(r: BigInt, w: i32): BigInt = {
+  // Of `r` halved a few times, whose series is short, and then squared as often.
+  let halves = __halves(w)
+  let v = w + halves + 8
+  let one = BigInt::of(1).shift_left(v)
+  // (`r` times 2 to the power 8 is `r` halved, with `v` for `w`.)
+  let part = r.shift_left(8)
+  let sum = while s.term.bit_length() > 1 |__Terms { sum: one, term: one, k: 1 }| |s| {
+    let term = (s.term * part).shift_right(v) / s.k
+    __Terms { sum: s.sum + term, term, k: s.k + 1 }
+  }
+  (for _ in 0..halves |sum.sum| |x| { (x * x).shift_right(v) }).shift_right(halves + 8)
+}
+struct __Terms { sum: BigInt, term: BigInt, k: i32 }
+f __halves(w: i32): i32 = ((w as f64).sqrt() * 0.7) as i32 + 1
+
+struct __Turned { sin: BigInt, cos: BigInt, w: i32, quarter: i32 }
+
+// The sine and the cosine of `r`, which is from -1 to 1.
+f __sin_cos(r: BigInt, w: i32): (BigInt, BigInt) = {
+  let halves = __halves(w) / 2 + 1
+  let v = w + 2 * halves + 8
+  let one = BigInt::of(1).shift_left(v)
+  let part = r.shift_left(halves + 8)
+  let turn = while s.term.bit_length() > 1 |__Waves { sin: part, cos: one, term: part, k: 1 }| |s| {
+    // Its next power, for each in turn.
+    let even = -(s.term * part).shift_right(v) / (s.k + 1)
+    let odd = (even * part).shift_right(v) / (s.k + 2)
+    __Waves { sin: s.sin + odd, cos: s.cos + even, term: odd, k: s.k + 2 }
+  }
+  // Twice the angle, as often as it was halved.
+  let (sin, cos) = for _ in 0..halves |(turn.sin, turn.cos)| |(sin, cos)| { ((sin * cos).shift_right(v - 1), (cos * cos - sin * sin).shift_right(v)) }
+  (sin.shift_right(v - w), cos.shift_right(v - w))
+}
+struct __Waves { sin: BigInt, cos: BigInt, term: BigInt, k: i32 }
+
+// The angle less quarters of a turn, and how many those were (from 0 to 3).
+f __turned(x: BigFloat): __Turned = {
+  // (It takes as many bits of pi as the number has before its point.)
+  if __top(x) > 100000 { __stop("an angle has to be less than 2 to the power 100000") }
+  __turned_by(x, x.precision + __guard)
+}
+f __turned_by(x: BigFloat, w: i32): __Turned = {
+  let above = __larger(__top(x), 0)
+  let all = __as_fixed(x, w)
+  let quarter = __pi(w - 1)
+  let count = __quotient(all, quarter, Rounding::HalfEven)
+  let left = all - count * quarter
+  // Close to a whole number of quarters, most of the bits are gone: again, with as many more.
+  let short = x.precision + 32 + above - left.bit_length()
+  if short > 0 { __turned_by(x, w + short + 8) }
+  else {
+    let (sin, cos) = __sin_cos(left, w)
+    __Turned { sin, cos, w, quarter: count.modulo(4).to_f64() as i32 }
+  }
+}
+
+// The angle whose tangent is `x`, which is from -1 to 1.
+f __angle_of(x: BigInt, w: i32): BigInt =
+  if x.bit_length() < w - 40 { __series(x, w, -1) }
+  else {
+    // A first guess from a float, which leaves a small angle.
+    let first = __moved(BigInt::of((__near_f64(x, w).atan() * 1152921504606846976.0) as i64), w - 60)
+    let (sin, cos) = __sin_cos(first, w)
+    first + __series((x * cos - sin.shift_left(w)) / (cos + (x * sin).shift_right(w)), w, -1)
+  }
+
+// `x + x^3/3 + x^5/5 + ...`, or with every other term taken off when `sign` is -1.
+f __series(x: BigInt, w: i32, sign: i32): BigInt = {
+  let square = (x * x).shift_right(w) * sign
+  (while s.term.sign() != 0 |__Terms { sum: x, term: x, k: 3 }| |s| {
+    let power = (s.term * square).shift_right(w)
+    // (Rounded down, a number below 0 never gets to 0.)
+    let term = if power.bit_length() <= 1 { BigInt::of(0) } else { power }
+    __Terms { sum: s.sum + term / s.k, term, k: s.k + 2 }
+  }).sum
+}
+// The same for `1 / n`.
+f __series_of(n: i32, w: i32, sign: i32): BigInt = {
+  let square = n * n * sign
+  let first = BigInt::of(1).shift_left(w) / n
+  (while s.term.sign() != 0 |__Terms { sum: first, term: first, k: 3 }| |s| {
+    let term = s.term / square
+    __Terms { sum: s.sum + term / s.k, term, k: s.k + 2 }
+  }).sum
+}
+
+// The first 1,200 bits after the point of pi and of the logarithm of 2, which are enough for most.
+let __pi_bits = "3243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89452821e638d01377be5466cf34e90c6cc0ac29b7c97c50dd3f84d5b5b54709179216d5d98979fb1bd1310ba698dfb5ac2ffd72dbd01adfb7b8e1afed6a267e96ba7c9045f12c7f9924a19947b3916cf70801f2e2858efc16636920d871574e69a458fea3f4933d7e0d95748f728eb658718bcd588215"
+let __ln2_bits = "b17217f7d1cf79abc9e3b39803f2f6af40f343267298b62d8a0d175b8baafa2be7b876206debac98559552fb4afa1b10ed2eae35c138214427573b291169b8253e96ca16224ae8c51acbda11317c387eb9ea9bc3b136603b256fa0ec7657f74b72ce87b19d6548caf5dfa6bd38303248655fa1872f20e3a2da2d97c50f3fd5c607f4ca11fb5bfb90610d30f88fe551a2ee569d6dfc1e"
+f __constant(bits: string, w: i32): BigInt = match BigInt::parse(bits, 16) {
+  Result::Ok { value } => value.shift_right(1200 - w),
+  Result::Err => BigInt::of(0),
+}
+// (By Machin's formula, and one like it.)
+f __pi(w: i32): BigInt =
+  if w <= 1200 { __constant(__pi_bits, w) }
+  else { (__series_of(5, w + 32, -1) * 16 - __series_of(239, w + 32, -1) * 4).shift_right(32) }
+f __ln2(w: i32): BigInt =
+  if w <= 1200 { __constant(__ln2_bits, w) }
+  else { (__series_of(26, w + 32, 1) * 18 - __series_of(4801, w + 32, 1) * 2 + __series_of(8749, w + 32, 1) * 8).shift_right(32) }

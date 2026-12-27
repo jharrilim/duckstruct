@@ -308,6 +308,13 @@ impl Lowerer<'_, '_> {
         .is_some_and(|both| both != started)
   }
 
+  /// Whether `kind` is what `ty`, the type of a loop's state, says, where all that its `body` gives
+  /// is known: a number of another kind in it is then made that one.
+  pub(super) fn is_said(&self, ty: &Ty, kind: Kind, body: &TypedDatabaseIdx) -> bool {
+    let gives = self.generator.tycheck().ty_db.expr(body).ty();
+    !gives.has_unknown() && self.generator.kind_from_ty(ty) == Some(kind)
+  }
+
   /// The kind that's `a` and `b`, which are one but for the types of their numbers, with any
   /// number where those differ.
   fn with_both_numbers(&self, a: Kind, b: Kind) -> Option<Kind> {

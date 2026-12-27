@@ -16,13 +16,16 @@ Creates a new project in the given directory (or the current directory):
 - `src/main.ds`
 - `.gitignore`
 
+In the folder of a [workspace](../workspaces/), it's added to the workspace's `members` too.
+
 It never overwrites a file. If the directory already has a `duckstruct.toml`, `ds init` fails
 and changes nothing. Otherwise, a `src/main.ds` or `.gitignore` that's already there is left as
 it is; if you have your own `.gitignore`, add `output/` to it to ignore what's compiled.
 
-### `ds compile <path>`
+### `ds compile [path]`
 
-Compiles a `.ds` file or a project directory.
+Compiles a `.ds` file or a project directory; without a path, the project you're in. With
+`--workspace`, every project in its [workspace](../workspaces/).
 
 - If `<path>` is inside a project (a directory containing `duckstruct.toml`),
   Duckstruct uses the manifest to choose the entrypoint and output location.
@@ -32,7 +35,8 @@ Compiles a `.ds` file or a project directory.
 Default project output locations:
 
 - JavaScript: `output/js/index.js` (unless `output` is set in `duckstruct.toml`), with the project's
-  [workers](../reference/browser/#workers) and [packages](../calling-javascript/#packages) beside it
+  [workers](../reference/browser/#workers), [packages](../calling-javascript/#packages) and
+  [`public` files](#in-a-page) beside it
 - LLVM: `output/llvm/index.ll` (when configured)
 
 A native program is built with the [release profile](#profiles), optimized to run fast.
@@ -91,7 +95,8 @@ user's cache directory for a file on its own.
 
 ### `ds test [path]`
 
-Runs tests: see [Testing](../testing/).
+Runs tests: see [Testing](../testing/). With `--workspace`, those of every project in the
+[workspace](../workspaces/).
 
 ### `ds fmt [paths]`
 
@@ -358,6 +363,16 @@ of its other scripts:
 <script type="module" src="index.js"></script>
 ```
 
+The page's HTML, CSS and images can be built with it. Name the folder they're in:
+
+```toml
+public = "public"
+```
+
+`ds compile` copies what's in `public/` beside `index.js`, folders and all, but for hidden files. So
+`output/js/` is all there is to put on a server, or for [a server of your own](../workspaces/) to have
+inside it.
+
 `print` writes to the browser's console. The [`browser`](../reference/browser/) module has the page itself:
 its elements and events. A program that uses the page can't be run with `ds run`, which has none.
 
@@ -381,6 +396,9 @@ name = "my-tool"
 # Optional: where build artifacts go (default: "output")
 output = "dist"
 
+# JavaScript-only: a folder of the page's other files, copied beside its program (optional)
+public = "public"
+
 # JavaScript-only: programs built beside the page's own, each to `<name>.js` (optional)
 [workers]
 counter = "src/counter.ds"
@@ -396,8 +414,8 @@ backend = "js"
 # LLVM-only: link an executable (optional)
 link = true
 
-# LLVM-only: "program" (default), or "library": a shared library C loads, built with its
-# header (see Calling C)
+# "program" (default); "library", LLVM-only: a shared library C loads, built with its header
+# (see Calling C); or "modules", for other projects to use, built to nothing (see Workspaces)
 kind = "program"
 
 [fmt]
@@ -420,6 +438,11 @@ optimize = "full"
 [dependencies]
 shapes = { path = "../shapes" }
 text = { git = "https://github.com/someone/text.git", version = "1.2" }
+web = { path = "web", artifact = "js" }  # what it's built to (see Workspaces)
+
+# Projects in this one's folder that it's worked on with (see Workspaces)
+[workspace]
+members = ["web"]
 
 # LLVM-only: C libraries an `extern "c" from "..."` block names (see Calling C)
 [libraries.moofile]

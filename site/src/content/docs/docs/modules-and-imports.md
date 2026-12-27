@@ -197,6 +197,10 @@ use text::{ wrap }
 
 A release is a version tag in the repository: there's no registry to publish to.
 
+- **`artifact = "js"`**, beside any of those, is for a project that's a web page. Then the name alone
+  (`use web`) is what the project is built to, for a server to send: see
+  [Workspaces](../workspaces/#a-page-in-its-server).
+
 `ds add` writes one in and fetches it:
 
 ```bash
@@ -230,7 +234,8 @@ For CI, and anywhere a build mustn't change what it uses:
   `ds fetch` (or a build) and keeping the lockfile it wrote.
 - `--offline` fetches nothing: what isn't in the cache already is an error.
 
-Path dependencies aren't locked: they're whatever is in their folder.
+Path dependencies aren't locked: they're whatever is in their folder. The projects of a
+[workspace](../workspaces/) have one lockfile, at its top.
 
 ### Two packages, one repository
 
@@ -347,6 +352,7 @@ See the Reference section for what each builtin module has:
 [`json`](../reference/json/) for parsing and writing JSON,
 [`log`](../reference/log/) for lines on stderr with a level and fields, chosen with `LOG`,
 [`base64`](../reference/base64/) for bytes as text and back,
+[`unicode`](../reference/unicode/) for the characters, words and direction of text as people read it,
 [`regex`](../reference/regex/) for finding, splitting and replacing text with patterns,
 [`random`](../reference/random/) for random bytes, UUIDs, numbers and shuffles,
 [`compress`](../reference/compress/) for gzip, zlib, DEFLATE, and zip and tar archives (native only),
@@ -361,11 +367,13 @@ See the Reference section for what each builtin module has:
 [`tensor`](../reference/tensor/) for matrices and other numbers with a shape, and what's worked out with them,
 [`plot`](../reference/plot/) for charts as SVG,
 [`gfx`](../reference/gfx/) for drawing shapes and images into pixels and PNGs,
-[`font`](../reference/font/) for measuring text and drawing it from TrueType fonts,
+[`font`](../reference/font/) for measuring text and drawing it from fonts,
 [`ui`](../reference/ui/) for buttons, checkboxes, sliders, text inputs and lists in a window,
 [`complex`](../reference/complex/) for complex numbers,
 [`big`](../reference/big/) for whole numbers of any size,
-[`decimal`](../reference/decimal/) for exact numbers in base 10, such as money, and
+[`decimal`](../reference/decimal/) for exact numbers in base 10, such as money,
+[`rational`](../reference/rational/) for exact fractions,
+[`bigfloat`](../reference/bigfloat/) for floats with as many digits as you ask for, and
 [`math`](../reference/math/) for mathematical constants, and the `Math` trait's
 number methods (`floor`, `round`, `clamp` and others).
 

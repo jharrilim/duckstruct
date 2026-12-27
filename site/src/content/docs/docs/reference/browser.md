@@ -547,7 +547,8 @@ more than the number of characters before it.
 ## See also
 
 - [Browser APIs](../browser-apis/): how much of each there is.
-- Three programs that use it: [a to-do list](https://github.com/jharrilim/duckstruct/tree/main/examples/todo-page),
+- Programs that use it: [a page and its server](https://github.com/jharrilim/duckstruct/tree/main/examples/todo-app),
+  [a to-do list](https://github.com/jharrilim/duckstruct/tree/main/examples/todo-page),
   [a bird book](https://github.com/jharrilim/duckstruct/tree/main/examples/bird-book) with `fetch` and IndexedDB, and
   [a piano](https://github.com/jharrilim/duckstruct/tree/main/examples/piano) with Web Audio and a canvas.
 - [In a page](../../cli/#in-a-page): loading the program, and what stops it.

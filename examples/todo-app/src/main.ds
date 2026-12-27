@@ -1,0 +1,31 @@
+// Sends the page, keeps the list, and changes it as the page says.
+
+use http::{ Server, Request, Response, json, text }
+use os::{ env }
+use page::{ file }
+use shared::{ List, Change, empty, changed }
+use thread::{ shared as sharing, Shared }
+
+let list: Shared<List> = sharing(empty())
+
+f change(req: Request): Response = match Change::decode(req.body.to_text_lossy()) {
+  Result::Ok { value } => json(200, list.change(f(list) {
+    let next = changed(list, value)
+    (next, next)
+  })),
+  Result::Err { error } => text(400, error.message()),
+}
+
+let server = Server {}
+  .get("/", f(req: Request) = file("index.html"))
+  .get("/api/list", f(req: Request) = json(200, list.get()))
+  .post("/api/changes", change)
+  .get("/:file", f(req: Request) = file(req.param("file")))
+
+let address = match env("PORT") {
+  Option::Some { value } => "0.0.0.0:" + value,
+  Option::None => "127.0.0.1:8080",
+}
+
+print("listening on http://" + address)
+server.listen(address).await?

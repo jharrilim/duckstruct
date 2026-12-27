@@ -60,6 +60,8 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     leaf("__big_bits", || signature("b", 'n')),
     // Times 2 to a whole power, rounded down.
     leaf("__big_shift", || signature("bn", 'b')),
+    // Divided by 2 to a whole power above 0, to the nearest: from halfway, to the even one.
+    leaf("__big_near", || signature("bn", 'b')),
     leaf("__big_pow", || signature("bn", 'b')),
     // The exponent isn't below 0, and the modulus is above it.
     leaf("__big_pow_mod", || signature("bbb", 'b')),

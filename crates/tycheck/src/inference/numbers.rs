@@ -989,7 +989,15 @@ impl TyCheck {
       (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {
         Ty::array_elements([lhs, rhs].concat())
       }
-      (Ty::Array(lhs), Ty::Array(rhs)) => Ty::array_of(lhs.element().union_of(&rhs.element())),
+      (Ty::Array(lhs), Ty::Array(rhs)) => {
+        let (lhs, rhs) = (lhs.element(), rhs.element());
+        // Of anything, if what's in one of them isn't known.
+        match lhs.join(&rhs) {
+          Some(both) => Ty::array_of(both),
+          None if lhs.has_unknown() || rhs.has_unknown() => Ty::array_of(Ty::Generic),
+          None => Ty::array_of(Ty::union([lhs, rhs])),
+        }
+      }
       _ => Ty::Generic,
     }
   }

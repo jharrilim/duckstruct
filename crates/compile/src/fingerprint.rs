@@ -16,7 +16,7 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 
 /// Changed when what a stamp holds, or what goes into a key, does.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 /// What a build depends on besides the files it reads: `how`, it was asked to build, and
 /// the `ds` building it. `None` when that `ds` can't be told from another (its executable
@@ -68,10 +68,42 @@ struct Stamp {
   warnings: String,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Read {
+/// A file (or a folder, whose files' names are what's in it) that a build read.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct Read {
   path: PathBuf,
   hash: String,
+}
+
+impl Read {
+  pub(crate) fn new(path: &Path, text: &[u8]) -> Self {
+    Self {
+      path: absolute(path),
+      hash: format!("{:016x}", hash_text(text)),
+    }
+  }
+
+  /// The folder at `path`, for which files are in it (`public::files`).
+  pub(crate) fn folder(path: &Path, files: &[PathBuf]) -> Self {
+    Self::new(path, &names(files))
+  }
+
+  fn is_same(&self) -> bool {
+    let now = match self.path.is_dir() {
+      true => crate::public::files(&self.path).map(|files| names(&files)),
+      false => std::fs::read(&self.path),
+    };
+    now.is_ok_and(|text| format!("{:016x}", hash_text(&text)) == self.hash)
+  }
+}
+
+fn names(files: &[PathBuf]) -> Vec<u8> {
+  let mut out = Vec::new();
+  for file in files {
+    out.extend_from_slice(file.as_os_str().as_encoded_bytes());
+    out.push(0);
+  }
+  out
 }
 
 #[derive(Serialize, Deserialize)]
@@ -102,6 +134,8 @@ pub(crate) struct Fingerprint {
 pub(crate) struct Reused {
   pub built: PathBuf,
   pub warnings: String,
+  pub read: Vec<Read>,
+  pub wrote: Vec<PathBuf>,
 }
 
 impl Fingerprint {
@@ -128,15 +162,14 @@ impl Fingerprint {
     if stamp.key != self.key {
       return None;
     }
-    let same_read = |r: &Read| {
-      std::fs::read(&r.path).is_ok_and(|text| format!("{:016x}", hash_text(&text)) == r.hash)
-    };
     let same_wrote = |w: &Wrote| {
       Wrote::of(&w.path).is_some_and(|now| now.len == w.len && now.modified == w.modified)
     };
-    (stamp.read.iter().all(same_read) && stamp.wrote.iter().all(same_wrote)).then_some(Reused {
+    (stamp.read.iter().all(Read::is_same) && stamp.wrote.iter().all(same_wrote)).then_some(Reused {
       built: stamp.built,
       warnings: stamp.warnings,
+      read: stamp.read,
+      wrote: stamp.wrote.into_iter().map(|w| w.path).collect(),
     })
   }
 
@@ -146,16 +179,10 @@ impl Fingerprint {
     let _ = std::fs::remove_file(&self.stamp);
   }
 
-  /// Stamps a build that read `read` (each file's path, and what was in it), wrote `wrote`,
+  /// Stamps a build that read `read`, wrote `wrote`,
   /// built `built` and warned `warnings`. Best-effort: without a stamp, the next build is
   /// only built again.
-  pub(crate) fn record(
-    &self,
-    read: &[(&Path, &[u8])],
-    wrote: &[&Path],
-    built: &Path,
-    warnings: &str,
-  ) {
+  pub(crate) fn record(&self, read: &[Read], wrote: &[&Path], built: &Path, warnings: &str) {
     let Some(wrote) = wrote
       .iter()
       .map(|p| Wrote::of(p))
@@ -165,13 +192,7 @@ impl Fingerprint {
     };
     let stamp = Stamp {
       key: self.key.clone(),
-      read: read
-        .iter()
-        .map(|(path, text)| Read {
-          path: absolute(path),
-          hash: format!("{:016x}", hash_text(text)),
-        })
-        .collect(),
+      read: read.to_vec(),
       wrote,
       built: absolute(built),
       warnings: warnings.to_string(),
@@ -208,7 +229,12 @@ mod tests {
     std::fs::write(&output, "console.log(1)").unwrap();
     let builds = Fingerprint::new(&cache, &output, 7);
     assert!(builds.reusable().is_none());
-    builds.record(&[(&source, b"print(1)")], &[&output], &output, "a warning");
+    builds.record(
+      &[Read::new(&source, b"print(1)")],
+      &[&output],
+      &output,
+      "a warning",
+    );
     let reused = builds.reusable().expect("reused");
     assert_eq!(reused.built, absolute(&output));
     assert_eq!(reused.warnings, "a warning");

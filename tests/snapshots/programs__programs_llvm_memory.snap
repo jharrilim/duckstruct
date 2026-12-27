@@ -28,6 +28,7 @@ await_written_out: live=0 allocations=262 bytes=10139
 await_written_out_cancelled: live=0 allocations=165 bytes=6591
 base64: live=0 allocations=136317 bytes=7574474
 big_integers: live=0 allocations=524 bytes=29346
+bigfloat_numbers: live=0 allocations=30848 bytes=3741460
 block_comments: live=0 allocations=0 bytes=0
 block_functions_mutual: live=0 allocations=0 bytes=0
 block_redefinition: live=0 allocations=19 bytes=1183
@@ -60,7 +61,7 @@ crypto_kdfs: live=0 allocations=86 bytes=4913
 crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3153 bytes=133821
 csv_hex_base32: live=0 allocations=1859 bytes=88379
-decimal_numbers: live=0 allocations=2290 bytes=84259
+decimal_numbers: live=0 allocations=2294 bytes=84287
 declarations_before_called_functions: live=0 allocations=54 bytes=2117
 declared_sets: live=0 allocations=99 bytes=7112
 destructure_tuple_unions: live=0 allocations=190 bytes=6677
@@ -102,6 +103,7 @@ fold_from_empty_array_indexed: live=0 allocations=48 bytes=1999
 fold_from_some_variants: live=0 allocations=73 bytes=3715
 fold_from_variant: live=0 allocations=31 bytes=1127
 fold_tuple_from_empty_array: live=0 allocations=26 bytes=1333
+fold_two_arrays: live=0 allocations=6 bytes=208
 fold_unchanged_branch: live=0 allocations=2 bytes=144
 folding: live=0 allocations=4 bytes=164
 folding_keeps_effects: live=0 allocations=10 bytes=311
@@ -110,7 +112,7 @@ folds_pushing_arrays: live=0 allocations=12 bytes=481
 folds_skipping_the_last_element: live=0 allocations=2 bytes=96
 folds_that_add_numbers: live=0 allocations=591 bytes=22127
 folds_widening_type_arguments: live=0 allocations=14 bytes=482
-font: live=0 allocations=245928 bytes=12283270
+font: live=0 allocations=305012 bytes=12165130
 for_patterns: live=0 allocations=19 bytes=792
 for_shadowed_names: live=0 allocations=10 bytes=240768
 forward_calls: live=0 allocations=0 bytes=0
@@ -262,6 +264,7 @@ odd_or_even: live=0 allocations=52 bytes=2612
 operators: live=0 allocations=204 bytes=7481
 operators_beside_vectors: live=0 allocations=6 bytes=278
 operators_by_value: live=0 allocations=109 bytes=5284
+operators_from_above: live=0 allocations=29 bytes=1499
 operators_on_unknown_values: live=0 allocations=89 bytes=4299
 optional_params: live=0 allocations=55 bytes=2211
 optional_params_async: live=0 allocations=43 bytes=2247
@@ -304,6 +307,7 @@ question_mark_recursion: live=0 allocations=210 bytes=11602
 race: live=0 allocations=477 bytes=19342
 random: live=0 allocations=30337 bytes=9998175
 ranges: live=0 allocations=8 bytes=4471
+rational_numbers: live=0 allocations=2002 bytes=71806
 recursion: live=0 allocations=11 bytes=833
 recursion_sums: live=0 allocations=280 bytes=17591
 recursion_unsaid: live=0 allocations=177 bytes=8240
@@ -417,8 +421,11 @@ type_parameters_in_unions: live=0 allocations=51 bytes=2372
 type_params_in_bodies: live=0 allocations=231 bytes=8304
 type_test_after_use: live=0 allocations=8 bytes=274
 typed_traits: live=0 allocations=0 bytes=0
-ui: live=0 allocations=479882 bytes=253617352
-ui_text_area: live=0 allocations=649739 bytes=373080905
+ui: live=0 allocations=519255 bytes=254628593
+ui_scripts: live=0 allocations=196829 bytes=105441379
+ui_text_area: live=0 allocations=726394 bytes=376378691
+unicode: live=0 allocations=1821 bytes=67799
+unicode_samples: live=0 allocations=336557 bytes=12163343
 union_types: live=0 allocations=1 bytes=72
 unions_have_methods: live=0 allocations=34 bytes=1824
 url: live=0 allocations=970 bytes=37153

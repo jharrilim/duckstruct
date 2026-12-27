@@ -1,0 +1,203 @@
+use big::{ BigInt }
+use decimal::{ Decimal, Rounding, __units, __quotient }
+use math::{ Math }
+
+// Exact fractions, in lowest terms and with the bottom above 0: so there's one way to hold each, and `==` and a
+// map's keys work.
+pub opaque struct Rational { top: BigInt, bottom: BigInt }
+
+// What's wrong with the text, and at which character (counted from 0).
+pub struct RationalError { reason: string, at: i32 }
+
+impl Error for RationalError { f message(self) = "${self.reason} at character ${self.at}" }
+
+f __is_one(n: BigInt): boolean = n.compare(1) == 0
+
+// `top / bottom`, neither of which has to be in lowest terms. `bottom` isn't 0.
+f __ratio(top: BigInt, bottom: BigInt): Rational = {
+  let both = top.gcd(bottom)
+  let shared = if bottom.sign() < 0 { -both } else { both }
+  if __is_one(shared) { Rational { top, bottom } } else { Rational { top: top / shared, bottom: bottom / shared } }
+}
+
+f __rational_of(n: Rational | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Rational = match n {
+  Rational => n,
+  number => Rational { top: BigInt::of(n), bottom: BigInt::of(1) },
+}
+
+// `a * b`. (Each top with the other's bottom, which are smaller to divide than their products.)
+f __product(a: BigInt, a_bottom: BigInt, b: BigInt, b_bottom: BigInt): Rational =
+  if __is_one(a_bottom) && __is_one(b_bottom) { Rational { top: a * b, bottom: a_bottom } }
+  else {
+    let left = a.gcd(b_bottom)
+    let right = b.gcd(a_bottom)
+    Rational { top: __less(a, left) * __less(b, right), bottom: __less(a_bottom, right) * __less(b_bottom, left) }
+  }
+
+f __less(n: BigInt, by: BigInt): BigInt = if __is_one(by) { n } else { n / by }
+
+// `a + b`, by Knuth's way: what the bottoms share is all that the sum can have to be divided by.
+f __sum(a: Rational, b: BigInt, b_bottom: BigInt): Rational =
+  if __is_one(b_bottom) { Rational { top: a.top + b * a.bottom, bottom: a.bottom } }
+  else {
+    let shared = a.bottom.gcd(b_bottom)
+    if __is_one(shared) { Rational { top: a.top * b_bottom + b * a.bottom, bottom: a.bottom * b_bottom } }
+    else {
+      let rest = a.bottom / shared
+      let top = a.top * (b_bottom / shared) + b * rest
+      let more = top.gcd(shared)
+      Rational { top: __less(top, more), bottom: rest * __less(b_bottom, more) }
+    }
+  }
+
+impl Add for Rational {
+  f add(self, other: Rational | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Rational = { let b = __rational_of(other); __sum(self, b.top, b.bottom) }
+}
+impl Sub for Rational {
+  f sub(self, other: Rational | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Rational = { let b = __rational_of(other); __sum(self, -b.top, b.bottom) }
+}
+impl Mul for Rational {
+  f mul(self, by: Rational | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Rational = { let b = __rational_of(by); __product(self.top, self.bottom, b.top, b.bottom) }
+}
+impl Div for Rational {
+  f div(self, by: Rational | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Rational = {
+    let b = __rational_of(by)
+    if b.top.sign() == 0 { __stop("division by zero") }
+    if b.top.sign() < 0 { __product(-self.top, self.bottom, b.bottom, -b.top) } else { __product(self.top, self.bottom, b.bottom, b.top) }
+  }
+}
+// As for whole numbers: what's left of dividing to a whole number, with the sign of the left side.
+impl Rem for Rational {
+  f rem(self, by: Rational | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Rational = {
+    let b = __rational_of(by)
+    if b.top.sign() == 0 { __stop("division by zero") }
+    __ratio((self.top * b.bottom) % (b.top * self.bottom), self.bottom * b.bottom)
+  }
+}
+impl Neg for Rational { f neg(self): Rational = Rational { top: -self.top, bottom: self.bottom } }
+impl Compare for Rational {
+  f compare(self, other: Rational | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): i32 = {
+    let b = __rational_of(other)
+    if __is_one(self.bottom) && __is_one(b.bottom) { self.top.compare(b.top) } else { (self.top * b.bottom).compare(b.top * self.bottom) }
+  }
+}
+// `1/3`, and a whole number by itself.
+impl ToString for Rational { f to_string(self): string = if __is_one(self.bottom) { self.top.to_string() } else { "${self.top}/${self.bottom}" } }
+
+impl Rational {
+  f of(numerator: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8, denominator: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8 = 1): Rational = {
+    let top = match numerator { BigInt => numerator, number => BigInt::of(numerator) }
+    let bottom = match denominator { BigInt => denominator, number => BigInt::of(denominator) }
+    if bottom.sign() == 0 { __stop("Rational::of needs a denominator that isn't 0") }
+    __ratio(top, bottom)
+  }
+  f from_decimal(n: Decimal): Rational = __ratio(__units(n), BigInt::of(10).pow(n.places()))
+  // The number a float is written as, as `Decimal::from_f64` has it: 1/10 for `0.1`.
+  f from_f64(x: f64): Option<Rational> = match Decimal::from_f64(x) {
+    Option::Some { value } => Option::Some { value: Rational::from_decimal(value) },
+    Option::None => Option::None,
+  }
+
+  // Reads `1/3`, or what `Decimal::parse` does.
+  f parse(text: string): Result<Rational, RationalError> = {
+    let bar = text.index_of("/")
+    if bar < 0 {
+      match Decimal::parse(text) {
+        Result::Ok { value } => Result::Ok { value: Rational::from_decimal(value) },
+        Result::Err { error } => Result::Err { error: RationalError { reason: error.reason, at: error.at } },
+      }
+    }
+    else {
+      let signed = text.starts_with("-") || text.starts_with("+")
+      let start = if signed { 1 } else { 0 }
+      match (__whole(text.slice(start, bar), start), __whole(text.slice(bar + 1), bar + 1)) {
+        (Result::Err { error }, _) => Result::Err { error },
+        (_, Result::Err { error }) => Result::Err { error },
+        (Result::Ok { value: top }, Result::Ok { value: bottom }) =>
+          if bottom.sign() == 0 { Result::Err { error: RationalError { reason: "the denominator is 0", at: bar + 1 } } }
+          else { Result::Ok { value: __ratio(if text.starts_with("-") { -top } else { top }, bottom) } },
+      }
+    }
+  }
+
+  // Of the number in lowest terms. The sign is the numerator's.
+  f numerator(self): BigInt = self.top
+  f denominator(self): BigInt = self.bottom
+
+  f abs(self): Rational = Rational { top: self.top.abs(), bottom: self.bottom }
+  f sign(self): i32 = self.top.sign()
+  // 1 divided by it.
+  f inverse(self): Rational = {
+    if self.top.sign() == 0 { __stop("division by zero") }
+    if self.top.sign() < 0 { Rational { top: -self.bottom, bottom: -self.top } } else { Rational { top: self.bottom, bottom: self.top } }
+  }
+  f pow(self, exponent: i32): Rational =
+    if exponent < 0 { self.inverse().pow(-exponent) } else { Rational { top: self.top.pow(exponent), bottom: self.bottom.pow(exponent) } }
+
+  // To a whole number.
+  f round(self, rounding: Rounding = Rounding::HalfEven): BigInt = __quotient(self.top, self.bottom, rounding)
+  f to_decimal(self, places: i32, rounding: Rounding = Rounding::HalfEven): Decimal = Decimal::of(self.top).divide(Decimal::of(self.bottom), places, rounding)
+
+  // The nearest there is whose denominator is at most `most`, by continued fractions.
+  f limit_denominator(self, most: BigInt | i64 | u64 | i32 | u32 | i16 | u16 | i8 | u8): Rational = {
+    let limit = match most { BigInt => most, number => BigInt::of(most) }
+    if limit.sign() <= 0 { __stop("Rational.limit_denominator needs a limit above 0, not ${limit}") }
+    if self.bottom <= limit { self } else { __nearest(self, limit) }
+  }
+
+  // The number itself, when it's a whole one.
+  f to_big(self): Option<BigInt> = if __is_one(self.bottom) { Option::Some { value: self.top } } else { Option::None }
+  f to_i64(self): Option<i64> = if __is_one(self.bottom) { self.top.to_i64() } else { Option::None }
+  // The nearest there is.
+  f to_f64(self): f64 = {
+    let size = self.top.bit_length() - self.bottom.bit_length()
+    if __is_one(self.bottom) || self.top.sign() == 0 { self.top.to_f64() }
+    // Too small to have all its bits: a whole number of the smallest float there is.
+    else if size <= -1022 { __quotient(self.top.shift_left(1074), self.bottom, Rounding::HalfEven).to_f64().ldexp(-1074) }
+    else {
+      // At least 65 bits of it, and a last one for whether there's more: `to_f64` then rounds as it would all of them.
+      let by = 66 - size
+      let top = if by > 0 { self.top.shift_left(by) } else { self.top }
+      let bottom = if by < 0 { self.bottom.shift_left(-by) } else { self.bottom }
+      let whole = top / bottom
+      let exact = (whole * bottom).compare(top) == 0
+      (if exact { whole * 2 } else { whole * 2 + self.top.sign() }).to_f64().ldexp(-by - 1)
+    }
+  }
+}
+
+f __whole(text: string, at: i32): Result<BigInt, RationalError> =
+  if text.starts_with("-") { Result::Err { error: RationalError { reason: "`-` isn't a digit", at } } }
+  else {
+    match BigInt::parse(text) {
+      Result::Ok { value } => Result::Ok { value },
+      Result::Err { error } => Result::Err {
+        error: RationalError {
+          reason: match text.chars().get(error.at) { Option::Some { value } => "`" + value + "` isn't a digit", Option::None => "a digit is missing" },
+          at: at + error.at,
+        },
+      },
+    }
+  }
+
+// Where the continued fraction of a number has got to: its last two convergents, and what's left to expand.
+struct __Steps { p0: BigInt, q0: BigInt, p1: BigInt, q1: BigInt, n: BigInt, d: BigInt, more: boolean }
+
+f __nearest(x: Rational, limit: BigInt): Rational = {
+  // (Of its size, so that the quotients round down.)
+  let n = x.top.abs()
+  let zero = BigInt::of(0)
+  let one = BigInt::of(1)
+  let end = while s.more |__Steps { p0: zero, q0: one, p1: one, q1: zero, n, d: x.bottom, more: true }| |s| {
+    let a = s.n / s.d
+    let q2 = s.q0 + a * s.q1
+    if q2 > limit { __Steps { p0: s.p0, q0: s.q0, p1: s.p1, q1: s.q1, n: s.n, d: s.d, more: false } }
+    else { __Steps { p0: s.p1, q0: s.q1, p1: s.p0 + a * s.p1, q1: q2, n: s.d, d: s.n - a * s.d, more: true } }
+  }
+  let k = (limit - end.q0) / end.q1
+  let last = Rational { top: end.p1, bottom: end.q1 }
+  let between = __ratio(end.p0 + k * end.p1, end.q0 + k * end.q1)
+  let size = Rational { top: n, bottom: x.bottom }
+  let nearest = if (last - size).abs() <= (between - size).abs() { last } else { between }
+  if x.top.sign() < 0 { -nearest } else { nearest }
+}

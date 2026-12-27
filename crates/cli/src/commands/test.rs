@@ -12,12 +12,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use compile::manifest::{self, Backend};
-use compile::{Compiler, TargetLang};
+use compile::{workspace, Compiler, TargetLang};
 
 use super::run::{backend_of, command, not_started, project_around, shown};
 
 pub struct Options {
   pub path: Option<PathBuf>,
+  /// The tests of every project in the workspace.
+  pub workspace: bool,
   pub target: Option<Backend>,
   /// What to build the tests for: dev, unless `--release`.
   pub profile: manifest::Profile,
@@ -46,7 +48,7 @@ struct Counts {
 /// Runs the tests, saying how they went. The status to exit with: 1 if any failed, or a file
 /// with tests didn't compile.
 pub fn run(options: Options) -> i32 {
-  let files = match files(options.path.as_deref()) {
+  let files = match files(options.path.as_deref(), options.workspace) {
     Ok(files) => files,
     Err(err) => {
       super::compile::report(&err);
@@ -57,6 +59,7 @@ pub fn run(options: Options) -> i32 {
   let mut counts = Counts::default();
   let mut broken = 0;
   let mut tested = 0;
+  let mut without_llvm = false;
   for file in &files {
     let Ok(source) = std::fs::read_to_string(file) else {
       continue;
@@ -65,14 +68,34 @@ pub fn run(options: Options) -> i32 {
       continue;
     }
     tested += 1;
-    match run_file(file, &options) {
-      Ok(of_file) => {
-        counts.passed += of_file.passed;
-        counts.failed += of_file.failed;
-      }
+    let backends = match backends(file, &options) {
+      Ok(backends) => backends,
       Err(err) => {
         broken += 1;
         super::compile::report(&err);
+        continue;
+      }
+    };
+    // Modules for both backends are tested on both, where this `ds` can.
+    let on_both = backends.len() > 1;
+    let mut said: Vec<String> = Vec::new();
+    for backend in backends {
+      if on_both && backend == Backend::Llvm && !cfg!(feature = "llvm") {
+        without_llvm = true;
+        continue;
+      }
+      match run_file(file, backend, on_both, &options) {
+        Ok(of_file) => {
+          counts.passed += of_file.passed;
+          counts.failed += of_file.failed;
+        }
+        // (What's wrong for both is said once.)
+        Err(err) if said.contains(&err) => {}
+        Err(err) => {
+          broken += usize::from(said.is_empty());
+          super::compile::report(&err);
+          said.push(err);
+        }
       }
     }
   }
@@ -93,6 +116,9 @@ pub fn run(options: Options) -> i32 {
   if broken > 0 {
     let files = if broken == 1 { "file" } else { "files" };
     parts.push(paint(&format!("{} {} didn't compile", broken, files), RED));
+  }
+  if without_llvm {
+    println!("\nThis `ds` was built without LLVM: modules for both backends were tested only in JavaScript");
   }
   println!(
     "\n{}{} ({:.1} s)",
@@ -115,29 +141,64 @@ fn paint(text: &str, color: &str) -> String {
 }
 
 /// The `.ds` files to look for tests in: one, or those in a directory but not in hidden
-/// ones, `node_modules`, or the project's output.
-fn files(path: Option<&Path>) -> Result<Vec<PathBuf>, String> {
+/// ones, `node_modules`, or the project's output. Or those of every project of the workspace.
+fn files(path: Option<&Path>, workspace: bool) -> Result<Vec<PathBuf>, String> {
   let here = std::env::current_dir().map_err(|e| format!("No current directory: {}", e))?;
   let root = match path {
+    None if workspace => {
+      let mut found = Vec::new();
+      for project in super::workspace_here()? {
+        files_in(&project, &mut found)?;
+      }
+      return Ok(found);
+    }
     Some(path) if !path.exists() => return Err(format!("There's no {}", path.display())),
     Some(path) if path.is_file() => return Ok(vec![path.to_path_buf()]),
     Some(path) => path.to_path_buf(),
     None => manifest::find_manifest_dir(&here).unwrap_or_else(|_| here.clone()),
   };
-  let output = project_around(&root)
+  let mut found = Vec::new();
+  files_in(&root, &mut found)?;
+  Ok(found.iter().map(|f| shown(f, &here)).collect())
+}
+
+/// Adds the `.ds` files in the directory `root` to `all`, in order: not its project's output, nor,
+/// when it's a project's own folder, those of the other projects in its workspace.
+pub(super) fn files_in(root: &Path, all: &mut Vec<PathBuf>) -> Result<(), String> {
+  let full = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+  let project = project_around(root);
+  let mut others = Vec::new();
+  if project.as_ref() == Some(&full) {
+    if let Some(top) = workspace::root_of(&full)? {
+      others = workspace::projects(&top)?;
+      others.retain(|other| *other != full && other.starts_with(&full));
+    }
+  }
+  let output = project
     .and_then(|project| {
       let m = manifest::load_manifest(&project).ok()?;
       Some(project.join(m.output.as_deref().unwrap_or(manifest::DEFAULT_OUTPUT_DIR)))
     })
     .and_then(|dir| dir.canonicalize().ok());
   let mut found = Vec::new();
-  super::fmt::sources_in(&root, &mut found)?;
+  super::fmt::sources_in(root, &mut found)?;
+  others.extend(output);
   found.retain(|file| {
     let full = file.canonicalize().ok();
-    !matches!((&full, &output), (Some(file), Some(output)) if file.starts_with(output))
+    !full.is_some_and(|file| others.iter().any(|other| file.starts_with(other)))
   });
   found.sort();
-  Ok(found.iter().map(|f| shown(f, &here)).collect())
+  all.extend(found);
+  Ok(())
+}
+
+/// What to build the tests of `file` for: what was asked, or else what its project is for.
+fn backends(file: &Path, options: &Options) -> Result<Vec<Backend>, String> {
+  match (options.target, project_around(file)) {
+    (Some(target), _) => Ok(vec![target]),
+    (None, Some(root)) => Ok(manifest::load_manifest(&root)?.backends()),
+    (None, None) => backend_of(None).map(|backend| vec![backend]),
+  }
 }
 
 /// Whether a file has tests. One with mistakes that keep it from being parsed does if it
@@ -151,13 +212,18 @@ fn has_tests(source: &str) -> bool {
     .is_some_and(|root| root.stmts().any(|s| matches!(s, ast::stmt::Stmt::Test(_))))
 }
 
-fn run_file(file: &Path, options: &Options) -> Result<Counts, String> {
+/// Runs the tests of `file` on `backend`, saying which that is if `on_both`.
+fn run_file(
+  file: &Path,
+  backend: Backend,
+  on_both: bool,
+  options: &Options,
+) -> Result<Counts, String> {
   let root = project_around(file);
-  let backend = match options.target {
-    Some(target) => target,
-    None => backend_of(root.as_deref())?,
-  };
-  let purpose = super::run::purpose("test", options.profile, options.incremental);
+  let mut purpose = super::run::purpose("test", options.profile, options.incremental);
+  if on_both {
+    purpose = format!("{purpose}-{}", backend.as_str());
+  }
   let dir = compile::run_dir(file, root.as_deref(), &purpose)?;
   // Its path as it's given, so that messages have it.
   let program = Compiler::new()
@@ -166,7 +232,10 @@ fn run_file(file: &Path, options: &Options) -> Result<Counts, String> {
     .with_incremental(options.incremental)
     .with_debug(options.debug)
     .compile_tests(file.to_path_buf(), root, TargetLang::from(backend), &dir)?;
-  println!("{}", file.display());
+  match on_both {
+    true => println!("{} ({})", file.display(), backend.as_str()),
+    false => println!("{}", file.display()),
+  }
   let word = made_up_word();
   let mut counts = Counts::default();
   let mut from = 0;

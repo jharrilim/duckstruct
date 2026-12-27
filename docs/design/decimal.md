@@ -2,7 +2,7 @@
 
 Status: built, on both backends. Users' docs: the reference page (`site/.../reference/decimal.md`).
 
-Part of [jharrilim/duckstruct#64](https://github.com/jharrilim/duckstruct/issues/64). It's written in Duckstruct over [`big`](big.md), with no leaves of its own.
+Part of [jharrilim/duckstruct#64](https://github.com/jharrilim/duckstruct/issues/64). It's written in Duckstruct over [`big`](big.md), with no leaves of its own. Exact fractions are in [`rational`](rational.md).
 
 ## Goal
 

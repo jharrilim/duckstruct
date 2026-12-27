@@ -1,0 +1,6 @@
+// There's no logarithm of 0, and no infinity to give for it, so it stops the program.
+use bigfloat::{ BigFloat }
+struct Input { n: i32 }
+let t = Input::decode("{\"n\": 0}")?
+print(BigFloat::of(1).ln())
+print(BigFloat::of(t.n).ln())

@@ -2412,6 +2412,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("{}.{}({})", VALUES, f, args_str)
         } else if let Some(js) = float_bits(callee, &args_str) {
           js
+        } else if callee == "__artifact" {
+          format!("({})", args_str)
         } else if callee == "__fixed" {
           self
             .used_runtime_ids

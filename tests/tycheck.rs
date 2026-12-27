@@ -2562,6 +2562,28 @@ mod fold_types {
     assert_eq!(evens.as_deref(), Some("f([i32]): (i32, [i32])"));
   }
 
+  #[test]
+  fn a_fold_learns_what_one_array_holds_from_what_another_does() {
+    // `pairs` is of what's read of `open`, which isn't known either when the body is first
+    // checked; and a branch may start one of them again.
+    for body in [
+      "if x > 0 { (open.push((x, x)), pairs) } else { (open, pairs.push((open[0].1, x))) }",
+      "if x > 9 { (open, []) } else if x > 0 { (open.push((x, x)), pairs) } else { (open, pairs.push((open[0].1, x))) }",
+      "if x > 0 { (open.push((x, x)), pairs) } else { (open.slice(0, 1), pairs.push((open[0].1, x))) }",
+    ] {
+      let tycheck = check(&format!(
+        "f g(xs: [i32]) = {{ let (_, pairs) = for x in xs |([], [])| |(open, pairs)| {body}\n pairs }}\n\
+         let found = g([1, 2, -1])"
+      ));
+      assert_eq!(messages(&tycheck), Vec::<String>::new(), "{}", body);
+      let g = tycheck
+        .ty_db
+        .definition_expr("g")
+        .map(|e| e.ty().written().to_string());
+      assert_eq!(g.as_deref(), Some("f([i32]): [(i32, i32)]"), "{}", body);
+    }
+  }
+
   /// `mk` is known to give only an `E::A` or an `E::B`; `sub` may give any.
   const SOME_VARIANTS: &str = "enum E { A { n: i32 }, B { e: E }, Z }\n\
     f mk(i: i32): E = if i % 2 == 0 { E::A { n: i } } else { E::B { e: mk(i - 1) } }\n\

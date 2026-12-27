@@ -310,6 +310,15 @@ fn number_to(from: tycheck::typed_hir::NumTy, to: tycheck::typed_hir::NumTy) -> 
   }
 }
 
+/// `__artifact(b)`: `b`, without the checker knowing what's in it (the module that's what another
+/// project builds to).
+fn artifact_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::Bytes(None)],
+    ret: Some(Box::new(Ty::Bytes(None))),
+  }
+}
+
 /// `__f64_bits(x)`: the 64 bits of `x` (the prelude's `to_bits`), each NaN as the one
 /// `0x7ff8000000000000`, since a NaN's other bits aren't the same on every machine.
 fn f64_bits_ty() -> Ty {
@@ -378,6 +387,7 @@ register_stdlib! {
       __code_of = code_of_ty, backends = ALL;
       __from_code = from_code_ty, backends = ALL;
       __fixed = fixed_ty, backends = ALL;
+      __artifact = artifact_ty, backends = ALL;
       __f64_bits = f64_bits_ty, backends = ALL;
       __f32_bits = f32_bits_ty, backends = ALL;
       __f64_of_bits = f64_of_bits_ty, backends = ALL;
@@ -392,6 +402,7 @@ register_stdlib! {
     base32 => base32::DESCRIPTOR;
     base64 => base64::DESCRIPTOR;
     big => big::DESCRIPTOR;
+    bigfloat => bigfloat::DESCRIPTOR;
     complex => complex::DESCRIPTOR;
     compress => compress::DESCRIPTOR;
     crypto => crypto::DESCRIPTOR;
@@ -407,6 +418,7 @@ register_stdlib! {
     math => math::DESCRIPTOR;
     mime => mime::DESCRIPTOR;
     random => random::DESCRIPTOR;
+    rational => rational::DESCRIPTOR;
     regex => regex::DESCRIPTOR;
     simd => simd::DESCRIPTOR;
     task => task::DESCRIPTOR;
@@ -429,6 +441,7 @@ register_stdlib! {
     path => path::DESCRIPTOR;
     stats => stats::DESCRIPTOR;
     plot => plot::DESCRIPTOR;
+    unicode => unicode::DESCRIPTOR;
     font => font::DESCRIPTOR;
     ui => ui::DESCRIPTOR;
     gfx => gfx::DESCRIPTOR;

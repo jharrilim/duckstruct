@@ -1,38 +1,94 @@
 //! `compile` command: compile a Duckstruct file or project to the target language.
 
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
-use compile::manifest::Profile;
+use compile::manifest::{self, Kind, Profile};
 use compile::{Compiler, TargetLang};
 
-/// Run the compile command. Compiles the file or project at the given path for `profile`,
+/// Run the compile command. Compiles the file or project at the given path (the current project,
+/// without one; every project of its workspace, with `workspace`) for `profile`,
 /// printing any failure's diagnostics to stderr: in units that are kept if `incremental`, and with
 /// debug info if `debug` (or the profile says so). Returns whether the compile succeeded.
-pub fn run(path: PathBuf, profile: Profile, incremental: bool, debug: bool) -> bool {
-  let result = match compile::resolve_entry_and_project_root(&path) {
-    Ok((entry_path, project_root)) => {
-      let target = match &project_root {
-        Some(root) => compile::target_from_manifest_dir(root).unwrap_or(TargetLang::Javascript),
-        None => TargetLang::Javascript,
-      };
-      // The process ends with the compile.
-      Compiler::new()
-        .exiting_after(true)
-        .reusing_builds()
-        .with_profile(profile)
-        .with_incremental(incremental)
-        .with_debug(debug)
-        .compile_file(entry_path, project_root, target)
-    }
-    Err(err) => Err(err),
+pub fn run(
+  path: Option<PathBuf>,
+  workspace: bool,
+  profile: Profile,
+  incremental: bool,
+  debug: bool,
+) -> bool {
+  let paths = match (path, workspace) {
+    (Some(path), _) => Ok(vec![path]),
+    (None, false) => super::project_here().map(|root| vec![root]),
+    (None, true) => super::workspace_here(),
   };
-  match result {
-    Ok(()) => true,
+  let paths = match paths {
+    Ok(paths) => paths,
     Err(err) => {
       report(&err);
-      false
+      return false;
+    }
+  };
+  // The process ends with the compile.
+  let compiler = Compiler::new()
+    .exiting_after(true)
+    .reusing_builds()
+    .with_profile(profile)
+    .with_incremental(incremental)
+    .with_debug(debug);
+  let mut ok = true;
+  for path in paths {
+    if let Err(err) = compile(&compiler, &path) {
+      report(&err);
+      ok = false;
     }
   }
+  ok
+}
+
+fn compile(compiler: &Compiler, path: &Path) -> Result<(), String> {
+  let (entry_path, project_root) = compile::resolve_entry_and_project_root(path)?;
+  if let Some(root) = &project_root {
+    if manifest::load_manifest(root)?.kind()? == Kind::Modules {
+      return check(path, &entry_path, root);
+    }
+  }
+  let target = match &project_root {
+    Some(root) => compile::target_from_manifest_dir(root).unwrap_or(TargetLang::Javascript),
+    None => TargetLang::Javascript,
+  };
+  compiler.compile_file(entry_path, project_root, target)
+}
+
+/// Checks a project of modules, which has nothing to write: `path`, when it's one of its files, or
+/// each of those beside its entry. What's wrong for both of the backends it's for is said once.
+fn check(path: &Path, entry: &Path, root: &Path) -> Result<(), String> {
+  let mut files = Vec::new();
+  match entry.parent().filter(|_| path.is_dir()) {
+    Some(beside) => super::test::files_in(beside, &mut files)?,
+    None => files.push(entry.to_path_buf()),
+  }
+  let backends = manifest::load_manifest(root)?.backends();
+  let (mut warnings, mut mistakes) = (BTreeSet::new(), Vec::new());
+  for file in &files {
+    for backend in &backends {
+      match compile::check_module(file, root, *backend) {
+        Ok(text) => {
+          if warnings.insert(text.clone()) {
+            eprint!("{}", text);
+          }
+        }
+        Err(text) if !mistakes.contains(&text) => mistakes.push(text),
+        Err(_) => {}
+      }
+    }
+  }
+  if !mistakes.is_empty() {
+    return Err(mistakes.join("\n"));
+  }
+  let backends: Vec<&str> = backends.iter().map(|b| b.as_str()).collect();
+  println!("{} is fine for {}", entry.display(), backends.join(" and "));
+  Ok(())
 }
 
 /// Prints why a compile failed.

@@ -4763,6 +4763,10 @@ impl Lowerer<'_, '_> {
             },
           ));
         }
+        // What another project builds to, which only the checker is kept from knowing.
+        ("__artifact", [data]) if is_external => {
+          return self.expect_kind(b, data, scope, Kind::Bytes)
+        }
         // The prelude's `to_fixed`, written with `printf`.
         ("__fixed", [x, places]) if is_external => {
           let x = self.expect_kind(b, x, scope, Kind::Number)?;
@@ -9241,7 +9245,10 @@ impl Lowerer<'_, '_> {
       }
       _ => acc,
     };
-    if lp.fold_acc.is_some() && self.is_too_narrow(acc_kind, b.kind(value)) {
+    if lp.fold_acc.is_some()
+      && !self.is_said(lp.ty, acc_kind, lp.body)
+      && self.is_too_narrow(acc_kind, b.kind(value))
+    {
       let init = lp.acc_init.map(|e| (*e, init)).filter(|_| first_try);
       return Ok(Err(self.holds_both(b, acc_kind, b.kind(value), init, met)));
     }
@@ -9477,6 +9484,7 @@ impl Lowerer<'_, '_> {
       Some(whole)
         if state.is_some()
           && !self.are_arrays_of_other_numbers(b.kind(init), whole)
+          && !start.is_some_and(|kind| self.is_too_narrow(whole, kind))
           && whole != b.kind(init)
           && (self.fits_in(b.kind(init), whole) || self.goes_in(b.kind(init), whole)) =>
       {
@@ -9523,7 +9531,9 @@ impl Lowerer<'_, '_> {
         s
       } else if let Some(wider) = self.filled_map(state_kind, b.kind(value)) {
         return Ok(Err(wider));
-      } else if self.is_too_narrow(state_kind, b.kind(value)) {
+      } else if !self.is_said(state_ty, state_kind, body)
+        && self.is_too_narrow(state_kind, b.kind(value))
+      {
         let init = state.map(|(_, e)| (*e, init)).filter(|_| start.is_none());
         return Ok(Err(self.holds_both(
           b,
