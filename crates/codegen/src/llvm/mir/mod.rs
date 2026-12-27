@@ -1259,6 +1259,25 @@ pub(crate) enum ArithOp {
   Shr,
 }
 
+/// What's done with `simd`'s vectors (docs/design/simd.md). What's read or written is known to be there: lowering
+/// checks it first. `+`, `-`, `*`, `/` and `-v` are of each two numbers, or each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VectorOp {
+  /// `(x)`: that number, as many times as the destination has.
+  Splat,
+  /// `(xs, i)`: the numbers of an array from an integer index.
+  Load,
+  /// `(v, i)`: the number at an integer index.
+  At,
+  Add,
+  Sub,
+  Mul,
+  Div,
+  Neg,
+  /// `(v)`: all of its numbers added up, in an order that's the same everywhere (`llvm::vectors`).
+  Sum,
+}
+
 /// A comparison. On numbers, booleans (`Eq`/`Ne` only) or strings, by the operands' kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CmpOp {
@@ -1552,6 +1571,9 @@ pub(crate) enum Op {
   /// Whether the processor has what a function that's this `wide` uses.
   HasWide(Wide),
 
+  /// An operation of `simd`'s, on one or two vectors, or that makes one.
+  Vector(VectorOp, Vec<Var>),
+
   // Machine integers (`Kind::Int`): lengths, loop counters, indices.
   Int(i64),
   IntAdd(Var, Var),
@@ -1579,7 +1601,8 @@ pub(crate) enum Op {
   /// A new array: the old one's elements, then the value.
   ArrayPush(Var, Var),
   /// A new array: the old one's elements, with another at an integer index. (Lowering checks that
-  /// it's within the array first.)
+  /// it's within the array first.) Or, in an array of numbers, a vector of such numbers in place of as many from
+  /// that index (`simd`'s `store`).
   ArraySet(Var, Var, Var),
   /// The same, of an array that's known to be held by nothing else, so it's done in place (see
   /// `unique`).
@@ -1828,6 +1851,7 @@ macro_rules! operands_of {
       | Op::Sqlite(_, args)
       | Op::Window(_, args)
       | Op::Crypto(_, args)
+      | Op::Vector(_, args)
       | Op::Compress(_, args) => args.$iter().map(|v| $var!(v)).collect(),
       Op::Foreign { args, .. } => args.$iter().map(|(v, _, _)| $var!(v)).collect(),
       Op::ForeignThrough { address, args, .. } => std::iter::once($var!(address))
