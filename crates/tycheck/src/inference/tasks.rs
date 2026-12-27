@@ -88,7 +88,7 @@ impl TyCheck {
       return self.ty_db.alloc(TypedExpr::Error);
     }
     let inner = self.infer_expr(scope, expr, module_map);
-    if self.sync_needs_calls {
+    if self.for_js {
       self.check_not_running(expr, &inner);
     }
     let ty = match self.ty_db.expr(&inner).ty() {

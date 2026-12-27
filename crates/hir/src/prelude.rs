@@ -31,6 +31,13 @@ pub(crate) const ITEMS: &[&str] = &[
   "Result",
   "Option",
   "Error",
+  "Add",
+  "Sub",
+  "Mul",
+  "Div",
+  "Rem",
+  "Neg",
+  "Compare",
   "Search",
   "TextError",
   "ToText",
@@ -82,10 +89,23 @@ pub(crate) const ITEMS: &[&str] = &[
   "Buffer",
 ];
 
-/// The prelude's types (and its one trait without impls for built-in types) that a
+/// The prelude's types (and its traits without impls for built-in types) that a
 /// program's own may stand in for, if it's declared the same. Any other item of the
 /// program's hides the prelude's.
-const REPLACEABLE: &[&str] = &["Result", "Option", "Error", "TextError", "Pair"];
+const REPLACEABLE: &[&str] = &[
+  "Result",
+  "Option",
+  "Error",
+  "TextError",
+  "Pair",
+  "Add",
+  "Sub",
+  "Mul",
+  "Div",
+  "Rem",
+  "Neg",
+  "Compare",
+];
 
 /// What the name of a prelude item that the program's own hides starts with, as if it were
 /// the item of a module. (Not `prelude/`, which the items of a `prelude.ds` start with.)
@@ -255,9 +275,34 @@ fn declared_the_same(own: &[Stmt], theirs: &[Stmt]) -> bool {
               }
           })
       }
-      (Stmt::TraitDef { methods, .. }, Stmt::TraitDef { .. }) => is_errors(methods),
+      (
+        Stmt::TraitDef { name, methods, .. },
+        Stmt::TraitDef {
+          methods: theirs, ..
+        },
+      ) => match name.as_str() {
+        "Error" => is_errors(methods),
+        _ => is_operators(methods, theirs),
+      },
       _ => false,
     })
+}
+
+/// Whether `methods` are what `theirs`, an operator's trait of the prelude's, requires: one with as
+/// many parameters, and the type it gives if it says one.
+fn is_operators(methods: &[TraitMethodSig], theirs: &[TraitMethodSig]) -> bool {
+  let ret = |m: &TraitMethodSig| match &m.ret {
+    Some(TypeExpr::Named { path, .. }) => Some(path.clone()),
+    _ => None,
+  };
+  matches!((methods, theirs), ([own], [their])
+  if own.name == their.name
+    && own.params.first() == their.params.first()
+    && own.params.len() == their.params.len()
+    && own.param_types.iter().all(Option::is_none)
+    && own.defaults.iter().all(Option::is_none)
+    && own.ret.is_some() == their.ret.is_some()
+    && ret(own) == ret(their))
 }
 
 /// Whether `methods` are what the prelude's `Error` requires: `f message(self): string`,

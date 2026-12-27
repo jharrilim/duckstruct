@@ -11,8 +11,8 @@ use std::collections::{HashMap, HashSet};
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{
-    ArrayTy, BinaryOp, ForeignArg, FunctionDef, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt,
-    UnaryOp,
+    ArrayTy, BinaryOp, ForeignArg, FunctionDef, Operator, Ty, TypeTest, TypedCaseStep, TypedExpr,
+    TypedStmt, UnaryOp, NEGATE,
   },
   TyCheck,
 };
@@ -3349,8 +3349,27 @@ impl Lowerer<'_, '_> {
     }
   }
 
+  /// The method that gives values of kind `kind` an operator, and what it's called, if they're of one
+  /// of the program's types that has it (docs/design/operators.md).
+  fn own_operator(
+    &self,
+    operator: Option<Operator>,
+    kind: Kind,
+  ) -> Option<(&'static str, TypedDatabaseIdx)> {
+    let Kind::Object(shape) = self.generator.seen_through(kind) else {
+      return None;
+    };
+    let (trait_name, method) = self.generator.tycheck().own_operator(operator)?;
+    let name = self.generator.shape(shape).name?;
+    let found = self
+      .generator
+      .tycheck()
+      .trait_impl_for(&name, method, Some(trait_name))?;
+    Some((method, found.0))
+  }
+
   /// `l <op> r` on lowered operands. An operand that's a union is switched on, applying
-  /// `op` to each member it may hold.
+  /// `op` to each member it may hold, but the right side of an operator that's the left's own.
   fn binary_vars(
     &mut self,
     b: &mut FunctionBuilder,
@@ -3364,7 +3383,8 @@ impl Lowerer<'_, '_> {
     // two plain kinds is dropped this way: its error comes before anything is emitted.
     let pairing = |lowerer: &mut Self, b: &mut FunctionBuilder, x: Var, y: Var| {
       let plain = |v: Var| !matches!(b.kind(v), Kind::Union(_));
-      let both_plain = plain(x) && plain(y);
+      let own = lowerer.own_operator(op.operator(), b.kind(x)).is_some();
+      let both_plain = plain(x) && plain(y) && !own;
       match lowerer.binary_vars(b, op, x, y) {
         Ok(v) => Ok(Some(v)),
         Err(_) if both_plain => Ok(None),
@@ -3377,6 +3397,18 @@ impl Lowerer<'_, '_> {
       return self.switch_on_union_partial(b, l, |lowerer, b, member, _| {
         pairing(lowerer, b, member, if same { member } else { r })
       });
+    }
+    if let Some((method, def)) = self.own_operator(op.operator(), b.kind(l)) {
+      let gives = self.call_trait_method(b, method, &def, vec![l, r], &Ty::Generic)?;
+      if !op.compares_order() || self.nevers.contains(&gives) {
+        return Ok(gives);
+      }
+      // `a < b` is `a.compare(b) < 0`.
+      let zero = b.emit(
+        b.kind(gives),
+        Self::number_op(b.kind(gives), tycheck::typed_hir::Num::Int(0)),
+      );
+      return self.binary_vars(b, op, gives, zero);
     }
     if let Kind::Union(_) = b.kind(r) {
       return self
@@ -4287,6 +4319,10 @@ impl Lowerer<'_, '_> {
       (_, Kind::Union(_)) => self.switch_on_union(b, inner, |lowerer, b, member, _| {
         lowerer.unary_var(b, op, member)
       }),
+      (UnaryOp::Neg, kind) if self.own_operator(Some(NEGATE), kind).is_some() => {
+        let (method, def) = self.own_operator(Some(NEGATE), kind).expect("it has one");
+        self.call_trait_method(b, method, &def, vec![inner], &Ty::Generic)
+      }
       // `-n` on an integer is `0 - n`, checked as that is (`-(-128i8)` doesn't fit).
       (UnaryOp::Neg, kind) if kind.is_integer() => {
         let zero = b.emit(kind, Op::NumConst(tycheck::typed_hir::Num::Int(0)));

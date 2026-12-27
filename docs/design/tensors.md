@@ -105,7 +105,7 @@ t.sum()  t.max()                     // of all
 t.sum_along(d)  t.max_along(d)  t.argmax(d)
 ```
 
-There are no operators: `a + b` on a type of one's own isn't in the language, and it's a question for more than tensors. `a.matmul(w).add(b)`
+There are no operators yet: `a + b` on a type of one's own wasn't in the language when this was built. It [is now](operators.md), and `Add` for a `Tensor` is still to do. `a.matmul(w).add(b)`
 reads well enough in the order it happens.
 
 `softmax` is four of these, and stays out: `let e = t.sub(t.max_along(1)).map(f(x) = x.exp())`, then `e.div(e.sum_along(1))`.

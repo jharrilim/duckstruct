@@ -1,0 +1,27 @@
+// A trait's method on a type that holds integers does integer arithmetic also where it's called on a
+// value whose type isn't known until the program runs.
+struct Input { n: i32 }
+let input = match Input::decode("{\"n\": 7}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0 },
+}
+// It may be given a function too, of which nothing's known where its body is for any call.
+trait Counts { f counts(self, work); }
+struct Upto { n: i32 }
+impl Counts for Upto {
+  f counts(self, work) = for i in 0..self.n / 2 |0| |sum, i| sum + work(i)
+}
+print([Upto { n: input.n }].flat_map(f(x) = [x.counts(f(i) = i * 10)]))
+trait Halve { f half(self); f less(self, by: i64); }
+struct Small { n: i32 }
+struct Big { n: i64 }
+impl Halve for Small {
+  f half(self) = Small { n: self.n / 2 }
+  f less(self, by) = Small { n: self.n - by as i32 }
+}
+impl Halve for Big {
+  f half(self) = Big { n: self.n / 2 }
+  f less(self, by) = Big { n: self.n - by }
+}
+print([Small { n: input.n }].flat_map(f(x) = [x.half(), x.less(1)]))
+print([Big { n: input.n as i64 }].flat_map(f(x) = [x.half(), x.less(1)]))

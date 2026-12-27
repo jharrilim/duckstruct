@@ -2426,6 +2426,140 @@ error[type::operand]: cannot add a `Map<string, i32>` to a `Map<string, i32>`
 error: could not compile `main.ds` due to 1 error
 
 
+==== a type without the operator
+error[type::operand]: cannot add a `V` to a `V`
+ --> main.ds:3:7
+  |
+3 | print(v + v)
+  |       ^^^^^ `+` adds numbers, joins strings, joins a string and a number, or joins bytes
+  |
+  = help: to use this operator on `V`, implement `Add`: `impl Add for V { f add(self, other) = ... }`
+
+error[type::operand]: cannot negate a `V`
+ --> main.ds:4:7
+  |
+4 | print(-v)
+  |       ^^ `-` needs a `number`
+  |
+  = help: to use this operator on `V`, implement `Neg`: `impl Neg for V { f neg(self) = ... }`
+
+error[type::operand]: cannot compare a `V` with a `V`
+ --> main.ds:5:7
+  |
+5 | print(v < v)
+  |       ^^^^^ `<` compares two numbers or two strings
+  |
+  = help: to use this operator on `V`, implement `Compare`: `impl Compare for V { f compare(self, other) = ... }`
+
+error: could not compile `main.ds` due to 3 errors
+
+
+==== an enum without the operator
+error[type::operand]: cannot multiply an `E::A` by a `number`
+ --> main.ds:2:7
+  |
+2 | print(E::A * 2)
+  |       ^^^^^^^^ `*` needs two numbers
+  |
+  = help: to use this operator on `E`, implement `Mul`: `impl Mul for E { f mul(self, other) = ... }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an operator before its impl
+error[type::operand]: cannot multiply a `V` by a `number`
+ --> main.ds:2:7
+  |
+2 | print(V { x: 1 } * 2)
+  |       ^^^^^^^^^^^^^^ `*` needs two numbers
+  |
+  = help: `V` implements `Mul` further down: move that before this
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an operator's sides swapped
+error[type::operand]: cannot multiply a `number` by a `V`
+ --> main.ds:3:7
+  |
+3 | print(2 * V { x: 1 })
+  |       ^^^^^^^^^^^^^^ `*` needs two numbers
+  |
+  = help: the left side's type decides what an operator does: put the `V` there
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an operator's right side of another type
+error[type::argument]: this argument doesn't fit `mul`'s `by` parameter
+ --> main.ds:3:20
+  |
+3 | print(V { x: 1 } * "a")
+  |                    ^^^ expected `f64`, found `string`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an operator of some of the types it may be
+error[type::operand]: cannot add a `number` to a `V | W`
+ --> main.ds:4:17
+  |
+4 | f g(v: V | W) = v + 1
+  |                 ^^^^^ `+` adds numbers, joins strings, joins a string and a number, or joins bytes
+  |
+  = help: the value may be a `W`, which doesn't implement `Add`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an operator for a built-in type
+error[type::impl_target]: cannot implement `Add` for `number`
+ --> main.ds:2:23
+  |
+2 | impl Add for number { f add(self, other: V) = other }
+  |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `number` is a built-in type
+  |
+  = help: an operator can be given to a struct or an enum, which is then its left side: `v * 2` is `Mul` for `v`'s type
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an operator's trait of the file's own
+error[type::operand]: cannot add a `number` to a `V`
+ --> main.ds:4:7
+  |
+4 | print(V { x: 1 } + 2)
+  |       ^^^^^^^^^^^^^^ `+` adds numbers, joins strings, joins a string and a number, or joins bytes
+  |
+  = help: the prelude's `Add` gives a type this operator, but this file has an `Add` of its own: give it another name
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a comparison that doesn't give a number
+error[type::mismatch]: `compare` returns the wrong type
+ --> main.ds:2:50
+  |
+2 | impl Compare for V { f compare(self, other: V) = self.x < other.x }
+  |                                                  ^^^^^^^^^^^^^^^^ expected `i32`, found `boolean`
+  |
+  = help: `compare` returns a number below 0 when `self` comes before the other, 0 when neither does, and above 0 when it comes after
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a type without the operator a parameter asks for
+error[type::trait_bound]: `V` doesn't implement `Add`
+ --> main.ds:4:13
+  |
+4 | print(twice(V { x: 1 }))
+  |             ^^^^^^^^^^ expected a value implementing `Add`, found `V`
+  |
+  = help: add `impl Add for V { ... }`, or pass a value whose type has one
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== string where bytes are wanted
 error[type::argument]: this argument doesn't fit `digest`'s `data` parameter
  --> main.ds:2:16

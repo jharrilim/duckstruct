@@ -137,6 +137,7 @@ http_streaming: live=0 allocations=4428 bytes=210582
 http_timeouts: live=0 allocations=2505 bytes=160136146
 if_without_else: live=0 allocations=15 bytes=956
 impl_in_a_function: live=0 allocations=4 bytes=118
+impls_of_integers: live=0 allocations=30 bytes=1568
 index_rounds: live=0 allocations=67 bytes=13686
 indexing: live=0 allocations=6 bytes=190
 infinity: live=0 allocations=13 bytes=900
@@ -233,6 +234,8 @@ object_function_fields: live=0 allocations=8 bytes=287
 object_spread: live=0 allocations=488 bytes=16498
 objects: live=0 allocations=0 bytes=0
 odd_or_even: live=0 allocations=52 bytes=2612
+operators: live=0 allocations=204 bytes=7481
+operators_by_value: live=0 allocations=109 bytes=5284
 operators_on_unknown_values: live=0 allocations=89 bytes=4299
 optional_params: live=0 allocations=55 bytes=2211
 optional_params_async: live=0 allocations=43 bytes=2247

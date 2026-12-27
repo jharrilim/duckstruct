@@ -1469,6 +1469,103 @@ mod purity {
   }
 }
 
+mod own_operators {
+  use super::*;
+  use tycheck::typed_hir::{Num, NumTy};
+
+  fn f64(n: f64) -> Ty {
+    Ty::Number(NumTy::F64, Some(Num::Float(n)))
+  }
+
+  const V: &str = "struct V { x: f64 }\n\
+    impl Add for V { f add(self, other: V) = V { x: self.x + other.x } }\n\
+    impl Mul for V { f mul(self, by: f64) = V { x: self.x * by } }\n\
+    impl Compare for V { f compare(self, other: V) = if self.x < other.x { -1 } else if self.x > other.x { 1 } else { 0 } }\n";
+
+  fn check(code: &str) -> TyCheck {
+    tycheck(&format!("{V}{code}"))
+  }
+
+  fn errors(code: &str) -> Vec<String> {
+    let checked = check(code);
+    let errors = checked.diagnostics.errors();
+    errors.map(|e| e.message().to_string()).collect()
+  }
+
+  #[test]
+  fn what_is_known_is_worked_out() {
+    let tycheck = check(
+      "let sum = (V { x: 1 } + V { x: 2 } * 2).x\n\
+       let less = V { x: 1 } < V { x: 2 }\n\
+       let most = V { x: 1 } >= V { x: 2 }\n\
+       f add(a, b) = a + b\n\
+       let own = add(V { x: 1 }, V { x: 2 }).x\n\
+       let built_in = add(1, 2)",
+    );
+    assert!(!tycheck.diagnostics.has_errors());
+    expect_type_for_definition(&tycheck, "sum", f64(5.0));
+    expect_type_for_definition(&tycheck, "less", Ty::Boolean(Some(true)));
+    expect_type_for_definition(&tycheck, "most", Ty::Boolean(Some(false)));
+    expect_type_for_definition(&tycheck, "own", f64(3.0));
+    expect_type_for_definition(&tycheck, "built_in", Ty::int(3));
+  }
+
+  #[test]
+  fn an_operator_that_does_something_is_not_left_out() {
+    let is_pure = |code: &str| {
+      let tycheck = check(code);
+      let value = *tycheck.ty_db.definition("a").expect("definition").value();
+      tycheck.is_pure(&value)
+    };
+    assert!(is_pure("let a = V { x: 1 } + V { x: 2 }"));
+    let loud =
+      "struct L { x: f64 }\nimpl Sub for L { f sub(self, by: f64) { print(1); self.x } }\n";
+    assert!(!is_pure(&format!("{loud}let a = L {{ x: 1 }} - 2")));
+    assert!(!is_pure(&format!(
+      "{loud}f less(a, b) = a - b\nlet a = less(L {{ x: 1 }}, 2)"
+    )));
+  }
+
+  #[test]
+  fn the_left_side_decides() {
+    assert_eq!(errors("let a = V { x: 1 } * 2"), Vec::<String>::new());
+    assert_eq!(
+      errors("let a = 2 * V { x: 1 }"),
+      vec!["cannot multiply a `number` by a `V`".to_string()]
+    );
+    // What a function is given is known at the call.
+    assert_eq!(
+      errors("f g(a, b) = a * b\nlet a = g(V { x: 1 }, 2)"),
+      Vec::<String>::new()
+    );
+    assert!(!errors("f g(a, b) = a * b\nlet a = g(2, V { x: 1 })").is_empty());
+  }
+
+  #[test]
+  fn a_built_in_type_has_the_traits_of_its_operators() {
+    let least = "f least<T: Compare>(x: T, y: T): T = if y < x { y } else { x }\n";
+    let given = |args: &str| errors(&format!("{least}let a = least({args})"));
+    assert_eq!(given("1, 2"), Vec::<String>::new());
+    assert_eq!(given("\"a\", \"b\""), Vec::<String>::new());
+    assert_eq!(given("V { x: 1 }, V { x: 2 }"), Vec::<String>::new());
+    assert_eq!(given("true, false").len(), 2);
+  }
+
+  #[test]
+  fn a_trait_declared_as_the_preludes_is_the_preludes() {
+    let own = |methods: &str| {
+      tycheck(&format!(
+        "trait Add {{ {methods} }}\nstruct W {{ x: f64 }}\n\
+         impl Add for W {{ f add(self, by) = self.x + by }}\nlet a = W {{ x: 1 }} + 2"
+      ))
+    };
+    let same = own("f add(self, other);");
+    assert!(!same.diagnostics.has_errors());
+    expect_type_for_definition(&same, "a", f64(3.0));
+    assert!(own("f add(self, other): f64;").diagnostics.has_errors());
+  }
+}
+
 mod struct_fields {
   use super::*;
 

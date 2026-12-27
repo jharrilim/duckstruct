@@ -1,0 +1,24 @@
+Point { x: 4.5, y: 6 }
+Point { x: 1.5, y: 2 }
+Point { x: 3, y: 4 }
+Point { x: -1.5, y: -2 }
+Point { x: 6, y: 8 }
+true
+Point { x: 4, y: 6 }
+Money { cents: 3150 }
+Money { cents: 262 }
+50
+(true, true, false, true, false)
+Point { x: 6, y: 8 }
+Money { cents: 1575 }
+12
+duck
+(Money { cents: 3150 }, 9, "c")
+(Point { x: 3, y: 4 }, Money { cents: 2100 }, 6, 42)
+Path { parts: ["usr", "local", "bin"] }
+3
+Pair { a: 13, b: 22 }
+Pair { a: Money { cents: 2100 }, b: Money { cents: 3150 } }
+Pair { a: Pair { a: 3, b: 2 }, b: Pair { a: 4, b: 3 } }
+(6, "abab", [1, 1], Point { x: 3, y: 4 })
+(2, "a", Money { cents: 1050 })

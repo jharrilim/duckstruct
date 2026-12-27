@@ -304,7 +304,7 @@ fn check_linked_module(
   let mut tycheck = TyCheck::new(hir);
   tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
   tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
-  tycheck.sync_needs_calls = for_js;
+  tycheck.for_js = for_js;
   tycheck.files = files;
   tycheck.infer_with_modules(
     None,
