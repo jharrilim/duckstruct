@@ -13,6 +13,27 @@ held down:
 no keyboard: 
 back round: second V, save
 two at once, then a click away: first V
+-- checkboxes
+left alone: false true
+clicked, and beside its text: true true
+on its text: true true
+twice in a frame: false true
+the other, and beside it: false false
+by the keyboard: true false
+-- sliders
+left alone: 3 3 3
+clicked at: 42 42 42
+clicked on the knob: 42 42
+dragged by its edge, and past the ends: 42 52 84 0 0 0
+in one frame: 10
+by steps: 0.3 0.3 0.7 0.7
+steps that don't reach the end: 3 7 9
+the arrows: 0 0.1 0.2 0.3 0.2 0.1 0 0
+a hundredth, with no step: 0 0.5 5.5 0.5 50 50 0
+not its keyboard: 0 25 24.5 24.5 24.5
+the right button: 0
+past the end, and then back: 99 99 9
+nowhere to go: 5 5 5
 -- typing
 no keyboard: 'Vo AA' '' 
 at the end: 'Vo AAó' '' 

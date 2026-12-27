@@ -362,7 +362,7 @@ See the Reference section for what each builtin module has:
 [`plot`](../reference/plot/) for charts as SVG,
 [`gfx`](../reference/gfx/) for drawing shapes and images into pixels and PNGs,
 [`font`](../reference/font/) for measuring text and drawing it from TrueType fonts,
-[`ui`](../reference/ui/) for buttons, text inputs and lists in a window, and
+[`ui`](../reference/ui/) for buttons, checkboxes, sliders, text inputs and lists in a window, and
 [`math`](../reference/math/) for mathematical constants, and the `Math` trait's
 number methods (`floor`, `round`, `clamp` and others).
 
