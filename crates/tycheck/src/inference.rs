@@ -1472,6 +1472,13 @@ impl TyCheck {
             "add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`"
               .to_string(),
           ),
+          hir::expr::PatternProblem::TestInState => diagnostics::Diagnostic::error(
+            "type::destructure",
+            "a loop's state can't be tested where it's named".to_string(),
+            *span,
+          )
+          .with_primary_label("the state would have to match this every time".to_string())
+          .with_help("bind it to a name and test it in the body, with `match`".to_string()),
           hir::expr::PatternProblem::TestInFor => diagnostics::Diagnostic::error(
             "type::destructure",
             "a `for` pattern can't test values".to_string(),

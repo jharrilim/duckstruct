@@ -180,6 +180,7 @@ long_lists: live=0 allocations=600009 bytes=28800751
 loop_break: live=0 allocations=59 bytes=2937
 loop_over_union_of_arrays: live=0 allocations=4 bytes=152
 loop_state_of_any_type: live=0 allocations=126 bytes=3988
+loop_state_patterns: live=0 allocations=116 bytes=4240
 loops: live=0 allocations=4 bytes=148
 loops_by_count: live=0 allocations=307 bytes=12728
 loops_calling_functions: live=0 allocations=71 bytes=18391
