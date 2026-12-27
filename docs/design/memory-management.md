@@ -296,8 +296,9 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
 7. **Small blocks.** Done. Blocks of up to 1024 bytes come from the runtime's own pool
    (`runtime::define_pool`) rather than `malloc`: `split` on a 16,000-word string spent 40%
    of its instructions in `malloc`. Blocks come in sizes of multiples of 16 bytes, and
-   each has 16 bytes before it, the last 8 saying its size (0 for a block of `malloc`'s,
-   which bigger blocks are). A freed block goes on a list of free blocks of its size, which
+   each has 16 bytes before it, the last 8 saying its size. (For a block of `malloc`'s,
+   which bigger blocks are, how far it is from that one's start: see
+   [aligned-arrays.md](aligned-arrays.md).) A freed block goes on a list of free blocks of its size, which
    the next allocation of that size takes: a few loads and stores. When the list is empty,
    a block is cut from a 64KB chunk taken from `malloc`. Chunks aren't given back, but
    their blocks are used again. The lists and the chunk being cut are thread-local, so the

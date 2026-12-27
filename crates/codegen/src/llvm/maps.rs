@@ -14,7 +14,7 @@ use inkwell::{AddressSpace, IntPredicate};
 
 use super::mir::MapOp;
 use super::rc::Rc;
-use super::runtime::{ALLOC_RC, FREE};
+use super::runtime::{ALLOC_MAP, ALLOC_RC, FREE};
 use super::Kind;
 
 /// The C runtime, which a program using maps is linked with.
@@ -347,6 +347,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       counts(self.counted_at("ds_map_drop", key, |rc, k| rc.drop(k))?).into(),
       counts(self.counted_at("ds_map_dup", value, |rc, k| rc.dup(k))?).into(),
       counts(self.counted_at("ds_map_drop", value, |rc, k| rc.drop(k))?).into(),
+      runtime(ALLOC_MAP)?.into(),
       runtime(ALLOC_RC)?.into(),
       runtime(FREE)?.into(),
     ];

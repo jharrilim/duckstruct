@@ -6,7 +6,8 @@
 //! Blocks of up to `SMALL_LIMIT` bytes come from the runtime's own pool (see
 //! `define_pool`): a block freed is kept on a list of free blocks of its size, for the next
 //! allocation of that size to take, which is a few loads and stores where `malloc` takes a
-//! hundred or more instructions. Bigger ones are `malloc`'s. The pool is left out under
+//! hundred or more instructions. Bigger ones are `malloc`'s, and the payload of a counted one
+//! starts at a cache line (docs/design/aligned-arrays.md). The pool is left out under
 //! AddressSanitizer, which finds memory used after it's freed only in what `malloc` gives.
 //! For the biggest, Linux is asked for large pages (see `define_large_pages`).
 //! With the memory report on (`LlvmGenerator::with_memory_report`), they also count, and
@@ -39,6 +40,10 @@ pub(crate) const REPORT: &str = "ds_memory_report";
 /// `ds_alloc_rc(i64 payload_bytes, i64 length, i64 capacity) -> ptr`, returning a pointer
 /// just past the header with the count at 1.
 pub(crate) const ALLOC_RC: &str = "ds_alloc_rc";
+
+/// The same for a map, whose pairs are what's to be in as few cache lines as can be, and come after its `Table`: the
+/// payload is 8 past a multiple of 16, whatever its size (docs/design/map-layout.md).
+pub(crate) const ALLOC_MAP: &str = "ds_alloc_map";
 
 /// Bytes before a counted block's payload: `{ i64 count, i64 length, i64 capacity }`.
 /// Values point at the payload, so strings stay C strings. (See
@@ -169,6 +174,7 @@ pub(crate) fn define<'ctx>(
   } else {
     Raw {
       alloc: malloc,
+      alloc_rc: malloc,
       free,
       realloc: None,
     }
@@ -181,65 +187,65 @@ pub(crate) fn define<'ctx>(
     )
   });
 
+  // Counts a block of `size` bytes, and gets it from `raw`.
+  let counted = |f: FunctionValue<'ctx>, raw: FunctionValue<'ctx>, size: IntValue<'ctx>| {
+    if let Some((live, allocations, bytes)) = counters {
+      let one = i64_t.const_int(1, false);
+      add_to(context, builder, live, one)?;
+      add_to(context, builder, allocations, one)?;
+      add_to(context, builder, bytes, size)?;
+    }
+    let call = e(builder.build_call(raw, &[BasicMetadataValueEnum::from(size)], "mem"))?;
+    let ValueKind::Basic(mem) = call.try_as_basic_value() else {
+      return Err("malloc returned no value".to_string());
+    };
+    let mem = mem.into_pointer_value();
+    // (The pool asks for itself, only where it asks the system.)
+    if !pooled {
+      must_have(context, builder, f, mem, out_of_memory)?;
+    }
+    Ok(mem)
+  };
+
   // ds_alloc(size): count, then malloc.
   let alloc = module.add_function(ALLOC, ptr_t.fn_type(&[i64_t.into()], false), None);
   alloc.set_linkage(Linkage::Private);
   builder.position_at_end(context.append_basic_block(alloc, "entry"));
   let size = alloc.get_nth_param(0).expect("size").into_int_value();
-  if let Some((live, allocations, bytes)) = counters {
-    let one = i64_t.const_int(1, false);
-    add_to(context, builder, live, one)?;
-    add_to(context, builder, allocations, one)?;
-    add_to(context, builder, bytes, size)?;
-  }
-  let call = e(builder.build_call(raw.alloc, &[BasicMetadataValueEnum::from(size)], "mem"))?;
-  let ValueKind::Basic(mem) = call.try_as_basic_value() else {
-    return Err("malloc returned no value".to_string());
-  };
-  // (The pool asks for itself, only where it asks the system.)
-  if !pooled {
-    must_have(
-      context,
-      builder,
-      alloc,
-      mem.into_pointer_value(),
-      out_of_memory,
-    )?;
-  }
+  let mem = counted(alloc, raw.alloc, size)?;
   e(builder.build_return(Some(&mem)))?;
 
-  // ds_alloc_rc(payload, length, capacity): a header, then the payload.
-  let alloc_rc = module.add_function(
-    ALLOC_RC,
-    ptr_t.fn_type(&[i64_t.into(), i64_t.into(), i64_t.into()], false),
-    None,
-  );
-  alloc_rc.set_linkage(Linkage::Private);
-  builder.position_at_end(context.append_basic_block(alloc_rc, "entry"));
-  let param = |i| {
-    alloc_rc
-      .get_nth_param(i)
-      .expect("parameter")
-      .into_int_value()
-  };
-  let (payload, length, capacity) = (param(0), param(1), param(2));
-  let header_bytes = i64_t.const_int(HEADER_BYTES, false);
-  let total = e(builder.build_int_add(header_bytes, payload, "total"))?;
-  let call = e(builder.build_call(alloc, &[total.into()], "block"))?;
-  let ValueKind::Basic(block) = call.try_as_basic_value() else {
-    return Err("ds_alloc returned no value".to_string());
-  };
-  let block = block.into_pointer_value();
-  for (i, v) in [i64_t.const_int(1, false), length, capacity]
-    .into_iter()
-    .enumerate()
-  {
-    let field =
-      unsafe { e(builder.build_gep(i64_t, block, &[i64_t.const_int(i as u64, false)], "header"))? };
-    e(builder.build_store(field, v))?;
+  // ds_alloc_rc(payload, length, capacity): a header, then the payload. `ds_alloc_map` does the same.
+  for (name, raw) in [(ALLOC_RC, raw.alloc_rc), (ALLOC_MAP, raw.alloc)] {
+    let alloc_rc = module.add_function(
+      name,
+      ptr_t.fn_type(&[i64_t.into(), i64_t.into(), i64_t.into()], false),
+      None,
+    );
+    alloc_rc.set_linkage(Linkage::Private);
+    builder.position_at_end(context.append_basic_block(alloc_rc, "entry"));
+    let param = |i| {
+      alloc_rc
+        .get_nth_param(i)
+        .expect("parameter")
+        .into_int_value()
+    };
+    let (payload, length, capacity) = (param(0), param(1), param(2));
+    let header_bytes = i64_t.const_int(HEADER_BYTES, false);
+    let total = e(builder.build_int_add(header_bytes, payload, "total"))?;
+    let block = counted(alloc_rc, raw, total)?;
+    for (i, v) in [i64_t.const_int(1, false), length, capacity]
+      .into_iter()
+      .enumerate()
+    {
+      let field = unsafe {
+        e(builder.build_gep(i64_t, block, &[i64_t.const_int(i as u64, false)], "header"))?
+      };
+      e(builder.build_store(field, v))?;
+    }
+    let data = unsafe { e(builder.build_gep(context.i8_type(), block, &[header_bytes], "data"))? };
+    e(builder.build_return(Some(&data)))?;
   }
-  let data = unsafe { e(builder.build_gep(context.i8_type(), block, &[header_bytes], "data"))? };
-  e(builder.build_return(Some(&data)))?;
 
   // ds_realloc(block, old_size, new_size): grow a block (moving it if needed). Counted as
   // `new_size - old_size` more bytes; it's still one allocation.
@@ -344,6 +350,8 @@ pub(crate) fn define<'ctx>(
 /// libc's `realloc`.
 struct Raw<'ctx> {
   alloc: FunctionValue<'ctx>,
+  /// For counted blocks, whose header comes first (but for maps).
+  alloc_rc: FunctionValue<'ctx>,
   free: FunctionValue<'ctx>,
   realloc: Option<FunctionValue<'ctx>>,
 }
@@ -352,8 +360,17 @@ struct Raw<'ctx> {
 const SMALL_LIMIT: u64 = 1024;
 /// Blocks come in sizes of multiples of this, which is also their alignment, as `malloc`'s.
 const GRAIN: u64 = 16;
+/// Where the payload of a counted block of `malloc`'s starts: a multiple of a cache line, and of the longest vector
+/// there is, so that reading one doesn't take two lines (docs/design/aligned-arrays.md).
+const LINE: u64 = 64;
+/// The most there can be before such a block, which starts `HEADER_BYTES` before that: the tag's 8, and then up to a
+/// line's worth in steps of `malloc`'s alignment.
+const BEFORE_ALIGNED: u64 = 8 + LINE - GRAIN;
+/// What Linux's C library keeps before each block. It cuts them one after another, so where all the large ones and it
+/// take whole lines, each is as far into one as the last, and `realloc` seldom puts one anywhere else.
+const MALLOCS: u64 = 8;
 /// The bytes the pool takes from `malloc` at a time, to cut blocks from.
-const CHUNK_BYTES: u64 = 64 * 1024;
+const CHUNK_BYTES: u64 = 64 * 1024 - MALLOCS;
 /// How far past the last block cut the chunk is always written to: the most a C library reads
 /// at once (a 64-byte vector). `memcmp` and the like read past what they're given, with a mask
 /// for what they mustn't. Where that's a page nothing has been written to yet, processors take
@@ -531,9 +548,11 @@ pub(crate) fn share_pool<'ctx>(
 /// Define the pool: `ds_pool_alloc(i64 size) -> ptr`, `ds_pool_free(ptr)` (not null) and
 /// `ds_pool_realloc(ptr, i64 old_size, i64 new_size) -> ptr`.
 ///
-/// Every block has `GRAIN` bytes before it, the last 8 of which say what it is: its size
-/// class `c` (it has room for `c * GRAIN` bytes), or 0 for a block of `malloc`'s, which
-/// starts at the prefix. A free block of class `c` is on the list `ds_free_blocks[c]`,
+/// Every block has 8 bytes before it that say what it is: its size class `c` (it has room for
+/// `c * GRAIN` bytes), or for a block of `malloc`'s, how far from it that starts, which is
+/// below 0. Those of a class have `GRAIN` bytes before them, as have `malloc`'s, but for
+/// counted ones (`ds_pool_alloc_rc`), which start where their payload is at a multiple of
+/// `LINE`. Only those may grow. A free block of class `c` is on the list `ds_free_blocks[c]`,
 /// linked through its first 8 bytes. Blocks are cut, in order, from a chunk the pool takes
 /// from `malloc` (`ds_pool_cut`), when the list for their size is empty; chunks and blocks
 /// are never given back to `malloc`, but freed blocks are used again.
@@ -697,7 +716,7 @@ fn define_pool<'ctx>(
   ))?;
   e(builder.build_conditional_branch(is_small, small, large))?;
   builder.position_at_end(small);
-  // Class 0 means `malloc`'s, so a block of no bytes is of class 1.
+  // (There's no class 0, so a block of no bytes is of class 1.)
   let empty = e(builder.build_int_compare(inkwell::IntPredicate::EQ, size, int(0), "empty"))?;
   let size1 = e(builder.build_select(empty, int(1), size, "size1"))?.into_int_value();
   let rounded = e(builder.build_int_add(size1, int(GRAIN - 1), "rounded"))?;
@@ -720,11 +739,64 @@ fn define_pool<'ctx>(
   must_have(context, builder, alloc, mem, out_of_memory)?;
   ask_large(alloc, mem, total)?;
   let tag = at(mem, int(GRAIN - 8))?;
-  e(builder.build_store(tag, int(0)))?;
+  let back = i64_t.const_int((-(GRAIN as i64)) as u64, true);
+  e(builder.build_store(tag, back))?;
   let block = at(mem, int(GRAIN))?;
   e(builder.build_return(Some(&block)))?;
 
-  // The class a block says it is.
+  // How far into `mem`, which `malloc` gave, a counted block starts: the first place with room for the
+  // tag before it where what's after its header is at a multiple of `LINE`.
+  let aligned = |mem: inkwell::values::PointerValue<'ctx>| -> Result<IntValue<'ctx>, String> {
+    let start = e(builder.build_ptr_to_int(mem, i64_t, "start"))?;
+    let past = e(builder.build_int_sub(int(LINE - HEADER_BYTES - 8), start, ""))?;
+    let past = e(builder.build_and(past, int(LINE - 1), "past"))?;
+    e(builder.build_int_add(past, int(8), "before"))
+  };
+  // What to ask `malloc` for, for a counted block of `size` bytes (see `MALLOCS`).
+  let with_room = |size: IntValue<'ctx>| -> Result<IntValue<'ctx>, String> {
+    let most = int(BEFORE_ALIGNED + MALLOCS + LINE - 1);
+    let most = e(builder.build_int_add(size, most, "most"))?;
+    let lines = e(builder.build_and(most, int(!(LINE - 1)), "lines"))?;
+    e(builder.build_int_sub(lines, int(MALLOCS), "total"))
+  };
+  // The block `before` bytes into `mem`, which now says so.
+  let tagged = |mem, before: IntValue<'ctx>| {
+    let block = at(mem, before)?;
+    let tag = at(block, i64_t.const_int((-8i64) as u64, true))?;
+    e(builder.build_store(tag, e(builder.build_int_neg(before, "back"))?))?;
+    Ok::<_, String>(block)
+  };
+
+  // ds_pool_alloc_rc(size): the same for a counted block, of `size` bytes with its header.
+  let alloc_rc = module.add_function(
+    "ds_pool_alloc_rc",
+    ptr_t.fn_type(&[i64_t.into()], false),
+    None,
+  );
+  alloc_rc.set_linkage(Linkage::Private);
+  let [entry, small, large] =
+    ["entry", "small", "large"].map(|n| context.append_basic_block(alloc_rc, n));
+  builder.position_at_end(entry);
+  let size = alloc_rc.get_nth_param(0).expect("size").into_int_value();
+  let is_small = e(builder.build_int_compare(
+    inkwell::IntPredicate::ULE,
+    size,
+    int(SMALL_LIMIT),
+    "is_small",
+  ))?;
+  e(builder.build_conditional_branch(is_small, small, large))?;
+  builder.position_at_end(small);
+  let block = call(alloc, &[size.into()], "block")?;
+  e(builder.build_return(Some(&block)))?;
+  builder.position_at_end(large);
+  let total = with_room(size)?;
+  let mem = call(malloc, &[total.into()], "mem")?;
+  must_have(context, builder, alloc_rc, mem, out_of_memory)?;
+  ask_large(alloc_rc, mem, total)?;
+  let block = tagged(mem, aligned(mem)?)?;
+  e(builder.build_return(Some(&block)))?;
+
+  // The class a block says it is, or how far from it `malloc`'s starts.
   let class_of = |block| -> Result<IntValue<'ctx>, String> {
     let tag = at(block, i64_t.const_int((-8i64) as u64, true))?;
     Ok(e(builder.build_load(i64_t, tag, "class"))?.into_int_value())
@@ -741,7 +813,7 @@ fn define_pool<'ctx>(
     .expect("block")
     .into_pointer_value();
   let class = class_of(block)?;
-  let mallocs = e(builder.build_int_compare(inkwell::IntPredicate::EQ, class, int(0), "mallocs"))?;
+  let mallocs = e(builder.build_int_compare(inkwell::IntPredicate::SLT, class, int(0), "mallocs"))?;
   e(builder.build_conditional_branch(mallocs, give, keep))?;
   builder.position_at_end(keep);
   let list = list_of(class)?;
@@ -750,27 +822,29 @@ fn define_pool<'ctx>(
   e(builder.build_store(list, block))?;
   e(builder.build_return(None))?;
   builder.position_at_end(give);
-  let start = at(block, i64_t.const_int((-(GRAIN as i64)) as u64, true))?;
+  let start = at(block, class)?;
   e(builder.build_call(free, &[start.into()], ""))?;
   e(builder.build_return(None))?;
 
-  // ds_pool_realloc(block, old_size, new_size): the block itself while it has room; else
-  // a new one, with what it held. `malloc`'s stay `malloc`'s.
+  // ds_pool_realloc(block, old_size, new_size): a counted block itself while it has room; else
+  // a new one, with what it held. `malloc`'s stay `malloc`'s, and what's in one is moved along if
+  // `realloc` has put it where its payload isn't at a multiple of `LINE` (never one of whole pages).
   let realloc_fn = module.add_function(
     "ds_pool_realloc",
     ptr_t.fn_type(&[ptr_t.into(), i64_t.into(), i64_t.into()], false),
     None,
   );
   realloc_fn.set_linkage(Linkage::Private);
-  let [entry, pooled, same, moved, large] = ["entry", "pooled", "same", "moved", "large"]
-    .map(|n| context.append_basic_block(realloc_fn, n));
+  let [entry, pooled, same, moved, large, along, done] =
+    ["entry", "pooled", "same", "moved", "large", "along", "done"]
+      .map(|n| context.append_basic_block(realloc_fn, n));
   builder.position_at_end(entry);
   let param = |i| realloc_fn.get_nth_param(i).expect("parameter");
   let block = param(0).into_pointer_value();
   let old_size = param(1).into_int_value();
   let new_size = param(2).into_int_value();
   let class = class_of(block)?;
-  let mallocs = e(builder.build_int_compare(inkwell::IntPredicate::EQ, class, int(0), "mallocs"))?;
+  let mallocs = e(builder.build_int_compare(inkwell::IntPredicate::SLT, class, int(0), "mallocs"))?;
   e(builder.build_conditional_branch(mallocs, large, pooled))?;
   builder.position_at_end(pooled);
   let room = e(builder.build_int_mul(class, int(GRAIN), "room"))?;
@@ -779,22 +853,32 @@ fn define_pool<'ctx>(
   builder.position_at_end(same);
   e(builder.build_return(Some(&block)))?;
   builder.position_at_end(moved);
-  let to = call(alloc, &[new_size.into()], "to")?;
-  e(builder.build_memcpy(to, GRAIN as u32, block, GRAIN as u32, old_size))?;
+  let to = call(alloc_rc, &[new_size.into()], "to")?;
+  e(builder.build_memcpy(to, 8, block, GRAIN as u32, old_size))?;
   e(builder.build_call(free_fn, &[block.into()], ""))?;
   e(builder.build_return(Some(&to)))?;
   builder.position_at_end(large);
-  let start = at(block, i64_t.const_int((-(GRAIN as i64)) as u64, true))?;
-  let total = e(builder.build_int_add(new_size, int(GRAIN), "total"))?;
+  let start = at(block, class)?;
+  let total = with_room(new_size)?;
   let mem = call(realloc, &[start.into(), total.into()], "mem")?;
   must_have(context, builder, realloc_fn, mem, out_of_memory)?;
   ask_large(realloc_fn, mem, total)?;
-  let to = at(mem, int(GRAIN))?;
+  let before = aligned(mem)?;
+  let was = e(builder.build_int_neg(class, "was"))?;
+  let stays = e(builder.build_int_compare(inkwell::IntPredicate::EQ, before, was, "stays"))?;
+  e(builder.build_conditional_branch(stays, done, along))?;
+  builder.position_at_end(along);
+  let (to, from) = (at(mem, before)?, at(mem, was)?);
+  e(builder.build_memmove(to, 8, from, 8, old_size))?;
+  e(builder.build_unconditional_branch(done))?;
+  builder.position_at_end(done);
+  let to = tagged(mem, before)?;
   e(builder.build_return(Some(&to)))?;
 
   builder.clear_insertion_position();
   Ok(Raw {
     alloc,
+    alloc_rc,
     free: free_fn,
     realloc: Some(realloc_fn),
   })

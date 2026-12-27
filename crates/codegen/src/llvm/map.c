@@ -47,6 +47,8 @@ typedef struct {
   void (*drop_value)(const void *value);
   // `(payload bytes, length, capacity)`, the count at 1.
   char *(*alloc)(int64_t, int64_t, int64_t);
+  // The same for an array.
+  char *(*alloc_array)(int64_t, int64_t, int64_t);
   void (*free)(void *block);
 } Types;
 
@@ -436,7 +438,7 @@ char *ds_map_list(char *m, const Types *t, int64_t what) {
   int64_t n = live(m);
   int moves = what != 1 && n > 0 && unique(m);
   int64_t size = what == 0 ? t->pair_size : what == 1 ? t->key_size : t->value_size;
-  char *out = n == 0 ? NULL : t->alloc(n * size, n, n);
+  char *out = n == 0 ? NULL : t->alloc_array(n * size, n, n);
   char *at = out;
   uint8_t *tags = tags_of(m, t);
   Added *order = order_of(m, t);
