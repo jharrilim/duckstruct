@@ -3556,14 +3556,13 @@ impl Lowerer<'_, '_> {
           eq
         })
       }
-      // Two structs of one name and fields whose kinds don't meet (a `Set` made from `[]`,
-      // whose map's kinds aren't known, and another): field by field, each as `==` takes
-      // it, stopping at the first that differs.
+      // Two structs of one name, or two objects or tuples, and fields whose kinds don't meet
+      // (a `Set` made from `[]`, whose map's kinds aren't known, and another): field by field,
+      // each as `==` takes it, stopping at the first that differs.
       (Kind::Object(x), Kind::Object(y))
         if x != y && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) && {
           let (sx, sy) = (self.generator.shape(x), self.generator.shape(y));
-          sx.name.is_some()
-            && sx.name == sy.name
+          sx.name == sy.name
             && sx.fields.len() == sy.fields.len()
             && sx
               .fields
@@ -3599,11 +3598,13 @@ impl Lowerer<'_, '_> {
           equal
         })
       }
-      // Two maps, as maps of both's keys and values (`[:]` and any other).
-      (lk @ Kind::Map(_), rk @ Kind::Map(_))
+      // Two maps, as maps of both's keys and values (`[:]` and any other). And two arrays, as
+      // arrays of both's elements: an enum's against one of its variants' (`[Shape::Dot]`), or
+      // two with no kind in common, which are equal when both are empty.
+      (lk @ Kind::Map(_), rk @ Kind::Map(_)) | (lk @ Kind::Array(_), rk @ Kind::Array(_))
         if lk != rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) =>
       {
-        self.maps_compared(b, cmp.unwrap_or(CmpOp::Eq), l, r)
+        self.widened_compared(b, cmp.unwrap_or(CmpOp::Eq), l, r)
       }
       // `==` on arrays and objects compares what they hold.
       // A channel is equal only to itself.
