@@ -310,6 +310,7 @@ returned_closures: live=0 allocations=1 bytes=27
 room_ahead: live=0 allocations=1580 bytes=54504
 rows: live=0 allocations=769 bytes=112303466
 runtime_function_choice: live=0 allocations=0 bytes=0
+self_type: live=0 allocations=41 bytes=2383
 sequence_operators: live=0 allocations=1235 bytes=45498
 sets: live=0 allocations=474 bytes=23872
 sets_keep_their_type: live=0 allocations=486 bytes=20839

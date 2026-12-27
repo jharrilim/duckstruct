@@ -1,0 +1,11 @@
+Bag { n: 0, xs: [Item { id: 1, done: false }, Item { id: 2, done: true }] }
+[Item { id: 1, done: false }]
+Bag { n: 3, xs: [Item { id: 1, done: true }] }
+bag of 2 #1
+0
+0
+16
+100
+1
+(4, false)
+(7, true)
