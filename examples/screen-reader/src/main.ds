@@ -1,0 +1,20 @@
+use ui::{ Ui }
+use window::{ Window, Event }
+use reader::{ tell }
+use order::{ empty, view }
+use fonts::{ a_font }
+
+let font = a_font().await?
+let win = Window::open("Order ducks", 420, 560)?
+let told = tell(win, "Order ducks")
+if !told.works() { print("(No screen reader is told: see the README.)") }
+
+let (_, _, told) = while win.is_open() |(Ui::new(font), empty(), told)| |(ui, order, told)| {
+  win.next_frame().await
+  let ui = ui.begin(win)
+  let events = ui.events()
+  if events.any(f(e) = e == Event::CloseRequested) { win.close() }
+  let (ui, order) = view(ui, order)
+  (ui.end(win), order, told.update(events))
+}
+told.stop()

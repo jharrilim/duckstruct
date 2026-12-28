@@ -1,0 +1,79 @@
+// Ducks to order: what's asked, and how it's shown. It knows nothing of screen readers but the names it gives.
+
+use ui::{ Ui }
+use window::{ Window, Event, Ask }
+use fonts::{ a_font }
+
+let SIZES = ["Small", "Large"]
+let COLOURS = ["Yellow", "White", "Brown"]
+
+pub struct Order {
+  name: string,
+  size: i32,
+  colour: i32,
+  ducks: f64,
+  gift: boolean,
+  note: string,
+  said: string,
+}
+
+pub f empty(): Order = Order {
+  name: "",
+  size: 0,
+  colour: 0,
+  ducks: 1,
+  gift: false,
+  note: "",
+  said: "Nothing is ordered yet.",
+}
+
+f in_words(order: Order): string {
+  let { name, size, colour, ducks, gift } = order
+  let whose = if name == "" { "someone" } else { name }
+  let what = "${SIZES[size].to_lowercase()} ${COLOURS[colour].to_lowercase()}"
+  "Ordered for ${whose}: ${ducks} ${what}${if gift { ", as a gift" } else { "" }}."
+}
+
+pub f view(ui: Ui, order: Order): (Ui, Order) {
+  // What a widget is called is the label before it, and a button's or a checkbox's its own text.
+  let (ui, name) = ui.heading("Order ducks").label("Your name").text_input("name", order.name)
+  let (ui, size) = ui.radios("size", SIZES, order.size, name="Size")
+  let (ui, colour) = ui.label("Colour").select("colour", COLOURS, order.colour)
+  let (ui, ducks) = ui.label("How many").slider("ducks", order.ducks, 1, 10, step=1)
+  let (ui, gift) = ui.checkbox("It's a gift", order.gift)
+  let (ui, note) = ui.text_area("note", order.note, height=80, hint="Anything else?")
+  let (ui, clear) = ui.begin_row().button("×", id="clear", name="Start again")
+  let (ui, send) = ui.button("Order")
+  let ui = ui.end_row().label(order.said)
+  let order = Order { ...order, name: name.text, size, colour, ducks, gift, note }
+  (
+    ui,
+    if clear { empty() } else if send { Order { ...order, said: in_words(order) } } else { order },
+  )
+}
+
+test "it's ordered by what a screen reader asks for" {
+  match a_font().await {
+    Result::Err { error } => print(error.message()),
+    Result::Ok { value } => {
+      let win = Window::hidden(420, 560)
+      let asked = [
+        ("name", Ask::Write { from: 0, to: 0, text: "Daisy" }),
+        ("size\nradio 1", Ask::Press),
+        ("colour", Ask::Press),
+        ("colour\noption 2", Ask::Press),
+        ("ducks", Ask::Slide { to: 3 }),
+        ("It's a gift", Ask::Press),
+        ("Order", Ask::Press),
+      ]
+      let (_, order) = for (id, what) in asked |(Ui::new(value), empty())| |(ui, order)| {
+        win.send(Event::Asked { id, what })
+        let (ui, order) = view(ui.begin(win), order)
+        (ui.end(win), order)
+      }
+      assert(order.said == "Ordered for Daisy: 3 large brown, as a gift.")
+      assert(win.described().any(f(node) = node.name == "Start again"))
+      assert(win.described_focus() == "Order")
+    },
+  }
+}

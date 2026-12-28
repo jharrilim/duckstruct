@@ -1,0 +1,157 @@
+// Tells the system's screen reader what's in a native window, by AccessKit (native/src/lib.rs). On Linux, and
+// with the library that `native` builds: without it, or on another system, nothing is told, and all else is the same.
+
+use window::{ Ask, Event, Node, Role, Window }
+
+extern "c" from "reader" {
+  type Reader
+  f load_open(title: string): Option<Reader>
+  f sr_close(reader: take Reader)
+  f sr_wanted(reader: Reader): i32
+  f sr_focused(reader: Reader, on: boolean)
+  f sr_begin(reader: Reader, scale: f64)
+  f sr_node(
+    reader: Reader,
+    role: i32,
+    id: string,
+    inside: string,
+    name: string,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    on: boolean,
+    text: string,
+    hint: string,
+    a: f64,
+    b: f64,
+    c: f64,
+    d: f64,
+  )
+  f sr_end(reader: Reader, focus: string)
+  f sr_next(reader: Reader): i32
+  f sr_asked_id(reader: Reader): string
+  f sr_asked_text(reader: Reader): string
+  f sr_asked_number(reader: Reader, i: i32): f64
+}
+
+// A window that screen readers are told about. `seen` is how many of its descriptions they've had.
+pub opaque struct Told { reader: Option<Reader>, win: Window, seen: i32 }
+
+// Starts telling screen readers about `win`, which they'll call `title`.
+pub f tell(win: Window, title: string): Told = Told { reader: load_open(title), win, seen: -1 }
+
+impl Told {
+  // Whether there's what tells them: the library was found.
+  f works(self): boolean = match self.reader { Option::Some => true, Option::None => false }
+
+  // Once each frame, after what's in the window is described (by `ui.end(win)`, say). `events` are what has happened in it since
+  // the last. What a screen reader asks for is put with what happens next.
+  f update(self, events: [Event]): Told = match self.reader {
+    Option::Some { value } => updated(self, value, events),
+    Option::None => self,
+  }
+
+  // Stops telling them.
+  f stop(self) = match self.reader {
+    Option::Some { value } => sr_close(value),
+    Option::None => {},
+  }
+}
+
+f updated(told: Told, reader: Reader, events: [Event]): Told {
+  let win = told.win
+  for event in events match event {
+    Event::Focus { focused } => sr_focused(reader, focused),
+    _ => {},
+  }
+  let kind = while kind >= 0 |sr_next(reader)| |kind| {
+    let id = sr_asked_id(reader)
+    let number = f(i: i32): f64 = sr_asked_number(reader, i)
+    win.send(Event::Asked {
+      id,
+      what: if kind == 1 {
+        Ask::Focus
+      } else if kind == 2 {
+        Ask::Slide { to: number(0) }
+      } else if kind == 3 {
+        Ask::Write { from: number(0) as i32, to: number(1) as i32, text: sr_asked_text(reader) }
+      } else {
+        Ask::Press
+      },
+    })
+    sr_next(reader)
+  }
+  let wanted = sr_wanted(reader)
+  // Nothing is made for a screen reader until there's one.
+  if wanted == 0 {
+    told
+  } else {
+    win.keep_described()
+    let seen = win.descriptions()
+    if wanted == 2 && seen == told.seen || seen == 0 {
+      told
+    } else {
+      sr_begin(reader, win.scale())
+      for node in win.described() { tell_node(reader, node) }
+      sr_end(reader, win.described_focus())
+      Told { ...told, seen }
+    }
+  }
+}
+
+struct Parts { role: i32, on: boolean, text: string, hint: string, a: f64, b: f64, c: f64, d: f64 }
+
+f tell_node(reader: Reader, node: Node) {
+  let none = Parts { role: 0, on: false, text: "", hint: "", a: 0.0, b: 0.0, c: 0.0, d: 0.0 }
+  let p = match node.role {
+    Role::Label => none,
+    Role::Heading => Parts { ...none, role: 1 },
+    Role::Image => Parts { ...none, role: 2 },
+    Role::Button => Parts { ...none, role: 3 },
+    Role::Checkbox { checked } => Parts { ...none, role: 4, on: checked },
+    Role::Radios => Parts { ...none, role: 5 },
+    Role::Radio { chosen } => Parts { ...none, role: 6, on: chosen },
+    Role::Select { text, open } => Parts { ...none, role: 7, on: open, text },
+    Role::Choices => Parts { ...none, role: 8 },
+    Role::Choice { chosen } => Parts { ...none, role: 9, on: chosen },
+    Role::Menu { open } => Parts { ...none, role: 10, on: open },
+    Role::MenuItems => Parts { ...none, role: 11 },
+    Role::MenuItem => Parts { ...none, role: 12 },
+    Role::Slider { value, from, to, step } => Parts {
+      ...none,
+      role: 13,
+      a: value,
+      b: from,
+      c: to,
+      d: step,
+    },
+    Role::TextInput { text, caret, anchor, lines, hint } => Parts {
+      ...none,
+      role: 14,
+      on: lines,
+      text,
+      hint,
+      a: caret as f64,
+      b: anchor as f64,
+    },
+  }
+  sr_node(
+    reader,
+    p.role,
+    node.id,
+    node.inside,
+    node.name,
+    node.x,
+    node.y,
+    node.width,
+    node.height,
+    p.on,
+    p.text,
+    p.hint,
+    p.a,
+    p.b,
+    p.c,
+    p.d,
+  )
+}

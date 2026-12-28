@@ -57,6 +57,11 @@ it with no window. [Its own README](brick-breaker/README.md) says how to play it
 A to-do list in a window, with the `ui` module: a text input, buttons, and a list that scrolls.
 [Its own README](todo/README.md) says how to run it and how it's made.
 
+## screen-reader
+
+A form in a native window that Linux's screen readers can read, by a package that's in its folder, over AccessKit. It's a trial, and shows how a package can use what
+`window` has for that, load a library when it's there, and call C. [Its own README](screen-reader/README.md) says how to run it and what was found.
+
 ## todo-app
 
 A to-do list with a server that keeps it: a page and a server in one [workspace](../site/src/content/docs/docs/workspaces.md),

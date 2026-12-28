@@ -1,0 +1,9 @@
+entrypoint = "src/lib.ds"
+name = "reader"
+
+[target]
+kind = "modules"
+
+# What calls the Rust library in `native`, if the program finds it when it runs.
+[libraries.reader]
+sources = ["load.c"]
