@@ -151,5 +151,5 @@ What's said for screen readers takes 0.4 to 0.7 ms more for 100 of the rows abov
 - Going from right to left as a whole, with the buttons and boxes turned round too, for a program in Arabic or Hebrew.
 - Lists that only go through the rows in sight.
 - Screen readers natively: a package over AccessKit, or each system's own interface, by what `window` has for one. `examples/screen-reader` is a trial of the first, on Linux.
-- With a screen reader: finding widgets by touch on a phone, a list as a list, and saying a slider's value as the program would, "50%" say.
+- With a screen reader: a list as a list, and saying a slider's value as the program would, "50%" say.
 - Doing without the picture in a page: its own elements.

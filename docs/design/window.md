@@ -176,7 +176,10 @@ SDL has one pointer for the whole program. Two windows would each have to set it
 
 A screen reader can't read a picture, so `describe` takes what's in it as nodes: a flat array, each with an id, a role and a place. They're the window's and not `ui`'s, so that a
 game can say its score and its buttons too. In a page each is an element over the canvas, kept for as long as its id is, since a screen reader loses
-its place when one is replaced. They're `opacity: 0` and take no clicks from the mouse: only what goes to an element by itself reaches them.
+its place when one is replaced. They're `opacity: 0`, and lie over the canvas: a phone's screen reader says what's under a finger, and asks the browser what that is. So they get what the mouse and fingers do, which is
+taken as the canvas's. A press of one is the pointer's, and its click then says nothing more; a click with no pointer before it, or with one that's of no kind, is `Ask::Press`. A list that's open is
+described after the rest, so it's on top as it is in the picture. A text input that has the keyboard is found by the `<textarea>`, which on a phone is as large as the input is. Elsewhere it's at the caret,
+for input methods.
 
 The browser's focus follows the program's, as that's what a screen reader follows. For a text input it's on the `<textarea>` that's typed into, which was
 empty and now holds the program's text and what's selected. So what's typed is what's new in it, and any other change is `Ask::Write`.
@@ -233,6 +236,8 @@ larger twice.
 - `tests/browser/programs/window_page.ds`: a page's events as the window's, what's drawn, text, pasting, the page's own
   canvas, and closing. Those in memory run on JavaScript too, as `ui`'s do.
 - `tests/browser/programs/window_preferences.ds`: the browser turned dark with more contrast while a page is open. `window_calls_sdl` has the system's look turned.
+- `tests/browser/programs/window_touched.ds`: what's found at a place, a real press of it, and a screen reader's. By hand, in Chromium: every widget of `ui` found by asking over Linux's accessibility
+  bus what's at its place, and pressed, dragged and typed into by the mouse, and by a finger as a phone has it. Not on a phone, nor with VoiceOver or TalkBack.
 - By hand, in Chromium: a larger size of text, and forced colours. With SDL 3.4.22 on a virtual X11 display, and on a virtual Wayland one (Weston), and a script in place of the desktop portal: dark, more contrast and larger text from the start, and changed while a window is open. Not on macOS, where only
   the call to a made-up Objective-C runtime was tried, nor with a real desktop.
 - `window_asks_the_desktop`: a stand-in for libdbus and the desktop (`tests/sdl/dbus.c`), on Wayland and X11, and a desktop that knows nothing or never answers.

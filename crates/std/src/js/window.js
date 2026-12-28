@@ -7,7 +7,8 @@
 // event for event: the kinds, the numbers for keys, and that a key, or the window's size, is as of the
 // last event taken out. A hidden window has the same queue, and no canvas, so it works in Node too.
 //
-// What's said to be in the picture is elements over the canvas that aren't seen, one for each node, by ARIA's roles. The
+// What's said to be in the picture is elements over the canvas that aren't seen, one for each node, by ARIA's roles. They're what
+// a finger finds, for a phone's screen reader to say. So what the pointer does on one is taken as on the canvas. The
 // browser's own focus goes to the one that has the keyboard: that's what a screen reader follows. For a text input it goes to
 // the element that's typed into, which then holds its text and what's selected.
 
@@ -194,18 +195,30 @@ Duckstruct.Lib.Window =
       to.focus({ preventScroll: true });
       s.moving = false;
     }
+    // Where the canvas has the top left of the window in the page, and how much larger the page makes it look.
+    function corner(s) {
+      var seen = s.canvas.getBoundingClientRect();
+      var by = (s.canvas.offsetWidth && seen.width / s.canvas.offsetWidth) || 1;
+      return { x: seen.left + s.canvas.clientLeft * by, y: seen.top + s.canvas.clientTop * by, by: by };
+    }
     // An input method shows what it has to choose from beside the element. That's where the program says
-    // text is typed, or else where the pointer went down.
+    // text is typed, or else where the pointer went down. On a phone, which shows that elsewhere, the element is
+    // all of the text input, for a finger to find.
     function placeBox(s, x, y) {
-      if (s.typedAt) {
-        var seen = s.canvas.getBoundingClientRect();
-        var by = (s.canvas.offsetWidth && seen.width / s.canvas.offsetWidth) || 1;
-        x = seen.left + (s.canvas.clientLeft + s.typedAt[0]) * by;
-        y = seen.top + (s.canvas.clientTop + s.typedAt[1]) * by;
-        s.box.style.height = Math.max(1, s.typedAt[2] * by) + "px";
-      }
-      s.box.style.left = Math.max(0, x) + "px";
-      s.box.style.top = Math.max(0, y) + "px";
+      var style = s.box.style;
+      var field = s.field;
+      var isAll = !!field && +field[6] > 0 && +field[7] > 0 && matchMedia("(pointer: coarse)").matches;
+      var from = isAll || s.typedAt ? corner(s) : null;
+      style.pointerEvents = isAll ? "auto" : "none";
+      style.width = isAll ? field[6] * from.by + "px" : "1px";
+      if (from) {
+        var place = isAll ? [+field[4], +field[5], +field[7]] : s.typedAt;
+        x = from.x + place[0] * from.by;
+        y = from.y + place[1] * from.by;
+        style.height = Math.max(1, place[2] * from.by) + "px";
+      } else if (x === undefined) return;
+      style.left = (isAll ? x : Math.max(0, x)) + "px";
+      style.top = (isAll ? y : Math.max(0, y)) + "px";
     }
     // What's being composed is `text` now, or nothing any more.
     function compose(s, text, caret) {
@@ -232,7 +245,7 @@ Duckstruct.Lib.Window =
       var id = parts[1];
       // (A phone's screen reader only slides the browser's own.)
       var made = document.createElement(role === SLIDER ? "input" : "div");
-      made.style.cssText = "position:absolute;margin:0;padding:0;border:0;white-space:pre;pointer-events:none;outline:none";
+      made.style.cssText = "position:absolute;margin:0;padding:0;border:0;white-space:pre;pointer-events:auto;cursor:inherit;outline:none";
       if (role === SLIDER) {
         made.type = "range";
         made.addEventListener("input", function () {
@@ -250,6 +263,8 @@ Duckstruct.Lib.Window =
         made.tabIndex = -1;
         made.addEventListener("click", function (e) {
           e.stopPropagation();
+          // (The pointer's own click was a press already.)
+          if (e.timeStamp - s.released < 100) return;
           if (role !== SLIDER) ask(s, id, PRESS);
           if (!isFocused(s)) takeKeys(s);
         });
@@ -299,9 +314,9 @@ Duckstruct.Lib.Window =
     // A screen reader shows where an element is, and a finger finds it there.
     function placeTree(s) {
       if (!s.nodes.size) return;
-      var seen = s.canvas.getBoundingClientRect();
-      var by = (s.canvas.offsetWidth && seen.width / s.canvas.offsetWidth) || 1;
-      var now = [seen.left + s.canvas.clientLeft * by, seen.top + s.canvas.clientTop * by, s.canvas.clientWidth, s.canvas.clientHeight, by].join();
+      var from = corner(s);
+      var by = from.by;
+      var now = [from.x, from.y, s.canvas.clientWidth, s.canvas.clientHeight, by].join();
       if (now === s.treeAt) return;
       s.treeAt = now;
       now = now.split(",");
@@ -311,6 +326,7 @@ Duckstruct.Lib.Window =
       style.width = now[2] + "px";
       style.height = now[3] + "px";
       style.transform = by === 1 ? "" : "scale(" + by + ")";
+      if (s.field) placeBox(s);
     }
 
     function describe(handle, said) {
@@ -379,6 +395,7 @@ Duckstruct.Lib.Window =
       set(s.box, "aria-multiline", field ? String(field[8] === "1") : null);
       s.box.placeholder = field ? field[12] : "";
       hide(s);
+      placeBox(s);
       fill(s);
     }
     // While nothing is typed it isn't for anyone to find.
@@ -478,7 +495,8 @@ Duckstruct.Lib.Window =
       // (Letters smaller than 16 have a phone zoom in on it.)
       box.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;margin:0;opacity:0;resize:none;pointer-events:none;font-size:16px";
       var tree = document.createElement("div");
-      tree.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;transform-origin:0 0";
+      tree.style.cssText =
+        "position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;transform-origin:0 0;touch-action:none;user-select:none;-webkit-user-select:none;cursor:default";
       // As large as the browser has text, when the page doesn't say. (Letters that are all as wide are smaller.)
       var letters = document.createElement("div");
       letters.style.cssText = "display:none;font:medium serif";
@@ -514,6 +532,8 @@ Duckstruct.Lib.Window =
         device: null,
         pressed: 0,
         click: null,
+        // When the pointer let go last.
+        released: -1000,
         // When a key last asked to paste.
         pasting: -1000,
         stop: new AbortController(),
@@ -542,9 +562,11 @@ Duckstruct.Lib.Window =
 
     function listen(s) {
       var canvas = s.canvas;
-      var on = function (target, names, heard, passive) {
+      var on = function (targets, names, heard) {
         names.split(" ").forEach(function (name) {
-          target.addEventListener(name, heard, { signal: s.stop.signal, passive: !!passive });
+          [].concat(targets).forEach(function (target) {
+            target.addEventListener(name, heard, { signal: s.stop.signal, passive: false });
+          });
         });
       };
 
@@ -581,10 +603,20 @@ Duckstruct.Lib.Window =
           s.click = { button: b[1], time: e.timeStamp, x: place[0], y: place[1], count: again ? c.count + 1 : 1 };
           put(s, POINTER_DOWN, [place[0], place[1], b[1], heldOf(e), s.click.count]);
         });
+        if (s.pressed && !held) s.released = e.timeStamp;
         s.pressed = held;
       };
-      on(canvas, "pointerdown", function (e) {
-        if (!e.isPrimary) return;
+      // Over the canvas, or an element that's over that. A screen reader's press of an element can come with a pointer
+      // that's nowhere, or of no kind: its click says it.
+      var above = [canvas, s.tree, s.box];
+      var isPointer = function (e) {
+        if (!e.isPrimary) return false;
+        if (e.target === canvas) return true;
+        var box = canvas.getBoundingClientRect();
+        return !!e.pointerType && e.clientX >= box.left && e.clientX < box.right && e.clientY >= box.top && e.clientY < box.bottom;
+      };
+      on(above, "pointerdown", function (e) {
+        if (!isPointer(e)) return;
         try {
           canvas.setPointerCapture(e.pointerId);
         } catch (gone) {
@@ -592,31 +624,37 @@ Duckstruct.Lib.Window =
         }
         placeBox(s, e.clientX, e.clientY);
         takeKeys(s);
+        s.at = at(e);
         buttons(e, e.buttons);
       });
-      on(canvas, "pointermove", function (e) {
-        if (!e.isPrimary) return;
+      on(above, "pointermove", function (e) {
+        if (!isPointer(e)) return;
         var place = at(e);
         if (!s.at || s.at[0] !== place[0] || s.at[1] !== place[1]) put(s, POINTER_MOVED, place);
         s.at = place;
         if (e.buttons !== s.pressed) buttons(e, e.buttons);
       });
-      on(canvas, "pointerup", function (e) {
-        if (e.isPrimary) buttons(e, e.buttons);
+      on(above, "pointerup", function (e) {
+        if (isPointer(e)) buttons(e, e.buttons);
       });
-      on(canvas, "pointercancel", function (e) {
-        if (e.isPrimary) buttons(e, 0);
+      on(above, "pointercancel", function (e) {
+        if (isPointer(e)) buttons(e, 0);
       });
-      on(canvas, "pointerleave", function (e) {
-        if (!e.isPrimary) return;
+      on(above, "pointerleave", function (e) {
+        // (From one of them to another it's still there.)
+        if (!e.isPrimary || !s.at || isIn(s, e.relatedTarget)) return;
         s.at = null;
         put(s, POINTER_LEFT, []);
       });
       // Not the browser's own: its menu, scrolling with the middle button, going back, and taking the keyboard.
-      on(canvas, "contextmenu mousedown mouseup auxclick", function (e) {
+      on(above, "contextmenu mousedown mouseup auxclick", function (e) {
         e.preventDefault();
       });
-      on(canvas, "wheel", function (e) {
+      // (A finger would have the browser's own slider or text input do something too.)
+      on([s.tree, s.box], "touchstart", function (e) {
+        if (e.cancelable) e.preventDefault();
+      });
+      on(above, "wheel", function (e) {
         // A page that has more than this is scrolled past it, until it's clicked in.
         if (s.given && !isFocused(s)) return;
         // (With Ctrl it's the page's zoom.)
@@ -949,7 +987,7 @@ Duckstruct.Lib.Window =
         var s = windows.get(handle);
         if (!s || !CURSORS[shape]) return 0;
         s.cursor = shape;
-        if (s.canvas) s.canvas.style.cursor = CURSORS[shape];
+        if (s.canvas) s.canvas.style.cursor = s.tree.style.cursor = s.box.style.cursor = CURSORS[shape];
         return 1;
       },
       cursor: function (handle) {

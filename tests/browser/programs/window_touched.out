@@ -1,0 +1,6 @@
+[Option::Some { value: "add" }, Option::Some { value: "level" }, Option::Some { value: "list" }, Option::Some { value: "one" }, Option::Some { value: "the canvas" }]
+(click here)
+Event::PointerDown { x: 5, y: 5, button: Button::Left, clicks: 1, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false } }
+Event::PointerUp { x: 5, y: 5, button: Button::Left, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false } }
+false
+Event::Asked { id: "add", what: Ask::Press }
