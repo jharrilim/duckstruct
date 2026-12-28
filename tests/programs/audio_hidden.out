@@ -1,0 +1,30 @@
+[1000, 500, Infinity]
+[600, 100, Infinity]
+[true, true]
+[600, 0, Infinity]
+[true, false, true]
+[false, false, false, false]
+[true, true, true]
+[1200]
+[1]
+[0]
+false
+[true, true, true]
+0
+[0]
+[true, false, false]
+[40]
+[25]
+[0]
+true
+true
+(false, 0)
+true
+[true, true, true, false, false, false, false]
+[false, false, false]
+(256, 1044, 1299)
+false
+true
+(true, false, false, 0)
+true
+[true, false]

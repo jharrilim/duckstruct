@@ -1091,6 +1091,136 @@ impl WindowOp {
   }
 }
 
+/// The `audio` module's leaves (`__audio_open`, ...), which a C runtime over SDL
+/// implements (`llvm::audio`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AudioOp {
+  Open,
+  Hidden,
+  Why,
+  Message,
+  Devices,
+  Close,
+  IsOpen,
+  Play,
+  Push,
+  Stop,
+  Playing,
+  Left,
+  Wait,
+  Volume,
+  VoiceVolume,
+  Speed,
+  Pause,
+  Pass,
+  Next,
+  Given,
+  GivenPcm,
+}
+
+impl AudioOp {
+  const ALL: [AudioOp; 21] = [
+    AudioOp::Open,
+    AudioOp::Hidden,
+    AudioOp::Why,
+    AudioOp::Message,
+    AudioOp::Devices,
+    AudioOp::Close,
+    AudioOp::IsOpen,
+    AudioOp::Play,
+    AudioOp::Push,
+    AudioOp::Stop,
+    AudioOp::Playing,
+    AudioOp::Left,
+    AudioOp::Wait,
+    AudioOp::Volume,
+    AudioOp::VoiceVolume,
+    AudioOp::Speed,
+    AudioOp::Pause,
+    AudioOp::Pass,
+    AudioOp::Next,
+    AudioOp::Given,
+    AudioOp::GivenPcm,
+  ];
+
+  /// The leaf `name` is (`__audio_play` is `Play`).
+  pub(crate) fn leaf(name: &str) -> Option<AudioOp> {
+    let name = name.strip_prefix("__audio_")?;
+    AudioOp::ALL.into_iter().find(|op| op.name() == name)
+  }
+
+  /// Its name: the leaf's without `__audio_`, and the C function's without `ds_audio_`.
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      AudioOp::Open => "open",
+      AudioOp::Hidden => "hidden",
+      AudioOp::Why => "why",
+      AudioOp::Message => "message",
+      AudioOp::Devices => "devices",
+      AudioOp::Close => "close",
+      AudioOp::IsOpen => "is_open",
+      AudioOp::Play => "play",
+      AudioOp::Push => "push",
+      AudioOp::Stop => "stop",
+      AudioOp::Playing => "playing",
+      AudioOp::Left => "left",
+      AudioOp::Wait => "wait",
+      AudioOp::Volume => "volume",
+      AudioOp::VoiceVolume => "voice_volume",
+      AudioOp::Speed => "speed",
+      AudioOp::Pause => "pause",
+      AudioOp::Pass => "pass",
+      AudioOp::Next => "next",
+      AudioOp::Given => "given",
+      AudioOp::GivenPcm => "given_pcm",
+    }
+  }
+
+  /// What it takes: the handle of the speakers or of what's playing first, for all but those that open some or
+  /// say something of them all.
+  pub(crate) fn params(self) -> &'static [Kind] {
+    match self {
+      AudioOp::Open => &[Kind::Str],
+      AudioOp::Why | AudioOp::Message | AudioOp::Devices => &[],
+      AudioOp::Hidden
+      | AudioOp::Close
+      | AudioOp::IsOpen
+      | AudioOp::Stop
+      | AudioOp::Playing
+      | AudioOp::Left
+      | AudioOp::Wait
+      | AudioOp::Next
+      | AudioOp::GivenPcm => &[Kind::Number],
+      AudioOp::Play => &[
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Bytes,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+      ],
+      AudioOp::Push => &[Kind::Number, Kind::Bytes],
+      AudioOp::Volume
+      | AudioOp::VoiceVolume
+      | AudioOp::Speed
+      | AudioOp::Pause
+      | AudioOp::Pass
+      | AudioOp::Given => &[Kind::Number, Kind::Number],
+    }
+  }
+
+  /// What it gives.
+  pub(crate) fn gives(self) -> Kind {
+    match self {
+      AudioOp::Message | AudioOp::Devices => Kind::Str,
+      AudioOp::GivenPcm => Kind::Bytes,
+      _ => Kind::Number,
+    }
+  }
+}
+
 /// The `compress` module's leaves (`__compress_deflate`, ...), which a C runtime over zlib
 /// implements (`llvm::compress`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1795,6 +1925,8 @@ pub(crate) enum Op {
   Sqlite(SqliteOp, Vec<Var>),
   /// A `window` module leaf (`llvm::window`).
   Window(WindowOp, Vec<Var>),
+  /// An `audio` module leaf (`llvm::audio`).
+  Audio(AudioOp, Vec<Var>),
   /// A call of the C function `symbol` (docs/design/ffi.md), each argument crossing as its
   /// `CType` says (an address, `Int`, for a handle or a `Ptr`; with `true`, an `out`'s slot
   /// from `ForeignSlot`); it only reads them. Gives a number or a boolean as its kind, a
@@ -2157,6 +2289,7 @@ macro_rules! operands_of {
       | Op::Thread(_, args)
       | Op::Sqlite(_, args)
       | Op::Window(_, args)
+      | Op::Audio(_, args)
       | Op::Crypto(_, args)
       | Op::Vector(_, args)
       | Op::Big(_, args)

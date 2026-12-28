@@ -1,0 +1,44 @@
+// `audio` in a page, over the browser's Web Audio. (`tests/programs/audio_hidden.ds` has what doesn't need one.)
+
+use audio::{ Sound, Speakers, devices }
+use time::{ sleep, now }
+
+let tone = f(ms: i32): Sound = Sound::of(8000, for i in 0..ms * 8 { if i % 20 < 10 { 0.1 } else { -0.1 } })
+// Whether `ms` is about `want`: never much less, though a busy machine is late.
+f about(ms: f64, want: f64) = print(if ms > want - 15.0 && ms < want + 400.0 { "about ${want}" } else { "${ms}, not ${want}" })
+
+print(devices())
+match Speakers::open("Headphones") { Result::Ok { value } => print("opened"), Result::Err { error } => print(error.message()) }
+let speakers = Speakers::open()?
+// A page may play nothing until it's clicked: a sound goes by unheard, and takes as long.
+let early = speakers.play(tone(30))
+print(early.finished().await)
+print("(click here)")
+sleep(300).await
+
+let since = now()
+let plain = speakers.play(tone(200))
+about(plain.left(), 200.0)
+print(plain.finished().await)
+about(now() - since, 200.0)
+print([plain.is_playing(), plain.stop()])
+
+let fast = speakers.play(tone(200), volume=0.5, speed=2, pan=-1)
+about(fast.left(), 100.0)
+print([fast.set_speed(0.5), fast.pause()])
+let left = fast.left()
+about(left, 400.0)
+sleep(60).await
+print(fast.left() == left)
+print([fast.resume(), fast.is_playing(), fast.stop(), fast.is_playing()])
+
+let music = speakers.play(tone(20), repeat=true)
+sleep(80).await
+print([music.is_playing(), music.pause(), music.resume(), music.set_volume(0), music.stop(), music.is_playing()])
+
+let made = speakers.feed(8000)
+print([made.push(tone(100).samples()), made.push(tone(100).samples())])
+about(made.left(), 200.0)
+sleep(350).await
+print((made.left(), made.is_playing()))
+print([speakers.set_volume(0.5), speakers.close(), made.is_playing(), speakers.is_open()])

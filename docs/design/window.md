@@ -17,7 +17,7 @@ They also need tests that run with no screen.
 ### 1. SDL 3, loaded when the first window is opened
 
 SDL has windows, keyboards, mice and text input on every system, so there's one runtime,
-`window.c`, rather than one for each. It's a new third-party dependency, approved (December 2026).
+`window.c`, rather than one for each. (Finding and loading SDL is in `sdl.c`, which [audio](audio.md) has too.) It's a new third-party dependency, approved (December 2026).
 
 | Choice | For | Against |
 | --- | --- | --- |

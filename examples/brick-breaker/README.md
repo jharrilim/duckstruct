@@ -29,6 +29,7 @@ It's at `http://localhost:8000`.
 | Move the paddle | The mouse, the arrow keys, or A and D |
 | Launch the ball, and go on | Space, Enter, or a click |
 | Pause | P, or going to another window |
+| Mute | M |
 | Quit | Esc |
 
 The paddle sends the ball the way of the end it hits, and a little faster each time. Red bricks are worth the most and
@@ -47,8 +48,9 @@ or `libSDL3.0.dylib` on a Mac), it runs on a machine that has neither Duckstruct
 - **`levels.ds`** has the levels, drawn with letters. A new one is a few more lines there.
 - **`drawing.ds`** makes a picture of a game, as large as fits in the window.
 - **`letters.ds`** has the letters it's written with, made of squares.
-- **`playing.ds`** is one frame: it reads the keys and the mouse, takes as many steps as time has passed for, and shows
-  the picture. So the game goes at the same speed on any screen.
+- **`sounds.ds`** makes the sounds, from waves, and says which is heard as one game becomes the next.
+- **`playing.ds`** is one frame: it reads the keys and the mouse, takes as many steps as time has passed for, plays
+  what's heard of them, and shows the picture. So the game goes at the same speed on any screen.
 - **`main.ds`** opens the window and goes round.
 - **`public/index.html`** is the page it's in, on the web. The program is the same one.
 
@@ -58,5 +60,5 @@ or `libSDL3.0.dylib` on a Mac), it runs on a machine that has neither Duckstruct
 ds test
 ```
 
-The tests need no screen, and no SDL. One plays all three levels to the end. Those of `playing.ds` press keys and move
+The tests need no screen, no speakers and no SDL. One plays all three levels to the end. Those of `playing.ds` press keys and move
 the mouse in a window that's only in memory.

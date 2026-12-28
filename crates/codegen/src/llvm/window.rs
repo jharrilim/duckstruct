@@ -17,7 +17,11 @@ use super::net::Net;
 use super::Kind;
 
 /// The C runtime, which a program using `window` is linked with.
-pub const RUNTIME_C: &str = include_str!("window.c");
+pub const RUNTIME_C: &str = concat!(
+  "#define RUNTIME \"window\"\n#define NEEDS \"windows\"\n",
+  include_str!("sdl.c"),
+  include_str!("window.c")
+);
 
 pub(super) const BLOCK: &str = "ds_window_block";
 

@@ -84,13 +84,14 @@ pub(crate) fn host_target_machine(level: OptLevel) -> Result<TargetMachine, Stri
 }
 
 /// What's called from outside the module: `main` by the system, and the rest by the C
-/// runtimes (`net.c`, `sqlite.c`, `window.c`, `crypto.c`, `compress.c`, `big.c`, `thread.c`) linked with it.
-pub(super) const CALLED_FROM_OUTSIDE: [&str; 12] = [
+/// runtimes (`net.c`, `sqlite.c`, `window.c`, `audio.c`, `crypto.c`, `compress.c`, `big.c`, `thread.c`) linked with it.
+pub(super) const CALLED_FROM_OUTSIDE: [&str; 13] = [
   "main",
   super::net::FINISH,
   super::net::BLOCK,
   super::sqlite::BLOCK,
   super::window::BLOCK,
+  super::audio::BLOCK,
   super::tasks::READY_PUSH_NODE,
   super::crypto::BLOCK,
   super::compress::BLOCK,
@@ -434,6 +435,7 @@ mod tests {
       crate::llvm::net::RUNTIME_C,
       crate::llvm::sqlite::RUNTIME_C,
       crate::llvm::window::RUNTIME_C,
+      crate::llvm::audio::RUNTIME_C,
       crate::llvm::tasks::CANCEL_C,
       crate::llvm::crypto::RUNTIME_C,
       crate::llvm::compress::RUNTIME_C,

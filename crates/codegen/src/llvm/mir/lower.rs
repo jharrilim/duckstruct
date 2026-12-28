@@ -21,7 +21,7 @@ use tycheck::{
 
 use super::ranges::Range;
 use super::{
-  ArithOp, BigOp, BlockId, CmpOp, CompressOp, CryptoOp, Function, FunctionBuilder, Global,
+  ArithOp, AudioOp, BigOp, BlockId, CmpOp, CompressOp, CryptoOp, Function, FunctionBuilder, Global,
   GlobalInit, Kind, MessagePart, NetOp, Op, Program, SqliteOp, Var, WindowOp,
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
@@ -4936,6 +4936,18 @@ impl Lowerer<'_, '_> {
             xs.push(self.expect_kind(b, a, scope, *k)?);
           }
           return Ok(b.emit(op.gives(), Op::Window(op, xs)));
+        }
+        // The `audio` module's leaves: calls of its C runtime (`llvm::audio`).
+        (leaf, args)
+          if is_external
+            && AudioOp::leaf(leaf).is_some_and(|op| op.params().len() == args.len()) =>
+        {
+          let op = AudioOp::leaf(leaf).unwrap_or(AudioOp::Why);
+          let mut xs = Vec::with_capacity(args.len());
+          for (a, k) in args.iter().zip(op.params()) {
+            xs.push(self.expect_kind(b, a, scope, *k)?);
+          }
+          return Ok(b.emit(op.gives(), Op::Audio(op, xs)));
         }
         // The `compress` module's leaves: calls of its C runtime (`llvm::compress`).
         (leaf, args)

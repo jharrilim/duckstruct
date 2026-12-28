@@ -23,6 +23,8 @@ async_files_many: live=0 allocations=1607 bytes=84718
 async_fire_and_forget: live=0 allocations=29 bytes=1405
 async_of_each_number: live=0 allocations=334 bytes=13760
 async_recursion_numbers: live=0 allocations=229 bytes=9300
+audio_hidden: live=0 allocations=1289 bytes=62961
+audio_wav: live=0 allocations=496 bytes=20921
 await_array_of_mixed_tasks: live=0 allocations=36 bytes=1533
 await_written_out: live=0 allocations=262 bytes=10139
 await_written_out_cancelled: live=0 allocations=165 bytes=6591
@@ -448,6 +450,7 @@ while_true_breaks: live=0 allocations=13 bytes=907
 whole_literals_together: live=0 allocations=54 bytes=3557
 wider_declared_results: live=0 allocations=17 bytes=625
 window_hidden: live=0 allocations=501 bytes=33770
+window_types_only: live=0 allocations=3 bytes=105
 with_let: live=0 allocations=52 bytes=1701
 with_let_async: live=0 allocations=87 bytes=3945
 within: live=0 allocations=597 bytes=24088

@@ -1,0 +1,5 @@
+use audio::{ Sound, Speakers }
+
+let speakers = Speakers::hidden()
+print(speakers.play(Sound::of(8000, [0.0]), pan=1).is_playing())
+speakers.play(Sound::of(8000, [0.0]), pan=1.5)

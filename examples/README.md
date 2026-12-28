@@ -44,7 +44,7 @@ there to read. [Its own README](language-model/README.md) says how to run it and
 
 ## brick-breaker
 
-A game in a window, with the `window` and `gfx` modules: a paddle, a ball, and three levels of bricks. Its tests play
+A game in a window, with the `window`, `gfx` and `audio` modules: a paddle, a ball, and three levels of bricks. Its tests play
 it with no window. [Its own README](brick-breaker/README.md) says how to play it and how it's made.
 
 ## todo

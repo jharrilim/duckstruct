@@ -1,0 +1,50 @@
+// `audio`'s sounds: made of samples, written as WAV files, and read from files of each kind.
+
+use audio::{ Sound }
+
+let sound = Sound::of(8000, [0.0, 0.5, -0.5, 1.0, -1.0, 2.0, -2.0, 0.25])
+print(sound.pcm.to_hex())
+print(sound.samples())
+print((sound.rate, sound.channels, sound.duration()))
+let stereo = Sound::of(44100, [0.5, -0.5, 0.25, -0.25], channels=2)
+print((stereo.samples(), stereo.channels, stereo.to_wav().to_hex()))
+
+f read(data: bytes) = match Sound::from_wav(data) {
+  Result::Ok { value } => print((value.rate, value.channels, value.samples())),
+  Result::Err { error } => print(error.message()),
+}
+
+// A WAV file of `body` in samples of `bits` bits, with other chunks before it, one of an odd length.
+f wav(kind: i32, bits: i32, channels: i32, body: bytes, more: bytes = b""): bytes {
+  let size = bits / 8 * channels
+  let format = [kind as u16, channels as u16].to_le_bytes() + [8000, 8000 * size].to_le_bytes() + [size as u16, bits as u16].to_le_bytes() + more
+  b"RIFF\x00\x00\x00\x00WAVEfmt " + format.length().to_le_bytes() + format + b"LIST\x03\x00\x00\x00abc\x00data" + body.length().to_le_bytes() + body
+}
+
+read(sound.to_wav())
+read(stereo.to_wav())
+read(wav(1, 8, 1, b"\x80\xc0\x40\x00\xff"))
+read(wav(1, 16, 2, [16384i16, -16384i16, 1i16].to_le_bytes()))
+read(wav(1, 24, 1, b"\xff\x00\x40\x00\x00\xc0\x00"))
+read(wav(1, 32, 1, [1073741824, -1073741824].to_le_bytes()))
+read(wav(3, 32, 1, [0.5f32, -3.0f32].to_le_bytes()))
+read(wav(3, 64, 1, [0.5, 0.0 / 0.0].to_le_bytes()))
+// The newer way to say what kind it is.
+read(wav(65534, 16, 1, [16384i16].to_le_bytes(), b"\x16\x00\x10\x00\x04\x00\x00\x00\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"))
+// One that was cut off, or whose length was never written.
+let cut = wav(1, 16, 1, [16384i16, 8192i16].to_le_bytes())
+read(cut.slice(0, cut.length() - 2))
+read(cut.slice(0, cut.length() - 8) + b"\xff\xff\xff\xff" + cut.slice(cut.length() - 4))
+read(wav(1, 16, 1, b""))
+
+// Not to be read.
+read(b"")
+read(b"RIFF\x00\x00\x00\x00AVI ")
+read(b"RIFF\x00\x00\x00\x00WAVE")
+read(b"RIFF\x00\x00\x00\x00WAVEfmt \xff\xff\xff\xff\x01")
+read(cut.slice(0, 36))
+read(wav(2, 4, 1, b"abcd"))
+read(wav(1, 12, 1, b"abcd"))
+read(wav(1, 0, 1, b"abcd"))
+read(wav(1, 16, 0, b"abcd"))
+read(cut.slice(0, 24) + b"\x05\x00\x00\x00" + cut.slice(28))

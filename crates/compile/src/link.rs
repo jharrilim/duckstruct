@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use codegen::llvm::{
-  backtrace, big, channels, compress, cpu, crypto, ffi, maps, mbedtls, net, sort, sqlite, tasks,
-  tensor, threads, window, Needs,
+  audio, backtrace, big, channels, compress, cpu, crypto, ffi, maps, mbedtls, net, sort, sqlite,
+  tasks, tensor, threads, window, Needs,
 };
 
 use crate::libraries::Used;
@@ -223,15 +223,18 @@ pub(crate) fn link_executable(
         runtime("sqlite", sqlite::RUNTIME_C);
         sqlite = true;
       }
-      "window" => {
-        runtime("window", window::RUNTIME_C);
-        // For `dlopen`, in glibc's own library before 2.34.
-        if cfg!(target_os = "linux") {
-          parts.link_flags.push("-ldl");
-        }
-      }
       _ => {}
     }
+  }
+  if needs.window {
+    runtime("window", window::RUNTIME_C);
+  }
+  if needs.audio {
+    runtime("audio", audio::RUNTIME_C);
+  }
+  // For `dlopen`, in glibc's own library before 2.34.
+  if (needs.window || needs.audio) && cfg!(target_os = "linux") {
+    parts.link_flags.push("-ldl");
   }
   // (By what's called, not by module: `gfx` and `image` compress too.)
   if needs.compress {
