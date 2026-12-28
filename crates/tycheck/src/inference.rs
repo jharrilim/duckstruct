@@ -2266,6 +2266,11 @@ impl TyCheck {
 
   /// "`pi` is in the `math` module: ...", for a name the standard library exports.
   fn stdlib_use_help(&self, name: &str) -> Option<String> {
+    // Finding them reads every module. None exports a `__` name, and what's reported while
+    // checking ahead isn't kept: a name defined further down is unknown there.
+    if name.starts_with("__") || !self.checking_ahead.is_empty() {
+      return None;
+    }
     let module = (self.stdlib_exports?)(name)?;
     // (`Tensor::new` comes with `Tensor`.)
     let used = name.split("::").next().unwrap_or(name);
