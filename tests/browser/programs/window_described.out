@@ -1,0 +1,24 @@
+true
+("Two", Option::Some { value: "true" }, "abc")
+(Option::Some { value: "S" }, Option::Some { value: "true" }, Option::Some { value: "true" })
+((10, 5, 30, 20), (22, 60, 26, 10))
+(true, true, true, Option::Some { value: "Add one" })
+(true, "Three")
+-- that's nothing that was asked for
+-- pressed, and another given the keyboard
+Event::Asked { id: "add", what: Ask::Press }
+Event::Asked { id: "name", what: Ask::Focus }
+0.5
+-- slid: it's where the program says
+Event::Asked { id: "level", what: Ask::Slide { to: 0.75 } }
+(true, ("a🦆c", 1, 3), Option::Some { value: "Name" }, Option::None)
+true
+-- typed over what's selected, and after it
+Event::Text { text: "é" }
+Event::Asked { id: "name", what: Ask::Write { from: 2, to: 2, text: "!" } }
+-- put right by something else
+Event::Asked { id: "name", what: Ask::Write { from: 3, to: 3, text: "," } }
+Event::Asked { id: "name", what: Ask::Write { from: 6, to: 7, text: "o" } }
+("one, too", 1, 1)
+(true, ("", 0, 0), Option::Some { value: "true" }, 0)
+true

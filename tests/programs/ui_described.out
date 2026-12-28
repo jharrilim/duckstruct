@@ -1,0 +1,66 @@
+-- what's there
+Node { id: "\ntext", role: Role::Heading, name: "Order", x: 12, y: 12, width: 176, height: 24, inside: "" }
+Node { id: "\ntext\n1", role: Role::Image, name: "A red dot", x: 12, y: 53, width: 1, height: 1, inside: "" }
+Node { id: "add", role: Role::Button, name: "Add", x: 12, y: 62, width: 30, height: 28, inside: "" }
+Node { id: "Done", role: Role::Checkbox { checked: false }, name: "Done", x: 12, y: 98, width: 65, height: 28, inside: "" }
+Node { id: "size", role: Role::Radios, name: "size", x: 12, y: 134, width: 36, height: 64, inside: "" }
+Node { id: "size\nradio 0", role: Role::Radio { chosen: true }, name: "A", x: 12, y: 134, width: 36, height: 28, inside: "size" }
+Node { id: "size\nradio 1", role: Role::Radio { chosen: false }, name: "V", x: 12, y: 170, width: 36, height: 28, inside: "size" }
+Node { id: "\ntext\n2", role: Role::Label, name: "Colour", x: 12, y: 206, width: 176, height: 16, inside: "" }
+Node { id: "colour", role: Role::Select { text: "any", open: false }, name: "Colour", x: 12, y: 230, width: 92, height: 28, inside: "" }
+Node { id: "More", role: Role::Menu { open: false }, name: "More", x: 12, y: 266, width: 59, height: 28, inside: "" }
+Node { id: "\ntext\n3", role: Role::Label, name: "Level", x: 12, y: 302, width: 176, height: 16, inside: "" }
+Node { id: "level", role: Role::Slider { value: 0.5, from: 0, to: 1, step: 0.25 }, name: "Level", x: 12, y: 326, width: 176, height: 28, inside: "" }
+Node { id: "name", role: Role::TextInput { text: "", caret: 0, anchor: 0, lines: false, hint: "Your name" }, name: "Your name", x: 12, y: 362, width: 176, height: 28, inside: "" }
+Node { id: "notes", role: Role::TextInput { text: "a\nb", caret: 0, anchor: 0, lines: true, hint: "" }, name: "Notes", x: 12, y: 398, width: 176, height: 60, inside: "" }
+keyboard: 
+-- what's asked
+a button pressed: false 0 -1 0.5  a/b [add], keyboard: add
+one given the keyboard, and a key: false 0 -1 0.5  a/b [add], keyboard: add
+a key, and then another given it: true 0 -1 0.5  a/b [add], keyboard: Done
+a checkbox: true 0 -1 0.5  a/b [], keyboard: Done
+a radio button: false 1 -1 0.5  a/b [], keyboard: size/radio 1
+one that's only given the keyboard: false 0 -1 0.5  a/b [], keyboard: size/radio 0
+a slider: false 0 -1 0.75  a/b [], keyboard: level
+past its end: false 0 -1 1  a/b [], keyboard: level
+a text input: false 0 -1 0.5 he! llo a/b [], keyboard: name
+past the text: false 0 -1 0.5 ok a/b [], keyboard: name
+undone: false 0 -1 0.5 one a/b [], keyboard: name
+several lines: false 0 -1 0.5  a/c/b [], keyboard: notes
+one that isn't there: false 0 -1 0.5  a/b [], keyboard: 
+-- lists
+opened: false 0 -1 0.5  a/b [], keyboard: colour/option 0
+("colour", Role::Select { text: "any", open: true }, "")
+("More", Role::Menu { open: false }, "")
+("colour\noptions", Role::Choices, "")
+("colour\noption 0", Role::Choice { chosen: false }, "colour\noptions")
+("colour\noption 1", Role::Choice { chosen: false }, "colour\noptions")
+picked from: false 0 1 0.5  a/b [], keyboard: colour
+gone about in: false 0 -1 0.5  a/b [], keyboard: colour/option 1
+by the keyboard: false 0 -1 0.5  a/b [], keyboard: colour/option 1
+shut again: false 0 -1 0.5  a/b [], keyboard: colour
+another pressed: false 0 -1 0.5  a/b [add], keyboard: add
+("colour", Role::Select { text: "any", open: false }, "")
+("More", Role::Menu { open: false }, "")
+a menu: false 0 -1 0.5  a/b [], keyboard: More/option 0
+("colour", Role::Select { text: "any", open: false }, "")
+("More", Role::Menu { open: true }, "")
+("More\noptions", Role::MenuItems, "")
+("More\noption 0", Role::MenuItem, "More\noptions")
+("More\noption 1", Role::MenuItem, "More\noptions")
+picked from: false 0 -1 0.5  a/b [Drop], keyboard: More
+-- out of sight
+Node { id: "0", role: Role::Button, name: "0", x: 14, y: 14, width: 30, height: 28, inside: "" }
+Node { id: "1", role: Role::Button, name: "1", x: 14, y: 50, width: 30, height: 28, inside: "" }
+Node { id: "2", role: Role::Button, name: "2", x: 14, y: 86, width: 30, height: 2, inside: "" }
+Node { id: "3", role: Role::Button, name: "3", x: 14, y: 122, width: 30, height: 0, inside: "" }
+Node { id: "4", role: Role::Button, name: "4", x: 14, y: 158, width: 30, height: 0, inside: "" }
+Node { id: "5", role: Role::Button, name: "5", x: 14, y: 194, width: 30, height: 0, inside: "" }
+keyboard: 
+Node { id: "0", role: Role::Button, name: "0", x: 14, y: 12, width: 30, height: 0, inside: "" }
+Node { id: "1", role: Role::Button, name: "1", x: 14, y: 12, width: 30, height: 0, inside: "" }
+Node { id: "2", role: Role::Button, name: "2", x: 14, y: 12, width: 30, height: 0, inside: "" }
+Node { id: "3", role: Role::Button, name: "3", x: 14, y: 12, width: 30, height: 2, inside: "" }
+Node { id: "4", role: Role::Button, name: "4", x: 14, y: 22, width: 30, height: 28, inside: "" }
+Node { id: "5", role: Role::Button, name: "5", x: 14, y: 58, width: 30, height: 28, inside: "" }
+keyboard: 5

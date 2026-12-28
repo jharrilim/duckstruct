@@ -192,6 +192,7 @@ enum kind {
   POINTER_LEFT,
   RESCALED,       /* scale */
   COMPOSING,      /* `text`; and where the caret is in it, or -1 for its end */
+  ASKED,          /* what, and two numbers for it; `text` is the node's id, and a text for it (window.ds) */
 };
 /* The shapes the pointer can have: SDL's numbers for the first of its own. */
 #define CURSORS 12
@@ -238,6 +239,8 @@ typedef struct {
   double shown_w, shown_h;
   char *copied; /* a hidden window's clipboard, which is its own */
   int64_t copied_length;
+  char *described; /* what it was said to have in it: a hidden window's only */
+  int64_t described_length;
   double due, last; /* when the next frame starts and the last one did, in milliseconds */
 } slot;
 
@@ -265,6 +268,7 @@ static void release(slot *s) {
   free(s->down);
   free(s->shown);
   free(s->copied);
+  free(s->described);
   int64_t gen = s->gen + 1;
   memset(s, 0, sizeof(slot));
   s->gen = gen;
@@ -663,7 +667,7 @@ double ds_window_send(double handle, double kind, double a, double b, double c, 
   memcpy(sent->fields, fields, sizeof fields);
   /* None of the keyboard's own keys, which are numbered from 0. */
   sent->place = -1 - (int64_t)a;
-  if (sent->kind == TEXT || sent->kind == COMPOSING) set_text(sent, text, length_of(text));
+  if (sent->kind == TEXT || sent->kind == COMPOSING || sent->kind == ASKED) set_text(sent, text, length_of(text));
   return 1;
 }
 
@@ -731,6 +735,28 @@ double ds_window_copy(double handle, const char *text) {
   memcpy(s->copied, text, (size_t)length);
   s->copied_length = length;
   return 1;
+}
+
+/* What's in the picture, for those who can't see it, as window.ds writes it. Nothing reads it out yet, so a real window
+ * isn't told. */
+double ds_window_describes(double handle) {
+  slot *s = find(handle);
+  return s && !s->window;
+}
+
+double ds_window_describe(double handle, const char *text) {
+  slot *s = find(handle);
+  if (!s || s->window) return 0;
+  int64_t length = length_of(text);
+  s->described = must(realloc(s->described, (size_t)length + 1));
+  memcpy(s->described, text, (size_t)length);
+  s->described_length = length;
+  return 1;
+}
+
+void *ds_window_described(double handle) {
+  slot *s = find(handle);
+  return s && s->described ? ds_window_block(s->described, s->described_length) : ds_window_block("", 0);
 }
 
 /* ---- What's in them ---- */

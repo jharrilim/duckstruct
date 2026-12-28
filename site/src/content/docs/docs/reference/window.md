@@ -50,16 +50,32 @@ play(win).await
 
 | Name | Description |
 | --- | --- |
+| [`Ask`](#ask) | What can be asked of a node. |
 | [`Button`](#button) | A button of the mouse. |
 | [`Cursor`](#cursor) | A shape of the pointer. |
 | [`Event`](#event) | Something that happened in a window. |
 | [`Key`](#key) | A key of the keyboard. |
 | [`Modifiers`](#modifiers) | Which of Shift, Ctrl, Alt and the system's key were held. |
+| [`Node`](#node) | Something in the picture that a window shows, for those who can't see it. |
+| [`Role`](#role) | What a node is, and how it is. |
 | [`Size`](#size) | How big a window is, without the title bar and the border around it. |
 | [`Window`](#window) | An open window. |
 | [`WindowError`](#windowerror) | Why a window couldn't be opened. |
 
 ## Types
+
+### `Ask`
+
+```duckstruct nocheck
+pub enum Ask {
+  Press,
+  Focus,                                       // have the keyboard go to it
+  Slide { to: f64 },                           // put a slider there
+  Write { from: i32, to: i32, text: string },  // put `text` in place of characters `from` up to `to`
+}
+```
+
+What can be asked of a [node](#node). It comes as `Event::Asked`, from a screen reader say.
 
 ### `Button`
 
@@ -106,6 +122,7 @@ pub enum Event {
   Rescaled { scale: f64 },
   Focus { focused: boolean },
   CloseRequested,
+  Asked { id: string, what: Ask },
 }
 ```
 
@@ -127,6 +144,7 @@ are from the top left corner, in the units of the window's [`Size`](#size).
 | `Rescaled` | The window has another [scale](#windowscale): it went to another screen, say. |
 | `Focus` | The window starts getting the keyboard's keys, or stops. |
 | `CloseRequested` | Someone asks to close the window, with its close button say. It stays open until the program [closes](#windowclose) it. |
+| `Asked` | Something other than the keyboard and the mouse asks for [`what`](#ask) to be done with the [node](#node) `id`, of those that [`describe`](#windowdescribe) was given. |
 
 A pattern can leave out the fields it doesn't need:
 
@@ -187,6 +205,51 @@ f none(): Modifiers
 
 Returns what it is with none of them held.
 
+### `Node`
+
+```duckstruct nocheck
+pub struct Node {
+  id: string,           // its own, from one time to the next
+  role: Role,
+  name: string,
+  x: f64, y: f64,       // where it is, in the units of the window's size
+  width: f64, height: f64,
+  inside: string = "",  // the `id` of the node it's in, or "" for none
+}
+```
+
+Something in the picture that a window shows, for those who can't see it. [`describe`](#windowdescribe) takes them.
+
+A screen reader says the `name`, and then what it is and how it is. One that keeps its `id` stays the same thing to it, whatever else of it changes. One with
+no size is out of sight, scrolled past say, and can be gone to all the same.
+
+### `Role`
+
+```duckstruct nocheck
+pub enum Role {
+  Label,     // text, which is its name
+  Heading,
+  Image,
+  Button,
+  Checkbox { checked: boolean },
+  Radios,    // what radio buttons are in
+  Radio { chosen: boolean },
+  Select { text: string, open: boolean },   // a choice from a list, and what it says
+  Choices,   // the list of a select that's open
+  Choice { chosen: boolean },
+  Menu { open: boolean },                   // a button that opens a list
+  MenuItems, // that list
+  MenuItem,
+  Slider { value: f64, from: f64, to: f64, step: f64 },
+  TextInput { text: string, caret: i32, anchor: i32, lines: boolean, hint: string },
+}
+```
+
+What a [node](#node) is, and how it is.
+
+What's selected in a `TextInput` goes from the character `anchor` to `caret`, and with `lines` it holds more than one line. A `Slider` with a `step` of 0 can be
+anywhere from `from` to `to`.
+
 ### `Size`
 
 ```duckstruct nocheck
@@ -240,6 +303,49 @@ f cursor(self): Cursor
 
 Returns the pointer's shape in the window, as [`set_cursor`](#windowset_cursor) set it last. It's `Cursor::Arrow` before
 that.
+
+#### `Window.describe`
+
+```duckstruct nocheck
+f describe(self, nodes: [Node], focus: string = ""): boolean
+```
+
+Says what's in the picture, for those who can't see it, and returns whether anything was told. `nodes` are in the order they're read, each after the one
+it's in, and `focus` is the `id` of the one that has the keyboard. It holds until the next call. [`ui`](../ui/) does this by itself.
+
+In a page, a screen reader finds [an element](#in-a-page) for each. What's asked of one comes as `Event::Asked`, and it's up to the program to do it. A native
+window has nothing to tell yet, and returns `false`.
+
+```duckstruct
+use window::{ Ask, Event, Node, Role, Window }
+
+let win = Window::hidden(320, 240)
+win.describe([
+  Node { id: "score", role: Role::Label, name: "Score: 10", x: 10, y: 10, width: 80, height: 20 },
+  Node { id: "again", role: Role::Button, name: "Play again", x: 10, y: 40, width: 80, height: 24 },
+], "again")
+
+win.send(Event::Asked { id: "again", what: Ask::Press })
+for e in win.events() {
+  print(match e { Event::Asked { id: "again", what: Ask::Press } => "a new game", _ => "" })
+}   // a new game
+```
+
+#### `Window.described`
+
+```duckstruct nocheck
+f described(self): [Node]
+```
+
+Returns the nodes that a [hidden window](#windowhidden) was given last by [`describe`](#windowdescribe).
+
+#### `Window.described_focus`
+
+```duckstruct nocheck
+f described_focus(self): string
+```
+
+Returns the `id` of the node that has the keyboard, of those that a [hidden window](#windowhidden) was given last, or `""`.
 
 #### `Window.events`
 
@@ -643,6 +749,9 @@ that's for native programs [for a page](../../cli/#in-a-page) too.
   the window last, or put there by the program: what's on the clipboard by the time the key for pasting arrives. A
   browser may not let a page copy unless someone has just pressed a key or clicked, and
   [`set_clipboard`](#windowset_clipboard) can return `true` before the browser has said no.
+- **What it [describes](#windowdescribe)** is elements over the canvas that aren't seen, with ARIA's roles. The browser's focus goes to the one that has the
+  keyboard. For a text input that has it, that's the element that's typed into, which holds its text, so what a phone's keyboard or
+  another tool puts right there comes as `Ask::Write`.
 - **A finger** is the mouse, with its left button.
 - **Hiding the window** takes its canvas out of sight, and the space it had with it.
 - **There's no close button,** so `CloseRequested` never comes. Closing the window takes its canvas out of the page, or
@@ -653,6 +762,7 @@ In a [worker](../browser/#workers), or run with Node, there's no page, so [`open
 
 ### What it doesn't do yet
 
+- Telling a screen reader what's in a native window.
 - Pictures and files on the clipboard, pointers of a program's own, hiding the pointer, full screen and gamepads.
 
 ## See also

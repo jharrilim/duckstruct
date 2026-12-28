@@ -172,6 +172,19 @@ SDL has one pointer for the whole program. Two windows would each have to set it
 `set_visible(false)` keeps everything, and a picture shown meanwhile is drawn when it's seen again. In a page it's the canvas's
 `display`, so the page closes up around it. Its size is then 0, which isn't told: a hidden window natively keeps its own.
 
+### 14. What's in the picture is told apart from it
+
+A screen reader can't read a picture, so `describe` takes what's in it as nodes: a flat array, each with an id, a role and a place. They're the window's and not `ui`'s, so that a
+game can say its score and its buttons too. In a page each is an element over the canvas, kept for as long as its id is, since a screen reader loses
+its place when one is replaced. They're `opacity: 0` and take no clicks from the mouse: only what goes to an element by itself reaches them.
+
+The browser's focus follows the program's, as that's what a screen reader follows. For a text input it's on the `<textarea>` that's typed into, which was
+empty and now holds the program's text and what's selected. So what's typed is what's new in it, and any other change is `Ask::Write`.
+
+Natively, `describe` returns `false`: SDL has nothing for this.
+
+The leaves take and give one text with the parts between separators, which is quick on both backends and needs no new kind of leaf.
+
 ## How it works
 
 - **`window.c`:** a table of windows with generations, as `sqlite.c` has of databases. Linked,
@@ -186,6 +199,8 @@ SDL has one pointer for the whole program. Two windows would each have to set it
 - `tests/programs/window_hidden.ds`: every event and key sent and read back, `is_down`, focus,
   size, what's shown, the clipboard, frames, and closed windows. `window_image_size.ds` and `window_no_size.ds`
   stop the program.
+- `tests/programs/window_described.ds`: nodes and what's asked of them come back as they were, in a hidden window. `tests/browser/programs/window_described.ds`: their elements,
+  where the focus is, and what's typed and put right in a text input.
 - `window_calls_sdl` (`tests/programs.rs`; its locale is `C.UTF-8`, and once `C`): a stand-in for SDL (`tests/sdl/sdl3.c`) that writes
   down what it's called with and plays events. It checks each of SDL's events, two windows, the
   layout changed while a key is held, where an image is drawn, and the errors: no screen, an SDL

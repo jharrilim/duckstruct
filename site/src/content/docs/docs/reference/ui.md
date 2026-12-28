@@ -52,8 +52,8 @@ use font
 let sans = font::parse(window.fetch("DejaVuSans.ttf").await?.array_buffer().await?)?
 ```
 
-The widgets are a picture in a canvas, not elements of the page, so a screen reader finds nothing in them. For a page
-that's mostly text and forms, use the page's own elements, with `browser`.
+The widgets are a picture in a canvas, with elements over it that only [a screen reader](#screen-readers) finds. For a page that's
+mostly text and forms, use the page's own elements, with `browser`.
 
 <img src="/duckstruct/ui/todo.png" width="420" alt="A to-do list in a window: a text input with &quot;Half typed words&quot; in it, the last of them selected, a button that says &quot;Add&quot;, and a list of things to do, each with a button that says &quot;Remove&quot; and a checkbox, one of them ticked">
 
@@ -204,22 +204,23 @@ has time for.
 #### `Ui.button`
 
 ```duckstruct nocheck
-f button(self, text: string, id: string = ""): (Ui, boolean)
+f button(self, text: string, id: string = "", name: string = ""): (Ui, boolean)
 ```
 
 Returns whether the button was pressed, with the next `Ui`: with the mouse, or with Enter or the space bar when
 it has the [keyboard](#the-keyboard). The mouse's button has to go down and up on it. Its id is its
-`text` unless it's given one: see [Ids](#ids).
+`text` unless it's given one: see [Ids](#ids). `name` is what a [screen reader](#screen-readers) calls it, if that's not its `text`.
 
 #### `Ui.checkbox`
 
 ```duckstruct nocheck
-f checkbox(self, text: string, checked: boolean, id: string = ""): (Ui, boolean)
+f checkbox(self, text: string, checked: boolean, id: string = "", name: string = ""): (Ui, boolean)
 ```
 
 Shows a box that's ticked when `checked`, with `text` beside it, and returns whether it's ticked after this frame,
 with the next `Ui`. A click on the box or its text turns it, and so do Enter and the space bar when it has the
-[keyboard](#the-keyboard). Its id is its `text` unless it's given one: see [Ids](#ids).
+[keyboard](#the-keyboard). Its id is its `text` unless it's given one: see [Ids](#ids). `name` is what a
+[screen reader](#screen-readers) calls it, if that's not its `text`.
 
 ```duckstruct nocheck
 let (ui, loud) = ui.checkbox("Play a sound", app.loud)
@@ -289,7 +290,7 @@ Writes `text`, half as large again as a [label](#uilabel).
 #### `Ui.image`
 
 ```duckstruct nocheck
-f image(self, image: Image, width: number = 0, height: number = 0, smooth: boolean = true): Ui
+f image(self, image: Image, width: number = 0, height: number = 0, smooth: boolean = true, name: string = ""): Ui
 ```
 
 Shows an [`Image`](../gfx/#image), with a unit of the window for each of its pixels, or smaller when there's less room than that. With a
@@ -298,12 +299,14 @@ Shows an [`Image`](../gfx/#image), with a unit of the window for each of its pix
 Its pixels are blended when it's shown at another size, or are squares with `smooth=false`, for pixel art. On a screen that
 [shows things larger](../window/#sizes), an image with twice as many pixels, given half its width, is sharper.
 
+`name` says what's in it, for a [screen reader](#screen-readers). One without a name is passed over, which is right for one that only decorates.
+
 ```duckstruct nocheck
 use file::{ read_bytes }
 use image
 
 let duck = image::decode(read_bytes("duck.png").await?)?
-let ui = ui.image(duck, width=200).label("A duck")
+let ui = ui.image(duck, width=200, name="A duck on a pond")
 ```
 
 Read the file once, before the first frame. The image is kept at the size it's drawn for as long as it's seen, so a large one takes longer in its
@@ -322,11 +325,12 @@ Writes `text`, in as many lines as it takes to fit. In a row, it's in one line.
 #### `Ui.menu`
 
 ```duckstruct nocheck
-f menu(self, text: string, items: [string], id: string = ""): (Ui, Option<string>)
+f menu(self, text: string, items: [string], id: string = "", name: string = ""): (Ui, Option<string>)
 ```
 
 Shows a button that opens a list of `items`, and returns the one that was picked in this frame, with the next `Ui`. It's
-`Option::None` in every other frame. Its id is its `text` unless it's given one: see [Ids](#ids).
+`Option::None` in every other frame. Its id is its `text` unless it's given one: see [Ids](#ids). `name` is what a
+[screen reader](#screen-readers) calls it, if that's not its `text`.
 
 ```duckstruct nocheck
 let (ui, file) = ui.begin_row().menu("File", ["Open", "Save", "Quit"])
@@ -362,11 +366,12 @@ Goes to the top of the next of the columns that [`begin_columns`](#uibegin_colum
 #### `Ui.radios`
 
 ```duckstruct nocheck
-f radios(self, id: string, options: [string], chosen: i32): (Ui, i32)
+f radios(self, id: string, options: [string], chosen: i32, name: string = ""): (Ui, i32)
 ```
 
 Shows `options`, each with a round box before it, that of the one at `chosen` filled, and returns which is chosen after this frame,
-with the next `Ui`. The first is 0, and -1 is that none is chosen yet. See [Ids](#ids) for `id`.
+with the next `Ui`. The first is 0, and -1 is that none is chosen yet. See [Ids](#ids) for `id`, and
+[Screen readers](#screen-readers) for `name`.
 
 ```duckstruct nocheck
 let sizes = ["Small", "Medium", "Large"]
@@ -380,12 +385,12 @@ next. For more than a handful, a [`select`](#uiselect) takes less room.
 #### `Ui.select`
 
 ```duckstruct nocheck
-f select(self, id: string, options: [string], chosen: i32, width: number = 0, hint: string = ""): (Ui, i32)
+f select(self, id: string, options: [string], chosen: i32, width: number = 0, hint: string = "", name: string = ""): (Ui, i32)
 ```
 
 Shows the one of `options` at `chosen`, which opens a list of them all to pick from, and returns which is chosen after this
 frame, with the next `Ui`. The first is 0. When `chosen` is -1 none is, and it shows `hint`. With a `width` of 0 it's as wide as the widest
-option. See [Ids](#ids) for `id`.
+option. See [Ids](#ids) for `id`, and [Screen readers](#screen-readers) for `name`.
 
 ```duckstruct nocheck
 let (ui, country) = ui.select("country", countries, app.country, hint="Where to?")
@@ -397,12 +402,12 @@ The list is over the rest of the window, and has the mouse and the keyboard whil
 #### `Ui.slider`
 
 ```duckstruct nocheck
-f slider(self, id: string, value: number, from: number, to: number, step: number = 0, width: number = 0): (Ui, f64)
+f slider(self, id: string, value: number, from: number, to: number, step: number = 0, width: number = 0, name: string = ""): (Ui, f64)
 ```
 
 Shows a knob to slide between `from` and `to`, that's at `value`, and returns where it is after this frame, with the
 next `Ui`. It goes by `step` from `from`, or with 0 anywhere between. With a `width` of 0 it's as wide as there's
-room for. See [Ids](#ids) for `id`.
+room for. See [Ids](#ids) for `id`, and [Screen readers](#screen-readers) for `name`.
 
 It shows no number, so put a label beside it:
 
@@ -436,12 +441,12 @@ Leaves room with nothing in it, `size` high, or `size` wide in a row.
 #### `Ui.text_area`
 
 ```duckstruct nocheck
-f text_area(self, id: string, text: string, height: number = 0, width: number = 0, hint: string = ""): (Ui, string)
+f text_area(self, id: string, text: string, height: number = 0, width: number = 0, hint: string = "", name: string = ""): (Ui, string)
 ```
 
 Shows any number of lines of text to type into, that holds `text`, and returns what it holds after this frame, with
 the next `Ui`. With a `height` or a `width` of 0 it's as large as there's room for. `hint` is shown when it's empty.
-See [Ids](#ids) for `id`.
+See [Ids](#ids) for `id`, and [Screen readers](#screen-readers) for `name`.
 
 ```duckstruct nocheck
 let (ui, note) = ui.text_area("note", app.note, height=200, hint="Dear diary")
@@ -470,12 +475,12 @@ paragraph.
 #### `Ui.text_input`
 
 ```duckstruct nocheck
-f text_input(self, id: string, text: string, width: number = 0, hint: string = ""): (Ui, Typed)
+f text_input(self, id: string, text: string, width: number = 0, hint: string = "", name: string = ""): (Ui, Typed)
 ```
 
 Shows a line of text to type into, that holds `text`, and returns what it holds after this frame, with the
 next `Ui`. The program keeps the text, and gives it back in the next frame. With a `width` of 0 it's as wide as
-there's room for. `hint` is shown when it's empty. See [Ids](#ids) for `id`.
+there's room for. `hint` is shown when it's empty. See [Ids](#ids) for `id`, and [Screen readers](#screen-readers) for `name`.
 
 ```duckstruct nocheck
 let (ui, name) = ui.text_input("name", app.name, hint="Your name")
@@ -542,6 +547,29 @@ the keyboard:
 
 A click anywhere else closes it, and does nothing else. The mouse's wheel scrolls it.
 
+### Screen readers
+
+In a page, a screen reader finds each widget: what it is, what it's called, how it is, and where the keyboard is. What it does with one, or
+another tool that helps someone use the page, comes to the widget as a click would, so a program does nothing for that. In a native window,
+nothing is told yet.
+
+A widget is called what it says. One that says nothing itself is called by the first of these that there is:
+
+1. The `name` it's given.
+2. What the label just before it says.
+3. Its `hint`.
+4. Its id.
+
+So a name is only needed where those don't say enough by themselves, as with a button in each row of a list, or one that says "×":
+
+```duckstruct nocheck
+let (ui, volume) = ui.label("Volume").slider("volume", app.volume, 0, 100)
+let (ui, remove) = ui.button("×", id="remove ${item.id}", name="Remove ${item.text}")
+```
+
+In a test, [`described`](../window/#windowdescribed) is what a [hidden window](../window/#windowhidden) was told, and
+[`Event::Asked`](../window/#ask) does what a screen reader would. A widget's id there is the one it has here.
+
 ### The pointer
 
 It's a hand over whatever can be pressed, a slider and an open list's options too, and a text cursor over a text input and a text area. Elsewhere it's an arrow.
@@ -570,7 +598,7 @@ was drawn is in [`shown`](../window/#windowshown).
 
 - Bold and coloured text, line numbers, and finding text.
 - Menus in menus, and a menu of the right button's.
-- Screen readers.
+- Telling a screen reader what's in a native window.
 
 ## See also
 
