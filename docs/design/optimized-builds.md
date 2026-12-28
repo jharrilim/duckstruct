@@ -284,7 +284,7 @@ library, and a program that links C libraries of its own.
 
 ### Smaller parts
 
-At 10,000 instructions a part, a program that prints a [table](dataframe.md) or groups its rows was made whole, on one processor. The middle column of times is now:
+At 10,000 instructions a part, a program that prints a [table](dataframe.md) or groups its rows was made whole, on one processor. Now it's as in the middle column:
 
 | Building, on 4 processors | One for each 10,000 | Up to 4 of 2,500 | One for each 2,500 |
 |---|--:|--:|--:|
