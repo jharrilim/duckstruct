@@ -1,11 +1,11 @@
 ---
 title: audio
-description: Sounds - playing them over each other, making them as they're played, and reading and writing WAV files.
+description: Sounds - playing them over each other, making them as they're played, and reading WAV, FLAC, MP3 and Ogg Vorbis files.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
-Sounds: playing them, several at once, and reading and writing them as WAV files. It's for a game's effects and music, and for
+Sounds: playing them, several at once, reading them from WAV, FLAC, MP3 and Ogg Vorbis files, and writing them as WAV files. It's for a game's effects and music, and for
 programs that make their own sound.
 
 ```duckstruct nocheck
@@ -24,7 +24,7 @@ use audio::{ Sound, Speakers }
 use file::{ read_bytes }
 
 let speakers = Speakers::open()?
-let music = Sound::from_wav(read_bytes("music.wav").await?)?
+let music = Sound::read(read_bytes("music.mp3").await?).await?
 let bang = Sound::from_wav(read_bytes("bang.wav").await?)?
 
 speakers.play(music, volume=0.4, repeat=true)
@@ -198,8 +198,9 @@ f from_wav(data: bytes): Result<Sound, AudioError>
 Reads a WAV file. Its samples can have 8, 16, 24 or 32 bits, or be floats of 32 or 64, and are kept as 16 bits. It can have up
 to 8 channels, and from 1,000 to 384,000 samples a second. A file that was cut off is read as far as it goes.
 
-**Errors:** when it isn't a WAV file, has no samples, or has them packed in another way (ADPCM, for example). MP3, FLAC and Ogg
-files can't be read yet.
+**Errors:** when it isn't a WAV file, has no samples, or has them packed in another way (ADPCM, for example).
+
+[`Sound::read`](#soundread) reads these too, and other kinds, but has to be waited for.
 
 #### `Sound::of`
 
@@ -221,6 +222,36 @@ use math::{ Math, pi }
 let a = Sound::of(44100, for i in 0..22050 { (2.0 * pi * 440.0 * (i as f64) / 44100.0).sin() * 0.5 })
 print(a.duration())           // 500
 print(a.to_wav().length())    // 44144
+```
+
+#### `Sound::read`
+
+```duckstruct nocheck
+f read(data: bytes): Task<Result<Sound, AudioError>>
+```
+
+Reads a sound file: WAV, FLAC, MP3 or Ogg Vorbis. Which one it is comes from what the file starts with, not from its name.
+
+| Format | What can be read |
+| --- | --- |
+| WAV | What [`Sound::from_wav`](#soundfrom_wav) reads. |
+| FLAC | All of it. |
+| MP3 | MPEG 1, 2 and 2.5, layer 3. The silence an encoder puts at each end is left out when the file says how long that is. |
+| Ogg Vorbis | All but what some of the first encoders made ("floor 0"). Of a file with several streams, the first. |
+
+The samples are kept as 16 bits, and there can be up to 8 channels, in the order a WAV file has them. The whole file is read at
+once: a three-minute song takes about half a second, and 32 MB. Nothing else in the program runs meanwhile, but in a page,
+[where the browser reads it](#reading-files-in-a-page).
+
+**Errors:** when it's another kind of file, is damaged, or has no samples. An MP3 file that's damaged or cut off is read around that.
+Opus files can't be read.
+
+```duckstruct nocheck
+use audio::{ Sound }
+use file::{ read_bytes }
+
+let song = Sound::read(read_bytes("song.ogg").await?).await?
+print(song.duration())   // e.g. 183920.5
 ```
 
 #### `Sound.samples`
@@ -420,9 +451,18 @@ In JavaScript, the browser plays the sounds, with its Web Audio.
 In a [worker](../browser/#workers), or run with Node, there's no page, so `open` returns an error, and hidden and silent speakers work
 as they do anywhere.
 
+### Reading files in a page
+
+[`Sound::read`](#soundread) has the browser read FLAC, MP3 and Ogg files, on a thread of its own, so the page goes on. A sample may
+differ by 1 in 32,768 from what's read natively.
+
+Where there's no page (a worker, or Node), or the browser can't read the file, the module's own code does it instead. In JavaScript that's 10
+to 50 times slower, and nothing else runs meanwhile. It also reads an Ogg file of about a second or less, whose end Chrome would
+leave out. That code adds about 250 KB to the script of a program that calls `Sound::read`.
+
 ### What it doesn't do yet
 
-- Reading MP3, FLAC and Ogg files, and recording from a microphone.
+- Recording from a microphone.
 
 ## See also
 

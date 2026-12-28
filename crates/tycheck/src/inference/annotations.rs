@@ -75,6 +75,7 @@ impl TyCheck {
       Ty::Instance(name, args, _) => Ty::Instance(*name, args.iter().map(sub).collect(), None),
       Ty::Array(ArrayTy::Of(e)) => Ty::array_of(sub(e)),
       Ty::Array(ArrayTy::Elements(es)) => Ty::array_elements(es.iter().map(sub).collect()),
+      Ty::Tuple(parts) => Ty::Tuple(parts.iter().map(sub).collect()),
       Ty::Object(Some(fields)) => Ty::Object(Some(
         fields.iter().map(|(k, v)| (k.clone(), sub(v))).collect(),
       )),

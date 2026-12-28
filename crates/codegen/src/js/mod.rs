@@ -2483,6 +2483,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("Duckstruct.Lib.Window.{}({})", leaf, args_str)
         } else if let Some(leaf) = callee.strip_prefix("__audio_") {
           self.used_runtime_ids.borrow_mut().insert(AUDIO_RUNTIME_ID);
+          let leaf = if leaf == "decode" && self.sync_mode.get() {
+            "decodeSync"
+          } else {
+            leaf
+          };
           format!("Duckstruct.Lib.Audio.{}({})", leaf, args_str)
         } else if callee == "__time_sleep" {
           self.used_runtime_ids.borrow_mut().insert(TIME_RUNTIME_ID);

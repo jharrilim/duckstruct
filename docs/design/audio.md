@@ -1,7 +1,7 @@
 # Audio: playing sounds
 
-Status: the first part is built, natively for Linux and macOS, and in a page: playing sounds, feeding one as it's played, and WAV
-files. Asked for in [#50](https://github.com/jharrilim/duckstruct/issues/50). Run on Linux only so far, with SDL's `disk` driver,
+Status: built, natively for Linux and macOS, and in a page: playing sounds, feeding one as it's played, writing WAV files, and reading
+WAV, FLAC, MP3 and Ogg Vorbis files. The microphone isn't. Asked for in [#50](https://github.com/jharrilim/duckstruct/issues/50). Run on Linux only so far, with SDL's `disk` driver,
 which writes what would be heard to a file: no real sound card, and not macOS. The user docs are
 `site/src/content/docs/docs/reference/audio.md`.
 
@@ -58,15 +58,36 @@ the click. Instead one that ends goes by unheard, in real time, and only one tha
 
 Pausing and changing speed stop the source nodes and start them again from where they were, as a node can't be paused.
 
+### 7. Files are read by Duckstruct code, but in a page by the browser
+
+`flac.ds`, `mp3.ds` and `vorbis.ds` are written in Duckstruct, as `image`'s decoders are, rather than being a C library: there's nothing more to build
+or bundle, the same code runs on both backends with the same samples, and a damaged file can't write over memory. Natively a
+three-minute song takes about half a second. Only a program that calls `Sound::read` has them in it.
+
+In JavaScript they're 10 to 50 times slower, which is too slow for a song, and they'd hold up the page. So there `Sound::read` asks the browser
+(`decodeAudioData`) first, and is a task on both backends. Three things keep what the browser gives the same:
+
+- It's asked at the file's own rate, which the module reads from the file. An `AudioContext` would change it to the speakers'.
+- It's only asked for the kinds of file that the module reads. Otherwise a page would read an Opus file, and a native program wouldn't.
+- An Ogg file with all its sound in one page (the format's own pages, of up to 64 KB) isn't given to it: Chrome loses the end of one, up to a block of
+  samples. Those are short, so reading them here is quick.
+
+`Sound::from_wav` stays, as it needn't be waited for.
+
+Where decoders differ on MP3 files that no encoder makes (intensity stereo at the lower rates), the standard was followed.
+
 ## Checked
 
 - `tests/programs/audio_*.ds`, on both backends: WAV files of each kind, and hidden and silent speakers.
 - `audio_calls_sdl` in `tests/programs.rs`: what SDL is asked for, with a stand-in for it (`tests/sdl/audio.c`).
 - `tests/browser/programs/audio_page.ds`: in Chromium, before and after a click.
+- `tests/programs/audio_files.ds`, on both backends and in a page: a tone in a file of each kind, and files that were cut off, damaged or something else.
+- By hand, against other decoders: 28 FLAC files (8 to 24 bits, 1 to 6 channels) have the same samples as libsndfile's. 10 MP3 files and 9 Ogg ones (each from
+  mono at 8,000 Hz up, and by more than one encoder) are ffmpeg's but for rounding. 7,500 damaged files, with their checksums put right so
+  that the damage is read, stopped nothing. In Chromium, 12 files are within 1 in 32,768 of the module's own.
 - By hand, with SDL 3.4.22's `disk` driver: the pitch, loudness, side and length of what was written, for a sound played plainly, at twice the speed on the left,
   repeated, paused, fed, and five at once. The same in Chromium, by what reached the destination. `audio.c` under the address, undefined-behaviour and thread sanitizers.
 
 ## Next
 
-1. **MP3, FLAC and Ogg Vorbis.** In a page `decodeAudioData` reads most of them. Natively it's a decoder in Duckstruct, as `image`'s are, or a C one bundled.
-2. **The microphone**: a stream the other way, whose samples the program reads when it likes. In a page it needs the user's permission.
+1. **The microphone**: a stream the other way, whose samples the program reads when it likes. In a page it needs the user's permission.

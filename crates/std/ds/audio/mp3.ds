@@ -1,0 +1,418 @@
+
+// ---- MP3 (ISO 11172-3 and 13818-3, layer III) ----
+
+// Each frame has a header, how each part of it was packed (its side), and a share of the packed numbers: those start in frames before, or are
+// these frames' own. The numbers are frequencies, in one or two parts (granules) of 576 for each channel, which are made into sound in two
+// steps: 18 at a time into 18 moments of 32 bands, and then the 32 bands of each moment into 32 samples.
+
+struct Mp3Head { rate: i32, channels: i32, first: boolean, table: i32, size: i32, side: i32, middle: boolean, one_sided: boolean, wide: boolean }
+
+let __NO_HEAD = Mp3Head { rate: 0, channels: 0, first: false, table: 0, size: 0, side: 0, middle: false, one_sided: false, wide: false }
+
+let __MP3_KBPS = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]
+
+// The header at `at`: with a `size` of 0 when there's none, and below 0 for a kind that isn't read.
+f __mp3_head(data: bytes, at: i32): Mp3Head = if at < 0 || at + 4 > data.length() { __NO_HEAD } else {
+  let all = data.read_u32_be(at)
+  let bits = f(from: i32, n: i32): i32 = ((all >> from) as i32) & ((1 << n) - 1)
+  let (version, layer, kbps, rate, mode) = (bits(19, 2), bits(17, 2), bits(12, 4), bits(10, 2), bits(6, 2))
+  if (all >> 21) != 2047u32 || version == 1 || layer == 0 || kbps == 15 || rate == 3 { __NO_HEAD } else if layer != 1 || kbps == 0 { Mp3Head { ...__NO_HEAD, size: if layer != 1 { -4 + layer } else { -4 } } } else {
+    let first = version == 3
+    let hertz = [44100, 48000, 32000][rate] >> (if first { 0 } else if version == 2 { 1 } else { 2 })
+    let channels = if mode == 3 { 1 } else { 2 }
+    let place = (if first { 5 } else if version == 2 { 2 } else { -1 }) + rate
+    Mp3Head {
+      rate: hertz, channels, first, table: if place < 0 { 0 } else { place },
+      size: (if first { 144000 } else { 72000 }) * __MP3_KBPS[(if first { 0 } else { 15 }) + kbps] / hertz + bits(9, 1),
+      side: at + (if bits(16, 1) == 0 { 6 } else { 4 }),
+      middle: mode == 1 && bits(5, 1) == 1, one_sided: mode == 1 && bits(4, 1) == 1, wide: version == 0 && rate == 2,
+    }
+  }
+}
+
+// Whether there's a frame at `at`, and one like it after it or the file's end.
+f __is_mp3(data: bytes, at: i32): boolean = {
+  let head = __mp3_head(data, at)
+  if head.size == 0 { false } else if head.size < 0 { true } else {
+    let next = __mp3_head(data, at + head.size)
+    if next.size > 0 { next.rate == head.rate && next.first == head.first } else { at + head.size + 4 > data.length() || data.slice(at + head.size, at + head.size + 3) == b"TAG" || data.slice(at + head.size, at + head.size + 4) == b"APET" }
+  }
+}
+// Where the first frame is from `at` on, or below 0. It's looked for in the next 64 KB.
+f __mp3_from(data: bytes, at: i32): i32 = {
+  let end = if at + 65536 < data.length() - 4 { at + 65536 } else { data.length() - 4 }
+  let at = while at <= end && !(data[at] == 255u8 && __is_mp3(data, at)) |at| |at| at + 1
+  if at <= end { at } else { -1 }
+}
+
+// What's kept from one frame to the next: the ends of the packed numbers, and for each channel, the later halves of the first step and what the last
+// moments of the second were. `places` is the last scale factors.
+struct Mp3Kept { packed: bytes, halves: [[f64]], moments: [[f64]], places: [[i32]] }
+
+f __mp3(data: bytes): Result<Sound, AudioError> = {
+  let start = __mp3_from(data, __after_id3(data))
+  let head = __mp3_head(data, start)
+  if start < 0 { __bad("it isn't an MP3 file") }
+  else if head.size == -4 { __bad("it's an MP3 of a kind that can't be read: its frames don't say how long they are") }
+  else if head.size < 0 { __bad("it's MPEG audio of layer ${-head.size}, which can't be read") } else {
+    let { rate, channels, first } = head
+    let (is_tag, skip, end) = __mp3_tag(data, start, head)
+    let none = for _ in 0..576 { 0.0 }
+    let kept = Mp3Kept { packed: b"", halves: [none, none], moments: [none.slice(0, 480), none.slice(0, 480)], places: [__all_of(0, 39), __all_of(0, 39)] }
+    let (pcm, _, _) = while at >= 0 |(b"", kept, if is_tag { start + head.size } else { start })| |(pcm, kept, at)| {
+      let head = __mp3_head(data, at)
+      if head.size <= 0 || head.rate != rate || head.channels != channels || head.first != first {
+        // What's here isn't a frame: a tag at the end, or damage. On from the next one there is.
+        let next = if at >= data.length() || data.slice(at, at + 3) == b"TAG" || data.slice(at, at + 4) == b"APET" { -1 } else { __mp3_from(data, at + 1) }
+        let head = __mp3_head(data, next)
+        (pcm, kept, if head.size > 0 && head.rate == rate && head.channels == channels && head.first == first { next } else { -1 })
+      } else if at + head.size > data.length() { (pcm, kept, -1) } else {
+        let (more, kept) = __mp3_frame(data, at, head, kept)
+        (pcm + more, kept, at + head.size)
+      }
+    }
+    // What the encoder put before and after the sound.
+    let size = 2 * channels
+    let from = if is_tag && skip * size < pcm.length() { skip * size } else { 0 }
+    let to = if end > skip && (end as f64) * (size as f64) < (pcm.length() as f64) { end * size } else { pcm.length() }
+    if pcm.length() == 0 { __bad("it has no samples") } else { Result::Ok { value: Sound { rate, channels, pcm: pcm.slice(from, to) } } }
+  }
+}
+
+// Whether the first frame only says how the file is; and if so, how many samples are to be left out at the
+// start, and which is the first to be left out at the end, or 0.
+f __mp3_tag(data: bytes, at: i32, head: Mp3Head): (boolean, i32, i32) = {
+  let from = head.side + __mp3_side_size(head)
+  let n = data.length()
+  let name = data.slice(from, from + 4)
+  if name == b"Xing" || name == b"Info" {
+    let has = if from + 8 <= n { data.read_u32_be(from + 4) as i32 & 15 } else { 0 }
+    let more = from + 8 + (has & 1) * 4 + ((has >> 1) & 1) * 4 + ((has >> 2) & 1) * 100 + ((has >> 3) & 1) * 4
+    if more + 24 > n || data[more] == 0u8 { (true, 0, 0) } else {
+      let some = data.read_u32_be(more + 20) as i32 & 16777215
+      let (before, after) = (some >> 12, some & 4095)
+      // (Decoding is 529 samples late itself.)
+      let frames = if (has & 1) == 1 { data.read_u32_be(from + 8) as f64 } else { 0.0 }
+      let end = frames * (if head.first { 1152.0 } else { 576.0 }) - ((after - 529) as f64)
+      if before == 0 && after == 0 { (true, 0, 0) } else { (true, before + 529, if after > 529 && end < 1000000000.0 { end as i32 } else { 0 }) }
+    }
+  } else { (data.slice(at + 36, at + 40) == b"VBRI", 0, 0) }
+}
+
+f __mp3_side_size(head: Mp3Head): i32 = if head.first { if head.channels == 1 { 17 } else { 32 } } else if head.channels == 1 { 9 } else { 17 }
+
+// How a part of a frame was packed, for one channel. `kind` is 2 for short blocks, and 1 and 3 for those next to them. `longs` and `shorts` are how many bands
+// there are of each, and `bands` how wide.
+struct Mp3Part {
+  size: i32, big: i32, gain: i32, scales: i32, kind: i32, longs: i32, shorts: i32, bands: [i32], tables: [i32], counts: [i32], less: [i32],
+  more: boolean, shift: i32, last: i32, same: i32,
+}
+
+f __mp3_frame(data: bytes, at: i32, head: Mp3Head, kept: Mp3Kept): (bytes, Mp3Kept) = {
+  let { channels, first } = head
+  let p = head.side * 8
+  let back = if first { __high(data, p, 9) } else { __high(data, p, 8) }
+  let same = if first { __high(data, p + (if channels == 1 { 14 } else { 12 }), 4 * channels) } else { 0 }
+  let p = p + (if first { if channels == 1 { 18 } else { 20 } } else if channels == 1 { 9 } else { 10 })
+  let count = (if first { 2 } else { 1 }) * channels
+  let long = __MP3_LONG[head.table]
+  let short = __MP3_SHORT[head.table]
+  let each = if first { 59 } else { 63 }
+  let parts = for i in 0..count {
+    let p = p + i * each
+    let q = p + 29 + (if first { 4 } else { 9 })
+    let scales = __high(data, p + 29, if first { 4 } else { 9 })
+    let is_other = __high(data, q, 1) == 1
+    let kind = if is_other { __high(data, q + 1, 2) } else { 0 }
+    let is_mixed = kind == 2 && __high(data, q + 3, 1) == 1
+    let longs = if kind != 2 { 22 } else if !is_mixed { 0 } else if first { 8 } else { 6 }
+    let shorts = if kind != 2 { 0 } else if is_mixed { 30 } else { 39 }
+    let end = q + 23
+    let table = f(k: i32): i32 = __high(data, q + (if is_other { 4 } else { 1 }) + 5 * k, 5)
+    Mp3Part {
+      size: __high(data, p, 12), big: __high(data, p + 12, 9), gain: __high(data, p + 21, 8), scales, kind, longs, shorts,
+      bands: if kind != 2 { long } else { long.slice(0, longs) + (for i in 39 - shorts..39 { short[i / 3] }) },
+      tables: [table(0), table(1), if is_other { 0 } else { table(2) }],
+      counts: if is_other { [if is_mixed { longs } else if kind == 2 { 9 } else { 8 }, 256, 256] } else { [__high(data, q + 16, 4) + 1, __high(data, q + 20, 3) + 1, 256] },
+      less: if is_other { [__high(data, q + 14, 3), __high(data, q + 17, 3), __high(data, q + 20, 3)] } else { [0, 0, 0] },
+      more: if first { __high(data, end, 1) == 1 } else { scales >= 500 },
+      shift: 1 + __high(data, if first { end + 1 } else { end }, 1), last: __high(data, if first { end + 2 } else { end + 1 }, 1),
+      // Which scale factors are the last part's, of four groups.
+      same: if first && i >= channels && kind != 2 { (same >> (4 * (2 * channels - 1 - i))) & 15 } else { 0 },
+    }
+  }
+  let own = data.slice(head.side + __mp3_side_size(head), at + head.size)
+  let before = kept.packed.length()
+  let packed = kept.packed + own
+  let total = for part in parts |0| |sum| sum + part.size
+  let rest = packed.slice(if packed.length() > 511 { packed.length() - 511 } else { 0 })
+  let quiet = for _ in 0..576 { 0.0 }
+  let is_fine = back <= before && total <= (packed.length() - before + back) * 8 && parts.all(f(part) = part.big <= 288)
+  // (Numbers that were in frames that aren't there, as when a file was cut at the start: silence for as long.)
+  let start = Mp3Kept { ...kept, packed: rest }
+  let (pcm, kept, _) = for g in 0..(if first { 2 } else { 1 }) |(b"", start, (before - back) * 8)| |(pcm, kept, p)| {
+    let left = parts[g * channels]
+    if channels == 1 {
+      let one = if is_fine { __mp3_numbers(packed, p, left, head, kept.places[0], false) } else { Mp3Numbers { all: quiet, places: kept.places[0] } }
+      let (first_step, halves) = __mp3_moments(one.all, left, head, kept.halves[0])
+      let (sound, moments) = __mp3_sum(first_step, kept.moments[0])
+      (pcm + (for x in sound { __mp3_16(x) }).to_le_bytes(), Mp3Kept { ...kept, halves: [halves], moments: [moments], places: [one.places] }, p + left.size)
+    } else {
+      let right = parts[g * channels + 1]
+      let (a, b) = if is_fine { (__mp3_numbers(packed, p, left, head, kept.places[0], false), __mp3_numbers(packed, p + left.size, right, head, kept.places[1], true)) }
+        else { (Mp3Numbers { all: quiet, places: kept.places[0] }, Mp3Numbers { all: quiet, places: kept.places[1] }) }
+      let (x, y) = if head.one_sided { __mp3_one_sided(a.all, b.all, left, right, b.places, head) } else if head.middle { __mp3_middle(a.all, b.all) } else { (a.all, b.all) }
+      let (first_a, halves_a) = __mp3_moments(x, left, head, kept.halves[0])
+      let (first_b, halves_b) = __mp3_moments(y, right, head, kept.halves[1])
+      let (sound_a, moments_a) = __mp3_sum(first_a, kept.moments[0])
+      let (sound_b, moments_b) = __mp3_sum(first_b, kept.moments[1])
+      let both = for i in 0..576 |[]| |out| out.push(__mp3_16(sound_a[i])).push(__mp3_16(sound_b[i]))
+      (pcm + both.to_le_bytes(), Mp3Kept { ...kept, halves: [halves_a, halves_b], moments: [moments_a, moments_b], places: [a.places, b.places] }, p + left.size + right.size)
+    }
+  }
+  (pcm, kept)
+}
+
+f __mp3_16(x: f64): i16 = { let n = (x + 0.5).floor(); if n > 32767.0 { 32767i16 } else if n < -32768.0 { -32768i16 } else { n as i16 } }
+
+// ---- The numbers of a part ----
+
+struct Mp3Numbers { all: [f64], places: [i32] }
+
+// How many bits scale factors have, by the way they're written, for two groups of bands; and for the lower rates, how that's in the number for the way.
+let __MP3_SIZES = [0, 1, 2, 3, 12, 5, 6, 7, 9, 10, 11, 13, 14, 15, 18, 19]
+let __MP3_WAYS = [5, 5, 4, 4, 5, 5, 4, 1, 4, 3, 1, 1, 5, 6, 6, 1, 4, 4, 4, 1, 4, 3, 1, 1]
+// And how many bands are in each group: for long blocks, a mix, and short ones.
+let __MP3_GROUPS = [
+  [6, 5, 5, 5, 6, 5, 5, 5, 6, 5, 7, 3, 11, 10, 0, 0, 7, 7, 7, 0, 6, 6, 6, 3, 8, 8, 5, 0],
+  [8, 9, 6, 12, 6, 9, 9, 9, 6, 9, 12, 6, 15, 18, 0, 0, 6, 15, 12, 0, 6, 12, 9, 6, 6, 18, 9, 0],
+  [9, 9, 6, 12, 9, 9, 9, 9, 9, 9, 12, 6, 18, 18, 0, 0, 12, 12, 12, 0, 12, 9, 9, 6, 15, 12, 9, 0],
+]
+let __MP3_LIFT = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 0]
+
+let __MP3_POWERS = for i in 0..32 { (i as f64).pow(4.0 / 3.0) }
+
+// What a code of four numbers that are 0 or 1 is, by 6 bits: 8 for each bit it has, and above that a bit for each number.
+let __MP3_FOURS = {
+  let codes = [(1, 1), (4, 5), (4, 4), (5, 5), (4, 6), (6, 5), (5, 4), (6, 4), (4, 7), (5, 3), (5, 6), (6, 0), (5, 7), (6, 2), (6, 3), (6, 1)]
+  for i in 0..16 |__all_of(0, 64)| |all| {
+    let (size, code) = codes[i]
+    for k in 0..1 << (6 - size) |all| |all| all.set((code << (6 - size)) + k, i * 8 + size)
+  }
+}
+
+// Reads a part's scale factors and its numbers, each times what its band is to be, from place `p` on.
+f __mp3_numbers(data: bytes, p: i32, part: Mp3Part, head: Mp3Head, before: [i32], is_right: boolean): Mp3Numbers = {
+  let end = p + part.size
+  let is_one_sided = head.one_sided && is_right
+  let groups = __MP3_GROUPS[if part.shorts == 0 { 0 } else if part.longs == 0 { 2 } else { 1 }]
+  let (sizes, from) = if head.first {
+    let both = __MP3_SIZES[part.scales]
+    ([both >> 2, both >> 2, both & 3, both & 3], 0)
+  } else {
+    // The sizes are the digits of the number, which has a range for each kind.
+    let way = if is_one_sided { part.scales >> 1 } else { part.scales }
+    let size = f(k: i32): i32 = __MP3_WAYS[k] * __MP3_WAYS[k + 1] * __MP3_WAYS[k + 2] * __MP3_WAYS[k + 3]
+    let (way, k) = while way >= size(k) |(way, if is_one_sided { 12 } else { 0 })| |(way, k)| (way - size(k), k + 4)
+    let (c, d) = (__MP3_WAYS[k + 2], __MP3_WAYS[k + 3])
+    ([way / (d * c * __MP3_WAYS[k + 1]), way / (d * c) % __MP3_WAYS[k + 1], way / d % c, way % d], k + 4)
+  }
+  // `places` is what they'd be as places between left and right, where the highest is for none.
+  let (factors, places, p) = for g in 0..4 |([], [], p)| |(factors, places, p)| {
+    let (count, size) = (groups[from + g], sizes[g])
+    let done = factors.length()
+    if ((part.same >> (3 - g)) & 1) == 1 { let old = before.slice(done, done + count); (factors + old, places + old, p) }
+    else if size == 0 { (factors + __all_of(0, count), places + __all_of(0, count), p) } else {
+      let read = for i in 0..count { __high(data, p + i * size, size) }
+      (factors + read, places + (if head.first { read } else { for x in read { if x == (1 << size) - 1 { 255 } else { x } } }), p + count * size)
+    }
+  }
+  let places = (places + __all_of(0, 39 - places.length()))
+  let bands = part.bands
+  let all = part.gain - 210 - (if head.middle { 2 } else { 0 })
+  let scales = for i in 0..bands.length() {
+    let factor = if i < factors.length() { factors[i] } else { 0 }
+    let extra = if i >= part.longs { part.less[(i - part.longs) % 3] * 8 } else { 0 }
+    let lift = if part.shorts == 0 && part.more { __MP3_LIFT[i] } else { 0 }
+    (2.0).pow(((all - ((factor + lift) << part.shift) - extra) as f64) / 4.0) * 32768.0
+  }
+  let none: [f64] = []
+  // First pairs of numbers of any size, in up to three regions with tables of their own. `left` is how many pairs are left of a band, and `rest` how many
+  // bands of the region.
+  let big = part.big * 2
+  let start = (none, p, 0, 0, 0.0, 0, part.counts[0])
+  let (out, p, band, left, scale, _, _) = while out.length() < big |start| |(out, p, band, left, scale, region, rest)| {
+    if left == 0 {
+      let (region, rest) = if rest == 0 { (region + 1, part.counts[region + 1]) } else { (region, rest) }
+      (out, p, band + 1, bands[band] / 2, scales[band], region, rest - 1)
+    } else {
+      let table = part.tables[region]
+      let from = __MP3_TABLES[table]
+      let bits = __high_bits(data, p)
+      let (code, used, _) = while code < 0 |(__MP3_PAIRS[from + (bits >> 20)], 0, 5)| |(code, used, n)| {
+        let more = code & 7
+        (__MP3_PAIRS[from + ((bits >> (25 - used - n - more)) & ((1 << more) - 1)) - (code >> 3)], used + n, more)
+      }
+      let used = used + (code >> 8)
+      let (x, y) = (code & 15, (code >> 4) & 15)
+      if __MP3_MORE[table] == 0 || (x < 15 && y < 15) {
+        let n = if x == 0 { used } else { used + 1 }
+        let a = if x == 0 { 0.0 } else if ((bits >> (24 - used)) & 1) == 1 { -__MP3_POWERS[x] * scale } else { __MP3_POWERS[x] * scale }
+        let b = if y == 0 { 0.0 } else if ((bits >> (24 - n)) & 1) == 1 { -__MP3_POWERS[y] * scale } else { __MP3_POWERS[y] * scale }
+        (out.push(a).push(b), p + (if y == 0 { n } else { n + 1 }), band, left - 1, scale, region, rest)
+      } else {
+        let more = __MP3_MORE[table]
+        let (a, p) = __mp3_big(data, p + used, x, more)
+        let (b, p) = __mp3_big(data, p, y, more)
+        (out.push(a * scale).push(b * scale), p, band, left - 1, scale, region, rest)
+      }
+    }
+  }
+  // Then fours of 0, 1 and -1, up to the part's end, and the rest is 0.
+  let (out, _, _, _, _) = while p <= end && out.length() <= 572 |(out, p, band, left, scale)| |(out, p, band, left, scale)| {
+    let bits = __high_bits(data, p)
+    let four = if part.last == 1 { (15 - (bits >> 21)) * 8 + 4 } else { __MP3_FOURS[bits >> 19] }
+    let q = p + (four & 7)
+    if q > end { (out, end + 1, band, left, scale) } else {
+      let next = f(band: i32, left: i32, scale: f64): (i32, i32, f64) = if left == 0 { (band + 1, bands[band] / 2, scales[band]) } else { (band, left, scale) }
+      let (band, left, one) = next(band, left, scale)
+      let (band, left, two) = next(band, left - 1, one)
+      let one_of = f(bit: i32, p: i32, scale: f64): (f64, i32) = if ((four >> bit) & 1) == 0 { (0.0, p) } else { (if __high(data, p, 1) == 1 { -scale } else { scale }, p + 1) }
+      let (a, q) = one_of(6, q, one)
+      let (b, q) = one_of(5, q, one)
+      let (c, q) = one_of(4, q, two)
+      let (d, q) = one_of(3, q, two)
+      (out.push(a).push(b).push(c).push(d), q, band, left - 1, two)
+    }
+  }
+  Mp3Numbers { all: out + (for _ in out.length()..576 { 0.0 }), places }
+}
+
+// One of a pair with a table where 15 is for more, whose sign and what to add come after the code.
+f __mp3_big(data: bytes, p: i32, x: i32, more: i32): (f64, i32) = if x == 0 { (0.0, p) } else {
+  let (value, p) = if x < 15 { (__MP3_POWERS[x], p) } else { ((15 + __high(data, p, more) as f64).pow(4.0 / 3.0), p + more) }
+  (if __high(data, p, 1) == 1 { -value } else { value }, p + 1)
+}
+
+// ---- Two channels as one ----
+
+// Left and right from the middle and how they differ.
+f __mp3_middle(a: [f64], b: [f64]): ([f64], [f64]) = (for i in 0..576 { a[i] + b[i] }, for i in 0..576 { a[i] - b[i] })
+
+let __MP3_PANS = [0.0, 0.21132486540518713, 0.36602540378443865, 0.5, 0.6339745962155614, 0.7886751345948129, 1.0]
+
+// The bands above the right channel's last are the left one's in both, each at a place between them.
+f __mp3_one_sided(a: [f64], b: [f64], left: Mp3Part, right: Mp3Part, places: [i32], head: Mp3Head): ([f64], [f64]) = {
+  let bands = left.bands
+  let count = bands.length()
+  let from = for w in bands |[0]| |from| from.push(from[from.length() - 1] + w)
+  let tops = for i in 0..count |[-1, -1, -1]| |tops| if b.slice(from[i], from[i + 1]).any(f(x) = x != 0.0) { tops.set(i % 3, i) } else { tops }
+  let most = for top in tops |-1| |most| if top > most { top } else { most }
+  let tops = if left.longs > 0 { [most, most, most] } else { tops }
+  // The last band has no place of its own, but that of the one before.
+  let blocks = if left.shorts > 0 { 3 } else { 1 }
+  let places = for i in 0..blocks |places| |places| {
+    let last = count - 2 * blocks + i
+    places.set(last + blocks, places[last])
+  }
+  // How much of the left channel is in each, and of the right one.
+  let shares = for i in 0..count {
+    let place = places[i]
+    if i > tops[i % 3] && place < (if head.first { 7 } else { 64 }) {
+      let by = if head.middle { 1.4142135623730951 } else { 1.0 }
+      if head.first { (__MP3_PANS[place] * by, 0.0, (1.0 - __MP3_PANS[place]) * by, 0.0) } else {
+        let less = (2.0).pow(-((((place + 1) >> 1) << (right.scales & 1)) as f64) / 4.0) * by
+        if (place & 1) == 1 { (less, 0.0, by, 0.0) } else { (by, 0.0, less, 0.0) }
+      }
+    } else if head.middle { (1.0, 1.0, 1.0, -1.0) } else { (1.0, 0.0, 0.0, 1.0) }
+  }
+  let of = (for i in 0..count { __all_of(i, bands[i]) }).flatten()
+  (for k in 0..576 { let share = shares[of[k]]; a[k] * share.0 + b[k] * share.1 }, for k in 0..576 { let share = shares[of[k]]; a[k] * share.2 + b[k] * share.3 })
+}
+
+// ---- Into sound ----
+
+// What each of 18 numbers of a band is in each of 36 moments, for the 4 kinds of block. Short ones are three in one, a number of each in turn.
+let __MP3_STEPS = for kind in 0..4 {
+  for at in 0..648 {
+    let (i, k) = (at / 18, at % 18)
+    if kind == 2 {
+      let j = i - 6 - 6 * (k % 3)
+      if j < 0 || j > 11 { 0.0 } else { (pi / 12.0 * (j as f64 + 0.5)).sin() * (pi / 24.0 * ((2 * j + 7) * (2 * (k / 3) + 1)) as f64).cos() }
+    } else {
+      let slow = (pi / 36.0 * (i as f64 + 0.5)).sin()
+      let window = if kind == 1 && i >= 18 { if i < 24 { 1.0 } else if i < 30 { (pi / 12.0 * (i as f64 - 17.5)).sin() } else { 0.0 } }
+        else if kind == 3 && i < 18 { if i < 6 { 0.0 } else if i < 12 { (pi / 12.0 * (i as f64 - 5.5)).sin() } else { 1.0 } }
+        else { slow }
+      window * (pi / 72.0 * ((2 * i + 19) * (2 * k + 1)) as f64).cos()
+    }
+  }
+}
+// What's between two bands is in both: how much of itself a number keeps, and how much of its mirror image it gets.
+let __MP3_KEEPS = for c in [0.6, 0.535, 0.33, 0.185, 0.095, 0.041, 0.0142, 0.0037] { 1.0 / (1.0 + c * c).sqrt() }
+let __MP3_GETS = for c in [0.6, 0.535, 0.33, 0.185, 0.095, 0.041, 0.0142, 0.0037] { c / (1.0 + c * c).sqrt() }
+
+f __dot18(a: [f64], i: i32, b: [f64], j: i32): f64 = for k in 0..18 |0.0| |sum| sum + a[i + k] * b[j + k]
+f __dot16(a: [f64], i: i32, b: [f64], j: i32): f64 = for k in 0..16 |0.0| |sum| sum + a[i + k] * b[j + k]
+
+// The first step: 18 moments of 32 bands, each with the later half of the last part's; and the later half of this one's.
+f __mp3_moments(all: [f64], part: Mp3Part, head: Mp3Head, before: [f64]): ([f64], [f64]) = {
+  let last = while last >= 0 && all[last] == 0.0 |575| |last| last - 1
+  let longs = if part.kind != 2 { 32 } else if part.longs == 0 { 0 } else if head.wide { 4 } else { 2 }
+  // Three short blocks, one after another in each band, to a number of each in turn.
+  let all = if part.shorts == 0 { all } else {
+    let (_, sorted) = for i in part.longs..part.longs + part.shorts |(longs * 18, all.slice(0, longs * 18))| |(from, sorted)| {
+      if (i - part.longs) % 3 != 0 { (from, sorted) } else {
+        let w = part.bands[i]
+        (from + 3 * w, sorted + (for k in 0..3 * w { all[from + k % 3 * w + k / 3] }))
+      }
+    }
+    sorted
+  }
+  let all = if longs < 2 { all } else {
+    for i in 0..576 {
+      let (band, k) = (i / 18, i % 18)
+      if k < 8 && band > 0 && band < longs { all[i] * __MP3_KEEPS[k] - all[i - 1 - 2 * k] * __MP3_GETS[k] }
+      else if k > 9 && band + 1 < longs { all[i] * __MP3_KEEPS[17 - k] + all[i + 35 - 2 * k] * __MP3_GETS[17 - k] }
+      else { all[i] }
+    }
+  }
+  // (The bands above the last number are silent, but for one that it's mirrored in, or those that three short blocks are spread over.)
+  let bands = if last < 0 { 0 } else if part.kind == 2 { 32 } else { __imin(last / 18 + 2, 32) }
+  let step = __MP3_STEPS[part.kind]
+  let long = __MP3_STEPS[0]
+  let now = for at in 0..576 {
+    let (i, b) = (at >> 5, at & 31)
+    let old = before[at]
+    let sum = if b < bands { old + __dot18(if b < longs && part.kind == 2 { long } else { step }, i * 18, all, b * 18) } else { old }
+    // Every other band is upside down.
+    if (i & b & 1) == 1 { -sum } else { sum }
+  }
+  (now, for at in 576..1152 { let (i, b) = (at >> 5, at & 31); if b < bands { __dot18(if b < longs && part.kind == 2 { long } else { step }, i * 18, all, b * 18) } else { 0.0 } })
+}
+f __imin(a: i32, b: i32): i32 = if a < b { a } else { b }
+
+// What each band is in each of 32 sums, for 16 bands: the others are the same, but for the sign of every other sum.
+let __MP3_WAVES = for at in 0..512 { (((at >> 4) * (2 * (at & 15) + 1)) as f64 * pi / 64.0).cos() }
+// For each of 32 samples, how much there is of two sums from each of the last 16 moments.
+let __MP3_SHARES = for at in 0..512 {
+  let (j, i) = (at >> 4, at & 15)
+  let n = i * 32 + j
+  let window = (__MP3_WINDOW[if n > 256 { 512 - n } else { n }] as f64) / 65536.0
+  let sign = if ((n >> 6) & 1) == 1 { -1.0 } else { 1.0 }
+  if (i & 1) == 0 { if j < 16 { window * sign } else if j == 16 { 0.0 } else { -window * sign } } else { -window * sign }
+}
+
+// The second step: 32 samples for each moment; and what the next part needs of these.
+f __mp3_sum(bands: [f64], before: [f64]): ([f64], [f64]) = {
+  let folded = for at in 0..576 { let k = at & 31; if k < 16 { bands[at] + bands[at + 31 - 2 * k] } else { bands[at - 16] - bands[at + 47 - 2 * k] } }
+  let sums = before + (for at in 0..576 { __dot16(__MP3_WAVES, (at & 31) * 16, folded, (at & -32) + (at & 1) * 16) })
+  let sound = for n in 0..576 {
+    let j = n & 31
+    let at = 480 + (n & -32)
+    let one = at + (if j < 16 { 16 + j } else if j == 16 { 0 } else { 48 - j })
+    let two = at - 32 + (if j <= 16 { 16 - j } else { j - 16 })
+    for k in 0..8 |0.0| |sum| sum + sums[one - k * 64] * __MP3_SHARES[j * 16 + 2 * k] + sums[two - k * 64] * __MP3_SHARES[j * 16 + 2 * k + 1]
+  }
+  (sound, sums.slice(18 * 32))
+}

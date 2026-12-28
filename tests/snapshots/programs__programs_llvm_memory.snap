@@ -23,8 +23,8 @@ async_files_many: live=0 allocations=1607 bytes=84718
 async_fire_and_forget: live=0 allocations=29 bytes=1405
 async_of_each_number: live=0 allocations=334 bytes=13760
 async_recursion_numbers: live=0 allocations=229 bytes=9300
-audio_hidden: live=0 allocations=1289 bytes=62961
-audio_wav: live=0 allocations=496 bytes=20921
+audio_files: live=0 allocations=54596 bytes=10721607
+audio_wav: live=0 allocations=551 bytes=69389
 await_array_of_mixed_tasks: live=0 allocations=36 bytes=1533
 await_written_out: live=0 allocations=262 bytes=10139
 await_written_out_cancelled: live=0 allocations=165 bytes=6591
@@ -436,6 +436,7 @@ two_arrays: live=0 allocations=36 bytes=2871
 type_functions: live=0 allocations=125 bytes=5514
 type_parameters_in_unions: live=0 allocations=51 bytes=2372
 type_params_in_bodies: live=0 allocations=231 bytes=8304
+type_params_in_tuples: live=0 allocations=14 bytes=667
 type_test_after_use: live=0 allocations=8 bytes=274
 typed_traits: live=0 allocations=0 bytes=0
 ui: live=0 allocations=645781 bytes=326359116

@@ -1,0 +1,17 @@
+// A type parameter in a tuple stands for what it's given, also in a call inside another of the same function's.
+
+f each<T>(count: i32, at: i32, read: f(i32): (T, i32)): ([T], i32) =
+  for _ in 0..count |([], at)| |(all, at)| {
+    let (one, at) = read(at)
+    (all.push(one), at)
+  }
+
+f pairs(at: i32): (i32, i32) = {
+  let (all, at) = each(2, at, f(at: i32) = ((at, "x"), at + 1))
+  (all[1].0 >> 1, at)
+}
+print(pairs(3))
+print(each(3, 0, f(at: i32) = pairs(at)))
+
+f first<T>(pair: (T, i32), other: (T, i32)): T = if pair.1 > other.1 { pair.0 } else { other.0 }
+print(first(("a", 1), ("b", 2)))
