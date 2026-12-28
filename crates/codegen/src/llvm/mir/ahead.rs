@@ -42,6 +42,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use tycheck::typed_hir::{Num, NumTy};
 
 use super::effects::Loops;
+use super::in_place::{self, Table};
 use super::merge::{rename, var};
 use super::ranges::Range;
 use super::{ArithOp, Block, BlockId, CmpOp, Function, Inst, Kind, Op, Program};
@@ -171,6 +172,15 @@ fn next(
     let mut checks = inside.iter().flat_map(|b| &whole.blocks[*b].insts);
     if checks
       .any(|i| matches!(i.op, Op::IntWithin(..)) && i.dest.as_ref().is_some_and(is_called_ones))
+    {
+      return None;
+    }
+    let first = func.vars.len();
+    let is_in_called = |v: Var| v.0 as usize >= first;
+    if found
+      .table
+      .as_ref()
+      .is_some_and(|t| t.notes_any(is_in_called))
     {
       return None;
     }
@@ -333,6 +343,8 @@ struct Found {
   before: usize,
   /// Its blocks, and those that only it goes to on a way out that isn't its end.
   blocks: Vec<usize>,
+  /// Its blocks alone.
+  inside: BTreeSet<usize>,
   /// Its checks that aren't needed once it's been asked about.
   checks: HashSet<Var>,
   /// What its index starts at, and what it stays below.
@@ -345,6 +357,8 @@ struct Found {
   lows: Vec<Low>,
   ends: Ends,
   lengths: Vec<Length>,
+  /// The array that it sets elements of, for the loop with no checks to do in place.
+  table: Option<Table>,
 }
 
 /// A length to be asked about.
@@ -444,7 +458,8 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
   }
 
   let insts = || inside.iter().flat_map(|b| &func.blocks[*b].insts);
-  if !insts().all(|i| is_light(func, &i.op) || is_store(func, &i.op)) {
+  let is_set = |i: &Inst| in_place::is_set(func, &i.op);
+  if !insts().all(|i| is_light(func, &i.op) || is_store(func, &i.op) || is_set(i)) {
     return None;
   }
   let oks: Vec<(Var, ArithOp, Var, Var)> = insts()
@@ -516,7 +531,24 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
       index: *count,
       ..Ends::default()
     },
+    set: Vec::new(),
   };
+  // One that sets elements is only worth it if nothing's left in it that stops the program, or asks.
+  let mut table = None;
+  if insts().any(is_set) {
+    let mut found = in_place::find(&mut trends, loops)?;
+    found.low.retain(|v| {
+      let kind = Kind::Num(NumTy::U32);
+      let mut with = trends.clone();
+      let is_known = func.kind(*v) != Kind::Int && with.of(*v) == Some(Trend::Same);
+      if is_known {
+        with.ask(Ask::In(*v, kind), true);
+        trends = with;
+      }
+      is_known
+    });
+    table = Some(found);
+  }
   // Those of an index worked out from the loop's own (`xs[i * 8 + 3]`): it only goes up, or only
   // down, so it's one that the array has in every round if it is in the first and the last. Only
   // where it's checked in every round: `if i > 0 { xs[i - 1] }` isn't in the first.
@@ -525,15 +557,17 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
     .copied()
     .filter(|b| inside.contains(b))
     .collect();
+  // (One that sets elements is to have none left, so those are asked whether they're in every round or not.)
+  let in_place = table.is_some();
   // Gives whether the loop is short enough to be made twice.
   let mut ask_within = |trends: &mut Trends, checks: &mut HashSet<Var>| {
     for (b, cond, i, length) in &within {
       let every = ends_of.iter().all(|end| loops.dominates(*b, *end));
-      if !every || checks.contains(cond) || i == count && is_limit(length) {
+      if !(every || in_place) || checks.contains(cond) || i == count && is_limit(length) {
         continue;
       }
       let mut with = trends.clone();
-      if with.within(*i, *length).is_some() {
+      if with.within(*i, *length, in_place).is_some() {
         *trends = with;
         checks.insert(*cond);
         most += MORE_FOR_EACH;
@@ -574,7 +608,7 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
     }
   }
 
-  if oks.is_empty() && sums.is_empty() {
+  if oks.is_empty() && sums.is_empty() && !in_place {
     if !func.blocks[head].params.iter().any(|p| has_float(func, *p)) {
       return None;
     }
@@ -610,6 +644,7 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
       head,
       before,
       blocks,
+      inside: inside.clone(),
       checks,
       start: entry.args[at],
       limit: *limit,
@@ -618,21 +653,28 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
       lows: Vec::new(),
       ends: trends.ends,
       lengths,
+      table: None,
     });
   }
 
   let mut counters = Vec::new();
-  for (_, op, a, b) in &oks {
+  for (ok, op, a, b) in &oks {
     let mut with = trends.clone();
     if with.fits(*op, *a, *b).is_some() {
       trends = with;
       continue;
     }
-    if *op != ArithOp::Add {
-      return None;
-    }
     let mut growth = growth();
-    let most = growth.most(*a, *b)?;
+    let most = match op {
+      ArithOp::Add => growth.most(*a, *b),
+      _ => None,
+    };
+    let Some(most) = most else {
+      // (What's in an array, say.)
+      let (block, _) = made[ok];
+      table.as_mut()?.note(func, block, (*ok, *op, *a, *b))?;
+      continue;
+    };
     counters.push((Range::of_kind(func.kind(*a))?.hi, most, growth.starts));
   }
   counters.extend(sums.iter().map(|(_, all, most)| (*all, *most, Vec::new())));
@@ -677,12 +719,29 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
   if !is_short {
     return None;
   }
+  if in_place {
+    let goes_out = |b: &&usize| {
+      let targets = func.blocks[**b].term.targets();
+      targets
+        .iter()
+        .any(|t| !inside.contains(&(t.block.0 as usize)))
+    };
+    let mut stops = inside.iter().filter(|b| **b != head).filter(goes_out);
+    let is_asked = |b: &usize| match &func.blocks[*b].term {
+      Terminator::Branch { cond, .. } => checks.contains(cond),
+      _ => false,
+    };
+    if !stops.all(is_asked) {
+      return None;
+    }
+  }
   let mut blocks: Vec<usize> = blocks.into_iter().collect();
   blocks.sort_unstable();
   Some(Found {
     head,
     before,
     blocks,
+    inside: inside.clone(),
     checks,
     start: entry.args[at],
     limit: *limit,
@@ -691,6 +750,7 @@ fn find(func: &Function, loops: &Loops, head: usize, inside: &BTreeSet<usize>) -
     lows,
     ends: trends.ends,
     lengths: Vec::new(),
+    table,
   })
 }
 
@@ -965,7 +1025,7 @@ impl Growth<'_> {
 
 /// How a value changes as the index goes up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Trend {
+pub(super) enum Trend {
   Same,
   /// Never less than it was.
   Up,
@@ -1012,8 +1072,8 @@ enum Ask {
 /// A sum of values that each only go up, or are the same in every round, only goes up. So it's
 /// between what it is in the first round and the last, and if those fit, so do the others.
 #[derive(Clone)]
-struct Ends {
-  index: Var,
+pub(super) struct Ends {
+  pub(super) index: Var,
   /// What's worked out, in order: what gives each, and whether it's the same in every round.
   steps: Vec<(Var, Op, bool)>,
   /// Each, and whether it's the same in every round.
@@ -1034,15 +1094,17 @@ impl Default for Ends {
 }
 
 #[derive(Clone)]
-struct Trends<'f> {
-  func: &'f Function,
-  inside: &'f BTreeSet<usize>,
-  head: usize,
-  into: &'f HashMap<usize, Vec<usize>>,
-  made: &'f HashMap<Var, (usize, &'f Op)>,
-  params: &'f HashMap<Var, (usize, usize)>,
+pub(super) struct Trends<'f> {
+  pub(super) func: &'f Function,
+  pub(super) inside: &'f BTreeSet<usize>,
+  pub(super) head: usize,
+  pub(super) into: &'f HashMap<usize, Vec<usize>>,
+  pub(super) made: &'f HashMap<Var, (usize, &'f Op)>,
+  pub(super) params: &'f HashMap<Var, (usize, usize)>,
   known: HashMap<Var, Trend>,
-  ends: Ends,
+  pub(super) ends: Ends,
+  /// The names of the array that the loop sets elements of, if that's what it does.
+  pub(super) set: Vec<Var>,
 }
 
 impl Trends<'_> {
@@ -1069,13 +1131,14 @@ impl Trends<'_> {
   }
 
   /// Asks for the index `i` to be within `length`, which is the same in every round. (Not for an
-  /// index that is too: LLVM asks that once by itself.)
-  fn within(&mut self, i: Var, length: Var) -> Option<()> {
+  /// index that is too, unless `all` are to be: LLVM asks that once by itself.)
+  fn within(&mut self, i: Var, length: Var, all: bool) -> Option<()> {
     self.same(length)?;
-    if self.of(i)? == Trend::Same {
+    let is_same = self.of(i)? == Trend::Same;
+    if is_same && !all {
       return None;
     }
-    self.ask(Ask::Within(i, length), false);
+    self.ask(Ask::Within(i, length), is_same);
     Some(())
   }
 
@@ -1092,7 +1155,7 @@ impl Trends<'_> {
   }
 
   /// The integer `v` always is.
-  fn constant(&self, v: Var) -> Option<i128> {
+  pub(super) fn constant(&self, v: Var) -> Option<i128> {
     let mut insts = self.func.blocks.iter().flat_map(|b| &b.insts);
     match insts.find(|i| i.dest == Some(v)).map(|i| &i.op) {
       Some(Op::NumConst(Num::Int(n))) => Some(*n),
@@ -1102,7 +1165,7 @@ impl Trends<'_> {
   }
 
   /// How `v` changes, with what it's worked out from added to the steps.
-  fn of(&mut self, v: Var) -> Option<Trend> {
+  pub(super) fn of(&mut self, v: Var) -> Option<Trend> {
     if let Some(trend) = self.known.get(&v) {
       return Some(*trend);
     }
@@ -1190,6 +1253,11 @@ impl Trends<'_> {
   /// of. That's a name for it as far as its length goes, and nothing else is worked out from an array that changes.
   fn as_long_as(&mut self, v: Var) -> Option<Var> {
     let mut set = v;
+    // (With an element set or not, by which way the round went.)
+    if self.set.contains(&v) {
+      let is_first = |p: &&Var| self.set.contains(p);
+      set = *self.func.blocks[self.head].params.iter().find(is_first)?;
+    }
     while let Some(before) = self.set_from(set) {
       set = before;
     }
@@ -1211,7 +1279,7 @@ impl Trends<'_> {
         while let Some(before) = self.set_from(given) {
           given = before;
         }
-        if given != set {
+        if given != set && !(self.set.contains(&given) && self.set.contains(&set)) {
           return None;
         }
       }
@@ -1349,8 +1417,12 @@ fn rewrite(func: &mut Function, found: Found) {
   let Terminator::Jump(entry) = func.blocks[found.before].term.clone() else {
     unreachable!("found by its jump to the loop");
   };
+  let mut quick = copy_unchecked(func, &found);
+  if let Some(table) = &found.table {
+    quick = table.ask(func, quick, &entry);
+  }
   let quick = Target {
-    block: copy_unchecked(func, &found),
+    block: quick,
     ..entry.clone()
   };
 
@@ -1576,6 +1648,15 @@ fn copy_unchecked(func: &mut Function, found: &Found) -> BlockId {
       }
     }
     func.blocks.push(block);
+  }
+  if let Some(table) = &found.table {
+    let inside: Vec<usize> = found
+      .blocks
+      .iter()
+      .copied()
+      .filter(|b| found.inside.contains(b))
+      .collect();
+    table.rewrite(func, found.head, &inside, &place, &mut new);
   }
   rename(func, first, |v| *v = new.get(v).copied().unwrap_or(*v));
   BlockId(place[&found.head])

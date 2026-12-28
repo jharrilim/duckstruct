@@ -87,6 +87,7 @@ What's there already, so look here first:
 | `last.rs` | Keeps the number an array was last given beside it, where it's read back | `last-pushed.md` |
 | `room.rs` | Makes an array at its full size where a loop pushes one element in each round | `room-ahead.md` |
 | `ahead.rs`, `sizes.rs` | Checks for overflow, another array's length, or an index like `y * w + x`, once ahead of a loop, or for overflow after each 1,024 rounds | `cheaper-checks.md` |
+| `in_place.rs` | Has a loop that sets elements of an array one after another write in place, with nothing in it that stops | `tables.md` |
 | `choose.rs` | Works out both arms of an `if` that can't be guessed | `cheaper-checks.md` |
 | `wide.rs` | Copies loops for processors with AVX2 and AVX-512 | `wide-loops.md` |
 | `ownership.rs` | Counts references, and leaves out those it can | `memory-management.md` |

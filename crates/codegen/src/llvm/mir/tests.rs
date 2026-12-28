@@ -1783,6 +1783,111 @@ fn whether_an_array_is_shared_is_asked_once() {
   }
 }
 
+/// Which loops that set elements of an array are made to write in place, with nothing in them that stops the program:
+/// how many sums they note, and how many numbers are asked not to be below 0. `None` for those that are left as they were.
+#[test]
+fn elements_set_one_after_another_are_written_in_place() {
+  for (found, body) in [
+    // Of what's there, in every round, and only in some.
+    (
+      Some((1, 0)),
+      "for i in 0..n |xs| |a| a.set(i, a[i] + ys[i])",
+    ),
+    (
+      Some((0, 0)),
+      "for i in 0..n |xs| |a| a.set(i, a[i] ^ ys[i])",
+    ),
+    (
+      Some((0, 0)),
+      "for i in 0..n |xs| |a| if ys[i] > a[i] { a.set(i, ys[i]) } else { a }",
+    ),
+    (
+      Some((0, 0)),
+      "for i in 0..n |xs| |a| if ys[i] > a[i] { a } else { a.set(i, w) }",
+    ),
+    // What was there is read first, if nothing has.
+    (
+      Some((0, 0)),
+      "for i in 0..n |xs| |a| if ys[i] > w { a.set(i, 0) } else { a }",
+    ),
+    // One `if` in another, either of which may leave it as it was.
+    (
+      Some((0, 0)),
+      "for i in 0..n |xs| |a| if ys[i] > w { if a[i] > w { a.set(i, w) } else { a } } else { a }",
+    ),
+    // Down, from what's before, which is so if `w` isn't below 0. And up, from what's after.
+    (
+      Some((1, 1)),
+      "for k in 0..n |xs| |a| { let i = n - k; a.set(i, a[i - w] + 1) }",
+    ),
+    (Some((0, 1)), "for i in 0..n |xs| |a| a.set(i, a[i + w])"),
+    (Some((0, 0)), "for i in 0..n |xs| |a| a.set(i, a[i + 1])"),
+    // From what a round before may have set: LLVM asks how far apart they are.
+    (
+      Some((1, 0)),
+      "for i in w..n |xs| |a| a.set(i, a[i - w] + 1)",
+    ),
+    // Two sums, neither of which has a place here that it would say. (See `tables_two_places.ds` for some that do.)
+    (
+      Some((2, 0)),
+      "for i in 0..n |xs| |a| a.set(i, a[i] + ys[i] + w)",
+    ),
+    // Each needs what the one before it set.
+    (None, "for i in 1..n |xs| |a| a.set(i, a[i - 1] ^ ys[i])"),
+    // What a product comes to isn't noted.
+    (None, "for i in 0..n |xs| |a| a.set(i, a[i] * ys[i])"),
+    // Not one after another, and at places that are read.
+    (None, "for i in 0..n |xs| |a| a.set(i * 2, 0)"),
+    (None, "for i in 0..n |xs| |a| a.set(w, a[w] ^ i)"),
+    (None, "for i in 0..n |xs| |a| a.set(ys[i], i)"),
+    (None, "for i in 0..n |xs| |a| a.set(i, a[ys[i]])"),
+    // It's read again once an element's set, or two are, or it's done early.
+    (
+      None,
+      "for i in 0..n |xs| |a| { let b = a.set(i, 0); if b[0] > w { b } else { b } }",
+    ),
+    (None, "for i in 0..n |xs| |a| a.set(i, 0).set(i + 1, 1)"),
+    (
+      None,
+      "for i in 0..n |xs| |a| if ys[i] > w { break a } else { a.set(i, 0) }",
+    ),
+    // It goes on as another.
+    (
+      None,
+      "for i in 0..n |xs| |a| if ys[i] > w { ys } else { a.set(i, 0) }",
+    ),
+  ] {
+    let source = format!(
+      "f go(xs: [i32], ys: [i32], n: i32, w: i32): [i32] = {body}
+       f g(xs: [i32], ys: [i32], n: i32, w: i32) {{ go(xs, ys, n, w) }}"
+    );
+    let text = mir_rc_for(&source);
+    let go = text.split("fn f_go__").nth(1).expect("a `go`");
+    let go = go.split("\n}").next().expect("its end");
+    let count = |op: &str| go.matches(op).count();
+    let is_found = count(": bool = lone ") > 0;
+    assert_eq!(is_found, count("  init ") > 0, "{body}\n{go}");
+    // (Each sum that's noted is added to what is, and only what isn't to be below 0 is made a `u32`.)
+    let made = is_found.then(|| {
+      let low = go.lines().filter(|l| l.contains(": u32 = convert "));
+      let low: std::collections::HashSet<&str> = low.filter_map(|l| l.rsplit(' ').next()).collect();
+      (count(": i32 = or "), low.len())
+    });
+    assert_eq!(made, found, "{body}\n{go}");
+    // The one that writes in place doesn't count the array.
+    if is_found {
+      let writes = go.split("\nbb").filter(|b| b.contains("  init "));
+      assert!(writes.clone().count() == 1);
+      assert!(
+        !writes
+          .clone()
+          .any(|b| b.contains("dup ") || b.contains("drop ")),
+        "{body}\n{go}"
+      );
+    }
+  }
+}
+
 /// Which loops have the total passed to the calls whose results they add up, and why the others don't.
 #[test]
 fn totals_are_passed_along() {

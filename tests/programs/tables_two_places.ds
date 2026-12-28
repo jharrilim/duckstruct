@@ -1,0 +1,14 @@
+// Two sums that don't fit, in different rounds: it stops at the first round's, which is the second in the code.
+struct Input { zero: i32 }
+let input = Input::decode("{\"zero\": 0}")?
+
+f both(xs: [i32], ys: [i32], by: i32): [i32] =
+  for i in 0..xs.length() |xs| |xs| {
+    let y = ys[i] + by
+    xs.set(i, xs[i] + y)
+  }
+// (Each is given an array that nothing else holds, or it would be copied.)
+f made(n: i32): [i32] = for i in 0..n { if i == 50 { 2147483000 } else { i + input.zero } }
+let ys = for i in 0..300 { if i == 200 { 2147482900 } else { i + input.zero } }
+print(both(made(300), ys, 500)[50])
+print(both(made(300), ys, 800)[50])

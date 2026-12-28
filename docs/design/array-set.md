@@ -126,7 +126,8 @@ After the loop, its array isn't known to be alone, as there may have been no rou
 0.92x as long as idiomatic Rust.
 
 It made no difference to a sieve (120 ms and 122 ms, Rust 104 ms) or a knapsack table (318 ms and
-301 ms, Rust 374 ms), whose loops wait on memory or on what was just written.
+301 ms, Rust 374 ms), whose loops wait on memory or on what was just written. (A loop like the knapsack's now has nothing left
+to ask, and does several rounds at a time: see [tables.md](tables.md).)
 
 ## JavaScript
 

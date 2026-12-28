@@ -1,0 +1,14 @@
+// The sum that doesn't fit is in one round of many, and the array has been changed by then.
+struct Input { zero: i32 }
+let input = Input::decode("{\"zero\": 0}")?
+
+f with_thing(best: [i32], weight: i32, worth: i32): [i32] =
+  for k in 0..best.length() as i32 - weight |best| |best| {
+    let r = best.length() as i32 - 1 - k
+    let with = best[r - weight] + worth
+    if with > best[r] { best.set(r, with) } else { best }
+  }
+// (Each is given an array that nothing else holds, or it would be copied.)
+f made(n: i32): [i32] = for i in 0..n { if i == 77 { 2147483640 } else { i + input.zero } }
+print(with_thing(made(500), 3, 7)[80])
+print(with_thing(made(500), 3, 8)[80])

@@ -202,6 +202,7 @@ impl Effects {
       | Op::BitCast(_)
       | Op::Neg(_)
       | Op::TopBit(_)
+      | Op::Opaque(_)
       | Op::NumberIntrinsic(..)
       | Op::Not(_)
       | Op::Choose(..)

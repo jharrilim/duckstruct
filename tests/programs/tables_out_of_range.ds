@@ -1,0 +1,9 @@
+// The last round's place isn't in the array, but the one before it overflows nowhere.
+struct Input { zero: i32 }
+let input = Input::decode("{\"zero\": 0}")?
+
+f moved(xs: [i32], by: i32, n: i32): [i32] = for i in 0..n |xs| |xs| xs.set(i, xs[i + by] + 1)
+// (Each is given an array that nothing else holds, or it would be copied.)
+f made(n: i32): [i32] = for i in 0..n { i + input.zero }
+print(moved(made(300), 100, 200)[199])
+print(moved(made(300), 100, 201)[199])

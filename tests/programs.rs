@@ -1526,20 +1526,19 @@ print("still here")
     err
   );
   assert_eq!((signal, code), (None, Some(1)));
-  // Reset, SIGHUP ends it, as it does any program; unless it was started ignoring it.
-  // (Now and then it goes on after SIGHUP, in runs of all these tests. What a program is started with says whether it's
-  // for ignoring it, or for having it blocked.)
-  let started_with = || {
-    let status = Command::new("grep")
-      .args(["^Sig", "/proc/self/status"])
-      .output();
-    status.map_or(String::new(), |out| text(&out.stdout))
-  };
+  // Reset, SIGHUP ends it, as it does any program; unless it was started ignoring it. (These tests may have been
+  // themselves, which what they start would be too.)
+  let mut reset = Command::new(&exe);
+  unsafe {
+    use std::os::unix::process::CommandExt;
+    reset.arg("reset").pre_exec(|| {
+      libc::signal(libc::SIGHUP, libc::SIG_DFL);
+      Ok(())
+    });
+  }
   assert_eq!(
-    run("reset"),
-    ("".into(), "".into(), Some(1), None),
-    "started with:\n{}",
-    started_with()
+    ends(reset.output().expect("runs")),
+    ("".into(), "".into(), Some(1), None)
   );
   let nohup = Command::new("sh")
     .args(["-c", "trap '' HUP; exec \"$0\" reset"])
@@ -2470,6 +2469,10 @@ fn loops_do_the_same_on_any_processor() {
     "totals_index",
     "totals_overflow",
     "totals_room",
+    "tables",
+    "tables_borrow",
+    "tables_out_of_range",
+    "tables_overflow",
   ];
   let programs: Vec<Program> = programs()
     .into_iter()
