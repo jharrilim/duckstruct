@@ -6,6 +6,9 @@ use time::{ DateTime }
 // What a column holds.
 pub enum Kind { F64, I64, Boolean, String, Time }
 
+// Which rows a join keeps: those with a match, all of the first table's too, or all of both.
+pub enum Join { Inner, Left, Outer }
+
 // What's wrong with what was asked of a table.
 pub enum DataFrameError {
   // It has no column `name`. `names` are those it has.
@@ -210,6 +213,20 @@ impl DataFrame {
   }
 
   // How many rows it has.
+  // The rows of all of `tables`, one table's after another's. They have the same columns, in any order.
+  f concat(tables: [DataFrame]): Result<DataFrame, DataFrameError> = if tables.length() == 0 {
+    DataFrame { names: [], columns: [], rows: 0 }
+  } else {
+    let names = tables[0].names
+    for table in tables {
+      for name in table.names { tables[0].__place(name)? }
+    }
+    let columns = for name in names {
+      __end_to_end(name, for table in tables { table.column(name)? })?
+    }
+    DataFrame { names, columns, rows: for table in tables |0| |n| n + table.rows }
+  }
+
   f length(self): i32 = self.rows
 
   // How many rows, and how many columns.
@@ -340,16 +357,8 @@ impl DataFrame {
 
   // The rows with nothing missing from the columns `names`.
   f drop_missing(self, names: [string]): Result<DataFrame, DataFrameError> {
-    let columns = for name in names { self.column(name)? }
-    let some = for c in columns where c.there.length() > 0 { c.there }
-    if some.length() == 0 {
-      self
-    } else {
-      let all = for there in some.slice(1, some.length()) |some[0]| |all| {
-        for i in 0..self.rows { all[i] && there[i] }
-      }
-      self.filter(f(i) = all[i])
-    }
+    let all = self.select(names)?.__none_lacking()
+    if all.length() == 0 { self } else { self.filter(f(i) = all[i]) }
   }
 
   // In the order of the column `name`, rows with the same in it staying in theirs. Those that are missing it are last.
@@ -404,6 +413,45 @@ impl DataFrame {
       (a.work)(self, groups.ids, count)?
     }
     DataFrame { names: called, columns: keys + made, rows: count }
+  }
+
+  // Each row with those of `other` that have the same in the columns `on`, in their order: `on` and this table's other
+  // columns, then `other`'s. `how` says what comes of rows with no match, what they lack being missing.
+  f join(
+    self,
+    other: DataFrame,
+    on: [string],
+    how: Join = Join::Inner,
+  ): Result<DataFrame, DataFrameError> {
+    let keys = for name in on { __end_to_end(name, [self.column(name)?, other.column(name)?])? }
+    let more = for name in other.names where !on.contains(name) { name }
+    __no_repeats(self.names + more)?
+    // Those of both tables are numbered together, `other`'s after this one's.
+    let both = DataFrame { names: on, columns: keys, rows: self.rows + other.rows }
+    let groups = both.__groups(on)?
+    let there = both.__none_lacking()
+    let (lefts, rights) = __matches(groups, there, self.rows, how)
+    let from = for i in 0..lefts.length() {
+      if lefts[i] >= 0 { lefts[i] } else { self.rows + rights[i] }
+    }
+    let columns = for i in 0..self.names.length() {
+      let at = both.__find(self.names[i])
+      if at >= 0 { keys[at].__taken(from) } else { __picked(self.columns[i], lefts) }
+    }
+    let others = for name in more { __picked(other.column(name)?, rights) }
+    DataFrame { names: self.names + more, columns: columns + others, rows: lefts.length() }
+  }
+
+  // For each row, whether it has something in every column. Empty if they all do.
+  f __none_lacking(self): [boolean] {
+    let some = for c in self.columns where c.there.length() > 0 { c.there }
+    if some.length() == 0 {
+      []
+    } else {
+      for there in some.slice(1, some.length()) |some[0]| |all| {
+        for i in 0..self.rows { all[i] && there[i] }
+      }
+    }
   }
 
   // A row for each column of numbers, that says how they're spread.
@@ -645,6 +693,108 @@ f __column_groups(column: Column): __Groups {
   }
 }
 
+// The rows of two tables that go together, by where they are in each: -1 for none. The first `rows` of `groups` are one's,
+// and the rest the other's. Those that aren't `there` lack a key, and match nothing.
+f __matches(groups: __Groups, there: [boolean], rows: i32, how: Join): ([i32], [i32]) {
+  let ids = groups.ids
+  let others = ids.length() - rows
+  // The other's rows by group: those of group `g` from `starts[g]` up to `starts[g + 1]`.
+  let none = for g in 0..groups.firsts.length() + 1 { 0 }
+  let sizes = for j in 0..others |none| |all| {
+    if there.length() == 0 || there[rows + j] {
+      all.set(ids[rows + j] + 1, all[ids[rows + j] + 1] + 1)
+    } else {
+      all
+    }
+  }
+  let (starts, total) = for g in 0..sizes.length() |(sizes, 0)| |(all, total)| (
+    all.set(g, total + sizes[g]),
+    total + sizes[g],
+  )
+  let room = for i in 0..total { 0 }
+  let (next, places) = for j in 0..others |(starts, room)| |(next, places)| {
+    if there.length() == 0 || there[rows + j] {
+      let at = next[ids[rows + j]]
+      (next.set(ids[rows + j], at + 1), places.set(at, j))
+    } else {
+      (next, places)
+    }
+  }
+  let lone = match how { Join::Inner => false, Join::Left => true, Join::Outer => true }
+  let (lefts, rights) = for i in 0..rows |(__no_ints(), __no_ints())| |(lefts, rights)| {
+    let (from, to) = if there.length() == 0 || there[i] {
+      (starts[ids[i]], starts[ids[i] + 1])
+    } else {
+      (0, 0)
+    }
+    if from == to {
+      if lone { (lefts.push(i), rights.push(0 - 1)) } else { (lefts, rights) }
+    } else {
+      for k in from..to |(lefts, rights)| |(lefts, rights)| (lefts.push(i), rights.push(places[k]))
+    }
+  }
+  match how {
+    Join::Outer => {
+      let nobody = for g in 0..groups.firsts.length() { false }
+      let had = for i in 0..rows |nobody| |had| if there.length() == 0 || there[i] {
+        had.set(ids[i], true)
+      } else {
+        had
+      }
+      let left = for j in 0..others where !(
+        (there.length() == 0 || there[rows + j]) && had[ids[rows + j]]
+      ) { j }
+      (lefts + (for j in left { 0 - 1 }), rights + left)
+    },
+    _ => (lefts, rights),
+  }
+}
+
+// The column `name` of several tables, one's rows after another's.
+f __end_to_end(name: string, columns: [Column]): Result<Column, DataFrameError> {
+  let kind = columns[0].kind()
+  for c in columns {
+    if c.kind() != kind { __err(__wrong(name, __kind_text(kind), c))? } else { true }
+  }
+  let there = if columns.all(f(c) = c.there.length() == 0) {
+    []
+  } else {
+    (for c in columns {
+      if c.there.length() > 0 { c.there } else { for i in 0..c.length() { true } }
+    }).flatten()
+  }
+  Column {
+    there,
+    values: match columns[0].values {
+      __Values::F64 { all } => __Values::F64 {
+        all: (for c in columns {
+          match c.values { __Values::F64 { all } => all, _ => [] }
+        }).flatten(),
+      },
+      __Values::I64 { all } => __Values::I64 {
+        all: (for c in columns {
+          match c.values { __Values::I64 { all } => all, _ => [] }
+        }).flatten(),
+      },
+      __Values::Boolean { all } => __Values::Boolean {
+        all: (for c in columns {
+          match c.values { __Values::Boolean { all } => all, _ => [] }
+        }).flatten(),
+      },
+      __Values::String { all } => __Values::String {
+        all: (for c in columns {
+          match c.values { __Values::String { all } => all, _ => [] }
+        }).flatten(),
+      },
+      __Values::Time { all } => __Values::Time {
+        all: (for c in columns {
+          match c.values { __Values::Time { all } => all, _ => [] }
+        }).flatten(),
+      },
+    },
+  }
+}
+
 // How many rows of each of `count` groups are there.
 f __tally(ids: [i32], there: [boolean], count: i32): [i64] {
   let none = for g in 0..count { 0i64 }
@@ -856,7 +1006,15 @@ f __picked(column: Column, places: [i32]): Column = if column.length() == 0 {
   __nothing(column.kind(), places.length())
 } else {
   let taken = column.__taken(for p in places { if p < 0 { 0 } else { p } })
-  if places.all(f(p) = p >= 0) { taken } else { __blanked(taken, for p in places { p >= 0 }) }
+  // (Some of those that are at a place may be missing there.)
+  let had = taken.there
+  if places.all(f(p) = p >= 0) {
+    taken
+  } else {
+    __blanked(taken, for i in 0..places.length() {
+      places[i] >= 0 && (had.length() == 0 || had[i])
+    })
+  }
 }
 
 // `column` with only those `there`.

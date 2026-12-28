@@ -169,6 +169,9 @@ pub struct TyCheck {
   /// trait, the method, and how many parameters it has. A method may call one of an impl that's
   /// further down.
   impls_ahead: FxHashMap<String, Vec<(String, String, usize)>>,
+  /// Each type's `impl T { .. }` blocks, in order. What one has without a `self` (`T::make`) is a function,
+  /// checked ahead of the block's methods, which it may call as they may each other.
+  own_impls: FxHashMap<String, Vec<ImplMaking>>,
   pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
   /// Each impl method's checked function, and the HIR function it was checked from.
   impl_method_sources: FxHashMap<TypedDatabaseIdx, DatabaseIdx>,
@@ -441,6 +444,7 @@ impl TyCheck {
       .collect();
     let top_level = hir_db.defs_iter().into_iter().map(|(_, stmt)| stmt);
     let mut impls_ahead: FxHashMap<String, Vec<(String, String, usize)>> = FxHashMap::default();
+    let mut own_impls: FxHashMap<String, Vec<ImplMaking>> = FxHashMap::default();
     for stmt in top_level.chain(hir_db.block_stmts()) {
       let Stmt::ImplDef {
         trait_name,
@@ -450,6 +454,13 @@ impl TyCheck {
       else {
         continue;
       };
+      if hir::own_trait_type(trait_name).is_some() {
+        own_impls.entry(for_type.clone()).or_default().push((
+          trait_name.clone(),
+          vec![for_type.clone()],
+          traits::declared_methods(&hir_db, methods),
+        ));
+      }
       let of_type = impls_ahead.entry(for_type.clone()).or_default();
       of_type.extend(
         methods
@@ -497,6 +508,14 @@ impl TyCheck {
         for variant in variants {
           let of_variant = impls_ahead.entry(variant.clone()).or_default();
           of_variant.extend(methods.iter().cloned());
+        }
+      }
+    }
+    // (An impl for an enum is one for each of its variants.)
+    for (name, blocks) in &mut own_impls {
+      if let Some(variants) = enum_variants.get(name) {
+        for (_, types, _) in blocks {
+          types.clone_from(variants);
         }
       }
     }
@@ -575,6 +594,7 @@ impl TyCheck {
       own_texts: Vec::new(),
       impls_making: Vec::new(),
       impls_ahead,
+      own_impls,
       trait_impl_methods: FxHashMap::default(),
       impl_method_sources: FxHashMap::default(),
       pure_methods_in_progress: Default::default(),

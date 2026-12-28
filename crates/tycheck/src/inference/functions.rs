@@ -76,6 +76,13 @@ impl TyCheck {
       self.defining.push((name.to_string(), signature, *value));
     }
     let own = scope.next_function(name, hidden);
+    let making = self.impls_making.len();
+    if let Some(blocks) = name
+      .rsplit_once("::")
+      .and_then(|(ty, _)| self.own_impls.get(ty))
+    {
+      self.impls_making.extend(blocks.iter().cloned());
+    }
     let func_value = self.infer_function(
       scope,
       &Some(name.to_string()),
@@ -88,6 +95,7 @@ impl TyCheck {
       &ast,
       module_map,
     );
+    self.impls_making.truncate(making);
     self.defining.pop();
     if !self.top_level_functions.contains(&body) {
       self.note_function_value(func_value);

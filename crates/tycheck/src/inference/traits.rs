@@ -14,6 +14,28 @@ pub(super) enum TraitLookup {
   None,
 }
 
+/// The methods of an impl, with how many parameters each has and what it's declared to give.
+pub(super) fn declared_methods(
+  hir_db: &hir::Database,
+  methods: &[hir::stmt::ImplMethod],
+) -> FxIndexMap<String, (usize, Option<hir::ty::TypeExpr>)> {
+  let declared = methods
+    .iter()
+    .filter_map(|m| match hir_db.get_expr(&m.value) {
+      Expr::Function {
+        params,
+        type_params,
+        ret,
+        ..
+      } => {
+        let gives = ret.clone().filter(|_| type_params.is_empty());
+        Some((m.name.clone(), (params.len(), gives)))
+      }
+      _ => None,
+    });
+  declared.collect()
+}
+
 impl TyCheck {
   pub(super) fn receiver_type_key(ty: &Ty) -> Option<String> {
     match ty {
@@ -201,21 +223,7 @@ impl TyCheck {
     let mut impl_signatures = FxIndexMap::default();
     let mut method_spans: FxIndexMap<String, TextRange> = FxIndexMap::default();
     let mut impl_method_idxs = FxIndexMap::default();
-    let declared = methods
-      .iter()
-      .filter_map(|m| match self.hir_db.get_expr(&m.value) {
-        Expr::Function {
-          params,
-          type_params,
-          ret,
-          ..
-        } => {
-          let gives = ret.clone().filter(|_| type_params.is_empty());
-          Some((m.name.clone(), (params.len(), gives)))
-        }
-        _ => None,
-      });
-    let declared = declared.collect();
+    let declared = declared_methods(&self.hir_db, methods);
     self
       .impls_making
       .push((trait_name.to_string(), targets.clone(), declared));

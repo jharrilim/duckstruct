@@ -1,0 +1,47 @@
+// A function in an `impl` without a `self` may call the methods of its type, though they're made after it.
+struct P { x: i32 }
+impl P {
+  f of(p: P): i32 = p.up()
+  f first(ps: [P]): i32 = ps[0].up() + ps[0].twice()
+  f each(ps: [P]): [i32] = for p in ps { p.up() }
+  f made(x: i32): i32 = P { x }.up()
+  f tried(ps: [P]): Result<[i32], string> {
+    for p in ps { p.checked()? }
+  }
+  f far(p: P): i32 = p.further()
+  f text(p: P): string = "<" + p.to_string() + ">"
+  f up(self): i32 = self.x + P::one()
+  f twice(self): i32 = P::of(self) * 2
+  f checked(self): Result<i32, string> = if self.x > 0 { Result::Ok { value: self.x } } else { Result::Err { error: "none" } }
+  f one(): i32 = 1
+}
+impl P {
+  f further(self): i32 = P::back(self) + 100
+  f back(p: P): i32 = p.up()
+}
+impl ToString for P { f to_string(self) = "P ${self.x}" }
+
+let ps = [P { x: 1 }, P { x: 5 }]
+print(P::of(ps[1]))
+print(P::first(ps))
+print(P::each(ps))
+print(P::made(9))
+print(P::tried(ps))
+print(P::tried([P { x: 0 }]))
+print(P::far(ps[0]))
+print(P::text(ps[1]))
+
+enum Shape { Dot, Square { side: f64 } }
+impl Shape {
+  f total(all: [Shape]): f64 = for s in all |0.0| |sum| sum + s.area()
+  f area(self): f64 = match self { Shape::Dot => 0.0, Shape::Square { side } => side * side }
+}
+print(Shape::total([Shape::Dot, Shape::Square { side: 3.0 }]))
+
+// A generic one.
+struct Box<A> { all: [A] }
+impl Box {
+  f sizes<A>(some: [Box<A>]): [i32] = for b in some { b.size() }
+  f size(self): i32 = self.all.length()
+}
+print(Box::sizes([Box { all: [1, 2] }, Box { all: [3] }]))

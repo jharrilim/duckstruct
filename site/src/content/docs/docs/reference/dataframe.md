@@ -9,7 +9,7 @@ Tables of rows and named columns, where which columns there are is only known as
 picked, or a summary with a column for each thing asked for.
 
 ```duckstruct nocheck
-use dataframe::{ DataFrame, DataFrameError, Column, Kind }
+use dataframe::{ DataFrame, DataFrameError, Column, Join, Kind }
 use dataframe::{ count, distinct_count, first, last, max, mean, median, min, rows, stddev, sum }
 ```
 
@@ -75,6 +75,7 @@ print(Duck::from_table(table)?[1].name) // Donald
 | [`Column`](#column) | What one column of a table holds, a value for each row or nothing. |
 | [`DataFrame`](#dataframe) | A table: columns of one length, each with a name of its own. |
 | [`DataFrameError`](#dataframeerror) | What's wrong with what was asked of a table. |
+| [`Join`](#join) | Which rows a join keeps. |
 | [`Kind`](#kind) | What a column holds. |
 
 ## Functions
@@ -393,6 +394,18 @@ Returns the column `name`.
 
 **Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`.
 
+#### `DataFrame::concat`
+
+```duckstruct nocheck
+f concat(tables: [DataFrame]): Result<DataFrame, DataFrameError>
+```
+
+Returns the rows of all of `tables`, one table's after another's. They go together by the columns' names, in the first one's order. With no
+tables, it's one with no columns.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when one has a column that the first doesn't, or the other way round, and `WrongKind`
+when a column holds something else in one.
+
 #### `DataFrame.describe`
 
 ```duckstruct nocheck
@@ -559,6 +572,45 @@ Returns the whole numbers of the column `name`, one for each row.
 **Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`,
 `WrongKind` when it holds something else, and `Missing` when some of its rows have nothing in it: use
 [`optional_i64s`](#dataframeoptional_i64s) for those.
+
+#### `DataFrame.join`
+
+```duckstruct nocheck
+f join(self, other: DataFrame, on: [string], how: Join = Join::Inner): Result<DataFrame, DataFrameError>
+```
+
+Returns each row together with those of `other` that have the same in the columns `on`: this table's columns, and then the rest of `other`'s.
+
+A row with several matches is there once for each. They're in this table's order, and then in `other`'s. With `Join::Left`, a row with no match is there
+too, missing `other`'s columns. With `Join::Outer`, so are `other`'s with no match, after the rest and missing this table's columns. With no `on`, every
+row goes with every other.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when either has none called one of `on`, `WrongKind` when it holds something else in `other`,
+and `Repeated` when both have another column of the same name: [`rename`](#dataframerename) one, or [`drop`](#dataframedrop) it.
+
+```duckstruct
+use dataframe::{ DataFrame, Column, Join }
+
+let sales = DataFrame::new([
+  ("shop", Column::strings(["Oslo", "Bergen", "Oslo"])),
+  ("price", Column::f64s([2.5, 4.0, 1.5])),
+])?
+let shops = DataFrame::new([
+  ("shop", Column::strings(["Oslo", "Moss"])),
+  ("floors", Column::i64s([3, 1])),
+])?
+print(sales.join(shops, ["shop"])?)
+// shop  price  floors
+// Oslo    2.5       3
+// Oslo    1.5       3
+// 2 rows
+print(sales.join(shops, ["shop"], how=Join::Left)?)
+// shop    price  floors
+// Oslo      2.5       3
+// Bergen      4       -
+// Oslo      1.5       3
+// 3 rows
+```
 
 #### `DataFrame.length`
 
@@ -796,6 +848,15 @@ pub enum DataFrameError {
 What's wrong with what was asked of a table. `name` is the column's. It implements [`Error`](../../errors/), and `message()` says it in
 a sentence: ``no column `nmae`: there are name, age``.
 
+### `Join`
+
+```duckstruct nocheck
+pub enum Join { Inner, Left, Outer }
+```
+
+Which rows a join keeps: those with a match (`Inner`), all of the first table's too (`Left`), or all of both (`Outer`). See
+[`DataFrame.join`](#dataframejoin).
+
 ### `Kind`
 
 ```duckstruct nocheck
@@ -839,6 +900,12 @@ It's also what makes a filter quick: the name is looked up once, not for each ro
 - **Rows missing what they're grouped by** are a group of their own, as in SQL.
 - **`nan`** is a number: all of them are one group, and a group with one has it as its sum, mean, least and greatest. 0 and -0 are the same.
 - **No rows** make no groups, but `group_by([], ...)` always gives one row.
+
+### Joins
+
+- **Rows missing what they're joined by** match nothing, not even each other, as in SQL. (pandas matches them.)
+- **`nan`** matches `nan`, and 0 matches -0, as they're one group in [`group_by`](#dataframegroup_by).
+- **Whole numbers** only match whole numbers. One of the columns can be [made](#columnf64s) the other's kind first.
 
 ### Missing, and `nan`
 

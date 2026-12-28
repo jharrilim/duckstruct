@@ -1,0 +1,61 @@
+// Tables joined by what their columns hold, and put end to end.
+use dataframe::{ DataFrame, DataFrameError, Column, Join, rows, sum }
+f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+struct Texts { all: [Option<string>] }
+f texts(of: string): Column = match Texts::decode("{\"all\": " + of + "}") {
+  Result::Ok { value } => Column::optional_strings(value.all),
+  Result::Err { error } => Column::strings([error.message()]),
+}
+let sales = DataFrame::new([
+  ("shop", texts("[\"Oslo\", \"Bergen\", null, \"Oslo\", \"Moss\"]")),
+  ("price", Column::f64s([2.5, 4.0, 1.0, 1.5, 9.0])),
+])?
+let shops = DataFrame::new([
+  ("city", Column::strings(["Norge", "Vest", "?", "Nord"])),
+  ("shop", texts("[\"Oslo\", \"Bergen\", null, \"Alta\"]")),
+  ("open", Column::booleans([true, false, true, true])),
+])?
+print(sales.join(shops, ["shop"])?)
+print(sales.join(shops, ["shop"], how=Join::Left)?)
+print(sales.join(shops, ["shop"], how=Join::Outer)?)
+// Each with each: two of `Oslo` here, and two there.
+print(sales.select(["shop"])?.join(sales.rename("price", "other")?, ["shop"])?)
+// By two columns, of other kinds, in another order there.
+let left = DataFrame::new([
+  ("n", Column::i64s([1, 1, 2, 9007199254740993])),
+  ("day", Column::times([0.0, 1000.0, 0.0, 5.0])),
+  ("a", Column::strings(["w", "x", "y", "z"])),
+])?
+let right = DataFrame::new([
+  ("day", Column::times([1000.0, 0.0, 5.0, 5.0])),
+  ("b", Column::i64s([10, 20, 30, 40])),
+  ("n", Column::i64s([1, 2, 9007199254740992, 9007199254740993])),
+])?
+print(left.join(right, ["n", "day"])?)
+print(left.join(right, ["day", "n"], how=Join::Outer)?)
+// No rows in one, the other, or both; and no columns to go by: each row with each.
+let nobody = shops.filter(f(i) = false)
+for how in [Join::Inner, Join::Left, Join::Outer] {
+  print(sales.join(nobody, ["shop"], how=how)?.shape())
+  print(nobody.join(sales, ["shop"], how=how)?.shape())
+  print(nobody.join(nobody, ["shop", "city", "open"], how=how)?.shape())
+}
+print(nobody.join(sales, ["shop"], how=Join::Outer)?)
+print(left.select(["a"])?.join(right.select(["b"])?, [])?.shape())
+print(why(sales.join(shops, ["nope"])))
+print(why(shops.join(sales, ["price"])))
+print(why(sales.join(sales, ["shop"])))
+print(why(sales.join(DataFrame::new([("shop", Column::i64s([1]))])?, ["shop"])))
+// Tables end to end, their columns by name.
+let more = DataFrame::new([("price", Column::f64s([7.0])), ("shop", Column::strings(["Alta"]))])?
+print(DataFrame::concat([sales, more, sales.filter(f(i) = false), more])?)
+print(DataFrame::concat([])?.shape())
+print(DataFrame::concat([more])?.shape())
+print(why(DataFrame::concat([sales, shops])))
+print(why(DataFrame::concat([more, more.with("extra", Column::i64s([1]))?])))
+print(why(DataFrame::concat([more.with("extra", Column::i64s([1]))?, more])))
+print(why(DataFrame::concat([more, more.with("price", Column::i64s([1]))?])))
+// What was missing in a table before is still, beside rows with no match.
+let gaps =
+  DataFrame::new([("shop", Column::strings(["Oslo", "Voss"])), ("note", texts("[null, \"new\"]"))])?
+print(sales.join(gaps, ["shop"], how=Join::Outer)?)
