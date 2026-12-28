@@ -10,6 +10,7 @@ picked, or a summary with a column for each thing asked for.
 
 ```duckstruct nocheck
 use dataframe::{ DataFrame, DataFrameError, Column, Kind }
+use dataframe::{ count, distinct_count, first, last, max, mean, median, min, rows, stddev, sum }
 ```
 
 **Backends:** both. `dataframe` is a builtin module: `use dataframe::...` means this one, not a `dataframe.ds`
@@ -43,6 +44,22 @@ print(Duck::from_table(table)?[1].name) // Donald
 
 ## Index
 
+### Functions
+
+| Name | Description |
+| --- | --- |
+| [`count`](#count) | Counts the rows that aren't missing `column`. |
+| [`distinct_count`](#distinct_count) | Counts how many different values `column` has, what's missing not being one. |
+| [`first`](#first) | Takes the first value of `column` that isn't missing. |
+| [`last`](#last) | Takes the last value of `column` that isn't missing. |
+| [`max`](#max) | Takes the greatest of `column`, which holds numbers, strings or times. |
+| [`mean`](#mean) | Works out the mean of `column`, as `stats::mean` does. |
+| [`median`](#median) | Works out the median of `column`, as `stats::median` does. |
+| [`min`](#min) | Takes the least of `column`, which holds numbers, strings or times. |
+| [`rows`](#rows) | Counts the rows, with what's missing or not. |
+| [`stddev`](#stddev) | Works out the standard deviation of `column` as a sample's, as `stats::sample_stddev` does. |
+| [`sum`](#sum) | Adds up `column`: whole numbers to a whole number, and others as `stats::sum` does. |
+
 ### Functions on your own types
 
 | Name | Description |
@@ -54,10 +71,107 @@ print(Duck::from_table(table)?[1].name) // Donald
 
 | Name | Description |
 | --- | --- |
+| [`Aggregate`](#aggregate) | What's worked out of each group's rows. |
 | [`Column`](#column) | What one column of a table holds, a value for each row or nothing. |
 | [`DataFrame`](#dataframe) | A table: columns of one length, each with a name of its own. |
 | [`DataFrameError`](#dataframeerror) | What's wrong with what was asked of a table. |
 | [`Kind`](#kind) | What a column holds. |
+
+## Functions
+
+Each says what [`DataFrame.group_by`](#dataframegroup_by) works out of a group's rows. The new column is called as the one it's of, or `called`
+if that's given. What's missing is left out: see [Groups](#groups).
+
+### `count`
+
+```duckstruct nocheck
+f count(column: string, called: string = ""): Aggregate
+```
+
+Counts the rows that aren't missing `column`.
+
+### `distinct_count`
+
+```duckstruct nocheck
+f distinct_count(column: string, called: string = ""): Aggregate
+```
+
+Counts how many different values `column` has, what's missing not being one.
+
+### `first`
+
+```duckstruct nocheck
+f first(column: string, called: string = ""): Aggregate
+```
+
+Takes the first value of `column` that isn't missing.
+
+### `last`
+
+```duckstruct nocheck
+f last(column: string, called: string = ""): Aggregate
+```
+
+Takes the last value of `column` that isn't missing.
+
+### `max`
+
+```duckstruct nocheck
+f max(column: string, called: string = ""): Aggregate
+```
+
+Takes the greatest of `column`, which holds numbers, strings or times.
+
+### `mean`
+
+```duckstruct nocheck
+f mean(column: string, called: string = ""): Aggregate
+```
+
+Works out the mean of `column`, as [`stats::mean`](../stats/#mean) does. With no value it's missing.
+
+### `median`
+
+```duckstruct nocheck
+f median(column: string, called: string = ""): Aggregate
+```
+
+Works out the median of `column`, as [`stats::median`](../stats/#median) does. With no value it's missing.
+
+### `min`
+
+```duckstruct nocheck
+f min(column: string, called: string = ""): Aggregate
+```
+
+Takes the least of `column`, which holds numbers, strings or times.
+
+### `rows`
+
+```duckstruct nocheck
+f rows(called: string = "rows"): Aggregate
+```
+
+Counts the rows, with what's missing or not.
+
+### `stddev`
+
+```duckstruct nocheck
+f stddev(column: string, called: string = ""): Aggregate
+```
+
+Works out the standard deviation of `column` as a sample's, as [`stats::sample_stddev`](../stats/#sample_stddev) does. With fewer than two
+values it's missing.
+
+### `sum`
+
+```duckstruct nocheck
+f sum(column: string, called: string = ""): Aggregate
+```
+
+Adds up `column`: whole numbers to a whole number, and others as [`stats::sum`](../stats/#sum) does. With nothing to add it's 0.
+
+**Stops the program** when whole numbers add up to more than an `i64` holds.
 
 ## Functions on your own types
 
@@ -115,6 +229,14 @@ The fields are of the types that [`from_table`](#typefrom_table) reads. Every ty
 every other type of number in one of `f64`s, so none is changed. `u64` has numbers that neither holds.
 
 ## Types
+
+### `Aggregate`
+
+```duckstruct nocheck
+pub opaque struct Aggregate
+```
+
+What's worked out of each group's rows. The [functions](#functions-1) make one, for [`DataFrame.group_by`](#dataframegroup_by).
 
 ### `Column`
 
@@ -271,6 +393,26 @@ Returns the column `name`.
 
 **Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`.
 
+#### `DataFrame.describe`
+
+```duckstruct nocheck
+f describe(self): DataFrame
+```
+
+Returns a row for each column of numbers, that says how they're spread. Its columns are `column` (the name), `count`, `missing`, `mean`,
+`stddev` (as a sample's), `min`, `q1`, `median`, `q3` and `max`. The quartiles are as
+[`stats::quantile`](../stats/#quantile) has them.
+
+#### `DataFrame.distinct`
+
+```duckstruct nocheck
+f distinct(self, names: [string]): Result<DataFrame, DataFrameError>
+```
+
+Returns the first row with each of what the columns `names` hold together, in the order they were in.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called one of those.
+
 #### `DataFrame.drop`
 
 ```duckstruct nocheck
@@ -369,6 +511,33 @@ print(sales.filter(f(i) = shop[i] == "Oslo" && price[i] > 2.0))
 // shop  price
 // Oslo    2.5
 // 1 row
+```
+
+#### `DataFrame.group_by`
+
+```duckstruct nocheck
+f group_by(self, names: [string], aggregates: [Aggregate]): Result<DataFrame, DataFrameError>
+```
+
+Returns a row for each of what the columns `names` hold together: those columns, and then one for each of `aggregates`, worked out of the
+group's rows. They're in the order each is first seen. With no `names`, all rows are one group.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called what's asked for, `WrongKind` when it doesn't hold what an
+aggregate needs, and `Repeated` when two of the new columns would have one name: use `called`.
+
+```duckstruct
+use dataframe::{ DataFrame, Column, rows, sum, mean }
+
+let sales = DataFrame::new([
+  ("shop", Column::strings(["Oslo", "Bergen", "Oslo"])),
+  ("price", Column::f64s([2.5, 4.0, 1.5])),
+])?
+print(sales.group_by(["shop"], [rows("sales"), sum("price"), mean("price", called="mean")])?)
+// shop    sales  price  mean
+// Oslo        2      4     2
+// Bergen      1      4     4
+// 2 rows
+print(sales.group_by([], [sum("price")])?.f64s("price")?)   // [8]
 ```
 
 #### `DataFrame.head`
@@ -539,6 +708,19 @@ f slice(self, start: i32, end: i32): DataFrame
 Returns the rows from `start` up to but not including `end`. A place before the first row or after the last is
 taken as the nearest there is.
 
+#### `DataFrame.sort_by`
+
+```duckstruct nocheck
+f sort_by(self, name: string, descending: boolean = false): Result<DataFrame, DataFrameError>
+```
+
+Returns the rows in the order of the column `name`, smallest first, or largest first with `descending=true`.
+
+Values are in [the order arrays sort by](../arrays/#ordering), and `false` is before `true`. Rows missing the column are last either way. Rows with
+the same in it stay in the order they were, so to sort by two columns, sort by the one that matters most last.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`.
+
 #### `DataFrame.strings`
 
 ```duckstruct nocheck
@@ -650,6 +832,13 @@ It's also what makes a filter quick: the name is looked up once, not for each ro
 - A line break in a string is written `\n`, a tab `\t` and a backslash `\\`. One of more than 40 characters is cut to 39 and a `…`.
 - A time is written in UTC, as [`DateTime.to_iso`](../time/#datetimeto_iso) does.
 - The last line says how many rows there are, and how many of those aren't shown.
+
+### Groups
+
+- **What's missing isn't in what an aggregate works out.** A group with no values has a sum of 0 and a count of 0, and nothing for the others.
+- **Rows missing what they're grouped by** are a group of their own, as in SQL.
+- **`nan`** is a number: all of them are one group, and a group with one has it as its sum, mean, least and greatest. 0 and -0 are the same.
+- **No rows** make no groups, but `group_by([], ...)` always gives one row.
 
 ### Missing, and `nan`
 
