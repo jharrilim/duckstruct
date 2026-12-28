@@ -1527,7 +1527,20 @@ print("still here")
   );
   assert_eq!((signal, code), (None, Some(1)));
   // Reset, SIGHUP ends it, as it does any program; unless it was started ignoring it.
-  assert_eq!(run("reset"), ("".into(), "".into(), Some(1), None));
+  // (Now and then it goes on after SIGHUP, in runs of all these tests. What a program is started with says whether it's
+  // for ignoring it, or for having it blocked.)
+  let started_with = || {
+    let status = Command::new("grep")
+      .args(["^Sig", "/proc/self/status"])
+      .output();
+    status.map_or(String::new(), |out| text(&out.stdout))
+  };
+  assert_eq!(
+    run("reset"),
+    ("".into(), "".into(), Some(1), None),
+    "started with:\n{}",
+    started_with()
+  );
   let nohup = Command::new("sh")
     .args(["-c", "trap '' HUP; exec \"$0\" reset"])
     .arg(&exe)
@@ -1893,12 +1906,14 @@ fn run_llvm(program: &Program, dir: &Path) -> Result<String, String> {
 fn programs_llvm() {
   let reports = std::sync::Mutex::new(Vec::new());
   check_all("llvm", |program, dir| {
+    // A program that stops partway doesn't count what it was still using. (So it's built as others are: LLVM puts other
+    // functions in place of calls where allocating counts, and a backtrace doesn't name those.)
+    let fails = program.failure.is_some();
     let compiler = Compiler::new()
-      .with_memory_report(true)
+      .with_memory_report(!fails)
       .with_wide_loops(WideLoops::Any);
     let exe = build_llvm(compiler, program, dir)?;
-    // A program that stops partway doesn't count what it was still using.
-    if program.failure.is_some() {
+    if fails {
       return run(program, Command::new(exe).current_dir(dir), true);
     }
     // In UTC, so what local time writes (`-05:00` or `Z`) is the same wherever it runs.
