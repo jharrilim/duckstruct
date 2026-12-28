@@ -1,6 +1,6 @@
 # The `dataframe` module: tables with columns chosen by name
 
-Status: steps [1](#step-1-as-built), [2](#step-2-as-built) and [3](#step-3-as-built) are built. The measurements before that are of prototypes written in Duckstruct. Asked for in
+Status: steps [1](#step-1-as-built), [2](#step-2-as-built), [3](#step-3-as-built) and [4](#step-4-as-built) are built. The measurements before that are of prototypes written in Duckstruct. Asked for in
 [#69](https://github.com/jharrilim/duckstruct/issues/69).
 
 A program that knows its columns already has a table: `[Reading]`, an array of a struct, with `where`, `sort_by`, `group_by` and `join_by`,
@@ -111,8 +111,8 @@ instead of finding out, and then a field that doesn't fit is an error with its l
 | Looking | `length`, `shape`, `schema`, `names`, `head`, `tail`, `show`, `describe`, and `print` shows a table, lined up |
 | Getting values out | `f64s`, `i64s`, `booleans`, `strings`, `times`, and `optional_` each; `T::from_table`, `to_csv`, `to_json_lines` |
 | Columns | `select`, `drop`, `rename`, `with` |
-| Rows | `filter`, `slice`, `sort_by`, `distinct`, `concat`, `fill_missing`, `drop_missing` |
-| Several | `group_by(keys, aggregates)`, `join(other, on, how)`: inner, left, outer |
+| Rows | `filter`, `slice`, `sort_by`, `distinct`, `fill_missing`, `drop_missing` |
+| Several | `group_by(keys, aggregates)`, `join(other, on, how)`: inner, left, outer; `DataFrame::concat(tables)` |
 | Aggregates | `rows` (how many), `count` (how many aren't missing), `sum`, `mean`, `median`, `min`, `max`, `stddev`, `first`, `last`, `distinct_count` |
 
 `stddev` is the sample's, as pandas' and SQL's are, and the page has to say so.
@@ -124,7 +124,7 @@ Each is a pull request that leaves something to use, with its tests and referenc
 1. **Built. The table, and between it and structs.** `Column`, `DataFrame`, making and looking, taking columns out, `select`, `drop`, `rename`, `slice`, printing, `to_table` and `from_table`.
 2. **Built. `filter` and `with`,** and what's missing: `fill_missing`, `drop_missing`.
 3. **Built. Sorting and groups,** with the aggregates, `distinct` and `describe`.
-4. **Joins and `concat`.**
+4. **Built. Joins and `concat`.**
 5. **CSV and JSON lines, and `sqlite`'s rows** on the native backend.
 6. **An example,** and a table in `bench/` against pandas and Polars, if Polars can be had there.
 
@@ -207,6 +207,32 @@ Groups are worked out as quickly as before. The rest is LLVM going over the code
 
 3,000 random tables gave what pandas does, for the aggregates, `sort_by`, `distinct` and `drop_missing`: with nothing missing, some and all, one key and three, and no rows for sorting.
 (pandas was given a key of its own for what's missing, as it leaves those rows out of groups.)
+
+## Step 4, as built
+
+- **A join numbers the keys of both tables as `group_by` does,** the columns of one put after the other's, so that equal ones have the same number. The other table's rows are then laid out by number, and
+  each row finds its matches in one place.
+- **The keys are there once,** and any other name that both have is an error rather than one made up for it (`price_x`).
+- **Rows keep their order,** in an outer join too. pandas sorts those by key.
+- **`on` nothing is each row with each,** as `group_by([], ...)` is all rows as one.
+- **`concat` takes a list,** so that many are put together in one go. A table with other columns is an error: filling them in would hide a misspelled one.
+- **A key of whole numbers doesn't match one of other numbers.** Past 2^53 what's equal would depend on which was made the other.
+
+A million rows, natively, in ms, best of 5 (pandas best of 4):
+
+| | Here | pandas |
+|---|--:|--:|
+| Inner, by 50 different strings, with 40 rows | 37 | 73 |
+| Left, the same | 45 | 57 |
+| Inner, by 100,003 ids, with as many rows | 32 | 72 |
+| Inner, by ids far apart | 54 | 78 |
+| Outer, by ids | 36 | 105 |
+| `concat` of 100 tables of 10,000 rows | 6.8 | 6.6 |
+
+A program that joins two small tables compiles in 0.9 s, where one that only prints one takes 0.5.
+
+6,000 random joins gave what a loop within a loop does, row for row: by no key, one, two and three, with some missing or all, and with no rows. They found what the examples written by hand hadn't: a value
+that was missing already came back as 0 beside rows with no match.
 
 ## Tests
 

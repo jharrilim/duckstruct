@@ -1,0 +1,85 @@
+shop    price  city   open
+Oslo      2.5  Norge  true
+Bergen      4  Vest   false
+Oslo      1.5  Norge  true
+3 rows
+shop    price  city   open
+Oslo      2.5  Norge  true
+Bergen      4  Vest   false
+-           1  -      -
+Oslo      1.5  Norge  true
+Moss        9  -      -
+5 rows
+shop    price  city   open
+Oslo      2.5  Norge  true
+Bergen      4  Vest   false
+-           1  -      -
+Oslo      1.5  Norge  true
+Moss        9  -      -
+-           -  ?      true
+Alta        -  Nord   true
+7 rows
+shop    other
+Oslo      2.5
+Oslo      1.5
+Bergen      4
+Oslo      2.5
+Oslo      1.5
+Moss        9
+6 rows
+               n  day                       a   b
+               1  1970-01-01T00:00:01.000Z  x  10
+               2  1970-01-01T00:00:00.000Z  y  20
+9007199254740993  1970-01-01T00:00:00.005Z  z  40
+3 rows
+               n  day                       a   b
+               1  1970-01-01T00:00:00.000Z  w   -
+               1  1970-01-01T00:00:01.000Z  x  10
+               2  1970-01-01T00:00:00.000Z  y  20
+9007199254740993  1970-01-01T00:00:00.005Z  z  40
+9007199254740992  1970-01-01T00:00:00.005Z  -  30
+5 rows
+(0, 4)
+(0, 4)
+(0, 3)
+(5, 4)
+(0, 4)
+(0, 3)
+(5, 4)
+(5, 4)
+(0, 3)
+city  shop    open  price
+-     Oslo    -       2.5
+-     Bergen  -         4
+-     -       -         1
+-     Oslo    -       1.5
+-     Moss    -         9
+5 rows
+(16, 2)
+no column `nope`: there are shop, price
+no column `price`: there are city, shop, open
+two columns are called `price`
+column `shop` holds whole numbers, not strings
+shop    price
+Oslo      2.5
+Bergen      4
+-           1
+Oslo      1.5
+Moss        9
+Alta        7
+Alta        7
+7 rows
+(0, 0)
+(1, 2)
+no column `city`: there are shop, price
+no column `extra`: there are price, shop
+no column `extra`: there are price, shop
+column `price` holds whole numbers, not numbers
+shop    price  note
+Oslo      2.5  -
+Bergen      4  -
+-           1  -
+Oslo      1.5  -
+Moss        9  -
+Voss        -  new
+6 rows
