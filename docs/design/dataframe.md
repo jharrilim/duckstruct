@@ -1,6 +1,6 @@
 # The `dataframe` module: tables with columns chosen by name
 
-Status: step 1 is [built](#step-1-as-built). The measurements before that are of prototypes written in Duckstruct. Asked for in
+Status: steps [1](#step-1-as-built) and [2](#step-2-as-built) are built. The measurements before that are of prototypes written in Duckstruct. Asked for in
 [#69](https://github.com/jharrilim/duckstruct/issues/69).
 
 A program that knows its columns already has a table: `[Reading]`, an array of a struct, with `where`, `sort_by`, `group_by` and `join_by`,
@@ -8,7 +8,7 @@ all checked before it runs. What's missing is a table whose columns are only kno
 summary with a column for each of whatever was asked for. That's what this is for, with ways between the two.
 
 ```duckstruct nocheck
-use dataframe::{ DataFrame, rows, sum, mean }
+use dataframe::{ DataFrame, Column, rows, sum, mean }
 
 let sales = DataFrame::from_csv(read_text("sales.csv")?)?
 
@@ -17,7 +17,7 @@ let price = sales.f64s("price")?
 let count = sales.i64s("count")?
 
 let by_shop = sales
-  .with("total", sales.each(f(i) = price[i] * (count[i] as f64)))
+  .with("total", Column::f64s(for i in 0..sales.length() { price[i] * (count[i] as f64) }))?
   .filter(f(i) = price[i] > 0.0 && shop[i] != "test")
   .group_by(["shop"], [rows("sales"), sum("total"), mean("price")])?
   .sort_by("total", descending=true)?
@@ -86,13 +86,13 @@ of column. That's a lot of work for what taking `age` out first already gives.
    - rows missing their key make a group of their own, but match nothing in a join. (pandas drops them from groups, and matches them in joins.)
    - it sorts last, either way round.
 6. **Columns are taken out as arrays, and `filter` takes a closure given a row's place.** `sales.f64s("price")?` is an `[f64]`: from there on it's the language as it always is, checked
-   as it always is, with `Math`, a program's own functions, `&&` and `match`. There's no second language of expressions to learn, or to build. `with` takes an array, so a new column is a loop:
-   `sales.each(f(i) = ...)`, or any other. It's an error if it's not as long as the table.
+   as it always is, with `Math`, a program's own functions, `&&` and `match`. There's no second language of expressions to learn, or to build. `with` takes a `Column`, as `new` does, so a new
+   one is made with a loop. It's an error if it's not as long as the table.
    - **What's missing is said when a column is taken out:** `f64s("price")` is an `Err` if any are, and `optional_f64s("price")` is an `[Option<f64>]`. `fill_missing` puts something there first.
    - **A column taken out before a `filter` doesn't go with what's after it.** A place past the shorter table's end stops the program, but one within it reads the wrong row. The page has to warn of it.
    - **A file reader can't look into a closure** to leave out what won't be kept, which [#73](https://github.com/jharrilim/duckstruct/issues/73) asks for. Its own `scan` can take conditions in a form for that.
 7. **A name that isn't there is an `Err`,** not a stop: names come from files. So is a type that doesn't fit (`sum` of strings), and the message says which
-   columns there are. The steps that take names have a `?`, and `filter` and `with` don't.
+   columns there are. The steps that take names have a `?`, and `filter` doesn't.
 8. **`i64` adds up to an `i64`,** and stops at an overflow as `+` does. `f64`s are added as `stats::sum` does, so the two agree.
 9. **Written in Duckstruct, for both backends,** as `stats` is, with no code in either.
 10. **Groups come in the order they're first seen,** as `group_by`'s do, and sorting is stable.
@@ -110,7 +110,7 @@ instead of finding out, and then a field that doesn't fit is an error with its l
 | Making one | `DataFrame::new([(name, Column)])`, `Column::f64s([...])` and so on, `T::to_table`, `from_csv`, `from_json_lines`, `from_rows` (`sqlite`'s) |
 | Looking | `length`, `shape`, `schema`, `names`, `head`, `tail`, `show`, `describe`, and `print` shows a table, lined up |
 | Getting values out | `f64s`, `i64s`, `booleans`, `strings`, `times`, and `optional_` each; `T::from_table`, `to_csv`, `to_json_lines` |
-| Columns | `select`, `drop`, `rename`, `with`, `each` |
+| Columns | `select`, `drop`, `rename`, `with` |
 | Rows | `filter`, `slice`, `sort_by`, `distinct`, `concat`, `fill_missing`, `drop_missing` |
 | Several | `group_by(keys, aggregates)`, `join(other, on, how)`: inner, left, outer |
 | Aggregates | `rows` (how many), `count` (how many aren't missing), `sum`, `mean`, `median`, `min`, `max`, `stddev`, `first`, `last`, `distinct_count` |
@@ -122,7 +122,7 @@ instead of finding out, and then a field that doesn't fit is an error with its l
 Each is a pull request that leaves something to use, with its tests and reference page.
 
 1. **Built. The table, and between it and structs.** `Column`, `DataFrame`, making and looking, taking columns out, `select`, `drop`, `rename`, `slice`, printing, `to_table` and `from_table`.
-2. **`filter`, `with` and `each`,** and what's missing: `fill_missing`, `drop_missing`.
+2. **Built. `filter` and `with`,** and what's missing: `fill_missing`, `drop_missing`.
 3. **Sorting and groups,** with the aggregates, `distinct` and `describe`.
 4. **Joins and `concat`.**
 5. **CSV and JSON lines, and `sqlite`'s rows** on the native backend.
@@ -145,6 +145,26 @@ A million rows of a string, an `i32` and an `f64`, natively, in ms: `to_table` 1
 and `show` don't depend on how many rows there are. A program that takes one column out of a table compiles in 0.30 s, and one that prints it in 0.67, where `print("hi")` is 0.07.
 
 It needed one thing fixed first: a method didn't know what another in the same `impl` is declared to give.
+
+## Step 2, as built
+
+- **`with` takes a `Column`, not an array.** The plan had it work out the kind from an array. An empty one doesn't say, and times are `f64`s as numbers are. So the program says: `Column::times(...)`.
+- **No `each`.** It would have been `for i in 0..sales.length() { ... }` with another name.
+- **`drop_missing` is told which columns.** With none named it leaves out nothing, so a list that happens to be empty doesn't mean all.
+- **`fill_missing` refuses a value that isn't the column's kind,** whether or not anything's missing: otherwise it would depend on the data whether a program is right.
+
+A million rows, natively, in ms, best of 9 (pandas 3.0.5):
+
+| | Here | pandas |
+|---|--:|--:|
+| `filter`, `age > 30`, with a column of strings and two of numbers | 6.0 | 10.7 |
+| The same, only the two of numbers | 2.0 | 4.1 |
+| `score * 2 + age > 500 && age > 30`, all three | 5.2 | 10.1 |
+| `with` a product of two columns | 0.8 | 1.1 |
+| `fill_missing` | 0.6 | 1.5 |
+| `drop_missing`, of four columns | 12.2 | 15.3 |
+
+Finding which rows to keep is 0.8 of the first. The rest is copying them, most of it the strings.
 
 ## Tests
 

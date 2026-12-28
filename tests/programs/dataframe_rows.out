@@ -1,0 +1,59 @@
+name   age  score  n
+Daisy    3    1.5  1
+-        7      0  3
+2 rows
+name  age  score  n
+0 rows
+true
+name     age   score  n  twice
+Daisy      3     1.5  1      2
+Donald     -       -  2      4
+-          7       0  3      6
+Scrooge   41  -22.25  4      8
+4 rows
+name     age   score  n
+Daisy    1.5     1.5  1
+Donald   2.5       -  2
+-        3.5       0  3
+Scrooge  4.5  -22.25  4
+4 rows
+column `x` has 1 row, and the table 4
+x
+1
+1 row
+name     age   score  n
+Daisy      3     1.5  1
+Donald     -       -  2
+Scrooge   41  -22.25  4
+3 rows
+name     age   score  n
+Daisy      3     1.5  1
+Scrooge   41  -22.25  4
+2 rows
+true
+no column `x`: there are name, age, score, n
+name     age   score  n
+Daisy      3     1.5  1
+Donald     0     0.5  2
+?          7       0  3
+Scrooge   41  -22.25  4
+4 rows
+column `age` holds whole numbers, not 0.5
+column `age` holds whole numbers, not strings
+column `name` holds strings, not numbers
+column `n` holds whole numbers, not booleans
+no column `x`: there are name, age, score, n
+[3, 9007199254740993, 7, 41]
+true
+column `age` holds whole numbers, not NaN
+column `age` holds whole numbers, not 1e+300
+column `age` holds whole numbers, not 9223372036854776000
+[1.5, NaN, 0, -22.25]
+[1, 4]
+true
+on     at
+true   1970-01-01T00:00:00.000Z
+false  1970-01-01T00:00:01.000Z
+2 rows
+column `at` holds times, not strings
+[2, 4]
