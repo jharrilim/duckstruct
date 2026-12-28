@@ -1,6 +1,6 @@
 # The `dataframe` module: tables with columns chosen by name
 
-Status: steps [1](#step-1-as-built) and [2](#step-2-as-built) are built. The measurements before that are of prototypes written in Duckstruct. Asked for in
+Status: steps [1](#step-1-as-built), [2](#step-2-as-built) and [3](#step-3-as-built) are built. The measurements before that are of prototypes written in Duckstruct. Asked for in
 [#69](https://github.com/jharrilim/duckstruct/issues/69).
 
 A program that knows its columns already has a table: `[Reading]`, an array of a struct, with `where`, `sort_by`, `group_by` and `join_by`,
@@ -10,7 +10,7 @@ summary with a column for each of whatever was asked for. That's what this is fo
 ```duckstruct nocheck
 use dataframe::{ DataFrame, Column, rows, sum, mean }
 
-let sales = DataFrame::from_csv(read_text("sales.csv")?)?
+let sales = DataFrame::from_csv(read("sales.csv").await?)?
 
 let shop = sales.strings("shop")?
 let price = sales.f64s("price")?
@@ -123,7 +123,7 @@ Each is a pull request that leaves something to use, with its tests and referenc
 
 1. **Built. The table, and between it and structs.** `Column`, `DataFrame`, making and looking, taking columns out, `select`, `drop`, `rename`, `slice`, printing, `to_table` and `from_table`.
 2. **Built. `filter` and `with`,** and what's missing: `fill_missing`, `drop_missing`.
-3. **Sorting and groups,** with the aggregates, `distinct` and `describe`.
+3. **Built. Sorting and groups,** with the aggregates, `distinct` and `describe`.
 4. **Joins and `concat`.**
 5. **CSV and JSON lines, and `sqlite`'s rows** on the native backend.
 6. **An example,** and a table in `bench/` against pandas and Polars, if Polars can be had there.
@@ -165,6 +165,38 @@ A million rows, natively, in ms, best of 9 (pandas 3.0.5):
 | `drop_missing`, of four columns | 12.2 | 15.3 |
 
 Finding which rows to keep is 0.8 of the first. The rest is copying them, most of it the strings.
+
+## Step 3, as built
+
+- **An aggregate names its column as the one it's of,** and `called=` says otherwise. Two of one column clash, which is an error rather than names made up for them.
+- **Rows are numbered by group first, and each aggregate goes over them by number.** Several keys are numbered one by one and then together. Whole numbers that aren't far apart are numbered with
+  an array and not a map.
+- **Strings are sorted by numbers too:** the different ones are sorted, and rows go by their places. With 50 different ones that's 50 ms, and it was 420.
+- **`group_by([], ...)` is all rows as one,** as SQL has it without a `group by`. It gives a row for a table with none.
+- **`stddev` of one number is missing,** not `nan`.
+- **`distinct` is told which columns,** as `drop_missing` is.
+- **`describe` has a row for each column,** where pandas has a column for each, so that it can be sorted and filtered.
+
+A million rows, natively, in ms, best of 7:
+
+| | Here | pandas |
+|---|--:|--:|
+| `sum`, by a column of 50 different strings | 15 | 39 |
+| `sum`, by whole numbers up to 80 | 2.7 | 6.2 |
+| `sum`, by 100,003 ids far apart | 22 | 13 |
+| `sum`, `mean`, `min` and `max`, by both of the first | 27 | 60 |
+| `median`, by string | 24 | 49 |
+| `distinct_count` of the ids, by string | 48 | 73 |
+| `sort_by` a number, three columns | 36 | 53 |
+| `sort_by` a string, three columns | 51 | 468 |
+| `describe`, three columns of numbers | 97 | 41 |
+
+Behind in two: a map with 100,000 keys, and `describe`, which sorts each column where pandas only finds the quartiles.
+
+A program that prints a small table compiles in 0.7 s, one that sorts it too in 0.9, and one that groups it in 1.4: which aggregates it uses is only known as it runs, so it has them all.
+
+3,000 random tables gave what pandas does, for the aggregates, `sort_by`, `distinct` and `drop_missing`: with nothing missing, some and all, one key and three, and no rows for sorting.
+(pandas was given a key of its own for what's missing, as it leaves those rows out of groups.)
 
 ## Tests
 

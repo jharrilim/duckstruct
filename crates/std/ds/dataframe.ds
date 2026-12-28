@@ -1,4 +1,6 @@
 // Tables whose columns are known by name, as a program runs (docs/design/dataframe.md). Both backends.
+use math::{ Math }
+use stats
 use time::{ DateTime }
 
 // What a column holds.
@@ -350,6 +352,100 @@ impl DataFrame {
     }
   }
 
+  // In the order of the column `name`, rows with the same in it staying in theirs. Those that are missing it are last.
+  f sort_by(self, name: string, descending: boolean = false): Result<DataFrame, DataFrameError> {
+    let column = self.column(name)?
+    let there = column.there
+    let places = for i in 0..self.rows where there.length() == 0 || there[i] { i }
+    let sorted = match column.values {
+      __Values::F64 { all } => places.sort_by(f(i) = all[i], descending=descending),
+      __Values::I64 { all } => places.sort_by(f(i) = all[i], descending=descending),
+      __Values::Boolean { all } =>
+        places.sort_by(f(i) = if all[i] { 1 } else { 0 }, descending=descending),
+      __Values::String { all } => {
+        let ranks = __ranks(all)
+        places.sort_by(f(i) = ranks[i], descending=descending)
+      },
+      __Values::Time { all } => places.sort_by(f(i) = all[i], descending=descending),
+    }
+    self.__taken(if there.length() == 0 {
+      sorted
+    } else {
+      sorted + (for i in 0..self.rows where !there[i] { i })
+    })
+  }
+
+  // The first row with each of what the columns `names` hold together.
+  f distinct(self, names: [string]): Result<DataFrame, DataFrameError> =
+    self.__taken(self.__groups(names)?.firsts)
+
+  // Which rows have the same in each of the columns `names`.
+  f __groups(self, names: [string]): Result<__Groups, DataFrameError> {
+    let columns = for name in names { __column_groups(self.column(name)?) }
+    if columns.length() == 0 {
+      __Groups { ids: for i in 0..self.rows { 0 }, firsts: if self.rows == 0 { [] } else { [0] } }
+    } else {
+      for more in columns.slice(1, columns.length()) |columns[0]| |all| {
+        let count = more.firsts.length() as i64
+        __numbered(for i in 0..self.rows { (all.ids[i] as i64) * count + (more.ids[i] as i64) })
+      }
+    }
+  }
+
+  // A row for each of what the columns `names` hold together, in the order they're first seen, with what
+  // `aggregates` say of its rows. With no `names`, all rows are of one group.
+  f group_by(self, names: [string], aggregates: [Aggregate]): Result<DataFrame, DataFrameError> {
+    let called = names + (for a in aggregates { if a.called == "" { a.column } else { a.called } })
+    __no_repeats(called)?
+    let groups = self.__groups(names)?
+    let count = if names.length() == 0 { 1 } else { groups.firsts.length() }
+    let keys = for name in names { self.column(name)?.__taken(groups.firsts) }
+    let made = for a in aggregates {
+      match a.what {
+        __What::Rows => __full(__Values::I64 { all: __tally(groups.ids, [], count) }),
+        _ => __aggregate(a, self.column(a.column)?, groups.ids, count)?,
+      }
+    }
+    DataFrame { names: called, columns: keys + made, rows: count }
+  }
+
+  // A row for each column of numbers, that says how they're spread.
+  f describe(self): DataFrame {
+    let places = for i in 0..self.names.length() where __is_numbers(self.columns[i]) { i }
+    let there = for p in places { __present(self.columns[p]) }
+    // Sorted once for all five.
+    let fifths = for xs in there {
+      if xs.length() == 0 { [] } else { stats::quantiles(xs, [0.0, 0.25, 0.5, 0.75, 1.0]) }
+    }
+    let some = f(at: i32) = for qs in fifths {
+      if qs.length() == 0 { Option::None } else { Option::Some { value: qs[at] } }
+    }
+    DataFrame {
+      names: ["column", "count", "missing", "mean", "stddev", "min", "q1", "median", "q3", "max"],
+      columns: [
+        Column::strings(for p in places { self.names[p] }),
+        Column::i64s(for xs in there { xs.length() as i64 }),
+        Column::i64s(for p in places { self.columns[p].missing() as i64 }),
+        Column::optional_f64s(for xs in there {
+          if xs.length() == 0 { Option::None } else { Option::Some { value: stats::mean(xs) } }
+        }),
+        Column::optional_f64s(for xs in there {
+          if xs.length() < 2 {
+            Option::None
+          } else {
+            Option::Some { value: stats::sample_stddev(xs) }
+          }
+        }),
+        Column::optional_f64s(some(0)),
+        Column::optional_f64s(some(1)),
+        Column::optional_f64s(some(2)),
+        Column::optional_f64s(some(3)),
+        Column::optional_f64s(some(4)),
+      ],
+      rows: places.length(),
+    }
+  }
+
   // With `value` where the column `name` is missing one.
   f fill_missing(
     self,
@@ -393,6 +489,383 @@ impl DataFrame {
       + __counted(self.rows, "row")
       + (if more > 0 { ", ${more} not shown" } else { "" })
   }
+}
+
+// What's worked out of each group's rows, and what that column is called: as the one it's of, if `called` is "".
+pub opaque struct Aggregate { what: __What, column: string, called: string }
+
+enum __What { Rows, Count, Sum, Mean, Median, Min, Max, Stddev, First, Last, DistinctCount }
+
+// How many rows there are.
+pub f rows(called: string = "rows"): Aggregate = Aggregate {
+  what: __What::Rows,
+  column: "rows",
+  called,
+}
+// Of those that aren't missing `column`: how many there are, and so on.
+pub f count(column: string, called: string = ""): Aggregate = Aggregate {
+  what: __What::Count,
+  column,
+  called,
+}
+pub f sum(column: string, called: string = ""): Aggregate = Aggregate {
+  what: __What::Sum,
+  column,
+  called,
+}
+pub f mean(column: string, called: string = ""): Aggregate = Aggregate {
+  what: __What::Mean,
+  column,
+  called,
+}
+pub f median(column: string, called: string = ""): Aggregate = Aggregate {
+  what: __What::Median,
+  column,
+  called,
+}
+pub f min(column: string, called: string = ""): Aggregate = Aggregate {
+  what: __What::Min,
+  column,
+  called,
+}
+pub f max(column: string, called: string = ""): Aggregate = Aggregate {
+  what: __What::Max,
+  column,
+  called,
+}
+// The sample's.
+pub f stddev(column: string, called: string = ""): Aggregate = Aggregate {
+  what: __What::Stddev,
+  column,
+  called,
+}
+pub f first(column: string, called: string = ""): Aggregate = Aggregate {
+  what: __What::First,
+  column,
+  called,
+}
+pub f last(column: string, called: string = ""): Aggregate = Aggregate {
+  what: __What::Last,
+  column,
+  called,
+}
+pub f distinct_count(column: string, called: string = ""): Aggregate = Aggregate {
+  what: __What::DistinctCount,
+  column,
+  called,
+}
+
+// Numbers in the order of `texts`: there are often few different ones, and only those are compared.
+f __ranks(texts: [string]): [i32] {
+  let none: Map<string, i32> = [:]
+  let groups = __by_map(texts, none)
+  let firsts = groups.firsts
+  let order = (for g in 0..firsts.length() { g }).sort_by(f(g) = texts[firsts[g]])
+  let rank = for k in 0..order.length() |(for g in order { 0 })| |rank| rank.set(order[k], k)
+  for g in groups.ids { rank[g] }
+}
+
+// Which group each row is of, from 0 in the order they're first seen, and the first row of each.
+struct __Groups { ids: [i32], firsts: [i32] }
+
+f __no_ints(): [i32] = []
+
+// Those of equal `keys`. Where they're close together their numbers are kept in an array, and otherwise in a map.
+f __numbered(keys: [i64]): __Groups {
+  let n = keys.length()
+  if n == 0 {
+    __Groups { ids: [], firsts: [] }
+  } else {
+    let (least, most) = for k in keys |(keys[0], keys[0])| |(least, most)| (
+      if k < least { k } else { least },
+      if k > most { k } else { most },
+    )
+    if (most as f64) - (least as f64) < (n as f64) * 8.0 + 1000.0 {
+      let none = for i in 0..((most - least) as i32) + 1 { 0 - 1 }
+      let (seen, ids, firsts) = for i in 0..n |(none, __no_ints(), __no_ints())| |(
+        seen,
+        ids,
+        firsts,
+      )| {
+        let at = (keys[i] - least) as i32
+        let id = seen[at]
+        if id >= 0 {
+          (seen, ids.push(id), firsts)
+        } else {
+          let id = firsts.length()
+          (seen.set(at, id), ids.push(id), firsts.push(i))
+        }
+      }
+      __Groups { ids, firsts }
+    } else {
+      let none: Map<i64, i32> = [:]
+      __by_map(keys, none)
+    }
+  }
+}
+
+f __by_map(keys, none): __Groups {
+  let (seen, ids, firsts) = for i in 0..keys.length() |(none, __no_ints(), __no_ints())| |(
+    seen,
+    ids,
+    firsts,
+  )| {
+    let id = seen.get_or(keys[i], 0 - 1)
+    if id >= 0 {
+      (seen, ids.push(id), firsts)
+    } else {
+      let id = firsts.length()
+      (seen.set(keys[i], id), ids.push(id), firsts.push(i))
+    }
+  }
+  __Groups { ids, firsts }
+}
+
+// Rows with the same in `column`. Those missing it are a group too.
+f __column_groups(column: Column): __Groups {
+  let floats: Map<f64, i32> = [:]
+  let texts: Map<string, i32> = [:]
+  let groups = match column.values {
+    __Values::F64 { all } => __by_map(all, floats),
+    __Values::Time { all } => __by_map(all, floats),
+    __Values::I64 { all } => __numbered(all),
+    __Values::Boolean { all } => __numbered(for x in all { if x { 1i64 } else { 0i64 } }),
+    __Values::String { all } => __by_map(all, texts),
+  }
+  let there = column.there
+  if there.length() == 0 {
+    groups
+  } else {
+    __numbered(for i in 0..there.length() {
+      if there[i] { (groups.ids[i] as i64) + 1i64 } else { 0i64 }
+    })
+  }
+}
+
+// How many rows of each of `count` groups are there.
+f __tally(ids: [i32], there: [boolean], count: i32): [i64] {
+  let none = for g in 0..count { 0i64 }
+  for i in 0..ids.length() |none| |all| if there.length() == 0 || there[i] {
+    all.set(ids[i], all[ids[i]] + 1i64)
+  } else {
+    all
+  }
+}
+
+f __aggregate(
+  a: Aggregate,
+  column: Column,
+  ids: [i32],
+  count: i32,
+): Result<Column, DataFrameError> {
+  let there = column.there
+  let name = a.column
+  match a.what {
+    __What::Rows => column,
+    __What::Count => __full(__Values::I64 { all: __tally(ids, there, count) }),
+    __What::Sum => match column.values {
+      __Values::I64 { all } => {
+        let none = for g in 0..count { 0i64 }
+        __full(__Values::I64 {
+          all: for i in 0..ids.length() |none| |sums| if there.length() == 0 || there[i] {
+            sums.set(ids[i], sums[ids[i]] + all[i])
+          } else {
+            sums
+          },
+        })
+      },
+      _ => __full(__Values::F64 { all: __sums(ids, __f64s(name, column)?, there, count) }),
+    },
+    __What::Mean => {
+      let sums = __sums(ids, __f64s(name, column)?, there, count)
+      let counts = __tally(ids, there, count)
+      __column(
+        __Values::F64 {
+          all: for g in 0..count {
+            if counts[g] == 0i64 { 0.0 } else { sums[g] / (counts[g] as f64) }
+          },
+        },
+        for c in counts { c > 0i64 },
+      )
+    },
+    __What::Median => {
+      let (starts, values) = __gathered(ids, __f64s(name, column)?, there, count)
+      __column(
+        __Values::F64 {
+          all: for g in 0..count {
+            if starts[g] == starts[g + 1] {
+              0.0
+            } else {
+              stats::median(values.slice(starts[g], starts[g + 1]))
+            }
+          },
+        },
+        for g in 0..count { starts[g + 1] > starts[g] },
+      )
+    },
+    // (One number alone says nothing of how a sample is spread.)
+    __What::Stddev => {
+      let (starts, values) = __gathered(ids, __f64s(name, column)?, there, count)
+      __column(
+        __Values::F64 {
+          all: for g in 0..count {
+            if starts[g + 1] - starts[g] < 2 {
+              0.0
+            } else {
+              stats::sample_stddev(values.slice(starts[g], starts[g + 1]))
+            }
+          },
+        },
+        for g in 0..count { starts[g + 1] - starts[g] > 1 },
+      )
+    },
+    __What::Min => __picked(column, __best(name, column, ids, count, false)?),
+    __What::Max => __picked(column, __best(name, column, ids, count, true)?),
+    __What::First => {
+      let none = for g in 0..count { 0 - 1 }
+      __picked(column, for i in 0..ids.length() |none| |at| if at[ids[i]] < 0
+        && (there.length() == 0 || there[i]) {
+        at.set(ids[i], i)
+      } else {
+        at
+      })
+    },
+    __What::Last => {
+      let none = for g in 0..count { 0 - 1 }
+      __picked(column, for i in 0..ids.length() |none| |at| if there.length() == 0 || there[i] {
+        at.set(ids[i], i)
+      } else {
+        at
+      })
+    },
+    __What::DistinctCount => {
+      let values = __column_groups(column)
+      let each = values.firsts.length() as i64
+      let pairs =
+        __numbered(for i in 0..ids.length() { (ids[i] as i64) * each + (values.ids[i] as i64) })
+      let some = for i in pairs.firsts where there.length() == 0 || there[i] { ids[i] }
+      __full(__Values::I64 { all: __tally(some, [], count) })
+    },
+  }
+}
+
+// Each group's sum, with what each addition lost made up for at the end, as `stats::sum` does.
+f __sums(ids: [i32], all: [f64], there: [boolean], count: i32): [f64] {
+  let none = for g in 0..count { 0.0 }
+  let (sums, lost) = for i in 0..ids.length() |(none, none)| |(sums, lost)| {
+    if there.length() == 0 || there[i] {
+      let g = ids[i]
+      let x = all[i]
+      let s = sums[g]
+      let n = s + x
+      let gone = if s.abs() >= x.abs() { (s - n) + x } else { (x - n) + s }
+      (sums.set(g, n), lost.set(g, lost[g] + gone))
+    } else {
+      (sums, lost)
+    }
+  }
+  for g in 0..count { if sums[g] - sums[g] == 0.0 { sums[g] + lost[g] } else { sums[g] } }
+}
+
+// The values that are there, each group's together: group `g`'s from `starts[g]` up to `starts[g + 1]`.
+f __gathered(ids: [i32], all: [f64], there: [boolean], count: i32): ([i32], [f64]) {
+  let counts = __tally(ids, there, count)
+  let starts = for c in counts |[0]| |starts| starts.push(starts[starts.length() - 1] + (c as i32))
+  let room = for i in 0..starts[count] { 0.0 }
+  let (next, values) = for i in 0..ids.length() |(starts, room)| |(next, values)| {
+    if there.length() == 0 || there[i] {
+      let g = ids[i]
+      let at = next[g]
+      (next.set(g, at + 1), values.set(at, all[i]))
+    } else {
+      (next, values)
+    }
+  }
+  (starts, values)
+}
+
+// Where each group's least (or greatest) is, or -1. One `nan` is that, as `stats::min` has it.
+f __best(
+  name: string,
+  column: Column,
+  ids: [i32],
+  count: i32,
+  most: boolean,
+): Result<[i32], DataFrameError> {
+  let there = column.there
+  let none: [i32] = for g in 0..count { 0 - 1 }
+  match column.values {
+    __Values::F64 { all } => __best_of(all, there, ids, none, most),
+    __Values::Time { all } => __best_of(all, there, ids, none, most),
+    __Values::I64 { all } => __best_of(all, there, ids, none, most),
+    __Values::String { all } => __best_of(all, there, ids, none, most),
+    __Values::Boolean { all } => {
+      __err(__wrong(name, "numbers, strings or times", column))?
+      none
+    },
+  }
+}
+
+f __best_of(all, there: [boolean], ids: [i32], none: [i32], most: boolean): [i32] =
+  for i in 0..ids.length() |none| |best| {
+    let at = best[ids[i]]
+    if there.length() > 0 && !there[i] {
+      best
+    } else if at < 0
+      || all[i] != all[i]
+      || (if most { all[i] > all[at] } else { all[i] < all[at] }) {
+      best.set(ids[i], i)
+    } else {
+      best
+    }
+  }
+
+// `column`'s rows at `places`, with nothing where that's -1.
+f __picked(column: Column, places: [i32]): Column = if column.length() == 0 {
+  __nothing(column.kind(), places.length())
+} else {
+  let taken = column.__taken(for p in places { if p < 0 { 0 } else { p } })
+  if places.all(f(p) = p >= 0) { taken } else { __blanked(taken, for p in places { p >= 0 }) }
+}
+
+// `column` with only those `there`.
+f __blanked(column: Column, there: [boolean]): Column = __column(
+  match column.values {
+    __Values::F64 { all } => __Values::F64 { all: __in_place(all, there, 0.0) },
+    __Values::I64 { all } => __Values::I64 { all: __in_place(all, there, 0i64) },
+    __Values::Boolean { all } => __Values::Boolean { all: __in_place(all, there, false) },
+    __Values::String { all } => __Values::String { all: __in_place(all, there, "") },
+    __Values::Time { all } => __Values::Time { all: __in_place(all, there, 0.0) },
+  },
+  there,
+)
+
+// A column of `count` rows with nothing in them.
+f __nothing(kind: Kind, count: i32): Column = __column(
+  match kind {
+    Kind::F64 => __Values::F64 { all: for i in 0..count { 0.0 } },
+    Kind::I64 => __Values::I64 { all: for i in 0..count { 0i64 } },
+    Kind::Boolean => __Values::Boolean { all: for i in 0..count { false } },
+    Kind::String => __Values::String { all: for i in 0..count { "" } },
+    Kind::Time => __Values::Time { all: for i in 0..count { 0.0 } },
+  },
+  for i in 0..count { false },
+)
+
+f __is_numbers(column: Column): boolean = match column.kind() {
+  Kind::F64 => true,
+  Kind::I64 => true,
+  _ => false,
+}
+
+// The numbers that are there.
+f __present(column: Column): [f64] {
+  let there = column.there
+  let all: [f64] = match __f64s("", column) {
+    Result::Ok { value } => value,
+    Result::Err { error } => [],
+  }
+  if there.length() == 0 { all } else { for i in 0..all.length() where there[i] { all[i] } }
 }
 
 impl ToString for DataFrame { f to_string(self) = self.show() }

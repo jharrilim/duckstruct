@@ -1,0 +1,109 @@
+shop    n  price  late   at
+Bergen  1      4  false  1970-01-01T00:00:05.000Z
+Bergen  1    0.1  true   1970-01-01T00:00:06.000Z
+Moss    -      -  true   1970-01-01T00:00:02.000Z
+Oslo    3    2.5  true   1970-01-01T00:00:00.000Z
+Oslo    -    1.5  true   1970-01-01T00:00:03.000Z
+-       4      7  false  1970-01-01T00:00:01.000Z
+-       5    0.2  false  1970-01-01T00:00:04.000Z
+7 rows
+n  shop
+5  -
+4  -
+3  Oslo
+1  Bergen
+1  Bergen
+-  Oslo
+-  Moss
+7 rows
+price  shop
+    7  -
+    4  Bergen
+  2.5  Oslo
+  1.5  Oslo
+  0.2  -
+  0.1  Bergen
+    -  Moss
+7 rows
+late   shop
+true   Oslo
+true   Oslo
+true   Bergen
+true   Moss
+false  Bergen
+false  -
+false  -
+7 rows
+at                        shop
+1970-01-01T00:00:06.000Z  Bergen
+1970-01-01T00:00:05.000Z  Bergen
+1970-01-01T00:00:04.000Z  -
+1970-01-01T00:00:03.000Z  Oslo
+1970-01-01T00:00:02.000Z  Moss
+1970-01-01T00:00:01.000Z  -
+1970-01-01T00:00:00.000Z  Oslo
+7 rows
+shop    rows  n  total  price  mean  median                  sd
+Oslo       2  1      3      4     2       2  0.7071067811865476
+Bergen     2  2      2    4.1  2.05    2.05  2.7577164466275352
+-          2  2      9    7.2   3.6     3.6   4.808326112068523
+Moss       1  0      0      0     -       -                   -
+4 rows
+shop      a    b  c  at                        d                         n  e  f
+Oslo    1.5  2.5  3  1970-01-01T00:00:03.000Z  1970-01-01T00:00:00.000Z  3  3  1
+Bergen  0.1    4  1  1970-01-01T00:00:06.000Z  1970-01-01T00:00:05.000Z  1  1  1
+-       0.2    7  4  1970-01-01T00:00:04.000Z  1970-01-01T00:00:01.000Z  4  5  2
+Moss      -    -  -  1970-01-01T00:00:02.000Z  1970-01-01T00:00:02.000Z  -  -  0
+4 rows
+late   shop    how many  l      s
+true   Oslo           2  true   Oslo
+false  Bergen         1  false  Bergen
+false  -              2  false  -
+true   Bergen         1  true   Bergen
+true   Moss           1  true   Moss
+5 rows
+rows   n               price
+   7  14  2.5500000000000003
+1 row
+rows  n  price  shop  late
+   0  0      -  -        0
+1 row
+shop  rows  n  price  late
+0 rows
+shop    n  price  late   at
+Oslo    3    2.5  true   1970-01-01T00:00:00.000Z
+Bergen  1      4  false  1970-01-01T00:00:05.000Z
+-       4      7  false  1970-01-01T00:00:01.000Z
+Moss    -      -  true   1970-01-01T00:00:02.000Z
+4 rows
+1
+column  count  missing                mean              stddev  min     q1  median     q3  max
+n           5        2                 2.8  1.7888543819998317    1      1       3      4    5
+price       6        1  2.5500000000000003  2.6281171967779517  0.1  0.525       2  3.625    7
+2 rows
+column  count  missing  mean  stddev  min  q1  median  q3  max
+n           0        0     -       -    -   -       -   -    -
+price       0        0     -       -    -   -       -   -    -
+2 rows
+column `late` holds booleans, not numbers
+column `late` holds booleans, not numbers, strings or times
+two columns are called `n`
+no column `x`: there are shop, n, price, late, at
+no column `x`: there are shop, n, price, late, at
+no column `x`: there are shop, n, price, late, at
+[0, 0, 1, 2, NaN, NaN]
+[2, 1, 2, 1]
+k    x  most  least
+1  NaN   NaN    NaN
+2  NaN   NaN    NaN
+3    1     1      0
+3 rows
+[-9000000000000000000, 9007199254740994, 9007199254740995, 9007199254741008, 9007199254741018, 9007199254741033, 9007199254741063]
+7
+g                  n
+0  27021597764223020
+1  27021597764223091
+2 rows
+x  mean
+2   0.5
+1 row

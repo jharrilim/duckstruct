@@ -1,0 +1,98 @@
+// Rows in order, and groups of them.
+use dataframe::{
+  DataFrame,
+  DataFrameError,
+  Column,
+  Kind,
+  rows,
+  count,
+  sum,
+  mean,
+  median,
+  min,
+  max,
+  stddev,
+  first,
+  last,
+  distinct_count,
+}
+struct Input { shop: [Option<string>], n: [Option<i64>], price: [Option<f64>] }
+let input = Input::decode("{\"shop\": [\"Oslo\", \"Bergen\", \"Oslo\", null, \"Bergen\", null, \"Moss\"], \"n\": [3, 1, null, 4, 1, 5, null], \"price\": [2.5, 4, 1.5, 7, 0.1, 0.2, null]}")?
+f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+let t = DataFrame::new([
+  ("shop", Column::optional_strings(input.shop)),
+  ("n", Column::optional_i64s(input.n)),
+  ("price", Column::optional_f64s(input.price)),
+  ("late", Column::booleans(for i in 0..7 { i % 2 == 0 })),
+  ("at", Column::times(for i in 0..7 { ((i * 5 % 7) as f64) * 1000.0 })),
+])?
+print(t.sort_by("shop")?)
+for c in ["n", "price", "late", "at"] { print(t.sort_by(c, descending=true)?.select([c, "shop"])?) }
+print(
+  t.group_by(["shop"], [
+    rows(),
+    count("n"),
+    sum("n", called="total"),
+    sum("price"),
+    mean("price", called="mean"),
+    median("price", called="median"),
+    stddev("price", called="sd"),
+  ])?,
+)
+print(
+  t.group_by(["shop"], [
+    min("price", called="a"),
+    max("price", called="b"),
+    min("n", called="c"),
+    max("at"),
+    min("at", called="d"),
+    first("n"),
+    last("n", called="e"),
+    distinct_count("n", called="f"),
+  ])?,
+)
+print(
+  t.group_by(["late", "shop"], [
+    rows("how many"),
+    first("late", called="l"),
+    max("shop", called="s"),
+  ])?,
+)
+print(t.group_by([], [rows(), sum("n"), mean("price")])?)
+let none = t.filter(f(i) = false)
+print(none.group_by([], [rows(), sum("n"), mean("price"), min("shop"), distinct_count("late")])?)
+print(none.group_by(["shop"], [rows(), sum("n"), mean("price"), first("late")])?)
+print(t.distinct(["shop"])?)
+print(t.distinct([])?.length())
+print(t.describe())
+print(none.describe())
+print(why(t.group_by(["shop"], [sum("late")])))
+print(why(t.group_by(["shop"], [max("late")])))
+print(why(t.group_by(["shop"], [sum("n"), mean("n")])))
+print(why(t.group_by(["shop"], [sum("x")])))
+print(why(t.group_by(["x"], [])))
+print(why(t.sort_by("x")))
+// `nan` is a number like others: last in order, one group, and what a sum with it is. 0 and -0 are one too.
+let nan = 0.0 / ((t.length() - 7) as f64)
+let odd = DataFrame::new([
+  ("x", Column::f64s([nan, 2.0, 0.0, nan, -0.0, 1.0])),
+  ("k", Column::i64s([1, 1, 2, 2, 3, 3])),
+])?
+print(odd.sort_by("x")?.f64s("x")?)
+print(odd.group_by(["x"], [rows()])?.i64s("rows")?)
+print(odd.group_by(["k"], [sum("x"), max("x", called="most"), min("x", called="least")])?)
+// Whole numbers far apart, and past what a double holds exactly.
+let big = for x in input.price {
+  match x {
+    Option::Some { value } => 9007199254740993i64 + ((value * 10.0) as i64),
+    Option::None => -9000000000000000000i64,
+  }
+}
+let far =
+  DataFrame::new([("n", Column::i64s(big)), ("g", Column::i64s(for i in 0..7 { (i % 2) as i64 }))])?
+print(far.sort_by("n")?.i64s("n")?)
+print(far.group_by(["n"], [rows()])?.length())
+print(far.filter(f(i) = big[i] > 0i64).group_by(["g"], [sum("n")])?)
+// Small parts aren't lost beside a large one.
+let parts = DataFrame::new([("x", Column::f64s([1e16, 1.0, 1.0, -1e16]))])?
+print(parts.group_by([], [sum("x"), mean("x", called="mean")])?)
