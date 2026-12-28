@@ -121,7 +121,6 @@ pub opaque struct Ui {
   revealed: string,
   typing: boolean,
   typing_at: Box,
-  cursor: Cursor,
   // What's being composed with an input method where the keyboard is, and where the caret is in it.
   composing: string,
   composing_caret: i32,
@@ -863,7 +862,6 @@ impl Ui {
     revealed: "",
     typing: false,
     typing_at: Box { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
-    cursor: Cursor::Arrow,
     composing: "",
     composing_caret: 0,
     drawn: [],
@@ -944,12 +942,13 @@ impl Ui {
     if win.is_open() {
       if self.next_typing != self.typing { win.text_input(self.next_typing) }
       if self.next_typing && (!self.typing || at != self.typing_at) { win.text_input_at(at.x, at.y, at.h) }
-      if self.next_cursor != self.cursor { win.set_cursor(self.next_cursor) }
+      // (The program may have set another since.)
+      if self.next_cursor != win.cursor() { win.set_cursor(self.next_cursor) }
       match picture { Option::Some { value } => if !same { win.show(value) }, Option::None => {} }
     }
     let focus = __tabbed(self)
     Ui {
-      ...self, started: false, focus, held: self.next_held, typing: self.next_typing, typing_at: at, cursor: self.next_cursor, composing: if self.next_typing { self.composing } else { "" }, revealed: if focus == self.revealed { focus } else { "" },
+      ...self, started: false, focus, held: self.next_held, typing: self.next_typing, typing_at: at, composing: if self.next_typing { self.composing } else { "" }, revealed: if focus == self.revealed { focus } else { "" },
       drawn: self.shapes, drawn_pixels: self.pixels, drawn_scale: self.scale, picture, shapes: [], events: self.events,
       clipboard: "", copied: false, kept: self.next_kept, next_kept: [:], widths: self.next_widths, next_widths: [:],
       folds: self.next_folds, next_folds: [:],

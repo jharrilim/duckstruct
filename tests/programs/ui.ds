@@ -336,6 +336,13 @@ f tests(face: Font): boolean = {
   shape("dragged from a line, over a button and out", [[down(30.0, 130.0)], [move(20.0, 20.0)], [move(100.0, 20.0)], [up(100.0, 20.0)], []])
   shape("a button held, over a line", [[down(20.0, 20.0)], [move(100.0, 130.0)], [up(100.0, 130.0)], []])
 
+  // One the program sets is for that frame.
+  let crossed = Window::hidden(200, 200)
+  let ui = Ui::new(face).begin(crossed).label("A").end(crossed)
+  crossed.set_cursor(Cursor::Crosshair)
+  ui.begin(crossed).label("A").end(crossed)
+  print(crossed.cursor())
+
   print("-- a window that's closed")
   win.close()
   let (ui, app) = view(Ui::new(face).begin(win), fresh.1)

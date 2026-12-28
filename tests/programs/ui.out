@@ -154,5 +154,6 @@ dragged from a line, over a button and out
 [Cursor::Text, Cursor::Text, Cursor::Text, Cursor::Arrow, Cursor::Arrow]
 a button held, over a line
 [Cursor::Hand, Cursor::Hand, Cursor::Arrow, Cursor::Text]
+Cursor::Arrow
 -- a window that's closed
 true
