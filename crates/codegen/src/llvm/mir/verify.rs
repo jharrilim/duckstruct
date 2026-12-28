@@ -658,6 +658,7 @@ fn check_kinds(
     Op::Net(..)
     | Op::Sqlite(..)
     | Op::Window(..)
+    | Op::Audio(..)
     | Op::Crypto(..)
     | Op::Compress(..)
     | Op::Big(..) => {
@@ -665,6 +666,7 @@ fn check_kinds(
         Op::Net(net, args) => (net.params(), args),
         Op::Sqlite(sqlite, args) => (sqlite.params(), args),
         Op::Window(window, args) => (window.params(), args),
+        Op::Audio(audio, args) => (audio.params(), args),
         Op::Crypto(crypto, args) => (crypto.params(), args),
         Op::Compress(compress, args) => (compress.params(), args),
         Op::Big(big, args) => (big.params(), args),

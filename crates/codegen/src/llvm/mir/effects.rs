@@ -286,6 +286,7 @@ impl Effects {
       | Op::Net(..)
       | Op::Sqlite(..)
       | Op::Window(..)
+      | Op::Audio(..)
       | Op::Foreign { .. }
       | Op::ForeignThrough { .. }
       | Op::ForeignSlot(_)

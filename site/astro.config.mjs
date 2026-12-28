@@ -152,6 +152,7 @@ export default defineConfig({
 						'docs/reference/font',
 						'docs/reference/woff',
 						'docs/reference/window',
+						'docs/reference/audio',
 						'docs/reference/ui',
 						'docs/reference/regex',
 						'docs/reference/task',

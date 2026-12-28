@@ -2,23 +2,31 @@
 
 use math::{ Math }
 use window::{ Window, Event, Key, Button, Size, Modifiers }
+use audio::{ Speakers }
 use game::{ Game, Phase, new_game, launched, moved_to, step, STEP, WIDTH, HEIGHT, PADDLE_WIDTH }
 use drawing::{ picture }
+use sounds::{ play }
 
 // What's kept from one frame to the next. `behind` is how many seconds the game has yet to
 // catch up on: less than a step.
-pub struct Playing { game: Game, paused: boolean, behind: f64 }
+pub struct Playing { game: Game, paused: boolean, muted: boolean, behind: f64 }
 
-pub f start(): Playing = Playing { game: new_game(), paused: false, behind: 0.0 }
+pub f start(): Playing = Playing {
+  game: new_game(),
+  paused: false,
+  muted: false,
+  behind: 0.0,
+}
 
 // One frame, `ms` milliseconds after the last: what's happened since, the steps that were due,
-// and the picture.
-pub f frame(win: Window, was: Playing, ms: f64): Playing {
+// what's heard of them, and the picture.
+pub f frame(win: Window, speakers: Speakers, was: Playing, ms: f64): Playing {
   let now = for event in win.events() |was| |now| after(win, now, event)
   let left = win.is_down(Key::Left) || win.is_down(Key::Char { c: "a" })
   let right = win.is_down(Key::Right) || win.is_down(Key::Char { c: "d" })
   let push = if left == right { 0.0 } else if left { -1.0 } else { 1.0 }
   let now = if now.paused { now } else { caught_up(now, ms, push) }
+  if !now.muted { play(speakers, was.game, now.game) }
   // (A window made as small as can be still has a picture.)
   if win.is_open() { win.show(picture(now.game, now.paused, scale(win.pixels()).max(0.1))) }
   now
@@ -50,6 +58,7 @@ f after(win: Window, now: Playing, event: Event): Playing = match event {
       ...now,
       paused: !now.paused && now.game.phase == Phase::Playing,
     },
+    Key::Char { c: "m" } => Playing { ...now, muted: !now.muted },
     _ => now,
   },
   _ => now,
@@ -78,8 +87,12 @@ f across(size: Size, x: f64): f64 {
 
 f key(key: Key): Event = Event::KeyDown { key, held: Modifiers::none(), repeat: false }
 
-f frames(win: Window, playing: Playing, count: i32): Playing =
-  for _ in 0..count |playing| |now| frame(win, now, 1000.0 / 60.0)
+f frames(
+  win: Window,
+  playing: Playing,
+  count: i32,
+  speakers: Speakers = Speakers::hidden(),
+): Playing = for _ in 0..count |playing| |now| frame(win, speakers, now, 1000.0 / 60.0)
 
 test "the arrow keys move the paddle for as long as they're held" {
   let win = Window::hidden(640, 480)
@@ -114,6 +127,17 @@ test "the space bar launches the ball, and goes on after a pause" {
   assert(paused.paused && paused.game == launched.game)
   win.send(key(Key::Char { c: " " }))
   assert(!frames(win, paused, 1).paused)
+}
+
+test "the ball is heard, until M mutes it" {
+  let win = Window::hidden(640, 480)
+  let speakers = Speakers::hidden()
+  win.send(key(Key::Char { c: " " }))
+  let playing = frames(win, start(), 120, speakers)
+  assert(playing.game.score > 0 && speakers.played().length() > 0)
+  win.send(key(Key::Char { c: "m" }))
+  let muted = frames(win, playing, 240, speakers)
+  assert(muted.muted && muted.game != playing.game && speakers.played().length() == 0)
 }
 
 test "Esc closes the window" {

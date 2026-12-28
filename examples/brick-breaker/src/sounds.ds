@@ -1,0 +1,83 @@
+// The game's sounds, which are made here rather than kept in files, and when they're heard.
+
+use math::{ Math, pi }
+use audio::{ Sound, Speakers }
+use game::{ Game, Ball, Phase, new_game, launched, WIDTH }
+
+let RATE = 22050
+
+// A note of `ms` milliseconds that starts at `from` hertz, ends at `to`, and dies away. It's nearer a square wave than a
+// smooth one, as games' were.
+f note(from: f64, to: f64, ms: i32): Sound {
+  let count = ms * RATE / 1000
+  let (samples, _) = for i in 0..count |([], 0.0)| |(samples, turn)| {
+    let along = (i as f64) / (count as f64)
+    let wave = (turn.sin() * 3.0).max(-1.0).min(1.0)
+    let hertz = from + (to - from) * along
+    (
+      samples.push(wave * 0.2 * (1.0 - along) * (1.0 - along)),
+      turn + 2.0 * pi * hertz / (RATE as f64),
+    )
+  }
+  Sound::of(RATE, samples)
+}
+
+// One after another.
+f tune(notes: [Sound]): Sound = Sound::of(RATE, (for n in notes { n.samples() }).flatten())
+
+let wall = note(220.0, 220.0, 40)
+let paddle = note(330.0, 440.0, 70)
+let brick = note(660.0, 880.0, 90)
+let miss = note(300.0, 70.0, 500)
+let level = tune([note(523.0, 523.0, 110), note(659.0, 659.0, 110), note(784.0, 784.0, 260)])
+let lost = tune([note(330.0, 330.0, 200), note(262.0, 262.0, 200), note(196.0, 180.0, 600)])
+
+// What's heard as the game goes from `was` to `now`, if anything.
+pub f heard(was: Game, now: Game): Option<Sound> {
+  let (before, after) = (was.ball, now.ball)
+  if now.phase == Phase::Lost && was.phase != Phase::Lost {
+    Option::Some { value: lost }
+  } else if now.lives < was.lives {
+    Option::Some { value: miss }
+  } else if now.level > was.level || now.phase == Phase::Won && was.phase != Phase::Won {
+    Option::Some { value: level }
+  } else if now.score > was.score {
+    Option::Some { value: brick }
+  } else if was.phase != Phase::Playing || now.phase != Phase::Playing {
+    Option::None
+  } else if before.dy > 0.0 && after.dy < 0.0 {
+    Option::Some { value: paddle }
+  } else if before.dy < 0.0 && after.dy > 0.0 || before.dx * after.dx < 0.0 {
+    Option::Some { value: wall }
+  } else {
+    Option::None
+  }
+}
+
+// Plays it, from where the ball is.
+pub f play(speakers: Speakers, was: Game, now: Game) {
+  match heard(was, now) {
+    Option::Some { value } => {
+      speakers.play(value, pan=(now.ball.x / WIDTH - 0.5).max(-0.5).min(0.5))
+      {}
+    },
+    Option::None => {},
+  }
+}
+
+test "there's a sound for what happens" {
+  let game = launched(new_game())
+  let turned = f(dx: f64, dy: f64): Game = Game { ...game, ball: Ball { ...game.ball, dx, dy } }
+  let (dx, dy) = (game.ball.dx, game.ball.dy)
+  assert(heard(game, game) == Option::None)
+  assert(heard(game, turned(-dx, dy)) == Option::Some { value: wall })
+  assert(heard(game, turned(dx, -dy)) == Option::Some { value: wall })
+  assert(heard(turned(dx, -dy), game) == Option::Some { value: paddle })
+  assert(heard(game, Game { ...turned(dx, -dy), score: 50 }) == Option::Some { value: brick })
+  assert(heard(game, Game { ...game, lives: game.lives - 1 }) == Option::Some { value: miss })
+  assert(heard(game, Game { ...game, level: 1 }) == Option::Some { value: level })
+  assert(heard(game, Game { ...game, phase: Phase::Won }) == Option::Some { value: level })
+  assert(
+    heard(game, Game { ...game, lives: 0, phase: Phase::Lost }) == Option::Some { value: lost },
+  )
+}

@@ -653,12 +653,13 @@ In a [worker](../browser/#workers), or run with Node, there's no page, so [`open
 
 ### What it doesn't do yet
 
-- Pictures and files on the clipboard, pointers of a program's own, hiding the pointer, full screen, gamepads and sound.
+- Pictures and files on the clipboard, pointers of a program's own, hiding the pointer, full screen and gamepads.
 
 ## See also
 
 - [`gfx`](../gfx/), to draw the images.
 - [`ui`](../ui/), for buttons, lists and text to type into.
+- [`audio`](../audio/), for sounds.
 - [A brick breaker](https://github.com/jharrilim/duckstruct/tree/main/examples/brick-breaker), a
   whole game with its tests.
 - [`term`](../term/), for programs that draw in the terminal.

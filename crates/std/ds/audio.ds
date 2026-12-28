@@ -1,0 +1,232 @@
+use time::{ sleep }
+use math::{ Math, infinity }
+
+// Sounds, and playing them (docs/design/audio.md). Natively SDL 3 plays them, which is loaded when a program first
+// opens the speakers, and in a page the browser does. Hidden speakers need neither, for tests.
+
+pub enum AudioError {
+  // SDL 3 isn't installed, or is too old.
+  NoSdl { message: string },
+  // The speakers couldn't be opened: there are none, say.
+  Failed { message: string },
+  // It isn't a sound that can be read.
+  BadSound { message: string },
+}
+impl Error for AudioError {
+  f message(self) = match self {
+    AudioError::NoSdl { message } => message,
+    AudioError::Failed { message } => message,
+    AudioError::BadSound { message } => message,
+  }
+}
+
+// A sound: `rate` samples a second for each of its channels, as 16-bit numbers, the low byte first. With two channels
+// they're the left and the right, a sample of each in turn.
+pub struct Sound { rate: i32, channels: i32, pcm: bytes }
+
+f __wrong(what: string) = __stop("audio: " + what)
+
+f __check_sound(rate: i32, channels: i32) {
+  if rate < 1000 || rate > 384000 { __wrong("a sound has from 1,000 to 384,000 samples a second, not ${rate}") }
+  if channels < 1 || channels > 8 { __wrong("a sound has from 1 to 8 channels, not ${channels}") }
+}
+
+// From -1 to 1, as 16 bits.
+f __to_16(sample: f64): i16 = {
+  let n = (sample * 32768.0).round()
+  if n > 32767.0 { 32767i16 } else if n >= -32768.0 { n as i16 } else if n < -32768.0 { -32768i16 } else { 0i16 }
+}
+
+impl Sound {
+  // The sound of `samples`, each from -1 to 1, played `rate` a second. With more than one channel, a sample of each in turn.
+  f of(rate: i32, samples: [f64], channels: i32 = 1): Sound = {
+    __check_sound(rate, channels)
+    if samples.length() % channels != 0 { __wrong("${samples.length()} samples aren't as many for each of ${channels} channels") }
+    Sound { rate, channels, pcm: (for s in samples { __to_16(s) }).to_le_bytes() }
+  }
+
+  // A WAV file's: of 8, 16, 24 or 32 bits, or of floats.
+  f from_wav(data: bytes): Result<Sound, AudioError> = __wav(data)
+}
+
+impl Sound {
+  // As a WAV file, of 16 bits.
+  f to_wav(self): bytes = {
+    let { rate, channels, pcm } = self
+    let n = pcm.length()
+    let format = [1u16, channels as u16].to_le_bytes() + [rate, rate * channels * 2].to_le_bytes() + [(channels * 2) as u16, 16u16].to_le_bytes()
+    b"RIFF" + (36 + n).to_le_bytes() + b"WAVEfmt " + (16i32).to_le_bytes() + format + b"data" + n.to_le_bytes() + pcm
+  }
+
+  // Its samples, each from -1 to 1: with more than one channel, a sample of each in turn.
+  f samples(self): [f64] = for s in self.pcm.read_i16s_le(0, self.pcm.length() / 2) { (s as f64) / 32768.0 }
+
+  // How long it is, in milliseconds.
+  f duration(self): f64 = ((self.pcm.length() / (2 * self.channels)) as f64) / (self.rate as f64) * 1000.0
+}
+
+// ---- WAV files ----
+
+f __bad(what: string): Result<Sound, AudioError> = Result::Err { error: AudioError::BadSound { message: what } }
+
+f __wav(data: bytes): Result<Sound, AudioError> = {
+  let n = data.length()
+  if n < 12 || data.slice(0, 4) != b"RIFF" || data.slice(8, 12) != b"WAVE" { __bad("it isn't a WAV file") } else {
+    // A file is chunks, each with a name, how long it is and that many bytes, or one more to make them even. A program that
+    // couldn't go back to say how long the samples are has said more than there is.
+    let (format, sound, _) = while at >= 0 && at + 8 <= n |(b"", Option::None, 12)| |(format, sound, at)| {
+      let name = data.slice(at, at + 4)
+      let said = data.read_u32_le(at + 4) as f64
+      let size = said.min((n - at - 8) as f64) as i32
+      let body = f(): bytes = data.slice(at + 8, at + 8 + size)
+      let next = if size + (size & 1) > n - at - 8 { -1 } else { at + 8 + size + (size & 1) }
+      if name == b"fmt " { (body(), sound, next) } else if name == b"data" { (format, Option::Some { value: body() }, -1) } else { (format, sound, next) }
+    }
+    if format.length() < 16 { __bad("it doesn't say how its samples are") } else {
+      match sound {
+        Option::Some { value } => __wav_of(format, value),
+        Option::None => __bad("it has no samples"),
+      }
+    }
+  }
+}
+
+f __wav_of(format: bytes, data: bytes): Result<Sound, AudioError> = {
+  let said = format.read_u16_le(0) as i32
+  // (Written the newer way, the kind is further on.)
+  let kind = if said == 65534 && format.length() >= 26 { format.read_u16_le(24) as i32 } else { said }
+  let channels = format.read_u16_le(2) as i32
+  let rate = format.read_u32_le(4) as f64
+  let bits = format.read_u16_le(14) as i32
+  if channels < 1 || channels > 8 { __bad("it has ${channels} channels, and from 1 to 8 can be read") }
+  else if rate < 1000 || rate > 384000 { __bad("it has ${rate} samples a second, and from 1,000 to 384,000 can be read") }
+  else {
+    let size = bits / 8
+    let count = if size == 0 { 0 } else { data.length() / (size * channels) * channels }
+    let pcm = if kind == 1 && bits == 16 { Option::Some { value: data.slice(0, count * 2) } }
+      else if kind == 1 && bits == 8 { Option::Some { value: (for i in 0..count { (((data[i] as i32) - 128) * 256) as i16 }).to_le_bytes() } }
+      // The 16 bits at the top.
+      else if kind == 1 && (bits == 24 || bits == 32) { Option::Some { value: (for i in 0..count { data.read_i16_le(i * size + size - 2) }).to_le_bytes() } }
+      else if kind == 3 && bits == 32 { Option::Some { value: (for s in data.read_f32s_le(0, count) { __to_16(s as f64) }).to_le_bytes() } }
+      else if kind == 3 && bits == 64 { Option::Some { value: (for s in data.read_f64s_le(0, count) { __to_16(s) }).to_le_bytes() } }
+      else { Option::None }
+    match pcm {
+      Option::Some { value } => Result::Ok { value: Sound { rate: rate as i32, channels, pcm: value } },
+      Option::None => __bad(if kind == 1 || kind == 3 { "its samples have ${bits} bits, which can't be read" } else { "it's packed in a way that can't be read (${kind})" }),
+    }
+  }
+}
+
+// ---- Playing ----
+
+// What sounds come out of. Copies of it are the same speakers.
+pub opaque struct Speakers { handle: number }
+
+// A sound that's playing. Copies of it are the same one.
+pub opaque struct Playing { handle: number }
+
+f __error(): AudioError = if __audio_why() == 1 { AudioError::NoSdl { message: __audio_message() } } else { AudioError::Failed { message: __audio_message() } }
+
+// The names of the speakers there are, for `Speakers::open`. A page isn't told them.
+pub f devices(): [string] = for name in __audio_devices().split("\n") where name != "" { name }
+
+f __check_volume(volume: number) { if !(volume >= 0) { __wrong("a volume is at least 0, not ${volume}") } }
+f __check_speed(speed: number) { if !(speed >= 0.01 && speed <= 100) { __wrong("a speed is from 0.01 to 100, not ${speed}") } }
+
+impl Speakers {
+  // Opens the speakers that sound goes to on this system, or those called `device`.
+  f open(device: string = ""): Result<Speakers, AudioError> = {
+    let handle = __audio_open(device)
+    if handle > 0 { Result::Ok { value: Speakers { handle } } } else { Result::Err { error: __error() } }
+  }
+
+  // Speakers that nothing is heard from: `played` says what they were given, and `pass` how much time has passed.
+  f hidden(): Speakers = Speakers { handle: __audio_hidden(0) }
+
+  // Speakers that nothing is heard from, where sounds take as long as they do: for a program to go on with when there are none.
+  f silent(): Speakers = Speakers { handle: __audio_hidden(1) }
+}
+
+f __play(w: number, sound: Sound, volume: number, speed: number, pan: number, mode: number): Playing = {
+  let { rate, channels, pcm } = sound
+  __check_sound(rate, channels)
+  __check_volume(volume)
+  __check_speed(speed)
+  if !(pan >= -1 && pan <= 1) { __wrong("a pan is from -1, the left, to 1, the right, not ${pan}") }
+  // (A sound that's cut off in the middle of a sample has that left out.)
+  let over = pcm.length() % (2 * channels)
+  let pcm = if over == 0 { pcm } else { pcm.slice(0, pcm.length() - over) }
+  Playing { handle: __audio_play(w, rate as f64, channels as f64, pcm, volume as f64, speed as f64, pan as f64, mode) }
+}
+
+impl Speakers {
+  // Plays `sound`, over whatever else is playing. `volume` is 1 for as loud as it is. `speed` is 2 for twice as fast, and so
+  // an octave higher. `pan` goes from -1, all on the left, to 1, on the right. With `repeat` it starts again each time it ends.
+  f play(self, sound: Sound, volume: number = 1, speed: number = 1, pan: number = 0, repeat: boolean = false): Playing =
+    __play(self.handle, sound, volume, speed, pan, if repeat { 1 } else { 0 })
+
+  // A sound that's made as it's played: silence, until `push` gives it some.
+  f feed(self, rate: i32, channels: i32 = 1, volume: number = 1): Playing =
+    __play(self.handle, Sound { rate, channels, pcm: b"" }, volume, 1, 0, 2)
+
+  // How loud everything is, on top of each sound's own volume.
+  f set_volume(self, volume: number): boolean = {
+    __check_volume(volume)
+    __audio_volume(self.handle, volume as f64) == 1
+  }
+
+  // Whether they're open: until `close()`.
+  f is_open(self): boolean = __audio_is_open(self.handle) == 1
+
+  // Closes them, which ends what's playing. Whether they were open.
+  f close(self): boolean = __audio_close(self.handle) == 1
+
+  // What hidden speakers were given to play since the last call, in order: the last 256 of them.
+  f played(self): [Sound] = {
+    let none: [Sound] = []
+    let (all, _) = while more |(none, __audio_next(self.handle) == 1)| |(all, more)| {
+      let sound = Sound { rate: __audio_given(self.handle, 0) as i32, channels: __audio_given(self.handle, 1) as i32, pcm: __audio_given_pcm(self.handle) }
+      (all.push(sound), __audio_next(self.handle) == 1)
+    }
+    all
+  }
+
+  // Has `ms` milliseconds pass for hidden speakers, as if they had.
+  f pass(self, ms: number): boolean = __audio_pass(self.handle, (ms as f64).max(0.0)) == 1
+}
+
+impl Playing {
+  // Whether it's still playing, or paused. One that's fed is until it's stopped.
+  f is_playing(self): boolean = __audio_playing(self.handle) == 1
+
+  // Ends it. Whether it was playing.
+  f stop(self): boolean = __audio_stop(self.handle) == 1
+
+  f pause(self): boolean = __audio_pause(self.handle, 1) == 1
+  // Goes on from where it was paused.
+  f resume(self): boolean = __audio_pause(self.handle, 0) == 1
+
+  f set_volume(self, volume: number): boolean = {
+    __check_volume(volume)
+    __audio_voice_volume(self.handle, volume as f64) == 1
+  }
+  f set_speed(self, speed: number): boolean = {
+    __check_speed(speed)
+    __audio_speed(self.handle, speed as f64) == 1
+  }
+
+  // How long there's still to hear of it, in milliseconds. For ever, for one that repeats: infinity.
+  f left(self): f64 = { let left = __audio_left(self.handle) as f64; if left < 0.0 { infinity } else { left } }
+
+  // Gives one that's fed more to play, after what it has: samples as `Sound::of` takes them, at the rate it was started with.
+  f push(self, samples: [f64]): boolean = __audio_push(self.handle, (for s in samples { __to_16(s) }).to_le_bytes()) == 1
+
+  // Waits until it's over: at once, on hidden speakers. One that repeats, or is fed, has to be stopped for that.
+  f finished(self): Task<boolean> = {
+    let _ = while self.is_playing() |0| |n| {
+      sleep(__audio_wait(self.handle)).await
+      n
+    }
+    true
+  }
+}

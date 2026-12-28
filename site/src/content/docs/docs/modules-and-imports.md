@@ -371,6 +371,7 @@ See the Reference section for what each builtin module has:
 [`image`](../reference/image/) for reading and writing PNG and JPEG files,
 [`font`](../reference/font/) for measuring text and drawing it from fonts,
 [`woff`](../reference/woff/) for unpacking web fonts,
+[`audio`](../reference/audio/) for playing sounds, and WAV files,
 [`ui`](../reference/ui/) for buttons, choices, menus, text inputs and lists in a window,
 [`complex`](../reference/complex/) for complex numbers,
 [`big`](../reference/big/) for whole numbers of any size,

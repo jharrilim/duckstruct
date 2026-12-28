@@ -1,0 +1,69 @@
+---
+source: tests/programs.rs
+expression: said
+---
+["Speakers", "Headphones 🎧"]
+there are no speakers of that name
+20.0625
+[true, true, true]
+true
+[false, false, false]
+[true, true, true, true, true, false]
+[true, true, false]
+[true, false, true, false]
+opened
+--- SDL ---
+hint SDL_NO_SIGNAL_HANDLERS=1
+init 10
+free
+free
+free
+open c as it is
+stream 1 from 8010 1 8000 to 8120 2 48000
+gain 1 1
+ratio 1 1
+put 1 6 004000c00020
+flush 1
+bind 1 to 7
+stream 2 from 8010 2 8000 to 8120 2 48000
+gain 2 0.5
+ratio 2 2
+put 2 12 0040002000c000e000200010
+flush 2
+bind 2 to 7
+stream 3 from 8010 2 44100 to 8120 2 48000
+gain 3 1
+ratio 3 1
+put 3 4 00000040
+flush 3
+bind 3 to 7
+destroy 1
+stream 4 from 8010 1 8000 to 8120 2 48000
+gain 4 1
+ratio 4 1
+asks 4
+bind 4 to 7
+put 4 6 004000c00020
+put 4 6 004000c00020
+unbind 4
+bind 4 to 7
+put 4 6 004000c00020
+put 4 6 004000c00020
+gain 4 0.25
+ratio 4 1.5
+destroy 4
+stream 5 from 8010 1 22050 to 8120 2 48000
+gain 5 1
+ratio 5 1
+put 5 0 
+bind 5 to 7
+put 5 2 0040
+device 7 at 0.75
+destroy 5
+destroy 2
+destroy 3
+close 7
+open ffffffff as it is
+close 7
+quit 10
+quit
