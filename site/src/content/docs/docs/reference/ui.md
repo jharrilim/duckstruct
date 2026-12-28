@@ -1,11 +1,11 @@
 ---
 title: ui
-description: Labels, buttons, checkboxes, sliders, text inputs and lists that scroll, in a window or a page.
+description: Labels, buttons, choices, sliders, text inputs, menus, images, columns and lists that scroll, in a window or a page.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
-Labels, buttons, checkboxes, sliders, text to type into and lists to scroll, in a [`window`](../window/).
+Labels, buttons, choices, sliders, text to type into, menus, images, columns and lists to scroll, in a [`window`](../window/).
 
 ```duckstruct nocheck
 use ui::{ Ui, Theme, Typed }
@@ -59,6 +59,8 @@ that's mostly text and forms, use the page's own elements, with `browser`.
 
 [A to-do list](https://github.com/jharrilim/duckstruct/tree/main/examples/todo) is the whole program that's
 pictured, with its tests.
+
+<img src="/duckstruct/ui/widgets.png" width="460" alt="A window with two menus, File and Edit, and below them two columns. In the first are three radio buttons, with Medium chosen, and a select that's open, with PNG ticked and JPEG lit. In the second is a picture of a duck.">
 
 ## Index
 
@@ -150,6 +152,26 @@ Starts a frame, with what has happened in `win` since the last. It takes the win
 
 **Stops the program** when the last frame has had no [`end`](#uiend).
 
+#### `Ui.begin_columns`
+
+```duckstruct nocheck
+f begin_columns(self, shares: [number]): Ui
+```
+
+Puts the widgets up to [`end_columns`](#uiend_columns) in columns side by side, each as wide as its share of the room. With
+`[1, 1]` there are two of the same width, and with `[1, 2]` the second is twice as wide as the first. Widgets go down the first
+column until [`next_column`](#uinext_column).
+
+```duckstruct nocheck
+let (ui, size) = ui.begin_columns([1, 2]).radios("size", ["Small", "Large"], app.size)
+let ui = ui.next_column().image(app.picture).end_columns()
+```
+
+A column can have rows, lists and more columns in it. Its widgets are as wide as it at most, so a label goes on in the next line, and
+[`available_width`](#uiavailable_width) is the column's.
+
+**Stops the program** when `shares` is empty, or one isn't above 0.
+
 #### `Ui.begin_row`
 
 ```duckstruct nocheck
@@ -213,7 +235,18 @@ f end(self, win: Window): Ui
 Ends the frame, and shows it in `win` if it looks different from the last. Nothing is shown in a window
 that's closed.
 
-**Stops the program** when a row or a list hasn't been ended.
+**Stops the program** when a row, a list or columns haven't been ended.
+
+#### `Ui.end_columns`
+
+```duckstruct nocheck
+f end_columns(self): Ui
+```
+
+Ends the columns that [`begin_columns`](#uibegin_columns) started. What's next goes below the tallest of them. There may be columns that
+nothing was put in.
+
+**Stops the program** when there are none, or a row or a list in the last one hasn't been ended.
 
 #### `Ui.end_row`
 
@@ -242,7 +275,8 @@ f events(self): [Event]
 ```
 
 Returns what happened in the window since the last frame, for what isn't a widget's: a request to
-close it, or a shortcut. They're all there, those that widgets used too.
+close it, or a shortcut. Those that widgets used are there too, but for what's done with the mouse and the keyboard while the list of a
+[`menu`](#uimenu) or a [`select`](#uiselect) is open: Esc closes that, and does nothing else.
 
 #### `Ui.heading`
 
@@ -252,6 +286,31 @@ f heading(self, text: string): Ui
 
 Writes `text`, half as large again as a [label](#uilabel).
 
+#### `Ui.image`
+
+```duckstruct nocheck
+f image(self, image: Image, width: number = 0, height: number = 0, smooth: boolean = true): Ui
+```
+
+Shows an [`Image`](../gfx/#image), with a unit of the window for each of its pixels, or smaller when there's less room than that. With a
+`width` or a `height` it's as large as fits in that, larger than it is too. Its shape is always kept.
+
+Its pixels are blended when it's shown at another size, or are squares with `smooth=false`, for pixel art. On a screen that
+[shows things larger](../window/#sizes), an image with twice as many pixels, given half its width, is sharper.
+
+```duckstruct nocheck
+use file::{ read_bytes }
+use image
+
+let duck = image::decode(read_bytes("duck.png").await?)?
+let ui = ui.image(duck, width=200).label("A duck")
+```
+
+Read the file once, before the first frame. The image is kept at the size it's drawn for as long as it's seen, so a large one takes longer in its
+first frame.
+
+**Stops the program** when the image is smaller than 1 by 1.
+
 #### `Ui.label`
 
 ```duckstruct nocheck
@@ -260,6 +319,28 @@ f label(self, text: string): Ui
 
 Writes `text`, in as many lines as it takes to fit. In a row, it's in one line.
 
+#### `Ui.menu`
+
+```duckstruct nocheck
+f menu(self, text: string, items: [string], id: string = ""): (Ui, Option<string>)
+```
+
+Shows a button that opens a list of `items`, and returns the one that was picked in this frame, with the next `Ui`. It's
+`Option::None` in every other frame. Its id is its `text` unless it's given one: see [Ids](#ids).
+
+```duckstruct nocheck
+let (ui, file) = ui.begin_row().menu("File", ["Open", "Save", "Quit"])
+let (ui, edit) = ui.menu("Edit", ["Undo", "Redo"])
+let ui = ui.end_row()
+match file {
+  Option::Some { value: "Quit" } => { win.close() },
+  Option::Some { value: "Save" } => { save(app) },
+  _ => {},
+}
+```
+
+The list is over the rest of the window, and has the mouse and the keyboard while it's [open](#open-lists).
+
 #### `Ui::new`
 
 ```duckstruct nocheck
@@ -267,6 +348,51 @@ f new(font: Font, theme: Theme = Theme::light()): Ui
 ```
 
 Returns an interface that writes with `font`. Make one before the first frame.
+
+#### `Ui.next_column`
+
+```duckstruct nocheck
+f next_column(self): Ui
+```
+
+Goes to the top of the next of the columns that [`begin_columns`](#uibegin_columns) started.
+
+**Stops the program** when it was the last, or there are none, or a row or a list in it hasn't been ended.
+
+#### `Ui.radios`
+
+```duckstruct nocheck
+f radios(self, id: string, options: [string], chosen: i32): (Ui, i32)
+```
+
+Shows `options`, each with a round box before it, that of the one at `chosen` filled, and returns which is chosen after this frame,
+with the next `Ui`. The first is 0, and -1 is that none is chosen yet. See [Ids](#ids) for `id`.
+
+```duckstruct nocheck
+let sizes = ["Small", "Medium", "Large"]
+let (ui, size) = ui.radios("size", sizes, app.size)
+let app = App { ...app, size }
+```
+
+They go below each other, or side by side in a [row](#uibegin_row). Tab goes to all of them as one, and then the arrows go from one to the
+next. For more than a handful, a [`select`](#uiselect) takes less room.
+
+#### `Ui.select`
+
+```duckstruct nocheck
+f select(self, id: string, options: [string], chosen: i32, width: number = 0, hint: string = ""): (Ui, i32)
+```
+
+Shows the one of `options` at `chosen`, which opens a list of them all to pick from, and returns which is chosen after this
+frame, with the next `Ui`. The first is 0. When `chosen` is -1 none is, and it shows `hint`. With a `width` of 0 it's as wide as the widest
+option. See [Ids](#ids) for `id`.
+
+```duckstruct nocheck
+let (ui, country) = ui.select("country", countries, app.country, hint="Where to?")
+let app = App { ...app, country }
+```
+
+The list is over the rest of the window, and has the mouse and the keyboard while it's [open](#open-lists).
 
 #### `Ui.slider`
 
@@ -400,9 +526,25 @@ its place. So give widgets in a list ids of their own:
 let (ui, remove) = ui.button("Remove", id="remove ${item.id}")
 ```
 
+### Open lists
+
+The list of a [`menu`](#uimenu) or a [`select`](#uiselect) opens under it, or over it when there's no room there, with as many of the options
+as fit in the window. One is picked with a click, by letting go of the mouse on it when the button was held since the list opened, or with
+the keyboard:
+
+| | |
+| --- | --- |
+| Enter, the space bar, and the up and down arrows | Open the list |
+| The up and down arrows, Page Up and Page Down, Home and End | Go through it |
+| A letter | Goes to the next option that starts with it |
+| Enter or the space bar | Picks the one that's lit |
+| Esc or Tab | Close the list |
+
+A click anywhere else closes it, and does nothing else. The mouse's wheel scrolls it.
+
 ### The pointer
 
-It's a hand over a button, a checkbox and a slider, and a text cursor over a text input and a text area. Elsewhere it's an arrow.
+It's a hand over whatever can be pressed, a slider and an open list's options too, and a text cursor over a text input and a text area. Elsewhere it's an arrow.
 For another shape over something of a program's own, call [`set_cursor`](../window/#windowset_cursor) after
 [`end`](#uiend), in each frame that the pointer is over it.
 
@@ -427,7 +569,7 @@ was drawn is in [`shown`](../window/#windowshown).
 ### What it doesn't do yet
 
 - Bold and coloured text, line numbers, and finding text.
-- Menus, choices of one from several, columns and images.
+- Menus in menus, and a menu of the right button's.
 - Screen readers.
 
 ## See also

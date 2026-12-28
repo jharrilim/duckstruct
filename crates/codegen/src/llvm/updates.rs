@@ -681,10 +681,13 @@ impl<'ctx> Rc<'_, 'ctx> {
     let (ll, rl) = (len_of(l, "left_len")?, len_of(r, "right_len")?);
     let lens_equal = e(b.build_int_compare(IntPredicate::EQ, ll, rl, "lens_equal"))?;
     e(b.build_conditional_branch(lens_equal, same_len, differ))?;
-    // No bytes: equal, whatever the pointers are (either may be null).
+    // No bytes: equal, whatever the pointers are (either may be null). And one value is equal to
+    // itself, which spares reading an image of megabytes.
     b.position_at_end(same_len);
     let none = e(b.build_int_compare(IntPredicate::EQ, ll, i64_t.const_zero(), "none"))?;
-    e(b.build_conditional_branch(none, equal, compare))?;
+    let same = e(b.build_int_compare(IntPredicate::EQ, l, r, "same"))?;
+    let known = e(b.build_or(none, same, "known"))?;
+    e(b.build_conditional_branch(known, equal, compare))?;
     b.position_at_end(compare);
     let site = e(b.build_call(memcmp, &[l.into(), r.into(), ll.into()], "order"))?;
     let ValueKind::Basic(order) = site.try_as_basic_value() else {

@@ -1,7 +1,7 @@
 # The `ui` module
 
-Status: the first part of [#46](https://github.com/jharrilim/duckstruct/issues/46) is built: labels, buttons,
-checkboxes, sliders, text inputs, text of several lines and lists that scroll. The user docs are
+Status: built for [#46](https://github.com/jharrilim/duckstruct/issues/46): labels, buttons, checkboxes, radio buttons,
+selects, menus, sliders, text inputs, text of several lines, images, columns and lists that scroll. The user docs are
 `site/src/content/docs/docs/reference/ui.md`, and `examples/todo` is a whole program.
 
 ## Decisions
@@ -61,6 +61,17 @@ checkboxes, sliders, text inputs, text of several lines and lists that scroll. T
     it until the input method is done. So a widget draws its text with that put in at the caret, and works on the text without it.
 16. **The pointer's shape is the last thing said about it in a frame,** as focus is: each widget it's over, or whose button is held,
     says, and `end` tells the window only when it has another. A selection dragged out of a text input keeps the text cursor.
+17. **An open list has the mouse and the keyboard to itself.** Widgets go through events in the order they're drawn, but a list is
+    drawn last and has to have them first. So when one is open, `begin` sets aside what's done with either for it, and the other widgets,
+    and the program, have a frame in which nothing was. What it draws is set aside too, and put after everything by `end`. The widget it belongs to
+    says in each frame that it's still open, so one that's no longer there takes its list with it.
+18. **A choice is by its place, and a menu's item by its text.** Which option is chosen is kept, and two may say the same, so it's a
+    number, given and returned like a slider's. What a menu returns is acted on at once, and `"Save"` says more in a `match` than 1.
+19. **Columns have shares of the room, which are given before what's in them.** Making each as wide as what's in it takes knowing that first,
+    which is a frame late in an immediate interface, or a second pass.
+20. **An image is kept at the size it's drawn,** as making one takes far longer than copying it: 3,000 by 2,400 pixels shown 1,000
+    wide took 104 ms for each frame of scrolling, and takes 7 after the first. In JavaScript it's 15, and the first is 1.7 seconds. It's let go of once it's out of sight.
+    An image is held against the last frame's by the bytes it is, not by what's in them, unless they're others.
 
 15. **The caret goes by what `unicode` calls characters and words,** and is put where `font` says each is on the line. So
     a line that goes both ways needs nothing here but filling more than one stretch of what's selected. Left and right go by
@@ -102,17 +113,18 @@ memory.
 - `tests/programs/ui.ds`: each widget, with the mouse and the keyboard, in hidden windows; `ui_text_area.ds`: several lines, undoing,
   and that painting only what's changed comes to the same; `ui_scripts.ds`: accents, words, and Arabic; `ui_unended_row.ds` and
   `ui_slider_ends.ds` stop the program.
+- `tests/programs/ui_choices.ds`: radio buttons, selects, menus, columns and images; `ui_past_columns.ds` stops the program.
 - `examples/todo` has its own.
 - By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: `examples/todo`, typed into, scrolled, selected
   in, resized, and left alone; and text copied, cut and pasted between it and `xclip`. Not on a real screen, nor on macOS.
-- By hand, in a page of Chromium at 200%: the same list with a font it fetched, typed into, cut from, pasted into and clicked.
+- By hand, in a page of Chromium at 200%: the same list with a font it fetched, typed into, cut from, pasted into and clicked. And a menu dragged through, and a select, radio buttons
+  and an image in columns, by the mouse and the keyboard.
 
 ## Later
 
-- Menus for copying and pasting.
+- Menus in menus, and one of the right button's, for copying and pasting.
 - Scrolling while a selection is dragged past the edge, and keeping the letters' pictures.
 - Going from right to left as a whole, with the buttons and boxes turned round too, for a program in Arabic or Hebrew.
-- Radio buttons, columns, menus, and images.
 - Lists that only go through the rows in sight.
 - Accessibility.
 - Doing without the picture in a page: its own elements, which a screen reader can read.
