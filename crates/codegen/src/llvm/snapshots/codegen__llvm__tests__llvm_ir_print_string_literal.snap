@@ -71,7 +71,7 @@ cut:                                              ; preds = %ask, %start
   br i1 %fits, label %take, label %fresh
 
 fresh:                                            ; preds = %cut
-  %chunk = call ptr @malloc(i64 65536)
+  %chunk = call ptr @malloc(i64 65528)
   %refused = icmp eq ptr %chunk, null
   br i1 %refused, label %no_memory, label %given
 
@@ -91,7 +91,7 @@ no_memory:                                        ; preds = %fresh
   unreachable
 
 given:                                            ; preds = %fresh
-  %at = getelementptr i8, ptr %chunk, i64 65536
+  %at = getelementptr i8, ptr %chunk, i64 65528
   store ptr %at, ptr %here1, align 8
   br label %take
 }
@@ -133,16 +133,49 @@ no_memory:                                        ; preds = %large
 
 given:                                            ; preds = %large
   %at = getelementptr i8, ptr %mem, i64 8
-  store i64 0, ptr %at, align 4
+  store i64 -16, ptr %at, align 4
   %at1 = getelementptr i8, ptr %mem, i64 16
   ret ptr %at1
+}
+
+define private ptr @ds_pool_alloc_rc(i64 %0) {
+entry:
+  %is_small = icmp ule i64 %0, 1024
+  br i1 %is_small, label %small, label %large
+
+small:                                            ; preds = %entry
+  %block = call ptr @ds_pool_alloc(i64 %0)
+  ret ptr %block
+
+large:                                            ; preds = %entry
+  %most = add i64 %0, 127
+  %lines = and i64 %most, -64
+  %total = sub i64 %lines, 8
+  %mem = call ptr @malloc(i64 %total)
+  %refused = icmp eq ptr %mem, null
+  br i1 %refused, label %no_memory, label %given
+
+no_memory:                                        ; preds = %large
+  call void @ds_out_of_memory()
+  unreachable
+
+given:                                            ; preds = %large
+  %start = ptrtoint ptr %mem to i64
+  %1 = sub i64 32, %start
+  %past = and i64 %1, 63
+  %before = add i64 %past, 8
+  %at = getelementptr i8, ptr %mem, i64 %before
+  %at1 = getelementptr i8, ptr %at, i64 -8
+  %back = sub i64 0, %before
+  store i64 %back, ptr %at1, align 4
+  ret ptr %at
 }
 
 define private void @ds_pool_free(ptr %0) {
 entry:
   %at = getelementptr i8, ptr %0, i64 -8
   %class = load i64, ptr %at, align 4
-  %mallocs = icmp eq i64 %class, 0
+  %mallocs = icmp slt i64 %class, 0
   br i1 %mallocs, label %give, label %keep
 
 keep:                                             ; preds = %entry
@@ -154,7 +187,7 @@ keep:                                             ; preds = %entry
   ret void
 
 give:                                             ; preds = %entry
-  %at1 = getelementptr i8, ptr %0, i64 -16
+  %at1 = getelementptr i8, ptr %0, i64 %class
   call void @free(ptr %at1)
   ret void
 }
@@ -163,7 +196,7 @@ define private ptr @ds_pool_realloc(ptr %0, i64 %1, i64 %2) {
 entry:
   %at = getelementptr i8, ptr %0, i64 -8
   %class = load i64, ptr %at, align 4
-  %mallocs = icmp eq i64 %class, 0
+  %mallocs = icmp slt i64 %class, 0
   br i1 %mallocs, label %large, label %pooled
 
 pooled:                                           ; preds = %entry
@@ -175,29 +208,52 @@ same:                                             ; preds = %pooled
   ret ptr %0
 
 moved:                                            ; preds = %pooled
-  %to = call ptr @ds_pool_alloc(i64 %2)
-  call void @llvm.memcpy.p0.p0.i64(ptr align 16 %to, ptr align 16 %0, i64 %1, i1 false)
+  %to = call ptr @ds_pool_alloc_rc(i64 %2)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %to, ptr align 16 %0, i64 %1, i1 false)
   call void @ds_pool_free(ptr %0)
   ret ptr %to
 
 large:                                            ; preds = %entry
-  %at1 = getelementptr i8, ptr %0, i64 -16
-  %total = add i64 %2, 16
+  %at1 = getelementptr i8, ptr %0, i64 %class
+  %most = add i64 %2, 127
+  %lines = and i64 %most, -64
+  %total = sub i64 %lines, 8
   %mem = call ptr @realloc(ptr %at1, i64 %total)
   %refused = icmp eq ptr %mem, null
   br i1 %refused, label %no_memory, label %given
+
+along:                                            ; preds = %given
+  %at2 = getelementptr i8, ptr %mem, i64 %before
+  %at3 = getelementptr i8, ptr %mem, i64 %was
+  call void @llvm.memmove.p0.p0.i64(ptr align 8 %at2, ptr align 8 %at3, i64 %1, i1 false)
+  br label %done
+
+done:                                             ; preds = %along, %given
+  %at4 = getelementptr i8, ptr %mem, i64 %before
+  %at5 = getelementptr i8, ptr %at4, i64 -8
+  %back = sub i64 0, %before
+  store i64 %back, ptr %at5, align 4
+  ret ptr %at4
 
 no_memory:                                        ; preds = %large
   call void @ds_out_of_memory()
   unreachable
 
 given:                                            ; preds = %large
-  %at2 = getelementptr i8, ptr %mem, i64 16
-  ret ptr %at2
+  %start = ptrtoint ptr %mem to i64
+  %3 = sub i64 32, %start
+  %past = and i64 %3, 63
+  %before = add i64 %past, 8
+  %was = sub i64 0, %class
+  %stays = icmp eq i64 %before, %was
+  br i1 %stays, label %done, label %along
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
 declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #3
+
+; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
+declare void @llvm.memmove.p0.p0.i64(ptr writeonly captures(none), ptr readonly captures(none), i64, i1 immarg) #3
 
 define private ptr @ds_alloc(i64 %0) {
 entry:
@@ -208,14 +264,28 @@ entry:
 define private ptr @ds_alloc_rc(i64 %0, i64 %1, i64 %2) {
 entry:
   %total = add i64 24, %0
-  %block = call ptr @ds_alloc(i64 %total)
-  %header = getelementptr i64, ptr %block, i64 0
+  %mem = call ptr @ds_pool_alloc_rc(i64 %total)
+  %header = getelementptr i64, ptr %mem, i64 0
   store i64 1, ptr %header, align 4
-  %header1 = getelementptr i64, ptr %block, i64 1
+  %header1 = getelementptr i64, ptr %mem, i64 1
   store i64 %1, ptr %header1, align 4
-  %header2 = getelementptr i64, ptr %block, i64 2
+  %header2 = getelementptr i64, ptr %mem, i64 2
   store i64 %2, ptr %header2, align 4
-  %data = getelementptr i8, ptr %block, i64 24
+  %data = getelementptr i8, ptr %mem, i64 24
+  ret ptr %data
+}
+
+define private ptr @ds_alloc_map(i64 %0, i64 %1, i64 %2) {
+entry:
+  %total = add i64 24, %0
+  %mem = call ptr @ds_pool_alloc(i64 %total)
+  %header = getelementptr i64, ptr %mem, i64 0
+  store i64 1, ptr %header, align 4
+  %header1 = getelementptr i64, ptr %mem, i64 1
+  store i64 %1, ptr %header1, align 4
+  %header2 = getelementptr i64, ptr %mem, i64 2
+  store i64 %2, ptr %header2, align 4
+  %data = getelementptr i8, ptr %mem, i64 24
   ret ptr %data
 }
 

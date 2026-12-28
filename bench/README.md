@@ -78,57 +78,61 @@ keys were added in, and Duckstruct's does.
 The site's benchmarks page reads this table, the one of what each benchmark measures, and the sentence below as it's
 built (`site/src/components/benchmarks/results.ts`), so it shows what's here.
 
-Measured on 2026-12-26, best of 13 rounds, with rustc 1.97.0 (LLVM 22.1.6), on a cloud machine (Intel
+Measured on 2026-12-28, best of 13 rounds, with rustc 1.100.1 (LLVM 23.1.5), on a cloud machine (Intel
 Xeon, 2.30 GHz, with AVX-512) shared with others. Its times move by 10% or so between runs, and those of
 `map_counts`, `binary_trees` and `collatz` by more (`collatz` depends on where its loop lands in memory
 too). Compare them with a run of your own, not with each other across machines.
 
 | Benchmark | Duckstruct | Rust | Rust, checked | vs Rust | vs checked | Memory: Duckstruct | Rust |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| fib | 201 ms | 187 ms | 369 ms | 1.07x | 0.54x | 2 MB | 2 MB |
-| collatz | 142 ms | 139 ms | 227 ms | 1.02x | 0.62x | 2 MB | 2 MB |
-| mandelbrot | 268 ms | 264 ms | 268 ms | 1.02x | 1.00x | 2 MB | 2 MB |
-| nqueens | 158 ms | 160 ms | 176 ms | 0.99x | 0.90x | 2 MB | 2 MB |
-| nbody | 124 ms | 136 ms | 136 ms | 0.91x | 0.92x | 2 MB | 2 MB |
-| spectral_norm | 91 ms | 90 ms | 110 ms | 1.00x | 0.82x | 2 MB | 2 MB |
-| matmul | 255 ms | 257 ms | 253 ms | 0.99x | 1.01x | 22 MB | 22 MB |
-| levenshtein | 125 ms | 249 ms | 249 ms | 0.50x | 0.50x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 125 ms | 313 ms | 124 ms | 0.40x | 1.00x | 2 MB | 2 MB |
-| sort | 46 ms | 63 ms | 62 ms | 0.74x | 0.75x | 48 MB | 25 MB |
-| map_counts | 76 ms | 79 ms | 117 ms | 0.97x | 0.65x | 6 MB | 5 MB |
-| &nbsp;&nbsp;vs idiomatic | 76 ms | 69 ms | 72 ms | 1.11x | 1.06x | 6 MB | 5 MB |
-| map_text | 99 ms | 152 ms | 155 ms | 0.65x | 0.64x | 3 MB | 3 MB |
-| &nbsp;&nbsp;vs idiomatic | 99 ms | 101 ms | 102 ms | 0.97x | 0.96x | 3 MB | 3 MB |
-| map_update | 92 ms | 106 ms | 108 ms | 0.87x | 0.85x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 92 ms | 84 ms | 88 ms | 1.11x | 1.05x | 2 MB | 2 MB |
-| words | 76 ms | 137 ms | 138 ms | 0.56x | 0.55x | 29 MB | 95 MB |
-| &nbsp;&nbsp;vs idiomatic | 76 ms | 66 ms | 66 ms | 1.16x | 1.15x | 29 MB | 15 MB |
-| pipeline | 90 ms | 120 ms | 122 ms | 0.75x | 0.74x | 4 MB | 9 MB |
-| &nbsp;&nbsp;vs idiomatic | 90 ms | 84 ms | 93 ms | 1.07x | 0.97x | 4 MB | 4 MB |
-| tally | 14 ms | 19 ms | 416 ms | 0.72x | 0.03x | 3 MB | 3 MB |
-| totals | 22 ms | 31 ms | 283 ms | 0.73x | 0.08x | 4 MB | 4 MB |
-| prices | 28 ms | 35 ms | 231 ms | 0.80x | 0.12x | 2 MB | 2 MB |
-| knapsack | 92 ms | 116 ms | 120 ms | 0.80x | 0.77x | 2 MB | 2 MB |
-| binary_trees | 113 ms | 210 ms | 218 ms | 0.54x | 0.52x | 62 MB | 50 MB |
-| expressions | 216 ms | 227 ms | 224 ms | 0.95x | 0.96x | 2 MB | 2 MB |
-| rules | 358 ms | 380 ms | 362 ms | 0.94x | 0.99x | 2 MB | 2 MB |
-| layers | 236 ms | 387 ms | 430 ms | 0.61x | 0.55x | 4 MB | 4 MB |
-| &nbsp;&nbsp;vs idiomatic | 236 ms | 380 ms | 390 ms | 0.62x | 0.60x | 4 MB | 4 MB |
+| fib | 210 ms | 211 ms | 417 ms | 1.00x | 0.50x | 2 MB | 2 MB |
+| collatz | 143 ms | 147 ms | 241 ms | 0.97x | 0.59x | 2 MB | 2 MB |
+| mandelbrot | 284 ms | 279 ms | 284 ms | 1.02x | 1.00x | 2 MB | 2 MB |
+| nqueens | 173 ms | 175 ms | 188 ms | 0.98x | 0.92x | 2 MB | 2 MB |
+| nbody | 136 ms | 144 ms | 144 ms | 0.94x | 0.94x | 2 MB | 2 MB |
+| spectral_norm | 96 ms | 96 ms | 116 ms | 1.00x | 0.83x | 2 MB | 2 MB |
+| matmul | 277 ms | 274 ms | 272 ms | 1.01x | 1.02x | 22 MB | 22 MB |
+| levenshtein | 132 ms | 262 ms | 262 ms | 0.50x | 0.50x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 132 ms | 217 ms | 132 ms | 0.61x | 1.00x | 2 MB | 2 MB |
+| sort | 51 ms | 70 ms | 70 ms | 0.73x | 0.74x | 51 MB | 25 MB |
+| map_counts | 81 ms | 84 ms | 126 ms | 0.96x | 0.64x | 8 MB | 5 MB |
+| &nbsp;&nbsp;vs idiomatic | 81 ms | 75 ms | 76 ms | 1.08x | 1.07x | 8 MB | 5 MB |
+| map_text | 105 ms | 164 ms | 165 ms | 0.64x | 0.64x | 3 MB | 3 MB |
+| &nbsp;&nbsp;vs idiomatic | 105 ms | 108 ms | 110 ms | 0.98x | 0.95x | 3 MB | 3 MB |
+| map_update | 97 ms | 112 ms | 116 ms | 0.86x | 0.84x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 97 ms | 90 ms | 92 ms | 1.08x | 1.05x | 2 MB | 2 MB |
+| words | 81 ms | 155 ms | 153 ms | 0.53x | 0.53x | 32 MB | 95 MB |
+| &nbsp;&nbsp;vs idiomatic | 81 ms | 67 ms | 70 ms | 1.22x | 1.17x | 32 MB | 15 MB |
+| pipeline | 95 ms | 128 ms | 130 ms | 0.74x | 0.73x | 4 MB | 9 MB |
+| &nbsp;&nbsp;vs idiomatic | 95 ms | 91 ms | 103 ms | 1.04x | 0.92x | 4 MB | 4 MB |
+| tally | 13 ms | 21 ms | 463 ms | 0.64x | 0.03x | 3 MB | 3 MB |
+| totals | 20 ms | 33 ms | 321 ms | 0.62x | 0.06x | 4 MB | 4 MB |
+| prices | 23 ms | 37 ms | 260 ms | 0.62x | 0.09x | 2 MB | 2 MB |
+| knapsack | 96 ms | 31 ms | 55 ms | 3.08x | 1.75x | 2 MB | 2 MB |
+| binary_trees | 133 ms | 248 ms | 259 ms | 0.53x | 0.51x | 62 MB | 50 MB |
+| expressions | 225 ms | 235 ms | 229 ms | 0.96x | 0.98x | 2 MB | 3 MB |
+| rules | 375 ms | 402 ms | 383 ms | 0.93x | 0.98x | 2 MB | 2 MB |
+| layers | 254 ms | 405 ms | 454 ms | 0.63x | 0.56x | 4 MB | 4 MB |
+| &nbsp;&nbsp;vs idiomatic | 254 ms | 401 ms | 410 ms | 0.63x | 0.62x | 4 MB | 4 MB |
+| weights | 142 ms | 125 ms | 127 ms | 1.14x | 1.12x | 2 MB | 2 MB |
 
-Geometric mean vs Rust: 0.80x
+Geometric mean vs Rust: 0.84x
 
-Geometric mean vs Rust, checked: 0.53x
+Geometric mean vs Rust, checked: 0.55x
 
 `tally`, `totals` and `prices` are of what Duckstruct does best against checked Rust. Without those three,
-the means are 0.81x and 0.73x. Without `layers` they'd be 0.82x and 0.53x.
+the means are 0.88x and 0.77x. Without `layers` they'd be 0.85x and 0.55x, and without `knapsack` 0.79x and 0.52x.
 
 No program's middle run was over 10% slower than its best this time.
 
-`weights` is newer than these results, so it isn't among them. When it was added the machine was too busy to measure them all again. By itself it
-takes about 1.3x as long as Rust (see [simd.md](../docs/design/simd.md#step-5-as-built)).
-
 What's behind the larger gaps:
 
+- **`knapsack`, where Rust is three times as quick**: each round sets an element only if that's worth more. Since LLVM 23, which this `rustc` has, 8 rounds
+  are done at a time all the same, and only the elements that change are written. `ds` has LLVM 22, and does them one by one. Rust with that
+  took 116 ms to our 92, when these were last measured.
+- **`weights`**: both do the same work, with much the same instructions. What's left is a few ns around each row of the matrix, for checks that Rust's version,
+  which is `unsafe`, doesn't have (see [simd.md](../docs/design/simd.md#step-5-as-built)). It was 1.3x until
+  [large arrays started at a cache line](../docs/design/aligned-arrays.md).
 - **`layers`**: most of it is `matmul`, which here uses AVX-512 where the processor has it, and `ndarray` AVX2. With AVX2 alone
   the two would be about as quick (see [tensors.md](../docs/design/tensors.md#step-1-as-built)). `ndarray` can also be built with a
   BLAS library, which isn't how it comes. Changing things in place, as the idiomatic version does, gains Rust little.
@@ -150,8 +154,8 @@ What's behind the larger gaps:
   The code here is what it was when `fib` was 0.97x.
 - **`fib` and `binary_trees`, against checked Rust**: their last call is a loop here (see
   [range-analysis.md](../docs/design/range-analysis.md)), and isn't in Rust where additions are checked.
-- **`nbody` and `knapsack`, the other way**: both change their arrays in place, as Rust does (see
-  [array-set.md](../docs/design/array-set.md)). In `nbody`, both bodies of a pair are
+- **`nbody`, the other way**: it changes its arrays in place, as Rust does (see
+  [array-set.md](../docs/design/array-set.md)). Both bodies of a pair are
   read before either is written, so LLVM works out two of their numbers at a time. Rust's reads and
   writes take turns, and are done one by one.
 - **`expressions`, the other way**: an `Expr` is two words, which each call is passed in registers. Rust passes a
