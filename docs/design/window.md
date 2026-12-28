@@ -145,6 +145,33 @@ program written for a native window, runs in a page with nothing changed.
 `gfx` was too slow for it: the brick breaker took 80 ms for a frame of 960 by 720. It takes 9 (2 to 4 natively), in Node:
 see [gfx.md](gfx.md).
 
+### 12. Text that's being composed is the program's to show
+
+An input method's half-made text comes as `Event::Composing`, and nothing else shows it. The other way is to leave it to the
+input method, which puts it in a small window of its own, away from the text it's going into. But a page has only the first,
+and it's what's expected of a text field. SDL is told so with a hint (`SDL_IME_IMPLEMENTED_UI`).
+
+The systems differ in when they say it's over, so `window.c` and `window.js` see to it that programs needn't care:
+
+- **An empty `Composing` always comes before the `Text`** that came of it, once, and when the window loses the keyboard or
+  text input is turned off. One that ends nothing is left out.
+- **Keys pressed meanwhile don't come.** A Mac tells of them as well as giving them to the input method, and Enter would then
+  both settle a word and end the line.
+- **The caret is always in the text.** Some systems don't say where it is, and it's then at the end.
+
+In a locale that isn't UTF-8, X11 can't say what's composed, and passes SDL no text. SDL 3.4.22 crashes on that. So the hint
+is only given in one that is, and in others the input method shows it itself.
+
+Where the caret is comes from the program (`text_input_at`), since only it knows. In a page, the hidden `<textarea>` is put there.
+
+### 13. The pointer's shape is a window's, and hiding one isn't closing it
+
+SDL has one pointer for the whole program. Two windows would each have to set it again when the pointer comes in, so
+`window.c` does. The shapes are the system's, by SDL's numbers, which are CSS's names as well.
+
+`set_visible(false)` keeps everything, and a picture shown meanwhile is drawn when it's seen again. In a page it's the canvas's
+`display`, so the page closes up around it. Its size is then 0, which isn't told: a hidden window natively keeps its own.
+
 ## How it works
 
 - **`window.c`:** a table of windows with generations, as `sqlite.c` has of databases. Linked,
@@ -159,7 +186,7 @@ see [gfx.md](gfx.md).
 - `tests/programs/window_hidden.ds`: every event and key sent and read back, `is_down`, focus,
   size, what's shown, the clipboard, frames, and closed windows. `window_image_size.ds` and `window_no_size.ds`
   stop the program.
-- `window_calls_sdl` (`tests/programs.rs`): a stand-in for SDL (`tests/sdl/sdl3.c`) that writes
+- `window_calls_sdl` (`tests/programs.rs`; its locale is `C.UTF-8`, and once `C`): a stand-in for SDL (`tests/sdl/sdl3.c`) that writes
   down what it's called with and plays events. It checks each of SDL's events, two windows, the
   layout changed while a key is held, where an image is drawn, and the errors: no screen, an SDL
   that's too old, and another thread; and screens as a Mac's and X11's are at 200%. Then an SDL beside the program, one there that can't be
@@ -171,10 +198,13 @@ see [gfx.md](gfx.md).
   Firefox or Safari, nor on a phone.
 - By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: keys, modifiers, the number
   pad, text, clicks, the wheel, resizing, a request to close, two windows, and Ctrl-C; at 100%, 150% and 200% (`Xft.dpi`); and on a virtual Wayland one at 200% (Weston). Not on macOS.
+- By hand, with the same SDL on X11 and IBus: Korean composed in a program that writes down each event, and in `examples/todo`; the same in a
+  `C` locale, where SDL crashed before; and a window hidden, given another picture and shown again, seen from outside (`xwininfo`). In Chromium: composing in
+  a `ui` text input, where the input method's list would go, and the pointer over each widget. Not on Wayland or macOS.
 
 ## Later
 
-- Pictures on the clipboard, the cursor's shape, full screen, and hiding or holding the mouse.
+- Pictures on the clipboard, pointers of a program's own, full screen, and hiding or holding the mouse.
 - Drawing while a window is being resized, which on macOS holds up the loop.
 - Copying in Safari, which may only allow it while the key is being handled, and not at the next frame.
 - Bundling SDL, or having `ds` put it beside the program.

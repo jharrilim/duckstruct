@@ -57,6 +57,10 @@ checkboxes, sliders, text inputs, text of several lines and lists that scroll. T
     they're one paragraph. It's scrolled by what scrolls a list, and draws the lines in sight.
 14. **A place at a soft break is on the next line.** It's one place in the text and could be shown on either line.
     So End, and a click past the end, go to before the space the line was broken at.
+15. **What's being composed is only in how a text widget looks.** Its text, its steps for undoing and what it returns don't have
+    it until the input method is done. So a widget draws its text with that put in at the caret, and works on the text without it.
+16. **The pointer's shape is the last thing said about it in a frame,** as focus is: each widget it's over, or whose button is held,
+    says, and `end` tells the window only when it has another. A selection dragged out of a text input keeps the text cursor.
 
 15. **The caret goes by what `unicode` calls characters and words,** and is put where `font` says each is on the line. So
     a line that goes both ways needs nothing here but filling more than one stretch of what's selected. Left and right go by
@@ -105,7 +109,7 @@ memory.
 
 ## Later
 
-- The pointer's shape over text, which `window` can't change yet, and menus for copying and pasting.
+- Menus for copying and pasting.
 - Scrolling while a selection is dragged past the edge, and keeping the letters' pictures.
 - Going from right to left as a whole, with the buttons and boxes turned round too, for a program in Arabic or Hebrew.
 - Radio buttons, columns, menus, and images.
