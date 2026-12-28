@@ -34,7 +34,7 @@ Event::CloseRequested
 (Size { width: 800, height: 400 }, 1.5, Size { width: 1200, height: 600 })
 [Event::CloseRequested, Event::CloseRequested]
 [true, true]
-[Event::Composing { text: "に", caret: 1 }, Event::Composing { text: "にほ", caret: 2 }, Event::Composing { text: "", caret: 0 }, Event::Text { text: "日" }, Event::KeyUp { key: Key::Enter, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false } }, Event::Composing { text: "x", caret: 0 }, Event::Composing { text: "", caret: 0 }, Event::Focus { focused: false }, Event::Composing { text: "y", caret: 0 }]
+[Event::Composing { text: "に", caret: 1 }, Event::Composing { text: "にほ", caret: 2 }, Event::Composing { text: "", caret: 0 }, Event::Text { text: "日" }, Event::KeyUp { key: Key::Enter, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false } }, Event::Composing { text: "x", caret: 0 }, Event::Composing { text: "", caret: 0 }, Event::Focus { focused: false }, Event::Composing { text: "y", caret: 0 }, Event::PreferencesChanged { preferences: Preferences { dark: true, high_contrast: false, text_scale: 1 } }]
 [true, true, true, true]
 [Event::Composing { text: "", caret: 0 }]
 [true, false, true, true, true]
@@ -44,6 +44,8 @@ Event::CloseRequested
 [false, true, true]
 [true, false, true]
 Option::None
+Preferences { dark: false, high_contrast: false, text_scale: 1 }
+([Event::PreferencesChanged { preferences: Preferences { dark: true, high_contrast: false, text_scale: 1 } }], Preferences { dark: true, high_contrast: false, text_scale: 1 }, [], Preferences { dark: false, high_contrast: false, text_scale: 1 })
 --- SDL ---
 hint SDL_NO_SIGNAL_HANDLERS=1
 hint SDL_QUIT_ON_LAST_WINDOW_CLOSE=0

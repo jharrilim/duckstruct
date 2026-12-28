@@ -80,6 +80,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     leaf("__window_shown", || signature("n", 'b')),
     leaf("__window_shown_size", || signature("nn", 'n')),
     leaf("__window_size", || signature("nn", 'n')),
+    leaf("__window_preference", || signature("nn", 'n')),
     leaf("__window_title", || signature("ns", 'n')),
     leaf("__window_typing", || signature("nn", 'n')),
     leaf("__window_typing_at", || signature("nnnn", 'n')),

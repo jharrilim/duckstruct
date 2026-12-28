@@ -1,21 +1,23 @@
 // The list in a window: one frame of it, which draws every widget and says what each did.
 
-use ui::{ Ui }
+use ui::{ Ui, Theme }
 use window::{ Window, Event, Key, Modifiers }
 use list::{ List, Item, empty, typing, added, turned, without, left }
 use fonts::{ a_font }
 
 pub f frame(win: Window, ui: Ui, list: List): (Ui, List) {
-  let ui = ui.begin(win)
+  // As the user has their system set: dark or light, with more contrast or larger text.
+  let theme = Theme::preferred(win)
+  let ui = ui.set_theme(theme).begin(win)
   if ui.events().any(f(e) = e == Event::CloseRequested) { win.close() }
-  let (ui, list) = view(ui, list)
+  let (ui, list) = view(ui, list, theme.size)
   (ui.end(win), list)
 }
 
-f view(ui: Ui, list: List): (Ui, List) {
+f view(ui: Ui, list: List, size: f64): (Ui, List) {
   let ui = ui.heading("To do").begin_row()
   let (ui, typed) =
-    ui.text_input("new", list.typed, width=ui.available_width() - 70.0, hint="What's next?")
+    ui.text_input("new", list.typed, width=ui.available_width() - 4.4 * size, hint="What's next?")
   let (ui, add) = ui.button("Add")
   let list = typing(list, typed.text)
   let list = if add || typed.entered { added(list) } else { list }

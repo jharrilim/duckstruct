@@ -91,6 +91,7 @@ typedef union {
 
 enum {
   SDL_EVENT_QUIT = 0x100,
+  SDL_EVENT_SYSTEM_THEME_CHANGED = 0x108,
   SDL_EVENT_WINDOW_EXPOSED = 0x204,
   SDL_EVENT_WINDOW_RESIZED = 0x206,
   SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED = 0x207,
@@ -110,6 +111,7 @@ enum {
   SDL_EVENT_MOUSE_WHEEL = 0x403,
 };
 #define SDL_INIT_VIDEO 0x20u
+#define SDL_SYSTEM_THEME_DARK 2
 #define SDL_WINDOW_HIDDEN 0x8ull
 #define SDL_WINDOW_RESIZABLE 0x20ull
 #define SDL_WINDOW_HIGH_PIXEL_DENSITY 0x2000ull
@@ -141,6 +143,7 @@ enum {
   X(bool, GetWindowSizeInPixels, (SDL_Window *window, int *w, int *h)) \
   X(float, GetWindowPixelDensity, (SDL_Window *window)) \
   X(float, GetWindowDisplayScale, (SDL_Window *window)) \
+  X(int, GetSystemTheme, (void)) \
   X(uint32_t, GetPrimaryDisplay, (void)) \
   X(float, GetDisplayContentScale, (uint32_t display)) \
   X(bool, SetWindowTitle, (SDL_Window *window, const char *title)) \
@@ -197,6 +200,7 @@ enum kind {
   RESCALED,       /* scale */
   COMPOSING,      /* `text`; and where the caret is in it, or -1 for its end */
   ASKED,          /* what, and two numbers for it; `text` is the node's id, and a text for it (window.ds) */
+  PREFERENCES_CHANGED, /* the fields of `preferences` */
 };
 /* The shapes the pointer can have: SDL's numbers for the first of its own. */
 #define CURSORS 12
@@ -204,6 +208,10 @@ enum held { SHIFT = 1, CTRL = 2, ALT = 4, META = 8 };
 
 /* How big a window is, in the module's units and in pixels, and how many pixels are in a unit. */
 typedef struct { double w, h, scale, pixels_w, pixels_h; } measures;
+
+/* How the user has the system set: whether dark, whether with more contrast, and how much larger text is. SDL only
+ * knows the first. */
+typedef struct { double dark, high_contrast, text_scale; } preferences;
 
 #define FIELDS 5
 typedef struct {
@@ -233,6 +241,7 @@ typedef struct {
   double per_unit;
   measures size;   /* as of the events taken out */
   measures latest; /* as of those put in */
+  preferences preferred, latest_preferred; /* the same */
   event *queue; /* a ring */
   int64_t first, waiting, room;
   event now; /* what `next` took out last */
@@ -329,6 +338,7 @@ static double add(double w, double h, double scale) {
   slots[i].open = 1;
   slots[i].per_unit = 1;
   slots[i].size = slots[i].latest = sized(w, h, scale);
+  slots[i].preferred = slots[i].latest_preferred = (preferences){0, 0, 1};
   return (double)(slots[i].gen * MAX_SLOTS + i + 1);
 }
 
@@ -396,6 +406,8 @@ static measures measure(slot *s) {
   return now;
 }
 
+static double is_dark(void) { return sdl.GetSystemTheme() == SDL_SYSTEM_THEME_DARK; }
+
 double ds_window_open(const char *title, double w, double h, double resizable, double visible) {
   if (!start()) return 0;
   double handle = add(w, h, 1);
@@ -417,6 +429,7 @@ double ds_window_open(const char *title, double w, double h, double resizable, d
   }
   s->id = sdl.GetWindowID(s->window);
   s->size = s->latest = measure(s);
+  s->preferred.dark = s->latest_preferred.dark = is_dark();
   return handle;
 }
 
@@ -545,6 +558,16 @@ static void take(const SDL_Event *from) {
       if (slots[i].open && slots[i].window) put(&slots[i], CLOSE_REQUESTED);
     return;
   }
+  if (from->of.type == SDL_EVENT_SYSTEM_THEME_CHANGED) {
+    for (int64_t i = 0; i < slot_count; i++) {
+      slot *s = &slots[i];
+      if (!s->open || !s->window || s->latest_preferred.dark == is_dark()) continue;
+      s->latest_preferred.dark = is_dark();
+      event *e = put(s, PREFERENCES_CHANGED);
+      memcpy(e->fields, &s->latest_preferred, sizeof(preferences));
+    }
+    return;
+  }
   if (from->of.type < SDL_EVENT_WINDOW_EXPOSED || from->of.type > SDL_EVENT_MOUSE_WHEEL) return;
   slot *s = of_id(from->of.window);
   if (!s) return;
@@ -647,6 +670,7 @@ double ds_window_next(double handle) {
   event *e = &s->now;
   if (e->kind == KEY_DOWN || e->kind == KEY_UP) press(s, e);
   if (e->kind == FOCUS && !e->fields[0]) s->down_count = 0;
+  if (e->kind == PREFERENCES_CHANGED) memcpy(&s->preferred, e->fields, sizeof(preferences));
   if (e->size.scale > 0) s->size = e->size;
   else if (e->kind == RESIZED) s->size = sized(e->fields[0], e->fields[1], s->size.scale);
   else if (e->kind == RESCALED) s->size = sized(s->size.w, s->size.h, e->fields[0]);
@@ -805,6 +829,13 @@ double ds_window_size(double handle, double which) {
   const double parts[] = {s->size.w, s->size.h, s->size.scale, s->size.pixels_w, s->size.pixels_h};
   int i = (int)which;
   return i >= 0 && i < 5 ? parts[i] : 0;
+}
+
+/* One of its `preferences`, by its place in them. */
+double ds_window_preference(double handle, double which) {
+  slot *s = find(handle);
+  if (!s) return which == 2;
+  return which == 0 ? s->preferred.dark : which == 1 ? s->preferred.high_contrast : s->preferred.text_scale;
 }
 
 double ds_window_title(double handle, const char *title) {

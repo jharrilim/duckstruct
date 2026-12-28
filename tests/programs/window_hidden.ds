@@ -1,7 +1,7 @@
 // `window` (docs/design/window.md) with no screen, nor SDL: what's sent to a hidden window comes
 // back as what happened in it, in order, and what it's shown can be had. (`window_calls_sdl`, in
 // `tests/programs.rs`, has a stand-in for SDL.)
-use window::{ Window, Event, Key, Modifiers, Button, Cursor }
+use window::{ Window, Event, Key, Modifiers, Button, Cursor, Preferences }
 use gfx::{ Image }
 use math::{ Math }
 
@@ -131,3 +131,15 @@ let gone = Window::hidden(1, 1)
 gone.close()
 print([gone.set_cursor(Cursor::Hand), gone.set_visible(true), gone.is_visible(), gone.text_input_at(0, 0, 1)])
 print(gone.cursor())
+
+// How the user has their system set, which `send` says here: as of the events taken out, and each window's own.
+let win = Window::hidden(8, 8)
+print(win.preferences())
+let dark = Preferences { dark: true, high_contrast: false, text_scale: 1.5 }
+print([win.send(Event::PreferencesChanged { preferences: dark }), win.preferences() == dark])
+print((win.events(), win.preferences() == dark))
+win.send(Event::PreferencesChanged { preferences: Preferences { dark: false, high_contrast: true, text_scale: 0 } })
+print(win.events())
+print(win.preferences())
+print([Window::hidden(8, 8).preferences().dark, win.close()])
+print(win.preferences())

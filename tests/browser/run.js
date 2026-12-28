@@ -9,7 +9,7 @@
 // Nothing says when a page is done. So one is given until it has printed `out` (and its
 // errors are `errors` lines), and then a little longer for anything there shouldn't be, or until
 // `LIMIT` if it doesn't. One that prints `CLICK` is given a click, as a person's: a page may play
-// nothing before that.
+// nothing before that. One that prints `TURN` has the system set to a dark look with more contrast.
 //
 // The browser is spoken to over its debugging protocol, through a pipe, so that nothing has to
 // be installed but it and Node.
@@ -24,6 +24,7 @@ const path = require("node:path");
 const LIMIT = 30000;
 const LONGER = 50;
 const CLICK = "(click here)\n";
+const TURN = "(turn dark, with more contrast)\n";
 
 const [browser, jobsFile, resultsFile] = process.argv.slice(2);
 const { jobs, programs } = JSON.parse(fs.readFileSync(jobsFile, "utf8"));
@@ -182,6 +183,10 @@ async function run(chrome, n, origin) {
           const mouse = { type, x: 5, y: 5, button: "left", clickCount: 1 };
           chrome.send("Input.dispatchMouseEvent", mouse, sessionId).catch(() => {});
         }
+      }
+      if (line === TURN) {
+        const features = [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-contrast", value: "more" }];
+        chrome.send("Emulation.setEmulatedMedia", { features }, sessionId).catch(() => {});
       }
       more();
     } else if (method === "Runtime.exceptionThrown") {

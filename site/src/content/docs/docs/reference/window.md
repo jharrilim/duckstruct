@@ -57,6 +57,7 @@ play(win).await
 | [`Key`](#key) | A key of the keyboard. |
 | [`Modifiers`](#modifiers) | Which of Shift, Ctrl, Alt and the system's key were held. |
 | [`Node`](#node) | Something in the picture that a window shows, for those who can't see it. |
+| [`Preferences`](#preferences) | How the user has their system set, for what programs look like. |
 | [`Role`](#role) | What a node is, and how it is. |
 | [`Size`](#size) | How big a window is, without the title bar and the border around it. |
 | [`SystemWindow`](#systemwindow) | A window as its system has it. |
@@ -121,6 +122,7 @@ pub enum Event {
   Scroll { x: f64, y: f64, dx: f64, dy: f64, held: Modifiers },
   Resized { width: i32, height: i32 },
   Rescaled { scale: f64 },
+  PreferencesChanged { preferences: Preferences },
   Focus { focused: boolean },
   CloseRequested,
   Asked { id: string, what: Ask },
@@ -143,6 +145,7 @@ are from the top left corner, in the units of the window's [`Size`](#size).
 | `Scroll` | The wheel is turned: `dy` notches away from you (below 0, toward you), and `dx` to the right. A touchpad turns it by parts of a notch. |
 | `Resized` | The window has another size. |
 | `Rescaled` | The window has another [scale](#windowscale): it went to another screen, say. |
+| `PreferencesChanged` | The user has their system set to other [preferences](#preferences): a dark look, say. |
 | `Focus` | The window starts getting the keyboard's keys, or stops. |
 | `CloseRequested` | Someone asks to close the window, with its close button say. It stays open until the program [closes](#windowclose) it. |
 | `Asked` | Something other than the keyboard and the mouse asks for [`what`](#ask) to be done with the [node](#node) `id`, of those that [`describe`](#windowdescribe) was given. |
@@ -223,6 +226,18 @@ Something in the picture that a window shows, for those who can't see it. [`desc
 
 A screen reader says the `name`, and then what it is and how it is. One that keeps its `id` stays the same thing to it, whatever else of it changes. One with
 no size is out of sight, scrolled past say, and can be gone to all the same.
+
+### `Preferences`
+
+```duckstruct nocheck
+pub struct Preferences {
+  dark: boolean,            // light text on dark, rather than dark on light
+  high_contrast: boolean,   // for things to stand out more
+  text_scale: f64,          // how many times larger than usual text is to be: 1 is as usual
+}
+```
+
+How the user has their system set, for what programs look like. [`Window.preferences`](#windowpreferences) returns them.
 
 ### `Role`
 
@@ -496,6 +511,35 @@ f pixels(self): Size
 
 Returns how many pixels the window has across and down, as of the last [`events`](#windowevents). An image of this
 size is [shown](#windowshow) as it is, as sharp as the screen can be. See [Sizes](#sizes).
+
+#### `Window.preferences`
+
+```duckstruct nocheck
+f preferences(self): Preferences
+```
+
+Returns how the user has their [system set](#preferences), as of the last [`events`](#windowevents).
+
+`false` and 1 are for what isn't known, too:
+
+| | `dark` | `high_contrast` | `text_scale` |
+| --- | --- | --- | --- |
+| A native window | The system's | Not known | Not known |
+| In a page | The browser's | The browser's | The browser's size for text, as 1 for 16 pixels |
+
+When the user changes one, an [`Event::PreferencesChanged`](#event) comes. A [hidden window](#windowhidden) has what [`send`](#windowsend) gave it last in one.
+
+```duckstruct
+use window::{ Window, Event, Preferences }
+
+let win = Window::hidden(320, 240)
+print(win.preferences().dark)   // false
+win.send(Event::PreferencesChanged { preferences: Preferences { dark: true, high_contrast: false, text_scale: 1.25 } })
+let _ = win.events()
+print(win.preferences())        // Preferences { dark: true, high_contrast: false, text_scale: 1.25 }
+```
+
+[`ui`](../ui/#themepreferred) has a theme for them.
 
 #### `Window.scale`
 
@@ -824,6 +868,7 @@ pub f update(win: Window, seen: i32): i32 = {
 ### What it doesn't do yet
 
 - Telling a screen reader what's in a native window.
+- Knowing natively whether the user wants more contrast or larger text.
 - Pictures and files on the clipboard, pointers of a program's own, hiding the pointer, full screen and gamepads.
 
 ## See also

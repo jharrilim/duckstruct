@@ -33,6 +33,8 @@ Event::CloseRequested
 [false, true, true]
 [true, false, true]
 Option::None
+Preferences { dark: false, high_contrast: false, text_scale: 1 }
+([Event::PreferencesChanged { preferences: Preferences { dark: true, high_contrast: false, text_scale: 1 } }], Preferences { dark: true, high_contrast: false, text_scale: 1 }, [], Preferences { dark: false, high_contrast: false, text_scale: 1 })
 --- SDL ---
 init 20
 window 7 one 🦆 640x480 2020

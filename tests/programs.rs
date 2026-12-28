@@ -2785,6 +2785,8 @@ if args().length() > 0 { print(on_a_thread().await) } else {
       print([unseen.is_visible(), unseen.set_visible(true), unseen.is_visible()])
       print([win.close(), win.is_open(), other.is_open()])
       print(win.system())
+      print(other.preferences())
+      print((other.events(), other.preferences(), unseen.events(), win.preferences()))
     },
     Result::Err { error } => print(error.message()),
   }
@@ -2848,7 +2850,7 @@ if args().length() > 0 { print(on_a_thread().await) } else {
     first
       .lines()
       .filter(shown)
-      .take(44)
+      .take(46)
       .collect::<Vec<_>>()
       .join("\n")
   };

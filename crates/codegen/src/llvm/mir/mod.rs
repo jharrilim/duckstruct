@@ -951,6 +951,7 @@ pub(crate) enum WindowOp {
   Shown,
   ShownSize,
   Size,
+  Preference,
   Title,
   Typing,
   TypingAt,
@@ -971,7 +972,7 @@ pub(crate) enum WindowOp {
 }
 
 impl WindowOp {
-  const ALL: [WindowOp; 33] = [
+  const ALL: [WindowOp; 34] = [
     WindowOp::Open,
     WindowOp::Hidden,
     WindowOp::Why,
@@ -988,6 +989,7 @@ impl WindowOp {
     WindowOp::Shown,
     WindowOp::ShownSize,
     WindowOp::Size,
+    WindowOp::Preference,
     WindowOp::Title,
     WindowOp::Typing,
     WindowOp::TypingAt,
@@ -1032,6 +1034,7 @@ impl WindowOp {
       WindowOp::Shown => "shown",
       WindowOp::ShownSize => "shown_size",
       WindowOp::Size => "size",
+      WindowOp::Preference => "preference",
       WindowOp::Title => "title",
       WindowOp::Typing => "typing",
       WindowOp::TypingAt => "typing_at",
@@ -1068,6 +1071,7 @@ impl WindowOp {
       | WindowOp::Down
       | WindowOp::ShownSize
       | WindowOp::Size
+      | WindowOp::Preference
       | WindowOp::Typing
       | WindowOp::SetCursor
       | WindowOp::System

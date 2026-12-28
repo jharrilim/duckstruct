@@ -17,7 +17,7 @@ Duckstruct.Lib.Window =
   Duckstruct.Lib.Window ||
   (function () {
     var KEY_DOWN = 1, KEY_UP = 2, TEXT = 3, POINTER_MOVED = 4, POINTER_DOWN = 5, POINTER_UP = 6, SCROLL = 7;
-    var RESIZED = 8, FOCUS = 9, POINTER_LEFT = 11, RESCALED = 12, COMPOSING = 13, ASKED = 14;
+    var RESIZED = 8, FOCUS = 9, POINTER_LEFT = 11, RESCALED = 12, COMPOSING = 13, ASKED = 14, PREFERENCES_CHANGED = 15;
     // The pointer's shapes, in SDL's order, by CSS's names.
     var CURSORS = ["default", "text", "wait", "crosshair", "progress", "nwse-resize", "nesw-resize", "ew-resize", "ns-resize", "move", "not-allowed", "pointer"];
 
@@ -42,6 +42,8 @@ Duckstruct.Lib.Window =
         down: new Map(),
         size: size,
         latest: size,
+        preferred: [0, 0, 1],
+        latestPreferred: [0, 0, 1],
         shown: null,
         copied: "",
         described: "",
@@ -117,6 +119,21 @@ Duckstruct.Lib.Window =
       }
       if (e.shiftKey && e.key === "Insert") return false;
       return !typesText && !/^(F5|F11|F12|Dead|Unidentified)$/.test(e.key);
+    }
+
+    // ---- How the user has their system set ----
+
+    // Whether dark, whether with more contrast, and how many times larger text is than most browsers have it. (A system's own
+    // few colours, as Windows' contrast themes have, are for more contrast too.)
+    function preferences(s) {
+      var is = function (query) {
+        return matchMedia(query).matches;
+      };
+      return [
+        is("(prefers-color-scheme: dark)") ? 1 : 0,
+        is("(prefers-contrast: more)") || is("(forced-colors: active)") ? 1 : 0,
+        parseFloat(getComputedStyle(s.letters).fontSize) / 16 || 1,
+      ];
     }
 
     // ---- A window in the page ----
@@ -441,7 +458,10 @@ Duckstruct.Lib.Window =
       box.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;margin:0;opacity:0;resize:none;pointer-events:none;font-size:16px";
       var tree = document.createElement("div");
       tree.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;transform-origin:0 0";
-      canvas.after(tree, box);
+      // As large as the browser has text, when the page doesn't say. (Letters that are all as wide are smaller.)
+      var letters = document.createElement("div");
+      letters.style.cssText = "display:none;font:medium serif";
+      canvas.after(tree, box, letters);
 
       var handle = add(w, h, 1);
       var s = windows.get(handle);
@@ -452,6 +472,7 @@ Duckstruct.Lib.Window =
         // What's described: the elements by their nodes' ids, the one that has the keyboard, the text input that has, and what
         // `box` holds of that.
         tree: tree,
+        letters: letters,
         treeAt: "",
         nodes: new Map(),
         focus: null,
@@ -479,6 +500,7 @@ Duckstruct.Lib.Window =
       named(s, title);
       hide(s);
       s.size = s.latest = measure(s);
+      s.preferred = s.latestPreferred = preferences(s);
       listen(s);
       learn();
       if (!visible) {
@@ -711,6 +733,7 @@ Duckstruct.Lib.Window =
         s.sizes.disconnect();
         s.box.remove();
         s.tree.remove();
+        s.letters.remove();
         if (!s.given) s.canvas.remove();
         else {
           // It's as the page had it, for another window.
@@ -730,6 +753,10 @@ Duckstruct.Lib.Window =
       if (!s) return 0;
       if (s.canvas && s.visible && (s.moved || globalThis.devicePixelRatio !== s.latest.scale)) remeasure(s);
       if (s.canvas && s.visible) placeTree(s);
+      if (s.canvas) {
+        var now = preferences(s);
+        if (now.join() !== s.latestPreferred.join()) put(s, PREFERENCES_CHANGED, (s.latestPreferred = now));
+      }
       return s.queue.length;
     }
 
@@ -744,6 +771,7 @@ Duckstruct.Lib.Window =
         else s.down.set(e.place, e.fields[0]);
       }
       if (e.kind === FOCUS && !e.fields[0]) s.down.clear();
+      if (e.kind === PREFERENCES_CHANGED) s.preferred = e.fields;
       if (e.size) s.size = e.size;
       else if (e.kind === RESIZED) s.size = sized(e.fields[0], e.fields[1], s.size.scale);
       else if (e.kind === RESCALED) s.size = sized(s.size.w, s.size.h, e.fields[0]);
@@ -951,6 +979,10 @@ Duckstruct.Lib.Window =
         // (A closed window's scale is still one to divide by.)
         if (!s) return which === 2 ? 1 : 0;
         return [s.size.w, s.size.h, s.size.scale, s.size.pixelsW, s.size.pixelsH][which] || 0;
+      },
+      preference: function (handle, which) {
+        var s = windows.get(handle);
+        return s ? s.preferred[which] : which === 2 ? 1 : 0;
       },
       title: function (handle, title) {
         var s = windows.get(handle);

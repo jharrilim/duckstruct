@@ -1,0 +1,12 @@
+-- the theme
+([true, false, false, false], 20)
+([false, true, false, false], 25)
+([false, false, true, false], 20)
+([false, false, false, true], 40)
+-- turning
+true
+true
+true
+true
+true
+1b1e25

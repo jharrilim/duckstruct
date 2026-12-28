@@ -59,6 +59,14 @@ impl Theme {
     accent: Color::hex("#5a9ff0"),
     selection: Color::hex("#2b4d78"),
   }
+  // The one of these that's as the user has their system set, for `win`: light, dark or high contrast, with `size` made larger as
+  // they have text.
+  f preferred(win: Window, size: number = 16): Theme = {
+    let { dark, high_contrast, text_scale } = win.preferences()
+    let size = (size as f64) * text_scale
+    if high_contrast { Theme::high_contrast(size, dark) } else if dark { Theme::dark(size) } else { Theme::light(size) }
+  }
+
   // For those who need things to stand out more: black on white, or white on black.
   f high_contrast(size: number = 16, dark: boolean = false): Theme = if dark {
     Theme {
@@ -140,7 +148,7 @@ struct Line { from: i32, text: string, soft: boolean }
 struct Paragraph { text: string, length: i32, way: Direction, lines: [Line] }
 // A line of the whole text, from `from` up to `to`.
 struct Row { from: i32, to: i32, text: string, soft: boolean, way: Direction }
-struct Laid { text: string, width: f64, paragraphs: [Paragraph], rows: [Row] }
+struct Laid { text: string, size: f64, width: f64, paragraphs: [Paragraph], rows: [Row] }
 // A label's lines, at a size and in so much room, and which way each goes.
 struct Folded { size: f64, room: f64, lines: [(string, Direction)] }
 
@@ -175,6 +183,7 @@ pub opaque struct Ui {
   drawn: [Shape],
   drawn_pixels: (i32, i32),
   drawn_scale: f64,
+  drawn_on: Color,
   picture: Option<Image>,
   scaled: [Scaled],
   // What the window was told is in it, and what has the keyboard, for those who can't see it.
@@ -830,7 +839,7 @@ f __cut(ui: Ui, text: string, size: f64, width: f64): Paragraph = {
 }
 
 f __lay(ui: Ui, text: string, width: f64, was: Option<Laid>): Laid = match was {
-  Option::Some { value } => if value.width == width && value.text == text { value } else { __lay_again(ui, text, width, if value.width == width { value.paragraphs } else { [] }) },
+  Option::Some { value } => if value.width == width && value.size == ui.theme.size && value.text == text { value } else { __lay_again(ui, text, width, if value.width == width && value.size == ui.theme.size { value.paragraphs } else { [] }) },
   Option::None => __lay_again(ui, text, width, []),
 }
 
@@ -847,7 +856,7 @@ f __lay_again(ui: Ui, text: string, width: f64, was: [Paragraph]): Laid = {
     let rows = for l in p.lines |rows| |rows| rows.push(Row { from: at + l.from, to: at + l.from + l.text.length(), text: l.text, soft: l.soft, way: p.way })
     (rows, at + p.length + 1)
   }
-  Laid { text, width, paragraphs, rows }
+  Laid { text, size: ui.theme.size, width, paragraphs, rows }
 }
 
 // The line that `at` is on: one at a break is on the line after.
@@ -1056,7 +1065,7 @@ f __picture(ui: Ui): Image = {
   let (width, height) = ui.pixels
   let whole = f(): Image = __painted(ui, 0, height)
   match ui.picture {
-    Option::Some { value } => if ui.pixels != ui.drawn_pixels || ui.scale != ui.drawn_scale { whole() } else {
+    Option::Some { value } => if ui.pixels != ui.drawn_pixels || ui.scale != ui.drawn_scale || ui.theme.background != ui.drawn_on { whole() } else {
       let (from, to) = __changed(ui)
       if from >= to { value } else if from == 0 && to == height { whole() } else {
         let row = width * 4
@@ -1186,6 +1195,7 @@ impl Ui {
     drawn: [],
     drawn_pixels: (0, 0),
     drawn_scale: 0.0,
+    drawn_on: theme.background,
     picture: Option::None,
     scaled: [],
     said: [],
@@ -1223,6 +1233,9 @@ impl Ui {
 }
 
 impl Ui {
+  // The interface, looking like `theme` from the next widget on.
+  f set_theme(self, theme: Theme): Ui = Ui { ...self, theme }
+
   // Starts a frame, with what has happened in `win` since the last. Widgets go down the window
   // from its top.
   f begin(self, win: Window): Ui = {
@@ -1273,7 +1286,7 @@ impl Ui {
     if self.copied { win.set_clipboard(self.clipboard) }
     let at = self.next_typing_at
     let shapes = if self.over.length() == 0 { self.shapes } else { self.shapes + self.over }
-    let same = self.pixels == self.drawn_pixels && self.scale == self.drawn_scale && shapes == self.drawn
+    let same = self.pixels == self.drawn_pixels && self.scale == self.drawn_scale && self.theme.background == self.drawn_on && shapes == self.drawn
     let scaled = if same || !win.is_open() { self.scaled } else { __scaled(Ui { ...self, shapes }) }
     let picture = if !win.is_open() { Option::None } else if same { self.picture } else { Option::Some { value: __picture(Ui { ...self, shapes, scaled }) } }
     let focus = __tabbed(self)
@@ -1289,7 +1302,7 @@ impl Ui {
     }
     Ui {
       ...self, started: false, focus, held: self.next_held, typing: self.next_typing, typing_at: at, composing: if self.next_typing { self.composing } else { "" }, revealed: if focus == self.revealed { focus } else { "" },
-      drawn: shapes, drawn_pixels: self.pixels, drawn_scale: self.scale, picture, scaled, said: nodes, said_focus: node_focus, nodes: [], over_nodes: [], parts: [:], shapes: [], over: [], popup: self.next_popup, popup_events: [], events: self.events,
+      drawn: shapes, drawn_pixels: self.pixels, drawn_scale: self.scale, drawn_on: self.theme.background, picture, scaled, said: nodes, said_focus: node_focus, nodes: [], over_nodes: [], parts: [:], shapes: [], over: [], popup: self.next_popup, popup_events: [], events: self.events,
       clipboard: "", copied: false, kept: self.next_kept, next_kept: [:], widths: self.next_widths, next_widths: [:],
       folds: self.next_folds, next_folds: [:],
     }

@@ -52,6 +52,7 @@ static int width = 640, height = 480;
 static float moved_to = 1;
 static float setting(const char *name) { return getenv(name) ? strtof(getenv(name), NULL) : 1; }
 
+static bool turned;
 /* The `n`th event, or false where a call of `events` finds no more. */
 static bool nth(int n, uint8_t *event) {
   switch (n) {
@@ -96,6 +97,9 @@ static bool nth(int n, uint8_t *event) {
     case 36: COMPOSED("y", 0); return true;
     case 37: pointed = 8; EVENT(0x20c, 8); return true;
     case 38: pointed = 7; EVENT(0x20c, 7); return true;
+    case 39: return false;
+    case 40: turned = true; EVENT(0x108, 0); return true; /* the system's look */
+    case 41: EVENT(0x108, 0); return true; /* and again, with nothing changed */
     default: return false;
   }
 }
@@ -140,6 +144,8 @@ bool SDL_GetWindowSizeInPixels(int *window, int *w, int *h) {
   *h = (int)((float)height * SDL_GetWindowPixelDensity(window));
   return true;
 }
+/* It turns dark, or light with `SDL_DARK`. */
+int SDL_GetSystemTheme(void) { return (getenv("SDL_DARK") != NULL) != turned ? 2 : 1; }
 uint32_t SDL_GetPrimaryDisplay(void) { return 5; }
 float SDL_GetDisplayContentScale(uint32_t display) { return display == 5 ? setting("SDL_CONTENT") : 0; }
 bool SDL_SetWindowTitle(int *w, const char *title) { say("title %d %s", *w, title); return true; }

@@ -118,11 +118,7 @@ them.
 
 <img src="/duckstruct/ui/contrast.png" width="640" alt="The same to-do list twice: black on white, and white on black. Its buttons and checkboxes have black outlines in the first and white ones in the second, and the text input being typed into has a thick blue one in both.">
 
-Let people choose it, with larger text too:
-
-```duckstruct nocheck
-let theme = if app.high_contrast { Theme::high_contrast(app.text_size) } else { Theme::light(app.text_size) }
-```
+[`Theme::preferred`](#themepreferred) picks it for those who have their system set so.
 
 #### `Theme::light`
 
@@ -131,6 +127,20 @@ f light(size: number = 16): Theme
 ```
 
 Returns dark text on a light background.
+
+#### `Theme::preferred`
+
+```duckstruct nocheck
+f preferred(win: Window, size: number = 16): Theme
+```
+
+Returns the one of these themes that's as the user has their [system set](../window/#windowpreferences): light, dark or high contrast. `size` is made larger as they have text.
+
+Natively only a dark look is known, so let people choose the rest in the program. Set it before each frame, for the interface to turn when the system does:
+
+```duckstruct nocheck
+let ui = ui.set_theme(Theme::preferred(win)).begin(win)
+```
 
 ### `Typed`
 
@@ -420,6 +430,14 @@ let app = App { ...app, country }
 
 The list is over the rest of the window, and has the mouse and the keyboard while it's [open](#open-lists).
 
+#### `Ui.set_theme`
+
+```duckstruct nocheck
+f set_theme(self, theme: Theme): Ui
+```
+
+Returns the interface, looking like `theme` from the next widget on. What it holds, such as where the keyboard is and how far lists are scrolled, stays.
+
 #### `Ui.slider`
 
 ```duckstruct nocheck
@@ -620,7 +638,6 @@ was drawn is in [`shown`](../window/#windowshown).
 - Bold and coloured text, line numbers, and finding text.
 - Menus in menus, and a menu of the right button's.
 - Telling a screen reader what's in a native window.
-- Following the system's settings for contrast, a dark look and the size of text.
 
 ## See also
 
