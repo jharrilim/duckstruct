@@ -1621,6 +1621,33 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
         _ => e(builder.build_float_neg(f(v), ""))?.into(),
       }),
+      Op::Opaque(v) => {
+        // An instruction written by hand, which there's none of. (Those take registers of 32 bits or 64.)
+        let x = values[v].into_int_value();
+        let int_t = x.get_type();
+        let held = if int_t.get_bit_width() > 32 {
+          context.i64_type()
+        } else {
+          context.i32_type()
+        };
+        let x = e(builder.build_int_z_extend_or_bit_cast(x, held, ""))?;
+        let asm_t = held.fn_type(&[held.into()], false);
+        let asm = context.create_inline_asm(
+          asm_t,
+          String::new(),
+          "=r,0".into(),
+          false,
+          false,
+          None,
+          false,
+        );
+        let site = e(builder.build_indirect_call(asm_t, asm, &[x.into()], ""))?;
+        let inkwell::values::ValueKind::Basic(same) = site.try_as_basic_value() else {
+          return Err("MIR: opaque gave no number".to_string());
+        };
+        let same = same.into_int_value();
+        Some(e(builder.build_int_truncate_or_bit_cast(same, int_t, ""))?.into())
+      }
       Op::TopBit(v) => {
         let x = values[v].into_int_value();
         let (int_t, bits) = (x.get_type(), x.get_type().get_bit_width());

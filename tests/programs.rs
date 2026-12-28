@@ -2470,6 +2470,10 @@ fn loops_do_the_same_on_any_processor() {
     "totals_index",
     "totals_overflow",
     "totals_room",
+    "tables",
+    "tables_borrow",
+    "tables_out_of_range",
+    "tables_overflow",
   ];
   let programs: Vec<Program> = programs()
     .into_iter()

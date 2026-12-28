@@ -452,7 +452,7 @@ fn check_kinds(
       }
     }
     Op::Neg(v) => expect(*v, "a number", Kind::is_number),
-    Op::TopBit(v) => {
+    Op::TopBit(v) | Op::Opaque(v) => {
       expect(*v, "an integer", Kind::is_integer);
       if dest.and_then(kind) != kind(*v) {
         errors.push(format!("`{}` makes another kind", op));

@@ -1,0 +1,9 @@
+// Less than 0, of numbers that can't be.
+struct Input { zero: u16 }
+let input = Input::decode("{\"zero\": 0}")?
+
+f less(xs: [u16], by: u16): [u16] = for i in 0..xs.length() |xs| |xs| xs.set(i, xs[i] - by)
+// (Each is given an array that nothing else holds, or it would be copied.)
+f made(n: i32): [u16] = for i in 0..n { (i + 5) as u16 + input.zero }
+print(less(made(300), 5)[0])
+print(less(made(300), 6)[299])
