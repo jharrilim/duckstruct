@@ -285,8 +285,8 @@ text gets strings, one after the other. `to_csv` and `to_json_lines` make a stri
 
 What makes a large table slow is likely to be this again: many small strings, made in one order and kept or read in another.
 
-Two more came out of it: a number of up to 15 digits is a whole number divided by a power of ten, which rounds once, as `to_number` does and with much less work; and `to_text` checks the last few
-bytes of a text four times quicker if they're ASCII.
+Two more came out of it: a number of up to 15 digits is a whole number divided by a power of ten, which rounds once, as `to_number` does and with much less work; and checking that a
+short text is UTF-8 takes a third of the instructions if it's ASCII.
 
 ## Tests
 
