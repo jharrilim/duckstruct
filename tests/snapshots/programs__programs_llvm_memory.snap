@@ -68,7 +68,8 @@ crypto_passwords: live=0 allocations=3153 bytes=133821
 csv_hex_base32: live=0 allocations=1859 bytes=88379
 dataframe: live=0 allocations=1440 bytes=59273
 dataframe_groups: live=0 allocations=4377 bytes=188803
-dataframe_rows: live=0 allocations=1328 bytes=54961
+dataframe_joins: live=0 allocations=3100 bytes=148382
+dataframe_rows: live=0 allocations=1335 bytes=55941
 dataframe_structs: live=0 allocations=802 bytes=37589
 decimal_numbers: live=0 allocations=2294 bytes=84287
 declarations_before_called_functions: live=0 allocations=54 bytes=2117
@@ -247,6 +248,7 @@ method_named_like_a_variable: live=0 allocations=9 bytes=740
 method_on_unknown_result: live=0 allocations=0 bytes=0
 methods: live=0 allocations=0 bytes=0
 methods_beside: live=0 allocations=31 bytes=1221
+methods_beside_functions: live=0 allocations=40 bytes=1318
 methods_on_fields_in_impls: live=0 allocations=0 bytes=0
 methods_on_own_type: live=0 allocations=31 bytes=1572
 mime: live=0 allocations=730 bytes=35093
