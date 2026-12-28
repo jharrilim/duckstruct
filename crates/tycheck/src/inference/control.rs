@@ -422,13 +422,22 @@ impl TyCheck {
       );
       return self.ty_db.alloc(TypedExpr::Error);
     }
+    // `[]` says nothing of what its elements would be, but what it's declared to be does (a parameter
+    // given it, a `let`): the body is checked for one of those.
+    let nothing = iterable_ty.is_empty_array();
+    let declared = (nothing || !self.held.following)
+      .then(|| self.indexed_held(scope, iterable, iterable_typed))
+      .flatten();
+    let body_over = declared
+      .filter(|ty| nothing && matches!(ty, Ty::Array(_)) && !ty.has_unknown())
+      .unwrap_or_else(|| iterable_ty.clone());
     // With no starting value, the first element kept starts the accumulator: here, a
     // value of the elements' type, which isn't part of the loop that runs.
     let acc_init_typed = match acc_init {
       Some(i) => Some(self.infer_expr(scope, i, module_map)),
       None if from_first => Some(self.alloc_binding(
         &bind_name,
-        Self::join_element_types_for_iterable(&iterable_ty).deconst(),
+        Self::join_element_types_for_iterable(&body_over).deconst(),
       )),
       None => None,
     };
@@ -494,7 +503,7 @@ impl TyCheck {
         let (where_first, first) = self.infer_for_shaped_subexprs(
           scope,
           &bind_name,
-          &iterable_ty,
+          &body_over,
           fold_params,
           acc_init_typed,
           acc_ty.clone(),
@@ -613,7 +622,7 @@ impl TyCheck {
         let (where_shaped, body_shaped) = self.infer_for_shaped_subexprs(
           scope,
           &bind_name,
-          &iterable_ty,
+          &body_over,
           fold_params,
           acc_init_typed,
           acc_ty,
@@ -645,7 +654,7 @@ impl TyCheck {
         let (where_shaped, body_shaped) = this.infer_for_shaped_subexprs(
           scope,
           &bind_name,
-          &iterable_ty,
+          &body_over,
           fold_params,
           acc_init_typed,
           state,

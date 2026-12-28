@@ -401,10 +401,7 @@ impl DataFrame {
     let count = if names.length() == 0 { 1 } else { groups.firsts.length() }
     let keys = for name in names { self.column(name)?.__taken(groups.firsts) }
     let made = for a in aggregates {
-      match a.what {
-        __What::Rows => __full(__Values::I64 { all: __tally(groups.ids, [], count) }),
-        _ => __aggregate(a, self.column(a.column)?, groups.ids, count)?,
-      }
+      (a.work)(self, groups.ids, count)?
     }
     DataFrame { names: called, columns: keys + made, rows: count }
   }
@@ -492,67 +489,73 @@ impl DataFrame {
 }
 
 // What's worked out of each group's rows, and what that column is called: as the one it's of, if `called` is "".
-pub opaque struct Aggregate { what: __What, column: string, called: string }
-
-enum __What { Rows, Count, Sum, Mean, Median, Min, Max, Stddev, First, Last, DistinctCount }
+// It has the function that does it, not a name for it, so that a program has only those it uses.
+pub opaque struct Aggregate {
+  column: string,
+  called: string,
+  // Given the table, each row's group, and how many groups there are.
+  work: f(DataFrame, [i32], i32): Result<Column, DataFrameError>,
+}
 
 // How many rows there are.
 pub f rows(called: string = "rows"): Aggregate = Aggregate {
-  what: __What::Rows,
   column: "rows",
   called,
+  work: f(t, ids, count) = Result::Ok {
+    value: __full(__Values::I64 { all: __tally(ids, [], count) }),
+  },
 }
 // Of those that aren't missing `column`: how many there are, and so on.
 pub f count(column: string, called: string = ""): Aggregate = Aggregate {
-  what: __What::Count,
   column,
   called,
+  work: f(t, ids, count) = __count(column, t, ids, count),
 }
 pub f sum(column: string, called: string = ""): Aggregate = Aggregate {
-  what: __What::Sum,
   column,
   called,
+  work: f(t, ids, count) = __sum(column, t, ids, count),
 }
 pub f mean(column: string, called: string = ""): Aggregate = Aggregate {
-  what: __What::Mean,
   column,
   called,
+  work: f(t, ids, count) = __mean(column, t, ids, count),
 }
 pub f median(column: string, called: string = ""): Aggregate = Aggregate {
-  what: __What::Median,
   column,
   called,
+  work: f(t, ids, count) = __median(column, t, ids, count),
 }
 pub f min(column: string, called: string = ""): Aggregate = Aggregate {
-  what: __What::Min,
   column,
   called,
+  work: f(t, ids, count) = __extreme(column, t, ids, count, false),
 }
 pub f max(column: string, called: string = ""): Aggregate = Aggregate {
-  what: __What::Max,
   column,
   called,
+  work: f(t, ids, count) = __extreme(column, t, ids, count, true),
 }
 // The sample's.
 pub f stddev(column: string, called: string = ""): Aggregate = Aggregate {
-  what: __What::Stddev,
   column,
   called,
+  work: f(t, ids, count) = __stddev(column, t, ids, count),
 }
 pub f first(column: string, called: string = ""): Aggregate = Aggregate {
-  what: __What::First,
   column,
   called,
+  work: f(t, ids, count) = __first(column, t, ids, count),
 }
 pub f last(column: string, called: string = ""): Aggregate = Aggregate {
-  what: __What::Last,
   column,
   called,
+  work: f(t, ids, count) = __last(column, t, ids, count),
 }
 pub f distinct_count(column: string, called: string = ""): Aggregate = Aggregate {
-  what: __What::DistinctCount,
   column,
   called,
+  work: f(t, ids, count) = __distinct_count(column, t, ids, count),
 }
 
 // Numbers in the order of `texts`: there are often few different ones, and only those are compared.
@@ -652,101 +655,129 @@ f __tally(ids: [i32], there: [boolean], count: i32): [i64] {
   }
 }
 
-f __aggregate(
-  a: Aggregate,
-  column: Column,
+f __count(name: string, t: DataFrame, ids: [i32], count: i32): Result<Column, DataFrameError> {
+  let column = t.column(name)?
+  let there = column.there
+  __full(__Values::I64 { all: __tally(ids, there, count) })
+}
+
+f __sum(name: string, t: DataFrame, ids: [i32], count: i32): Result<Column, DataFrameError> {
+  let column = t.column(name)?
+  let there = column.there
+  match column.values {
+    __Values::I64 { all } => {
+      let none = for g in 0..count { 0i64 }
+      __full(__Values::I64 {
+        all: for i in 0..ids.length() |none| |sums| if there.length() == 0 || there[i] {
+          sums.set(ids[i], sums[ids[i]] + all[i])
+        } else {
+          sums
+        },
+      })
+    },
+    _ => __full(__Values::F64 { all: __sums(ids, __f64s(name, column)?, there, count) }),
+  }
+}
+
+f __mean(name: string, t: DataFrame, ids: [i32], count: i32): Result<Column, DataFrameError> {
+  let column = t.column(name)?
+  let there = column.there
+  let sums = __sums(ids, __f64s(name, column)?, there, count)
+  let counts = __tally(ids, there, count)
+  __column(
+    __Values::F64 {
+      all: for g in 0..count { if counts[g] == 0i64 { 0.0 } else { sums[g] / (counts[g] as f64) } },
+    },
+    for c in counts { c > 0i64 },
+  )
+}
+
+f __median(name: string, t: DataFrame, ids: [i32], count: i32): Result<Column, DataFrameError> {
+  let column = t.column(name)?
+  let there = column.there
+  let (starts, values) = __gathered(ids, __f64s(name, column)?, there, count)
+  __column(
+    __Values::F64 {
+      all: for g in 0..count {
+        if starts[g] == starts[g + 1] {
+          0.0
+        } else {
+          stats::median(values.slice(starts[g], starts[g + 1]))
+        }
+      },
+    },
+    for g in 0..count { starts[g + 1] > starts[g] },
+  )
+}
+
+// (One number alone says nothing of how a sample is spread.)
+f __stddev(name: string, t: DataFrame, ids: [i32], count: i32): Result<Column, DataFrameError> {
+  let column = t.column(name)?
+  let there = column.there
+  let (starts, values) = __gathered(ids, __f64s(name, column)?, there, count)
+  __column(
+    __Values::F64 {
+      all: for g in 0..count {
+        if starts[g + 1] - starts[g] < 2 {
+          0.0
+        } else {
+          stats::sample_stddev(values.slice(starts[g], starts[g + 1]))
+        }
+      },
+    },
+    for g in 0..count { starts[g + 1] - starts[g] > 1 },
+  )
+}
+
+// The greatest of each group if `most`, and otherwise the least.
+f __extreme(
+  name: string,
+  t: DataFrame,
+  ids: [i32],
+  count: i32,
+  most: boolean,
+): Result<Column, DataFrameError> {
+  let column = t.column(name)?
+  __picked(column, __best(name, column, ids, count, most)?)
+}
+
+f __first(name: string, t: DataFrame, ids: [i32], count: i32): Result<Column, DataFrameError> {
+  let column = t.column(name)?
+  let there = column.there
+  let none = for g in 0..count { 0 - 1 }
+  __picked(column, for i in 0..ids.length() |none| |at| if at[ids[i]] < 0
+    && (there.length() == 0 || there[i]) {
+    at.set(ids[i], i)
+  } else {
+    at
+  })
+}
+
+f __last(name: string, t: DataFrame, ids: [i32], count: i32): Result<Column, DataFrameError> {
+  let column = t.column(name)?
+  let there = column.there
+  let none = for g in 0..count { 0 - 1 }
+  __picked(column, for i in 0..ids.length() |none| |at| if there.length() == 0 || there[i] {
+    at.set(ids[i], i)
+  } else {
+    at
+  })
+}
+
+f __distinct_count(
+  name: string,
+  t: DataFrame,
   ids: [i32],
   count: i32,
 ): Result<Column, DataFrameError> {
+  let column = t.column(name)?
   let there = column.there
-  let name = a.column
-  match a.what {
-    __What::Rows => column,
-    __What::Count => __full(__Values::I64 { all: __tally(ids, there, count) }),
-    __What::Sum => match column.values {
-      __Values::I64 { all } => {
-        let none = for g in 0..count { 0i64 }
-        __full(__Values::I64 {
-          all: for i in 0..ids.length() |none| |sums| if there.length() == 0 || there[i] {
-            sums.set(ids[i], sums[ids[i]] + all[i])
-          } else {
-            sums
-          },
-        })
-      },
-      _ => __full(__Values::F64 { all: __sums(ids, __f64s(name, column)?, there, count) }),
-    },
-    __What::Mean => {
-      let sums = __sums(ids, __f64s(name, column)?, there, count)
-      let counts = __tally(ids, there, count)
-      __column(
-        __Values::F64 {
-          all: for g in 0..count {
-            if counts[g] == 0i64 { 0.0 } else { sums[g] / (counts[g] as f64) }
-          },
-        },
-        for c in counts { c > 0i64 },
-      )
-    },
-    __What::Median => {
-      let (starts, values) = __gathered(ids, __f64s(name, column)?, there, count)
-      __column(
-        __Values::F64 {
-          all: for g in 0..count {
-            if starts[g] == starts[g + 1] {
-              0.0
-            } else {
-              stats::median(values.slice(starts[g], starts[g + 1]))
-            }
-          },
-        },
-        for g in 0..count { starts[g + 1] > starts[g] },
-      )
-    },
-    // (One number alone says nothing of how a sample is spread.)
-    __What::Stddev => {
-      let (starts, values) = __gathered(ids, __f64s(name, column)?, there, count)
-      __column(
-        __Values::F64 {
-          all: for g in 0..count {
-            if starts[g + 1] - starts[g] < 2 {
-              0.0
-            } else {
-              stats::sample_stddev(values.slice(starts[g], starts[g + 1]))
-            }
-          },
-        },
-        for g in 0..count { starts[g + 1] - starts[g] > 1 },
-      )
-    },
-    __What::Min => __picked(column, __best(name, column, ids, count, false)?),
-    __What::Max => __picked(column, __best(name, column, ids, count, true)?),
-    __What::First => {
-      let none = for g in 0..count { 0 - 1 }
-      __picked(column, for i in 0..ids.length() |none| |at| if at[ids[i]] < 0
-        && (there.length() == 0 || there[i]) {
-        at.set(ids[i], i)
-      } else {
-        at
-      })
-    },
-    __What::Last => {
-      let none = for g in 0..count { 0 - 1 }
-      __picked(column, for i in 0..ids.length() |none| |at| if there.length() == 0 || there[i] {
-        at.set(ids[i], i)
-      } else {
-        at
-      })
-    },
-    __What::DistinctCount => {
-      let values = __column_groups(column)
-      let each = values.firsts.length() as i64
-      let pairs =
-        __numbered(for i in 0..ids.length() { (ids[i] as i64) * each + (values.ids[i] as i64) })
-      let some = for i in pairs.firsts where there.length() == 0 || there[i] { ids[i] }
-      __full(__Values::I64 { all: __tally(some, [], count) })
-    },
-  }
+  let values = __column_groups(column)
+  let each = values.firsts.length() as i64
+  let pairs =
+    __numbered(for i in 0..ids.length() { (ids[i] as i64) * each + (values.ids[i] as i64) })
+  let some = for i in pairs.firsts where there.length() == 0 || there[i] { ids[i] }
+  __full(__Values::I64 { all: __tally(some, [], count) })
 }
 
 // Each group's sum, with what each addition lost made up for at the end, as `stats::sum` does.

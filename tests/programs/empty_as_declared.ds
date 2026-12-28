@@ -1,0 +1,21 @@
+// A loop over `[]` is checked for what the array is declared to hold.
+struct Wrong { why: string }
+impl Error for Wrong { f message(self) = self.why }
+struct Job { work: f(i32): Result<i32, Wrong>, name: string }
+
+f all(jobs: [Job]): Result<[i32], Wrong> = {
+  let made = for job in jobs { (job.work)(1)? }
+  made
+}
+print(all([])?)
+print(all([Job { work: f(i) = Result::Ok { value: i + 1 }, name: "one" }])?)
+
+f each(given: [Result<i32, Wrong>]): Result<[i32], Wrong> = for r in given { r? }
+print(each([])?)
+
+// By a `let`, and with a state.
+let none: [Job] = []
+print(all(none)?)
+f sum(jobs: [Job]): Result<i32, Wrong> = for job in jobs |0| |sum| sum + (job.work)(sum)?
+print(sum(none)?)
+print(sum([])?)

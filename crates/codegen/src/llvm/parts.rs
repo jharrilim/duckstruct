@@ -31,6 +31,10 @@ use crate::OptLevel;
 /// it takes this much for one to be worth it.
 const PART: usize = 10_000;
 
+/// How many parts there can be of a quarter of that, as a small program has: most machines make this
+/// many at once, and its bitcode is quick to read. (More than that of so few are slower.)
+const FEW: usize = 4;
+
 /// The most parts. With more, the largest function is what's waited for.
 const MOST: usize = 8;
 
@@ -40,7 +44,8 @@ const STACK: usize = 8 << 20;
 
 /// How many parts to make a module of `instructions` in.
 fn count(instructions: usize, part: usize) -> usize {
-  (instructions / part).clamp(1, MOST)
+  let few = (instructions / (part / 4).max(1)).min(FEW);
+  (instructions / part).max(few).clamp(1, MOST)
 }
 
 /// Which of `parts` parts each function goes in, by how many instructions each has: runs of them,
@@ -208,8 +213,10 @@ mod tests {
   #[test]
   fn small_modules_are_one_part() {
     assert_eq!(count(0, 100), 1);
-    assert_eq!(count(199, 100), 1);
-    assert_eq!(count(200, 100), 2);
+    assert_eq!(count(49, 100), 1);
+    assert_eq!(count(50, 100), 2);
+    assert_eq!(count(499, 100), 4);
+    assert_eq!(count(500, 100), 5);
     assert_eq!(count(1_000_000, 100), MOST);
   }
 
