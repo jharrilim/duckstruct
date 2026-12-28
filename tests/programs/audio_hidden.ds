@@ -1,4 +1,5 @@
 // `audio`'s hidden speakers, whose time passes when they're told to, and silent ones.
+// memory-varies: silent speakers are waited for in real time.
 
 use audio::{ Sound, Speakers, Playing }
 
