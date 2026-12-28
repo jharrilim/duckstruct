@@ -140,6 +140,10 @@ it can't tell about:
   keeps the whole impl, and the checker checks all of it, which is little: it's what lets
   an error list the methods there are. The generated code hasn't the rest (see "Methods
   one by one in JavaScript").
+- An `impl` of a type's own functions and methods (`impl DataFrame { .. }`) is kept once its type is and a kept item has the name of one of
+  them in it, wherever. So a type with many can have them in blocks by what they're for, and a program pays for those it uses. A block with a `close`, `message`
+  or `to_string` always stays with its type, as the compiler calls those where they aren't written. What's left out is noted (`Database::left_out`), for
+  the messages that list what a type has.
 - `json` and `sqlite` are kept whole once a kept statement names a method the linker
   writes functions for (`Shape::from_json`, `Row::from_row`): those functions use the
   modules' items by name.

@@ -14,7 +14,10 @@
 //!   `use root::lib::shapes`) is a module's item.
 //! - What a module runs when it starts is kept: a `let` of anything but a function, and
 //!   any other statement that isn't an item.
-//! - An `impl` is kept with its type or its trait. One for a type that isn't the module's
+//! - An `impl` of a trait is kept with its type or its trait. One of a type's own functions
+//!   and methods (`impl Shape { .. }`) is kept once its type is and something kept has one of
+//!   their names in it, wherever: a block of what few programs use costs the others nothing.
+//!   (Unless the compiler calls one that isn't written: [`CALLED_UNWRITTEN`].) An impl for a type that isn't the module's
 //!   own is kept always, unless its trait is the module's own (`math`'s `impl Math for
 //!   number`): then it's kept once something kept names the trait, or calls a method of that
 //!   name (`x.sqrt()`), since a method call doesn't say which impl it reaches.
@@ -40,6 +43,8 @@ struct File<'a> {
   /// The impls of the module's own traits for types that aren't its own, by each method
   /// name they have: kept once something kept calls a method of that name.
   by_method: FxHashMap<String, Vec<usize>>,
+  /// Each impl of a type's own functions and methods that may be left out, and their names.
+  own: FxHashMap<usize, Vec<String>>,
   /// What each name the file's `use`s import stands for: a module and its item.
   imported: FxHashMap<String, (String, String)>,
   /// Modules a `use` imports everything of.
@@ -81,6 +86,9 @@ pub(crate) fn reached(
   }
   let mut reached_names: FxHashSet<(&str, String)> = FxHashSet::default();
   let mut called: FxHashSet<String> = FxHashSet::default();
+  // Every name in what's kept, and the impls whose type is reached that wait for one.
+  let mut mentioned: FxHashSet<String> = FxHashSet::default();
+  let mut waiting: FxHashMap<String, Vec<(&str, usize)>> = FxHashMap::default();
   let mut writes_functions = false;
   while let Some((at, i)) = work.pop() {
     let f = match at {
@@ -90,6 +98,18 @@ pub(crate) fn reached(
     let mut targets: Vec<(&str, String)> = Vec::new();
     let mut globs: Vec<&str> = f.globs.iter().map(String::as_str).collect();
     let (written, methods) = paths(&f.stmts[i]);
+    for name in written.iter().flatten().chain(&methods) {
+      if !mentioned.insert(name.clone()) {
+        continue;
+      }
+      for (module, j) in waiting.remove(name).into_iter().flatten() {
+        let k = keep.get_mut(module).expect("each file");
+        if !k[j] {
+          k[j] = true;
+          work.push((Some(module), j));
+        }
+      }
+    }
     for method in methods {
       if !called.insert(method.clone()) {
         continue;
@@ -122,6 +142,14 @@ pub(crate) fn reached(
       let found = found.chain(target.impls.get(&item)).flatten();
       let module = *files.get_key_value(module).expect("found").0;
       for &j in found {
+        if let Some(names) = target.own.get(&j) {
+          if !names.iter().any(|n| mentioned.contains(n)) {
+            for name in names {
+              waiting.entry(name.clone()).or_default().push((module, j));
+            }
+            continue;
+          }
+        }
         let k = keep.get_mut(module).expect("each file");
         if !k[j] {
           k[j] = true;
@@ -155,6 +183,7 @@ fn file<'a>(root: &ast::Root, imports: &'a Imports, linked: &FxHashSet<&str>) ->
     defines: FxHashMap::default(),
     impls: FxHashMap::default(),
     by_method: FxHashMap::default(),
+    own: FxHashMap::default(),
     imported: FxHashMap::default(),
     globs: Vec::new(),
     imports,
@@ -193,6 +222,13 @@ fn file<'a>(root: &ast::Root, imports: &'a Imports, linked: &FxHashSet<&str>) ->
       ast::Stmt::ImplDef(d) => {
         if let Some(ty) = named(d.target_type()) {
           f.impls.entry(ty).or_default().push(i);
+        }
+        if d.trait_name().is_none() {
+          let names = d.methods().filter_map(|m| m.function_def()?.name());
+          let names: Vec<String> = names.map(|t| t.text().to_string()).collect();
+          if !names.iter().any(|n| CALLED_UNWRITTEN.contains(&n.as_str())) {
+            f.own.insert(i, names);
+          }
         }
         None
       }
@@ -406,6 +442,10 @@ fn resolve<'f>(
   }
 }
 
+/// The methods the compiler calls where none is written: at the end of a `with let`, for an
+/// error nothing handles, and for a value in a string.
+const CALLED_UNWRITTEN: [&str; 3] = ["close", "message", "to_string"];
+
 /// Whether `method` is one the linker writes functions for (`Shape::from_json`).
 fn writes_for(method: &str) -> bool {
   crate::decode::METHODS.contains(&method)
@@ -469,6 +509,50 @@ pub f unused(x) = x
     );
     assert_eq!(problems, vec![]);
     assert_eq!(lowered(&db), vec!["shapes/square", "shapes/ring"]);
+  }
+
+  #[test]
+  fn an_impl_of_a_types_own_methods_is_lowered_once_one_is_named() {
+    let shapes = "
+pub struct Shape { size: number }
+impl Shape { f new(size) = Shape { size } }
+impl Shape { f area(self) = square(self.size) }
+impl Shape { f round(self) = self.halved() }
+impl Shape { f halved(self) = self.size / 2 }
+impl Shape { f close(self) = 0 }
+f square(x) = x * x
+";
+    let impls = |program: &str| {
+      let program = format!("use shapes::{{ Shape }}\nlet s = Shape::new(1)\n{program}");
+      let (db, problems) = linked(&program, &[("shapes", shapes)]);
+      assert_eq!(problems, vec![]);
+      let left_out = db.left_out.iter();
+      let left_out: Vec<String> = left_out
+        .map(|m| format!("{}.{} {}", m.ty, m.name, m.takes_self))
+        .collect();
+      (lowered(&db), left_out)
+    };
+    // `close` stays: `with let` calls it where it isn't written.
+    let (kept, left_out) = impls("print(1)");
+    assert!(!kept.contains(&"shapes/square".to_string()), "{kept:?}");
+    assert_eq!(
+      left_out,
+      [
+        "shapes/Shape.area true",
+        "shapes/Shape.round true",
+        "shapes/Shape.halved true"
+      ]
+    );
+    // What a kept one names is kept too, also one written before it.
+    assert_eq!(impls("print(s.round())").1, ["shapes/Shape.area true"]);
+    let (kept, left_out) = impls("print(s.area())");
+    assert!(kept.contains(&"shapes/square".to_string()), "{kept:?}");
+    assert_eq!(
+      left_out,
+      ["shapes/Shape.round true", "shapes/Shape.halved true"]
+    );
+    // Any use of the name will do, as the walk doesn't know what it's of.
+    assert_eq!(impls("let halved = 1").1.len(), 2);
   }
 
   #[test]

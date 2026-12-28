@@ -212,19 +212,18 @@ pub(crate) fn link_executable(
     .collect();
   modules.sort_unstable();
   modules.dedup();
-  let (mut sqlite, mut zlib) = (false, false);
+  let mut zlib = false;
   for module in modules {
     match module {
       "net" if needs.net => {
         runtime("net", net::RUNTIME_C);
         parts.threads = true;
       }
-      "sqlite" => {
-        runtime("sqlite", sqlite::RUNTIME_C);
-        sqlite = true;
-      }
       _ => {}
     }
+  }
+  if needs.sqlite {
+    runtime("sqlite", sqlite::RUNTIME_C);
   }
   if needs.window {
     runtime("window", window::RUNTIME_C);
@@ -307,7 +306,7 @@ pub(crate) fn link_executable(
   }
 
   parts.runtimes = runtimes;
-  if sqlite {
+  if needs.sqlite {
     let built = compiled(&sqlite_library(), compiler, &cache)?;
     parts.includes.push(built.dir);
     parts.objects.extend(built.objects);

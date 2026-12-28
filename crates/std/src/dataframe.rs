@@ -5,13 +5,18 @@
 
 use crate::registry::{BackendSet, ModuleDescriptor};
 
-const SOURCE: &str = include_str!("../ds/dataframe.ds");
+/// JavaScript's: all but what's of `sqlite`, which is native only.
+const JS_SOURCE: &str = include_str!("../ds/dataframe.ds");
+const SOURCE: &str = concat!(
+  include_str!("../ds/dataframe.ds"),
+  include_str!("../ds/dataframe.native.ds")
+);
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "dataframe",
   backends: BackendSet::ALL,
   source: SOURCE,
-  js_source: None,
+  js_source: Some(JS_SOURCE),
   globals: &[],
   externals: &[],
 };

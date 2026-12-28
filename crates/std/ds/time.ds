@@ -132,7 +132,7 @@ impl DateTime {
 
 f __leap(y: i32): boolean = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
 
-f __days_in(y: i32, m: i32): i32 =
+pub f __days_in(y: i32, m: i32): i32 =
   if m == 2 { if __leap(y) { 29 } else { 28 } }
   else if m == 4 || m == 6 || m == 9 || m == 11 { 30 }
   else { 31 }
@@ -162,7 +162,7 @@ let __RANGE = "a date and time must be from -271821-04-20T00:00Z to +275760-09-1
 f __out_of_range(t: f64): boolean = t < -8640000000000000.0 || t > 8640000000000000.0
 
 // The milliseconds a clock reading is, as if it were UTC.
-f __wall(year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32): f64 =
+pub f __wall(year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32): f64 =
   (__days_from_civil(year, month, day) as f64) * 86400000.0
     + ((hour * 3600000 + minute * 60000 + second * 1000 + millisecond) as f64)
 

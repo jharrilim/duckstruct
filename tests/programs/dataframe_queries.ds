@@ -1,0 +1,18 @@
+// skip-js: `sqlite` needs a native build
+// What a query gives, as a table.
+use sqlite::{ open }
+use dataframe::{ DataFrame, DataFrameError, Kind, sum }
+f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+let db = open(":memory:")?
+db.exec("create table sales (shop text, price real, count integer, open integer, at integer, whole real, raw blob);
+  insert into sales values ('Oslo', 2.5, 3, 1, 1704880800000, 4.0, x'00'), ('Bergen', 4, null, 0, 0, 5.0, x'01'), (null, null, -7, null, null, null, null)")?
+let t = DataFrame::from_rows(db.query("select shop, price, count, open, at, whole from sales", [])?)?
+print(t); print(t.schema())
+let typed = DataFrame::from_rows(db.query("select shop, open, at, whole from sales", [])?, types=["open": Kind::Boolean, "at": Kind::Time, "whole": Kind::F64])?
+print(typed); print(typed.schema())
+print(t.group_by([], [sum("price")])?)
+print(DataFrame::from_rows(db.query("select * from sales where price > 100", [])?)?.shape())
+print(why(DataFrame::from_rows(db.query("select shop, raw from sales", [])?)))
+print(why(DataFrame::from_rows(db.query("select shop, shop from sales", [])?)))
+print(why(DataFrame::from_rows(db.query("select 1 as a union all select 'x'", [])?)))
+print(why(DataFrame::from_rows(db.query("select shop from sales", [])?, types=["price": Kind::F64])))

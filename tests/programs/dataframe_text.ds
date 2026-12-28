@@ -1,0 +1,37 @@
+// Tables read from CSV and JSON lines and written as them: what each column is taken to hold, and what's wrong.
+use dataframe::{ DataFrame, DataFrameError, Column, Kind }
+let t = DataFrame::from_csv("shop,price,count,open,code,at,note\nOslo,4.00,3,true,007,2024-01-10T10:00:00.000Z,\n\"Bergen, W\",2.5,,false,12,,\n,1e-7,-9007199254740993,,1e5,1970-01-01T00:00:00.000Z,\n")?
+print(t)
+print(t.schema())
+print(t.to_csv())
+print(t.to_json_lines())
+print(DataFrame::from_json_lines(t.to_json_lines())?)
+f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+let same = DataFrame::from_csv(t.to_csv(), types=t.schema())?
+print(same.to_json_lines() == t.to_json_lines())
+// What isn't numbers, and what is.
+for text in ["1", "007", "-0", "+1", "1e5", "1e+5", "2.50", ".5", "5.", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "100000000000000000000", "12345678901234567890", "0.1234567890123456", "0.12345678901234567891", "NaN", "Infinity", "nan", "1,5", " 1", "1 ", "true", "True", "2024-01-10", "2024-01-10T10:00:00Z", "2024-01-10T10:00:00.000+01:00", "2024-13-10T10:00:00.000Z", "--1", "-", "1.2.3", "1e", "0x10"] {
+  let column = DataFrame::from_csv("a;b\n" + text + ";\n", separator=";")?.column("a")?
+  let kind = match column.kind() { Kind::F64 => "f64", Kind::I64 => "i64", Kind::Boolean => "boolean", Kind::String => "string", Kind::Time => "time" }
+  print("`" + text + "` " + kind + " " + DataFrame::new([("a", column)])?.to_json_lines().trim())
+}
+print(DataFrame::from_csv("a\n9007199254740993\n1.5\n")?.schema())
+let typed = DataFrame::from_csv("a,b,c,d,e\n007,+7,true,2024-01-10,1\n,,,,\n1e5,12,false,2024-01-10T10:00:00+01:00,\n", types=["a": Kind::F64, "b": Kind::I64, "c": Kind::Boolean, "d": Kind::Time, "e": Kind::String])?
+print(typed); print(typed.schema())
+print(why(DataFrame::from_csv("a,b\n1,2\n3\n")))
+print(why(DataFrame::from_csv("a,b\n1,\"2\n")))
+print(why(DataFrame::from_csv("a,a\n1,2\n")))
+print(why(DataFrame::from_csv("a,b\n1,2\n\n\"x\ny\",z\n", types=["a": Kind::I64])))
+print(why(DataFrame::from_csv("a\n1\n", types=["b": Kind::I64])))
+for text in ["", "a,b", "a\n\"\"\n"] { print(DataFrame::from_csv(text)?.shape()) }
+// JSON: other keys in each, large whole numbers, and what's inside another.
+let lines = DataFrame::from_json_lines("{\"id\": 9007199254740993, \"x\": 1, \"s\": \"a\"}\r\n\n{\"x\": 2.5, \"id\": -9223372036854775808, \"in\": {\"a\": [1, \"},\"]}}\n{\"s\": null, \"in\": [1], \"x\": 3, \"x\": 4, \"on\": true, \"at\": \"2024-01-10T10:00:00.000Z\"}")?
+print(lines); print(lines.schema())
+print(DataFrame::from_json_lines("{\"a\": \"5\"}\n{\"a\": \"6\"}")?.schema())
+print(DataFrame::from_json_lines("{\"a\": 5}\n{\"a\": \"6\"}", types=["a": Kind::String])?.strings("a")?)
+print(DataFrame::from_json_lines("{\"a\": 5, \"b\": 1, \"c\": 100000000000000000000}", types=["a": Kind::Time, "b": Kind::Boolean])?)
+for text in ["{\"a\": 1}\n{\"a\": \"b\"}", "{\"a\": 1}\n[1]", "\n{\"a\": 1,}", "{\"a\": 9007199254740993}\n{\"a\": 0.5}"] { print(why(DataFrame::from_json_lines(text))) }
+print(why(DataFrame::from_json_lines("{\"a\": 1.5}", types=["a": Kind::I64])))
+print(DataFrame::from_json_lines("")?.shape())
+print(DataFrame::new([("a\"b", Column::f64s([0.0 / 0.0, 1.0 / 0.0, -0.5]))])?.to_json_lines())
+print(DataFrame::new([("a", Column::f64s([0.0 / 0.0, 1.0 / 0.0, -0.5]))])?.to_csv(separator="\t"))

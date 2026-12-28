@@ -1,6 +1,6 @@
 # The `dataframe` module: tables with columns chosen by name
 
-Status: steps [1](#step-1-as-built), [2](#step-2-as-built), [3](#step-3-as-built) and [4](#step-4-as-built) are built. The measurements before that are of prototypes written in Duckstruct. Asked for in
+Status: steps [1](#step-1-as-built), [2](#step-2-as-built), [3](#step-3-as-built), [4](#step-4-as-built) and [5](#step-5-as-built) are built. The measurements before that are of prototypes written in Duckstruct. Asked for in
 [#69](https://github.com/jharrilim/duckstruct/issues/69).
 
 A program that knows its columns already has a table: `[Reading]`, an array of a struct, with `where`, `sort_by`, `group_by` and `join_by`,
@@ -100,7 +100,7 @@ of column. That's a lot of work for what taking `age` out first already gives.
 ### Reading CSV
 
 `csv` never guesses what a field is ([data-formats.md](data-formats.md#4-records-keeps-strings)), because `007` read as `7` loses something. A table of only strings is no use, though. So `from_csv` makes a column of numbers
-only if every field of it would be written back the same: `007`, `1e5` and `+1` leave it strings. An empty field is missing. `types=` says what a column is
+only if every field of it is one written plainly, that an `f64` or `i64` holds: `007`, `1e5` and `+1` leave it strings, and `4.00` doesn't. An empty field is missing. `types=` says what a column is
 instead of finding out, and then a field that doesn't fit is an error with its line.
 
 ## What it has
@@ -125,7 +125,7 @@ Each is a pull request that leaves something to use, with its tests and referenc
 2. **Built. `filter` and `with`,** and what's missing: `fill_missing`, `drop_missing`.
 3. **Built. Sorting and groups,** with the aggregates, `distinct` and `describe`.
 4. **Built. Joins and `concat`.**
-5. **CSV and JSON lines, and `sqlite`'s rows** on the native backend.
+5. **Built. CSV and JSON lines, and `sqlite`'s rows** on the native backend.
 6. **An example,** and a table in `bench/` against pandas and Polars, if Polars can be had there.
 
 After those the issue can be closed. Threads come later, if a measurement asks for them.
@@ -233,6 +233,35 @@ A program that joins two small tables compiles in 0.9 s, where one that only pri
 
 6,000 random joins gave what a loop within a loop does, row for row: by no key, one, two and three, with some missing or all, and with no rows. They found what the examples written by hand hadn't: a value
 that was missing already came back as 0 beside rows with no match.
+
+## Step 5, as built
+
+- **`4.00` is a number.** The plan had a column be numbers only if they'd be written back the same, which most files of prices wouldn't be. So the rule is about what might be lost: digits before the number
+  (`007`), a sign that says nothing (`+1`), more digits than fit, and a power without a sign (`1e5`, which could be a name).
+- **`types` is a `Map<string, Kind>`,** so `types=table.schema()` reads back what was written. A name in it that's no column is an error: it's most likely misspelled.
+- **A missing string and an empty one are the same in CSV.** Writing one of them as `""` would tell them apart here and nowhere else.
+- **A column of JSON with both numbers and strings is an error,** rather than all strings: it says at which line, and `types` can ask for strings.
+- **Whole numbers in JSON are read from the text,** as `json`'s are `f64`s: ids past 2^53 would come back changed.
+- **`from_rows` is in a file of its own,** `dataframe.native.ds`, that JavaScript isn't given, as it has no `sqlite`.
+
+It needed two things of the compiler:
+
+- **SQLite is linked by whether it's called,** as the other C runtimes were already, not by whether the module is there. Else every program with a table would have had to have it.
+- **An `impl` of a type's own methods is left out if the program names none of them** ([reachable-modules.md](reachable-modules.md#before-lowering)). Each method of `DataFrame` was checked for every program with a
+  table. A program that prints one took 0.51 s to compile before this step and 0.57 with it; now it's 0.49, and with the dev profile 0.11, from 0.14.
+
+100,000 rows, natively, in ms, best of 5 (pandas 3.0.5): a string, a whole number, a number and a boolean, and then a time too:
+
+| | Here | pandas |
+|---|--:|--:|
+| `from_csv` | 53 | 15 |
+| `to_csv` | 26 | 73 |
+| `from_json_lines` | 80 | 93 |
+| `to_json_lines` | 29 | 48 |
+| `from_csv`, with a column of times | 69 | 98 |
+| `to_csv`, with a column of times | 66 | 382 |
+
+pandas' reader makes numbers straight from the bytes, where `from_csv` makes a string of each field first.
 
 ## Tests
 

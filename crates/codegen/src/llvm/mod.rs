@@ -86,6 +86,9 @@ pub struct Needs {
   /// It compresses or decompresses, or takes a checksum (`compress.c`, over zlib): not
   /// every program using `compress` does, as tar needs none of it.
   pub compress: bool,
+  /// It runs a statement of SQLite's (`sqlite.c`): not every program with the `sqlite` module does, as
+  /// `dataframe` has it for its rows.
+  pub sqlite: bool,
   /// It uses big integers (`big.c`).
   pub big: bool,
   /// It opens windows (`window.c`), rather than only use `window`'s types.
@@ -699,6 +702,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         .any(|op| module::uses(module, &format!("ds_net_{}", op.name()))),
       crypto: crypto::functions().any(|f| module::uses(module, &f)),
       compress: compress::functions().any(|f| module::uses(module, &f)),
+      sqlite: sqlite::is_used(module),
       big: big::functions().any(|f| module::uses(module, &f)),
       window: module.get_function(window::BLOCK).is_some(),
       audio: module.get_function(audio::BLOCK).is_some(),
