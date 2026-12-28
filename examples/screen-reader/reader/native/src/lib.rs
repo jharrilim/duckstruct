@@ -27,8 +27,8 @@ enum Wanted {
   Changes = 2,
 }
 
-/// What's asked for, by `window.ds`'s kinds: 0 is a press, 1 the keyboard, 2 a slider's place and
-/// 3 text.
+/// What's asked for, by `window.ds`'s kinds: 0 is a press, 1 the keyboard, 2 a slider's place,
+/// 3 text and 4 what's selected.
 struct Asked {
   kind: i32,
   id: CString,
@@ -49,6 +49,8 @@ enum Known {
     length: usize,
     from: usize,
     to: usize,
+    /// Each line's run, and which character it starts at.
+    lines: Vec<(NodeId, usize)>,
   },
 }
 
@@ -101,6 +103,20 @@ impl ActionHandler for Handler {
         Some(ActionData::Value(text)),
         Known::Text { from, to, .. },
       ) => write(&text, from, to),
+      (
+        Action::SetTextSelection,
+        Some(ActionData::SetTextSelection(to)),
+        Known::Text { lines, .. },
+      ) => {
+        let place = |at: TextPosition| {
+          let line = lines.iter().find(|(n, _)| *n == at.node);
+          line.map(|(_, from)| (from + at.character_index) as f64)
+        };
+        let (Some(anchor), Some(caret)) = (place(to.anchor), place(to.focus)) else {
+          return;
+        };
+        (4, String::new(), anchor, caret)
+      }
       _ => return,
     };
     shared.asked.push_back(Asked {
@@ -139,7 +155,8 @@ impl Reader {
     n
   }
 
-  /// A text input's text, as a run for each line, and what's selected in it.
+  /// A text input's text, as a run for each line, and what's selected in it. Returns the runs, and
+  /// which character each starts at.
   fn runs(
     &mut self,
     id: &str,
@@ -148,7 +165,7 @@ impl Reader {
     text: &str,
     caret: usize,
     anchor: usize,
-  ) {
+  ) -> Vec<(NodeId, usize)> {
     let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
     // (After the last break there's a line with nothing in it.)
     if lines.is_empty() || text.ends_with('\n') {
@@ -156,6 +173,7 @@ impl Reader {
     }
     let last = lines.len() - 1;
     let (mut from, mut ends) = (0, [None, None]);
+    let mut starts = Vec::new();
     for (i, line) in lines.into_iter().enumerate() {
       let n = self.number(&format!("{id}\n\u{1}line {i}"));
       let lengths: Vec<u8> = line.chars().map(|c| c.len_utf8() as u8).collect();
@@ -168,6 +186,7 @@ impl Reader {
           });
         }
       }
+      starts.push((n, from));
       from += length;
       let mut run = Node::new(Role::TextRun);
       run.set_value(line);
@@ -179,6 +198,7 @@ impl Reader {
     if let [Some(anchor), Some(focus)] = ends {
       node.set_text_selection(TextSelection { anchor, focus });
     }
+    starts
   }
 }
 
@@ -373,12 +393,14 @@ pub unsafe extern "C" fn sr_node(
       }
       node.add_action(Action::SetValue);
       node.add_action(Action::ReplaceSelectedText);
+      node.add_action(Action::SetTextSelection);
+      let lines = r.runs(&id, n, &mut node, &text, caret, anchor);
       known = Known::Text {
         length: text.chars().count(),
         from: caret.min(anchor),
         to: caret.max(anchor),
+        lines,
       };
-      r.runs(&id, n, &mut node, &text, caret, anchor);
     }
     _ => {}
   }

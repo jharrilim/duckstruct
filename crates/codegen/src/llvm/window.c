@@ -3,7 +3,8 @@
  * into a program that uses `window`.
  *
  * - SDL 3 does what's different on each system. It's loaded when the first window is opened, by
- *   `sdl.c`, which goes before this.
+ *   `sdl.c`, which goes before this. What it doesn't know of the user's preferences is `preferences.c`'s,
+ *   between the two.
  * - Open windows are a table of slots. A handle is a slot's index plus 1, plus 65536
  *   times the slot's generation, which goes up each time the slot is freed: so 0 is never
  *   one, and a closed handle never names the window that takes its slot next.
@@ -110,6 +111,7 @@ enum {
   SDL_EVENT_MOUSE_WHEEL = 0x403,
 };
 #define SDL_INIT_VIDEO 0x20u
+#define SDL_SYSTEM_THEME_DARK 2
 #define SDL_WINDOW_HIDDEN 0x8ull
 #define SDL_WINDOW_RESIZABLE 0x20ull
 #define SDL_WINDOW_HIGH_PIXEL_DENSITY 0x2000ull
@@ -141,6 +143,7 @@ enum {
   X(bool, GetWindowSizeInPixels, (SDL_Window *window, int *w, int *h)) \
   X(float, GetWindowPixelDensity, (SDL_Window *window)) \
   X(float, GetWindowDisplayScale, (SDL_Window *window)) \
+  X(int, GetSystemTheme, (void)) \
   X(uint32_t, GetPrimaryDisplay, (void)) \
   X(float, GetDisplayContentScale, (uint32_t display)) \
   X(bool, SetWindowTitle, (SDL_Window *window, const char *title)) \
@@ -197,6 +200,7 @@ enum kind {
   RESCALED,       /* scale */
   COMPOSING,      /* `text`; and where the caret is in it, or -1 for its end */
   ASKED,          /* what, and two numbers for it; `text` is the node's id, and a text for it (window.ds) */
+  PREFERENCES_CHANGED, /* the fields of `preferences` */
 };
 /* The shapes the pointer can have: SDL's numbers for the first of its own. */
 #define CURSORS 12
@@ -204,6 +208,10 @@ enum held { SHIFT = 1, CTRL = 2, ALT = 4, META = 8 };
 
 /* How big a window is, in the module's units and in pixels, and how many pixels are in a unit. */
 typedef struct { double w, h, scale, pixels_w, pixels_h; } measures;
+
+/* How the user has the system set: whether dark, whether with more contrast, and how much larger text is. SDL only
+ * knows the first, and preferences.c the others. */
+typedef struct { double dark, high_contrast, text_scale; } preferences;
 
 #define FIELDS 5
 typedef struct {
@@ -231,8 +239,10 @@ typedef struct {
   int composing;    /* as of the events put in */
   int cursor;       /* the pointer's shape in it */
   double per_unit;
+  int has_text_scaled; /* on X11, where `per_unit` has how much larger text is in it */
   measures size;   /* as of the events taken out */
   measures latest; /* as of those put in */
+  preferences preferred, latest_preferred; /* the same */
   event *queue; /* a ring */
   int64_t first, waiting, room;
   event now; /* what `next` took out last */
@@ -293,6 +303,7 @@ static void at_exit(void) {
   close_all();
   if (started && on_first_thread()) {
     /* (`audio.c` may still have SDL open.) */
+    stop_wishing();
     sdl.QuitSubSystem(SDL_INIT_VIDEO);
     if (!sdl.WasInit(0)) sdl.Quit();
   }
@@ -329,6 +340,7 @@ static double add(double w, double h, double scale) {
   slots[i].open = 1;
   slots[i].per_unit = 1;
   slots[i].size = slots[i].latest = sized(w, h, scale);
+  slots[i].preferred = slots[i].latest_preferred = (preferences){0, 0, 1};
   return (double)(slots[i].gen * MAX_SLOTS + i + 1);
 }
 
@@ -396,6 +408,11 @@ static measures measure(slot *s) {
   return now;
 }
 
+static preferences preferences_now(slot *s) {
+  wishes also = wished();
+  return (preferences){sdl.GetSystemTheme() == SDL_SYSTEM_THEME_DARK, also.high_contrast, s->has_text_scaled ? 1 : also.text_scale};
+}
+
 double ds_window_open(const char *title, double w, double h, double resizable, double visible) {
   if (!start()) return 0;
   double handle = add(w, h, 1);
@@ -417,6 +434,9 @@ double ds_window_open(const char *title, double w, double h, double resizable, d
   }
   s->id = sdl.GetWindowID(s->window);
   s->size = s->latest = measure(s);
+  /* A desktop has X11 programs make text larger by what it says a screen's dots are, which SDL takes for its scale. */
+  s->has_text_scaled = sdl.GetNumberProperty(sdl.GetWindowProperties(s->window), "SDL.window.x11.window", 0) != 0;
+  s->preferred = s->latest_preferred = preferences_now(s);
   return handle;
 }
 
@@ -613,6 +633,11 @@ double ds_window_gather(double handle) {
   if (s->window) {
     SDL_Event from;
     while (sdl.PollEvent(&from)) take(&from);
+    preferences now = preferences_now(s);
+    if (memcmp(&now, &s->latest_preferred, sizeof now)) {
+      s->latest_preferred = now;
+      memcpy(put(s, PREFERENCES_CHANGED)->fields, &now, sizeof now);
+    }
   }
   return (double)s->waiting;
 }
@@ -647,6 +672,7 @@ double ds_window_next(double handle) {
   event *e = &s->now;
   if (e->kind == KEY_DOWN || e->kind == KEY_UP) press(s, e);
   if (e->kind == FOCUS && !e->fields[0]) s->down_count = 0;
+  if (e->kind == PREFERENCES_CHANGED) memcpy(&s->preferred, e->fields, sizeof(preferences));
   if (e->size.scale > 0) s->size = e->size;
   else if (e->kind == RESIZED) s->size = sized(e->fields[0], e->fields[1], s->size.scale);
   else if (e->kind == RESCALED) s->size = sized(s->size.w, s->size.h, e->fields[0]);
@@ -807,6 +833,13 @@ double ds_window_size(double handle, double which) {
   return i >= 0 && i < 5 ? parts[i] : 0;
 }
 
+/* One of its `preferences`, by its place in them. */
+double ds_window_preference(double handle, double which) {
+  slot *s = find(handle);
+  if (!s) return which == 2;
+  return which == 0 ? s->preferred.dark : which == 1 ? s->preferred.high_contrast : s->preferred.text_scale;
+}
+
 double ds_window_title(double handle, const char *title) {
   slot *s = find(handle);
   if (!s) return 0;
@@ -870,12 +903,6 @@ double ds_window_shown_size(double handle, double which) {
 }
 
 /* ---- Frames ---- */
-
-static double now_ms(void) {
-  struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
-  return (double)t.tv_sec * 1000.0 + (double)t.tv_nsec / 1000000.0;
-}
 
 /* How long a frame is, in milliseconds: the window's display's, or a 60th of a second. */
 static double period(slot *s) {

@@ -57,6 +57,7 @@ play(win).await
 | [`Key`](#key) | A key of the keyboard. |
 | [`Modifiers`](#modifiers) | Which of Shift, Ctrl, Alt and the system's key were held. |
 | [`Node`](#node) | Something in the picture that a window shows, for those who can't see it. |
+| [`Preferences`](#preferences) | How the user has their system set, for what programs look like. |
 | [`Role`](#role) | What a node is, and how it is. |
 | [`Size`](#size) | How big a window is, without the title bar and the border around it. |
 | [`SystemWindow`](#systemwindow) | A window as its system has it. |
@@ -73,6 +74,7 @@ pub enum Ask {
   Focus,                                       // have the keyboard go to it
   Slide { to: f64 },                           // put a slider there
   Write { from: i32, to: i32, text: string },  // put `text` in place of characters `from` up to `to`
+  Select { anchor: i32, caret: i32 },          // put the caret there, with what's from `anchor` to it selected
 }
 ```
 
@@ -121,6 +123,7 @@ pub enum Event {
   Scroll { x: f64, y: f64, dx: f64, dy: f64, held: Modifiers },
   Resized { width: i32, height: i32 },
   Rescaled { scale: f64 },
+  PreferencesChanged { preferences: Preferences },
   Focus { focused: boolean },
   CloseRequested,
   Asked { id: string, what: Ask },
@@ -143,6 +146,7 @@ are from the top left corner, in the units of the window's [`Size`](#size).
 | `Scroll` | The wheel is turned: `dy` notches away from you (below 0, toward you), and `dx` to the right. A touchpad turns it by parts of a notch. |
 | `Resized` | The window has another size. |
 | `Rescaled` | The window has another [scale](#windowscale): it went to another screen, say. |
+| `PreferencesChanged` | The user has their system set to other [preferences](#preferences): a dark look, say. |
 | `Focus` | The window starts getting the keyboard's keys, or stops. |
 | `CloseRequested` | Someone asks to close the window, with its close button say. It stays open until the program [closes](#windowclose) it. |
 | `Asked` | Something other than the keyboard and the mouse asks for [`what`](#ask) to be done with the [node](#node) `id`, of those that [`describe`](#windowdescribe) was given. |
@@ -223,6 +227,18 @@ Something in the picture that a window shows, for those who can't see it. [`desc
 
 A screen reader says the `name`, and then what it is and how it is. One that keeps its `id` stays the same thing to it, whatever else of it changes. One with
 no size is out of sight, scrolled past say, and can be gone to all the same.
+
+### `Preferences`
+
+```duckstruct nocheck
+pub struct Preferences {
+  dark: boolean,            // light text on dark, rather than dark on light
+  high_contrast: boolean,   // for things to stand out more
+  text_scale: f64,          // how many times larger than usual text is to be: 1 is as usual
+}
+```
+
+How the user has their system set, for what programs look like. [`Window.preferences`](#windowpreferences) returns them.
 
 ### `Role`
 
@@ -496,6 +512,39 @@ f pixels(self): Size
 
 Returns how many pixels the window has across and down, as of the last [`events`](#windowevents). An image of this
 size is [shown](#windowshow) as it is, as sharp as the screen can be. See [Sizes](#sizes).
+
+#### `Window.preferences`
+
+```duckstruct nocheck
+f preferences(self): Preferences
+```
+
+Returns how the user has their [system set](#preferences), as of the last [`events`](#windowevents).
+
+`false` and 1 are for what isn't known, too:
+
+| | `dark` | `high_contrast` | `text_scale` |
+| --- | --- | --- | --- |
+| On Linux | The desktop's | The desktop's | GNOME's, on Wayland |
+| On macOS | The system's | The system's | Not known |
+| In a page | The browser's | The browser's | The browser's size for text, as 1 for 16 pixels |
+
+On Linux it's what the desktop says by its portal (`xdg-desktop-portal`). In a window on X11, `text_scale` stays 1: a desktop that has larger text there has it in the window's
+[`scale`](#windowscale), which makes all that's in the window larger.
+
+When the user changes one, an [`Event::PreferencesChanged`](#event) comes. A [hidden window](#windowhidden) has what [`send`](#windowsend) gave it last in one.
+
+```duckstruct
+use window::{ Window, Event, Preferences }
+
+let win = Window::hidden(320, 240)
+print(win.preferences().dark)   // false
+win.send(Event::PreferencesChanged { preferences: Preferences { dark: true, high_contrast: false, text_scale: 1.25 } })
+let _ = win.events()
+print(win.preferences())        // Preferences { dark: true, high_contrast: false, text_scale: 1.25 }
+```
+
+[`ui`](../ui/#themepreferred) has a theme for them.
 
 #### `Window.scale`
 
@@ -792,7 +841,7 @@ that's for native programs [for a page](../../cli/#in-a-page) too.
   [`set_clipboard`](#windowset_clipboard) can return `true` before the browser has said no.
 - **What it [describes](#windowdescribe)** is elements over the canvas that aren't seen, with ARIA's roles. The browser's focus goes to the one that has the
   keyboard. For a text input that has it, that's the element that's typed into, which holds its text, so what a phone's keyboard or
-  another tool puts right there comes as `Ask::Write`.
+  another tool puts right there comes as `Ask::Write`, and a caret that a screen reader moves as `Ask::Select`.
 - **A finger** is the mouse, with its left button.
 - **Hiding the window** takes its canvas out of sight, and the space it had with it.
 - **There's no close button,** so `CloseRequested` never comes. Closing the window takes its canvas out of the page, or
@@ -824,6 +873,7 @@ pub f update(win: Window, seen: i32): i32 = {
 ### What it doesn't do yet
 
 - Telling a screen reader what's in a native window.
+- Knowing how large the user wants text on macOS.
 - Pictures and files on the clipboard, pointers of a program's own, hiding the pointer, full screen and gamepads.
 
 ## See also

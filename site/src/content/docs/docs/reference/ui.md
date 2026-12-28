@@ -84,16 +84,20 @@ pub struct Theme {
   faint: Color,       // a text input's hint
   button: Color,
   hover: Color,       // a button with the pointer over it
-  press: Color,       // a button that's held, and a list's bar
+  press: Color,       // a button that's held
   field: Color,       // what's typed into
-  border: Color,
+  border: Color,      // around fields and checkboxes, and a list's bar
   accent: Color,      // around what has the keyboard, a ticked checkbox, and a slider's line up to its knob
   selection: Color,
+  outline: Option<Color> = Option::None,   // around a button, when its own colour isn't enough to tell it by
 }
 ```
 
 How an interface looks: how large its text is, and its [colours](../gfx/#color). Change one by building
 on another: `Theme { ...Theme::dark(), accent: Color::hex("#1baf7a") }`.
+
+In those that `ui` has, whatever is read stands out from what's behind it by 4.5 to 1 or more, and the edges of fields and checkboxes by 3 to 1, as the
+[accessibility guidelines for the web](https://www.w3.org/TR/WCAG22/#contrast-minimum) ask. Keep to that in colours of your own.
 
 #### `Theme::dark`
 
@@ -103,6 +107,19 @@ f dark(size: number = 16): Theme
 
 Returns light text on a dark background.
 
+#### `Theme::high_contrast`
+
+```duckstruct nocheck
+f high_contrast(size: number = 16, dark: boolean = false): Theme
+```
+
+Returns black text on white, or with `dark` white on black, for people who need things to stand out more. All that's read stands out by 7 to 1 or more, and buttons have a line around
+them.
+
+<img src="/duckstruct/ui/contrast.png" width="640" alt="The same to-do list twice: black on white, and white on black. Its buttons and checkboxes have black outlines in the first and white ones in the second, and the text input being typed into has a thick blue one in both.">
+
+[`Theme::preferred`](#themepreferred) picks it for those who have their system set so.
+
 #### `Theme::light`
 
 ```duckstruct nocheck
@@ -110,6 +127,20 @@ f light(size: number = 16): Theme
 ```
 
 Returns dark text on a light background.
+
+#### `Theme::preferred`
+
+```duckstruct nocheck
+f preferred(win: Window, size: number = 16): Theme
+```
+
+Returns the one of these themes that's as the user has their [system set](../window/#windowpreferences): light, dark or high contrast. `size` is made larger as they have text.
+
+[Not every system says all of it](../window/#windowpreferences), so let people choose in the program too. Set it before each frame, for the interface to turn when the system does:
+
+```duckstruct nocheck
+let ui = ui.set_theme(Theme::preferred(win)).begin(win)
+```
 
 ### `Typed`
 
@@ -398,6 +429,14 @@ let app = App { ...app, country }
 ```
 
 The list is over the rest of the window, and has the mouse and the keyboard while it's [open](#open-lists).
+
+#### `Ui.set_theme`
+
+```duckstruct nocheck
+f set_theme(self, theme: Theme): Ui
+```
+
+Returns the interface, looking like `theme` from the next widget on. What it holds, such as where the keyboard is and how far lists are scrolled, stays.
 
 #### `Ui.slider`
 

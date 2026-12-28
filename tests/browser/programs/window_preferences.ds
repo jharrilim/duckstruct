@@ -1,0 +1,20 @@
+// How the browser is set, in a page: `Window.preferences`, and the event for when that's changed.
+use window::{ Window, Event }
+
+let win = Window::open("Set", 40, 30)?
+let _ = win.events()
+print(win.preferences())
+print("(turn dark, with more contrast)")
+// (One of the two may be seen before the other.)
+let last = f(events: [Event], was: Option<Event>): Option<Event> = for e in events |was| |was| match e {
+  Event::PreferencesChanged => Option::Some { value: e },
+  _ => was,
+}
+let told: Option<Event> = Option::None
+let told = while !(win.preferences().dark && win.preferences().high_contrast) |told| |told| {
+  win.next_frame().await
+  last(win.events(), told)
+}
+print(told)
+win.close()
+print(win.preferences())

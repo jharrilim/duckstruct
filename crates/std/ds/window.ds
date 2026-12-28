@@ -83,6 +83,8 @@ pub enum Event {
   Resized { width: i32, height: i32 },
   // It's on a screen with another scale now, or its screen's was changed: see `scale()`.
   Rescaled { scale: f64 },
+  // The user has their system set otherwise now: see `preferences()`.
+  PreferencesChanged { preferences: Preferences },
   // The keyboard's keys go to this window now, or no longer do.
   Focus { focused: boolean },
   // The window's close button was pressed, say. It stays open until `close()`.
@@ -90,6 +92,16 @@ pub enum Event {
   // Something other than the keyboard and the mouse asks for `what` to be done with the node `id`, of those that `describe` was
   // given: a screen reader, say.
   Asked { id: string, what: Ask },
+}
+
+// How the user has their system set, or their browser, for what programs look like.
+pub struct Preferences {
+  // Light text on dark, rather than dark on light.
+  dark: boolean,
+  // For things to stand out more.
+  high_contrast: boolean,
+  // How many times larger than usual text is to be: 1 is as usual.
+  text_scale: f64,
 }
 
 // What can be asked of a node.
@@ -101,6 +113,8 @@ pub enum Ask {
   Slide { to: f64 },
   // Puts `text` in place of characters `from` up to `to` of a text input.
   Write { from: i32, to: i32, text: string },
+  // Has a text input's caret go to `caret`, with what's from the character `anchor` to it selected: nothing, when they're the same.
+  Select { anchor: i32, caret: i32 },
 }
 
 // Something in the picture that a window shows, for those who can't see it: a screen reader says what it is, what it's called and how it is.
@@ -242,6 +256,13 @@ impl Window {
   // How many pixels it has, as of the last `events()`: an image of this size is shown as it is.
   f pixels(self): Size = Size { width: __window_size(self.handle, 3) as i32, height: __window_size(self.handle, 4) as i32 }
 
+  // How the user has their system set, as of the last `events()`. In a hidden window it's as `send` last had it. What the system
+  // doesn't say is as usual.
+  f preferences(self): Preferences = {
+    let part = f(i: number): f64 = __window_preference(self.handle, i) as f64
+    __preferences(part(0), part(1), part(2))
+  }
+
   // Whether it's still open: until `close()`.
   f is_open(self): boolean = __window_is_open(self.handle) == 1
 
@@ -321,6 +342,9 @@ impl Window {
   }
 }
 
+f __preferences(dark: f64, high_contrast: f64, text_scale: f64): Preferences =
+  Preferences { dark: dark == 1.0, high_contrast: high_contrast == 1.0, text_scale: if text_scale > 0.0 { text_scale } else { 1.0 } }
+
 f __number(on: boolean): number = if on { 1 } else { 0 }
 
 f __cursor_code(cursor: Cursor): number = match __cursors.find(f(c) = c.1 == cursor) { Option::Some { value } => value.0, Option::None => 0 }
@@ -354,9 +378,11 @@ f __event(w: number, kind: number): Option<Event> = {
     let end = if end < 0 { text.length() } else { end }
     let what = at(0)
     let ask = if what == 1.0 { Ask::Focus } else if what == 2.0 { Ask::Slide { to: at(1) } }
-      else if what == 3.0 { Ask::Write { from: at(1) as i32, to: at(2) as i32, text: text.slice(end + 1, text.length()) } } else { Ask::Press }
+      else if what == 3.0 { Ask::Write { from: at(1) as i32, to: at(2) as i32, text: text.slice(end + 1, text.length()) } }
+      else if what == 4.0 { Ask::Select { anchor: at(1) as i32, caret: at(2) as i32 } } else { Ask::Press }
     Option::Some { value: Event::Asked { id: text.slice(0, end), what: ask } }
   }
+  else if kind == 15 { Option::Some { value: Event::PreferencesChanged { preferences: __preferences(at(0), at(1), at(2)) } } }
   else { Option::None }
 }
 
@@ -376,6 +402,7 @@ f __send(w: number, event: Event): number = {
     Event::CloseRequested => put(10, 0, 0, 0, 0, 0),
     Event::PointerLeft => put(11, 0, 0, 0, 0, 0),
     Event::Rescaled { scale } => put(12, scale, 0, 0, 0, 0),
+    Event::PreferencesChanged { preferences } => put(15, __number(preferences.dark), __number(preferences.high_contrast), preferences.text_scale, 0, 0),
     Event::Asked { id, what } => {
       let ask = f(what: number, a: f64, b: f64, text: string): number = __window_send(w, 14, what, a, b, 0, 0, __plain(id) + __between() + text)
       match what {
@@ -383,6 +410,7 @@ f __send(w: number, event: Event): number = {
         Ask::Focus => ask(1, 0.0, 0.0, ""),
         Ask::Slide { to } => ask(2, to, 0.0, ""),
         Ask::Write { from, to, text } => ask(3, from as f64, to as f64, text),
+        Ask::Select { anchor, caret } => ask(4, anchor as f64, caret as f64, ""),
       }
     },
   }

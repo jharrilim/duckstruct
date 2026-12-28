@@ -20,6 +20,7 @@ use super::Kind;
 pub const RUNTIME_C: &str = concat!(
   "#define RUNTIME \"window\"\n#define NEEDS \"windows\"\n",
   include_str!("sdl.c"),
+  include_str!("preferences.c"),
   include_str!("window.c")
 );
 

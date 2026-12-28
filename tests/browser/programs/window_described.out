@@ -20,6 +20,13 @@ Event::Asked { id: "name", what: Ask::Write { from: 2, to: 2, text: "!" } }
 Event::Asked { id: "name", what: Ask::Write { from: 3, to: 3, text: "," } }
 Event::Asked { id: "name", what: Ask::Write { from: 6, to: 7, text: "o" } }
 ("one, too", 1, 1)
+-- where it was
+-- the caret put after the duck, and then some selected, both ways
+Event::Asked { id: "name", what: Ask::Select { anchor: 2, caret: 2 } }
+Event::Asked { id: "name", what: Ask::Select { anchor: 1, caret: 3 } }
+Event::Asked { id: "name", what: Ask::Select { anchor: 3, caret: 1 } }
+-- as the program has it
+("a🦆cd", 1, 4)
 (true, ("", 0, 0), Option::Some { value: "true" }, 0)
 true
 ((false, 0, false), Size { width: 30, height: 20 }, Option::None)

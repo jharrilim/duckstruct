@@ -17,7 +17,7 @@ Duckstruct.Lib.Window =
   Duckstruct.Lib.Window ||
   (function () {
     var KEY_DOWN = 1, KEY_UP = 2, TEXT = 3, POINTER_MOVED = 4, POINTER_DOWN = 5, POINTER_UP = 6, SCROLL = 7;
-    var RESIZED = 8, FOCUS = 9, POINTER_LEFT = 11, RESCALED = 12, COMPOSING = 13, ASKED = 14;
+    var RESIZED = 8, FOCUS = 9, POINTER_LEFT = 11, RESCALED = 12, COMPOSING = 13, ASKED = 14, PREFERENCES_CHANGED = 15;
     // The pointer's shapes, in SDL's order, by CSS's names.
     var CURSORS = ["default", "text", "wait", "crosshair", "progress", "nwse-resize", "nesw-resize", "ew-resize", "ns-resize", "move", "not-allowed", "pointer"];
 
@@ -42,6 +42,8 @@ Duckstruct.Lib.Window =
         down: new Map(),
         size: size,
         latest: size,
+        preferred: [0, 0, 1],
+        latestPreferred: [0, 0, 1],
         shown: null,
         copied: "",
         described: "",
@@ -117,6 +119,21 @@ Duckstruct.Lib.Window =
       }
       if (e.shiftKey && e.key === "Insert") return false;
       return !typesText && !/^(F5|F11|F12|Dead|Unidentified)$/.test(e.key);
+    }
+
+    // ---- How the user has their system set ----
+
+    // Whether dark, whether with more contrast, and how many times larger text is than most browsers have it. (A system's own
+    // few colours, as Windows' contrast themes have, are for more contrast too.)
+    function preferences(s) {
+      var is = function (query) {
+        return matchMedia(query).matches;
+      };
+      return [
+        is("(prefers-color-scheme: dark)") ? 1 : 0,
+        is("(prefers-contrast: more)") || is("(forced-colors: active)") ? 1 : 0,
+        parseFloat(getComputedStyle(s.letters).fontSize) / 16 || 1,
+      ];
     }
 
     // ---- A window in the page ----
@@ -203,7 +220,7 @@ Duckstruct.Lib.Window =
       "", "heading", "img", "button", "checkbox", "radiogroup", "radio", "combobox", "listbox", "option", "button", "menu", "menuitem", "slider", "textbox",
     ];
     var SLIDER = 13, TEXT_INPUT = 14;
-    var PRESS = 0, ASK_FOCUS = 1, SLIDE = 2, WRITE = 3;
+    var PRESS = 0, ASK_FOCUS = 1, SLIDE = 2, WRITE = 3, SELECT = 4;
 
     function ask(s, id, what, a, b, text) {
       put(s, ASKED, [what, a || 0, b || 0], { text: id + "\x1f" + (text || "") });
@@ -376,16 +393,37 @@ Duckstruct.Lib.Window =
     function lengthOf(text) {
       return Array.from(text).length;
     }
+    // What's selected in it, and whether the caret is at the start of that.
+    function selection(s) {
+      var from = s.box.selectionStart, to = s.box.selectionEnd;
+      return { from: from, to: to, back: from !== to && s.box.selectionDirection === "backward" };
+    }
+    function isSame(a, b) {
+      return a.from === b.from && a.to === b.to && a.back === b.back;
+    }
+    // Asks for what's selected in it, if something else than the program has moved that. Whether it did.
+    function selected(s) {
+      var held = s.held;
+      var now = selection(s);
+      if (!s.field || held.id !== s.field[1] || s.composes || document.activeElement !== s.box || s.box.value !== held.text || isSame(now, held)) return false;
+      s.held = Object.assign({}, held, now);
+      var a = lengthOf(held.text.slice(0, now.from)), b = lengthOf(held.text.slice(0, now.to));
+      if (now.back) ask(s, held.id, SELECT, b, a);
+      else ask(s, held.id, SELECT, a, b);
+      return true;
+    }
     // Has it hold the program's text and what's selected, once the program has had all that was typed.
     function fill(s) {
       if (s.composes || s.queue.some(function (e) { return e.kind === TEXT || e.kind === ASKED || e.kind === KEY_DOWN; })) return;
+      // (The browser may not have said so yet.)
+      if (selected(s)) return;
       var text = s.field ? s.field[9] : "";
       var caret = s.field ? unitsTo(text, +s.field[10]) : 0;
       var anchor = s.field ? unitsTo(text, +s.field[11]) : 0;
       if (s.box.value !== text) s.box.value = text;
-      var from = Math.min(caret, anchor), to = Math.max(caret, anchor);
-      if (s.box.selectionStart !== from || s.box.selectionEnd !== to) s.box.setSelectionRange(from, to, caret < anchor ? "backward" : "forward");
-      s.held = { text: text, from: from, to: to };
+      var held = { id: s.field ? s.field[1] : "", text: text, from: Math.min(caret, anchor), to: Math.max(caret, anchor), back: caret < anchor };
+      if (!isSame(selection(s), held)) s.box.setSelectionRange(held.from, held.to, held.back ? "backward" : "forward");
+      s.held = held;
     }
 
     function open(title, w, h, resizable, visible) {
@@ -441,7 +479,10 @@ Duckstruct.Lib.Window =
       box.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;margin:0;opacity:0;resize:none;pointer-events:none;font-size:16px";
       var tree = document.createElement("div");
       tree.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;transform-origin:0 0";
-      canvas.after(tree, box);
+      // As large as the browser has text, when the page doesn't say. (Letters that are all as wide are smaller.)
+      var letters = document.createElement("div");
+      letters.style.cssText = "display:none;font:medium serif";
+      canvas.after(tree, box, letters);
 
       var handle = add(w, h, 1);
       var s = windows.get(handle);
@@ -452,13 +493,14 @@ Duckstruct.Lib.Window =
         // What's described: the elements by their nodes' ids, the one that has the keyboard, the text input that has, and what
         // `box` holds of that.
         tree: tree,
+        letters: letters,
         treeAt: "",
         nodes: new Map(),
         focus: null,
         moving: false,
         arranging: false,
         field: null,
-        held: { text: "", from: 0, to: 0 },
+        held: { id: "", text: "", from: 0, to: 0, back: false },
         composes: false,
         given: !!given,
         tabs: tabs,
@@ -479,6 +521,7 @@ Duckstruct.Lib.Window =
       named(s, title);
       hide(s);
       s.size = s.latest = measure(s);
+      s.preferred = s.latestPreferred = preferences(s);
       listen(s);
       learn();
       if (!visible) {
@@ -647,8 +690,13 @@ Duckstruct.Lib.Window =
         }
         if (!s.field) now = "";
         if (s.box.value !== now) s.box.value = now;
-        s.held = { text: now, from: s.box.selectionStart, to: s.box.selectionEnd };
+        s.held = Object.assign({ id: held.id, text: now }, selection(s));
       };
+      // The program has the caret and what's selected. When they're anywhere else here, a screen reader or a phone put them
+      // there: no key does, nor the mouse.
+      on(document, "selectionchange", function () {
+        selected(s);
+      });
       // (The program does that itself.)
       on(s.box, "cut", function (e) {
         e.preventDefault();
@@ -711,6 +759,7 @@ Duckstruct.Lib.Window =
         s.sizes.disconnect();
         s.box.remove();
         s.tree.remove();
+        s.letters.remove();
         if (!s.given) s.canvas.remove();
         else {
           // It's as the page had it, for another window.
@@ -730,6 +779,10 @@ Duckstruct.Lib.Window =
       if (!s) return 0;
       if (s.canvas && s.visible && (s.moved || globalThis.devicePixelRatio !== s.latest.scale)) remeasure(s);
       if (s.canvas && s.visible) placeTree(s);
+      if (s.canvas) {
+        var now = preferences(s);
+        if (now.join() !== s.latestPreferred.join()) put(s, PREFERENCES_CHANGED, (s.latestPreferred = now));
+      }
       return s.queue.length;
     }
 
@@ -744,6 +797,7 @@ Duckstruct.Lib.Window =
         else s.down.set(e.place, e.fields[0]);
       }
       if (e.kind === FOCUS && !e.fields[0]) s.down.clear();
+      if (e.kind === PREFERENCES_CHANGED) s.preferred = e.fields;
       if (e.size) s.size = e.size;
       else if (e.kind === RESIZED) s.size = sized(e.fields[0], e.fields[1], s.size.scale);
       else if (e.kind === RESCALED) s.size = sized(s.size.w, s.size.h, e.fields[0]);
@@ -784,6 +838,8 @@ Duckstruct.Lib.Window =
       try {
         done = document.execCommand("copy");
       } catch (e) {}
+      s.box.value = s.held.text;
+      s.box.setSelectionRange(s.held.from, s.held.to, s.held.back ? "backward" : "forward");
       if (was && was !== s.box && was.focus) was.focus({ preventScroll: true });
       s.moving = false;
       fill(s);
@@ -951,6 +1007,10 @@ Duckstruct.Lib.Window =
         // (A closed window's scale is still one to divide by.)
         if (!s) return which === 2 ? 1 : 0;
         return [s.size.w, s.size.h, s.size.scale, s.size.pixelsW, s.size.pixelsH][which] || 0;
+      },
+      preference: function (handle, which) {
+        var s = windows.get(handle);
+        return s ? s.preferred[which] : which === 2 ? 1 : 0;
       },
       title: function (handle, title) {
         var s = windows.get(handle);

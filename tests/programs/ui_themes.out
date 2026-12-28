@@ -1,0 +1,59 @@
+-- light
+text on the background: 14.2
+text in a field: 15.5
+text that's selected: 10.4
+a button's text: 11.8
+with the pointer over it: 10.5
+and held: 8.7
+a hint: 6.6
+with the pointer over it: 4.5
+a field's edge: 3.4
+and inside: 3.7
+what has the keyboard: 4
+and in a field: 4.4
+and at a button: 3.3
+-- dark
+text on the background: 13.8
+text in a field: 15.3
+text that's selected: 7.1
+a button's text: 9.9
+with the pointer over it: 8.2
+and held: 11.2
+a hint: 8.5
+with the pointer over it: 4.6
+a field's edge: 3.7
+and inside: 4
+what has the keyboard: 6
+and in a field: 6.7
+and at a button: 4.3
+-- high contrast
+text on the background: 21
+text in a field: 21
+text that's selected: 7
+a button's text: 21
+with the pointer over it: 16.2
+and held: 12.5
+a hint: 9.4
+with the pointer over it: 7.2
+a field's edge: 21
+and inside: 21
+what has the keyboard: 5.2
+and in a field: 5.2
+and at a button: 5.2
+[true, true, true]
+-- high contrast, dark
+text on the background: 21
+text in a field: 21
+text that's selected: 7
+a button's text: 21
+with the pointer over it: 13.5
+and held: 8.8
+a hint: 12
+with the pointer over it: 7.7
+a field's edge: 21
+and inside: 21
+what has the keyboard: 6.3
+and in a field: 6.3
+and at a button: 6.3
+[true, true, true]
+(true, 20)

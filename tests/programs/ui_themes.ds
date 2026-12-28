@@ -1,0 +1,50 @@
+// How well what's in each of `ui`'s themes stands out, as WCAG 2.2 measures it: from 1 to 1, the same, to 21 to 1, black on white.
+use gfx::{ Color }
+use math::{ Math }
+use ui::{ Theme }
+
+// How light a colour is, as the eye has it.
+f light(c: Color): f64 = {
+  let part = f(v: f64): f64 = if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).pow(2.4) }
+  0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b)
+}
+f ratio(a: Color, b: Color): f64 = {
+  let (a, b) = (light(a), light(b))
+  (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+// `text` is what everything that's read is to have at least, and `hint` a hint.
+f check(name: string, t: Theme, text: f64, hint: f64) = {
+  let pairs = [
+    ("text on the background", t.text, t.background, text),
+    ("text in a field", t.text, t.field, text),
+    ("text that's selected", t.text, t.selection, text),
+    ("a button's text", t.text, t.button, text),
+    ("with the pointer over it", t.text, t.hover, text),
+    ("and held", t.text, t.press, text),
+    ("a hint", t.faint, t.field, hint),
+    ("with the pointer over it", t.faint, t.hover, hint),
+    ("a field's edge", t.border, t.background, 3.0),
+    ("and inside", t.border, t.field, 3.0),
+    ("what has the keyboard", t.accent, t.background, 3.0),
+    ("and in a field", t.accent, t.field, 3.0),
+    ("and at a button", t.accent, t.button, 3.0),
+  ]
+  print("-- " + name)
+  for (what, on, behind, least) in pairs {
+    let has = ratio(on, behind)
+    print("${what}: ${(has * 10.0).floor() / 10.0}${if has >= least { "" } else { ", and it should be ${least}" }}")
+  }
+}
+
+check("light", Theme::light(), 7.0, 4.5)
+check("dark", Theme::dark(), 7.0, 4.5)
+for dark in [false, true] {
+  let t = Theme::high_contrast(dark=dark)
+  check(if dark { "high contrast, dark" } else { "high contrast" }, t, 7.0, 7.0)
+  // There's nothing else to tell a button by, nor what's selected (3 is the most there can be, with text on it at 7 of the 21). And the
+  // line around what has the keyboard isn't the edge's.
+  let line = match t.outline { Option::Some { value } => value, Option::None => t.button }
+  print([ratio(line, t.background) >= 7.0, ratio(t.selection, t.field) >= 2.9, ratio(t.accent, t.border) >= 3.0])
+}
+print((Theme::light().outline == Option::None, Theme::high_contrast(20).size))

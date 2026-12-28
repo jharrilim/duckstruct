@@ -68,6 +68,14 @@ f tests(face: Font): boolean = {
   asks("past the text", empty, [[ask("name", Ask::Write { from: -4, to: 90, text: "ok" })]])
   asks("undone", Form { ...empty, name: "one" }, [[ask("name", Ask::Write { from: 0, to: 3, text: "two" })], [Event::KeyDown { key: Key::Char { c: "z" }, held: Modifiers { ...Modifiers::none(), ctrl: true }, repeat: false }]])
   asks("several lines", empty, [[ask("notes", Ask::Write { from: 1, to: 1, text: "\nc" })]])
+  // Where the caret goes shows by what's typed next.
+  let more = Form { ...empty, name: "one two", notes: "ab\ncd\nef" }
+  asks("the caret moved", more, [[ask("name", Ask::Select { anchor: 3, caret: 3 })], [Event::Text { text: "!" }]])
+  asks("some selected, from its end", more, [[ask("name", Ask::Select { anchor: 7, caret: 4 }), Event::Text { text: "2" }]])
+  asks("all of it, and past both ends", more, [[ask("name", Ask::Select { anchor: -9, caret: 90 }), Event::Text { text: "3" }]])
+  asks("across lines", more, [[ask("notes", Ask::Select { anchor: 1, caret: 7 })], [Event::Text { text: "-" }]])
+  asks("and on by a key", more, [[ask("notes", Ask::Select { anchor: 4, caret: 4 })], [k(Key::Down), Event::Text { text: "!" }]])
+  asks("a button, which has none", empty, [[ask("add", Ask::Select { anchor: 0, caret: 1 })]])
   asks("one that isn't there", empty, [[ask("nobody", Ask::Press)]])
 
   print("-- lists")

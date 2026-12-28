@@ -81,6 +81,13 @@ selects, menus, sliders, text inputs, text of several lines, images, columns and
     they're read right without a word more. A `name` is for the rest. An image without one isn't mentioned, since "image" alone says nothing.
 23. **An open list is said last, as it's drawn last,** and the keyboard is on the option that's lit. Radio buttons are one stop for Tab, and
     the keyboard is on the one that's chosen.
+24. **The themes are measured.** `tests/programs/ui_themes.ds` works out how far each pair of colours that's seen together stands apart, by WCAG 2.2: 4.5 to 1 for hints, 3
+    for the edge of a field and the line around what has the keyboard, and 7 for other text, and for all text in high contrast. Buttons in the light and dark themes are told by their text, which
+    WCAG allows, and in high contrast by an `outline`. Its `accent` is a middle blue, as that stands out from both the black and the white next to it, where yellow on black would be lost beside white.
+
+25. **A program asks for the user's theme.** `Theme::preferred(win)` picks one by what `window` says, and `set_theme` puts it on, before each frame if it's to follow the system. An
+    interface doesn't do that by itself, as many have colours of their own beside the theme's. Turning keeps all else there is: lines are cut again when the size of text has changed, and
+    all is painted again when the background has.
 
 15. **The caret goes by what `unicode` calls characters and words,** and is put where `font` says each is on the line. So
     a line that goes both ways needs nothing here but filling more than one stretch of what's selected. Left and right go by
@@ -126,6 +133,8 @@ What's said for screen readers takes 0.4 to 0.7 ms more for 100 of the rows abov
   and that painting only what's changed comes to the same; `ui_scripts.ds`: accents, words, and Arabic; `ui_unended_row.ds` and
   `ui_slider_ends.ds` stop the program.
 - `tests/programs/ui_choices.ds`: radio buttons, selects, menus, columns and images; `ui_past_columns.ds` stops the program.
+- `tests/programs/ui_themes.ds`: how far the themes' colours stand apart.
+- `tests/programs/ui_preferences.ds`: the theme for each of the user's preferences, and that turning to another while a window is open comes to the same as starting with it.
 - `tests/programs/ui_described.ds`: what each widget is said to be, what each does when it's asked, open lists, and what's out of sight.
 - `examples/todo` has its own.
 - By hand, with SDL 3.4.22 on a virtual X11 display, with `xdotool`: `examples/todo`, typed into, scrolled, selected
@@ -143,5 +152,4 @@ What's said for screen readers takes 0.4 to 0.7 ms more for 100 of the rows abov
 - Lists that only go through the rows in sight.
 - Screen readers natively: a package over AccessKit, or each system's own interface, by what `window` has for one. `examples/screen-reader` is a trial of the first, on Linux.
 - With a screen reader: finding widgets by touch on a phone, a list as a list, and saying a slider's value as the program would, "50%" say.
-- A theme with more contrast, and following the system's settings for that and for the size of text.
 - Doing without the picture in a page: its own elements.

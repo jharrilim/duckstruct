@@ -26,19 +26,23 @@ pub struct Theme {
   // What has the keyboard, and the text that's selected.
   accent: Color,
   selection: Color,
+  // The line around a button, where its own colour isn't enough to tell it by.
+  outline: Option<Color> = Option::None,
 }
 
+// (What's to be read is told from what's behind it by at least 4.5 to 1, and what shows where a widget is by 3 to 1, as WCAG has
+// it: tests/programs/ui_themes.ds.)
 impl Theme {
   f light(size: number = 16): Theme = Theme {
     size: size as f64,
     background: Color::hex("#f6f5f2"),
     text: Color::hex("#1f2430"),
-    faint: Color::hex("#8b909c"),
+    faint: Color::hex("#585c68"),
     button: Color::hex("#e3e1db"),
     hover: Color::hex("#d8d5cd"),
     press: Color::hex("#c6c2b8"),
     field: Color::hex("#ffffff"),
-    border: Color::hex("#c4c1b9"),
+    border: Color::hex("#87847b"),
     accent: Color::hex("#2a78d6"),
     selection: Color::hex("#bcd7f7"),
   }
@@ -46,14 +50,54 @@ impl Theme {
     size: size as f64,
     background: Color::hex("#1b1e25"),
     text: Color::hex("#e8eaf0"),
-    faint: Color::hex("#7f8696"),
+    faint: Color::hex("#abb1bf"),
     button: Color::hex("#323742"),
     hover: Color::hex("#3d4350"),
     press: Color::hex("#2a2e38"),
     field: Color::hex("#12141a"),
-    border: Color::hex("#454b59"),
+    border: Color::hex("#6f7788"),
     accent: Color::hex("#5a9ff0"),
     selection: Color::hex("#2b4d78"),
+  }
+  // The one of these that's as the user has their system set, for `win`: light, dark or high contrast, with `size` made larger as
+  // they have text.
+  f preferred(win: Window, size: number = 16): Theme = {
+    let { dark, high_contrast, text_scale } = win.preferences()
+    let size = (size as f64) * text_scale
+    if high_contrast { Theme::high_contrast(size, dark) } else if dark { Theme::dark(size) } else { Theme::light(size) }
+  }
+
+  // For those who need things to stand out more: black on white, or white on black.
+  f high_contrast(size: number = 16, dark: boolean = false): Theme = if dark {
+    Theme {
+      size: size as f64,
+      background: Color::hex("#000000"),
+      text: Color::hex("#ffffff"),
+      faint: Color::hex("#c4c4c4"),
+      button: Color::hex("#000000"),
+      hover: Color::hex("#2e2e2e"),
+      press: Color::hex("#4a4a4a"),
+      field: Color::hex("#000000"),
+      border: Color::hex("#ffffff"),
+      accent: Color::hex("#2f8cff"),
+      selection: Color::hex("#0957ae"),
+      outline: Option::Some { value: Color::hex("#ffffff") },
+    }
+  } else {
+    Theme {
+      size: size as f64,
+      background: Color::hex("#ffffff"),
+      text: Color::hex("#000000"),
+      faint: Color::hex("#464646"),
+      button: Color::hex("#ffffff"),
+      hover: Color::hex("#e2e2e2"),
+      press: Color::hex("#c8c8c8"),
+      field: Color::hex("#ffffff"),
+      border: Color::hex("#000000"),
+      accent: Color::hex("#1766e0"),
+      selection: Color::hex("#4b98ec"),
+      outline: Option::Some { value: Color::hex("#000000") },
+    }
   }
 }
 
@@ -104,7 +148,7 @@ struct Line { from: i32, text: string, soft: boolean }
 struct Paragraph { text: string, length: i32, way: Direction, lines: [Line] }
 // A line of the whole text, from `from` up to `to`.
 struct Row { from: i32, to: i32, text: string, soft: boolean, way: Direction }
-struct Laid { text: string, width: f64, paragraphs: [Paragraph], rows: [Row] }
+struct Laid { text: string, size: f64, width: f64, paragraphs: [Paragraph], rows: [Row] }
 // A label's lines, at a size and in so much room, and which way each goes.
 struct Folded { size: f64, room: f64, lines: [(string, Direction)] }
 
@@ -139,6 +183,7 @@ pub opaque struct Ui {
   drawn: [Shape],
   drawn_pixels: (i32, i32),
   drawn_scale: f64,
+  drawn_on: Color,
   picture: Option<Image>,
   scaled: [Scaled],
   // What the window was told is in it, and what has the keyboard, for those who can't see it.
@@ -226,6 +271,15 @@ f __draw(ui: Ui, at: Box, shape: Shape): Ui = {
 }
 
 f __fill(ui: Ui, at: Box, radius: f64, color: Color, inside: f64 = 0.0): Ui = __draw(ui, at, Shape::Fill { at, radius, color, inside })
+
+// A button of `color`, with a line around it when it has the keyboard, and one of its own if the theme has that.
+f __button(ui: Ui, at: Box, color: Color, focused: boolean): Ui = {
+  let ui = if focused { __fill(ui, at, 7.0, ui.theme.accent, -2.0) } else { ui }
+  match ui.theme.outline {
+    Option::Some { value } => __fill(__fill(ui, at, 5.0, value), at, 4.0, color, 1.0),
+    Option::None => __fill(ui, at, 5.0, color),
+  }
+}
 
 // How wide a text is, in whole pixels. Shaping one takes a while, and a list has many, most of them out of sight and
 // the same as in the last frame.
@@ -340,6 +394,12 @@ f __rewritten(now: Typing, from: i32, to: i32, text: string): Typing = {
   let n = now.text.length()
   let (from, to) = (from.max(0).min(n), to.max(0).min(n))
   __replaced(Typing { ...now, caret: to, anchor: from }, from, to, text, Did::Other)
+}
+
+// The caret goes to `caret`, with what's from `anchor` to it selected, as was asked for.
+f __selected(now: Typing, anchor: i32, caret: i32): Typing = {
+  let n = now.text.length()
+  Typing { ...__at(now, caret.max(0).min(n), false), anchor: anchor.max(0).min(n) }
 }
 
 // The option `i` of the list that's open under the widget `id`, and whether it's that list that something is asked of.
@@ -527,7 +587,7 @@ f __popup(ui: Ui, by: Box, options: [string], chosen: i32, popup: Popup, name: s
     let ui = if most <= 0.0 { ui } else {
       let run = at.h - 2.0 * edge
       let length = (run * rows / (n as f64)).max(12.0)
-      __fill(ui, Box { x: at.x + at.w - 5.0, y: at.y + edge + (run - length) * now.first / most, w: 3.0, h: length }, 1.5, theme.press)
+      __fill(ui, Box { x: at.x + at.w - 5.0, y: at.y + edge + (run - length) * now.first / most, w: 3.0, h: length }, 1.5, theme.border)
     }
     (Ui { ...ui, shapes: under, clip, over: ui.shapes.push(Shape::Unclip) }, Option::None)
   }
@@ -785,7 +845,7 @@ f __cut(ui: Ui, text: string, size: f64, width: f64): Paragraph = {
 }
 
 f __lay(ui: Ui, text: string, width: f64, was: Option<Laid>): Laid = match was {
-  Option::Some { value } => if value.width == width && value.text == text { value } else { __lay_again(ui, text, width, if value.width == width { value.paragraphs } else { [] }) },
+  Option::Some { value } => if value.width == width && value.size == ui.theme.size && value.text == text { value } else { __lay_again(ui, text, width, if value.width == width && value.size == ui.theme.size { value.paragraphs } else { [] }) },
   Option::None => __lay_again(ui, text, width, []),
 }
 
@@ -802,7 +862,7 @@ f __lay_again(ui: Ui, text: string, width: f64, was: [Paragraph]): Laid = {
     let rows = for l in p.lines |rows| |rows| rows.push(Row { from: at + l.from, to: at + l.from + l.text.length(), text: l.text, soft: l.soft, way: p.way })
     (rows, at + p.length + 1)
   }
-  Laid { text, width, paragraphs, rows }
+  Laid { text, size: ui.theme.size, width, paragraphs, rows }
 }
 
 // The line that `at` is on: one at a break is on the line after.
@@ -1011,7 +1071,7 @@ f __picture(ui: Ui): Image = {
   let (width, height) = ui.pixels
   let whole = f(): Image = __painted(ui, 0, height)
   match ui.picture {
-    Option::Some { value } => if ui.pixels != ui.drawn_pixels || ui.scale != ui.drawn_scale { whole() } else {
+    Option::Some { value } => if ui.pixels != ui.drawn_pixels || ui.scale != ui.drawn_scale || ui.theme.background != ui.drawn_on { whole() } else {
       let (from, to) = __changed(ui)
       if from >= to { value } else if from == 0 && to == height { whole() } else {
         let row = width * 4
@@ -1096,7 +1156,7 @@ f __close_list(ui: Ui): Ui = {
     reveal: match ui.reveal { Option::Some { value } => Option::Some { value: Box { ...value, y: value.y + offset - next } }, Option::None => Option::None },
   }
   let ui = if most <= 0.0 { ui } else {
-    __fill(ui, Box { x: track.x + 2.0, y: thumb + 2.0, w: track.w - 4.0, h: length - 4.0 }, 3.0, if dragged.0 { theme.faint } else { theme.press })
+    __fill(ui, Box { x: track.x + 2.0, y: thumb + 2.0, w: track.w - 4.0, h: length - 4.0 }, 3.0, if dragged.0 { theme.faint } else { theme.border })
   }
   Ui { ...ui, shapes: ui.shapes.push(Shape::Unclip), clip }
 }
@@ -1141,6 +1201,7 @@ impl Ui {
     drawn: [],
     drawn_pixels: (0, 0),
     drawn_scale: 0.0,
+    drawn_on: theme.background,
     picture: Option::None,
     scaled: [],
     said: [],
@@ -1178,6 +1239,9 @@ impl Ui {
 }
 
 impl Ui {
+  // The interface, looking like `theme` from the next widget on.
+  f set_theme(self, theme: Theme): Ui = Ui { ...self, theme }
+
   // Starts a frame, with what has happened in `win` since the last. Widgets go down the window
   // from its top.
   f begin(self, win: Window): Ui = {
@@ -1228,7 +1292,7 @@ impl Ui {
     if self.copied { win.set_clipboard(self.clipboard) }
     let at = self.next_typing_at
     let shapes = if self.over.length() == 0 { self.shapes } else { self.shapes + self.over }
-    let same = self.pixels == self.drawn_pixels && self.scale == self.drawn_scale && shapes == self.drawn
+    let same = self.pixels == self.drawn_pixels && self.scale == self.drawn_scale && self.theme.background == self.drawn_on && shapes == self.drawn
     let scaled = if same || !win.is_open() { self.scaled } else { __scaled(Ui { ...self, shapes }) }
     let picture = if !win.is_open() { Option::None } else if same { self.picture } else { Option::Some { value: __picture(Ui { ...self, shapes, scaled }) } }
     let focus = __tabbed(self)
@@ -1244,7 +1308,7 @@ impl Ui {
     }
     Ui {
       ...self, started: false, focus, held: self.next_held, typing: self.next_typing, typing_at: at, composing: if self.next_typing { self.composing } else { "" }, revealed: if focus == self.revealed { focus } else { "" },
-      drawn: shapes, drawn_pixels: self.pixels, drawn_scale: self.scale, picture, scaled, said: nodes, said_focus: node_focus, nodes: [], over_nodes: [], parts: [:], shapes: [], over: [], popup: self.next_popup, popup_events: [], events: self.events,
+      drawn: shapes, drawn_pixels: self.pixels, drawn_scale: self.scale, drawn_on: self.theme.background, picture, scaled, said: nodes, said_focus: node_focus, nodes: [], over_nodes: [], parts: [:], shapes: [], over: [], popup: self.next_popup, popup_events: [], events: self.events,
       clipboard: "", copied: false, kept: self.next_kept, next_kept: [:], widths: self.next_widths, next_widths: [:],
       folds: self.next_folds, next_folds: [:],
     }
@@ -1286,8 +1350,7 @@ impl Ui {
     let ui = Ui { ...ui, next_held: if now.held { id } else { ui.next_held }, next_focus: if now.focused { id } else { ui.next_focus } }
     let ui = __pointed(ui, id, seen, Cursor::Hand)
     let ui = __tell(ui, id, Role::Button, if name == "" { text } else { name }, at)
-    let ui = if now.focused { __fill(ui, at, 7.0, theme.accent, -2.0) } else { ui }
-    let ui = __fill(ui, at, 5.0, color)
+    let ui = __button(ui, at, color, now.focused)
     (__write(ui, at, text, at.x + __beside(), theme.size, theme.text), now.count > 0)
   }
 
@@ -1422,8 +1485,7 @@ impl Ui {
     let ui = __tell(ui, id, Role::Menu { open: is_open }, name, at)
     let seen = __meet(at, ui.clip)
     let over = ui.pointer.inside && __in(seen, ui.pointer.x, ui.pointer.y) && ui.held == ""
-    let ui = if ui.next_focus == id { __fill(ui, at, 7.0, theme.accent, -2.0) } else { ui }
-    let ui = __fill(ui, at, 5.0, if is_open { theme.press } else if over { theme.hover } else { theme.button })
+    let ui = __button(ui, at, if is_open { theme.press } else if over { theme.hover } else { theme.button }, ui.next_focus == id)
     let ui = __write(ui, at, text, at.x + __beside(), theme.size, theme.text)
     (ui, match picked { Option::Some { value } => Option::Some { value: items[value] }, Option::None => Option::None })
   }
@@ -1540,7 +1602,11 @@ impl Ui {
       Event::KeyDown { key, held } => if now.focused { __key_typed(now, key, held, unicode::direction(now.text)) } else { now },
       Event::Asked { id: of, what } => if of != id { Typing { ...now, focused: false, held: false } } else {
         let on = Typing { ...now, focused: true }
-        match what { Ask::Write { from, to, text } => __rewritten(on, from, to, __one_line(text)), _ => on }
+        match what {
+          Ask::Write { from, to, text } => __rewritten(on, from, to, __one_line(text)),
+          Ask::Select { anchor, caret } => __selected(on, anchor, caret),
+          _ => on,
+        }
       },
       _ => now,
     }
@@ -1642,7 +1708,11 @@ impl Ui {
         Event::KeyDown { key, held } => if now.focused { __written(ui, was, key, held, page) } else { was },
         Event::Asked { id: of, what } => if of != id { Writing { ...was, now: Typing { ...now, focused: false, held: false } } } else {
           let on = Typing { ...now, focused: true }
-          match what { Ask::Write { from, to, text } => __laid_out(ui, was, __rewritten(on, from, to, __lines(text))), _ => Writing { ...was, now: on } }
+          match what {
+            Ask::Write { from, to, text } => __laid_out(ui, was, __rewritten(on, from, to, __lines(text))),
+            Ask::Select { anchor, caret } => Writing { ...was, now: __selected(on, anchor, caret), goal: -1.0 },
+            _ => Writing { ...was, now: on },
+          }
         },
         _ => was,
       }
