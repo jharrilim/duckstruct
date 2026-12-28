@@ -1,5 +1,5 @@
 // Tables whose columns are known by name, as a program runs (docs/design/dataframe.md). Both backends.
-use csv::{ write as __write_csv, __read as __read_csv }
+use csv::{ write as __write_csv, __quoted, __Spans, __spans, __span, __span_line }
 use json::{ parse as __parse_json, stringify, Json, Field }
 use math::{ Math }
 use stats
@@ -137,38 +137,32 @@ impl Column {
 }
 
 impl Column {
-  // Each of its rows as text, with "" for what's missing.
-  f __texts(self): [string] {
-    let there = self.there
-    let texts = match self.values {
-      __Values::F64 { all } => for x in all { "${x}" },
-      __Values::I64 { all } => for x in all { "${x}" },
-      __Values::Boolean { all } => for x in all { if x { "true" } else { "false" } },
-      __Values::String { all } => all,
-      __Values::Time { all } => for x in all { DateTime::utc(x).to_iso() },
-    }
-    if there.length() == 0 {
-      texts
-    } else {
-      for i in 0..texts.length() { if there[i] { texts[i] } else { "" } }
+  // The row `i` as a CSV field, which is empty if it's missing.
+  f __written(self, i: i32, separator: string): string = if self.there.length() > 0
+    && !self.there[i] {
+    ""
+  } else {
+    match self.values {
+      __Values::F64 { all } => "${all[i]}",
+      __Values::I64 { all } => "${all[i]}",
+      __Values::Boolean { all } => if all[i] { "true" } else { "false" },
+      __Values::String { all } => __quoted(all[i], separator),
+      __Values::Time { all } => DateTime::utc(all[i]).to_iso(),
     }
   }
 }
 
 impl Column {
-  // Each as JSON.
-  f __json_texts(self): [string] {
-    let there = self.there
-    let texts = match self.values {
-      __Values::F64 { all } => for x in all { if x - x == 0.0 { "${x}" } else { "null" } },
-      __Values::String { all } => for x in all { stringify(Json::String { value: x }) },
-      __Values::Time { all } => for x in all { "\"" + DateTime::utc(x).to_iso() + "\"" },
-      _ => self.__texts(),
-    }
-    if there.length() == 0 {
-      texts
-    } else {
-      for i in 0..texts.length() { if there[i] { texts[i] } else { "null" } }
+  // The row `i` as JSON.
+  f __json(self, i: i32): string = if self.there.length() > 0 && !self.there[i] {
+    "null"
+  } else {
+    match self.values {
+      __Values::F64 { all } => if all[i] - all[i] == 0.0 { "${all[i]}" } else { "null" },
+      __Values::I64 { all } => "${all[i]}",
+      __Values::Boolean { all } => if all[i] { "true" } else { "false" },
+      __Values::String { all } => stringify(Json::String { value: all[i] }),
+      __Values::Time { all } => "\"" + DateTime::utc(all[i]).to_iso() + "\"",
     }
   }
 }
@@ -286,38 +280,25 @@ impl DataFrame {
     separator: string = ",",
     types: Map<string, Kind> = [:],
   ): Result<DataFrame, DataFrameError> {
-    let read = __read_csv(text, separator)
-    if read.error != "" {
-      __err(DataFrameError::Unreadable {
-        reason: read.error,
-        line: read.error_line,
-        column: read.error_column,
-      })?
-    } else {
-      true
+    let fields = __spans(text, separator)
+    match fields.error {
+      Option::Some { value: { reason, line, column } } =>
+        __err(DataFrameError::Unreadable { reason, line, column })?,
+      Option::None => true,
     }
-    let rows = read.rows
-    let names = if rows.length() == 0 { [] } else { rows[0] }
-    let width = names.length()
-    for i in 1..rows.length() where rows[i].length() != width {
-      __err(DataFrameError::Unreadable {
-        reason: "a row with "
-          + __counted(rows[i].length(), "field")
-          + ", where the header has ${width},",
-        line: read.lines[i],
-        column: 0,
-      })?
-    }
+    let width = fields.width
+    let names = for j in 0..width { __span(fields, j) }
     __no_repeats(names)?
     __all_named(types, names)?
+    let count = fields.starts.length()
     let columns = for j in 0..width {
-      let texts = for i in 1..rows.length() { rows[i][j] }
+      let column = __Fields { of: fields, first: width + j, rows: count / width - 1 }
       match types.get(names[j]) {
-        Option::Some { value } => __read_as(names[j], texts, value, read.lines)?,
-        Option::None => __guessed(texts),
+        Option::Some { value } => __read_as(names[j], column, value)?,
+        Option::None => __guessed(column),
       }
     }
-    DataFrame { names, columns, rows: if width == 0 { 0 } else { rows.length() - 1 } }
+    DataFrame { names, columns, rows: if width == 0 { 0 } else { count / width - 1 } }
   }
 }
 
@@ -364,18 +345,26 @@ impl DataFrame {
 impl DataFrame {
   // CSV text, the columns' names first. What's missing is an empty field, and a time is in UTC, by ISO 8601.
   f to_csv(self, separator: string = ","): string {
-    let columns = for c in self.columns { c.__texts() }
-    __write_csv([self.names] + (for i in 0..self.rows { for c in columns { c[i] } }), separator)
+    let columns = self.columns
+    let width = columns.length()
+    // (A row at a time, not a column: that's a string for each row to put together, and not one for each cell.)
+    let lines = for i in 0..self.rows {
+      let cells = for c in columns { c.__written(i, separator) }
+      if width == 1 && cells[0] == "" { "\"\"" } else { cells.join(separator) }
+    }
+    __write_csv([self.names], separator)
+      + lines.join("\n")
+      + (if self.rows > 0 { "\n" } else { "" })
   }
 }
 
 impl DataFrame {
   // An object on each line, for each row. What's missing is `null`, and so is what JSON has no number for (`nan`).
   f to_json_lines(self): string {
-    let columns = for c in self.columns { c.__json_texts() }
+    let columns = self.columns
     let keys = for name in self.names { stringify(Json::String { value: name }) + ":" }
     let lines = for i in 0..self.rows {
-      "{" + (for j in 0..keys.length() { keys[j] + columns[j][i] }).join(",") + "}\n"
+      "{" + (for j in 0..keys.length() { keys[j] + columns[j].__json(i) }).join(",") + "}\n"
     }
     lines.join("")
   }
@@ -728,10 +717,14 @@ f __all_named(types: Map<string, Kind>, names: [string]): Result<boolean, DataFr
 // unless `loose`.
 f __whole(text: string, loose: boolean): Option<i64> {
   let data = text.to_bytes()
-  let n = data.length()
-  let negative = n > 0 && data[0] == 45
-  let first = if negative || (loose && n > 0 && data[0] == 43) { 1 } else { 0 }
-  if n == first || (!loose && data[first] == 48 && n > 1) {
+  __whole_in(data, 0, data.length(), loose)
+}
+
+// The same of what `data` has from `from` up to `n`.
+f __whole_in(data: bytes, from: i32, n: i32, loose: boolean): Option<i64> {
+  let negative = n > from && data[from] == 45
+  let first = if negative || (loose && n > from && data[from] == 43) { from + 1 } else { from }
+  if n == first || (!loose && data[first] == 48 && n > from + 1) {
     Option::None
   } else {
     // Below 0, as there's one more there. (Above it says that it isn't one.)
@@ -781,6 +774,42 @@ f __decimal(text: string): Option<f64> = match __whole(text, false) {
         Option::None => Option::None,
       }
     },
+}
+
+let __TENS = [1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15]
+
+// The number `data` has from `from` up to `n`, if it's one as `42` or `1.50` is, of at most 15 digits. (What's divided and by
+// what are then both exact, so what comes out is the nearest number, as `to_number` gives.) `__decimal` is for the rest.
+f __short_decimal(data: bytes, from: i32, n: i32): Option<f64> {
+  let first = if n > from && data[from] == 45 { from + 1 } else { from }
+  if n == first || n - first > 16 || (n - first == 16 && data[first] == 46) {
+    Option::None
+  } else {
+    // `point` is where it is, or `n`.
+    let (value, point) = for i in first..n |(0i64, n)| |(value, point)| {
+      let digit = (data[i] as i32) - 48
+      if digit >= 0 && digit <= 9 {
+        (value * 10i64 + (digit as i64), point)
+      } else if digit == -2 && point == n {
+        (value, i)
+      } else {
+        break (-1i64, n)
+      }
+    }
+    let digits = if point == n { n - first } else { n - first - 1 }
+    let plain =
+      (value > 0i64 || (value == 0i64 && first == from))
+        && digits <= 15
+        && point > first
+        && point != n - 1
+        && (data[first] != 48 || point == first + 1)
+    if plain {
+      let size = (value as f64) / (if point == n { 1.0 } else { __TENS[n - 1 - point] })
+      Option::Some { value: if first > from { -size } else { size } }
+    } else {
+      Option::None
+    }
+  }
 }
 
 // Whether `data`, a number's text, has a digit before a point or a power with its sign, no 0s before it, and at most 17 digits
@@ -865,69 +894,115 @@ f __any_time(text: string): Option<f64> = match DateTime::parse(text) {
   Result::Err { error } => Option::None,
 }
 
-// Each of `texts` by `read`, with `blank` for an empty one, up to the first that it isn't for.
-f __each_read(texts: [string], blank, read) = for text in texts {
-  if text == "" {
-    blank
-  } else {
-    match read(text) { Option::Some { value } => value, Option::None => { break } }
+// The fields of one column of a CSV text. They're made strings one at a time, as a column of numbers has no use for any after.
+struct __Fields { of: __Spans, first: i32, rows: i32 }
+
+f __field({ of, first }: __Fields, i: i32): string = __span(of, first + i * of.width)
+
+// Whether each has something in it.
+f __filled_in({ of, first, rows }: __Fields): [boolean] {
+  let { starts, ends, width } = of
+  for i in 0..rows {
+    let k = first + i * width
+    starts[k] != ends[k]
   }
 }
 
-// A column of what all of `texts` are.
-f __guessed(texts: [string]): Column {
-  let n = texts.length()
-  let there = for text in texts { text != "" }
-  let strings = __Values::String { all: texts }
+// Each by `read`, with `blank` for an empty one, up to the first that it isn't for. `short` reads what it can of them from the
+// bytes, which takes no string.
+f __each_read(fields: __Fields, there: [boolean], blank, short, read) {
+  let { data, starts, ends, width } = fields.of
+  for i in 0..fields.rows {
+    let k = fields.first + i * width
+    if there[i] {
+      match short(data, starts[k], ends[k]) {
+        Option::Some { value } => value,
+        Option::None => match read(__field(fields, i)) {
+          Option::Some { value } => value,
+          Option::None => { break },
+        },
+      }
+    } else {
+      blank
+    }
+  }
+}
+
+f __strings_of(fields: __Fields): __Values =
+  __Values::String { all: for i in 0..fields.rows { __field(fields, i) } }
+
+// A column of what all of them are.
+f __guessed(fields: __Fields): Column {
+  let n = fields.rows
+  let there = __filled_in(fields)
   if !there.any(f(x) = x) {
-    __column(strings, there)
+    __column(__strings_of(fields), there)
   } else {
-    let wholes = __each_read(texts, 0i64, f(t) = __whole(t, false))
+    let wholes = __each_read(
+      fields,
+      there,
+      0i64,
+      f(data, a, b) = __whole_in(data, a, b, false),
+      f(t) = __whole(t, false),
+    )
     if wholes.length() == n {
       __column(__Values::I64 { all: wholes }, there)
     } else {
-      let numbers = __each_read(texts, 0.0, __decimal)
+      let numbers = __each_read(fields, there, 0.0, __short_decimal, __decimal)
       if numbers.length() == n {
         __column(__Values::F64 { all: numbers }, there)
       } else {
-        let booleans = __each_read(texts, false, __truth)
+        let booleans = __each_read(fields, there, false, f(data, a, b) = Option::None, __truth)
         if booleans.length() == n {
           __column(__Values::Boolean { all: booleans }, there)
         } else {
-          let times = __each_read(texts, 0.0, __iso)
-          __column(if times.length() == n { __Values::Time { all: times } } else { strings }, there)
+          let times = __each_read(fields, there, 0.0, f(data, a, b) = Option::None, __iso)
+          __column(
+            if times.length() == n { __Values::Time { all: times } } else { __strings_of(fields) },
+            there,
+          )
         }
       }
     }
   }
 }
 
-// A column of a `kind` of what `texts` say, each at its line.
-f __read_as(
-  name: string,
-  texts: [string],
-  kind: Kind,
-  lines: [i32],
-): Result<Column, DataFrameError> {
+// A column of a `kind` of what they say, each at its line.
+f __read_as(name: string, fields: __Fields, kind: Kind): Result<Column, DataFrameError> {
+  let there = __filled_in(fields)
   let values = match kind {
     Kind::F64 => __Values::F64 {
-      all: __each_read(texts, 0.0, f(t) = match __decimal(t) {
+      all: __each_read(fields, there, 0.0, __short_decimal, f(t) = match __decimal(t) {
         Option::Some { value } => Option::Some { value },
         Option::None => t.to_number(),
       }),
     },
-    Kind::I64 => __Values::I64 { all: __each_read(texts, 0i64, f(t) = __whole(t, true)) },
-    Kind::Boolean => __Values::Boolean { all: __each_read(texts, false, __truth) },
-    Kind::String => __Values::String { all: texts },
-    Kind::Time => __Values::Time { all: __each_read(texts, 0.0, __any_time) },
+    Kind::I64 => __Values::I64 {
+      all: __each_read(
+        fields,
+        there,
+        0i64,
+        f(data, a, b) = __whole_in(data, a, b, true),
+        f(t) = __whole(t, true),
+      ),
+    },
+    Kind::Boolean => __Values::Boolean {
+      all: __each_read(fields, there, false, f(data, a, b) = Option::None, __truth),
+    },
+    Kind::String => __strings_of(fields),
+    Kind::Time => __Values::Time {
+      all: __each_read(fields, there, 0.0, f(data, a, b) = Option::None, __any_time),
+    },
   }
   let read = __full(values).length()
-  if read < texts.length() {
-    __unfit(name, "`" + texts[read] + "`", kind, lines[read + 1], 0)?
+  if read < fields.rows {
+    let line =
+      __span_line(fields.of, fields.first - fields.first % fields.of.width + read * fields.of.width)
+    __unfit(name, "`" + __field(fields, read) + "`", kind, line, 0)?
   } else {
     true
   }
-  __column(values, for text in texts { text != "" })
+  __column(values, there)
 }
 
 f __one_of(kind: Kind): string = match kind {

@@ -1,0 +1,117 @@
+// What `--where` takes: `count>=3`, `shop=Oslo`, and `count=` for the rows that are missing it.
+use dataframe::{ DataFrame, DataFrameError, Kind }
+use refused::{ Refused }
+use time::{ DateTime }
+
+pub struct Condition { column: string, sign: string, value: string }
+
+// (Those of two characters first, as `>=` has a `>` in it.)
+let SIGNS = ["<=", ">=", "!=", "=", "<", ">"]
+
+// `text` split at the first of `signs` in it, after at least a character: what's before it, the sign and what's after.
+pub f split(text: string, signs: [string]): Option<(string, string, string)> =
+  for at in 1..text.length() |Option::None| |none| {
+    let rest = text.slice(at, text.length())
+    let here = for sign in signs where rest.starts_with(sign) { sign }
+    if here.length() > 0 {
+      break Option::Some {
+        value: (
+          text.slice(0, at).trim(),
+          here[0],
+          rest.slice(here[0].length(), rest.length()).trim(),
+        ),
+      }
+    }
+    none
+  }
+
+// `text` as a column's name, a sign and a value.
+pub f read(text: string): Result<Condition, Refused> = match split(text, SIGNS) {
+  Option::Some { value: (column, sign, value) } => Result::Ok {
+    value: Condition { column, sign, value },
+  },
+  Option::None => Result::Err {
+    error: Refused { why: "`${text}` isn't a condition, such as `count>=3`" },
+  },
+}
+
+// For each of `all`, whether it's as `sign` says of `wanted`. One that's missing equals only what's missing.
+f compared(all, sign: string, wanted): [boolean] = for x in all {
+  match (x, wanted) {
+    (Option::Some { value: a }, Option::Some { value: b }) => if sign == "=" {
+      a == b
+    } else if sign == "!=" {
+      a != b
+    } else if sign == "<" {
+      a < b
+    } else if sign == "<=" {
+      a <= b
+    } else if sign == ">" {
+      a > b
+    } else {
+      a >= b
+    },
+    (Option::None, Option::None) => sign == "=",
+    _ => sign == "!=",
+  }
+}
+
+// `value` by `read`, or missing if there's nothing in it.
+f wanted({ column, value }: Condition, what: string, read): Result<Option<f64>, Refused> {
+  let found = if value == "" { Option::None } else { read(value) }
+  if value != "" && found is Option::None {
+    Result::Err { error: Refused { why: "`${column}` holds ${what}, and `${value}` isn't one" } }
+  } else {
+    Result::Ok { value: found }
+  }
+}
+
+// For each row of `table`, whether `condition` holds. What its column holds is only known now that there's a table, so
+// there's a case for each kind.
+f held(table: DataFrame, condition: Condition): Result<[boolean], DataFrameError | Refused> {
+  let { column, sign, value } = condition
+  match table.column(column)?.kind() {
+    Kind::String => compared(
+      table.optional_strings(column)?,
+      sign,
+      if value == "" { Option::None } else { Option::Some { value } },
+    ),
+    Kind::Boolean => {
+      // `true` and `false` have no order, so they're numbers here.
+      let all = for x in table.optional_booleans(column)? {
+        match x {
+          Option::Some { value } => Option::Some { value: if value { 1.0 } else { 0.0 } },
+          _ => Option::None,
+        }
+      }
+      let truth = f(text) = if text == "true" {
+        Option::Some { value: 1.0 }
+      } else if text == "false" {
+        Option::Some { value: 0.0 }
+      } else {
+        Option::None
+      }
+      compared(all, sign, wanted(condition, "`true` or `false`", truth)?)
+    },
+    Kind::Time => compared(
+      table.optional_times(column)?,
+      sign,
+      wanted(condition, "times", f(text) = match DateTime::parse(text) {
+        Result::Ok { value } => Option::Some { value: value.ms },
+        _ => Option::None,
+      })?,
+    ),
+    // Whole numbers too.
+    _ => compared(
+      table.optional_f64s(column)?,
+      sign,
+      wanted(condition, "numbers", f(text) = text.to_number())?,
+    ),
+  }
+}
+
+// The rows of `table` that all of `conditions` hold for.
+pub f kept(table: DataFrame, conditions: [Condition]): Result<DataFrame, DataFrameError | Refused> {
+  let holds = for condition in conditions { held(table, condition)? }
+  table.filter(f(i) = holds.all(f(each) = each[i]))
+}

@@ -42,6 +42,11 @@ A small transformer that learns from a list of names, a letter at a time, and ma
 comes from a library but tensors: the way back through the model, the optimizer and the file it's saved in are all
 there to read. [Its own README](language-model/README.md) says how to run it and how it's made.
 
+## summary
+
+A command-line program that sums up any CSV or JSON lines file, with the `dataframe` module: it filters, joins, groups and sorts by columns it's told
+the names of. [Its own README](summary/README.md) says how to run it and how it's made.
+
 ## brick-breaker
 
 A game in a window, with the `window`, `gfx` and `audio` modules: a paddle, a ball, and three levels of bricks. Its tests play

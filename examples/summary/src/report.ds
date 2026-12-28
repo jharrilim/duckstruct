@@ -1,0 +1,87 @@
+// What's asked of a table, in the order it's done whatever order the flags are in.
+use conditions
+use dataframe::{ DataFrame, DataFrameError, max, mean, median, min, rows, sum }
+use made::{ with_made }
+use refused::{ Refused }
+
+pub struct Asked {
+  // Another table, and the columns that say which rows of it go with which.
+  join: Option<(DataFrame, [string])> = Option::None,
+  with: [string] = [],
+  conditions: [string] = [],
+  by: [string] = [],
+  sums: [string] = [],
+  means: [string] = [],
+  medians: [string] = [],
+  mins: [string] = [],
+  maxs: [string] = [],
+  sort: string = "",
+  descending: boolean = false,
+  columns: [string] = [],
+}
+
+f grouped(
+  table: DataFrame,
+  { by, sums, means, medians, mins, maxs }: Asked,
+): Result<DataFrame, DataFrameError> {
+  let work =
+    (for c in sums { sum(c, called="sum of ${c}") })
+      + (for c in means { mean(c, called="mean of ${c}") })
+      + (for c in medians { median(c, called="median of ${c}") })
+      + (for c in mins { min(c, called="least ${c}") })
+      + (for c in maxs { max(c, called="greatest ${c}") })
+  if by.length() + work.length() == 0 { table } else { table.group_by(by, [rows()] + work)? }
+}
+
+pub f reported(table: DataFrame, asked: Asked): Result<DataFrame, DataFrameError | Refused> {
+  let joined = match asked.join {
+    Option::Some { value: (other, on) } => table.join(other, on)?,
+    Option::None => table,
+  }
+  let whole = for text in asked.with |joined| |table| with_made(table, text)?
+  let kept = conditions::kept(whole, for text in asked.conditions { conditions::read(text)? })?
+  let short = grouped(kept, asked)?
+  let sorted = if asked.sort == "" {
+    short
+  } else {
+    short.sort_by(asked.sort, descending=asked.descending)?
+  }
+  if asked.columns.length() == 0 { sorted } else { sorted.select(asked.columns)? }
+}
+
+f sales() = DataFrame::from_csv("shop,item,price,count\nOslo,duck,49.00,2\nBergen,duck,49.00,\nOslo,net,189.00,1\nMoss,\"bread, dry\",12.50,4\n")
+
+test "groups say what was asked of them" {
+  let asked = Asked {
+    with: ["total=price*count"],
+    by: ["shop"],
+    sums: ["total"],
+    sort: "sum of total",
+    descending: true,
+  }
+  assert(
+    reported(sales()?, asked)?.to_csv()
+      == "shop,rows,sum of total\nOslo,2,287\nMoss,1,50\nBergen,1,0\n",
+  )
+}
+
+test "conditions go by what a column holds" {
+  let left = f(condition: string) =
+    reported(sales()?, Asked { conditions: [condition], columns: ["price"] })?.f64s("price")?
+  assert(left("count>=2")? == [49.0, 12.5])
+  assert(left("count=")? == [49.0])
+  assert(left("shop != Oslo")? == [49.0, 12.5])
+  assert(left("item>d")? == [49.0, 49.0, 189.0])
+  assert(left("price<100")?.length() == 3)
+}
+
+test "what can't be done says why" {
+  let table = sales()?
+  let why = f(asked: Asked) = match reported(table, asked) {
+    Result::Ok { value } => "",
+    Result::Err { error } => error.message(),
+  }
+  assert(why(Asked { conditions: ["count"] }) == "`count` isn't a condition, such as `count>=3`")
+  assert(why(Asked { conditions: ["count>few"] }) == "`count` holds numbers, and `few` isn't one")
+  assert(why(Asked { sort: "size" }) == "no column `size`: there are shop, item, price, count")
+}

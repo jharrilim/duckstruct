@@ -1,0 +1,99 @@
+// Tables from files, summed up as the command line says. Which columns there are isn't known until it runs.
+//
+// - main.ds        the command line, and the files
+// - report.ds      what's done to a table, and in which order
+// - conditions.ds  `--where count>=3`
+// - made.ds        `--with total=price*count`
+// - refused.ds     what's wrong with either
+use dataframe::{ DataFrame }
+use file
+use flags::{ Flags }
+use os::{ args, exit }
+use report::{ Asked, reported }
+
+let commands =
+  Flags::new("summary", "Sums up a CSV or JSON lines file (.jsonl), by the columns it has.")
+    .positional("file", "The file")
+    .option("join", "j", "", "Another file, whose rows go with those that have the same in --on")
+    .many("on", "o", "A column both files have")
+    .many("with", "w", "A new column, as total=price*count")
+    .many(
+      "where",
+      "c",
+      "Which rows to keep, as 'count>=3', shop=Oslo or count= for those missing it",
+    )
+    .many("by", "b", "A column to group rows by")
+    .many("sum", "", "A column to add up, in each group or in all")
+    .many("mean", "", "A column to take the mean of")
+    .many("median", "", "A column to take the median of")
+    .many("min", "", "A column to take the least of")
+    .many("max", "", "A column to take the greatest of")
+    .option("sort", "s", "", "The column to sort by")
+    .switch("descending", "d", "Sort from the greatest")
+    .many("column", "k", "A column to show, rather than all")
+    .switch("describe", "", "Say how each column of numbers is spread")
+    .number("rows", "n", 20, "How many rows to show")
+    .option("to", "t", "", "A file to write all of it to, rather than show it")
+
+// Ends the program, saying why.
+f stop(why: string) {
+  print(why)
+  exit(2)
+}
+
+// The value of `result`, or the end of the program.
+f sure(result) = match result {
+  Result::Ok { value } => value,
+  Result::Err { error } => stop(error.message()),
+}
+
+f is_lines(path: string): boolean = path.ends_with(".jsonl") || path.ends_with(".ndjson")
+f separator(path: string): string = if path.ends_with(".tsv") { "\t" } else { "," }
+
+f table_in(path: string): DataFrame {
+  let text = sure(sync file::read(path))
+  match if is_lines(path) {
+    DataFrame::from_json_lines(text)
+  } else {
+    DataFrame::from_csv(text, separator=separator(path))
+  } {
+    Result::Ok { value } => value,
+    Result::Err { error } => stop("${path}: ${error.message()}"),
+  }
+}
+
+let flags = sure(commands.parse(args()))
+if flags.rest().length() != 1 { stop("one file, please: see --help") }
+let path = flags.rest()[0]
+let other = flags.get("join")
+let table = sure(reported(table_in(path), Asked {
+  join: if other == "" {
+    Option::None
+  } else {
+    Option::Some { value: (table_in(other), flags.all("on")) }
+  },
+  with: flags.all("with"),
+  conditions: flags.all("where"),
+  by: flags.all("by"),
+  sums: flags.all("sum"),
+  means: flags.all("mean"),
+  medians: flags.all("median"),
+  mins: flags.all("min"),
+  maxs: flags.all("max"),
+  sort: flags.get("sort"),
+  descending: flags.on("descending"),
+  columns: flags.all("column"),
+}))
+let shown = if flags.on("describe") { table.describe() } else { table }
+
+let to = flags.get("to")
+if to == "" {
+  print(shown.show(rows=flags.number("rows") as i32))
+} else {
+  let text = if is_lines(to) {
+    shown.to_json_lines()
+  } else {
+    shown.to_csv(separator=separator(to))
+  }
+  sure(sync file::write(to, text))
+}
