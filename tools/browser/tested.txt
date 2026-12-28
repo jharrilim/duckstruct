@@ -1247,6 +1247,7 @@ Document.plugins
 Document.queryCommandEnabled
 Document.queryCommandSupported
 Document.querySelector
+Document.querySelectorAll
 Document.readyState
 Document.referrer
 Document.scripts
