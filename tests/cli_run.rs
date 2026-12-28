@@ -453,3 +453,20 @@ fn an_incremental_build_goes_beside_the_release_one() {
     assert!(text(&out.stderr).contains("--incremental"), "{:?}", args);
   }
 }
+
+/// `ds compile --target` builds a project for the other backend than its own, beside what's there.
+#[test]
+fn a_project_compiles_for_either_target() {
+  let dir = project("llvm", "print(\"hello\")\n");
+  let out = run(dir.path(), &["compile", "--target", "js"]);
+  assert!(out.status.success(), "{}", text(&out.stderr));
+  assert!(dir.path().join("output/js/index.js").exists());
+  assert!(!dir.path().join("output/llvm").exists());
+  if cfg!(feature = "llvm") {
+    let dir = project("js", "print(\"hello\")\n");
+    let out = run(dir.path(), &["compile", "--target", "llvm"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(dir.path().join("output/llvm/index.ll").exists());
+    assert!(!dir.path().join("output/js").exists());
+  }
+}

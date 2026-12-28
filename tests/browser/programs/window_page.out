@@ -1,0 +1,31 @@
+("Ducks", Option::Some { value: "Ducks" }, true)
+(Size { width: 40, height: 30 }, 1, Size { width: 40, height: 30 }, true)
+Option::None
+true
+[[0, 0, 0, 255], [255, 255, 255, 255], [255, 255, 255, 255], [51, 102, 153, 255], [51, 102, 153, 255], [0, 0, 0, 255]]
+Event::PointerMoved { x: 3, y: 4 }
+Event::PointerDown { x: 3, y: 4, button: Button::Left, clicks: 1, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false } }
+Event::PointerDown { x: 3, y: 4, button: Button::Right, clicks: 1, held: Modifiers { shift: true, ctrl: false, alt: false, meta: false } }
+Event::PointerMoved { x: 5, y: 4 }
+Event::PointerUp { x: 5, y: 4, button: Button::Left, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false } }
+Event::PointerUp { x: 5, y: 4, button: Button::Right, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false } }
+Event::PointerDown { x: 30, y: 4, button: Button::Middle, clicks: 1, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false } }
+Event::PointerUp { x: 30, y: 4, button: Button::Middle, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false } }
+Event::PointerLeft
+false
+1
+[Key::Char { c: "a" }, Key::Char { c: "a" }, Key::Char { c: "1" }, Key::Char { c: ";" }, Key::Char { c: "a" }, Key::Char { c: "é" }, Key::Char { c: "é" }, Key::Char { c: " " }, Key::Left, Key::Enter, Key::Esc, Key::F { n: 1 }, Key::F { n: 13 }, Key::Shift, Key::Other { code: 0 }]
+[false, true, true, false]
+[false, true]
+Event::Focus { focused: false }
+false
+Event::Text { text: "Hé" }
+Event::Text { text: "日本" }
+(2, "from outside\nit")
+true
+Geese
+[true, true, false, false, false]
+(Size { width: 0, height: 0 }, [], Option::None, Option::None)
+(Size { width: 60, height: 50 }, Size { width: 40, height: 30 }, 2, "A second")
+(Size { width: 60, height: 50 }, [Event::Resized { width: 80, height: 50 }], Size { width: 80, height: 50 })
+(true, Option::Some { value: "width: 60px; height: 50px" })

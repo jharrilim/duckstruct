@@ -1,4 +1,3 @@
-// skip-js: `window` needs a native build
 // A window with no room in it is a bug in the program: it stops.
 use window::{ Window }
 struct In { w: i32 }

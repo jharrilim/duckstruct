@@ -1,4 +1,3 @@
-// skip-js: `window` needs a native build
 // `window` (docs/design/window.md) with no screen, nor SDL: what's sent to a hidden window comes
 // back as what happened in it, in order, and what it's shown can be had. (`window_calls_sdl`, in
 // `tests/programs.rs`, has a stand-in for SDL.)

@@ -40,6 +40,7 @@ borrowed_values: live=0 allocations=117 bytes=7206
 brotli: live=0 allocations=55734 bytes=34246375
 built_ins_as_values: live=0 allocations=11 bytes=354
 bytes: live=0 allocations=3 bytes=107
+bytes_added_to: live=0 allocations=3881 bytes=692629
 bytes_as_numbers: live=0 allocations=150 bytes=6074
 bytes_files: live=0 allocations=68 bytes=3230
 bytes_long_text: live=0 allocations=2491 bytes=133710
@@ -129,6 +130,7 @@ generic_functions: live=0 allocations=1 bytes=27
 generics: live=0 allocations=6 bytes=169
 gfx: live=0 allocations=4509 bytes=605509
 gfx_images: live=0 allocations=1162 bytes=66871
+gfx_random: live=0 allocations=78428 bytes=13870485
 grouping_in_expressions: live=0 allocations=61 bytes=2743
 guards: live=0 allocations=59 bytes=2896
 half_floats: live=0 allocations=63 bytes=3034

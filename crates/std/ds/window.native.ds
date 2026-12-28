@@ -1,0 +1,7 @@
+use time::{ sleep }
+
+f __next_frame(w: number): Task<f64> = {
+  sleep(__window_wait(w)).await
+  __window_frame(w)
+}
+

@@ -43,6 +43,9 @@ A native program is built with the [release profile](#profiles), optimized to ru
 `ds compile --dev` builds it with the dev profile instead, into `output/llvm-dev/`, beside
 the release build.
 
+`ds compile --target js` or `--target llvm` builds for that, whatever the project is for: a program that's native
+and in a page has one of each.
+
 `ds compile --incremental` optimizes it too, but [keeps what it can for the next
 build](#incremental-builds), in `output/llvm-incremental/`.
 
@@ -341,8 +344,7 @@ The two backends are for two places a program runs:
 
 Modules that need the system a program runs on, or a C library it's built with,
 [`file`](../reference/file/), [`net`](../reference/net/), [`http`](../reference/http/),
-[`os`](../reference/os/), [`sqlite`](../reference/sqlite/) and
-[`window`](../reference/window/), need a native build. Compiling a program that uses one
+[`os`](../reference/os/) and [`sqlite`](../reference/sqlite/), need a native build. Compiling a program that uses one
 to JavaScript is an error:
 
 ```duckstruct fails
@@ -374,7 +376,8 @@ public = "public"
 inside it.
 
 `print` writes to the browser's console. The [`browser`](../reference/browser/) module has the page itself:
-its elements and events. A program that uses the page can't be run with `ds run`, which has none.
+its elements and events. A program that uses the page can't be run with `ds run`, which has none. To draw a page yourself, as a game does, use
+[`window`](../reference/window/#in-a-page), which is a canvas there.
 
 A page can't be ended as a native program is. Where one would stop with a message, for an
 index out of range or a `?` that fails at the top level, a page stops only the code that's

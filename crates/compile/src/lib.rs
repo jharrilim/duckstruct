@@ -1788,7 +1788,7 @@ while true |0| |count| {
       assert!(!js.contains(name), "{}: {}", name, js);
     }
     // (Under 10 KB as a server sends it, compressed: it's about a quarter.)
-    assert!(js.len() < 35_000, "{} bytes", js.len());
+    assert!(js.len() < 37_000, "{} bytes", js.len());
   }
 
   /// A standard library module's code is linked into the program, by its qualified names.

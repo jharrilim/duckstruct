@@ -1,0 +1,611 @@
+// The `window` module's leaves for a page (`Duckstruct.Lib.Window`), which natively are `window.c`'s,
+// over SDL. Loaded only when a program uses it. All assignments are idempotent so the same file may
+// be embedded multiple times.
+//
+// A window is a `<canvas>`: one the page has for it (`<canvas data-window>`), or one put at the end
+// of the page. What's done in it goes into its queue as it happens. The rest is as `window.c` has it,
+// event for event: the kinds, the numbers for keys, and that a key, or the window's size, is as of the
+// last event taken out. A hidden window has the same queue, and no canvas, so it works in Node too.
+
+var Duckstruct = (typeof Duckstruct === "object" && Duckstruct) || {};
+Duckstruct.Lib = Duckstruct.Lib || {};
+Duckstruct.Lib.Window =
+  Duckstruct.Lib.Window ||
+  (function () {
+    var KEY_DOWN = 1, KEY_UP = 2, TEXT = 3, POINTER_MOVED = 4, POINTER_DOWN = 5, POINTER_UP = 6, SCROLL = 7;
+    var RESIZED = 8, FOCUS = 9, POINTER_LEFT = 11, RESCALED = 12;
+
+    var windows = new Map();
+    var last = 0;
+    var message = "";
+
+    function whole(n) {
+      return n < 1 ? 1 : Math.floor(n + 0.5);
+    }
+    // A window of `w` by `h` units, each `scale` pixels large.
+    function sized(w, h, scale) {
+      if (!(scale > 0)) scale = 1;
+      return { w: w, h: h, scale: scale, pixelsW: whole(w * scale), pixelsH: whole(h * scale) };
+    }
+    function add(w, h, scale) {
+      var size = sized(w, h, scale);
+      windows.set(++last, {
+        canvas: null,
+        queue: [],
+        now: null,
+        down: new Map(),
+        size: size,
+        latest: size,
+        shown: null,
+        copied: "",
+        frame: 0,
+        since: 0,
+      });
+      return last;
+    }
+
+    function put(s, kind, fields, more) {
+      var e = { kind: kind, fields: fields, text: "", place: 0, size: null };
+      s.queue.push(more ? Object.assign(e, more) : e);
+    }
+    function heldOf(e) {
+      return (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+    }
+
+    // ---- Keys, by SDL's numbers for them ----
+
+    var PLACED = 1073741824;
+    var NAMED = {
+      Enter: 13, Tab: 9, Backspace: 8, Escape: 27, Delete: 127,
+      ArrowUp: PLACED + 82, ArrowDown: PLACED + 81, ArrowLeft: PLACED + 80, ArrowRight: PLACED + 79,
+      Home: PLACED + 74, End: PLACED + 77, PageUp: PLACED + 75, PageDown: PLACED + 78, Insert: PLACED + 73,
+      Control: PLACED + 224, Shift: PLACED + 225, Alt: PLACED + 226, AltGraph: PLACED + 226, Meta: PLACED + 227, OS: PLACED + 227,
+      CapsLock: PLACED + 57, PrintScreen: PLACED + 70, ScrollLock: PLACED + 71, Pause: PLACED + 72, NumLock: PLACED + 83, ContextMenu: PLACED + 101,
+    };
+    for (var n = 1; n <= 24; n++) NAMED["F" + n] = PLACED + (n <= 12 ? 57 + n : 91 + n);
+    // What the keys that aren't letters type without Shift, on the keyboard that's most common.
+    var PLAIN = {
+      Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";",
+      Quote: "'", Backquote: "`", Comma: ",", Period: ".", Slash: "/", Space: " ",
+    };
+    // What each has been seen to type without Shift, or the browser says it does.
+    var types = new Map();
+    function learn() {
+      if (typeof navigator !== "object" || !navigator.keyboard || !navigator.keyboard.getLayoutMap) return;
+      navigator.keyboard.getLayoutMap().then(
+        function (map) {
+          map.forEach(function (c, code) {
+            types.set(code, c);
+          });
+        },
+        function () {}
+      );
+    }
+    function keyOf(e) {
+      if (NAMED[e.key] !== undefined) return NAMED[e.key];
+      var letter = /^Key([A-Z])$/.exec(e.code);
+      var c = e.key;
+      if (Array.from(c).length !== 1 || e.shiftKey || e.altKey || (e.getModifierState && e.getModifierState("AltGraph"))) {
+        // With those held it's not what the key is.
+        var digit = /^Digit([0-9])$/.exec(e.code);
+        var isLetter = Array.from(c).length === 1 && c.toLowerCase() !== c.toUpperCase() && !e.altKey;
+        c = types.get(e.code) || (isLetter ? c : letter ? letter[1] : digit ? digit[1] : PLAIN[e.code] || c);
+      } else if (e.code && !e.ctrlKey && !e.metaKey) types.set(e.code, c.toLowerCase());
+      if (Array.from(c).length !== 1) return 0;
+      c = c.toLowerCase();
+      // (A letter's is Latin, as shortcuts are.)
+      if (letter && c.codePointAt(0) > 0x24f) c = letter[1].toLowerCase();
+      return c.codePointAt(0);
+    }
+
+    // Whether the browser is to do nothing with a key. It keeps its own shortcuts, but for selecting, undoing and
+    // doing again, and what goes about in a text. Without Ctrl or Cmd it keeps reloading, its tools and the
+    // whole screen. What types text, or pastes it, does so by way of the browser.
+    function isOurs(e, key, typesText) {
+      if (e.ctrlKey || e.metaKey) {
+        return !e.altKey && ([97, 121, 122].includes(key) || /^(Arrow|Home$|End$|Backspace$|Delete$|Enter$)/.test(e.key));
+      }
+      if (e.shiftKey && e.key === "Insert") return false;
+      return !typesText && !/^(F5|F11|F12|Dead|Unidentified)$/.test(e.key);
+    }
+
+    // ---- A window in the page ----
+
+    function measure(s) {
+      var now = sized(whole(s.canvas.clientWidth), whole(s.canvas.clientHeight), globalThis.devicePixelRatio);
+      // The browser's own count, at 150% say, where a unit's edge can be inside a pixel.
+      var d = s.device;
+      if (d && Math.abs(d.inlineSize - now.pixelsW) < 2 && Math.abs(d.blockSize - now.pixelsH) < 2) {
+        now.pixelsW = whole(d.inlineSize);
+        now.pixelsH = whole(d.blockSize);
+      }
+      return now;
+    }
+    function remeasure(s) {
+      s.moved = false;
+      var was = s.latest;
+      var now = (s.latest = measure(s));
+      var isSame = now.w === was.w && now.h === was.h;
+      if (now.scale !== was.scale) put(s, RESCALED, [now.scale], { size: now });
+      else if (isSame && now.pixelsW === was.pixelsW && now.pixelsH === was.pixelsH) return;
+      if (!isSame || now.scale === was.scale) put(s, RESIZED, [now.w, now.h], { size: now });
+      draw(s);
+    }
+
+    // Draws what was shown last: as large as fits with its shape kept, in the middle, on black.
+    function draw(s) {
+      if (!s.image) return;
+      var w = s.latest.pixelsW;
+      var h = s.latest.pixelsH;
+      if (s.canvas.width !== w) s.canvas.width = w;
+      if (s.canvas.height !== h) s.canvas.height = h;
+      var by = Math.min(w / s.image.width, h / s.image.height);
+      var toW = Math.floor(s.image.width * by + 0.5);
+      var toH = Math.floor(s.image.height * by + 0.5);
+      s.context.fillStyle = "#000";
+      s.context.fillRect(0, 0, w, h);
+      s.context.imageSmoothingEnabled = s.smooth;
+      s.context.drawImage(s.image, Math.trunc((w - toW) / 2), Math.trunc((h - toH) / 2), toW, toH);
+    }
+
+    // The element the keyboard goes to: the canvas, or while text is typed, one that text can be
+    // typed into, which is what has input methods work, and a phone show its keyboard.
+    function listener(s) {
+      return s.typing ? s.box : s.canvas;
+    }
+    function isFocused(s) {
+      return document.activeElement === s.canvas || document.activeElement === s.box;
+    }
+
+    function open(title, w, h, resizable) {
+      if (typeof document !== "object" || !document || !document.createElement) {
+        message = "there's no page to open a window in";
+        return 0;
+      }
+      var given = Array.from(document.querySelectorAll("canvas[data-window]")).find(function (c) {
+        return !Array.from(windows.values()).some(function (s) {
+          return s.canvas === c;
+        });
+      });
+      var canvas = given || document.createElement("canvas");
+      var context = canvas.getContext("2d");
+      if (!context) {
+        message = "the page's canvas can't be drawn in";
+        return 0;
+      }
+      var before = canvas.getAttribute("style");
+      var style = canvas.style;
+      var fix = function () {
+        style.width = w + "px";
+        style.height = h + "px";
+      };
+      if (!given) {
+        style.display = "block";
+        if (resizable) {
+          // It's as large as what's seen of the page, as a window that has a whole screen is.
+          style.position = "fixed";
+          style.inset = "0";
+          style.width = "100%";
+          style.height = "100%";
+        } else fix();
+        (document.body || document.documentElement).append(canvas);
+      } else {
+        // One that the page says the size of keeps it, if it may be any.
+        canvas.width = canvas.height = 1;
+        if (!resizable || (canvas.clientWidth <= 1 && canvas.clientHeight <= 1)) fix();
+      }
+      style.touchAction = style.userSelect = style.webkitUserSelect = "none";
+      style.outline = "none";
+      var tabs = canvas.hasAttribute("tabindex");
+      if (!tabs) canvas.tabIndex = 0;
+
+      var box = document.createElement("textarea");
+      box.tabIndex = -1;
+      box.autocomplete = "off";
+      box.spellcheck = false;
+      box.setAttribute("autocapitalize", "off");
+      box.setAttribute("autocorrect", "off");
+      // (Letters smaller than 16 have a phone zoom in on it.)
+      box.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;margin:0;opacity:0;resize:none;pointer-events:none;font-size:16px";
+      canvas.after(box);
+
+      var handle = add(w, h, 1);
+      var s = windows.get(handle);
+      Object.assign(s, {
+        canvas: canvas,
+        context: context,
+        box: box,
+        given: !!given,
+        tabs: tabs,
+        style: before,
+        image: null,
+        smooth: false,
+        typing: false,
+        moved: false,
+        device: null,
+        pressed: 0,
+        click: null,
+        // When a key last asked to paste.
+        pasting: -1000,
+        stop: new AbortController(),
+      });
+      named(s, title);
+      s.size = s.latest = measure(s);
+      listen(s);
+      learn();
+      if (!given) canvas.focus({ preventScroll: true });
+      return handle;
+    }
+
+    function named(s, title) {
+      s.canvas.setAttribute("aria-label", title);
+      s.box.setAttribute("aria-label", title);
+      // (A canvas in a page with more in it isn't what the page is called.)
+      if (!s.given) document.title = title;
+    }
+
+    function listen(s) {
+      var canvas = s.canvas;
+      var on = function (target, names, heard, passive) {
+        names.split(" ").forEach(function (name) {
+          target.addEventListener(name, heard, { signal: s.stop.signal, passive: !!passive });
+        });
+      };
+
+      s.sizes = new ResizeObserver(function (seen) {
+        var d = seen[seen.length - 1].devicePixelContentBoxSize;
+        s.device = d ? d[0] : null;
+        s.moved = true;
+      });
+      try {
+        s.sizes.observe(canvas, { box: "device-pixel-content-box" });
+      } catch (e) {
+        // (Safari has none.)
+        s.sizes.observe(canvas);
+      }
+
+      var at = function (e) {
+        var box = canvas.getBoundingClientRect();
+        // (What the page has made it look larger by, too.)
+        var across = canvas.offsetWidth ? box.width / canvas.offsetWidth : 1;
+        var down = canvas.offsetHeight ? box.height / canvas.offsetHeight : 1;
+        return [(e.clientX - box.left) / (across || 1) - canvas.clientLeft, (e.clientY - box.top) / (down || 1) - canvas.clientTop];
+      };
+      // A button is one of the browser's bits, and SDL's number.
+      var BUTTONS = [[1, 1], [4, 2], [2, 3], [8, 4], [16, 5]];
+      // With one held, the others come as moves.
+      var buttons = function (e, held) {
+        var place = at(e);
+        BUTTONS.forEach(function (b) {
+          var is = (held & b[0]) !== 0;
+          if (is === ((s.pressed & b[0]) !== 0)) return;
+          if (!is) return put(s, POINTER_UP, [place[0], place[1], b[1], heldOf(e), 0]);
+          var c = s.click;
+          var again = c && c.button === b[1] && e.timeStamp - c.time < 500 && Math.hypot(place[0] - c.x, place[1] - c.y) < 8;
+          s.click = { button: b[1], time: e.timeStamp, x: place[0], y: place[1], count: again ? c.count + 1 : 1 };
+          put(s, POINTER_DOWN, [place[0], place[1], b[1], heldOf(e), s.click.count]);
+        });
+        s.pressed = held;
+      };
+      on(canvas, "pointerdown", function (e) {
+        if (!e.isPrimary) return;
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch (gone) {
+          // (It's been let go of already, or was a script's.)
+        }
+        // An input method shows what it has to choose from here.
+        s.box.style.left = Math.max(0, e.clientX) + "px";
+        s.box.style.top = Math.max(0, e.clientY) + "px";
+        listener(s).focus({ preventScroll: true });
+        buttons(e, e.buttons);
+      });
+      on(canvas, "pointermove", function (e) {
+        if (!e.isPrimary) return;
+        var place = at(e);
+        if (!s.at || s.at[0] !== place[0] || s.at[1] !== place[1]) put(s, POINTER_MOVED, place);
+        s.at = place;
+        if (e.buttons !== s.pressed) buttons(e, e.buttons);
+      });
+      on(canvas, "pointerup", function (e) {
+        if (e.isPrimary) buttons(e, e.buttons);
+      });
+      on(canvas, "pointercancel", function (e) {
+        if (e.isPrimary) buttons(e, 0);
+      });
+      on(canvas, "pointerleave", function (e) {
+        if (!e.isPrimary) return;
+        s.at = null;
+        put(s, POINTER_LEFT, []);
+      });
+      // Not the browser's own: its menu, scrolling with the middle button, going back, and taking the keyboard.
+      on(canvas, "contextmenu mousedown mouseup auxclick", function (e) {
+        e.preventDefault();
+      });
+      on(canvas, "wheel", function (e) {
+        // A page that has more than this is scrolled past it, until it's clicked in.
+        if (s.given && !isFocused(s)) return;
+        // (With Ctrl it's the page's zoom.)
+        if (!e.ctrlKey) e.preventDefault();
+        // How far a page scrolls for a notch differs by browser and system; this is 120 for one in them all.
+        var isOld = e.wheelDeltaY !== undefined;
+        var notch = e.deltaMode === 0 ? 100 : e.deltaMode === 1 ? 3 : 1;
+        var across = isOld ? -e.wheelDeltaX / 120 : e.deltaX / notch;
+        var up = isOld ? e.wheelDeltaY / 120 : -e.deltaY / notch;
+        var place = at(e);
+        put(s, SCROLL, [place[0], place[1], across + 0, up + 0, heldOf(e)]);
+      });
+
+      [canvas, s.box].forEach(function (target) {
+        on(target, "keydown", function (e) {
+          // One that an input method has.
+          if (e.isComposing || e.keyCode === 229) return;
+          var key = keyOf(e);
+          var command = e.ctrlKey || e.metaKey;
+          var typesText = s.typing && Array.from(e.key).length === 1;
+          put(s, KEY_DOWN, [key, heldOf(e), e.repeat ? 1 : 0], { place: e.code || e.key });
+          if ((command && key === 118) || (e.shiftKey && e.key === "Insert")) s.pasting = e.timeStamp;
+          if (isOurs(e, key, typesText)) e.preventDefault();
+        });
+        on(target, "keyup", function (e) {
+          if (e.isComposing || e.keyCode === 229) return;
+          var place = e.code || e.key;
+          put(s, KEY_UP, [keyOf(e), heldOf(e)], { place: place });
+          // On a Mac, a key let go of while Cmd is held says nothing.
+          if (e.key === "Meta") letGo(s, e);
+        });
+        on(target, "focus", function (e) {
+          if (e.relatedTarget !== canvas && e.relatedTarget !== s.box) put(s, FOCUS, [1]);
+        });
+        on(target, "blur", function (e) {
+          if (e.relatedTarget !== canvas && e.relatedTarget !== s.box) put(s, FOCUS, [0]);
+        });
+      });
+      var typed = function (e) {
+        if (e.isComposing) return;
+        var text = s.box.value.replace(/[\r\n]/g, "");
+        s.box.value = "";
+        if (text && s.typing) put(s, TEXT, [], { text: text });
+      };
+      on(s.box, "input", typed);
+      on(s.box, "compositionend", function () {
+        typed({});
+      });
+
+      // A page is only given what's on the clipboard as it's pasted. The key for that is already in the
+      // queue by then, and nothing has taken it out yet.
+      on(document, "paste", function (e) {
+        if (!isFocused(s)) return;
+        e.preventDefault();
+        s.copied = (e.clipboardData && e.clipboardData.getData("text/plain")) || "";
+        // From the browser's menu.
+        var line = s.copied.replace(/[\r\n]+/g, " ");
+        if (s.typing && e.timeStamp - s.pasting > 1000 && line) put(s, TEXT, [], { text: line });
+      });
+    }
+
+    function letGo(s, e) {
+      var down = new Map(s.down);
+      s.queue.forEach(function (q) {
+        if (q.kind === KEY_DOWN) down.set(q.place, q.fields[0]);
+        else if (q.kind === KEY_UP) down.delete(q.place);
+      });
+      down.forEach(function (key, place) {
+        if (key < PLACED + 224 || key > PLACED + 227) put(s, KEY_UP, [key, heldOf(e)], { place: place });
+      });
+    }
+
+    function close(handle) {
+      var s = windows.get(handle);
+      if (!s) return 0;
+      windows.delete(handle);
+      if (s.canvas) {
+        s.stop.abort();
+        s.sizes.disconnect();
+        s.box.remove();
+        if (!s.given) s.canvas.remove();
+        else {
+          // It's as the page had it, for another window.
+          if (s.style === null) s.canvas.removeAttribute("style");
+          else s.canvas.setAttribute("style", s.style);
+          if (!s.tabs) s.canvas.removeAttribute("tabindex");
+          s.context.clearRect(0, 0, s.canvas.width, s.canvas.height);
+        }
+      }
+      return 1;
+    }
+
+    // ---- What happens in them ----
+
+    function gather(handle) {
+      var s = windows.get(handle);
+      if (!s) return 0;
+      if (s.canvas && (s.moved || globalThis.devicePixelRatio !== s.latest.scale)) remeasure(s);
+      return s.queue.length;
+    }
+
+    function next(handle) {
+      var s = windows.get(handle);
+      if (!s || !s.queue.length) return 0;
+      var e = (s.now = s.queue.shift());
+      if (e.kind === KEY_DOWN || e.kind === KEY_UP) {
+        // A key is what it was when it was pressed, until it's let go of.
+        if (s.down.has(e.place)) e.fields[0] = s.down.get(e.place);
+        if (e.kind === KEY_UP) s.down.delete(e.place);
+        else s.down.set(e.place, e.fields[0]);
+      }
+      if (e.kind === FOCUS && !e.fields[0]) s.down.clear();
+      if (e.size) s.size = e.size;
+      else if (e.kind === RESIZED) s.size = sized(e.fields[0], e.fields[1], s.size.scale);
+      else if (e.kind === RESCALED) s.size = sized(s.size.w, s.size.h, e.fields[0]);
+      return e.kind;
+    }
+
+    function show(handle, w, h, rgba, smooth) {
+      var s = windows.get(handle);
+      if (!s) return 0;
+      if (!s.canvas) {
+        s.shown = { w: w, h: h, rgba: rgba };
+        return 1;
+      }
+      if (!s.image || s.image.width !== w || s.image.height !== h) {
+        var image = document.createElement("canvas");
+        image.width = w;
+        image.height = h;
+        s.image = image;
+        s.imageContext = image.getContext("2d");
+        if (!s.imageContext) {
+          s.image = null;
+          return 0;
+        }
+      }
+      s.imageContext.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length), w, h), 0, 0);
+      s.smooth = !!smooth;
+      draw(s);
+      return 1;
+    }
+
+    // Copying as pages did before there was a clipboard for them: what's still there without HTTPS.
+    function copyAsOnce(s, text) {
+      var was = document.activeElement;
+      s.box.value = text;
+      s.box.select();
+      var done = false;
+      try {
+        done = document.execCommand("copy");
+      } catch (e) {}
+      s.box.value = "";
+      if (was && was !== s.box && was.focus) was.focus({ preventScroll: true });
+      return done;
+    }
+
+    // ---- Frames ----
+
+    var PERIOD = 1000 / 60;
+
+    function framed(s, now) {
+      s.since = s.frame ? now - s.frame : PERIOD;
+      s.frame = now;
+    }
+    // A promise of nothing, kept when it's time for the next frame. A closed window's loop, if it goes on,
+    // still leaves time for the rest of the page.
+    function turn(handle) {
+      var s = windows.get(handle);
+      var asked = null;
+      var timer = null;
+      var begin = function (done) {
+        if (s && s.canvas) {
+          asked = requestAnimationFrame(function (now) {
+            framed(s, now);
+            done();
+          });
+        } else timer = setTimeout(done, s ? 0 : PERIOD);
+      };
+      // A task, in a program that can cancel one.
+      if (!Duckstruct.Lib.Tasks) return new Promise(begin);
+      return Duckstruct.Lib.Tasks.leaf(begin, function () {
+        if (asked !== null) cancelAnimationFrame(asked);
+        clearTimeout(timer);
+      });
+    }
+    // For `sync`: nothing else runs meanwhile, so the page shows none of it.
+    function turnSync(handle) {
+      var s = windows.get(handle);
+      if (s && !s.canvas) return;
+      var now = performance.now();
+      var end = (s && s.frame ? s.frame : now) + PERIOD;
+      while (now < end) now = performance.now();
+      if (s) framed(s, now);
+    }
+
+    return {
+      open: open,
+      hidden: function (w, h, scale) {
+        return add(w, h, scale);
+      },
+      why: function () {
+        return 2;
+      },
+      message: function () {
+        return message;
+      },
+      close: close,
+      is_open: function (handle) {
+        return windows.has(handle) ? 1 : 0;
+      },
+      gather: gather,
+      next: next,
+      field: function (handle, i) {
+        var s = windows.get(handle);
+        return (s && s.now && s.now.fields[i]) || 0;
+      },
+      text: function (handle) {
+        var s = windows.get(handle);
+        return s && s.now ? s.now.text : "";
+      },
+      send: function (handle, kind, a, b, c, d, e, text) {
+        var s = windows.get(handle);
+        if (!s) return 0;
+        put(s, kind, [a, b, c, d, e], { place: -1 - a, text: text });
+        return 1;
+      },
+      down: function (handle, key) {
+        var s = windows.get(handle);
+        return s && Array.from(s.down.values()).includes(key) ? 1 : 0;
+      },
+      typing: function (handle, on) {
+        var s = windows.get(handle);
+        if (!s) return 0;
+        if (s.canvas && s.typing !== !!on) {
+          var focused = isFocused(s);
+          s.typing = !!on;
+          s.box.value = "";
+          if (focused) listener(s).focus({ preventScroll: true });
+        }
+        return 1;
+      },
+      clipboard: function (handle) {
+        var s = windows.get(handle);
+        return new TextEncoder().encode(s ? s.copied : "");
+      },
+      copy: function (handle, text) {
+        var s = windows.get(handle);
+        if (!s) return 0;
+        s.copied = text;
+        if (!s.canvas) return 1;
+        if (!navigator.clipboard || !navigator.clipboard.writeText) return copyAsOnce(s, text) ? 1 : 0;
+        // Whether it may is only known later.
+        navigator.clipboard.writeText(text).catch(function () {
+          copyAsOnce(s, text);
+        });
+        return 1;
+      },
+      size: function (handle, which) {
+        var s = windows.get(handle);
+        // (A closed window's scale is still one to divide by.)
+        if (!s) return which === 2 ? 1 : 0;
+        return [s.size.w, s.size.h, s.size.scale, s.size.pixelsW, s.size.pixelsH][which] || 0;
+      },
+      title: function (handle, title) {
+        var s = windows.get(handle);
+        if (!s) return 0;
+        if (s.canvas) named(s, title);
+        return 1;
+      },
+      show: show,
+      shown: function (handle) {
+        var s = windows.get(handle);
+        return s && s.shown ? s.shown.rgba : new Uint8Array(0);
+      },
+      shown_size: function (handle, which) {
+        var s = windows.get(handle);
+        return !s || !s.shown ? 0 : which === 0 ? s.shown.w : s.shown.h;
+      },
+      turn: turn,
+      turnSync: turnSync,
+      frame: function (handle) {
+        var s = windows.get(handle);
+        return s && s.canvas ? s.since : PERIOD;
+      },
+    };
+  })();
