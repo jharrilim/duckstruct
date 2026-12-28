@@ -776,11 +776,28 @@ f __decimal(text: string): Option<f64> = match __whole(text, false) {
     },
 }
 
-let __TENS = [1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15]
+f __tens(): [f64] = [
+  1.0,
+  1e1,
+  1e2,
+  1e3,
+  1e4,
+  1e5,
+  1e6,
+  1e7,
+  1e8,
+  1e9,
+  1e10,
+  1e11,
+  1e12,
+  1e13,
+  1e14,
+  1e15,
+]
 
 // The number `data` has from `from` up to `n`, if it's one as `42` or `1.50` is, of at most 15 digits. (What's divided and by
-// what are then both exact, so what comes out is the nearest number, as `to_number` gives.) `__decimal` is for the rest.
-f __short_decimal(data: bytes, from: i32, n: i32): Option<f64> {
+// what are then both exact, so what comes out is the nearest number, as `to_number` gives.) `tens` is `__tens()`. `__decimal` is for the rest.
+f __short_decimal(tens: [f64], data: bytes, from: i32, n: i32): Option<f64> {
   let first = if n > from && data[from] == 45 { from + 1 } else { from }
   if n == first || n - first > 16 || (n - first == 16 && data[first] == 46) {
     Option::None
@@ -804,7 +821,7 @@ f __short_decimal(data: bytes, from: i32, n: i32): Option<f64> {
         && point != n - 1
         && (data[first] != 48 || point == first + 1)
     if plain {
-      let size = (value as f64) / (if point == n { 1.0 } else { __TENS[n - 1 - point] })
+      let size = (value as f64) / (if point == n { 1.0 } else { tens[n - 1 - point] })
       Option::Some { value: if first > from { -size } else { size } }
     } else {
       Option::None
@@ -948,7 +965,9 @@ f __guessed(fields: __Fields): Column {
     if wholes.length() == n {
       __column(__Values::I64 { all: wholes }, there)
     } else {
-      let numbers = __each_read(fields, there, 0.0, __short_decimal, __decimal)
+      let tens = __tens()
+      let short = f(data, a, b) = __short_decimal(tens, data, a, b)
+      let numbers = __each_read(fields, there, 0.0, short, __decimal)
       if numbers.length() == n {
         __column(__Values::F64 { all: numbers }, there)
       } else {
@@ -970,9 +989,11 @@ f __guessed(fields: __Fields): Column {
 // A column of a `kind` of what they say, each at its line.
 f __read_as(name: string, fields: __Fields, kind: Kind): Result<Column, DataFrameError> {
   let there = __filled_in(fields)
+  let tens = __tens()
+  let short = f(data, a, b) = __short_decimal(tens, data, a, b)
   let values = match kind {
     Kind::F64 => __Values::F64 {
-      all: __each_read(fields, there, 0.0, __short_decimal, f(t) = match __decimal(t) {
+      all: __each_read(fields, there, 0.0, short, f(t) = match __decimal(t) {
         Option::Some { value } => Option::Some { value },
         Option::None => t.to_number(),
       }),
