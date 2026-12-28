@@ -389,6 +389,7 @@ structs_before_definition: live=0 allocations=40 bytes=2246
 sums: live=0 allocations=20 bytes=1426
 sync_given_tasks: live=0 allocations=136 bytes=5552
 sync_running_task_native: live=0 allocations=12 bytes=500
+tables: live=0 allocations=1358 bytes=399863
 taken_elements: live=0 allocations=3577 bytes=142624
 task_cancel: live=0 allocations=109 bytes=4299
 task_group: live=0 allocations=973 bytes=45802
