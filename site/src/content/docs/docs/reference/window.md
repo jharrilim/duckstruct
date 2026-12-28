@@ -819,6 +819,8 @@ pub f update(win: Window, seen: i32): i32 = {
 }
 ```
 
+[An example](https://github.com/jharrilim/duckstruct/tree/main/examples/screen-reader) has one in its folder, for Linux, over AccessKit.
+
 ### What it doesn't do yet
 
 - Telling a screen reader what's in a native window.

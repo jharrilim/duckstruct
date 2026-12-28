@@ -1,0 +1,9 @@
+entrypoint = "src/main.ds"
+name = "screen-reader"
+
+[target]
+backend = "llvm"
+link = true
+
+[dependencies]
+reader = { path = "reader" }

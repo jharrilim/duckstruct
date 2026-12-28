@@ -1,0 +1,24 @@
+[package]
+name = "ds-screen-reader"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What the Duckstruct package `screen_reader` calls: AccessKit, by a few C functions"
+
+[lib]
+name = "ds_screen_reader"
+crate-type = ["cdylib"]
+
+[dependencies]
+accesskit = "0.25.2"
+accesskit_unix = "0.24.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# (It's no part of the compiler's workspace.)
+[workspace]

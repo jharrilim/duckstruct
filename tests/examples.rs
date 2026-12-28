@@ -22,7 +22,8 @@ fn copy(from: &Path, to: &Path) {
   for entry in std::fs::read_dir(from).expect("read example").flatten() {
     let to = to.join(entry.file_name());
     if entry.path().is_dir() {
-      if entry.file_name() != "output" {
+      // (`target` is what Cargo built of a library in one.)
+      if entry.file_name() != "output" && entry.file_name() != "target" {
         copy(&entry.path(), &to);
       }
     } else {
