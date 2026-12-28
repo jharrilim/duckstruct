@@ -1,0 +1,208 @@
+day,shop,item,price,count
+2024-01-01,Oslo,"Bread, dry",12.50,9
+2024-01-01,Bergen,Rubber duck,49.00,2
+2024-01-01,Moss,Rubber duck,49.00,2
+2024-01-02,Moss,Whistle,28.00,9
+2024-01-03,Oslo,Pond net,189.00,5
+2024-01-03,Bergen,"Bread, dry",10.00,4
+2024-01-04,Oslo,Rubber duck,49.00,9
+2024-01-04,Bergen,Pond net,189.00,6
+2024-01-04,Tromsø,"Bread, dry",12.50,5
+2024-01-05,Oslo,Whistle,35.00,2
+2024-01-05,Bergen,"Bread, dry",12.50,8
+2024-01-06,Oslo,Pond net,189.00,8
+2024-01-06,Bergen,Whistle,28.00,5
+2024-01-07,Oslo,Pond net,189.00,8
+2024-01-07,Bergen,Whistle,35.00,8
+2024-01-08,Oslo,"Bread, dry",12.50,4
+2024-01-08,Bergen,Whistle,28.00,9
+2024-01-08,Tromsø,"Bread, dry",12.50,5
+2024-01-09,Moss,Rubber duck,39.20,4
+2024-01-10,Oslo,"Bread, dry",12.50,
+2024-01-10,Bergen,Pond net,189.00,3
+2024-01-11,Oslo,Rubber duck,49.00,9
+2024-01-11,Bergen,Whistle,35.00,7
+2024-01-11,Tromsø,Rubber duck,49.00,2
+2024-01-12,Oslo,Rubber duck,49.00,6
+2024-01-12,Tromsø,"Bread, dry",12.50,5
+2024-01-13,Oslo,Whistle,28.00,8
+2024-01-13,Bergen,Pond net,151.20,6
+2024-01-14,Oslo,Rubber duck,49.00,6
+2024-01-14,Bergen,Rubber duck,49.00,2
+2024-01-14,Moss,Pond net,189.00,4
+2024-01-15,Oslo,Pond net,189.00,4
+2024-01-16,Oslo,Whistle,35.00,
+2024-01-16,Bergen,Pond net,189.00,6
+2024-01-17,Moss,"Bread, dry",12.50,8
+2024-01-18,Oslo,Rubber duck,49.00,2
+2024-01-18,Tromsø,Whistle,35.00,8
+2024-01-19,Oslo,Pond net,151.20,7
+2024-01-19,Bergen,Rubber duck,49.00,3
+2024-01-19,Tromsø,Whistle,35.00,8
+2024-01-20,Oslo,"Bread, dry",10.00,2
+2024-01-20,Bergen,"Bread, dry",12.50,4
+2024-01-20,Tromsø,"Bread, dry",12.50,6
+2024-01-20,Moss,Whistle,35.00,6
+2024-01-21,Oslo,Whistle,35.00,3
+2024-01-21,Bergen,Rubber duck,49.00,1
+2024-01-21,Moss,"Bread, dry",12.50,9
+2024-01-22,Oslo,Whistle,35.00,9
+2024-01-22,Bergen,"Bread, dry",12.50,9
+2024-01-22,Moss,Rubber duck,49.00,9
+2024-01-23,Oslo,"Bread, dry",12.50,9
+2024-01-23,Moss,Pond net,189.00,4
+2024-01-24,Oslo,"Bread, dry",12.50,6
+2024-01-24,Bergen,"Bread, dry",12.50,5
+2024-01-25,Oslo,Pond net,151.20,8
+2024-01-25,Bergen,Rubber duck,49.00,4
+2024-01-25,Tromsø,Whistle,35.00,7
+2024-01-25,Moss,Pond net,151.20,6
+2024-01-26,Oslo,Whistle,35.00,9
+2024-01-26,Moss,"Bread, dry",12.50,5
+2024-01-27,Oslo,"Bread, dry",12.50,7
+2024-01-28,Oslo,Whistle,35.00,1
+2024-01-28,Tromsø,Rubber duck,49.00,
+2024-01-28,Moss,Pond net,151.20,2
+2024-01-29,Oslo,Rubber duck,49.00,9
+2024-01-29,Bergen,Pond net,189.00,4
+2024-01-30,Oslo,"Bread, dry",12.50,5
+2024-01-30,Bergen,"Bread, dry",12.50,3
+2024-01-30,Tromsø,Rubber duck,49.00,
+2024-01-30,Moss,"Bread, dry",12.50,8
+2024-01-31,Oslo,Whistle,35.00,7
+2024-01-31,Tromsø,"Bread, dry",12.50,3
+2024-02-01,Oslo,Rubber duck,49.00,
+2024-02-02,Oslo,Whistle,35.00,5
+2024-02-02,Bergen,Pond net,151.20,5
+2024-02-02,Moss,Pond net,189.00,4
+2024-02-03,Oslo,Pond net,189.00,6
+2024-02-03,Bergen,Whistle,35.00,4
+2024-02-03,Moss,Pond net,189.00,1
+2024-02-04,Oslo,Pond net,189.00,9
+2024-02-04,Tromsø,Whistle,35.00,8
+2024-02-04,Moss,"Bread, dry",10.00,9
+2024-02-05,Oslo,"Bread, dry",12.50,1
+2024-02-06,Oslo,"Bread, dry",10.00,6
+2024-02-07,Oslo,Rubber duck,49.00,8
+2024-02-07,Bergen,Whistle,35.00,9
+2024-02-07,Moss,Rubber duck,49.00,2
+2024-02-08,Oslo,"Bread, dry",12.50,8
+2024-02-08,Bergen,Whistle,28.00,5
+2024-02-09,Oslo,Rubber duck,49.00,5
+2024-02-09,Tromsø,Whistle,28.00,2
+2024-02-10,Oslo,Pond net,189.00,8
+2024-02-10,Bergen,Rubber duck,49.00,5
+2024-02-11,Oslo,Whistle,28.00,8
+2024-02-12,Bergen,Rubber duck,39.20,6
+2024-02-12,Tromsø,Pond net,189.00,4
+2024-02-13,Oslo,Whistle,28.00,
+2024-02-13,Bergen,Whistle,35.00,7
+2024-02-13,Tromsø,Pond net,151.20,6
+2024-02-14,Oslo,Rubber duck,49.00,1
+2024-02-14,Tromsø,Pond net,151.20,2
+2024-02-15,Oslo,Pond net,189.00,1
+2024-02-15,Tromsø,"Bread, dry",12.50,9
+2024-02-16,Oslo,Whistle,35.00,7
+2024-02-17,Oslo,Rubber duck,49.00,3
+2024-02-17,Tromsø,Rubber duck,49.00,3
+2024-02-18,Oslo,Pond net,189.00,5
+2024-02-18,Bergen,"Bread, dry",12.50,7
+2024-02-18,Tromsø,"Bread, dry",10.00,8
+2024-02-19,Oslo,Pond net,189.00,3
+2024-02-19,Bergen,"Bread, dry",10.00,2
+2024-02-19,Tromsø,Pond net,189.00,1
+2024-02-20,Oslo,Whistle,35.00,5
+2024-02-20,Bergen,Rubber duck,49.00,6
+2024-02-20,Tromsø,"Bread, dry",10.00,7
+2024-02-21,Oslo,Pond net,189.00,1
+2024-02-21,Bergen,Whistle,35.00,8
+2024-02-22,Oslo,Whistle,35.00,2
+2024-02-22,Bergen,"Bread, dry",12.50,8
+2024-02-22,Tromsø,Rubber duck,39.20,1
+2024-02-23,Oslo,"Bread, dry",12.50,7
+2024-02-23,Tromsø,Rubber duck,49.00,4
+2024-02-24,Oslo,Rubber duck,39.20,8
+2024-02-24,Bergen,Pond net,189.00,8
+2024-02-25,Oslo,Whistle,35.00,1
+2024-02-25,Bergen,Whistle,28.00,7
+2024-02-25,Moss,Rubber duck,49.00,6
+2024-02-26,Oslo,"Bread, dry",10.00,9
+2024-02-26,Bergen,Whistle,35.00,4
+2024-02-26,Tromsø,"Bread, dry",12.50,2
+2024-02-27,Oslo,"Bread, dry",12.50,1
+2024-02-27,Tromsø,Whistle,28.00,
+2024-02-28,Oslo,Rubber duck,39.20,6
+2024-02-29,Oslo,"Bread, dry",12.50,8
+2024-02-29,Bergen,Whistle,35.00,8
+2024-02-29,Tromsø,Rubber duck,39.20,7
+2024-03-01,Oslo,"Bread, dry",12.50,5
+2024-03-01,Moss,Whistle,28.00,8
+2024-03-02,Oslo,Pond net,189.00,7
+2024-03-02,Bergen,Whistle,28.00,
+2024-03-02,Tromsø,Rubber duck,49.00,6
+2024-03-03,Oslo,Rubber duck,49.00,6
+2024-03-03,Tromsø,Rubber duck,39.20,8
+2024-03-04,Oslo,Whistle,35.00,8
+2024-03-04,Bergen,Whistle,28.00,5
+2024-03-05,Oslo,Pond net,189.00,2
+2024-03-05,Bergen,Whistle,35.00,2
+2024-03-06,Oslo,"Bread, dry",12.50,2
+2024-03-06,Bergen,Rubber duck,49.00,8
+2024-03-06,Tromsø,"Bread, dry",12.50,4
+2024-03-07,Oslo,Rubber duck,49.00,5
+2024-03-07,Bergen,Pond net,189.00,8
+2024-03-07,Tromsø,"Bread, dry",12.50,4
+2024-03-08,Oslo,"Bread, dry",12.50,2
+2024-03-08,Moss,Whistle,35.00,8
+2024-03-09,Bergen,Pond net,189.00,4
+2024-03-10,Oslo,Whistle,35.00,1
+2024-03-10,Bergen,Pond net,189.00,3
+2024-03-10,Tromsø,Pond net,151.20,4
+2024-03-11,Oslo,Whistle,35.00,5
+2024-03-11,Bergen,Rubber duck,49.00,2
+2024-03-12,Oslo,"Bread, dry",12.50,3
+2024-03-12,Bergen,Pond net,189.00,5
+2024-03-12,Moss,Pond net,189.00,
+2024-03-13,Oslo,Pond net,189.00,7
+2024-03-13,Bergen,Rubber duck,49.00,2
+2024-03-14,Oslo,Whistle,35.00,1
+2024-03-14,Bergen,Whistle,28.00,6
+2024-03-14,Moss,Pond net,189.00,2
+2024-03-15,Oslo,Whistle,35.00,4
+2024-03-15,Bergen,Rubber duck,49.00,1
+2024-03-16,Oslo,"Bread, dry",12.50,7
+2024-03-16,Tromsø,Whistle,28.00,7
+2024-03-17,Oslo,Pond net,151.20,4
+2024-03-17,Bergen,Rubber duck,49.00,7
+2024-03-18,Oslo,Pond net,189.00,4
+2024-03-18,Bergen,Pond net,189.00,1
+2024-03-18,Tromsø,Whistle,35.00,8
+2024-03-19,Oslo,Whistle,28.00,7
+2024-03-19,Bergen,Whistle,35.00,1
+2024-03-19,Moss,Pond net,189.00,1
+2024-03-20,Oslo,Whistle,35.00,1
+2024-03-21,Oslo,"Bread, dry",10.00,5
+2024-03-21,Moss,"Bread, dry",10.00,5
+2024-03-22,Oslo,Pond net,189.00,5
+2024-03-22,Bergen,Whistle,35.00,9
+2024-03-22,Tromsø,Pond net,151.20,3
+2024-03-23,Oslo,Pond net,189.00,5
+2024-03-23,Bergen,Rubber duck,49.00,8
+2024-03-24,Oslo,Rubber duck,49.00,7
+2024-03-25,Oslo,"Bread, dry",12.50,8
+2024-03-25,Bergen,Rubber duck,49.00,5
+2024-03-26,Oslo,Pond net,189.00,4
+2024-03-26,Bergen,Whistle,35.00,1
+2024-03-26,Tromsø,"Bread, dry",12.50,1
+2024-03-26,Moss,Pond net,189.00,9
+2024-03-27,Oslo,Pond net,189.00,8
+2024-03-27,Bergen,Rubber duck,49.00,3
+2024-03-27,Moss,"Bread, dry",12.50,7
+2024-03-28,Oslo,Rubber duck,39.20,6
+2024-03-28,Bergen,Whistle,35.00,8
+2024-03-28,Tromsø,Rubber duck,39.20,7
+2024-03-28,Moss,"Bread, dry",10.00,1
+2024-03-29,Oslo,"Bread, dry",10.00,9
+2024-03-30,Oslo,Rubber duck,49.00,8
+2024-03-30,Tromsø,Whistle,35.00,8
+2024-03-30,Moss,Rubber duck,49.00,2

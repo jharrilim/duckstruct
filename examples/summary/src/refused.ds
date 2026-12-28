@@ -1,0 +1,4 @@
+// What's wrong with what was asked for, where it isn't the table that says so.
+pub struct Refused { why: string }
+
+impl Error for Refused { f message(self) = self.why }

@@ -513,7 +513,8 @@ impl<'ctx> Rc<'_, 'ctx> {
         let p = param_ptr(f, 0);
         let len = f.get_nth_param(1).unwrap().into_int_value();
         let entry = b.get_insert_block().unwrap();
-        let [head, check, step, bad, done] = rc.blocks(f, ["each", "check", "step", "bad", "done"]);
+        let names = ["each", "check", "single", "wide", "step", "bad", "done"];
+        let [head, check, single, wide, step, bad, done] = rc.blocks(f, names);
         e(b.build_unconditional_branch(head))?;
         b.position_at_end(head);
         let i = e(b.build_phi(i64_t, "i"))?;
@@ -527,7 +528,17 @@ impl<'ctx> Rc<'_, 'ctx> {
         let past = e(b.build_int_add(iv, i64_t.const_int(8, false), "past"))?;
         i.add_incoming(&[(&past, ascii)]);
         e(b.build_unconditional_branch(head))?;
+        // An ASCII character among the last few, or by one that isn't: most of what's in a short text.
         b.position_at_end(one);
+        let byte = rc.load_byte(b, p, iv)?;
+        let limit = i64_t.const_int(0x80, false);
+        let is_ascii = e(b.build_int_compare(IntPredicate::ULT, byte, limit, "is_ascii"))?;
+        e(b.build_conditional_branch(is_ascii, single, wide))?;
+        b.position_at_end(single);
+        let past = e(b.build_int_add(iv, i64_t.const_int(1, false), "past"))?;
+        i.add_incoming(&[(&past, single)]);
+        e(b.build_unconditional_branch(head))?;
+        b.position_at_end(wide);
         let n = rc.call_int(b, rc.utf8_step()?, &[p.into(), len.into(), iv.into()])?;
         let invalid = e(b.build_int_compare(IntPredicate::SLT, n, i64_t.const_zero(), "invalid"))?;
         e(b.build_conditional_branch(invalid, bad, step))?;

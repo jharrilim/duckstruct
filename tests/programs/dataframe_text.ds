@@ -35,3 +35,14 @@ print(why(DataFrame::from_json_lines("{\"a\": 1.5}", types=["a": Kind::I64])))
 print(DataFrame::from_json_lines("")?.shape())
 print(DataFrame::new([("a\"b", Column::f64s([0.0 / 0.0, 1.0 / 0.0, -0.5]))])?.to_json_lines())
 print(DataFrame::new([("a", Column::f64s([0.0 / 0.0, 1.0 / 0.0, -0.5]))])?.to_csv(separator="\t"))
+// Fields in quotes, lines that end in other ways, and a byte order mark.
+let quoted = DataFrame::from_csv("\u{feff}\"a \"\"b\"\"\",c\r\n\"x\"\"y\"\"\",\"\"\r\n\r\n\"two\nlines\", 1\r\n\"\",\"\"\"\"")?
+print(quoted); print(quoted.names())
+print(why(DataFrame::from_csv("a,b\n\"x\ny\",1\n1,2,3\n")))
+print(why(DataFrame::from_csv("a,b\n1,x\"y\n")))
+print(DataFrame::from_csv("a\n\"\"\n1")?.to_csv())
+// Numbers of as many digits as are read at once, one more, and others at the edges.
+for text in ["999999999999.999", "9999999999999.999", "-0.1", "-0.0", "0.0", "0.000000000000001", "1.", "00.5", "1.2e+3", "123456789012345678.5"] {
+  let column = DataFrame::from_csv("a\n" + text + "\n0.5\n")?.column("a")?
+  print("${text} " + (match column.kind() { Kind::F64 => "f64 ", _ => "string " }) + DataFrame::new([("a", column.slice(0, 1))])?.to_csv().trim())
+}

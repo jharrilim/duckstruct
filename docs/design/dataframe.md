@@ -1,6 +1,6 @@
 # The `dataframe` module: tables with columns chosen by name
 
-Status: steps [1](#step-1-as-built), [2](#step-2-as-built), [3](#step-3-as-built), [4](#step-4-as-built) and [5](#step-5-as-built) are built. The measurements before that are of prototypes written in Duckstruct. Asked for in
+Status: built, in [six steps](#steps). The measurements before that are of prototypes written in Duckstruct. Asked for in
 [#69](https://github.com/jharrilim/duckstruct/issues/69).
 
 A program that knows its columns already has a table: `[Reading]`, an array of a struct, with `where`, `sort_by`, `group_by` and `join_by`,
@@ -126,7 +126,7 @@ Each is a pull request that leaves something to use, with its tests and referenc
 3. **Built. Sorting and groups,** with the aggregates, `distinct` and `describe`.
 4. **Built. Joins and `concat`.**
 5. **Built. CSV and JSON lines, and `sqlite`'s rows** on the native backend.
-6. **An example,** and a table in `bench/` against pandas and Polars, if Polars can be had there.
+6. **Built. An example,** and a table in `bench/` against pandas and Polars.
 
 After those the issue can be closed. Threads come later, if a measurement asks for them.
 
@@ -254,14 +254,39 @@ It needed two things of the compiler:
 
 | | Here | pandas |
 |---|--:|--:|
-| `from_csv` | 53 | 15 |
-| `to_csv` | 26 | 73 |
-| `from_json_lines` | 80 | 93 |
-| `to_json_lines` | 29 | 48 |
-| `from_csv`, with a column of times | 69 | 98 |
-| `to_csv`, with a column of times | 66 | 382 |
+| `from_csv` | 53, now [10](#step-6-as-built) | 15 |
+| `to_csv` | 26, now 12 | 73 |
+| `from_json_lines` | 80, now 65 | 93 |
+| `to_json_lines` | 29, now 20 | 48 |
+| `from_csv`, with a column of times | 69, now 15 | 98 |
+| `to_csv`, with a column of times | 66, now 57 | 382 |
 
-pandas' reader makes numbers straight from the bytes, where `from_csv` makes a string of each field first.
+## Step 6, as built
+
+- **[`examples/summary`](../../examples/summary/README.md)** sums up any CSV or JSON lines file as its command line says. That's what a table whose columns are known late is for: the program
+  can't be written with a struct.
+- **[`bench/dataframe`](../../bench/dataframe/README.md)** times 13 operations and a whole program, on a million rows. Next to Polars with one thread it's quicker at sorting by a string, grouping by ids and joining, and slower at files.
+  `run.py` checks that all of them get the same.
+
+Measuring found that a million rows took far more than ten times what 100,000 did, and that it got worse the longer a program ran:
+
+| A million rows, ms | Before | After |
+|---|--:|--:|
+| `from_csv` | 808 | 173 |
+| `to_csv` | 979 | 182 |
+| `sum`, by a column of strings | 37 | 16 |
+| `join`, by a column of strings | 92 | 43 |
+| The whole program | 1,029 | 351 |
+| The memory it held | 428 MB | 202 MB |
+
+`from_csv` made a string of each field, row by row, and then kept those of the columns of text. The rest were freed, and each string made later was put where one of them had been: far from the ones
+made just before and after it. So whatever went through a column waited for memory. Now `csv::__spans` says where the fields are, numbers are read from the bytes, and only a column of
+text gets strings, one after the other. `to_csv` and `to_json_lines` make a string for a row rather than one for each cell.
+
+What makes a large table slow is likely to be this again: many small strings, made in one order and kept or read in another.
+
+Two more came out of it: a number of up to 15 digits is a whole number divided by a power of ten, which rounds once, as `to_number` does and with much less work; and checking that a
+short text is UTF-8 takes a third of the instructions if it's ASCII.
 
 ## Tests
 

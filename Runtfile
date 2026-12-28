@@ -106,6 +106,16 @@ cargo build -q --release --features llvm
 python3 bench/language-model/run.py "$@"
 ```
 
+## Bench-dataframe
+
+Time the `dataframe` module against pandas and Polars, with a million rows. Needs LLVM 22, and `pip install pandas pyarrow polars`. Extra arguments go to `bench/dataframe/run.py`, e.g. `runt bench-dataframe -- --rows 100000`. See `bench/dataframe/README.md`.
+
+```bash
+set -euo pipefail
+cargo build -q --release --features llvm
+python3 bench/dataframe/run.py "$@"
+```
+
 ## Docker
 
 Run things inside the resource-limited docker/test image.

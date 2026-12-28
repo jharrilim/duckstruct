@@ -1058,6 +1058,8 @@ numbers are exact up to an `i64`'s limits, where `json::parse` rounds those past
 
 ## See also
 
+- [A program that sums up files](https://github.com/jharrilim/duckstruct/tree/main/examples/summary) by the columns it's told to.
+- [How quick it is](https://github.com/jharrilim/duckstruct/blob/main/bench/dataframe/README.md), next to pandas and Polars.
 - [Arrays](../arrays/), for tables whose columns are known when the program is written.
 - [`stats`](../stats/), whose functions take the arrays that a table's columns are.
 - [`csv`](../csv/) and [`sqlite`](../sqlite/), where rows often come from.

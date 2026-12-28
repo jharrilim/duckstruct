@@ -23,7 +23,7 @@ f __separator(separator: string): i32 = {
 // read of a field in quotes. `opened` and `quote_line`/`quote_column` are where its quote
 // was. `line` and `column` are the next character's place; `row_line` the line the row
 // started on, and `lines` each row's.
-pub struct __Read {
+struct __Read {
   rows: [[string]],
   row: [string],
   lines: [i32],
@@ -103,7 +103,7 @@ f __step(state: i32, start: i32, piece: string, row_empty: boolean, data: bytes,
 }
 
 // The rows of `text`, and what went wrong, if anything.
-pub f __read(text: string, separator: string): __Read = {
+f __read(text: string, separator: string): __Read = {
   let sep = __separator(separator)
   let all = text.to_bytes()
   // A byte order mark first (as spreadsheets write) isn't part of the first field.
@@ -157,6 +157,82 @@ f __result(r: __Read): Result<[[string]], CsvError> =
 pub f parse(text: string, separator: string = ","): Result<[[string]], CsvError> =
   __result(__read(text, separator))
 
+// Where each field of a text is, for `dataframe`, which makes strings of only some: from `starts` to `ends` in `data`, row
+// by row, each of `width` fields. An end below 0 is of one in quotes with a `""` in it, `-1 - end`. Of a text that can't be read
+// so, `error` says why.
+pub struct __Spans { data: bytes, starts: [i32], ends: [i32], width: i32, error: Option<CsvError> }
+
+// Where the field in quotes that starts at `from` ends, below 0 as in `__Spans`; or the text's length, if it doesn't.
+f __closing(data: bytes, from: i32): i32 = {
+  let n = data.length()
+  let (at, doubled) = while at < n && (data[at] != 34 || (at + 1 < n && data[at + 1] == 34)) |(from, false)| |(at, doubled)| {
+    if data[at] == 34 { (at + 2, true) } else { (at + 1, doubled) }
+  }
+  if doubled && at < n { -1 - at } else { at }
+}
+
+// (The text's rules are `__read`'s, which goes over it again to say what's wrong and where.)
+pub f __spans(text: string, separator: string): __Spans = {
+  let sep = __separator(separator)
+  let data = text.to_bytes()
+  let n = data.length()
+  let from = if n >= 3 && data[0] == 239 && data[1] == 187 && data[2] == 191 { 3 } else { 0 }
+  let none: [i32] = []
+  // `count` is how many fields the row has so far, `row` where it starts, and `wrong` how many a row had that has too many or
+  // too few (0 for text that isn't CSV, and -1 if nothing's wrong).
+  let (_, starts, ends, _, width, row, wrong) =
+    while wrong < 0 && (at < n || count > 0) |(from, none, none, 0, -1, from, -1)| |(at, starts, ends, count, width, row, wrong)| {
+      if count == 0 && (data[at] == 10 || data[at] == 13) {
+        (at + 1, starts, ends, 0, width, row, -1)
+      } else {
+        let row = if count == 0 { at } else { row }
+        let quoted = at < n && data[at] == 34
+        let first = if quoted { at + 1 } else { at }
+        let end = if quoted {
+          __closing(data, first)
+        } else {
+          for i in first..n |n| |end| {
+            let b = data[i] as i32
+            if b == sep || b == 10 || b == 13 || b == 34 { break i }
+            end
+          }
+        }
+        let last = if end < 0 { -1 - end } else { end }
+        let next = if quoted { last + 1 } else { last }
+        if next > n || (next < n && data[next] as i32 != sep && data[next] != 10 && data[next] != 13) {
+          (at, starts, ends, count, width, row, 0)
+        } else {
+          let (starts, ends, count) = (starts.push(first), ends.push(end), count + 1)
+          if next < n && data[next] as i32 == sep {
+            (next + 1, starts, ends, count, width, row, -1)
+          } else {
+            let expected = if width < 0 { count } else { width }
+            (next + 1, starts, ends, 0, expected, row, if count == expected { -1 } else { count })
+          }
+        }
+      }
+    }
+  let error = if wrong < 0 {
+    Option::None
+  } else if wrong == 0 {
+    match __result(__read(text, separator)) { Result::Err { error } => Option::Some { value: error }, _ => Option::None }
+  } else {
+    let line = for i in from..row |1| |line| if data[i] == 10 { line + 1 } else { line }
+    Option::Some { value: CsvError { reason: "a row with " + __fields(wrong) + ", where the header has " + width + ",", line, column: 0 } }
+  }
+  __Spans { data, starts, ends, width: if width < 0 { 0 } else { width }, error }
+}
+
+// The text of the field `k`.
+pub f __span({ data, starts, ends }: __Spans, k: i32): string = {
+  let end = ends[k]
+  if end >= 0 { __text(data, starts[k], end) } else { __text(data, starts[k], -1 - end).replace("\"\"", "\"") }
+}
+
+// The line that the field `k` starts on.
+pub f __span_line({ data, starts }: __Spans, k: i32): i32 =
+  for i in 0..starts[k] |1| |line| if data[i] == 10 { line + 1 } else { line }
+
 f __fields(n: i32): string = if n == 1 { "1 field" } else { n + " fields" }
 
 // The rows of CSV `text` after its first, the header, each as an object whose keys are the
@@ -186,7 +262,7 @@ pub f records(text: string, separator: string = ","): Result<[Json], CsvError> =
 
 // `field` as CSV writes it: in quotes, with each quote doubled, when it holds the
 // separator, a quote or a line break.
-f __quoted(field: string, separator: string): string =
+pub f __quoted(field: string, separator: string): string =
   if field.contains(separator) || field.contains("\"") || field.contains("\n") || field.contains("\r") {
     "\"" + field.replace("\"", "\"\"") + "\""
   } else { field }

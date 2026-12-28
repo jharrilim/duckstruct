@@ -1,0 +1,42 @@
+// What `--with` takes: a new column worked out of two others, or of one and a number, as `total=price*count`.
+use conditions::{ split }
+use dataframe::{ Column, DataFrame, DataFrameError }
+use refused::{ Refused }
+
+// The numbers of the column `name`, or that number for each row if it is one.
+f numbers(table: DataFrame, name: string): Result<[Option<f64>], DataFrameError> {
+  match name.to_number() {
+    Option::Some { value } => for _ in 0..table.length() { Option::Some { value } },
+    Option::None => table.optional_f64s(name)?,
+  }
+}
+
+// `table` with the column that `text` says. It's missing where either of those it's made of is.
+pub f with_made(table: DataFrame, text: string): Result<DataFrame, DataFrameError | Refused> {
+  let Option::Some { value: (name, _, rest) } = split(text, ["="]) else { refused(text)? }
+  let Option::Some { value: (left, sign, right) } = split(rest, ["*", "/", "+", "-"]) else {
+    refused(text)?
+  }
+  let (left, right) = (numbers(table, left)?, numbers(table, right)?)
+  let made = for i in 0..table.length() {
+    match (left[i], right[i]) {
+      (Option::Some { value: a }, Option::Some { value: b }) => Option::Some {
+        value: if sign == "*" {
+          a * b
+        } else if sign == "/" {
+          a / b
+        } else if sign == "+" {
+          a + b
+        } else {
+          a - b
+        },
+      },
+      _ => Option::None,
+    }
+  }
+  table.with(name, Column::optional_f64s(made))?
+}
+
+f refused(text: string): Result<DataFrame, Refused> = Result::Err {
+  error: Refused { why: "`${text}` doesn't say what a column is, such as `total=price*count`" },
+}

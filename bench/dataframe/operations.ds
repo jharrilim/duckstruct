@@ -1,0 +1,97 @@
+// The operations `run.py` times, on the files it wrote. For each: its name, its best time in ms, how many rows came out,
+// and what their numbers add up to, to compare with what the others get.
+//
+// With `report` for its second argument it's a small program instead: a file read, summed up and written.
+use dataframe::{ DataFrame, DataFrameError, Column, Kind, max, mean, median, min, sum }
+use file
+use math::{ Math }
+use os::{ args, exit }
+use time::{ monotonic }
+
+let [folder, rounds] = args()
+
+// The value of `result`, or the end of the program.
+f sure(result) = match result {
+  Result::Ok { value } => value,
+  Result::Err { error } => { print(error.message()); exit(1) },
+}
+
+f table_in(name: string): DataFrame =
+  sure(DataFrame::from_csv(sure(sync file::read("${folder}/${name}.csv"))))
+
+f write(name: string, table: DataFrame) =
+  sure(sync file::write("${folder}/${name}.csv", table.to_csv()))
+
+// What all of a table's numbers add up to.
+f total(table: DataFrame): f64 = for { key: name, value: kind } in table.schema() |0.0| |so_far| {
+  if kind == Kind::F64 || kind == Kind::I64 {
+    for x in sure(table.optional_f64s(name)) |so_far| |t| {
+      match x { Option::Some { value } => t + value, Option::None => t }
+    }
+  } else {
+    so_far
+  }
+}
+
+f once(work: f(): DataFrame): (f64, DataFrame) {
+  let start = monotonic()
+  let table = work()
+  (monotonic() - start, table)
+}
+
+f timed(name: string, work: f(): DataFrame) {
+  let count = match rounds.to_number() { Option::Some { value } => value as i32, _ => 1 }
+  let (best, table) = for _ in 1..count |once(work)| |(best, _)| {
+    let (took, table) = once(work)
+    (best.min(took), table)
+  }
+  print("${name}\t${best}\t${table.length()}\t${total(table)}")
+}
+
+f report(): Result<DataFrame, DataFrameError> {
+  let sales = table_in("sales")
+  let count = sales.optional_i64s("count")?
+  let some = sales.filter(f(i) = match count[i] {
+    Option::Some { value } => value >= 3i64,
+    Option::None => false,
+  })
+  let (price, count) = (some.f64s("price")?, some.f64s("count")?)
+  some
+    .with("total", Column::f64s(for i in 0..some.length() { price[i] * count[i] }))?
+    .join(table_in("shops"), ["shop"])?
+    .group_by(["region"], [sum("total"), mean("price")])?
+    .sort_by("total", descending=true)?
+}
+
+f operations() {
+  let (sales, shops, items) = (table_in("sales"), table_in("shops"), table_in("items"))
+  timed("read_csv", f() = table_in("sales"))
+  timed("write_csv", f() { write("out", sales); shops })
+  timed("filter", f() {
+    let price = sure(sales.f64s("price"))
+    sales.filter(f(i) = price[i] > 50.0)
+  })
+  let whole = sure(sales.drop_missing(["count"]))
+  timed("with", f() {
+    let (price, count) = (sure(whole.f64s("price")), sure(whole.i64s("count")))
+    let total = for i in 0..whole.length() { price[i] * (count[i] as f64) }
+    sure(whole.with("total", Column::f64s(total)))
+  })
+  timed("fill_missing", f() = sure(sales.fill_missing("count", 0)))
+  timed("group_text", f() = sure(sales.group_by(["shop"], [sum("price")])))
+  timed("group_ids", f() = sure(sales.group_by(["item"], [sum("price")])))
+  let four = [
+    sum("price"),
+    mean("price", called="mean"),
+    min("price", called="min"),
+    max("price", called="max"),
+  ]
+  timed("group_two", f() = sure(sales.group_by(["shop", "kind"], four)))
+  timed("group_median", f() = sure(sales.group_by(["shop"], [median("price")])))
+  timed("sort_number", f() = sure(sales.sort_by("price")))
+  timed("sort_text", f() = sure(sales.sort_by("shop")))
+  timed("join_text", f() = sure(sales.join(shops, ["shop"])))
+  timed("join_ids", f() = sure(sales.join(items, ["item"])))
+}
+
+if rounds == "report" { write("report", sure(report())) } else { operations() }

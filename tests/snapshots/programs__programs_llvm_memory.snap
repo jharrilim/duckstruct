@@ -72,7 +72,7 @@ dataframe_joins: live=0 allocations=3100 bytes=148382
 dataframe_queries: live=0 allocations=818 bytes=34617
 dataframe_rows: live=0 allocations=1335 bytes=55941
 dataframe_structs: live=0 allocations=802 bytes=37589
-dataframe_text: live=0 allocations=4692 bytes=207411
+dataframe_text: live=0 allocations=5004 bytes=223809
 decimal_numbers: live=0 allocations=2294 bytes=84287
 declarations_before_called_functions: live=0 allocations=54 bytes=2117
 declared_sets: live=0 allocations=99 bytes=7112
