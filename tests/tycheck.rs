@@ -1845,6 +1845,11 @@ mod param_annotations {
       "`label` returns the wrong type",
     );
     assert_ok("f label(x: number): string { \"n\" }");
+    // What a method beside it is declared to give.
+    assert_error(
+      "struct D { n: i32 }\nimpl D {\n  f a(self): i32 = self.n\n  f b(self): string = self.a()\n}",
+      "`b` returns the wrong type",
+    );
     // An unknown body type takes the declared return type.
     let tycheck = tycheck("f id(x): number { x }");
     match tycheck.ty_db.definition_expr("id").map(|e| e.ty()) {

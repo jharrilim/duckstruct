@@ -1,0 +1,72 @@
+// A table: made of columns and of structs, looked at, and taken apart.
+use dataframe::{ DataFrame, DataFrameError, Column, Kind }
+
+struct Input { names: [string], ages: [i64], scores: [Option<f64>] }
+let input = Input::decode("{\"names\": [\"Daisy\", \"Dönald\", \"\", \"a\\tb\\nc\\\\\", \"a name that is rather longer than forty characters are\"], \"ages\": [3, -12, 0, 41, 7], \"scores\": [1.5, null, 0, null, -22.25]}")?
+
+f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+
+let ducks = DataFrame::new([
+  ("name", Column::strings(input.names)),
+  ("age", Column::i64s(input.ages)),
+  ("score", Column::optional_f64s(input.scores)),
+  ("tame", Column::booleans(for a in input.ages { a > 2 })),
+  ("seen", Column::times(for a in input.ages { (a as f64) * 86400000.0 })),
+])?
+print(ducks)
+print(ducks.length())
+print(ducks.shape())
+print(ducks.names())
+print(ducks.schema())
+print(ducks.show(2))
+print(ducks.show(0))
+
+// Taking columns out.
+print(ducks.i64s("age")?)
+print(ducks.f64s("age")?)
+print(ducks.strings("name")?.length())
+print(ducks.booleans("tame")?)
+print(ducks.times("seen")?)
+print(ducks.optional_f64s("score")?)
+print(ducks.optional_f64s("age")?.length())
+print(why(ducks.f64s("score")))
+print(why(ducks.f64s("name")))
+print(why(ducks.i64s("score")))
+print(why(ducks.i64s("seen")))
+print(why(ducks.strings("age")))
+print(why(ducks.booleans("nmae")))
+let score = ducks.column("score")?
+print((score.length(), score.missing(), score.kind()))
+
+// Rows, as many as there are.
+print(ducks.head(1))
+print(ducks.tail(2).i64s("age")?)
+print(ducks.tail(99).length())
+print(ducks.slice(1, 3).i64s("age")?)
+print(ducks.slice(-5, 1).i64s("age")?)
+print(ducks.slice(3, 1).shape())
+// Nothing's missing from these rows, so they're the same as if nothing ever was.
+print(ducks.slice(0, 1).f64s("score")?)
+print(ducks.slice(0, 1).column("score")? == Column::f64s([1.5]))
+print(ducks.head(99) == ducks)
+
+// Columns.
+print(ducks.select(["age", "name"])?.head(2))
+print(why(ducks.select(["age", "age"])))
+print(why(ducks.select(["age", "x"])))
+print(ducks.select([])?.shape())
+print(ducks.drop(["name", "seen"])?.names())
+print(why(ducks.drop(["x"])))
+print(ducks.rename("age", "years")?.names())
+print(ducks.rename("age", "age")? == ducks)
+print(why(ducks.rename("age", "name")))
+print(why(ducks.rename("x", "y")))
+
+// With nothing in it, or that can't be made.
+let none = DataFrame::new([])?
+print(none)
+print(none.shape())
+print(why(none.f64s("x")))
+print(DataFrame::new([("a", Column::strings([]))])?)
+print(why(DataFrame::new([("a", Column::i64s([1])), ("b", Column::i64s([]))])))
+print(why(DataFrame::new([("a", Column::i64s([1])), ("a", Column::i64s([2]))])))

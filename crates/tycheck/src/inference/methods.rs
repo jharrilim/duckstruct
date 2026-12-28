@@ -509,9 +509,9 @@ impl TyCheck {
             .push_error("type::arity", message, ast.span());
           return self.ty_db.alloc(TypedExpr::Error);
         }
-        self.make_dynamic_method_call(object, method, args, None)
+        self.make_call_beside(object, method, args, module_map)
       }
-      MethodTarget::Dynamic => self.make_dynamic_method_call(object, method, args, None),
+      MethodTarget::Dynamic => self.make_call_beside(object, method, args, module_map),
       MethodTarget::Dispatch(trait_name, first_impl) => {
         self.record_method_call(ast, first_impl);
         // Typed by the trait's signature, which every impl's result fits, when it declares

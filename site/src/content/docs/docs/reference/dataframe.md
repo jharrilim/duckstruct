@@ -1,0 +1,558 @@
+---
+title: dataframe
+description: Tables whose columns are known by name as a program runs, and ways between them and arrays of your own structs.
+tableOfContents:
+  maxHeadingLevel: 4
+---
+
+Tables of rows and named columns, where which columns there are is only known as the program runs: a file someone
+picked, or a summary with a column for each thing asked for.
+
+```duckstruct nocheck
+use dataframe::{ DataFrame, DataFrameError, Column, Kind }
+```
+
+**Backends:** both. `dataframe` is a builtin module: `use dataframe::...` means this one, not a `dataframe.ds`
+of your own.
+
+A program that knows its columns when it's written needs no `DataFrame`. An array of a struct is a table too, whose fields are
+checked before it runs, with [`sort_by`](../arrays/#sort_by), [`group_by`](../arrays/#group_by) and
+[`join_by`](../arrays/#join_by). [`Type::to_table`](#typeto_table) and [`Type::from_table`](#typefrom_table) go
+between the two.
+
+```duckstruct
+use dataframe::{ DataFrame }
+
+struct Duck { name: string, age: i32, weight: Option<f64> }
+
+let table = Duck::to_table([
+  Duck { name: "Daisy", age: 3, weight: Option::Some { value: 1.5 } },
+  Duck { name: "Donald", age: 12, weight: Option::None },
+])
+print(table)
+// name    age  weight
+// Daisy     3     1.5
+// Donald   12       -
+// 2 rows
+
+let age = table.i64s("age")?            // an [i64]
+print(age[0] + age[1])                  // 15
+print(table.select(["age"])?.names())   // ["age"]
+print(Duck::from_table(table)?[1].name) // Donald
+```
+
+## Index
+
+### Functions on your own types
+
+| Name | Description |
+| --- | --- |
+| [`Type::from_table`](#typefrom_table) | Reads a table into an array of a struct, each field from the column of its name. |
+| [`Type::to_table`](#typeto_table) | Returns a table of an array of a struct, with a column for each field. |
+
+### Types
+
+| Name | Description |
+| --- | --- |
+| [`Column`](#column) | What one column of a table holds, a value for each row or nothing. |
+| [`DataFrame`](#dataframe) | A table: columns of one length, each with a name of its own. |
+| [`DataFrameError`](#dataframeerror) | What's wrong with what was asked of a table. |
+| [`Kind`](#kind) | What a column holds. |
+
+## Functions on your own types
+
+### `Type::from_table`
+
+```duckstruct nocheck
+f from_table(table: DataFrame): Result<[Type], DataFrameError>
+```
+
+Reads a table into an array of a struct, each field from the column of its name. Columns that aren't fields are
+ignored.
+
+| Field's type | The column holds |
+|---|---|
+| `f64`, `number`, `f32`, `f16`, `bf16` | numbers, or whole numbers. A smaller type takes the nearest it has. |
+| `i64`, `i32`, `i16`, `i8`, `u32`, `u16`, `u8` | whole numbers, each of which the type has |
+| `string` | strings |
+| `boolean` | booleans |
+| `Option<T>`, of one of these | the same as for `T`, some of it missing |
+
+A struct with a field of another type has neither `from_table` nor `to_table`, and nor does an enum. Writing one is an error when the
+program is checked:
+
+```duckstruct fails
+struct Flock { name: string, ducks: [string] }
+
+let read = Flock::from_table   // error: no column holds field `ducks` of `Flock`
+```
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when a field has no column, except for an `Option` field, where it's
+`Option::None` in every row: so check the spelling if one is always empty. `WrongKind` when a column holds something else,
+`Missing` when a row has nothing for a field that isn't an `Option`, and `OutOfRange` when the field's type doesn't have a number.
+
+```duckstruct
+use dataframe::{ DataFrame, Column }
+
+struct Duck { name: string, age: u8 }
+
+let table = DataFrame::new([("name", Column::strings(["Daisy"])), ("age", Column::i64s([300]))])?
+print(match Duck::from_table(table) {
+  Result::Ok { value } => "read ${value.length()}",
+  Result::Err { error } => error.message(),
+})   // column `age` has 300, which doesn't fit u8
+```
+
+### `Type::to_table`
+
+```duckstruct nocheck
+f to_table(rows: [Type]): DataFrame
+```
+
+Returns a table of an array of a struct, with a column for each field, in the order they're declared.
+
+The fields are of the types that [`from_table`](#typefrom_table) reads. Every type of whole number goes in a column of `i64`s, and
+every other type of number in one of `f64`s, so none is changed. `u64` has numbers that neither holds.
+
+## Types
+
+### `Column`
+
+```duckstruct nocheck
+pub opaque struct Column
+```
+
+What one column of a table holds, a value for each row or nothing. It's made from an array, and all its values are of one [`Kind`](#kind).
+
+Two are equal when they hold the same and the same is missing.
+
+#### `Column::booleans`
+
+```duckstruct nocheck
+f booleans(values: [boolean]): Column
+```
+
+Returns a column of booleans, with none missing.
+
+#### `Column::f64s`
+
+```duckstruct nocheck
+f f64s(values: [f64]): Column
+```
+
+Returns a column of numbers, with none missing.
+
+#### `Column::i64s`
+
+```duckstruct nocheck
+f i64s(values: [i64]): Column
+```
+
+Returns a column of whole numbers, with none missing.
+
+#### `Column.kind`
+
+```duckstruct nocheck
+f kind(self): Kind
+```
+
+Returns what it holds.
+
+#### `Column.length`
+
+```duckstruct nocheck
+f length(self): i32
+```
+
+Returns how many rows it has, those with nothing in it too.
+
+#### `Column.missing`
+
+```duckstruct nocheck
+f missing(self): i32
+```
+
+Returns how many of its rows have nothing in it.
+
+#### `Column::optional_booleans`
+
+```duckstruct nocheck
+f optional_booleans(values: [Option<boolean>]): Column
+```
+
+Returns a column of booleans, missing where `values` has `Option::None`.
+
+#### `Column::optional_f64s`
+
+```duckstruct nocheck
+f optional_f64s(values: [Option<f64>]): Column
+```
+
+Returns a column of numbers, missing where `values` has `Option::None`.
+
+#### `Column::optional_i64s`
+
+```duckstruct nocheck
+f optional_i64s(values: [Option<i64>]): Column
+```
+
+Returns a column of whole numbers, missing where `values` has `Option::None`.
+
+#### `Column::optional_strings`
+
+```duckstruct nocheck
+f optional_strings(values: [Option<string>]): Column
+```
+
+Returns a column of strings, missing where `values` has `Option::None`.
+
+#### `Column::optional_times`
+
+```duckstruct nocheck
+f optional_times(values: [Option<f64>]): Column
+```
+
+Returns a column of times, missing where `values` has `Option::None`.
+
+#### `Column.slice`
+
+```duckstruct nocheck
+f slice(self, start: i32, end: i32): Column
+```
+
+Returns its rows from `start` up to but not including `end`, as an array's
+[`slice`](../arrays/#slice) does.
+
+#### `Column::strings`
+
+```duckstruct nocheck
+f strings(values: [string]): Column
+```
+
+Returns a column of strings, with none missing.
+
+#### `Column::times`
+
+```duckstruct nocheck
+f times(values: [f64]): Column
+```
+
+Returns a column of times, with none missing. Each is in ms since 1970 began in UTC, as
+[`time::now`](../time/#now) returns.
+
+### `DataFrame`
+
+```duckstruct nocheck
+pub opaque struct DataFrame
+```
+
+A table: columns of one length, each with a name of its own. Like every value it never changes: each method returns another one, which shares the columns
+that are the same.
+
+#### `DataFrame.booleans`
+
+```duckstruct nocheck
+f booleans(self, name: string): Result<[boolean], DataFrameError>
+```
+
+Returns the booleans of the column `name`, one for each row.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`,
+`WrongKind` when it holds something else, and `Missing` when some of its rows have nothing in it: use
+[`optional_booleans`](#dataframeoptional_booleans) for those.
+
+#### `DataFrame.column`
+
+```duckstruct nocheck
+f column(self, name: string): Result<Column, DataFrameError>
+```
+
+Returns the column `name`.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`.
+
+#### `DataFrame.drop`
+
+```duckstruct nocheck
+f drop(self, names: [string]): Result<DataFrame, DataFrameError>
+```
+
+Returns the table without the columns `names`.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called one of those.
+
+#### `DataFrame.f64s`
+
+```duckstruct nocheck
+f f64s(self, name: string): Result<[f64], DataFrameError>
+```
+
+Returns the numbers of the column `name`, one for each row. A column of whole numbers can be read so too: otherwise a file whose prices
+all happened to be whole would be an error. One past 2^53 is rounded, as `as f64` does.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`,
+`WrongKind` when it holds something else, and `Missing` when some of its rows have nothing in it: use
+[`optional_f64s`](#dataframeoptional_f64s) for those.
+
+```duckstruct
+use dataframe::{ DataFrame, Column }
+
+let sales = DataFrame::new([
+  ("shop", Column::strings(["Oslo", "Bergen", "Oslo"])),
+  ("price", Column::f64s([2.5, 4.0, 1.5])),
+  ("count", Column::i64s([10, 3, 7])),
+])?
+
+let price = sales.f64s("price")?
+let count = sales.i64s("count")?
+
+// What they came to: an ordinary loop over ordinary arrays.
+print(for i in 0..sales.length() |0.0| |total| total + price[i] * (count[i] as f64))   // 47.5
+```
+
+#### `DataFrame.head`
+
+```duckstruct nocheck
+f head(self, count: i32 = 5): DataFrame
+```
+
+Returns the first `count` rows, or all of them if there are fewer.
+
+#### `DataFrame.i64s`
+
+```duckstruct nocheck
+f i64s(self, name: string): Result<[i64], DataFrameError>
+```
+
+Returns the whole numbers of the column `name`, one for each row.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`,
+`WrongKind` when it holds something else, and `Missing` when some of its rows have nothing in it: use
+[`optional_i64s`](#dataframeoptional_i64s) for those.
+
+#### `DataFrame.length`
+
+```duckstruct nocheck
+f length(self): i32
+```
+
+Returns how many rows it has.
+
+#### `DataFrame.names`
+
+```duckstruct nocheck
+f names(self): [string]
+```
+
+Returns what its columns are called, in order.
+
+#### `DataFrame::new`
+
+```duckstruct nocheck
+f new(columns: [(string, Column)]): Result<DataFrame, DataFrameError>
+```
+
+Returns a table of `columns`, each after its name, in that order.
+
+**Errors:** [`DataFrameError::Repeated`](#dataframeerror) when two have one name, and `Length` when one isn't
+as long as the first.
+
+```duckstruct
+use dataframe::{ DataFrame, Column }
+
+let ducks = DataFrame::new([
+  ("name", Column::strings(["Daisy", "Donald"])),
+  ("weight", Column::optional_f64s([Option::Some { value: 1.5 }, Option::None])),
+])?
+print(ducks.shape())   // (2, 2)
+```
+
+#### `DataFrame.optional_booleans`
+
+```duckstruct nocheck
+f optional_booleans(self, name: string): Result<[Option<boolean>], DataFrameError>
+```
+
+Returns the booleans of the column `name`, with `Option::None` for each row that has nothing in it.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`,
+and `WrongKind` when it holds something else.
+
+#### `DataFrame.optional_f64s`
+
+```duckstruct nocheck
+f optional_f64s(self, name: string): Result<[Option<f64>], DataFrameError>
+```
+
+Returns the numbers of the column `name`, with `Option::None` for each row that has nothing in it.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`,
+and `WrongKind` when it holds something else.
+
+#### `DataFrame.optional_i64s`
+
+```duckstruct nocheck
+f optional_i64s(self, name: string): Result<[Option<i64>], DataFrameError>
+```
+
+Returns the whole numbers of the column `name`, with `Option::None` for each row that has nothing in it.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`,
+and `WrongKind` when it holds something else.
+
+#### `DataFrame.optional_strings`
+
+```duckstruct nocheck
+f optional_strings(self, name: string): Result<[Option<string>], DataFrameError>
+```
+
+Returns the strings of the column `name`, with `Option::None` for each row that has nothing in it.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`,
+and `WrongKind` when it holds something else.
+
+#### `DataFrame.optional_times`
+
+```duckstruct nocheck
+f optional_times(self, name: string): Result<[Option<f64>], DataFrameError>
+```
+
+Returns the times of the column `name`, with `Option::None` for each row that has nothing in it.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`,
+and `WrongKind` when it holds something else.
+
+#### `DataFrame.rename`
+
+```duckstruct nocheck
+f rename(self, from: string, to: string): Result<DataFrame, DataFrameError>
+```
+
+Returns the table with its column `from` called `to`, in the same place.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `from`, and `Repeated` when
+another is called `to`.
+
+#### `DataFrame.schema`
+
+```duckstruct nocheck
+f schema(self): Map<string, Kind>
+```
+
+Returns what each column holds, by its name, in order.
+
+#### `DataFrame.select`
+
+```duckstruct nocheck
+f select(self, names: [string]): Result<DataFrame, DataFrameError>
+```
+
+Returns a table of only the columns `names`, in that order. No rows are copied.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called one of those, and `Repeated`
+when one's there twice.
+
+#### `DataFrame.shape`
+
+```duckstruct nocheck
+f shape(self): (i32, i32)
+```
+
+Returns how many rows it has, and how many columns.
+
+#### `DataFrame.show`
+
+```duckstruct nocheck
+f show(self, rows: i32 = 20): string
+```
+
+Returns the first `rows` rows as text, lined up under their columns' names. `print(table)` and `"${table}"` write a
+table so, with 20 rows. See [How a table is written](#how-a-table-is-written).
+
+#### `DataFrame.slice`
+
+```duckstruct nocheck
+f slice(self, start: i32, end: i32): DataFrame
+```
+
+Returns the rows from `start` up to but not including `end`. A place before the first row or after the last is
+taken as the nearest there is.
+
+#### `DataFrame.strings`
+
+```duckstruct nocheck
+f strings(self, name: string): Result<[string], DataFrameError>
+```
+
+Returns the strings of the column `name`, one for each row.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`,
+`WrongKind` when it holds something else, and `Missing` when some of its rows have nothing in it: use
+[`optional_strings`](#dataframeoptional_strings) for those.
+
+#### `DataFrame.tail`
+
+```duckstruct nocheck
+f tail(self, count: i32 = 5): DataFrame
+```
+
+Returns the last `count` rows, or all of them if there are fewer.
+
+#### `DataFrame.times`
+
+```duckstruct nocheck
+f times(self, name: string): Result<[f64], DataFrameError>
+```
+
+Returns the times of the column `name`, one for each row. They're in ms since 1970 began in UTC, which
+[`DateTime::utc`](../time/#datetimeutc) takes.
+
+**Errors:** [`DataFrameError::NoColumn`](#dataframeerror) when there's none called `name`,
+`WrongKind` when it holds something else, and `Missing` when some of its rows have nothing in it: use
+[`optional_times`](#dataframeoptional_times) for those.
+
+### `DataFrameError`
+
+```duckstruct nocheck
+pub enum DataFrameError {
+  NoColumn { name: string, names: [string] },                    // `names` are those there are
+  WrongKind { name: string, expected: string, found: Kind },     // `expected` in words: "whole numbers"
+  Missing { name: string, count: i32 },                          // how many rows have nothing in it
+  Repeated { name: string },                                     // two columns would have the name
+  Length { name: string, expected: i32, found: i32 },            // it isn't as long as the table
+  OutOfRange { name: string, value: i64, field: string },        // `field` is a type: "u8"
+}
+```
+
+What's wrong with what was asked of a table. `name` is the column's. It implements [`Error`](../../errors/), and `message()` says it in
+a sentence: ``no column `nmae`: there are name, age``.
+
+### `Kind`
+
+```duckstruct nocheck
+pub enum Kind { F64, I64, Boolean, String, Time }
+```
+
+What a column holds. A `Time` is an `f64`, in ms since 1970 began in UTC, that's written as a date.
+
+## Notes
+
+### How a table is written
+
+- Numbers are lined up on the right, and everything else on the left.
+- What's missing is `-`.
+- A line break in a string is written `\n`, a tab `\t` and a backslash `\\`. One of more than 40 characters is cut to 39 and a `…`.
+- A time is written in UTC, as [`DateTime.to_iso`](../time/#datetimeto_iso) does.
+- The last line says how many rows there are, and how many of those aren't shown.
+
+### Missing, and `nan`
+
+A row that has nothing in a column isn't one with `nan` in it. `nan` is a number, which a calculation gave, and stays one:
+[`f64s`](#dataframef64s) returns it with the others.
+
+## See also
+
+- [Arrays](../arrays/), for tables whose columns are known when the program is written.
+- [`stats`](../stats/), whose functions take the arrays that a table's columns are.
+- [`csv`](../csv/) and [`sqlite`](../sqlite/), where rows often come from.
+- [`rows`](../rows/), which isn't a table: many vectors of one length, to compare one with.

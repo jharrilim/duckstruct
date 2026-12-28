@@ -1,0 +1,173 @@
+# The `dataframe` module: tables with columns chosen by name
+
+Status: step 1 is [built](#step-1-as-built). The measurements before that are of prototypes written in Duckstruct. Asked for in
+[#69](https://github.com/jharrilim/duckstruct/issues/69).
+
+A program that knows its columns already has a table: `[Reading]`, an array of a struct, with `where`, `sort_by`, `group_by` and `join_by`,
+all checked before it runs. What's missing is a table whose columns are only known once it runs: a CSV someone picked, a query's result, a
+summary with a column for each of whatever was asked for. That's what this is for, with ways between the two.
+
+```duckstruct nocheck
+use dataframe::{ DataFrame, rows, sum, mean }
+
+let sales = DataFrame::from_csv(read_text("sales.csv")?)?
+
+let shop = sales.strings("shop")?
+let price = sales.f64s("price")?
+let count = sales.i64s("count")?
+
+let by_shop = sales
+  .with("total", sales.each(f(i) = price[i] * (count[i] as f64)))
+  .filter(f(i) = price[i] > 0.0 && shop[i] != "test")
+  .group_by(["shop"], [rows("sales"), sum("total"), mean("price")])?
+  .sort_by("total", descending=true)?
+
+print(by_shop.head(10))
+
+struct Shop { shop: string, sales: i64, total: f64 }
+for s in Shop::from_table(by_shop)? { print("${s.shop} took ${s.total}") }
+```
+
+## What was measured
+
+A million rows of a string (50 different), an `i64` and an `f64`, in ms, best of 7. pandas is 3.0.5, on the same machine:
+
+| | Array of structs | Columns | Columns, in JavaScript | pandas |
+|---|--:|--:|--:|--:|
+| Adding up one column | 1.4 | 0.6 | 0.9 | 0.7 |
+| Keeping rows with `age > 30`, all three columns | 12.4 | 9.1 | 100 | 11.1 |
+| The same, with a closure that's given a row and asks it for `"age"` | | 23.5 | 167 | |
+| Adding up by group | 104 | 13 | 89 | 46 |
+| Sorting by a column, all three columns | 56 | 44 | 307 | 53 |
+| Making columns from an array of structs | | 10 | | |
+
+- **Columns are quicker for all of it,** and most for groups: numbering each row's group and adding into an array by that number takes 13 ms, where
+  making an array of each group's rows takes 104.
+- **What's missing costs nothing to leave out.** Adding up a column took 0.5 ms with an array of booleans saying which are there, and
+  as long with an `[Option<f64>]`. In JavaScript both took 9.
+
+### What a filter is written as
+
+`age > 30`, and `score * 2 + age > 500 && age > 30`: finding which of the million rows are kept, in ms. In JavaScript with 300,000:
+
+| | The first | The second | The second, in JavaScript |
+|---|--:|--:|--:|
+| A closure given a row, `f(row) = row.i64("age") > 30` | 13.5 | 42 | 69 |
+| The same, with the name found by a plain loop | 7.6 | 18 | 28 |
+| An expression, `col("age").gt(30)`, a column at a time | 3.1 | 7.6 | |
+| **A closure given a place,** `f(i) = age[i] > 30`, with `age` taken from the table first | **0.7** | **1.0** | **9** |
+| A loop, without a closure | 0.6 | | |
+| pandas | | 2.9 | |
+
+- **A closure costs nothing.** It's compiled for the loop that calls it, and put there.
+- **Asking a row for a column by its name is what costs,** and it's asked a million times, always with the same answer. For each row, some 300 instructions: comparing `"age"` with
+  the names before it and its own, wrapping the column that's found in an `Option`, looking at which kind it is, counting a reference to it and letting it go, and checking the place. The
+  number itself is one.
+- **So the names are looked up once, ahead.** What's taken out is an ordinary `[i64]`.
+- **An expression is slower than that,** as each step of it makes an array of a million, and so does each number written in it. Working in blocks of
+  1,000 or so would help, and wasn't tried: at its best it would do what the closure's loop does.
+
+A compiler could find that `row.i64("age")` always finds the same column and do it ahead by itself. It would have to show that for a search through names, and then make a loop for each kind
+of column. That's a lot of work for what taking `age` out first already gives.
+
+## Decisions
+
+1. **One type, `DataFrame`, whose columns are known as it runs.** The issue also asks for a `Table<T>` with fields that are checked. That's an array of
+   structs, and a second one would have every method twice. `T::to_table(rows)` and `T::from_table(table)` go between them.
+2. **Those two are written by the compiler,** as `Duck::from_row(row)` is for `sqlite` (`crates/hir/src/rows.rs`): Duckstruct source, made from the
+   struct's fields, a loop for each column. No other part of the compiler changes. Going through `Json` would lose any `i64` past 2^53.
+3. **Five kinds of column:** `f64`, `i64`, `boolean`, `string`, and times (ms since 1970, as in `time` and `stats`). A field of another number type goes in the
+   one of the first two that holds all its values, and `u64` in neither. An `Option<T>` field is a column with some missing.
+4. **A column is its values and which of them are there,** the second left empty when all are. It's 9 bytes for a number that may be missing where an `Option` is 16,
+   and Arrow and Parquet ([#72](https://github.com/jharrilim/duckstruct/issues/72)) keep them apart too.
+5. **Missing isn't `nan`.** `nan` is a number that a calculation gave, and stays one: a mean with it is `nan`, as in `stats`. pandas makes them the same.
+   What's missing follows SQL:
+   - aggregates leave it out, and a sum of nothing is 0 where a mean of nothing is missing;
+   - rows missing their key make a group of their own, but match nothing in a join. (pandas drops them from groups, and matches them in joins.)
+   - it sorts last, either way round.
+6. **Columns are taken out as arrays, and `filter` takes a closure given a row's place.** `sales.f64s("price")?` is an `[f64]`: from there on it's the language as it always is, checked
+   as it always is, with `Math`, a program's own functions, `&&` and `match`. There's no second language of expressions to learn, or to build. `with` takes an array, so a new column is a loop:
+   `sales.each(f(i) = ...)`, or any other. It's an error if it's not as long as the table.
+   - **What's missing is said when a column is taken out:** `f64s("price")` is an `Err` if any are, and `optional_f64s("price")` is an `[Option<f64>]`. `fill_missing` puts something there first.
+   - **A column taken out before a `filter` doesn't go with what's after it.** A place past the shorter table's end stops the program, but one within it reads the wrong row. The page has to warn of it.
+   - **A file reader can't look into a closure** to leave out what won't be kept, which [#73](https://github.com/jharrilim/duckstruct/issues/73) asks for. Its own `scan` can take conditions in a form for that.
+7. **A name that isn't there is an `Err`,** not a stop: names come from files. So is a type that doesn't fit (`sum` of strings), and the message says which
+   columns there are. The steps that take names have a `?`, and `filter` and `with` don't.
+8. **`i64` adds up to an `i64`,** and stops at an overflow as `+` does. `f64`s are added as `stats::sum` does, so the two agree.
+9. **Written in Duckstruct, for both backends,** as `stats` is, with no code in either.
+10. **Groups come in the order they're first seen,** as `group_by`'s do, and sorting is stable.
+
+### Reading CSV
+
+`csv` never guesses what a field is ([data-formats.md](data-formats.md#4-records-keeps-strings)), because `007` read as `7` loses something. A table of only strings is no use, though. So `from_csv` makes a column of numbers
+only if every field of it would be written back the same: `007`, `1e5` and `+1` leave it strings. An empty field is missing. `types=` says what a column is
+instead of finding out, and then a field that doesn't fit is an error with its line.
+
+## What it has
+
+| | |
+|---|---|
+| Making one | `DataFrame::new([(name, Column)])`, `Column::f64s([...])` and so on, `T::to_table`, `from_csv`, `from_json_lines`, `from_rows` (`sqlite`'s) |
+| Looking | `length`, `shape`, `schema`, `names`, `head`, `tail`, `show`, `describe`, and `print` shows a table, lined up |
+| Getting values out | `f64s`, `i64s`, `booleans`, `strings`, `times`, and `optional_` each; `T::from_table`, `to_csv`, `to_json_lines` |
+| Columns | `select`, `drop`, `rename`, `with`, `each` |
+| Rows | `filter`, `slice`, `sort_by`, `distinct`, `concat`, `fill_missing`, `drop_missing` |
+| Several | `group_by(keys, aggregates)`, `join(other, on, how)`: inner, left, outer |
+| Aggregates | `rows` (how many), `count` (how many aren't missing), `sum`, `mean`, `median`, `min`, `max`, `stddev`, `first`, `last`, `distinct_count` |
+
+`stddev` is the sample's, as pandas' and SQL's are, and the page has to say so.
+
+## Steps
+
+Each is a pull request that leaves something to use, with its tests and reference page.
+
+1. **Built. The table, and between it and structs.** `Column`, `DataFrame`, making and looking, taking columns out, `select`, `drop`, `rename`, `slice`, printing, `to_table` and `from_table`.
+2. **`filter`, `with` and `each`,** and what's missing: `fill_missing`, `drop_missing`.
+3. **Sorting and groups,** with the aggregates, `distinct` and `describe`.
+4. **Joins and `concat`.**
+5. **CSV and JSON lines, and `sqlite`'s rows** on the native backend.
+6. **An example,** and a table in `bench/` against pandas and Polars, if Polars can be had there.
+
+After those the issue can be closed. Threads come later, if a measurement asks for them.
+
+## Step 1, as built
+
+`crates/std/ds/dataframe.ds`, and `crates/hir/src/tables.rs` for `to_table` and `from_table`. Decided on the way:
+
+- **`f64s` reads a column of whole numbers too.** Whether all of a file's prices happen to be whole isn't something a program should fail for. The other way round is an error.
+- **A struct's small numbers are checked on the way back,** as the column is of `i64`s: 300 for a `u8` is an error that says so.
+- **An `Option` field without a column is `Option::None`,** as `from_row` has it.
+- **Where a value is missing the column has 0, `false` or `""`,** and none are missing if all are there. So `==` says whether two tables hold the same.
+- **`names()`, not `columns()`** as the issue has it, which would sound like it gives `Column`s.
+- **`to_table` and `from_table` are taken:** a program's type can't have a function of its own called one of those, as with `from_row`.
+
+A million rows of a string, an `i32` and an `f64`, natively, in ms: `to_table` 10.0 (the same three loops by hand take 7.1), `from_table` 6.9, half the rows with `slice` 2.6. Taking out a column as it is, `select`
+and `show` don't depend on how many rows there are. A program that takes one column out of a table compiles in 0.30 s, and one that prints it in 0.67, where `print("hi")` is 0.07.
+
+It needed one thing fixed first: a method didn't know what another in the same `impl` is declared to give.
+
+## Tests
+
+- Every operation on both backends, on tables of no rows, of one, with nothing missing, some, and all.
+- Random tables against pandas, in a script that isn't part of the suite, with where the two differ on purpose (missing keys, `nan`) written down in it.
+- `T::from_table(T::to_table(rows)) == rows` for a struct of every field type.
+
+## What could go wrong
+
+- **Compile time.** Each operation is a `match` on five kinds. A program that only selects shouldn't pay for joins: unused functions are left out already, but it has to be measured in each step.
+- **JavaScript is 2 to 10 times slower than native** for filters and sorts. That's fine for a page's tables, not for a million rows.
+- **Strings take most of the time in filters and sorts,** as each is counted. Keeping a column's different strings once, with a number for each row, would help. It's
+  left out until step 3's times are in, and doesn't change what a program writes.
+
+## Left out
+
+- **Pivot and melt.** The issue says "if cheap". They're quick to add over groups once someone wants them.
+- **Parquet, Arrow and Iceberg:** [#72](https://github.com/jharrilim/duckstruct/issues/72) and [#73](https://github.com/jharrilim/duckstruct/issues/73).
+- **An index,** as pandas' rows have. A key is a column.
+- **Expressions** (`col("price") * 2`), [slower here](#what-a-filter-is-written-as), and with them planning a whole chain before running it, as Polars does.
+- **`collect`,** an aggregate that gives each group's values: it needs a column of arrays.
+
+## Next to `Rows`
+
+[`Rows`](rows.md) sounds like this and isn't. It's many vectors of one length and one type of float, for comparing one with many. A row's numbers are together there, in blocks, so adding a row
+copies one block at most. Here a column's are, in one array, so that `stats` takes it as it is. A table that grows while something else reads it is copied, column by column.

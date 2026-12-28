@@ -377,9 +377,10 @@ print("hey".shout())                // HEY!
 - **A type's own method comes first.** When a trait in scope has a method of the same
   name for the type, `value.name()` calls the type's own.
 - **More than one `impl Type`** may add to a type, as long as no two methods or functions
-  have one name. `decode`, `encode`, `from_json`, `to_json` and `from_row` are every
-  struct's and enum's already (see [json](../reference/json/)), so none can have one of
-  those names.
+  have one name. `decode`, `encode`, `from_json`, `to_json`, `from_row`, `to_table` and
+  `from_table` are every struct's and enum's already (see [json](../reference/json/),
+  [sqlite](../reference/sqlite/) and [dataframe](../reference/dataframe/)), so none can have
+  one of those names.
 
 A trait is still the way to give several types one method, so that a function can take
 [any of them](#traits-as-types).

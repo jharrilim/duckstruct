@@ -229,7 +229,15 @@ pub enum TypeFunctionProblem {
 
 /// The names of the built-in conversions every struct and enum has, which a type's own
 /// function can't have (`Point::decode(text)`).
-pub const CONVERSIONS: [&str; 5] = ["decode", "encode", "from_json", "to_json", "from_row"];
+pub const CONVERSIONS: [&str; 7] = [
+  "decode",
+  "encode",
+  "from_json",
+  "to_json",
+  "from_row",
+  "to_table",
+  "from_table",
+];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum FunctionIs {
