@@ -84,16 +84,20 @@ pub struct Theme {
   faint: Color,       // a text input's hint
   button: Color,
   hover: Color,       // a button with the pointer over it
-  press: Color,       // a button that's held, and a list's bar
+  press: Color,       // a button that's held
   field: Color,       // what's typed into
-  border: Color,
+  border: Color,      // around fields and checkboxes, and a list's bar
   accent: Color,      // around what has the keyboard, a ticked checkbox, and a slider's line up to its knob
   selection: Color,
+  outline: Option<Color> = Option::None,   // around a button, when its own colour isn't enough to tell it by
 }
 ```
 
 How an interface looks: how large its text is, and its [colours](../gfx/#color). Change one by building
 on another: `Theme { ...Theme::dark(), accent: Color::hex("#1baf7a") }`.
+
+In those that `ui` has, whatever is read stands out from what's behind it by 4.5 to 1 or more, and the edges of fields and checkboxes by 3 to 1, as the
+[accessibility guidelines for the web](https://www.w3.org/TR/WCAG22/#contrast-minimum) ask. Keep to that in colours of your own.
 
 #### `Theme::dark`
 
@@ -102,6 +106,23 @@ f dark(size: number = 16): Theme
 ```
 
 Returns light text on a dark background.
+
+#### `Theme::high_contrast`
+
+```duckstruct nocheck
+f high_contrast(size: number = 16, dark: boolean = false): Theme
+```
+
+Returns black text on white, or with `dark` white on black, for people who need things to stand out more. All that's read stands out by 7 to 1 or more, and buttons have a line around
+them.
+
+<img src="/duckstruct/ui/contrast.png" width="640" alt="The same to-do list twice: black on white, and white on black. Its buttons and checkboxes have black outlines in the first and white ones in the second, and the text input being typed into has a thick blue one in both.">
+
+Let people choose it, with larger text too:
+
+```duckstruct nocheck
+let theme = if app.high_contrast { Theme::high_contrast(app.text_size) } else { Theme::light(app.text_size) }
+```
 
 #### `Theme::light`
 
@@ -599,6 +620,7 @@ was drawn is in [`shown`](../window/#windowshown).
 - Bold and coloured text, line numbers, and finding text.
 - Menus in menus, and a menu of the right button's.
 - Telling a screen reader what's in a native window.
+- Following the system's settings for contrast, a dark look and the size of text.
 
 ## See also
 

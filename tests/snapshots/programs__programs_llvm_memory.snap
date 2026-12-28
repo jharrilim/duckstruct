@@ -449,6 +449,7 @@ ui_choices: live=0 allocations=314016 bytes=562612614
 ui_described: live=0 allocations=361831 bytes=149269106
 ui_scripts: live=0 allocations=197591 bytes=106072071
 ui_text_area: live=0 allocations=765099 bytes=379487139
+ui_themes: live=0 allocations=900 bytes=33455
 unicode: live=0 allocations=1821 bytes=67799
 unicode_samples: live=0 allocations=336557 bytes=12163343
 union_types: live=0 allocations=1 bytes=72
