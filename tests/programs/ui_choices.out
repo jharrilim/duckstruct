@@ -1,0 +1,51 @@
+-- radio buttons
+clicked: 0 0 1 2
+let go of on another: 0 0 0
+between them, and beside: 0 0
+in a row: 1 1
+the arrows go round: 0 1 2 0 2 1
+none chosen, and then the first: -1 -1 0 0
+none chosen, and then the last: -1 2
+one that isn't there: 9 9 1
+not its keyboard: 1 1 1 2
+-- a select
+clicked, and the second: 0, 0, 1, 1
+dragged to the third: 0, 0, 2
+what's under the list isn't pressed: 0, 0, 0 A
+a click away only shuts it: 0, 0, 0 V
+and so does one on it: 0, 0, 0 A
+by the keyboard: 0, 0, 0, 0, 2, 2, 1
+round the ends: 1, 1, 0, 0, 2
+by a letter: 0, 2, 2, 2
+Enter held down opens it, and no more: 0, 0, 0, 0, 0 Esc
+Tab shuts it, and goes nowhere: 0, 0, 0, 0, 1
+the window left: 0, 0, 0 A
+none, and then one: -1, 0
+none, and Enter with none lit: -1, -1, -1
+of nothing: -1, -1, -1, -1, -1
+wheeled down: 0, 0, 3
+to the end: 0, 0, 19
+wheeled a little at a time: 0, 0, 0, 1
+to a letter out of sight: 0, 0, 9
+by the page: 0, 5
+from where it is: 12, 12
+-- menus
+one from each: Vo, AA
+by the keyboard: AA
+one shut by the other: 
+-- what a list looks like
+["ffffff", "bcd7f7", "f6f5f2"]
+Cursor::Hand
+Cursor::Arrow
+true
+["bcd7f7", "ffffff", "f6f5f2"]
+1
+-- columns
+[40, 120, 22, 44, 102, 176]
+[61, 61, 21]
+VA
+-- images
+["40 by 20", "80 by 40", "20 by 10", "60 by 30", "40 by 20"]
+176 by 44
+["ffffff", "868686", "797979", "000000"]
+["ffffff", "ffffff", "000000", "000000"]

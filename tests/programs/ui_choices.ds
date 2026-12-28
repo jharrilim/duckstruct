@@ -1,0 +1,191 @@
+// The `ui` module's radio buttons, selects, menus, columns and images, in windows that are only in memory. Its font is
+// `tiny` of tests/fonts/tiny.py: "A" is 9.6 wide at size 16, a line 16 high, and so a button or an option is 28.
+use font
+use font::{ Font }
+use gfx::{ Color, Image, Surface }
+use hex
+use ui::{ Ui }
+use window::{ Window, Event, Key, Button, Cursor, Modifiers }
+
+let tiny = "00010000000900800003001047504f536b927ab9000003a4000000f84f532f32448a42f60000011800000060636d617001e4ff4d000001a0000000dc676c7966ba8d78dc000002940000011068656164c807ff880000009c000000366868656106d90294000000d400000024686d74781356012000000178000000266c6f6361019e01650000027c000000166d61787000140020000000f80000002000010000000100009c29b6495f0f3cf5000103e800000000b2d05e0000000000b2d05e000000ffec035202bc000000030002000000000000000100000320ff38006403840000ffce035200010000000000000000000000000000000900010000000a00080002001400050002000000000000000000000000000200020004022b0190000500040000000000000000000000000000000000000000000000000000000000000000000000830200000000000000000000003f3f3f3f00800020ffff02eeff060000000000000000000000000000000000000000002000020258006400fa000002580000025800320258003200c80000025800320384000d025800190000000000000003000000030000001c000300010000001c0003000a0000006c0004005000000010001000030000002000410056006f00b000f3039bffff0000002000410056006f00b000f3039bffffffe1ffc1ffadff95ff58ff13fc6e000100000000000000000000000000000000000c00000000007000000000000000080000002000000020000000010000004100000041000000020000005600000056000000030000006f0000006f00000004000000b0000000b000000008000000f3000000f3000000060000039b0000039b000000090001f6000001f6000000000700000013001300250037004b005800640074007e0088000000020064000001f402bc0003000700003311211125331123640190fed4c8c802bcfd446401f4000100000000025802bc0006000031133313230303fa64fa64c8c802bcfd440230fdd000000100000000025802bc000600001133131333032364c8c864fa6402bcfdd00230fd4400000200320000022601f400030007000032102010242010203201f4fe70012cfed401f4fe0c64012c00010000022600c802bc00030000113733076464780226969600ffff00320000022602bc0026000400000007000500e60000ffff000dffec0352028a00670006012cffec4000300000460008000020004000ffff001901900113028a000f0004000001902000ffff00000000025802bc000f0003025802bcc0000001000000120026000a0003004000300038000344464c5400466772656b00426c61746e004600036b65726e00366b65726e004274657374003c0002000000010036000200000001003a000200000002003e005e004000000046000000000001000000000001000200000002000000010001004c00040000000100520001004c00040000000100520001004c00040000000100520000ffff0002000100020000ffff0002000000020002003c0004000000380044000100020000ffce00010001000900010003ff3800010001000400010003fed400010001000200010003ff9c000200000001000200030009000100040003000100000001"
+
+let none = Modifiers::none()
+f k(key: Key): Event = Event::KeyDown { key, held: Modifiers::none(), repeat: false }
+f held(key: Key): Event = Event::KeyDown { key, held: Modifiers::none(), repeat: true }
+f down(x: f64, y: f64): Event = Event::PointerDown { x, y, button: Button::Left, clicks: 1, held: Modifiers::none() }
+f up(x: f64, y: f64): Event = Event::PointerUp { x, y, button: Button::Left, held: Modifiers::none() }
+f move(x: f64, y: f64): Event = Event::PointerMoved { x, y }
+f wheel(x: f64, y: f64, dy: f64): Event = Event::Scroll { x, y, dx: 0.0, dy, held: Modifiers::none() }
+
+// The pixel at `x`, `y` of what's shown.
+f at(win: Window, x: i32, y: i32): string = match win.shown() {
+  Option::Some { value } => { let i = (y * value.width + x) * 4; value.rgba.slice(i, i + 3).to_hex() },
+  Option::None => "",
+}
+
+f tests(face: Font): boolean = {
+  let win = Window::hidden(200, 200)
+  let tab = [k(Key::Tab)]
+
+  print("-- radio buttons")
+  // One at 12, 48 and 84 down, 28 high each: 18 wide, 8 beside it and the text. Or in a row at 12 and 55 across.
+  let radios = f(what: string, start: i32, in_row: boolean, groups: [[Event]]) = {
+    let done = for events in groups |(Ui::new(face), start, [])| |(ui, now, all)| {
+      for e in events { win.send(e) }
+      let ui = ui.begin(win)
+      let (ui, now) = (if in_row { ui.begin_row() } else { ui }).radios("r", ["A", "V", "o"], now)
+      ((if in_row { ui.end_row() } else { ui }).end(win), now, all.push(now))
+    }
+    print("${what}: ${(for i in done.2 { "${i}" }).join(" ")}")
+  }
+  radios("clicked", 0, false, [[], [down(20.0, 60.0)], [up(20.0, 60.0)], [down(42.0, 100.0), up(42.0, 100.0)]])
+  radios("let go of on another", 0, false, [[down(20.0, 60.0)], [up(20.0, 100.0)], [move(20.0, 60.0)]])
+  radios("between them, and beside", 0, false, [[down(20.0, 43.0), up(20.0, 43.0)], [down(100.0, 60.0), up(100.0, 60.0)]])
+  radios("in a row", 0, true, [[down(60.0, 20.0), up(60.0, 20.0)], [down(20.0, 60.0), up(20.0, 60.0)]])
+  radios("the arrows go round", 0, false, [tab, [k(Key::Down)], [k(Key::Right)], [k(Key::Down)], [k(Key::Up)], [k(Key::Left)]])
+  radios("none chosen, and then the first", -1, false, [[], tab, [k(Key::Char { c: " " })], [k(Key::Enter)]])
+  radios("none chosen, and then the last", -1, false, [tab, [k(Key::Up)]])
+  radios("one that isn't there", 9, false, [[], tab, [k(Key::Down)]])
+  radios("not its keyboard", 1, false, [[k(Key::Down)], tab, tab, [k(Key::Down)]])
+
+  print("-- a select")
+  // Two buttons at 48 and 84 down, with the select over them at 12, and its list from 42: 4, and 28 for each.
+  let picks = f(what: string, start: i32, options: [string], groups: [[Event]]) = {
+    let done = for events in groups |(Ui::new(face), start, [])| |(ui, now, all)| {
+      for e in events { win.send(e) }
+      let (ui, now) = ui.begin(win).select("s", options, now, 80)
+      let (ui, one) = ui.button("A")
+      let (ui, two) = ui.button("V")
+      let seen = ui.events().any(f(e) = e == k(Key::Esc))
+      let said = "${now}" + (if one { " A" } else { "" }) + (if two { " V" } else { "" }) + (if seen { " Esc" } else { "" })
+      (ui.end(win), now, all.push(said))
+    }
+    print("${what}: ${done.2.join(", ")}")
+  }
+  let three = ["A", "V", "o"]
+  let open = [down(20.0, 20.0), up(20.0, 20.0)]
+  let click = f(x: f64, y: f64): [Event] = [down(x, y), up(x, y)]
+  picks("clicked, and the second", 0, three, [open, [], click(20.0, 85.0), []])
+  picks("dragged to the third", 0, three, [[down(20.0, 20.0)], [move(20.0, 110.0)], [up(20.0, 110.0)]])
+  picks("what's under the list isn't pressed", 0, three, [open, click(20.0, 60.0), click(20.0, 60.0)])
+  picks("a click away only shuts it", 0, three, [open, click(150.0, 100.0), click(20.0, 100.0)])
+  picks("and so does one on it", 0, three, [open, open, click(20.0, 60.0)])
+  picks("by the keyboard", 0, three, [tab, [k(Key::Enter)], [k(Key::Down)], [k(Key::Down)], [k(Key::Enter)], [k(Key::Down)], [k(Key::Up), k(Key::Char { c: " " })]])
+  picks("round the ends", 1, three, [tab, [k(Key::Down)], [k(Key::End), k(Key::Down), k(Key::Enter)], [k(Key::Up)], [k(Key::Up), k(Key::Enter)]])
+  picks("by a letter", 0, three, [open, [k(Key::Char { c: "o" }), k(Key::Enter)], open, [k(Key::Char { c: "x" }), k(Key::Enter)]])
+  picks("Enter held down opens it, and no more", 0, three, [tab, [k(Key::Enter), held(Key::Enter)], [held(Key::Enter)], [k(Key::Esc)], [k(Key::Esc)]])
+  picks("Tab shuts it, and goes nowhere", 0, three, [tab, [k(Key::Enter)], tab, [k(Key::Enter)], [k(Key::Down), k(Key::Enter)]])
+  picks("the window left", 0, three, [open, [Event::Focus { focused: false }], click(20.0, 60.0)])
+  picks("none, and then one", -1, three, [open, click(20.0, 60.0)])
+  picks("none, and Enter with none lit", -1, three, [open, [k(Key::Enter)], []])
+  picks("of nothing", -1, [], [open, [k(Key::Down)], tab, [k(Key::Enter)], []])
+  // 5 fit of 20.
+  let many = for i in 0..20 { if i == 9 { "V" } else { "A" } }
+  picks("wheeled down", 0, many, [open, [wheel(20.0, 100.0, -1.0)], click(20.0, 60.0)])
+  picks("to the end", 0, many, [open, [wheel(20.0, 100.0, -99.0)], click(20.0, 175.0)])
+  picks("wheeled a little at a time", 0, many, [open, [wheel(20.0, 100.0, -0.1), wheel(20.0, 100.0, -0.1), wheel(20.0, 100.0, -0.1)], [wheel(20.0, 100.0, -0.1)], click(20.0, 60.0)])
+  picks("to a letter out of sight", 0, many, [open, [k(Key::Char { c: "v" })], click(20.0, 175.0)])
+  picks("by the page", 0, many, [open, [k(Key::PageDown), k(Key::PageDown), k(Key::PageUp), k(Key::Enter)]])
+  picks("from where it is", 12, many, [open, click(20.0, 175.0)])
+
+  print("-- menus")
+  let menus = f(what: string, groups: [[Event]]) = {
+    let done = for events in groups |(Ui::new(face), [])| |(ui, all)| {
+      for e in events { win.send(e) }
+      let (ui, one) = ui.begin(win).begin_row().menu("A", ["Vo", "oV"])
+      let (ui, two) = ui.menu("V", ["A", "AA"])
+      let all = match one { Option::Some { value } => all.push(value), Option::None => all }
+      (ui.end_row().end(win), match two { Option::Some { value } => all.push(value), Option::None => all })
+    }
+    print("${what}: ${done.1.join(", ")}")
+  }
+  menus("one from each", [click(20.0, 20.0), click(20.0, 60.0), click(60.0, 20.0), click(60.0, 90.0), []])
+  menus("by the keyboard", [tab, tab, [k(Key::Down)], [k(Key::Down), k(Key::Enter)], []])
+  menus("one shut by the other", [click(20.0, 20.0), click(60.0, 20.0), click(60.0, 60.0)])
+
+  print("-- what a list looks like")
+  // Over the rest, and gone once it's shut. At the window's foot it opens upwards.
+  let shape = f(ui: Ui, win: Window, events: [Event], room: i32): Ui = {
+    for e in events { win.send(e) }
+    let (ui, _) = ui.begin(win).space(room).select("s", ["A", "V"], 0, 80)
+    ui.end(win)
+  }
+  let ui = shape(Ui::new(face), win, [Event::PointerLeft], 0)
+  let bare = win.shown()
+  let ui = shape(ui, win, [down(20.0, 30.0)], 0)
+  let ui = shape(ui, win, [move(20.0, 100.0)], 0)
+  print([at(win, 70, 70), at(win, 70, 100), at(win, 150, 100)])
+  print(win.cursor())
+  let ui = shape(ui, win, [move(150.0, 100.0)], 0)
+  print(win.cursor())
+  let ui = shape(ui, win, [k(Key::Esc), Event::PointerLeft], 0)
+  print(win.shown() == bare)
+  let ui = shape(ui, win, [], 140)
+  let ui = shape(ui, win, [down(20.0, 170.0)], 140)
+  print([at(win, 70, 100), at(win, 70, 130), at(win, 70, 195)])
+  // One whose widget isn't there any more is shut.
+  let ui = ui.begin(win).end(win)
+  win.send(k(Key::Esc))
+  let ui = ui.begin(win)
+  print(ui.events().length())
+  let ui = ui.end(win)
+
+  print("-- columns")
+  // 176 of room from 12, less the 16 between them: 40 and 120.
+  let ui = ui.begin(win).begin_columns([1, 3])
+  let widths = [ui.available_width()]
+  let ui = ui.label("A").label("A").next_column()
+  let widths = widths.push(ui.available_width())
+  let ui = ui.begin_columns([1, 1, 2])
+  let widths = widths.push(ui.available_width())
+  let ui = ui.next_column().next_column()
+  let widths = widths.push(ui.available_width())
+  let ui = ui.label("A").end_columns().begin_row().label("A")
+  let widths = widths.push(ui.available_width())
+  let ui = ui.end_row().end_columns()
+  print(widths.push(ui.available_width()))
+  // What's next is under the tallest: two labels of 16 and the 8 between, and 8 more, so from 60.
+  let under = f(tall: i32, short: i32): i32 = {
+    let win = Window::hidden(200, 200)
+    let labels = f(ui: Ui, n: i32): Ui = for _ in 0..n |ui| |ui| ui.label("A")
+    let ui = labels(labels(Ui::new(face).begin(win).begin_columns([1, 1]), tall).next_column(), short).end_columns()
+    let (ui, _) = ui.button("A")
+    ui.end(win)
+    let blank = at(win, 1, 1)
+    match (0..200).find(f(y) = at(win, 13, y) != blank && at(win, 40, y) != blank) { Option::Some { value } => value, Option::None => -1 }
+  }
+  print([under(2, 1), under(1, 2), under(0, 0)])
+  // A column's widgets are clicked where they're seen, in a list too.
+  let columned = for events in [click(110.0, 26.0), click(20.0, 26.0)] |(Ui::new(face), "")| |(ui, all)| {
+    for e in events { win.send(e) }
+    let (ui, one) = ui.begin(win).begin_scroll("list").begin_columns([1, 1]).button("A")
+    let (ui, two) = ui.next_column().button("V")
+    (ui.end_columns().end_scroll().end(win), all + (if one { "A" } else { "" }) + (if two { "V" } else { "" }))
+  }
+  print(columned.1)
+
+  print("-- images")
+  let red = Surface::of(40, 20, background=Color::hex("#ff0000")).to_image()
+  let sized = f(image: Image, width: number, height: number): string = {
+    let win = Window::hidden(200, 200)
+    Ui::new(face).begin(win).image(image, width, height).end(win)
+    let wide = (0..200).count(f(x) = at(win, x, 12) == "ff0000")
+    let tall = (0..200).count(f(y) = at(win, 12, y) == "ff0000")
+    "${wide} by ${tall}"
+  }
+  print([sized(red, 0, 0), sized(red, 80, 0), sized(red, 0, 10), sized(red, 60, 60), sized(red, 100, 20)])
+  print(sized(Surface::of(400, 100, background=Color::hex("#ff0000")).to_image(), 0, 0))
+  // As fine as the screen, with its pixels as squares or blended.
+  let two = Surface::of(2, 1).fill_rect(0, 0, 1, 1, Color::white()).fill_rect(1, 0, 1, 1, Color::black()).to_image()
+  for smooth in [true, false] {
+    let win = Window::hidden(100, 60, scale=2)
+    Ui::new(face).begin(win).image(two, 20, smooth=smooth).end(win)
+    print([at(win, 30, 30), at(win, 43, 30), at(win, 44, 30), at(win, 58, 30)])
+  }
+  true
+}
+
+match font::parse(match hex::decode(tiny) { Result::Ok { value } => value, Result::Err { error } => "".to_bytes() }) {
+  Result::Ok { value } => tests(value),
+  Result::Err { error } => { print(error.message()); false },
+}

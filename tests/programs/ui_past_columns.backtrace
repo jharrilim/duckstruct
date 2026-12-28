@@ -1,0 +1,4 @@
+backtrace:
+  in ui/__ui_stop
+  in next_column
+  in the top level

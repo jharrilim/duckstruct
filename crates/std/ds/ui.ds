@@ -5,10 +5,9 @@ use unicode
 use unicode::{ Direction }
 use window::{ Button, Cursor, Event, Key, Modifiers, Window }
 
-// Labels, buttons, checkboxes, sliders, text to type into and lists to scroll, in a window (docs/design/ui.md).
-// Immediate: the program goes through its whole interface each frame, and each widget says then
-// what was done with it. A `Ui` is a value, so each widget gives the next one. Native only, as
-// `window` is.
+// Labels, buttons, choices, sliders, text to type into, images, menus and lists to scroll, in a window
+// (docs/design/ui.md). Immediate: the program goes through its whole interface each frame, and each widget says then
+// what was done with it. A `Ui` is a value, so each widget gives the next one.
 
 // How an interface looks: how large its text is, and its colours.
 pub struct Theme {
@@ -69,15 +68,22 @@ enum Shape {
   Fill { at: Box, radius: f64, color: Color, inside: f64 },
   Text { text: string, way: Direction, x: f64, y: f64, size: f64, color: Color },
   Tick { at: Box, color: Color },
+  // Pointing down: there's more to pick from.
+  Arrow { at: Box, color: Color },
+  Picture { at: Box, image: Image, smooth: boolean },
   Clip { at: Box },
   Unclip,
 }
 
-enum Kind { Page, Row, Scroll }
+// An image at the size in pixels that it's drawn, kept for as long as it's seen: to scroll it, it's only copied.
+struct Scaled { image: Image, smooth: boolean, to: Image }
+
+enum Kind { Page, Row, Scroll, Columns, Column }
 
 // Where widgets go: the next one at `x`, `y`, and none past `right`. A row has the height of its
-// tallest so far. A scrolled list has where it's seen (`view`), and how far down it is.
-struct Place { kind: Kind, id: string, left: f64, x: f64, y: f64, right: f64, tall: f64, view: Box, offset: f64 }
+// tallest so far. A scrolled list has where it's seen (`view`), and how far down it is. Columns are as wide as `shares` has
+// it, and have the height of the tallest up to the one they're at, `column`, whose own place is on top of theirs.
+struct Place { kind: Kind, id: string, left: f64, x: f64, y: f64, right: f64, tall: f64, view: Box, offset: f64, shares: [f64], column: i32 }
 
 // Where the caret is in the text input `id`, and the other end of what's selected, in
 // characters. `shift` is how much of the text is out of sight to the left. `goal` is how far across the caret
@@ -102,6 +108,9 @@ struct Laid { text: string, width: f64, paragraphs: [Paragraph], rows: [Row] }
 // A label's lines, at a size and in so much room, and which way each goes.
 struct Folded { size: f64, room: f64, lines: [(string, Direction)] }
 
+// The list that's open under the widget `id`: which of its options is lit, or -1, and the first that's seen.
+struct Popup { id: string, lit: i32, first: f64 }
+
 struct Pointer { x: f64, y: f64, inside: boolean }
 
 pub opaque struct Ui {
@@ -117,7 +126,10 @@ pub opaque struct Ui {
   kept: Map<string, Kept>,
   widths: Map<string, (f64, f64)>,
   folds: Map<string, Folded>,
+  // Where the pointer is, and where it is for all but an open list, which has it to itself.
+  mouse: Pointer,
   pointer: Pointer,
+  popup: Option<Popup>,
   revealed: string,
   typing: boolean,
   typing_at: Box,
@@ -128,19 +140,25 @@ pub opaque struct Ui {
   drawn_pixels: (i32, i32),
   drawn_scale: f64,
   picture: Option<Image>,
+  scaled: [Scaled],
   // This frame's.
   started: boolean,
   events: [Event],
+  // What's the open list's of them.
+  popup_events: [Event],
   size: (i32, i32),
   pixels: (i32, i32),
   scale: f64,
   clip: Box,
   places: [Place],
   shapes: [Shape],
+  // What's drawn over all else.
+  over: [Shape],
   used: Map<string, i32>,
   order: [string],
   next_focus: string,
   next_held: string,
+  next_popup: Option<Popup>,
   next_typing: boolean,
   next_typing_at: Box,
   next_cursor: Cursor,
@@ -318,6 +336,156 @@ f __presses(ui: Ui, id: string, at: Box): Press =
     } else { now },
     _ => now,
   }
+
+// The box beside a choice's text, in the middle of the first `side` of what's at `at`.
+f __mark_box(at: Box, side: f64): Box = Box { x: at.x, y: at.y + ((at.h - side) / 2.0).floor(), w: side, h: side }
+
+// ---- Lists of options that open over the rest ----
+
+// Whether it's something done with the mouse or the keyboard.
+f __is_input(event: Event): boolean = match event {
+  Event::KeyDown => true,
+  Event::KeyUp => true,
+  Event::Text => true,
+  Event::PointerMoved => true,
+  Event::PointerDown => true,
+  Event::PointerUp => true,
+  Event::Scroll => true,
+  _ => false,
+}
+
+struct Picking { lit: i32, first: f64, open: boolean, picked: Option<i32> }
+
+// The widget `id` at `at`, which opens a list of `options` when it's pressed. While that's open: which was picked.
+// `chosen` is marked, unless it's -1.
+f __opens(ui: Ui, id: string, at: Box, options: [string], chosen: i32): (Ui, Option<i32>) = {
+  let ui = __takes_keys(ui, id, at)
+  let seen = __meet(at, ui.clip)
+  let n = options.length()
+  let was = match ui.popup { Option::Some { value } => if value.id == id { ui.popup } else { Option::None }, Option::None => Option::None }
+  match was {
+    Option::Some { value } => {
+      let ui = if ui.focus == id { Ui { ...ui, next_focus: id } } else { ui }
+      __popup(ui, at, options, chosen, value)
+    },
+    Option::None => {
+      let shut = Popup { id, lit: -1, first: 0.0 }
+      let (focused, opened, popup) = for event in ui.events |(ui.focus == id, false, shut)| |now| if now.1 { now } else { match event {
+        Event::PointerDown { x, y, button } => if __is_left(button) { (false, __in(seen, x, y), Popup { ...shut, lit: chosen }) } else { now },
+        Event::KeyDown { key, repeat } =>
+          if now.0 && !repeat && (key == Key::Enter || key == Key::Char { c: " " } || key == Key::Down || key == Key::Up) { (true, true, Popup { ...shut, lit: chosen.max(0) }) }
+          else { now },
+        _ => now,
+      } }
+      let ui = __pointed(if focused { Ui { ...ui, next_focus: id } } else { ui }, id, seen, Cursor::Hand)
+      if opened && n > 0 { __popup(ui, at, options, chosen, popup) } else { (ui, Option::None) }
+    },
+  }
+}
+
+// The open list: under the widget at `by`, or over it where there's more room, with as many options as fit.
+f __popup(ui: Ui, by: Box, options: [string], chosen: i32, popup: Popup): (Ui, Option<i32>) = {
+  let theme = ui.theme
+  let n = options.length()
+  let (wide, tall) = (ui.size.0 as f64, ui.size.1 as f64)
+  let line = __control_height(ui)
+  let (ui, widest) = for option in options |(ui, 0.0)| |(ui, widest)| {
+    let (ui, width) = __wide(ui, option, theme.size)
+    (ui, widest.max(width))
+  }
+  let mark = if chosen < 0 { 0.0 } else { theme.size + __gap() }
+  let w = (widest + mark + 2.0 * __beside() + 8.0).max(by.w).min(wide)
+  let edge = 4.0
+  let (above, below) = (by.y - 2.0, tall - by.y - by.h - 2.0)
+  let all = (n as f64) * line + 2.0 * edge
+  let goes_down = all.min(8.0 * line) <= below || below >= above
+  let rows = (((if goes_down { below } else { above }) - 2.0 * edge) / line).floor().max(1.0).min(n as f64)
+  let h = rows * line + 2.0 * edge
+  let at = Box { x: by.x.min(wide - w).max(0.0), y: (if goes_down { by.y + by.h + 2.0 } else { by.y - 2.0 - h }).min(tall - h).max(0.0), w, h }
+  let most = (n as f64) - rows
+  let to_row = f(x: f64, y: f64, first: f64): i32 = {
+    let row = ((y - at.y - edge) / line).floor()
+    if !__in(at, x, y) || row < 0.0 || row >= rows { -1 } else { (row + first.floor()) as i32 }
+  }
+  let lit_at = f(now: Picking, lit: i32): Picking = Picking { ...now, lit, first: now.first.min(lit as f64).max((lit as f64) + 1.0 - rows).max(0.0).min(most) }
+  let shut = f(now: Picking): Picking = Picking { ...now, open: false }
+  let pick = f(now: Picking, i: i32): Picking = Picking { ...now, open: false, picked: Option::Some { value: i } }
+  let start = lit_at(Picking { lit: popup.lit, first: popup.first, open: true, picked: Option::None }, popup.lit)
+  // (As it was left, once it's open: the wheel can take what's lit out of sight.)
+  let start = if ui.popup == Option::None { start } else { Picking { ...start, first: popup.first.max(0.0).min(most) } }
+  let now = for event in ui.popup_events |start| |now| if !now.open { now } else { match event {
+    Event::PointerMoved { x, y } => { let row = to_row(x, y, now.first); if row < 0 { now } else { Picking { ...now, lit: row } } },
+    Event::PointerDown { x, y } => if __in(at, x, y) { now } else { shut(now) },
+    Event::PointerUp { x, y, button } => {
+      let row = to_row(x, y, now.first)
+      if __is_left(button) && row >= 0 { pick(now, row) } else { now }
+    },
+    Event::Scroll { dy } => Picking { ...now, first: (now.first - dy * 3.0).max(0.0).min(most) },
+    Event::Focus { focused } => if focused { now } else { shut(now) },
+    Event::KeyDown { key, held, repeat } => match key {
+      Key::Down => lit_at(now, (now.lit + 1) % n),
+      Key::Up => lit_at(now, if now.lit <= 0 { n - 1 } else { now.lit - 1 }),
+      Key::Home => lit_at(now, 0),
+      Key::End => lit_at(now, n - 1),
+      Key::PageDown => lit_at(now, (now.lit + (rows as i32)).min(n - 1)),
+      Key::PageUp => lit_at(now, (now.lit - (rows as i32)).max(0)),
+      Key::Enter => if repeat { now } else if now.lit < 0 { shut(now) } else { pick(now, now.lit) },
+      Key::Esc => shut(now),
+      Key::Tab => shut(now),
+      Key::Char { c } => if held.ctrl || held.meta || held.alt { now }
+        else if c == " " { if repeat { now } else if now.lit < 0 { shut(now) } else { pick(now, now.lit) } }
+        else {
+          // The next that starts with what's typed.
+          let next = (for i in 1..=n { (now.lit.max(-1) + i) % n }).find(f(i) = options[i].slice(0, 1).to_lowercase() == c)
+          match next { Option::Some { value } => lit_at(now, value), Option::None => now }
+        },
+      _ => now,
+    },
+    _ => now,
+  } }
+  if !now.open { (ui, now.picked) } else {
+    let (under, clip) = (ui.shapes, ui.clip)
+    let ui = Ui { ...ui, shapes: [], clip: Box { x: 0.0, y: 0.0, w: wide, h: tall }, next_popup: Option::Some { value: Popup { ...popup, lit: now.lit, first: now.first } } }
+    let ui = if ui.mouse.inside && to_row(ui.mouse.x, ui.mouse.y, now.first) >= 0 { Ui { ...ui, next_cursor: Cursor::Hand } } else { ui }
+    let ui = __fill(__fill(ui, at, 6.0, theme.border), at, 5.0, theme.field, 1.0)
+    let ui = Ui { ...ui, shapes: ui.shapes.push(Shape::Clip { at }) }
+    let from = now.first.floor() as i32
+    let ui = for i in from..(from + (rows as i32)).min(n) |ui| |ui| {
+      let on = Box { x: at.x + edge, y: at.y + edge + ((i - from) as f64) * line, w: at.w - 2.0 * edge, h: line }
+      let ui = if i == now.lit { __fill(ui, on, 4.0, theme.selection) } else { ui }
+      let ui = if i == chosen { __draw(ui, on, Shape::Tick { at: __mark_box(Box { ...on, x: on.x + 2.0 }, theme.size), color: theme.accent }) } else { ui }
+      __write(ui, on, options[i], on.x + mark + __beside() - edge, theme.size, theme.text)
+    }
+    let ui = if most <= 0.0 { ui } else {
+      let run = at.h - 2.0 * edge
+      let length = (run * rows / (n as f64)).max(12.0)
+      __fill(ui, Box { x: at.x + at.w - 5.0, y: at.y + edge + (run - length) * now.first / most, w: 3.0, h: length }, 1.5, theme.press)
+    }
+    (Ui { ...ui, shapes: under, clip, over: ui.shapes.push(Shape::Unclip) }, Option::None)
+  }
+}
+
+// ---- Columns ----
+
+// The place of the column that `columns` is at.
+f __column(columns: Place): Place = {
+  let { shares, column } = columns
+  let gap = 2.0 * __gap()
+  let room = (columns.right - columns.left - gap * ((shares.length() - 1) as f64)).max(0.0)
+  let sum = f(shares: [f64]): f64 = for share in shares |0.0| |sum| sum + share
+  let (all, before) = (sum(shares), sum(shares.slice(0, column)))
+  let start = f(share: f64, i: i32): f64 = columns.left + (room * share / all).round() + gap * (i as f64)
+  let left = start(before, column)
+  Place { ...columns, kind: Kind::Column, left, x: left, right: start(before + shares[column], column), tall: 0.0 }
+}
+
+// The columns around the column that widgets are put in, as high as the tallest up to it.
+f __columns(ui: Ui, what: string): Place = {
+  let now = __place(ui)
+  if now.kind != Kind::Column { __ui_stop("`${what}` has no `begin_columns`") }
+  let columns = ui.places[ui.places.length() - 2]
+  Place { ...columns, tall: columns.tall.max(now.y - __gap() - columns.y) }
+}
 
 // ---- Sliding ----
 
@@ -685,6 +853,18 @@ f __painted(ui: Ui, from: i32, to: i32): Image = {
       let tick = Path::start(x + w * 0.22, y + h * 0.53).line_to(x + w * 0.42, y + h * 0.72).line_to(x + w * 0.78, y + h * 0.3)
       on.stroke_path(tick, w * 0.13, color)
     },
+    Shape::Arrow { at, color } => {
+      let { x, y, w, h } = snapped(at)
+      let arrow = Path::start(x + w * 0.25, y + h * 0.4).line_to(x + w * 0.5, y + h * 0.63).line_to(x + w * 0.75, y + h * 0.4)
+      on.stroke_path(arrow, w * 0.1, color)
+    },
+    Shape::Picture { at, image, smooth } => {
+      let (w, h) = __pixels(ui, at)
+      match ui.scaled.find(f(s) = __is_scaled(s, image, w, h, smooth)) {
+        Option::Some { value } => on.blit(value.to, by(at.x) as i32, by(at.y) as i32),
+        Option::None => on.draw_image(image, by(at.x), by(at.y), w, h, smooth=smooth),
+      }
+    },
     Shape::Clip { at } => {
       let { x, y, w, h } = snapped(at)
       on.push_clip(x, y, w, h)
@@ -692,6 +872,28 @@ f __painted(ui: Ui, from: i32, to: i32): Image = {
     Shape::Unclip => on.pop_clip(),
   } }
   on.to_image()
+}
+
+// How many pixels an image at `at` is drawn in, wherever that is.
+f __pixels(ui: Ui, at: Box): (f64, f64) = ((at.w * ui.scale).round().max(1.0), (at.h * ui.scale).round().max(1.0))
+
+f __is_scaled(s: Scaled, image: Image, w: f64, h: f64, smooth: boolean): boolean =
+  (s.to.width as f64) == w && (s.to.height as f64) == h && s.smooth == smooth && s.image == image
+
+// This frame's images at their sizes: the last frame's, where they're the same. One that's much larger than the window
+// isn't made whole, as little of it is seen.
+f __scaled(ui: Ui): [Scaled] = {
+  let most = 4.0 * (ui.pixels.0 as f64) * (ui.pixels.1 as f64)
+  for shape in ui.shapes |[]| |all| match shape {
+    Shape::Picture { at, image, smooth } => {
+      let (w, h) = __pixels(ui, at)
+      let is_it = f(s: Scaled): boolean = __is_scaled(s, image, w, h, smooth)
+      if w * h > most || all.any(is_it) { all } else {
+        all.push(match ui.scaled.find(is_it) { Option::Some { value } => value, Option::None => Scaled { image, smooth, to: image.resize(w as i32, h as i32, smooth) } })
+      }
+    },
+    _ => all,
+  }
 }
 
 // Which rows of pixels `shape` may be in, and one more on each side: every one for what a clip's end changes.
@@ -705,6 +907,8 @@ f __rows(ui: Ui, shape: Shape): (i32, i32) = {
     // Accents and tails can go past the line.
     Shape::Text { y, size } => rows(y - 2.0 * size, y + size),
     Shape::Tick { at } => rows(at.y, at.y + at.h),
+    Shape::Arrow { at } => rows(at.y, at.y + at.h),
+    Shape::Picture { at } => rows(at.y, at.y + at.h + 1.0),
     // Every clip, so that each end has its start.
     _ => (0, ui.pixels.1),
   }
@@ -756,7 +960,7 @@ f __picture(ui: Ui): Image = {
 // How much room there is down to the window's end. (A list has no end, so there it's some.)
 f __room_below(ui: Ui): f64 = {
   let place = __place(ui)
-  match place.kind { Kind::Scroll => 10.0 * __control_height(ui), _ => (ui.size.1 as f64) - __margin() - place.y }
+  if ui.places.any(f(p) = p.kind == Kind::Scroll) { 10.0 * __control_height(ui) } else { (ui.size.1 as f64) - __margin() - place.y }
 }
 
 // What's up to `__close_list` is seen through `view`, scrolled as far as the list `id` is.
@@ -764,7 +968,7 @@ f __open_list(ui: Ui, id: string, view: Box): Ui = {
   let offset = ui.offsets.get_or(id, 0.0)
   // (Room beside what's in it for the line around a button that has the keyboard.)
   let inside = Place {
-    kind: Kind::Scroll, id, left: view.x + 2.0, x: view.x + 2.0, y: view.y + 2.0 - offset, right: view.x + view.w - __bar() - 4.0, tall: 0.0, view, offset,
+    kind: Kind::Scroll, id, left: view.x + 2.0, x: view.x + 2.0, y: view.y + 2.0 - offset, right: view.x + view.w - __bar() - 4.0, tall: 0.0, view, offset, shares: [], column: 0,
   }
   Ui { ...ui, places: ui.places.push(inside), shapes: ui.shapes.push(Shape::Clip { at: view }), clip: __meet(ui.clip, view), reveal: Option::None }
 }
@@ -858,7 +1062,9 @@ impl Ui {
     kept: [:],
     widths: [:],
     folds: [:],
+    mouse: Pointer { x: 0.0, y: 0.0, inside: false },
     pointer: Pointer { x: 0.0, y: 0.0, inside: false },
+    popup: Option::None,
     revealed: "",
     typing: false,
     typing_at: Box { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
@@ -868,18 +1074,22 @@ impl Ui {
     drawn_pixels: (0, 0),
     drawn_scale: 0.0,
     picture: Option::None,
+    scaled: [],
     started: false,
     events: [],
+    popup_events: [],
     size: (0, 0),
     pixels: (0, 0),
     scale: 1.0,
     clip: Box { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
     places: [],
     shapes: [],
+    over: [],
     used: [:],
     order: [],
     next_focus: "",
     next_held: "",
+    next_popup: Option::None,
     next_typing: false,
     next_typing_at: Box { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
     next_cursor: Cursor::Arrow,
@@ -903,13 +1113,16 @@ impl Ui {
     let size = (width.max(1), height.max(1))
     let fine = win.pixels()
     let all = Box { x: 0.0, y: 0.0, w: size.0 as f64, h: size.1 as f64 }
-    let pointer = for event in events |self.pointer| |now| match event {
+    let mouse = for event in events |self.mouse| |now| match event {
       Event::PointerMoved { x, y } => Pointer { x, y, inside: true },
       Event::PointerDown { x, y } => Pointer { x, y, inside: true },
       Event::PointerUp { x, y } => Pointer { x, y, inside: true },
       Event::PointerLeft => Pointer { ...now, inside: false },
       _ => now,
     }
+    // An open list has what's done with the mouse and the keyboard.
+    let is_open = match self.popup { Option::Some => true, Option::None => false }
+    let (all_events, events) = (events, if is_open { for e in events where !__is_input(e) { e } } else { events })
     let (composing, composing_caret) = for event in events |(self.composing, self.composing_caret)| |now| match event {
       Event::Composing { text, caret } => (__one_line(text), caret),
       _ => now,
@@ -918,10 +1131,11 @@ impl Ui {
     let pastes = events.any(f(event) = match event { Event::KeyDown { key, held } => __clip(key, held) == Clip::Paste, _ => false })
     let page = Place {
       kind: Kind::Page, id: "", left: __margin(), x: __margin(), y: __margin(), right: (all.w - __margin()).max(__margin() + 1.0),
-      tall: 0.0, view: all, offset: 0.0,
+      tall: 0.0, view: all, offset: 0.0, shares: [], column: 0,
     }
     Ui {
-      ...self, started: true, events, size, pixels: (fine.width.max(1), fine.height.max(1)), scale: win.scale(), pointer, clip: all, places: [page], shapes: [], used: [:], order: [],
+      ...self, started: true, events, size, pixels: (fine.width.max(1), fine.height.max(1)), scale: win.scale(), mouse, pointer: Pointer { ...mouse, inside: mouse.inside && !is_open },
+      popup_events: if is_open { all_events } else { [] }, next_popup: Option::None, clip: all, places: [page], shapes: [], over: [], used: [:], order: [],
       composing, composing_caret, next_focus: "", next_held: "", next_typing: false, next_cursor: Cursor::Arrow, next_kept: [:], next_widths: [:], next_folds: [:], scrolled: false, reveal: Option::None,
       clipboard: if pastes { win.clipboard() } else { "" }, copied: false,
     }
@@ -934,11 +1148,14 @@ impl Ui {
       Kind::Page => {},
       Kind::Row => __ui_stop("`begin_row` has no `end_row`"),
       Kind::Scroll => __ui_stop("`begin_scroll` has no `end_scroll`"),
+      _ => __ui_stop("`begin_columns` has no `end_columns`"),
     }
     if self.copied { win.set_clipboard(self.clipboard) }
     let at = self.next_typing_at
-    let same = self.pixels == self.drawn_pixels && self.scale == self.drawn_scale && self.shapes == self.drawn
-    let picture = if !win.is_open() { Option::None } else if same { self.picture } else { Option::Some { value: __picture(self) } }
+    let shapes = if self.over.length() == 0 { self.shapes } else { self.shapes + self.over }
+    let same = self.pixels == self.drawn_pixels && self.scale == self.drawn_scale && shapes == self.drawn
+    let scaled = if same || !win.is_open() { self.scaled } else { __scaled(Ui { ...self, shapes }) }
+    let picture = if !win.is_open() { Option::None } else if same { self.picture } else { Option::Some { value: __picture(Ui { ...self, shapes, scaled }) } }
     if win.is_open() {
       if self.next_typing != self.typing { win.text_input(self.next_typing) }
       if self.next_typing && (!self.typing || at != self.typing_at) { win.text_input_at(at.x, at.y, at.h) }
@@ -949,13 +1166,14 @@ impl Ui {
     let focus = __tabbed(self)
     Ui {
       ...self, started: false, focus, held: self.next_held, typing: self.next_typing, typing_at: at, composing: if self.next_typing { self.composing } else { "" }, revealed: if focus == self.revealed { focus } else { "" },
-      drawn: self.shapes, drawn_pixels: self.pixels, drawn_scale: self.scale, picture, shapes: [], events: self.events,
+      drawn: shapes, drawn_pixels: self.pixels, drawn_scale: self.scale, picture, scaled, shapes: [], over: [], popup: self.next_popup, popup_events: [], events: self.events,
       clipboard: "", copied: false, kept: self.next_kept, next_kept: [:], widths: self.next_widths, next_widths: [:],
       folds: self.next_folds, next_folds: [:],
     }
   }
 
-  // What happened in the window, for what isn't a widget's: a request to close it, or a shortcut.
+  // What happened in the window, for what isn't a widget's: a request to close it, or a shortcut. What an open list
+  // of options took isn't there.
   f events(self): [Event] = self.events
 
   // How much room there is for the next widget, up to the right.
@@ -1009,7 +1227,7 @@ impl Ui {
     let checked = checked != (now.count % 2 == 1)
     let ui = Ui { ...ui, next_held: if now.held { id } else { ui.next_held }, next_focus: if now.focused { id } else { ui.next_focus } }
     let ui = __pointed(ui, id, seen, Cursor::Hand)
-    let box = Box { x: at.x, y: at.y + ((at.h - side) / 2.0).floor(), w: side, h: side }
+    let box = __mark_box(at, side)
     let ui = if now.focused { __fill(__fill(ui, box, 5.0, theme.accent, -2.0), box, 4.0, theme.background, -1.0) } else { ui }
     let ui = if checked { __draw(__fill(ui, box, 3.0, theme.accent), box, Shape::Tick { at: box, color: theme.field }) }
       else {
@@ -1017,6 +1235,115 @@ impl Ui {
         __fill(__fill(ui, box, 3.0, theme.border), box, 2.0, inside, 1.0)
       }
     (__write(ui, at, text, at.x + side + __gap(), theme.size, theme.text), checked)
+  }
+
+  // One of `options`, each with a round box before it: the one at `chosen`, or none for -1. And which it is after. They
+  // go below each other, or in a row beside each other.
+  f radios(self, id: string, options: [string], chosen: i32): (Ui, i32) = {
+    let (ui, id) = __named(self, id)
+    let theme = ui.theme
+    let n = options.length()
+    let side = (theme.size * 1.125).round()
+    let (ui, boxes) = for text in options |(ui, [])| |(ui, boxes)| {
+      let (ui, width) = __wide(ui, text, theme.size)
+      let (ui, at) = __put(ui, side + __gap() + width, __control_height(ui))
+      (ui, boxes.push(at))
+    }
+    if n == 0 { (ui, chosen) } else {
+      // One stop for Tab: the arrows go from one to the next.
+      let ui = __takes_keys(ui, id, boxes[if chosen >= 0 && chosen < n { chosen } else { 0 }])
+      let part = f(i: i32): string = "${id}\nradio ${i}"
+      let clip = ui.clip
+      let to = f(x: f64, y: f64): i32 = match boxes.position(f(at) = __in(__meet(at, clip), x, y)) { Option::Some { value } => value, Option::None => -1 }
+      let holding = match (0..n).position(f(i) = ui.held == part(i)) { Option::Some { value } => value, Option::None => -1 }
+      let (now, held, focused) = for event in ui.events |(chosen, holding, ui.focus == id)| |(now, held, focused)| match event {
+        Event::PointerDown { x, y, button } => if __is_left(button) { (now, to(x, y), false) } else { (now, held, focused) },
+        Event::PointerUp { x, y, button } => if __is_left(button) { (if held >= 0 && to(x, y) == held { held } else { now }, -1, focused) } else { (now, held, focused) },
+        Event::KeyDown { key } => if !focused { (now, held, focused) } else {
+          let next = match key {
+            Key::Down => (now.max(-1) + 1) % n,
+            Key::Right => (now.max(-1) + 1) % n,
+            Key::Up => if now <= 0 { n - 1 } else { now - 1 },
+            Key::Left => if now <= 0 { n - 1 } else { now - 1 },
+            _ => if now < 0 && (key == Key::Enter || key == Key::Char { c: " " }) { 0 } else { now },
+          }
+          (next, held, focused)
+        },
+        _ => (now, held, focused),
+      }
+      let ui = Ui { ...ui, next_held: if held >= 0 { part(held) } else { ui.next_held }, next_focus: if focused { id } else { ui.next_focus } }
+      let ui = for i in 0..n |ui| |ui| {
+        let at = boxes[i]
+        let seen = __meet(at, ui.clip)
+        let ui = __pointed(ui, part(i), seen, Cursor::Hand)
+        let over = ui.pointer.inside && __in(seen, ui.pointer.x, ui.pointer.y)
+        let box = __mark_box(at, side)
+        let round = f(ui: Ui, color: Color, inside: f64): Ui = __fill(ui, box, side / 2.0 - inside, color, inside)
+        let ui = if focused && i == now.max(0) { round(round(ui, theme.accent, -2.0), theme.background, -1.0) } else { ui }
+        let inside = if held == i && over { theme.press } else if over && (ui.held == "" || held == i) { theme.hover } else { theme.field }
+        let ui = if i == now { round(round(ui, theme.accent, 0.0), theme.field, (side * 0.3).round()) } else { round(round(ui, theme.border, 0.0), inside, 1.0) }
+        __write(ui, at, options[i], at.x + side + __gap(), theme.size, theme.text)
+      }
+      (ui, now)
+    }
+  }
+
+  // The one of `options` at `chosen`, and which it is after: a click opens a list of them all to pick from. With -1
+  // none is, and it says `hint`. It's `width` wide, or as the widest of them is.
+  f select(self, id: string, options: [string], chosen: i32, width: number = 0, hint: string = ""): (Ui, i32) = {
+    let (ui, id) = __named(self, id)
+    let theme = ui.theme
+    let is_one = f(i: i32): boolean = i >= 0 && i < options.length()
+    let (ui, widest) = for option in options.push(hint) |(ui, 0.0)| |(ui, widest)| {
+      let (ui, width) = __wide(ui, option, theme.size)
+      (ui, widest.max(width))
+    }
+    let arrow = theme.size
+    let natural = (widest + 2.0 * __beside() + __gap() + arrow).min(ui.available_width())
+    let (ui, at) = __put(ui, (if width > 0 { width as f64 } else { natural }).max(4.0 * __beside()), __control_height(ui))
+    let (ui, picked) = __opens(ui, id, at, options, if is_one(chosen) { chosen } else { -1 })
+    let chosen = match picked { Option::Some { value } => value, Option::None => chosen }
+    let (text, color) = if is_one(chosen) { (options[chosen], theme.text) } else { (hint, theme.faint) }
+    let focused = ui.next_focus == id
+    let seen = __meet(at, ui.clip)
+    let over = ui.pointer.inside && __in(seen, ui.pointer.x, ui.pointer.y) && ui.held == ""
+    let edge = if focused { 2.0 } else { 1.0 }
+    let ui = __fill(ui, at, 5.0, if focused { theme.accent } else { theme.border })
+    let ui = __fill(ui, at, 5.0 - edge, if over { theme.hover } else { theme.field }, edge)
+    let ui = __draw(ui, at, Shape::Arrow { at: Box { ...__mark_box(at, arrow), x: at.x + at.w - __beside() - arrow + 4.0 }, color: theme.text })
+    let room = Box { x: at.x + __beside() - 1.0, y: at.y, w: at.w - 2.0 * __beside() - arrow, h: at.h }
+    let ui = if seen.w <= 0.0 || seen.h <= 0.0 { ui } else {
+      let ui = __write(Ui { ...ui, shapes: ui.shapes.push(Shape::Clip { at: room }) }, at, text, at.x + __beside(), theme.size, color)
+      Ui { ...ui, shapes: ui.shapes.push(Shape::Unclip) }
+    }
+    (ui, chosen)
+  }
+
+  // A button that opens a list of things to do, and which of them was picked.
+  f menu(self, text: string, items: [string], id: string = ""): (Ui, Option<string>) = {
+    let (ui, id) = __named(self, if id == "" { text } else { id })
+    let theme = ui.theme
+    let (ui, width) = __wide(ui, text, theme.size)
+    let (ui, at) = __put(ui, width + 2.0 * __beside(), __control_height(ui))
+    let (ui, picked) = __opens(ui, id, at, items, -1)
+    let is_open = match ui.next_popup { Option::Some { value } => value.id == id, Option::None => false }
+    let seen = __meet(at, ui.clip)
+    let over = ui.pointer.inside && __in(seen, ui.pointer.x, ui.pointer.y) && ui.held == ""
+    let ui = if ui.next_focus == id { __fill(ui, at, 7.0, theme.accent, -2.0) } else { ui }
+    let ui = __fill(ui, at, 5.0, if is_open { theme.press } else if over { theme.hover } else { theme.button })
+    let ui = __write(ui, at, text, at.x + __beside(), theme.size, theme.text)
+    (ui, match picked { Option::Some { value } => Option::Some { value: items[value] }, Option::None => Option::None })
+  }
+
+  // An image, a unit for each of its pixels, or smaller where there's less room. With a `width` or a `height` it's as
+  // large as fits in that. Its shape is kept. `smooth` blends its pixels, and otherwise they're squares.
+  f image(self, image: Image, width: number = 0, height: number = 0, smooth: boolean = true): Ui = {
+    if image.width < 1 || image.height < 1 { __ui_stop("an image is at least 1 by 1, not ${image.width} by ${image.height}") }
+    let (w, h) = (image.width as f64, image.height as f64)
+    let across = if width > 0 { (width as f64) / w } else if height > 0 { (height as f64) / h } else { (self.available_width() / w).min(1.0) }
+    let by = if height > 0 { across.min((height as f64) / h) } else { across }
+    let (ui, at) = __put(self, (w * by).round().max(1.0), (h * by).round().max(1.0))
+    __draw(ui, at, Shape::Picture { at, image, smooth })
   }
 
   // A knob to slide between `from` and `to`, that's at `value`, and where it is after. It goes by `step`, or
@@ -1274,6 +1601,29 @@ impl Ui {
     if !__is_row(row) { __ui_stop("`end_row` has no `begin_row`") }
     let outer = Ui { ...self, places: self.places.slice(0, self.places.length() - 1) }
     let (ui, _) = __put(outer, (row.x - row.left - __gap()).max(0.0), row.tall)
+    ui
+  }
+
+  // What's up to `end_columns` goes in columns side by side, each as wide as its share of the room: with [1, 2] the
+  // second is twice as wide as the first. Widgets go down the first of them until `next_column`.
+  f begin_columns(self, shares: [number]): Ui = {
+    if shares.length() == 0 || shares.any(f(share) = !(share > 0)) { __ui_stop("columns have shares of the room, each above 0, not [${(for share in shares { "${share}" }).join(", ")}]") }
+    let place = __place(self)
+    let columns = Place { ...place, kind: Kind::Columns, left: place.x, tall: 0.0, shares: for share in shares { share as f64 }, column: 0 }
+    Ui { ...self, places: self.places.push(columns).push(__column(columns)) }
+  }
+
+  // What's next goes at the top of the next column.
+  f next_column(self): Ui = {
+    let was = __columns(self, "next_column")
+    let columns = Place { ...was, column: was.column + 1 }
+    if columns.column >= was.shares.length() { __ui_stop("`next_column` goes past the last of ${was.shares.length()} columns") }
+    Ui { ...self, places: self.places.slice(0, self.places.length() - 2).push(columns).push(__column(columns)) }
+  }
+
+  f end_columns(self): Ui = {
+    let columns = __columns(self, "end_columns")
+    let (ui, _) = __put(Ui { ...self, places: self.places.slice(0, self.places.length() - 2) }, columns.right - columns.left, columns.tall)
     ui
   }
 
