@@ -4,7 +4,7 @@ use font
 use font::{ Font }
 use hex
 use ui::{ Ui, Theme }
-use window::{ Window, Event, Key, Button, Modifiers }
+use window::{ Window, Event, Key, Button, Modifiers, Cursor }
 
 let tiny = "00010000000900800003001047504f536b927ab9000003a4000000f84f532f32448a42f60000011800000060636d617001e4ff4d000001a0000000dc676c7966ba8d78dc000002940000011068656164c807ff880000009c000000366868656106d90294000000d400000024686d74781356012000000178000000266c6f6361019e01650000027c000000166d61787000140020000000f80000002000010000000100009c29b6495f0f3cf5000103e800000000b2d05e0000000000b2d05e000000ffec035202bc000000030002000000000000000100000320ff38006403840000ffce035200010000000000000000000000000000000900010000000a00080002001400050002000000000000000000000000000200020004022b0190000500040000000000000000000000000000000000000000000000000000000000000000000000830200000000000000000000003f3f3f3f00800020ffff02eeff060000000000000000000000000000000000000000002000020258006400fa000002580000025800320258003200c80000025800320384000d025800190000000000000003000000030000001c000300010000001c0003000a0000006c0004005000000010001000030000002000410056006f00b000f3039bffff0000002000410056006f00b000f3039bffffffe1ffc1ffadff95ff58ff13fc6e000100000000000000000000000000000000000c00000000007000000000000000080000002000000020000000010000004100000041000000020000005600000056000000030000006f0000006f00000004000000b0000000b000000008000000f3000000f3000000060000039b0000039b000000090001f6000001f6000000000700000013001300250037004b005800640074007e0088000000020064000001f402bc0003000700003311211125331123640190fed4c8c802bcfd446401f4000100000000025802bc0006000031133313230303fa64fa64c8c802bcfd440230fdd000000100000000025802bc000600001133131333032364c8c864fa6402bcfdd00230fd4400000200320000022601f400030007000032102010242010203201f4fe70012cfed401f4fe0c64012c00010000022600c802bc00030000113733076464780226969600ffff00320000022602bc0026000400000007000500e60000ffff000dffec0352028a00670006012cffec4000300000460008000020004000ffff001901900113028a000f0004000001902000ffff00000000025802bc000f0003025802bcc0000001000000120026000a0003004000300038000344464c5400466772656b00426c61746e004600036b65726e00366b65726e004274657374003c0002000000010036000200000001003a000200000002003e005e004000000046000000000001000000000001000200000002000000010001004c00040000000100520001004c00040000000100520001004c00040000000100520000ffff0002000100020000ffff0002000000020002003c0004000000380044000100020000ffce00010001000900010003ff3800010001000400010003fed400010001000200010003ff9c000200000001000200030009000100040003000100000001"
 
@@ -278,6 +278,63 @@ f tests(face: Font): boolean = {
     ui.end(win)
     print(match win.shown() { Option::Some { value } => "then ${value.width} by ${value.height}", Option::None => "" })
   }
+
+  print("-- composing with an input method")
+  win.send(Event::Resized { width: 200, height: 200 })
+  let composing = f(text: string, caret: i32): Event = Event::Composing { text, caret }
+  typed("it isn't text yet", [at(75.0), [composing("V", 1)], [composing("Vo", 1)]])
+  typed("until it's done", [at(32.5), [composing("V", 1)], [composing("", 0), text("ó")]])
+  typed("over what's selected", [at(75.0), two, [composing("V", 1)], [composing("", 0), text("ó")]])
+  typed("given up", [at(75.0), two, [composing("V", 1)], [composing("", 0)]])
+  // It looks as it will once it's typed, but for a line under it, a pixel high.
+  let look = f(field: f(Ui, string): (Ui, string), start: string, groups: [[Event]]): bytes = {
+    let done = for events in groups |(Ui::new(face), start)| |(ui, text)| {
+      for e in events { win.send(e) }
+      let (ui, text) = field(ui.begin(win), text)
+      (ui.end(win), text)
+    }
+    match win.shown() { Option::Some { value } => value.rgba, Option::None => b"" }
+  }
+  let one_line = f(ui: Ui, text: string): (Ui, string) = { let (ui, typed) = ui.text_input("field", text, 68); (ui, typed.text) }
+  let area = f(ui: Ui, text: string): (Ui, string) = ui.text_area("field", text, 80, 68)
+  let differs = f(a: bytes, b: bytes): string = {
+    let rows = for y in 0..200 where a.slice(y * 800, y * 800 + 800) != b.slice(y * 800, y * 800 + 800) { "${y}" }
+    rows.join(" ")
+  }
+  let into = [down(22.0, 26.0), up(22.0, 26.0), Event::PointerLeft]
+  for (name, field) in [("a line", one_line), ("an area", area)] {
+    let end = into.push(key(Key::End, none))
+    let same = f(what: string, start: string, composed: [Event], typed: [Event]) =
+      print("${name}, ${what}: rows ${differs(look(field, start, [end, composed]), look(field, start, [end, typed]))}")
+    same("at the end", "A", [composing("VV", 2)], [text("VV")])
+    same("with the caret in it", "A", [composing("VV", 1)], [text("VV"), key(Key::Left, none)])
+    same("in the middle", "AA", [key(Key::Left, none), composing("V", 1)], [key(Key::Left, none), text("V")])
+    same("instead of what's selected", "Ao", [key(Key::Left, shift), composing("V", 1)], [key(Key::Left, shift), text("V")])
+    same("over", "A", [composing("V", 1), composing("", 0)], [])
+    same("longer than fits", "AAAA", [composing("VVVV", 4)], [text("VVVV")])
+  }
+
+  print("-- the pointer's shape")
+  // A button from 12 to 40 down, a checkbox to 76, a slider to 112, a line to 148 and an area to 188, in a window 200 high.
+  let shape = f(what: string, groups: [[Event]]) = {
+    let win = Window::hidden(200, 200)
+    let shapes = for events in groups |(Ui::new(face), [])| |(ui, all)| {
+      for e in events { win.send(e) }
+      let (ui, _) = ui.begin(win).button("AA")
+      let (ui, _) = ui.checkbox("A", false)
+      let (ui, _) = ui.slider("s", 0, 0, 1)
+      let (ui, _) = ui.text_input("line", "A")
+      let (ui, _) = ui.text_area("area", "A\nA\nA\nA", 32)
+      let ui = ui.end(win)
+      (ui, all.push(win.cursor()))
+    }
+    print(what)
+    print(shapes.1)
+  }
+  shape("over each", [[], [move(20.0, 20.0)], [move(100.0, 20.0)], [move(20.0, 60.0)], [move(100.0, 95.0)], [move(100.0, 130.0)], [move(100.0, 170.0)], [Event::PointerLeft]])
+  shape("over an area's bar", [[move(182.0, 170.0)]])
+  shape("dragged from a line, over a button and out", [[down(30.0, 130.0)], [move(20.0, 20.0)], [move(100.0, 20.0)], [up(100.0, 20.0)], []])
+  shape("a button held, over a line", [[down(20.0, 20.0)], [move(100.0, 130.0)], [up(100.0, 130.0)], []])
 
   print("-- a window that's closed")
   win.close()

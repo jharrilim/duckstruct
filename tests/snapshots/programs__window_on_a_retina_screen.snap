@@ -23,6 +23,10 @@ Event::CloseRequested
 []
 (Size { width: 800, height: 400 }, 3, Size { width: 2400, height: 1200 })
 [Event::CloseRequested, Event::CloseRequested]
+[true, true]
+[true, true, true, true]
+[Event::Composing { text: "", caret: 0 }]
+[true, false, true, true, true]
 [true, true, true]
 [true, false, true]
 --- SDL ---
@@ -37,8 +41,3 @@ title 7 renamed
 clipboard
 free
 to the clipboard 🦆
-
-clipboard
-free
-texture 7 16762004 1 2x1
-blend 1

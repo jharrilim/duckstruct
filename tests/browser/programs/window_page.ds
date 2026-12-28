@@ -13,7 +13,7 @@ use browser::{
   WheelEvent,
 }
 use gfx::{ Surface, Color }
-use window::{ Window, Event, Key }
+use window::{ Cursor, Window, Event, Key }
 
 let win = Window::open("Ducks", 40, 30)?
 let canvas = document.query_selector("canvas").expect("it's in the page")
@@ -100,6 +100,42 @@ typed(area, "に", true)
 typed(area, "日本", false)
 said(win)
 
+// What's being composed is told of as it changes, and as over before it's typed.
+f composed(area: Element, text: string, caret: number) = match area {
+  HTMLTextAreaElement => {
+    area.value = text
+    area.set_selection_range(caret, caret)
+    area.dispatch_event(InputEvent::new("input", { data: text, is_composing: true }))
+  },
+  _ => false,
+}
+composed(area, "に🦆ほ", 3)
+composed(area, "", 0)
+composed(area, "x", 1)
+win.text_input(false)
+win.text_input(true)
+said(win)
+// An input method's list goes beside where the program says text is typed.
+print(win.text_input_at(7, 9.5, 12))
+let typing = area.get_bounding_client_rect()
+print((typing.x - box.x, typing.y - box.y, typing.height))
+
+// The pointer's shape.
+f styled(canvas: Element, name: string): string = match canvas { HTMLCanvasElement => canvas.style.get_property_value(name), _ => "" }
+print([styled(canvas, "cursor"), if win.set_cursor(Cursor::Hand) { styled(canvas, "cursor") } else { "" }, if win.set_cursor(Cursor::ResizeNesw) { styled(canvas, "cursor") } else { "" }])
+
+// Out of sight, it's as large as it was, and the keyboard comes back with it.
+match canvas { HTMLCanvasElement => canvas.focus(), _ => {} }
+let _ = win.events()
+print([win.set_visible(false), win.is_visible(), document.active_element == Option::Some { value: canvas }])
+print([canvas.get_bounding_client_rect().width, win.next_frame().await * 0.0])
+said(win)
+print((win.size(), showing(win)))
+print([win.set_visible(true), win.is_visible(), win.set_visible(true)])
+win.next_frame().await
+said(win)
+print((win.size(), styled(canvas, "display"), at(canvas, 20, 10)))
+
 // What's pasted is there to read by the time its key is.
 area.dispatch_event(KeyboardEvent::new("keydown", { key: "v", code: "KeyV", ctrl_key: true }))
 let data = DataTransfer::new()
@@ -125,5 +161,7 @@ own.set_attribute("style", "width: 80px; height: 50px")
 let _ = inside.events()
 for _ in 0..3 { inside.next_frame().await }
 print((inside.size(), for e in inside.events() where match e { Event::Resized {} => true, _ => false } { e }, inside.size()))
+inside.set_cursor(Cursor::Text)
+inside.set_visible(false)
 inside.close()
 print((own.is_connected, own.get_attribute("style")))

@@ -40,7 +40,12 @@ static void say(const char *format, ...) {
 #define DOWN(place, key, mod) KEY(0x300, place, key, mod, 1, 0)
 #define UP(place, key, mod) KEY(0x301, place, key, mod, 0, 0)
 
+#define COMPOSED(what, start) \
+  EVENT(0x302, 7); { const char *text = what; memcpy(event + 24, &text, sizeof text); } U32(32, (uint32_t)(start))
+
 static uint16_t mods;
+/* The window the pointer is in, by its number. */
+static int pointed;
 
 /* How the screen is, by the variables `SDL_DENSITY` and `SDL_CONTENT`, and how big the window is. */
 static int width = 640, height = 480;
@@ -77,6 +82,20 @@ static bool nth(int n, uint8_t *event) {
     case 23: EVENT(0x207, 7); U32(20, 800); return true; /* its pixels: as was told already */
     case 24: moved_to = 1.5f; EVENT(0x214, 7); return true; /* on a screen that's half as fine again */
     case 25: EVENT(0x100, 0); return true; /* quit, to both */
+    case 26: return false;
+    /* Something is composed, and becomes text. The keys meanwhile aren't the program's. */
+    case 27: EVENT(0x302, 7); return true; /* nothing, and nothing was */
+    case 28: COMPOSED("\xe3\x81\xab", 1); return true;
+    case 29: DOWN(40, '\r', 0); return true;
+    case 30: COMPOSED("\xe3\x81\xab\xe3\x81\xbb", -1); return true;
+    case 31: EVENT(0x303, 7); { const char *text = "\xe6\x97\xa5"; memcpy(event + 24, &text, sizeof text); } return true;
+    case 32: COMPOSED("", 0); return true;
+    case 33: UP(40, '\r', 0); return true;
+    case 34: COMPOSED("x", 0); return true;
+    case 35: EVENT(0x20f, 7); return true;
+    case 36: COMPOSED("y", 0); return true;
+    case 37: pointed = 8; EVENT(0x20c, 8); return true;
+    case 38: pointed = 7; EVENT(0x20c, 7); return true;
     default: return false;
   }
 }
@@ -90,8 +109,9 @@ const char *SDL_GetError(void) { return "the stand-in's error"; }
 bool SDL_SetHint(const char *name, const char *value) { say("hint %s=%s", name, value); return true; }
 bool SDL_Init(uint32_t flags) { say("init %x", flags); return !getenv("SDL_NO_SCREEN"); }
 void SDL_Quit(void) { say("quit"); }
+static int windows[2];
 void *SDL_CreateWindow(const char *title, int w, int h, uint64_t flags) {
-  static int windows[2], made;
+  static int made;
   say("window %d %s %dx%d %llx", made + 7, title, w, h, (unsigned long long)flags);
   windows[made] = made + 7;
   return &windows[made++];
@@ -117,6 +137,21 @@ const SDL_DisplayMode *SDL_GetCurrentDisplayMode(uint32_t display) {
 uint16_t SDL_GetModState(void) { return mods; }
 bool SDL_StartTextInput(int *w) { say("typing %d", *w); return true; }
 bool SDL_StopTextInput(int *w) { say("no typing %d", *w); return true; }
+typedef struct { int x, y, w, h; } SDL_Rect;
+bool SDL_SetTextInputArea(int *w, const SDL_Rect *at, int cursor) {
+  say("typing %d at %d,%d %dx%d %d", *w, at->x, at->y, at->w, at->h, cursor);
+  return true;
+}
+bool SDL_ShowWindow(int *w) { say("show %d", *w); return true; }
+bool SDL_HideWindow(int *w) { say("hide %d", *w); return true; }
+void *SDL_GetMouseFocus(void) { return pointed ? &windows[pointed - 7] : NULL; }
+void *SDL_CreateSystemCursor(int shape) {
+  static int cursors[12];
+  say("cursor %d", shape);
+  cursors[shape] = shape;
+  return &cursors[shape];
+}
+bool SDL_SetCursor(int *cursor) { say("point %d", *cursor); return true; }
 /* What another program put there: not all of it is UTF-8. */
 static char *clipboard;
 char *SDL_GetClipboardText(void) { say("clipboard"); return strdup(clipboard ? clipboard : "caf\xc3\xa9 \xff"); }

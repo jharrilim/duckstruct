@@ -20,8 +20,24 @@ false
 Event::Focus { focused: false }
 false
 Event::Text { text: "Hé" }
+Event::Composing { text: "に", caret: 1 }
+Event::Composing { text: "", caret: 0 }
 Event::Text { text: "日本" }
-(2, "from outside\nit")
+Event::Composing { text: "に🦆ほ", caret: 2 }
+Event::Composing { text: "", caret: 0 }
+Event::Composing { text: "x", caret: 1 }
+Event::Composing { text: "", caret: 0 }
+true
+(7, 9.5, 12)
+["", "pointer", "nesw-resize"]
+[true, false, false]
+[0, 0]
+Event::Focus { focused: false }
+(Size { width: 40, height: 30 }, true)
+[true, true, true]
+Event::Focus { focused: true }
+(Size { width: 40, height: 30 }, "block", [51, 102, 153, 255])
+(1, "from outside\nit")
 true
 Geese
 [true, true, false, false, false]

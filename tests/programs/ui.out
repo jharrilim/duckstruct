@@ -128,5 +128,31 @@ then 200 by 120
 then 250 by 150
 200 by 120, true: f6f5f2 e3e1db e3e1db f6f5f2
 then 400 by 240
+-- composing with an input method
+it isn't text yet: 'Vo AA' '' 
+until it's done: 'Vóo AA' '' 
+over what's selected: 'Vo ó' '' 
+given up: 'Vo AA' '' 
+a line, at the end: rows 32
+a line, with the caret in it: rows 32
+a line, in the middle: rows 32
+a line, instead of what's selected: rows 32
+a line, over: rows 
+a line, longer than fits: rows 32
+an area, at the end: rows 32
+an area, with the caret in it: rows 32
+an area, in the middle: rows 32
+an area, instead of what's selected: rows 32
+an area, over: rows 
+an area, longer than fits: rows 32 48
+-- the pointer's shape
+over each
+[Cursor::Arrow, Cursor::Hand, Cursor::Arrow, Cursor::Hand, Cursor::Hand, Cursor::Text, Cursor::Text, Cursor::Arrow]
+over an area's bar
+[Cursor::Arrow]
+dragged from a line, over a button and out
+[Cursor::Text, Cursor::Text, Cursor::Text, Cursor::Arrow, Cursor::Arrow]
+a button held, over a line
+[Cursor::Hand, Cursor::Hand, Cursor::Arrow, Cursor::Text]
 -- a window that's closed
 true

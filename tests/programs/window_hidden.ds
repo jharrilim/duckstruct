@@ -1,7 +1,7 @@
 // `window` (docs/design/window.md) with no screen, nor SDL: what's sent to a hidden window comes
 // back as what happened in it, in order, and what it's shown can be had. (`window_calls_sdl`, in
 // `tests/programs.rs`, has a stand-in for SDL.)
-use window::{ Window, Event, Key, Modifiers, Button }
+use window::{ Window, Event, Key, Modifiers, Button, Cursor }
 use gfx::{ Image }
 use math::{ Math }
 
@@ -47,6 +47,8 @@ print(win.is_down(Key::F { n: 24 }))
 let rest = [
   Event::Text { text: "a\u{0}🦆${input.letter}" },
   Event::Text { text: "" },
+  Event::Composing { text: "にほ🦆", caret: 2 },
+  Event::Composing { text: "", caret: 0 },
   Event::PointerMoved { x: 1.5, y: -2.0 },
   Event::PointerDown { x: 3.0, y: 4.0, button: Button::Left, clicks: 2, held: Modifiers { shift: true, ctrl: false, alt: true, meta: false } },
   Event::PointerDown { x: 3.0, y: 4.0, button: Button::Middle, clicks: 1, held: Modifiers { shift: false, ctrl: false, alt: false, meta: true } },
@@ -110,3 +112,22 @@ print(win.shown())
 print([win.set_clipboard("a"), win.clipboard() != ""])
 print([other.size(), third.size()])
 print(third.events())
+
+// The caret is always in what's being composed.
+let win = Window::hidden(8, 8)
+for caret in [-1, 9, 3] { win.send(Event::Composing { text: "abc", caret }) }
+print(win.events())
+print(win.text_input_at(1, 2.5, 16))
+
+// The pointer's shape, and hiding it from sight: a window that's hidden stays open.
+print(win.cursor())
+let cursors = [
+  Cursor::Text, Cursor::Hand, Cursor::Crosshair, Cursor::Move, Cursor::ResizeEw, Cursor::ResizeNs, Cursor::ResizeNwse, Cursor::ResizeNesw,
+  Cursor::NotAllowed, Cursor::Wait, Cursor::Progress, Cursor::Arrow,
+]
+print(for c in cursors { win.set_cursor(c) && win.cursor() == c })
+print([win.is_visible(), win.set_visible(false), win.is_visible(), win.is_open(), win.show(small), win.set_visible(true), win.is_visible()])
+let gone = Window::hidden(1, 1)
+gone.close()
+print([gone.set_cursor(Cursor::Hand), gone.set_visible(true), gone.is_visible(), gone.text_input_at(0, 0, 1)])
+print(gone.cursor())

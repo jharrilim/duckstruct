@@ -952,6 +952,11 @@ pub(crate) enum WindowOp {
   Size,
   Title,
   Typing,
+  TypingAt,
+  SetCursor,
+  Cursor,
+  SetVisible,
+  Visible,
   Clipboard,
   Copy,
   Wait,
@@ -959,7 +964,7 @@ pub(crate) enum WindowOp {
 }
 
 impl WindowOp {
-  const ALL: [WindowOp; 22] = [
+  const ALL: [WindowOp; 27] = [
     WindowOp::Open,
     WindowOp::Hidden,
     WindowOp::Why,
@@ -978,6 +983,11 @@ impl WindowOp {
     WindowOp::Size,
     WindowOp::Title,
     WindowOp::Typing,
+    WindowOp::TypingAt,
+    WindowOp::SetCursor,
+    WindowOp::Cursor,
+    WindowOp::SetVisible,
+    WindowOp::Visible,
     WindowOp::Clipboard,
     WindowOp::Copy,
     WindowOp::Wait,
@@ -1011,6 +1021,11 @@ impl WindowOp {
       WindowOp::Size => "size",
       WindowOp::Title => "title",
       WindowOp::Typing => "typing",
+      WindowOp::TypingAt => "typing_at",
+      WindowOp::SetCursor => "set_cursor",
+      WindowOp::Cursor => "cursor",
+      WindowOp::SetVisible => "set_visible",
+      WindowOp::Visible => "visible",
       WindowOp::Clipboard => "clipboard",
       WindowOp::Copy => "copy",
       WindowOp::Wait => "wait",
@@ -1028,7 +1043,10 @@ impl WindowOp {
       | WindowOp::Down
       | WindowOp::ShownSize
       | WindowOp::Size
-      | WindowOp::Typing => &[Kind::Number, Kind::Number],
+      | WindowOp::Typing
+      | WindowOp::SetCursor
+      | WindowOp::SetVisible => &[Kind::Number, Kind::Number],
+      WindowOp::TypingAt => &[Kind::Number, Kind::Number, Kind::Number, Kind::Number],
       WindowOp::Why | WindowOp::Message => &[],
       WindowOp::Close
       | WindowOp::IsOpen
@@ -1037,6 +1055,8 @@ impl WindowOp {
       | WindowOp::Text
       | WindowOp::Shown
       | WindowOp::Clipboard
+      | WindowOp::Cursor
+      | WindowOp::Visible
       | WindowOp::Wait
       | WindowOp::Frame => &[Kind::Number],
       WindowOp::Send => &[

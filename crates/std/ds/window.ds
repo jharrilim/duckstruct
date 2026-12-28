@@ -1,8 +1,8 @@
 use gfx::{ Image }
 
 // A window on the screen: what's done with the keyboard and the mouse in it, and images shown
-// in it (docs/design/window.md). Native only, over SDL 3, which is loaded when a program opens
-// its first window. A hidden window needs neither SDL nor a screen, for tests.
+// in it (docs/design/window.md). Natively it's over SDL 3, which is loaded when a program opens its
+// first window, and in a page it's a canvas. A hidden window needs neither, nor a screen, for tests.
 
 // Why a window couldn't be opened.
 pub enum WindowError {
@@ -68,6 +68,10 @@ pub enum Event {
   KeyUp { key: Key, held: Modifiers },
   // Text was typed, once `text_input(true)` asked for it: a character, or several at once.
   Text { text: string },
+  // `text` is being composed with an input method, for Japanese say, and will be typed when the user is done
+  // with it: until then it's shown where it will go, with the caret `caret` characters into it. It's ""
+  // once that's over, before the `Text` that came of it.
+  Composing { text: string, caret: i32 },
   PointerMoved { x: f64, y: f64 },
   // `clicks` is 2 for the second of a double click.
   PointerDown { x: f64, y: f64, button: Button, clicks: i32, held: Modifiers },
@@ -84,6 +88,32 @@ pub enum Event {
   // The window's close button was pressed, say. It stays open until `close()`.
   CloseRequested,
 }
+
+// The pointer's shape. How each looks is the system's.
+pub enum Cursor {
+  Arrow,
+  // Over text that can be selected or typed into.
+  Text,
+  // Over what can be pressed.
+  Hand,
+  Crosshair,
+  Move,
+  // Over an edge that can be dragged: left and right, up and down, or a corner, as on a map.
+  ResizeEw,
+  ResizeNs,
+  ResizeNwse,
+  ResizeNesw,
+  NotAllowed,
+  // The program is busy: too much so for anything else, or not.
+  Wait,
+  Progress,
+}
+
+// (By SDL's numbers for them.)
+let __cursors = [
+  (0, Cursor::Arrow), (1, Cursor::Text), (2, Cursor::Wait), (3, Cursor::Crosshair), (4, Cursor::Progress), (5, Cursor::ResizeNwse),
+  (6, Cursor::ResizeNesw), (7, Cursor::ResizeEw), (8, Cursor::ResizeNs), (9, Cursor::Move), (10, Cursor::NotAllowed), (11, Cursor::Hand),
+]
 
 f __check_size(what: string, width: i32, height: i32) {
   if width < 1 || height < 1 { __stop("window: ${what} is at least 1 by 1, not ${width} by ${height}") }
@@ -164,6 +194,26 @@ impl Window {
   // With `true`, what's typed comes as `Event::Text` too, from an input method if one is used.
   f text_input(self, on: boolean): boolean = __window_typing(self.handle, __number(on)) == 1
 
+  // Says that text is typed at `x`, `y`, the top of the caret, which is `height` high: an input method shows what
+  // it has to choose from beside it.
+  f text_input_at(self, x: number, y: number, height: number): boolean =
+    __window_typing_at(self.handle, x as f64, y as f64, height as f64) == 1
+
+  // Has the pointer look like `cursor` while it's in the window.
+  f set_cursor(self, cursor: Cursor): boolean = __window_set_cursor(self.handle, __cursor_code(cursor)) == 1
+
+  // The pointer's shape in the window, as it was set last.
+  f cursor(self): Cursor = {
+    let code = __window_cursor(self.handle)
+    match __cursors.find(f(c) = c.0 == code) { Option::Some { value } => value.1, Option::None => Cursor::Arrow }
+  }
+
+  // Hides the window with `false`, and shows it again with `true`. It stays open, and as it was. Whether it's done.
+  f set_visible(self, on: boolean): boolean = __window_set_visible(self.handle, __number(on)) == 1
+
+  // Whether it's open, and `set_visible` hasn't hidden it.
+  f is_visible(self): boolean = __window_visible(self.handle) == 1
+
   // The text on the clipboard, which any program may have put there: "" when it has none. A hidden
   // window has a clipboard of its own.
   f clipboard(self): string = __window_clipboard(self.handle).to_text_lossy()
@@ -185,6 +235,8 @@ impl Window {
 
 f __number(on: boolean): number = if on { 1 } else { 0 }
 
+f __cursor_code(cursor: Cursor): number = match __cursors.find(f(c) = c.1 == cursor) { Option::Some { value } => value.0, Option::None => 0 }
+
 // ---- Events, as the runtimes have them: a kind, and up to five numbers and a text ----
 
 f __event(w: number, kind: number): Option<Event> = {
@@ -203,6 +255,11 @@ f __event(w: number, kind: number): Option<Event> = {
   else if kind == 10 { Option::Some { value: Event::CloseRequested } }
   else if kind == 11 { Option::Some { value: Event::PointerLeft } }
   else if kind == 12 { Option::Some { value: Event::Rescaled { scale: at(0) } } }
+  else if kind == 13 {
+    let text = __window_text(w)
+    let caret = at(0) as i32
+    Option::Some { value: Event::Composing { text, caret: if caret < 0 || caret > text.length() { text.length() } else { caret } } }
+  }
   else { Option::None }
 }
 
@@ -212,6 +269,7 @@ f __send(w: number, event: Event): number = {
     Event::KeyDown { key, held, repeat } => put(1, __key_code(key), __bits(held), __number(repeat), 0, 0),
     Event::KeyUp { key, held } => put(2, __key_code(key), __bits(held), 0, 0, 0),
     Event::Text { text } => __window_send(w, 3, 0, 0, 0, 0, 0, text),
+    Event::Composing { text, caret } => __window_send(w, 13, caret as f64, 0, 0, 0, 0, text),
     Event::PointerMoved { x, y } => put(4, x, y, 0, 0, 0),
     Event::PointerDown { x, y, button, clicks, held } => put(5, x, y, __button_code(button), __bits(held), clicks as f64),
     Event::PointerUp { x, y, button, held } => put(6, x, y, __button_code(button), __bits(held), 0),
