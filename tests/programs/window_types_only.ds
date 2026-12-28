@@ -1,0 +1,6 @@
+// `window`'s types without a window: the program is linked with none of what opens one.
+
+use window::{ Key, Size }
+
+print(Key::Left == Key::Left)
+print(Size { width: 3, height: 4 })

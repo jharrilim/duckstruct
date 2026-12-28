@@ -20,6 +20,7 @@ pub use mir::WideLoops;
 use crate::CodeGenerator;
 
 mod array;
+pub mod audio;
 pub mod backtrace;
 pub mod big;
 pub mod builtins;
@@ -87,6 +88,10 @@ pub struct Needs {
   pub compress: bool,
   /// It uses big integers (`big.c`).
   pub big: bool,
+  /// It opens windows (`window.c`), rather than only use `window`'s types.
+  pub window: bool,
+  /// It plays sounds (`audio.c`), rather than only read or write them.
+  pub audio: bool,
   /// It hashes passwords, on `crypto.c`'s helper thread (with `net.c`).
   pub crypto_jobs: bool,
   /// It runs functions on threads (`thread.c`, with `net.c`).
@@ -695,6 +700,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       crypto: crypto::functions().any(|f| module::uses(module, &f)),
       compress: compress::functions().any(|f| module::uses(module, &f)),
       big: big::functions().any(|f| module::uses(module, &f)),
+      window: module.get_function(window::BLOCK).is_some(),
+      audio: module.get_function(audio::BLOCK).is_some(),
       crypto_jobs: module::uses(module, crypto::JOBS),
       threads: module::uses(module, threads::START),
       processors: module::uses(module, threads::PROCESSORS),

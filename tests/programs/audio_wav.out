@@ -1,0 +1,26 @@
+0000004000c0ff7f0080ff7f00800020
+[0, 0.5, -0.5, 0.999969482421875, -1, 0.999969482421875, -1, 0.25]
+(8000, 1, 1)
+([0.5, -0.5, 0.25, -0.25], 2, "524946462c00000057415645666d7420100000000100020044ac000010b10200040010006461746108000000004000c0002000e0")
+(8000, 1, [0, 0.5, -0.5, 0.999969482421875, -1, 0.999969482421875, -1, 0.25])
+(44100, 2, [0.5, -0.5, 0.25, -0.25])
+(8000, 1, [0, 0.5, -0.5, -1, 0.9921875])
+(8000, 2, [0.5, -0.5])
+(8000, 1, [0.5, -0.5])
+(8000, 1, [0.5, -0.5])
+(8000, 1, [0.5, -1])
+(8000, 1, [0.5, 0])
+(8000, 1, [0.5])
+(8000, 1, [0.5])
+(8000, 1, [0.5, 0.25])
+(8000, 1, [])
+it isn't a WAV file
+it isn't a WAV file
+it doesn't say how its samples are
+it doesn't say how its samples are
+it has no samples
+it's packed in a way that can't be read (2)
+its samples have 12 bits, which can't be read
+its samples have 0 bits, which can't be read
+it has 0 channels, and from 1 to 8 can be read
+it has 5 samples a second, and from 1,000 to 384,000 can be read

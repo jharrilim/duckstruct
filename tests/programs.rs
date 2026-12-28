@@ -2883,6 +2883,94 @@ if args().length() > 0 { print(on_a_thread().await) } else {
   );
 }
 
+/// `audio` with a stand-in for SDL (`tests/sdl/audio.c`): what it's asked for to open speakers and play sounds.
+/// Then what the program says with no speakers, and on a thread; and that SDL is left running at the end when something else
+/// has it open. (`tests/programs/audio_hidden.ds` has the rest, with no SDL.)
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+#[test]
+fn audio_calls_sdl() {
+  let program = Program {
+    name: "audio_calls_sdl".to_string(),
+    modules: Vec::new(),
+    source: r#"use audio::{ Sound, Speakers, devices }
+use thread::{ thread }
+use os::{ args }
+
+f open(name: string) = match Speakers::open(name) {
+  Result::Ok { value } => "opened",
+  Result::Err { error } => error.message(),
+}
+
+if args().length() > 0 { print(thread(f(stop) = open("")).await) } else {
+  print(devices())
+  print(open("Another"))
+  let speakers = Speakers::open("Headphones 🎧")?
+  let sound = Sound::of(8000, [0.5, -0.5, 0.25])
+  let once = speakers.play(sound)
+  // What's waiting in SDL, and then what it has taken and hasn't been heard yet.
+  print(once.left())
+  print([once.left() > 0.0, once.left() <= 20.0, once.is_playing()])
+  let left = speakers.play(sound, volume=0.5, speed=2, pan=-0.5)
+  let stereo = speakers.play(Sound::of(44100, [0.5, 0.5], channels=2), pan=1)
+  print(once.finished().await)
+  print([once.is_playing(), once.stop(), once.set_volume(1)])
+  let music = speakers.play(sound, repeat=true)
+  print([music.pause(), music.resume(), music.set_volume(0.25), music.set_speed(1.5), music.stop(), music.stop()])
+  // Its place is another's now.
+  let made = speakers.feed(22050)
+  print([made.push([0.5]), made.is_playing(), music.is_playing()])
+  print([speakers.set_volume(0.75), speakers.pass(1), speakers.close(), made.is_playing()])
+  print(open(""))
+}
+"#
+    .to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  let built = Command::new("cc")
+    .args(["-shared", "-fPIC", "-o"])
+    .arg(dir.path().join("libSDL3.so.0"))
+    .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sdl/audio.c"))
+    .status()
+    .expect("run cc");
+  assert!(built.success(), "the stand-in doesn't compile");
+  let log = dir.path().join("log.txt");
+  let run = |args: &[&str], env: &[(&str, &str)]| {
+    let _ = fs::remove_file(&log);
+    let out = Command::new(&exe)
+      .args(args)
+      .env("LD_LIBRARY_PATH", dir.path())
+      .env("SDL_LOG", &log)
+      .envs(env.iter().copied())
+      .output()
+      .expect("run the program");
+    let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    let log = fs::read_to_string(&log).unwrap_or_default();
+    format!("{}--- SDL ---\n{}", text, log)
+  };
+  let said = run(&[], &[]);
+  insta::assert_snapshot!("audio_calls_sdl", said);
+  assert_eq!(
+    run(&[], &[("SDL_ALSO", "1")]),
+    said.strip_suffix("quit\n").expect("SDL is ended")
+  );
+  let no_device = run(&[], &[("SDL_NO_DEVICE", "1")]);
+  assert!(no_device.contains("the stand-in's error"), "{}", no_device);
+  let no_audio = run(&[], &[("SDL_NO_AUDIO", "1")]);
+  assert!(
+    no_audio.starts_with("[]\nthe stand-in's error\n"),
+    "{}",
+    no_audio
+  );
+  assert_eq!(
+    run(&["thread"], &[]),
+    "speakers can only be opened by the program's first thread\n--- SDL ---\n"
+  );
+}
+
 /// `term` on a real terminal (docs/design/terminal.md), a pseudo-terminal of 24 rows and 80
 /// columns: its size; raw mode, in which each key comes as it's pressed, unshown, and Ctrl-C is
 /// a key; `restore()`; and the terminal put back when the program ends in raw mode, by `exit`

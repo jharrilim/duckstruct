@@ -117,6 +117,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "window",
     source: include_str!("js/window.js"),
   },
+  // The `audio` module's leaves, over Web Audio (`Duckstruct.Lib.Audio`).
+  JsRuntimeAsset {
+    id: "audio",
+    source: include_str!("js/audio.js"),
+  },
   // The `websocket` module's leaves (`Duckstruct.Lib.WebSocket`). After `tasks` too.
   JsRuntimeAsset {
     id: "websocket",
@@ -414,6 +419,7 @@ register_stdlib! {
     }
   }
   modules {
+    audio => audio::DESCRIPTOR;
     base32 => base32::DESCRIPTOR;
     base64 => base64::DESCRIPTOR;
     big => big::DESCRIPTOR;

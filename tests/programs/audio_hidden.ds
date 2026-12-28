@@ -1,0 +1,68 @@
+// `audio`'s hidden speakers, whose time passes when they're told to, and silent ones.
+
+use audio::{ Sound, Speakers, Playing }
+
+let second = Sound::of(1000, for _ in 0..1000 { 0.5 })
+let speakers = Speakers::hidden()
+f lefts(all: [Playing]) = print(for p in all { p.left() })
+
+let plain = speakers.play(second)
+let fast = speakers.play(second, volume=0.5, speed=2)
+let music = speakers.play(second, pan=-0.5, repeat=true)
+lefts([plain, fast, music])
+speakers.pass(400)
+lefts([plain, fast, music])
+print([plain.pause(), plain.pause()])
+speakers.pass(200)
+lefts([plain, fast, music])
+print([plain.is_playing(), fast.is_playing(), music.is_playing()])
+print([fast.stop(), fast.set_volume(1), fast.set_speed(1), fast.pause()])
+print([plain.set_speed(0.5), plain.resume(), plain.set_volume(0)])
+lefts([plain])
+speakers.pass(1199)
+lefts([plain])
+speakers.pass(-5)
+speakers.pass(1)
+lefts([plain])
+print(plain.is_playing())
+
+// What was played, once.
+print(for s in speakers.played() { s == second })
+print(speakers.played().length())
+
+// A sound that's made as it's played.
+let made = speakers.feed(1000, channels=2)
+lefts([made])
+print([made.push(for _ in 0..80 { 0.5 }), plain.push([0.0]), music.push([0.0])])
+lefts([made])
+speakers.pass(15)
+lefts([made])
+speakers.pass(50)
+lefts([made])
+print(made.is_playing())
+
+// Waiting for one is waiting for nothing here.
+let last = speakers.play(second)
+print(last.finished().await)
+print((last.is_playing(), last.left()))
+print(music.stop() && music.finished().await)
+
+print([speakers.set_volume(0.5), speakers.is_open(), speakers.close(), speakers.close(), speakers.is_open(), speakers.set_volume(1), speakers.pass(1)])
+print([made.is_playing(), made.stop(), speakers.play(second).is_playing()])
+
+// Of more than it keeps, the last.
+let many = Speakers::hidden()
+for i in 0..300 { many.play(Sound::of(1000 + i, [0.0])) }
+let kept = many.played()
+print((kept.length(), kept[0].rate, kept[255].rate))
+print(speakers.is_open())
+
+// Silent ones take the time there is.
+let silent = Speakers::silent()
+let short = silent.play(Sound::of(1000, for _ in 0..50 { 0.0 }))
+print(short.left() > 0.0 && short.left() <= 50.0)
+print((short.finished().await, short.is_playing(), silent.pass(5), silent.played().length()))
+let held = silent.play(second)
+held.pause()
+print(held.left() > 900.0)
+print([silent.close(), held.is_playing()])

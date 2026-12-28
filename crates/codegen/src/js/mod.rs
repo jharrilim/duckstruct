@@ -41,6 +41,7 @@ const TASKS_RUNTIME_ID: &str = "tasks";
 const WEBSOCKET_RUNTIME_ID: &str = "websocket";
 const GFX_RUNTIME_ID: &str = "gfx";
 const WINDOW_RUNTIME_ID: &str = "window";
+const AUDIO_RUNTIME_ID: &str = "audio";
 const BASE64_RUNTIME_ID: &str = "base64";
 const COMPRESS_RUNTIME_ID: &str = "compress";
 const RANDOM_RUNTIME_ID: &str = "random";
@@ -2480,6 +2481,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
             leaf
           };
           format!("Duckstruct.Lib.Window.{}({})", leaf, args_str)
+        } else if let Some(leaf) = callee.strip_prefix("__audio_") {
+          self.used_runtime_ids.borrow_mut().insert(AUDIO_RUNTIME_ID);
+          format!("Duckstruct.Lib.Audio.{}({})", leaf, args_str)
         } else if callee == "__time_sleep" {
           self.used_runtime_ids.borrow_mut().insert(TIME_RUNTIME_ID);
           let sync = if self.sync_mode.get() { "Sync" } else { "" };
