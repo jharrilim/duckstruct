@@ -38,6 +38,9 @@ enum Command {
     /// Every project in the workspace: the one whose `[workspace]` lists the others, and those
     #[arg(long, conflicts_with = "path")]
     workspace: bool,
+    /// Build for `js` or `llvm`, rather than what the project says
+    #[arg(long, value_name = "BACKEND")]
+    target: Option<Backend>,
     /// Build with the dev profile, quick to compile, into `llvm-dev` beside the release build
     #[arg(long)]
     dev: bool,
@@ -371,13 +374,14 @@ pub fn run() -> Result<()> {
   if let Some(Command::Compile {
     path,
     workspace,
+    target,
     dev,
     debug,
     incremental,
   }) = args.command
   {
     let profile = if dev { Profile::Dev } else { Profile::Release };
-    if !commands::compile::run(path, workspace, profile, incremental, debug) {
+    if !commands::compile::run(path, workspace, target, profile, incremental, debug) {
       std::process::exit(1);
     }
     return Ok(());

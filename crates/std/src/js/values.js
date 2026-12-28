@@ -49,6 +49,16 @@ Duckstruct.Lib.Values =
     function equals(a, b) {
       if (a === b) return true;
       if (!isObject(a) || !isObject(b)) return isNumber(a) && isNumber(b) && a == b;
+      // Two of one struct have the same fields.
+      var struct = a[STRUCT];
+      if (typeof struct === "string" && struct === b[STRUCT]) {
+        for (var field in a) {
+          var x = a[field];
+          var y = b[field];
+          if (x !== y && !equals(x, y)) return false;
+        }
+        return true;
+      }
       // Bytes, byte by byte.
       if (a instanceof Uint8Array || b instanceof Uint8Array) {
         if (!(a instanceof Uint8Array && b instanceof Uint8Array)) return false;
@@ -86,12 +96,32 @@ Duckstruct.Lib.Values =
     function add(a, b) {
       if (Array.isArray(a) && Array.isArray(b)) return a.concat(b);
       if (a instanceof Uint8Array && b instanceof Uint8Array) {
-        var out = new Uint8Array(a.length + b.length);
-        out.set(a, 0);
-        out.set(b, a.length);
-        return out;
+        return joined(a, b);
       }
       return a + b;
+    }
+
+    // `a` and then `b`, which are bytes. Adding to what was itself made so leaves as much room again after it, for
+    // what's added next: a loop that builds bytes copies each a few times, not once for all that come after.
+    // Nothing sees the room, and a value's own bytes are never written again. `USED` is where a buffer's end so far is,
+    // so only the first to add to a value gets what follows it.
+    var USED = Symbol("used");
+    function joined(a, b) {
+      var n = a.length + b.length;
+      var end = a.byteOffset + a.length;
+      var grows = a.buffer[USED] === end;
+      if (grows && end + b.length <= a.buffer.byteLength) {
+        a.buffer[USED] = end + b.length;
+        var more = new Uint8Array(a.buffer, a.byteOffset, n);
+        more.set(b, a.length);
+        return more;
+      }
+      var out = grows ? new Uint8Array(new ArrayBuffer(n * 2), 0, n) : new Uint8Array(n);
+      out.set(a, 0);
+      out.set(b, a.length);
+      // (A few bytes are as quick to copy.)
+      if (n >= 256) out.buffer[USED] = n;
+      return out;
     }
 
     // `v`, which a function called with `sync` waits for: its value already, unless it's a
@@ -422,10 +452,14 @@ Duckstruct.Lib.Values =
       f16: [2, "Uint16", f16bits, f16ofBits], bf16: [2, "Uint16", bf16bits, bf16ofBits],
       f32: [4, "Float32"], f64: [8, "Float64"],
     };
+    var isLittle = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+    var whole = { i8: Int8Array, u8: Uint8Array, i16: Int16Array, u16: Uint16Array, i32: Int32Array, u32: Uint32Array };
     function toNumberBytes(xs, t, big) {
       var size = numbers[t][0];
       var set = "set" + numbers[t][1];
       var bits = numbers[t][2];
+      // (Of these, the machine's own arrays have what's asked for, on one that has the lowest byte first.)
+      if (!big && isLittle && whole[t]) return new Uint8Array(new whole[t](xs).buffer);
       var out = new Uint8Array(xs.length * size);
       var view = new DataView(out.buffer);
       for (var i = 0; i < xs.length; i++) {
@@ -482,6 +516,18 @@ Duckstruct.Lib.Values =
     // `descending`: equal ones in the order they're in, and NaN last, either way.
     function order(xs, descending) {
       var way = descending ? -1 : 1;
+      // Numbers with no NaN, as most are.
+      var isPlain = xs.every(function (x) {
+        return typeof x === "number" && x === x;
+      });
+      if (isPlain) {
+        var at = new Uint32Array(xs.length);
+        for (var k = 0; k < at.length; k++) at[k] = k;
+        at.sort(function (i, j) {
+          return xs[i] < xs[j] ? -way : xs[i] > xs[j] ? way : i - j;
+        });
+        return Array.from(at);
+      }
       return xs
         .map(function (_, i) {
           return i;

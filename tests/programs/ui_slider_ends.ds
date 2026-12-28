@@ -1,4 +1,3 @@
-// skip-js: `window` needs a native build
 // A slider whose ends are the wrong way round is a bug in the program: it stops, rather than guess.
 use font
 use font::{ Font }

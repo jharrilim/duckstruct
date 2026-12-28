@@ -1,0 +1,6 @@
+// The page says when it's time for one.
+f __next_frame(w: number): Task<f64> = {
+  let _ = await __window_turn(w)
+  __window_frame(w)
+}
+

@@ -1,5 +1,4 @@
 use gfx::{ Image }
-use time::{ sleep }
 
 // A window on the screen: what's done with the keyboard and the mouse in it, and images shown
 // in it (docs/design/window.md). Native only, over SDL 3, which is loaded when a program opens
@@ -142,10 +141,7 @@ impl Window {
   // Waits until it's time for the next frame, as often as the window's display shows one, and
   // gives how long it's been since the last, in milliseconds. A hidden window doesn't wait, and
   // its frames are all a 60th of a second.
-  f next_frame(self): Task<f64> = {
-    sleep(__window_wait(self.handle)).await
-    __window_frame(self.handle)
-  }
+  f next_frame(self): Task<f64> = __next_frame(self.handle)
 
   // How big it is, as of the last `events()`: 0 by 0 once it's closed.
   f size(self): Size = Size { width: __window_size(self.handle, 0) as i32, height: __window_size(self.handle, 1) as i32 }
@@ -189,7 +185,7 @@ impl Window {
 
 f __number(on: boolean): number = if on { 1 } else { 0 }
 
-// ---- Events, as `window.c` has them: a kind, and up to five numbers and a text ----
+// ---- Events, as the runtimes have them: a kind, and up to five numbers and a text ----
 
 f __event(w: number, kind: number): Option<Event> = {
   let at = f(i: number): f64 = __window_field(w, i) as f64
