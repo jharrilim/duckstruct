@@ -383,6 +383,54 @@ impl TyCheck {
     Some(self.resolve_type(&gives, module_map))
   }
 
+  /// A call of a method that's picked when the program runs. If it's of one in an impl that's being
+  /// checked, what it gives is what it's declared to.
+  pub(super) fn make_call_beside(
+    &mut self,
+    object: TypedDatabaseIdx,
+    method: &str,
+    args: &[TypedDatabaseIdx],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let gives = self.declared_beside(object, method);
+    let gives = gives.map(|ty| self.resolve_type(&ty, module_map));
+    let call = self.make_dynamic_method_call(object, method, args, None);
+    if let (Some(gives), TypedExpr::DynamicMethodCall { ty, .. }) =
+      (gives, self.ty_db.expr_mut(&call))
+    {
+      *ty = gives;
+    }
+    call
+  }
+
+  /// What `method` of `object` is declared to give by an impl being checked: for each type that `object` may
+  /// be, the same one.
+  fn declared_beside(&self, object: TypedDatabaseIdx, method: &str) -> Option<hir::ty::TypeExpr> {
+    let object = self.ty_db.expr(&object);
+    // A generic struct's `self` has no type yet. It's one of the innermost impl's.
+    if matches!(object, TypedExpr::FunctionParameter { name, .. } if name == "self") {
+      let (_, _, methods) = self.impls_making.last()?;
+      return methods.get(method)?.1.clone();
+    }
+    let object_ty = object.ty();
+    let members = object_ty.members();
+    let impl_of = |member: &Ty| {
+      let Ty::Instance(name, ..) = member else {
+        return None;
+      };
+      let mut making = self.impls_making.iter().rev();
+      making.position(|(_, types, methods)| {
+        methods.contains_key(method) && types.iter().any(|t| **t == **name)
+      })
+    };
+    let first = impl_of(members.first()?)?;
+    if members.iter().any(|m| impl_of(m) != Some(first)) {
+      return None;
+    }
+    let (_, _, methods) = self.impls_making.iter().rev().nth(first)?;
+    methods.get(method)?.1.clone()
+  }
+
   pub(super) fn make_dynamic_method_call(
     &mut self,
     receiver: TypedDatabaseIdx,
