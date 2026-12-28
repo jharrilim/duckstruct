@@ -2719,7 +2719,7 @@ fn window_calls_sdl() {
   let program = Program {
     name: "window_calls_sdl".to_string(),
     modules: Vec::new(),
-    source: r#"use window::{ Window, Key }
+    source: r#"use window::{ Window, Key, Cursor }
 use gfx::{ Image }
 use thread::{ thread }
 use os::{ args }
@@ -2755,6 +2755,11 @@ if args().length() > 0 { print(on_a_thread().await) } else {
       report(win)
       print((win.size(), win.scale(), win.pixels()))
       print(other.events())
+      print([win.text_input_at(10, 20.5, 16), win.set_cursor(Cursor::Text)])
+      print(win.events())
+      print([win.text_input(false), win.set_cursor(Cursor::Hand), other.set_cursor(Cursor::Wait), win.set_cursor(Cursor::Text)])
+      print(win.events())
+      print([win.set_visible(false), win.is_visible(), win.show(Image { width: 1, height: 2, rgba: pixels }), win.set_visible(true), win.is_visible()])
       let first = win.next_frame().await
       let took = for i in 0..20 |0.0| |sum| sum + win.next_frame().await
       print([first == 5.0, took >= 95.0, took < 200.0])
@@ -2798,6 +2803,7 @@ if args().length() > 0 { print(on_a_thread().await) } else {
       .args(args)
       .env("LD_LIBRARY_PATH", sdl)
       .env("SDL_LOG", &log)
+      .env("LC_ALL", "C.UTF-8")
       .envs(env.iter().copied())
       .output()
       .expect("run the program");
@@ -2827,6 +2833,9 @@ if args().length() > 0 { print(on_a_thread().await) } else {
   };
   insta::assert_snapshot!("window_on_a_retina_screen", on("2", "1"));
   insta::assert_snapshot!("window_on_a_scaled_x11", on("1", "2"));
+  // Where the locale can't write what's composed, X11's SDL isn't asked for it, which would crash it.
+  let plain = run(&stand_in, &[], &[("LC_ALL", "C")]);
+  assert!(!plain.contains("SDL_IME_IMPLEMENTED_UI"), "{}", plain);
   let no_screen = run(&stand_in, &[], &[("SDL_NO_SCREEN", "1")]);
   assert!(
     no_screen.starts_with("the stand-in's error\n--- SDL"),

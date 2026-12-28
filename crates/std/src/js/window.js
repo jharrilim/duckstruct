@@ -13,7 +13,9 @@ Duckstruct.Lib.Window =
   Duckstruct.Lib.Window ||
   (function () {
     var KEY_DOWN = 1, KEY_UP = 2, TEXT = 3, POINTER_MOVED = 4, POINTER_DOWN = 5, POINTER_UP = 6, SCROLL = 7;
-    var RESIZED = 8, FOCUS = 9, POINTER_LEFT = 11, RESCALED = 12;
+    var RESIZED = 8, FOCUS = 9, POINTER_LEFT = 11, RESCALED = 12, COMPOSING = 13;
+    // The pointer's shapes, in SDL's order, by CSS's names.
+    var CURSORS = ["default", "text", "wait", "crosshair", "progress", "nwse-resize", "nesw-resize", "ew-resize", "ns-resize", "move", "not-allowed", "pointer"];
 
     var windows = new Map();
     var last = 0;
@@ -38,6 +40,8 @@ Duckstruct.Lib.Window =
         latest: size,
         shown: null,
         copied: "",
+        cursor: 0,
+        visible: true,
         frame: 0,
         since: 0,
       });
@@ -156,6 +160,25 @@ Duckstruct.Lib.Window =
     function isFocused(s) {
       return document.activeElement === s.canvas || document.activeElement === s.box;
     }
+    // An input method shows what it has to choose from beside the element. That's where the program says
+    // text is typed, or else where the pointer went down.
+    function placeBox(s, x, y) {
+      if (s.typedAt) {
+        var seen = s.canvas.getBoundingClientRect();
+        var by = (s.canvas.offsetWidth && seen.width / s.canvas.offsetWidth) || 1;
+        x = seen.left + (s.canvas.clientLeft + s.typedAt[0]) * by;
+        y = seen.top + (s.canvas.clientTop + s.typedAt[1]) * by;
+        s.box.style.height = Math.max(1, s.typedAt[2] * by) + "px";
+      }
+      s.box.style.left = Math.max(0, x) + "px";
+      s.box.style.top = Math.max(0, y) + "px";
+    }
+    // What's being composed is `text` now, or nothing any more.
+    function compose(s, text, caret) {
+      if (!text && !s.composing) return;
+      s.composing = !!text;
+      put(s, COMPOSING, [caret], { text: text });
+    }
 
     function open(title, w, h, resizable) {
       if (typeof document !== "object" || !document || !document.createElement) {
@@ -221,6 +244,8 @@ Duckstruct.Lib.Window =
         image: null,
         smooth: false,
         typing: false,
+        composing: false,
+        typedAt: null,
         moved: false,
         device: null,
         pressed: 0,
@@ -294,9 +319,7 @@ Duckstruct.Lib.Window =
         } catch (gone) {
           // (It's been let go of already, or was a script's.)
         }
-        // An input method shows what it has to choose from here.
-        s.box.style.left = Math.max(0, e.clientX) + "px";
-        s.box.style.top = Math.max(0, e.clientY) + "px";
+        placeBox(s, e.clientX, e.clientY);
         listener(s).focus({ preventScroll: true });
         buttons(e, e.buttons);
       });
@@ -362,8 +385,12 @@ Duckstruct.Lib.Window =
         });
       });
       var typed = function (e) {
-        if (e.isComposing) return;
         var text = s.box.value.replace(/[\r\n]/g, "");
+        if (e.isComposing) {
+          if (s.typing) compose(s, text, Array.from(text.slice(0, s.box.selectionStart)).length);
+          return;
+        }
+        compose(s, "", 0);
         s.box.value = "";
         if (text && s.typing) put(s, TEXT, [], { text: text });
       };
@@ -395,6 +422,22 @@ Duckstruct.Lib.Window =
       });
     }
 
+    // Takes the canvas out of the page's sight, or has it there again. The keyboard comes back with it, if it had that.
+    function see(s, on) {
+      if (on) {
+        s.canvas.style.display = s.display;
+        s.moved = true;
+        if (s.hadKeys) listener(s).focus({ preventScroll: true });
+        return;
+      }
+      s.hadKeys = isFocused(s);
+      if (s.hadKeys) document.activeElement.blur();
+      if (s.at) put(s, POINTER_LEFT, []);
+      s.at = null;
+      s.display = s.canvas.style.display;
+      s.canvas.style.display = "none";
+    }
+
     function close(handle) {
       var s = windows.get(handle);
       if (!s) return 0;
@@ -420,7 +463,7 @@ Duckstruct.Lib.Window =
     function gather(handle) {
       var s = windows.get(handle);
       if (!s) return 0;
-      if (s.canvas && (s.moved || globalThis.devicePixelRatio !== s.latest.scale)) remeasure(s);
+      if (s.canvas && s.visible && (s.moved || globalThis.devicePixelRatio !== s.latest.scale)) remeasure(s);
       return s.queue.length;
     }
 
@@ -559,10 +602,42 @@ Duckstruct.Lib.Window =
         if (s.canvas && s.typing !== !!on) {
           var focused = isFocused(s);
           s.typing = !!on;
+          compose(s, "", 0);
           s.box.value = "";
           if (focused) listener(s).focus({ preventScroll: true });
         }
         return 1;
+      },
+      typing_at: function (handle, x, y, h) {
+        var s = windows.get(handle);
+        if (!s) return 0;
+        if (s.canvas) {
+          s.typedAt = [x, y, h];
+          placeBox(s);
+        }
+        return 1;
+      },
+      set_cursor: function (handle, shape) {
+        var s = windows.get(handle);
+        if (!s || !CURSORS[shape]) return 0;
+        s.cursor = shape;
+        if (s.canvas) s.canvas.style.cursor = CURSORS[shape];
+        return 1;
+      },
+      cursor: function (handle) {
+        var s = windows.get(handle);
+        return s ? s.cursor : 0;
+      },
+      set_visible: function (handle, on) {
+        var s = windows.get(handle);
+        if (!s) return 0;
+        if (s.canvas && s.visible !== !!on) see(s, !!on);
+        s.visible = !!on;
+        return 1;
+      },
+      visible: function (handle) {
+        var s = windows.get(handle);
+        return s && s.visible ? 1 : 0;
       },
       clipboard: function (handle) {
         var s = windows.get(handle);

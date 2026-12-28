@@ -3,7 +3,7 @@ use gfx::{ Color, Image, Path, Surface, Transform }
 use math::{ Math }
 use unicode
 use unicode::{ Direction }
-use window::{ Button, Event, Key, Modifiers, Window }
+use window::{ Button, Cursor, Event, Key, Modifiers, Window }
 
 // Labels, buttons, checkboxes, sliders, text to type into and lists to scroll, in a window (docs/design/ui.md).
 // Immediate: the program goes through its whole interface each frame, and each widget says then
@@ -120,6 +120,10 @@ pub opaque struct Ui {
   pointer: Pointer,
   revealed: string,
   typing: boolean,
+  typing_at: Box,
+  // What's being composed with an input method where the keyboard is, and where the caret is in it.
+  composing: string,
+  composing_caret: i32,
   drawn: [Shape],
   drawn_pixels: (i32, i32),
   drawn_scale: f64,
@@ -138,6 +142,8 @@ pub opaque struct Ui {
   next_focus: string,
   next_held: string,
   next_typing: boolean,
+  next_typing_at: Box,
+  next_cursor: Cursor,
   next_kept: Map<string, Kept>,
   next_widths: Map<string, (f64, f64)>,
   next_folds: Map<string, Folded>,
@@ -288,6 +294,13 @@ f __named(ui: Ui, id: string): (Ui, string) = {
 f __takes_keys(ui: Ui, id: string, at: Box): Ui = {
   let ui = Ui { ...ui, order: ui.order.push(id) }
   if ui.focus == id && ui.revealed != id { Ui { ...ui, revealed: id, reveal: Option::Some { value: at } } } else { ui }
+}
+
+// The pointer's shape over the widget `id`, that's seen at `at`: also away from it while its button is held on it, and
+// not over any other then.
+f __pointed(ui: Ui, id: string, at: Box, cursor: Cursor): Ui = {
+  let over = ui.pointer.inside && __in(at, ui.pointer.x, ui.pointer.y)
+  if ui.next_held == id || over && (ui.held == "" || ui.held == id) && ui.next_held == "" { Ui { ...ui, next_cursor: cursor } } else { ui }
 }
 
 struct Press { held: boolean, focused: boolean, count: i32 }
@@ -496,6 +509,27 @@ f __pasted(text: string): string = {
   let text = text.replace("\r", "").replace("\t", " ")
   let end = while n > 0 && text.slice(n - 1, n) == "\n" |text.length()| |n| n - 1
   __one_line(text.slice(0, end))
+}
+
+// ---- Composing ----
+
+// The text as it's drawn while some is being composed: that's in it, where it will go once it's typed. `from` up to `to`
+// is that, underlined.
+struct Look { now: Typing, from: i32, to: i32 }
+
+f __look(ui: Ui, now: Typing): Look =
+  if !now.focused || ui.composing == "" { Look { now, from: 0, to: 0 } } else {
+    let from = now.caret.min(now.anchor)
+    let caret = from + ui.composing_caret.min(ui.composing.length())
+    let text = now.text.slice(0, from) + ui.composing + now.text.slice(now.caret.max(now.anchor), now.text.length())
+    Look { now: Typing { ...now, text, caret, anchor: caret }, from, to: from + ui.composing.length() }
+  }
+
+// A line under what's composed: characters `from` up to `to` of a line of text that starts at `x`, in `at`.
+f __underlined(ui: Ui, line: Set, at: Box, x: f64, from: i32, to: i32): Ui = {
+  let size = ui.theme.size
+  let y = __baseline(ui, at.y, at.h, size) + 2.0
+  for (a, b) in __stretches(line, from, to) |ui| |ui| __fill(ui, Box { x: x + a, y, w: b - a, h: 1.0 }, 0.0, ui.theme.text)
 }
 
 // ---- Several lines ----
@@ -827,6 +861,9 @@ impl Ui {
     pointer: Pointer { x: 0.0, y: 0.0, inside: false },
     revealed: "",
     typing: false,
+    typing_at: Box { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
+    composing: "",
+    composing_caret: 0,
     drawn: [],
     drawn_pixels: (0, 0),
     drawn_scale: 0.0,
@@ -844,6 +881,8 @@ impl Ui {
     next_focus: "",
     next_held: "",
     next_typing: false,
+    next_typing_at: Box { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
+    next_cursor: Cursor::Arrow,
     next_kept: [:],
     next_widths: [:],
     next_folds: [:],
@@ -871,6 +910,10 @@ impl Ui {
       Event::PointerLeft => Pointer { ...now, inside: false },
       _ => now,
     }
+    let (composing, composing_caret) = for event in events |(self.composing, self.composing_caret)| |now| match event {
+      Event::Composing { text, caret } => (__one_line(text), caret),
+      _ => now,
+    }
     // Only read when it's wanted: it's other programs' too.
     let pastes = events.any(f(event) = match event { Event::KeyDown { key, held } => __clip(key, held) == Clip::Paste, _ => false })
     let page = Place {
@@ -879,7 +922,7 @@ impl Ui {
     }
     Ui {
       ...self, started: true, events, size, pixels: (fine.width.max(1), fine.height.max(1)), scale: win.scale(), pointer, clip: all, places: [page], shapes: [], used: [:], order: [],
-      next_focus: "", next_held: "", next_typing: false, next_kept: [:], next_widths: [:], next_folds: [:], scrolled: false, reveal: Option::None,
+      composing, composing_caret, next_focus: "", next_held: "", next_typing: false, next_cursor: Cursor::Arrow, next_kept: [:], next_widths: [:], next_folds: [:], scrolled: false, reveal: Option::None,
       clipboard: if pastes { win.clipboard() } else { "" }, copied: false,
     }
   }
@@ -893,15 +936,19 @@ impl Ui {
       Kind::Scroll => __ui_stop("`begin_scroll` has no `end_scroll`"),
     }
     if self.copied { win.set_clipboard(self.clipboard) }
+    let at = self.next_typing_at
     let same = self.pixels == self.drawn_pixels && self.scale == self.drawn_scale && self.shapes == self.drawn
     let picture = if !win.is_open() { Option::None } else if same { self.picture } else { Option::Some { value: __picture(self) } }
     if win.is_open() {
       if self.next_typing != self.typing { win.text_input(self.next_typing) }
+      if self.next_typing && (!self.typing || at != self.typing_at) { win.text_input_at(at.x, at.y, at.h) }
+      // (The program may have set another since.)
+      if self.next_cursor != win.cursor() { win.set_cursor(self.next_cursor) }
       match picture { Option::Some { value } => if !same { win.show(value) }, Option::None => {} }
     }
     let focus = __tabbed(self)
     Ui {
-      ...self, started: false, focus, held: self.next_held, typing: self.next_typing, revealed: if focus == self.revealed { focus } else { "" },
+      ...self, started: false, focus, held: self.next_held, typing: self.next_typing, typing_at: at, composing: if self.next_typing { self.composing } else { "" }, revealed: if focus == self.revealed { focus } else { "" },
       drawn: self.shapes, drawn_pixels: self.pixels, drawn_scale: self.scale, picture, shapes: [], events: self.events,
       clipboard: "", copied: false, kept: self.next_kept, next_kept: [:], widths: self.next_widths, next_widths: [:],
       folds: self.next_folds, next_folds: [:],
@@ -941,6 +988,7 @@ impl Ui {
     let over = ui.pointer.inside && __in(seen, ui.pointer.x, ui.pointer.y)
     let color = if now.held && over { theme.press } else if over && (ui.held == "" || now.held) { theme.hover } else { theme.button }
     let ui = Ui { ...ui, next_held: if now.held { id } else { ui.next_held }, next_focus: if now.focused { id } else { ui.next_focus } }
+    let ui = __pointed(ui, id, seen, Cursor::Hand)
     let ui = if now.focused { __fill(ui, at, 7.0, theme.accent, -2.0) } else { ui }
     let ui = __fill(ui, at, 5.0, color)
     (__write(ui, at, text, at.x + __beside(), theme.size, theme.text), now.count > 0)
@@ -960,6 +1008,7 @@ impl Ui {
     let over = ui.pointer.inside && __in(seen, ui.pointer.x, ui.pointer.y)
     let checked = checked != (now.count % 2 == 1)
     let ui = Ui { ...ui, next_held: if now.held { id } else { ui.next_held }, next_focus: if now.focused { id } else { ui.next_focus } }
+    let ui = __pointed(ui, id, seen, Cursor::Hand)
     let box = Box { x: at.x, y: at.y + ((at.h - side) / 2.0).floor(), w: side, h: side }
     let ui = if now.focused { __fill(__fill(ui, box, 5.0, theme.accent, -2.0), box, 4.0, theme.background, -1.0) } else { ui }
     let ui = if checked { __draw(__fill(ui, box, 3.0, theme.accent), box, Shape::Tick { at: box, color: theme.field }) }
@@ -1006,6 +1055,7 @@ impl Ui {
       ...ui, next_held: if now.held { id } else { ui.next_held }, next_focus: if now.focused { id } else { ui.next_focus },
       grab: if now.held { now.grab } else { ui.grab },
     }
+    let ui = __pointed(ui, id, seen, Cursor::Hand)
     let over = ui.pointer.inside && __in(seen, ui.pointer.x, ui.pointer.y)
     let left = place(now.value)
     let line = Box { x: at.x + 2.0, y: at.y + at.h / 2.0 - 2.0, w: at.w - 4.0, h: 4.0 }
@@ -1064,15 +1114,19 @@ impl Ui {
       _ => now,
     }
     // The caret stays in sight, and so does as much of the text as fits.
-    let line = set(now.text)
-    let caret = __caret(line, now.caret)
-    let shift = shifted(now, line, edit.shift.min(caret).max(caret + 1.0 - inner))
+    let look = __look(ui, now)
+    let line = set(look.now.text)
+    let caret = __caret(line, look.now.caret)
+    let shift = shifted(look.now, line, edit.shift.min(caret).max(caret + 1.0 - inner))
     let ui = if !now.focused { ui } else {
-      Ui { ...ui, next_focus: id, next_typing: true, edit: Edit { id, caret: now.caret, anchor: now.anchor, shift, goal: -1.0 } }
+      Ui {
+        ...ui, next_focus: id, next_typing: true, edit: Edit { id, caret: now.caret, anchor: now.anchor, shift, goal: -1.0 },
+        next_typing_at: Box { x: start - shift + caret, y: at.y + __above(), w: 1.0, h: at.h - 2.0 * __above() },
+      }
     }
     let ui = if now.undo.length() + now.redo.length() == 0 { ui } else { __keep(ui, id, now, Option::None) }
     let ui = if now.held { Ui { ...ui, next_held: id } } else { ui }
-    let ui = Ui { ...ui, clipboard: now.clipboard, copied: now.copied }
+    let ui = __pointed(Ui { ...ui, clipboard: now.clipboard, copied: now.copied }, id, seen, Cursor::Text)
 
     let edge = if now.focused { 2.0 } else { 1.0 }
     let ui = __fill(ui, at, 5.0, if now.focused { theme.accent } else { theme.border })
@@ -1081,12 +1135,13 @@ impl Ui {
       let inside = Box { x: start - 1.0, y: at.y, w: inner + 2.0, h: at.h }
       let ui = Ui { ...ui, shapes: ui.shapes.push(Shape::Clip { at: inside }) }
       let tall = Box { x: start, y: at.y + __above(), w: 1.0, h: at.h - 2.0 * __above() }
-      let ui = if !now.focused || now.caret == now.anchor { ui } else {
+      let ui = if !now.focused || look.now.caret == look.now.anchor { ui } else {
         for (from, to) in __stretches(line, now.caret.min(now.anchor), now.caret.max(now.anchor)) |ui| |ui|
           __fill(ui, Box { ...tall, x: start - shift + from, w: to - from }, 0.0, theme.selection)
       }
-      let ui = if now.text == "" { __write(ui, at, hint, start + __start(ui, hint, unicode::direction(hint), size, inner), size, theme.faint) }
-        else { __write(ui, at, __shown(now.text), start - shift, size, theme.text) }
+      let ui = if look.now.text == "" { __write(ui, at, hint, start + __start(ui, hint, unicode::direction(hint), size, inner), size, theme.faint) }
+        else { __write(ui, at, __shown(look.now.text), start - shift, size, theme.text) }
+      let ui = if look.from == look.to { ui } else { __underlined(ui, line, at, start - shift, look.from, look.to) }
       let ui = if now.focused { __fill(ui, Box { ...tall, x: start - shift + caret }, 0.0, theme.text) } else { ui }
       Ui { ...ui, shapes: ui.shapes.push(Shape::Unclip) }
     }
@@ -1160,7 +1215,11 @@ impl Ui {
       Ui { ...ui, next_focus: id, next_typing: true, edit: Edit { id, caret: now.caret, anchor: now.anchor, shift: 0.0, goal } }
     }
     let ui = if now.held { Ui { ...ui, next_held: id } } else { ui }
+    let ui = if on_bar(ui.pointer.x) && !now.held { ui } else { __pointed(ui, id, seen, Cursor::Text) }
     let ui = __keep(Ui { ...ui, clipboard: now.clipboard, copied: now.copied }, id, now, Option::Some { value: laid })
+    // From here on, it's as it looks.
+    let look = __look(ui, now)
+    let laid = if look.from == look.to { laid } else { __lay(ui, look.now.text, laid.width, Option::Some { value: laid }) }
 
     let edge = if now.focused { 2.0 } else { 1.0 }
     let ui = __fill(ui, at, 5.0, if now.focused { theme.accent } else { theme.border })
@@ -1171,7 +1230,7 @@ impl Ui {
     // Only the lines in sight.
     let first = ((view.y - top) / line).floor().max(0.0).min(rows as f64) as i32
     let last = ((view.y + view.h - top) / line).ceil().max(0.0).min(rows as f64) as i32
-    let (start, end) = (now.caret.min(now.anchor), now.caret.max(now.anchor))
+    let (start, end) = (look.now.caret.min(look.now.anchor), look.now.caret.max(look.now.anchor))
     let ui = for i in first..last |ui| |ui| {
       let row = laid.rows[i]
       let on = row_at(i)
@@ -1185,14 +1244,17 @@ impl Ui {
           __fill(ui, Box { ...on, x: if __goes_left(row.way) { edge - little } else { edge }, w: little }, 0.0, theme.selection)
         }
       }
+      let ui = if look.from >= row.to || look.to <= row.from { ui } else {
+        __underlined(ui, __set_row(ui, laid, row), on, left, (look.from - row.from).max(0), look.to.min(row.to) - row.from)
+      }
       if row.text == "" { ui } else { __write(ui, on, __shown(row.text), left + __start(ui, row.text, row.way, theme.size, laid.width), theme.size, theme.text, row.way) }
     }
-    let ui = if now.text == "" { __write(ui, row_at(0), hint, left + __start(ui, hint, unicode::direction(hint), theme.size, laid.width), theme.size, theme.faint) } else { ui }
-    let caret = Box { ...row_at(__row_of(laid, now.caret)), x: left + __across(ui, laid, now.caret), w: 1.0 }
-    let ui = if now.focused { __fill(ui, caret, 0.0, theme.text) } else { ui }
+    let ui = if look.now.text == "" { __write(ui, row_at(0), hint, left + __start(ui, hint, unicode::direction(hint), theme.size, laid.width), theme.size, theme.faint) } else { ui }
+    let caret = Box { ...row_at(__row_of(laid, look.now.caret)), x: left + __across(ui, laid, look.now.caret), w: 1.0 }
+    let ui = if now.focused { __fill(Ui { ...ui, next_typing_at: caret }, caret, 0.0, theme.text) } else { ui }
 
     // It's scrolled to the caret when that has moved, and otherwise left where it is.
-    let moved = now.focused && (fresh || now.text != was.text || now.caret != was.caret || now.anchor != was.anchor)
+    let moved = now.focused && (fresh || look.from != look.to || now.text != was.text || now.caret != was.caret || now.anchor != was.anchor)
     let { places } = ui
     let inside = Place { ...__place(ui), y: top + (rows as f64) * line + __above() - 4.0 + __gap() }
     let ui = __close_list(Ui {

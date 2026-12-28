@@ -15,6 +15,10 @@
  *   as of the events taken out, so they always agree with what the program has been told.
  * - A hidden window is a slot with no SDL window. `send` fills its queue, and `show` keeps
  *   what was shown, for `shown`.
+ * - Text that's still being composed with an input method is told of as it changes, and as empty
+ *   once that's over, before the text it became. Keys pressed meanwhile are the input method's.
+ * - The pointer has one shape, and each window its own: a window's is set as the pointer comes
+ *   into it.
  * - SDL measures a window in units of its own: `per_unit` of them are one of the module's, and
  *   `scale` pixels are. A Mac's screen has 2 pixels to a unit of SDL's; on X11 one of SDL's is a
  *   pixel, and it's for programs to make what they show larger.
@@ -23,7 +27,9 @@
  *   call. */
 
 #include <dlfcn.h>
+#include <langinfo.h>
 #include <limits.h>
+#include <locale.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -56,6 +62,8 @@ static int64_t length_of(const char *block) { return *(const int64_t *)(block - 
 typedef struct SDL_Window SDL_Window;
 typedef struct SDL_Renderer SDL_Renderer;
 typedef struct SDL_Texture SDL_Texture;
+typedef struct SDL_Cursor SDL_Cursor;
+typedef struct { int x, y, w, h; } SDL_Rect;
 typedef struct { float x, y, w, h; } SDL_FRect;
 typedef struct {
   uint32_t display, format;
@@ -80,6 +88,7 @@ typedef struct {
   bool down, repeat;
 } key_event;
 typedef struct { OF_WINDOW; const char *text; } text_event;
+typedef struct { OF_WINDOW; const char *text; int32_t start, length; } editing_event;
 typedef struct { OF_WINDOW; uint32_t which, state; float x, y, xrel, yrel; } motion_event;
 typedef struct {
   OF_WINDOW;
@@ -101,6 +110,7 @@ typedef union {
   window_event window;
   key_event key;
   text_event text;
+  editing_event editing;
   motion_event motion;
   button_event button;
   wheel_event wheel;
@@ -112,6 +122,7 @@ enum {
   SDL_EVENT_WINDOW_EXPOSED = 0x204,
   SDL_EVENT_WINDOW_RESIZED = 0x206,
   SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED = 0x207,
+  SDL_EVENT_WINDOW_MOUSE_ENTER = 0x20c,
   SDL_EVENT_WINDOW_MOUSE_LEAVE = 0x20d,
   SDL_EVENT_WINDOW_FOCUS_GAINED = 0x20e,
   SDL_EVENT_WINDOW_FOCUS_LOST = 0x20f,
@@ -119,6 +130,7 @@ enum {
   SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED = 0x214,
   SDL_EVENT_KEY_DOWN = 0x300,
   SDL_EVENT_KEY_UP = 0x301,
+  SDL_EVENT_TEXT_EDITING = 0x302,
   SDL_EVENT_TEXT_INPUT = 0x303,
   SDL_EVENT_MOUSE_MOTION = 0x400,
   SDL_EVENT_MOUSE_BUTTON_DOWN = 0x401,
@@ -160,6 +172,12 @@ enum {
   X(uint16_t, GetModState, (void)) \
   X(bool, StartTextInput, (SDL_Window *window)) \
   X(bool, StopTextInput, (SDL_Window *window)) \
+  X(bool, SetTextInputArea, (SDL_Window *window, const SDL_Rect *area, int cursor)) \
+  X(bool, ShowWindow, (SDL_Window *window)) \
+  X(bool, HideWindow, (SDL_Window *window)) \
+  X(SDL_Window *, GetMouseFocus, (void)) \
+  X(SDL_Cursor *, CreateSystemCursor, (int shape)) \
+  X(bool, SetCursor, (SDL_Cursor *cursor)) \
   X(char *, GetClipboardText, (void)) \
   X(bool, SetClipboardText, (const char *text)) \
   X(void, free, (void *memory)) \
@@ -223,7 +241,10 @@ enum kind {
   CLOSE_REQUESTED,
   POINTER_LEFT,
   RESCALED,       /* scale */
+  COMPOSING,      /* `text`; and where the caret is in it, or -1 for its end */
 };
+/* The shapes the pointer can have: SDL's numbers for the first of its own. */
+#define CURSORS 12
 enum held { SHIFT = 1, CTRL = 2, ALT = 4, META = 8 };
 
 /* How big a window is, in the module's units and in pixels, and how many pixels are in a unit. */
@@ -251,6 +272,9 @@ typedef struct {
   int texture_w, texture_h;
   int smooth;
   uint32_t id;
+  int out_of_sight; /* since the program hid it */
+  int composing;    /* as of the events put in */
+  int cursor;       /* the pointer's shape in it */
   double per_unit;
   measures size;   /* as of the events taken out */
   measures latest; /* as of those put in */
@@ -422,6 +446,20 @@ static void *load(void) {
   return NULL;
 }
 
+/* Whether the user's locale can write any text. In one that can't, as C, X11 gives SDL no text for what's
+ * being composed, which SDL up to 3.4 at least crashes on. The input method shows it itself there. */
+static int locale_has_utf8(void) {
+#ifdef __APPLE__
+  return 1;
+#else
+  locale_t users = newlocale(LC_CTYPE_MASK, "", (locale_t)0);
+  if (!users) return 0;
+  int has = !strcmp(nl_langinfo_l(CODESET, users), "UTF-8");
+  freelocale(users);
+  return has;
+#endif
+}
+
 /* Loads SDL and starts it, the first time. */
 static int start(void) {
   if (started) return 1;
@@ -445,6 +483,8 @@ static int start(void) {
   sdl.SetHint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0");
   /* The number pad's keys are those it stands for, and a letter's is Latin. */
   sdl.SetHint("SDL_KEYCODE_OPTIONS", "hide_numpad,french_numbers,latin_letters");
+  /* What's being composed comes as events, for the program to show where it goes. */
+  if (locale_has_utf8()) sdl.SetHint("SDL_IME_IMPLEMENTED_UI", "composition");
   if (!sdl.Init(SDL_INIT_VIDEO)) {
     fail(FAILED, sdl.GetError());
     return 0;
@@ -551,6 +591,7 @@ static double key_of(uint32_t key) {
 /* Draws what was shown last: as large as fits with its shape kept, in the middle, on black. */
 static int draw(slot *s) {
   int w, h;
+  if (s->out_of_sight) return s->texture != NULL; /* It is once it's seen again. */
   if (!s->texture || !sdl.GetCurrentRenderOutputSize(s->renderer, &w, &h)) return 0;
   double across = (double)w / s->texture_w, down = (double)h / s->texture_h;
   double by = across < down ? across : down;
@@ -591,6 +632,23 @@ static void remeasure(slot *s) {
   e->size = now;
 }
 
+/* What's being composed is `text` now, or nothing any more. */
+static void compose(slot *s, const char *text, int caret) {
+  if (!*text && !s->composing) return;
+  s->composing = *text != 0;
+  event *e = put(s, COMPOSING);
+  e->fields[0] = caret;
+  set_text(e, text, (int64_t)strlen(text));
+}
+
+/* The pointer looks as `s` has it. SDL makes each shape once, and frees them as it ends. */
+static int use_cursor(slot *s) {
+  static SDL_Cursor *cursors[CURSORS];
+  SDL_Cursor **cursor = &cursors[s->cursor];
+  if (!*cursor) *cursor = sdl.CreateSystemCursor(s->cursor);
+  return *cursor && sdl.SetCursor(*cursor);
+}
+
 /* Puts one of SDL's events in its window's queue, if it's one the module tells of. */
 static void take(const SDL_Event *from) {
   if (from->of.type == SDL_EVENT_QUIT) {
@@ -608,19 +666,29 @@ static void take(const SDL_Event *from) {
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: remeasure(s); break;
+    case SDL_EVENT_WINDOW_MOUSE_ENTER: use_cursor(s); break;
     case SDL_EVENT_WINDOW_MOUSE_LEAVE: put(s, POINTER_LEFT); break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED: put(s, FOCUS)->fields[0] = 1; break;
-    case SDL_EVENT_WINDOW_FOCUS_LOST: put(s, FOCUS); break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+      compose(s, "", 0);
+      put(s, FOCUS);
+      break;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED: put(s, CLOSE_REQUESTED); break;
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
+      /* On a Mac these come here too. */
+      if (from->key.down && s->composing) break;
       e = put(s, from->key.down ? KEY_DOWN : KEY_UP);
       e->fields[0] = key_of(from->key.key);
       e->fields[1] = held_of(from->key.mod);
       e->fields[2] = from->key.repeat;
       e->place = from->key.scancode;
       break;
+    case SDL_EVENT_TEXT_EDITING:
+      if (from->editing.text) compose(s, from->editing.text, from->editing.start);
+      break;
     case SDL_EVENT_TEXT_INPUT:
+      compose(s, "", 0);
       if (from->text.text)
         set_text(put(s, TEXT), from->text.text, (int64_t)strlen(from->text.text));
       break;
@@ -718,7 +786,7 @@ double ds_window_send(double handle, double kind, double a, double b, double c, 
   memcpy(sent->fields, fields, sizeof fields);
   /* None of the keyboard's own keys, which are numbered from 0. */
   sent->place = -1 - (int64_t)a;
-  if (sent->kind == TEXT) set_text(sent, text, length_of(text));
+  if (sent->kind == TEXT || sent->kind == COMPOSING) set_text(sent, text, length_of(text));
   return 1;
 }
 
@@ -735,7 +803,33 @@ double ds_window_typing(double handle, double on) {
   slot *s = find(handle);
   if (!s) return 0;
   if (!s->window) return 1;
-  return on != 0 ? sdl.StartTextInput(s->window) : sdl.StopTextInput(s->window);
+  if (on != 0) return sdl.StartTextInput(s->window);
+  compose(s, "", 0);
+  return sdl.StopTextInput(s->window);
+}
+
+/* Text is typed at `x`, `y`, in letters `h` high: an input method shows its choices beside that. */
+double ds_window_typing_at(double handle, double x, double y, double h) {
+  slot *s = find(handle);
+  if (!s) return 0;
+  if (!s->window) return 1;
+  const double by = s->per_unit;
+  SDL_Rect area = {(int)(x * by), (int)(y * by), 1, (int)whole(h * by)};
+  return sdl.SetTextInputArea(s->window, &area, 0);
+}
+
+/* ---- The pointer's shape ---- */
+
+double ds_window_set_cursor(double handle, double shape) {
+  slot *s = find(handle);
+  if (!s || !(shape >= 0 && shape < CURSORS)) return 0;
+  s->cursor = (int)shape;
+  return !s->window || sdl.GetMouseFocus() != s->window || use_cursor(s);
+}
+
+double ds_window_cursor(double handle) {
+  slot *s = find(handle);
+  return s ? s->cursor : 0;
 }
 
 /* ---- The clipboard ---- */
@@ -777,6 +871,21 @@ double ds_window_title(double handle, const char *title) {
   slot *s = find(handle);
   if (!s) return 0;
   return s->window ? sdl.SetWindowTitle(s->window, title) : 1;
+}
+
+/* Hides the window, or shows it again: whether it's now so. */
+double ds_window_set_visible(double handle, double on) {
+  slot *s = find(handle);
+  if (!s) return 0;
+  if (s->window && !(on != 0 ? sdl.ShowWindow(s->window) : sdl.HideWindow(s->window))) return 0;
+  s->out_of_sight = on == 0;
+  if (s->window) draw(s);
+  return 1;
+}
+
+double ds_window_visible(double handle) {
+  slot *s = find(handle);
+  return s && !s->out_of_sight;
 }
 
 /* Shows an image of `w` by `h` pixels, 4 bytes each: the module has checked its length. */

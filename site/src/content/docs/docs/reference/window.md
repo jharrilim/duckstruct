@@ -51,6 +51,7 @@ play(win).await
 | Name | Description |
 | --- | --- |
 | [`Button`](#button) | A button of the mouse. |
+| [`Cursor`](#cursor) | A shape of the pointer. |
 | [`Event`](#event) | Something that happened in a window. |
 | [`Key`](#key) | A key of the keyboard. |
 | [`Modifiers`](#modifiers) | Which of Shift, Ctrl, Alt and the system's key were held. |
@@ -68,6 +69,26 @@ pub enum Button { Left, Middle, Right, Other { n: i32 } }
 
 A button of the mouse. `Other` is one on its side, say, numbered from 4.
 
+### `Cursor`
+
+```duckstruct nocheck
+pub enum Cursor {
+  Arrow,
+  Text,         // over text that can be selected or typed into
+  Hand,         // over what can be pressed
+  Crosshair, Move,
+  ResizeEw,     // over an edge that can be dragged left and right,
+  ResizeNs,     // or up and down,
+  ResizeNwse,   // or a corner: the top left or the bottom right,
+  ResizeNesw,   // or the other two
+  NotAllowed,
+  Wait,         // the program is busy,
+  Progress,     // or is, but can still be used
+}
+```
+
+A shape of the pointer. [`set_cursor`](#windowset_cursor) picks one, and the system says how each looks.
+
 ### `Event`
 
 ```duckstruct nocheck
@@ -75,6 +96,7 @@ pub enum Event {
   KeyDown { key: Key, held: Modifiers, repeat: boolean },
   KeyUp { key: Key, held: Modifiers },
   Text { text: string },
+  Composing { text: string, caret: i32 },
   PointerMoved { x: f64, y: f64 },
   PointerDown { x: f64, y: f64, button: Button, clicks: i32, held: Modifiers },
   PointerUp { x: f64, y: f64, button: Button, held: Modifiers },
@@ -95,6 +117,7 @@ are from the top left corner, in the units of the window's [`Size`](#size).
 | `KeyDown` | A key is pressed. With `repeat`, it's been held long enough for the system to press it again. |
 | `KeyUp` | A key is let go of, or the window stops getting the keyboard's keys while it's held. |
 | `Text` | Text is typed, after [`text_input(true)`](#windowtext_input). It's as typed: with Shift, accents and input methods. |
+| `Composing` | The text that's being [put together with an input method](#input-methods) changes. `text` is what it is now, with the caret `caret` characters into it, or `""` once that's over. |
 | `PointerMoved` | The mouse moves in the window, or out of it with a button held. |
 | `PointerDown` | A button of the mouse is pressed. `clicks` is 1, or 2 for the second click of a double click, and so on. |
 | `PointerUp` | A button of the mouse is let go of. |
@@ -209,6 +232,15 @@ Closes the window. It returns `true`, or `false` if it was closed already.
 A closed window does nothing: `events` returns `[]`, `show` returns `false`, and `size` is 0 by
 0. The windows still open when the program ends are closed.
 
+#### `Window.cursor`
+
+```duckstruct nocheck
+f cursor(self): Cursor
+```
+
+Returns the pointer's shape in the window, as [`set_cursor`](#windowset_cursor) set it last. It's `Cursor::Arrow` before
+that.
+
 #### `Window.events`
 
 ```duckstruct nocheck
@@ -278,6 +310,15 @@ f is_open(self): boolean
 ```
 
 Returns whether the window is open: `true` until the program [closes](#windowclose) it.
+
+#### `Window.is_visible`
+
+```duckstruct nocheck
+f is_visible(self): boolean
+```
+
+Returns whether the window is open, and [`set_visible`](#windowset_visible) hasn't hidden it. One that's behind another,
+or that the user has minimized, is still visible in this sense.
 
 #### `Window.next_frame`
 
@@ -351,6 +392,23 @@ closed. A [hidden window](#windowhidden) has a clipboard of its own.
 On Linux the text may go when the program ends, as the program that copied it is asked for it at each paste. A
 desktop with a clipboard manager keeps it.
 
+#### `Window.set_cursor`
+
+```duckstruct nocheck
+f set_cursor(self, cursor: Cursor): boolean
+```
+
+Has the pointer look like `cursor` while it's in the window, until the next call. Each window has its own. It returns
+`false` if the window is closed, or the system has no such shape.
+
+```duckstruct
+use window::{ Window, Cursor }
+
+let win = Window::hidden(320, 240)
+win.set_cursor(Cursor::Crosshair)
+print(win.cursor())   // Cursor::Crosshair
+```
+
 #### `Window.set_title`
 
 ```duckstruct nocheck
@@ -358,6 +416,27 @@ f set_title(self, title: string): boolean
 ```
 
 Changes the window's title. It returns `false` if the window is closed.
+
+#### `Window.set_visible`
+
+```duckstruct nocheck
+f set_visible(self, on: boolean): boolean
+```
+
+Hides the window with `false`, and shows it again with `true`. It returns whether it did: `false` if the window is closed.
+
+A window that's hidden is still open. It keeps its size, its title and its picture, and can be given another to
+[`show`](#windowshow) once it's seen again. Nothing is typed or clicked in it meanwhile. Its
+[frames](#windownext_frame) go on.
+
+```duckstruct
+use window::{ Window }
+
+let win = Window::hidden(320, 240)
+win.set_visible(false)
+print(win.is_visible())   // false
+print(win.is_open())      // true
+```
 
 #### `Window.show`
 
@@ -404,8 +483,20 @@ f text_input(self, on: boolean): boolean
 With `true`, has what's typed come as [`Event::Text`](#event) as well as keys, until it's called
 with `false`. It returns `false` if the window is closed.
 
-Turn it on while there's somewhere to type, and off for a game. While it's on, an input method
-(for Japanese, say) may take keys for itself, to put characters together from.
+Turn it on while there's somewhere to type, and off for a game. While it's on, an
+[input method](#input-methods) may take keys for itself.
+
+#### `Window.text_input_at`
+
+```duckstruct nocheck
+f text_input_at(self, x: number, y: number, height: number): boolean
+```
+
+Says where text is being typed: `x` and `y` are the top of the caret, and `height` is how high it is. An
+[input method](#input-methods) shows what it has to choose from beside it, rather than over it. It returns `false` if the
+window is closed.
+
+Call it when text starts being typed, and whenever the caret moves.
 
 ### `WindowError`
 
@@ -494,6 +585,42 @@ print(win.pixels())   // Size { width: 640, height: 480 }
 An image needn't be the window's size, so positions in it are the window's scaled. In a window of
 640 by 480 that shows an image of 320 by 240, the mouse at (100, 50) is at (50, 25) in the image.
 
+### Input methods
+
+Japanese, Chinese, Korean and others have more characters than a keyboard has keys. They're typed with an input method,
+which takes the keys for itself, puts characters together from them, and shows a list to choose from. Accents are often
+typed that way too. For that to work, a program that has [`text_input`](#windowtext_input) on:
+
+- **Shows what's being composed** where it will go, as `Event::Composing` has it, with a line under it. It isn't part of
+  the text yet: it may still change, or be given up.
+- **Adds what comes as `Event::Text`** to the text, as for any key. A `Composing` with a `text` of `""` always comes
+  before it.
+- **Says where the caret is**, with [`text_input_at`](#windowtext_input_at).
+
+```duckstruct
+use window::{ Window, Event }
+
+struct Line { text: string, composing: string }
+
+let win = Window::hidden(320, 240)
+win.text_input(true)
+win.send(Event::Composing { text: "に", caret: 1 })
+win.send(Event::Composing { text: "にほん", caret: 3 })
+win.send(Event::Composing { text: "", caret: 0 })
+win.send(Event::Text { text: "日本" })
+
+let line = for e in win.events() |Line { text: "", composing: "" }| |line| match e {
+  Event::Composing { text } => Line { ...line, composing: text },
+  Event::Text { text } => Line { ...line, text: line.text + text },
+  _ => line,
+}
+print(line)   // Line { text: "日本", composing: "" }
+```
+
+The keys that the input method takes don't come as `KeyDown`. On Linux without Wayland, `Composing` only comes when the user's
+locale is a UTF-8 one, as nearly all are. The input method shows what's composed by itself in others. [`ui`](../ui/) does
+all of this in its text widgets.
+
 ### In a page
 
 Compiled to JavaScript, a window is a `<canvas>`. The same program does for both: `ds compile --target js` builds one
@@ -517,6 +644,7 @@ that's for native programs [for a page](../../cli/#in-a-page) too.
   browser may not let a page copy unless someone has just pressed a key or clicked, and
   [`set_clipboard`](#windowset_clipboard) can return `true` before the browser has said no.
 - **A finger** is the mouse, with its left button.
+- **Hiding the window** takes its canvas out of sight, and the space it had with it.
 - **There's no close button,** so `CloseRequested` never comes. Closing the window takes its canvas out of the page, or
   leaves the page's own as it was.
 
@@ -525,7 +653,7 @@ In a [worker](../browser/#workers), or run with Node, there's no page, so [`open
 
 ### What it doesn't do yet
 
-- Pictures and files on the clipboard, other shapes of cursor, full screen, gamepads and sound.
+- Pictures and files on the clipboard, pointers of a program's own, hiding the pointer, full screen, gamepads and sound.
 
 ## See also
 

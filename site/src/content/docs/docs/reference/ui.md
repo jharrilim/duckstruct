@@ -386,6 +386,9 @@ The caret goes by [characters as a person counts them](../unicode/#graphemes), s
 several parts, are gone over and erased as one. In a line from right to left, the left arrow goes on in the text, and the right one
 back. A word is as [`unicode`](../unicode/#words) has it, and going by words passes over the punctuation between them.
 
+What an [input method](../window/#input-methods) is putting together, for Japanese say, is shown in the text with a line under it,
+and is only part of the text once it's settled.
+
 ### Ids
 
 A widget is known from one frame to the next by its id, which is any text. When an id is used
@@ -396,6 +399,12 @@ its place. So give widgets in a list ids of their own:
 ```duckstruct nocheck
 let (ui, remove) = ui.button("Remove", id="remove ${item.id}")
 ```
+
+### The pointer
+
+It's a hand over a button, a checkbox and a slider, and a text cursor over a text input and a text area. Elsewhere it's an arrow.
+For another shape over something of a program's own, call [`set_cursor`](../window/#windowset_cursor) after
+[`end`](#uiend), in each frame that the pointer is over it.
 
 ### The keyboard
 

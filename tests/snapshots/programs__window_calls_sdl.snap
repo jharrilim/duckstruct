@@ -33,12 +33,18 @@ Event::CloseRequested
 []
 (Size { width: 800, height: 400 }, 1.5, Size { width: 1200, height: 600 })
 [Event::CloseRequested, Event::CloseRequested]
+[true, true]
+[Event::Composing { text: "に", caret: 1 }, Event::Composing { text: "にほ", caret: 2 }, Event::Composing { text: "", caret: 0 }, Event::Text { text: "日" }, Event::KeyUp { key: Key::Enter, held: Modifiers { shift: false, ctrl: false, alt: false, meta: false } }, Event::Composing { text: "x", caret: 0 }, Event::Composing { text: "", caret: 0 }, Event::Focus { focused: false }, Event::Composing { text: "y", caret: 0 }]
+[true, true, true, true]
+[Event::Composing { text: "", caret: 0 }]
+[true, false, true, true, true]
 [true, true, true]
 [true, false, true]
 --- SDL ---
 hint SDL_NO_SIGNAL_HANDLERS=1
 hint SDL_QUIT_ON_LAST_WINDOW_CLOSE=0
 hint SDL_KEYCODE_OPTIONS=hide_numpad,french_numbers,latin_letters
+hint SDL_IME_IMPLEMENTED_UI=composition
 init 20
 window 7 one 🦆 320x240 2020
 renderer 7 any
@@ -76,6 +82,24 @@ colour 0,0,0,255
 clear
 draw part at 299,0 201x401
 present 7
+colour 0,0,0,255
+clear
+draw part at 299,0 201x401
+present 7
+cursor 0
+point 0
+point 0
+typing 7 at 10,20 1x16 0
+cursor 1
+point 1
+no typing 7
+cursor 11
+point 11
+point 1
+hide 7
+scale 0
+pixels all 4 1,2,3,255
+show 7
 colour 0,0,0,255
 clear
 draw part at 299,0 201x401
