@@ -85,51 +85,51 @@ too). Compare them with a run of your own, not with each other across machines.
 
 | Benchmark | Duckstruct | Rust | Rust, checked | vs Rust | vs checked | Memory: Duckstruct | Rust |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| fib | 210 ms | 211 ms | 417 ms | 1.00x | 0.50x | 2 MB | 2 MB |
-| collatz | 143 ms | 147 ms | 241 ms | 0.97x | 0.59x | 2 MB | 2 MB |
-| mandelbrot | 284 ms | 279 ms | 284 ms | 1.02x | 1.00x | 2 MB | 2 MB |
-| nqueens | 173 ms | 175 ms | 188 ms | 0.98x | 0.92x | 2 MB | 2 MB |
-| nbody | 136 ms | 144 ms | 144 ms | 0.94x | 0.94x | 2 MB | 2 MB |
+| fib | 210 ms | 211 ms | 417 ms | 0.99x | 0.50x | 2 MB | 2 MB |
+| collatz | 143 ms | 147 ms | 242 ms | 0.97x | 0.59x | 2 MB | 2 MB |
+| mandelbrot | 284 ms | 280 ms | 285 ms | 1.01x | 0.99x | 2 MB | 2 MB |
+| nqueens | 165 ms | 170 ms | 188 ms | 0.97x | 0.88x | 2 MB | 2 MB |
+| nbody | 137 ms | 145 ms | 146 ms | 0.94x | 0.94x | 2 MB | 2 MB |
 | spectral_norm | 96 ms | 96 ms | 116 ms | 1.00x | 0.83x | 2 MB | 2 MB |
-| matmul | 277 ms | 274 ms | 272 ms | 1.01x | 1.02x | 22 MB | 22 MB |
-| levenshtein | 132 ms | 262 ms | 262 ms | 0.50x | 0.50x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 132 ms | 217 ms | 132 ms | 0.61x | 1.00x | 2 MB | 2 MB |
-| sort | 51 ms | 70 ms | 70 ms | 0.73x | 0.74x | 51 MB | 25 MB |
-| map_counts | 81 ms | 84 ms | 126 ms | 0.96x | 0.64x | 8 MB | 5 MB |
-| &nbsp;&nbsp;vs idiomatic | 81 ms | 75 ms | 76 ms | 1.08x | 1.07x | 8 MB | 5 MB |
-| map_text | 105 ms | 164 ms | 165 ms | 0.64x | 0.64x | 3 MB | 3 MB |
-| &nbsp;&nbsp;vs idiomatic | 105 ms | 108 ms | 110 ms | 0.98x | 0.95x | 3 MB | 3 MB |
-| map_update | 97 ms | 112 ms | 116 ms | 0.86x | 0.84x | 2 MB | 2 MB |
-| &nbsp;&nbsp;vs idiomatic | 97 ms | 90 ms | 92 ms | 1.08x | 1.05x | 2 MB | 2 MB |
-| words | 81 ms | 155 ms | 153 ms | 0.53x | 0.53x | 32 MB | 95 MB |
-| &nbsp;&nbsp;vs idiomatic | 81 ms | 67 ms | 70 ms | 1.22x | 1.17x | 32 MB | 15 MB |
-| pipeline | 95 ms | 128 ms | 130 ms | 0.74x | 0.73x | 4 MB | 9 MB |
-| &nbsp;&nbsp;vs idiomatic | 95 ms | 91 ms | 103 ms | 1.04x | 0.92x | 4 MB | 4 MB |
-| tally | 13 ms | 21 ms | 463 ms | 0.64x | 0.03x | 3 MB | 3 MB |
-| totals | 20 ms | 33 ms | 321 ms | 0.62x | 0.06x | 4 MB | 4 MB |
-| prices | 23 ms | 37 ms | 260 ms | 0.62x | 0.09x | 2 MB | 2 MB |
-| knapsack | 96 ms | 31 ms | 55 ms | 3.08x | 1.75x | 2 MB | 2 MB |
-| binary_trees | 133 ms | 248 ms | 259 ms | 0.53x | 0.51x | 62 MB | 50 MB |
-| expressions | 225 ms | 235 ms | 229 ms | 0.96x | 0.98x | 2 MB | 3 MB |
-| rules | 375 ms | 402 ms | 383 ms | 0.93x | 0.98x | 2 MB | 2 MB |
-| layers | 254 ms | 405 ms | 454 ms | 0.63x | 0.56x | 4 MB | 4 MB |
-| &nbsp;&nbsp;vs idiomatic | 254 ms | 401 ms | 410 ms | 0.63x | 0.62x | 4 MB | 4 MB |
-| weights | 142 ms | 125 ms | 127 ms | 1.14x | 1.12x | 2 MB | 2 MB |
+| matmul | 281 ms | 278 ms | 278 ms | 1.01x | 1.01x | 22 MB | 22 MB |
+| levenshtein | 133 ms | 264 ms | 265 ms | 0.50x | 0.50x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 133 ms | 219 ms | 133 ms | 0.61x | 1.00x | 2 MB | 2 MB |
+| sort | 57 ms | 74 ms | 74 ms | 0.77x | 0.76x | 51 MB | 25 MB |
+| map_counts | 86 ms | 88 ms | 130 ms | 0.98x | 0.66x | 8 MB | 5 MB |
+| &nbsp;&nbsp;vs idiomatic | 86 ms | 79 ms | 80 ms | 1.08x | 1.07x | 8 MB | 5 MB |
+| map_text | 105 ms | 166 ms | 166 ms | 0.63x | 0.64x | 3 MB | 3 MB |
+| &nbsp;&nbsp;vs idiomatic | 105 ms | 109 ms | 111 ms | 0.97x | 0.95x | 3 MB | 3 MB |
+| map_update | 97 ms | 112 ms | 117 ms | 0.86x | 0.83x | 2 MB | 2 MB |
+| &nbsp;&nbsp;vs idiomatic | 97 ms | 89 ms | 92 ms | 1.09x | 1.05x | 2 MB | 2 MB |
+| words | 84 ms | 158 ms | 156 ms | 0.53x | 0.54x | 31 MB | 95 MB |
+| &nbsp;&nbsp;vs idiomatic | 84 ms | 67 ms | 70 ms | 1.25x | 1.20x | 31 MB | 15 MB |
+| pipeline | 97 ms | 131 ms | 133 ms | 0.74x | 0.73x | 4 MB | 9 MB |
+| &nbsp;&nbsp;vs idiomatic | 97 ms | 92 ms | 104 ms | 1.06x | 0.93x | 4 MB | 4 MB |
+| tally | 13 ms | 21 ms | 468 ms | 0.64x | 0.03x | 3 MB | 3 MB |
+| totals | 20 ms | 33 ms | 324 ms | 0.61x | 0.06x | 4 MB | 4 MB |
+| prices | 23 ms | 38 ms | 263 ms | 0.62x | 0.09x | 2 MB | 2 MB |
+| knapsack | 11 ms | 31 ms | 55 ms | 0.37x | 0.21x | 2 MB | 2 MB |
+| binary_trees | 136 ms | 253 ms | 270 ms | 0.54x | 0.50x | 62 MB | 50 MB |
+| expressions | 228 ms | 238 ms | 233 ms | 0.96x | 0.98x | 2 MB | 2 MB |
+| rules | 380 ms | 407 ms | 385 ms | 0.93x | 0.99x | 2 MB | 2 MB |
+| layers | 255 ms | 410 ms | 456 ms | 0.62x | 0.56x | 4 MB | 4 MB |
+| &nbsp;&nbsp;vs idiomatic | 255 ms | 406 ms | 414 ms | 0.63x | 0.62x | 4 MB | 4 MB |
+| weights | 143 ms | 129 ms | 128 ms | 1.11x | 1.12x | 2 MB | 2 MB |
 
-Geometric mean vs Rust: 0.84x
+Geometric mean vs Rust: 0.77x
 
-Geometric mean vs Rust, checked: 0.55x
+Geometric mean vs Rust, checked: 0.50x
 
 `tally`, `totals` and `prices` are of what Duckstruct does best against checked Rust. Without those three,
-the means are 0.88x and 0.77x. Without `layers` they'd be 0.85x and 0.55x, and without `knapsack` 0.79x and 0.52x.
+the means are 0.79x and 0.69x. Without `layers` they'd be 0.77x and 0.50x, and without `knapsack` 0.79x and 0.52x.
 
-No program's middle run was over 10% slower than its best this time.
+Rust's middle run of `map_counts` was over 10% slower than its best.
 
 What's behind the larger gaps:
 
-- **`knapsack`, where Rust is three times as quick**: each round sets an element only if that's worth more. Since LLVM 23, which this `rustc` has, 8 rounds
-  are done at a time all the same, and only the elements that change are written. `ds` has LLVM 22, and does them one by one. Rust with that
-  took 116 ms to our 92, when these were last measured.
+- **`knapsack`, the other way**: nothing in its loop asks anything, so several rounds are done at a time, with AVX2 or AVX-512 where the processor
+  has it (see [tables.md](../docs/design/tables.md)). Rust does 8 rounds at a time since LLVM 23, which this `rustc` has, and then writes only the
+  elements that change, one by one.
 - **`weights`**: both do the same work, with much the same instructions. What's left is a few ns around each row of the matrix, for checks that Rust's version,
   which is `unsafe`, doesn't have (see [simd.md](../docs/design/simd.md#step-5-as-built)). It was 1.3x until
   [large arrays started at a cache line](../docs/design/aligned-arrays.md).
