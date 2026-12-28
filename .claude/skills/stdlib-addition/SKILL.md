@@ -158,8 +158,8 @@ Add the trait and impl to `crates/hir/ds/prelude/core.ds`, which `PRELUDE` in
 
 ## 7. Checks
 
-Run everything before committing; the project's checklist lives with the user's workflow.
-At least:
+Which of these a change needs is in the `branching` skill, under "Which tests to run": a module written in Duckstruct needs only
+its own programs, where the prelude or a built-in method needs all of them. In full:
 
 ```bash
 cargo fmt --all
@@ -190,14 +190,13 @@ runt docker test --llvm -- sh -c "cargo clippy -q -p codegen --features llvm --t
 ```
 
 LLVM runs only in Docker (see `.claude/rules/llvm-codegen-docker-tests.md`). While working, run only the programs a change touches,
-by name or the start of one (the memory snapshot is then left unchecked, as it's of them all):
+by name or the start of one (of the memory snapshot, only their lines are then checked):
 
 ```bash
 DS_PROGRAMS=net_,http_ cargo test -q --features llvm --test programs -- programs_llvm
 ```
 
-Run them all once before committing. Accept a snapshot
-only after reading its diff:
+Accept a snapshot only after reading its diff:
 
 ```bash
 grep -v '^assertion_line' X.snap.new > X.snap && rm X.snap.new

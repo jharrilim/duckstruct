@@ -14,7 +14,7 @@
 //! here that are running (see `in_parallel`).
 //!
 //! `DS_PROGRAMS` picks some of them: names, or the start of names, separated by commas
-//! (`DS_PROGRAMS=net_,http_`). The memory snapshot is then left unchecked, as it's of them all;
+//! (`DS_PROGRAMS=net_,http_`). Of the memory snapshot only their lines are then checked;
 //! the rest is checked as always.
 //!
 //! `DS_PROGRAMS_DEBUG=1` builds the native programs with full debug info (`ds build
@@ -37,6 +37,8 @@
 //! (in subdirectories too), which it uses as `use shapes::{ ... }`. Its expected output is
 //! `name.out`, next to the directory.
 
+#[cfg(feature = "llvm")]
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -1933,12 +1935,26 @@ fn programs_llvm() {
       .push((program.name.clone(), counts.to_string()));
     Ok(stdout)
   });
+  let mut reports: BTreeMap<String, String> = reports.into_inner().unwrap().into_iter().collect();
   if picked().is_some() {
-    eprintln!("DS_PROGRAMS is set: the memory snapshot isn't checked");
-    return;
+    // (With debug info they can differ: see the top.)
+    if std::env::var_os("DS_PROGRAMS_DEBUG").is_some() {
+      eprintln!("DS_PROGRAMS and DS_PROGRAMS_DEBUG are set: the memory snapshot isn't checked");
+      return;
+    }
+    // The other programs' lines are as they were.
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let path = path.join("tests/snapshots/programs__programs_llvm_memory.snap");
+    let snapshot = fs::read_to_string(path).expect("read the memory snapshot");
+    let lines = snapshot
+      .splitn(3, "---\n")
+      .nth(2)
+      .expect("what's after its header");
+    for (name, counts) in lines.lines().filter_map(|l| l.split_once(": ")) {
+      let counts = || counts.to_string();
+      reports.entry(name.to_string()).or_insert_with(counts);
+    }
   }
-  let mut reports = reports.into_inner().unwrap();
-  reports.sort();
   let lines: Vec<String> = reports
     .iter()
     .map(|(name, counts)| format!("{name}: {counts}"))

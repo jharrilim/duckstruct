@@ -66,6 +66,7 @@ crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3153 bytes=133821
 csv_hex_base32: live=0 allocations=1859 bytes=88379
 dataframe: live=0 allocations=1672 bytes=67673
+dataframe_rows: live=0 allocations=1386 bytes=57061
 dataframe_structs: live=0 allocations=802 bytes=37589
 decimal_numbers: live=0 allocations=2294 bytes=84287
 declarations_before_called_functions: live=0 allocations=54 bytes=2117
