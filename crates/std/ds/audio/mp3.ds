@@ -56,7 +56,7 @@ f __mp3(data: bytes): Result<Sound, AudioError> = {
   else if head.size == -4 { __bad("it's an MP3 of a kind that can't be read: its frames don't say how long they are") }
   else if head.size < 0 { __bad("it's MPEG audio of layer ${-head.size}, which can't be read") } else {
     let { rate, channels, first } = head
-    let (is_tag, skip, over) = __mp3_tag(data, start, head)
+    let (is_tag, skip, end) = __mp3_tag(data, start, head)
     let none = for _ in 0..576 { 0.0 }
     let kept = Mp3Kept { packed: b"", halves: [none, none], moments: [none.slice(0, 480), none.slice(0, 480)], places: [__all_of(0, 39), __all_of(0, 39)] }
     let (pcm, _, _) = while at >= 0 |(b"", kept, if is_tag { start + head.size } else { start })| |(pcm, kept, at)| {
@@ -74,12 +74,13 @@ f __mp3(data: bytes): Result<Sound, AudioError> = {
     // What the encoder put before and after the sound.
     let size = 2 * channels
     let from = if is_tag && skip * size < pcm.length() { skip * size } else { 0 }
-    let to = if is_tag && pcm.length() - over * size > from { pcm.length() - over * size } else { pcm.length() }
+    let to = if end > skip && (end as f64) * (size as f64) < (pcm.length() as f64) { end * size } else { pcm.length() }
     if pcm.length() == 0 { __bad("it has no samples") } else { Result::Ok { value: Sound { rate, channels, pcm: pcm.slice(from, to) } } }
   }
 }
 
-// Whether the first frame only says how the file is; and if so, how many samples are to be left out at the start, and at the end.
+// Whether the first frame only says how the file is; and if so, how many samples are to be left out at the
+// start, and which is the first to be left out at the end, or 0.
 f __mp3_tag(data: bytes, at: i32, head: Mp3Head): (boolean, i32, i32) = {
   let from = head.side + __mp3_side_size(head)
   let n = data.length()
@@ -91,7 +92,9 @@ f __mp3_tag(data: bytes, at: i32, head: Mp3Head): (boolean, i32, i32) = {
       let some = data.read_u32_be(more + 20) as i32 & 16777215
       let (before, after) = (some >> 12, some & 4095)
       // (Decoding is 529 samples late itself.)
-      if before == 0 && after == 0 { (true, 0, 0) } else { (true, before + 529, if after > 529 { after - 529 } else { 0 }) }
+      let frames = if (has & 1) == 1 { data.read_u32_be(from + 8) as f64 } else { 0.0 }
+      let end = frames * (if head.first { 1152.0 } else { 576.0 }) - ((after - 529) as f64)
+      if before == 0 && after == 0 { (true, 0, 0) } else { (true, before + 529, if after > 529 && end < 1000000000.0 { end as i32 } else { 0 }) }
     }
   } else { (data.slice(at + 36, at + 40) == b"VBRI", 0, 0) }
 }

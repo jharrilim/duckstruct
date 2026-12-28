@@ -1,0 +1,7 @@
+// What the browser makes of a sound file, which is far quicker: empty where there's none, or it can't.
+f __browsers(data: bytes, rate: i32): Task<Option<Sound>> = {
+  let found = await __audio_decode(data, rate)
+  let n = found.length()
+  if n < 2 { Option::None } else { Option::Some { value: Sound { rate, channels: found[n - 1] as i32, pcm: found.slice(0, n - 1) } } }
+}
+

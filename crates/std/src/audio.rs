@@ -3,19 +3,27 @@
 //!
 //! `Speakers` and `Playing` are opaque: handles into the runtime's tables, which only this module's code
 //! reads. The leaves are the LLVM backend's, by name, in `audio.c`, and `js/audio.js`'s. None waits: `wait` says how
-//! long until it's worth asking again whether a sound is over, which the module then sleeps for.
+//! long until it's worth asking again whether a sound is over, which the module then sleeps for. But `decode`, a page's only, is waited for (`audio.js.ds` and `audio.native.ds`).
 
 use tycheck::typed_hir::Ty;
 
 use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
-const SOURCE: &str = concat!(
-  include_str!("../ds/audio/audio.ds"),
-  include_str!("../ds/audio/flac.ds"),
-  include_str!("../ds/audio/mp3_tables.ds"),
-  include_str!("../ds/audio/mp3.ds"),
-  include_str!("../ds/audio/vorbis.ds"),
-);
+/// The module's source, with the target's own part.
+macro_rules! source {
+  ($own:literal) => {
+    concat!(
+      include_str!($own),
+      include_str!("../ds/audio/audio.ds"),
+      include_str!("../ds/audio/flac.ds"),
+      include_str!("../ds/audio/mp3_tables.ds"),
+      include_str!("../ds/audio/mp3.ds"),
+      include_str!("../ds/audio/vorbis.ds"),
+    )
+  };
+}
+const SOURCE: &str = source!("../ds/audio/audio.native.ds");
+const JS_SOURCE: &str = source!("../ds/audio/audio.js.ds");
 
 /// A leaf's signature, written with a letter for each type: `n`umber, `s`tring, `b`ytes.
 fn signature(params: &str, ret: char) -> Ty {
@@ -38,11 +46,20 @@ const fn leaf(name: &'static str, signature: fn() -> Ty) -> ExternalDescriptor {
   }
 }
 
+/// `__audio_decode(data, rate)`: the samples and then how many channels there are, or nothing. A task, as the browser
+/// takes its time.
+fn decode_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::Bytes(None), Ty::number()],
+    ret: Some(Box::new(Ty::Task(Box::new(Ty::Bytes(None))))),
+  }
+}
+
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "audio",
   backends: BackendSet::ALL,
   source: SOURCE,
-  js_source: None,
+  js_source: Some(JS_SOURCE),
   globals: &[],
   externals: &[
     leaf("__audio_open", || signature("s", 'n')),
@@ -66,5 +83,10 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     leaf("__audio_next", || signature("n", 'n')),
     leaf("__audio_given", || signature("nn", 'n')),
     leaf("__audio_given_pcm", || signature("n", 'b')),
+    ExternalDescriptor {
+      name: "__audio_decode",
+      backends: BackendSet::JS,
+      signature: decode_ty,
+    },
   ],
 };

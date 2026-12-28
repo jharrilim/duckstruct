@@ -52,6 +52,17 @@ f __ogg(data: bytes, start: i32): Ogg = {
   Ogg { packets, samples, is_whole }
 }
 
+// Whether all of the sound is in one page, the third: Chrome loses the end of one that is.
+f __ogg_is_short(data: bytes, start: i32): boolean = {
+  let third = for _ in 0..2 |start| |at| {
+    if at + 27 > data.length() { at } else {
+      let count = data[at + 26] as i32
+      if at + 27 + count > data.length() { at } else { for i in 0..count |at + 27 + count| |next| next + (data[at + 27 + i] as i32) }
+    }
+  }
+  third + 5 < data.length() && ((data[third + 5] as i32) & 4) != 0
+}
+
 // Codes for numbers. `quick` has, for each 10 bits, what they start with: 32 times its number and its size, or -1 for a longer code. For those there are
 // `codes` in order, of 32 bits with the first highest, and their `sizes` and `numbers`. `values` are the `width` values of each number.
 struct VorbisBook { width: i32, count: i32, quick: [i32], codes: [u32], sizes: [i32], numbers: [i32], values: [f64] }

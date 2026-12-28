@@ -176,8 +176,46 @@ Duckstruct.Lib.Audio =
       voices.delete(handle);
     }
 
+    // What the browser makes of a sound file: its samples as 16 bits, and then how many channels there are. Nothing
+    // when there's no page, or it can't: the module then reads it itself.
+    function decode(data, rate) {
+      var none = new Uint8Array(0);
+      var asked;
+      try {
+        // At the file's own rate, so it isn't changed to another.
+        var context = rate >= 8000 && rate <= 96000 && globalThis.OfflineAudioContext && new OfflineAudioContext(1, 1, rate);
+        // (It takes what it's given for itself.)
+        asked = context && context.decodeAudioData(data.slice().buffer);
+      } catch (e) {}
+      if (!asked) return Promise.resolve(none);
+      return asked.then(
+        function (buffer) {
+          var channels = buffer.numberOfChannels;
+          if (buffer.sampleRate !== rate || !buffer.length || channels > 8) return none;
+          var out = new Uint8Array(2 * channels * buffer.length + 1);
+          var to = new DataView(out.buffer);
+          for (var c = 0; c < channels; c++) {
+            var from = buffer.getChannelData(c);
+            for (var i = 0, at = 2 * c; i < from.length; i++, at += 2 * channels) {
+              to.setInt16(at, Math.max(-32768, Math.min(32767, Math.round(from[i] * 32768))), true);
+            }
+          }
+          out[out.length - 1] = channels;
+          return out;
+        },
+        function () {
+          return none;
+        }
+      );
+    }
+
     return {
       open: open,
+      decode: decode,
+      // For `sync`, which can't wait for it.
+      decodeSync: function () {
+        return new Uint8Array(0);
+      },
       hidden: function (silent) {
         outs.set(++last, { context: null, silent: !!silent, given: [], last: null });
         return last;
