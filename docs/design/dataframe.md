@@ -1,6 +1,6 @@
 # The `dataframe` module: tables with columns chosen by name
 
-Status: a plan. Nothing is built. The measurements are of prototypes written in Duckstruct. Asked for in
+Status: step 1 is [built](#step-1-as-built). The measurements before that are of prototypes written in Duckstruct. Asked for in
 [#69](https://github.com/jharrilim/duckstruct/issues/69).
 
 A program that knows its columns already has a table: `[Reading]`, an array of a struct, with `where`, `sort_by`, `group_by` and `join_by`,
@@ -88,7 +88,7 @@ of column. That's a lot of work for what taking `age` out first already gives.
 6. **Columns are taken out as arrays, and `filter` takes a closure given a row's place.** `sales.f64s("price")?` is an `[f64]`: from there on it's the language as it always is, checked
    as it always is, with `Math`, a program's own functions, `&&` and `match`. There's no second language of expressions to learn, or to build. `with` takes an array, so a new column is a loop:
    `sales.each(f(i) = ...)`, or any other. It's an error if it's not as long as the table.
-   - **What's missing is said when a column is taken out:** `f64s("price")` is an `Err` if any are, `f64s("price", missing=0.0)` puts something there, and `optional_f64s("price")` is an `[Option<f64>]`.
+   - **What's missing is said when a column is taken out:** `f64s("price")` is an `Err` if any are, and `optional_f64s("price")` is an `[Option<f64>]`. `fill_missing` puts something there first.
    - **A column taken out before a `filter` doesn't go with what's after it.** A place past the shorter table's end stops the program, but one within it reads the wrong row. The page has to warn of it.
    - **A file reader can't look into a closure** to leave out what won't be kept, which [#73](https://github.com/jharrilim/duckstruct/issues/73) asks for. Its own `scan` can take conditions in a form for that.
 7. **A name that isn't there is an `Err`,** not a stop: names come from files. So is a type that doesn't fit (`sum` of strings), and the message says which
@@ -107,8 +107,8 @@ instead of finding out, and then a field that doesn't fit is an error with its l
 
 | | |
 |---|---|
-| Making one | `DataFrame::new([(name, Column)])`, `Column::f64([...])` and so on, `T::to_table`, `from_csv`, `from_json_lines`, `from_rows` (`sqlite`'s) |
-| Looking | `shape`, `schema`, `columns`, `head`, `tail`, `describe`, and `print` shows a table, lined up |
+| Making one | `DataFrame::new([(name, Column)])`, `Column::f64s([...])` and so on, `T::to_table`, `from_csv`, `from_json_lines`, `from_rows` (`sqlite`'s) |
+| Looking | `length`, `shape`, `schema`, `names`, `head`, `tail`, `show`, `describe`, and `print` shows a table, lined up |
 | Getting values out | `f64s`, `i64s`, `booleans`, `strings`, `times`, and `optional_` each; `T::from_table`, `to_csv`, `to_json_lines` |
 | Columns | `select`, `drop`, `rename`, `with`, `each` |
 | Rows | `filter`, `slice`, `sort_by`, `distinct`, `concat`, `fill_missing`, `drop_missing` |
@@ -121,7 +121,7 @@ instead of finding out, and then a field that doesn't fit is an error with its l
 
 Each is a pull request that leaves something to use, with its tests and reference page.
 
-1. **The table, and between it and structs.** `Column`, `DataFrame`, making and looking, taking columns out, `select`, `drop`, `rename`, `slice`, printing, `to_table` and `from_table`.
+1. **Built. The table, and between it and structs.** `Column`, `DataFrame`, making and looking, taking columns out, `select`, `drop`, `rename`, `slice`, printing, `to_table` and `from_table`.
 2. **`filter`, `with` and `each`,** and what's missing: `fill_missing`, `drop_missing`.
 3. **Sorting and groups,** with the aggregates, `distinct` and `describe`.
 4. **Joins and `concat`.**
@@ -129,6 +129,22 @@ Each is a pull request that leaves something to use, with its tests and referenc
 6. **An example,** and a table in `bench/` against pandas and Polars, if Polars can be had there.
 
 After those the issue can be closed. Threads come later, if a measurement asks for them.
+
+## Step 1, as built
+
+`crates/std/ds/dataframe.ds`, and `crates/hir/src/tables.rs` for `to_table` and `from_table`. Decided on the way:
+
+- **`f64s` reads a column of whole numbers too.** Whether all of a file's prices happen to be whole isn't something a program should fail for. The other way round is an error.
+- **A struct's small numbers are checked on the way back,** as the column is of `i64`s: 300 for a `u8` is an error that says so.
+- **An `Option` field without a column is `Option::None`,** as `from_row` has it.
+- **Where a value is missing the column has 0, `false` or `""`,** and none are missing if all are there. So `==` says whether two tables hold the same.
+- **`names()`, not `columns()`** as the issue has it, which would sound like it gives `Column`s.
+- **`to_table` and `from_table` are taken:** a program's type can't have a function of its own called one of those, as with `from_row`.
+
+A million rows of a string, an `i32` and an `f64`, natively, in ms: `to_table` 10.0 (the same three loops by hand take 7.1), `from_table` 6.9, half the rows with `slice` 2.6. Taking out a column as it is, `select`
+and `show` don't depend on how many rows there are. A program that takes one column out of a table compiles in 0.30 s, and one that prints it in 0.67, where `print("hi")` is 0.07.
+
+It needed one thing fixed first: a method didn't know what another in the same `impl` is declared to give.
 
 ## Tests
 

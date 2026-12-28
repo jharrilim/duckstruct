@@ -107,7 +107,7 @@ pub(crate) fn reached(
     for path in written {
       if !writes_functions && path.len() > 1 && writes_for(&path[path.len() - 1]) {
         writes_functions = true;
-        globs.extend(["json", "sqlite"]);
+        globs.extend(["json", "sqlite", "dataframe"]);
       }
       resolve(f, at, &path, &files, &mut targets);
     }
@@ -408,7 +408,9 @@ fn resolve<'f>(
 
 /// Whether `method` is one the linker writes functions for (`Shape::from_json`).
 fn writes_for(method: &str) -> bool {
-  crate::decode::METHODS.contains(&method) || method == crate::rows::METHOD
+  crate::decode::METHODS.contains(&method)
+    || method == crate::rows::METHOD
+    || crate::tables::METHODS.contains(&method)
 }
 
 #[cfg(test)]

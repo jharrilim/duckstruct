@@ -98,10 +98,11 @@ pub fn collect_use_deps(ast: &Root) -> Vec<String> {
   let mut deps = Vec::new();
   // `Shape::decode(text)` and `Shape::from_json(value)` read JSON with the `json` module,
   // and `Shape::encode(shape)` and `Shape::to_json(shape)` write it: they bring it in
-  // without a `use`. So does `Duck::from_row(row)` the `sqlite` module, and a `re"..."`
-  // the `regex` module.
+  // without a `use`. So does `Duck::from_row(row)` the `sqlite` module, `Duck::to_table(ducks)`
+  // the `dataframe` module, and a `re"..."` the `regex` module.
   let decodes = method_path(ast, &["decode", "from_json", "encode", "to_json"]).is_some();
   let reads_rows = method_path(ast, &["from_row"]).is_some();
+  let tables = method_path(ast, &["to_table", "from_table"]).is_some();
   // A `re"..."` literal is compiled by the `regex` module.
   let regex_literal = ast
     .syntax()
@@ -130,6 +131,9 @@ pub fn collect_use_deps(ast: &Root) -> Vec<String> {
   }
   if reads_rows && !deps.iter().any(|d| d == "sqlite") {
     deps.push("sqlite".to_string());
+  }
+  if tables && !deps.iter().any(|d| d == "dataframe") {
+    deps.push("dataframe".to_string());
   }
   if regex_literal && !deps.iter().any(|d| d == "regex") {
     deps.push("regex".to_string());
@@ -797,6 +801,11 @@ fn link_problem_diagnostic(problem: &hir::LinkProblem) -> Option<diagnostics::Di
           "type::from_row",
           format!("`{}` can't be read from a row", ty),
           "a row is read into a struct whose fields are each a `number`, `string`, `boolean` or `bytes`, or an `Option` of one",
+        ),
+        hir::Conversion::Table => (
+          "type::table",
+          format!("`{}` can't be kept in a table", ty),
+          "a table is made of a struct whose fields are each a number type other than `u64`, a `string` or a `boolean`, or an `Option` of one",
         ),
       };
       Some(
@@ -2402,6 +2411,48 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
     let (_, out) = check(bare, &[]);
     assert!(out.contains("module::native_only"), "{}", out);
     assert!(out.contains("N::from_row"), "{}", out);
+  }
+
+  /// `Duck::to_table(ducks)` and `Duck::from_table(table)` are written for a struct wherever it's
+  /// declared, and bring in `dataframe` without a `use`.
+  #[test]
+  fn structs_go_in_tables_and_come_back() {
+    let main = "use ducks::{ Duck }\nuse dataframe::{ DataFrame }\nf name(table: DataFrame): Result<string, DataFrameError> = Duck::from_table(table)?[0].name\n";
+    let main = main.replace("{ DataFrame }", "{ DataFrame, DataFrameError }");
+    let ducks = "pub struct Duck { id: i32, name: string, nick: Option<string> }\n";
+    let (_, out) = check(&main, &[("src/ducks.ds", ducks)]);
+    assert_eq!(out, "");
+    // Its result is checked as the struct's.
+    let wrong = main.replace("[0].name", "[0].id");
+    let (_, out) = check(&wrong, &[("src/ducks.ds", ducks)]);
+    assert!(out.contains("error["), "{}", out);
+    let bare = "struct N { n: number }\nlet t = N::to_table([N { n: 1 }])\nprint(t)\n";
+    let (_, out) = check(bare, &[]);
+    assert_eq!(out, "");
+    let cases = [
+      ("struct T { n: u64 }", "no column holds field `n` of `T`"),
+      ("struct T { n: [f64] }", "no column holds field `n` of `T`"),
+      (
+        "struct T { n: Option<Option<f64>> }",
+        "no column holds field `n` of `T`",
+      ),
+      (
+        "struct T { n: number | string }",
+        "no column holds field `n` of `T`",
+      ),
+      ("enum T { A, B }", "`T` isn't a struct"),
+      ("struct T<A> { a: A }", "`T` has type parameters"),
+      ("struct T {}", "`T` has no fields to make columns of"),
+    ];
+    for (decl, why) in cases {
+      for method in ["to_table", "from_table"] {
+        let (_, out) = check(&format!("{decl}\nlet made = T::{method}\n"), &[]);
+        let title = "error[type::table]: `T` can't be kept in a table";
+        assert!(out.contains(title), "{}", out);
+        assert!(out.contains(why), "{}", out);
+        assert_eq!(out.matches("error[").count(), 1, "{}", out);
+      }
+    }
   }
 
   #[test]

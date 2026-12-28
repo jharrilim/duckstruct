@@ -21,6 +21,7 @@ pub mod regex;
 mod rows;
 mod stable_ids;
 pub mod stmt;
+mod tables;
 pub mod ty;
 
 pub use link::{

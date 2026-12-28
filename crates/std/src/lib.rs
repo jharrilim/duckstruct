@@ -424,6 +424,7 @@ register_stdlib! {
     crypto => crypto::DESCRIPTOR;
     decimal => decimal::DESCRIPTOR;
     csv => csv::DESCRIPTOR;
+    dataframe => dataframe::DESCRIPTOR;
     file => file::DESCRIPTOR;
     flags => flags::DESCRIPTOR;
     hex => hex::DESCRIPTOR;

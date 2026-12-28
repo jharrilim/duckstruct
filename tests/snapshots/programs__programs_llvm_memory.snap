@@ -238,6 +238,7 @@ method_defaults_at_runtime: live=0 allocations=50 bytes=1974
 method_named_like_a_variable: live=0 allocations=9 bytes=740
 method_on_unknown_result: live=0 allocations=0 bytes=0
 methods: live=0 allocations=0 bytes=0
+methods_beside: live=0 allocations=31 bytes=1221
 methods_on_fields_in_impls: live=0 allocations=0 bytes=0
 methods_on_own_type: live=0 allocations=31 bytes=1572
 mime: live=0 allocations=730 bytes=35093

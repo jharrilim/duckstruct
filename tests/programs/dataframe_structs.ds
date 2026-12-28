@@ -1,0 +1,57 @@
+// An array of a struct as a table, and back: every type a field can be, and what doesn't fit.
+use dataframe::{ DataFrame, DataFrameError, Column }
+
+struct All {
+  name: string,
+  tame: boolean,
+  n: number,
+  d: f64,
+  s: f32,
+  h: f16,
+  l: i64,
+  i: i32,
+  k: i16,
+  b: i8,
+  ui: u32,
+  uk: u16,
+  ub: u8,
+  o_name: Option<string>,
+  o_tame: Option<boolean>,
+  o_d: Option<f64>,
+  o_s: Option<f32>,
+  o_l: Option<i64>,
+  o_b: Option<i8>,
+}
+struct Input { all: [All] }
+let text = "{\"name\": \"a\", \"tame\": true, \"n\": 0.1, \"d\": 1e300, \"s\": 0.1, \"h\": 1.5, \"l\": -9007199254740991, \"i\": -2147483648, \"k\": 32767, \"b\": -128, \"ui\": 4294967295, \"uk\": 65535, \"ub\": 255"
+let some =
+  ", \"o_name\": \"\", \"o_tame\": false, \"o_d\": 0, \"o_s\": 0.1, \"o_l\": 0, \"o_b\": -128"
+let rows = Input::decode("{\"all\": [" + text + "}," + text + some + "}]}")?.all
+let table = All::to_table(rows)
+print(table.shape())
+print(table.schema())
+print(table.select(["name", "s", "l", "i", "ui", "o_name", "o_tame", "o_s", "o_b"])?)
+print(All::from_table(table)? == rows)
+print(All::from_table(table.slice(0, 0))?.length())
+print(All::to_table([]).names() == table.names())
+
+// Whole numbers past what a double holds exactly stay as they are.
+struct Big { n: i64 }
+let big = Big::to_table(for r in rows { Big { n: r.l * 1000 - 1 } })
+print(Big::from_table(big)?)
+
+f why(r) = match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() }
+struct Byte { i: u8 }
+struct Bytes { o_b: Option<u8> }
+struct Name { o_name: string }
+struct Number { name: f64 }
+struct Whole { d: i32 }
+struct Other { colour: string }
+struct Maybe { colour: Option<string>, uk: i32, l: f64 }
+print(why(Byte::from_table(table)))
+print(why(Bytes::from_table(table)))
+print(why(Name::from_table(table)))
+print(why(Number::from_table(table)))
+print(why(Whole::from_table(table)))
+print(why(Other::from_table(table)))
+print(Maybe::from_table(table)?)

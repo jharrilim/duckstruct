@@ -1,0 +1,17 @@
+(2, 19)
+["name": Kind::String, "tame": Kind::Boolean, "n": Kind::F64, "d": Kind::F64, "s": Kind::F64, "h": Kind::F64, "l": Kind::I64, "i": Kind::I64, "k": Kind::I64, "b": Kind::I64, "ui": Kind::I64, "uk": Kind::I64, "ub": Kind::I64, "o_name": Kind::String, "o_tame": Kind::Boolean, "o_d": Kind::F64, "o_s": Kind::F64, "o_l": Kind::I64, "o_b": Kind::I64]
+name                    s                  l            i          ui  o_name  o_tame                  o_s   o_b
+a     0.10000000149011612  -9007199254740991  -2147483648  4294967295  -       -                         -     -
+a     0.10000000149011612  -9007199254740991  -2147483648  4294967295          false   0.10000000149011612  -128
+2 rows
+true
+0
+true
+[Big { n: -9007199254740991001 }, Big { n: -9007199254740991001 }]
+column `i` has -2147483648, which doesn't fit u8
+column `o_b` has -128, which doesn't fit u8
+column `o_name` is missing 1 value
+column `name` holds strings, not numbers
+column `d` holds numbers, not whole numbers
+no column `colour`: there are name, tame, n, d, s, h, l, i, k, b, ui, uk, ub, o_name, o_tame, o_d, o_s, o_l, o_b
+[Maybe { colour: Option::None, uk: 65535, l: -9007199254740991 }, Maybe { colour: Option::None, uk: 65535, l: -9007199254740991 }]

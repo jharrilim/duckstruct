@@ -1,0 +1,459 @@
+// Tables whose columns are known by name, as a program runs (docs/design/dataframe.md). Both backends.
+use time::{ DateTime }
+
+// What a column holds.
+pub enum Kind { F64, I64, Boolean, String, Time }
+
+// What's wrong with what was asked of a table.
+pub enum DataFrameError {
+  // It has no column `name`. `names` are those it has.
+  NoColumn { name: string, names: [string] },
+  // The column `name` isn't of the kind asked for.
+  WrongKind { name: string, expected: string, found: Kind },
+  // The column `name` has nothing in `count` of its rows, where something is needed.
+  Missing { name: string, count: i32 },
+  // Two columns would be called `name`.
+  Repeated { name: string },
+  // The column `name` isn't as long as the table.
+  Length { name: string, expected: i32, found: i32 },
+  // A number of the column `name` doesn't fit the struct's field, a `field`.
+  OutOfRange { name: string, value: i64, field: string },
+}
+
+impl Error for DataFrameError {
+  f message(self) = match self {
+    DataFrameError::NoColumn { name, names } =>
+      "no column `" + name + "`: there " + (if names.length() == 0 {
+        "are none"
+      } else if names.length() == 1 {
+        "is " + names[0]
+      } else {
+        "are " + names.join(", ")
+      }),
+    DataFrameError::WrongKind { name, expected, found } =>
+      "column `" + name + "` holds " + __kind_text(found) + ", not " + expected,
+    DataFrameError::Missing { name, count } =>
+      "column `" + name + "` is missing " + __counted(count, "value"),
+    DataFrameError::Repeated { name } => "two columns are called `" + name + "`",
+    DataFrameError::Length { name, expected, found } =>
+      "column `" + name + "` has " + __counted(found, "row") + ", and the table " + expected,
+    DataFrameError::OutOfRange { name, value, field } =>
+      "column `" + name + "` has ${value}, which doesn't fit " + field,
+  }
+}
+
+f __counted(n: i32, what: string): string = "${n} " + what + (if n == 1 { "" } else { "s" })
+
+f __kind_text(kind: Kind): string = match kind {
+  Kind::F64 => "numbers",
+  Kind::I64 => "whole numbers",
+  Kind::Boolean => "booleans",
+  Kind::String => "strings",
+  Kind::Time => "times",
+}
+
+enum __Values {
+  F64 { all: [f64] },
+  I64 { all: [i64] },
+  Boolean { all: [boolean] },
+  String { all: [string] },
+  Time { all: [f64] },
+}
+
+// A column's values, and for each whether it's there: `there` is empty when all are. Where one isn't, its value is
+// 0, `false` or "", so that `==` of two columns says whether they hold the same.
+pub opaque struct Column { values: __Values, there: [boolean] }
+
+f __full(values: __Values): Column = Column { values, there: [] }
+
+f __all(there: [boolean]): boolean {
+  for x in there |true| |all| { if !x { break false }; all }
+}
+
+f __column(values: __Values, there: [boolean]): Column = Column {
+  values,
+  there: if __all(there) { [] } else { there },
+}
+
+f __is_there(xs) = for x in xs { match x { Option::Some { value } => true, Option::None => false } }
+
+f __filled(xs, missing) = for x in xs {
+  match x { Option::Some { value } => value, Option::None => missing }
+}
+
+f __optional(xs, there: [boolean]) = for i in 0..xs.length() {
+  if there.length() == 0 || there[i] { Option::Some { value: xs[i] } } else { Option::None }
+}
+
+impl Column {
+  f f64s(values: [f64]): Column = __full(__Values::F64 { all: values })
+  f i64s(values: [i64]): Column = __full(__Values::I64 { all: values })
+  f booleans(values: [boolean]): Column = __full(__Values::Boolean { all: values })
+  f strings(values: [string]): Column = __full(__Values::String { all: values })
+  // Milliseconds since 1970 began in UTC, as `time::now` gives.
+  f times(values: [f64]): Column = __full(__Values::Time { all: values })
+
+  // Some of them missing.
+  f optional_f64s(values: [Option<f64>]): Column =
+    __column(__Values::F64 { all: __filled(values, 0.0) }, __is_there(values))
+  f optional_i64s(values: [Option<i64>]): Column =
+    __column(__Values::I64 { all: __filled(values, 0i64) }, __is_there(values))
+  f optional_booleans(values: [Option<boolean>]): Column =
+    __column(__Values::Boolean { all: __filled(values, false) }, __is_there(values))
+  f optional_strings(values: [Option<string>]): Column =
+    __column(__Values::String { all: __filled(values, "") }, __is_there(values))
+  f optional_times(values: [Option<f64>]): Column =
+    __column(__Values::Time { all: __filled(values, 0.0) }, __is_there(values))
+
+  f length(self): i32 = match self.values {
+    __Values::F64 { all } => all.length(),
+    __Values::I64 { all } => all.length(),
+    __Values::Boolean { all } => all.length(),
+    __Values::String { all } => all.length(),
+    __Values::Time { all } => all.length(),
+  }
+
+  f kind(self): Kind = match self.values {
+    __Values::F64 { all } => Kind::F64,
+    __Values::I64 { all } => Kind::I64,
+    __Values::Boolean { all } => Kind::Boolean,
+    __Values::String { all } => Kind::String,
+    __Values::Time { all } => Kind::Time,
+  }
+
+  // How many of its rows have nothing in it.
+  f missing(self): i32 = for x in self.there |0| |n| if x { n } else { n + 1 }
+
+  // Its rows from `start` up to `end`.
+  f slice(self, start: i32, end: i32): Column = __column(
+    match self.values {
+      __Values::F64 { all } => __Values::F64 { all: all.slice(start, end) },
+      __Values::I64 { all } => __Values::I64 { all: all.slice(start, end) },
+      __Values::Boolean { all } => __Values::Boolean { all: all.slice(start, end) },
+      __Values::String { all } => __Values::String { all: all.slice(start, end) },
+      __Values::Time { all } => __Values::Time { all: all.slice(start, end) },
+    },
+    self.there.slice(start, end),
+  )
+
+  // Each of its rows as a table shows it.
+  f __shown(self): [string] {
+    let there = self.there
+    let texts: [string] = match self.values {
+      __Values::F64 { all } => for x in all { "${x}" },
+      __Values::I64 { all } => for x in all { "${x}" },
+      __Values::Boolean { all } => for x in all { "${x}" },
+      __Values::String { all } => for x in all { __cell(x) },
+      __Values::Time { all } => for x in all { DateTime::utc(x).to_iso() },
+    }
+    if there.length() == 0 {
+      texts
+    } else {
+      for i in 0..texts.length() { if there[i] { texts[i] } else { "-" } }
+    }
+  }
+}
+
+// A string on one line, and not too long for one.
+f __cell(text: string): string {
+  let line =
+    text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+  if line.length() > 40 { line.slice(0, 39) + "…" } else { line }
+}
+
+// Columns of one length, each with a name of its own.
+pub opaque struct DataFrame { names: [string], columns: [Column], rows: i32 }
+
+f __err(error: DataFrameError): Result<boolean, DataFrameError> = Result::Err { error }
+
+// An error if two of `names` are the same.
+f __no_repeats(names: [string]): Result<boolean, DataFrameError> {
+  let none: Map<string, boolean> = [:]
+  for name in names |none| |seen| {
+    if seen.has(name) { __err(DataFrameError::Repeated { name })? }
+    seen.set(name, true)
+  }
+  true
+}
+
+impl DataFrame {
+  f new(columns: [(string, Column)]): Result<DataFrame, DataFrameError> {
+    let rows = if columns.length() == 0 { 0 } else { columns[0].1.length() }
+    __no_repeats(for (name, column) in columns { name })?
+    for (name, column) in columns {
+      if column.length() != rows {
+        __err(DataFrameError::Length { name, expected: rows, found: column.length() })?
+      }
+    }
+    DataFrame {
+      names: for (name, column) in columns { name },
+      columns: for (name, column) in columns { column },
+      rows,
+    }
+  }
+
+  // How many rows it has.
+  f length(self): i32 = self.rows
+
+  // How many rows, and how many columns.
+  f shape(self): (i32, i32) = (self.rows, self.names.length())
+
+  f names(self): [string] = self.names
+
+  // What each column holds, by name, in their order.
+  f schema(self): Map<string, Kind> {
+    let none: Map<string, Kind> = [:]
+    for i in 0..self.names.length() |none| |all| all.set(self.names[i], self.columns[i].kind())
+  }
+
+  f __find(self, name: string): i32 = for i in 0..self.names.length() |0 - 1| |at| {
+    if self.names[i] == name { break i }
+    at
+  }
+
+  f __place(self, name: string): Result<i32, DataFrameError> {
+    let at = self.__find(name)
+    if at < 0 { __err(DataFrameError::NoColumn { name, names: self.names })? }
+    at
+  }
+
+  f column(self, name: string): Result<Column, DataFrameError> = self.columns[self.__place(name)?]
+
+  // What the column `name` holds, with none of it missing.
+  f f64s(self, name: string): Result<[f64], DataFrameError> {
+    let column = self.column(name)?
+    let all = __f64s(name, column)?
+    __none_missing(name, column)?
+    all
+  }
+  f i64s(self, name: string): Result<[i64], DataFrameError> {
+    let column = self.column(name)?
+    let all = __i64s(name, column)?
+    __none_missing(name, column)?
+    all
+  }
+  f booleans(self, name: string): Result<[boolean], DataFrameError> {
+    let column = self.column(name)?
+    let all = __booleans(name, column)?
+    __none_missing(name, column)?
+    all
+  }
+  f strings(self, name: string): Result<[string], DataFrameError> {
+    let column = self.column(name)?
+    let all = __strings(name, column)?
+    __none_missing(name, column)?
+    all
+  }
+  f times(self, name: string): Result<[f64], DataFrameError> {
+    let column = self.column(name)?
+    let all = __times(name, column)?
+    __none_missing(name, column)?
+    all
+  }
+
+  // The same, some of it missing.
+  f optional_f64s(self, name: string): Result<[Option<f64>], DataFrameError> {
+    let column = self.column(name)?
+    __optional(__f64s(name, column)?, column.there)
+  }
+  f optional_i64s(self, name: string): Result<[Option<i64>], DataFrameError> {
+    let column = self.column(name)?
+    __optional(__i64s(name, column)?, column.there)
+  }
+  f optional_booleans(self, name: string): Result<[Option<boolean>], DataFrameError> {
+    let column = self.column(name)?
+    __optional(__booleans(name, column)?, column.there)
+  }
+  f optional_strings(self, name: string): Result<[Option<string>], DataFrameError> {
+    let column = self.column(name)?
+    __optional(__strings(name, column)?, column.there)
+  }
+  f optional_times(self, name: string): Result<[Option<f64>], DataFrameError> {
+    let column = self.column(name)?
+    __optional(__times(name, column)?, column.there)
+  }
+
+  // Only the columns `names`, in that order.
+  f select(self, names: [string]): Result<DataFrame, DataFrameError> {
+    let places = for name in names { self.__place(name)? }
+    __no_repeats(names)?
+    DataFrame {
+      names,
+      columns: for p in places { self.columns[p] },
+      rows: if names.length() == 0 { 0 } else { self.rows },
+    }
+  }
+
+  // Without the columns `names`.
+  f drop(self, names: [string]): Result<DataFrame, DataFrameError> {
+    for name in names { self.__place(name)? }
+    self.select(for name in self.names where !names.contains(name) { name })?
+  }
+
+  // With the column `from` called `to`.
+  f rename(self, from: string, to: string): Result<DataFrame, DataFrameError> {
+    let at = self.__place(from)?
+    if from != to && self.__find(to) >= 0 { __err(DataFrameError::Repeated { name: to })? }
+    DataFrame { names: self.names.set(at, to), columns: self.columns, rows: self.rows }
+  }
+
+  // The rows from `start` up to `end`, as many of them as there are.
+  f slice(self, start: i32, end: i32): DataFrame {
+    let from = __within(start, self.rows)
+    let to = __within(end, self.rows)
+    DataFrame {
+      names: self.names,
+      columns: for c in self.columns { c.slice(from, to) },
+      rows: if to > from { to - from } else { 0 },
+    }
+  }
+
+  f head(self, count: i32 = 5): DataFrame = self.slice(0, count)
+  f tail(self, count: i32 = 5): DataFrame =
+    self.slice(self.rows - __within(count, self.rows), self.rows)
+
+  // Lined up, with its first `rows` rows.
+  f show(self, rows: i32 = 20): string {
+    let shown = self.head(rows)
+    let columns = for i in 0..self.names.length() {
+      let right = match self.columns[i].kind() { Kind::F64 => true, Kind::I64 => true, _ => false }
+      __lined_up([__cell(self.names[i])], shown.columns[i].__shown(), right)
+    }
+    let lines = for r in 0..shown.rows + 1 { (for c in columns { c[r] }).join("  ").trim_end() }
+    let more = self.rows - shown.rows
+    lines.join("\n")
+      + (if self.names.length() == 0 { "" } else { "\n" })
+      + __counted(self.rows, "row")
+      + (if more > 0 { ", ${more} not shown" } else { "" })
+  }
+}
+
+impl ToString for DataFrame { f to_string(self) = self.show() }
+
+f __within(n: i32, most: i32): i32 = if n < 0 { 0 } else if n > most { most } else { n }
+
+// `name` and then `cells`, each as wide as the widest.
+f __lined_up(name: [string], cells: [string], right: boolean): [string] {
+  let all = for c in cells |name| |all| all.push(c)
+  let width = for c in all |0| |w| { let n = c.length(); if n > w { n } else { w } }
+  for c in all { if right { c.pad_start(width) } else { c.pad_end(width) } }
+}
+
+f __wrong(
+  name: string,
+  expected: string,
+  column: Column,
+): DataFrameError = DataFrameError::WrongKind { name, expected, found: column.kind() }
+
+// An error if some of `column` is missing.
+f __none_missing(name: string, column: Column): Result<boolean, DataFrameError> {
+  let count = column.missing()
+  if count > 0 { __err(DataFrameError::Missing { name, count })? }
+  true
+}
+
+// What `column` holds, where it's of the kind. Whole numbers are numbers too: whether a file's prices all happen to be
+// whole isn't something a program should fail for.
+f __f64s(name: string, column: Column): Result<[f64], DataFrameError> = match column.values {
+  __Values::F64 { all } => Result::Ok { value: all },
+  __Values::I64 { all } => Result::Ok { value: for x in all { x as f64 } },
+  _ => Result::Err { error: __wrong(name, "numbers", column) },
+}
+f __i64s(name: string, column: Column): Result<[i64], DataFrameError> = match column.values {
+  __Values::I64 { all } => Result::Ok { value: all },
+  _ => Result::Err { error: __wrong(name, "whole numbers", column) },
+}
+f __booleans(
+  name: string,
+  column: Column,
+): Result<[boolean], DataFrameError> = match column.values {
+  __Values::Boolean { all } => Result::Ok { value: all },
+  _ => Result::Err { error: __wrong(name, "booleans", column) },
+}
+f __strings(name: string, column: Column): Result<[string], DataFrameError> = match column.values {
+  __Values::String { all } => Result::Ok { value: all },
+  _ => Result::Err { error: __wrong(name, "strings", column) },
+}
+f __times(name: string, column: Column): Result<[f64], DataFrameError> = match column.values {
+  __Values::Time { all } => Result::Ok { value: all },
+  _ => Result::Err { error: __wrong(name, "times", column) },
+}
+
+// What `T::to_table` and `T::from_table` are written with (crates/hir/src/tables.rs).
+
+f __table(rows: i32, names: [string], columns: [Column]): DataFrame = DataFrame {
+  names,
+  columns,
+  rows,
+}
+
+// Where `table` has no column `name`, none of its rows has one.
+f __absent(table: DataFrame, name: string): boolean = table.__find(name) < 0
+
+f __maybe_f64s(table: DataFrame, name: string): Result<[Option<f64>], DataFrameError> {
+  let none: [Option<f64>] = if __absent(table, name) {
+    for i in 0..table.rows { Option::None }
+  } else {
+    []
+  }
+  if __absent(table, name) { none } else { table.optional_f64s(name)? }
+}
+f __maybe_i64s(table: DataFrame, name: string): Result<[Option<i64>], DataFrameError> {
+  let none: [Option<i64>] = if __absent(table, name) {
+    for i in 0..table.rows { Option::None }
+  } else {
+    []
+  }
+  if __absent(table, name) { none } else { table.optional_i64s(name)? }
+}
+f __maybe_booleans(table: DataFrame, name: string): Result<[Option<boolean>], DataFrameError> {
+  let none: [Option<boolean>] = if __absent(table, name) {
+    for i in 0..table.rows { Option::None }
+  } else {
+    []
+  }
+  if __absent(table, name) { none } else { table.optional_booleans(name)? }
+}
+f __maybe_strings(table: DataFrame, name: string): Result<[Option<string>], DataFrameError> {
+  let none: [Option<string>] = if __absent(table, name) {
+    for i in 0..table.rows { Option::None }
+  } else {
+    []
+  }
+  if __absent(table, name) { none } else { table.optional_strings(name)? }
+}
+
+// `xs`, the whole numbers of the column `name`, if each is one that a `field` holds.
+f __fits(
+  name: string,
+  xs: [i64],
+  least: i64,
+  most: i64,
+  field: string,
+): Result<[i64], DataFrameError> {
+  for x in xs {
+    if x < least || x > most { __err(DataFrameError::OutOfRange { name, value: x, field })? }
+  }
+  xs
+}
+
+f __optional_fits(
+  name: string,
+  xs: [Option<i64>],
+  least: i64,
+  most: i64,
+  field: string,
+): Result<[Option<i64>], DataFrameError> {
+  for x in xs {
+    match x {
+      Option::Some { value } => if value < least || value > most {
+        __err(DataFrameError::OutOfRange { name, value, field })?
+        0
+      } else {
+        0
+      },
+      Option::None => 0,
+    }
+  }
+  xs
+}

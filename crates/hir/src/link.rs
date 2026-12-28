@@ -72,6 +72,8 @@ pub enum Conversion {
   ToJson,
   /// `ty::from_row`.
   FromRow,
+  /// `ty::to_table` and `ty::from_table`.
+  Table,
 }
 
 /// `name`, an item of `module`, as it's called in a linked program.
@@ -287,7 +289,7 @@ fn link_as(
     };
     renamer.import(&uses);
     db.lower_pending_exports(Some(&module.name), renamer.names.clone());
-    if matches!(module.name.as_str(), "json" | "sqlite") {
+    if matches!(module.name.as_str(), "json" | "sqlite" | "dataframe") {
       module_names.insert(module.name.clone(), renamer.names.clone());
     }
     let imported = std::mem::take(&mut renamer.imported);
@@ -465,8 +467,8 @@ struct Generated {
 }
 
 /// `Shape::decode`, `Shape::from_row` and the like wherever they're written: functions
-/// written for them (`crate::decode`, as the `json` module's, and `crate::rows`, as
-/// `sqlite`'s), each path then naming its function. One for a type that can't be converted
+/// written for them (`crate::decode`, as the `json` module's, `crate::rows`, as `sqlite`'s, and
+/// `crate::tables`, as `dataframe`'s), each path then naming its function. One for a type that can't be converted
 /// is reported, and names nothing. `module_names` is what each of those modules' own code
 /// calls its items. (Without the module, only when the program isn't compiled, as in
 /// tests, there's nothing to write them with.)
@@ -479,6 +481,7 @@ fn link_generated(
 ) -> Vec<Generated> {
   let mut json: Vec<(DatabaseIdx, String, String)> = Vec::new();
   let mut rows: Vec<(DatabaseIdx, String, String)> = Vec::new();
+  let mut tables: Vec<(DatabaseIdx, String, String)> = Vec::new();
   for (idx, expr) in db.exprs.iter() {
     if let Expr::PathRef { path, .. } = expr {
       if let [ty, method] = path.as_slice() {
@@ -486,6 +489,8 @@ fn link_generated(
           json.push((idx, ty.clone(), method.clone()));
         } else if method == crate::rows::METHOD {
           rows.push((idx, ty.clone(), method.clone()));
+        } else if crate::tables::METHODS.contains(&method.as_str()) {
+          tables.push((idx, ty.clone(), method.clone()));
         }
       }
     }
@@ -537,6 +542,24 @@ fn link_generated(
       }
     }
     out.push(add_generated(db, "sqlite", readers, rows, names, exports));
+  }
+  let names = module_names.remove("dataframe");
+  if let Some(names) = names.filter(|_| !tables.is_empty()) {
+    let mut requests: Vec<(String, String)> = Vec::new();
+    for (_, ty, method) in &tables {
+      let request = (ty.clone(), method.clone());
+      if !requests.contains(&request) {
+        requests.push(request);
+      }
+    }
+    let (made, not_kept) = crate::tables::generate(structs, db.prelude_name("Option"), &requests);
+    for (idx, ty, _) in &tables {
+      if let Some((_, reason)) = not_kept.iter().find(|(t, _)| t == ty) {
+        let reason = why_unconvertible(ty, reason);
+        problems.push(unconvertible(db, *idx, ty, Conversion::Table, reason));
+      }
+    }
+    out.push(add_generated(db, "dataframe", made, tables, names, exports));
   }
   out
 }
