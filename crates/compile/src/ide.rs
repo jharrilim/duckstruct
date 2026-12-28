@@ -1347,7 +1347,10 @@ elements.define(\"x-a\", {})
   fn ide_queries_never_panic() {
     let programs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/programs");
     let mut asked = 0;
-    for entry in fs::read_dir(programs).unwrap().flatten().step_by(19) {
+    // (In order of their names: a directory lists them in its own, so which are asked about would differ.)
+    let mut paths: Vec<_> = fs::read_dir(programs).unwrap().flatten().collect();
+    paths.sort_by_key(|entry| entry.file_name());
+    for entry in paths.iter().step_by(19) {
       let path = entry.path();
       if path.extension().is_none_or(|e| e != "ds") {
         continue;
