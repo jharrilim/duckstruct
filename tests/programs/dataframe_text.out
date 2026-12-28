@@ -1,0 +1,96 @@
+shop       price              count  open   code  at                        note
+Oslo           4                  3  true   007   2024-01-10T10:00:00.000Z  -
+Bergen, W    2.5                  -  false  12    -                         -
+-           1e-7  -9007199254740993  -      1e5   1970-01-01T00:00:00.000Z  -
+3 rows
+["shop": Kind::String, "price": Kind::F64, "count": Kind::I64, "open": Kind::Boolean, "code": Kind::String, "at": Kind::Time, "note": Kind::String]
+shop,price,count,open,code,at,note
+Oslo,4,3,true,007,2024-01-10T10:00:00.000Z,
+"Bergen, W",2.5,,false,12,,
+,1e-7,-9007199254740993,,1e5,1970-01-01T00:00:00.000Z,
+
+{"shop":"Oslo","price":4,"count":3,"open":true,"code":"007","at":"2024-01-10T10:00:00.000Z","note":null}
+{"shop":"Bergen, W","price":2.5,"count":null,"open":false,"code":"12","at":null,"note":null}
+{"shop":null,"price":1e-7,"count":-9007199254740993,"open":null,"code":"1e5","at":"1970-01-01T00:00:00.000Z","note":null}
+
+shop       price              count  open   code  at                        note
+Oslo           4                  3  true   007   2024-01-10T10:00:00.000Z  -
+Bergen, W    2.5                  -  false  12    -                         -
+-           1e-7  -9007199254740993  -      1e5   1970-01-01T00:00:00.000Z  -
+3 rows
+true
+`1` i64 {"a":1}
+`007` string {"a":"007"}
+`-0` string {"a":"-0"}
+`+1` string {"a":"+1"}
+`1e5` string {"a":"1e5"}
+`1e+5` f64 {"a":100000}
+`2.50` f64 {"a":2.5}
+`.5` string {"a":".5"}
+`5.` string {"a":"5."}
+`9223372036854775807` i64 {"a":9223372036854775807}
+`9223372036854775808` string {"a":"9223372036854775808"}
+`-9223372036854775808` i64 {"a":-9223372036854775808}
+`100000000000000000000` f64 {"a":100000000000000000000}
+`12345678901234567890` string {"a":"12345678901234567890"}
+`0.1234567890123456` f64 {"a":0.1234567890123456}
+`0.12345678901234567891` string {"a":"0.12345678901234567891"}
+`NaN` f64 {"a":null}
+`Infinity` f64 {"a":null}
+`nan` string {"a":"nan"}
+`1,5` string {"a":"1,5"}
+` 1` string {"a":" 1"}
+`1 ` string {"a":"1 "}
+`true` boolean {"a":true}
+`True` string {"a":"True"}
+`2024-01-10` string {"a":"2024-01-10"}
+`2024-01-10T10:00:00Z` string {"a":"2024-01-10T10:00:00Z"}
+`2024-01-10T10:00:00.000+01:00` string {"a":"2024-01-10T10:00:00.000+01:00"}
+`2024-13-10T10:00:00.000Z` string {"a":"2024-13-10T10:00:00.000Z"}
+`--1` string {"a":"--1"}
+`-` string {"a":"-"}
+`1.2.3` string {"a":"1.2.3"}
+`1e` string {"a":"1e"}
+`0x10` string {"a":"0x10"}
+["a": Kind::String]
+     a   b  c      d                         e
+     7   7  true   2024-01-10T00:00:00.000Z  1
+     -   -  -      -                         -
+100000  12  false  2024-01-10T09:00:00.000Z  -
+3 rows
+["a": Kind::F64, "b": Kind::I64, "c": Kind::Boolean, "d": Kind::Time, "e": Kind::String]
+a row with 1 field, where the header has 2, at line 3
+a quote that's never closed at line 2, column 3
+two columns are called `a`
+column `a` has `x
+y`, not a whole number that an `i64` holds, at line 4
+no column `b`: there is a
+(0, 0)
+(0, 2)
+(1, 1)
+                  id    x  s  in              on    at
+    9007199254740993    1  a  -               -     -
+-9223372036854775808  2.5  -  {"a":[1,"},"]}  -     -
+                   -    4  -  [1]             true  2024-01-10T10:00:00.000Z
+3 rows
+["id": Kind::I64, "x": Kind::F64, "s": Kind::String, "in": Kind::String, "on": Kind::Boolean, "at": Kind::Time]
+["a": Kind::String]
+["5", "6"]
+a                         b                         c
+1970-01-01T00:00:00.005Z  true  100000000000000000000
+1 row
+column `a` has `b`, not a whole number that an `i64` holds, at line 2
+expected an object at line 2
+expected a string key, found `}` at line 2, column 9
+column `a` has `0.5`, not a whole number that an `i64` holds, at line 2
+column `a` has `1.5`, not a whole number that an `i64` holds, at line 1
+(0, 0)
+{"a\"b":null}
+{"a\"b":null}
+{"a\"b":-0.5}
+
+a
+NaN
+Infinity
+-0.5
+

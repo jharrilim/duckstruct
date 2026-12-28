@@ -1,0 +1,20 @@
+shop    price  count  open             at  whole
+Oslo      2.5      3     1  1704880800000      4
+Bergen      4      -     0              0      5
+-           -     -7     -              -      -
+3 rows
+["shop": Kind::String, "price": Kind::F64, "count": Kind::I64, "open": Kind::I64, "at": Kind::I64, "whole": Kind::I64]
+shop    open   at                        whole
+Oslo    true   2024-01-10T10:00:00.000Z      4
+Bergen  false  1970-01-01T00:00:00.000Z      5
+-       -      -                             -
+3 rows
+["shop": Kind::String, "open": Kind::Boolean, "at": Kind::Time, "whole": Kind::F64]
+price
+  6.5
+1 row
+(0, 0)
+column `raw` has bytes, which a table can't hold, in row 1
+two columns are called `shop`
+column `a` has `x`, not a whole number that an `i64` holds, in row 2
+no column `price`: there is shop
