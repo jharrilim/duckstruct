@@ -109,6 +109,8 @@ const char *SDL_GetError(void) { return "the stand-in's error"; }
 bool SDL_SetHint(const char *name, const char *value) { say("hint %s=%s", name, value); return true; }
 bool SDL_Init(uint32_t flags) { say("init %x", flags); return !getenv("SDL_NO_SCREEN"); }
 void SDL_Quit(void) { say("quit"); }
+void SDL_QuitSubSystem(uint32_t flags) { say("quit %x", flags); }
+uint32_t SDL_WasInit(uint32_t flags) { (void)flags; return 0; }
 static int windows[2];
 void *SDL_CreateWindow(const char *title, int w, int h, uint64_t flags) {
   static int made;

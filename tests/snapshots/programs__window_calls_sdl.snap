@@ -109,4 +109,5 @@ destroy renderer 7
 destroy window 7
 destroy renderer 8
 destroy window 8
+quit 20
 quit
