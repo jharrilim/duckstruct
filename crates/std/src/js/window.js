@@ -220,7 +220,7 @@ Duckstruct.Lib.Window =
       "", "heading", "img", "button", "checkbox", "radiogroup", "radio", "combobox", "listbox", "option", "button", "menu", "menuitem", "slider", "textbox",
     ];
     var SLIDER = 13, TEXT_INPUT = 14;
-    var PRESS = 0, ASK_FOCUS = 1, SLIDE = 2, WRITE = 3;
+    var PRESS = 0, ASK_FOCUS = 1, SLIDE = 2, WRITE = 3, SELECT = 4;
 
     function ask(s, id, what, a, b, text) {
       put(s, ASKED, [what, a || 0, b || 0], { text: id + "\x1f" + (text || "") });
@@ -393,16 +393,37 @@ Duckstruct.Lib.Window =
     function lengthOf(text) {
       return Array.from(text).length;
     }
+    // What's selected in it, and whether the caret is at the start of that.
+    function selection(s) {
+      var from = s.box.selectionStart, to = s.box.selectionEnd;
+      return { from: from, to: to, back: from !== to && s.box.selectionDirection === "backward" };
+    }
+    function isSame(a, b) {
+      return a.from === b.from && a.to === b.to && a.back === b.back;
+    }
+    // Asks for what's selected in it, if something else than the program has moved that. Whether it did.
+    function selected(s) {
+      var held = s.held;
+      var now = selection(s);
+      if (!s.field || held.id !== s.field[1] || s.composes || document.activeElement !== s.box || s.box.value !== held.text || isSame(now, held)) return false;
+      s.held = Object.assign({}, held, now);
+      var a = lengthOf(held.text.slice(0, now.from)), b = lengthOf(held.text.slice(0, now.to));
+      if (now.back) ask(s, held.id, SELECT, b, a);
+      else ask(s, held.id, SELECT, a, b);
+      return true;
+    }
     // Has it hold the program's text and what's selected, once the program has had all that was typed.
     function fill(s) {
       if (s.composes || s.queue.some(function (e) { return e.kind === TEXT || e.kind === ASKED || e.kind === KEY_DOWN; })) return;
+      // (The browser may not have said so yet.)
+      if (selected(s)) return;
       var text = s.field ? s.field[9] : "";
       var caret = s.field ? unitsTo(text, +s.field[10]) : 0;
       var anchor = s.field ? unitsTo(text, +s.field[11]) : 0;
       if (s.box.value !== text) s.box.value = text;
-      var from = Math.min(caret, anchor), to = Math.max(caret, anchor);
-      if (s.box.selectionStart !== from || s.box.selectionEnd !== to) s.box.setSelectionRange(from, to, caret < anchor ? "backward" : "forward");
-      s.held = { text: text, from: from, to: to };
+      var held = { id: s.field ? s.field[1] : "", text: text, from: Math.min(caret, anchor), to: Math.max(caret, anchor), back: caret < anchor };
+      if (!isSame(selection(s), held)) s.box.setSelectionRange(held.from, held.to, held.back ? "backward" : "forward");
+      s.held = held;
     }
 
     function open(title, w, h, resizable, visible) {
@@ -479,7 +500,7 @@ Duckstruct.Lib.Window =
         moving: false,
         arranging: false,
         field: null,
-        held: { text: "", from: 0, to: 0 },
+        held: { id: "", text: "", from: 0, to: 0, back: false },
         composes: false,
         given: !!given,
         tabs: tabs,
@@ -669,8 +690,13 @@ Duckstruct.Lib.Window =
         }
         if (!s.field) now = "";
         if (s.box.value !== now) s.box.value = now;
-        s.held = { text: now, from: s.box.selectionStart, to: s.box.selectionEnd };
+        s.held = Object.assign({ id: held.id, text: now }, selection(s));
       };
+      // The program has the caret and what's selected. When they're anywhere else here, a screen reader or a phone put them
+      // there: no key does, nor the mouse.
+      on(document, "selectionchange", function () {
+        selected(s);
+      });
       // (The program does that itself.)
       on(s.box, "cut", function (e) {
         e.preventDefault();
@@ -812,6 +838,8 @@ Duckstruct.Lib.Window =
       try {
         done = document.execCommand("copy");
       } catch (e) {}
+      s.box.value = s.held.text;
+      s.box.setSelectionRange(s.held.from, s.held.to, s.held.back ? "backward" : "forward");
       if (was && was !== s.box && was.focus) was.focus({ preventScroll: true });
       s.moving = false;
       fill(s);

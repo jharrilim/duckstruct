@@ -52,7 +52,7 @@ The test orders ducks by what a screen reader would ask for, in a window that's 
 With Orca 46 and the AT-SPI bus, on a virtual X11 display with SDL 3.4.22, in December 2026:
 
 - **It works.** Orca says each widget as Tab goes to it, with its name and state, the lines of a text area as the caret goes through them, and what's typed.
-  A client of the bus presses, chooses, slides and writes.
+  A client of the bus presses, chooses, slides, writes, moves the caret and selects.
 - **It costs little:** a library of 2.0 MB, 2 MB more memory, 2 or 3 threads, and no more of the processor that could be measured. Nothing is described until a
   screen reader is there, and without an accessibility bus, or any D-Bus, the program runs as before.
 - **Threads are no trouble.** AccessKit calls back on its own, which only fills a queue that the program empties once a frame.
@@ -61,7 +61,6 @@ With Orca 46 and the AT-SPI bus, on a virtual X11 display with SDL 3.4.22, in De
 What it doesn't do:
 
 - macOS, which would need `Window::system()`, and Windows.
-- Moving the caret or selecting from a screen reader, as `window`'s `Ask` has nothing for it. AccessKit passes on a whole text to put in an input, but not the bus's
-  inserting and deleting.
+- Put in or take out a part of a text for the bus: AccessKit only passes on a whole one.
 - Say where the window is on the screen, so a magnifier can't follow it.
 - Have Orca say which option of a select is chosen when Tab goes to it.

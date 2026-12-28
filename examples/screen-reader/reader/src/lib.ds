@@ -76,6 +76,8 @@ f updated(told: Told, reader: Reader, events: [Event]): Told {
         Ask::Slide { to: number(0) }
       } else if kind == 3 {
         Ask::Write { from: number(0) as i32, to: number(1) as i32, text: sr_asked_text(reader) }
+      } else if kind == 4 {
+        Ask::Select { anchor: number(0) as i32, caret: number(1) as i32 }
       } else {
         Ask::Press
       },

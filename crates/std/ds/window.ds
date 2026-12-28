@@ -113,6 +113,8 @@ pub enum Ask {
   Slide { to: f64 },
   // Puts `text` in place of characters `from` up to `to` of a text input.
   Write { from: i32, to: i32, text: string },
+  // Has a text input's caret go to `caret`, with what's from the character `anchor` to it selected: nothing, when they're the same.
+  Select { anchor: i32, caret: i32 },
 }
 
 // Something in the picture that a window shows, for those who can't see it: a screen reader says what it is, what it's called and how it is.
@@ -376,7 +378,8 @@ f __event(w: number, kind: number): Option<Event> = {
     let end = if end < 0 { text.length() } else { end }
     let what = at(0)
     let ask = if what == 1.0 { Ask::Focus } else if what == 2.0 { Ask::Slide { to: at(1) } }
-      else if what == 3.0 { Ask::Write { from: at(1) as i32, to: at(2) as i32, text: text.slice(end + 1, text.length()) } } else { Ask::Press }
+      else if what == 3.0 { Ask::Write { from: at(1) as i32, to: at(2) as i32, text: text.slice(end + 1, text.length()) } }
+      else if what == 4.0 { Ask::Select { anchor: at(1) as i32, caret: at(2) as i32 } } else { Ask::Press }
     Option::Some { value: Event::Asked { id: text.slice(0, end), what: ask } }
   }
   else if kind == 15 { Option::Some { value: Event::PreferencesChanged { preferences: __preferences(at(0), at(1), at(2)) } } }
@@ -407,6 +410,7 @@ f __send(w: number, event: Event): number = {
         Ask::Focus => ask(1, 0.0, 0.0, ""),
         Ask::Slide { to } => ask(2, to, 0.0, ""),
         Ask::Write { from, to, text } => ask(3, from as f64, to as f64, text),
+        Ask::Select { anchor, caret } => ask(4, anchor as f64, caret as f64, ""),
       }
     },
   }

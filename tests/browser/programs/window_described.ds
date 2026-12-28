@@ -64,6 +64,27 @@ said("put right by something else")
 win.describe([name("one, too", 1, 1)], "name")
 print(typing())
 
+// A screen reader puts the caret somewhere, or selects: that's asked for. What the program does itself isn't, and nor is typing.
+f selects(from: number, to: number, way: string) = {
+  match area { HTMLTextAreaElement => area.set_selection_range(from, to, way), _ => {} }
+  // (The browser says so later.)
+  win.next_frame().await
+  win.next_frame().await
+}
+let _ = win.events()
+win.describe([name("a🦆cd", 4, 4)], "name")
+selects(5, 5, "none").await
+said("where it was")
+selects(3, 3, "none").await
+selects(1, 4, "forward").await
+selects(1, 4, "backward").await
+said("the caret put after the duck, and then some selected, both ways")
+win.describe([name("a🦆cd", 1, 3)], "name")
+win.next_frame().await
+win.next_frame().await
+said("as the program has it")
+print(typing())
+
 win.text_input(false)
 win.describe([])
 print((has_keys(canvas), typing(), area.get_attribute("aria-hidden"), document.query_selector("canvas + div").expect("it stays").child_element_count))

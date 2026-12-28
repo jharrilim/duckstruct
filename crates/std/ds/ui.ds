@@ -396,6 +396,12 @@ f __rewritten(now: Typing, from: i32, to: i32, text: string): Typing = {
   __replaced(Typing { ...now, caret: to, anchor: from }, from, to, text, Did::Other)
 }
 
+// The caret goes to `caret`, with what's from `anchor` to it selected, as was asked for.
+f __selected(now: Typing, anchor: i32, caret: i32): Typing = {
+  let n = now.text.length()
+  Typing { ...__at(now, caret.max(0).min(n), false), anchor: anchor.max(0).min(n) }
+}
+
 // The option `i` of the list that's open under the widget `id`, and whether it's that list that something is asked of.
 f __option(id: string, i: i32): string = "${id}\noption ${i}"
 f __asks_list(id: string, event: Event): boolean = match event { Event::Asked { id: of } => of == id || of.starts_with(id + "\noption "), _ => false }
@@ -1596,7 +1602,11 @@ impl Ui {
       Event::KeyDown { key, held } => if now.focused { __key_typed(now, key, held, unicode::direction(now.text)) } else { now },
       Event::Asked { id: of, what } => if of != id { Typing { ...now, focused: false, held: false } } else {
         let on = Typing { ...now, focused: true }
-        match what { Ask::Write { from, to, text } => __rewritten(on, from, to, __one_line(text)), _ => on }
+        match what {
+          Ask::Write { from, to, text } => __rewritten(on, from, to, __one_line(text)),
+          Ask::Select { anchor, caret } => __selected(on, anchor, caret),
+          _ => on,
+        }
       },
       _ => now,
     }
@@ -1698,7 +1708,11 @@ impl Ui {
         Event::KeyDown { key, held } => if now.focused { __written(ui, was, key, held, page) } else { was },
         Event::Asked { id: of, what } => if of != id { Writing { ...was, now: Typing { ...now, focused: false, held: false } } } else {
           let on = Typing { ...now, focused: true }
-          match what { Ask::Write { from, to, text } => __laid_out(ui, was, __rewritten(on, from, to, __lines(text))), _ => Writing { ...was, now: on } }
+          match what {
+            Ask::Write { from, to, text } => __laid_out(ui, was, __rewritten(on, from, to, __lines(text))),
+            Ask::Select { anchor, caret } => Writing { ...was, now: __selected(on, anchor, caret), goal: -1.0 },
+            _ => Writing { ...was, now: on },
+          }
         },
         _ => was,
       }

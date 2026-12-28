@@ -180,6 +180,8 @@ its place when one is replaced. They're `opacity: 0` and take no clicks from the
 
 The browser's focus follows the program's, as that's what a screen reader follows. For a text input it's on the `<textarea>` that's typed into, which was
 empty and now holds the program's text and what's selected. So what's typed is what's new in it, and any other change is `Ask::Write`.
+The same goes for what's selected in it: neither keys nor the mouse get to it, so when that isn't as the program had it, something else moved it, and it's `Ask::Select`. That's looked for before
+each frame puts the program's own back too, as the browser may only say so after.
 
 Natively, SDL has nothing for this, and each system has its own interface. That's left to a package, so that neither those nor a library for them (AccessKit)
 is the standard library's. The window gives it `system()`, the handle to attach to; opening out of sight, as some have to be attached to first; and what was described, once
@@ -222,7 +224,7 @@ larger twice.
   size, what's shown, the clipboard, frames, and closed windows. `window_image_size.ds` and `window_no_size.ds`
   stop the program.
 - `tests/programs/window_described.ds`: nodes and what's asked of them come back as they were, in a hidden window. `tests/browser/programs/window_described.ds`: their elements,
-  where the focus is, and what's typed and put right in a text input.
+  where the focus is, and what's typed, put right and selected in a text input. By hand, over Linux's accessibility bus: the caret moved and text selected, in Chromium and in `examples/screen-reader`.
 - `window_calls_sdl` (`tests/programs.rs`; its locale is `C.UTF-8`, and once `C`): a stand-in for SDL (`tests/sdl/sdl3.c`) that writes
   down what it's called with and plays events. It checks each of SDL's events, two windows, the
   layout changed while a key is held, where an image is drawn, and the errors: no screen, an SDL

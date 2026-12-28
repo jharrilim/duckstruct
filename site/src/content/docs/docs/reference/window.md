@@ -74,6 +74,7 @@ pub enum Ask {
   Focus,                                       // have the keyboard go to it
   Slide { to: f64 },                           // put a slider there
   Write { from: i32, to: i32, text: string },  // put `text` in place of characters `from` up to `to`
+  Select { anchor: i32, caret: i32 },          // put the caret there, with what's from `anchor` to it selected
 }
 ```
 
@@ -840,7 +841,7 @@ that's for native programs [for a page](../../cli/#in-a-page) too.
   [`set_clipboard`](#windowset_clipboard) can return `true` before the browser has said no.
 - **What it [describes](#windowdescribe)** is elements over the canvas that aren't seen, with ARIA's roles. The browser's focus goes to the one that has the
   keyboard. For a text input that has it, that's the element that's typed into, which holds its text, so what a phone's keyboard or
-  another tool puts right there comes as `Ask::Write`.
+  another tool puts right there comes as `Ask::Write`, and a caret that a screen reader moves as `Ask::Select`.
 - **A finger** is the mouse, with its left button.
 - **Hiding the window** takes its canvas out of sight, and the space it had with it.
 - **There's no close button,** so `CloseRequested` never comes. Closing the window takes its canvas out of the page, or

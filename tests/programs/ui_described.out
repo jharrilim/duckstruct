@@ -27,6 +27,12 @@ a text input: false 0 -1 0.5 he! llo a/b [], keyboard: name
 past the text: false 0 -1 0.5 ok a/b [], keyboard: name
 undone: false 0 -1 0.5 one a/b [], keyboard: name
 several lines: false 0 -1 0.5  a/c/b [], keyboard: notes
+the caret moved: false 0 -1 0.5 one! two ab/cd/ef [], keyboard: name
+some selected, from its end: false 0 -1 0.5 one 2 ab/cd/ef [], keyboard: name
+all of it, and past both ends: false 0 -1 0.5 3 ab/cd/ef [], keyboard: name
+across lines: false 0 -1 0.5 one two a-f [], keyboard: notes
+and on by a key: false 0 -1 0.5 one two ab/cd/e!f [], keyboard: notes
+a button, which has none: false 0 -1 0.5  a/b [], keyboard: add
 one that isn't there: false 0 -1 0.5  a/b [], keyboard: 
 -- lists
 opened: false 0 -1 0.5  a/b [], keyboard: colour/option 0
